@@ -272,15 +272,58 @@ pub enum Info {
     TurnedOn,
 }
 
+/// Which menu a `MenuDef` is: one id per static below (test `every_menu_has_its_own_id`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MenuId {
+    Ch1,
+    Ch2,
+    Hor,
+    Measure,
+    MeasureDecode,
+    DecodeI2c,
+    DecodeSpi,
+    DecodeCan,
+    DecodeLin,
+    DecodeDmx,
+    DecodeOnewire,
+    DecodeNec,
+    DecodeModbus,
+    DecodeOff,
+    DecodeSetup,
+    DecodeSetupI2c,
+    DecodeSetupSpi,
+    DecodeSetupCan,
+    DecodeSetupLin,
+    DecodeSetupDmx,
+    DecodeSetupOnewire,
+    DecodeSetupNec,
+    DecodeSetupModbus,
+    MeasureAuto,
+    MeasureFft,
+    Bode,
+    Cursor,
+    Trigger,
+    TrigSerial,
+    SaveSetting,
+    SaveReference,
+    SaveFile,
+    Save,
+    SaveGen,
+    SystemDisplay,
+    SystemSystem,
+    System,
+}
+
 pub struct MenuDef {
+    pub id: MenuId,
     pub name: &'static str,
     pub pages: &'static [[Item; 4]],
 }
 
-/// Menus compare by identity (each is one static).
+/// Menus compare by their id.
 impl PartialEq for MenuDef {
     fn eq(&self, other: &Self) -> bool {
-        core::ptr::eq(self, other)
+        self.id == other.id
     }
 }
 impl Eq for MenuDef {}
@@ -368,8 +411,9 @@ pub(crate) const FILE_NAMES: [[&str; 8]; 3] = [
 ];
 
 macro_rules! channel {
-    ($name:expr, $ch:expr, $sw:ident, $cp:ident, $pr:ident, $bw:ident) => {
+    ($id:ident, $name:expr, $ch:expr, $sw:ident, $cp:ident, $pr:ident, $bw:ident) => {
         MenuDef {
+            id: MenuId::$id,
             name: $name,
             pages: &[
                 [
@@ -405,8 +449,8 @@ macro_rules! channel {
     };
 }
 
-pub static CH1: MenuDef = channel!("CH1", 0, Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth);
-pub static CH2: MenuDef = channel!("CH2", 1, Ch2Switch, Ch2Coupling, Ch2Probe, Ch2Bandwidth);
+pub static CH1: MenuDef = channel!(Ch1, "CH1", 0, Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth);
+pub static CH2: MenuDef = channel!(Ch2, "CH2", 1, Ch2Switch, Ch2Coupling, Ch2Probe, Ch2Bandwidth);
 
 /// HOR page 3 Segments options, index = `UserSettings::seg_choice` (0 = Off, n = 2^n segments).
 pub const SEGMENTS_OPTIONS: [&str; 5] = ["Off", "2", "4", "8", "16"];
@@ -418,6 +462,7 @@ pub const LOW_PASS_SINGLE: [&str; 5] = ["Off", "45MHz", "20MHz", "10MHz", "5MHz"
 pub const LOW_PASS_DUAL: [&str; 5] = ["Off", "22MHz", "10MHz", "5MHz", "2.5MHz"];
 
 pub static HOR: MenuDef = MenuDef {
+    id: MenuId::Hor,
     name: "HOR",
     pages: &[
         [
@@ -498,14 +543,19 @@ macro_rules! decode_menu_pages {
 }
 
 macro_rules! decode_menu {
-    ($input:expr, $input_options:expr, $setup:expr) => {
-        MenuDef { name: "Decode", pages: &decode_menu_pages!($input, $input_options, $setup) }
+    ($id:ident, $input:expr, $input_options:expr, $setup:expr) => {
+        MenuDef {
+            id: MenuId::$id,
+            name: "Decode",
+            pages: &decode_menu_pages!($input, $input_options, $setup),
+        }
     };
 }
 
 /// Measure key (two pages: F1 Auto, F2 Cursor, F3 FFT; page 2 F1 Decode, F2 Bode): F1 automatic measurement, F2 cursor measurement (manual 'Press [Measure] and the F1/F2 key'; the panel
 /// has no Cursor key).
 pub static MEASURE: MenuDef = MenuDef {
+    id: MenuId::Measure,
     name: "Measure",
     pages: &[
         [
@@ -528,22 +578,27 @@ pub static MEASURE: MenuDef = MenuDef {
 /// One menu per protocol (the Input item and the Setup differ): `MEASURE_DECODE` is the UART one and the target of the
 /// Measure menu's Decode slot; opening it and every press on the Decode item swap in `decode_def` of the chosen
 /// protocol (`DECODE_MENUS`, indexed by `Protocol`).
-pub static MEASURE_DECODE: MenuDef = decode_menu!("Input", CH_SRC, &DECODE_SETUP);
-static DECODE_I2C: MenuDef = decode_menu!("Inputs", &["SCL1 SDA2", "SCL2 SDA1"], &DECODE_SETUP_I2C);
+pub static MEASURE_DECODE: MenuDef = decode_menu!(MeasureDecode, "Input", CH_SRC, &DECODE_SETUP);
+static DECODE_I2C: MenuDef =
+    decode_menu!(DecodeI2c, "Inputs", &["SCL1 SDA2", "SCL2 SDA1"], &DECODE_SETUP_I2C);
 static DECODE_SPI: MenuDef =
-    decode_menu!("Inputs", &["CLK1 DATA2", "CLK2 DATA1"], &DECODE_SETUP_SPI);
-static DECODE_CAN: MenuDef = decode_menu!("Input", CH_SRC, &DECODE_SETUP_CAN);
-static DECODE_LIN: MenuDef = decode_menu!("Input", CH_SRC, &DECODE_SETUP_LIN);
+    decode_menu!(DecodeSpi, "Inputs", &["CLK1 DATA2", "CLK2 DATA1"], &DECODE_SETUP_SPI);
+static DECODE_CAN: MenuDef = decode_menu!(DecodeCan, "Input", CH_SRC, &DECODE_SETUP_CAN);
+static DECODE_LIN: MenuDef = decode_menu!(DecodeLin, "Input", CH_SRC, &DECODE_SETUP_LIN);
 static S7_DEC_DMX_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, &DECODE_SETUP_DMX);
-static DECODE_DMX: MenuDef = MenuDef { name: "Decode", pages: &S7_DEC_DMX_PAGES };
+static DECODE_DMX: MenuDef =
+    MenuDef { id: MenuId::DecodeDmx, name: "Decode", pages: &S7_DEC_DMX_PAGES };
 static S7_DEC_ONEWIRE_PAGES: [[Item; 4]; 2] =
     decode_menu_pages!("Input", CH_SRC, &DECODE_SETUP_ONEWIRE);
-static DECODE_ONEWIRE: MenuDef = MenuDef { name: "Decode", pages: &S7_DEC_ONEWIRE_PAGES };
+static DECODE_ONEWIRE: MenuDef =
+    MenuDef { id: MenuId::DecodeOnewire, name: "Decode", pages: &S7_DEC_ONEWIRE_PAGES };
 static S7_DEC_NEC_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, &DECODE_SETUP_NEC);
-static DECODE_NEC: MenuDef = MenuDef { name: "Decode", pages: &S7_DEC_NEC_PAGES };
+static DECODE_NEC: MenuDef =
+    MenuDef { id: MenuId::DecodeNec, name: "Decode", pages: &S7_DEC_NEC_PAGES };
 static S7_DEC_MODBUS_PAGES: [[Item; 4]; 2] =
     decode_menu_pages!("Input", CH_SRC, &DECODE_SETUP_MODBUS);
-static DECODE_MODBUS: MenuDef = MenuDef { name: "Decode", pages: &S7_DEC_MODBUS_PAGES };
+static DECODE_MODBUS: MenuDef =
+    MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &S7_DEC_MODBUS_PAGES };
 /// The Decode menus by protocol (`fpgamap::decode_menu::Protocol` discriminant).
 pub static DECODE_MENUS: [&MenuDef; 9] = [
     &MEASURE_DECODE,
@@ -563,6 +618,7 @@ pub static DECODE_MENUS: [&MenuDef; 9] = [
 /// protocol bits stay in the options on Off (the trigger's serial page reads them); pressing Decode
 /// from Off picks UART, the first option after Off.
 pub(crate) static DECODE_OFF: MenuDef = MenuDef {
+    id: MenuId::DecodeOff,
     name: "Decode",
     pages: &[[
         Item::Field {
@@ -592,6 +648,7 @@ pub fn decode_def(o: fpgamap::decode_menu::DecodeOptions) -> &'static MenuDef {
 
 /// Measure > Decode > Setup (UART).
 pub static DECODE_SETUP: MenuDef = MenuDef {
+    id: MenuId::DecodeSetup,
     name: "UART setup",
     pages: &[[
         Item::Field {
@@ -609,10 +666,16 @@ pub static DECODE_SETUP: MenuDef = MenuDef {
     ]],
 };
 
+/// The one page of a Setup menu with nothing to set up. The name keeps the `S7_DEC_` pattern: fw/memory.x
+/// places these page statics.
+static S7_DEC_EMPTY_SETUP_PAGES: [[Item; 4]; 1] = [[Item::Empty; 4]];
+
 /// I2C has nothing to set up (its Setup item shows "-").
-static DECODE_SETUP_I2C: MenuDef = MenuDef { name: "I2C setup", pages: &[[Item::Empty; 4]] };
+static DECODE_SETUP_I2C: MenuDef =
+    MenuDef { id: MenuId::DecodeSetupI2c, name: "I2C setup", pages: &S7_DEC_EMPTY_SETUP_PAGES };
 
 static DECODE_SETUP_SPI: MenuDef = MenuDef {
+    id: MenuId::DecodeSetupSpi,
     name: "SPI setup",
     pages: &[[
         Item::Field {
@@ -631,6 +694,7 @@ static DECODE_SETUP_SPI: MenuDef = MenuDef {
 };
 
 static DECODE_SETUP_CAN: MenuDef = MenuDef {
+    id: MenuId::DecodeSetupCan,
     name: "CAN setup",
     pages: &[[
         Item::Field {
@@ -645,6 +709,7 @@ static DECODE_SETUP_CAN: MenuDef = MenuDef {
 };
 
 static DECODE_SETUP_LIN: MenuDef = MenuDef {
+    id: MenuId::DecodeSetupLin,
     name: "LIN setup",
     pages: &[[
         Item::Field {
@@ -659,17 +724,19 @@ static DECODE_SETUP_LIN: MenuDef = MenuDef {
 };
 
 /// DMX512 has nothing to set up (250 kbit/s, 8N2 fixed).
-static S7_DEC_DMX_SETUP_PAGES: [[Item; 4]; 1] = [[Item::Empty; 4]];
-static DECODE_SETUP_DMX: MenuDef = MenuDef { name: "DMX setup", pages: &S7_DEC_DMX_SETUP_PAGES };
+static DECODE_SETUP_DMX: MenuDef =
+    MenuDef { id: MenuId::DecodeSetupDmx, name: "DMX setup", pages: &S7_DEC_EMPTY_SETUP_PAGES };
 
 /// 1-Wire has nothing to set up (standard speed timing).
-static S7_DEC_ONEWIRE_SETUP_PAGES: [[Item; 4]; 1] = [[Item::Empty; 4]];
-static DECODE_SETUP_ONEWIRE: MenuDef =
-    MenuDef { name: "1-Wire setup", pages: &S7_DEC_ONEWIRE_SETUP_PAGES };
+static DECODE_SETUP_ONEWIRE: MenuDef = MenuDef {
+    id: MenuId::DecodeSetupOnewire,
+    name: "1-Wire setup",
+    pages: &S7_DEC_EMPTY_SETUP_PAGES,
+};
 
 /// NEC IR has nothing to set up (562 us timing, idle-high receiver output).
-static S7_DEC_NEC_SETUP_PAGES: [[Item; 4]; 1] = [[Item::Empty; 4]];
-static DECODE_SETUP_NEC: MenuDef = MenuDef { name: "NEC setup", pages: &S7_DEC_NEC_SETUP_PAGES };
+static DECODE_SETUP_NEC: MenuDef =
+    MenuDef { id: MenuId::DecodeSetupNec, name: "NEC setup", pages: &S7_DEC_EMPTY_SETUP_PAGES };
 
 /// Modbus RTU: the UART's baud and parity (8 data bits fixed).
 static S7_DEC_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
@@ -682,8 +749,11 @@ static S7_DEC_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
     Item::Empty,
     Item::Empty,
 ]];
-static DECODE_SETUP_MODBUS: MenuDef =
-    MenuDef { name: "Modbus setup", pages: &S7_DEC_MODBUS_SETUP_PAGES };
+static DECODE_SETUP_MODBUS: MenuDef = MenuDef {
+    id: MenuId::DecodeSetupModbus,
+    name: "Modbus setup",
+    pages: &S7_DEC_MODBUS_SETUP_PAGES,
+};
 
 /// LIN: the first 8 of the list (bit 14 is the SPI order there).
 static DEC_BAUD_NAMES_LIN: &[&str] = DEC_BAUD_NAMES.split_at(8).0;
@@ -696,6 +766,7 @@ static DEC_BAUD_NAMES: [&str; 16] = [
 ];
 
 pub static MEASURE_AUTO: MenuDef = MenuDef {
+    id: MenuId::MeasureAuto,
     name: "Auto measure",
     pages: &[[
         Item::Field { title: "Show", item: Field::Show, options: &["Off", "On", "Stats", "All"] },
@@ -707,6 +778,7 @@ pub static MEASURE_AUTO: MenuDef = MenuDef {
 
 /// Measure > FFT: the view fields (three pages); the FFT is always the 16K take (Depth::S16K via menu_choices; K8..K1 stay console-only); a running roll record has no FFT, the held one has the 16K FFT.
 pub static MEASURE_FFT: MenuDef = MenuDef {
+    id: MenuId::MeasureFft,
     name: "FFT",
     pages: &[
         [
@@ -761,6 +833,7 @@ pub static MEASURE_FFT: MenuDef = MenuDef {
 /// Measure > Bode (fpgamap::bode): log sweep Start .. Stop in Points steps of the own generator, the gain
 /// CH2 / CH1 at each step in the Trend lane (+20 dB top .. -60 dB bottom, 10 dB / div). Page 1 Start / Stop / Points, page 2 F1 Go / Stop, F2 Export (BODE.CSV).
 pub static BODE: MenuDef = MenuDef {
+    id: MenuId::Bode,
     name: "Bode",
     pages: &[
         [
@@ -795,6 +868,7 @@ pub const BODE_STOP: Item =
     Item::Action { title: "Stop", label: "", act: Act::BodeStop, confirm: false };
 
 pub static CURSOR: MenuDef = MenuDef {
+    id: MenuId::Cursor,
     name: "Cursor",
     pages: &[[
         Item::Choice {
@@ -809,6 +883,7 @@ pub static CURSOR: MenuDef = MenuDef {
 };
 
 pub static TRIGGER: MenuDef = MenuDef {
+    id: MenuId::Trigger,
     name: "Trigger",
     pages: &[
         [
@@ -871,6 +946,7 @@ pub static TRIGGER: MenuDef = MenuDef {
 /// P2 Digit 7 | Digit 6; P3 Digit 5 | Digit 4 | Digit 3; P4 Digit 2 | Digit 1 | Digit 0; P5 Data hi | Data lo. What a
 /// protocol / image does not use is hidden by `serial_page` and the page re-packs; Next skips an empty page.
 pub static TRIG_SERIAL: MenuDef = MenuDef {
+    id: MenuId::TrigSerial,
     name: "Serial",
     pages: &[
         [
@@ -1057,6 +1133,7 @@ pub static TRIG_HOLDOFF_TEXT: [&str; TRIG_HOLDOFFS] = {
 };
 
 pub static SAVE_SETTING: MenuDef = MenuDef {
+    id: MenuId::SaveSetting,
     name: "Setting",
     pages: &[[
         Item::Choice {
@@ -1071,6 +1148,7 @@ pub static SAVE_SETTING: MenuDef = MenuDef {
 };
 
 pub static SAVE_REFERENCE: MenuDef = MenuDef {
+    id: MenuId::SaveReference,
     name: "Reference",
     pages: &[[
         Item::Choice { title: "Source", setting: Setting::RefSource, options: CH_SRC },
@@ -1085,6 +1163,7 @@ pub static SAVE_REFERENCE: MenuDef = MenuDef {
 };
 
 pub static SAVE_FILE: MenuDef = MenuDef {
+    id: MenuId::SaveFile,
     name: "File",
     pages: &[[
         Item::Choice {
@@ -1099,6 +1178,7 @@ pub static SAVE_FILE: MenuDef = MenuDef {
 };
 
 pub static SAVE: MenuDef = MenuDef {
+    id: MenuId::Save,
     name: "Save",
     pages: &[[
         Item::Sub { title: "Setting", menu: &SAVE_SETTING },
@@ -1111,6 +1191,7 @@ pub static SAVE: MenuDef = MenuDef {
 /// The Save overlay of the GEN screen: Setting and Reference are scope-only and hidden; F3 the
 /// file number of the image file, F4 the screenshot (`Act::SaveImage`: the Shot key's save, File Type ignored).
 pub static SAVE_GEN: MenuDef = MenuDef {
+    id: MenuId::SaveGen,
     name: "Save",
     pages: &[[
         Item::Empty,
@@ -1124,6 +1205,7 @@ pub static SAVE_GEN: MenuDef = MenuDef {
 pub const AUTO_DIM: &[&str] = &["Off", "15s", "30s", "60s"];
 
 pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
+    id: MenuId::SystemDisplay,
     name: "Display",
     pages: &[
         [
@@ -1155,10 +1237,10 @@ pub static SYSTEM_DISPLAY: MenuDef = MenuDef {
 };
 
 pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
+    id: MenuId::SystemSystem,
     name: "System",
     // One page: Shutdown, About, Upgrade, Unsafe drive, no Next. Feature decision (memory
-    // feature-decisions): no CJK, English only; the one-option Language item is not shown, its `Setting` slot
-    // stays (`RETIRED`).
+    // feature-decisions): no CJK, English only, so no Language item.
     pages: &[[
         Item::Choice {
             title: "Shutdown",
@@ -1172,6 +1254,7 @@ pub static SYSTEM_SYSTEM: MenuDef = MenuDef {
 };
 
 pub static SYSTEM: MenuDef = MenuDef {
+    id: MenuId::System,
     name: "System",
     pages: &[
         [
@@ -1286,7 +1369,7 @@ pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
             TrigKind::from_index(values[Setting::TriggerType as usize]).banded()
         }
         // TRIG page 5 "Serial" (Mode Serial only); its items follow the protocol (`serial_page`).
-        Item::Sub { menu, .. } if core::ptr::eq(menu, &raw const TRIG_SERIAL) => {
+        Item::Sub { menu, .. } if menu.id == MenuId::TrigSerial => {
             TrigKind::from_index(values[Setting::TriggerType as usize]) == TrigKind::Serial
         }
         _ => true,
@@ -1302,7 +1385,7 @@ pub fn visible(item: &Item, values: &[u8; SETTINGS]) -> bool {
 )]
 pub fn shown_page(def: &MenuDef, page: u8, values: &[u8; SETTINGS]) -> [Item; 4] {
     let src = &def.pages[page as usize];
-    if core::ptr::eq(def, &raw const SAVE_GEN) {
+    if def.id == MenuId::SaveGen {
         return *src; // the hidden items keep F3 / F4 where the scope Save menu has File
     }
     let mut out = [Item::Empty; 4];
@@ -1338,7 +1421,7 @@ pub const LOG_STOP: Item =
 /// `shown_page` of the user's state: also the settings that are not `Setting` values (Hold = Mask puts
 /// "On fail" in F1 of HOR page 2, in place of Hor Center, which is not shown meanwhile).
 pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
-    if core::ptr::eq(def, &raw const TRIG_SERIAL) {
+    if def.id == MenuId::TrigSerial {
         return serial_page(page, u);
     }
     let mut out = shown_page(def, page, &u.values());
@@ -1361,11 +1444,7 @@ pub fn shown_page_for(def: &MenuDef, page: u8, u: &UserSettings) -> [Item; 4] {
         }
     }
     // System page 2: F3 = Restore while TABLE.BIN differs or is missing
-    if u.table_restore()
-        && core::ptr::eq(def, &raw const SYSTEM)
-        && page == 1
-        && out[2] == Item::Empty
-    {
+    if u.table_restore() && def.id == MenuId::System && page == 1 && out[2] == Item::Empty {
         out[2] = TABLE_RESTORE;
     }
     // Bode (page 2): F1 = Go, Stop while the sweep runs
@@ -1429,8 +1508,7 @@ pub fn page_reachable(def: &MenuDef, page: u8, u: &UserSettings) -> bool {
 /// The "p/n" of the page switch: `n` counts the reachable pages of `def` only (Trigger: 2 to 5), `p` is the
 /// 1-based position of `page` among them (test `trigger_page_label_counts_reachable_pages`).
 pub fn page_label(def: &MenuDef, page: u8, u: &UserSettings) -> &'static str {
-    let (count, pos) = page_pos(def, page, u);
-    label_of(count, pos)
+    label_of(page_pos(def, page, u))
 }
 
 /// (reachable pages of `def`, 0-based position of `page` among them): the numbers of `page_label` (the fresh menu
@@ -1448,8 +1526,9 @@ pub fn page_pos(def: &MenuDef, page: u8, u: &UserSettings) -> (u8, u8) {
     (count, pos)
 }
 
-const fn label_of(count: u8, pos: u8) -> &'static str {
-    match (count, pos) {
+/// The label of a (count, position) of `page_pos`.
+pub(super) const fn label_of(count_pos: (u8, u8)) -> &'static str {
+    match count_pos {
         (5, 0) => "1/5",
         (5, 1) => "2/5",
         (5, 2) => "3/5",

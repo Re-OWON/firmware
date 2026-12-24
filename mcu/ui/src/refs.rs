@@ -181,9 +181,8 @@ impl RefShown {
     /// a key or the menu time, another menu opened), so the info line does not stay over the plot. true = dropped now
     /// (redraw).
     pub fn menu_seen(&mut self, menu: &Menu) -> bool {
-        let on_reference = menu
-            .current()
-            .is_some_and(|(def, _)| core::ptr::eq(def, &raw const crate::menu::SAVE_REFERENCE));
+        let on_reference =
+            menu.current().is_some_and(|(def, _)| def.id == crate::menu::MenuId::SaveReference);
         !on_reference && self.missing.take().is_some()
     }
 }

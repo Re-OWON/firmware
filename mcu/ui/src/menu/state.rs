@@ -18,6 +18,12 @@ fn open_top(def: &'static MenuDef) -> [Option<(&'static MenuDef, u8)>; DEPTH] {
     p
 }
 
+/// The menu a Sub item pointing at `menu` opens: the Measure menu's Decode slot opens the menu of
+/// the protocol in use.
+fn opened_by(menu: &'static MenuDef, u: &UserSettings) -> &'static MenuDef {
+    if menu.id == MenuId::MeasureDecode { decode_def(u.decode()) } else { menu }
+}
+
 /// `Menu::path_code`: the slot of the last open level.
 pub const PATH_END: u8 = 0xFF;
 
@@ -70,9 +76,24 @@ pub const PEEK_MS: u32 = 1500;
 /// The Hold item's note when a press is refused (the FFT view shows CH1+CH2).
 const HOLD_REFUSED: &str = "FFT CH1+2";
 
-/// The F keys (cell k of the scope's status cells: CH1, CH2, HOR, TRIG) and the TOP key of each cell.
-const CELL_KEYS: [(Key, Key); 4] =
-    [(Key::F1, Key::Ch1), (Key::F2, Key::Ch2), (Key::F3, Key::Hor), (Key::F4, Key::Trigger)];
+/// The status cell over each F key (slot 0..=3): its top key, its menu and the focus it stands for.
+const CELLS: [(Key, &MenuDef, fpgamap::focus::Focus); 4] = {
+    use fpgamap::focus::Focus;
+    [
+        (Key::Ch1, &CH1, Focus::Channel(0)),
+        (Key::Ch2, &CH2, Focus::Channel(1)),
+        (Key::Hor, &HOR, Focus::Horizontal),
+        (Key::Trigger, &TRIGGER, Focus::Trigger),
+    ]
+};
+
+/// The F keys by soft-key slot.
+const F_KEYS: [Key; 4] = [Key::F1, Key::F2, Key::F3, Key::F4];
+
+/// The soft-key slot (0..=3) of an F key, None = another key.
+fn f_slot(key: Key) -> Option<u8> {
+    F_KEYS.iter().position(|k| *k == key).map(|slot| slot as u8)
+}
 
 /// What the menu and the readout show of a segmented record, packed in 7 bytes of alignment 1 (RAM, the
 /// menu is copied into the drawn state; 7 bytes fit the Menu's padding, 8 grew Menu and screen::Drawn by 8 each).
@@ -165,12 +186,7 @@ impl Menu {
     /// not drawn.
     /// The model the menu shows is compared by the caller (ui::screen::dirty: `UserSettings`, the FFT view).
     pub fn drawn_change(&self, old: &Menu) -> MenuChange {
-        let path = self.path.iter().zip(&old.path).all(|(a, b)| match (a, b) {
-            (None, None) => true,
-            (Some((d, i)), Some((e, j))) => core::ptr::eq(*d, *e) && i == j,
-            _ => false,
-        });
-        if !path
+        if self.path != old.path
             || self.armed != old.armed
             || self.note != old.note
             || self.channel != old.channel
@@ -353,7 +369,7 @@ impl Menu {
             Key::Save if gen_screen => {
                 self.last_key_ms = now_ms;
                 self.note = None;
-                let same = matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &raw const SAVE_GEN));
+                let same = self.top() == Some(MenuId::SaveGen);
                 self.close();
                 if !same {
                     self.path = open_top(&SAVE_GEN);
@@ -374,20 +390,13 @@ impl Menu {
     pub fn path_code(&self, u: &UserSettings) -> [u8; 6] {
         let mut out = [0, 0, PATH_END, 0, PATH_END, 0];
         let Some((top, _)) = self.path[0] else { return out };
-        out[0] = TOP.iter().position(|(_, d)| core::ptr::eq(*d, top)).map_or(0, |i| i as u8 + 1);
+        out[0] = TOP.iter().position(|(_, d)| d.id == top.id).map_or(0, |i| i as u8 + 1);
         for l in 0..DEPTH {
             let Some((def, page)) = self.path[l] else { break };
             out[2 * l + 1] = page;
             let Some((next, _)) = self.path.get(l + 1).copied().flatten() else { break };
             let slot = shown_page_for(def, page, u).iter().position(|i| match *i {
-                Item::Sub { menu, .. } => core::ptr::eq(
-                    next,
-                    if core::ptr::eq(menu, &raw const MEASURE_DECODE) {
-                        decode_def(u.decode())
-                    } else {
-                        menu
-                    },
-                ),
+                Item::Sub { menu, .. } => next.id == opened_by(menu, u).id,
                 _ => false,
             });
             out[2 * l + 2] = slot.map_or(PATH_END, |s| s as u8);
@@ -416,8 +425,7 @@ impl Menu {
             }
             m.path[l] = Some((def, code[2 * l + 1]));
             if l + 1 < DEPTH && code[2 * l + 2] != PATH_END {
-                let key =
-                    [Key::F1, Key::F2, Key::F3, Key::F4].get(code[2 * l + 2] as usize).copied()?;
+                let key = F_KEYS.get(code[2 * l + 2] as usize).copied()?;
                 m.key(&mut scratch, fft, key, 0);
                 m.path[l + 1]?;
             } else {
@@ -426,6 +434,11 @@ impl Menu {
         }
         m.list_open = list;
         Some(m)
+    }
+
+    /// The open top menu, None = closed.
+    fn top(&self) -> Option<MenuId> {
+        self.path[0].map(|(def, _)| def.id)
     }
 
     /// The current (menu, page) or None when closed.
@@ -501,12 +514,8 @@ impl Menu {
         let key = match key {
             // CH1/2 rule: an open channel menu switches to the other one; with no
             // channel menu open the first press reopens the last selected channel (from power-up CH1, as before).
-            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &raw const CH1)) => {
-                Key::Ch2
-            }
-            Key::Chan if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, &raw const CH2)) => {
-                Key::Ch1
-            }
+            Key::Chan if self.top() == Some(MenuId::Ch1) => Key::Ch2,
+            Key::Chan if self.top() == Some(MenuId::Ch2) => Key::Ch1,
             Key::Chan if self.channel == 1 => Key::Ch2,
             Key::Chan => Key::Ch1,
             k => k,
@@ -514,19 +523,11 @@ impl Menu {
         // With no menu open, Fk acts on the status cell k (CH1, CH2, HOR,
         // TRIG): the first press moves the arrow focus to that cell (as its TOP key would, without the menu); a press
         // on the cell that already has the focus is its TOP key (opens that menu).
-        let key = match CELL_KEYS.iter().find(|(f, _)| *f == key) {
-            Some(&(_, top)) if self.path[0].is_none() => {
-                let cell = match top {
-                    Key::Ch1 => fpgamap::focus::Focus::Channel(0),
-                    Key::Ch2 => fpgamap::focus::Focus::Channel(1),
-                    Key::Hor => fpgamap::focus::Focus::Horizontal,
-                    _ => fpgamap::focus::Focus::Trigger,
-                };
+        let key = match f_slot(key) {
+            Some(slot) if self.path[0].is_none() => {
+                let (top, def, cell) = CELLS[slot as usize];
                 if self.focus(u) != cell {
-                    let def = TOP.iter().find(|(k, _)| *k == top).map_or(&TRIGGER, |t| t.1);
-                    if top == Key::Ch1 || top == Key::Ch2 {
-                        self.channel = u8::from(top == Key::Ch2);
-                    }
+                    self.select_channel(def);
                     self.focus_key(def);
                     return Event::Redraw;
                 }
@@ -537,14 +538,8 @@ impl Menu {
         if let Some(&(_, def)) = TOP.iter().find(|(k, _)| *k == key) {
             self.disarm();
             self.list_open = false;
-            if core::ptr::eq(def, &raw const CH1) {
-                self.channel = 0;
-            } else if core::ptr::eq(def, &raw const CH2) {
-                self.channel = 1;
-            }
-            if matches!(self.path[0], Some((open, _)) if core::ptr::eq(open, def))
-                && self.level() == 1
-            {
+            self.select_channel(def);
+            if self.top() == Some(def.id) && self.level() == 1 {
                 self.path = [None; DEPTH]; // same key closes: the focus stays
             } else {
                 self.path = open_top(def);
@@ -569,12 +564,9 @@ impl Menu {
         if let Some(event) = self.peek_key(u, fft, key, now_ms) {
             return event;
         }
-        let slot = match key {
-            Key::F1 => 0u8,
-            Key::F2 => 1,
-            Key::F3 => 2,
-            Key::F4 => 3,
-            Key::Return => {
+        let slot = match (f_slot(key), key) {
+            (Some(slot), _) => slot,
+            (None, Key::Return) => {
                 // Manual 'otherwise press the Return key': Return on the confirm prompt only cancels it.
                 if self.disarm() {
                     return Event::Redraw;
@@ -584,7 +576,7 @@ impl Menu {
                 return Event::Redraw;
             }
             // Every other key cancels the confirm and then does its job (the caller's: Auto, Run/Stop, arrows).
-            _ => {
+            (None, _) => {
                 self.cancelled |= self.disarm();
                 return Event::Ignored;
             }
@@ -656,21 +648,16 @@ impl Menu {
             }
             Item::Sub { menu, .. } => {
                 let l = self.level();
-                // the Measure menu's Decode slot opens the menu of the protocol in use
-                let menu = if core::ptr::eq(menu, &raw const MEASURE_DECODE) {
-                    decode_def(u.decode())
-                } else {
-                    menu
-                };
+                let menu = opened_by(menu, u);
                 if l < DEPTH {
                     self.path[l] = Some((menu, 0));
                 }
-                if core::ptr::eq(menu, &raw const CURSOR) {
+                if menu.id == MenuId::Cursor {
                     let type_on = u.get(Setting::CursorType) != 0;
                     self.focus =
                         self.focus.after(fpgamap::focus::FocusEvent::CursorMenuOpened { type_on });
                 }
-                if core::ptr::eq(menu, &raw const MEASURE_FFT) {
+                if menu.id == MenuId::MeasureFft {
                     // Measure > FFT opened while FFT is On -> focus FFT
                     self.focus = self
                         .focus
@@ -906,26 +893,23 @@ impl Menu {
     ) -> Option<Event> {
         let n = MEASURE_LIST.len() as u8;
         let at = (u.get(Setting::MeasureType)).min(n - 1);
-        let slot = match key {
-            Key::Return => {
+        let slot = match (f_slot(key), key) {
+            (Some(slot), _) => slot,
+            (None, Key::Return) => {
                 self.list_open = false;
                 return Some(Event::Redraw);
             }
-            Key::Up | Key::Down => {
+            (None, Key::Up | Key::Down) => {
                 let next = if key == Key::Down { (at + 1) % n } else { (at + n - 1) % n };
                 u.set(Setting::MeasureType, next);
                 return Some(Event::Redraw);
             }
-            Key::F1 => 0,
-            Key::F2 => 1,
-            Key::F3 => 2,
-            Key::F4 => 3,
-            _ => {
+            (None, _) => {
                 self.list_open = false;
                 return None;
             }
         };
-        if !matches!(shown_page_for(def, page, u)[slot], Item::Checklist { .. }) {
+        if !matches!(shown_page_for(def, page, u)[slot as usize], Item::Checklist { .. }) {
             self.list_open = false;
             return None;
         }
@@ -1024,23 +1008,26 @@ impl Menu {
         Event::Set(setting, u.get(setting)) // the stored value: `set` may refuse one
     }
 
+    /// The key of a channel menu selects that channel, any other menu keeps the last one.
+    fn select_channel(&mut self, def: &'static MenuDef) {
+        match def.id {
+            MenuId::Ch1 => self.channel = 0,
+            MenuId::Ch2 => self.channel = 1,
+            _ => {}
+        }
+    }
+
     /// The menu key `def` was opened (not closed): the focus table rows CH1/2, HOR, Trig key.
     fn focus_key(&mut self, def: &'static MenuDef) {
         use fpgamap::focus::FocusEvent;
-        let ev = if core::ptr::eq(def, &raw const CH1) {
-            Some(FocusEvent::ChannelKey(0))
-        } else if core::ptr::eq(def, &raw const CH2) {
-            Some(FocusEvent::ChannelKey(1))
-        } else if core::ptr::eq(def, &raw const HOR) {
-            Some(FocusEvent::HorKey)
-        } else if core::ptr::eq(def, &raw const TRIGGER) {
-            Some(FocusEvent::TrigKey)
-        } else {
-            None
+        let ev = match def.id {
+            MenuId::Ch1 => FocusEvent::ChannelKey(0),
+            MenuId::Ch2 => FocusEvent::ChannelKey(1),
+            MenuId::Hor => FocusEvent::HorKey,
+            MenuId::Trigger => FocusEvent::TrigKey,
+            _ => return,
         };
-        if let Some(ev) = ev {
-            self.focus = self.focus.after(ev);
-        }
+        self.focus = self.focus.after(ev);
     }
 
     /// Menu time: closes the bar `Setting::MenuTime` after the last key. True = closed now (redraw).

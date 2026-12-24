@@ -105,14 +105,35 @@ pub(crate) fn each_menu(f: &mut dyn FnMut(&'static MenuDef)) {
 /// page 2), Interval in F3 and Start / Stop in F4 (Type Log csv, Save > File).
 static SWAPPED_IN: [MenuDef; 2] = [
     MenuDef {
+        id: MenuId::Hor,
         name: "Swapped in (Mask, Log start)",
         pages: &[[HOR_ON_FAIL, Item::Empty, LOG_INTERVAL, LOG_START]],
     },
     MenuDef {
+        id: MenuId::SaveFile,
         name: "Swapped in (Log stop)",
         pages: &[[Item::Empty, Item::Empty, Item::Empty, LOG_STOP]],
     },
 ];
+
+/// The menu code tells menus apart by `MenuDef::id`: two menus of the tree with one id (a copied
+/// line) would be one menu to it. The `SWAPPED_IN` pages are no menus of the tree, they carry the
+/// id of the menu they appear in.
+#[test]
+fn every_menu_has_its_own_id() {
+    let mut seen: std::vec::Vec<&'static MenuDef> = std::vec::Vec::new();
+    let mut check = |def: &'static MenuDef| {
+        if SWAPPED_IN.iter().any(|s| core::ptr::eq(s, def)) {
+            return;
+        }
+        match seen.iter().find(|d| d.id == def.id) {
+            Some(d) => assert!(core::ptr::eq(*d, def), "{:?}: {} and {}", def.id, d.name, def.name),
+            None => seen.push(def),
+        }
+    };
+    each_menu(&mut check);
+    check(&SAVE_GEN); // the generator screen's Save key, not in TOP
+}
 
 #[test]
 fn tree_shape() {
@@ -1278,6 +1299,46 @@ fn visible_if_file_source_hidden_for_image_and_page_repacks() {
     assert_eq!(m.key(Key::F3, 3000), Event::Set(Setting::FileSource, 0), "Source is back");
 }
 
+/// The fw acts on `a` when a menu item asks for it. No `_` arm: a new act does not compile here
+/// until it answers. SaveImage comes from the Shot key and UpgradeDisarm from the armed Upgrade
+/// item: neither is an item of its own.
+fn act_has_fw_handler(a: Act) -> bool {
+    match a {
+        Act::SaveImage | Act::UpgradeDisarm => false,
+        Act::HorCenter
+        | Act::MeasureTypes
+        | Act::TriggerCenter
+        | Act::Force
+        | Act::SaveSetting
+        | Act::CallSetting
+        | Act::SaveReference
+        | Act::SaveFile
+        | Act::DefaultSetting
+        | Act::FactorySetting
+        | Act::SelfCal
+        | Act::About
+        | Act::Upgrade
+        | Act::Lane1
+        | Act::LogStart
+        | Act::LogStop
+        | Act::Hold
+        | Act::Segments
+        | Act::SegmentNext
+        | Act::BodeGo
+        | Act::BodeStop
+        | Act::ListUp
+        | Act::ListDown
+        | Act::ListPageUp
+        | Act::ListPageDown
+        | Act::ListJump
+        | Act::DecodeExport
+        | Act::BodeExport
+        | Act::FftExport
+        | Act::Unsafe
+        | Act::Restore => true,
+    }
+}
+
 /// Every shown item has a fw reader and changes a console-readable setting. Walks the shown pages of the whole
 /// tree (every top menu, sub-menu and page) in each visible-if state (Cursor Type None / set, File Type Wave / Image, Trigger Mode Edge / Slope),
 /// presses each Choice / Radio and checks (a) the press reports `Event::Set`, (b) `Menu::values()` (the array the fw
@@ -1289,8 +1350,6 @@ fn visible_if_file_source_hidden_for_image_and_page_repacks() {
 fn every_shown_item_changes_a_console_readable_setting() {
     use std::vec::Vec;
     let f = [Key::F1, Key::F2, Key::F3, Key::F4];
-    // SaveImage comes from the Shot key and UpgradeDisarm from the armed Upgrade item: neither is an item of its own.
-    let act_has_fw_handler = |a: Act| !matches!(a, Act::SaveImage | Act::UpgradeDisarm);
     // The menu of `values` with the CAN decode protocol (Mode Serial shows all three nibbles).
     // The TRIG > Serial pages follow the protocol and the image (`serial_page`): `proto` is the decode protocol of the state.
     let user_of = |values: &[u8; SETTINGS], proto: fpgamap::decode_menu::Protocol| {
