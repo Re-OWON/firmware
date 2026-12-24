@@ -133,7 +133,7 @@ pub fn build() -> Vec<Scene> {
     }
     // measure_mean_readout: Down x6 to Mean, F3 ticks it, Return closes the list (the menu stays); a value of -50 mV at the BNC (10X probe: -500.0mV) in the fixture
     let mut fx_mean = Fixture::default();
-    fx_mean.meas.1[6] = Some(fpgamap::measure::Value::Uv(-50_000));
+    fx_mean.meas.values[6] = Some(fpgamap::measure::Value::Uv(-50_000));
     let keys = [Measure, F1, F3, Down, Down, Down, Down, Down, Down, F3, Return];
     let (m, u, _) = menu_after(&keys, |_| ());
     assert!(!m.list_open() && u.measures() == 1 << 6, "only Mean ticked, list closed");

@@ -7,6 +7,7 @@ use crate::{
     about, cursor, decode_view, dmm_screen, event_list, fft_label, fpga_image, gen_screen,
     main_screen, measure_view, menu, note, readouts, refs, screens,
 };
+use fpgamap::measure::{Kind, Value};
 use fpgamap::start::Setup;
 
 mod drawn;
@@ -55,12 +56,46 @@ pub fn page(test_screen: Option<usize>, mode: fpgamap::instrument::Mode) -> Page
     }
 }
 
+/// The frequency counter reading at its last refresh (`app::readout_view` refreshes and keeps it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CounterShown {
+    /// When it was refreshed.
+    pub at_ms: u32,
+    /// The trigger source it is of (0-based).
+    pub ch: usize,
+    /// None = no reading.
+    pub milli_hz: Option<u64>,
+}
+
+impl CounterShown {
+    pub const NEW: CounterShown = CounterShown { at_ms: 0, ch: 0, milli_hz: None };
+}
+
+/// The measurement values at their last refresh (`app::readout_view` refreshes and keeps them).
+pub struct MeasShown {
+    /// When the shown kinds were refreshed.
+    pub at_ms: u32,
+    /// The Source they are of (a channel, 0-based, or `SOURCE_MATH`).
+    pub source: usize,
+    /// One value per kind (`Kind::index`); None = no value.
+    pub values: [Option<Value>; Kind::COUNT],
+}
+
+impl MeasShown {
+    pub const NEW: MeasShown = MeasShown { at_ms: 0, source: 0, values: [None; Kind::COUNT] };
+
+    /// The values if they are of `source` (it may have changed since the last refresh).
+    pub fn of(&self, source: usize) -> Option<&[Option<Value>; Kind::COUNT]> {
+        (self.source == source).then_some(&self.values)
+    }
+}
+
 /// The frequency counter's value to show (`Screen::counter_freq`): only while an acquisition runs
-/// and only of its trigger source. `counter` = `ReadoutShown::counter_shown` (its refresh time, the channel, mHz).
+/// and only of its trigger source.
 #[inline(never)] // one body for every `screen_view!`
-pub fn counter_freq(counter: &(u32, usize, Option<u64>), running: Option<&Setup>) -> Option<u64> {
-    let &(_, channel, freq) = counter;
-    freq.filter(|_| running.is_some_and(|s| s.trig_source.index() == channel))
+pub fn counter_freq(counter: &CounterShown, running: Option<&Setup>) -> Option<u64> {
+    let of_source = |s: &Setup| s.trig_source.index() == counter.ch;
+    counter.milli_hz.filter(|_| running.is_some_and(of_source))
 }
 
 /// Which panel the overlay rule (`overlay_kind`) shows, before the About input is built (only when About shows).
@@ -131,8 +166,8 @@ pub struct Screen<'a> {
     pub counter_freq: Option<u64>,
     /// Hold = Mask running: (failed, tested) for the readout "Mask <failed>/<tested>".
     pub mask: Option<(u32, u32)>,
-    /// (source channel of the values, values of its 12 measure kinds)
-    pub meas_values: &'a (usize, [Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT]),
+    /// The measurement values (drawn while they are of the Source).
+    pub meas_values: &'a MeasShown,
     /// The statistics of the Source's 12 kinds (Show = Stats).
     pub meas_stats: &'a fpgamap::measure::Stats,
     pub power: main_screen::PowerInput,
@@ -324,12 +359,11 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             }
             // automatic measurement readout, lower left, above the menu bar while it is open.
             let src = user.measure_source();
-            let (values_ch, values) = v.meas_values;
             let view = measure_view::MeasureView {
                 mask: user.measures_shown(),
                 ch: src,
                 // Values of the other channel (Source just changed) = '-' until the next refresh.
-                values: (*values_ch == src).then_some(values),
+                values: v.meas_values.of(src),
                 probe: user.measure_probe(),
             };
             match user.show() {

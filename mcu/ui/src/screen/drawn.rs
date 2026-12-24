@@ -181,7 +181,7 @@ impl Drawn {
             dmm_stats: dmm_stats_key(v.dmm_ui.stats()),
             counter: super::counter_on(user).then_some(v.counter_freq),
             mask: v.mask,
-            meas: (v.meas_values.0 == src).then(|| meas_key(&v.meas_values.1)),
+            meas: v.meas_values.of(src).map(meas_key),
             stamp: v.meas_stats.shown_stamp(),
             power: main_screen::PowerShown::of(v.power),
             triggered: v.triggered,

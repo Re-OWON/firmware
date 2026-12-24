@@ -19,9 +19,11 @@ fn mask_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState)
         ui.redraw.request();
     }
     let hold = acq.shadow.hold();
-    let shown = (hold.mode() == fpgamap::hold::HoldMode::Mask).then(|| hold.mask_counts());
-    if shown != ui.readout.mask_shown {
-        ui.readout.mask_shown = shown;
+    let shown = (hold.mode() == fpgamap::hold::HoldMode::Mask).then(|| {
+        let (tested, failed) = hold.mask_counts();
+        (failed, tested)
+    });
+    if ui.readout.show_mask(shown) {
         ui.redraw.request();
     }
 }
@@ -41,20 +43,19 @@ pub(crate) fn pass_measure(
     }
     mask_tick(fpga, acq, ui);
     let Some(setup) = acq.app.acq_setup() else { return };
-    ui.readout.counter_hold.track(setup, acq.app.settings(), ms);
+    ui.readout.counter_hold().track(setup, acq.app.settings(), ms);
     if ms.wrapping_sub(acq.meas_at) < MEAS_PERIOD_MS {
         return;
     }
     let setup = *setup;
     acq.meas_at = ms;
-    let fresh = pass_measure_update(fpga, acq, &mut ui.readout.counter_hold, &setup);
+    let fresh = pass_measure_update(fpga, acq, ui.readout.counter_hold(), &setup);
     acq.acquire.engine.read_trig_means(fpga);
     // a Single that finished turns the top bar to 'Stop' without a key (poll on the measure tick);
     // Trig / Ready / Auto follow the FPGA trigger state the same way.
     let held = acq.acquire.engine.held(fpga, &setup);
     let trig_changed = acq.acquire.engine.read_trig_state(fpga);
-    if held != ui.readout.held_shown || trig_changed {
-        ui.readout.held_shown = held;
+    if ui.readout.show_held(held) || trig_changed {
         ui.redraw.request();
     }
     let trig_mean = acq
@@ -62,10 +63,9 @@ pub(crate) fn pass_measure(
         .settings()
         .trigger_ac()
         .then(|| acq.acquire.engine.trig_means()[setup.trig_source.index()]);
-    if trig_mean != ui.readout.trig_mean_shown {
+    if ui.readout.show_trig_mean(trig_mean) {
         // DC -> AC / AC -> DC: the coupling key already requested a redraw; a second one is
         // harmless.
-        ui.readout.trig_mean_shown = trig_mean;
         ui.redraw.request();
     }
     let math_take = acq
@@ -76,16 +76,9 @@ pub(crate) fn pass_measure(
     ui.readout.readout(settings, meas_last, math_take, &setup, ms, fresh);
     // the Bode plot owns the Trend ring while shown (app::bode): the measure Trend does not push
     if !acq.app.bode_plot() {
-        readout_view::trend(acq.shadow.hold(), &ui.readout.meas_stats, settings, fresh);
+        readout_view::trend(acq.shadow.hold(), ui.readout.stats(), settings, fresh);
     }
-    readout_view::counter(
-        &mut ui.readout.counter_shown,
-        &ui.readout.counter_hold,
-        acq.app.settings(),
-        &setup,
-        meas_last,
-        ms,
-    );
+    ui.readout.refresh_counter(settings, &setup, meas_last, ms);
     bode_tick(fpga, acq, ui, fresh);
     if fresh {
         acq.app.autoset_measured();
