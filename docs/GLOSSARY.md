@@ -3,9 +3,9 @@
 Project terms and abbreviations used in this tree, alphabetical. Format: **term** - definition (where it is
 specified). Paths are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`).
 
-**.upp** - the scope's update package (stock format: header + app section + optional FPGA section); the own
-bootloader installs a file named `REOWON.UPP` from the user drive (the stock one: `Scope.upp`). Built by the package script of the toolchain (app-only), codec
-in the toolchain (docs/17, mcu/README.md).
+**.upp** - an update file on the user drive. `REOWON.UPP` = own format (header, app image, optional FPGA image), installed by
+the own bootloader and built by the package script of the toolchain. `Scope.upp` = the stock container, read by the stock
+bootloader only (docs/17, mcu/README.md).
 
 **0x53C2 image / interface v2** - the previous block-native register map (image ID 0x53C2); the unit runs it until
 the first interface-v3 flash; frozen as the v2 reference.
