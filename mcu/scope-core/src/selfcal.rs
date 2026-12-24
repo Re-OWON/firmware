@@ -227,10 +227,6 @@ pub enum Fail {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "the value is returned by value once per self-cal step; a Box needs an allocator (no_std, none) and the large variant carries the Correction result itself"
-)]
 pub enum Progress {
     /// Apply `setup()` with `corrected(master, &current())`, let it settle, call `step` again.
     Again,
@@ -548,7 +544,7 @@ impl SelfCal {
         {
             return Err(Fail::Range);
         }
-        Ok(Some(HalfMatch::Measured { gain: h.gain as i16, trim: h.trim as i16 }))
+        Ok(Some(HalfMatch::measured(h.gain as i16, h.trim as i16)))
     }
 
     /// One position of a halves step: None before the channel's last one, then its reading without the limits.
@@ -926,10 +922,8 @@ mod tests {
         })
     }
 
-    const EQUAL: Correction = Correction {
-        halves: [HalfMatch::Measured { gain: HalfMatch::ONE as i16, trim: 0 }; 2],
-        ..ZERO
-    };
+    const EQUAL: Correction =
+        Correction { halves: [HalfMatch::measured(HalfMatch::ONE as i16, 0); 2], ..ZERO };
 
     const NO_SHIFT: [[i32; 16]; 2] = [[0; 16]; 2];
 
@@ -1351,13 +1345,10 @@ mod tests {
     fn probe_measures_one_channel_at_the_asked_range_and_changes_nothing() {
         let master = unit_like_master();
         let mut stored = ZERO;
-        stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
-        stored.bw_on = [[1; 16]; 2];
+        stored.ends = [[[3, -2]; RANGES], [[-4, 5]; RANGES]];
+        stored.bw_on = [[1; RANGES]; 2];
         stored.mid = [[2; RANGES]; 2];
-        stored.halves = [
-            HalfMatch::Measured { gain: 16000, trim: 3 },
-            HalfMatch::Measured { gain: 16500, trim: -2 },
-        ];
+        stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
         let Progress::Done(run) = halves_run(&master, &line(1.018, -1.7), &mut 7) else { panic!() };
         let run_halves = run.halves;
         for range in [4, 9, 10, 13] {
@@ -1437,13 +1428,10 @@ mod tests {
     fn sweep_prints_the_planted_difference_and_changes_nothing() {
         let master = unit_like_master();
         let mut stored = ZERO;
-        stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
-        stored.bw_on = [[1; 16]; 2];
+        stored.ends = [[[3, -2]; RANGES], [[-4, 5]; RANGES]];
+        stored.bw_on = [[1; RANGES]; 2];
         stored.mid = [[2; RANGES]; 2];
-        stored.halves = [
-            HalfMatch::Measured { gain: 16000, trim: 3 },
-            HalfMatch::Measured { gain: 16500, trim: -2 },
-        ];
+        stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
         for (ch, range) in [(0u8, 10u8), (1, 10), (0, 9)] {
             let before = stored;
             let (pts, sc) = sweep_run(&master, &stored, ch, range, &line(1.018, -1.7), &mut 5);
@@ -1505,10 +1493,10 @@ mod tests {
     fn correction_is_chosen_per_bw_limit() {
         let master = Cal::parse(TABLE).unwrap();
         let mut c = ZERO;
-        c[0][4] = [1, 2];
-        c[1][4] = [-3, 4];
-        c.bw_on[0][4] = 5;
-        c.bw_on[1][4] = -7;
+        c[0][0] = [1, 2];
+        c[1][0] = [-3, 4];
+        c.bw_on[0][0] = 5;
+        c.bw_on[1][0] = -7;
         let at = |cal: &Cal, ch: usize| {
             (
                 i32::from(cal.dac_lo[ch][4]) - i32::from(master.dac_lo[ch][4]),
@@ -1526,7 +1514,7 @@ mod tests {
         // the BW cell reads and writes like an end (console SCAL? / SCAL SET <ch> <range> BW)
         assert_eq!(end_codes(&c, 1, Cell::Bw)[4], -7);
         let set = with_cell(&master, &c, CellAt { ch: 0, range: 5, cell: Cell::Bw }, -2).unwrap();
-        assert_eq!((set.bw_on[0][5], set.ends, set.bw_on[1]), (-2, c.ends, c.bw_on[1]));
+        assert_eq!((set.bw_on[0][1], set.ends, set.bw_on[1]), (-2, c.ends, c.bw_on[1]));
         assert_eq!(
             with_cell(&master, &c, CellAt { ch: 0, range: 5, cell: Cell::Half }, 0),
             Err(CellRefusal::NoSuchCell)
@@ -1582,7 +1570,7 @@ mod tests {
         assert_eq!(miss(&c, false), (0, 0, 0, 0), "limit off");
         assert_eq!(miss(&c, true), (0, 0, 0, 0), "limit on");
         assert!(
-            c.bw_on[0][4] != 0 && c.bw_on[1][4] != 0 && c.bw_on[0][5] != 0 && c.bw_on[1][5] != 0,
+            c.bw_on[0][0] != 0 && c.bw_on[1][0] != 0 && c.bw_on[0][1] != 0 && c.bw_on[1][1] != 0,
             "{:?}",
             c.bw_on
         );
@@ -1897,10 +1885,10 @@ mod tests {
         assert_eq!(i32::from(master.dac_hi[0][9]) - i32::from(master.dac_lo[0][9]), span);
         let mut sc = SelfCal { range: 9, point: Point::Hi, ..SelfCal::new() };
         assert_eq!(sc.step(&master, [flat(ch1_first), flat(74504)]), Progress::Again);
-        assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-2, -1));
+        assert_eq!((sc.current()[0][5][1], sc.current()[1][5][1]), (-2, -1));
         assert_eq!(sc.step(&master, [flat(75928), flat(75744)]), Progress::Again);
         assert_eq!(
-            (sc.current()[0][9][1], sc.current()[1][9][1]),
+            (sc.current()[0][5][1], sc.current()[1][5][1]),
             (-1, 0),
             "CH1 inside the bracket, CH2 done"
         );
@@ -1927,7 +1915,7 @@ mod tests {
             (9, Point::Mid, [0, 0]),
             "range 9 end point 1 done, on to its centre point"
         );
-        assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-1, 0));
+        assert_eq!((sc.current()[0][5][1], sc.current()[1][5][1]), (-1, 0));
         let t: Vec<_> = sc.trace().map(|e| (e.iter, e.before, e.after)).collect();
         assert_eq!(
             t,
@@ -1947,14 +1935,10 @@ mod tests {
         let start = || {
             let mut sc = SelfCal { range: 11, point: Point::Hi, ..SelfCal::new() };
             assert_eq!(sc.step(&master, [flat(74121), flat(74340)]), Progress::Again);
-            assert_eq!(
-                (sc.current()[0][11][1], sc.current()[1][11][1]),
-                (-7, -5),
-                "as on the unit"
-            );
+            assert_eq!((sc.current()[0][7][1], sc.current()[1][7][1]), (-7, -5), "as on the unit");
             assert_eq!(sc.step(&master, [flat(75549), flat(75535)]), Progress::Again);
             assert_eq!(
-                (sc.current()[0][11][1], sc.current()[1][11][1]),
+                (sc.current()[0][7][1], sc.current()[1][7][1]),
                 (-4, -3),
                 "inside both brackets"
             );
@@ -1964,25 +1948,25 @@ mod tests {
         let mut sc = start();
         assert_eq!(sc.step(&master, [flat(74774), flat(75031)]), Progress::Again);
         assert_eq!(sc.position(), (11, Point::Mid, [0, 0]));
-        assert_eq!((sc.current()[0][11][1], sc.current()[1][11][1]), (-4, -3));
+        assert_eq!((sc.current()[0][7][1], sc.current()[1][7][1]), (-4, -3));
         // staircase: the lower level again -> CH1 tries -5, CH2 -4; the upper level there -> 1-code brackets end on
         // the lower |error| (CH1 -4: 484 < 549, CH2 -3: 473 < 535).
         let mut sc = start();
         assert_eq!(sc.step(&master, [flat(74516), flat(74527)]), Progress::Again);
-        assert_eq!((sc.current()[0][11][1], sc.current()[1][11][1]), (-5, -4));
+        assert_eq!((sc.current()[0][7][1], sc.current()[1][7][1]), (-5, -4));
         assert_eq!(sc.step(&master, [flat(75549), flat(75535)]), Progress::Again);
         assert_eq!(sc.position(), (11, Point::Mid, [0, 0]));
-        assert_eq!((sc.current()[0][11][1], sc.current()[1][11][1]), (-4, -3));
+        assert_eq!((sc.current()[0][7][1], sc.current()[1][7][1]), (-4, -3));
         let iters: Vec<_> = sc.trace().map(|e| e.iter).collect();
         assert_eq!(iters, [[1, 1], [2, 2], [3, 3], [3, 3]], "no NoConverge: 3 moves each");
 
         // Range 10 end point 1 of the same run (reference, unchanged): 0 -> -2 / -4, then both within the tolerance.
         let mut sc = SelfCal { range: 10, point: Point::Hi, ..SelfCal::new() };
         assert_eq!(sc.step(&master, [flat(74374), flat(73937)]), Progress::Again);
-        assert_eq!((sc.current()[0][10][1], sc.current()[1][10][1]), (-2, -4));
+        assert_eq!((sc.current()[0][6][1], sc.current()[1][6][1]), (-2, -4));
         assert_eq!(sc.step(&master, [flat(74853), flat(75386)]), Progress::Again);
         assert_eq!(sc.position(), (10, Point::Mid, [0, 0]));
-        assert_eq!((sc.current()[0][10][1], sc.current()[1][10][1]), (-2, -4));
+        assert_eq!((sc.current()[0][6][1], sc.current()[1][6][1]), (-2, -4));
     }
 
     /// CH1 at -1 still 700 mc off (2.65 half steps, past the old bracket's 600 mc acceptance) on either side of the
@@ -2003,7 +1987,7 @@ mod tests {
             let (master, mut sc) = two_steps();
             assert_eq!(sc.step(&master, [flat(ch1_at_minus_1), flat(74700)]), Progress::Again);
             assert_eq!(sc.position(), (9, Point::Mid, [0, 0]), "{ch1_at_minus_1}");
-            assert_eq!((sc.current()[0][9][1], sc.current()[1][9][1]), (-1, 0), "{ch1_at_minus_1}");
+            assert_eq!((sc.current()[0][5][1], sc.current()[1][5][1]), (-1, 0), "{ch1_at_minus_1}");
             assert_eq!(
                 sc.trace().last().unwrap().iter,
                 [2, 1],
@@ -2161,13 +2145,13 @@ mod tests {
     fn corrected_applies_and_saturates() {
         let master = Cal::parse(TABLE).unwrap();
         let mut c = ZERO;
-        c[0][10][0] = 5;
-        c[1][10][1] = -7;
+        c[0][6][0] = 5;
+        c[1][6][1] = -7;
         let k = corrected(&master, &c, [false; 2]);
         assert_eq!(i32::from(k.dac_lo[0][10]), i32::from(master.dac_lo[0][10]) + 5);
         assert_eq!(i32::from(k.dac_hi[1][10]), i32::from(master.dac_hi[1][10]) - 7);
         assert_eq!(k.dac_lo[1][10], master.dac_lo[1][10]);
-        c[0][4][1] = i16::MIN;
+        c[0][0][1] = i16::MIN;
         assert_eq!(corrected(&master, &c, [false; 2]).dac_hi[0][4], 0);
         assert_eq!(SelfCal::new().percent(), 0);
         assert_eq!(SelfCal::new().trace().count(), 0);
@@ -2179,8 +2163,8 @@ mod tests {
     fn console_override_sets_one_cell_within_the_run_limit() {
         let master = Cal::parse(TABLE).unwrap();
         let mut stored = ZERO;
-        stored[0][9][1] = -2;
-        stored[1][9][1] = 1;
+        stored[0][5][1] = -2;
+        stored[1][5][1] = 1;
         let stored_before = stored;
         let cell = CellAt { ch: 0, range: 9, cell: Cell::Hi };
         let span = master.dac_span(0, 9);
@@ -2190,7 +2174,7 @@ mod tests {
             let c = with_cell(&master, &stored, cell, code).unwrap();
             assert_eq!(end_codes(&c, 0, Cell::Hi)[9], code);
             let mut expect = stored;
-            expect[0][9][1] = code;
+            expect[0][5][1] = code;
             assert_eq!(c, expect, "only the one cell changes");
             assert_eq!(
                 i32::from(corrected(&master, &c, [false; 2]).dac_hi[0][9]),
@@ -2369,16 +2353,26 @@ mod tests {
         let b = Board { master, err_codes: [[4, -2], [-3, 1]], bw_shift, p2p: 2 };
         let (p, _) = run(&b);
         let Progress::Done(c) = p else { panic!("{p:?}") };
-        let bw = c.bw_on.iter().flatten().fold(0i64, |d, &v| d * 31 % 1_000_003 + i64::from(v));
-        let ends =
-            c.ends.iter().flatten().flatten().fold(0i64, |d, &v| d * 31 % 1_000_003 + i64::from(v));
+        // the hash is of the stored 16-wide layout: a word per range 0..16, zero below RANGE_MIN
+        // and above RANGE_MAX
+        let k = |r: usize| r.checked_sub(RANGE_MIN as usize).filter(|&k| k < RANGES);
+        let fold = |d: i64, v: i16| d * 31 % 1_000_003 + i64::from(v);
+        let (mut bw, mut ends) = (0i64, 0i64);
+        for ch in 0..2 {
+            for r in 0..16 {
+                bw = fold(bw, k(r).map_or(0, |k| c.bw_on[ch][k]));
+                for v in k(r).map_or([0, 0], |k| c.ends[ch][k]) {
+                    ends = fold(ends, v);
+                }
+            }
+        }
         assert_eq!((bw, ends), (823_057, -922_725));
     }
 
     /// A probe gives back the halves it replaced, whatever they were; a Self-cal has none.
     #[test]
     fn probe_gives_back_any_halves() {
-        let h = |gain, trim| HalfMatch::Measured { gain, trim };
+        let h = HalfMatch::measured;
         for halves in [
             [HalfMatch::Probe; 2],
             [h(0, 0); 2],

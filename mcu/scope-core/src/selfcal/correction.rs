@@ -3,17 +3,19 @@
 
 use crate::fe::{Cal, HalfMatch, POS_SPAN, RANGE_MAX, RANGE_MIN, RANGES};
 
-/// Correction in offset DAC codes. Indexing (`c[ch][range][end]`) reaches the ends.
+/// Correction in offset DAC codes. Indexing (`c[ch][range - RANGE_MIN][end]`) reaches the ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Correction {
-    /// [channel][range][0 = dac_lo end (pos -POS_SPAN), 1 = dac_hi end (pos +POS_SPAN)], measured
-    /// with the 20 MHz limit off.
-    pub ends: [[[i16; 2]; 16]; 2],
-    /// [channel][range]: added to both ends while that channel's 20 MHz limit is on (measured at
+    /// [channel][range - RANGE_MIN][0 = dac_lo end (pos -POS_SPAN), 1 = dac_hi end
+    /// (pos +POS_SPAN)], measured with the 20 MHz limit off. The stored record is 16 ranges wide
+    /// (`settings`).
+    pub ends: [[[i16; 2]; RANGES]; 2],
+    /// [channel][range - RANGE_MIN]: added to both ends while that channel's 20 MHz limit is on
+    /// (measured at
     /// BW_POINT).
     /// HYPOTHESIS: the limit shifts both ends of a range alike; readings at both ends with the
     /// limit on prove it.
-    pub bw_on: [[i16; 16]; 2],
+    pub bw_on: [[i16; RANGES]; 2],
     /// [channel]: the match of the other ADC half while that channel is on alone.
     /// HYPOTHESIS: one match serves every range, the difference arises behind the PGA; a sweep on
     /// a second range proves it. The time difference of the halves is not corrected.
@@ -27,8 +29,8 @@ pub struct Correction {
     pub mid: [[i8; RANGES]; 2],
 }
 pub const ZERO: Correction = Correction {
-    ends: [[[0; 2]; 16]; 2],
-    bw_on: [[0; 16]; 2],
+    ends: [[[0; 2]; RANGES]; 2],
+    bw_on: [[0; RANGES]; 2],
     halves: [HalfMatch::NotMeasured; 2],
     mid: [[0; RANGES]; 2],
 };
@@ -78,7 +80,7 @@ impl Cell {
 }
 
 impl core::ops::Index<usize> for Correction {
-    type Output = [[i16; 2]; 16];
+    type Output = [[i16; 2]; RANGES];
     fn index(&self, ch: usize) -> &Self::Output {
         &self.ends[ch]
     }
@@ -96,8 +98,12 @@ impl Correction {
     /// RANGE_MIN..=RANGE_MAX).
     pub fn cell(&self, ch: usize, range: usize, cell: Cell) -> i16 {
         match (cell, range) {
-            (Cell::Lo | Cell::Hi, _) => self.ends[ch][range][cell.number() as usize],
-            (Cell::Bw, _) => self.bw_on[ch][range],
+            (Cell::Lo | Cell::Hi, _) => self.ends[ch]
+                .get(range.wrapping_sub(RANGE_MIN as usize))
+                .map_or(0, |e| e[cell.number() as usize]),
+            (Cell::Bw, _) => {
+                self.bw_on[ch].get(range.wrapping_sub(RANGE_MIN as usize)).copied().unwrap_or(0)
+            }
             (Cell::Half, 0) => self.halves[ch].gain(),
             (Cell::Half, 1) => self.halves[ch].trim(),
             (Cell::Mid, _) => self.mid[ch]
@@ -110,18 +116,19 @@ impl Correction {
     /// Sets an end, BW_CELL or MID_CELL of a range RANGE_MIN..=RANGE_MAX (`code` within
     /// `cell_limit`).
     pub(super) fn set_cell(&mut self, ch: usize, range: usize, cell: Cell, code: i16) {
+        let k = range - RANGE_MIN as usize;
         match cell {
-            Cell::Lo | Cell::Hi => self.ends[ch][range][cell.number() as usize] = code,
-            Cell::Mid => self.mid[ch][range - RANGE_MIN as usize] = code as i8,
-            Cell::Bw | Cell::Half => self.bw_on[ch][range] = code,
+            Cell::Lo | Cell::Hi => self.ends[ch][k][cell.number() as usize] = code,
+            Cell::Mid => self.mid[ch][k] = code as i8,
+            Cell::Bw | Cell::Half => self.bw_on[ch][k] = code,
         }
     }
 
     /// DAC codes added at end `end` of channel `ch`, range `range`, with that channel's 20 MHz
     /// limit `bw_limit`.
     pub fn applied(&self, ch: usize, range: usize, end: usize, bw_limit: bool) -> i32 {
-        i32::from(self.ends[ch][range][end])
-            + if bw_limit { i32::from(self.bw_on[ch][range]) } else { 0 }
+        let k = range - RANGE_MIN as usize;
+        i32::from(self.ends[ch][k][end]) + if bw_limit { i32::from(self.bw_on[ch][k]) } else { 0 }
     }
 }
 
@@ -139,7 +146,7 @@ pub fn corrected(master: &Cal, c: &Correction, bw_limit: [bool; 2]) -> Cal {
     cal.halves = c.halves;
     cal.mid = c.mid;
     for ch in 0..2 {
-        for r in 0..16 {
+        for r in RANGE_MIN as usize..=RANGE_MAX as usize {
             cal.dac_lo[ch][r] = (i32::from(cal.dac_lo[ch][r]) + c.applied(ch, r, 0, bw_limit[ch]))
                 .clamp(0, 0xFFFF) as u16;
             cal.dac_hi[ch][r] = (i32::from(cal.dac_hi[ch][r]) + c.applied(ch, r, 1, bw_limit[ch]))

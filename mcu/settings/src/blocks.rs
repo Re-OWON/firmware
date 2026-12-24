@@ -7,7 +7,7 @@
 use super::{CAL_AT, CalOn, CapPhase, Saved};
 use fat::{SECTOR, Sector};
 use scope_core::crc::crc32;
-use scope_core::fe::{HalfMatch, RANGES};
+use scope_core::fe::{HalfMatch, RANGE_MIN, RANGES};
 use scope_core::gen_settings::{GEN_SAVED_LEN, GenSaved};
 use scope_core::phase::PhaseKey;
 use scope_core::selfcal::{Correction, ZERO};
@@ -105,6 +105,11 @@ const _: () = assert!(HALF_GAIN.end() <= SECTOR);
 pub(crate) const BLOCKS: [&Block; 8] =
     [&GEN_ZERO, &PHASE, &BW_ON, &ENDS, &GEN, &HALVES, &MID, &HALF_GAIN];
 
+/// The ranges the stored `ENDS` and `BW_ON` blocks are wide in (their layout is the old one: a
+/// word per range 0..16, the ranges below RANGE_MIN and above RANGE_MAX are zero); `Correction`
+/// holds RANGE_MIN..=RANGE_MAX.
+const STORED_RANGES: usize = 16;
+
 fn put_words(words: &[i16], out: &mut [u8]) {
     for (o, v) in out.as_chunks_mut().0.iter_mut().zip(words) {
         *o = v.to_le_bytes();
@@ -166,9 +171,19 @@ pub(crate) fn get_all<const M: usize>(copy: &Sector, master: u32, out: &mut Save
 fn put_correction(c: &Correction, on: Option<CalOn>, master: u32, copy: &mut Sector) {
     ENDS.put(copy, |p| {
         p[..4].copy_from_slice(&master.to_le_bytes());
-        put_words(c.ends.as_flattened().as_flattened(), &mut p[4..]);
+        let mut wide = [[[0; 2]; STORED_RANGES]; 2];
+        for (w, e) in wide.iter_mut().zip(&c.ends) {
+            w[RANGE_MIN as usize..][..RANGES].copy_from_slice(e);
+        }
+        put_words(wide.as_flattened().as_flattened(), &mut p[4..]);
     });
-    BW_ON.put(copy, |p| put_words(c.bw_on.as_flattened(), p));
+    BW_ON.put(copy, |p| {
+        let mut wide = [[0; STORED_RANGES]; 2];
+        for (w, b) in wide.iter_mut().zip(&c.bw_on) {
+            w[RANGE_MIN as usize..][..RANGES].copy_from_slice(b);
+        }
+        put_words(wide.as_flattened(), p);
+    });
     HALVES.put(copy, |p| put_words(c.halves.map(HalfMatch::stored).as_flattened(), p));
     let on = on.unwrap_or(CalOn { image: 0, build: 0, rev: 0 });
     MID.put(copy, |p| {
@@ -185,9 +200,17 @@ fn put_correction(c: &Correction, on: Option<CalOn>, master: u32, copy: &mut Sec
 pub(crate) fn get_cal(copy: &Sector, master: u32) -> Option<Correction> {
     let ends = ENDS.get(copy)?.strip_prefix(&master.to_le_bytes())?;
     let mut c = ZERO;
-    get_words(ends, c.ends.as_flattened_mut().as_flattened_mut());
+    let mut wide = [[[0; 2]; STORED_RANGES]; 2];
+    get_words(ends, wide.as_flattened_mut().as_flattened_mut());
+    for (e, w) in c.ends.iter_mut().zip(&wide) {
+        e.copy_from_slice(&w[RANGE_MIN as usize..][..RANGES]);
+    }
     if let Some(p) = BW_ON.get(copy) {
-        get_words(p, c.bw_on.as_flattened_mut());
+        let mut wide = [[0; STORED_RANGES]; 2];
+        get_words(p, wide.as_flattened_mut());
+        for (b, w) in c.bw_on.iter_mut().zip(&wide) {
+            b.copy_from_slice(&w[RANGE_MIN as usize..][..RANGES]);
+        }
     }
     if let Some(p) = HALVES.get(copy) {
         let mut h = [[0; 2]; 2];

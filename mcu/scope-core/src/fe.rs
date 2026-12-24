@@ -128,31 +128,33 @@ pub struct Channel {
     pub invert: bool,
 }
 
-/// With one channel on both ADC halves (pad groups) sample it: its own group (CH1 = A, CH2 = B) and the other one. This
-/// is what the other group gets so that both read the same code, measured on the unit (Self-cal, `selfcal`).
-/// The stored form is the word pair gain / trim (`stored`, `from_stored`; the settings record keeps
-/// it as before): gain 0
-/// with trim 0 = not measured, and three gain words that no measurement gives mark the Self-cal's
-/// own settings.
+/// With one channel on both ADC halves (pad groups) sample it: its own group (CH1 = A, CH2 = B)
+/// and the other one. This is what the other group gets so that both read the same code,
+/// measured on the unit (Self-cal, `selfcal`). Held as the stored word pair gain / trim (4 B; the
+/// settings record keeps it as before); `kind` is the enum view: gain 0 with trim 0 = not
+/// measured, and three gain words that no measurement gives mark the Self-cal's own settings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HalfMatch {
+    gain: i16,
+    trim: i16,
+}
+
+/// What a `HalfMatch` is (`HalfMatch::kind`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HalfMatch {
+pub enum HalfKind {
     /// Not measured (the master record's `gain_skew`, `adc_ofs_lo/hi` apply).
     NotMeasured,
     /// Own group gain +1.0, other group -1.0, no trims: the mean of the record is half the
-    /// difference of the two pads, in
-    /// pad codes (gain 1.0 = no rounding), and both halves come from the same record, so no drift
-    /// enters it. The setting
-    /// Self-cal measures with.
+    /// difference of the two pads, in pad codes (gain 1.0 = no rounding), and both halves come
+    /// from the same record, so no drift enters it. The setting Self-cal measures with.
     Probe,
     /// Both groups gain +1.0, no trims: the mean of the record is half the sum of the two pads
-    /// (with `Probe` taken at the
-    /// same level the means of each half follow: own = sum + difference, other = sum - difference;
-    /// `SelfCal::sweep`).
+    /// (with `Probe` taken at the same level the means of each half follow: own = sum +
+    /// difference, other = sum - difference; `SelfCal::sweep`).
     Sum,
     /// Own group gain +1.0, other group -SKEW_WORD / 1024, no trims: a signal leaves own - 0.9
-    /// other, which has one sign for
-    /// every accepted mismatch, so it tells which half is the larger one (`Probe` gives |own -
-    /// other| only; `half_gain`).
+    /// other, which has one sign for every accepted mismatch, so it tells which half is the
+    /// larger one (`Probe` gives |own - other| only; `half_gain`).
     Skew,
     /// A measured match.
     Measured {
@@ -164,6 +166,13 @@ pub enum HalfMatch {
     },
 }
 
+impl core::fmt::Debug for HalfMatch {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Debug::fmt(&self.kind(), f)
+    }
+}
+
+#[expect(non_upper_case_globals, reason = "the names of the HalfKind variants")]
 impl HalfMatch {
     pub const ONE: i32 = 1 << 14;
     /// Stored gain words of `Probe`, `Sum` and `Skew` (trim 0).
@@ -174,46 +183,59 @@ impl HalfMatch {
     /// accepted mismatch.
     pub const SKEW_WORD: i32 = 922;
 
+    /// `HalfKind::NotMeasured`.
+    pub const NotMeasured: HalfMatch = HalfMatch { gain: 0, trim: 0 };
+    /// `HalfKind::Probe`.
+    pub const Probe: HalfMatch = HalfMatch { gain: Self::PROBE_GAIN, trim: 0 };
+    /// `HalfKind::Sum`.
+    pub const Sum: HalfMatch = HalfMatch { gain: Self::SUM_GAIN, trim: 0 };
+    /// `HalfKind::Skew`.
+    pub const Skew: HalfMatch = HalfMatch { gain: Self::SKEW_GAIN, trim: 0 };
+
+    /// A measured match.
+    pub const fn measured(gain: i16, trim: i16) -> HalfMatch {
+        HalfMatch { gain, trim }
+    }
+
     /// The match of a stored gain / trim pair (the settings record).
     pub const fn from_stored([gain, trim]: [i16; 2]) -> HalfMatch {
-        match (gain, trim) {
-            (0, 0) => HalfMatch::NotMeasured,
-            (Self::PROBE_GAIN, 0) => HalfMatch::Probe,
-            (Self::SUM_GAIN, 0) => HalfMatch::Sum,
-            (Self::SKEW_GAIN, 0) => HalfMatch::Skew,
-            _ => HalfMatch::Measured { gain, trim },
-        }
+        HalfMatch { gain, trim }
     }
 
     /// The stored gain / trim pair.
     pub const fn stored(self) -> [i16; 2] {
-        match self {
-            HalfMatch::NotMeasured => [0, 0],
-            HalfMatch::Probe => [Self::PROBE_GAIN, 0],
-            HalfMatch::Sum => [Self::SUM_GAIN, 0],
-            HalfMatch::Skew => [Self::SKEW_GAIN, 0],
-            HalfMatch::Measured { gain, trim } => [gain, trim],
+        [self.gain, self.trim]
+    }
+
+    /// The enum view.
+    pub const fn kind(self) -> HalfKind {
+        match (self.gain, self.trim) {
+            (0, 0) => HalfKind::NotMeasured,
+            (Self::PROBE_GAIN, 0) => HalfKind::Probe,
+            (Self::SUM_GAIN, 0) => HalfKind::Sum,
+            (Self::SKEW_GAIN, 0) => HalfKind::Skew,
+            (gain, trim) => HalfKind::Measured { gain, trim },
         }
     }
 
     /// The stored gain word.
     pub const fn gain(self) -> i16 {
-        self.stored()[0]
+        self.gain
     }
 
     /// The stored trim word.
     pub const fn trim(self) -> i16 {
-        self.stored()[1]
+        self.trim
     }
 
     /// The same match with the stored gain word `gain`.
     pub const fn with_gain(self, gain: i16) -> HalfMatch {
-        HalfMatch::from_stored([gain, self.trim()])
+        HalfMatch { gain, ..self }
     }
 
     /// The same match with the stored trim word `trim`.
     pub const fn with_trim(self, trim: i16) -> HalfMatch {
-        HalfMatch::from_stored([self.gain(), trim])
+        HalfMatch { trim, ..self }
     }
 }
 
@@ -838,13 +860,31 @@ mod tests {
             (HalfMatch::Probe, [i16::MIN, 0]),
             (HalfMatch::Sum, [i16::MIN + 1, 0]),
             (HalfMatch::Skew, [i16::MIN + 2, 0]),
-            (HalfMatch::Measured { gain: 16089, trim: -3 }, [16089, -3]),
-            (HalfMatch::Measured { gain: 0, trim: 4 }, [0, 4]),
-            (HalfMatch::Measured { gain: i16::MIN, trim: 1 }, [i16::MIN, 1]),
+            (HalfMatch::measured(16089, -3), [16089, -3]),
+            (HalfMatch::measured(0, 4), [0, 4]),
+            (HalfMatch::measured(i16::MIN, 1), [i16::MIN, 1]),
         ] {
             assert_eq!((m.stored(), HalfMatch::from_stored(words)), (words, m));
             assert_eq!((m.gain(), m.trim()), (words[0], words[1]));
         }
+    }
+
+    /// The enum view of the stored words: the not-measured and the three Self-cal words, else the measured pair.
+    #[test]
+    fn half_match_enum_view() {
+        use super::HalfKind::{Measured, NotMeasured, Probe, Skew, Sum};
+        for (words, kind) in [
+            ([0, 0], NotMeasured),
+            ([i16::MIN, 0], Probe),
+            ([i16::MIN + 1, 0], Sum),
+            ([i16::MIN + 2, 0], Skew),
+            ([i16::MIN + 3, 0], Measured { gain: i16::MIN + 3, trim: 0 }),
+            ([i16::MIN, 1], Measured { gain: i16::MIN, trim: 1 }),
+            ([0, 4], Measured { gain: 0, trim: 4 }),
+        ] {
+            assert_eq!(HalfMatch::from_stored(words).kind(), kind);
+        }
+        assert_eq!(format!("{:?}", HalfMatch::Sum), "Sum");
     }
 
     /// The sweep's sum words: both groups +1.0 (0x400), the probe words' other group -1.0, whichever channel is on alone.

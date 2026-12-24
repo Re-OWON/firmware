@@ -966,8 +966,8 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     );
     // the end: the stored correction in force, the user Setup restarted
     let stored = Some(fpgamap::selfcal::Correction {
-        ends: [[[3; 2]; 16]; 2],
-        bw_on: [[1; 16]; 2],
+        ends: [[[3; 2]; fpgamap::fe::RANGES]; 2],
+        bw_on: [[1; fpgamap::fe::RANGES]; 2],
         ..fpgamap::selfcal::ZERO
     });
     assert!(u.app.selfcal_end(&mut u.engine, &stored));
@@ -997,8 +997,8 @@ fn selfcal_without_master_ends_no_cal() {
 )]
 fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_setup() {
     let stored = Some(fpgamap::selfcal::Correction {
-        ends: [[[5; 2]; 16]; 2],
-        bw_on: [[-2; 16]; 2],
+        ends: [[[5; 2]; fpgamap::fe::RANGES]; 2],
+        bw_on: [[-2; fpgamap::fe::RANGES]; 2],
         ..fpgamap::selfcal::ZERO
     });
     // console / recall: no snapshot, no restart (the caller restarts)
@@ -1038,13 +1038,10 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
     use crate::selfcal::HalfAnswer;
     use fpgamap::fe::HalfMatch;
     let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
-    stored.bw_on = [[1; 16]; 2];
+    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
+    stored.bw_on = [[1; fpgamap::fe::RANGES]; 2];
     stored.mid = [[2; fpgamap::fe::RANGES]; 2];
-    stored.halves = [
-        HalfMatch::Measured { gain: 16000, trim: 3 },
-        HalfMatch::Measured { gain: 16500, trim: -2 },
-    ];
+    stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
     for range in [4u8, 9, 10, 13] {
         for ch in 0..2u8 {
             let mut u = with_autoset();
@@ -1113,10 +1110,7 @@ fn half_trim_is_the_probe_at_the_selfcal_range() {
     use fpgamap::fe::HalfMatch;
     use fpgamap::selfcal::Fail;
     let mut stored = fpgamap::selfcal::ZERO;
-    stored.halves = [
-        HalfMatch::Measured { gain: 16000, trim: -3 },
-        HalfMatch::Measured { gain: 16500, trim: -3 },
-    ];
+    stored.halves = [HalfMatch::measured(16000, -3), HalfMatch::measured(16500, -3)];
     for (centre_mc, want) in [(2000, Ok(-2)), (40_000, Err(Fail::Range))] {
         let mut u = with_autoset();
         u.app.autoset = None;
@@ -1143,13 +1137,10 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
     use fpgamap::fe::HalfMatch;
     use fpgamap::selfcal::{SWEEP_POINTS, SelfCal};
     let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
-    stored.bw_on = [[1; 16]; 2];
+    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
+    stored.bw_on = [[1; fpgamap::fe::RANGES]; 2];
     stored.mid = [[2; fpgamap::fe::RANGES]; 2];
-    stored.halves = [
-        HalfMatch::Measured { gain: 16000, trim: 3 },
-        HalfMatch::Measured { gain: 16500, trim: -2 },
-    ];
+    stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
     for ch in 0..2u8 {
         let mut u = with_autoset();
         u.app.autoset = None;
@@ -1218,8 +1209,8 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
 fn half_probe_cancel_and_busy() {
     use crate::selfcal::HalfAnswer;
     let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[7, 1]; 16]; 2];
-    stored.halves = [fpgamap::fe::HalfMatch::Measured { gain: 16100, trim: 1 }; 2];
+    stored.ends = [[[7, 1]; fpgamap::fe::RANGES]; 2];
+    stored.halves = [fpgamap::fe::HalfMatch::measured(16100, 1); 2];
     // a key: the in-force correction (not the saved one) back, no result, no Self-cal end
     let mut u = with_autoset();
     u.app.autoset = None;
@@ -2104,11 +2095,8 @@ fn gain_unit() -> (Unit, fpgamap::selfcal::Correction) {
     use fpgamap::gen_settings::Field;
     let mut u = Unit::boot();
     let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[3, -2]; 16], [[-4, 5]; 16]];
-    stored.halves = [
-        HalfMatch::Measured { gain: 16000, trim: 3 },
-        HalfMatch::Measured { gain: 16500, trim: -2 },
-    ];
+    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
+    stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
     u.engine.correction = stored;
     u.app.gen.on = true;
     u.app.gen.set(Field::Freq, fpgamap::half_gain::TONE_UHZ as i64);
