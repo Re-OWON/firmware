@@ -1149,7 +1149,8 @@ fn upgrade_box_follows_the_written_flag_and_the_effects_count() {
     );
     assert_ne!(bar(&m).as_bytes(), plain.as_bytes());
     // Upgrade-review (N11 "fw arm-call count"): `Menu::key` then `effects`, as the fw `menu_key` does.
-    // confirmed arm above the floor (the floor value is `app::low_battery`'s): exactly one write; the first and a too-soon press: none
+    // confirmed arm above the floor (the floor value is `app::low_battery`'s): exactly one write;
+    // the first and a too-soon press: none
     let mut m = Menu::new();
     open_upgrade_page(&mut m, 0);
     let mut fx = CountingFx::new(Ok(()));

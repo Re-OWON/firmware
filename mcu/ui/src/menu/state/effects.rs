@@ -6,7 +6,8 @@ use super::*;
 /// `menu_key`.
 pub trait Effects {
     fn about_open(&mut self);
-    /// The flash-write battery floor on the reading every flash floor uses (`BAT FORCE` applied): Ok =
+    /// The flash-write battery floor on the reading every flash floor uses (`BAT FORCE` applied):
+    /// Ok =
     /// above the floor; the floor is `app::low_battery::FLASH_MIN_READING_MV`.
     fn flash_floor(&mut self) -> Result<(), crate::power_floor::Low>;
     /// Set (true) or clear the bootloader's update flag; Err = the reply text with a leading space.

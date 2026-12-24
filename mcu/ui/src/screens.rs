@@ -6,7 +6,8 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
 
-/// (name, draw) in `SCREEN <n>` order. Number 2 was the `skeleton` layout, deleted (UIB-106): the numbers of the
+/// (name, draw) in `SCREEN <n>` order. Number 2 was the `skeleton` layout, deleted (UIB-106): the
+/// numbers of the
 /// screens behind it stay what scripts and docs say, so it is held by an all-key screen.
 #[expect(
     clippy::type_complexity,

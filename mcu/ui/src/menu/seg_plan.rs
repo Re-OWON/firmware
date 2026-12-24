@@ -1,10 +1,13 @@
-//! The segment state before the FPGA rows (fw `pass::screen::seg_sync`), beside `SegShown`, which it fills.
+//! The segment state before the FPGA rows (fw `pass::screen::seg_sync`), beside `SegShown`, which
+//! it fills.
 use super::{Menu, MenuId, SegShown};
 
-/// The most segments one record holds; the count and the capacity are clamped to it (`SegShown` carries both in a u8).
+/// The most segments one record holds; the count and the capacity are clamped to it (`SegShown`
+/// carries both in a u8).
 const SEG_CAP: u32 = 16;
 
-/// The segment state before the FPGA rows (fw `pass::screen::seg_sync`): the effective count of the shown
+/// The segment state before the FPGA rows (fw `pass::screen::seg_sync`): the effective count of
+/// the shown
 /// setup and the capacity (`SegShown::max`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegPlan {
@@ -12,12 +15,14 @@ pub struct SegPlan {
     pub count: u8,
     /// A started segmented record: the FPGA rows (SEG_COUNT, the shown segment's time) are read.
     pub started: bool,
-    /// The capacity >= any effective count: the user Setup at the largest choice while HOR page 3 shows (the Segments
+    /// The capacity >= any effective count: the user Setup at the largest choice while HOR page 3
+    /// shows (the Segments
     /// item clamps and wraps at it), else the last one (at least `count`).
     pub max: u8,
 }
 
-/// The segment plan of `menu` for the shown setup (`running`, else `user`). None = nothing segmented and HOR
+/// The segment plan of `menu` for the shown setup (`running`, else `user`). None = nothing
+/// segmented and HOR
 /// page 3 not shown (no work, no FPGA read).
 pub fn seg_plan(
     menu: &Menu,
@@ -43,7 +48,8 @@ pub fn seg_plan(
 }
 
 impl SegPlan {
-    /// The shown segment state with the FPGA rows `(finished, k, ts_clocks)` (zeros unless `started`) of the idle STATUS
+    /// The shown segment state with the FPGA rows `(finished, k, ts_clocks)` (zeros unless
+    /// `started`) of the idle STATUS
     /// read `held`.
     pub fn shown(self, held: bool, (finished, k, ts_clocks): (u8, u8, u64)) -> SegShown {
         SegShown {
