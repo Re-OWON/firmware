@@ -288,7 +288,7 @@ fn power_symbol_from_the_view() {
 fn band_draw_equals_full_draw() {
     let mut g = pulse();
     g.ui.set_note(crate::gen_screen::GenNote::OtherImage);
-    press(&mut g, Key::F4, 6);
+    g.select(Row::Mod);
     let p = PowerShown { external: true, battery_bars: 2, ..PowerShown::default() };
     let mut cache = PreviewCache::EMPTY;
     cache.update(&g.s);

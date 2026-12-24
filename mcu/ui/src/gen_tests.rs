@@ -56,6 +56,15 @@ impl Rig {
     pub(crate) fn freq_limit_refused(&self) -> Option<FreqLimit> {
         self.ui.freq_limit_refused(&self.s)
     }
+    /// F4 (next row) until `row` is selected; fails when the shape and the mode have no such row.
+    #[track_caller]
+    pub(crate) fn select(&mut self, row: Row) {
+        let first = self.ui.row(&self.s);
+        while self.ui.row(&self.s) != row {
+            self.key(Key::F4);
+            assert_ne!(self.ui.row(&self.s), first, "no {row:?} row");
+        }
+    }
     pub(crate) fn sel_for_test(&mut self, i: u8) {
         self.ui.sel_for_test(i);
     }
@@ -183,7 +192,7 @@ fn frequency_limits_follow_the_shape_and_set_the_refused_limit() {
     g.key(Key::Up);
     assert_eq!(g.freq_limit_refused(), None);
     // Other fields: none (Amplitude row at its limit)
-    g.key(Key::F4);
+    g.select(Row::Ampl);
     assert_eq!(g.field(), Field::Ampl);
     g.set(Field::Ampl, 2500);
     g.key(Key::Up);
@@ -221,7 +230,7 @@ fn period_view_is_exact() {
 #[test]
 fn levels_at_the_load() {
     let mut g = Rig::new();
-    g.key(Key::F4); // Amplitude row
+    g.select(Row::Ampl);
     assert_eq!(g.field(), Field::Ampl);
     // 50 ohm: 5 Vpp open circuit = 2.5 Vpp at the load.
     for _ in 0..5 {
@@ -237,7 +246,7 @@ fn levels_at_the_load() {
     assert_eq!((g.get(Field::High), g.get(Field::Low)), (600, -500));
     assert_eq!((g.gen().ampl_mv, g.gen().offset_mv), (1100, 50));
     // Offset row: shifts both, clamped at the peak (1250 mV).
-    g.key(Key::F4);
+    g.select(Row::Offset);
     assert_eq!(g.field(), Field::Offset);
     g.set(Field::Offset, 2000);
     assert_eq!((g.get(Field::High), g.get(Field::Low)), (1250, 150));
@@ -257,10 +266,10 @@ fn levels_at_the_load() {
 fn offset_row_steps_one_mv_across_zero_without_a_note() {
     let mut g = Rig::new();
     g.set_high_z(true);
-    g.key(Key::F4); // Amplitude row
+    g.select(Row::Ampl);
     g.set(Field::Ampl, 1001);
-    g.key(Key::F2); // High row
-    g.key(Key::F4);
+    g.key(Key::F2); // High level
+    g.select(Row::Offset);
     assert_eq!(g.field(), Field::Offset);
     for _ in 0..6 {
         if g.cursor(Field::Offset) == Some(-3) {
@@ -280,9 +289,9 @@ fn offset_row_steps_one_mv_across_zero_without_a_note() {
 #[test]
 fn load_row() {
     let mut g = Rig::new();
-    g.key(Key::F3); // wraps to the last row = Noise, then Mod, then Load
-    g.key(Key::F3);
-    g.key(Key::F3);
+    g.key(Key::F3); // the previous row of the first is the last
+    assert_eq!(g.ui.row(&g.s), Row::Noise);
+    g.select(Row::Load);
     assert_eq!(g.field(), Field::Ohm);
     g.key(Key::Down); // 40 ohm
     assert_eq!(g.gen().load, Load::Ohm(40));
@@ -309,10 +318,7 @@ fn arb_type() {
         g.key(Key::F1);
     }
     assert_eq!(g.kind, Kind::Arb);
-    g.key(Key::F3);
-    g.key(Key::F3);
-    g.key(Key::F3);
-    g.key(Key::F3); // Type (rows: Freq Ampl Offset Type Load Mod Noise; the wrap lands on Noise)
+    g.select(Row::Type);
     assert_eq!(g.field(), Field::Type);
     assert_eq!(val(&g, Field::Type).0, "AmpALT");
     assert_eq!(g.key(Key::Up), GenEvent::Changed);
@@ -353,9 +359,7 @@ fn pulse_rows() {
         g.key(Key::F1);
     }
     assert_eq!(g.kind, Kind::Pulse);
-    for _ in 0..3 {
-        g.key(Key::F4);
-    }
+    g.select(Row::Width);
     assert_eq!(g.field(), Field::Width);
     // 1 kHz: width resolution 1 us (period / 1000), cursor can not go lower.
     for _ in 0..10 {
@@ -370,7 +374,7 @@ fn pulse_rows() {
     assert_eq!(val(&g, Field::Duty), ("50.1%".into(), Some(0)));
     g.set(Field::Duty, 1000);
     assert_eq!(g.get(Field::Duty), 999);
-    g.key(Key::F4);
+    g.select(Row::Edge);
     assert_eq!(g.field(), Field::Rise);
     g.set(Field::Rise, 20);
     g.key(Key::F2);
@@ -385,7 +389,7 @@ fn pulse_rows() {
         g.key(Key::F1); // Pulse -> Arb -> DC -> Sine -> Square -> Ramp
     }
     assert_eq!(g.kind, Kind::Ramp);
-    g.sel_for_test(3);
+    g.select(Row::Symmetry);
     assert_eq!(g.field(), Field::Symmetry);
     assert_eq!(g.key(Key::F2), GenEvent::Ignored);
     g.key(Key::Down);
@@ -575,7 +579,7 @@ fn free_cursor_fixed_digits() {
     press(&mut g, Key::Right, 20);
     assert_eq!(g.cursor(Field::Freq), Some(-1));
     // The load row: digits 1..10000 Ohm, all free.
-    press(&mut g, Key::F3, 3); // Noise, Mod, Load
+    g.select(Row::Load);
     assert_eq!(g.field(), Field::Ohm);
     press(&mut g, Key::Left, 9);
     assert_eq!(g.cursor(Field::Ohm), Some(4));
@@ -616,7 +620,7 @@ fn carry_up_and_borrow_down_across_digits() {
 #[test]
 fn clamp_at_the_amplitude_limit_sets_the_refused_note() {
     let mut g = Rig::new(); // 5 Vpp open circuit, 50 Ohm: 2.500 Vpp at the load
-    g.key(Key::F4);
+    g.select(Row::Ampl);
     assert_eq!(g.field(), Field::Ampl);
     g.set(Field::Ampl, 2000);
     assert_eq!(g.cursor(Field::Ampl), Some(0));
@@ -656,8 +660,7 @@ fn clamp_at_the_offset_limit_sets_the_refused_value() {
     let mut g = Rig::new(); // 2.500 Vpp at 50 Ohm: peak 1.250 V
     g.set(Field::Ampl, 2000);
     g.set(Field::Offset, 200);
-    g.key(Key::F4);
-    g.key(Key::F4);
+    g.select(Row::Offset);
     assert_eq!(g.field(), Field::Offset);
     // Up from 200 mV: 250 mV is the limit.
     let mut hit = false;
@@ -692,8 +695,7 @@ fn clamp_at_the_offset_limit_sets_the_refused_value() {
     assert_eq!(g.offset_limit_refused(), None);
     assert_eq!(g.freq_limit_refused(), None);
     // Other rows: no offset value.
-    g.key(Key::F3);
-    g.key(Key::F3);
+    g.select(Row::Freq);
     assert_eq!(g.field(), Field::Freq);
     g.key(Key::Up);
     assert_eq!(g.offset_limit_refused(), None);
@@ -706,10 +708,7 @@ fn type_list_file_slots_and_top_bar() {
     for _ in 0..4 {
         g.key(Key::F1);
     }
-    g.key(Key::F3);
-    g.key(Key::F3);
-    g.key(Key::F3);
-    g.key(Key::F3); // Noise, Mod, Load, Type
+    g.select(Row::Type);
     assert_eq!(g.field(), Field::Type);
     let mut names = std::vec::Vec::new();
     for _ in 0..27 {
@@ -760,14 +759,14 @@ fn rowv(g: &Rig, i: usize) -> (std::string::String, std::string::String) {
 fn is(g: &Rig, i: usize, label: &str, value: &str) {
     assert_eq!(rowv(g, i), (label.into(), value.into()), "visible row {i}");
 }
-/// A Sine rig with the selection on the Mod row (rows: Freq, Ampl, Offset, Load, Mod).
+/// A Sine rig with the selection on the Mod row.
 fn on_mod() -> Rig {
     let mut g = Rig::new();
-    g.sel_for_test(4);
-    assert_eq!(g.ui.row(&g.s), Row::Mod);
+    g.select(Row::Mod);
     g
 }
 /// The mode set through the Mod row's Up key, the cursor then on the mode's first row.
+#[track_caller]
 fn mode(g: &mut Rig, m: ModMode) {
     let mut n = 0;
     while g.modulation().mode() != m {
@@ -905,7 +904,7 @@ fn sweep_rows() {
     g.key(Key::F2);
     assert_eq!(rowv(&g, sel).0, "Stop");
     // Spacing: Up / Down toggles Lin / Log.
-    g.key(Key::F4);
+    g.select(Row::Spacing);
     let sel = vw(&g).sel();
     assert_eq!(rowv(&g, sel), ("Spacing".into(), "Lin".into()));
     assert_eq!(vw(&g).alternate(), None);
@@ -916,7 +915,7 @@ fn sweep_rows() {
     assert!(!g.modulation().log());
     assert_eq!(g.key(Key::F2), GenEvent::Ignored);
     // The stop frequency is at most 30 MHz.
-    g.key(Key::F3);
+    g.select(Row::Stop);
     g.s.set_mod(ModField::Stop, 29_999_999);
     press(&mut g, Key::Left, 7);
     press(&mut g, Key::Up, 3);
@@ -1114,11 +1113,10 @@ fn mod_row_keeps_sweep_time_and_burst_period() {
 
 // ---- the Noise row (gen_mode noise_lvl) ----
 
-/// A Sine rig with the selection on the Noise row (rows: Freq, Ampl, Offset, Load, Mod, Noise).
+/// A Sine rig with the selection on the Noise row.
 fn on_noise() -> Rig {
     let mut g = Rig::new();
-    g.sel_for_test(5);
-    assert_eq!(g.ui.row(&g.s), Row::Noise);
+    g.select(Row::Noise);
     g
 }
 
