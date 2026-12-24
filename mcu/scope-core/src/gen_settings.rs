@@ -403,7 +403,7 @@ impl GenSettings {
             oc
         } else {
             // max_oc_mv is at most a u16, OHM_MAX 10 000: the product fits 32 bits
-            oc * u32::from(self.ohm) / (u32::from(self.ohm) + u32::from(gen::SOURCE_OHM))
+            oc * u32::from(self.ohm) / (u32::from(self.ohm) + gen::SOURCE_OHM)
         };
         (at_load / 2) as i32
     }

@@ -161,7 +161,6 @@ wide	fpga/verify/v3stim/replay.py	-	2
 wide	fpga/verify/v3stim/truth.py	-	4
 wide	fpga/verify/v3stim/truth_selftest.py	-	1
 wide	mcu/regs/gen_regs.py	-	3
-wide	mcu/ui/faces/glyphtxt2bdf.py	-	1
 wide	toolchain/bitstream/eg4_verilog.py	-	1
 wide	toolchain/check/manual_cover.py	-	2
 wide	toolchain/check/mcu_arch.sh	-	10
