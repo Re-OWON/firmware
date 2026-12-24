@@ -105,6 +105,18 @@
          pad code -128). Scaled as the pickles are: fe_code of the list's own 0x24..0x2D rows for the sample's pad group
          (a at even r, b at odd r; a list without those rows = the pad code). An a / b swap inside every element or a
          window one sample early / late: FAIL.
+  ACQ rows acq_hires / acq_lowpass (tests.rs acq_list: K4 DUAL raw record windows, ramp sh 0 = one code per clock, so a mean
+         over clocks differs from the plain sample in every code): HIRES / LOWPASS every sample of both lanes equals the docs/32
+         section 2 arithmetic of the sawtooth at one common ramp phase, and the trigger sample is the element that holds the docs/33
+         trigger event (HiRes: on the plain samples; low-pass: on the filtered ones); rules in acq_rows.
+  GENNOISE row_gen_noise (staircase + noise level 6): docs/46 row 0x87 [4:2] noise on the docs/42 section 1 output stage; rules in
+         noise_rows.
+  SERBUS ser_can / ser_i2c / ser_spi (tests.rs bus: frames in a generator table, 'A loop'): the take's own waveform decoded
+         by docs/33 section 2.2 (mode, N, K, framing, T from the list's rows) has the wanted message end at the trigger sample; rules in
+         bus_rows.
+  XYDOTS ui_xy (XY view, '# ramp bofs 64'): the dots of docs/38 section 1 computed from the list's rows, drawn over the
+         expected frame file (which holds no dots) where the overlay is the colour key; UIFRAME then compares the whole picture.
+         Rules in xy_dots.
 Prints one line per row 'ROW <name> <list> PASS|FAIL <detail>'. Last line: VERDICT v3stim-truth PASS|FAIL rows=p/n.
 Self-test: python3 -I truth.py --selftest = truth_selftest.py (synthetic pickles per row family; cases listed there).
 Usage: python3 -I fpga/verify/v3stim/truth.py [V3_DIR]"""
@@ -1001,15 +1013,86 @@ def read_expected(name, n):
     return [w[y * UI_W:(y + 1) * UI_W] for y in range(UI_H)]
 
 
+XY_COLOUR = 0xA3DF                        # docs/39 section 1 layers: the XY dot
+XY_COL, XY_ROW, XY_SIZE = 61, 19, 200     # its box: screen columns 61..260, rows 19..218
+
+
+def overlay_codes(text):
+    """the 320 x 240 overlay codes the list wrote (docs/39 section 1 overlay: 0x03 = word address, each 0x01 word = 4 pixels, pixel
+    4 w + k = nibble k, then the address + 1, 19199 -> 0); a pixel never written = None"""
+    px, ptr = [None] * (UI_W * UI_H), 0
+    for p in (ln.split() for ln in text.splitlines()):
+        if p[:2] == ["W", "03"]:
+            ptr = int(p[2], 16)
+        elif p[:2] == ["W", "01"]:
+            v = int(p[2], 16)
+            px[4 * ptr:4 * ptr + 4] = [v >> 4 * k & 15 for k in range(4)]
+            ptr = (ptr + 1) % (UI_W * UI_H // 4)
+    return px
+
+
+def xy_dots(text, stim):
+    """XYDOTS: the screen pixels (x, y) that show an XY dot, or a reason string when the list draws none. docs/38 section 1: per element (CH1,
+    CH2) y = ((s + off) * scale >> 10) + pos per channel, a dot only when both lie in -100..99, plane column 100 + y1, row 99 - y2,
+    plane bit column / 2 = 2 screen columns; docs/39 section 1: box at column 61, row 19, visible where the overlay code is 0. Samples: the
+    sawtooth on both groups, b = a + bofs codes (cosim_top.v), through fe_code; the record holds a whole ramp period and at least one
+    element per ramp code, so every one of the 256 code pairs is drawn."""
+    w = list_rows(text)
+    clocks = (w.get(0x20, 0) | w.get(0x21, 0) << 16) + 1
+    if not w.get(0xD0, 0) & 1 or w.get(0xA0, 0) & 3 != 3 or w.get(0x22, 0) & 1 or w.get(0x23, 0) & 1:
+        return "XY off, a channel off or not DUAL"
+    if clocks > 1 << stim["sh"] or (w.get(0x16, 0) + 1 + w.get(0x18, 0)) * clocks < 256 << stim["sh"]:
+        return "the record does not hold every ramp code"
+    key, dots = overlay_codes(text), set()
+
+    def y(s, ch):
+        off, scale, pos = (w.get(0xD1 + 3 * ch + k, 0) for k in range(3))
+        return ((s + s16(off)) * scale >> 10) + s16(pos)
+    for x in range(256):
+        a, b = fe_code(w, "a", s8(x)), fe_code(w, "b", s8(x + stim.get("bofs", 0)))
+        if a is None or b is None:
+            return "no front-end rows (0x2C/0x2D) or a GND lane"
+        y1, y2 = y(a, 0), y(b, 1)
+        if -100 <= y1 <= 99 and -100 <= y2 <= 99:
+            sx, sy = XY_COL + 2 * ((100 + y1) // 2), XY_ROW + 99 - y2
+            dots.update((c, sy) for c in (sx, sx + 1) if key[sy * UI_W + c] == 0)
+    return dots or "no dot inside the box"
+
+
+def xy_rows(name, d):
+    """XYDOTS <list>: in every 'L' capture the pixels of the XY box with an overlay code 0 that have the dot colour are
+    exactly xy_dots (missing / extra counted apart). Returns the dots for the UIFRAME expectation (empty set: none)."""
+    dots, frames = xy_dots(d["list"], d["stim"]), [lcd_frame(c["words"]) for c in d.get("lcd", [])]
+    if isinstance(dots, str) or not frames:
+        row("XYDOTS", name, False, dots if isinstance(dots, str) else "no LCD capture")
+        return set()
+    key, det, ok = overlay_codes(d["list"]), [], True
+    for n, f in enumerate(frames):
+        if f is None or len(f) != UI_H or any(len(r) != UI_W for r in f):
+            ok = False
+            det.append("capture %d: no complete frame" % n)
+            continue
+        got = {(x, y) for y in range(XY_ROW, XY_ROW + XY_SIZE) for x in range(XY_COL, XY_COL + XY_SIZE)
+               if f[y][x] == XY_COLOUR and key[y * UI_W + x] == 0}
+        ok = ok and got == dots
+        det.append("capture %d: %d dot pixels, %d missing %s, %d extra %s" % (
+            n, len(got), len(dots - got), sorted(dots - got)[:2], len(got - dots), sorted(got - dots)[:2]))
+    row("XYDOTS", name, ok, "want %d dot pixels; %s" % (len(dots), "; ".join(det)))
+    return dots
+
+
 def ui_rows(name, d, load=None):
     """UIFRAME <list> <n>: every 'L' capture decoded (lcd_frame) equals its expected frame file pixel for pixel; diff=<k>/76800
     and the first differing pixel (x, y, rtl, expected); the decoded frame is written as <list>_<n>.png. UISHOT <list>: the
     words popped from the 0x63 shot FIFO (replay.py 'N') are the 76800 pixels of the LCD-pin frame of the same list."""
     frames = []
+    dots = xy_rows(name, d) if name == "ui_xy" else ()
     for n, c in enumerate(d.get("lcd", [])):
         got = lcd_frame(c["words"])
         frames.append(got)
         want = read_expected(name, n)
+        for x, y in dots if want else ():          # ui_xy: the file is the picture without the dots
+            want[y][x] = XY_COLOUR
         if want is None:
             diff, first = UI_W * UI_H, None
             detail = "no expected frame file %s_%d.rgb565" % (name, n)
@@ -1426,13 +1509,253 @@ def ser_rows(name, d):
          None if dev is None else "%.1f" % dev, tol, t, spc, " ".join("--" if b is None else "%02x" % b for b in got)))
 
 
+def bus_headers(text):
+    """'# ser bus B cell T want m1 [m2]', '# ser stim m1 m2 ..' -> (bus, wanted message, set of the table's messages), a message = its
+    hex fields joined by '+'"""
+    bus, want, stim = None, None, set()
+    for p in (ln.split() for ln in text.splitlines()):
+        if p[:3] == ["#", "ser", "bus"]:
+            bus, want = p[3], "+".join(p[7:])
+        elif p[:3] == ["#", "ser", "stim"]:
+            stim = set(p[3:])
+    return bus, want, stim
+
+
+def hysteresis(v, hi, lo):
+    """docs/33 section 1 hysteresis state per sample: 1 at >= hi, 0 at <= lo, else held (before the first of the two: the nearer level)"""
+    out, st = [], int(2 * v[0] > hi + lo)
+    for x in v:
+        st = 1 if x >= hi else 0 if x <= lo else st
+        out.append(st)
+    return out
+
+
+def can_frames(data, n, bit, active):
+    """docs/33 section 2.2 mode 0 with CAN framing on the states of one line: a start edge (to the state `active`) after 6 idle cells (seen at
+    their centres = 5.5 bits unchanged), samples in the cell middles, the grid restarts at every start edge, the bit after 5 equal
+    ones is a stuff bit, a 6th equal one drops the frame. bit = samples per bit. [(instant of the n-th bit in samples, bits)]; the
+    instant of an edge = half way between the last old and the first new sample"""
+    out, i, last = [], 1, 0
+    while i < len(data):
+        if data[i] == data[i - 1]:
+            i += 1
+            continue
+        rest, last = i - last, i
+        if data[i] != active or rest < 5.5 * bit:
+            i += 1
+            continue
+        t, edge, bits, run, prev = i - 0.5 + bit / 2, i, [], 0, None
+        while len(bits) < n:
+            e = next((j for j in range(edge + 1, min(len(data), int(t + 0.5) + 1))
+                      if data[j] == active != data[j - 1]), None)
+            if e is not None:                       # a start edge before the next sample: the grid starts again there
+                t, edge = e - 0.5 + bit / 2, e
+                continue
+            k = int(round(t))
+            if k >= len(data):
+                return out
+            stuffed, run, prev = run == 5, run + 1 if data[k] == prev else 1, data[k]
+            if run == 6:
+                break
+            edge = max(edge, k)
+            if not stuffed:
+                bits.append(data[k])
+            t += bit
+        if len(bits) == n:
+            out.append((t - bit, bits))
+        i = edge + 1
+        last = max((j for j in range(1, i) if data[j] != data[j - 1]), default=0)
+    return out
+
+
+def clocked_frames(data, clock, n, mode, falling, rest):
+    """docs/33 section 2.2 modes 1 (I2C) and 2 (SPI): [(sample index of the n-th clock edge, data states at the n edges)]. I2C: a frame
+    starts (again) where the data falls while the clock stays 1, samples at the rising clock edges. SPI: the first clock edge of the
+    polarity after more than `rest` samples without a clock change is sample 0"""
+    out, bits, changed = [], None, 0
+    for i in range(1, len(data)):
+        if mode == 1 and data[i - 1] and not data[i] and clock[i - 1] and clock[i]:
+            bits = []
+        if clock[i] != clock[i - 1]:
+            if clock[i] != falling:
+                if mode == 2 and bits is None and i - changed > rest:
+                    bits = []
+                if bits is not None:
+                    bits.append(data[i])
+                    if len(bits) == n:
+                        out.append((i, bits))
+                        bits = None
+            changed = i
+    return out
+
+
+def bus_message(bus, bits, active):
+    """the message of one frame as the headers write it, None = not a frame of that kind. CAN 2.0A data frame of 1 byte: SOF 0, ID 11,
+    RTR 0, IDE 0, r0 0, DLC 4 = 1, data 8 (dominant 0 = the active state); I2C: address + R/W, ACK 0, data 8; SPI: 8 bits"""
+    def num(a, b):
+        return int("".join(map(str, bits[a:b])), 2)
+    if bus == "can":
+        bits = [int(b != active) for b in bits]
+        return "%x+%02x" % (num(1, 12), num(19, 27)) if len(bits) == 27 and num(0, 1) == 0 and num(12, 19) == 1 else None
+    if bus == "i2c":
+        return "%02x+%02x" % (num(0, 8), num(9, 17)) if len(bits) == 17 and not bits[8] else None
+    return "%02x" % num(0, 8) if bus == "spi" and len(bits) == 8 else None
+
+
+def bus_rows(name, d):
+    """SERBUS (docs/33 section 2.2, docs/46 rows 0x40..0x48): the lanes of the one take become hysteresis states with the list's level rows (data
+    = the channel of trig_source, clock of I2C / SPI = the other one with its own rows) and are decoded into frames of N samples. PASS =
+    every frame is a message of the table and all of them occur (the near misses were on the wire); the frames with (samples ^ pattern) &
+    mask == 0 are those with the wanted message; the trigger sample (window sample -win_offset) is the last sample of a wanted
+    frame: CAN the middle of its 27th bit within T / 4, I2C / SPI the 17th / 8th clock edge within 2 samples."""
+    text, tk = d["list"], d["takes"]
+    bus, want, stim = bus_headers(text)
+    w = list_rows(text)
+    if bus not in ("can", "i2c", "spi") or not want or want not in stim or len(tk) != 1 or tk[0]["fmt"] != "DUAL":
+        row("SERBUS", name, False, "bus %s want %s stim %s, takes %d (want one, DUAL)" % (bus, want, sorted(stim), len(tk)))
+        return
+    cfg, src, spc = w.get(0x48, 0), w.get(0x31, 0) & 1, samples_per_clock(w)
+    n, mode, framing, idle = (cfg & 63) + 1, cfg >> 6 & 3, cfg >> 13 & 3, cfg >> 9 & 15
+    t = w.get(0x39, 0) | w.get(0x3A, 0) << 16
+    if w.get(0x3F, 0) & 7 != 6 or w.get(0x34, 0) & 1 or (mode, framing) != dict(can=(0, 1), i2c=(1, 0), spi=(2, 0))[bus]:
+        row("SERBUS", name, False, "trig_type 0x%x, level mode %d, ser_cfg 0x%04x: not the %s trigger" %
+            (w.get(0x3F, 0), w.get(0x34, 0), cfg, bus))
+        return
+    st = [hysteresis(lanes(tk[0])[c], s8(w.get(0x35 + 2 * c, 0)), s8(w.get(0x36 + 2 * c, 0))) for c in (0, 1)]
+    data, clock, active = st[src], st[1 - src], 1 - (w.get(0x32, 0) & 1)
+    if bus == "can":
+        # the trigger element is the one whose interval holds the instant: + 0.5 sample on average
+        fr = [(x + 0.5, b) for x, b in can_frames(data, n, t * spc, active)]
+        tol = t / 4 * spc
+    else:
+        fr = clocked_frames(data, clock, n, mode, cfg >> 8 & 1, ((t >> 1) + (idle - 1) * t) * spc)
+        tol = 2
+    pattern, mask = (sum(w.get(r + k, 0) << 16 * k for k in range(4)) for r in (0x40, 0x44))
+    msgs = [bus_message(bus, b, active) for _, b in fr]
+    hits = [(int("".join(map(str, b)), 2) ^ pattern) & mask == 0 for _, b in fr]
+    t0 = trigger_index(take_rows(text)[0])
+    k = min(range(len(fr)), key=lambda j: abs(t0 - fr[j][0])) if fr else None
+    ok = k is not None and set(msgs) == stim and hits == [m == want for m in msgs] and msgs[k] == want \
+        and abs(t0 - fr[k][0]) <= tol
+    row("SERBUS", name, ok, "trigger sample %d: message %s ends at %s (tol %.2f), want %s; frames %s, table %s, rows match %s" %
+        (t0, None if k is None else msgs[k], None if k is None else "%.1f" % fr[k][0], tol, want,
+         " ".join("%s@%.0f" % (m or "--", x) for m, (x, _) in zip(msgs, fr)), " ".join(sorted(stim)),
+         sorted({m or "--" for m, h in zip(msgs, hits) if h})))
+
+
+def ser_family(name, d, load):
+    (bus_rows if name in ("ser_can", "ser_i2c", "ser_spi") else ser_rows)(name, d)
+
+
+def boxcar(f, length):
+    """sum of the last `length` values of the periodic sequence f (one value per clock) at every clock"""
+    return [sum(f[(u - j) % len(f)] for j in range(length)) for u in range(len(f))]
+
+
+def acq_model(w, g, k_hires, k_lp):
+    """(plain, stored) of pad group g: the 256 values per ramp phase u (pad code u - 128 at that clock, sh 0) of the `raw` stream that the
+    trigger sees and of the stored lane of an element whose last beat is u. docs/32 section 2: low-pass k != 0: L = 2^k, u = (4 S1 + 2 L) >>
+    k with S1 = the sum of the last L samples, out = (the sum of the last L u) >> (k + 2); Hi-res k: (the sum of the last 2^k
+    samples + 2^(k-1)) >> k"""
+    raw = [fe_code(w, g, u - 128) for u in range(256)]
+    if None in raw:
+        return None
+    if k_lp:
+        size = 1 << k_lp
+        raw = [x >> (k_lp + 2) for x in boxcar([(4 * x + 2 * size) >> k_lp for x in boxcar(raw, size)], size)]
+    return raw, [(x + (1 << k_hires >> 1)) >> k_hires for x in boxcar(raw, 1 << k_hires)]
+
+
+def trigger_phases(f, hi, lo, falling):
+    """ramp phases u at which the edge trigger fires on the periodic sequence f (docs/33 section 1 hysteresis, slope)"""
+    st = hysteresis(f * 3, hi, lo)[256:]           # the first period settles the state
+    return [u for u in range(256) if st[u + 256] != st[u + 255] and st[u + 256] != falling]
+
+
+def acq_rows(name, d):
+    """HIRES (acq_hires) / LOWPASS (acq_lowpass): stimulus one ramp code per clock, element i ends at clock phi + i x I (I = reload +
+    1). In every take exactly one phase phi of 0..255 makes all samples of a lane equal acq_model, the same phi in both lanes. The trigger
+    element (window sample -win_offset) is the one whose interval holds the trigger event of the source channel's raw stream (docs/32 section 2
+    raw idx = the element being formed): (its last beat - event) mod 256 < I."""
+    tag = "HIRES" if name == "acq_hires" else "LOWPASS"
+    text, tk = d["list"], d["takes"]
+    w, ok, det = list_rows(text), len(tk) == 2, []
+    for i, (x, r) in enumerate(zip(tk, take_rows(text))):
+        k_hires, k_lp = r[0x23] >> 1 & 15, min(4, r[0x23] >> 5 & 7)
+        clocks, src = (r[0x20] | r[0x21] << 16) + 1, w.get(0x31, 0) & 1
+        model = [acq_model(w, g, k_hires, k_lp) for g in "ab"]
+        if d["stim"]["sh"] or d["stim"].get("bofs", 0) or x["fmt"] != "DUAL" or None in model or 1 << k_hires > clocks \
+                or (k_hires > 0, k_lp > 0) != (tag == "HIRES", tag == "LOWPASS") or w.get(0x34, 0) & 1:
+            ok = False
+            det.append("t%d: rows 0x23 = 0x%04x, %s, stimulus %s: not a %s list" % (i, r[0x23], x["fmt"], d["stim"], tag))
+            continue
+        bad = [[sum(1 for j, v in enumerate(ln) if v != m[1][(phi + j * clocks) % 256]) for phi in range(256)]
+               for ln, m in zip(lanes(x), model)]
+        fits = [[phi for phi, b in enumerate(bl) if b == 0] for bl in bad]
+        good = len(fits[0]) == 1 and fits[0] == fits[1]
+        phi = min(range(256), key=lambda p: bad[0][p] + bad[1][p])
+        events = trigger_phases(model[src][0], s8(w.get(0x35 + 2 * src, 0)), s8(w.get(0x36 + 2 * src, 0)), w.get(0x32, 0) & 1)
+        at = (phi + trigger_index(r) * clocks) % 256
+        trig = len(events) == 1 and (at - events[0]) % 256 < clocks
+        ok = ok and good and trig
+        det.append("t%d phase %d: %s samples off per lane, trigger element ends %s clocks after the event (want 0..%d)" %
+                   (i, phi, [b[phi] for b in bad], [(at - e) % 256 for e in events], clocks - 1))
+    row(tag, name, ok, "; ".join(det) or "takes %d (want 2)" % len(tk))
+
+
+NOISE_PEAK, NOISE_SIGMA = 510, 148        # docs/46 row 0x87: level k = +-510 x 2^(k-7) codes, sigma 148 x 2^(k-7)
+
+
+def noise_rows(name, d):
+    """GENNOISE (row_gen_noise: the staircase of row_gen_table + gen_mode [4:2] = noise level k, plain playback, one DAC sample per
+    clock): code = the table level through gen_stage + noise (docs/42 section 1). The nearest level of every sample: the levels follow the
+    table order, all of them occur, every inner run lasts its dwell within one sample. Residual to that level (docs/46 row 0x87):
+    |r| <= 510 x 2^(k-7) + 1, rms = 148 x 2^(k-7) within 10 %, |mean| <= 4 sigma / sqrt n + 1; a new word every DAC clock
+    (docs/46 row 0x87 'each new 32-bit word of one 65-bit LFSR', one word per core clock: gen_core.py Noise docstring; core clock = DAC
+    clock: docs/42 Clock domain), and with it |correlation of neighbouring samples| <= 4 / sqrt n (a word held 2 clocks = 0.5)."""
+    pts, blocks = gen_list(d["list"])
+    sm, lv = d.get("samples", []), gen_levels(pts)
+    r = blocks[0]["rows"] if blocks else {}
+    k, step = r.get(0x87, 0) >> 2 & 7, r.get(0x84, 0) | r.get(0x85, 0) << 16 | (r.get(0x86, 0) & 0xFF) << 32
+    if len(blocks) != 1 or len(sm) != 1 or len(sm[0]["raw"]) != blocks[0]["n"] or blocks[0]["gap"] != DAC_NS or lv is None \
+            or not k or r.get(0x87, 0) & 3 or not step or not r.get(0x80, 0) & 1:
+        row("GENNOISE", name, False, "sample blocks %s, list S ops %s, gen_mode 0x%x, step %d: not judgeable" %
+            ([len(s["raw"]) for s in sm], [(b["n"], b["gap"]) for b in blocks], r.get(0x87, 0), step))
+        return
+    off = r.get(0x8F, 0) & 0x3FFF
+    codes = [gen_stage(v, r.get(0x88, 0), off - 0x4000 if off & 0x2000 else off) for v, _ in lv]
+    peak, sigma = NOISE_PEAK * 2.0 ** (k - 7), NOISE_SIGMA * 2.0 ** (k - 7)
+    apart = min(abs(a - b) for i, a in enumerate(codes) for b in codes[:i])
+    if apart <= 2 * (peak + 1) or min(codes) < peak or max(codes) > 16383 - peak:
+        row("GENNOISE", name, False, "levels %s: the noise of +-%.0f reaches the next level or the DAC range" % (codes, peak))
+        return
+    got = [gen_code(x) for x in sm[0]["raw"]]
+    near = [min(range(len(codes)), key=lambda j: abs(c - codes[j])) for c in got]
+    res, n = [c - codes[j] for c, j in zip(got, near)], len(got)
+    starts = [0] + [i for i in range(1, n) if near[i] != near[i - 1]] + [n]
+    seq = [near[i] for i in starts[:-1]]
+    dwell = [pt * (1 << GEN_PHASE_BITS) / step / GEN_POINTS for _, pt in lv]           # in DAC clocks = samples
+    order = all(b == (a + 1) % len(lv) for a, b in zip(seq, seq[1:])) and set(seq) == set(range(len(lv)))
+    slow = [(seq[i], starts[i + 1] - starts[i]) for i in range(1, len(seq) - 1)
+            if abs(starts[i + 1] - starts[i] - dwell[seq[i]]) > 1]
+    mean = sum(res) / n
+    rms = (sum((x - mean) ** 2 for x in res) / n) ** 0.5
+    corr = sum((a - mean) * (b - mean) for a, b in zip(res, res[1:])) / n / rms ** 2 if rms else 1.0
+    top = max(map(abs, res))
+    ok = order and not slow and top <= peak + 1 and abs(rms / sigma - 1) <= 0.1 and abs(mean) <= 4 * sigma / n ** 0.5 + 1 \
+        and abs(corr) <= 4 / n ** 0.5
+    row("GENNOISE", name, ok, "level %d, %d samples, %d runs in table order %s, wrong dwells %s; noise max %.0f (<= %.0f), rms %.1f "
+        "(want %.1f +-10 %%), mean %.2f, neighbour correlation %.3f (<= %.3f)" %
+        (k, n, len(seq), order, slow[:4], top, peak + 1, rms, sigma, mean, corr, 4 / n ** 0.5))
+
+
 def centre_family(name, d, load):
     if all(t is not None for t in d["takes"]):
         centre_rows(name, d, load.get("centre_dual_zip"))
 
 
 def row_family(name, d, load):
-    (gen_rows if name.startswith("row_gen_") else span_rows if name == "row_span3" else none_rows)(name, d)
+    (noise_rows if name == "row_gen_noise" else gen_rows if name.startswith("row_gen_") else span_rows if name == "row_span3" else none_rows)(name, d)
 
 
 # Per-list row families (judge(), after the generic MONO / ORDER / TRIG / SCALE / MERGE / RATE / APPLY rows):
@@ -1442,12 +1765,13 @@ FAMILIES = (
     ("centre_", centre_family),                               # CENTRE / CENTREPEAK / TRIGPOS (centre_rows)
     ("seg_", lambda name, d, load: seg_rows(name, d)),        # SEGPOS / SEGTIME / SEGREWIN ...
     ("trig_", lambda name, d, load: tq_rows(name, d)),        # TQPOS / TQHOLD
+    ("acq_", lambda name, d, load: acq_rows(name, d)),        # HIRES / LOWPASS
     ("row_", row_family),                                     # row_gen_* GEN rows, row_span3 SPAN, others none_rows
-    ("ui_", lambda name, d, load: ui_rows(name, d, load)),    # UIFRAME / UISHOT
+    ("ui_", lambda name, d, load: ui_rows(name, d, load)),    # UIFRAME / UISHOT, ui_xy XYDOTS
     ("boot_full", lambda name, d, load: ui_rows(name, d, load)),   # UIFRAME: the one captured frame of the whole boot list
-    ("ser_", lambda name, d, load: ser_rows(name, d)),        # SERHIT / SERMISS
+    ("ser_", ser_family),                                     # SERHIT / SERMISS, ser_can / _i2c / _spi SERBUS
 )
-OWN_ONLY = ("trig_", "row_", "lane_", "ui_", "ser_", "boot_full")
+OWN_ONLY = ("trig_", "acq_", "row_", "lane_", "ui_", "ser_", "boot_full")
 
 # The generic-row skips of judge() in one table: (stage, match, pattern, reason). stage "generic" = no MONO / ORDER / TRIG
 # rows at all; stage "trig" = MONO / ORDER yes, TRIG pair row no. match: "name" = the list name is one of the patterns,
@@ -1480,18 +1804,22 @@ def skip_reason(stage, name, stim):
 # judge() that each literal still names this row in fpga/hds307s/regmap_v3.py V3: a moved row = a REGMAP FAIL
 # row instead of a judge reading the wrong register. _b rows = the CH2 / lane b copy (address + 1 in fe_code).
 REG_ROWS = {
-    0x0E: "status", 0x0F: "events", 0x10: "cmd_arm", 0x12: "run", 0x13: "roll", 0x14: "stop_req", 0x16: "pre",
+    0x01: "overlay_data", 0x03: "overlay_ptr", 0x0E: "status", 0x0F: "events", 0x10: "cmd_arm", 0x12: "run", 0x13: "roll", 0x14: "stop_req", 0x16: "pre",
     0x18: "post", 0x1A: "sequence", 0x1B: "ring_log2", 0x1C: "seg_count", 0x20: "sample_reload_lo", 0x21: "sample_reload_hi", 0x22: "interleave",
     0x23: "peak", 0x24: "adc_ofs_a", 0x25: "adc_ofs_b", 0x26: "over_thr_a", 0x27: "over_thr_b", 0x28: "under_thr_a",
     0x29: "under_thr_b", 0x2A: "clamp_vals_a", 0x2B: "clamp_vals_b", 0x2C: "gain_a", 0x2D: "gain_b",
-    0x32: "trig_slope", 0x35: "trig_hi_ch1", 0x36: "trig_lo_ch1", 0x39: "trig_time_lo", 0x3A: "trig_time_hi",
+    0x31: "trig_source", 0x32: "trig_slope", 0x34: "trig_level_mode", 0x35: "trig_hi_ch1", 0x36: "trig_lo_ch1",
+    0x37: "trig_hi_ch2", 0x38: "trig_lo_ch2", 0x40: "ser_pattern_0", 0x41: "ser_pattern_1", 0x42: "ser_pattern_2",
+    0x43: "ser_pattern_3", 0x44: "ser_mask_0", 0x45: "ser_mask_1", 0x46: "ser_mask_2", 0x47: "ser_mask_3", 0x48: "ser_cfg",
+    0x39: "trig_time_lo", 0x3A: "trig_time_hi",
     0x3B: "trig_holdoff_lo", 0x3C: "trig_holdoff_hi", 0x3D: "trig_mean_ch1", 0x3E: "trig_mean_ch2", 0x3F: "trig_type",
     0x53: "seg_sel", 0x54: "seg_time_lo", 0x55: "seg_time_mid", 0x56: "seg_time_hi",
     0x50: "win_offset", 0x51: "zip_m1", 0x52: "win_words", 0x58: "cmd_take", 0x5A: "take_len", 0x5B: "cmd_rewindow",
     0x5C: "take_start", 0x5D: "take_ref", 0x5E: "record_fifo", 0x63: "shot_fifo", 0x80: "gen_on", 0x84: "gen_phase_lo",
     0x85: "gen_phase_mid", 0x86: "gen_phase_hi", 0x87: "gen_mode", 0x88: "gen_gain", 0x8A: "gen_burst_count",
     0x8B: "gen_burst_period_lo", 0x8C: "gen_burst_period_hi", 0x8E: "gen_data", 0x8F: "gen_offset",
-    0xA1: "fe_ch1", 0xA2: "fe_ch2",
+    0xA0: "ch_enable", 0xA1: "fe_ch1", 0xA2: "fe_ch2", 0xD0: "xy_on", 0xD1: "xy_off_ch1", 0xD2: "xy_scale_ch1", 0xD3: "xy_pos_ch1",
+    0xD4: "xy_off_ch2", 0xD5: "xy_scale_ch2", 0xD6: "xy_pos_ch2",
 }
 
 
