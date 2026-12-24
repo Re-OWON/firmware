@@ -2,6 +2,8 @@
 //! `cargo build --release`, `cargo test`). The colour key (code 0) is drawn as a dark checker. Usage: the `OPTIONS` table.
 mod raw_record;
 mod read_bar;
+#[cfg(test)]
+mod setup_reply_tests;
 mod uic_dumps;
 use fpgamap::focus::Focus;
 use std::{env, fs, io::BufReader, io::BufWriter, path::Path, process::exit};

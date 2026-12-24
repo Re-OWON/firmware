@@ -877,4 +877,49 @@ mod tests {
             "%SETUP3 0  0  3 x?y 6 a??b?c 28 0 0 ff 0 ff 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\r\n"
         );
     }
+
+    /// A value of its own in every field; the host crate's `setup_reply_tests` read the same bytes back.
+    #[test]
+    fn setup_records_with_distinct_values() {
+        let two = Setup2 {
+            fft: Some([2, 1, 3, 4, 0x155]),
+            refs: [[0, 9, 15, 1], [1, 5, 16, 0], [1, 7, 17, 1], [0, 6, 18, 0]].map(Some),
+            missing: Some((3, Missing::BadFile)),
+            mask: true,
+            invert: [0, 1],
+            hold: 4,
+            refresh: 1,
+            held: Held {
+                menu: true,
+                list: false,
+                seg: true,
+                overlay: 2,
+                selfcal: false,
+                note: true,
+            },
+            mask_counts: Some((37, 4100)),
+            fft_peak: Some(((1234, -57), true)),
+            fft_lanes: [Some((10, -3)), Some((700, -99))],
+            counter: (1, Some(0x1_2a05_f200)),
+        };
+        assert_eq!(
+            text(setup2(&two)),
+            "%SETUP2 7ff 2 1 3 4 155 10f0900 100501 1110701 120600 3 9 1 0 1 4 1 1 0 1 2 0 1 25 1004 4d2 -39 1 a -3 2bc -63 1 2a05f200 1\r\n"
+        );
+        let three = Setup3 {
+            path: [4, 1, 2, 0, 255, 3],
+            on_ms: 0x1_0000_fde8,
+            upgrade: 1,
+            seg: (8, 16, true, 5, 2, 0x2_0001_e240),
+            about: Some(("12345", "product", 0x1234, Some((7, 9)), 0x3_0000_0064)),
+            image: Some((false, 0x51, 0x55, 3, 0x1235, 6, Some(4))),
+            note: Some((true, "Saved \"x\"")),
+            armed: Some(2),
+            item_note: Some((11, "Run\\ning")),
+        };
+        assert_eq!(
+            text(setup3(&three)),
+            "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 3 fde8 1 1 8 10 1 5 2 1e240 2 1234 7 9 64 3 0 51 55 3 1235 6 1 2 b 4\r\n"
+        );
+    }
 }
