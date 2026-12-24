@@ -328,6 +328,8 @@ impl FftLabel {
     /// such peak), then "THD 0.35%" ("THD -" = no harmonic in the span or none above the
     /// threshold).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
+        #[cfg(test)]
+        tests::BODY_LINES.with(|n| n.set(n.get() + 1));
         let (tag, peak, channel) = match &self.body {
             Body::Peak(s, p) => ("Pk ", *p, s.channel()),
             Body::Both([p, _]) if i == 0 => ("Pk1 ", *p, 0),
@@ -726,6 +728,53 @@ mod tests {
         let mut b = String::new();
         thd_text(&mut b, Some(1234)).unwrap();
         assert_eq!((a.as_str(), b.as_str()), ("THD 0.35%", "THD 12.3%"));
+    }
+
+    std::thread_local! {
+        /// The `body_line` calls on this thread.
+        pub(super) static BODY_LINES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// A band of the table formats the body lines whose rows it holds and no other; only the first
+    /// band of a frame, which has no width yet, formats each line once more to measure it.
+    #[test]
+    fn a_table_band_formats_only_its_own_lines() {
+        use crate::{BAND_ROWS, BANDS, BandFrame};
+        use fpgamap::fft_view::Trace;
+        let f = Fft { on: true, peaks: true, source: fft::Source::Ch1, ..Fft::default() };
+        let rate = 1_638_400_000;
+        let mut cols = [1292i16; fpgamap::fft_mcu::COLUMNS];
+        cols[100] = 2192;
+        let mut t = Trace::new();
+        t.update(&cols, fpgamap::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
+        let l = FftLabel::new(&f, rate, pk(100, 2192))
+            .unwrap()
+            .with_table(0, fft_peaks::build(&t, &f, rate));
+        let lines = l.body_len();
+        assert_eq!(lines, fft_peaks::ROWS + 1);
+        // The body lines with a row in `band`: 12 rows each, below the title's 12
+        let held = |band: usize| {
+            let rows = (band * BAND_ROWS) as i32..((band + 1) * BAND_ROWS) as i32;
+            (0..lines as i32)
+                .filter(|i| {
+                    let top = ROW_TOP + CELL_H * (1 + i);
+                    (top..top + CELL_H).any(|y| rows.contains(&y))
+                })
+                .count()
+        };
+        let (mut frame, width) = (std::boxed::Box::new(Frame::new()), Cell::new(None));
+        let mut formatted = |band: usize, width: &Cell<Option<i32>>| {
+            frame.begin(band);
+            BODY_LINES.with(|n| n.set(0));
+            draw(&mut frame, Some(&l), 20, width);
+            BODY_LINES.with(Cell::get)
+        };
+        let bands: std::vec::Vec<usize> = (0..BANDS).filter(|&b| held(b) > 0).collect();
+        assert!(bands.len() > 2 && bands.iter().any(|&b| held(b) < lines), "{bands:?}");
+        assert_eq!(formatted(bands[0], &width), lines + held(bands[0]), "the measuring band");
+        for band in 0..BANDS {
+            assert_eq!(formatted(band, &width), held(band), "band {band}");
+        }
     }
 
     /// Every text of the label fits its buffer (`Line`): source x window x timebase x depth x unit, with extreme peaks and
