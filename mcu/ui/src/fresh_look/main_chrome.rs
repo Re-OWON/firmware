@@ -8,7 +8,7 @@
 use crate::carbon::{CH1, CH2, GREEN, GREY1, GREY2, GROUND, LINE, ORANGE, RED};
 use crate::draw::{Area, KEY_AREA, hline, outline, px, rect, vline};
 use crate::face::{self, T2};
-use crate::main_screen::{Coupling, MainView, Pill, PowerShown};
+use crate::main_screen::{Coupling, MainView, Pill, PowerShown, Quantity};
 use crate::{Code, Frame};
 use fpgamap::focus::Focus;
 
@@ -320,27 +320,21 @@ pub(crate) const SCALE_X: i32 = 12;
 /// Columns of a CH cell's scale slot (x0+12..=x0+63, before the coupling icon at x0+64).
 pub(crate) const SCALE_ROOM: i32 = 52;
 
-/// A status-cell value text as drawn into a slot of `room` columns (slot fit): (M part, S part), drawn
-/// side by side on one baseline (the unit is smaller than the
-/// number). Two tiers: the number (sign, digits, point) in the M face and the SI prefix + unit in the S face when that
-/// split fits; else the whole text in the S face (M part empty; a fallback tier; the widest split "-20.0" M + "mV" S
-/// is 50 pen columns, wider than a 40-column slot; the TRIG level slot is 50 columns and never uses it).
-pub(crate) fn value_parts(text: &str, room: i32) -> (&str, &str) {
-    let number_end =
-        text.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).unwrap_or(text.len());
-    let (number, unit) = text.split_at(number_end);
-    if T2.m.width(number) + T2.s.width(unit) <= room {
-        return (number, unit);
-    }
-    ("", text)
+/// Whether the number in M and the prefix + unit in S fit a slot of `room` columns.
+#[inline(always)]
+pub(crate) fn split_fits(number: &str, unit: &str, room: i32) -> bool {
+    T2.m.width(number) + T2.s.width(unit) <= room
 }
 
-/// Draw a status-cell value `text` from pen column `x` on `base` into a slot of `room` columns (number in M, prefix +
-/// unit in S on the same baseline, `value_parts`); returns the drawn width.
-fn value_text(f: &mut Frame, text: &str, x: i32, room: i32, base: i32, ink: Code) -> i32 {
-    let (number, unit) = value_parts(text, room);
-    let w = face::text(f, T2.m, number, x, base, ink);
-    w + face::text(f, T2.s, unit, x + w, base, ink)
+/// Draw a status-cell value from pen column `x` on `base` into a slot of `room` columns: the number in M and the
+/// prefix + unit in S side by side on one baseline (the unit is smaller than the number); returns the drawn width.
+/// Two tiers: that split when it fits; else the whole text in the S face (a fallback tier; the widest split
+/// "-20.0" M + "mV" S is 50 pen columns, wider than a 40-column slot; the TRIG level slot is 50 columns and
+/// never uses it).
+fn value_text(f: &mut Frame, q: Quantity, x: i32, room: i32, base: i32, ink: Code) -> i32 {
+    let number_face = if split_fits(q.number, q.unit, room) { T2.m } else { T2.s };
+    let w = face::text(f, number_face, q.number, x, base, ink);
+    w + face::text(f, T2.s, q.unit, x + w, base, ink)
 }
 
 /// Columns of a CH status cell's tag box relative to the cell (cols x0+2..=x0+10; x0+9 would clip the Math tag "M").

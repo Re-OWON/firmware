@@ -32,20 +32,20 @@ pub const PREFIX_LOWER: [&str; 8] = ["p", "n", "u", "m", "", "k", "M", "G"];
 pub const PREFIX_READOUT: [&str; 8] =
     ["p", "n", crate::main_chrome::CHROME_PREFIX[2], "m", "", "k", "M", "G"];
 
-/// `v` x 10^`base_exp` `unit` with an SI prefix, digits by `fpgamap::numfmt::si_split` (the one digit engine of the
-/// screen texts and the SCPI replies); no `core::fmt::write` (statsband2).
-pub fn si<W: Write>(
+/// The number of `si` (sign, digits, point; "0" for a bare zero) written to `w`, apart from the prefix and the unit.
+/// Returns the prefix that goes between the number and the unit ("" when the value has none); digits by
+/// `fpgamap::numfmt::si_split`.
+pub fn si_number<W: Write>(
     w: &mut W,
     v: i64,
     base_exp: i32,
-    unit: &str,
     s: &SiStyle,
-) -> core::fmt::Result {
+) -> Result<&'static str, core::fmt::Error> {
     #[cfg(test)]
     eng_count::bump();
     if v == 0 && s.zero == ZeroStyle::Bare {
         w.write_char('0')?;
-        return w.write_str(unit);
+        return Ok("");
     }
     let n = fpgamap::numfmt::si_split(v, base_exp, s.cut);
     if n.decimals == 0 {
@@ -57,7 +57,20 @@ pub fn si<W: Write>(
         fixed(w, n.neg, n.q, n.decimals)?;
     }
     let group = if v == 0 && s.zero == ZeroStyle::NoPrefix { 0 } else { n.group };
-    w.write_str(s.prefix[(group + 4) as usize])?;
+    Ok(s.prefix[(group + 4) as usize])
+}
+
+/// `v` x 10^`base_exp` `unit` with an SI prefix: `si_number`, the prefix, the unit; no `core::fmt::write`
+/// (statsband2).
+pub fn si<W: Write>(
+    w: &mut W,
+    v: i64,
+    base_exp: i32,
+    unit: &str,
+    s: &SiStyle,
+) -> core::fmt::Result {
+    let prefix = si_number(w, v, base_exp, s)?;
+    w.write_str(prefix)?;
     w.write_str(unit)
 }
 

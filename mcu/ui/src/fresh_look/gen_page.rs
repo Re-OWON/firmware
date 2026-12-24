@@ -9,7 +9,7 @@ use super::{GenView, MAX_ROWS, Output, PreviewCache, curve, table_missing};
 use crate::carbon::{GREEN, GREY2, GROUND, LINE, RED, SURFACE, SURFACE_HI};
 use crate::draw::{Area, hline, rect, vline};
 use crate::face::{self, T2};
-use crate::main_chrome::{pill, power_icons, value_parts};
+use crate::main_chrome::{pill, power_icons, split_fits};
 use crate::tray::{self, Item};
 use crate::{Code, Frame};
 use fpgamap::gen;
@@ -62,13 +62,20 @@ const fn rows_above(top: i32) -> usize {
 }
 const _: () = assert!(MENU_ROWS >= 1 && MENU_ROWS <= MAX_ROWS);
 
-/// A row value as (M-face part, S-face part): the number in M and the prefix + unit in S (the scope status cells' rule,
-/// `main_chrome::value_parts`); a text value ("Off", "Sine") or one that does not fit the slot stays whole in M.
+/// A row value as (M-face part, S-face part): the number (sign, digits, point) in M and the prefix + unit in S, as the
+/// scope status cells (`main_chrome::value_text`); a text value ("Off", "Sine") or one whose split does not fit the
+/// slot stays whole in M.
 pub(crate) fn value_split(text: &str) -> (&str, &str) {
-    match value_parts(text, VALUE_ROOM) {
-        ("", _) => (text, ""),
-        split => split,
+    // the first byte outside the number is ASCII or starts a character: a char boundary either way
+    let number_end = text
+        .bytes()
+        .position(|b| !(b.is_ascii_digit() || b == b'.' || b == b'-'))
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(number_end);
+    if number.is_empty() || !split_fits(number, unit, VALUE_ROOM) {
+        return (text, "");
     }
+    (number, unit)
 }
 
 /// The whole page with the preview curve from `cache` when it holds the shown setting.
