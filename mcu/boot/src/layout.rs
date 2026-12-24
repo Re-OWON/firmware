@@ -2,8 +2,8 @@
 //!
 //! App base: chosen from the measured images (`--profile boot`, bytes of the .bin, vector table to the end of
 //! .data; the reset stub is 892 B of it). Rule: 0x08004000 if variant R <= 14336 B, else 0x08006000 if R <= 22528 B.
-//!   variant N (no USB)      7316 B
-//!   variant R (`rescue`)   21264 B  -> 0x08006000
+//!   variant N (no USB)      7368 B
+//!   variant R (`rescue`)   21824 B  -> 0x08006000
 
 pub const PAGE: u32 = 2048;
 /// First address of the app = first address after the bootloader (chosen from the measured sizes above).
