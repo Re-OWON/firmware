@@ -445,6 +445,19 @@ fn generator_nodes() {
     assert_eq!(b.run(":FUNC?"), "STairUD");
     b.run(":FUNC LORENTZ");
     assert_eq!(b.run(":FUNC?"), "LORentz");
+    // all 32 words: each reads back itself from a start word 13 places away, DC (the last) included
+    const WORDS: [&str; 32] = [
+        "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp", "BESSelJ", "BESSelY", "SINC",
+        "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz", "LN", "X2", "FILE1", "FILE2", "FILE3", "FILE4", "FILE5",
+        "FILE6", "FILE7", "FILE8", "UART", "LIN", "CAN", "DC",
+    ];
+    for (n, word) in WORDS.into_iter().enumerate() {
+        b.run(&format!(":FUNC {}", WORDS[(n + 13) % 32]));
+        b.run(&format!(":FUNC {word}"));
+        assert_eq!(b.run(":FUNC?"), word, "start {}", WORDS[(n + 13) % 32]);
+        assert_eq!(b.app.gen.kind == Kind::Dc, word == "DC", "{word}");
+    }
+    b.no_error();
     b.run(":FUNC SIN;:FUNC:FREQ 2kHz");
     assert_eq!(b.run(":FUNC:FREQ?"), "2.000000e+03");
     assert_eq!(b.run(":FUNC:PER?"), "5.000000e-04");
