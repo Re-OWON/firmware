@@ -12,12 +12,39 @@
 
 use core::fmt;
 
-/// Bits of the level word handed to `sample`: PB12 CS, PB13 SCK, PB15 MOSI.
-pub const CS: usize = 0;
-pub const SCK: usize = 1;
-pub const MOSI: usize = 2;
-/// The pin names in level-word order (reply text).
-pub const PIN_NAMES: [&str; 3] = ["PB12", "PB13", "PB15"];
+/// The bus pins of the gate. The value is the pin's bit in the level word handed to `sample` and its
+/// place in `BusStats::pins` and in the reply text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pin {
+    Cs,
+    Sck,
+    Mosi,
+}
+
+impl Pin {
+    pub const ALL: [Pin; 3] = [Pin::Cs, Pin::Sck, Pin::Mosi];
+
+    /// The level word with this pin at `high`, the others low.
+    #[inline(always)] // the sample loop of the fw reads the pins through it
+    pub const fn level(self, high: bool) -> u8 {
+        (high as u8) << self as u8
+    }
+
+    #[inline(always)] // in the sample loop
+    const fn is_high(self, levels: u8) -> bool {
+        levels & self.level(true) != 0
+    }
+
+    /// The pin name in the reply text.
+    const fn name(self) -> &'static str {
+        match self {
+            Pin::Cs => "PB12",
+            Pin::Sck => "PB13",
+            Pin::Mosi => "PB15",
+        }
+    }
+}
+
 /// Consecutive 0x49 == 1 reads that clear a write (the image-up count of `image::reload`).
 pub const READY_READS: u32 = crate::image::STABLE;
 /// Shortest quiet sample that clears a write when 0x49 is not 1.
@@ -38,7 +65,7 @@ pub struct PinStats {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub struct BusStats {
-    /// PB12, PB13, PB15 (index CS, SCK, MOSI).
+    /// In the order of `Pin` (`pin`).
     pub pins: [PinStats; 3],
     pub samples: u32,
     /// Time from the first to the last sample (ticks).
@@ -49,16 +76,20 @@ pub struct BusStats {
 }
 
 impl BusStats {
+    pub const fn pin(&self, pin: Pin) -> &PinStats {
+        &self.pins[pin as usize]
+    }
+
     /// Quiet verdict: sampled >= QUIET_MS, PB12 high on every sample, no PB13 edge.
     // Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (fw memory.x).
     #[inline(never)]
     pub fn quiet(&self) -> bool {
-        let cs = self.pins[CS];
+        let cs = self.pin(Pin::Cs);
         self.samples > 0
             && self.ticks >= QUIET_MS.saturating_mul(self.ticks_per_ms)
             && cs.first
             && cs.edges == 0
-            && self.pins[SCK].edges == 0
+            && self.pin(Pin::Sck).edges == 0
     }
 
     fn us(&self, ticks: u32) -> u32 {
@@ -73,16 +104,23 @@ impl fmt::Display for BusStats {
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "us {} n {}", self.us(self.ticks), self.samples)?;
-        for (name, p) in PIN_NAMES.iter().zip(self.pins.iter()) {
-            write!(f, " {} {}>{} e {}", name, u32::from(p.first), u32::from(p.last), p.edges)?;
+        for (pin, p) in Pin::ALL.iter().zip(self.pins.iter()) {
+            write!(
+                f,
+                " {} {}>{} e {}",
+                pin.name(),
+                u32::from(p.first),
+                u32::from(p.last),
+                p.edges
+            )?;
         }
         write!(f, " gap_us {}", self.us(self.gap))
     }
 }
 
 /// Sample the levels for `ms` milliseconds. `now` = a free-running u32 tick counter (wraps; `ticks_per_ms` ticks per
-/// ms), `levels` = the level word (bit CS / SCK / MOSI), `kick` is called about once per ms (watchdog). At least one
-/// sample is taken; the run ends at the first sample at or after `ms`.
+/// ms), `levels` = the level word (`Pin::level`), `kick` is called about once per ms (watchdog). At
+/// least one sample is taken; the run ends at the first sample at or after `ms`.
 // Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (fw memory.x).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -97,22 +135,22 @@ pub fn sample(
     let start = now();
     let mut prev = levels();
     let mut s = BusStats { samples: 1, ticks_per_ms, ..BusStats::default() };
-    for (i, p) in s.pins.iter_mut().enumerate() {
-        p.first = prev >> i & 1 != 0;
+    for (pin, p) in Pin::ALL.iter().zip(s.pins.iter_mut()) {
+        p.first = pin.is_high(prev);
     }
     // start of the current idle stretch (ticks since `start`), None while PB12 is low
-    let mut idle_from = (prev & 1 << CS != 0).then_some(0u32);
+    let mut idle_from = Pin::Cs.is_high(prev).then_some(0u32);
     let mut next_kick = ticks_per_ms;
     loop {
         let t = now().wrapping_sub(start);
         let l = levels();
         s.samples += 1;
         let changed = l ^ prev;
-        for (i, p) in s.pins.iter_mut().enumerate() {
-            p.edges += u32::from(changed >> i & 1);
+        for (pin, p) in Pin::ALL.iter().zip(s.pins.iter_mut()) {
+            p.edges += u32::from(pin.is_high(changed));
         }
-        let cs_high = l & 1 << CS != 0;
-        let sck_edge = changed & 1 << SCK != 0;
+        let cs_high = Pin::Cs.is_high(l);
+        let sck_edge = Pin::Sck.is_high(changed);
         idle_from = match (cs_high, sck_edge, idle_from) {
             (false, _, _) => None,
             (true, false, Some(from)) => {
@@ -131,8 +169,8 @@ pub fn sample(
             break;
         }
     }
-    for (i, p) in s.pins.iter_mut().enumerate() {
-        p.last = prev >> i & 1 != 0;
+    for (pin, p) in Pin::ALL.iter().zip(s.pins.iter_mut()) {
+        p.last = pin.is_high(prev);
     }
     s
 }
@@ -226,7 +264,7 @@ mod tests {
         (s, kicks.get())
     }
 
-    const CS_HIGH: u8 = 1 << CS;
+    const CS_HIGH: u8 = Pin::Cs.level(true);
 
     /// An idle bus (CS high, SCK and MOSI low) for 50 ms: quiet, no edges, the whole run is one gap; kicked each ms.
     #[test]
@@ -234,7 +272,12 @@ mod tests {
         let (s, kicks) = run(QUIET_MS, 10, |_| CS_HIGH);
         assert!(s.quiet(), "{s:?}");
         assert_eq!(s.pins.map(|p| p.edges), [0, 0, 0]);
-        assert!(s.pins[CS].first && s.pins[CS].last && !s.pins[SCK].first && !s.pins[MOSI].last);
+        assert!(
+            s.pin(Pin::Cs).first
+                && s.pin(Pin::Cs).last
+                && !s.pin(Pin::Sck).first
+                && !s.pin(Pin::Mosi).last
+        );
         assert!(s.ticks >= 50_000 && s.ticks < 50_030, "{}", s.ticks);
         assert_eq!(s.gap, s.ticks);
         assert!((49..=51).contains(&kicks), "{kicks}");
@@ -245,17 +288,22 @@ mod tests {
     fn edges_levels_and_longest_gap() {
         // CS low 10..20 ms; SCK toggles every 10 us during 30..31 ms; MOSI toggles once at 40 ms
         let wave = |t: u32| {
-            let cs = u8::from(!(10_000..20_000).contains(&t));
-            let sck = u8::from((30_000..31_000).contains(&t) && (t / 10) % 2 == 1);
-            let mosi = u8::from(t >= 40_000);
-            cs << CS | sck << SCK | mosi << MOSI
+            let cs = !(10_000..20_000).contains(&t);
+            let sck = (30_000..31_000).contains(&t) && (t / 10) % 2 == 1;
+            let mosi = t >= 40_000;
+            Pin::Cs.level(cs) | Pin::Sck.level(sck) | Pin::Mosi.level(mosi)
         };
         let (s, _) = run(60, 10, wave);
         assert!(!s.quiet());
-        assert_eq!(s.pins[CS].edges, 2);
-        assert_eq!(s.pins[SCK].edges, 100);
-        assert_eq!(s.pins[MOSI].edges, 1);
-        assert!(s.pins[CS].first && s.pins[CS].last && !s.pins[MOSI].first && s.pins[MOSI].last);
+        assert_eq!(s.pin(Pin::Cs).edges, 2);
+        assert_eq!(s.pin(Pin::Sck).edges, 100);
+        assert_eq!(s.pin(Pin::Mosi).edges, 1);
+        assert!(
+            s.pin(Pin::Cs).first
+                && s.pin(Pin::Cs).last
+                && !s.pin(Pin::Mosi).first
+                && s.pin(Pin::Mosi).last
+        );
         // longest idle: the last SCK edge (31 000 us) to the end (60 000 us); 0..10 ms and 20..30 ms are shorter
         assert_eq!(s.gap, 60_000 - 31_000);
         assert_eq!(s.samples, 6001);
@@ -294,11 +342,11 @@ mod tests {
     /// Refusal 1: 0x49 drops at read 7 (19 ones are not enough either) and PB13 toggles: bus busy.
     #[test]
     fn gate_refuses_sck_edges_when_not_ready() {
-        let sck = |t: u32| CS_HIGH | (((t / 100) % 2) as u8) << SCK;
+        let sck = |t: u32| CS_HIGH | Pin::Sck.level((t / 100) % 2 == 1);
         let r = write_gate(ready_reads(&[1, 1, 1, 1, 1, 1, 0, 1]), || run(QUIET_MS, 10, sck).0);
         let busy = r.unwrap_err();
         assert_eq!((busy.ready_reads, busy.ready_word), (6, 0));
-        assert!(busy.bus.pins[SCK].edges > 0 && busy.bus.pins[CS].edges == 0);
+        assert!(busy.bus.pin(Pin::Sck).edges > 0 && busy.bus.pin(Pin::Cs).edges == 0);
         let mut nineteen = [1u16; 20];
         nineteen[19] = 0x5A5A;
         let busy = write_gate(ready_reads(&nineteen), || run(QUIET_MS, 10, sck).0).unwrap_err();
@@ -309,10 +357,10 @@ mod tests {
     #[test]
     fn gate_refuses_cs_low_when_not_ready() {
         let busy = write_gate(ready_reads(&[0]), || run(QUIET_MS, 10, |_| 0).0).unwrap_err();
-        assert!(!busy.bus.pins[CS].first && busy.bus.pins[SCK].edges == 0);
+        assert!(!busy.bus.pin(Pin::Cs).first && busy.bus.pin(Pin::Sck).edges == 0);
         let pulse = |t: u32| if (20_000..20_050).contains(&t) { 0 } else { CS_HIGH };
         let busy = write_gate(ready_reads(&[0]), || run(QUIET_MS, 10, pulse).0).unwrap_err();
-        assert_eq!(busy.bus.pins[CS].edges, 2);
+        assert_eq!(busy.bus.pin(Pin::Cs).edges, 2);
         // a too short sample refuses as well
         assert!(write_gate(ready_reads(&[0]), || run(QUIET_MS - 1, 10, |_| CS_HIGH).0).is_err());
     }
