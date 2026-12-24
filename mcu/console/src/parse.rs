@@ -186,6 +186,8 @@ fn build(code: u8, arg: &[u8], n: u32, stat: &dyn Fn(&mut Line), out: &mut Actio
         #[cfg(feature = "debug-cmds")]
         REF => Action::Screen(ScreenCmd::RefQuery),
         #[cfg(feature = "debug-cmds")]
+        CALIB => Action::Screen(ScreenCmd::CalibQuery),
+        #[cfg(feature = "debug-cmds")]
         SHOT => Action::Screen(ScreenCmd::Shot(0)),
         #[cfg(feature = "debug-cmds")]
         FRAME => Action::Screen(ScreenCmd::Frame),

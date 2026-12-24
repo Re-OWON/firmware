@@ -283,6 +283,7 @@ fn every_command_maps_to_its_action() {
         }
         assert!(matches!(line(&mut c, b"PHASE?", end), Action::Selfcal(SelfcalCmd::PhaseQuery)));
         assert!(matches!(line(&mut c, b"REF?", end), Action::Screen(ScreenCmd::RefQuery)));
+        assert!(matches!(line(&mut c, b"CALIB?", end), Action::Screen(ScreenCmd::CalibQuery)));
         assert!(matches!(line(&mut c, b"NOTE?", end), Action::Screen(ScreenCmd::NoteQuery)));
         assert!(!matches!(line(&mut c, b"NOTE", end), Action::Screen(ScreenCmd::NoteQuery)));
         assert!(matches!(line(&mut c, b"FOCUS?", end), Action::Screen(ScreenCmd::FocusQuery)));

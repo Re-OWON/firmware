@@ -241,6 +241,9 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
     // the reference waveform file SYSTEM/NREF.BIN (8.x-REF): same rules, same call site, same lent block
     files.ref_io.open(&mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick), msc_block);
     kick();
+    // the copy of the factory calibration (SYSTEM/CALIB.BIN), written when absent or damaged; the internal flash is only read
+    files.calib.open(&mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick), msc_block, acquire::calibration());
+    kick();
     let usb = init_usb(&mut slots.usb, usb_bufs, msc_block);
     let ui = init_ui(&mut slots.ui, frame, frame_back);
     let acq = init_acq(&mut slots.acq, init_decode(&mut slots.decode), &files.saver, &mut files.ref_io, shadow_mem, clock);

@@ -9,7 +9,7 @@
 //!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? CRASH? HANG DMM? DMMUI? DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
 //!   Probe   FPGA? DMA? DSET XR REG? REG
 //!   Loop    LOOP? LOOP BINS? LOOP STEPS? LOOP NS? LOOP SUMS? LOOP SWEEP? LOOP BANDS? LOOP EV? LOOP CLEAR
-//!   Screen  XE SCREEN FRAME? SCREENSHOT SHOT? XW PIX? NOTE? FOCUS? GENUI? REF?
+//!   Screen  XE SCREEN FRAME? SCREENSHOT SHOT? XW PIX? NOTE? FOCUS? GENUI? REF? CALIB?
 //!   Keys    KEY KEY .. HOLD ACQ MEAS? FFT FFT? FFT 1 SETUP? SETUP2? SETUP3? SLOT? SLOT CLR
 //!   Selfcal SCAL CLEAR SCAL? SCAL SET SCAL HALF? SCAL GAIN SCAL TRIM FE? PHASE? PHASE PHASE SCAN PHASE LOG?
 //!   Shadow  SHADOW SHADOW FFT SHADOW LOOP SHADOW LOOP END SHADOW LOOP? DECODE? MASK? ETS? SHADOW DEFER SHADOW SPREAD <us> SHADOW CHAIN SHADOW DEPTH SHADOW? SHADOWM?
@@ -366,6 +366,9 @@ pub enum ScreenCmd {
     ///     drive` (no store) / `drive busy` / `read error` / `line` (reply full). No REF write command: the keys go
     ///     through KEY.
     RefQuery,
+    /// `CALIB?` -> `CALIB no copy|copy equal|copy differs|copy damaged[: <why>]` or `CALIB ERR: <why>`: SYSTEM/CALIB.BIN,
+    ///     the copy of the factory calibration, read against the internal flash (files::calib); read-only.
+    CalibQuery,
 }
 
 /// Keys and acquisition control: KEY, ACQ, measurements, FFT, setup query (fw console_cmd/keys.rs).

@@ -39,6 +39,7 @@ pub(crate) fn init_files(slot: &'static mut MaybeUninit<FileState>) -> &'static 
         install!(slot, FileState {
             saver: settings_io::Saver::new(),
             ref_io: ref_io::RefIo::new(),
+            calib: files::calib::CalibIo::new(),
             // Save -> File -> Image.
             shot: shot_io::ShotIo::new(),
             // Save -> File -> Wave csv.

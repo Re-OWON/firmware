@@ -82,6 +82,11 @@ pub(super) fn console_screen(
             let q = files.ref_io.query(&mut store!(hw).drive(&mut kick, &mut usb.disk));
             super::file_reply(super::FileReply::Ref(&q))
         }
+        ScreenCmd::CalibQuery => {
+            pending.loop_exempt = true; // a file access, as REF?
+            let mut kick = time!(hw).kick();
+            reply::calib(files.calib.query(&mut store!(hw).drive(&mut kick, &mut usb.disk), acquire::calibration()))
+        }
     }
 }
 

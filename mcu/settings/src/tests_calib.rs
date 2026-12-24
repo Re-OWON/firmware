@@ -142,6 +142,8 @@ fn no_room_and_foreign_file() {
 struct Chip {
     d: std::vec::Vec<u8>,
     ops: usize,
+    /// Bytes read, and read calls.
+    read: (usize, usize),
     cut: Option<(usize, u8)>,
     dead: bool,
 }
@@ -174,6 +176,7 @@ impl Chip {
 impl Disk for Chip {
     type Error = ();
     fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
+        self.read = (self.read.0 + buf.len(), self.read.1 + 1);
         buf.copy_from_slice(&self.d[addr as usize..addr as usize + buf.len()]);
         if self.dead { Err(()) } else { Ok(()) }
     }
@@ -196,7 +199,7 @@ impl Disk for Chip {
 /// bytes; the next boot ends with a whole one and the other file of the drive is unchanged.
 fn cut_everywhere(image: std::vec::Vec<u8>, least_ops: usize) {
     let a = area();
-    let start = Chip { d: image, ops: 0, cut: None, dead: false };
+    let start = Chip { d: image, ops: 0, read: (0, 0), cut: None, dead: false };
     let table = file(&mut start.clone(), "SYSTEM/TABLE.BIN").unwrap();
     let mut whole = start.clone();
     assert_eq!(boot(&mut whole, &a), Ok(State::Equal));
@@ -224,4 +227,14 @@ fn power_cut_in_the_repair() {
     boot(&mut d, &area()).unwrap();
     damage(&mut d, 5000);
     cut_everywhere(d.d, 40);
+}
+
+/// What every later boot pays for a valid copy: the file once and about 1.2 KB of boot sector, directory and FAT.
+#[test]
+fn boot_reads_a_valid_copy_once() {
+    let mut d = drive();
+    boot(&mut d, &area()).unwrap();
+    let mut c = Chip { d: d.d, ops: 0, read: (0, 0), cut: None, dead: false };
+    assert_eq!(boot(&mut c, &area()), Ok(State::Equal));
+    assert!(c.ops == 0 && c.read.0 < 12_000 && c.read.1 < 30, "{} operations, read {:?}", c.ops, c.read);
 }

@@ -187,6 +187,9 @@ SECTIONS
     /* fw pass::keys::menu_act_run (split from the hot pass_menu_act stub = host-write stamp + `ui.act.take()`): runs once per menu
        action (save / recall / self-cal / file saves). Moved for the fast-flash margin (3216 B were left, < 4096 B) */
     *(.text.*4pass4keys12menu_act_run*);
+    /* the copy of the factory calibration (SYSTEM/CALIB.BIN): once at boot and per CALIB?; the master's parser: boot and
+       one acquisition start (out of line since the copy calls it too) */
+    *(.text.*_8settings5calib* .text.*_5files5calib* .text.*10scope_core2fe*3Cal12parse_master*);
     /* the cold bodies of the hot pass_* stubs, each runs only on its own event: keys_press_run (one accepted
        key press), tasks_store_phase (a clean phase scan to store), tasks_reboot (a due REBOOT), usb_resume_read (a message is
        suspended: the screen read-out resumes). tasks_steps and loop_start left this list for the hot block (per pass / per take) */

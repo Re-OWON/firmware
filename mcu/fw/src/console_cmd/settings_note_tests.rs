@@ -138,3 +138,17 @@ fn no_flash_and_foreign_file_are_no_store() {
     assert_eq!(h2.s.ui.note.text(), Some("Drive not usable - settings are not kept"));
     assert_eq!(h2.s.ui.note.tone(), ui::note::Tone::Error);
 }
+
+/// The boot saves the calibration (SYSTEM/CALIB.BIN) without a note; the next start keeps the file as it is.
+#[test]
+fn boot_saves_the_calibration_once() {
+    let mut h = Harness::boot(drive_with(&[]));
+    assert_eq!(h.line("CALIB?"), "CALIB copy equal\r\n");
+    let image = spi_flash::host::image();
+    let at = (0..image.len() / 512).map(|i| i * 512).find(|&a| image[a..a + 4] == *b"CALB").unwrap();
+    assert_eq!(image[at + 12..at + 4096], crate::acquire::calibration()[..4084]);
+    let mut other = image.clone();
+    other[at + 12 + 8000] ^= 1; // one bit of the data: damaged, so written again
+    Harness::boot(other);
+    assert_eq!(spi_flash::host::image()[at..at + 12288], image[at..at + 12288]);
+}

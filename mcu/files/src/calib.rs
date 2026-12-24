@@ -1,0 +1,54 @@
+//! The saved copy of the factory calibration (SYSTEM/CALIB.BIN, settings::calib): written at boot when it is absent or
+//! damaged, and the answer of the console query `CALIB?`. A failure shows nothing on the screen.
+use crate::Lend;
+use settings::calib::{keep, sound, State, LEN};
+use settings::Error;
+use ui::refs::Missing;
+
+/// Why the boot could not open or write the copy (None: it could, or the calibration itself is damaged).
+pub struct CalibIo {
+    refused: Option<Missing>,
+}
+
+/// `CALIB?`: the state of the copy and what is behind it ("" = nothing to add).
+pub type CalibText = (&'static str, &'static str);
+
+impl CalibIo {
+    #[allow(clippy::new_without_default)]
+    pub const fn new() -> CalibIo {
+        CalibIo { refused: None }
+    }
+
+    /// Boot only, before USB connects. `buf` = the MSC block, not yet lent; `flash` = the calibration area.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // boot only = cold, size
+    pub fn open(&mut self, drive: &mut impl Lend, buf: &mut fat::Sector, flash: &[u8; LEN]) {
+        self.refused = if drive.present() {
+            keep(drive, buf, flash, true).err().map(|e| match e {
+                Error::Fat(fat::Error::NoSpace | fat::Error::NoDirSpace) => Missing::DriveFull,
+                _ => Missing::DriveError,
+            })
+        } else {
+            Some(Missing::NoDrive)
+        };
+    }
+
+    /// Reads the file afresh (the PC may have changed it since the boot); writes nothing.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // one console query = cold, size
+    pub fn query(&self, drive: &mut impl Lend, flash: &[u8; LEN]) -> CalibText {
+        if !drive.present() {
+            return ("no copy", Missing::NoDrive.text());
+        }
+        let why = if sound(flash) { self.refused.map_or("", Missing::text) } else { "Calibration in the flash damaged" };
+        match drive.lend(|d, buf| keep(d, buf, flash, false)) {
+            Ok(Ok(State::Absent)) => ("no copy", why),
+            Ok(Ok(State::Equal)) => ("copy equal", ""),
+            Ok(Ok(State::Differs)) => ("copy differs", why),
+            Ok(Ok(State::Damaged)) => ("copy damaged", why),
+            Ok(Err(Error::BadFile)) => ("copy damaged", "Wrong size, delete the file"),
+            Ok(Err(_)) => ("ERR", Missing::DriveError.text()),
+            Err(_) => ("ERR", Missing::UsbBusy.text()),
+        }
+    }
+}

@@ -5,6 +5,7 @@ use super::{scope_check, Acquire, Fw};
 use fpgamap::fe::{Cal, MASTER_ADDR, MASTER_LEN};
 use fpgamap::gen;
 use fpgamap::selfcal::Correction;
+use settings::calib::LEN as CALIB_LEN;
 
 /// The calibration master record, parsed (None if it does not parse), generator trim not applied.
 fn master_record() -> Option<Cal> {
@@ -21,6 +22,27 @@ fn master_bytes() -> &'static [u8] {
     #[cfg(test)]
     return &crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT..fpgamap::fe::MASTER_SHIFT + MASTER_LEN];
 }
+
+/// The whole identity and calibration area of the internal flash, for its copy on the drive (`files::calib`).
+pub fn calibration() -> &'static [u8; CALIB_LEN] {
+    const _: () = assert!(MASTER_ADDR as usize + CALIB_LEN == 0x0808_0000, "the area ends with the flash");
+    // Safety: the area lies inside the internal flash (read only, never written by this app).
+    #[cfg(not(test))]
+    return unsafe { &*(MASTER_ADDR as *const [u8; CALIB_LEN]) };
+    #[cfg(test)]
+    return &HOST_AREA;
+}
+
+/// FWHOST: the made-up master record with zeros behind it.
+#[cfg(test)]
+const HOST_AREA: [u8; CALIB_LEN] = {
+    let (mut a, mut i) = ([0; CALIB_LEN], 0);
+    while i < MASTER_LEN {
+        a[i] = crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT + i];
+        i += 1;
+    }
+    a
+};
 
 /// Generator calibration from the internal-flash master record with the GENZ trim `trim`.
 pub fn gen_cal(trim: i32) -> Option<gen::GenCal> {
