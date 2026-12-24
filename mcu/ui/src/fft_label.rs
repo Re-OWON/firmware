@@ -517,21 +517,33 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32, table_width: &C
 /// them all into `width` (None = not yet), every band formats only the lines it shows.
 #[inline(never)] // cold block (memory.x): only with the Peaks item On
 fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32, width: &Cell<Option<i32>>) {
-    let lines = 1 + l.body_len();
-    let line = |i: usize| {
+    let title = || {
         let mut t = Line::new();
-        let _ = if i == 0 { l.line1(&mut t) } else { l.body_line(i - 1, &mut t) };
+        let _ = l.line1(&mut t);
         t
     };
-    let w = width
-        .get()
-        .unwrap_or_else(|| (0..lines).map(|i| text_width(line(i).as_str())).fold(0, i32::max));
+    let row = |i: usize| {
+        let mut t = Text24::new();
+        let _ = l.body_line(i, &mut t);
+        t
+    };
+    let w = width.get().unwrap_or_else(|| {
+        (0..l.body_len())
+            .map(|i| text_width(row(i).as_str()))
+            .fold(text_width(title().as_str()), i32::max)
+    });
     width.set(Some(w));
     rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
-    for i in 0..lines {
-        let top = ROW_TOP + CELL_H * i as i32;
-        if f.rows_hit(top, top + CELL_H - 1) {
-            slot_text(f, ("", line(i).as_str()), RIGHT - w, RIGHT, base(i as i32), Code::WHITE);
+    let hit = |f: &Frame, line: i32| {
+        f.rows_hit(ROW_TOP + CELL_H * line, ROW_TOP + CELL_H * (line + 1) - 1)
+    };
+    if hit(f, 0) {
+        slot_text(f, ("", title().as_str()), RIGHT - w, RIGHT, base(0), Code::WHITE);
+    }
+    for i in 0..l.body_len() {
+        let line = 1 + i as i32;
+        if hit(f, line) {
+            slot_text(f, ("", row(i).as_str()), RIGHT - w, RIGHT, base(line), Code::WHITE);
         }
     }
 }
