@@ -253,7 +253,7 @@ fn field_note(m: &Menu, item: Field) -> Option<&'static str> {
 fn segment_slot(m: &Menu, title: &'static str) -> SlotView {
     let seg = m.segments();
     if seg.held && seg.finished > 1 {
-        SlotView::Computed { title, value: crate::measure_view::seg_of(seg.k, seg.finished) }
+        SlotView::Computed { title, value: crate::readouts::seg_of(seg.k, seg.finished) }
     } else {
         SlotView::Value { title, value: "-" }
     }

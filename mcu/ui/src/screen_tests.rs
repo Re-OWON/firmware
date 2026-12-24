@@ -88,7 +88,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     };
     measure_view::draw(frame, &mv, screen::meas_bottom(menu));
     if user.get(menu::Setting::Counter) == 1 {
-        measure_view::draw_counter(frame, shown.trig_source as usize & 1, v.counter_freq);
+        readouts::draw_counter(frame, shown.trig_source as usize & 1, v.counter_freq);
     }
     decode_view::draw(
         frame,
@@ -416,7 +416,7 @@ fn dirty_counter_marks_its_line() {
     o.menu.set(menu::Setting::Counter, 1);
     let v = view(&o, Page::Scope, Overlay::None);
     let w = Screen { counter_freq: Some(2_000_000), ..v };
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&w)), rows(measure_view::COUNTER_ROWS));
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&w)), rows(readouts::COUNTER_ROWS));
     // Counter off: the line is not drawn, its value is no change
     o.menu.set(menu::Setting::Counter, 0);
     let v = view(&o, Page::Scope, Overlay::None);

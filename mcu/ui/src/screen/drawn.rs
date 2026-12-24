@@ -302,7 +302,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         }
     }
     if old.counter != new.counter || old.mask != new.mask {
-        m |= rows(measure_view::COUNTER_ROWS);
+        m |= rows(readouts::COUNTER_ROWS);
     }
     let stamp_new = old.stamp != new.stamp;
     if stamp_new && new.user.trend() {

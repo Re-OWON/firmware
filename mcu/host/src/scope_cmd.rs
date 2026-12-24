@@ -309,8 +309,8 @@ fn mask_boxes(state: &ScopeState, menu: &ui::menu::Menu) -> Vec<Rect> {
         boxes.push((
             right.0,
             right.1,
-            ui::measure_view::COUNTER_ROWS.0,
-            ui::measure_view::COUNTER_ROWS.1,
+            ui::readouts::COUNTER_ROWS.0,
+            ui::readouts::COUNTER_ROWS.1,
         ));
     }
     // The FFT label's peak text (`pk`) and the CH1+CH2 label's lane peaks (`ln1` `ln2`, whose
@@ -326,7 +326,7 @@ fn mask_boxes(state: &ScopeState, menu: &ui::menu::Menu) -> Vec<Rect> {
     // SETUP? does not read back (Wait rim 148 px)
     boxes.push(ui::main_screen::STATE_PILL);
     if user.seg_choice() != 0 {
-        boxes.push((right.0, right.1, ui::measure_view::SEG_ROWS.0, ui::measure_view::SEG_ROWS.1));
+        boxes.push((right.0, right.1, ui::readouts::SEG_ROWS.0, ui::readouts::SEG_ROWS.1));
     }
     boxes
 }

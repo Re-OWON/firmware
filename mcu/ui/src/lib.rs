@@ -80,6 +80,7 @@ pub mod power_floor;
 pub mod measure_view;
 pub mod menu;
 pub mod note;
+pub mod readouts;
 pub mod refs;
 pub mod screen;
 pub mod screens;
