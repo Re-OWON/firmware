@@ -1187,11 +1187,11 @@ mod tests {
             let top =
                 Trig { level: 100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }
                     .regs();
-            assert_eq!((top.hi as i16, top.lo as i16), (127, 50), "saturated");
+            assert_eq!((top.hi as i16, top.lo as i16), (127, 27), "the whole band below the code range's top");
             let bot =
                 Trig { level: -100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }
                     .regs();
-            assert_eq!((bot.hi as i16, bot.lo as i16), (-50, -128), "saturated");
+            assert_eq!((bot.hi as i16, bot.lo as i16), (-28, -128), "and above its bottom");
         }
         for kind in [TrigKind::Pulse, TrigKind::Timeout] {
             let r = q(kind, 3, false);
