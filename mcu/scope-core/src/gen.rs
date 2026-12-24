@@ -619,7 +619,7 @@ impl Arb {
     pub fn level(self, x: f32) -> f32 {
         use core::f32::consts::PI;
         const BESSEL_SPAN: f32 = 16.384; // 500 samples per unit
-        const J1_MIN: f32 = -0.346_27; // J1(5.3314)
+        const J1_MIN: f32 = -0.346_126_2; // J1(5.3314)
         const J1_MAX: f32 = 0.581_87; // J1(1.8412)
         const Y1_X0: f32 = 0.234;
         const Y1_LO: f32 = -2.873_225_5; // Y1(Y1_X0), hoisted out of the per-sample path (test y1_lo_matches)
@@ -1056,9 +1056,7 @@ pub(crate) mod tests {
         (Arb::X2, &[(0, 16383), (512, 12543), (1024, 9215), (2048, 4096), (3072, 1024), (3840, 64), (4096, 0), (4352, 64), (5120, 1024), (6144, 4096), (7168, 9215), (8191, 16375)]),
         ];
         for (arb, pairs) in points {
-            // Besselj: the code's J1_MIN (-0.34627) lies 0.00014 below the true minimum of J1 (-0.346126), which moves
-            // the codes near the low end by up to 3 (BESSELJ-MIN in TODO_later.md)
-            let tol = if arb == Arb::BesselJ { 3 } else { 1 };
+            let tol = 1;
             for &(i, code) in pairs {
                 let got = sample(Shape::Arb(arb), 1_000_000, i);
                 assert!(got.abs_diff(code) <= tol, "{} sample {i}: {got}, worked out {code} (DAC codes, tolerance {tol})", arb.name());
