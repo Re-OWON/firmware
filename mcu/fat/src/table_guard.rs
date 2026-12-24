@@ -181,9 +181,10 @@ impl TableGuard {
 const TABLE_PATH: &str = "SYSTEM/TABLE.BIN";
 
 impl Volume {
-    /// Reads the FAT for a search of free clusters. The cluster of `SYSTEM/TABLE.BIN` is never one:
-    /// if the FAT has it free (a PC wrote the directory and was unplugged before the FAT), `fat`
-    /// holds an end mark there. The FAT write of `alloc` thus gives the file its cluster back.
+    /// Reads the FAT for a search of free clusters. Neither the cluster of `SYSTEM/TABLE.BIN` nor a
+    /// cluster of the directory `SYSTEM` is ever one: a new file there would overwrite the table or
+    /// hide it. If the FAT has it free (a PC wrote the directory and was unplugged before the FAT),
+    /// `fat` holds an end mark there. The FAT write of `alloc` thus gives the cluster back.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn read_fat_in_use<D: Disk>(
         &self,
@@ -195,9 +196,23 @@ impl Volume {
             Ok(None) | Err(Error::NotADirectory) => 0,
             Err(e) => return Err(e),
         };
+        let mut dir = match self.lookup(disk, "SYSTEM")? {
+            Some(e) if e.is_dir() => e.cluster,
+            _ => 0,
+        };
         disk.read(self.fat, fat)?;
-        if self.valid_cluster(table) && fat12_get(fat, table) == 0 {
-            fat12_set(fat, table, FAT12_EOC);
+        // To the last cluster of the directory; the count ends a circle.
+        for _ in 0..self.clusters {
+            let next = if self.valid_cluster(dir) { fat12_get(fat, dir) } else { 0 };
+            if next == 0 {
+                break;
+            }
+            dir = next;
+        }
+        for c in [table, dir] {
+            if self.valid_cluster(c) && fat12_get(fat, c) == 0 {
+                fat12_set(fat, c, FAT12_EOC);
+            }
         }
         Ok(())
     }
