@@ -1,7 +1,7 @@
 //! Instrument-level state types shared by the key path, the SCPI tree and the screens (R2 defined outside
 //! app::scpi_tree and ui).
 
-/// Instrument mode (stock `:MODe` OSC | DMM | AG).
+/// Instrument mode (SCPI `:MODe` OSC | DMM | AG).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Osc,
@@ -9,7 +9,7 @@ pub enum Mode {
     Gen,
 }
 
-/// Acquisition state as the status bar shows it (the stock SCPI reference: AUTO / READY / TRIG / SCAN / STOP).
+/// Acquisition state as the status bar shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Auto,

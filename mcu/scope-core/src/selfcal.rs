@@ -1,58 +1,11 @@
-//! Self-calibration, the menu's "Automatic Correction" (HDS300 manual 'Automatic Correction': "disconnect all probes
-//! or wires from the input connector", System page 2 F3, run after confirming). Own design (the stock function, not a
-//! copy of its code; own result
-//! store): the offset DAC end points of the master record (fe::Cal dac_lo / dac_hi, read only) get a per channel, range
-//! and end point correction in DAC codes, measured with the inputs idle so a 0 V input sits on its GND marker.
+//! Self-calibration ("Automatic Correction" in the menu): measures, with idle inputs, the
+//! correction of the offset DAC that puts 0 V on the GND marker (`Correction`), per channel and
+//! range. The master record (`fe::Cal`) is only read.
 //!
-//! Procedure: both channels on, DC, for each range RANGE_MIN..=RANGE_MAX and each of its POINTS (0: pos = -POS_SPAN ->
-//! dac_lo, 1: +POS_SPAN -> dac_hi, MID_POINT: pos 0 -> the Correction's mid cell, all with the 20 MHz limit off;
-//! BW_POINT: pos 0 with the limit on -> the bw_on cell): apply, let the measures settle (autoset::settle_ms), read the mean, move that cell by the
-//! error converted with the range's DAC span, repeat until the mean is within the tolerance.
-//! The 20 MHz limit shifts the level by its own offset (BW on - off r4 +1.4, r5 +0.7, r6..r13 <= 0.3
-//! codes on one unit): the ends are measured with the limit off (the boot default, Setup::default) and the bw_on cell
-//! of each channel and range is measured on top of them, so the correction applied (`corrected`) matches the limit
-//! state in use. HYPOTHESIS (one end measured): the limit's shift is the same at both ends of a range (an offset
-//! after the offset DAC; a unit script judges the BW-on residual at both ends).
-//! The bw_on cell moves all three points together by whole DAC codes, so it cannot remove what each is left with: it
-//! aims at the smallest worst deviation over the ends and the centre, not at 0 at the centre alone (`bw_target_mc`).
-//! The centre has its own cell because it does not lie on the line through the two ends: on one unit, inputs open, the
-//! mean at pos 0 was below that line by 0.38 codes on average (0.02 to 0.76, all 10 ranges of both channels, limit
-//! off). The DAC word there is already the nearest code (at most half a DAC step, 0.33 codes on the shortest span, of
-//! either sign), so rounding does not explain a deviation of one sign. HYPOTHESIS (cause not shown): the ADC's steps
-//! around code 0. For it: the size is about the same in codes on every range and on both channels (so it arises behind
-//! the PGA), and the mean of a sine of +-0.5 div deviated by at most 0.23 codes. If so, the cell centres an
-//! idle or small signal and moves the mean of a large one up by the same amount. HYPOTHESIS (nothing measured between
-//! the three points): the deviation falls linearly from the centre to the ends (`fe::front_end`).
-//! The centre points correct a first reading that is off by more than CENTRE_TOL_MC, not only beyond the tolerance: the
-//! deviation has one sign, and a first reading just inside the tolerance would be left there.
-//! Once the error was seen with both signs the marker lies between those two codes (bracket): the next code stays
-//! strictly inside it (where the line through the two ends crosses the marker) and a bracket of adjacent codes ends
-//! with the better one (the model step alone cycled over 2 codes where the local slope was 1.6x the record's).
-//! A signal on an input (p2p above autoset::FLAT_CODES), a clipped level, a correction beyond half the span or no
-//! convergence after MAX_ITER fails the run: the previous correction stays.
-//! Last, the two ADC halves: with one channel on both halves sample it (the FPGA's ADC input switch, fectl.py adc_mux)
-//! after the same offset DAC, and at 250 MSa/s they alternate in the record. Each channel alone is put at HALF_SPOTS
-//! positions of 5 px from -60 to +60 px with the gains +1.0 (its own half) and -1.0 (`fe::HalfMatch::PROBE`): the mean is
-//! half the difference own - other there. The difference is a staircase, no line, so the positions are weighted by the
-//! time a sine of 62 codes spends at them (HALF_WEIGHTS): the weighted mean is the ADC trim, the weighted slope the gain.
-//! Both are stored per channel (`Correction::halves`) and replace the record's skew and trims (`fe::front_end`).
-//! Records of one unit: work/main/logs/halfsweep_run_1224.log (staircase), halfsig2_1224_0217.log (signal). The noise of a
-//! sample is 0.30 codes (mean) to 0.36 (rms): the spread at one phase over 16 periods of a sine, the generator's included.
-//! That slope is only the fallback for the gain: against a full-height sine at 1.003 MHz it was 0.5 % (CH1) and 1.1 %
-//! (CH2) off on one unit. `half_gain` (console SCAL GAIN) measures the ratio with that sine from the unit's generator;
-//! once stored it replaces the slope in every later run (`settings::Saved::set_selfcal`) and Self-cal gives the trim
-//! alone. The slope is kept as the fallback because it is the unit's own; without any gain the halves would differ by 2 %.
-//! What one gain and one trim leave, measured on one unit:
-//! - The difference is about flat between the jumps near -32 and +30 codes, so a signal inside +-28 codes needs no gain
-//!   and is over-corrected: by up to 2 %, 0.5 codes at its peaks.
-//! - The ratio at the pads rises with the frequency (CH1 | CH2): 100 kHz 1.013 | 1.013, 300 kHz 1.014 | 1.016, 1 MHz
-//!   1.018 | 1.021, 3.003 MHz 1.025 | 1.025. It is matched at 1.003 MHz only.
-//! - The shown codes of a perfectly matched pair still differ by up to 0.4 % in fitted amplitude: the FPGA rounds
-//!   pad x gain word to whole codes (`half_gain`).
-//! - One channel alone reads 0.2 to 1.2 codes above the same channel with both on (range 9, AC, positions -50 to +50 px).
-//!   The amount changes with the position, so no constant corrects it.
-//! HYPOTHESIS (one range measured): the match is the same on every range (it arises behind the PGA).
-//! Not covered: the channels' own gain words, and the time difference of the halves (no register trims it).
+//! Each of the `POINTS` of a range is applied, settles, and moves its cell by the error of the mean
+//! until it is within the tolerance; a run that fails leaves the previous correction in force.
+//! Last, each channel alone is swept over `HALF_SPOTS` positions: the gain and the trim that make
+//! both ADC halves, which then sample the same input, read the same (`Correction::halves`).
 
 use crate::num::div_round;
 use crate::fe::{Cal, Channel, Coupling, HalfMatch, POS_SPAN, RANGES, RANGE_MAX, RANGE_MIN};
@@ -66,11 +19,17 @@ pub struct Correction {
     /// limit off.
     pub ends: [[[i16; 2]; 16]; 2],
     /// [channel][range]: added to both ends while that channel's 20 MHz limit is on (measured at BW_POINT).
+    /// HYPOTHESIS: the limit shifts both ends of a range alike; readings at both ends with the limit
+    /// on prove it.
     pub bw_on: [[i16; 16]; 2],
     /// [channel]: the match of the other ADC half while that channel is on alone.
+    /// HYPOTHESIS: one match serves every range, the difference arises behind the PGA; a sweep on a
+    /// second range proves it. The time difference of the halves is not corrected.
     pub halves: [HalfMatch; 2],
     /// [channel][range - RANGE_MIN]: added at pos 0, falling to 0 at both ends (`fe::Cal::mid`), measured at MID_POINT.
     /// i8 (RAM: three static copies): 127 DAC codes are 4 trace codes on the longest span; a larger one is a fault.
+    /// HYPOTHESIS: the centre's deviation from the line through both ends falls linearly to the ends;
+    /// readings between the three points prove it.
     pub mid: [[i8; RANGES]; 2],
 }
 pub const ZERO: Correction =
