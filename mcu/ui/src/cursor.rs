@@ -189,8 +189,8 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
         let _ = out[3].write_str(INV_DELTA_T);
         let _ = match d.unsigned_abs() {
             0 => out[3].write_str("-"),
-            // 1 / (d ps) = 1e15 / d mHz.
-            p => eng(&mut out[3], (1_000_000_000_000_000u64 / p) as i64, -3, "Hz"),
+            // 1 / (d ps) = 1e18 / d uHz.
+            p => eng(&mut out[3], (1_000_000_000_000_000_000u64 / p) as i64, -6, "Hz"),
         };
     }
     out
@@ -449,6 +449,17 @@ pub(crate) mod tests {
         let volt = if cfg!(feature = "ui-stock") { "dV:-2.000V" } else { "\u{394}V:-2.000V" };
         assert_eq!(v, ["A:1.000V", "B:-1.000V", volt, ""]);
         assert!(readouts(&c, Kind::None, &scale).iter().all(|t| t.as_str().is_empty()));
+    }
+
+    #[test]
+    fn inverse_time_keeps_its_digits_above_one_second() {
+        let micro = crate::text::PREFIX_READOUT[2];
+        for (dt_s, want) in [(3u64, std::string::String::from("333.3mHz")), (300, "3.333mHz".into()), (4000, std::format!("250.0{micro}Hz"))] {
+            // the default lines are 4 divisions apart
+            let s = Scale { tb_ps: dt_s * 250_000_000_000, ..scale() };
+            let r = readouts(&Cursors::default(), Kind::Time, &s);
+            assert_eq!(r[3].as_str().rsplit(':').next(), Some(want.as_str()), "{dt_s} s");
+        }
     }
 
     #[test]
