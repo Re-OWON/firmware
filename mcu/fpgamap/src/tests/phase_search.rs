@@ -135,8 +135,10 @@ fn phase_search_both_lane_phases_beside_a_one_lane_zone() {
 #[test]
 fn phase_search_without_a_named_lane_takes_the_longest_run() {
     // every bad phase bad on both lanes, or none bad: today's rule
-    assert_eq!(phase::search(|p| [p == 32; 2]), phase::Scan::Centre(0)); // run 33..31 wraps through 0
-    assert_eq!(phase::search(|p| [(10..=20).contains(&p); 2]), phase::Scan::Centre(47)); // run 21..9 (53 long)
+    // run 33..31 wraps through 0
+    assert_eq!(phase::search(|p| [p == 32; 2]), phase::Scan::Centre(0));
+    // run 21..9 (53 long)
+    assert_eq!(phase::search(|p| [(10..=20).contains(&p); 2]), phase::Scan::Centre(47));
     assert_eq!(phase::search(|p| [p >= 60 || p == 0 || p == 32; 2]), phase::Scan::Centre(16));
     assert_eq!(phase::search(|p| [!(p == 5); 2]), phase::Scan::Centre(5));
     assert_eq!(phase::search(|p| [!(p == 63 || p == 0 || p == 1); 2]), phase::Scan::Centre(0));

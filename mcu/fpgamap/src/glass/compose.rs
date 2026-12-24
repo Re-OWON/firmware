@@ -25,8 +25,8 @@ use crate::spans::{SPAN_COLS, Span};
 
 use crate::glass::{UI_PALETTE, WIDTH, code_rgb565};
 
-/// The FPGA draws the frame in a fixed colour of its own, not from a palette register (`fpga/hds307s`
-/// module `compose`, `COLOURS`).
+/// The FPGA draws the frame in a fixed colour of its own, not from a palette register
+/// (`fpga/hds307s` module `compose`, `COLOURS`).
 const FRAME_COLOUR: u16 = 0x4A69;
 const BLACK: u16 = 0x0000;
 
