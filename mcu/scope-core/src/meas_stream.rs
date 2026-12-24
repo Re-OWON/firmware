@@ -1688,4 +1688,29 @@ mod tests {
         assert_eq!(timed, 2 * sets.len(), "sets with >= 2 rising edges");
         assert_eq!(h, GOLDEN, "golden hash {h:#x}");
     }
+
+    /// The tone bin of `levels` over a sine of `amp` codes: 10 cycles of 100 samples, 1000 pops in chunks of 300.
+    fn tone_bin(cfg: Option<crate::tone::Cfg>, amp: f64) -> Option<crate::tone::Bin> {
+        let pops: Vec<u16> = (0..1000).map(|n| (amp * (2.0 * PI * n as f64 / 100.0).sin()).round() as i8 as i16 as u16).collect();
+        let mut l = Levels::with_tone(cfg);
+        for c in pops.chunks(300) {
+            l.add(c);
+        }
+        l.finish().unwrap().tone
+    }
+
+    /// A tone in the pops is binned (one bin per lane, at the asked step), so the gain of a lane at half the amplitude
+    /// reads 20 log10 (0.5) = -6.02 dB; no tone asked, no bin.
+    #[test]
+    fn a_tone_in_the_pops_gives_a_bin_that_measures_gain() {
+        use crate::tone::{gain_mdb, Cfg};
+        let (rate_milli_sps, f_uhz) = (1_000_000_000, 10_000_000_000); // 1 MSa/s, 10 kHz = 100 samples per cycle
+        let cfg = Cfg::of(f_uhz, rate_milli_sps, 1000);
+        assert!(cfg.is_some());
+        let (full, half) = (tone_bin(cfg, 80.0).expect("bin of the full sine"), tone_bin(cfg, 40.0).expect("bin of the half sine"));
+        assert_eq!(full.step.get(), cfg.unwrap().step);
+        let db = gain_mdb(Some(full), Some(half), [1, 1]).expect("both bins") as f64 / 1000.0;
+        assert!((db - 20.0 * 0.5f64.log10()).abs() <= 0.1, "gain {db} dB");
+        assert_eq!(tone_bin(None, 80.0), None, "no tone asked, no bin");
+    }
 }
