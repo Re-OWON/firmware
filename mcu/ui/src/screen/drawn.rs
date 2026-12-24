@@ -17,7 +17,7 @@ pub enum OverlayDrawn {
 /// About time to the minute). A view that is a big value (the measure readout, the FFT label with
 /// its peak table, the DMM statistics; the S7 Bode and event list views likewise) is kept as a
 /// change key of at most 8 B (`Drawn::fft`, `dmm_stats`, `meas`; `key_mix`), not as the value:
-/// `Drawn::update` holds two of these on its stack frame (fw stack-frame check, frame under the 1 KB limit).
+/// `Drawn::update` holds two of these on its stack frame (fw stack-frame check: under 1 KB).
 #[derive(Clone)]
 pub struct Drawn {
     page: Page,

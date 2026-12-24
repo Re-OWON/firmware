@@ -24,7 +24,8 @@ pub enum Page {
 }
 
 impl Page {
-    /// A `SCREEN n` test screen whose index is in `screens::ALL` (the one range rule `draw` and `dirty` use).
+    /// A `SCREEN n` test screen whose index is in `screens::ALL` (the one range rule of `draw`
+    /// and `dirty`).
     pub(crate) fn is_test_screen(self) -> bool {
         matches!(self, Page::Test(n) if n < screens::ALL.len())
     }
@@ -173,7 +174,8 @@ impl Decoded<'_> {
         Decoded { entries: &[], per_px_q8: 256, stamp: 0, idle: None, page: None };
 }
 
-// Each widget view is built on its own frame, so screen::draw stays in the 1 KB stack frame limit (fw stack-frame check)
+// Each widget view is built on its own frame, so screen::draw stays in the 1 KB stack frame
+// limit (fw stack-frame check)
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_dmm(frame: &mut Frame, v: &Screen<'_>) {
     dmm_screen::draw(
@@ -269,7 +271,9 @@ fn scope_live<'a>(
 }
 
 /// The whole screen into `frame` (one band; the caller sweeps the bands). `held` = the record is held (STOP marker).
-#[inline(never)] // its own stack frame (the fw checks every frame against the 1 KB limit), not folded into the fw caller
+// Its own stack frame (the fw checks every frame against the 1 KB limit), not folded into the
+// fw caller.
+#[inline(never)]
 pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let Screen { menu, user, cursors, shown, .. } = *v;
     match v.page {
@@ -353,7 +357,8 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             // The decode bus row (label only while the entry list is empty; feeds it from the held record);
             // not drawn while a menu is open
             draw_decode(frame, v, stopped);
-            draw_menu_cells(frame, v, stopped); // the fresh status cells above the menu tray (after cursors, readouts)
+            // the fresh status cells above the menu tray (after cursors, readouts)
+            draw_menu_cells(frame, v, stopped);
             draw_menu(frame, v);
             menu.selfcal_running().then(|| menu::selfcal_panel(frame)); // the running Self-cal's panel (any key cancels)
         }
