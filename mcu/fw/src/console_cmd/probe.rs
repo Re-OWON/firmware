@@ -36,10 +36,13 @@ pub(super) fn console_probe(cmd: ProbeCmd, hw: &mut Hw, ui: &UiState, usb: &mut 
             let canary = words[0] == CANARY && words[65] == CANARY;
             let src = [0x1234u16, 0x5678];
             let mut got = [CANARY; 4];
-            let r_src = hw.dma.read_fixed16(src.as_ptr(), &mut got[..3]);
+            // SAFETY: `src` is a live local [u16; 2] (aligned, plain RAM, read only); `got` is a local buffer.
+            let r_src = unsafe { hw.dma.read_fixed16(src.as_ptr(), &mut got[..3]) };
             let fixed_src = got[..3].iter().all(|&w| w == 0x1234) && got[3] == CANARY;
             let mut dst = [CANARY; 2];
-            let r_dst = hw.dma.write_fixed16(&[1, 2, 3], dst.as_mut_ptr());
+            // SAFETY: `dst` is a live local [u16; 2] (aligned, plain RAM) that nothing else uses during the transfer;
+            // all three writes land on dst[0] (fixed address), nothing beyond it.
+            let r_dst = unsafe { hw.dma.write_fixed16(&[1, 2, 3], dst.as_mut_ptr()) };
             // SAFETY: the transfer has ended (write_fixed16 returned); plain RAM.
             let dst_now = unsafe { [core::ptr::read_volatile(&dst[0]), core::ptr::read_volatile(&dst[1])] };
             let fixed_dst = dst_now == [3, CANARY];

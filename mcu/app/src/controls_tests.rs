@@ -845,7 +845,7 @@ fn fft_up_down_chord_in_linear_leaves_a_trace() {
         assert_eq!(f.ref_code, f.default_ref(), "{win:?}");
         assert_eq!(f.ref_code, Fft { window: win, ..Fft::default() }.with_unit(true).ref_code, "{win:?}: the with_unit default");
         assert!(f.ref_code > 0, "{win:?}: not the dB 0");
-        let zero = fft::zero_dbfs_code(win) as i32;
+        let zero = fft::ZERO_DBFS_CODE as i32;
         let (tone, floor) = (row(zero - 64 * 2, &f), row(zero - 64 * 12, &f)); // -6 dBFS tone, -36 dBFS floor
         assert!(tone > floor + 50, "{win:?}: tone row {tone} vs floor row {floor}");
         assert!(tone < 99, "{win:?}: the tone below the top row");

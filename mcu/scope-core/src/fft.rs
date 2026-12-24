@@ -48,17 +48,11 @@ pub const GAIN_20DB_DIV: u32 = 3853;
 /// Linear unit: gain for the full screen (docs/45 §5: 199 rows x 16 = 3184).
 const GAIN_LINEAR_FULL: u32 = 199 * 16;
 
-/// The 0 dBFS code of `win` in FPGA units (the column codes of `fft_mcu::Run::view(.., fpga = true)`): a full-scale sine on a
-/// bin centre = round(1920 + 128 log2 cg), cg = the window's coherent gain (rect 1, Hann 0.5, flat-top a0 = 0.21557895) =
-/// round(fft_mcu::fpga_offset_q16 / 2^10), the offset `Run::peak_dbfs` removes for the FFT label / `FFT?` (test
-/// fft_mcu::tests::zero_dbfs_code_is_the_peak_dbfs_offset, every size).
-pub const fn zero_dbfs_code(win: Window) -> u16 {
-    match win {
-        Window::Rect => 1920,
-        Window::Hann => 1792,
-        Window::FlatTop => 1637,
-    }
-}
+/// The 0 dBFS code of the view's column codes (`fft_mcu::Run::view(.., fpga = true)`), the same for every window: a column
+/// code = dBFS code + this, so a tone of one level draws at one row in Rect, Hann and flat-top (the run removes the
+/// window's coherent gain, the column code keeps none). Column code 0 = 84.3 dB below full scale. `Run::peak_dbfs` and
+/// `Run::fpga_code_offset` remove it again (test fft_mcu::tests::db_row_of_the_same_dbfs_is_the_same_in_every_window).
+pub const ZERO_DBFS_CODE: u16 = 1792;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Window {
@@ -381,16 +375,14 @@ impl Fft {
         self
     }
 
-    /// The default reference level of this view's unit and window (power-up, Unit change, Up+Down chord): dB = 0 (the
-    /// power-up dB view); linear = the window's 0 dBFS code with the flat-top ref_eff offset added back (fft_view::ref_eff
-    /// subtracts FLATTOP_REF), so a tone of X dBFS (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20) rows above
-    /// the bottom (docs/45 §5; test fft_view::tests::linear_row_is_the_dbfs_amplitude).
+    /// The default reference level of this view's unit (power-up, Unit change, Up+Down chord): dB = 0 (the power-up dB
+    /// view); linear = `ZERO_DBFS_CODE`, so a tone of X dBFS (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20)
+    /// rows above the bottom in every window (docs/45 §5; test fft_mcu::tests::linear_row_is_the_dbfs_amplitude).
     pub const fn default_ref(&self) -> u16 {
         if !self.linear {
             return Fft::DEFAULT.ref_code;
         }
-        let flat_top = if matches!(self.window, Window::FlatTop) { crate::fft_view::FLATTOP_REF as u16 } else { 0 };
-        zero_dbfs_code(self.window) + flat_top
+        ZERO_DBFS_CODE
     }
 
     /// `self` switched to the linear (true) or dB (false) unit with that unit's default reference (`default_ref`) and gain:
@@ -403,15 +395,9 @@ impl Fft {
         self
     }
 
-    /// `self` with window `win`; in the linear unit the reference moves by the windows' default reference difference, so
-    /// the 0 dBFS row and any Up / Down offset from the default stay (dB: the reference stays, as the FPGA view).
+    /// `self` with window `win`; the reference stays (the 0 dBFS column code is the same in every window).
     pub const fn with_window(mut self, win: Window) -> Fft {
-        let was = self.default_ref() as i32;
         self.window = win;
-        if self.linear {
-            let to = self.ref_code as i32 + self.default_ref() as i32 - was;
-            self.ref_code = if to < 0 { 0 } else if to > 4095 { 4095 } else { to as u16 };
-        }
         self
     }
 
@@ -648,12 +634,12 @@ mod tests {
             assert_eq!(Fft { window: win, ..db }.default_ref(), 0, "{win:?} dB");
         }
         let lin = |window| Fft { window, ..db }.with_unit(true);
-        assert_eq!((lin(Window::Rect).ref_code, lin(Window::Hann).ref_code, lin(Window::FlatTop).ref_code), (1920, 1792, 1792));
-        assert_eq!(zero_dbfs_code(Window::Rect), 1920);
+        assert_eq!((lin(Window::Rect).ref_code, lin(Window::Hann).ref_code, lin(Window::FlatTop).ref_code), (1792, 1792, 1792));
+        assert_eq!(ZERO_DBFS_CODE, 1792);
         assert_eq!(lin(Window::Hann).gain, GAIN_LINEAR_FULL);
         assert_eq!(lin(Window::Hann).with_unit(false), Fft { linear: false, ..db });
         let up = Fft { ref_code: 1792 + 21, ..lin(Window::Hann) };
-        assert_eq!(MenuItem::Window.with_option(up, 1).ref_code, 1920 + 21, "Hann -> Rect keeps the +21 offset");
+        assert_eq!(MenuItem::Window.with_option(up, 1).ref_code, 1792 + 21, "Hann -> Rect keeps the +21 offset");
         assert_eq!(MenuItem::Window.with_option(up, 2).ref_code, 1792 + 21, "Hann -> FlatTop: same default");
         let db_up = Fft { ref_code: 500, ..db };
         assert_eq!(MenuItem::Window.with_option(db_up, 1).ref_code, 500, "dB: the reference stays");

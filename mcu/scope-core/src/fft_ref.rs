@@ -7,8 +7,7 @@
 //! (self-check: MCU == the unit's own SHADOWS? CH2 proves the dump is the shadow's record).
 //! Also per row `REFC` / `MCUC <name> <300 column codes>` (the spectra before the display path) and `MPEAK <name> <bin>,<code>`
 //! (the fw's own peak): the 16K rows (no FFT view at 16K) compare MCUC + MPEAK with the unit's SHADOWF? columns + peak.
-//! Path: f64 DFT power per bin -> FPGA units (dBFS code + 1920 + 128 log2 cg, ../docs/30-take-plan §6 'Level map', fft_mcu
-//! fpga_units_offset) -> FPGA fold (column = max of its bins, `fold`) -> the fw's own Trace (one update after
+//! Path: f64 DFT power per bin -> FPGA units (dBFS code + ZERO_DBFS_CODE, fft_mcu fpga_units_offset) -> FPGA fold (column = max of its bins, `fold`) -> the fw's own Trace (one update after
 //! a restart, as each unit row) + fft_view::view_spans. Only the spectrum is f64; the rest is the code under test's
 //! display path, so a row-level diff vs REF = spectrum error.
 //! Run (the example `fft_ref` is the stdin / stdout front of this module):
@@ -85,8 +84,7 @@ pub fn bin_db(codes: &[i8], win: Window) -> Vec<f64> {
 
 /// FPGA-unit power code per bin 0..N/2 (`bin_db` + the FPGA offset, unrounded).
 pub fn bin_codes(codes: &[i8], win: Window) -> Vec<f64> {
-    let cg = weights(codes.len(), win).iter().sum::<f64>() / codes.len() as f64;
-    bin_db(codes, win).iter().map(|db| db / DB_PER_CODE + 1920.0 + 128.0 * cg.log2()).collect()
+    bin_db(codes, win).iter().map(|db| db / DB_PER_CODE + crate::fft::ZERO_DBFS_CODE as f64).collect()
 }
 
 /// FPGA fold (docs/45 §5): span = B >> zoom (>= 512 bins), start <= B - span, column = (k - start) 300 / span = the

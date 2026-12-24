@@ -56,10 +56,10 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
 ## 4. Levels
 - **Power code:** 1/64 octave of power per code (10 log10 2 / 64 = 0.0470 dB); 0 = a full-scale sine on a bin centre (0 dBFS);
   an empty bin is `FLOOR_CODE` = -4252 (-200 dB).
-- **Column code (view units):** dBFS code + `zero_dbfs_code` (rect 1920, Hann 1792, flat top 1637; = round(1920 + 128 log2 cg),
-  cg = sum of the weights / (N x 32768), the window's coherent gain), clamped to 0..4095. Column code 0 is therefore the
-  level 90.3 dB (rect), 84.3 dB (Hann) or 77.0 dB (flat top) below full scale; the FFT label and `FFT?` remove the offset
-  again and read dBFS (`Run::peak_dbfs`).
+- **Column code (view units):** dBFS code + `ZERO_DBFS_CODE` (1792, the same for every window: a tone of one level draws at one
+  row in Rect, Hann and flat top; the former per-window offsets 1920 / 1792 / 1637 left Rect 128 codes = 6 dB above the others),
+  clamped to 0..4095. Column code 0 is therefore the level 84.3 dB below full scale; the FFT label and `FFT?` remove the
+  offset again and read dBFS (`Run::peak_dbfs`).
 - **Columns:** 300 view columns; the span is B >> zoom bins (B = N / 2, zoom 0..=3 = x1, x2, x4, x8, clamped so a column
   covers at least one bin, i.e. span >= 512 bins), starting at the start bin (12 bit, clamped to B - span). Bin k falls in
   column ((k - start) x 300) >> log2(span); a column holds the maximum power of its bins (the maximum of dB is the dB of the
@@ -72,15 +72,13 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   after a restart, or a restart-causing change, loads the code. A restart happens when the view is switched on, the source,
   window, size, zoom, mode, average weight or start bin changes, or after a skipped run; marker, unit, reference, gain,
   peak table and the CH1+CH2 turn do not restart.
-- **dB rows:** y = clamp(((code - ref_eff) x gain) >> 16, -100, 99), 200 rows (8 divisions of 25 rows). `ref_eff` = the
-  reference code (12 bit) minus 155 for the flat-top window (the coherent gain ratio flat top / Hann 0.431, so a sine reads
-  as under Hann); gain is 17 bit, default 3853 = 20 dB per division (17.0 codes per row). Power-up reference 0.
-- **Linear rows:** e = ref_eff - code; lin = T[e mod 128] >> (e div 128) with T[f] = round(4096 x 2^(-f/128)) (amplitude ratio
+- **dB rows:** y = clamp(((code - ref) x gain) >> 16, -100, 99), 200 rows (8 divisions of 25 rows). The
+  reference code is 12 bit and the same in every window; gain is 17 bit, default 3853 = 20 dB per division (17.0 codes per row). Power-up reference 0.
+- **Linear rows:** e = ref - code; lin = T[e mod 128] >> (e div 128) with T[f] = round(4096 x 2^(-f/128)) (amplitude ratio
   2^(-e/128) x 4096; e < 0 gives 4096, a shift of 13 or more gives 0); y = min((lin x gain) >> 16, 199) - 100, default gain
-  199 x 16 = 3184 (full screen), default reference = `zero_dbfs_code` of the window (+155 for the flat top, which `ref_eff`
-  subtracts again). A tone read as X dBFS by the label is drawn 199 x 10^(X/20) rows above the bottom (test
-  `linear_row_is_the_dbfs_amplitude`). A unit change sets the unit's default reference and gain; a window change in the
-  linear unit moves the reference by the windows' default difference.
+  199 x 16 = 3184 (full screen), default reference = `ZERO_DBFS_CODE`. A tone read as X dBFS by the label is drawn 199 x 10^(X/20) rows above the bottom (test
+  `linear_row_is_the_dbfs_amplitude`, `db_row_of_the_same_dbfs_is_the_same_in_every_window`). A unit change sets the unit's default
+  reference and gain; a window change keeps the reference.
 - **Spans:** column c draws the line from y(c-1) to y(c) (top = max, bottom = min); column 0 is the point y(0).
 - **Marker:** with the marker on, a tick of 8 rows (1/3 division) above the top of the column of the largest y (first wins),
   drawn in that column's span. With CH1+CH2 the one marker is on the first shown spectrum.

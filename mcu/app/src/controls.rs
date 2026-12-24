@@ -214,8 +214,8 @@ pub const FFT_REF_STEP: i32 = 21;
 /// Largest reference code (12 bit register 0xA9).
 pub const FFT_REF_MAX: u16 = 4095;
 
-/// The reference level "Up+Down in FFT focus" returns to: the view's unit + window default (`Fft::default_ref`, the one
-/// rule `Fft::with_unit` also uses): dB 0, linear = the window's 0 dBFS code (the dB 0 in the linear unit clipped every
+/// The reference level "Up+Down in FFT focus" returns to: the view's unit default (`Fft::default_ref`, the one
+/// rule `Fft::with_unit` also uses): dB 0, linear = the 0 dBFS code (the dB 0 in the linear unit clipped every
 /// column to the top row).
 pub fn fft_ref_default(f: &Fft) -> u16 {
     f.default_ref()

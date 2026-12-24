@@ -49,22 +49,35 @@ impl Dma {
 
     /// `buffer.len()` halfwords from FPGA register `reg` (fixed address) into `buffer` (incrementing); the bus is held for the transfer.
     pub fn read_register(&mut self, _bus: &mut impl fpgamap::Bus, reg: u8, buffer: &mut [u16]) -> Result<(), DmaError> {
-        self.read_fixed16(FpgaBus::address(reg), buffer)
+        // SAFETY: `FpgaBus::address(reg)` is the EXMC address of FPGA register `reg`, a device register that tolerates a read.
+        unsafe { self.read_fixed16(FpgaBus::address(reg), buffer) }
     }
 
     /// `buffer` (incrementing) into FPGA register `reg`; the bus is held for the transfer.
     pub fn write_register(&mut self, _bus: &mut impl fpgamap::Bus, buffer: &[u16], reg: u8) -> Result<(), DmaError> {
-        self.write_fixed16(buffer, FpgaBus::address(reg))
+        // SAFETY: `FpgaBus::address(reg)` is the EXMC address of FPGA register `reg`, a device register that takes 16-bit writes.
+        unsafe { self.write_fixed16(buffer, FpgaBus::address(reg)) }
     }
 
     /// Raw form (RAM and reserved-address probes only, console `DMA` / `XE`): halfwords from the fixed address `register` into `buffer` (incrementing).
+    ///
+    /// # Safety
+    /// `register` must be a 2-byte aligned address that the DMA may read `buffer.len()` times without a side effect the
+    /// caller does not want (a RAM word, a device register, or an unmapped address whose bus error is the point); the
+    /// destination `buffer` is a valid slice. The transfer has ended when this returns.
     #[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot_calls.py)
-    pub fn read_fixed16(&mut self, register: *const u16, buffer: &mut [u16]) -> Result<(), DmaError> {
+    pub unsafe fn read_fixed16(&mut self, register: *const u16, buffer: &mut [u16]) -> Result<(), DmaError> {
         self.run(register as u32, buffer.as_mut_ptr() as u32, buffer.len(), false)
     }
 
     /// `buffer` (incrementing) into the fixed address `register`.
-    pub fn write_fixed16(&mut self, buffer: &[u16], register: *mut u16) -> Result<(), DmaError> {
+    ///
+    /// # Safety
+    /// `register` must be a 2-byte aligned address that may take `buffer.len()` 16-bit writes, the last value of
+    /// `buffer` staying there: a RAM halfword that nothing else uses meanwhile, or a device register that accepts them.
+    /// Any other address (live RAM, the stack, peripheral state) is overwritten by the transfer. The transfer has ended
+    /// when this returns.
+    pub unsafe fn write_fixed16(&mut self, buffer: &[u16], register: *mut u16) -> Result<(), DmaError> {
         self.run(register as u32, buffer.as_ptr() as u32, buffer.len(), true)
     }
 
@@ -102,7 +115,9 @@ impl Dma {
     /// into RAM = a real bus error (ERRIF0) through the normal wait path; nothing reaches the FPGA.
     pub fn fault_probe(&mut self) -> Result<(), DmaError> {
         let mut sink = [0u16; 1];
-        self.read_fixed16(0x3000_0000 as *const u16, &mut sink)
+        // SAFETY: 0x3000_0000 has no slave on the GD32F303 bus matrix, so the read reaches no memory and no register;
+        // it ends in the bus error this probe tests; `sink` is a local halfword.
+        unsafe { self.read_fixed16(0x3000_0000 as *const u16, &mut sink) }
     }
 
     /// The started transfer has ended (complete or bus error); true when none runs.
