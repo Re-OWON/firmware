@@ -246,6 +246,24 @@ fn every_difference_ends_equal() {
     }
 }
 
+/// The record of an instrument: it is not written while it is right, and made again it holds the
+/// same calibration.
+#[test]
+#[recorded("testdata/TABLE.BIN")]
+fn the_record_of_an_instrument_is_written_back_equal() {
+    let table = crate::test_drive::record::device_table();
+    let flash = unit_area(&table);
+    let mut d = without_file();
+    restore(&mut d, &flash);
+    put_file(&mut d, &table);
+    d.writes.clear();
+    assert_eq!(restore(&mut d, &flash), State::Equal);
+    assert_eq!((d.writes.len(), file(&mut d, PATH).unwrap()), (0, table.clone()));
+    let mut d = without_file();
+    assert_eq!(restore(&mut d, &flash), State::Equal);
+    assert_eq!(file(&mut d, PATH).unwrap()[MASTER_SHIFT..CAL_END], table[MASTER_SHIFT..CAL_END]);
+}
+
 /// The two bytes of the calibration part that the original firmware writes in normal use are no difference: the file stays.
 /// Their neighbours are.
 #[test]

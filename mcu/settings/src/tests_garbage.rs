@@ -26,14 +26,9 @@ fn seal_all(b: &mut Sector) {
     if (MENU_MIN..=M).contains(&m) {
         seal(b, 0, record_len(m));
     }
-    seal(b, CAL2_AT, CAL2_HEAD + CAL_PAYLOAD);
-    seal(b, BW_AT, 4 + BW_PAYLOAD);
-    seal(b, AD_AT, 4 + AD_PAYLOAD);
-    seal(b, MC_AT, MC_PAYLOAD);
-    seal(b, HG_AT, HG_PAYLOAD);
-    seal(b, GZ_AT, 6);
-    seal(b, PH_AT, PH_PAYLOAD);
-    seal(b, GN_AT, GN_PAYLOAD);
+    for block in blocks::BLOCKS {
+        seal(b, block.at, block.end() - 4 - block.at);
+    }
 }
 
 fn random_setup(rng: &mut garbage::Lcg) -> Setup {
@@ -145,7 +140,7 @@ fn mutate(rng: &mut garbage::Lcg, b: &mut Sector) {
                     + rng.below(SETUP_LEN as u32) as usize
             }
             5 => HEADER + rng.below(((1 + SLOTS) * l) as u32) as usize,
-            6 => CAL_AT + rng.below((HG_AT + HG_LEN - CAL_AT) as u32) as usize,
+            6 => CAL_AT + rng.below((blocks::HALF_GAIN.end() - CAL_AT) as u32) as usize,
             _ => rng.below(SECTOR as u32) as usize,
         };
         b[at] = mutated_byte(rng);
@@ -197,17 +192,10 @@ struct Reached {
 
 /// What every decode entry does on one sector: never a panic; an accepted copy is in range.
 fn load_all(b: &Sector, reached: &mut Reached) -> Option<Saved<M>> {
-    let master = u32::from_le_bytes(b[CAL2_AT + 4..CAL2_AT + 8].try_into().unwrap());
+    let master =
+        u32::from_le_bytes(b[blocks::ENDS.at + 4..blocks::ENDS.at + 8].try_into().unwrap());
     // the blocks are read one by one as the scan does, valid copy or not
-    let _ = (
-        get_cal(b, master),
-        get_cal_on(b),
-        get_gn(b),
-        get_ph(b),
-        get_gz(b),
-        get_hg(b),
-        mc_block(b),
-    );
+    let _ = (get_cal(b, master), get_cal_on(b), blocks::get_gn(b), get_ph(b), get_gz(b), get_hg(b));
     let mut slots = 0;
     for i in 0..SLOTS + 1 {
         if let Some(st) = decode_slot::<M>(b, &DEF, i) {

@@ -1,5 +1,6 @@
 //! Host tests: record codec, A/B newest-wins, power cut during a save = the old copy loads, host change over USB,
 //! file creation on the made-up drive image (testdata/drive.rs) and on a mkfs.fat superfloppy (fsck.fat -n clean, mtools read-back).
+use super::blocks::{ENDS_V1, PHASE_PERIOD};
 use super::*;
 use fat::Disk;
 use std::process::Command;
@@ -8,6 +9,26 @@ use std::process::Command;
 const M: usize = 37;
 
 use fat::test_support::MemDisk as Mem;
+
+// Places of the blocks in a copy.
+const GZ_AT: usize = blocks::GEN_ZERO.at;
+const PH_AT: usize = blocks::PHASE.at;
+const BW_AT: usize = blocks::BW_ON.at;
+const CAL2_AT: usize = blocks::ENDS.at;
+const GN_AT: usize = blocks::GEN.at;
+const GN_LEN: usize = blocks::GEN.end() - GN_AT;
+const AD_AT: usize = blocks::HALVES.at;
+const MC_AT: usize = blocks::MID.at;
+const MC_LEN: usize = blocks::MID.end() - MC_AT;
+/// Bytes of the centre block in front of its cells.
+const MC_HEAD: usize = 4 + 3 * 2;
+const HG_AT: usize = blocks::HALF_GAIN.at;
+/// The capture phase block with its checksum, and without it.
+const PH_LEN: usize = blocks::PHASE.end() - PH_AT;
+const PH_PAYLOAD: usize = PH_LEN - 4;
+/// Payload of the correction block of the first format.
+const CAL_PAYLOAD: usize = 2 * 16 * 2 * 2;
+const CAL_LEN: usize = 4 + CAL_PAYLOAD + 4;
 
 /// The test unit's `master_crc`; the wrappers below bind every codec call of the tests to it, so a test about
 /// the binding itself passes another master to the `super::` function.
@@ -640,7 +661,7 @@ fn selfcal_is_bound_to_its_master() {
     // an old format 1 block (what a file written before holds at CAL_AT, no SCA2 block): no correction
     let mut old = [0xFFu8; SECTOR];
     super::encode(&saved(1), &SlotOp::Keep, false, 9, master, &DEF, &mut old);
-    old[CAL_AT..CAL_AT + 4].copy_from_slice(&CAL_MAGIC_V1);
+    old[CAL_AT..CAL_AT + 4].copy_from_slice(&ENDS_V1.magic);
     for v in old[CAL_AT + 4..CAL_AT + 4 + CAL_PAYLOAD].as_chunks_mut::<2>().0 {
         v.copy_from_slice(&7i16.to_le_bytes());
     }
@@ -832,7 +853,7 @@ fn cap_phase_old_format_block_scans_and_keeps_the_settings() {
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     // the format-1 block in the copy just written (outside the record CRC, own CRC)
     let at = *m.writes.last().unwrap() as usize + PH_AT;
-    m.d[at..at + 4].copy_from_slice(&PH_MAGIC_V1);
+    m.d[at..at + 4].copy_from_slice(b"PHAS");
     m.d[at + 4..at + 6].copy_from_slice(&KEY.image.to_le_bytes());
     m.d[at + 6] = 12;
     let crc = crc32(0, &m.d[at..at + 7]);
@@ -872,7 +893,7 @@ fn cap_phase_format2_block_scans_once_and_format3_round_trips() {
     let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
     assert_eq!(l.expect("record loads").phase, Some(p));
     // the same block under the format-2 magic with a valid CRC of its own
-    m.d[at..at + 4].copy_from_slice(&PH_MAGIC_V2);
+    m.d[at..at + 4].copy_from_slice(b"PHA2");
     let crc = crc32(0, &m.d[at..at + PH_PAYLOAD]);
     m.d[at + PH_PAYLOAD..at + PH_LEN].copy_from_slice(&crc.to_le_bytes());
     let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
