@@ -1,21 +1,23 @@
 //! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold: memory.x slow block by module pattern).
+use crate::console_cmd::Answer;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::{about_input, image_note};
 use crate::pass::keys::{fft_view_apply, key_name, key_press};
 use crate::pass::screen::fft_label;
 use crate::pass::selfcal::{key_cancels_selfcal, selfcal_cancel};
 use crate::pass::state::{
-    AcqState, FileState, Pass, Pending, PowerState, UiState, UsbState, app_view, store, time,
+    AcqState, FileState, Pass, PowerState, UiState, UsbState, app_view, store, time,
 };
 use crate::pass::timers::key_acts;
 use crate::{Hw, acquire};
 use console::reply::keys as reply;
-use console::{Action, KeyCmd};
+use console::{KeyCmd, Line};
 
 /// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup query.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_keys(
+    answer: Answer<'_>,
     cmd: KeyCmd,
     hw: &mut Hw,
     acq: &mut AcqState,
@@ -23,21 +25,21 @@ pub(super) fn console_keys(
     usb: &mut UsbState,
     files: &mut FileState,
     power: &PowerState,
-    pending: &mut Pending,
     t: Pass,
-) -> Action {
+) {
+    let Answer { out, pending } = answer;
     let Pass { ms, .. } = t;
     match cmd {
         // A console key = a panel key (including the Self-cal cancel of the panel path).
         KeyCmd::Key(key)
             if key_cancels_selfcal(acq, ui, &files.saver.saved.selfcal, &mut hw.fpga) =>
         {
-            reply::key_cancel(key_name(key))
+            out.say(reply::key_cancel(key_name(key)));
         }
         // the same keyrep path as a held key (press, arrow repeats x1/x5/x25), released after hold_ms
         KeyCmd::KeyHold(key, hold_ms) => {
             let ok = ui.console_hold.start(key, hold_ms, ms);
-            reply::key_hold(key_name(key), hold_ms, ok)
+            out.say(reply::key_hold(key_name(key), hold_ms, ok));
         }
         KeyCmd::Key(key) => {
             // timers: a console key = a panel key, also for the backlight wake.
@@ -56,7 +58,12 @@ pub(super) fn console_keys(
                 &mut usb.disk,
             );
             pending.loop_exempt |= exempt;
-            reply::key(key_name(key), event, app::command::KeyReply(event, did).done(), note)
+            out.say(reply::key(
+                key_name(key),
+                event,
+                app::command::KeyReply(event, did).done(),
+                note,
+            ));
         }
         KeyCmd::Acquire(tb) => {
             let mut setup = *acq.app.user();
@@ -71,18 +78,18 @@ pub(super) fn console_keys(
             let outcome = app.start(app::command::Start::Acquire(setup), &mut ports);
             match outcome {
                 acquire::Outcome::Started => {
-                    reply::acq(reply::AcqOutcome::Started { tb: setup.tb })
+                    out.say(reply::acq(reply::AcqOutcome::Started { tb: setup.tb }));
                 }
-                acquire::Outcome::NoCal => reply::acq(reply::AcqOutcome::NoCal),
+                acquire::Outcome::NoCal => out.say(reply::acq(reply::AcqOutcome::NoCal)),
                 acquire::Outcome::NotClean(id, rev) => {
-                    reply::acq(reply::AcqOutcome::NotClean { id, map_rev: rev })
+                    out.say(reply::acq(reply::AcqOutcome::NotClean { id, map_rev: rev }));
                 }
             }
         }
         KeyCmd::Measure(ch) => {
             let ch = ch as usize;
             match (acq.app.acq_setup(), acq.app.meas_last()[ch & 1]) {
-                (Some(setup), Some(u)) => reply::meas_report(|out| {
+                (Some(setup), Some(u)) => out.say(reply::meas_report(|out| {
                     fpgamap::measure::report(
                         out,
                         ch,
@@ -90,14 +97,14 @@ pub(super) fn console_keys(
                         setup,
                         u64::from(acq.app.settings().probe_factor(ch)),
                     )
-                }),
-                (Some(_), None) => reply::meas_channel_off(),
-                (None, _) => reply::meas_no_acq(),
+                })),
+                (Some(_), None) => out.say(reply::meas_channel_off()),
+                (None, _) => out.say(reply::meas_no_acq()),
             }
         }
         KeyCmd::FftQuery => {
             let shown = acq.app.acq_setup().unwrap_or(*acq.app.user());
-            console::fft_query_reply(
+            out.say(console::fft_query_reply(
                 fft_label(
                     &shown,
                     acq.shadow.fft_view_cfg(),
@@ -106,16 +113,16 @@ pub(super) fn console_keys(
                     [0, 1].map(|c| acq.app.settings().probe_factor(c)),
                 )
                 .as_ref(),
-            )
+            ));
         }
         KeyCmd::Fft(on) => {
             let view = fpgamap::fft::Fft { on, ..Default::default() };
             let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &view);
-            reply::fft(on)
+            out.say(reply::fft(on));
         }
         KeyCmd::FftView(cfg) => {
             let _ = fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &cfg);
-            reply::fft_view()
+            out.say(reply::fft_view());
         }
         // The rest of the overlay `SETUP?` has no room for (the host render of `uirender --scope` takes both replies)
         KeyCmd::Setup2Query => {
@@ -124,7 +131,7 @@ pub(super) fn console_keys(
             let refs =
                 core::array::from_fn(|k| shown.info(k).map(|i| [i.source, i.range, i.tb, i.probe]));
             let missing = shown.missing();
-            reply::setup2(&reply::Setup2 {
+            out.say(reply::setup2(&reply::Setup2 {
                 fft: acq.shadow.fft_view_cfg().filter(|f| f.on).map(|f| {
                     [
                         u16::from(f.source.option()),
@@ -154,14 +161,14 @@ pub(super) fn console_keys(
                 fft_peak: acq.shadow.fft_peak(),
                 fft_lanes: acq.shadow.fft_lane_peaks(),
                 counter: (ui.readout.counter_shown.1, ui.readout.counter_shown.2),
-            })
+            }));
         }
         // The detail of the held states `SETUP2?` flags (the host render of `uirender --scope` draws them from it)
         KeyCmd::Setup3Query => {
             let seg = ui.menu.segments();
             let overlay = crate::pass::image::overlay_code(&ui.about, &ui.image);
             let about = (overlay == 1).then(|| about_input(&ui.about, ui.menu.on_ms()));
-            reply::setup3(&reply::Setup3 {
+            out.say(reply::setup3(&reply::Setup3 {
                 path: ui.menu.path_code(acq.app.settings()),
                 on_ms: ui.menu.on_ms(),
                 upgrade: ui.menu.upgrade() as u8,
@@ -174,12 +181,12 @@ pub(super) fn console_keys(
                 // The confirm prompt and the item-box note the menu draws
                 armed: ui.menu.armed(),
                 item_note: ui.menu.note_shown().map(|(a, t)| (a.code(), t)),
-            })
+            }));
         }
-        KeyCmd::SlotQuery => slot_query(hw, usb, files),
+        KeyCmd::SlotQuery => slot_query(out, hw, usb, files),
         KeyCmd::SlotClear(i) => {
             let ok = files.saver.slot_op(crate::settings_io::SlotOp::Clear(i as usize), ms);
-            reply::slot_clear(i, ok)
+            out.say(reply::slot_clear(i, ok));
         }
         KeyCmd::SetupQuery => {
             let u = &acq.app.user();
@@ -212,7 +219,7 @@ pub(super) fn console_keys(
                     seg: st.seg_choice(),
                 },
             };
-            reply::setup(
+            out.say(reply::setup(
                 u,
                 // the shown record's split is the MCU's, never the user's: compared without it
                 acq.app.acq_setup().is_some_and(|a| {
@@ -220,7 +227,7 @@ pub(super) fn console_keys(
                         == *acq.app.user()
                 }),
                 &more,
-            )
+            ));
         }
     }
 }
@@ -228,7 +235,7 @@ pub(super) fn console_keys(
 /// Console `SLOT?`: per slot S1..S8 `Saver::load_slot` (read-only; a change not written yet counts as written).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-fn slot_query(hw: &mut Hw, usb: &mut UsbState, files: &mut FileState) -> Action {
+fn slot_query(out: &mut Line, hw: &mut Hw, usb: &mut UsbState, files: &mut FileState) {
     let mut kick = time!(hw).kick();
     let mut slots = [reply::SlotState::Unknown; 8];
     for (i, s) in slots.iter_mut().enumerate() {
@@ -238,5 +245,5 @@ fn slot_query(hw: &mut Hw, usb: &mut UsbState, files: &mut FileState) -> Action 
             Err(_) => reply::SlotState::Unknown,
         };
     }
-    reply::slot_query(&slots)
+    out.say(reply::slot_query(&slots));
 }

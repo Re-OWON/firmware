@@ -14,8 +14,8 @@ use table::*;
 /// One complete console line (not empty) -> its action: the first table row that takes the line,
 /// else `ERR unknown command`.
 #[inline(never)]
-pub(crate) fn parse_line(line: &[u8], stat: &dyn Fn(&mut Line)) -> Action {
-    let g: &[u8] = &GRAMMAR;
+pub(crate) fn parse_line<'a>(line: &[u8], stat: &'a dyn Fn(&mut Line)) -> Action<'a> {
+    let g: &'static [u8] = &GRAMMAR;
     let mut at = 0;
     let mut next_row = 0;
     while at < g.len() {
@@ -24,7 +24,7 @@ pub(crate) fn parse_line(line: &[u8], stat: &dyn Fn(&mut Line)) -> Action {
         let (kind, klen) = (g[at] >> KIND_SHIFT, usize::from(g[at] & ((1 << KIND_SHIFT) - 1)));
         let key = &g[at + 1..at + 1 + klen];
         at += 1 + klen;
-        let mut err: &[u8] = &[];
+        let mut err: &'static [u8] = &[];
         let mut range = (0, 0);
         if kind != EXACT {
             let elen = usize::from(g[at]);
@@ -48,41 +48,25 @@ pub(crate) fn parse_line(line: &[u8], stat: &dyn Fn(&mut Line)) -> Action {
         if kind == NUMBER {
             match dec(arg) {
                 Some(v) if v >= range.0 && v <= range.1 => n = v,
-                _ => return reply_lit(err),
+                _ => return Action::Reply(Reply::Text(err)),
             }
         }
         let mut out = Action::None;
         return match action(row, arg, n, stat, &mut out) {
             Some(()) => out,
-            None => reply_lit(err),
+            None => Action::Reply(Reply::Text(err)),
         };
     }
     err_unknown_command()
 }
 
-/// The `ID?` reply.
-fn id_line(l: &mut Line) {
-    let _ = l
-        .put(lit!(b"ID Re:OWON HDS307S "))
-        .and_then(|()| l.write_str(VERSION))
-        .and_then(|()| l.put(lit!(b"\r\n")));
-}
-
 /// `ERR line too long` (the line overflowed the buffer); here so its literal is a `parse` named
 /// static (cold).
-pub(crate) fn err_line_too_long() -> Action {
-    reply_lit(lit!(b"ERR line too long"))
+pub(crate) fn err_line_too_long() -> Action<'static> {
+    Action::Reply(Reply::Text(lit!(b"ERR line too long")))
 }
 
 /// `ERR unknown command` (no grammar row took the line).
-pub(crate) fn err_unknown_command() -> Action {
-    reply_lit(lit!(b"ERR unknown command"))
-}
-
-/// `reply` for a `lit!` byte literal: the same reply line (the text, then "\r\n"; a cut line ends
-/// with CUT_TAIL).
-pub fn reply_lit(text: &[u8]) -> Action {
-    Action::reply_with(|out| {
-        let _ = out.put(text).and_then(|()| out.put(lit!(b"\r\n")));
-    })
+pub(crate) fn err_unknown_command() -> Action<'static> {
+    Action::Reply(Reply::Text(lit!(b"ERR unknown command")))
 }

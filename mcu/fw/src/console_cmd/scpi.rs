@@ -2,7 +2,7 @@
 use crate::pass::scpi_link::{scpi_after, scpi_sync};
 use crate::pass::state::{AcqState, FileState, Pass, UiState, UsbState};
 use crate::{Hw, instrument};
-use console::{Action, ScpiCmd};
+use console::ScpiCmd;
 
 /// Console lines of a console SCPI line (one engine with USBTMC: scpi_sync, execute, scpi_after).
 #[inline(never)]
@@ -15,13 +15,13 @@ pub(super) fn console_scpi(
     usb: &mut UsbState,
     files: &mut FileState,
     t: Pass,
-) -> Action {
+) {
     let Pass { ms, .. } = t;
     match cmd {
         // a USBTMC message is suspended (screen read): the engine has one owner
         // (the console's own suspended line stops the feed, console_dispatch: a busy session here is USBTMC's)
         ScpiCmd::Line if usb.scpi.busy() => {
-            console::reply_lit(console::lit!(b"ERR SCPI busy (USBTMC read in progress)"))
+            let _ = usb.cdc_tx.push(console::lit!(b"ERR SCPI busy (USBTMC read in progress)\r\n"));
         }
         ScpiCmd::Line => {
             let facts = scpi_sync(
@@ -51,7 +51,6 @@ pub(super) fn console_scpi(
                 ms,
                 &mut hw.fpga,
             );
-            Action::None
         }
     }
 }

@@ -1,22 +1,22 @@
 //! Replies of keys and acquisition control: `KEY`, `KEY HOLD`, `ACQ`, `MEAS?`, `FFT`, `SETUP?`.
 use super::names::write_event;
 use super::{line, raw};
-use crate::{Action, Line};
+use crate::{Line, ReplyText};
 use core::fmt::{self, Write};
 use fpgamap::start::Setup;
 use ui::menu::Event;
 use ui::refs::Missing;
 
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
-pub fn key_cancel(name: &str) -> Action {
-    line(|out| {
+pub fn key_cancel(name: &str) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(out, "KEY {name} Cancel(SelfCal)");
     })
 }
 
 /// `KEY <name> HOLD <ms> started|refused`.
-pub fn key_hold(name: &str, hold_ms: u32, started: bool) -> Action {
-    line(|out| {
+pub fn key_hold(name: &str, hold_ms: u32, started: bool) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(
             out,
             "KEY {} HOLD {} {}",
@@ -28,8 +28,8 @@ pub fn key_hold(name: &str, hold_ms: u32, started: bool) -> Action {
 }
 
 /// `KEY <name> <menu event><note>` (event = the `ui::menu::Event` text, or `done` = `RunStop` / `Autoset` (`app::command::KeyReply::done`) for a key the app handled outside the menu, `` = none; note `` or ` Wake`).
-pub fn key(name: &str, event: Event, done: &str, note: &str) -> Action {
-    line(|out| {
+pub fn key<'a>(name: &'a str, event: Event, done: &'a str, note: &'a str) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = write!(out, "KEY {name} ");
         if done.is_empty() || event != Event::Ignored {
             let _ = write_event(out, event);
@@ -58,8 +58,8 @@ pub enum GenOutcome {
 }
 
 /// `GEN on band <hex4> ref <n> gain <n> phase <hex12>`, `GEN off`, `GEN no master`, `GEN not clean image <hex4>`, `GEN busy`.
-pub fn gen(o: GenOutcome) -> Action {
-    line(|out| {
+pub fn gen(o: GenOutcome) -> impl ReplyText {
+    line(move |out| {
         let _ = match o {
             GenOutcome::On { band_word, band_ref, gain, phase } => {
                 write!(
@@ -80,16 +80,16 @@ pub fn gen(o: GenOutcome) -> Action {
 }
 
 /// `NOTE <tag|-> <text|->` (`tag` empty = none).
-pub fn note(tag: &str, text: Option<&str>) -> Action {
-    line(|out| {
+pub fn note<'a>(tag: &'a str, text: Option<&'a str>) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ =
             write!(out, "NOTE {} {}", if tag.is_empty() { "-" } else { tag }, text.unwrap_or("-"));
     })
 }
 
 /// `FOCUS <CH1|CH2|HOR|TRIG|CURSOR|FFT>`.
-pub fn focus(name: &str) -> Action {
-    line(|out| {
+pub fn focus(name: &str) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(out, "FOCUS {name}");
     })
 }
@@ -97,8 +97,8 @@ pub fn focus(name: &str) -> Action {
 /// `GENUI?`: the GEN page's own state (`ui::gen_screen::GenUiState`):
 /// `GENUI sel <row> alt <bits> sc <first row> dg <digit per Field, comma-separated> md <hex byte x4> nt <note|->`
 /// (`dg` in `Field` order Freq .. HighZ; `nt` last: the note has spaces, it runs to the line end).
-pub fn gen_ui(st: &ui::gen_screen::GenUiState) -> Action {
-    line(|out| {
+pub fn gen_ui(st: &ui::gen_screen::GenUiState) -> impl ReplyText + '_ {
+    line(move |out| {
         let _ = write!(
             out,
             "GENUI sel {} alt {} sc {} dg ",
@@ -129,8 +129,8 @@ pub enum AcqOutcome {
     NotClean { id: u16, map_rev: u16 },
 }
 
-pub fn acq(o: AcqOutcome) -> Action {
-    line(|out| {
+pub fn acq(o: AcqOutcome) -> impl ReplyText {
+    line(move |out| {
         let _ = match o {
             AcqOutcome::Started { tb } => write!(out, "ACQ started tb {}", u32::from(tb)),
             AcqOutcome::NoCal => write!(out, "ACQ ERR calibration record"),
@@ -142,31 +142,31 @@ pub fn acq(o: AcqOutcome) -> Action {
 }
 
 /// `MEAS? ..` with the report text `report` writes (fpgamap::measure::report: no line end).
-pub fn meas_report(report: impl FnOnce(&mut Line) -> fmt::Result) -> Action {
-    line(|out| {
+pub fn meas_report<'a>(report: impl FnOnce(&mut Line) -> fmt::Result + 'a) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = report(out);
     })
 }
 
 /// `MEAS ERR channel off or no step yet`.
-pub fn meas_channel_off() -> Action {
+pub fn meas_channel_off() -> impl ReplyText {
     crate::reply_lit(lit!(b"MEAS ERR channel off or no step yet"))
 }
 
 /// `MEAS ERR no clean-image acquisition`.
-pub fn meas_no_acq() -> Action {
+pub fn meas_no_acq() -> impl ReplyText {
     crate::reply_lit(lit!(b"MEAS ERR no clean-image acquisition"))
 }
 
 /// `FFT on|off`.
-pub fn fft(on: bool) -> Action {
-    line(|out| {
+pub fn fft(on: bool) -> impl ReplyText {
+    line(move |out| {
         let _ = write!(out, "FFT {}", if on { "on" } else { "off" });
     })
 }
 
 /// `FFT on view`.
-pub fn fft_view() -> Action {
+pub fn fft_view() -> impl ReplyText {
     crate::reply_lit(lit!(b"FFT on view"))
 }
 
@@ -256,66 +256,68 @@ pub struct Held {
 /// <-|<slot> <why>> mask <0|1> inv <c1> <c2> hold <n> rfr <n> ui <menu> <list> <seg> <overlay 0..2>
 /// <selfcal> <note> mres <-|<failed> <tested>> pk <-|<bin> <code> <view>> ln1 <-|<bin> <code>> ln2
 /// .. cf <ch> <-|<milli_hz>>`.
-pub fn setup2(s: &Setup2) -> Action {
-    let mut has = 0u32;
-    let mut w = [0u32; 37];
-    if let Some(f) = s.fft {
-        has |= 1;
-        for k in 0..5 {
-            w[1 + k] = u32::from(f[k]);
+pub fn setup2(s: &Setup2) -> impl ReplyText + '_ {
+    move |out: &mut Line| {
+        let mut has = 0u32;
+        let mut w = [0u32; 37];
+        if let Some(f) = s.fft {
+            has |= 1;
+            for k in 0..5 {
+                w[1 + k] = u32::from(f[k]);
+            }
         }
-    }
-    for (k, r) in s.refs.iter().enumerate() {
-        if let Some(i) = r {
-            has |= 2 << k;
-            w[6 + k] = u32::from_le_bytes(*i);
+        for (k, r) in s.refs.iter().enumerate() {
+            if let Some(i) = r {
+                has |= 2 << k;
+                w[6 + k] = u32::from_le_bytes(*i);
+            }
         }
-    }
-    if let Some((slot, why)) = s.missing {
-        has |= 1 << 5;
-        w[10] = u32::from(slot);
-        w[11] = why as u32;
-    }
-    let h = &s.held;
-    w[12..23].copy_from_slice(&[
-        u32::from(s.mask),
-        u32::from(s.invert[0]),
-        u32::from(s.invert[1]),
-        u32::from(s.hold),
-        u32::from(s.refresh),
-        u32::from(h.menu),
-        u32::from(h.list),
-        u32::from(h.seg),
-        u32::from(h.overlay),
-        u32::from(h.selfcal),
-        u32::from(h.note),
-    ]);
-    if let Some((failed, tested)) = s.mask_counts {
-        has |= 1 << 6;
-        w[23] = failed;
-        w[24] = tested;
-    }
-    if let Some(((bin, code), view)) = s.fft_peak {
-        has |= 1 << 7;
-        w[25] = u32::from(bin);
-        w[26] = i32::from(code) as u32;
-        w[27] = u32::from(view);
-    }
-    for (k, l) in s.fft_lanes.iter().enumerate() {
-        if let Some((bin, code)) = l {
-            has |= 1 << (8 + k);
-            w[28 + 2 * k] = u32::from(*bin);
-            w[29 + 2 * k] = i32::from(*code) as u32;
+        if let Some((slot, why)) = s.missing {
+            has |= 1 << 5;
+            w[10] = u32::from(slot);
+            w[11] = why as u32;
         }
+        let h = &s.held;
+        w[12..23].copy_from_slice(&[
+            u32::from(s.mask),
+            u32::from(s.invert[0]),
+            u32::from(s.invert[1]),
+            u32::from(s.hold),
+            u32::from(s.refresh),
+            u32::from(h.menu),
+            u32::from(h.list),
+            u32::from(h.seg),
+            u32::from(h.overlay),
+            u32::from(h.selfcal),
+            u32::from(h.note),
+        ]);
+        if let Some((failed, tested)) = s.mask_counts {
+            has |= 1 << 6;
+            w[23] = failed;
+            w[24] = tested;
+        }
+        if let Some(((bin, code), view)) = s.fft_peak {
+            has |= 1 << 7;
+            w[25] = u32::from(bin);
+            w[26] = i32::from(code) as u32;
+            w[27] = u32::from(view);
+        }
+        for (k, l) in s.fft_lanes.iter().enumerate() {
+            if let Some((bin, code)) = l {
+                has |= 1 << (8 + k);
+                w[28 + 2 * k] = u32::from(*bin);
+                w[29 + 2 * k] = i32::from(*code) as u32;
+            }
+        }
+        w[32] = s.counter.0 as u32;
+        if let Some(hz) = s.counter.1 {
+            has |= 1 << 10;
+            w[33] = hz as u32;
+            w[34] = (hz >> 32) as u32;
+        }
+        w[0] = has;
+        raw::put_words(out, "SETUP2", &w[..35]);
     }
-    w[32] = s.counter.0 as u32;
-    if let Some(hz) = s.counter.1 {
-        has |= 1 << 10;
-        w[33] = hz as u32;
-        w[34] = (hz >> 32) as u32;
-    }
-    w[0] = has;
-    raw::words("SETUP2", &w[..35])
 }
 
 /// What `SETUP3?` reads back, the detail of the held states `SETUP2?` flags (each is its default while the state is not up).
@@ -356,7 +358,7 @@ pub struct Setup3<'a> {
 /// "Write error - not saved" has 23; an escape pair is never split; read back by `uirender --scope`
 /// `take_quoted`). A control byte of a text is sent as `?` (Rec::text), so the record stays one
 /// line.
-pub fn setup3(s: &Setup3) -> Action {
+pub fn setup3<'a>(s: &'a Setup3<'a>) -> impl ReplyText + 'a {
     let mut has = 0u32;
     let mut w = [0u32; 36];
     let (mut serial, mut fw, mut note, mut box_note) = ("", "", "", "");
@@ -420,7 +422,7 @@ pub fn setup3(s: &Setup3) -> Action {
         box_note = text;
     }
     w[0] = has;
-    raw::rec("SETUP3", |r| {
+    raw::rec("SETUP3", move |r| {
         r.text(serial);
         r.text(fw);
         r.text(note);
@@ -438,7 +440,7 @@ pub fn setup3(s: &Setup3) -> Action {
 /// depth <K4|..> hpos <ps> slope <Rising|Falling> xy <0|1> mode <Sample|..> tac <0|1> math <n> cpl1
 /// <Dc|Ac|Gnd> cpl2 .. probe1 <n> probe2 <n> dec <n> why <w> show <n> meas <n> msrc <n> cnt <0|1>
 /// cur <type> <active> <A> <B> <a> <b> trend <0|1> seg <n>`.
-pub fn setup(s: &Setup, running: bool, more: &SetupMore) -> Action {
+pub fn setup<'a>(s: &'a Setup, running: bool, more: &'a SetupMore) -> impl ReplyText + 'a {
     let o = &more.overlay;
     let [c1, c2] = &s.ch;
     let p = &o.cursor_pos;
@@ -480,7 +482,7 @@ pub fn setup(s: &Setup, running: bool, more: &SetupMore) -> Action {
         u32::from(o.trend),
         u32::from(o.seg),
     ];
-    raw::rec("SETUP", |r| {
+    raw::rec("SETUP", move |r| {
         r.tok(o.decode_why);
         r.ws(&w);
     })
@@ -495,8 +497,8 @@ pub enum SlotState {
 }
 
 /// `SLOT?`: `SLOT <8 chars>`, one per slot S1..S8 (`U` used, `E` empty, `?` unreadable); read-only.
-pub fn slot_query(slots: &[SlotState; 8]) -> Action {
-    line(|out| {
+pub fn slot_query<'a>(slots: &'a [SlotState; 8]) -> impl ReplyText + 'a {
+    line(move |out| {
         let _ = out.write_str("SLOT ");
         for s in slots {
             let _ = out.write_char(match s {
@@ -509,8 +511,8 @@ pub fn slot_query(slots: &[SlotState; 8]) -> Action {
 }
 
 /// `SLOT CLR <1..8> ok|err`: err = the clear was refused (no drive, or an earlier slot change not written yet).
-pub fn slot_clear(slot: u8, ok: bool) -> Action {
-    line(|out| {
+pub fn slot_clear(slot: u8, ok: bool) -> impl ReplyText {
+    line(move |out| {
         let _ = write!(out, "SLOT CLR {} {}", u32::from(slot) + 1, if ok { "ok" } else { "err" });
     })
 }

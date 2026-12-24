@@ -5,17 +5,18 @@ use crate::clock;
 use crate::pass::state::{AcqState, DiagState, UiState};
 use crate::{dma, stack_guard, usb};
 use console::reply::loop_stat as reply;
-use console::{Action, LoopCmd};
+use console::{Line, LoopCmd};
 
 /// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / STAGES? / READY? / BINS? / SWEEP? / BANDS?, LOOP CLEAR).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_loop(
+    out: &mut Line,
     cmd: LoopCmd,
     acq: &mut AcqState,
     ui: &mut UiState,
     diag: &mut DiagState,
-) -> Action {
+) {
     match cmd {
         LoopCmd::LoopStat => {
             let (free, total) = stack_guard::stack_free();
@@ -25,7 +26,7 @@ pub(super) fn console_loop(
             let ep0 = usb::USBD.ep0_counters();
             // FPGA events register 0x0F error bits read since boot, each shown up to 99999 (fields
             // appended at the end): ev <fifo underrun>/<stream overrun>
-            reply::loop_status(&reply::LoopStatus {
+            out.say(reply::loop_status(&reply::LoopStatus {
                 count: s.count,
                 p99_us: s.percentile_bound_us(990),
                 over5ms: s.over5ms(),
@@ -55,30 +56,32 @@ pub(super) fn console_loop(
                 ep0_out: ep0.out_without_setup,
                 ev: diag.events.shown(),
                 ev_by: diag.events.underrun_by_shown(),
-            })
+            }));
         }
-        LoopCmd::LoopSteps => reply::numbers("STEPS", &diag.steps.step_us),
-        LoopCmd::LoopNs => reply::numbers("NS", &diag.steps.step_n),
+        LoopCmd::LoopSteps => out.say(reply::numbers("STEPS", &diag.steps.step_us)),
+        LoopCmd::LoopNs => out.say(reply::numbers("NS", &diag.steps.step_n)),
         #[cfg(feature = "debug-deep")]
         LoopCmd::LoopSums => {
             let (rd, cons) = acq.shadow.meas_split_cycles(false);
             let per_ms = u64::from(clock::CYCLES_PER_MS);
-            reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms)
+            out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms))
         }
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopStages => reply::stages(&diag.stages.us_n(clock::CYCLES_PER_MS / 1000)),
+        LoopCmd::LoopStages => {
+            out.say(reply::stages(&diag.stages.us_n(clock::CYCLES_PER_MS / 1000)))
+        }
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopBins => reply::numbers("BINS", &diag.loop_stat.bins),
+        LoopCmd::LoopBins => out.say(reply::numbers("BINS", &diag.loop_stat.bins)),
         LoopCmd::LoopSweep => {
             let t = ui.sweep.max_band_text;
-            reply::sweep(
+            out.say(reply::sweep(
                 diag.max_pass_sw_us,
                 diag.max_sw_us,
                 ui.sweep.max_band,
                 ui.sweep.max_band_us,
                 (ui.sweep.max_band_text_us(), t.calls, t.glyphs),
                 (ui.sweep.deferred_total, ui.sweep.full_sweeps, ui.sweep.last_wall_us),
-            )
+            ));
         }
         #[cfg(feature = "debug-deep")]
         LoopCmd::LoopReady => {
@@ -91,12 +94,12 @@ pub(super) fn console_loop(
                 )
             };
             let [first, rewin] = acq.shadow.ready_cycles(false);
-            reply::ready(us(first), us(rewin))
+            out.say(reply::ready(us(first), us(rewin)))
         }
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopEv => reply::events_rec(diag.events.record_done),
+        LoopCmd::LoopEv => out.say(reply::events_rec(diag.events.record_done)),
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopBands => reply::numbers("BANDS", &ui.sweep.band_us),
+        LoopCmd::LoopBands => out.say(reply::numbers("BANDS", &ui.sweep.band_us)),
         LoopCmd::LoopClear => {
             diag.loop_stat = app::diag::LoopStat::new();
             (diag.steps, diag.max_pass_sh_us) = (app::diag::StepStats::new(), 0);
@@ -108,9 +111,9 @@ pub(super) fn console_loop(
             (diag.max_pass_sw_us, diag.max_sw_us) = (0, 0);
             let _ = acq.shadow.meas_split_cycles(true);
             let _ = acq.shadow.ready_cycles(true);
-            console::reply_lit(console::lit!(b"LOOP CLEARED"))
+            out.say(console::reply_lit(console::lit!(b"LOOP CLEARED")));
         }
         #[cfg(not(feature = "debug-deep"))]
-        _ => Action::None, // the deep tail (console/Cargo.toml debug-deep): never parsed in this build
+        _ => {} // the deep tail (console/Cargo.toml debug-deep): never parsed in this build
     }
 }

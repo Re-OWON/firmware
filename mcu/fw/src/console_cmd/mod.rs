@@ -4,7 +4,7 @@ use crate::pass::state::{
 };
 use crate::{Hw, spi_flash};
 use app::frame_hold::FrameHoldStep;
-use console::{Action, ScreenCmd};
+use console::{Action, Line, ScreenCmd};
 
 // debug-cmds (console/Cargo.toml: the debug set and the rescue set every build keeps): the domains below the rescue
 // handlers exist only in the on build; device, probe and flash drop their debug arms.
@@ -41,6 +41,12 @@ use {
     scpi::console_scpi, screen::console_screen, selfcal::console_selfcal, shadow::console_shadow,
 };
 
+/// What a command leaves behind: its reply line (empty = no reply) and the work of later passes.
+pub(crate) struct Answer<'a> {
+    pub(crate) out: &'a mut Line,
+    pub(crate) pending: &'a mut Pending,
+}
+
 /// The held FRAME? of `console_dispatch`: served at the first pass that sees the shown frame complete or when its wait ran
 /// out. Own frame (its reply line kept console_dispatch above 1024 B at opt-level z).
 #[cfg(feature = "debug-cmds")]
@@ -56,11 +62,18 @@ fn frame_hold_serve(
     t: Pass,
 ) {
     if pending.frame_hold.step(t.ms, acq.shadow.shown_all_valid()) == FrameHoldStep::Serve {
-        if let Action::Reply(line) =
-            console_screen(ScreenCmd::Frame, hw, acq, ui, usb, files, power, pending)
-        {
-            let _ = usb.cdc_tx.push(line.as_bytes());
-        }
+        let mut out = Line::new();
+        console_screen(
+            Answer { out: &mut out, pending },
+            ScreenCmd::Frame,
+            hw,
+            acq,
+            ui,
+            usb,
+            files,
+            power,
+        );
+        let _ = usb.cdc_tx.push(out.as_bytes());
     }
 }
 
@@ -88,85 +101,87 @@ pub(crate) fn console_dispatch(
     frame_hold_serve(hw, acq, ui, usb, files, power, pending, t);
     while usb.cdc_pos < usb.cdc_len && usb.scpi.owner() != Some(::scpi::Transport::Cdc) {
         // one match over the command domain: one handler per domain, nothing passes on to a later handler
-        let action = match console_feed(hw, usb, files, ui) {
-            Action::None => Action::None,
-            reply @ Action::Reply(_) => reply,
-            Action::Device(c) => console_device(c, hw, acq, ui, usb, files, power, pending, t),
-            Action::Probe(c) => console_probe(c, hw, ui, usb, pending),
+        let byte = usb.buffer[usb.cdc_pos];
+        usb.cdc_pos += 1;
+        ui.remote_use = true; // timers: console use = activity
+        let mut out = Line::new(); // the one reply line, written by the handler of the command
+        let stat = |l: &mut Line| stat_line(l, hw, &usb.disk, files);
+        let a = Answer { out: &mut out, pending };
+        match usb.console.feed(byte, &stat) {
+            Action::None => {}
+            Action::Reply(r) => a.out.say(r),
+            Action::Device(c) => console_device(a, c, hw, acq, ui, usb, files, power, t),
+            Action::Probe(c) => console_probe(a.out, c, hw, ui, usb, a.pending),
             #[cfg(feature = "debug-cmds")]
-            Action::Loop(c) => console_loop(c, acq, ui, diag),
+            Action::Loop(c) => console_loop(a.out, c, acq, ui, diag),
             #[cfg(feature = "debug-cmds")]
             Action::Screen(ScreenCmd::Frame) => {
-                match pending.frame_hold.request(t.ms, acq.shadow.shown_all_valid()) {
+                match a.pending.frame_hold.request(t.ms, acq.shadow.shown_all_valid()) {
                     FrameHoldStep::Serve => {
-                        console_screen(ScreenCmd::Frame, hw, acq, ui, usb, files, power, pending)
+                        console_screen(a, ScreenCmd::Frame, hw, acq, ui, usb, files, power);
                     }
-                    FrameHoldStep::Idle => Action::None, // held: other lines go on, the dump follows (step above)
+                    FrameHoldStep::Idle => {} // held: other lines go on, the dump follows (step above)
                 }
             }
             #[cfg(feature = "debug-cmds")]
-            Action::Screen(c) => console_screen(c, hw, acq, ui, usb, files, power, pending),
+            Action::Screen(c) => {
+                console_screen(a, c, hw, acq, ui, usb, files, power);
+            }
             #[cfg(feature = "debug-cmds")]
-            Action::Keys(c) => console_keys(c, hw, acq, ui, usb, files, power, pending, t),
+            Action::Keys(c) => console_keys(a, c, hw, acq, ui, usb, files, power, t),
             #[cfg(feature = "debug-cmds")]
-            Action::Selfcal(c) => console_selfcal(c, hw, acq, ui, files, t),
+            Action::Selfcal(c) => console_selfcal(a.out, c, hw, acq, ui, files, t),
             #[cfg(feature = "debug-cmds")]
-            Action::Shadow(c) => console_shadow(c, hw, acq, ui, usb, files, power, pending, t),
+            Action::Shadow(c) => console_shadow(a, c, hw, acq, ui, usb, files, power, t),
             #[cfg(feature = "debug-cmds")]
-            Action::Record(c) => console_record(c, hw, acq, pending),
+            Action::Record(c) => console_record(a.out, c, hw, acq, a.pending),
             #[cfg(feature = "debug-cmds")]
-            Action::Pages(c) => console_pages(c, acq),
-            Action::Flash(c) => console_flash(c, hw, acq, ui, usb, files, power, pending),
+            Action::Pages(c) => console_pages(a.out, c, acq),
+            Action::Flash(c) => {
+                console_flash(a, c, hw, acq, ui, usb, files, power);
+            }
             #[cfg(feature = "debug-cmds")]
             Action::Scpi(c) => console_scpi(c, hw, acq, ui, usb, files, t),
             #[cfg(not(feature = "debug-cmds"))]
-            _ => Action::None, // the debug domains: never parsed in this build
-        };
-        if let Action::Reply(line) = action {
-            let _ = usb.cdc_tx.push(line.as_bytes());
+            _ => {} // the debug domains: never parsed in this build
         }
+        let _ = usb.cdc_tx.push(out.as_bytes());
     }
 }
 
-/// One CDC byte into the console line editor (STAT? is answered there, from the drive and settings counters).
+/// The `STAT?` line, from the drive and settings counters.
 #[cfg_attr(target_os = "none", optimize(size))]
-#[inline(never)] // own frame (parse + reply Line); inlined at opt-level z it pushed console_dispatch past 1024 B
-fn console_feed(hw: &Hw, usb: &mut UsbState, files: &FileState, ui: &mut UiState) -> Action {
-    let byte = usb.buffer[usb.cdc_pos];
-    usb.cdc_pos += 1;
-    let stat = |out: &mut console::Line| {
-        use console::reply::device::{SpiState, Stat, stat};
-        let spi = match &hw.flash {
-            Ok(chip) => SpiState::Id(chip.id()),
-            Err(spi_flash::FlashError::WrongId(id)) => SpiState::WrongId(*id),
-            Err(_) => SpiState::InitFailed,
-        };
-        stat(
-            out,
-            &Stat {
-                written: usb.disk.blocks_written,
-                skipped: usb.disk.blocks_skipped,
-                errors: usb.disk.errors,
-                spi,
-                set: files.saver.opened.name(),
-                seq: files.saver.seq(),
-                saves: files.saver.writes,
-                save_errors: files.saver.errors,
-                table_refused: usb.disk.table_refused,
-                pc_writes_stopped: usb.disk.pc_writes_stopped(),
-                prevent: usb.disk.mount.prevent,
-                allow: usb.disk.mount.allow,
-                suspend: usb.disk.mount.suspend,
-                session: usb.disk.mount.session(),
-                stale: usb.disk.mount.stale(),
-                stale_refused: usb.disk.mount.refused,
-                ua_opcode: usb.disk.mount.ua_opcode,
-                table: files.calib.table.name(),
-            },
-        );
+#[inline(never)]
+fn stat_line(out: &mut Line, hw: &Hw, disk: &crate::msc::Disk, files: &FileState) {
+    use console::reply::device::{SpiState, Stat, stat};
+    let spi = match &hw.flash {
+        Ok(chip) => SpiState::Id(chip.id()),
+        Err(spi_flash::FlashError::WrongId(id)) => SpiState::WrongId(*id),
+        Err(_) => SpiState::InitFailed,
     };
-    ui.remote_use = true; // timers: console use = activity
-    usb.console.feed(byte, &stat)
+    stat(
+        out,
+        &Stat {
+            written: disk.blocks_written,
+            skipped: disk.blocks_skipped,
+            errors: disk.errors,
+            spi,
+            set: files.saver.opened.name(),
+            seq: files.saver.seq(),
+            saves: files.saver.writes,
+            save_errors: files.saver.errors,
+            table_refused: disk.table_refused,
+            pc_writes_stopped: disk.pc_writes_stopped(),
+            prevent: disk.mount.prevent,
+            allow: disk.mount.allow,
+            suspend: disk.mount.suspend,
+            session: disk.mount.session(),
+            stale: disk.mount.stale(),
+            stale_refused: disk.mount.refused,
+            ua_opcode: disk.mount.ua_opcode,
+            table: files.calib.table.name(),
+        },
+    );
 }
 
 /// What `file_reply` formats: a finished / refused file save (CSV, screenshot) or the `REF?` data.
@@ -180,8 +195,8 @@ pub(crate) use filereply::FileReply;
 /// stack-frame budget check).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn file_reply(r: FileReply<'_>) -> console::Action {
-    filereply::file_reply(r)
+pub(crate) fn file_reply(out: &mut Line, r: FileReply<'_>) {
+    out.say(filereply::file_reply(r));
 }
 
 /// The SAVE line of a finished / refused file save onto the CDC queue (fw pass::files): its Line lives in this cold
@@ -189,7 +204,7 @@ pub(crate) fn file_reply(r: FileReply<'_>) -> console::Action {
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn push_save_line(tx: &mut console::TxQueue, o: &files::Outcome) {
-    if let console::Action::Reply(line) = file_reply(FileReply::Save(o)) {
-        let _ = tx.push(line.as_bytes());
-    }
+    let mut out = Line::new();
+    file_reply(&mut out, FileReply::Save(o));
+    let _ = tx.push(out.as_bytes());
 }

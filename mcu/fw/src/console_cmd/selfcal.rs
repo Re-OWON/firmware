@@ -3,19 +3,20 @@ use crate::pass::selfcal::selfcal_cancel;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pass, UiState, app_view};
 use crate::{Hw, acquire};
-use console::{Action, SelfcalCmd};
+use console::{Line, SelfcalCmd, lit, reply_lit};
 
 /// Console lines of self-cal and the capture phase.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn console_selfcal(
+    out: &mut Line,
     cmd: SelfcalCmd,
     hw: &mut Hw,
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &mut FileState,
     t: Pass,
-) -> Action {
+) {
     let Pass { ms, .. } = t;
     match cmd {
         #[cfg(feature = "debug-deep")]
@@ -29,7 +30,7 @@ pub(super) fn console_selfcal(
                 let (app, mut ports) = app_view!(acq, &mut hw.fpga);
                 let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
             }
-            console::reply::selfcal::cleared(files.saver.has_store())
+            out.say(console::reply::selfcal::cleared(files.saver.has_store()))
         }
         SelfcalCmd::SelfCalQuery(None) => {
             use console::reply::selfcal::{End, EndMeas, Pos, Step, query};
@@ -75,32 +76,33 @@ pub(super) fn console_selfcal(
             });
             // steps done of total: the running model's, else the last run's (0 of total before any run)
             let prog = shown.map(|m| m.progress()).unwrap_or((0, fpgamap::selfcal::PROGRESS_TOTAL));
-            query(
+            out.say(query(
                 run,
                 ui::selfcal_note::console_tag(&ui.menu, &ui.note),
                 files.saver.saved.selfcal.is_some(),
                 end.as_ref(),
                 prog,
                 steps,
-            )
+            ));
         }
         SelfcalCmd::SelfCalQuery(Some((ch, end))) => {
             // The correction in force: the running model's, else the applied one (the stored one, or
             // a console SCAL SET override in RAM).
             selfcal_end_reply(
+                out,
                 acq.app.selfcal().run().map(|r| r.model().current()),
                 &acq.acquire,
                 ch,
                 end,
-            )
+            );
         }
         SelfcalCmd::SelfCalSet { ch, range, end, code } => {
             // RAM only: saver.saved.selfcal (what the saver writes) stays, so no store write follows.
             let cell = fpgamap::selfcal::Cell { ch, range, end };
             if acq.app.selfcal().active() {
-                console::reply::selfcal::set(console::reply::selfcal::SetOutcome::Running)
+                out.say(console::reply::selfcal::set(console::reply::selfcal::SetOutcome::Running));
             } else {
-                selfcal_set_cell(cell, code, acq, &mut hw.fpga) // a running acquisition restarts: a running autoset ends
+                selfcal_set_cell(out, cell, code, acq, &mut hw.fpga); // a running acquisition restarts: a running autoset ends
             }
         }
         SelfcalCmd::HalfSweep { ch, range } => {
@@ -111,20 +113,22 @@ pub(super) fn console_selfcal(
                 app.half_sweep(&mut ports, ms, ch, range, &in_force)
             };
             match answer {
-                SweepAnswer::Run => console::reply::selfcal::sweep(ch, range, None),
-                SweepAnswer::Event(SweepEvent::Point(p)) => console::reply::selfcal::sweep(
-                    ch,
-                    range,
-                    Some(Ok((p.idx, p.even_mc, p.odd_mc))),
-                ),
-                SweepAnswer::Event(SweepEvent::Failed(i, f)) => {
-                    console::reply::selfcal::sweep(ch, range, Some(Err((i, f))))
+                SweepAnswer::Run => out.say(console::reply::selfcal::sweep(ch, range, None)),
+                SweepAnswer::Event(SweepEvent::Point(p)) => {
+                    out.say(console::reply::selfcal::sweep(
+                        ch,
+                        range,
+                        Some(Ok((p.idx, p.even_mc, p.odd_mc))),
+                    ));
                 }
-                SweepAnswer::Busy => console::reply_lit(console::lit!(
-                    b"ERR SCAL HALF?: Self-cal, probe or autoset running"
-                )),
-                SweepAnswer::NoCal => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no cal")),
-                SweepAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no acq")),
+                SweepAnswer::Event(SweepEvent::Failed(i, f)) => {
+                    out.say(console::reply::selfcal::sweep(ch, range, Some(Err((i, f)))));
+                }
+                SweepAnswer::Busy => {
+                    out.say(reply_lit(lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running")));
+                }
+                SweepAnswer::NoCal => out.say(reply_lit(lit!(b"ERR SCAL HALF?: no cal"))),
+                SweepAnswer::NoAcq => out.say(reply_lit(lit!(b"ERR SCAL HALF?: no acq"))),
             }
         }
         SelfcalCmd::HalfGain { ch } => {
@@ -136,7 +140,7 @@ pub(super) fn console_selfcal(
                 app.half_gain(&mut ports, ms, ch, &in_force)
             };
             match answer {
-                GainAnswer::Run => gain(ch, Gain::Run),
+                GainAnswer::Run => out.say(gain(ch, Gain::Run)),
                 GainAnswer::Done(Ok(h)) => {
                     // stored for this and every later Self-cal; the stored correction with it takes effect at once
                     let mut in_force = false;
@@ -148,26 +152,27 @@ pub(super) fn console_selfcal(
                             let _ = app.start(app::command::Start::Restart, &mut ports);
                         }
                     }
-                    gain(ch, Gain::Done { h, in_force, has_store: files.saver.has_store() })
+                    out.say(gain(
+                        ch,
+                        Gain::Done { h, in_force, has_store: files.saver.has_store() },
+                    ));
                 }
-                GainAnswer::Done(Err(GainStop::Signal(f))) => gain(ch, Gain::Failed(f)),
-                GainAnswer::Done(Err(GainStop::GenChanged)) => gain(ch, Gain::GenChanged),
-                GainAnswer::Done(Err(GainStop::NoAcq)) => gain(ch, Gain::NoAcq),
-                GainAnswer::Busy => console::reply_lit(console::lit!(
+                GainAnswer::Done(Err(GainStop::Signal(f))) => out.say(gain(ch, Gain::Failed(f))),
+                GainAnswer::Done(Err(GainStop::GenChanged)) => out.say(gain(ch, Gain::GenChanged)),
+                GainAnswer::Done(Err(GainStop::NoAcq)) => out.say(gain(ch, Gain::NoAcq)),
+                GainAnswer::Busy => out.say(reply_lit(lit!(
                     b"ERR SCAL GAIN: Self-cal, probe, autoset or sweep running"
-                )),
-                GainAnswer::NoCal => console::reply_lit(console::lit!(b"ERR SCAL GAIN: no cal")),
-                GainAnswer::GenOff => console::reply_lit(console::lit!(b"ERR SCAL GAIN: gen off")),
-                GainAnswer::GenNotSine => {
-                    console::reply_lit(console::lit!(b"ERR SCAL GAIN: gen not sine"))
-                }
+                ))),
+                GainAnswer::NoCal => out.say(reply_lit(lit!(b"ERR SCAL GAIN: no cal"))),
+                GainAnswer::GenOff => out.say(reply_lit(lit!(b"ERR SCAL GAIN: gen off"))),
+                GainAnswer::GenNotSine => out.say(reply_lit(lit!(b"ERR SCAL GAIN: gen not sine"))),
                 GainAnswer::GenModulated => {
-                    console::reply_lit(console::lit!(b"ERR SCAL GAIN: gen modulation on"))
+                    out.say(reply_lit(lit!(b"ERR SCAL GAIN: gen modulation on")));
                 }
                 GainAnswer::GenFreq => {
-                    console::reply_lit(console::lit!(b"ERR SCAL GAIN: gen not 1.003 MHz"))
+                    out.say(reply_lit(lit!(b"ERR SCAL GAIN: gen not 1.003 MHz")));
                 }
-                GainAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL GAIN: no acq")),
+                GainAnswer::NoAcq => out.say(reply_lit(lit!(b"ERR SCAL GAIN: no acq"))),
             }
         }
         SelfcalCmd::HalfTrim { ch } => {
@@ -178,16 +183,16 @@ pub(super) fn console_selfcal(
                 app.half_probe(&mut ports, ms, ch, HALF_RANGE, &in_force)
             };
             match answer {
-                HalfAnswer::Run => console::reply::selfcal::trim(ch, None),
-                HalfAnswer::Done(h) => console::reply::selfcal::trim(
+                HalfAnswer::Run => out.say(console::reply::selfcal::trim(ch, None)),
+                HalfAnswer::Done(h) => out.say(console::reply::selfcal::trim(
                     ch,
                     Some(h.trim().map(|t| store_trim(hw, acq, files, ms, ch, t))),
-                ),
-                HalfAnswer::Busy => console::reply_lit(console::lit!(
-                    b"ERR SCAL TRIM: Self-cal, probe or autoset running"
                 )),
-                HalfAnswer::NoCal => console::reply_lit(console::lit!(b"ERR SCAL TRIM: no cal")),
-                HalfAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL TRIM: no acq")),
+                HalfAnswer::Busy => {
+                    out.say(reply_lit(lit!(b"ERR SCAL TRIM: Self-cal, probe or autoset running")));
+                }
+                HalfAnswer::NoCal => out.say(reply_lit(lit!(b"ERR SCAL TRIM: no cal"))),
+                HalfAnswer::NoAcq => out.say(reply_lit(lit!(b"ERR SCAL TRIM: no acq"))),
             }
         }
         #[cfg(feature = "debug-deep")]
@@ -199,23 +204,27 @@ pub(super) fn console_selfcal(
                 app.half_probe(&mut ports, ms, ch, range, &in_force)
             };
             match answer {
-                HalfAnswer::Run => console::reply::selfcal::half(ch, range, None),
-                HalfAnswer::Done(h) => console::reply::selfcal::half(ch, range, Some(h.out)),
-                HalfAnswer::Busy => console::reply_lit(console::lit!(
-                    b"ERR SCAL HALF?: Self-cal, probe or autoset running"
-                )),
-                HalfAnswer::NoCal => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no cal")),
-                HalfAnswer::NoAcq => console::reply_lit(console::lit!(b"ERR SCAL HALF?: no acq")),
+                HalfAnswer::Run => out.say(console::reply::selfcal::half(ch, range, None)),
+                HalfAnswer::Done(h) => {
+                    out.say(console::reply::selfcal::half(ch, range, Some(h.out)))
+                }
+                HalfAnswer::Busy => {
+                    out.say(reply_lit(lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running")))
+                }
+                HalfAnswer::NoCal => out.say(reply_lit(lit!(b"ERR SCAL HALF?: no cal"))),
+                HalfAnswer::NoAcq => out.say(reply_lit(lit!(b"ERR SCAL HALF?: no acq"))),
             }
         }
-        SelfcalCmd::FeQuery => console::reply::selfcal::fe(acq.acquire.engine.last_fe.as_ref()),
-        SelfcalCmd::PhaseQuery => phase_reply(&acq.acquire),
-        SelfcalCmd::PhaseLog(page) => phase_log_reply(&acq.acquire, page),
+        SelfcalCmd::FeQuery => {
+            out.say(console::reply::selfcal::fe(acq.acquire.engine.last_fe.as_ref()));
+        }
+        SelfcalCmd::PhaseQuery => phase_reply(out, &acq.acquire),
+        SelfcalCmd::PhaseLog(page) => phase_log_reply(out, &acq.acquire, page),
         SelfcalCmd::PhaseSet(p) => {
             if acquire::scope_image(&mut hw.fpga) {
                 acq.acquire.engine.set_phase(&mut hw.fpga, p);
             }
-            phase_reply(&acq.acquire)
+            phase_reply(out, &acq.acquire);
         }
         SelfcalCmd::PhaseScan => {
             // the gate first: a refusal changes nothing (PHASE?, Self-cal, acq_setup, STOPPED)
@@ -225,7 +234,7 @@ pub(super) fn console_selfcal(
                 acq.acquire.engine.record(),
                 &mut hw.fpga,
             ) {
-                console::reply(why)
+                out.say(console::reply(why));
             } else {
                 scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
                 acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scanned)
@@ -233,16 +242,16 @@ pub(super) fn console_selfcal(
                 let (app, mut ports) = app_view!(acq, &mut hw.fpga);
                 let outcome = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
                 match outcome {
-                    acquire::Outcome::Started => phase_reply(&acq.acquire),
-                    acquire::Outcome::NoCal => console::reply::selfcal::phase_err(None),
+                    acquire::Outcome::Started => phase_reply(out, &acq.acquire),
+                    acquire::Outcome::NoCal => out.say(console::reply::selfcal::phase_err(None)),
                     acquire::Outcome::NotClean(id, rev) => {
-                        console::reply::selfcal::phase_err(Some((id, rev)))
+                        out.say(console::reply::selfcal::phase_err(Some((id, rev))));
                     }
                 }
             }
         }
         #[cfg(not(feature = "debug-deep"))]
-        _ => Action::None, // the deep tail (console/Cargo.toml debug-deep): never parsed in this build
+        _ => {} // the deep tail (console/Cargo.toml debug-deep): never parsed in this build
     }
 }
 
@@ -277,10 +286,10 @@ fn store_trim(
 /// or the check's settle + judge budget ran out, centrebudget = the check's centring budget ran out) or `PHASE none`
 /// before the first one.
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn phase_reply(ac: &acquire::Acquire) -> Action {
+pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
     use console::reply::selfcal::{Phase, PhaseTrace, phase};
     let Some((p, how)) = ac.engine.phase().state() else {
-        return phase(None);
+        return out.say(phase(None));
     };
     let how = match how {
         acquire::How::Scan => "scan",
@@ -314,19 +323,25 @@ pub(crate) fn phase_reply(ac: &acquire::Acquire) -> Action {
             centre_budget_out,
         }
     });
-    phase(Some(&Phase { phase: p, how, check: ac.engine.phase().check_result(), key, trace }))
+    out.say(phase(Some(&Phase {
+        phase: p,
+        how,
+        check: ac.engine.phase().check_result(),
+        key,
+        trace,
+    })));
 }
 
 /// `PLOG <page> n <records> from <first>: <phase>[g]:<neg a>/<neg b>@<ms> ...` (12 per page: <= 20 B each in LINE_CAP 336, oldest kept first; g =
 /// glitches; negative samples of 512 per lane).
 #[cfg_attr(target_os = "none", optimize(size))]
-pub(crate) fn phase_log_reply(ac: &acquire::Acquire, page: u8) -> Action {
+pub(crate) fn phase_log_reply(out: &mut Line, ac: &acquire::Acquire, page: u8) {
     let count = ac.engine.phase().log_count();
     let first = count.saturating_sub(acquire::PHASE_LOG_LEN as u32) + 12 * u32::from(page);
     let entries = (first..(first + 12).min(count)).filter_map(|n| ac.phase_log(n)).map(
         |(phase, glitch, a, b, ms)| console::reply::selfcal::PlogEntry { phase, glitch, a, b, ms },
     );
-    console::reply::selfcal::plog(page, count, first, entries)
+    out.say(console::reply::selfcal::plog(page, count, first, entries));
 }
 
 /// Console `SCAL? <1|2> <LO|HI|BW|AD|MI>`: one cell of one channel over the 16 ranges, from `running` (a Self-cal run's
@@ -334,13 +349,18 @@ pub(crate) fn phase_log_reply(ac: &acquire::Acquire, page: u8) -> Action {
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn selfcal_end_reply(
+    out: &mut Line,
     running: Option<&fpgamap::selfcal::Correction>,
     ac: &acquire::Acquire,
     ch: u8,
     end: u8,
-) -> Action {
+) {
     let corr = running.copied().unwrap_or_else(|| ac.correction());
-    console::reply::selfcal::end_codes(ch, end, &fpgamap::selfcal::end_codes(&corr, ch, end))
+    out.say(console::reply::selfcal::end_codes(
+        ch,
+        end,
+        &fpgamap::selfcal::end_codes(&corr, ch, end),
+    ));
 }
 
 /// Console `SCAL SET`: one cell of the correction in force set to `code` and applied by a restart
@@ -351,16 +371,17 @@ pub(crate) fn selfcal_end_reply(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))]
 pub(crate) fn selfcal_set_cell(
+    out: &mut Line,
     cell: fpgamap::selfcal::Cell,
     code: i16,
     acq: &mut AcqState,
     fpga: &mut impl fpgamap::Bus,
-) -> Action {
+) {
     let ac = &mut acq.acquire;
     use console::reply::selfcal::{SetOutcome, set};
     use fpgamap::selfcal::CellRefusal;
     let Some(master) = ac.master() else {
-        return set(SetOutcome::NoCal);
+        return out.say(set(SetOutcome::NoCal));
     };
     let in_force = ac.correction();
     let was = in_force.cell(cell.ch as usize % 2, cell.range as usize % 16, cell.end);
@@ -371,14 +392,23 @@ pub(crate) fn selfcal_set_cell(
                 let (app, mut ports) = app_view!(acq, &mut *fpga);
                 let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends too
             }
-            set(SetOutcome::Applied { ch: cell.ch, range: cell.range, end: cell.end, code, was })
+            out.say(set(SetOutcome::Applied {
+                ch: cell.ch,
+                range: cell.range,
+                end: cell.end,
+                code,
+                was,
+            }));
         }
-        Err(CellRefusal::NoSuchCell) => {
-            set(SetOutcome::NoSuchCell { min: fpgamap::fe::RANGE_MIN, max: fpgamap::fe::RANGE_MAX })
+        Err(CellRefusal::NoSuchCell) => out.say(set(SetOutcome::NoSuchCell {
+            min: fpgamap::fe::RANGE_MIN,
+            max: fpgamap::fe::RANGE_MAX,
+        })),
+        Err(CellRefusal::NoSpan) => {
+            out.say(set(SetOutcome::NoSpan { range: cell.range, end: cell.end }));
         }
-        Err(CellRefusal::NoSpan) => set(SetOutcome::NoSpan { range: cell.range, end: cell.end }),
         Err(CellRefusal::Code { limit }) => {
-            set(SetOutcome::Code { range: cell.range, end: cell.end, code, limit })
+            out.say(set(SetOutcome::Code { range: cell.range, end: cell.end, code, limit }));
         }
     }
 }
