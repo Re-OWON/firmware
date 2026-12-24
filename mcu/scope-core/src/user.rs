@@ -9,6 +9,7 @@ use crate::acq::{Slope, Sweep};
 use crate::decode_menu::{self, DecodeOptions, PackedOptions};
 use crate::fft::{MenuItem, MenuOptions, Source};
 use crate::focus::{MenuChoices, coerce_depth, fft_depth};
+use crate::hold::HoldMode;
 use crate::spans::LaneOwner;
 use crate::start::Setup;
 
@@ -341,35 +342,51 @@ pub fn put_choices(s: &mut Setup, m: &MenuChoices) {
 /// The Measure Source option index of the Math stream (menu options CH1, CH2, Math).
 pub const MEASURE_SOURCE_MATH: u8 = 2;
 
-/// The user's saved choices (see the module doc). `panel_bits`, `math_bits` and `run_bits` pack several runtime flags
-/// each into one byte: one more byte grows AcqState past its budget (fw pass/state.rs, alignment).
+/// The Measure > Auto > Show panel while Measure is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Panel {
+    /// The chosen types.
+    Chosen,
+    Stats,
+    All,
+}
+
+/// The user's choices (see the module doc). A record holds `values` and `measures`; the other
+/// fields are runtime only and start at the power-on state of `new`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UserSettings {
     /// Option index per `Setting`.
     values: [u8; SETTINGS],
     /// Chosen automatic measurement types (bit k = type k), at most `SHOWN_MAX`; one bit per `Kind`.
     measures: u16,
-    /// The Measure > Auto > Show panel while Measure is on: 0 = chosen types, 1 = Stats, 2 = All; runtime only.
-    panel_bits: u8,
-    /// The CH menu page 2 Math option (chan_math::MATH_OPTIONS, 0 = Off); runtime only (not saved).
-    math_bits: u8,
-    /// The CH menu page 2 Invert option, bit c = channel c On; runtime only (not saved).
-    /// Bit 2 = Measure Trend. bits HOLD_SHIFT.. = the HOR menu page 2 Hold option (hold::HOLD_OPTIONS index, 0 = Normal); runtime
-    /// only (not saved).
-    run_bits: u8,
-    /// Measure > Bode (frequency response): Start (bits 0..2, `bode::START_HZ` index), Stop (bits 3..5,
-    /// `bode::STOP_HZ`), Points (bits 6..7, `bode::POINTS`); runtime only (not saved).
-    bode: u8,
-    /// The On fail choice (`ON_FAIL_BIT`), runtime only (not saved).
-    image_bits: u8,
+    /// The Show panel, kept while Measure is off.
+    panel: Panel,
+    /// The Math option (`chan_math::MATH_OPTIONS` index, 0 = Off).
+    math: u8,
+    /// The Math LPF cutoff option (`chan_math::CUTOFF_OPTIONS` index).
+    math_cutoff: u8,
+    /// The Decode menu's event list is shown (`decode_table`).
+    decode_list: bool,
+    /// Invert per channel.
+    invert: [bool; 2],
+    /// Measure Trend On.
+    trend: bool,
+    /// The HOR "Segments" choice (0 = Off, n = 2^n segments, at most `SEG_CHOICE_MAX`);
+    /// `Setup::segments` takes it at a record start.
+    segments: u8,
+    /// The HOR Hold option.
+    hold: HoldMode,
+    /// HOR "On fail" while Hold = Mask: true = Stop, false = Count.
+    on_fail_stop: bool,
+    /// Bode Start, Stop, Points: option indices, below `bode::OPTION_COUNTS`.
+    bode: [u8; 3],
+    /// The Bode sweep runs.
+    bode_running: bool,
+    /// A data log runs (the Save > File page shows Stop instead of Start).
+    log_running: bool,
+    /// SYSTEM/TABLE.BIN differs or is missing (the System page shows Restore).
+    table_restore: bool,
 }
-
-/// Bits 0..=2 of `UserSettings::math_bits` = the Math option; bits 3..=5 = the LPF cutoff option.
-const MATH_MASK: u8 = 0x7;
-const CUTOFF_SHIFT: u32 = 3;
-const CUTOFF_MASK: u8 = 0x7 << CUTOFF_SHIFT;
-/// Bit 6 of `UserSettings::math_bits` = the Decode menu's event list is shown (List On, decode_table); runtime only.
-const LIST_BIT: u8 = 1 << 6;
 
 /// System settings `*RST` leaves as they are (SCPI-99 `*RST`: no communication / display
 /// preferences).
@@ -386,32 +403,10 @@ const KEPT_ON_RESET: [Setting; 6] = [
 pub const ACQ_HIRES: u8 = 2;
 /// Largest Low-pass option index = k of the FPGA 0x23 row's `acq_lp` field (0 = Off).
 pub const ACQ_LP_MAX: u8 = 4;
-/// The Show panel choice (0..=2) in `UserSettings::panel_bits`.
-const PANEL_MASK: u8 = 0x3;
-/// Bits 3..=5 of `UserSettings::panel_bits` = the HOR page 3 "Segments" choice (0 = Off, n = 2^n segments, at
-/// most `SEG_CHOICE_MAX`); runtime only (not in the saved record), `Setup::segments` takes it at a record start.
-const SEG_SHIFT: u32 = 3;
-const SEG_MASK: u8 = 0x7 << SEG_SHIFT;
 /// The largest "Segments" choice: 16 segments.
 pub const SEG_CHOICE_MAX: u8 = 4;
-/// The Trend switch's bit in `UserSettings::run_bits` (bits 0..1 = Invert per channel, 4..6 = Hold).
-const TREND_BIT: u8 = 1 << 2;
-/// The Bode sweep's run bit in `UserSettings::run_bits`.
-const BODE_RUN_BIT: u8 = 1 << 7;
-/// (shift, mask) of the Bode items Start, Stop, Points in `UserSettings::bode`.
-const BODE_FIELDS: [(u32, u8); 3] = [(0, 0x7), (3, 0x7), (6, 0x3)];
-/// Power-up Bode choices: Start 100 Hz, Stop 100 kHz, Points 100.
-const BODE_DEFAULT: u8 = 1 | 2 << 3 | 1 << 6;
-/// The Hold option's bits in `UserSettings::run_bits`.
-const HOLD_SHIFT: u32 = 4;
-const HOLD_MASK: u8 = 0x7 << HOLD_SHIFT; // 3 bits (Mask = 4)
-/// Bit 7 of `UserSettings::image_bits` = HOR page 2 "On fail" Stop (0 = Count); runtime only (the 16 measurement types
-/// own every bit of `measures`; the other flag bytes are full).
-const ON_FAIL_BIT: u8 = 1 << 7;
-/// Bit 3 = a data log runs (the Save > File page shows Stop instead of Start); runtime only.
-const LOG_BIT: u8 = 1 << 3;
-/// Bit 6 of `UserSettings::image_bits` = SYSTEM/TABLE.BIN differs or is missing (System page 2 shows Restore); runtime only.
-const TABLE_RESTORE_BIT: u8 = 1 << 6;
+/// Power-on Bode choices: Start 100 Hz, Stop 100 kHz, Points 100.
+const BODE_DEFAULT: [u8; 3] = [1, 2, 1];
 
 /// What `UserSettings::take_lane1` ended.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -443,11 +438,19 @@ impl UserSettings {
         UserSettings {
             values,
             measures: 0,
-            panel_bits: 0,
-            math_bits: 0,
-            run_bits: 0,
+            panel: Panel::Chosen,
+            math: 0,
+            math_cutoff: 0,
+            decode_list: false,
+            invert: [false; 2],
+            trend: false,
+            segments: 0,
+            hold: HoldMode::Normal,
+            on_fail_stop: false,
             bode: BODE_DEFAULT,
-            image_bits: 0,
+            bode_running: false,
+            log_running: false,
+            table_restore: false,
         }
     }
 
@@ -498,7 +501,7 @@ impl UserSettings {
     #[inline(never)] // three callers (size: one copy)
     fn normalize(&mut self) {
         if self.ets() {
-            self.run_bits &= !HOLD_MASK;
+            self.hold = HoldMode::Normal;
         }
         let math = self.math() != 0;
         coerce_length(&mut self.values, math);
@@ -530,8 +533,9 @@ impl UserSettings {
         for s in KEPT_ON_RESET {
             next.values[s as usize] = self.values[s as usize];
         }
-        next.run_bits |= self.run_bits & (LOG_BIT | BODE_RUN_BIT);
-        next.image_bits |= self.image_bits & TABLE_RESTORE_BIT;
+        next.log_running = self.log_running;
+        next.bode_running = self.bode_running;
+        next.table_restore = self.table_restore;
         *self = next;
     }
 
@@ -563,7 +567,7 @@ impl UserSettings {
     pub fn measures_shown(&self) -> u16 {
         if self.get(Setting::MeasureOn) == 0 {
             0
-        } else if self.panel_bits & PANEL_MASK == 2 {
+        } else if self.panel == Panel::All {
             (1u16 << SINGLE_KINDS) - 1
         } else {
             self.measures()
@@ -572,20 +576,18 @@ impl UserSettings {
 
     /// Show = Off / On / Stats / All as the menu item reads it (0..=3).
     pub fn show(&self) -> u8 {
-        if self.get(Setting::MeasureOn) == 0 {
-            0
-        } else {
-            1 + (self.panel_bits & PANEL_MASK).min(2)
-        }
+        if self.get(Setting::MeasureOn) == 0 { 0 } else { 1 + self.panel as u8 }
     }
 
     /// Set Show (0..=3; Off keeps the panel choice for the next On).
     pub fn set_show(&mut self, v: u8) {
-        let v = v.min(3);
         self.set(Setting::MeasureOn, u8::from(v != 0));
-        if v != 0 {
-            self.panel_bits = (self.panel_bits & !PANEL_MASK) | (v - 1);
-        }
+        self.panel = match v {
+            0 => self.panel,
+            1 => Panel::Chosen,
+            2 => Panel::Stats,
+            _ => Panel::All,
+        };
     }
 
     /// Replace the chosen measurement types (a Type list check, loaded or recalled settings): bits past
@@ -600,23 +602,22 @@ impl UserSettings {
 
     /// The Math option (chan_math::MATH_OPTIONS index, 0 = Off).
     pub fn math(&self) -> u8 {
-        self.math_bits & MATH_MASK
+        self.math
     }
 
     pub fn set_math(&mut self, v: u8) {
-        let v = if (v as usize) < crate::chan_math::MATH_OPTIONS.len() { v } else { 0 };
-        self.math_bits = (self.math_bits & !MATH_MASK) | v;
+        self.math = if (v as usize) < crate::chan_math::MATH_OPTIONS.len() { v } else { 0 };
         self.normalize();
     }
 
     /// The Math LPF cutoff option (chan_math::CUTOFF_OPTIONS index); runtime only (not saved); used while Math is an LPF.
     pub fn math_cutoff(&self) -> u8 {
-        (self.math_bits & CUTOFF_MASK) >> CUTOFF_SHIFT
+        self.math_cutoff
     }
 
     pub fn set_math_cutoff(&mut self, v: u8) {
-        let v = if (v as usize) < crate::chan_math::CUTOFF_OPTIONS.len() { v } else { 0 };
-        self.math_bits = (self.math_bits & !CUTOFF_MASK) | v << CUTOFF_SHIFT;
+        self.math_cutoff =
+            if (v as usize) < crate::chan_math::CUTOFF_OPTIONS.len() { v } else { 0 };
     }
 
     /// The Math choice as the shadow keeps it (`chan_math::pack`: option + cutoff; 0 = Off).
@@ -627,30 +628,29 @@ impl UserSettings {
     /// Measure > Decode page 2 List: the decode event list table is shown (the fw decodes the whole held record,
     /// decode_job::Key::listing). Runtime only (not saved).
     pub fn decode_list(&self) -> bool {
-        self.math_bits & LIST_BIT != 0
+        self.decode_list
     }
 
     pub fn set_decode_list(&mut self, on: bool) {
-        self.math_bits = if on { self.math_bits | LIST_BIT } else { self.math_bits & !LIST_BIT };
+        self.decode_list = on;
     }
 
     /// Channel `c`'s Invert option (0 = Off, 1 = On).
     pub fn invert(&self, c: usize) -> u8 {
-        (self.run_bits >> (c & 1)) & 1
+        u8::from(self.invert[c & 1])
     }
 
     pub fn set_invert(&mut self, c: usize, on: bool) {
-        let bit = 1 << (c & 1);
-        self.run_bits = if on { self.run_bits | bit } else { self.run_bits & !bit };
+        self.invert[c & 1] = on;
     }
 
     /// Measure > Auto > Trend On (the first chosen type's trend owns span lane 1); runtime only.
     pub fn trend(&self) -> bool {
-        self.run_bits & TREND_BIT != 0
+        self.trend
     }
 
     pub fn set_trend(&mut self, on: bool) {
-        self.run_bits = if on { self.run_bits | TREND_BIT } else { self.run_bits & !TREND_BIT };
+        self.trend = on;
     }
 
     /// `owner` takes span lane 1 and the choices that exclude it go off: the one place of this rule
@@ -688,11 +688,11 @@ impl UserSettings {
     /// The HOR page 3 "Segments" choice, 0 = Off, n = 2^n segments (0..=`SEG_CHOICE_MAX`); the effective count
     /// is `acq::seg_log2_of` (the menu shows the choice clamped to it). Runtime only.
     pub fn seg_choice(&self) -> u8 {
-        ((self.panel_bits & SEG_MASK) >> SEG_SHIFT).min(SEG_CHOICE_MAX)
+        self.segments
     }
 
     pub fn set_seg_choice(&mut self, n: u8) {
-        self.panel_bits = (self.panel_bits & !SEG_MASK) | (n.min(SEG_CHOICE_MAX) << SEG_SHIFT);
+        self.segments = n.min(SEG_CHOICE_MAX);
     }
 
     /// `set` would store `v` for `s` as it is (a refused 64K or Mode Serial becomes another value).
@@ -715,73 +715,62 @@ impl UserSettings {
 
     /// Bode item `item` (0 = Start, 1 = Stop, 2 = Points): its option index.
     pub fn bode(&self, item: usize) -> u8 {
-        let (shift, mask) = BODE_FIELDS[item.min(2)];
-        (self.bode >> shift) & mask
+        self.bode[item.min(2)]
     }
 
     /// Sets Bode item `item` to option `v` (clamped to the item's option count).
     pub fn set_bode(&mut self, item: usize, v: u8) {
         let i = item.min(2);
-        let (shift, mask) = BODE_FIELDS[i];
-        let v = v.min(crate::bode::OPTION_COUNTS[i] - 1);
-        self.bode = (self.bode & !(mask << shift)) | (v << shift);
+        self.bode[i] = v.min(crate::bode::OPTION_COUNTS[i] - 1);
     }
 
     /// The Bode sweep runs (the F4 item of Measure > Bode reads Stop); runtime only. The app ends it
     /// (app::bode): last point, Trend off.
     pub fn bode_running(&self) -> bool {
-        self.run_bits & BODE_RUN_BIT != 0
+        self.bode_running
     }
 
     pub fn set_bode_running(&mut self, on: bool) {
-        self.run_bits =
-            if on { self.run_bits | BODE_RUN_BIT } else { self.run_bits & !BODE_RUN_BIT };
+        self.bode_running = on;
     }
 
     /// A data log runs (the F4 item of Save > File with Type Log csv reads Stop); runtime only.
     pub fn log_running(&self) -> bool {
-        self.run_bits & LOG_BIT != 0
+        self.log_running
     }
 
     pub fn set_log_running(&mut self, on: bool) {
-        self.run_bits = if on { self.run_bits | LOG_BIT } else { self.run_bits & !LOG_BIT };
+        self.log_running = on;
     }
 
     /// SYSTEM/TABLE.BIN holds another calibration or is missing: System page 2 offers Restore; runtime only (the fw
     /// sets it at the boot and after a restore, `*RST` keeps it).
     pub fn table_restore(&self) -> bool {
-        self.image_bits & TABLE_RESTORE_BIT != 0
+        self.table_restore
     }
 
     pub fn set_table_restore(&mut self, on: bool) {
-        self.image_bits = if on {
-            self.image_bits | TABLE_RESTORE_BIT
-        } else {
-            self.image_bits & !TABLE_RESTORE_BIT
-        };
+        self.table_restore = on;
     }
 
     /// HOR page 2 "On fail" while Hold = Mask: false = Count, true = Stop.
     pub fn on_fail_stop(&self) -> bool {
-        self.image_bits & ON_FAIL_BIT != 0
+        self.on_fail_stop
     }
 
     pub fn set_on_fail_stop(&mut self, stop: bool) {
-        self.image_bits =
-            if stop { self.image_bits | ON_FAIL_BIT } else { self.image_bits & !ON_FAIL_BIT };
+        self.on_fail_stop = stop;
     }
 
     /// The Hold option (hold::HOLD_OPTIONS index, 0 = Normal).
     pub fn hold(&self) -> u8 {
-        (self.run_bits & HOLD_MASK) >> HOLD_SHIFT
+        self.hold as u8
     }
 
     pub fn set_hold(&mut self, v: u8) {
-        const { assert!(crate::hold::HOLD_OPTIONS.len() <= (HOLD_MASK >> HOLD_SHIFT) as usize + 1) };
-        let v = if (v as usize) < crate::hold::HOLD_OPTIONS.len() { v } else { 0 };
-        self.run_bits = (self.run_bits & !HOLD_MASK) | (v << HOLD_SHIFT);
+        self.hold = HoldMode::of(v);
         // A Hold mode sets Acquisition ETS to Sample (one Hold buffer)
-        if v != 0 && self.ets() {
+        if self.hold != HoldMode::Normal && self.ets() {
             self.values[Setting::Acquisition as usize] = 0;
         }
     }
