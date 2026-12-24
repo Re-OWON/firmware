@@ -43,7 +43,7 @@ pub fn menu_after(
     (m, u, last)
 }
 
-/// `menu_after` for the bar-dump and `--menus` scenes: the save-file kind and number (`file`) set first, no event.
+/// `menu_after` for the `--bar-dumps` and `--uic-dumps` scenes: the save-file kind and number (`file`) set first, no event.
 pub fn menu_open(keys: &[Key], file: Option<(u8, u8)>) -> (Menu, UserSettings) {
     let (m, u, _) = menu_after(keys, |u| {
         if let Some((kind, number)) = file {

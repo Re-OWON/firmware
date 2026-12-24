@@ -1,9 +1,19 @@
 //! `--gen`: the generator screen from console arguments and `GEN ...?` replies.
 use crate::raw_record;
 use crate::render;
-use crate::screens::write_png;
-use std::{fs, path::Path};
-use ui::{HEIGHT, WIDTH, code_rgb565};
+use crate::screens::{write_565, write_png};
+use std::path::Path;
+
+/// What the fw console makes of one input line (`console::Console`, the parser the unit runs), given to
+/// `then` (the action borrows the status callback, which the commands read here do not need).
+fn console_line<R>(line: &str, then: impl FnOnce(console::Action<'_>) -> R) -> R {
+    let mut c = console::Console::new();
+    let stat = |_: &mut console::Line| {};
+    for b in line.bytes() {
+        let _ = c.feed(b, &stat);
+    }
+    then(c.feed(b'\n', &stat))
+}
 
 /// `GEN=<args>` (comma separated, `OFF` = GEN OFF) as the console line `GEN <args with spaces>`:
 /// the fw console parser itself
@@ -12,19 +22,14 @@ use ui::{HEIGHT, WIDTH, code_rgb565};
 /// ranges and refusals) and its `console::args::gen_args` result (the one the fw console_gen uses).
 /// `Ok(None)` = `GEN OFF`.
 fn gen_of_args(args: &str) -> Result<Option<fpgamap::gen::Gen>, String> {
-    use console::{Action, Console, DeviceCmd};
-    let mut c = Console::new();
-    let stat = |_: &mut console::Line| {};
-    for b in format!("GEN {}", args.replace(',', " ")).bytes() {
-        let _ = c.feed(b, &stat);
-    }
-    match c.feed(b'\n', &stat) {
+    use console::{Action, DeviceCmd};
+    console_line(&format!("GEN {}", args.replace(',', " ")), |action| match action {
         Action::Device(DeviceCmd::Gen(g)) => Ok(g),
         _ => Err(format!(
             "GEN={args}: the console refuses it (GEN <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8|BITS<p>> \
                 <Hz> <mVpp> [<offset mV> [<ohm>|HZ]] [SYM=|DUTY=|RISE=|FALL=..] | OFF)"
         )),
-    }
+    })
 }
 
 /// Console `GEN` command as the GEN screen takes it (`GenUi::take`: the screen shows what the
@@ -61,9 +66,7 @@ fn genui_of_reply(reply: &str) -> Result<ui::gen_screen::GenUiState, String> {
     for (m, t) in mdig.iter_mut().zip(ms) {
         *m = u8::from_str_radix(t, 16).map_err(|_| bad("md"))?;
     }
-    // `Box::leak`: the GenUi holds a `&'static str` note (a host tool run, a few bytes)
-    let note: &'static str =
-        if note == "-" { "" } else { Box::leak(note.to_string().into_boxed_str()) };
+    let note = if note == "-" { "" } else { crate::leak(note) };
     Ok(ui::gen_screen::GenUiState {
         sel: num(sel, "sel")?,
         alt: num(alt, "alt")?,
@@ -81,7 +84,7 @@ fn genui_of_reply(reply: &str) -> Result<ui::gen_screen::GenUiState, String> {
 /// (`GEN MOD SWEEP stop 5000 time 2500 LOG` = `GEN MOD SWEEP 5000 2500 LOG`), parsed by the fw
 /// console parser itself.
 pub(crate) fn genmod_of_reply(reply: &str) -> Result<console::GenModCmd, String> {
-    use console::{Action, Console, DeviceCmd};
+    use console::{Action, DeviceCmd};
     let bad = |what: &str| format!("GENMOD reply {reply:?}: {what}");
     let text = raw_record::text_of_operand(reply).map_err(|e| format!("GENMOD reply: {e}"))?;
     let reply = text.as_str();
@@ -99,15 +102,10 @@ pub(crate) fn genmod_of_reply(reply: &str) -> Result<console::GenModCmd, String>
     let args = vals.join(" ");
     let line =
         if *mode == "OFF" { "GEN MOD OFF".to_string() } else { format!("GEN MOD {mode} {args}") };
-    let mut c = Console::new();
-    let stat = |_: &mut console::Line| {};
-    for b in line.bytes() {
-        let _ = c.feed(b, &stat);
-    }
-    match c.feed(b'\n', &stat) {
+    console_line(&line, |action| match action {
         Action::Device(DeviceCmd::GenMod(Some(cmd))) => Ok(cmd),
         _ => Err(bad(&format!("the console refuses {line:?}"))),
-    }
+    })
 }
 
 /// The console `NOTE?` reply (console reply/keys.rs note: `NOTE <tag|-> <text|->`) as the note slot
@@ -171,26 +169,12 @@ pub(crate) fn gen_render(prefix: &str, keys: &[String]) {
         }
     });
     write_png(&f, Path::new(&format!("{prefix}.png")), 1).unwrap();
-    let mut raw = Vec::with_capacity(WIDTH * HEIGHT * 2);
-    let mut keyed = 0;
     // The USB plug + battery are live power state no GEN read-back carries (USB
     // plug on external power = 107 px): 0 in the .565 like the key pixels
     let (p0, p1, q0, q1) = ui::main_screen::POWER_ICONS;
-    for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            let in_power = (p0..=p1).contains(&(x as i32)) && (q0..=q1).contains(&(y as i32));
-            let w = if in_power {
-                0
-            } else {
-                code_rgb565(f.get(x, y)).unwrap_or_else(|| {
-                    keyed += 1;
-                    0
-                })
-            };
-            raw.extend_from_slice(&w.to_le_bytes());
-        }
-    }
-    fs::write(format!("{prefix}.565"), raw).unwrap();
+    let in_power =
+        |x: usize, y: usize| (p0..=p1).contains(&(x as i32)) && (q0..=q1).contains(&(y as i32));
+    let (keyed, _) = write_565(prefix, &f, in_power);
     println!("GEN on={} keyed={} {:?}", s.on, keyed, s.gen());
 }
 
@@ -198,6 +182,8 @@ pub(crate) fn gen_render(prefix: &str, keys: &[String]) {
 mod tests {
     use super::*;
     use crate::scope_cmd::focus_of_reply;
+    use ui::code_rgb565;
+    use ui::{HEIGHT, WIDTH};
 
     #[test]
     fn genmod_reply_round_trips_and_draws() {

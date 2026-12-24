@@ -1,11 +1,11 @@
 //! `--scope`: the scope screen from `SETUP?` replies, raw records and `SET` operands.
 use crate::render;
 use crate::scope_reply::{AboutNote, ScopeState, Ui3, scope_state};
-use crate::screens::write_png;
+use crate::screens::{write_565, write_png};
 use fpgamap::focus::Focus;
-use std::{fs, path::Path};
+use std::path::Path;
+use ui::Image;
 use ui::main_screen::TEXT_SLOTS;
-use ui::{HEIGHT, Image, WIDTH, code_rgb565};
 
 /// The console `FOCUS?` reply (console reply/keys.rs focus; names of fw pass/keys.rs focus_query).
 pub(crate) fn focus_of_reply(reply: &str) -> Result<Focus, String> {
@@ -94,8 +94,8 @@ struct Panels {
 }
 
 /// `--scope`: the scope page of the `SETUP?` state through `ui::screen::draw` (the fw's draw_screen
-/// call; `ui::fixture::Fixture` holds the fw's power-up values for the rest). Mask file as
-/// documented at the option; prints `SCOPE keyed=<n> masked=<n> running=<bool>
+/// call; `ui::fixture::Fixture` holds the fw's power-up values for the rest). The `.565` file masks
+/// the boxes of `mask_boxes`; prints `SCOPE keyed=<n> masked=<n> running=<bool>
 /// held=<-|menu,list,seg,about,image,selfcal,note,confirm>` (held: the fw state this closed render
 /// does not draw).
 fn scope_render(
@@ -125,11 +125,6 @@ fn scope_render(
     write_png(&f, Path::new(&format!("{prefix}.png")), 1).unwrap();
     let boxes = mask_boxes(&state, &replay.menu);
     let (keyed, masked) = write_masked_565(prefix, &f, &boxes);
-    // The Segments readout is masked while the Segments choice is set (SEG_ROWS), else it is a held
-    // state of its own
-    if state.user.seg_choice() != 0 {
-        state.held.retain(|h| *h != "seg");
-    }
     let held = if state.held.is_empty() { "-".to_string() } else { state.held.join(",") };
     println!("SCOPE keyed={keyed} masked={masked} running={} held={held}", state.running);
     0
@@ -187,14 +182,13 @@ fn replay_menu(
         }
     }
     // the item-box note of any act (the Upgrade box "ERR", the Hold box "Normal", the Save box
-    // results, the Self-cal "Running") is `Menu::note_shown` of the fw;
-    // `Box::leak`: the menu holds `&'static str` (a host tool run, a few bytes)
+    // results, the Self-cal "Running") is `Menu::note_shown` of the fw
     let running = ui::selfcal_note::SelfCalNote::Running.tag();
     if d.item_note.as_ref().is_some_and(|(a, t)| *a == ui::menu::Act::SelfCal && t == running) {
         menu.set_selfcal_running();
         held.retain(|h| *h != "selfcal");
     } else if let Some((act, text)) = &d.item_note {
-        menu.set_note(*act, Box::leak(text.clone().into_boxed_str()));
+        menu.set_note(*act, crate::leak(text));
         held.retain(|h| *h != "selfcal");
     } else if held.contains(&"selfcal") {
         menu.set_selfcal_running();
@@ -340,8 +334,8 @@ fn mask_boxes(state: &ScopeState, menu: &ui::menu::Menu) -> Vec<Rect> {
     boxes
 }
 
-/// Writes `<prefix>.565` (little-endian RGB565 words, the colour key and every pixel in a masked
-/// box or the status text slot as 0); returns the counts of keyed and masked pixels.
+/// Writes `<prefix>.565` with the boxes and the status text slot masked (see `write_565`); returns
+/// the counts of keyed and masked pixels.
 fn write_masked_565(prefix: &str, f: &Image, boxes: &[Rect]) -> (u32, u32) {
     let in_slot = |x: usize, y: usize| {
         let (xi, yi) = (x as i32, y as i32);
@@ -351,26 +345,7 @@ fn write_masked_565(prefix: &str, f: &Image, boxes: &[Rect]) -> (u32, u32) {
                 .filter(|(n, _)| *n == "status")
                 .any(|(_, a)| (a.x0..=a.x1).contains(&xi) && (a.y0..=a.y1).contains(&yi))
     };
-    let mut raw = Vec::with_capacity(WIDTH * HEIGHT * 2);
-    let (mut keyed, mut masked) = (0, 0);
-    for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            let w = match code_rgb565(f.get(x, y)) {
-                None => {
-                    keyed += 1;
-                    0
-                }
-                Some(_) if in_slot(x, y) => {
-                    masked += 1;
-                    0
-                }
-                Some(w) => w,
-            };
-            raw.extend_from_slice(&w.to_le_bytes());
-        }
-    }
-    fs::write(format!("{prefix}.565"), raw).unwrap();
-    (keyed, masked)
+    write_565(prefix, f, in_slot)
 }
 
 #[cfg(test)]

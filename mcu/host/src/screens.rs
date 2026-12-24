@@ -4,7 +4,7 @@ use crate::render;
 use crate::uic_dumps;
 use fpgamap::focus::Focus;
 use std::{env, fs, io::BufReader, io::BufWriter, path::Path};
-use ui::{Code, HEIGHT, Image, WIDTH, code_rgb};
+use ui::{Code, HEIGHT, Image, WIDTH, code_rgb, code_rgb565};
 
 /// Where the saved `--fresh-check` reference pictures live: one `<name>.png` per screen, 8-bit
 /// indexed (palette index =
@@ -333,6 +333,36 @@ pub(crate) fn write_png(frame: &Image, path: &Path, scale: usize) -> std::io::Re
         }
     }
     png_rgb(path, (WIDTH * scale, HEIGHT * scale), &data)
+}
+
+/// Writes `<prefix>.565`: u16 LE RGB565 per pixel, the colour key (code 0) and every pixel for which
+/// `masked(x, y)` is true as 0. Returns the counts of key pixels and of masked pixels that are not
+/// key pixels.
+pub(crate) fn write_565(
+    prefix: &str,
+    img: &Image,
+    masked: impl Fn(usize, usize) -> bool,
+) -> (u32, u32) {
+    let mut raw = Vec::with_capacity(WIDTH * HEIGHT * 2);
+    let (mut keyed, mut masked_px) = (0, 0);
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let w = match code_rgb565(img.get(x, y)) {
+                None => {
+                    keyed += 1;
+                    0
+                }
+                Some(_) if masked(x, y) => {
+                    masked_px += 1;
+                    0
+                }
+                Some(w) => w,
+            };
+            raw.extend_from_slice(&w.to_le_bytes());
+        }
+    }
+    fs::write(format!("{prefix}.565"), raw).unwrap();
+    (keyed, masked_px)
 }
 
 /// `--hor-tag`: the scope screen with every acquisition tag (`ui::main_screen::acq_tag`, low-pass
