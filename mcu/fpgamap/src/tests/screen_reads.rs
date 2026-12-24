@@ -9,12 +9,23 @@ fn screen_points_resample_the_record() {
     for (n, points) in [(1000, 600), (600, 600), (300, 600), (8, 600), (1, 3)] {
         let mut b = ramp(-100);
         let mut got = Vec::new();
-        window::take(&mut b, &mut crate::readout::test_claim(crate::readout::Holder::Console));
-        assert!(window::ready(&mut b));
+        let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+        window::take(&mut b, &mut claim);
+        assert!(window::ready(&mut b, &claim));
         let win = window::Window { mode: window::Mode::Pass, win_start: 0, win_len: n as u16 };
-        window::screen_points_cut(&mut b, 1, false, &win, (0, n as u32), points, 0, 0, |c| {
-            got.push(c);
-        });
+        window::screen_points_cut(
+            &mut b,
+            1,
+            false,
+            &win,
+            window::Samples::whole(n as u32),
+            points,
+            0,
+            0,
+            |c| {
+                got.push(c);
+            },
+        );
         assert_eq!(pops(&b), n, "{n}");
         assert_eq!(got.len(), points, "{n}");
         for (k, c) in got.iter().enumerate() {
@@ -25,6 +36,7 @@ fn screen_points_resample_the_record() {
                 "{n} {k}"
             );
         }
+        window::release(&mut b, &mut claim);
         assert_eq!(b.ops().first(), Some(&('w', CMD_TAKE)));
         assert_eq!(b.ops().last(), Some(&('w', CMD_RELEASE)));
     }
@@ -36,7 +48,7 @@ fn screen_points_resample_the_record() {
         0,
         false,
         &window::Window { mode: window::Mode::Pass, win_start: 0, win_len: 4 },
-        (0, 4),
+        window::Samples::whole(4),
         600,
         0,
         0,
@@ -47,9 +59,10 @@ fn screen_points_resample_the_record() {
     assert_eq!((got[150], got[599]), (1, 3));
     // READY comes on the 10th poll; release without pops
     let mut f = fifo(9, 1, 1);
-    window::take(&mut f, &mut crate::readout::test_claim(crate::readout::Holder::Console));
-    assert_eq!((0..10).filter(|_| !window::ready(&mut f)).count(), 9);
-    window::release(&mut f);
+    let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+    window::take(&mut f, &mut claim);
+    assert_eq!((0..10).filter(|_| !window::ready(&mut f, &claim)).count(), 9);
+    window::release(&mut f, &mut claim);
     assert_eq!(f.ops().last(), Some(&('w', CMD_RELEASE)));
 }
 
@@ -69,8 +82,8 @@ fn screen_read(setup: &start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
     let mut f = step_fpga(&setup.acq());
     let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
     assert!(start::screen_take(&mut f, setup, &run, &mut claim));
-    assert!(window::ready(&mut f));
-    let part = start::screen_part(&mut f, setup, &run, &mut setup.place())
+    assert!(window::ready(&mut f, &claim));
+    let part = start::screen_part(&mut f, setup, &run, &mut setup.place(), &mut claim)
         .expect("the record has its trigger");
     let mut got = Vec::new();
     start::screen_readout(
@@ -82,7 +95,27 @@ fn screen_read(setup: &start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
         |n| assert_eq!(n, window::SCREEN_POINTS),
         |c| got.push(c),
     );
+    window::release(&mut f, &mut claim);
     (got, f)
+}
+
+/// The SCPI read-out (`ScreenWait`) releases its take once, after the last pop; an abort before
+/// READY releases it too, and an abort without a take writes nothing.
+#[test]
+fn screen_wait_releases_its_take_once() {
+    let (setup, run) = (setup_5ns(true), acquire::RecordView::RUNNING);
+    let readout = crate::readout::ReadOut::new();
+    let mut wait = crate::screen_wait::ScreenWait::new();
+    let mut f = step_fpga(&setup.acq());
+    wait.start(&mut f, Some(&setup), run, 0, 0, &readout);
+    let codes = wait.poll(&mut f, Some(&setup), run, 1).flatten().map(<[i8]>::len);
+    assert_eq!(codes, Some(window::SCREEN_POINTS));
+    assert_eq!((f.writes_to(CMD_RELEASE), f.ops().last()), (1, Some(&('w', CMD_RELEASE))));
+    wait.reply_done();
+    wait.start(&mut f, Some(&setup), run, 2, 0, &readout);
+    wait.abort(&mut f);
+    wait.abort(&mut f);
+    assert_eq!((f.writes_to(CMD_TAKE), f.writes_to(CMD_RELEASE)), (2, 2));
 }
 
 fn setup_5ns(ch2: bool) -> start::Setup {
@@ -175,21 +208,22 @@ fn screen_read_step_at_the_centre_everywhere() {
                 let display = window::Window::of(&a);
                 let at = window::Place::of(&a, false);
                 let mut f = step_fpga(&a);
+                let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
                 assert!(window::screen_take(
                     &mut f,
                     &window::take_window(&display),
                     at,
                     false,
-                    &mut crate::readout::test_claim(crate::readout::Holder::Console)
+                    &mut claim
                 ));
-                assert!(window::ready(&mut f));
+                assert!(window::ready(&mut f, &claim));
                 let mut codes = Vec::new();
                 window::screen_points_cut(
                     &mut f,
                     0,
                     at.single,
                     &display,
-                    (0, depth.samples()),
+                    window::Samples::whole(depth.samples()),
                     window::SCREEN_POINTS,
                     0,
                     0,

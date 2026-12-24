@@ -69,8 +69,8 @@ fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Pla
     window::take(&mut b, &mut claim);
     let part = (0..3)
         .find_map(|_| {
-            assert!(window::ready(&mut b));
-            fpgamap::take::placed_part(&mut b, acq, roll, &source, &mut at)
+            assert!(window::ready(&mut b, &claim));
+            fpgamap::take::placed_part(&mut b, acq, roll, &source, &mut at, &mut claim)
         })
         .expect("a placed window");
     (b, at, part)
@@ -193,8 +193,10 @@ fn single_record_in_either_lane() {
             let (_, mut b) = draw(&a, false, Take::held(vec![record], HELD), &odd, on);
             assert_eq!((b.reads_of(addr::RECORD_FIFO), b.window.words), (151, 151));
             // the same window once more, point by point
-            window::rewindow(&mut b);
-            assert!(window::ready(&mut b));
+            let readout = ReadOut::new();
+            let mut claim = readout.claim(Holder::Shadow).unwrap();
+            window::rewindow(&mut b, &mut claim);
+            assert!(window::ready(&mut b, &claim));
             let mut points = Vec::new();
             window::pop_points(&mut b, true, 301, |p| points.push(p));
             assert_eq!(points, (0..301).map(|k| [x[trigger - 101 + k]; 2]).collect::<Vec<_>>());
@@ -605,8 +607,8 @@ fn draw_math(
     window::take(&mut b, &mut claim);
     let part = (0..2)
         .find_map(|_| {
-            assert!(window::ready(&mut b));
-            fpgamap::take::placed_part(&mut b, a, false, &taken, &mut at)
+            assert!(window::ready(&mut b, &claim));
+            fpgamap::take::placed_part(&mut b, a, false, &taken, &mut at, &mut claim)
         })
         .expect("a placed window");
     let (mut out, mut lane2) = ([[OLD; SPAN_COLS]; 2], [OLD; SPAN_COLS]);
@@ -1045,8 +1047,8 @@ fn screen_readout_uses_only_samples_of_the_record() {
                 let (mut bus, at, part) =
                     taken(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win);
                 let (skip, tail) = match part {
-                    Partial::Cut { lo, hi, .. } => {
-                        b.win.screen_cut((lo, hi), window::SCREEN_POINTS)
+                    Partial::Cut { samples, .. } => {
+                        b.win.screen_cut(samples, window::SCREEN_POINTS)
                     }
                     _ => (0, 0),
                 };
@@ -1261,7 +1263,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                     "ratio {ratio}, record {before} before / {after} after the trigger, crossing {eighth}/8"
                 );
                 let (mut b, at, part) = taken(&a, false, Take::held(vec![record], HELD), &win);
-                let (lo, hi) = part.samples(&a);
+                let window::Samples { lo, hi } = part.samples(&a);
                 assert_eq!(
                     (lo as i32, hi as i32),
                     (t - before, t + after),

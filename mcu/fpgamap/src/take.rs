@@ -28,6 +28,7 @@ pub fn placed_part<B: Bus>(
     roll: bool,
     win: &Window,
     at: &mut Place,
+    claim: &mut crate::readout::Claim<'_>,
 ) -> Option<Partial> {
     let part = read_part(bus, acq, roll);
     let place = Place::of(acq, roll || part.untriggered());
@@ -36,7 +37,7 @@ pub fn placed_part<B: Bus>(
     }
     *at = place;
     crate::window::write(bus, win, place);
-    crate::window::rewindow(bus);
+    crate::window::rewindow(bus, claim);
     None
 }
 
@@ -53,12 +54,12 @@ pub fn write_step<B: Bus>(
         Step::Take { window, rewindow, .. } => {
             crate::window::write(bus, &window, at);
             if rewindow {
-                crate::window::rewindow(bus);
+                crate::window::rewindow(bus, claim);
             } else {
                 crate::window::take(bus, claim);
             }
         }
-        Step::Release => crate::window::release(bus),
+        Step::Release => crate::window::release(bus, claim),
         Step::WaitReady
         | Step::Pop { .. }
         | Step::Replay { .. }

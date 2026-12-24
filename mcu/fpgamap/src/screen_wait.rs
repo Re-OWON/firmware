@@ -81,10 +81,11 @@ impl<'r> ScreenWait<'r> {
             return Some(None);
         };
         let same = same_record(&s, gen, setup, rec.gen);
-        if same && crate::window::ready(bus) {
-            let part = screen_part(bus, &s, &rec, &mut self.at)?;
+        // a taken record comes with its claim (`start`)
+        let claim = self.claim.as_mut().filter(|_| same);
+        if let Some(claim) = claim.filter(|c| crate::window::ready(bus, c)) {
+            let part = screen_part(bus, &s, &rec, &mut self.at, claim)?;
             self.taken = None;
-            let claim = self.claim.as_mut()?;
             let count = pop_codes(bus, &s, &rec, part, ch, claim);
             return Some(Some(claim.view(count)));
         }
@@ -99,10 +100,9 @@ impl<'r> ScreenWait<'r> {
     /// the acquisition
     /// changed).
     pub fn abort<B: Bus>(&mut self, bus: &mut B) {
-        if self.taken.take().is_some() {
-            crate::window::release(bus);
+        if let (Some(_), Some(mut claim)) = (self.taken.take(), self.claim.take()) {
+            crate::window::release(bus, &mut claim);
         }
-        self.claim = None;
     }
 
     /// The reply of a Ready poll is written (or dropped with its message): the Screen claim and
@@ -143,5 +143,6 @@ fn pop_codes<B: Bus>(
             count += 1;
         },
     );
+    crate::window::release(bus, claim);
     count
 }

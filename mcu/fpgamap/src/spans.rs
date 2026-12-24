@@ -429,7 +429,7 @@ fn read_source<B: crate::Bus>(
     bus: &mut B,
     single: bool,
     win: &crate::window::Window,
-    record: (u32, u32),
+    record: crate::window::Samples,
     count: u16,
     buf: &mut [[i8; trig_align::SRC_MAX]; 2],
 ) {
@@ -1371,11 +1371,10 @@ mod lane2_tests {
         let (acq, win, math, count, lead) = interp_math(Op::Lpf1, 20);
         assert!(lead >= 8, "lead {lead}");
         let start = crate::window::take_window(&win).win_start - i32::from(lead);
-        let part = Partial::Cut {
-            lo: start + i32::from(lead) / 2,
-            hi: acq.depth.samples() as i32,
-            triggered: true,
-        };
+        let depth = acq.depth.samples();
+        let samples =
+            crate::window::Samples::within(start + i32::from(lead) / 2, depth as i32, depth);
+        let part = Partial::Cut { samples, triggered: true };
         let mut bus = fifo(false, |_, _| 40);
         let y = ChanY::default();
         let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
@@ -1897,8 +1896,9 @@ mod lane2_tests {
                 regs::status::STOPPED | regs::status::DONE_ANY,
             ));
             window::write(&mut b, read, Place::of(acq, false));
-            window::take(&mut b, &mut crate::readout::test_claim(crate::readout::Holder::Shadow));
-            assert!(window::ready(&mut b));
+            let mut claim = crate::readout::test_claim(crate::readout::Holder::Shadow);
+            window::take(&mut b, &mut claim);
+            assert!(window::ready(&mut b, &claim));
             b
         };
         let pp = |l: &[Span; SPAN_COLS]| {
@@ -1990,7 +1990,7 @@ mod lane2_tests {
                     &mut rb,
                     false,
                     &rw,
-                    (0, acq.depth.samples()),
+                    window::Samples::whole(acq.depth.samples()),
                     src.win_len,
                     |[c, _]| cs.push(c),
                 );

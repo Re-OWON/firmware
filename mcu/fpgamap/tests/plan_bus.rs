@@ -9,7 +9,7 @@ use fpgamap::start::Setup;
 use fpgamap::take::{
     Config, DecodeTake, FftSize, FftSource, FftTake, Lane, Partial, Plan, Step, write_step,
 };
-use fpgamap::window::{Mode, Place, Window};
+use fpgamap::window::{Mode, Place, Samples, Window};
 
 /// The channels a pop step takes from each FIFO word: bit 0 = CH1, bit 1 = CH2.
 fn channels(lanes: [Option<Lane>; 2]) -> u8 {
@@ -76,7 +76,8 @@ impl Traffic {
         for depth in [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64] {
             let acq = Setup { depth, ..Setup::default() }.acq();
             let n = acq.depth.samples();
-            let cut = |lo, hi| Partial::Cut { lo, hi, triggered: true };
+            let cut =
+                |lo, hi| Partial::Cut { samples: Samples::within(lo, hi, n), triggered: true };
             let parts =
                 [Partial::Whole, cut(0, n as i32 - 1), cut(100, n as i32), cut(0, 3000), cut(0, 0)];
             for ch_on in [[true, true], [true, false], [false, true], [false, false]] {

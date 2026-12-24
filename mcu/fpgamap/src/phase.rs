@@ -200,7 +200,7 @@ pub fn measure<B: Bus>(
     crate::window::take(bus, claim);
     let mut ready = false;
     for _ in 0..polls {
-        if crate::window::ready(bus) {
+        if crate::window::ready(bus, claim) {
             ready = true;
             break;
         }
@@ -218,7 +218,7 @@ pub fn measure<B: Bus>(
             }
         }
     }
-    crate::window::release(bus);
+    crate::window::release(bus, claim);
     ready.then_some(rec)
 }
 

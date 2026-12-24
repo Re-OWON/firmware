@@ -369,13 +369,13 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             let part = Window { mode: Mode::Pass, win_start: t - 100, win_len: 32 };
             v.extend(rows(&s, &part));
             let mut rw = Rec::default();
-            crate::window::rewindow(&mut rw);
+            crate::window::rewindow(&mut rw, &mut test_claim(Scan));
             v.extend(lines(&rw));
             v.push("D 200".into());
             v.push(format!("R {:02x}", crate::regs::addr::STATUS));
             v.extend((0..words(&s, &part)).map(|_| format!("R {RECORD_FIFO:02x}")));
             let mut rl = Rec::default();
-            crate::window::release(&mut rl);
+            crate::window::release(&mut rl, &mut test_claim(Scan));
             v.extend(rl.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
             assert_eq!(
                 v.iter().filter(|l| l.starts_with("W 5b ")).count(),
@@ -604,7 +604,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // release)
     let mut se = ops(&base, &[disp(&base)]);
     se.extend(calls(&mut |b| {
-        crate::window::ready(b);
+        crate::window::ready(b, &test_claim(Scan));
         poll(b);
         poll(b);
         b.pop(crate::regs::RECORD_FIFO);
@@ -629,14 +629,14 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let mut cf = ops(&normal, &[]);
     cf.push("D 2000".into());
     cf.extend(calls(&mut |b| {
-        crate::window::ready(b);
+        crate::window::ready(b, &test_claim(Scan));
         window::write(b, &disp(&normal), normal.place());
         crate::window::take(b, &mut test_claim(Scan));
         crate::start::force(b);
     }));
     cf.push("D 2000".into());
     cf.extend(calls(&mut |b| {
-        crate::window::ready(b);
+        crate::window::ready(b, &test_claim(Scan));
     }));
     cf.push(format!("P {}", words(&normal, &disp(&normal))));
     // row_ref_ptr: refwave::upload of slot 3 (span_ptr lane 6, 300 words: the port wraps to lane 3,
@@ -710,7 +710,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     ts.push("D 2000".into());
     ts.extend(calls(&mut |b| {
         assert!(
-            crate::start::screen_part(b, &cut, &held, &mut cut.place()).is_some(),
+            crate::start::screen_part(b, &cut, &held, &mut cut.place(), &mut test_claim(Scan))
+                .is_some(),
             "stopped after its trigger"
         );
     }));
@@ -721,15 +722,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     }));
     ts.push("D 100000".into());
     ts.extend(calls(&mut |b| {
-        assert!(
-            crate::start::screen_part(
-                b,
-                &cut,
-                &crate::acquire::RecordView::RUNNING,
-                &mut cut.place()
-            )
-            .is_some()
-        );
+        let (run, claim) = (crate::acquire::RecordView::RUNNING, &mut test_claim(Scan));
+        assert!(crate::start::screen_part(b, &cut, &run, &mut cut.place(), claim).is_some());
     }));
     ts.push(format!("P {}", words(&cut, &disp(&cut))));
     let cut_reads: Vec<&String> = ts.iter().filter(|l| l.starts_with("R ")).collect();
@@ -984,7 +978,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                     + (3 * bits as u64 * u64::from(t_bit) * 8).div_ceil(1000)
             ));
             v.extend(calls(&mut |b| {
-                crate::window::ready(b);
+                crate::window::ready(b, &test_claim(Scan));
                 crate::window::take(b, &mut test_claim(Scan));
                 crate::start::force(b);
             }));
@@ -992,7 +986,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             // (scales with the time base) for the elements still on their way to the store
             v.push(format!("D {}", us(f64::from(a.depth.samples() as i32 - d.trig_sample + 64))));
             v.extend(calls(&mut |b| {
-                crate::window::ready(b);
+                crate::window::ready(b, &test_claim(Scan));
             }));
             v.push(format!("P {}", words(&s, &whole)));
         }

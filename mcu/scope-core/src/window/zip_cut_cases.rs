@@ -11,7 +11,7 @@ pub struct Case {
     pub win: Window,
     pub take_len: u16,
     pub take_short: u16,
-    /// the written record samples [lo, hi) (`cut_samples`)
+    /// the written record samples [lo, hi) (`written_until`)
     pub written: (i64, i64),
 }
 

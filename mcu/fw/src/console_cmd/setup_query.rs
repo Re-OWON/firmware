@@ -79,10 +79,7 @@ pub(super) fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     out.say(reply::setup(
         u,
         // the shown record's split is the MCU's, never the user's: compared without it
-        acq.app.acq_setup().is_some_and(|a| {
-            fpgamap::start::Setup { rec_split: fpgamap::start::RecSplit::NONE, ..a }
-                == *acq.app.user()
-        }),
+        acq.app.acq_setup().is_some_and(|a| a.without_rec_split() == *acq.app.user()),
         &more,
     ));
 }

@@ -97,10 +97,11 @@ fn whole_run(tb: u8, single: bool, words: u32) {
     // the FPGA host take in run mode: CMD_TAKE gets READY only once a record finishes after it
     let mut f = RegFile::with(Take::running());
     let (mut steps, mut polls, mut reads) = (0, 0, 0);
+    let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
     while p.current() != Step::Done && steps < 10_000 {
         match p.current() {
             Step::WaitReady => {
-                if !window::ready(&mut f) {
+                if !window::ready(&mut f, &claim) {
                     polls += 1;
                     assert!(
                         polls < 1000,
@@ -112,20 +113,10 @@ fn whole_run(tb: u8, single: bool, words: u32) {
             }
             Step::Pop { count, .. } => window::pop_points(&mut f, s.place().single, count, |_| ()),
             st @ Step::Take { .. } => {
-                take::write_step(
-                    st,
-                    &mut f,
-                    s.place(),
-                    &mut crate::readout::test_claim(crate::readout::Holder::Console),
-                );
+                take::write_step(st, &mut f, s.place(), &mut claim);
                 reads += 1;
             }
-            st => take::write_step(
-                st,
-                &mut f,
-                s.place(),
-                &mut crate::readout::test_claim(crate::readout::Holder::Console),
-            ),
+            st => take::write_step(st, &mut f, s.place(), &mut claim),
         }
         if steps == 0 {
             // the one Force: its record finishes while the first take waits
@@ -178,16 +169,12 @@ fn normal_wait_without_trigger_is_waiting() {
     let mut p = Plan::new(cfg).unwrap();
     let mut f = RegFile::with(Take::running());
     assert!(!p.ready_timeout_waits(Sweep::Normal), "Take step");
-    take::write_step(
-        p.current(),
-        &mut f,
-        s.place(),
-        &mut crate::readout::test_claim(crate::readout::Holder::Console),
-    );
+    let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+    take::write_step(p.current(), &mut f, s.place(), &mut claim);
     p.done();
     assert_eq!(p.current(), Step::WaitReady);
     for _ in 0..100 {
-        assert!(!window::ready(&mut f));
+        assert!(!window::ready(&mut f, &claim));
     }
     assert_eq!(
         [Sweep::Normal, Sweep::Auto, Sweep::Single].map(|w| p.ready_timeout_waits(w)),

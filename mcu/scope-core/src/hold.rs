@@ -787,7 +787,7 @@ pub fn setup_key(s: &crate::start::Setup) -> u32 {
         }
     }
     let mut h = Fnv(0x811C_9DC5);
-    crate::start::Setup { rec_split: crate::start::RecSplit::NONE, ..*s }.hash(&mut h);
+    s.without_rec_split().hash(&mut h);
     h.0
 }
 
