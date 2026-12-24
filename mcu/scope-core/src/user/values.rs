@@ -43,7 +43,7 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
     let coupling = |s| crate::fe::Coupling::from_setting(get(s)).unwrap_or(crate::fe::Coupling::Dc);
     crate::focus::MenuChoices {
         on: [get(S::Ch1Switch) == SWITCH_ON, get(S::Ch2Switch) == SWITCH_ON],
-        coupling: [coupling(S::Ch1Coupling), coupling(S::Ch2Coupling)], // DC, AC, Ground (`Coupling::from_setting`)
+        coupling: [coupling(S::Ch1Coupling), coupling(S::Ch2Coupling)], // Coupling::from_setting
         bw_limit: [
             get(S::Ch1Bandwidth) == BANDWIDTH_20MHZ,
             get(S::Ch2Bandwidth) == BANDWIDTH_20MHZ,

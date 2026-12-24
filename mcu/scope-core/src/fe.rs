@@ -478,8 +478,10 @@ impl Fe {
         let mut r = ClampRows::default();
         for g in 0..2 {
             let ofs = sign_extend(u32::from(self.adc_ofs[g]), 8);
-            let (hi, lo) =
-                (sign_extend(u32::from(self.clamp_hi[g]), 9), sign_extend(u32::from(self.clamp_lo[g]), 9));
+            let (hi, lo) = (
+                sign_extend(u32::from(self.clamp_hi[g]), 9),
+                sign_extend(u32::from(self.clamp_lo[g]), 9),
+            );
             r.over_thr[g] = ((hi.min(127) - ofs) as u16) & 0x3FF;
             r.under_thr[g] = ((lo.max(-128) - ofs) as u16) & 0x3FF;
             r.clamp_vals[g] =
@@ -955,8 +957,10 @@ mod invert_tests {
     fn sample(fe: &Fe, g: usize, pad: i32) -> i32 {
         let k5 = fe.clamp_rows();
         let ofs = sign_extend(u32::from(fe.adc_ofs[g]) & 0xFF, 8);
-        let (over, under) =
-            (sign_extend(u32::from(k5.over_thr[g]), 10), sign_extend(u32::from(k5.under_thr[g]), 10));
+        let (over, under) = (
+            sign_extend(u32::from(k5.over_thr[g]), 10),
+            sign_extend(u32::from(k5.under_thr[g]), 10),
+        );
         let clamped = if pad > over {
             i32::from((k5.clamp_vals[g] >> 8) as u8 as i8)
         } else if pad < under {
