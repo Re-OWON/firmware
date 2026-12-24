@@ -13,7 +13,8 @@ below runs from the directory that holds `fpga/`, `mcu/` and `toolchain/`; paths
 | `fpga/build/` | outputs (emitted Verilog, testbench and flow results); gitignored, written by the commands below |
 | `fpga/tools/` | `name_tuple_signals.py`: helper that adds `name=` to Amaranth Signals created in tuple assignments (`emit.py` refuses a net without a functional name: `$signal`, `$signature__...`) |
 
-Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`). The design rules and block list are in
+Specs live in `docs/` (overview: `docs/README.md`; terms: `docs/GLOSSARY.md`; facts taken from the original
+device: [docs/PROVENANCE.md](../docs/PROVENANCE.md)). The design rules and block list are in
 `docs/30-amaranth-fpga`, the shared interfaces in `docs/31`, the host register map in `docs/46` (`docs/NN` = `docs/NN-*.md`).
 
 ## Quick start

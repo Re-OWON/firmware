@@ -2,9 +2,7 @@
 
 How the GD32F303's internal flash is laid out with our own bootloader (`mcu/boot`), what the bootloader does with an update
 package, and how a unit gets back when the app does not start. The app base is set in one place, the FLASH line of
-`mcu/fw/memory.x`. The layout and behaviour of the stock bootloader follow as history.
-Sources: own source; for the history part the disassembly of the stock bootloader and app. Tags: **C** confirmed,
-**L** likely, **G** guess.
+`mcu/fw/memory.x`. Which facts come from studying the original device: [PROVENANCE.md](PROVENANCE.md).
 
 ## Flash layout (own bootloader)
 
@@ -13,7 +11,7 @@ Sources: own source; for the history part the disassembly of the stock bootloade
 | 0x08000000-0x08005FFF | 24 KB | own bootloader (`mcu/boot`, variant R = with USB rescue); link limit 22 KB, one page of reserve; never written by an update |
 | 0x08006000-0x0807CFEF | 487,408 B | app, linked at 0x08006000 |
 | 0x0807CFF0-0x0807CFFF | 16 B | app record, written by the bootloader or the SWD flash script: magic `ReOW`, image length, CRC-32, reserved |
-| 0x0807D000-0x0807D7FF | 2 KB | status page: words 0 to 3 keep the stock layout and are never written again; words 4 to 511 are the arm / disarm log (below) |
+| 0x0807D000-0x0807D7FF | 2 KB | status page: words 0 to 3 keep the layout of the original firmware and are never written again; words 4 to 511 are the arm / disarm log (below) |
 | 0x0807D800-0x0807FFFF | 10 KB | identity + calibration master: never erased or written |
 
 RAM: the bootloader stays below 0x2000FF00, so the app's fault record (0x2000FF00-0x2000FFEF) survives a reset.
@@ -55,7 +53,7 @@ by the app; `toolchain/package/package.py` writes it. Header (0x3C bytes), app i
 | 0x38 | 4 | CRC-32 of the bytes 0x00..0x37 |
 
 All CRCs are the zlib one. Magic and version stay in place in every later version. The bootloader refuses, before any
-erase and each with its own reason: another magic (also the container of the stock packages), a newer version, a damaged
+erase and each with its own reason: another magic (also the original update file), a newer version, a damaged
 header, another load address than the app base, an app length that does not fit, a file that is too short or too long, a
 wrong app CRC, a stack pointer or reset vector outside the RAM or the app. It never reads the FPGA part.
 
@@ -86,38 +84,21 @@ registers and pulls PB14 low for about 4 us 385 ms after the start, which corrup
 falls back to slot B. Then the start continues as usual (`boot_start`). Not held: the stub continues at once and
 writes nothing. Not tested behind our bootloader.
 
-## History: the stock bootloader
+## The original bootloader
 
-The unit ran the stock bootloader, later with a small patch (stubs in the erased gap at 0x08008800: power hold at reset, no
-watchdog under a debugger), until the own bootloader replaced it. The stock bootloader enumerates no USB device: its USB
-code is linked in but never reached.
+What our installer and restorer (`mcu/boot/src/install.rs`, `restore.rs`) rely on. The bounds of its pages are constants
+in `mcu/boot/src/layout.rs`; its update file is described in `mcu/boot/src/stock_package.rs`.
 
-### Flash layout, stock (C)
-
-| Range | Size | Content |
-|---|---|---|
-| 0x08000000–0x08007FFF | 32 KB | bootloader code + data (never written by a `.upp`) |
-| 0x08008004–0x0800C7FF | **18,428 B** | erased, unused (inside the bootloader region) |
-| 0x0800C800–0x0807CFFF | **460,800 B** (0x70800) | app region: the bootloader erases exactly this range and writes the app from 0x0800C800 (hard-coded; no size check) |
-| of which the stock app | 458,684 B (0x6FFBC) | ends at 0x0807C7BC |
-| 0x0807C7BC–0x0807CFFF | **2,116 B** | free after the stock app (a 0x70040-byte app flashed and ran) |
-| 0x0807D000–0x0807D7FF | 2 KB | status page: app record (CRC, reset request, upgrade armed) + bootloader parameter block (same first 16 B) |
-| 0x0807D800–0x0807FFFF | 10 KB | identity + calibration master |
-| SRAM | 64 KB | almost fully used by the app (BSS 0xF5B4 + data 0x834) |
-
-### Brick analysis, stock app and bootloader (C unless noted)
-
-- The bootloader always survives a `.upp` (never written) and verifies the package CRC **before** erasing anything.
-- It has **no USB of its own**; it only reads `1:/Scope.upp` when the armed flag is set; it deletes the file after
-  flashing and clears the flag *before* flashing.
-- The app brings up USB only **after** waiting for FPGA reg 0x49 == 1, which has **no timeout**, and USB defaults to
-  HID mode (MSC only if the user selected it).
-- Therefore: an app that crashes before USB, or a golden FPGA image that never sets 0x49, leaves no way to
-  deliver a file → SWD/BOOT0 (teardown).
+- Its application starts above ours, at a fixed address. The pages between its code and that address are erased.
+- It installs `1:/Scope.upp` only when the update flag of the status page is set. It clears the flag before it looks at
+  the file, checks the file's CRC before it erases anything, never writes its own pages, and deletes the file afterwards.
+- It does not check the length of the application. A longer one would reach the status page, so our code checks it.
+- It brings up no USB device: a unit whose application fails before USB needs SWD.
+- The status page and the calibration master lie at the same addresses for both bootloaders.
 
 ## Status page: the update flag as a log
 
-Arming and disarming program one erased flash word each, so no erase can be cut and words 0 to 3 (stock CRC, flag, gate
+Arming and disarming program one erased flash word each, so no erase can be cut and words 0 to 3 (CRC, flag, gate
 field) stay as they are. Words 4 to 511 hold 254 pairs {arm word, disarm word}, marks 0xA5A5A5A5 and 0x5A5A5A5A:
 
 - arm programs the arm word of the pair after the last used pair; disarm programs the disarm word of the last pair;

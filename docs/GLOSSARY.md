@@ -4,8 +4,8 @@ Project terms and abbreviations used in this tree, alphabetical. Format: **term*
 specified). Paths are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`).
 
 **.upp** - an update file on the user drive. `REOWON.UPP` = own format (header, app image, optional FPGA image), installed by
-the own bootloader and built by the package script of the toolchain. `Scope.upp` = the stock container, read by the stock
-bootloader only (docs/17, mcu/README.md).
+the own bootloader and built by the package script of the toolchain. `Scope.upp` = the original update file, installed by the
+original bootloader only (docs/17).
 
 **0x53C2 image / interface v2** - the previous block-native register map (image ID 0x53C2); the unit runs it until
 the first interface-v3 flash; frozen as the v2 reference.
@@ -29,7 +29,7 @@ frame buffer; a band whose content changed is dirty and only dirty bands are upl
 
 **BASELINE** - the table of unit check rows B1.. (function, check script, expected value) re-run at stage exits.
 
-**BL-PATCH** - the patched stock bootloader the unit had before the own bootloader (`mcu/boot`): power hold (PA1) first,
+**BL-PATCH** - the patched original bootloader the unit had before the own bootloader (`mcu/boot`): power hold (PA1) first,
 no watchdog while a debugger is attached. Its reset stub is reused by the own bootloader (docs/17).
 
 **block** - one functional unit of the FPGA design: one Amaranth module in `fpga/hds307s/`, one document in `docs/`,
@@ -67,8 +67,8 @@ detect; every block verification runs at least one and fails if a damage is not 
 **deep memory** - one record over the whole 64K x 8 sample store (32K per channel dual, 64K single channel) instead of
 two rings in turn (docs/47 section 2).
 
-**DMM** - the scope's multimeter function; a separate DMM chip on a UART, switched by FPGA lines (the stock DMM reference,
-`mcu/dmm`).
+**DMM** - the scope's multimeter function; a separate DMM chip on a UART, switched by FPGA lines
+(`mcu/dmm`).
 
 **DRC** - design rule check of a placed and routed image.
 
@@ -88,7 +88,7 @@ are element indices, not clock cycles (docs/31 §1).
 docs/41).
 
 **EXMC mode A** - the GD32 EXMC access mode of our firmware for the FPGA bus: the address leads NOE, NOE is high between two
-reads; the stock firmware uses mode 1, where NOE falls with the address (docs/41 §2).
+reads (docs/41 §2).
 
 **ext/** - `toolchain/ext/`, the directory of the authors' toolchain that git does not track: chip data made from the
 vendor tool, snapshots of the nextpnr fork (`nextpnr-eg4/snap/`: binary and chip database), results of TD oracles
@@ -133,8 +133,8 @@ MCU.
 **hold canary** - unit-test image paths with stepped data delay on sibling clock spines that measure the real hold
 margin on silicon.
 
-**HYPOTHESIS** - marker for a meaning or behaviour that is not proven (by the stock firmware, a stock simulation or a
-unit measurement); it stays marked until a test proves or refutes it.
+**HYPOTHESIS** - marker for a meaning or behaviour that is not proven (by the original firmware, a simulation of the original
+FPGA design or a unit measurement); it stays marked until a test proves or refutes it.
 
 **image ID** - the value register 0xBE reads (interface v3: 0x53C4); the firmware enables scope features only on the ID
 it was built for (docs/46 §1).
@@ -204,9 +204,6 @@ to recover a unit (`mcu/console`).
 **ROLL / scan** - acquisition mode for slow time bases: the record fills continuously and is shown while it fills
 (docs/47 section 4).
 
-**RTL-IF** - provenance class: taken from the interface of the recovered stock RTL; that RTL is not published, so such
-rows cannot be compared with its source here, and they are HYPOTHESIS (docs/30-amaranth-fpga §3).
-
 **s7pkg** - the packaging script of the build tools (`toolchain/package/s7pkg.sh`, not in this tree): routed run to the one
 FPGA image, after the gates stamp, DRC, PLL placement, hold check (P14M2) and pad drive.
 
@@ -247,11 +244,12 @@ settings), SPI1 = the FPGA configuration flash (the one image at offset 0; slot 
 **STA** - static timing analysis; here on the delays decoded from the final bitstream, at a nominal and a conservative
 corner.
 
-**status page** - internal flash 0x0807D000-0x0807D7FF: update flag + stock parameter block. The own bootloader's app
+**status page** - internal flash 0x0807D000-0x0807D7FF: update flag and the log of its changes, below four words in
+the layout of the original firmware. The own bootloader's app
 record is not here but in the last 16 B of the app region (docs/17).
 
-**stock** - the original OWON firmware V8.8.2 and its FPGA bitstream; the reverse-engineered reference, which is
-not part of this tree.
+**stock** - the original OWON firmware and its FPGA bitstream, which are not part of this tree. The facts taken from them
+are listed in [PROVENANCE.md](PROVENANCE.md).
 
 **stock simulation** - black-box simulation of the decoded stock bitstream, used as evidence of stock behaviour (Src
 column of the block docs).

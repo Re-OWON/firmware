@@ -3,7 +3,8 @@
 The application firmware of the HDS307S's GigaDevice GD32F303 (Cortex-M4F, 512 KB flash, 64 KB SRAM), written from
 scratch in Rust (`no_std`). It runs as the app behind our own bootloader (`mcu/boot`) and drives the FPGA of `fpga/`
 over the EXMC register bus: acquisition, display overlay, menus, measurements, FFT view, generator, DMM, USB (SCPI over
-USBTMC and a CDC console, mass storage), saved settings.
+USBTMC and a CDC console, mass storage), saved settings. Which board facts and formats come from studying the original
+device: [docs/PROVENANCE.md](../docs/PROVENANCE.md).
 
 All paths below are relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`); commands run from there unless they say `cd mcu`.
 
@@ -36,14 +37,14 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `testdata/recorded` | the proc macro `#[recorded("FILE")]` for host tests that read a data file (section on test data below) | - | no (proc macro) | - |
 | `usbtmc` | USBTMC 1.0 + USB488 device protocol state machine (the USB stack glue is in `fw`) | - | yes | host tests |
 | `console` | CDC-ACM console: parsing only, one ASCII command per line -> `Action`, reply text (`reply/`), transmit queue | `app`, `scope-core`, `scpi`, `ui`, `fpgamap` | yes | host tests |
-| `dmm` | DMM model: frame reader / decode, range plans, OL (contract: the stock DMM reference) | - | yes | host tests vs a chip model |
-| `fat` | minimal FAT12 layer for the SPI0 user drive `1:`; FAT and directory writes go through a journal in the unused sectors 1 to 62 (`src/journal.rs`) | `crc.rs` of `scope-core` by `#[path]` | yes | host tests on a stock drive dump and mkfs.fat images, a power cut at every flash operation |
+| `dmm` | DMM model: frame reader / decode, range plans, OL | - | yes | host tests vs a chip model |
+| `fat` | minimal FAT12 layer for the SPI0 user drive `1:`; FAT and directory writes go through a journal in the unused sectors 1 to 62 (`src/journal.rs`) | `crc.rs` of `scope-core` by `#[path]` | yes | host tests on a drive image in the device's format and mkfs.fat images, a power cut at every flash operation |
 | `files` | the file saves: what every save to the user drive shares, over the drive and the FPGA bus | see `mcu/files/Cargo.toml` | yes | host tests on a RAM image of a drive |
 | `filereply` | maps the plain results of `files` onto the reply lines of `console` | `files`, `console` | yes | host tests |
 | `boot` | own bootloader: app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`, off by default: without it the image has no USB rescue). Image with the rescue: `cargo build --profile boot -p hds307s-boot --features rescue` | `fat`, `settings`, `usbd`, driver files of `fw` | yes (logic) | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
-| `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the stock `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
-| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a stock screenshot | `ui`, `png` | no | runs on a PC |
+| `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the calibration file `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
+| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release` prints its options); `--compare` against a screenshot | `ui`, `png` | no | runs on a PC |
 
 Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
 values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
@@ -182,9 +183,8 @@ ending above 0x08040000; needs `objdump`, `nm` and `readelf` of the binutils for
 
     sh toolchain/flash/stack_frames.sh
 
-Update package: a package tool of the authors' toolchain (not published) writes an app-only `.upp` on the stock V8.8.2
-header from the release ELF (release builds only; it asserts the app region's size, `mcu/fw/memory.x`). It needs the stock `Scope.upp`, which this
-tree does not contain.
+Update package: a package tool of the authors' toolchain (not published) writes an app-only package from the release ELF (release
+builds only; it asserts the app region's size, `mcu/fw/memory.x`).
 
 The own bootloader installs a package named `REOWON.UPP` from the user drive once the update is armed (System > Upgrade or
 console `ARM`) and the scope is restarted; a `Scope.upp` is ignored.
@@ -203,7 +203,7 @@ with `--slot B --unfreeze-b`.
 
 | file | what | read by |
 |---|---|---|
-| `record.rs` | made-up calibration record in the layout of the stock `SYSTEM/TABLE.BIN` | tests of `scope-core`, `fpgamap`, `fat`, `files`, `fw` |
+| `record.rs` | made-up calibration record in the layout of `SYSTEM/TABLE.BIN` | tests of `scope-core`, `fpgamap`, `fat`, `files`, `fw` |
 | `drive.rs` | made-up image of the 8 MB user drive with that record | tests of `fat`, `files`, `settings`, `fw` |
 | `garbage.rs` | random byte changes for the parsers | tests of `fat`, `files`, `console`, `scpi`, `usbtmc`, `scope-core` |
 | `arb_staircase*`, `mask_*`, `trigger_serial.txt` | small inputs and expected results of our own scripts | `files`, `scope-core` |
@@ -213,18 +213,16 @@ with `--slot B --unfreeze-b`.
 | `calib_master.bin` | the same, internal flash from 0x0807D000 (status record, calibration master at +0x800) | `scope-core/src/fe.rs`, `fpgamap/tests/unit_vectors.rs` |
 | `reported.bin` | dump of the user drive | no test any more |
 | `nsetup_v6_m37.bin` | settings file written by an earlier build | `settings` |
-| `awgu/tab_*_arb_*.hex` | the stock generator's arbitrary-waveform tables as uploaded on the unit | `scope-core/src/gen.rs` `arb_vs_stock` |
+| `awgu/tab_*_arb_*.hex` | arbitrary-waveform tables of the original firmware | `scope-core/src/gen.rs` `arb_vs_stock` |
 | `frame_screen0.txt`, `shot_main.txt` | screen dumps, output of our own code | `ui` |
 | `trigger_vectors.txt` | trigger vectors of the reference model (15 MB) | `fpga-model` |
 
 Module-local vectors live next to their module (`mcu/scope-core/src/testdata/`).
 Generators: `fpgamap/tests/vectors/` and `scope-core/src/testdata/interp_vec.txt` come from test generators of the authors' toolchain (own design, not published; interp_vec.txt = recorded vectors of the removed FPGA INTERP Resampler, generator deleted).
-Stock-derived data (`awgu/`) came from emulating the stock firmware; the front-end emulator generators are
-removed: the front end is checked against the unit instead. `fpgamap/tests/vectors/fe_*.txt` = unit records of
+The front end is checked against the unit. `fpgamap/tests/vectors/fe_*.txt` = unit records of
 a unit script of the authors (settings read back, gen stimulus, `SHADOWM?` numbers, raw codes, the `FE?` words, the `SCAL?` correction);
 host test `fe_unit_vectors` (`fpgamap/tests/unit_vectors.rs`) re-judges each row's bound and asserts `front_end(selfcal::corrected(master, correction),
-settings)` == the row's `FE?` words. The generator of the stock arb tables stays outside this tree as reference:
-nothing in this tree runs stock code.
+settings)` == the row's `FE?` words. Nothing in this tree runs code of the original firmware.
 
 ## Reference waveforms R1-R4 (`SYSTEM/NREF.BIN`)
 

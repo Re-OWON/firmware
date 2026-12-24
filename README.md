@@ -1,7 +1,8 @@
 # Replacement firmware for the OWON HDS307S
 
 Sources of a replacement firmware for the OWON HDS307S handheld oscilloscope, multimeter and generator: the MCU
-application and the FPGA design. It contains no stock firmware and no vendor files. The design is published; a bitstream cannot be built from it, because the yosys, nextpnr and prjeagle forks that the build needs are not published. All paths in the documents are
+application and the FPGA design. It contains no original firmware and no vendor files; which facts come from studying the original device is listed in
+[docs/PROVENANCE.md](docs/PROVENANCE.md). The design is published; a bitstream cannot be built from it, because the yosys, nextpnr and prjeagle forks that the build needs are not published. All paths in the documents are
 relative to this directory.
 
 | directory | contents | result |

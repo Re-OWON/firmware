@@ -1,7 +1,7 @@
 # docs/ - specifications of the hds307s firmware
 
 Each document states the current design: what it specifies, the code that implements it, the verification that covers
-it and, where the behaviour is modelled on the stock firmware, the reference documents outside this tree. Paths are
+it and, where the behaviour is modelled on the original firmware, the reference. Paths are
 relative to the root of the tree (the directory that holds `fpga/`, `mcu/` and `docs/`); terms are in [GLOSSARY.md](GLOSSARY.md).
 
 ## Reading order for a newcomer
@@ -45,17 +45,13 @@ row by its name only and repeat no address (docs/31, introduction).
 | [45](45-fft.md) | FFT (not in v3 images) | FPGA FFT (modules removed); numerics the MCU FFT reproduces | - |
 | [46](46-register-map.md) | FPGA register map (interface v3) | every MCU-visible register | `fpga/hds307s/regmap_v3.py`, `facade.py` |
 | [47](47-record-contract.md) | Record and read-out contract | recorder, slot hand-over, host read-out and XY reader | `fpga/hds307s/record_capture.py`, `readout.py`, `xy.py`, `fpga/verify/model/` |
+| [PROVENANCE](PROVENANCE.md) | Where the facts come from | facts taken from the original device, formats kept compatible | - |
 | [GLOSSARY](GLOSSARY.md) | Glossary | terms and abbreviations | - |
 
 Folders:
 - [fpga-failsafe/](fpga-failsafe/README.md) - FPGA failsafe: the redistributed image layout (A = stock, B = ours, glitch into B).
 
-## Reverse-engineering documents of the stock unit (not part of this tree)
+## Origin of the facts
 
-The live documents rest on these documents about the stock firmware and bitstream; they are not published:
-- EG4 chip database decode, PLL memory blocks, stock resource use.
-- The stock MCU <-> FPGA register interface (registers, bus, display path, read-out sequences).
-- The stock FPGA design overview.
-- Stock FPGA behaviour from black-box simulation (ADC input, trigger, sample memory, LCD, screenshot).
-- Reading the unit's flash without a teardown; stock flash contents.
-- The stock co-simulation (palette codes, LCD timing).
+Many board facts come from studying the original device. [PROVENANCE.md](PROVENANCE.md) lists them, the formats kept
+compatible on purpose, and what is not published.
