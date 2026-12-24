@@ -1200,6 +1200,9 @@ pub struct Run {
     kmax: u32,
     /// After pass 1: every column aligns by a left shift (kmax - k_j <= FRAC for all j).
     align_left: bool,
+    /// `col_k` holds the pass 2 load shifts (`align_columns` ran since the last pass 1 step): `compute` aligns first when a pass 2
+    /// step comes before pass 1 finished (a safe pub fn: any step order), so `align_left` is never stale for `row_stages`.
+    aligned: bool,
     cols: [i16; COLUMNS],
     /// Peak bin and its Q16 level; None until a non-empty bin of the search range.
     peak: Option<(u16, i64)>,
@@ -1218,7 +1221,7 @@ pub struct Run {
 impl Run {
     /// The view run: `fold` span; `fpga` = codes in FPGA units (the FPGA's code with the exponent removed).
     pub fn view(size: FftSize, win: Window, fold: Fold, fpga: bool) -> Self {
-        Run { size, win, sum_w: 0, exp: 0, col_k: [0; GROUP], kmax: 0, align_left: true, cols: [FLOOR_CODE; COLUMNS], peak: None, fold, fold_shift: 0, fpga, fpga_offset: 0 }
+        Run { size, win, sum_w: 0, exp: 0, col_k: [0; GROUP], kmax: 0, align_left: true, aligned: true, cols: [FLOOR_CODE; COLUMNS], peak: None, fold, fold_shift: 0, fpga, fpga_offset: 0 }
     }
 
     /// Show the 8K take as an N = 8192 >> `shift` (0..=3) view: view bin v = the 8K bins
@@ -1260,7 +1263,12 @@ impl Run {
         match step {
             0 => self.pre(read, arena),
             1 | 2 => self.pass1(step as usize - 1, arena),
-            3..=6 => self.pass2(step as usize - 3, self.size == FftSize::K8 || read == 0, arena),
+            3..=6 => {
+                if !self.aligned {
+                    self.align_columns(); // a step order the take plan never runs: defined, the spectrum is garbage
+                }
+                self.pass2(step as usize - 3, self.size == FftSize::K8 || read == 0, arena)
+            }
             _ => self.post(read, arena),
         }
     }
@@ -1330,6 +1338,7 @@ impl Run {
         if h == 0 {
             self.kmax = 0;
         }
+        self.aligned = false; // col_k is raw shifts again
         let mut g = [[0i32; 2]; GROUP];
         for j in 32 * h..32 * h + 32 {
             fused_stages_column(arena, &mut g, j);
@@ -1348,11 +1357,16 @@ impl Run {
     /// Column shifts k_j -> the pass 2 load shifts (`col_k`, `align_left`): column j is stored at k_j and the read's
     /// exponent is kmax, so its points load at FRAC - (kmax - k_j) (left while the scratch's fraction bits hold it).
     fn align_columns(&mut self) {
-        let kmin = self.col_k.iter().copied().min().unwrap_or(0) as u32;
-        self.align_left = self.kmax - kmin <= FRAC;
+        // Every load shift is clamped to <= FRAC (only a step order the take plan never runs has a k_j above kmax) and align_left is
+        // read off the shifts themselves: the unsafe hint in `row_stages` holds whatever col_k held.
+        let mut left = true;
         for k in self.col_k.iter_mut() {
-            *k = (FRAC as i32 - (self.kmax - *k as u32) as i32) as i8 as u8;
+            let sh = (FRAC as i32 - (self.kmax as i32 - *k as i32)).min(FRAC as i32);
+            left &= sh >= 0;
+            *k = sh as i8 as u8;
         }
+        self.align_left = left;
+        self.aligned = true;
     }
 
     /// Pass 2 load of row b (element m = column m's point b) into the scratch at the common exponent kmax, x 2^FRAC:

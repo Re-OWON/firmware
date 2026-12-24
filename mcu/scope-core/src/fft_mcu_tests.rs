@@ -1535,3 +1535,41 @@ fn s2_f64_k8_floor() {
     }
     eprintln!("s2_f64_k8_floor: worst K8 column {worst} codes off f64");
 }
+
+/// FFT-SHIFT-HINT: `Run::compute` is a safe pub fn: any step order (pass 2 before pass 1 is done, pass 1 halves twice or swapped,
+/// steps repeated) stays defined behaviour (the debug build checks `assert_unchecked`, shift amounts and i32 overflow).
+/// The results are garbage there; the fw order's are the other tests'. Not covered (garbage in, no undefined behaviour, but a debug
+/// overflow panic): a pass 2 quarter twice, or the post step before every pass 2 quarter ran (power slots read as points).
+#[test]
+fn compute_any_step_order_is_defined() {
+    let codes = sine(8192, 120.0, &[(333.0, 1.0), (1200.0, 0.7)]);
+    let pops = pops_of(&codes);
+    let mut orders: Vec<Vec<u8>> = vec![vec![1, 3], vec![3, 1], vec![2, 3], vec![1, 3, 4, 5, 6, 2], vec![6, 5, 4, 3, 2, 1, 0], vec![2, 1, 3, 4, 5, 6], vec![1, 1, 3, 2, 2, 4]];
+    let mut seed = 0x2545_f491u32;
+    for _ in 0..12 {
+        orders.push(
+            (0..10)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8 % 7
+                })
+                .collect::<Vec<u8>>(),
+        );
+    }
+    for size in [FftSize::K8, FftSize::K16] {
+        for order in &orders {
+            let mut arena = Box::new([[0i16; 2]; M]);
+            let mut r = Run::view(size, Window::Hann, Fold::default(), false);
+            for (i, chunk) in pops.chunks(2048).enumerate() {
+                r.load(0, i * 2048, chunk, &mut arena);
+            }
+            let mut done = [false; 7];
+            for &step in order {
+                if step >= 3 && std::mem::replace(&mut done[step as usize], true) {
+                    continue;
+                }
+                r.compute(0, step, &mut arena);
+            }
+        }
+    }
+}
