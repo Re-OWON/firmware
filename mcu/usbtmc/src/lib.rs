@@ -82,8 +82,9 @@ struct Tx {
 }
 
 /// Bulk-OUT: DEV_DEP_MSG_OUT transfers are assembled into the input buffer; a transfer with EOM
-/// completes a program message (`message()`), which the main loop executes into the output buffer
-/// (`begin_response`/`write`/`end_response`). REQUEST_DEV_DEP_MSG_IN arms one Bulk-IN transfer
+/// completes a program message, which the main loop executes into the output buffer (`respond`, and
+/// `resume` while it is suspended; `flush` sends a partial response meanwhile).
+/// REQUEST_DEV_DEP_MSG_IN arms one Bulk-IN transfer
 /// (DEV_DEP_MSG_IN header + data + alignment). A reply is one transfer with EOM (up to the
 /// request's TransferSize): data lengths 49..52 mod 64 (header + data + alignment = a packet
 /// multiple) are not split. A transfer whose total length is a multiple of 64 bytes is terminated
@@ -205,9 +206,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                         if self.message_ready {
                             // only while flushing (`can_receive`): the host sends a new message instead of reading the
                             // rest, the suspended query and its unsent response are dropped (488.2 6.3.2.3, -410)
-                            self.abort_tx();
-                            self.out_len = 0;
-                            self.out_sent = 0;
+                            self.drop_output();
                             self.executing = false;
                             self.message_done();
                             self.interrupted = true;
@@ -269,7 +268,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
 
     /// The complete program message waiting for execution (None while assembling, or after an input overrun:
     /// see `take_overrun`).
-    pub fn message(&self) -> Option<&[u8]> {
+    #[cfg(test)]
+    fn message(&self) -> Option<&[u8]> {
         (self.message_ready && !self.overrun).then(|| &self.input[..self.input_len])
     }
 
@@ -283,12 +283,10 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
     }
 
     /// Starts the response of the current message. True = an unread response was dropped (the glue queues -410).
-    pub fn begin_response(&mut self) -> bool {
+    fn begin_response(&mut self) -> bool {
         let unread = self.out_len > self.out_sent || self.tx.is_some();
         // a request that arrived before execution belongs to this message: kept
-        self.abort_tx();
-        self.out_len = 0;
-        self.out_sent = 0;
+        self.drop_output();
         self.executing = true;
         unread
     }
@@ -357,7 +355,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
 
     /// Ends execution of the message: `complete` false (output overflow) drops the partial response (the part a
     /// flush already sent stays sent).
-    pub fn end_response(&mut self, complete: bool) {
+    fn end_response(&mut self, complete: bool) {
         if !complete {
             self.out_len = self.out_sent;
         }
@@ -487,6 +485,13 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         self.zlp_due || in_fifo_loaded
     }
 
+    /// Drops the running Bulk-IN transfer and every unsent response byte.
+    fn drop_output(&mut self) {
+        self.abort_tx();
+        self.out_len = 0;
+        self.out_sent = 0;
+    }
+
     /// Drops the running Bulk-IN transfer; a ZLP follows when packets already went out and the last one was full.
     fn abort_tx(&mut self) {
         if let Some(tx) = self.tx.take() {
@@ -536,10 +541,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             (INITIATE_ABORT_BULK_IN, Target::BulkIn) => {
                 if abort_reply(buf, self.tx.map(|t| t.tag).or(self.request.map(|r| r.0)), tag) {
                     self.tx_bytes_last = 0;
-                    self.abort_tx();
+                    self.drop_output();
                     self.request = None;
-                    self.out_len = 0;
-                    self.out_sent = 0;
                     if self.executing {
                         // the host gave the response up: a suspended or flushing message is dropped with it
                         // (`resume` answers false and the glue drops the engine's suspension); else `drained` turns
@@ -562,10 +565,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                 self.rx = None;
                 self.executing = false; // a suspended message is dropped with its partial response
                 self.message_done();
-                self.abort_tx();
+                self.drop_output();
                 self.request = None;
-                self.out_len = 0;
-                self.out_sent = 0;
                 self.interrupt = None;
                 self.status_tag = None;
                 self.interrupted = false;
