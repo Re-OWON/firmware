@@ -233,6 +233,8 @@ pub(crate) fn boot<'a>(hw: &'a mut Hw, slots: &'static mut Owners, bufs: Buffers
     let clock = hw.clock;
     let mut kick = time!(hw).kick();
     let files = init_files(&mut slots.files);
+    drive::recover(hw.flash.as_ref().ok(), &hw.port_a, &mut kick, msc_block); // a power cut inside a FAT / directory write
+    kick();
     files.saver.open(&mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick), msc_block, acquire::master_settings_crc());
     kick();
     // the reference waveform file SYSTEM/NREF.BIN (8.x-REF): same rules, same call site, same lent block

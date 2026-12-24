@@ -1,6 +1,6 @@
 //! The SPI0 drive of one file access: flash + port + watchdog kick + the MSC block buffer, as one
 //! argument. `Drive` is the FAT layer's byte-addressed `fat::Disk` (read kicks the watchdog; write_sector = erase +
-//! program + read-back verify) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE holds it).
+//! program + read-back verify; program = the journal records of crate `fat`) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE holds it).
 //! `lend` hands the closure the Drive itself (as the fat::Disk) and the lent sector together: the MSC reference is
 //! taken out of the Drive for the closure's run and put back after it (no second borrow of the block).
 use crate::gpio::PortA;
@@ -98,4 +98,20 @@ impl fat::Disk for Drive<'_, '_> {
         // write_sector reads back (FlashError::Verify): a failed program must not advance seq/next (store sees it).
         f.write_sector(self.port, addr, data, self.kick)
     }
+    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, FlashError> {
+        let f = self.flash.ok_or(FlashError::NoDrive)?;
+        if !data.is_empty() {
+            f.program(self.port, addr, data, self.kick)?;
+        }
+        Ok(true)
+    }
+}
+
+/// End a FAT or directory write that a power cut interrupted (`fat::recover`): once at boot, before the first file is
+/// opened and before USB starts, with the later MSC block. No drive, no volume or a flash error: the file opens
+/// after it meet the same and report it.
+#[inline(never)] // its frame is gone before main's deep calls
+#[cfg_attr(target_os = "none", optimize(size))] // boot only = cold, size
+pub(crate) fn recover(flash: Option<&SpiFlash>, port: &PortA, kick: &mut dyn FnMut(), block: &mut Sector) {
+    let _ = fat::recover(&mut Drive::boot(flash, port, kick), block);
 }
