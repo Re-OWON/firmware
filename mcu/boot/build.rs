@@ -13,6 +13,10 @@ const PAYLOAD: &str = "REOWON_BOOTLOADER";
 /// The shared chip drivers: compiled into the image, so their source is under the same rule.
 const DRIVERS: &str = "../drivers";
 const BOOTLOADER_LENGTH: &str = "LENGTH = 0x5800";
+/// The linker script of the app: its FLASH line is the one place the app region is set.
+const APP_SCRIPT: &str = "../fw/memory.x";
+/// Bytes after the FLASH region: the app record (src/layout.rs RECORD).
+const RECORD_BYTES: u32 = 16;
 
 /// Every file-reading macro of the sources in `dir` must name an allowed file; `#[path]` is refused.
 fn check_inputs(dir: &Path) {
@@ -33,7 +37,8 @@ fn check_inputs(dir: &Path) {
             if code.contains("include_str!") || code.contains("include!") {
                 let own = code.contains("include_str!(\"reset_stub.S\")");
                 assert!(
-                    own || code.contains("(env!(\"OUT_DIR\"), \"/payload.rs\")"),
+                    own || code.contains("(env!(\"OUT_DIR\"), \"/payload.rs\")")
+                        || code.contains("(env!(\"OUT_DIR\"), \"/app_region.rs\")"),
                     "{}: input not on the list",
                     at()
                 );
@@ -72,13 +77,41 @@ fn write_payload(path: &Path, out: &Path) {
     fs::write(out.join("payload.rs"), text).unwrap();
 }
 
+/// (origin, length) of the FLASH line of the app's linker script.
+fn app_flash_region() -> (u32, u32) {
+    println!("cargo:rerun-if-changed={APP_SCRIPT}");
+    let script = fs::read_to_string(APP_SCRIPT).unwrap();
+    let hex = |text: &str| u32::from_str_radix(text.trim().trim_start_matches("0x"), 16).unwrap();
+    let mut lines = script.lines().filter(|line| {
+        line.trim_start()
+            .strip_prefix("FLASH")
+            .is_some_and(|rest| rest.trim_start().starts_with(':'))
+    });
+    let line = lines.next().expect("memory.x: no FLASH line");
+    assert!(lines.next().is_none(), "memory.x: more than one FLASH line");
+    let (origin, length) = line.split_once("ORIGIN =").unwrap().1.split_once(", LENGTH =").unwrap();
+    (hex(origin), hex(length))
+}
+
+/// The constants of src/layout.rs that the app's linker script owns.
+fn write_app_region(out: &Path, origin: u32, length: u32) {
+    let text = format!(
+        "/// First address of the app: the FLASH origin of the app's linker script.\n\
+         pub const APP_BASE: u32 = {origin:#010x};\n\
+         /// End of the app region (exclusive) = the status page: FLASH region and app record.\n\
+         pub const APP_END: u32 = {:#010x};\n",
+        origin + length + RECORD_BYTES
+    );
+    fs::write(out.join("app_region.rs"), text).unwrap();
+}
+
 /// The restorer: the first two vectors at our app base, the program in the erased gap behind the original bootloader, and
 /// what does not fit there in the app region of the original bootloader, with the vectors that one looks for. The pages in
 /// between are the ones it overwrites.
-fn restorer_script(script: &str) -> String {
+fn restorer_script(script: &str, app_base: u32) -> String {
     // ORIGINAL_APP_BASE
     const ORIGINAL_APP: &str = "  ORIGINAL_APP : ORIGIN = 0x0800C800, LENGTH = 0x10000";
-    let regions = format!("APP : ORIGIN = 0x08006000, LENGTH = 8\n{ORIGINAL_APP}");
+    let regions = format!("APP : ORIGIN = {app_base:#010x}, LENGTH = 8\n{ORIGINAL_APP}");
     let placed = "\
 .app_vectors ORIGIN(APP) : { KEEP(*(.app_vectors)) } > APP
   .original_app ORIGIN(ORIGINAL_APP) : { KEEP(*(.original_app_vectors)) *(.text.*usb* .text.*rescue* .text.*3msc*) } > ORIGINAL_APP";
@@ -112,6 +145,8 @@ fn main() {
     );
 
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let (app_base, app_length) = app_flash_region();
+    write_app_region(&out, app_base, app_length);
     let mut script = fs::read_to_string("link.x").unwrap();
     let (origin, reset) = if env::var_os("CARGO_FEATURE_INSTALL").is_some() {
         println!("cargo:rerun-if-env-changed={PAYLOAD}");
@@ -126,7 +161,7 @@ fn main() {
         script = script.replace(BOOTLOADER_LENGTH, "LENGTH = 0x10000");
         ("0x0800C800", "program_entry") // ORIGINAL_APP_BASE
     } else if env::var_os("CARGO_FEATURE_RESTORE").is_some() {
-        script = restorer_script(&script);
+        script = restorer_script(&script, app_base);
         ("0x08008800", "program_entry") // ORIGINAL_BOOTLOADER_END
     } else {
         ("0x08000000", "reset_hold")
