@@ -2,8 +2,8 @@
 //! module's (`Ram`, `file`, `without`, `readout`).
 use super::*;
 use crate::refs::{RefIo, RefQuery, ShadowRun};
-use fpgamap::ref_shown::{Missing, RefKey, RefSaved};
-use fpgamap::refwave::{self, Stale};
+use fpgamap::ref_shown::{Band, Missing, RefKey, RefSaved};
+use fpgamap::refwave::{self, COLS, Stale};
 use fpgamap::regs::addr::REF_SHOW;
 use fpgamap::spans::{SPAN_COLS, Span};
 use fpgamap::user::{Setting, UserSettings};
@@ -14,10 +14,10 @@ struct Run {
 }
 
 impl ShadowRun for Run {
-    fn active(&self) -> bool {
-        false
+    fn settled(&self) -> bool {
+        true
     }
-    fn finished(&self) -> Option<&Setup> {
+    fn setup(&self) -> Option<&Setup> {
         Some(&self.setup)
     }
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2] {
@@ -115,6 +115,36 @@ fn ref_display_on_names_usb_busy_for_a_held_drive_and_no_layer_on_a_foreign_imag
         "no REF layer on another image"
     );
     assert!(foreign.writes().is_empty(), "nothing written to a foreign image");
+}
+
+/// The ref_show value last written to the FPGA.
+fn ref_show(f: &RefBus) -> u16 {
+    f.writes().iter().rev().find(|w| w.0 == REF_SHOW).expect("written").1
+}
+
+/// Hold = Mask is switched off while the PC transfers on the drive: R4, shown before, comes back
+/// when the drive is free again and Display stays On; a record that cannot be read turns Display
+/// Off.
+#[test]
+fn r4_returns_after_the_mask_when_the_drive_is_free_again() {
+    let (mut d, mut f, mut u) = (ram(), ref_fpga(), UserSettings::new());
+    let mut io = saved(&mut d, &mut f, &mut u, 3);
+    assert!(io.mask_band_show(&mut f, [0u16; COLS]));
+    d.refuse = true;
+    for _ in 0..3 {
+        assert_eq!(io.mask_band_end(&u, &mut d, &mut f), None);
+        assert_eq!(ref_show(&f), 0, "the band is gone");
+    }
+    d.refuse = false;
+    let menu = io.mask_band_end(&u, &mut d, &mut f).expect("R4 is back");
+    assert_eq!((menu.display, io.shown().mask(), ref_show(&f)), (1, 8, 8));
+    assert_eq!((io.shown().band(), io.shown().missing()), (Band::None, None));
+
+    assert!(io.mask_band_show(&mut f, [0u16; COLS]));
+    d.present = false;
+    let menu = io.mask_band_end(&u, &mut d, &mut f).expect("the reload ended");
+    assert_eq!((menu.display, io.shown().mask(), ref_show(&f)), (0, 0, 0));
+    assert_eq!(io.shown().band(), Band::None);
 }
 
 /// A saved NREF.BIN keeps its words biased by 128 (a record saved before the REF layer took signed spans loads as
@@ -517,6 +547,14 @@ mod shown_write {
         r.band_show(&mut bus, words());
         assert_eq!((r.mask(), r.info(3)), (0b1000, Some(INFO)));
         assert!(!r.band_end(&mut bus), "R4 shown before: reload");
+        assert_eq!(bus.writes().last().copied(), Some((fpgamap::regs::addr::REF_SHOW, 0)));
+        // the reload waits: a write of another slot leaves R4 hidden, a new band can be drawn
+        assert_eq!((r.band(), r.mask()), (Band::Reload, 0b1000));
+        r.show(&mut bus, 0, INFO, words());
+        assert_eq!(bus.writes().last().copied(), Some((fpgamap::regs::addr::REF_SHOW, 0b0001)));
+        assert!(!r.band_end(&mut bus) && !r.band().settled());
+        r.hide(&mut bus, 3);
+        assert_eq!((r.band(), r.mask()), (Band::None, 0b0001), "Display Off ends the reload");
         // the user's R4 replaces the band: the end does nothing more
         let mut r = RefShown::new();
         r.band_show(&mut bus, words());

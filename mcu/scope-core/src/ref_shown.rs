@@ -173,6 +173,16 @@ pub enum Band {
     On,
     /// the user's Display / Save of R4 replaced the band: no new band until Mask is left
     Replaced,
+    /// Mask was left and the user's R4 waits for its words from the drive: `mask` has its bit, the
+    /// FPGA's ref_show not yet
+    Reload,
+}
+
+impl Band {
+    /// Mask needs no upload of its band: R4 holds it, or the user's R4 took its place.
+    pub fn settled(self) -> bool {
+        matches!(self, Band::On | Band::Replaced)
+    }
 }
 
 /// The R4 slot (index 3) of the band.
@@ -206,9 +216,13 @@ impl RefShown {
         self.info.iter().rev().fold(0, |m, i| m << 1 | u8::from(i.is_some()))
     }
 
-    /// The ref_show value of the FPGA: the user's plus the Mask band's R4 bit.
+    /// The ref_show value the FPGA has: the user's, R4 shown for the band and hidden for a reload.
     pub fn fpga_mask(&self) -> u8 {
-        self.mask() | u8::from(self.band == Band::On) << BAND_SLOT
+        match self.band {
+            Band::On => self.mask() | 1 << BAND_SLOT,
+            Band::Reload => self.mask() & !(1 << BAND_SLOT),
+            Band::None | Band::Replaced => self.mask(),
+        }
     }
 
     /// Slot `slot` shows a waveform with the scales `info`.
@@ -221,11 +235,11 @@ impl RefShown {
         self.set_slot(slot, None);
     }
 
-    /// A change of R4 by the user replaces the Mask band.
+    /// A change of R4 by the user replaces the Mask band or ends its reload.
     fn set_slot(&mut self, slot: usize, info: Option<Info>) {
         let slot = slot_index(slot);
-        if slot == BAND_SLOT && self.band == Band::On {
-            self.band = Band::Replaced;
+        if slot == BAND_SLOT {
+            self.band = if self.band.settled() { Band::Replaced } else { Band::None };
         }
         self.info[slot] = info;
         self.missing = None;
@@ -236,9 +250,15 @@ impl RefShown {
         self.band = Band::On;
     }
 
-    /// Mask is left: the band state before.
-    pub fn take_band(&mut self) -> Band {
-        core::mem::replace(&mut self.band, Band::None)
+    /// Mask is left: the band state before. The user's R4 under the band waits for its reload.
+    pub fn leave_band(&mut self) -> Band {
+        let reload = self.band != Band::Replaced && self.info[BAND_SLOT].is_some();
+        core::mem::replace(&mut self.band, if reload { Band::Reload } else { Band::None })
+    }
+
+    /// The reload of the user's R4 is over.
+    pub fn end_reload(&mut self) {
+        self.band = Band::None;
     }
 
     /// Slot `slot` is shown: its scales.
