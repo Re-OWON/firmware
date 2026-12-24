@@ -197,9 +197,9 @@ pub enum Field {
     /// CH1 / CH2 page 3 Cutoff of the Math LPF (`UserSettings::math_cutoff`, not saved): the -3 dB point as a fraction of
     /// the sample rate (chan_math::CUTOFF_OPTIONS); applies while Math is LPF1 / LPF2.
     MathCutoff,
-    /// CH1 / CH2 page 2 Invert: Off / On for channel 0 / 1 (`UserSettings::invert`, not saved): negated ADC
+    /// CH1 / CH2 page 2 Invert: Off / On of the channel (`UserSettings::invert`, not saved): negated ADC
     /// gain in the front end (fpgamap::fe::front_end), the zero marker stays.
-    Invert(u8),
+    Invert(ChannelId),
     /// HOR page 2 Hold: Normal / Average / Envelope / Persist (`UserSettings::hold`, not saved): the display
     /// hold of the span frames (fpgamap::shadow::Shadow::set_hold).
     Hold,
@@ -214,8 +214,8 @@ pub enum Field {
     /// Measure > Auto > Trend: Off / On (`UserSettings::trend`, not saved): the first chosen type's trend owns
     /// span lane 1 (fpgamap::shadow::Shadow::set_trend), switching Math / the FFT view off.
     Trend,
-    /// Measure > Bode item 0 = Start, 1 = Stop, 2 = Points (`UserSettings::bode`, not saved; fpgamap::bode).
-    Bode(u8),
+    /// Measure > Bode Start, Stop, Points (`UserSettings::bode`, not saved; fpgamap::bode).
+    Bode(BodeItem),
     /// Measure > Decode page 2 List: Off / On (`UserSettings::decode_list`, not saved): the event list table.
     DecodeList,
 }
@@ -436,7 +436,11 @@ macro_rules! channel {
                         item: Field::Math,
                         options: fpgamap::chan_math::MATH_OPTIONS,
                     },
-                    Item::Field { title: "Invert", item: Field::Invert($ch), options: OFF_ON },
+                    Item::Field {
+                        title: "Invert",
+                        item: Field::Invert(ChannelId::$id),
+                        options: OFF_ON,
+                    },
                     Item::Next,
                 ],
                 // page 3 = the Math low-pass cutoff
@@ -843,11 +847,19 @@ pub static BODE: MenuDef = MenuDef {
     name: "Bode",
     pages: &[
         [
-            Item::Field { title: "Start", item: Field::Bode(0), options: &BODE_START_TEXT },
-            Item::Field { title: "Stop", item: Field::Bode(1), options: &BODE_STOP_TEXT },
+            Item::Field {
+                title: "Start",
+                item: Field::Bode(BodeItem::Start),
+                options: &BODE_START_TEXT,
+            },
+            Item::Field {
+                title: "Stop",
+                item: Field::Bode(BodeItem::Stop),
+                options: &BODE_STOP_TEXT,
+            },
             Item::Field {
                 title: "Points",
-                item: Field::Bode(2),
+                item: Field::Bode(BodeItem::Points),
                 options: &["50", "100", "150", "300"],
             },
             Item::Next,

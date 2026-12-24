@@ -14,6 +14,7 @@
 use crate::command::FftView;
 use crate::timers::reached;
 use fpgamap::acq::{TIMEBASES, tb_ns};
+use fpgamap::channel::ChannelId;
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
 use fpgamap::focus::*;
@@ -168,10 +169,9 @@ pub fn centre_pending_tick(
 }
 
 /// Up + Down together (HDS300 manual p12): the channel's vertical position back to the centre; true = `s` changed.
-pub fn pos_centre(s: &mut Setup, c: usize) -> bool {
-    let was = s.ch[c & 1].pos;
-    s.ch[c & 1].pos = 0;
-    s.ch[c & 1].pos != was
+pub fn pos_centre(s: &mut Setup, c: ChannelId) -> bool {
+    let pos = &mut s.ch[c.index()].pos;
+    core::mem::replace(pos, 0) != 0
 }
 
 /// The two-key chords (HDS300 manual p12-13), the fw maps its Left+Right / Up+Down key events to these.
@@ -187,7 +187,7 @@ pub enum Chord {
     /// Hor Center (`hor_centre`).
     HorCentre,
     /// The channel's vertical position to 0 (`pos_centre`).
-    PosCentre(usize),
+    PosCentre(ChannelId),
     /// Trigger Center (the fw reads the source's last record extremes; `centre_chord` decides).
     TrigCentre,
     /// CURSOR focus Up+Down: the active cursor line(s) to the centre (`ui::cursor::Cursors::centre`).
@@ -298,13 +298,13 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
     let was = *s;
     match (focus, key) {
         (Focus::Channel(c), Arrow::Up | Arrow::Down) => {
-            let ch = &mut s.ch[c & 1];
+            let ch = &mut s.ch[c.index()];
             let step = STEP_PX * step_mult(repeat);
             let step = if key == Arrow::Up { step } else { -step };
             ch.pos = (ch.pos + step).clamp(-POS_SPAN, POS_SPAN);
         }
         (Focus::Channel(c), Arrow::Left | Arrow::Right) => {
-            let ch = &mut s.ch[c & 1];
+            let ch = &mut s.ch[c.index()];
             ch.range = if key == Arrow::Right {
                 ch.range.saturating_add(1)
             } else {

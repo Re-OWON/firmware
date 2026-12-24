@@ -193,7 +193,7 @@ impl App {
             return false;
         }
         let kind = ui::cursor::Kind::from_menu(&self.settings);
-        let active = self.settings.get(ui::menu::Setting::CursorActive);
+        let active = ui::cursor::Active::from_menu(&self.settings);
         cursors.key_repeat(kind, active, k.press.key, k.press.repeat)
             || (k.chord == Some(Chord::CursorCentre) && cursors.centre(kind, active))
     }

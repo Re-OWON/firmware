@@ -226,7 +226,7 @@ fn field_value(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions, item:
         Field::Show => u.show(),
         Field::Math => u.math(),
         Field::MathCutoff => u.math_cutoff(),
-        Field::Invert(c) => u.invert(c as usize),
+        Field::Invert(c) => u.invert(c.index()),
         Field::Hold => u.hold(),
         Field::OnFail => u8::from(u.on_fail_stop()),
         Field::Segments => m.seg_option(u),

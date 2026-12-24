@@ -15,6 +15,7 @@ pub mod acquire;
 pub mod autoset;
 pub mod bode;
 pub mod chan_math;
+pub mod channel;
 pub mod crc;
 mod decode_byte;
 pub mod decode_can;

@@ -5,6 +5,7 @@ use crate::softkeys::{BOX_CHARS, MENU_Y0, box_cols};
 // the menu with its two owners (choices, FFT options) in one value: the test calls stay as they were
 use crate::menu_harness::{Menu, bar_view};
 use crate::{Code, palette};
+use fpgamap::channel::ChannelId;
 use fpgamap::fft::MenuItem;
 
 pub(crate) fn titles(item: &Item) -> std::vec::Vec<&'static str> {
@@ -1790,7 +1791,7 @@ fn d2_file_number_item_shows_the_file_name_by_type() {
 fn focus_power_up_ch1_keys_set_it_and_menu_close_keeps_it() {
     use fpgamap::focus::Focus;
     let mut m = Menu::new();
-    assert_eq!(m.focus(), Focus::Channel(0), "power-up CH1");
+    assert_eq!(m.focus(), Focus::Channel(ChannelId::Ch1), "power-up CH1");
     m.key(Key::Hor, 0);
     assert_eq!(m.focus(), Focus::Horizontal);
     m.key(Key::Hor, 10); // same key closes
@@ -1817,13 +1818,13 @@ fn focus_power_up_ch1_keys_set_it_and_menu_close_keeps_it() {
         assert_eq!(m.focus(), Focus::Trigger, "{k:?}: unchanged");
     }
     m.key(Key::Chan, 110_000);
-    assert_eq!(m.focus(), Focus::Channel(0));
+    assert_eq!(m.focus(), Focus::Channel(ChannelId::Ch1));
     m.key(Key::Chan, 110_010);
-    assert_eq!(m.focus(), Focus::Channel(1));
+    assert_eq!(m.focus(), Focus::Channel(ChannelId::Ch2));
     m.key(Key::Return, 110_020);
-    assert_eq!(m.focus(), Focus::Channel(1));
+    assert_eq!(m.focus(), Focus::Channel(ChannelId::Ch2));
     m.key(Key::Save, 110_030); // another menu: not a focus row
-    assert_eq!(m.focus(), Focus::Channel(1));
+    assert_eq!(m.focus(), Focus::Channel(ChannelId::Ch2));
 }
 
 #[test]
@@ -1886,7 +1887,7 @@ fn focus_fft_on_cursor_type_on_fft_off_type_none_is_not_fft() {
     m.key(Key::F1, 50);
     assert_eq!(m.key(Key::F1, 60), Event::Set(Setting::CursorType, 0));
     assert_ne!(m.focus(), Focus::Fft);
-    assert_eq!(m.focus(), Focus::Channel(0));
+    assert_eq!(m.focus(), Focus::Channel(ChannelId::Ch1));
 }
 
 /// Render: the open Type list is a 78-px column over F3 (the 12 types and Clear all), the
@@ -3027,9 +3028,9 @@ fn f_keys_focus_the_status_cells_with_no_menu() {
     m.key(Key::Return, 10);
     for (f, top, want, ch) in [
         (Key::F4, &TRIGGER, Focus::Trigger, 0),
-        (Key::F2, &CH2, Focus::Channel(1), 1),
+        (Key::F2, &CH2, Focus::Channel(ChannelId::Ch2), 1),
         (Key::F3, &HOR, Focus::Horizontal, 1),
-        (Key::F1, &CH1, Focus::Channel(0), 0),
+        (Key::F1, &CH1, Focus::Channel(ChannelId::Ch1), 0),
     ] {
         assert_eq!(m.key(f, 20), Event::Redraw, "{f:?}: focus only");
         assert!(!m.is_open(), "{f:?}: no menu");
@@ -3474,8 +3475,8 @@ fn event_size_unchanged_by_the_fft_back_step() {
 fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
     use fpgamap::focus::Focus;
     let cells = [
-        (Key::F1, Key::Ch1, Focus::Channel(0)),
-        (Key::F2, Key::Ch2, Focus::Channel(1)),
+        (Key::F1, Key::Ch1, Focus::Channel(ChannelId::Ch1)),
+        (Key::F2, Key::Ch2, Focus::Channel(ChannelId::Ch2)),
         (Key::F3, Key::Hor, Focus::Horizontal),
         (Key::F4, Key::Trigger, Focus::Trigger),
     ];

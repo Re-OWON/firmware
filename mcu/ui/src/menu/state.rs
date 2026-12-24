@@ -82,8 +82,8 @@ const HOLD_REFUSED: &str = "FFT CH1+2";
 const CELLS: [(Key, &MenuDef, fpgamap::focus::Focus); 4] = {
     use fpgamap::focus::Focus;
     [
-        (Key::Ch1, &CH1, Focus::Channel(0)),
-        (Key::Ch2, &CH2, Focus::Channel(1)),
+        (Key::Ch1, &CH1, Focus::Channel(ChannelId::Ch1)),
+        (Key::Ch2, &CH2, Focus::Channel(ChannelId::Ch2)),
         (Key::Hor, &HOR, Focus::Horizontal),
         (Key::Trigger, &TRIGGER, Focus::Trigger),
     ]
@@ -500,10 +500,8 @@ impl Menu {
                 self.fft_item_press(fft, item, back)
             }
             Field::Bode(i) => {
-                u.set_bode(
-                    i as usize,
-                    step(u.bode(i as usize), fpgamap::bode::OPTION_COUNTS[(i as usize).min(2)]),
-                );
+                let i = i as usize;
+                u.set_bode(i, step(u.bode(i), fpgamap::bode::OPTION_COUNTS[i]));
                 Event::Redraw
             }
             Field::DecodeList => {
@@ -523,7 +521,7 @@ impl Menu {
                 Event::Reapply // the shadow reads `math_packed()` again at its next start
             }
             Field::Invert(c) => {
-                u.set_invert(c as usize, u.invert(c as usize) == 0);
+                u.set_invert(c.index(), u.invert(c.index()) == 0);
                 // the user Setup follows (UserSettings::choices -> put_choices): a no-change Set re-applies the menu
                 Event::Reapply
             }
@@ -619,8 +617,8 @@ impl Menu {
     fn focus_key(&mut self, def: &'static MenuDef) {
         use fpgamap::focus::FocusEvent;
         let ev = match def.id {
-            MenuId::Ch1 => FocusEvent::ChannelKey(0),
-            MenuId::Ch2 => FocusEvent::ChannelKey(1),
+            MenuId::Ch1 => FocusEvent::ChannelKey(ChannelId::Ch1),
+            MenuId::Ch2 => FocusEvent::ChannelKey(ChannelId::Ch2),
             MenuId::Hor => FocusEvent::HorKey,
             MenuId::Trigger => FocusEvent::TrigKey,
             _ => return,

@@ -83,7 +83,17 @@ fn fresh_screens() -> Vec<(&'static str, Box<Image>)> {
     let mut out = vec![
         (
             "scope_trig_ch1_focus",
-            render(|f| draw(f, &scope_view(Pill::Trig, "Trig", Focus::Channel(0), true))),
+            render(|f| {
+                draw(
+                    f,
+                    &scope_view(
+                        Pill::Trig,
+                        "Trig",
+                        Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+                        true,
+                    ),
+                )
+            }),
         ),
         (
             "scope_stop_trigger_focus",
@@ -126,8 +136,10 @@ fn fresh_screens() -> Vec<(&'static str, Box<Image>)> {
     ] {
         m.key(&mut u, 0, key, t);
     }
-    let ch1 =
-        MainView { menu_open: true, ..scope_view(Pill::Trig, "Trig", Focus::Channel(0), true) };
+    let ch1 = MainView {
+        menu_open: true,
+        ..scope_view(Pill::Trig, "Trig", Focus::Channel(fpgamap::channel::ChannelId::Ch1), true)
+    };
     out.push(("menu_ch1_coupling_peek_list", menu_shot(&m, &u, &ch1)));
     out
 }
@@ -233,7 +245,7 @@ pub(crate) fn fresh_check(dir: &Path) -> i32 {
             trig_level_px: FAR,
             trig_ac: false,
             trig_mean_px: 0,
-            focus: fpgamap::focus::Focus::Channel(0),
+            focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
             h_pos_ps: 0,
             tb_ps: 500_000_000,
             record: (8000, 0, 8000),
@@ -241,7 +253,8 @@ pub(crate) fn fresh_check(dir: &Path) -> i32 {
         };
         let mut text = LiveText::new();
         let rows = live(&inp, &mut text, TextBlocks::ALL);
-        let mut clamped = scope_view(Pill::Trig, "Trig", Focus::Channel(0), true);
+        let mut clamped =
+            scope_view(Pill::Trig, "Trig", Focus::Channel(fpgamap::channel::ChannelId::Ch1), true);
         clamped.ch[0].zero_row = rows.ch[0].zero_row;
         clamped.ch[1].zero_row = rows.ch[1].zero_row;
         clamped.trig_level_row = rows.trig_level_row;
@@ -387,7 +400,11 @@ pub(crate) fn hor_tag_render(dir: &Path) -> Result<(), String> {
         for (focused, fs_name) in [(false, "unfocused"), (true, "focused")] {
             for lp in [false, true] {
                 for (m, mn) in modes {
-                    let focus = if focused { Focus::Horizontal } else { Focus::Channel(0) };
+                    let focus = if focused {
+                        Focus::Horizontal
+                    } else {
+                        Focus::Channel(fpgamap::channel::ChannelId::Ch1)
+                    };
                     let view = ui::main_screen::MainView {
                         acq_tag: acq_tag(m),
                         acq_lp: lp,

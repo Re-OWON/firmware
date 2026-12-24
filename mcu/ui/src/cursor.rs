@@ -14,6 +14,7 @@ use core::fmt::Write;
 use embedded_graphics::mono_font::{MonoTextStyleBuilder, ascii::FONT_5X8};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
+use fpgamap::channel::ChannelId;
 
 /// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame lines).
 pub const PX_PER_DIV: i32 = 25;
@@ -31,17 +32,44 @@ const ROW_CENTRE: i32 = (ROW_MIN + ROW_MAX) / 2;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     None,
-    Volt(usize),
+    Volt(ChannelId),
     Time,
 }
 
 impl Kind {
     pub fn from_menu(m: &crate::menu::UserSettings) -> Kind {
         match m.get(Setting::CursorType) {
-            1 => Kind::Volt(0),
-            2 => Kind::Volt(1),
+            1 => Kind::Volt(ChannelId::Ch1),
+            2 => Kind::Volt(ChannelId::Ch2),
             3 => Kind::Time,
             _ => Kind::None,
+        }
+    }
+}
+
+/// The cursor lines the arrow keys move (`Setting::CursorActive`: 0 A, 1 B, 2 AB).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Active {
+    A,
+    B,
+    Both,
+}
+
+impl Active {
+    pub fn from_menu(m: &crate::menu::UserSettings) -> Active {
+        match m.get(Setting::CursorActive) {
+            0 => Active::A,
+            1 => Active::B,
+            _ => Active::Both,
+        }
+    }
+
+    /// The indices of the active lines.
+    const fn lines(self) -> &'static [usize] {
+        match self {
+            Active::A => &[0],
+            Active::B => &[1],
+            Active::Both => &[0, 1],
         }
     }
 }
@@ -79,7 +107,7 @@ impl Cursors {
     /// redraw): one press = one pixel, a held key steps
     /// `fpgamap::focus::step_mult(repeat)` pixels (8 div held take about 2.5 s). A step that would leave the range
     /// stops at the range end (AB: at the end of the first line to arrive, the distance kept).
-    pub fn key_repeat(&mut self, kind: Kind, active: u8, key: Key, repeat: u16) -> bool {
+    pub fn key_repeat(&mut self, kind: Kind, active: Active, key: Key, repeat: u16) -> bool {
         let (pos, lo, hi, dir) = match (kind, key) {
             (Kind::Volt(_), Key::Up) => (&mut self.rows, ROW_MIN, ROW_MAX, -1),
             (Kind::Volt(_), Key::Down) => (&mut self.rows, ROW_MIN, ROW_MAX, 1),
@@ -87,11 +115,7 @@ impl Cursors {
             (Kind::Time, Key::Right) => (&mut self.cols, COL_MIN, COL_MAX, 1),
             _ => return false,
         };
-        let which: &[usize] = match active {
-            0 => &[0],
-            1 => &[1],
-            _ => &[0, 1],
-        };
+        let which = active.lines();
         // Room to the range end in the key's direction, over all moved lines (AB keeps the distance).
         let room = which
             .iter()
@@ -111,17 +135,15 @@ impl Cursors {
     /// Up+Down in the Cursor focus: the active line(s) to the centre of the trace area (voltage
     /// lines: the centre row, time lines: the centre column; both lines of AB land on it). true = a line moved.
     #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
-    pub fn centre(&mut self, kind: Kind, active: u8) -> bool {
+    pub fn centre(&mut self, kind: Kind, active: Active) -> bool {
         let (pos, to) = match kind {
             Kind::Volt(_) => (&mut self.rows, ROW_CENTRE),
             Kind::Time => (&mut self.cols, COL_CENTRE),
             Kind::None => return false,
         };
         let was = *pos;
-        for (i, p) in pos.iter_mut().enumerate() {
-            if is_active(active, i) {
-                *p = to;
-            }
+        for &i in active.lines() {
+            pos[i] = to;
         }
         *pos != was
     }
@@ -134,10 +156,9 @@ impl Cursors {
             Kind::Time => Some(
                 self.cols.map(|c| (i64::from(c) - s.trig_col).saturating_mul(s.tb_ps as i64) / px),
             ),
-            Kind::Volt(ch) => Some(
-                self.rows
-                    .map(|r| i64::from(s.zero_row[ch & 1] - r) * s.vdiv_uv[ch & 1] as i64 / px),
-            ),
+            Kind::Volt(ch) => Some(self.rows.map(|r| {
+                i64::from(s.zero_row[ch.index()] - r) * s.vdiv_uv[ch.index()] as i64 / px
+            })),
         }
     }
 }
@@ -157,7 +178,7 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
     let d = b - a;
     let (delta, exp, unit) = match kind {
         Kind::Time => (DELTA_T, -12, "s"),
-        Kind::Volt(ch) if s.amp[ch & 1] => (DELTA_A, -6, "A"),
+        Kind::Volt(ch) if s.amp[ch.index()] => (DELTA_A, -6, "A"),
         _ => (DELTA_V, -6, "V"),
     };
     let names = [LINE_LABELS[0], LINE_LABELS[1], delta];
@@ -179,8 +200,8 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
 /// `look::CURSOR_TIME` (they measure no channel; fresh: not the trigger's orange).
 pub fn colour(kind: Kind) -> Code {
     match kind {
-        Kind::Volt(0) => palette::CH1,
-        Kind::Volt(_) => palette::CH2,
+        Kind::Volt(ChannelId::Ch1) => palette::CH1,
+        Kind::Volt(ChannelId::Ch2) => palette::CH2,
         _ => crate::look::CURSOR_TIME,
     }
 }
@@ -272,30 +293,22 @@ pub fn readout_lines(kind: Kind) -> i32 {
     }
 }
 
-/// Which lines are active: A, B or both (Setting::CursorActive 0 / 1 / 2).
-fn is_active(active: u8, i: usize) -> bool {
-    active >= 2 || active as usize == i
-}
-
 /// The readout box moves to the top right while an active time line is inside the columns
 /// of its top-left place, so the box never hides the line being moved. Voltage lines are full width: the box moves down
 /// instead (`readout_top`), never sideways.
-pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: u8) -> bool {
+pub fn readout_dodges(c: &Cursors, kind: Kind, s: &Scale, active: Active) -> bool {
     dodges(c, kind, &readouts(c, kind, s), active)
 }
 
 /// `readout_dodges` of the already formatted `lines` (`readouts`).
-fn dodges(c: &Cursors, kind: Kind, lines: &[Text24; 4], active: u8) -> bool {
+fn dodges(c: &Cursors, kind: Kind, lines: &[Text24; 4], active: Active) -> bool {
     let Some(a) = readout_box(c, kind, lines, false, None) else { return false };
-    kind == Kind::Time
-        && (0..2)
-            .filter(|&i| is_active(active, i))
-            .any(|i| (a.x0 - 1..=a.x1 + 1).contains(&c.cols[i]))
+    kind == Kind::Time && active.lines().iter().any(|&i| (a.x0 - 1..=a.x1 + 1).contains(&c.cols[i]))
 }
 
 /// The active line solid, the inactive one dashed (2 on, 2 off), line ends labelled
 /// "A"/"B" (both kinds) in small text at the top (time) / left (voltage) end, the readout box top left or, while
-/// an active line is inside its rows / columns, top right. `active` = Setting::CursorActive (0 A, 1 B, 2 AB = both).
+/// an active line is inside its rows / columns, top right.
 ///
 /// `focused`: while the CURSOR focus is set the readout box is the selected box, light grey with
 /// black text (as the channel box, main_screen). `label_last_row` = the last row of the label block shown at the top
@@ -306,7 +319,7 @@ pub fn draw_stacked(
     c: &Cursors,
     kind: Kind,
     s: &Scale,
-    active: u8,
+    active: Active,
     focused: bool,
     label_last_row: Option<i32>,
 ) {
@@ -323,7 +336,7 @@ pub fn draw_stacked(
         .background_color(palette::PANEL)
         .build();
     for (i, p) in pos.into_iter().enumerate() {
-        if is_active(active, i) {
+        if active.lines().contains(&i) {
             if time { vline(f, p, lo, hi, code) } else { hline(f, lo, hi, p, code) }
         } else {
             dashed(f, time, p, (lo, hi), code);
@@ -398,6 +411,9 @@ pub(crate) mod tests {
     extern crate std;
     use std::string::String;
 
+    const CH1_V: Kind = Kind::Volt(ChannelId::Ch1);
+    const CH2_V: Kind = Kind::Volt(ChannelId::Ch2);
+
     fn s(v: i64, exp: i32, unit: &str) -> String {
         let mut t = Text24::new();
         eng(&mut t, v, exp, unit).unwrap();
@@ -438,7 +454,7 @@ pub(crate) mod tests {
                 amp: [false; 2],
             },
         );
-        for kind in [Kind::Volt(0), Kind::Volt(1), Kind::Time] {
+        for kind in [CH1_V, CH2_V, Kind::Time] {
             let a = readout_area(&c, kind, &sc, false, None).unwrap();
             let h = 12 * readout_lines(kind);
             assert_eq!((a.y0, a.y1), (readout_top(&c, kind, h), readout_top(&c, kind, h) + h - 1));
@@ -475,18 +491,18 @@ pub(crate) mod tests {
     fn keys_move_the_active_lines_and_ab_keeps_the_distance() {
         let mut c = Cursors::default();
         let d0 = c.rows[1] - c.rows[0];
-        assert!(c.key_repeat(Kind::Volt(0), 0, Key::Up, 0));
+        assert!(c.key_repeat(CH1_V, Active::A, Key::Up, 0));
         assert_eq!(c.rows[0], Cursors::default().rows[0] - 1);
         assert!(
-            !c.key_repeat(Kind::Volt(0), 0, Key::Left, 0),
+            !c.key_repeat(CH1_V, Active::A, Key::Left, 0),
             "time keys do not move voltage lines"
         );
-        assert!(!c.key_repeat(Kind::None, 2, Key::Up, 0));
-        assert!(c.key_repeat(Kind::Time, 1, Key::Right, 0));
+        assert!(!c.key_repeat(Kind::None, Active::Both, Key::Up, 0));
+        assert!(c.key_repeat(Kind::Time, Active::B, Key::Right, 0));
         assert_eq!(c.cols[1], Cursors::default().cols[1] + 1);
         assert_eq!(c.cols[0], Cursors::default().cols[0], "line B active: line A stays");
         let mut b = Cursors::default();
-        assert!(b.key_repeat(Kind::Volt(0), 1, Key::Up, 0));
+        assert!(b.key_repeat(CH1_V, Active::B, Key::Up, 0));
         assert_eq!(
             b.rows,
             [Cursors::default().rows[0], Cursors::default().rows[1] - 1],
@@ -494,7 +510,7 @@ pub(crate) mod tests {
         );
         // AB: both move until the first one hits the frame, then nothing moves.
         let mut moves = 0;
-        while c.key_repeat(Kind::Volt(1), 2, Key::Down, 0) {
+        while c.key_repeat(CH2_V, Active::Both, Key::Down, 0) {
             moves += 1;
         }
         assert_eq!(c.rows[1], ROW_MAX);
@@ -512,12 +528,12 @@ pub(crate) mod tests {
             zero_row: [ROW_CENTRE, ROW_CENTRE],
             amp: [false, true],
         };
-        let v = readouts(&c, Kind::Volt(1), &scale);
+        let v = readouts(&c, CH2_V, &scale);
         let v: std::vec::Vec<&str> = v.iter().map(|t| t.as_str()).collect();
         let delta = "\u{394}A:-2.000A";
         assert_eq!(v[2], delta);
         assert!(v[0].ends_with('A') && v[1].ends_with('A'), "{v:?}");
-        let v0 = readouts(&c, Kind::Volt(0), &scale);
+        let v0 = readouts(&c, CH1_V, &scale);
         assert!(v0[0].as_str().ends_with('V'), "CH1 keeps V");
     }
 
@@ -535,7 +551,7 @@ pub(crate) mod tests {
         let r: std::vec::Vec<&str> = r.iter().map(|t| t.as_str()).collect();
         let time = ["A:-2.000ms", "B:2.000ms", "\u{394}T:4.000ms", "1/\u{394}T:250.0Hz"];
         assert_eq!(r, time);
-        let v = readouts(&c, Kind::Volt(1), &scale);
+        let v = readouts(&c, CH2_V, &scale);
         let v: std::vec::Vec<&str> = v.iter().map(|t| t.as_str()).collect();
         let volt = "\u{394}V:-2.000V";
         assert_eq!(v, ["A:1.000V", "B:-1.000V", volt, ""]);
@@ -560,10 +576,12 @@ pub(crate) mod tests {
     #[test]
     fn draw_stays_inside_the_trace_area() {
         let mut c = Cursors::default();
-        while c.key_repeat(Kind::Time, 0, Key::Left, 0) {}
+        while c.key_repeat(Kind::Time, Active::A, Key::Left, 0) {}
         let scale =
             Scale { tb_ps: 1, trig_col: 0, vdiv_uv: [1, 1], zero_row: [0, 0], amp: [false; 2] };
-        let f = crate::tests::image(|b| draw_stacked(b, &c, Kind::Time, &scale, 2, false, None));
+        let f = crate::tests::image(|b| {
+            draw_stacked(b, &c, Kind::Time, &scale, Active::Both, false, None)
+        });
         for y in 0..crate::HEIGHT {
             for x in 0..crate::WIDTH {
                 if f.get(x, y) != Code::KEY {
@@ -582,11 +600,11 @@ pub(crate) mod tests {
     fn a_fast_step_stops_at_the_range_end_and_ab_keeps_its_distance() {
         let mut c = Cursors::default();
         c.cols = [COL_MAX - 10, COL_MAX - 3];
-        assert!(c.key_repeat(Kind::Time, 2, Key::Right, 40));
+        assert!(c.key_repeat(Kind::Time, Active::Both, Key::Right, 40));
         assert_eq!(c.cols, [COL_MAX - 7, COL_MAX]);
-        assert!(!c.key_repeat(Kind::Time, 2, Key::Right, 40));
+        assert!(!c.key_repeat(Kind::Time, Active::Both, Key::Right, 40));
         c.cols = [COL_MIN + 4, COL_MAX];
-        assert!(c.key_repeat(Kind::Time, 0, Key::Left, 40));
+        assert!(c.key_repeat(Kind::Time, Active::A, Key::Left, 40));
         assert_eq!(c.cols[0], COL_MIN);
     }
 
@@ -602,7 +620,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn render(c: &Cursors, kind: Kind, active: u8) -> std::boxed::Box<crate::Image> {
+    fn render(c: &Cursors, kind: Kind, active: Active) -> std::boxed::Box<crate::Image> {
         crate::tests::image(|b| draw_stacked(b, c, kind, &scale(), active, false, None))
     }
 
@@ -627,9 +645,9 @@ pub(crate) mod tests {
     #[test]
     fn active_a_is_solid_and_b_dashed() {
         let c = Cursors::default();
-        for kind in [Kind::Volt(0), Kind::Volt(1), Kind::Time] {
+        for kind in [CH1_V, CH2_V, Kind::Time] {
             let p = |i: usize| if kind == Kind::Time { c.cols[i] } else { c.rows[i] };
-            let img = render(&c, kind, 0);
+            let img = render(&c, kind, Active::A);
             assert_eq!(line_look(&img, kind, p(0)), (true, false), "{kind:?} A active: A solid");
             assert_eq!(line_look(&img, kind, p(1)), (false, true), "{kind:?} A active: B dashed");
         }
@@ -638,13 +656,13 @@ pub(crate) mod tests {
     #[test]
     fn active_b_is_solid_and_a_dashed() {
         let c = Cursors::default();
-        for kind in [Kind::Volt(0), Kind::Time] {
+        for kind in [CH1_V, Kind::Time] {
             let p = |i: usize| if kind == Kind::Time { c.cols[i] } else { c.rows[i] };
-            let img = render(&c, kind, 1);
+            let img = render(&c, kind, Active::B);
             assert_eq!(line_look(&img, kind, p(1)), (true, false), "{kind:?} B active: B solid");
             assert_eq!(line_look(&img, kind, p(0)), (false, true), "{kind:?} B active: A dashed");
             // AB: both lines are active, both solid
-            let img = render(&c, kind, 2);
+            let img = render(&c, kind, Active::Both);
             assert_eq!(line_look(&img, kind, p(0)), (true, false));
             assert_eq!(line_look(&img, kind, p(1)), (true, false));
         }
@@ -673,18 +691,15 @@ pub(crate) mod tests {
     fn line_ends_are_labelled_a_b_for_both_kinds() {
         let c = Cursors::default();
         // voltage lines: the label sits above the line's left end
-        let img = render(&c, Kind::Volt(0), 0);
+        let img = render(&c, CH1_V, Active::A);
         for (i, name) in ["A", "B"].into_iter().enumerate() {
             let at = Point::new(COL_MIN + 1, c.rows[i] - 9);
-            assert!(same_cell(&img, &glyph(Kind::Volt(0), name, at), at), "voltage label {name}");
+            assert!(same_cell(&img, &glyph(CH1_V, name, at), at), "voltage label {name}");
             let other = if name == "A" { "B" } else { "A" };
-            assert!(
-                !same_cell(&img, &glyph(Kind::Volt(0), other, at), at),
-                "{name} is not {other}"
-            );
+            assert!(!same_cell(&img, &glyph(CH1_V, other, at), at), "{name} is not {other}");
         }
         // time lines: the same names, right of the line's top end
-        let img = render(&c, Kind::Time, 0);
+        let img = render(&c, Kind::Time, Active::A);
         for (i, name) in ["A", "B"].into_iter().enumerate() {
             let at = Point::new(c.cols[i] + 2, ROW_MIN);
             assert!(same_cell(&img, &glyph(Kind::Time, name, at), at), "time label {name}");
@@ -695,14 +710,14 @@ pub(crate) mod tests {
         let mut top = c;
         top.rows[0] = ROW_MIN + 2;
         let at = Point::new(COL_MIN + 1, top.rows[0] + 2);
-        assert!(same_cell(&render(&top, Kind::Volt(1), 0), &glyph(Kind::Volt(1), "A", at), at));
+        assert!(same_cell(&render(&top, CH2_V, Active::A), &glyph(CH2_V, "A", at), at));
         // the label is above the line while it fits (line row 29 -> label row 20) and below it from row 28 up
         for (row, label_row) in [(28, 30), (29, 20)] {
             let mut v = c;
             v.rows[0] = row;
             let at = Point::new(COL_MIN + 1, label_row);
             assert!(
-                same_cell(&render(&v, Kind::Volt(0), 0), &glyph(Kind::Volt(0), "A", at), at),
+                same_cell(&render(&v, CH1_V, Active::A), &glyph(CH1_V, "A", at), at),
                 "row {row}"
             );
         }
@@ -713,7 +728,7 @@ pub(crate) mod tests {
             let at = Point::new(if p <= 303 { p + 2 } else { p - 6 }, ROW_MIN);
             assert!(at.x + 4 <= COL_MAX, "col {p}: the label stays inside the trace area");
             assert!(
-                same_cell(&render(&t, Kind::Time, 0), &glyph(Kind::Time, "A", at), at),
+                same_cell(&render(&t, Kind::Time, Active::A), &glyph(Kind::Time, "A", at), at),
                 "col {p}"
             );
         }
@@ -733,23 +748,23 @@ pub(crate) mod tests {
     fn readout_box_moves_top_right_while_the_active_time_line_is_inside_its_columns() {
         let c = Cursors::default();
         assert!(
-            box_at(&render(&c, Kind::Volt(0), 0), &c, Kind::Volt(0), false),
+            box_at(&render(&c, CH1_V, Active::A), &c, CH1_V, false),
             "lines clear of the box: top left"
         );
         // voltage lines are full width: the box never moves sideways, whatever the line row
         for row in [ROW_MIN, ROW_MIN + 20, ROW_CENTRE, ROW_MAX] {
             let mut v = Cursors::default();
             v.rows[0] = row;
-            assert!(!readout_dodges(&v, Kind::Volt(0), &scale(), 0), "row {row}");
+            assert!(!readout_dodges(&v, CH1_V, &scale(), Active::A), "row {row}");
         }
         // time line inside the box columns
         let mut t = Cursors::default();
         t.cols[1] = COL_MIN + 30;
-        assert!(readout_dodges(&t, Kind::Time, &scale(), 1));
-        assert!(box_at(&render(&t, Kind::Time, 1), &t, Kind::Time, true));
-        assert!(!readout_dodges(&t, Kind::Time, &scale(), 0));
+        assert!(readout_dodges(&t, Kind::Time, &scale(), Active::B));
+        assert!(box_at(&render(&t, Kind::Time, Active::B), &t, Kind::Time, true));
+        assert!(!readout_dodges(&t, Kind::Time, &scale(), Active::A));
         // AB: either line counts
-        assert!(readout_dodges(&t, Kind::Time, &scale(), 2));
+        assert!(readout_dodges(&t, Kind::Time, &scale(), Active::Both));
         // a line on the box's first or last column hides under it: dodge; two columns beside the box: no (the box width
         // follows the line values, so the area is taken per position)
         for col in COL_MIN..=COL_MAX {
@@ -757,14 +772,14 @@ pub(crate) mod tests {
             let a = readout_area(&t, Kind::Time, &scale(), false, None).unwrap();
             if (a.x0..=a.x1).contains(&col) {
                 assert!(
-                    readout_dodges(&t, Kind::Time, &scale(), 1),
+                    readout_dodges(&t, Kind::Time, &scale(), Active::B),
                     "line on col {col} inside the box {}..={}",
                     a.x0,
                     a.x1
                 );
             } else if col < a.x0 - 1 || col > a.x1 + 1 {
                 assert!(
-                    !readout_dodges(&t, Kind::Time, &scale(), 1),
+                    !readout_dodges(&t, Kind::Time, &scale(), Active::B),
                     "line on col {col} beside the box {}..={}",
                     a.x0,
                     a.x1
@@ -786,7 +801,7 @@ pub(crate) mod tests {
                     if same {
                         c.rows[1 - which] = row;
                     }
-                    let a = readout_area(&c, Kind::Volt(0), &scale(), false, None).unwrap();
+                    let a = readout_area(&c, CH1_V, &scale(), false, None).unwrap();
                     assert!(a.y0 >= ROW_MIN && a.y1 <= ROW_MAX, "{a:?} inside the trace area");
                     for p in c.rows {
                         assert!(
@@ -795,19 +810,19 @@ pub(crate) mod tests {
                             c.rows
                         );
                     }
-                    for active in [0u8, 1, 2] {
+                    for active in [Active::A, Active::B, Active::Both] {
                         let img = crate::tests::image(|b| {
-                            draw_stacked(b, &c, Kind::Volt(0), &scale(), active, true, None);
+                            draw_stacked(b, &c, CH1_V, &scale(), active, true, None);
                         });
                         for (i, p) in c.rows.into_iter().enumerate() {
-                            let look = line_look(&img, Kind::Volt(0), p);
-                            let solid = active == 2 || active as usize == i;
+                            let look = line_look(&img, CH1_V, p);
+                            let solid = active.lines().contains(&i);
                             if same && !solid {
                                 continue; // the active line's solid pixels cover the dashed one on the same row
                             }
                             assert!(
                                 if solid { look.0 } else { look.1 },
-                                "line {i} at {p} whole (active {active}, lines {:?})",
+                                "line {i} at {p} whole (active {active:?}, lines {:?})",
                                 c.rows
                             );
                         }
@@ -821,7 +836,7 @@ pub(crate) mod tests {
     #[test]
     fn focused_readout_box_is_light_grey_with_black_text() {
         let c = Cursors::default();
-        let a = readout_area(&c, Kind::Volt(0), &scale(), false, None).unwrap();
+        let a = readout_area(&c, CH1_V, &scale(), false, None).unwrap();
         let count = |img: &crate::Image, code: Code| {
             (a.y0..=a.y1)
                 .flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y)))
@@ -829,30 +844,30 @@ pub(crate) mod tests {
                 .count()
         };
         let on =
-            crate::tests::image(|b| draw_stacked(b, &c, Kind::Volt(0), &scale(), 0, true, None));
+            crate::tests::image(|b| draw_stacked(b, &c, CH1_V, &scale(), Active::A, true, None));
         assert!(
             count(&on, crate::look::SELECT_FILL) > 100 && count(&on, Code::BLACK) > 20,
             "light grey box, black text"
         );
-        assert_eq!(count(&on, colour(Kind::Volt(0))), 0, "no channel-colour text in the lit box");
-        let off = render(&c, Kind::Volt(0), 0);
+        assert_eq!(count(&on, colour(CH1_V)), 0, "no channel-colour text in the lit box");
+        let off = render(&c, CH1_V, Active::A);
         assert_eq!(count(&off, crate::look::SELECT_FILL), 0, "no highlight without the focus");
-        assert!(count(&off, colour(Kind::Volt(0))) > 20 && count(&off, palette::PANEL) > 100);
+        assert!(count(&off, colour(CH1_V)) > 20 && count(&off, palette::PANEL) > 100);
     }
 
     #[test]
     fn up_down_centres_the_active_lines() {
         let mut c = Cursors::default();
-        assert!(c.centre(Kind::Volt(0), 0));
+        assert!(c.centre(CH1_V, Active::A));
         assert_eq!(c.rows, [ROW_CENTRE, Cursors::default().rows[1]]);
         assert_eq!(c.cols, Cursors::default().cols, "time lines stay");
-        assert!(!c.centre(Kind::Volt(0), 0), "already there");
-        assert!(c.centre(Kind::Volt(1), 2));
+        assert!(!c.centre(CH1_V, Active::A), "already there");
+        assert!(c.centre(CH2_V, Active::Both));
         assert_eq!(c.rows, [ROW_CENTRE; 2]);
         let mut t = Cursors::default();
-        assert!(t.centre(Kind::Time, 1));
+        assert!(t.centre(Kind::Time, Active::B));
         assert_eq!(t.cols, [Cursors::default().cols[0], COL_CENTRE]);
-        assert!(!t.centre(Kind::None, 2));
+        assert!(!t.centre(Kind::None, Active::Both));
     }
 
     #[test]
@@ -865,15 +880,15 @@ pub(crate) mod tests {
         assert_eq!(readout_area(&d, Kind::Time, &scale(), false, None).unwrap().y0, 22);
         // lines pushed to every end of the range: no pixel on the frame lines, the line on the end pixel
         let mut c = Cursors::default();
-        while c.key_repeat(Kind::Time, 0, Key::Left, 0) {}
-        while c.key_repeat(Kind::Time, 1, Key::Right, 0) {}
-        while c.key_repeat(Kind::Volt(0), 0, Key::Up, 0) {}
-        while c.key_repeat(Kind::Volt(0), 1, Key::Down, 0) {}
+        while c.key_repeat(Kind::Time, Active::A, Key::Left, 0) {}
+        while c.key_repeat(Kind::Time, Active::B, Key::Right, 0) {}
+        while c.key_repeat(CH1_V, Active::A, Key::Up, 0) {}
+        while c.key_repeat(CH1_V, Active::B, Key::Down, 0) {}
         assert_eq!((c.cols, c.rows), ([11, 310], [20, 219]));
         for (kind, line_px) in
-            [(Kind::Time, [(11, 100), (310, 100)]), (Kind::Volt(0), [(100, 20), (100, 219)])]
+            [(Kind::Time, [(11, 100), (310, 100)]), (CH1_V, [(100, 20), (100, 219)])]
         {
-            let img = render(&c, kind, 2);
+            let img = render(&c, kind, Active::Both);
             for (x, y) in line_px {
                 assert_eq!(img.get(x, y), colour(kind), "{kind:?}: the line at the range end");
             }
@@ -897,16 +912,15 @@ pub(crate) mod tests {
     #[test]
     fn menu_type_and_colours_are_fixed() {
         let mut user = crate::menu::UserSettings::new();
-        for (v, kind) in [(0, Kind::None), (1, Kind::Volt(0)), (2, Kind::Volt(1)), (3, Kind::Time)]
-        {
+        for (v, kind) in [(0, Kind::None), (1, CH1_V), (2, CH2_V), (3, Kind::Time)] {
             user.set(Setting::CursorType, v);
             assert_eq!(Kind::from_menu(&user), kind, "Cursor type {v}");
         }
         let c = Cursors::default();
-        let img = |kind| render(&c, kind, 2);
+        let img = |kind| render(&c, kind, Active::Both);
         let on_line = [
-            (Kind::Volt(0), img(Kind::Volt(0)).get(100, c.rows[0] as usize), palette::CH1),
-            (Kind::Volt(1), img(Kind::Volt(1)).get(100, c.rows[0] as usize), palette::CH2),
+            (CH1_V, img(CH1_V).get(100, c.rows[0] as usize), palette::CH1),
+            (CH2_V, img(CH2_V).get(100, c.rows[0] as usize), palette::CH2),
             (Kind::Time, img(Kind::Time).get(c.cols[0] as usize, 100), crate::look::CURSOR_TIME),
         ];
         for (kind, got, want) in on_line {
@@ -930,8 +944,8 @@ pub(crate) mod tests {
             amp: [false; 2],
         };
         let c = Cursors::default();
-        assert_eq!(c.values(Kind::Volt(0), &s), Some([-360_000, -4_360_000]));
-        assert_eq!(c.values(Kind::Volt(1), &s), Some([2_220_000, 220_000]));
+        assert_eq!(c.values(CH1_V, &s), Some([-360_000, -4_360_000]));
+        assert_eq!(c.values(CH2_V, &s), Some([2_220_000, 220_000]));
     }
 
     /// The voltage readout box (36 rows) sits at the first of: top 22, bottom 183, just below line A (row + 11), just below
@@ -954,8 +968,8 @@ pub(crate) mod tests {
             ([173, 67], 78), // line A's place ends on row 219: just below line B
         ] {
             let c = Cursors { rows, ..Cursors::default() };
-            assert_eq!(readout_top(&c, Kind::Volt(0), 36), want, "lines {rows:?}");
-            assert_eq!(readout_rows(&c, Kind::Volt(1)), Some((want, want + 35)), "lines {rows:?}");
+            assert_eq!(readout_top(&c, CH1_V, 36), want, "lines {rows:?}");
+            assert_eq!(readout_rows(&c, CH2_V), Some((want, want + 35)), "lines {rows:?}");
         }
     }
 
@@ -963,7 +977,7 @@ pub(crate) mod tests {
     #[test]
     fn readout_box_sits_2px_from_both_frames() {
         let c = Cursors::default();
-        for kind in [Kind::Volt(0), Kind::Volt(1), Kind::Time] {
+        for kind in [CH1_V, CH2_V, Kind::Time] {
             let (l, r) = (
                 readout_area(&c, kind, &scale(), false, None).unwrap(),
                 readout_area(&c, kind, &scale(), true, None).unwrap(),
@@ -989,10 +1003,10 @@ pub(crate) mod tests {
         let mut dodge = Cursors::default();
         dodge.rows[0] = ROW_MIN + 20;
         for (name, c, kind, active) in [
-            ("cursor_active_a", Cursors::default(), Kind::Volt(0), 0),
-            ("cursor_active_b", Cursors::default(), Kind::Volt(0), 1),
-            ("cursor_time_active_a", Cursors::default(), Kind::Time, 0),
-            ("cursor_dodging_box", dodge, Kind::Volt(0), 0),
+            ("cursor_active_a", Cursors::default(), CH1_V, Active::A),
+            ("cursor_active_b", Cursors::default(), CH1_V, Active::B),
+            ("cursor_time_active_a", Cursors::default(), Kind::Time, Active::A),
+            ("cursor_dodging_box", dodge, CH1_V, Active::A),
         ] {
             let img = crate::tests::image(|b| {
                 crate::main_screen::draw(b, &crate::main_screen::REFERENCE_VIEW);
