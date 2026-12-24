@@ -1,9 +1,9 @@
-//! DMM screen (the stock DMM reference 'Stock UX' + contract rows C1-C10): a view of the `dmm::Session`, key -> chip plan
-//! mapping and drawing. The chip link (USART, switch lines, plan timing) is the firmware's; this module only decides
-//! which `dmm::Plan` a key needs and what the screen shows. Own look (not an exact stock copy), stock functions:
-//! F1 DCV <-> ACV, F2 DCA <-> ACA, F3 high <-> low input, F4 Ohm -> Cont -> Diode -> Cap, Measure = RANGE step,
-//! Auto = AUTO range, Trigger = REL, Run/Stop = local hold (the chip also gets its byte 1, C9), Return = Min/Max/Average
-//! on / off, Down = restart them (`dmm::Stats`, own feature).
+//! DMM screen: a view of the `dmm::Session`, key -> chip plan mapping and drawing. The chip link
+//! (USART, switch lines, plan timing) is the firmware's; this module only decides which `dmm::Plan`
+//! a key needs and what the screen shows. Keys: F1 DCV <-> ACV, F2 DCA <-> ACA, F3 high <-> low
+//! input, F4 Ohm -> Cont -> Diode -> Cap, Measure = RANGE step, Auto = AUTO range, Trigger = REL,
+//! Run/Stop = local hold (the chip also gets its byte 1), Return = Min/Max/Average on / off,
+//! Down = restart them (`dmm::Stats`, own feature).
 
 use crate::text::Text24;
 use crate::main_screen::PowerShown;
@@ -44,7 +44,7 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
         _ => None,
     };
     if let Some(n) = fkey {
-        // Stock F keys clear the local hold and send no byte 1 (the stock DMM reference 'Stock UX'); REL is the chip's (frame b7 bit 6).
+        // F keys clear the local hold and send no byte 1; REL is the chip's (frame b7 bit 6).
         d.set_hold(false);
         return match dmm::fkey_target(n, cur) {
             Some(t) => DmmEvent::Run(dmm::plan_to(cur, t)),
@@ -126,8 +126,7 @@ pub fn value_text(r: &Reading, v: Variant) -> Text24 {
     t
 }
 
-/// `s` with the look's ohm text (`page::OHM`) for the chip's "Ω": the fresh faces draw the Ω glyph, the stock fonts
-/// are ASCII and keep "Ohm".
+/// `s` with the look's ohm text (`page::OHM`) for the chip's "Ω": the faces draw the Ω glyph.
 fn push_unit_text(t: &mut Text24, s: &str) {
     for c in s.chars() {
         let _ = if c == 'Ω' { t.write_str(page::OHM) } else { t.write_char(c) };

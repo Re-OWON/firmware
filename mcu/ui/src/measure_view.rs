@@ -1,8 +1,8 @@
-//! Automatic measurement readout (HDS300 manual 'Automatic Measurement': MEASURE -> F1, Measure ON/OFF, Source,
-//! Type + Add/Del; the chosen types are listed at the lower left of the screen). Our layout, not a stock copy: one
-//! line per chosen type in measurement-type order, "<label>:<value>" in the source channel colour on the panel colour,
-//! stacked up from `bottom`. Labels: stock = the manual's abbreviations (F, T, Va, Mi, Ma, Vpp, V, RMS, RT, FT, PW, NW);
-//! fresh = the type's name in the Measure > Type list (`TYPE_NAMES`, one name per type on list and readout).
+//! Automatic measurement readout: MEASURE -> F1, Measure ON/OFF, Source, Type + Add/Del; the chosen
+//! types are listed at the lower left of the screen. One line per chosen type in measurement-type
+//! order, "<label>:<value>" in the source channel colour on the panel colour, stacked up from
+//! `bottom`. A label is the type's name in the Measure > Type list (`TYPE_NAMES`, one name per type
+//! on list and readout).
 
 use crate::cursor::eng;
 use crate::draw::{slot_cell, slot_text, text_cell, text_width, KEY_AREA};
@@ -33,7 +33,7 @@ pub(crate) const LINE_SLOT_W: i32 = 6 * 14;
 /// Slot width of one Stats cell (the cells start 80 px apart; 3 px pen gap, and a value ending in the S face's "V" ends
 /// its pen on V's blank right bearing, so >= 4 blank ink columns separate two cells).
 pub(crate) const STAT_SLOT_W: i32 = 77;
-/// Room the Mask readout leaves for the counter right of it (15 stock characters).
+/// Room the Mask readout leaves for the counter right of it (15 characters of 6 px).
 const COUNTER_SLOT_W: i32 = 6 * 15;
 
 /// What the readout shows.
@@ -152,7 +152,7 @@ fn fixed(t: &mut Text24, milli: i64, decimals: u32, unit: &str) -> core::fmt::Re
     t.write_str(unit)
 }
 
-/// One readout line, e.g. stock "F:1.000kHz", "Vpp:2.000V", "RT:-"; fresh "Freq:1.000kHz", "Rise:-".
+/// One readout line, e.g. "Freq:1.000kHz", "Pk-pk:2.000V", "Rise:-".
 pub fn line(k: usize, v: Option<Value>, probe: u16) -> Text24 {
     let mut t = Text24::new();
     let _ = t.write_str(LABELS[k.min(LABELS.len() - 1)]);
@@ -705,9 +705,8 @@ mod tests {
             let first = cols.next();
             let last = cols.last();
             assert_eq!(first, Some(c0 + 3), "Show {show}: first drawn column vs panel_cols {c0}..={c1}");
-            // Fresh: `slot_cell` fills the whole slot, so the ink ends exactly on the last column. Stock: the cell is the text only (left-anchored
-            // at the slot start, its background as wide as the text), so the ink ends at the widest text, inside the slot (this sample's texts
-            // are shorter than the 14-character slot); `panel_cols` is the slot bound the host mask must cover.
+            // `slot_cell` fills the whole slot, so the ink ends exactly on the last column;
+            // `panel_cols` is the slot bound the host mask must cover.
             assert_eq!(last, Some(c1), "Show {show}: last drawn column vs panel_cols {c0}..={c1}");
         }
     }

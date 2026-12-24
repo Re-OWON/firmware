@@ -15,7 +15,7 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     // trace area and cursor range (d37_rows ROW_MIN .. COL_MAX)
     emit("draw.KEY_AREA", &rect(KEY_AREA));
     emit("cursor.range", &[COL_MIN, COL_MAX, ROW_MIN, ROW_MAX]);
-    // the cursor lines run down to the row above the stock bar (uic_unit cursor columns)
+    // the cursor lines run down to the row above the menu bar
     emit("cursor.line_rows", &[ROW_MIN, MENU_Y0 - 1]);
     // the REF info lines: first row of the first line, line pitch, left pen column (ref_unit info_lines)
     emit("main_screen.REF_INFO", &[crate::main_screen::REF_INFO_ROW, crate::main_screen::REF_INFO_PITCH, crate::main_screen::REF_INFO_COL]);
@@ -23,7 +23,7 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     emit("cursor.readout", &[crate::cursor::READOUT_TOP, CELL_H, CELL_BASE]);
     // measure readout: pen column of every line (measure_view)
     emit("measure_view.READOUT_X", &[crate::measure_view::READOUT_X]);
-    // the stock menu bar: first row, whole bar, the four soft-key boxes' columns
+    // the menu bar: first row, whole bar, the four soft-key boxes' columns
     emit("softkeys.MENU_Y0", &[MENU_Y0]);
     emit("softkeys.BAR", &rect(BAR));
     for slot in 0..4 {

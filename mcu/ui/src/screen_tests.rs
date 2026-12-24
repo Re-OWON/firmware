@@ -40,7 +40,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let mut text = main_screen::LiveText::new();
     let held = v.running && held;
     let live = main_screen::live(&screen::live_input(menu, user, shown, v.running, held, v.power, v.triggered, v.trig_means), &mut text, main_screen::TextBlocks::ALL);
-    // The look's status cells over an open menu (fresh: above the tray; stock: none)
+    // The look's status cells over an open menu (above the tray)
     let live = main_screen::MainView { menu_open: menu.is_open(), ..live };
     main_screen::draw(frame, &live);
     let cursor_kind = cursor::Kind::from_menu(user);

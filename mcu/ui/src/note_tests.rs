@@ -19,10 +19,10 @@ fn screens() -> [(&'static str, std::boxed::Box<dyn Fn(&mut Frame)>); 3] {
     ]
 }
 
-/// The note shows `want` in `tone`; with it drawn, every changed pixel of every screen lies inside the note's own
-/// rectangle (the `BAND` rows, centred, at most MAX_CHARS wide), the text ink has the tone's colour (`tone_ink`), the
-/// fresh look frames the box with LINE (stock: no frame), and the band is part of the trace area (so nothing outside it,
-/// bars included, is touched).
+/// The note shows `want` in `tone`; with it drawn, every changed pixel of every screen lies inside
+/// the note's own rectangle (the `BAND` rows, centred, at most MAX_CHARS wide), the text ink has
+/// the tone's colour (`tone_ink`), the box is framed with LINE, and the band is part of the trace
+/// area (so nothing outside it, bars included, is touched).
 /// The unit gap and the Ohm text of the GEN limit notes (touching, the omega).
 const GAP: &str = "";
 const OHM: &str = "\u{3a9}";
@@ -347,7 +347,8 @@ fn selfcal_cancelled() {
     assert!(!n.selfcal_result(0, "Running"), "state words are not results");
 }
 
-/// GEN: Up on the Amplitude field at the limit -> "Max 2.500Vpp at 50Ω" (stock "Max 2.500 Vpp at 50 Ohm"; the key's state, not a typed text).
+/// GEN: Up on the Amplitude field at the limit -> "Max 2.500Vpp at 50Ω" (the key's state, not a
+/// typed text).
 #[test]
 fn gen_limit_refused_step() {
     let mut g = Rig::new(); // 5 Vpp open circuit, 50 Ohm load: 2.500 Vpp at the load

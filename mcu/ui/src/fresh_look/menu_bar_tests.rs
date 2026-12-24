@@ -1,6 +1,6 @@
-//! Fresh-look menu tests (tray B): the open/close band pair (mock r2_24), the status cells over a
-//! cursor, the Upgrade cell twin of the stock `upgrade_box_shows_state`, the slot-fit assert (tray cell, peek column: 0
-//! overflow lines; the tray title and value lines keep an empty row between them) and the tab dot clearance.
+//! Menu bar tests: the open/close band pair (mock r2_24), the status cells over a cursor, the
+//! Upgrade cell, the slot-fit assert (tray cell, peek column: 0 overflow lines; the tray title and
+//! value lines keep an empty row between them) and the tab dot clearance.
 
 extern crate std;
 use crate::face::T2;
@@ -83,8 +83,8 @@ fn cursor_at_row_200_leaves_the_open_menu_cells_intact() {
     assert!((0..crate::WIDTH).any(|x| closed.get(x, 200) != plain.get(x, 200)), "the cursor shows with the menu closed");
 }
 
-/// Twin of the stock `upgrade_box_shows_state` (stock_look/menu_bar_tests.rs) without its stock CRC: Idle, Armed, Error,
-/// the prompt and a note differ from each other inside tray cell 2 only (+ the confirm panel of the prompt).
+/// Idle, Armed, Error, the prompt and a note differ from each other inside tray cell 2 only (+ the
+/// confirm panel of the prompt).
 #[test]
 fn upgrade_cell_shows_state() {
     let mut m = Menu::new();

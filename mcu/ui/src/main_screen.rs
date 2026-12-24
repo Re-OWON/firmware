@@ -1,17 +1,18 @@
-//! The scope main screen overlay to the stock geometry of ../docs/28-stock-screen-layout: top bar
-//! (mode, run marker, timebase, trigger-position bar, trigger delay, status icons), bottom bar (CH1, CH2, sample
-//! rate, trigger), the trace-area side strips with the level markers, and the trigger-time marker. The graticule,
-//! grid and traces are FPGA layers under the colour key (cols 10..=311, rows 19..=220).
+//! The scope main screen overlay: top bar (mode, run marker, timebase, trigger-position bar,
+//! trigger delay, status icons), bottom bar (CH1, CH2, sample rate, trigger), the trace-area side
+//! strips with the level markers, and the trigger-time marker. The graticule, grid and traces are
+//! FPGA layers under the colour key (cols 10..=311, rows 19..=220).
 //!
-//! Text goes through `draw::text`: FACE_S; deg/Ohm glyphs come with the screens that need them. Values arrive preformatted.
+//! Text goes through `draw::text`: FACE_S; deg/Ohm glyphs come with the screens that need them.
+//! Values arrive preformatted.
 
 use crate::draw::{Area, KEY_AREA};
 use crate::{palette, Code, Frame};
 use embedded_graphics::prelude::*;
 use fpgamap::focus::Focus;
 
-/// Where text and icons of our own design go (our glyphs differ from stock): the host compare vs a stock shot skips
-/// these and requires ink inside each; every other pixel outside `KEY_AREA` must equal the stock colour.
+/// Where text and icons of our own design go: slot name and area. The host image compare (mcu/host)
+/// reads them.
 pub const TEXT_SLOTS: [(&str, Area); 11] = [
     ("mode", Area { x0: 4, x1: 35, y0: 3, y1: 16 }),
     ("timebase", Area { x0: 53, x1: 101, y0: 3, y1: 16 }),
@@ -111,8 +112,8 @@ impl MainView<'_> {
     }
 }
 
-/// The state of the stock reference shot (an LCD read-back of the stock firmware, docs/28-stock-screen-layout.md): Auto, M:1.0ms, CH1 + CH2
-/// 1.00 V DC at +2 / -2 div, 250 kSa/s, CH1 DC rising edge at 0 V.
+/// The state of the reference view: Auto, M:1.0ms, CH1 + CH2 1.00 V DC at +2 / -2 div, 250 kSa/s,
+/// CH1 DC rising edge at 0 V.
 pub const REFERENCE_VIEW: MainView<'static> = MainView {
     mode: "Auto",
     pill: Pill::Wait,
@@ -192,9 +193,9 @@ pub fn ref_info_lines(refs: &crate::refs::RefShown) -> usize {
     (0..fpgamap::refwave::SLOTS).filter(|&s| refs.info(s).is_some()).count() + refs.missing().is_some() as usize
 }
 
-/// The REF info line of shown slot `slot` (8.x-REF): "R<n> CH<s> <V/div at the probe tip> <time/div>", e.g.
-/// stock "R1 CH1 1.00 V 500us", fresh "R1 CH1 1.00V 500μs" (the look's chrome V/div format `chrome3` and time/div
-/// text `timebase_text`, as the bottom and top bars).
+/// The REF info line of shown slot `slot`: "R<n> CH<s> <V/div at the probe tip> <time/div>", e.g.
+/// "R1 CH1 1.00V 500μs" (the chrome V/div format `chrome3` and the time/div text `timebase_text`,
+/// as the bottom and top bars).
 pub fn ref_info_line<W: core::fmt::Write>(w: &mut W, slot: usize, info: &fpgamap::refwave::Info) -> core::fmt::Result {
     let range = (info.range as usize).min(fpgamap::fe::VDIV_UV.len() - 1);
     let opt = (info.probe as usize).min(fpgamap::user::PROBE_FACTOR.len() - 1);
@@ -318,8 +319,9 @@ pub struct LiveChannel {
 pub struct PowerInput {
     /// Battery voltage in mV; None = no reading (ADC error / none yet): no bars.
     pub battery_mv: Option<u32>,
-    /// PB0 low = external (USB/charger) power: USB plug + charging bolt (the stock app draws the bolt from the same
-    /// pin, the stock SCPI reference 'power diagnostics'; HYPOTHESIS: PB0 = charger STAT or nPG, so the bolt does not mean 'not full').
+    /// PB0 low = external (USB/charger) power: USB plug + charging bolt.
+    /// HYPOTHESIS: PB0 = charger STAT or nPG, so the bolt does not mean 'not full';
+    /// PB0 read on a full battery proves it.
     pub external: bool,
     /// 8.x-LOWBAT: the low-battery power-off is pending (note before the power drops).
     pub low_battery_off: bool,
@@ -374,7 +376,7 @@ pub struct LiveInput {
     pub auto_sweep: bool,
     /// Trigger sweep Single (armed: "Ready" until the record ends in "Stop").
     pub single: bool,
-    /// FPGA status trigger wait state != 0 (docs/46 status [3:2], the stock 0x3C): real source edges within the auto timeout.
+    /// FPGA status trigger wait state != 0: real source edges within the auto timeout.
     pub triggered: bool,
     /// Roll (scan) mode (fpgamap Acq::roll): mode label "Scan" while running.
     pub roll: bool,
@@ -504,18 +506,17 @@ fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
     }
 }
 
-/// Column of record sample `x` on the trigger-position bar's memory line (`main_chrome::MEMORY_LINE` = the whole
-/// record; stock 109..=211).
+/// Column of record sample `x` on the trigger-position bar's memory line
+/// (`main_chrome::MEMORY_LINE` = the whole record).
 fn bar_col(x: i64, len: u32) -> i32 {
     let (c0, c1) = crate::main_chrome::MEMORY_LINE;
     let len = len.max(1) as i64;
     (c0 as i64 + ((c1 - c0) as i64 * x.clamp(0, len) + len / 2) / len) as i32
 }
 
-/// Screen row of a GND/level marker `px` pixels above the trace-area centre, kept inside the trace area by `half`
-/// marker rows (the look's `main_chrome::ZERO_MARKER_HALF` / `LEVEL_MARKER_HALF`, the whole marker stays
-/// in rows ROW_MIN..=ROW_MAX at either clamp end) (HYPOTHESIS: stock clamps an off-screen marker at the edge; no stock
-/// shot of one yet).
+/// Screen row of a GND/level marker `px` pixels above the trace-area centre, kept inside the trace
+/// area by `half` marker rows (`main_chrome::ZERO_MARKER_HALF` / `LEVEL_MARKER_HALF`; the whole
+/// marker stays in rows ROW_MIN..=ROW_MAX at either clamp end).
 fn marker_row(px: i32, half: i32) -> i32 {
     use crate::cursor::{ROW_MAX, ROW_MIN};
     ((ROW_MIN + ROW_MAX) / 2 - px).clamp(ROW_MIN + half, ROW_MAX - half)
@@ -613,8 +614,8 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
     };
     let status = Status::of(inp.stopped, inp.single, inp.auto_sweep, inp.triggered, inp.roll);
     MainView {
-        // stock app 0x080217b0 / 0x08046f10 (labels 0x0804709c..): Auto -> 0x3C != 0 ? Trig : Auto;
-        // Normal -> 0x3C != 0 ? Trig : Ready; Single (armed) -> Ready; stopped -> Stop (HDS300 manual).
+        // Auto -> trigger wait != 0 ? Trig : Auto; Normal -> trigger wait != 0 ? Trig : Ready;
+        // Single (armed) -> Ready; stopped -> Stop.
         mode: match status {
             Status::Stop => "Stop",
             Status::Ready => "Ready",
@@ -651,8 +652,8 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
     }
 }
 
-/// The '!' in the battery icon below the stock 3.5 V level, and its priority below the
-/// power-off note.
+/// The '!' in the battery icon below the 3.5 V level (`MEASUREMENT_WARN_MV`), and its priority
+/// below the power-off note.
 #[cfg(test)]
 mod low_battery_warn_tests {
     extern crate std;

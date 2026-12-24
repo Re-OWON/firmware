@@ -33,7 +33,7 @@ use fpgamap::decode_uart::{Entry, Fault};
 /// The bus row (14 rows).
 pub const ROW_TOP: i32 = 179;
 pub const ROW_BOTTOM: i32 = 192;
-/// Text baseline inside a box (`draw::text` cell: glyph top = baseline - 9 for stock FONT_6X12, FACE_S cap 8 sits inside, so the glyphs occupy 180..189).
+/// Text baseline inside a box (`draw::text`: its glyph rows lie at baseline - 8 ..= baseline + 2).
 const BASELINE: i32 = ROW_TOP + 10;
 /// Fewest pixels a box is drawn with (a narrower span is widened: a single byte must stay visible).
 const MIN_W: i32 = 3;

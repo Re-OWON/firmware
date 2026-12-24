@@ -359,7 +359,7 @@ pub static HOR: MenuDef = MenuDef {
             Item::Next,
         ],
         [
-            // The stock "Refresh High/Low" item is not shown: nothing in the fw reads it.
+            // The "Refresh High/Low" item is not shown: nothing in the fw reads it.
             Item::Action { title: "Hor", label: "Center", act: Act::HorCenter, confirm: false },
             Item::Choice { title: "Counter", setting: Setting::Counter, options: OFF_ON },
             // F3 = the only empty HOR 2/2 slot
@@ -450,11 +450,11 @@ pub static DECODE_MENUS: [&MenuDef; 9] = [
     &DECODE_MODBUS,
 ];
 
-/// The Decode menu with decode Off: the Decode item and Format. HYPOTHESIS (stock has
-/// no decode, no source says what an Off menu shows): Input / Setup of a protocol that is not running are hidden; Format
-/// (the display format of the list and boxes, not tied to a protocol) follows the Decode item (F2, the page re-packs) and sets the kept format bits.
-/// The protocol bits stay in the options on Off (the trigger's serial page reads them); pressing Decode from Off picks
-/// UART, the first option after Off.
+/// The Decode menu with decode Off: the Decode item and Format. Input / Setup of a protocol that is
+/// not running are hidden; Format (the display format of the list and boxes, not tied to a
+/// protocol) follows the Decode item (F2, the page re-packs) and sets the kept format bits. The
+/// protocol bits stay in the options on Off (the trigger's serial page reads them); pressing Decode
+/// from Off picks UART, the first option after Off.
 pub(crate) static DECODE_OFF: MenuDef = MenuDef {
     name: "Decode",
     pages: &[[
@@ -918,7 +918,8 @@ pub static SYSTEM: MenuDef = MenuDef {
             Item::Next,
         ],
         [
-            // The stock "USB MSC/HID" item is not shown: the fw has one USB personality (its slot is Auto dim now).
+            // The "USB MSC/HID" item is not shown: the fw has one USB personality (its slot is Auto
+            // dim).
             Item::Action { title: "Factory", label: "", act: Act::FactorySetting, confirm: true },
             // Manual p22 'perform automatic correction after confirming readiness'.
             Item::Action { title: "Self-cal", label: "", act: Act::SelfCal, confirm: true },

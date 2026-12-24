@@ -1,9 +1,9 @@
-//! About panel (HDS300 manual p21 System > System 'About: the instrument model, serial number, version
-//! and checksum'): a panel over the trace area, opened by the About item, closed by the next key (that key does not
-//! act otherwise). Our layout (info panel): label + value in two columns, white on the panel colour, a hint line at the bottom.
-//! Shown: model, serial, firmware version, the FPGA image (0xBE image ID; on an interface v3 image also map_rev 0x04, shown as major.minor, and the
-//! build commit word 0x06), turned-on time. No checksum line: the new app has no image checksum yet (the stock
-//! bootloader checks the update file itself).
+//! About panel over the trace area: model, serial, firmware version, FPGA image, turned-on time.
+//! Opened by the About item, closed by the next key (that key does nothing else).
+//! Layout: label + value in two columns, white on the panel colour, a hint line at the bottom.
+//! FPGA row: image ID (register 0xBE); on an interface v3 image also map_rev (0x04, shown as
+//! major.minor) and the build commit word (0x06).
+//! No checksum line: the app has no image checksum; the bootloader checks the update file itself.
 
 use crate::draw::{text, value_text, Area};
 use crate::text::Text24;
@@ -41,8 +41,8 @@ pub fn lines(a: &About) -> [(&'static str, Text24); 5] {
     out
 }
 
-/// Left column: label width 10 chars (up to 8 of value); right column from this x: label 7 chars + up to 13 of value
-/// (stock fixed pitch; the fresh look ends each value at its column's end: `RIGHT_X - 6` / `PANEL.x1 - 6`).
+/// Left column: label width 10 chars (up to 8 of value); right column from this x: label 7 chars +
+/// up to 13 of value. Each value ends at its column's end: `RIGHT_X - 6` / `PANEL.x1 - 6`.
 pub(crate) const RIGHT_X: i32 = crate::menu::PANEL_TEXT_X + 6 * 18;
 
 // Cold (page open only): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
@@ -89,7 +89,7 @@ mod tests {
         let shown: [(&str, &str); 5] = core::array::from_fn(|i| (l[i].0, l[i].1.as_str()));
         assert_eq!(shown, [("Model", "HDS307S"), ("Serial", "0001"), ("Firmware", "0.1"), ("FPGA", "53C4 2.0 a07b"), ("Turned on", "01h:02m")]);
         let old = About { image_id: 0x5307, v3: None, ..A };
-        assert_eq!(lines(&old)[3].1.as_str(), "5307", "no v3 rows on a foreign image (stock slot A)");
+        assert_eq!(lines(&old)[3].1.as_str(), "5307", "no v3 rows on a foreign image");
     }
 
     #[test]

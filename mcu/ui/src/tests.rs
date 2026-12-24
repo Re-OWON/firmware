@@ -306,8 +306,8 @@ fn live_view_follows_the_setup() {
         c0 + ((c1 - c0) * x + 2000) / 4000
     };
     let v = live(&inp, &mut t, TextBlocks::ALL);
-    // Stock reference bar + delay at the centred window (REFERENCE_VIEW: 4K, 3000 samples on screen).
-    // the zero T offset prints the no-prefix group (CHROME_ZERO); the unit rule: no gap, micro = U+03BC
+    // Reference bar + delay at the centred window (REFERENCE_VIEW: 4K, 3000 samples on screen).
+    // The zero T offset prints the no-prefix group (CHROME_ZERO); unit rule: no gap, micro = U+03BC
     let zero_delay = "0.000s";
     let (ten_volt, tb_500us) = ("10.0V", "500μs");
     assert_eq!((v.window, v.trig_col_bar, v.trig_time_col, v.trig_delay), ((bar(499), bar(3499)), bar(2000), crate::cursor::TRIG_COL, zero_delay));
@@ -317,7 +317,7 @@ fn live_view_follows_the_setup() {
     assert_eq!((v.trig_label, v.trig_level, v.trig_level_row), ("CH1:DC", ten_volt, 94));
     // status slot from the power state (3.80 V = 2 bars, no external power = no plug, no bolt).
     assert_eq!((v.power.battery_bars, v.power.external), (2, false));
-    // the stock status labels (stock app 0x080217b0)
+    // the status labels
     for (auto, single, trig, stopped, label) in [(true, false, false, false, "Auto"), (true, false, true, false, "Trig"),
         (false, false, false, false, "Ready"), (false, false, true, false, "Trig"), (false, true, true, false, "Ready"),
         (false, true, true, true, "Stop"), (true, false, true, true, "Stop")] {

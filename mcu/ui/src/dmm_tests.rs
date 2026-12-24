@@ -208,8 +208,7 @@ fn hold_freezes_shown_reading() {
     assert!(!d.hold);
 }
 
-/// Stock F keys clear the local hold and send no byte 1 (the stock DMM reference 'Stock UX', function 0x08035458:
-/// only SELECT and pattern calls); the chip hold is left alone, ours does the same on every F key.
+/// F keys clear the local hold and send no byte 1: the chip hold is left alone on every F key.
 #[test]
 fn fkeys_clear_local_hold_without_chip_hold_byte() {
     for k in [Key::F1, Key::F2, Key::F3, Key::F4] {
