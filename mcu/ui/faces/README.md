@@ -7,9 +7,9 @@ Two runs are byte-identical for the BDFs and `face_tables.rs`. The ui test `tabl
 
 | Static | File | Face | Source | Version | Licence |
 |---|---|---|---|---|---|
-| FACE_S | H1_S.txt -> H1_S.bdf | H1 S: own drawing, cap 8, x-height 6, desc 2, stem 1, digit advance 6, 100 glyphs | hand-drawn `.txt`; drawn from stock metric numbers only; 35/99 S and 4/99 M glyph shapes coincide with helvR08/helvB14 (forced shapes at this grid); no stock pixel comparison recorded | H1 | own work (project licence) |
+| FACE_S | H1_S.txt -> H1_S.bdf | H1 S: own drawing, cap 8, x-height 6, desc 2, stem 1, digit advance 6, 100 glyphs | hand-drawn `.txt`; drawn from metric numbers only; 35/99 S and 4/99 M glyph shapes coincide with helvR08/helvB14 (forced shapes at this grid) | H1 | own work (project licence) |
 | FACE_M | H1_M.txt -> H1_M.bdf | H1 M: own drawing, cap 10, x-height 8, desc 3, stem 2, digit advance 8, 100 glyphs | hand-drawn `.txt`; same provenance line as FACE_S | H1 | own work (project licence) |
-| FACE_XL | H1_XL.txt -> H1_XL.bdf | H1 XL: own drawing, cap 46, stem 7, digit ink 28, digit advance 34, 1 bpp, digits + `. -`, space, O, L (15 glyphs) | hand-drawn `.txt`; no Noto or stock pixel comparison recorded. The former XL face was Noto Sans Condensed Bold 64 px (OFL); it is not in this tree | H1 | own work (project licence) |
+| FACE_XL | H1_XL.txt -> H1_XL.bdf | H1 XL: own drawing, cap 46, stem 7, digit ink 28, digit advance 34, 1 bpp, digits + `. -`, space, O, L (15 glyphs) | hand-drawn `.txt`; no Noto pixel comparison recorded. The former XL face was Noto Sans Condensed Bold 64 px (OFL); it is not in this tree | H1 | own work (project licence) |
 
 The former S / M faces were Adobe Helvetica `helvR08.bdf` 100 dpi / `helvB14.bdf` 75 dpi (X.Org `font-adobe-*dpi` 1.0.4, Markus Kuhn
 ISO10646-1 extension, `Ω` / `Δ` hand-drawn in them, Adobe / DEC permission notice). They are not in this tree. The H1 faces replaced them; the

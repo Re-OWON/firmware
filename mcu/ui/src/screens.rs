@@ -27,7 +27,7 @@ fn text(f: &mut Frame, s: &str, x: i32, y: i32, style: MonoTextStyle<'_, Code>) 
     f.text(&Text::new(s, Point::new(x, y), style));
 }
 
-/// All colour key: only the FPGA layers show (the stock picture without the MCU overlay).
+/// All colour key: only the FPGA layers show (no MCU overlay).
 pub fn key(f: &mut Frame) {
     f.clear(Code::KEY);
 }
@@ -48,7 +48,7 @@ pub fn palette(f: &mut Frame) {
 /// so the TEXT_DIM labels read as on the product cells.
 const SKELETON_CELL: Code = crate::carbon::SURFACE;
 
-/// A stock-like layout: top status bar, right menu column, bottom channel bar; the trace area = key.
+/// A skeleton layout: top status bar, right menu column, bottom channel bar; the trace area = key.
 pub fn skeleton(f: &mut Frame) {
     f.clear(Code::KEY);
     fill(f, 0, 0, 320, 18, palette::PANEL);

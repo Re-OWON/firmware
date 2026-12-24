@@ -1493,9 +1493,9 @@ fn focus_fft_on_cursor_type_on_fft_off_type_none_is_not_fft() {
     assert_eq!(m.focus(), Focus::Channel(0));
 }
 
-/// Render: the open Type list is a 78-px column over F3 (the 12 types and Clear all; stock cols 161..238, rows
-/// 27..182; fresh the peek column, rows 26..183), the highlighted entry on the look's select fill, a filled
-/// 7 x 7 square for a checked type and a hollow one for an unchecked type, in the entry's ink; closed = no column.
+/// Render: the open Type list is a 78-px column over F3 (the 12 types and Clear all), the
+/// highlighted entry on the look's select fill, a filled 7 x 7 square for a checked type and a
+/// hollow one for an unchecked type, in the entry's ink; closed = no column.
 #[test]
 fn type_list_popup_draws_checks() {
     use Key::*;
@@ -1714,8 +1714,8 @@ fn lane1_has_one_owner_on_every_path() {
     let _ = Fft::DEFAULT;
 }
 
-/// Math -> Off while the FFT shows the Math stream: the FFT source is redirected to CH1 (no stock rule found:
-/// the FFT of Math needs the Math trace), the FFT stays on a channel; one owner.
+/// Math -> Off while the FFT shows the Math stream: the FFT source is redirected to CH1 (the FFT of
+/// Math needs the Math trace), the FFT stays on a channel; one owner.
 #[test]
 fn math_off_redirects_the_fft_math_source() {
     use fpgamap::fft::{Fft, MenuItem};
@@ -2311,8 +2311,8 @@ fn open_titles(m: &Menu) -> std::vec::Vec<&'static str> {
         .collect()
 }
 
-/// With decode Off the Decode menu shows the Decode item and Format only (HYPOTHESIS,
-/// no stock source), also for a protocol kept in the options; the on menus show Input / Setup / Format.
+/// With decode Off the Decode menu shows the Decode item and Format only, also for a protocol kept
+/// in the options; the on menus show Input / Setup / Format.
 #[test]
 fn decode_off_menu_shows_the_decode_and_format_items_only() {
     use fpgamap::decode_menu::{with_protocol, DecodeItem, Protocol};
@@ -2804,8 +2804,6 @@ fn field_peek_two_options_up_equals_down() {
         }
     }
 }
-
-/// The stock look has no peek: a Field press acts as before and Up / Down stay the caller's.
 
 /// The FFT back step adds no byte to `Event` (two bytes: `Set(Setting, u8)`; the fw main loop compares it).
 #[test]

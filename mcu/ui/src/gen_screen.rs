@@ -1,16 +1,11 @@
-//! Generator screen (HDS300 manual p25-28): the Mode key switches the instrument to it (fw main.rs).
-//!
-//! Keys (HDS300 manual p25-28): F1 the shape (Sine, Square, Ramp, Pulse, Arb), F2 the selected row's alternate
-//! (Frequency/Period, Amplitude/High level, Offset/Low level, Width/Duty, Rise/Fall; Type: next built-in shape),
-//! F3/F4 the previous/next row, Left/Right the digit cursor, Up/Down the digit's value (long press = key repeat,
-//! keyrep), Run/Stop the output on/off.
-//! Own design (the stock functions + UX, not a copy; no stock shot of the GEN screen exists): a preview of two
-//! periods, the rows below it, the selected row green with the edited digit underlined. The load is a row of every
-//! shape (F2: Ohm / High Z, digits 1..10000 ohm) instead of stock's mode-dependent System p2 F3, so all gen settings
-//! sit on one screen.
-//! Levels are AT THE LOAD (gen.rs): amplitude >= 10 mVpp, every level within +-peak, peak = half the record's
-//! largest open-circuit amplitude seen at the load (spec: amplitude 2.5 Vpp at 50 ohm, offset (High Z)
-//! +-(2.5 V - A/2), i.e. 5 Vpp open circuit).
+//! Generator screen; the Mode key switches the instrument to it (fw main.rs). Keys: F1 the shape
+//! (Sine, Square, Ramp, Pulse, Arb), F2 the selected row's alternate (Frequency/Period,
+//! Amplitude/High level, Offset/Low level, Width/Duty, Rise/Fall; Type: next built-in shape), F3/F4
+//! the previous/next row, Left/Right the digit cursor, Up/Down the digit's value (long press = key
+//! repeat, keyrep), Run/Stop the output on/off. Layout: a preview of two periods, the rows below
+//! it, the selected row green with the edited digit underlined; the load is a row of every shape
+//! (F2: Ohm / High Z, 1..10000 ohm). Levels are AT THE LOAD (gen.rs): amplitude >= 10 mVpp, every
+//! level within +-peak, peak = half the record's largest open-circuit amplitude (default 5 Vpp).
 
 use crate::text::{fixed, write_dec, Text24};
 use crate::menu::Key;

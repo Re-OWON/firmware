@@ -27,7 +27,7 @@ fn write_dec_golden() {
 #[test]
 fn cursor_eng_golden() {
     let e = |v: i64, b: i32, u: &str| txt(|t| eng(t, v, b, u));
-    // the look's micro: stock "u", fresh "μ"
+    // the look's micro sign: "μ"
     let mu = "μ";
     assert_eq!(e(0, -12, "s"), "0s");
     assert_eq!(e(0, -6, "V"), "0V");

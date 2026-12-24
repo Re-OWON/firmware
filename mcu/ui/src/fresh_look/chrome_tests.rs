@@ -407,9 +407,8 @@ fn fresh_chrome_unit_rule() {
     assert_eq!((first - 2, 41 - last), (8, 8), "Auto ink cols {first}..={last} in the 2..=41 pill");
 }
 
-/// (a unit run found the Wait rim outside the stock `mode` slot: 148 px host mismatch): the
-/// host scope mask uses STATE_PILL; every pixel that differs between the Trig / Wait / Stop pills lies inside it, and the
-/// differing pixels reach all four of its edges.
+/// The host scope mask uses STATE_PILL: every pixel that differs between the Trig / Wait / Stop
+/// pills lies inside it, and the differing pixels reach all four of its edges.
 #[test]
 fn state_pill_rect_covers_every_pill_state() {
     use crate::main_screen::{draw, MainView, Pill};

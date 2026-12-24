@@ -22,7 +22,8 @@ use fpgamap::fft_peaks::{self, PeakTable};
 pub const ROW_TOP: i32 = 33;
 pub const ROW_BOTTOM: i32 = 56;
 const RIGHT: i32 = KEY_AREA.x1 - 3;
-/// Baselines of the two lines (`draw::text` cell: glyph top = baseline - 9 for stock FONT_6X12, FACE_S cap 8 sits inside, so lines occupy 33..44 and 45..56).
+/// Baselines of the two lines (`draw::text`: glyph rows baseline - 8 ..= baseline + 2), 12 rows
+/// apart.
 const BASE_1: i32 = ROW_TOP + 9;
 const BASE_2: i32 = ROW_TOP + 12 + 9;
 /// The third line (CH2's peak of a CH1+CH2 view) occupies 57..68 (`Block::FftBoth`).
@@ -430,7 +431,7 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
         let third = l.line3(&mut c).is_some();
         let w = text_width(a.as_str()).max(text_width(b.as_str())).max(text_width(c.as_str()));
         rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
-        // fresh look: the values end at RIGHT (draw::slot_text); stock: the lines start at RIGHT - w
+        // the values end at RIGHT (draw::slot_text)
         slot_text(f, a.as_str(), RIGHT - w, RIGHT, BASE_1, Code::WHITE);
         slot_text(f, b.as_str(), RIGHT - w, RIGHT, BASE_2, Code::WHITE);
         if third {

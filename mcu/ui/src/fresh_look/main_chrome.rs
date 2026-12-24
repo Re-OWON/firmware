@@ -221,14 +221,16 @@ struct ZeroPlace {
     arrow_rows: (i32, i32),
 }
 
-/// Zero marker places of CH1 and CH2 (shot-issues the later tab covered the earlier one when
-/// both zero rows lay within one tab height). Both shown and fewer than `ZERO_TAB_PITCH` rows apart: the two tabs stack
-/// edge to edge, the upper channel's tab (CH1 on equal rows) above, the pair centred on the two zero rows and kept in
-/// the trace area, and the pointers (col 9) split at the middle row between the two zero rows (the upper channel inks rows up to
-/// it, so each pointer stays on its own zero row; equal rows share the upper channel's pointer), the bevel col 8 never
-/// split. Else each tab sits on its zero row with the whole pointer. HYPOTHESIS (our geometry, no stock copy): stacked over a split
-/// or side-by-side tab, because only cols 0..=9 are free left of the plot (x 10: tab body 0..=7, bevel 8, pointer 9) and a half-height tab (5 rows) or a
-/// 3-column half cannot hold the 7-column, 7-row Math tag "M"; stacked, both tags keep the full tab.
+/// Zero marker places of CH1 and CH2, so that the later tab never covers the earlier one. Both
+/// shown and fewer than `ZERO_TAB_PITCH` rows apart: the two tabs stack edge to edge, the upper
+/// channel's tab (CH1 on equal rows) above, the pair centred on the two zero rows and kept in the
+/// trace area, and the pointers (col 9) split at the middle row between the two zero rows (the
+/// upper channel inks rows up to it, so each pointer stays on its own zero row; equal rows share
+/// the upper channel's pointer), the bevel col 8 never split. Else each tab sits on its zero row
+/// with the whole pointer. Stacked, not a split or side-by-side tab: only cols 0..=9 are free left
+/// of the plot (x 10: tab body 0..=7, bevel 8, pointer 9), and a half-height tab (5 rows) or a
+/// 3-column half cannot hold the 7-column, 7-row Math tag "M"; stacked, both tags keep the full
+/// tab.
 fn zero_places(v: &MainView) -> [ZeroPlace; 2] {
     use crate::cursor::{ROW_MAX, ROW_MIN};
     let rows = [v.ch[0].zero_row, v.ch[1].zero_row];

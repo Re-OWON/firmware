@@ -29,7 +29,7 @@ enum SlotView {
     Plain { title: &'static str, value: &'static str },
     /// The title alone, centred between the two lines.
     TitleOnly { title: &'static str },
-    /// A submenu or the Measure Type list: the title + the "open" mark (stock ">", fresh a chevron).
+    /// A submenu or the Measure Type list: the title + the "open" mark (a chevron).
     Sub { title: &'static str },
     /// A radio box: the title, on the light-grey fill when selected.
     Radio { title: &'static str, selected: bool },
@@ -212,8 +212,8 @@ impl MenuView {
     }
 }
 
-/// Draw the open menu (nothing when closed: the main screen owns these rows then): the look's bar (`bar::draw`), the
-/// armed key's confirm panel (stock drawing in both builds), the look's Type list (`bar::list`) and peek list.
+/// Draw the open menu (nothing when closed: the main screen owns these rows then): the look's bar
+/// (`bar::draw`), the armed key's confirm panel, the look's Type list (`bar::list`) and peek list.
 pub fn draw(f: &mut Frame, v: &MenuView) {
     let Some(slots) = &v.slots else { return };
     bar::draw(f, slots, &v.tab);

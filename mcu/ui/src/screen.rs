@@ -623,8 +623,8 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         return ALL_BANDS;
     }
     if old.running != new.running || old.held != new.held || old.triggered != new.triggered {
-        // the Run / Stop / Trig'd marks are drawn by the look's top bar only (fresh top_strip, stock top_bar: MainView
-        // mode / pill / running); proven per band by `dirty_covers_every_changed_band_*`
+        // the Run / Stop / Trig'd marks are drawn by the look's top bar only (fresh top_strip:
+        // MainView mode / pill / running); proven per band by `dirty_covers_every_changed_band_*`
         m |= rows(TOP_BAR_ROWS);
     }
     if old.decode != new.decode {

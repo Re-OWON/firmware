@@ -1,15 +1,11 @@
-//! Cursor measurement (HDS300 manual 'Cursor Measurement', docs/28-stock-screen-layout.md row 'Cursor'): type CH1 Voltage /
-//! CH2 Voltage / Time / None (menu Setting::CursorType 0 None, 1 CH1 V, 2 CH2 V, 3 Time), arrow keys move line A, B or
-//! both (Setting::CursorActive 0 A, 1 B, 2 AB); readouts of both lines, their difference and, for Time, 1/difference.
-//!
-//! Lines are MCU overlay pixels inside the trace area (docs/38-render: no FPGA register carries a cursor coordinate).
-//! HYPOTHESIS (stock look not recorded yet, check against a stock screen shot): Up/Down move voltage lines and
-//! Left/Right time lines, 1 px per press; start positions +-2 div around the centre; dashed lines (2 on, 2 off); readout
-//! box at the top left of the trace area; "dT"/"dV" for the stock delta glyph.
-//!
-//! Colour (`colour`): voltage lines in their channel's colour, time lines in the look role `look::CURSOR_TIME` (fresh: a
-//! colour no trace, trigger or REF layer uses). Both kinds name their lines "A" / "B" (line ends and readouts); the fresh
-//! look writes the difference with its face's delta glyph ("ΔT", "ΔV", "1/ΔT").
+//! Cursor measurement: type CH1 Voltage / CH2 Voltage / Time / None (`Setting::CursorType` 0 None,
+//! 1 CH1 V, 2 CH2 V, 3 Time); arrow keys move line A, B or both (`Setting::CursorActive` 0 A, 1 B,
+//! 2 AB). Readouts: both lines, their difference and, for Time, 1/difference.
+//! Lines are MCU overlay pixels in the trace area (no FPGA register carries a cursor coordinate).
+//! Up/Down move voltage lines, Left/Right time lines, 1 px per press; start positions +-2 div
+//! around the centre; the active line is solid, the other dashed (2 on, 2 off).
+//! Colour (`colour`): voltage lines in their channel's colour, time lines in `look::CURSOR_TIME`
+//! (no trace, trigger or REF layer uses it). Lines are named "A" / "B"; readouts: ΔT, ΔV, 1/ΔT.
 use crate::draw::{hline, rect, vline, Area, KEY_AREA};
 use crate::text::{SiStyle, Text24};
 use fpgamap::numfmt::Cut;

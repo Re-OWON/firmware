@@ -1,19 +1,11 @@
-//! HDS307S user interface; `no_std`, no allocation, drawing via embedded-graphics. Main items: the overlay band
-//! `Frame` (one band of the 320 x 240 4 bpp overlay the FPGA compositor shows over its own layers, docs/39-compose;
-//! stock upload routine 0x0803CC5C), `Image` (whole-screen render for host tests), the screens (one module each),
-//! the reference waveform state (refs). Drawing only: the display / screenshot / compose / dump logic over the
-//! FPGA bus is `fpgamap::glass` (upload, palette, backlight, read-back, shot, shot_stream, frame_dump, compose,
-//! trace_compare); `Frame` implements its `BandFrame`. No device access of its own.
-//! Host tests (cwd `mcu/`): `cargo test -p ui --target x86_64-unknown-linux-gnu`; host PNG renderer: mcu/host.
-//!
-//! Memory layout = the FPGA upload order, so the firmware streams `words()` to register 0x01 unchanged:
-//! pixel p (row-major, p = y * 320 + x) lives in byte p / 2, low nibble when p is even. Upload word w is the
-//! little-endian pair of bytes 2w, 2w + 1, which puts pixel 4w + k into nibble k (natural order; the stock design
-//! packs k ^ 1, the interface v3 overlay register does not).
-//!
-//! Pixel codes (docs/39-compose.md 'palette'): 0 = colour key (the FPGA layers show through), 1 = white,
-//! 2 = black (both hardwired), 3..15 = palette registers 0xC0..0xCC (RGB565, written at boot, see `UI_PALETTE` =
-//! `CARBON_PALETTE`).
+//! HDS307S user interface (`no_std`, no allocation): the overlay band `Frame` (one band of the
+//! 320 x 240 4 bpp overlay the FPGA compositor shows over its layers), `Image` (host-test render),
+//! one module per screen, the reference waveform state. Drawing only; display: `fpgamap::glass`.
+//! Pixel p (row-major, p = y * 320 + x) lives in byte p / 2, low nibble when p is even, so the
+//! firmware streams `words()` to register 0x01 unchanged (upload word w = bytes 2w, 2w + 1
+//! little-endian: pixel 4w + k in nibble k).
+//! Codes: 0 = colour key (FPGA layers show through), 1 = white, 2 = black (hardwired), 3..15 =
+//! palette registers 0xC0..0xCC (RGB565, written at boot from `UI_PALETTE`).
 
 #![no_std]
 
@@ -22,7 +14,8 @@ use embedded_graphics::pixelcolor::PixelColor;
 use embedded_graphics::primitives::Rectangle;
 use embedded_graphics::prelude::*;
 
-// The screen / band geometry, the stock palette and the code -> colour map live with the register code (fpgamap::glass).
+// The screen / band geometry, the palettes and the code -> colour map live with the register code
+// (fpgamap::glass).
 pub use fpgamap::glass::{
     BANDS, BAND_BYTES, BAND_ROWS, BAND_WORDS, CARBON_PALETTE, FRAME_BYTES, FRAME_WORDS, HEIGHT, DEFAULT_PALETTE, UI_PALETTE, WIDTH,
 };
@@ -57,7 +50,8 @@ impl PixelColor for Code {
     type Raw = RawU4;
 }
 
-/// Named palette codes of the stock set (meaning from use: CH1 = yellow, CH2 = light blue).
+/// Named palette codes of the default set (`DEFAULT_PALETTE`; meaning from use: CH1 = yellow, CH2 =
+/// light blue).
 pub mod palette {
     use super::Code;
     pub const BACKGROUND: Code = Code::palette(0); // 0x3A0C dark blue-grey
@@ -73,8 +67,8 @@ pub mod palette {
     pub const MAGENTA: Code = Code::palette(12); // 0xB9F7
 }
 
-/// Named palette codes of the fresh look's Carbon set (`CARBON_PALETTE`). The
-/// same codes as `stock` (codes 5 / 6 / 13..15 keep their colour); modules not ported yet still use the `stock` names.
+/// Named palette codes of the Carbon set (`CARBON_PALETTE`): the same codes as `palette`, with the
+/// Carbon colours.
 pub mod carbon {
     use super::Code;
     pub const GROUND: Code = Code::palette(0);
@@ -451,8 +445,9 @@ impl Default for Image {
     }
 }
 
-/// RGB565 the LCD shows for a frame code (stock palette registers as written at boot); None = key (FPGA layers).
-/// The single code -> colour map: firmware read-back compare and host renders both use it (fpgamap::glass::code_rgb565).
+/// RGB565 the LCD shows for a frame code (palette registers as written at boot); None = key (FPGA
+/// layers). The single code -> colour map: firmware read-back compare and host renders both use it
+/// (fpgamap::glass::code_rgb565).
 pub fn code_rgb565(code: Code) -> Option<u16> {
     fpgamap::glass::code_rgb565(code.0)
 }
