@@ -59,12 +59,16 @@ fn crc_of(chip: &mut impl Chip, bytes: &[u8]) -> u32 {
     crc.finish(chip)
 }
 
-/// A whole backup that is there already stays; a file that cannot be read is not taken for a damaged one.
+/// A whole backup of this flash stays; one that differs from it (another unit, an older state of the status page) is
+/// written again, which the caller allows only while the flash holds a known original bootloader. A file that cannot be
+/// read is not taken for a damaged one. A power cut during the rewrite leaves the flash as it is; the next start finds a
+/// file `open` refuses and writes it again.
 fn save<D: Disk>(chip: &mut impl Chip, disk: &mut D, buf: &mut Sector) -> Result<(), Fault> {
     // a directory or FAT write that a power cut interrupted is ended first; without a volume `open` reports it
     let _ = fat::recover(disk, buf);
     match original_backup::open(chip, disk, buf) {
-        Err(Fault::Missing | Fault::Damaged) => original_backup::write(chip, disk, buf).map(|_| ()),
-        kept => kept.map(|_| ()),
+        Ok(kept) if kept.is_of_flash(chip) => Ok(()),
+        Ok(_) | Err(Fault::Missing | Fault::Damaged) => original_backup::write(chip, disk, buf).map(|_| ()),
+        Err(fault) => Err(fault),
     }
 }

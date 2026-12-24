@@ -50,6 +50,8 @@ pub enum Fault {
 pub struct Backup {
     volume: Volume,
     file: Entry,
+    /// The CRC-32 of the content, as the header and the read-through agree on it.
+    crc: u32,
 }
 
 /// The backup on the drive, whole and of a known bootloader. `buf` holds a multiple of 4 bytes.
@@ -70,7 +72,7 @@ pub fn open<D: Disk>(chip: &mut impl Chip, disk: &mut D, buf: &mut [u8]) -> Resu
     if header[..8] != MAGIC || u32_at(&header, 8) != VERSION || u32_at(&header, 12) != CONTENT {
         return Err(Fault::Damaged);
     }
-    let backup = Backup { volume, file };
+    let backup = Backup { volume, file, crc: u32_at(&header, 16) };
     let mut crc = Crc::start(chip);
     let mut code = 0;
     let mut at = 0;
@@ -95,7 +97,20 @@ pub fn open<D: Disk>(chip: &mut impl Chip, disk: &mut D, buf: &mut [u8]) -> Resu
     Ok(backup)
 }
 
+/// The CRC-32 of what `write` puts in the content now: the flash below the original app, then the status page.
+pub fn flash_crc(chip: &mut impl Chip) -> u32 {
+    let crc = Crc::start(chip);
+    chip.crc_flash(FLASH_BASE, BOOTLOADER / 4);
+    chip.crc_flash(STATUS_PAGE, PAGE / 4);
+    crc.finish(chip)
+}
+
 impl Backup {
+    /// The file holds what the flash holds now (gap and status page too).
+    pub fn is_of_flash(&self, chip: &mut impl Chip) -> bool {
+        self.crc == flash_crc(chip)
+    }
+
     /// Fill `buf` with the content from `at` (offset in the content, not in the file).
     pub fn read<D: Disk>(&self, disk: &mut D, at: u32, buf: &mut [u8]) -> Result<(), Fault> {
         match self.volume.read(disk, &self.file, HEADER + at, buf) {
@@ -112,12 +127,10 @@ impl Backup {
 pub fn write<D: Disk>(chip: &mut impl Chip, disk: &mut D, buf: &mut Sector) -> Result<Backup, Fault> {
     let volume = Volume::mount(disk).map_err(|_| Fault::NoVolume)?;
     chip.kick();
-    let crc = Crc::start(chip);
-    chip.crc_flash(FLASH_BASE, BOOTLOADER / 4);
-    chip.crc_flash(STATUS_PAGE, PAGE / 4);
+    let crc = flash_crc(chip);
     let mut header = [0; HEADER as usize];
     header[..8].copy_from_slice(&MAGIC);
-    for (field, value) in [(8, VERSION), (12, CONTENT), (16, crc.finish(chip))] {
+    for (field, value) in [(8, VERSION), (12, CONTENT), (16, crc)] {
         header[field..field + 4].copy_from_slice(&value.to_le_bytes());
     }
 

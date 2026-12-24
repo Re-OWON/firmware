@@ -499,14 +499,92 @@ fn second_power_cut_during_the_repeat_converges_too() {
 }
 
 #[test]
-fn whole_backup_that_is_there_is_kept() {
+fn whole_backup_of_this_flash_is_kept() {
     let unit = backup_written();
     unit.power_on();
     let kept = unit.file("STOCKBL.BIN").unwrap();
-    unit.0.borrow_mut().flash[STATUS + 0x40] ^= 1; // what a new backup would differ in
     assert_eq!(run(&unit), Ok(()));
     assert!(unit.file("STOCKBL.BIN").unwrap() == kept);
     assert!(!unit.0.borrow().ops.iter().any(|op| matches!(op, Op::Sector(_))));
+}
+
+#[test]
+fn kept_backup_of_another_unit_is_written_again_while_the_original_bootloader_is_in_the_flash() {
+    // a status page byte, a gap byte (erased flash between the code and the original app)
+    for at in [STATUS + 0x40, backup::CODE as usize + 0x100] {
+        let unit = backup_written();
+        unit.power_on();
+        unit.0.borrow_mut().flash[at] ^= 1;
+        let stale = unit.file("STOCKBL.BIN").unwrap();
+        let wanted = file_of_flash(&unit);
+        assert!(wanted != stale);
+        assert_eq!(run(&unit), Ok(()));
+        assert!(unit.file("STOCKBL.BIN").unwrap() == wanted, "at {at:#x}");
+    }
+}
+
+#[test]
+fn backup_of_the_original_stays_byte_for_byte_when_our_bootloader_is_in_the_flash() {
+    let unit = backup_written();
+    unit.power_on();
+    let kept = unit.file("STOCKBL.BIN").unwrap();
+    assert_eq!(run(&unit), Ok(()));
+    // install run again: our bootloader is there, the file is the only copy of the original
+    unit.power_on();
+    assert_eq!(starts(&unit), Starts::Ours);
+    assert_eq!(run(&unit), Err(Stopped::UnknownBootloader));
+    assert!(unit.file("STOCKBL.BIN").unwrap() == kept);
+    assert!(!unit.0.borrow().ops.iter().any(|op| matches!(op, Op::Sector(_))));
+    // a cut in the middle of an install: the installer's interim page 0 is there, other pages are already ours
+    let unit = backup_written();
+    unit.power_on();
+    unit.0.borrow_mut().cut = Some((40, Torn::Before));
+    assert_eq!(run(&unit), Err(Stopped::Flash));
+    unit.power_on();
+    assert_eq!(starts(&unit), Starts::Installer);
+    unit.0.borrow_mut().flash[STATUS + 0x40] ^= 1; // the flash no longer matches the file
+    assert_eq!(run(&unit), Ok(()));
+    assert!(unit.file("STOCKBL.BIN").unwrap() == kept);
+}
+
+#[test]
+fn power_cut_while_the_kept_backup_is_rewritten_leaves_the_flash_and_the_next_run_makes_the_file_whole() {
+    let probe = backup_written();
+    probe.power_on();
+    probe.0.borrow_mut().flash[STATUS + 0x40] ^= 1;
+    assert_eq!(run(&probe), Ok(()));
+    let ops = probe.0.borrow().ops.clone();
+    let writes = ops.iter().take_while(|op| matches!(op, Op::Sector(_))).count();
+    assert!(writes > 2, "the rewrite writes the FAT, the directory and the clusters");
+    for at in 0..writes {
+        for torn in [Torn::Before, Torn::Half, Torn::After] {
+            let unit = backup_written();
+            unit.power_on();
+            unit.0.borrow_mut().flash[STATUS + 0x40] ^= 1;
+            let flash = unit.0.borrow().flash.clone();
+            let wanted = file_of_flash(&unit);
+            unit.0.borrow_mut().cut = Some((at, torn));
+            assert!(run(&unit).is_err());
+            assert!(unit.0.borrow().flash == flash, "flash changed at {at} {torn:?}");
+            unit.power_on();
+            assert_eq!(starts(&unit), Starts::Original);
+            assert_eq!(run(&unit), Ok(()), "at {at} {torn:?}");
+            assert!(unit.file("STOCKBL.BIN").unwrap() == wanted, "at {at} {torn:?}");
+        }
+    }
+}
+
+/// The file the flash holds now would give: header, bootloader and gap, status page.
+fn file_of_flash(unit: &Unit) -> Vec<u8> {
+    let flash = &unit.0.borrow().flash;
+    let mut content = flash[..backup::BOOTLOADER as usize].to_vec();
+    content.extend_from_slice(&flash[STATUS..][..PAGE as usize]);
+    let mut file = backup::MAGIC.to_vec();
+    file.extend_from_slice(&backup::VERSION.to_le_bytes());
+    file.extend_from_slice(&backup::CONTENT.to_le_bytes());
+    file.extend_from_slice(&(!crc_register(&content)).to_le_bytes());
+    file.extend_from_slice(&content);
+    file
 }
 
 #[test]
