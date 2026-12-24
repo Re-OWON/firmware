@@ -275,7 +275,9 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
         hold.trend_push(kind as u8, trend_scaled(scaled, cur), k.count == 1);
     }
     hold.set_trend_range(
-        (k.count > 0).then(|| (trend_scaled(scaled, k.min), trend_scaled(scaled, k.max))),
+        k.min()
+            .zip(k.max())
+            .map(|(min, max)| (trend_scaled(scaled, min), trend_scaled(scaled, max))),
     );
 }
 
