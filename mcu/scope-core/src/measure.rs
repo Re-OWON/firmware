@@ -125,15 +125,29 @@ impl Update {
     }
 
     /// `mean_gnd_milli_code` for a ground `pos` and a sample rate (the Math stream has ground 0).
-    #[inline(never)]
     pub fn mean_milli_code_at(&self, rate_milli_sps: u64, pos: i32) -> i32 {
+        let (take, moved) = self.mean_parts(rate_milli_sps, pos);
+        take + moved
+    }
+
+    /// The mean of the take and what the running-mean bound adds to it (milli-codes).
+    #[inline(never)]
+    fn mean_parts(&self, rate_milli_sps: u64, pos: i32) -> (i32, i32) {
         let take = self.levels.mean_milli(pos);
         let (Some(rm), Some(period)) = (self.run_mean, self.period_ps(rate_milli_sps)) else {
-            return take;
+            return (take, 0);
         };
         let margin = run_mean_margin_milli(self.levels.pkpk(), period);
         let lo = (i32::from(rm) - pos) * 1000 - margin;
-        take.clamp(lo, lo + 1000 + 2 * margin)
+        (take, take.clamp(lo, lo + 1000 + 2 * margin) - take)
+    }
+
+    /// RMS in milli-codes about the ground `pos`, of the same signal as `mean_milli_code_at`, so
+    /// never below that mean.
+    #[inline(never)]
+    pub fn rms_milli_code_at(&self, rate_milli_sps: u64, pos: i32) -> u32 {
+        let (take, moved) = self.mean_parts(rate_milli_sps, pos);
+        self.levels.rms_milli(pos, moved).max((take + moved).unsigned_abs())
     }
 
     /// Frequency in mHz from the record's rising edges: periods per time from the first to the last; None without two.
@@ -324,7 +338,7 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
         Kind::Max => codes(i64::from(l.max) - gnd),
         Kind::PkPk => codes(i64::from(l.pkpk())),
         Kind::Mean => level(i64::from(u.mean_milli_code_at(rate, pos))),
-        Kind::Rms => level(i64::from(l.rms_milli(pos))),
+        Kind::Rms => level(i64::from(u.rms_milli_code_at(rate, pos))),
         Kind::Rise => Some(Value::Ps(interval_ps(u.timing?.rise, rate)?)),
         Kind::Fall => Some(Value::Ps(interval_ps(u.timing?.fall, rate)?)),
         Kind::PosWidth => Some(Value::Ps(interval_ps(u.timing?.high, rate)?)),
@@ -399,7 +413,7 @@ pub fn report<W: core::fmt::Write>(
         // m and r count from the channel's GND marker, as in autoset::ch_meas
         milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv),
         // RMS in milli-codes around the GND marker
-        milli_code_to_uv(i64::from(l.rms_milli(setup.ch[ch.index()].pos)), vdiv),
+        milli_code_to_uv(i64::from(u.rms_milli_code_at(rate, setup.ch[ch.index()].pos)), vdiv),
         i32::from(l.top),
         i32::from(l.base),
         i32::from(l.min),
@@ -883,7 +897,7 @@ mod tests {
         );
         assert_eq!(
             m(Kind::Rms),
-            Some(Value::Uv(milli_code_to_uv(i64::from(l.rms_milli(0)), vdiv)))
+            Some(Value::Uv(milli_code_to_uv(i64::from(l.rms_milli(0, 0)), vdiv)))
         );
         assert_eq!(m(Kind::Freq), Some(Value::MilliHz(rate / 100)));
         assert_eq!(m(Kind::NegWidth), Some(Value::Ps(60 * step_ps)));
@@ -931,6 +945,26 @@ mod tests {
             t.finish()
         });
         Update::of(levels, timing, run_mean, StatsRaw::default()).unwrap()
+    }
+
+    /// Mean and RMS name one signal: of a 10 % pulse on the ground, 2.5 samples of 25 high, a record
+    /// that holds 3 in each period reads the RMS of its bounded mean, sqrt(239 x mean), and the
+    /// plain sums without a running mean.
+    #[test]
+    fn rms_follows_the_bounded_mean() {
+        let rate = 500_000_000;
+        let taken = phase_locked_square(3, 22, None);
+        assert_eq!(taken.mean_milli_code_at(rate, -120), 28_680);
+        assert_eq!(taken.rms_milli_code_at(rate, -120), taken.levels.rms_milli(-120, 0));
+        let u = phase_locked_square(3, 22, Some(-97));
+        let mean = u.mean_milli_code_at(rate, -120);
+        assert_eq!(mean, 24_090, "at the edge of the bound");
+        let rms = u.rms_milli_code_at(rate, -120);
+        let want = libm::sqrt(239_000.0 * f64::from(mean)) as u32;
+        assert!(rms.abs_diff(want) <= 2, "RMS {rms}, of the mean {want}");
+        // the ground between the levels: the RMS of +-119.5 codes hardly depends on the duty
+        let even = phase_locked_square(13, 12, Some(-1));
+        assert!(even.rms_milli_code_at(rate, 0).abs_diff(119_500) <= 10);
     }
 
     /// meas-alias-v3 the exact take mean of a square with a whole number of samples per period is biased by the
