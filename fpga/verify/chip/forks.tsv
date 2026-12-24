@@ -1,8 +1,9 @@
 # nextpnr forks of chip/pnr.sh PNR_FORK: ONE table read by chip/fork.sh (pnr.sh, the packaging script s7pkg
 # and the scripts regress_td and eg4_nlflow of the build tools; docs/GLOSSARY.md) and the comparison with a stored run. TAB separated; the first non-# line
 # is the header. Binary = snap/<bin> of the nextpnr fork tree, not published (lineage <bin>.src must name <tar>), chip database =
-# snap/<dbn>. Each fork = its predecessor + the change in the note column; the older entries stay selectable for
-# comparisons, recorded runs on them are judged from their logs, not re-run.
+# snap/<dbn>. Each fork = its predecessor + the change in the note column; only forks still in use are listed (the default, forks a
+# package stamp under fpga/build/pkg names, forks an open or WATCH row or a script names); the removed rows are in
+# process/archive/forks_2026-12-24.tsv, recorded runs on them are judged from their logs, not re-run.
 # pkg=1: the packaging script s7pkg may package a run of this fork; hold=1: it also needs the hold check P14M2 (docs/GLOSSARY.md);
 # column 7 (TOKEN): a recorded adoption review of TOKEN is needed before an image (a fork change is reviewed first).
 # heap_up=1: upstream HeAP flags (no timeout flag unless PNR_HEAP_DIV); gsac=1: uarch heapcfg default gsac (no -o heapcfg);
@@ -12,36 +13,14 @@
 # fork pack.cc legalize(), the C++ port of eg4_legalize) with the flow's legalize knobs as -o options; the binary must have
 # the [legalize] port (rows made by fork_build). eg4_legalize still runs on synth0 (synth.json = checker input; its legalize.log
 # lines must equal the fork's 'legalize:' lines). fork_get_bin finds the FIRST row of a binary (ec25787n1 for fkec25787n1).
-# tar column: a lineage TOKEN that pnr.sh greps in snap/<bin>.src (f92_<fork>_uarch = a source tar; fd9_timing.patch / fd4_router2.patch = the
-# patch names written in the .src files of the build host's fork snapshots), NOT a repo file; do not rename a token without rewriting the .src files there. fd4_router2.patch is a lineage token only (17 of those .src files record it; the patch file no longer exists, nextpnr_eg4_core.patch is the only patch) and stays.
+# tar column: a lineage TOKEN that pnr.sh greps in snap/<bin>.src, NOT a repo file (fork-version=<git describe of the fork> = a fork built by fork_build;
+# fd4_router2.patch / nextpnr_eg4_core.patch = the patch names written in the .src files of the build host's fork snapshots; neither patch
+# file exists in the repo any more); do not rename a token without rewriting the .src files there.
 fork	dbn	bin	tar	pkg	hold	review	heap_up	gsac	knee	default	nl	note
-m1	db-f92g1	w17m1i	f92_m1i_uarch	1	0	-	0	0	0	0	synth	-
-p14	db-f92g1	w17p14	f92_p14_uarch	0	0	-	0	0	0	0	synth	m1i + check signatures without LSFXMUXk=LUTG (td_signature_chk) + fci / DPRAM check rules (td_fallback_ok)
-p14b	db-f92g1	w17p14b	f92_p14b_uarch	0	0	-	0	0	0	0	synth	+ a PAD without TD IOPATH data gets no arc and a 'td_pad_nodata' warning (gate in pnr.sh)
-p14d	db-f92g1	w17p14d	f92_p14d_uarch	0	0	-	0	0	0	0	synth	+ a connected PAD output without a TD class warns td_pad_nodata (silent before); a load-free output net is skipped (e.g. IDDR q1)
-p14e	db-f92g1	w17p14e	f92_p14e_uarch	1	0	-	0	0	0	0	synth	+ IDDR / ODDR SRMODE ASYNC for ASYNCRST DISABLE too, as TD does
-p14r	db-f92h1	w17p14r	f92_p14r_uarch	1	1	-	0	0	0	0	synth	+ post-route hold repair [hold]; db-f92h1 = db-f92g1 + iospine-column spine split (IOL clock without vpbx_gclk, checked against TD)
-fd34	db-f92h2	w17fd34	fd9_timing.patch	0	0	-	0	0	0	0	synth	w17p14r source + fd3_eg4 / fd4_router2 / fd9_timing patches (fd9 = opt-in EG4_CONS_CRIT, no measurable effect); db-f92h2 = the tree's chipdb generator eg4_chipdb + LSLICE ripple arcs
-fd34b	db-f92h2	w17fd34b	fd9_timing.patch	1	1	-	0	0	0	0	synth	+ uarch [ripls] cross-half arcs only in MODE RIPPLE (else false timing loops)
-fd34d	db-f92h2	w17fd34d	fd4_router2.patch	1	1	-	1	0	0	0	synth	+ dead preroute/walled code removed, heapcfg default gsa, IOCLK clko reach check in site_valid; upstream HeAP flags (no timeout flag); fd9 is not in this lineage
-fd34e	db-f92h2	w17fd34e	fd4_router2.patch	1	1	-	1	0	0	0	synth	+ uarch placer delay estimate default = a fit to TD (371,77,71); -o predict=base = fd34d behaviour
-fd34f	db-f92h2	w17fd34f	fd4_router2.patch	1	1	FD34F	1	0	1	0	synth	+ -o predict=C,KX,KY,B,K2X,K2Y (knee model; fork default = fd34e)
-fd34fhd	db-f92h2	w17fd34fhd	fd4_router2.patch	0	0	-	1	0	1	0	synth	diagnosis only, never an image: fd34f + HEAPDIAG log (EG4_HEAP_DIAG=<cell type>)
-fd34fha	db-f92h2	w17fd34fha	fd4_router2.patch	0	0	-	1	0	1	0	synth	diagnosis only, never an image: fd34fhd + EG4_HEAP_ANCHOR=<cell type>:<factor> legal-anchor weight
-fd34h	db-f92h2	w17fd34h	fd4_router2.patch	1	1	FD34H	1	0	0	0	synth	fd34f + uarch predict default = median (L1) knee 250,92,91,4,40,38 fitted on our routed data (no PNR_PREDICT needed), strict -o predict parser, td_relkey fci 'REG0=0|1' (as dec_sdf)
-fd34m	db-f92h2	w17fd34m	fd4_router2.patch	1	1	FD34M	1	0	0	0	synth	+ hold_reroute dedupe fix (bucket >= need own key)
-fd34n	db-f92h2	w17fd34n	fd4_router2.patch	1	1	FD34N	1	1	0	0	synth	+ uarch heapcfg default gsac (no -o heapcfg needed)
 fd34o	db-f92h2	w17fd34o	fd4_router2.patch	1	1	FD34O	1	1	0	0	synth	+ PLL clkc premux-only global entry
-t1r	db-f92h2	w17t1r4	nextpnr_eg4_core.patch	0	1	T1R	1	1	0	0	synth	fresh build (fork build script): upstream nextpnr 445e2a6 + nextpnr_eg4_core.patch only (no extra parallel_refine hunk of the old shared tree) + fixes (core.patch hunks, uarch cleanups) + a td_load trailing-token check (w17t1r4); behaviour = fd34o by intent: compare with the fork compare script; pkg=0 until the compare is IDENTICAL and the adoption review is recorded
-opts	db-f92h2	w17opts1	nextpnr_eg4_core.patch	0	1	OPTS	1	1	0	0	synth	t1r + eg4.cc options reads via opt_has/opt_str facade; behaviour = t1r by intent (fork_compare)
-t1rx	db-f92h2	w17t1rx	nextpnr_eg4_core.patch	0	1	T1RX	1	1	0	0	synth	batch of later fixes: opts + td fallback max + router2 stop restored (own msg, router2/stopIter/stopOverused) + pair_clock_ok one rule + ctrl_norm compare of raw DFFs; behaviour may differ from opts (bitstream Y): fork_compare + regress_td
 t1ry	db-f92h2	w17t1ry	nextpnr_eg4_core.patch	0	1	T1RY	1	1	0	0	synth	t1rx + DFF const fold only for the no-op polarity + relation key with the full bus bit index (0 values change); behaviour may differ from opts (bitstream Y): fork_compare + regress_td
-b16	db-f92h2	w17b16	nextpnr_eg4_core.patch	0	1	B16	1	1	0	0	synth	t1ry + code-audit cleanup (eg4.cc lut_fold_n/slice_budget/lut_input_index, debug env hooks removed); must equal t1ry: fork_compare 1 t1ry b16 IDENTICAL
-oreg	db-f92h2	w17oreg	nextpnr_eg4_core.patch	0	1	-	1	1	0	0	synth	b16 lineage (core patch) + uarch 9fbbc1cd1 OUTREG rule: BRAM32K clk->do 590 ps for any REGMODE OUTREG cfg in td_cell_arc; not default
 ec25787n1	db-fkec25787n1	fkec25787n1	fork-version=eg4-ec25787-1-0-g372c5895	0	1	-	1	1	0	0	synth	nextpnr fork tag eg4-ec25787-1 (upstream ec257878 + eg4 series, uarch + core are fork commits) with its OWN generated chipdb (snap/db-fkec25787n1: arch_gen from the prjeagle db, made by fork_build with TAG=ec25787n1; chk_chipdb checks chipdb.src); pkg=0 until the byte gate passes (the chipdb reproduction script must give fpga.bin c5b82e57)
 ec25787n1s0	db-fkec25787n1	fkec25787n1	fork-version=eg4-ec25787-1-0-g372c5895	0	1	-	1	1	0	0	synth0	ec25787n1 (same binary + chipdb) on nl=synth0: the fork pack() legalizes the yosys output (pack.cc legalize(), the port of eg4_legalize; measured on this path: seeds 8, 1, 2 routed, clock checks PASS), eg4_legalize still runs for the checkers + the legalize-line gate (flow_build.sh)
 8520994n1	db-fk8520994n1	fk8520994n1	fork-version=eg4-8520994-1-0-g351f7015	1	1	FK8520994N1	1	1	0	0	synth	ec25787n1 series (23 commits, range-diff all equal) rebased on upstream 8520994b; own chipdb
 8520994n1s0	db-fk8520994n1	fk8520994n1	fork-version=eg4-8520994-1-0-g351f7015	0	1	FK8520994N1	1	1	0	0	synth0	8520994n1 on nl=synth0 (legalized by the fork pack())
-8520994fb2	db-fkfb2	fkfb2	fork-version=eg4-8520994-2-3-gd90e8753	1	1	FKFB2	1	1	0	0	synth	8520994n1 + timing fallbacks: an IOPATH fallback is the envelope of the keys it stands for, a learned zero check counts, and a DSP / FIFO / EMB_32K / BRAM configuration without TD data gets no configuration-free arc or check but a td_hard_nodata warning (gate in pnr.sh)
-8520994fb3	db-fkfb3	fkfb3	fork-version=eg4-8520994-2-5-g1c805c02	1	1	FKFB3	1	1	0	0	synth	8520994fb2 + a hard block (DSP, FIFO, EMB_32K, BRAM) looks up its timing with the key of its own configuration, and takes its port roles only from that configuration (a combinational DSP was untimed before)
 8520994fb4	db-fkfb4	fkfb4	fork-version=eg4-8520994-2-7-gb646e322	1	1	FKFB4	1	1	0	1	synth	8520994fb3 + a hard block takes only the values of its exact configuration (no output register or subset fallback), an input that is combinational there is not reported, a used output without a line there is; -o td_keys=FILE writes the lookup keys
