@@ -7,7 +7,9 @@ use crate::{
     about, cursor, decode_view, dmm_screen, event_list, fft_label, fpga_image, gen_screen,
     main_screen, measure_view, menu, note, readouts, refs, screens,
 };
-use fpgamap::fft::Unit;
+use core::cell::Cell;
+use fpgamap::fft::{Peak, RunPeak, Unit};
+use fpgamap::hold::MaskCounts;
 use fpgamap::measure::{Kind, Source, Value};
 use fpgamap::start::Setup;
 use fpgamap::user::Probe;
@@ -144,7 +146,7 @@ impl OverlayKind {
 }
 
 /// Everything `draw` reads (the fw fills it from its owners, the host from fixed values).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Screen<'a> {
     pub page: Page,
     pub menu: &'a menu::Menu,
@@ -167,8 +169,8 @@ pub struct Screen<'a> {
     pub dmm_ui: &'a dmm::Session,
     /// Frequency counter of the trigger source (None = '-': not yet measured, other source, or no acquisition).
     pub counter_freq: Option<u64>,
-    /// Hold = Mask running: (failed, tested) for the readout "Mask <failed>/<tested>".
-    pub mask: Option<(u32, u32)>,
+    /// Hold = Mask running: the readout "Mask <failed>/<tested>".
+    pub mask: Option<MaskCounts>,
     /// The measurement values (drawn while they are of the Source).
     pub meas_values: &'a MeasShown,
     /// The statistics of the Source's 12 kinds (Show = Stats).
@@ -178,13 +180,7 @@ pub struct Screen<'a> {
     pub trig_means: [i32; 2],
     /// The Acquisition ETS state of the shadow's Hold (Shadow::ets_state; Off while Sample / Peak / HiRes).
     pub ets: fpgamap::hold::EtsState,
-    pub fft_cfg: Option<fpgamap::fft::Fft>,
-    /// Last finished FFT run's peak ((bin, code), of the shown view).
-    pub fft_peak: Option<((u16, i16), bool)>,
-    /// The peak of each CH1+CH2 view trace (Shadow::fft_lane_peaks).
-    pub fft_lanes: [Option<(u16, i16)>; 2],
-    /// The peak table of the label (the lane's channel index, table; `fft_table`); None = the Peaks item is off.
-    pub fft_table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
+    pub fft: FftShown,
     pub refs: refs::RefShown,
     pub overlay: Overlay<'a>,
     /// The note line, drawn last in every page.
@@ -192,6 +188,37 @@ pub struct Screen<'a> {
     /// The held record's decoded bytes of the shown window, their window samples per plot column x 256
     /// (fpgamap::decode_job::DecodeJob::entries) and the job's change stamp (the bus row's redraw).
     pub decode: Decoded<'a>,
+}
+
+/// The FFT view and what its label is made from.
+#[derive(Clone, Default)]
+pub struct FftShown {
+    /// None = the FFT was never set.
+    pub cfg: Option<fpgamap::fft::Fft>,
+    /// The peak of the last finished run.
+    pub peak: Option<RunPeak>,
+    /// The peak of each CH1+CH2 view trace (Shadow::fft_lane_peaks).
+    pub lanes: [Option<Peak>; 2],
+    /// `fft_table`; None = the Peaks item is off.
+    pub table: Option<LaneTable>,
+    /// The width of the drawn peak table, kept over the bands of a frame (`fft_label::draw`); None =
+    /// no band has drawn it.
+    pub table_width: Cell<Option<i32>>,
+}
+
+impl FftShown {
+    /// The FFT view is on.
+    pub fn is_on(&self) -> bool {
+        self.cfg.is_some_and(|f| f.on)
+    }
+}
+
+/// The peak table of the label and the trace it is of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LaneTable {
+    /// The trace's index (`fft_label::FftLabel::table_lane`).
+    pub lane: usize,
+    pub table: fpgamap::fft_peaks::PeakTable,
 }
 
 /// The decode list the bus row draws (`NONE` = no list: RUN, decode Off, a decode not finished).
@@ -268,7 +295,7 @@ fn decode_len_key(v: &Screen<'_>, held: bool) -> usize {
 
 #[inline(never)] // own stack frame (fw stack-frame check)
 fn draw_menu(frame: &mut Frame, v: &Screen<'_>) {
-    menu::draw(frame, &menu::view(v.menu, v.user, fft_items(v.fft_cfg)));
+    menu::draw(frame, &menu::view(v.menu, v.user, fft_items(v.fft.cfg)));
 }
 
 /// The texts of the status cells (the bottom-bar group, whatever rows the cells are drawn on; `TextBlocks::in_band` keys it
@@ -334,11 +361,10 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
             let cursor_kind = cursor::Kind::from_menu(user);
             // The FFT label (rows 33..56, 33..68 with both spectra; top right) + the range text under M:, before the cursors (drawn last)
             // the range text and the REF info lines stack below the readout box
-            let (range_top, ref_top) =
-                left_tops(user, cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs);
+            let (range_top, ref_top) = left_tops(user, cursors, v.fft.is_on(), &v.refs);
             let label = LabelInputs::of(v).and_then(|i| fft_label_of(&i));
-            fft_label::draw(frame, label.as_ref(), range_top);
-            let math_label = math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
+            fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width);
+            let math_label = math_label(user, shown, v.fft.is_on());
             fft_label::draw_math(
                 frame,
                 fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -383,8 +409,8 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
                     user.measure_probe(),
                 );
             }
-            if let Some((failed, tested)) = v.mask {
-                readouts::draw_mask(frame, failed, tested);
+            if let Some(counts) = v.mask {
+                readouts::draw_mask(frame, counts.failed, counts.tested);
             }
             // "Seg k/N" while filling, "k/N +t" while held (nothing with one segment)
             readouts::draw_seg(frame, menu.segments());
@@ -474,25 +500,19 @@ pub struct LabelInputs {
     range: [u8; 2],
     probe: [Probe; 2],
     /// `fft_label::shown_peak` of the last finished run.
-    peak: (u16, i16),
+    peak: Option<Peak>,
     /// The peak of each CH1+CH2 view trace.
-    lanes: [Option<(u16, i16)>; 2],
-    /// The peak table and its lane (`fft_table`); None = the Peaks item is off.
-    table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
+    lanes: [Option<Peak>; 2],
+    /// `fft_table`; None = the Peaks item is off.
+    table: Option<LaneTable>,
 }
 
 impl LabelInputs {
-    /// None = the FFT was never set (`cfg`): no label.
-    pub fn new(
-        shown: &Setup,
-        cfg: Option<fpgamap::fft::Fft>,
-        peak: Option<((u16, i16), bool)>,
-        lanes: [Option<(u16, i16)>; 2],
-        probe: [Probe; 2],
-        table: Option<(usize, fpgamap::fft_peaks::PeakTable)>,
-    ) -> Option<LabelInputs> {
+    /// The label's inputs at the shown setup and probes; None = the FFT was never set: no
+    /// label.
+    pub fn new(shown: &Setup, probe: [Probe; 2], fft: &FftShown) -> Option<LabelInputs> {
         use fpgamap::fft::Source;
-        let mut view = cfg?;
+        let mut view = fft.cfg?;
         if view.source.is_both() {
             view.source = Source::Both { next_ch2: false };
         }
@@ -503,15 +523,15 @@ impl LabelInputs {
             ch_on: [shown.ch[0].on, shown.ch[1].on],
             range: [shown.ch[0].range, shown.ch[1].range],
             probe,
-            peak: fft_label::shown_peak(peak),
-            lanes,
-            table,
+            peak: fft_label::shown_peak(fft.peak),
+            lanes: fft.lanes,
+            table: fft.table,
         })
     }
 
     /// The label's inputs of a pass's screen.
     fn of(v: &Screen<'_>) -> Option<LabelInputs> {
-        LabelInputs::new(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, probes(v.user), v.fft_table)
+        LabelInputs::new(v.shown, probes(v.user), &v.fft)
     }
 
     /// The sample rate of the shown setup (`AcqDerived::rate_index`: the time base, the depth and
@@ -531,26 +551,13 @@ impl LabelInputs {
     }
 }
 
-/// The FFT label values (range text and `FFT?`) of the FFT view config and the last finished FFT
-/// run's peak at the shown setup's sample rate; None = FFT off or never set. No finished run of the
-/// shown view = no peak (fft_label::shown_peak).
-pub fn fft_label(
-    shown: &Setup,
-    cfg: Option<fpgamap::fft::Fft>,
-    peak: Option<((u16, i16), bool)>,
-    lanes: [Option<(u16, i16)>; 2],
-    probe: [Probe; 2],
-) -> Option<fft_label::FftLabel> {
-    fft_label_plain(&LabelInputs::new(shown, cfg, peak, lanes, probe, None)?)
-}
-
 /// The label without the peak table.
 #[inline(never)]
 fn fft_label_plain(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     #[cfg(test)]
     fft_label_calls::bump();
     let rate = i.rate_milli_sps();
-    let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak.0, i.peak.1)?;
+    let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak)?;
     // A CH1+CH2 view reads one peak per shown spectrum (the channels that are on, CH1 first)
     l.set_lanes(&i.view, rate, i.ch_on, i.lanes);
     if i.view.unit == Unit::DbV {
@@ -573,25 +580,23 @@ fn probes(user: &menu::UserSettings) -> [Probe; 2] {
     [user.probe(0), user.probe(1)]
 }
 
-/// The label's peak table: the view's Peaks item on -> (lane, table) of the first shown spectrum's trace (CH1's, else CH2's of
-/// a CH1+CH2 view; `fft_label::FftLabel::table_lane`) at the shown setup's sample rate. Own frame (fw: built once per
-/// pass by `screen_view!`).
+/// The label's peak table while the view's Peaks item is on: of the first shown spectrum's trace
+/// (CH1's, else CH2's of a CH1+CH2 view; `fft_label::FftLabel::table_lane`) at the shown setup's
+/// sample rate. Own frame (fw: built once per pass by `screen_view!`).
 #[inline(never)]
 pub fn fft_table(
     shown: &Setup,
     cfg: Option<fpgamap::fft::Fft>,
     traces: &[fpgamap::fft_view::Trace; 2],
-) -> Option<(usize, fpgamap::fft_peaks::PeakTable)> {
+) -> Option<LaneTable> {
     let c = cfg.filter(|c| c.on && c.peaks)?;
     let lane = fft_label::FftLabel::table_lane(&c, [shown.ch[0].on, shown.ch[1].on], traces);
-    Some((
-        lane,
-        fpgamap::fft_peaks::build(&traces[lane], &c, shown.acq().derive().rate_milli_sps()),
-    ))
+    let rate = shown.acq().derive().rate_milli_sps();
+    Some(LaneTable { lane, table: fpgamap::fft_peaks::build(&traces[lane], &c, rate) })
 }
 
-/// The label of a pass: the plain one, or with the peak table when `fft_table` built one (the hot
-/// path never enters the cold `fft_label_table`).
+/// The FFT label of a pass (label, range text and `FFT?`); None = FFT off. The plain one, or with the
+/// peak table when `fft_table` built one (the hot path never enters the cold `fft_label_table`).
 #[inline]
 pub fn fft_label_of(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     if i.table.is_some() { fft_label_table(i) } else { fft_label_plain(i) }
@@ -601,8 +606,8 @@ pub fn fft_label_of(i: &LabelInputs) -> Option<fft_label::FftLabel> {
 #[inline(never)] // cold block (memory.x): the caller's hot part is `fft_label_plain`
 fn fft_label_table(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     let mut l = fft_label_plain(i)?;
-    if let Some((lane, t)) = i.table {
-        l.set_table(&i.view, lane, t);
+    if let Some(t) = i.table {
+        l.set_table(t.lane, t.table);
     }
     Some(l)
 }
@@ -660,7 +665,11 @@ pub fn live_input(
         focus: menu.focus(user),
         h_pos_ps: s.h_pos_ps,
         tb_ps: tb_ps(s),
-        record: (s.depth.samples(), win.first(), win.span()),
+        record: main_screen::RecordWindow {
+            samples: s.depth.samples(),
+            first: win.first(),
+            shown: win.span(),
+        },
         power,
     }
 }

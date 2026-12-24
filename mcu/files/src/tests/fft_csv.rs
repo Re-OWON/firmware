@@ -25,7 +25,12 @@ fn trace(f: &Fft, base: i16, at: usize, top: i16) -> Trace {
     let mhz = fpgamap::fft_peaks::centre(at as u16, start, stop);
     let bin = (mhz * u64::from(f.points()) / RATE_MILLI) as u16;
     let mut t = Trace::new();
-    t.update(&cols, f.mode, f.avg_k, (bin, top - fpgamap::fft::ZERO_DBFS_CODE as i16));
+    t.update(
+        &cols,
+        f.mode,
+        f.avg_k,
+        fpgamap::fft::Peak { bin, code: top - fpgamap::fft::ZERO_DBFS_CODE as i16 },
+    );
     t
 }
 
@@ -157,6 +162,26 @@ fn a_changed_trace_ends_the_export() {
     assert!(io.poll(&mut d, &traces, 1).is_none());
     assert_eq!(run(&mut io, &mut d, &other).note, FileResult::NoData);
     assert!(file(&mut d, NAME).is_none(), "the partial file is removed");
+}
+
+/// The same change of the level in two columns 32 apart is a change of the trace.
+#[test]
+fn an_equal_change_of_two_columns_ends_the_export() {
+    let f = view();
+    let floor = fpgamap::fft::Peak { bin: 0, code: fpgamap::fft_mcu::FLOOR_CODE };
+    let flat = |changed: &[usize]| {
+        let mut cols = [292i16; COLUMNS];
+        changed.iter().for_each(|&c| cols[c] = 300);
+        let mut t = Trace::new();
+        t.update(&cols, f.mode, f.avg_k, floor);
+        [t, Trace::new()]
+    };
+    let traces = flat(&[]);
+    let (mut d, mut io) = (ram(), FftCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 0).is_none());
+    assert!(io.poll(&mut d, &traces, 1).is_none());
+    assert_eq!(run(&mut io, &mut d, &flat(&[200, 232])).note, FileResult::NoData);
 }
 
 /// The dBV Unit: the header and the peak header name dBV and every level is the dBFS export's level plus the channel's

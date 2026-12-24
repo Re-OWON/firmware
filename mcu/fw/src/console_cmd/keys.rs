@@ -1,7 +1,6 @@
 //! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold: memory.x slow block by module pattern).
 use super::setup_query;
 use crate::pass::keys::{fft_view_apply, key_press};
-use crate::pass::screen::fft_label;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{
     AcqState, FileState, Pass, PowerState, Store, Time, UiState, UsbState, Work,
@@ -11,6 +10,7 @@ use crate::{Hw, acquire};
 use console::reply::keys as reply;
 use console::{KeyCmd, Line};
 use fpgamap::channel::ChannelId;
+use ui::screen::{FftShown, LabelInputs, fft_label_of};
 
 /// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup query.
 #[inline(never)]
@@ -112,16 +112,15 @@ fn measure_reply(out: &mut Line, acq: &AcqState, ch: u8) {
 /// `FFT?`: the FFT label of the shown setup.
 fn fft_query_reply(out: &mut Line, acq: &AcqState) {
     let shown = acq.app.acq_setup().unwrap_or(*acq.app.user());
-    out.say(console::fft_query_reply(
-        fft_label(
-            &shown,
-            acq.shadow.fft_view_cfg(),
-            acq.shadow.fft_peak(),
-            acq.shadow.fft_lane_peaks(),
-            [0, 1].map(|c| acq.app.settings().probe(c)),
-        )
-        .as_ref(),
-    ));
+    let fft = FftShown {
+        cfg: acq.shadow.fft_view_cfg(),
+        peak: acq.shadow.fft_peak(),
+        lanes: acq.shadow.fft_lane_peaks(),
+        ..FftShown::default()
+    };
+    let probe = [0, 1].map(|c| acq.app.settings().probe(c));
+    let label = LabelInputs::new(&shown, probe, &fft).and_then(|i| fft_label_of(&i));
+    out.say(console::fft_query_reply(label.as_ref()));
 }
 
 fn key_reply(

@@ -2,9 +2,11 @@
 //! same calls in the same order, copied from fw/src/pass/screen.rs): the z-order must stay, every frame
 //! byte equal.
 
-use crate::screen::{self, LabelInputs, Overlay, Page, RunMarks, Screen};
+use crate::fixture::run_peak;
+use crate::screen::{self, FftShown, LabelInputs, LaneTable, Overlay, Page, RunMarks, Screen};
 use crate::*;
 use fpgamap::channel::ChannelId;
+use fpgamap::fft::Peak;
 use fpgamap::measure::Source;
 use fpgamap::start::Setup;
 use fpgamap::user::Probe;
@@ -61,13 +63,10 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let live = main_screen::MainView { menu_open: menu.is_open(), ..live };
     main_screen::draw(frame, &live);
     let cursor_kind = cursor::Kind::from_menu(user);
-    let (range_top, ref_top) =
-        screen::left_tops(user, cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs);
-    let label =
-        LabelInputs::new(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [Probe::X1; 2], v.fft_table)
-            .and_then(|i| screen::fft_label_of(&i));
-    fft_label::draw(frame, label.as_ref(), range_top);
-    let math_label = screen::math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
+    let (range_top, ref_top) = screen::left_tops(user, cursors, v.fft.is_on(), &v.refs);
+    let label = label_of(shown, &v.fft);
+    fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width);
+    let math_label = screen::math_label(user, shown, v.fft.is_on());
     fft_label::draw_math(
         frame,
         fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -106,7 +105,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     if menu.is_open() {
         main_screen::menu_cells(frame, &live);
     }
-    menu::draw(frame, &menu::view(menu, user, screen::fft_items(v.fft_cfg)));
+    menu::draw(frame, &menu::view(menu, user, screen::fft_items(v.fft.cfg)));
     if menu.selfcal_running() {
         menu::selfcal_panel(frame);
     }
@@ -334,7 +333,7 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
 
 #[test]
 fn fft_label_is_none_without_a_config() {
-    assert!(screen::fft_label(&Setup::default(), None, None, [None; 2], [Probe::X1; 2]).is_none());
+    assert!(LabelInputs::new(&Setup::default(), [Probe::X1; 2], &FftShown::default()).is_none());
 }
 
 // ---- ui::screen::dirty, one test per widget band (a change marks its band, nothing else)
@@ -379,10 +378,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         triggered: _,   // Drawn::triggered
         trig_means: _,  // Drawn::trig_mean
         ets: _,         // Drawn::ets
-        fft_cfg: _,     // Drawn::fft, fft_items
-        fft_peak: _,    // Drawn::fft
-        fft_lanes: _,   // Drawn::fft
-        fft_table: _,   // Drawn::fft (the label key includes the peak table)
+        fft: _,         // Drawn::fft (the label key includes the peak table), fft_items
         refs: _,        // Drawn::refs
         overlay: _,     // Drawn::overlay
         note: _,        // Drawn::note
@@ -424,13 +420,13 @@ fn dirty_counter_marks_its_line() {
     let mut o = own();
     o.menu.set(menu::Setting::Counter, 1);
     let v = view(&o, Page::Scope, Overlay::None);
-    let w = Screen { counter_freq: Some(2_000_000), ..v };
+    let w = Screen { counter_freq: Some(2_000_000), ..v.clone() };
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&w)), rows(readouts::COUNTER_ROWS));
     // Counter off: the line is not drawn, its value is no change
     o.menu.set(menu::Setting::Counter, 0);
     let v = view(&o, Page::Scope, Overlay::None);
     assert_eq!(
-        screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v })),
+        screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v.clone() })),
         0
     );
 }
@@ -452,13 +448,13 @@ fn dirty_power_symbol_marks_the_top_bar_only_on_a_shown_change() {
     let v = view(&o, Page::Scope, Overlay::None);
     let mv = |mv: u32| Screen {
         power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
-        ..v
+        ..v.clone()
     };
     assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
     assert_eq!(main_screen::battery_bars(3900), main_screen::battery_bars(3901));
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3901))), 0);
-    let ext = Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v };
+    let ext = Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v.clone() };
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&ext)), rows(screen::TOP_BAR_ROWS));
     // The low-battery warning is part of the shown state (its threshold may differ from a bar threshold)
     let w = crate::power_floor::MEASUREMENT_WARN_MV;
@@ -538,7 +534,7 @@ fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
     // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
     let mv = |mv: u32| Screen {
         power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
-        ..v
+        ..v.clone()
     };
     assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
     assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
@@ -562,7 +558,7 @@ fn dirty_gen_page_marks_only_the_menu_bar_and_the_power_symbol() {
     // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
     let mv = |mv: u32| Screen {
         power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
-        ..v
+        ..v.clone()
     };
     assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
     assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
@@ -578,11 +574,11 @@ fn dirty_chrome_inputs_mark_every_band() {
     let mut o = own();
     let a = drawn(&view(&o, Page::Scope, Overlay::None));
     let v = view(&o, Page::Scope, Overlay::None);
-    for w in [Screen { cursor_focus: true, ..v }, Screen { page: Page::Dmm, ..v }] {
+    for w in [Screen { cursor_focus: true, ..v.clone() }, Screen { page: Page::Dmm, ..v.clone() }] {
         assert_eq!(screen::dirty(&a, &drawn(&w)), ALL_BANDS);
     }
     // The Run / Stop / Trig'd marks are the top bar's alone
-    for w in [Screen { running: false, ..v }, Screen { triggered: false, ..v }] {
+    for w in [Screen { running: false, ..v.clone() }, Screen { triggered: false, ..v.clone() }] {
         assert_eq!(screen::dirty(&a, &drawn(&w)), rows(screen::TOP_BAR_ROWS));
     }
     assert_eq!(screen::dirty(&a, &drawn(&v)), 0);
@@ -662,8 +658,11 @@ fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
             (refs.mask, refs.info[0]) =
                 (0b0001, Some(Info { source: 0, range: 9, tb: 15, probe: 1 }));
             Screen {
-                fft_cfg: Some(Fft { on: true, ..Fft::default() }),
-                fft_peak: Some(((1000u16, 100i16), true)),
+                fft: FftShown {
+                    cfg: Some(Fft { on: true, ..Fft::default() }),
+                    peak: run_peak(1000, 100),
+                    ..FftShown::default()
+                },
                 refs,
                 ..view(o, Page::Scope, Overlay::None)
             }
@@ -683,16 +682,48 @@ fn dirty_covers_every_changed_band_on_status_flips() {
         let base = Screen { running: true, triggered: true, ..ctx_view(name, &o) };
         // (what, old (view, held), new (view, held)): each single flag both ways, then triggered + held together
         let flips: [(&str, (Screen<'_>, bool), (Screen<'_>, bool)); 10] = [
-            ("triggered off", (base, false), (Screen { triggered: false, ..base }, false)),
-            ("triggered on", (Screen { triggered: false, ..base }, false), (base, false)),
-            ("held on", (base, false), (base, true)),
-            ("held off", (base, true), (base, false)),
-            ("running off", (base, false), (Screen { running: false, ..base }, false)),
-            ("running on", (Screen { running: false, ..base }, false), (base, false)),
-            ("running off while held", (base, true), (Screen { running: false, ..base }, true)),
-            ("running on while held", (Screen { running: false, ..base }, true), (base, true)),
-            ("triggered off + held on", (base, false), (Screen { triggered: false, ..base }, true)),
-            ("triggered on + held off", (Screen { triggered: false, ..base }, true), (base, false)),
+            (
+                "triggered off",
+                (base.clone(), false),
+                (Screen { triggered: false, ..base.clone() }, false),
+            ),
+            (
+                "triggered on",
+                (Screen { triggered: false, ..base.clone() }, false),
+                (base.clone(), false),
+            ),
+            ("held on", (base.clone(), false), (base.clone(), true)),
+            ("held off", (base.clone(), true), (base.clone(), false)),
+            (
+                "running off",
+                (base.clone(), false),
+                (Screen { running: false, ..base.clone() }, false),
+            ),
+            (
+                "running on",
+                (Screen { running: false, ..base.clone() }, false),
+                (base.clone(), false),
+            ),
+            (
+                "running off while held",
+                (base.clone(), true),
+                (Screen { running: false, ..base.clone() }, true),
+            ),
+            (
+                "running on while held",
+                (Screen { running: false, ..base.clone() }, true),
+                (base.clone(), true),
+            ),
+            (
+                "triggered off + held on",
+                (base.clone(), false),
+                (Screen { triggered: false, ..base.clone() }, true),
+            ),
+            (
+                "triggered on + held off",
+                (Screen { triggered: false, ..base.clone() }, true),
+                (base.clone(), false),
+            ),
         ];
         for (what, (a, ah), (b, bh)) in flips {
             let (dirty, differ) =
@@ -716,11 +747,11 @@ fn dirty_covers_every_changed_band_on_status_flips() {
 fn dirty_trigger_mean_counts_only_with_ac_trigger() {
     let mut o = own();
     let v = view(&o, Page::Scope, Overlay::None);
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v })), 0); // DC: not drawn
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v.clone() })), 0); // DC: not drawn
     o.menu.set(menu::Setting::TriggerCoupling, 1);
     let v = view(&o, Page::Scope, Overlay::None);
     // AC: only the bands of the old and the new marker row (mean 3 -> 9 on the trigger source)
-    let moved = Screen { trig_means: [9, 9], ..v };
+    let moved = Screen { trig_means: [9, 9], ..v.clone() };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&moved)),
         main_screen::level_marker_bands(3 + v.shown.trig_level_px)
@@ -738,7 +769,10 @@ fn dirty_trigger_mean_marks_the_marker_bands_and_covers_every_changed_band() {
     let level = v.shown.trig_level_px;
     let mut seen = 0;
     for (from, to) in [(3, 9), (9, 3), (-200, 200), (200, 250), (0, 1), (3, 3), (-4, -60)] {
-        let (a, b) = (Screen { trig_means: [from; 2], ..v }, Screen { trig_means: [to; 2], ..v });
+        let (a, b) = (
+            Screen { trig_means: [from; 2], ..v.clone() },
+            Screen { trig_means: [to; 2], ..v.clone() },
+        );
         let (dirty, differ) =
             assert_dirty_covers(&std::format!("mean {from} -> {to}"), &a, false, &b, false);
         let want = main_screen::level_marker_bands(from + level)
@@ -814,7 +848,7 @@ fn dirty_decode_list_marks_the_bus_row() {
     let es = [fpgamap::decode_uart::Entry::uart(0, 40, 1, fpgamap::decode_uart::Fault::None)];
     let w = Screen {
         decode: screen::Decoded { entries: &es, per_px_q8: 256, stamp: 3, idle: None, page: None },
-        ..v
+        ..v.clone()
     };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&w)),
@@ -832,13 +866,15 @@ fn dirty_decode_idle_reason_marks_the_bus_row() {
         decode: screen::Decoded { idle: None, ..screen::Decoded::NONE },
         ..view(&o, Page::Scope, Overlay::None)
     };
-    let peak = Screen { decode: screen::Decoded { idle: Some(Idle::Peak), ..v.decode }, ..v };
+    let peak =
+        Screen { decode: screen::Decoded { idle: Some(Idle::Peak), ..v.decode }, ..v.clone() };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&peak)),
         band_mask(decode_view::ROW_TOP, decode_view::ROW_BOTTOM)
     );
     // RUN -> hold: no visible change, no redraw
-    let hold = Screen { decode: screen::Decoded { idle: Some(Idle::LoopHold), ..v.decode }, ..v };
+    let hold =
+        Screen { decode: screen::Decoded { idle: Some(Idle::LoopHold), ..v.decode }, ..v.clone() };
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&hold)), 0);
 }
 
@@ -878,14 +914,14 @@ fn math_measure_source_follows_the_math_item() {
     o.meas = meas_all(Source::CH1, 1_000_000);
     let v = view(&o, Page::Scope, Overlay::None);
     let other = meas_all(Source::CH1, 2_000_000);
-    let w = Screen { meas_values: &other, ..v };
+    let w = Screen { meas_values: &other, ..v.clone() };
     assert_eq!(
         screen::dirty(&drawn(&v), &drawn(&w)),
         0,
         "values of another source are not drawn: '-' either way"
     );
     let math = meas_all(Source::Math, 2_000_000);
-    let x = Screen { meas_values: &math, ..v };
+    let x = Screen { meas_values: &math, ..v.clone() };
     assert_ne!(screen::dirty(&drawn(&v), &drawn(&x)), 0, "values of the Math source are drawn");
 }
 
@@ -1002,9 +1038,7 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
 /// Math label, top right) and the FFT range, the cursor readout box (also dodged below the label block), the REF info lines.
 fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let mut rows = std::vec![main_screen::TOP_BAR_TEXT_ROWS, main_screen::BOTTOM_BAR_TEXT_ROWS];
-    let label =
-        LabelInputs::new(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [Probe::X1; 2], v.fft_table)
-            .and_then(|i| screen::fft_label_of(&i));
+    let label = label_of(v.shown, &v.fft);
     if label.is_some() {
         let range_top = screen::left_tops(v.user, v.cursors, true, &v.refs).0;
         rows.push((range_top, range_top + main_screen::RANGE_H - 1));
@@ -1012,7 +1046,7 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     // One last row (single spectrum, both spectra, Math label) for the block and the dodged box
     let last_row = fft_label::last_row(
         label.as_ref(),
-        screen::math_label(v.user, v.shown, v.fft_cfg.is_some_and(|f| f.on)).is_some(),
+        screen::math_label(v.user, v.shown, v.fft.is_on()).is_some(),
     );
     if let Some(last) = last_row {
         rows.push((fft_label::ROW_TOP, last));
@@ -1028,7 +1062,7 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
         }
     }
     let lines = main_screen::ref_info_lines(&v.refs);
-    let ref_top = screen::left_tops(v.user, v.cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs).1;
+    let ref_top = screen::left_tops(v.user, v.cursors, v.fft.is_on(), &v.refs).1;
     for i in 0..lines {
         let y = ref_top + main_screen::REF_INFO_PITCH * i as i32;
         rows.push((y, y + main_screen::REF_INFO_PITCH - 1));
@@ -1066,14 +1100,18 @@ fn check_formats_only_text_bands(name: &str, v: &Screen<'_>) {
     );
 }
 
+/// The label of `fft` at `shown`, probes 1X.
+fn label_of(shown: &Setup, fft: &FftShown) -> Option<fft_label::FftLabel> {
+    LabelInputs::new(shown, [Probe::X1; 2], fft).and_then(|i| screen::fft_label_of(&i))
+}
+
 fn view_with<'a>(
     o: &'a Own,
     fft_cfg: Option<fpgamap::fft::Fft>,
     refs: refs::RefShown,
 ) -> Screen<'a> {
     Screen {
-        fft_cfg,
-        fft_peak: Some(((1000u16, 100i16), true)),
+        fft: FftShown { cfg: fft_cfg, peak: run_peak(1000, 100), ..FftShown::default() },
         refs,
         ..view(o, Page::Scope, Overlay::None)
     }
@@ -1135,18 +1173,22 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
             for fft_on in [false, true] {
                 for refs in [&refs::RefShown::new(), &two, &missing] {
                     let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
-                    let label = screen::fft_label(
+                    let label = label_of(
                         &o.shown,
-                        fft_on.then_some(fft),
-                        Some(((1000u16, 100i16), true)),
-                        [None; 2],
-                        [Probe::X1; 2],
+                        &FftShown {
+                            cfg: fft_on.then_some(fft),
+                            peak: run_peak(1000, 100),
+                            lanes: [None; 2],
+                            ..FftShown::default()
+                        },
                     );
                     // the range text alone: the label's own block at the top right is not part of the left stack
-                    let range = changed(&render(|f| fft_label::draw(f, label.as_ref(), range_top)))
-                        .into_iter()
-                        .filter(|&(x, _)| x < 160)
-                        .collect::<std::collections::BTreeSet<_>>();
+                    let range = changed(&render(|f| {
+                        fft_label::draw(f, label.as_ref(), range_top, &Default::default());
+                    }))
+                    .into_iter()
+                    .filter(|&(x, _)| x < 160)
+                    .collect::<std::collections::BTreeSet<_>>();
                     let refl = changed(&render(|f| main_screen::ref_info(f, refs, ref_top)));
                     let area = cursor::readout_area(
                         c,
@@ -1246,11 +1288,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             if case == Label::FftBoth {
                 fft.source = fpgamap::fft::Source::Both { next_ch2: false };
             }
-            let lanes = if case == Label::FftBoth {
-                [Some((100u16, -64i16)), Some((200u16, -128i16))]
-            } else {
-                [None; 2]
-            };
+            let lanes = [(100, -64), (200, -128)]
+                .map(|(bin, code)| (case == Label::FftBoth).then_some(Peak { bin, code }));
             let fft_on = matches!(case, Label::Fft | Label::FftBoth);
             // both lines inside the top-left box columns (an inactive line outside them does not dodge: see readout_dodges)
             o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
@@ -1261,16 +1300,18 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 cursor::readout_dodges(c, kind, &scale, cursor::Active::from_menu(&o.menu.user)),
                 "active {active}: the test case must dodge"
             );
-            let label = screen::fft_label(
+            let label = label_of(
                 &o.shown,
-                fft_on.then_some(fft),
-                Some(((1000u16, 100i16), true)),
-                lanes,
-                [Probe::X1; 2],
+                &FftShown {
+                    cfg: fft_on.then_some(fft),
+                    peak: run_peak(1000, 100),
+                    lanes,
+                    ..FftShown::default()
+                },
             );
             let math = screen::math_label(user, &o.shown, fft_on);
             assert_eq!(
-                label.is_some_and(|l| l.both),
+                label.is_some_and(|l| matches!(l.body, fft_label::Body::Both(_))),
                 case == Label::FftBoth,
                 "{case:?}: the label shows both spectra"
             );
@@ -1279,7 +1320,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             for refs in [&refs::RefShown::new(), &two] {
                 let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
                 let block: std::collections::BTreeSet<_> = ink(&render(|f| {
-                    fft_label::draw(f, label.as_ref(), range_top);
+                    fft_label::draw(f, label.as_ref(), range_top, &Default::default());
                     fft_label::draw_math(
                         f,
                         fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -1679,17 +1720,20 @@ fn band_count_status_only_scope() {
     let v = plain(&o);
     counts[2] =
         screen::dirty(&screen::Drawn::of(&v, false), &screen::Drawn::of(&v, true)).count_ones();
-    counts[3] =
-        screen::dirty(&drawn(&v), &drawn(&Screen { running: !v.running, ..v })).count_ones();
+    counts[3] = screen::dirty(&drawn(&v), &drawn(&Screen { running: !v.running, ..v.clone() }))
+        .count_ones();
     // battery bars / USB power
     let mv = |mv: u32| Screen {
         power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
-        ..v
+        ..v.clone()
     };
     counts[4] = screen::dirty(&drawn(&v), &drawn(&mv(3300))).count_ones();
     counts[5] = screen::dirty(
         &drawn(&v),
-        &drawn(&Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v }),
+        &drawn(&Screen {
+            power: main_screen::PowerInput { external: true, ..v.power },
+            ..v.clone()
+        }),
     )
     .count_ones();
     // the menu bar's "Turned on" minute with a menu open
@@ -1711,8 +1755,9 @@ fn band_count_status_only_scope() {
     o.note = note::Note::default();
     o.menu.set(menu::Setting::Counter, 1);
     let v = plain(&o);
-    counts[9] = screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v }))
-        .count_ones();
+    counts[9] =
+        screen::dirty(&drawn(&v), &drawn(&Screen { counter_freq: Some(2_000_000), ..v.clone() }))
+            .count_ones();
 
     for ((case, ceiling), n) in CEILING.iter().zip(counts) {
         std::println!("BAND-COUNT {case} {n}/{BANDS}");
@@ -1803,11 +1848,19 @@ fn dirty_fft_peak_table_change_marks_every_band() {
         let mut cols = [0i16; fpgamap::fft_mcu::COLUMNS];
         cols[line] = 3000;
         let mut t = Trace::new();
-        t.update(&cols, fpgamap::fft::Mode::Normal, 0, (0, fpgamap::fft_mcu::FLOOR_CODE));
-        Some((0, fft_peaks::build(&t, &cfg, rate)))
+        t.update(
+            &cols,
+            fpgamap::fft::Mode::Normal,
+            0,
+            fpgamap::fft::Peak { bin: 0, code: fpgamap::fft_mcu::FLOOR_CODE },
+        );
+        Some(LaneTable { lane: 0, table: fft_peaks::build(&t, &cfg, rate) })
     };
-    let at = |fft_table| {
-        drawn(&Screen { fft_cfg: Some(cfg), fft_table, ..view(&o, Page::Scope, Overlay::None) })
+    let at = |table| {
+        drawn(&Screen {
+            fft: FftShown { cfg: Some(cfg), table, ..FftShown::default() },
+            ..view(&o, Page::Scope, Overlay::None)
+        })
     };
     let a = at(table(100));
     assert!(a.fft_key().is_some());
@@ -1824,11 +1877,10 @@ fn update_memoizes_the_fft_label_key() {
     let o = own();
     let cfg = Fft { on: true, ..Default::default() };
     let at = |cfg, peak| Screen {
-        fft_cfg: Some(cfg),
-        fft_peak: peak,
+        fft: FftShown { cfg: Some(cfg), peak, ..FftShown::default() },
         ..view(&o, Page::Scope, Overlay::None)
     };
-    let (v0, mut memo) = (at(cfg, Some(((100, 3000), true))), screen::FftMemo::new());
+    let (v0, mut memo) = (at(cfg, run_peak(100, 3000)), screen::FftMemo::new());
     let mut d = screen::Drawn::of(&v0, false);
     let calls = || screen::fft_label_calls::take();
     calls();
@@ -1846,9 +1898,9 @@ fn update_memoizes_the_fft_label_key() {
     calls();
     // a changed peak (bin -> another frequency text) and a changed config rebuild, and match a fresh Drawn::of
     for v in [
-        at(cfg, Some(((400, 3000), true))),
-        at(cfg, Some(((400, 1000), true))),
-        at(Fft { unit: Unit::DbV, ..cfg }, Some(((400, 1000), true))),
+        at(cfg, run_peak(400, 3000)),
+        at(cfg, run_peak(400, 1000)),
+        at(Fft { unit: Unit::DbV, ..cfg }, run_peak(400, 1000)),
     ] {
         let m = d.update(&mut memo, &v, false);
         assert_eq!(calls(), 1);
@@ -1872,8 +1924,7 @@ fn memo_compares_the_setup_fields_the_label_reads() {
     let calls = || screen::fft_label_calls::take();
     let key = |memo: &mut screen::FftMemo, shown: &Setup| {
         let v = Screen {
-            fft_cfg: Some(cfg),
-            fft_peak: Some(((100, 3000), true)),
+            fft: FftShown { cfg: Some(cfg), peak: run_peak(100, 3000), ..FftShown::default() },
             shown,
             ..view(&o, Page::Scope, Overlay::None)
         };
@@ -1933,11 +1984,14 @@ fn memo_ignores_the_turn_of_a_two_channel_view() {
     use fpgamap::fft::{Fft, Source};
     let o = own();
     let at = |next_ch2, lanes| Screen {
-        fft_cfg: Some(Fft { on: true, source: Source::Both { next_ch2 }, ..Default::default() }),
-        fft_lanes: lanes,
+        fft: FftShown {
+            cfg: Some(Fft { on: true, source: Source::Both { next_ch2 }, ..Default::default() }),
+            lanes,
+            ..FftShown::default()
+        },
         ..view(&o, Page::Scope, Overlay::None)
     };
-    let lanes = [Some((100, 3000)), Some((200, 2000))];
+    let lanes = [Some(Peak { bin: 100, code: 3000 }), Some(Peak { bin: 200, code: 2000 })];
     let mut memo = screen::FftMemo::new();
     let mut key = |v: &Screen| {
         screen::fft_label_calls::take();
@@ -1947,7 +2001,7 @@ fn memo_ignores_the_turn_of_a_two_channel_view() {
     let first = key(&at(false, lanes));
     assert_eq!(first.1, 1);
     assert_eq!(key(&at(true, lanes)), (first.0, 0), "the turn alone builds no label");
-    let moved = key(&at(true, [lanes[0], Some((300, 2000))]));
+    let moved = key(&at(true, [lanes[0], Some(Peak { bin: 300, code: 2000 })]));
     assert_eq!(moved.1, 1, "a moved CH2 peak builds the label");
     assert_ne!(moved.0, first.0);
 }
@@ -1967,5 +2021,8 @@ fn live_input_ets_state() {
     assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Fill);
     let o = own();
     let v = Screen { ets: EtsState::Fill, ..view(&o, Page::Scope, Overlay::None) };
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { ets: EtsState::Lock, ..v })), ALL_BANDS);
+    assert_eq!(
+        screen::dirty(&drawn(&v), &drawn(&Screen { ets: EtsState::Lock, ..v.clone() })),
+        ALL_BANDS
+    );
 }

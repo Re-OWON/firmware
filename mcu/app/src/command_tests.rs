@@ -1301,7 +1301,8 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
         let mut cols = [300i16; fpgamap::fft_mcu::COLUMNS];
         cols[100] = 1600;
         let mut t = Trace::new();
-        t.update(&cols, view.mode, view.avg_k, (0, fpgamap::fft_mcu::FLOOR_CODE));
+        let floor = fpgamap::fft::Peak { bin: 0, code: fpgamap::fft_mcu::FLOOR_CODE };
+        t.update(&cols, view.mode, view.avg_k, floor);
         t.rows(view)
     };
     let mut menu = Engine::default_for_fft_test();

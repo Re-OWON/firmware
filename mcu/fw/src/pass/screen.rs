@@ -53,7 +53,6 @@ pub(crate) struct FrameState<'a> {
 
 /// This pass's screen (`screen_view!`) with the two facts beside the picture that a finished sweep or
 /// a screenshot needs.
-#[derive(Clone, Copy)]
 pub(crate) struct ScreenView<'a> {
     pub(crate) screen: ui::screen::Screen<'a>,
     /// The operating mode; `Screen::page` is a test screen's while one shows.
@@ -103,10 +102,13 @@ macro_rules! screen_view {
                 triggered: $acq.acquire.engine.triggered(),
                 trig_means: $acq.acquire.engine.trig_means(),
                 ets: $acq.shadow.ets_state(),
-                fft_cfg,
-                fft_peak: $acq.shadow.fft_peak(),
-                fft_lanes: $acq.shadow.fft_lane_peaks(),
-                fft_table: ui::screen::fft_table(shown, fft_cfg, $acq.shadow.fft_traces()),
+                fft: ui::screen::FftShown {
+                    cfg: fft_cfg,
+                    peak: $acq.shadow.fft_peak(),
+                    lanes: $acq.shadow.fft_lane_peaks(),
+                    table: ui::screen::fft_table(shown, fft_cfg, $acq.shadow.fft_traces()),
+                    table_width: core::cell::Cell::new(None),
+                },
                 refs: *$files.ref_io.shown(),
                 overlay: $crate::pass::image::pass_overlay(&$ui.about, &$ui.image, &$ui.menu),
                 note: &$ui.note,
@@ -212,8 +214,6 @@ pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<
         s.view.lamp.duty(s.view.screen.user),
     );
 }
-
-pub(crate) use ui::screen::fft_label; // the console FFT? reply shares the screen's label values
 
 /// The whole screen into `frame` (one band of the sweep).
 pub(crate) fn draw_screen(frame: &mut ui::Frame, v: &ScreenView<'_>, held: bool) {
@@ -370,14 +370,16 @@ pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag:
         }
         // The GEN preview curve of this moment's setting before any band (samples only on a change)
         ui.gen_preview.update(acq.app.gen_settings());
-        sweep_track(&mut ui.sweep, &screen_view!(ui, acq, power, files), ui.held_drawn);
+        // one view for the pass: its bands share what `Screen` keeps over a frame
+        let view = screen_view!(ui, acq, power, files);
+        sweep_track(&mut ui.sweep, &view, ui.held_drawn);
         // a copy: the draw reads ui.redraw's test screen (the sweep's take keeps it)
         let mut redraw = ui.redraw;
         sweep_step(
             &mut ui.sweep,
             &mut redraw,
             ui.frame,
-            &mut |f| draw_screen(f, &screen_view!(ui, acq, power, files), ui.held_drawn),
+            &mut |f| draw_screen(f, &view, ui.held_drawn),
             BandHw { fpga, dma, clock },
             bl,
             clock.us_since(diag.loop_prev),

@@ -8,7 +8,7 @@ use fpgamap::acq::{Depth, Slope, Sweep};
 use fpgamap::channel::ChannelId;
 use fpgamap::decode_job::Idle;
 use fpgamap::fe::Coupling;
-use fpgamap::fft::{Fft, Size, Source as FftSource, Window};
+use fpgamap::fft::{Fft, Peak, RunPeak, Size, Source as FftSource, Window};
 use fpgamap::start::{AcqMode, Setup};
 use std::str::FromStr;
 use ui::menu::{Act, SegShown, Setting, UpgradeState, UserSettings};
@@ -70,9 +70,9 @@ pub struct ScopeState {
     pub mask: bool,
     /// The Mask readout (failed, tested), the FFT run's peak, each CH1+CH2 lane's peak, the counter
     /// (channel it measured, mHz).
-    pub mask_counts: Option<(u32, u32)>,
-    pub fft_peak: Option<((u16, i16), bool)>,
-    pub fft_lanes: [Option<(u16, i16)>; 2],
+    pub mask_counts: Option<fpgamap::hold::MaskCounts>,
+    pub fft_peak: Option<RunPeak>,
+    pub fft_lanes: [Option<Peak>; 2],
     pub counter: (usize, Option<u64>),
     /// Names of the states the unit shows over the closed scope page.
     pub held: Held,

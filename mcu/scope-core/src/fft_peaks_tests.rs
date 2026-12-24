@@ -15,13 +15,13 @@ fn trace(lines: &[(usize, i32)], floor: i32) -> Trace {
 }
 
 /// The same with the run's peak (bin, dBFS code).
-fn trace_with_peak(lines: &[(usize, i32)], floor: i32, peak: (u16, i16)) -> Trace {
+fn trace_with_peak(lines: &[(usize, i32)], floor: i32, (bin, code): (u16, i16)) -> Trace {
     let mut cols = [(floor + i32::from(OFF)) as i16; COLUMNS];
     for &(c, l) in lines {
         cols[c] = (l + i32::from(OFF)) as i16;
     }
     let mut t = Trace::new();
-    t.update(&cols, Mode::Normal, 0, peak);
+    t.update(&cols, Mode::Normal, 0, Peak { bin, code });
     t
 }
 
@@ -42,15 +42,16 @@ fn five_peaks_strongest_first_with_column_centre_frequency() {
     let cols = [100u64, 60, 200, 20, 250];
     let (start, stop) = fft::range_milli_hz(&f, RATE);
     for (n, c) in cols.iter().enumerate() {
-        let (mhz, _) = p.row(n, start, stop).expect("row");
+        let mhz = p.row(n, start, stop).expect("row").milli_hz;
         let centre = start + (2 * c + 1) * (stop - start) / 600;
         assert_eq!(mhz, centre, "row {n}");
     }
-    assert_eq!(p.row(0, start, stop).unwrap().1, fft::code_db_tenths(-600));
-    assert_eq!(p.row(4, start, stop).unwrap().1, fft::code_db_tenths(-1550));
+    assert_eq!(p.row(0, start, stop).unwrap().tenth_db, fft::code_db_tenths(-600));
+    assert_eq!(p.row(4, start, stop).unwrap().tenth_db, fft::code_db_tenths(-1550));
     // levels fall row by row
     assert!(
-        (0..4).all(|n| p.row(n, start, stop).unwrap().1 > p.row(n + 1, start, stop).unwrap().1)
+        (0..4).all(|n| p.row(n, start, stop).unwrap().tenth_db
+            > p.row(n + 1, start, stop).unwrap().tenth_db)
     );
 }
 
@@ -60,10 +61,10 @@ fn exact_bin_of_the_run_peak_replaces_the_column_centre() {
     // column 100 = bins 2731..=2757 (first_bin = ceil(c 8192 / 300)); the run's peak bin 2740 = 274.0 kHz
     let (a, b) = fft::range_milli_hz(&f, RATE);
     let t = trace_with_peak(&[(100, -600)], -3000, (2740, -600));
-    assert_eq!(build(&t, &f, RATE).row(0, a, b).unwrap().0, 274_000_000);
+    assert_eq!(build(&t, &f, RATE).row(0, a, b).unwrap().milli_hz, 274_000_000);
     // a peak bin outside that column: the centre
     let t = trace_with_peak(&[(100, -600)], -3000, (5000, -600));
-    assert_ne!(build(&t, &f, RATE).row(0, a, b).unwrap().0, 500_000_000);
+    assert_ne!(build(&t, &f, RATE).row(0, a, b).unwrap().milli_hz, 500_000_000);
 }
 
 #[test]
@@ -74,7 +75,7 @@ fn threshold_min_separation_and_dc_lobe() {
     let t = trace(&[(0, -100), (100, -600), (102, -700), (150, -600 - code(70.0))], -4000);
     let p = build(&t, &f, RATE);
     let (a, b) = fft::range_milli_hz(&f, RATE);
-    assert_eq!(p.row(0, a, b).unwrap().1, fft::code_db_tenths(-600));
+    assert_eq!(p.row(0, a, b).unwrap().tenth_db, fft::code_db_tenths(-600));
     assert!(p.row(1, a, b).is_none(), "{p:?}");
     // no run: empty
     assert_eq!(build(&Trace::new(), &f, RATE), PeakTable::default());
@@ -103,7 +104,7 @@ fn zoomed_view_places_rows_in_the_shown_span() {
     let f = Fft { zoom: 2, start_bin: 1024, ..fft() };
     let (a, b) = fft::range_milli_hz(&f, RATE);
     let p = build(&trace(&[(100, -600)], -3000), &f, RATE);
-    assert_eq!(p.row(0, a, b).unwrap().0, centre(100, a, b));
+    assert_eq!(p.row(0, a, b).unwrap().milli_hz, centre(100, a, b));
     let whole = fft::range_milli_hz(&fft(), RATE);
     assert!(a > whole.0 && b < whole.1, "the zoomed span lies inside the whole one");
 }
@@ -156,10 +157,10 @@ fn ratio_table_and_isqrt() {
 fn key_follows_the_table() {
     let f = fft();
     let a = build(&trace(&[(100, -600), (60, -900)], -3000), &f, RATE);
-    assert_eq!(a.key(), build(&trace(&[(100, -600), (60, -900)], -3000), &f, RATE).key());
-    assert_ne!(a.key(), build(&trace(&[(100, -600), (61, -900)], -3000), &f, RATE).key()); // one row's column
-    assert_ne!(a.key(), build(&trace(&[(100, -600), (60, -910)], -3000), &f, RATE).key()); // one row's level
-    assert_ne!(a.key(), PeakTable::default().key());
+    assert_eq!(a, build(&trace(&[(100, -600), (60, -900)], -3000), &f, RATE));
+    assert_ne!(a, build(&trace(&[(100, -600), (61, -900)], -3000), &f, RATE)); // one row's column
+    assert_ne!(a, build(&trace(&[(100, -600), (60, -910)], -3000), &f, RATE)); // one row's level
+    assert_ne!(a, PeakTable::default());
 }
 
 #[test]

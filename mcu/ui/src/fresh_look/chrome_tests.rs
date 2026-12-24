@@ -292,7 +292,7 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
         focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
-        record: (4000, 499, 3000),
+        record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
         power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
     }
 }
@@ -567,7 +567,7 @@ fn fresh_chrome_unit_rule() {
 #[test]
 fn state_pill_rect_covers_every_pill_state() {
     use crate::main_screen::{MainView, Pill, draw};
-    let (x0, x1, y0, y1) = crate::main_chrome::STATE_PILL;
+    let crate::draw::Area { x0, x1, y0, y1 } = crate::main_chrome::STATE_PILL;
     let draw_state = |pill, mode| {
         image(|b| draw(b, &MainView { pill, mode, ..crate::main_screen::REFERENCE_VIEW }))
     };
@@ -597,7 +597,7 @@ fn state_pill_rect_covers_every_pill_state() {
 #[test]
 fn power_icons_rect_covers_every_power_state() {
     use crate::main_screen::{MainView, PowerShown, draw};
-    let (x0, x1, y0, y1) = crate::main_chrome::POWER_ICONS;
+    let crate::draw::Area { x0, x1, y0, y1 } = crate::main_chrome::POWER_ICONS;
     let base = crate::main_screen::REFERENCE_VIEW;
     let at = |external, battery_bars, low_battery_warn| {
         image(|b| {

@@ -45,6 +45,9 @@ pub const VALUE_BASE: i32 = 128;
 /// (the reading follows the live meter between the `DMM?` read-back and the screenshot); a row range from 84 missed the digit tops (29 px).
 #[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
 pub const READING_ROWS: (i32, i32) = (VALUE_BASE - 46, 134);
+/// The reading's columns (x0, x1): the value box's left edge to the column before the unit.
+#[cfg(any(test, feature = "test-support"))] // host checker rects only (rects.rs), not firmware
+pub const READING_COLS: (i32, i32) = (8, UNIT_X - 1);
 /// HOLD chip and (invented) REL chip: x0, x1; rows CHIP_ROWS; text baseline CHIP_BASE.
 pub const HOLD_COLS: (i32, i32) = (272, 311);
 pub const REL_COLS: (i32, i32) = (228, 267);

@@ -32,7 +32,7 @@ fn every_word_of_setup2_reaches_its_field() {
 }
 
 fn setup2_state(s: ScopeState) {
-    use fpgamap::fft::{Source, Window};
+    use fpgamap::fft::{Peak, RunPeak, Source, Window};
     let f = s.fft.unwrap();
     assert_eq!((f.source, f.window as u16), (Source::Ch1.with_option(2), Window::Hann as u16));
     assert_eq!((f.size as u16, f.zoom, f.start_bin), (3, 4, 0x155));
@@ -43,9 +43,9 @@ fn setup2_state(s: ScopeState) {
     assert_eq!([s.user.invert(0), s.user.invert(1)].map(u8::from), [0, 1]);
     assert_eq!((s.user.hold(), s.user.get(Setting::Refresh)), (4, 1));
     assert_eq!(s.held.to_string(), "menu,seg,image,note");
-    assert_eq!(s.mask_counts, Some((37, 4100)));
-    assert_eq!(s.fft_peak, Some(((1234, -57), true)));
-    assert_eq!(s.fft_lanes, [Some((10, -3)), Some((700, -99))]);
+    assert_eq!(s.mask_counts, Some(fpgamap::hold::MaskCounts { failed: 37, tested: 4100 }));
+    assert_eq!(s.fft_peak, Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }));
+    assert_eq!(s.fft_lanes, [Some(Peak { bin: 10, code: -3 }), Some(Peak { bin: 700, code: -99 })]);
     assert_eq!(s.counter, (1, Some(0x1_2a05_f200)));
 }
 

@@ -5,6 +5,12 @@ use super::*;
 extern crate std;
 use std::vec::Vec;
 
+/// The mask counts (tested, failed).
+fn counts(h: &Hold) -> (u32, u32) {
+    let MaskCounts { tested, failed } = h.mask_counts();
+    (tested, failed)
+}
+
 /// Deterministic noise (LCG), uniform in -r..=r.
 struct Noise(u32);
 
@@ -258,13 +264,13 @@ fn trend_off_in_mask_keeps_lane0_band() {
     h.set_trend_owner(true);
     h.set_trend_owner(false);
     assert_eq!(h.mode(), HoldMode::Mask);
-    assert_eq!(h.mask_counts(), (1, 0));
+    assert_eq!(counts(&h), (1, 0));
     assert_eq!(h.mask_band(0, 150), Some(span(5, -5)));
     assert_eq!(h.mask_band(1, 0), None);
     // the next frame is tested against the old band: lane 0 fails outside it, lane 1 is not tested
     assert!(test_frame(&mut h, cols(&[(150, row(40))], on), running(20)));
     assert!(!test_frame(&mut h, cols(&[(150, row(0))], off), running(30)));
-    assert_eq!(h.mask_counts(), (3, 1));
+    assert_eq!(counts(&h), (3, 1));
     assert_eq!(h.mask_band(1, 0), None);
     // a new band (Mask entered again) takes lane 1 as well
     h.set_mode(HoldMode::Normal);
@@ -455,17 +461,17 @@ fn mask_from(src: Frame, lane1: LaneOwner) -> std::boxed::Box<Hold> {
     let mut fr = src;
     h.apply(&mut fr, Feed { lane1, ..running(0) });
     assert_eq!(fr, src, "Mask shows the frame unchanged");
-    assert_eq!(h.mask_counts(), (0, 0), "the band's source frame is not counted");
+    assert_eq!(counts(&h), (0, 0), "the band's source frame is not counted");
     h
 }
 
 /// Feeds one frame; returns whether it was counted as failed.
 fn test_frame(h: &mut Hold, fr: Frame, feed: Feed) -> bool {
-    let (_, failed) = h.mask_counts();
+    let (_, failed) = counts(h);
     let mut f = fr;
     h.apply(&mut f, feed);
     assert_eq!(f, fr, "Mask shows the frame unchanged");
-    h.mask_counts().1 != failed
+    counts(h).1 != failed
 }
 
 /// The band = the source widened by 2 columns and 5 rows each way, clamped at the screen edges (columns 0 / 299,
@@ -507,7 +513,7 @@ fn mask_pass_fail_by_one_row_and_column() {
     assert!(!test_frame(&mut h, shifted(-5), running(30)), "5 rows down passes");
     assert!(test_frame(&mut h, shifted(6), running(40)), "one row above fails");
     assert!(test_frame(&mut h, shifted(-6), running(50)), "one row below fails");
-    assert_eq!(h.mask_counts(), (5, 2));
+    assert_eq!(counts(&h), (5, 2));
     // one column: a single drawn source column at 150 (row 0) bands columns 148..=152
     let mut h = mask_from(cols(&[(150, row(0))], EMPTY), LaneOwner::Ch2);
     assert!(!test_frame(
@@ -527,7 +533,7 @@ fn mask_pass_fail_by_one_row_and_column() {
         test_frame(&mut h, cols(&[(150, span(6, 0))], EMPTY), running(40)),
         "one row over the top fails"
     );
-    assert_eq!(h.mask_counts(), (4, 3));
+    assert_eq!(counts(&h), (4, 3));
 }
 
 /// Undrawn columns of the tested frame are ignored: an empty frame passes, a partial trace inside the band passes.
@@ -537,7 +543,7 @@ fn mask_empty_columns_ignored() {
     let mut h = mask_from(cols(&line, EMPTY), LaneOwner::Ch2);
     assert!(!test_frame(&mut h, cols(&[], EMPTY), running(10)));
     assert!(!test_frame(&mut h, cols(&[(7, row(3)), (200, row(-5))], EMPTY), running(20)));
-    assert_eq!(h.mask_counts(), (2, 0));
+    assert_eq!(counts(&h), (2, 0));
 }
 
 /// A held record (STOP-held, the re-runs of a Single record) is never counted, whatever it shows; RUN after STOP keeps
@@ -547,21 +553,21 @@ fn mask_held_record_not_counted() {
     let mut h = mask_from(cols(&[(150, row(0))], EMPTY), LaneOwner::Ch2);
     let bad = cols(&[(10, row(50))], EMPTY);
     assert!(test_frame(&mut h, bad, Feed { gen: 2, ..running(10) }));
-    assert_eq!(h.mask_counts(), (1, 1));
+    assert_eq!(counts(&h), (1, 1));
     let stop = Feed { gen: 3, stopped: true, ..running(20) };
     test_frame(&mut h, bad, stop);
     test_frame(&mut h, bad, stop);
-    assert_eq!(h.mask_counts(), (1, 1), "STOP-held");
+    assert_eq!(counts(&h), (1, 1), "STOP-held");
     // RUN after STOP: the band stays
     assert!(!test_frame(&mut h, cols(&[(150, row(5))], EMPTY), Feed { gen: 4, ..running(30) }));
-    assert_eq!(h.mask_counts(), (2, 1));
+    assert_eq!(counts(&h), (2, 1));
     assert_eq!(h.mask_band(0, 150), Some(span(5, -5)));
     let single = |gen, ms| Feed { gen, single: true, ..running(ms) };
     assert!(test_frame(&mut h, bad, single(5, 40)));
     test_frame(&mut h, bad, single(5, 50));
-    assert_eq!(h.mask_counts(), (3, 2), "a Single record counts once");
+    assert_eq!(counts(&h), (3, 2), "a Single record counts once");
     assert!(!test_frame(&mut h, cols(&[], EMPTY), single(6, 60)));
-    assert_eq!(h.mask_counts(), (4, 2));
+    assert_eq!(counts(&h), (4, 2));
 }
 
 /// Lane 1 is tested while Ch2 or Math owns it (the owner the band was taken from); not for the FFT view nor while
@@ -599,7 +605,7 @@ fn mask_lane1_owners_and_trend() {
         cols(&[(150, row(9))], on),
         Feed { lane1: LaneOwner::Trend, ..running(20) }
     ));
-    assert_eq!(h.mask_counts(), (2, 1));
+    assert_eq!(counts(&h), (2, 1));
 }
 
 /// A Setup change leaves Mask: mode Normal, "Mask off" taken once; Mask is not re-entered before it is taken.
@@ -610,7 +616,7 @@ fn mask_setup_change_leaves_mask() {
     let mut fr = cols(&[(10, row(50))], EMPTY);
     h.apply(&mut fr, Feed { key: 8, ..running(20) });
     assert_eq!(h.mode(), HoldMode::Normal);
-    assert_eq!(h.mask_counts(), (1, 0), "the frame of the new setup is not tested");
+    assert_eq!(counts(&h), (1, 0), "the frame of the new setup is not tested");
     assert_eq!(h.mask_band(0, 150), None);
     h.set_mode(HoldMode::Mask); // the menu still says Mask
     assert_eq!(h.mode(), HoldMode::Normal);
@@ -618,7 +624,7 @@ fn mask_setup_change_leaves_mask() {
     assert!(!h.take_mask_off());
     h.set_mode(HoldMode::Mask);
     assert_eq!(h.mode(), HoldMode::Mask);
-    assert_eq!(h.mask_counts(), (0, 0));
+    assert_eq!(counts(&h), (0, 0));
 }
 
 /// Entering Mask from a fed Envelope takes the envelope union per column (widened); its setup key is kept.
@@ -632,13 +638,13 @@ fn mask_from_envelope_union() {
     h.set_mode(HoldMode::Mask);
     assert_eq!(h.mask_band(0, 102), Some(span(15, -15)));
     assert_eq!(h.mask_band(1, 0), Some(span(15, -15)));
-    assert_eq!(h.mask_counts(), (0, 0));
+    assert_eq!(counts(&h), (0, 0));
     assert!(
         !test_frame(&mut h, cols(&[(102, span(15, -15))], row(-15)), running(20)),
         "the next frame is tested"
     );
     assert!(test_frame(&mut h, cols(&[(102, row(16))], EMPTY), running(30)));
-    assert_eq!(h.mask_counts(), (2, 1));
+    assert_eq!(counts(&h), (2, 1));
     // the envelope's setup: a frame of another setup leaves Mask
     let mut fr = cols(&[], EMPTY);
     h.apply(&mut fr, Feed { key: 8, ..running(40) });
@@ -662,14 +668,14 @@ fn mask_on_fail_stop_asks_once_at_the_first_failing_frame() {
     assert!(!h.take_stop());
     assert!(test_frame(&mut h, shifted(6), running(30)), "the first failing frame");
     assert!(!test_frame(&mut h, shifted(-6), running(40)), "the frame after it is not tested");
-    assert_eq!(h.mask_counts(), (3, 2));
+    assert_eq!(counts(&h), (3, 2));
     assert!(h.take_stop(), "stop asked");
     assert!(!h.take_stop(), "once");
     assert!(
         test_frame(&mut h, shifted(6), running(50)),
         "tested again after the stop is taken (RUN)"
     );
-    assert_eq!(h.mask_counts(), (4, 3));
+    assert_eq!(counts(&h), (4, 3));
 }
 
 /// The widened band of one recorded frame equals the independent Python oracle in every column

@@ -3,7 +3,7 @@
 //! keeps the stats snap and the bus reads. Cold, own frames (fw memory.x T4).
 use fpgamap::{
     fe::Channel,
-    hold::{Hold, trend_scaled},
+    hold::{Hold, MaskCounts, trend_scaled},
     measure::{self, Kind, Source, Stats, StatsRaw, Update},
     shadow::MeasShadow,
     start::Setup,
@@ -80,8 +80,8 @@ pub struct ReadoutShown {
     trig_mean: Option<i32>,
     counter: CounterShown,
     counter_hold: CounterHold,
-    /// Hold = Mask: the counts of the readout "Mask <failed>/<tested>"; None = not in Mask.
-    mask: Option<(u32, u32)>,
+    /// Hold = Mask: the counts the readout shows; None = not in Mask.
+    mask: Option<MaskCounts>,
     /// Last measurement values of the readout's Source.
     meas: MeasShown,
     /// Statistics of the readout source's kinds over the finished runs.
@@ -131,13 +131,13 @@ impl ReadoutShown {
 
     /// The counts (failed, tested) of Hold = Mask, None = another Hold; true = they changed.
     #[inline]
-    pub fn show_mask(&mut self, counts: Option<(u32, u32)>) -> bool {
+    pub fn show_mask(&mut self, counts: Option<MaskCounts>) -> bool {
         show(&mut self.mask, counts)
     }
 
-    /// The shown mask counts (failed, tested).
+    /// The shown mask counts.
     #[inline]
-    pub fn mask(&self) -> Option<(u32, u32)> {
+    pub fn mask(&self) -> Option<MaskCounts> {
         self.mask
     }
 

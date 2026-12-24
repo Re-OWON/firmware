@@ -148,12 +148,13 @@ fn level(t: &Trace, c: usize) -> Option<i32> {
     t.dbfs_code(c).map(|code| fft::code_db_tenths(code as i16))
 }
 
-/// Checksum of the shown columns of the lanes.
+/// Checksum of the shown columns of the lanes. The multiply keeps equal changes in two columns from
+/// cancelling.
 fn checksum(traces: &[Trace; 2], h: &Head) -> u32 {
     let mut s = 0x9E37_79B9u32;
     for &i in &h.lane[..h.lanes as usize] {
         for c in 0..COLUMNS {
-            s = s.rotate_left(5) ^ traces[i as usize].code(c) as u32;
+            s = (s.rotate_left(5) ^ traces[i as usize].code(c) as u32).wrapping_mul(0x9E37_79B1);
         }
     }
     s
@@ -191,12 +192,12 @@ fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usi
         } else if r == COLUMNS + 1 {
             l.write_str("Peak,Hz,")?;
             l.write_str(unit)?;
-        } else if let Some((mhz, t)) = h.table.row(r - COLUMNS - 2, h.start_mhz, h.stop_mhz) {
+        } else if let Some(p) = h.table.row(r - COLUMNS - 2, h.start_mhz, h.stop_mhz) {
             rounded(&mut l, (r - COLUMNS - 1) as i64, 0, 0)?;
             l.write_str(",")?;
-            rounded(&mut l, mhz as i64, 3, 3)?;
+            rounded(&mut l, p.milli_hz as i64, 3, 3)?;
             l.write_str(",")?;
-            rounded(&mut l, i64::from(t + h.off[0]), 1, 1)?;
+            rounded(&mut l, i64::from(p.tenth_db + h.off[0]), 1, 1)?;
         }
         Ok(())
     })();

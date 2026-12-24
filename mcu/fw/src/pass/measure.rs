@@ -19,10 +19,7 @@ fn mask_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState)
         ui.redraw.request();
     }
     let hold = acq.shadow.hold();
-    let shown = (hold.mode() == fpgamap::hold::HoldMode::Mask).then(|| {
-        let (tested, failed) = hold.mask_counts();
-        (failed, tested)
-    });
+    let shown = (hold.mode() == fpgamap::hold::HoldMode::Mask).then(|| hold.mask_counts());
     if ui.readout.show_mask(shown) {
         ui.redraw.request();
     }

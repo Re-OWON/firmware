@@ -39,8 +39,7 @@ pub struct Drawn {
     dmm_stats: u64,
     /// The counter's value while Counter is on (its channel is the trigger source, in `shown`).
     counter: Option<Option<u64>>,
-    /// The Mask readout's (failed, tested).
-    mask: Option<(u32, u32)>,
+    mask: Option<MaskCounts>,
     /// Change key of the measure readout's values (None = the other channel's, drawn as '-').
     meas: Option<u64>,
     /// The statistics' change stamp: read while Show = Stats (the readout) or Trend is on (its min
@@ -169,7 +168,7 @@ impl Drawn {
             page: v.page,
             menu: menu.clone(),
             user: *v.user,
-            fft_items: fft_items(v.fft_cfg),
+            fft_items: fft_items(v.fft.cfg),
             cursors: *v.cursors,
             shown: *v.shown,
             running: v.running,

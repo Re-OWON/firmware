@@ -234,7 +234,7 @@ fn table_only_over_a_held_record() {
         "the panel fill is drawn when held"
     );
     // not running (no acquisition setup): no held record, no table
-    let idle = Screen { running: false, ..v_on };
+    let idle = Screen { running: false, ..v_on.clone() };
     assert!(
         panel_px(&shot(&idle, true)) == panel_px(&shot(&Screen { running: false, ..v_off }, true))
     );

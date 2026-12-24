@@ -39,12 +39,12 @@ pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState
 
 /// `MASK?`: the menu's Hold mode (as the fw reads it at every shadow start) and the mask counts.
 pub(super) fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
-    let (tested, failed) = acq.shadow.hold().mask_counts();
+    let counts = acq.shadow.hold().mask_counts();
     let u = acq.app.settings();
     out.say(reply::mask_status(
         fpgamap::hold::HOLD_OPTIONS[u.hold() as usize],
-        tested,
-        failed,
+        counts.tested,
+        counts.failed,
         u.on_fail_stop(),
     ));
 }

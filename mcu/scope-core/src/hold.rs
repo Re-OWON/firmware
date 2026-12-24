@@ -238,6 +238,14 @@ impl Tags {
     }
 }
 
+/// The running frames of Hold = Mask.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MaskCounts {
+    pub tested: u32,
+    /// Of `tested`: outside the band.
+    pub failed: u32,
+}
+
 /// The hold state (`fpgamap::shadow::ShadowBufs::hold`): 2400 B of words + the tags below.
 pub struct Hold {
     lane0: [u32; SPAN_COLS],
@@ -339,9 +347,9 @@ impl Hold {
         (0..2).find(|&l| (0..SPAN_COLS).any(|c| self.mask_band(l, c).is_some()))
     }
 
-    /// Running frames (tested, failed) since Mask was entered (kept after Mask is left).
-    pub fn mask_counts(&self) -> (u32, u32) {
-        (self.tags.mask_tested, self.tags.mask_failed)
+    /// The counts since Mask was entered (kept after Mask is left).
+    pub fn mask_counts(&self) -> MaskCounts {
+        MaskCounts { tested: self.tags.mask_tested, failed: self.tags.mask_failed }
     }
 
     /// The Mask band of lane `lane` at column `col` (None = not in Mask, no band yet, lane 1 owned by Trend,

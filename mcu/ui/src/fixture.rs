@@ -41,9 +41,14 @@ impl Default for Fixture {
     }
 }
 
+/// The peak (`bin`, dBFS `code`) of a finished run of the shown view.
+pub fn run_peak(bin: u16, code: i16) -> Option<fpgamap::fft::RunPeak> {
+    Some(fpgamap::fft::RunPeak { peak: fpgamap::fft::Peak { bin, code }, of_view: true })
+}
+
 impl Fixture {
     /// The `Screen` of `page` over this state with `menu` / `user`: running, triggered, counter 1 MHz, no FFT, REF, mask or
-    /// decode list, trigger means 0. Callers override single fields by struct update (`Screen { fft_cfg, ..fx.screen(..) }`).
+    /// decode list, trigger means 0. Callers override single fields by struct update (`Screen { fft, ..fx.screen(..) }`).
     pub fn screen<'a>(
         &'a self,
         page: Page,
@@ -76,10 +81,7 @@ impl Fixture {
             triggered: true,
             trig_means: [0, 0],
             ets: fpgamap::hold::EtsState::Off,
-            fft_cfg: None,
-            fft_peak: None,
-            fft_lanes: [None; 2],
-            fft_table: None,
+            fft: crate::screen::FftShown::default(),
             refs: refs::RefShown::default(),
             overlay,
             note: &self.note,
@@ -111,7 +113,7 @@ pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
         focus,
         h_pos_ps: 0,
         tb_ps: 500_000_000,
-        record: (4000, 499, 3000),
+        record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
         power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
