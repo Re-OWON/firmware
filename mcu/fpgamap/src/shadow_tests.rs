@@ -1868,3 +1868,64 @@ fn ets_run_bus_measure_decode_equal_sample() {
     assert_eq!(sp_e, sp_s, "Single draws real-time");
     assert_eq!(ets.hold().ets_report().fed, fed, "Single feeds nothing");
 }
+
+/// FFT-OLD-RECORD: one loop run of the FFT take on `rec` (record `k` of `overlap_record`), paced as the fw loop paces it
+/// (`may_keep`, `defer`); returns what `start` answered after the run reached Done.
+fn old_record_run(sh: &mut Shadow, s: &Setup, rec: RecordView, k: usize, held: bool) -> Result<bool, &'static str> {
+    let mut m = model(s);
+    overlap_record(&mut m, k);
+    let take = Some((FFT8K, fft::Window::Hann, false));
+    let started = sh.start(&mut m, Some(s), held, 0, take, true, true, rec, Holder::ShadowLoop, None);
+    let mut passes = 0;
+    while sh.active() {
+        overlap_pass(sh, &mut m, s, rec, false);
+        passes += 1;
+        assert!(passes < 1_000_000, "run does not end");
+    }
+    started
+}
+
+/// The first frame published for `rec` shows the spectrum of record `k`: the summary (`SHADOWF?`) carries this record's
+/// generation and peak, and the label's peak is the same one.
+fn assert_first_frame_is_record(sh: &Shadow, s: &Setup, rec: RecordView, k: usize, what: &str) {
+    let want = overlap_direct(k).peak_bin;
+    let l = sh.latest_fft(Some(s), rec).unwrap_or_else(|| panic!("{what}: no summary"));
+    assert_eq!((l.gen, l.peak_bin), (rec.gen, want), "{what}: LatestFft of the record shown (gen, peak bin)");
+    assert_eq!(sh.fft_peak().map(|p| p.0.0), Some(want), "{what}: the label's peak is the new record's");
+}
+
+/// FFT-OLD-RECORD (D6, 1): two record generations in one run of the loop. The FFT of generation A is done; the record
+/// changes (STOP, a segment pick, a screenshot hold bump the generation); the next loop run is paced to keep / defer.
+/// The first frame of the new record must carry the new record's spectrum (not the kept old one tagged old).
+#[test]
+fn new_record_generation_shows_no_old_spectrum() {
+    let mut s = setup();
+    s.ch[1].on = false;
+    let (a, b) = (RecordView { stopped: true, gen: 3, gain: [1024; 2] }, RecordView { stopped: true, gen: 4, gain: [1024; 2] });
+    assert!(overlap_direct(0).peak_bin != overlap_direct(1).peak_bin, "premise: the two records peak in different bins");
+    let (mut sh, _ro) = fresh();
+    old_record_run(&mut sh, &s, a, 0, true).unwrap();
+    assert_first_frame_is_record(&sh, &s, a, 0, "generation A");
+    old_record_run(&mut sh, &s, b, 1, true).unwrap();
+    assert_first_frame_is_record(&sh, &s, b, 1, "generation B, first frame");
+    // the compute of a later frame of the same generation is kept as before (no recompute per frame)
+    assert_eq!(old_record_run(&mut sh, &s, b, 1, true), Ok(false), "the same generation keeps its result");
+    assert_first_frame_is_record(&sh, &s, b, 1, "generation B, kept frame");
+}
+
+/// FFT-OLD-RECORD (D6, 2): Single arm -> a loop run before the trigger -> trigger -> run. The arm bumps the generation
+/// (acquire::start), the trigger does not: the run before the trigger finds no held record (refused), and must leave
+/// nothing of generation A that the run after the trigger would keep under the new generation.
+#[test]
+fn single_arm_then_trigger_shows_no_old_spectrum() {
+    let mut s = setup();
+    s.ch[1].on = false;
+    let (a, armed) = (RecordView { stopped: true, gen: 3, gain: [1024; 2] }, RecordView { stopped: true, gen: 4, gain: [1024; 2] });
+    let (mut sh, _ro) = fresh();
+    old_record_run(&mut sh, &s, a, 0, true).unwrap();
+    // armed, not triggered: the loop run is refused (held false), as is the one after it
+    assert_eq!(old_record_run(&mut sh, &s, armed, 0, false), Err("record not held (STOP or a finished Single first)"));
+    // triggered: the new record is held under the generation of the arm
+    old_record_run(&mut sh, &s, armed, 1, true).unwrap();
+    assert_first_frame_is_record(&sh, &s, armed, 1, "after the trigger");
+}
