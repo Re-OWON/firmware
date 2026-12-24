@@ -1080,7 +1080,7 @@ mod tests {
         h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         let (note, loads, _) = second(&mut h);
         assert_eq!((note, loads, h.s.hw.fpga.ungated().0.reads_of(lock_lost)), (None, 0, 2));
-        h.s.ui.image.id = 0x53C3;
+        h.s.ui.image = fpgamap::image::Loaded::judge(1, 0x53C3, None, None);
         set_lock_lost(&mut h, 1);
         let (note, loads, _) = second(&mut h);
         assert_eq!((note, loads, h.s.hw.fpga.ungated().0.reads_of(lock_lost)), (None, 0, 0));

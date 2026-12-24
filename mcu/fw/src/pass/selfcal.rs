@@ -73,13 +73,13 @@ pub(crate) fn selfcal_end(
 /// (`settings::selfcal_check`; it stays in force). No note without this fw's image (its own panel shows).
 #[inline(never)]
 pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Saved, ms: u32) {
-    let (true, Some(build)) = (ui.image.is_match(), ui.image.build) else {
+    let (true, Some((_, build))) = (ui.image.is_match(), ui.image.v3()) else {
         return;
     };
     if settings::selfcal_check(
         saved.selfcal.is_some(),
         saved.selfcal_on,
-        settings::CalOn::now(ui.image.id, build),
+        settings::CalOn::now(ui.image.id(), build),
     )
     .note()
     {

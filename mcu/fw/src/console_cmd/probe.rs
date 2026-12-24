@@ -22,10 +22,10 @@ pub(super) fn console_probe(
             // BUNDLE read now (not the cached state of the last image load)
             let loaded = fpgamap::image::Loaded::read(&mut hw.fpga);
             let write_timing = hw.fpga.ungated().write_timing(); // SNCTL0 / SNWTCFG0 as set now
-            let image_kind = ui.image.kind.map(u32::from); // of the last image load
+            let image_kind = ui.image.kind().map(u32::from); // of the last image load
             out.say(console::reply::screen::fpga(
                 fpgamap::regs::addr::FPGA_READY,
-                loaded.ready,
+                loaded.ready_word(),
                 &image_loaded(&loaded),
                 write_timing,
                 image_kind,
@@ -133,8 +133,8 @@ fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState)
         v92_last,
         changes: distinct - 1,
         gray: gray_ok,
-        kind: ui.image.kind,
-        row_92: ui.image.kind.map(|k| fpgamap::image::has_row(k, 0x92)),
+        kind: ui.image.kind(),
+        row_92: ui.image.kind().map(|k| fpgamap::image::has_row(k, 0x92)),
     }))
 }
 
@@ -180,10 +180,11 @@ pub(crate) fn bus_read_test(
 pub(crate) fn image_loaded(
     l: &fpgamap::image::Loaded,
 ) -> console::reply::screen::ImageLoaded<'static> {
+    let (id, map_rev) = l.id_rev();
     console::reply::screen::ImageLoaded {
-        id: l.id,
-        map_rev: l.map_rev,
-        build: l.build,
+        id,
+        map_rev,
+        build: l.v3().map(|(_, build)| build),
         expect: fpgamap::image::EXPECTED,
         state: l.state().name(),
     }

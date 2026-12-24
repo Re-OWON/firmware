@@ -121,13 +121,14 @@ pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_imag
         fpgamap::image::ImageState::Mismatch => false,
         fpgamap::image::ImageState::Missing => true,
     };
+    let (id, map_rev) = image.id_rev();
     Some(ui::fpga_image::ImageNote {
         missing,
-        ready: image.ready,
-        id: image.id,
-        map_rev: image.map_rev,
+        ready: image.ready_word(),
+        id,
+        map_rev,
         expect: fpgamap::image::EXPECTED,
-        kind: image.kind,
+        kind: image.kind(),
     })
 }
 
@@ -160,7 +161,7 @@ pub(crate) const BOOT_READY_MS: u32 = 1500;
 #[inline(never)]
 pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut()) {
     let mut waited_ms = 0;
-    while fpgamap::image::read_ready(fpga) != 1 && waited_ms < BOOT_READY_MS {
+    while !fpgamap::image::read_ready(fpga) && waited_ms < BOOT_READY_MS {
         cortex_m::asm::delay(clock::CYCLES_PER_MS);
         kick();
         waited_ms += 1;
@@ -237,8 +238,8 @@ pub(crate) fn about_input(about: &About, on_ms: u64) -> ui::about::About<'static
         model: "HDS307S",
         serial: instrument::SERIAL,
         firmware: console::VERSION,
-        image_id: image.id,
-        v3: image.build.map(|build| (image.map_rev, build)),
+        image_id: image.id(),
+        v3: image.v3(),
         on_ms,
     }
 }

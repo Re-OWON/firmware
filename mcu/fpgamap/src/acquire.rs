@@ -399,11 +399,12 @@ fn start_gate<B: Bus, P: StartPort + ?Sized>(
     setup: &Setup,
 ) -> Result<StartGate, Outcome> {
     let image = image::Loaded::read(bus);
-    let (true, Some(build), Some(kind)) = (image.is_match(), image.build, image.kind) else {
-        return Err(Outcome::NotClean { id: image.id, map_rev: image.map_rev });
+    let (true, Some((_, build)), Some(kind)) = (image.is_match(), image.v3(), image.kind()) else {
+        let (id, map_rev) = image.id_rev();
+        return Err(Outcome::NotClean { id, map_rev });
     };
     let cal = port.cal(setup.bw_limit).ok_or(Outcome::NoCal)?;
-    Ok(StartGate { cal, key: PhaseKey { image: image.id, build, kind } })
+    Ok(StartGate { cal, key: PhaseKey { image: image.id(), build, kind } })
 }
 
 /// The register writes of start::start, in their own frame: inlined into start() the frame would be

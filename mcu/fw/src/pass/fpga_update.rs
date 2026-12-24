@@ -10,7 +10,7 @@ use crate::{Hw, clock, msc, status_page};
 use app::flashwin::last_image_runs;
 use files::fpga_update::{ConfigFlash, Step, Update, WriteError};
 use files::package::{Finish, finish_update};
-use fpgamap::image::read_ready;
+use fpgamap::image::{read_ready, ready_word};
 use ui::update_page::Page;
 
 /// The page stays this long before the power hold is released, and the power has as long to go.
@@ -77,14 +77,14 @@ impl ConfigFlash for Board<'_> {
         self.spi1.read(self.gpiob, address, buf);
     }
     fn erase(&mut self, address: u32) -> Result<(), WriteError> {
-        result(self.spi1.erase_block(self.gpiob, address, &mut || read_ready(self.fpga), self.kick))
+        result(self.spi1.erase_block(self.gpiob, address, &mut || ready_word(self.fpga), self.kick))
     }
     fn program(&mut self, address: u32, data: &[u8]) -> Result<(), WriteError> {
         result(self.spi1.program(
             self.gpiob,
             address,
             data,
-            &mut || read_ready(self.fpga),
+            &mut || ready_word(self.fpga),
             self.kick,
         ))
     }
@@ -167,7 +167,7 @@ pub(crate) fn report(
         Finish::Ours(Update::BatteryLow) => FpgaUpdate::BatteryLow,
         Finish::Ours(Update::Failed) => FpgaUpdate::NotWritten,
         Finish::Ours(Update::SlotAOpen) => {
-            let last_runs = last_image_runs(hw.reset_flags, read_ready(&mut hw.fpga) == 1);
+            let last_runs = last_image_runs(hw.reset_flags, read_ready(&mut hw.fpga));
             power.slot_a_window.image_missing(last_runs);
             if last_runs { FpgaUpdate::Broken } else { FpgaUpdate::Missing }
         }

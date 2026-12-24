@@ -37,7 +37,7 @@ pub use fpgamap::phase::{How, KeyUse};
 /// The BUNDLE gate (`fpgamap::image::Loaded::is_match`); Err = another image, with the id read.
 fn scope_check(bus: &mut impl fpgamap::Bus) -> Result<(), GenError> {
     let image = fpgamap::image::Loaded::read(bus);
-    if image.is_match() { Ok(()) } else { Err(GenError::OtherImage { id: image.id }) }
+    if image.is_match() { Ok(()) } else { Err(GenError::OtherImage { id: image.id() }) }
 }
 
 pub use fpgamap::image::scope_image;

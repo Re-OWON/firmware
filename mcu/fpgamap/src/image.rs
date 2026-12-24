@@ -75,7 +75,7 @@ pub fn reload<B: Bus>(bus: &mut B, target: Target, wait_ms: &mut dyn FnMut()) ->
     while ms < LEAVE_MS {
         wait_ms();
         ms += 1;
-        if bus.read_row(crate::regs::FPGA_READY) != 1 {
+        if !read_ready(bus) {
             left = true;
             break;
         }
@@ -87,7 +87,7 @@ pub fn reload<B: Bus>(bus: &mut B, target: Target, wait_ms: &mut dyn FnMut()) ->
     while ms < RETURN_MS {
         wait_ms();
         ms += 1;
-        ready = if bus.read_row(crate::regs::FPGA_READY) == 1 { ready + 1 } else { 0 };
+        ready = if read_ready(bus) { ready + 1 } else { 0 };
         if ready == STABLE {
             return Reloaded::Loaded;
         }
@@ -95,9 +95,14 @@ pub fn reload<B: Bus>(bus: &mut B, target: Target, wait_ms: &mut dyn FnMut()) ->
     Reloaded::Dead
 }
 
-/// The ready row 0x49 (1 = the image is up): the boot wait and the SPI1 bus gate.
-pub fn read_ready<B: Bus>(bus: &mut B) -> u16 {
+/// The word of the ready row 0x49; the SPI1 bus gate shows it in its refusal.
+pub fn ready_word<B: Bus>(bus: &mut B) -> u16 {
     bus.read_row(crate::regs::FPGA_READY)
+}
+
+/// The image is up (0x49 = 1): the boot wait and `reload`.
+pub fn read_ready<B: Bus>(bus: &mut B) -> bool {
+    ready_word(bus) == 1
 }
 
 /// The one image state of the app. Only `Match` runs scope functions; `Mismatch` and
@@ -135,15 +140,11 @@ pub const EXPECTED: (u16, u16) = (crate::regs::IMAGE_ID_V3, crate::regs::MAP_REV
 /// About and FPGA?, and as the BUNDLE gate of every scope write (`is_match`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Loaded {
-    pub ready: u16,
-    pub id: u16,
-    /// 0x04 on the v3 image ID; 0 on any other image (0x04 stays unread: its meaning there is not the v3 one).
-    pub map_rev: u16,
-    /// Build word (first 4 hex digits of the image commit); None on a foreign image ID.
-    pub build: Option<u16>,
-    /// Image kind (0x05, regs::image_kind) as read, known or not; None = not this fw's image (0x05 has another meaning
-    /// there).
-    pub kind: Option<u16>,
+    ready_word: u16,
+    id: u16,
+    v3: Option<(u16, u16)>,
+    kind: Option<u16>,
+    state: ImageState,
 }
 
 /// The loaded image is the one of this fw's register map (`Loaded::is_match`), for register
@@ -155,43 +156,78 @@ pub fn scope_image<B: Bus>(bus: &mut B) -> bool {
 
 impl Loaded {
     /// Before the first read (boot): no image answers (`Missing`), no kind.
-    pub const NONE: Loaded = Loaded { ready: 0, id: 0, map_rev: 0, build: None, kind: None };
+    pub const NONE: Loaded = Loaded::judge(0, 0, None, None);
 
-    /// Read 0x49, 0xBE, then 0x04 and 0x06 on the v3 image ID, then 0x05 when the image is ready and of this map.
+    /// Read 0x49, 0xBE, then 0x04 and 0x06 on the v3 image ID, then 0x05 when the image is ready
+    /// and of this map.
     pub fn read<B: Bus>(bus: &mut B) -> Loaded {
-        let ready = bus.read_row(crate::regs::FPGA_READY);
-        let id = bus.read_row(crate::regs::IMAGE_ID);
-        let v3 = id == crate::regs::IMAGE_ID_V3;
-        let map_rev = if v3 { bus.read_row(crate::regs::MAP_REV) } else { 0 };
-        let build = v3.then(|| bus.read_row(crate::regs::BUILD));
-        let mut loaded = Loaded { ready, id, map_rev, build, kind: None };
-        if ready == 1 && (id, map_rev) == EXPECTED {
-            loaded.kind = Some(bus.read_row(crate::regs::IMAGE_KIND));
-        }
-        loaded
+        use crate::regs::{BUILD, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV};
+        let ready_word = ready_word(bus);
+        let id = bus.read_row(IMAGE_ID);
+        let v3 = (id == IMAGE_ID_V3).then(|| (bus.read_row(MAP_REV), bus.read_row(BUILD)));
+        let ours = ready_word == 1 && v3.is_some_and(|(map_rev, _)| (id, map_rev) == EXPECTED);
+        Loaded::judge(ready_word, id, v3, ours.then(|| bus.read_row(IMAGE_KIND)))
     }
 
-    /// Match only on 0x49 = 1 and this app's (id, map_rev) (`EXPECTED`) with a known image kind; any other ready image = Mismatch;
-    /// 0x49 != 1 = Missing whatever 0xBE reads.
-    pub const fn state(&self) -> ImageState {
-        if self.ready != 1 {
-            ImageState::Missing
-        } else if self.id == EXPECTED.0 && self.map_rev == EXPECTED.1 && self.known_kind() {
-            ImageState::Match
-        } else {
-            ImageState::Mismatch
-        }
-    }
-
-    /// The kind word is one of regs::image_kind (0, what an absent row reads, is none).
-    const fn known_kind(&self) -> bool {
+    /// The rows as read and the state they mean: Match only on 0x49 = 1 and this app's (id,
+    /// map_rev) (`EXPECTED`) with a known image kind; any other ready image = Mismatch; 0x49 != 1 =
+    /// Missing whatever 0xBE reads. `v3` = (map_rev, build), `kind`: None = not read.
+    pub const fn judge(
+        ready_word: u16,
+        id: u16,
+        v3: Option<(u16, u16)>,
+        kind: Option<u16>,
+    ) -> Loaded {
         use crate::regs::image_kind::{DEBUG, PRODUCT, UNIT};
-        matches!(self.kind, Some(PRODUCT | DEBUG | UNIT))
+        let state = match (v3, kind) {
+            _ if ready_word != 1 => ImageState::Missing,
+            // the kinds of regs::image_kind (0, what an absent row reads, is none)
+            (Some((map_rev, _)), Some(PRODUCT | DEBUG | UNIT))
+                if id == EXPECTED.0 && map_rev == EXPECTED.1 =>
+            {
+                ImageState::Match
+            }
+            _ => ImageState::Mismatch,
+        };
+        Loaded { ready_word, id, v3, kind, state }
+    }
+
+    /// 0x49 as read (the texts show it).
+    pub const fn ready_word(&self) -> u16 {
+        self.ready_word
+    }
+
+    pub const fn id(&self) -> u16 {
+        self.id
+    }
+
+    /// (map_rev 0x04, build word 0x06 = first 4 hex digits of the image commit); None on a foreign
+    /// image ID, where both stay unread (0x04 has another meaning there).
+    pub const fn v3(&self) -> Option<(u16, u16)> {
+        self.v3
+    }
+
+    /// (id, map_rev) as the texts show it: map_rev 0 on a foreign image ID.
+    pub const fn id_rev(&self) -> (u16, u16) {
+        match self.v3 {
+            Some((map_rev, _)) => (self.id, map_rev),
+            None => (self.id, 0),
+        }
+    }
+
+    /// Image kind (0x05, regs::image_kind) as read, known or not; None = not this fw's image (0x05
+    /// has another meaning there).
+    pub const fn kind(&self) -> Option<u16> {
+        self.kind
+    }
+
+    pub const fn state(&self) -> ImageState {
+        self.state
     }
 
     /// The BUNDLE gate: the image of this fw's register map answers.
     pub const fn is_match(&self) -> bool {
-        matches!(self.state(), ImageState::Match)
+        matches!(self.state, ImageState::Match)
     }
 }
 
@@ -536,12 +572,8 @@ mod tests {
     #[test]
     fn loaded_state_match_mismatch_missing() {
         use crate::regs::{IMAGE_ID_V3, MAP_REV_V3};
-        let l = |ready, id, map_rev| Loaded {
-            ready,
-            id,
-            map_rev,
-            build: None,
-            kind: Some(crate::regs::image_kind::PRODUCT),
+        let l = |ready, id, map_rev| {
+            Loaded::judge(ready, id, Some((map_rev, 0)), Some(crate::regs::image_kind::PRODUCT))
         };
         assert_eq!(EXPECTED, (IMAGE_ID_V3, MAP_REV_V3));
         assert_eq!(l(1, IMAGE_ID_V3, MAP_REV_V3).state(), ImageState::Match);
@@ -608,16 +640,7 @@ mod tests {
         ] {
             let mut bus = Gated::new(regs_of(1, IMAGE_ID_V3, MAP_REV_V3, kind));
             let got = bus.load();
-            assert_eq!(
-                got,
-                Loaded {
-                    ready: 1,
-                    id: IMAGE_ID_V3,
-                    map_rev: MAP_REV_V3,
-                    build: Some(0x1a2b),
-                    kind: Some(kind)
-                }
-            );
+            assert_eq!(got, Loaded::judge(1, IMAGE_ID_V3, Some((MAP_REV_V3, 0x1a2b)), Some(kind)));
             assert_eq!(
                 read_rows(bus.ungated()),
                 [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, IMAGE_KIND]
@@ -641,11 +664,14 @@ mod tests {
         // 0x49 and 0xBE read
         let mut other_rev = regs_of(1, IMAGE_ID_V3, MAP_REV_V3 + 1, 1);
         let got = Loaded::read(&mut other_rev);
-        assert_eq!((got.state(), got.build, got.kind), (ImageState::Mismatch, Some(0x1a2b), None));
+        assert_eq!(
+            (got.state(), got.v3(), got.kind()),
+            (ImageState::Mismatch, Some((MAP_REV_V3 + 1, 0x1a2b)), None)
+        );
         assert_eq!(read_rows(&other_rev), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD]);
         let mut stock = regs_of(1, 0x5307, 7, 1);
         let got = Loaded::read(&mut stock);
-        assert_eq!(got, Loaded { ready: 1, id: 0x5307, map_rev: 0, build: None, kind: None });
+        assert_eq!(got, Loaded::judge(1, 0x5307, None, None));
         assert_eq!(
             (got.state(), read_rows(&stock)),
             (ImageState::Mismatch, [FPGA_READY, IMAGE_ID].to_vec())
@@ -653,7 +679,7 @@ mod tests {
         // no image answers (0x49 != 1) on this app's id: Missing, no kind read
         let mut dead = regs_of(0, IMAGE_ID_V3, MAP_REV_V3, 1);
         let got = Loaded::read(&mut dead);
-        assert_eq!((got.state(), got.kind), (ImageState::Missing, None));
+        assert_eq!((got.state(), got.kind()), (ImageState::Missing, None));
         assert_eq!(read_rows(&dead), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD]);
     }
 

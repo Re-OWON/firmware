@@ -13,7 +13,7 @@ use crate::{Hw, acquire, msc, ref_io};
 /// pass flipped the channel of a CH1+CH2 view (`fpgamap::fft::Source::Both`).
 #[inline(never)]
 pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<fpgamap::fft::FftRequest> {
-    match acq.shadow_loop.mode {
+    match acq.shadow_loop.mode() {
         fpgamap::shadow_args::ShadowLoop::On(f) => f.or_else(|| {
             let setup = acq.app.acq_setup().as_ref();
             let on = setup.map_or([true; 2], |s| [s.ch[0].on, s.ch[1].on]);

@@ -1,19 +1,13 @@
 //! `LOOP?`, `LOOP STEPS?` / `NS?` / `SUMS?` / `BINS?` / `SWEEP?` / `READY?` / `EV?` replies: raw
 //! records (reply::raw; the host text in the host decoder, pinned by its selftest).
 use super::raw::{Rec, put_words, rec};
+use crate::loop_stat::LoopStat;
 use crate::{Line, ReplyText};
 
-/// The values of the `LOOP?` line (fw: LoopStat, UiState sweep, DiagState, usbd Ep0Counters, FPGA events).
+/// The values of the `LOOP?` line (fw: UiState sweep, DiagState, usbd Ep0Counters, FPGA events).
 pub struct LoopStatus<'a> {
-    pub count: u32,
-    /// p99 upper bound in us (`LoopStat::percentile_bound_us(990)`); None = the open last bin.
-    pub p99_us: Option<u32>,
-    /// Passes of 5000 us or more since the start / LOOP CLEAR (`LoopStat::over5ms`); the loop-time
-    /// gate is over5ms / count <= 1 %.
-    pub over5ms: u32,
-    pub max_us: u32,
-    pub exempt: u32,
-    pub exempt_max_us: u32,
+    /// Pass times; the loop-time gate is over5ms / count <= 1 %.
+    pub passes: &'a LoopStat,
     pub stack_free: u32,
     pub stack_total: u32,
     pub sweep_us: u32,
@@ -43,15 +37,16 @@ pub struct LoopStatus<'a> {
 /// last <none|length|bus|timeout> shmax .. tag .. maxsh .. ep0 zlp .. setup .. out .. over5ms .. ev
 /// u/o by <holder>:<n> ..|by -`.
 pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
+    let (p, p99_us) = (v.passes, v.passes.percentile_bound_us(990));
     rec("LOOP", move |r| {
         r.tok(v.last_push_error);
         r.ws(&[
-            u32::from(v.p99_us.is_some()),
-            v.count,
-            v.p99_us.unwrap_or(0),
-            v.max_us,
-            v.exempt,
-            v.exempt_max_us,
+            u32::from(p99_us.is_some()),
+            p.count,
+            p99_us.unwrap_or(0),
+            p.max_us,
+            p.exempt,
+            p.exempt_max_us,
             v.stack_free,
             v.stack_total,
             v.sweep_us,
@@ -65,7 +60,7 @@ pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
             v.ep0_zlp,
             v.ep0_setup,
             v.ep0_out,
-            v.over5ms,
+            p.over5ms(),
             v.ev.0,
             v.ev.1,
         ]);
@@ -174,16 +169,20 @@ pub fn sweep(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::loop_stat::BINS;
     use crate::reply::text;
 
-    fn status(m: u32) -> LoopStatus<'static> {
+    /// `m` passes, all in the bin `bin` (the last one is open: no p99 bound).
+    fn passes(m: u32, bin: usize) -> LoopStat {
+        let mut s =
+            LoopStat { count: m, max_us: m, exempt: m, exempt_max_us: m, ..LoopStat::new() };
+        s.bins[bin] = m;
+        s
+    }
+
+    fn status(m: u32, passes: &LoopStat) -> LoopStatus<'_> {
         LoopStatus {
-            count: m,
-            p99_us: Some(100_000),
-            over5ms: m,
-            max_us: m,
-            exempt: m,
-            exempt_max_us: m,
+            passes,
             stack_free: 65_280,
             stack_total: 65_280,
             sweep_us: m,
@@ -206,8 +205,8 @@ mod tests {
     // The host text of each record below: the host decoder's selftest (same raw literals).
     #[test]
     fn loop_status_record_and_worst_case() {
-        let mut v = status(7);
-        v.p99_us = None;
+        let open = passes(7, BINS - 1);
+        let mut v = status(7, &open);
         v.last_push_error = "none";
         v.ev = (0, 1);
         v.ev_by = [0; fpgamap::events::BY_SLOTS];
@@ -217,13 +216,14 @@ mod tests {
         );
         v.ev_by[2] = 2;
         v.ev_by[fpgamap::events::BY_NONE] = 1;
-        v.p99_us = Some(100_000);
+        let bounded = passes(7, BINS - 2); // p99 bound 100 000 us
+        v.passes = &bounded;
         assert_eq!(
             text(loop_status(&v)),
             "%LOOP none 1 7 186a0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 2 0 0 0 0 0 1\r\n"
         );
         // every field at its widest fits LINE_CAP (the `ev` tail is not cut)
-        text(loop_status(&status(0x7fff_ffff)));
+        text(loop_status(&status(0x7fff_ffff, &passes(0x7fff_ffff, BINS - 2))));
     }
 
     #[test]

@@ -42,7 +42,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     }
     let mut v3 = fpga(id, rev);
     assert_eq!(
-        (image::Loaded::read(&mut v3).map_rev, v3.ops()),
+        (image::Loaded::read(&mut v3).id_rev().1, v3.ops()),
         (
             rev,
             std::vec![
@@ -56,7 +56,11 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     );
     for foreign in [0x53C3, FACTORY_ID] {
         let mut old = fpga(foreign, 7);
-        assert_eq!(image::Loaded::read(&mut old).map_rev, 0, "map_rev not read on a foreign image");
+        assert_eq!(
+            image::Loaded::read(&mut old).id_rev().1,
+            0,
+            "map_rev not read on a foreign image"
+        );
         assert_eq!(old.ops(), [('r', FPGA_READY), ('r', IMAGE_ID)]);
     }
 }

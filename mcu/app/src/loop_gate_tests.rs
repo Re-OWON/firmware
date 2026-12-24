@@ -1,52 +1,6 @@
 //! Host tests of the main-loop diagnostics and gates moved from console/src/tests.rs, assertions unchanged.
 use crate::scangate::{Busy, ScanBusy, ScanEntry, scan_gate};
 
-// loopstat: bins, exempt passes, conservative percentile, painted run
-#[test]
-fn loopstat_bins_and_edges() {
-    use crate::diag::*;
-    assert_eq!(bin_of(0), 0);
-    assert_eq!(bin_of(99), 0);
-    assert_eq!(bin_of(100), 1);
-    assert_eq!(bin_of(9_999), 6);
-    assert_eq!(bin_of(10_000), 7);
-    assert_eq!(bin_of(99_999), 10);
-    assert_eq!(bin_of(100_000), BINS - 1);
-    assert_eq!(bin_of(u32::MAX), BINS - 1);
-}
-
-#[test]
-fn loopstat_record_exempt_and_percentile() {
-    use crate::diag::*;
-    let mut s = LoopStat::new();
-    assert_eq!(s.percentile_bound_us(990), None);
-    for _ in 0..990 {
-        s.record(400, false);
-    }
-    for _ in 0..10 {
-        s.record(12_000, false);
-    }
-    s.record(250_000, true);
-    assert_eq!((s.count, s.max_us, s.exempt, s.exempt_max_us), (1000, 12_000, 1, 250_000));
-    assert_eq!(s.bins[bin_of(400)], 990);
-    assert_eq!(s.percentile_bound_us(990), Some(500)); // rank 990 = the last 400 us pass
-    assert_eq!(s.percentile_bound_us(991), Some(20_000)); // rank 991 = the first 12 ms pass
-    s.record(150_000, false); // one pass in the open bin
-    assert_eq!(s.percentile_bound_us(1000), None);
-    assert_eq!(s.max_us, 150_000);
-    // over5ms: passes of 5000 us or more (exempt ones excluded); 10 x 12 ms + 1 x 150 ms
-    assert_eq!(s.over5ms(), 11);
-    s.record(4_999, false);
-    s.record(5_000, false);
-    s.record(250_000, true);
-    assert_eq!(s.over5ms(), 12);
-    assert_eq!(LoopStat::new().over5ms(), 0);
-    // a single pass: p99 = its bin edge
-    let mut one = LoopStat::new();
-    one.record(1_500, false);
-    assert_eq!(one.percentile_bound_us(990), Some(2_000));
-}
-
 #[test]
 fn loopstat_painted_run() {
     use crate::diag::*;

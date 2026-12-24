@@ -71,7 +71,7 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
             let r = hw.spi1.erase_block(
                 &hw.gpiob,
                 address,
-                &mut || fpgamap::image::read_ready(&mut hw.fpga),
+                &mut || fpgamap::image::ready_word(&mut hw.fpga),
                 &mut kick,
             );
             // recovery an erase that reached the flash opens the slot-A window (refusals before the bus did not)
@@ -103,7 +103,7 @@ fn spi1_write_reply(
         &hw.gpiob,
         address,
         &data[..n],
-        &mut || fpgamap::image::read_ready(&mut hw.fpga),
+        &mut || fpgamap::image::ready_word(&mut hw.fpga),
         &mut kick,
     );
     if r.is_ok() {
