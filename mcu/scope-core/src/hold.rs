@@ -14,6 +14,7 @@
 //!    and MASK_ROWS rows each way (`widen`). The frame is shown unchanged; every later running frame is tested;
 //!  - lane 1 only, while Trend owns lane 1: the same 300 words are the raw i32 trend values (`trend_push`),
 //!    oldest first; the trace is drawn from them with the statistics range (`draw_trend`).
+//!
 //! A mode change refills the words (`reset`; Envelope -> Mask re-views the union in place, same `Span` half), so a
 //! word is only ever read in the view it was written in; switching the lane-1 owner to or from Trend refills lane 1's
 //! half in place (`set_trend_owner`: no 1200 B temporary).

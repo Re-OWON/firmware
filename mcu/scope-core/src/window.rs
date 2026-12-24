@@ -327,11 +327,11 @@ impl Window {
 
     /// MCU interpolation: the PASS take holding the samples an INTERP window interpolates, and the
     /// ratio. The readout reads INTERP 3 samples earlier than PASS (the readout starts 3 + 1
-    /// samples back vs 1, both formats count samples), so the source = start - 3, ceil(win_len / i)
-    /// + 7 samples, plus trig_align::SPARE samples on each side (the sub-sample trigger alignment's
-    /// shift range); `interp::Shift` over it gives >= win_len + 2 SPARE i outputs; after the
-    /// nominal skip (`trig_align::nominal_skip`: SPARE i + the lead to column 150) the next win_len
-    /// = the FPGA's INTERP window. None for PASS / ZIP.
+    /// samples back vs 1, both formats count samples), so the source = start - 3, ceil(win_len /
+    /// i) + 7 samples, plus trig_align::SPARE samples on each side (the sub-sample trigger
+    /// alignment's shift range); `interp::Shift` over it gives >= win_len + 2 SPARE i outputs;
+    /// after the nominal skip (`trig_align::nominal_skip`: SPARE i + the lead to column 150) the
+    /// next win_len = the FPGA's INTERP window. None for PASS / ZIP.
     pub fn interp_source(&self) -> Option<(Window, u16)> {
         use crate::trig_align::SPARE;
         match self.mode {
@@ -1227,8 +1227,8 @@ mod tests {
 
     /// A cut ZIP record's window points are masked in whole (max, min) pairs.
     /// Over `zip_cut_cases` (K32 DUAL / PEAK, K64 SINGLE, every ZIP timebase, windows centred and at both h_pos ends,
-    /// odd / half / saturated take_short): every window point `cut_mask` keeps reads a bin [first + p x zip, first + (p
-    /// + 1) x zip) inside the written samples (tested against the bin, not against `cut_mask`), head and tail are even,
+    /// odd / half / saturated take_short): every window point `cut_mask` keeps reads a bin [first + p x zip, first + (p + 1)
+    /// x zip) inside the written samples (tested against the bin, not against `cut_mask`), head and tail are even,
     /// and so are the screen counts of `screen_cut` for the 600 screen points, whose kept points read written bins too.
     /// A lone max whose min half was never written fails here.
     #[test]

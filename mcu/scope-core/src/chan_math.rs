@@ -30,6 +30,7 @@
 //!   equal V/div: a +- b;
 //! - Mul: the unit is vA x vB per division (uV^2 per div): the product a vA/25 x b vB/25 = m (vA
 //!   vB)/25, so m = round(a b / 25), independent of the V/div ratio.
+//!
 //! Rounding: half away from zero (`div_round`), exact integer arithmetic (i32 only: no i64 division
 //! in the flash).
 //! i16 range: |pos| <= fe::POS_SPAN = 75 (clamped in `Math::new`), so |a|, |b| <= 128 + 75 = 203;

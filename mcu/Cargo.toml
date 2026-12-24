@@ -5,14 +5,15 @@ resolver = "2"
 members = ["app", "boot", "console", "dmm", "fat", "files", "filereply", "fpga-model", "fpgamap", "fw", "regs", "scope-core", "scpi", "sessionguard", "settings", "testdata/recorded", "ui", "usbd", "usbtmc"]
 
 # Lints, each named, no group. Level warn: the full gate counts the warnings, so a newer compiler does not break a build.
-# A default lint that has no hit today is not named. Left out for the hits (cargo clippy --fix does not solve them): doc_lazy_continuation (55 on the host target, 54 on the thumb target)
-# and undocumented_unsafe_blocks (40 fw + 19 boot unsafe blocks without a SAFETY comment).
+# A default lint that has no hit today is not named. Left out for the hits (cargo clippy --fix does not solve them):
+# undocumented_unsafe_blocks (40 fw + 19 boot unsafe blocks without a SAFETY comment).
 # too_many_arguments is allowed: the argument counts are held per function by toolchain/check/sizes.tsv.
 # The three default-deny lints keep their level.
 [workspace.lints.clippy]
 absurd_extreme_comparisons = "deny"
 approx_constant = "deny"
 assertions_on_constants = "warn"
+doc_lazy_continuation = "warn"
 bool_assert_comparison = "warn"
 borrow_as_ptr = "warn"
 byte_char_slices = "warn"
