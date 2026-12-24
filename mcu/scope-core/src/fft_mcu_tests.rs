@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::fft_ref::{self, DB_PER_CODE, bin_db};
-use crate::take::FFT_COMPUTE_STEPS;
+use crate::take::ComputeStep;
 use std::f64::consts::PI;
 
 /// The take plan's order: per read the pops in chunks of 2048, then the compute steps.
@@ -30,7 +30,7 @@ fn run_view(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Spectrum {
         for (i, chunk) in pops.chunks(2048).enumerate() {
             r.load(read, i * 2048, chunk, &mut arena);
         }
-        for step in 0..FFT_COMPUTE_STEPS {
+        for step in ComputeStep::ALL {
             r.compute(read, step, &mut arena);
         }
     }
@@ -436,12 +436,12 @@ fn post_equals_per_bin_post() {
             for (i, chunk) in pops.chunks(2048).enumerate() {
                 run.load(read, i * 2048, chunk, &mut arena);
             }
-            for step in 0..FFT_COMPUTE_STEPS - 1 {
+            for &step in &ComputeStep::ALL[..7] {
                 run.compute(read, step, &mut arena);
             }
             let mut old = run.clone();
             post_per_bin(&mut old, read, &arena, ZERO_DBFS_Q16);
-            run.compute(read, FFT_COMPUTE_STEPS - 1, &mut arena);
+            run.compute(read, ComputeStep::Post, &mut arena);
             assert_eq!(
                 run.spectrum(),
                 old.spectrum(),
@@ -965,6 +965,7 @@ fn small_n_view_peak_bin() {
     let n = 8192usize;
     for shift in 1u8..=3 {
         let b = (n >> shift) / 2; // view bins
+        let shown = Size::from_code(shift).unwrap();
         for win in WINDOWS {
             for v in [60usize, 150, 333, b - 40] {
                 // tone half-way into view bin v: 8K bin v 2^shift + 2^(shift-1) (on the 8K bin grid)
@@ -973,11 +974,11 @@ fn small_n_view_peak_bin() {
                     let pops = pops_of(&codes);
                     let full = run_view(FftSize::K8, win, Fold::default(), &pops);
                     let mut arena = Box::new([[0i16; 2]; M]);
-                    let mut r = Run::view_shifted(FftSize::K8, win, Fold::default(), shift);
+                    let mut r = Run::view_shifted(FftSize::K8, win, Fold::default(), shown);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
-                    for step in 0..FFT_COMPUTE_STEPS {
+                    for step in ComputeStep::ALL {
                         r.compute(0, step, &mut arena);
                     }
                     let s = r.spectrum();
@@ -991,11 +992,11 @@ fn small_n_view_peak_bin() {
                     // zoomed: a span of 512 view bins around the tone puts it in column (v - start) 300 / 512
                     let start = v.saturating_sub(100).min(b - 512);
                     let fold = Fold { start: start as u16, zoom: 3 };
-                    let mut r = Run::view_shifted(FftSize::K8, win, fold, shift);
+                    let mut r = Run::view_shifted(FftSize::K8, win, fold, shown);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
-                    for step in 0..FFT_COMPUTE_STEPS {
+                    for step in ComputeStep::ALL {
                         r.compute(0, step, &mut arena);
                     }
                     let z = r.spectrum();
@@ -1019,7 +1020,7 @@ fn run_reference_dbfs(size: FftSize, win: Window, pops: &[u16]) -> Spectrum {
     let mut r = Run::view(size, win, Fold::default());
     for read in 0..size.reads() {
         r.load(read, 0, pops, &mut arena);
-        for step in 0..FFT_COMPUTE_STEPS - 1 {
+        for &step in &ComputeStep::ALL[..7] {
             r.compute(read, step, &mut arena);
         }
         post_per_bin(&mut r, read, &arena, 0);
@@ -1059,7 +1060,7 @@ fn run_whole(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Run {
         for (i, chunk) in pops.chunks(2048).enumerate() {
             r.load(read, i * 2048, chunk, &mut arena);
         }
-        for step in 0..FFT_COMPUTE_STEPS {
+        for step in ComputeStep::ALL {
             r.compute(read, step, &mut arena);
         }
     }
@@ -1084,18 +1085,18 @@ fn zero_dbfs_code_is_the_peak_dbfs_offset() {
     }
 }
 
-/// In the linear unit at its default reference (`Fft::with_unit(true)`) a tone of X dBFS
+/// In the linear unit at its default reference (`Fft::with_unit(Unit::Linear)`) a tone of X dBFS
 /// (Run::peak_dbfs = the FFT label / `FFT?` level) draws its top at 199 x 10^(X / 20) rows above the bottom, within 2 rows:
 /// every window and size, zoom x1 Normal and zoom x2 Average (5 runs, k = 2). Bin-centred tones: the scalloping of an
 /// off-bin tone is in both the label and the column (same peak bin power), so the rule holds there too. The zoom x2
 /// peak column code equals the zoom x1 one (the fold is a per-column maximum of the same bin powers).
 #[test]
 fn linear_row_is_the_dbfs_amplitude() {
-    use crate::fft::{Fft, Mode};
+    use crate::fft::{Fft, Mode, Unit};
     use crate::fft_view::Trace;
     for size in SIZES {
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
-            let f = Fft { on: true, window: win, ..Fft::default() }.with_unit(true);
+            let f = Fft { on: true, window: win, ..Fft::default() }.with_unit(Unit::Linear);
             for amp in [127.0, 90.0, 45.0, 20.0, 8.0, 3.0] {
                 let pops = pops_of(&sine(size.n() as usize, amp, &[(301.0, 1.0)]));
                 let mut top_code = None;
@@ -1141,7 +1142,7 @@ fn linear_row_is_the_dbfs_amplitude() {
 /// Every size, amplitudes -0.1 .. -28 dBFS.
 #[test]
 fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
-    use crate::fft::Fft;
+    use crate::fft::{Fft, Unit};
     use crate::fft_view::Trace;
     for size in SIZES {
         for amp in [127.0, 90.0, 45.0, 20.0, 8.0] {
@@ -1149,7 +1150,7 @@ fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
             let mut seen = std::vec::Vec::new();
             for win in [Window::Rect, Window::Hann, Window::FlatTop] {
                 let f =
-                    Fft { on: true, window: win, linear: false, ref_code: 1000, ..Fft::default() };
+                    Fft { on: true, window: win, unit: Unit::Db, ref_code: 1000, ..Fft::default() };
                 let r = run_whole(size, win, Fold::default(), &pops);
                 let mut t = Trace::new();
                 t.update(r.cols(), crate::fft::Mode::Normal, 2, r.peak_dbfs());
@@ -1672,7 +1673,7 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(read, i * 2048, chunk, &mut arena);
                     }
-                    for s in 0..FFT_COMPUTE_STEPS {
+                    for s in ComputeStep::ALL {
                         r.compute(read, s, &mut arena);
                         step(&arena);
                     }
@@ -1893,7 +1894,7 @@ fn compute_any_step_order_is_defined() {
                 if step >= 3 && std::mem::replace(&mut done[step as usize], true) {
                     continue;
                 }
-                r.compute(0, step, &mut arena);
+                r.compute(0, ComputeStep::at(u32::from(step)), &mut arena);
             }
         }
     }
@@ -1956,9 +1957,9 @@ fn load_and_window_bits_are_pinned() {
                             first += len;
                         }
                         h = digest(h, &run, &arena);
-                        run.compute(read, 0, &mut arena);
+                        run.compute(read, ComputeStep::Pre, &mut arena);
                         h = digest(h, &run, &arena);
-                        for step in 1..FFT_COMPUTE_STEPS {
+                        for &step in &ComputeStep::ALL[1..] {
                             run.compute(read, step, &mut arena);
                         }
                     }

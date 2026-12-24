@@ -553,8 +553,7 @@ fn fft_on_keys() -> Vec<Key> {
         for b in fs {
             for c in fs {
                 let mut m = Menu::new();
-                let (mut user, mut opts) =
-                    (UserSettings::new(), MenuItem::options_of(&Fft::DEFAULT));
+                let (mut user, mut opts) = (UserSettings::new(), Fft::DEFAULT.menu_options());
                 let mut seq = std::vec![Key::Measure];
                 m.key(&mut user, opts, Key::Measure, 0);
                 for k in [a, b, c] {
@@ -1321,7 +1320,7 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
     assert!(
         v.on && v.zoom == 1
             && v.mode == fpgamap::fft::Mode::Average
-            && v.linear
+            && v.unit == fpgamap::fft::Unit::Linear
             && v.window == fpgamap::fft::Window::Rect,
         "{v:?}"
     );
@@ -1339,13 +1338,13 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
     }
     let v = menu.view.unwrap();
     assert!(
-        !v.linear && (v.ref_code, v.gain) == (Fft::DEFAULT.ref_code, Fft::DEFAULT.gain),
+        !v.unit.is_linear() && (v.ref_code, v.gain) == (Fft::DEFAULT.ref_code, Fft::DEFAULT.gain),
         "{v:?}"
     );
 }
 
 /// The console FFT view with source 3 (Math) and Math off ends at Source CH1 (the menu's rule,
-/// MenuItem::guard_math_view); with Math on it keeps Math. Other fields of the view stay.
+/// Fft::guard_math); with Math on it keeps Math. Other fields of the view stay.
 #[test]
 fn console_fft_view_math_follows_the_menu_guard() {
     let math_view =

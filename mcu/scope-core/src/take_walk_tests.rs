@@ -55,7 +55,7 @@ impl Digest {
             Step::Replay { lane: l, first, count } => {
                 [4, lane(l), u32::from(first), u32::from(count), 0, 0]
             }
-            Step::Compute { read, step } => [5, u32::from(read), u32::from(step), 0, 0, 0],
+            Step::Compute { read, step } => [5, u32::from(read), step as u32, 0, 0, 0],
             Step::Release => [6, 0, 0, 0, 0, 0],
             Step::Done => [7, 0, 0, 0, 0, 0],
         };

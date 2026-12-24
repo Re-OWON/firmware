@@ -22,7 +22,7 @@ pub fn menu_after(
     keys: &[Key],
     set: impl FnOnce(&mut UserSettings),
 ) -> (Menu, UserSettings, Event) {
-    let fft = fpgamap::fft::MenuItem::options_of(&fpgamap::fft::Fft::default());
+    let fft = fpgamap::fft::Fft::default().menu_options();
     let (mut m, mut u) = (Menu::new(), UserSettings::new());
     set(&mut u);
     let mut last = Event::Ignored;

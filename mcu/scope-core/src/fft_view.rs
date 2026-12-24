@@ -123,7 +123,7 @@ impl Trace {
 pub fn row(code: i32, f: &Fft) -> i8 {
     let gain = i64::from(f.gain & 0x1_FFFF);
     let r = i32::from(f.ref_code);
-    if f.linear {
+    if f.unit.is_linear() {
         let e = r - code;
         let lin = if e < 0 {
             4096
@@ -197,18 +197,14 @@ pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
 }
 
 /// The config a kept / deferred result is DRAWN with: the trace-defining fields (window, source,
-/// size, zoom, mode, avg k, start) stay those the result was taken with (`captured`), while marker, linear / dB, ref
+/// size, zoom, mode, avg k, start) stay those the result was taken with (`captured`), while marker, unit, ref
 /// and gain come from the current view config at draw time, so a change of any of those four shows on the next drawn
 /// frame without a new FFT (none of them restarts the trace, `restarts`). `current` None or off = `captured`.
 pub fn drawn_cfg(captured: &Fft, current: Option<&Fft>) -> Fft {
     match current.filter(|c| c.on) {
-        Some(c) => Fft {
-            marker: c.marker,
-            linear: c.linear,
-            ref_code: c.ref_code,
-            gain: c.gain,
-            ..*captured
-        },
+        Some(c) => {
+            Fft { marker: c.marker, unit: c.unit, ref_code: c.ref_code, gain: c.gain, ..*captured }
+        }
         None => *captured,
     }
 }
@@ -228,7 +224,7 @@ pub fn drawn_key(captured: &Fft, current: Option<&Fft>) -> u32 {
         | u32::from(f.zoom.min(3)) << 7
         | (f.mode as u32) << 9
         | u32::from(f.avg_k.min(AVG_K_MAX)) << 11
-        | u32::from(f.linear) << 14
+        | u32::from(f.unit.is_linear()) << 14
         | u32::from(f.marker) << 15
         | u32::from(f.start_bin) << 16;
     let level = u32::from(f.ref_code) | (f.gain & 0x1_FFFF) << 12;
@@ -261,14 +257,15 @@ pub fn view_spans_both(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fft::{Source, Window};
+    use crate::fft::{Source, Unit, Window};
     use crate::fft_mcu::FLOOR_CODE;
 
     /// The run peak of a test that has none (`Run::peak_dbfs` of an empty spectrum).
     const NO_BIN: (u16, i16) = (0, FLOOR_CODE);
 
     fn fft(window: Window, ref_code: u16, gain: u32, linear: bool) -> Fft {
-        Fft { window, ref_code, gain, linear, marker: true, ..Fft::default() }
+        let unit = if linear { Unit::Linear } else { Unit::Db };
+        Fft { window, ref_code, gain, unit, marker: true, ..Fft::default() }
     }
 
     #[test]
@@ -535,7 +532,7 @@ mod tests {
         assert_eq!(out[7], Span { top: 50, bottom: 0 });
         for g in [
             Fft { marker: false, ..f },
-            Fft { linear: true, ..f },
+            Fft { unit: Unit::Linear, ..f },
             Fft { ref_code: 9, gain: 5, ..f },
         ] {
             assert!(!restarts(&f, &g), "{g:?}");
@@ -573,7 +570,7 @@ mod tests {
             on: true,
             window: Window::Hann,
             marker: true,
-            linear: false,
+            unit: Unit::Db,
             ref_code: 2500,
             gain: 0x1_0000,
             ..Fft::default()
@@ -607,8 +604,8 @@ mod tests {
     #[test]
     fn kept_draw_takes_linear_from_current() {
         let a = base_cfg();
-        check_current(a, Fft { linear: true, ..a });
-        check_current(Fft { linear: true, ..a }, a);
+        check_current(a, Fft { unit: Unit::Linear, ..a });
+        check_current(Fft { unit: Unit::Linear, ..a }, a);
     }
 
     #[test]

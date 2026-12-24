@@ -594,7 +594,7 @@ impl Menu {
     ) -> Event {
         if item == fpgamap::fft::MenuItem::OnOff {
             // The On / Off item has no Math skip: `math_on` does not matter.
-            self.fft_switched(item.next_option(fft, true) == 1); // focus table: FFT On -> FFT, Off -> the focus before
+            self.fft_switched(item.next_option(item.get(fft), true) == 1); // focus table: FFT On -> FFT, Off -> the focus before
         }
         if back && item.options() > 2 { Event::FftBack(item) } else { Event::Fft(item) }
     }
@@ -757,12 +757,7 @@ mod tests {
                         .map(|k| (page + k) % n)
                         .find(|&p| page_reachable(def, p, &u))
                         .unwrap_or(*page);
-                    m.key(
-                        &mut u,
-                        fpgamap::fft::MenuItem::options_of(&fpgamap::fft::Fft::DEFAULT),
-                        Key::F4,
-                        0,
-                    );
+                    m.key(&mut u, fpgamap::fft::Fft::DEFAULT.menu_options(), Key::F4, 0);
                     let got = m.current().map(|(d, p)| (d.name, p));
                     if got != Some((def.name, want)) {
                         bad.push(std::format!(

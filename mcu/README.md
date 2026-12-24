@@ -94,7 +94,7 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    `scpi`, `fw/src/pass`, `fw/src/console_cmd` (script check 6; see "Hot / cold flash placement"). `memory.x` has no `.text.slow.*`
    input any more: the cold block names modules (`scpi_tree`, `console_cmd`, `core::fmt`, ...), symbol-specific fns of hot
    modules (the former `.text.slow.<name>` fns of ui / fpgamap / scope-core, `app::controls` key policy) and the generic
-   instances `Scpi::run`, `Shadow::fft_with`, `CsvIo::end_early` / `remove_pass`. Kept attributes, counted
+   instances `Scpi::run`, `CsvIo::end_early` / `remove_pass`. Kept attributes, counted
    by `grep link_section` over the sources (11 sites): `files/src/refs.rs` (`.text.slow.*`, 10, placement by tail order)
    and `fw/src/fault.rs` (`.preserved.FAULT_RECORD`, 1, data). Check 6 reads the release ELF
    (FAIL when missing): no symbol of a cold-block pattern below 0x08040000, no hot-list symbol (pass_*, `Shadow::poll`,
@@ -134,7 +134,7 @@ attribute: the hot zone (`.rodata_fast`: read-only tables, `fpgamap`, `scope-cor
 `Shadow::poll`, `Sweep::step`, the USB device poll, `main`, `draw_screen`, every `pass_*`, the USBD interrupt) must end below
 0x08040000 with >= 4096 B margin. The cold list goes after `.text`, above that address: `core::fmt`, `app::scpi_tree`,
 `ui::gen_screen`, `ui::dmm_screen`, `fpgamap::gen` + `scope_core::gen`, `fpgamap::csv`, `console_cmd` (all handlers), `console::reply`,
-`app::scpi_link`, the cold `app::controls` functions, the SCPI run (`scpi_run`) and the console FFT borrow (`fft_with`).
+`app::scpi_link`, the cold `app::controls` functions and the SCPI run (`scpi_run`).
 A new cold module gets its pattern in the cold block of `memory.x`. `toolchain/flash/stack_frames.sh` fails when the margin
 is below 4096 B, a hot symbol (`SIN_Q`, `main`, `Shadow::poll`, `Sweep::step`) lies above the limit, a checked cold symbol
 (`scpi_tree`, `Console::feed`, `gen_screen`, `dmm_screen`, `fpgamap::csv`, `core::fmt`) lies below it, a frame is > 1 KB

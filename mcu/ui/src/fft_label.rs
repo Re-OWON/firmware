@@ -486,6 +486,7 @@ fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32) {
 mod tests {
     use super::*;
     use fpgamap::acq::AcqMode;
+    use fpgamap::fft::Unit;
     extern crate std;
     use fpgamap::acq::{Acq, Depth};
     use std::string::String;
@@ -504,7 +505,7 @@ mod tests {
         }
 
         fn with_dbv(mut self, f: &Fft, off: [i32; 2]) -> FftLabel {
-            if f.dbv {
+            if f.unit == Unit::DbV {
                 self.set_dbv(off);
             }
             self
@@ -682,7 +683,7 @@ mod tests {
                                 on: true,
                                 window,
                                 source,
-                                dbv,
+                                unit: if dbv { Unit::DbV } else { Unit::Db },
                                 peaks: true,
                                 size: fft::Size::K8,
                                 ..Fft::default()
@@ -760,7 +761,7 @@ mod tests {
     #[test]
     fn peak_db_full_scale_sine_is_0_dbfs() {
         use fpgamap::fft_mcu::{Fold, M, Run};
-        use fpgamap::take::{FFT_COMPUTE_STEPS, FftSize};
+        use fpgamap::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
         for (size, view_size) in [(FftSize::K8, fft::Size::K8), (FftSize::K16, fft::Size::K16)] {
@@ -780,7 +781,7 @@ mod tests {
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(read, i * 2048, chunk, &mut arena);
                     }
-                    for step in 0..FFT_COMPUTE_STEPS {
+                    for step in ComputeStep::ALL {
                         r.compute(read, step, &mut arena);
                     }
                 }
@@ -812,7 +813,7 @@ mod tests {
     #[test]
     fn peak_db_1vpp_sine_is_minus_9_dbv() {
         use fpgamap::fft_mcu::{Fold, M, Run};
-        use fpgamap::take::{FFT_COMPUTE_STEPS, FftSize};
+        use fpgamap::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
         let size = FftSize::K16;
@@ -832,7 +833,7 @@ mod tests {
                 for (i, chunk) in pops.chunks(2048).enumerate() {
                     r.load(read, i * 2048, chunk, &mut arena);
                 }
-                for step in 0..FFT_COMPUTE_STEPS {
+                for step in ComputeStep::ALL {
                     r.compute(read, step, &mut arena);
                 }
             }
@@ -841,7 +842,7 @@ mod tests {
                 on: true,
                 window: Window::FlatTop,
                 size: fft::Size::K16,
-                dbv: true,
+                unit: Unit::DbV,
                 ..Fft::default()
             };
             let off = |probe| [0, 1].map(|_| level_offset_tenths(range, probe));
@@ -869,7 +870,7 @@ mod tests {
                 assert!(q.ends_with(&want), "{q} vs {want}");
             }
             // dBFS (Unit dB / Linear): unchanged
-            let f_db = Fft { dbv: false, ..f };
+            let f_db = Fft { unit: Unit::Db, ..f };
             assert_eq!(l.with_dbv(&f_db, off(1)), l);
         }
     }

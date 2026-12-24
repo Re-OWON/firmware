@@ -23,7 +23,7 @@ use crate::export::{Export, Line, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
 use fpgamap::csv::fixed;
-use fpgamap::fft::{self, Fft, Source};
+use fpgamap::fft::{self, Fft, Source, Unit};
 use fpgamap::fft_mcu::COLUMNS;
 use fpgamap::fft_peaks::{self, PeakTable};
 use fpgamap::fft_view::Trace;
@@ -118,7 +118,7 @@ impl Head {
             dbv: false,
             off: [0; 2],
         };
-        if f.dbv && !f.source.is_math() {
+        if f.unit == Unit::DbV && !f.source.is_math() {
             // the lane's channel as the header names it
             head.dbv = true;
             // dBV is never set on Math (guard above), so the column is CH1 or CH2

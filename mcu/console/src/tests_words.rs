@@ -10,7 +10,7 @@ use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
 use fpgamap::gen::{Gen, Load, Shape};
 use fpgamap::take::{DeferMode, FftSize, FftSource, FftTake};
 #[cfg(feature = "debug-cmds")]
-use scope_core::fft::{Mode, Source, Window};
+use scope_core::fft::{Mode, Source, Unit, Window};
 
 /// A line and the check of its action.
 type Taken = (&'static [u8], fn(&Action) -> bool);
@@ -153,7 +153,7 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"FFT 1" => Keys(KeyCmd::Fft(true)),
     b"FFT 1 FLAT 2 1 3 4095 A 7 0 1 3000 131071" => Keys(KeyCmd::FftView(Fft {
         on: true, window: Window::FlatTop, source: Source::Ch2, zoom: 3, start_bin: 4095,
-        mode: Mode::Average, avg_k: 7, linear: false, marker: true, ref_code: 3000, gain: 131_071,
+        mode: Mode::Average, avg_k: 7, unit: Unit::Db, marker: true, ref_code: 3000, gain: 131_071,
         ..
     })),
     b"SETUP?" => Keys(KeyCmd::SetupQuery),

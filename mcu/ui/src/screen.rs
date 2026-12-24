@@ -7,6 +7,7 @@ use crate::{
     about, cursor, decode_view, dmm_screen, event_list, fft_label, fpga_image, gen_screen,
     main_screen, measure_view, menu, note, readouts, refs, screens,
 };
+use fpgamap::fft::Unit;
 use fpgamap::start::Setup;
 
 mod drawn;
@@ -514,7 +515,7 @@ fn fft_label_plain(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak.0, i.peak.1)?;
     // A CH1+CH2 view reads one peak per shown spectrum (the channels that are on, CH1 first)
     l.set_lanes(&i.view, rate, i.ch_on, i.lanes);
-    if i.view.dbv {
+    if i.view.unit == Unit::DbV {
         dbv_label(&mut l, i);
     }
     Some(l)
@@ -643,7 +644,7 @@ pub fn tip_vdiv_uv(user: &menu::UserSettings, s: &Setup, c: usize) -> u64 {
 
 /// The Measure > FFT items' options of the FFT view config (no view yet = the power-up view's).
 pub fn fft_items(cfg: Option<fpgamap::fft::Fft>) -> fpgamap::fft::MenuOptions {
-    fpgamap::fft::MenuItem::options_of(&cfg.unwrap_or_default())
+    cfg.unwrap_or_default().menu_options()
 }
 
 /// Cursor readout scale from the shown setup (running, else the user's).

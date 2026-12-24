@@ -503,7 +503,7 @@ impl UserSettings {
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press or console command
     pub fn take_lane1(&mut self, owner: LaneOwner, fft: MenuOptions) -> LaneTaken {
         let (fft_on, source) = (MenuItem::OnOff.get(fft) == 1, MenuItem::Source.get(fft));
-        let with_math = owner != LaneOwner::Trend && source == Source::Math.option();
+        let with_math = owner != LaneOwner::Trend && source == Source::MATH_OPTION;
         let mut taken = LaneTaken::default();
         if owner != LaneOwner::Trend && self.trend() {
             self.set_trend(false);
@@ -516,10 +516,7 @@ impl UserSettings {
         if owner != LaneOwner::Fft && fft_on && !(owner == LaneOwner::Math && with_math) {
             taken.off = Some(LaneOwner::Fft);
         }
-        if owner == LaneOwner::Fft
-            && source == (Source::Both { next_ch2: false }).option()
-            && self.hold() != 0
-        {
+        if owner == LaneOwner::Fft && source == Source::BOTH_OPTION && self.hold() != 0 {
             self.set_hold(0);
             taken.hold_off = true;
         }

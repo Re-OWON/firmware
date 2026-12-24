@@ -1813,7 +1813,7 @@ fn dirty_fft_peak_table_change_marks_every_band() {
 /// call), gives the `Drawn::of` result, and rebuilds it when an input changes (the peak's shown value, the view config).
 #[test]
 fn update_memoizes_the_fft_label_key() {
-    use fpgamap::fft::Fft;
+    use fpgamap::fft::{Fft, Unit};
     let o = own();
     let cfg = Fft { on: true, ..Default::default() };
     let at = |cfg, peak| Screen {
@@ -1841,7 +1841,7 @@ fn update_memoizes_the_fft_label_key() {
     for v in [
         at(cfg, Some(((400, 3000), true))),
         at(cfg, Some(((400, 1000), true))),
-        at(Fft { dbv: true, ..cfg }, Some(((400, 1000), true))),
+        at(Fft { unit: Unit::DbV, ..cfg }, Some(((400, 1000), true))),
     ] {
         let m = d.update(&mut memo, &v, false);
         assert_eq!(calls(), 1);
@@ -1858,9 +1858,9 @@ fn update_memoizes_the_fft_label_key() {
 /// does not read (a channel's position, the trigger source) keeps it.
 #[test]
 fn memo_compares_the_setup_fields_the_label_reads() {
-    use fpgamap::fft::Fft;
+    use fpgamap::fft::{Fft, Unit};
     let o = own();
-    let cfg = Fft { on: true, dbv: true, ..Default::default() };
+    let cfg = Fft { on: true, unit: Unit::DbV, ..Default::default() };
     let base = Setup::default();
     let calls = || screen::fft_label_calls::take();
     let key = |memo: &mut screen::FftMemo, shown: &Setup| {

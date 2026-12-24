@@ -7,7 +7,7 @@ use crate::shadow_loop::{
 use fpgamap::fft::{FftRequest, Window};
 use fpgamap::shadow::StepTag;
 use fpgamap::shadow_args::ShadowLoop;
-use fpgamap::take::{DeferMode, FFT_COMPUTE_STEPS, FftSize, FftSource, FftTake};
+use fpgamap::take::{ComputeStep, DeferMode, FftSize, FftSource, FftTake};
 
 const FFT: FftRequest =
     FftRequest::new(FftTake { size: FftSize::K8, source: FftSource::Ch1 }, Window::Hann);
@@ -605,7 +605,8 @@ fn compute_passes(on: bool, tags_us: &[(u8, u32)]) -> std::vec::Vec<(std::vec::V
     for (i, &(tag, us)) in tags_us.iter().enumerate() {
         tags.push(tag);
         pass_us += us;
-        let compute = |tag: u8| StepTag::compute(tag - StepTag::Compute0 as u8);
+        let compute =
+            |tag: u8| StepTag::compute(ComputeStep::at(u32::from(tag - StepTag::Compute0 as u8)));
         if compute(tag).is_plan_compute() {
             compute_n += 1;
         }
@@ -716,7 +717,7 @@ fn compute_again_conditions() {
     assert!(compute_again(chain, true, PASS_FIT_US - 1263, PASS_BUDGET_US, 1263));
     assert!(!compute_again(chain, true, PASS_FIT_US - 1262, PASS_BUDGET_US, 1263));
     assert!(!compute_again(chain, true, 0, PASS_BUDGET_US, u32::MAX));
-    assert!((0..FFT_COMPUTE_STEPS).map(StepTag::compute).all(StepTag::is_plan_compute));
+    assert!(ComputeStep::ALL.into_iter().map(StepTag::compute).all(StepTag::is_plan_compute));
     assert!(
         ![StepTag::Idle, StepTag::Timing, StepTag::Defer, StepTag::SpanUpload, StepTag::Decode]
             .into_iter()

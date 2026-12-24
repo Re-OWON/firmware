@@ -74,6 +74,26 @@ pub enum Mode {
     MaxHold = 2,
 }
 
+/// The level unit of a view, in menu order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Unit {
+    /// dB, read in dBFS.
+    #[default]
+    Db = 0,
+    /// Linear magnitude.
+    Linear = 1,
+    /// Drawn as `Db`, read in dBV: dBFS + the full-scale level of the channel's V/div and probe
+    /// (the FFT label and CSV).
+    DbV = 2,
+}
+
+impl Unit {
+    /// The columns draw as a linear magnitude, else as dB.
+    pub const fn is_linear(self) -> bool {
+        matches!(self, Unit::Linear)
+    }
+}
+
 /// The input of an FFT view (menu Source item, options in menu order CH1, CH2, Math, CH1+CH2): one
 /// value instead of three flags, so Math and CH1+CH2 cannot both be set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +111,12 @@ pub enum Source {
 }
 
 impl Source {
+    /// The menu options, in menu order.
+    pub const CH1_OPTION: u8 = 0;
+    pub const CH2_OPTION: u8 = 1;
+    pub const MATH_OPTION: u8 = 2;
+    pub const BOTH_OPTION: u8 = 3;
+
     pub const fn is_math(self) -> bool {
         matches!(self, Source::Math)
     }
@@ -99,13 +125,13 @@ impl Source {
         matches!(self, Source::Both { .. })
     }
 
-    /// Menu option index: CH1 0, CH2 1, Math 2, CH1+CH2 3.
+    /// The menu option index.
     pub const fn option(self) -> u8 {
         match self {
-            Source::Ch1 => 0,
-            Source::Ch2 => 1,
-            Source::Math => 2,
-            Source::Both { .. } => 3,
+            Source::Ch1 => Source::CH1_OPTION,
+            Source::Ch2 => Source::CH2_OPTION,
+            Source::Math => Source::MATH_OPTION,
+            Source::Both { .. } => Source::BOTH_OPTION,
         }
     }
 
@@ -113,9 +139,9 @@ impl Source {
     /// first turn, from CH1 or Math it starts at CH1.
     pub const fn with_option(self, o: u8) -> Source {
         match o {
-            0 => Source::Ch1,
-            1 => Source::Ch2,
-            2 => Source::Math,
+            Source::CH1_OPTION => Source::Ch1,
+            Source::CH2_OPTION => Source::Ch2,
+            Source::MATH_OPTION => Source::Math,
             _ => match self {
                 Source::Ch2 => Source::Both { next_ch2: true },
                 Source::Both { next_ch2 } => Source::Both { next_ch2 },
@@ -160,8 +186,8 @@ pub struct Fft {
     pub mode: Mode,
     /// Average weight k: alpha = 2^-k (0 = 1); the trace clamps it to 0..=`fft_view::FRAC_BITS`.
     pub avg_k: u8,
-    /// true = linear magnitude, false = dB (power code).
-    pub linear: bool,
+    /// A change between dB and dBV is no trace restart.
+    pub unit: Unit,
     /// First bin of the 300-column span (13 bit, below N / 2; shown clamped to N / 2 - span).
     pub start_bin: u16,
     /// Reference power code (12 bit): dB = the code at row 0 (mid-plot), linear = the code at the top row (fft_view::row).
@@ -171,9 +197,6 @@ pub struct Fft {
     /// The label shows the peak table (top 5 peaks + THD, fft_peaks) instead of the single peak line; a display
     /// choice of the menu (Peaks), no trace restart.
     pub peaks: bool,
-    /// dB unit read in dBV (fft_label: dBFS + the full-scale level of the channel's V/div and probe); a display choice like
-    /// `peaks` (no trace restart, `linear` false).
-    pub dbv: bool,
 }
 
 impl Fft {
@@ -187,12 +210,11 @@ impl Fft {
         marker: false,
         mode: Mode::Normal,
         avg_k: 0,
-        linear: false,
+        unit: Unit::Db,
         start_bin: 0,
         ref_code: DB_REF,
         gain: GAIN_20DB_DIV,
         peaks: false,
-        dbv: false,
     };
 }
 
@@ -268,29 +290,24 @@ impl MenuItem {
         (o & !(self.mask() << self.shift())) | ((v as u16) << self.shift())
     }
 
-    /// The menu options of `f`.
-    pub fn options_of(f: &Fft) -> MenuOptions {
-        MenuItem::ALL.iter().fold(0, |o, i| i.put(o, i.option_of(f)))
-    }
-
-    /// The option a press moves this item to from `o`: the next one; the Source skips Math while the Math item is off
+    /// The option a press moves this item to from `current`: the next one; the Source skips Math while the Math item is off
     /// (the FFT of the Math stream needs the Math trace, so Math is only a Source choice while it is on).
-    pub const fn next_option(self, o: MenuOptions, math_on: bool) -> u8 {
-        let next = (self.get(o) + 1) % self.options();
-        if matches!(self, MenuItem::Source) && !math_on && next == 2 { 3 } else { next }
+    pub const fn next_option(self, current: u8, math_on: bool) -> u8 {
+        let next = (current + 1) % self.options();
+        if self.is_hidden(next, math_on) { next + 1 } else { next }
     }
 
-    /// The option an Up step of the peek list moves this item to from `o`: the previous one, with the
+    /// The option an Up step of the peek list moves this item to from `current`: the previous one, with the
     /// same Math skip as `next_option` (from CH1+CH2 the Source lands on CH2 while the Math item is off).
-    pub const fn prev_option(self, o: MenuOptions, math_on: bool) -> u8 {
+    pub const fn prev_option(self, current: u8, math_on: bool) -> u8 {
         let n = self.options();
-        let prev = (self.get(o) + n - 1) % n;
-        if matches!(self, MenuItem::Source) && !math_on && prev == 2 { 1 } else { prev }
+        let prev = (current + n - 1) % n;
+        if self.is_hidden(prev, math_on) { prev - 1 } else { prev }
     }
 
-    /// `f` with the Source Math (option 2) moved to CH1 while the Math item is off (the owner of the shadow view config).
-    pub const fn guard_math_view(f: Fft, math_on: bool) -> Fft {
-        if !math_on && f.source.is_math() { MenuItem::Source.with_option(f, 0) } else { f }
+    /// `option` is no choice now: the Source Math while the Math item is off.
+    const fn is_hidden(self, option: u8, math_on: bool) -> bool {
+        matches!(self, MenuItem::Source) && !math_on && option == Source::MATH_OPTION
     }
 
     /// Number of options of the item.
@@ -324,7 +341,7 @@ impl MenuItem {
             }
             MenuItem::Mode => f.mode as u8, // the discriminants are the menu order (test `mode_menu_is_discriminant_order`)
             MenuItem::Zoom => f.zoom,
-            MenuItem::Unit => f.linear as u8 + 2 * f.dbv as u8,
+            MenuItem::Unit => f.unit as u8, // as `Mode`
             MenuItem::Peaks => f.peaks as u8,
         }
     }
@@ -333,10 +350,14 @@ impl MenuItem {
     /// kept; the Unit also takes its own reference + gain (`Fft::with_unit`: linear with the dB reference = a flat top
     /// line). No Math source while Math is off (`next_option`).
     pub fn pressed(self, v: Fft, back: bool, math_on: bool) -> Fft {
-        let o = MenuItem::options_of(&v);
+        let o = self.option_of(&v);
         let next = if back { self.prev_option(o, math_on) } else { self.next_option(o, math_on) };
         let f = self.with_option(v, next);
-        if self == MenuItem::Unit && f.linear != v.linear { f.with_unit(f.linear) } else { f }
+        if self == MenuItem::Unit && f.unit.is_linear() != v.unit.is_linear() {
+            f.with_unit(f.unit)
+        } else {
+            f
+        }
     }
 
     /// `f` with the item's field set to option `option` (clamped to the last option); every other field is kept (Window in
@@ -362,7 +383,7 @@ impl MenuItem {
                 f.avg_k = if o == 1 { 3 } else { 0 };
             }
             MenuItem::Zoom => f.zoom = o,
-            MenuItem::Unit => (f.linear, f.dbv) = (o == 1, o == 2),
+            MenuItem::Unit => f.unit = [Unit::Db, Unit::Linear, Unit::DbV][o as usize],
             MenuItem::Peaks => f.peaks = o == 1,
         }
         f
@@ -370,6 +391,20 @@ impl MenuItem {
 }
 
 impl Fft {
+    /// The menu options of the view.
+    pub fn menu_options(&self) -> MenuOptions {
+        MenuItem::ALL.iter().fold(0, |o, i| i.put(o, i.option_of(self)))
+    }
+
+    /// `self` with the Source Math moved to CH1 while the Math item is off (the owner of the shadow view config).
+    pub const fn guard_math(self, math_on: bool) -> Fft {
+        if !math_on && self.source.is_math() {
+            MenuItem::Source.with_option(self, Source::CH1_OPTION)
+        } else {
+            self
+        }
+    }
+
     /// `self` at size `size` with the start bin rescaled (x N' / N) so the shown start frequency stays (within one bin).
     pub const fn with_points(mut self, size: Size) -> Fft {
         let (from, to) = (self.size.points(), size.points());
@@ -383,19 +418,19 @@ impl Fft {
     /// (`Run::peak_dbfs`, the FFT label) draws at 199 x 10^(X / 20) rows above the bottom in every
     /// window (test fft_mcu::tests::linear_row_is_the_dbfs_amplitude).
     pub const fn default_ref(&self) -> u16 {
-        if !self.linear {
+        if !self.unit.is_linear() {
             return Fft::DEFAULT.ref_code;
         }
         ZERO_DBFS_CODE
     }
 
-    /// `self` switched to the linear (true) or dB (false) unit with that unit's default reference
+    /// `self` switched to `unit` with that unit's default reference
     /// (`default_ref`) and gain: the dB reference is near the code floor, so a linear view keeping
     /// it clips the whole trace to the top row.
-    pub const fn with_unit(mut self, linear: bool) -> Fft {
-        self.linear = linear;
+    pub const fn with_unit(mut self, unit: Unit) -> Fft {
+        self.unit = unit;
         self.ref_code = self.default_ref();
-        self.gain = if linear { GAIN_LINEAR_FULL } else { Fft::DEFAULT.gain };
+        self.gain = if unit.is_linear() { GAIN_LINEAR_FULL } else { Fft::DEFAULT.gain };
         self
     }
 
@@ -618,7 +653,7 @@ mod tests {
             }
         }
         let f = MenuItem::Window.with_option(base, 2);
-        assert_eq!((f.window, f.on, f.zoom, f.linear), (Window::FlatTop, false, 0, false));
+        assert_eq!((f.window, f.on, f.zoom, f.unit), (Window::FlatTop, false, 0, Unit::Db));
         assert_eq!(MenuItem::Zoom.with_option(base, 9).zoom, 3, "clamped to x8");
         assert_eq!(MenuItem::Mode.with_option(base, 2).mode, Mode::MaxHold);
         assert_eq!(MenuItem::OnOff.option_of(&base), 0, "default: Off, Hann");
@@ -630,11 +665,11 @@ mod tests {
             window: Window::FlatTop,
             mode: Mode::MaxHold,
             zoom: 3,
-            linear: true,
+            unit: Unit::Linear,
             size: Size::K16,
             ..base
         };
-        let o = MenuItem::options_of(&all);
+        let o = all.menu_options();
         assert_eq!(o, 0b1_11_10_10_01_1, "6 items in 10 bits");
         let apply = |f: Fft, o: MenuOptions| {
             MenuItem::ALL.iter().fold(f, |f, i| i.with_option(f, i.get(o)))
@@ -643,7 +678,7 @@ mod tests {
         // Source Math (option 2) round-trips; it carries no channel, so CH1+CH2 chosen from Math starts at CH1
         let math = MenuItem::Source.with_option(all, 2);
         assert!(math.source == Source::Math && MenuItem::Source.option_of(&math) == 2);
-        assert!(apply(base, MenuItem::options_of(&math)).source.is_math());
+        assert!(apply(base, math.menu_options()).source.is_math());
         assert_eq!(MenuItem::Source.with_option(math, 0).source, Source::Ch1);
         assert_eq!(
             MenuItem::Source.with_option(math, 3).source,
@@ -655,7 +690,7 @@ mod tests {
             Source::Both { next_ch2: true },
             "CH2 -> CH1+CH2 keeps the CH2 turn"
         );
-        assert_eq!(MenuItem::options_of(&base), 0);
+        assert_eq!(base.menu_options(), 0);
     }
 
     /// The size codes, the take size, the power-up 16K and the menu On press taking an 8K view to 16K.
@@ -715,6 +750,14 @@ mod tests {
     }
 
     #[test]
+    fn unit_menu_is_discriminant_order() {
+        for (k, u) in [Unit::Db, Unit::Linear, Unit::DbV].into_iter().enumerate() {
+            let f = MenuItem::Unit.with_option(Fft::DEFAULT, k as u8);
+            assert_eq!((f.unit, MenuItem::Unit.option_of(&f) as usize, u as usize), (u, k, k));
+        }
+    }
+
+    #[test]
     fn window_menu_round_trips_through_the_one_table() {
         for (k, w) in WINDOW_MENU.into_iter().enumerate() {
             let f = MenuItem::Window.with_option(Fft::DEFAULT, k as u8);
@@ -732,14 +775,14 @@ mod tests {
                 "{win:?} dB: 0 dBFS (1792) at row 99"
             );
         }
-        let lin = |window| Fft { window, ..db }.with_unit(true);
+        let lin = |window| Fft { window, ..db }.with_unit(Unit::Linear);
         assert_eq!(
             (lin(Window::Rect).ref_code, lin(Window::Hann).ref_code, lin(Window::FlatTop).ref_code),
             (1792, 1792, 1792)
         );
         assert_eq!(ZERO_DBFS_CODE, 1792);
         assert_eq!(lin(Window::Hann).gain, GAIN_LINEAR_FULL);
-        assert_eq!(lin(Window::Hann).with_unit(false), Fft { linear: false, ..db });
+        assert_eq!(lin(Window::Hann).with_unit(Unit::Db), Fft { unit: Unit::Db, ..db });
         let up = Fft { ref_code: 1792 + 21, ..lin(Window::Hann) };
         assert_eq!(
             MenuItem::Window.with_option(up, 1).ref_code,

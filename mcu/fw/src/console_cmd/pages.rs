@@ -82,7 +82,7 @@ fn fft_page(out: &mut Line, page: Option<u8>, acq: &AcqState) {
     };
     // B3: only the finished run of the shown record
     let gen = acq.shadow.current(setup.as_ref(), rec).map(|c| c.1);
-    acq.shadow.fft_with(|f| fft_page_reply(out, gen.and(f), page));
+    fft_page_reply(out, gen.and(acq.shadow.fft()).map(|f| f.cols.as_slice()), page);
 }
 
 /// The `SHADOWF` summary line of `latest`; `-` = no finished FFT run of the shown record.
@@ -102,7 +102,7 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
             zoom: c.zoom,
             mode: c.mode as u8,
             avg_k: c.avg_k,
-            linear: c.linear,
+            linear: c.unit.is_linear(),
             ref_code: c.ref_code,
             gain: c.gain,
             shown_start: fpgamap::fft_mcu::Fold { start: c.start_bin, zoom: c.zoom.min(3) }
@@ -112,17 +112,15 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
     }));
 }
 
-/// One page of `FFT_PAGE_COLS` display columns of the shown run's FFT; `-` = no finished FFT run of the shown record. Own frame:
-/// the FFT shadow (640 B) stays in the handler's.
+/// One page of `FFT_PAGE_COLS` display columns of the shown run's FFT; `-` = no finished FFT run
+/// of the shown record.
 #[inline(never)]
-fn fft_page_reply(out: &mut Line, fft: Option<&shadow::FftShadow>, page: u8) {
-    match fft {
+fn fft_page_reply(out: &mut Line, cols: Option<&[i16]>, page: u8) {
+    match cols {
         None => out.say(reply::none("SHADOWF")),
-        Some(f) => out.say(reply::fft_columns(
+        Some(cols) => out.say(reply::fft_columns(
             page,
-            f.spectrum
-                .cols
-                .iter()
+            cols.iter()
                 .skip(usize::from(page) * reply::FFT_PAGE_COLS)
                 .take(reply::FFT_PAGE_COLS)
                 .copied(),

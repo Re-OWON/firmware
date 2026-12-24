@@ -692,10 +692,10 @@ fn fft_menu_items_write_the_view_fields() {
         (&[F1, F4, F1, F1], |f| f.mode == Mode::MaxHold, MenuItem::Mode),
         (&[F1, F4, F2], |f| f.zoom == 1, MenuItem::Zoom),
         (&[F1, F4, F2, F2, F2], |f| f.zoom == 3, MenuItem::Zoom),
-        (&[F1, F4, F3], |f| f.linear, MenuItem::Unit),
+        (&[F1, F4, F3], |f| f.unit.is_linear(), MenuItem::Unit),
         (&[F1, F4, F2, F2, F2, F2], |f| f.zoom == 0, MenuItem::Zoom),
         // page 3: Peaks (the peak table in the label)
-        (&[F1, F4, F4, F1], |f| f.peaks && !f.linear, MenuItem::Peaks),
+        (&[F1, F4, F4, F1], |f| f.peaks && !f.unit.is_linear(), MenuItem::Peaks),
         // three pages: the third F4 is back on page 1 (F2 = Source), the FFT is always the 16K take
         (
             &[F1, F4, F4, F4, F2],
