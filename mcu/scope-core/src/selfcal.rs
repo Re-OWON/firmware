@@ -1735,8 +1735,6 @@ mod tests {
             let before = stored;
             let (pts, sc) = sweep_run(&master, &stored, ch, range, &line(1.018, -1.7), &mut 5);
             assert_eq!(stored, before);
-            let mut want = stored;
-            want.halves = [HalfMatch::PROBE; 2];
             assert_eq!(sc.probe_back(), Some(stored));
             assert_eq!(pts.len(), SWEEP_POINTS as usize);
             for (i, p) in pts.iter().enumerate() {

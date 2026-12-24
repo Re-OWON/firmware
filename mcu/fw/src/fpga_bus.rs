@@ -46,8 +46,14 @@ impl FpgaBus {
         gpiod.set_pins_config(GPIOD_EXMC_PINS, CFG_AF_PP_50MHZ);
         gpioe.set_pins_config(GPIOE_EXMC_PINS, CFG_AF_PP_50MHZ);
         // Timing first, then the control word that enables the region.
+        // SAFETY: SNTCFG0_READ is the complete SNTCFG0 word of the bus timing (constant of this
+        // file); `new` takes the EXMC by value.
         exmc.sntcfg0.write(|w| unsafe { w.bits(SNTCFG0_READ) });
+        // SAFETY: SNWTCFG0_WRITE is the complete SNWTCFG0 word of the write timing (constant of
+        // this file).
         exmc.snwtcfg0.write(|w| unsafe { w.bits(SNWTCFG0_WRITE) });
+        // SAFETY: SNCTL0_SRAM16_EXT is the complete SNCTL0 word of the 16-bit SRAM region (constant
+        // of this file), written last.
         exmc.snctl0.write(|w| unsafe { w.bits(SNCTL0_SRAM16_EXT) });
         FpgaBus { exmc }
     }

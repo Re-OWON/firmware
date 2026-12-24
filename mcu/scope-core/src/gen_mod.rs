@@ -377,8 +377,8 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> M
     }
 }
 
-/// Burst registers: count (1..=`burst_max_count`), period register = period in DAC clocks - 1 (the period is >= N cycles
-/// + 1 clock, <= 2^32 clocks), mode word.
+/// Burst registers: count (1..=`burst_max_count`), period register = period in DAC clocks - 1 (the period is >= N cycles +
+/// 1 clock, <= 2^32 clocks), mode word.
 /// Burst mode: BURST (+ MANUAL when the manual flag is set). Every other mode: 0. Every mode carries the noise level `m.noise`.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {

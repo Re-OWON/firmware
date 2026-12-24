@@ -13,6 +13,7 @@
 //!   meanwhile: `save_waiting`), at most SAVE_WAIT_MS.
 //! - No static REF word copy: the file is the copy; a SHADOW? compare borrows the shadow arena for
 //!   the shown slots' words (`ref_words_into_arena`).
+//!
 //! File access only through the lent MSC block (msc::Disk::lend: no host transfer in flight), as
 //! settings_io. Generic over the drive (`Lend`), the FPGA bus and the shadow run (`ShadowRun`)
 //! (host tests tests/refs.rs); fw ref_io.rs passes drive::Drive, FpgaBus, the fw Shadow, the

@@ -72,8 +72,13 @@ const USBDPSC_DIV2_5_LOW_BITS: u8 = 0b10;
 
 /// The USBD clock prescaler must be set while the USBD clock is still off, then the clock is enabled and the block reset.
 fn enable_clock() {
+    // SAFETY: a shared reference to the fixed RCU register block, always valid; the read-modify-
+    // writes below run inside `interrupt::free`, so no interrupt handler interleaves with them
+    // (single core).
     let rcu = unsafe { &*pac::RCU::ptr() };
     cortex_m::interrupt::free(|_| {
+        // SAFETY: USBDPSC_DIV2_5_LOW_BITS = 0b10 is a constant of this file and fits the 2-bit
+        // USBDPSC[1:0] field.
         rcu.cfg0.modify(|_, w| unsafe {
             w.usbdpsc_1_0().bits(USBDPSC_DIV2_5_LOW_BITS).usbdpsc_2().clear_bit()
         });

@@ -199,10 +199,17 @@ impl Dma {
         let d = &self.dma;
         d.ch0ctl.reset();
         d.intc.write(|w| w.gifc0().set_bit());
+        // SAFETY: the raw peripheral address: `start` is private and its callers pass the EXMC
+        // register address (`FpgaBus::address`).
         d.ch0paddr.write(|w| unsafe { w.bits(fixed) });
+        // SAFETY: the raw memory address: `start` is private and its callers pass the address of a
+        // slice they hold borrowed.
         d.ch0maddr.write(|w| unsafe { w.bits(memory) });
+        // SAFETY: `len` is range-checked (1..=MAX_HALFWORDS, 16-bit CNT field) above.
         d.ch0cnt.write(|w| unsafe { w.bits(len as u32) });
         compiler_fence(Ordering::SeqCst);
+        // SAFETY: the 16-bit widths, PNAGA 0, MNAGA 1 and M2M are constants of this file within
+        // their fields; the channel was reset above.
         d.ch0ctl.write(|w| unsafe {
             w.m2m()
                 .set_bit()

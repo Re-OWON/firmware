@@ -16,7 +16,9 @@
 #              register address only where allowed
 #   arch       mcu_arch with --no-elf (check 6 reads the release ELF and runs after the fw build)
 # Options:
-#   --full          the default run, then fmt: `cargo fmt --check` (needs the Rust toolchain)
+#   --full          the default run, then fmt (`cargo fmt --check`) and clippy (any warning fails):
+#                   workspace host target with tests, thumb target of fw and boot with and without
+#                   --features rescue, mcu/host; needs the Rust toolchain and built targets
 #   --only CHECK    run one check
 #   --write-sizes   take the numbers of the tree again into sizes.tsv (after a refactor)
 #   --write-edges   take the crate edges again into crate_edges.tsv (with the README table)
