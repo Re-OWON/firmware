@@ -82,11 +82,16 @@ wrong app CRC, a stack pointer or reset vector outside the RAM or the app. It ne
 
 ### Save held at power-on
 
-The reset stub (`toolchain/flash/blpatch/bl_patch.S`, linked into `boot/src/start.rs`) reads the Save key (PC13) right after the power hold
-and before the bootloader proper. Held: it watches the FPGA configuration lines PB12 (CS#) and PB13 (CCLK) for 2 s, stores the edge times in the backup
-registers and pulls PB14 low for about 4 us 385 ms after the start, which corrupts the read of FPGA image slot A, so that the FPGA
-falls back to slot B. Then the start continues as usual (`boot_start`). Not held: the stub continues at once and
-writes nothing. Not tested behind our bootloader.
+The reset stub of our bootloader (`mcu/boot/src/reset_stub.S`, linked into `boot/src/start.rs`, entry `reset_hold`) holds PA1 high
+first, then reads the Save key (PC13, low = pressed) before the bootloader proper. Held: 385 ms after its start (SysTick, 8 MHz
+IRC, 3080000 cycles from its first count) it pulls PB14 low for about 4 us (2 us low, 2 us high), which corrupts the read of FPGA
+image slot A, so that the FPGA falls back to slot B. PB14 is a floating input again afterwards. It never writes the backup registers;
+the clock enables, GPIOC and GPIOB pin registers, SysTick and PRIMASK are put back as found. The wait is bounded: if SysTick
+does not count (checked with 8 reads), there is neither wait nor pulse. Then the start continues as usual (`boot_start`). Not
+held: after a pull-up settle of about 75 us the stub continues and writes nothing but the power hold and what it puts back. The
+earlier stub, a patch of the stock bootloader (`toolchain/flash/blpatch/bl_patch.S`), also recorded the FPGA flash edges for 2 s;
+ours does not. Emulated in `toolchain/flash/boot_own_emu.py` (one low pulse on PB14 at 385 ms +- 2 %, no backup register write,
+registers put back, SysTick dead: no pulse; the pulse width is not emulated). Not tested behind our bootloader.
 
 ## The original bootloader
 
