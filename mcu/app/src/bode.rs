@@ -2,7 +2,7 @@
 //! `UserSettings::bode_running` and takes the Trend lane) starts it on the next measure tick, every fresh measure
 //! update may finish a point (gain CH2 / CH1 from the tone bins, measure::pair_value), the generator steps to the
 //! next frequency; at the end or on Stop / Trend off the generator goes back to the frequency it had at Go (its
-//! output stays on). The fw plots the returned points into the Trend ring (hold::Hold::trend_push) and keeps the
+//! output stays on; an output found off mid-sweep ends it, the output stays off). The fw plots the returned points into the Trend ring (hold::Hold::trend_push) and keeps the
 //! measure Trend from pushing while the plot owns the lane (`bode_plot`).
 use crate::command::{App, Command, Ports};
 use fpgamap::bode::{Point, Step};
@@ -69,6 +69,11 @@ impl App {
             }
             return None;
         }
+        if !self.gen.on {
+            // the output went off mid-sweep (GEN screen, SCPI, Self-cal): the sweep ends here, the output stays off
+            self.bode_end(ports);
+            return None;
+        }
         let setup = self.acq_setup.filter(|_| fresh)?;
         let steps = [0, 1].map(|c| self.meas_last[c].filter(|_| setup.ch[c].on).and_then(|u| u.levels.tone).map(|b| b.step.get()));
         let probe = [0, 1].map(|c| u64::from(self.settings.probe_factor(c)));
@@ -81,17 +86,31 @@ impl App {
             Step::Point { point, next } => {
                 match next {
                     Some(f) => {
-                        if !self.bode_gen(ports, f, true) {
+                        if !self.bode_gen(ports, f, false) {
                             self.settings.set_bode_running(false); // stops (and restores) on the next tick
                         }
                     }
                     None => {
                         let f = self.bode.restore_uhz();
-                        self.bode_gen(ports, f, true);
+                        self.bode_gen(ports, f, false); // the output is on (checked above) and stays so
                         self.settings.set_bode_running(false);
                     }
                 }
                 Some(point)
+            }
+        }
+    }
+
+    /// Ends a running sweep at once (output found off, `Command::SelfCalStart`, `Start::ImageLoaded`): run bit cleared, the
+    /// Go frequency back. Output off: the frequency goes into the settings only (no write, and a file load cannot refuse
+    /// it; the next output-on writes it all); output on: through the generator write like Stop. Never switches the output on.
+    pub(crate) fn bode_end<P: Ports>(&mut self, ports: &mut P) {
+        if let Some(f) = self.bode.stop() {
+            self.settings.set_bode_running(false);
+            if self.gen.on {
+                self.bode_gen(ports, f, false);
+            } else {
+                self.gen.set(Field::Freq, f as i64);
             }
         }
     }
@@ -223,5 +242,65 @@ mod tests {
         assert_eq!(u.app.tone_uhz(), Some(u.app.gen.f_uhz()), "remote ask");
         u.app.gen.on = false;
         assert_eq!(u.app.tone_uhz(), None, "remote ask, output off");
+    }
+
+    /// A sweep running mid-way (two points done), then `end` happens; 20 further fresh ticks (each fed at the generator's
+    /// frequency, as a unit that still sweeps would) leave the output off, the Go frequency and no sweep.
+    fn ends_with(end: impl FnOnce(&mut Unit)) {
+        let mut u = go();
+        u.app.bode_tick(&mut u.engine, false);
+        feed(&mut u, 100_000_000);
+        feed(&mut u, 100_000_000);
+        assert!(u.app.bode.active() && u.app.gen.on && u.app.gen.f_uhz() != 7_000_000_000);
+        end(&mut u);
+        for _ in 0..20 {
+            let f = u.app.gen.f_uhz();
+            feed(&mut u, f);
+        }
+        assert!(!u.app.gen.on, "the output stays off");
+        assert_eq!(u.app.gen.f_uhz(), 7_000_000_000, "the frequency from before Go");
+        assert!(!u.app.bode.active() && !u.app.settings.bode_running());
+    }
+
+    /// The output switched off mid-sweep (GEN screen / SCPI = `Command::Gen` with the output off): the sweep ends on the
+    /// next tick and nothing switches the output on again.
+    #[test]
+    fn output_off_mid_sweep_ends_it() {
+        ends_with(|u| {
+            let mut off = u.app.gen;
+            off.on = false;
+            assert!(u.app.apply(Command::Gen(off), &mut u.engine).error.is_none());
+        });
+    }
+
+    /// Self-cal starts mid-sweep: the sweep ends in the command, before any further tick.
+    #[test]
+    fn self_cal_start_ends_the_sweep() {
+        ends_with(|u| {
+            let _ = u.app.apply(Command::SelfCalStart, &mut u.engine);
+            assert!(!u.app.bode.active() && !u.app.gen.on);
+        });
+    }
+
+    /// A reloaded image (fresh configuration: generator off) ends the sweep in the start sequence.
+    #[test]
+    fn image_loaded_ends_the_sweep() {
+        ends_with(|u| {
+            let _ = u.app.start(crate::command::Start::ImageLoaded { fresh: true }, &mut u.engine);
+            assert!(!u.app.bode.active() && !u.app.gen.on);
+        });
+    }
+
+    /// A reloaded image that keeps the generator: the sweep ends, the Go frequency is written back, the output stays on.
+    #[test]
+    fn image_loaded_not_fresh_restores_and_keeps_the_output() {
+        let mut u = go();
+        u.app.bode_tick(&mut u.engine, false);
+        feed(&mut u, 100_000_000);
+        feed(&mut u, 100_000_000);
+        let _ = u.app.start(crate::command::Start::ImageLoaded { fresh: false }, &mut u.engine);
+        assert!(!u.app.bode.active() && !u.app.settings.bode_running());
+        assert!(u.app.gen.on);
+        assert_eq!(u.app.gen.f_uhz(), 7_000_000_000);
     }
 }

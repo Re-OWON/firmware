@@ -681,7 +681,9 @@ impl App {
             }
             Command::SelfCalStart => {
                 self.autoset = None;
-                self.apply_inner(Command::GenOff, ports)
+                let acted = self.apply_inner(Command::GenOff, ports);
+                self.bode_end(ports); // a running frequency sweep ends (the output is off already)
+                acted
             }
             Command::Recall(s) => {
                 self.user = s;
@@ -717,6 +719,7 @@ impl App {
                 if fresh {
                     let _ = self.apply(Command::GenOff, ports);
                 }
+                self.bode_end(ports); // a running frequency sweep ends with the generator frequency back
                 self.start_shown(ports, self.user)
             }
             Start::SelfCalStep(s) => self.restart(ports, s),
