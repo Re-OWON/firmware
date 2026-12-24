@@ -76,10 +76,9 @@ fn an_unfinished_save_leaves_no_file_after_a_power_off() {
     unfinished_save(End::PowerOff);
 }
 
-/// One case per test: the read-out arbiter double is one per test thread, a restart leaves it claimed.
 fn unfinished_save(how: End) {
     let mut h = Harness::boot(drive_with(&[]));
-    assert!(h.s.files.shot.request(0, crate::readout::get()));
+    assert!(h.s.files.shot.request(0, h.s.acq.acquire.readout()));
     h.passes(1);
     assert!(
         h.s.files.shot.active() && file("IMAGE1.BMP").is_some(),
@@ -93,7 +92,7 @@ fn unfinished_save(how: End) {
 #[test]
 fn no_file_is_made_after_the_power_off() {
     let mut h = Harness::boot(drive_with(&[]));
-    assert!(h.s.files.shot.request(0, crate::readout::get()));
+    assert!(h.s.files.shot.request(0, h.s.acq.acquire.readout()));
     end(&mut h, End::PowerOff);
     h.s.power.auto_off_due = false;
     h.passes(3);

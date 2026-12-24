@@ -1,7 +1,7 @@
 //! Fw port of the acquisition engine `fpgamap::acquire::Acquire` (host-tested there), held in
 //! `AcqState.acquire` (pass/state.rs) and reached by crate `app` through `AppPorts`.
 //! `Fw` supplies the internal-flash calibration record (GENZ trim, self-cal correction), the stored
-//! phase, the read-out arbiter static, the watchdog kick and the DWT scan time base.
+//! phase, the read-out arbiter, the watchdog kick and the DWT scan time base.
 //! `Acquire.engine` is a public field (no `Deref`). Submodules: `scan_host.rs`, `generator.rs`.
 //! Gate (`fpgamap::image::Loaded::is_match`): no settings write unless 0x49 = 1 (an image answers);
 //! 0xBE reads the interface v3 image ID and 0x04 its map revision, so the same app runs harmlessly
@@ -11,6 +11,7 @@ use fpgamap::acquire::StartPort;
 use fpgamap::fe::Cal;
 use fpgamap::gen;
 use fpgamap::phase::{self, ScanHost, Stored};
+use fpgamap::readout::ReadOut;
 use fpgamap::selfcal::{self, Correction};
 use fpgamap::start::Setup;
 use settings::{CapPhase, PhaseKey};
@@ -50,6 +51,8 @@ pub use fpgamap::acquire::RecordView;
 pub(crate) struct Fw {
     /// The phase scan's host (`ScanHost`): the clock time base and the log ring.
     host: ClockScanHost,
+    /// The read-out arbiter (`Acquire::readout`).
+    readout: &'static ReadOut,
     /// Generator zero trim in band-ref counts, on the gen-off value and the gen-on offset line
     /// (console GENZ; stored in NSETUP.BIN, set at boot by `load_gen_trim` before the first gen write).
     pub(crate) gen_trim: i32,
@@ -73,8 +76,8 @@ impl StartPort for Fw {
     fn stored(&self, key: PhaseKey) -> Stored {
         settings::stored_phase_for(self.stored, key)
     }
-    fn readout(&self) -> &fpgamap::readout::ReadOut {
-        crate::readout::get()
+    fn readout(&self) -> &ReadOut {
+        self.readout
     }
     fn host(&self) -> &dyn ScanHost {
         &self.host
@@ -89,11 +92,12 @@ pub struct Acquire {
 }
 
 impl Acquire {
-    pub fn new(clock: Clock) -> Self {
+    pub fn new(clock: Clock, readout: &'static ReadOut) -> Self {
         Acquire {
             engine: fpgamap::acquire::Acquire::new(),
             fw: Fw {
                 host: ClockScanHost(clock),
+                readout,
                 gen_trim: 0,
                 gen_live: None,
                 arb: files::arb::Link::new(),
@@ -102,6 +106,13 @@ impl Acquire {
                 modrun: gen::ModRun::default(),
             },
         }
+    }
+
+    /// The one read-out arbiter: every reader of the record or the glass claims here. The reference
+    /// outlives the borrow of `self`, because a CSV save, a screenshot, a screen wait and the
+    /// shadow loop keep their claim over many passes.
+    pub(crate) fn readout(&self) -> &'static ReadOut {
+        self.fw.readout
     }
 
     /// Write `setup` and start the acquisition if the image of this fw's register map is loaded

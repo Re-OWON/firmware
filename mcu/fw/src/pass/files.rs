@@ -76,7 +76,8 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     let clock = time.clock;
     // passes of a running screenshot / CSV file save = in the LOOP? exception set 'save' (the settings saver
     // is counted by its write/error counters below); read before the Drive holds the disk
-    let exempt = crate::task::list(acq.app.selfcal(), files, &usb.disk).exempt();
+    let exempt =
+        crate::task::list(acq.app.selfcal(), files, &usb.disk, acq.acquire.readout()).exempt();
     let mut drive = store.drive(&mut kick, &mut usb.disk);
     if files.ref_io.save_waiting() {
         let acq_setup = *acq.app.acq_setup();

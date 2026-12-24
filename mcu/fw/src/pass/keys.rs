@@ -325,7 +325,7 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
         log_act(acq, ui, files, ms, a);
     } else if a == ui::menu::Act::SaveReference {
         // 8.x-REF waits for the newest finished shadow run (`files_body`: RefIo::poll_save)
-        files.ref_io.request_save(acq.app.settings(), ms, crate::readout::get());
+        files.ref_io.request_save(acq.app.settings(), ms, acq.acquire.readout());
     } else if a == ui::menu::Act::FftExport {
         fft_export(acq, ui, usb, files, ms);
     } else if a == ui::menu::Act::SaveFile {
@@ -386,7 +386,7 @@ fn file_act(
     // a file save (its request pass draws a full sweep) = in the LOOP? exception set 'save'
     pending.loop_exempt = true;
     let image = shot_key || acq.app.settings().file_kind() == ui::menu::FileKind::Image;
-    if image && crate::readout::get().refusing(fpgamap::readout::Holder::Shot).is_some() {
+    if image && acq.acquire.readout().refusing(fpgamap::readout::Holder::Shot).is_some() {
         // a save already runs: it owns the read-back and the flash write
         ui.menu.set_note(a, "Busy");
         ui.redraw.request();
@@ -394,7 +394,7 @@ fn file_act(
         // Screenshot(target flash); the key cleared the previous note
         let state = FrameState {
             view: screen_view!(ui, acq, power, files),
-            progress: task_percent(acq.app.selfcal(), files, &usb.disk),
+            progress: task_percent(acq.app.selfcal(), files, &usb.disk, acq.acquire.readout()),
             shadow: &acq.shadow,
         };
         let mut glass = Glass {
@@ -418,7 +418,7 @@ fn file_act(
         let ch = acq.app.settings().get(ui::menu::Setting::FileSource) as usize & 1;
         let number = acq.app.settings().get(ui::menu::Setting::FileNumber);
         let probe = acq.app.settings().probe_tag(ch);
-        if crate::readout::get().refusing(fpgamap::readout::Holder::Csv)
+        if acq.acquire.readout().refusing(fpgamap::readout::Holder::Csv)
             == Some(fpgamap::readout::Holder::Screen)
         {
             // SCPI read-out: a CHn? query holds the read-out path (at most the take's Acq::ready_deadline_ms)
@@ -429,7 +429,7 @@ fn file_act(
             acq.shadow.abort(&mut hw.fpga);
             files.csv.request(
                 &mut hw.fpga,
-                crate::readout::get(),
+                acq.acquire.readout(),
                 &files::csv::Wanted {
                     number,
                     ch,

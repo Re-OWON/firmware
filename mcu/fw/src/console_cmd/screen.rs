@@ -41,7 +41,7 @@ pub(super) fn console_screen(
     // SHOT? / PIX? / XW read 0x60-0x65 as a `Shot` reader of the read-out arbiter: a
     // running flash screenshot save (it owns 0x60-0x65 over many passes and holds the upload) or any other holder the
     // table lets refuse `Shot` (a CSV save) answers the busy reply; a run holds the claim until this handler returns.
-    let _readback = match console::readback_claim(&cmd, crate::readout::get()) {
+    let _readback = match console::readback_claim(&cmd, acq.acquire.readout()) {
         Ok(claim) => claim,
         Err(busy) => return out.say(busy),
     };
@@ -69,7 +69,7 @@ pub(super) fn console_screen(
             let target = if let ScreenCmd::Screenshot(t) = a { Some(t) } else { None };
             let state = FrameState {
                 view: screen_view!(ui, acq, power, files),
-                progress: task_percent(acq.app.selfcal(), files, &usb.disk),
+                progress: task_percent(acq.app.selfcal(), files, &usb.disk, acq.acquire.readout()),
                 shadow: &acq.shadow,
             };
             let link = held_usb!(usb, hw);
@@ -419,8 +419,8 @@ pub(crate) fn screenshot(
         if flash.is_some() { console::ShotTarget::Flash } else { console::ShotTarget::Usb };
     if let Some(busy) = console::screenshot_busy(
         &Action::Screen(ScreenCmd::Screenshot(target)),
-        crate::readout::shot_held(),
-        crate::readout::get().refusing(fpgamap::readout::Holder::Shot).is_some(),
+        glass.ac.readout().is_held(fpgamap::readout::Holder::Shot),
+        glass.ac.readout().refusing(fpgamap::readout::Holder::Shot).is_some(),
     ) {
         return out.say(busy);
     }

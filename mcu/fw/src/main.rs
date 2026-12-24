@@ -119,7 +119,6 @@ mod msc_refused_tests;
 mod msc_tests;
 mod pass;
 mod power_key;
-mod readout;
 mod settings_io;
 #[cfg_attr(
     not(feature = "debug-cmds"),
@@ -448,7 +447,7 @@ pub(crate) fn boot<'a>(
     bufs: Buffers,
     pending: &'a mut Pending,
 ) -> State<'a> {
-    let Buffers { msc_block, usb: usb_bufs, frame, frame_back, shadow: shadow_mem } = bufs;
+    let Buffers { msc_block, usb: usb_bufs, frame, frame_back, readout, shadow: shadow_mem } = bufs;
     let clock = hw.clock;
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let files = init_files(&mut slots.files);
@@ -479,6 +478,7 @@ pub(crate) fn boot<'a>(
         init_decode(&mut slots.decode),
         &files.saver,
         &mut files.ref_io,
+        readout,
         shadow_mem,
         clock,
     );
@@ -545,7 +545,7 @@ pub(crate) fn main_pass(s: &mut State) {
     pass_measure(&mut hw.fpga, w.acq, w.ui, t.ms);
     lap!(Measure);
     // The FPGA events register once per pass (`pass/measure.rs`).
-    pass_events(&mut hw.fpga, w.ui, diag);
+    pass_events(&mut hw.fpga, w.acq.acquire.readout(), w.ui, diag);
     lap!(Events);
     // Trigger Center wait, Self-cal and autoset passes, storing a scanned capture phase, a pending
     // reboot

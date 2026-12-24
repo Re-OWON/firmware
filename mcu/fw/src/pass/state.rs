@@ -10,8 +10,9 @@ use crate::{
 };
 use console::Console;
 use core::mem::{MaybeUninit, size_of};
-use core::ptr::addr_of_mut;
+use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
+use fpgamap::readout::ReadOut;
 use fpgamap::shadow::StepTag;
 use fpgamap::take::DeferMode;
 use usb_device::prelude::UsbDevice;
@@ -469,6 +470,11 @@ static mut ARENA: [[i16; 2]; fpgamap::take::ARENA_POINTS] = [[0; 2]; fpgamap::ta
 // static: buffer >= 1 KB: the shadow run buffers (8.3 KB; uninit = .bss, written in place by `shadow::new`)
 static mut SHADOW_BUFS: MaybeUninit<fpgamap::shadow::ShadowBufs> = MaybeUninit::uninit();
 
+/// The read-out arbiter with the window codes of the screen read-out and the CSV save. Everything
+/// reaches it through `Acquire::readout` (main loop only).
+// static: buffer >= 1 KB: the window codes of the arbiter
+static mut READOUT: ReadOut = ReadOut::new();
+
 /// The USB buffers: the bus allocator (written by `boot::init_usb`), the mass-storage transport buffer, the USBTMC state
 /// (written in place by `boot::init_usb`) and the console transmit queue; the classes keep them for the life of the fw.
 pub(crate) struct UsbBufs {
@@ -487,6 +493,8 @@ pub(crate) struct Buffers {
     /// the overlay band (`UiState::frame`) and the second band (`Sweep::back`)
     pub(crate) frame: &'static mut ui::Frame,
     pub(crate) frame_back: &'static mut ui::Frame,
+    /// the read-out arbiter (`acquire::Acquire::new`, `shadow::new`)
+    pub(crate) readout: &'static ReadOut,
     /// the arena and the run buffers of the Shadow (`shadow::new`)
     pub(crate) shadow: shadow::Mem,
 }
@@ -511,6 +519,7 @@ pub(crate) fn take_owners() -> (&'static mut Owners, Buffers) {
             },
             frame: &mut *addr_of_mut!(FRAME),
             frame_back: &mut *addr_of_mut!(FRAME_BACK),
+            readout: &*addr_of!(READOUT),
             shadow: shadow::Mem {
                 arena: &mut *addr_of_mut!(ARENA),
                 bufs: &mut *addr_of_mut!(SHADOW_BUFS),
@@ -601,9 +610,12 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
     }
     /// A Console claim (it preempts the shadow loop's run, as RTAKE / RDUMP do; the record generation bump of
     /// the step would end that run anyway), then `Acquire::select_segment`.
+    #[inline(never)] // rare: kept out of the frame and the fast flash of App::apply_inner
     fn select_segment(&mut self, shown: &fpgamap::start::Setup, k: u8) -> bool {
         let (shadow, fpga) = (&mut *self.shadow, &mut *self.bus);
-        match crate::readout::get()
+        match self
+            .ac
+            .readout()
             .claim_preempting(fpgamap::readout::Holder::Console, |_| shadow.abort(&mut *fpga))
         {
             Ok(mut claim) => self.ac.engine.select_segment(fpga, shown, k, &mut claim),

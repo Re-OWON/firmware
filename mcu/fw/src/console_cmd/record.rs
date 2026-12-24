@@ -34,7 +34,7 @@ pub(super) fn console_claim(
     fpga: &mut crate::Fpga,
     acq: &mut AcqState,
 ) -> Result<fpgamap::readout::Claim<'static>, fpgamap::readout::Holder> {
-    crate::readout::get().claim_preempting(fpgamap::readout::Holder::Console, |_| {
+    acq.acquire.readout().claim_preempting(fpgamap::readout::Holder::Console, |_| {
         acq.shadow.abort(&mut *fpga);
         acq.shadow_loop.preempted();
     })

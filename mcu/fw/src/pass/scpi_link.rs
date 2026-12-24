@@ -33,7 +33,9 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
         gen_cal: acq.acquire.gen_cal(),
         // a running self-cal or SCAL GAIN owns the acquisition (its own setups), so no record read-out then either; no
         // acquisition or a csv save between its take and pops = no read-out.
-        screen_available: setup.is_some() && !crate::readout::csv_held() && !app.selfcal().active(),
+        screen_available: setup.is_some()
+            && !acq.acquire.readout().is_held(fpgamap::readout::Holder::Csv)
+            && !app.selfcal().active(),
         stopped,
         status: Status::of(
             stopped,
