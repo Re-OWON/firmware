@@ -89,8 +89,7 @@ impl Hardware for Mmio {
     }
 
     fn read_packet_ram(&self, address: usize) -> u16 {
-        // SAFETY: Word16x1: the half-word at local address a sits at CPU address PACKET_RAM + 2 * a (stock app packet
-        // RAM read routine 0x080434BC: ldrh with a 4-byte step).
+        // SAFETY: Word16x1: the half-word at local address a sits at CPU address PACKET_RAM + 2 * a.
         unsafe { ((Self::PACKET_RAM + 2 * address) as *const u16).read_volatile() }
     }
 
