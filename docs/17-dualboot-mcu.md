@@ -43,9 +43,14 @@ quiet for 3 s, the package is flashed and the unit restarts. The screen stays da
 - Bootloader pages damaged: SWD only.
 - Proven on the unit: install, start of the app, update from `REOWON.UPP`, and the restart by the watchdog behind our
   bootloader (the app hangs, the watchdog resets it 20 s later, `UP?` reads `reset fwdgt`: process/VLOG.md V6030).
-- Not tested anywhere: the rescue by the System key. Both emulators (`toolchain/flash/boot_own_emu.py`,
-  `boot_own_app_emu.py`) hold the System key released, so the key read (`rescue_key_held` in `boot/src/run.rs`, target
-  only) never runs with the key pressed. The emulator covers the rescue only for a unit without a valid app.
+- The rescue by the System key, emulator (`toolchain/flash/boot_own_emu.py`, cases 12-15 of 612, both builds, RESCUE-KEY-TEST):
+  with PC14 low the real boot ELF runs `rescue_key_held` (`boot/src/run.rs`). Build with `rescue`: a valid app with the key
+  held (no file; a good file with the flag set; a file with no flag) does not jump, no FMC operation happens, the flash stays
+  as it was, and the USB rescue attaches (PB1 low, `rescue.rs`). Build without `rescue`: the key is read and ignored; the boot
+  runs as with the key released (jump; with a good file and the flag set the update is installed). The selftest shows the cases
+  can fail (key level not delivered: the rescue case reports FAIL). Not proven: the USB drive itself (not emulated), and the key
+  on the unit: still open, the unit check with the System key held at power-on has not been done. `boot_own_app_emu.py` still
+  holds the key released.
 
 ### Save held at power-on
 
