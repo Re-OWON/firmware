@@ -1097,6 +1097,9 @@ mod tests_calib;
 mod tests_found;
 
 #[cfg(test)]
+mod tests_table;
+
+#[cfg(test)]
 mod tests_garbage;
 
 #[cfg(test)]
