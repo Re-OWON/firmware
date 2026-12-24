@@ -130,17 +130,17 @@ fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it
     assert_eq!(m.focus(), Focus::Cursor);
 }
 
-// The fw key route (`App::key_route`) on the command_tests unit (App, menu, engine, bus).
+// The fw key route (`App::key`) on the command_tests unit (App, menu, engine, bus).
 mod route {
     use crate::command_tests::Unit;
-    use crate::key_route::{KeyRoute, KeyStep, KeyUi, key_route};
+    use crate::key_route::{KeyRoute, KeyStep, KeyUi, route_of};
     use crate::scpi_tree::Mode;
     use ui::menu::{Act, Event, Key};
 
     /// DC V input, range 2, 1.234 V, auto (ui dmm_tests `DCV`): a chip frame, the DMM screen then takes keys.
     const DCV: [u8; 7] = [0x32, 0x04, 0xD2, 0x10, 0x01, 0x20, 0];
 
-    /// One key through `App::key_route` alone, with the About page open or not (fw menu_key's first stage).
+    /// One key through `App::key` alone, with the About page open or not (fw menu_key's first stage).
     fn step(u: &mut Unit, key: Key, about_open: bool) -> KeyStep {
         let mut k = KeyUi {
             menu: &mut u.menu,
@@ -150,7 +150,7 @@ mod route {
             redraw: &mut u.redraw,
             about_open,
         };
-        u.app.key_route(&mut u.engine, &mut k, key, 1000)
+        u.app.key(&mut u.engine, &mut k, key, 1000)
     }
 
     /// The unit on `mode` (Mode key presses from the scope screen).
@@ -271,7 +271,7 @@ mod route {
             [(true, Mode::Osc), (false, Mode::Dmm), (false, Mode::Gen), (false, Mode::Osc)];
         for (about, mode) in states {
             assert_eq!(
-                key_route(Key::Shot, about, mode, false),
+                route_of(Key::Shot, about, mode, false),
                 KeyRoute::Shot,
                 "about {about} {mode:?}"
             );
@@ -288,7 +288,7 @@ mod route {
                     _ => KeyRoute::Scope,
                 };
                 assert_eq!(
-                    key_route(key, about, mode, false),
+                    route_of(key, about, mode, false),
                     want,
                     "{key:?} about {about} {mode:?}"
                 );
@@ -301,14 +301,14 @@ mod route {
     #[test]
     fn overlay_open_takes_every_key_on_dmm_and_gen() {
         for key in Key::ALL.into_iter().filter(|k| !matches!(k, Key::Shot | Key::Mode)) {
-            assert_eq!(key_route(key, false, Mode::Dmm, true), KeyRoute::Overlay, "{key:?} DMM");
-            assert_eq!(key_route(key, false, Mode::Gen, true), KeyRoute::Overlay, "{key:?} GEN");
-            assert_eq!(key_route(key, false, Mode::Osc, true), KeyRoute::Scope, "{key:?} scope");
+            assert_eq!(route_of(key, false, Mode::Dmm, true), KeyRoute::Overlay, "{key:?} DMM");
+            assert_eq!(route_of(key, false, Mode::Gen, true), KeyRoute::Overlay, "{key:?} GEN");
+            assert_eq!(route_of(key, false, Mode::Osc, true), KeyRoute::Scope, "{key:?} scope");
         }
-        assert_eq!(key_route(Key::Mode, false, Mode::Gen, true), KeyRoute::Mode);
-        assert_eq!(key_route(Key::Shot, false, Mode::Dmm, true), KeyRoute::Shot);
+        assert_eq!(route_of(Key::Mode, false, Mode::Gen, true), KeyRoute::Mode);
+        assert_eq!(route_of(Key::Shot, false, Mode::Dmm, true), KeyRoute::Shot);
         assert_eq!(
-            key_route(Key::Save, false, Mode::Dmm, false),
+            route_of(Key::Save, false, Mode::Dmm, false),
             KeyRoute::Dmm,
             "DMM Save stays the data log"
         );

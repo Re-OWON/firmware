@@ -137,7 +137,7 @@ pub(crate) fn about_open(
     redraw.request();
 }
 
-/// About page: close it (any key but Shot, `app::key_route::key_route`; the key does nothing else).
+/// About page: close it (any key but Shot, `app::key_route::route_of`; the key does nothing else).
 // Cold (key path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
 #[inline(never)]
 pub(crate) fn about_close(about: &mut About, redraw: &mut ui::sweep::Redraw) {

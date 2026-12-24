@@ -1,5 +1,5 @@
 //! The key route: one menu key (a panel key or console `KEY <name>`) from the press up to the menu
-//! step, `App::key_route`. The fw then runs its hardware menu effects (disk, kick, battery, bus)
+//! step, `App::key`. The fw then runs its hardware menu effects (disk, kick, battery, bus)
 //! and, for a scope key, `App::key_after_menu`; the two stages keep that order. The GEN key and the
 //! note-line helpers of the route live here too (bus-free `ui::note` policy); they keep their own
 //! frames (`#[inline(never)]`, the stack-frame budget check).
@@ -10,7 +10,7 @@ use ui::gen_screen::{GenSettings, GenUi};
 use ui::menu::{Act, Event, Key, Menu};
 use ui::note::Note;
 
-/// Where `App::key_route` sends a key; the first matching row wins. The Shot key is the screenshot
+/// Where `App::key` sends a key; the first matching row wins. The Shot key is the screenshot
 /// (`Act::SaveImage`) on every screen: it neither closes the About page nor touches the DMM, GEN or menu state (no
 /// `Menu::key`: that would clear the menu note and disarm a confirm prompt).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,7 +30,7 @@ pub enum KeyRoute {
 
 /// The route of `key` with the About page open (`about`), on the `mode` screen and a menu open over the DMM / GEN
 /// screen (`overlay`: Save and System work in every mode).
-pub const fn key_route(key: Key, about: bool, mode: Mode, overlay: bool) -> KeyRoute {
+pub const fn route_of(key: Key, about: bool, mode: Mode, overlay: bool) -> KeyRoute {
     let gen_save = matches!((mode, key), (Mode::Gen, Key::Save));
     if matches!(key, Key::Shot) {
         KeyRoute::Shot
@@ -49,7 +49,7 @@ pub const fn key_route(key: Key, about: bool, mode: Mode, overlay: bool) -> KeyR
     }
 }
 
-/// What `App::key_route` left to the fw.
+/// What `App::key` left to the fw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyStep {
     /// The key is done: this event is the reply (Shot = `Do(SaveImage)`, Mode, the DMM / GEN screen keys).
@@ -76,13 +76,13 @@ pub struct KeyUi<'a> {
 
 impl App {
     /// One menu key up to the menu step (fw `pass::keys::menu_key` runs the rest): any key clears
-    /// the note line and the Trigger Center wait and still does its job. `key_route` (host-tested):
+    /// the note line and the Trigger Center wait and still does its job. `route_of` (host-tested):
     /// the Shot key saves the screen image on every screen; any other key closes an open About page
     /// and does nothing else; Mode cycles SCOPE -> DMM -> GEN -> SCOPE (HDS300 manual p22, p25);
     /// the DMM and GEN screens take the other keys. The generator output stays as set in every mode
     /// (manual p25: watch it on the scope input). Save (GEN only; DMM Save = the data log) and
     /// System open a menu over the DMM / GEN soft-key rows.
-    pub fn key_route<P: Ports>(
+    pub fn key<P: Ports>(
         &mut self,
         ports: &mut P,
         ui: &mut KeyUi<'_>,
@@ -91,7 +91,7 @@ impl App {
     ) -> KeyStep {
         note_key_clears(ui.note); // any key clears the note line and still does its job
         self.centre_clear(); // a chord below sets it again
-        let route = key_route(key, ui.about_open, self.mode, ui.menu.is_open());
+        let route = route_of(key, ui.about_open, self.mode, ui.menu.is_open());
         if matches!(route, KeyRoute::Shot | KeyRoute::Mode | KeyRoute::Dmm | KeyRoute::Gen) {
             // these routes never reach `key_after_menu`: a running autoset ends here, back to the user's Setup
             let _ = self.apply(Command::AutosetEndKey { changed: false }, ports);
@@ -191,13 +191,13 @@ pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
     }
 }
 
-/// Change the note slot and redraw its band.
+/// Change the note slot (the band redraws by ui::screen::dirty).
 #[inline(never)]
 pub fn note_show(note: &mut Note, f: impl FnOnce(&mut Note)) {
-    f(note); // the band's redraw: ui::screen::dirty
+    f(note); // the band redraws from the note state (ui::screen::dirty)
 }
 
-/// A key press: the note goes (the key still does its job); redraws the band only when a note was shown.
+/// A key press: the note goes (the key still does its job); the band redraws by ui::screen::dirty.
 pub fn note_key_clears(note: &mut Note) {
     note.clear();
 }

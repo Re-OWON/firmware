@@ -206,7 +206,7 @@ impl Unit {
         u
     }
 
-    /// One key as fw menu_key routes it (no About page open): `App::key_route`, then for a scope key `key_after_menu`.
+    /// One key as fw menu_key routes it (no About page open): `App::key`, then for a scope key `key_after_menu`.
     pub(crate) fn key(&mut self, key: Key) -> Event {
         self.key_did(key).0
     }
@@ -229,7 +229,7 @@ impl Unit {
             redraw: &mut u.redraw,
             about_open: false,
         };
-        match u.app.key_route(&mut u.engine, &mut k, key, ms) {
+        match u.app.key(&mut u.engine, &mut k, key, ms) {
             crate::key_route::KeyStep::Done(event) => (event, crate::command::KeyDid::Nothing),
             crate::key_route::KeyStep::AboutClose => {
                 (Event::Redraw, crate::command::KeyDid::Nothing)
