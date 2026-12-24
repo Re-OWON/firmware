@@ -43,6 +43,30 @@ impl Size {
     }
 }
 
+/// The strongest bin of a spectrum and its power code in dBFS (0 = 0 dBFS); no bin above the floor
+/// = bin 0 at `fft_mcu::FLOOR_CODE`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Peak {
+    pub bin: u16,
+    pub code: i16,
+}
+
+/// The peak of the last finished FFT run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RunPeak {
+    pub peak: Peak,
+    /// The run is one of the shown FFT view (its bins count in the view's N).
+    pub of_view: bool,
+}
+
+/// A spectrum peak as the label, the peak table and the CSV show it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PeakLevel {
+    pub milli_hz: u64,
+    /// Tenths of a dBFS.
+    pub tenth_db: i32,
+}
+
 /// Row gain for 20 dB/div at 25 rows/div (1 power code = 1/64 octave = 0.047 dB).
 pub const GAIN_20DB_DIV: u32 = 3853;
 /// Linear unit: gain for the full screen (199 rows x 16 = 3184).
@@ -57,7 +81,7 @@ pub const ZERO_DBFS_CODE: u16 = 1792;
 /// The default dB reference (the code at row 0): 0 dBFS (`ZERO_DBFS_CODE`) draws at the top row 99 at `GAIN_20DB_DIV`.
 const DB_REF: u16 = ZERO_DBFS_CODE - (99u32 << 16).div_ceil(GAIN_20DB_DIV) as u16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Window {
     Rect = 0,
     Hann = 1,

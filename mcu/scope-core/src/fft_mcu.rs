@@ -39,7 +39,7 @@
 //! crate builds with opt-level "s", and the attribute is only stable from rustc 1.101, the host
 //! tests also build on older stable).
 
-use crate::fft::{Size, Window};
+use crate::fft::{Peak, Size, Window};
 use crate::meas_stream::code;
 use crate::take::{ARENA_POINTS, ComputeStep, FftSize};
 
@@ -338,25 +338,25 @@ impl Run {
     }
 
     pub fn spectrum(&self) -> Spectrum {
-        let (peak_bin, peak_code) = self.peak();
-        Spectrum { cols: self.cols, peak_bin, peak_code }
+        let peak = self.peak();
+        Spectrum { cols: self.cols, peak_bin: peak.bin, peak_code: peak.code }
     }
 
     /// `Spectrum::peak_bin` and `peak_code` of `spectrum`, without its columns.
-    pub fn peak(&self) -> (u16, i16) {
+    pub fn peak(&self) -> Peak {
         match self.peak {
-            Some((bin, level)) => (bin, code_of(level)),
-            None => (0, FLOOR_CODE),
+            Some((bin, level)) => Peak { bin, code: code_of(level) },
+            None => Peak { bin: 0, code: FLOOR_CODE },
         }
     }
 
-    /// The peak (bin, power code in dBFS, 0 = 0 dBFS): Spectrum::peak_bin / peak_code without
+    /// The peak in dBFS: Spectrum::peak_bin / peak_code without
     /// `ZERO_DBFS_CODE`; (0, FLOOR_CODE) when every bin is empty. What the FFT label and `FFT?` show.
     #[inline(never)]
-    pub fn peak_dbfs(&self) -> (u16, i16) {
+    pub fn peak_dbfs(&self) -> Peak {
         match self.peak {
-            Some((bin, level)) => (bin, code_of(level - ZERO_DBFS_Q16)),
-            None => (0, FLOOR_CODE),
+            Some((bin, level)) => Peak { bin, code: code_of(level - ZERO_DBFS_Q16) },
+            None => Peak { bin: 0, code: FLOOR_CODE },
         }
     }
 

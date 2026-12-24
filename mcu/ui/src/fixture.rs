@@ -41,9 +41,14 @@ impl Default for Fixture {
     }
 }
 
+/// The peak (`bin`, dBFS `code`) of a finished run of the shown view.
+pub fn run_peak(bin: u16, code: i16) -> Option<fpgamap::fft::RunPeak> {
+    Some(fpgamap::fft::RunPeak { peak: fpgamap::fft::Peak { bin, code }, of_view: true })
+}
+
 impl Fixture {
     /// The `Screen` of `page` over this state with `menu` / `user`: running, triggered, counter 1 MHz, no FFT, REF, mask or
-    /// decode list, trigger means 0. Callers override single fields by struct update (`Screen { fft_cfg, ..fx.screen(..) }`).
+    /// decode list, trigger means 0. Callers override single fields by struct update (`Screen { fft, ..fx.screen(..) }`).
     pub fn screen<'a>(
         &'a self,
         page: Page,
@@ -76,10 +81,7 @@ impl Fixture {
             triggered: true,
             trig_means: [0, 0],
             ets: fpgamap::hold::EtsState::Off,
-            fft_cfg: None,
-            fft_peak: None,
-            fft_lanes: [None; 2],
-            fft_table: None,
+            fft: crate::screen::FftShown::default(),
             refs: refs::RefShown::default(),
             overlay,
             note: &self.note,

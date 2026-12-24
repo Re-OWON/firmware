@@ -4,9 +4,10 @@
 
 extern crate std;
 use crate::BandFrame;
+use crate::fixture::run_peak;
 use crate::menu::{Key, Setting};
 use crate::menu_harness::{Menu, every_menu_page};
-use crate::screen::{self, Overlay, Page, Screen};
+use crate::screen::{self, FftShown, Overlay, Page, Screen};
 use crate::{BAND_BYTES, BANDS, FRAME_BYTES, Frame, Image};
 use std::boxed::Box;
 use std::format;
@@ -161,16 +162,22 @@ fn scope_cases() -> Vec<Case> {
     }
     let mut c = Case::new("scope FFT");
     c.edit = |v| Screen {
-        fft_cfg: Some(fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() }),
-        fft_peak: Some(((1000u16, 100i16), true)),
+        fft: FftShown {
+            cfg: Some(fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() }),
+            peak: run_peak(1000, 100),
+            ..FftShown::default()
+        },
         ..v
     };
     out.push(c);
     let mut c = Case::new("scope FFT with cursors");
     c.menu.set(Setting::CursorType, 3);
     c.edit = |v| Screen {
-        fft_cfg: Some(fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() }),
-        fft_peak: Some(((1000u16, 100i16), true)),
+        fft: FftShown {
+            cfg: Some(fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() }),
+            peak: run_peak(1000, 100),
+            ..FftShown::default()
+        },
         ..v
     };
     out.push(c);

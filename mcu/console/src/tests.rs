@@ -1283,17 +1283,17 @@ fn loop_exempt_covers_every_readback_test_command() {
 
 #[test]
 fn fft_query_reply_prints_the_label_values() {
-    use fpgamap::fft::Fft;
+    use fpgamap::fft::{Fft, Peak};
     // 250 kSa/s (acq::Acq K4 tb 16 one channel), N 8192, zoom 2, peak bin 100 at -64 (one octave = -3.0 dB)
     let f = Fft { on: true, zoom: 2, size: fpgamap::fft::Size::K8, ..Fft::default() }; // the console-only 8K view
-    let l = ui::fft_label::FftLabel::new(&f, 250_000_000, 100, -64);
+    let l = ui::fft_label::FftLabel::new(&f, 250_000_000, Some(Peak { bin: 100, code: -64 }));
     let a = fft_query_reply(l.as_ref());
     assert_eq!(
         reply_text(a),
         b"FFT hz_per_div 2604.167 start_hz 0.000 stop_hz 31250.000 peak_hz 3051.758 peak_db -3.0\r\n"
     );
     assert_eq!(reply_text(fft_query_reply(None)), b"FFT off\r\n");
-    let none = ui::fft_label::FftLabel::new(&f, 250_000_000, 0, fpgamap::fft_mcu::FLOOR_CODE);
+    let none = ui::fft_label::FftLabel::new(&f, 250_000_000, None);
     assert!(reply_text(fft_query_reply(none.as_ref())).ends_with(b"peak_hz - peak_db -\r\n"));
 }
 

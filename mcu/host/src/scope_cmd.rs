@@ -242,11 +242,11 @@ fn draw_scope(
     s.cursor_focus = menu.focus(&state.user) == fpgamap::focus::Focus::Cursor;
     s.running = state.running;
     s.decode.idle = state.idle;
-    s.fft_cfg = state.fft;
+    s.fft.cfg = state.fft;
     s.refs = state.refs;
     s.mask = state.mask.then(|| state.mask_counts.unwrap_or((0, 0)));
-    s.fft_peak = state.fft_peak;
-    s.fft_lanes = state.fft_lanes;
+    s.fft.peak = state.fft_peak;
+    s.fft.lanes = state.fft_lanes;
     // the counter as the fw hands it to the screen (pass/screen.rs: only the trigger source's
     // measurement, only while an acquisition runs)
     let (counter_ch, counter_hz) = state.counter;

@@ -8,6 +8,7 @@
 //! `inline(always)`: positions fold to constants only then, else the reply costs flash.
 use super::raw;
 use crate::ReplyText;
+use fpgamap::fft::{Peak, RunPeak};
 use fpgamap::refwave::Info;
 use ui::refs::Missing;
 
@@ -269,6 +270,32 @@ impl<'a, A: Fields<'a>, B: Fields<'a>> Fields<'a> for (A, B) {
     }
     fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
         Ok((A::take(s)?, B::take(s)?))
+    }
+}
+
+/// A spectrum peak: the bin, then the dBFS code.
+impl<'a> Fields<'a> for Peak {
+    const WORDS: usize = <(u16, i16)>::WORDS;
+    const BITS: u32 = <(u16, i16)>::BITS;
+    #[inline(always)]
+    fn put(&self, p: &mut Put<'_, 'a>) {
+        (self.bin, self.code).put(p);
+    }
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        <(u16, i16)>::take(s).map(|(bin, code)| Peak { bin, code })
+    }
+}
+
+/// The last run's peak, then whether the run is of the shown view.
+impl<'a> Fields<'a> for RunPeak {
+    const WORDS: usize = <(Peak, bool)>::WORDS;
+    const BITS: u32 = <(Peak, bool)>::BITS;
+    #[inline(always)]
+    fn put(&self, p: &mut Put<'_, 'a>) {
+        (self.peak, self.of_view).put(p);
+    }
+    fn take<S: Source<'a>>(s: &mut S) -> Result<Self, BadWord> {
+        <(Peak, bool)>::take(s).map(|(peak, of_view)| RunPeak { peak, of_view })
     }
 }
 

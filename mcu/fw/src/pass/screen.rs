@@ -103,10 +103,13 @@ macro_rules! screen_view {
                 triggered: $acq.acquire.engine.triggered(),
                 trig_means: $acq.acquire.engine.trig_means(),
                 ets: $acq.shadow.ets_state(),
-                fft_cfg,
-                fft_peak: $acq.shadow.fft_peak(),
-                fft_lanes: $acq.shadow.fft_lane_peaks(),
-                fft_table: ui::screen::fft_table(shown, fft_cfg, $acq.shadow.fft_traces()),
+                fft: ui::screen::FftShown {
+                    cfg: fft_cfg,
+                    peak: $acq.shadow.fft_peak(),
+                    lanes: $acq.shadow.fft_lane_peaks(),
+                    table: ui::screen::fft_table(shown, fft_cfg, $acq.shadow.fft_traces()),
+                    table_width: core::cell::Cell::new(None),
+                },
                 refs: *$files.ref_io.shown(),
                 overlay: $crate::pass::image::pass_overlay(&$ui.about, &$ui.image, &$ui.menu),
                 note: &$ui.note,
@@ -212,8 +215,6 @@ pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<
         s.view.lamp.duty(s.view.screen.user),
     );
 }
-
-pub(crate) use ui::screen::fft_label; // the console FFT? reply shares the screen's label values
 
 /// The whole screen into `frame` (one band of the sweep).
 pub(crate) fn draw_screen(frame: &mut ui::Frame, v: &ScreenView<'_>, held: bool) {

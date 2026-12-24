@@ -6,15 +6,19 @@
 //! (the `M:` box itself keeps the time/div: the top bar has no free column, the trigger-position bar starts at col 105).
 //! Every number comes from the pure fns of fpgamap::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the sample
 //! rate, the FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the same values.
-use crate::draw::{Area, CELL_BASE, CELL_H, KEY_AREA, label_block, rect, text, text_width};
+use crate::draw::{
+    Area, CELL_BASE, CELL_H, KEY_AREA, label_block, rect, slot_text, text, text_width,
+};
 use crate::main_screen::RANGE_H;
 use crate::text::{Text24, Text32};
 
 /// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24 cut its "/div").
 type Line = Text32;
 use crate::{Code, Frame, palette};
+use core::cell::Cell;
 use core::fmt::Write;
-use fpgamap::fft::{self, Fft, Window};
+use core::hash::{Hash, Hasher};
+use fpgamap::fft::{self, Fft, Peak, PeakLevel, RunPeak, Window};
 use fpgamap::fft_mcu::FLOOR_CODE;
 use fpgamap::fft_peaks::{self, PeakTable};
 
@@ -53,12 +57,10 @@ pub enum Block {
 impl Block {
     /// The FFT label's block: three lines with both spectra of a CH1+CH2 view shown, else two.
     pub fn of_fft(l: &FftLabel) -> Block {
-        if l.table.is_some() {
-            Block::FftPeaks
-        } else if l.both {
-            Block::FftBoth
-        } else {
-            Block::Fft
+        match l.body {
+            Body::Peak(..) => Block::Fft,
+            Body::Both(_) => Block::FftBoth,
+            Body::Table(..) => Block::FftPeaks,
         }
     }
 
@@ -84,41 +86,85 @@ pub fn last_row(fft: Option<&FftLabel>, math: bool) -> Option<i32> {
     Block::shown(fft, math).map(Block::last_row)
 }
 
-/// What the labels show, derived once per frame from the FFT settings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The spectrum a label with one spectrum names in its title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Spectrum {
+    Ch1,
+    Ch2,
+    Math,
+}
+
+impl Spectrum {
+    /// The channel whose level offset (`FftLabel::dbv`) applies; Math has none.
+    const fn channel(self) -> usize {
+        match self {
+            Spectrum::Ch1 | Spectrum::Math => 0,
+            Spectrum::Ch2 => 1,
+        }
+    }
+}
+
+/// The lines below the title, with the spectrum they belong to. A peak None = no bin above the
+/// floor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Body {
+    /// One `Pk` line.
+    Peak(Spectrum, Option<PeakLevel>),
+    /// CH1+CH2 with both spectra shown: one `Pk` line per channel.
+    Both([Option<PeakLevel>; 2]),
+    /// The Peaks item is on: the top five peaks + THD of the shown spectrum.
+    Table(Spectrum, PeakTable),
+}
+
+/// What the labels show, derived from the FFT settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FftLabel {
-    pub ch2: bool,
-    /// The view shows the Math stream (the title names it; `ch2` is false).
-    pub math: bool,
     pub window: Window,
     /// Frequencies in mHz (fpgamap::fft).
     pub hz_per_div_milli: u64,
     pub start_milli: u64,
     pub stop_milli: u64,
-    /// Peak bin frequency in mHz and level in tenths of a dB; None = no bin above the floor.
-    pub peak: Option<(u64, i32)>,
-    /// CH1+CH2 with both spectra shown: `peak` is CH1's, `peak2` CH2's (one pair per shown spectrum, CH1 first).
-    pub both: bool,
-    pub peak2: Option<(u64, i32)>,
-    /// The Peaks item is on: the top five peaks + THD of the shown spectrum replace the `Pk` lines.
-    pub table: Option<PeakTable>,
-    /// The Unit is dBV (`set_dbv`): the shown levels are `peak` / `peak2` / the table rows (dBFS)
-    /// + `off`; the unit text reads dBV.
-    pub dbv: bool,
-    /// dBV - dBFS in tenths of a dB per channel (`level_offset_tenths`), added at display; 0 in dBFS.
-    pub off: [i32; 2],
+    pub body: Body,
+    /// The Unit is dBV (`set_dbv`): dBV - dBFS in tenths of a dB per channel
+    /// (`level_offset_tenths`), added to the levels of `body` at display. None = the levels show as
+    /// dBFS.
+    pub dbv: Option<[i32; 2]>,
 }
 
-/// The label's peak (bin, dBFS power code) of the last finished shadow FFT run (fw shadow::Shadow::fft_peak: the run's
-/// fft_mcu::Run::peak_dbfs and whether its `view` is Some). Only a run of the shown
-/// FFT view counts: a run without a view (a K16 take, another window / source / N) has bins of another N, which the
-/// label would scale with the view's N. The level is dBFS (0 = 0 dBFS), never the column code Spectrum::peak_code. No
-/// run / no view = (0, FLOOR_CODE): FftLabel::new gives no peak ("Pk -", `FFT?` `peak_hz - peak_db -`).
-pub fn shown_peak(run: Option<((u16, i16), bool)>) -> (u16, i16) {
-    match run {
-        Some((peak_dbfs, true)) => peak_dbfs,
-        _ => (0, FLOOR_CODE),
+/// The hasher of `FftLabel::key`: every step is a bijection of the state, so labels that differ in
+/// one field never collide.
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
     }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for part in bytes.chunks(4) {
+            let mut word = [0; 4];
+            word[..part.len()].copy_from_slice(part);
+            self.write_u64(u64::from(u32::from_le_bytes(word)));
+        }
+    }
+
+    // a 64 x 32 bit multiply; the rotate is a register swap
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0 ^ x).wrapping_mul(0x9E37_79B1).rotate_left(32);
+    }
+
+    // enum discriminants and array lengths
+    fn write_usize(&mut self, x: usize) {
+        self.write_u64(x as u64);
+    }
+}
+
+/// The label's peak of the last finished shadow FFT run (fpgamap::shadow::Shadow::fft_peak: the run's
+/// `Run::peak_dbfs` and whether its `view` is Some). Only a run of the shown FFT view counts: a run
+/// without a view (another window, source or N) has bins of another N, which the label would scale
+/// with the view's N. None = no such run ("Pk -", `FFT?` `peak_hz - peak_db -`).
+pub fn shown_peak(run: Option<RunPeak>) -> Option<Peak> {
+    run.and_then(|r| r.of_view.then_some(r.peak))
 }
 
 /// Full-scale sine (128 codes amplitude at 25 codes per div) in rms divs, in tenths of a dB: 20 log10(128 / 25 / sqrt 2) = 11.17 dB.
@@ -151,33 +197,33 @@ pub fn level_offset_tenths(range: u8, probe: u16) -> i32 {
         + 200 * (i32::from(probe >= 10) + i32::from(probe >= 100) + i32::from(probe >= 1000))
 }
 
-/// (frequency mHz, level tenths of a dB) of a peak (bin, dBFS code); None = no bin above the floor.
-fn lane_peak(f: &Fft, rate_milli_sps: u64, bin: u16, code: i16) -> Option<(u64, i32)> {
-    (code > FLOOR_CODE)
-        .then(|| (fft::bin_milli_hz(bin, rate_milli_sps, f.points()), fft::code_db_tenths(code)))
+/// `peak` as the label shows it; None = no bin above the floor.
+fn peak_level(f: &Fft, rate_milli_sps: u64, peak: Peak) -> Option<PeakLevel> {
+    (peak.code > FLOOR_CODE).then(|| PeakLevel {
+        milli_hz: fft::bin_milli_hz(peak.bin, rate_milli_sps, f.points()),
+        tenth_db: fft::code_db_tenths(peak.code),
+    })
 }
 
 impl FftLabel {
-    /// None with the FFT off. `rate_milli_sps` = acq::Acq::rate_milli_sps, `peak_bin` / `peak_code` = shown_peak (dBFS).
-    pub fn new(f: &Fft, rate_milli_sps: u64, peak_bin: u16, peak_code: i16) -> Option<FftLabel> {
+    /// None with the FFT off. `rate_milli_sps` = acq::Acq::rate_milli_sps, `peak` = shown_peak.
+    pub fn new(f: &Fft, rate_milli_sps: u64, peak: Option<Peak>) -> Option<FftLabel> {
         if !f.on {
             return None;
         }
         let (start_milli, stop_milli) = fft::range_milli_hz(f, rate_milli_sps);
-        let peak = lane_peak(f, rate_milli_sps, peak_bin, peak_code);
+        let spectrum = match f.source {
+            fft::Source::Ch1 | fft::Source::Both { .. } => Spectrum::Ch1,
+            fft::Source::Ch2 => Spectrum::Ch2,
+            fft::Source::Math => Spectrum::Math,
+        };
         Some(FftLabel {
-            ch2: matches!(f.source, fft::Source::Ch2),
-            math: f.source.is_math(),
             window: f.window,
             hz_per_div_milli: fft::hz_per_div_milli(f, rate_milli_sps),
             start_milli,
             stop_milli,
-            peak,
-            both: false,
-            peak2: None,
-            table: None,
-            dbv: false,
-            off: [0; 2],
+            body: Body::Peak(spectrum, peak.and_then(|p| peak_level(f, rate_milli_sps, p))),
+            dbv: None,
         })
     }
 
@@ -189,26 +235,26 @@ impl FftLabel {
         f: &Fft,
         rate_milli_sps: u64,
         ch_on: [bool; 2],
-        lanes: [Option<(u16, i16)>; 2],
+        lanes: [Option<Peak>; 2],
     ) {
         if !f.source.is_both() {
             return;
         }
         let shown = [0, 1].map(|i| if ch_on[i] { lanes[i] } else { None });
-        let conv = |l: Option<(u16, i16)>| l.and_then(|(b, c)| lane_peak(f, rate_milli_sps, b, c));
-        self.both = shown[0].is_some() && shown[1].is_some();
-        self.ch2 = shown[0].is_none() && shown[1].is_some();
-        self.peak = if shown[0].is_some() { conv(shown[0]) } else { conv(shown[1]) };
-        self.peak2 = if self.both { conv(shown[1]) } else { None };
+        let level = |p: Option<Peak>| p.and_then(|p| peak_level(f, rate_milli_sps, p));
+        self.body = match shown {
+            [Some(_), Some(_)] => Body::Both(shown.map(level)),
+            [None, Some(_)] => Body::Peak(Spectrum::Ch2, level(shown[1])),
+            [_, None] => Body::Peak(Spectrum::Ch1, level(shown[0])),
+        };
     }
 
     /// A dBV view's label: the shown levels (peaks, table rows; added at display) are dBFS +
     /// `off` of their channel (`off` = `level_offset_tenths` per channel); the Math source (no
-    /// volt scale) unchanged. The caller checks `Fft::dbv`; call after `set_lanes`.
+    /// volt scale) unchanged. The caller checks `Fft::unit`.
     pub fn set_dbv(&mut self, off: [i32; 2]) {
-        if !self.math {
-            self.dbv = true;
-            self.off = off;
+        if !matches!(self.body, Body::Peak(Spectrum::Math, _) | Body::Table(Spectrum::Math, _)) {
+            self.dbv = Some(off);
         }
     }
 
@@ -220,38 +266,27 @@ impl FftLabel {
     /// The peak table `table` of lane `lane` (`table_lane`): `Block::FftPeaks`; the title names
     /// that channel.
     #[inline(never)] // cold block (memory.x), with the table drawing
-    pub fn set_table(&mut self, f: &Fft, lane: usize, table: PeakTable) {
-        if f.source.is_both() {
-            self.both = false;
-            self.ch2 = lane == 1;
-        }
-        self.peak2 = None;
-        self.table = Some(table);
+    pub fn set_table(&mut self, lane: usize, table: PeakTable) {
+        let spectrum = match self.body {
+            Body::Peak(Spectrum::Math, _) => Spectrum::Math,
+            _ if lane == 1 => Spectrum::Ch2,
+            Body::Peak(s, _) | Body::Table(s, _) => s,
+            Body::Both(_) => Spectrum::Ch1,
+        };
+        self.body = Body::Table(spectrum, table);
     }
 
-    /// A change key of everything the label shows (the screen's `Drawn` keeps this instead of the 112 B label): equal labels
-    /// give equal keys, different ones differ except for a 2^-64 hash collision.
+    /// A change key of everything the label shows (the screen's `Drawn` keeps this instead of the
+    /// label): equal labels give equal keys, different ones differ except for a 2^-64 hash collision.
     pub fn key(&self) -> u64 {
-        // the table's key seeds the hash: a label with a table differs from one without (the table key is never 0 but for a collision)
-        let mut h = self.table.map_or(0, |t| t.key());
-        let mut mix = |x: u64| h = (h ^ x).wrapping_mul(0x9E37_79B1).rotate_left(32); // 64x32 multiply, the rotate is a register swap
-        // None = 0; Some sets bit 63 (the mHz bin frequency stays below 2^40, the level's low 24 bits sit above it)
-        let pk =
-            |p: Option<(u64, i32)>| p.map_or(0, |(f, d)| (f ^ u64::from(d as u32) << 40) | 1 << 63);
-        // both channels' offsets: a CH1+CH2 view shows CH2's level (`peak2`) at `off[1]` next to CH1's at `off[0]`
-        let off = u32::from(self.off[0] as u16) | u32::from(self.off[1] as u16) << 16;
-        let flags = u32::from(self.ch2)
-            | u32::from(self.math) << 1
-            | u32::from(self.both) << 2
-            | (self.window as u32) << 3
-            | u32::from(self.dbv) << 6;
-        mix(u64::from(flags) << 32 | u64::from(off));
-        mix(self.hz_per_div_milli);
-        mix(self.start_milli);
-        mix(self.stop_milli);
-        mix(pk(self.peak));
-        mix(pk(self.peak2));
-        h
+        let mut h = KeyHasher(0);
+        self.hash(&mut h);
+        h.finish()
+    }
+
+    /// The level offset of channel `c` in tenths of a dB.
+    fn off(&self, c: usize) -> i32 {
+        self.dbv.map_or(0, |off| off[c])
     }
 
     /// "FFT CH1 Hann 2.50kHz/div"
@@ -262,14 +297,13 @@ impl FftLabel {
             Window::FlatTop => "Flat",
         };
         // Plain writes, no write!: core::fmt::write sits in slow flash.
-        w.write_str(if self.both {
-            "FFT CH1+2 "
-        } else if self.math {
-            "FFT Math "
-        } else if self.ch2 {
-            "FFT CH2 "
-        } else {
-            "FFT CH1 "
+        w.write_str(match self.body {
+            Body::Both(_) => "FFT CH1+2 ",
+            Body::Peak(s, _) | Body::Table(s, _) => match s {
+                Spectrum::Ch1 => "FFT CH1 ",
+                Spectrum::Ch2 => "FFT CH2 ",
+                Spectrum::Math => "FFT Math ",
+            },
         })?;
         w.write_str(win)?;
         w.write_char(' ')?;
@@ -280,7 +314,11 @@ impl FftLabel {
     /// The number of lines below the title: the `Pk` line(s), or the five peak rows and the THD
     /// line of the table.
     pub fn body_len(&self) -> usize {
-        if self.table.is_some() { fft_peaks::ROWS + 1 } else { 1 + usize::from(self.both) }
+        match self.body {
+            Body::Peak(..) => 1,
+            Body::Both(_) => 2,
+            Body::Table(..) => fft_peaks::ROWS + 1,
+        }
     }
 
     /// Line `i` (< `body_len`) below the title. "Pk 1.000kHz -6.0dB" ("Pk -" with no peak;
@@ -288,20 +326,18 @@ impl FftLabel {
     /// such peak), then "THD 0.35%" ("THD -" = no harmonic in the span or none above the
     /// threshold).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
-        let off = self.off[usize::from(self.ch2)];
-        let Some(t) = self.table.as_ref() else {
-            return if i == 0 {
-                pk_line(w, if self.both { "Pk1 " } else { "Pk " }, self.peak, off, self.dbv)
-            } else {
-                pk_line(w, "Pk2 ", self.peak2, self.off[1], self.dbv)
-            };
+        let (tag, peak, channel) = match &self.body {
+            Body::Peak(s, p) => ("Pk ", *p, s.channel()),
+            Body::Both([p, _]) if i == 0 => ("Pk1 ", *p, 0),
+            Body::Both([_, p]) => ("Pk2 ", *p, 1),
+            Body::Table(_, t) if i == fft_peaks::ROWS => return thd_text(w, t.thd_centi()),
+            Body::Table(s, t) => {
+                w.write_char((b'1' + i as u8) as char)?;
+                w.write_char(' ')?;
+                ("", t.row(i, self.start_milli, self.stop_milli), s.channel())
+            }
         };
-        if i == fft_peaks::ROWS {
-            return thd_text(w, t.thd_centi());
-        }
-        w.write_char((b'1' + i as u8) as char)?;
-        w.write_char(' ')?;
-        pk_line(w, "", t.row(i, self.start_milli, self.stop_milli), off, self.dbv)
+        pk_line(w, tag, peak, self.off(channel), self.dbv.is_some())
     }
 
     /// "0-125kHz" / "31.2kHz-62.5kHz": the shown start-stop span.
@@ -324,11 +360,17 @@ impl FftLabel {
         milli(w, self.start_milli)?;
         w.write_str(" stop_hz ")?;
         milli(w, self.stop_milli)?;
-        peak_fields(w, "peak", self.peak, self.off[usize::from(self.ch2)])?;
-        if self.both {
-            peak_fields(w, "peak2", self.peak2, self.off[1])?;
+        match &self.body {
+            Body::Peak(s, p) => peak_fields(w, "peak", *p, self.off(s.channel())),
+            Body::Both([p, p2]) => {
+                peak_fields(w, "peak", *p, self.off(0))?;
+                peak_fields(w, "peak2", *p2, self.off(1))
+            }
+            Body::Table(s, t) => {
+                let strongest = t.row(0, self.start_milli, self.stop_milli);
+                peak_fields(w, "peak", strongest, self.off(s.channel()))
+            }
         }
-        Ok(())
     }
 }
 
@@ -336,21 +378,21 @@ impl FftLabel {
 fn peak_fields<W: Write>(
     w: &mut W,
     tag: &str,
-    peak: Option<(u64, i32)>,
+    peak: Option<PeakLevel>,
     off: i32,
 ) -> core::fmt::Result {
     w.write_str(" ")?;
     w.write_str(tag)?;
     w.write_str("_hz ")?;
     match peak {
-        Some((hz, _)) => milli(w, hz)?,
+        Some(p) => milli(w, p.milli_hz)?,
         None => w.write_str("-")?,
     }
     w.write_str(" ")?;
     w.write_str(tag)?;
     w.write_str("_db ")?;
     match peak {
-        Some((_, db)) => tenths(w, db + off),
+        Some(p) => tenths(w, p.tenth_db + off),
         None => w.write_str("-"),
     }
 }
@@ -371,15 +413,15 @@ fn thd_text<W: Write>(w: &mut W, centi: Option<u32>) -> core::fmt::Result {
 fn pk_line<W: Write>(
     w: &mut W,
     tag: &str,
-    peak: Option<(u64, i32)>,
+    peak: Option<PeakLevel>,
     off: i32,
     dbv: bool,
 ) -> core::fmt::Result {
     w.write_str(tag)?;
-    let Some((hz, db)) = peak else { return w.write_char('-') };
-    freq(w, hz, 4)?;
+    let Some(p) = peak else { return w.write_char('-') };
+    freq(w, p.milli_hz, 4)?;
     w.write_char(' ')?;
-    tenths(w, db + off)?;
+    tenths(w, p.tenth_db + off)?;
     w.write_str(if dbv { "dBV" } else { "dB" })
 }
 
@@ -429,14 +471,15 @@ pub const MATH_INK: Code = palette::ORANGE;
 
 /// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with the FFT off.
 /// `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP, or below the cursor readout box).
-pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
+/// `table_width` keeps the width of the peak table over the bands of one frame (`draw_table`).
+pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32, table_width: &Cell<Option<i32>>) {
     let Some(l) = l else { return };
     // Each block formats its texts only when the band holds one of its rows (the lines under ROW_TOP..=ROW_BOTTOM,
     // the range box under the `M:` box)
     let bottom = Block::of_fft(l).last_row();
     if f.rows_hit(ROW_TOP, bottom) {
-        if l.table.is_some() {
-            draw_table(f, l, bottom);
+        if let Body::Table(..) = l.body {
+            draw_table(f, l, bottom, table_width);
         } else {
             let (mut title, mut a, mut b) = (Line::new(), Text24::new(), Text24::new());
             let _ = l.line1(&mut title);
@@ -469,20 +512,28 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32) {
     }
 }
 
-/// The table block: the title, one row per peak, the THD line; right-aligned in one panel (`Block::FftPeaks`).
+/// The table block: the title, one row per peak, the THD line; right-aligned in one panel
+/// (`Block::FftPeaks`). The widest line sets the panel's width: the first band of a frame measures
+/// them all into `width` (None = not yet), every band formats only the lines it shows.
 #[inline(never)] // cold block (memory.x): only with the Peaks item On
-fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32) {
-    let mut title = Line::new();
-    let _ = l.line1(&mut title);
-    let mut body =
-        [Text24::new(), Text24::new(), Text24::new(), Text24::new(), Text24::new(), Text24::new()];
-    for (i, t) in body.iter_mut().enumerate() {
-        let _ = l.body_line(i, t);
+fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32, width: &Cell<Option<i32>>) {
+    let lines = 1 + l.body_len();
+    let line = |i: usize| {
+        let mut t = Line::new();
+        let _ = if i == 0 { l.line1(&mut t) } else { l.body_line(i - 1, &mut t) };
+        t
+    };
+    let w = width
+        .get()
+        .unwrap_or_else(|| (0..lines).map(|i| text_width(line(i).as_str())).fold(0, i32::max));
+    width.set(Some(w));
+    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
+    for i in 0..lines {
+        let top = ROW_TOP + CELL_H * i as i32;
+        if f.rows_hit(top, top + CELL_H - 1) {
+            slot_text(f, ("", line(i).as_str()), RIGHT - w, RIGHT, base(i as i32), Code::WHITE);
+        }
     }
-    let [a, b, c, d, e, g] = &body;
-    let lines =
-        [title.as_str(), a.as_str(), b.as_str(), c.as_str(), d.as_str(), e.as_str(), g.as_str()];
-    label_block(f, RIGHT, (ROW_TOP, bottom), base(0), (&[], &lines), Code::WHITE);
 }
 
 #[cfg(test)]
@@ -494,6 +545,10 @@ mod tests {
     use fpgamap::acq::{Acq, Depth};
     use std::string::String;
 
+    fn pk(bin: u16, code: i16) -> Option<Peak> {
+        Some(Peak { bin, code })
+    }
+
     /// The builder forms of the in-place setters, for the tests.
     impl FftLabel {
         fn with_lanes(
@@ -501,7 +556,7 @@ mod tests {
             f: &Fft,
             rate: u64,
             ch_on: [bool; 2],
-            lanes: [Option<(u16, i16)>; 2],
+            lanes: [Option<Peak>; 2],
         ) -> FftLabel {
             self.set_lanes(f, rate, ch_on, lanes);
             self
@@ -514,10 +569,14 @@ mod tests {
             self
         }
 
-        fn with_table(mut self, f: &Fft, lane: usize, table: PeakTable) -> FftLabel {
-            self.set_table(f, lane, table);
+        fn with_table(mut self, lane: usize, table: PeakTable) -> FftLabel {
+            self.set_table(lane, table);
             self
         }
+    }
+
+    fn run(peak: Peak, of_view: bool) -> Option<RunPeak> {
+        Some(RunPeak { peak, of_view })
     }
 
     fn lab(tb: u8, depth: Depth, zoom: u8, peak_bin: u16, peak_code: i16) -> FftLabel {
@@ -532,7 +591,7 @@ mod tests {
         }
         .rate_milli_sps();
         let f = Fft { on: true, zoom, size: fft::Size::K8, ..Fft::default() };
-        FftLabel::new(&f, rate, peak_bin, peak_code).unwrap()
+        FftLabel::new(&f, rate, pk(peak_bin, peak_code)).unwrap()
     }
 
     /// A CH1+CH2 label has one peak per shown spectrum (CH1 first), `FFT?` prints both pairs; one channel off or a
@@ -550,8 +609,8 @@ mod tests {
         }
         .rate_milli_sps();
         let f = Fft { on: true, source: fft::Source::Both { next_ch2: false }, ..Fft::default() };
-        let base = FftLabel::new(&f, rate, 0, FLOOR_CODE).unwrap();
-        let l = base.with_lanes(&f, rate, [true, true], [Some((100, -64)), Some((200, -128))]);
+        let base = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap();
+        let l = base.with_lanes(&f, rate, [true, true], [pk(100, -64), pk(200, -128)]);
         let (mut a, mut b, mut c, mut q) =
             (String::new(), String::new(), String::new(), String::new());
         l.line1(&mut a).unwrap();
@@ -560,23 +619,25 @@ mod tests {
         l.query(&mut q).unwrap();
         assert!(a.starts_with("FFT CH1+2 "), "{a}");
         assert!(b.starts_with("Pk1 ") && c.starts_with("Pk2 "), "{b} / {c}");
-        assert!(l.peak.unwrap().0 < l.peak2.unwrap().0);
+        let Body::Both([Some(ch1), Some(ch2)]) = l.body else { panic!("{l:?}") };
+        assert!(ch1.milli_hz < ch2.milli_hz);
         assert!(
             q.contains(" peak_hz ") && q.contains(" peak2_hz ") && !q.contains("peak_hz -"),
             "{q}"
         );
         // CH1 off: CH2's pair is the first and only one; a trace without a run: its channel is not shown
-        for (on, lanes) in [
-            ([false, true], [Some((100, -64)), Some((200, -128))]),
-            ([true, true], [None, Some((200, -128))]),
-        ] {
+        for (on, lanes) in
+            [([false, true], [pk(100, -64), pk(200, -128)]), ([true, true], [None, pk(200, -128)])]
+        {
             let l = base.with_lanes(&f, rate, on, lanes);
             let mut q = String::new();
             l.query(&mut q).unwrap();
             assert!(
-                l.ch2
-                    && !l.both
-                    && l.peak == lane_peak(&f, rate, 200, -128)
+                l.body
+                    == Body::Peak(
+                        Spectrum::Ch2,
+                        peak_level(&f, rate, Peak { bin: 200, code: -128 })
+                    )
                     && !q.contains("peak2"),
                 "{q}"
             );
@@ -601,20 +662,20 @@ mod tests {
         cols[100] = 2192;
         cols[200] = 1792;
         let mut t = Trace::new();
-        t.update(&cols, fpgamap::fft::Mode::Normal, 0, (0, fpgamap::fft_mcu::FLOOR_CODE));
+        t.update(&cols, fpgamap::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
         let traces = [Trace::new(), t];
-        let base = FftLabel::new(&f, rate, 0, FLOOR_CODE).unwrap().with_lanes(
+        let base = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap().with_lanes(
             &f,
             rate,
             [true, true],
             [None, None],
         );
-        assert!(base.table.is_none());
+        assert!(!matches!(base.body, Body::Table(..)));
         // CH1 has no run: the table is CH2's and the title says CH2
         let lane = FftLabel::table_lane(&f, [true, true], &traces);
         assert_eq!(lane, 1);
-        let l = base.with_table(&f, lane, fft_peaks::build(&traces[lane], &f, rate));
-        assert!(l.ch2 && !l.both && l.table.is_some());
+        let l = base.with_table(lane, fft_peaks::build(&traces[lane], &f, rate));
+        assert!(matches!(l.body, Body::Table(Spectrum::Ch2, _)));
         let mut s = [String::new(), String::new(), String::new(), String::new()];
         l.line1(&mut s[0]).unwrap();
         l.body_line(0, &mut s[1]).unwrap();
@@ -631,9 +692,9 @@ mod tests {
         assert_eq!(Block::FftPeaks.last_row(), ROW_TOP + 7 * 12 - 1);
         // drawn: the panel covers the block rows, the pixel above the block is untouched
         let mut img = std::boxed::Box::new(crate::Image::new());
-        img.render(&mut Frame::new(), |f| draw(f, Some(&l), 20));
+        img.render(&mut Frame::new(), |f| draw(f, Some(&l), 20, &Cell::new(None)));
         let mut bare = std::boxed::Box::new(crate::Image::new());
-        bare.render(&mut Frame::new(), |f| draw(f, None, 20));
+        bare.render(&mut Frame::new(), |f| draw(f, None, 20, &Cell::new(None)));
         let ink = |y: i32| (160..320).any(|x| img.get(x, y as usize) != bare.get(x, y as usize));
         assert!(
             ink(ROW_TOP) && ink(Block::FftPeaks.last_row()) && !ink(Block::FftPeaks.last_row() + 1)
@@ -657,7 +718,7 @@ mod tests {
         cols[100] = 2192;
         cols[200] = 1792;
         let mut t = Trace::new();
-        t.update(&cols, fpgamap::fft::Mode::Normal, 0, (0, fpgamap::fft_mcu::FLOOR_CODE));
+        t.update(&cols, fpgamap::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
         let traces = [t.clone(), t];
         let mut longest = 0;
         let mut n = 0;
@@ -691,23 +752,18 @@ mod tests {
                                 size: fft::Size::K8,
                                 ..Fft::default()
                             };
-                            let top = (crate::fft_label::FftLabel::new(&f, rate, 1, 1500)
+                            let top = (crate::fft_label::FftLabel::new(&f, rate, pk(1, 1500))
                                 .unwrap()
-                                .with_lanes(
-                                    &f,
-                                    rate,
-                                    [true, true],
-                                    [Some((1, 1500)), Some((2, 900))],
-                                ))
+                                .with_lanes(&f, rate, [true, true], [pk(1, 1500), pk(2, 900)]))
                             .with_dbv(&f, [-1000, 1000]);
                             for l in
-                                [top, top.with_table(&f, 0, fft_peaks::build(&traces[0], &f, rate))]
+                                [top, top.with_table(0, fft_peaks::build(&traces[0], &f, rate))]
                             {
                                 let mut lines: [Line; 10] = [Line::new(); 10];
                                 l.line1(&mut lines[0]).unwrap_or_else(|_| {
                                     panic!("line1 {source:?} {window:?} tb {tb}")
                                 });
-                                if l.table.is_none() {
+                                if !matches!(l.body, Body::Table(..)) {
                                     for i in 0..l.body_len() {
                                         l.body_line(i, &mut lines[1 + i]).unwrap_or_else(|_| {
                                             panic!("body {i} {source:?} tb {tb}")
@@ -716,7 +772,7 @@ mod tests {
                                 }
                                 l.range(&mut lines[3])
                                     .unwrap_or_else(|_| panic!("range {source:?} tb {tb}"));
-                                if l.table.is_some() {
+                                if matches!(l.body, Body::Table(..)) {
                                     for k in 0..l.body_len() {
                                         l.body_line(k, &mut lines[4 + k]).unwrap_or_else(|_| {
                                             panic!("row {k} {source:?} tb {tb}")
@@ -752,7 +808,7 @@ mod tests {
     #[test]
     fn math_view_title_names_math() {
         let f = Fft { on: true, source: fft::Source::Math, ..Fft::default() };
-        let l = FftLabel::new(&f, 1_000_000, 0, FLOOR_CODE).unwrap();
+        let l = FftLabel::new(&f, 1_000_000, pk(0, FLOOR_CODE)).unwrap();
         let mut a = String::new();
         l.line1(&mut a).unwrap();
         assert!(a.starts_with("FFT Math "), "{a}");
@@ -789,11 +845,12 @@ mod tests {
                     }
                 }
                 let sp = r.spectrum();
-                assert_eq!((sp.peak_bin, r.peak_dbfs().0), (1000, 1000), "{size:?} {win:?}");
-                let (bin, code) = shown_peak(Some((r.peak_dbfs(), true)));
+                assert_eq!((sp.peak_bin, r.peak_dbfs().bin), (1000, 1000), "{size:?} {win:?}");
+                let peak = shown_peak(run(r.peak_dbfs(), true));
                 let f = Fft { on: true, window: win, size: view_size, ..Fft::default() };
-                let l = FftLabel::new(&f, 250_000_000_000, bin, code).unwrap();
-                let (hz_milli, db_tenths) = l.peak.expect("peak");
+                let l = FftLabel::new(&f, 250_000_000_000, peak).unwrap();
+                let Body::Peak(_, Some(level)) = l.body else { panic!("{l:?}") };
+                let (hz_milli, db_tenths) = (level.milli_hz, level.tenth_db);
                 // peak Hz = bin x fs / N (the label's N is the view's: 16384 at K16)
                 assert_eq!(
                     hz_milli,
@@ -802,8 +859,9 @@ mod tests {
                 );
                 assert!(
                     db_tenths.abs() <= 2,
-                    "{size:?} {win:?} peak {} dB (code {code}, FPGA-unit code {})",
+                    "{size:?} {win:?} peak {} dB (code {}, FPGA-unit code {})",
                     f64::from(db_tenths) / 10.0,
+                    peak.unwrap().code,
                     sp.peak_code
                 );
             }
@@ -840,7 +898,7 @@ mod tests {
                     r.compute(read, step, &mut arena);
                 }
             }
-            let (bin, code) = shown_peak(Some((r.peak_dbfs(), true)));
+            let peak = shown_peak(run(r.peak_dbfs(), true));
             let f = Fft {
                 on: true,
                 window: Window::FlatTop,
@@ -849,11 +907,13 @@ mod tests {
                 ..Fft::default()
             };
             let off = |probe| [0, 1].map(|_| level_offset_tenths(range, probe));
-            let l = FftLabel::new(&f, 250_000_000_000, bin, code).unwrap();
-            let dbfs = l.peak.unwrap().1;
+            let l = FftLabel::new(&f, 250_000_000_000, peak).unwrap();
+            let Body::Peak(_, Some(level)) = l.body else { panic!("{l:?}") };
+            let dbfs = level.tenth_db;
             for (probe, shift) in [(1u16, 0), (10, 200)] {
                 let d = l.with_dbv(&f, off(probe));
-                let db = d.peak.unwrap().1 + d.off[0];
+                assert_eq!(d.body, l.body);
+                let db = dbfs + d.dbv.unwrap()[0];
                 assert_eq!(db - dbfs, level_offset_tenths(range, probe));
                 assert!(
                     (db - shift + 90).abs() <= 5,
@@ -893,13 +953,12 @@ mod tests {
     /// `peak_hz - peak_db -`; with the view the peak is the run's dBFS peak.
     #[test]
     fn shown_peak_needs_the_view() {
-        let peak_dbfs = (1000u16, -3i16);
-        assert_eq!(shown_peak(Some((peak_dbfs, true))), (1000, -3));
-        for run in [Some((peak_dbfs, false)), None] {
-            let (bin, code) = shown_peak(run);
+        let peak = Peak { bin: 1000, code: -3 };
+        assert_eq!(shown_peak(run(peak, true)), Some(peak));
+        for run in [run(peak, false), None] {
             let f = Fft { on: true, ..Fft::default() };
-            let l = FftLabel::new(&f, 250_000_000_000, bin, code).unwrap();
-            assert_eq!(l.peak, None);
+            let l = FftLabel::new(&f, 250_000_000_000, shown_peak(run)).unwrap();
+            assert_eq!(l.body, Body::Peak(Spectrum::Ch1, None));
             assert_eq!(s(|t| l.body_line(0, t)), "Pk -");
             let mut q = String::new();
             l.query(&mut q).unwrap();
@@ -934,19 +993,21 @@ mod tests {
     fn key_follows_what_the_label_shows() {
         let rate = 250_000_000;
         let f = Fft { on: true, ..Fft::default() };
-        let a = FftLabel::new(&f, rate, 100, -64).unwrap();
-        assert_eq!(a.key(), FftLabel::new(&f, rate, 100, -64).unwrap().key());
-        assert_ne!(a.key(), FftLabel::new(&f, rate, 101, -64).unwrap().key()); // peak bin
-        assert_ne!(a.key(), FftLabel::new(&f, rate, 100, -65).unwrap().key()); // peak level
+        let a = FftLabel::new(&f, rate, pk(100, -64)).unwrap();
+        assert_eq!(a.key(), FftLabel::new(&f, rate, pk(100, -64)).unwrap().key());
+        assert_ne!(a.key(), FftLabel::new(&f, rate, pk(101, -64)).unwrap().key()); // peak bin
+        assert_ne!(a.key(), FftLabel::new(&f, rate, pk(100, -65)).unwrap().key()); // peak level
         assert_ne!(
             a.key(),
-            FftLabel::new(&Fft { window: Window::Rect, ..f }, rate, 100, -64).unwrap().key()
+            FftLabel::new(&Fft { window: Window::Rect, ..f }, rate, pk(100, -64)).unwrap().key()
         );
         assert_ne!(
             a.key(),
-            FftLabel::new(&Fft { source: fft::Source::Ch2, ..f }, rate, 100, -64).unwrap().key()
+            FftLabel::new(&Fft { source: fft::Source::Ch2, ..f }, rate, pk(100, -64))
+                .unwrap()
+                .key()
         );
-        assert_ne!(a.key(), a.with_table(&f, 0, PeakTable::default()).key());
+        assert_ne!(a.key(), a.with_table(0, PeakTable::default()).key());
     }
 
     #[test]
@@ -954,11 +1015,11 @@ mod tests {
         let rate = 250_000_000;
         let f =
             Fft { on: true, source: fft::Source::Ch2, window: Window::FlatTop, ..Fft::default() };
-        let l = FftLabel::new(&f, rate, 0, FLOOR_CODE).unwrap();
+        let l = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap();
         assert_eq!(s(|t| l.line1(t)), "FFT CH2 Flat 10.4kHz/div");
         let f = Fft { window: Window::Rect, ..f };
         assert_eq!(
-            s(|t| FftLabel::new(&Fft { on: true, ..f }, rate, 0, FLOOR_CODE).unwrap().line1(t)),
+            s(|t| FftLabel::new(&Fft { on: true, ..f }, rate, pk(0, FLOOR_CODE)).unwrap().line1(t)),
             "FFT CH2 Rect 10.4kHz/div"
         );
     }
@@ -971,7 +1032,7 @@ mod tests {
         assert_eq!(s(|t| l.range(t)), "0-31.2kHz");
         let rate = 250_000_000;
         let f = Fft { on: true, zoom: 2, start_bin: 1024, size: fft::Size::K8, ..Fft::default() };
-        let l = FftLabel::new(&f, rate, 0, FLOOR_CODE).unwrap();
+        let l = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap();
         assert_eq!(s(|t| l.range(t)), "31.2kHz-62.5kHz");
     }
 
@@ -1009,7 +1070,7 @@ mod tests {
         crate::tests::image(|b| {
             b.clear(palette::BACKGROUND);
             rect(b, KEY_AREA, Code::KEY);
-            draw(b, l, crate::main_screen::RANGE_TOP);
+            draw(b, l, crate::main_screen::RANGE_TOP, &Cell::new(None));
         })
     }
 

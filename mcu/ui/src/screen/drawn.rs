@@ -169,7 +169,7 @@ impl Drawn {
             page: v.page,
             menu: menu.clone(),
             user: *v.user,
-            fft_items: fft_items(v.fft_cfg),
+            fft_items: fft_items(v.fft.cfg),
             cursors: *v.cursors,
             shown: *v.shown,
             running: v.running,

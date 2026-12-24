@@ -5,6 +5,7 @@ use super::names::write_event;
 use super::{line, raw};
 use crate::{Line, ReplyText};
 use core::fmt::{self, Write};
+use fpgamap::fft::{Peak, RunPeak};
 use fpgamap::refwave::Info;
 use fpgamap::start::Setup;
 use scope_core::slow_str;
@@ -262,10 +263,10 @@ pub struct Setup2 {
     pub held: Held => "ui",
     /// The Mask readout (failed, tested), None = not running.
     pub mask_counts: Option<(u32, u32)> => "mres",
-    /// The last finished FFT run's peak ((bin, dBFS code), the run's view is the shown one).
-    pub fft_peak: Option<((u16, i16), bool)> => "pk",
-    /// The peak (bin, dBFS code) of each CH1+CH2 trace.
-    pub fft_lanes: [Option<(u16, i16)>; 2] => "ln1" "ln2",
+    /// The last finished FFT run's peak.
+    pub fft_peak: Option<RunPeak> => "pk",
+    /// The peak of each CH1+CH2 trace.
+    pub fft_lanes: [Option<Peak>; 2] => "ln1" "ln2",
     /// The counter (trigger channel it measured, frequency in mHz; None = '-').
     pub counter: (usize, Option<u64>) => "cf",
 }
@@ -705,8 +706,8 @@ mod tests {
                 note: true,
             },
             mask_counts: Some((3, 40)),
-            fft_peak: Some(((1234, -57), true)),
-            fft_lanes: [Some((10, -3)), None],
+            fft_peak: Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }),
+            fft_lanes: [Some(Peak { bin: 10, code: -3 }), None],
             counter: (1, Some(1_000_500)),
         };
         assert_eq!(
@@ -755,8 +756,8 @@ mod tests {
                 note: true,
             },
             mask_counts: Some((u32::MAX, u32::MAX)),
-            fft_peak: Some(((u16::MAX, i16::MIN), true)),
-            fft_lanes: [Some((u16::MAX, i16::MIN)); 2],
+            fft_peak: Some(RunPeak { peak: Peak { bin: u16::MAX, code: i16::MIN }, of_view: true }),
+            fft_lanes: [Some(Peak { bin: u16::MAX, code: i16::MIN }); 2],
             counter: (u32::MAX as usize, Some(u64::MAX)),
         };
         assert_eq!(
@@ -919,8 +920,8 @@ mod tests {
                 note: true,
             },
             mask_counts: Some((37, 4100)),
-            fft_peak: Some(((1234, -57), true)),
-            fft_lanes: [Some((10, -3)), Some((700, -99))],
+            fft_peak: Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }),
+            fft_lanes: [Some(Peak { bin: 10, code: -3 }), Some(Peak { bin: 700, code: -99 })],
             counter: (1, Some(0x1_2a05_f200)),
         };
         assert_eq!(

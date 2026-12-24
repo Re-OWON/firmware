@@ -10,7 +10,7 @@
 //! harmonics that lie inside the shown span and clear the same threshold (a harmonic in a neighbouring column of the
 //! fundamental cannot be resolved: no THD). The harmonic's level is the strongest of its column and the two next to it.
 
-use crate::fft::{self, Fft};
+use crate::fft::{self, Fft, Peak, PeakLevel};
 use crate::fft_mcu::{COLUMNS, dc_bins};
 use crate::fft_view::Trace;
 use crate::num::isqrt;
@@ -29,7 +29,7 @@ pub const HARMONICS: u64 = 6;
 /// The peaks, strongest first: screen column and level of each, THD. Packed (the table is copied into the screen view and
 /// the label: columns instead of 64-bit frequencies keep it at 32 bytes, fw stack frames); the frequency of a row is the
 /// centre of its column in the shown span (`row`), the strongest peak's own bin when it lies in its column.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct PeakTable {
     col: [u16; ROWS],
     tenth_db: [i16; ROWS],
@@ -53,14 +53,14 @@ impl PeakTable {
     pub const EMPTY: PeakTable =
         PeakTable { col: [0; ROWS], tenth_db: [0; ROWS], exact0: 0, thd1: 0, n: 0 };
 
-    /// Row `n` in the shown span `start_milli_hz..stop_milli_hz`: (frequency in millihertz, level tenths of a dBFS); None = no such peak.
-    pub fn row(&self, n: usize, start_milli_hz: u64, stop_milli_hz: u64) -> Option<(u64, i32)> {
+    /// Row `n` in the shown span `start_milli_hz..stop_milli_hz`; None = no such peak.
+    pub fn row(&self, n: usize, start_milli_hz: u64, stop_milli_hz: u64) -> Option<PeakLevel> {
         if n >= self.n as usize {
             return None;
         }
         let c = centre(self.col[n], start_milli_hz, stop_milli_hz);
         let milli_hz = if n == 0 { c.saturating_add_signed(i64::from(self.exact0)) } else { c };
-        Some((milli_hz, i32::from(self.tenth_db[n])))
+        Some(PeakLevel { milli_hz, tenth_db: i32::from(self.tenth_db[n]) })
     }
 
     /// Rows in use.
@@ -75,34 +75,6 @@ impl PeakTable {
     /// THD in 0.01 %; None = no strongest peak, no resolvable harmonic inside the span or none above the threshold.
     pub fn thd_centi(&self) -> Option<u32> {
         self.thd1.checked_sub(1)
-    }
-
-    /// Words of `words`.
-    pub const WORDS: usize = ROWS + 3;
-
-    /// The whole table as plain words, every field in full width (equal words = equal tables, exact as `PartialEq`): the ui's
-    /// FFT label memo compares and keeps it within one integer array (ui screen::FftMemo).
-    pub fn words(&self) -> [u32; PeakTable::WORDS] {
-        let mut w = [0; PeakTable::WORDS];
-        for i in 0..ROWS {
-            w[i] = u32::from(self.col[i]) | u32::from(self.tenth_db[i] as u16) << 16;
-        }
-        w[ROWS] = self.exact0 as u32;
-        w[ROWS + 1] = self.thd1;
-        w[ROWS + 2] = u32::from(self.n);
-        w
-    }
-
-    /// A change key of the table (the screen's `Drawn` keeps this instead of the 32 B table): equal tables give equal keys,
-    /// different ones differ except for a 2^-64 hash collision.
-    pub fn key(&self) -> u64 {
-        let mut h = 0x243F_6A88_85A3_08D3 ^ u64::from(self.n);
-        let mut mix = |x: u64| h = (h ^ x).wrapping_mul(0x9E37_79B1).rotate_left(32); // 64x32 multiply, the rotate is a register swap
-        for i in 0..ROWS {
-            mix(u64::from(self.col[i]) << 16 | u64::from(self.tenth_db[i] as u16));
-        }
-        mix(u64::from(self.exact0 as u32) << 32 | u64::from(self.thd1));
-        h
     }
 
     fn push(&mut self, col: usize, exact_off: i32, tenth_db: i32) {
@@ -182,7 +154,7 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         let mid = centre(c as u16, start_milli_hz, stop_milli_hz);
         // the exact bin of the run's peak when it lies in the strongest peak's column
         let milli_hz = match t.peak() {
-            Some((bin, _))
+            Some(Peak { bin, .. })
                 if n == 0
                     && u64::from(bin) >= start
                     && (u64::from(bin) - start) * COLUMNS as u64 / span == c as u64 =>
@@ -197,9 +169,9 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
             fft::code_db_tenths(lvl(c).unwrap_or(0) as i16),
         );
     }
-    if let (Some((f0, _)), c0) = (out.row(0, start_milli_hz, stop_milli_hz), cols[0]) {
-        out.thd1 =
-            thd(t, c0, f0, start_milli_hz, stop_milli_hz, floor).map_or(0, |v| v.saturating_add(1));
+    if let (Some(p), c0) = (out.row(0, start_milli_hz, stop_milli_hz), cols[0]) {
+        out.thd1 = thd(t, c0, p.milli_hz, start_milli_hz, stop_milli_hz, floor)
+            .map_or(0, |v| v.saturating_add(1));
     }
     out
 }

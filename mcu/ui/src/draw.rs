@@ -327,8 +327,9 @@ mod fresh_view_tests {
         }
         .rate_milli_sps();
         let fft = fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() };
-        let l = FftLabel::new(&fft, rate, 100, -64).unwrap();
-        let img = crate::tests::image(|f| fft_label::draw(f, Some(&l), 60));
+        let l =
+            FftLabel::new(&fft, rate, Some(fpgamap::fft::Peak { bin: 100, code: -64 })).unwrap();
+        let img = crate::tests::image(|f| fft_label::draw(f, Some(&l), 60, &Default::default()));
         let right = KEY_AREA.x1 - 3;
         for (y0, what) in [(fft_label::ROW_TOP, "line 1"), (fft_label::ROW_TOP + CELL_H, "line 2")]
         {

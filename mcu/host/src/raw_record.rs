@@ -250,10 +250,10 @@ mod table_text {
         let _ = write!(o, " ui {menu} {list} {seg} {} {selfcal} {note}", h.overlay);
         opt(o, "mres", s.mask_counts.map(|(failed, tested)| format!("{failed} {tested}")));
         let peak =
-            s.fft_peak.map(|((bin, code), shown)| format!("{bin} {code} {}", u8::from(shown)));
+            s.fft_peak.map(|r| format!("{} {} {}", r.peak.bin, r.peak.code, u8::from(r.of_view)));
         opt(o, "pk", peak);
         for (key, lane) in ["ln1", "ln2"].iter().zip(s.fft_lanes) {
-            opt(o, key, lane.map(|(bin, code)| format!("{bin} {code}")));
+            opt(o, key, lane.map(|p| format!("{} {}", p.bin, p.code)));
         }
         let (channel, millihz) = s.counter;
         opt(o, &format!("cf {channel}"), millihz);

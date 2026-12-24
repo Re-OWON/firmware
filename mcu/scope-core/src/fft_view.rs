@@ -3,7 +3,7 @@
 //! average / max hold, Q4) -> plot rows y (-100..99, dB or linear) -> the column spans of the
 //! composite FFT trace + the peak marker tick.
 
-use crate::fft::{Fft, Mode, ZERO_DBFS_CODE};
+use crate::fft::{Fft, Mode, Peak, ZERO_DBFS_CODE};
 use crate::fft_mcu::COLUMNS;
 use crate::spans::{EMPTY, Span};
 
@@ -73,14 +73,18 @@ impl Trace {
     }
 
     /// The peak of the last run of this trace; None before the first run after a restart.
-    pub const fn peak(&self) -> Option<(u16, i16)> {
-        if self.peak_bin == NO_PEAK { None } else { Some((self.peak_bin, self.peak_code)) }
+    pub const fn peak(&self) -> Option<Peak> {
+        if self.peak_bin == NO_PEAK {
+            None
+        } else {
+            Some(Peak { bin: self.peak_bin, code: self.peak_code })
+        }
     }
 
     /// One run's columns (`Run::cols`): first / normal s = c x 16; average s += (c x 16 - s) >>
     /// avg_k (arithmetic, k clamped to 0..=AVG_K_MAX); max hold s = max(s, c x 16). `peak` = the run's
     /// (bin, dBFS code) (`Run::peak_dbfs`; the code is FLOOR_CODE with no bin above the floor).
-    pub fn update(&mut self, cols: &[i16; COLUMNS], mode: Mode, avg_k: u8, peak: (u16, i16)) {
+    pub fn update(&mut self, cols: &[i16; COLUMNS], mode: Mode, avg_k: u8, peak: Peak) {
         let first = !self.is_valid();
         for (s, &c) in self.s.iter_mut().zip(cols) {
             let c4 = (i32::from(c).clamp(0, CODE_MAX) as u16) << FRAC_BITS;
@@ -94,8 +98,8 @@ impl Trace {
                 Mode::Normal => c4,
             };
         }
-        self.peak_bin = peak.0.min(NO_PEAK - 1);
-        self.peak_code = peak.1;
+        self.peak_bin = peak.bin.min(NO_PEAK - 1);
+        self.peak_code = peak.code;
     }
 
     /// True once an update ran since the last `restart` (a lane of a CH1+CH2 view draws only a valid trace).
@@ -261,7 +265,7 @@ mod tests {
     use crate::fft_mcu::FLOOR_CODE;
 
     /// The run peak of a test that has none (`Run::peak_dbfs` of an empty spectrum).
-    const NO_BIN: (u16, i16) = (0, FLOOR_CODE);
+    const NO_BIN: Peak = Peak { bin: 0, code: FLOOR_CODE };
 
     fn fft(window: Window, ref_code: u16, gain: u32, linear: bool) -> Fft {
         let unit = if linear { Unit::Linear } else { Unit::Db };
@@ -388,9 +392,12 @@ mod tests {
     fn trace_peak_per_trace_and_restart() {
         let mut t = [Trace::new(), Trace::new()];
         assert_eq!(t[0].peak(), None);
-        t[0].update(&[5; COLUMNS], Mode::Normal, 0, (100, -64));
-        t[1].update(&[5; COLUMNS], Mode::Normal, 0, (0, -1000));
-        assert_eq!((t[0].peak(), t[1].peak()), (Some((100, -64)), Some((0, -1000))));
+        t[0].update(&[5; COLUMNS], Mode::Normal, 0, Peak { bin: 100, code: -64 });
+        t[1].update(&[5; COLUMNS], Mode::Normal, 0, Peak { bin: 0, code: -1000 });
+        assert_eq!(
+            (t[0].peak(), t[1].peak()),
+            (Some(Peak { bin: 100, code: -64 }), Some(Peak { bin: 0, code: -1000 }))
+        );
         t[0].restart();
         assert_eq!((t[0].peak(), t[1].peak().is_some()), (None, true));
     }

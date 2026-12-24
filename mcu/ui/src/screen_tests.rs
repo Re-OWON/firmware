@@ -2,7 +2,8 @@
 //! same calls in the same order, copied from fw/src/pass/screen.rs): the z-order must stay, every frame
 //! byte equal.
 
-use crate::screen::{self, LabelInputs, Overlay, Page, RunMarks, Screen};
+use crate::fixture::run_peak;
+use crate::screen::{self, FftShown, LabelInputs, LaneTable, Overlay, Page, RunMarks, Screen};
 use crate::*;
 use fpgamap::channel::ChannelId;
 use fpgamap::start::Setup;
@@ -53,12 +54,10 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let live = main_screen::MainView { menu_open: menu.is_open(), ..live };
     main_screen::draw(frame, &live);
     let cursor_kind = cursor::Kind::from_menu(user);
-    let (range_top, ref_top) =
-        screen::left_tops(user, cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs);
-    let label = LabelInputs::new(shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table)
-        .and_then(|i| screen::fft_label_of(&i));
-    fft_label::draw(frame, label.as_ref(), range_top);
-    let math_label = screen::math_label(user, shown, v.fft_cfg.is_some_and(|f| f.on));
+    let (range_top, ref_top) = screen::left_tops(user, cursors, v.fft.is_on(), &v.refs);
+    let label = label_of(shown, &v.fft);
+    fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width);
+    let math_label = screen::math_label(user, shown, v.fft.is_on());
     fft_label::draw_math(
         frame,
         fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -98,7 +97,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     if menu.is_open() {
         main_screen::menu_cells(frame, &live);
     }
-    menu::draw(frame, &menu::view(menu, user, screen::fft_items(v.fft_cfg)));
+    menu::draw(frame, &menu::view(menu, user, screen::fft_items(v.fft.cfg)));
     if menu.selfcal_running() {
         menu::selfcal_panel(frame);
     }
@@ -326,7 +325,7 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
 
 #[test]
 fn fft_label_is_none_without_a_config() {
-    assert!(screen::fft_label(&Setup::default(), None, None, [None; 2], [1, 1]).is_none());
+    assert!(LabelInputs::new(&Setup::default(), [1, 1], &FftShown::default()).is_none());
 }
 
 // ---- ui::screen::dirty, one test per widget band (a change marks its band, nothing else)
@@ -371,10 +370,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         triggered: _,   // Drawn::triggered
         trig_means: _,  // Drawn::trig_mean
         ets: _,         // Drawn::ets
-        fft_cfg: _,     // Drawn::fft, fft_items
-        fft_peak: _,    // Drawn::fft
-        fft_lanes: _,   // Drawn::fft
-        fft_table: _,   // Drawn::fft (the label key includes the peak table)
+        fft: _,         // Drawn::fft (the label key includes the peak table), fft_items
         refs: _,        // Drawn::refs
         overlay: _,     // Drawn::overlay
         note: _,        // Drawn::note
@@ -654,8 +650,11 @@ fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
             (refs.mask, refs.info[0]) =
                 (0b0001, Some(Info { source: 0, range: 9, tb: 15, probe: 1 }));
             Screen {
-                fft_cfg: Some(Fft { on: true, ..Fft::default() }),
-                fft_peak: Some(((1000u16, 100i16), true)),
+                fft: FftShown {
+                    cfg: Some(Fft { on: true, ..Fft::default() }),
+                    peak: run_peak(1000, 100),
+                    ..FftShown::default()
+                },
                 refs,
                 ..view(o, Page::Scope, Overlay::None)
             }
@@ -997,8 +996,7 @@ fn band_hashes(v: &Screen<'_>, held: bool) -> [u64; BANDS] {
 /// Math label, top right) and the FFT range, the cursor readout box (also dodged below the label block), the REF info lines.
 fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     let mut rows = std::vec![main_screen::TOP_BAR_TEXT_ROWS, main_screen::BOTTOM_BAR_TEXT_ROWS];
-    let label = LabelInputs::new(v.shown, v.fft_cfg, v.fft_peak, v.fft_lanes, [1, 1], v.fft_table)
-        .and_then(|i| screen::fft_label_of(&i));
+    let label = label_of(v.shown, &v.fft);
     if label.is_some() {
         let range_top = screen::left_tops(v.user, v.cursors, true, &v.refs).0;
         rows.push((range_top, range_top + main_screen::RANGE_H - 1));
@@ -1006,7 +1004,7 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     // One last row (single spectrum, both spectra, Math label) for the block and the dodged box
     let last_row = fft_label::last_row(
         label.as_ref(),
-        screen::math_label(v.user, v.shown, v.fft_cfg.is_some_and(|f| f.on)).is_some(),
+        screen::math_label(v.user, v.shown, v.fft.is_on()).is_some(),
     );
     if let Some(last) = last_row {
         rows.push((fft_label::ROW_TOP, last));
@@ -1022,7 +1020,7 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
         }
     }
     let lines = main_screen::ref_info_lines(&v.refs);
-    let ref_top = screen::left_tops(v.user, v.cursors, v.fft_cfg.is_some_and(|f| f.on), &v.refs).1;
+    let ref_top = screen::left_tops(v.user, v.cursors, v.fft.is_on(), &v.refs).1;
     for i in 0..lines {
         let y = ref_top + main_screen::REF_INFO_PITCH * i as i32;
         rows.push((y, y + main_screen::REF_INFO_PITCH - 1));
@@ -1060,14 +1058,18 @@ fn check_formats_only_text_bands(name: &str, v: &Screen<'_>) {
     );
 }
 
+/// The label of `fft` at `shown`, probes 1X.
+fn label_of(shown: &Setup, fft: &FftShown) -> Option<fft_label::FftLabel> {
+    LabelInputs::new(shown, [1, 1], fft).and_then(|i| screen::fft_label_of(&i))
+}
+
 fn view_with<'a>(
     o: &'a Own,
     fft_cfg: Option<fpgamap::fft::Fft>,
     refs: refs::RefShown,
 ) -> Screen<'a> {
     Screen {
-        fft_cfg,
-        fft_peak: Some(((1000u16, 100i16), true)),
+        fft: FftShown { cfg: fft_cfg, peak: run_peak(1000, 100), ..FftShown::default() },
         refs,
         ..view(o, Page::Scope, Overlay::None)
     }
@@ -1129,18 +1131,22 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
             for fft_on in [false, true] {
                 for refs in [&refs::RefShown::new(), &two, &missing] {
                     let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
-                    let label = screen::fft_label(
+                    let label = label_of(
                         &o.shown,
-                        fft_on.then_some(fft),
-                        Some(((1000u16, 100i16), true)),
-                        [None; 2],
-                        [1, 1],
+                        &FftShown {
+                            cfg: fft_on.then_some(fft),
+                            peak: run_peak(1000, 100),
+                            lanes: [None; 2],
+                            ..FftShown::default()
+                        },
                     );
                     // the range text alone: the label's own block at the top right is not part of the left stack
-                    let range = changed(&render(|f| fft_label::draw(f, label.as_ref(), range_top)))
-                        .into_iter()
-                        .filter(|&(x, _)| x < 160)
-                        .collect::<std::collections::BTreeSet<_>>();
+                    let range = changed(&render(|f| {
+                        fft_label::draw(f, label.as_ref(), range_top, &Default::default())
+                    }))
+                    .into_iter()
+                    .filter(|&(x, _)| x < 160)
+                    .collect::<std::collections::BTreeSet<_>>();
                     let refl = changed(&render(|f| main_screen::ref_info(f, refs, ref_top)));
                     let area = cursor::readout_area(
                         c,
@@ -1255,16 +1261,18 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 cursor::readout_dodges(c, kind, &scale, cursor::Active::from_menu(&o.menu.user)),
                 "active {active}: the test case must dodge"
             );
-            let label = screen::fft_label(
+            let label = label_of(
                 &o.shown,
-                fft_on.then_some(fft),
-                Some(((1000u16, 100i16), true)),
-                lanes,
-                [1, 1],
+                &FftShown {
+                    cfg: fft_on.then_some(fft),
+                    peak: run_peak(1000, 100),
+                    lanes: lanes,
+                    ..FftShown::default()
+                },
             );
             let math = screen::math_label(user, &o.shown, fft_on);
             assert_eq!(
-                label.is_some_and(|l| l.both),
+                label.is_some_and(|l| matches!(l.body, fft_label::Body::Both(_))),
                 case == Label::FftBoth,
                 "{case:?}: the label shows both spectra"
             );
@@ -1273,7 +1281,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             for refs in [&refs::RefShown::new(), &two] {
                 let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
                 let block: std::collections::BTreeSet<_> = ink(&render(|f| {
-                    fft_label::draw(f, label.as_ref(), range_top);
+                    fft_label::draw(f, label.as_ref(), range_top, &Default::default());
                     fft_label::draw_math(
                         f,
                         fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
@@ -1796,11 +1804,19 @@ fn dirty_fft_peak_table_change_marks_every_band() {
         let mut cols = [0i16; fpgamap::fft_mcu::COLUMNS];
         cols[line] = 3000;
         let mut t = Trace::new();
-        t.update(&cols, fpgamap::fft::Mode::Normal, 0, (0, fpgamap::fft_mcu::FLOOR_CODE));
-        Some((0, fft_peaks::build(&t, &cfg, rate)))
+        t.update(
+            &cols,
+            fpgamap::fft::Mode::Normal,
+            0,
+            fpgamap::fft::Peak { bin: 0, code: fpgamap::fft_mcu::FLOOR_CODE },
+        );
+        Some(LaneTable { lane: 0, table: fft_peaks::build(&t, &cfg, rate) })
     };
-    let at = |fft_table| {
-        drawn(&Screen { fft_cfg: Some(cfg), fft_table, ..view(&o, Page::Scope, Overlay::None) })
+    let at = |table| {
+        drawn(&Screen {
+            fft: FftShown { cfg: Some(cfg), table, ..FftShown::default() },
+            ..view(&o, Page::Scope, Overlay::None)
+        })
     };
     let a = at(table(100));
     assert!(a.fft_key().is_some());
@@ -1817,11 +1833,10 @@ fn update_memoizes_the_fft_label_key() {
     let o = own();
     let cfg = Fft { on: true, ..Default::default() };
     let at = |cfg, peak| Screen {
-        fft_cfg: Some(cfg),
-        fft_peak: peak,
+        fft: FftShown { cfg: Some(cfg), peak: peak, ..FftShown::default() },
         ..view(&o, Page::Scope, Overlay::None)
     };
-    let (v0, mut memo) = (at(cfg, Some(((100, 3000), true))), screen::FftMemo::new());
+    let (v0, mut memo) = (at(cfg, run_peak(100, 3000)), screen::FftMemo::new());
     let mut d = screen::Drawn::of(&v0, false);
     let calls = || screen::fft_label_calls::take();
     calls();
@@ -1839,9 +1854,9 @@ fn update_memoizes_the_fft_label_key() {
     calls();
     // a changed peak (bin -> another frequency text) and a changed config rebuild, and match a fresh Drawn::of
     for v in [
-        at(cfg, Some(((400, 3000), true))),
-        at(cfg, Some(((400, 1000), true))),
-        at(Fft { unit: Unit::DbV, ..cfg }, Some(((400, 1000), true))),
+        at(cfg, run_peak(400, 3000)),
+        at(cfg, run_peak(400, 1000)),
+        at(Fft { unit: Unit::DbV, ..cfg }, run_peak(400, 1000)),
     ] {
         let m = d.update(&mut memo, &v, false);
         assert_eq!(calls(), 1);
@@ -1865,8 +1880,7 @@ fn memo_compares_the_setup_fields_the_label_reads() {
     let calls = || screen::fft_label_calls::take();
     let key = |memo: &mut screen::FftMemo, shown: &Setup| {
         let v = Screen {
-            fft_cfg: Some(cfg),
-            fft_peak: Some(((100, 3000), true)),
+            fft: FftShown { cfg: Some(cfg), peak: run_peak(100, 3000), ..FftShown::default() },
             shown,
             ..view(&o, Page::Scope, Overlay::None)
         };
@@ -1926,8 +1940,11 @@ fn memo_ignores_the_turn_of_a_two_channel_view() {
     use fpgamap::fft::{Fft, Source};
     let o = own();
     let at = |next_ch2, lanes| Screen {
-        fft_cfg: Some(Fft { on: true, source: Source::Both { next_ch2 }, ..Default::default() }),
-        fft_lanes: lanes,
+        fft: FftShown {
+            cfg: Some(Fft { on: true, source: Source::Both { next_ch2 }, ..Default::default() }),
+            lanes: lanes,
+            ..FftShown::default()
+        },
         ..view(&o, Page::Scope, Overlay::None)
     };
     let lanes = [Some((100, 3000)), Some((200, 2000))];

@@ -25,7 +25,12 @@ fn trace(f: &Fft, base: i16, at: usize, top: i16) -> Trace {
     let mhz = fpgamap::fft_peaks::centre(at as u16, start, stop);
     let bin = (mhz * u64::from(f.points()) / RATE_MILLI) as u16;
     let mut t = Trace::new();
-    t.update(&cols, f.mode, f.avg_k, (bin, top - fpgamap::fft::ZERO_DBFS_CODE as i16));
+    t.update(
+        &cols,
+        f.mode,
+        f.avg_k,
+        fpgamap::fft::Peak { bin, code: top - fpgamap::fft::ZERO_DBFS_CODE as i16 },
+    );
     t
 }
 
