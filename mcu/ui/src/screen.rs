@@ -240,8 +240,8 @@ fn scope_live<'a>(
     text: &'a mut main_screen::LiveText,
     blocks: main_screen::TextBlocks,
 ) -> main_screen::MainView<'a> {
-    let mut inp =
-        live_input(v.menu, v.user, v.shown, v.running, held, v.power, v.triggered, v.trig_means);
+    let run = RunMarks { started: v.running, held, triggered: v.triggered };
+    let mut inp = live_input(v.menu, v.user, v.shown, run, v.power, v.trig_means);
     // ETS chosen: the shadow's state (Off = not yet started: filling)
     if inp.ets != fpgamap::hold::EtsState::Off && v.ets != fpgamap::hold::EtsState::Off {
         inp.ets = v.ets;
@@ -858,15 +858,23 @@ pub fn fft_label_table(
     Some(l)
 }
 
-/// Main-screen chrome from the shown setup (running, else the user's) + menu; started = run marker.
+/// What the run and trigger marks of the scope chrome come from.
+#[derive(Clone, Copy)]
+pub struct RunMarks {
+    /// An acquisition is started (the run marker shows).
+    pub started: bool,
+    /// The started acquisition is held by RUN/STOP: the marker says stopped.
+    pub held: bool,
+    pub triggered: bool,
+}
+
+/// Main-screen chrome from the shown setup (running, else the user's) + menu.
 pub fn live_input(
     menu: &menu::Menu,
     user: &menu::UserSettings,
     s: &Setup,
-    started: bool,
-    held: bool,
+    run: RunMarks,
     power: main_screen::PowerInput,
-    triggered: bool,
     trig_means: [i32; 2],
 ) -> main_screen::LiveInput {
     use main_screen::LiveChannel;
@@ -883,11 +891,11 @@ pub fn live_input(
         acq_mode: s.mode,
         acq_lp: s.lp() != 0,
         ets: if user.ets() { fpgamap::hold::EtsState::Fill } else { fpgamap::hold::EtsState::Off },
-        running: started && !held,
-        stopped: started && held,
+        running: run.started && !run.held,
+        stopped: run.started && run.held,
         auto_sweep: s.sweep == fpgamap::acq::Sweep::Auto,
         single: s.sweep == fpgamap::acq::Sweep::Single,
-        triggered,
+        triggered: run.triggered,
         roll: acq.roll(s.sweep, s.xy),
         tb_label: fpgamap::acq::TB_LABEL[tb_index(s)],
         ch: [channel(0), channel(1)],
