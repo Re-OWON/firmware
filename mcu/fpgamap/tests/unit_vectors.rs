@@ -574,7 +574,7 @@ fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
     (rows.len(), blocks.len())
 }
 
-#[recorded::recorded("fpgamap/tests/vectors/fe_*.txt", "testdata/calib_master.bin")]
+#[recorded::recorded("fpgamap/tests/vectors/fe_*.txt", "../../work/testdata/calib_master.bin")]
 #[test]
 fn fe_unit_vectors() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
@@ -583,7 +583,7 @@ fn fe_unit_vectors() {
     files.sort();
     assert!(!files.is_empty(), "no fe_*.txt front-end vector");
     // calib_master.bin = dump of the calibration page (status record, master record at +0x800)
-    let flash = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/calib_master.bin")).unwrap();
+    let flash = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../work/testdata/calib_master.bin")).unwrap();
     let master = Cal::parse_master(&flash[0x800..0x800 + MASTER_LEN]).unwrap();
     let (mut rows, mut blocks) = (0, 0);
     for path in files {

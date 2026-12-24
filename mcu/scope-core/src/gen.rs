@@ -1068,7 +1068,7 @@ pub(crate) mod tests {
 
     /// The formulas against the recorded tables, both min-max normalized: the RMS difference in %
     /// of full scale is within the limit of each shape.
-    #[recorded("testdata/awgu/")]
+    #[recorded("../../work/testdata/awgu/")]
     #[test]
     fn arb_formulas_match_recorded_tables() {
         let files = [
@@ -1084,7 +1084,7 @@ pub(crate) mod tests {
             t.iter().map(|v| (v - lo) / (hi - lo)).collect::<std::vec::Vec<f64>>()
         };
         for (file, arb, rms_max) in files {
-            let path = std::format!("{}/../testdata/awgu/tab_{file}.hex", env!("CARGO_MANIFEST_DIR"));
+            let path = std::format!("{}/../../../work/testdata/awgu/tab_{file}.hex", env!("CARGO_MANIFEST_DIR"));
             let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
             let recorded_table: std::vec::Vec<f64> =
                 text.lines().filter(|l| !l.is_empty() && !l.starts_with("//")).map(|l| f64::from(u16::from_str_radix(l, 16).unwrap())).collect();
