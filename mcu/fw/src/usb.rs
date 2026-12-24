@@ -14,10 +14,10 @@ use pac::interrupt;
 // static: ISR-shared: the USB peripheral handle used by the USB interrupt and the main loop
 #[cfg(not(test))]
 pub static USBD: usbd::Peripheral<UsbHw> =
-    usbd::Peripheral::new(usbd::Mmio::new(enable_clock, clock::usb_startup_delay));
+    usbd::Peripheral::on_chip(enable_clock, clock::usb_startup_delay);
 /// The register access of the USBD block (`USBD`, state.rs `UsbBusT`).
 #[cfg(not(test))]
-pub(crate) type UsbHw = usbd::Mmio;
+pub(crate) type UsbHw = usbd::ChipHardware;
 // static: static-lifetime: names the thread's register model (`host::ThreadUsbd`); no state of its own
 #[cfg(test)]
 pub static USBD: host::ThreadUsbd = host::ThreadUsbd;

@@ -25,7 +25,7 @@ pub mod fw;
 use std::sync::Mutex;
 
 use usbd::registers::*;
-use usbd::{Hardware, Peripheral};
+use usbd::{Hardware, Peripheral, RegisterModel};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SetupWhileRxPending {
@@ -90,10 +90,13 @@ struct State {
     resets_answered: u32,
 }
 
+/// What happens in the middle of a copy; the host may drive the model from it.
+type DuringCopy = Box<dyn FnOnce(&UsbdModel) + Send>;
+
 pub struct UsbdModel {
     state: Mutex<State>,
     variant: Variant,
-    setup_during_copy: Mutex<Option<[u8; 8]>>,
+    during_copy: Mutex<Option<DuringCopy>>,
 }
 
 const fn reg(offset: usize) -> usize {
@@ -161,7 +164,7 @@ impl UsbdModel {
                 resets_answered: 0,
             }),
             variant,
-            setup_during_copy: Mutex::new(None),
+            during_copy: Mutex::new(None),
         }
     }
 
@@ -239,10 +242,26 @@ impl UsbdModel {
         self.setup_locked(&mut s, ep, packet)
     }
 
-    /// A SETUP to EP0 the hardware stores while the driver copies a packet out of packet RAM (the next packet-RAM
-    /// read of a data buffer triggers it).
+    /// Run `event` once, during the next copy of a data buffer out of or into packet RAM (after its
+    /// first half-word).
+    pub fn during_next_copy(&self, event: impl FnOnce(&UsbdModel) + Send + 'static) {
+        *self.during_copy.lock().unwrap() = Some(Box::new(event));
+    }
+
+    fn copy_step(&self, address: usize) {
+        if address >= 8 * ENDPOINT_COUNT {
+            let event = self.during_copy.lock().unwrap().take();
+            if let Some(event) = event {
+                event(self);
+            }
+        }
+    }
+
+    /// A SETUP to EP0 the hardware stores while the driver copies a packet.
     pub fn setup_during_next_copy(&self, packet: [u8; 8]) {
-        *self.setup_during_copy.lock().unwrap() = Some(packet);
+        self.during_next_copy(move |model| {
+            model.host_setup(0, packet);
+        });
     }
 
     fn setup_locked(&self, s: &mut State, ep: usize, packet: [u8; 8]) -> Handshake {
@@ -372,24 +391,22 @@ impl Hardware for UsbdModel {
     }
 
     fn read_packet_ram(&self, address: usize) -> u16 {
-        let mut s = self.state.lock().unwrap();
-        let value = s.ram(address);
-        if address >= 8 * ENDPOINT_COUNT {
-            if let Some(packet) = self.setup_during_copy.lock().unwrap().take() {
-                self.setup_locked(&mut s, 0, packet);
-            }
-        }
+        let value = self.state.lock().unwrap().ram(address);
+        self.copy_step(address);
         value
     }
 
     fn write_packet_ram(&self, address: usize, value: u16) {
         self.state.lock().unwrap().set_ram(address, value);
+        self.copy_step(address);
     }
 
     fn enable_clock(&self) {}
 
     fn startup_delay(&self) {}
 }
+
+impl RegisterModel for UsbdModel {}
 
 /// A peripheral that lives for the whole test (the fw keeps it in a static).
 pub fn leaked_peripheral(variant: Variant) -> &'static Peripheral<UsbdModel> {

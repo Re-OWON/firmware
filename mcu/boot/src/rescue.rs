@@ -26,10 +26,8 @@ use gd32f3::gd32f303 as pac;
 use usb_device::prelude::{StringDescriptors, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
 use usbd_storage::subclass::scsi::Scsi;
 
-static USBD: usbd::Peripheral<usbd::Mmio> = usbd::Peripheral::new(usbd::Mmio::new(
-    drivers::clock::enable_usb_clock,
-    drivers::clock::usb_startup_delay,
-));
+static USBD: usbd::Peripheral<usbd::ChipHardware> =
+    usbd::Peripheral::on_chip(drivers::clock::enable_usb_clock, drivers::clock::usb_startup_delay);
 
 /// D+ pull-up switch PB1: high = off, low = attached.
 const PULL_UP: u8 = 1;
