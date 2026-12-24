@@ -414,6 +414,43 @@ fn a_replug_ends_the_session_and_the_suspend_is_counted_once() {
     assert!(r.disk.begin_write());
 }
 
+/// The PC gives the drive a partition table and moves the volume up while the cable stays in: after its
+/// ALLOW the scope's saves count as metadata from the new data start on, and TABLE.BIN is found there.
+#[test]
+fn a_new_partition_layout_is_read_again_after_the_unmount() {
+    let new = crate::test_drive::drive(); // the volume in the partition at block 63
+    let (table, _) = table_block(&new);
+    let mut old = new.clone();
+    old.rotate_left(63 * SECTOR); // the volume from block 0 on, no partition table
+    old[2 * SECTOR..6 * SECTOR].fill(0); // its root directory is empty: no TABLE.BIN
+    let mut r = Rig::new(old.clone());
+    let session = |r: &mut Rig, configured| {
+        crate::drive::table_guard_session(
+            configured,
+            Some(&r.flash),
+            &r.port,
+            &mut || {},
+            &mut r.disk,
+        )
+    };
+    session(&mut r, true);
+    assert_eq!(r.disk.data_start(), 6 * BLOCK_SIZE);
+    for block in 0..80 {
+        assert_eq!(r.pc_write(block, &block_of(&new, block)), None, "block {block}");
+    }
+    r.disk.prevent_allow(false); // the PC's unmount
+    session(&mut r, true); // the next pass, still Configured
+    assert_eq!(r.disk.data_start(), 0x45000, "the data start of the new layout");
+    r.disk.begin_read(); // the PC mounts the new volume
+    fw_save(&mut r, "WAVE3.CSV");
+    assert!(!r.disk.begin_write(), "the scope's file is safe from the PC's old FAT");
+    r.disk.prevent_allow(false);
+    session(&mut r, true);
+    let mut bad = block_of(&new, table);
+    bad[0] ^= 0xFF;
+    assert_eq!(r.pc_write(table, &bad), Some((0x07, 0x27)), "the new TABLE.BIN is guarded");
+}
+
 /// A failed write has erased the block: the settings save waits for quiet and the file lists are read
 /// again, as after a good write. (An address off the sector grid is what the flash double refuses.)
 #[test]

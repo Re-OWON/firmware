@@ -151,8 +151,8 @@ pub struct Disk<'b> {
     #[cfg(feature = "table-guard")]
     stopped: bool,
     /// The bus is not Configured (`unplugged`): a held command fails once. The app: the guard is to
-    /// be found and armed at the next Configured, or at boot (`drive::table_guard_session`); the
-    /// rescue drive: `attached` ends it.
+    /// be found and armed at the next Configured, at boot or after the host closed the disk
+    /// (`prevent_allow`) (`drive::table_guard_session`); the rescue drive: `attached` ends it.
     replug: bool,
     /// `flush_abort` took the block from a running READ / WRITE: the bytes `done` had moved (0 =
     /// none taken). The transport still holds that command, `handle` fails it once.
@@ -222,7 +222,7 @@ impl<'b> Disk<'b> {
         self.replug = false;
     }
 
-    /// The bus is Configured again after `unplugged`: the guard is to be found and armed again
+    /// Set by `unplugged` and `prevent_allow`: the guard is to be found and armed again
     /// (`drive::table_guard_session`).
     #[cfg(feature = "table-guard")]
     #[inline]
@@ -245,7 +245,7 @@ impl<'b> Disk<'b> {
     }
 
     /// Drive address where the data area of the mounted volume starts
-    /// (`drive::table_guard_session`, at each attach).
+    /// (`drive::table_guard_session`, at each attach and after each ALLOW).
     #[cfg(feature = "table-guard")]
     #[inline]
     pub fn set_data_start(&mut self, address: u32) {
@@ -281,7 +281,8 @@ impl<'b> Disk<'b> {
     }
 
     /// PREVENT ALLOW MEDIUM REMOVAL: prevent = 0 means the host closed the disk and dropped its
-    /// cache, so it ends the stale mount.
+    /// cache, so it ends the stale mount. The host may have moved the volume: the data start and
+    /// the guard are read again before its next command.
     #[cfg(feature = "table-guard")]
     #[inline(never)]
     pub fn prevent_allow(&mut self, prevent: bool) {
@@ -291,6 +292,7 @@ impl<'b> Disk<'b> {
             self.mount.allow += 1;
             self.mount.guard.clear();
             self.stopped = false;
+            self.replug = true;
         }
     }
 
