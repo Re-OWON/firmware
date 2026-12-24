@@ -111,7 +111,7 @@ fn decode_voltage() {
 
 #[test]
 fn decode_exp_bits() {
-    for (b4, exp) in [(0x08, 4), (0x10, 3), (0x20, 2), (0x00, 1), (0x18, 4), (0x30, 3)] {
+    for (b4, exp) in [(0x08, 4), (0x10, 3), (0x20, 2), (0x00, 1), (0x18, 4), (0x30, 3), (0x0c, 4), (0x14, 3), (0x24, 2), (0x44, 1)] {
         assert_eq!(decode(&pl(3, 0, 1, b4, 1, 0, 0)).unwrap().exp, exp, "b4 {b4:#x}");
     }
 }
@@ -222,6 +222,18 @@ fn range_names() {
     assert_eq!(range_name(Func::Cap, 7, u), "20mF");
     assert_eq!(range_name(Func::Diode, 0, v), "");
     assert_eq!(range_name(Func::Dcv, 5, v), "");
+}
+
+/// DMM-TOP-RANGE: the ACV limit at the top range (exp 1, b4 = 0x44 as recorded for DC V range 4): 750.0 V, 760.0 V on the 2400-count variant.
+#[test]
+fn acv_top_limit_at_the_top_range_exponent() {
+    let v = Variant::default();
+    let u = Variant { count2400: true, cap_20mf: false };
+    let r = |count| decode(&pl(3, 4, count, 0x44, 2, 0, 0)).unwrap();
+    assert!(!r(7500).overload(v));
+    assert!(r(7501).overload(v));
+    assert!(!r(7600).overload(u));
+    assert!(r(7601).overload(u));
 }
 
 #[test]
@@ -430,7 +442,6 @@ fn key_plans_and_refusals() {
     assert_eq!(rel_plan(st(Func::Cap, Input::Cap), false).unwrap().steps(), &[Step::Key(ChipKey::Rel)]);
     assert_eq!(auto_plan().steps(), &[Step::Key(ChipKey::Auto), Step::WaitMs(AUTO_WAIT_MS)]);
     assert_eq!(kick_plan().steps(), &[Step::Key(ChipKey::Range), Step::WaitMs(KICK_WAIT_MS)]);
-    assert_eq!(hold_plan().steps(), &[Step::Key(ChipKey::Hold)]);
 }
 
 #[test]

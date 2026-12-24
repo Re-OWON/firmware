@@ -42,8 +42,9 @@ pub const POWER_MS: u16 = 500;
 /// Stock DMM refresh: one frame consumed every 100 ms.
 pub const POLL_MS: u16 = 100;
 
-/// Chip keys = tx byte values (C4). Byte 1 = HOLD is a HYPOTHESIS for the name (stock Run/Stop sends it; the shown hold
-/// is local); bytes 4 and 5 are unused by the stock app.
+/// Chip keys = tx byte values (C4). Byte 1 = HOLD is a HYPOTHESIS for the name (stock Run/Stop sends it; measured: it
+/// toggles only frame bit b7.5, the count keeps changing, F1 clears it); our app never sends it, the shown hold is
+/// local (`Session::set_hold`); bytes 4 and 5 are unused by the stock app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ChipKey {
@@ -476,7 +477,8 @@ impl Reading {
     /// device: 8343 / exp 2 on the 2 kOhm range = 83.43 kOhm).
     pub fn overload(&self, v: Variant) -> bool {
         // The chip's own overload marker: count 0xFFFF (b2 b3 = ff ff; device frame b0 ff ff in continuity / diode with
-        // open leads, menu walk). No range of a 2000 / 2400-count chip reaches it, so it is OL in every function.
+        // open leads, menu walk). It is OL in every function; the chip's count ceiling below it is not measured, so the
+        // limits below stay (they are the stock ones, the DMM reference C10).
         if self.count == OVERLOAD_COUNT {
             return true;
         }
@@ -712,11 +714,6 @@ pub fn rel_plan(cur: Option<State>, held: bool) -> Option<Plan> {
         _ if held => None,
         _ => Some(Plan::key(ChipKey::Rel)),
     }
-}
-
-/// Run/Stop: the shown hold is local (C9); the stock app also sends byte 1 every time.
-pub fn hold_plan() -> Plan {
-    Plan::key(ChipKey::Hold)
 }
 
 /// The automatic RANGE press of `Reading::range_kick`.
