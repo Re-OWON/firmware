@@ -4,9 +4,9 @@
 //! Pure logic (host tests in loop_gate_tests.rs); the fw main loop calls `LoopHold::step` once per pass and `RunGaps` at every
 //! ended run. Console SHADOW single runs and CHn? read-outs are no loop runs and stay allowed.
 
-/// The hold decision of one pass: DMM or GEN screen, and no Self-cal running.
-pub const fn holds(dmm: bool, gen: bool, selfcal_running: bool) -> bool {
-    (dmm || gen) && !selfcal_running
+/// The hold decision of one pass: DMM or GEN screen (`on_dmm_or_gen`), and no Self-cal running.
+pub const fn holds(on_dmm_or_gen: bool, selfcal_running: bool) -> bool {
+    on_dmm_or_gen && !selfcal_running
 }
 
 /// What changed in the hold at this pass.
@@ -36,8 +36,8 @@ impl LoopHold {
     }
 
     /// The hold of this pass (`holds`) and its edge against the previous pass.
-    pub fn step(&mut self, dmm: bool, gen: bool, selfcal_running: bool) -> HoldStep {
-        let now = holds(dmm, gen, selfcal_running);
+    pub fn step(&mut self, on_dmm_or_gen: bool, selfcal_running: bool) -> HoldStep {
+        let now = holds(on_dmm_or_gen, selfcal_running);
         let step = match (self.held, now) {
             (false, true) => HoldStep::Begins,
             (true, false) => HoldStep::Ends,
@@ -69,7 +69,7 @@ impl RunGaps {
         if let Some(e) = self.end_ms {
             let gap = ms.wrapping_sub(e);
             self.max_ms = self.max_ms.max(gap);
-            self.long += u32::from(gap > long_ms);
+            self.long = self.long.saturating_add(u32::from(gap > long_ms));
         }
         self.end_ms = Some(ms);
     }

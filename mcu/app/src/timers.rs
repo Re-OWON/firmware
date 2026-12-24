@@ -92,7 +92,7 @@ impl Timers {
     pub fn key(&mut self, now_ms: u32, repeat: u16) -> KeyUse {
         self.last_key_ms = now_ms;
         self.last_activity_ms = now_ms;
-        self.dimmed = false; // the fw restores the duty (`dimmed()` read before this call)
+        self.dimmed = false; // the fw restores the duty from its own lamp state
         if self.dark {
             self.dark = false;
             self.waking_hold = true;
@@ -106,7 +106,7 @@ impl Timers {
     }
 
     /// Remote use at `now_ms` (restarts the shutdown count only; the backlight follows the keys).
-    pub fn activity(&mut self, now_ms: u32) {
+    pub(crate) fn activity(&mut self, now_ms: u32) {
         self.last_activity_ms = now_ms;
     }
 
@@ -140,7 +140,7 @@ impl Timers {
     /// Auto dim at `now_ms` with the menu option index and the power source (`on_battery` false =
     /// external power or no reading yet: never dim). Dim once per period; Undim when it stops
     /// applying without a key.
-    pub fn tick_dim(&mut self, now_ms: u32, dim: u8, on_battery: bool) -> Due {
+    pub(crate) fn tick_dim(&mut self, now_ms: u32, dim: u8, on_battery: bool) -> Due {
         if self.dark {
             return Due::Nothing; // Backlight time wins; the waking key clears the dim
         }
@@ -160,7 +160,7 @@ impl Timers {
     }
 
     /// Poll at `now_ms` with the menu option indices of Backlight time and Shutdown time.
-    pub fn tick(&mut self, now_ms: u32, backlight: u8, shutdown: u8) -> Due {
+    pub(crate) fn tick(&mut self, now_ms: u32, backlight: u8, shutdown: u8) -> Due {
         if passed(now_ms, self.last_activity_ms, option(&SHUTDOWN_MS, shutdown)) {
             return Due::PowerOff;
         }

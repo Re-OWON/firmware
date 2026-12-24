@@ -6,6 +6,9 @@
 //! the unit off; a missing ADC reading is skipped and never switches off. The reading is ~3 % high,
 //! so the mean is divided by [`READING_HIGH_PERMILLE`]. The verdict latches: once `PowerOff`, it
 //! stays.
+//!
+//! HYPOTHESIS: the battery divider ratio ([`DIVIDER_PERMILLE`]) and the 3 % ([`READING_HIGH_PERMILLE`])
+//! are the board's; a unit reading of the cell against a meter proves both.
 
 pub use ui::power_floor::{
     FLASH_MIN_READING_MV, Low, MEASUREMENT_WARN_MV, flash_floor, measurement_warning,
@@ -44,7 +47,7 @@ pub fn save_refusal(
 
 /// Internal reference voltage (nominal, mV).
 const VREFINT_MV: u32 = 1200;
-/// Battery divider ratio in per mille (estimate, not measured).
+/// Battery divider ratio in per mille (HYPOTHESIS in the module header).
 const DIVIDER_PERMILLE: u32 = 1459;
 /// Highest 12-bit conversion result.
 const FULL_SCALE: u32 = 4095;
@@ -65,7 +68,7 @@ pub fn millivolts(battery_raw: u32, vrefint_raw: u32) -> Option<(u32, u32)> {
 pub const CUTOFF_MV: u32 = 3200;
 /// Readings averaged per decision (8 x 2 s poll = 16 s).
 pub const WINDOW: usize = 8;
-/// Reading / true voltage in per mille (estimate; replace by the measured k).
+/// Reading / true voltage in per mille (the ~3 % of the module header).
 pub const READING_HIGH_PERMILLE: u32 = 1030;
 /// Time the 'low battery' note shows before the power drops (ms).
 pub const NOTE_MS: u32 = 3000;
@@ -99,8 +102,8 @@ impl LowBattery {
         if self.count < WINDOW {
             return None;
         }
-        let sum: u64 = self.readings.iter().map(|&r| u64::from(r)).sum();
-        Some((sum * 1000 / (WINDOW as u64 * u64::from(READING_HIGH_PERMILLE))) as u32)
+        let sum = self.readings.iter().fold(0u32, |a, &r| a.saturating_add(r));
+        Some(sum.saturating_mul(1000) / (WINDOW as u32 * READING_HIGH_PERMILLE))
     }
 
     /// One poll: `reading_mv` = the ADC battery reading (None = no reading).

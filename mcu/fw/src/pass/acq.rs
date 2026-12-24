@@ -91,8 +91,7 @@ pub(crate) fn pass_timed(
         ui.redraw.request();
     }
     let hold_step = acq.loop_hold.step(
-        acq.app.mode() == Mode::Dmm,
-        acq.app.mode() == Mode::Gen,
+        matches!(acq.app.mode(), Mode::Dmm | Mode::Gen),
         acq.app.selfcal().active(),
     );
     if hold_step != app::loophold::HoldStep::Same {
