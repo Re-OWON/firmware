@@ -27,6 +27,12 @@ pub(super) fn console_flash(
         FlashCmd::Spi1Crc(_, len) if len > 0x40_0000 => {
             out.say(console::reply_lit(console::lit!(b"ERR len > 400000")));
         }
+        // a range that ends past the chip would read wrapped or erased bytes: refused, no CRC
+        FlashCmd::Spi1Crc(address, len)
+            if address.checked_add(len).is_none_or(|end| end > fpgamap::image::SPI1_SIZE) =>
+        {
+            out.say(console::reply_lit(console::lit!(b"ERR end > 200000")));
+        }
         FlashCmd::Spi1Crc(address, len) => spi1_crc_reply(out, hw, power, address, len),
         FlashCmd::Spi1Erase(address) => {
             pending.loop_exempt = true;

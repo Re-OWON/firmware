@@ -8,12 +8,13 @@ use crate::pass::state::{
     UsbState,
 };
 use crate::{
-    USB_VID_PID, acquire, display, instrument, msc, pass::power::POWER_POLL_MS, ref_io,
-    settings_io, shadow, spi_flash, tmc, usb,
+    USB_VID_PID, acquire, display, instrument, msc, pass::power::POWER_POLL_MS, settings_io,
+    shadow, spi_flash, tmc, usb,
 };
 use console::Console;
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
+use files::refs::RefIo;
 use usb_device::prelude::{StringDescriptors, UsbDeviceBuilder};
 use usbd_serial::SerialPort;
 use usbd_storage::subclass::scsi::Scsi;
@@ -65,7 +66,7 @@ pub(crate) fn init_files(slot: &'static mut MaybeUninit<FileState>) -> &'static 
             slot,
             FileState {
                 saver: settings_io::Saver::new(),
-                ref_io: ref_io::RefIo::new(),
+                ref_io: RefIo::new(),
                 calib: files::calib::CalibIo::new(),
                 exports: files::exports::Exports::new(),
                 log: files::logger::Logger::new(),
@@ -207,10 +208,7 @@ pub(crate) fn init_ui(
 /// The user's choices from the saved settings (loaded or default): option values clamped to the menu ranges, Reference >
 /// Display = runtime (8.x-REF Off at boot, not the saved value), the chosen measures.
 #[inline(never)]
-fn loaded_settings(
-    saver: &settings_io::Saver,
-    ref_io: &mut ref_io::RefIo,
-) -> ui::menu::UserSettings {
+fn loaded_settings(saver: &settings_io::Saver, ref_io: &mut RefIo) -> ui::menu::UserSettings {
     let mut u = ui::menu::UserSettings::new();
     app::command::load_settings(&mut u, &saver.saved.current, |u| ref_io.sync_menu(u));
     u
@@ -223,7 +221,7 @@ fn loaded_settings(
 fn new_app<'a>(
     slot: &'a mut MaybeUninit<app::command::App>,
     saver: &settings_io::Saver,
-    ref_io: &mut ref_io::RefIo,
+    ref_io: &mut RefIo,
 ) -> &'a mut app::command::App {
     let settings = loaded_settings(saver, ref_io);
     slot.write(app::command::App::new(saver.saved.current.setup, settings))
@@ -242,7 +240,7 @@ pub(crate) fn init_acq(
     slot: &'static mut MaybeUninit<AcqState>,
     decode: &'static mut fpgamap::decode_job::DecodeJob,
     saver: &settings_io::Saver,
-    ref_io: &mut ref_io::RefIo,
+    ref_io: &mut RefIo,
     readout: &'static fpgamap::readout::ReadOut,
     shadow_mem: shadow::Mem,
     clock: crate::clock::Clock,

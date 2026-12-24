@@ -15,7 +15,7 @@ use crate::{
     Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
     spi1_flash, uptime, usb,
 };
-use console::{Action, DeviceCmd, KeyCmd, ScpiCmd, ScreenCmd};
+use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ScpiCmd, ScreenCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
 use std::{boxed::Box, format, string::String, vec::Vec};
@@ -306,9 +306,10 @@ impl Harness {
             | Action::Screen(
                 ScreenCmd::NoteQuery | ScreenCmd::GenUiQuery | ScreenCmd::CalibQuery,
             )
+            | Action::Flash(FlashCmd::Spi1Crc(..))
             | Action::Scpi(ScpiCmd::Line) => {}
             _ => panic!(
-                "harness: line {text:?} is not routed (KEY, GEN, GEN?, GENUI?, NOTE?, CALIB?, SCPI)"
+                "harness: line {text:?} not routed (KEY GEN GEN? GENUI? NOTE? CALIB? S1CRC? SCPI)"
             ),
         }
     }
@@ -516,7 +517,7 @@ mod tests {
         h.passes(200);
         assert_eq!(gen_shape(&mut h), "FILE1", "slot 2 is missing: the shown shape stays FILE1");
         spi_flash::host::load(drive_with(&[("ARB1.CSV", ARB1), ("ARB2.CSV", ARB1)])); // the PC copied ARB2.CSV
-        h.s.usb.disk.blocks_written += 1;
+        h.s.usb.disk.count_host_write();
         h.passes(200);
         h.line("KEY F2");
         h.passes(200);
@@ -1146,6 +1147,20 @@ mod tests {
         }
     }
 
+    /// `S1CRC?` answers a range inside the chip and refuses one that ends beyond it (FWB-102):
+    /// a CRC over bytes the chip does not have must not look like a valid reply.
+    #[test]
+    fn fwhost_s1crc_refuses_a_range_past_the_chip_end() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let zeros = fpgamap::crc::crc32(0, &[0; 256]);
+        assert_eq!(h.line("S1CRC? 1FFF00 100").trim(), format!("%S1CRC {zeros:x}"));
+        assert_eq!(h.line("S1CRC? 200000 0").trim(), "%S1CRC 0");
+        assert_eq!(h.line("S1CRC? 1FFF00 101").trim(), "ERR end > 200000");
+        assert_eq!(h.line("S1CRC? 200000 1").trim(), "ERR end > 200000");
+        assert_eq!(h.line("S1CRC? FFFFFFFF 2").trim(), "ERR end > 200000");
+        assert_eq!(h.line("S1CRC? 0 400001").trim(), "ERR len > 400000", "the old refusal");
+    }
+
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of
     /// another map: 0x4A is not even read.
     #[test]
@@ -1171,7 +1186,7 @@ mod tests {
         let before = h.s.files.saver.writes;
         h.line("SCPI :CH1:COUPling AC");
         for _ in 0..20 {
-            h.s.usb.disk.blocks_written += 1;
+            h.s.usb.disk.count_host_write();
             h.passes(half_second);
             assert_eq!(h.s.files.saver.writes, before, "settings written between two host blocks");
         }

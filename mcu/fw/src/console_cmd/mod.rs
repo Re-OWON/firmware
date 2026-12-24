@@ -203,8 +203,8 @@ fn stat_line(out: &mut Line, hw: &Hw, disk: &crate::msc::Disk, files: &FileState
     stat(
         out,
         &Stat {
-            written: disk.blocks_written,
-            skipped: disk.blocks_skipped,
+            written: disk.blocks_written(),
+            skipped: disk.blocks_skipped(),
             errors: disk.errors,
             spi,
             set: files.saver.opened.name(),

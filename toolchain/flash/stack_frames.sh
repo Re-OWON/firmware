@@ -14,8 +14,9 @@
 cd "$(dirname "$0")/../.." || exit 1   # the directory that holds mcu/ and toolchain/ (relative paths below)
 eval "$(python3 -I toolchain/flash/flashmap.py --sh)" || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }   # decimal FLASH_END APP_BASE STATUS_PAGE HOT_END ..
 ELF=${ELF:-mcu/target/thumbv7em-none-eabihf/release/hds307s-fw}
-# stale-ELF guard: a failed build leaves the old ELF; refuse it when any mcu source/manifest is newer.
-if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" \) -newer "$ELF" -print -quit)" ]; then
+# stale-ELF guard: a failed build leaves the old ELF; refuse it when any mcu source/manifest, the linker wrapper
+# or the cargo config that names it is newer.
+if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" -o -name config.toml \) -newer "$ELF" -print -quit; find toolchain/flash/link_cold.py -newer "$ELF")" ]; then
   echo "FAIL stale ELF: mcu sources newer than $ELF (fw build failed? PATH needs ~/.cargo/bin first: Fedora /usr/bin/cargo has no thumb target)"; exit 2; fi
 LIMIT=1024
 ALLOWED='__cortex_m_rt_main'

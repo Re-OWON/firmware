@@ -15,23 +15,27 @@ pub use app::scpi_tree::{Facts, Instrument, Remote, SegFacts};
 pub const SERIAL: &str = "0001";
 
 /// `*IDN?` version field: `<console::VERSION>+<app build id>` (fw build.rs, TODO; About keeps VERSION: 8-char field),
-/// so the replies of two app builds differ.
-pub const APP_VERSION: &str = concat!("0.1+", env!("HDS_APP_BUILD"));
-const _: () = assert!(starts_with(APP_VERSION.as_bytes(), console::VERSION.as_bytes()));
-
-const fn starts_with(s: &[u8], p: &[u8]) -> bool {
-    if s.len() <= p.len() || s[p.len()] != b'+' {
-        return false;
-    }
+/// so the replies of two app builds differ. One source for the version: `console::VERSION`.
+pub const APP_VERSION: &str = match core::str::from_utf8(&JOINED) {
+    Ok(text) => text,
+    Err(_) => panic!("APP_VERSION is not UTF-8"),
+};
+const BUILD: &str = env!("HDS_APP_BUILD");
+const JOINED: [u8; console::VERSION.len() + 1 + BUILD.len()] = {
+    let mut out = [b'+'; console::VERSION.len() + 1 + BUILD.len()];
+    let (version, build) = (console::VERSION.as_bytes(), BUILD.as_bytes());
     let mut i = 0;
-    while i < p.len() {
-        if s[i] != p[i] {
-            return false;
-        }
+    while i < version.len() {
+        out[i] = version[i];
         i += 1;
     }
-    true
-}
+    i = 0;
+    while i < build.len() {
+        out[version.len() + 1 + i] = build[i];
+        i += 1;
+    }
+    out
+};
 
 pub fn new() -> Instrument {
     Instrument::new(APP_VERSION, SERIAL)
@@ -39,4 +43,14 @@ pub fn new() -> Instrument {
 
 pub fn engine() -> Scpi<Instrument> {
     Scpi::new(&app::scpi_tree::TREE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_idn_version_is_the_console_version_plus_the_build_id() {
+        assert_eq!(APP_VERSION, format!("{}+{}", console::VERSION, env!("HDS_APP_BUILD")));
+    }
 }

@@ -9,9 +9,10 @@ use crate::pass::state::{
     AcqState, CDC_STORE, FileState, PowerState, ScsiT, Store, Time, UiState, UsbBusT, UsbState,
 };
 use crate::pass::usb_io::pass_drive_step;
-use crate::{Hw, acquire, clock, shot_compare, shot_io};
+use crate::{Hw, acquire, clock, shot_compare};
 use console::reply::screen as reply;
 use console::{Action, Line, ScreenCmd, lit, reply_lit};
+use files::shot::ShotIo;
 use fpgamap::glass::lines::CutDump;
 use fpgamap::glass::readback::Waiter;
 use ui::BandFrame;
@@ -414,7 +415,7 @@ impl Waiter for FramePump<'_> {
 #[inline(never)]
 pub(crate) fn screenshot(
     out: &mut Line,
-    flash: Option<&mut shot_io::ShotIo>,
+    flash: Option<&mut ShotIo>,
     mut glass: Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
     usb: HeldUsb<'_>,

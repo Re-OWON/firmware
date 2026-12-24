@@ -6,7 +6,8 @@ use crate::pass::screen::{BandHw, show_busy_page};
 use crate::pass::selfcal::selfcal_end;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Mode, Pass, UiState, Work};
-use crate::{Hw, acquire, msc, ref_io};
+use crate::{Hw, acquire, msc};
+use files::refs::RefIo;
 
 /// The shadow loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
 /// the take of an on FFT view (`FFT 1`, fpgamap::fft::view_take; None while the view's source
@@ -51,7 +52,7 @@ pub(crate) fn image_loaded_start(
     hw: &mut Hw,
     acq: &mut AcqState,
     ui: &mut UiState,
-    ref_io: &mut ref_io::RefIo,
+    ref_io: &mut RefIo,
     fresh: bool,
 ) -> acquire::Outcome {
     let fpga = &mut hw.fpga;
@@ -78,7 +79,7 @@ pub(crate) fn pass_timed(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
     ui: &mut UiState,
-    ref_io: &mut ref_io::RefIo,
+    ref_io: &mut RefIo,
     ms: u32,
 ) {
     acq.acquire.modulation_pass(fpga, acq.app.gen_settings().modulation(), ms);
