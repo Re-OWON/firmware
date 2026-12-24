@@ -56,7 +56,7 @@ pub(super) struct FftState {
     /// `raw_page` (input of the host f64 reference of the device record); no spectrum, no view.
     pub(super) raw: bool,
     pub(super) done: bool,
-    /// The acquisition setup of the record the result is from (FFT pacing: a kept result needs the same setup).
+    /// The acquisition setup of the record the result is from (FFT pacing: a kept result needs the same setup and `gen`).
     pub(super) setup: Setup,
     /// The record generation the result is from (SHADOWF? reports it, not the latest run's).
     pub(super) gen: u32,

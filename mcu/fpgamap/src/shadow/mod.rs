@@ -580,12 +580,13 @@ impl<'a> Shadow<'a> {
     }
 
     /// The FFT summary of the newest finished FFT run while it belongs to the shown record (same acquisition setup,
-    /// record generation unchanged), the view as drawn now (`fft_view::drawn_cfg`); None = no such run. Valid while a
+    /// and the spectrum itself from the shown record generation: a kept result of an older generation is no summary of
+    /// the shown record, `LatestFft::gen`), the view as drawn now (`fft_view::drawn_cfg`); None = no such run. Valid while a
     /// later loop run is Running (`SHADOWF?` without a page; main loop only).
     #[inline(never)]
     pub fn latest_fft(&self, setup: Option<&Setup>, rec: RecordView) -> Option<LatestFft> {
         self.latest_meas(setup, rec)?;
-        let mut l = self.bufs.latest_fft?;
+        let mut l = self.bufs.latest_fft.filter(|l| l.gen == rec.gen)?;
         l.view = l.view.map(|(c, m)| (fft_view::drawn_cfg(&c, self.res.fft_view.as_ref()), m));
         Some(l)
     }
@@ -657,7 +658,7 @@ impl<'a> Shadow<'a> {
     /// Starts a run on the held record of `setup`; `held` = acquire::held; `fft` = the FFT shadow's source + window +
     /// RAW (no compute steps, see `raw_page`).
     /// `may_keep` (FFT pacing, loop runs paced by take::FftPacer): the run skips the `fft` take and keeps the last
-    /// result when that is finished, non-RAW, of the same acquisition setup, FFT take + window, and no FFT view
+    /// result when that is finished, non-RAW, of the same acquisition setup and record generation, FFT take + window, and no FFT view
     /// change restarted the trace since (equality by construction); otherwise the run
     /// carries the take. Ok(true) = this run carries the FFT take.
     /// `defer` (loop runs, deferred FFT compute): an 8K take while the last result is keepable is deferred (FFT_NEXT, the
@@ -691,7 +692,7 @@ impl<'a> Shadow<'a> {
             let (last, next) = (&mut res.fft, &mut res.fft_next);
             let restarted = res.view_restart;
             let same = |f: &FftState| {
-                !f.raw && Some(&f.setup) == setup && !restarted
+                !f.raw && Some(&f.setup) == setup && f.gen == rec.gen && !restarted
                     && fft.is_some_and(|(take, window, raw)| !raw && take == f.take && window == f.window)
             };
             let keepable = last.as_ref().is_some_and(|f| f.done && same(f));

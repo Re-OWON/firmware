@@ -750,6 +750,11 @@ fn fft_pace_truth_table() {
     }
 }
 
+/// The record generation of the loop runs of the overlap tests: one generation in RUN (acquire.rs bumps it only at start, select_segment,
+/// run_stop, shot_hold, shot_release; FftState::gen must equal it for a result to be kept, so runs of different
+/// generations are no keep / defer chain). The runs are told apart by their spectra (`overlap_direct`).
+const LOOP_GEN: u32 = 5;
+
 /// The record of overlap run `k` on lane 0: the test record read at every (k + 1)-th pop (another frequency per run,
 /// so a spectrum or a Timing from the wrong run's codes does not match).
 fn overlap_record(m: &mut Model, k: usize) {
@@ -817,7 +822,7 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
         let (mut sh, _ro) = fresh();
         let (mut waits, mut passes, mut in_run) = (0usize, 0usize, 0usize);
         for k in 0..RUNS {
-            let rec = RecordView { stopped: true, gen: k as u32, gain: [1024; 2] };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2] };
             let mut m = model(&s);
             overlap_record(&mut m, k);
             // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over a pending one
@@ -844,7 +849,7 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
             let shown = k.saturating_sub(1);
             sh.fft_with(|f| {
                 let f = f.expect("no FFT result");
-                assert_eq!(f.gen, shown as u32, "every {every} run {k}: the shown result's run");
+                assert_eq!(f.gen, LOOP_GEN, "every {every} run {k}: the shown result's record generation");
                 assert!(f.spectrum == direct[shown], "every {every} run {k}: the spectrum of run {shown}");
             });
         }
@@ -852,7 +857,7 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
         while sh.compute_pending() {
             sh.compute_step(Some(&s));
         }
-        sh.fft_with(|f| assert!(f.is_some_and(|f| f.gen == RUNS as u32 - 1 && f.spectrum == direct[RUNS - 1]), "every {every}: the last result"));
+        sh.fft_with(|f| assert!(f.is_some_and(|f| f.spectrum == direct[RUNS - 1]), "every {every}: the last result"));
         assert!(if every == 0 { waits > 0 && in_run == (RUNS - 2) * FFT_COMPUTE_STEPS as usize } else { in_run > 0 },
                 "every {every}: {waits} waiting passes, {in_run} compute steps inside runs");
     }
@@ -869,7 +874,7 @@ fn overlap_abort_keeps_the_pending_fft() {
         let mut m = model(&s);
         for k in 0..3 {
             overlap_record(&mut m, k);
-            let rec = RecordView { stopped: true, gen: k as u32, gain: [1024; 2] };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2] };
             assert_eq!(sh.start(&mut m, Some(&s), true, 0, take, false, true, rec, Holder::ShadowLoop, None), Ok(true));
             if k == 2 {
                 // run 2 over the pending compute of run 1: up to its waiting FFT pop, or past its first FFT pop
@@ -891,7 +896,7 @@ fn overlap_abort_keeps_the_pending_fft() {
             sh.compute_step(Some(&s));
         }
         // the result of run 1 (its compute ended before run 2's pops, or went on after the abort)
-        sh.fft_with(|f| assert!(f.is_some_and(|f| f.gen == 1 && f.spectrum == overlap_direct(1)), "own pops {own_pops}"));
+        sh.fft_with(|f| assert!(f.is_some_and(|f| f.spectrum == overlap_direct(1)), "own pops {own_pops}"));
     }
 }
 
@@ -1065,7 +1070,7 @@ fn overlap_failed_carrier_drops_its_early_loaded_fft() {
     for abort in [false, true] {
         let (mut sh, _ro) = fresh();
         for k in 0..4 {
-            let rec = RecordView { stopped: true, gen: k as u32, gain: [1024; 2] };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2] };
             let mut io = LateReady { m: model(&s), late: false };
             overlap_record(&mut io.m, k);
             assert_eq!(sh.start(&mut io, Some(&s), true, 1000 * k as u32, take, false, true, rec, Holder::ShadowLoop, None), Ok(true));
@@ -1090,7 +1095,7 @@ fn overlap_failed_carrier_drops_its_early_loaded_fft() {
                     assert_eq!(sh.outcome, Outcome::Failed("record changed"));
                 }
                 assert!(!sh.compute_pending() && sh.res.fft_next.is_none(), "abort {abort}: the failed carrier's FFT is dropped");
-                sh.fft_with(|f| assert!(f.is_some_and(|f| f.gen == 1 && f.spectrum == overlap_direct(1)), "abort {abort}: run 1's result stays"));
+                sh.fft_with(|f| assert!(f.is_some_and(|f| f.spectrum == overlap_direct(1)), "abort {abort}: run 1's result stays"));
                 continue;
             }
             while sh.active() {
@@ -1101,7 +1106,7 @@ fn overlap_failed_carrier_drops_its_early_loaded_fft() {
         while sh.compute_pending() {
             sh.compute_step(Some(&s));
         }
-        sh.fft_with(|f| assert!(f.is_some_and(|f| f.gen == 3 && f.spectrum == overlap_direct(3)), "abort {abort}: run 3's own result"));
+        sh.fft_with(|f| assert!(f.is_some_and(|f| f.spectrum == overlap_direct(3)), "abort {abort}: run 3's own result"));
     }
 }
 
@@ -1158,7 +1163,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
             let (mut sh, _ro) = fresh();
             let mut m = model(&s);
             overlap_record(&mut m, k);
-            let rec = RecordView { stopped: true, gen: k as u32, gain: [1024; 2] };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2] };
             assert_eq!(sh.start(&mut m, Some(&s), true, 0, take, false, false, rec, Holder::ShadowLoop, None), Ok(true));
             while sh.active() {
                 assert!(!overlap_pass(&mut sh, &mut m, &s, rec, false), "{window:?}: no deferred step inline");
@@ -1170,7 +1175,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
         let (mut sh, _ro) = fresh();
         let (mut waits, mut takes_over_pending) = (0usize, 0usize);
         for k in 0..RUNS {
-            let rec = RecordView { stopped: true, gen: k as u32, gain: [1024; 2] };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2] };
             let mut m = model(&s);
             overlap_record(&mut m, k);
             let pending = sh.compute_pending();
@@ -1196,7 +1201,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
             assert_eq!(sh.compute_pending(), k >= 1, "{window:?} run {k}: read 1 deferred");
             sh.fft_with(|f| {
                 let f = f.expect("no FFT result");
-                assert_eq!(f.gen, shown as u32, "{window:?} run {k}: the shown result's run");
+                assert_eq!(f.gen, LOOP_GEN, "{window:?} run {k}: the shown result's record generation");
                 assert!(f.spectrum == inline[shown], "{window:?} run {k}: columns + peak of run {shown} = inline");
             });
         }
@@ -1205,7 +1210,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
         }
         sh.fft_with(|f| {
             let f = f.expect("no last result");
-            assert_eq!(f.gen, RUNS as u32 - 1);
+            assert_eq!(f.gen, LOOP_GEN);
             assert!(f.spectrum == inline[RUNS - 1], "{window:?}: the last result = inline");
             assert_eq!((f.spectrum.peak_bin, f.spectrum.peak_code), (inline[RUNS - 1].peak_bin, inline[RUNS - 1].peak_code));
         });
@@ -1228,7 +1233,7 @@ fn view_off_restart_does_not_block_the_deferred_take() {
         sh.set_fft_view(&fft::Fft { on: true, size: fft::Size::K8, ..fft::Fft::DEFAULT });
         sh.set_fft_view(&fft::Fft::DEFAULT);
         for k in 0..3usize {
-            let rec = RecordView { stopped: true, gen: k as u32, gain: [1024; 2] };
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2] };
             let mut m = model(&s);
             overlap_record(&mut m, k);
             assert_eq!(sh.compute_pending(), k >= 2, "{size:?} run {k}: the run before left its compute pending");
@@ -1246,10 +1251,10 @@ fn view_off_restart_does_not_block_the_deferred_take() {
         while sh.compute_pending() {
             sh.compute_step(Some(&s));
         }
-        sh.fft_with(|f| assert_eq!(f.expect("no last result").gen, 2, "{size:?}: the last run's result published"));
+        sh.fft_with(|f| assert_eq!(f.expect("no last result").gen, LOOP_GEN, "{size:?}: the last run's result published"));
         // the view back on restarts the traces again (`on` is a restarts key): the next run is unkeepable
         sh.set_fft_view(&fft::Fft { on: true, size: fft::Size::K8, ..fft::Fft::DEFAULT });
-        let rec = RecordView { stopped: true, gen: 3, gain: [1024; 2] };
+        let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2] };
         let mut m = model(&s);
         assert_eq!(sh.start(&mut m, Some(&s), true, 0, take, false, true, rec, Holder::ShadowLoop, None), Ok(true));
         assert_eq!(sh.run.as_ref().map(|r| r.deferred), Some(false), "{size:?}: the view switch-on run computes inline");
