@@ -100,3 +100,49 @@ fn partial_sweeps_refusals_and_a_restart_during_the_export() {
     assert_eq!(export(&mut io, &mut d, &running, &hold, 302).note, "No data");
     assert!(io.idle() && io.percent().is_none());
 }
+
+/// The BODE.CSV export of 301 points (3 clusters) replacing an earlier 21-point export (1 cluster = a new chain, `old`
+/// freed in the Free step), `passes` passes in (1 = the next one is Free, 2 = the first Write), then the USB host
+/// changes the drive (`host`, given the first cluster of `old`): the next pass must end with "Error" and write nothing:
+/// the image is byte-equal to what the host left.
+fn host_changes_mid_save(passes: usize, host: impl FnOnce(&mut Ram, u16)) {
+    let (sw0, hold0) = swept(0, Some(20));
+    let (sw, hold) = swept(3, None);
+    let (mut d, mut io) = (ram(), BodeCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(&sw0, &hold0, 0).is_none());
+    assert_eq!(export(&mut io, &mut d, &sw0, &hold0, 1).note, "Saved");
+    let old = Volume::mount(&mut d).unwrap().lookup(&mut d, NAME).unwrap().unwrap().cluster;
+    assert!(io.request(&sw, &hold, 100).is_none());
+    for k in 0..passes {
+        assert!(io.poll(&mut d, &hold, &sw, 101 + k as u32).is_none());
+    }
+    host(&mut d, old);
+    let image = d.d.clone();
+    let o = export(&mut io, &mut d, &sw, &hold, 200);
+    assert_eq!((o.note, o.name), ("Error", NAME));
+    assert!(io.idle());
+    assert!(d.d == image, "the save wrote to the host's drive");
+}
+
+/// The host's own file `name` of `len` bytes (a plain file, content = `fill`).
+fn host_file(d: &mut Ram, name: &str, len: u32, fill: u8) {
+    let v = Volume::mount(d).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    let _ = v.remove(d, &mut s, name);
+    let e = v.create_len(d, &mut s, "", name, len).unwrap();
+    for c in 0..len.div_ceil(SECTOR) {
+        v.write_cluster(d, name, &e, c, &[fill; fat::SECTOR]).unwrap();
+    }
+}
+
+/// C28-1: a write that fails because the host changed the drive removes only this save's own file: the host replaced
+/// BODE.CSV (a file of its own under the name stays), or reformatted and wrote a BODE.CSV (same).
+#[test]
+fn a_failed_write_never_removes_the_hosts_file() {
+    host_changes_mid_save(2, |d, _| host_file(d, NAME, 5_000, 0xA5));
+    host_changes_mid_save(2, |d, _| {
+        d.d = crate::test_drive::drive();
+        host_file(d, NAME, 9_000, 0x5A);
+    });
+}

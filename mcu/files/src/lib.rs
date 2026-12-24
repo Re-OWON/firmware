@@ -327,7 +327,8 @@ impl FileSave {
                 let r = drive.lend(|d, sector: &mut Sector| {
                     let r = volume.free_chain(d, sector, old);
                     if r.is_err() {
-                        let _ = volume.remove(d, sector, name); // no full-size file of stale clusters
+                        // no full-size file of stale clusters: this save's own file only (a file the host put under the name stays)
+                        let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);
                     }
                     r
                 });
@@ -348,8 +349,9 @@ impl FileSave {
                     sector[n..].fill(0);
                     let r = volume.write_cluster(d, name, &entry, cluster, sector);
                     if r.is_err() {
-                        // No full-size file of stale clusters left behind.
-                        let _ = volume.remove(d, sector, name);
+                        // No full-size file of stale clusters left behind: this save's own file only (write_cluster fails
+                        // with Changed exactly when the host replaced the file or the volume; that file stays)
+                        let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);
                     }
                     r
                 });
