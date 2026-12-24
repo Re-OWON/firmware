@@ -7,7 +7,9 @@ use fpgamap::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep, TIMEBASES};
 use fpgamap::chan_math::{Lane, Math, Op, display_read};
 use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::regs::{self, Bus, addr};
-use fpgamap::spans::{EMPTY, SPAN_COLS, Span, display_lanes, display_math_at, display_math_piece};
+use fpgamap::spans::{
+    ChannelLanes, DisplayRead, EMPTY, MathLanes, SPAN_COLS, Span, display_lanes, display_math,
+};
 use fpgamap::take::Partial;
 use fpgamap::trig_align::{Align, Edge};
 use fpgamap::window::{self, ChanY, Mode, Place, Window};
@@ -89,15 +91,10 @@ fn draw_style(
     let mut out = [[OLD; SPAN_COLS]; 2];
     display_lanes(
         &mut b,
+        &DisplayRead { win, acq, part, vectors },
         at.single,
-        on,
-        &mut out,
-        [ChanY::default(); 2],
-        vectors,
-        win,
-        acq,
-        part,
         window::take_pops(win),
+        ChannelLanes { on, out: &mut out, y: [ChanY::default(); 2] },
         align,
         None,
     );
@@ -607,19 +604,15 @@ fn draw_math(
     let (mut out, mut lane2) = ([[OLD; SPAN_COLS]; 2], [OLD; SPAN_COLS]);
     let y = ChanY::default();
     let count = taken.win_len;
-    // display_math_piece: lane 0 = CH1, out[1] = CH2 (with its ChanY), the last lane = Math
+    // display_math: lane 0 = CH1, out[1] = CH2 (with its ChanY), the last lane = Math
     if piece == 0 {
-        display_math_at(
+        display_math(
             &mut b,
-            &mut out,
-            (y, &mut lane2),
-            y,
+            &DisplayRead { win, acq: a, part, vectors: true },
+            (0, count),
             math,
-            true,
-            win,
-            a,
-            part,
-            count,
+            MathLanes { channels: &mut out, y: [y, y], math: &mut lane2 },
+            None,
             align,
         )
         .unwrap();
@@ -628,17 +621,12 @@ fn draw_math(
         let mut first = 0;
         while first < count {
             let k = piece.min(count - first);
-            display_math_piece(
+            display_math(
                 &mut b,
-                &mut out,
-                (y, &mut lane2),
-                y,
-                math,
-                true,
-                win,
-                a,
-                part,
+                &DisplayRead { win, acq: a, part, vectors: true },
                 (first, k),
+                math,
+                MathLanes { channels: &mut out, y: [y, y], math: &mut lane2 },
                 Some(&mut resume),
                 align,
             )
@@ -1291,15 +1279,10 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 let mut align = Align { edge: RISING, lane: 0, skip: None };
                 display_lanes(
                     &mut b,
+                    &DisplayRead { win: &win, acq: &a, part, vectors: true },
                     at.single,
-                    [true; 2],
-                    &mut out,
-                    [ChanY::default(); 2],
-                    true,
-                    &win,
-                    &a,
-                    part,
                     window::take_pops(&win),
+                    ChannelLanes { on: [true; 2], out: &mut out, y: [ChanY::default(); 2] },
                     &mut align,
                     Some((&mut hold, run)),
                 );

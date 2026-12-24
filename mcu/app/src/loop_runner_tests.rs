@@ -748,7 +748,7 @@ mod console_shadow {
     use crate::shadow_loop::RunEnd;
     use fpgamap::acquire::RecordView;
     use fpgamap::readout::{Holder, ReadOut};
-    use fpgamap::shadow::{Outcome, Shadow, ShadowBufs};
+    use fpgamap::shadow::{Outcome, RunReads, RunRecord, Shadow, ShadowBufs};
     use fpgamap::start::Setup;
     use fpgamap::take::ARENA_POINTS;
     use std::boxed::Box;
@@ -815,15 +815,10 @@ mod console_shadow {
             if ro.refusing(Holder::ShadowLoop).is_none() {
                 let r = sh.start(
                     &mut *m,
-                    Some(s),
-                    true,
+                    RunRecord { setup: Some(s), held: true, view: rec },
+                    RunReads { may_keep, ..Default::default() },
                     ms,
-                    None,
-                    may_keep,
-                    false,
-                    rec,
                     Holder::ShadowLoop,
-                    None,
                 );
                 l.started(ms, r);
             }
@@ -843,7 +838,13 @@ mod console_shadow {
         assert!(l.ok > 0, "loop runs on the held record: {l:?}");
         // console SHADOW (fw console_cmd/shadow.rs ShadowStart)
         assert_eq!(
-            sh.start(&mut m, Some(&s), true, 2000, None, false, false, REC, Holder::Shadow, None),
+            sh.start(
+                &mut m,
+                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunReads::default(),
+                2000,
+                Holder::Shadow
+            ),
             Ok(false)
         );
         l.console_started();

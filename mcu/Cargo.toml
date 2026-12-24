@@ -112,7 +112,7 @@ opt-level = "z"
 # "z" (the level was "s" before: at z the hot path Shadow::poll<FifoIo> ran minsize, no inlining + outliner, a cause of the
 # low FFT rate). Each fn instantiated in fw takes fw's level, so the per-sample / per-step path carries
 # #[optimize(speed)] at its definition: fpgamap Shadow::poll, pops::pop_burst / pop_lane / pop_math / pop_pairs /
-# feed_timing, spans::display_lane_at / display_math_piece / display_math_interp, scope_core meas_stream Timing::add_pairs,
+# feed_timing, spans::display_lanes / display_math / display_math_interp, scope_core meas_stream Timing::add_pairs,
 # fw pass_shadow (step loop) and pass_power (loop timing; app::diag must-inline helpers, hot_calls.py --inline).
 # The other per-pass fw fns stay minsize (once per pass): speed on all 24 pass fns cost ~12 KB (trial: total margin 1500 B).
 # The FFT steps (scope_core fft_mcu, own speed marks) build identical at s or z. Total margin 4340 -> 7988 B.
