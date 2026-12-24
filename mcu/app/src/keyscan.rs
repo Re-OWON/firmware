@@ -176,4 +176,45 @@ mod tests {
         }
         assert_eq!((decode(0x000), menu_key(21)), (None, None));
     }
+
+    /// What every possible scan word means: its number (console `KEY?`) and the `Held` input of the
+    /// key events. Only the idle word, the 18 keys and the 2 two-key chords are known.
+    #[test]
+    fn every_scan_word_gives_its_number_and_key() {
+        use crate::keyrep::{ConsoleHold, Held};
+        use ui::menu::Key;
+        let hold = ConsoleHold::new();
+        let mut known = 0;
+        for word in 0..=u16::MAX {
+            let (number, held_as) = match word {
+                0x3FF => (Some(0), Held::Idle),
+                0x37B => (Some(1), Held::Key(Key::F1)),
+                0x3BB => (Some(2), Held::Key(Key::F2)),
+                0x3DB => (Some(3), Held::Key(Key::F3)),
+                0x3EB => (Some(4), Held::Key(Key::F4)),
+                0x377 => (Some(5), Held::Key(Key::Mode)),
+                0x3B7 => (Some(6), Held::Key(Key::Chan)),
+                0x3D7 => (Some(7), Held::Key(Key::Hor)),
+                0x3E7 => (Some(8), Held::Key(Key::Return)),
+                0x2FF => (Some(9), Held::Key(Key::System)),
+                0x1FF => (Some(10), Held::Key(Key::Save)),
+                0x3BE => (Some(11), Held::Key(Key::Up)),
+                0x3BD => (Some(12), Held::Key(Key::Down)),
+                0x37E => (Some(13), Held::Key(Key::Left)),
+                0x3DE => (Some(14), Held::Key(Key::Right)),
+                0x3EE => (Some(15), Held::Key(Key::Measure)),
+                0x3ED => (Some(16), Held::Key(Key::Auto)),
+                0x37D => (Some(17), Held::Key(Key::Trigger)),
+                0x3DD => (Some(18), Held::Key(Key::RunStop)),
+                // Left & Right, Up & Down: the bitwise AND of the two single words
+                0x35E => (Some(19), Held::Key(Key::LeftRight)),
+                0x3BC => (Some(20), Held::Key(Key::UpDown)),
+                _ => (None, Held::Unknown),
+            };
+            assert_eq!(decode(word), number, "word {word:#x}");
+            assert_eq!(held(decode(word), &hold, 0), held_as, "word {word:#x}");
+            known += u32::from(number.is_some());
+        }
+        assert_eq!(known, 21);
+    }
 }
