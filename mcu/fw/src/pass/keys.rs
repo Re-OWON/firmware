@@ -559,7 +559,7 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
         let u = acq.app.settings();
         let src = match mode {
             Mode::Dmm => Some(Source::Dmm),
-            Mode::Osc => Some(Source::Scope { mask: u.measures_shown(), ch: u.measure_source() as u8 }),
+            Mode::Osc => Some(Source::Scope { mask: u.measures_shown(), ch: u.measure_source() as u8, probe: u.measure_probe() }),
             _ => None,
         };
         let name = LOG_FILE_NAMES[(u.get(ui::menu::Setting::FileNumber) as usize).min(7)];

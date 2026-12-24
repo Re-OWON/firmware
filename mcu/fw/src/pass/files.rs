@@ -171,9 +171,9 @@ fn log_step(store: Store<'_>, acq: &mut AcqState, ui: &mut UiState, usb: &mut Us
     if files.log.due(ms) {
         let t = files.log.elapsed_ms(ms);
         let row = match source {
-            Source::Scope { mask, ch } => {
+            Source::Scope { mask, ch, probe } => {
                 let values = (ui.readout.meas_values.0 == ch as usize).then_some(&ui.readout.meas_values.1);
-                scope_row(t, mask, values, acq.app.settings().measure_probe())
+                scope_row(t, mask, values, probe, acq.app.settings().measure_probe())
             }
             Source::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref(), ui.dmm_ui.variant),
         };

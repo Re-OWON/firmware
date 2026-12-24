@@ -21,36 +21,64 @@ fn reading(count: u16, exp: u8, unit: Unit, func: Func, range: u8, auto: bool) -
 
 #[test]
 fn header_names_the_interval_and_the_shown_types_with_units() {
-    assert_eq!(header(Source::Scope { mask: TYPES_FREQ_VPP, ch: 0 }, 1).as_str(), std::format!("Elapsed s (interval 10 s),Freq (Hz),{PKPK} (V)\r\n"));
-    assert_eq!(header(Source::Scope { mask: 1 << 1 | 1 << 8, ch: 0 }, 0).as_str(), "Elapsed s (interval 1 s),Period (s),Rise (s)\r\n");
+    assert_eq!(header(Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 }, 1).as_str(), std::format!("Elapsed s (interval 10 s),Freq (Hz),{PKPK} (V)\r\n"));
+    assert_eq!(header(Source::Scope { mask: 1 << 1 | 1 << 8, ch: 0, probe: 1 }, 0).as_str(), "Elapsed s (interval 1 s),Period (s),Rise (s)\r\n");
     assert_eq!(header(Source::Dmm, 2).as_str(), "Elapsed s (interval 60 s),Reading,Unit,Range\r\n");
 }
 
 #[test]
-fn scope_row_is_elapsed_seconds_then_the_readout_texts() {
+fn scope_row_is_elapsed_seconds_then_numbers_in_the_header_units() {
     let mut v = [None; fpgamap::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(1_000_000));
     v[5] = Some(Value::Uv(2_000_000));
-    assert_eq!(scope_row(12_345, TYPES_FREQ_VPP, Some(&v), 1).as_str(), "12.345,1.000kHz,2.000V\r\n");
+    assert_eq!(scope_row(12_345, TYPES_FREQ_VPP, Some(&v), 1, 1).as_str(), "12.345,1000.000,2.000000\r\n");
     // the probe factor as the readout: levels at the probe tip
-    assert_eq!(scope_row(0, TYPES_FREQ_VPP, Some(&v), 10).as_str(), "0.000,1.000kHz,20.00V\r\n");
+    assert_eq!(scope_row(0, TYPES_FREQ_VPP, Some(&v), 10, 10).as_str(), "0.000,1000.000,20.000000\r\n");
 }
 
+/// Every type once, small values kept: 2.5 us and 1 uV are numbers in s and V.
 #[test]
-fn scope_row_micro_stays_ascii_u_in_every_look() {
-    // the screen shows the look's micro (fresh "μ"); the CSV is ASCII (ui::measure_view::line_ascii)
+fn scope_row_values_of_every_unit() {
     let mut v = [None; fpgamap::measure::Kind::COUNT];
-    v[1] = Some(Value::Ps(2_500_000)); // Period 2.5 us
-    v[5] = Some(Value::Uv(1)); // Pk-pk 1 uV
-    assert_eq!(scope_row(0, 1 << 1 | 1 << 5, Some(&v), 1).as_str(), "0.000,2.500us,1.000uV\r\n");
+    v[1] = Some(Value::Ps(2_500_000));
+    v[5] = Some(Value::Uv(1));
+    v[12] = Some(Value::MilliDb(-6_020));
+    v[13] = Some(Value::MilliDeg(45_000));
+    v[14] = Some(Value::SignedPs(-3_000));
+    v[15] = Some(Value::Permille(255));
+    let mask = 1 << 1 | 1 << 5 | 1 << 12 | 1 << 13 | 1 << 14 | 1 << 15;
+    assert_eq!(scope_row(0, mask, Some(&v), 1, 1).as_str(), "0.000,0.000002500000,0.000001,-6.02,45.0,-0.000000003000,25.5\r\n");
+}
+
+/// A current probe: header and values in A; a probe changed between V and A during the log leaves the levels empty.
+#[test]
+fn scope_row_of_a_current_probe_is_in_amperes() {
+    let amps = 100 | fpgamap::user::AMP;
+    assert_eq!(header(Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: amps }, 0).as_str(), std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (A)\r\n"));
+    let mut v = [None; fpgamap::measure::Kind::COUNT];
+    v[0] = Some(Value::MilliHz(1_000));
+    v[5] = Some(Value::Uv(2_500));
+    assert_eq!(scope_row(0, TYPES_FREQ_VPP, Some(&v), amps, amps).as_str(), "0.000,1.000,0.250000\r\n");
+    assert_eq!(scope_row(0, TYPES_FREQ_VPP, Some(&v), amps, 10).as_str(), "0.000,1.000,\r\n");
+}
+
+/// The longest header and row of 6 types keep their line end.
+#[test]
+fn six_types_fit_in_a_row() {
+    let slow = [Some(Value::SignedPs(-1_000_000_000_000_000)); fpgamap::measure::Kind::COUNT];
+    for skip in 0..11 {
+        let mask = 0x3F << skip;
+        assert!(header(Source::Scope { mask, ch: 0, probe: 1 }, 2).as_str().ends_with(")\r\n"));
+        assert!(scope_row(u32::MAX, mask, Some(&slow), 1, 1).as_str().ends_with("0\r\n"));
+    }
 }
 
 #[test]
 fn scope_row_with_no_value_has_an_empty_field() {
     let mut v = [None; fpgamap::measure::Kind::COUNT];
     v[5] = Some(Value::Uv(2_000_000));
-    assert_eq!(scope_row(1_000, TYPES_FREQ_VPP, Some(&v), 1).as_str(), "1.000,,2.000V\r\n");
-    assert_eq!(scope_row(2_000, TYPES_FREQ_VPP, None, 1).as_str(), "2.000,,\r\n");
+    assert_eq!(scope_row(1_000, TYPES_FREQ_VPP, Some(&v), 1, 1).as_str(), "1.000,,2.000000\r\n");
+    assert_eq!(scope_row(2_000, TYPES_FREQ_VPP, None, 1, 1).as_str(), "2.000,,\r\n");
 }
 
 #[test]
@@ -73,7 +101,7 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
 fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     let mut d = ram();
     let mut l = Logger::new();
-    let src = Source::Scope { mask: TYPES_FREQ_VPP, ch: 0 };
+    let src = Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 };
     l.start("LOG1.CSV", 0, src, 100).unwrap();
     let mut v = [None; fpgamap::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(50_000));
@@ -81,7 +109,7 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     let mut rows = 0;
     while ms < 100 + 3_500 {
         if l.due(ms) {
-            l.push_row(&scope_row(l.elapsed_ms(ms), TYPES_FREQ_VPP, Some(&v), 1), ms);
+            l.push_row(&scope_row(l.elapsed_ms(ms), TYPES_FREQ_VPP, Some(&v), 1, 1), ms);
             rows += 1;
         }
         assert!(l.poll(&mut d, ms).is_none());
@@ -91,7 +119,7 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     let end = l.finish(&mut d, || ms);
     let t = text(file(&mut d, "LOG1.CSV").unwrap());
     assert_eq!(end, Some(("Saved", t.len() as u32)));
-    assert_eq!(t, std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (V)\r\n0.000,50.00Hz,\r\n1.000,50.00Hz,\r\n2.000,50.00Hz,\r\n3.000,50.00Hz,\r\n"));
+    assert_eq!(t, std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (V)\r\n0.000,50.000,\r\n1.000,50.000,\r\n2.000,50.000,\r\n3.000,50.000,\r\n"));
     assert!(!l.active());
 }
 

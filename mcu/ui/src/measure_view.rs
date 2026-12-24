@@ -4,7 +4,7 @@
 //! stacked up from `bottom`. Labels: stock = the manual's abbreviations (F, T, Va, Mi, Ma, Vpp, V, RMS, RT, FT, PW, NW);
 //! fresh = the type's name in the Measure > Type list (`TYPE_NAMES`, one name per type on list and readout).
 
-use crate::cursor::{eng, eng_ascii};
+use crate::cursor::eng;
 use crate::draw::{slot_cell, slot_text, text_cell, text_width, KEY_AREA};
 use crate::text::{write_dec, Text24};
 use crate::{stock, Frame};
@@ -85,8 +85,7 @@ fn draw_math_tag(f: &mut Frame, v: &MeasureView, y: i32) {
 pub const MATH_TAG: &str = "Math";
 
 /// One value as text ("1.000kHz", "-"): levels at the probe tip.
-fn put_value(t: &mut Text24, v: Option<Value>, probe: u16, ascii: bool) {
-    let eng = if ascii { eng_ascii } else { eng };
+fn put_value(t: &mut Text24, v: Option<Value>, probe: u16) {
     let (n, exp, unit) = match v {
         None => {
             let _ = t.write_str("-");
@@ -100,7 +99,7 @@ fn put_value(t: &mut Text24, v: Option<Value>, probe: u16, ascii: bool) {
             return;
         }
         Some(Value::MilliDeg(m)) => {
-            let _ = fixed(t, m, 1, if ascii { "deg" } else { "\u{b0}" });
+            let _ = fixed(t, m, 1, "\u{b0}");
             return;
         }
         Some(Value::Permille(m)) => {
@@ -116,16 +115,14 @@ fn put_value(t: &mut Text24, v: Option<Value>, probe: u16, ascii: bool) {
 mod amp_tests {
     use super::*;
 
-    /// Duty 250 / 1000 reads "25.0%" (percent, one decimal), also in the ASCII look.
+    /// Duty 250 / 1000 reads "25.0%" (percent, one decimal).
     #[test]
     fn duty_reads_in_percent() {
-        for ascii in [false, true] {
-            let mut t = Text24::new();
-            put_value(&mut t, Some(Value::Permille(250)), 10, ascii);
-            assert_eq!(t.as_str(), "25.0%");
-        }
         let mut t = Text24::new();
-        put_value(&mut t, Some(Value::Permille(1000)), 10, false);
+        put_value(&mut t, Some(Value::Permille(250)), 10);
+        assert_eq!(t.as_str(), "25.0%");
+        let mut t = Text24::new();
+        put_value(&mut t, Some(Value::Permille(1000)), 10);
         assert_eq!(t.as_str(), "100.0%");
         assert_eq!(as_value(15, 750), Value::Permille(750));
     }
@@ -135,13 +132,13 @@ mod amp_tests {
         // 2.5 mV at the BNC of a 10 mV/A probe (factor 100): 250 mA; the tag carries the unit, not the scale
         let tag = user::PROBE_FACTOR[3] | user::AMP;
         let mut t = Text24::new();
-        put_value(&mut t, Some(Value::Uv(2_500)), tag, false);
+        put_value(&mut t, Some(Value::Uv(2_500)), tag);
         assert_eq!(t.as_str(), "250.0mA");
         let mut t = Text24::new();
-        put_value(&mut t, Some(Value::Uv(2_500)), 10, false);
+        put_value(&mut t, Some(Value::Uv(2_500)), 10);
         assert_eq!(t.as_str(), "25.00mV");
         let mut t = Text24::new();
-        put_value(&mut t, Some(Value::MilliHz(1000)), tag, false);
+        put_value(&mut t, Some(Value::MilliHz(1000)), tag);
         assert_eq!(t.as_str(), "1.000Hz", "non-level values keep their unit");
     }
 }
@@ -165,19 +162,10 @@ fn fixed(t: &mut Text24, milli: i64, decimals: u32, unit: &str) -> core::fmt::Re
 
 /// One readout line, e.g. stock "F:1.000kHz", "Vpp:2.000V", "RT:-"; fresh "Freq:1.000kHz", "Rise:-".
 pub fn line(k: usize, v: Option<Value>, probe: u16) -> Text24 {
-    line_in(k, v, probe, false)
-}
-
-/// `line` with the pure-ASCII micro "u" in every look: text that leaves the screen (the log CSV).
-pub fn line_ascii(k: usize, v: Option<Value>, probe: u16) -> Text24 {
-    line_in(k, v, probe, true)
-}
-
-fn line_in(k: usize, v: Option<Value>, probe: u16, ascii: bool) -> Text24 {
     let mut t = Text24::new();
     let _ = t.write_str(LABELS[k.min(LABELS.len() - 1)]);
     let _ = t.write_char(':');
-    put_value(&mut t, v, probe, ascii);
+    put_value(&mut t, v, probe);
     t
 }
 
@@ -204,7 +192,7 @@ fn stat_text(label: &str, k: usize, x: Option<i64>, probe: u16) -> Text24 {
     // Plain writes, no write!: core::fmt::write sits in slow flash (hot_calls.py, statsband2).
     let _ = t.write_str(label);
     let _ = t.write_char(':');
-    put_value(&mut t, x.map(|x| as_value(k, x)), probe, false);
+    put_value(&mut t, x.map(|x| as_value(k, x)), probe);
     t
 }
 
@@ -357,7 +345,7 @@ pub const COUNTER_ROWS: (i32, i32) = (KEY_AREA.y0 + 3, KEY_AREA.y0 + 3 + LINE_H 
 pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
     let mut t = Text24::new();
     let _ = t.write_str(if ch & 1 == 0 { "CH1 f:" } else { "CH2 f:" });
-    put_value(&mut t, milli_hz.map(Value::MilliHz), 1, false);
+    put_value(&mut t, milli_hz.map(Value::MilliHz), 1);
     t
 }
 

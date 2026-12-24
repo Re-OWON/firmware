@@ -144,18 +144,10 @@ pub fn eng<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt:
     crate::text::si(w, v, base_exp, unit, &ENG)
 }
 
-/// `eng` with the pure-ASCII micro "u" in every look: text that leaves the screen (the log CSV).
-pub fn eng_ascii<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt::Result {
-    crate::text::si(w, v, base_exp, unit, &ENG_ASCII)
-}
-
 /// The cursor / measure readout style of `eng`: the look's micro.
-const ENG: SiStyle = SiStyle { prefix: &crate::text::PREFIX_READOUT, ..ENG_ASCII };
-
-/// The style of `eng` with the ASCII micro.
-const ENG_ASCII: SiStyle = SiStyle {
+const ENG: SiStyle = SiStyle {
     cut: Cut { digits: 4, round: false, full_int: 3, lo: -4, hi: 3 },
-    prefix: &crate::text::PREFIX_LOWER,
+    prefix: &crate::text::PREFIX_READOUT,
     zero: crate::text::ZeroStyle::Bare,
 };
 
