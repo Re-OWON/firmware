@@ -91,7 +91,7 @@ fn refused_write_keeps_flash_gives_07_27_and_stops_later_writes() {
     let free = fat + 40;
     assert_eq!((r.pc_write(free, &[0x5A; SECTOR])), Some((0x07, 0x27)));
     assert_eq!((r.pc_write(data, &block_of(&image, data))), Some((0x07, 0x27)));
-    assert_eq!((r.disk.table_refused, r.disk.blocks_written, r.disk.blocks_skipped), (1, 0, 0));
+    assert_eq!((r.disk.table_refused, r.disk.blocks_written(), r.disk.blocks_skipped()), (1, 0, 0));
     assert!(r.flash() == image);
 }
 
@@ -114,7 +114,7 @@ fn replug_arms_the_guard_again_and_the_session_end_clears_the_latch() {
     r.disk.prevent_allow(false);
     assert!(!r.disk.pc_writes_stopped());
     assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), None);
-    assert_eq!(r.disk.blocks_written, 1);
+    assert_eq!(r.disk.blocks_written(), 1);
     assert_eq!(r.flash()[(fat as usize + 40) * SECTOR..][..SECTOR], [0x5A; SECTOR]);
     assert_eq!(r.disk.table_refused, 1, "the count is since start");
     // the table itself is still refused
@@ -165,17 +165,17 @@ fn equal_block_passes_without_the_guard_judging_it() {
     spi_flash::host::load(other.clone());
     let same = block_of(&other, fat);
     assert_eq!(r.pc_write(fat, &same), None);
-    assert_eq!((r.disk.blocks_skipped, r.disk.blocks_written, r.disk.table_refused), (1, 0, 0));
+    assert_eq!((r.disk.blocks_skipped(), r.disk.blocks_written(), r.disk.table_refused), (1, 0, 0));
     // One byte elsewhere in that block makes it differ: now it is judged. The broken entry passes,
     // the drive has it already.
     let mut changed = same.clone();
     changed[SECTOR - 1] ^= 1;
     assert_eq!(r.pc_write(fat, &changed), None);
-    assert_eq!((r.disk.blocks_written, r.disk.table_refused), (1, 0));
+    assert_eq!((r.disk.blocks_written(), r.disk.table_refused), (1, 0));
     // another broken value in the file's entry is a new fault: refused
     changed[at % SECTOR] ^= 0x10;
     assert!(r.pc_write(fat, &changed).is_some());
-    assert_eq!((r.disk.blocks_written, r.disk.table_refused), (1, 1));
+    assert_eq!((r.disk.blocks_written(), r.disk.table_refused), (1, 1));
     let _ = data;
 }
 
@@ -184,7 +184,7 @@ fn no_guard_writes_pass_as_before() {
     let (data, _) = table_block(&crate::test_drive::drive());
     let mut r = Rig::new(vec![0xFF; spi_flash::CAPACITY as usize]); // blank drive: no volume
     assert_eq!(r.pc_write(data, &[1; SECTOR]), None);
-    assert_eq!((r.disk.blocks_written, r.disk.table_refused), (1, 0));
+    assert_eq!((r.disk.blocks_written(), r.disk.table_refused), (1, 0));
 }
 
 #[test]
@@ -457,11 +457,11 @@ fn a_new_partition_layout_is_read_again_after_the_unmount() {
 fn a_failed_write_counts_as_a_change_of_the_drive() {
     let mut r = Rig::new(vec![0xFF; spi_flash::CAPACITY as usize]);
     assert!(!r.disk.take_host_write());
-    let written = r.disk.blocks_written;
+    let written = r.disk.blocks_written();
     let failed =
         r.disk.write_pc_block(&r.flash, &r.port, 40 * BLOCK_SIZE + 1, &[0x5A; SECTOR]).err();
     assert_eq!(failed.map(|s| (s.key, s.asc)), Some((0x03, 0x0C)));
-    assert_ne!(r.disk.blocks_written, written, "the settings save sees the write");
+    assert_ne!(r.disk.blocks_written(), written, "the settings save sees the write");
     assert!(r.disk.take_host_write() && !r.disk.take_host_write());
 }
 

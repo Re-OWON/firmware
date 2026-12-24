@@ -74,37 +74,10 @@ pub const INQUIRY: [u8; 36] = [
     b'0', b'.', b'1', b' ', // revision (4)
 ];
 
-/// The stale-mount rule's state and the counters of `STAT?` (app only, like the TABLE.BIN guard:
-/// the bootloader's rescue drive has no firmware save that could go stale).
 #[cfg(feature = "table-guard")]
-#[derive(Default)]
-pub struct Mount {
-    guard: sessionguard::SessionGuard,
-    /// PREVENT ALLOW MEDIUM REMOVAL commands with prevent = 1 / 0 seen, USB Suspend entries.
-    pub prevent: u32,
-    pub allow: u32,
-    pub suspend: u32,
-    /// PC WRITE commands refused because the mount is stale.
-    pub refused: u32,
-    /// SCSI opcode of the command that took the last one-shot UNIT ATTENTION (0 = none yet).
-    pub ua_opcode: u8,
-    /// The bus was in Suspend at the last `bus_state` (edge detection).
-    suspended: bool,
-    /// Drive address where the mounted volume's data area starts (BPB), 0 = not read yet.
-    data_start: u32,
-}
-
+mod mount;
 #[cfg(feature = "table-guard")]
-impl Mount {
-    #[inline]
-    pub fn session(&self) -> bool {
-        self.guard.session()
-    }
-    #[inline]
-    pub fn stale(&self) -> bool {
-        self.guard.stale()
-    }
-}
+pub use mount::Mount;
 
 /// `Drive::pending` bits for `Disk::after_access`.
 pub const CHANGED: u8 = 1;
@@ -132,8 +105,8 @@ pub struct Disk<'b> {
     /// Counters for the CDC `STAT?` line. `blocks_written` counts every block whose flash write
     /// began, a failed one too (`errors` counts that as well): the drive has changed. The rescue
     /// drive counts good writes only.
-    pub blocks_written: u32,
-    pub blocks_skipped: u32,
+    blocks_written: u32,
+    blocks_skipped: u32,
     pub errors: u32,
     /// `blocks_written` as `take_host_write` last saw it.
     written_seen: u32,
@@ -312,6 +285,24 @@ impl<'b> Disk<'b> {
         let allowed = self.mount.guard.write_allowed();
         self.mount.refused += u32::from(!allowed);
         allowed
+    }
+
+    /// Host block writes so far (see the field).
+    #[inline]
+    pub fn blocks_written(&self) -> u32 {
+        self.blocks_written
+    }
+
+    /// Host block writes that found the flash equal and wrote nothing.
+    #[inline]
+    pub fn blocks_skipped(&self) -> u32 {
+        self.blocks_skipped
+    }
+
+    /// Test double of a PC write that changed one flash block.
+    #[cfg(feature = "test-support")]
+    pub fn count_host_write(&mut self) {
+        self.blocks_written += 1;
     }
 
     /// The USB host changed a flash block since the last call (a copy onto the drive): true once.

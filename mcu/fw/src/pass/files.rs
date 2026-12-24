@@ -35,7 +35,7 @@ fn files_idle(w: &mut Work<'_>) -> bool {
     !acq.acquire.arb_link().pending()
         && !files.ref_io.save_waiting()
         && band_quiet
-        && files.saver.quiet(usb.disk.blocks_written)
+        && files.saver.quiet(usb.disk.blocks_written())
         && files.exports.idle()
         && !files.log.active()
         && !files.arb.active()

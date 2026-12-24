@@ -506,7 +506,7 @@ mod tests {
         h.passes(200);
         assert_eq!(gen_shape(&mut h), "FILE1", "slot 2 is missing: the shown shape stays FILE1");
         spi_flash::host::load(drive_with(&[("ARB1.CSV", ARB1), ("ARB2.CSV", ARB1)])); // the PC copied ARB2.CSV
-        h.s.usb.disk.blocks_written += 1;
+        h.s.usb.disk.count_host_write();
         h.passes(200);
         h.line("KEY F2");
         h.passes(200);
@@ -1116,7 +1116,7 @@ mod tests {
         let before = h.s.files.saver.writes;
         h.line("SCPI :CH1:COUPling AC");
         for _ in 0..20 {
-            h.s.usb.disk.blocks_written += 1;
+            h.s.usb.disk.count_host_write();
             h.passes(half_second);
             assert_eq!(h.s.files.saver.writes, before, "settings written between two host blocks");
         }

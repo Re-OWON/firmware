@@ -247,7 +247,7 @@ fn keys_press_run(
 #[inline(never)]
 pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32) {
     let Work { acq, ui, usb, files, .. } = &mut *w;
-    let writes = usb.disk.blocks_written.wrapping_add(usb.disk.blocks_skipped);
+    let writes = usb.disk.blocks_written().wrapping_add(usb.disk.blocks_skipped());
     if writes != usb.host_writes {
         usb.host_writes = writes;
         usb.host_write_ms = Some(ms);
