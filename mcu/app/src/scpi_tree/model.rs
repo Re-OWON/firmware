@@ -370,8 +370,9 @@ pub enum ScreenRead<'c> {
     Unavailable,
     /// A read-out can start.
     Idle,
-    /// READY came for the requested channel: the fw popped the record and released it; these are its screen codes
-    /// (the stock screen points of its display window; a running roll record: its written points only).
+    /// READY came for the requested channel: the fw popped the record and released it; these are
+    /// its screen codes (the screen points of its display window; a running roll record: its
+    /// written points only).
     Ready(&'c [i8]),
     /// No READY within the fw's deadline, or the acquisition changed meanwhile (released): -230.
     NoRecord,
@@ -405,7 +406,7 @@ impl DmmAsk {
 /// The model name: the one source of `:MODel?`, `*IDN?` and the DMM session variant.
 pub const MODEL: &str = "HDS307S";
 
-/// A fresh DMM session whose variant follows `MODEL` (stock: the variant comes from the *IDN model string).
+/// A fresh DMM session whose variant follows `MODEL`.
 pub fn dmm_session() -> Session {
     let mut s = Session::new();
     s.variant = ::dmm::Variant::from_model(MODEL);
@@ -675,7 +676,7 @@ impl<'v> Remote<'v> {
 
 impl Common for Remote<'_> {
     fn identify(&mut self, out: &mut dyn Write) -> fmt::Result {
-        // Stock shape (tools match "OWON"); the version field names the own firmware.
+        // Shape the host tools match ("OWON"); the version field names the own firmware.
         write!(out, "OWON,{},{},newmcu-{}", MODEL, self.serial, self.version)
     }
 

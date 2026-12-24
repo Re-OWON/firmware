@@ -770,7 +770,7 @@ fn dmm_nodes() {
 }
 
 
-/// The stock HEAD reply (V8.8.2 run in an emulator; 589 B JSON, prefix 4d020000).
+/// The HEAD reply of the original firmware (recorded; 589 B JSON, prefix 4d020000).
 const REFERENCE_HEAD: &str = concat!(
     r#"{"TIMEBASE":{"SCALE":"1.0ms","HOFFSET":0},"SAMPLE":{"FULLSCREEN":600,"SLOWMOVE":-1,"DATALEN":600,"#,
     r#""SAMPLERATE":"250KSa/s","TYPE":"SAMPle","DEPMEM":"4K"},"CHANNEL":[{"NAME":"CH1","DISPLAY":"ON","COUPLING":"DC","#,
@@ -847,8 +847,8 @@ impl Bench {
     }
 }
 
-/// HEAD TIMEBASE SCALE = the stock s/div label (TB_LABEL) for all 35 timebases: tb 0 "5.0ns", tb 16 "1.0ms"
-/// (the recorded stock reply, REFERENCE_HEAD), tb 34 "1000s" (not "1.0ks").
+/// HEAD TIMEBASE SCALE = the s/div label (TB_LABEL) for all 35 timebases: tb 0 "5.0ns", tb 16
+/// "1.0ms" (as in REFERENCE_HEAD), tb 34 "1000s" (not "1.0ks").
 #[test]
 fn head_json_timebase_is_the_reference_label() {
     let mut b = Bench::new();
@@ -869,7 +869,8 @@ fn head_json_timebase_is_the_reference_label() {
     }
 }
 
-/// HEAD = 4-byte LE length + JSON with the stock keys, order and value kinds; values follow the model.
+/// HEAD = 4-byte LE length + JSON with the keys, order and value kinds of REFERENCE_HEAD; values
+/// follow the model.
 #[test]
 fn head_json_has_the_reference_shape() {
     let mut b = Bench::new();
@@ -914,9 +915,9 @@ fn head_json_has_the_reference_shape() {
     assert!(h.contains(r#""CH1","DISPLAY":"ON","COUPLING":"AC","PROBE":"10X","SCALE":"500mV","OFFSET":25,"#), "{h}");
 }
 
-/// Stock V8.8.2 (emulated) answers every channel value at the
-/// probe tip: 1X 1 V/div, then PROBe 10X (range kept) -> :CH1:SCALe? 1e+01, HEAD SCALE "10.0 V"; SCALe 1V at 10X ->
-/// 1e+00 and "1.00 V". Host tools scale HEAD SCALE without the probe factor.
+/// Every channel value is answered at the probe tip: 1X 1 V/div, then PROBe 10X (range kept) ->
+/// :CH1:SCALe? 1e+01, HEAD SCALE "10.0 V"; SCALe 1V at 10X -> 1e+00 and "1.00 V". Host tools scale
+/// HEAD SCALE without the probe factor.
 #[test]
 fn probe_tip_convention() {
     let mut b = Bench::new();
@@ -1015,7 +1016,7 @@ fn head_rate_text_keeps_slow_fractions() {
     assert_eq!(text(250), "250mSa/s", "not '0Sa/s'");
 }
 
-/// Roll: the trigger status answers the stock scan token SCAN while rolling, STOP once stopped.
+/// Roll: the trigger status answers the scan token SCAN while rolling, STOP once stopped.
 #[test]
 fn trigger_status_answers_scan_in_roll() {
     let mut b = Bench::new();

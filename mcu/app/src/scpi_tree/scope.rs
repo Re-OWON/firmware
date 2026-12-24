@@ -501,7 +501,7 @@ pub(super) fn selfcal_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 
-/// Percent in steps of 10 (stock '60%').
+/// Percent in steps of 10 ('60%').
 fn brightness_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     write!(out, "{}%", (i.menu()[Setting::Brightness as usize] as u32 + 1) * 10)?;

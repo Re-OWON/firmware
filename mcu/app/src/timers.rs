@@ -1,17 +1,11 @@
-//! Timers: backlight time, auto shutdown and the turned-on time (HDS300 manual p20 System >
-//! Display 'Backlight time', 'Turned on'; System > System 'Shutdown Time'). Pure logic; the fw feeds it the uptime ms.
-//!
-//! Rules (stock function, our UX):
-//! - Backlight time (30 s / 60 s / 120 s / Unlimited): the backlight goes dark that long after the last key press.
-//! - Auto dim (Off / 15 s / 30 s / 60 s, default Off): on battery only (never on external power / USB), that long after the
-//!   last key the backlight drops to `DIM_DUTY`; any key restores it AND acts (the screen is still readable).
-//!   Plugging the charger in or choosing Off restores it too. A dark backlight (Backlight time) wins over the dim.
-//! - A key press while dark only turns the backlight back on: that press and the auto-repeats of the same hold do not act
-//!   (the user cannot see what the key would do).
-//! - Shutdown time (10 / 30 / 60 min / Unlimited, default Unlimited): power-off that long after the last activity.
-//!   Activity = a key press or remote use (SCPI / console command, mass-storage transfer, a running Self-cal): a unit
-//!   driven over USB is in use even without keys (our choice; the manual names keys only).
-//! - Changing either setting restarts the count from that moment (the key press that changed it is activity anyway).
+//! Timers: backlight time, auto dim, auto shutdown and turned-on time (HDS300 manual p20). Pure
+//! logic; the fw feeds it the uptime ms. Changing a setting restarts its count.
+//! - Backlight time (30 / 60 / 120 s / Unlimited): dark that long after the last key press. A key
+//!   press while dark only relights; it and its auto-repeats do not act.
+//! - Auto dim (Off / 15 / 30 / 60 s, default Off): on battery only; any key restores the duty and
+//!   acts. A dark backlight wins over the dim.
+//! - Shutdown time (10 / 30 / 60 min / Unlimited, default Unlimited): power-off that long after the
+//!   last activity: a key press or remote use (SCPI / console, mass-storage transfer, Self-cal).
 
 /// Backlight-time options in ms (index = `Setting::BacklightTime`; None = Unlimited).
 pub const BACKLIGHT_MS: [Option<u32>; 4] = [Some(30_000), Some(60_000), Some(120_000), None];

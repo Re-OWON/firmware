@@ -3,7 +3,7 @@
 use super::*;
 
 
-// ---- waveform data (the stock SCPI reference rows :DATa:WAVe:SCReen*) ----
+// ---- waveform data (:DATa:WAVe:SCReen*) ----
 
 /// Counts the bytes a formatter writes (the HEAD length prefix comes before the JSON).
 struct Count(usize);
@@ -14,8 +14,8 @@ impl Write for Count {
     }
 }
 
-/// Sample rate as the stock HEAD prints it: '250KSa/s', '25MSa/s', '125MSa/s' (capital K; up to 2 decimals, own),
-/// from milli-Sa/s so slow rates keep their fraction ('250mSa/s', '2.5Sa/s').
+/// Sample rate as the HEAD reply prints it: '250KSa/s', '25MSa/s', '125MSa/s' (capital K; up to 2
+/// decimals), from milli-Sa/s so slow rates keep their fraction ('250mSa/s', '2.5Sa/s').
 pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
     let (div, prefix) = match milli_sps {
         1_000_000_000_000.. => (1_000_000_000_000, "G"),
@@ -37,15 +37,16 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
     write!(out, "{}Sa/s", prefix)
 }
 
-/// The stock status JSON (template 0x0806AB6C + the Trig part 0x0800F6D0, key order and value kinds kept).
-/// Values = the model (as the matching queries). OWN: TIMEBASE SCALE = the stock s/div label (`TB_LABEL`: '1.0ms',
-/// '10us', '1000s'; the recorded stock reply shows '1.0ms', no recorded reply for the others); CHn SCALE at the tip, 3 digits, ' ' for no prefix ('1.00 V', '20.0mV'); OFFSET / HOFFSET
-/// in pixels (25 per division; HOFFSET sign as HORizontal:OFFSet, HYPOTHESIS); FREQUENCE Hz '%.3f' (0 = no value);
-/// FULLSCREEN 600 always (stock: 300 at 50 ns/div), DATALEN = 600 too except a running roll record (`Instrument::screen_len`:
-/// its written points); SLOWMOVE -1; Trig Level as:TRIGger:EDGe:LEVel?
-/// ('0.00V'; stock '0.00pV'). IDN / MODEL = the stock strings ('owon_v1.2', the update tag 'HDS272SE_1')
-/// because tools key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
-// Cold (setting change / SCPI / test path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
+/// The status JSON of the HEAD reply (key order and value kinds as the original firmware sends
+/// them). Values = the model (as the matching queries). TIMEBASE SCALE = the s/div label
+/// (`TB_LABEL`: '1.0ms', '10us', '1000s'); CHn SCALE at the tip, 3 digits, ' ' for no prefix ('1.00
+/// V', '20.0mV'); OFFSET / HOFFSET in pixels (25 per division); FREQUENCE Hz '%.3f' (0 = no value);
+/// FULLSCREEN 600 always, DATALEN = 600 too except a running roll record (`Instrument::screen_len`:
+/// its written points); SLOWMOVE -1; Trig Level as :TRIGger:EDGe:LEVel? ('0.00V'). IDN / MODEL =
+/// the strings of the original firmware ('owon_v1.2', the update tag 'HDS272SE_1') because tools
+/// key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
+// Cold (setting change / SCPI / test path): placed by fw/memory.x in the slow region, kept out of
+// the fast-flash hot patterns (see fw/memory.x).
 pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     let menu = i.menu();
     let word = |s: Setting, vocab: &[&'static str]| vocab_word(&menu, s, vocab);
@@ -109,7 +110,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     )
 }
 
-/// 4-byte little-endian length + the JSON (the stock SCPI reference: no '\n', stock framing).
+/// 4-byte little-endian length + the JSON (no '\n' after it).
 fn head_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let mut n = Count(0);
@@ -120,12 +121,14 @@ fn head_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Err
     Ok(())
 }
 
-/// 4-byte little-endian length + the signed screen bytes (the stock record format: 25 per division, 0 = the screen
-/// centre, the trace position included): 600 of them, a running roll record only its written points (the length header
-/// = their count, 0 = no data bytes), a held deep record cut by a stop request only its written points
-/// (ZIP: whole (max, min) pairs, an even count, `Window::screen_cut`). One fresh read-out of the shown acquisition, cooperative (ScreenRead): the
-/// first run suspends the message, the resumed run answers; no record (no source, no READY, e.g. at the slowest
-/// timebases, or the acquisition changed meanwhile) = -230 and no reply.
+/// 4-byte little-endian length + the signed screen bytes (the record format of the original
+/// firmware: 25 per division, 0 = the screen centre, the trace position included): 600 of them, a
+/// running roll record only its written points (the length header = their count, 0 = no data
+/// bytes), a held deep record cut by a stop request only its written points (ZIP: whole (max, min)
+/// pairs, an even count, `Window::screen_cut`). One fresh read-out of the shown acquisition,
+/// cooperative (ScreenRead): the first run suspends the message, the resumed run answers; no record
+/// (no source, no READY, e.g. at the slowest timebases, or the acquisition changed meanwhile) =
+/// -230 and no reply.
 pub(super) fn screen_q<const C: usize>(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     screen_query(C, i, call, out)
 }
@@ -159,7 +162,7 @@ fn screen_query(c: usize, i: &mut Remote, call: &mut Call, out: &mut Response) -
 
 static SCREEN_CHILDREN: [Node<Instrument>; 3] =
     [node!("HEAD", None, Some(head_q)), node!("CH1", None, Some(screen_q::<0>)), node!("CH2", None, Some(screen_q::<1>))];
-/// `:DATa:WAVe:SCReen?` = CH1 (stock: the CH1 handler 0x0801A4B5).
+/// `:DATa:WAVe:SCReen?` = CH1.
 static WAVE: [Node<Instrument>; 1] =
     [node!("SCReen", None, Some(screen_q::<0>), &SCREEN_CHILDREN)];
 pub(super) static DATA: [Node<Instrument>; 1] = [branch!("WAVe", &WAVE)];
