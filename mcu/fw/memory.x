@@ -287,8 +287,6 @@ SECTIONS
     *(.rodata.*_7console5parse* .rodata.*_7console4args* .rodata.*_7console5reply* .rodata.*11console_cmd*);
     /* the SCPI engine's message run (scpi crate Scpi<I>::run, generic over the instrument: the instance is emitted in the fw crate) */
     *(.text.*_4scpi*4Scpi*3run*);
-    /* the console's FFT shadow borrow (fpgamap Shadow::fft_with, generic: the instance is emitted in the fw crate) */
-    *(.text.*6Shadow8fft_with*);
     . = ALIGN(8);
   } > FLASH
 } INSERT AFTER .text;
