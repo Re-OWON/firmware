@@ -341,13 +341,15 @@ struct EyeScene {
     /// Lane b's flipping words from the OFFSET_CH2 value written (centring model); overrides `b_flips` once written.
     b_by_dac: Option<fn(u16) -> u32>,
     ofs_b: Option<u16>,
+    /// Lane b reads all negative (below the flip) instead of all zero while `unsettled` covers the record.
+    unsettled_negative: bool,
 }
 /// The eye model on the register file (fields through `Deref`: `e.records`, `e.zone_a`).
 type Eye = RegFile<EyeScene>;
 fn eye(unsettled_from: u32, unsettled_to: u32) -> Eye {
     RegFile::with(EyeScene { target: 0, phase: 0, records: 0, pops: 0, unsettled: unsettled_from..unsettled_to, ready: true, zone_a: true, zone_b: 30..=34,
               ready_after: 0, ready_polls: 0, b_flips: None,
-              b_by_dac: None, ofs_b: None })
+              b_by_dac: None, ofs_b: None, unsettled_negative: false })
 }
 impl Behaviour for EyeScene {
     fn write(&mut self, reg: u8, value: u16, _: &Written) {
@@ -385,7 +387,7 @@ impl Behaviour for EyeScene {
                 let a = if self.zone_a && (p >= 60 || p <= 1) && a != 0 { 0x88 } else { a };
                 let b = flip(b_words.map_or(k % 2 == 1, |w| (k as u32) < w));
                 let b = if self.unsettled.contains(&self.records) {
-                    0x00
+                    if self.unsettled_negative { 0xFE } else { 0x00 }
                 } else if self.zone_b.contains(&p) && b != 0 {
                     0x2c
                 } else {
@@ -464,6 +466,33 @@ fn phase_check_judges_a_stored_phase() {
     e.ready = false;
     assert_eq!(check(&mut e, 12, &mut t), phase::Check::Unproven);
     assert!(t.no_ready);
+}
+
+/// A lane stuck on one sign proves nothing, whichever sign: lane b all negative (below the flip) after the settle
+/// gives no verdict at the judged phase, as all-positive does.
+#[test]
+fn phase_check_lane_stuck_negative_is_unproven() {
+    let mut t = phase::Trace::default();
+    let stop = phase::SETTLED_RUN + 1;
+    let mut e = eye(stop, u32::MAX);
+    e.unsettled_negative = true;
+    let verdict = phase::check_logged(&mut e, &mut test_claim(Scan), phase::CheckBudget { centre: u32::MAX, verdict: u32::MAX }, || {},
+        phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: None }, 12);
+    assert_eq!(verdict, phase::Check::Unproven);
+    assert_eq!((e.records, t.void_phase), (stop + phase::RETRIES, Some(12)));
+}
+
+/// The phase that gave no verdict is reported inside 0..PERIOD: the stored phase 60 judges 60, 52 and 4 (= 60 + 8
+/// wrapped, no bad zone of lane a); lane b stops flipping before the third.
+#[test]
+fn phase_check_void_phase_wraps_past_the_period() {
+    let mut t = phase::Trace::default();
+    let mut e = eye(phase::SETTLED_RUN + 5, u32::MAX); // phase q_k: discarded record SR + 2k, judged SR + 2k + 1
+    e.zone_a = false;
+    let verdict = phase::check_logged(&mut e, &mut test_claim(Scan), phase::CheckBudget { centre: u32::MAX, verdict: u32::MAX }, || {},
+        phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: None }, 60);
+    assert_eq!(verdict, phase::Check::Unproven);
+    assert_eq!(t.void_phase, Some(4));
 }
 
 #[test]
@@ -564,6 +593,25 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
     e.ofs_b = Some(1000);
     let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
     assert!(t.trim_milli[1] >= 500, "{:?} {:?}", t, scan);
+}
+
+/// Overshoot of the centring: DAC 1000 reads all positive, 990 all negative, 995 half and half. The first step (-500
+/// milli-codes = DAC 990) overshoots, the second goes back by the halved step (+250): trim -250, in 2 steps.
+#[test]
+fn phase_centre_halves_the_step_after_an_overshoot() {
+    let ofs = phase::Offsets { dac: [2000, 1000], span: [3000, 3000] };
+    assert_eq!((ofs.trimmed(1, -500), ofs.trimmed(1, -250)), (990, 995));
+    let mut e = eye(0, 0);
+    e.ofs_b = Some(1000);
+    e.b_by_dac = Some(|d| match d {
+        1000.. => 0,
+        995..=999 => 256,
+        _ => 512,
+    });
+    let mut t = phase::Trace::default();
+    let scan = phase::calibrate_logged(&mut e, &mut test_claim(Scan), u32::MAX, || {}, phase::ScanCtx { window: scan_window().0, polls: 10, trace: &mut t, log: &mut |_, _| {}, ofs: Some(&ofs) });
+    assert_eq!(scan, phase::Scan::Centre(15));
+    assert_eq!((t.trim_milli, t.centre_steps), ([0, -250], 2), "{t:?}");
 }
 
 #[test]
