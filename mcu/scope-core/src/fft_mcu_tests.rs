@@ -330,8 +330,9 @@ fn flush_equals_full_log2() {
     }
 }
 
-/// A 16K load needs no zeroed arena: the pops of the first quarter set their points (`dif4_segment` SET), for every
-/// window, read and piece length (the fw's 64, the tests' 2048, one that cuts the quarters).
+/// A 16K load needs no zeroed arena: the pops of the first quarters set their points
+/// (`QuarterTerms::SET_QUARTERS`), for every window, read and piece length (the fw's 64, the tests'
+/// 2048, one that cuts the quarters).
 #[test]
 fn load_16k_overwrites_the_arena() {
     let pops = pops_of(&noise(16384, 77, 100));
@@ -842,7 +843,7 @@ fn dif4_matches_dft() {
         let mut y = [[0i16; 2]; MM];
         let mut sum_w = 0;
         for (c, chunk) in x.chunks(5).enumerate() {
-            sum_w += dif4_add(r, c * 5, chunk, &mut y, Window::Rect);
+            sum_w += dif4_add(c * 5, chunk, &mut y, Window::Rect);
         }
         assert_eq!(sum_w, 32768 * N as i64);
         for k in 0..MM {
@@ -1224,7 +1225,7 @@ fn flattop_i32_matches_i64() {
     }
 }
 
-/// weight() is exactly symmetric (apply_window relies on it), every window and size.
+/// weight() is exactly symmetric (window_in_place relies on it), every window and size.
 #[test]
 fn window_symmetric() {
     for n_len in [4usize, 64, 8192, 16384] {
@@ -1426,6 +1427,18 @@ fn rotate_packed_equals_plain() {
     }
 }
 
+/// The reference window weight of sample n of an N-point record in Q15 (32768 = 1; FlatTop dips
+/// slightly below 0), periodic form as ref_fft `window` (w[n] of cos(2 pi n / N)). N = a power of
+/// two, 4..=16384.
+fn weight(win: Window, n: usize, n_len: usize) -> i32 {
+    let j = n * (QN / n_len);
+    match win {
+        Window::Rect => 32768,
+        Window::Hann => (32768 - cos_q(j)) >> 1,
+        Window::FlatTop => flattop_weight(j),
+    }
+}
+
 /// The reference per-sample dif4_add.
 fn dif4_add_per_sample(r: u8, first: usize, x: &[u16], y: &mut [[i16; 2]], win: Window) -> i64 {
     let m_len = y.len();
@@ -1454,13 +1467,13 @@ fn dif4_add_segments_equal_per_sample() {
     let pops: Vec<u16> = (0..4 * M).map(|_| u16::from(next() as u8)).collect();
     for win in WINDOWS {
         for r in [1u8] {
-            let (mut new, mut old) = (vec![[0i16; 2]; M], vec![[0i16; 2]; M]);
+            let (mut new, mut old) = ([[0i16; 2]; M], [[0i16; 2]; M]);
             let (mut sw_new, mut sw_old) = (0i64, 0i64);
             let mut first = 0;
             while first < pops.len() {
                 let len = (1 + next() as usize % 3000).min(pops.len() - first);
                 let chunk = &pops[first..first + len];
-                sw_new += dif4_add(r, first, chunk, &mut new, win);
+                sw_new += dif4_add(first, chunk, &mut new, win);
                 sw_old += dif4_add_per_sample(r, first, chunk, &mut old, win);
                 first += len;
             }
@@ -1522,7 +1535,7 @@ fn pre_twiddles_equal_cos_sin() {
     }
 }
 
-/// The reference apply_window (edge test per sample, i64 sum).
+/// The reference window step (edge test per sample, i64 sum).
 fn apply_window_old(x: &mut [i16], w: impl Fn(usize) -> i32) -> i64 {
     let n_len = x.len();
     let mut sum = 0i64;
@@ -1549,7 +1562,12 @@ fn apply_window_equals_old() {
             let mut new: Vec<i16> = (0..n_len).map(|_| i16::from(next() as i8)).collect();
             let mut old = new.clone();
             let (sn, so) = (
-                apply_window(&mut new, |n| weight(win, n, n_len)),
+                {
+                    let w = |n: usize| weight(win, n, n_len);
+                    window_in_place(&mut new, w(0), w(n_len / 2), |lo, hi| {
+                        window_pairs(lo, hi, 1..n_len / 2, w)
+                    })
+                },
                 apply_window_old(&mut old, |n| weight(win, n, n_len)),
             );
             assert!(new == old && sn == so, "{win:?} N {n_len}");
@@ -1573,7 +1591,7 @@ fn apply_window_equals_old() {
 
 /// Flattop_weights (table walks, two terms per loop) == weight(FlatTop, n, N) for every n of N =
 /// 8.. 16384 in random blocks (block starts on and off the quadrant cuts), and apply_window_flattop
-/// == the reference per-sample apply_window.
+/// == the reference per-sample window.
 #[test]
 fn flattop_weights_equal_weight() {
     let mut next = rng(0xf1a7_70b0_0000_0003);
