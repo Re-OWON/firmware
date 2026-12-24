@@ -113,7 +113,7 @@ pub(crate) fn fresh_check(dir: &Path) -> i32 {
             trig_level_px: FAR,
             trig_ac: false,
             trig_mean_px: 0,
-            focus: fpgamap::focus::Focus::Channel(0),
+            focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
             h_pos_ps: 0,
             tb_ps: 500_000_000,
             record: (8000, 0, 8000),
@@ -121,7 +121,8 @@ pub(crate) fn fresh_check(dir: &Path) -> i32 {
         };
         let mut text = LiveText::new();
         let rows = live(&inp, &mut text, TextBlocks::ALL);
-        let mut clamped = scope_view(Pill::Trig, "Trig", Focus::Channel(0), true);
+        let mut clamped =
+            scope_view(Pill::Trig, "Trig", Focus::Channel(fpgamap::channel::ChannelId::Ch1), true);
         clamped.ch[0].zero_row = rows.ch[0].zero_row;
         clamped.ch[1].zero_row = rows.ch[1].zero_row;
         clamped.trig_level_row = rows.trig_level_row;

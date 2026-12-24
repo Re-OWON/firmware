@@ -17,6 +17,13 @@ pub const START_HZ: [u32; 5] = [10, 100, 1_000, 10_000, 100_000];
 pub const STOP_HZ: [u32; 6] = [1_000, 10_000, 100_000, 1_000_000, 10_000_000, MAX_HZ];
 /// The Points options: each divides the 300 trace columns (one point = 300 / n columns).
 pub const POINTS: [u16; 4] = [50, 100, 150, 300];
+/// A menu item of the sweep; its number indexes `OPTION_COUNTS` and `user::UserSettings::bode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodeItem {
+    Start = 0,
+    Stop = 1,
+    Points = 2,
+}
 /// Option counts of the items Start, Stop, Points (user::UserSettings::set_bode clamps to them).
 pub const OPTION_COUNTS: [u8; 3] = [START_HZ.len() as u8, STOP_HZ.len() as u8, POINTS.len() as u8];
 /// Highest sweep frequency.

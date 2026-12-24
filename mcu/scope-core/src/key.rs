@@ -60,6 +60,14 @@ impl Key {
         Key::UpDown,
         Key::LeftRight,
     ];
+    /// The soft keys under the menu bar, in slot order.
+    pub const F_KEYS: [Key; 4] = [Key::F1, Key::F2, Key::F3, Key::F4];
+
+    /// The soft-key slot (0..=3) of F1..F4, None = another key.
+    pub fn f_slot(self) -> Option<u8> {
+        Key::F_KEYS.iter().position(|k| *k == self).map(|slot| slot as u8)
+    }
+
     /// Console name (`KEY <name>`).
     pub fn name(self) -> &'static str {
         match self {

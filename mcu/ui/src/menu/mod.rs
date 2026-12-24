@@ -11,11 +11,13 @@ use crate::draw::{Area, rect, text};
 use crate::softkeys::box_cols;
 use crate::{Code, Frame, palette};
 use fpgamap::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, trig_time_ns};
+use fpgamap::bode::BodeItem;
+use fpgamap::channel::ChannelId;
 use fpgamap::decode_menu::DecodeItem;
 
 /// The saved option values and their rules are model items (scope_core::user, R3); their old paths stay.
 pub use fpgamap::user::{
-    LENGTH_32K, LENGTH_64K, SETTINGS, Setting, UserSettings, appended_values, choices,
+    FileKind, LENGTH_32K, LENGTH_64K, SETTINGS, Setting, UserSettings, appended_values, choices,
     coerce_length, length_64k_allowed, saved_form,
 };
 

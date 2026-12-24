@@ -507,8 +507,8 @@ pub(crate) fn focus_query(
 ) {
     use fpgamap::focus::Focus;
     let name = match menu.focus(settings) {
-        Focus::Channel(0) => "CH1",
-        Focus::Channel(_) => "CH2",
+        Focus::Channel(fpgamap::channel::ChannelId::Ch1) => "CH1",
+        Focus::Channel(fpgamap::channel::ChannelId::Ch2) => "CH2",
         Focus::Horizontal => "HOR",
         Focus::Trigger => "TRIG",
         Focus::Cursor => "CURSOR",

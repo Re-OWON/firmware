@@ -18,12 +18,12 @@ const BANDWIDTH_20MHZ: u8 = 1;
 /// Slope (Rising, Falling): Falling.
 const SLOPE_FALLING: u8 = 1;
 /// Trigger coupling (DC, AC): AC.
-const COUPLING_AC: u8 = 1;
+pub(super) const COUPLING_AC: u8 = 1;
 /// Pulse condition (longer, shorter): shorter.
 const CONDITION_SHORTER: u8 = 1;
 /// XY mode (Off, On): On.
 const XY_ON: u8 = 1;
-/// Serial trigger ID Ext and Data (Off, On): On.
+/// Counter, serial trigger ID Ext and Data (Off, On): On.
 pub(super) const OPTION_ON: u8 = 1;
 /// HOR "Length" option of 8K.
 const LENGTH_8K: u8 = 1;

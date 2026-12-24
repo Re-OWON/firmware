@@ -1,0 +1,60 @@
+//! The option values a program decision hangs on, read by name: callers never compare an option
+//! index.
+
+use super::values::{COUPLING_AC, OPTION_ON};
+use super::{Setting, UserSettings};
+use crate::acq::TrigKind;
+
+/// Save > File > Type, in the order of its options.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum FileKind {
+    /// The record as CSV.
+    Wave,
+    /// The screen as BMP.
+    Image,
+    /// The data log as CSV.
+    Log,
+}
+
+/// Cursor Type (None, ...): no cursor line.
+const CURSOR_NONE: u8 = 0;
+
+impl UserSettings {
+    pub fn file_kind(&self) -> FileKind {
+        match self.get(Setting::FileKind) {
+            1 => FileKind::Image,
+            2 => FileKind::Log,
+            _ => FileKind::Wave,
+        }
+    }
+
+    pub fn trigger_kind(&self) -> TrigKind {
+        TrigKind::from_index(self.get(Setting::TriggerType))
+    }
+
+    /// Trigger Coupling AC.
+    pub fn trigger_ac(&self) -> bool {
+        self.get(Setting::TriggerCoupling) == COUPLING_AC
+    }
+
+    /// TRIG > Serial ID Ext.
+    pub fn trigger_id_ext(&self) -> bool {
+        self.get(Setting::TriggerIdExt) == OPTION_ON
+    }
+
+    /// TRIG > Serial Data On.
+    pub fn trigger_data_on(&self) -> bool {
+        self.get(Setting::TriggerDataOn) == OPTION_ON
+    }
+
+    /// The frequency counter readout is on.
+    pub fn counter_on(&self) -> bool {
+        self.get(Setting::Counter) == OPTION_ON
+    }
+
+    /// The Cursor menu has a line to move (Type is not None).
+    pub fn cursor_type_on(&self) -> bool {
+        self.get(Setting::CursorType) != CURSOR_NONE
+    }
+}
