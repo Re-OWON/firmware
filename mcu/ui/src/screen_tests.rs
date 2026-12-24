@@ -748,7 +748,11 @@ fn dirty_other_pages_ignore_scope_values() {
     for page in [Page::Dmm, Page::Gen, Page::Test(0)] {
         let a = drawn(&view(&o, page, Overlay::None));
         o.shown.trig_level_px += 1;
-        o.meas.0 = fpgamap::measure::Source::CH2;
+        o.meas.0 = if o.meas.0 == fpgamap::measure::Source::CH1 {
+            fpgamap::measure::Source::CH2
+        } else {
+            fpgamap::measure::Source::CH1
+        };
         assert_eq!(screen::dirty(&a, &drawn(&view(&o, page, Overlay::None))), 0, "{page:?}");
     }
 }
