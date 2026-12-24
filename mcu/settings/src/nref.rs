@@ -24,13 +24,13 @@ impl RefStore {
     /// when absent (every cluster zeroed = every slot empty). A file of another size or a directory = BadFile (never
     /// written).
     pub fn open<D: Disk>(disk: &mut D, buf: &mut Sector, create: bool) -> Result<RefStore, Error<D::Error>> {
-        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, SLOTS as u32, create)?;
+        let (vol, entry) = fixed_file::open(disk, buf, PATH, NAME, (SLOTS * SECTOR) as u32, create)?;
         Ok(RefStore { vol, entry })
     }
 
     /// Mount again and find the file (the host changed the drive over USB); never creates it.
     fn refind<D: Disk>(&mut self, disk: &mut D) -> Result<(), Error<D::Error>> {
-        self.entry = fixed_file::refind(&mut self.vol, disk, PATH, SLOTS as u32)?;
+        self.entry = fixed_file::refind(&mut self.vol, disk, PATH, (SLOTS * SECTOR) as u32)?;
         Ok(())
     }
 

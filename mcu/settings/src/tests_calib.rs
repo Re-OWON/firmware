@@ -1,0 +1,227 @@
+//! Host tests of SYSTEM/CALIB.BIN (`calib::keep`): what it does with an absent, valid, damaged or foreign file, with a
+//! full drive and with a damaged master, and a power cut at every flash operation of the first write and of the repair.
+use super::calib::{keep, sound, State, LEN, PATH as CALIB};
+use super::*;
+use fat::test_support::MemDisk;
+use scope_core::fe::MASTER_SHIFT;
+
+/// A made-up calibration area: the master part of the made-up record, then a pattern.
+fn area() -> [u8; LEN] {
+    let mut a: [u8; LEN] = core::array::from_fn(|i| (i * 7 + i / 251) as u8);
+    let master = &crate::test_drive::record::TABLE[MASTER_SHIFT..];
+    a[..master.len()].copy_from_slice(master);
+    a
+}
+
+/// The same area with other bytes behind the master part.
+fn other_area() -> [u8; LEN] {
+    let mut a = area();
+    a[LEN - 1] ^= 1;
+    a
+}
+
+fn drive() -> MemDisk {
+    MemDisk::new(crate::test_drive::drive())
+}
+
+fn boot<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> Result<State, Error<D::Error>> {
+    keep(d, &mut [0; SECTOR], flash, true)
+}
+
+fn query<D: Disk>(d: &mut D, flash: &[u8; LEN]) -> Result<State, Error<D::Error>> {
+    keep(d, &mut [0; SECTOR], flash, false)
+}
+
+/// The whole file `path`, None = absent.
+fn file<D: Disk<Error = ()>>(d: &mut D, path: &str) -> Option<std::vec::Vec<u8>> {
+    let v = Volume::mount(d).unwrap();
+    let e = v.lookup(d, path).unwrap()?;
+    let mut b = std::vec![0; e.size as usize];
+    assert_eq!(v.read(d, &e, 0, &mut b).unwrap(), b.len());
+    Some(b)
+}
+
+/// Flip one bit of the file at offset `at`.
+fn damage(d: &mut MemDisk, at: usize) {
+    let v = Volume::mount(d).unwrap();
+    let e = v.lookup(d, CALIB).unwrap().unwrap();
+    let mut b = [0; SECTOR];
+    v.read(d, &e, (at - at % SECTOR) as u32, &mut b).unwrap();
+    b[at % SECTOR] ^= 0x10;
+    v.write_cluster(d, CALIB, &e, (at / SECTOR) as u32, &b).unwrap();
+}
+
+#[test]
+fn absent_is_written_once() {
+    let (mut d, a) = (drive(), area());
+    assert_eq!(query(&mut d, &a), Ok(State::Absent));
+    assert!(d.writes.is_empty(), "the query writes nothing");
+    assert_eq!(boot(&mut d, &a), Ok(State::Equal));
+    let f = file(&mut d, CALIB).unwrap();
+    assert_eq!(f.len(), 10252);
+    assert_eq!(f[..8], *b"CALB\0\x28\0\0");
+    assert_eq!(f[8..12], crc32(0, &a).to_le_bytes());
+    assert_eq!(f[12..], a);
+    let n = d.writes.len();
+    assert_eq!((boot(&mut d, &a), query(&mut d, &a)), (Ok(State::Equal), Ok(State::Equal)));
+    assert_eq!(d.writes.len(), n, "a valid copy is not written again");
+}
+
+#[test]
+fn system_directory_is_made() {
+    let mut d = drive();
+    let v = Volume::mount(&mut d).unwrap();
+    let e = v.lookup(&mut d, DIR).unwrap().unwrap();
+    d.d[e.at as usize] = 0xE5; // deleted by the PC
+    assert_eq!(boot(&mut d, &area()), Ok(State::Equal));
+}
+
+#[test]
+fn valid_copy_of_other_bytes_is_kept() {
+    let mut d = drive();
+    boot(&mut d, &area()).unwrap();
+    let (f, n) = (file(&mut d, CALIB), d.writes.len());
+    for flash in [other_area(), [0xFF; LEN], [0; LEN]] {
+        assert_eq!(boot(&mut d, &flash), Ok(State::Differs));
+        assert_eq!(query(&mut d, &flash), Ok(State::Differs));
+    }
+    assert_eq!((file(&mut d, CALIB), d.writes.len()), (f, n));
+}
+
+#[test]
+fn damaged_copy_is_written_again() {
+    for at in [0, 5, 9, 12, 4096, 10251] {
+        let (mut d, a) = (drive(), area());
+        boot(&mut d, &a).unwrap();
+        damage(&mut d, at);
+        let n = d.writes.len();
+        assert_eq!(query(&mut d, &a), Ok(State::Damaged), "byte {at}");
+        assert_eq!(boot(&mut d, &[0xFF; LEN]), Ok(State::Damaged), "an erased master repairs nothing");
+        assert_eq!(d.writes.len(), n);
+        assert_eq!(boot(&mut d, &a), Ok(State::Equal));
+        assert_eq!(file(&mut d, CALIB).unwrap()[12..], a);
+    }
+}
+
+/// An erased or damaged master is never saved: no file, no write.
+#[test]
+fn damaged_master_is_never_saved() {
+    let mut torn = area();
+    torn[..2048].fill(0xFF); // the master's flash page
+    for flash in [[0xFF; LEN], torn] {
+        let mut d = drive();
+        assert!(!sound(&flash));
+        assert_eq!(boot(&mut d, &flash), Ok(State::Absent));
+        assert!(d.writes.is_empty());
+    }
+}
+
+#[test]
+fn no_room_and_foreign_file() {
+    let (mut d, a, mut buf) = (drive(), area(), [0; SECTOR]);
+    let v = Volume::mount(&mut d).unwrap();
+    let (_, free) = v.largest_free_run(&mut d, &mut buf).unwrap();
+    v.create(&mut d, &mut buf, "", "FULL.BIN", free - 2).unwrap(); // two clusters left, three needed
+    let n = d.writes.len();
+    assert_eq!(boot(&mut d, &a), Err(Error::Fat(fat::Error::NoSpace)));
+    assert_eq!((query(&mut d, &a), d.writes.len()), (Ok(State::Absent), n));
+
+    let mut d = drive();
+    v.create(&mut d, &mut buf, DIR, "CALIB.BIN", 1).unwrap(); // not the size of a copy
+    let n = d.writes.len();
+    assert_eq!((boot(&mut d, &a), query(&mut d, &a)), (Err(Error::BadFile), Err(Error::BadFile)));
+    assert_eq!(d.writes.len(), n);
+
+    let mut empty = MemDisk::new(std::vec![0xFF; 0x80_0000]); // no volume
+    assert!(boot(&mut empty, &a).is_err() && query(&mut empty, &a).is_err() && empty.writes.is_empty());
+}
+
+/// The serial flash as in fat/src/tests_powercut.rs `Chip`: 4 KB erase, 256-byte page programs that only clear bits.
+/// Operation `cut.0` stops part way (`cut.1`: 0 = not started, 1 = first half, 2 = half of the bits of every byte); then every access fails.
+#[derive(Clone)]
+struct Chip {
+    d: std::vec::Vec<u8>,
+    ops: usize,
+    cut: Option<(usize, u8)>,
+    dead: bool,
+}
+
+impl Chip {
+    fn operation(&mut self, addr: usize, new: &[u8]) -> Result<(), ()> {
+        if self.dead {
+            return Err(());
+        }
+        let torn = self.cut.filter(|c| c.0 == self.ops).map(|c| c.1);
+        self.ops += 1;
+        for (i, (b, &n)) in self.d[addr..addr + new.len()].iter_mut().zip(new).enumerate() {
+            *b = match torn {
+                None => n,
+                Some(1) if i < new.len() / 2 => n,
+                Some(2) => (n & 0x55) | (*b & 0xAA),
+                Some(_) => *b,
+            };
+        }
+        self.dead = torn.is_some();
+        if self.dead { Err(()) } else { Ok(()) }
+    }
+    fn page(&mut self, addr: usize, data: &[u8]) -> Result<(), ()> {
+        assert!(addr % 256 + data.len() <= 256);
+        let new: std::vec::Vec<u8> = data.iter().zip(&self.d[addr..]).map(|(d, o)| d & o).collect();
+        self.operation(addr, &new)
+    }
+}
+
+impl Disk for Chip {
+    type Error = ();
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
+        buf.copy_from_slice(&self.d[addr as usize..addr as usize + buf.len()]);
+        if self.dead { Err(()) } else { Ok(()) }
+    }
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), ()> {
+        self.operation(addr as usize, &[0xFF; SECTOR])?;
+        for (i, page) in data.chunks(256).enumerate().filter(|(_, p)| p.iter().any(|&b| b != 0xFF)) {
+            self.page(addr as usize + i * 256, page)?;
+        }
+        Ok(())
+    }
+    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, ()> {
+        if !data.is_empty() {
+            self.page(addr as usize, data)?;
+        }
+        Ok(true)
+    }
+}
+
+/// Cut `boot` on `image` at every flash operation. The file is then absent, damaged or whole, never a valid copy of other
+/// bytes; the next boot ends with a whole one and the other file of the drive is unchanged.
+fn cut_everywhere(image: std::vec::Vec<u8>, least_ops: usize) {
+    let a = area();
+    let start = Chip { d: image, ops: 0, cut: None, dead: false };
+    let table = file(&mut start.clone(), "SYSTEM/TABLE.BIN").unwrap();
+    let mut whole = start.clone();
+    assert_eq!(boot(&mut whole, &a), Ok(State::Equal));
+    assert!(whole.ops >= least_ops, "{} operations", whole.ops);
+    for cut in (0..whole.ops).flat_map(|k| [(k, 0), (k, 1), (k, 2)]) {
+        let mut c = Chip { cut: Some(cut), ..start.clone() };
+        assert_eq!(boot(&mut c, &a), Err(Error::Fat(fat::Error::Disk(()))), "cut {cut:?}");
+        (c.cut, c.dead) = (None, false);
+        let _ = fat::recover(&mut c, &mut [0; SECTOR]);
+        assert!(matches!(query(&mut c, &a), Ok(State::Absent | State::Damaged | State::Equal)), "cut {cut:?}");
+        assert_eq!(boot(&mut c, &a), Ok(State::Equal), "cut {cut:?}");
+        assert_eq!(file(&mut c, CALIB).unwrap()[12..], a, "cut {cut:?}");
+        assert_eq!(file(&mut c, "SYSTEM/TABLE.BIN").unwrap(), table, "cut {cut:?}");
+    }
+}
+
+#[test]
+fn power_cut_in_the_first_write() {
+    cut_everywhere(crate::test_drive::drive(), 6 * 17); // three clusters zeroed, then written
+}
+
+#[test]
+fn power_cut_in_the_repair() {
+    let mut d = drive();
+    boot(&mut d, &area()).unwrap();
+    damage(&mut d, 5000);
+    cut_everywhere(d.d, 40);
+}
