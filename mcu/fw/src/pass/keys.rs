@@ -372,8 +372,13 @@ fn file_act(
     } else if image {
         // Screenshot(target flash); the key cleared the previous note
         let state = FrameState { view: screen_view!(ui, acq, power, files), progress: task_percent(acq.app.selfcal(), files, &usb.disk), shadow: &acq.shadow };
-        let _ = screenshot_flash(&mut ui.sweep, ui.frame, &mut ui.redraw, &mut ui.held_drawn, &mut acq.acquire, &state, fpga, dma, time.clock, &mut files.shot);
-        shot_mark(&mut files.shot_from_key, shot_key);
+        if screenshot_flash(&mut ui.sweep, ui.frame, &mut ui.redraw, &mut ui.held_drawn, &mut acq.acquire, &state, fpga, dma, time.clock, &mut files.shot).is_some() {
+            shot_mark(&mut files.shot_from_key, shot_key);
+        } else {
+            // the request was refused (a save still removes its failed file, or the read-out refuses the claim)
+            ui.menu.set_note(a, "Busy");
+            ui.redraw.request();
+        }
     } else {
         let ch = acq.app.settings().get(ui::menu::Setting::FileSource) as usize & 1;
         let number = acq.app.settings().get(ui::menu::Setting::FileNumber);

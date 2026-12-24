@@ -73,6 +73,12 @@ pub fn screenshot_busy(action: &Action, shot_held: bool, shot_refused: bool) -> 
     }
 }
 
+/// The busy reply of SCREENSHOT FLASH when the save's request was refused after the gate (`screenshot_busy`) let it
+/// through (fw shot_io `ShotIo::request` = false): the same line as the gate's.
+pub fn screenshot_refused() -> Action {
+    reply(ScreenCmd::Screenshot(ShotTarget::Flash).busy_line().unwrap_or("ERR SCREENSHOT busy"))
+}
+
 /// LOOP? (fw console_cmd/loop_stat.rs): the test commands whose handler holds its main-loop pass for a whole read-back of the glass,
 /// so that pass is exempt (as a save): SHOT? (finish the sweep + the 0x60-0x65 composite compare, 0.7-0.9 s on the
 /// unit), FRAME?, SCREENSHOT [FLASH] (its request pass finishes a full sweep), XR (BusReadTest). A refused one (busy) is a short
