@@ -1175,13 +1175,12 @@ pub struct Spectrum {
     pub peak_code: i16,
 }
 
-/// FPGA units (../docs/30-take-plan §6 'Level map'): the Q16 log2 level offset of a `Run::view(.., fpga = true)` code
-/// over its dBFS code, 1920 + 128 log2(cg) codes, cg = sum_w / (N 2^15), N = 2^(log2_b + 1) (`log2_sum_w` = Q16 log2 of
-/// sum_w); 1 code = 2^10 in the Q16 log2 level, so 128 log2 cg codes = 2 x (Q16 log2 cg). The one offset the fold adds
-/// to the columns and the peak and Run::peak_dbfs removes again (the FFT label / `FFT?` level).
+/// View units: the Q16 log2 level offset of a `Run::view(.., fpga = true)` code over its dBFS code, the same constant
+/// `ZERO_DBFS_CODE` for every window (1 code = 2^10 in the Q16 log2 level); the one offset the fold adds to the columns
+/// and the peak and Run::peak_dbfs removes again (the FFT label / `FFT?` level).
 #[inline(always)]
-fn fpga_offset_q16(log2_sum_w: i64, log2_b: u32) -> i64 {
-    (1920 << 10) + 2 * (log2_sum_w - ((log2_b as i64 + 1 + 15) << 16))
+fn fpga_offset_q16() -> i64 {
+    (crate::fft::ZERO_DBFS_CODE as i64) << 10
 }
 
 /// One shadow FFT run on one held record: `load` the pops of each read, then `compute(read, 0..FFT_COMPUTE_STEPS)`.
@@ -1208,7 +1207,7 @@ pub struct Run {
     /// The view's N = 8192 >> fold_shift (8K take only): the fold merges 2^fold_shift adjacent 8K bins into
     /// one view bin (maximum power), so the columns and the peak bin are the view's N / 2 bins; 0 = N is the take's.
     fold_shift: u8,
-    /// FPGA units (../docs/30-take-plan §6 'Level map'): code + 1920 + 128 log2(coherent gain), from sum_w.
+    /// View units: dBFS code + `ZERO_DBFS_CODE`.
     fpga: bool,
     /// The Q16 level offset the last fold added to the codes (fpga_offset_q16 with `fpga`, else 0); spectrum() removes
     /// it for Run::peak_dbfs.
@@ -1503,7 +1502,7 @@ impl Run {
         let (start, log2_span) = self.fold.span(log2_b - shift);
         let dc = dc_bins(self.win);
         let log2_sum_w = log2_q16(self.sum_w.max(1) as u64) as i64;
-        let k_fpga = if self.fpga { fpga_offset_q16(log2_sum_w, log2_b) } else { 0 };
+        let k_fpga = if self.fpga { fpga_offset_q16() } else { 0 };
         self.fpga_offset = k_fpga as i32;
         let base = ((2 * self.exp as i64 + off) << 16) - 2 * log2_sum_w + k_fpga;
         let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) as i64 + base) };

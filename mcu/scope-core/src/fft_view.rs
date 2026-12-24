@@ -9,8 +9,6 @@ use crate::spans::{Span, EMPTY};
 
 /// Power code bits of the FPGA core (docs/45: CODE = 12 for 18-bit data): column codes are clamped to 0..CODE_MAX.
 pub const CODE_MAX: i32 = (1 << 12) - 1;
-/// Flat-top ref offset (docs/45: ref_code - 155 with flat-top, coherent gain 0.431).
-pub const FLATTOP_REF: i32 = 155;
 /// Peak marker tick height above the peak column's top (1/3 div).
 pub const MARK_ROWS: i32 = 8;
 /// Linear map: 2^(-f/128) x 2^12 (the FPGA linear table).
@@ -133,16 +131,11 @@ impl Trace {
     }
 }
 
-/// ref_code with the flat-top offset (as the FPGA; the MCU codes carry no block exponent).
-fn ref_eff(f: &Fft) -> i32 {
-    f.ref_code as i32 - if f.window == Window::FlatTop { FLATTOP_REF } else { 0 }
-}
-
-/// Plot row of a column code: dB y = clamp(((code - ref_eff) x gain) >> 16, -100, 99); linear e = ref_eff - code,
+/// Plot row of a column code: dB y = clamp(((code - ref_code) x gain) >> 16, -100, 99); linear e = ref_code - code,
 /// lin = LIN_T[e mod 128] >> (e div 128) (e < 0 -> 4096, shift >= 13 -> 0), y = min((lin x gain) >> 16, 199) - 100.
 pub fn row(code: i32, f: &Fft) -> i8 {
     let gain = (f.gain & 0x1_FFFF) as i64;
-    let r = ref_eff(f);
+    let r = f.ref_code as i32;
     if f.linear {
         let e = r - code;
         let lin = if e < 0 {
@@ -250,12 +243,12 @@ mod tests {
         }
     }
 
-    /// dB rows vs the f64 map: floor((code - ref) x gain / 2^16) clamped; flat-top lowers the ref by 155 codes.
+    /// dB rows vs the f64 map: floor((code - ref) x gain / 2^16) clamped, the same reference in every window.
     #[test]
     fn db_rows() {
         for (win, gain) in [(Window::Rect, 1u32 << 16), (Window::Hann, 0x0_8000), (Window::FlatTop, 0x1_4CCD)] {
             let f = fft(win, 3000, gain, false);
-            let r = 3000 - if win == Window::FlatTop { 155 } else { 0 };
+            let r = 3000;
             for code in (0..=CODE_MAX).step_by(7) {
                 let want = ((code - r) as f64 * gain as f64 / 65536.0).floor().clamp(-100.0, 99.0);
                 assert_eq!(row(code, &f) as f64, want, "{win:?} code {code}");

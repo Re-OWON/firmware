@@ -317,7 +317,7 @@ fn post_per_bin_bins(run: &mut Run, arena: &[[i16; 2]; M], bins: &[(usize, usize
     let (start, log2_span) = run.fold.span(log2_b);
     let dc = dc_bins(run.win);
     let log2_sum_w = log2_q16(run.sum_w.max(1) as u64) as i64;
-    let k_fpga = if run.fpga { fpga_offset_q16(log2_sum_w, log2_b) } else { 0 };
+    let k_fpga = if run.fpga { fpga_offset_q16() } else { 0 };
     run.fpga_offset = k_fpga as i32;
     let base = ((2 * run.exp as i64 + off) << 16) - 2 * log2_sum_w + k_fpga;
     let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) as i64 + base) };
@@ -873,15 +873,14 @@ fn small_n_view_peak_bin() {
     }
 }
 
-/// FPGA units (../docs/30-take-plan §6 'Level map'): every column = dBFS code + 1920 + 128 log2(cg), cg = mean window weight
-/// (rect 1920, Hann 1792, flat-top 1636.5), within 1 code (rounding).
+/// View units: every column = dBFS code + ZERO_DBFS_CODE (1792, the same for every window), within 1 code (rounding).
 #[test]
 fn fpga_units_offset() {
     for size in SIZES {
         let n = size.n() as usize;
         let codes = sine(n, 100.0, &[(301.0, 1.0), (2000.25, 0.01)]);
-        for (win, cg) in [(Window::Rect, 1.0), (Window::Hann, 0.5), (Window::FlatTop, 0.21557895)] {
-            let k = 1920.0 + 128.0 * f64::log2(cg);
+        for win in [Window::Rect, Window::Hann, Window::FlatTop] {
+            let k = crate::fft::ZERO_DBFS_CODE as f64;
             let db = run_view(size, win, Fold::default(), false, &pops_of(&codes));
             let fp = run_view(size, win, Fold::default(), true, &pops_of(&codes));
             for (c, (&d, &f)) in db.cols.iter().zip(&fp.cols).enumerate() {
@@ -909,8 +908,8 @@ fn run_whole(size: FftSize, win: Window, fold: Fold, pops: &[u16]) -> Run {
     r
 }
 
-/// fft::zero_dbfs_code (the linear default reference) is the offset peak_dbfs removes
-/// (fpga_offset_q16 of the run's own window sum), within the 0.5 code rounding, every window and size.
+/// fft::ZERO_DBFS_CODE (the linear default reference) is the offset peak_dbfs removes
+/// (fpga_offset_q16), within the 0.5 code rounding, every window and size.
 #[test]
 fn zero_dbfs_code_is_the_peak_dbfs_offset() {
     for size in SIZES {
@@ -918,7 +917,7 @@ fn zero_dbfs_code_is_the_peak_dbfs_offset() {
         for win in [Window::Rect, Window::Hann, Window::FlatTop] {
             let r = run_whole(size, win, Fold::default(), &pops_of(&codes));
             let off = r.fpga_offset as f64 / 1024.0;
-            let zero = crate::fft::zero_dbfs_code(win) as f64;
+            let zero = crate::fft::ZERO_DBFS_CODE as f64;
             assert!((off - zero).abs() <= 0.5, "{size:?} {win:?}: offset {off} vs zero_dbfs_code {zero}");
         }
     }
@@ -959,6 +958,39 @@ fn linear_row_is_the_dbfs_amplitude() {
                     let code = t.code(c);
                     assert_eq!(*top_code.get_or_insert(code), code, "{size:?} {win:?} amp {amp}: zoom x2 peak code");
                 }
+            }
+        }
+    }
+}
+
+/// In the dB unit at one reference (ref_code 1000, the default gain) the same sine, on a bin centre, draws its peak at
+/// the same row in every window (tolerance 1 row: the coherent-gain offsets agree within 0.5 code = 0.03 row, plus the
+/// row rounding), and the readout beside it (Run::peak_dbfs, Trace::dbfs_code of the peak column) says the same dBFS.
+/// Every size, amplitudes -0.1 .. -28 dBFS.
+#[test]
+fn db_row_of_the_same_dbfs_is_the_same_in_every_window() {
+    use crate::fft::Fft;
+    use crate::fft_view::Trace;
+    for size in SIZES {
+        for amp in [127.0, 90.0, 45.0, 20.0, 8.0] {
+            let pops = pops_of(&sine(size.n() as usize, amp, &[(301.0, 1.0)]));
+            let mut seen = std::vec::Vec::new();
+            for win in [Window::Rect, Window::Hann, Window::FlatTop] {
+                let f = Fft { on: true, window: win, linear: false, ref_code: 1000, ..Fft::default() };
+                let r = run_whole(size, win, Fold::default(), &pops);
+                let mut t = Trace::new();
+                t.update(r.cols(), crate::fft::Mode::Normal, 2);
+                t.set_offset(r.fpga_code_offset());
+                let rows = t.rows(&f);
+                let c = (0..COLUMNS).max_by_key(|&c| (t.code(c), core::cmp::Reverse(c))).unwrap();
+                let (_, peak_dbfs) = r.peak_dbfs();
+                seen.push((win, t.code(c), rows[c], peak_dbfs, t.dbfs_code(c).unwrap()));
+            }
+            std::println!("{size:?} amp {amp}: (window, column code, row, label code, cursor code) {seen:?}");
+            for w in &seen[1..] {
+                assert!((w.2 as i32 - seen[0].2 as i32).abs() <= 1, "{size:?} amp {amp}: row {seen:?}");
+                assert!((w.3 as i32 - seen[0].3 as i32).abs() <= 1, "{size:?} amp {amp}: label {seen:?}");
+                assert!((w.4 as i32 - seen[0].4 as i32).abs() <= 1, "{size:?} amp {amp}: cursor {seen:?}");
             }
         }
     }
@@ -1336,6 +1368,10 @@ fn load_8k_flat_equals_per_sample() {
 
 const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
 
+/// The 0 dBFS column code per window (Window discriminant: Rect, Hann, FlatTop) of the FPGA-unit codes the golden vector recorded
+/// (1920 + 128 log2 cg): the view now uses the one `ZERO_DBFS_CODE`; the vector is never regenerated.
+const RECORDED_ZERO_DBFS: [i32; 3] = [1920, 1792, 1637];
+
 /// The golden cases: both sizes x all windows x {sine on/off bin, two tones, noise, full-scale square}, plain +
 /// FPGA view (odd signal index); `step` sees the arena after every compute step.
 /// Per case: key, spectrum, the FPGA-unit offset in codes (0: dBFS), the f64 reference columns (dBFS; 16K only, the
@@ -1356,7 +1392,9 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                 let pops: Vec<u16> = codes.iter().map(|&c| c as i16 as u16).collect();
                 let fold = Fold::default();
                 let mut arena = Box::new([[0i16; 2]; M]);
-                let mut r = Run::view(size, win, fold, si % 2 == 1);
+                // the odd cases recorded the FPGA-unit codes of the former per-window offset (RECORDED_ZERO_DBFS): run
+                // the dBFS twin and add that offset (the view's own constant offset is fpga_units_offset's test)
+                let mut r = Run::view(size, win, fold, false);
                 for read in 0..size.reads() {
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(read, i * 2048, chunk, &mut arena);
@@ -1367,7 +1405,15 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
                     }
                 }
                 let f64_cols = if size == FftSize::K16 { fft_ref::fold(&bin_db(codes, win), 0, 0) } else { Vec::new() };
-                out.push((format!("{size:?} {win:?} {si}"), r.spectrum(), r.fpga_offset >> 10, f64_cols));
+                let mut sp = r.spectrum();
+                let offset = if si % 2 == 1 { RECORDED_ZERO_DBFS[win as usize] } else { 0 };
+                if offset != 0 {
+                    for c in sp.cols.iter_mut() {
+                        *c += offset as i16;
+                    }
+                    sp.peak_code += offset as i16;
+                }
+                out.push((format!("{size:?} {win:?} {si}"), sp, offset, f64_cols));
             }
         }
     }
