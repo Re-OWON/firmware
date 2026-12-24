@@ -98,12 +98,10 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
             peek: None,
         };
     };
-    let ch = if core::ptr::eq(def, &raw const CH1) {
-        Some(0)
-    } else if core::ptr::eq(def, &raw const CH2) {
-        Some(1)
-    } else {
-        None
+    let ch = match def.id {
+        MenuId::Ch1 => Some(0),
+        MenuId::Ch2 => Some(1),
+        _ => None,
     };
     let (pages, at) = page_pos(def, page, u);
     let tab = TabView { name: def.name, ch, pages, at };
@@ -119,7 +117,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 let entries: &'static [&'static str] = if setting == Setting::FileNumber {
                     // The number shows the file name, WAVE<n> / IMAGE<n> by Type.
                     // The GEN Save overlay saves images only
-                    let kind = if core::ptr::eq(def, &raw const SAVE_GEN) {
+                    let kind = if def.id == MenuId::SaveGen {
                         1
                     } else {
                         u.get(Setting::FileKind) as usize
@@ -207,7 +205,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
                 }
             }
             Item::Sub { title, .. } => SlotView::Sub { title },
-            Item::Next => SlotView::Page { label: page_label(def, page, u) },
+            Item::Next => SlotView::Page { label: label_of((pages, at)) },
             Item::Info { title, info: Info::TurnedOn } => {
                 let mut t = crate::text::Text24::new();
                 let _ = crate::about::turned_on(&mut t, m.on_ms);
