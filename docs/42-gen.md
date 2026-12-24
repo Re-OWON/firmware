@@ -99,7 +99,8 @@ with `dev_limit_hz`, 20 B; re-exported as `fpgamap::gen::*`, the bus writes `mod
 `mcu/fpgamap/src/gen.rs`); `GenMod` is a field of `GenSettings` in `mcu/scope-core/src/gen_settings.rs` (volatile like all
 generator settings, not part of the saved record).
 - **Time based.** There is no 1 kHz tick: time is the DWT counter polled once per pass. The step is a pure function of the
-  position `(now_ms - t0_ms) mod T` (wrap-safe on u32 ms), never of a step count. One update per pass at the most.
+  position `(now_ms - t0_ms) mod T` (wrap-safe on u32 ms), never of a step count. One update per pass at the most;
+  a step equal to the rows is not written (the first one after a sync always is).
 - **Sweep:** Lin or Log between the carrier frequency (start) and the stop frequency (1 Hz..30 MHz, clamped to the
   shape's range); sweep time >= 100 ms (up to 100 s). Log uses a 2^x table of 16 segments (17 points, `POW2_Q16`) with linear interpolation (error
   < 0.1 %). The gain follows the flatness line at the instantaneous frequency. The sweep restarts at t0 and repeats.

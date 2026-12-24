@@ -6,6 +6,8 @@
 //! `scope_core::gen_mod`; both are re-exported here as `fpgamap::gen::*`. Every fn left in this
 //! file writes the `Bus`.
 
+use core::num::NonZeroU16;
+
 use crate::{Bus, regs};
 pub use scope_core::gen::*;
 pub use scope_core::gen_mod::*;
@@ -320,6 +322,9 @@ pub struct ModRun {
     running: bool,
     /// gen_mode is not 0 or Sweep / AM / FM runs (Off then writes 0 once).
     armed: bool,
+    /// `mod_amplitude` of the settings since the last sync (every change of the output or the
+    /// modulation syncs); None until the first step after it.
+    amp_mv: Option<NonZeroU16>,
 }
 
 impl ModRun {
@@ -352,7 +357,8 @@ impl ModRun {
     }
 
     /// The pass's modulation work: the sync after a generator write, then the time-based Sweep / AM / FM step (a pure
-    /// function of ms - t0, so stalled passes resync). Nothing while a file load runs (it owns the generator rows).
+    /// function of ms - t0, so stalled passes resync). A step equal to the applied rows is not written, except the
+    /// first one after a sync. Nothing while a file load runs (it owns the generator rows).
     #[inline(never)]
     fn service<B: Bus>(
         &mut self,
@@ -379,14 +385,17 @@ impl ModRun {
             self.running = false;
             return;
         };
-        let s = mod_step(&cal, g, m, ms, self.t0_ms);
+        let first = self.amp_mv.is_none();
+        let amp_mv = *self.amp_mv.get_or_insert_with(|| mod_amplitude(&cal, g, m));
+        let s = mod_step(&cal, g, m, amp_mv, ms, self.t0_ms);
         // AM moves the gain only; Sweep / FM the phase step and the flatness gain
-        modulate(
-            bus,
-            (m.mode() != ModMode::Am).then_some(s.phase),
-            Some(s.gain),
-            &mut self.applied,
-        );
+        let (phase, gain) = ((m.mode() != ModMode::Am).then_some(s.phase), Some(s.gain));
+        let mut next = self.applied;
+        next.step(phase, gain);
+        // the rows hold this step already: no write, no apply
+        if first || next != self.applied {
+            modulate(bus, phase, gain, &mut self.applied);
+        }
     }
 
     /// The modulation rows to the output state (`mod_hw`): not this map's image = no write; Off or
@@ -396,6 +405,7 @@ impl ModRun {
     fn sync<B: Bus>(&mut self, bus: &mut B, live: Option<&Gen>, m: &GenMod, ms: u32) {
         self.dirty = false;
         self.running = false;
+        self.amp_mv = None;
         // plain mode with noise still writes gen_mode
         let live = live.filter(|_| m.mode() != ModMode::Off || m.noise() != 0);
         if (live.is_none() && !self.armed) || !crate::image::Loaded::read(bus).is_match() {
@@ -836,6 +846,61 @@ mod tests {
         b.writes()
     }
 
+    /// One step with the amplitude of its own settings.
+    fn one_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> ModStep {
+        mod_step(cal, g, m, mod_amplitude(cal, g, m), now_ms, t0_ms)
+    }
+
+    /// The rows of one modulation step.
+    const STEP_ROWS: [u8; 4] = [
+        regs::addr::GEN_GAIN,
+        regs::addr::GEN_PHASE_LO,
+        regs::addr::GEN_PHASE_MID,
+        regs::addr::GEN_PHASE_HI,
+    ];
+
+    /// No bus write in a pass without a settings change unless the time moved the step: a second
+    /// pass at the same ms writes nothing, a setting whose step is constant (AM at depth 0, a sweep to its own
+    /// carrier) writes it once, and after every pass
+    /// the rows are those of a run that writes each step.
+    #[test]
+    fn no_bus_write_in_a_pass_without_a_settings_change() {
+        let (c, g) = (cal(), mg(10_000));
+        for (mode, depth, f2_hz, constant) in [
+            (ModMode::Sweep, 0, 50_000, false),
+            (ModMode::Sweep, 0, 10_000, true),
+            (ModMode::Fm, 0, 2_000, false),
+            (ModMode::Am, 500, 1, false),
+            (ModMode::Am, 0, 1, true),
+        ] {
+            let mut m = GenMod::new(); // a sweep and an AM / FM wave last 1 s
+            m.set_mode(mode);
+            m.set_depth(depth);
+            m.set_f2_hz(f2_hz);
+            let (mut r, mut b) = (ModRun::default(), scope());
+            let mut all_steps = RegFile::default();
+            r.image_loaded();
+            r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 0);
+            assert_eq!(b.writes_to(regs::addr::CMD_GEN_APPLY), 2, "{mode:?}: sync, first step");
+            let mut passes_with_writes = 0;
+            for ms in (0..=1500).step_by(3) {
+                b.clear_log();
+                r.pass(&mut b, Some(&g), || Some(cal()), false, &m, ms);
+                passes_with_writes += usize::from(!b.writes().is_empty());
+                let s = one_step(&c, &g, &m, ms, 0);
+                let phase = (mode != ModMode::Am).then_some(s.phase);
+                modulate(&mut all_steps, phase, Some(s.gain), &mut Applied::default());
+                for row in STEP_ROWS {
+                    assert_eq!(b.written().get(row), all_steps.written().get(row), "{mode:?} {ms}");
+                }
+                b.clear_log();
+                r.pass(&mut b, Some(&g), || Some(cal()), false, &m, ms);
+                assert!(b.log().is_empty(), "{mode:?}: a second pass at {ms} ms");
+            }
+            assert_eq!(passes_with_writes == 0, constant, "{mode:?}");
+        }
+    }
+
     /// ModRun Sweep / AM: no image load yet = no access; the first pass after it syncs (image gate, apply without
     /// a restart, t0 = now) then steps; later passes step only (mod_step of ms - t0, no image read); a generator write
     /// (dirty) syncs again with a new t0 (no apply for an unchanged gen_mode); AM writes the gain only; no calibration ends the run.
@@ -845,12 +910,13 @@ mod tests {
         let (c, g) = (cal(), mg(10_000));
         let mut m = GenMod::new();
         m.set_mode(ModMode::Sweep);
+        m.set_f2_hz(50_000); // not the carrier: the step moves with the time
         let (mut r, mut b) = (ModRun::default(), scope());
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 5);
         assert!(b.log().is_empty());
         r.image_loaded();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 100);
-        let s = mod_step(&c, &g, &m, 100, 100);
+        let s = one_step(&c, &g, &m, 100, 100);
         assert_eq!(
             b.writes(),
             [
@@ -862,13 +928,13 @@ mod tests {
         assert_eq!(b.reads_of(IMAGE_ID), 1);
         b.clear_log();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 350);
-        let s = mod_step(&c, &g, &m, 350, 100);
+        let s = one_step(&c, &g, &m, 350, 100);
         assert_eq!(b.writes(), step_writes(Some(s.phase), Some(s.gain)));
         assert_eq!(b.reads_of(IMAGE_ID), 0);
         r.dirty();
         b.clear_log();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 400);
-        let s = mod_step(&c, &g, &m, 400, 400);
+        let s = one_step(&c, &g, &m, 400, 400);
         assert_eq!(
             b.writes(),
             [std::vec![(GEN_MODE, 0)], step_writes(Some(s.phase), Some(s.gain))].concat()
@@ -877,7 +943,7 @@ mod tests {
         r.dirty();
         b.clear_log();
         r.pass(&mut b, Some(&g), || Some(cal()), false, &m, 500);
-        let s = mod_step(&c, &g, &m, 500, 500);
+        let s = one_step(&c, &g, &m, 500, 500);
         assert_eq!(
             b.writes(),
             [std::vec![(GEN_MODE, 0)], step_writes(None, Some(s.gain))].concat()
