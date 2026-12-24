@@ -348,6 +348,26 @@ pub(crate) fn sweep_finish(
     );
 }
 
+/// `page` on the whole glass now, for work that holds the main loop. The caller requests the live
+/// screen after it.
+#[inline(never)]
+pub(crate) fn show_busy_page(
+    ui: &mut UiState,
+    io: BandHw<'_, impl fpgamap::Bus>,
+    page: ui::update_page::Page,
+) {
+    let mut redraw = ui::sweep::Redraw::default();
+    redraw.request();
+    sweep_finish(
+        &mut ui.sweep,
+        &mut redraw,
+        ui.frame,
+        &mut |f| ui::update_page::draw(f, page),
+        io,
+        display::BACKLIGHT_MAX / 2,
+    );
+}
+
 /// The draw pass, the last of a main-loop pass: the progress bar of a running task, then the bands
 /// of a requested redraw that fit the pass target. `diag` gives the start of the pass.
 #[inline(never)]

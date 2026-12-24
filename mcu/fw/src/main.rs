@@ -189,7 +189,7 @@ use fpgamap::glass::shot_compare;
 use pass::acq::{image_loaded_start, pass_tasks, pass_timed};
 use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
 use pass::files::pass_files;
-use pass::image::{boot_ready_wait, image_features, load_image, lock_poll};
+use pass::image::{announce_phase_choice, boot_ready_wait, image_features, load_image, lock_poll};
 use pass::keys::{pass_keys, pass_menu_act};
 use pass::measure::pass_events;
 use pass::measure::pass_measure;
@@ -466,6 +466,7 @@ pub(crate) fn boot<'a>(
     // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration: generator output on
     // (acquire::start keeps the gen as set) -> off.
     // first trace at power-up on the interface v3 image (no write on any other image; console ACQ restarts it).
+    announce_phase_choice(hw, acq, ui);
     image_loaded_start(acq, &mut files.ref_io, &mut hw.fpga, true); // acq_setup was None
     // Boot: draw the main screen + palette + backlight from the loaded settings once (before: only on the first key/menu
     // event, so the boot overlay stayed up and the backlight unset until then).

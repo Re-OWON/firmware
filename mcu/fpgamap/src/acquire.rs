@@ -194,6 +194,12 @@ impl Acquire {
         self.scanned.take()
     }
 
+    /// The next start chooses the capture phase (fresh configuration, forced scan): it can hold the
+    /// main loop for the time of a check and a scan (`phase::CHECK_VERDICT_BUDGET_POLLS`).
+    pub fn choice_pending(&self) -> bool {
+        self.choice.state().is_none()
+    }
+
     /// The configuration of the last phase choice (console PHASE?); None before the first.
     pub fn loaded_key(&self) -> Option<PhaseKey> {
         self.loaded

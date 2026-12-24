@@ -426,10 +426,21 @@ mod tests {
                 .map(|a| (a.0, a.1, if a.0 == 'r' { 0 } else { a.2 }))
                 .collect();
         // the 0x0E STATUS polls of the scan's takes: bounded reads in the host log, a poll op (T) in the list
-        let log: Vec<(char, u8, u16)> = log
+        let mut log: Vec<(char, u8, u16)> = log
             .into_iter()
             .filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr()))
             .collect();
+        // the page of the pending phase choice (palette to the last overlay word) is not in the
+        // list: one block of display writes before the start
+        let page = |a: &(char, u8, u16)| a.1 == fpgamap::glass::display::OVERLAY_DATA_ADDR;
+        let first = log.iter().position(|a| a.1 == 0xC0).expect("the page's palette");
+        let last = log.iter().rposition(page).expect("the page's words");
+        let block: Vec<_> = log.drain(first..=last).collect();
+        let display = [fpgamap::regs::BACKLIGHT.addr(), fpgamap::regs::OVERLAY_PTR.addr()];
+        assert!(
+            block.iter().all(|a| page(a) || (0xC0..0xD0).contains(&a.1) || display.contains(&a.1)),
+            "only display writes in the page's block"
+        );
         assert!(
             log.len() > before.len() + start_block.len(),
             "the scan sits between the two blocks"
@@ -437,7 +448,7 @@ mod tests {
         assert_eq!(&log[..before.len()], before, "boot head");
         assert_eq!(&log[log.len() - start_block.len()..], start_block, "final start block");
         let scan = &log[before.len()..log.len() - start_block.len()];
-        assert!(scan.iter().all(|a| a.1 != 0xC0), "no palette write in the boot");
+        assert!(scan.iter().all(|a| a.1 != 0xC0), "no second palette write in the boot");
     }
 
     /// A power cut left the FAT erased and the journal record of that write open (layout: fat/src/journal.rs): the boot
@@ -601,13 +612,11 @@ mod tests {
             h.s.hw.fpga.ungated().0.clear_log();
             let s = &mut h.s;
             crate::pass::image::after_reload(
-                &mut s.hw.fpga,
-                &mut s.hw.dmm,
+                s.hw,
                 s.acq,
                 s.ui,
                 s.files,
                 fpgamap::image::Reloaded::Loaded,
-                h.ms,
             );
             h.passes(300); // past the delay of the sleep test
             for l in [
@@ -673,16 +682,13 @@ mod tests {
     fn fwhost_reload_ends_a_running_file_load() {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         start_file_load(&mut h);
-        let ms = h.ms;
         let s = &mut h.s;
         crate::pass::image::after_reload(
-            &mut s.hw.fpga,
-            &mut s.hw.dmm,
+            s.hw,
             s.acq,
             s.ui,
             s.files,
             fpgamap::image::Reloaded::Loaded,
-            ms,
         );
         assert!(!h.s.files.arb.loading(), "the load is still running after the reload");
         assert_eq!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"), "note after the reload");
@@ -697,16 +703,13 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         h.line("GEN SIN 100 2000 0");
-        let ms = h.ms;
         let s = &mut h.s;
         crate::pass::image::after_reload(
-            &mut s.hw.fpga,
-            &mut s.hw.dmm,
+            s.hw,
             s.acq,
             s.ui,
             s.files,
             fpgamap::image::Reloaded::Loaded,
-            ms,
         );
         assert_eq!(
             (h.s.ui.note.text(), h.s.ui.menu.note(ui::menu::Act::SaveFile)),
@@ -727,16 +730,13 @@ mod tests {
         before(&mut h);
         let was = h.line("GEN?");
         h.s.hw.fpga.ungated().0.clear_log();
-        let ms = h.ms;
         let s = &mut h.s;
         crate::pass::image::after_reload(
-            &mut s.hw.fpga,
-            &mut s.hw.dmm,
+            s.hw,
             s.acq,
             s.ui,
             s.files,
             fpgamap::image::Reloaded::Loaded,
-            ms,
         );
         h.passes(400);
         let log = &h.s.hw.fpga.ungated().0;
@@ -827,16 +827,13 @@ mod tests {
                 rows.answer(IMAGE_ID.addr(), id);
                 rows.answer(MAP_REV.addr(), 12);
             }
-            let ms = h.ms;
             let s = &mut h.s;
             crate::pass::image::after_reload(
-                &mut s.hw.fpga,
-                &mut s.hw.dmm,
+                s.hw,
                 s.acq,
                 s.ui,
                 s.files,
                 fpgamap::image::Reloaded::Loaded,
-                ms,
             );
             (h.s.hw.dmm.running_plan(), h.s.ui.dmm_ui.link())
         };
@@ -896,6 +893,37 @@ mod tests {
         assert!(!rows.contains(&started), "a report writes no setting: {rows:02X?}");
         h.line("KEY F1");
         assert_eq!(second(&mut h).0, None, "one report per loss");
+    }
+
+    /// A start that has to choose the capture phase shows its page first; a start with a chosen
+    /// phase writes no overlay word.
+    #[test]
+    fn fwhost_a_pending_phase_choice_is_announced_before_the_first_take() {
+        use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
+        use fpgamap::image::Reloaded;
+        let overlay_before_take = |h: &mut Harness| {
+            let writes = h.s.hw.fpga.ungated().0.writes();
+            let start = fpgamap::regs::addr::SAMPLE_RELOAD_LO;
+            let first = writes.iter().position(|w| w.0 == start).expect("a start");
+            writes[..first].iter().filter(|w| w.0 == OVERLAY_DATA_ADDR).count()
+        };
+        let mut h = Harness::boot_bare(drive_with(&[]));
+        assert_eq!(overlay_before_take(&mut h), BAND_WORDS * BANDS, "boot");
+        assert!(!h.s.acq.acquire.engine.choice_pending());
+        h.passes(300);
+        for (fresh, words) in [(true, BAND_WORDS * BANDS), (false, 0)] {
+            h.s.hw.fpga.ungated().0.clear_log();
+            let s = &mut h.s;
+            let reloaded = if fresh { Reloaded::Loaded } else { Reloaded::NoTrigger };
+            let acq = &mut *s.acq;
+            crate::pass::shadow::scan_preempt(
+                &mut s.hw.fpga,
+                &mut acq.shadow,
+                &mut acq.shadow_loop,
+            );
+            crate::pass::image::after_reload(s.hw, acq, s.ui, s.files, reloaded);
+            assert_eq!(overlay_before_take(&mut h), words, "fresh {fresh}");
+        }
     }
 
     /// The generator output is off after every image load; the note says so when it was on.
