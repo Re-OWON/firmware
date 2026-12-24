@@ -1250,7 +1250,10 @@ fn setup_of_reply(text: &str) -> Result<ScopeState, String> {
                 };
                 user.set(if key == "probe1" { Setting::Ch1Probe } else { Setting::Ch2Probe }, p);
             }
-            "dec" => user.set_decode(val.parse().map_err(|_| bad(key))?),
+            "dec" => {
+                let word = val.parse().map_err(|_| bad(key))?;
+                user.set_decode(fpgamap::decode_menu::DecodeOptions::unpack(word));
+            }
             "why" => {
                 use fpgamap::decode_job::Idle;
                 idle = match val {
@@ -2287,7 +2290,7 @@ mod tests {
         let u = &o.user;
         assert_eq!(
             (
-                u.decode(),
+                u.decode().pack(),
                 o.idle,
                 u.show(),
                 u.measures(),

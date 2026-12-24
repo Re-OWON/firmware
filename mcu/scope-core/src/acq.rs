@@ -5,6 +5,7 @@
 //! `RATE_DIV` gives the exact divider of the 125 MHz sample clock.
 //! The trigger thresholds are the level and, `TRIG_HYST` before it, the re-arm level. They saturate
 //! to the signed 8-bit range of the ADC: a wrapped one would trigger at the wrong level.
+use crate::decode_menu::DecodeOptions;
 
 /// Number of timebase steps.
 pub const TIMEBASES: usize = 35;
@@ -677,7 +678,7 @@ pub struct TrigQual {
 /// The serial trigger carriage of `TrigQual` (u64 little endian, align 1: AcqState holds seven copies of Setup, so a
 /// wider field type would grow it): bits 0..29 the ID / first byte (`SerialValue::id`), 29 ext, 30 data on, 31..39
 /// the data byte, 39..41 R/W (0 either, 1 write, 2 read), 41..57 the Measure >
-/// Decode options (decode_menu, packed). A change of any of them in Mode Serial changes the Setup = a restart that
+/// Decode options (`DecodeOptions::pack`). A change of any of them in Mode Serial changes the Setup = a restart that
 /// rewrites the rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct SerialWord(pub [u8; 8]);
@@ -698,7 +699,13 @@ impl SerialWord {
     }
 
     /// The word of value `v`, decode options `opts`.
-    pub const fn new(v: SerialValue, opts: u16) -> Self {
+    pub const fn new(v: SerialValue, opts: DecodeOptions) -> Self {
+        let w = Self::of_value(v).bits() | (opts.pack() as u64) << SW_OPTS;
+        Self(w.to_le_bytes())
+    }
+
+    /// The word of value `v` alone, the option bits 0.
+    const fn of_value(v: SerialValue) -> Self {
         let data = match v.data {
             Some(b) => 1 << SW_DATA_ON | (b as u64) << SW_DATA,
             None => 0,
@@ -709,11 +716,7 @@ impl SerialWord {
             Some(true) => 2,
         };
         Self(
-            ((v.id as u64 & 0x1FFF_FFFF)
-                | (v.ext as u64) << SW_EXT
-                | data
-                | rw << SW_RW
-                | (opts as u64) << SW_OPTS)
+            ((v.id as u64 & 0x1FFF_FFFF) | (v.ext as u64) << SW_EXT | data | rw << SW_RW)
                 .to_le_bytes(),
         )
     }
@@ -732,8 +735,8 @@ impl SerialWord {
         }
     }
 
-    pub const fn opts(&self) -> u16 {
-        (self.bits() >> SW_OPTS) as u16
+    pub const fn opts(&self) -> DecodeOptions {
+        DecodeOptions::unpack((self.bits() >> SW_OPTS) as u16)
     }
 }
 
@@ -756,12 +759,19 @@ impl TrigQual {
         self.serial_word.value()
     }
 
-    pub const fn serial_opts(&self) -> u16 {
+    pub const fn serial_opts(&self) -> DecodeOptions {
         self.serial_word.opts()
     }
 
+    /// The qualifier with the serial value set and no decode options yet
+    /// (`UserSettings::choices` adds them).
+    pub const fn with_serial_value(mut self, v: SerialValue) -> Self {
+        self.serial_word = SerialWord::of_value(v);
+        self
+    }
+
     /// The qualifier with the serial value and decode options set.
-    pub const fn with_serial(mut self, v: SerialValue, opts: u16) -> Self {
+    pub const fn with_serial(mut self, v: SerialValue, opts: DecodeOptions) -> Self {
         self.serial_word = SerialWord::new(v, opts);
         self
     }

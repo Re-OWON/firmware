@@ -192,7 +192,7 @@ pub(super) fn console_keys(
                 probe: [st.probe_factor(0), st.probe_factor(1)],
                 // The overlay state `ui::screen::draw` reads from the user settings, the decode job's idle reason
                 overlay: reply::SetupOverlay {
-                    decode: st.decode(),
+                    decode: st.stored_decode().0,
                     decode_why: fpgamap::decode_job::Idle::word(acq.decode.idle()),
                     show: st.show(),
                     measures: st.measures(),

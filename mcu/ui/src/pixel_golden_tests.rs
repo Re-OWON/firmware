@@ -548,7 +548,8 @@ fn corpus() -> Vec<Case> {
     out.extend(menu_page_cases(&crate::menu::UserSettings::new(), "menu ", ""));
     for p in fpgamap::decode_menu::Protocol::DECODE {
         let mut u = crate::menu::UserSettings::new();
-        u.set_decode(fpgamap::decode_menu::with_protocol(fpgamap::decode_menu::DEFAULT | 1, p));
+        let on = fpgamap::decode_menu::DecodeOptions { on: true, ..fpgamap::decode_menu::DEFAULT };
+        u.set_decode(fpgamap::decode_menu::with_protocol(on, p));
         out.extend(menu_page_cases(&u, &format!("menu decode {} ", p.name()), ">Decode"));
     }
     out

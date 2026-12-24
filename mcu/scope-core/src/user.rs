@@ -6,7 +6,7 @@
 //! view config has one owner, the shadow (fpgamap::shadow, R3).
 
 use crate::acq::{Slope, Sweep};
-use crate::decode_menu::{self, DecodeOptions};
+use crate::decode_menu::{self, DecodeOptions, PackedOptions};
 use crate::fft::{MenuItem, MenuOptions, Source};
 use crate::focus::{MenuChoices, coerce_depth, fft_depth};
 use crate::spans::LaneOwner;
@@ -119,21 +119,30 @@ pub enum Setting {
 pub const SETTINGS: usize = Setting::DecodeHi as usize + 1;
 
 /// The options word of a record written without one: Parity index 3 does not exist, so no menu state has this word.
-const DECODE_NOT_STORED: DecodeOptions = 0xFFFF;
+const DECODE_NOT_STORED: u16 = 0xFFFF;
 
-fn decode_of(values: &[u8; SETTINGS]) -> DecodeOptions {
-    u16::from_le_bytes([values[Setting::DecodeLo as usize], values[Setting::DecodeHi as usize]])
+/// The decode options in `values`; None = not stored.
+fn decode_of(values: &[u8; SETTINGS]) -> Option<PackedOptions> {
+    let w = u16::from_le_bytes([
+        values[Setting::DecodeLo as usize],
+        values[Setting::DecodeHi as usize],
+    ]);
+    (w != DECODE_NOT_STORED).then_some(PackedOptions(w))
 }
 
-const fn put_decode(values: &mut [u8; SETTINGS], d: DecodeOptions) {
-    [values[Setting::DecodeLo as usize], values[Setting::DecodeHi as usize]] = d.to_le_bytes();
+const fn put_decode(values: &mut [u8; SETTINGS], d: Option<PackedOptions>) {
+    let w = match d {
+        Some(d) => d.0,
+        None => DECODE_NOT_STORED,
+    };
+    [values[Setting::DecodeLo as usize], values[Setting::DecodeHi as usize]] = w.to_le_bytes();
 }
 
 /// The menu values a record stored with fewer values gets for the rest: the power-on ones in saved form, the decode
 /// options marked as not stored (`UserSettings::load_decode` keeps the ones in force then).
 pub fn appended_values() -> [u8; SETTINGS] {
     let mut values = saved_form(UserSettings::new().values());
-    put_decode(&mut values, DECODE_NOT_STORED);
+    put_decode(&mut values, None);
     values
 }
 
@@ -186,13 +195,10 @@ pub fn choices(values: &[u8; SETTINGS]) -> crate::focus::MenuChoices {
             holdoff: get(S::TriggerHoldoff),
             serial_word: crate::acq::SerialWord::ZERO,
         }
-        .with_serial(
-            crate::acq::SerialValue {
-                id: serial_value(values),
-                ..crate::acq::SerialValue::default()
-            },
-            0,
-        ),
+        .with_serial_value(crate::acq::SerialValue {
+            id: serial_value(values),
+            ..crate::acq::SerialValue::default()
+        }),
         xy: get(S::XyMode) == 1,                // Off, On
         lp: get(S::AcqLowPass).min(ACQ_LP_MAX), // Off, k 1..4
         mode: match get(S::Acquisition) {
@@ -298,8 +304,8 @@ pub fn saved_form(mut values: [u8; SETTINGS]) -> [u8; SETTINGS] {
     if values[Setting::MeasureSource as usize] == MEASURE_SOURCE_MATH {
         values[Setting::MeasureSource as usize] = 0;
     }
-    if decode_of(&values) == DECODE_NOT_STORED {
-        put_decode(&mut values, decode_menu::DEFAULT);
+    if decode_of(&values).is_none() {
+        put_decode(&mut values, Some(PackedOptions::DEFAULT));
     }
     values
 }
@@ -433,7 +439,7 @@ impl UserSettings {
         values[Setting::ShutdownTime as usize] = 3; // Unlimited (memory auto-power-off)
         values[Setting::Ch1Probe as usize] = 1; // 10X (manual p11: default probe attenuation 10X)
         values[Setting::Ch2Probe as usize] = 1;
-        put_decode(&mut values, decode_menu::DEFAULT);
+        put_decode(&mut values, Some(PackedOptions::DEFAULT));
         UserSettings {
             values,
             measures: 0,
@@ -540,7 +546,7 @@ impl UserSettings {
     /// leaves an index past the options; ui::menu::value_max). The decode options stay (`load_decode`, `set_decode`): a
     /// remote message stages them apart from the values.
     pub fn set_values(&mut self, values: &[u8; SETTINGS], max: &[u8; SETTINGS]) {
-        let decode = self.decode();
+        let decode = decode_of(&self.values);
         for (v, (&new, &m)) in self.values.iter_mut().zip(values.iter().zip(max)) {
             *v = new.min(m);
         }
@@ -785,24 +791,28 @@ impl UserSettings {
         self.values[Setting::Acquisition as usize] == crate::hold::ACQ_ETS
     }
 
-    /// The Measure > Decode options (decode_menu::DecodeOptions).
+    /// The Measure > Decode options.
     pub fn decode(&self) -> DecodeOptions {
-        decode_of(&self.values)
+        self.stored_decode().get()
+    }
+
+    /// `decode` as its stored word.
+    pub fn stored_decode(&self) -> PackedOptions {
+        decode_of(&self.values).unwrap_or(PackedOptions::DEFAULT)
     }
 
     /// Not inlined: fw/memory.x places it in the slow flash by name.
     #[inline(never)]
     pub fn set_decode(&mut self, d: DecodeOptions) {
-        put_decode(&mut self.values, d);
+        put_decode(&mut self.values, Some(PackedOptions::new(d)));
         coerce_serial(self);
     }
 
     /// The decode options of loaded or recalled `values`, before `set_values` (Mode Serial is checked against them); a
     /// record written without them keeps the ones in force.
     pub fn load_decode(&mut self, values: &[u8; SETTINGS]) {
-        let d = decode_of(values);
-        if d != DECODE_NOT_STORED {
-            self.set_decode(d);
+        if let Some(d) = decode_of(values) {
+            self.set_decode(d.get());
         }
     }
 
@@ -1084,7 +1094,8 @@ mod exclusion_tests {
                     "set_math"
                 }
                 3 => {
-                    u.set_decode(u16::from_le_bytes([rnd(256), rnd(256)]));
+                    let word = u16::from_le_bytes([rnd(256), rnd(256)]);
+                    u.set_decode(DecodeOptions::unpack(word));
                     "set_decode"
                 }
                 _ => {
@@ -1140,7 +1151,7 @@ mod exclusion_tests {
                 !serial || u.serial_allowed(),
                 "{at}: channels {:?}, decode {:#x}",
                 u.acq_on(),
-                u.decode()
+                u.decode().pack()
             );
         });
     }
