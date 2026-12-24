@@ -286,7 +286,13 @@ pub struct TimingResult {
 }
 
 impl TimingResult {
-    /// Period in 1/256 steps (>= 2 rising edges).
+    /// Time from the first to the last rising edge (1/256 steps, > 0) and the number of periods in it (>= 1).
+    pub fn periods(&self) -> Option<(u64, u64)> {
+        let span = self.last_rise - self.first_rise;
+        (self.rising >= 2 && span > 0).then(|| (span as u64, self.rising as u64 - 1))
+    }
+
+    /// Period in whole 1/256 steps (>= 2 rising edges).
     pub fn period(&self) -> Option<i64> {
         (self.rising >= 2).then(|| (self.last_rise - self.first_rise) / (self.rising as i64 - 1))
     }

@@ -43,9 +43,13 @@ pub fn sub_steps_ps(sub: i64, rate_milli_sps: u64) -> Option<u64> {
     Some((sub as u64).checked_mul(FS_PER_MILLI / rate_milli_sps)? / SUB as u64)
 }
 
-/// Period in ps (>= 2 rising edges in the record).
+/// Period in ps (>= 2 rising edges in the record), with the resolution of the whole record: the division by the number
+/// of periods comes last, split into quotient and remainder so that a long record at a slow rate stays in u64.
 pub fn period_ps(t: &TimingResult, rate_milli_sps: u64) -> Option<u64> {
-    sub_steps_ps(t.period()?, rate_milli_sps).filter(|&p| p > 0)
+    let (span, periods) = t.periods()?;
+    let step_ps = FS_PER_MILLI.checked_div(rate_milli_sps)?;
+    let sub_ps = (span / periods).checked_mul(step_ps)? + span % periods * step_ps / periods;
+    Some(sub_ps / SUB as u64).filter(|&p| p > 0)
 }
 
 /// Mean interval length in ps (widths, 10 % / 90 % edge times); None without a complete interval.
@@ -119,10 +123,11 @@ impl Update {
         take.clamp(lo, lo + 1000 + 2 * margin)
     }
 
-    /// Frequency in mHz from the record's rising edges (rate / period, in u64); None without two.
+    /// Frequency in mHz from the record's rising edges: periods per time from the first to the last; None without two.
+    /// Fits u64: 1e12 mSa/s x 256 x half of `Levels::MAX_N` periods < 2^63.
     pub fn freq_milli_hz(&self, rate_milli_sps: u64) -> Option<u64> {
-        let p = self.timing?.period()?;
-        (p > 0).then(|| rate_milli_sps * SUB as u64 / p as u64)
+        let (span, periods) = self.timing?.periods()?;
+        Some(rate_milli_sps * SUB as u64 * periods / span)
     }
 
     pub fn period_ps(&self, rate_milli_sps: u64) -> Option<u64> {
@@ -510,6 +515,28 @@ mod tests {
         assert_eq!(period_ps(&TimingResult { rising: 1, ..t }, rate), None, "one edge: no period");
         assert_eq!(interval_ps(Sums { sum: 3 * 100 * 256, count: 3 }, rate), Some(100_000));
         assert_eq!(interval_ps(Sums { sum: 300, count: 0 }, rate), None);
+    }
+
+    /// Few samples per period: the reading keeps the resolution of the whole record, not that of one period.
+    #[test]
+    fn frequency_and_period_use_the_whole_record() {
+        const RATE: u64 = 125_000_000_000; // 125 MSa/s in mSa/s
+        for f_hz in [30_000_000u64, 40_000_000, 12_345_678] {
+            let step = core::f64::consts::TAU * f_hz as f64 / 125e6;
+            let pops: Vec<u16> = (0..8000).map(|n| (80.0 * (step * n as f64 + 0.3).sin()).round() as i16 as u16).collect();
+            let mut l = crate::meas_stream::Levels::default();
+            l.add(&pops);
+            let l = l.finish().unwrap();
+            let mut t = crate::meas_stream::Timing::new(crate::meas_stream::Levels2::of(&l).unwrap());
+            t.add(&pops);
+            let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
+            let (f, p) = (u.freq_milli_hz(RATE).unwrap(), u.period_ps(RATE).unwrap());
+            assert!(f.abs_diff(f_hz * 1000) <= f_hz / 10, "{f_hz} Hz reads {f} mHz");
+            assert!(p.abs_diff(1_000_000_000_000 / f_hz) <= 1 + 100_000_000 / f_hz, "{f_hz} Hz: period {p} ps");
+        }
+        // the longest measured record at the slowest rate: every product stays in u64
+        let t = TimingResult { rising: 32_768, first_rise: 0, last_rise: 65_534 * 256, ..Default::default() };
+        assert_eq!(period_ps(&t, 250), Some(8_000_000_000_000));
     }
 
     /// No levels (read 0 not finished, empty record) = no update: the readout shows '-', not a zero level.
