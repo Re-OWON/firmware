@@ -64,8 +64,8 @@ pub const ZERO: Correction =
 /// Revision of the arithmetic a stored correction was measured with: how `corrected` and `fe::front_end` turn the cells
 /// into register words, and how a point is judged. Raised with every change that moves the trace of a stored
 /// correction; a record of another revision asks for a new Self-cal (settings::selfcal_check). 0 = a record without the
-/// field. 1 = nearest DAC code, centre cell.
-pub const ARITH_REV: u16 = 1;
+/// field. 1 = nearest DAC code, centre cell; the halves from two points. 2 = the halves from the weighted sweep.
+pub const ARITH_REV: u16 = 2;
 
 /// Self-cal points per range in run order: 0 = dac_lo end, 1 = dac_hi end, MID_POINT = the centre (20 MHz limit off),
 /// BW_POINT = the bw_on cell.

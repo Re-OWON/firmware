@@ -614,6 +614,7 @@ fn saved_record_loads_into_user_settings() {
         selfcal: None,
         selfcal_on: None,
         gen_zero: None,
+        half_gain: [0; 2],
         gen: None,
         phase: None,
     };
