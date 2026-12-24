@@ -78,9 +78,9 @@ pub struct Stream(pub(crate) u8);
 /// times (TRIG_TIME, TRIG_HOLDOFF) are used all the time: the write of their high word changes both
 /// words. The serial pattern and mask (SER_PATTERN, SER_MASK) are used all the time too, but word
 /// by word: a frame that ends between two of the writes is compared with a mix and can hit wrongly
-/// (`fpga/hds307s/trigser.py` compares the live words). No such record is shown: the one writer is
-/// the acquisition start, whose CMD_ARM comes later and drops the record in flight and every
-/// finished one that was not taken (`fpga/hds307s/slot_manager.py`, `restart`).
+/// (`fpga/hds307s` module `trigser`). No such record is shown: the one writer is the acquisition
+/// start, whose CMD_ARM comes later and drops the record in flight and every finished one that was
+/// not taken (module `slot_manager`, `restart`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wide<const N: usize>(pub(crate) [u8; N]);
 
@@ -328,10 +328,11 @@ pub trait Bus {
     fn write_reload(&mut self, key: u16) {
         self.write_raw(addr::IMAGE_ID, key);
     }
-    /// An N-row value: the rows low first (16 bits each; reads have no side effect), masked to its width. The reads
-    /// are separate, but see one value, because the FPGA holds every such value: the stats rows between
-    /// `CMD_STATS_SNAP` strobes (`fpga/hds307s/stats.py`), `SEG_TIME` between writes of `SEG_SEL`
-    /// (`fpga/hds307s/facade.py`, `_segment_time`). A new N-row value needs such a hold.
+    /// An N-row value: the rows low first (16 bits each; reads have no side effect), masked to its
+    /// width. The reads are separate, but see one value, because the FPGA holds every such value:
+    /// the stats rows between `CMD_STATS_SNAP` strobes (`fpga/hds307s` module `stats`), `SEG_TIME`
+    /// between writes of `SEG_SEL` (module `facade`, `_segment_time`). A new N-row value needs such
+    /// a hold.
     fn read_wide<const N: usize>(&mut self, row: ReadWide<N>) -> u64 {
         read_rows(self, &row.rows) & row.mask()
     }

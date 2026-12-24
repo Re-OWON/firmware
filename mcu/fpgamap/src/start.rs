@@ -157,11 +157,12 @@ pub fn stop<B: Bus>(bus: &mut B, setup: &Setup) {
     }
 }
 
-/// RUN/STOP key, stopped -> running, without rewriting the setup (unchanged while stopped); in Single this arms one
-/// more record (one record, then hold). The order of STOP_REQ 0 and CMD_RUN_HOLD against `start` has no effect in the
-/// FPGA: CMD_RUN_HOLD ends only the read-out (`fpga/hds307s/readout.py`, `end`), the recorder does not see it; STOP_REQ
-/// 1 -> 0 restarts the recorder, and CMD_ARM, last in both, restarts it again and ends the read-out too
-/// (`fpga/hds307s/slot_manager.py`, `restart`).
+/// RUN/STOP key, stopped -> running, without rewriting the setup (unchanged while stopped); in
+/// Single this arms one more record (one record, then hold). The order of STOP_REQ 0 and
+/// CMD_RUN_HOLD against `start` has no effect in the FPGA: CMD_RUN_HOLD ends only the read-out
+/// (`fpga/hds307s` module `readout`, `end`), the recorder does not see it; STOP_REQ 1 -> 0 restarts
+/// the recorder, and CMD_ARM, last in both, restarts it again and ends the read-out too (module
+/// `slot_manager`, `restart`).
 pub fn resume<B: Bus>(bus: &mut B) {
     bus.set(regs::RUN, 1);
     bus.strobe(regs::CMD_RUN_HOLD);
