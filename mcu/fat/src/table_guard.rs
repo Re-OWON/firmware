@@ -11,7 +11,7 @@
 //! bytes of the flash that these rules keep, so the order of the writes does not matter.
 //!
 //! Not guarded: the second entry a move of the file into another directory leaves on the same
-//! cluster, and the FAT is taken as one block per copy (the drive's format).
+//! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
 use crate::{Disk, Error, Sector, Volume, ATTR_DIR, ATTR_VOLUME, ENTRY, FAT12_EOC_MIN, SECTOR};
 
 /// The size of a complete TABLE.BIN; a file of another size is not protected.
@@ -49,7 +49,7 @@ impl TableGuard {
         let volume = Volume::mount(disk).ok()?;
         let dir = volume.lookup(disk, "SYSTEM").ok()??;
         let file = volume.lookup(disk, "SYSTEM/TABLE.BIN").ok()??;
-        let first = file.at.wrapping_sub(volume.cluster_addr(dir.cluster)) < SECTOR as u32;
+        let first = file.at.wrapping_sub(volume.cluster_addr(dir.cluster)) < volume.cluster_bytes();
         let whole = file.size == TABLE_BYTES && file.cluster >= 2;
         if !first || !whole || volume.fat_next(disk, dir.cluster).ok()? < 2 {
             return None;
@@ -65,11 +65,11 @@ impl TableGuard {
     pub fn check(&self, block: u32, new: &Sector, read: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Verdict {
         let v = &self.volume;
         let addr = block * SECTOR as u32;
-        if addr >= v.fat && addr < v.root {
+        if addr >= v.fat && addr < v.root && (addr - v.fat) % v.fat_stride() == 0 {
             return self.check_fat(new);
         }
         // Cluster number of the block; no 16-bit number in front of the first cluster.
-        let cluster = (addr.wrapping_sub(v.data) / SECTOR as u32).wrapping_add(2);
+        let cluster = (addr.wrapping_sub(v.data) / v.cluster_bytes()).wrapping_add(2);
         for (at, new) in new.iter().enumerate() {
             let here = addr + at as u32;
             // Place in the entry of `SYSTEM` (root) or of the file (`SYSTEM`) that holds this byte.

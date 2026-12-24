@@ -11,7 +11,6 @@ use Verdict::{Pass, Refused};
 
 const VOL: usize = 0x3F000;
 const FAT_BLOCK: u32 = 64;
-const ROOT_BLOCK: u32 = 65;
 
 fn run(cmd: &str, args: &[&str]) -> (bool, String) {
     let out = Command::new(cmd).args(args).env("MTOOLS_SKIP_CHECK", "1").stdin(std::process::Stdio::null()).output();
@@ -79,7 +78,20 @@ const LOG_LEN: usize = 9000;
 /// The user drive with more files: LOG.CSV and the directory SHOTS in the root, NSETUP.BIN and a
 /// long name in SYSTEM.
 fn drive() -> Vec<u8> {
-    let d = mcopy(&crate::test_drive::drive(), "LOG.CSV", &content(1, LOG_LEN));
+    filled(crate::test_drive::drive())
+}
+
+/// The same files after a PC formatted the partition with `args` and the app restored TABLE.BIN.
+fn formatted(args: &[&str]) -> Vec<u8> {
+    static NUMBER: AtomicU32 = AtomicU32::new(0);
+    let name = format!("guard{}", NUMBER.fetch_add(1, Ordering::Relaxed));
+    let mut m = Mem::new(crate::tests::clusters::formatted(&name, false, args));
+    crate::tests::clusters::restore_table(&mut m);
+    filled(m.d)
+}
+
+fn filled(d: Vec<u8>) -> Vec<u8> {
+    let d = mcopy(&d, "LOG.CSV", &content(1, LOG_LEN));
     let d = mtools(&d, "mmd", &["::SHOTS"]);
     let d = mcopy(&d, "SHOTS/SHOT1.BMP", &content(2, 5000));
     let d = mcopy(&d, "SYSTEM/A long name.txt", &content(4, 100));
@@ -191,8 +203,9 @@ fn count(verdicts: &[(u32, Verdict)], v: Verdict) -> usize {
     verdicts.iter().filter(|x| x.1 == v).count()
 }
 
-fn both() -> [Vec<u8>; 2] {
-    [drive(), drive_moved()]
+/// The device's format (two places of the files), and formats of a PC: the default (4 sectors per cluster), 2 and 8.
+fn drives() -> [Vec<u8>; 5] {
+    [drive(), drive_moved(), formatted(&[]), formatted(&["-s", "2"]), formatted(&["-s", "8"])]
 }
 
 /// `write_blocks` with every block refused and nothing written.
@@ -204,14 +217,14 @@ fn all_refused(d: &[u8], after: &[u8]) {
 
 #[test]
 fn a_deleted_table_stays() {
-    for d in both() {
+    for d in drives() {
         all_refused(&d, &mtools(&d, "mdel", &["::SYSTEM/TABLE.BIN"]));
     }
 }
 
 #[test]
 fn a_file_copied_over_the_table_stays() {
-    for d in both() {
+    for d in drives() {
         for len in [2156, 100, 9000] {
             let (now, v) = write_blocks(&d, &mcopy(&d, "SYSTEM/TABLE.BIN", &content(9, len)), &[]);
             // A copy of the same length on the same cluster shows in its data only.
@@ -223,7 +236,7 @@ fn a_file_copied_over_the_table_stays() {
 
 #[test]
 fn a_renamed_table_stays() {
-    for d in both() {
+    for d in drives() {
         for name in ["OTHER.BIN", "Another long name of the table.bin"] {
             all_refused(&d, &mtools(&d, "mren", &["::SYSTEM/TABLE.BIN", name]));
         }
@@ -234,7 +247,7 @@ fn a_renamed_table_stays() {
 /// directory passes and stays on the same cluster; that is the one thing not guarded.
 #[test]
 fn a_table_moved_into_another_directory_stays() {
-    for d in both() {
+    for d in drives() {
         for to in ["::MOVED.BIN", "::SHOTS/MOVED.BIN"] {
             let (now, v) = write_blocks(&d, &mtools(&d, "mmove", &["::SYSTEM/TABLE.BIN", to]), &[]);
             assert_eq!(count(&v, Refused), 1, "{v:?}");
@@ -246,14 +259,15 @@ fn a_table_moved_into_another_directory_stays() {
 
 #[test]
 fn a_removed_or_moved_system_directory_stays() {
-    for d in both() {
+    for d in drives() {
+        let root = Volume::mount(&mut Mem::new(d.clone())).unwrap().root / SECTOR as u32;
         let (now, v) = write_blocks(&d, &mtools(&d, "mdeltree", &["::SYSTEM"]), &[]);
         assert_eq!(v.iter().find(|x| x.0 == FAT_BLOCK).unwrap().1, Refused);
-        assert_eq!(v.iter().find(|x| x.0 == ROOT_BLOCK).unwrap().1, Refused);
+        assert_eq!(v.iter().find(|x| x.0 == root).unwrap().1, Refused);
         assert!(now == d);
         all_refused(&d, &mtools(&d, "mren", &["::SYSTEM", "Old system files"]));
         let (now, v) = write_blocks(&d, &mtools(&d, "mmove", &["::SYSTEM", "::SHOTS"]), &[]);
-        assert_eq!(v.iter().find(|x| x.0 == ROOT_BLOCK).unwrap().1, Refused);
+        assert_eq!(v.iter().find(|x| x.0 == root).unwrap().1, Refused);
         assert_eq!(file(&now, "SYSTEM/TABLE.BIN").unwrap(), TABLE);
     }
 }
@@ -273,7 +287,7 @@ const SAME: [&str; 14] = ["-S", "4096", "-s", "1", "-f", "1", "-r", "512", "-F",
 /// A format with the drive's geometry and a label changes no file.
 #[test]
 fn a_format_with_the_same_geometry_stays() {
-    for d in both() {
+    for d in drives() {
         let (now, v) = write_blocks(&d, &mkfs(&d, VOL, &[&SAME[..], &["-n", "NEW"]].concat()), &[]);
         assert!(count(&v, Refused) >= 1, "{v:?}");
         assert!(file(&now, "LOG.CSV").is_some());
@@ -285,7 +299,7 @@ fn a_format_with_the_same_geometry_stays() {
 #[test]
 fn a_format_with_other_tables_or_of_the_whole_drive_stays() {
     let all = others().map(|o| o.0);
-    for d in both() {
+    for d in drives() {
         for (offset, args) in [
             (VOL, &["-S", "4096", "-r", "2048"][..]),
             (VOL, &["-S", "4096"]),
@@ -302,7 +316,7 @@ fn a_format_with_other_tables_or_of_the_whole_drive_stays() {
 
 #[test]
 fn normal_use_is_not_refused() {
-    for mut d in both() {
+    for mut d in drives() {
         let start = d.clone();
         let names: Vec<String> = (0..20)
             .map(|i| match i % 4 {
@@ -381,7 +395,7 @@ fn geometry_and_entry_changes_are_refused() {
 
 #[test]
 fn fat_blocks_that_free_or_link_the_file_are_refused() {
-    for d in both() {
+    for d in drives() {
         let guard = TableGuard::find(&mut Mem::new(d.clone())).unwrap();
         let (file, system) = (cluster_of(&d, "SYSTEM/TABLE.BIN"), cluster_of(&d, "SYSTEM"));
         let free = (3..2000).find(|&c| c != file && c != system && fat12_get(&d[0x40000..0x41000], c) == 0).unwrap();

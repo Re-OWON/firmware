@@ -77,7 +77,7 @@ pub struct LogWriter {
     pending: [u8; PENDING],
 }
 
-const NO_VOLUME: Volume = Volume { base: 0, fat: 0, fats: 0, root: 0, root_entries: 0, data: 0, clusters: 0 };
+const NO_VOLUME: Volume = Volume { base: 0, fat: 0, fats: 0, cluster_sectors: 0, root: 0, root_entries: 0, data: 0, clusters: 0 };
 const NO_ENTRY: Entry = Entry { at: 0, name: [b' '; 11], attr: 0, cluster: 0, size: 0 };
 
 impl Default for LogWriter {

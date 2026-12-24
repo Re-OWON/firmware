@@ -12,16 +12,18 @@
 // unit = 4096 B), 1985 sectors to the end of the 8 MB chip; BPB 4096 B/sector, 1 sector/cluster, 1
 // reserved sector, 1 FAT of 1 sector, 512 root entries (4 sectors), 1979 data clusters, media 0xF8.
 // A host may reformat the drive without an MBR (superfloppy), so a boot sector at address 0 is
-// accepted too.
+// accepted too, and with more sectors per cluster (mkfs.fat's default for this drive: 4).
 //
 // Scope (what the app needs: settings file, screenshots, CSV export): 8.3 names only (long-name
 // entries are skipped, never written), path lookup, read, create a file of N contiguous clusters,
 // mkdir (one cluster), in-place rewrite of one cluster of an existing file after a re-check (same
 // volume, path -> same entry, exact chain; the host may have changed the drive over USB mass
 // storage meanwhile). Directories are never extended.
-// Supported volumes: 4096-byte sectors, 1 sector per cluster, FAT12 with a 1-sector FAT (<= 2729
-// clusters, covers the whole 8 MB chip); anything else = Error::Unsupported (no write ever touches
-// an unsupported volume).
+// Supported volumes: 4096-byte sectors, any sectors per cluster (a power of two), FAT12 with every
+// entry in the first FAT sector (<= 2729 clusters, covers the whole 8 MB chip); anything else =
+// Error::Unsupported (no write ever touches an unsupported volume).
+// Callers read and write files in blocks of one sector, whatever the cluster size: the `index` of
+// `write_cluster`, the counts of `create`, `create_log` and `largest_free_run` are such blocks.
 //
 // Write order for power loss: FAT chain first, then cluster contents (mkdir), then the directory
 // entry: a cut between two sector writes leaves at worst lost clusters (fsck fixes), never an entry
@@ -122,7 +124,9 @@ impl<E> From<E> for Error<E> {
 pub struct Volume {
     pub base: u32,
     pub fat: u32,
-    pub fats: u32,
+    pub fats: u16,
+    /// Sectors per cluster: a power of two. A u16 as `fats`, so a `Volume` stays 28 bytes (the size of the app's data log is bounded).
+    pub cluster_sectors: u16,
     pub root: u32,
     pub root_entries: u32,
     pub data: u32,
@@ -265,7 +269,7 @@ impl Volume {
             t => t,
         };
         let fat_sectors = le16(b, 22);
-        if bps != SECTOR as u32 || spc != 1 || reserved == 0 || fats == 0 || fat_sectors != 1 {
+        if bps != SECTOR as u32 || !spc.is_power_of_two() || reserved == 0 || fats == 0 || fat_sectors == 0 {
             return Err(Error::Unsupported);
         }
         let root_sectors = (root_entries * ENTRY as u32).div_ceil(SECTOR as u32);
@@ -273,23 +277,32 @@ impl Volume {
         if root_entries == 0 || total <= meta {
             return Err(Error::Unsupported);
         }
-        let clusters = total - meta;
-        // FAT12 only, and every entry inside the one FAT sector (1.5 B per entry, clusters 0..clusters+1).
-        if clusters > FAT12_MAX_CLUSTERS || (clusters + 2) * 3 / 2 + 1 > SECTOR as u32 {
+        let clusters = (total - meta) / spc;
+        // FAT12 only, and every entry inside the first FAT sector (1.5 B per entry, clusters 0..clusters+1).
+        if clusters == 0 || clusters > FAT12_MAX_CLUSTERS || (clusters + 2) * 3 / 2 + 1 > SECTOR as u32 {
             return Err(Error::Unsupported);
         }
         // Checked layout math (host-written BPB), the last data cluster's end included.
         let s = SECTOR as u32;
         let at = |start: u32, sectors: u32| sectors.checked_mul(s).and_then(|n| start.checked_add(n)).ok_or(Error::NoVolume);
         let fat = at(base, reserved)?;
-        let root = at(fat, fats)?;
+        let root = at(fat, fats * fat_sectors)?;
         let data = at(root, root_sectors)?;
-        at(data, clusters)?;
-        Ok(Volume { base, fat, fats, root, root_entries, data, clusters })
+        at(data, clusters * spc)?;
+        Ok(Volume { base, fat, fats: fats as u16, cluster_sectors: spc as u16, root, root_entries, data, clusters })
+    }
+
+    pub(crate) fn cluster_bytes(&self) -> u32 {
+        self.cluster_sectors as u32 * SECTOR as u32
     }
 
     fn cluster_addr(&self, c: u16) -> u32 {
-        self.data + (c as u32 - 2) * SECTOR as u32
+        self.data + (c as u32 - 2) * self.cluster_bytes()
+    }
+
+    /// The clusters a file of `len` bytes takes.
+    fn clusters_for(&self, len: u32) -> u32 {
+        len.div_ceil(self.cluster_bytes())
     }
 
     fn valid_cluster(&self, c: u16) -> bool {
@@ -313,7 +326,7 @@ impl Volume {
         dir: Dir,
         mut f: impl FnMut(&mut D, u32) -> Result<Option<R>, Error<D::Error>>,
     ) -> Result<Option<R>, Error<D::Error>> {
-        let per = (SECTOR / ENTRY) as u32;
+        let per = self.cluster_bytes() / ENTRY as u32;
         let mut c = match dir {
             Dir::Root => 0,
             Dir::Cluster(first) => first,
@@ -397,19 +410,20 @@ impl Volume {
         }
     }
 
-    /// Cluster `index` of the chain starting at `first` (walks the FAT; Changed on a short/broken chain).
-    fn nth_cluster<D: Disk>(&self, disk: &mut D, first: u16, index: u32) -> Result<u16, Error<D::Error>> {
-        let mut c = first;
-        if !self.valid_cluster(c) {
-            return Err(Error::Changed);
-        }
-        for _ in 0..index {
-            c = self.fat_next(disk, c)?;
+    /// Drive address of byte `offset` of the chain starting at `first` (walks the FAT; Changed on a short/broken chain).
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn chain_addr<D: Disk>(&self, disk: &mut D, first: u16, offset: u32) -> Result<u32, Error<D::Error>> {
+        let (mut c, mut left) = (first, offset / self.cluster_bytes());
+        loop {
             if !self.valid_cluster(c) {
                 return Err(Error::Changed);
             }
+            if left == 0 {
+                return Ok(self.cluster_addr(c) + offset % self.cluster_bytes());
+            }
+            left -= 1;
+            c = self.fat_next(disk, c)?;
         }
-        Ok(c)
     }
 
     /// Read up to buf.len() bytes of file `e` from `offset`; returns the count (0 at/after the end).
@@ -418,11 +432,10 @@ impl Volume {
         let end = e.size.min(offset.saturating_add(buf.len() as u32));
         let mut pos = offset;
         while pos < end {
-            let c = self.nth_cluster(disk, e.cluster, pos / SECTOR as u32)?;
-            let in_c = pos % SECTOR as u32;
-            let n = (SECTOR as u32 - in_c).min(end - pos);
+            let at = self.chain_addr(disk, e.cluster, pos)?;
+            let n = (SECTOR as u32 - pos % SECTOR as u32).min(end - pos);
             let dst = &mut buf[(pos - offset) as usize..(pos - offset + n) as usize];
-            disk.read(self.cluster_addr(c) + in_c, dst)?;
+            disk.read(at, dst)?;
             pos += n;
         }
         Ok((end.max(offset) - offset) as usize)
@@ -474,15 +487,15 @@ impl Volume {
         self.write_meta(disk, sector, buf)
     }
 
-    /// Create file `name` of `clusters` contiguous clusters in directory `parent` (size = clusters x 4096; the
-    /// contents are whatever the clusters held: write every cluster after this).
-    pub fn create<D: Disk>(&self, disk: &mut D, buf: &mut Sector, parent: &str, name: &str, clusters: u32) -> Result<Entry, Error<D::Error>> {
-        self.create_len(disk, buf, parent, name, clusters * SECTOR as u32)
+    /// Create file `name` of `blocks` x 4096 bytes in contiguous clusters in directory `parent` (the
+    /// contents are whatever the clusters held: write every block after this).
+    pub fn create<D: Disk>(&self, disk: &mut D, buf: &mut Sector, parent: &str, name: &str, blocks: u32) -> Result<Entry, Error<D::Error>> {
+        self.create_len(disk, buf, parent, name, blocks * SECTOR as u32)
     }
 
-    /// As `create`, with the file size `len` bytes (ceil(len / 4096) clusters; bytes past `len` are not part of the file).
+    /// As `create`, with the file size `len` bytes (whole clusters; bytes past `len` are not part of the file).
     pub fn create_len<D: Disk>(&self, disk: &mut D, buf: &mut Sector, parent: &str, name: &str, len: u32) -> Result<Entry, Error<D::Error>> {
-        let clusters = len.div_ceil(SECTOR as u32);
+        let clusters = self.clusters_for(len);
         let dir = self.dir(disk, parent)?;
         let n = name83(name).ok_or(Error::BadName)?;
         if self.find_in(disk, dir, &n)?.is_some() {
@@ -523,7 +536,7 @@ impl Volume {
         }
         // Walk back over this file's long-name entries: the root is one contiguous area, a directory ends at its cluster.
         let mut first = e.at;
-        while first > self.root && (first < self.data || (first - self.base) % SECTOR as u32 != 0) {
+        while first > self.root && (first < self.data || (first - self.data) % self.cluster_bytes() != 0) {
             let mut b = [0u8; ENTRY];
             disk.read(first - ENTRY as u32, &mut b)?;
             if b[0] == FREE || b[0] == 0 || b[11] != ATTR_LFN {
@@ -591,7 +604,7 @@ impl Volume {
 
     /// Replace root file `name` by a file of `len` bytes whose content the caller then writes cluster by cluster
     /// (used by the CSV export). Missing name = create. An existing plain file (attr & 0x1F == 0, else Exists) whose well-formed
-    /// chain already has ceil(len / 4096) clusters keeps entry + chain, only the size changes (one directory-sector
+    /// chain already has the clusters for `len` bytes keeps entry + chain, only the size changes (one directory-sector
     /// write). Otherwise a new contiguous chain is allocated FIRST (NoSpace = the old file stays untouched), then the
     /// entry is pointed at it; the old chain is NOT freed here: the returned `old` (first cluster, 0 = none) goes to
     /// `free_chain` in a later step (metadata work split over main-loop passes; a lost `old` = lost clusters, fsck).
@@ -607,7 +620,7 @@ impl Volume {
         if old.attr & 0x1F != 0 {
             return Err(Error::Exists);
         }
-        let need = len.div_ceil(SECTOR as u32);
+        let need = self.clusters_for(len);
         if need > 0 && self.chain_len(disk, &old)? == Some(need) {
             let e = Entry { size: len, ..old };
             self.put_entry(disk, buf, &e)?;
@@ -629,6 +642,9 @@ impl Volume {
         let at = self.free_slot(disk, dir)?;
         let c = self.alloc(disk, buf, 1)?;
         buf.fill(0);
+        for at in (SECTOR as u32..self.cluster_bytes()).step_by(SECTOR) {
+            disk.write_sector(self.cluster_addr(c) + at, buf)?;
+        }
         let parent_cluster = match dir {
             Dir::Root => 0,
             Dir::Cluster(p) => p,
@@ -656,13 +672,13 @@ impl Volume {
             Ok(_) | Err(Error::NotADirectory) => return Err(Error::Changed),
             Err(x) => return Err(x),
         }
-        if e.size != 0 && self.chain_len(disk, e)? != Some(e.size.div_ceil(SECTOR as u32)) {
+        if e.size != 0 && self.chain_len(disk, e)? != Some(self.clusters_for(e.size)) {
             return Err(Error::Changed);
         }
         Ok(())
     }
 
-    /// Rewrite cluster `index` of file `e` (found at `path`) in place, only if `check_file` passes; else
+    /// Rewrite block `index` (4096 bytes) of file `e` (found at `path`) in place, only if `check_file` passes; else
     /// Error::Changed and nothing is written.
     pub fn write_cluster<D: Disk>(&self, disk: &mut D, path: &str, e: &Entry, index: u32, data: &Sector) -> Result<(), Error<D::Error>> {
         if e.is_dir() || index >= e.size.div_ceil(SECTOR as u32) {
@@ -672,12 +688,12 @@ impl Volume {
         if self.locked(disk, e.cluster) {
             return Err(Error::Protected);
         }
-        let c = self.nth_cluster(disk, e.cluster, index)?;
-        disk.write_sector(self.cluster_addr(c), data)?;
+        let at = self.chain_addr(disk, e.cluster, index * SECTOR as u32)?;
+        disk.write_sector(at, data)?;
         Ok(())
     }
 
-    /// The longest run of free clusters: (first cluster, count); count 0 = no free cluster (first is then 0).
+    /// The longest run of free clusters: (first cluster, its 4096-byte blocks); 0 blocks = no free cluster (first is then 0).
     pub fn largest_free_run<D: Disk>(&self, disk: &mut D, buf: &mut Sector) -> Result<(u16, u32), Error<D::Error>> {
         disk.read(self.fat, buf)?;
         let (mut best, mut run_first, mut run) = ((0u16, 0u32), 0u16, 0u32);
@@ -694,16 +710,16 @@ impl Volume {
                 run = 0;
             }
         }
-        Ok(best)
+        Ok((best.0, best.1 * self.cluster_sectors as u32))
     }
 
-    /// Create the file of a data log in `parent`: min(largest free run, `max_clusters`) contiguous clusters, the
-    /// entry full length (clusters x 4096). Order as `create_len`: FAT first, then the directory entry, so a cut
+    /// Create the file of a data log in `parent`: min(largest free run, `max_blocks`) blocks of 4096 bytes in
+    /// contiguous clusters, the entry full length. Order as `create_len`: FAT first, then the directory entry, so a cut
     /// leaves no entry pointing at free clusters (at worst lost clusters). No free cluster = NoSpace, nothing written.
     /// The log then fills it with `append` and ends with `shrink_file`.
-    pub fn create_log<D: Disk>(&self, disk: &mut D, buf: &mut Sector, parent: &str, name: &str, max_clusters: u32) -> Result<Entry, Error<D::Error>> {
+    pub fn create_log<D: Disk>(&self, disk: &mut D, buf: &mut Sector, parent: &str, name: &str, max_blocks: u32) -> Result<Entry, Error<D::Error>> {
         let (_, run) = self.largest_free_run(disk, buf)?;
-        let n = run.min(max_clusters);
+        let n = run.min(max_blocks);
         if n == 0 {
             return Err(Error::NoSpace);
         }
@@ -711,9 +727,9 @@ impl Volume {
     }
 
     /// Append `bytes` to file `e` (found at `path`) at file offset `at` (= the end of its data so far; `bytes` at most
-    /// one cluster, so at most two clusters are touched): read-modify-write of each touched cluster through
-    /// `write_cluster` (the host-change re-check before every write; Changed = that cluster not written). In each
-    /// written cluster the bytes before `at` are kept, the bytes after the appended data become 0 (nothing logged
+    /// one block of 4096, so at most two blocks are touched): read-modify-write of each touched block through
+    /// `write_cluster` (the host-change re-check before every write; Changed = that block not written). In each
+    /// written block the bytes before `at` are kept, the bytes after the appended data become 0 (nothing logged
     /// there yet). The directory and the FAT are not written. `at + bytes.len()` past the file size = OutOfRange.
     pub fn append<D: Disk>(&self, disk: &mut D, buf: &mut Sector, path: &str, e: &Entry, at: u32, bytes: &[u8]) -> Result<(), Error<D::Error>> {
         let end = at.checked_add(bytes.len() as u32).ok_or(Error::OutOfRange)?;
@@ -727,9 +743,9 @@ impl Volume {
             let keep = (pos % s) as usize;
             buf.fill(0);
             if keep > 0 {
-                // the logged part of the current cluster (its own data, bounded by the file size)
-                let c = self.nth_cluster(disk, e.cluster, index)?;
-                disk.read(self.cluster_addr(c), &mut buf[..keep])?;
+                // the logged part of the current block (its own data, bounded by the file size)
+                let from = self.chain_addr(disk, e.cluster, index * s)?;
+                disk.read(from, &mut buf[..keep])?;
             }
             let n = (s - pos % s).min(end - pos) as usize;
             let src = (pos - at) as usize;
@@ -742,7 +758,7 @@ impl Volume {
 
     /// End file `e` (found at `path`) at `len` bytes (<= its size; a log's stop): after the `check_file` re-check
     /// (Changed = nothing written), the directory entry first (size `len`; `len` 0 = an empty file without clusters),
-    /// then one FAT write ending the chain after ceil(len / 4096) clusters and freeing the rest. A cut between the two
+    /// then one FAT write ending the chain after the clusters for `len` bytes and freeing the rest. A cut between the two
     /// writes leaves a chain longer than the entry's size (fsck truncates it: lost clusters only), never an entry
     /// past its chain or pointing at free clusters. Returns the new entry.
     pub fn shrink_file<D: Disk>(&self, disk: &mut D, buf: &mut Sector, path: &str, e: &Entry, len: u32) -> Result<Entry, Error<D::Error>> {
@@ -753,8 +769,7 @@ impl Volume {
         if self.locked(disk, e.cluster) {
             return Err(Error::Protected);
         }
-        let s = SECTOR as u32;
-        let (keep, have) = (len.div_ceil(s), e.size.div_ceil(s));
+        let (keep, have) = (self.clusters_for(len), self.clusters_for(e.size));
         let new = Entry { size: len, cluster: if keep == 0 { 0 } else { e.cluster }, ..*e };
         if new != *e {
             self.put_entry(disk, buf, &new)?;

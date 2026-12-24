@@ -50,7 +50,7 @@ fn mounts_the_unit_drive() {
     let v = Volume::mount(&mut m).unwrap();
     assert_eq!(
         v,
-        Volume { base: 0x3F000, fat: 0x40000, fats: 1, root: 0x41000, root_entries: 512, data: 0x45000, clusters: 1979 }
+        Volume { base: 0x3F000, fat: 0x40000, fats: 1, cluster_sectors: 1, root: 0x41000, root_entries: 512, data: 0x45000, clusters: 1979 }
     );
     let sys = v.lookup(&mut m, "SYSTEM").unwrap().unwrap();
     assert!(sys.is_dir());
@@ -730,3 +730,6 @@ fn log_file_helpers() {
     fsck_clean("log", vol);
     assert_eq!(mtype("log", vol, "LOG1.CSV"), back[..4200]);
 }
+
+#[path = "tests_clusters.rs"]
+pub(crate) mod clusters;
