@@ -15,20 +15,16 @@ const PAIR_KINDS: u16 =
 
 impl App {
     /// The tone the shadow's measure reads bin (fpgamap::shadow::Shadow::set_tone): the generator frequency while its
-    /// output is on and a Gain / Phase / Delay type is chosen, a remote pair query asked, the sweep or the gain measurement of the ADC halves
-    /// (`half_gain`) runs; else None (no per-sample cost).
-    pub fn tone_uhz(&self) -> Option<u64> {
+    /// output is on and a Gain / Phase / Delay type is chosen, a remote pair query was asked
+    /// (`pair_asked` = `Instrument::pair_asked`, its one owner), the sweep or the gain measurement
+    /// of the ADC halves (`half_gain`) runs; else None (no per-sample cost).
+    pub fn tone_uhz(&self, pair_asked: bool) -> Option<u64> {
         (self.gen.on
-            && (self.pair_asked
+            && (pair_asked
                 || self.settings.measures() & PAIR_KINDS != 0
                 || self.bode.active()
                 || self.selfcal.gain().is_some()))
         .then(|| self.gen.f_uhz())
-    }
-
-    /// The remote pair-query flag (fw `scpi_after` copies `Instrument::pair_asked` after each message).
-    pub fn set_pair_asked(&mut self, asked: bool) {
-        self.pair_asked = asked;
     }
 
     /// The sweep's plot owns the Trend lane (running or finished, while Trend is on): the measure Trend does not push.
@@ -254,17 +250,16 @@ mod tests {
     #[test]
     fn tone_follows_the_generator_only_when_asked() {
         let mut u = go();
-        assert_eq!(u.app.tone_uhz(), None, "no pair type chosen and the sweep not started: no bin");
+        assert_eq!(u.app.tone_uhz(false), None, "no pair type chosen and the sweep not started: no bin");
         u.app.bode_tick(&mut u.engine, false);
-        assert_eq!(u.app.tone_uhz(), Some(100_000_000));
+        assert_eq!(u.app.tone_uhz(false), Some(100_000_000));
         u.app.gen.on = false;
-        assert_eq!(u.app.tone_uhz(), None, "output off");
+        assert_eq!(u.app.tone_uhz(false), None, "output off");
         // a remote Gain / Phase / Delay query asks for the tone without a pair type or the sweep
         let mut u = go();
-        u.app.set_pair_asked(true);
-        assert_eq!(u.app.tone_uhz(), Some(u.app.gen.f_uhz()), "remote ask");
+        assert_eq!(u.app.tone_uhz(true), Some(u.app.gen.f_uhz()), "remote ask");
         u.app.gen.on = false;
-        assert_eq!(u.app.tone_uhz(), None, "remote ask, output off");
+        assert_eq!(u.app.tone_uhz(true), None, "remote ask, output off");
     }
 
     /// A sweep running mid-way (two points done), then `end` happens; 20 further fresh ticks (each fed at the generator's

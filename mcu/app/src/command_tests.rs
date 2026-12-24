@@ -2162,11 +2162,11 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
     for (ch, k) in [(0u8, 1.018), (1, 1.020), (1, 0.985)] {
         let (mut u, stored) = gain_unit();
         let (user, gen) = (*u.app.user(), u.app.gen);
-        assert_eq!(u.app.tone_uhz(), None);
+        assert_eq!(u.app.tone_uhz(false), None);
         assert_eq!(u.app.half_gain(&mut u.engine, 1000, ch, &stored), GainAnswer::Run);
         assert_eq!(*u.app.acq_setup(), Some(fpgamap::half_gain::GainRun::new(ch).setup()));
         assert_eq!(
-            u.app.tone_uhz(),
+            u.app.tone_uhz(false),
             Some(fpgamap::half_gain::TONE_UHZ),
             "the measure reads bin the tone"
         );
@@ -2190,7 +2190,7 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
             (u.engine.correction, *u.app.acq_setup(), *u.app.user(), u.app.gen),
             (stored, Some(user), user, gen)
         );
-        assert_eq!(u.app.tone_uhz(), None);
+        assert_eq!(u.app.tone_uhz(false), None);
         let GainAnswer::Done(r) = u.app.half_gain(&mut u.engine, 9000, ch, &stored) else {
             panic!("no result")
         };

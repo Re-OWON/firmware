@@ -169,9 +169,6 @@ pub struct App {
     pub(crate) selfcal: crate::selfcal::SelfCalState,
     /// The frequency-response sweep (crate::bode).
     pub(crate) bode: fpgamap::bode::Sweep,
-    /// A remote Gain / Phase / Delay query was asked (`Instrument::pair_asked`, copied by the fw after each message):
-    /// the tone is binned for it though no such type is chosen in the Measure menu (`tone_uhz`).
-    pub(crate) pair_asked: bool,
 }
 
 /// The saved file content of one setup (`App::saved_state`).
@@ -212,7 +209,6 @@ impl App {
             arb_by_key: false,
             selfcal: crate::selfcal::SelfCalState::Idle,
             bode: fpgamap::bode::Sweep::new(),
-            pair_asked: false,
         }
     }
 
