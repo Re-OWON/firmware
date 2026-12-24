@@ -353,16 +353,10 @@ impl Note {
         true
     }
 
-    // ---- sleep-current test (console SLEEPTEST) ----
-
-    /// The sleep-current test line (stays until the next key): "2/6 ADC SLEEP 60s" with the seconds left, or the bare end
-    /// text ("SLEEPTEST DONE", "SLEEPTEST ABORTED") with `left_s` 0.
+    /// A line of text from another module (white, until the next key).
     #[inline(never)]
-    pub fn sleeptest(&mut self, now_ms: u32, text: &str, left_s: u32) {
-        match left_s {
-            0 => self.put(now_ms, Tone::Info, Span::UntilKey, "", format_args!("{text}")),
-            s => self.put(now_ms, Tone::Info, Span::UntilKey, "", format_args!("{text} {s}s")),
-        }
+    pub fn show_text(&mut self, now_ms: u32, text: fmt::Arguments) {
+        self.put(now_ms, Tone::Info, Span::UntilKey, "", text);
     }
 
     // ---- GEN limit ----

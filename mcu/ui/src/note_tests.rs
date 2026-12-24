@@ -660,17 +660,6 @@ fn note_shows_nothing_when_empty() {
     assert_eq!(base.as_bytes(), with.as_bytes());
 }
 
-#[test]
-fn sleeptest_line_with_seconds_or_bare_stays_until_key() {
-    let mut n = Note::new();
-    n.sleeptest(0, "2/6 ADC SLEEP", 60);
-    assert_eq!(n.text(), Some("2/6 ADC SLEEP 60s"));
-    assert!(!n.expire(1_000_000), "the state line stays");
-    n.sleeptest(0, "SLEEPTEST DONE", 0);
-    assert_eq!(n.text(), Some("SLEEPTEST DONE"));
-    assert!(n.clear());
-}
-
 /// The four notes of a start on factory settings: exact text, tone, console tag, kept until a key, inside the band in this
 /// look; with NOTE_PPM_DIR set the scope screen with each note goes to `settings_<tag>.ppm` for the review renders.
 #[test]

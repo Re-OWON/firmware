@@ -3,9 +3,11 @@
 //! states write the FPGA sleep row 0xB9 (bit 0 holds the ADC clock pads low, bit 1 the DAC clock
 //! pad low, 0 restores both):
 //! 1/6 AWAKE (0), 2/6 ADC SLEEP (1), 3/6 AWAKE (0), 4/6 DAC SLEEP (2), 5/6 AWAKE (0), 6/6 BOTH
-//! SLEEP (3). Pure sequence logic; the fw writes the row, shows the state line (note slot,
-//! ui::note::Note::sleeptest) and keeps the backlight, the shutdown timer and the watchdog out of
-//! the way while `active`.
+//! SLEEP (3). Pure sequence logic; the fw writes the row, shows the state line (`Tick` as text, on
+//! the note line, ui::note::Note::show_text) and keeps the backlight, the shutdown timer and the
+//! watchdog out of the way while `active`.
+
+use core::fmt;
 
 /// The sleep row (0xB9, caps::SLEEP).
 pub const SLEEP_ROW: u8 = fpgamap::regs::addr::SLEEP;
@@ -49,6 +51,17 @@ impl Tick {
     /// The test ended (all states done, or a key aborted it).
     pub fn end(&self) -> bool {
         self.text >= DONE
+    }
+}
+
+/// The state line: "2/6 ADC SLEEP 60s" with the seconds left, or the bare end text.
+impl fmt::Display for Tick {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let label = LABELS[usize::from(self.text)];
+        match self.left_s {
+            0 => f.write_str(label),
+            s => write!(f, "{label} {s}s"),
+        }
     }
 }
 
@@ -155,6 +168,22 @@ impl SleepTest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sleeptest_line_with_seconds_or_bare_stays_until_key() {
+        let mut n = ui::note::Note::new();
+        let mut show = |text, left_s| {
+            let tick = Tick { text, left_s, ..Tick::default() };
+            n.show_text(0, format_args!("{tick}"));
+            n
+        };
+        let mut n = show(2, 60);
+        assert_eq!(n.text(), Some("2/6 ADC SLEEP 60s"));
+        assert!(!n.expire(1_000_000), "the state line stays");
+        let mut n = show(DONE, 0);
+        assert_eq!(n.text(), Some("SLEEPTEST DONE"));
+        assert!(n.clear());
+    }
 
     /// Run from t=0 with the delay; collect every (time, written value) at 100 ms steps up to `until_ms`.
     fn run(delay_s: u32, until_ms: u32) -> (SleepTest, std::vec::Vec<(u32, u16)>, Option<u32>) {
