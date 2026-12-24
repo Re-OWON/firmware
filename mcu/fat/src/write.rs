@@ -1,13 +1,21 @@
 //! Files created, replaced, written, cut and removed: every write to the volume's structure.
 
 use crate::{
-    ATTR_DIR, ATTR_LFN, Cursor, Dir, Disk, ENTRY, Entry, Error, FAT12_EOC, FAT12_EOC_MIN, FREE,
-    SECTOR, Sector, Volume, fat12_get, fat12_set, name83,
+    ATTR_ARCHIVE, ATTR_DIR, ATTR_LFN, Cursor, Dir, Disk, ENTRY, Entry, Error, FAT12_EOC,
+    FAT12_EOC_MIN, FREE, SECTOR, Sector, Volume, fat12_get, fat12_set, name83,
 };
 
 impl Volume {
+    /// Write the FAT sector `buf` (every FAT copy, through the journal on the device's layout).
+    pub(crate) fn write_fat<D: Disk>(
+        &self,
+        disk: &mut D,
+        buf: &mut Sector,
+    ) -> Result<(), Error<D::Error>> {
+        self.write_meta(disk, self.fat, buf)
+    }
+
     /// First free slot of `dir` (deleted or end marker).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn free_slot<D: Disk>(&self, disk: &mut D, dir: Dir) -> Result<u32, Error<D::Error>> {
         let at = self.walk_dir(disk, dir, |disk, at| {
             let mut b = [0u8; 1];
@@ -19,7 +27,6 @@ impl Volume {
 
     /// Allocate `n` contiguous free clusters as one chain (FAT written to every copy, `buf` not
     /// kept); returns the first.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn alloc<D: Disk>(
         &self,
         disk: &mut D,
@@ -40,7 +47,7 @@ impl Volume {
                         let next = if c + 1 == first + n { FAT12_EOC } else { (c + 1) as u16 };
                         fat12_set(buf, c as u16, next);
                     }
-                    self.write_meta(disk, self.fat, buf)?;
+                    self.write_fat(disk, buf)?;
                     return Ok(first as u16);
                 }
             }
@@ -49,7 +56,6 @@ impl Volume {
     }
 
     /// Write the 32-byte entry `e` at e.at (read-modify-write of its sector).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn put_entry<D: Disk>(
         &self,
         disk: &mut D,
@@ -94,7 +100,7 @@ impl Volume {
         }
         let at = self.free_slot(disk, dir)?;
         let first = self.alloc(disk, buf, clusters)?;
-        let e = Entry { at, name: n, attr: 0x20, cluster: first, size: len };
+        let e = Entry { at, name: n, attr: ATTR_ARCHIVE, cluster: first, size: len };
         self.put_entry(disk, buf, &e)?;
         Ok(e)
     }
@@ -112,7 +118,7 @@ impl Volume {
         len: u32,
     ) -> Result<(Entry, bool), Error<D::Error>> {
         match self.lookup(disk, name) {
-            Ok(Some(e)) if e.attr & 0x1F == 0 && e.size == len => Ok((e, false)),
+            Ok(Some(e)) if e.is_plain() && e.size == len => Ok((e, false)),
             Ok(Some(_)) => Err(Error::Exists),
             // missing (an empty name = BadName)
             Ok(None) => self.create_len(disk, buf, "", name, len).map(|e| (e, true)),
@@ -120,11 +126,10 @@ impl Volume {
         }
     }
 
-    /// Delete the file `path` (a new CSV export replaces the old file). Only a plain file (attr &
-    /// 0x1F == 0, else Exists). Its entry and the long-name entries right before it are marked
-    /// deleted first (directory sector), then its chain is freed (FAT, bounded walk): power loss in
-    /// between leaves lost clusters only (fsck), never a cross-link.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    /// Delete the file `path` (a new CSV export replaces the old file). Only a plain file
+    /// (`Entry::is_plain`, else Exists). Its entry and the long-name entries right before it are
+    /// marked deleted first (directory sector), then its chain is freed (FAT, bounded walk): power
+    /// loss in between leaves lost clusters only (fsck), never a cross-link.
     pub fn remove<D: Disk>(
         &self,
         disk: &mut D,
@@ -132,7 +137,7 @@ impl Volume {
         path: &str,
     ) -> Result<(), Error<D::Error>> {
         let e = self.lookup(disk, path)?.ok_or(Error::NotFound)?;
-        if e.attr & 0x1F != 0 {
+        if !e.is_plain() {
             return Err(Error::Exists);
         }
         if self.locked(disk, e.cluster) {
@@ -192,7 +197,7 @@ impl Volume {
             }
             c = next;
         }
-        self.write_meta(disk, self.fat, buf)
+        self.write_fat(disk, buf)
     }
 
     /// Number of clusters in the chain of `e` when it is a well-formed chain (valid clusters,
@@ -218,7 +223,7 @@ impl Volume {
 
     /// Replace root file `name` by a file of `len` bytes whose content the caller then writes
     /// cluster by cluster (used by the CSV export). Missing name = create. An existing plain file
-    /// (attr & 0x1F == 0, else Exists) whose well-formed chain already has the clusters for `len`
+    /// (`Entry::is_plain`, else Exists) whose well-formed chain already has the clusters for `len`
     /// bytes keeps entry + chain, only the size changes (one directory-sector write). Otherwise a
     /// new contiguous chain is allocated FIRST (NoSpace = the old file stays untouched), then the
     /// entry is pointed at it; the old chain is NOT freed here: the returned `old` (first cluster,
@@ -235,7 +240,7 @@ impl Volume {
         let Some(old) = self.find_in(disk, Dir::Root, &n)? else {
             return self.create_len(disk, buf, "", name, len).map(|e| (e, 0));
         };
-        if old.attr & 0x1F != 0 {
+        if !old.is_plain() {
             return Err(Error::Exists);
         }
         if self.locked(disk, old.cluster) {
@@ -296,7 +301,8 @@ impl Volume {
     /// host reformat changes or removes it), `path` from the root resolves to the same entry (slot,
     /// name, attributes, first cluster, size), and the FAT chain has exactly the file's cluster
     /// count, ending in an end-of-chain mark (a stale entry in an old directory cluster must never
-    /// be written through). Else Error::Changed.
+    /// be written through). Else Error::Changed; a mount that fails (NoVolume, Unsupported, Disk)
+    /// is passed on as it is.
     pub fn check_file<D: Disk>(
         &self,
         disk: &mut D,
@@ -464,7 +470,7 @@ impl Volume {
                 }
                 c = next;
             }
-            self.write_meta(disk, self.fat, buf)?;
+            self.write_fat(disk, buf)?;
         }
         Ok(new)
     }
