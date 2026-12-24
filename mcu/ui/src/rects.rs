@@ -6,9 +6,6 @@ use crate::cursor::{COL_MAX, COL_MIN, ROW_MAX, ROW_MIN};
 use crate::draw::{CELL_BASE, CELL_H, KEY_AREA};
 use crate::softkeys::{box_cols, BAR, MENU_Y0};
 
-/// Which look this build draws: the entries below are the look's own values.
-pub const LOOK: &str = if cfg!(feature = "ui-stock") { "stock" } else { "fresh" };
-
 fn rect(a: crate::draw::Area) -> [i32; 4] {
     [a.x0, a.x1, a.y0, a.y1]
 }
@@ -43,11 +40,9 @@ pub fn entries(emit: &mut dyn FnMut(&str, &[i32])) {
     // the FFT label's Pk lines (line 2 + the CH2 line 3 of the both-spectra block): first row (line 2 top, one 12-row line below
     // ROW_TOP) .. last row of Block::FftBoth (uic_unit FFT live mask, the fft button's flip rows below it)
     emit("fft_label.PK_ROWS", &[crate::fft_label::ROW_TOP + 12, crate::fft_label::Block::FftBoth.last_row()]);
-    #[cfg(not(feature = "ui-stock"))]
     fresh(emit);
 }
 
-#[cfg(not(feature = "ui-stock"))]
 fn fresh(emit: &mut dyn FnMut(&str, &[i32])) {
     use crate::dmm_screen::page as dmm;
     use crate::menu::bar as bar_look;

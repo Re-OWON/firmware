@@ -151,25 +151,12 @@ const ENG: SiStyle = SiStyle {
     zero: crate::text::ZeroStyle::Bare,
 };
 
-/// Readout labels of line A and line B (both kinds, both looks).
+/// Readout labels of line A and line B (both kinds).
 const LINE_LABELS: [&str; 2] = ["A:", "B:"];
-/// Readout labels of the differences (B - A) and of 1 / time difference: stock ASCII (FONT_6X12 has no delta glyph),
-/// fresh with the delta U+0394 of FACE_S.
-#[cfg(feature = "ui-stock")]
-const DELTA_T: &str = "dT:";
-#[cfg(feature = "ui-stock")]
-const DELTA_V: &str = "dV:";
-#[cfg(feature = "ui-stock")]
-const DELTA_A: &str = "dA:";
-#[cfg(feature = "ui-stock")]
-const INV_DELTA_T: &str = "1/dT:";
-#[cfg(not(feature = "ui-stock"))]
+/// Readout labels of the differences (B - A) and of 1 / time difference: with the delta U+0394 of FACE_S.
 const DELTA_T: &str = "\u{394}T:";
-#[cfg(not(feature = "ui-stock"))]
 const DELTA_V: &str = "\u{394}V:";
-#[cfg(not(feature = "ui-stock"))]
 const DELTA_A: &str = "\u{394}A:";
-#[cfg(not(feature = "ui-stock"))]
 const INV_DELTA_T: &str = "1/\u{394}T:";
 
 /// Readout lines: Time "A:", "B:", `DELTA_T`, `INV_DELTA_T`; Volt "A:", "B:", `DELTA_V`. Unused lines stay empty.
@@ -398,7 +385,7 @@ pub(crate) mod tests {
 
     #[test]
     fn eng_format() {
-        assert_eq!(s(1_500_000, -12, "s"), if cfg!(feature = "ui-stock") { "1.500us" } else { "1.500μs" });
+        assert_eq!(s(1_500_000, -12, "s"), "1.500μs");
         assert_eq!(s(-2_000_000_000, -12, "s"), "-2.000ms");
         assert_eq!(s(40_000, -12, "s"), "40.00ns");
         assert_eq!(s(999, -12, "s"), "999.0ps");
@@ -440,7 +427,7 @@ pub(crate) mod tests {
         let scale = Scale { tb_ps: 1, trig_col: COL_CENTRE as i64, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false, true] };
         let v = readouts(&c, Kind::Volt(1), &scale);
         let v: std::vec::Vec<&str> = v.iter().map(|t| t.as_str()).collect();
-        let delta = if cfg!(feature = "ui-stock") { "dA:-2.000A" } else { "\u{394}A:-2.000A" };
+        let delta = "\u{394}A:-2.000A";
         assert_eq!(v[2], delta);
         assert!(v[0].ends_with('A') && v[1].ends_with('A'), "{v:?}");
         let v0 = readouts(&c, Kind::Volt(0), &scale);
@@ -453,15 +440,11 @@ pub(crate) mod tests {
         let scale = Scale { tb_ps: 1_000_000_000, trig_col: COL_CENTRE as i64, vdiv_uv: [1_000_000, 500_000], zero_row: [ROW_CENTRE, ROW_CENTRE], amp: [false; 2] };
         let r = readouts(&c, Kind::Time, &scale);
         let r: std::vec::Vec<&str> = r.iter().map(|t| t.as_str()).collect();
-        let time = if cfg!(feature = "ui-stock") {
-            ["A:-2.000ms", "B:2.000ms", "dT:4.000ms", "1/dT:250.0Hz"]
-        } else {
-            ["A:-2.000ms", "B:2.000ms", "\u{394}T:4.000ms", "1/\u{394}T:250.0Hz"]
-        };
+        let time = ["A:-2.000ms", "B:2.000ms", "\u{394}T:4.000ms", "1/\u{394}T:250.0Hz"];
         assert_eq!(r, time);
         let v = readouts(&c, Kind::Volt(1), &scale);
         let v: std::vec::Vec<&str> = v.iter().map(|t| t.as_str()).collect();
-        let volt = if cfg!(feature = "ui-stock") { "dV:-2.000V" } else { "\u{394}V:-2.000V" };
+        let volt = "\u{394}V:-2.000V";
         assert_eq!(v, ["A:1.000V", "B:-1.000V", volt, ""]);
         assert!(readouts(&c, Kind::None, &scale).iter().all(|t| t.as_str().is_empty()));
     }

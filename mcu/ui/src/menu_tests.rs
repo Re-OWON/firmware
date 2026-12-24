@@ -23,7 +23,6 @@ pub(crate) fn titles(item: &Item) -> std::vec::Vec<&'static str> {
 
 /// (review): no option of any menu item in the fresh look is number + space + unit (every
 /// `MenuDef` option, the draw-time swapped-in items with Log csv's Interval, and LOG_INTERVAL itself).
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn fresh_menu_options_have_no_number_space_unit() {
     // a number word ("20", "0.5") then a space and a word that starts with a letter (the unit); a name with a digit
@@ -99,14 +98,9 @@ fn tree_shape() {
                 }
                 for t in titles(item) {
                     assert!(t.chars().count() <= BOX_CHARS, "{}: '{}' > {} chars", def.name, t, BOX_CHARS);
-                    // the stock bar draws FONT_6X12 (ASCII); the fresh bar draws the menu face `face::T2.s`, which carries the
-                    // look's micro "μ" of the time options
-                    if cfg!(feature = "ui-stock") {
-                        assert!(t.is_ascii(), "{}: '{}' not ASCII (FONT_6X12)", def.name, t);
-                    } else {
-                        let drawn = |c| crate::face::T2.s.glyph_ink(c, |_, _| ()).is_some();
-                        assert!(t.chars().all(drawn), "{}: '{}' has a char the menu face lacks", def.name, t);
-                    }
+                    // the bar draws the menu face `face::T2.s`, which carries the micro "μ" of the time options
+                    let drawn = |c| crate::face::T2.s.glyph_ink(c, |_, _| ()).is_some();
+                    assert!(t.chars().all(drawn), "{}: '{}' has a char the menu face lacks", def.name, t);
                 }
             }
             if def.pages.len() >= 2 {
@@ -218,34 +212,6 @@ fn retired_settings_keep_their_slots_and_clamp() {
     for (s, top) in RETIRED {
         assert_eq!(m.values()[s as usize], top);
     }
-}
-
-// the stock key policy: F1..F4 with no menu do nothing (fresh twin: keys_open_switch_close_fresh)
-#[cfg(feature = "ui-stock")]
-#[test]
-fn keys_open_switch_close() {
-    let mut m = Menu::new();
-    assert_eq!(m.key(Key::F1, 0), Event::Ignored, "closed: soft keys do nothing");
-    assert_eq!(m.key(Key::Ch1, 0), Event::Redraw);
-    assert!(core::ptr::eq(m.current().unwrap().0, &CH1));
-    assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::Ch1Coupling, 1));
-    assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::Ch1Coupling, 2));
-    assert_eq!(m.key(Key::F2, 0), Event::Set(Setting::Ch1Coupling, 0), "wraps");
-    assert_eq!(m.key(Key::Ch2, 0), Event::Redraw, "other menu key switches");
-    assert!(core::ptr::eq(m.current().unwrap().0, &CH2));
-    assert_eq!(m.key(Key::Ch2, 0), Event::Redraw, "same key closes");
-    assert!(!m.is_open());
-    assert_eq!(m.key(Key::Up, 0), Event::Ignored);
-    m.key(Key::Hor, 0);
-    assert_eq!(m.key(Key::F4, 0), Event::Redraw);
-    assert_eq!(m.current().unwrap().1, 1, "page 2");
-    assert_eq!(m.key(Key::F1, 0), Event::Do(Act::HorCenter));
-    m.key(Key::F4, 0);
-    assert_eq!(m.current().unwrap().1, 2, "page 3");
-    m.key(Key::F4, 0);
-    assert_eq!(m.current().unwrap().1, 0, "page wraps");
-    assert_eq!(m.key(Key::Return, 0), Event::Redraw);
-    assert!(!m.is_open(), "Return at level 1 closes");
 }
 
 #[test]
@@ -1534,9 +1500,6 @@ fn focus_fft_on_cursor_type_on_fft_off_type_none_is_not_fft() {
 fn type_list_popup_draws_checks() {
     use Key::*;
     // per look: entry 0's first row, the column fill, the ink of the entries off the highlight
-    #[cfg(feature = "ui-stock")]
-    let (row0, fill, ink) = (27, stock::PANEL, Code::WHITE);
-    #[cfg(not(feature = "ui-stock"))]
     let (row0, fill, ink) = (28, crate::carbon::SURFACE, crate::carbon::GREY2);
     let mut m = Menu::new();
     press(&mut m, &[Measure, F1]);
@@ -1934,22 +1897,17 @@ fn trigger_option_lists_follow_the_tables() {
     assert_eq!(opts(Setting::TriggerTime).len(), TRIG_TIMES);
     assert_eq!(opts(Setting::TriggerBand).len(), TRIG_BANDS);
     assert_eq!(opts(Setting::TriggerHoldoff).len(), TRIG_HOLDOFFS);
-    // Number + unit with a space in the stock look, none in the fresh look (`note::UNIT_GAP`)
-    let stock = cfg!(feature = "ui-stock");
-    assert_eq!(opts(Setting::TriggerTime)[0], if stock { "20 ns" } else { "20ns" });
-    assert_eq!(opts(Setting::TriggerTime)[2], if stock { "100 ns" } else { "100ns" });
-    // The micro is the look's own prefix (`main_chrome::CHROME_PREFIX`): "μ" fresh, "u" stock
-    assert_eq!(opts(Setting::TriggerTime)[5], if stock { "1 us" } else { "1μs" });
-    assert_eq!(opts(Setting::TriggerTime)[TRIG_TIMES - 1], if stock { "20 s" } else { "20s" });
-    if stock {
-        assert_eq!(opts(Setting::TriggerBand), ["0.5 div", "1 div", "2 div", "4 div"]);
-    } else {
-        assert_eq!(opts(Setting::TriggerBand), ["0.5div", "1div", "2div", "4div"]);
-    }
-    let (gap, micro_s) = if stock { (" ", "us") } else { ("", "μs") };
+    // Number + unit with no gap (`note::UNIT_GAP`)
+    assert_eq!(opts(Setting::TriggerTime)[0], "20ns");
+    assert_eq!(opts(Setting::TriggerTime)[2], "100ns");
+    // The micro is the prefix of `main_chrome::CHROME_PREFIX`: "μ"
+    assert_eq!(opts(Setting::TriggerTime)[5], "1μs");
+    assert_eq!(opts(Setting::TriggerTime)[TRIG_TIMES - 1], "20s");
+    assert_eq!(opts(Setting::TriggerBand), ["0.5div", "1div", "2div", "4div"]);
+    let (gap, micro_s) = ("", "μs");
     assert_eq!(opts(Setting::TriggerHoldoff)[0], "Off");
     let t500us = (0..TRIG_TIMES).position(|i| trig_time_ns(i) == 500_000).unwrap();
-    assert_eq!(opts(Setting::TriggerHoldoff)[t500us + 1], if stock { "500 us" } else { "500μs" });
+    assert_eq!(opts(Setting::TriggerHoldoff)[t500us + 1], "500μs");
     for i in 0..TRIG_TIMES {
         let ns = trig_time_ns(i);
         let (v, unit) = if ns < 1_000 { (ns, "ns") } else if ns < 1_000_000 { (ns / 1_000, micro_s) } else if ns < 1_000_000_000 { (ns / 1_000_000, "ms") } else { (ns / 1_000_000_000, "s") };
@@ -2092,7 +2050,7 @@ fn step_event_carries_the_stored_value() {
             for t in 0..18 {
                 let before = m.user.get(setting);
                 // both directions past every entry (the peek list takes Up)
-                let key = if t >= 9 && !cfg!(feature = "ui-stock") { Key::Up } else { keys[keys.len() - 1] };
+                let key = if t >= 9 { Key::Up } else { keys[keys.len() - 1] };
                 let ev = m.key(key, 10 + t);
                 let stored = m.user.get(setting);
                 assert_eq!(ev, Event::Set(setting, stored), "case {case} step {t}");
@@ -2116,9 +2074,6 @@ fn mode_step_skips_a_refused_serial() {
     for want in (1..n).chain([0]) {
         assert_eq!(m.key(Key::F1, 10), Event::Set(Setting::TriggerType, want));
         assert_eq!(m.values()[Setting::TriggerType as usize], want);
-    }
-    if cfg!(feature = "ui-stock") {
-        return; // the stock look steps with the F key only
     }
     for want in (0..n).rev() {
         assert_eq!(m.key(Key::Up, 20), Event::Set(Setting::TriggerType, want));
@@ -2476,11 +2431,10 @@ fn decode_off_uart_off_round_trip_by_keys() {
 
 // -- (fresh look): F1..F4 focus with no menu, the peek list ---------------------------------------------------
 
-/// Fresh twin of `keys_open_switch_close`: the first closed-menu F press moves the focus to its status cell (F3 = HOR;
-/// F1 at power-up would open CH1 at once, its cell has the focus), then the stock sequence.
-#[cfg(not(feature = "ui-stock"))]
+/// The first closed-menu F press moves the focus to its status cell (F3 = HOR; F1 at power-up would open CH1 at once,
+/// its cell has the focus); then a menu key opens its menu, another switches, the same closes, F4 turns the pages.
 #[test]
-fn keys_open_switch_close_fresh() {
+fn keys_open_switch_close() {
     use fpgamap::focus::Focus;
     let mut m = Menu::new();
     assert_eq!(m.key(Key::F3, 0), Event::Redraw, "closed: F3 = focus on the HOR cell");
@@ -2510,7 +2464,6 @@ fn keys_open_switch_close_fresh() {
 
 /// Step 3: with no menu, Fk focuses cell k (CH1, CH2, HOR, TRIG) without opening; a press on the focused cell
 /// is its TOP key (opens the menu, the same key closes it as the TOP key does).
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn f_keys_focus_the_status_cells_with_no_menu() {
     use fpgamap::focus::Focus;
@@ -2534,7 +2487,6 @@ fn f_keys_focus_the_status_cells_with_no_menu() {
 
 /// Step 4: a Choice press opens the peek list over its slot for PEEK_MS; Down / Up step it (each step restarts
 /// the time); the expiry clears it in `tick` without a `true` (no `menu_closed`), the menu stays open.
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn peek_opens_steps_and_expires() {
     let mut m = Menu::new();
@@ -2570,7 +2522,6 @@ fn peek_opens_steps_and_expires() {
 
 /// Step 4: the peek closes on close(), a TOP key, Return (going up one level in the same press), Next, a
 /// non-Choice F key (Event as without the peek) and any other key (which then acts; no `cancelled`).
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn peek_closes_on_other_keys() {
     let open = || {
@@ -2613,7 +2564,6 @@ fn peek_closes_on_other_keys() {
 
 /// On the DMM / GEN overlays the peek closes by time-out, an F key or Return only; Up / Down stay
 /// swallowed (no step); an F key on a hidden (Empty) slot returns Ignored as without a peek.
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn peek_on_overlays() {
     let mut m = Menu::new();
@@ -2641,7 +2591,6 @@ fn peek_on_overlays() {
 
 /// (behaviour change, fresh look): Cursor Type F1 then Up within 1500 ms steps the Type; after 1500 ms Up is the
 /// caller's again (it moves the cursor line).
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn cursor_type_f1_then_up_within_1500_ms_steps_the_type_after_1500_ms_moves_the_line() {
     let mut m = Menu::new();
@@ -2657,7 +2606,6 @@ fn cursor_type_f1_then_up_within_1500_ms_steps_the_type_after_1500_ms_moves_the_
 }
 
 /// The menu opened by `path` (keys at t = 0), as the instrument runs it.
-#[cfg(not(feature = "ui-stock"))]
 fn field_menu(path: &[Key]) -> Menu {
     let mut m = Menu::new();
     for &k in path {
@@ -2668,7 +2616,6 @@ fn field_menu(path: &[Key]) -> Menu {
 
 /// What a Field step leaves (the step's event, the user model, the FFT options, the note, the open menu and
 /// page, the peek shown): two menus that compare equal here draw and apply the same.
-#[cfg(not(feature = "ui-stock"))]
 #[allow(clippy::type_complexity)]
 fn field_after(m: &Menu, e: Event) -> (Event, UserSettings, fpgamap::fft::MenuOptions, Option<(Act, &'static str)>, Option<(&'static str, u8)>, Option<(u8, u8, &'static [&'static str])>) {
     (e, m.user, m.options(), m.note_shown(), m.current().map(|(d, p)| (d.name, p)), bar_view(m).peek_shown())
@@ -2676,7 +2623,6 @@ fn field_after(m: &Menu, e: Event) -> (Event, UserSettings, fpgamap::fft::MenuOp
 
 /// Task 1: a press on a Field slot with a list acts as before (same Event) and opens the peek list over the
 /// slot: entries = the item's options, current = the option the slot shows; Segment (no list) opens none.
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn field_press_opens_the_peek_with_its_options() {
     use Key::*;
@@ -2724,7 +2670,6 @@ fn field_press_opens_the_peek_with_its_options() {
 }
 
 /// Task 2: Down in a Field's peek list = one more press of the slot (same event, side effects, notes, peek).
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn field_peek_down_equals_a_press() {
     use Key::*;
@@ -2755,7 +2700,6 @@ fn field_peek_down_equals_a_press() {
 
 /// Task 2 / Up in a Field's peek list = the previous entry with the side effects the forward press
 /// applies on reaching that value (not those of the values in between).
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn field_peek_up_steps_back_with_the_forward_side_effects() {
     use fpgamap::fft::{Fft, Source};
@@ -2827,7 +2771,6 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
 }
 
 /// Every two-option Field toggles: Up == Down (event, side effects, notes, peek).
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn field_peek_two_options_up_equals_down() {
     use Key::*;
@@ -2863,26 +2806,6 @@ fn field_peek_two_options_up_equals_down() {
 }
 
 /// The stock look has no peek: a Field press acts as before and Up / Down stay the caller's.
-#[cfg(feature = "ui-stock")]
-#[test]
-fn field_press_has_no_peek_in_the_stock_look() {
-    let mut m = Menu::new();
-    for k in [Key::Ch1, Key::F4] {
-        m.key(k, 0);
-    }
-    assert_eq!(m.key(Key::F2, 10), Event::Reapply);
-    assert_eq!(m.peek_slot(), None);
-    assert_eq!(m.key(Key::Down, 20), Event::Ignored);
-    assert_eq!(m.key(Key::Up, 30), Event::Ignored);
-    assert_eq!(m.user.math(), 1);
-    for path in [&[Key::Hor, Key::F4, Key::F3][..], &[Key::Measure, Key::F3, Key::F2], &[Key::Measure, Key::F4, Key::F1, Key::F1], &[Key::Measure, Key::F1, Key::F1]] {
-        let mut m = Menu::new();
-        for &k in path {
-            m.key(k, 0);
-        }
-        assert_eq!((m.peek_slot(), m.key(Key::Down, 5)), (None, Event::Ignored), "{path:?}");
-    }
-}
 
 /// The FFT back step adds no byte to `Event` (two bytes: `Set(Setting, u8)`; the fw main loop compares it).
 #[test]
@@ -2893,7 +2816,6 @@ fn event_size_unchanged_by_the_fft_back_step() {
 /// (HYPOTHESIS): with the focus on CURSOR or FFT and no menu open, F1..F4 move the
 /// focus to their status cell exactly as that cell's TOP key does (pressed twice: open, same key closes;
 /// key rows keep the stored "before"), and open no menu.
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
     use fpgamap::focus::Focus;
@@ -2978,7 +2900,6 @@ fn math_lpf_options_and_the_cutoff_item() {
 /// Measure page 2 F2 = Bode: Start / Stop / Points step the `UserSettings::bode` bytes (runtime only),
 /// page 2 F1 Go sets the run bit and takes the Trend lane (Math off), the slot then reads Stop, which clears the run bit;
 /// F2 Export is the act BodeExport.
-#[cfg(not(feature = "ui-stock"))]
 #[test]
 fn measure_bode_menu_items_go_and_stop_swap() {
     let m = field_menu(&[Key::Measure, Key::F4, Key::F2]);

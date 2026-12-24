@@ -113,6 +113,54 @@ fn invented_no_table_note() {
     assert_eq!(count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREEN), 0, "no curve");
 }
 
+/// No FPGA layer shows through the GEN page: every pixel is drawn (no colour key).
+#[test]
+fn page_is_opaque() {
+    let mut g = Rig::new();
+    for k in [Key::F1, Key::F1, Key::F1] {
+        g.key(k);
+    }
+    let f = img(&g);
+    assert_eq!(count(&f, (0, 320), (0, 240), Code::KEY), 0, "no FPGA layer shows through");
+}
+
+/// A Type ARB<n> preview draws the table of slot n (a rising ramp: the curve climbs left to right in each of the two
+/// periods), and the note "No table loaded" while the table holds another slot or none.
+#[test]
+fn file_preview_draws_the_loaded_table_or_a_note() {
+    use fpgamap::gen::{TablePreview, FULL, TABLE_LEN};
+    let mut g = Rig::new();
+    g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
+    let v = view(&g.s, &g.ui);
+    let curve = |img: &crate::Image, x: i32| (PREVIEW.y0..=PREVIEW.y1).filter(|&y| img.get(x as usize, y as usize) == GREEN).collect::<std::vec::Vec<_>>();
+    let none = TablePreview::new();
+    let img = crate::tests::image(|f| draw_with(f, &v, &none));
+    assert!((PREVIEW.x0..=PREVIEW.x1).all(|x| curve(&img, x).is_empty()), "no table: no curve");
+    let note_ink = |img: &crate::Image| count(img, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREY2) > 0;
+    assert!(note_ink(&img), "no table: the note");
+    let mut t = TablePreview::new();
+    for i in 0..TABLE_LEN {
+        t.sample(i, (i as u32 * u32::from(FULL) / (TABLE_LEN as u32 - 1)) as u16);
+    }
+    t.done(2);
+    let img = crate::tests::image(|f| draw_with(f, &v, &t));
+    assert!((PREVIEW.x0..=PREVIEW.x1).all(|x| curve(&img, x).is_empty()), "another slot's table: no curve");
+    t.done(3);
+    let img = crate::tests::image(|f| draw_with(f, &v, &t));
+    assert!(!note_ink(&img), "the table of slot 3: no note");
+    let top = |x: i32| *curve(&img, x).first().unwrap();
+    let (a, b) = (PREVIEW.x0, PREVIEW.x0 + 149);
+    assert!(top(a) > top(PREVIEW.x0 + 75) && top(PREVIEW.x0 + 75) > top(b), "the ramp climbs over one period");
+    assert!(top(PREVIEW.x0 + 152) > top(PREVIEW.x0 + 225), "and again over the second");
+    let curve_top = crate::gen_screen::page::CURVE_BOTTOM - crate::gen_screen::page::PREVIEW_H as i32;
+    assert!(top(a) >= crate::gen_screen::page::CURVE_BOTTOM - 4 && top(b) <= curve_top + 6, "from the bottom to the top of the curve rows");
+    // a built-in shape ignores the table
+    g.take(Some(&Gen::default()));
+    let v = view(&g.s, &g.ui);
+    let img = crate::tests::image(|f| draw_with(f, &v, &none));
+    assert!(!note_ink(&img) && !curve(&img, PREVIEW.x0 + 10).is_empty(), "Sine draws the sine, no note");
+}
+
 #[test]
 fn preview_curve_in_the_box() {
     let f = img(&Rig::new());

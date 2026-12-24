@@ -188,7 +188,7 @@ fn render_per_format_boxes_text_and_errors() {
         // text: white inside the good boxes, red inside the error boxes, no white in an error box
         assert!(count(&img, inside(&es[0]), Code::WHITE) > 8, "fmt {fmt}: text of 0x41");
         // 0x0A = "." in Ascii: FONT_6X12's dot has 4 pixels, FACE_S's 1
-        let dot_ink = if cfg!(feature = "ui-stock") { 2 } else { 0 };
+        let dot_ink = 0;
         assert!(count(&img, inside(&es[1]), Code::WHITE) > dot_ink, "fmt {fmt}: text of 0x0A");
         assert!(count(&img, inside(&es[2]), stock::RED) > 8 && count(&img, inside(&es[3]), stock::RED) > 8, "fmt {fmt}: red text");
         assert_eq!(count(&img, inside(&es[2]), Code::WHITE) + count(&img, inside(&es[3]), Code::WHITE), 0, "fmt {fmt}: error box has no white");
@@ -374,8 +374,7 @@ fn render_per_protocol_label_and_entries() {
     use fpgamap::decode_list::Kind;
     let e = |k, s, en, v, f| Entry::new(k, s, en, v, f);
     let (uart, i2c, spi, can, lin) = (closed(menu_for(1)), closed(menu_for(2)), closed(menu_for(3)), closed(menu_for(4)), closed(menu_for(5)));
-    // ink right of the label prefix `p` (the look's text width: 6 px per character in the stock look; the label starts
-    // at COL_MIN + 1)
+    // ink right of the label prefix `p` (the label starts at COL_MIN + 1)
     let w = crate::draw::text_width;
     let right = |m: &Menu, p: &str| count(&render(m, &[], PX1), Area { x0: COL_MIN + w(p) + 1, ..ROW }, Code::WHITE);
     let ink = |m: &Menu, p: &str| count(&render(m, &[], PX1), Area { x1: COL_MIN + w(p), ..ROW }, Code::WHITE);
@@ -441,8 +440,7 @@ fn label_stays_readable_over_a_box_at_the_left_edge() {
     for (m, chars) in [(decoded(0), 13usize), (closed(menu_for(4)), 8)] {
         let label = decode_menu_label(&m);
         assert_eq!(label.len(), chars, "{label}");
-        // the panel: COL_MIN ..= one column right of the text (text from COL_MIN + 1, its width = `draw::text_width`: 6 px per
-        // char in the stock look, the S face advances in the fresh look; re-derived it, it was `6 * chars`)
+        // the panel: COL_MIN ..= one column right of the text (text from COL_MIN + 1, its width = `draw::text_width`, the S face advances)
         let panel = Area { x0: COL_MIN, x1: COL_MIN + 1 + crate::draw::text_width(&label), ..ROW };
         let alone = render(&m, &[], PX1);
         let want = pixels(&alone, panel);

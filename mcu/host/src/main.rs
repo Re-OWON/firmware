@@ -30,9 +30,9 @@ fn scope_view(pill: ui::main_screen::Pill, mode: &'static str, focus: Focus, ch2
         ets: fpgamap::hold::EtsState::Off,
         record_len: "8K",
         running: true,
-        // the look's time/div label and zero T offset (ui::stock_look / fresh_look main_chrome::CHROME_PREFIX, CHROME_ZERO)
-        timebase: if cfg!(feature = "ui-stock") { "500us" } else { "500μs" },
-        trig_delay: if cfg!(feature = "ui-stock") { "0.000ps" } else { "0.000s" },
+        // the look's time/div label and zero T offset (fresh_look main_chrome::CHROME_PREFIX, CHROME_ZERO)
+        timebase: "500μs",
+        trig_delay: "0.000s",
         window: (150, 190),
         trig_col_bar: 172,
         power: PowerShown { external: true, battery_bars: 3, ..PowerShown::default() },
@@ -153,8 +153,7 @@ fn load_ref(name: &str) -> Box<Image> {
 /// saved reference pictures (`FRESH_REF_DIR`, taken from the product by `--fresh-ref`), per `ui::Code` pixel
 /// (`check_screen`), no mask. Plus markers_clamp_r1_1: r1_1 with the zero / level markers at both clamp
 /// ends through `live`. Writes `fresh_check_<name>.png` and prints one line per unmatched pixel +
-/// `FRESH-CHECK <name> mismatches <n> ...`; exit 0 only if every screen matches. The references are the fresh look: with
-/// `--features ui-stock` every screen differs.
+/// `FRESH-CHECK <name> mismatches <n> ...`; exit 0 only if every screen matches.
 fn fresh_check(dir: &Path) -> i32 {
     fs::create_dir_all(dir).unwrap();
     let mut ok = true;
@@ -432,7 +431,7 @@ const OPTIONS: [Opt; 14] = [
 
 /// `--rects`: `ui::rects::entries` as JSON (names are `module.item`, values integer lists; the key order is the emit order).
 fn rects_json() -> i32 {
-    let mut out = format!("{{\"look\": \"{}\", \"rects\": {{", ui::rects::LOOK);
+    let mut out = String::from("{\"rects\": {");
     let mut first = true;
     ui::rects::entries(&mut |name, v| {
         let nums: Vec<String> = v.iter().map(|n| n.to_string()).collect();
@@ -1671,8 +1670,7 @@ mod tests {
             assert!((0..HEIGHT).any(|y| (0..WIDTH).any(|x| bare.get(x, y) != with.get(x, y))), "note {i} draws like no note");
         }
         n.gen_limit(0, 2500, Some(50));
-        // the fresh look writes "2.500Vpp at 50\u{3a9}", the stock look "2.500 Vpp at 50 Ohm"
-        let want = if cfg!(feature = "ui-stock") { "NOTE - Max 2.500 Vpp at 50 Ohm" } else { "NOTE - Max 2.500Vpp at 50\u{3a9}" };
+        let want = "NOTE - Max 2.500Vpp at 50\u{3a9}";
         assert_eq!(reply(&n).trim_end(), want);
         assert!(note_of_reply("GENUI sel 0").is_err());
         assert!(note_of_reply("NOTE -").is_err());

@@ -44,11 +44,8 @@ pub fn palette(f: &mut Frame) {
     }
 }
 
-/// The `skeleton` menu cell fill: the stock dark slate / the fresh product soft-key cell surface (`fresh_look::tray`),
+/// The `skeleton` menu cell fill: the product soft-key cell surface (`fresh_look::tray`),
 /// so the TEXT_DIM labels read as on the product cells.
-#[cfg(feature = "ui-stock")]
-const SKELETON_CELL: Code = stock::DARK_SLATE;
-#[cfg(not(feature = "ui-stock"))]
 const SKELETON_CELL: Code = crate::carbon::SURFACE;
 
 /// A stock-like layout: top status bar, right menu column, bottom channel bar; the trace area = key.

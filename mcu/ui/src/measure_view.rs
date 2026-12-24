@@ -15,28 +15,20 @@ use fpgamap::user;
 /// At most this many types are chosen (manual: up to 6 shown at the lower left).
 pub const SHOWN_MAX: u32 = 6;
 /// The measurement type names, fpgamap Kind::ALL order: the Measure > Type list entries (ui::menu::MEASURE_TYPES and
-/// MEASURE_LIST read this table) and, fresh, the readout labels. Stock: the stock list spelling.
-#[cfg(feature = "ui-stock")]
-pub const TYPE_NAMES: [&str; Kind::COUNT] =
-    ["Freq", "Period", "Amp", "Min", "Max", "PK-PK", "Mean", "RMS", "Rise", "Fall", "+PW", "-PW", "Gain", "Phase", "Delay", "Duty"];
-/// Fresh: list entry and readout label of a type are one name. Peak-to-peak is "Pk-pk" ("Pk" as the FFT
+/// MEASURE_LIST read this table) and the readout labels.
+/// List entry and readout label of a type are one name. Peak-to-peak is "Pk-pk" ("Pk" as the FFT
 /// peak; "Pk-Pk:-999.9mV" is 1 px wider than the 77-column Stats cell, so no "Pk-Pk" spelling and no "Vpp" name; the
 /// GEN "Vpp" is a unit); amplitude is "Ampl" as the GEN field ("Amp" is the DMM's current function). Every
 /// "<name>:<widest value>" fits a Stats cell (`STAT_SLOT_W`) and every name the list's text room
 /// (`names_fit_the_list_and_the_readout_slots`).
-#[cfg(not(feature = "ui-stock"))]
 pub const TYPE_NAMES: [&str; Kind::COUNT] =
     ["Freq", "Period", "Ampl", "Min", "Max", "Pk-pk", "Mean", "RMS", "Rise", "Fall", "+PW", "-PW", "Gain", "Phase", "Delay", "Duty"];
-/// The readout label per measurement type (Kind::ALL order). Stock: the manual's abbreviations (a stock Stats cell
-/// holds a label of at most 3 characters); fresh: the type's name.
-#[cfg(feature = "ui-stock")]
-pub const LABELS: [&str; Kind::COUNT] = ["F", "T", "Va", "Mi", "Ma", "Vpp", "V", "RMS", "RT", "FT", "PW", "NW", "G", "Ph", "Dly", "Du"];
-#[cfg(not(feature = "ui-stock"))]
+/// The readout label per measurement type (Kind::ALL order): the type's name.
 pub const LABELS: [&str; Kind::COUNT] = TYPE_NAMES;
 const LINE_H: i32 = crate::draw::CELL_H;
 /// The pen column of every readout line (the panel starts at the key area left edge + 2, the text 1 px in).
 pub(crate) const READOUT_X: i32 = KEY_AREA.x0 + 3;
-/// Slot width of one readout line (On / All panels): 14 stock characters; the fresh look ends the value here.
+/// Slot width of one readout line (On / All panels): the value ends here.
 pub(crate) const LINE_SLOT_W: i32 = 6 * 14;
 /// Slot width of one Stats cell (the cells start 80 px apart; 3 px pen gap, and a value ending in the S face's "V" ends
 /// its pen on V's blank right bearing, so >= 4 blank ink columns separate two cells).
@@ -491,8 +483,7 @@ mod tests {
             seg_time(&mut w, ns).unwrap();
             std::string::String::from(w.as_str())
         };
-        // the look's micro: stock "us", fresh "μs"
-        let us = |digits: &str| std::format!("{digits}{}s", if cfg!(feature = "ui-stock") { "u" } else { "μ" });
+        let us = |digits: &str| std::format!("{digits}{}s", "μ");
         assert_eq!(t(0), us("0.000"));
         assert_eq!(t(8), us("0.008"));
         assert_eq!(t(1_234), us("1.234"));
@@ -509,11 +500,11 @@ mod tests {
         assert!(seg_line(shown(1, false, 0, 0, 0)).is_none());
         assert_eq!(seg_line(shown(8, false, 0, 0, 0)).unwrap().as_str(), "Seg 1/8");
         assert_eq!(seg_line(shown(8, false, 7, 0, 0)).unwrap().as_str(), "Seg 8/8");
-        assert_eq!(seg_line(shown(8, true, 8, 0, 0)).unwrap().as_str(), &std::format!("1/8 +0.000{}s", if cfg!(feature = "ui-stock") { "u" } else { "μ" }));
+        assert_eq!(seg_line(shown(8, true, 8, 0, 0)).unwrap().as_str(), &std::format!("1/8 +0.000{}s", "μ"));
         // ts clocks of 8 ns: 125_000 clocks = 1 ms
         assert_eq!(seg_line(shown(16, true, 16, 15, 125_000)).unwrap().as_str(), "16/16 +1.000ms");
         // stopped mid-sequence: N = the finished segments
-        assert_eq!(seg_line(shown(8, true, 3, 2, 8)).unwrap().as_str(), &std::format!("3/3 +0.064{}s", if cfg!(feature = "ui-stock") { "u" } else { "μ" }));
+        assert_eq!(seg_line(shown(8, true, 3, 2, 8)).unwrap().as_str(), &std::format!("3/3 +0.064{}s", "μ"));
         assert!(seg_line(shown(8, true, 0, 0, 0)).is_none());
         assert_eq!(seg_of(2, 4).as_str(), "3/4");
     }
@@ -550,9 +541,6 @@ mod tests {
 
     #[test]
     fn lines_use_the_manual_abbreviations_and_the_probe() {
-        #[cfg(feature = "ui-stock")]
-        let want = ["F:1.000kHz", "T:1.000ms", "Vpp:2.000V", "V:-50.00mV", "RT:-"];
-        #[cfg(not(feature = "ui-stock"))]
         let want = ["Freq:1.000kHz", "Period:1.000ms", "Pk-pk:2.000V", "Mean:-50.00mV", "Rise:-"];
         assert_eq!(line(0, Some(Value::MilliHz(1_000_000)), 10).as_str(), want[0]);
         assert_eq!(line(1, Some(Value::Ps(1_000_000_000)), 10).as_str(), want[1]);
@@ -571,10 +559,7 @@ mod tests {
         assert_eq!(crate::menu::MEASURE_TYPES, &TYPE_NAMES[..]);
         for (k, name) in TYPE_NAMES.iter().enumerate() {
             let label = line(k, None, 1);
-            #[cfg(not(feature = "ui-stock"))]
             assert_eq!(label.as_str().strip_suffix(":-"), Some(*name), "type {k}");
-            #[cfg(feature = "ui-stock")]
-            assert_eq!(label.as_str().strip_suffix(":-"), Some(LABELS[k]), "type {k} ({name}): stock abbreviation");
         }
     }
 
@@ -700,7 +685,7 @@ mod tests {
         assert_eq!(stat_text("max", 5, Some(200_000), 10).as_str(), "max:2.000V", "probe factor at display");
     }
 
-    /// The host mask columns `panel_cols` hold every pixel each Show panel draws; on the fresh look the slot fill reaches the last column (stock: text only, so the ink ends inside).
+    /// The host mask columns `panel_cols` hold every pixel each Show panel draws; the slot fill reaches the last column.
     #[test]
     fn panel_cols_cover_every_show_panel() {
         let mut st = fpgamap::measure::Stats::new();
@@ -723,10 +708,7 @@ mod tests {
             // Fresh: `slot_cell` fills the whole slot, so the ink ends exactly on the last column. Stock: the cell is the text only (left-anchored
             // at the slot start, its background as wide as the text), so the ink ends at the widest text, inside the slot (this sample's texts
             // are shorter than the 14-character slot); `panel_cols` is the slot bound the host mask must cover.
-            #[cfg(not(feature = "ui-stock"))]
             assert_eq!(last, Some(c1), "Show {show}: last drawn column vs panel_cols {c0}..={c1}");
-            #[cfg(feature = "ui-stock")]
-            assert!(last.is_some_and(|l| l <= c1), "Show {show}: drawn ink {last:?} outside panel_cols {c0}..={c1}");
         }
     }
 
@@ -817,11 +799,7 @@ mod tests {
         ];
         assert_eq!(h, GOLD);
     }
-    #[cfg(feature = "ui-stock")]
-    const GOLD: [u64; 3] = [0x7e5a156fed553905, 0x6936300144728277, 0x4dec60ab961941c5];
-    /// Fresh look (FACE_S slots): taken from the guarded drawing; the guard itself is pinned by the
-    /// stock gold above (same guard code in both looks). Retaken at (readout labels = the type names) and at
+    /// FACE_S slots: taken from the guarded drawing. Retaken at (readout labels = the type names) and at
     /// (FACE_S "V" advance 8: V-ending values right-aligned 1 px further left; Stats cell 77) and at (face H1: new S glyph shapes and advances).
-    #[cfg(not(feature = "ui-stock"))]
     const GOLD: [u64; 3] = [0x07d54201603ea18f, 0xa783bcf23e6ae97f, 0x1d73cb1501f6aab5];
 }

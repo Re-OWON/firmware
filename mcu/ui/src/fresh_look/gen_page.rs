@@ -71,7 +71,7 @@ pub(crate) fn value_split(text: &str) -> (&str, &str) {
     }
 }
 
-/// The whole page with the preview curve from `cache` when it holds the shown setting (see the stock look).
+/// The whole page with the preview curve from `cache` when it holds the shown setting.
 pub fn draw_cached(f: &mut Frame, v: &GenView, table: &gen::TablePreview, cache: &PreviewCache) {
     f.clear(GROUND);
     pill(f, 2, 41, Code::WHITE, "GEN", Code::BLACK);

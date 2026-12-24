@@ -11,10 +11,8 @@ use crate::menu::Key;
 use core::fmt::Write;
 use dmm::{Func, Group, Input, Meter, Plan, Reading, Session, Variant};
 
-// The page drawing of one look (one cfg line each): default = fresh, `ui-stock` = today's look. A child
-// module, so its symbols stay under `dmm_screen::` (fw memory.x cold block, hot_calls.py ALLOW).
-#[cfg(feature = "ui-stock")] #[path = "stock_look/dmm_page.rs"] pub(crate) mod page;
-#[cfg(not(feature = "ui-stock"))] #[path = "fresh_look/dmm_page.rs"] pub(crate) mod page;
+// The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block, hot_calls.py ALLOW).
+#[path = "fresh_look/dmm_page.rs"] pub(crate) mod page;
 pub use page::draw;
 
 /// What a key or a chip event asks the firmware to do.
@@ -163,7 +161,6 @@ pub struct DmmView {
     /// The reading on show (the held one while the display hold is on).
     reading: Option<Reading>,
     /// The function a page without a reading still names (`Session::last_function`).
-    #[cfg_attr(feature = "ui-stock", allow(dead_code))]
     last_function: Option<Reading>,
     variant: Variant,
     hold: bool,
@@ -174,8 +171,7 @@ pub struct DmmView {
     stats: Option<Option<(i32, i32, i32)>>,
     note: &'static str,
     boxes: [(&'static str, &'static str, bool); 4],
-    /// The top bar's power symbol (fresh look; the stock DMM page draws none).
-    #[cfg_attr(feature = "ui-stock", allow(dead_code))]
+    /// The top bar's power symbol .
     power: PowerShown,
 }
 

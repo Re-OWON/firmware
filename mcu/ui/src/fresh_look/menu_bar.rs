@@ -12,11 +12,6 @@ pub const TOP: i32 = TAB_Y.0;
 /// Item text budget: a tray cell (78 px) less 2 px each side, in pixels of the T2 S face.
 pub const ITEM_TEXT_PX: i32 = 74;
 
-/// Step 4: a Choice press shows its options in a peek list over its cell for `PEEK_MS`.
-pub const PEEK_LIST: bool = true;
-/// Step 3: F1..F4 with no menu open move the focus to (then open) the status cell's menu.
-pub const F_KEY_FOCUS: bool = true;
-
 /// Peek list (mock `peek`): bottom row 183, 12 rows per entry under a 2-row gap below the top border; at most 13 entries
 /// (rows 28..183, column top 26: below the status bar).
 pub(crate) const PEEK_BOTTOM: i32 = 183;
