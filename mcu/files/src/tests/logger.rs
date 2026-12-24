@@ -2,7 +2,7 @@
 extern crate std;
 use super::{file, ram};
 use crate::FileResult;
-use crate::logger::{FLUSH_MS, Logger, Source, dmm_row, header, scope_row};
+use crate::logger::{FLUSH_MS, LogSource, Logger, dmm_row, header, scope_row};
 use dmm::{Func, Input, Reading, Unit, Variant};
 use fpgamap::measure::Value;
 use std::{string::String, vec::Vec};
@@ -34,14 +34,17 @@ fn reading(count: u16, exp: u8, unit: Unit, func: Func, range: u8, auto: bool) -
 #[test]
 fn header_names_the_interval_and_the_shown_types_with_units() {
     assert_eq!(
-        header(Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 }, 1).as_str(),
+        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 }, 1).as_str(),
         std::format!("Elapsed s (interval 10 s),Freq (Hz),{PKPK} (V)\r\n")
     );
     assert_eq!(
-        header(Source::Scope { mask: 1 << 1 | 1 << 8, ch: 0, probe: 1 }, 0).as_str(),
+        header(LogSource::Scope { mask: 1 << 1 | 1 << 8, ch: 0, probe: 1 }, 0).as_str(),
         "Elapsed s (interval 1 s),Period (s),Rise (s)\r\n"
     );
-    assert_eq!(header(Source::Dmm, 2).as_str(), "Elapsed s (interval 60 s),Reading,Unit,Range\r\n");
+    assert_eq!(
+        header(LogSource::Dmm, 2).as_str(),
+        "Elapsed s (interval 60 s),Reading,Unit,Range\r\n"
+    );
 }
 
 #[test]
@@ -82,7 +85,7 @@ fn scope_row_values_of_every_unit() {
 fn scope_row_of_a_current_probe_is_in_amperes() {
     let amps = 100 | fpgamap::user::AMP;
     assert_eq!(
-        header(Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: amps }, 0).as_str(),
+        header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: amps }, 0).as_str(),
         std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (A)\r\n")
     );
     let mut v = [None; fpgamap::measure::Kind::COUNT];
@@ -101,7 +104,7 @@ fn six_types_fit_in_a_row() {
     let slow = [Some(Value::SignedPs(-1_000_000_000_000_000)); fpgamap::measure::Kind::COUNT];
     for skip in 0..11 {
         let mask = 0x3F << skip;
-        assert!(header(Source::Scope { mask, ch: 0, probe: 1 }, 2).as_str().ends_with(")\r\n"));
+        assert!(header(LogSource::Scope { mask, ch: 0, probe: 1 }, 2).as_str().ends_with(")\r\n"));
         assert!(scope_row(u32::MAX, mask, Some(&slow), 1, 1).as_str().ends_with("0\r\n"));
     }
 }
@@ -146,7 +149,7 @@ fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
 fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     let mut d = ram();
     let mut l = Logger::new();
-    let src = Source::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 };
+    let src = LogSource::Scope { mask: TYPES_FREQ_VPP, ch: 0, probe: 1 };
     l.start("LOG1.CSV", 0, src, 100).unwrap();
     let mut v = [None; fpgamap::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(50_000));
@@ -177,7 +180,7 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
 fn flush_happens_once_per_flush_period_not_every_pass() {
     let mut d = ram();
     let mut l = Logger::new();
-    l.start("LOG2.CSV", 0, Source::Dmm, 0).unwrap();
+    l.start("LOG2.CSV", 0, LogSource::Dmm, 0).unwrap();
     assert!(l.poll(&mut d, 0).is_none()); // creates the file
     let after_create = d.changed;
     let mut flushes = 0;
@@ -199,7 +202,7 @@ fn flush_happens_once_per_flush_period_not_every_pass() {
 fn file_full_ends_the_log_with_note_log_full() {
     let mut d = ram();
     let mut l = Logger::new();
-    l.start("LOG3.CSV", 0, Source::Dmm, 0).unwrap();
+    l.start("LOG3.CSV", 0, LogSource::Dmm, 0).unwrap();
     let mut ms = 0u32;
     let mut end = None;
     for _ in 0..400_000 {
@@ -228,7 +231,7 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
     for _path in ["power key", "auto power-off", "low battery"] {
         let mut d = ram();
         let mut l = Logger::new();
-        l.start("LOG4.CSV", 0, Source::Dmm, 0).unwrap();
+        l.start("LOG4.CSV", 0, LogSource::Dmm, 0).unwrap();
         l.poll(&mut d, 0);
         l.push_row(&dmm_row(1_000, None, Variant::default()), 1_000);
         let end = l.finish(&mut d, 2_000);
@@ -238,7 +241,7 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
     }
     let mut d = ram();
     let mut l = Logger::new();
-    l.start("LOG5.CSV", 0, Source::Dmm, 0).unwrap();
+    l.start("LOG5.CSV", 0, LogSource::Dmm, 0).unwrap();
     l.poll(&mut d, 0);
     d.refuse = true;
     assert_eq!(l.finish(&mut d, 500), None, "refused: back at once, no wait");
@@ -254,13 +257,13 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
 fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
     let mut d = ram();
     let mut l = Logger::new();
-    l.start("LOG6.CSV", 0, Source::Dmm, 0).unwrap();
+    l.start("LOG6.CSV", 0, LogSource::Dmm, 0).unwrap();
     assert!(l.logging() && l.due(0), "Starting takes rows");
     assert!(!l.stop(), "no file yet: nothing ran");
     assert!(!l.active() && !l.logging() && !l.due(0));
     assert_eq!(l.poll(&mut d, 0), None);
     assert!(file(&mut d, "LOG6.CSV").is_none());
-    l.start("LOG6.CSV", 0, Source::Dmm, 1_000).unwrap();
+    l.start("LOG6.CSV", 0, LogSource::Dmm, 1_000).unwrap();
     assert!(l.logging() && l.due(1_000));
     l.push_row(&dmm_row(0, None, Variant::default()), 1_000);
     assert_eq!(l.poll(&mut d, 1_000), None); // creates the file

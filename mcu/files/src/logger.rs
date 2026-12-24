@@ -8,13 +8,11 @@ use core::fmt::Write as _;
 use dmm::text::{range_text, unit_text, value_text};
 use dmm::{Reading, Variant};
 use fpgamap::csv::fixed;
-use fpgamap::measure::{TYPE_NAMES, Value, chosen};
+use fpgamap::measure::{Kind, TYPE_NAMES, Value, chosen};
 use fpgamap::user::{tag_factor, tag_unit};
 
-/// Row interval choices (Save > File > Interval option index) in ms.
-pub const INTERVAL_MS: [u32; 3] = [1_000, 10_000, 60_000];
-/// The Interval option texts.
-pub const INTERVAL_NAMES: [&str; 3] = ["1 s", "10 s", "60 s"];
+/// Row interval choices (Save > File > Interval option index): option text, interval in ms.
+pub const INTERVALS: [(&str, u32); 3] = [("1 s", 1_000), ("10 s", 10_000), ("60 s", 60_000)];
 /// The log file of File no. 1..8 (Save > File > Type Log csv).
 pub const LOG_FILE_NAMES: [&str; 8] = numbered_names!("LOG", "CSV");
 /// Longest row (bytes): the header of the 6 longest type names and 6 values of 15 characters with the time field fit inside.
@@ -24,20 +22,22 @@ pub const FLUSH_MS: u32 = 10_000;
 
 /// Unit of measure type `k` (`TYPE_NAMES` order): Freq Hz, Period / Rise / Fall / +PW / -PW s, levels in
 /// the unit of `probe` (V, or A for a current probe).
-fn type_unit(k: usize, probe: u16) -> &'static str {
+fn type_unit(k: Kind, probe: u16) -> &'static str {
     match k {
-        0 => "Hz",
-        1 | 8..=11 | 14 => "s",
-        12 => "dB",
-        13 => "deg",
-        15 => "%",
-        _ => tag_unit(probe),
+        Kind::Freq => "Hz",
+        Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth | Kind::Delay => {
+            "s"
+        }
+        Kind::Gain => "dB",
+        Kind::Phase => "deg",
+        Kind::Duty => "%",
+        Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => tag_unit(probe),
     }
 }
 
 /// What a log records.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Source {
+pub enum LogSource {
     /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`; `probe` = its probe tag at
     /// the start (`UserSettings::measure_probe`: the header's level unit).
     Scope { mask: u16, ch: u8, probe: u16 },
@@ -84,16 +84,16 @@ fn elapsed(r: &mut Row, ms: u32) {
 }
 
 /// The header line of a log (interval, the shown type names with units / the DMM columns).
-pub fn header(src: Source, interval: usize) -> Row {
+pub fn header(src: LogSource, interval: usize) -> Row {
     let mut r = Row::new();
-    let _ = write!(r, "Elapsed s (interval {})", INTERVAL_NAMES[interval.min(2)]);
+    let _ = write!(r, "Elapsed s (interval {})", INTERVALS[interval.min(INTERVALS.len() - 1)].0);
     match src {
-        Source::Scope { mask, probe, .. } => {
-            for (k, _) in chosen(mask) {
-                let _ = write!(r, ",{} ({})", TYPE_NAMES[k], type_unit(k, probe));
+        LogSource::Scope { mask, probe, .. } => {
+            for (k, kind) in chosen(mask) {
+                let _ = write!(r, ",{} ({})", TYPE_NAMES[k], type_unit(kind, probe));
             }
         }
-        Source::Dmm => {
+        LogSource::Dmm => {
             let _ = r.write_str(",Reading,Unit,Range");
         }
     }
@@ -127,10 +127,10 @@ pub fn scope_row(
 ) -> Row {
     let mut r = Row::new();
     elapsed(&mut r, elapsed_ms);
-    for (k, _) in chosen(mask) {
+    for (k, kind) in chosen(mask) {
         let _ = r.write_char(',');
         if let Some(v) = values.and_then(|v| v[k]) {
-            if type_unit(k, probe) == type_unit(k, start_probe) {
+            if type_unit(kind, probe) == type_unit(kind, start_probe) {
                 number(&mut r, v, probe);
             }
         }
@@ -160,7 +160,7 @@ pub fn dmm_row(elapsed_ms: u32, reading: Option<&Reading>, variant: Variant) -> 
 /// The running log: writer + interval + flush policy.
 pub struct Logger {
     writer: LogWriter,
-    src: Source,
+    src: LogSource,
     interval_ms: u32,
     start_ms: u32,
     next_ms: u32,
@@ -179,7 +179,7 @@ impl Logger {
     pub const fn new() -> Logger {
         Logger {
             writer: LogWriter::new(),
-            src: Source::Dmm,
+            src: LogSource::Dmm,
             interval_ms: 1000,
             start_ms: 0,
             next_ms: 0,
@@ -198,7 +198,7 @@ impl Logger {
         self.writer.active() && !self.writer.in_state(State::Stopping)
     }
 
-    pub fn source(&self) -> Source {
+    pub fn source(&self) -> LogSource {
         self.src
     }
 
@@ -212,13 +212,13 @@ impl Logger {
         &mut self,
         name: &str,
         interval: usize,
-        src: Source,
+        src: LogSource,
         ms: u32,
     ) -> Result<(), FileResult> {
         self.writer.start(name)?;
-        let interval = interval.min(INTERVAL_MS.len() - 1);
+        let interval = interval.min(INTERVALS.len() - 1);
         self.src = src;
-        self.interval_ms = INTERVAL_MS[interval];
+        self.interval_ms = INTERVALS[interval].1;
         (self.start_ms, self.next_ms, self.last_flush_ms) = (ms, ms, ms);
         self.full = false;
         let _ = self.writer.push(header(src, interval).bytes());

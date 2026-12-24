@@ -1,7 +1,8 @@
 //! Host tests of the FFT export (fft_csv::FftCsvIo): a held view (synthetic column codes with a 10 kHz line at 1 MS/s,
 //! 16K points), the file against the columns and the peak table, a CH1+CH2 view, refusals and a trace that changes.
 use super::*;
-use crate::fft_csv::{FftCsvIo, NAME, ROW};
+use crate::export::SHORT_ROW;
+use crate::fft_csv::{FftCsvIo, NAME};
 use fpgamap::fft::{Fft, Source as FftSource};
 use fpgamap::fft_mcu::COLUMNS;
 use fpgamap::fft_view::Trace;
@@ -58,7 +59,10 @@ fn export_writes_the_columns_and_the_peak_table() {
     assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
     assert!(io.idle() && io.percent().is_none());
     let l = lines(&mut d);
-    assert!(l.iter().all(|x| x.len() == ROW && x.ends_with("\r\n")), "fixed width, CRLF ended");
+    assert!(
+        l.iter().all(|x| x.len() == SHORT_ROW && x.ends_with("\r\n")),
+        "fixed width, CRLF ended"
+    );
     assert_eq!(l[0].trim(), "Hz,CH1 dBFS");
     let col: Vec<(f64, f64)> = l[1..=COLUMNS]
         .iter()

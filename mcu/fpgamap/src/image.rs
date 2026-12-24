@@ -146,6 +146,13 @@ pub struct Loaded {
     pub kind: Option<u16>,
 }
 
+/// The loaded image is the one of this fw's register map (`Loaded::is_match`), for register
+/// writes outside the acquisition.
+#[inline(always)] // tiny per-pass helper, kept inside its hot caller at opt-level z (hot calls)
+pub fn scope_image<B: Bus>(bus: &mut B) -> bool {
+    Loaded::read(bus).is_match()
+}
+
 impl Loaded {
     /// Before the first read (boot): no image answers (`Missing`), no kind.
     pub const NONE: Loaded = Loaded { ready: 0, id: 0, map_rev: 0, build: None, kind: None };

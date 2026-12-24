@@ -612,8 +612,8 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
 }
 
 /// The mode a log source belongs to (a mode change away from it stops the log: `log_step`) and back (`log_act`).
-pub(crate) fn log_mode(source: files::logger::Source) -> Mode {
-    if source == files::logger::Source::Dmm { Mode::Dmm } else { Mode::Osc }
+pub(crate) fn log_mode(source: files::logger::LogSource) -> Mode {
+    if source == files::logger::LogSource::Dmm { Mode::Dmm } else { Mode::Osc }
 }
 
 /// The note of a log start / end: the DMM note line in DMM mode, else the note of the menu item `act`.
@@ -633,7 +633,7 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: &'
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use app::scpi_tree::Mode;
-    use files::logger::{LOG_FILE_NAMES, Source};
+    use files::logger::{LOG_FILE_NAMES, LogSource};
     let mode = acq.app.mode();
     let running = files.log.active();
     let note: &'static str = if a == ui::menu::Act::LogStop {
@@ -650,8 +650,8 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
     } else {
         let u = acq.app.settings();
         let src = match mode {
-            Mode::Dmm => Some(Source::Dmm),
-            Mode::Osc => Some(Source::Scope {
+            Mode::Dmm => Some(LogSource::Dmm),
+            Mode::Osc => Some(LogSource::Scope {
                 mask: u.measures_shown(),
                 ch: u.measure_source() as u8,
                 probe: u.measure_probe(),

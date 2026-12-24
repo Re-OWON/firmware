@@ -225,13 +225,13 @@ fn render_failed(
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
 fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
-    use files::logger::{Source, dmm_row, scope_row};
+    use files::logger::{LogSource, dmm_row, scope_row};
     let Work { acq, ui, usb, files, .. } = w;
     let Io { time, store, .. } = hw.io();
     let mode = acq.app.mode();
     let source = files.log.source();
     ui.readout.log_mask = match source {
-        files::logger::Source::Scope { mask, .. } if files.log.logging() => mask,
+        files::logger::LogSource::Scope { mask, .. } if files.log.logging() => mask,
         _ => 0,
     };
     if files.log.logging() && mode != log_mode(source) {
@@ -240,12 +240,12 @@ fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if files.log.due(ms) {
         let t = files.log.elapsed_ms(ms);
         let row = match source {
-            Source::Scope { mask, ch, probe } => {
+            LogSource::Scope { mask, ch, probe } => {
                 let values =
                     (ui.readout.meas_values.0 == ch as usize).then_some(&ui.readout.meas_values.1);
                 scope_row(t, mask, values, probe, acq.app.settings().measure_probe())
             }
-            Source::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref(), ui.dmm_ui.variant),
+            LogSource::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref(), ui.dmm_ui.variant),
         };
         files.log.push_row(&row, ms);
     }
@@ -253,12 +253,12 @@ fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     let mut drive = store.drive(&mut kick, &mut usb.disk);
     if let Some((note, _written)) = files.log.poll(&mut drive, ms) {
         acq.app.set_log_running(false);
-        if note == files::FileResult::NotUsable && source != Source::Dmm {
+        if note == files::FileResult::NotUsable && source != LogSource::Dmm {
             // the word is wider than the item box
             ui.menu.clear_note(ui::menu::Act::LogStart);
             file_result_note(ui, ms, note, "");
         } else {
-            log_note(ui, source == Source::Dmm, ui::menu::Act::LogStart, note.word());
+            log_note(ui, source == LogSource::Dmm, ui::menu::Act::LogStart, note.word());
         }
         ui.redraw.request();
     }
