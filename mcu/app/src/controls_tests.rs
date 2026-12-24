@@ -87,13 +87,13 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
 /// (min+max)/2. On 45ba30c93 the chord found no record, showed "No signal" and the level stayed one step off.
 #[test]
 fn trigger_centre_chord_after_a_level_step_centres_on_the_next_record() {
-    let (min, max) = (-30i8, 70i8);
+    let (min, max) = (-30i32, 70i32);
     let mut s = Setup::default();
     let deadline = 1000u32;
     // the fw: restart_with clears meas_last on every changed Setup; the measure tick refills it
     assert!(arrow(&mut s, Focus::Trigger, Arrow::Up, NO_MEANS, 0));
     let stepped = s.trig_level_px;
-    let mut meas: Option<(i8, i8)> = None;
+    let mut meas: Option<(i32, i32)> = None;
     // chord within 100 ms: no record yet, the source is live
     assert_eq!(centre_chord(&mut s, meas, true, NO_MEANS), CentreChord::Wait);
     assert_eq!(s.trig_level_px, stepped, "nothing changes before the record");
@@ -547,10 +547,10 @@ fn serial_level_reference_is_the_engine_lane() {
     };
     meas[0] = ext(1, 2);
     meas[1] = ext(-20, 30);
-    assert_eq!(source_extremes(&s, &meas), Some((-20, 30)));
+    assert_eq!(source_extremes(&s, &s, &meas, NO_MEANS), Some((-20, 30)));
     s.trig_qual.kind = TrigKind::Edge;
     assert_eq!(level_ref(&s, [50, -7]), 50, "Edge: the Source item");
-    assert_eq!(source_extremes(&s, &meas), Some((1, 2)));
+    assert_eq!(source_extremes(&s, &s, &meas, NO_MEANS), Some((1, 2)));
 }
 
 #[test]

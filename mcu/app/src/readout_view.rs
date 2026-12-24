@@ -78,19 +78,21 @@ pub struct ReadoutShown {
     pub meas_values: Values,
     /// Statistics of the readout source's kinds over the finished runs.
     pub meas_stats: Stats,
+    /// Kinds (bit = `Kind::index`) a running data log writes; they are refreshed whether shown or not (0 = no log).
+    pub log_mask: u16,
 }
 
 impl ReadoutShown {
     /// The empty readout as a constant: the boot installs it by a copy from flash into the owner slot (no stack temporary,
     /// the Stats and the value array are ~0.8 KB; the frame limit, stack_frames.sh).
-    pub const NEW: ReadoutShown = ReadoutShown { held_shown: false, trig_mean_shown: None, meas_shown_at: 0, counter_shown: (0, 0, None), counter_hold: CounterHold::NEW, mask_shown: None, meas_values: (0, [None; Kind::COUNT]), meas_stats: Stats::new() };
+    pub const NEW: ReadoutShown = ReadoutShown { held_shown: false, trig_mean_shown: None, meas_shown_at: 0, counter_shown: (0, 0, None), counter_hold: CounterHold::NEW, mask_shown: None, meas_values: (0, [None; Kind::COUNT]), meas_stats: Stats::new(), log_mask: 0 };
 
     pub fn new() -> ReadoutShown {
         ReadoutShown::NEW
     }
 
     /// The statistics follow the Source (reset on a Setup / Source change); a fresh run pushes every kind. Every
-    /// MEAS_SHOW_MS (while a measurement is chosen or the Trend is on) the Stats stamp latches and the chosen kinds' values
+    /// MEAS_SHOW_MS (while a measurement is chosen or the Trend is on) the Stats stamp latches and the chosen and the logged kinds' values
     /// are stored (a shown change redraws: ui::screen::dirty).
     #[inline(never)]
     pub fn readout(&mut self, s: &UserSettings, meas_last: &[Option<Update>; 2], math_take: Option<&MeasShadow>, setup: &Setup, ms: u32, fresh: bool) {
@@ -108,12 +110,15 @@ impl ReadoutShown {
             self.meas_stats.push(&Kind::ALL.map(value));
         }
         let shown = s.measures_shown();
-        if (shown != 0 || s.trend()) && ms.wrapping_sub(self.meas_shown_at) >= MEAS_SHOW_MS {
+        let keep = shown | self.log_mask;
+        if (keep != 0 || s.trend()) && ms.wrapping_sub(self.meas_shown_at) >= MEAS_SHOW_MS {
             self.meas_shown_at = ms;
             self.meas_stats.latch_shown();
-            if shown != 0 {
-                self.meas_values.0 = src;
-                Kind::ALL.iter().filter(|k| shown & 1 << k.index() != 0).for_each(|&k| self.meas_values.1[k.index()] = value(k));
+            if keep != 0 {
+                if self.meas_values.0 != src {
+                    self.meas_values = (src, [None; Kind::COUNT]);
+                }
+                Kind::ALL.iter().filter(|k| keep & 1 << k.index() != 0).for_each(|&k| self.meas_values.1[k.index()] = value(k));
             }
         }
     }

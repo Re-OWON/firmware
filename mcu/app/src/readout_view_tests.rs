@@ -38,7 +38,7 @@ impl std::ops::DerefMut for Shown {
 }
 impl Shown {
     fn new() -> Shown {
-        Shown(ReadoutShown { meas_values: (9, [Some(Value::Uv(7)); Kind::COUNT]), ..ReadoutShown::new() })
+        Shown(ReadoutShown { meas_values: (0, [Some(Value::Uv(7)); Kind::COUNT]), ..ReadoutShown::new() })
     }
     fn tick(&mut self, s: &UserSettings, ml: &[Option<Update>; 2], mt: Option<&MeasShadow>, setup: &Setup, ms: u32, fresh: bool) {
         self.0.readout(s, ml, mt, setup, ms, fresh);
@@ -142,6 +142,29 @@ fn chosen_kinds_only_are_stored() {
     sh.tick(&settings(MAX, 0, 0), &[None, None], None, &s, 1000, false);
     assert_eq!(sh.meas_values.1[Kind::Max.index()], None, "a chosen kind without an update shows '-'");
     assert_ne!(sh.meas_values.1[Kind::Mean.index()], None, "an unchosen kind stays");
+}
+
+#[test]
+fn a_kind_the_log_writes_is_refreshed_although_not_shown() {
+    let (s, ml) = (setup(true, true), [update(10, 0), None]);
+    let mut sh = Shown::new();
+    sh.log_mask = MAX | MEAN;
+    sh.tick(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
+    assert_eq!(sh.meas_values.1[Kind::Mean.index()], measure::source_value(0, ml[0].as_ref(), &s, None, Kind::Mean), "logged kind");
+    sh.tick(&settings(0, 0, 0), &[update(20, 0), None], None, &s, 1000, false);
+    assert_eq!(sh.meas_values.1[Kind::Max.index()], measure::source_value(0, update(20, 0).as_ref(), &s, None, Kind::Max), "readout Off");
+}
+
+#[test]
+fn a_source_change_drops_the_values_of_the_old_source() {
+    let (s, ml) = (setup(true, true), [update(10, 0), update(30, 0)]);
+    let mut sh = Shown::new();
+    sh.tick(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
+    assert!(sh.meas_values.1[Kind::Max.index()].is_some());
+    sh.tick(&settings(MEAN, 1, 0), &ml, None, &s, 1000, false);
+    assert_eq!(sh.meas_values.0, 1);
+    assert_eq!(sh.meas_values.1[Kind::Max.index()], None, "not chosen now: no value of the other channel");
+    assert!(sh.meas_values.1[Kind::Mean.index()].is_some());
 }
 
 fn trend_hold() -> std::boxed::Box<Hold> {

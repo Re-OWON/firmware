@@ -517,6 +517,40 @@ fn a_remote_setup_change_ends_a_pending_centre_chord() {
     assert!(!u.app.centre.pending);
 }
 
+/// A booted unit stopped on a record whose CH1 extremes are `min`, `max` codes (the shown Setup's screen rows).
+fn held_with_record(min: i8, max: i8) -> Unit {
+    let mut u = Unit::boot();
+    let levels = fpgamap::meas_stream::LevelResult { n: 1000, min, max, top: max, base: min, sum: 0, sq: 0, tone: None };
+    u.app.meas_last[0] = Some(fpgamap::measure::Update { levels, timing: None, run_mean: None, stats: Default::default() });
+    u.key(Key::RunStop);
+    assert!(u.engine.stopped);
+    u
+}
+
+#[test]
+fn trigger_center_on_a_held_record_gives_the_level_of_the_shown_record() {
+    let mut u = held_with_record(-20, 80);
+    let shown_pos = u.app.acq_setup().unwrap().ch[0].pos;
+    u.app.user.ch[0].pos = shown_pos + 50; // moved in STOP: the held trace stays where it is
+    assert!(u.app.changed_in_stop());
+    let v = &mut u;
+    let _ = v.app.trigger_centre_chord(&mut v.engine, &mut v.note, 1000);
+    assert_eq!(u.app.user.trig_level_px, 30 - shown_pos, "middle of the shown record above its own GND marker");
+}
+
+#[test]
+fn trigger_center_on_a_held_record_rescales_to_the_user_range() {
+    let mut u = held_with_record(-20, 80);
+    let shown = u.app.acq_setup().unwrap().ch[0];
+    u.app.user.ch[0].range = shown.range + 1;
+    let (a, b) = (fpgamap::fe::vdiv_uv(shown.range) as i64, fpgamap::fe::vdiv_uv(shown.range + 1) as i64);
+    assert_ne!(a, b);
+    let v = &mut u;
+    let _ = v.app.trigger_centre_chord(&mut v.engine, &mut v.note, 1000);
+    let want = (30 - shown.pos) as i64 * a / b;
+    assert_eq!(u.app.user.trig_level_px as i64, want, "px of the new V/div");
+}
+
 // The named sequences the fw runs through App (were fw restart / start_shown / autoset_pass /
 // gen_all_off / self-cal restarts at each call site).
 
@@ -527,6 +561,20 @@ fn with_autoset() -> Unit {
     assert!(u.app.autoset().is_some());
     u.engine.bus.clear_log();
     u
+}
+
+#[test]
+fn the_mode_key_ends_a_running_autoset() {
+    let mut u = with_autoset();
+    u.key(Key::Mode);
+    assert!(u.app.autoset().is_none());
+}
+
+#[test]
+fn the_shot_key_ends_a_running_autoset() {
+    let mut u = with_autoset();
+    u.key(Key::Shot);
+    assert!(u.app.autoset().is_none());
 }
 
 #[test]

@@ -83,7 +83,12 @@ impl App {
     pub fn key_route<P: Ports>(&mut self, ports: &mut P, ui: &mut KeyUi<'_>, key: Key, ms: u32) -> KeyStep {
         note_key_clears(ui.note); // any key clears the note line and still does its job
         self.centre_clear(); // a chord below sets it again
-        let overlay = match key_route(key, ui.about_open, self.mode, ui.menu.is_open()) {
+        let route = key_route(key, ui.about_open, self.mode, ui.menu.is_open());
+        if matches!(route, KeyRoute::Shot | KeyRoute::Mode | KeyRoute::Dmm | KeyRoute::Gen) {
+            // these routes never reach `key_after_menu`: a running autoset ends here, back to the user's Setup
+            let _ = self.apply(Command::AutosetEndKey { changed: false }, ports);
+        }
+        let overlay = match route {
             KeyRoute::Shot => return KeyStep::Done(Event::Do(Act::SaveImage)),
             KeyRoute::AboutClose => return KeyStep::AboutClose,
             KeyRoute::Mode => {
