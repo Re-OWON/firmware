@@ -47,10 +47,14 @@ pub const SCAN_RANGE: u8 = 10;
 /// Timebase of the scan (500 us/div, as in the eye scan).
 pub const SCAN_TB: u8 = 15;
 
-/// The scan setup from the user setup: both channels on, DC, SCAN_RANGE, centred, not inverted, SCAN_TB, auto sweep, Sample acquisition
-/// (the scan reads Sample records like Self-cal,; the user's Peak is not taken over).
+/// The scan setup: the default setup (`Setup::default`) with both channels on, DC, SCAN_RANGE, centred, not inverted, SCAN_TB, auto
+/// sweep, Sample acquisition (the scan reads Sample records like Self-cal; no segments, no low-pass, edge trigger without
+/// holdoff, no XY, whatever the user has set: segments would judge all 64 phases on one record, a low-pass would shrink the
+/// glitch codes below LIMIT, a long holdoff would outlast the record wait). Only the bandwidth limit is the user's: the scan
+/// calibrates on that front end path (`ScanHost::cal(bw_limit)`).
 pub fn scan_setup(user: &crate::start::Setup) -> crate::start::Setup {
-    let mut s = *user;
+    let mut s = crate::start::Setup::default();
+    s.bw_limit = user.bw_limit;
     for ch in s.ch.iter_mut() {
         ch.on = true;
         ch.coupling = crate::fe::Coupling::Dc;

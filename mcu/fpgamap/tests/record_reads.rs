@@ -127,7 +127,7 @@ fn csv_of_a_record_without_a_trigger() {
 }
 
 /// The scan reads 512 points of its own window, whatever window was written before (a pan, another reader). The window is
-/// ZIP, 300 (max, min) pairs over the screen with the trigger at pair 150; one division of h_pos moves it to pair 175.
+/// ZIP, 300 (max, min) pairs over the screen with the trigger at pair 150 (the user's h_pos does not move it: the scan setup is the default one).
 /// The read ends after pair 256. CH1 flips between 0 and -1, so each minimum is negative: 256. CH2 is 0 but for one sample
 /// of -100 at the trigger (inside: one negative, one glitch) and one at the end of the record (outside).
 #[test]
