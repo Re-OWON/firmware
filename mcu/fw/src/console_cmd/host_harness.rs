@@ -318,7 +318,7 @@ mod tests {
         let kind = fpgamap::regs::IMAGE_KIND.addr();
         let split = head.iter().rposition(|a| a.0 == 'r' && a.1 == kind).unwrap() + 1;
         let (before, start_block) = head.split_at(split);
-        let mut h = Harness::boot_bare(drive_with(&[]));
+        let h = Harness::boot_bare(drive_with(&[]));
         // reads carry the fpga's answer in the log; the list only names the row
         let log: Vec<(char, u8, u16)> = h.s.hw.fpga.ungated().0.log().iter().map(|a| (a.0, a.1, if a.0 == 'r' { 0 } else { a.2 })).collect();
         // the 0x0E STATUS polls of the scan's takes: bounded reads in the host log, a poll op (T) in the list
