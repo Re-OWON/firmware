@@ -313,19 +313,19 @@ impl<'b, E: Copy> Sweep<'b, E> {
     /// gets a pass of its own without slowing the other bands' passes. Idle: the pending bands (tracked, requested) start a sweep.
     /// A sweep's first band calls `begin_sweep` first. Each band is drawn while the sink pushes the previous one;
     /// every return comes after the last push call (the sink waits there), so outside step() the bus never carries a
-    /// running push. A failed push ends the sweep and requests every band again.
+    /// running push. A failed push ends the sweep and requests every band again; the result is then true.
     fn step<S: BandSink<Error = E>>(
         &mut self,
         frame: &mut Frame,
         draw: &mut dyn FnMut(&mut Frame),
         io: SweepIo<'_, S, impl Fn() -> u32>,
         budget_us: Option<u32>,
-    ) {
+    ) -> bool {
         let SweepIo { sink, clock, backlight } = io;
         if self.next.is_none() {
             let mask = core::mem::take(&mut self.pending) & ALL_BANDS;
             if mask == 0 {
-                return;
+                return false;
             }
             self.mask = mask;
             self.done = 0;
@@ -412,7 +412,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
             if self.page_sweep == PageSweep::Running {
                 self.page_sweep = PageSweep::None;
             }
-            return;
+            return true;
         }
         let spent = clock().wrapping_sub(start);
         if self.next.is_none() {
@@ -431,11 +431,12 @@ impl<'b, E: Copy> Sweep<'b, E> {
         } else {
             self.cycles += spent;
         }
+        false
     }
 
     /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold).
-    /// A push error ends the call (the failed sweep re-requests ALL_BANDS, so a persistent push fault would spin here
-    /// without a watchdog kick); the caller's loop retries on its next pass.
+    /// A push error (the result of `step`, not the saturating `push_errors` count) ends the call: the failed sweep re-requests
+    /// ALL_BANDS, so a persistent push fault would spin here without a watchdog kick; the caller's loop retries on its next pass.
     pub fn finish<S: BandSink<Error = E>>(
         &mut self,
         frame: &mut Frame,
@@ -444,8 +445,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         mut requested: impl FnMut() -> BandMask,
     ) {
         let SweepIo { sink, clock, backlight } = io;
-        let errors = self.push_errors;
-        while self.push_errors == errors {
+        loop {
             if self.next.is_none() {
                 // the request mask is polled (and taken) here, as step() would at the sweep start
                 self.pending |= requested() & ALL_BANDS;
@@ -453,7 +453,9 @@ impl<'b, E: Copy> Sweep<'b, E> {
                     break;
                 }
             }
-            self.step(frame, draw, SweepIo { sink: &mut *sink, clock: &clock, backlight }, None);
+            if self.step(frame, draw, SweepIo { sink: &mut *sink, clock: &clock, backlight }, None) {
+                break;
+            }
         }
     }
 }
@@ -933,6 +935,15 @@ mod tests {
         assert_eq!(sink.pushes.len(), BANDS);
         assert!(sweep.idle());
         assert_eq!(sweep.push_errors, 2);
+
+        // a push error ends finish() also once the statistic stands at its saturation
+        sweep.push_errors = u16::MAX;
+        sink.pushes.clear();
+        sweep.push_fault = true;
+        let mut polls = 0;
+        sweep.finish(&mut front, &mut draw, SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 3 }, || { polls += 1; 0b1000 });
+        assert_eq!((sweep.push_errors, polls), (u16::MAX, 1));
+        assert!(sink.pushes.is_empty());
     }
 
     /// Run one full sweep (every band) at `budget_us`, band `b` costing `cost(b)` us (1 tick/us); returns per pass
