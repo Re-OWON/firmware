@@ -3,6 +3,13 @@ use super::item_note::ItemNote;
 use super::*;
 use fpgamap::chan_math::LaneOwner;
 
+/// The lane 1 note when FFT of CH1+CH2 ends Math (or Trend) and a Hold mode in one press; each is
+/// at most `softkeys::BOX_CHARS` glyphs.
+const LANE_HOLD_MATH: &str = "Math+Hld off";
+const LANE_HOLD_TREND: &str = "Trnd+Hld off";
+const _: () = assert!(LANE_HOLD_MATH.len() <= crate::softkeys::BOX_CHARS);
+const _: () = assert!(LANE_HOLD_TREND.len() <= crate::softkeys::BOX_CHARS);
+
 const MENU_TIME_MS: [u32; 5] = [5_000, 10_000, 20_000, 30_000, 60_000];
 // One time per option of the "Menu time" item (`Menu::tick` clamps an index past them).
 const _: () = assert!(MENU_TIME_MS.len() == defs::MENU_TIME_TEXT.len());
@@ -572,16 +579,20 @@ impl Menu {
         owner: LaneOwner,
     ) -> bool {
         let taken = u.take_lane1(owner, fft);
-        let text = match taken.off {
-            Some(LaneOwner::Trend) => "Trend off",
-            Some(LaneOwner::Math) => "Math off",
-            Some(LaneOwner::Fft) => "FFT off",
-            Some(LaneOwner::Ch2) | None => "",
+        // One press ends lane 1 and a Hold mode (FFT of CH1+CH2): one note names both, on the
+        // item that shows the lane note (the Hold note shows on Hold only and would replace it).
+        let text = match (taken.off, taken.hold_off) {
+            (Some(LaneOwner::Trend), false) => "Trend off",
+            (Some(LaneOwner::Math), false) => "Math off",
+            (Some(LaneOwner::Trend), true) => LANE_HOLD_TREND,
+            (Some(LaneOwner::Math), true) => LANE_HOLD_MATH,
+            (Some(LaneOwner::Fft), _) => "FFT off",
+            (Some(LaneOwner::Ch2) | None, _) => "",
         };
         if !text.is_empty() {
             self.set_note(Act::Lane1, text);
         }
-        if taken.hold_off {
+        if taken.hold_off && !matches!(taken.off, Some(LaneOwner::Trend | LaneOwner::Math)) {
             self.set_note(Act::Hold, "Normal");
         }
         taken.off == Some(LaneOwner::Fft)

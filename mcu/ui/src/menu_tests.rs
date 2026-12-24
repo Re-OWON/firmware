@@ -2080,8 +2080,38 @@ fn fft_source_leaving_math_switches_math_off() {
             if on { (0, 0) } else { (1, 1) },
             "view on: {on}"
         );
-        assert_eq!(m.note(Act::Lane1), None, "the Hold note is the last");
+        let want = if on { Some("Math+Hld off") } else { None };
+        assert_eq!(m.note(Act::Lane1), want, "one note names Math and Hold (on: {on})");
+        assert_eq!(m.note(Act::Hold), None, "no second note over it");
     }
+}
+
+/// UIA-74: the On press of FFT CH1+CH2 with Math and Hold on ends both: one Lane1 note names both,
+/// it shows on the On item of Measure > FFT and fits the box.
+#[test]
+fn fft_both_on_ends_math_and_hold_with_one_visible_note() {
+    use fpgamap::fft::{Fft, MenuItem, Source};
+    let mut m = Menu::new();
+    m.user.set_math(1);
+    m.user.set_hold(1);
+    m.store_view(&Fft { on: false, source: Source::Both { next_ch2: false }, ..Fft::DEFAULT });
+    m.key(Key::Measure, 0);
+    m.key(Key::F3, 0);
+    assert_eq!(m.key(Key::F1, 0), Event::Fft(MenuItem::OnOff));
+    assert_eq!((m.user.math(), m.user.hold()), (0, 0));
+    let note = m.note(Act::Lane1);
+    assert_eq!(note, Some("Math+Hld off"));
+    assert!(crate::draw::text_width(note.unwrap()) <= 76, "fits the 76 px box");
+    // Trend plus Hold
+    let mut m = Menu::new();
+    m.user.set_trend(true);
+    m.user.set_hold(1);
+    m.store_view(&Fft { on: false, source: Source::Both { next_ch2: false }, ..Fft::DEFAULT });
+    m.key(Key::Measure, 0);
+    m.key(Key::F3, 0);
+    m.key(Key::F1, 0);
+    assert_eq!(m.note(Act::Lane1), Some("Trnd+Hld off"));
+    assert!(crate::draw::text_width("Trnd+Hld off") <= 76);
 }
 
 /// Source CH2 -> Math while the view is on: the FFT shows the Math stream, so Math stays on.
