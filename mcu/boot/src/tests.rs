@@ -7,11 +7,13 @@ use crate::update::{boot, host_brought_package, update, valid_app, Failure};
 use crate::{crc, u32_at, Chip, FlashFault, ReadOnly, Source};
 use fat::test_support::MemDisk;
 use fat::{Volume, SECTOR};
+use settings::update_file::{HeaderError, HEADER};
 use std::{cell::RefCell, format, ops::Range, rc::Rc, string::String, vec, vec::Vec};
 
 const FLASH: u32 = 0x0800_0000;
 const FLAG: usize = (STATUS_PAGE - FLASH) as usize + 8;
-const KEY: [u8; 8] = [0x94, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
+/// A file written by the packer (`package_test.py --write`): 600 bytes of app, 100 bytes of FPGA image.
+const PACKED: &[u8] = include_bytes!("../../testdata/update_file.bin");
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Op {
@@ -120,26 +122,33 @@ fn image(len: usize, seed: u8) -> Vec<u8> {
     app
 }
 
-/// The container as toolchain/package/package.py builds it, before the byte code.
-fn plain(app: &[u8]) -> Vec<u8> {
-    let mut p = vec![0u8; 0xC8];
-    p[4..10].copy_from_slice(b"V8.8.2");
-    p[0x14..0x1F].copy_from_slice(b"UpgradePack");
-    for (field, value) in [(0x24, 0xC8), (0x60, 1), (0x64, 0xC8), (0x68, app.len() as u32), (0x6C, zlib(app)), (0x70, APP_BASE)] {
+/// An update file of `app` without FPGA part, as the packer writes it.
+fn file(app: &[u8]) -> Vec<u8> {
+    file_with(app, &[])
+}
+
+fn file_with(app: &[u8], fpga: &[u8]) -> Vec<u8> {
+    let mut p = PACKED[..HEADER].to_vec();
+    for (field, value) in [(0x20, APP_BASE), (0x24, app.len() as u32), (0x28, zlib(app)), (0x2C, fpga.len() as u32), (0x30, zlib(fpga))] {
         p[field..field + 4].copy_from_slice(&value.to_le_bytes());
     }
     p.extend(app);
+    p.extend(fpga);
     seal(p)
 }
 
+/// The header CRC made right.
 fn seal(mut p: Vec<u8>) -> Vec<u8> {
-    let crc = zlib(&p[4..]);
-    p[..4].copy_from_slice(&crc.to_le_bytes());
+    let crc = zlib(&p[..HEADER - 4]);
+    p[HEADER - 4..HEADER].copy_from_slice(&crc.to_le_bytes());
     p
 }
 
-fn encoded(plain: &[u8]) -> Vec<u8> {
-    plain.iter().enumerate().map(|(i, b)| b.wrapping_add(KEY[i % 8])).collect()
+fn edited(mut p: Vec<u8>, edits: &[(usize, u32)]) -> Vec<u8> {
+    for &(at, value) in edits {
+        p[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    seal(p)
 }
 
 /// An 8 MB drive with `files` in the root (made with the FAT layer's own writer).
@@ -152,7 +161,8 @@ fn drive(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut disk = MemDisk::new(d);
     let volume = Volume::mount(&mut disk).unwrap();
     for (name, data) in files {
-        let entry = volume.create_len(&mut disk, &mut [0; SECTOR], "", name, data.len() as u32).unwrap();
+        let entry = volume.create_len(&mut disk, &mut [0; SECTOR], "", name, data.len().max(1) as u32).unwrap();
+        disk.d[entry.at as usize + 28..][..4].copy_from_slice(&(data.len() as u32).to_le_bytes());
         let at = volume.data as usize + (entry.cluster as usize - 2) * SECTOR;
         disk.d[at..at + data.len()].copy_from_slice(data);
     }
@@ -182,7 +192,7 @@ impl Source for Drive {
 }
 
 fn with_package(app: &[u8]) -> Drive {
-    Drive::new(drive(&[("REOWON.UPP", encoded(&plain(app)))]))
+    Drive::new(drive(&[("REOWON.UPP", file(app))]))
 }
 
 fn start(model: &mut Model, drive: &Drive) -> bool {
@@ -203,7 +213,7 @@ fn assert_refused(package: Vec<u8>, why: Refused) {
     let mut model = unit(&old);
     model.arm(true);
     let before = model.mem.clone();
-    let drive = Drive::new(drive(&[("REOWON.UPP", encoded(&package))]));
+    let drive = Drive::new(drive(&[("REOWON.UPP", package.clone())]));
     assert_eq!(check(&mut model, &mut ReadOnly(drive.clone()), &mut [0; SECTOR]).unwrap_err(), why);
     assert_eq!(update(&mut model, &mut ReadOnly(drive.clone()), &mut [0; SECTOR]), Err(Failure::Refused(why)));
     assert!(start(&mut model, &drive), "the old app still starts");
@@ -218,31 +228,108 @@ fn reads_reowon_upp_only_never_scope_upp() {
     let mut model = unit(&image(3000, 1));
     model.arm(true);
     // Scope.upp alone, a good package: not taken, no byte of its data read
-    let only_stock = Drive::new(drive(&[("SCOPE.UPP", encoded(&plain(&new)))]));
+    let only_stock = Drive::new(drive(&[("SCOPE.UPP", file(&new))]));
     assert!(start(&mut model, &only_stock));
     assert!(model.ops.is_empty());
     let data = Volume::mount(&mut MemDisk::new(only_stock.data.to_vec())).unwrap().data;
     assert!(only_stock.reads.borrow().iter().all(|read| read.end <= data));
     // both files: only the clusters of REOWON.UPP are read
-    let both = Drive::new(drive(&[("SCOPE.UPP", encoded(&plain(&image(9000, 3)))), ("REOWON.UPP", encoded(&plain(&new)))]));
+    let both = Drive::new(drive(&[("SCOPE.UPP", file(&image(9000, 3))), ("REOWON.UPP", file(&new))]));
     assert!(start(&mut model, &both));
     assert_eq!(model.app(new.len()), new);
-    let own = data + 3 * SECTOR as u32; // SCOPE.UPP = 9200 bytes = the first 3 clusters
+    let own = data + 3 * SECTOR as u32; // SCOPE.UPP = 9060 bytes = the first 3 clusters
     assert!(both.reads.borrow().iter().all(|read| read.end <= data || read.start >= own));
 }
 
 #[test]
-fn refuses_before_any_erase_when_the_package_crc_fails() {
-    let good = plain(&image(9000, 2));
-    for at in [0, 5, 0x80, 0xC8, good.len() - 1] {
-        let mut bad = good.clone();
-        bad[at] ^= 0x10;
-        assert_refused(bad, Refused::PackageCrc);
+fn refuses_before_any_erase_when_any_header_byte_is_damaged() {
+    for good in [file(&image(9000, 2)), file_with(&image(9000, 2), &[7; 5000])] {
+        for at in 0..HEADER {
+            let mut bad = good.clone();
+            bad[at] ^= 0x10;
+            let why = match at {
+                0..=7 => HeaderError::NotUpdateFile,
+                8..=11 => HeaderError::NewerVersion,
+                _ => HeaderError::Damaged,
+            };
+            assert_refused(bad, Refused::Header(why));
+        }
     }
-    // whole-file CRC right, app section CRC wrong
-    let mut bad = good.clone();
-    bad[0x6C] ^= 1;
-    assert_refused(seal(bad), Refused::PackageCrc);
+}
+
+#[test]
+fn refuses_before_any_erase_when_the_app_bytes_or_their_crc_are_damaged() {
+    for good in [file(&image(9000, 2)), file_with(&image(9000, 2), &[7; 5000])] {
+        for at in [HEADER, HEADER + 5, HEADER + 2047, HEADER + 2048, HEADER + 8999] {
+            let mut bad = good.clone();
+            bad[at] ^= 0x10;
+            assert_refused(bad, Refused::AppCrc);
+        }
+        let crc = u32_at(&good, 0x28);
+        assert_refused(edited(good, &[(0x28, crc ^ 1)]), Refused::AppCrc);
+    }
+}
+
+#[test]
+fn refuses_a_file_cut_at_any_boundary_and_one_with_bytes_added() {
+    let app = image(9000, 2);
+    for whole in [file(&app), file_with(&app, &[7; 5000])] {
+        let end = HEADER + app.len();
+        for len in [0, 1, 8, HEADER - 1, HEADER, HEADER + 1, 4096, 8192, end - 1, end, end + 1, whole.len() - 1] {
+            if len < whole.len() {
+                assert_refused(whole[..len].to_vec(), Refused::CutShort);
+            }
+        }
+        let mut longer = whole;
+        longer.push(0);
+        assert_refused(longer, Refused::TooLong);
+    }
+}
+
+#[test]
+fn refuses_a_newer_header_version_and_the_stock_container() {
+    for version in [2, u32::MAX] {
+        assert_refused(edited(file(&image(9000, 2)), &[(8, version)]), Refused::Header(HeaderError::NewerVersion));
+    }
+    // plain and with the byte code of the stock packages
+    let key = [0x94u8, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
+    let app = image(9000, 2);
+    let mut old = vec![0u8; 0xC8];
+    old[0x14..0x1F].copy_from_slice(b"UpgradePack");
+    for (field, value) in [(0x24, 0xC8), (0x60, 1), (0x64, 0xC8), (0x68, app.len() as u32), (0x6C, zlib(&app)), (0x70, APP_BASE)] {
+        old[field..field + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    old.extend(&app);
+    let crc = zlib(&old[4..]);
+    old[..4].copy_from_slice(&crc.to_le_bytes());
+    let coded = old.iter().enumerate().map(|(i, b)| b.wrapping_add(key[i % 8])).collect();
+    assert_refused(old, Refused::Header(HeaderError::NotUpdateFile));
+    assert_refused(coded, Refused::Header(HeaderError::NotUpdateFile));
+}
+
+#[test]
+fn the_fpga_part_is_never_read_and_never_stops_the_app() {
+    let app = image(9000, 2);
+    let good = file_with(&app, &[7; 20_000]);
+    let mut damaged = good.clone();
+    damaged[HEADER + 9000 + 100] ^= 1;
+    for package in [good, damaged] {
+        let drive = Drive::new(drive(&[("REOWON.UPP", package)]));
+        let mut model = unit(&image(3000, 1));
+        model.arm(true);
+        assert!(start(&mut model, &drive));
+        assert_eq!(model.app(app.len()), app);
+        let data = Volume::mount(&mut MemDisk::new(drive.data.to_vec())).unwrap().data;
+        let end = data + (HEADER + app.len()) as u32;
+        assert!(drive.reads.borrow().iter().all(|read| read.end <= end.next_multiple_of(SECTOR as u32)));
+    }
+}
+
+#[test]
+fn installs_the_file_of_the_packer() {
+    let mut model = Model::new();
+    assert!(start(&mut model, &Drive::new(drive(&[("REOWON.UPP", PACKED.to_vec())]))));
+    assert_eq!(model.app(600), &PACKED[HEADER..HEADER + 600]);
 }
 
 #[test]
@@ -250,7 +337,7 @@ fn refuses_before_any_erase_when_the_initial_sp_is_outside_ram() {
     for sp in [0u32, 0x1FFF_FFFC, 0x2000_0000, 0x2001_0004, 0x0800_6000, u32::MAX] {
         let mut app = image(9000, 2);
         app[..4].copy_from_slice(&sp.to_le_bytes());
-        assert_refused(plain(&app), Refused::StackPointer);
+        assert_refused(file(&app), Refused::StackPointer);
     }
     let mut app = image(9000, 2);
     app[..4].copy_from_slice(&0x2001_0000u32.to_le_bytes()); // the very top is a legal stack start
@@ -263,31 +350,24 @@ fn refuses_before_any_erase_when_the_reset_vector_is_outside_the_app_range() {
     for reset in [0, 0x0800_0145, APP_BASE - 1, APP_BASE + 1, APP_BASE + len + 1, APP_END + 1, 0x2000_0101, APP_BASE + 0x200] {
         let mut app = image(len as usize, 2);
         app[4..8].copy_from_slice(&reset.to_le_bytes());
-        assert_refused(plain(&app), Refused::ResetVector);
+        assert_refused(file(&app), Refused::ResetVector);
     }
 }
 
 #[test]
 fn refuses_before_any_erase_an_image_linked_at_another_base_even_when_its_vectors_pass() {
-    // Exactly the hole of OWNBL-LOADADDR: an app linked at the stock bootloader's app base (STOCK_BASE below), 0x7000 B long:
-    // its reset vector lies inside APP_BASE..APP_BASE + len, so the vector check passes at APP_BASE = 0x08006000 and the image
-    // would be flashed and crash. Only the load address word of the package tells.
+    // An image linked at the stock bootloader's app base and long enough: its reset vector lies inside
+    // APP_BASE..APP_BASE + len, so only the load address tells that it would crash.
     const STOCK_BASE: u32 = APP_BASE + 0x6800; // the stock layout's app base (toolchain/flash/flashmap.py STOCK_APP_BASE)
     let len = 0x7000;
     let mut app = image(len, 2);
     app[4..8].copy_from_slice(&(STOCK_BASE + 0x145).to_le_bytes());
     assert_eq!(check_vectors(u32_at(&app, 0), u32_at(&app, 4), len as u32), Ok(()), "the vector check alone accepts this image");
     for load in [STOCK_BASE, 0, u32::MAX, APP_BASE + 4, APP_BASE - 0x800] {
-        let mut p = plain(&app);
-        p[0x70..0x74].copy_from_slice(&load.to_le_bytes());
-        assert_refused(seal(p), Refused::LoadAddress);
+        assert_refused(edited(file(&app), &[(0x20, load)]), Refused::LoadAddress);
     }
-    // the package of the same bytes with APP_BASE in the word is flashed: the word is all that tells (package.py writes it from the link)
+    // the same bytes with APP_BASE in the header are flashed
     assert_eq!(&unit(&app).app(len), &app);
-    // a package without the word (the stock layout) is refused too
-    let mut p = plain(&image(9000, 2));
-    p[0x70..0x74].fill(0);
-    assert_refused(seal(p), Refused::LoadAddress);
 }
 
 #[test]
@@ -467,31 +547,24 @@ fn flag_set_and_no_file_starts_the_app_and_keeps_the_flag() {
 }
 
 #[test]
-fn a_package_with_an_fpga_section_or_a_bad_table_is_refused() {
-    let app = image(9000, 2);
-    let edit = |edits: &[(usize, u32)]| {
-        let mut p = plain(&app);
-        for &(at, value) in edits {
-            p[at..at + 4].copy_from_slice(&value.to_le_bytes());
-        }
-        seal(p)
-    };
-    for edits in [
-        &[(0x20, 2), (0x28, 1000)][..], // FPGA section
-        &[(0x28, 1000)],                // data in an empty entry
-        &[(0x60, 0), (0x68, 0)],        // no app
-        &[(0x68, 9001)],                // longer than the file
-        &[(0x68, u32::MAX)],
-        &[(0x68, 4)],
-        &[(0x64, u32::MAX)],
-        &[(0x64, 0)],
-        &[(0x14, 0)],
+fn refuses_lengths_that_do_not_fit_the_file_or_the_flash() {
+    let whole = file_with(&image(9000, 2), &[7; 5000]);
+    for (at, value, why) in [
+        (0x24, 0, Refused::AppLength),
+        (0x24, 7, Refused::AppLength),
+        (0x24, APP_MAX + 1, Refused::AppLength),
+        (0x24, u32::MAX, Refused::AppLength),
+        (0x24, 9001, Refused::CutShort),
+        (0x24, 8999, Refused::TooLong),
+        (0x2C, 5001, Refused::CutShort),
+        (0x2C, u32::MAX, Refused::CutShort),
+        (0x2C, 4999, Refused::TooLong),
+        (0x2C, 0, Refused::TooLong),
     ] {
-        assert_refused(edit(edits), Refused::Format);
+        assert_refused(edited(whole.clone(), &[(at, value)]), why);
     }
-    assert_refused(vec![0; 100], Refused::Format);
     // one byte longer than the space below the record
-    assert_refused(plain(&image(APP_MAX as usize + 1, 2)), Refused::Format);
+    assert_refused(file(&image(APP_MAX as usize + 1, 2)), Refused::AppLength);
 }
 
 #[test]
@@ -510,11 +583,9 @@ fn crc_equals_zlib_for_every_tail_length() {
 }
 
 #[test]
-fn layout_agrees_with_the_link_script_and_the_package_tool() {
+fn layout_agrees_with_the_link_script() {
     let link = include_str!("../link.x");
     assert!(link.contains("LENGTH = 0x5800") && FLASH + 0x5800 <= APP_BASE);
-    let tool = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../toolchain/package/upp.py")).unwrap();
-    assert!(tool.contains(&KEY.map(|b| format!("{b:02x}")).concat()), "KEY of upp.py");
     assert_eq!(STATUS_PAGE, 0x0807_D000);
     assert_eq!(settings::upgrade_record::PAGE_BYTES, PAGE as usize);
 }
@@ -562,7 +633,7 @@ fn rescue_flashes_the_package_the_host_brings() {
         assert!(rescue_flashes(&mut model, before, &with_package(&new)));
     }
     // the same older package copied again lies in other clusters
-    let again = Drive::new(drive(&[("OTHER.BIN", vec![0; 5000]), ("REOWON.UPP", encoded(&plain(&old)))]));
+    let again = Drive::new(drive(&[("OTHER.BIN", vec![0; 5000]), ("REOWON.UPP", file(&old))]));
     assert!(rescue_flashes(&mut model, &with_package(&old), &again));
     // deleted, looked at, then copied to the same place
     let mut seen = check(&mut model, &mut ReadOnly(with_package(&old)), &mut [0; SECTOR]).ok();
@@ -570,9 +641,9 @@ fn rescue_flashes_the_package_the_host_brings() {
         assert_eq!(host_brought_package(&mut model, &mut ReadOnly(drive.clone()), &mut seen, &mut [0; SECTOR]), flash);
     }
     // no good package: nothing to flash
-    let mut broken = plain(&new);
+    let mut broken = file(&new);
     broken[3000] ^= 1;
-    let broken = Drive::new(drive(&[("REOWON.UPP", encoded(&broken))]));
+    let broken = Drive::new(drive(&[("REOWON.UPP", broken)]));
     assert!(!rescue_flashes(&mut model, &empty, &broken));
 }
 
