@@ -29,8 +29,8 @@ fn enumeration_descriptors_byte_equal() {
     assert_eq!(device, [18, 1, 16, 2, 239, 2, 1, 8, 69, 83, 52, 18, 16, 0, 1, 2, 3, 1], "device descriptor");
     assert_eq!(config, [9, 2, 9, 0, 0, 1, 0, 128, 50], "configuration descriptor");
     assert_eq!(lang, [4, 3, 9, 4], "string 0 (language list)");
-    assert_eq!(manufacturer, utf16_descriptor("owonre"), "string 1");
-    assert_eq!(product, utf16_descriptor("HDS307S newmcu rescue"), "string 2");
+    assert_eq!(manufacturer, utf16_descriptor("Re:OWON"), "string 1");
+    assert_eq!(product, utf16_descriptor("HDS307S"), "string 2");
     assert_eq!(serial, utf16_descriptor("SN0001"), "string 3");
 }
 

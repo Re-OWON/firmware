@@ -21,7 +21,7 @@ fn is_reply(a: &Action, text: &[u8]) -> bool {
 #[test]
 fn rescue_set_parses() {
     let mut c = Console::new();
-    assert!(matches!(line(&mut c, b"ID?"), Action::Reply(l) if l.as_bytes().starts_with(b"ID owonre HDS307S")));
+    assert!(matches!(line(&mut c, b"ID?"), Action::Reply(l) if l.as_bytes().starts_with(b"ID Re:OWON HDS307S")));
     assert!(is_reply(&line(&mut c, b"STAT?"), b"STAT test\r\n"));
     assert!(matches!(line(&mut c, b"FLAG?"), Action::Device(DeviceCmd::Flag)));
     assert!(matches!(line(&mut c, b"ARM"), Action::Device(DeviceCmd::Arm(true))));
