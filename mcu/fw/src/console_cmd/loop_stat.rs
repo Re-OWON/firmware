@@ -61,22 +61,20 @@ pub(super) fn console_loop(
     diag: &mut DiagState,
 ) {
     match cmd {
-        LoopCmd::LoopStat => loop_status_reply(out, ui, diag),
-        LoopCmd::LoopSteps => out.say(reply::numbers("STEPS", &diag.steps.step_us)),
-        LoopCmd::LoopNs => out.say(reply::numbers("NS", &diag.steps.step_n)),
+        LoopCmd::Stat => loop_status_reply(out, ui, diag),
+        LoopCmd::Steps => out.say(reply::numbers("STEPS", &diag.steps.step_us)),
+        LoopCmd::Ns => out.say(reply::numbers("NS", &diag.steps.step_n)),
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopSums => {
+        LoopCmd::Sums => {
             let (rd, cons) = acq.shadow.meas_split_cycles(false);
             let per_ms = u64::from(clock::CYCLES_PER_MS);
             out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms))
         }
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopStages => {
-            out.say(reply::stages(&diag.stages.us_n(clock::CYCLES_PER_MS / 1000)))
-        }
+        LoopCmd::Stages => out.say(reply::stages(&diag.stages.us_n(clock::CYCLES_PER_MS / 1000))),
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopBins => out.say(reply::numbers("BINS", &diag.loop_stat.bins)),
-        LoopCmd::LoopSweep => {
+        LoopCmd::Bins => out.say(reply::numbers("BINS", &diag.loop_stat.bins)),
+        LoopCmd::Sweep => {
             let t = ui.sweep.max_band_text;
             out.say(reply::sweep(
                 diag.max_pass_sw_us,
@@ -88,7 +86,7 @@ pub(super) fn console_loop(
             ));
         }
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopReady => {
+        LoopCmd::Ready => {
             // cycles -> us (CYCLES_PER_MS / 1000 cycles per us)
             let us = |k: fpgamap::shadow::ReadyKind| {
                 (
@@ -101,10 +99,10 @@ pub(super) fn console_loop(
             out.say(reply::ready(us(first), us(rewin)))
         }
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopEv => out.say(reply::events_rec(diag.events.record_done)),
+        LoopCmd::Ev => out.say(reply::events_rec(diag.events.record_done)),
         #[cfg(feature = "debug-deep")]
-        LoopCmd::LoopBands => out.say(reply::numbers("BANDS", &ui.sweep.band_us)),
-        LoopCmd::LoopClear => {
+        LoopCmd::Bands => out.say(reply::numbers("BANDS", &ui.sweep.band_us)),
+        LoopCmd::Clear => {
             diag.loop_stat = app::diag::LoopStat::new();
             (diag.steps, diag.max_pass_sh_us) = (app::diag::StepStats::new(), 0);
             diag.stages = app::diag::StageStats::new();

@@ -209,7 +209,7 @@ pub fn uptime(ms: u64, reset_flags: u32, debugger_seen: bool) -> impl ReplyText 
 
 /// `CRASH none`: no valid crash record.
 pub fn crash_none() -> impl ReplyText {
-    crate::reply_lit(crate::lit!(b"CRASH none"))
+    crate::reply_lit(lit!(b"CRASH none"))
 }
 
 /// `CRASH panic [<hex>..]`: the calls that led to the panic, innermost first; a 0 is no call.
@@ -243,9 +243,9 @@ pub fn crash_fault(
 /// hang may run. Asked at the command and again when the spin starts (fw console_cmd/device.rs).
 pub fn hang_refusal(attached: bool, used: bool) -> Option<impl ReplyText> {
     if attached {
-        Some(crate::reply_lit(crate::lit!(b"ERR HANG debugger attached (C_DEBUGEN)")))
+        Some(crate::reply_lit(lit!(b"ERR HANG debugger attached (C_DEBUGEN)")))
     } else if used {
-        Some(crate::reply_lit(crate::lit!(b"ERR HANG debugger used since power-on (FWDGT_HOLD)")))
+        Some(crate::reply_lit(lit!(b"ERR HANG debugger used since power-on (FWDGT_HOLD)")))
     } else {
         None
     }
@@ -260,7 +260,7 @@ pub fn hang_started() -> impl ReplyText {
 
 /// `HANG SURVIVED`: the spin ran its whole bound without a watchdog reset (FWDGT not running).
 pub fn hang_survived() -> impl ReplyText {
-    crate::reply_lit(crate::lit!(b"HANG SURVIVED"))
+    crate::reply_lit(lit!(b"HANG SURVIVED"))
 }
 
 /// `GENZ <counts> ref <r>` (`reference` = the 0x56 band ref the trim was set against) or `GENZ <counts> no master`; the record

@@ -166,27 +166,27 @@ grammar! {
         Action::Probe(ProbeCmd::BusReadTest(n)),
     // Loop
     #[cfg(feature = "debug-cmds")]
-    LOOP_STAT: exact(b"LOOP?") => Action::Loop(LoopCmd::LoopStat),
+    LOOP_STAT: exact(b"LOOP?") => Action::Loop(LoopCmd::Stat),
     #[cfg(feature = "debug-deep")]
-    LOOP_BINS: exact(b"LOOP BINS?") => Action::Loop(LoopCmd::LoopBins),
+    LOOP_BINS: exact(b"LOOP BINS?") => Action::Loop(LoopCmd::Bins),
     #[cfg(feature = "debug-cmds")]
-    LOOP_STEPS: exact(b"LOOP STEPS?") => Action::Loop(LoopCmd::LoopSteps),
+    LOOP_STEPS: exact(b"LOOP STEPS?") => Action::Loop(LoopCmd::Steps),
     #[cfg(feature = "debug-cmds")]
-    LOOP_NS: exact(b"LOOP NS?") => Action::Loop(LoopCmd::LoopNs),
+    LOOP_NS: exact(b"LOOP NS?") => Action::Loop(LoopCmd::Ns),
     #[cfg(feature = "debug-deep")]
-    LOOP_SUMS: exact(b"LOOP SUMS?") => Action::Loop(LoopCmd::LoopSums),
+    LOOP_SUMS: exact(b"LOOP SUMS?") => Action::Loop(LoopCmd::Sums),
     #[cfg(feature = "debug-deep")]
-    LOOP_STAGES: exact(b"LOOP STAGES?") => Action::Loop(LoopCmd::LoopStages),
+    LOOP_STAGES: exact(b"LOOP STAGES?") => Action::Loop(LoopCmd::Stages),
     #[cfg(feature = "debug-cmds")]
-    LOOP_SWEEP: exact(b"LOOP SWEEP?") => Action::Loop(LoopCmd::LoopSweep),
+    LOOP_SWEEP: exact(b"LOOP SWEEP?") => Action::Loop(LoopCmd::Sweep),
     #[cfg(feature = "debug-deep")]
-    LOOP_BANDS: exact(b"LOOP BANDS?") => Action::Loop(LoopCmd::LoopBands),
+    LOOP_BANDS: exact(b"LOOP BANDS?") => Action::Loop(LoopCmd::Bands),
     #[cfg(feature = "debug-deep")]
-    LOOP_EV: exact(b"LOOP EV?") => Action::Loop(LoopCmd::LoopEv),
+    LOOP_EV: exact(b"LOOP EV?") => Action::Loop(LoopCmd::Ev),
     #[cfg(feature = "debug-deep")]
-    LOOP_READY: exact(b"LOOP READY?") => Action::Loop(LoopCmd::LoopReady),
+    LOOP_READY: exact(b"LOOP READY?") => Action::Loop(LoopCmd::Ready),
     #[cfg(feature = "debug-cmds")]
-    LOOP_CLEAR: exact(b"LOOP CLEAR") => Action::Loop(LoopCmd::LoopClear),
+    LOOP_CLEAR: exact(b"LOOP CLEAR") => Action::Loop(LoopCmd::Clear),
     // Screen
     #[cfg(feature = "debug-cmds")]
     XE: exact(b"XE") => Action::Screen(ScreenCmd::PushFault),

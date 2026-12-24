@@ -1,5 +1,5 @@
 //! Paged shadow dumps: `SHADOWS?`, `SHADOWC?` (span pages), `SHADOWR?` (raw FFT input), `SHADOWF?` (FFT summary / columns).
-use super::{Dash, line};
+use super::line;
 use crate::ReplyText;
 use core::fmt::Write;
 
@@ -34,9 +34,7 @@ pub fn spans<'a>(label: &'a str, gen: u32, page: u8, cols: &'a [SpanCols]) -> im
 pub fn raw(gen: u32, page: u8, codes: &[i8]) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = write!(out, "SHADOWR gen {} {} ", gen, u32::from(page));
-        for c in codes {
-            let _ = write!(out, "{:02x}", *c as u8);
-        }
+        let _ = out.put_hex(codes.iter().map(|&c| c as u8));
     })
 }
 
@@ -88,7 +86,7 @@ pub fn fft_summary(f: &FftSummary) -> impl ReplyText + '_ {
             Some(v) => {
                 let _ = write!(
                     out,
-                    " view start {} zoom {} mode {} k {} lin {} ref {} gain {} fstart {} marker {}",
+                    " view start {} zoom {} mode {} k {} lin {} ref {} gain {} fstart {} marker ",
                     u32::from(v.start_bin),
                     u32::from(v.zoom),
                     u32::from(v.mode),
@@ -97,8 +95,11 @@ pub fn fft_summary(f: &FftSummary) -> impl ReplyText + '_ {
                     u32::from(v.ref_code),
                     v.gain,
                     u32::from(v.shown_start),
-                    Dash(v.marker, "-")
                 );
+                let _ = match v.marker {
+                    Some(m) => write!(out, "{m}"),
+                    None => out.write_str("-"),
+                };
             }
             None => {
                 let _ = write!(out, " view -");

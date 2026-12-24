@@ -126,7 +126,7 @@ pub fn dump_page(
             n,
             crc
         );
-        let _ = codes.iter().try_for_each(|c| write!(out, "{:02x}", *c as u8));
+        let _ = out.put_hex(codes.iter().map(|&c| c as u8));
     })
 }
 

@@ -4,9 +4,17 @@ use super::raw::Rec;
 use crate::ReplyText;
 use core::fmt::Write;
 
-/// One slot of `REF?` as printed: (source 0 = CH1 / 1 = CH2, range, tb, probe, crc of the slot's words); the files
-/// crate's `refs::SlotInfo` mapped by the `filereply` crate.
-pub type SlotFields = (u8, u8, u8, u8, u32);
+/// One slot of `REF?` as printed; the files crate's `refs::SlotInfo` mapped by the `filereply` crate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlotFields {
+    /// 0 = CH1, 1 = CH2.
+    pub source: u8,
+    pub range: u8,
+    pub tb: u8,
+    pub probe: u8,
+    /// Crc of the slot's words.
+    pub crc: u32,
+}
 
 /// One slot of `REF?`: what its cluster holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +49,7 @@ pub fn query<'a>(mask: u8, slots: &'a [Slot], err: Option<&'a str>) -> impl Repl
         let _ = write!(out, "REF mask {mask:x}");
         for (n, s) in slots.iter().enumerate() {
             let _ = match s {
-                Slot::Saved((source, range, tb, probe, crc)) => {
+                Slot::Saved(SlotFields { source, range, tb, probe, crc }) => {
                     write!(
                         out,
                         " R{} CH{} range {} tb {} probe {} crc {:08x}",
@@ -72,7 +80,7 @@ mod tests {
 
     #[test]
     fn query_texts_and_worst_case() {
-        let i = Slot::Saved((1, 9, 12, 1, 0xabc));
+        let i = Slot::Saved(SlotFields { source: 1, range: 9, tb: 12, probe: 1, crc: 0xabc });
         assert_eq!(
             text(query(0x5, &[i, Slot::Empty], None)),
             "REF mask 5 R1 CH2 range 9 tb 12 probe 1 crc 00000abc R2 -\r\n"
@@ -83,7 +91,15 @@ mod tests {
             "REF mask 1 R1 format R2 lost R3 - ERR Bad NREF.BIN\r\n"
         );
         assert_eq!(text(query(0xf, &[Slot::Empty; 4], None)), "REF mask f R1 - R2 - R3 - R4 -\r\n");
-        let w = || Slot::Saved((1, u8::MAX, u8::MAX, u8::MAX, u32::MAX));
+        let w = || {
+            Slot::Saved(SlotFields {
+                source: 1,
+                range: u8::MAX,
+                tb: u8::MAX,
+                probe: u8::MAX,
+                crc: u32::MAX,
+            })
+        };
         text(query(0xf, &[w(), w(), w(), w()], Some("drive busy")));
     }
 
@@ -91,7 +107,8 @@ mod tests {
     /// formatting), from the values those queries end with.
     #[test]
     fn recorded_lines() {
-        let r3 = Slot::Saved((0, 10, 15, 1, 0xab51_44bb));
+        let r3 =
+            Slot::Saved(SlotFields { source: 0, range: 10, tb: 15, probe: 1, crc: 0xab51_44bb });
         assert_eq!(text(query(0, &[Slot::Empty; 4], None)), "REF mask 0 R1 - R2 - R3 - R4 -\r\n");
         assert_eq!(
             text(query(4, &[Slot::Empty, Slot::Empty, r3, Slot::Empty], None)),
