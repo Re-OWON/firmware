@@ -105,8 +105,6 @@ fnlines	mcu/fw/src/main.rs	main_pass	151
 fnlines	mcu/fw/src/pass/files.rs	files_body	107
 fnlines	mcu/fw/src/pass/shadow.rs	pass_shadow	137
 fnlines	mcu/host/src/main.rs	scope_render	229
-fnlines	mcu/host/src/main.rs	setup3_of_reply	136
-fnlines	mcu/host/src/main.rs	setup_of_reply	309
 fnlines	mcu/host/src/read_bar.rs	fresh_slot	107
 fnlines	mcu/scope-core/src/decode_can.rs	bit	137
 fnlines	mcu/scope-core/src/decode_job.rs	bench_decode_vs_timing	136
@@ -153,7 +151,7 @@ filelines	fpga/verify/trigger/ref_model.py	-	1578
 filelines	fpga/verify/v3stim/truth.py	-	1851
 filelines	fpga/verify/v3stim/truth_selftest.py	-	829
 filelines	mcu/console/src/lib.rs	-	894
-filelines	mcu/host/src/main.rs	-	1812
+filelines	mcu/host/src/main.rs	-	1304
 filelines	mcu/scope-core/src/acq.rs	-	890
 filelines	mcu/scope-core/src/fft_mcu.rs	-	1783
 filelines	mcu/scope-core/src/gen.rs	-	826
