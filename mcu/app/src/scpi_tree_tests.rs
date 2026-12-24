@@ -1924,6 +1924,40 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     b.no_error();
 }
 
+/// The reply of `msg` through a reply buffer of `cap` bytes, as the fw sends it: the chunks that left while the query
+/// was suspended (fw usb_resume_read), joined, and how many left.
+fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
+    let mut out = Sink::with_cap(cap);
+    let mut sent: Vec<u8> = Vec::new();
+    let mut chunks = 0;
+    let mut r = b.engine.execute(&mut Remote::new(&mut b.i, &b.app, &b.facts), msg.as_bytes(), &mut out);
+    // a row of 32 B or more in a 1024 B buffer: at most one row per round, 64 rows per page
+    for _ in 0..200 {
+        match r {
+            Err(_) => panic!("{msg} in {cap} B: the reply overflowed the buffer (-400)"),
+            Ok(Run::Complete) => break,
+            Ok(Run::Suspended) => {}
+        }
+        let read = if b.i.decode_wait.take().is_some() {
+            // fw usb_resume_read: the job re-decoded the page the table moved to
+            b.facts.decode = b.fake_decode.take().expect("a page change re-decodes");
+            b.i.decode_resumed = true;
+            ScreenRead::Idle
+        } else {
+            // fw usb_resume_read: the partial reply left (USBTMC transfer without EOM / CDC queue drained)
+            assert!(core::mem::take(&mut b.i.decode_drain), "{msg}: a suspension waits for a page or the drain");
+            assert!(!out.0.is_empty() && out.0.len() <= cap);
+            sent.append(&mut out.0);
+            chunks += 1;
+            ScreenRead::Idle
+        };
+        r = b.engine.resume(&mut Remote::resumed(&mut b.i, &b.app, &b.facts, read), msg.as_bytes(), &mut out);
+    }
+    assert!(matches!(r, Ok(Run::Complete)), "{msg} in {cap} B: still suspended");
+    sent.append(&mut out.0);
+    (String::from_utf8(sent).unwrap(), chunks)
+}
+
 /// `:DECode:DATA?` of a 261-frame UART record at 50 ms/div 32K (GEN BITS0, bytes 55 A7 3C E1,
 /// 9600 8N1; 32768 samples at 50 kSa/s = 655 ms) through the fw's 1024 B reply buffer (fw tmc OUTPUT_SIZE, console
 /// TxQueue): a full 64-row page (~1.9 KB) answered -400 with an empty reply. Every page 0..4 now arrives whole in
@@ -1969,34 +2003,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
             b.fake_decode = Some(leak(j));
         }
         let msg = format!(":DEC:DATA? {page}");
-        let mut out = Sink::with_cap(CAP);
-        let mut sent: Vec<u8> = Vec::new();
-        let mut chunks = 0;
-        let mut r = b.engine.execute(&mut Remote::new(&mut b.i, &b.app, &b.facts), msg.as_bytes(), &mut out);
-        for _ in 0..16 {
-            match r {
-                Err(_) => panic!("page {page}: the reply overflowed the {CAP} B buffer (-400)"),
-                Ok(Run::Complete) => break,
-                Ok(Run::Suspended) => {}
-            }
-            let read = if b.i.decode_wait.take().is_some() {
-                // fw usb_resume_read: the job re-decoded the page the table moved to
-                b.facts.decode = b.fake_decode.take().expect("a page change re-decodes");
-                b.i.decode_resumed = true;
-                ScreenRead::Idle
-            } else {
-                // fw usb_resume_read: the partial reply left (USBTMC transfer without EOM / CDC queue drained)
-                assert!(core::mem::take(&mut b.i.decode_drain), "page {page}: a suspension waits for a page or the drain");
-                assert!(!out.0.is_empty() && out.0.len() <= CAP);
-                sent.append(&mut out.0);
-                chunks += 1;
-                ScreenRead::Idle
-            };
-            r = b.engine.resume(&mut Remote::resumed(&mut b.i, &b.app, &b.facts, read), msg.as_bytes(), &mut out);
-        }
-        assert!(matches!(r, Ok(Run::Complete)), "page {page}: still suspended");
-        sent.append(&mut out.0);
-        let reply = String::from_utf8(sent).unwrap();
+        let (reply, chunks) = stream_page(&mut b, &msg, CAP);
         b.no_error();
         let want = if page < 4 { 64 } else { 261 - 4 * 64 };
         assert_eq!(reply.matches("\r\n").count(), want, "page {page}: {reply:?}");
@@ -2016,6 +2023,33 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     }
     assert_eq!(rows_seen, 261);
     assert_eq!(b.i.decode_next, None);
+    // every buffer size from the longest row + 1 B (room for the final LF) to that + 64 B streams each page whole: the
+    // joined chunks equal the reply of an unbounded buffer
+    let held = |b: &mut Bench, page: u8| {
+        let mut j = DecodeJob::new();
+        decoded(&mut j, key, &rec);
+        if page > 0 {
+            assert!(j.set_page(page));
+            decoded(&mut j, key, &rec);
+        }
+        b.facts.decode = leak(j);
+    };
+    let mut pages = Vec::new();
+    for page in 0..=4u8 {
+        held(&mut b, page);
+        pages.push(stream_page(&mut b, &format!(":DEC:DATA? {page}"), usize::MAX).0);
+    }
+    let longest = pages.iter().flat_map(|p| p.trim_end_matches('\n').split_terminator("\r\n")).map(|r| r.len() + 2).max().unwrap();
+    for cap in longest + 1..=longest + 64 {
+        for (page, want) in pages.iter().enumerate() {
+            held(&mut b, page as u8);
+            let (got, chunks) = stream_page(&mut b, &format!(":DEC:DATA? {page}"), cap);
+            assert_eq!(&got, want, "page {page} in {cap} B");
+            // a page of 64 rows (about 1.9 KB) takes many drains at about 30 B of buffer
+            assert!(page == 4 || chunks >= 2, "page {page} in {cap} B: {chunks} drains");
+        }
+    }
+    b.no_error();
 }
 
 /// Square came back as Sine on the unit: the saved generator form restores the shape set over
