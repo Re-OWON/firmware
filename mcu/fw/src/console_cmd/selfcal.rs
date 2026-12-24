@@ -304,7 +304,7 @@ fn phase_scan_reply(
             acquire::Outcome::Started => phase_reply(out, &acq.acquire),
             // ScanDue: only the start of a loaded image pauses before the scan (pass/acq.rs)
             acquire::Outcome::NoCal | acquire::Outcome::ScanDue => {
-                out.say(console::reply::selfcal::phase_err(None))
+                out.say(console::reply::selfcal::phase_err(None));
             }
             acquire::Outcome::NotClean { id, map_rev } => {
                 out.say(console::reply::selfcal::phase_err(Some((id, map_rev))));
