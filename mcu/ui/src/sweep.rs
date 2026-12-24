@@ -332,26 +332,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
         budget_us: Option<u32>,
     ) -> bool {
         let SweepIo { sink, clock, backlight } = io;
-        if self.next.is_none() {
-            let mask = core::mem::take(&mut self.pending) & ALL_BANDS;
-            if mask == 0 {
-                return false;
-            }
-            self.mask = mask;
-            self.done = 0;
-            self.next = next_band(mask, 0);
-            self.cycles = 0;
-            self.passes = 0;
-            // the fallback estimate (bands not measured yet) starts over each sweep
-            self.sweep_band_us = 0;
-            // the first sweep after a page change carries the changed page's bands (track merged them into pending)
-            if self.page_sweep == PageSweep::Changed {
-                self.page_sweep = PageSweep::Running;
-            }
-            // a sweep that did not come through step_in_pass (finish: SCREEN, SHOT?): its wall starts here
-            if self.wall_start.is_none() {
-                self.wall_start = Some(clock());
-            }
+        if self.next.is_none() && !self.start_sweep(&clock) {
+            return false;
         }
         let per_us = self.per_us;
         let start = clock();
@@ -420,34 +402,76 @@ impl<'b, E: Copy> Sweep<'b, E> {
             }
         }
         if let Err(e) = pushed {
-            self.push_errors = self.push_errors.saturating_add(1);
-            self.last_push_error = Some(e);
-            self.next = None;
-            self.pending = ALL_BANDS;
-            // the retry runs beside the shadow loop: a persistent push fault never holds the acquisition
-            if self.page_sweep == PageSweep::Running {
-                self.page_sweep = PageSweep::None;
-            }
+            self.push_failed(e);
             return true;
         }
         let spent = clock().wrapping_sub(start);
         if self.next.is_none() {
-            if self.page_sweep == PageSweep::Running {
-                self.page_sweep = PageSweep::None;
-            }
-            self.last_us = (self.cycles + spent) / per_us;
-            self.last_passes = self.passes;
-            self.last_bands = self.done;
-            let wall = clock().wrapping_sub(self.wall_start.take().unwrap_or(start)) / per_us;
-            // only a sweep of all BANDS bands counts: a partial sweep (one band changed) is no redraw of the screen
-            if usize::from(self.done) == BANDS {
-                self.full_sweeps = self.full_sweeps.saturating_add(1);
-                self.last_wall_us = wall;
-            }
+            self.sweep_done(spent, start, &clock);
         } else {
             self.cycles += spent;
         }
         false
+    }
+
+    /// The pending bands (tracked, requested) become the running sweep; false = none is pending.
+    #[inline(always)]
+    fn start_sweep(&mut self, clock: &impl Fn() -> u32) -> bool {
+        let mask = core::mem::take(&mut self.pending) & ALL_BANDS;
+        if mask == 0 {
+            return false;
+        }
+        self.mask = mask;
+        self.done = 0;
+        self.next = next_band(mask, 0);
+        self.cycles = 0;
+        self.passes = 0;
+        // the fallback estimate (bands not measured yet) starts over each sweep
+        self.sweep_band_us = 0;
+        // the first sweep after a page change carries the changed page's bands (track merged them
+        // into pending)
+        if self.page_sweep == PageSweep::Changed {
+            self.page_sweep = PageSweep::Running;
+        }
+        // a sweep that did not come through step_in_pass (finish: SCREEN, SHOT?): its wall starts
+        // here
+        if self.wall_start.is_none() {
+            self.wall_start = Some(clock());
+        }
+        true
+    }
+
+    /// A push failed with `e`: the sweep ends and every band is requested again.
+    #[inline(always)]
+    fn push_failed(&mut self, e: E) {
+        self.push_errors = self.push_errors.saturating_add(1);
+        self.last_push_error = Some(e);
+        self.next = None;
+        self.pending = ALL_BANDS;
+        // the retry runs beside the shadow loop: a persistent push fault never holds the
+        // acquisition
+        if self.page_sweep == PageSweep::Running {
+            self.page_sweep = PageSweep::None;
+        }
+    }
+
+    /// The sweep's last band is up: the times of the complete sweep. `spent` = the clock ticks of
+    /// this pass, which began at `start`.
+    #[inline(always)]
+    fn sweep_done(&mut self, spent: u32, start: u32, clock: &impl Fn() -> u32) {
+        if self.page_sweep == PageSweep::Running {
+            self.page_sweep = PageSweep::None;
+        }
+        self.last_us = (self.cycles + spent) / self.per_us;
+        self.last_passes = self.passes;
+        self.last_bands = self.done;
+        let wall = clock().wrapping_sub(self.wall_start.take().unwrap_or(start)) / self.per_us;
+        // only a sweep of all BANDS bands counts: a partial sweep (one band changed) is no redraw
+        // of the screen
+        if usize::from(self.done) == BANDS {
+            self.full_sweeps = self.full_sweeps.saturating_add(1);
+            self.last_wall_us = wall;
+        }
     }
 
     /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold).
