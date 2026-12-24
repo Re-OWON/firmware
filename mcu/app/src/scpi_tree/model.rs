@@ -4,7 +4,7 @@ use super::*;
 use fpgamap::decode_menu::{DecodeItem, DecodeOptions};
 use ui::menu::UserSettings;
 
-/// Instrument mode and the top-bar acquisition state: model types (scope_core::instrument), old paths kept.
+/// Instrument mode and the top-bar acquisition state: model types (fpgamap::instrument), old paths kept.
 pub use fpgamap::instrument::{Mode, Status};
 
 /// One change a handler emits, as a small tag; the payloads of the state ops (menu values, user Setup, generator) are
@@ -213,7 +213,6 @@ impl Default for Pending {
     }
 }
 
-/// The model the tree reads and changes (one copy of the fw state per program message).
 /// The SCPI state the fw keeps between messages (fw: UsbState::instrument): this message's ops, the DMM screen state
 /// and the record read-out. Handlers get it inside a `Remote` (one engine run).
 pub struct Instrument {
@@ -233,23 +232,8 @@ pub struct Instrument {
     /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` was asked since the last `*RST`: the fw copies it into the App
     /// (`App::set_pair_asked`), which then bins the generator tone for the pair values (`App::tone_uhz`).
     pub pair_asked: bool,
-    /// Set by a `:DECode:DATA? p` query whose list page is not the one the job holds: the fw moves the event list's
-    /// table to that page (`scpi_after`) while the query is suspended (`decode_wait`).
-    pub decode_page: Option<u8>,
-    /// Set with that suspension (scpi::Error::SUSPEND): the page the query waits for. The fw takes it, polls the job
-    /// once per pass and resumes the message when the page is held or its deadline passed (usb_io usb_resume_read).
-    pub decode_wait: Option<u8>,
-    /// Set by the fw just before it resumes a `:DECode:DATA?` suspension: the resumed run answers the page or -230
-    /// (deadline), never suspends again. The query takes it.
-    pub decode_resumed: bool,
-    /// Set by a `:DECode:DATA? p` query whose next row does not fit the transport's reply buffer (fw USBTMC
-    /// OUTPUT_SIZE / CDC TxQueue: 1024 B, a 64-row page up to 3.7 KB): the fw sends the partial reply (USBTMC: a
-    /// transfer without EOM) and resumes the message once it left or its deadline passed (usb_io usb_resume_read).
-    pub decode_drain: bool,
-    /// The page and its next entry of a `:DECode:DATA?` that suspended on a full reply buffer (`decode_drain`): the
-    /// resumed run continues there (-230 when the fw resumed it at the deadline: `decode_resumed`). Dropped with the
-    /// message (device clear).
-    pub decode_next: Option<(u8, u8)>,
+    /// The wait of a suspended `:DECode:DATA?` (fw pass/usb_io.rs `decode_start`, `usb_resume_read`).
+    pub decode_reply: DecodeReply,
 }
 
 /// The fw-only facts of one message (fw scpi_sync builds them before execute / resume): borrowed by
@@ -266,7 +250,7 @@ pub struct Facts<'a> {
     /// The top bar's acquisition state (fw main_screen, the shown setup).
     pub status: Status,
     /// Points the next CHn? returns, HEAD `DATALEN` (fw: from the shown acquisition and the last TAKE_LEN;
-    /// SCREEN_POINTS except a running roll record, `scope_core::start::screen_cut` / `Window::screen_skip`).
+    /// SCREEN_POINTS except a running roll record, `fpgamap::start::screen_cut` / `Window::screen_skip`).
     pub screen_len: usize,
     /// Running means of the trigger sources (AC trigger level reference).
     pub means: Means,
@@ -416,11 +400,7 @@ impl Instrument {
             serial,
             screen_request: None,
             pair_asked: false,
-            decode_page: None,
-            decode_wait: None,
-            decode_resumed: false,
-            decode_drain: false,
-            decode_next: None,
+            decode_reply: DecodeReply::Idle,
         }
     }
 
@@ -736,10 +716,7 @@ impl Common for Remote<'_> {
         self.dmm.drop_plan();
         self.dmm_ask = DmmAsk::default();
         self.screen_request = None;
-        self.decode_page = None;
-        self.decode_wait = None;
-        self.decode_next = None;
-        self.decode_drain = false;
+        self.decode_reply = DecodeReply::Idle;
         self.pair_asked = false;
     }
 }

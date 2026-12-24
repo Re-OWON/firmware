@@ -849,9 +849,9 @@ fn flushed_response_streams_past_the_output_buffer() {
 }
 
 /// The fw glue around the state machine, one main-loop pass in the fw's order (mcu/fw: pass/usb_io.rs
-/// `pass_usb_service` -> tmc.rs `TmcClass::service`, then `drain_start`; `pass_usb_resume` -> `usb_resume_read`, then
-/// `drain_start`). The engine = app scpi_tree/scope.rs `decode_data_q`: rows while `room` takes the next one, else the
-/// message suspends with `decode_drain` set. The bus: host OUT packets queue up (read only while `can_receive`, else
+/// `pass_usb_service` -> tmc.rs `TmcClass::service`, then `decode_start`; `pass_usb_resume` -> `usb_resume_read`, then
+/// `decode_start`). The engine = app scpi_tree/scope.rs `decode_data_q`: rows while `room` takes the next one, else the
+/// message suspends with `Need::Room`. The bus: host OUT packets queue up (read only while `can_receive`, else
 /// NAK), Bulk-IN takes one packet per `service` (`bulk_in.write` then `in_sent`).
 struct FwGlue {
     t: Tmc<512, 1024>,
@@ -862,7 +862,7 @@ struct FwGlue {
     written: usize,
     /// ScpiSession `busy` (a suspended message).
     busy: bool,
-    /// Instrument `decode_drain` / UsbState `decode_drain`.
+    /// Instrument `decode_reply`: suspended with `Need::Room` / waiting for it.
     drain_flag: bool,
     draining: bool,
     errors: Vec<i16>,
@@ -889,7 +889,7 @@ impl FwGlue {
         self.row.repeat(self.rows)
     }
 
-    /// `decode_data_q`: Some(true) = page done; None = suspended on a full buffer (decode_drain).
+    /// `decode_data_q`: Some(true) = page done; None = suspended on a full buffer (`Need::Room`).
     fn run(
         row: &[u8],
         rows: usize,
@@ -908,7 +908,7 @@ impl FwGlue {
         Some(true)
     }
 
-    fn drain_start(&mut self) {
+    fn decode_start(&mut self) {
         if core::mem::take(&mut self.drain_flag) {
             self.draining = true;
             self.t.flush();
@@ -949,7 +949,7 @@ impl FwGlue {
         if self.t.take_unterminated() {
             self.errors.push(-420);
         }
-        self.drain_start();
+        self.decode_start();
         // pass_usb_resume -> usb_resume_read (the drain bound READY_MAX_MS is not reached here)
         if self.busy && self.draining && self.t.drained() {
             self.draining = false;
@@ -957,7 +957,7 @@ impl FwGlue {
                 (&self.row, self.rows, &mut self.written, &mut self.drain_flag);
             let alive = self.t.resume(|_, sink| Self::run(row, rows, written, drain, sink));
             self.busy = alive && self.drain_flag;
-            self.drain_start();
+            self.decode_start();
         }
     }
 

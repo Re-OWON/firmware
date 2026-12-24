@@ -118,6 +118,7 @@ macro_rules! branch {
 
 #[cfg(test)]
 mod dec_tests;
+mod decode_reply;
 mod dmm;
 mod gen;
 mod model;
@@ -130,6 +131,7 @@ use self::gen::*;
 pub(crate) use self::numfmt::*;
 use self::scope::*;
 pub(crate) use self::screen::*;
+pub use decode_reply::{DecodeReply, Need};
 pub use model::*;
 
 /// The root of the tree, in the order of the SCPI reference of the original firmware.

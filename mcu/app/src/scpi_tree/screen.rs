@@ -4,15 +4,6 @@ use super::*;
 
 // ---- waveform data (:DATa:WAVe:SCReen*) ----
 
-/// Counts the bytes a formatter writes (the HEAD length prefix comes before the JSON).
-struct Count(usize);
-impl Write for Count {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.0 += s.len();
-        Ok(())
-    }
-}
-
 /// Sample rate as the HEAD reply prints it: '250KSa/s', '25MSa/s', '125MSa/s' (capital K; up to 2
 /// decimals), from milli-Sa/s so slow rates keep their fraction ('250mSa/s', '2.5Sa/s').
 pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
@@ -129,7 +120,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
 /// 4-byte little-endian length + the JSON (no '\n' after it).
 fn head_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    let mut n = Count(0);
+    let mut n = ByteCount(0); // the length prefix comes before the JSON
     head_json(i, &mut n)?;
     out.raw();
     out.bytes(&(n.0 as u32).to_le_bytes())?;
@@ -166,6 +157,7 @@ fn screen_query(
         ScreenRead::Unavailable => Err(Error::DATA_STALE),
         ScreenRead::Idle => {
             i.screen_request = Some(c);
+            i.decode_reply = DecodeReply::Idle; // the message waits for this record only
             Err(Error::SUSPEND)
         }
         ScreenRead::NoRecord => {

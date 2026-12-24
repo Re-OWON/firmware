@@ -6,7 +6,9 @@ use std::vec::Vec;
 
 use crate::command::{App, Command};
 use crate::command_tests::Engine;
-use crate::scpi_tree::{Facts, Instrument, Mode, Op, Remote, ScreenRead, SegFacts, TREE, change};
+use crate::scpi_tree::{
+    DecodeReply, Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts, TREE, change,
+};
 use fpgamap::acq::Depth;
 use fpgamap::start::Setup;
 use scpi::test_support::Sink;
@@ -34,6 +36,8 @@ struct Bench {
     suspensions: u32,
     /// The job the fake fw holds once the table moved for a suspended `:DECode:DATA?` (fw: the job re-decoded the page).
     fake_decode: Option<&'static fpgamap::decode_job::DecodeJob>,
+    /// The page a suspended `:DECode:DATA?` moved the event list's table to.
+    table_page: Option<u8>,
     /// Manual burst triggers folded (fw: gen_mode[3] toggles).
     trigs: u32,
     /// The segments the message selected (`Op::Segment`; fw: Command::SelectSegment).
@@ -56,6 +60,7 @@ impl Bench {
             fake_codes: |_| Vec::new(),
             suspensions: 0,
             fake_decode: None,
+            table_page: None,
             trigs: 0,
             segs: Vec::new(),
         }
@@ -916,8 +921,10 @@ impl Bench {
         self.exec(msg, &mut out);
         out.0
     }
-    /// One message the way the fw runs it: a suspension (CHn?) ends with `fake`, then the message resumes.
-    fn exec(&mut self, msg: &str, out: &mut Sink) {
+    /// One message the way the fw runs it: each suspension ends (the page decoded, the part of the reply left, a CHn?
+    /// record = `fake`), then the message resumes. Returns the parts that left; `out` keeps the rest.
+    fn exec(&mut self, msg: &str, out: &mut Sink) -> Vec<Vec<u8>> {
+        let mut parts = Vec::new();
         let mut r = self
             .engine
             .execute(
@@ -926,18 +933,33 @@ impl Bench {
                 &mut *out,
             )
             .unwrap();
-        for _ in 0..8 {
+        // a row of 32 B or more in a small buffer: at most one row per round, 64 rows per page
+        for _ in 0..200 {
             if r == Run::Complete {
                 self.fold();
-                return;
+                return parts;
             }
-            if self.i.decode_wait.take().is_some() {
-                // fw usb_resume_read: the table moved (scpi_after), the job re-decoded; the message resumes
-                self.suspensions += 1;
-                if let Some(j) = self.fake_decode.take() {
-                    self.facts.decode = j;
+            if let Some(need) = self.i.decode_reply.start(0) {
+                match need {
+                    // fw decode_start: the table moves; the job re-decodes
+                    Need::Page { page, list } => {
+                        self.suspensions += 1;
+                        self.table_page = list.then_some(page);
+                        if let Some(j) = self.fake_decode.take() {
+                            self.facts.decode = j;
+                        }
+                    }
+                    // the partial reply leaves (USBTMC transfer without EOM / CDC queue drained)
+                    Need::Room { .. } => {
+                        assert!(!out.0.is_empty() && out.0.len() <= out.1);
+                        parts.push(core::mem::take(&mut out.0));
+                    }
                 }
-                self.i.decode_resumed = true;
+                let held = match need {
+                    Need::Page { page, .. } => self.facts.decode.remote_page(Some(page)).is_some(),
+                    Need::Room { .. } => true,
+                };
+                assert!(self.i.decode_reply.poll(fpgamap::acq::READY_MAX_MS, held));
                 r = self
                     .engine
                     .resume(
@@ -2100,11 +2122,11 @@ fn decode_data_pages_the_held_list_as_export_rows() {
         page0.len() + 1
     );
     assert!(page0.starts_with("1,") && page0.contains("\r\n64,"), "{}", &page0[..60]);
-    assert_eq!(b.i.decode_page, None);
+    assert_eq!(b.table_page, None);
     // the fw's deadline passes before the job holds the page (no fake job): -230, the table did move
     b.run(":DEC:DATA? 1");
     assert_eq!(b.err(), "-230,\"Data corrupt or stale\"");
-    assert_eq!(b.i.decode_page.take(), Some(1));
+    assert_eq!(b.table_page.take(), Some(1));
     // page 1 answers on the first ask: the query suspends, the table moves, the job re-decodes, the message resumes
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
@@ -2114,7 +2136,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     let before = b.suspensions;
     let page1 = b.run(":DEC:DATA? 1");
     assert_eq!(b.suspensions, before + 1, "one suspension, one resume");
-    assert_eq!(b.i.decode_page.take(), Some(1));
+    assert_eq!(b.table_page.take(), Some(1));
     b.no_error();
     assert_eq!(page1.matches("\r\n").count(), 6);
     assert!(
@@ -2129,7 +2151,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     let page0 = b.run(":DEC:DATA? 0");
     assert_eq!(page0.matches("\r\n").count(), 64);
     assert!(page0.starts_with("1,") && page0.contains("\r\n64,"), "{}", &page0[..60]);
-    assert_eq!(b.i.decode_page, Some(0));
+    assert_eq!(b.table_page, Some(0));
     b.no_error();
 }
 
@@ -2137,48 +2159,38 @@ fn decode_data_pages_the_held_list_as_export_rows() {
 /// was suspended (fw usb_resume_read), joined, and how many left.
 fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
     let mut out = Sink::with_cap(cap);
-    let mut sent: Vec<u8> = Vec::new();
-    let mut chunks = 0;
-    let mut r =
-        b.engine.execute(&mut Remote::new(&mut b.i, &b.app, &b.facts), msg.as_bytes(), &mut out);
-    // a row of 32 B or more in a 1024 B buffer: at most one row per round, 64 rows per page
-    for _ in 0..200 {
-        match r {
-            Err(_) => panic!("{msg} in {cap} B: the reply overflowed the buffer (-400)"),
-            Ok(Run::Complete) => break,
-            Ok(Run::Suspended) => {}
-        }
-        let read = if b.i.decode_wait.take().is_some() {
-            // fw usb_resume_read: the job re-decoded the page the table moved to
-            b.facts.decode = b.fake_decode.take().expect("a page change re-decodes");
-            b.i.decode_resumed = true;
-            ScreenRead::Idle
-        } else {
-            // fw usb_resume_read: the partial reply left (USBTMC transfer without EOM / CDC queue drained)
-            assert!(
-                core::mem::take(&mut b.i.decode_drain),
-                "{msg}: a suspension waits for a page or the drain"
-            );
-            assert!(!out.0.is_empty() && out.0.len() <= cap);
-            sent.append(&mut out.0);
-            chunks += 1;
-            ScreenRead::Idle
-        };
-        r = b.engine.resume(
-            &mut Remote::resumed(&mut b.i, &b.app, &b.facts, read),
-            msg.as_bytes(),
-            &mut out,
-        );
+    let mut parts = b.exec(msg, &mut out);
+    let chunks = parts.len() as u32;
+    parts.push(out.0);
+    (String::from_utf8(parts.concat()).unwrap(), chunks)
+}
+
+/// A new message never meets the wait of a dropped one: a CHn? suspends for its record only, and a `:DECode:DATA?`
+/// asks for its page from the start.
+#[test]
+fn a_dropped_decode_wait_does_not_reach_the_next_message() {
+    let old = DecodeReply::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
+    let on = fpgamap::decode_menu::DecodeItem::OnOff.put(fpgamap::decode_menu::DEFAULT, 1);
+    let new = DecodeReply::Suspended(Need::Page { page: 1, list: false });
+    for (msg, screen, reply) in
+        [(":DATa:WAVe:SCReen:CH2?", Some(1), DecodeReply::Idle), (":DEC:DATA? 1", None, new)]
+    {
+        let mut b = Bench::new();
+        b.app.settings.set_decode(on);
+        b.facts.stopped = true;
+        b.facts.screen_available = true;
+        b.i.decode_reply = old;
+        let mut remote = Remote::new(&mut b.i, &b.app, &b.facts);
+        let run = b.engine.execute(&mut remote, msg.as_bytes(), &mut Sink::new());
+        assert_eq!(run, Ok(Run::Suspended), "{msg}");
+        assert_eq!((b.i.screen_request, b.i.decode_reply), (screen, reply), "{msg}");
     }
-    assert!(matches!(r, Ok(Run::Complete)), "{msg} in {cap} B: still suspended");
-    sent.append(&mut out.0);
-    (String::from_utf8(sent).unwrap(), chunks)
 }
 
 /// `:DECode:DATA?` of a 261-frame UART record at 50 ms/div 32K (GEN BITS0, bytes 55 A7 3C E1,
 /// 9600 8N1; 32768 samples at 50 kSa/s = 655 ms) through the fw's 1024 B reply buffer (fw tmc OUTPUT_SIZE, console
 /// TxQueue): a full 64-row page (~1.9 KB) answered -400 with an empty reply. Every page 0..4 now arrives whole in
-/// chunks of <= 1024 B (the partial reply leaves while the query is suspended, `decode_drain`), each page <= 4080 B.
+/// chunks of <= 1024 B (the partial reply leaves while the query is suspended, `Need::Room`), each page <= 4080 B.
 #[test]
 fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     use fpgamap::decode_job::{DecodeJob, Key};
@@ -2215,7 +2227,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     let mut rows_seen = 0;
     for page in 0..=4u8 {
         if page > 0 {
-            // the table moves to the page: the query suspends once (decode_wait), the job holds the page, it resumes
+            // the table moves to the page: the query suspends once (`Need::Page`), the job holds the page, it resumes
             let mut j = DecodeJob::new();
             decoded(&mut j, key, &rec);
             assert!(j.set_page(page));
@@ -2246,7 +2258,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
         }
     }
     assert_eq!(rows_seen, 261);
-    assert_eq!(b.i.decode_next, None);
+    assert_eq!(b.i.decode_reply, DecodeReply::Idle);
     // every buffer size from the longest row + 1 B (room for the final LF) to that + 64 B streams each page whole: the
     // joined chunks equal the reply of an unbounded buffer
     let held = |b: &mut Bench, page: u8| {
@@ -2467,17 +2479,11 @@ fn reset_restores_decode_options() {
     b.run(":DEC:TYPE UART;BAUD 19200;INP CH2");
     b.no_error();
     b.take_changes();
-    b.i.decode_page = Some(2);
-    b.i.decode_wait = Some(2);
-    b.i.decode_next = Some((2, 5));
-    b.i.decode_drain = true;
+    b.i.decode_reply = DecodeReply::Suspended(Need::Room { row: 5 });
     b.run("*RST");
     assert_eq!(b.app.settings.decode(), fpgamap::decode_menu::DEFAULT);
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
-    assert_eq!(
-        (b.i.decode_page, b.i.decode_wait, b.i.decode_next, b.i.decode_drain),
-        (None, None, None, false)
-    );
+    assert_eq!(b.i.decode_reply, DecodeReply::Idle);
     // already default: a *RST stages no decode op
     b.take_changes();
     b.run("*RST");

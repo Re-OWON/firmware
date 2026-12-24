@@ -2,6 +2,7 @@
 use crate::instrument;
 use crate::pass::scpi_link::{scpi_after, scpi_sync};
 use crate::pass::state::{AcqState, FileState, ScsiT, Store, Time, UiState, UsbState};
+use app::scpi_tree::{DecodeReply, Need, ScreenRead};
 use usb_device::prelude::UsbDeviceState;
 
 #[inline(never)]
@@ -24,9 +25,6 @@ pub(crate) fn pass_usb_service(
     files: &mut FileState,
     ms: u32,
 ) {
-    if !usb.scpi.busy() {
-        usb.instrument.decode_next = None; // a dropped message's streamed page (device clear) never continues
-    }
     usb.usbtmc.service(&mut usb.scpi, |scpi, message, out| {
         let facts = scpi_sync(
             &mut usb.instrument,
@@ -54,6 +52,7 @@ pub(crate) fn pass_usb_service(
         ms,
         fpga,
     );
+    decode_start(usb, ui, ms);
     // a CHn? query suspended its message; the changes before it are applied (above), so the record is
     // taken from the acquisition they started. READY is polled once per pass; then the owner resumes the message.
     if let Some(ch) = usb.instrument.screen_request.take() {
@@ -67,22 +66,27 @@ pub(crate) fn pass_usb_service(
             crate::readout::get(),
         );
     }
-    // only a new wait: the running one keeps its start time until the page is held or its deadline (`usb_resume_read`)
-    if let Some(page) = usb.instrument.decode_wait.take() {
-        usb.decode_wait = Some((page, ms));
-    }
-    drain_start(usb, ms);
 }
 
-/// A `:DECode:DATA?` suspended on a full reply buffer (`decode_drain`): the owner transport sends the partial reply
-/// (USBTMC: transfers without EOM; the CDC queue drains anyway), `usb_resume_read` resumes the query once it left.
-fn drain_start(usb: &mut UsbState, ms: u32) {
-    if !core::mem::take(&mut usb.instrument.decode_drain) {
-        return;
+/// After every run of a message: no suspended message (complete, device clear, USB reset) = no wait left, else it starts
+/// the wait of a `:DECode:DATA?` that suspended just now; `usb_resume_read` ends it. The event list's table
+/// moves to the page it asks (the job re-decodes); on a full reply buffer the partial reply leaves (USBTMC: transfers
+/// without EOM; the CDC queue drains anyway).
+fn decode_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) {
+    if !usb.scpi.busy() {
+        usb.instrument.decode_reply = DecodeReply::Idle;
     }
-    usb.decode_drain = Some(ms);
-    if usb.scpi.owner() == Some(scpi::Transport::Usbtmc) {
-        usb.usbtmc.flush();
+    match usb.instrument.decode_reply.start(ms) {
+        Some(Need::Page { page, list: true }) => {
+            let list_cursor = fpgamap::decode_table::Cursor {
+                sel: u16::from(page) * fpgamap::decode_list::MAX_ENTRIES as u16,
+            };
+            ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(list_cursor));
+        }
+        Some(Need::Room { .. }) if usb.scpi.owner() == Some(scpi::Transport::Usbtmc) => {
+            usb.usbtmc.flush();
+        }
+        _ => {}
     }
 }
 
@@ -103,8 +107,6 @@ pub(crate) fn pass_usb_resume(
         usb_resume_read(fpga, acq, ui, usb, files, ms);
     } else {
         usb.screen_wait.abort(fpga); // the message was dropped (device clear)
-        usb.decode_wait = None;
-        usb.decode_drain = None;
     }
     if !usb.cdc_tx.pending().is_empty() {
         if let Ok(n) = usb.serial.write(usb.cdc_tx.pending()) {
@@ -168,42 +170,28 @@ fn usb_resume_read(
     files: &mut FileState,
     ms: u32,
 ) {
-    let read = if let Some(since) = usb.decode_drain {
-        // the partial `:DECode:DATA?` reply leaves first (bounded like a CHn? record: READY_MAX_MS; then -230)
-        let drained = if usb.scpi.owner() == Some(scpi::Transport::Cdc) {
-            usb.cdc_tx.pending().is_empty()
-        } else {
-            usb.usbtmc.drained()
+    let read = if let DecodeReply::Waiting { need, .. } = usb.instrument.decode_reply {
+        let met = match need {
+            Need::Page { page, .. } => acq.decode.remote_page(Some(page)).is_some(),
+            Need::Room { .. } if usb.scpi.owner() == Some(scpi::Transport::Cdc) => {
+                usb.cdc_tx.pending().is_empty()
+            }
+            Need::Room { .. } => usb.usbtmc.drained(),
         };
-        if !drained && ms.wrapping_sub(since) < fpgamap::acq::READY_MAX_MS {
+        if !usb.instrument.decode_reply.poll(ms, met) {
             return;
         }
-        usb.decode_drain = None;
-        usb.instrument.decode_resumed = !drained;
-        Some(app::scpi_tree::ScreenRead::Idle)
-    } else if let Some((page, since)) = usb.decode_wait {
-        // a `:DECode:DATA? p` waits for the job to hold the page the table moved to (bounded like a CHn? record: READY_MAX_MS)
-        if acq.decode.remote_page(Some(page)).is_none()
-            && ms.wrapping_sub(since) < fpgamap::acq::READY_MAX_MS
-        {
-            return;
-        }
-        usb.decode_wait = None;
-        usb.instrument.decode_resumed = true;
-        Some(app::scpi_tree::ScreenRead::Idle) // a later CHn? of the message takes its own record
+        Some(ScreenRead::Idle) // a later CHn? of the message takes its own record
     } else {
         usb.screen_wait
             .poll(fpga, acq.app.acq_setup().as_ref(), acq.acquire.engine.record(), ms)
-            .map(|codes| {
-                codes
-                    .map_or(app::scpi_tree::ScreenRead::NoRecord, app::scpi_tree::ScreenRead::Ready)
-            })
+            .map(|codes| codes.map_or(ScreenRead::NoRecord, ScreenRead::Ready))
     };
     if let Some(read) = read {
         let mut prepare = |i: &mut instrument::Instrument| {
             let mut facts =
                 scpi_sync(i, ui, &acq.app, &acq.acquire, &acq.shadow, &*acq.decode, fpga);
-            if let app::scpi_tree::ScreenRead::Ready(codes) = read {
+            if let ScreenRead::Ready(codes) = read {
                 facts.screen_len = codes.len(); // HEAD DATALEN = the popped points (the sync read it before the pop took the record)
             }
             facts
@@ -236,6 +224,7 @@ fn usb_resume_read(
             ms,
             fpga,
         );
+        decode_start(usb, ui, ms);
         if let Some(ch) = usb.instrument.screen_request.take() {
             usb.screen_wait.start(
                 fpga,
@@ -246,7 +235,5 @@ fn usb_resume_read(
                 crate::readout::get(),
             ); // the next CHn? of the same message
         }
-        usb.decode_wait = usb.instrument.decode_wait.take().map(|p| (p, ms)); // a later `:DECode:DATA?` of the message
-        drain_start(usb, ms); // the next part of a streamed page
     }
 }
