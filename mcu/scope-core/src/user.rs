@@ -801,7 +801,7 @@ mod tests {
         }
     }
 
-    /// SERIAL-TRIG-OFF: the trigger page shows UART for a decode-only protocol (Decode off, last
+    /// The trigger page shows UART for a decode-only protocol (Decode off, last
     /// protocol 1-Wire / NEC / Modbus) and the trigger runs as UART: its Data byte (Data On) is
     /// matched as it is for UART, not dropped.
     #[test]

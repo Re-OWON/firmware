@@ -468,8 +468,8 @@ fn a_list_query_after_the_decode_list_key_never_answers_the_list_before_it() {
     assert_eq!(wrong, [""; 0]);
 }
 
-/// DEC-COUNT-64: with the event list off only the shown window is decoded, so `:DECode:COUNt?`
-/// counts that window's entries cut at 64 (docs/16), not the 70 of the record.
+/// With the event list off only the shown window is decoded, so `:DECode:COUNt?` counts that
+/// window's entries cut at 64, not the 70 of the record.
 #[test]
 fn a_count_with_the_list_off_is_of_the_window_cut_at_64() {
     let mut b = bench();
