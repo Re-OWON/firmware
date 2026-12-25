@@ -14,7 +14,8 @@
 #     pattern below HOT_END (toolchain/flash/flashmap.py), no hot-list symbol (pass_*, Shadow::poll, Sweep::step, usb, draw_screen, main, SIN_Q) above it
 #     (also every OBJECT symbol matched by a `.rodata.*` glob of that block lies at or above it; per-glob counts are
 #     printed, a glob matching no symbol is a NOTE line; a `.text.*` glob matching no symbol is a FAIL;
-#     the must-be-cold tables (FLAT_HZ, POW2_Q16): each in the ELF and at or above HOT_END)
+#     the must-be-cold tables (FLAT_HZ, POW2_Q16, GRAMMAR, every console `lit!` static LIT):
+#     each in the ELF and at or above HOT_END)
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MCU=$ROOT/mcu
@@ -122,7 +123,7 @@ else
     { a = hex($1); for (i = 1; i <= n; i++) if ($2 ~ re[i]) { c[i]++; if (a < Z) print "cold rodata symbol below " H ": " $1 " " substr($2, 1, 110) " (" re[i] ")"; break } }
     END { for (i = 1; i <= n; i++) print (c[i] ? "info" : "note") " .rodata glob " re[i] ": " c[i] + 0 " symbols" > "/dev/stderr" }' $T/cold_ro.re $T/objs >> $V 2> $T/ro.info
   # tables that stay cold whatever the globs say (a rename would move one with only a NOTE)
-  awk -v Z=$HOT_END -v H=$HOT_HEX -v TABLES='FLAT_HZ POW2_Q16' "$HEX"'
+  awk -v Z=$HOT_END -v H=$HOT_HEX -v TABLES='FLAT_HZ POW2_Q16 LIT GRAMMAR' "$HEX"'
     BEGIN { n = split(TABLES, t, " ") }
     { for (i = 1; i <= n; i++) if ($2 ~ (length(t[i]) t[i] "$")) {
         c[i]++; if (hex($1) < Z) print "must-be-cold table below " H ": " $1 " " $2 } }
