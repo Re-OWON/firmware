@@ -121,8 +121,8 @@ pub fn want(
     }
     // RUN has a key too (live: the take runs' paced decode reads, no take of its own)
     let live = !held(setup);
-    let rate = (a.derive().rate_milli_sps() / 1000).min(u64::from(u32::MAX)) as u32;
-    Ok(Key::new(rec.gen, options, setup::display_window(setup, rec), rate).with_live(live))
+    let key = Key::new(rec.gen, options, setup::display_window(setup, rec), 0);
+    Ok(key.with_rate_milli_sps(a.derive().rate_milli_sps()).with_live(live))
 }
 
 /// The decoder state of one decode, by protocol (one at a time; the list is the job's).
@@ -156,7 +156,8 @@ impl Decoder {
             Protocol::Uart => {
                 Decoder::Uart(Uart::new(decode::menu::config(o, sample_rate), th[0])?)
             }
-            Protocol::I2c => Decoder::I2c(I2c::new(o, sample_rate, th)?),
+            // I2C reads no rate (the record's SCL is the clock): a rate under 1 S/s still decodes
+            Protocol::I2c => Decoder::I2c(I2c::new(o, sample_rate.max(1), th)?),
             Protocol::Spi => Decoder::Spi(Spi::new(o, th)),
             Protocol::Can => Decoder::Can(Can::new(o, sample_rate, th[0])?),
             Protocol::Lin => Decoder::Lin(Lin::new(o, sample_rate, th[0])?),
@@ -185,8 +186,10 @@ impl Decoder {
 
     /// The read is over: a decoder that holds bytes back lists them.
     fn finish(&mut self, list: &mut EntryList) {
-        if let Decoder::Modbus(d) = self {
-            d.finish(list);
+        match self {
+            Decoder::Modbus(d) => d.finish(list),
+            Decoder::I2c(d) => d.finish(list),
+            _ => {}
         }
     }
 
@@ -471,7 +474,7 @@ impl DecodeJob {
         // taken, not copied: a read that is aborted leaves no thresholds for the next one
         let th = self.thresholds.take();
         (self.range, self.at) = ([Range::new(); 2], 0);
-        match th.map(|th| Decoder::new(k.options.get(), k.sample_rate, th)) {
+        match th.map(|th| Decoder::new(k.options.get(), k.sample_rate(), th)) {
             Some(Ok(d)) => {
                 (self.dec, self.state) = (d, State::Decoding);
                 if k.starts_inside(skip) {
@@ -559,13 +562,25 @@ impl DecodeJob {
     /// The held list for a remote reader (`:DECode:DATA?` / `:DECode:COUNt?`): `page` = the page
     /// asked (None = any, for the count). An event list key gives the job's done page when it is
     /// that page; a window key (the bus row's decode, <= MAX_ENTRIES entries) gives them as page 0
-    /// and no entries as any later page. None = not done, a live (RUN) key, no key, or another list
-    /// page (the fw then moves the table's page: `set_page` follows the next pass).
+    /// and no entries as any later page. A job finished without a list (flat record, refused
+    /// config) gives an empty page with total 0 for either key. None = not done, a live (RUN) key,
+    /// no key, or another list page (the fw then moves the table's page: `set_page` follows the
+    /// next pass).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // cold: one SCPI query, never per pass
     pub fn remote_page(&self, page: Option<u8>) -> Option<Page<'_>> {
         let k = self.key.filter(|k| !k.live)?;
         let first = u16::from(page.unwrap_or(0)) * MAX_ENTRIES as u16;
+        if matches!(self.state, State::Done(Outcome::Flat | Outcome::Refused(_))) {
+            // finished for good without a list (a flat record, a refused config): nothing to read
+            return Some(Page {
+                first,
+                entries: &[],
+                total: 0,
+                rate_milli_sps: k.rate_milli_sps(),
+                offset: k.origin(),
+            });
+        }
         if k.list().is_some() {
             return self.page().filter(|p| page.is_none() || p.first == first);
         }
@@ -577,7 +592,7 @@ impl DecodeJob {
             first,
             entries,
             total: self.list.entries().len() as u16,
-            rate_milli_sps: u64::from(k.sample_rate) * 1000,
+            rate_milli_sps: k.rate_milli_sps(),
             offset: k.origin(),
         })
     }
@@ -994,6 +1009,101 @@ mod tests {
         );
     }
 
+    /// the held key's rate is the acquisition's exact rate for every time
+    /// base and depth (2.5 and 12.5 S/s are not whole times 1000 / 1000, 0.5 S/s is not 0).
+    #[test]
+    fn held_key_rate_is_the_exact_acquisition_rate() {
+        let rec = RecordView::STOPPED;
+        for tb in 0..crate::acq::TIMEBASES as u8 {
+            for depth in Depth::ALL {
+                let mut sm = stalled_setup(false);
+                (sm.tb, sm.depth) = (tb, depth);
+                let k = want(on(), false, Some(&sm), &rec, |_| true).expect("held key");
+                let exact = sm.acq().derive().rate_milli_sps();
+                assert_eq!(k.rate_milli_sps(), exact, "tb {tb} {depth:?}");
+            }
+        }
+    }
+
+    /// A held decode of `rec` pairs under `k`: the runs taken.
+    fn run_pairs(j: &mut DecodeJob, k: Key, rec: &[[u16; 2]]) -> usize {
+        let mut runs = 0;
+        while let Some(t) = j.run_take(Some(k), 0) {
+            j.run_begin(0, t, 0);
+            for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
+                j.feed_pairs(p);
+            }
+            j.run_end(0, 0);
+            runs += 1;
+            assert!(runs < 100);
+        }
+        runs
+    }
+
+    /// I2C needs no rate: at 0.5 S/s (rate 0 in whole S/s) it decodes.
+    #[test]
+    fn i2c_decodes_below_one_sample_per_second() {
+        let lvl = |b: bool| u16::from(if b { 50i8 } else { -50 } as u8);
+        let mut bus: Vec<[bool; 2]> = vec![[true, true]; 20];
+        // START, then the address byte 0xA0 + ACK, STOP
+        bus.extend([[true, false]; 10]);
+        bus.extend([[false, false]; 10]);
+        for bit in (0..8).map(|i| 0xA0u8 >> (7 - i) & 1 == 1).chain([false]) {
+            bus.extend([[false, bit]; 10]);
+            bus.extend([[true, bit]; 10]);
+        }
+        bus.extend([[false, false]; 10]);
+        bus.extend([[true, false]; 10]);
+        bus.extend([[true, true]; 40]);
+        let rec: Vec<[u16; 2]> = bus.iter().map(|&[a, b]| [lvl(a), lvl(b)]).collect();
+        let o = decode::menu::with_protocol(on(), Protocol::I2c);
+        let win = Window::new(Mode::Pass, 0, rec.len() as u16);
+        let k = Key::new(1, o, win, 0);
+        let mut j = DecodeJob::new();
+        run_pairs(&mut j, k, &rec);
+        assert_eq!(j.phase(), Phase::Done);
+        assert!(j.entries().0.iter().any(|e| e.kind == crate::decode::list::Kind::Address));
+    }
+
+    /// a job finished for good without a list answers the remote reader
+    /// with an empty page of total 0, the table on (event list key) and off (window key).
+    #[test]
+    fn remote_page_of_a_finished_job_without_a_list_is_empty() {
+        let flat = vec![50i8 as u16; 65_536];
+        let uart = DecodeItem::Decode.put(DEFAULT, 1);
+        let win = Window::new(Mode::Pass, 0, 200);
+        for table in [false, true] {
+            for (name, rate) in [("flat", RATE), ("refused", 0)] {
+                let mut k = Key::new(1, uart, win, rate);
+                if table {
+                    k = k.listing(Depth::K32);
+                }
+                let mut j = DecodeJob::new();
+                assert!(j.remote_page(None).is_none(), "no key");
+                run(&mut j, Some(k), &flat);
+                assert_eq!(j.phase(), Phase::Done, "{name} table {table}");
+                for page in [None, Some(0)] {
+                    let p =
+                        j.remote_page(page).unwrap_or_else(|| panic!("{name} {table} {page:?}"));
+                    assert_eq!((p.total, p.entries.len(), p.first), (0, 0, 0), "{name} {table}");
+                }
+            }
+        }
+        // not done / live: still None
+        let mut j = DecodeJob::new();
+        let k = Key::new(1, uart, win, RATE);
+        assert!(j.run_take(Some(k), 0).is_some());
+        assert!(j.remote_page(None).is_none(), "reading");
+        let mut j = DecodeJob::new();
+        let live = k.with_live(true);
+        if let Some(t) = j.run_take(Some(live), 0) {
+            j.run_begin(0, t, 0);
+            j.feed(&flat[..t.len as usize]);
+            j.run_end(0, 0);
+        }
+        assert!(j.remote_page(None).is_none(), "live key");
+    }
+
     /// RAM: one list + one decoder enum; the sizes (host = target layout: no pointers).
     #[test]
     fn ram_size() {
@@ -1108,7 +1218,9 @@ mod tests {
                 a
             },
         ];
-        let Ok(mut d) = Decoder::new(k.options.get(), k.sample_rate, th) else { return Vec::new() };
+        let Ok(mut d) = Decoder::new(k.options.get(), k.sample_rate(), th) else {
+            return Vec::new();
+        };
         let mut list = EntryList::new();
         list.set_floor(k.preroll());
         match &one {

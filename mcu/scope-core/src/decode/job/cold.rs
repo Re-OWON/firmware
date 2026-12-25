@@ -57,7 +57,7 @@ impl DecodeJob {
             first: self.list.first_number(),
             entries: self.list.entries(),
             total: self.list.seen(),
-            rate_milli_sps: u64::from(k.sample_rate) * 1000,
+            rate_milli_sps: k.rate_milli_sps(),
             offset: k.origin(),
         })
     }

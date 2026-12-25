@@ -45,8 +45,10 @@ pub struct Key {
     /// Decode options without the Format field (Format changes only the text drawn).
     pub options: PackedOptions,
     pub reads: Reads,
-    /// Record sample rate, samples/s.
-    pub sample_rate: u32,
+    /// Record sample rate in quarter samples/s, exact: every acquisition rate is a multiple of
+    /// 0.25 S/s (`AcqDerived::rate_milli_sps`, 0.25 S/s up to 250 MS/s = 1e9 quarters; test
+    /// `held_key_rate_is_the_exact_acquisition_rate`); a u64 in milli-S/s would grow the job.
+    pub rate_quarter_sps: u32,
     /// The record runs (RUN): each decode read is a run's, at most take::LIVE_DECODE_MAX samples,
     /// and the thresholds carry over to the next record of the same key-without-gen
     /// (`same_but_gen`).
@@ -54,14 +56,31 @@ pub struct Key {
 }
 
 impl Key {
+    /// A key at `sample_rate` samples/s (whole; `with_rate_milli_sps` for the exact rate).
     pub fn new(gen: u32, options: DecodeOptions, win: Window, sample_rate: u32) -> Key {
         Key {
             gen,
             options: PackedOptions::new(DecodeItem::Format.put(options, 0)),
             reads: Reads::Window(win),
-            sample_rate,
+            rate_quarter_sps: sample_rate.saturating_mul(4),
             live: false,
         }
+    }
+
+    /// The key at the exact record rate, milli-samples/s.
+    pub fn with_rate_milli_sps(self, rate_milli_sps: u64) -> Key {
+        debug_assert!(rate_milli_sps % 250 == 0, "a multiple of 0.25 S/s");
+        Key { rate_quarter_sps: (rate_milli_sps / 250).min(u64::from(u32::MAX)) as u32, ..self }
+    }
+
+    /// The record rate, milli-samples/s, exact.
+    pub fn rate_milli_sps(&self) -> u64 {
+        u64::from(self.rate_quarter_sps) * 250
+    }
+
+    /// The rate in whole samples/s, as the decoders take it (a rate under 1 S/s gives 0).
+    pub fn sample_rate(&self) -> u32 {
+        self.rate_quarter_sps / 4
     }
 
     /// The event list's key of this held key: the whole record of `depth` samples, the window left

@@ -47,11 +47,20 @@ pub struct I2c {
     in_xfer: bool,
     /// The next byte is the first after a START (the address).
     first: bool,
-    /// Bits of the current byte taken so far (0..=8; 8 = the ACK bit is next).
+    /// Bits of the current byte taken so far (0..=8; 8 = the ACK bit is next; `ACK_HIGH` = the
+    /// ACK bit's SCL is high and the byte waits for SCL to fall, `ack_at` / `ack_sda`).
     nbit: u8,
+    /// Sample of the ACK bit's SCL rising edge while `nbit` = `ACK_HIGH`.
+    ack_at: u32,
+    /// SDA at that edge (high = NAK).
+    ack_sda: bool,
     /// The bits so far, the last one in bit 0: the byte once nbit = 8.
     shift: u8,
 }
+
+/// `I2c::nbit` while the ACK bit's clock is high: a STOP or START now is not the ACK of this byte
+/// but a condition after its 8th bit (a master cut after 8 clocks).
+const ACK_HIGH: u8 = 9;
 
 // RAM bound, checked for the build target too (fw build): decode::job::DECODER_MAX.
 const _: () = assert!(core::mem::size_of::<I2c>() <= crate::decode::job::DECODER_MAX);
@@ -71,6 +80,8 @@ impl I2c {
             in_xfer: false,
             first: false,
             nbit: 0,
+            ack_at: 0,
+            ack_sda: false,
             shift: 0,
         })
     }
@@ -86,15 +97,35 @@ impl I2c {
     pub fn feed_pairs(&mut self, list: &mut EntryList, pairs: &[[u16; 2]]) {
         for p in pairs {
             let (old, (scl, sda)) = self.lanes.step(*p);
+            if !scl && self.nbit == ACK_HIGH {
+                self.list_acked_byte(list);
+            }
             if let Some((was_scl, was_sda)) = old {
                 if scl && was_scl && sda != was_sda {
                     self.condition(list, !sda);
                 } else if scl && !was_scl {
-                    self.clock_rise(list, sda);
+                    self.clock_rise(sda);
                 }
             }
             self.idx += 1;
         }
+    }
+
+    /// The read is over: a byte whose ACK clock is still high lists as it is (no condition came).
+    pub fn finish(&mut self, list: &mut EntryList) {
+        if self.nbit == ACK_HIGH {
+            self.list_acked_byte(list);
+        }
+    }
+
+    /// The ACK bit's clock ended without a condition: list the byte with its ACK (SDA low) or NAK.
+    fn list_acked_byte(&mut self, list: &mut EntryList) {
+        let kind = if self.first { Kind::Address } else { Kind::Data };
+        let fault = if self.ack_sda { Fault::Nak } else { Fault::None };
+        list.push(Entry::new(kind, self.byte_start, self.ack_at, u32::from(self.shift), fault));
+        self.first = false;
+        self.nbit = 0;
+        self.shift = 0;
     }
 
     /// SDA changed while SCL stayed high: `start` = falling (START), else STOP.
@@ -102,13 +133,10 @@ impl I2c {
         let i = self.idx;
         if self.in_xfer && self.nbit > 1 {
             let kind = if self.first { Kind::Address } else { Kind::Data };
-            list.push(Entry::new(
-                kind,
-                self.byte_start,
-                i,
-                u32::from(self.shift >> 1),
-                Fault::Misplaced,
-            ));
+            // after 8 clocks the 9th rise was the condition's own clock (`ACK_HIGH`): all 8 bits
+            // are data; before, the last rising edge is the condition's clock and no data bit
+            let value = if self.nbit == ACK_HIGH { self.shift } else { self.shift >> 1 };
+            list.push(Entry::new(kind, self.byte_start, i, u32::from(value), Fault::Misplaced));
         }
         self.nbit = 0;
         self.shift = 0;
@@ -123,7 +151,7 @@ impl I2c {
     }
 
     /// SCL rose at this sample with SDA = `sda`: the next bit of the byte.
-    fn clock_rise(&mut self, list: &mut EntryList, sda: bool) {
+    fn clock_rise(&mut self, sda: bool) {
         if !self.in_xfer {
             return;
         }
@@ -134,12 +162,8 @@ impl I2c {
             self.shift = (self.shift << 1) | u8::from(sda);
             self.nbit += 1;
         } else {
-            let kind = if self.first { Kind::Address } else { Kind::Data };
-            let fault = if sda { Fault::Nak } else { Fault::None };
-            list.push(Entry::new(kind, self.byte_start, self.idx, u32::from(self.shift), fault));
-            self.first = false;
-            self.nbit = 0;
-            self.shift = 0;
+            // the byte is listed once SCL falls, or the condition shows this rise was no ACK
+            (self.nbit, self.ack_at, self.ack_sda) = (ACK_HIGH, self.idx, sda);
         }
     }
 }
@@ -232,6 +256,7 @@ mod tests {
         for c in pairs.chunks(chunk) {
             d.feed_pairs(&mut l, c);
         }
+        d.finish(&mut l);
         (l.entries().to_vec(), l.is_full())
     }
 
@@ -364,6 +389,58 @@ mod tests {
         assert_eq!(s[2], (Kind::Data, 0b10, Fault::Misplaced));
         assert_eq!(s[3].0, Kind::Stop);
         assert_eq!(s.len(), 4);
+    }
+
+    /// 8 data clocks and no 9th: the SCL rise of the STOP / repeated START is the condition's own
+    /// clock, not the ACK bit.
+    fn byte_cut_after_eight_clocks() -> Bus {
+        let mut b = Bus::new(3);
+        b.start();
+        b.byte(0x50 << 1, false);
+        for k in (0..8).rev() {
+            b.bit(0xA5u8 >> k & 1 == 1);
+        }
+        b
+    }
+
+    #[test]
+    fn stop_after_eight_clocks_is_misplaced() {
+        let mut b = byte_cut_after_eight_clocks();
+        b.stop();
+        let s = summary(&decode(&b));
+        assert_eq!(s[2], (Kind::Data, 0xA5, Fault::Misplaced));
+        assert_eq!(s[3].0, Kind::Stop);
+        assert_eq!(s.len(), 4);
+    }
+
+    #[test]
+    fn repeated_start_after_eight_clocks_is_misplaced() {
+        let mut b = byte_cut_after_eight_clocks();
+        b.cut_start(0, 0);
+        b.byte(0x12, false);
+        b.stop();
+        let s = summary(&decode(&b));
+        assert_eq!(s[2], (Kind::Data, 0xA5, Fault::Misplaced));
+        assert_eq!(s[3].0, Kind::Start);
+        assert_eq!(s[4], (Kind::Address, 0x12, Fault::None));
+        assert_eq!(s.len(), 6);
+    }
+
+    /// The record ends while the ACK bit's clock is high: the byte is listed at the read's end.
+    #[test]
+    fn record_end_inside_the_ack_clock_lists_the_byte() {
+        let mut b = Bus::new(3);
+        b.start();
+        for k in (0..8).rev() {
+            b.bit(0xA0u8 >> k & 1 == 1);
+        }
+        b.sda = false;
+        b.hold(3);
+        b.scl = true;
+        b.hold(3);
+        let (e, _) = decode_chunked(&b.pairs, 7);
+        assert_eq!(summary(&e)[1], (Kind::Address, 0xA0, Fault::None));
+        assert_eq!(e.len(), 2);
     }
 
     #[test]
