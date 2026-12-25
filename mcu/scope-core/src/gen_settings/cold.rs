@@ -263,6 +263,11 @@ impl GenSettings {
         follow.modulation = self.modulation; // the amplitude limit is that of the mode now
         (follow.hi_mv, follow.lo_mv) = (point.hi_mv, point.lo_mv);
         follow.reclamp_levels();
+        if self.kind == Kind::Dc {
+            follow.collapse_to_dc_levels(); // the shape's own levels, not an edit of the user
+        } else if point.dc_ampl != 0 {
+            follow.set(Field::Ampl, i64::from(point.dc_ampl)); // leaving DC gives it back
+        }
         self.keep_levels(kept, follow);
     }
 

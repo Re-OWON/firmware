@@ -48,24 +48,35 @@ pub(crate) fn gen_result(
     Some(error)
 }
 
-/// The carrier frequency and the sweep stop / FM deviation (`f2_hz`) of the settings before a Type
-/// change, and the settings' own after it: a failed file selection puts the first back (the
-/// shape's limit cut them) unless the user changed one since.
+/// The carrier frequency and the sweep stop / FM deviation (`f2`: the field of the mode the change
+/// ends in) of the settings before a Type change, and what the Type change alone leaves of them
+/// (the same mode): a failed file selection puts the first back (the shape's limit cut them) unless
+/// the user changed one since. A value that differs from the second already when the change is made
+/// was set by it, in the same SCPI message (one `Command::Gen`): that one stays.
 #[derive(Clone, Copy)]
 pub(crate) struct TypeCut {
     before: (u64, u32),
     after: (u64, u32, ModMode),
 }
 
-/// The deviation in FM, else the sweep stop.
-fn f2_hz(m: &scope_core::gen_mod::GenMod) -> u32 {
-    if m.mode() == ModMode::Fm { m.dev_hz() } else { m.stop_hz() }
+/// The deviation in FM, else the sweep stop, of `m` (the value it holds, cut or not).
+fn f2_hz(m: &scope_core::gen_mod::GenMod, mode: ModMode) -> u32 {
+    if mode == ModMode::Fm { m.dev_hz() } else { m.stop_hz() }
 }
 
 impl TypeCut {
+    /// `now`: the settings after the change (its Type and mode); `before`: those before it.
     pub(crate) fn new(before: &GenSettings, now: &GenSettings) -> Self {
-        let (b, n) = (before.modulation(), now.modulation());
-        Self { before: (before.f_uhz(), f2_hz(b)), after: (now.f_uhz(), f2_hz(n), n.mode()) }
+        // the Type change alone: the shape's limit on the carrier, then the mode's start cut
+        let mut only = *before;
+        only.set_type_pair(now.type_pair());
+        only.set_mod_mode(now.modulation().mode());
+        let (b, n) = (before.modulation(), only.modulation());
+        let mode = n.mode();
+        Self {
+            before: (before.f_uhz(), f2_hz(b, mode)),
+            after: (only.f_uhz(), f2_hz(n, mode), mode),
+        }
     }
 
     /// Which of the frequency and the f2 (with its mode) `s` still holds as the Type change left
@@ -73,12 +84,13 @@ impl TypeCut {
     fn kept(&self, s: &GenSettings) -> (bool, bool) {
         let m = s.modulation();
         let (f, f2, mode) = self.after;
-        (s.f_uhz() == f, f2_hz(m) == f2 && m.mode() == mode)
+        (s.f_uhz() == f, f2_hz(m, mode) == f2 && m.mode() == mode)
     }
 
-    /// The frequency and / or the f2 of `before` into `s` (clamped to its shape), as `kept` says.
+    /// The frequency and / or the f2 of `before` into `s` (clamped to its shape), as `kept` says;
+    /// a value that was not cut stays as it is (an exact period).
     fn give_back(&self, s: &mut GenSettings, (freq, f2): (bool, bool)) {
-        if freq {
+        if freq && s.f_uhz() != self.before.0 {
             s.set(Field::Freq, self.before.0 as i64);
         }
         let field = match s.modulation().mode() {

@@ -1806,10 +1806,19 @@ fn gen_sine_with(
 
 /// Select ARB1 (a file Type) from SCPI: `Command::Gen` with the file Type.
 fn gen_select_file(u: &mut Unit) {
+    gen_select_file_with(u, |_| {});
+}
+
+/// `gen_select_file` with more sets in the same message (one SCPI message = one `Command::Gen`).
+fn gen_select_file_with(
+    u: &mut Unit,
+    more: impl FnOnce(&mut scope_core::gen_settings::GenSettings),
+) {
     use scope_core::gen_settings::{Field, Kind};
     let mut next = *u.app.gen_settings();
     next.set_kind(Kind::Arb);
     next.set(Field::Type, 16);
+    more(&mut next);
     assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine).err(), None);
     assert_eq!(u.app.gen_settings().file_slot(), Some(1));
 }
@@ -1916,6 +1925,76 @@ fn gen_file_revert_keeps_what_the_user_set_since() {
     revert(&mut u);
     let s = u.app.gen_settings();
     assert_eq!((s.modulation().mode(), s.modulation().dev_hz()), (ModMode::Am, 1));
+}
+
+/// What a message sets together with the file Type stays after the failure (`:FUNCtion
+/// FILE1;:FUNCtion:FREQuency 2000`): the frequency of the user, not the one before.
+#[test]
+fn gen_file_revert_keeps_what_the_same_message_set() {
+    use scope_core::gen_settings::Field;
+    let mut u = Unit::boot();
+    gen_select_file_with(&mut u, |g| {
+        g.set(Field::Freq, 2_000_000_000);
+    });
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+    assert_eq!(u.app.gen_settings().f_uhz(), 2_000_000_000, "2000 Hz, not the 1000 Hz before");
+    // above the file limit (5 MHz): the message left the limit, that stays
+    let mut u = Unit::boot();
+    gen_select_file_with(&mut u, |g| {
+        g.set(Field::Freq, 20_000_000_000_000);
+    });
+    assert_eq!(u.app.gen_settings().f_uhz(), 5_000_000_000_000);
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+    assert_eq!(u.app.gen_settings().f_uhz(), 5_000_000_000_000);
+}
+
+/// Each field gets only its own value back: the Stop never lands in the Deviation (FM selected
+/// with the file) nor the Deviation in the Stop (Sweep); one set in the message stays.
+#[test]
+fn gen_file_revert_gives_each_f2_field_its_own_value() {
+    use scope_core::gen_mod::{ModField, ModMode};
+    let two_mhz = |g: &mut scope_core::gen_settings::GenSettings| {
+        g.set_mod_mode(ModMode::Sweep);
+        g.set_mod(ModField::Stop, 1_000_000);
+        g.set_mod(ModField::Dev, 5000);
+        g.set_mod_mode(ModMode::Off);
+    };
+    for (mode, field) in [(ModMode::Fm, ModField::Stop), (ModMode::Sweep, ModField::Dev)] {
+        let mut u = Unit::boot();
+        gen_sine_with(&mut u, 2_000_000, false, two_mhz);
+        let m = *u.app.gen_settings().modulation();
+        assert_eq!((m.stop_hz(), m.dev_hz()), (1_000_000, 5000));
+        gen_select_file_with(&mut u, |g| g.set_mod_mode(mode));
+        assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+        let s = u.app.gen_settings();
+        let m = s.modulation();
+        assert_eq!((m.mode(), m.stop_hz(), m.dev_hz()), (mode, 1_000_000, 5000), "{field:?}");
+        assert_eq!(s.f_uhz(), 2_000_000_000_000);
+    }
+    // a Deviation set in the same message stays
+    let mut u = Unit::boot();
+    gen_sine_with(&mut u, 2_000_000, false, two_mhz);
+    gen_select_file_with(&mut u, |g| {
+        g.set_mod_mode(ModMode::Fm);
+        g.set_mod(ModField::Dev, 7000);
+    });
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+    let m = *u.app.gen_settings().modulation();
+    assert_eq!((m.stop_hz(), m.dev_hz()), (1_000_000, 7000));
+}
+
+/// A selection that cut nothing gives nothing back: an exact period stays exact.
+#[test]
+fn gen_file_revert_keeps_an_exact_period() {
+    use scope_core::gen_settings::Field;
+    let mut u = Unit::boot();
+    let mut next = *u.app.gen_settings();
+    next.set(Field::Period, 3_000_000_000);
+    assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine).err(), None);
+    assert_eq!(u.app.gen_settings().period_ns(), 3_000_000_000);
+    gen_select_file(&mut u);
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+    assert_eq!(u.app.gen_settings().period_ns(), 3_000_000_000, "3 s, not 3.000003 s");
 }
 
 /// The failed entry onto the Arb kind (F1 from a shape whose Type value still holds a file slot) leaves that shape with
