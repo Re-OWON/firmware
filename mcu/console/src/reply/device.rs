@@ -651,6 +651,7 @@ mod tests {
         let mut w = GenMod::new();
         w.set_depth(u32::MAX);
         w.set_count(u32::MAX, u64::MAX);
+        w.set_stop_hz(u32::MAX);
         w.set_dev_hz(u32::MAX);
         w.set_rate_dhz(u32::MAX);
         w.set_sweep_time_ms(u32::MAX);
