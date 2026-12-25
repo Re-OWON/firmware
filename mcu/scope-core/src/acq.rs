@@ -413,7 +413,7 @@ impl Acq {
         i != RATE_INTERLEAVE
             && !self.depth.always_single()
             && RATE_DIV[i as usize] >= 2
-            && crate::window::zip_fits_rate(self, rate_milli_of(i))
+            && crate::window::zip_fits(self, sample_ps_of(i))
     }
 
     /// This setting with the centred record (split 0): the record today's pan range belongs to.
@@ -506,6 +506,11 @@ impl AcqDerived {
         rate_milli_of(self.rate_index)
     }
 
+    /// Time from one sample of a channel to the next in ps, exact.
+    pub fn sample_ps(&self) -> u64 {
+        sample_ps_of(self.rate_index)
+    }
+
     /// Samples per record element in the readout: 2 for SINGLE (interleave) and PEAK (one (min,
     /// max) pair per channel), else 1.
     pub fn sample_dom(&self) -> u32 {
@@ -533,10 +538,29 @@ impl AcqDerived {
     }
 }
 
-/// Sample rate per channel in mSa/s of the rate index `i` (`AcqDerived::rate_milli_sps`).
-fn rate_milli_of(i: u8) -> u64 {
+/// Time from sample to sample in ps of the rate index `i` (`AcqDerived::sample_ps`): 8 ns per clock.
+const fn sample_ps_of(i: u8) -> u64 {
     let per_clk = if i == RATE_INTERLEAVE { 2 } else { 1 };
-    125_000_000_000 * per_clk / u64::from(RATE_DIV[i as usize])
+    8_000 / per_clk * RATE_DIV[i as usize] as u64
+}
+
+// The rate in mSa/s and the sample time in ps are both whole numbers at every rate in use, and the
+// samples of the longest record fit an i64 in ps.
+const _: () = {
+    let mut i = 0;
+    while i < RATE_DIV.len() as u8 {
+        if RATE_DIV[i as usize] != 0 {
+            assert!(rate_milli_of(i) * sample_ps_of(i) == 1_000_000_000_000_000);
+            assert!(sample_ps_of(i) <= i64::MAX as u64 / 65536);
+        }
+        i += 1;
+    }
+};
+
+/// Sample rate per channel in mSa/s of the rate index `i` (`AcqDerived::rate_milli_sps`).
+const fn rate_milli_of(i: u8) -> u64 {
+    let per_clk = if i == RATE_INTERLEAVE { 2 } else { 1 };
+    125_000_000_000 * per_clk / RATE_DIV[i as usize] as u64
 }
 
 /// `AcqDerived::split_bounds` of an N-sample record with `dom` samples per element.

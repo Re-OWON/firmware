@@ -7,7 +7,7 @@
 //! inside the record first, then the trigger inside the record (`Window::split_for`).
 
 use crate::acq::{Acq, AcqDerived, tb_ns};
-use crate::num::{div_i128, div_round_i128, div_u128};
+use crate::num::div_round_u;
 
 /// Trace columns on screen.
 pub const COLS: u32 = 300;
@@ -66,8 +66,6 @@ pub struct Window {
     pub win_len: u16,
 }
 
-const PS: u128 = 1_000_000_000_000; // rate_milli_sps x tb_ns / PS = samples per div
-
 /// The centred record of `acq`, derived once (`Acq::derive`: its rate, its sample domain), its window's shift range
 /// and its split bounds (`Window::split_for`, `h_range_ps`).
 struct Centred {
@@ -88,19 +86,18 @@ impl Centred {
     }
 }
 
-/// Samples on the screen (`DIVS` divisions) x PS, exact, at the rate `rate_milli_sps` (=
-/// `AcqDerived::rate_milli_sps`).
-fn screen_samples_x_ps(acq: &Acq, rate_milli_sps: u64) -> u128 {
-    u128::from(DIVS) * u128::from(rate_milli_sps) * u128::from(tb_ns(acq.tb_index()))
+/// Time across the screen (`DIVS` divisions) in ps.
+fn screen_ps(acq: &Acq) -> u64 {
+    u64::from(DIVS) * 1_000 * tb_ns(acq.tb_index())
 }
 
-/// The screen holds at least 2 samples per column at the rate `rate_milli_sps` (=
-/// `AcqDerived::rate_milli_sps`, derived once by
-/// the caller): the window is ZIP (`Window::of`), the PEAK record needs no ring wrap
+/// The screen holds at least 2 samples per column when they are `sample_ps` apart
+/// (`AcqDerived::sample_ps`): the window is ZIP (`Window::of`), the PEAK record needs no ring wrap
 /// (`AcqDerived::peak_active`).
-pub(crate) fn zip_fits_rate(acq: &Acq, rate_milli_sps: u64) -> bool {
-    screen_samples_x_ps(acq, rate_milli_sps) >= 2 * u128::from(COLS) * PS
+pub(crate) fn zip_fits(acq: &Acq, sample_ps: u64) -> bool {
+    screen_ps(acq) >= 2 * u64::from(COLS) * sample_ps
 }
+
 /// rate_milli_sps x ps / FS = samples.
 pub const FS: i128 = 1_000_000_000_000_000;
 
@@ -112,17 +109,17 @@ impl Window {
 
     /// `Window::of` with the values of `acq` derived once (`d` = `acq.derive()`).
     fn of_derived(acq: &Acq, d: &AcqDerived) -> Window {
-        let s = screen_samples_x_ps(acq, d.rate_milli_sps());
-        let cols = u128::from(COLS);
-        let round = |num: u128, den: u128| div_u128(num + den / 2, den) as u16;
-        let (mode, win_len) = if s >= 2 * cols * PS {
-            let zip = div_u128(s, cols * PS); // floor(F) >= 2
-            (Mode::Zip(zip as u16), 2 * round(s, zip * PS))
-        } else if s >= cols * PS {
-            (Mode::Pass, round(s, PS))
+        let (screen, sample) = (screen_ps(acq), d.sample_ps());
+        let cols = u64::from(COLS) * sample; // the time of one sample per column
+        let round = |num: u64, den: u64| div_round_u(num, den) as u16;
+        let (mode, win_len) = if screen >= 2 * cols {
+            let zip = screen / cols;
+            (Mode::Zip(zip as u16), 2 * round(screen, zip * sample))
+        } else if screen >= cols {
+            (Mode::Pass, round(screen, sample))
         } else {
-            let interp = div_u128(cols * PS + s - 1, s); // ceil(G) >= 2
-            (Mode::Interp(interp as u16), round(s * interp, PS))
+            let interp = cols.div_ceil(screen);
+            (Mode::Interp(interp as u16), round(screen * interp, sample))
         };
         let mut w = Window { mode, win_start: 0, win_len };
         // trigger sample = the first sample of column 150: half the window's own span (S within one point) before it
@@ -161,24 +158,21 @@ impl Window {
     /// Window with the trigger `h_pos_ps` right of the screen centre (negative = left), clamped to `h_range_ps`.
     pub fn at(acq: &Acq, h_pos_ps: i64) -> Window {
         let d = acq.derive();
-        Window::of_derived(acq, &d).panned_at(acq, d.rate_milli_sps(), d.peak_active(), h_pos_ps)
+        Window::of_derived(acq, &d).panned_at(acq, &d, h_pos_ps)
     }
 
     /// This window moved by `h_pos_ps` (positive = older samples come into view), clamped so the read-out window stays
     /// inside the record.
     pub fn panned(self, acq: &Acq, h_pos_ps: i64) -> Window {
-        let d = acq.derive();
-        self.panned_at(acq, d.rate_milli_sps(), d.peak_active(), h_pos_ps)
+        self.panned_at(acq, &acq.derive(), h_pos_ps)
     }
 
-    /// `panned` with `acq`'s rate (`AcqDerived::rate_milli_sps`) and `AcqDerived::peak_active`
-    /// derived once by the caller.
-    fn panned_at(self, acq: &Acq, rate_milli_sps: u64, peak_active: bool, h_pos_ps: i64) -> Window {
+    /// `panned` with the values of `acq` derived once (`d` = `acq.derive()`).
+    fn panned_at(self, acq: &Acq, d: &AcqDerived, h_pos_ps: i64) -> Window {
         let mut w = self;
         let (lo, hi) = w.shift_range(acq);
-        let d = shift_samples_at(rate_milli_sps, h_pos_ps).clamp(i128::from(lo), i128::from(hi));
-        w.win_start -= d as i32;
-        if peak_active {
+        w.win_start -= shift_samples(d, h_pos_ps).clamp(i64::from(lo), i64::from(hi)) as i32;
+        if d.peak_active() {
             w.win_start &= !1;
         }
         w
@@ -192,15 +186,15 @@ impl Window {
     /// trigger h_pos right of the centre: the window rests at the record start (right) / end (left).
     pub fn split_for(acq: &Acq, h_pos_ps: i64) -> i32 {
         let Centred { derived: cd, shift: (lo, hi), split: (min, max), .. } = Centred::of(acq);
-        let d = shift_samples_at(cd.rate_milli_sps(), h_pos_ps);
-        let e = if d > i128::from(hi) {
-            d - i128::from(hi)
-        } else if d < i128::from(lo) {
-            d - i128::from(lo)
+        let d = shift_samples(&cd, h_pos_ps);
+        let e = if d > i64::from(hi) {
+            d - i64::from(hi)
+        } else if d < i64::from(lo) {
+            d - i64::from(lo)
         } else {
             return 0;
         };
-        let e = e.clamp(i128::from(min), i128::from(max)) as i32;
+        let e = e.clamp(i64::from(min), i64::from(max)) as i32;
         // dom 2: away from 0 to even (the bounds are even)
         if cd.sample_dom() == 2 && e & 1 != 0 { e + e.signum() } else { e }
     }
@@ -316,7 +310,7 @@ impl Window {
         if lo > hi || (acq.split == 0 && (lo > 0 || hi < 0)) { (0, 0) } else { (lo, hi) }
     }
 
-    /// Allowed horizontal position in ps (lo <= 0 <= hi) for the setting `acq`, truncated toward 0:
+    /// Allowed horizontal position in ps (lo <= 0 <= hi) for the setting `acq`:
     /// every position whose trigger sample lies in [0, depth - dom x (POST_ADD + 1)]
     /// (`AcqDerived::split_bounds`) with the
     /// read-out window inside the record = today's pan range of the centred record widened by the split bounds. The
@@ -326,7 +320,7 @@ impl Window {
         samples_ps(&c, lo + min, hi + max)
     }
 
-    /// Horizontal positions in ps (lo <= 0 <= hi, truncated toward 0) the record of `acq` (its own `split`) shows by
+    /// Horizontal positions in ps (lo <= 0 <= hi) the record of `acq` (its own `split`) shows by
     /// panning its window alone: a held record keeps its split, so h_pos clamps to this.
     pub fn pan_range_ps(acq: &Acq) -> (i64, i64) {
         // Window::of centres the window on this record's trigger sample: a shift d = the trigger d right of the centre
@@ -419,16 +413,17 @@ impl Default for Render {
     }
 }
 
-/// `shift_samples` at the rate `rate_milli_sps` (= `AcqDerived::rate_milli_sps`).
-fn shift_samples_at(rate_milli_sps: u64, h_pos_ps: i64) -> i128 {
-    div_round_i128(i128::from(h_pos_ps) * i128::from(rate_milli_sps), FS)
+/// `h_pos_ps` in samples of the setting `d`, rounded half away from zero. Any i64: no sum here wraps.
+fn shift_samples(d: &AcqDerived, h_pos_ps: i64) -> i64 {
+    let sample = d.sample_ps() as i64;
+    let (whole, rest) = (h_pos_ps / sample, h_pos_ps % sample);
+    if 2 * rest.abs() >= sample { whole + h_pos_ps.signum() } else { whole }
 }
 
-/// Sample shifts (lo, hi) of `acq` in ps, truncated toward 0 (stays inside the samples).
+/// Sample shifts (lo, hi) of `acq` in ps, exact.
 fn samples_ps(acq: &Acq, lo: i32, hi: i32) -> (i64, i64) {
-    let rate = i128::from(acq.derive().rate_milli_sps().max(1));
-    let ps = |n: i32| div_i128(i128::from(n) * FS, rate) as i64;
-    (ps(lo), ps(hi))
+    let sample = acq.derive().sample_ps() as i64;
+    (i64::from(lo) * sample, i64::from(hi) * sample)
 }
 
 /// Points of one screen record of the SCPI query `:DATa:WAVe:SCReen:CHn?`, the count the original
