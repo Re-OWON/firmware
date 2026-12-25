@@ -36,7 +36,16 @@ N_RULES = 7
 
 def design_files(root):
     top = os.path.join(root, 'fpga', 'hds307s')
-    return sorted(os.path.join('fpga', 'hds307s', f) for f in os.listdir(top) if f.endswith('.py')) if os.path.isdir(top) else []
+    found = []
+    for d, ds, fs in os.walk(top):
+        ds[:] = sorted(x for x in ds if x != '__pycache__')
+        found += [os.path.relpath(os.path.join(d, f), root) for f in fs if f.endswith('.py')]
+    return sorted(found)
+
+
+def own_name(rel):
+    """The file name that the file lists of the rules name: the base name of a file of fpga/hds307s, the whole path below it."""
+    return os.path.relpath(rel, os.path.join('fpga', 'hds307s'))
 
 
 def root_name(node):
@@ -85,7 +94,7 @@ def long_elaborate(rel, tree):
 
 def calls_outside(rel, tree, names, allowed, what):
     """Messages for every call of one of `names` in a file whose base name is not in `allowed`."""
-    if os.path.basename(rel) in allowed:
+    if own_name(rel) in allowed:
         return []
     return [f'{rel}:{x.lineno}: {what}: {ast.unparse(x)[:50]}' for x in ast.walk(tree)
             if isinstance(x, ast.Call) and call_name(x) in names]
@@ -110,7 +119,7 @@ def integer_side(node):
 
 
 def address_literals(rel, tree):
-    if os.path.basename(rel) == 'regmap_v3.py' or os.path.basename(rel).startswith('rows_'):
+    if own_name(rel) == 'regmap_v3.py' or own_name(rel).startswith('rows_'):
         return []
     out = [f'{rel}:{x.lineno}: register address as a literal: {ast.unparse(x)[:60]}' for x in ast.walk(tree)
            if isinstance(x, ast.Compare) and any(address_side(p) for p in [x.left] + x.comparators)
@@ -120,7 +129,7 @@ def address_literals(rel, tree):
 
 
 def synchronisers(rel, tree):
-    if os.path.basename(rel) == 'cdc.py':
+    if own_name(rel) == 'cdc.py':
         return []
     out = calls_outside(rel, tree, SYNCHRONISERS, (), 'a synchroniser outside cdc.py')
     for x in ast.walk(tree):
@@ -205,6 +214,13 @@ def selftest():
         'synchroniser outside cdc.py': damaged(**{a: GOOD_BLOCK + 'x = FFSynchronizer(a, b, o_domain="ps")\n'}),
         'cdc import outside cdc.py': damaged(**{a: 'from amaranth.lib.cdc import PulseSynchronizer\n' + GOOD_BLOCK}),
     }
+    # (what the message must say): a subfolder of fpga/hds307s is read;
+    # its file names no allowed file by its base name
+    sub = {'a * b in a subfolder': ('x.py', 'from amaranth import *\nz = a * b\n', 'between signals'),
+           'Instance in a subfolder': ('x.py', 'x = Instance("LUT4")\n', 'chip primitive'),
+           'Instance in a subfolder file named like an allowed one': ('eg4.py', 'x = Instance("LUT4")\n', 'chip primitive')}
+    for name, (base, text, _) in sub.items():
+        cases[name] = damaged(**{'fpga/hds307s/sub/' + base: text, 'fpga/README.md': GOOD_TREE['fpga/README.md'].replace('| `a.py`', '| `%s`, `a.py`' % base)})
     n_ok = 0
     with tempfile.TemporaryDirectory() as d:
         for i, (name, files) in enumerate([('clean', GOOD_TREE)] + list(cases.items())):
@@ -213,7 +229,7 @@ def selftest():
                 os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
                 open(os.path.join(tree, rel), 'w').write(text)
             msgs = failures(tree)
-            good_run = (not msgs) if name == 'clean' else bool(msgs)
+            good_run = (not msgs) if name == 'clean' else any(sub[name][2] in m for m in msgs) if name in sub else bool(msgs)
             print(f'{"ok  " if good_run else "FAIL"} {name}: {msgs[0] if msgs else "no message"}')
             n_ok += good_run
     print(f'STRUCTURE SELFTEST {n_ok}/{1 + len(cases)}')

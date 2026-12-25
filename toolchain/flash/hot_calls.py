@@ -14,9 +14,11 @@ left the slow zone changes the list, and the list is then re-generated (and revi
 
 Usage: hot_calls.py <ELF> [--list] [--reachable] [--inline] [--memx FILE [--write]]   (--reachable: every reachable hot-path function, for #[optimize(speed)] picks; --inline: MUST_INLINE helpers called out of line)
 """
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script dir from sys.path
@@ -55,8 +57,8 @@ ALLOW = {
 INLINE_ROOTS = ROOTS + (r'fpgamap::shadow::Shadow>::poll::<', r'pass::\w+::pass_\w+')
 MUST_INLINE = {
     r'^scope_core::interp::(point|phase)$': 'per interpolated sample (Shadow::poll, spans::math::display_math_interp)',
-    r'^<app::diag::StepStats>::(record|mean_us)$': 'per shadow step (pass_shadow: step time record, step_again / defer_again estimate)',
-    r'^app::diag::bin_of$': 'per pass (the LOOP? pass-time histogram)',
+    r'^<app::diag::StepStats>::record$': 'per shadow step (pass_shadow: step time record; mean_us is test-only since 577ebc4e88, the estimate is the scheduler\'s)',
+    r'^console::loop_stat::bin_of$': 'per pass (the LOOP? pass-time histogram)',
 }
 
 
@@ -69,7 +71,69 @@ def strip_hash(n):
     return re.sub(r'\[[0-9a-f]+\]', '', n)
 
 
+def pattern_fns(pat):
+    """[(module, fn name)] a symbol pattern of ROOTS / MUST_INLINE / INLINE_ROOTS names: its last path segment (`(a|b)` = both)
+    and the last plain module before it; a segment that is a regex (`\\w+`) is not named."""
+    tail = pat.lstrip('^')
+    while True:
+        new = re.sub(r'(\(::\)\?<|::<|<|\$)$', '', tail)
+        if new == tail:
+            break
+        tail = new
+    head, _, last = tail.rpartition('::')
+    names = re.fullmatch(r'\((\w+(?:\|\w+)*)\)', last) and last[1:-1].split('|') or re.fullmatch(r'\w+', last) and [last] or []
+    modules = [i for i in re.findall(r'[A-Za-z_]\w*', head) if not i[0].isupper()]
+    return [(modules[-1] if modules else None, n) for n in names]
+
+
+def dead_names(mcu, patterns):
+    """The patterns whose fn is no `fn` of a .rs below MCU, or not in a file / `mod` of the module named before it (a moved fn)."""
+    files = {}
+    for d, ds, fs in os.walk(mcu):
+        ds[:] = [x for x in ds if x not in ('target', 'vendor')]
+        for f in fs:
+            if f.endswith('.rs') and not (f.endswith('tests.rs') or f.startswith('tests') or 'tests' in d.split(os.sep)):
+                files[os.path.join(d, f)] = None
+    bad = []
+    for pat in patterns:
+        for module, fn in pattern_fns(pat):
+            found = False
+            for path in files:
+                if files[path] is None:
+                    files[path] = open(path, encoding='utf-8', errors='replace').read()
+                if re.search(r'\bfn\s+%s\b' % fn, files[path]):
+                    parts = os.path.relpath(path, mcu).replace('.rs', '').split(os.sep)
+                    found = found or module is None or module in parts or re.search(r'\bmod\s+%s\b' % module, files[path])
+            if not found:
+                bad.append('%s: no `fn %s` in module %s below mcu/' % (pat, fn, module))
+    return bad
+
+
+def names_selftest():
+    """The moved fn of 12-24 (ST-D2b): a pattern of the old module fails, one of the new module and an unknown fn."""
+    mcu = tempfile.mkdtemp(prefix='hot_calls_names_')
+    os.makedirs(os.path.join(mcu, 'console', 'src'))
+    open(os.path.join(mcu, 'console', 'src', 'loop_stat.rs'), 'w').write('pub fn bin_of(us: u32) -> usize { 0 }\n')
+    cases = [(r'^console::loop_stat::bin_of$', 0), (r'^app::diag::bin_of$', 1), (r'^console::loop_stat::no_such_fn$', 1),
+             (r'^console::loop_stat::(bin_of|gone)$', 1), (r'pass::\w+::pass_\w+', 0)]
+    good = 0
+    for pat, want in cases:
+        ok = len(dead_names(mcu, [pat])) == want
+        good += ok
+        print('%s  names: %s -> %d dead' % ('ok  ' if ok else 'FAIL', pat, want))
+    print('SELFTEST hot_calls names %d/%d (tree %s)' % (good, len(cases), mcu))
+    return 0 if good == len(cases) else 1
+
+
 def main():
+    if sys.argv[1:] == ['--selftest']:
+        return names_selftest()
+    bad = dead_names(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'mcu'),
+                     list(ROOTS) + list(INLINE_ROOTS) + list(MUST_INLINE))
+    for b in bad:
+        print('FAIL hot-path pattern names nothing in the source: ' + b)
+    if bad or sys.argv[1:] == ['--names']:
+        return 1 if bad else 0
     elf = sys.argv[1]
     nm = subprocess.run(['arm-none-eabi-nm', elf], capture_output=True, text=True, check=True).stdout
     starts = {}

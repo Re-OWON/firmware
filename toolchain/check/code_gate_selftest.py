@@ -38,6 +38,39 @@ def copy_tree(dest, cg):
     subprocess.run(git + ['init', '-q'], check=True)
     subprocess.run(git + ['add', '-A'], check=True)
     subprocess.run(git + ['commit', '-q', '-m', 'copy'], check=True)
+    # the second commit is the change under test: GATE_BASE = HEAD~1
+    subprocess.run(git + ['commit', '-q', '--allow-empty', '-m', 'change'], check=True)
+
+
+def git_commit(tree, message):
+    git = ['git', '-C', tree, '-c', 'user.name=gate', '-c', 'user.email=gate@example.invalid']
+    subprocess.run(git + ['add', '-A'], check=True)
+    subprocess.run(git + ['commit', '-q', '--allow-empty', '-m', message], check=True)
+
+
+def wrong_tree(tree, check, edits, base='HEAD~1', moves=(), committed=False):
+    """Run one check on the tree with `edits` {rel: new text} (a new file is renamed to *.off
+    afterwards) and `moves` [(from, to)] applied; `committed` puts the damage into a commit first.
+    The tree is put back; returns the exit code."""
+    before = {rel: (open(os.path.join(tree, rel)).read() if os.path.exists(os.path.join(tree, rel)) else None) for rel in edits}
+    for a, b in moves:
+        os.rename(os.path.join(tree, a), os.path.join(tree, b))
+    for rel, text in edits.items():
+        os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
+        open(os.path.join(tree, rel), 'w').write(text)
+    if committed:
+        git_commit(tree, 'wrong tree')
+    rc = run(tree, '--only', check, base=base).returncode
+    for rel, text in before.items():
+        if text is None:
+            os.rename(os.path.join(tree, rel), os.path.join(tree, rel + '.off'))
+        else:
+            open(os.path.join(tree, rel), 'w').write(text)
+    for a, b in moves:
+        os.rename(os.path.join(tree, b), os.path.join(tree, a))
+    if committed:
+        git_commit(tree, 'back')
+    return rc
 
 
 def clippy_sample(dest, expr):
@@ -49,9 +82,65 @@ def clippy_sample(dest, expr):
     return dest
 
 
-def run(tree, *args):
-    env = dict(os.environ, CODE_GATE_ROOT=tree, GATE_BASE='HEAD')
+def run(tree, *args, base='HEAD~1'):
+    env = dict(os.environ, CODE_GATE_ROOT=tree, GATE_BASE=base)
     return subprocess.run(['python3', '-I', os.path.join(HERE, 'code_gate.py'), *args], capture_output=True, text=True, env=env)
+
+
+def wrong_trees(tree):
+    """The wrong trees of the 12-25 gate re-read (work/main/handback_1225_gate-reread.txt): exit 1."""
+    small = open(os.path.join(tree, SMALL_RS)).read()
+    fault = small + '// ' + 'x' * 120 + '\n'
+    results = [
+        ('style: fault committed, base = HEAD', wrong_tree(tree, 'style', {SMALL_RS: fault}, base='HEAD', committed=True) == 1),
+        ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
+        ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
+    ]
+    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree)
+    return results
+
+
+def input_trees(tree):
+    """inputs: an included binary in a subfolder of drivers/src, and in a crate the bootloader links."""
+    out = []
+    for rel in ('mcu/drivers/src/msc/mount.rs', 'mcu/fat/src/write.rs', 'mcu/usbmsc/src/transport/bbb.rs'):
+        if not os.path.exists(os.path.join(tree, rel)):
+            continue
+        text = open(os.path.join(tree, rel)).read() + '\nstatic GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n'
+        out.append((f'inputs: include_bytes! in {rel}', wrong_tree(tree, 'inputs', {rel: text}) == 1))
+    return out
+
+
+def lint_trees(tree):
+    """allow: lints switched off in a Cargo.toml or a cargo config, a crate that does not take the workspace lints."""
+    read = lambda rel: open(os.path.join(tree, rel)).read()      # noqa: E731
+    wrong = [('a workspace lint table with dead_code = "allow"',
+              {'mcu/Cargo.toml': read('mcu/Cargo.toml') + '\n[workspace.lints.rust]\ndead_code = "allow"\n'}),
+             ('a crate without [lints] workspace = true',
+              {'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml').replace('[lints]\nworkspace = true', '')}),
+             ('cap-lints in .cargo/config.toml',
+              {'mcu/.cargo/config.toml': read('mcu/.cargo/config.toml') + '\n[env]\nRUSTFLAGS = "--cap-lints allow"\n'})]
+    return [(f'allow: {what}', wrong_tree(tree, 'allow', edits) == 1) for what, edits in wrong]
+
+
+def edge_trees(tree):
+    """edges: a path dependency of a crate below mcu/ that is no direct member folder, and one written as `workspace = true`."""
+    read = lambda rel: open(os.path.join(tree, rel)).read()      # noqa: E731
+    unix = "\n[target.'cfg(unix)'.dependencies]\n"
+    recorded = read('mcu/testdata/recorded/Cargo.toml') + unix + 'fw = { path = "../../fw" }\n'
+    wrong = [('testdata/recorded -> fw', {'mcu/testdata/recorded/Cargo.toml': recorded}),
+             ('host -> fw', {'mcu/host/Cargo.toml': read('mcu/host/Cargo.toml') + unix + 'fw = { path = "../fw" }\n'}),
+             ('dmm -> fw as workspace = true',
+              {'mcu/Cargo.toml': read('mcu/Cargo.toml') + '\n[workspace.dependencies]\nfw = { path = "fw" }\n',
+               'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml') + unix + 'fw = { workspace = true }\n'})]
+    return [(f'edges: {what}', wrong_tree(tree, 'edges', edits) == 1) for what, edits in wrong]
+
+
+def structure_trees(tree):
+    """structure: a product of two signals in a subfolder of fpga/hds307s (its README row is there: that is the only fault)."""
+    readme = open(os.path.join(tree, 'fpga/README.md')).read().replace('|---|---|---|---|\n', '|---|---|---|---|\n| `x.py` | x | - | - |\n', 1)
+    edits = {'fpga/hds307s/sub/x.py': 'from amaranth import *\nz = a * b\n', 'fpga/README.md': readme}
+    return [('structure: a * b in fpga/hds307s/sub/x.py', wrong_tree(tree, 'structure', edits) == 1)]
 
 
 def selftest(cg):
@@ -67,6 +156,7 @@ def selftest(cg):
         got = run(tree, '--only', check)
         open(path, 'w').write(before)
         results.append((f'{check}: damaged {rel}', got.returncode == 1))
+    results += wrong_trees(tree)
     sample = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.is_empty()')
     damaged = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.len() == 0')
     results.append(('clippy: clean sample crate', not cg.cargo_findings(sample, [])))

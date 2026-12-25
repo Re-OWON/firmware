@@ -35,7 +35,8 @@ SEED_EXEMPT = [
 # scope-core (one source for both)
 LISTED_PATHS = {('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs')}
 # the source directories of the bootloader image and the only files its code may read at build time
-BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/drivers/src']
+# (the crates the bootloader links: fat, settings, usbd, usbmsc, drivers)
+BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/drivers/src', 'mcu/fat/src', 'mcu/settings/src', 'mcu/usbd/src', 'mcu/usbmsc/src']
 BOOT_INPUTS = ['include_str!("reset_stub.S")', '(env!("OUT_DIR"), "/payload.rs")', '(env!("OUT_DIR"), "/app_region.rs")']
 # the classes of the comment-style count of the publish lint, with `docs/NN` read as the rule says:
 # docs/NN-<name>.md is a document name, a bare docs/NN is not
@@ -326,20 +327,26 @@ def check_edges():
 
 
 def crate_edges():
-    """{(from, to, kind)} of every path dependency of a mcu/*/Cargo.toml; kind dep | dev | build."""
+    """{(from, to, kind)} of every path dependency of a Cargo.toml below mcu/ (vendor and target left out, so mcu/host and
+    mcu/testdata/recorded too); `workspace = true` is resolved through [workspace.dependencies]; kind dep | dev | build."""
     edges, mcu = set(), os.path.join(ROOT, 'mcu')
-    for d in sorted(os.listdir(mcu)):
-        toml = os.path.join(mcu, d, 'Cargo.toml')
-        if not os.path.exists(toml):
+    shared = tomllib.load(open(os.path.join(mcu, 'Cargo.toml'), 'rb')).get('workspace', {}).get('dependencies', {})
+    for rel in rel_files(['mcu'], ('Cargo.toml',)):
+        if not rel.endswith('/Cargo.toml') or rel == 'mcu/Cargo.toml':
             continue
-        doc = tomllib.load(open(toml, 'rb'))
-        sections = [(doc, '')] + [(t, '') for t in doc.get('target', {}).values()]
-        for holder, _ in sections:
+        here = os.path.dirname(os.path.join(ROOT, rel))
+        doc = tomllib.loads(text_of(rel))
+        holders = [doc] + list(doc.get('target', {}).values())
+        for holder in holders:
             for key, kind in (('dependencies', 'dep'), ('dev-dependencies', 'dev'), ('build-dependencies', 'build')):
-                for spec in holder.get(key, {}).values():
+                for name, spec in holder.get(key, {}).items():
+                    if isinstance(spec, dict) and spec.get('workspace') is True:
+                        spec, base = shared.get(name), mcu
+                    else:
+                        base = here
                     if isinstance(spec, dict) and 'path' in spec:
-                        to = os.path.relpath(os.path.normpath(os.path.join(mcu, d, spec['path'])), mcu)
-                        edges.add((d, to, kind))
+                        to = os.path.relpath(os.path.normpath(os.path.join(base, spec['path'])), mcu)
+                        edges.add((os.path.relpath(here, mcu), to, kind))
     return edges
 
 
@@ -392,24 +399,31 @@ def check_paths():
 
 
 def check_inputs():
-    """The bootloader image reads project source only: in mcu/boot/src (tests apart) and mcu/drivers/src no
+    """The bootloader image reads project source only: in the crates it links (BOOT_INPUT_DIRS, tests apart) no
     `include_bytes!`, `.incbin`, `.include` or `#[path`, `include_str!` / `include!` only of the three listed inputs,
     and no build script in drivers (it could bring in bytes this check does not see)."""
     msgs = []
     if os.path.exists(os.path.join(ROOT, 'mcu', 'drivers', 'build.rs')):
         msgs.append('mcu/drivers/build.rs: a build script could bring in bytes this check does not see')
-    for top in BOOT_INPUT_DIRS:
-        for name in sorted(os.listdir(os.path.join(ROOT, top))):
-            rel = f'{top}/{name}'
-            if name.startswith('tests') or not os.path.isfile(os.path.join(ROOT, rel)):
-                continue                                # host tests are not in the image
-            for number, line in enumerate(text_of(rel).split('\n'), 1):
-                code = line.split('//')[0]
-                if 'include_bytes!' in code or '.incbin' in code or '.include' in code:
-                    msgs.append(f'{rel}:{number}: binary input')
-                if ('include_str!' in code or 'include!' in code) and not any(ok in code for ok in BOOT_INPUTS):
-                    msgs.append(f'{rel}:{number}: input not on the list')
-                if '#[path' in code:
+    for rel in rel_files(BOOT_INPUT_DIRS, ('.rs', '.S')):
+        if is_test_file(rel):
+            continue                                    # host tests are not in the image
+        regions = test_regions(rel) if rel.endswith('.rs') else []
+        lines = text_of(rel).split('\n')
+        start = 0
+        for number, line in enumerate(lines, 1):
+            here, start = start, start + len(line) + 1
+            code = line.split('//')[0]
+            if any(a <= here <= b for a, b in regions):
+                continue
+            if 'include_bytes!' in code or '.incbin' in code or '.include' in code:
+                msgs.append(f'{rel}:{number}: binary input')
+            if ('include_str!' in code or 'include!' in code) and not any(ok in code for ok in BOOT_INPUTS):
+                msgs.append(f'{rel}:{number}: input not on the list')
+            m = re.search(r'#\[path\s*=\s*"([^"]+)"', code)
+            if m:
+                target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1)))
+                if (rel, target) not in LISTED_PATHS and 'cfg(test)' not in lines[number - 2] and not is_test_file(target):
                     msgs.append(f'{rel}:{number}: module outside its crate')
     return msgs
 
@@ -424,6 +438,25 @@ def check_allow():
         n = len(re.findall(r'#!?\[[^\]]*?\ballow\s*\(', mask_rust(text_of(rel))))
         if n and rel not in exempt and n > listed.get(rel, 0):
             msgs.append(f'{rel}: {n} `allow(` attribute(s), listed {listed.get(rel, 0)}: use `#[expect(.., reason = "..")]`')
+    return msgs + lint_switches()
+
+
+def lint_switches():
+    """Lints switched off outside an attribute: `"allow"` in a lints table (only too_many_arguments, held by sizes.tsv), a crate
+    without `[lints] workspace = true` (or, as its own workspace, a lints table), `cap-lints` or `-A` in a cargo config."""
+    msgs = []
+    for rel in rel_files(['mcu'], ('.toml',)):
+        doc = tomllib.loads(text_of(rel))
+        tables = [doc.get('lints', {}), doc.get('workspace', {}).get('lints', {})]
+        for tool in [t for table in tables for t in table.values() if isinstance(t, dict)]:
+            msgs += [f'{rel}: lint {name} = allow (an exception is #[expect(.., reason)] at the item)'
+                     for name, level in sorted(tool.items())
+                     if (level == 'allow' or (isinstance(level, dict) and level.get('level') == 'allow')) and name != 'too_many_arguments']
+        if 'package' in doc and rel.endswith('Cargo.toml') and doc.get('lints', {}).get('workspace') is not True \
+                and not ('workspace' in doc and doc.get('lints')):
+            msgs.append(f'{rel}: no `[lints] workspace = true`: the lint list of mcu/Cargo.toml does not reach this crate')
+        if rel.endswith('config.toml') and re.search(r'cap-lints|"-A|--allow|-Awarnings', text_of(rel)):
+            msgs.append(f'{rel}: cap-lints / -A / --allow in a cargo config switches lints off for the whole build')
     return msgs
 
 
@@ -503,6 +536,11 @@ def check_style():
     if rev is None:
         print('INFO style: no git branch point (GATE_BASE, default master): not compared')
         return []
+    head = subprocess.run(['git', '-C', ROOT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(['git', '-C', ROOT, 'status', '--porcelain', '--', '.'], capture_output=True, text=True).stdout.strip()
+    if rev == head and not dirty:
+        return [f'the base {rev[:10]} is HEAD and nothing is uncommitted: each file would be compared with itself '
+                '(set GATE_BASE to the commit before the change; merge_gates.sh passes the HEAD of the last PASS log)']
     msgs, saved = [], dict(_TEXT)
     for rel in style_files():
         now = style_counts(rel)
