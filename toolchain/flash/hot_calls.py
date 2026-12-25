@@ -12,7 +12,11 @@ mcu/fw/memory.x between the HOT-ALLOWLIST-BEGIN / -END markers, one demangled na
 `--memx FILE` (stack_frames.sh) FAILs, naming the memory.x line, when the block differs from the walk: a callee that became allowed / slow or
 left the slow zone changes the list, and the list is then re-generated (and reviewed) with the placement change. Comment only: no byte of flash.
 
+`--same-hot BASE NEW` (exit 1 = a hot function differs) compares the hot sets of two ELFs: see same_hot().
+
 Usage: hot_calls.py <ELF> [--list] [--reachable] [--inline] [--memx FILE [--write]]   (--reachable: every reachable hot-path function, for #[optimize(speed)] picks; --inline: MUST_INLINE helpers called out of line)
+       hot_calls.py --same-hot BASE NEW [--list]   (--list: the indirect call sites of the hot set and what the pointer edges added)
+       hot_calls.py --selftest | --names
 """
 import os
 import re
@@ -208,37 +212,217 @@ def roots_selftest():
     return 0 if good == len(cases) else 1
 
 
+KNOWN = ('--list', '--reachable', '--inline', '--memx', '--write', '--names', '--selftest', '--same-hot')
+# An indirect call: `blx rN` / `bx rN` (not `bx lr`, the return).
+INDIRECT_RE = re.compile(r'\t(?:blx|bx)\s+(?!lr\b)(?:r\d+|ip|sl|fp)\b')
+POOL_RE = re.compile(r'\t\.word\t0x([0-9a-f]{8})\s*$')
+
+
+def usage():
+    print(__doc__)
+    return 2
+
+
+class Elf:
+    """A release ELF read through nm and objdump. starts: address -> symbol of every function; sizes: address ->
+    bytes (nm -S); dem: symbol -> demangled name without hash; calls: address -> direct callee addresses;
+    mnem: address -> mnemonic sequence of the body (operands left out: addresses and registers differ between
+    builds); indirect: address -> number of `blx rN` / `bx rN` sites; taken: address -> functions whose address
+    is a literal-pool word of the body (a function pointer or a vtable entry loaded there); vectors: the
+    exception and interrupt handlers of the vector table (entered by hardware, called by no function)."""
+
+    def __init__(self, elf):
+        self.starts, self.sizes = {}, {}
+        nm = subprocess.run(['arm-none-eabi-nm', '-S', elf], capture_output=True, text=True, check=True).stdout
+        for line in nm.splitlines():
+            p = line.split()
+            if len(p) in (3, 4) and p[-2] in 'tT' and not p[-1].startswith('.L') and not p[-1].startswith('$'):
+                self.starts[int(p[0], 16) & ~1] = p[-1]
+                self.sizes[int(p[0], 16) & ~1] = int(p[1], 16) if len(p) == 4 else 0
+        self.dem = {k: strip_hash(v) for k, v in demangle_all(sorted(set(self.starts.values()))).items()}
+        dis = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', elf], capture_output=True, text=True, check=True).stdout
+        self.calls, self.mnem, self.indirect, self.taken, self.pool = {}, {}, {}, {}, {}
+        cur, fn_re = None, re.compile(r'^([0-9a-f]{8}) <(.+)>:$')
+        for line in dis.splitlines():
+            m = fn_re.match(line)
+            if m:
+                a = int(m.group(1), 16)
+                cur = a if a in self.starts else cur
+                for d in (self.calls, self.taken):
+                    d.setdefault(cur, set())
+                self.mnem.setdefault(cur, [])
+                self.indirect.setdefault(cur, 0)
+                continue
+            at = re.match(r'\s*([0-9a-f]+):\t', line)
+            if cur is None or not at:
+                continue
+            at = int(at.group(1), 16)
+            if self.sizes[cur] and not cur <= at < cur + self.sizes[cur]:
+                continue   # objdump runs a body on into the bytes after the symbol
+            self.mnem[cur].append(line.split('\t')[1].strip())
+            t = call_target(line)
+            if t is not None and t in self.starts and t != cur:
+                self.calls[cur].add(t)
+            self.indirect[cur] += bool(INDIRECT_RE.search(line))
+            w = POOL_RE.search(line)
+            if w:
+                self.pool.setdefault(cur, set()).add(int(w.group(1), 16))
+        self.vectors = self.vector_table(elf)
+        self.words = self.read_words(elf, '.rodata_fast')
+        for a, pool in self.pool.items():
+            for w in pool:
+                self.taken[a] |= self.pointee(w)
+
+    def read_words(self, elf, section):
+        """address -> 32-bit word of a section (objdump -s)."""
+        dump = subprocess.run(['arm-none-eabi-objdump', '-s', '-j', section, elf], capture_output=True, text=True).stdout
+        out = {}
+        for l in dump.splitlines()[4:]:
+            p = l.split()
+            for i, w in enumerate(p[1:5] if len(p) > 1 else []):
+                if len(w) == 8 and re.fullmatch(r'[0-9a-f]+', w):
+                    out[int(p[0], 16) + 4 * i] = int.from_bytes(bytes.fromhex(w), 'little')
+        return out
+
+    def vector_table(self, elf):
+        """Handler addresses of the .vector_table words after the initial stack pointer (thumb bit set)."""
+        words = list(self.read_words(elf, '.vector_table').values())
+        return sorted({(w & ~1) for w in words[1:] if w & 1 and (w & ~1) in self.starts})
+
+    def pointee(self, w):
+        """The functions a pool word `w` can call: itself when it is a function address (thumb bit set), or
+        the entries of the table in .rodata_fast it points at (a vtable: drop fn, size, align, methods; read to
+        the first word that is none of function address, 0 or <= 64)."""
+        if w & 1 and (w & ~1) in self.starts:
+            return {w & ~1}
+        out, a = set(), w
+        while a in self.words and a - w < 128:
+            v = self.words[a]
+            if v & 1 and (v & ~1) in self.starts:
+                out.add(v & ~1)
+            elif v > 64:
+                break
+            a += 4
+        return out
+
+    def name(self, a):
+        return self.dem.get(self.starts[a], self.starts[a])
+
+
+def reach(roots, edges, name):
+    """(seen, via): every function reachable from `roots` through edges(a); not below a slow callee
+    (address >= SLOW), nor below an ALLOW function (cold by design wherever it was placed). via[t] = the
+    function that first reached t."""
+    seen, via, todo = set(roots), {}, list(roots)
+    while todo:
+        a = todo.pop()
+        if a >= SLOW or any(re.search(r, name(a)) for r in ALLOW):
+            continue
+        for t in edges(a):
+            if t not in seen:
+                seen.add(t)
+                via[t] = a
+                todo.append(t)
+    return seen, via
+
+
+def hot_keys(e, seen):
+    """name -> (size, mnemonics) of the hot set `seen`; ALLOW functions (cold by design) are left out; the
+    second function of a name gets `#2` and so on, in address order."""
+    out, count = {}, {}
+    for a in sorted(seen):
+        n = e.name(a)
+        if any(re.search(r, n) for r in ALLOW):
+            continue
+        count[n] = count.get(n, 0) + 1
+        out[n if count[n] == 1 else '%s #%d' % (n, count[n])] = (e.sizes[a], tuple(e.mnem[a]))
+    return out
+
+
+def diff_hot(base, new):
+    """The lines that tell how the hot sets `base` and `new` (name -> (size, mnemonics)) differ: a function
+    that appears or disappears, one with another size, one with the same size and other mnemonics."""
+    lines = []
+    for n in sorted(set(base) | set(new)):
+        if n not in new:
+            lines.append('  GONE     %s (%d B in base)' % (n[:130], base[n][0]))
+        elif n not in base:
+            lines.append('  APPEARS  %s (%d B in new)' % (n[:130], new[n][0]))
+        elif base[n][0] != new[n][0]:
+            lines.append('  SIZE     %s: %d B -> %d B' % (n[:130], base[n][0], new[n][0]))
+        elif base[n][1] != new[n][1]:
+            x, y = base[n][1], new[n][1]
+            i = next((k for k, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
+            lines.append('  MNEMONIC %s: same size %d B, from instruction %d `%s` -> `%s`'
+                         % (n[:130], base[n][0], i, x[i] if i < len(x) else 'end', y[i] if i < len(y) else 'end'))
+    return lines
+
+
+def hot_set(e, lists=False):
+    """(seen, report): the hot set of one ELF. Roots: INLINE_ROOTS, `main` and every vector table handler;
+    edges: direct calls and the functions whose address a body loads from its literal pool (an indirect call
+    through a function pointer; a vtable entry is not found, see the `blx rN` count)."""
+    roots, fails = find_roots(INLINE_ROOTS, e.name, e.starts, calls=e.calls)
+    main = [a for a in e.starts if e.starts[a] == 'main']
+    pointer = lambda a: e.calls.get(a, set()) | e.taken.get(a, set())
+    seen, _ = reach(roots + main + e.vectors, pointer, e.name)
+    direct, _ = reach(roots + main, lambda a: e.calls.get(a, set()), e.name)
+    sites = sorted((a for a in seen if e.indirect.get(a)), key=e.name)
+    report = ['hot set %d functions: %d by direct calls from %d roots and main, %d more by %d vector handlers and function pointers; '
+              '%d indirect call sites (blx / bx register) in %d of them' % (len(seen), len(direct), len(roots), len(seen - direct), len(e.vectors),
+                                                                           sum(e.indirect[a] for a in sites), len(sites))]
+    if lists:
+        report += ['  only by pointer / vector: %s' % e.name(a)[:120] for a in sorted(seen - direct)]
+        report += ['  indirect site x%d: %s' % (e.indirect[a], e.name(a)[:120]) for a in sites]
+    return seen, report + fails
+
+
+def same_hot(paths, lists):
+    """--same-hot BASE NEW: exit 1 when a function of the hot set (hot_set) differs between two ELFs in size or
+    mnemonic sequence, or is in one set only; each is named. Proves a size change leaves the speed path as it was."""
+    elfs = [Elf(p) for p in paths]
+    sets = [hot_set(e, lists) for e in elfs]
+    for _, rep in sets:
+        print('\n'.join(rep))
+    if any(l.startswith('FAIL') for _, rep in sets for l in rep):
+        return 1
+    lines = diff_hot(*[hot_keys(e, s) for e, (s, _) in zip(elfs, sets)])
+    print('\n'.join(lines))
+    print('%s same-hot: %d of %d hot functions differ (%s -> %s)' % ('FAIL' if lines else 'PASS', len(lines), len(sets[0][0]), paths[0], paths[1]))
+    return 1 if lines else 0
+
+
+def same_hot_selftest():
+    """diff_hot on two small hot sets: one function per way to differ, and an equal one."""
+    base = {'f_same': (10, ('push', 'bl', 'pop')), 'f_size': (10, ('push', 'pop')), 'f_ops': (6, ('push', 'add', 'pop')),
+            'f_gone': (4, ('bx',))}
+    new = {'f_same': (10, ('push', 'bl', 'pop')), 'f_size': (12, ('push', 'nop', 'pop')), 'f_ops': (6, ('push', 'sub', 'pop')),
+           'f_new': (8, ('bx',))}
+    want = {'f_size': 'SIZE', 'f_ops': 'MNEMONIC', 'f_gone': 'GONE', 'f_new': 'APPEARS'}
+    got = diff_hot(base, new)
+    ok = [any(l.startswith('  ' + kind) and ' %s' % n in l for l in got) for n, kind in want.items()]
+    good = sum(ok) + (len(got) == len(want)) + (diff_hot(base, base) == [])
+    for (n, kind), k in zip(want.items(), ok):
+        print('%s  same-hot: %s -> %s' % ('ok  ' if k else 'FAIL', n, kind))
+    print('SELFTEST hot_calls same-hot %d/%d' % (good, len(want) + 2))
+    return 0 if good == len(want) + 2 else 1
+
+
 def main():
     if sys.argv[1:] == ['--selftest']:
-        return names_selftest() | calls_selftest() | roots_selftest()
+        return names_selftest() | calls_selftest() | roots_selftest() | same_hot_selftest()
     bad = dead_names(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'mcu'),
                      list(ROOTS) + list(INLINE_ROOTS) + list(MUST_INLINE))
     for b in bad:
         print('FAIL hot-path pattern names nothing in the source: ' + b)
     if bad or sys.argv[1:] == ['--names']:
         return 1 if bad else 0
-    elf = sys.argv[1]
-    nm = subprocess.run(['arm-none-eabi-nm', elf], capture_output=True, text=True, check=True).stdout
-    starts = {}
-    for line in nm.splitlines():
-        p = line.split()
-        if len(p) == 3 and p[1] in 'tT' and not p[2].startswith('.L') and not p[2].startswith('$'):
-            starts[int(p[0], 16) & ~1] = p[2]
-    dem = {k: strip_hash(v) for k, v in demangle_all(sorted(set(starts.values()))).items()}
-    dis = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', elf], capture_output=True, text=True, check=True).stdout
-    calls, cur = {}, None
-    fn_re = re.compile(r'^([0-9a-f]{8}) <(.+)>:$')
-    for line in dis.splitlines():
-        m = fn_re.match(line)
-        if m:
-            a = int(m.group(1), 16)
-            cur = a if a in starts else cur
-            calls.setdefault(cur, set())
-            continue
-        t = call_target(line)
-        if t is not None and cur is not None:
-            if t in starts and t != cur:
-                calls[cur].add(t)
+    if sys.argv[1:2] == ['--same-hot']:
+        return same_hot(sys.argv[2:4], '--list' in sys.argv) if len(sys.argv) >= 4 else usage()
+    if len(sys.argv) < 2 or sys.argv[1].startswith('-') or any(a not in KNOWN for a in sys.argv[2:] if a.startswith('--')):
+        return usage()
+    e = Elf(sys.argv[1])
+    starts, dem, calls = e.starts, e.dem, e.calls
     if '--inline' in sys.argv:
         return inline_check(starts, dem, calls)
     roots, fails = find_roots(ROOTS, lambda a: dem.get(starts[a], starts[a]), starts, calls=calls)
@@ -246,17 +430,7 @@ def main():
         print(f)
     if fails:
         return 1
-    seen, via, todo = set(roots), {}, list(roots)
-    while todo:
-        a = todo.pop()
-        # Not below a slow callee, nor below an ALLOW function (cold by design wherever it was placed).
-        if a >= SLOW or any(re.search(r, dem.get(starts[a], starts[a])) for r in ALLOW):
-            continue
-        for t in calls.get(a, ()):
-            if t not in seen:
-                seen.add(t)
-                via[t] = a
-                todo.append(t)
+    seen, via = reach(roots, lambda a: calls.get(a, ()), lambda a: dem.get(starts[a], starts[a]))
     if '--reachable' in sys.argv:
         for a in sorted(seen):
             print('  reach 0x%08x %s' % (a, dem.get(starts[a], starts[a])[:140]))
@@ -323,15 +497,7 @@ def inline_check(starts, dem, calls):
         print(f)
     if fails:
         return 1
-    seen, todo = set(roots), list(roots)
-    while todo:
-        a = todo.pop()
-        if a >= SLOW or any(re.search(r, name(a)) for r in ALLOW):
-            continue
-        for t in calls.get(a, ()):
-            if t not in seen:
-                seen.add(t)
-                todo.append(t)
+    seen, _ = reach(roots, lambda a: calls.get(a, ()), name)
     bad = 0
     for a in sorted(seen):
         why = next((w for r, w in MUST_INLINE.items() if re.search(r, name(a))), None)
