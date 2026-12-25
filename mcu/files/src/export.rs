@@ -125,6 +125,14 @@ impl Line {
         Line { b: [0; MAX_ROW], n: 0, row }
     }
 
+    /// Takes a CRLF off the end of the text (a row that `csv_row` ended; `finish` adds it again
+    /// after the padding).
+    pub(crate) fn trim_crlf(&mut self) {
+        if self.b[..self.n].ends_with(b"\r\n") {
+            self.n -= 2;
+        }
+    }
+
     /// What is written from `from` on, right-aligned in `width` bytes (spaces left of it).
     #[inline(never)] // cold, a few call sites share one copy
     pub(crate) fn align_right(&mut self, from: usize, width: usize) {

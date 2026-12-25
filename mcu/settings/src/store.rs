@@ -3,8 +3,8 @@
 
 use crate::blocks::{self, get_cal, get_cal_on, get_gz, get_hg, get_ph};
 use crate::{
-    COPIES, CalOn, CapPhase, DIR, Error, FILE, MAGIC, PATH, Saved, SlotOp, State, VERSION, check,
-    decode_slot, decode_valid, encode, fixed_file, record_len, stored_m,
+    COPIES, CalOn, CapPhase, DIR, Error, FILE, MAGIC, PATH, SLOTS, Saved, SlotOp, State, VERSION,
+    check, decode_slot, decode_valid, encode, fixed_file, record_len, stored_m,
 };
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::crc::crc32;
@@ -136,6 +136,8 @@ impl Store {
         let mut hg: Option<(u32, [i16; 2])> = None;
         let mut ph: Option<(u32, CapPhase)> = None;
         let mut raw: Option<(u32, u32)> = None;
+        // per block (ENDS, GEN_ZERO, HALF_GAIN, PHASE): stored as none by the newest valid record
+        let mut gone = [false; 4];
         // the caller's factory menu values: what a record with fewer menu values gets for the rest
         let defaults = out.as_deref().map_or([0; M], |o| o.current.menu);
         for i in 0..COPIES {
@@ -159,18 +161,26 @@ impl Store {
                     self.next = (i + 1) % COPIES;
                     self.last = Some(content_crc(buf, record_len(stored_m(buf))));
                     self.valid = Some(i);
+                    gone = [blocks::ENDS, blocks::GEN_ZERO, blocks::HALF_GAIN, blocks::PHASE]
+                        .map(|b| b.is_cleared(buf));
                     found = true;
                 }
             }
         }
         if let Some(o) = out {
+            // A value that the newest valid record stored as none (console SCAL CLEAR) does not come
+            // back from the block of an older copy; a block that is torn or missing there (a power
+            // cut during the write) still does. Without a valid record (another VERSION, damage) the newest copy
+            // with the block wins as before.
+            let seq = self.seq;
+            let keep = |s: u32, k: usize| !(found && gone[k] && newer(seq, s));
             (o.selfcal, o.selfcal_on) = (None, None);
-            if let Some((_, (c, on))) = &cal {
-                (o.selfcal, o.selfcal_on) = (Some(*c), *on);
+            if let Some((_, (c, on))) = cal.filter(|&(s, _)| keep(s, 0)) {
+                (o.selfcal, o.selfcal_on) = (Some(c), on);
             }
-            o.gen_zero = gz.map(|(_, g)| g);
-            o.half_gain = hg.map_or([0; 2], |(_, g)| g);
-            o.phase = ph.map(|(_, p)| p);
+            o.gen_zero = gz.filter(|&(s, _)| keep(s, 1)).map(|(_, g)| g);
+            o.half_gain = hg.filter(|&(s, _)| keep(s, 2)).map_or([0; 2], |(_, g)| g);
+            o.phase = ph.filter(|&(s, _)| keep(s, 3)).map(|(_, p)| p);
         }
         if let (false, Some((seq, i))) = (found, raw) {
             self.seq = seq;
@@ -206,10 +216,7 @@ impl Store {
         op: &SlotOp<M>,
     ) -> Result<bool, Error<D::Error>> {
         let keep = self.read_valid::<D, M>(disk, buf)?;
-        if !Self::encode_checked(s, op, keep, self.seq.wrapping_add(1), self.master, defaults, buf)?
-        {
-            return Err(Error::Invalid);
-        }
+        Self::encode_checked(s, op, keep, self.seq.wrapping_add(1), self.master, defaults, buf)?;
         let mut crc = content_crc(buf, record_len(M));
         if self.last == Some(crc) {
             return Ok(false);
@@ -244,8 +251,9 @@ impl Store {
         Ok(true)
     }
 
-    /// Encode `s` with `seq` into `buf`; false when the result fails `check` (never write a record
-    /// that a load would reject).
+    /// Encode `s` with `seq` into `buf`; Err(Invalid) when the result fails `check` (never write a
+    /// record that a load would reject; both the first write and its retry go through here); also
+    /// Err(Invalid) for a slot index of `op` past S8, which `encode` would index with.
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn encode_checked<E, const M: usize>(
@@ -256,9 +264,12 @@ impl Store {
         master: u32,
         defaults: &[u8; M],
         buf: &mut Sector,
-    ) -> Result<bool, Error<E>> {
+    ) -> Result<(), Error<E>> {
+        if matches!(op, SlotOp::Put(i, _) | SlotOp::Clear(i) if *i >= SLOTS) {
+            return Err(Error::Invalid);
+        }
         encode(s, op, keep, seq, master, defaults, buf);
-        Ok(check::<M>(buf).is_some())
+        if check::<M>(buf).is_some() { Ok(()) } else { Err(Error::Invalid) }
     }
 
     /// Mount the volume again and find the file (the host changed the drive over USB), then re-scan

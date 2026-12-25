@@ -12,6 +12,9 @@ use scope_core::gen_settings::{GEN_SAVED_LEN, GenSaved};
 use scope_core::phase::PhaseKey;
 use scope_core::selfcal::{Correction, ZERO};
 
+/// In the place of a block's magic: the value was none when the record was written.
+const CLEARED: [u8; 4] = *b"NONE";
+
 /// One block of a copy.
 pub(crate) struct Block {
     /// Its first byte in the copy.
@@ -40,6 +43,18 @@ impl Block {
     /// CRC-32 of the magic and the payload as they stand in the copy.
     pub(crate) fn crc(&self, copy: &Sector) -> u32 {
         crc32(0, &copy[self.at..self.crc_at()])
+    }
+
+    /// The record says that this value is none (`clear`). An erased block (0xFF) does not say it:
+    /// the blocks stand in later flash pages than the record, so a power cut during the write
+    /// leaves a valid record in front of erased blocks.
+    pub(crate) fn is_cleared(&self, copy: &Sector) -> bool {
+        copy[self.at..self.at + 4] == CLEARED
+    }
+
+    /// Store "none": the mark in the place of the magic, no payload.
+    fn clear(&self, copy: &mut Sector) {
+        copy[self.at..self.at + 4].copy_from_slice(&CLEARED);
     }
 
     /// The payload of a sound block; None = absent, torn or of another magic.
@@ -138,13 +153,17 @@ fn get_ids(b: &[u8]) -> [u16; 3] {
 /// The blocks of `s` into a copy whose block area is erased (0xFF): a value that is not there
 /// leaves its place erased.
 pub(crate) fn put_all<const M: usize>(s: &Saved<M>, master: u32, copy: &mut Sector) {
-    if let Some(c) = &s.selfcal {
-        put_correction(c, s.selfcal_on, master, copy);
+    match &s.selfcal {
+        Some(c) => put_correction(c, s.selfcal_on, master, copy),
+        None => ENDS.clear(copy),
     }
-    if let Some(v) = s.gen_zero {
-        GEN_ZERO.put(copy, |p| put_words(&[v], p));
+    match s.gen_zero {
+        Some(v) => GEN_ZERO.put(copy, |p| put_words(&[v], p)),
+        None => GEN_ZERO.clear(copy),
     }
-    if s.half_gain != [0; 2] {
+    if s.half_gain == [0; 2] {
+        HALF_GAIN.clear(copy);
+    } else {
         HALF_GAIN.put(copy, |p| put_words(&s.half_gain, p));
     }
     if let Some(CapPhase { key, phase }) = s.phase {
@@ -152,6 +171,8 @@ pub(crate) fn put_all<const M: usize>(s: &Saved<M>, master: u32, copy: &mut Sect
             put_ids([key.image, key.build, key.kind], p);
             p[6] = phase;
         });
+    } else {
+        PHASE.clear(copy);
     }
     if let Some(g) = &s.gen {
         GEN.put(copy, |p| p.copy_from_slice(g));

@@ -90,6 +90,18 @@ fn correction(k: i16) -> Correction {
     c
 }
 
+/// From byte `from` on, the copy holds no block: erased bytes and the marks "NONE" of the values that
+/// are none (self-cal, generator zero, half gain, phase), each in the place of its block's magic.
+pub(crate) fn no_value(copy: &Sector, from: usize) -> bool {
+    let mut left = *copy;
+    for b in [blocks::ENDS, blocks::GEN_ZERO, blocks::HALF_GAIN, blocks::PHASE] {
+        if b.at >= from && left[b.at..b.at + 4] == *b"NONE" {
+            left[b.at..b.at + 4].fill(0xFF);
+        }
+    }
+    left[from..].iter().all(|&v| v == 0xFF)
+}
+
 fn none() -> Saved<M> {
     let mut menu = [0; M];
     menu.iter_mut().enumerate().for_each(|(i, v)| *v = i as u8);
@@ -223,7 +235,7 @@ fn the_correction_blocks_stay_sixteen_ranges_wide() {
 
 #[test]
 fn a_copy_without_values_has_no_block() {
-    assert!(copy_of(&none(), 7)[BLOCKS..].iter().all(|&v| v == 0xFF));
+    assert!(no_value(&copy_of(&none(), 7), BLOCKS));
     let all_but_one = copy_of(&Saved { selfcal: None, ..full(0) }, 7);
     for Stored(part, at, magic, _) in &STORED {
         let there = all_but_one[*at..at + 4] == **magic;
@@ -345,4 +357,43 @@ fn the_blocks_load_without_a_valid_record() {
         want.current.menu = DEF;
         assert_eq!(open(&mut drive(&old, &new).0).2, want);
     }
+}
+
+/// A value that the newest valid record stored as none (console SCAL CLEAR, a generator zero never
+/// set) stays none after a restart: the block of the older copy does not come back. A torn block
+/// in the newest copy (`a_block_lost_in_the_newest_copy`) still falls back to the older one.
+#[test]
+fn a_cleared_value_does_not_come_back_from_the_older_copy() {
+    let cleared = Saved { gen: full(2).gen, ..Saved { current: full(2).current, ..none() } };
+    for (a, b) in
+        [(copy_of(&full(1), 1), copy_of(&cleared, 2)), (copy_of(&cleared, 2), copy_of(&full(1), 1))]
+    {
+        let (st, found, got) = open(&mut drive(&a, &b).0);
+        assert_eq!((found, st.seq(), got), (Found::Loaded, 2, cleared));
+    }
+    // one value cleared, the others kept
+    let part = Saved { gen_zero: None, ..full(2) };
+    let (st, _, got) = open(&mut drive(&copy_of(&full(1), 1), &copy_of(&part, 2)).0);
+    assert_eq!((st.seq(), got), (2, part));
+}
+
+/// A power cut between the flash pages of a save: the record of the newest copy is whole, the
+/// pages behind it are still erased. The blocks of the older copy count.
+#[test]
+fn a_power_cut_before_the_blocks_keeps_the_values_of_the_older_copy() {
+    const PAGE: usize = 256;
+    let (old, new) = (copy_of(&full(1), 1), copy_of(&full(2), 2));
+    let blocks_from = super::CAL_AT;
+    assert_eq!(blocks_from % PAGE, 0);
+    let mut cut = new;
+    cut[blocks_from..].fill(0xFF);
+    let (st, found, got) = open(&mut drive(&old, &cut).0);
+    assert_eq!((found, st.seq()), (Found::Loaded, 2));
+    let (want, now) = (full(1), full(2).current);
+    assert_eq!((got.selfcal, got.selfcal_on), (want.selfcal, want.selfcal_on));
+    assert_eq!(
+        (got.gen_zero, got.half_gain, got.phase),
+        (want.gen_zero, want.half_gain, want.phase)
+    );
+    assert_eq!(got.current, now);
 }
