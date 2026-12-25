@@ -442,20 +442,6 @@ pub fn decode(p: &[u8]) -> Option<Reading> {
 /// Frame count the chip sends for an overload (b2 b3 = ff ff; `Reading::overload`).
 pub const OVERLOAD_COUNT: u16 = 0xFFFF;
 
-/// Model variant from the *IDN model string: 'U' = 2400-count range names, 'E' = the 20 mF
-/// capacitance range is valid. HDS307S: neither.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct Variant {
-    pub count2400: bool,
-    pub cap_20mf: bool,
-}
-
-impl Variant {
-    pub fn from_model(model: &str) -> Self {
-        Variant { count2400: model.contains('U'), cap_20mf: model.contains('E') }
-    }
-}
-
 impl Reading {
     /// The frame measures: it names a function. A V / A frame needs the b5 AC or DC bit (a frame
     /// without one, e.g. the start state 30 00 00 00 00 20 00, is no reading; no rule reads it as open leads).
@@ -470,12 +456,12 @@ impl Reading {
     }
 
     /// Range name index: mV / mA input -> 0, A input -> 2 (10A), else the frame range; cap capped
-    /// at 6 (2mF) without the 20 mF variant.
-    pub fn range_index(&self, v: Variant) -> u8 {
+    /// at 6 (2mF): the HDS307S has no 20 mF range.
+    pub fn range_index(&self) -> u8 {
         match self.code {
             1 | 7 => 0,
             5 => 2,
-            _ if self.func == Some(Func::Cap) && !v.cap_20mf && self.range > 6 => 6,
+            _ if self.func == Some(Func::Cap) && self.range > 6 => 6,
             _ => self.range,
         }
     }
@@ -490,18 +476,16 @@ impl Reading {
         u32::from(self.count) * 1000 > limit_milli * 10u32.pow(u32::from(self.exp))
     }
     /// Ohm full scale of the frame range in its unit, x1000 (range 6 = the 110 MOhm limit).
-    fn ohm_full_scale_milli(&self, v: Variant) -> Option<u32> {
+    fn ohm_full_scale_milli(&self) -> Option<u32> {
         const FS: [u32; 7] = [200_000, 2_000, 20_000, 200_000, 2_000, 20_000, 110_000];
-        const FS_U: [u32; 7] = [240_000, 2_400, 24_000, 240_000, 2_400, 24_000, 110_000];
-        let t = if v.count2400 { &FS_U } else { &FS };
-        t.get(self.range as usize).copied()
+        FS.get(self.range as usize).copied()
     }
-    /// Overload (shown "OL"): ACV 750 V (760 V 2400-count), DCV 1000 V, Ohm 110 MOhm, current 11 A
-    /// are the limits above which it is shown; capacitance at range 7 without the 20 mF variant;
+    /// Overload (shown "OL"): ACV 750 V, DCV 1000 V, Ohm 110 MOhm, current 11 A
+    /// are the limits above which it is shown; capacitance at range 7 (no 20 mF range);
     /// plus an own rule: Ohm above the full scale of the frame range (measured on the device: 8343
     /// / exp 2 on the 2 kOhm range = 83.43 kOhm).
     /// With open leads the chip sends count 0xFFFF in all 7 Ohm ranges (measured).
-    pub fn overload(&self, v: Variant) -> bool {
+    pub fn overload(&self) -> bool {
         // The chip's own overload marker: count 0xFFFF (b2 b3 = ff ff; device frame b0 ff ff in
         // continuity / diode with open leads, menu walk). It is OL in every function. The chip
         // counts to about 20000 (measured in AC V), so the limits below still apply.
@@ -509,13 +493,13 @@ impl Reading {
             return true;
         }
         match (self.func, self.unit) {
-            (Some(Func::Acv), Unit::V) => self.above(if v.count2400 { 760 } else { 750 }),
+            (Some(Func::Acv), Unit::V) => self.above(750),
             (Some(Func::Dcv), Unit::V) => self.above(1000),
             (Some(Func::Ohm), Unit::Ohm | Unit::KOhm | Unit::MOhm) => {
-                self.ohm_full_scale_milli(v).is_some_and(|fs| self.above_milli(fs))
+                self.ohm_full_scale_milli().is_some_and(|fs| self.above_milli(fs))
             }
             (Some(Func::Aca | Func::Dca), Unit::A) => self.above(11),
-            (Some(Func::Cap), _) => self.range == 7 && !v.cap_20mf,
+            (Some(Func::Cap), _) => self.range == 7,
             _ => false,
         }
     }
@@ -527,27 +511,19 @@ impl Reading {
 }
 
 /// Range names per function; "" past the end and for diode / continuity.
-pub fn range_name(func: Func, index: u8, v: Variant) -> &'static str {
+pub fn range_name(func: Func, index: u8) -> &'static str {
     const ACV: [&str; 5] = ["200mV", "2V", "20V", "200V", "750V"];
-    const ACV_U: [&str; 5] = ["240mV", "2.4V", "24V", "240V", "750V"];
     const DCV: [&str; 5] = ["200mV", "2V", "20V", "200V", "1000V"];
-    const DCV_U: [&str; 5] = ["240mV", "2.4V", "24V", "240V", "1000V"];
     const AMP: [&str; 3] = ["200mA", "2A", "10A"];
-    const AMP_U: [&str; 3] = ["240mA", "2.4A", "10A"];
     const OHM: [&str; 7] = ["200Ω", "2kΩ", "20kΩ", "200kΩ", "2MΩ", "20MΩ", "100MΩ"];
-    const OHM_U: [&str; 7] = ["240Ω", "2.4kΩ", "24kΩ", "240kΩ", "2.4MΩ", "24MΩ", "100MΩ"];
     const CAP: [&str; 8] = ["20nF", "20nF", "200nF", "2uF", "20uF", "200uF", "2mF", "20mF"];
-    let t: &[&str] = match (func, v.count2400) {
-        (Func::Acv, false) => &ACV,
-        (Func::Acv, true) => &ACV_U,
-        (Func::Dcv, false) => &DCV,
-        (Func::Dcv, true) => &DCV_U,
-        (Func::Aca | Func::Dca, false) => &AMP,
-        (Func::Aca | Func::Dca, true) => &AMP_U,
-        (Func::Ohm, false) => &OHM,
-        (Func::Ohm, true) => &OHM_U,
-        (Func::Cap, _) => &CAP,
-        (Func::Diode | Func::Cont, _) => &[],
+    let t: &[&str] = match func {
+        Func::Acv => &ACV,
+        Func::Dcv => &DCV,
+        Func::Aca | Func::Dca => &AMP,
+        Func::Ohm => &OHM,
+        Func::Cap => &CAP,
+        Func::Diode | Func::Cont => &[],
     };
     t.get(index as usize).copied().unwrap_or("")
 }

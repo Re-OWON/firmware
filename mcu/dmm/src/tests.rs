@@ -157,7 +157,7 @@ fn decode_res_group() {
         (r.func, r.unit, r.range, r.count, r.exp),
         (Some(Func::Ohm), Unit::KOhm, 1, 8343, 2)
     );
-    assert!(r.overload(Variant::default()));
+    assert!(r.overload());
     assert_eq!(d(0, 0, 0x00), (Func::Ohm, Unit::Ohm));
     // c3: b7 = 0 -> unit from the range; b7 unit bits win over the range
     let u = |range, b7| decode(&pl(0xB, range, 1, 0, 0, 0, b7)).unwrap().unit;
@@ -200,24 +200,14 @@ fn decode_other_codes_and_short() {
 // ---------------------------------------------------------------- ranges, overload
 
 #[test]
-fn variant_from_model() {
-    assert_eq!(Variant::from_model("HDS307S"), Variant::default());
-    assert_eq!(Variant::from_model("X1U"), Variant { count2400: true, cap_20mf: false });
-    assert_eq!(Variant::from_model("X1E"), Variant { count2400: false, cap_20mf: true });
-}
-
-#[test]
 fn range_index_rules() {
-    let v = Variant::default();
-    let ri = |code, range, b5| decode(&pl(code, range, 1, 0, b5, 0, 0)).unwrap().range_index(v);
+    let ri = |code, range, b5| decode(&pl(code, range, 1, 0, b5, 0, 0)).unwrap().range_index();
     assert_eq!(ri(1, 3, 1), 0);
     assert_eq!(ri(7, 3, 1), 0);
     assert_eq!(ri(5, 0, 1), 2);
     assert_eq!(ri(3, 3, 1), 3);
     assert_eq!(ri(9, 1, 1), 1);
     assert_eq!(ri(0xE, 7, 0), 6);
-    let e = Variant { count2400: false, cap_20mf: true };
-    assert_eq!(decode(&pl(0xE, 7, 1, 0, 0, 0, 0)).unwrap().range_index(e), 7);
 }
 
 #[test]
@@ -229,75 +219,56 @@ fn range_kick_only_low_inputs_at_range_0() {
 
 #[test]
 fn range_names() {
-    let v = Variant::default();
-    let u = Variant { count2400: true, cap_20mf: false };
-    assert_eq!(range_name(Func::Dcv, 4, v), "1000V");
-    assert_eq!(range_name(Func::Acv, 4, v), "750V");
-    assert_eq!(range_name(Func::Dcv, 1, u), "2.4V");
-    assert_eq!(range_name(Func::Dca, 0, v), "200mA");
-    assert_eq!(range_name(Func::Aca, 2, u), "10A");
-    assert_eq!(range_name(Func::Ohm, 6, v), "100MΩ");
-    assert_eq!(range_name(Func::Ohm, 4, u), "2.4MΩ");
-    assert_eq!(range_name(Func::Cap, 7, u), "20mF");
-    assert_eq!(range_name(Func::Diode, 0, v), "");
-    assert_eq!(range_name(Func::Dcv, 5, v), "");
+    assert_eq!(range_name(Func::Dcv, 4), "1000V");
+    assert_eq!(range_name(Func::Acv, 4), "750V");
+    assert_eq!(range_name(Func::Dca, 0), "200mA");
+    assert_eq!(range_name(Func::Aca, 2), "10A");
+    assert_eq!(range_name(Func::Ohm, 6), "100MΩ");
+    assert_eq!(range_name(Func::Cap, 7), "20mF");
+    assert_eq!(range_name(Func::Diode, 0), "");
+    assert_eq!(range_name(Func::Dcv, 5), "");
 }
 
-/// The ACV limit at the top range (exp 1, b4 = 0x44 as recorded for DC V range 4): 750.0 V, 760.0 V
-/// on the 2400-count variant.
+/// The ACV limit at the top range (exp 1, b4 = 0x44 as recorded for DC V range 4): 750.0 V.
 #[test]
 fn acv_top_limit_at_the_top_range_exponent() {
-    let v = Variant::default();
-    let u = Variant { count2400: true, cap_20mf: false };
     let r = |count| decode(&pl(3, 4, count, 0x44, 2, 0, 0)).unwrap();
-    assert!(!r(7500).overload(v));
-    assert!(r(7501).overload(v));
-    assert!(!r(7600).overload(u));
-    assert!(r(7601).overload(u));
+    assert!(!r(7500).overload());
+    assert!(r(7501).overload());
 }
 
 #[test]
 fn overload_limits() {
-    let v = Variant::default();
-    let u = Variant { count2400: true, cap_20mf: false };
     // DCV: 1000.1 V over, 1000.0 V not
     let r = |code, b4, b5, count, b7| decode(&pl(code, 4, count, b4, b5, 0, b7)).unwrap();
-    assert!(r(3, 0, 1, 10001, 0).overload(v));
-    assert!(!r(3, 0, 1, 10000, 0).overload(v));
+    assert!(r(3, 0, 1, 10001, 0).overload());
+    assert!(!r(3, 0, 1, 10000, 0).overload());
     // sign does not matter
-    assert!(r(3, 0x01, 1, 10001, 0).overload(v));
-    // ACV 755.0 V: over at 2000 count, not at 2400
-    assert!(r(3, 0, 2, 7550, 0).overload(v));
-    assert!(!r(3, 0, 2, 7550, 0).overload(u));
+    assert!(r(3, 0x01, 1, 10001, 0).overload());
+    // ACV 755.0 V: over
+    assert!(r(3, 0, 2, 7550, 0).overload());
     // mV unit never
-    assert!(!r(1, 0x02, 1, 60000, 0).overload(v));
+    assert!(!r(1, 0x02, 1, 60000, 0).overload());
     // current 11.01 A (exp 2)
-    assert!(r(5, 0x20, 1, 1101, 0).overload(v));
-    assert!(!r(5, 0x20, 1, 1100, 0).overload(v));
+    assert!(r(5, 0x20, 1, 1101, 0).overload());
+    assert!(!r(5, 0x20, 1, 1100, 0).overload());
     // Ohm 110.1 MOhm
-    assert!(r(0xB, 0, 0, 1101, 0x14).overload(v));
-    // c3 range full scale (frame range 4 = 2 MOhm here): 2.0001 MOhm over, 2.0000 not; 2400-count 2.4 MOhm
-    assert!(r(0xB, 0x08, 0, 20001, 0x14).overload(v));
-    assert!(!r(0xB, 0x08, 0, 20000, 0x14).overload(v));
-    assert!(!r(0xB, 0x08, 0, 20001, 0x14).overload(u));
-    assert!(r(0xB, 0x08, 0, 24001, 0x14).overload(u));
+    assert!(r(0xB, 0, 0, 1101, 0x14).overload());
+    // c3 range full scale (frame range 4 = 2 MOhm here): 2.0001 MOhm over, 2.0000 not
+    assert!(r(0xB, 0x08, 0, 20001, 0x14).overload());
+    assert!(!r(0xB, 0x08, 0, 20000, 0x14).overload());
     // kOhm unit (b7 0x11) on range 4: full scale 2.000 in the unit of the frame -> 1101 kOhm (exp 1) over
-    assert!(r(0xB, 0, 0, 1101, 0x11).overload(v));
-    assert!(!r(0xB, 0x08, 0, 19999, 0x11).overload(v));
+    assert!(r(0xB, 0, 0, 1101, 0x11).overload());
+    assert!(!r(0xB, 0x08, 0, 19999, 0x11).overload());
     // Range 0 open-lead frame of this chip (count 0, captured on the device) is not OL.
     // HYPOTHESIS: an open lead reads count 0; a resistor on the input would read count > 0 or OL.
-    assert!(!decode(&[0xB0, 0, 0, 0, 0, 0x20, 0]).unwrap().overload(v));
+    assert!(!decode(&[0xB0, 0, 0, 0, 0, 0x20, 0]).unwrap().overload());
     // range 6: the 110 MOhm limit
-    let t = |count| decode(&pl(0xB, 6, count, 0x20, 0, 0, 0)).unwrap().overload(v);
+    let t = |count| decode(&pl(0xB, 6, count, 0x20, 0, 0, 0)).unwrap().overload();
     assert!(t(11001) && !t(11000));
     // cap range 7
-    assert!(decode(&pl(0xE, 7, 1, 0, 0, 0x80, 0)).unwrap().overload(v));
-    assert!(
-        !decode(&pl(0xE, 7, 1, 0, 0, 0x80, 0))
-            .unwrap()
-            .overload(Variant { count2400: false, cap_20mf: true })
-    );
-    assert!(!decode(&pl(0xE, 6, 1, 0, 0, 0x80, 0)).unwrap().overload(v));
+    assert!(decode(&pl(0xE, 7, 1, 0, 0, 0x80, 0)).unwrap().overload());
+    assert!(!decode(&pl(0xE, 6, 1, 0, 0, 0x80, 0)).unwrap().overload());
 }
 
 // ---------------------------------------------------------------- switch lines
@@ -548,16 +519,15 @@ fn reader_never_emits_short_payloads() {
 /// 6.5535 V; it is the chip's overload marker = OL like Ohm.
 #[test]
 fn ffff_count_is_overload_in_cont_and_diode() {
-    let v = Variant::default();
     // continuity: code B range 0, count ff ff, exp 2 (b4 bit5), b7 bit3 = cont
     let cont = decode(&[0xB0, 0xFF, 0xFF, 0x20, 0x00, 0x20, 0x08]).unwrap();
     assert_eq!(cont.func, Some(Func::Cont));
-    assert!(cont.overload(v));
+    assert!(cont.overload());
     // diode: count ff ff, exp 4 (b4 bit3), b7 bit1 = diode
     let diode = decode(&[0xB0, 0xFF, 0xFF, 0x08, 0x00, 0x20, 0x02]).unwrap();
     assert_eq!(diode.func, Some(Func::Diode));
-    assert!(diode.overload(v));
+    assert!(diode.overload());
     // a real reading in range is not
     let ok = decode(&[0xB0, 0x00, 0x7B, 0x20, 0x00, 0x20, 0x08]).unwrap();
-    assert!(!ok.overload(v));
+    assert!(!ok.overload());
 }

@@ -221,7 +221,7 @@ fn bit_subsets(mask: u8) -> std::vec::Vec<u8> {
 /// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text of each DMM slot against its room (function name x 48..167,
 /// left half of the top bar beside the range; range text right-aligned to 284 from x 168; state texts x 48..284; value
 /// (XL) x 10..247; unit x 254..311; the note x 20..309; tray values 78). The readings are decoded frames
-/// (`dmm::decode`, `Variant::default()`, no session): for each frame code the bits that code reads (decode: b4 sign, exp,
+/// (`dmm::decode`, no session): for each frame code the bits that code reads (decode: b4 sign, exp,
 /// the mV bit; b5 AC/DC; b6 auto and the F / uV bits; b7 the Ohm / Cont / Diode / unit bits, the cap mF bit), the range nibble
 /// 0..=15, the counts 0, 1999, 65534 and 0xFFFF (the value slot per count), exp 1..4, both signs. Run with `--nocapture`.
 #[test]
@@ -245,7 +245,6 @@ fn slot_fit_list() {
         ],
         n: 0,
     };
-    let v = Variant::default();
     let funcs =
         [Func::Dcv, Func::Acv, Func::Dca, Func::Aca, Func::Ohm, Func::Cont, Func::Diode, Func::Cap];
     let inputs = [
@@ -325,9 +324,9 @@ fn slot_fit_list() {
                                     ];
                                     let Some(r) = dmm::decode(&frame) else { continue };
                                     let ctx = || std::format!("frame {frame:02x?}");
-                                    sl.put(k, value_text(&r, v).as_str(), &ctx);
+                                    sl.put(k, value_text(&r).as_str(), &ctx);
                                     sl.put(7, unit_text(&r).as_str(), &ctx);
-                                    sl.put(8, range_text(&r, v).as_str(), &ctx);
+                                    sl.put(8, range_text(&r).as_str(), &ctx);
                                     if let Some(func) = r.func {
                                         sl.put(0, func_name(func, r.input), &ctx);
                                     }

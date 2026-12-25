@@ -4,7 +4,7 @@
 //! timing) and runs the plans these calls return; `ui::dmm_screen` draws a `Session` and maps keys to
 //! plans; the SCPI model (`:DMM:...`) reads and steers the same `Session`.
 
-use crate::{Plan, Reading, State, Stats, Target, Variant};
+use crate::{Plan, Reading, State, Stats, Target};
 use scope_core::file_result::FileResult;
 
 /// Chip link after the DMM mode entry (`crate::mode_plan`). The entry has no answer handshake (0xBB
@@ -77,7 +77,6 @@ pub struct Session {
     /// `Session::last_function`). Reset by `enter` only (`restart_after_reload` keeps it); `leave`
     /// keeps it. Not read by `state()`, the plans or the soft keys.
     last_measuring: Option<Reading>,
-    variant: Variant,
     /// One-line note (refused key, link error); cleared by the next key.
     note: Option<Note>,
     /// Frames received since the start (link activity on the screen).
@@ -144,7 +143,6 @@ impl Session {
             hold: false,
             shown: None,
             last_measuring: None,
-            variant: Variant { count2400: false, cap_20mf: false },
             note: None,
             frames: 0,
             range_goal: None,
@@ -192,10 +190,6 @@ impl Session {
         self.hold
     }
 
-    pub fn variant(&self) -> Variant {
-        self.variant
-    }
-
     /// The link state set directly (a test of the screen, no frame needed).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_link(&mut self, link: Link) {
@@ -212,11 +206,6 @@ impl Session {
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_last(&mut self, last: Option<Reading>) {
         self.last = last;
-    }
-
-    /// The model's variant, from the unit's identity (`enter` keeps it).
-    pub fn set_variant(&mut self, variant: Variant) {
-        self.variant = variant;
     }
 
     /// The note line of the page (None = none).
@@ -271,7 +260,7 @@ impl Session {
     /// Entering DMM mode: the mode key plan (power on, 500 ms, 0xEE, pattern 0 = DCV); no 0xCC.
     /// Drops a queued plan and a running leave.
     pub fn enter(&mut self) -> Plan {
-        *self = Session { variant: self.variant, link: Link::Starting, ..Session::new() };
+        *self = Session { link: Link::Starting, ..Session::new() };
         crate::mode_plan()
     }
 
@@ -286,7 +275,7 @@ impl Session {
         let range = self.range_goal.map(|g| g.index);
         let resume = self.last_measuring.and_then(|r| {
             let s = r.state()?;
-            let range = range.or_else(|| (!r.auto).then(|| r.range_index(self.variant)));
+            let range = range.or_else(|| (!r.auto).then(|| r.range_index()));
             Some(Resume { target: Target { func: s.func, low: s.input.is_low() }, range })
         });
         // what the user set on this side stays (`enter` less): the hold with its reading, the
@@ -410,7 +399,7 @@ impl Session {
         if !self.hold {
             self.shown = r.measuring().then_some(r);
         }
-        self.stats.add(&r, self.variant);
+        self.stats.add(&r);
         if !r.measuring() {
             return None;
         }
@@ -436,7 +425,7 @@ impl Session {
             g.wait -= 1;
             return None;
         }
-        if !r.auto && r.range_index(self.variant) == g.index {
+        if !r.auto && r.range_index() == g.index {
             self.range_goal = None;
             return None;
         }

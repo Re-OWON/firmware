@@ -5,8 +5,8 @@
 use crate::log::{LogPass, LogWriter, PENDING, Push, State};
 use crate::{FileResult, Lend, SECTOR};
 use core::fmt::Write as _;
+use dmm::Reading;
 use dmm::text::{range_text, unit_text, value_text};
-use dmm::{Reading, Variant};
 use fpgamap::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
 use fpgamap::text::rounded;
 use fpgamap::user::Probe;
@@ -145,16 +145,16 @@ pub fn scope_row(
 }
 
 /// One DMM row: the texts the DMM screen shows (overload = "OL"); no reading yet = empty fields.
-pub fn dmm_row(elapsed_ms: u32, reading: Option<&Reading>, variant: Variant) -> Row {
+pub fn dmm_row(elapsed_ms: u32, reading: Option<&Reading>) -> Row {
     let mut r = Row::new();
     elapsed(&mut r, elapsed_ms);
     let _ = r.write_char(',');
     if let Some(x) = reading {
-        let _ = r.write_str(value_text(x, variant).as_str());
+        let _ = r.write_str(value_text(x).as_str());
         let _ = r.write_char(',');
         let _ = r.write_str(unit_text(x).as_str());
         let _ = r.write_char(',');
-        let _ = r.write_str(range_text(x, variant).as_str());
+        let _ = r.write_str(range_text(x).as_str());
     } else {
         let _ = r.write_str(",,");
     }

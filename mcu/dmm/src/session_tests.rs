@@ -59,19 +59,17 @@ fn start_state_frame_is_not_measuring() {
     assert_eq!((d.shown(), d.meter()), (None, Meter::Streaming));
 }
 
-/// `enter` resets the session (keeps the variant), starts the link and returns the mode plan; `start_timeout` moves
+/// `enter` resets the session starts the link and returns the mode plan; `start_timeout` moves
 /// Starting to Failed only.
 #[test]
 fn enter_resets_and_starts() {
     let mut d = running();
-    d.variant.count2400 = true;
     let _ = d.frame(&DCV);
     d.set_hold(true);
     d.set_note(Note::Logging);
     d.range_goal = Some(RangeGoal { index: 1, presses: 3, wait: 0 });
     assert_eq!(d.enter(), crate::mode_plan());
     let mut fresh = Session::new();
-    fresh.variant.count2400 = true;
     fresh.link = Link::Starting;
     assert_eq!(d, fresh);
     d.start_timeout();
@@ -131,7 +129,7 @@ fn goal_step_presses_settles_reaches_gives_up() {
     let manual: Reading = crate::decode(&pl(3, 2, 1234, 0x10, 0x01, 0, 0)).unwrap();
     assert!(!manual.auto);
     assert_eq!(d.goal_step(&manual), None, "no goal");
-    let idx = manual.range_index(d.variant);
+    let idx = manual.range_index();
     // reached: the goal ends without a press
     d.range_goal = Some(RangeGoal { index: idx, presses: GOAL_PRESSES, wait: 0 });
     assert_eq!(d.goal_step(&manual), None);
@@ -156,7 +154,7 @@ fn goal_step_presses_settles_reaches_gives_up() {
     assert_eq!((d.range_goal, d.note), (None, Some(Note::RangeNotReached)));
     // auto range on the goal index still presses (auto -> manual)
     let auto = crate::decode(&DCV).unwrap();
-    d.range_goal = Some(RangeGoal { index: auto.range_index(d.variant), presses: 1, wait: 0 });
+    d.range_goal = Some(RangeGoal { index: auto.range_index(), presses: 1, wait: 0 });
     assert_eq!(d.goal_step(&auto), crate::range_plan(auto.state()));
 }
 

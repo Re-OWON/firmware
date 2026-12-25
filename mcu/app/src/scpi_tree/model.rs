@@ -399,22 +399,15 @@ impl DmmAsk {
     }
 }
 
-/// The model name: the one source of `:MODel?`, `*IDN?` and the DMM session variant.
+/// The model name: the one source of `:MODel?` and `*IDN?` (the DMM has no variant, C10).
 pub const MODEL: &str = "HDS307S";
-
-/// A fresh DMM session whose variant follows `MODEL`.
-pub fn dmm_session() -> Session {
-    let mut s = Session::new();
-    s.set_variant(::dmm::Variant::from_model(MODEL));
-    s
-}
 
 impl Instrument {
     pub fn new(version: &'static str, serial: &'static str) -> Self {
         Instrument {
             pending: Pending::new(),
             dmm_changed: false,
-            dmm: dmm_session(),
+            dmm: Session::new(),
             dmm_ask: DmmAsk::default(),
             version,
             serial,

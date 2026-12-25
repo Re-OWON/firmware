@@ -264,7 +264,7 @@ impl Unit {
     /// The fw facts from the unit state (fw remote_facts: the facts these commands read).
     fn sync(&mut self) -> Facts<'static> {
         let i = &mut self.i;
-        i.dmm = crate::scpi_tree::dmm_session();
+        i.dmm = ::dmm::Session::new();
         let mc = menu_choices(&self.app.settings, &self.engine);
         Facts {
             screen_available: true,
@@ -719,6 +719,21 @@ fn a_remote_stop_or_setup_change_ends_a_pending_trigger_centre_and_a_resume_keep
         assert_eq!(u.app.centre().pending(), keeps, "{message}");
         assert!(!u.app.centre_tick(&mut u.engine, &mut u.note, 60_000));
         assert_eq!(u.note.tag() == "NoSig", keeps, "{message}");
+    }
+}
+
+/// A remote `:RUNN RUN` with no Trigger Centre wait pending leaves nothing pending, and a tick long
+/// after any deadline shows no note (held before 0aac907118 by a test of the chord function).
+#[test]
+fn a_remote_run_with_no_trigger_centre_wait_pending_leaves_nothing_pending() {
+    for before in [":RUNN RUN", ":RUNN STOP"] {
+        let mut u = Unit::boot();
+        u.scpi(before);
+        assert!(!u.app.centre().pending(), "{before}");
+        u.scpi(":RUNN RUN");
+        assert!(!u.app.centre().pending(), "{before}, then RUN");
+        assert!(!u.app.centre_tick(&mut u.engine, &mut u.note, 60_000), "{before}, then RUN");
+        assert_ne!(u.note.tag(), "NoSig", "{before}, then RUN");
     }
 }
 
