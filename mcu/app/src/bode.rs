@@ -105,8 +105,9 @@ impl App {
     }
 
     /// Ends a running sweep (Stop, output found off, a refused point, a frequency the user set,
-    /// `App::idle_for_selfcal`, `Start::ImageLoaded`): run bit cleared, the Go frequency back (not
-    /// over the user's own). Output off: the frequency goes into the settings only (the next
+    /// `App::idle_for_selfcal`, `Start::ImageLoaded`): run bit cleared, the generator back to the
+    /// values from before Go (a value the user changed stays, a frequency too: then the values
+    /// given back are clamped to it). Output off: the values go into the settings only (the next
     /// output-on writes it all); output on: through the generator write, which a file load refuses:
     /// then the sweep stays and the first tick after the load ends it. Never switches the output
     /// on.
@@ -115,8 +116,7 @@ impl App {
         if self.gen.on && ports.arb_loading() {
             return;
         }
-        let moved = self.bode.moved(self.gen.f_uhz());
-        if self.bode.stop() && !moved {
+        if self.bode.stop() {
             self.bode_restore_gen(ports);
         }
     }
@@ -699,5 +699,89 @@ mod tests {
         }
         run_to_end(&mut u);
         assert_eq!(recorded_gen(&u.app), before.saved_bytes());
+    }
+
+    /// Points until the sweep's frequency is above 100 kHz: Rise, Fall and the burst period are
+    /// clamped by it.
+    fn run_above_100_khz(u: &mut Unit) {
+        tick(u, false);
+        for _ in 0..400 {
+            if u.app.gen.f_uhz() > 100_000_000_000 {
+                return;
+            }
+            point(u);
+        }
+        panic!("the sweep does not get above 100 kHz");
+    }
+
+    /// The user sets 3 kHz as a key does (`Command::Gen`, the values as shown) or as SCPI does.
+    fn user_sets_3_khz(u: &mut Unit, by_scpi: bool) {
+        if by_scpi {
+            u.scpi(":FUNCtion:FREQuency 3000");
+        } else {
+            let mut next = *u.app.gen;
+            next.set(Field::Freq, 3_000_000_000);
+            assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine), Ok(true));
+        }
+        assert_eq!(u.app.gen.f_uhz(), 3_000_000_000, "the user's frequency is in");
+        tick(u, false); // the sweep sees it and ends
+        assert!(!u.app.bode.active() && !u.app.settings.bode_running(), "the sweep ended");
+    }
+
+    /// A frequency the user sets during the sweep ends it: Rise, Fall and the burst period the
+    /// sweep clamped come back (they fit 3 kHz), the user's frequency stays.
+    #[test]
+    fn a_frequency_the_user_sets_during_the_sweep_gets_the_clamped_values_back() {
+        for by_scpi in [false, true] {
+            let before = pulse_before();
+            let mut u = go_from(before, 1, 3);
+            run_above_100_khz(&mut u);
+            assert!(u.app.gen.get(Field::Rise) < 100_000, "the sweep clamped Rise");
+            user_sets_3_khz(&mut u, by_scpi);
+            let mut want = before;
+            want.set(Field::Freq, 3_000_000_000);
+            want.set(Field::Rise, 100_000);
+            want.set(Field::Fall, 100_000);
+            assert_eq!(
+                (u.app.gen.get(Field::Rise), u.app.gen.get(Field::Fall)),
+                (100_000, 100_000),
+                "scpi {by_scpi}: Rise and Fall as before Go"
+            );
+            assert_eq!(*u.app.gen, want, "scpi {by_scpi}");
+
+            let before = burst_before();
+            let mut u = go_from(before, 0, 0);
+            tick(&mut u, false);
+            for _ in 0..3 {
+                point(&mut u);
+            }
+            let swept = u.app.gen.modulation().burst_period_us();
+            assert_ne!(swept, before.modulation().burst_period_us(), "the sweep clamped it");
+            user_sets_3_khz(&mut u, by_scpi);
+            assert_eq!(
+                u.app.gen.modulation().burst_period_us(),
+                before.modulation().burst_period_us(),
+                "scpi {by_scpi}: the burst period as before Go"
+            );
+            let mut want = before;
+            want.set(Field::Freq, 3_000_000_000);
+            assert_eq!(*u.app.gen, want, "scpi {by_scpi}");
+        }
+    }
+
+    /// The user changes Rise and the frequency during the sweep: both stay, Fall comes back.
+    #[test]
+    fn a_rise_and_a_frequency_the_user_sets_during_the_sweep_stay() {
+        let before = pulse_before();
+        let mut u = go_from(before, 1, 3);
+        run_above_100_khz(&mut u);
+        let mut next = *u.app.gen;
+        next.set(Field::Rise, 2_000);
+        assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine), Ok(true));
+        user_sets_3_khz(&mut u, false);
+        let mut want = before;
+        want.set(Field::Freq, 3_000_000_000);
+        want.set(Field::Rise, 2_000);
+        assert_eq!(*u.app.gen, want);
     }
 }

@@ -216,7 +216,8 @@ impl Sweep {
 
     /// The end of the sweep: `gen` (the settings, output state as it is) gets back what the sweep's
     /// frequency steps clamped (Rise, Fall, levels, burst count and period) and the frequency. A
-    /// value the user changed during the sweep stays.
+    /// value the user changed during the sweep stays, the frequency too; what is given back is
+    /// clamped to the frequency that results.
     pub fn give_back(&self, gen: &mut GenSettings) {
         gen.give_back_freq_dependent(&self.before, &self.written);
     }
