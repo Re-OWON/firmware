@@ -208,6 +208,34 @@ mod tests {
         assert_eq!(u.app.gen.f_uhz(), USER_UHZ, "the frequency from before Go");
     }
 
+    /// Measure Source Math with Math on: the runs measure the Math stream, but not during an
+    /// autoset, a Self-cal or a Bode sweep (they read the channel measures; fw take_run/hot.rs
+    /// `loop_start`), and again after each.
+    #[test]
+    fn the_runs_measure_the_channels_while_a_sweep_an_autoset_or_a_selfcal_runs() {
+        let mut u = go();
+        u.app.settings.set_bode_running(false);
+        u.app.settings.set_math(1);
+        u.app
+            .settings
+            .set(scope_core::user::Setting::MeasureSource, scope_core::user::MEASURE_SOURCE_MATH);
+        assert!(u.app.runs_measure_math(), "idle: the user's Math source");
+        u.app.settings.set_bode_running(true);
+        assert!(!u.app.runs_measure_math(), "Bode sweep");
+        u.app.settings.set_bode_running(false);
+        assert!(u.app.runs_measure_math(), "the setting is used again after the sweep");
+        u.app.autoset_begin(&mut u.engine, 0);
+        assert!(u.app.autoset().is_some(), "an autoset runs");
+        assert!(!u.app.runs_measure_math(), "autoset");
+        u.app.autoset = None;
+        assert!(u.app.runs_measure_math(), "after the autoset");
+        assert!(u.app.selfcal_begin(&mut u.engine, 0), "a Self-cal run starts");
+        assert!(!u.app.runs_measure_math(), "Self-cal");
+        u.app.selfcal = crate::selfcal::SelfCalState::Idle;
+        assert!(u.app.runs_measure_math(), "after the Self-cal");
+        assert!(u.app.settings.measure_math(), "the user's choice was never changed");
+    }
+
     /// Go in the menu with Stop not above Start: Math and the FFT view keep their lane, the
     /// generator is not touched, the note line names the reason. With a good range Go takes the
     /// lane.
