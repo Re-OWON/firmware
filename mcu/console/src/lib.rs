@@ -7,23 +7,9 @@
 //! own analysis of a record (trace spans, measurements, FFT; interface v3 has no FPGA trace render,
 //! measure engine or FFT; fpgamap/src/shadow/ and fpgamap/src/take.rs hold it). Grammar: every
 //! command is documented once, on its variant of `Action` / the domain enums below (argument forms,
-//! reply formats, refusals); `ID?` has no variant (`Action::Reply`). Index by domain
-//! (rows of the one keyword table parse/table.rs; fw handler fw/src/console_cmd/<domain>.rs):
-//!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? CRASH? HANG DMM? DMMUI?
-//!       DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
-//!   Probe   FPGA? DMA? DSET XR REG? REG
-//!   Loop    LOOP? LOOP BINS? LOOP STEPS? LOOP NS? LOOP SUMS? LOOP SWEEP? LOOP BANDS? LOOP EV? LOOP
-//!       CLEAR
-//!   Screen  XE SCREEN FRAME? SCREENSHOT SHOT? XW PIX? NOTE? FOCUS? GENUI? REF? CALIB?
-//!   Keys    KEY KEY .. HOLD ACQ MEAS? FFT FFT? FFT 1 SETUP? SETUP2? SETUP3? SLOT? SLOT CLR
-//!   Selfcal SCAL CLEAR SCAL? SCAL SET SCAL HALF? SCAL GAIN SCAL TRIM FE? PHASE? PHASE PHASE SCAN
-//!   PHASE LOG?
-//!   Shadow  SHADOW SHADOW FFT SHADOW LOOP SHADOW LOOP END SHADOW LOOP? DECODE? MASK? ETS? SHADOW
-//!       DEFER SHADOW SPREAD <us> SHADOW CHAIN SHADOW DEPTH SHADOW? SHADOWM?
-//!   Record  RTAKE? RDUMP?
-//!   Pages   SHADOWF? SHADOWR? SHADOWS? SHADOWC?
-//!   Flash   SREAD? S1ID? S1CRC? S1E S1W RELOAD
-//!   Scpi    SCPI
+//! reply formats, refusals); `ID?` has no variant (`Action::Reply`). All commands are listed in the
+//! keyword table parse/table.rs, one row per form; the fw handler of a domain is
+//! fw/src/console_cmd/<domain>.rs.
 //! Modules: parse.rs (the grammar interpreter `parse_line`) and parse/table.rs (one row per command
 //! form), args.rs (number and argument parsing), gate.rs (busy / hold rules),
 //! loop_stat.rs (the main-loop time histogram);
