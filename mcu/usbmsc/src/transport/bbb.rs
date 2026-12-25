@@ -1271,7 +1271,7 @@ mod tests {
     }
 
     /// Builds a CBW. `data_len` of 0 yields a no-data command.
-    /// The Data-Out bytes the test host sends: every byte differs from its neighbours, so a wrong copy shows.
+    /// The Data-Out bytes the test host sends: each differs from its neighbours.
     fn out_data(len: usize) -> Vec<u8> {
         (0..len).map(|i| (i as u8) ^ 0xA5).collect()
     }

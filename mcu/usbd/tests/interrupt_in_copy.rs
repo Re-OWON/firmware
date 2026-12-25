@@ -43,7 +43,7 @@ fn interrupts_on() -> bool {
     wait.recv_timeout(FREE_WAIT).is_ok()
 }
 
-/// Notes whether interrupts are on during the next copy: (`on`, `ran` = the copy happened and the hook ran).
+/// Notes whether interrupts are on during the next copy: (`on`, `ran` = the hook ran).
 fn watch_next_copy(peripheral: &Peripheral<UsbdModel>) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
     let (on, ran) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
     let (seen, did_run) = (on.clone(), ran.clone());

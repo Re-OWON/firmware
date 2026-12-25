@@ -39,10 +39,11 @@ fn back_to_back_in_long_pass(variant: Variant) -> (bool, bool) {
     let first = fw.data_stage(DEVICE_DESCRIPTOR_LENGTH, fw.now_us + model::fw::HOST_TIMEOUT_US);
     assert!(model::fw::is_device_descriptor(&first), "{variant:?}: request 1 data stage");
 
-    // long main pass: the status ZLP of request 1, then the SETUP of request 2, no poll in between. The model has no time:
-    // `host_out` runs the interrupt entry at once (the ZLP is re-armed before the SETUP), so the SETUP is never blocked
-    // here and LONG_PASS_US only moves the host clock. With the entry late (model `host_out` without `interrupt`) the
-    // variants differ: Discard NAKs the SETUP, AckDrop and AcceptUnflagged lose the second request (checked 12-25).
+    // long main pass: the status ZLP of request 1, then the SETUP of request 2, no poll between.
+    // The model has no time: `host_out` runs the interrupt entry at once, so the SETUP is never
+    // blocked here and LONG_PASS_US only moves the host clock. With a late entry (model
+    // `host_out` without `interrupt`) the variants differ: Discard NAKs the SETUP, AckDrop and
+    // AcceptUnflagged lose the second request (checked 12-25).
     assert_eq!(fw.host_out(0, &[]), Handshake::Ack, "{variant:?}: status ZLP of request 1");
     let second_acked = fw.host_setup(GET_DEVICE_DESCRIPTOR) == Handshake::Ack;
     fw.now_us += LONG_PASS_US;

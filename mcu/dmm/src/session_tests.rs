@@ -637,8 +637,8 @@ fn stats_shown_count_fits_and_keeps_the_value() {
     }
 }
 
-/// Literal values over each step of a unit family (the key table above and the shown count of the pairing test use the same
-/// `key_of`): 25.00 of the smaller unit and 1.000 of the next one show as 0.025 and 1.000 of the next.
+/// Literal values over each step of a unit family (the pairing test uses the same `key_of` on
+/// both sides): 25.00 of the smaller unit and 1.000 of the next show as 0.025 and 1.000 of it.
 #[test]
 fn stats_shown_across_each_family_step_in_literal_values() {
     let steps = [

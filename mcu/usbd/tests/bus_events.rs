@@ -87,8 +87,8 @@ fn resume_then_suspend_before_one_poll_suspends() {
     polls(&mut fw);
     assert_eq!(fw.state(), UsbDeviceState::Suspend);
     assert_ne!(force_suspend(&mut fw), 0, "the first suspend stopped the peripheral");
-    // the resume (clears FSUSP) and the suspend that follows are both latched before one poll: only the second one is
-    // seen after the polls, so a driver that drops either latch leaves the peripheral awake
+    // the resume (clears FSUSP) and the suspend after it are both latched before one poll:
+    // a driver that drops either latch leaves the peripheral awake
     fw.resume();
     fw.suspend();
     polls(&mut fw);

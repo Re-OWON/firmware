@@ -840,7 +840,7 @@ fn suspend_resume_keeps_order_and_base() {
     want.extend_from_slice(b"3\n");
     assert_eq!(out.0, want);
     assert_eq!(t.errors(), Vec::<i16>::new());
-    // the same unit again in a new message suspends again (`ready` of the test device was taken by get_slow)
+    // the same unit again in a new message suspends again (get_slow took `ready` of the device)
     let mut out = Sink::new();
     assert_eq!(
         t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out),

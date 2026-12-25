@@ -108,8 +108,8 @@ fn a_read_under_held_passes_runs_out_of_time_on_a_packet_boundary() {
     let mut unit = Unit::boot();
     let got = unit.read_block(false);
     println!("{got} B in {COMMAND_US} us");
-    // the model serves at most 2 packets per held pass (the unit moved 28 packets = 1792 B in this time: the model is
-    // the stricter one); 30 s = 9 held passes, 17 packets in them
+    // the model serves at most 2 packets per held pass (the unit moved 28 packets = 1792 B in
+    // this time: the model is the stricter one); 30 s = 9 held passes, 17 packets in them
     let passes = COMMAND_US.div_ceil(HELD_PASS_US);
     assert_eq!((passes, got), (9, 17 * 64), "{got} B");
 }
