@@ -102,6 +102,11 @@ impl ChMeas {
     fn at_gnd(&self) -> bool {
         i64::from(self.level.mean_milli_code).abs() < 2 * i64::from(FLAT_CODES) * 1000
     }
+
+    /// A mean no open or grounded input has (`Levels::off_gnd`).
+    fn off_gnd(&self) -> bool {
+        i64::from(self.level.mean_milli_code).abs() >= i64::from(FLAT_CODES) * 1000
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,8 +142,8 @@ struct Look {
 
 /// The levels a channel showed in records without a period, from GND. A signal slower than
 /// the FPGA counter measures is flat in a short record, but at another level in the next one; an
-/// open or a grounded input and a rail stay where they are. Not told from a rail: a signal with a
-/// period as long as a pass (about 1 s), which every pass meets at the same level.
+/// open or a grounded input and a rail stay where they are. So does a signal with a period as long
+/// as a pass (about 1 s), until one pass waits longer (`UNEVEN_MS`).
 #[derive(Clone, Copy, Debug)]
 struct Levels {
     /// Lowest and highest level in 1/100 codes, each of the range it was measured at.
@@ -181,12 +186,13 @@ impl Levels {
         }
     }
 
-    /// These levels and those of the record `new`.
+    /// These levels and those of the record `new`; of two levels the one that is further
+    /// out by more than the offset of its range.
     fn with(mut self, new: Levels) -> Levels {
-        if new.lo_uv() < self.lo_uv() {
+        if new.lo_uv() + offset_uv(new.lo_range) < self.lo_uv() + offset_uv(self.lo_range) {
             (self.lo_centi_code, self.lo_range) = (new.lo_centi_code, new.lo_range);
         }
-        if new.hi_uv() > self.hi_uv() {
+        if new.hi_uv() - offset_uv(new.hi_range) > self.hi_uv() - offset_uv(self.hi_range) {
             (self.hi_centi_code, self.hi_range) = (new.hi_centi_code, new.hi_range);
         }
         self.min_range = self.min_range.min(new.min_range);
@@ -201,8 +207,27 @@ impl Levels {
         i64::from(self.hi_centi_code) * code_uv(self.hi_range) / 100
     }
 
+    fn mid_uv(&self) -> i64 {
+        self.lo_uv().midpoint(self.hi_uv())
+    }
+
+    /// Position (px of the GND marker) that puts their middle at the screen centre at `range`,
+    /// clamped to the position span.
+    fn centre_pos(&self, range: u8) -> i32 {
+        let span = i64::from(POS_SPAN);
+        (-self.mid_uv() / code_uv(range)).clamp(-span, span) as i32
+    }
+
+    /// A level no open or grounded input has (`MEAN_CODES`). A slow signal around GND is
+    /// `COUNTED_CODES` or more away from it half a period later, so its levels move.
+    fn off_gnd(&self) -> bool {
+        let centi_code = 100 * i16::from(FLAT_CODES);
+        self.lo_centi_code <= -centi_code || self.hi_centi_code >= centi_code
+    }
+
+    /// The levels are further apart than the offsets of their ranges explain.
     fn move_apart(&self) -> bool {
-        let off_uv = MEAN_CODES * (code_uv(self.lo_range) + code_uv(self.hi_range));
+        let off_uv = offset_uv(self.lo_range) + offset_uv(self.hi_range);
         self.hi_uv() - self.lo_uv() - off_uv >= MOVE_CODES * code_uv(self.min_range.get())
     }
 }
@@ -210,6 +235,17 @@ impl Levels {
 /// One code at `range` in uV.
 fn code_uv(range: u8) -> i64 {
     i64::from(vdiv_uv(range)) / i64::from(PX_PER_DIV)
+}
+
+/// A signal whose period is about the time of a pass (`fresh_ms`, 950 ms at a fast timebase) is at
+/// one level in every pass, as a rail is. One pass waits this much longer (ms), half of that
+/// period: it meets the signal at the other side of its mean. A signal that this longer pass meets
+/// at the same level again (0.7 Hz, 1.4 Hz) moves between the other passes.
+const UNEVEN_MS: u32 = 475;
+
+/// How far the mean of a constant level at `range` may be off in uV.
+fn offset_uv(range: u8) -> i64 {
+    MEAN_CODES * code_uv(range)
 }
 
 /// What a channel's new range asks of the next pass.
@@ -237,6 +273,8 @@ pub struct Autoset {
     levels: [Option<Levels>; 2],
     /// Set while the hidden channel is fitted; everything else is final then.
     hidden_fit: Option<HiddenFit>,
+    /// The number of passes judged before the one that waits `UNEVEN_MS` longer.
+    uneven_after: Option<NonZeroU8>,
 }
 
 impl Autoset {
@@ -263,6 +301,45 @@ impl Autoset {
         // A slow user timebase would make the first pass wait minutes; the no-edge search goes slower.
         s.tb = s.tb.min(TB_DEFAULT);
         s
+    }
+
+    /// Time (ms) the pass that applies `s` waits before its measures are read.
+    pub fn pass_ms(&self, s: &Setup) -> u32 {
+        let uneven = self.uneven_after.is_some_and(|after| after.get() == self.pass);
+        fresh_ms(s).saturating_add(if uneven { UNEVEN_MS } else { 0 })
+    }
+
+    /// The source is final in `n`: true = the other channel `ch` needs another pass, at the
+    /// timebase `own_tb` that shows its signal or, `beside_signal`, a longer time after this one.
+    fn last_look(
+        &mut self,
+        ch: ChannelId,
+        own_tb: Option<u8>,
+        beside_signal: bool,
+        n: &mut Setup,
+    ) -> bool {
+        let Some(own_tb) = own_tb else {
+            return beside_signal && self.uneven_look(ch, &mut n.ch[ch.index()]);
+        };
+        self.hidden_fit = Some(HiddenFit { ch, source_tb: n.tb });
+        n.tb = own_tb;
+        true
+    }
+
+    /// Once per AUTO, before it ends: true = channel `ch`, final as `fitted`, stayed at one level
+    /// off GND, and gets a look that waits longer. It has the smallest range measured at, where
+    /// the level on the other side of GND is the most codes away.
+    fn uneven_look(&mut self, ch: ChannelId, fitted: &mut Channel) -> bool {
+        let c = ch.index();
+        let Some(levels) = self.levels[c].filter(|l| l.off_gnd() && self.uneven_after.is_none())
+        else {
+            return false;
+        };
+        self.uneven_after = NonZeroU8::new(self.pass);
+        self.look[c] = Look { taken: MAX_LOOKS, from: Some(fitted.range) };
+        let range = levels.min_range.get();
+        (fitted.range, fitted.pos) = (range, levels.centre_pos(range));
+        true
     }
 
     /// One pass: `s` = the Setup the measures `m` were taken with (None = channel off / no result).
@@ -356,11 +433,11 @@ impl Autoset {
             }
         } else if self.pass < MAX_PASSES {
             let ch = n.trig_source.other();
-            let hidden = m[ch.index()].filter(|_| s.ch[ch.index()].on && !self.fitted[ch.index()]);
-            let own_tb = hidden.and_then(|cm| cm.hidden_until(s.tb));
-            if let Some(own_tb) = own_tb.or(slow[ch.index()].then_some(TB_SLOW)) {
-                self.hidden_fit = Some(HiddenFit { ch, source_tb: n.tb });
-                n.tb = own_tb;
+            let own_tb = m[ch.index()].filter(|_| s.ch[ch.index()].on).and_then(|cm| {
+                let hidden = cm.hidden_until(s.tb).filter(|_| !self.fitted[ch.index()]);
+                hidden.or(slow[ch.index()].then_some(TB_SLOW))
+            });
+            if self.last_look(ch, own_tb, periodic[n.trig_source.index()], &mut n) {
                 return Step::Again(n);
             }
         }
@@ -389,16 +466,20 @@ impl Autoset {
     }
 
     /// After a look that shows channel `c` flat but off GND, so no open input: true = one more at
-    /// the same range, as a slow signal leaves that level and a rail does not.
+    /// the same range, as a slow signal leaves that level and a rail does not. The last one waits
+    /// longer (`UNEVEN_MS`).
     fn look_again(&mut self, c: usize, cm: &ChMeas) -> bool {
         let look = &mut self.look[c];
         let again = look.from.is_some()
             && !cm.periodic()
             && cm.level.flat()
-            && !cm.at_gnd()
+            && cm.off_gnd()
             && look.taken < MAX_LOOKS
             && self.pass < MAX_PASSES;
         look.taken += u8::from(again);
+        if again && look.taken == MAX_LOOKS && self.uneven_after.is_none() {
+            self.uneven_after = NonZeroU8::new(self.pass);
+        }
         again
     }
 
@@ -415,16 +496,13 @@ impl Autoset {
         let mut n = s.ch[ch.index()];
         let Some(l) = self.levels[ch.index()] else { return (n, Refit::Settled) };
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
-        let (lo_uv, hi_uv) = (l.lo_uv(), l.hi_uv());
-        let mid_uv = lo_uv.midpoint(hi_uv);
-        n.range = fit_range(hi_uv.abs_diff(lo_uv), mid_uv.unsigned_abs());
+        n.range = fit_range(l.hi_uv().abs_diff(l.lo_uv()), l.mid_uv().unsigned_abs());
         let mut refit = Refit::Settled;
         if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
             n.range = n.range.max(range + 2).min(RANGE_MAX);
             refit = Refit::Range;
         }
-        let span = i64::from(POS_SPAN);
-        n.pos = (-mid_uv / code_uv(n.range)).clamp(-span, span) as i32;
+        n.pos = l.centre_pos(n.range);
         (n, refit)
     }
 
@@ -438,8 +516,9 @@ impl Autoset {
         let hidden = cm.hidden_until(s.tb).is_some();
         if let (true, Some(from)) = (hidden, self.look[c].from) {
             // The counter alone saw the signal. The first look is repeated at a timebase that shows
-            // it; a later one waits for that timebase, as the other channel may set another.
-            if self.look[c].taken == 1 {
+            // it; a later one waits for that timebase, as the other channel may set another. After
+            // the last pass none comes: the range of the look was fitted to no signal.
+            if self.look[c].taken == 1 || self.pass >= MAX_PASSES {
                 self.look[c].from = None;
                 (n.range, n.pos) = (from, 0);
             }
@@ -1079,7 +1158,7 @@ mod tests {
         let mut s = Autoset::begin(user);
         let mut ms = 0;
         loop {
-            ms += fresh_ms(&s);
+            ms += a.pass_ms(&s);
             let m = [0, 1].map(|c| s.ch[c].on.then(|| inputs[c].after(ms).meas(&s, c)));
             match a.step(&s, m) {
                 Step::Again(n) => s = n,
@@ -1195,6 +1274,38 @@ mod tests {
             assert!(ends_at_limit, "clips {clips}: {} passes {end:?}", a.pass);
             assert_eq!((end.tb, end.trig_source), (fit_tb(1_000_000), ChannelId::Ch1));
         }
+    }
+
+    /// A channel that is flat off GND in its first two closer looks, and from then on hidden with a
+    /// period that reads differently in each pass (bursts): AUTO does not end at the range of the
+    /// look, which nothing was fitted to.
+    #[test]
+    fn a_channel_hidden_to_the_last_pass_does_not_keep_the_range_of_a_look() {
+        let fast = sine(100, 0, Some(1_000_000));
+        let user_range = range_of(2_000_000);
+        let mut kept = std::vec::Vec::new();
+        for off_gnd in 1..=20 {
+            let mut a = Autoset::new();
+            let mut s = Setup { tb: fit_tb(1_000_000), ..Setup::default() };
+            (s.ch[1].on, s.ch[1].range) = (true, user_range);
+            let end = loop {
+                let slow = |period_ps| ChMeas { hidden: true, ..sine(20, 0, Some(period_ps)) };
+                let m = match a.pass {
+                    0 => sine(0, 0, None),
+                    1 => sine(0, 1000 * off_gnd, None),
+                    n if n % 2 == 0 => slow(10_000_000_000),
+                    _ => slow(100_000_000_000),
+                };
+                match a.step(&s, [Some(fast), Some(m)]) {
+                    Step::Again(n) => s = n,
+                    Step::Done(n) => break n,
+                }
+            };
+            if a.pass == MAX_PASSES && end.ch[1].range < user_range {
+                kept.push((off_gnd, a.look[1].taken, end.ch[1].range));
+            }
+        }
+        assert_eq!(kept, [], "(level of the looks in codes, looks, end range)");
     }
 
     /// A tone at a multiple of the sample rate is a flat record or a slow alias at the user's timebase; AUTO still ends
@@ -1419,34 +1530,50 @@ mod tests {
         assert!(done, "Done by MAX_PASSES");
     }
 
-    /// Beside a small fast signal (5 codes at 1 V/div) and a normal one, a sine slower than the
-    /// counter measures ends whole on the screen and at least 1 division tall. In 1 of 20 starts
-    /// at most, every pass meets it near one level, as it would a rail.
+    /// Beside a small fast signal (5 codes at 1 V/div) and a normal one, a sine of `codes` and
+    /// `hz`, slower than the counter measures, ends whole on the screen and at least 1 division
+    /// tall after `most_ms` or less. In 1 of 20 starts at most, every pass meets it near one
+    /// level, as it would a rail.
+    fn slow_signal_is_fitted_beside_a_fast_one(hz: f64, codes: f64, noise: [u8; 3], most_ms: u32) {
+        for fast_uv in [200e3, 2e6] {
+            let mut missed = std::vec![];
+            for start in 0..40 {
+                let (tb, phase) = ([TB_DEFAULT, 9][start % 2], start as f64 / 40.0);
+                let noise_codes = noise[start % 3];
+                let vpp_uv = codes * 40e3;
+                let slow = Input { phase, noise_codes, ..Input::sine(hz, vpp_uv) };
+                let user = user_at(1_000_000, tb, [true, true]);
+                let (n, passes, ms) = auto_with(&user, [Input::sine(1e3, fast_uv), slow]);
+                let at = std::format!("tb {tb} phase {phase}: {passes} passes {ms} ms {n:?}");
+                let source = (n.trig_source, n.ch[0].range, n.tb);
+                let fast = fit_range(fast_uv as u64, 0);
+                assert_eq!(source, (ChannelId::Ch1, fast, fit_tb(1_000_000_000)), "{at}");
+                assert!(passes < MAX_PASSES && ms <= most_ms, "{at}");
+                let px = vpp_uv * 25.0 / f64::from(vdiv_uv(n.ch[1].range));
+                if px < 25.0 || px / 2.0 + f64::from(n.ch[1].pos.abs()) > 100.0 {
+                    missed.push(phase);
+                }
+            }
+            let at = std::format!("{codes} codes {hz} Hz beside {fast_uv} uV");
+            assert!(missed.len() <= 2, "{at}: missed from phases {missed:?}");
+        }
+    }
+
     #[test]
     fn a_signal_too_slow_for_the_counter_is_fitted_beside_a_fast_one() {
-        for fast_uv in [200e3, 2e6] {
-            for (hz, codes) in [(1.8, 8.0), (1.3, 14.0), (0.7, 8.0), (0.7, 80.0), (0.4, 30.0)] {
-                let mut missed = std::vec![];
-                for start in 0..40 {
-                    let (tb, phase) = ([TB_DEFAULT, 9][start % 2], start as f64 / 40.0);
-                    let noise_codes = [2, 3, 4][start % 3];
-                    let vpp_uv = codes * 40e3;
-                    let slow = Input { phase, noise_codes, ..Input::sine(hz, vpp_uv) };
-                    let user = user_at(1_000_000, tb, [true, true]);
-                    let (n, passes, ms) = auto_with(&user, [Input::sine(1e3, fast_uv), slow]);
-                    let at = std::format!("tb {tb} phase {phase}: {passes} passes {ms} ms {n:?}");
-                    let source = (n.trig_source, n.ch[0].range, n.tb);
-                    let fast = fit_range(fast_uv as u64, 0);
-                    assert_eq!(source, (ChannelId::Ch1, fast, fit_tb(1_000_000_000)), "{at}");
-                    assert!(passes < MAX_PASSES && ms <= 20_000, "{at}");
-                    let px = vpp_uv * 25.0 / f64::from(vdiv_uv(n.ch[1].range));
-                    if px < 25.0 || px / 2.0 + f64::from(n.ch[1].pos.abs()) > 100.0 {
-                        missed.push(phase);
-                    }
-                }
-                let at = std::format!("{codes} codes {hz} Hz beside {fast_uv} uV");
-                assert!(missed.len() <= 2, "{at}: missed from phases {missed:?}");
-            }
+        for (hz, codes) in [(1.8, 8.0), (1.3, 14.0), (0.7, 8.0), (0.7, 80.0), (0.4, 30.0)] {
+            slow_signal_is_fitted_beside_a_fast_one(hz, codes, [2, 3, 4], 20_000);
+        }
+    }
+
+    /// The passes at even distances meet it at one level, the longer one at another. It can clip in
+    /// two passes at `TB_SLOW` before the one that fits it. Without noise of 4 codes, which can
+    /// read as a period (then `MAX_PASSES` ends AUTO).
+    #[test]
+    fn a_signal_with_a_period_of_one_pass_is_fitted_beside_a_fast_one() {
+        for (hz, codes) in [(1.1, 14.0), (1.0526, 14.0), (1.0526, 190.0), (1.0, 30.0), (1.0, 80.0)]
+        {
+            slow_signal_is_fitted_beside_a_fast_one(hz, codes, [0, 2, 3], 22_000);
         }
     }
 
@@ -1469,6 +1596,33 @@ mod tests {
                         assert_eq!(n.ch[1].range, user.ch[1].range, "{at}");
                         assert!(passes <= most.0 && ms <= most.1, "{passes} passes {ms} ms: {at}");
                     }
+                }
+            }
+        }
+    }
+
+    /// A rail beside a fast signal: AUTO ends with it centred at the range of its voltage or, flat
+    /// near GND, at the user's, after one longer pass more at most than the fit of both takes.
+    #[test]
+    fn a_rail_costs_one_longer_pass_at_most() {
+        for (rail_uv, end_uv, passes_of_fit) in [
+            (3.3e6, 500_000, [4, 3, 2]),
+            (-3.3e6, 500_000, [4, 3, 2]),
+            (200e3, 1_000_000, [4, 4, 4]),
+        ] {
+            for (tb, most) in [TB_DEFAULT, 9, 5].into_iter().zip(passes_of_fit) {
+                for noise_codes in [0, 2, 3] {
+                    // a quarter of a cycle that never moves on: the crest
+                    let dc = Input { phase: 0.25, ..Input::sine(0.0, 2.0 * rail_uv) };
+                    let rail = Input { noise_codes, ..dc };
+                    let user = user_at(1_000_000, tb, [true, true]);
+                    let (n, passes, ms) = auto_with(&user, [Input::sine(1e6, 200e3), rail]);
+                    let at = std::format!("tb {tb} beside {rail:?}: {passes} passes {ms} ms {n:?}");
+                    let end = range_of(end_uv);
+                    let centred = centre_pos((rail_uv / 40.0) as i32, 1_000_000, u64::from(end_uv));
+                    assert_eq!(n.ch[1].range, end, "{at}");
+                    assert!((n.ch[1].pos - centred).abs() <= 1, "{centred} px: {at}");
+                    assert!(passes <= most + 1 && ms <= u32::from(most) * 950 + 1425, "{at}");
                 }
             }
         }
