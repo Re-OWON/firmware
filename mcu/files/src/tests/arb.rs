@@ -454,6 +454,7 @@ fn arb_job_missing_busy_gone() {
     assert_eq!(job.start(&mut d, 6, false), Start::Missing);
     assert!(!job.active() && b.writes().is_empty());
     assert_eq!(job.poll(&mut d, &mut b, 0), ArbPass::Pending);
+    assert!(b.writes().is_empty(), "a poll after a Missing start writes nothing either");
     // Busy: lends refused for LEND_DEADLINE_MS (the start's lookup refused too: the polls look up)
     let (mut d, mut b) = (ram(), Bus::default());
     put(&mut d, "ARB7.CSV", STAIR);
@@ -665,7 +666,7 @@ fn arb_abort_then_a_whole_table_plays() {
         "the second file's table, whole"
     );
     // (c) the file is missing at the request: the start refuses, nothing is written, the previous shape was never touched
-    let (mut d, b) = (ram(), Bus::default());
+    let (mut d, mut b) = (ram(), Bus::default());
     without(&mut d, "ARB5.CSV");
     let mut job = ArbLoad::new();
     let mut link = Link::new();
@@ -673,6 +674,7 @@ fn arb_abort_then_a_whole_table_plays() {
     let t = link.take(job.active());
     assert_eq!(t, Take { abort: false, slot: Some(5), ..Take::default() });
     assert_eq!(job.start(&mut d, 5, false), Start::Missing);
+    assert_eq!(job.poll(&mut d, &mut b, 0), ArbPass::Pending);
     assert!(b.writes().is_empty() && !job.active());
 }
 

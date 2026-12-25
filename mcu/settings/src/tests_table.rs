@@ -364,7 +364,7 @@ fn a_directory_or_a_protected_file_of_another_size_stays_differs() {
         d.d[at + 11] |= attr;
         let mut d = with_other_files(d);
         let (other, image) = (others(&mut d), d.d.clone());
-        assert_ne!(restore(&mut d, &flash), State::Equal, "attribute {attr:#x}");
+        assert_eq!(restore(&mut d, &flash), State::Differs, "attribute {attr:#x}");
         assert_eq!(others(&mut d), other);
         assert!(d.writes.is_empty() && d.d == image, "attribute {attr:#x}: nothing is written");
     }
@@ -400,7 +400,9 @@ fn a_broken_cluster_chain_is_left_and_the_file_gets_its_own_cluster() {
         for size in [TABLE_BYTES, 100] {
             let mut d = with_fat(entries);
             let v = Volume::mount(&mut d).unwrap();
-            let at = v.lookup(&mut d, PATH).unwrap().unwrap().at as usize;
+            let entry = v.lookup(&mut d, PATH).unwrap().unwrap();
+            assert_eq!(entry.cluster, 3, "{what}: the FAT edits name the file's cluster");
+            let at = entry.at as usize;
             d.d[at + 28..at + 32].copy_from_slice(&size.to_le_bytes());
             let (other, before) = (others(&mut d), d.d.clone());
             assert_eq!(query(&mut d, &flash), State::Differs, "{what}, {size} bytes");

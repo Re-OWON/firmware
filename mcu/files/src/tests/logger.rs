@@ -266,8 +266,7 @@ fn flush_happens_once_per_flush_period_not_every_pass() {
     let mut l = Logger::new();
     l.start("LOG2.CSV", 0, LogSource::Dmm, 0).unwrap();
     assert!(l.poll(&mut d, 0).is_none()); // creates the file
-    let after_create = d.changed;
-    let mut flushes = 0;
+    let mut at = std::vec::Vec::new();
     for step in 1..=300u32 {
         let ms = step * 100;
         if l.due(ms) {
@@ -275,11 +274,15 @@ fn flush_happens_once_per_flush_period_not_every_pass() {
         }
         let before = l.written();
         l.poll(&mut d, ms);
-        flushes += u32::from(l.written() != before);
+        if l.written() != before {
+            at.push(ms);
+        }
     }
-    assert!(flushes <= 3, "30 s of 1 s rows: {flushes} flushes");
-    assert!(flushes >= 2);
-    let _ = (after_create, FLUSH_MS);
+    assert!((2..=3).contains(&at.len()), "30 s of 1 s rows: flushes at {at:?}");
+    // the period is FLUSH_MS (10 s), not some other number of seconds
+    for w in at.windows(2) {
+        assert!((FLUSH_MS..FLUSH_MS + 1_100).contains(&(w[1] - w[0])), "flushes at {at:?}");
+    }
 }
 
 #[test]

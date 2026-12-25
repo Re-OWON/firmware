@@ -73,8 +73,10 @@ fn a_file_by_its_entry_is_checked_as_by_its_path() {
         for (what, change) in CHANGES {
             let mut changed = m.copy_image();
             change(&mut changed, &v, &e);
-            // a drive that fails every read from the FAT on, or from the root on, is a change too
-            for end in [changed.d.len(), v.fat as usize, v.root as usize] {
+            // a drive that fails every read from the root on, or from the FAT on, is a change too
+            // (the FAT lies before the root: cut downwards, each truncate shortens the last)
+            assert!(v.fat < v.root);
+            for end in [changed.d.len(), v.root as usize, v.fat as usize] {
                 changed.d.truncate(end);
                 let what = format!("{path}: {what}, {end:#x} bytes");
                 let by_path = v.check_file(&mut changed, path, &e);

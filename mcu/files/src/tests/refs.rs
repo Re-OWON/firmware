@@ -457,7 +457,9 @@ fn ref_other_version_slot_reads_other_format_and_is_not_rewritten() {
             .copy_from_slice(&crc.to_le_bytes());
     });
     let (mut io, _, _) = display_on_names(&mut d, 0, Missing::OtherFormat, "Other format");
+    let before = (d.writes, d.d.clone());
     assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 format R2 - R3 - R4 -");
+    assert!(d.writes == before.0 && d.d == before.1, "the query rewrote nothing");
 }
 
 #[test]
