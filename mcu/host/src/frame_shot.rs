@@ -15,13 +15,19 @@ fn feed_lines(dump: &Path, mut line: impl FnMut(&[u8]) -> bool) -> Result<(), St
 }
 
 /// `--frame`: decode a FRAME? dump and write its picture; prints `FRAME png <path> progress <n|->
-/// refs <hex>`; a dump with a fault is the error `FRAME error <e>`.
+/// refs <hex>`; a dump with a fault is the error `FRAME error <e>`, also a dump whose end line says
+/// `lanes 0` (partial S lines: no picture is written).
 pub(crate) fn frame_render(dump: &Path, png_path: &Path) -> Result<(), String> {
-    use dump_collect::frame::Collector;
+    use dump_collect::frame::{Collector, Error};
     use fpgamap::glass::compose::{Layers, NO_REFS};
     let mut c = Collector::new();
     feed_lines(dump, |line| c.line(line))?;
-    let end = c.verdict().map_err(|e| format!("FRAME error {e:?}"))?;
+    let end = c.verdict().map_err(|e| match e {
+        Error::PartialLanes => "FRAME error partial lanes: the end line says `lanes 0`, the S \
+                                lines are not a whole frame; take FRAME? again"
+            .to_string(),
+        e => format!("FRAME error {e:?}"),
+    })?;
     let layers = Layers { spans: &c.spans, refs: NO_REFS, lane2: Some(&c.lane2) };
     let mut data = Vec::with_capacity(WIDTH * HEIGHT * 3);
     for (y, row) in c.codes.iter().enumerate() {
