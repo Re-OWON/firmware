@@ -68,7 +68,9 @@ pub(super) fn gen_set(field: Field, i: &mut Remote, call: &mut Call) -> Result<(
     call.params.done()?;
     i.edit_gen(|g| {
         g.set(field, v);
-    })
+    })?;
+    i.inst.pending.freq_set |= matches!(field, Field::Freq | Field::Period);
+    Ok(())
 }
 
 /// The count of a generator value is

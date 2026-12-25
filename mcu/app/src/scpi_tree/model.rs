@@ -83,9 +83,16 @@ pub struct Pending {
     settings: UserSettings,
     user: Setup,
     gen: GenSettings,
+    /// This message set the generator frequency or period itself (`TypeCut`: not a cut of the file limit).
+    pub(super) freq_set: bool,
 }
 
 impl Pending {
+    /// This message set the generator frequency or period.
+    pub fn freq_set(&self) -> bool {
+        self.freq_set
+    }
+
     pub fn new() -> Self {
         Pending {
             ops: [Op::SelfCal; PENDING],
@@ -94,6 +101,7 @@ impl Pending {
             settings: UserSettings::new(),
             user: Setup::default(),
             gen: GenSettings::default(),
+            freq_set: false,
         }
     }
 
@@ -148,6 +156,7 @@ impl Pending {
     pub fn clear(&mut self) {
         self.len = 0;
         self.reset = false;
+        self.freq_set = false;
     }
 
     /// Queue `op` (see the type). The one overflow place: more than PENDING ops in a message = -223 (Too much

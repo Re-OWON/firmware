@@ -1997,6 +1997,34 @@ fn gen_file_revert_keeps_an_exact_period() {
     assert_eq!(u.app.gen_settings().period_ns(), 3_000_000_000, "3 s, not 3.000003 s");
 }
 
+/// GEN-REVERT-EDGES: a frequency a SCPI message set to exactly the file limit (5 MHz) is the user's, not a cut: the
+/// failed selection keeps it (the 20 MHz before does not come back), whichever the order in the message.
+#[test]
+fn gen_file_revert_keeps_a_frequency_set_at_the_file_limit() {
+    for msg in [&b":FUNC:FREQ 5E6;:FUNC FILE1"[..], b":FUNC FILE1;:FUNC:FREQ 5E6"] {
+        let mut u = Unit::boot();
+        gen_sine_with(&mut u, 20_000_000, true, |_| {});
+        let facts = u.sync();
+        let mut out = Sink::new();
+        let run = u
+            .scpi
+            .execute(Transport::Usbtmc, &mut Remote::new(&mut u.i, &u.app, &facts), msg, &mut out)
+            .unwrap();
+        assert_eq!(run, Run::Complete);
+        let done = crate::scpi_link::apply_ops(
+            &mut u.app,
+            &mut u.engine,
+            &mut u.i,
+            |_| ui::refs::RefMenuWrite { display: 1 },
+            1000,
+        );
+        assert_eq!(done.failed, None);
+        assert_eq!(u.app.gen_settings().file_slot(), Some(1));
+        assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+        assert_eq!(u.app.gen_settings().f_uhz(), 5_000_000_000_000, "5 MHz as asked, not 20 MHz");
+    }
+}
+
 /// The failed entry onto the Arb kind (F1 from a shape whose Type value still holds a file slot) leaves that shape with
 /// built-in 0: the next F1 reaches Arb again at built-in 0, not at the failing slot.
 #[test]
