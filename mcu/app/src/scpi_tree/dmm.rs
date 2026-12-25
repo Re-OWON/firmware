@@ -294,7 +294,7 @@ fn dmm_hold_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
     on_off(out, i.dmm.hold())
 }
 
-/// `:DMM:MEAS?` the shown reading (held = the frozen one) in V / A / ohm / F, '%.4e'; 9.9e37 without one (overload,
+/// `:DMM:MEAS?` the shown reading (held = the frozen one) in V / A / ohm / F, '%.4e'; 9.91e37 without one (overload,
 /// no unit, or a frame that measures nothing).
 fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
@@ -305,7 +305,7 @@ fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
             let count = if r.negative { -i64::from(r.count) } else { i64::from(r.count) };
             sci(out, count, e - i32::from(r.exp), 4)?;
         }
-        None => out.write_str("9.9e37")?,
+        None => out.write_str("9.91e37")?,
     }
     Ok(())
 }

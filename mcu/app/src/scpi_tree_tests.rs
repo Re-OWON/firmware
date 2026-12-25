@@ -28,7 +28,7 @@ fn identify_and_model_one_source() {
     let mut b = Bench::new();
     assert_eq!(MODEL, "HDS307S");
     assert_eq!(b.run(":MODel?"), MODEL);
-    assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,newmcu-v1"));
+    assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,Re:OWON-v1"));
     assert_eq!(b.run(":SYSTem:VERSion?"), "1999.0");
     assert_eq!(b.i.dmm.variant(), ::dmm::Variant::from_model(MODEL));
     assert_eq!(dmm_session().variant(), ::dmm::Variant::from_model(MODEL));
@@ -162,7 +162,7 @@ fn trigger_nodes() {
 #[test]
 fn measurement_nodes() {
     let mut b = Bench::new();
-    assert_eq!(b.run(":MEAS:CH1:FREQ?;:MEAS:CH2:RMS?"), "9.9e37;9.9e37");
+    assert_eq!(b.run(":MEAS:CH1:FREQ?;:MEAS:CH2:RMS?"), "9.91e37;9.91e37");
     b.run(":MEAS:DISP ON");
     assert_eq!(b.app.settings.values()[Setting::MeasureOn as usize], 1);
     assert_eq!(b.run(":MEASurement:DISPlay?"), "ON");
@@ -271,7 +271,7 @@ fn measurement_items_answer_in_si_units() {
 }
 
 /// Gain, Phase, Delay (CH2 against CH1 from the tone bins, whatever the channel node) and PDUTy (percent)
-/// read like the other items; no bin / no timing = 9.9e37.
+/// read like the other items; no bin / no timing = 9.91e37.
 #[test]
 fn measurement_pair_and_duty_nodes() {
     use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
@@ -305,7 +305,7 @@ fn measurement_pair_and_duty_nodes() {
     assert!(!b.i.pair_asked, "a single-channel item does not ask for the tone bin");
     assert_eq!(
         b.run(":MEAS:CH1:GAIN?;:MEAS:CH2:PHAS?;:MEAS:CH1:DEL?;:MEAS:CH2:PDUT?"),
-        "9.9e37;9.9e37;9.9e37;9.9e37"
+        "9.91e37;9.91e37;9.91e37;9.91e37"
     );
     assert!(b.i.pair_asked, "GAIN? asks the fw to bin the generator tone (App::tone_uhz)");
     b.run("*RST");
@@ -330,7 +330,7 @@ fn measurement_pair_and_duty_nodes() {
     // a channel off: no value
     setup.ch[1].on = false;
     b.app.acq_setup = Some(setup);
-    assert_eq!(b.run(":MEAS:CH1:GAIN?"), "9.9e37");
+    assert_eq!(b.run(":MEAS:CH1:GAIN?"), "9.91e37");
     // PULS duty 25 %: high 25 steps, low 75 steps of 1/256
     let sums = |n: i64| Sums { sum: n * 256, count: 1 };
     let t = TimingResult {
@@ -344,7 +344,7 @@ fn measurement_pair_and_duty_nodes() {
     };
     b.app.meas_last = [upd(16384, 0, Some(t)), None];
     assert!((num(&mut b, ":MEAS:CH1:PDUTy?") - 25.0).abs() <= 1.0);
-    assert_eq!(b.run(":MEAS:CH2:PDUTy?"), "9.9e37");
+    assert_eq!(b.run(":MEAS:CH2:PDUTy?"), "9.91e37");
     b.no_error();
 }
 
@@ -831,7 +831,7 @@ fn dmm_meas_overload_and_scaled_unit() {
     use dmm::{Func, Input, Unit};
     let ol = reading(Func::Dcv, Input::V, 4, Unit::V, 1500, 0, false);
     let mut b = dmm_bench(ol);
-    assert_eq!(b.run(":DMM:MEAS?"), "9.9e37");
+    assert_eq!(b.run(":DMM:MEAS?"), "9.91e37");
     let kohm = reading(Func::Ohm, Input::Res, 2, Unit::KOhm, 4700, 3, false);
     let mut b = dmm_bench(kohm);
     assert_eq!(b.run(":DMM:MEAS?;:DMM?"), "4.7000e+03;RES");

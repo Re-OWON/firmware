@@ -683,8 +683,8 @@ impl<'v> Remote<'v> {
 
 impl Common for Remote<'_> {
     fn identify(&mut self, out: &mut dyn Write) -> fmt::Result {
-        // Shape the host tools match ("OWON"); the version field names the own firmware.
-        write!(out, "OWON,{},{},newmcu-{}", MODEL, self.serial, self.version)
+        // Shape the host tools match ("OWON"); the last field names the own firmware: project name and version (APP-115).
+        write!(out, "OWON,{},{},Re:OWON-{}", MODEL, self.serial, self.version)
     }
 
     /// One manual burst trigger (`*TRG`): as `:FUNCtion:BURSt:TRIGger`.

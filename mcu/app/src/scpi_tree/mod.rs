@@ -206,7 +206,7 @@ impl Item<Instrument> for TreeItem {
 ///   (trigger right of the centre = positive).
 /// - TRIGger:EDGe:LEVel = 3 significant digits + SI prefix + 'V' ('0.00V' for 0).
 /// - MEASurement:CHn:`<item>` '%.4e' in V / s / Hz (GAIN dB, PHASe deg, DELay s, PDUTy percent; the
-///   pair items are CH2 vs CH1 under either CHn); no value = 9.9e37 (SCPI NaN).
+///   pair items are CH2 vs CH1 under either CHn); no value = 9.91e37 (SCPI NaN).
 /// - FUNCtion:* '%.6e' (V, Hz, s); SYMMetry '%.1f' percent; DTYCycle '%.3f' permille; LOAD INF |
 ///   ohm. FUNCtion* = the instrument's generator setting (GEN menu); the console `GEN` test
 ///   stimulus bypasses it (console Action::Gen).
@@ -218,7 +218,7 @@ impl Item<Instrument> for TreeItem {
 ///   2V..1000V | 200MA | 10A | Ohm names 200OHM..100MOHM, 2400-count names too; MV V MA A = that
 ///   input; ON = auto range; the range is reached by a closed loop on the frames,
 ///   dmm::Session::goal_step), HOLD ON|OFF (local, no chip byte), MEAS? '%.4e' in V / A / ohm / F
-///   (no reading / OL = 9.9e37).
+///   (no reading / OL = 9.91e37).
 ///
 /// Not carried: the service nodes SERial SECurity AUTocalibration VIDEO VOLFULL PRACTISE DOWNload;
 /// FUNCtion:BUZZer (the app has no buzzer setting).

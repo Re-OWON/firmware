@@ -433,7 +433,7 @@ pub(super) fn meas_query(
         Some(Value::MilliDb(m) | Value::MilliDeg(m)) => sci(out, m, -3, 4)?,
         Some(Value::SignedPs(ps)) => sci(out, ps, -12, 4)?,
         Some(Value::Permille(p)) => sci(out, p, -1, 4)?, // percent
-        None => out.write_str("9.9e37")?,
+        None => out.write_str("9.91e37")?,
     }
     Ok(())
 }
