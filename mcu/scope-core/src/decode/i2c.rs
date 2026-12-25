@@ -366,6 +366,41 @@ mod tests {
         assert_eq!(s.len(), 4);
     }
 
+    /// 8 data clocks and no 9th: the SCL rise of the STOP / repeated START is the condition's own
+    /// clock, not the ACK bit.
+    fn byte_cut_after_eight_clocks() -> Bus {
+        let mut b = Bus::new(3);
+        b.start();
+        b.byte(0x50 << 1, false);
+        for k in (0..8).rev() {
+            b.bit(0xA5u8 >> k & 1 == 1);
+        }
+        b
+    }
+
+    #[test]
+    fn stop_after_eight_clocks_is_misplaced() {
+        let mut b = byte_cut_after_eight_clocks();
+        b.stop();
+        let s = summary(&decode(&b));
+        assert_eq!(s[2], (Kind::Data, 0xA5, Fault::Misplaced));
+        assert_eq!(s[3].0, Kind::Stop);
+        assert_eq!(s.len(), 4);
+    }
+
+    #[test]
+    fn repeated_start_after_eight_clocks_is_misplaced() {
+        let mut b = byte_cut_after_eight_clocks();
+        b.cut_start(0, 0);
+        b.byte(0x12, false);
+        b.stop();
+        let s = summary(&decode(&b));
+        assert_eq!(s[2], (Kind::Data, 0xA5, Fault::Misplaced));
+        assert_eq!(s[3].0, Kind::Start);
+        assert_eq!(s[4], (Kind::Address, 0x12, Fault::None));
+        assert_eq!(s.len(), 6);
+    }
+
     #[test]
     fn ten_bit_address_is_two_bytes() {
         let mut b = Bus::new(3);
