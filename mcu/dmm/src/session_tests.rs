@@ -431,6 +431,19 @@ fn restart_after_reload_keeps_function_input_and_range() {
     assert_eq!((d.frame(&start), d.range_goal), (None, None));
 }
 
+/// While the keys of a `:DMM` set wait or are on the link, a frame of the old mV input at range 0
+/// is older than them: no RANGE kick behind the switch (V would come up in a manual range).
+#[test]
+fn no_range_kick_while_the_keys_of_a_set_wait() {
+    let mv0 = pl(1, 0, 5, 0x03, 0x02, 0, 0); // mV input, range 0
+    let mut d = running();
+    let to = crate::State { func: Func::Dcv, input: crate::Input::V };
+    assert!(d.queue_set(crate::auto_plan(), Some(to)));
+    assert!(d.next_plan(false).is_some(), "the set is on the link");
+    d.frame_in(&mv0);
+    assert_eq!(d.queued(), None, "the old input's frame queues no RANGE press");
+}
+
 /// A chip key (or a `:DMM` set) between the reload and the first measuring frame is the newer
 /// wish: the resume of the old function and range must not undo it nor press RANGE on it.
 #[test]

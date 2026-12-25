@@ -594,6 +594,10 @@ impl Session {
         if self.resume.is_some() {
             return self.resume_step(&r);
         }
+        if self.set_keys_waiting() {
+            self.kick_wait = 0;
+            return None; // the frame is older than the keys the range goal and the kick follow
+        }
         if r.range_kick() {
             if self.kick_wait > 0 {
                 self.kick_wait -= 1;
@@ -603,9 +607,6 @@ impl Session {
             return Some(crate::kick_plan());
         }
         self.kick_wait = 0;
-        if self.set_keys_waiting() {
-            return None; // the frame is older than the keys the range goal follows
-        }
         self.goal_step(&r)
     }
 
