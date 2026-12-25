@@ -90,6 +90,7 @@ pub fn apply_ops<P: Ports>(
                 done.failed = done.failed.or(e);
             }
             Op::Gen => {
+                app.gen_freq_set = p.freq_set();
                 let e = app.apply(Command::Gen(*p.gen()), ports).err();
                 done.failed = done.failed.or(e);
             }

@@ -57,6 +57,8 @@ pub(crate) fn gen_result(
 pub(crate) struct TypeCut {
     before: (u64, u32),
     after: (u64, u32, ModMode),
+    /// The message set the frequency itself: whatever it holds, no cut (a value set to the file limit looks like one).
+    freq_set: bool,
 }
 
 /// The deviation in FM, else the sweep stop, of `m` (the value it holds, cut or not).
@@ -66,7 +68,7 @@ fn f2_hz(m: &scope_core::gen_mod::GenMod, mode: ModMode) -> u32 {
 
 impl TypeCut {
     /// `now`: the settings after the change (its Type and mode); `before`: those before it.
-    pub(crate) fn new(before: &GenSettings, now: &GenSettings) -> Self {
+    pub(crate) fn new(before: &GenSettings, now: &GenSettings, freq_set: bool) -> Self {
         // the Type change alone: the shape's limit on the carrier, then the mode's start cut
         let mut only = *before;
         only.set_type_pair(now.type_pair());
@@ -76,6 +78,7 @@ impl TypeCut {
         Self {
             before: (before.f_uhz(), f2_hz(b, mode)),
             after: (only.f_uhz(), f2_hz(n, mode), mode),
+            freq_set,
         }
     }
 
@@ -84,7 +87,7 @@ impl TypeCut {
     fn kept(&self, s: &GenSettings) -> (bool, bool) {
         let m = s.modulation();
         let (f, f2, mode) = self.after;
-        (s.f_uhz() == f, f2_hz(m, mode) == f2 && m.mode() == mode)
+        (!self.freq_set && s.f_uhz() == f, f2_hz(m, mode) == f2 && m.mode() == mode)
     }
 
     /// The frequency and / or the f2 of `before` into `s` (clamped to its shape), as `kept` says;
@@ -234,7 +237,7 @@ impl App {
         self.gen.set_type_pair(to);
         self.arb_cut.give_back(&mut self.gen, kept);
         self.arb_prev = to; // a second failure lands on built-in 0
-        self.arb_cut = TypeCut::new(&self.gen, &self.gen);
+        self.arb_cut = TypeCut::new(&self.gen, &self.gen, false);
         self.gen_ui.clamp_sel(&self.gen);
     }
 
@@ -243,9 +246,10 @@ impl App {
     /// edit set.
     fn gen_edited(&mut self, before: &GenSettings, by_key: bool) {
         self.bode.edited(before, &self.gen);
+        let freq_set = core::mem::take(&mut self.gen_freq_set);
         if before.type_pair() != self.gen.type_pair() {
             self.arb_prev = before.type_pair();
-            self.arb_cut = TypeCut::new(before, &self.gen);
+            self.arb_cut = TypeCut::new(before, &self.gen, freq_set);
             self.arb_by_key = by_key;
         }
     }

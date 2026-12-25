@@ -68,7 +68,9 @@ pub(super) fn gen_set(field: Field, i: &mut Remote, call: &mut Call) -> Result<(
     call.params.done()?;
     i.edit_gen(|g| {
         g.set(field, v);
-    })
+    })?;
+    i.inst.pending.freq_set |= matches!(field, Field::Freq | Field::Period);
+    Ok(())
 }
 
 /// The count of a generator value is
@@ -251,8 +253,13 @@ fn burst_period_set(g: &mut GenSettings, call: &mut Call) -> Result<(), Error> {
         g.set_mod_manual(true);
         return Ok(());
     }
-    let us = scaled_ratio(call, &["S"], Scale::pow10(6), GEN_CAP)?;
+    let d = call.params.scaled(&["S"])?;
+    let us = d.ratio(Scale::pow10(6), GEN_CAP);
     if us <= 0 {
+        // Only a literal 0 is manual; a period that rounds to 0 us or is negative is out of range.
+        if d.mant != 0 {
+            return Err(Error::DATA_OUT_OF_RANGE);
+        }
         g.set_mod_manual(true);
     } else {
         g.set_mod_manual(false);

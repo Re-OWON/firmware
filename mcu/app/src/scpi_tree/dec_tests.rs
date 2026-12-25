@@ -462,12 +462,19 @@ fn generator_setters() -> Vec<Setter> {
         gen_setter!(":FUNCtion:FM:FREQuency", HZ, 1, 9e18, 1_000_000, |g, dhz| {
             g.set_mod(ModField::Rate, dhz);
         }),
-        gen_setter!(":FUNCtion:BURSt:PERiod", SECOND, 6, 9e18, 1_000_000_000, |g, us| {
-            g.set_mod_manual(us <= 0);
-            if us > 0 {
-                g.set_mod(ModField::Period, us);
-            }
-        }),
+        Setter {
+            // a period that rounds to 0 us or is negative is out of range; a literal 0 is manual
+            old: |v, _| match old_round_f((v * 1e6).clamp(-9e18, 9e18)) {
+                us if us <= 0 && v != 0.0 => Err(Error::DATA_OUT_OF_RANGE),
+                us => Ok(us),
+            },
+            ..gen_setter!(":FUNCtion:BURSt:PERiod", SECOND, 6, 9e18, 1_000_000_000, |g, us| {
+                g.set_mod_manual(us <= 0);
+                if us > 0 {
+                    g.set_mod(ModField::Period, us);
+                }
+            })
+        },
         Setter {
             old: |v, _| {
                 if v >= 0.5 {

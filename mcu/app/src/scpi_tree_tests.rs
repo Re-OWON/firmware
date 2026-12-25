@@ -1902,6 +1902,20 @@ fn function_builtin_arb_keeps_the_frequency_after_a_serial_type() {
     b.no_error();
 }
 
+/// A period that rounds to 0 us or is negative is out of range, the burst stays periodic.
+#[test]
+fn gen_burst_period_rounding_to_zero_or_negative_is_refused() {
+    let mut b = Bench::new();
+    b.run(":FUNC:BURS:PER 0.02");
+    for bad in ["1E-7", "-0.01"] {
+        b.run(&format!(":FUNC:BURS:PER {bad}"));
+        assert_eq!(b.err(), "-222,\"Data out of range\"", "{bad}");
+        assert_eq!(b.run(":FUNC:BURS:PER?"), "2.000000e-02", "{bad}");
+    }
+    b.run(":FUNC:BURS:PER -0");
+    assert_eq!(b.run(":FUNC:BURS:PER?"), "MAN"); // a literal zero stays manual
+}
+
 #[test]
 fn gen_mod_burst_and_trigger() {
     let mut b = Bench::new();
