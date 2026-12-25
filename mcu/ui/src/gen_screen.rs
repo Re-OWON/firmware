@@ -349,9 +349,9 @@ impl GenUi {
                 let duty0 = s.get(Field::Duty);
                 s.set(f, want);
                 if f == Field::Width {
-                    // The width is stored as whole permille of the period: a rounded step is no limit; only a
-                    // duty outside 1..=999 permille is. A step that rounds back to the old duty moves it by one
-                    // permille in the key's direction.
+                    // The width is stored as whole permille of the period: a rounded step is no
+                    // limit; only a duty outside 1..=999 permille is. A step that rounds back to
+                    // the old duty moves it by one permille in the key's direction.
                     let period = s.get(Field::Period).max(1);
                     let raw = div_round_u(want.clamp(0, period) as u64 * 1000, period as u64);
                     clipped = want > period || !(1..=999).contains(&raw);

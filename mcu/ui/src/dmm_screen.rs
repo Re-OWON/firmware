@@ -65,7 +65,8 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
         _ => None,
     };
     if let Some(n) = fkey {
-        // An F key without a target (F3 outside voltage / current) changes nothing: hold, note and range goal stay.
+        // An F key without a target (F3 outside voltage / current) changes nothing:
+        // hold, note and range goal stay.
         let Some(t) = dmm::fkey_target(n, cur) else { return DmmEvent::Redraw };
         d.key_pressed(); // clears the note line and ends an SCPI range goal
         // F keys clear the local hold and send no byte 1; REL is the chip's (frame b7 bit 6).

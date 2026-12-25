@@ -1278,8 +1278,9 @@ fn a_modulation_step_cut_short_at_the_limit_sets_the_edge_note() {
     assert!(!g.edge_refused(), "a step that fits clears it");
 }
 
-/// A pulse width at 2.5 kHz (period 400 us, duty 500 permille) on the 1 us digit: the width is whole permille, so
-/// a step is rounded (503 permille = 201.2 us) and sets no limit note; a step the duty limit cuts does.
+/// A pulse width at 2.5 kHz (period 400 us, duty 500 permille) on the 1 us digit: the width is whole
+/// permille, so a step is rounded (503 permille = 201.2 us) and sets no limit note; a step the duty
+/// limit cuts does.
 fn width_rig() -> Rig {
     let mut g = Rig::new();
     for _ in 0..3 {
