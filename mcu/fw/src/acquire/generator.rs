@@ -279,7 +279,7 @@ mod tests {
     use crate::console_cmd::host_harness::fpga;
     use scope_core::gen_settings::{Field, GenSettings, Kind};
 
-    /// FWB-54: a missing calibration record refuses the write; the live setting stays the output's.
+    /// A missing calibration record refuses the write; the live setting stays the output's.
     #[test]
     fn missing_calibration_leaves_the_live_setting() {
         let mut ac = Acquire::new(
@@ -351,7 +351,7 @@ mod tests {
         assert_eq!(mode, Some(scope_core::gen_mod::GEN_MODE_RAMP));
     }
 
-    /// FWA-82: a file load whose last step the generator refuses (no calibration record) shows
+    /// A file load whose last step the generator refuses (no calibration record) shows
     /// "No gen cal" on the GEN screen, not the file's "bad file".
     #[test]
     fn file_load_refused_for_the_calibration_shows_no_gen_cal() {
@@ -362,7 +362,7 @@ mod tests {
         assert_ne!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"));
     }
 
-    /// FWA-82: an existing file on an image that is not this map's: "Not clean image", not
+    /// An existing file on an image that is not this map's: "Not clean image", not
     /// "No file".
     #[test]
     fn file_request_on_another_image_shows_not_clean_image() {

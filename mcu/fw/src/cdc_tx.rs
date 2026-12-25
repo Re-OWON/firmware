@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(q.pending(), b"older\n");
     }
 
-    /// CMD-34: a terminal that opens drops the replies the one before did not read.
+    /// A terminal that opens drops the replies the one before did not read.
     #[test]
     fn tx_queue_clear_drops_the_unread_replies() {
         let mut q = TxQueue::new();

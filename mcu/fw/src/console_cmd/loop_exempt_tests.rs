@@ -19,7 +19,7 @@ fn a_command_that_holds_its_pass_is_no_loop_sample() {
         assert!(reply.contains(record), "{line}: {reply:?}");
         assert_eq!(exempt, 1, "{line}: its one pass");
     }
-    // FWA-31: a chunked flash read holds its pass
+    // A chunked flash read holds its pass
     let (reply, exempt) = exempt_passes(&mut h, "S1CRC? 0 100");
     assert!(reply.contains("%S1CRC"), "{reply:?}");
     assert_eq!(exempt, 1, "S1CRC?: its one pass");

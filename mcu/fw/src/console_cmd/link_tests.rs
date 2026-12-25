@@ -1,4 +1,4 @@
-//! CMD-34: what a terminal that opens on the CDC port (DTR set) gets (FWHOST harness: the fw's
+//! What a terminal that opens on the CDC port (DTR set) gets (FWHOST harness: the fw's
 //! own passes).
 use super::host_harness::{Harness, drive_with};
 use super::queue_reply;
@@ -50,7 +50,7 @@ fn a_terminal_that_opens_gets_no_late_reply_of_a_waiting_query() {
     assert!(h.line("SCPI *IDN?").contains("HDS307S"));
 }
 
-/// FWA-39: a reply that finds the queue full is dropped (before: without a trace); the next reply
+/// A reply that finds the queue full is dropped; the next reply
 /// is led by the mark.
 #[test]
 fn a_dropped_reply_leaves_a_mark_the_host_reads() {
@@ -62,7 +62,7 @@ fn a_dropped_reply_leaves_a_mark_the_host_reads() {
     assert!(second.starts_with("ERR reply lost\r\nID Re:OWON HDS307S "), "{second:?}");
 }
 
-/// FWA-39: the queue's own rule: a reply that does not fit is dropped whole; the next one that fits
+/// The queue's own rule: a reply that does not fit is dropped whole; the next one that fits
 /// is led by the mark, once; a terminal that opens starts without it.
 #[test]
 fn queue_reply_marks_a_dropped_reply_once() {

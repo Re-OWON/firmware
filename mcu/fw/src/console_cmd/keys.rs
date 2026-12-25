@@ -34,7 +34,7 @@ pub(super) fn console_keys(
             out.say(reply::key_hold(key.name(), hold_ms, ok));
         }
         KeyCmd::Press(key) => {
-            // as pass_keys (FWA-35): the backlight rule first (dark: only wakes), then the cancel
+            // as pass_keys: the backlight rule first (dark: only wakes), then the cancel
             let acts = key_acts(ui, acq.app.settings(), ms, 0, &mut hw.fpga);
             let cancelled = acts
                 && selfcal_cancel(

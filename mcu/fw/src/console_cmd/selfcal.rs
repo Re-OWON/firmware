@@ -53,7 +53,7 @@ pub(super) fn console_selfcal(
         SelfcalCmd::PhaseQuery => phase_reply(out, &acq.acquire),
         SelfcalCmd::PhaseLog(page) => phase_log_reply(out, &acq.acquire, page),
         SelfcalCmd::PhaseSet(p) => {
-            // FWA-61: another image has no phase register: the refusal says so
+            // Another image has no phase register: the refusal says so
             if acquire::scope_image(&mut hw.fpga) {
                 acq.acquire.engine.set_phase(&mut hw.fpga, p);
                 phase_reply(out, &acq.acquire);
@@ -439,7 +439,7 @@ pub(crate) fn selfcal_set_cell(
             if acq.app.acq_setup().is_some() {
                 let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
                 let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-                // a running autoset ends too. FWA-58: a refused restart (NoCal: the master is
+                // a running autoset ends too. A refused restart (NoCal: the master is
                 // there; ScanDue: never, as at PHASE) leaves the cell in RAM: the reply says so
                 let started = app.start(app::command::Start::Restart, &mut ports);
                 if page.shown {
@@ -494,8 +494,8 @@ mod tests {
         }
     }
 
-    /// FWA-61: `PHASE <p>` on an image that is not this map's refuses (before: it answered with
-    /// the old phase, no error, and wrote nothing); on the scope image it answers as before.
+    /// `PHASE <p>` on an image that is not this map's is refused and writes nothing;
+    /// on the scope image it answers with the phase.
     #[test]
     fn phase_set_without_the_scope_image_is_refused() {
         let mut h = Harness::boot(drive_with(&[]));
@@ -504,7 +504,7 @@ mod tests {
         assert_eq!(h.line("PHASE 5"), "ERR PHASE no scope image\r\n");
     }
 
-    /// FWA-58: `SCAL SET` while the restart that applies it is refused (another image): the reply
+    /// `SCAL SET` while the restart that applies it is refused (another image): the reply
     /// says "not applied" (kind 6, image id, map rev), no `Applied`; on the scope image: Applied.
     #[test]
     fn scal_set_with_a_refused_restart_is_not_applied() {
@@ -514,7 +514,7 @@ mod tests {
         assert_eq!(h.line("SCAL SET 1 7 HI -31"), "%SCALSET 6 53c3 0\r\n");
     }
 
-    /// FWA-35: with the backlight dark a console `KEY` only wakes it (as a panel key does): it does not cancel
+    /// With the backlight dark a console `KEY` only wakes it (as a panel key does): it does not cancel
     /// a running Self-cal; the next key (lit) cancels, as on the panel path.
     #[test]
     fn console_key_on_a_dark_backlight_does_not_cancel_the_selfcal() {

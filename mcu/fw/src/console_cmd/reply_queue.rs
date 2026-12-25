@@ -1,4 +1,4 @@
-//! The console reply lines onto the CDC queue, and the mark of a line that did not fit (FWA-39).
+//! The console reply lines onto the CDC queue, and the mark of a line that did not fit.
 use crate::cdc_tx::TxQueue;
 
 /// One console reply line onto the CDC queue (empty = no reply). A line that does not fit is

@@ -1597,7 +1597,7 @@ mod tests {
         }
     }
 
-    /// `S1CRC?` answers a range inside the chip and refuses one that ends beyond it (FWB-102):
+    /// `S1CRC?` answers a range inside the chip and refuses one that ends beyond it:
     /// a CRC over bytes the chip does not have must not look like a valid reply.
     #[test]
     fn fwhost_s1crc_refuses_a_range_past_the_chip_end() {

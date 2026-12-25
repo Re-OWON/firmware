@@ -310,7 +310,7 @@ mod tests {
     use super::cold::key_press;
     use crate::console_cmd::host_harness::{Harness, drive_with};
 
-    /// FWA-85: a press in the pass of a queued menu action (a console KEY in the pass of a panel
+    /// A press in the pass of a queued menu action (a console KEY in the pass of a panel
     /// key) is not taken: it must not replace the action in the slot, nor move the menu.
     #[test]
     fn a_press_does_not_replace_a_queued_menu_action() {

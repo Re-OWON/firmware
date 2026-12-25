@@ -123,7 +123,7 @@ impl PairReads {
 /// pixel shift in the read-back.
 pub(crate) const XW_NEIGHBOURS: [u8; 3] = [0x00, 0x05, 0x09];
 
-// FWA-52: no neighbour row takes a write in the register map (regs::ROW_KIND, regmap_v3): a later
+// No neighbour row takes a write in the register map (regs::ROW_KIND, regmap_v3): a later
 // map that gives one of them a writable row stops the build here, not as a wrong XW result.
 const _: () = {
     let mut i = 0;
@@ -189,7 +189,7 @@ pub(crate) fn bus_write_test(
             r.regs = dset.regs;
             let (fpga, dma) = dset.bus();
             let t0 = clock.now_cycles();
-            let mut drawn = 0u32; // cycles of `frame.begin` + draw: not write timing (FWA-53)
+            let mut drawn = 0u32; // cycles of `frame.begin` + draw: not write timing
             for b in 0..ui::BANDS {
                 let t1 = clock.now_cycles();
                 frame.begin(b);

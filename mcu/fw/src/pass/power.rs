@@ -120,7 +120,7 @@ fn battery_poll(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, ms: u32) 
 mod tests {
     use crate::console_cmd::host_harness::{Harness, drive_with};
 
-    /// FWA-94: a low-battery power-off that does not cut the power (USB supply) runs once: the
+    /// A low-battery power-off that does not cut the power (USB supply) runs once: the
     /// following passes do not flush again (which would drop a running drive transfer) and the
     /// file steps resume after `POWER_OFF_MS`.
     #[test]

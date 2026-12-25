@@ -3,7 +3,7 @@
 use super::*;
 
 /// Starts the read-out a `:DATa:WAVe:SCReen:CHn?` waits for. A host read-out preempts the take-run
-/// run (take.rs abort; B4 Failed): the claim is refused while a run holds the read-out (FWA-112).
+/// run (take.rs abort; B4 Failed): the claim is refused while a run holds the read-out.
 pub(super) fn screen_start(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
