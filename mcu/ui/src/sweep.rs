@@ -514,10 +514,40 @@ impl<'b, E: Copy> Sweep<'b, E> {
     /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold). The
     /// result says whether the glass is whole: a screenshot of a `Cut` glass would mix new bands
     /// above the failed one with old below.
+    /// The bands are drawn from what `draw` shows at the call and nothing is tracked here: a
+    /// change since the last `track` is not drawn unless a request covers it
+    /// (`finish_tracking` draws it).
     /// A push error (the result of `step`, not the saturating `push_errors` count) ends the call: the failed sweep re-requests
     /// ALL_BANDS, so a persistent push fault would spin here without a watchdog kick; the caller's loop retries on its next pass.
     pub fn finish<S: BandSink<Error = E>>(
         &mut self,
+        frame: &mut Frame,
+        draw: &mut dyn FnMut(&mut Frame),
+        io: SweepIo<'_, S, impl Fn() -> u32>,
+        requested: impl FnMut() -> BandMask,
+    ) -> SweepEnd {
+        self.finish_with(None, frame, draw, io, requested)
+    }
+
+    /// `finish` for a screenshot: `track` marks the changes of the values `draw` shows once at
+    /// the start of the call (a closure over `Sweep::track`). The bands the running sweep has not
+    /// reached are drawn by it with the new values, the bands it drew before wait in `pending` for
+    /// the sweep after it, so that every band shows the new values when `Whole` returns. An idle
+    /// sweep draws the changed bands. A push error returns `Cut` as in `finish`.
+    pub fn finish_tracking<S: BandSink<Error = E>>(
+        &mut self,
+        track: &mut dyn FnMut(&mut Self),
+        frame: &mut Frame,
+        draw: &mut dyn FnMut(&mut Frame),
+        io: SweepIo<'_, S, impl Fn() -> u32>,
+        requested: impl FnMut() -> BandMask,
+    ) -> SweepEnd {
+        self.finish_with(Some(track), frame, draw, io, requested)
+    }
+
+    fn finish_with<S: BandSink<Error = E>>(
+        &mut self,
+        track: Option<&mut dyn FnMut(&mut Self)>,
         frame: &mut Frame,
         draw: &mut dyn FnMut(&mut Frame),
         io: SweepIo<'_, S, impl Fn() -> u32>,
@@ -527,6 +557,9 @@ impl<'b, E: Copy> Sweep<'b, E> {
         // a deferral run (`step_in_pass`) ends here: the sweep is drawn now, the next
         // one starts its load window over
         self.deferred = 0;
+        if let Some(track) = track {
+            track(self);
+        }
         loop {
             if self.next.is_none() {
                 // the request mask is polled (and taken) here, as step() would at the sweep start
@@ -1280,6 +1313,97 @@ mod tests {
             },
         );
         assert_eq!((sweep.stats.push_errors, polls), (u16::MAX, 1));
+        assert!(sink.pushes.is_empty());
+    }
+
+    /// The shown values change from A to B (another page: every band differs) after a sweep began
+    /// (`running`: one band pushed) or ended, and nothing tracked B: `finish_tracking` leaves every
+    /// band with B as its last push, tracking once.
+    fn shot_after_change(running: bool) -> ([u8; BANDS], usize) {
+        use crate::screen::{Overlay, Page};
+        const NO_LIMIT: PassLimit =
+            PassLimit { target_us: u32::MAX, sweep_us: u32::MAX, max_deferred: 0 };
+        const ONE_BAND: PassLimit = PassLimit { target_us: 4500, sweep_us: 1, max_deferred: 0 };
+        let fx = crate::fixture::Fixture::default();
+        let m = crate::menu_harness::Menu::default();
+        let (mut front, mut back) = (Frame::new(), Frame::new());
+        let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
+        let clock = Cell::new(0u32);
+        // the state the draw shows, written into each band's first pixel
+        let shown = Cell::new(1u8);
+        let mut draw = |f: &mut Frame| {
+            let y0 = f.y0();
+            f.set(0, y0, Code::new(shown.get()));
+            clock.set(clock.get() + 100);
+        };
+        let mut sink = Sink::default();
+        let a = fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None);
+        let b = fx.screen(Page::Gen, &m.menu, &m.user, Overlay::None);
+        sweep.track(&a, false);
+        sweep.step_in_pass(
+            &mut front,
+            &mut draw,
+            SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 7 },
+            || 0,
+            0,
+            if running { ONE_BAND } else { NO_LIMIT },
+        );
+        assert_eq!(sweep.idle(), !running);
+        assert_eq!(sink.pushes.len(), if running { 1 } else { BANDS });
+        shown.set(2);
+        let mut tracked = 0;
+        let end = sweep.finish_tracking(
+            &mut |s| {
+                tracked += 1;
+                s.track(&b, false);
+            },
+            &mut front,
+            &mut draw,
+            SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 7 },
+            || 0,
+        );
+        assert_eq!(end, SweepEnd::Whole);
+        assert!(sweep.idle());
+        let mut last = [0u8; BANDS];
+        for &(band, _, state) in &sink.pushes {
+            last[band] = state;
+        }
+        (last, tracked)
+    }
+
+    #[test]
+    fn finish_draws_the_values_of_the_call_over_a_running_sweep() {
+        let (last, tracked) = shot_after_change(true);
+        assert_eq!(last, [2u8; BANDS], "every band's last push shows the values of the call");
+        assert_eq!(tracked, 1);
+    }
+
+    #[test]
+    fn finish_draws_an_untracked_change_of_an_idle_sweep() {
+        let (last, tracked) = shot_after_change(false);
+        assert_eq!(last, [2u8; BANDS], "every band's last push shows the values of the call");
+        assert_eq!(tracked, 1);
+    }
+
+    /// A push error ends `finish_tracking` at once as `finish`: one track, no second run.
+    #[test]
+    fn finish_tracking_ends_at_a_push_error() {
+        let (mut front, mut back) = (Frame::new(), Frame::new());
+        let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
+        let clock = Cell::new(0u32);
+        let mut draw = |_: &mut Frame| clock.set(clock.get() + 100);
+        let mut sink = Sink::default();
+        sweep.pending = ALL_BANDS;
+        sweep.fail_next_push();
+        let mut tracked = 0;
+        let end = sweep.finish_tracking(
+            &mut |_| tracked += 1,
+            &mut front,
+            &mut draw,
+            SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 3 },
+            || 0,
+        );
+        assert_eq!((end, tracked), (SweepEnd::Cut, 1));
         assert!(sink.pushes.is_empty());
     }
 
