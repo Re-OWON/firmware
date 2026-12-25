@@ -121,6 +121,15 @@ impl App {
         }
     }
 
+    /// What a settings record holds of the generator: while a sweep runs the values from before Go,
+    /// not the sweep's points.
+    pub fn saved_gen_bytes(&self) -> scope_core::gen_settings::GenSaved {
+        match self.bode.gen_before() {
+            Some(before) => self.gen.saved_bytes_with(before),
+            None => self.gen.saved_bytes(),
+        }
+    }
+
     /// The generator back to the settings from before Go (the user's changes during the sweep stay,
     /// `Sweep::give_back`); the output state as it is.
     pub(super) fn bode_restore_gen<P: Ports>(&mut self, ports: &mut P) {
@@ -646,7 +655,7 @@ mod tests {
 
     /// What the settings saver records of the generator (`Saver::note`).
     fn recorded_gen(app: &App) -> scope_core::gen_settings::GenSaved {
-        app.gen_settings().saved_bytes()
+        app.saved_gen_bytes()
     }
 
     /// A settings record written mid-sweep holds the generator from before Go; so does the one

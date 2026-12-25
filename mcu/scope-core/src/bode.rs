@@ -202,6 +202,12 @@ impl Sweep {
         self.before.f_uhz
     }
 
+    /// The generator values from before Go while the sweep runs (None = no sweep): a settings record holds
+    /// these, not the sweep's points.
+    pub fn gen_before(&self) -> Option<&FreqDependent> {
+        self.active.then_some(&self.before)
+    }
+
     /// Before a step: a value the user changed since the last write is the one to give back at the
     /// end.
     pub fn adopt_user_changes(&mut self, gen: &GenSettings) {
