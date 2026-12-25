@@ -391,3 +391,61 @@ fn a_window_set_of_an_earlier_message_is_never_answered_with_the_old_rows() {
     let sent = parts(&mut b, ":DEC:COUN?", |_, _| unreachable!("COUNt? does not wait"));
     assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", STALE));
 }
+
+/// Decode List goes on or off and the query comes before the job's next take run: the count and the
+/// rows of the list before the key press are not answered as those of the list in force.
+#[test]
+fn a_list_query_after_the_decode_list_key_never_answers_the_list_before_it() {
+    let options = DecodeItem::Decode.put(DEFAULT, 1);
+    // 10 ms/div, 8K: the window leaves out the first bytes of the record
+    let mut s = Setup { tb: 19, depth: Depth::K8, ..Setup::default() };
+    s.ch[0].on = true;
+    let record = scope_core::record_view::RecordView {
+        gen: 2,
+        ..scope_core::record_view::RecordView::STOPPED
+    };
+    let window = scope_core::decode::job::want(options, false, Some(&s), &record, |_| true)
+        .expect("a held record");
+    let bytes: Vec<u8> = (0..40u8).map(|k| 0x20 + k).collect();
+    let rec = uart_record(&bytes, 8192, window.sample_rate());
+    let count = |key: Key| {
+        let mut j = DecodeJob::new();
+        decoded(&mut j, key, &rec);
+        let total = j.remote_page(None).expect("decoded").total;
+        (leak(j) as &'static DecodeJob, total)
+    };
+    let (window, whole) = (count(window), count(window.listing(Depth::K8)));
+    assert!(0 < window.1 && window.1 < whole.1, "{} of {}", window.1, whole.1);
+
+    let mut wrong = Vec::new();
+    for (now, before, after) in [(true, window, whole), (false, whole, window)] {
+        let mut b = bench();
+        b.app.acq_setup = Some(s);
+        b.facts.record_stopped = record.stopped;
+        b.app.settings.set_decode_list(!now);
+        b.facts.decode = before.0;
+        assert_eq!(b.run(":DEC:COUN?"), format!("{}", before.1), "the list before the key");
+        b.app.settings.set_decode_list(now);
+        let early = b.run(":DEC:COUN?");
+        if b.err() != STALE {
+            wrong.push(format!("list on {now}: COUNt? {early}, not -230"));
+        }
+        let mut waits = 0;
+        let sent = parts(&mut b, ":DEC:DATA? 0", |b, need| {
+            if let Need::Page { .. } = need {
+                waits += 1;
+                b.facts.decode = after.0;
+            }
+            true
+        });
+        if waits != 1 {
+            wrong.push(format!(
+                "list on {now}: DATA? 0 {} rows at once",
+                sent.concat().matches("\r\n").count()
+            ));
+        }
+        b.facts.decode = after.0;
+        assert_eq!(b.run(":DEC:COUN?"), format!("{}", after.1), "the list after the take run");
+    }
+    assert_eq!(wrong, [""; 0]);
+}
