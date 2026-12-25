@@ -461,7 +461,7 @@ fn trend_ring_restarts() {
 #[test]
 fn a_user_setting_restarts_the_hold_and_the_held_split_does_not() {
     let s = Setup::default();
-    let split = Setup { rec_split: crate::start::RecSplit::some(12), ..s };
+    let split = Setup { rec_split: Some(12), ..s };
     let mut h = Hold::new();
     assert!(h.adopt(&s), "the first setup");
     assert!(!h.adopt(&s) && !h.adopt(&split) && !h.adopt(&s));

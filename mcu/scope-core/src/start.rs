@@ -55,7 +55,7 @@ pub struct Setup {
     /// Pre/post split (`Acq::split`) of the held record this setup shows: a record held by STOP or a
     /// finished Single keeps the split it was recorded with while h_pos pans it (`pan`); `resume_setup` (RUN) re-arms
     /// with the split of h_pos and clears it. None = the split follows h_pos_ps (`acq`); always None in the user setup.
-    pub rec_split: RecSplit,
+    pub rec_split: Option<i16>,
     /// The Segments choice (runtime only, not in the settings record) and the acquisition low-pass
     /// (the menu value is saved).
     pub seg_lp: SegLp,
@@ -104,36 +104,6 @@ impl PartialEq for Setup {
     }
 }
 
-/// `Setup::rec_split`: an optional split in 4 bytes (i32::MIN = none; Option<i32> takes 8,
-/// which the 56 B budget does not hold).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RecSplit(i32);
-
-impl RecSplit {
-    pub const NONE: Self = Self(i32::MIN);
-
-    pub const fn some(split: i32) -> Self {
-        Self(split)
-    }
-
-    pub const fn get(self) -> Option<i32> {
-        if self.0 == i32::MIN { None } else { Some(self.0) }
-    }
-
-    pub fn take(&mut self) -> Option<i32> {
-        core::mem::replace(self, Self::NONE).get()
-    }
-}
-
-impl From<Option<i32>> for RecSplit {
-    fn from(o: Option<i32>) -> Self {
-        match o {
-            Some(s) => Self(s),
-            None => Self::NONE,
-        }
-    }
-}
-
 // RAM: AcqState holds 7 copies; a growth past 56 B costs 56 B of stack.
 const _: () = assert!(core::mem::size_of::<Setup>() <= 56);
 
@@ -156,7 +126,7 @@ impl Default for Setup {
             trig_decode: PackedOptions::ZERO,
             xy: false,
             mode: AcqMode::Sample,
-            rec_split: RecSplit::NONE,
+            rec_split: None,
             seg_lp: SegLp::OFF,
         }
     }
@@ -233,10 +203,17 @@ impl Setup {
         self.centred_acq().0.derive().segments() > 1
     }
 
+    /// This setup showing a held record of split `split`: `rec_split` is set where the split of
+    /// h_pos differs. A split of the longest record fits an i16 (const assert at `split_bounds`).
+    pub fn holding_split(&self, split: i32) -> Setup {
+        let held = split.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+        Setup { rec_split: (self.acq().split != split).then_some(held), ..*self }
+    }
+
     /// This setup without the split of a held record (`rec_split`), as the user setup has it.
     #[must_use]
     pub fn without_rec_split(&self) -> Setup {
-        Setup { rec_split: RecSplit::NONE, ..*self }
+        Setup { rec_split: None, ..*self }
     }
 
     /// The acquisition setting, with the record's pre/post split (the one place it is set): the held
@@ -244,8 +221,8 @@ impl Setup {
     /// ignores h_pos (split 0) and the segments choice (a roll is one scan record).
     pub fn acq(&self) -> Acq {
         let (a, roll) = self.centred_acq();
-        let split = match self.rec_split.get() {
-            Some(e) => e,
+        let split = match self.rec_split {
+            Some(held) => i32::from(held),
             None if roll => 0,
             None => Window::split_for(&a, self.h_pos_ps),
         };

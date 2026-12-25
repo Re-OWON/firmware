@@ -413,7 +413,7 @@ impl Acq {
         i != RATE_INTERLEAVE
             && !self.depth.always_single()
             && RATE_DIV[i as usize] >= 2
-            && crate::window::zip_fits_rate(self, rate_milli_of(i))
+            && crate::window::zip_fits(self, sample_ps_of(i))
     }
 
     /// This setting with the centred record (split 0): the record today's pan range belongs to.
@@ -442,7 +442,10 @@ impl Acq {
         let centred = self.centred_regs_at(rate_index);
         let n = self.depth.samples();
         let split_bounds = split_bounds_of(n, centred.sample_dom());
-        let trig_sample = (n / 2) as i32 + self.split.clamp(split_bounds.0, split_bounds.1);
+        // whole elements only: the trigger sample is the first one of its element
+        let split =
+            self.split.clamp(split_bounds.0, split_bounds.1) & !(centred.sample_dom() as i32 - 1);
+        let trig_sample = (n / 2) as i32 + split;
         AcqDerived {
             rate_index,
             centred,
@@ -503,6 +506,11 @@ impl AcqDerived {
         rate_milli_of(self.rate_index)
     }
 
+    /// Time from one sample of a channel to the next in ps, exact.
+    pub fn sample_ps(&self) -> u64 {
+        sample_ps_of(self.rate_index)
+    }
+
     /// Samples per record element in the readout: 2 for SINGLE (interleave) and PEAK (one (min,
     /// max) pair per channel), else 1.
     pub fn sample_dom(&self) -> u32 {
@@ -530,10 +538,29 @@ impl AcqDerived {
     }
 }
 
-/// Sample rate per channel in mSa/s of the rate index `i` (`AcqDerived::rate_milli_sps`).
-fn rate_milli_of(i: u8) -> u64 {
+/// Time from sample to sample in ps of the rate index `i` (`AcqDerived::sample_ps`): 8 ns per clock.
+const fn sample_ps_of(i: u8) -> u64 {
     let per_clk = if i == RATE_INTERLEAVE { 2 } else { 1 };
-    125_000_000_000 * per_clk / u64::from(RATE_DIV[i as usize])
+    8_000 / per_clk * RATE_DIV[i as usize] as u64
+}
+
+// The rate in mSa/s and the sample time in ps are both whole numbers at every rate in use, and the
+// samples of the longest record fit an i64 in ps.
+const _: () = {
+    let mut i = 0;
+    while i < RATE_DIV.len() as u8 {
+        if RATE_DIV[i as usize] != 0 {
+            assert!(rate_milli_of(i) * sample_ps_of(i) == 1_000_000_000_000_000);
+            assert!(sample_ps_of(i) <= i64::MAX as u64 / 65536);
+        }
+        i += 1;
+    }
+};
+
+/// Sample rate per channel in mSa/s of the rate index `i` (`AcqDerived::rate_milli_sps`).
+const fn rate_milli_of(i: u8) -> u64 {
+    let per_clk = if i == RATE_INTERLEAVE { 2 } else { 1 };
+    125_000_000_000 * per_clk / RATE_DIV[i as usize] as u64
 }
 
 /// `AcqDerived::split_bounds` of an N-sample record with `dom` samples per element.
@@ -542,11 +569,16 @@ const fn split_bounds_of(n: u32, dom: u32) -> (i32, i32) {
     (-half, half - (dom * (regs::TRIG_LATENCY + 1)) as i32)
 }
 
-// The middle of every record is even, so an even split keeps the trigger element whole in SINGLE and PEAK.
+// The middle of every record is even, so the even split of `derive` keeps the trigger element whole
+// in SINGLE and PEAK.
 const _: () = {
     let mut i = 0;
     while i < Depth::ALL.len() {
-        assert!(Depth::ALL[i].samples() <= 65536 && Depth::ALL[i].samples() % 4 == 0);
+        let n = Depth::ALL[i].samples();
+        assert!(n <= 65536 && n % 4 == 0);
+        // `Setup::rec_split` holds a split as i16
+        let (min, max) = split_bounds_of(n, 1);
+        assert!(min >= i16::MIN as i32 && max <= i16::MAX as i32);
         i += 1;
     }
 };
@@ -840,6 +872,26 @@ mod tests {
             5 => 62.5,
             _ => 10f64.powi(8 - ((i - 5) / 4) as i32) / f64::from(1u32 << ((i - 5) % 4)) / 1e6,
         }
+    }
+
+    #[test]
+    fn an_odd_split_keeps_the_trigger_on_the_first_sample_of_its_element() {
+        // CH1 alone at the fastest time base: SINGLE, two samples per element
+        let even = Acq {
+            tb: 0,
+            depth: Depth::K4,
+            ch_on: [true, false],
+            mode: AcqMode::Sample,
+            split: 100,
+            seg_choice: 0,
+            lp: 0,
+        };
+        assert!(even.derive().regs.single());
+        assert_eq!(Acq { split: 101, ..even }.derive(), even.derive());
+        assert_eq!(Acq { split: -99, ..even }.derive(), Acq { split: -100, ..even }.derive());
+        // DUAL: every sample is an element
+        let dual = Acq { ch_on: [true, true], split: 101, ..even }.derive();
+        assert_eq!(dual.trig_sample, 2101);
     }
 
     /// Every used rate index has the exact divider `floor(125 MHz / nominal rate)`, computed here

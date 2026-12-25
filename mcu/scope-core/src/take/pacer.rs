@@ -7,7 +7,7 @@
 pub enum DeferMode {
     /// In the plan of the run.
     Off = 0,
-    /// Deferred, a compute step in every pass while the pacer wants the next FFT.
+    /// Deferred, a compute step in every pass.
     Wanted = 1,
     /// Deferred, a compute step in every pass only when the FFT is overdue.
     Overdue = 2,
@@ -32,11 +32,9 @@ impl DeferMode {
 
 /// FFT pacing of the shadow loop (the FFT rate follows the display refresh rate): every loop run of
 /// an FFT config carries the FFT take, so each shown frame has its own spectrum and the FFT rate =
-/// the run rate; the FFT's cost lowers both together. (Earlier, a debt of run time over a 50 ms
-/// trace period held the trace at 20/s and gave the FFT the rest: 1 take per 3 runs at 8K, one per
-/// MAX_AGE_MS at 16K or a slow timebase.) A run skips the take only for another read that cannot
-/// share it (the decode read: app::shadow_loop::may_keep). The pacer keeps the age of the last
-/// result for the compute burst of `DeferMode::Overdue` (`overdue`).
+/// the run rate; the FFT's cost lowers both together. A run skips the take only for another read
+/// that cannot share it (the decode read: app::shadow_loop::may_keep). The pacer keeps the age of
+/// the last result for the compute burst of `DeferMode::Overdue` (`overdue`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FftPacer {
     /// Run time since the last finished FFT run (saturating).
@@ -61,11 +59,6 @@ impl FftPacer {
         if on && !was_on {
             *self = FftPacer::new();
         }
-    }
-
-    /// The next run carries the FFT take: every run (see the type).
-    pub fn want_fft(&self) -> bool {
-        true
     }
 
     /// The FFT result is older than MAX_AGE_MS (`DeferMode::Overdue`: a deferred compute runs
