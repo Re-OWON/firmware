@@ -573,8 +573,8 @@ fn selfcal_run_panel_stands_on_every_live_page() {
     for (page, was) in [Page::Scope, Page::Dmm, Page::Gen, Page::Test(0)].into_iter().zip(&idle) {
         let v = view(&o, page, Overlay::None);
         assert_eq!(panel_up(&v), page != Page::Test(0), "{page:?}: the run's panel");
-        assert_eq!(screen::dirty(was, &drawn(&v)), ALL_BANDS, "{page:?}: start");
         if page != Page::Test(0) {
+            assert_eq!(screen::dirty(was, &drawn(&v)), ALL_BANDS, "{page:?}: start");
             assert_eq!(screen::dirty(&drawn(&v), was), ALL_BANDS, "{page:?}: end");
         }
     }

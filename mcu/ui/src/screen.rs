@@ -420,8 +420,12 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             // the fresh status cells above the menu tray (after cursors, readouts)
             draw_menu_cells(frame, v, stopped, work);
             draw_menu(frame, v);
-            menu.selfcal_running().then(|| menu::selfcal_panel(frame)); // the running Self-cal's panel (any key cancels)
         }
+    }
+    // The running Self-cal's panel (any key cancels) above the menu on every live page: a run
+    // started on the DMM or GEN page goes on (loophold.rs), and the next key cancels it
+    if !v.page.is_test_screen() && menu.selfcal_running() {
+        menu::selfcal_panel(frame);
     }
     // About / the image-mismatch panel over every live page: the next key closes it on every page (key_route)
     if !v.page.is_test_screen() {
