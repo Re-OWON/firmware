@@ -6,7 +6,7 @@ const NAME: &str = "WAVE1.CSV";
 const S: u32 = SECTOR as u32;
 
 /// Content that differs in every block.
-fn block(seed: u8, i: u32) -> Sector {
+pub(super) fn block(seed: u8, i: u32) -> Sector {
     core::array::from_fn(|at| (at as u8).wrapping_mul(13) ^ seed.wrapping_add(i as u8))
 }
 
