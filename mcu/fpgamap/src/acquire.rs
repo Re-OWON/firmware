@@ -3,7 +3,7 @@
 //! (`RunState`) with the screenshot hold, the record generation (`RecordView`), the trigger readings. Generic over `Bus`; the fw parts of a start
 //! (the internal-flash calibration record, the stored phase of the settings, the read-out arbiter static, the watchdog kick, the DWT scan time base) come through `StartPort`. The fw's
 //! `acquire::Acquire` = this engine + its port (generator trim and live setting, self-cal correction, stored phase).
-use crate::acq::write_levels;
+use crate::acq::write_trig_levels;
 use crate::phase::{self, Choice, ScanHost};
 use crate::{Bus, image, regs};
 use scope_core::acq::MEAN_DEAD_BAND;
@@ -276,7 +276,7 @@ impl Acquire {
         if near || self.run != RunState::Running || self.held(&mut *bus, setup) {
             return;
         }
-        write_levels(bus, trig.source.index(), new.map(|v| v as u16));
+        write_trig_levels(bus, &trig, top, mean);
         self.placed_mean = mean;
     }
 
