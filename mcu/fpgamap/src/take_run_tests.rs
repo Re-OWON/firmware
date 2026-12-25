@@ -321,7 +321,7 @@ fn full_run_equals_direct() {
         lv.add(pops);
         let levels = lv.finish();
         let pairs = acq.derive().peak_active();
-        let mut t = Timing::with_pairs(Thresholds::of(levels.as_ref().unwrap()).unwrap(), pairs);
+        let mut t = Timing::of(levels.as_ref().unwrap(), pairs).unwrap();
         let codes: Vec<u8> = pops.iter().map(|&p| p as u8).collect();
         t.add(&codes[..]);
         let got = sh.meas(ch);
@@ -1514,10 +1514,8 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
             let pops = &lane_pops(&m, 0, n)[..];
             let mut lv = LevelHistogram::default();
             lv.add(pops);
-            let mut t = Timing::with_pairs(
-                Thresholds::of(lv.finish().as_ref().unwrap()).unwrap(),
-                acq.derive().peak_active(),
-            );
+            let mut t =
+                Timing::of(lv.finish().as_ref().unwrap(), acq.derive().peak_active()).unwrap();
             let codes: Vec<u8> = pops.iter().map(|&p| p as u8).collect();
             t.add(&codes[..]);
             assert_eq!(
@@ -1719,7 +1717,7 @@ fn two_lane_setup() -> Setup {
 fn direct_timing(pops: &[u16], peak: bool) -> TimingResult {
     let mut lv = LevelHistogram::default();
     lv.add(pops);
-    let mut t = Timing::with_pairs(Thresholds::of(lv.finish().as_ref().unwrap()).unwrap(), peak);
+    let mut t = Timing::of(lv.finish().as_ref().unwrap(), peak).unwrap();
     let codes: Vec<u8> = pops.iter().map(|&p| p as u8).collect();
     t.add(&codes[..]);
     t.finish()

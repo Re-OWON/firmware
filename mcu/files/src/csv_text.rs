@@ -1394,7 +1394,7 @@ mod tests {
     }
 
     /// A PEAK K32 record (PASS read = (min, max) pairs from record sample 0, PEAK bytes minimum
-    /// first, meas_stream::Timing::with_pairs) exports every sample, two rows per pair: rows =
+    /// first, meas_stream::Timing::of) exports every sample, two rows per pair: rows =
     /// depth, rows x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
     #[test]
     fn record_export_peak_rows_are_min_and_max() {

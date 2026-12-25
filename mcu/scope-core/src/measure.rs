@@ -1010,13 +1010,12 @@ mod tests {
     /// = a
     /// PEAK record).
     fn record_update(codes: &[i8], pairs: bool, run_mean: Option<i8>) -> Update {
-        use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
+        use crate::meas_stream::{LevelHistogram, Timing};
         let pops: Vec<u16> = codes.iter().map(|&c| u16::from(c as u8)).collect();
         let mut lv = LevelHistogram::default();
         pops.chunks(64).for_each(|c| lv.add(c));
         let levels = lv.finish();
-        let timing = levels.as_ref().and_then(Thresholds::of).map(|l2| {
-            let mut t = Timing::with_pairs(l2, pairs);
+        let timing = levels.as_ref().and_then(|l| Timing::of(l, pairs)).map(|mut t| {
             pops.chunks(64).for_each(|c| t.add(&crate::meas_stream::kept_codes(c)));
             t.finish()
         });
