@@ -7,7 +7,7 @@ block and no FFT register. The view draws into the CH2 span lanes of the compose
   rows, spans, marker), `mcu/scope-core/src/fft.rs` (settings `Fft`, menu items), `mcu/scope-core/src/fft_peaks.rs` (peak table, THD), `mcu/scope-core/src/take.rs` (which samples
   are read, `FftTake`, `FftSize`); labels and `FFT?` text in `mcu/ui/src/fft_label.rs`.
 - **Verification:** host tests of `mcu/scope-core` (`mcu/scope-core/src/fft_mcu_tests.rs`, `mcu/scope-core/src/fft_peaks_tests.rs`, tests inside
-  `mcu/scope-core/src/fft_view.rs` and `mcu/scope-core/src/fft.rs`), against an f64 reference (`mcu/scope-core/src/fft_ref.rs`).
+  `mcu/scope-core/src/fft_view.rs` and `mcu/scope-core/src/fft.rs`), against an f64 reference (`mcu/scope-core/examples/fft_ref/reference.rs`).
 - **Registers:** none. The view settings live in the firmware (`Fft`); nothing of the FFT is written to the FPGA.
 
 ## 1. Input
