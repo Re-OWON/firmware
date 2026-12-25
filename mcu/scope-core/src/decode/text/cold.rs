@@ -20,7 +20,7 @@ pub(super) fn label_cold<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Re
 }
 
 /// The box text of 1-Wire Reset, NEC and Modbus address (Device) and command, NEC Repeat and the
-/// DMX start code (Code): called from `entry_text` only for those
+/// DMX start code (Code), the LED strip pixel (Led): called from `entry_text` only for those
 /// kinds. Any other kind never reaches it.
 #[inline(never)]
 pub(super) fn entry_text_cold<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Result {
@@ -31,6 +31,11 @@ pub(super) fn entry_text_cold<W: Write>(w: &mut W, e: &Entry, f: Format) -> core
             num(w, e.value, f, 2)
         }
         Kind::Repeat => w.write_str(e.kind.words().tag),
+        Kind::Led => {
+            write_dec(w, u64::from(e.value >> 24), 0)?;
+            w.write_char(':')?;
+            hex(w, e.value & 0xFF_FFFF, 6)
+        }
         _ => {
             w.write_str(e.kind.words().tag)?;
             num(w, e.value, f, 2)

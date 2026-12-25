@@ -67,6 +67,11 @@ impl Edges {
         u64::from(n) * 1_000_000 / u64::from(self.rate)
     }
 
+    /// `n` samples in nanoseconds.
+    pub(crate) fn ns(&self, n: u32) -> u64 {
+        u64::from(n) * 1_000_000_000 / u64::from(self.rate)
+    }
+
     /// The shortest run, in samples, longer than `us` microseconds: `us(n) > us` exactly from
     /// `n` on, so a per-sample test can compare samples and skip the division.
     pub(crate) fn run_over(&self, us: u64) -> u32 {

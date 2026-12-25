@@ -106,7 +106,7 @@ pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Resul
         Kind::Start | Kind::Stop | Kind::Break | Kind::Sync | Kind::Error => {
             w.write_str(e.kind.words().tag)
         }
-        Kind::Reset | Kind::Device | Kind::Command | Kind::Repeat | Kind::Code => {
+        Kind::Reset | Kind::Device | Kind::Command | Kind::Repeat | Kind::Code | Kind::Led => {
             entry_text_cold(w, e, f)
         }
     }
