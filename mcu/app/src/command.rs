@@ -286,6 +286,15 @@ impl App {
     pub fn meas_last(&self) -> &[Option<Update>; 2] {
         &self.meas_last
     }
+    /// The take runs measure the Math stream (Measure Source Math with Math on), except while an
+    /// autoset, a Self-cal or a Bode sweep runs: their steps read the channel measures, the
+    /// user's setting is used again after them.
+    pub fn runs_measure_math(&self) -> bool {
+        self.settings.measure_math()
+            && self.autoset.is_none()
+            && self.selfcal.run().is_none()
+            && !self.settings.bode_running()
+    }
     /// The running autoset, None = none.
     pub fn autoset(&self) -> Option<&AutosetRun> {
         self.autoset.as_ref()
