@@ -305,7 +305,7 @@ fn zone_bounds(th: &[i16; 7], a: i16) -> (i16, i16) {
 /// function of its own: inlined into `add_samples` the scan kept its pointer on the stack (8 instructions per sample).
 #[inline(never)]
 fn run_len(rest: &[u8], lo: i32, span: u32) -> usize {
-    rest.iter().position(|&p| (i32::from(p.v2()) - lo) as u32 > span).unwrap_or(rest.len())
+    rest.iter().position(|&p| (i32::from(v2(p as i8)) - lo) as u32 > span).unwrap_or(rest.len())
 }
 
 impl Timing {
@@ -370,19 +370,19 @@ impl Timing {
         if let Some(lo) = self.pair_min {
             let Some((&p, rest)) = pops.split_first() else { return };
             self.pair_min = None;
-            self.add_samples(&[mid(lo, i16::from(p.code())); 2]);
+            self.add_samples(&[mid(lo, i16::from(p as i8)); 2]);
             pops = rest;
         }
         let mut stage = [0u8; PAIR_STAGE];
         for chunk in pops.chunks(PAIR_STAGE) {
             for (d, pair) in stage.as_chunks_mut::<2>().0.iter_mut().zip(chunk.chunks_exact(2)) {
-                let m = mid(i16::from(pair[0].code()), i16::from(pair[1].code()));
+                let m = mid(i16::from(pair[0] as i8), i16::from(pair[1] as i8));
                 d[0] = m;
                 d[1] = m;
             }
             self.add_samples(&stage[..chunk.len() & !1]);
             if chunk.len() & 1 == 1 {
-                self.pair_min = Some(i16::from(chunk[chunk.len() - 1].code()));
+                self.pair_min = Some(i16::from(chunk[chunk.len() - 1] as i8));
             }
         }
     }
@@ -412,14 +412,14 @@ impl Timing {
                 // i16 bounds took 12 instructions per sample at opt-level "s")
                 let rest = &pops[i..];
                 let (lo32, span) = (i32::from(lo), (i32::from(hi) - i32::from(lo)) as u32);
-                let out = |p: u8| (i32::from(p.v2()) - lo32) as u32 > span;
+                let out = |p: u8| (i32::from(v2(p as i8)) - lo32) as u32 > span;
                 let m = if push {
                     // inside the band both fits get the same samples: run-local sums, added once (Acc::push_run);
                     // |v| <= 256 and m < 2^16 (take.rs MEASURE_MAX_POPS is a u16) keep sv in i32;
                     // j * v = i32 x i32 -> i64 (SMLAL)
                     let (mut m, mut sv, mut sjv) = (0i32, 0i32, 0i64);
                     for &p in rest {
-                        let v = i32::from(p.v2());
+                        let v = i32::from(v2(p as i8));
                         if out(p) {
                             break;
                         }
@@ -443,14 +443,14 @@ impl Timing {
                         self.dirs[0].ep.reset(k - 1, &self.acc);
                     }
                     self.k = k;
-                    self.prev = rest[m - 1].v2();
+                    self.prev = v2(rest[m - 1] as i8);
                     i += m;
                 }
                 if i == pops.len() {
                     break;
                 }
             }
-            self.sample(lv, pops[i].v2());
+            self.sample(lv, v2(pops[i] as i8));
             i += 1;
         }
     }

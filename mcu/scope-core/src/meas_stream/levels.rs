@@ -44,31 +44,10 @@ pub(crate) fn kept_codes(pops: &[u16]) -> std::vec::Vec<u8> {
     pops.iter().map(|&p| p as u8).collect()
 }
 
-/// A record sample as Timing reads it: FIFO pops (u16) or the kept read-0 codes (u8) of the
-/// one-read measure replay, without a u8 -> u16 stage copy.
-pub trait Sample: Copy {
-    /// The signed code.
-    fn code(self) -> i8;
-
-    /// 2 x the code: the decoders' and Timing's threshold unit.
-    #[inline(always)]
-    fn v2(self) -> i16 {
-        i16::from(self.code()) * 2
-    }
-}
-
-impl Sample for u16 {
-    #[inline(always)]
-    fn code(self) -> i8 {
-        code(self)
-    }
-}
-
-impl Sample for u8 {
-    #[inline(always)]
-    fn code(self) -> i8 {
-        self as i8
-    }
+/// 2 x a signed code: the decoders' and Timing's threshold unit.
+#[inline(always)]
+pub const fn v2(code: i8) -> i16 {
+    code as i16 * 2
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
