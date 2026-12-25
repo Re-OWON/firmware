@@ -1236,3 +1236,61 @@ fn clear_drops_the_command_waiting_in_bulk_out() {
     assert_eq!(query(&mut t, 3, b"Q2", 4096), expected(2));
     assert!(!t.take_cleared());
 }
+
+/// A read timed out, its reply came later and waits in the endpoint. The transfer is in progress
+/// until the host took its short packet (USBTMC 1.0 table 26): the abort answers SUCCESS and the
+/// host drains the old reply, so the next read gets its own.
+#[test]
+fn an_abort_behind_a_loaded_last_packet_keeps_the_old_reply_from_the_next_read() {
+    // a short last packet; a full last packet (header + 52 bytes) with its ZLP owed
+    for length in [6, 52] {
+        let mut g = FwGlue::new(1);
+        g.row = std::vec![b'x'; length];
+        g.host_write(1, b"SLOW?\n");
+        g.out.push_back(request(2, 65536));
+        for _ in 0..3 {
+            g.pass();
+        }
+        assert!(g.in_fifo.is_some(), "loaded, the host has given up its read");
+
+        let mut c = [0u8; CONTROL_REPLY_MAX];
+        g.t.control_in(INITIATE_ABORT_BULK_IN, 7, Target::BulkIn, true, &mut c);
+        assert_eq!(c[..2], [STATUS_TRANSFER_NOT_IN_PROGRESS, 2], "length {length}");
+        // the Linux driver reads on only after SUCCESS
+        g.t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, true, &mut c);
+        assert_eq!(c[..2], [STATUS_SUCCESS, 2], "length {length}");
+        while g.in_fifo.take().is_some_and(|packet| packet.len() == PACKET) {
+            g.pass();
+        }
+        g.t.control_in(CHECK_ABORT_BULK_IN_STATUS, 0, Target::BulkIn, false, &mut c);
+        assert_eq!(c[..2], [STATUS_SUCCESS, 0], "length {length}");
+        assert_eq!(c[4..8], (length as u32).to_le_bytes(), "all data bytes were sent");
+        g.t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, false, &mut c);
+        assert_eq!(c[..2], [STATUS_FAILED, 2], "nothing in progress, the endpoint is empty");
+
+        g.row = b"new\n".to_vec();
+        g.host_write(3, b"NEXT?\n");
+        // `host_read` checks the bTag of the header
+        assert_eq!(g.host_read(4, 10), Ok((b"new\n".to_vec(), true)), "length {length}");
+    }
+}
+
+/// The host has sent its next message before it aborts the read of the old one: the message and its
+/// reply stay.
+#[test]
+fn an_abort_of_the_old_transfer_keeps_the_next_message() {
+    let mut g = FwGlue::new(1);
+    g.host_write(1, b"SLOW?\n");
+    g.out.push_back(request(2, 65536));
+    for _ in 0..3 {
+        g.pass();
+    }
+    g.row = b"new\n".to_vec();
+    g.host_write(3, b"NEXT?\n");
+    g.pass();
+    let mut c = [0u8; CONTROL_REPLY_MAX];
+    g.t.control_in(INITIATE_ABORT_BULK_IN, 2, Target::BulkIn, true, &mut c);
+    assert_eq!(c[..2], [STATUS_SUCCESS, 2]);
+    assert!(g.in_fifo.take().is_some());
+    assert_eq!(g.host_read(4, 10), Ok((b"new\n".to_vec(), true)));
+}

@@ -176,6 +176,8 @@ struct State {
     /// Pending REQUEST_DEV_DEP_MSG_IN (bTag, TransferSize).
     request: Option<(u8, usize)>,
     bulk_in: BulkIn,
+    /// bTag of the most recent Bulk-IN transfer, 0 before the first one (USBTMC 1.0 table 25).
+    tx_tag_last: u8,
     tx_bytes_last: u32,
 
     interrupt: Option<[u8; 2]>,
@@ -199,6 +201,7 @@ impl State {
             eom_owed: false,
             request: None,
             bulk_in: BulkIn::Nothing,
+            tx_tag_last: 0,
             tx_bytes_last: 0,
             interrupt: None,
             status_tag: None,
@@ -503,6 +506,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             return;
         }
         self.state.request = None;
+        self.state.tx_tag_last = tag;
         if left == 0 && !self.state.eom_owed {
             self.state.unterminated = true;
         }
@@ -539,6 +543,39 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         self.state.out_len = 0;
         self.state.out_sent = 0;
         self.state.eom_owed = false;
+    }
+
+    /// INITIATE_ABORT_BULK_IN of the transfer `tag`: its reply into `buf`, and the unsent rest of
+    /// the response is dropped. A transfer is in progress until the host has taken its short packet
+    /// (USBTMC 1.0 table 26): SUCCESS makes the host read up to that packet, after FAILED it would
+    /// read it as the answer of its next request.
+    fn abort_bulk_in(&mut self, tag: u8, in_fifo_loaded: bool, buf: &mut [u8; CONTROL_REPLY_MAX]) {
+        let running = match self.state.bulk_in {
+            BulkIn::Transfer(tx) => Some(tx.tag),
+            _ => self.state.request.map(|r| r.0),
+        };
+        let last_tag = self.state.tx_tag_last;
+        let in_progress = running.or(self.in_pending(in_fifo_loaded).then_some(last_tag));
+        let aborted = abort_reply(buf, in_progress, tag);
+        if in_progress.is_none() {
+            buf[1] = last_tag;
+        }
+        // a transfer that ended with EOM was the whole response: a message received since then is
+        // not part of it and stays
+        if !aborted || (running.is_none() && !self.state.eom_owed) {
+            return;
+        }
+        if running.is_some() {
+            self.state.tx_bytes_last = 0;
+        }
+        self.drop_output();
+        self.state.request = None;
+        if matches!(self.state.phase, Phase::Executing | Phase::Flushing) {
+            // the host gave the response up: a suspended or flushing message is dropped with it
+            // (`resume` answers false and the glue drops the engine's suspension); else `drained`
+            // turns true on the emptied output and the message resumes into the next reply
+            self.drop_message();
+        }
     }
 
     /// Next interrupt-IN notification; call `interrupt_sent` after the endpoint accepted it.
@@ -580,21 +617,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                 Some(8)
             }
             (INITIATE_ABORT_BULK_IN, Target::BulkIn) => {
-                let current_tag = match self.state.bulk_in {
-                    BulkIn::Transfer(tx) => Some(tx.tag),
-                    _ => self.state.request.map(|r| r.0),
-                };
-                if abort_reply(buf, current_tag, tag) {
-                    self.state.tx_bytes_last = 0;
-                    self.drop_output();
-                    self.state.request = None;
-                    if matches!(self.state.phase, Phase::Executing | Phase::Flushing) {
-                        // the host gave the response up: a suspended or flushing message is dropped with it
-                        // (`resume` answers false and the glue drops the engine's suspension); else `drained` turns
-                        // true on the emptied output and the message resumes into the next request's reply
-                        self.drop_message();
-                    }
-                }
+                self.abort_bulk_in(tag, in_fifo_loaded, buf);
                 Some(2)
             }
             (CHECK_ABORT_BULK_IN_STATUS, Target::BulkIn) => {

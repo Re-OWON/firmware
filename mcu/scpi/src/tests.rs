@@ -1110,3 +1110,24 @@ fn response_takes_a_part_back_and_counts_a_block() {
     assert_eq!(out.room(), 0);
     assert_eq!(sink.0, b"ab;ef\x03\0\0\0\x07\x08\x09");
 }
+
+/// 488.2 MAV: the answers of the same message in front of `*STB?` wait in the output queue.
+#[test]
+fn stb_query_shows_mav_behind_another_answer() {
+    let mut t = T::new();
+    t.run("*CLS");
+    assert_eq!(t.run("*STB?"), "0\n");
+    assert_eq!(t.run("*ESE?;*STB?"), "0;16\n");
+}
+
+#[test]
+fn an_unknown_common_command_with_a_parameter_is_an_undefined_header() {
+    let mut t = T::new();
+    t.errors();
+    for message in ["*FOO 1", "*FOO? 1", "*IDN 1"] {
+        t.run(message);
+        assert_eq!(t.errors(), [-113], "{message}");
+    }
+    t.run("*IDN? 1");
+    assert_eq!(t.errors(), [-108]);
+}

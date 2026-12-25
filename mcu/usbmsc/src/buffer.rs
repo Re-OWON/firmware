@@ -131,6 +131,11 @@ mod tests {
         assert_eq!(5, buf.write(&DATA[..5]));
         assert_eq!(6, buf.available_read());
         assert_eq!(4, buf.available_write());
+        let unread = buf.read(|unread| {
+            assert_eq!(unread, [7, 0, 1, 2, 3, 4], "the unread byte moved in front");
+            Ok::<usize, ()>(unread.len())
+        });
+        assert_eq!(unread, Ok(6));
     }
 
     #[test]
@@ -214,5 +219,14 @@ mod tests {
         buf.fill_up_to(0xFF, 10);
         assert_eq!(10, buf.available_read());
         assert_eq!(0, buf.available_write());
+        let unread = buf.read(|unread| {
+            assert_eq!(
+                unread,
+                [7, 255, 255, 255, 255, 255, 255, 255, 255, 255],
+                "the unread byte moved in front"
+            );
+            Ok::<usize, ()>(unread.len())
+        });
+        assert_eq!(unread, Ok(10));
     }
 }

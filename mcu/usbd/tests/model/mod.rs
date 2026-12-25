@@ -233,6 +233,14 @@ impl UsbdModel {
         s.host_in_data1 = [false; ENDPOINT_COUNT];
     }
 
+    /// The host side of SET_INTERFACE (USB 2.0 9.1.1.5): the toggles of the interface's endpoints
+    /// (number, IN) go to DATA0.
+    pub fn host_set_interface(&self, endpoints: &[(usize, bool)]) {
+        for &(ep, direction_in) in endpoints {
+            self.host_clear_halt(ep, direction_in);
+        }
+    }
+
     /// Data toggle bits of an endpoint register: (DTOG_RX, DTOG_TX) = true for DATA1.
     pub fn device_toggles(&self, ep: usize) -> (bool, bool) {
         let epr = self.endpoint_register(ep);
