@@ -6,7 +6,6 @@
 use std::{format, vec, vec::Vec};
 use usb_device::UsbError;
 use usb_device::class::UsbClass;
-use usbd::ToggleReset;
 use usbmsc::subclass::Command;
 use usbmsc::subclass::scsi::{Scsi, ScsiCommand};
 use usbmsc::transport::TransportError;
@@ -15,7 +14,7 @@ use usbmsc::transport::bbb::{BulkOnly, BulkOnlyError};
 #[path = "../../usbd/tests/model/mod.rs"]
 mod model;
 use model::fw::{Bus, Fw, PASS_US, allocator};
-use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, UsbdModel, Variant};
+use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
 
 const VARIANT: Variant = Variant {
     setup: SetupWhileRxPending::AcceptUnflagged,
@@ -38,7 +37,6 @@ type Drive = Scsi<BulkOnly<'static, Bus, &'static mut [u8]>>;
 struct Pc {
     fw: Fw,
     drive: Drive,
-    toggles: ToggleReset<'static, UsbdModel>,
     tag: u32,
     /// The drive moves the data of a WRITE and a READ instead of refusing the WRITE.
     moves_data: bool,
@@ -50,16 +48,10 @@ impl Pc {
         let (peripheral, bus) = allocator(VARIANT);
         let buffer: &'static mut [u8] = Box::leak(vec![0u8; 512].into_boxed_slice());
         let drive = Scsi::new(bus, PACKET as u16, 0, buffer).unwrap();
-        let mut pc = Pc {
-            fw: Fw::build(peripheral, bus),
-            drive,
-            toggles: ToggleReset::new(peripheral),
-            tag: 0,
-            moves_data: false,
-        };
+        let mut pc = Pc { fw: Fw::build(peripheral, bus), drive, tag: 0, moves_data: false };
         pc.fw.bus_reset();
         pc.fw.model().host_set_configuration();
-        let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [&mut pc.toggles, &mut pc.drive];
+        let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [&mut pc.drive];
         assert!(pc.fw.control_no_data(classes, SET_CONFIGURATION));
         pc
     }
@@ -68,7 +60,7 @@ impl Pc {
     /// refused, any other command passes (the refusal is `command.fail(bytes moved)`, as in the
     /// drive of the rescue: drivers/src/msc.rs `Disk::handle`).
     fn pass(&mut self) {
-        self.fw.pass_with(&mut [&mut self.toggles, &mut self.drive], PASS_US);
+        self.fw.pass_with(&mut [&mut self.drive], PASS_US);
         let moves_data = self.moves_data;
         let _ = self.drive.poll_command(|command| {
             if moves_data {

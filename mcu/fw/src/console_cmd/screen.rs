@@ -279,7 +279,6 @@ impl fpgamap::glass::frame_dump::Dump for FrameBands<'_, '_> {
 /// Without `serve` a port reset stays unanswered and a drive READ stands still until the pass ends.
 pub(crate) struct HeldUsb<'a> {
     pub(crate) device: &'a mut UsbDevice<'static, UsbBusT>,
-    pub(crate) toggles: &'a mut usbd::ToggleReset<'static, crate::usb::UsbHw>,
     pub(crate) usbtmc: &'a mut crate::tmc::TmcClass<'static, UsbBusT>,
     pub(crate) serial: &'a mut SerialPort<'static, UsbBusT, [u8; CDC_STORE], [u8; CDC_STORE]>,
     pub(crate) scsi: &'a mut ScsiT,
@@ -293,7 +292,6 @@ macro_rules! held_usb {
     ($usb:expr, $hw:expr) => {
         $crate::console_cmd::screen::HeldUsb {
             device: &mut $usb.device,
-            toggles: &mut $usb.toggles,
             usbtmc: &mut $usb.usbtmc,
             serial: &mut $usb.serial,
             scsi: &mut $usb.scsi,
@@ -321,12 +319,7 @@ impl HeldUsb<'_> {
     pub(crate) fn serve(&mut self) {
         let mut kick = self.time.kick();
         kick();
-        self.device.poll(&mut [
-            &mut *self.toggles,
-            &mut *self.usbtmc,
-            &mut *self.serial,
-            &mut *self.scsi,
-        ]);
+        self.device.poll(&mut [&mut *self.usbtmc, &mut *self.serial, &mut *self.scsi]);
         pass_drive_step(
             self.scsi,
             self.disk,

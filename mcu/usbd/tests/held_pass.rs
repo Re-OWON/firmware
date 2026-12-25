@@ -10,7 +10,6 @@ use model::fw::{
     Bus, DEVICE_DESCRIPTOR_LENGTH, Fw, GET_DEVICE_DESCRIPTOR, allocator, is_device_descriptor,
 };
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
-use usbd::ToggleReset;
 use usbmsc::subclass::scsi::Scsi;
 use usbmsc::transport::bbb::BulkOnly;
 
@@ -32,7 +31,6 @@ const COMMAND_US: u64 = 30_000_000;
 struct Unit {
     fw: Fw,
     drive: Drive,
-    toggles: ToggleReset<'static, model::UsbdModel>,
     done: usize,
     received: Vec<u8>,
 }
@@ -44,11 +42,11 @@ impl Unit {
         let drive = Scsi::new(bus, 64, 0, buffer).unwrap();
         let mut fw = Fw::build(peripheral, bus);
         fw.bus_reset();
-        Unit { fw, drive, toggles: ToggleReset::new(peripheral), done: 0, received: Vec::new() }
+        Unit { fw, drive, done: 0, received: Vec::new() }
     }
 
     fn poll(&mut self) {
-        self.fw.pass_with(&mut [&mut self.toggles, &mut self.drive], 0);
+        self.fw.pass_with(&mut [&mut self.drive], 0);
     }
 
     /// drivers msc.rs `read_phase`

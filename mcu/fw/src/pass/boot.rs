@@ -107,7 +107,6 @@ pub(crate) fn init_usb(
         install!(
             slot,
             UsbState {
-                toggles: usbd::ToggleReset::new(&usb::USBD),
                 // USBTMC first = interface 0: Linux usbtmc sends GET_CAPABILITIES / INITIATE_CLEAR / CHECK_CLEAR_STATUS
                 // with wIndex 0 whatever the interface number (Linux usbtmc.c). Allocation order = interface and endpoint
                 // numbers.
