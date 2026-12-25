@@ -310,8 +310,13 @@ impl DmmLink {
         true
     }
 
-    /// Forgets the frames seen so far (a new DMM entry) so the first new frame is taken at once.
+    /// Forgets the frames seen so far (a new DMM entry, a reload) so the first new frame is taken
+    /// at once: the pending one, the bytes of the ring up to now and a frame begun from them are
+    /// dropped.
     pub fn skip_frames(&mut self, ms: u32) {
+        let (remaining, _) = self.receive.remaining_lapped();
+        self.rd = (RING - remaining) % RING;
+        self.reader = Reader::new();
         self.pending_len = None;
         self.consumed_ms = ms.wrapping_sub(u32::from(dmm::POLL_MS));
     }
@@ -415,6 +420,24 @@ impl DmmLink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard};
+
+    /// The tests that use the one static ring run one at a time.
+    // host tests only: the lock of the ISR-shared RX_RING, one test at a time uses it
+    static RING_USERS: Mutex<()> = Mutex::new(());
+
+    fn ring_user() -> MutexGuard<'static, ()> {
+        RING_USERS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A bus that takes every write.
+    struct NullBus;
+    impl fpgamap::Bus for NullBus {
+        fn write_raw(&mut self, _reg: u8, _value: u16) {}
+        fn read_raw(&mut self, _reg: u8) -> u16 {
+            0
+        }
+    }
 
     const ORERR: u32 = 1 << 3;
     const TBE: u32 = 1 << 7;
@@ -459,6 +482,7 @@ mod tests {
     /// "\r\n" after the lap must not complete the "f " + 7 payload bytes read before it.
     #[test]
     fn a_lapped_ring_does_not_complete_the_stale_frame() {
+        let _ring = ring_user();
         let (_dma, receive) = crate::dma::Dma::host();
         let mut link = DmmLink::new(host_usart(), receive);
         ring_bytes(0, b"f 1234567");
@@ -477,6 +501,7 @@ mod tests {
     /// A start-over behind the read index is the normal wrap: a frame across the ring end is whole.
     #[test]
     fn a_wrap_behind_the_read_index_keeps_the_frame() {
+        let _ring = ring_user();
         let (_dma, receive) = crate::dma::Dma::host();
         let mut link = DmmLink::new(host_usart(), receive);
         let frame = b"f 1234567\r\n";
@@ -487,5 +512,36 @@ mod tests {
         link.receive.host_ring(RING - (frame.len() - 4), true);
         link.drain_ring(10_000);
         assert!(link.take_newest(10_000).is_some());
+    }
+
+    /// After a reload no byte that arrived before it is given out: neither a whole frame still
+    /// unread in the ring, nor the head of a frame whose tail comes after it.
+    #[test]
+    fn a_reload_drops_the_frames_that_came_before_it() {
+        let _ring = ring_user();
+        let frame = b"f 1234567\r\n";
+        let (_dma, receive) = crate::dma::Dma::host();
+        let mut link = DmmLink::new(host_usart(), receive);
+        link.host_open();
+        // a whole frame in the ring, not read yet
+        ring_bytes(0, frame);
+        link.receive.host_ring(RING - frame.len(), false);
+        link.image_loaded(&mut NullBus, Some(dmm::mode_plan()), 10_000);
+        link.drain_ring(10_000);
+        assert_eq!(link.take_newest(20_000), None, "unread frame from before the reload");
+        // the head of a frame read before the reload, its tail after it
+        ring_bytes(11, b"f 123");
+        link.receive.host_ring(RING - 16, false);
+        link.drain_ring(21_000);
+        link.image_loaded(&mut NullBus, Some(dmm::mode_plan()), 22_000);
+        ring_bytes(16, b"4567\r\n");
+        link.receive.host_ring(RING - 22, false);
+        link.drain_ring(23_000);
+        assert_eq!(link.take_newest(30_000), None, "frame begun before the reload");
+        // a frame wholly after it is taken
+        ring_bytes(22, frame);
+        link.receive.host_ring(RING - 33, false);
+        link.drain_ring(31_000);
+        assert!(link.take_newest(40_000).is_some(), "a new frame");
     }
 }
