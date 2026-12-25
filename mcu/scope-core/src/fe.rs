@@ -814,6 +814,25 @@ mod tests {
         assert!(Cal::parse(&device_table()).is_some());
     }
 
+    /// The band of the runt, slope and window triggers ends inside the codes a sample reaches with
+    /// both channels on: the FPGA limits it to the clamp words, then multiplies by gain / 1024.
+    #[recorded("testdata/TABLE.BIN")]
+    #[test]
+    fn a_sample_reaches_both_ends_of_the_trigger_band() {
+        let cal = Cal::parse(&device_table()).unwrap();
+        for range in RANGE_MIN..=RANGE_MAX {
+            let coupling = Coupling::Dc;
+            let ch = [Channel { on: true, coupling, range, pos: 0, invert: false }; 2];
+            let fe = front_end(&cal, &ch);
+            for c in 0..2 {
+                let code = |clamp: u16| (i32::from(clamp as i16) * i32::from(fe.gain[c])) >> 10;
+                let end = i32::from(crate::acq::BAND_END);
+                assert!(code(fe.clamp_hi[c]) >= end, "range {range} ch {c}: top");
+                assert!(code(fe.clamp_lo[c]) <= -end, "range {range} ch {c}: bottom");
+            }
+        }
+    }
+
     #[test]
     fn vdiv_and_range_bits() {
         assert_eq!([RANGE_MIN, RANGE_MAX].map(|r| range_slot(r.into())), [0, RANGES - 1]);

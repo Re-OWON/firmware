@@ -90,7 +90,8 @@ Thresholds: types 0, 1, 2 keep the edge hysteresis (rising: hi = level, lo = lev
 level; the firmware's `TRIG_HYST`), so widths are taken at hi (rising) and at lo (falling), 12 codes apart: a slow edge makes
 a pulse measure longer or shorter by its crossing time of 12 codes. Types 3, 4, 5 use a band around the level, hi = level +
 half band, lo = level - half band, with the band 0.5 / 1 / 2 / 4 div = 13 / 25 / 50 / 100 codes (25 codes per div, firmware
-`band_codes`). Relative levels (mean + level) saturate to -128..127 for every type.
+`band_codes`); the firmware keeps the band inside +-112 codes (a sample is limited to +-127 before the channel
+gain, below 1.0 on a calibrated instrument, so a threshold at 127 is never met). Relative levels (mean + level) saturate to -128..127 for every type.
 Timer: ONE 33-bit down-counter in the 125 MHz core clock, so the resolution is 8 ns at every timebase, also in SINGLE
 (two samples per clock; a start and an end inside one clock = elapsed 0). SINGLE widths are therefore +-1 clock: the
 time is counted in clocks from the clock of the start sample to the clock of the end sample, whichever slot (4 ns
