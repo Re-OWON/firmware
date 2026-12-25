@@ -9,14 +9,15 @@ fn csv_save_writes_the_fpgamap_text() {
     without(&mut d, "WAVE2.CSV");
     assert!(io.request(&mut b, readout(), &wanted(1, 0, Some(&setup)), &REC, 100).is_none());
     assert_eq!(io.percent(), Some(0));
-    let mut csv = None;
+    let mut rows = Vec::new();
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 110, 10, |io, _| {
-        if io.percent().is_some() && !io.text().samples.is_empty() {
-            csv.get_or_insert(io.text());
+        if io.percent().is_some() {
+            rows = io.rows().to_vec(); // the last pass of the save sees every row read in
         }
     });
     assert_eq!((o.note, o.name), (FileResult::Saved, "WAVE2.CSV"));
-    let csv = csv.expect("rows read in");
+    assert!(!rows.is_empty(), "rows read in");
+    let csv = crate::csv_text::Csv { samples: &rows, ..io.text() };
     // the default setup reads a Zip window: one row per (max, min) pair = the pair's mean, rounded
     // half up
     assert_eq!(

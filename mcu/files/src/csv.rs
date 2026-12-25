@@ -70,9 +70,19 @@ struct Taken {
     /// Where the window of the take was placed (window::Place); `placed_part` places it again when
     /// the record has no trigger.
     at: fpgamap::window::Place,
+    /// The first `head` and the last `tail` read points of the window that hold stale data
+    /// (`WindowRows::mask`; set by the read-in, 0 before).
+    head: u32,
+    tail: u32,
 }
 
 impl Taken {
+    /// The rows of the window read in, as the file holds them: the Csv claim's buffer (the only
+    /// claim that can write it, the Screen claim is refused) without the stale head and tail.
+    fn view(&self) -> &[i8] {
+        self.rows.valid_samples(self.claim.view(self.rows.rows), self.head, self.tail)
+    }
+
     /// The record of this save is still the shown one (start::same_record: same setup, no restart /
     /// since the take).
     fn same(&self, setup: Option<&Setup>, rec: &RecordView) -> bool {
@@ -116,7 +126,7 @@ impl Text {
 /// (`RowCursor::fill_samples`) or the whole record (`RecordExport::fill`).
 struct TextSource<'a, B> {
     fpga: &'a mut B,
-    csv: &'a Csv<'static>,
+    csv: &'a Csv<'a>,
     text: &'a mut Text,
 }
 
@@ -176,10 +186,19 @@ impl CsvIo {
         Some(self.text.record().map_or(of_file, |rec| rec.percent()))
     }
 
-    /// The save's text header + rows (host tests: the file bytes against crate::csv_text).
+    /// The save's text header, no rows (host tests: the file bytes against crate::csv_text).
     #[cfg(test)]
     pub(crate) fn text(&self) -> Csv<'static> {
         self.csv
+    }
+
+    /// The window rows of the claim (zeros until the read-in is done; empty for a whole record).
+    #[cfg(test)]
+    pub(crate) fn rows(&self) -> &[i8] {
+        match (&self.text, &self.taken) {
+            (Text::Window(_), Some(taken)) => taken.view(),
+            _ => &[],
+        }
     }
 
     /// Start the save `wanted` of the record `rec`, the rows read through a Csv claim of `readout`;
@@ -221,6 +240,8 @@ impl CsvIo {
             window: fpgamap::start::display_window(setup, rec),
             roll,
             at: setup.place(),
+            head: 0,
+            tail: 0,
         });
         // V/div (VDIV_UV) is at the BNC; the file is in probe-tip volts (header 'Probe
         // attenuation').
@@ -284,7 +305,6 @@ impl CsvIo {
     fn finish<B: Bus>(&mut self, fpga: &mut B, note: FileResult, ms: u32, len: u32) -> Outcome {
         self.end_take(fpga);
         self.save.end();
-        self.csv.samples = &[]; // the rows borrow the claim's buffer (`read_pass`)
         self.taken = None;
         self.save.outcome(note, ms, SaveTail::Bytes(len))
     }
@@ -357,7 +377,13 @@ impl CsvIo {
         if self.save.reading() {
             return self.read_pass(fpga, ms, setup, rec);
         }
-        let mut text = TextSource { fpga: &mut *fpga, csv: &self.csv, text: &mut self.text };
+        // the window rows come from the claim kept in `taken` (a whole record reads the FIFO)
+        let samples = match (&self.text, &self.taken) {
+            (Text::Window(_), Some(taken)) => taken.view(),
+            _ => &[],
+        };
+        let csv = Csv { samples, ..self.csv };
+        let mut text = TextSource { fpga: &mut *fpga, csv: &csv, text: &mut self.text };
         let pass = self.save.poll(drive, ms, &mut text);
         if !self.save.holds() {
             // every row read, or the lend deadline passed (the partial file is removed in a later
@@ -454,12 +480,8 @@ impl CsvIo {
         }
         // the save's Csv claim (the only claim that can write the buffer, Screen refuses it) lends
         // the rows
-        let codes: *const [i8] = rows.valid_samples(taken.claim.view(rows.rows), head, tail);
-        // SAFETY: `Csv::samples` is `&'static`; the rows stay in the buffer of the Csv claim kept
-        // in `self.taken` (no other claim can write it, `codes` is not called again this save)
-        // until `finish`, which empties `samples` before it releases the claim.
-        self.csv.samples = unsafe { &*codes };
-        let rows = self.csv.samples.len() as u32;
+        (taken.head, taken.tail) = (head, tail);
+        let rows = taken.view().len() as u32;
         self.text = Text::Window(RowCursor::start(&self.csv, rows));
         self.save.open();
         None
