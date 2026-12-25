@@ -96,7 +96,7 @@ def wrong_trees(tree):
         ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
         ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
     ]
-    results += input_trees(tree) + lint_trees(tree)
+    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree)
     return results
 
 
@@ -121,6 +121,19 @@ def lint_trees(tree):
              ('cap-lints in .cargo/config.toml',
               {'mcu/.cargo/config.toml': read('mcu/.cargo/config.toml') + '\n[env]\nRUSTFLAGS = "--cap-lints allow"\n'})]
     return [(f'allow: {what}', wrong_tree(tree, 'allow', edits) == 1) for what, edits in wrong]
+
+
+def edge_trees(tree):
+    """edges: a path dependency of a crate below mcu/ that is no direct member folder, and one written as `workspace = true`."""
+    read = lambda rel: open(os.path.join(tree, rel)).read()      # noqa: E731
+    unix = "\n[target.'cfg(unix)'.dependencies]\n"
+    recorded = read('mcu/testdata/recorded/Cargo.toml') + unix + 'fw = { path = "../../fw" }\n'
+    wrong = [('testdata/recorded -> fw', {'mcu/testdata/recorded/Cargo.toml': recorded}),
+             ('host -> fw', {'mcu/host/Cargo.toml': read('mcu/host/Cargo.toml') + unix + 'fw = { path = "../fw" }\n'}),
+             ('dmm -> fw as workspace = true',
+              {'mcu/Cargo.toml': read('mcu/Cargo.toml') + '\n[workspace.dependencies]\nfw = { path = "fw" }\n',
+               'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml') + unix + 'fw = { workspace = true }\n'})]
+    return [(f'edges: {what}', wrong_tree(tree, 'edges', edits) == 1) for what, edits in wrong]
 
 
 def selftest(cg):

@@ -327,20 +327,26 @@ def check_edges():
 
 
 def crate_edges():
-    """{(from, to, kind)} of every path dependency of a mcu/*/Cargo.toml; kind dep | dev | build."""
+    """{(from, to, kind)} of every path dependency of a Cargo.toml below mcu/ (vendor and target left out, so mcu/host and
+    mcu/testdata/recorded too); `workspace = true` is resolved through [workspace.dependencies]; kind dep | dev | build."""
     edges, mcu = set(), os.path.join(ROOT, 'mcu')
-    for d in sorted(os.listdir(mcu)):
-        toml = os.path.join(mcu, d, 'Cargo.toml')
-        if not os.path.exists(toml):
+    shared = tomllib.load(open(os.path.join(mcu, 'Cargo.toml'), 'rb')).get('workspace', {}).get('dependencies', {})
+    for rel in rel_files(['mcu'], ('Cargo.toml',)):
+        if not rel.endswith('/Cargo.toml') or rel == 'mcu/Cargo.toml':
             continue
-        doc = tomllib.load(open(toml, 'rb'))
-        sections = [(doc, '')] + [(t, '') for t in doc.get('target', {}).values()]
-        for holder, _ in sections:
+        here = os.path.dirname(os.path.join(ROOT, rel))
+        doc = tomllib.loads(text_of(rel))
+        holders = [doc] + list(doc.get('target', {}).values())
+        for holder in holders:
             for key, kind in (('dependencies', 'dep'), ('dev-dependencies', 'dev'), ('build-dependencies', 'build')):
-                for spec in holder.get(key, {}).values():
+                for name, spec in holder.get(key, {}).items():
+                    if isinstance(spec, dict) and spec.get('workspace') is True:
+                        spec, base = shared.get(name), mcu
+                    else:
+                        base = here
                     if isinstance(spec, dict) and 'path' in spec:
-                        to = os.path.relpath(os.path.normpath(os.path.join(mcu, d, spec['path'])), mcu)
-                        edges.add((d, to, kind))
+                        to = os.path.relpath(os.path.normpath(os.path.join(base, spec['path'])), mcu)
+                        edges.add((os.path.relpath(here, mcu), to, kind))
     return edges
 
 
