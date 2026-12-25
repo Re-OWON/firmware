@@ -1030,7 +1030,7 @@ fn can_id_trigger_survives_a_restart() {
     u.set_decode(with_protocol(u.decode(), Protocol::Can));
     u.set(Setting::TriggerType, scope_core::acq::TrigKind::Serial as u8);
     for (s, digit) in
-        [(Setting::TriggerDataHi, 1), (Setting::TriggerDataMid, 2), (Setting::TriggerDataLo, 3)]
+        [(Setting::TriggerDigit2, 1), (Setting::TriggerDigit1, 2), (Setting::TriggerDigit0, 3)]
     {
         u.set(s, digit);
     }
@@ -1055,7 +1055,7 @@ fn record_without_decode_options_loads_unchanged() {
     const OLD: usize = Setting::DecodeLo as usize;
     let mut menu: [u8; OLD] = UserSettings::new().values()[..OLD].try_into().unwrap();
     menu[Setting::TriggerType as usize] = scope_core::acq::TrigKind::Serial as u8;
-    menu[Setting::TriggerDataLo as usize] = 5;
+    menu[Setting::TriggerDigit0 as usize] = 5;
     let current = State { setup: Setup::default(), menu, measures: 1 };
     let old = Saved::<OLD> {
         current,

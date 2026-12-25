@@ -1551,9 +1551,9 @@ fn serial_trigger_nodes_round_trip() {
     b.run(":TRIG:SERial:DATA 167");
     assert_eq!(b.run(":TRIGger:TYPE?"), "SERial");
     assert_eq!(b.run(":TRIGger:SERial:DATA?"), "167");
-    assert_eq!(b.app.settings.get(Setting::TriggerDataHi), 0);
+    assert_eq!(b.app.settings.get(Setting::TriggerDigit2), 0);
     assert_eq!(
-        (b.app.settings.get(Setting::TriggerDataMid), b.app.settings.get(Setting::TriggerDataLo)),
+        (b.app.settings.get(Setting::TriggerDigit1), b.app.settings.get(Setting::TriggerDigit0)),
         (0xA, 7)
     );
     assert_eq!(b.app.user().trig_qual.serial(), 167);

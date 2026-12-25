@@ -998,9 +998,9 @@ pub static TRIG_SERIAL: MenuDef = MenuDef {
             Item::Next,
         ],
         [
-            Item::Choice { title: "Digit 2", setting: Setting::TriggerDataHi, options: NIBBLES },
-            Item::Choice { title: "Digit 1", setting: Setting::TriggerDataMid, options: NIBBLES },
-            Item::Choice { title: "Digit 0", setting: Setting::TriggerDataLo, options: NIBBLES },
+            Item::Choice { title: "Digit 2", setting: Setting::TriggerDigit2, options: NIBBLES },
+            Item::Choice { title: "Digit 1", setting: Setting::TriggerDigit1, options: NIBBLES },
+            Item::Choice { title: "Digit 0", setting: Setting::TriggerDigit0, options: NIBBLES },
             Item::Next,
         ],
         [
@@ -1467,7 +1467,7 @@ fn shown_item(item: &Item, u: &UserSettings) -> Item {
                 P::I2c => return TRIG_RW,
                 p => p == P::Can,
             },
-            Setting::TriggerDataHi => protocol() == P::Can,
+            Setting::TriggerDigit2 => protocol() == P::Can,
             Setting::TriggerDigit3
             | Setting::TriggerDigit4
             | Setting::TriggerDigit5

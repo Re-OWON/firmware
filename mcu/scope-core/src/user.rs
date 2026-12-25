@@ -129,9 +129,9 @@ pub enum Setting {
     /// (Appended) the serial trigger's value digits 2 / 1 / 0 (hex nibbles; TRIG > Serial "Digit 2/1/0"): the CAN ID
     /// [11:0] (masked to 11 bits standard), the I2C 7-bit address (low 7 bits of digits 1 / 0), LIN ID / byte / word
     /// in digits 1 / 0. The setup bytes 33..35 keep these 12 bits.
-    TriggerDataHi,
-    TriggerDataMid,
-    TriggerDataLo,
+    TriggerDigit2,
+    TriggerDigit1,
+    TriggerDigit0,
     /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23 acq_lp).
     AcqLowPass,
     /// (Appended: a record without them loads them as 0) TRIG > Serial "ID": 0 = Std (11 bit),

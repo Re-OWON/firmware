@@ -94,12 +94,12 @@ pub(super) fn serial_value(values: &[u8; SETTINGS]) -> u32 {
             S::TriggerDigit5,
             S::TriggerDigit4,
             S::TriggerDigit3,
-            S::TriggerDataHi,
-            S::TriggerDataMid,
-            S::TriggerDataLo,
+            S::TriggerDigit2,
+            S::TriggerDigit1,
+            S::TriggerDigit0,
         ]
     } else {
-        &[S::TriggerDataHi, S::TriggerDataMid, S::TriggerDataLo]
+        &[S::TriggerDigit2, S::TriggerDigit1, S::TriggerDigit0]
     };
     digits.iter().fold(0, |n, &s| n << 4 | u32::from(values[s as usize] & 15)) & 0x1FFF_FFFF
 }
