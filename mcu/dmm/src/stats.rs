@@ -3,8 +3,9 @@
 //! what is measured (function, input, unit family, REL). The values are kept as signed counts
 //! at 4 decimals (`KEY_EXP`) of the smallest unit of their family (Ohm; uV / uA; pF), so a step
 //! of the auto range between the units of one family (Ohm -> kOhm) keeps them; `values` gives
-//! them back in the unit of the latest reading. i64 per extreme and for the sum, so the struct
-//! stays small (`Session` is Copy and the SCPI message copies it).
+//! them back in the unit of the latest non-overloaded reading (`unit`, `exp`: the unit and the
+//! decimals the values are shown in; an overload frame never changes them). i64 per extreme and
+//! for the sum, so the struct stays small (`Session` is Copy and the SCPI message copies it).
 
 use crate::{Func, Input, Reading, Unit};
 
@@ -32,8 +33,10 @@ pub struct Stats {
     max: i64,
     sum: i64,
     sig: Option<Sig>,
-    /// Unit of the latest reading: `values` gives the keys in it.
+    /// Unit of the latest joined reading: `values` gives the keys in it.
     unit: Unit,
+    /// Decimals (1..=4) of the latest joined reading: the values are shown with them.
+    exp: u8,
 }
 
 impl Default for Stats {
@@ -44,7 +47,7 @@ impl Default for Stats {
 
 impl Stats {
     pub const fn new() -> Self {
-        Stats { on: false, n: 0, min: 0, max: 0, sum: 0, sig: None, unit: Unit::None }
+        Stats { on: false, n: 0, min: 0, max: 0, sum: 0, sig: None, unit: Unit::None, exp: KEY_EXP }
     }
 
     /// Return key: off -> on (fresh), on -> off (values dropped).
@@ -57,17 +60,27 @@ impl Stats {
         *self = Stats { on: self.on, ..Stats::new() };
     }
 
-    /// One frame: a measuring, not overloaded reading joins the statistics; another quantity restarts them.
+    /// One frame: a measuring reading of another quantity restarts the statistics (an overload
+    /// frame too: the leads are open on the new function); a measuring, not overloaded one joins.
     pub fn add(&mut self, r: &Reading) {
-        if !self.on || !r.measuring() || r.overload() {
+        if !self.on || !r.measuring() {
             return;
         }
-        let sig = Some(Sig { func: r.func, input: r.input, family: family(r.unit).0, rel: r.rel });
+        // an overload frame that carries no unit (the chip sets no unit bit) keeps the family
+        let fam = match (self.sig, r.unit) {
+            (Some(s), Unit::None) if r.overload() => s.family,
+            _ => family(r.unit).0,
+        };
+        let sig = Some(Sig { func: r.func, input: r.input, family: fam, rel: r.rel });
         if self.sig != sig {
             self.reset();
             self.sig = sig;
         }
+        if r.overload() {
+            return;
+        }
         self.unit = r.unit;
+        self.exp = r.exp.clamp(1, KEY_EXP);
         let k = key(r);
         if self.n == 0 {
             self.min = k;
@@ -80,8 +93,18 @@ impl Stats {
         self.n = self.n.saturating_add(1);
     }
 
-    /// (min, max, average) as signed keys at `KEY_EXP` decimals in the unit of the latest
-    /// reading; None before the first reading.
+    /// The unit `values` are in (that of the latest joined reading).
+    pub fn unit(&self) -> Unit {
+        self.unit
+    }
+
+    /// The decimals the values are shown with (those of the latest joined reading).
+    pub fn exp(&self) -> u8 {
+        self.exp
+    }
+
+    /// (min, max, average) as signed keys at `KEY_EXP` decimals in `unit()`; None before the
+    /// first joined reading.
     pub fn values(&self) -> Option<(i32, i32, i32)> {
         if self.n == 0 {
             return None;

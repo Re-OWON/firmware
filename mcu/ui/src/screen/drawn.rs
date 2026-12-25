@@ -93,8 +93,11 @@ fn dmm_stats_key(s: &dmm::Stats) -> u64 {
     match s.values() {
         None => h,
         Some((min, max, avg)) => key_mix(
-            key_mix(key_mix(key_mix(h, 1), u64::from(min as u32)), u64::from(max as u32)),
-            u64::from(avg as u32),
+            key_mix(
+                key_mix(key_mix(key_mix(h, 1), u64::from(min as u32)), u64::from(max as u32)),
+                u64::from(avg as u32),
+            ),
+            u64::from(s.unit() as u8) << 8 | u64::from(s.exp()),
         ),
     }
 }

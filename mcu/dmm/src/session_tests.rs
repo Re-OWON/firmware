@@ -544,3 +544,23 @@ fn stats_keep_values_unit_and_decimals_over_an_ol_range_up() {
     d.frame(&pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0)); // OL on the 20 MOhm range
     assert_eq!((d.stats.n, d.stats.values()), (1, Some((47000, 47000, 47000))));
 }
+
+/// An overload frame of a capacitance run (the chip sets no unit bit there) restarts nothing and
+/// joins nothing.
+#[test]
+fn stats_ol_frame_without_a_unit_keeps_the_family() {
+    let mut d = running();
+    d.stats.toggle();
+    d.frame(&pl(0xE, 2, 1000, 0x10, 0x01, 0xA0, 0)); // 1.000 nF (b6 bit 7)
+    let before = d.stats;
+    d.frame(&pl(0xE, 7, 0xFFFF, 0x00, 0x01, 0x20, 0)); // OL, no unit bit
+    assert_eq!((d.stats.n, d.stats.values()), (1, before.values()));
+    assert_eq!((d.stats.unit(), d.stats.exp()), (before.unit(), before.exp()));
+}
+
+/// `Session` is Copy and the SCPI message copies it: the unit and the decimals of the values
+/// fit the padding of `Stats` (35 of 40 bytes): no RAM added.
+#[test]
+fn stats_keep_their_size() {
+    assert_eq!(size_of::<Stats>(), 40);
+}

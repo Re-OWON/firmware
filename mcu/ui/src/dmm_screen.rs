@@ -10,7 +10,7 @@ use crate::menu::Key;
 use crate::text::Text24;
 use core::fmt::Write;
 pub use dmm::text::{range_text, unit_text, value_text};
-use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session};
+use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session, Unit};
 
 // The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block).
 #[path = "fresh_look/dmm_page.rs"]
@@ -161,9 +161,9 @@ pub struct DmmView {
     hold: bool,
     /// REL marker (manual screen item 12): `Session::rel_active`.
     rel: bool,
-    /// Min / Max / Average as `Stats::values` (None = the statistics are off, Some(None) = no reading yet): the view keeps the
+    /// Min / Max / Average (None = the statistics are off, Some(None) = no reading yet): the view keeps the
     /// values only (the whole `Stats` would grow every screen frame of the firmware).
-    stats: Option<Option<(i32, i32, i32)>>,
+    stats: Option<Option<StatsShown>>,
     note: Option<Note>,
     boxes: [(&'static str, &'static str, bool); 4],
     /// The top bar's power symbol .
@@ -177,6 +177,19 @@ impl DmmView {
     }
 }
 
+/// The statistics values as `Stats::values` gives them, with the unit and the decimals they are in.
+#[derive(Clone, Copy, PartialEq)]
+struct StatsShown {
+    values: (i32, i32, i32),
+    unit: Unit,
+    exp: u8,
+}
+
+/// The statistics of `d` as the view keeps them (None before the first reading).
+fn stats_shown(s: &dmm::Stats) -> Option<StatsShown> {
+    Some(StatsShown { values: s.values()?, unit: s.unit(), exp: s.exp() })
+}
+
 /// The DMM screen's view of the session `d`.
 pub fn view(d: &Session) -> DmmView {
     DmmView {
@@ -184,26 +197,20 @@ pub fn view(d: &Session) -> DmmView {
         last_function: d.last_function(),
         hold: d.hold(),
         rel: d.rel_active(),
-        stats: d.stats().on.then(|| d.stats().values()),
+        stats: d.stats().on.then(|| stats_shown(d.stats())),
         note: d.note(),
         boxes: soft_key_labels(d),
         power: PowerShown::default(),
     }
 }
 
-/// The Min / Max / Average texts of the view (None: the statistics are off): "Min 1.234 V" with the decimals and the unit
-/// of the quantity measured now (not of a held reading); "Min ----" before the first reading. A
-/// statistics value
-/// follows the quantity of the readings, so that unit is the unit of the values.
+/// The Min / Max / Average texts of the view (None: the statistics are off): "Min 1.234 V" in the
+/// unit and with the decimals the values were measured in (`Stats::unit`, `Stats::exp`: an
+/// overload frame or a frame without a function changes neither); "Min ----" before the first
+/// reading.
 pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
     let v = d.stats?;
-    // the statistics follow the live quantity: while held, the reading on show may be an older one
-    let reading = d.last_function.or(match d.meter {
-        Meter::Measuring(r) => Some(r),
-        _ => None,
-    });
-    let exp = reading.map_or(dmm::stats::KEY_EXP, |r| r.exp);
-    let unit = reading.map(|r| unit_text(&r));
+    let (exp, unit) = v.map_or((dmm::stats::KEY_EXP, Unit::None), |v| (v.exp, v.unit));
     let one = |label: &str, k: Option<i32>| {
         let mut t = Text24::new();
         let _ = t.write_str(label);
@@ -211,9 +218,9 @@ pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
             Some(k) => {
                 let (neg, a) = dmm::stats::at_exp(k, exp);
                 let _ = crate::text::fixed(&mut t, neg, u64::from(a), u32::from(exp));
-                if let Some(u) = unit.as_ref().filter(|u| !u.as_str().is_empty()) {
+                if unit != Unit::None {
                     let _ = t.write_char(' ');
-                    let _ = t.write_str(u.as_str());
+                    let _ = t.write_str(unit.text());
                 }
             }
             None => {
@@ -222,7 +229,8 @@ pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
         }
         t
     };
-    Some([one("Min ", v.map(|v| v.0)), one("Max ", v.map(|v| v.1)), one("Avg ", v.map(|v| v.2))])
+    let k = |i: usize| v.map(|v| [v.values.0, v.values.1, v.values.2][i]);
+    Some([one("Min ", k(0)), one("Max ", k(1)), one("Avg ", k(2))])
 }
 
 /// Soft-key boxes (title, label, highlighted) for the chip state.
