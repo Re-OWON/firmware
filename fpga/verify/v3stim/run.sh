@@ -16,6 +16,7 @@ if [ -n "${GF_PREFLIGHT:-}" ]; then
   python3 fpga/verify/cosim/vl_tie.py fpga/build/top/top.v fpga/build/top/top_vl.v
   python3 -m py_compile fpga/verify/v3stim/replay.py fpga/verify/v3stim/truth.py fpga/verify/v3stim/truth_fit.py fpga/verify/v3stim/truth_ramp.py \
     fpga/verify/v3stim/truth_selftest.py fpga/verify/v3stim/truth_deep_cases.py fpga/verify/v3stim/truth_guard_cases.py \
+    fpga/verify/v3stim/truth_text.py \
     fpga/verify/cosim/vl_tie.py
   ls $D/*.lst > /dev/null
   echo "VERDICT v3stim PREFLIGHT lists=$(ls $D/*.lst | wc -l)"; exit 0

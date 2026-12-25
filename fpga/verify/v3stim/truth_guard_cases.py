@@ -1,6 +1,6 @@
-"""Self-test cases of the guards of truth.py judge() (split out of truth_selftest.py): a list whose replay gave no take, a
-directory without a pickle, and the register literals of truth.py against REG_ROWS. The helpers of truth_selftest.py are passed
-in (that module may run as __main__)."""
+"""Self-test cases of the guards of truth.py judge() (split out of truth_selftest.py): a list whose replay gave no
+take, a directory without a pickle, the top_sha of the VERDICT line, and the register literals of truth.py against
+REG_ROWS. The helpers of truth_selftest.py are passed in (that module may run as __main__)."""
 import ast
 import contextlib
 import io
@@ -18,7 +18,7 @@ def none_take_cases(lst, write_pkl, new_dir, table):
     for name in names:
         text = lst(name)
         takes = [None] * len(truth.take_rows(text))
-        if not takes:                                # row_* lists read registers only: no take to lose
+        if not takes:                                # row_* lists read registers only: no take
             continue
         dd = new_dir("none")
         write_pkl(dd, name, text, takes)
@@ -85,3 +85,17 @@ def hand_code_cases(lst, table):
     ok = not wrong and rows == [(0x18, 0x63, 0x258, 0, 0x800), 2]
     table.append(("FECODE", "good front-end codes and take rows equal the hand-worked numbers %s" % (wrong or rows), ok))
     return ok
+
+
+def top_sha_cases(lst, ramp, lists_case, table):
+    """REPLAY-SHA: the VERDICT line names the pickles' top; none stored = unknown, still judged"""
+    def case(**extra):
+        res, out = lists_case("sha", {"boot": (lst("boot"), [[ramp(0.6, 600, 10)] * 2] * 2, extra)})
+        return res, out.splitlines()[-1]
+    res, line = case(top_sha="0123456789abcdef")
+    res_none, line_none = case()
+    ok = [line.endswith(" top=0123456789abcdef"),
+          line_none.endswith(" top=unknown") and len(res_none) == len(res) > 0]
+    table.extend([("REPLAY-SHA", "good top_sha in the VERDICT line", ok[0]),
+                  ("REPLAY-SHA", "damaged pickle without top_sha: unknown, judged", ok[1])])
+    return all(ok)

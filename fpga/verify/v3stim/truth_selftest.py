@@ -21,7 +21,8 @@ import truth                                                     # noqa: E402
 from truth import *                                              # noqa: E402,F401,F403  (the row helpers judged here)
 from truth_ramp import ramp_take                                 # noqa: E402
 from truth_deep_cases import deep_clock, deep_phase_cases        # noqa: E402
-from truth_guard_cases import empty_dir_case, hand_code_cases, literal_cases, none_take_cases   # noqa: E402
+from truth_guard_cases import (empty_dir_case, hand_code_cases, literal_cases,    # noqa: E402
+                               none_take_cases, top_sha_cases)
 
 TMP = [None]
 TABLE = []          # (row, input, ok): the good input passes every row, the damaged one fails its row
@@ -672,7 +673,7 @@ def span_ui_rows_cases():
     res, txt, _ = ui(shot_flip=(7, 200))
     d2 = damaged("UISHOT", "pop (7,200) flipped", res) and "UIFRAME ui_selftest 0 PASS" in txt \
         and "UISHOT ui_selftest FAIL popped=76800/76800 diff=1/76800 first=(7,200," in txt
-    dd = new_dir("ui")                       # the list lost its L op: no capture, but its expected frame file exists
+    dd = new_dir("ui")                       # the list lost its L op: no capture, frame file exists
     saved = truth.EXP_DIR
     truth.EXP_DIR = new_dir("uiexp")
     with open(os.path.join(truth.EXP_DIR, "ui_selftest_0.rgb565"), "wb") as fh:
@@ -921,20 +922,6 @@ def xy_rows_cases():
     return all(out)
 
 
-def top_sha_cases():
-    """REPLAY-SHA: the VERDICT line names the pickles' top; none stored = unknown, still judged"""
-    def case(**extra):
-        res, out = lists_case("sha", {"boot": (lst("boot"), [[ramp(0.6, 600, 10)] * 2] * 2, extra)})
-        return res, out.splitlines()[-1]
-    res, line = case(top_sha="0123456789abcdef")
-    res_none, line_none = case()
-    ok = [line.endswith(" top=0123456789abcdef"),
-          line_none.endswith(" top=unknown") and len(res_none) == len(res) > 0]
-    TABLE.extend([("REPLAY-SHA", "good top_sha in the VERDICT line", ok[0]),
-                  ("REPLAY-SHA", "damaged pickle without top_sha: unknown, judged", ok[1])])
-    return all(ok)
-
-
 def regmap_cases():
     # REG_ROWS literals vs regmap_v3: the checked-in table matches; one renamed row is reported
     ok = regmap_check() == []
@@ -950,7 +937,7 @@ def selftest(tmp):
     ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), deep_cases(), deep_phase_cases(lst, lists_case, good, only), seg_rows_cases(),
               lane_rows_cases(), tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
               noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases(),
-              top_sha_cases(), none_take_cases(lst, write_pkl, new_dir, TABLE), empty_dir_case(new_dir, TABLE),
+              top_sha_cases(lst, ramp, lists_case, TABLE), none_take_cases(lst, write_pkl, new_dir, TABLE), empty_dir_case(new_dir, TABLE),
               hand_code_cases(lst, TABLE)])
     for r, label, o in TABLE:
         print("CASE %-9s %-5s %s" % (r, "ok" if o else "WRONG", label))

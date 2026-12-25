@@ -63,7 +63,7 @@ fnlines	toolchain/flash/link_cold.py	selftest	109
 filelines	fpga/verify/chip/pll_post.py	-	819
 filelines	fpga/verify/model/selftest.py	-	1236
 filelines	fpga/verify/trigger/ref_model.py	-	1578
-filelines	fpga/verify/v3stim/truth.py	-	1926
+filelines	fpga/verify/v3stim/truth.py	-	1925
 filelines	fpga/verify/v3stim/truth_selftest.py	-	902
 filelines	mcu/scope-core/src/gen.rs	-	826
 filelines	mcu/scope-core/src/hold.rs	-	811
