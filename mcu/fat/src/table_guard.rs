@@ -71,9 +71,9 @@ impl TableGuard {
     /// the first cluster of `SYSTEM`, a start of the file that is no data cluster of the volume (0,
     /// 1, an end mark or a number past the last cluster: no table is there, and the end mark of
     /// every new file of the PC would look like a link to it), or the file starts at a cluster of
-    /// `SYSTEM` (no table is there, and a guard would refuse the PC's repair of the entry). A FAT that marks `SYSTEM`
-    /// free is no reason: the PC takes the cluster for a new file then, and `check` refuses the
-    /// bytes of that file.
+    /// `SYSTEM` (no table is there, and a guard would refuse the PC's repair of the entry). A FAT
+    /// that marks `SYSTEM` free is no reason: the PC takes the cluster for a new file then, and
+    /// `check` refuses the bytes of that file.
     #[inline(never)] // its buffers must not lie on the caller's stack
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn find<D: Disk>(disk: &mut D) -> Option<TableGuard> {
