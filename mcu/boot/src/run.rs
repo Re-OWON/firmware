@@ -26,10 +26,6 @@ const C_DEBUGEN: u32 = 1;
 /// Power key held this long without a valid app = off.
 const POWER_OFF_CYCLES: u32 = clock::SYSCLK_HZ;
 
-/// One flash block: package buffer, and the mass-storage block of the rescue.
-// static: 4 KB, too large for a stack frame; borrowed once by `run`
-static mut BLOCK: [u8; SECTOR_SIZE] = [0; SECTOR_SIZE];
-
 /// The user drive, read only for the update path.
 pub struct Drive<'a> {
     pub flash: &'a SpiFlash,
@@ -154,8 +150,11 @@ pub extern "C" fn run() -> ! {
     // Without the crystal the chip stays at 8 MHz: everything works, slower (no USB).
     let _ = clock::setup_120mhz(&p.RCU, &p.PMU);
     let mut chip = Hardware::new(p.FMC, p.CRC, &p.RCU, clock);
-    // SAFETY: borrowed once, here.
-    let block = unsafe { &mut *core::ptr::addr_of_mut!(BLOCK) };
+    // One flash block: package buffer, and the mass-storage block of the rescue. Static: 4 KB are
+    // too large for a stack frame.
+    let Some(block) = cortex_m::singleton!(BLOCK: [u8; SECTOR_SIZE] = [0; SECTOR_SIZE]) else {
+        cortex_m::peripheral::SCB::sys_reset() // `run` runs once per reset
+    };
 
     #[cfg(feature = "swap")]
     let flash = {

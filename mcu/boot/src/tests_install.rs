@@ -131,7 +131,7 @@ const CRC_UNIT: [u32; 256] = {
 
 impl Chip for Flash {
     fn word(&self, address: u32) -> u32 {
-        assert_eq!(address % 4, 0);
+        assert!(readable(address), "read of {address:#x}");
         crate::u32_at(&self.0.borrow().flash, (address - FLASH_BASE) as usize)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {

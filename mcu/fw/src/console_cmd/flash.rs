@@ -46,8 +46,9 @@ pub(super) fn console_flash(
             pending.loop_exempt = true;
             reload_reply(out, hw, acq, ui, files, slot_b);
         }
+        // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-cmds"))]
-        _ => {} // the debug set (debug-cmds): never parsed in this build (console/Cargo.toml)
+        FlashCmd::SectorRead { .. } => {}
     }
 }
 
@@ -82,7 +83,7 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
             );
             // recovery an erase that reached the flash opens the slot-A window (refusals before the bus did not)
             if r.as_ref().err().is_none_or(spi1_flash::Spi1Error::reached_flash) {
-                power.slot_a_window.erase(address, hw.uptime.ms() as u32);
+                power.slot_a_window.erase(address, hw.uptime.ms32());
             }
             spi1_result_reply(out, "S1E", r);
         }
@@ -113,7 +114,7 @@ fn spi1_write_reply(
         &mut kick,
     );
     if r.is_ok() {
-        power.slot_a_window.program(hw.uptime.ms() as u32); // recovery activity keeps the open window alive
+        power.slot_a_window.program(hw.uptime.ms32()); // recovery activity keeps the open window alive
     }
     spi1_result_reply(out, "S1W", r);
 }

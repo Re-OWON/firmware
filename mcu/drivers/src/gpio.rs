@@ -84,7 +84,9 @@ impl PortA {
     /// `set_level` (call it first to avoid a glitch).
     #[inline]
     pub fn configure(&mut self, pin: u8, mode: PinMode) -> Result<(), ReservedPin> {
-        Self::check_general(pin)?;
+        if !Self::is_general(pin) {
+            return Err(ReservedPin(pin));
+        }
         self.port.set_mode(pin, mode);
         Ok(())
     }
@@ -92,17 +94,16 @@ impl PortA {
     /// Output level (or pull direction of a pull input) of a general pin.
     #[inline]
     pub fn set_level(&self, pin: u8, high: bool) -> Result<(), ReservedPin> {
-        Self::check_general(pin)?;
+        if !Self::is_general(pin) {
+            return Err(ReservedPin(pin));
+        }
         self.port.set_level(pin, high);
         Ok(())
     }
 
-    #[inline]
-    fn check_general(pin: u8) -> Result<(), ReservedPin> {
-        if pin == PIN_POWER_KEY || pin == PIN_POWER_HOLD || pin > 15 {
-            return Err(ReservedPin(pin));
-        }
-        Ok(())
+    /// `configure` and `set_level` take the pin.
+    pub const fn is_general(pin: u8) -> bool {
+        pin != PIN_POWER_KEY && pin != PIN_POWER_HOLD && pin <= 15
     }
 }
 

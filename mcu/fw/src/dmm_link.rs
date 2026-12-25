@@ -15,6 +15,8 @@ use gd32f3::gd32f303 as pac;
 
 const PIN_TX: u8 = 2;
 const PIN_RX: u8 = 3;
+// `open` drops the results of `PortA::configure` for these two.
+const _: () = assert!(PortA::is_general(PIN_TX) && PortA::is_general(PIN_RX));
 /// BAUD register = PCLK1 / baud (INTDIV.FRADIV in 1/16 steps, oversampling 16).
 const BAUD_REG: u32 = (APB1_HZ + dmm::BAUD / 2) / dmm::BAUD;
 /// Receive ring (9600 baud = ~1 byte/ms: 256 bytes = 256 ms between polls before an overrun of the ring).
@@ -270,12 +272,12 @@ impl DmmLink {
         fpga: &mut impl fpgamap::Bus,
     ) {
         let l = dmm::lines(n);
-        gpiob.set_level(7, l.pb7);
-        gpiob.set_level(6, l.pb6);
-        gpiod.set_level(6, l.pd6);
-        gpiob.set_level(5, l.pb5);
-        gpiob.set_level(8, l.pb8);
-        gpiod.set_level(3, l.pd3);
+        let bits = |pins: &[(u8, bool)]| {
+            pins.iter().fold(0, |word, &(pin, high)| word | u16::from(high) << pin)
+        };
+        // one write per port: the switches of a port change together
+        gpiob.write_pins(0x1E0, bits(&[(5, l.pb5), (6, l.pb6), (7, l.pb7), (8, l.pb8)]));
+        gpiod.write_pins(0x48, bits(&[(3, l.pd3), (6, l.pd6)]));
         self.aux1 = l.aux_bit1;
         self.write_aux(fpga);
     }

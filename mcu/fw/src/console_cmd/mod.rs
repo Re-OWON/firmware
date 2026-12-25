@@ -183,8 +183,16 @@ pub(crate) fn console_dispatch(
             }
             #[cfg(feature = "debug-cmds")]
             Action::Scpi => console_scpi(hw, acq, ui, usb, files, t),
+            // no parser of this build makes these (console/Cargo.toml)
             #[cfg(not(feature = "debug-cmds"))]
-            _ => {} // the debug domains: never parsed in this build
+            Action::Loop(_)
+            | Action::Screen(_)
+            | Action::Keys(_)
+            | Action::Selfcal(_)
+            | Action::Shadow(_)
+            | Action::Record(_)
+            | Action::Pages(_)
+            | Action::Scpi => {}
         }
         let _ = usb.cdc_tx.push(out.as_bytes());
     }

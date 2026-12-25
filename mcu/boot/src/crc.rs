@@ -4,7 +4,8 @@
 
 use crate::Chip;
 
-/// One running CRC. Feed every part but the last with a length that is a multiple of 4.
+/// One running CRC. Every part but the last has a length that is a multiple of 4: the unit takes
+/// whole words only, so no part can follow one with a tail (`feed` asserts it in the host tests).
 pub struct Crc {
     state: Option<u32>,
 }
@@ -20,6 +21,7 @@ impl Crc {
         reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
     )]
     pub fn feed(&mut self, chip: &mut impl Chip, bytes: &[u8]) {
+        debug_assert!(self.state.is_none(), "a part after one that was no multiple of 4");
         let words = bytes.chunks_exact(4);
         let tail = words.remainder();
         for word in words {
@@ -56,7 +58,9 @@ impl Crc {
 pub fn of_flash(chip: &mut impl Chip, address: u32, len: u32) -> u32 {
     let mut crc = Crc::start(chip);
     chip.crc_flash(address, len / 4);
-    let last = chip.word(address + (len & !3)).to_le_bytes();
-    crc.tail(chip, &last[..(len % 4) as usize]);
+    if !len.is_multiple_of(4) {
+        let last = chip.word(address + (len & !3)).to_le_bytes();
+        crc.tail(chip, &last[..(len % 4) as usize]);
+    }
     crc.finish(chip)
 }

@@ -3,7 +3,7 @@
 //! App base: chosen from the measured images (`--profile boot`, bytes of the .bin, vector table to the end of
 //! .data; the reset stub is 308 B of it, the 260 B before boot_start are padding). Rule: 0x08004000 if variant R <= 14336 B, else 0x08006000 if R <= 22528 B.
 //!   variant N (no USB)      6768 B
-//!   variant R (`rescue`)   21848 B  -> 0x08006000, 680 B below the 22528 B limit
+//!   variant R (`rescue`)   22404 B  -> 0x08006000, 124 B below the 22528 B limit
 
 use core::ops::Range;
 
@@ -34,6 +34,11 @@ pub const RAM_START: u32 = 0x2000_0000;
 pub const RAM_END: u32 = 0x2001_0000;
 /// First RAM byte that survives a reset for the app (mcu/fw/memory.x PRESERVED); link.x keeps the bootloader below it.
 pub const PRESERVED: u32 = 0x2000_FF00;
+
+/// A whole word of the internal flash: what `Chip::word` may read.
+pub const fn readable(address: u32) -> bool {
+    address.is_multiple_of(4) && address >= FLASH_BASE && address < CALIBRATION.end
+}
 
 /// The pages the bootloader may erase or program: the app region and the status page, nothing else.
 pub const fn writable(address: u32) -> bool {

@@ -99,7 +99,8 @@ global_asm!(
 );
 
 #[cfg(not(feature = "swap"))]
-/// Start the app as after a reset: its stack pointer, its reset vector, PRIMASK 0 with nothing pending of ours.
+/// Start the app as after a reset: its stack pointer and its reset vector, nothing
+/// pending of ours. PRIMASK stays 1: the app masks interrupts first and unmasks them itself.
 pub fn jump() -> ! {
     // SAFETY: APP_BASE is flash, always readable and word-aligned.
     let [stack, reset] = unsafe { (APP_BASE as *const [u32; 2]).read_volatile() };
@@ -109,7 +110,6 @@ pub fn jump() -> ! {
         asm!(
             "mov lr, #-1",
             "msr msp, r0",
-            "cpsie i",
             "bx r1",
             in("r0") stack,
             in("r1") reset,

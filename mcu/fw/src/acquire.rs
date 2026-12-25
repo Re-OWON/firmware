@@ -113,6 +113,7 @@ impl Acquire {
     }
 
     /// (loaded key, stored-phase use) of the last phase choice (console PHASE?); None before the first.
+    #[cfg(feature = "debug-cmds")]
     pub fn phase_key(&self) -> Option<(PhaseKey, KeyUse)> {
         self.engine.loaded_key().map(|k| (k, self.engine.phase().key_use()))
     }

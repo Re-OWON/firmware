@@ -59,8 +59,8 @@ fn setting_put_end(ui: &mut UiState, files: &mut FileState, ms: u32) {
     ui.redraw.request();
 }
 
-/// The cold body of `pass_files` (the placement rule: mcu/fw/memory.x header). Same work as the pass before the split,
-/// less the settings note and the two per-pass tails that stay in the hot part.
+/// The cold body of `pass_files` (the placement rule: mcu/fw/memory.x header). The
+/// settings note and the two per-pass tails are in the hot part.
 #[inline(never)]
 fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if w.files.power_off_ms.is_some_and(|at| ms.wrapping_sub(at) < POWER_OFF_MS) {

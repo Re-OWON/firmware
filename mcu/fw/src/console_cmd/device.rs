@@ -82,16 +82,7 @@ pub(super) fn console_device(
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::GenMod(cmd) => console_gen_mod(out, &mut hw.fpga, acq, &mut ui.redraw, cmd),
         #[cfg(feature = "debug-deep")]
-        DeviceCmd::GenTrig => {
-            if acq.acquire.modulation_trigger(&mut hw.fpga, acq.app.gen_settings().modulation(), ms)
-            {
-                out.say(console::reply_lit(console::lit!(b"GEN TRIG OK")))
-            } else {
-                out.say(console::reply_lit(console::lit!(
-                    b"ERR GEN TRIG needs BURST MANUAL, output on"
-                )))
-            }
-        }
+        DeviceCmd::GenTrig => gen_trigger_reply(out, &mut hw.fpga, acq, ms),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::SleepTest(delay_s) => {
             if ui.image.is_match() && ui.sleeptest.start(ms, u32::from(delay_s)) {
@@ -116,8 +107,30 @@ pub(super) fn console_device(
             out.say(reply::battery_force(f));
         }
         DeviceCmd::Battery => battery_reply(out, hw),
+        // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-deep"))]
-        _ => {} // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
+        DeviceCmd::GenTrig | DeviceCmd::Backlight(_) | DeviceCmd::Keys => {}
+        #[cfg(not(feature = "debug-cmds"))]
+        DeviceCmd::DmmRead
+        | DeviceCmd::DmmUi
+        | DeviceCmd::DmmPwr(_)
+        | DeviceCmd::Hang
+        | DeviceCmd::GenTrim(_)
+        | DeviceCmd::Gen(_)
+        | DeviceCmd::GenQuery
+        | DeviceCmd::GenMod(_)
+        | DeviceCmd::SleepTest(_)
+        | DeviceCmd::BatteryForce(_) => {}
+    }
+}
+
+/// `GEN TRIG`: one manual burst start.
+#[cfg(feature = "debug-deep")]
+fn gen_trigger_reply(out: &mut Line, fpga: &mut crate::Fpga, acq: &mut AcqState, ms: u32) {
+    if acq.acquire.modulation_trigger(fpga, acq.app.gen_settings().modulation(), ms) {
+        out.say(console::reply_lit(console::lit!(b"GEN TRIG OK")))
+    } else {
+        out.say(console::reply_lit(console::lit!(b"ERR GEN TRIG needs BURST MANUAL, output on")))
     }
 }
 

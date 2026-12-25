@@ -86,6 +86,16 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
         self.regs.bc.write(|w| unsafe { w.bits(u32::from(mask)) });
     }
 
+    /// Drive the pins of `mask` to their bits in `levels`, all in the same write (BOP: bits 0 to 15
+    /// drive high, 16 to 31 low).
+    #[inline]
+    pub fn write_pins(&self, mask: u16, levels: u16) {
+        let (high, low) = (mask & levels, mask & !levels);
+        // SAFETY: BOP is write-1-to-act, every 32-bit word is valid; only the pins in `mask`
+        // change.
+        self.regs.bop.write(|w| unsafe { w.bits(u32::from(low) << 16 | u32::from(high)) });
+    }
+
     /// Drive one pin 0..15 high (BOP) or low (BC).
     #[inline]
     pub fn set_level(&self, pin: u8, high: bool) {

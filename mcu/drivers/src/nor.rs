@@ -6,6 +6,7 @@
 //! their own rules (IDs, address ranges, bus gate, pin borrow, busy timeout, error enum).
 
 use crate::clock::Clock;
+use core::cell::Cell;
 #[cfg(not(feature = "test-support"))]
 use gd32f3::gd32f303 as pac;
 
@@ -21,13 +22,18 @@ const STATUS_WEL: u8 = 1 << 1;
 /// CS high >= 100 ns between commands (tSHSL class): 16 cycles = 133 ns at 120 MHz.
 #[cfg(not(feature = "test-support"))]
 const CS_HIGH_CYCLES: u32 = 16;
+/// Reads of an SPI flag before the block counts as stuck: at 3 cycles or more each at least 30000
+/// cycles, against 128 for a byte at the slower of the two clocks (SPI1, 7.5 MHz).
+#[cfg(not(feature = "test-support"))]
+const FLAG_POLLS: u32 = 10_000;
 
 /// The two core failures; each driver maps them into its own error enum (`From`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NorError {
     /// Write enable latch not set after 0x06.
     WriteEnable,
-    /// WIP still set after `Nor::timeout` cycles (a stuck chip must not hang the firmware).
+    /// WIP still set after `Nor::timeout` cycles, or an SPI flag that never came (a stuck chip or
+    /// SPI block must not hang the firmware).
     Timeout,
 }
 
@@ -62,37 +68,83 @@ impl<T: core::ops::Deref<Target = Wire>> Spi for T {
 /// One driver's view of its chip: the SPI block (SPI0 and SPI1 share `spi0::RegisterBlock`), the
 /// busy limit and the CS pin (`cs(true)` = high = deselected).
 pub struct Nor<'a, C: Fn(bool)> {
-    pub spi: &'a Wire,
-    pub clock: Clock,
+    spi: &'a Wire,
+    clock: Clock,
     /// Busy-wait limit in CPU cycles (per driver: erase maxima differ).
-    pub timeout: u32,
-    pub cs: C,
+    timeout: u32,
+    cs: C,
+    /// An SPI flag did not come: the rest of the command moves no byte and `deselect` reports it.
+    stuck: Cell<bool>,
 }
 
-impl<C: Fn(bool)> Nor<'_, C> {
+/// Waits until the last byte has left the shift register. False: it did not in `FLAG_POLLS`.
+#[cfg(not(feature = "test-support"))]
+#[inline]
+pub fn sent(spi: &Wire) -> bool {
+    (0..FLAG_POLLS).any(|_| spi.stat.read().trans().bit_is_clear())
+}
+
+/// One byte out, one in; None: an SPI flag did not come.
+#[cfg(not(feature = "test-support"))]
+#[inline]
+fn exchange(spi: &Wire, byte: u8) -> Option<u8> {
+    if !(0..FLAG_POLLS).any(|_| spi.stat.read().tbe().bit_is_set()) {
+        return None;
+    }
+    // SAFETY: a byte widened to u16 fits the SPI data register (16-bit SPI_DATA field).
+    spi.data.write(|w| unsafe { w.spi_data().bits(u16::from(byte)) });
+    if !(0..FLAG_POLLS).any(|_| spi.stat.read().rbne().bit_is_set()) {
+        return None;
+    }
+    Some(spi.data.read().spi_data().bits() as u8)
+}
+#[cfg(feature = "test-support")]
+fn exchange(spi: &Wire, byte: u8) -> Option<u8> {
+    spi.exchange(byte)
+}
+
+/// `exchange`, or 0xFF, the level of an idle bus, once the block is `stuck`. One copy for all
+/// commands of both chips.
+#[inline(never)]
+fn transfer(spi: &Wire, stuck: &Cell<bool>, byte: u8) -> u8 {
+    if !stuck.get() {
+        if let Some(answer) = exchange(spi, byte) {
+            return answer;
+        }
+        stuck.set(true);
+    }
+    0xFF
+}
+
+impl<'a, C: Fn(bool)> Nor<'a, C> {
     #[inline]
-    pub fn read_id(&self) -> u32 {
-        self.select();
-        self.transfer(CMD_READ_ID);
-        let id = (0..3).fold(0u32, |v, _| (v << 8) | u32::from(self.transfer(0)));
-        self.deselect();
-        id
+    pub fn new(spi: &'a Wire, clock: Clock, timeout: u32, cs: C) -> Self {
+        Nor { spi, clock, timeout, cs, stuck: Cell::new(false) }
     }
 
     #[inline]
-    pub fn read(&self, address: u32, buf: &mut [u8]) {
+    pub fn read_id(&self) -> Result<u32, NorError> {
+        self.select();
+        self.transfer(CMD_READ_ID);
+        let id = (0..3).fold(0u32, |v, _| (v << 8) | u32::from(self.transfer(0)));
+        self.deselect()?;
+        Ok(id)
+    }
+
+    #[inline]
+    pub fn read(&self, address: u32, buf: &mut [u8]) -> Result<(), NorError> {
         self.select();
         self.command_with_address(CMD_READ, address);
         for byte in buf.iter_mut() {
             *byte = self.transfer(0);
         }
-        self.deselect();
+        self.deselect()
     }
 
     /// True when the flash at `address` holds `data`.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
-    pub fn equals(&self, address: u32, data: &[u8]) -> bool {
+    pub fn equals(&self, address: u32, data: &[u8]) -> Result<bool, NorError> {
         self.select();
         self.command_with_address(CMD_READ, address);
         let mut same = true;
@@ -100,14 +152,14 @@ impl<C: Fn(bool)> Nor<'_, C> {
             // Clock every byte out even after a mismatch: the read command ends only at CS high.
             same &= self.transfer(0) == byte;
         }
-        self.deselect();
-        same
+        self.deselect()?;
+        Ok(same)
     }
 
     /// The least work that brings the flash at `address` to `data`.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
-    pub fn change(&self, address: u32, data: &[u8]) -> Change {
+    pub fn change(&self, address: u32, data: &[u8]) -> Result<Change, NorError> {
         self.select();
         self.command_with_address(CMD_READ, address);
         // Bits that differ, and of them the bits that would have to go from 0 to 1.
@@ -117,12 +169,12 @@ impl<C: Fn(bool)> Nor<'_, C> {
             differ |= held ^ byte;
             set |= !held & byte;
         }
-        self.deselect();
-        match (differ, set) {
+        self.deselect()?;
+        Ok(match (differ, set) {
             (0, _) => Change::None,
             (_, 0) => Change::Program,
             _ => Change::Erase,
-        }
+        })
     }
 
     /// Write enable, `command` (the driver's erase opcode) at `address`, wait until the chip is
@@ -132,7 +184,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
         self.write_enable()?;
         self.select();
         self.command_with_address(command, address);
-        self.deselect();
+        self.deselect()?;
         self.wait_idle(kick)
     }
 
@@ -152,7 +204,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
         for &byte in data {
             self.transfer(byte);
         }
-        self.deselect();
+        self.deselect()?;
         self.wait_idle(kick)
     }
 
@@ -161,8 +213,8 @@ impl<C: Fn(bool)> Nor<'_, C> {
     fn write_enable(&self) -> Result<(), NorError> {
         self.select();
         self.transfer(CMD_WRITE_ENABLE);
-        self.deselect();
-        if self.status() & STATUS_WEL == 0 {
+        self.deselect()?;
+        if self.status()? & STATUS_WEL == 0 {
             return Err(NorError::WriteEnable);
         }
         Ok(())
@@ -170,12 +222,12 @@ impl<C: Fn(bool)> Nor<'_, C> {
 
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
-    fn status(&self) -> u8 {
+    fn status(&self) -> Result<u8, NorError> {
         self.select();
         self.transfer(CMD_READ_STATUS);
         let status = self.transfer(0);
-        self.deselect();
-        status
+        self.deselect()?;
+        Ok(status)
     }
 
     /// Poll WIP; the watchdog is kicked on every poll.
@@ -183,7 +235,7 @@ impl<C: Fn(bool)> Nor<'_, C> {
     #[inline]
     fn wait_idle(&self, kick: &mut dyn FnMut()) -> Result<(), NorError> {
         let start = self.clock.now_cycles();
-        while self.status() & STATUS_WIP != 0 {
+        while self.status()? & STATUS_WIP != 0 {
             kick();
             if self.clock.now_cycles().wrapping_sub(start) > self.timeout {
                 return Err(NorError::Timeout);
@@ -206,33 +258,30 @@ impl<C: Fn(bool)> Nor<'_, C> {
         (self.cs)(false);
     }
 
-    #[cfg(not(feature = "test-support"))]
+    /// CS high after the last byte. Every command ends here, so its error is the command's.
     #[inline]
-    fn deselect(&self) {
-        // TRANS clear = the last byte left the shift register before CS rises.
-        while self.spi.stat.read().trans().bit_is_set() {}
+    fn deselect(&self) -> Result<(), NorError> {
+        let sent = self.finish();
         (self.cs)(true);
+        #[cfg(not(feature = "test-support"))]
         cortex_m::asm::delay(CS_HIGH_CYCLES);
+        if sent && !self.stuck.get() { Ok(()) } else { Err(NorError::Timeout) }
+    }
+
+    #[inline]
+    fn transfer(&self, byte: u8) -> u8 {
+        transfer(self.spi, &self.stuck, byte)
     }
 
     #[cfg(not(feature = "test-support"))]
     #[inline]
-    fn transfer(&self, byte: u8) -> u8 {
-        while self.spi.stat.read().tbe().bit_is_clear() {}
-        // SAFETY: a byte widened to u16 fits the SPI data register (16-bit SPI_DATA field).
-        self.spi.data.write(|w| unsafe { w.spi_data().bits(u16::from(byte)) });
-        while self.spi.stat.read().rbne().bit_is_clear() {}
-        self.spi.data.read().spi_data().bits() as u8
+    fn finish(&self) -> bool {
+        sent(self.spi)
     }
 
     #[cfg(feature = "test-support")]
-    fn deselect(&self) {
-        (self.cs)(true);
+    fn finish(&self) -> bool {
         self.spi.end();
-    }
-
-    #[cfg(feature = "test-support")]
-    fn transfer(&self, byte: u8) -> u8 {
-        self.spi.exchange(byte)
+        true
     }
 }
