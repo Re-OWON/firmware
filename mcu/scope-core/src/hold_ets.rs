@@ -208,6 +208,9 @@ impl Hold {
     /// = RUN/STOP stopped: a frame ETS did not read keeps the bins, they are the held record's; a
     /// running one empties them, as the signal goes on unseen.
     pub fn ets_frame_finished(&mut self, stopped: bool) {
+        // what the trigger lane's read left for the other lane's is for this frame only: a frame
+        // without a trigger-lane read (its channel went off, the other came on) draws real time
+        self.ets.run = OtherLane::NoRead;
         if core::mem::take(&mut self.ets.read) || self.ets.state == EtsState::Off {
             return;
         }
@@ -310,7 +313,10 @@ impl Hold {
     /// locked once the records are enough and even, and the margin of the kept limit (12.5 % + 6
     /// records, over 3 standard deviations from 40 records on and 7 at 256) holds the lock; the
     /// limits are far from the 80 % of the fast edge. Only an excess is judged: a starved class is
-    /// not, its bins age out and coverage judges them (`lockloss_starved_class_keeps_lock`).
+    /// not, its bins age out and coverage judges them (`lockloss_starved_class_keeps_lock`). At
+    /// ratio 7 (4x the share is 4/7 of the records + 2, under the noise of two equal phases: 231 of
+    /// 1000 seeds lost the lock) a kept lock also holds a residue entry up to the kept limit above,
+    /// the take limit (half + 2) is the one above: no 4x share rule decides there.
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_locked(&self, lane: usize) -> bool {
         let ratio = u32::from(self.ets.ratio);
@@ -336,7 +342,11 @@ impl Hold {
                 (false, true) => entry * 8 <= total * 5 + 48,
                 _ => entry * 2 <= total + 4,
             };
-            entry * ratio <= 4 * total * hist_share(h, ratio) + 2 * ratio && one_residue
+            let share = hist_share(h, ratio);
+            // ratio 7: 4x the share is 4/7 of the records, under the noise of two equal phases
+            // (half each): a kept lock lets a residue entry go up to the kept limit above instead
+            let wider = ratio == 7 && kept && share > 0;
+            (entry * ratio <= 4 * total * share + 2 * ratio || wider) && one_residue
         })
     }
 
@@ -1024,6 +1034,36 @@ mod tests {
         }
     }
 
+    /// The same at ratio 7 (residues 0 and 4), where 4x the share is 4/7 of the records.
+    #[test]
+    fn two_equally_frequent_phases_at_ratio_7_keep_the_lock() {
+        for seed in seeds() {
+            let (h, states) =
+                feed_residues_of(seed, 7, 600, |_, rng| if rnd(rng, 2) == 0 { 0 } else { 4 });
+            let (lost, changes) = unlocked_after_lock(&states);
+            assert_eq!((lost, changes), (0, 0), "seed {seed}: {:?}", h.ets_report());
+        }
+    }
+
+    /// One residue for 3 of every 4 records (the rest scattered) at ratio 7: for every seed the
+    /// lock is not taken after the first records (the count of ratios 5 and 6).
+    #[test]
+    fn one_residue_for_three_of_four_records_stays_unlocked_at_ratio_7() {
+        for seed in seeds() {
+            let (h, states) =
+                feed_residues_of(
+                    seed,
+                    7,
+                    600,
+                    |i, rng| {
+                        if i % 4 != 3 { 0 } else { rnd(rng, 7) as u16 }
+                    },
+                );
+            let locked = states.iter().filter(|&&s| s == EtsState::Lock).count();
+            assert!(locked <= 12, "seed {seed}: locked {locked} times: {:?}", h.ets_report());
+        }
+    }
+
     /// An asynchronous source at ratio 5: its residue jitters over all five at random. Once locked
     /// it stays locked.
     #[test]
@@ -1079,6 +1119,23 @@ mod tests {
                     "ratio {ratio} seed {seed}: lost after {lost} records"
                 );
             }
+        }
+    }
+
+    /// The same at ratio 7, where the kept lock has the one-residue limit only: after 3000
+    /// balanced records the lock of a fast edge is lost within 3 x ETS_AGE, for every seed.
+    #[test]
+    fn a_long_balanced_run_does_not_keep_the_lock_of_a_fast_edge_at_ratio_7() {
+        const BALANCED: usize = 3000;
+        for seed in seeds() {
+            let (h, states) =
+                feed_residues_of(seed, 7, BALANCED + 3 * ETS_AGE as usize, |i, rng| {
+                    if i >= BALANCED && i % 4 != 3 { 0 } else { rnd(rng, 7) as u16 }
+                });
+            assert_eq!(states[BALANCED - 1], EtsState::Lock);
+            let lost = states[BALANCED..].iter().position(|&s| s != EtsState::Lock);
+            let lost = lost.unwrap_or_else(|| panic!("seed {seed}: {:?}", h.ets_report()));
+            assert!(lost < 3 * ETS_AGE as usize, "seed {seed}: lost after {lost} records");
         }
     }
 
