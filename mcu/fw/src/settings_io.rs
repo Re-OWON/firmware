@@ -120,8 +120,8 @@ pub struct Saver {
     stale: bool,
     /// ms of the last change not yet written.
     dirty_at: Option<u32>,
-    /// A flash error on the last write: the change stays pending but is retried only at power-off/reboot or after
-    /// the next change.
+    /// A flash error on the last write: the change stays pending but is retried only once at
+    /// power-off/reboot, or after the next change.
     hold: bool,
     /// ms of the last debounced write (MIN_INTERVAL_MS).
     written_at: Option<u32>,
@@ -330,6 +330,11 @@ impl Saver {
             Some(Err(settings::Error::Fat(fat::Error::Disk(_)))) => {
                 // Flash error (incl. read-back): keep the change, retry at power-off/reboot or the next change.
                 self.hold = true;
+                if now_please {
+                    // once: a held power key keeps the unit on and asks every pass, and
+                    // each try erases sectors
+                    self.dirty_at = None;
+                }
                 self.errors += 1;
             }
             Some(Err(_)) => {

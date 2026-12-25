@@ -131,3 +131,47 @@ fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
     end(&mut h, End::PowerOff);
     assert!(file("LOG1.CSV").unwrap().starts_with(b"Elapsed s"));
 }
+
+/// The power key held for `ms`; the power stays, as on the unit until the key is let go.
+fn hold_power_key(h: &mut Harness, ms: u32) {
+    h.s.hw.port_a.host_power_key(true);
+    h.passes(ms / super::host_harness::PASS_MS);
+}
+
+/// Longer than the hold time of the power key, shorter than the debounce of a settings save.
+const LONG_PRESS_MS: u32 = 2_000;
+
+#[test]
+fn the_power_key_saves_a_changed_setting() {
+    let mut h = Harness::boot(drive_with(&[]));
+    h.passes(1);
+    let (writes, ms) = (h.s.files.saver.writes, h.ms);
+    h.s.files.saver.update(ms, |saved| saved.half_gain[0] ^= 1);
+    let changed = h.s.files.saver.saved.half_gain;
+    hold_power_key(&mut h, LONG_PRESS_MS);
+    assert_eq!(h.s.files.saver.writes, writes + 1);
+    let next = Harness::boot(spi_flash::host::image());
+    assert_eq!(next.s.files.saver.saved.half_gain, changed);
+}
+
+/// Each try erases a sector: a flash that takes no data is tried once per power-off, also when the
+/// save before it has failed already.
+#[test]
+fn a_held_power_key_tries_a_failing_save_once() {
+    for failed_before in [false, true] {
+        let mut h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        spi_flash::host::wear_out();
+        h.s.files.saver.update(ms, |saved| saved.half_gain[0] ^= 1);
+        if failed_before {
+            h.passes(2 * crate::settings_io::DEBOUNCE_MS / super::host_harness::PASS_MS);
+        }
+        let errors = h.s.files.saver.errors;
+        assert_eq!(errors, u32::from(failed_before));
+        hold_power_key(&mut h, LONG_PRESS_MS);
+        assert_eq!(h.s.files.saver.errors, errors + 1, "failed before: {failed_before}");
+        let wear = spi_flash::host::wear();
+        h.passes(10);
+        assert_eq!(spi_flash::host::wear(), wear, "failed before: {failed_before}");
+    }
+}

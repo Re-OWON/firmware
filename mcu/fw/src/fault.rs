@@ -38,14 +38,14 @@ pub fn debugger_seen() -> bool {
 /// DHCSR C_DEBUGEN: a debugger is attached now (also console `HANG`'s refusal, console_cmd/device.rs).
 pub(crate) fn debugger_attached() -> bool {
     // SAFETY: `DCB::PTR` is the core debug block; DHCSR is an always-readable register.
-    unsafe { (*cortex_m::peripheral::DCB::PTR).dhcsr.read() & DHCSR_C_DEBUGEN != 0 }
+    !cfg!(test) && unsafe { (*cortex_m::peripheral::DCB::PTR).dhcsr.read() & DHCSR_C_DEBUGEN != 0 }
 }
 
 /// DBGMCU_CR FWDGT_HOLD: a debugger was used since power-on (the watchdog counter is held in debug; also console
 /// `HANG`'s refusal).
 pub(crate) fn debugger_used() -> bool {
     // SAFETY: aligned read of an always-readable DBGMCU register.
-    unsafe { read_volatile(DBGMCU_CR) & DBGMCU_CR_FWDGT_HOLD != 0 }
+    !cfg!(test) && unsafe { read_volatile(DBGMCU_CR) & DBGMCU_CR_FWDGT_HOLD != 0 }
 }
 const FWDGT_CTL: *mut u32 = 0x4000_3000 as *mut u32;
 const FWDGT_KEY_RELOAD: u32 = 0xAAAA;

@@ -1,7 +1,7 @@
 //! FWHOST host test harness of
 //! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host: fpga-model `RegFile`
 //! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (testdata/drive.rs; spi_flash.rs
-//! `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the power key never pressed (gpio.rs), the
+//! `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the power key pressed by gpio.rs `host_power_key`, the
 //! USB classes on the USBD register model with a PC attached (usb.rs `host`); the GPIO
 //! ports, the RCU, the keypad, the DMM link's USART and DMA0 on register blocks in RAM (drivers `host`).
 //! The harness keeps no pass order of its own: a harness pass = one `main_pass` at the next fw time step.
@@ -240,7 +240,9 @@ impl Harness {
 
     /// One main.rs `main_pass` at the next fw time step (the DWT double set to it; `pass_power` reads it).
     fn pass(&mut self) {
-        self.ms += PASS_MS;
+        // a pass with long waits takes longer than PASS_MS: the clock never goes back
+        let waited = clock::host::cycles().wrapping_sub(self.ms.wrapping_mul(clock::CYCLES_PER_MS));
+        self.ms += PASS_MS.max(waited.div_ceil(clock::CYCLES_PER_MS));
         clock::host::set_ms(self.ms);
         crate::main_pass(&mut self.s);
         while let Handshake::Data(packet) = usb::host::receive(CDC_ENDPOINT) {

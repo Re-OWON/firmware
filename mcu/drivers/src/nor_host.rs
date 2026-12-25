@@ -45,6 +45,8 @@ struct Chip {
     wear: Wear,
     /// Bytes until the SPI flags stop coming (`HostSpi::stall_after`).
     bytes_left: Option<usize>,
+    /// A program changes no cell (`HostSpi::wear_out`).
+    worn_out: bool,
 }
 
 impl Chip {
@@ -57,6 +59,7 @@ impl Chip {
             write_enabled: false,
             wear: Wear { erases: 0, programs: 0 },
             bytes_left: None,
+            worn_out: false,
         }
     }
 
@@ -118,8 +121,10 @@ impl Chip {
         assert!(core::mem::take(&mut self.write_enabled), "program without write enable");
         let at = self.address();
         let page = at / PAGE_BYTES * PAGE_BYTES;
-        for (index, &byte) in self.sent[4..].iter().enumerate() {
-            self.cells[page + (at + index) % PAGE_BYTES] &= byte;
+        if !self.worn_out {
+            for (index, &byte) in self.sent[4..].iter().enumerate() {
+                self.cells[page + (at + index) % PAGE_BYTES] &= byte;
+            }
         }
         self.wear.programs += 1;
     }
@@ -139,9 +144,9 @@ impl HostSpi {
         }
     }
 
-    /// New cells, the wear starts at 0.
+    /// New cells that take programs, the wear starts at 0.
     pub fn load(self, cells: Vec<u8>) {
-        self.with(|chip| (chip.cells, chip.wear) = (cells, Wear::default()));
+        self.with(|chip| (chip.cells, chip.wear, chip.worn_out) = (cells, Wear::default(), false));
     }
 
     pub fn cells(self) -> Vec<u8> {
@@ -155,6 +160,11 @@ impl HostSpi {
     /// The SPI flags stop coming after `bytes` more bytes; None: they always come.
     pub fn stall_after(self, bytes: Option<usize>) {
         self.with(|chip| chip.bytes_left = bytes);
+    }
+
+    /// From now on every program fails: it changes no cell, the read-back differs.
+    pub fn wear_out(self) {
+        self.with(|chip| chip.worn_out = true);
     }
 
     pub(crate) fn exchange(self, byte: u8) -> Option<u8> {
