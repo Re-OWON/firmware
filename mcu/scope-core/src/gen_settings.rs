@@ -1884,6 +1884,57 @@ mod tests {
         }
     }
 
+    /// The peak at the end of the sweep is lower than the amplitude of Go around the Offset the
+    /// user set in DC (High Z, peak 2500 mV; Go in Sine 4000 mV, or in DC with 4000 mV held):
+    /// the Offset stays, the amplitude takes what the peak leaves (as the generator showed it).
+    #[test]
+    fn give_back_keeps_an_offset_of_the_user_the_peak_cuts_the_amplitude_around() {
+        for go_in_dc in [false, true] {
+            let mut g = GenSettings::new();
+            g.set_high_z(true);
+            g.set(Field::Ampl, 4000);
+            if go_in_dc {
+                g.set_kind(Kind::Dc);
+            }
+            let mut kept = g.freq_dependent();
+            g.set(Field::Freq, 30_000_000);
+            if !go_in_dc {
+                user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Dc));
+            }
+            user_edit(&mut g, &mut kept, |g| {
+                g.set(Field::Offset, 2000);
+            });
+            user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Sine));
+            assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (1000, 2000), "shown");
+            let mut h = g;
+            h.give_back(&kept);
+            let want = (Kind::Sine, 1000, 2000);
+            assert_eq!((h.kind, h.get(Field::Ampl), h.get(Field::Offset)), want, "dc {go_in_dc}");
+            // the record written during the sweep (`App::saved_gen_bytes`) holds the same levels
+            let mut r = GenSettings::new();
+            r.set_high_z(true);
+            assert!(r.restore(&h.saved_bytes()));
+            assert_eq!((r.get(Field::Ampl), r.get(Field::Offset)), (1000, 2000), "saved");
+        }
+    }
+
+    /// An Offset the user did not edit in the sweep comes back as Go had it, when a frequency the
+    /// user set (the sweep ends there) lowers the peak: the amplitude takes what the peak leaves.
+    #[test]
+    fn give_back_keeps_the_offset_of_go_when_the_peak_cuts_the_amplitude() {
+        let mut g = GenSettings::new();
+        g.set_cal(&low_at_30_mhz());
+        g.set_high_z(true);
+        g.set(Field::Ampl, 4000);
+        g.set(Field::Offset, 500);
+        let mut kept = g.freq_dependent();
+        user_edit(&mut g, &mut kept, |g| {
+            g.set(Field::Freq, 30_000_000_000_000);
+        });
+        g.give_back(&kept);
+        assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (2022, 500));
+    }
+
     /// An edge the user set at the sweep's low frequency is cut to the period given back.
     #[test]
     fn give_back_cuts_an_edge_of_the_user_to_the_period_given_back() {
