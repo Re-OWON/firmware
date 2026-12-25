@@ -992,7 +992,7 @@ mod tests {
     fn noise_level_rides_on_every_gen_mode_write() {
         use regs::addr::GEN_MODE;
         let g = mg(10_000);
-        let nl = |k: u16| regs::gen_mode::pack(0, 0, k);
+        let nl = |k: u16| regs::gen_mode::pack(0, 0, k, 0);
         let mut m = GenMod::new();
         m.set_noise(5);
         for (mode, base) in [
