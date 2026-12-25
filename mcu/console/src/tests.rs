@@ -76,6 +76,18 @@ fn reply_text(r: impl ReplyText) -> Vec<u8> {
     l.as_bytes().to_vec()
 }
 
+/// The FFT view's source number 4 is both channels.
+#[test]
+fn fft_view_source_4_is_both_channels() {
+    let mut c = Console::new();
+    for end in *b"\r\n" {
+        assert!(matches!(
+            line(&mut c, b"FFT 1 HANN 4 0 0 0 N 0 0 0 0 3853", end),
+            Action::Keys(KeyCmd::FftView(Fft { source: Source::Both { next_ch2: false }, .. }))
+        ));
+    }
+}
+
 #[test]
 fn every_command_maps_to_its_action() {
     let mut c = Console::new();

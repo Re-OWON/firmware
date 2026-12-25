@@ -846,13 +846,15 @@ fn dmm_range_is_a_goal_reached_frame_by_frame() {
 /// AUTo and REL are chip key presses; HOLD freezes the reading MEAS? answers.
 #[test]
 fn dmm_auto_rel_hold_keys_and_the_held_reading() {
-    use dmm::{ChipKey, Func, Input, Unit};
+    use dmm::{ChipKey, Func, Input, Step, Unit};
     let dcv = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, false);
     let mut b = dmm_bench(dcv);
     b.run(":DMM:AUTo ON");
     assert_eq!(b.i.dmm.queued().unwrap().steps()[0], ChipKey::Auto.step());
     b.run(":DMM:REL ON");
-    assert_eq!(b.i.dmm.queued().unwrap().steps().last(), Some(&ChipKey::Rel.step()));
+    let (wait, auto, rel) =
+        (Step::WaitMs(dmm::AUTO_WAIT_MS), ChipKey::Auto.step(), ChipKey::Rel.step());
+    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[auto, wait, rel]);
     b.run(":DMM:HOLD ON");
     b.i.dmm.set_last(Some(reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false)));
     assert_eq!(b.run(":DMM:HOLD?;:DMM:MEAS?"), "ON;1.2340e+00", "held = the frozen reading");

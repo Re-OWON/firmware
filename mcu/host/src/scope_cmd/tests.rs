@@ -145,8 +145,8 @@ fn setup2_value_fields_round_trip() {
 
 /// The `SETUP?` text of console `reply::keys` test `setup_text_and_worst_case` (Debug of the enums,
 /// here unquoted as the fw prints them) parses
-/// back into every field the scope page draws; a `SETUP?` reply without the later overlay fields
-/// keeps the defaults (`kw` = the required `SETUP2?` keyword fields).
+/// back into every field the scope page draws; a reply cut before a key, and a bad value in the
+/// first or the second copy of a key, are refused (`kw` = the required `SETUP2?` keyword fields).
 #[test]
 fn setup_reply_round_trip() {
     use scope_core::{
@@ -185,14 +185,14 @@ fn setup_reply_round_trip() {
         (u.get(Setting::TriggerCoupling), u.math(), u.probe(0).factor(), u.probe(1).factor()),
         (1, 2, 10, 1)
     );
-    let old = setup_of_reply(
+    let plain = setup_of_reply(
         "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 \
         on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 SETUP2 mres - pk - ln1 - ln2 - cf 0 -",
     )
     .unwrap()
     .setup;
     assert_eq!(
-        (old.depth, old.h_pos_ps, old.slope, old.ch[0].coupling),
+        (plain.depth, plain.h_pos_ps, plain.slope, plain.ch[0].coupling),
         (Setup::default().depth, 0, Slope::Rising, Coupling::Dc)
     );
     // The overlay fields (console reply/keys.rs test setup_text_and_worst_case)
@@ -230,7 +230,12 @@ fn setup_reply_round_trip() {
     );
     assert!(setup_of_reply(&t2.replace("why peak", "why xx")).is_err());
     assert!(setup_of_reply(&t2.replace("cur 3 2 60 150 100 220", "cur 3 2 60")).is_err());
-    assert!(setup_of_reply(&t.replace("depth K8", "depth K9")).is_err());
+    for (from, to) in [("why off", "why xx"), ("cur 0 0 69 169 110 210", "cur 0 0 69")] {
+        assert!(setup_of_reply(&t2.replace(from, to)).is_err(), "{from} as {to}");
+    }
+    let cut = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0";
+    assert!(setup_of_reply(&format!("{cut}{kw}")).is_err());
+    assert!(setup_of_reply(&format!("{t}{kw}").replace("depth K8", "depth K9")).is_err());
     assert!(setup_of_reply(&t.replace("cpl1 Ac", "cpl1 Xx")).is_err());
 }
 

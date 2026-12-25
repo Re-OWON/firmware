@@ -74,13 +74,18 @@ fn setup3_detail(u: Ui3) {
     assert_eq!(u.item_note, Some((ui::menu::Act::from_code(11).unwrap(), "Run\\ning".into())));
 }
 
-/// `reply` with `from` (in it once) as `to` is refused, the message names `key`.
-fn refused(reply: &str, from: &str, to: &str, key: &str) {
+/// `reply` with `from` (in it once) as `to` is refused, the message says `how` ("bad" or
+/// "missing") and names `key`.
+fn refused_as(how: &str, reply: &str, from: &str, to: &str, key: &str) {
     assert_eq!(reply.matches(from).count(), 1, "{from:?} in {reply:?}");
     let e = setup_of_reply(&reply.replace(from, to)).err();
     let e = e.unwrap_or_else(|| panic!("{from:?} as {to:?} is read"));
-    let named = [format!("bad {key} in "), format!("missing {key} in ")];
-    assert!(named.iter().any(|n| e.contains(n)), "{from:?} as {to:?}: {e}");
+    assert!(e.contains(&format!("{how} {key} in ")), "{from:?} as {to:?}: {e}");
+}
+
+/// A value that is there but wrong: the message says "bad".
+fn refused(reply: &str, from: &str, to: &str, key: &str) {
+    refused_as("bad", reply, from, to, key);
 }
 
 const ALL_OF_SETUP: &str = "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch1 on r9 p-12 ch2 off r3 p7 depth K8 hpos -2500000 slope Falling xy 1 mode Peak tac 1 math 2 cpl1 Ac cpl2 Gnd probe1 10 probe2 1 dec 291 why peak show 2 meas 2053 msrc 2 cnt 1 cur 3 2 60 150 100 220 trend 1 seg 3";
@@ -135,7 +140,6 @@ fn a_bad_value_of_the_setup_text_is_refused() {
         ("tb 15", "tb x", "tb"),
         ("tb 15", "tb 256", "tb"),
         ("tb 15", "zz 15", "zz"),
-        ("running true ", "", "running"),
         ("running true", "running True", "running"),
         ("running true", "running yes", "running"),
         ("xy 1", "xy 2", "xy"),
@@ -167,6 +171,7 @@ fn a_bad_value_of_the_setup_text_is_refused() {
     ] {
         refused(&t, from, to, key);
     }
+    refused_as("missing", &t, "running true ", "", "running");
     for t in ["", "SETUP3", TEXT2, &format!("SETUPX tb 1 {TEXT2}")] {
         assert!(setup_of_reply(t).err().unwrap().contains("not a SETUP? reply"), "{t}");
     }

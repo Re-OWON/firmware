@@ -325,7 +325,8 @@ fn trend_off_in_mask_keeps_lane0_band() {
     assert!(test_frame(&mut h, cols(&[(150, row(0))], off), running(50)));
 }
 
-/// Trend entering and leaving during Mask whose band came from CH2: lane 1 is not tested after the leave either.
+/// Trend entering and leaving during Mask whose band came from CH2: the first frame after the leave
+/// takes lane 1's band and is not tested (the frame after it is, see the next test).
 #[test]
 fn trend_cycle_in_mask_does_not_test_empty_lane1() {
     let (on, off) = (row(0), row(60));
