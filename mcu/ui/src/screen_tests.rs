@@ -2,9 +2,11 @@
 //! same calls in the same order, copied from fw/src/pass/screen.rs): the z-order must stay, every frame
 //! byte equal.
 
+use crate::band_work::{BandWork, Direct};
 use crate::fixture::run_peak;
 use crate::screen::{self, FftShown, LabelInputs, LaneTable, Overlay, Page, RunMarks, Screen};
 use crate::*;
+use core::cell::Cell;
 use fpgamap::channel::ChannelId;
 use fpgamap::fft::Peak;
 use fpgamap::measure::Source;
@@ -65,20 +67,21 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let cursor_kind = cursor::Kind::from_menu(user);
     let (range_top, ref_top) = screen::left_tops(user, cursors, v.fft.is_on(), &v.refs);
     let label = label_of(shown, &v.fft);
-    fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width);
+    fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width, Direct);
     let math_label = screen::math_label(user, shown, v.fft.is_on());
     fft_label::draw_math(
         frame,
         fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
         math_label,
         user.probe(0).amp() && user.probe(1).amp(),
+        Direct,
     );
     let last_row = fft_label::last_row(label.as_ref(), math_label.is_some());
     cursor::draw_stacked(
         frame,
         cursors,
         cursor_kind,
-        &screen::cursor_scale(user, shown),
+        (&screen::cursor_scale(user, shown), Direct),
         cursor::Active::from_menu(user),
         v.cursor_focus,
         last_row,
@@ -94,9 +97,9 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         values: v.meas_values.of(src),
         probe: user.measure_probe(),
     };
-    measure_view::draw(frame, &mv, screen::meas_bottom(menu));
+    measure_view::draw(frame, &mv, screen::meas_bottom(menu), Direct);
     if user.get(menu::Setting::Counter) == 1 {
-        readouts::draw_counter(frame, shown.trig_source.index(), v.counter_freq);
+        readouts::draw_counter(frame, shown.trig_source.index(), v.counter_freq, Direct);
     }
     decode_view::draw(
         frame,
@@ -1065,17 +1068,28 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
     rows
 }
 
-/// A band that hits no text row of `v` formats nothing (0 `eng` calls: main_screen `eng`, cursor `eng`, fft_label
-/// `freq`); a band with the top or bottom bar texts formats some.
+/// Counts the texts a draw formats.
+#[derive(Clone, Copy)]
+struct CountFormats<'a>(&'a Cell<usize>);
+
+impl BandWork for CountFormats<'_> {
+    fn format<T>(self, make: impl FnOnce() -> T) -> T {
+        self.0.set(self.0.get() + 1);
+        make()
+    }
+}
+
+/// A band that hits no text row of `v` formats nothing (0 `BandWork::format` calls: chrome, cursor,
+/// FFT and REF texts); a band with the top or bottom bar texts formats some.
 fn check_formats_only_text_bands(name: &str, v: &Screen<'_>) {
     let rows = text_rows(v);
     let mut frame = Frame::new();
     let (mut silent, mut busy) = (0, 0);
     for b in 0..BANDS {
         frame.begin(b);
-        text::eng_count::reset();
-        screen::draw(&mut frame, v, false);
-        let calls = text::eng_count::get();
+        let formats = Cell::new(0);
+        screen::draw_through(&mut frame, v, false, CountFormats(&formats));
+        let calls = formats.get();
         if rows.iter().any(|&(y0, y1)| frame.rows_hit(y0, y1)) {
             busy += 1;
         } else {
@@ -1210,7 +1224,7 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
                     );
                     // the range text alone: the label's own block at the top right is not part of the left stack
                     let range = changed(&render(|f| {
-                        fft_label::draw(f, label.as_ref(), range_top, &Default::default());
+                        fft_label::draw(f, label.as_ref(), range_top, &Default::default(), Direct);
                     }))
                     .into_iter()
                     .filter(|&(x, _)| x < 160)
@@ -1346,12 +1360,13 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             for refs in [&refs::RefShown::new(), &two] {
                 let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
                 let block: std::collections::BTreeSet<_> = ink(&render(|f| {
-                    fft_label::draw(f, label.as_ref(), range_top, &Default::default());
+                    fft_label::draw(f, label.as_ref(), range_top, &Default::default(), Direct);
                     fft_label::draw_math(
                         f,
                         fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
                         math,
                         user.probe(0).amp() && user.probe(1).amp(),
+                        Direct,
                     );
                 }))
                 .into_iter()
@@ -1372,7 +1387,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                         f,
                         c,
                         kind,
-                        &scale,
+                        (&scale, Direct),
                         cursor::Active::from_menu(&o.menu.user),
                         false,
                         last_row,
@@ -1509,7 +1524,7 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
         main_screen::live(inp, &mut t, main_screen::TextBlocks::ALL).ch[1].tag.into()
     }
     assert_eq!(tag(&three), "2");
-    let img = render(|f| crate::fft_label::draw_math(f, "A+B", unit, false));
+    let img = render(|f| crate::fft_label::draw_math(f, "A+B", unit, false, Direct));
     let mut ink = 0;
     for y in 0..HEIGHT {
         for x in 0..WIDTH {
@@ -1531,7 +1546,7 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
         fpgamap::glass::code_rgb565(crate::fft_label::MATH_INK.value()),
         Some(fpgamap::glass::DEFAULT_PALETTE[10])
     );
-    let none = render(|f| crate::fft_label::draw_math(f, "A+B", None, false));
+    let none = render(|f| crate::fft_label::draw_math(f, "A+B", None, false, Direct));
     assert!((0..HEIGHT).all(|y| (0..WIDTH).all(|x| none.get(x, y) == Code::KEY)));
 }
 

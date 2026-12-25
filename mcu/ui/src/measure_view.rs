@@ -4,6 +4,7 @@
 //! `bottom`. A label is the type's name in the Measure > Type list (`TYPE_NAMES`, one name per type
 //! on list and readout).
 
+use crate::band_work::BandWork;
 use crate::draw::{KEY_AREA, slot_cell, text_cell, text_width};
 use crate::quantity::LabelBuf;
 use crate::text::eng;
@@ -206,7 +207,7 @@ pub const fn rows_lines(bottom: i32, lines: i32) -> (i32, i32) {
 }
 
 /// Draw the lines; the last one ends at row `bottom` (inclusive). Nothing for mask 0.
-pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32) {
+pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
     let n = v.mask.count_ones().min(SHOWN_MAX) as i32; // the first SHOWN_MAX types: stays inside rows(bottom)
     if n == 0 {
         return;
@@ -219,7 +220,7 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32) {
         if !f.rows_hit(y, y + LINE_H - 1) {
             continue; // no formatting for a line outside this band
         }
-        let t = line(k, v.values.and_then(|vs| vs[k]), v.probe);
+        let t = work.format(|| line(k, v.values.and_then(|vs| vs[k]), v.probe));
         slot_cell(f, t.parts(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
     }
 }
@@ -245,11 +246,18 @@ const TREND_TOP: i32 = 33;
 /// Draws the Trend labels of the first chosen type of `mask` (nothing for mask 0 or no statistics).
 // Cold (Trend only).
 #[inline(never)]
-pub fn draw_trend_labels(f: &mut Frame, mask: u16, st: &fpgamap::measure::Stats, probe: Probe) {
+pub fn draw_trend_labels(
+    f: &mut Frame,
+    mask: u16,
+    st: &fpgamap::measure::Stats,
+    probe: Probe,
+    work: impl BandWork,
+) {
     if mask == 0 {
         return;
     }
-    let Some((hi, lo)) = trend_labels(mask.trailing_zeros() as usize, st, probe) else { return };
+    let labels = work.format(|| trend_labels(mask.trailing_zeros() as usize, st, probe));
+    let Some((hi, lo)) = labels else { return };
     crate::draw::label_block(
         f,
         KEY_AREA.x1 - 3,
@@ -283,7 +291,13 @@ pub(crate) const ALL_COL2: i32 = 100;
 /// "avg:<mean> min:<min> max:<max>" over the finished runs since the last reset; ending at row `bottom`.
 // Cold (Show = Stats only): own section, kept out of the fast-flash hot patterns (fw memory.x).
 #[inline(never)]
-pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, bottom: i32) {
+pub fn draw_stats(
+    f: &mut Frame,
+    v: &MeasureView,
+    st: &fpgamap::measure::Stats,
+    bottom: i32,
+    work: impl BandWork,
+) {
     let n = v.mask.count_ones().min(SHOWN_MAX) as i32;
     if n == 0 {
         return;
@@ -306,15 +320,19 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
             slot_cell(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
         };
         if hit1 {
-            put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur(), v.probe));
+            put(
+                0,
+                0,
+                work.format(|| stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur(), v.probe)),
+            );
             let mut c = LabelBuf::new();
             let _ = c.label("n:").and_then(|()| write_dec(c.value(), u64::from(s.count), 1));
             put(1, 0, c);
         }
         if hit2 {
-            put(0, 1, stat_text("avg", k, s.mean(), v.probe));
-            put(1, 1, stat_text("min", k, s.min(), v.probe));
-            put(2, 1, stat_text("max", k, s.max(), v.probe));
+            put(0, 1, work.format(|| stat_text("avg", k, s.mean(), v.probe)));
+            put(1, 1, work.format(|| stat_text("min", k, s.min(), v.probe)));
+            put(2, 1, work.format(|| stat_text("max", k, s.max(), v.probe)));
         }
     }
 }
@@ -323,7 +341,7 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
 /// those of `v.values` (fetch mask 0xFFF).
 // Cold (Show = All only): own section (fw memory.x).
 #[inline(never)]
-pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32) {
+pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
     let code = source_colour(v.ch);
     let top = panel_top(f, v, bottom, SHOWN_MAX as i32);
     for k in 0..12usize {
@@ -331,7 +349,7 @@ pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32) {
         if !f.rows_hit(y, y + LINE_H - 1) {
             continue;
         }
-        let t = line(k, v.values.and_then(|vs| vs[k]), v.probe);
+        let t = work.format(|| line(k, v.values.and_then(|vs| vs[k]), v.probe));
         slot_cell(f, t.parts(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
     }
 }
@@ -482,7 +500,9 @@ mod tests {
                     for s in [&st, &empty] {
                         let v = MeasureView { mask, ch, values: Some(&vals), probe: Probe::X10 };
                         let old = crate::tests::image(|b| draw_stats_pair_guard(b, &v, s, bottom));
-                        let new = crate::tests::image(|b| draw_stats(b, &v, s, bottom));
+                        let new = crate::tests::image(|b| {
+                            draw_stats(b, &v, s, bottom, crate::band_work::Direct);
+                        });
                         assert!(
                             old.as_bytes() == new.as_bytes(),
                             "{name} ch {ch:?} bottom {bottom}: band images differ"
@@ -503,7 +523,7 @@ mod tests {
         st.push(&a);
         let view =
             MeasureView { mask: 0b11_1111, ch: Source::CH1, values: Some(&a), probe: Probe::X1 };
-        let f = crate::tests::image(|b| draw_stats(b, &view, &st, 208));
+        let f = crate::tests::image(|b| draw_stats(b, &view, &st, 208, crate::band_work::Direct));
         let (r0, r1) = rows_lines(208, STATS_LINES);
         assert_eq!(r1 - r0 + 1, STATS_LINES * LINE_H, "six types x two lines");
         let ink = |f: &crate::Image, y: i32| (0..320).any(|x| f.get(x, y as usize) == palette::CH1);
@@ -519,7 +539,9 @@ mod tests {
                 );
             }
         }
-        let g = crate::tests::image(|b| draw_all(b, &MeasureView { mask: 0xFFF, ..view }, 208));
+        let g = crate::tests::image(|b| {
+            draw_all(b, &MeasureView { mask: 0xFFF, ..view }, 208, crate::band_work::Direct);
+        });
         let (a0, a1) = rows(208);
         for y in 0..crate::HEIGHT as i32 {
             if y < a0 || y > a1 {
@@ -558,9 +580,9 @@ mod tests {
             MeasureView { mask: 0b11_1111, ch: Source::CH1, values: Some(&a), probe: Probe::X1 };
         let all = MeasureView { mask: 0xFFF, ..view };
         let panels = [
-            (1u8, crate::tests::image(|b| draw(b, &view, 208))),
-            (2, crate::tests::image(|b| draw_stats(b, &view, &st, 208))),
-            (3, crate::tests::image(|b| draw_all(b, &all, 208))),
+            (1u8, crate::tests::image(|b| draw(b, &view, 208, crate::band_work::Direct))),
+            (2, crate::tests::image(|b| draw_stats(b, &view, &st, 208, crate::band_work::Direct))),
+            (3, crate::tests::image(|b| draw_all(b, &all, 208, crate::band_work::Direct))),
         ];
         for (show, g) in panels {
             let (c0, c1) = panel_cols(show);
@@ -597,9 +619,10 @@ mod tests {
         for (name, draw_panel) in [
             (
                 "lines",
-                (|f: &mut Frame, v: &MeasureView| draw(f, v, 208)) as fn(&mut Frame, &MeasureView),
+                (|f: &mut Frame, v: &MeasureView| draw(f, v, 208, crate::band_work::Direct))
+                    as fn(&mut Frame, &MeasureView),
             ),
-            ("all", |f: &mut Frame, v: &MeasureView| draw_all(f, v, 208)),
+            ("all", |f: &mut Frame, v: &MeasureView| draw_all(f, v, 208, crate::band_work::Direct)),
         ] {
             let v = MeasureView { mask: 1 << 0 | 1 << 5, ch: math, values: None, probe: Probe::X1 };
             let f = crate::tests::image(|b| draw_panel(b, &v));
@@ -622,7 +645,7 @@ mod tests {
             );
         }
         let v = MeasureView { mask: 1 << 0, ch: math, values: None, probe: Probe::X1 };
-        let f = crate::tests::image(|b| draw_stats(b, &v, &st, 208));
+        let f = crate::tests::image(|b| draw_stats(b, &v, &st, 208, crate::band_work::Direct));
         assert!(tag_ink(&f, 209 - 2 * LINE_H), "stats: Math tag on the first line");
     }
 
@@ -630,7 +653,7 @@ mod tests {
     fn draws_one_line_per_chosen_type_above_bottom() {
         let v =
             MeasureView { mask: 1 << 0 | 1 << 5, ch: Source::CH2, values: None, probe: Probe::X1 };
-        let f = crate::tests::image(|b| draw(b, &v, 208));
+        let f = crate::tests::image(|b| draw(b, &v, 208, crate::band_work::Direct));
         let ink = |y0: i32, y1: i32| {
             (y0..=y1).any(|y| {
                 (KEY_AREA.x0 + 3..KEY_AREA.x0 + 40)
@@ -640,7 +663,7 @@ mod tests {
         assert!(ink(185, 196) && ink(197, 208), "two lines in CH2 colour ending at row 208");
         assert!(!ink(170, 184) && !ink(209, 219), "nothing outside");
         let all = MeasureView { mask: 0xFFF, ch: Source::CH2, values: None, probe: Probe::X1 };
-        let full = crate::tests::image(|b| draw(b, &all, 208));
+        let full = crate::tests::image(|b| draw(b, &all, 208, crate::band_work::Direct));
         let (r0, r1) = rows(208);
         assert!(r1 - r0 + 1 >= SHOWN_MAX as i32 * LINE_H);
         for y in 0..crate::HEIGHT as i32 {
@@ -651,7 +674,7 @@ mod tests {
                 );
             }
         }
-        let g = crate::tests::image(|b| draw(b, &MeasureView::OFF, 208));
+        let g = crate::tests::image(|b| draw(b, &MeasureView::OFF, 208, crate::band_work::Direct));
         assert!(
             !(0..240).any(|y| (0..320).any(|x| g.get(x, y) == palette::CH1)),
             "mask 0 draws nothing"
@@ -671,12 +694,16 @@ mod tests {
         }
         let (hi, lo) = trend_labels(5, &st, Probe::X10).unwrap();
         assert_eq!((hi.as_str(), lo.as_str()), ("Mx:10.00V", "Mn:-3.000V"));
-        let f = crate::tests::image(|b| draw_trend_labels(b, 1 << 5 | 1 << 7, &st, Probe::X10));
+        let f = crate::tests::image(|b| {
+            draw_trend_labels(b, 1 << 5 | 1 << 7, &st, Probe::X10, crate::band_work::Direct);
+        });
         assert!(
             (TREND_ROWS.0..=TREND_ROWS.1)
                 .any(|y| (200..KEY_AREA.x1).any(|x| f.get(x as usize, y as usize) == palette::CH2))
         );
-        let g = crate::tests::image(|b| draw_trend_labels(b, 0, &st, Probe::X10));
+        let g = crate::tests::image(|b| {
+            draw_trend_labels(b, 0, &st, Probe::X10, crate::band_work::Direct);
+        });
         assert!(
             !(0..240).any(|y| (0..320).any(|x| g.get(x, y) == palette::CH2)),
             "mask 0 draws nothing"
@@ -702,9 +729,9 @@ mod tests {
         let mask = 1 << 0 | 1 << 3 | 1 << 5;
         let v = MeasureView { mask, ch: Source::CH2, values: Some(&vals), probe: Probe::X10 };
         let h = [
-            fnv(&crate::tests::image(|b| draw(b, &v, 200))),
-            fnv(&crate::tests::image(|b| draw_stats(b, &v, &st, 200))),
-            fnv(&crate::tests::image(|b| draw_all(b, &v, 200))),
+            fnv(&crate::tests::image(|b| draw(b, &v, 200, crate::band_work::Direct))),
+            fnv(&crate::tests::image(|b| draw_stats(b, &v, &st, 200, crate::band_work::Direct))),
+            fnv(&crate::tests::image(|b| draw_all(b, &v, 200, crate::band_work::Direct))),
         ];
         assert_eq!(h, GOLD);
     }

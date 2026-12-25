@@ -98,6 +98,7 @@ pub const fn next_band(mask: BandMask, from: usize) -> Option<usize> {
 
 pub mod about;
 mod band_text;
+pub mod band_work;
 pub mod cursor;
 pub mod decode_view;
 pub mod dmm_screen;

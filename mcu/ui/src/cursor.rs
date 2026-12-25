@@ -6,6 +6,7 @@
 //! around the centre; the active line is solid, the other dashed (2 on, 2 off).
 //! Colour (`colour`): voltage lines in their channel's colour, time lines in `look::CURSOR_TIME`
 //! (no trace, trigger or REF layer uses it). Lines are named "A" / "B"; readouts: ΔT, ΔV, 1/ΔT.
+use crate::band_work::BandWork;
 use crate::draw::{Area, KEY_AREA, hline, rect, vline};
 use crate::menu::{Key, Setting};
 use crate::text::{Text24, eng};
@@ -359,7 +360,7 @@ pub fn draw_stacked(
     f: &mut Frame,
     c: &Cursors,
     kind: Kind,
-    s: &Scale,
+    (s, work): (&Scale, impl BandWork),
     active: Active,
     focused: bool,
     label_last_row: Option<i32>,
@@ -406,7 +407,7 @@ pub fn draw_stacked(
     }
     let (fill, ink) =
         if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (palette::PANEL, code) };
-    let lines = readouts(c, kind, s);
+    let lines = work.format(|| readouts(c, kind, s));
     let place = if time { place_of(c, &lines, active) } else { Place::Left };
     let Some(area) = readout_box(c, kind, &lines, place, label_last_row) else { return };
     if focused {
@@ -449,6 +450,7 @@ fn dashed(f: &mut Frame, time: bool, p: i32, (lo, hi): (i32, i32), code: Code) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::band_work::Direct;
     use crate::text::write_dec;
     extern crate std;
     use std::string::String;
@@ -622,7 +624,7 @@ pub(crate) mod tests {
         let scale =
             Scale { tb_ps: 1, trig_col: 0, vdiv_uv: [1, 1], zero_row: [0, 0], amp: [false; 2] };
         let f = crate::tests::image(|b| {
-            draw_stacked(b, &c, Kind::Time, &scale, Active::Both, false, None);
+            draw_stacked(b, &c, Kind::Time, (&scale, Direct), Active::Both, false, None);
         });
         for y in 0..crate::HEIGHT {
             for x in 0..crate::WIDTH {
@@ -663,7 +665,7 @@ pub(crate) mod tests {
     }
 
     fn render(c: &Cursors, kind: Kind, active: Active) -> std::boxed::Box<crate::Image> {
-        crate::tests::image(|b| draw_stacked(b, c, kind, &scale(), active, false, None))
+        crate::tests::image(|b| draw_stacked(b, c, kind, (&scale(), Direct), active, false, None))
     }
 
     /// (solid, dashed) look of the line at row / col `p`: solid = every checked pixel has the colour; dashed = exactly
@@ -783,7 +785,7 @@ pub(crate) mod tests {
         for (cols, label) in [([30, 30], None), ([30, 30], Some(56)), ([5, 60], None)] {
             let c = Cursors { cols: [COL_MIN + cols[0], COL_MAX - cols[1]], ..Cursors::default() };
             let img = crate::tests::image(|b| {
-                draw_stacked(b, &c, Kind::Time, &scale(), Active::Both, false, label);
+                draw_stacked(b, &c, Kind::Time, (&scale(), Direct), Active::Both, false, label);
             });
             for col in c.cols {
                 // the first rows hold the end labels, which stand beside the line
@@ -877,7 +879,7 @@ pub(crate) mod tests {
                     }
                     for active in [Active::A, Active::B, Active::Both] {
                         let img = crate::tests::image(|b| {
-                            draw_stacked(b, &c, CH1_V, &scale(), active, true, None);
+                            draw_stacked(b, &c, CH1_V, (&scale(), Direct), active, true, None);
                         });
                         for (i, p) in c.rows.into_iter().enumerate() {
                             let look = line_look(&img, CH1_V, p);
@@ -908,8 +910,9 @@ pub(crate) mod tests {
                 .filter(|&(x, y)| img.get(x as usize, y as usize) == code)
                 .count()
         };
-        let on =
-            crate::tests::image(|b| draw_stacked(b, &c, CH1_V, &scale(), Active::A, true, None));
+        let on = crate::tests::image(|b| {
+            draw_stacked(b, &c, CH1_V, (&scale(), Direct), Active::A, true, None);
+        });
         assert!(
             count(&on, crate::look::SELECT_FILL) > 100 && count(&on, Code::BLACK) > 20,
             "light grey box, black text"
@@ -1075,7 +1078,7 @@ pub(crate) mod tests {
         ] {
             let img = crate::tests::image(|b| {
                 crate::main_screen::draw(b, &crate::main_screen::REFERENCE_VIEW);
-                draw_stacked(b, &c, kind, &scale(), active, false, None);
+                draw_stacked(b, &c, kind, (&scale(), Direct), active, false, None);
             });
             crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
         }

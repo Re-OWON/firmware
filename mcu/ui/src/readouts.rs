@@ -3,6 +3,7 @@
 //! segment readout (`menu::SegShown` in, text and pixels out). The value text of the counter is
 //! `measure_view`'s.
 use crate::Frame;
+use crate::band_work::BandWork;
 use crate::draw::{KEY_AREA, text_cell, text_width};
 use crate::measure_view::put_value;
 use crate::palette;
@@ -32,9 +33,9 @@ pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
 // Cold (only with Counter on, one line): own section, kept out of the fast-flash hot patterns (fw
 // memory.x T4).
 #[inline(never)]
-pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>) {
+pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>, work: impl BandWork) {
     let code = if ch & 1 == 0 { palette::CH1 } else { palette::CH2 };
-    let t = counter_line(ch, milli_hz);
+    let t = work.format(|| counter_line(ch, milli_hz));
     text_cell(
         f,
         t.as_str(),
@@ -62,9 +63,9 @@ pub fn mask_line(failed: u32, tested: u32) -> Text32 {
 // Cold (only while Hold = Mask, one line): own section, kept out of the fast-flash hot patterns
 // (fw memory.x T4).
 #[inline(never)]
-pub fn draw_mask(f: &mut Frame, failed: u32, tested: u32) {
+pub fn draw_mask(f: &mut Frame, failed: u32, tested: u32, work: impl BandWork) {
     let code = if failed == 0 { palette::GREEN } else { palette::RED };
-    let t = mask_line(failed, tested);
+    let t = work.format(|| mask_line(failed, tested));
     let x = KEY_AREA.x1 - 2 - COUNTER_SLOT_W - text_width(t.as_str());
     text_cell(f, t.as_str(), x, COUNTER_ROWS.0, code, palette::PANEL);
 }
@@ -95,21 +96,29 @@ pub fn seg_time<W: core::fmt::Write>(w: &mut W, ns: u64) -> core::fmt::Result {
 /// 1-based), "k/N +t"
 /// while held (t = ts[k], the time since segment 1's trigger). None while no segments are in use
 /// (N = 1).
+#[inline]
 pub fn seg_line(s: crate::menu::SegShown) -> Option<Text24> {
+    seg_line_through(s, crate::band_work::Direct)
+}
+
+/// `seg_line` with its text formatted through `work`.
+fn seg_line_through(s: crate::menu::SegShown, work: impl BandWork) -> Option<Text24> {
     if s.count <= 1 || (s.held && s.finished == 0) {
         return None;
     }
-    let mut t = Text24::new();
-    if s.held {
-        t = seg_of(s.k, s.finished);
-        let _ = t.write_str(" +");
-        let _ = seg_time(&mut t, s.ts_clocks * crate::menu::SEG_CLOCK_NS);
-    } else {
-        let _ = t
-            .write_str("Seg ")
-            .and_then(|()| t.write_str(seg_of(s.finished.min(s.count - 1), s.count).as_str()));
-    }
-    Some(t)
+    Some(work.format(|| {
+        let mut t = Text24::new();
+        if s.held {
+            t = seg_of(s.k, s.finished);
+            let _ = t.write_str(" +");
+            let _ = seg_time(&mut t, s.ts_clocks * crate::menu::SEG_CLOCK_NS);
+        } else {
+            let _ = t
+                .write_str("Seg ")
+                .and_then(|()| t.write_str(seg_of(s.finished.min(s.count - 1), s.count).as_str()));
+        }
+        t
+    }))
 }
 
 /// The segment readout's row: the line below the counter's (`COUNTER_ROWS`).
@@ -117,8 +126,8 @@ pub const SEG_ROWS: (i32, i32) = (COUNTER_ROWS.0 + LINE_H, COUNTER_ROWS.1 + LINE
 
 // Cold (only with segments on, one line): own section like `draw_mask`.
 #[inline(never)]
-pub fn draw_seg(f: &mut Frame, s: crate::menu::SegShown) {
-    let Some(t) = seg_line(s) else { return };
+pub fn draw_seg(f: &mut Frame, s: crate::menu::SegShown, work: impl BandWork) {
+    let Some(t) = seg_line_through(s, work) else { return };
     text_cell(
         f,
         t.as_str(),
@@ -140,14 +149,14 @@ mod tests {
         assert_eq!(mask_line(0, 0).as_str(), "Mask 0/0");
         // both counts at their largest: 26 bytes, no number lost (UIB-121: 24 bytes cut the last)
         assert_eq!(mask_line(u32::MAX, u32::MAX).as_str(), "Mask 4294967295/4294967295");
-        let f = crate::tests::image(|b| draw_mask(b, 0, 7));
+        let f = crate::tests::image(|b| draw_mask(b, 0, 7, crate::band_work::Direct));
         let (r0, r1) = COUNTER_ROWS;
         let ink = |x: usize, y: usize| f.get(x, y) == palette::GREEN;
         assert!(
             (r0..=r1).any(|y| (150..KEY_AREA.x1 as usize).any(|x| ink(x, y as usize))),
             "top right, green"
         );
-        let g = crate::tests::image(|b| draw_mask(b, 1, 7));
+        let g = crate::tests::image(|b| draw_mask(b, 1, 7, crate::band_work::Direct));
         assert!(
             (r0..=r1)
                 .any(|y| (150..KEY_AREA.x1 as usize).any(|x| g.get(x, y as usize) == palette::RED)),
@@ -201,7 +210,9 @@ mod tests {
 
     #[test]
     fn seg_readout_places_below_the_counter_line() {
-        let f = crate::tests::image(|b| draw_seg(b, shown(4, false, 1, 0, 0)));
+        let f = crate::tests::image(|b| {
+            draw_seg(b, shown(4, false, 1, 0, 0), crate::band_work::Direct);
+        });
         let (r0, r1) = SEG_ROWS;
         assert!(
             (r0..=r1).any(
@@ -209,7 +220,9 @@ mod tests {
             )
         );
         assert!(SEG_ROWS.0 > COUNTER_ROWS.1);
-        let off = crate::tests::image(|b| draw_seg(b, shown(1, false, 0, 0, 0)));
+        let off = crate::tests::image(|b| {
+            draw_seg(b, shown(1, false, 0, 0, 0), crate::band_work::Direct);
+        });
         assert!(
             (0..crate::HEIGHT)
                 .all(|y| (0..crate::WIDTH).all(|x| off.get(x, y) == crate::Code::KEY))
@@ -221,7 +234,9 @@ mod tests {
         assert_eq!(counter_line(0, Some(1_000_000)).as_str(), "CH1 f:1.000kHz");
         assert_eq!(counter_line(1, Some(10_000_000_000)).as_str(), "CH2 f:10.00MHz");
         assert_eq!(counter_line(1, None).as_str(), "CH2 f:-");
-        let f = crate::tests::image(|b| draw_counter(b, 1, Some(123_456_789)));
+        let f = crate::tests::image(|b| {
+            draw_counter(b, 1, Some(123_456_789), crate::band_work::Direct);
+        });
         let (r0, r1) = COUNTER_ROWS;
         let ink = |x: usize, y: usize| f.get(x, y) == palette::CH2;
         assert!(

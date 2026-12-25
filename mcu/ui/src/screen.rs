@@ -3,6 +3,7 @@
 //! screen the unit shows for the same values.
 
 use crate::Frame;
+use crate::band_work::{BandWork, Direct};
 use crate::{
     about, cursor, decode_view, dmm_screen, event_list, fft_label, fpga_image, gen_screen,
     main_screen, measure_view, menu, note, readouts, refs, screens,
@@ -249,13 +250,13 @@ fn draw_gen(frame: &mut Frame, v: &Screen<'_>) {
 }
 
 #[inline(never)] // own stack frame (fw stack-frame check)
-fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool) {
+fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork) {
     decode_view::draw(
         frame,
         &decode_view::view(v.menu, v.user, v.decode.entries, v.decode.idle, v.decode.per_px_q8),
     );
     if let Some(l) = list_view(v, held) {
-        event_list::draw(frame, &l);
+        event_list::draw(frame, &l, work);
     }
 }
 
@@ -300,7 +301,7 @@ const CELL_TEXTS: main_screen::TextBlocks =
 /// live view as the main screen, rebuilt here so `draw` keeps no MainView over its later stages (stack frame). `held` =
 /// `draw`'s run-and-held state.
 #[inline(never)] // own stack frame (fw stack-frame check)
-fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool) {
+fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork) {
     if !main_screen::MENU_CELLS
         || !v.menu.is_open()
         || !frame.rows_hit(menu::BAR_TOP, crate::HEIGHT as i32 - 1)
@@ -308,17 +309,18 @@ fn draw_menu_cells(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         return;
     }
     let mut text = main_screen::LiveText::new();
-    let live = scope_live(v, held, &mut text, CELL_TEXTS);
+    let live = scope_live(v, held, &mut text, CELL_TEXTS, work);
     main_screen::menu_cells(frame, &main_screen::MainView { menu_open: true, ..live });
 }
 
-/// The live view of the scope screen `v` (`live_input` + `main_screen::live`) with the texts of `blocks` into `text`.
+/// The live view of the scope screen `v` (`live_input` + `main_screen::live_through`) with the texts of `blocks` into `text`.
 #[inline(always)]
 fn scope_live<'a>(
     v: &Screen<'_>,
     held: bool,
     text: &'a mut main_screen::LiveText,
     blocks: main_screen::TextBlocks,
+    work: impl BandWork,
 ) -> main_screen::MainView<'a> {
     let run = RunMarks { started: v.running, held, triggered: v.triggered };
     let mut inp = live_input(v.menu, v.user, v.shown, run, v.power, v.trig_means);
@@ -326,7 +328,7 @@ fn scope_live<'a>(
     if inp.ets != fpgamap::hold::EtsState::Off && v.ets != fpgamap::hold::EtsState::Off {
         inp.ets = v.ets;
     }
-    main_screen::live(&inp, text, blocks)
+    main_screen::live_through(&inp, text, blocks, work)
 }
 
 /// The whole screen into `frame` (one band; the caller sweeps the bands). `held` = the record is held (STOP marker).
@@ -334,6 +336,11 @@ fn scope_live<'a>(
 // fw caller.
 #[inline(never)]
 pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
+    draw_through(frame, v, held, Direct);
+}
+
+/// `draw` with its costly steps taken through `work`.
+pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWork) {
     let Screen { menu, user, cursors, shown, .. } = *v;
     match v.page {
         Page::Test(n) if v.page.is_test_screen() => (screens::ALL[n].1)(frame),
@@ -349,20 +356,22 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         Page::Test(_) | Page::Scope => {
             let mut text = main_screen::LiveText::new();
             let stopped = v.running && held;
-            let live = scope_live(v, stopped, &mut text, main_screen::TextBlocks::in_band(frame));
+            let live =
+                scope_live(v, stopped, &mut text, main_screen::TextBlocks::in_band(frame), work);
             main_screen::draw(frame, &main_screen::MainView { menu_open: menu.is_open(), ..live });
             let cursor_kind = cursor::Kind::from_menu(user);
             // The FFT label (rows 33..56, 33..68 with both spectra; top right) + the range text under M:, before the cursors (drawn last)
             // the range text and the REF info lines stack below the readout box
             let (range_top, ref_top) = left_tops(user, cursors, v.fft.is_on(), &v.refs);
             let label = LabelInputs::of(v).and_then(|i| fft_label_of(&i));
-            fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width);
+            fft_label::draw(frame, label.as_ref(), range_top, &v.fft.table_width, work);
             let math_label = math_label(user, shown, v.fft.is_on());
             fft_label::draw_math(
                 frame,
                 fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
                 math_label,
                 user.probe(0).amp() && user.probe(1).amp(),
+                work,
             );
             // A readout box dodged to the top right starts below the label block's last row
             // the active cursor line solid + labelled, the inactive one dashed
@@ -370,15 +379,14 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
                 frame,
                 cursors,
                 cursor_kind,
-                &cursor_scale(user, shown),
+                (&cursor_scale(user, shown), work),
                 cursor::Active::from_menu(user),
                 v.cursor_focus,
                 fft_label::last_row(label.as_ref(), math_label.is_some()),
             );
             // 8.x-REF the REF info lines upper left, below the cursor readout box and the FFT range text
-            let refs = &v.refs;
-            if refs.mask() != 0 || refs.missing().is_some() {
-                main_screen::ref_info(frame, refs, ref_top);
+            if v.refs.mask() != 0 || v.refs.missing().is_some() {
+                main_screen::ref_info_through(frame, &v.refs, ref_top, work);
             }
             // automatic measurement readout, lower left, above the menu bar while it is open.
             let src = user.measure_source();
@@ -390,9 +398,9 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
                 probe: user.measure_probe(),
             };
             match user.show() {
-                2 => measure_view::draw_stats(frame, &view, v.meas_stats, meas_bottom(menu)),
-                3 => measure_view::draw_all(frame, &view, meas_bottom(menu)),
-                _ => measure_view::draw(frame, &view, meas_bottom(menu)),
+                2 => measure_view::draw_stats(frame, &view, v.meas_stats, meas_bottom(menu), work),
+                3 => measure_view::draw_all(frame, &view, meas_bottom(menu), work),
+                _ => measure_view::draw(frame, &view, meas_bottom(menu), work),
             }
             if user.trend() {
                 measure_view::draw_trend_labels(
@@ -400,22 +408,23 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
                     user.measures(),
                     v.meas_stats,
                     user.measure_probe(),
+                    work,
                 );
             }
             if let Some(counts) = v.mask {
-                readouts::draw_mask(frame, counts.failed, counts.tested);
+                readouts::draw_mask(frame, counts.failed, counts.tested, work);
             }
             // "Seg k/N" while filling, "k/N +t" while held (nothing with one segment)
-            readouts::draw_seg(frame, menu.segments());
+            readouts::draw_seg(frame, menu.segments(), work);
             if counter_on(user) {
                 // the trigger source's frequency counter (top right); '-' until the next refresh.
-                readouts::draw_counter(frame, shown.trig_source.index(), v.counter_freq);
+                readouts::draw_counter(frame, shown.trig_source.index(), v.counter_freq, work);
             }
             // The decode bus row (label only while the entry list is empty; feeds it from the held record);
             // not drawn while a menu is open
-            draw_decode(frame, v, stopped);
+            draw_decode(frame, v, stopped, work);
             // the fresh status cells above the menu tray (after cursors, readouts)
-            draw_menu_cells(frame, v, stopped);
+            draw_menu_cells(frame, v, stopped, work);
             draw_menu(frame, v);
             menu.selfcal_running().then(|| menu::selfcal_panel(frame)); // the running Self-cal's panel (any key cancels)
         }

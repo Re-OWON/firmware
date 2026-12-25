@@ -14,6 +14,7 @@ use crate::text::{Text24, Text32};
 
 /// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24 cut its "/div").
 type Line = Text32;
+use crate::band_work::BandWork;
 use crate::{Code, Frame, palette};
 use core::cell::Cell;
 use core::fmt::Write;
@@ -457,7 +458,13 @@ fn tenths<W: Write>(w: &mut W, v: i32) -> core::fmt::Result {
 /// "Math <op> <unit>/div scale" at the label rows' first line, top right, in the lane-2 colour (frame code of palette
 /// register 10 = the compositor's lane-2 colour, palette_10 0xCA). The FFT label never shows with it (the menu keeps Math
 /// and the FFT view exclusive); the cursor readout box stacks below it as below the FFT label.
-pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>, amp: bool) {
+pub fn draw_math(
+    f: &mut Frame,
+    op: &str,
+    unit: Option<fpgamap::chan_math::Unit>,
+    amp: bool,
+    work: impl BandWork,
+) {
     let Some(u) = unit else { return };
     let bottom = Block::Math.last_row();
     if !f.rows_hit(ROW_TOP, bottom) {
@@ -465,7 +472,7 @@ pub fn draw_math(f: &mut Frame, op: &str, unit: Option<fpgamap::chan_math::Unit>
     }
     let mut a = Text24::new();
     let _ = a.write_str("Math ").and_then(|()| a.write_str(op)).and_then(|()| a.write_char(' '));
-    let _ = crate::main_screen::math_scale_text(&mut a, u, amp);
+    let _ = work.format(|| crate::main_screen::math_scale_text(&mut a, u, amp));
     label_block(f, RIGHT, (ROW_TOP, bottom), base(0), (&[], &[a.as_str()]), MATH_INK);
 }
 
@@ -475,20 +482,26 @@ pub const MATH_INK: Code = palette::ORANGE;
 /// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with the FFT off.
 /// `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP, or below the cursor readout box).
 /// `table_width` keeps the width of the peak table over the bands of one frame (`draw_table`).
-pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32, table_width: &Cell<Option<i32>>) {
+pub fn draw(
+    f: &mut Frame,
+    l: Option<&FftLabel>,
+    range_top: i32,
+    table_width: &Cell<Option<i32>>,
+    work: impl BandWork,
+) {
     let Some(l) = l else { return };
     // Each block formats its texts only when the band holds one of its rows (the lines under ROW_TOP..=ROW_BOTTOM,
     // the range box under the `M:` box)
     let bottom = Block::of_fft(l).last_row();
     if f.rows_hit(ROW_TOP, bottom) {
         if let Body::Table(..) = l.body {
-            draw_table(f, l, bottom, table_width);
+            draw_table(f, l, bottom, table_width, work);
         } else {
             let (mut title, mut a, mut b) = (Line::new(), Text24::new(), Text24::new());
-            let _ = l.line1(&mut title);
-            let _ = l.body_line(0, &mut a);
+            let _ = work.format(|| l.line1(&mut title));
+            let _ = work.format(|| l.body_line(0, &mut a));
             if l.body_len() > 1 {
-                let _ = l.body_line(1, &mut b);
+                let _ = work.format(|| l.body_line(1, &mut b));
             }
             let lines = [title.as_str(), a.as_str(), b.as_str()];
             label_block(
@@ -504,7 +517,7 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32, table_width: &C
     let range_rows = (range_top, range_top + RANGE_H - 1);
     if f.rows_hit(range_rows.0, range_rows.1) {
         let mut r = Text24::new();
-        let _ = l.range(&mut r);
+        let _ = work.format(|| l.range(&mut r));
         let rw = text_width(r.as_str());
         rect(
             f,
@@ -519,15 +532,21 @@ pub fn draw(f: &mut Frame, l: Option<&FftLabel>, range_top: i32, table_width: &C
 /// (`Block::FftPeaks`). The widest line sets the panel's width: the first band of a frame measures
 /// them all into `width` (None = not yet), every band formats only the lines it shows.
 #[inline(never)] // cold block (memory.x): only with the Peaks item On
-fn draw_table(f: &mut Frame, l: &FftLabel, bottom: i32, width: &Cell<Option<i32>>) {
+fn draw_table(
+    f: &mut Frame,
+    l: &FftLabel,
+    bottom: i32,
+    width: &Cell<Option<i32>>,
+    work: impl BandWork,
+) {
     let title = || {
         let mut t = Line::new();
-        let _ = l.line1(&mut t);
+        let _ = work.format(|| l.line1(&mut t));
         t
     };
     let row = |i: usize| {
         let mut t = Text24::new();
-        let _ = l.body_line(i, &mut t);
+        let _ = work.format(|| l.body_line(i, &mut t));
         t
     };
     let w = width.get().unwrap_or_else(|| {
@@ -709,14 +728,18 @@ mod tests {
         assert_eq!(Block::FftPeaks.last_row(), ROW_TOP + 7 * 12 - 1);
         // drawn: the panel covers the block rows, the pixel above the block is untouched
         let mut img = std::boxed::Box::new(crate::Image::new());
-        img.render(&mut Frame::new(), |f| draw(f, Some(&l), 20, &Cell::new(None)));
+        img.render(&mut Frame::new(), |f| {
+            draw(f, Some(&l), 20, &Cell::new(None), crate::band_work::Direct);
+        });
         // the bands of a frame share the measured width: the same picture as measured in every band
         let (mut kept, width) = (std::boxed::Box::new(crate::Image::new()), Cell::new(None));
-        kept.render(&mut Frame::new(), |f| draw(f, Some(&l), 20, &width));
+        kept.render(&mut Frame::new(), |f| draw(f, Some(&l), 20, &width, crate::band_work::Direct));
         assert!(width.get().is_some());
         assert!((0..240).all(|y| (0..320).all(|x| kept.get(x, y) == img.get(x, y))));
         let mut bare = std::boxed::Box::new(crate::Image::new());
-        bare.render(&mut Frame::new(), |f| draw(f, None, 20, &Cell::new(None)));
+        bare.render(&mut Frame::new(), |f| {
+            draw(f, None, 20, &Cell::new(None), crate::band_work::Direct);
+        });
         let ink = |y: i32| (160..320).any(|x| img.get(x, y as usize) != bare.get(x, y as usize));
         assert!(
             ink(ROW_TOP) && ink(Block::FftPeaks.last_row()) && !ink(Block::FftPeaks.last_row() + 1)
@@ -765,7 +788,7 @@ mod tests {
         let mut formatted = |band: usize, width: &Cell<Option<i32>>| {
             frame.begin(band);
             BODY_LINES.with(|n| n.set(0));
-            draw(&mut frame, Some(&l), 20, width);
+            draw(&mut frame, Some(&l), 20, width, crate::band_work::Direct);
             BODY_LINES.with(Cell::get)
         };
         let bands: std::vec::Vec<usize> = (0..BANDS).filter(|&b| held(b) > 0).collect();
@@ -1134,7 +1157,7 @@ mod tests {
         crate::tests::image(|b| {
             b.clear(palette::BACKGROUND);
             rect(b, KEY_AREA, Code::KEY);
-            draw(b, l, crate::main_screen::RANGE_TOP, &Cell::new(None));
+            draw(b, l, crate::main_screen::RANGE_TOP, &Cell::new(None), crate::band_work::Direct);
         })
     }
 
@@ -1191,7 +1214,13 @@ mod tests {
             let main = crate::main_screen::REFERENCE_VIEW;
             let img = crate::tests::image(|b| {
                 crate::main_screen::draw(b, &main);
-                draw(b, l.as_ref(), crate::main_screen::RANGE_TOP, &Cell::new(None));
+                draw(
+                    b,
+                    l.as_ref(),
+                    crate::main_screen::RANGE_TOP,
+                    &Cell::new(None),
+                    crate::band_work::Direct,
+                );
             });
             crate::tests::write_ppm(&img, &std::format!("{dir}/{name}.ppm"));
         }

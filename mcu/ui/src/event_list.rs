@@ -12,6 +12,7 @@
 //!
 //! Columns: "#" the entry number from 1, Time from the trigger (text::eng, ps base), Type (`Kind::name`),
 //! Data (decode_text::entry_text in the menu's Format, cut to its column), Error (`Fault::name`).
+use crate::band_work::BandWork;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
 use crate::text::{Text24, Text32};
@@ -105,7 +106,7 @@ pub fn drawn_key(v: &Option<ListView<'_>>) -> Option<(u16, Option<(u16, u16)>)> 
 
 // Cold (a list is shown): the whole module sits in the memory.x cold block.
 #[inline(never)]
-pub fn draw(f: &mut Frame, v: &ListView<'_>) {
+pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
     if !f.rows_hit(PANEL.y0, PANEL.y1) {
         return;
     }
@@ -113,7 +114,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
     outline(f, PANEL, palette::GREY);
     text(f, "Event list", X_NUM, TITLE_TOP + BASE, Code::WHITE);
     if let Some(p) = v.page {
-        let t = position_text(v.cursor.sel, p.total);
+        let t = work.format(|| position_text(v.cursor.sel, p.total));
         text(
             f,
             t.as_str(),
@@ -166,15 +167,15 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>) {
             (false, false) => Code::WHITE,
         };
         let mut t = Text24::new();
-        let _ = crate::text::write_dec(&mut t, u64::from(n) + 1, 0);
+        let _ = work.format(|| crate::text::write_dec(&mut t, u64::from(n) + 1, 0));
         text(f, t.as_str(), X_NUM, y + BASE, ink);
         let mut t = Text24::new();
         let ps = decode_table::time_ps(p.offset + e.start, v.trig_sample, v.rate_milli_sps);
-        let _ = crate::text::eng(&mut t, ps, -12, "s");
+        let _ = work.format(|| crate::text::eng(&mut t, ps, -12, "s"));
         text(f, t.as_str(), X_TIME, y + BASE, ink);
         text(f, e.kind.name(), X_TYPE, y + BASE, ink);
         let mut t = Text24::new();
-        let _ = decode_text::entry_text(&mut t, e, fmt);
+        let _ = work.format(|| decode_text::entry_text(&mut t, e, fmt));
         text(f, fit(t.as_str(), X_ERR - 4 - X_DATA), X_DATA, y + BASE, ink);
         text(f, e.fault.name(), X_ERR, y + BASE, ink);
     }
