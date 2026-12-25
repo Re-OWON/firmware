@@ -2,6 +2,7 @@
 //! after it and the percent shown.
 use super::*;
 use crate::csv_text::Csv;
+use fpga_model::{Fmt, Record};
 use fpgamap::regs::addr::CMD_RELEASE;
 use fpgamap::regs::status::{DONE_ANY, STOPPED};
 use scope_core::acq::{AcqMode, Depth};
@@ -151,6 +152,64 @@ fn a_whole_record_save_pops_each_written_sample_once() {
         written.push((r.what, r.words));
     }
     assert_eq!(popped, written, "FIFO words");
+}
+
+/// Where the trigger of a cut one-channel record sits: the FPGA counts the window from there.
+#[derive(Clone, Copy, Debug)]
+enum Trigger {
+    /// The first or the second sample of its element (`lane`).
+    Lane(u8),
+    /// Stopped before it: the window counts from the end of the record.
+    None,
+}
+
+/// A 64K one-channel record that a stop cut, saved from an even or an odd sample of its ring. The
+/// FIFO pairs the samples from the first one of the window on, not by element
+/// (`docs/47-record-contract.md`, Window and FIFO), so row k is the k-th sample of the written
+/// part. A trigger may be either sample of its element, so one end sample is left out: the last for
+/// the first sample, the first for the second one.
+#[test]
+fn a_cut_one_channel_record_save_holds_its_samples_from_an_even_or_an_odd_start() {
+    const N: usize = 65_536;
+    let code = |i: usize| (i * 7 + i / 256) as u8 as i8;
+    for cut in [(9_000, 30_000), (9_001, 30_000), (9_002, 29_999), (9_003, 29_999)] {
+        for (trigger, skip) in [(Trigger::Lane(0), 0), (Trigger::Lane(1), 1), (Trigger::None, 0)] {
+            let what = std::format!("elements {cut:?}, {trigger:?}");
+            let one = [false, true];
+            let mut r =
+                held("64K SINGLE", Depth::K64, 12, one, AcqMode::Sample, 1, code, Some(cut));
+            let record = &mut r.bus.records[0];
+            // four samples a store word: the ring starts move the first sample over all of them
+            let samples = &(0..N).map(code).collect::<Vec<i8>>()[2 * cut.0..2 * cut.1];
+            let first = Record::capacity(Fmt::Single, record.n) - 1_000 + cut.0 % 2;
+            let element = r.setup.acq().derive().regs.pre as usize - cut.0;
+            *record = Record::new(
+                Fmt::Single,
+                record.n,
+                first,
+                [samples, &[]],
+                match trigger {
+                    Trigger::Lane(lane) => Some((element, lane)),
+                    Trigger::None => None,
+                },
+            );
+            let rows = samples.len() - usize::from(matches!(trigger, Trigger::Lane(_)));
+            r.rows = samples[skip..skip + rows].to_vec();
+
+            let (mut d, mut io) = (ram(), CsvIo::new());
+            let header = r.request(&mut io);
+            assert_eq!(r.finish(&mut io, &mut d, 0).note, FileResult::Saved, "{what}");
+            let got = std::string::String::from_utf8(file(&mut d, NAME).unwrap()).unwrap();
+            assert!(got.as_bytes() == r.want(header), "{what}: file text");
+            // the code of every row, read back from its volts: 0.4 V a code
+            let read = got.split_once("Voltage(V)\r\n").unwrap().1.lines().map(|row| {
+                let volts: f64 = row.split_once(',').unwrap().1.parse().unwrap();
+                (volts / 0.4).round() as i8
+            });
+            assert!(read.eq(r.rows.iter().copied()), "{what}: samples");
+            assert_eq!(r.bus.pops as usize, rows.div_ceil(2), "{what}: FIFO words");
+        }
+    }
 }
 
 /// WAVE1.CSV of a save of `r`, as text.

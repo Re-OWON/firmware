@@ -253,3 +253,67 @@ fn dbv_unit_names_dba_for_a_current_probe() {
         "the probe factor stays in the number, the unit only in the headers"
     );
 }
+
+/// The longest rows: one and two channels at their highest sample rate, the lowest and the highest
+/// level a column can hold, with the lowest and the highest dBV offset (5 mV/div at 1X, 10 V/div at
+/// 1000X). No digit of them is cut.
+#[test]
+fn the_longest_frequency_and_levels_of_either_sign_are_written_whole() {
+    let highest_rate = |both: bool| {
+        let rate = |tb| {
+            let mut setup = Setup { tb, ..Setup::default() };
+            (setup.ch[0].on, setup.ch[1].on) = (true, both);
+            setup.acq().derive().rate_milli_sps()
+        };
+        (0..scope_core::acq::TIMEBASES as u8).map(rate).max().unwrap()
+    };
+    let top = scope_core::fft_view::CODE_MAX as i16;
+    // column codes (base, line); offset; the texts of base and line
+    let levels = [((1, 215), -348, ["-119.0", "-109.0"]), ((1, top), 912, ["7.0", "199.5"])];
+    // bin 8176 of 8192 lies in the last column; its frequency; the longest row
+    let bin = 8176;
+    let views = [
+        (false, 250_000_000_000, "Hz,CH1 dBV\r\n", "124755859.375", 22),
+        (true, 125_000_000_000, "Hz,CH1 dBV,CH2 dBV\r\n", "62377929.688", 26),
+    ];
+    for (both, rate, header, peak_hz, want_longest) in views {
+        assert_eq!(highest_rate(both), rate, "both channels: {both}");
+        let source = if both { FftSource::Both { next_ch2: false } } else { FftSource::Ch1 };
+        let f = Fft { source, unit: Unit::DbV, ..view() };
+        let mut longest = 0;
+        for ((base, line), off_tenths, [base_text, line_text]) in levels {
+            let mut cols = [base; COLUMNS];
+            cols[COLUMNS - 1] = line;
+            let code = line - scope_core::fft::ZERO_DBFS_CODE as i16;
+            let mut t = Trace::new();
+            t.update(&cols, f.mode, f.avg_k, scope_core::fft::Peak { bin, code });
+            let traces = [t.clone(), t];
+
+            // the span is 0 .. rate / 2
+            let mut rows: Vec<String> = (0..COLUMNS as u64)
+                .map(|c| {
+                    let milli = (2 * c + 1) * (rate / 2) / (2 * COLUMNS as u64);
+                    let level = if c == COLUMNS as u64 - 1 { line_text } else { base_text };
+                    let second = if both { std::format!(",{level}") } else { String::new() };
+                    std::format!("{}.{:03},{level}{second}", milli / 1000, milli % 1000)
+                })
+                .collect();
+            rows.push(std::format!("1,{peak_hz},{line_text}"));
+            longest = rows.iter().map(String::len).fold(longest, usize::max);
+            let mut want: Vec<String> = rows.iter().map(|r| std::format!("{r:>30}\r\n")).collect();
+            want.insert(0, header.to_string());
+            want.insert(COLUMNS + 1, "Peak,Hz,dBV\r\n".to_string());
+
+            let (mut d, mut io) = (ram(), FftCsvIo::new());
+            without(&mut d, NAME);
+            let scale = [Scale { off_tenths, unit: "dBV" }; 2];
+            assert!(io.request(Some(f), rate, [true, both], scale, &traces, 0).is_none());
+            assert_eq!(run(&mut io, &mut d, &traces).note, FileResult::Saved);
+            let got = lines(&mut d);
+            let at = got.iter().zip(&want).position(|(a, b)| a != b);
+            assert_eq!(at.map(|r| (r, &got[r], &want[r])), None, "{header:?} {off_tenths}");
+            assert_eq!(got.len(), want.len(), "{header:?} {off_tenths}: lines");
+        }
+        assert_eq!(longest, want_longest, "{header:?}: of the 30 bytes before CRLF");
+    }
+}
