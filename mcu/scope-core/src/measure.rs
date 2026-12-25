@@ -1078,9 +1078,10 @@ mod tests {
     }
 
     /// A periodic input that did not change always reads the running mean +- its margin, whatever
-    /// its
-    /// period, duty and phase to the samples, in a Sample and in a PEAK record. A PEAK record of
-    /// three periods or more does so without a period, too, and so does its RMS.
+    /// its period, duty and phase to the samples, in a Sample and in a PEAK record. A PEAK record
+    /// of three periods or more does so without a period, too, and so does its RMS. A pulse of
+    /// 0.45 step in 4.9 (period 98, duty 10) read -95.5 codes for -98.05 in a record without
+    /// pairs: the samples that hit it leave holes of 2.7 read periods.
     #[test]
     fn mean_of_an_unchanged_periodic_input_is_always_bounded() {
         const FINE: usize = 20;
@@ -1099,9 +1100,7 @@ mod tests {
             // time in 1/FINE of a sample
             let at = |t: usize| if (t + phase) % period < high { 119i8 } else { -120 };
             let mean = -120_000 + (239_000 * high / period) as i32;
-            // periods that only a PEAK record has to bound: its pairs miss some of their cycles
-            let peak_only = [98, 110, 120, 123].contains(&period);
-            for pairs in [false, true].into_iter().skip(usize::from(peak_only)) {
+            for pairs in [false, true] {
                 let codes: Vec<i8> = if pairs {
                     let pair = |k: usize| {
                         let cell = || (0..2 * FINE).map(|t| at(k * 2 * FINE + t));

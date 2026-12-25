@@ -70,9 +70,11 @@ impl Update {
     /// covers `RUN_MEAN_PS` before the take, a record may cover a burst in it, an input that went
     /// away or a duty that changes. Two facts of the record decide, whatever the sweep and held
     /// or not:
-    /// - Its edges cover it: no more than two periods before the first or after the last rising
-    ///   edge (a stationary signal has one there, and the part of an edge at the end of the
-    ///   record), or crossed pairs all over it (`MissedCycles::throughout`).
+    /// - Its edges cover it: no more than four times the mean distance of the rising edges
+    ///   (record steps / count) before the first or after the last one (a stationary signal has
+    ///   one there, and the part of an edge at the end of the record; a pulse shorter than a step
+    ///   is hit by some samples only and leaves holes of 2.7 periods), or crossed pairs all over
+    ///   it (`MissedCycles::throughout`, the same distance of the crossed pairs).
     /// - `moved` is not more than what the sampling of a periodic signal can do to the mean. Of
     ///   each period a sample time at each edge can count for the wrong level: pkpk x 1 step /
     ///   period, in a PEAK record x 2, as an element there is two steps; with missed cycles
@@ -95,7 +97,9 @@ impl Update {
             }
             (None, Some((span, periods))) => {
                 let period = (span / periods) as i64;
-                if timing.first_rise.max(end - timing.last_rise) > 2 * period {
+                // as with pairs: four times the mean distance of the rising edges
+                let gap = 4 * end / i64::from(timing.rising.max(1));
+                if timing.first_rise.max(end - timing.last_rise) > gap {
                     return false;
                 }
                 (period, pkpk * 2 * SUB / period)
