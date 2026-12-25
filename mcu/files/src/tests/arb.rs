@@ -698,8 +698,8 @@ fn load_leaves_the_preview_table() {
         let i = (c * TABLE_LEN).div_ceil(PREVIEW_COLS);
         assert_eq!(u16::from(job.preview().col(c)), s[i] >> 6, "column {c} = sample {i}");
     }
-    // a built-in render that is superseded keeps the file preview (the GEN screen draws the built-in from
-    // its setting; the next file request loads the file again)
+    // a built-in render that is superseded keeps the file preview (the GEN screen draws the built-in
+    // from its setting; the next file request loads the file again)
     job.render_start(&mut b);
     job.abort();
     assert_eq!(job.preview().slot(), 3, "a render aborted: the preview stays");
