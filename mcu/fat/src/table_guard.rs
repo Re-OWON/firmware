@@ -3,9 +3,10 @@
 //! never changes the block and repairs nothing: the caller stops every later write of the PC after
 //! the first refusal, so one refused block never meets a later one.
 //!
-//! Refused: the file's data block; the partition table in block 0, a first byte of block 0 that
-//! turns a partition table into a boot sector for `mount` or back (a boot loader installed on the
-//! drive may do that; the volume would be hidden); the geometry and signature in the boot sector; a
+//! Refused: the file's data block; the partition table in block 0; a first byte of block 0 that
+//! brings or takes a jump (a boot loader installed on the drive may do that: without the jump
+//! `mount` takes no boot sector, and a bootloader that reads any jump as a boot sector finds no
+//! volume behind it); the geometry and signature in the boot sector; a
 //! FAT block that frees the file or `SYSTEM`, ends the file's chain or leads a chain to either; the
 //! root block and the first cluster of `SYSTEM` when the entry they hold of `SYSTEM` or of the file
 //! changes in name, kind or cluster and size. A delete, a rename, a move, a copy over the file and
