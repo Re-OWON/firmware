@@ -487,7 +487,7 @@ def lint_switches():
         if 'package' in doc and rel.endswith('Cargo.toml') and doc.get('lints', {}).get('workspace') is not True \
                 and not ('workspace' in doc and doc.get('lints')):
             msgs.append(f'{rel}: no `[lints] workspace = true`: the lint list of mcu/Cargo.toml does not reach this crate')
-        if rel.endswith('config.toml') and re.search(r'cap-lints|(?:"|\s)-A|--allow|-Awarnings', text_of(rel)):
+        if rel.endswith('config.toml') and re.search(r'cap-lints|(?:["\'\s])-A|--allow|-Awarnings', text_of(rel)):
             msgs.append(f'{rel}: cap-lints / -A / --allow in a cargo config switches lints off for the whole build')
     return msgs
 
@@ -554,8 +554,11 @@ def style_counts(rel, text=None):
     return counts
 
 
+DEFAULT_BASE = 'master'
+
+
 def branch_point():
-    base = os.environ.get('GATE_BASE', 'master')
+    base = os.environ.get('GATE_BASE', DEFAULT_BASE)
     r = subprocess.run(['git', '-C', ROOT, 'merge-base', 'HEAD', base], capture_output=True, text=True)
     p = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--show-prefix'], capture_output=True, text=True)
     return (r.stdout.strip(), p.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else (None, '')
@@ -600,7 +603,11 @@ def check_style():
         return []
     head = subprocess.run(['git', '-C', ROOT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(['git', '-C', ROOT, 'status', '--porcelain', '--', '.'], capture_output=True, text=True).stdout.strip()
-    if rev == head:
+    branch = subprocess.run(['git', '-C', ROOT, 'symbolic-ref', '--short', '-q', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    # a branch with no commit of its own yet (the gate runs before the first commit) is judged on
+    # its uncommitted changes against HEAD; master with commits is told from it by the branch name
+    own_work = dirty and 'GATE_BASE' not in os.environ and branch and branch != DEFAULT_BASE
+    if rev == head and not own_work:
         # with a dirty tree the commits of the branch go uncompared too (only the uncommitted
         # files differ from the base), so a dirty tree is no way around the hint
         why = ': the commits are not compared, only the uncommitted files' if dirty \
