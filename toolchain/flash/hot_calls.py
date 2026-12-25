@@ -351,15 +351,15 @@ class Elf:
         if left and a < w + size:
             self.cut[w] = (name, left)
         elif not size and a in self.words and a not in self.pointed and self.next_vtable(w, a):
-            # ended by a header no pool word points at: another vtable of dead code, or a record of a
-            # table that reads like vtables; its function words are not followed
+            # ended by a header no pool word points at: another vtable of dead code, or a record
+            # of a table that reads like vtables; its function words are not followed
             left = self.fn_words_from(a)
             if left:
                 self.cut[w] = (name, left)
         return out
 
     def fn_words_from(self, a):
-        """The function addresses from `a` to the first word that is none of function address, 0 or <= 64."""
+        """The function addresses from `a` to the first word that is no function address, 0 or <= 64."""
         n = 0
         while a in self.words and (self.is_fn(a) or self.words[a] <= 64):
             n += self.is_fn(a)
@@ -371,11 +371,12 @@ class Elf:
         return bool(v & 1) and (v & ~1) in self.starts
 
     def vtable_header(self, a):
-        """Do the words at `a` read as the start of a vtable: drop fn or 0, a size that is a multiple of
-        align (a Rust layout size always is), align a power of two, and a method?"""
+        """Do the words at `a` read as the start of a vtable: drop fn or 0, a size that is a
+        multiple of align (a Rust layout size always is), align a power of two, and a method?"""
         drop, size, align = (self.words.get(a + 4 * i) for i in range(3))
         return ((drop == 0 or self.is_fn(a)) and size is not None
-                and bool(align) and align & (align - 1) == 0 and size % align == 0 and self.is_fn(a + 12))
+                and bool(align) and align & (align - 1) == 0 and size % align == 0
+                and self.is_fn(a + 12))
 
     def next_vtable(self, w, a):
         """Is `a` the header of another vtable behind the vtable at `w`? A table of another shape
@@ -589,7 +590,7 @@ def same_hot_elf_selftest():
     two = lambda drop: hot_set(Elf(None, craft(VT_PAIR, table=[0, 8, 4, leaf, leaf, drop, 4, 4,
                                                                method | 1, 0])))[0]
     pairs = [leaf, 3, leaf, 4, leaf, 4, method | 1, 5]   # function and number pairs, no vtable
-    records = lambda number, align: [leaf, number, align, leaf] * 2 + [leaf, 5, align, method | 1, 0]   # FLASH-TOOLS-R6
+    records = lambda number, align: [leaf, number, align, leaf] * 2 + [leaf, 5, align, method | 1, 0]
     rec_elf = lambda number, align: Elf(None, craft(VT_PAIR, table=records(number, align)))
     sized = ['080072ec 00000010 t .Lanon.8b2a95868273fccfb8ef613141667948.316']
     past = [0, 4, 4, leaf, method | 1, 0]
@@ -599,7 +600,7 @@ def same_hot_elf_selftest():
               method in hot_set(Elf(None, craft(VT_PAIR, table=pairs)))[0], True),
              ('records {fn, 3, 16 | 32 | 64, fn}: no size multiple of align, read to the end',
               [method in hot_set(rec_elf(3, al))[0] for al in (16, 32, 64)], [True] * 3),
-             ('records {fn, 32, 16, fn} read like vtables: a CUT line, its function words not followed',
+             ('records {fn, 32, 16, fn} read like vtables: a CUT line, its words not followed',
               (method in hot_set(rec_elf(32, 16))[0], [l[:28] for l in cut_lines(rec_elf(32, 16))]),
               (False, ['CUT table ? at 0x080072ec: 4'])),
              ('vtable of a type of 0x90 bytes (size word 0x90, align 8): its method is followed',
