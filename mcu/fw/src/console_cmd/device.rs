@@ -109,7 +109,7 @@ pub(super) fn console_device(
         DeviceCmd::Battery => battery_reply(out, hw),
         // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-deep"))]
-        DeviceCmd::GenTrig | DeviceCmd::Backlight(_) | DeviceCmd::Keys => {}
+        DeviceCmd::GenTrig | DeviceCmd::Backlight(_) | DeviceCmd::Keypad => {}
         #[cfg(not(feature = "debug-cmds"))]
         DeviceCmd::DmmRead
         | DeviceCmd::DmmUi

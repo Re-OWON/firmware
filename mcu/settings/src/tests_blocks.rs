@@ -90,8 +90,9 @@ fn correction(k: i16) -> Correction {
     c
 }
 
-/// From byte `from` on, the copy holds no block: erased bytes and the marks "NONE" of the values that
-/// are none (self-cal, generator zero, half gain, phase), each in the place of its block's magic.
+/// From byte `from` on, the copy holds no block: erased bytes and the marks "NONE" of the values
+/// that are none (self-cal, generator zero, half gain, phase), each in the place of its block's
+/// magic.
 pub(crate) fn no_value(copy: &Sector, from: usize) -> bool {
     let mut left = *copy;
     for b in [blocks::ENDS, blocks::GEN_ZERO, blocks::HALF_GAIN, blocks::PHASE] {

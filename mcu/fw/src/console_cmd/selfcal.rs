@@ -61,7 +61,7 @@ pub(super) fn console_selfcal(
         SelfcalCmd::PhaseScan => phase_scan_reply(out, hw, acq, ui, files),
         // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-deep"))]
-        SelfcalCmd::SelfCalClear | SelfcalCmd::HalfSweep { .. } | SelfcalCmd::HalfProbe { .. } => {}
+        SelfcalCmd::Clear | SelfcalCmd::HalfSweep { .. } | SelfcalCmd::HalfProbe { .. } => {}
     }
 }
 
