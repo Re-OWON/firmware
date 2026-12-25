@@ -57,7 +57,7 @@ fn line(per: u32, falling: bool) -> Line {
 /// The 8th edge of every full word `WORD` the decoder lists that starts after a pause.
 fn decoder_hits(o: menu::DecodeOptions, l: &Line, per: u32) -> Vec<u32> {
     let th = Threshold { lo2: -20, hi2: 20 };
-    let mut spi = Spi::new(o, 1_000_000, [th; 2]).unwrap();
+    let mut spi = Spi::new(o, [th; 2]);
     let mut list = EntryList::new();
     let pop = |high: bool| u16::from((if high { 40i8 } else { -40 }) as u8);
     for &(d, c, n) in &l.runs {
