@@ -95,8 +95,9 @@ pub struct Update {
     /// Edges and widths (take read 1); None = flat record (top == base: no edges to time).
     pub timing: Option<TimingResult>,
     /// The FPGA running mean of this channel (TRIG_MEAN, codes) captured with the take of this
-    /// record (fw take_run.rs: a held record keeps the mean of its first take); None = not
-    /// captured.
+    /// record (fpgamap `capture_run_means`: a held record keeps the mean of its first take); None
+    /// = not captured. It covers the `RUN_MEAN_PS` before that take, so it can be of another
+    /// signal than the record.
     pub run_mean: Option<i8>,
     /// FPGA reciprocal counter of the last snap.
     pub stats: StatsRaw,
@@ -120,7 +121,8 @@ impl Update {
         take + moved
     }
 
-    /// The mean of the take and what the running-mean bound adds to it (milli-codes).
+    /// The mean of the take and what the running-mean bound adds to it (milli-codes): 0 where the
+    /// running mean is not of the signal in the record (`run_mean_is_of_the_record`).
     #[inline(never)]
     fn mean_parts(&self, rate_milli_sps: u64, pos: i32) -> (i32, i32) {
         let take = self.levels.mean_milli(pos);
@@ -129,7 +131,9 @@ impl Update {
         };
         let margin = run_mean_margin_milli(self.levels.pkpk(), period);
         let lo = (i32::from(rm) - pos) * 1000 - margin;
-        (take, take.clamp(lo, lo + 1000 + 2 * margin) - take)
+        let moved = take.clamp(lo, lo + 1000 + 2 * margin) - take;
+        let same_signal = moved == 0 || self.run_mean_is_of_the_record(take, moved, pos);
+        (take, if same_signal { moved } else { 0 })
     }
 
     /// RMS in milli-codes about the ground `pos`, of the same signal as `mean_milli_code_at`, so
@@ -342,7 +346,8 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
 /// permille, m / r = mean / RMS in uV at the probe tip (channel V/div x the factor of `probe`), lv = top /
 /// base, mm = record min / max (codes), pp = max - min (codes), n = rising edges, ev / tk = counter events / ticks,
 /// rm = the running mean captured with the take (codes, screen-centre relative), g = the GND marker (position, codes):
-/// m lies in [(rm - g) code - margin, (rm - g + 1) code + margin] when the record has a period.
+/// m lies in [(rm - g) code - margin, (rm - g + 1) code + margin] when the record has a period
+/// and rm is of the same signal (`Update::run_mean_is_of_the_record`).
 /// '-' = no value.
 // Use: console MEAS? only.
 pub fn report<W: core::fmt::Write>(
@@ -959,20 +964,124 @@ mod tests {
     /// The update of a clipped square phase-locked to the sample clock (meas-alias-v3 review section 4): 4000 samples
     /// of `high` x code 119 then `low` x code -120 per period, through meas_stream Levels / Timing as the fw take.
     fn phase_locked_square(high: usize, low: usize, run_mean: Option<i8>) -> Update {
+        let period: Vec<i8> = (0..high + low).map(|i| if i < high { 119 } else { -120 }).collect();
+        let codes: Vec<i8> = period.iter().copied().cycle().take(4000).collect();
+        record_update(&codes, false, run_mean)
+    }
+
+    /// The update of the record `codes` through meas_stream Levels / Timing as the fw take (`pairs`
+    /// = a
+    /// PEAK record).
+    fn record_update(codes: &[i8], pairs: bool, run_mean: Option<i8>) -> Update {
         use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
-        let period: Vec<u16> = (0..high + low)
-            .map(|i| if i < high { u16::from(119i8 as u8) } else { u16::from(-120i8 as u8) })
-            .collect();
-        let pops: Vec<u16> = period.iter().copied().cycle().take(4000).collect();
+        let pops: Vec<u16> = codes.iter().map(|&c| u16::from(c as u8)).collect();
         let mut lv = LevelHistogram::default();
         pops.chunks(64).for_each(|c| lv.add(c));
         let levels = lv.finish();
         let timing = levels.as_ref().and_then(Thresholds::of).map(|l2| {
-            let mut t = Timing::new(l2);
+            let mut t = Timing::with_pairs(l2, pairs);
             pops.chunks(64).for_each(|c| t.add(&crate::meas_stream::kept_codes(c)));
             t.finish()
         });
         Update::of(levels, timing, run_mean, StatsRaw::default()).unwrap()
+    }
+
+    /// `u` shows the mean and the RMS of its record as taken.
+    fn assert_as_taken(u: &Update, what: &str) {
+        for pos in [0, -50] {
+            assert_eq!(u.mean_milli_code_at(500_000_000, pos), u.levels.mean_milli(pos), "{what}");
+            let rms = u.levels.rms_milli(pos, 0).max(u.levels.mean_milli(pos).unsigned_abs());
+            assert_eq!(u.rms_milli_code_at(500_000_000, pos), rms, "{what}");
+        }
+    }
+
+    /// `before` samples of idle input (-120), then a square of `high` samples of 119 and `low` of
+    /// -120.
+    fn burst(before: usize, high: usize, low: usize, len: usize) -> Vec<i8> {
+        let on = |k: usize| k >= before && (k - before) % (high + low) < high;
+        (0..len).map(|k| if on(k) { 119 } else { -120 }).collect()
+    }
+
+    /// A Single or Normal record of a burst: the running mean is that of the idle input around it.
+    /// Half the record idle, and a burst over the whole of a short record (3 periods of 10 % duty).
+    #[test]
+    fn mean_and_rms_of_a_burst_are_those_of_its_record() {
+        let half = record_update(&burst(2000, 250, 250, 4000), false, Some(-113));
+        assert_eq!(half.levels.mean_milli(-120), 59_750, "a quarter of 239 codes");
+        assert_as_taken(&half, "idle before the burst");
+        let short = record_update(&burst(20, 130, 1170, 4000), false, Some(-118));
+        assert!(short.timing.is_some_and(|t| t.rising >= 3));
+        assert_as_taken(&short, "3 periods of 10 %");
+    }
+
+    /// Edges in a part of the record only, of so few samples per period that the difference of the
+    /// means
+    /// alone is within what sampling can do: idle before, idle after.
+    #[test]
+    fn mean_of_a_record_with_edges_in_a_part_of_it_is_as_taken() {
+        let before = burst(3000, 2, 3, 4000);
+        let after: Vec<i8> = before.iter().rev().copied().collect();
+        for (codes, what) in [(before, "idle before"), (after, "idle after")] {
+            assert_as_taken(&record_update(&codes, false, Some(-119)), what);
+        }
+    }
+
+    /// A record held longer than its input lasted (Normal without a new trigger, STOP long after
+    /// the last
+    /// one), and a record longer than the mean window whose duty changes.
+    #[test]
+    fn mean_of_a_record_whose_input_changed_is_as_taken() {
+        for rm in [-120, -105, 60, 119] {
+            assert_as_taken(&phase_locked_square(13, 12, Some(rm)), "another input");
+        }
+        let duty = |k: usize| if k < 2000 { 25 } else { 75 };
+        let codes: Vec<i8> =
+            (0..4000).map(|k| if k % 100 < duty(k) { 119 } else { -120 }).collect();
+        assert_as_taken(&record_update(&codes, false, Some(59)), "the last half only");
+    }
+
+    /// A periodic input that did not change always reads the running mean +- its margin, whatever
+    /// its
+    /// period, duty and phase to the samples, in a Sample and in a PEAK record.
+    #[test]
+    fn mean_of_an_unchanged_periodic_input_is_always_bounded() {
+        const FINE: usize = 20;
+        let (rate, len) = (500_000_000u64, 2000usize);
+        let mut moved = 0;
+        for (period, duty, phase) in [47, 50, 61, 100, 250, 333, 1000, 4870, 20_000, 39_000]
+            .into_iter()
+            .flat_map(|p| [5, 10, 33, 50, 75, 90, 95].map(|d| (p, d)))
+            .flat_map(|(p, d)| [0, 3, 7, 10, 13, 17].map(|k| (p, d, k * p / 20)))
+        {
+            let high = period * duty / 100;
+            if high.min(period - high) == 0 {
+                continue;
+            }
+            // time in 1/FINE of a sample
+            let at = |t: usize| if (t + phase) % period < high { 119i8 } else { -120 };
+            let mean = -120_000 + (239_000 * high / period) as i32;
+            for pairs in [false, true] {
+                let codes: Vec<i8> = if pairs {
+                    let pair = |k: usize| {
+                        let cell = || (0..2 * FINE).map(|t| at(k * 2 * FINE + t));
+                        [cell().min().unwrap(), cell().max().unwrap()]
+                    };
+                    (0..len / 2).flat_map(pair).collect()
+                } else {
+                    (0..len).map(|k| at(k * FINE)).collect()
+                };
+                let u = record_update(&codes, pairs, Some(fpga_run_mean(mean)));
+                let Some(period_ps) = u.period_ps(rate) else { continue };
+                let shown = u.mean_milli_code_at(rate, 0);
+                let margin = run_mean_margin_milli(239, period_ps);
+                assert!(
+                    (shown - mean).abs() <= 1000 + 2 * margin,
+                    "period {period} duty {duty} phase {phase} pairs {pairs}: {shown}, input {mean}"
+                );
+                moved += usize::from(shown != u.levels.mean_milli(0));
+            }
+        }
+        assert!(moved > 100, "{moved} records with a wrong sum");
     }
 
     /// Mean and RMS name one signal: of a 10 % pulse on the ground, 2.5 samples of 25 high, a

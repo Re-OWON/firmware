@@ -49,16 +49,13 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
             triggered: engine.triggered(),
             roll: shown.acq().roll(shown.sweep, shown.xy),
         }),
-        // HEAD DATALEN: the points the next CHn? returns (a running roll record: its written part; a cut
+        // HEAD DATALEN: the points the next CHn? returns (a roll record: its written part; a cut
         // deep record: its written part; TAKE_LEN / TAKE_START / TAKE_REF of the last take, read only for those)
         screen_len: scope_core::window::SCREEN_POINTS
             - if setup.is_some() {
-                let (rec, roll) = (engine.record(), shown.roll());
-                let part = if roll && rec.stopped {
-                    scope_core::setup::Partial::Whole
-                } else {
-                    fpgamap::take::read_part(&mut *fpga, &shown.record_acq(rec.split), roll)
-                };
+                let rec = engine.record();
+                let acq = shown.record_acq(rec.split);
+                let part = fpgamap::take::read_part(&mut *fpga, &acq, shown.roll());
                 let (skip, tail) = scope_core::setup::screen_cut(&shown, &rec, part);
                 skip + tail
             } else {

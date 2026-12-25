@@ -223,28 +223,35 @@ impl Window {
     /// record, i.e. its columns stay empty (spans::ColumnSpans `miss`). The written part = the last
     /// `filled` samples of the record, filled = min(domain x take_len, depth) in u32 (domain =
     /// AcqDerived::sample_dom: 2 samples per element for SINGLE and PEAK, else 1; take_len 0x5A
-    /// saturates at 0xFFFF). Rounded up: a point that reaches into the stale part is never drawn.
+    /// saturates at 0xFFFF). Rounded up: a point that reaches into the stale part is never drawn, and
+    /// in a ZIP window neither is the other point of its pair (`points_of`).
     pub fn roll_miss(&self, acq: &Acq, take_len: u16) -> u32 {
         let depth = acq.depth.samples();
         let filled = acq.roll_filled(take_len);
         self.points_of(i64::from(depth - filled) - i64::from(self.first()))
     }
 
-    /// Window points that cover `samples` of the window's span (clamped to 0..=span), rounded up: a point that reaches
-    /// into the part is counted (`roll_miss`, `cut_mask`).
+    /// Window points that cover `samples` of the window's span (clamped to 0..=span), rounded up: a
+    /// point that reaches into the part is counted (`roll_miss`, `cut_mask`). In a ZIP window the
+    /// points 2k and 2k + 1 are the max and min of one group of samples: whole pairs.
     fn points_of(&self, samples: i64) -> u32 {
         let span = i64::from(self.span().max(1));
-        (samples.clamp(0, span) as u64 * u64::from(self.win_len)).div_ceil(span as u64) as u32
+        let samples = samples.clamp(0, span) as u64;
+        match self.mode {
+            Mode::Zip(z) => 2 * samples.div_ceil(u64::from(z)) as u32,
+            _ => (samples * u64::from(self.win_len)).div_ceil(span as u64) as u32,
+        }
     }
 
-    /// Screen points of a `points`-point read-out that cover `window_points` window points, rounded up (`screen_skip`,
-    /// `screen_cut`).
+    /// Screen points of a `points`-point read-out that cover `window_points` window points, rounded
+    /// up (`screen_skip`, `screen_cut`). ZIP: whole pairs, `points` is even there.
     #[expect(
         clippy::wrong_self_convention,
         reason = "to_screen is the window to screen mapping of this geometry (a name from the display layer), not a conversion of self into another type"
     )]
     fn to_screen(&self, window_points: u32, points: usize) -> usize {
-        (window_points as usize * points).div_ceil(self.win_len.max(1) as usize)
+        let count = (window_points as usize * points).div_ceil(self.win_len.max(1) as usize);
+        if matches!(self.mode, Mode::Zip(_)) { count.next_multiple_of(2) } else { count }
     }
 
     /// Window points without a written sample, as (head, tail), of a record written in the samples [lo, hi)
@@ -259,13 +266,8 @@ impl Window {
         let (lo, hi) = (i64::from(written.lo), i64::from(written.hi));
         let (f, span) = (i64::from(self.first()), i64::from(self.span().max(1)));
         let n = u32::from(self.win_len);
-        let points = |samples: i64| match self.mode {
-            // pairs: bins of z samples, 2 points each
-            Mode::Zip(z) => 2 * ((samples.clamp(0, span) + i64::from(z) - 1) / i64::from(z)) as u32,
-            _ => self.points_of(samples),
-        };
-        let head = points(lo - f).min(n);
-        (head, points(f + span - hi).min(n - head))
+        let head = self.points_of(lo - f).min(n);
+        (head, self.points_of(f + span - hi).min(n - head))
     }
 
     /// The points of an INTERP window that do not lie between two samples of its record [lo, hi) or on one, as (head,
@@ -291,16 +293,13 @@ impl Window {
     /// lone max of a bin whose min was never written), `points` is even there.
     pub fn screen_cut(&self, written: Samples, points: usize) -> (usize, usize) {
         let (head, tail) = self.cut_mask(written);
-        let even = |count: usize| {
-            if matches!(self.mode, Mode::Zip(_)) { count.next_multiple_of(2) } else { count }
-        };
-        let h = even(self.to_screen(head, points)).min(points);
-        (h, even(self.to_screen(tail, points)).min(points - h))
+        let h = self.to_screen(head, points).min(points);
+        (h, self.to_screen(tail, points).min(points - h))
     }
 
     /// Leading screen points of a `points`-point read-out (`screen_points`) that map to the roll's stale window points
     /// (`roll_miss`): point k maps to window point k * win_len / points, so the points k < miss * points / win_len (rounded
-    /// up) are not data of this record. a running roll read-out leaves them out.
+    /// up; ZIP: to whole pairs, as `screen_cut`) are not data of this record: the read-out leaves them out.
     pub fn screen_skip(&self, acq: &Acq, take_len: u16, points: usize) -> usize {
         self.to_screen(self.roll_miss(acq, take_len), points).min(points)
     }
@@ -1244,6 +1243,69 @@ mod tests {
         assert_eq!(fh + ft, SCREEN_POINTS);
     }
 
+    /// The points of a PASS or ZIP window that read a sample before `written_from`, counted point
+    /// by point: both points of a ZIP pair read the whole group of the pair.
+    fn points_reading_before(w: &Window, written_from: i64) -> u32 {
+        let (group, points) = match w.mode {
+            Mode::Pass => (1, 1),
+            Mode::Zip(z) => (i64::from(z), 2),
+            Mode::Interp(_) => panic!("{w:?}"),
+        };
+        let first_read = |j: i64| i64::from(w.first()) + j / points * group;
+        (0..i64::from(w.win_len)).filter(|&j| first_read(j) < written_from).count() as u32
+    }
+
+    /// A roll record that is not full, in every ZIP window (running, and held at the centre and
+    /// both ends of the pan range): a (max, min) pair counts as missing with one stale sample in its
+    /// group, and the screen read-out leaves out whole pairs, no more than those that map to a
+    /// missing point.
+    #[test]
+    fn roll_miss_zip_leaves_out_whole_pairs() {
+        let (mut seen, mut one_half_stale) = (0, 0);
+        for tb in crate::acq::ROLL_FROM_TB..crate::acq::TIMEBASES as u8 {
+            for (depth, ch_on, mode) in Depth::ALL.into_iter().flat_map(|d| {
+                [
+                    (d, [true, true], AcqMode::Sample),
+                    (d, [true, false], AcqMode::Sample),
+                    (d, [true, true], AcqMode::Peak),
+                ]
+            }) {
+                let a = Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 };
+                let Mode::Zip(z) = Window::of(&a).mode else { continue };
+                if !a.roll(crate::acq::Sweep::Auto, false) {
+                    continue;
+                }
+                let (lo_ps, hi_ps) = Window::h_range_ps(&a);
+                let held = [0, lo_ps, hi_ps].map(|h| Window::at(&a, h));
+                let samples = depth.samples();
+                let cap = samples / a.derive().sample_dom();
+                for w in [Window::roll(&a)].into_iter().chain(held) {
+                    for take_len in (0..=cap).step_by((cap / 61) as usize | 1).chain([cap]) {
+                        let take_len = take_len as u16;
+                        let written_from = i64::from(samples - a.roll_filled(take_len));
+                        let ctx = std::format!("{a:?} {w:?} take_len {take_len}");
+                        let miss = w.roll_miss(&a, take_len);
+                        assert_eq!(miss, points_reading_before(&w, written_from), "{ctx}");
+                        let stale = written_from - i64::from(w.first());
+                        if stale > 0 && stale < i64::from(w.span()) {
+                            let rest = stale % i64::from(z);
+                            one_half_stale += u32::from(rest > 0 && 2 * rest <= i64::from(z));
+                        }
+                        let skip = w.screen_skip(&a, take_len, SCREEN_POINTS);
+                        assert_eq!(skip % 2, 0, "{ctx}: screen skip {skip}");
+                        let missing =
+                            |k: usize| k * w.win_len as usize / SCREEN_POINTS < miss as usize;
+                        for k in (0..SCREEN_POINTS).step_by(2) {
+                            assert_eq!(k < skip, missing(k) || missing(k + 1), "{ctx}: point {k}");
+                        }
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen > 1000 && one_half_stale > 100, "{seen} {one_half_stale}");
+    }
+
     /// Deep-depth roll at K32, `roll_miss` in u32 for take_len 0, 100, 32768 and 0xFFFF (saturated, above the depth).
     #[test]
     fn roll_miss_at_k32() {
@@ -1259,9 +1321,8 @@ mod tests {
         assert!(a.roll(crate::acq::Sweep::Auto, false));
         let w = Window::roll(&a);
         assert_eq!(w.first() as u32 + w.span(), 32768, "{w:?}");
-        let (span, n) = (u64::from(w.span()), u64::from(w.win_len));
         assert_eq!(w.roll_miss(&a, 0), u32::from(w.win_len));
-        assert_eq!(u64::from(w.roll_miss(&a, 100)), ((span - 100) * n).div_ceil(span));
+        assert_eq!(w.roll_miss(&a, 100), points_reading_before(&w, 32768 - 100));
         assert_eq!(w.roll_miss(&a, 32768u32 as u16), 0); // 0x8000 = the whole K32 record written
         assert_eq!(w.roll_miss(&a, 0xFFFF), 0);
     }
@@ -1286,9 +1347,9 @@ mod tests {
         );
         let w = Window::roll(&a);
         assert_eq!(w.first() as u32 + w.span(), 65536, "{w:?}");
-        let (span, n) = (u64::from(w.span()), u64::from(w.win_len));
         assert_eq!(w.roll_miss(&a, 0), u32::from(w.win_len));
-        assert_eq!(u64::from(w.roll_miss(&a, 100)), ((span - 200) * n).div_ceil(span)); // 100 elements = 200 samples
+        // 100 elements = 200 samples
+        assert_eq!(w.roll_miss(&a, 100), points_reading_before(&w, 65536 - 200));
         assert_eq!(w.roll_miss(&a, 32768u32 as u16), 0);
         assert_eq!(w.roll_miss(&a, 0xFFFF), 0);
     }
