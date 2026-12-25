@@ -4,7 +4,8 @@
 //!
 //! Resolution: a peak is one of the 300 view columns (a column folds the strongest of its bins), so its frequency is
 //! the column centre, span / 300 wide; the strongest peak takes the exact bin of the last run (`Trace::peak`) when
-//! that bin lies in its column. A peak is a local maximum outside the DC lobe columns (`fft_mcu::dc_bins`), at least
+//! that bin lies in its column. A peak is a local maximum outside the DC lobe columns (`fft_mcu::dc_bins`; they take no part
+//! in the comparison, so the first column after them may be a peak and the table's row 0 is the marker's bin), at least
 //! MIN_SEP columns from a stronger one, within WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB)
 //! above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio) of the
 //! harmonics that lie inside the shown span and clear the same threshold (a harmonic in a neighbouring column of the
@@ -143,7 +144,8 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let is_max = |c: usize| {
         let v = code(c);
         v >= floor
-            && (c == 0 || v > code(c - 1))
+            // the DC columns before `first_col` take no part: a higher DC skirt must not hide the tone next to it
+            && (c == first_col || v > code(c - 1))
             // equal columns are one top or, with a higher one after them, a shoulder
             && (c + 1..COLUMNS).map(code).find(|&l| l != v).is_none_or(|l| v > l)
     };
