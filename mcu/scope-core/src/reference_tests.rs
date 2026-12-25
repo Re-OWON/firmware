@@ -1,6 +1,6 @@
 //! The streaming measure (meas_stream.rs) and the MCU FFT (fft_mcu.rs) against plain references
 //! worked out over the whole record at once: `timing_by_definition` for the edges, the f64
-//! spectrum of fft_ref.rs for the FFT. The records are random walks, noisy squares with samples on
+//! spectrum of `fft_ref` for the FFT. The records are random walks, noisy squares with samples on
 //! the level thresholds, sines, flat input, noise and impulses, cut into the firmware's 64-pop
 //! pieces or into random ones.
 use crate::fft::Window;

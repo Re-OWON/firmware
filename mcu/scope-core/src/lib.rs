@@ -45,6 +45,10 @@ pub mod decode_uart;
 pub mod fe;
 pub mod fft;
 pub mod fft_mcu;
+pub mod fft_peaks;
+pub mod fft_view;
+pub mod file_result;
+pub mod focus;
 /// Generator output model (shape tables, register values, calibration record; the bus sequences are `fpgamap::gen`).
 pub mod gen;
 /// Generator shape kinds and settings fields with their labels.
@@ -53,16 +57,6 @@ pub mod gen_field;
 pub mod gen_mod;
 /// Generator settings model (shape / frequency / levels at the load; the modulation is `gen_mod`).
 pub mod gen_settings;
-#[cfg(test)]
-mod runtime_choices_tests;
-pub mod serial_rows;
-// the host f64 reference FFT (fpgamap's unit-vector test, the fft_ref example): host builds only, never in the fw
-pub mod fft_peaks;
-#[cfg(any(test, feature = "test-support"))]
-pub mod fft_ref;
-pub mod fft_view;
-pub mod file_result;
-pub mod focus;
 pub mod half_gain;
 pub mod hold;
 pub mod instrument;
@@ -76,7 +70,10 @@ pub mod phase;
 pub mod readout;
 pub mod ref_shown;
 pub mod refwave;
+#[cfg(test)]
+mod runtime_choices_tests;
 pub mod selfcal;
+pub mod serial_rows;
 /// The console `SHADOW` argument types `ShadowLoop` / `FftRequest` (parsed by console, acted on by app + fw).
 pub mod shadow_args;
 mod slow_str;
@@ -89,6 +86,14 @@ pub mod trig_align;
 pub mod user;
 pub mod wave_math;
 pub mod window;
+
+// The f64 reference spectrum, one source with the example `fft_ref`: it names this crate from
+// outside, as the example does.
+#[cfg(test)]
+extern crate self as scope_core;
+#[cfg(test)]
+#[path = "../examples/fft_ref/reference.rs"]
+mod fft_ref;
 
 // meas_stream.rs and fft_mcu.rs against plain references; test builds only.
 #[cfg(test)]

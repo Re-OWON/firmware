@@ -1,0 +1,95 @@
+//! The rows of the example `fft_ref`: their text forms, the firmware's own spectrum of a record and
+//! the spans of a trace. Also a module of `mcu/fpgamap/tests/unit_vectors.rs`.
+use scope_core::fft::{Fft, Mode, Peak, Unit, Window, shown_start_bin, span_bins};
+use scope_core::fft_mcu::{COLUMNS, Fold, Run, Spectrum};
+use scope_core::fft_view::{Trace, view_spans};
+use scope_core::spans::Span;
+use scope_core::take::{ComputeStep, FftSize};
+
+/// `CODES <hex>`: 8192 (8K) or 16384 (16K) i8 codes, 2 hex digits each.
+pub fn parse_codes(hex: &str) -> Vec<i8> {
+    let h = hex.as_bytes();
+    let codes: Vec<i8> = h
+        .chunks(2)
+        .map(|c| u8::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap() as i8)
+        .collect();
+    assert!(
+        codes.len() == 8192 || codes.len() == 16384,
+        "CODES: 8192 or 16384 codes, got {}",
+        codes.len()
+    );
+    codes
+}
+
+/// The FFT size of a record: 8192 codes = 8K, 16384 = 16K.
+pub fn size_of(codes: &[i8]) -> FftSize {
+    if codes.len() == 16384 { FftSize::K16 } else { FftSize::K8 }
+}
+
+/// `ROW <name> <win> <start> <zoom> <mode> <k> <lin> <ref> <gain> <marker>` tokens -> the view.
+pub fn parse_row(t: &[&str]) -> (Window, Fft) {
+    let win = match t[2] {
+        "Rect" => Window::Rect,
+        "Hann" => Window::Hann,
+        "FlatTop" => Window::FlatTop,
+        w => panic!("window {w}"),
+    };
+    let n = |i: usize| t[i].parse::<u32>().unwrap();
+    let f = Fft {
+        on: true,
+        window: win,
+        zoom: n(4) as u8,
+        mode: match n(5) {
+            0 => Mode::Normal,
+            1 => Mode::Average,
+            _ => Mode::MaxHold,
+        },
+        avg_k: n(6) as u8,
+        unit: if n(7) == 1 { Unit::Linear } else { Unit::Db },
+        start_bin: n(3) as u16,
+        ref_code: n(8) as u16,
+        gain: n(9),
+        marker: n(10) == 1,
+        ..Fft::default()
+    };
+    (win, f)
+}
+
+/// The firmware's own columns, in the call order of `mcu/fpgamap/src/shadow`: 64-pop loads, then
+/// the compute steps; 16K = 4 reads of the whole record.
+pub fn mcu_spectrum(codes: &[i8], win: Window, f: &Fft) -> Spectrum {
+    let size = size_of(codes);
+    let mut arena = Box::new([[0i16; 2]; 4096]);
+    let bins = codes.len() / 2;
+    let mut r =
+        Run::view(size, win, Fold { start: f.start_bin & (bins as u16 - 1), zoom: f.zoom.min(3) });
+    let pops: Vec<u16> = codes.iter().map(|&c| i16::from(c) as u16).collect();
+    for read in 0..size.reads() {
+        for (i, chunk) in pops.chunks(64).enumerate() {
+            r.load(read, i * 64, chunk, &mut arena);
+        }
+        for step in ComputeStep::ALL {
+            r.compute(read, step, &mut arena);
+        }
+    }
+    r.spectrum()
+}
+
+/// The spans of the column codes `cols` and the marker column. The recorded unit rows this is
+/// compared with have the marker in the first column of the largest plot row: the peak goes there.
+pub fn spans_of(cols: &[i16; COLUMNS], f: &Fft) -> (String, String) {
+    let mut trace = Trace::new();
+    let mut update = |bin| {
+        trace.restart();
+        trace.update(cols, f.mode, f.avg_k, Peak { bin, code: 0 });
+        trace.rows(f)
+    };
+    let y = update(0);
+    let largest = (0..COLUMNS).fold(0, |b, c| if y[c] > y[b] { c } else { b });
+    let last_bin = ((largest as u32 + 1) * span_bins(f)).div_ceil(COLUMNS as u32) - 1;
+    update((shown_start_bin(f) + last_bin) as u16);
+    let mut out = [Span { top: -128, bottom: 127 }; COLUMNS];
+    let m = view_spans(&trace, f, &mut out);
+    let s: Vec<String> = out.iter().map(|s| format!("{}/{}", s.top, s.bottom)).collect();
+    (s.join(","), m.map_or("-".to_string(), |c| c.to_string()))
+}

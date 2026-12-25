@@ -1,12 +1,15 @@
 //! Records captured on the device, replayed as host vectors (every shadow record + result kept as a Rust host vector).
 //! Each `vectors/fft_*.txt` holds the RAW record of an FFT view run on the device, its view rows and, per row, the
 //! device's own CH2 spans + marker (`OWN`) and the FPGA composite (`FPGA`, stored reference, not asserted). Test: the
-//! host MCU path (fft_ref.rs mcu_spectrum cols + spans_of = fw shadow.rs) == OWN exact per row for `EXPECT same`; `EXPECT diff`
+//! host MCU path (`rows::mcu_spectrum` cols + `rows::spans_of` = fw shadow.rs) == OWN exact per row for `EXPECT same`; `EXPECT diff`
 //! = a run of an older FFT core (before the current pass 1 exponents, radix-4 stages and Q31 products), checked within
 //! a tolerance (marker equal, spans within OLD_CORE_MAX_STEP, at most OLD_CORE_FAR columns more than one step off).
-use scope_core::{fft::Window, fft_ref};
+use scope_core::fft::Window;
 
 use std::collections::HashMap;
+
+#[path = "../../scope-core/examples/fft_ref/rows.rs"]
+mod rows;
 
 /// The recorded device runs drew a Rect column 128 codes (6 dB) above the other windows; the view now draws one level at one
 /// row in every window (`fft::ZERO_DBFS_CODE`).
@@ -46,8 +49,8 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
         let t: Vec<&str> = line.split_whitespace().collect();
         match t.first() {
             Some(&"EXPECT") => expect = Some(t[1] == "same"),
-            Some(&"CODES") => codes = fft_ref::parse_codes(t[1]),
-            Some(&"ROW") => rows.push((t[1].to_string(), fft_ref::parse_row(&t))),
+            Some(&"CODES") => codes = rows::parse_codes(t[1]),
+            Some(&"ROW") => rows.push((t[1].to_string(), rows::parse_row(&t))),
             Some(&"OWN") => {
                 own.insert(t[1].to_string(), (t[2].to_string(), t[3].to_string()));
             }
@@ -74,7 +77,7 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
     for (name, (win, f)) in &rows {
         if let Some((peak_bin, peak_code, cols)) = own_cols.get(name) {
             // size = the record length (16384 codes = 16K); exact, no old-core tolerance
-            let s = fft_ref::mcu_spectrum(&codes, *win, f);
+            let s = rows::mcu_spectrum(&codes, *win, f);
             let host_cols = s.cols.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(",");
             if (&host_cols, s.peak_bin.to_string(), s.peak_code.to_string())
                 != (cols, peak_bin.clone(), peak_code.clone())
@@ -83,13 +86,13 @@ fn check_fft_vector(path: &str, text: &str) -> bool {
             }
             continue;
         }
-        let mut cols = fft_ref::mcu_spectrum(&codes, *win, f).cols;
+        let mut cols = rows::mcu_spectrum(&codes, *win, f).cols;
         match win {
             Window::Rect => cols.iter_mut().for_each(|c| *c = (*c + RECT_OLD_OFFSET).min(4095)),
             Window::FlatTop => cols.iter_mut().for_each(|c| *c = (*c).max(FLATTOP_OLD_FLOOR)),
             Window::Hann => {}
         }
-        let host = fft_ref::spans_of(&cols, f);
+        let host = rows::spans_of(&cols, f);
         let (h, o) = ((&*host.0, &*host.1), (&*own[name].0, &*own[name].1));
         // flat top: the recorded level offset was fractional (1636.64 codes), today's is whole: one step of rounding
         let equal =
@@ -122,14 +125,14 @@ fn fft_unit_vector_16k_rows() {
                 as i8
         })
         .collect();
-    assert_eq!(fft_ref::size_of(&codes), fpgamap::take::FftSize::K16);
+    assert_eq!(rows::size_of(&codes), fpgamap::take::FftSize::K16);
     let hex: String = codes.iter().map(|&c| format!("{:02x}", c as u8)).collect();
     let mut text = format!("EXPECT same\nCODES {hex}\n");
     let mut owns = String::new();
     for (name, win) in [("V16_HANN", "Hann"), ("V16_FLAT", "FlatTop")] {
         let row = format!("ROW {name} {win} 0 0 0 0 0 0 3853 0");
-        let (w, f) = fft_ref::parse_row(&row.split_whitespace().collect::<Vec<_>>());
-        let s = fft_ref::mcu_spectrum(&codes, w, &f);
+        let (w, f) = rows::parse_row(&row.split_whitespace().collect::<Vec<_>>());
+        let s = rows::mcu_spectrum(&codes, w, &f);
         let cols = s.cols.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(",");
         text += &(row + "\n");
         owns += &format!("OWNC {name} {} {} {cols}\n", s.peak_bin, s.peak_code);
