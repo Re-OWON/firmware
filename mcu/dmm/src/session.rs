@@ -474,7 +474,8 @@ impl Session {
 
     /// A DMM key asks for chip steps: the plan replaces a queued one, also that of the sets.
     pub fn queue(&mut self, p: Plan) {
-        (self.plan, self.asked) = (Some(p), None);
+        // the key is newer than the resume after a reload
+        (self.plan, self.asked, self.resume) = (Some(p), None, None);
     }
 
     /// The chip steps of a `:DMM` set, behind those of the sets before it that still wait; `to` =
@@ -497,6 +498,9 @@ impl Session {
             let state = to.and_then(SetAsk::queued).or(before);
             self.asked = Some(Asked { state, sending, rel, auto });
             self.plan = plan;
+            if to.is_some() {
+                self.resume = None; // a new function is newer than the resume after a reload
+            }
         }
         plan.is_some()
     }
@@ -590,6 +594,10 @@ impl Session {
         if self.resume.is_some() {
             return self.resume_step(&r);
         }
+        if self.set_keys_waiting() {
+            self.kick_wait = 0;
+            return None; // the frame is older than the keys the range goal and the kick follow
+        }
         if r.range_kick() {
             if self.kick_wait > 0 {
                 self.kick_wait -= 1;
@@ -599,9 +607,6 @@ impl Session {
             return Some(crate::kick_plan());
         }
         self.kick_wait = 0;
-        if self.set_keys_waiting() {
-            return None; // the frame is older than the keys the range goal follows
-        }
         self.goal_step(&r)
     }
 
