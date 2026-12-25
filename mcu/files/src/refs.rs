@@ -490,6 +490,7 @@ impl RefIo {
         let slot = p.slot as usize;
         let written = drive
             .lend(|d, buf| {
+                store.settle(d, buf).map_err(|_| RefSaved::WriteError)?;
                 if !scope_core::refwave::encode(&info, trace, buf) {
                     return Err(RefSaved::NoWave); // a span out of the plot rows: never write a record a load rejects
                 }

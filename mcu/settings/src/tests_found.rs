@@ -187,7 +187,8 @@ fn copy_that_stays_damaged_is_told_from_an_invalid_request() {
     let (mut st, _) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     let before = m.d.clone();
     out.current.menu[0] = 9;
-    let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1, 4] };
+    // a save reads the FAT once more after the first read (the file found again, `owns_chain`)
+    let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1, 5] };
     assert_eq!(st.save(&mut d, &mut buf, &DEF, &out, &SlotOp::Keep), Err(Error::Damaged));
     let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1, 4] };
     assert_eq!(st.load_slot::<_, M>(&mut d, &mut buf, &DEF, 0), Err(Error::Damaged));

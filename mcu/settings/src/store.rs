@@ -222,7 +222,7 @@ impl Store {
         s: &Saved<M>,
         op: &SlotOp<M>,
     ) -> Result<bool, Error<D::Error>> {
-        let from = self.read_valid::<D, M>(disk, buf)?;
+        let from = self.read_valid::<D, M>(disk, buf, true)?;
         self.encode_checked(s, op, from, defaults, buf)?;
         let crc = content_crc(buf, record_len(M));
         if self.last == Some(crc) {
@@ -265,9 +265,10 @@ impl Store {
         &mut self,
         disk: &mut D,
         buf: &mut Sector,
+        write: bool,
     ) -> Result<(), Error<D::Error>> {
         let mut vol = self.vol;
-        let entry = fixed_file::refind(&mut vol, disk, PATH, COPIES * SECTOR as u32)?;
+        let entry = fixed_file::refind(&mut vol, disk, buf, PATH, COPIES * SECTOR as u32, write)?;
         let mut found = Store::unread(vol, entry, self.master);
         found.scan::<D, M>(disk, buf, None)?;
         *self = found;
@@ -285,10 +286,11 @@ impl Store {
         &mut self,
         disk: &mut D,
         buf: &mut Sector,
+        write: bool,
     ) -> Result<Slots, Error<D::Error>> {
         let mut searched = match self.vol.check_entry(disk, DIR, &self.entry) {
             Err(fat::Error::Changed) => {
-                self.refind::<D, M>(disk, buf)?;
+                self.refind::<D, M>(disk, buf, write)?;
                 true
             }
             r => {
@@ -310,7 +312,7 @@ impl Store {
             } else if searched {
                 return Ok(Slots::Empty);
             }
-            self.refind::<D, M>(disk, buf)?;
+            self.refind::<D, M>(disk, buf, write)?;
             searched = true;
         }
     }
@@ -324,7 +326,7 @@ impl Store {
         defaults: &[u8; M],
         i: usize,
     ) -> Result<Option<State<M>>, Error<D::Error>> {
-        Ok(match self.read_valid::<D, M>(disk, buf)? {
+        Ok(match self.read_valid::<D, M>(disk, buf, false)? {
             Slots::Kept => decode_slot::<M>(buf, defaults, i),
             Slots::Empty => None,
         })

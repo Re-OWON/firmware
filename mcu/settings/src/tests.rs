@@ -1146,7 +1146,8 @@ mod nref_store {
         s[(e.at - sec) as usize] = 0xE5; // the host deletes the file
         m.write_sector(sec, &s).unwrap();
         let n = m.writes.len();
-        assert_eq!(st.save_slot(&mut m, &record(2), 1), Err(Error::Fat(fat::Error::NotFound)));
+        assert_eq!(st.settle(&mut m, &mut buf), Err(Error::Fat(fat::Error::NotFound)));
+        assert_eq!(st.save_slot(&mut m, &record(2), 1), Err(Error::Fat(fat::Error::Changed)));
         assert_eq!(st.load_slot(&mut m, &mut buf, 0), Err(Error::Fat(fat::Error::NotFound)));
         assert_eq!(m.writes.len(), n, "nothing written, no file created");
         assert_eq!(Volume::mount(&mut m).unwrap().lookup(&mut m, REF_PATH), Ok(None));
