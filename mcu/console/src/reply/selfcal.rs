@@ -649,6 +649,27 @@ mod tests {
             text(phase(Some(&p))),
             "%PHASE f 11 scan clean match ab 1234 7 1 2 0 9 0 0 0\r\n"
         );
+        // one flag alone per case: two flag bits swapped show
+        let alone = |no_ready, budget_out, void_phase, centre_budget_out| PhaseTrace {
+            attempts: 1,
+            settle_records: 2,
+            no_ready,
+            budget_out,
+            void_phase,
+            trim_milli: [0, 0],
+            centre_steps: 0,
+            centre_budget_out,
+        };
+        for (t, flags) in [
+            (alone(true, false, None, false), "1f"),
+            (alone(false, true, None, false), "2f"),
+            (alone(false, false, Some(0), false), "4f"),
+            (alone(false, false, None, true), "8f"),
+        ] {
+            p.trace = Some((t, 9));
+            let want = ["%PHASE ", flags, " 11 scan clean match ab 1234 7 1 2 0 9 0 0 0\r\n"].concat();
+            assert_eq!(text(phase(Some(&p))), want);
+        }
         let w = Phase {
             phase: u8::MAX,
             how: "unsettled",

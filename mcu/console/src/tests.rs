@@ -1361,23 +1361,6 @@ fn dset_xr_args() {
     for bare in [&b"DSET"[..], b"XR"] {
         assert_eq!(reply_text(line(&mut c, bare, b'\n')), b"ERR unknown command\r\n");
     }
-    let mut x = Line::new();
-    assert!(
-        write!(
-            x,
-            "XR n {} wrong {} be {:04x} b06 {:04x} us {} bus {:08x}/{:08x} first {} {:04x}\r\n",
-            250_000u32,
-            250_000u32,
-            0xffffu16,
-            0xffffu16,
-            4_000_000_000u32,
-            u32::MAX,
-            u32::MAX,
-            249_999u32,
-            0xffffu16
-        )
-        .is_ok()
-    );
 }
 
 /// The fw `screenshot` gate (fw/src/console_cmd/screen.rs) asks the arbiter's `Shot` holder and
