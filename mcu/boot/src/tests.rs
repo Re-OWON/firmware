@@ -71,7 +71,7 @@ impl Model {
 
 impl Chip for Model {
     fn word(&self, address: u32) -> u32 {
-        assert_eq!(address % 4, 0);
+        assert!(readable(address), "read of {address:#x}");
         crate::u32_at(&self.mem, (address - FLASH) as usize)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {
@@ -936,6 +936,31 @@ fn crc_equals_zlib_for_every_tail_length() {
         assert_eq!(crc::of_flash(&mut model, APP_BASE, len), zlib(&data[..len as usize]), "{len}");
     }
     assert_eq!(valid_app(&mut model), None);
+}
+
+#[test]
+fn a_crc_up_to_the_end_of_the_flash_reads_no_word_behind_it() {
+    let mut model = Model::new();
+    let last_page = CALIBRATION.end - PAGE;
+    let wanted = zlib(&model.mem[(last_page - FLASH) as usize..]);
+    assert_eq!(crc::of_flash(&mut model, last_page, PAGE), wanted);
+}
+
+#[test]
+#[should_panic = "no multiple of 4"]
+fn a_part_after_one_with_a_tail_is_refused() {
+    let mut model = Model::new();
+    let mut c = crc::Crc::start(&mut model);
+    c.feed(&mut model, b"12345");
+    c.feed(&mut model, b"6789");
+}
+
+#[test]
+fn only_whole_words_of_the_flash_are_readable() {
+    assert!(readable(FLASH) && readable(CALIBRATION.end - 4));
+    for address in [FLASH - 4, FLASH + 2, CALIBRATION.end - 2, CALIBRATION.end, RAM_START] {
+        assert!(!readable(address), "{address:#x}");
+    }
 }
 
 #[test]

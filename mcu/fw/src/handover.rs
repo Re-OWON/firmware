@@ -1,10 +1,10 @@
 //! Taking over from the own bootloader (mcu/boot).
 //!
-//! Its jump (mcu/boot start.rs `jump`) loads MSP, enables interrupts (PRIMASK 0) and branches to
-//! the reset vector. It uses no interrupt itself, but it leaves VTOR at its own table, the 120 MHz
-//! clock (8 MHz if the crystal failed), PA1 high and the free watchdog running (~19 s, cannot be
-//! stopped; not started under a debugger). The app relies on none of this: it stops and resets
-//! whatever may be left.
+//! Its jump (mcu/boot/src/start.rs `jump`) loads MSP and branches to the reset vector. It uses no
+//! interrupt and no DMA, so nothing writes RAM while .data and .bss are set up. It leaves PRIMASK
+//! 1, VTOR at its own table, the 120 MHz clock (8 MHz if the crystal failed), PA1 high and the free
+//! watchdog running (~19 s, cannot be stopped; not started under a debugger). The app stops and
+//! resets whatever else may be left.
 
 use core::ptr::write_volatile;
 use gd32f3::gd32f303 as pac;

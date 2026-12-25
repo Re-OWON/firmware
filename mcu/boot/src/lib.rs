@@ -30,6 +30,7 @@ mod tests_restore;
 /// Internal flash and helpers of the chip. `erase` / `program` get only addresses `layout::writable` allows (the
 /// implementation checks it again).
 pub trait Chip {
+    /// The flash word at `address`, which is one `layout::readable` allows.
     fn word(&self, address: u32) -> u32;
     fn erase(&mut self, page: u32) -> Result<(), FlashFault>;
     fn program(&mut self, address: u32, word: u32) -> Result<(), FlashFault>;

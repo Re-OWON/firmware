@@ -59,10 +59,7 @@ impl Flash {
 
 impl Chip for Flash {
     fn word(&self, address: u32) -> u32 {
-        assert!(
-            address % 4 == 0 && (FLASH..FLASH + 0x80000 - 3).contains(&address),
-            "read of {address:#x}"
-        );
+        assert!(readable(address), "read of {address:#x}");
         u32_at(&self.mem, (address - FLASH) as usize)
     }
     fn erase(&mut self, page: u32) -> Result<(), FlashFault> {

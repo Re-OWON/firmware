@@ -10,12 +10,12 @@ use crate::clock::{Clock, SYSCLK_HZ};
 use crate::gpio::{PinMode, PortA};
 use crate::ports::PortB;
 use crate::run::{Drive, PowerKey};
-use crate::spi_flash::{SECTOR_SIZE, SpiFlash};
-use boot::ReadOnly;
+use crate::spi_flash::{BITS_PER_SECOND, SECTOR_SIZE, SpiFlash};
 #[cfg(feature = "restore")]
 use boot::restore::{check, host_brought_package, update};
 #[cfg(feature = "install")]
 use boot::vendor_package::{check, host_brought_package, update};
+use boot::{ReadOnly, layout::APP_MAX};
 #[cfg(not(feature = "swap"))]
 use boot::{
     package::check,
@@ -33,6 +33,11 @@ static USBD: usbd::Peripheral<usbd::ChipHardware> =
 const PULL_UP: u8 = 1;
 /// The host has written and then left the drive alone this long: look for a package.
 const QUIET_CYCLES: u32 = 3 * SYSCLK_HZ;
+
+// The check of a package reads the file with the drive attached and the bus events not served.
+// Two reads of the longest one stay below 1 s on the wire, a pause a PC waits out: the drive stays
+// attached, and a file that is no package costs the PC nothing.
+const _: () = assert!(2 * 8 * (APP_MAX as u64) < BITS_PER_SECOND as u64);
 
 pub fn run(
     mut chip: Hardware,

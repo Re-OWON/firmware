@@ -47,7 +47,8 @@ impl Hardware {
 
 impl Chip for Hardware {
     fn word(&self, address: u32) -> u32 {
-        // SAFETY: callers read the internal flash only: mapped, word aligned.
+        // SAFETY: a `readable` address, by the contract of the trait: every chip of the host tests
+        // refuses any other.
         unsafe { core::ptr::read_volatile(address as *const u32) }
     }
 
