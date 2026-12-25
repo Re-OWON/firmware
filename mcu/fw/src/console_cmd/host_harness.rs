@@ -1183,6 +1183,50 @@ mod tests {
         });
     }
 
+    /// The decode job holds a done 64K UART record with an event list (its first entry selected).
+    fn list_a_decoded_record(h: &mut Harness) {
+        use fpgamap::acq::Depth;
+        use fpgamap::decode_job::{DecodeJob, Key};
+        use fpgamap::decode_menu::{DEFAULT, DecodeItem};
+        use fpgamap::window::{Mode, Window};
+        const RATE: u32 = 1_000_000;
+        let lvl = |b: bool| i16::from(if b { 50i8 } else { -50 }) as u16;
+        // 115200 baud 8N1, byte k = k back to back (as files/src/tests/decode_csv.rs uart_64k)
+        let mut bits = vec![true; 20];
+        for k in 0u8..200 {
+            bits.push(false);
+            bits.extend((0..8).map(|i| (k >> i) & 1 == 1));
+            bits.extend([true, true]);
+        }
+        let rec: Vec<u16> = (0..65_536u64)
+            .map(|i| lvl(*bits.get((i * 115_200 / 1_000_000) as usize).unwrap_or(&true)))
+            .collect();
+        let options = DecodeItem::Baud.put(DecodeItem::Decode.put(DEFAULT, 1), 7);
+        let key =
+            Key::new(5, options, Window::new(Mode::Pass, 1000, 300), RATE).listing(Depth::K64);
+        let mut j = DecodeJob::new();
+        while let Some(t) = j.run_take(Some(key), 0) {
+            j.run_begin(0, t, 0);
+            for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
+                j.feed(p);
+            }
+            j.run_end(0, 0);
+        }
+        assert!(j.page().is_some_and(|p| !p.entries.is_empty()), "a listed page");
+        *h.s.acq.decode = j;
+    }
+
+    #[test]
+    fn fwhost_the_event_list_jump_shows_the_page_before_a_scan() {
+        let mut h = Harness::boot(drive_with(&[]));
+        assert_page_before_scan(&mut h, "list jump", &|h| {
+            list_a_decoded_record(h);
+            let ms = h.ms;
+            let (hw, mut work, ..) = h.s.split();
+            crate::pass::keys::list_act(hw, &mut work, ms, ui::menu::Act::ListJump);
+        });
+    }
+
     /// The generator output is off after every image load; the note says so when it was on.
     #[cfg(feature = "debug-cmds")]
     #[test]

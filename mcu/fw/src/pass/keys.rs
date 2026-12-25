@@ -347,7 +347,7 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
         file_act(hw, w, power, ms, shot_key, a);
     }
     setting_act(hw, w, ms, a);
-    list_act(&mut hw.fpga, w, ms, a);
+    list_act(hw, w, ms, a);
 }
 
 /// System page 2 Restore (confirmed): SYSTEM/TABLE.BIN written again from this scope's calibration (`drive::restore_table`
@@ -494,7 +494,7 @@ fn fft_export(
 /// Decode event list acts of `menu_act_run` (Act::List*, Act::DecodeExport): the arrows move the table cursor within the done page's total,
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
-fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
+pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
     use fpgamap::decode_table::Move;
     use ui::menu::Act;
     let Work { acq, ui, usb, files, .. } = w;
@@ -535,8 +535,10 @@ fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu
             ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(cursor.moved(step, total)));
         }
         (None, Some(sample)) => {
-            let (app, mut ports) = acq.app_view(&mut *fpga);
-            let _ = app.list_jump(&mut ports, sample);
+            // a running record restarts: the page of a capture phase scan first
+            let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+            let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+            let _ = app.list_jump(&mut ports, sample); // the redraw below shows the live screen
         }
         (None, None) => {}
     }
