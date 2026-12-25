@@ -8,7 +8,7 @@
 //! channel hidden there is fitted last, at its own timebase. Done when settled or at `MAX_PASSES`.
 
 use crate::acq::Sweep;
-use crate::acq::{Slope, TIMEBASES, tb_ns};
+use crate::acq::{Slope, TIMEBASES, TrigQual, tb_ns};
 use crate::channel::ChannelId;
 use crate::fe::{Channel, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
@@ -127,8 +127,12 @@ impl Autoset {
     }
 
     /// The Setup the first pass measures with: the user's channels and ranges, Auto sweep (records without a trigger).
+    /// Also an edge trigger without holdoff: a pulse, runt or serial trigger finds nothing in a
+    /// plain signal and a long holdoff hides edges, so every pass and the Setup AUTO ends with
+    /// carry them.
     pub fn begin(user: &Setup) -> Setup {
         let mut s = *user;
+        s.trig_qual = TrigQual::EDGE;
         s.sweep = Sweep::Auto;
         s.h_pos_ps = 0;
         // A slow user timebase would make the first pass wait minutes; the no-edge search goes slower.
