@@ -12,13 +12,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SMALL_RS = 'mcu/dmm/src/lib.rs'
 # the copy has no manual of its own: the one of the authors' tree
 MANUAL = os.path.join(HERE, '..', '..', '..', 'work', 'manual', 'v3-additions.md')
+# the cases left out in the published tree (they need a file of the authors' tree), one line each
+NOT_RUN = []
 CODING_FIXTURE = 'Fixture of the page: `mcu/dmm/src/lib.rs`, `toolchain/check/code_gate.sh`.\n'
 # (check, text appended to a file, file or None = SMALL_RS): each breaks that check and no other one
 PROBES = [
     ('sizes', 'fn gate_probe_long() {\n' + '    let _ = 0;\n' * 105 + '}\n', None),
     ('sizes', 'fn gate_probe_args(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {}\n', None),
     ('sizes', 'const GATE_PROBE: u8 = 0;\n' * 850, None),
-    ('sizes', '\n# ' + 'x' * 170 + '\n', 'toolchain/check/xlang.sh'),
+    ('sizes', '\n# ' + 'x' * 170 + '\n', 'toolchain/check/code_gate.sh'),
     ('edges', "\n[target.'cfg(unix)'.dependencies]\nfw = { path = \"../fw\" }\n", 'mcu/dmm/Cargo.toml'),
     ('paths', '#[path = "../../drivers/src/clock.rs"]\nmod gate_probe;\n', None),
     ('inputs', 'static GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n', 'mcu/boot/src/lib.rs'),
@@ -31,6 +33,17 @@ PROBES = [
     ('manual', 'const GATE_PROBE: &str = "Zzyzx gate label";\n', 'mcu/ui/src/softkeys.rs'),
     ('manual', 'const GATE_PROBE: &str = "Zzyzx gate/label";\n', 'mcu/ui/src/softkeys.rs'),
 ]
+
+
+def not_run(name, why):
+    """A case that cannot run in the published tree: its line says so; it is neither ok nor FAIL."""
+    NOT_RUN.append(name)
+    print(f'NOT RUN {name}: {why}')
+
+
+def published():
+    """The same mark as code_gate.published: the authors' tree has toolchain/publish/paths.txt."""
+    return not os.path.exists(os.path.join(HERE, '..', 'publish', 'paths.txt'))
 
 
 def copy_tree(dest, cg):
@@ -118,11 +131,15 @@ def wrong_trees(tree):
     """The wrong trees of the gate re-read: exit 1."""
     small = open(os.path.join(tree, SMALL_RS)).read()
     fault = small + '// ' + 'x' * 120 + '\n'
-    results = [
-        ('style: fault committed, base = HEAD', wrong_tree(tree, 'style', {SMALL_RS: fault}, base='HEAD', committed=True) == 1),
-        ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
-        ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
-    ]
+    results = [('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1)]
+    if published():
+        # nothing to compare (base = HEAD, nothing uncommitted) is NOT RUN there, not a FAIL
+        got = run(tree, '--only', 'style', base='HEAD')
+        results.append(('style: base is HEAD, nothing changed: NOT RUN, exit 0', got.returncode == 0 and 'CHECK style: NOT RUN' in got.stdout))
+        not_run('style: fault committed, base = HEAD', 'the published tree reads a clean base = HEAD as nothing to compare')
+    else:
+        results.append(('style: fault committed, base = HEAD', wrong_tree(tree, 'style', {SMALL_RS: fault}, base='HEAD', committed=True) == 1))
+        results.append(('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1))
     results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree) + moved_trees(tree)
     top = os.path.dirname(tree)
     results += testdata_trees(tree) + dirty_style_trees(tree) + sizes_row_trees(tree) + branch_style_trees(tree)
@@ -180,6 +197,9 @@ def mcu_gate_trees(tree, top):
     """mcu_gate.sh with BASE = HEAD (as argument) is a FAIL with the GATE_BASE hint, never SKIP:
     on a clean tree and with one untracked file;
     a GATE_ROOT that is no git tree is a FAIL that says so."""
+    if published() and not os.path.exists(os.path.join(HERE, 'mcu_gate.sh')):
+        not_run('mcu_gate: six cases', 'mcu_gate.sh is not published')
+        return []
     clean = tempfile.mkdtemp(prefix='code_gate_clean_', dir=top)
     subprocess.run(['git', 'clone', '-q', tree, clean], check=True)
     export = tempfile.mkdtemp(prefix='code_gate_export_', dir=top)
@@ -240,6 +260,9 @@ def hot_list_trees(top):
     the memory.x of that ELF, MEMX6): exit 1 and the line of that fault; the list as it is: exit 0. Without a release ELF the
     samples cannot run: that is a FAIL, not a smaller count."""
     found = release_elf()
+    if found is None and published():
+        not_run('arch: check 6 samples', 'no release ELF of the firmware (build it: it is not published)')
+        return []
     if found is None:
         return [('arch: check 6 samples: a release ELF to read (build fw, or the main checkout has one)', False)]
     elf, memx = found
@@ -415,6 +438,9 @@ def selftest_in(cg, top):
     amaranth = next(f for f in cg.rel_files(['fpga/hds307s'], ('.py',)) if 'amaranth' in open(os.path.join(tree, f)).read())
     results = [('clean copy', run(tree).returncode == 0), ('unknown argument', run(tree, '--bogus').returncode == 2)]
     for check, text, rel in PROBES:
+        if check == 'manual' and cg.manual_missing():
+            not_run(f'manual: damaged {rel}', cg.manual_missing())
+            continue
         rel = amaranth if rel == 'AMARANTH' else rel or SMALL_RS
         path = os.path.join(tree, rel)
         before = open(path).read()
@@ -439,5 +465,5 @@ def selftest_in(cg, top):
     for name, ok in results:
         print(f'{"ok  " if ok else "FAIL"} {name}')
     good = sum(ok for _, ok in results)
-    print(f'SELFTEST {good}/{len(results)}')
+    print(f'SELFTEST {good}/{len(results)}' + (f', {len(NOT_RUN)} not run (files of the authors\' tree)' if NOT_RUN else ''))
     return 0 if good == len(results) else 1
