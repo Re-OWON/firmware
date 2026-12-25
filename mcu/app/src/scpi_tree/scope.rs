@@ -695,7 +695,8 @@ pub(super) fn decode_data_query(
     Ok(())
 }
 
-/// `:DECode:COUNt?` = the entries of the whole stopped record (the list's count, whichever page shows); -230 while the
+/// `:DECode:COUNt?` = the entries of the whole stopped record (the list's count, whichever page shows); with the list
+/// off only the shown window is decoded: its entries, at most `MAX_ENTRIES` (64). -230 while the
 /// held record is decoding, -221 after a set of this message that makes the list old.
 fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
