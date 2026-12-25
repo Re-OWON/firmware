@@ -51,10 +51,13 @@ pub(super) fn console_selfcal(
         SelfcalCmd::PhaseQuery => phase_reply(out, &acq.acquire),
         SelfcalCmd::PhaseLog(page) => phase_log_reply(out, &acq.acquire, page),
         SelfcalCmd::PhaseSet(p) => {
+            // FWA-61: another image has no phase register: the refusal says so
             if acquire::scope_image(&mut hw.fpga) {
                 acq.acquire.engine.set_phase(&mut hw.fpga, p);
+                phase_reply(out, &acq.acquire);
+            } else {
+                out.say(console::reply::record::err("PHASE", &"no scope image"));
             }
-            phase_reply(out, &acq.acquire);
         }
         SelfcalCmd::PhaseScan => phase_scan_reply(out, hw, acq, ui, files),
     }
@@ -437,5 +440,20 @@ pub(crate) fn selfcal_set_cell(
         Err(CellRefusal::Code { limit }) => {
             out.say(set(SetOutcome::Code { range: cell.range, end: cell.cell, code, limit }));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::console_cmd::host_harness::{Harness, drive_with};
+
+    /// FWA-61: `PHASE <p>` on an image that is not this map's refuses (before: it answered with
+    /// the old phase, no error, and wrote nothing); on the scope image it answers as before.
+    #[test]
+    fn phase_set_without_the_scope_image_is_refused() {
+        let mut h = Harness::boot(drive_with(&[]));
+        assert!(h.line("PHASE 5").starts_with("%PHASE"), "scope image: the phase record");
+        h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::IMAGE_ID.addr(), 0x53C3);
+        assert_eq!(h.line("PHASE 5"), "ERR PHASE no scope image\r\n");
     }
 }

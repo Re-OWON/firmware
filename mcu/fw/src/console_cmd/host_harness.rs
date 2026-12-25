@@ -15,7 +15,7 @@ use crate::{
     Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
     spi1_flash, uptime, usb,
 };
-use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ProbeCmd, ScreenCmd};
+use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ProbeCmd, ScreenCmd, SelfcalCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
 use std::{boxed::Box, format, string::String, vec::Vec};
@@ -339,9 +339,10 @@ impl Harness {
             )
             | Action::Probe(ProbeCmd::BusReadTest(_))
             | Action::Flash(FlashCmd::Spi1Crc { .. })
+            | Action::Selfcal(SelfcalCmd::PhaseSet(_))
             | Action::Scpi => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? SCPI)"
+                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCPI)"
             ),
         }
     }

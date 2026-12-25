@@ -480,7 +480,8 @@ pub enum SelfcalCmd {
     /// was used after its check, unless a forced scan; mismatch = stored for another key, scanned; none = none stored,
     /// or an id-only block of the earlier layout, scanned).
     PhaseQuery,
-    /// `PHASE <0..63>`: apply that capture phase until the next configuration (unit diagnosis).
+    /// `PHASE <0..63>`: apply that capture phase until the next configuration (unit diagnosis);
+    /// on another image `ERR PHASE no scope image`.
     PhaseSet(u8),
     /// `PHASE SCAN`: scan the capture phase again (a clean result replaces the stored phase),
     /// then restart the acquisition with the user setup.
