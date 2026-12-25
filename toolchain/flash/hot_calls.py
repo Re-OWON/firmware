@@ -352,8 +352,9 @@ class Elf:
             self.cut[w] = (name, left)
         elif not size and a in self.words and a not in self.pointed and self.next_vtable(w, a):
             # ended by a header no pool word points at: another vtable of dead code, or a record
-            # of a table that reads like vtables; its function words are not followed
-            left = self.fn_words_from(a)
+            # of a table that reads like vtables; its function words are not followed (the size word
+            # may be > 64: count the drop word, then from the first method on)
+            left = self.is_fn(a) + self.fn_words_from(a + 12)
             if left:
                 self.cut[w] = (name, left)
         return out
@@ -603,6 +604,9 @@ def same_hot_elf_selftest():
              ('records {fn, 32, 16, fn} read like vtables: a CUT line, its words not followed',
               (method in hot_set(rec_elf(32, 16))[0], [l[:28] for l in cut_lines(rec_elf(32, 16))]),
               (False, ['CUT table ? at 0x080072ec: 4'])),
+             ('the unreferenced header behind it has a size word > 64: a CUT line too',
+              [l[:28] for l in cut_lines(Elf(None, craft(VT_PAIR, table=[
+                  0, 8, 4, leaf, 0, 0x90, 8, method | 1, 0])))], ['CUT table ? at 0x080072ec: 1']),
              ('vtable of a type of 0x90 bytes (size word 0x90, align 8): its method is followed',
               method in hot_set(Elf(None, craft(VT_PAIR, table=[0, 0x90, 8, method | 1, 0])))[0], True),
              ('a table of another shape (align 3) ends at its size word as before',
