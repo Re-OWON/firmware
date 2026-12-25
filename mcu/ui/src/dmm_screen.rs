@@ -127,7 +127,7 @@ pub fn note_text(note: Option<Note>) -> &'static str {
         Some(Note::Logging) => "Logging",
         Some(Note::Stopping) => "Stopping",
         Some(Note::NoLogHere) => "No log here",
-        Some(Note::File(r)) => r.word(),
+        Some(Note::File(r)) => crate::note::Message::nameless_file_text(r),
     }
 }
 

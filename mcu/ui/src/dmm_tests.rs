@@ -395,3 +395,18 @@ fn stats_of_a_new_quantity_while_held_use_its_unit() {
         t[0].as_str()
     );
 }
+
+/// A failed save on the DMM screen reads as it does on the scope screen ("Drive full - not saved"),
+/// not as the bare word ("Full"): the text is the one `note.rs` owns.
+#[test]
+fn dmm_file_note_reads_as_the_scope_note() {
+    use crate::note::{FileResult, Message, Note};
+    for r in [FileResult::Full, FileResult::Busy, FileResult::WriteError] {
+        let mut n = Note::new();
+        assert!(n.show(0, Message::File(r, "")));
+        assert_eq!(note_text(Some(dmm::Note::File(r))), n.text().unwrap(), "{r:?}");
+        assert_ne!(note_text(Some(dmm::Note::File(r))), r.word(), "{r:?}");
+    }
+    // the results without a longer text keep their word
+    assert_eq!(note_text(Some(dmm::Note::File(FileResult::NoDrive))), "No drive");
+}
