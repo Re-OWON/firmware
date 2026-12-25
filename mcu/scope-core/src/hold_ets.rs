@@ -116,6 +116,11 @@ pub(super) struct Ets {
     ratio: u8,
     /// this run's trigger-lane outcome, taken by the other lane's read
     run: OtherLane,
+    /// the state of the shown trace (`Hold::ets_state`): `state`, but `Fill` for a lock whose trace
+    /// is drawn from the record
+    shown: EtsState,
+    /// this run's read of the trigger lane took the record or the frozen bins (`shown` is of it)
+    read: bool,
     /// the trigger lane of the bins (lock check, `ETS?`)
     lane: u8,
     /// fed records, low 16 bits: the bins' stamps
@@ -135,6 +140,8 @@ impl Ets {
             state: EtsState::Off,
             ratio: 0,
             run: OtherLane::NoRead,
+            shown: EtsState::Off,
+            read: false,
             lane: 0,
             stamp: 0,
             unlocked: 0,
@@ -175,7 +182,7 @@ impl Hold {
         match (on, self.ets.state) {
             (false, EtsState::Off) => {}
             (false, _) => {
-                self.ets.state = EtsState::Off;
+                (self.ets.state, self.ets.shown) = (EtsState::Off, EtsState::Off);
                 self.reset();
             }
             (true, EtsState::Off) => self.ets_clear(EtsState::Fill),
@@ -183,8 +190,30 @@ impl Hold {
         }
     }
 
+    /// The state of the shown trace: a lock whose frame is drawn from the record (Single, Math, a
+    /// timebase without ETS) is `Fill`. The bins stay: the next read of them has the lock back.
     pub fn ets_state(&self) -> EtsState {
-        self.ets.state
+        self.ets.shown
+    }
+
+    /// The frame of a run is finished (every frame, whether ETS read its record or not).
+    pub fn ets_frame_finished(&mut self) {
+        if !core::mem::take(&mut self.ets.read) {
+            self.ets_from_record();
+        }
+    }
+
+    /// The trace is drawn from the record: no lock is shown.
+    fn ets_from_record(&mut self) {
+        if self.ets.shown == EtsState::Lock {
+            self.ets.shown = EtsState::Fill;
+        }
+    }
+
+    /// The trigger lane's read ends with the state it has: true = locked, drawn from the bins.
+    fn ets_read_done(&mut self) -> bool {
+        (self.ets.shown, self.ets.read) = (self.ets.state, true);
+        self.ets.state == EtsState::Lock
     }
 
     /// Clears the bins and the histogram and sets the state to `state` (the counts fed / rejected stay: `ETS?`
@@ -193,7 +222,7 @@ impl Hold {
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     #[inline(never)]
     fn ets_clear(&mut self, state: EtsState) {
-        self.ets.state = state;
+        (self.ets.state, self.ets.shown) = (state, state);
         self.ets.hist = [0; ETS_HIST];
         self.ets.unlocked = 0;
         self.ets.run = OtherLane::NoRead;
@@ -292,6 +321,7 @@ impl Hold {
         }
         self.ets.run = OtherLane::NoRead;
         if !run.eligible || ratio < ETS_MIN_RATIO || src.x.len() < 8 || self.words(lane).is_none() {
+            self.ets_from_record();
             return false;
         }
         if self.adopt(run.setup)
@@ -305,7 +335,7 @@ impl Hold {
             // frozen: the shown state stays (the other lane draws from the bins too)
             self.tags.stopped_seen = true;
             self.ets.run = OtherLane::Read;
-            return self.ets.state == EtsState::Lock;
+            return self.ets_read_done();
         }
         if core::mem::take(&mut self.tags.stopped_seen) {
             self.ets_clear(EtsState::Fill);
@@ -342,7 +372,7 @@ impl Hold {
         if self.ets.unlocked >= ETS_AGE {
             self.ets_clear(EtsState::Timeout);
         }
-        self.ets.state == EtsState::Lock
+        self.ets_read_done()
     }
 
     /// The other lane's read of the record the trigger lane's `ets_read` took (same ratio, same
@@ -422,7 +452,7 @@ impl Hold {
         let total = if self.ets.ratio == 0 { 0 } else { self.ets_bins() };
         let filled = (0..total).filter(|&b| self.ets_filled(lane, b)).count();
         EtsReport {
-            state: self.ets.state,
+            state: self.ets_state(),
             filled: filled as u16,
             total: total as u16,
             fed: self.ets.fed,
@@ -699,6 +729,44 @@ mod tests {
             1024,
             (run_of(1), EtsPhase { skip: 40, place: 40, ok: true })
         ));
+    }
+
+    /// The lock is shown only while the trace is drawn from the bins: a record ETS does not take, a
+    /// ratio below 5, a short read and a frame ETS never read (Math, XY) show `Fill`; the kept bins
+    /// give the lock back with the next read.
+    #[test]
+    fn a_lock_is_shown_only_over_a_trace_from_the_bins() {
+        let (ratio, x) = (10, ramp(45));
+        let read = |h: &mut Hold, run: EtsRun, ratio: u16, n: usize| {
+            let phase = EtsPhase { skip: 45, place: 45, ok: true };
+            let drawn = h.ets_read(0, EtsSrc { x: &x[..n], from: 0 }, ratio, 1024, (run, phase));
+            let during = h.ets_state();
+            h.ets_frame_finished();
+            assert_eq!(during, h.ets_state(), "the end of the run changes nothing after a read");
+            drawn
+        };
+        let other = EtsRun { eligible: false, ..run_of(1) };
+        for (what, run, r, n) in [
+            ("not eligible", other, ratio, 45),
+            ("ratio 4", run_of(1), 4, 45),
+            ("short read", run_of(1), ratio, 7),
+        ] {
+            let mut h = on();
+            for k in 0..ratio {
+                feed(&mut h, &x, ratio, 40 + k);
+                h.ets_frame_finished();
+            }
+            assert_eq!(h.ets_state(), EtsState::Lock);
+            assert!(!read(&mut h, run, r, n), "{what}: real-time trace");
+            assert_eq!(h.ets_state(), EtsState::Fill, "{what}");
+            assert_eq!(h.ets_report().state, EtsState::Fill, "{what}: console");
+            assert!(read(&mut h, run_of(1), ratio, 45), "{what}: the bins are kept");
+            assert_eq!(h.ets_state(), EtsState::Lock, "{what}: read again");
+            // a run without an ETS read: the lock stays until its frame is finished
+            assert_eq!(h.ets_state(), EtsState::Lock);
+            h.ets_frame_finished();
+            assert_eq!(h.ets_state(), EtsState::Fill, "no ETS read in the frame");
+        }
     }
 
     /// `ETS?` facts: state, filled / total bins, fed and rejected counts, the 20-entry residue histogram

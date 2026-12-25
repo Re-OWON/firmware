@@ -191,7 +191,8 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
   nearest filled neighbours, an outer empty bin on the line of the two nearest filled bins; the trace refines as the
   bins fill (host: lock within 40 records, first locked 50 MHz trace <= 12.5 codes = below Sample's 16.68, settled
   1.9). The histogram entry is the record's bin class. Cleared on a setup change, RUN after STOP and after 256
-  records without lock. HOR cell: `ETS` grey filling, white locked, orange `ETS?` timeout. Console `ETS?`
+  records without lock. HOR cell: `ETS` grey filling, white while the trace is
+  drawn from the bins (a real-time trace of Single, Math or a slower timebase is grey again), orange `ETS?` timeout. Console `ETS?`
   (debug-cmds): state, bins, fed / rejected, histogram.
 - Limits: edge >= 1 sample period (a faster edge never locks), the signal asynchronous to the sample clock (a
   commensurate phase times out), measure and decode stay real-time (byte-equal to Sample). Single, Math / FFT / XY,
