@@ -96,7 +96,7 @@ def wrong_trees(tree):
         ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
         ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
     ]
-    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree)
+    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree)
     return results
 
 
@@ -134,6 +134,13 @@ def edge_trees(tree):
               {'mcu/Cargo.toml': read('mcu/Cargo.toml') + '\n[workspace.dependencies]\nfw = { path = "fw" }\n',
                'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml') + unix + 'fw = { workspace = true }\n'})]
     return [(f'edges: {what}', wrong_tree(tree, 'edges', edits) == 1) for what, edits in wrong]
+
+
+def structure_trees(tree):
+    """structure: a product of two signals in a subfolder of fpga/hds307s (its README row is there: that is the only fault)."""
+    readme = open(os.path.join(tree, 'fpga/README.md')).read().replace('|---|---|---|---|\n', '|---|---|---|---|\n| `x.py` | x | - | - |\n', 1)
+    edits = {'fpga/hds307s/sub/x.py': 'from amaranth import *\nz = a * b\n', 'fpga/README.md': readme}
+    return [('structure: a * b in fpga/hds307s/sub/x.py', wrong_tree(tree, 'structure', edits) == 1)]
 
 
 def selftest(cg):
