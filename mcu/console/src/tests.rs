@@ -3,8 +3,10 @@ extern crate std;
 use super::*;
 use fpgamap::take::DeferMode;
 use fpgamap::take::{FftSize, FftSource, FftTake};
-use scope_core::fft::{Mode, Source, Unit, Window};
+use scope_core::channel::ChannelId;
+use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 use scope_core::selfcal::Cell;
+use scope_core::shadow_args::ShadowLoop;
 use std::vec::Vec;
 
 fn cause(word: u32) -> std::string::String {

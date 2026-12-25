@@ -10,6 +10,10 @@
 
 use super::*;
 use fpgamap::image::Target;
+#[cfg(feature = "debug-cmds")]
+use scope_core::channel::ChannelId;
+#[cfg(feature = "debug-cmds")]
+use scope_core::shadow_args::ShadowLoop;
 
 /// How a row takes a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -13,7 +13,11 @@ use fpgamap::take::DeferMode;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::take::{FftSize, FftSource, FftTake};
 #[cfg(feature = "debug-cmds")]
-use scope_core::fft::{Mode, Source, Unit, Window};
+use scope_core::channel::ChannelId;
+#[cfg(feature = "debug-cmds")]
+use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
+#[cfg(feature = "debug-cmds")]
+use scope_core::shadow_args::ShadowLoop;
 
 /// A line and the check of its action.
 type Taken = (&'static [u8], fn(&Action<'_>) -> bool);

@@ -3,7 +3,9 @@
 
 use super::*;
 #[cfg(feature = "debug-cmds")]
-use scope_core::fft::{Mode, Source, Unit, Window};
+use scope_core::channel::ChannelId;
+#[cfg(feature = "debug-cmds")]
+use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::take::{FftSize, FftSource, FftTake};
 

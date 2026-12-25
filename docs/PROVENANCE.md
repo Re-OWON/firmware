@@ -42,7 +42,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | power key on PA0, power hold on PA1 | `drivers/src/gpio.rs`, header |
 | power-off order: battery monitor, save the settings, release the power hold | `app/src/low_battery.rs` |
 | battery level of the measurement warning, 3.5 V | `ui/src/main_screen.rs`, `BAR_MV[0]` |
-| key matrix pins, scan phases and bits; 21 scan words (idle, 18 keys, 2 chords); idle word 3ff | `fw/src/keypad.rs`, header; `app/src/keyscan.rs`, `KEY_TABLE`; `console/src/lib.rs`, `KEY?` |
+| key matrix pins, scan phases and bits; 21 scan words (idle, 18 keys, 2 chords); idle word 3ff | `fw/src/keypad.rs`, header; `app/src/keyscan.rs`, `KEY_TABLE`; `console/README.md`, `KEY?` |
 | flash chips: their id codes, SPI pins, speeds and pin states | `drivers/src/spi_flash.rs` and `fw/src/spi1_flash.rs`, headers and `CTL1_PB12_15_SPI` |
 | USB: clock divider, polarity of the D+ pull-up on PB1, packet memory layout | `fw/src/usb.rs`, header and `USBD` |
 | FPGA balls, IO standards and clock input. Statements that were not measured are marked HYPOTHESIS there | `docs/09-fpga-pinout.md`, `fpga/hds307s/pins.py` |
