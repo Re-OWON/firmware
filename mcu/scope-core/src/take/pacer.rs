@@ -33,8 +33,8 @@ impl DeferMode {
 /// FFT pacing of the shadow loop (the FFT rate follows the display refresh rate): every loop run of
 /// an FFT config carries the FFT take, so each shown frame has its own spectrum and the FFT rate =
 /// the run rate; the FFT's cost lowers both together. A run skips the take only for another read
-/// that cannot share it (the decode read: app::shadow_loop::may_keep). The pacer keeps the age of
-/// the last result for the compute burst of `DeferMode::Overdue` (`overdue`).
+/// that cannot share it (the decode read: fpgamap::shadow::RunReads::may_keep). The pacer keeps the
+/// age of the last result for the compute burst of `DeferMode::Overdue` (`overdue`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FftPacer {
     /// Run time since the last finished FFT run (saturating).

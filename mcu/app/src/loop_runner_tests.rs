@@ -57,7 +57,7 @@ fn running(ms: u32) -> LoopInputs {
 /// tick + a started run at `ms` (as the fw does on LoopAction::Start).
 fn tick_start(l: &mut LoopRunner, i: LoopInputs, carries_fft: bool) -> LoopAction {
     let a = l.tick(i);
-    if let LoopAction::Start { .. } = a {
+    if let LoopAction::Start = a {
         l.started(i.ms, Ok(carries_fft));
     }
     a
@@ -75,7 +75,7 @@ fn off_loop_does_nothing() {
 fn first_pass_starts_a_run() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
     // no run yet: nothing to count, start at once
-    assert_eq!(l.tick(running(5)), LoopAction::Start { may_keep: false });
+    assert_eq!(l.tick(running(5)), LoopAction::Start);
     l.started(5, Ok(false));
     assert_eq!((l.run, l.fail_ms), (Some((5, false)), None));
 }
@@ -85,10 +85,7 @@ fn ok_failed_waiting_runs_are_counted() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
     tick_start(&mut l, running(0), true);
     // ok run carrying the FFT take
-    assert!(matches!(
-        tick_start(&mut l, ended(40, RunEnd::Spans), false),
-        LoopAction::Start { .. }
-    ));
+    assert!(matches!(tick_start(&mut l, ended(40, RunEnd::Spans), false), LoopAction::Start));
     assert_eq!((l.counts.ok, l.counts.fft, l.counts.failed, l.counts.waiting), (1, 1, 0, 0));
     // failed run
     tick_start(&mut l, ended(80, RunEnd::Failed("trig")), false);
@@ -108,7 +105,7 @@ fn active_run_or_no_step_is_not_counted() {
     tick_start(&mut l, running(0), false);
     // run still active: no count, and a new start is asked for (the shadow's start decides about the run in flight,
     // as before: the fw passes Start on every retry pass)
-    assert!(matches!(l.tick(running(10)), LoopAction::Start { .. }));
+    assert!(matches!(l.tick(running(10)), LoopAction::Start));
     assert_eq!((l.counts.ok, l.run), (0, Some((0, false))));
     // deferred compute / no step this pass: not counted even if not active
     let mut i = ended(20, RunEnd::Spans);
@@ -130,14 +127,14 @@ fn console_run_is_not_counted() {
 #[test]
 fn failed_start_waits_retry_ms() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 1000);
-    assert!(matches!(l.tick(running(1000)), LoopAction::Start { .. }));
+    assert!(matches!(l.tick(running(1000)), LoopAction::Start));
     l.started(1000, Err("no acq"));
     assert_eq!(
         (l.counts.failed, l.counts.last_fail, l.fail_ms, l.run),
         (1, Some("no acq"), Some(1000), None)
     );
     assert_eq!(l.tick(running(1000 + LOOP_RETRY_MS - 1)), LoopAction::Nothing);
-    assert!(matches!(l.tick(running(1000 + LOOP_RETRY_MS)), LoopAction::Start { .. }));
+    assert!(matches!(l.tick(running(1000 + LOOP_RETRY_MS)), LoopAction::Start));
     l.started(1000 + LOOP_RETRY_MS, Ok(false));
     assert_eq!((l.counts.failed, l.fail_ms, l.run), (1, None, Some((1000 + LOOP_RETRY_MS, false))));
 }
@@ -147,7 +144,7 @@ fn retry_wraps_with_ms() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
     l.started(u32::MAX - 10, Err("x"));
     assert_eq!(l.tick(running(u32::MAX)), LoopAction::Nothing);
-    assert!(matches!(l.tick(running(LOOP_RETRY_MS - 11)), LoopAction::Start { .. }));
+    assert!(matches!(l.tick(running(LOOP_RETRY_MS - 11)), LoopAction::Start));
 }
 
 #[test]
@@ -164,7 +161,7 @@ fn hold_blocks_start_and_its_end_clears_retry_and_gap() {
     // hold ends: no retry delay, and the stay is no gap
     l.hold_ended();
     assert_eq!(l.fail_ms, None);
-    assert!(matches!(tick_start(&mut l, running(5000), false), LoopAction::Start { .. }));
+    assert!(matches!(tick_start(&mut l, running(5000), false), LoopAction::Start));
     tick_start(&mut l, ended(5040, RunEnd::Spans), false);
     assert_eq!((l.counts.ok, l.counts.gaps.max_ms, l.counts.gaps.long), (3, 50, 0));
 }
@@ -198,23 +195,23 @@ fn pacer_counts_fft_runs_and_every_run_carries_the_take() {
     let mut l = LoopRunner::new(ShadowLoop::On(Some(FFT)), 0);
     begin(&mut l, (false, true), DeferMode::Off, false, false, 0, 0);
     // fresh pacer wants the FFT: no keep
-    assert_eq!(l.tick(running(0)), LoopAction::Start { may_keep: false });
+    assert_eq!(l.tick(running(0)), LoopAction::Start);
     l.started(0, Ok(true));
     // fast ok FFT run (10 ms)
     let mut i = ended(10, RunEnd::Spans);
     i.fft_take_on = true;
-    assert_eq!(tick_start(&mut l, i, true), LoopAction::Start { may_keep: false });
+    assert_eq!(tick_start(&mut l, i, true), LoopAction::Start);
     assert_eq!(l.counts.fft, 1);
     // slow FFT run (200 ms, 16K or a slow timebase): the next run carries the take all the same (
     // the 50 ms trace-period debt let this run keep the last result)
     let mut i = ended(210, RunEnd::Spans);
     i.fft_take_on = true;
-    assert_eq!(tick_start(&mut l, i, false), LoopAction::Start { may_keep: false });
+    assert_eq!(tick_start(&mut l, i, false), LoopAction::Start);
     assert_eq!(l.counts.fft, 2);
     // that run kept the result (it had the decode read): counted as a run, not as an FFT
     let mut i = ended(260, RunEnd::Spans);
     i.fft_take_on = true;
-    assert_eq!(tick_start(&mut l, i, false), LoopAction::Start { may_keep: false });
+    assert_eq!(tick_start(&mut l, i, false), LoopAction::Start);
     assert_eq!((l.counts.ok, l.counts.fft), (3, 2));
 }
 
@@ -230,8 +227,7 @@ fn every_run_of_an_fft_view_carries_the_take() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
     // fw state: the run in flight (passes done, carries the take), compute steps left of the loaded deferred FFT
     let (mut run, mut left): (Option<(u32, bool)>, u32) = (None, 0);
-    let (mut was_on, mut starts, mut carriers, mut defer_passes, mut idle) =
-        (false, 0u32, 0u32, 0u32, 0u32);
+    let (mut was_on, mut starts, mut defer_passes, mut idle) = (false, 0u32, 0u32, 0u32);
     for pass in 0..2_000u32 {
         let ms = pass * 2;
         // fpgamap Shadow::fft_pop_waits: the run stands at its first FFT pop, the compute of the run before pending
@@ -275,19 +271,17 @@ fn every_run_of_an_fft_view_carries_the_take() {
             console_kept: false,
         };
         match l.tick(i) {
-            LoopAction::Start { may_keep } if run.is_none() => {
+            LoopAction::Start if run.is_none() => {
                 // Shadow::start: over a pending deferred FFT the run defers its own take too (fft_pace, FftWait)
-                l.started(ms, Ok(!may_keep));
-                run = Some((0, !may_keep));
+                l.started(ms, Ok(true));
+                run = Some((0, true));
                 starts += 1;
-                carriers += u32::from(!may_keep);
             }
             // a run is active: the fw's read-out claim refuses the start
-            LoopAction::Start { .. } => {}
+            LoopAction::Start => {}
             LoopAction::Nothing => idle += 1,
         }
     }
-    assert_eq!(starts, carriers, "every run carries the FFT take");
     assert_eq!(l.counts.fft, l.counts.ok);
     // each cycle = the run's passes + the compute passes at its FFT pop (none in the first run: nothing pending);
     // the next start is in the pass the run ended
@@ -303,11 +297,8 @@ fn every_run_of_an_fft_view_carries_the_take() {
 fn compute_pending_does_not_hold_the_start() {
     let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
     let pending = running(0);
-    assert_eq!(l.tick(pending), LoopAction::Start { may_keep: false });
-    assert_eq!(
-        l.tick(LoopInputs { fft_take_on: true, ..pending }),
-        LoopAction::Start { may_keep: false }
-    );
+    assert_eq!(l.tick(pending), LoopAction::Start);
+    assert_eq!(l.tick(LoopInputs { fft_take_on: true, ..pending }), LoopAction::Start);
     for mode in [DeferMode::Wanted, DeferMode::Overdue] {
         assert!(begin(&mut l, (true, true), mode, true, false, 0, 4_500));
     }
@@ -477,14 +468,6 @@ fn compute_in_ready_waits_shortens_the_cycle() {
             "T={period}: 3 READY waits {waits} us, 4 READY waits {waits4} us"
         );
     }
-}
-
-/// A run with the decode read may keep the last FFT result (it could not carry both reads).
-#[test]
-fn decode_read_may_keep_the_fft_result() {
-    use crate::shadow_loop::may_keep;
-    assert!(!may_keep(false, false));
-    assert!(may_keep(false, true) && may_keep(true, false) && may_keep(true, true));
 }
 
 #[test]
@@ -902,17 +885,15 @@ mod console_shadow {
             held: false,
             console_kept,
         };
-        if let LoopAction::Start { may_keep } = l.tick(inputs) {
-            if ro.refusing(Holder::ShadowLoop).is_none() {
-                let r = sh.start(
-                    &mut *m,
-                    RunRecord { setup: Some(s), held: true, view: rec },
-                    RunReads { may_keep, ..Default::default() },
-                    ms,
-                    Holder::ShadowLoop,
-                );
-                l.started(ms, r);
-            }
+        if l.tick(inputs) == LoopAction::Start && ro.refusing(Holder::ShadowLoop).is_none() {
+            let r = sh.start(
+                &mut *m,
+                RunRecord { setup: Some(s), held: true, view: rec },
+                RunReads::default(),
+                ms,
+                Holder::ShadowLoop,
+            );
+            l.started(ms, r);
         }
     }
 
@@ -982,7 +963,7 @@ fn console_result_pauses_the_loop_until_not_kept() {
     assert_eq!(l.tick(LoopInputs { ms: 500, ..kept }), LoopAction::Nothing);
     assert_eq!((l.counts.ok, l.counts.failed, l.console), (0, 0, true));
     // not kept (RUN / new record / setup): the loop starts in that pass
-    assert!(matches!(l.tick(ended(600, RunEnd::Spans)), LoopAction::Start { .. }));
+    assert!(matches!(l.tick(ended(600, RunEnd::Spans)), LoopAction::Start));
     assert!(!l.console);
     l.console_started();
     assert!(!LoopRunner::new(ShadowLoop::On(None), 700).console);
