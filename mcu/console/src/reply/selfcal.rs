@@ -667,7 +667,8 @@ mod tests {
             (alone(false, false, None, true), "8f"),
         ] {
             p.trace = Some((t, 9));
-            let want = ["%PHASE ", flags, " 11 scan clean match ab 1234 7 1 2 0 9 0 0 0\r\n"].concat();
+            let want =
+                ["%PHASE ", flags, " 11 scan clean match ab 1234 7 1 2 0 9 0 0 0\r\n"].concat();
             assert_eq!(text(phase(Some(&p))), want);
         }
         let w = Phase {
