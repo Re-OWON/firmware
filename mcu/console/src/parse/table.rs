@@ -98,11 +98,16 @@ macro_rules! grammar {
             $(#[cfg(feature = "debug-cmds")] $debug,)*
         }
 
-        /// The name of each row, in the order of `ROWS`.
-        static ROW_NAMES: [RowName; ROWS.len()] = [
-            $(RowName::$rescue,)*
-            $(#[cfg(feature = "debug-cmds")] RowName::$debug,)*
-        ];
+        /// The index of each named row in `ROWS`: the names are in the order of `ROWS`, so no
+        /// table of them is kept.
+        mod row_at {
+            use super::RowName;
+            $(pub(super) const $rescue: usize = RowName::$rescue as usize;)*
+            $(
+                #[cfg(feature = "debug-cmds")]
+                pub(super) const $debug: usize = RowName::$debug as usize;
+            )*
+        }
 
         /// Puts the action of row `row` in `out`: `arg` = the line after the key, `n` = the number
         /// of a NUMBER row (in the row's range). None = the row's error reply.
@@ -113,14 +118,15 @@ macro_rules! grammar {
             expect(unused_variables, reason = "the rescue set has no NUMBER row")
         )]
         pub(super) fn action<'a>(
-            row: RowName,
+            row: usize,
             $arg: &'a [u8],
             $n: u32,
             out: &mut Action<'a>,
         ) -> Option<()> {
             *out = match row {
-                $(RowName::$rescue => $rescue_action,)*
-                $(#[cfg(feature = "debug-cmds")] RowName::$debug => $debug_action,)*
+                $(row_at::$rescue => $rescue_action,)*
+                $(#[cfg(feature = "debug-cmds")] row_at::$debug => $debug_action,)*
+                _ => return None,
             };
             Some(())
         }
@@ -399,12 +405,12 @@ static GRAMMAR: [u8; packed_len(ROWS)] = pack(ROWS);
 /// Reads the rows of `GRAMMAR` back, each with its name: the inverse of `pack`.
 pub(super) struct Rows {
     left: &'static [u8],
-    names: core::slice::Iter<'static, RowName>,
+    at: usize,
 }
 
 /// The rows of this build in their order.
 pub(super) fn rows() -> Rows {
-    Rows { left: &GRAMMAR, names: ROW_NAMES.iter() }
+    Rows { left: &GRAMMAR, at: 0 }
 }
 
 impl Rows {
@@ -417,9 +423,13 @@ impl Rows {
 }
 
 impl Iterator for Rows {
-    type Item = (RowName, Row);
-    fn next(&mut self) -> Option<(RowName, Row)> {
-        let name = *self.names.next()?;
+    type Item = (usize, Row);
+    fn next(&mut self) -> Option<(usize, Row)> {
+        if self.at == ROWS.len() {
+            return None;
+        }
+        let name = self.at;
+        self.at += 1;
         let head = self.take(1)[0];
         let kind = match head >> KIND_SHIFT {
             0 => Kind::Exact,
@@ -452,7 +462,7 @@ pub(crate) fn grammar_rows() -> impl Iterator<Item = (&'static [u8], bool, &'sta
 #[test]
 fn the_packed_grammar_reads_back_every_row() {
     assert!(rows().map(|(_, row)| row).eq(ROWS.iter().copied()));
-    assert_eq!(rows().map(|(name, _)| name as usize).last(), Some(ROWS.len() - 1));
+    assert_eq!(rows().map(|(name, _)| name).last(), Some(ROWS.len() - 1));
 }
 
 /// The command forms of the table in mcu/console/README.md (the code spans of its first column).

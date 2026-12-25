@@ -53,14 +53,21 @@ fn gen_scale(field: Field) -> (&'static str, i32) {
 /// Saturation of a generator count from a parameter (GenSettings clamps further).
 const GEN_CAP: u64 = 9_000_000_000_000_000_000;
 
+/// The next number with a unit from `units`, as the ratio of `Dec::ratio` (one copy of the `?`
+/// and the call).
+#[inline(never)]
+fn scaled_ratio(call: &mut Call, units: &[&str], scale: Scale, cap: u64) -> Result<i64, Error> {
+    Ok(call.params.scaled(units)?.ratio(scale, cap))
+}
+
 /// A generator value (unit and scale: `gen_scale`).
 #[inline(never)]
 pub(super) fn gen_set(field: Field, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let (unit, exp) = gen_scale(field);
-    let v = call.params.scaled(&[unit])?;
+    let v = scaled_ratio(call, &[unit], Scale::pow10(-exp), GEN_CAP)?;
     call.params.done()?;
     i.edit_gen(|g| {
-        g.set(field, v.ratio(Scale::pow10(-exp), GEN_CAP));
+        g.set(field, v);
     })
 }
 
@@ -228,12 +235,12 @@ macro_rules! mod_node {
 
 /// Whole Hz (sweep stop, FM deviation).
 fn hz_param(call: &mut Call) -> Result<i64, Error> {
-    Ok(call.params.scaled(&["HZ"])?.ratio(Scale::ONE, GEN_CAP))
+    scaled_ratio(call, &["HZ"], Scale::ONE, GEN_CAP)
 }
 
 /// A modulating frequency in Hz -> 0.1 Hz steps.
 fn rate_param(call: &mut Call) -> Result<i64, Error> {
-    Ok(call.params.scaled(&["HZ"])?.ratio(Scale::pow10(1), GEN_CAP))
+    scaled_ratio(call, &["HZ"], Scale::pow10(1), GEN_CAP)
 }
 
 /// Seconds, or MANual / 0 = manual (`*TRG`) burst start.
@@ -244,7 +251,7 @@ fn burst_period_set(g: &mut GenSettings, call: &mut Call) -> Result<(), Error> {
         g.set_mod_manual(true);
         return Ok(());
     }
-    let us = call.params.scaled(&["S"])?.ratio(Scale::pow10(6), GEN_CAP);
+    let us = scaled_ratio(call, &["S"], Scale::pow10(6), GEN_CAP)?;
     if us <= 0 {
         g.set_mod_manual(true);
     } else {
@@ -291,7 +298,7 @@ static GEN_SWEEP: [Node<Instrument>; 3] = [
     mod_node!(
         "TIME",
         |g, call| {
-            let ms = call.params.scaled(&["S"])?.ratio(Scale::pow10(3), GEN_CAP);
+            let ms = scaled_ratio(call, &["S"], Scale::pow10(3), GEN_CAP)?;
             g.set_mod(ModField::Time, ms);
             Ok(())
         },

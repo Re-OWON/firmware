@@ -25,14 +25,28 @@ pub(crate) fn div_take() -> u32 {
 }
 
 /// `n / d` rounded half away from zero, any sign of `d` (`d` != 0).
-/// Inlined: the callers (self-cal, the generator maths) are cold and an out-of-line copy would be placed by the
-/// default section rule, not with them.
+/// Inlined, for the callers that run in a pass or whose change would shift hot code (the front
+/// end, the half-gain run, the half measure, the self-cal step, the SCPI tree, the arrow-key
+/// step). The generator's callers run only on an event: they call `cold::div_round`, one
+/// out-of-line copy in the slow flash.
 #[inline(always)]
 pub fn div_round(n: i64, d: i64) -> i64 {
     #[cfg(test)]
     div_hit(1);
     let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
     if n >= 0 { (n + d / 2) / d } else { -((-n + d / 2) / d) }
+}
+
+/// Out-of-line copies for code that runs only on an event (the module name places them in the
+/// slow flash).
+pub mod cold {
+    /// `super::div_round` as one function. Only for callers in the slow flash that run in no
+    /// pass (the generator's gain maths in `gen`); a caller that also runs in a pass uses the
+    /// inline `super::div_round`.
+    #[inline(never)]
+    pub fn div_round(n: i64, d: i64) -> i64 {
+        super::div_round(n, d)
+    }
 }
 
 /// `n / d` rounded half up (`d` != 0).
@@ -188,6 +202,11 @@ mod tests {
         assert_eq!(div_round(-5, -2), 3);
         assert_eq!(div_round(0, 5), 0);
         assert_eq!(div_round(-1, 3), 0);
+        assert_eq!(cold::div_round(-7, 2), -4);
+        assert_eq!(cold::div_round(7, -2), -4);
+        assert_eq!(cold::div_round(5, 2), 3);
+        assert_eq!(cold::div_round(-5, -2), 3);
+        assert_eq!(cold::div_round(-1, 3), 0);
     }
 
     /// Equal to the form `(2|n| + |d|) / (2|d|) * sign` (the selfcal copy it replaces) over a sweep.
@@ -197,6 +216,7 @@ mod tests {
             for d in (-12i64..=12).filter(|&d| d != 0) {
                 let old = (2 * n.abs() + d.abs()) / (2 * d.abs()) * n.signum() * d.signum();
                 assert_eq!(div_round(n, d), old, "n {n} d {d}");
+                assert_eq!(cold::div_round(n, d), old, "n {n} d {d}");
             }
         }
     }
