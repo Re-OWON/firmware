@@ -430,3 +430,53 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
     assert_eq!(tick(&s, &user, slow, t + 1399), (None, [None, Some(5000)]));
     assert_eq!(tick(&s, &user, slow, t + 1400), (Some(5000), [Some(5000); 2]));
 }
+
+/// Two channel updates whose tones give Gain / Phase / Delay (as in `pair_value_from_two_updates`).
+fn tone_pair() -> [Option<Update>; 2] {
+    let rate = Setup::default().acq().derive().rate_milli_sps();
+    let step = core::num::NonZeroU32::new(scope_core::bode::step_of(1_000_000_000, rate)).unwrap();
+    let upd = |re, im| {
+        let tone = Some(scope_core::tone::Bin { re, im, step });
+        Update::of(Some(SignalLevels { tone, ..levels(10) }), None, Some(2), StatsRaw::default())
+    };
+    [upd(16384, 0), upd(0, 8192)]
+}
+
+#[test]
+fn a_probe_change_restarts_the_gain_statistics() {
+    let (s, ml) = (setup(true, true), tone_pair());
+    let gain = mask(&[Kind::Gain]);
+    let mut st = settings(gain, 0, 0);
+    let mut sh = shown();
+    sh.readout(&st, &ml, None, &s, 0, true);
+    sh.readout(&st, &ml, None, &s, 500, true);
+    let k = Kind::Gain.index();
+    let (before, count) = (sh.stats.kind(k).cur(), sh.stats.kind(k).count);
+    assert_eq!(count, 2);
+    st.set(Setting::Ch2Probe, 1 - st.get(Setting::Ch2Probe));
+    sh.readout(&st, &ml, None, &s, 1000, true);
+    let after = sh.stats.kind(k);
+    assert_ne!(after.cur(), before, "the probe factor is in the Gain value");
+    assert_eq!(after.count, 1, "the old factor's values are gone");
+    assert_eq!(
+        (after.min(), after.max()),
+        (after.cur(), after.cur()),
+        "min and max hold the new factor only"
+    );
+}
+
+#[test]
+fn a_probe_change_restarts_the_math_source_statistics() {
+    let (s, t) = (setup(true, true), math_take(10));
+    let mut st = settings(MAX, 2, 1);
+    let mut sh = shown();
+    sh.readout(&st, &[None, None], Some(&t), &s, 0, true);
+    sh.readout(&st, &[None, None], Some(&t), &s, 500, true);
+    let k = Kind::Max.index();
+    assert_eq!(sh.stats.kind(k).count, 2);
+    st.set(Setting::Ch1Probe, 1 - st.get(Setting::Ch1Probe));
+    sh.readout(&st, &[None, None], Some(&t), &s, 1000, true);
+    let after = sh.stats.kind(k);
+    assert_eq!(after.count, 1, "the old factor's values are gone");
+    assert_eq!((after.min(), after.max()), (after.cur(), after.cur()));
+}

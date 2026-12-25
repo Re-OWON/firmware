@@ -194,10 +194,10 @@ impl ReadoutShown {
     ) {
         let src = s.measure_source();
         // the values of another Math choice are no statistics of this one
-        self.stats.track(setup, src, if src == Source::Math { s.math_packed() } else { 0 });
+        let probe = [0, 1].map(|c| s.probe(c));
+        self.stats.track(setup, src, if src == Source::Math { s.math_packed() } else { 0 }, probe);
         let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
-        let probe = [0, 1].map(|c| s.probe(c));
         // Gain / Phase / Delay: CH2 against CH1 whatever the Source
         let value = |kind: Kind| match kind.is_pair() {
             true => measure::pair_value(meas_last, setup, probe, kind),

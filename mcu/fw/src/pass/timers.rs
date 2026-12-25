@@ -20,11 +20,14 @@ pub(crate) fn key_acts(
 ) -> bool {
     // a key press aborts a running sleep-current test (row 0xB9 = 0); the key is consumed
     #[cfg(feature = "debug-cmds")]
-    if ui.sleeptest.active() {
+    let aborts_test = ui.sleeptest.active();
+    #[cfg(not(feature = "debug-cmds"))]
+    let aborts_test = false;
+    #[cfg(feature = "debug-cmds")]
+    if aborts_test {
         sleeptest_pass(ui, ms, fpga, true);
-        return false;
     }
-    let done = ui.timers.key(ms, repeat);
+    let done = ui.timers.key_during_test(ms, repeat, aborts_test);
     if done.relit {
         display::set_backlight(&mut *fpga, Lamp::Lit.duty(settings));
     }
