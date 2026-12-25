@@ -383,6 +383,10 @@ fn a_window_set_of_an_earlier_message_is_never_answered_with_the_old_rows() {
     });
     assert!(waited, "the old window answered: {:?}", sent.concat().get(..40));
     b.no_error();
+    // the job never takes the window: the deadline ends the wait with -230, as it did before
+    let mut b = window_bench(b2, &a);
+    let sent = parts(&mut b, ":DEC:DATA? 0", |_, _| false);
+    assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", STALE));
     let mut b = window_bench(b2, &a);
     let sent = parts(&mut b, ":DEC:COUN?", |_, _| unreachable!("COUNt? does not wait"));
     assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", STALE));

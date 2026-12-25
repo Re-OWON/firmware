@@ -267,6 +267,9 @@ pub struct Facts<'a> {
     /// The generation of the shown record (`RecordView::gen`): the held decode job's list is of it
     /// or old (`DecodeJob::lists_of`).
     pub record_gen: u32,
+    /// `RecordView::stopped` of the shown record (RUN/STOP stopped it; `stopped` is the held
+    /// check): the display window of a roll record depends on it (`DecodeJob::lists_of`).
+    pub record_stopped: bool,
     /// The held decode job (fw AcqState::decode), read by `:DECode:DATA?` / `:DECode:COUNt?`.
     pub decode: &'a scope_core::decode::job::DecodeJob,
 }
@@ -330,6 +333,7 @@ impl Facts<'static> {
             depth_override: None,
             seg: SegFacts { count: 0, index: 0, time_clocks: 0 },
             record_gen: 0,
+            record_stopped: false,
             decode: &NO_DECODE,
         }
     }
@@ -495,6 +499,18 @@ impl<'v> Remote<'v> {
             return SCREEN_POINTS;
         }
         self.popped.unwrap_or_else(|| self.facts().screen_len)
+    }
+
+    /// The shown record as the fw's `Acquire::record` gives it, as far as the display window
+    /// reads it (`DecodeJob::lists_of`).
+    pub(super) fn shown_record(&self) -> scope_core::record_view::RecordView {
+        let f = self.facts();
+        scope_core::record_view::RecordView {
+            stopped: f.record_stopped,
+            gen: f.record_gen,
+            gain: [1024; 2],
+            split: f.record_split,
+        }
     }
 
     /// The user's Setup: this message's staged one, else the App's.

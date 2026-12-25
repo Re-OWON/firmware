@@ -74,6 +74,7 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
             instrument::SegFacts { count, index, time_clocks }
         },
         record_gen: engine.record().gen,
+        record_stopped: engine.record().stopped,
         decode: &*acq.decode,
     }
 }

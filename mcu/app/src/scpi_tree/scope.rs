@@ -9,6 +9,7 @@ use crate::controls::put_h_pos;
 use core::fmt::{self, Write};
 use scope_core::acq::{Sweep, TIMEBASES, tb_ns};
 use scope_core::channel::ChannelId;
+use scope_core::decode::job::window_part_of;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::measure::{self, Kind, Value};
 use scope_core::setup::Setup;
@@ -602,17 +603,27 @@ fn decode_held(i: &Remote) -> Result<(), Error> {
     Ok(())
 }
 
-/// A set of this message makes the held list old: other decode options, or another segment.
+/// A set of this message makes the held list old: other decode options, another segment, or (list
+/// off: the key holds the display window and the rate) a window of the staged setup that is not
+/// the shown one.
 fn list_outdated(i: &Remote) -> bool {
     let segment = i.pending.last(Op::Segment(0));
     i.decode_opts() != i.app().settings.decode()
         || segment.is_some_and(|s| s != Op::Segment(i.facts().seg.index))
+        || (!i.app().settings.decode_list()
+            && i.pending_user().zip(i.app().acq_setup().as_ref()).is_some_and(|(staged, shown)| {
+                let rec = i.shown_record();
+                window_part_of(staged, &rec) != window_part_of(shown, &rec)
+            }))
 }
 
-/// The held list is of the options and the record of now: a set of an earlier message is applied
-/// before the job took it, and the job's list is of the options before it until then.
+/// The held list is of the options, the record and (list off) the window of now: a set of an
+/// earlier message is applied before the job took it, and the job's list is of the options and the
+/// window before it until then.
 fn list_of_now(i: &Remote) -> bool {
-    i.facts().decode.lists_of(i.facts().record_gen, i.app().settings.decode())
+    let rec = i.shown_record();
+    let now = i.app().acq_setup().as_ref().map(|s| (s, &rec));
+    i.facts().decode.lists_of(rec.gen, i.app().settings.decode(), now)
 }
 
 /// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..:

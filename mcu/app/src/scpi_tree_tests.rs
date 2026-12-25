@@ -2203,6 +2203,9 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     let mut b = Bench::new();
     b.app.settings.set_decode(on);
     b.facts.stopped = true;
+    // list off: the key holds the window and rate of its setup; this record's (9600 baud, 8 samples
+    // a bit) is not one a setup gives: no shown setup = no window to compare (see paged.rs)
+    b.app.acq_setup = None;
 
     // list off: the window's decode is page 0 (the console DECODE? list: 'A' 'B'), later pages are empty
     let rec = uart_record(b"AB", 8000, DEC_RATE);
@@ -2239,6 +2242,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
         "no setter, no `#` block: DATA takes no set form"
     );
 
+    b.app.acq_setup = Some(Setup::default());
     // list on: 70 frames = pages of 64 and 6 entries; another page is -230 + the table moves, then the page answers
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
     let rec = uart_record(&bytes, 32768, DEC_RATE);

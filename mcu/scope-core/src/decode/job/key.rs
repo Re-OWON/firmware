@@ -89,6 +89,12 @@ impl Key {
         self.rate_quarter_sps / 4
     }
 
+    /// The window and the exact rate of the key (`job::window_part_of`): the part of a window
+    /// key that a time base, position or depth set changes.
+    pub fn window_part(&self) -> (Reads, u64) {
+        (self.reads, self.rate_milli_sps())
+    }
+
     /// The event list's key of this held key: the whole record of `depth` samples, the window left
     /// out (a window move keeps the key). A live key stays as it is (the list is for a stopped
     /// record).
