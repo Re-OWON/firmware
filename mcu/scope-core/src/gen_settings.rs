@@ -17,7 +17,7 @@ pub use crate::gen_mod::{
     BURST_US_MAX, DEPTH_MAX, F2_HZ_MAX, GenMod, ModField, ModMode, NOISE_MAX, RATE_DHZ_MAX,
     RATE_DHZ_MIN, SWEEP_MS_MAX, SWEEP_MS_MIN,
 };
-use crate::num::div_round_u;
+use crate::num::{div_round_u, div_u128};
 
 mod cold;
 pub use cold::{load_gate, type_name};
@@ -402,11 +402,47 @@ impl GenSettings {
         }
     }
 
-    /// The edges are at most half a period (`Sampler::new` cuts them there); a shorter period takes them along.
+    /// The room the two edges share (ns): the 50 % points are `width` apart, so Rise + Fall is at
+    /// most twice the shorter of the high and the low part of the period (what `Sampler::new` needs
+    /// not to move the falling edge).
+    fn edge_room_ns(&self) -> u64 {
+        let width = u64::from(self.duty) * self.period_ns / 1000;
+        2 * width.min(self.period_ns - width)
+    }
+
+    /// An edge alone is at most half a period and the room of both edges.
+    fn edge_max_ns(&self) -> i64 {
+        (self.period_ns / 2).min(self.edge_room_ns()).min(u64::from(u32::MAX)) as i64
+    }
+
+    /// The Duty (Width) and the period lead, the edges follow: both edges are cut to half a period
+    /// and, when together they are wider than `edge_room_ns`, to their share of it. Called by every
+    /// set that moves the period or the Duty, so the edges shown are the edges on the output.
     fn reclamp_edges(&mut self) {
         let half = (self.period_ns / 2).min(u64::from(u32::MAX)) as u32;
-        self.rise_ns = self.rise_ns.min(half);
-        self.fall_ns = self.fall_ns.min(half);
+        let (rise, fall) = (self.rise_ns.min(half), self.fall_ns.min(half));
+        let (room, sum) = (self.edge_room_ns(), u64::from(rise) + u64::from(fall));
+        let share = |e: u32| -> u32 {
+            if sum <= room {
+                e
+            } else {
+                div_u128(u128::from(e) * u128::from(room), u128::from(sum)) as u32
+            }
+        };
+        (self.rise_ns, self.fall_ns) = (share(rise), share(fall));
+    }
+
+    /// An edge was set: the other one gives way to what the room leaves it (the edge set last is
+    /// the one the caller meant, so a SCPI message or a recall that sets Duty, Rise, Fall in any
+    /// order ends on its values when they fit).
+    fn reclamp_other_edge(&mut self, set_rise: bool) {
+        let room = self.edge_room_ns();
+        let (set, other) = if set_rise {
+            (self.rise_ns, &mut self.fall_ns)
+        } else {
+            (self.fall_ns, &mut self.rise_ns)
+        };
+        *other = (*other).min(room.saturating_sub(u64::from(set)).min(u64::from(u32::MAX)) as u32);
     }
 
     /// Invariant: the burst count fits the carrier (`burst_max_count`) and the burst period is >= its carrier-derived
@@ -1192,7 +1228,7 @@ mod tests {
     }
 
     /// The output keeps the Duty the screen shows: a Rise that does not fit beside the width is cut
-    /// at the setting (RECHECK-PULSE-WIDTH: it gave 25 % for 10 %).
+    /// at the setting (it gave 25 % for a Duty of 10 %).
     #[test]
     fn pulse_rise_wider_than_the_duty_allows_is_cut() {
         let mut s = pulse_1khz(100);

@@ -153,21 +153,25 @@ impl GenSettings {
                 (self.hi_mv, self.lo_mv) = (hi + d, lo + d);
             }
             Field::Symmetry => self.symmetry = v.clamp(0, 1000) as u16,
-            Field::Duty => self.duty = v.clamp(1, 999) as u16,
+            Field::Duty => {
+                self.duty = v.clamp(1, 999) as u16;
+                self.reclamp_edges();
+            }
             Field::Width => {
                 // A width of one period or more is the largest duty; the cut keeps `* 1000`
                 // inside u64.
                 let width_ns = (v.max(0) as u64).min(self.period_ns);
                 let duty = div_round_u(width_ns * 1000, self.period_ns);
                 self.duty = duty.clamp(1, 999) as u16;
+                self.reclamp_edges();
             }
             Field::Rise => {
-                self.rise_ns =
-                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32;
+                self.rise_ns = v.clamp(0, self.edge_max_ns()) as u32;
+                self.reclamp_other_edge(true);
             }
             Field::Fall => {
-                self.fall_ns =
-                    v.clamp(0, (self.period_ns / 2).min(u64::from(u32::MAX)) as i64) as u32;
+                self.fall_ns = v.clamp(0, self.edge_max_ns()) as u32;
+                self.reclamp_other_edge(false);
             }
             Field::Type => {
                 self.arb = v.rem_euclid(TYPE_COUNT as i64) as u8;
