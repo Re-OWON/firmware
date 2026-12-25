@@ -7,7 +7,7 @@
 //! Amplitude and offset are set at the load (High Z or 1 to 10k ohm); the record's points are
 //! open-circuit mV, V_oc = V_load (R + 50) / R (`Load::open_circuit`).
 
-use crate::{decode, num::div_round, wave_math};
+use crate::{decode, num::cold::div_round, wave_math};
 
 /// Table length (upload words); the FPGA stores 8191 of them (the 8192nd write is not stored).
 pub const TABLE_LEN: usize = 8192;
