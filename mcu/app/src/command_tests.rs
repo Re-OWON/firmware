@@ -9,9 +9,7 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::command::*;
-use crate::controls::{
-    Means, NO_MEANS, RemoteEvent, apply_menu, fft_item_store, fft_view_store, menu_choices,
-};
+use crate::controls::{Means, NO_MEANS, apply_menu, fft_item_store, fft_view_store, menu_choices};
 use crate::scpi_tree::{Facts, Instrument, Mode, Remote, SegFacts, TREE};
 use fpga_model::RegFile;
 use fpgamap::Bus;
@@ -703,13 +701,25 @@ fn fft_on_key_and_console_write_the_same() {
     assert_same(&k, &s, "FFT on");
 }
 
+/// A remote stop or setup change ends the wait without a note (a tick long after the deadline shows
+/// nothing), a resume keeps it.
 #[test]
-fn a_remote_setup_change_ends_a_pending_centre_chord() {
-    let mut u = Unit::boot();
-    u.app.centre.pending = true;
-    let v = &mut u;
-    v.app.centre_remote(RemoteEvent::SetupChange);
-    assert!(!u.app.centre.pending);
+fn a_remote_stop_or_setup_change_ends_a_pending_trigger_centre_and_a_resume_keeps_it() {
+    for (before, message, keeps) in [
+        (":RUNN RUN", ":RUNN STOP", false),
+        (":RUNN RUN", ":TRIG:EDG FALL", false),
+        (":RUNN STOP", ":RUNN RUN", true),
+    ] {
+        let mut u = Unit::boot();
+        u.scpi(before);
+        assert!(!u.app.centre().pending(), "{before}");
+        let user = *u.app.user;
+        u.app.centre.start(&user, true, 1000);
+        u.scpi(message);
+        assert_eq!(u.app.centre().pending(), keeps, "{message}");
+        assert!(!u.app.centre_tick(&mut u.engine, &mut u.note, 60_000));
+        assert_eq!(u.note.tag() == "NoSig", keeps, "{message}");
+    }
 }
 
 /// The measure results of a CH1 record with these extremes.
@@ -745,7 +755,7 @@ fn held_with_record(min: i8, max: i8) -> Unit {
 }
 
 #[test]
-fn trigger_center_on_a_held_record_gives_the_level_of_the_shown_record() {
+fn trigger_centre_on_a_held_record_gives_the_level_of_the_shown_record() {
     let mut u = held_with_record(-20, 80);
     let shown_pos = u.app.acq_setup().unwrap().ch[0].pos;
     u.app.user.ch[0].pos = shown_pos + 50; // moved in STOP: the held trace stays where it is
@@ -760,7 +770,7 @@ fn trigger_center_on_a_held_record_gives_the_level_of_the_shown_record() {
 }
 
 #[test]
-fn trigger_center_on_a_held_record_rescales_to_the_user_range() {
+fn trigger_centre_on_a_held_record_rescales_to_the_user_range() {
     let mut u = held_with_record(-20, 80);
     let shown = u.app.acq_setup().unwrap().ch[0];
     u.app.user.ch[0].range = shown.range + 1;

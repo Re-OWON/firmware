@@ -8,7 +8,7 @@
 //! DMM link request and the generator screen state.
 use crate::acquisition::StartNote;
 use crate::autoset::AutosetRun;
-use crate::controls::{self, Means, RemoteEvent, fft_math_guard, menu_choices};
+use crate::controls::{self, CentreWait, Means, fft_math_guard, menu_choices};
 use crate::scpi_tree::Mode;
 use fpgamap::gen_settings::GenSettings;
 use fpgamap::measure::Update;
@@ -32,13 +32,6 @@ use tracked::Tracked;
 pub enum DmmRequest {
     Enter,
     Leave,
-}
-
-/// The trigger-centre chord waiting for its second key (`pending`) and when it times out.
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
-pub struct CentreWait {
-    pub pending: bool,
-    pub deadline_ms: u32,
 }
 
 /// The application's error (a failed generator write: its SCPI error).
@@ -346,10 +339,6 @@ impl App {
     pub fn take_dmm_request(&mut self) -> Option<DmmRequest> {
         self.dmm_request.take()
     }
-    /// A key press clears the Trigger Center wait (a chord sets it again).
-    pub fn centre_clear(&mut self) {
-        self.centre.pending = false;
-    }
     /// A measure result of channel `ch` = 0 or 1 (fw readout; None = channel off / no take).
     pub fn set_meas(&mut self, ch: usize, m: Option<Update>) {
         debug_assert!(ch < self.meas_last.len(), "no channel {ch}");
@@ -466,11 +455,6 @@ impl App {
         if self.autoset.take().is_some() && !restarts {
             self.restart_with(ports);
         }
-    }
-
-    /// A remote stop, resume or setup change seen by a pending Trigger Center chord.
-    pub(crate) fn centre_remote(&mut self, event: RemoteEvent) {
-        self.centre.pending = controls::centre_pending_after_remote(self.centre.pending, event);
     }
 
     /// Self-cal starts and needs idle inputs: a running autoset and a running frequency sweep end,
