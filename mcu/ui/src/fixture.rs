@@ -7,6 +7,7 @@ use crate::main_screen::{
 };
 use crate::screen::{Decoded, Overlay, Page, Screen};
 use crate::{Frame, cursor, gen_screen, main_screen, menu, note, refs};
+use fpgamap::channel::ChannelId;
 use fpgamap::start::Setup;
 
 /// The owned state of a screen except the menu and the user's settings (each caller varies those per picture).
@@ -105,7 +106,7 @@ pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
         tb_label: "500us",
         ch: [ch, LiveChannel { coupling: Coupling::Ac, vdiv_uv: 500_000, pos_px: 50, ..ch }],
         rate_milli_sps: 250_000_000,
-        trig_source: 0,
+        trig_source: ChannelId::Ch1,
         rising: true,
         trig_level_px: 25,
         trig_ac: false,

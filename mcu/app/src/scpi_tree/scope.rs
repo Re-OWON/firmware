@@ -265,7 +265,7 @@ fn trig_status_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
 
 /// The level of `setup` above its source's GND marker (DC) or running mean (AC) at the probe tip.
 pub(super) fn level_text(i: &Remote, setup: &Setup, out: &mut dyn Write) -> fmt::Result {
-    let c = setup.trig_channel();
+    let c = setup.trig_channel().index();
     let uv = i.tip_vdiv_uv_of(setup, c) as i64;
     // px x uV/div / PX_PER_DIV = px x uV x (100 / PX_PER_DIV) x 10^-2 (PX_PER_DIV divides 100).
     const PER_PX: i64 = 100 / PX_PER_DIV as i64;
@@ -281,9 +281,9 @@ fn level_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Er
 
 /// Volts at the probe tip -> pixels (nearest); clamped to the level span as the arrows are.
 fn level_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let volts = call.params.scaled(&[tip_unit(i, i.user().trig_channel())])?;
+    let volts = call.params.scaled(&[tip_unit(i, i.user().trig_channel().index())])?;
     call.params.done()?;
-    let uv = i.tip_vdiv_uv(i.user().trig_channel());
+    let uv = i.tip_vdiv_uv(i.user().trig_channel().index());
     let px = Scale { num: PX_PER_DIV as u64, pow10: 6, den: uv };
     i.edit_user(|u| u.trig_level_px = volts.ratio(px, 1_000_000) as i32)
 }

@@ -38,7 +38,7 @@ pub const NO_MEANS: Means = [0, 0];
 /// GND marker (position), AC = the source's running mean, since the FPGA threshold is mean + level
 /// (trigger block).
 pub fn level_ref(s: &Setup, means: Means) -> i32 {
-    let src = s.trig_channel();
+    let src = s.trig_channel().index();
     if s.trig_ac { means[src] } else { s.ch[src].pos }
 }
 
@@ -477,7 +477,7 @@ pub fn source_extremes(
     meas_last: &[Option<Update>; 2],
     means: Means,
 ) -> Option<(i32, i32)> {
-    let src = user.trig_channel();
+    let src = user.trig_channel().index();
     let u = meas_last[src]?.levels;
     let from = if user.trig_ac { means[src] } else { shown.ch[src].pos };
     let (a, b) =

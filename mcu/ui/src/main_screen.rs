@@ -11,6 +11,7 @@ pub use crate::quantity::{Quantity, QuantityBuf};
 use crate::quantity::{chrome_quantity, chrome3, look_eng4, timebase_quantity, timebase_text};
 use crate::{Frame, palette};
 use embedded_graphics::prelude::*;
+use fpgamap::channel::ChannelId;
 use fpgamap::focus::Focus;
 
 /// Where text and icons of our own design go: slot name and area. The host image compare (mcu/host)
@@ -85,7 +86,7 @@ pub struct MainView<'a> {
     /// e.g. "250KSa/s" or "250kSa/s" (`chrome3`, per look).
     pub sample_rate: &'a str,
     /// Trigger source 0 = CH1, 1 = CH2.
-    pub trig_source: usize,
+    pub trig_source: ChannelId,
     /// e.g. "CH1:DC".
     pub trig_label: &'a str,
     pub rising: bool,
@@ -154,7 +155,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
     ],
     focus: Focus::Channel(fpgamap::channel::ChannelId::Ch1),
     sample_rate: "250KSa/s",
-    trig_source: 0,
+    trig_source: ChannelId::Ch1,
     trig_label: "CH1:DC",
     rising: true,
     trig_level: Quantity { number: "0.00", unit: "pV" },
@@ -443,7 +444,7 @@ pub struct LiveInput {
     /// Sample rate per channel in mSa/s.
     pub rate_milli_sps: u64,
     /// 0 = CH1, 1 = CH2.
-    pub trig_source: usize,
+    pub trig_source: ChannelId,
     pub rising: bool,
     /// Trigger level in pixels above its reference: DC = the source channel's GND marker, AC = the source's running mean.
     pub trig_level_px: i32,
@@ -625,7 +626,7 @@ impl TextBlocks {
 pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> MainView<'a> {
     use core::fmt::Write;
     *t = LiveText::new();
-    let src = inp.trig_source.min(1);
+    let src = inp.trig_source.index();
     // the timebase and the sample rate sit in the top or the bottom group depending on the look (main_chrome consts)
     let in_group = |top: bool| if top { blocks.top_bar } else { blocks.bottom_bar };
     if in_group(crate::main_chrome::TIMEBASE_IN_TOP) {
@@ -693,7 +694,7 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
         timebase: t.timebase.view(),
         ch: [channel(0, t.scale[0].view()), channel(1, t.scale[1].view())],
         sample_rate: t.rate.as_str(),
-        trig_source: src,
+        trig_source: inp.trig_source,
         trig_label: t.trig_label.as_str(),
         rising: inp.rising,
         trig_level: t.level.view(),
@@ -745,7 +746,7 @@ mod low_battery_warn_tests {
             tb_label: "1.0ms",
             ch: [ch, ch],
             rate_milli_sps: 250_000_000,
-            trig_source: 0,
+            trig_source: ChannelId::Ch1,
             rising: true,
             trig_level_px: 0,
             trig_ac: false,

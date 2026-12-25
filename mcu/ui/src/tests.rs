@@ -5,6 +5,7 @@ use crate::main_screen::TextBlocks;
 use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X14};
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
+use fpgamap::channel::ChannelId;
 use std::boxed::Box;
 use std::vec::Vec;
 
@@ -272,7 +273,7 @@ fn live_zero_level_and_offset_follow_the_look() {
         tb_label: "500us",
         ch: [ch, ch],
         rate_milli_sps: 250_000_000,
-        trig_source: 0,
+        trig_source: ChannelId::Ch1,
         rising: true,
         trig_level_px: 0,
         trig_ac: false,
@@ -350,7 +351,7 @@ fn live_view_follows_the_setup() {
         tb_label: "500us",
         ch: [ch, LiveChannel { coupling: Coupling::Ac, vdiv_uv: 500_000, pos_px: 50, ..ch }],
         rate_milli_sps: 250_000_000,
-        trig_source: 0,
+        trig_source: ChannelId::Ch1,
         rising: true,
         trig_level_px: 25,
         trig_ac: false,
@@ -416,7 +417,7 @@ fn live_view_follows_the_setup() {
             "roll trig {trig} stopped {stopped}"
         );
     }
-    inp.trig_source = 1;
+    inp.trig_source = ChannelId::Ch2;
     inp.status = Status::Ready; // Normal sweep, no edges
     inp.trig_ac = true;
     inp.trig_mean_px = 10; // AC: the level marker counts from CH2's running mean, not its position

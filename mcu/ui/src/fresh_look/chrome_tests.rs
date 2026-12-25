@@ -3,6 +3,7 @@
 extern crate std;
 use crate::tests::image;
 use crate::*;
+use fpgamap::channel::ChannelId;
 
 /// Roll review no trigger position markers in roll (look geometry: probe time triangle tip (col, 24), memory-bar tick tip row 6).
 #[test]
@@ -284,7 +285,7 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
         tb_label: "500us",
         ch: [ch(pos[0]), ch(pos[1])],
         rate_milli_sps: 250_000_000,
-        trig_source: src,
+        trig_source: ChannelId::of(src == 1),
         rising: true,
         trig_level_px: level,
         trig_ac: false,
