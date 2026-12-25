@@ -35,7 +35,7 @@ mod ui_lists;
 mod v3stim;
 
 /// The running record of a start with `s` (`Acquire::record`).
-pub(crate) fn started(s: &scope_core::start::Setup) -> scope_core::record_view::RecordView {
+pub(crate) fn started(s: &scope_core::setup::Setup) -> scope_core::record_view::RecordView {
     scope_core::record_view::RecordView {
         split: s.acq().split_i16(),
         ..scope_core::record_view::RecordView::RUNNING
@@ -83,7 +83,7 @@ fn scan_window() -> (phase::ScanWindow, [(u8, u16); 3]) {
     let mut rows = Rec::default();
     window::write(
         &mut rows,
-        &scope_core::start::display_window(&scan, &scope_core::record_view::RecordView::RUNNING),
+        &scope_core::setup::display_window(&scan, &scope_core::record_view::RecordView::RUNNING),
         scan.place(&crate::tests::started(&scan)),
     );
     (phase::ScanWindow::of(&scan), rows.writes().try_into().expect("a window is three rows"))

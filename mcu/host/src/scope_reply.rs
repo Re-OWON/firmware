@@ -10,7 +10,7 @@ use scope_core::decode::job::Idle;
 use scope_core::fe::Coupling;
 use scope_core::fft::{Fft, Peak, RunPeak, Size, Source as FftSource, Window};
 use scope_core::refwave::SLOTS;
-use scope_core::start::{AcqMode, Setup};
+use scope_core::setup::{AcqMode, Setup};
 use std::str::FromStr;
 use ui::menu::{Act, SegShown, Setting, UpgradeState, UserSettings};
 use ui::refs::{Missing, RefShown};

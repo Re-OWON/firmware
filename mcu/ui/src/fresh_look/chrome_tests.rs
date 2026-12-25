@@ -276,7 +276,7 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
         pos_px,
     };
     LiveInput {
-        acq_mode: scope_core::start::AcqMode::Sample,
+        acq_mode: scope_core::setup::AcqMode::Sample,
         acq_lp: false,
         ets: scope_core::hold::EtsState::Off,
         running: true,
@@ -820,7 +820,7 @@ fn distant_zero_markers_unchanged() {
 #[test]
 fn hor_cell_shows_the_acquisition_mode() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, draw};
-    use scope_core::start::AcqMode;
+    use scope_core::setup::AcqMode;
     let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
     assert_eq!(modes.map(acq_tag), ["Sa", "Pk", "HR"]);
     let (x0, y0) = (161usize, 221usize);
@@ -871,7 +871,7 @@ fn hor_cell_shows_the_acquisition_mode() {
 #[test]
 fn hor_cell_shows_the_low_pass() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, draw};
-    use scope_core::start::AcqMode;
+    use scope_core::setup::AcqMode;
     let (x0, y0) = (161usize, 221usize);
     let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
     assert!(modes.iter().all(|&m| acq_tag(m).trim_end() == acq_tag(m)), "the tag is the mode only");
@@ -939,7 +939,7 @@ fn hor_cell_shows_the_low_pass() {
 #[test]
 fn live_view_takes_mode_and_low_pass() {
     use crate::main_screen::{LiveInput, LiveText, TextBlocks, live};
-    use scope_core::start::AcqMode;
+    use scope_core::setup::AcqMode;
     let mut t = LiveText::new();
     for (acq_mode, tag) in [(AcqMode::Sample, "Sa"), (AcqMode::Peak, "Pk"), (AcqMode::HiRes, "HR")]
     {

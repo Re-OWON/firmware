@@ -2,7 +2,7 @@
 use scope_core::take::*;
 
 use crate::{Bus, regs};
-use scope_core::start::Partial;
+use scope_core::setup::Partial;
 use scope_core::window::{Place, TakenRecord, Window};
 
 /// The written part of the READY take of `acq` (`roll` = `Acq::roll` of its setup; `Partial::of`): rows 0x5A, 0x5C and

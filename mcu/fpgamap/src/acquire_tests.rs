@@ -85,10 +85,10 @@ fn writes(f: impl FnOnce(&mut Fpga)) -> Vec<(u8, u16)> {
     bus.writes()
 }
 
-/// A setup a screenshot stops (scope_core::start::shot_stops: not roll, not deep).
+/// A setup a screenshot stops (scope_core::setup::shot_stops: not roll, not deep).
 fn shot_setup() -> Setup {
     let s = Setup::default();
-    assert!(scope_core::start::shot_stops(&s), "default setup: a screenshot stops it");
+    assert!(scope_core::setup::shot_stops(&s), "default setup: a screenshot stops it");
     s
 }
 
@@ -291,7 +291,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     let (mut a, mut bus) = (Acquire::new(), fpga());
     let setup = Setup {
         sweep: scope_core::acq::Sweep::Normal,
-        seg_lp: scope_core::start::SegLp::of_segments(3),
+        seg_lp: scope_core::setup::SegLp::of_segments(3),
         ..Setup::default()
     };
     assert_eq!(setup.acq().derive().segments(), 8);
@@ -329,7 +329,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     assert!(!a.select_segment(&mut bus, &setup, 8, &mut claim));
     assert!(!a.select_segment(
         &mut bus,
-        &Setup { seg_lp: scope_core::start::SegLp::OFF, ..setup },
+        &Setup { seg_lp: scope_core::setup::SegLp::OFF, ..setup },
         0,
         &mut claim
     ));
@@ -400,7 +400,7 @@ fn segment_view_follows_the_pick_and_the_generation() {
     let (mut a, mut bus) = (Acquire::new(), fpga());
     let setup = Setup {
         sweep: scope_core::acq::Sweep::Normal,
-        seg_lp: scope_core::start::SegLp::of_segments(2),
+        seg_lp: scope_core::setup::SegLp::of_segments(2),
         ..Setup::default()
     };
     assert_eq!(setup.acq().derive().segments(), 4);
@@ -408,7 +408,7 @@ fn segment_view_follows_the_pick_and_the_generation() {
     assert!(matches!(a.start(&mut bus, &p, &setup), Outcome::Started));
     bus.answer(regs::addr::SEG_TIME_LO, 1000);
     assert_eq!(
-        a.segment_view(&mut bus, &Setup { seg_lp: scope_core::start::SegLp::OFF, ..setup }),
+        a.segment_view(&mut bus, &Setup { seg_lp: scope_core::setup::SegLp::OFF, ..setup }),
         (0, 0, 0),
         "not segmented"
     );
@@ -438,13 +438,13 @@ fn segment_view_follows_the_pick_and_the_generation() {
 fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
     let setup = Setup {
         sweep: scope_core::acq::Sweep::Normal,
-        seg_lp: scope_core::start::SegLp::of_segments(4),
+        seg_lp: scope_core::setup::SegLp::of_segments(4),
         ..Setup::default()
     };
     // 8 on this default record (4K SINGLE gives 16: same path)
     let newest = setup.acq().derive().segments() as u16 - 1;
     assert!(newest >= 7);
-    assert!(scope_core::start::shot_stops(&setup));
+    assert!(scope_core::setup::shot_stops(&setup));
     let (mut a, mut bus) = (Acquire::new(), fpga());
     bus.answer(regs::addr::SEG_COUNT, 5);
     a.shot_hold(&mut bus, Some(&setup));

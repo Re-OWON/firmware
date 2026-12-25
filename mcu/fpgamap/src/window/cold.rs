@@ -4,7 +4,7 @@ use super::*;
 
 /// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`;
 /// `single` = the record format, `Place`; `record` = the samples of the record,
-/// `scope_core::start::Partial::samples`) as `points` screen points; the caller releases the
+/// `scope_core::setup::Partial::samples`) as `points` screen points; the caller releases the
 /// take. The window's win_len points
 /// (`window_points`: INTERP = the MCU interpolation of the PASS source take, as the display draws
 /// it) map to the `points` nearest-left: point k = window point k * win_len / points (a ZIP

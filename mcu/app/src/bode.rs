@@ -150,7 +150,7 @@ mod tests {
     use scope_core::tone::Bin;
 
     /// A measure update whose two-channel bin sits at `f_uhz` (CH2 half the amplitude of CH1, in phase).
-    fn bins(setup: &scope_core::start::Setup, f_uhz: u64, amp: i32) -> Option<measure::Update> {
+    fn bins(setup: &scope_core::setup::Setup, f_uhz: u64, amp: i32) -> Option<measure::Update> {
         let step = NonZeroU32::new(step_of(f_uhz, setup.acq().derive().rate_milli_sps())).unwrap();
         let levels = SignalLevels {
             n: 1000,

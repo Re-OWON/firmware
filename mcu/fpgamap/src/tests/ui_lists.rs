@@ -278,7 +278,7 @@ pub fn lists() -> Vec<UiList> {
 /// section 1) from the list's own rows.
 fn xy() -> UiList {
     use crate::start::start;
-    use scope_core::start::Setup;
+    use scope_core::setup::Setup;
     let cal = scope_core::fe::Cal::parse(crate::test_record::TABLE).unwrap();
     let setup = (0..scope_core::acq::TIMEBASES as u8)
         .map(|tb| Setup { tb, xy: true, depth: scope_core::acq::Depth::K4, ..Setup::default() })
@@ -326,7 +326,7 @@ pub fn boot_full_with_time() -> (UiList, u32, usize) {
     use crate::regs::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_KIND, MAP_REV};
     use crate::start::start;
     use crate::window;
-    use scope_core::start::Setup;
+    use scope_core::setup::Setup;
     use scope_core::window::Window;
     // the host drive's record (D2 compares with its boot)
     let cal = scope_core::fe::Cal::parse(crate::test_record::TABLE).unwrap();

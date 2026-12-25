@@ -12,7 +12,7 @@ use core::cell::Cell;
 use scope_core::fft::{Peak, RunPeak, Unit};
 use scope_core::hold::MaskCounts;
 use scope_core::measure::{Kind, Source, Value};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::user::Probe;
 
 mod drawn;

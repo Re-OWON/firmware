@@ -269,10 +269,10 @@ impl Plan {
     /// take are ignored: a roll record is valid only in its last `Acq::roll_filled` samples (the ones before
     /// are stale data of an earlier fill; `take_len` = TAKE_LEN 0x5A, valid from take ready), a cut deep record
     /// in its written samples; measure and FFT read only those. A complete record stays whole.
-    pub fn set_partial(&mut self, acq: &Acq, part: crate::start::Partial) {
+    pub fn set_partial(&mut self, acq: &Acq, part: crate::setup::Partial) {
         let samples = part.samples(acq);
-        let cut = matches!(part, crate::start::Partial::Cut { .. });
-        if !matches!(part, crate::start::Partial::Whole)
+        let cut = matches!(part, crate::setup::Partial::Cut { .. });
+        if !matches!(part, crate::setup::Partial::Whole)
             && (!cut || samples != Samples::whole(acq.depth.samples()))
         {
             self.set_valid(samples);
@@ -747,11 +747,11 @@ mod tests {
     use Lane::{Ch1, Ch2, DecodePairs};
 
     /// A cut record with `take_len` elements that ends `after` elements before the end of the record.
-    fn cut_part(acq: &Acq, take_len: u16, after: u16) -> crate::start::Partial {
+    fn cut_part(acq: &Acq, take_len: u16, after: u16) -> crate::setup::Partial {
         let dom = acq.derive().sample_dom() as i32;
         let hi = acq.depth.samples() as i32 - dom * i32::from(after);
         let samples = Samples::within(hi - dom * i32::from(take_len), hi, acq.depth.samples());
-        crate::start::Partial::Cut { samples, triggered: true }
+        crate::setup::Partial::Cut { samples, triggered: true }
     }
     use crate::acq::AcqMode;
 
@@ -1185,7 +1185,7 @@ mod tests {
                     f_wins.push(window);
                 }
             }
-            Step::WaitReady => plan.set_partial(acq, crate::start::Partial::Roll { take_len }),
+            Step::WaitReady => plan.set_partial(acq, crate::setup::Partial::Roll { take_len }),
             Step::Pop {
                 purpose: Purpose::Measure,
                 lanes: [Some(Ch1), None],
@@ -1286,7 +1286,7 @@ mod tests {
                 assert_eq!((wins.len(), pops), (0, 0), "take_len {take_len}");
             }
             let mut plan = Plan::new(cfg_roll(&a, fft)).unwrap();
-            plan.set_partial(&a, crate::start::Partial::Roll { take_len });
+            plan.set_partial(&a, crate::setup::Partial::Roll { take_len });
             assert_eq!(plan.fft_skipped(), !expect_fft, "take_len {take_len}");
         }
         let mut plan = Plan::new(cfg(depth, [true, false], false, fft)).unwrap();
@@ -1457,9 +1457,9 @@ mod tests {
         CutRead { plan, m_pops, f_wins, f_pops, levels }
     }
 
-    fn cut_rows_part(row: (u16, u16, i32, i32), depth: u32) -> crate::start::Partial {
+    fn cut_rows_part(row: (u16, u16, i32, i32), depth: u32) -> crate::setup::Partial {
         let samples = Samples::within(row.2, row.3, depth);
-        crate::start::Partial::Cut { samples, triggered: true }
+        crate::setup::Partial::Cut { samples, triggered: true }
     }
 
     const FFTS: [Option<FftSize>; 3] = [None, Some(FftSize::K8), Some(FftSize::K16)];
@@ -1577,7 +1577,7 @@ mod tests {
                                     };
                                     plan.set_partial(
                                         &a,
-                                        crate::start::Partial::of(&a, false, || taken),
+                                        crate::setup::Partial::of(&a, false, || taken),
                                     );
                                 }
                                 steps.push(plan.current());
@@ -1604,7 +1604,7 @@ mod tests {
         let samples = k4.depth.samples();
         let mut plan = Plan::new(cfg(samples, [true, true], true, None)).unwrap();
         plan.done();
-        let whole = crate::start::Partial::of(&k4, false, || unreachable!());
+        let whole = crate::setup::Partial::of(&k4, false, || unreachable!());
         plan.set_partial(&k4, whole);
         assert_eq!((plan.valid, plan.measure_pops()), (None, samples));
     }
@@ -1725,7 +1725,7 @@ mod tests {
                 .expect("a record as large as its ring");
             let ring = a.derive().regs.ring_elems();
             // the trigger in the middle: post = ring / 2 - 1 elements after it, a full ring from the next element on
-            let part = crate::start::Partial::of(&a, false, || crate::window::TakenRecord {
+            let part = crate::setup::Partial::of(&a, false, || crate::window::TakenRecord {
                 len: ring as u16,
                 start: 0,
                 reference: (ring / 2) as u16,
@@ -1794,7 +1794,7 @@ mod tests {
     }
 
     /// The steps of a plan that learns the written part at the display take's READY.
-    fn steps_cut(c: Config, a: &Acq, part: crate::start::Partial) -> Vec<Step> {
+    fn steps_cut(c: Config, a: &Acq, part: crate::setup::Partial) -> Vec<Step> {
         let (mut p, mut v) = (Plan::new(c).unwrap(), Vec::new());
         walk_plan(&mut p, |p, _| {
             if p.current() == Step::WaitReady {
@@ -1992,7 +1992,7 @@ mod tests {
                     seg_choice: 0,
                     lp: 0,
                 },
-                crate::start::Partial::Roll { take_len: 1000 },
+                crate::setup::Partial::Roll { take_len: 1000 },
             );
         }
         fn cut(p: &mut Plan) {
@@ -2543,17 +2543,17 @@ mod tests {
                                         match set {
                                             0 => p.set_partial(
                                                 &a,
-                                                crate::start::Partial::Roll { take_len: 0 },
+                                                crate::setup::Partial::Roll { take_len: 0 },
                                             ),
                                             1 => p.set_partial(
                                                 &a,
-                                                crate::start::Partial::Roll { take_len: 3000 },
+                                                crate::setup::Partial::Roll { take_len: 3000 },
                                             ),
                                             2 => p.set_partial(&a, cut_part(&a, 100, 7)),
                                             3 => p.set_partial(&a, cut_part(&a, 0xFFFF, 0)),
                                             _ => p.set_partial(
                                                 &a,
-                                                crate::start::Partial::Roll { take_len: 0xFFFF },
+                                                crate::setup::Partial::Roll { take_len: 0xFFFF },
                                             ),
                                         }
                                         changed += u32::from(p.take_list() != &before[..]);

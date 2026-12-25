@@ -8,8 +8,8 @@ use super::lane2_tests::fifo;
 use super::*;
 use scope_core::acq::{Acq, AcqMode, Depth, TIMEBASES};
 use scope_core::hold::{EtsRun, EtsState, Hold};
-use scope_core::start::Partial;
-use scope_core::start::Setup;
+use scope_core::setup::Partial;
+use scope_core::setup::Setup;
 use scope_core::window::Window;
 use std::vec::Vec;
 

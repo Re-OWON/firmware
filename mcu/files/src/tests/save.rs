@@ -10,7 +10,7 @@ use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHO
 use scope_core::ref_shown::{Missing, RefSaved};
 use scope_core::refwave::{COLS, SLOTS};
 use scope_core::spans::{SPAN_COLS, Span};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::user::{Setting, UserSettings};
 extern crate std;
 use std::vec::Vec;

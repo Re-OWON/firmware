@@ -9,7 +9,7 @@ use scope_core::fft;
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::record_view::RecordView;
 use scope_core::spans::EMPTY;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::take::{DecodeTake, FftSize, FftSource, FftTake, Lane};
 
 const REC: RecordView = RecordView { stopped: true, gen: 7, gain: [1024; 2], split: 0 };

@@ -10,7 +10,7 @@ use scope_core::decode::menu::{DecodeItem, DecodeOptions};
 use scope_core::fe::vdiv_uv;
 use scope_core::gen_settings::GenSettings;
 use scope_core::measure::Update;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::user;
 use scope_core::window::SCREEN_POINTS;
 use scpi::{Call, Common, Device, Error, Response};
@@ -247,7 +247,7 @@ pub struct Facts<'a> {
     /// The top bar's acquisition state (fw main_screen, the shown setup).
     pub status: Status,
     /// Points the next CHn? returns, HEAD `DATALEN` (fw: from the shown acquisition and the last TAKE_LEN;
-    /// SCREEN_POINTS except a running roll record, `scope_core::start::screen_cut` /
+    /// SCREEN_POINTS except a running roll record, `scope_core::setup::screen_cut` /
     /// `Window::screen_skip`).
     pub screen_len: usize,
     /// Running means of the trigger sources (AC trigger level reference).

@@ -8,7 +8,7 @@ use scope_core::acq::{Depth, Slope, Sweep};
 use scope_core::fe::Coupling;
 use scope_core::fft::{MenuItem, Window};
 use scope_core::ref_shown::Missing;
-use scope_core::start::AcqMode;
+use scope_core::setup::AcqMode;
 use scope_core::user::Setting;
 use scope_core::window::Mode;
 use ui::menu::Event;

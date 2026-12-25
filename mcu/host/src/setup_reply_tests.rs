@@ -88,7 +88,7 @@ const ALL_OF_SETUP: &str = "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch
 fn every_name_of_the_setup_text_is_read() {
     use scope_core::acq::{Depth, Slope, Sweep};
     use scope_core::decode::job::Idle;
-    use scope_core::{fe::Coupling, start::AcqMode};
+    use scope_core::{fe::Coupling, setup::AcqMode};
     let with = |from: &str, to: &str| {
         assert!(ALL_OF_SETUP.contains(from), "{from}");
         setup_of_reply(&format!("{} {TEXT2}", ALL_OF_SETUP.replace(from, to))).unwrap()
@@ -248,7 +248,7 @@ fn every_enum_value_goes_name_to_value_to_name() {
     use scope_core::{
         acq::{Depth, Slope, Sweep},
         fe::Coupling,
-        start::AcqMode,
+        setup::AcqMode,
     };
     use std::fmt::Debug;
     use ui::refs::Missing;

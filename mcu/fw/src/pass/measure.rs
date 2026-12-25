@@ -120,7 +120,7 @@ fn pass_measure_update(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
     hold: &mut readout_view::CounterHold,
-    setup: &scope_core::start::Setup,
+    setup: &scope_core::setup::Setup,
 ) -> bool {
     // levels + timing = the take loop's take of the newest record of this setup and record
     // generation (None until one finished: '-') with the running mean captured at its take (the

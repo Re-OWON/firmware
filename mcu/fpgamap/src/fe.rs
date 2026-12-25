@@ -62,7 +62,7 @@ mod tests {
     fn scan_offsets_are_the_written_offsets_at_scan_range() {
         // centring trims from the DAC row start() writes; span at SCAN_RANGE
         let cal = Cal::parse(TABLE).unwrap();
-        let mut user = scope_core::start::Setup::default();
+        let mut user = scope_core::setup::Setup::default();
         user.ch[0].range = 5;
         user.ch[1].pos = 40;
         let scan = crate::phase::scan_setup(&user);

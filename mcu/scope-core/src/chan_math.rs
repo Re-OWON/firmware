@@ -524,7 +524,7 @@ impl OpChoice {
 
     /// The math of the choice over the lanes of `setup`: ground = channel position, V/div at the
     /// probe tip (the BNC V/div x `probe`, the menu factor as ui::screen::tip_vdiv_uv).
-    pub fn math(self, setup: &crate::start::Setup, probe: [u16; 2]) -> Math {
+    pub fn math(self, setup: &crate::setup::Setup, probe: [u16; 2]) -> Math {
         let lane = |c: usize| Lane {
             pos: setup.ch[c].pos,
             vdiv_uv: u64::from(crate::fe::vdiv_uv(setup.ch[c].range)) * u64::from(probe[c].max(1)),
@@ -534,7 +534,7 @@ impl OpChoice {
 }
 
 /// `OpChoice::math` of the packed Math choice `index` (`pack`); None = Off.
-pub fn of_setup(index: u8, setup: &crate::start::Setup, probe: [u16; 2]) -> Option<Math> {
+pub fn of_setup(index: u8, setup: &crate::setup::Setup, probe: [u16; 2]) -> Option<Math> {
     OpChoice::of(index).map(|c| c.math(setup, probe))
 }
 
@@ -733,7 +733,7 @@ mod tests {
             for rb in crate::fe::RANGE_MIN..=crate::fe::RANGE_MAX {
                 for &pa in &probes {
                     for &pb in &probes {
-                        let mut s = crate::start::Setup::default();
+                        let mut s = crate::setup::Setup::default();
                         (s.ch[0].range, s.ch[1].range) = (ra, rb);
                         let (va, vb) = (
                             u64::from(crate::fe::vdiv_uv(ra)) * u64::from(pa),
@@ -771,7 +771,7 @@ mod tests {
             }
         }
         // 10 V/div x 1000 = 10_000 V/div: 1e10 uV, the text of the unit as the screen prints it (uV -> V)
-        let mut s = crate::start::Setup::default();
+        let mut s = crate::setup::Setup::default();
         s.ch[0].range = crate::fe::RANGE_MAX;
         s.ch[1].range = crate::fe::RANGE_MAX;
         let m = of_setup(1, &s, [1000, 1000]).unwrap();

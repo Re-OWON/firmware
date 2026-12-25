@@ -1,5 +1,5 @@
-//! The bus sequences of `scope_core::start` (the model and the pure parts are there; re-exported here).
-use scope_core::start::*;
+//! The bus sequences of `scope_core::setup` (the model and the pure parts are there; re-exported here).
+use scope_core::setup::*;
 
 use crate::WriteRegs;
 use crate::fe::write_fe;
@@ -813,7 +813,7 @@ mod tests {
     fn screen_readout_of_a_running_roll_is_the_written_part() {
         use scope_core::{
             acq::{Depth, ROLL_FROM_TB},
-            start::Partial,
+            setup::Partial,
             window::{SCREEN_POINTS, TakenRecord},
         };
         let readout = |setup: &Setup, rec: &RecordView, take_len: u16, stale: &[bool]| {

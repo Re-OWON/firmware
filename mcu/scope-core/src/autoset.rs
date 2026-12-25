@@ -11,7 +11,7 @@ use crate::acq::Sweep;
 use crate::acq::{Slope, TIMEBASES, tb_ns};
 use crate::channel::ChannelId;
 use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use crate::start::Setup;
+use crate::setup::Setup;
 
 /// Signal height target in divisions (8 on screen: room for the trigger marker and the readouts).
 pub const TARGET_DIV: u64 = 5;
@@ -506,9 +506,9 @@ mod tests {
         for peak in [false, true] {
             let user = Setup {
                 mode: if peak {
-                    crate::start::AcqMode::Peak
+                    crate::setup::AcqMode::Peak
                 } else {
-                    crate::start::AcqMode::Sample
+                    crate::setup::AcqMode::Sample
                 },
                 tb: 30,
                 ..Setup::default()

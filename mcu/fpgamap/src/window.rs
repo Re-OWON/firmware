@@ -70,7 +70,7 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
 }
 
 /// The pops [from, to) of the `count` source pops of `win` that are samples of the `record`
-/// (`scope_core::start::Partial::samples`); the others are held copies (`pop_source`). Without a
+/// (`scope_core::setup::Partial::samples`); the others are held copies (`pop_source`). Without a
 /// sample of the record in the source all pops (as read, none shown). Also the bound of the ETS
 /// bins' feed (`spans::display_lanes`): a held copy fills no bin.
 #[inline(always)]
@@ -82,13 +82,13 @@ pub fn record_pops(win: &Window, record: Samples, count: u16) -> (i32, i32) {
 }
 
 /// `pop_points` of the PASS source of the INTERP window `win`, with the samples `record` of its record
-/// (`scope_core::start::Partial::samples`): the points before the first sample of the record take
+/// (`scope_core::setup::Partial::samples`): the points before the first sample of the record take
 /// the value of that one, those after its last sample the value of the last. The ring holds an old
 /// record there, and the 8 taps of an interpolated point, the search for the crossing and the ETS
 /// bins reach up to 7 samples past the window, so also a whole record with its window at the end of
 /// the pan range has such points. A held value and not no point: the points next to the border are
 /// between samples of the record and are to be drawn; the masks
-/// (`scope_core::start::Partial::mask`, `Window::screen_cut`) leave out the points outside the
+/// (`scope_core::setup::Partial::mask`, `Window::screen_cut`) leave out the points outside the
 /// record. Without any sample of the record in the source the points come as read (none is shown).
 /// The one place of this rule: the display (spans) and the screen read-out (`window_points`).
 #[inline(always)]
@@ -124,7 +124,7 @@ pub fn pop_source<B: Bus>(
 /// The points of both lanes (`pop_points`) of window `win` from `count` pops per lane of a READY take of
 /// `take_window(win)`, in order: PASS / ZIP = as read (ZIP: the (max, min) pairs), INTERP = the 8-tap MCU
 /// interpolation of the PASS source (`pop_source` with the samples `record` of the record,
-/// `scope_core::start::Partial::samples`; `interp::Shift`; the first win_len outputs after the
+/// `scope_core::setup::Partial::samples`; `interp::Shift`; the first win_len outputs after the
 /// nominal skip). With count = take_pops(win) exactly win_len points. One implementation for the
 /// display (spans) and the screen read-out (`screen_points_cut`); inlined into each caller (its own
 /// section: the display's hot, the screen's cold).

@@ -11,7 +11,7 @@ use scope_core::acq::{Sweep, TIMEBASES, tb_ns};
 use scope_core::channel::ChannelId;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::measure::{self, Kind, Value};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::user;
 use scpi::{Call, Dec, Error, Node, Response, Scale, Stop, system_error_next};
 use ui::menu::{SETTINGS, Setting};

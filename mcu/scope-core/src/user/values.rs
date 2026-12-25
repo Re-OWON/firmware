@@ -11,7 +11,7 @@ use crate::decode::{
     menu::{DecodeOptions, PackedOptions},
 };
 use crate::focus::{AcqChoices, coerce_depth, fft_depth};
-use crate::start::Setup;
+use crate::setup::Setup;
 
 // The option indices of the items `choices` reads, in the order of each item's option list (the
 // 0 / 1 of a two-state item says which option is the one named here).

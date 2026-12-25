@@ -203,9 +203,9 @@ fn fresh() -> Vec<Scene> {
 fn hor_tag() -> Vec<Scene> {
     use ui::main_screen::acq_tag;
     let modes = [
-        (scope_core::start::AcqMode::Sample, "Sa"),
-        (scope_core::start::AcqMode::Peak, "Pk"),
-        (scope_core::start::AcqMode::HiRes, "HR"),
+        (scope_core::setup::AcqMode::Sample, "Sa"),
+        (scope_core::setup::AcqMode::Peak, "Pk"),
+        (scope_core::setup::AcqMode::HiRes, "HR"),
     ];
     let mut out = Vec::new();
     for (ch2, chs) in [(true, "dual"), (false, "single")] {

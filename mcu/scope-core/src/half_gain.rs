@@ -24,7 +24,7 @@ use crate::fe::HalfMatch;
 use crate::measure::Update;
 use crate::num::div_round;
 use crate::selfcal::{HALF_GAIN_MAX, HALF_RANGE, Sample, half_setup};
-use crate::start::Setup;
+use crate::setup::Setup;
 
 /// The generator frequency (uHz): 16 whole periods in the record, off the 1 MHz grid so the ADC codes are not hit at the
 /// same phases in every period.

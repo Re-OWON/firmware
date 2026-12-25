@@ -247,7 +247,7 @@ pub enum Value {
 /// The value of measurement `k` on channel `ch` from its last update; None = no value ('-' on the screen: no edges,
 /// no complete interval). Levels count from the channel's GND marker (codes are screen-centre relative, the offset DAC
 /// carries the position).
-pub fn value(u: &Update, setup: &crate::start::Setup, ch: ChannelId, k: Kind) -> Option<Value> {
+pub fn value(u: &Update, setup: &crate::setup::Setup, ch: ChannelId, k: Kind) -> Option<Value> {
     let c = ch.index();
     let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[c].range));
     value_scaled(u, setup.acq().derive().rate_milli_sps(), setup.ch[c].pos, Some(vdiv), k)
@@ -258,7 +258,7 @@ pub fn value(u: &Update, setup: &crate::start::Setup, ch: ChannelId, k: Kind) ->
 /// the level kinds are None, the time kinds are as for a channel.
 pub fn math_value(
     u: &Update,
-    setup: &crate::start::Setup,
+    setup: &crate::setup::Setup,
     unit: crate::chan_math::Unit,
     k: Kind,
 ) -> Option<Value> {
@@ -303,7 +303,7 @@ impl Source {
 pub fn source_value(
     source: Source,
     u: Option<&Update>,
-    setup: &crate::start::Setup,
+    setup: &crate::setup::Setup,
     math_unit: Option<crate::chan_math::Unit>,
     k: Kind,
 ) -> Option<Value> {
@@ -349,7 +349,7 @@ pub fn report<W: core::fmt::Write>(
     w: &mut W,
     ch: ChannelId,
     u: &Update,
-    setup: &crate::start::Setup,
+    setup: &crate::setup::Setup,
     probe: Probe,
 ) -> core::fmt::Result {
     let rate = setup.acq().derive().rate_milli_sps();
@@ -463,7 +463,7 @@ pub struct Stats {
     /// The `stamp` the panel redraw follows: latched by `latch_shown` (a 500 ms tick) and by `clear`, so 100 ms pushes
     /// do not redraw the Stats rows each time.
     shown_stamp: u32,
-    key: Option<(crate::start::Setup, Source, u8)>,
+    key: Option<(crate::setup::Setup, Source, u8)>,
 }
 
 impl Stats {
@@ -498,7 +498,7 @@ impl Stats {
 
     /// Follow the shown measurement: a Setup, Source or Math choice (`math`: `UserSettings::math_packed`
     /// while the Source is Math, else 0) different from the last call resets; true = reset.
-    pub fn track(&mut self, setup: &crate::start::Setup, source: Source, math: u8) -> bool {
+    pub fn track(&mut self, setup: &crate::setup::Setup, source: Source, math: u8) -> bool {
         let key = Some((*setup, source, math));
         if self.key == key {
             return false;
@@ -595,7 +595,7 @@ mod tests {
             for (on, depth) in
                 [([true, true], crate::acq::Depth::K4), ([true, false], crate::acq::Depth::K8)]
             {
-                let mut s = crate::start::Setup { tb, depth, ..Default::default() };
+                let mut s = crate::setup::Setup { tb, depth, ..Default::default() };
                 s.ch[0].on = on[0];
                 s.ch[1].on = on[1];
                 let r = s.acq().derive().rate_milli_sps();
@@ -728,7 +728,7 @@ mod tests {
         for tb in 0..35 {
             for range in [crate::fe::RANGE_MIN, crate::fe::RANGE_MAX] {
                 for pos in [-128, 127] {
-                    let mut setup = crate::start::Setup::default();
+                    let mut setup = crate::setup::Setup::default();
                     setup.tb = tb;
                     setup.ch[1].range = range;
                     setup.ch[1].pos = pos;
@@ -748,10 +748,10 @@ mod tests {
             stats: StatsRaw::default(),
         };
         let mut b = Buf(std::string::String::new());
-        report(&mut b, ChannelId::Ch1, &flat, &crate::start::Setup::default(), Probe::X1).unwrap();
+        report(&mut b, ChannelId::Ch1, &flat, &crate::setup::Setup::default(), Probe::X1).unwrap();
         assert_eq!(b.0, "MEAS1 f=- T=- d=- m=0 r=0 lv=0/0 mm=0/0 pp=0 n=0 ev=0 tk=0 rm=- g=0");
         // GND marker 1 div below centre, record mean at centre -> m = +1 div (GND-relative).
-        let mut s = crate::start::Setup::default();
+        let mut s = crate::setup::Setup::default();
         s.ch[0].pos = -crate::fe::PX_PER_DIV;
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[0].range as usize]);
         let mut b = Buf(std::string::String::new());
@@ -767,7 +767,7 @@ mod tests {
     fn values_per_kind() {
         // GND marker 1 div below centre; square of 400 samples: top +25 (40 %) / base -25 (60 %) codes, extremes
         // +27 / -26, 4 periods of 100 steps, high 40 / low 60 steps, edges 2 steps each.
-        let mut s = crate::start::Setup::default();
+        let mut s = crate::setup::Setup::default();
         s.ch[1].pos = -25;
         let rate = s.acq().derive().rate_milli_sps();
         let step_ps = 1_000_000_000_000_000 / rate;
@@ -836,7 +836,7 @@ mod tests {
     #[test]
     fn math_source_values() {
         use crate::chan_math::Unit;
-        let mut s = crate::start::Setup::default();
+        let mut s = crate::setup::Setup::default();
         s.ch[0].pos = -25; // not used by the Math stream
         let rate = s.acq().derive().rate_milli_sps();
         let step_ps = 1_000_000_000_000_000 / rate;
@@ -955,7 +955,7 @@ mod tests {
     /// 10k 12 000 uV (25 / 25, inside). Without a period or a running mean the take mean stays.
     #[test]
     fn mean_bounded_phase_locked_square() {
-        let mut s = crate::start::Setup { tb: 15, ..Default::default() };
+        let mut s = crate::setup::Setup { tb: 15, ..Default::default() };
         s.ch[0].range = 8;
         s.ch[0].pos = -2;
         assert_eq!(s.acq().derive().rate_milli_sps(), 500_000_000, "500 kSa/s");
@@ -1136,7 +1136,7 @@ mod tests {
     #[test]
     fn stats_reset_rows() {
         let mut s = Stats::new();
-        let setup = crate::start::Setup::default();
+        let setup = crate::setup::Setup::default();
         assert!(s.track(&setup, Source::CH1, 0), "first call = new key");
         s.push(&vals(Some(5), None));
         assert!(!s.track(&setup, Source::CH1, 0));
@@ -1176,7 +1176,7 @@ mod tests {
     /// the probe factor scales the channel's amplitude (CH2 x10 probe = +14 dB).
     #[test]
     fn pair_value_from_two_updates() {
-        let mut setup = crate::start::Setup::default();
+        let mut setup = crate::setup::Setup::default();
         setup.ch[0].on = true;
         setup.ch[1].on = true;
         let step = crate::bode::step_of(1_000_000_000, setup.acq().derive().rate_milli_sps());
@@ -1217,12 +1217,12 @@ mod tests {
     /// the rate split (the part above bit 20 and the part below).
     #[test]
     fn pair_delay_at_a_low_rate_is_a_quarter_period() {
-        let mut setup = crate::start::Setup::default();
+        let mut setup = crate::setup::Setup::default();
         setup.ch[0].on = true;
         setup.ch[1].on = true;
         let tb = (0..crate::acq::TIMEBASES as u8)
             .find(|&tb| {
-                crate::start::Setup { tb, ..setup }.acq().derive().rate_milli_sps() == 250_000
+                crate::setup::Setup { tb, ..setup }.acq().derive().rate_milli_sps() == 250_000
             })
             .expect("a timebase of 250 Sa/s");
         setup.tb = tb;
@@ -1252,7 +1252,7 @@ mod tests {
                 Ok(())
             }
         }
-        let mut setup = crate::start::Setup::default();
+        let mut setup = crate::setup::Setup::default();
         setup.ch[0].range = 10; // 1 V/div
         setup.ch[1].range = 11; // 2 V/div
         let u = Update {

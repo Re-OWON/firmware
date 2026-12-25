@@ -13,7 +13,7 @@ use scope_core::fe::Cal;
 use scope_core::phase::Stored;
 use scope_core::readout::ReadOut;
 use scope_core::selfcal::{self, Correction};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use settings::{CapPhase, PhaseKey};
 
 #[cfg_attr(

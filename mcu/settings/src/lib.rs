@@ -64,7 +64,7 @@ pub use scope_core::gen_settings::{GEN_SAVED_LEN, GenSaved};
 use scope_core::phase::Stored;
 pub use scope_core::phase::{CapPhase, PhaseKey};
 use scope_core::selfcal::Correction;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 pub use store::{Found, Store};
 
 mod cold;

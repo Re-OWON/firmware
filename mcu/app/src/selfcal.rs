@@ -366,7 +366,7 @@ impl App {
     /// edge-less input come every AUTO_TIMEOUT_MS, of a slow timebase every record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn update_wait_ms(s: &scope_core::start::Setup, n: u32) -> u32 {
+    fn update_wait_ms(s: &scope_core::setup::Setup, n: u32) -> u32 {
         let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
         (period * 2 * u64::from(n)).min(u64::from(u32::MAX)) as u32
     }

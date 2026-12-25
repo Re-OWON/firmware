@@ -10,7 +10,7 @@ use core::cell::Cell;
 use scope_core::channel::ChannelId;
 use scope_core::fft::Peak;
 use scope_core::measure::Source;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::user::Probe;
 extern crate std;
 use std::boxed::Box;

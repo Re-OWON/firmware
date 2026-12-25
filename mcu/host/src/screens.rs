@@ -106,7 +106,7 @@ pub(crate) fn fresh_check(dir: &Path) -> Result<i32, String> {
             pos_px,
         };
         let inp = LiveInput {
-            acq_mode: scope_core::start::AcqMode::Sample,
+            acq_mode: scope_core::setup::AcqMode::Sample,
             acq_lp: false,
             ets: scope_core::hold::EtsState::Off,
             running: true,

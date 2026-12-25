@@ -1,7 +1,7 @@
 //! The state of the acquisition engine (fpgamap::acquire) that the pure readers of a record need.
 
 /// The record generation and RUN/STOP state as the readers of the record need them (take loop,
-/// CSV save, screen read-back, SCPI, the `start::*` window functions; `Acquire::record`). A copy,
+/// CSV save, screen read-back, SCPI, the `setup::*` window functions; `Acquire::record`). A copy,
 /// so a reader holds no borrow of the owner.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct RecordView {
@@ -19,7 +19,7 @@ pub struct RecordView {
 }
 
 impl RecordView {
-    /// A running acquisition of a centred record (split 0), generation 0: for the `start::*`
+    /// A running acquisition of a centred record (split 0), generation 0: for the `setup::*`
     /// functions that read only the RUN/STOP state and the split.
     pub const RUNNING: RecordView =
         RecordView { stopped: false, gen: 0, gain: [1024; 2], split: 0 };

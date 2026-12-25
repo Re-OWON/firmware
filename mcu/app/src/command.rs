@@ -12,7 +12,7 @@ use crate::controls::{self, CentreWait, Means, fft_math_guard, menu_choices};
 use crate::scpi_tree::Mode;
 use scope_core::gen_settings::GenSettings;
 use scope_core::measure::Update;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use ui::gen_screen::GenUi;
 use ui::menu::{Key, KeyResult, Menu, UserSettings};
 use ui::note::Message;

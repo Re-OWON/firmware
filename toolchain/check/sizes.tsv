@@ -55,7 +55,7 @@ fnlines	mcu/host/src/read_bar.rs	fresh_slot	107
 fnlines	mcu/scope-core/src/decode/job.rs	bench_decode_vs_timing	136
 fnlines	mcu/scope-core/src/hold_ets.rs	ets_meas_run	164
 fnlines	mcu/scope-core/src/serial_rows.rs	serial_trigger_vectors	213
-fnlines	mcu/scope-core/src/start.rs	effective_segments_per_depth_format_and_choice	110
+fnlines	mcu/scope-core/src/setup.rs	effective_segments_per_depth_format_and_choice	110
 fnlines	mcu/scope-core/src/take.rs	cut_deep_record_reads_the_written_part_only	276
 fnlines	mcu/scope-core/src/take.rs	k16_takes_measure_one_due_lane	107
 fnlines	mcu/scope-core/src/take.rs	k8_takes_measure_one_due_lane	105

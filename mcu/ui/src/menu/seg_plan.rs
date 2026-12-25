@@ -1,7 +1,7 @@
 //! The segment state before the FPGA rows (fw `pass::screen::seg_sync`), beside `SegShown`, which
 //! it fills.
 use super::{Menu, MenuId, SegShown};
-use scope_core::start::SegLp;
+use scope_core::setup::SegLp;
 use scope_core::user::SEG_CHOICE_MAX;
 
 /// The most segments one record holds; the count and the capacity are clamped to it (`SegShown`
@@ -28,8 +28,8 @@ pub struct SegPlan {
 /// page 3 not shown (no work, no FPGA read).
 pub fn seg_plan(
     menu: &Menu,
-    user: &scope_core::start::Setup,
-    running: Option<scope_core::start::Setup>,
+    user: &scope_core::setup::Setup,
+    running: Option<scope_core::setup::Setup>,
 ) -> Option<SegPlan> {
     let page3 = menu.current().is_some_and(|(m, page)| m.id == MenuId::Hor && page == 2);
     let shown = running.unwrap_or(*user);
@@ -43,7 +43,7 @@ pub fn seg_plan(
         shown.acq().derive().segments().min(SEG_CAP) as u8
     };
     let max = if page3 {
-        scope_core::start::Setup { seg_lp: SegLp::of_segments(SEG_CHOICE_MAX), ..*user }
+        scope_core::setup::Setup { seg_lp: SegLp::of_segments(SEG_CHOICE_MAX), ..*user }
             .acq()
             .derive()
             .segments()

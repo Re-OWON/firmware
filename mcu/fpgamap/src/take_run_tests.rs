@@ -94,7 +94,7 @@ fn failing_model(s: &Setup) -> Model {
 }
 
 /// The bus with the window `win` of the record taken and ready, and the written part.
-fn taken(mut m: Model, s: &Setup, win: &Window) -> (Model, scope_core::start::Partial) {
+fn taken(mut m: Model, s: &Setup, win: &Window) -> (Model, scope_core::setup::Partial) {
     let (acq, roll) = (s.acq(), s.acq().roll(s.sweep, s.xy));
     crate::window::write(
         &mut m,
@@ -109,7 +109,7 @@ fn taken(mut m: Model, s: &Setup, win: &Window) -> (Model, scope_core::start::Pa
 
 /// Both lanes of the display window of `s`, read directly (spans::display_lanes; its columns: tests/display_reads.rs).
 fn direct_lanes(m: Model, s: &Setup) -> [[Span; SPAN_COLS]; 2] {
-    let win = scope_core::start::display_window(s, &REC);
+    let win = scope_core::setup::display_window(s, &REC);
     let (mut m, part) = taken(m, s, &win);
     let (mut out, r) = ([[EMPTY; SPAN_COLS]; 2], Render::default());
     let count = scope_core::window::take_pops(&win);
@@ -268,7 +268,7 @@ fn full_run_equals_direct() {
     );
 
     // spans: the same window read directly
-    let win = scope_core::start::display_window(&s, &REC);
+    let win = scope_core::setup::display_window(&s, &REC);
     let acq = s.acq();
     let direct = direct_lanes(model(&s), &s);
     for ch in 0..2 {
@@ -675,7 +675,7 @@ fn math_trace_on_lane_2() {
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| {
             !s.acq().roll(s.sweep, s.xy)
-                && scope_core::start::display_window(s, &REC).mode == scope_core::window::Mode::Pass
+                && scope_core::setup::display_window(s, &REC).mode == scope_core::window::Mode::Pass
         })
         .expect("a PASS timebase");
     let (sub, add, ch1) = math_lanes(&s);
@@ -697,7 +697,7 @@ fn math_trace_on_lane_2() {
 fn math_trace_zip_bounds() {
     let s = setup();
     assert!(matches!(
-        scope_core::start::display_window(&s, &REC).mode,
+        scope_core::setup::display_window(&s, &REC).mode,
         scope_core::window::Mode::Zip(_)
     ));
     let (sub, add, ch1) = math_lanes(&s);
@@ -763,7 +763,7 @@ fn math_on_lane_2_keeps_ch2() {
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| {
             !s.acq().roll(s.sweep, s.xy)
-                && scope_core::start::display_window(s, &REC).mode == scope_core::window::Mode::Pass
+                && scope_core::setup::display_window(s, &REC).mode == scope_core::window::Mode::Pass
         })
         .expect("a PASS timebase");
     let (_, add, ch1) = math_lanes(&s);
@@ -1395,7 +1395,7 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
     assert!(direct[1] != direct[2] && direct[2] != direct[3], "premise: the runs' spectra differ");
     let n = {
         let cfg = scope_core::take::Config {
-            display: scope_core::start::display_window(&s, &REC),
+            display: scope_core::setup::display_window(&s, &REC),
             depth: acq.depth.samples(),
             ch_on: acq.ch_on,
             measure: true,
@@ -2388,7 +2388,7 @@ fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| {
             !s.acq().roll(s.sweep, s.xy)
-                && scope_core::start::display_window(s, &REC).mode == scope_core::window::Mode::Pass
+                && scope_core::setup::display_window(s, &REC).mode == scope_core::window::Mode::Pass
         })
         .expect("a PASS timebase");
     let held = || model(&s);
@@ -2443,7 +2443,7 @@ fn math_run_ends_when_the_swap_never_clears() {
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| {
             !s.acq().roll(s.sweep, s.xy)
-                && scope_core::start::display_window(s, &REC).mode == scope_core::window::Mode::Pass
+                && scope_core::setup::display_window(s, &REC).mode == scope_core::window::Mode::Pass
         })
         .expect("a PASS timebase");
     let held = || model(&s);
@@ -2847,7 +2847,7 @@ fn lpf_zip_display_read_through_the_plan() {
         let s = Setup { tb, depth, ..Setup::default() };
         let acq = s.acq();
         assert_eq!(acq.ch_on, [true, true]);
-        let win = scope_core::start::display_window(&s, &REC);
+        let win = scope_core::setup::display_window(&s, &REC);
         let m = scope_core::chan_math::of_setup(op, &s, [1, 1]).unwrap();
         let (read, _) = scope_core::chan_math::display_read(&m, &win, &acq);
         assert!(
@@ -2997,7 +2997,7 @@ fn ets_run_bus_measure_decode_equal_sample() {
     let live = |gen: u32| RecordView { stopped: false, gen, gain: [1024; 2], split: 0 };
     let tb = (0..scope_core::acq::TIMEBASES as u8).find(|&tb| {
         let t = Setup { tb, ..s };
-        scope_core::start::display_window(&t, &live(0))
+        scope_core::setup::display_window(&t, &live(0))
             .interp_source()
             .is_some_and(|(_, r)| r >= scope_core::hold::ETS_MIN_RATIO)
     });
@@ -3101,7 +3101,7 @@ fn leaving_the_ch1_ch2_fft_view_draws_no_old_ets_trace() {
     (s.ch[0].on, s.ch[1].on) = (true, true);
     s.tb = (0..scope_core::acq::TIMEBASES as u8)
         .find(|&tb| {
-            scope_core::start::display_window(&Setup { tb, ..s }, &live(0))
+            scope_core::setup::display_window(&Setup { tb, ..s }, &live(0))
                 .interp_source()
                 .is_some_and(|(_, r)| r >= scope_core::hold::ETS_MIN_RATIO)
         })

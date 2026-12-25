@@ -8,7 +8,7 @@ use crate::drive::Drive;
 use app::command::App;
 use fat::Sector;
 use files::Lend as _;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use ui::menu::SETTINGS;
 
 mod hot;

@@ -8,7 +8,7 @@ use super::*;
 #[test]
 fn roll_display_passes_never_arm() {
     use crate::take;
-    use scope_core::start::{Setup, display_window};
+    use scope_core::setup::{Setup, display_window};
     use scope_core::take::{Config, Plan, Step};
     let roll = Setup { tb: scope_core::acq::ROLL_FROM_TB, ..Setup::default() };
     let acq = roll.acq();
@@ -70,13 +70,13 @@ fn one_record_feeds_the_whole_run() {
     // FIFO word per point.
     // 5 ns/div is SINGLE, two points in a word: the 30 points of the INTERP source,
     // `screen_read_interp_takes_the_source`.
-    whole_run(scope_core::start::Setup::default().tb, false, 600 + 4000);
+    whole_run(scope_core::setup::Setup::default().tb, false, 600 + 4000);
     whole_run(0, true, (30 + 4000) / 2);
 }
 
 fn whole_run(tb: u8, single: bool, words: u32) {
     use crate::take;
-    use scope_core::start::{Setup, display_window};
+    use scope_core::setup::{Setup, display_window};
     use scope_core::take::{Config, Plan, Step};
     let mut s = Setup { tb, depth: scope_core::acq::Depth::K4, ..Setup::default() };
     s.ch[0].on = false;
@@ -157,7 +157,7 @@ fn whole_run(tb: u8, single: bool, words: u32) {
 #[test]
 fn normal_wait_without_trigger_is_waiting() {
     use crate::take;
-    use scope_core::start::{Setup, display_window};
+    use scope_core::setup::{Setup, display_window};
     use scope_core::take::{Config, Plan, Step};
     let mut s =
         Setup { depth: scope_core::acq::Depth::K4, sweep: Sweep::Normal, ..Setup::default() };

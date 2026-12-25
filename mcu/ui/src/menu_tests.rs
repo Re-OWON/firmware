@@ -2015,7 +2015,7 @@ fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
     assert_eq!(m.current().unwrap().1, 1, "CH2 page 2");
     assert_eq!(m.key(Key::F3, 0), Event::Reapply, "re-apply");
     assert_eq!((m.user.invert(0), m.user.invert(1)), (0, 1));
-    let mut s = scope_core::start::Setup::default();
+    let mut s = scope_core::setup::Setup::default();
     scope_core::user::put_choices(&mut s, &m.user.acq_choices());
     assert_eq!((s.ch[0].invert, s.ch[1].invert), (false, true));
     assert_eq!(m.values(), saved, "not in the saved record");
@@ -3765,7 +3765,7 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
     let c = m.user.choices();
     assert_eq!(c.lp, 3);
     // XY and the FFT view keep the filter (it sits before every view); the Setup carries it
-    let mut s = scope_core::start::Setup::default();
+    let mut s = scope_core::setup::Setup::default();
     let c = AcqChoices { menu: c, runtime: RuntimeChoices::default() };
     scope_core::user::put_choices(&mut s, &c);
     assert_eq!(s.seg_lp.lp(), 3);

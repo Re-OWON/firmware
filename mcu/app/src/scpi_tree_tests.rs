@@ -9,7 +9,7 @@ use crate::scpi_tree::{
     Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts, Suspended,
 };
 use scope_core::acq::Depth;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Transport};
 use ui::gen_screen::{Field, Kind};
@@ -151,7 +151,7 @@ fn horizontal_and_acquire() {
 /// Unit (documents cause 2 of the h-pos row): at 200 us/div, 4K, both channels (500 kSa/s, zip 10, trigger sample
 /// 2000, window half span 1500) the read-out window can move 500 samples left of centre in the centred record, so
 /// :HOR:OFFS 2 is kept (Window::h_range_ps): beyond that pan range the record's pre/post split moves the trigger, so 2 div is kept and the
-/// clamp is the range: trigger sample 2000 (the record centre, map 3.0) + split max 1993 (scope-core start.rs: split in [-2000, 1993] at K4
+/// clamp is the range: trigger sample 2000 (the record centre, map 3.0) + split max 1993 (scope-core setup.rs: split in [-2000, 1993] at K4
 /// DUAL) = 3993, window at the record start = 2493 samples = +9.972 div; trigger sample 0 with the window at the record end = -2500 samples = -10 div.
 #[test]
 fn horizontal_offset_clamps_to_the_record() {
@@ -589,7 +589,7 @@ fn reset_keeps_system_settings() {
     b.take_changes();
     b.run("*RST");
     assert_eq!(b.run(":DISP:BRIG?"), "30%");
-    assert_eq!(*b.app.user, scope_core::start::Setup::default());
+    assert_eq!(*b.app.user, scope_core::setup::Setup::default());
     assert_eq!(b.app.gen.kind, Kind::Sine);
     assert_eq!(b.app.mode, Mode::Osc);
     assert!(!b.facts.stopped);
@@ -1366,11 +1366,11 @@ fn acquire_mode_hres_set_query() {
     b.run(":ACQ:MOD HRES");
     b.no_error();
     assert_eq!(b.run(":ACQ:MOD?"), "HRES");
-    assert_eq!(b.app.user.mode, scope_core::start::AcqMode::HiRes);
+    assert_eq!(b.app.user.mode, scope_core::setup::AcqMode::HiRes);
     assert!(
         !b.app.user.mode.is_peak()
             && !b.app.user.acq().derive().peak_active()
-            && b.app.user.acq().derive().regs.mode == scope_core::start::AcqMode::HiRes
+            && b.app.user.acq().derive().regs.mode == scope_core::setup::AcqMode::HiRes
     );
     assert!(b.head().contains(r#""TYPE":"HRES""#), "{}", b.head());
     b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
@@ -1390,7 +1390,7 @@ fn acquire_mode_ets_set_query() {
     b.no_error();
     assert_eq!(b.run(":ACQ:MOD?"), "ETS");
     assert!(b.app.settings.ets());
-    assert_eq!(b.app.user.mode, scope_core::start::AcqMode::Sample, "ETS runs the bus as Sample");
+    assert_eq!(b.app.user.mode, scope_core::setup::AcqMode::Sample, "ETS runs the bus as Sample");
     b.app.settings.set_hold(1);
     assert_eq!(b.run(":ACQ:MOD?"), "SAMPle");
     b.run(":ACQ:MOD SAMP");

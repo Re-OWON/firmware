@@ -2,7 +2,7 @@
 //! (`Ports::start`, fw acquire::Acquire) and the start / restart paths the keys, SCPI, the console, autoset and self-cal
 //! share. The engine's start is called from `start_shown` only; everything else restarts through it.
 use crate::command::{App, Ports};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use ui::note::{Message, Note};
 
 /// Why the engine started nothing (`Ports::refused`).

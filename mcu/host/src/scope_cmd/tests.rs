@@ -153,7 +153,7 @@ fn setup_reply_round_trip() {
     use scope_core::{
         acq::{Depth, Slope, Sweep},
         fe::Coupling,
-        start::{AcqMode, Setup},
+        setup::{AcqMode, Setup},
     };
     use ui::menu::Setting;
     let t = "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch1 on r9 p-12 ch2 off r0 p0 depth \

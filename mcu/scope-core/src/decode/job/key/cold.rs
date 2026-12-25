@@ -4,7 +4,7 @@ use super::*;
 
 impl Key {
     /// The event list's key of the written samples `written` = [lo, hi) of a record of `depth`
-    /// samples (start::Partial::samples: a cut deep record or a roll record holds stale data
+    /// samples (setup::Partial::samples: a cut deep record or a roll record holds stale data
     /// outside it, which would decode to garbage). `unwritten` saturates: a 64K record with nothing
     /// written reads one sample, which lists nothing.
     #[inline(never)]

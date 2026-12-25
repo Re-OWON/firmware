@@ -18,14 +18,14 @@ use super::*;
 )]
 fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     use crate::start::start;
-    use scope_core::start::{SegLp, Setup};
+    use scope_core::setup::{SegLp, Setup};
     use scope_core::window::Window;
     use scope_core::{
         acq::{AcqRegs, Depth, ReadWrite, tb_ns},
         fe::Channel,
         gen::Gen,
         record_view::RecordView,
-        start::display_window,
+        setup::display_window,
     };
     use std::slice::from_ref;
     let cal = scope_core::fe::Cal::parse(table).unwrap();
@@ -60,7 +60,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     let hpos = Setup { h_pos_ps: i64::MAX / 4, ..base };
     // peak: the fw's own PEAK start (Setup peak, AcqDerived::peak_active at 500 us/div 4K), no
     // re-written acq group
-    let peak = Setup { mode: scope_core::start::AcqMode::Peak, ..base };
+    let peak = Setup { mode: scope_core::setup::AcqMode::Peak, ..base };
     assert!(peak.acq().derive().peak_active());
     let rec_w = scope_core::take::record_window(1000);
     let rec_full = scope_core::take::record_window(4000);
@@ -1036,7 +1036,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             .expect("a DUAL time base")
     };
     let hires = dual_tb(
-        Setup { mode: scope_core::start::AcqMode::HiRes, sweep: Sweep::Normal, ..k4(base) },
+        Setup { mode: scope_core::setup::AcqMode::HiRes, sweep: Sweep::Normal, ..k4(base) },
         &|i| i % 2 == 1 && (16..256).contains(&i),
     );
     let k_hires = hires.acq().derive().regs.sample_div.ilog2();
@@ -1289,7 +1289,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         //  (truth CENTRE / TRIGPOS, PEAK tolerance 2 samples): falling, Normal, K4, 500 us/div PEAK
         centre(
             "centre_peak_zip",
-            Setup { mode: scope_core::start::AcqMode::Peak, ..k4(falling) },
+            Setup { mode: scope_core::setup::AcqMode::Peak, ..k4(falling) },
             Fmt::Peak,
             "zip",
             Hp::Centre,
@@ -1331,12 +1331,12 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
 
 /// `s` with a normal-sweep serial trigger on value `v` of the bus `opts`.
 fn serial_trigger(
-    s: scope_core::start::Setup,
+    s: scope_core::setup::Setup,
     v: scope_core::acq::SerialValue,
     opts: scope_core::decode::menu::DecodeOptions,
-) -> scope_core::start::Setup {
+) -> scope_core::setup::Setup {
     use scope_core::acq::{TrigKind, TrigQual};
-    scope_core::start::Setup {
+    scope_core::setup::Setup {
         sweep: Sweep::Normal,
         trig_qual: TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial_value(v),
         trig_decode: scope_core::decode::menu::PackedOptions::new(opts),

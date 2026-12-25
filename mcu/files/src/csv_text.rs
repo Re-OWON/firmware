@@ -245,11 +245,11 @@ impl WindowRows {
         &self,
         acq: &scope_core::acq::Acq,
         win: &scope_core::window::Window,
-        part: scope_core::start::Partial,
+        part: scope_core::setup::Partial,
     ) -> (u32, u32) {
         // a roll record's cut mask is that of the display window itself (`Window::roll_miss`)
         let read = match part {
-            scope_core::start::Partial::Roll { .. } => *win,
+            scope_core::setup::Partial::Roll { .. } => *win,
             _ => self.raw_window(win),
         };
         part.mask(acq, &read)
@@ -426,7 +426,7 @@ fn sample_ps(acq: &scope_core::acq::Acq) -> u64 {
 /// deep record cut by a stop request = `window::cut_samples` clamped to the record, the rules of
 /// take::Plan::set_partial; every other record = all of it). PEAK: whole pairs
 /// (record sample 0 starts a (min, max) pair).
-pub fn record_part(acq: &scope_core::acq::Acq, part: scope_core::start::Partial) -> (u32, u32) {
+pub fn record_part(acq: &scope_core::acq::Acq, part: scope_core::setup::Partial) -> (u32, u32) {
     let scope_core::window::Samples { lo, hi } = part.samples(acq);
     if acq.derive().peak_active() {
         let hi = hi & !1;
@@ -594,7 +594,7 @@ mod tests {
     use crate::{SAVE_DEADLINE_MS, save_overdue};
     use fpga_model::{Fmt, Record};
     use scope_core::acq::AcqMode;
-    use scope_core::start::Partial;
+    use scope_core::setup::Partial;
     use std::string::String;
 
     fn leaked_claim() -> scope_core::readout::Claim<'static> {

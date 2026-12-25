@@ -7,7 +7,7 @@ use crate::settings_rules_tests::recall;
 use fat::SECTOR;
 use scope_core::acq::{Slope, Sweep, TrigKind, TrigQual};
 use scope_core::decode::menu::{Protocol, protocol, with_protocol};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use settings::{Context, SLOTS, Saved, SlotOp, Slots, State, decode, decode_slot, encode};
 use ui::menu::{SETTINGS, Setting, UserSettings, appended_values};
 use ui::refs::RefMenuWrite;

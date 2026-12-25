@@ -60,8 +60,8 @@ pub const SCAN_TB: u8 = 15;
     clippy::field_reassign_with_default,
     reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
 )]
-pub fn scan_setup(user: &scope_core::start::Setup) -> scope_core::start::Setup {
-    let mut s = scope_core::start::Setup::default();
+pub fn scan_setup(user: &scope_core::setup::Setup) -> scope_core::setup::Setup {
+    let mut s = scope_core::setup::Setup::default();
     s.bw_limit = user.bw_limit;
     for ch in s.ch.iter_mut() {
         ch.on = true;
@@ -72,7 +72,7 @@ pub fn scan_setup(user: &scope_core::start::Setup) -> scope_core::start::Setup {
     }
     s.tb = SCAN_TB;
     s.sweep = scope_core::acq::Sweep::Auto;
-    s.mode = scope_core::start::AcqMode::Sample;
+    s.mode = scope_core::setup::AcqMode::Sample;
     s
 }
 
@@ -99,9 +99,9 @@ pub struct ScanWindow {
 
 impl ScanWindow {
     /// The window for the running setup `scan` (`scan_setup`).
-    pub fn of(scan: &scope_core::start::Setup) -> ScanWindow {
+    pub fn of(scan: &scope_core::setup::Setup) -> ScanWindow {
         let rec = scope_core::record_view::RecordView::RUNNING; // `scan_setup`: h_pos 0, split 0
-        ScanWindow { window: scope_core::start::display_window(scan, &rec), at: scan.place(&rec) }
+        ScanWindow { window: scope_core::setup::display_window(scan, &rec), at: scan.place(&rec) }
     }
 }
 
@@ -166,7 +166,7 @@ impl Offsets {
 
 /// The `Offsets` of `scan` (a `scan_setup`) as start::start writes them
 /// (scope_core::fe::front_end).
-pub fn scan_offsets(cal: &scope_core::fe::Cal, scan: &scope_core::start::Setup) -> Offsets {
+pub fn scan_offsets(cal: &scope_core::fe::Cal, scan: &scope_core::setup::Setup) -> Offsets {
     let r = |c: usize| {
         scan.ch[c].range.clamp(scope_core::fe::RANGE_MIN, scope_core::fe::RANGE_MAX) as usize
     };

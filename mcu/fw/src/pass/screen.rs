@@ -70,7 +70,7 @@ pub(crate) struct ScreenView<'a> {
 
 impl<'a> ScreenView<'a> {
     /// The running acquisition's setup (None = nothing started).
-    pub(crate) fn setup(&self) -> Option<&'a scope_core::start::Setup> {
+    pub(crate) fn setup(&self) -> Option<&'a scope_core::setup::Setup> {
         self.screen.running.then_some(self.screen.shown)
     }
 }
@@ -183,7 +183,7 @@ pub(crate) fn shot_hold_scope(
     ac: &mut acquire::Acquire,
     fpga: &mut impl fpgamap::Bus,
     mode: Mode,
-    setup: Option<&scope_core::start::Setup>,
+    setup: Option<&scope_core::setup::Setup>,
 ) {
     if mode == Mode::Osc {
         ac.engine.shot_hold(fpga, setup);
@@ -194,7 +194,7 @@ pub(crate) fn shot_hold_scope(
 #[inline(always)] // every idle draw pass: no call from the hot block into slow flash
 fn held_now(
     engine: &fpgamap::acquire::Acquire,
-    setup: Option<&scope_core::start::Setup>,
+    setup: Option<&scope_core::setup::Setup>,
     fpga: &mut impl fpgamap::Bus,
 ) -> bool {
     setup.is_some_and(|s| engine.held(fpga, s))

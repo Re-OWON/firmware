@@ -439,7 +439,7 @@ pub const SCREEN_POINTS: usize = 600;
 
 /// The written samples [lo, hi) of a record, counted from its first one: lo <= hi <= the depth. The
 /// raw range of a taken record (`TakenRecord::samples`) can reach past both ends of the record;
-/// `within`, called once where the record is read (`start::Partial::of`), cuts it.
+/// `within`, called once where the record is read (`setup::Partial::of`), cuts it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Samples {
     pub lo: u32,
@@ -1146,7 +1146,7 @@ mod tests {
             lp: 0,
         };
         let part =
-            crate::start::Partial::of(&k4, false, || unreachable!("a slot record reads no row"));
+            crate::setup::Partial::of(&k4, false, || unreachable!("a slot record reads no row"));
         assert_eq!(part.mask(&k4, &Window::of(&k4)), (0, 0), "slot record: no cut");
         // Records that fit one slot are never deep (S16K DUAL / SINGLE / PEAK, K32 SINGLE)
         let single = |depth| {
@@ -1206,7 +1206,7 @@ mod tests {
                 let whole = (0, (0..u32::from(w.win_len)).filter(after).count() as u32);
                 for short in [0u16, 100, 0xFFFF] {
                     for len in [cap, cap / 2, 1000, 1, 0] {
-                        let part = crate::start::Partial::of(&a, false, || TakenRecord {
+                        let part = crate::setup::Partial::of(&a, false, || TakenRecord {
                             len,
                             start: short & 0x7FFF,
                             reference: 0,

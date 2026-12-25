@@ -12,14 +12,14 @@ fn phase_apply_writes_target_then_strobe() {
 fn phase_scan_setup_flips_at_gnd() {
     // the scan must run where GND flips mid-scale (1 V/div), not in RANGE_MAX; nothing else of the
     // user setup is taken over.
-    let mut user = scope_core::start::Setup::default();
+    let mut user = scope_core::setup::Setup::default();
     user.ch[1].on = false;
     user.ch[0].range = scope_core::fe::RANGE_MAX;
     user.ch[0].pos = 40;
     user.tb = 3;
     user.sweep = Sweep::Single;
     user.trig_level_px = 17;
-    user.mode = scope_core::start::AcqMode::Peak;
+    user.mode = scope_core::setup::AcqMode::Peak;
     let s = phase::scan_setup(&user);
     assert!(s.ch.iter().all(|c| c.on
         && c.range == 10
@@ -45,7 +45,7 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
         pos: -40,
         invert: true,
     };
-    let mut user = scope_core::start::Setup {
+    let mut user = scope_core::setup::Setup {
         ch: [ch; 2],
         bw_limit: [false; 2],
         tb: 3,
@@ -66,14 +66,14 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
         },
         trig_decode: scope_core::decode::menu::PackedOptions::ZERO,
         xy: true,
-        mode: scope_core::start::AcqMode::Peak,
-        seg_lp: scope_core::start::SegLp::OFF,
+        mode: scope_core::setup::AcqMode::Peak,
+        seg_lp: scope_core::setup::SegLp::OFF,
     };
     user.seg_lp.set_segments(4);
     user.seg_lp.set_lp(4);
-    assert_ne!(user, scope_core::start::Setup::default());
-    assert_eq!(phase::scan_setup(&user), phase::scan_setup(&scope_core::start::Setup::default()));
-    assert_eq!(phase::scan_setup(&scope_core::start::Setup::default()).bw_limit, [false; 2]);
+    assert_ne!(user, scope_core::setup::Setup::default());
+    assert_eq!(phase::scan_setup(&user), phase::scan_setup(&scope_core::setup::Setup::default()));
+    assert_eq!(phase::scan_setup(&scope_core::setup::Setup::default()).bw_limit, [false; 2]);
     user.bw_limit = [true, false];
     assert_eq!(phase::scan_setup(&user).bw_limit, [true, false]);
 }

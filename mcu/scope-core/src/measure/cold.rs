@@ -10,7 +10,7 @@ use super::*;
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn pair_value(
     meas: &[Option<Update>; 2],
-    setup: &crate::start::Setup,
+    setup: &crate::setup::Setup,
     probe: [Probe; 2],
     k: Kind,
 ) -> Option<Value> {
@@ -47,7 +47,7 @@ impl Update {
     /// edges) or no running mean = the take mean as is (no such bias without edges).
     // Use: once per measure tick and reader.
     #[inline(never)]
-    pub fn mean_gnd_milli_code(&self, setup: &crate::start::Setup, ch: ChannelId) -> i32 {
+    pub fn mean_gnd_milli_code(&self, setup: &crate::setup::Setup, ch: ChannelId) -> i32 {
         self.mean_milli_code_at(setup.acq().derive().rate_milli_sps(), setup.ch[ch.index()].pos)
     }
 }

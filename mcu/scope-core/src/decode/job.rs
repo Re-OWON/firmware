@@ -30,7 +30,7 @@ use crate::decode::{
     menu::{DecodeOptions, PackedOptions, Protocol},
 };
 use crate::record_view::RecordView;
-use crate::start::{self, Setup};
+use crate::setup::{self, Setup};
 use crate::take::DecodeTake;
 use crate::window::{COLS, Mode, Window};
 
@@ -122,7 +122,7 @@ pub fn want(
     // RUN has a key too (live: the take runs' paced decode reads, no take of its own)
     let live = !held(setup);
     let rate = (a.derive().rate_milli_sps() / 1000).min(u64::from(u32::MAX)) as u32;
-    Ok(Key::new(rec.gen, options, start::display_window(setup, rec), rate).with_live(live))
+    Ok(Key::new(rec.gen, options, setup::display_window(setup, rec), rate).with_live(live))
 }
 
 /// The decoder state of one decode, by protocol (one at a time; the list is the job's).
@@ -931,7 +931,7 @@ mod tests {
         let mut s = Setup {
             tb: 16,
             depth: Depth::K8,
-            mode: if peak { crate::start::AcqMode::Peak } else { crate::start::AcqMode::Sample },
+            mode: if peak { crate::setup::AcqMode::Peak } else { crate::setup::AcqMode::Sample },
             ..Setup::default()
         };
         s.ch[0].on = true;
@@ -1613,7 +1613,7 @@ mod tests {
         );
     }
 
-    /// A cut / roll record (start::Partial::samples): the list decodes the written part only, the
+    /// A cut / roll record (setup::Partial::samples): the list decodes the written part only, the
     /// page's `offset` maps its entries back to record samples; the frames outside the part are not
     /// listed.
     #[test]

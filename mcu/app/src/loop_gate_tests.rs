@@ -122,7 +122,7 @@ fn decode_want_follows_the_real_loop_hold() {
     use scope_core::decode::job::{Idle, want};
     use scope_core::decode::menu::{DEFAULT, DecodeItem};
     use scope_core::record_view::RecordView;
-    use scope_core::start::Setup;
+    use scope_core::setup::Setup;
     let on = DecodeItem::Decode.put(DEFAULT, 1);
     let mut s = Setup { tb: 16, depth: Depth::K8, ..Setup::default() };
     s.ch[0].on = true;

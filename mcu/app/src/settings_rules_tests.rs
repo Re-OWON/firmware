@@ -288,7 +288,7 @@ fn recall_takes_the_stored_invert_and_ends_segments_off() {
         let stored = if default {
             let fresh = UserSettings::new();
             crate::command::SavedState {
-                setup: scope_core::start::Setup::default(),
+                setup: scope_core::setup::Setup::default(),
                 menu: fresh.values(),
                 measures: fresh.measures(),
             }

@@ -31,7 +31,7 @@ pub enum Lanes {
 /// The samples a decode reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reads {
-    /// The display window of the held record (start::display_window) and its pre-roll: the bus row.
+    /// The display window of the held record (setup::display_window) and its pre-roll: the bus row.
     Window(Window),
     /// The event list: a record of `depth` samples from `first` on, less the last `unwritten`.
     Record { depth: Depth, first: u16, unwritten: u16 },

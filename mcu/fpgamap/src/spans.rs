@@ -323,7 +323,7 @@ pub struct DisplayRead<'a> {
     pub win: &'a scope_core::window::Window,
     pub acq: &'a scope_core::acq::Acq,
     /// The written part of the record.
-    pub part: scope_core::start::Partial,
+    pub part: scope_core::setup::Partial,
     /// Trace style Vectors, else Join (`Style::of`).
     pub vectors: bool,
 }
@@ -973,7 +973,7 @@ mod lane2_tests {
     use crate::span_port::SpanPort;
     use fpga_model::{RegFile, Words};
     use scope_core::acq::{Acq, AcqMode, Depth};
-    use scope_core::start::Partial;
+    use scope_core::setup::Partial;
     use scope_core::window::Window;
     use std::vec::Vec;
 

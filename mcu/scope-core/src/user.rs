@@ -17,7 +17,7 @@ use crate::hold::HoldMode;
 use crate::measure;
 use crate::serial_rows::ReadWrite;
 use crate::spans::LaneOwner;
-use crate::start::Setup;
+use crate::setup::Setup;
 
 mod cold;
 
@@ -349,7 +349,7 @@ impl UserSettings {
     }
 
     /// The unit of the Math item (1 div, at the probe tip) over `setup`; None = Math Off.
-    pub fn math_unit(&self, setup: &crate::start::Setup) -> Option<crate::chan_math::Unit> {
+    pub fn math_unit(&self, setup: &crate::setup::Setup) -> Option<crate::chan_math::Unit> {
         crate::chan_math::of_setup(
             self.math_packed(),
             setup,

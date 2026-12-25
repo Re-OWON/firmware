@@ -9,7 +9,7 @@ use scope_core::fe::Cal;
 use scope_core::phase::Stored;
 use scope_core::phase::{CapPhase, PhaseKey};
 use scope_core::readout::{Holder::Scan, test_claim};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use std::cell::{Cell, RefCell};
 
 use crate::test_record::TABLE;

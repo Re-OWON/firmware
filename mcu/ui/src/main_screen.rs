@@ -322,8 +322,8 @@ pub fn reference_view(t: &mut LiveText) -> MainView<'_> {
 }
 
 /// The HOR cell's tag of an acquisition mode.
-pub fn acq_tag(mode: scope_core::start::AcqMode) -> &'static str {
-    use scope_core::start::AcqMode;
+pub fn acq_tag(mode: scope_core::setup::AcqMode) -> &'static str {
+    use scope_core::setup::AcqMode;
     match mode {
         AcqMode::Sample => "Sa",
         AcqMode::Peak => "Pk",
@@ -438,7 +438,7 @@ pub struct RecordWindow {
 #[derive(Clone, Copy, Debug)]
 pub struct LiveInput {
     /// The Acquisition mode in effect (Setup.mode; the HOR cell's tag).
-    pub acq_mode: scope_core::start::AcqMode,
+    pub acq_mode: scope_core::setup::AcqMode,
     /// The acquisition low-pass is on (Setup.lp != 0; the HOR cell's " LP" after the tag).
     pub acq_lp: bool,
     /// Acquisition ETS state (`MainView::ets`).
@@ -760,7 +760,7 @@ mod low_battery_warn_tests {
             pos_px: 0,
         };
         let inp = LiveInput {
-            acq_mode: scope_core::start::AcqMode::Sample,
+            acq_mode: scope_core::setup::AcqMode::Sample,
             acq_lp: false,
             ets: scope_core::hold::EtsState::Off,
             running: true,

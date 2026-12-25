@@ -10,7 +10,7 @@ use scope_core::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep, TIMEBASES};
 use scope_core::chan_math::{Lane, Math, Op, display_read};
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::spans::{EMPTY, SPAN_COLS, Span};
-use scope_core::start::Partial;
+use scope_core::setup::Partial;
 use scope_core::trig_align::{Align, Edge};
 use scope_core::window::{ChanY, Mode, Place, Window};
 
@@ -1223,7 +1223,7 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
 /// that end `after` samples after the trigger and / or begin `before` samples before it, many phases of the edge.
 fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
     use scope_core::hold::{EtsRun, EtsState, Hold};
-    let setup = &scope_core::start::Setup::default();
+    let setup = &scope_core::setup::Setup::default();
     let run = EtsRun { setup, stopped: false, eligible: true, gain: [1024; 2] };
     let (mut bad, mut cases, mut partial_bins) = (Vec::new(), 0, 0);
     let deep = (0..TIMEBASES as u8)

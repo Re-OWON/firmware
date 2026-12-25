@@ -55,11 +55,11 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
             - if setup.is_some() {
                 let (rec, roll) = (engine.record(), shown.roll());
                 let part = if roll && rec.stopped {
-                    scope_core::start::Partial::Whole
+                    scope_core::setup::Partial::Whole
                 } else {
                     fpgamap::take::read_part(&mut *fpga, &shown.record_acq(rec.split), roll)
                 };
-                let (skip, tail) = scope_core::start::screen_cut(&shown, &rec, part);
+                let (skip, tail) = scope_core::setup::screen_cut(&shown, &rec, part);
                 skip + tail
             } else {
                 0

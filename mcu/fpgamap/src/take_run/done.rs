@@ -153,8 +153,8 @@ pub(super) fn hold_frame(
     // The record generation was held at a run's first take (`capture_run_means`; it stays held until
     // the generation changes)
     let gen_held = matches!(res.held_run_means, Some((g, _)) if g == *gen);
-    let single = scope_core::start::fed_once(s, gen_held);
-    let stepped = scope_core::start::stepped(s, gen_held);
+    let single = scope_core::setup::fed_once(s, gen_held);
+    let stepped = scope_core::setup::stepped(s, gen_held);
     let feed = hold::Feed {
         setup: s,
         gen: *gen,

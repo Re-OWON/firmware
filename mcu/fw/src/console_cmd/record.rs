@@ -10,7 +10,7 @@ use fpgamap::Bus;
 use fpgamap::take;
 use fpgamap::window;
 use scope_core::channel::ChannelId;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::window::Window;
 
 /// Console lines of the held record: re-takes (RTAKE?) and dumps (RDUMP?: header, record and display pages).
@@ -161,9 +161,9 @@ fn record_dump(
                             let (scope_core::window::Samples { lo, hi }, kind) = (
                                 part.samples(&s.record_acq(rec.split)),
                                 match part {
-                                    scope_core::start::Partial::Whole => "whole",
-                                    scope_core::start::Partial::Cut { .. } => "cut",
-                                    scope_core::start::Partial::Roll { .. } => "roll",
+                                    scope_core::setup::Partial::Whole => "whole",
+                                    scope_core::setup::Partial::Cut { .. } => "cut",
+                                    scope_core::setup::Partial::Roll { .. } => "roll",
                                 },
                             );
                             out.say(reply::dump_written(&reply::DumpWritten {
@@ -209,7 +209,7 @@ fn record_dump(
 #[inline(never)]
 fn rdump_header(
     fpga: &mut crate::Fpga,
-    s: &scope_core::start::Setup,
+    s: &scope_core::setup::Setup,
     lane: ChannelId,
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
@@ -254,7 +254,7 @@ fn written_take(
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
     claim: &mut scope_core::readout::Claim<'_>,
-) -> Result<scope_core::start::Partial, &'static str> {
+) -> Result<scope_core::setup::Partial, &'static str> {
     let bus = &mut *fpga;
     let result = take_ready(
         bus,
@@ -279,7 +279,7 @@ fn take_ready(
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
     claim: &mut scope_core::readout::Claim<'_>,
-) -> Result<scope_core::start::Partial, &'static str> {
+) -> Result<scope_core::setup::Partial, &'static str> {
     let (acq, roll) = (setup.record_acq(rec.split), setup.roll());
     let mut at = setup.place(rec);
     window::write(bus, win, at);
@@ -391,7 +391,7 @@ fn dump_take(
 ) -> Result<RecordDump, &'static str> {
     let bus = &mut *fpga;
     let acq = setup.record_acq(rec.split);
-    let shown = scope_core::start::display_window(setup, &rec);
+    let shown = scope_core::setup::display_window(setup, &rec);
     let depth = acq.depth.samples();
     let page_start = page.map(|p| u32::from(p) * console::DUMP_PAGE as u32);
     // The points to drain: the depth, not the window row, which holds at most 0xFFFF (one short of a 64K record);

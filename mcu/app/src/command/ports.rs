@@ -5,7 +5,7 @@ use crate::controls::Means;
 use scope_core::acq::Depth;
 use scope_core::fft::Fft;
 use scope_core::gen::Gen;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 
 /// Why a generator write was refused (nothing was written).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

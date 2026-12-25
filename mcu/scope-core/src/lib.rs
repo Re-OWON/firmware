@@ -53,7 +53,7 @@ pub mod selfcal;
 pub mod serial_rows;
 mod slow_str;
 pub mod spans;
-pub mod start;
+pub mod setup;
 pub mod take;
 /// The console `SHADOW` argument types `TakeLoop` / `FftRequest` (parsed by console, acted on by
 /// app + fw).

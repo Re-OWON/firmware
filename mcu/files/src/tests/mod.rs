@@ -7,7 +7,7 @@ use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, Outcome, SECTOR};
 use fat::{Sector, Volume};
 use scope_core::readout::ReadOut;
 use scope_core::record_view::RecordView;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{boxed::Box, vec, vec::Vec};
@@ -172,7 +172,7 @@ fn codes() -> Vec<i8> {
 /// half up).
 fn window_rows(setup: &Setup) -> Vec<i8> {
     let acq = setup.acq();
-    let win = scope_core::window::take_window(&scope_core::start::display_window(setup, &REC));
+    let win = scope_core::window::take_window(&scope_core::setup::display_window(setup, &REC));
     let codes = codes();
     let first = win.first().rem_euclid(codes.len() as i32) as usize;
     let at = |k: usize| i16::from(codes[(first + k) % codes.len()]);

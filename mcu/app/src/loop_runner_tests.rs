@@ -841,7 +841,7 @@ mod console_take_run {
     use fpgamap::take_run::{Outcome, RunReads, RunRecord, TakeRunBufs, TakeRunner};
     use scope_core::readout::{Holder, ReadOut};
     use scope_core::record_view::RecordView;
-    use scope_core::start::Setup;
+    use scope_core::setup::Setup;
     use scope_core::take::ARENA_POINTS;
     use std::boxed::Box;
     use std::vec::Vec;

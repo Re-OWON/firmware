@@ -18,7 +18,7 @@ use scope_core::acq::Depth;
 use scope_core::fe::Cal;
 use scope_core::fft::{Fft, MenuItem};
 use scope_core::gen::Gen;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Scpi, Transport};
 use ui::menu::{Event, Key, Menu, UserSettings};

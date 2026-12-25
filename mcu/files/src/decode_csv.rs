@@ -33,7 +33,7 @@ use scope_core::decode::{
     self,
     menu::{DecodeOptions, Format, PackedOptions},
 };
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 
 /// The export file (one name: the list of the shown record).
 pub const NAME: &str = "DECODE.CSV";

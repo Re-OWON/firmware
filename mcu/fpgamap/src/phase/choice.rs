@@ -13,7 +13,7 @@ use super::{FALLBACK, PERIOD};
 use crate::Bus;
 use scope_core::fe::Cal;
 use scope_core::readout::Claim;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 
 /// What a choice needs besides the bus and the claim: the calibration, the user setup (the scan setup derives from it),
 /// the host's watchdog kick (every SCAN_KICK_POLLS waits), time base and scan log.

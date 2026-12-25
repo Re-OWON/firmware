@@ -15,7 +15,7 @@ use scope_core::channel::ChannelId;
 use scope_core::measure;
 use scope_core::readout::{Claim, Holder, ReadOut};
 use scope_core::record_view::RecordView;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::user::{Probe, ProbeUnit};
 
 // HYPOTHESIS: popping one lane and releasing is enough; RDUMP? (first / last page, CRC)
@@ -87,7 +87,7 @@ impl Taken {
     /// The record of this save is still the shown one (start::same_record: same setup, no restart /
     /// since the take).
     fn same(&self, setup: Option<&Setup>, rec: &RecordView) -> bool {
-        scope_core::start::same_record(&self.setup, self.gen, setup, rec.gen)
+        scope_core::setup::same_record(&self.setup, self.gen, setup, rec.gen)
     }
 }
 
@@ -236,7 +236,7 @@ impl CsvIo {
             gen: rec.gen,
             ms,
             rows,
-            window: scope_core::start::display_window(setup, rec),
+            window: scope_core::setup::display_window(setup, rec),
             roll,
             at: setup.place(rec),
             head: 0,

@@ -31,7 +31,7 @@
 
 use crate::measure::Kind;
 use crate::spans::LaneOwner;
-use crate::start::Setup;
+use crate::setup::Setup;
 
 #[path = "hold_ets.rs"]
 mod ets;
@@ -150,7 +150,7 @@ pub struct Feed<'a> {
     pub stopped: bool,
     /// Single sweep: a record generation is fed once (its later runs re-take the same held record)
     pub single: bool,
-    /// A held segmented record (`start::fed_once`'s segment term): every record generation is the stepped
+    /// A held segmented record (`setup::fed_once`'s segment term): every record generation is the stepped
     /// segment k, so a new generation restarts the hold and shows segment k alone, RUN/STOP-held or not.
     pub stepped: bool,
     /// model / main-loop time in ms (Persist generations)

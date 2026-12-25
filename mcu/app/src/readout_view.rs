@@ -6,7 +6,7 @@ use scope_core::{
     fe::Channel,
     hold::{Hold, MaskCounts, trend_scaled},
     measure::{self, Kind, Source, Stats, StatsRaw, Update},
-    start::Setup,
+    setup::Setup,
 };
 use ui::menu::UserSettings;
 use ui::screen::{CounterShown, MeasShown};

@@ -38,7 +38,7 @@ use scope_core::hold::{self, Hold, HoldMode};
 use scope_core::meas_stream::{LevelHistogram, SignalLevels, Thresholds, Timing, TimingResult};
 use scope_core::spans::LaneOwner;
 use scope_core::spans::{SPAN_COLS, Span};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::take::{ARENA_POINTS, ComputeStep, FftSize, FftTake};
 use scope_core::take::{Lane, Plan, Purpose, Step};
 use scope_core::window::{Render, Window};
@@ -339,7 +339,7 @@ struct Run<'a> {
     /// (`take::placed_part`).
     at: scope_core::window::Place,
     /// The written part of the run's record (`take::read_part`), read once at the display take's READY; None before.
-    part: Option<scope_core::start::Partial>,
+    part: Option<scope_core::setup::Partial>,
     /// The trigger lane's sub-sample alignment skip of this run's display read (trig_align); None before it is read.
     align_skip: Option<u16>,
     /// The paired (Math) display read drawn so far when it pops in
@@ -351,7 +351,7 @@ struct Run<'a> {
 impl Run<'_> {
     /// The run's record is still the one shown (same setup, no restart / since start); else the outcome fails.
     fn same(&self, setup: Option<&Setup>, rec: RecordView) -> bool {
-        scope_core::start::same_record(&self.setup, self.gen, setup, rec.gen)
+        scope_core::setup::same_record(&self.setup, self.gen, setup, rec.gen)
     }
 }
 

@@ -356,7 +356,7 @@ fn gen_measure_vs_truth() {
                 continue;
             }
             let label = if tb == "2us" { "2.0us" } else { tb };
-            let mut setup = scope_core::start::Setup::default();
+            let mut setup = scope_core::setup::Setup::default();
             setup.tb = scope_core::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8;
             let rate = setup.acq().derive().rate_milli_sps();
             let pops = pops_of(rest);

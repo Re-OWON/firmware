@@ -207,11 +207,11 @@ pub struct Acq {
     pub mode: AcqMode,
     /// Place of the trigger in the record: samples right of the record's middle (`trig_sample` = N/2 + split).
     /// 0 = the centred record; set from the horizontal position beyond the window's pan range (pan first, split the
-    /// rest: `Window::split_for`, `start::Setup::acq`); even in SINGLE / PEAK (one element = 2 samples); held within
+    /// rest: `Window::split_for`, `setup::Setup::acq`); even in SINGLE / PEAK (one element = 2 samples); held within
     /// `split_bounds` by `regs`.
     pub split: i32,
     /// The user's Segments choice as log2 of the segment count (0 = off, 1..4 = 2..16 segments; values above 4
-    /// act as 4); `start::Setup::acq` gives 0 in roll. The record's effective count is `AcqRegs::seg_log2` (`seg_log2_of`).
+    /// act as 4); `setup::Setup::acq` gives 0 in roll. The record's effective count is `AcqRegs::seg_log2` (`seg_log2_of`).
     pub seg_choice: u8,
     /// The acquisition low-pass k 0..=4 (0 = off; menu Low-pass, `SegLp::lp`): row 0x23 `acq_lp` = `AcqRegs::lp`.
     pub lp: u8,
@@ -239,7 +239,7 @@ pub struct AcqRegs {
     pub lp: u8,
 }
 
-/// The Acquisition setting (menu Acquisition: Sample, Peak, HiRes; `start::Setup::mode`, `Acq::mode`, `AcqRegs::mode`):
+/// The Acquisition setting (menu Acquisition: Sample, Peak, HiRes; `setup::Setup::mode`, `Acq::mode`, `AcqRegs::mode`):
 /// one field, so Peak and HiRes never come together.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcqMode {
@@ -322,7 +322,7 @@ pub const STORE_BYTES: u32 = 2 * SLOT_BYTES;
 /// ignored) runs with for the user choice `choice` (log2, `Acq::seg_choice`): the largest n <= min(choice, 4) whose
 /// segment (`STORE_BYTES >> n`: segment k at byte k x (65536 >> n)) holds the whole record
 /// (`AcqRegs::record_bytes`); 0 for a deep record (`AcqRegs::deep`: one record over the whole store, the FPGA ignores
-/// 0x1B there) and for choice 0. Roll is 0 by its choice (`start::Setup::acq`). Gives the review table (section 2):
+/// 0x1B there) and for choice 0. Roll is 0 by its choice (`setup::Setup::acq`). Gives the review table (section 2):
 /// 4K DUAL / PEAK 8, 4K SINGLE 16, 8K DUAL 4, 8K SINGLE 8, S8K SINGLE 8, S16K SINGLE 4, 32K SINGLE 2, deep and
 /// 64K 1 (count = 1 << n). S8K / S16K / 32K run with depth = segment capacity (zero element margin, safe: the window
 /// is then the whole ring); with segments on, S8K / S16K lose 81 samples at the right h-pos end (S8K 4032 vs 4113,
@@ -647,7 +647,7 @@ impl AcqRegs {
         1 << self.seg_log2
     }
 
-    /// The record fills segments: it ends by itself after the last one, as a Single (`start::stops_by_itself`).
+    /// The record fills segments: it ends by itself after the last one, as a Single (`setup::stops_by_itself`).
     pub const fn segmented(&self) -> bool {
         self.seg_log2 > 0
     }
@@ -677,7 +677,7 @@ pub use trig::*;
 
 /// TRIG_SWEEP values; `Auto` forces a record when no trigger edge comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// u8 (was u16): keeps start::Setup at 56 B with the serial word in TrigQual; the register value is `as u16`.
+// u8 (was u16): keeps setup::Setup at 56 B with the serial word in TrigQual; the register value is `as u16`.
 #[repr(u8)]
 pub enum Sweep {
     Auto = 0,

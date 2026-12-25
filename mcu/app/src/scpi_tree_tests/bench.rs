@@ -8,7 +8,7 @@ use std::vec::Vec;
 use crate::command::{App, Command};
 use crate::command_tests::Engine;
 use crate::scpi_tree::{Facts, Instrument, Need, Op, Remote, ScreenRead, TREE};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Scpi, Transport};
 use ui::menu::Setting;

@@ -584,7 +584,7 @@ impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, '_, B> {
 impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     /// The one caller of the engine's start is App::start_shown (app/src/acquisition.rs).
     type Outcome = acquire::Outcome;
-    fn start(&mut self, setup: &scope_core::start::Setup) -> acquire::Outcome {
+    fn start(&mut self, setup: &scope_core::setup::Setup) -> acquire::Outcome {
         if self.scan_page.is_some() && self.ac.engine.phase().state().is_none() {
             self.ac.engine.pause_before_scan();
         }
@@ -608,8 +608,8 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     }
     fn pan(
         &mut self,
-        shown: &scope_core::start::Setup,
-        user: &scope_core::start::Setup,
+        shown: &scope_core::setup::Setup,
+        user: &scope_core::setup::Setup,
     ) -> Option<i64> {
         self.ac.engine.pan(&mut *self.bus, shown, user)
     }
@@ -622,16 +622,16 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     fn trig_means(&self) -> app::controls::Means {
         self.ac.engine.trig_means()
     }
-    fn held(&mut self, shown: &scope_core::start::Setup) -> bool {
+    fn held(&mut self, shown: &scope_core::setup::Setup) -> bool {
         self.ac.engine.held(&mut *self.bus, shown)
     }
-    fn run_stop(&mut self, shown: &scope_core::start::Setup) {
+    fn run_stop(&mut self, shown: &scope_core::setup::Setup) {
         self.ac.engine.run_stop(&mut *self.bus, shown);
     }
     /// A Console claim (it preempts the take loop's run, as RTAKE / RDUMP do; the record generation
     /// bump of the step would end that run anyway), then `Acquire::select_segment`.
     #[inline(never)] // rare: kept out of the frame and the fast flash of App::apply_inner
-    fn select_segment(&mut self, shown: &scope_core::start::Setup, k: u8) -> bool {
+    fn select_segment(&mut self, shown: &scope_core::setup::Setup, k: u8) -> bool {
         let (take_run, fpga) = (&mut *self.take_run, &mut *self.bus);
         match self
             .ac

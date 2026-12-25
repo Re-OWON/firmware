@@ -12,7 +12,7 @@ use scope_core::hold::MaskCounts;
 use scope_core::ref_shown::Missing;
 use scope_core::refwave::Info;
 use scope_core::slow_str;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use ui::menu::{Event, SegShown, UpgradeResult};
 
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
@@ -482,7 +482,7 @@ mod tests {
     use crate::reply::text;
     use scope_core::acq::{Depth, Slope, Sweep};
     use scope_core::fe::{Channel, Coupling};
-    use scope_core::start::AcqMode;
+    use scope_core::setup::AcqMode;
     extern crate alloc;
     use alloc::format;
 

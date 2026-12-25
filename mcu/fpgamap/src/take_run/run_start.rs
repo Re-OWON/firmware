@@ -40,7 +40,7 @@ impl TakeRunner<'_> {
             return Err("record not held (STOP or a finished Single first)");
         }
         // the window the fw wrote for this setup (start.rs / acquire::pan), panned records included
-        let win = scope_core::start::display_window(s, &rec);
+        let win = scope_core::setup::display_window(s, &rec);
         let plan = self.plan_run(s, rec.gen, win, &fft, decode, ms)?;
         self.install_fft(s, rec.gen, &fft);
         self.run = Some(Run {
@@ -86,10 +86,10 @@ impl TakeRunner<'_> {
     #[inline(never)] // own frame, as `install_state`
     fn pace_fft(&mut self, setup: Option<&Setup>, rec: &RecordView, reads: &RunReads) -> StartFft {
         let res = &mut self.res;
-        // A running roll record has no FFT (scope_core::start::fft_allowed): the FFT slot stays
+        // A running roll record has no FFT (scope_core::setup::fft_allowed): the FFT slot stays
         // empty below
         let fft =
-            reads.fft.filter(|_| setup.is_some_and(|s| scope_core::start::fft_allowed(s, rec)));
+            reads.fft.filter(|_| setup.is_some_and(|s| scope_core::setup::fft_allowed(s, rec)));
         let loaded = res.next_loaded().is_some();
         let (last, next) = (&mut res.fft, &mut res.fft_next);
         let restarted = res.view.restarts();

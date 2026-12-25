@@ -25,7 +25,7 @@ pub(crate) fn decode_want(
         Some(s) if acq.app.settings().decode_list() && !key.live => {
             let a = s.record_acq(rec.split);
             let part = if s.roll() && rec.stopped {
-                scope_core::start::Partial::Whole
+                scope_core::setup::Partial::Whole
             } else {
                 fpgamap::take::read_part(fpga, &a, s.roll())
             };

@@ -6,10 +6,10 @@ use fpgamap::take::write_step;
 use scope_core::acq::{Acq, Depth};
 use scope_core::crc::crc32;
 use scope_core::readout::{Holder, ReadOut};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 use scope_core::window::{Mode, Place, Samples, Window};
 use scope_core::{
-    start::Partial,
+    setup::Partial,
     take::{Config, DecodeTake, FftSize, FftSource, FftTake, Lane, Plan, Step},
 };
 

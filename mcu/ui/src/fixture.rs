@@ -8,7 +8,7 @@ use crate::main_screen::{
 use crate::screen::{Decoded, Overlay, Page, Screen};
 use crate::{Frame, cursor, gen_screen, main_screen, menu, note, refs};
 use scope_core::channel::ChannelId;
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 
 /// The owned state of a screen except the menu and the user's settings (each caller varies those per picture).
 pub struct Fixture {
@@ -98,7 +98,7 @@ pub fn focus_demo(f: &mut Frame, focus: scope_core::focus::Focus) {
     let ch =
         LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
     let inp = LiveInput {
-        acq_mode: scope_core::start::AcqMode::Sample,
+        acq_mode: scope_core::setup::AcqMode::Sample,
         acq_lp: false,
         ets: scope_core::hold::EtsState::Off,
         running: true,

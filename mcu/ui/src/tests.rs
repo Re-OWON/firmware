@@ -265,7 +265,7 @@ fn live_zero_level_and_offset_follow_the_look() {
     let ch =
         LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
     let inp = LiveInput {
-        acq_mode: scope_core::start::AcqMode::Sample,
+        acq_mode: scope_core::setup::AcqMode::Sample,
         acq_lp: false,
         ets: scope_core::hold::EtsState::Off,
         running: true,
@@ -343,7 +343,7 @@ fn live_view_follows_the_setup() {
         pos_px: 0,
     };
     let mut inp = LiveInput {
-        acq_mode: scope_core::start::AcqMode::Sample,
+        acq_mode: scope_core::setup::AcqMode::Sample,
         acq_lp: false,
         ets: scope_core::hold::EtsState::Off,
         running: true,

@@ -5,7 +5,7 @@ use crate::acq::Sweep;
 use crate::channel::ChannelId;
 use crate::fe::{Channel, Coupling, HalfMatch};
 use crate::num::div_round;
-use crate::start::Setup;
+use crate::setup::Setup;
 
 use super::{Fail, HALF_FIRST_IDX, HALF_SPOTS, SWEEP_STEP, sweep_pos};
 

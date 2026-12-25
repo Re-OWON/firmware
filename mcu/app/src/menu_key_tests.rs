@@ -68,7 +68,7 @@ fn second_channel_at_64k_stores_32k() {
     let mut m = Menu::new();
     m.set(Setting::Ch2Switch, 1);
     m.set(Setting::RecordLength, LENGTH_64K);
-    let mut s = scope_core::start::Setup::default();
+    let mut s = scope_core::setup::Setup::default();
     assert!(apply_menu(&mut s, &m.user.acq_choices(), NO_MEANS));
     assert_eq!(s.depth, Depth::K64);
     let mut depths = std::vec::Vec::new();
@@ -97,7 +97,7 @@ fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
     use crate::controls::{NO_MEANS, arrow};
     use scope_core::focus::Arrow;
     let mut m = Menu::new();
-    let mut s = scope_core::start::Setup::default();
+    let mut s = scope_core::setup::Setup::default();
     m.key(Key::Trigger, 0);
     m.key(Key::Return, 10);
     assert!(!m.is_open());
@@ -123,7 +123,7 @@ fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it
     v[Setting::CursorType as usize] = 0;
     m.set_values(&v);
     assert_eq!(m.focus(), Focus::Trigger, "Type None: the focus before");
-    let mut s = scope_core::start::Setup::default();
+    let mut s = scope_core::setup::Setup::default();
     let level = s.trig_level_px;
     assert!(arrow(&mut s, m.focus(), Arrow::Up, NO_MEANS, 0));
     assert_ne!(s.trig_level_px, level, "Up moved the trigger level");

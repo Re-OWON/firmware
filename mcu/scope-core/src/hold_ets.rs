@@ -17,7 +17,7 @@
 //! Single), ETS_AGE records without lock (= timeout, "ETS?"). STOP freezes the bins and keeps the shown state.
 
 use super::{Hold, SPAN_COLS};
-use crate::start::Setup;
+use crate::setup::Setup;
 
 /// Lowest INTERP ratio ETS feeds (below it the real-time trace is close to the samples).
 pub const ETS_MIN_RATIO: u16 = 5;

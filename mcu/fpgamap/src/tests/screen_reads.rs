@@ -77,7 +77,7 @@ fn step_fpga(acq: &scope_core::acq::Acq) -> RegFile<Take> {
 /// The screen read-out of channel `ch` of the step record of `setup`, as screen_wait::ScreenWait
 /// does it: the 600 codes, the
 /// FPGA model after it.
-fn screen_read(setup: &scope_core::start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
+fn screen_read(setup: &scope_core::setup::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
     let run = scope_core::record_view::RecordView::RUNNING;
     let mut f = step_fpga(&setup.acq());
     let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Console);
@@ -124,9 +124,9 @@ fn screen_wait_releases_its_take_once() {
     assert_eq!((f.writes_to(CMD_TAKE), f.writes_to(CMD_RELEASE)), (2, 2));
 }
 
-fn setup_5ns(ch2: bool) -> scope_core::start::Setup {
+fn setup_5ns(ch2: bool) -> scope_core::setup::Setup {
     let mut s =
-        scope_core::start::Setup { tb: 0, depth: scope_core::acq::Depth::K4, ..Default::default() };
+        scope_core::setup::Setup { tb: 0, depth: scope_core::acq::Depth::K4, ..Default::default() };
     s.ch[0].on = true;
     s.ch[1].on = ch2;
     s
@@ -167,7 +167,7 @@ fn screen_read_interp_takes_the_source() {
     for (ch2, words) in [(false, 15u16), (true, 23)] {
         let s = setup_5ns(ch2);
         let display =
-            scope_core::start::display_window(&s, &scope_core::record_view::RecordView::RUNNING);
+            scope_core::setup::display_window(&s, &scope_core::record_view::RecordView::RUNNING);
         assert!(display.interp_source().is_some(), "5 ns/div is INTERP");
         let (_, f) = screen_read(&s, 0);
         assert_eq!(f.pops, u32::from(words), "ch2 {ch2}");
@@ -189,7 +189,7 @@ fn screen_read_interp_takes_the_source() {
             ]
         );
         // ZIP: the display window itself
-        let z = scope_core::start::Setup { tb: 15, ..s };
+        let z = scope_core::setup::Setup { tb: 15, ..s };
         let (_, f) = screen_read(&z, 0);
         let writes: Vec<u8> = f.writes().iter().map(|w| w.0).collect();
         assert_eq!(writes, [ZIP_M1, WIN_OFFSET, WIN_WORDS, CMD_TAKE, CMD_RELEASE]);

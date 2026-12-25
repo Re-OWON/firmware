@@ -4,7 +4,7 @@ use fpga_model::{Fmt, Record, RegFile, Take};
 use fpgamap::phase::{self, ScanWindow};
 use fpgamap::regs::{self, Bus, addr};
 use scope_core::readout::{Holder, ReadOut};
-use scope_core::start::Setup;
+use scope_core::setup::Setup;
 
 /// The scan reads 512 points of its own window, whatever window was written before (a pan, another reader). The window is
 /// ZIP, 300 (max, min) pairs over the screen with the trigger at pair 150 (the user's h_pos does not move it: the scan setup is the default one).
