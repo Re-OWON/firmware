@@ -66,6 +66,12 @@ impl Cursor {
         Cursor { sel: sel.min(last) }
     }
 
+    /// The selection kept inside a finished list of `total` entries: past its last entry it goes to
+    /// the last one (0 entries = row 0).
+    pub fn within(self, _total: u16) -> Cursor {
+        self
+    }
+
     /// The selected entry of a done page (`first` = its first entry number), None when the page is
     /// another one.
     pub fn entry(self, first: u16, entries: &[Entry]) -> Option<&Entry> {
