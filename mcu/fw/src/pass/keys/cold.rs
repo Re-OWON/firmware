@@ -395,3 +395,6 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
         ui.redraw.request();
     }
 }
+
+#[cfg(test)]
+mod refusal_tests;

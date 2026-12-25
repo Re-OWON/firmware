@@ -49,3 +49,6 @@ pub fn restore_table(
     disk.unplugged();
     state
 }
+
+#[cfg(test)]
+mod restore_refused_tests;

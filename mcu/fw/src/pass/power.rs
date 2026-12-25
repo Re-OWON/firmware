@@ -132,4 +132,20 @@ mod tests {
         h.passes(5);
         assert_eq!(h.s.files.power_off_ms, Some(first), "the power-off ran again");
     }
+
+    /// A power-off flush kicks the watchdog, and each kick extends the uptime with a newer time:
+    /// the pass's own update must not then add a whole wrap of the cycle counter (35.8 s).
+    #[test]
+    fn a_power_off_flush_does_not_add_a_wrap_to_the_uptime() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        h.s.files.saver.update(ms, |s| s.gen_zero = Some(7));
+        h.s.power.low_battery_off_at = Some(ms);
+        h.passes(1);
+        assert!(h.s.files.power_off_ms.is_some(), "the power-off ran");
+        assert_eq!(h.s.files.saver.writes, 1, "the flush wrote the settings (and kicked)");
+        let real_ms = u64::from(crate::clock::host::cycles() / crate::clock::CYCLES_PER_MS);
+        let up = h.s.hw.uptime.ms();
+        assert!(up.abs_diff(real_ms) < 100, "uptime {up} ms, real {real_ms} ms");
+    }
 }
