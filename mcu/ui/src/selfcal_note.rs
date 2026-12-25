@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn console_tag_of_every_state() {
         let ends = [
-            (SelfCalNote::Done, "Done", Some("Done")),
+            (SelfCalNote::Done, "Done", Some("Self-cal done")),
             (
                 SelfCalNote::Failed(Fail::Signal),
                 "Fail sig",
@@ -77,11 +77,11 @@ mod tests {
                 Some("Inputs not idle - disconnect them"),
             ),
             (SelfCalNote::Failed(Fail::Range), "Fail rng", Some("Offset out of range")),
-            (SelfCalNote::Failed(Fail::NoConverge), "Fail conv", Some("Did not converge")),
+            (SelfCalNote::Failed(Fail::NoConverge), "Fail conv", Some("Self-cal did not converge")),
             (SelfCalNote::Failed(Fail::NoData), "No data", Some("No acquisition - retry")),
             (SelfCalNote::NoCalibration, "No cal", Some("No acquisition - retry")),
             (SelfCalNote::NoAcquisition, "No acq", Some("No acquisition - retry")),
-            (SelfCalNote::Cancelled, "Cancel", Some("Cancelled")),
+            (SelfCalNote::Cancelled, "Cancel", Some("Self-cal cancelled")),
             (SelfCalNote::Unsaved, "Unsaved", Some("Done - not saved, lost at power-off")),
         ];
         for (state, tag, words) in ends {

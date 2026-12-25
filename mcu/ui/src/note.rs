@@ -344,6 +344,7 @@ fn file_text(f: &mut fmt::Formatter, result: FileResult, name: &str) -> fmt::Res
         FileResult::ListCut => ("Saved ", name, ", list cut"),
         FileResult::Exists => ("", name, " exists"),
         FileResult::BadFile => ("", name, ": bad file"),
+        FileResult::Full => (slow_str!("Drive full - not saved"), "", ""),
         FileResult::Busy => ("Busy - retry", "", ""),
         FileResult::WriteError => ("Write error - not saved", "", ""),
         _ => (result.word(), "", ""),
@@ -353,16 +354,16 @@ fn file_text(f: &mut fmt::Formatter, result: FileResult, name: &str) -> fmt::Res
 
 fn selfcal_text(end: SelfCalNote) -> &'static str {
     match end {
-        SelfCalNote::Done => slow_str!("Done"),
+        SelfCalNote::Done => slow_str!("Self-cal done"),
         SelfCalNote::Failed(Fail::Signal | Fail::Clipped) => {
             slow_str!("Inputs not idle - disconnect them")
         }
         SelfCalNote::Failed(Fail::Range) => slow_str!("Offset out of range"),
-        SelfCalNote::Failed(Fail::NoConverge) => slow_str!("Did not converge"),
+        SelfCalNote::Failed(Fail::NoConverge) => slow_str!("Self-cal did not converge"),
         SelfCalNote::Failed(Fail::NoData)
         | SelfCalNote::NoCalibration
         | SelfCalNote::NoAcquisition => slow_str!("No acquisition - retry"),
-        SelfCalNote::Cancelled => slow_str!("Cancelled"),
+        SelfCalNote::Cancelled => slow_str!("Self-cal cancelled"),
         SelfCalNote::Unsaved => slow_str!("Done - not saved, lost at power-off"),
         SelfCalNote::Running => "",
     }
