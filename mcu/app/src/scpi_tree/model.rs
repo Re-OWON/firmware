@@ -6,7 +6,7 @@ use crate::controls::{self, Means};
 use ::dmm::Session;
 use core::cell::LazyCell;
 use core::fmt::{self, Write};
-use scope_core::decode_menu::{DecodeItem, DecodeOptions};
+use scope_core::decode::menu::{DecodeItem, DecodeOptions};
 use scope_core::fe::vdiv_uv;
 use scope_core::gen_settings::GenSettings;
 use scope_core::measure::Update;
@@ -262,7 +262,7 @@ pub struct Facts<'a> {
     /// The segmented record of the shown acquisition (`SegFacts`; all 0 when it is not segmented).
     pub seg: SegFacts,
     /// The held decode job (fw AcqState::decode), read by `:DECode:DATA?` / `:DECode:COUNt?`.
-    pub decode: &'a scope_core::decode_job::DecodeJob,
+    pub decode: &'a scope_core::decode::job::DecodeJob,
 }
 
 /// The facts of a run, read on demand: every call of a run gives the same sample, so a message sees
@@ -309,8 +309,8 @@ impl Default for Facts<'static> {
 impl Facts<'static> {
     pub fn new() -> Self {
         /// No key: nothing listed.
-        static NO_DECODE: scope_core::decode_job::DecodeJob =
-            scope_core::decode_job::DecodeJob::new();
+        static NO_DECODE: scope_core::decode::job::DecodeJob =
+            scope_core::decode::job::DecodeJob::new();
         Facts {
             gen_cal: None,
             screen_available: false,

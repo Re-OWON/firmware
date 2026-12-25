@@ -78,7 +78,7 @@ pub(super) struct Bench {
     pub(super) suspensions: u32,
     /// The job the fake fw holds once the table moved for a suspended `:DECode:DATA?` (fw:
     /// the job re-decoded the page).
-    pub(super) fake_decode: Option<&'static scope_core::decode_job::DecodeJob>,
+    pub(super) fake_decode: Option<&'static scope_core::decode::job::DecodeJob>,
     /// The page a suspended `:DECode:DATA?` moved the event list's table to.
     pub(super) table_page: Option<u8>,
     /// Manual burst triggers folded (fw: gen_mode[3] toggles).

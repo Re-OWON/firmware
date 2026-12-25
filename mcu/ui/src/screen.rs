@@ -177,7 +177,7 @@ pub struct Screen<'a> {
     /// The note line, drawn last in every page.
     pub note: &'a note::Note,
     /// The held record's decoded bytes of the shown window, their window samples per plot column x 256
-    /// (scope_core::decode_job::DecodeJob::entries) and the job's change stamp (the bus row's
+    /// (scope_core::decode::job::DecodeJob::entries) and the job's change stamp (the bus row's
     /// redraw).
     pub decode: Decoded<'a>,
 }
@@ -216,14 +216,14 @@ pub struct LaneTable {
 /// The decode list the bus row draws (`NONE` = no list: RUN, decode Off, a decode not finished).
 #[derive(Clone, Copy, Debug)]
 pub struct Decoded<'a> {
-    pub entries: &'a [scope_core::decode_uart::Entry],
+    pub entries: &'a [scope_core::decode::uart::Entry],
     /// Entry indices count from the window's first sample (span first = 0).
     pub per_px_q8: u32,
     pub stamp: u32,
     /// Why the job has no key (the last decode pass; None = it has one): the bus row's reason text.
-    pub idle: Option<scope_core::decode_job::Idle>,
+    pub idle: Option<scope_core::decode::job::Idle>,
     /// The event list's page (DecodeJob::page; None = no list key or decoding): the table (event_list).
-    pub page: Option<scope_core::decode_job::Page<'a>>,
+    pub page: Option<scope_core::decode::job::Page<'a>>,
 }
 
 impl Decoded<'_> {
@@ -271,7 +271,7 @@ fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>>
         held,
         v.menu.list_cursor(),
         v.decode.page,
-        v.decode.idle == Some(scope_core::decode_job::Idle::Rate),
+        v.decode.idle == Some(scope_core::decode::job::Idle::Rate),
         trig_sample,
     )
 }
@@ -282,7 +282,7 @@ fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>>
 fn decode_len_key(v: &Screen<'_>, held: bool) -> usize {
     // the entry count takes the low 8 bits of the key
     const _: () =
-        assert!(scope_core::decode_list::MAX_ENTRIES < 256, "the key keeps the count in 8 bits");
+        assert!(scope_core::decode::list::MAX_ENTRIES < 256, "the key keeps the count in 8 bits");
     let list = event_list::drawn_key(&list_view(v, held))
         .map_or(0, |(sel, done)| ((sel as usize + 1) << 1) | usize::from(done.is_some()));
     v.decode.entries.len() | (list << 8)

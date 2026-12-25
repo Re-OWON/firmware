@@ -337,7 +337,8 @@ fn arb_type() {
     g.key(Key::Down);
     g.key(Key::Down);
     g.key(Key::Down);
-    // The list wraps through UART / LIN / CAN (Type 24..26): below the first entry is CAN (decode_patterns pattern 3)
+    // The list wraps through UART / LIN / CAN (Type 24..26): below the first entry is CAN
+    // (decode::patterns pattern 3)
     assert_eq!(g.gen().shape, Shape::Bits(3));
     assert_eq!(g.arb(), 26);
     for _ in 0..3 {

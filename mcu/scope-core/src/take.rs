@@ -100,7 +100,8 @@ pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_wi
 ///     `Step::Take{rewindow:true}` right after the display read, popped in TIMING_CHUNK_POPS steps
 ///     (tag DECODE_TAG) into the decode job through the shadow's `DecodeSink` (one lane, or the
 ///     pairs A[k], B[k] for I2C / SPI). Only when decode is on and its lane is on; the fw sends it
-///     at most every decode_job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT take;
+///     at most every decode::job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT
+///     take;
 ///  3. measure (streaming, no sample copy): the whole record in PASS (start 0, length = depth; deep
 ///     records too), lane A then lane B of the channels on; two reads of the held record
 ///     (meas_stream::Levels read 0 -> thresholds, read 1 timing; read 1 = Step::Replay of the

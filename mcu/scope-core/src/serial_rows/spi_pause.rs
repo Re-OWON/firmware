@@ -1,11 +1,11 @@
 //! The SPI trigger starts at the words the decoder lists as the first after a pause: one set of
-//! clock edges goes through `decode_spi` here and, as testdata/trigger_spi.txt, through the trigger
-//! in `fpga/verify/trigger/tb_trigger_spi.v`, which requires the hits written by this test.
+//! clock edges goes through `decode::spi` here and, as testdata/trigger_spi.txt, through the
+//! trigger in `fpga/verify/trigger/tb_trigger_spi.v`, which requires the hits written by this test.
 use super::{SerialValue, trigger_rows};
-use crate::decode_level::Threshold;
-use crate::decode_list::{EntryList, Fault};
-use crate::decode_menu::{self as menu, SpiEdge};
-use crate::decode_spi::Spi;
+use crate::decode::level::Threshold;
+use crate::decode::list::{EntryList, Fault};
+use crate::decode::menu::{self as menu, SpiEdge};
+use crate::decode::spi::Spi;
 extern crate std;
 use std::{format, string::String, vec::Vec};
 

@@ -10,7 +10,7 @@
 //! open-circuit amplitude seen at the load (spec: amplitude 2.5 Vpp at 50 ohm, offset (High Z) +-(2.5 V - A/2), i.e.
 //! 5 Vpp open circuit).
 
-use crate::decode_patterns;
+use crate::decode;
 use crate::gen::{self, Arb, FlatLimit, Gen, GenCal, Load, Shape};
 pub use crate::gen_field::{FIELDS, Field, Kind};
 pub use crate::gen_mod::{
@@ -27,11 +27,11 @@ pub const TYPE_COUNT: usize = 27;
 pub const FILE_FIRST: u8 = 16;
 /// The Type value of the first serial test frame (UART).
 pub const BITS_FIRST: u8 = 24;
-/// The `decode_patterns::PATTERNS` index each serial test frame Type plays: UART, LIN, CAN, then
+/// The `decode::patterns::PATTERNS` index each serial test frame Type plays: UART, LIN, CAN, then
 /// past the list's end (`TYPE_COUNT`; only the console's `GEN BITS<p>` sets them, a step leaves
 /// them) LIN with a bad checksum and CAN with a bad CRC.
 pub const BITS_PATTERN: [u8; 5] = [0, 1, 3, 2, 4];
-const _: () = assert!(BITS_PATTERN.len() == decode_patterns::PATTERNS.len());
+const _: () = assert!(BITS_PATTERN.len() == decode::patterns::PATTERNS.len());
 
 /// The Type value of the serial test frame that plays pattern `p`, if it has one.
 fn bits_type(p: u8) -> Option<u8> {
@@ -473,7 +473,7 @@ impl GenSettings {
     /// stays editable afterwards. Applied when the Type is set and when the kind becomes Arb.
     fn sync_serial_rate(&mut self) {
         if let (Kind::Arb, Some(TypeEntry::Frame(i))) = (self.kind, TypeEntry::from_u8(self.arb)) {
-            let pat = &decode_patterns::PATTERNS[usize::from(BITS_PATTERN[i])];
+            let pat = &decode::patterns::PATTERNS[usize::from(BITS_PATTERN[i])];
             self.set(Field::Freq, i64::from(pat.table_hz()) * 1_000_000);
         }
     }
@@ -855,7 +855,7 @@ mod tests {
             let mut s = arb_with(v);
             assert_eq!((s.f_uhz(), s.arb()), (hz * 1_000_000, v as u8), "Type {v}");
             assert_eq!(
-                decode_patterns::PATTERNS[usize::from(BITS_PATTERN[(v - 24) as usize])].table_hz(),
+                decode::patterns::PATTERNS[usize::from(BITS_PATTERN[(v - 24) as usize])].table_hz(),
                 hz as u32
             );
             s.set(Field::Freq, 250_000_000);

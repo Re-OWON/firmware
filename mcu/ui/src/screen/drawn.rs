@@ -303,7 +303,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     if old.decode != new.decode {
         m |= band_mask(decode_view::ROW_TOP, decode_view::ROW_BOTTOM);
         // the event list table (shown in both: a user change returned ALL_BANDS above)
-        if new.user.decode_list() && scope_core::decode_menu::is_on(new.user.decode()) {
+        if new.user.decode_list() && scope_core::decode::menu::is_on(new.user.decode()) {
             m |= band_mask(event_list::PANEL.y0, event_list::PANEL.y1);
         }
     }

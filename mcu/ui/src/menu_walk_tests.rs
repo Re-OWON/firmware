@@ -4,7 +4,7 @@ extern crate std;
 use crate::menu::*;
 use crate::menu_harness::{bar_view, every_menu_page};
 use scope_core::acq::TrigKind;
-use scope_core::decode_menu::DecodeItem;
+use scope_core::decode::menu::DecodeItem;
 use scope_core::fft::MenuItem;
 use std::vec::Vec;
 

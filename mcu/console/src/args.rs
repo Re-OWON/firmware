@@ -226,7 +226,7 @@ pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
 
 /// `GEN`: `SIN`, `SQU` (no duty argument: 50 %), `RAMP` (`SYM`), `PULS` (`DUTY` / `RISE` / `FALL`),
 /// `ARB0..ARB15` built-in arbs, `FILE1..FILE8` the file ARB<n>.CSV, `BITS<p>` decode test pattern p
-/// (`scope_core::decode_patterns::PATTERNS`; not in the usage text); frequency in micro-Hz
+/// (`scope_core::decode::patterns::PATTERNS`; not in the usage text); frequency in micro-Hz
 /// (`<Hz>` takes up to 6 decimals, 1 Hz..30 MHz); amplitude / offset at the load, `HZ` = High Z.
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn gen_args(s: &[u8]) -> Option<scope_core::gen::Gen> {
@@ -300,7 +300,8 @@ fn numbered_shape(w: &[u8]) -> Option<scope_core::gen::Shape> {
     } else if same(name, lit!(b"FILE")) {
         (1..=8).contains(&n).then_some(Shape::File(n as u8))
     } else if same(name, lit!(b"BITS")) {
-        ((n as usize) < scope_core::decode_patterns::PATTERNS.len()).then_some(Shape::Bits(n as u8))
+        ((n as usize) < scope_core::decode::patterns::PATTERNS.len())
+            .then_some(Shape::Bits(n as u8))
     } else {
         None
     }

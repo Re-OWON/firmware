@@ -1563,7 +1563,7 @@ fn serial_trigger_nodes_round_trip() {
     b.run(":TRIG:SER:DATA 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     // I2C: the 7-bit address 0..127 (the saved address byte reads as its low 7 bits)
-    use scope_core::decode_menu::{Protocol, with_protocol};
+    use scope_core::decode::menu::{Protocol, with_protocol};
     let set_proto = |b: &mut Bench, p: Protocol| {
         let decode = with_protocol(b.app.settings.decode(), p);
         b.app.settings.set_decode(decode);
@@ -2169,8 +2169,8 @@ fn uart_record(bytes: &[u8], n: usize, rate: u32) -> Vec<u16> {
 
 /// The job after the held runs of `key` over `rec` (the fw's run reads: Range, then decode; one read after a page change).
 fn decoded(
-    job: &mut scope_core::decode_job::DecodeJob,
-    key: scope_core::decode_job::Key,
+    job: &mut scope_core::decode::job::DecodeJob,
+    key: scope_core::decode::job::Key,
     rec: &[u16],
 ) {
     while let Some(t) = job.run_take(Some(key), 0) {
@@ -2182,14 +2182,14 @@ fn decoded(
     }
 }
 
-fn leak(j: scope_core::decode_job::DecodeJob) -> &'static scope_core::decode_job::DecodeJob {
+fn leak(j: scope_core::decode::job::DecodeJob) -> &'static scope_core::decode::job::DecodeJob {
     std::boxed::Box::leak(std::boxed::Box::new(j))
 }
 
 #[test]
 fn decode_data_pages_the_held_list_as_export_rows() {
-    use scope_core::decode_job::{DecodeJob, Key};
-    use scope_core::decode_menu::{DEFAULT, DecodeItem};
+    use scope_core::decode::job::{DecodeJob, Key};
+    use scope_core::decode::menu::{DEFAULT, DecodeItem};
     use scope_core::window::{Mode as WMode, Window};
     let on = DecodeItem::Decode.put(DEFAULT, 1);
     let win = Window::new(WMode::Pass, 0, 8000);
@@ -2296,7 +2296,7 @@ fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
 #[test]
 fn a_dropped_decode_wait_does_not_reach_the_next_message() {
     let old = Suspended::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
-    let on = scope_core::decode_menu::DecodeItem::Decode.put(scope_core::decode_menu::DEFAULT, 1);
+    let on = scope_core::decode::menu::DecodeItem::Decode.put(scope_core::decode::menu::DEFAULT, 1);
     let new = Suspended::Asked(Need::Page { page: 1, list: false });
     let record = Suspended::Asked(Need::Record { ch: 1 });
     for (msg, wait) in [(":DATa:WAVe:SCReen:CH2?", record), (":DEC:DATA? 1", new)] {
@@ -2319,8 +2319,8 @@ fn a_dropped_decode_wait_does_not_reach_the_next_message() {
 /// chunks of <= 1024 B (the partial reply leaves while the query is suspended, `Need::Room`), each page <= 4080 B.
 #[test]
 fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
-    use scope_core::decode_job::{DecodeJob, Key};
-    use scope_core::decode_menu::{DEFAULT, DecodeItem};
+    use scope_core::decode::job::{DecodeJob, Key};
+    use scope_core::decode::menu::{DEFAULT, DecodeItem};
     use scope_core::window::{Mode as WMode, Window};
     const RATE: u32 = 50_000;
     const CAP: usize = 1024;
@@ -2451,7 +2451,7 @@ fn gen_saved_shape_after_bits_type() {
 /// word), and the three queries read it back, in the message itself (the staged word) and after it (the App's).
 #[test]
 fn decode_set_type_baud_input_roundtrip() {
-    use scope_core::decode_menu::{self as dm, DecodeItem};
+    use scope_core::decode::menu::{self as dm, DecodeItem};
     let mut b = Bench::new();
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
     assert_eq!(b.run(":DEC:TYPE UART;BAUD 115200;INP CH2;TYPE?;BAUD?;INP?"), "UART;115200;CH2");
@@ -2594,7 +2594,7 @@ fn reset_restores_decode_options() {
     b.take_changes();
     b.i.suspended = Suspended::Asked(Need::Room { row: 5 });
     b.run("*RST");
-    assert_eq!(b.app.settings.decode(), scope_core::decode_menu::DEFAULT);
+    assert_eq!(b.app.settings.decode(), scope_core::decode::menu::DEFAULT);
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
     assert_eq!(b.i.suspended, Suspended::Idle);
     // already default: a *RST stages no decode op

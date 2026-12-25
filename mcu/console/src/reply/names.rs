@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn every_enum_in_a_record_keeps_its_number() {
         use scope_core::acq::{AcqMode, Depth, Slope, Sweep};
-        use scope_core::decode_list::Kind;
+        use scope_core::decode::list::Kind;
         use scope_core::selfcal::Fail;
         use scope_core::{fe::Coupling, fft, gen_mod::ModMode, take::DeferMode};
         use ui::menu::UpgradeState;

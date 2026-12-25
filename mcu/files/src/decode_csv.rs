@@ -1,7 +1,7 @@
 //! Measure > Decode > page 2 Export: the decode event list of the held record as DECODE.CSV in the drive root
-//! (scope_core::decode_table::CSV_HEADER, then one `csv_entry` per entry; CRLF ended here).
+//! (scope_core::decode::table::CSV_HEADER, then one `csv_entry` per entry; CRLF ended here).
 //!
-//! The list is paged by re-decode (scope_core::decode_job::DecodeJob::set_page: one job page of
+//! The list is paged by re-decode (scope_core::decode::job::DecodeJob::set_page: one job page of
 //! MAX_ENTRIES entries at a time, 0 B of list storage), so the export writes page by page and never
 //! holds more than the page the job has. Every entry line is exactly `ROW` bytes (the entry number
 //! is left-padded with spaces, which a reader's number parse
@@ -26,10 +26,13 @@ use crate::export::{Export, Layout, Line, LineMaker, MAX_ROW, Pad, step};
 use crate::{FileResult, Lend, Outcome, SECTOR, Source};
 use core::fmt::Write;
 use fat::Sector;
-use scope_core::decode_job::DecodeJob;
-use scope_core::decode_list::{Entry, MAX_ENTRIES};
-use scope_core::decode_menu::{self, DecodeOptions, Format, PackedOptions};
-use scope_core::decode_table::{self, PAGES};
+use scope_core::decode::job::DecodeJob;
+use scope_core::decode::list::{Entry, MAX_ENTRIES};
+use scope_core::decode::table::PAGES;
+use scope_core::decode::{
+    self,
+    menu::{DecodeOptions, Format, PackedOptions},
+};
 use scope_core::start::Setup;
 
 /// The export file (one name: the list of the shown record).
@@ -54,7 +57,7 @@ struct Head {
     listed: u16,
     total: u16,
     rate_milli_sps: u64,
-    /// Record sample of entry sample 0 (decode_job::Page::offset).
+    /// Record sample of entry sample 0 (decode::job::Page::offset).
     offset: u32,
     /// The trigger's record sample (acq::AcqDerived::trig_sample): time zero.
     trig_sample: i32,
@@ -82,7 +85,7 @@ impl Default for DecodeCsvIo {
 /// The header line: the column names, CRLF.
 fn header_line(out: &mut [u8; MAX_ROW]) -> usize {
     let mut l = Line::new(ROW);
-    let _ = l.write_str(decode_table::CSV_HEADER);
+    let _ = l.write_str(decode::table::CSV_HEADER);
     l.finish(Pad::None, out)
 }
 
@@ -90,7 +93,7 @@ fn header_line(out: &mut [u8; MAX_ROW]) -> usize {
 /// left-padded with spaces. A row longer than `ROW` (no real entry: the longest is ~57 bytes) is cut and CRLF ended.
 fn entry_line(out: &mut [u8; MAX_ROW], number: u16, e: &Entry, h: &Head) -> usize {
     let mut l = Line::new(ROW);
-    let _ = decode_table::csv_entry(
+    let _ = decode::table::csv_entry(
         &mut l,
         number,
         e,
@@ -117,7 +120,7 @@ impl Text<'_> {
 
 impl Source for Text<'_> {
     fn len(&mut self) -> u32 {
-        (decode_table::CSV_HEADER.len() + CRLF + usize::from(self.head.listed) * ROW) as u32
+        (decode::table::CSV_HEADER.len() + CRLF + usize::from(self.head.listed) * ROW) as u32
     }
 
     fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize {
@@ -186,7 +189,7 @@ impl DecodeCsvIo {
                         rate_milli_sps: p.rate_milli_sps,
                         offset: p.offset,
                         trig_sample: setup.acq().derive().trig_sample,
-                        format: decode_menu::format(options),
+                        format: decode::menu::format(options),
                     };
                     (self.head.at, self.head.at_ms) = (0, ms);
                     None

@@ -6,7 +6,10 @@ use super::{
 };
 use crate::acq::AcqChoice;
 use crate::channel::ChannelId;
-use crate::decode_menu::{self, DecodeOptions, PackedOptions};
+use crate::decode::{
+    self,
+    menu::{DecodeOptions, PackedOptions},
+};
 use crate::focus::{AcqChoices, coerce_depth, fft_depth};
 use crate::start::Setup;
 
@@ -138,13 +141,13 @@ pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
 /// UART it is). The one-lane protocols need no second channel; I2C / SPI take the other channel as
 /// the clock, so both have to be acquired (`acq_on`: Math acquires a channel whose Switch is Off).
 pub(super) fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
-    use decode_menu::Protocol;
-    if decode_menu::is_on(decode)
-        && matches!(decode_menu::protocol(decode), Protocol::OneWire | Protocol::Nec)
+    use decode::menu::Protocol;
+    if decode::menu::is_on(decode)
+        && matches!(decode::menu::protocol(decode), Protocol::OneWire | Protocol::Nec)
     {
         return false;
     }
-    !decode_menu::protocol(decode).two_lanes() || acq_on == [true; 2]
+    !decode::menu::protocol(decode).two_lanes() || acq_on == [true; 2]
 }
 
 /// Mode Serial that cannot run (`serial_trigger_ok`) is stored as Edge: refused, as 64K

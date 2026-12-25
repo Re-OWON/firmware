@@ -65,7 +65,7 @@ fnlines	mcu/fpgamap/tests/display_reads.rs	ets_bins_at_the_border	110
 fnlines	mcu/fw/src/console_cmd/screen.rs	bus_write_test	109
 fnlines	mcu/fw/src/handover.rs	quiesce_bootloader_state	182
 fnlines	mcu/host/src/read_bar.rs	fresh_slot	107
-fnlines	mcu/scope-core/src/decode_job.rs	bench_decode_vs_timing	136
+fnlines	mcu/scope-core/src/decode/job.rs	bench_decode_vs_timing	136
 fnlines	mcu/scope-core/src/hold_ets.rs	ets_meas_run	164
 fnlines	mcu/scope-core/src/serial_rows.rs	serial_trigger_vectors	213
 fnlines	mcu/scope-core/src/start.rs	effective_segments_per_depth_format_and_choice	110

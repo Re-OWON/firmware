@@ -778,7 +778,7 @@ mod tests {
             relative: false,
             level: 10,
             qual: TrigQual::EDGE,
-            decode: crate::decode_menu::PackedOptions::ZERO,
+            decode: crate::decode::menu::PackedOptions::ZERO,
         };
         assert_eq!(Edge::of(&t, None), Some(Edge { level: 10, falling: true }));
         let rel = Trig { relative: true, slope: Slope::Rising, ..t };

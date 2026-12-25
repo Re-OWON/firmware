@@ -86,7 +86,7 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    `console_cmd/keys.rs:console_keys`, `console_cmd/selfcal.rs:console_selfcal` (2), `console_cmd/flash.rs:console_flash`.)
 5. A `static` in `fw` carries a one-line reason: ISR-shared, debugger-read, buffer >= 1 KB, taken-flag, static-lifetime (a value an API borrows as `&'static`; script check 5; the
    statics of other crates are not scanned).
-6. The pure analysis modules (`measure`, `meas_stream`, `fft_mcu`, `interp`, `decode_uart`, `decode_level`, `wave_math`, `chan_math`, `hold`) do not name `Bus`
+6. The pure analysis modules (`measure`, `meas_stream`, `fft_mcu`, `interp`, `decode::uart`, `decode::level`, `wave_math`, `chan_math`, `hold`) do not name `Bus`
    (script check 3).
 7. Console reply text is built in `console` (host-tested): a reply builder takes plain values and
    returns a `ReplyText`, not written yet. `console_dispatch` owns the one `Line`; the fw handlers get it by reference,

@@ -6,10 +6,10 @@ use crate::event_list::{ListView, PANEL, ROW0_TOP, ROWS, draw};
 use crate::menu::{Act, Event, Key};
 use crate::menu_harness::Menu;
 use crate::{Code, carbon};
-use scope_core::decode_job::Page;
-use scope_core::decode_menu::{self, DecodeItem};
-use scope_core::decode_table::Cursor;
-use scope_core::decode_uart::{Entry, Fault};
+use scope_core::decode::job::Page;
+use scope_core::decode::table::Cursor;
+use scope_core::decode::uart::{Entry, Fault};
+use scope_core::decode::{self, menu::DecodeItem};
 
 const RATE: u32 = 1_000_000;
 
@@ -29,7 +29,7 @@ fn entries() -> std::vec::Vec<Entry> {
 
 fn view<'a>(page: Option<Page<'a>>, sel: u16) -> ListView<'a> {
     ListView {
-        options: decode_menu::DecodeItem::Decode.put(decode_menu::DEFAULT, 1), // on, Hex
+        options: decode::menu::DecodeItem::Decode.put(decode::menu::DEFAULT, 1), // on, Hex
         cursor: Cursor { sel },
         page,
         slow: false,
@@ -121,7 +121,7 @@ fn decoding_and_empty_states() {
 #[test]
 fn slow_timebase_says_why() {
     let mut u = crate::menu::UserSettings::default();
-    u.set_decode(decode_menu::DecodeItem::Decode.put(decode_menu::DEFAULT, 1));
+    u.set_decode(decode::menu::DecodeItem::Decode.put(decode::menu::DEFAULT, 1));
     u.set_decode_list(true);
     let v = |slow| {
         crate::event_list::view(&u, true, Cursor { sel: 0 }, None, slow, 500).expect("table shown")
@@ -188,7 +188,7 @@ fn arrows_move_the_table_with_list_on() {
     // the cursor itself is the owner's (fw list_act): the menu keeps what it is given
     m.menu.set_inputs(m.menu.inputs().with_list_cursor(Cursor { sel: 300 }));
     assert_eq!(m.menu.list_cursor().sel, 300);
-    assert_eq!(m.menu.list_cursor().page() as usize, 300 / scope_core::decode_list::MAX_ENTRIES);
+    assert_eq!(m.menu.list_cursor().page() as usize, 300 / scope_core::decode::list::MAX_ENTRIES);
 }
 
 /// The table needs a held record (manual v3-additions "Only STOP"): Decode List On with a done page, the scope screen in
@@ -207,7 +207,7 @@ fn table_only_over_a_held_record() {
     on.menu.set_inputs(on.menu.inputs().with_list_cursor(Cursor { sel: 3 }));
     let mut off = Menu::new();
     press(&mut off, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::Return, Key::Return]);
-    assert!(!off.user.decode_list() && decode_menu::is_on(off.user.decode()) && !off.is_open());
+    assert!(!off.user.decode_list() && decode::menu::is_on(off.user.decode()) && !off.is_open());
     let es = entries();
     let fx = crate::fixture::Fixture::default();
     let decode = Decoded { page: Some(page(&es, 12)), ..Decoded::NONE };

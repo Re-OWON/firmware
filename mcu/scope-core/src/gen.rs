@@ -7,7 +7,7 @@
 //! Amplitude and offset are set at the load (High Z or 1 to 10k ohm); the record's points are
 //! open-circuit mV, V_oc = V_load (R + 50) / R (`Load::open_circuit`).
 
-use crate::{decode_patterns, num::div_round, wave_math};
+use crate::{decode, num::div_round, wave_math};
 
 /// Table length (upload words); the FPGA stores 8191 of them (the 8192nd write is not stored).
 pub const TABLE_LEN: usize = 8192;
@@ -407,10 +407,10 @@ pub enum Shape {
     },
     /// Built-in arbitrary shape (5 MHz).
     Arb(Arb),
-    /// Decode test stimulus: bit pattern p of `scope_core::decode_patterns::PATTERNS` (table word i = level of
-    /// bit floor(i x nbits / 8192): FULL high, 0 low). Patterns 0, 1, 3 (UART, LIN good, CAN good) are the GEN Types
-    /// UART / LIN / CAN (and `:FUNCtion` UART / LIN / CAN); all five play through the console `GEN BITS<p>`. Not in the
-    /// saved setup.
+    /// Decode test stimulus: bit pattern p of `scope_core::decode::patterns::PATTERNS` (table word
+    /// i = level of bit floor(i x nbits / 8192): FULL high, 0 low). Patterns 0, 1, 3 (UART, LIN
+    /// good, CAN good) are the GEN Types UART / LIN / CAN (and `:FUNCtion` UART / LIN / CAN); all
+    /// five play through the console `GEN BITS<p>`. Not in the saved setup.
     Bits(u8),
     /// The arbitrary-wave file slot n (1..=8, ARB<n>.CSV): the table comes from the file (files::arb), never from
     /// `sample` / `apply` (`sample` gives 0, `apply` is never called with it).
@@ -614,7 +614,7 @@ impl Sampler {
             Shape::Bits(p) => {
                 // an index past the table plays pattern 0 (the console refuses it first)
                 let pat =
-                    &decode_patterns::PATTERNS[usize::from(p) % decode_patterns::PATTERNS.len()];
+                    &decode::patterns::PATTERNS[usize::from(p) % decode::patterns::PATTERNS.len()];
                 if pat.table_level(i as usize) { FULL } else { 0 }
             }
         }
@@ -1267,7 +1267,7 @@ pub(crate) mod tests {
     #[test]
     fn bits_tables() {
         for (p, (pat, pm)) in
-            decode_patterns::PATTERNS.iter().zip(&decode_patterns::MEANINGS).enumerate()
+            decode::patterns::PATTERNS.iter().zip(&decode::patterns::MEANINGS).enumerate()
         {
             let mut edges = 0;
             for i in 0..TABLE_LEN {
@@ -1509,7 +1509,7 @@ pub(crate) mod tests {
             shapes.push(Shape::Pulse { duty: d, rise_ns: r, fall_ns: f });
         }
         shapes.extend(Arb::ALL.iter().map(|&a| Shape::Arb(a)));
-        shapes.extend((0..decode_patterns::PATTERNS.len() as u8).map(Shape::Bits));
+        shapes.extend((0..decode::patterns::PATTERNS.len() as u8).map(Shape::Bits));
         let mut jumps = 0;
         for &shape in &shapes {
             for f_uhz in [1_000_000, 1_000_000_000, 100_000_000_000] {

@@ -311,7 +311,7 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
 #[test]
 fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     use scope_core::acq::{TrigKind, TrigQual};
-    use scope_core::decode_menu::{self as dm, Protocol};
+    use scope_core::decode::menu::{self as dm, Protocol};
     let m = crate::menu_harness::Menu::default();
     let mut s = Setup::default();
     s.ch[0].pos = 25;
@@ -803,12 +803,12 @@ fn decode_on(o: &mut Own) {
     {
         o.menu.key(k, 1000 * (i as u32 + 1));
     }
-    assert!(scope_core::decode_menu::is_on(o.menu.decode()) && !o.menu.is_open());
+    assert!(scope_core::decode::menu::is_on(o.menu.decode()) && !o.menu.is_open());
 }
 
 #[test]
 fn held_decode_entries_draw_boxes_at_their_span_columns() {
-    use scope_core::decode_uart::{Entry, Fault};
+    use scope_core::decode::uart::{Entry, Fault};
     let mut o = own();
     decode_on(&mut o);
     // both right of the label panel ("UART 9600 8N1" to COL_MIN + 79, drawn over any box under it)
@@ -843,7 +843,8 @@ fn dirty_decode_list_marks_the_bus_row() {
     let mut o = own();
     decode_on(&mut o);
     let v = view(&o, Page::Scope, Overlay::None);
-    let es = [scope_core::decode_uart::Entry::uart(0, 40, 1, scope_core::decode_uart::Fault::None)];
+    let es =
+        [scope_core::decode::uart::Entry::uart(0, 40, 1, scope_core::decode::uart::Fault::None)];
     let w = Screen {
         decode: screen::Decoded { entries: &es, per_px_q8: 256, stamp: 3, idle: None, page: None },
         ..v.clone()
@@ -856,7 +857,7 @@ fn dirty_decode_list_marks_the_bus_row() {
 
 #[test]
 fn dirty_decode_idle_reason_marks_the_bus_row() {
-    use scope_core::decode_job::Idle;
+    use scope_core::decode::job::Idle;
     let mut o = own();
     decode_on(&mut o);
     // RUN has a key (no idle reason)

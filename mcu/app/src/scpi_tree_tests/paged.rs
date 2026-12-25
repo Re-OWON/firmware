@@ -1,7 +1,7 @@
 //! The bytes and errors of a `:DECode:DATA?` reply that waits for its page and leaves in parts.
 use super::*;
-use scope_core::decode_job::{DecodeJob, Key};
-use scope_core::decode_menu::{DEFAULT, DecodeItem};
+use scope_core::decode::job::{DecodeJob, Key};
+use scope_core::decode::menu::{DEFAULT, DecodeItem};
 use scope_core::window::{Mode as WMode, Window};
 
 /// The reply buffer of both transports, bytes.

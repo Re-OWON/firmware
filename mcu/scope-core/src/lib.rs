@@ -1,5 +1,6 @@
-//! Model and pure analysis of the HDS307S app, no bus access, no row address (it depends on the generated table `regs` for packed register
-//! words and values, used only as the field packers `regs::gen_mode` / `fe_ch` / `ser_cfg` (mcu_arch check 3), and not on fpgamap, so `Bus` is not in reach); `no_std`, host-testable.
+//! Model and pure analysis of the HDS307S app: no bus access, no row address, `no_std`,
+//! host-testable. It reads the generated table `regs` only for the field packers `regs::gen_mode` /
+//! `fe_ch` / `ser_cfg` (mcu_arch check 3) and does not depend on fpgamap, so `Bus` is not in reach.
 //! The bus sequences that drive these models are in fpgamap.
 //! Host tests (cwd `mcu/`): `cargo test -p scope-core --target x86_64-unknown-linux-gnu`.
 #![cfg_attr(not(test), no_std)]
@@ -16,31 +17,7 @@ pub mod bode;
 pub mod chan_math;
 pub mod channel;
 pub mod crc;
-mod decode_byte;
-pub mod decode_can;
-pub mod decode_dmx;
-pub mod decode_edges;
-#[cfg(test)]
-mod decode_garbage_tests;
-pub mod decode_i2c;
-/// Held-record decode scheduler: the chunks the fw main loop reads into the decoder.
-pub mod decode_job;
-pub mod decode_level;
-pub mod decode_lin;
-/// The one decode result list: 12 B entries of every protocol, 64 of them.
-pub mod decode_list;
-pub mod decode_menu;
-pub mod decode_modbus;
-pub mod decode_nec;
-pub mod decode_onewire;
-#[cfg(test)]
-mod decode_options_tests;
-pub mod decode_patterns;
-pub mod decode_spi;
-pub mod decode_table;
-pub mod decode_text;
-/// UART decode of a held record: pure, chunked input, into the job's 64-entry list.
-pub mod decode_uart;
+pub mod decode;
 pub mod fe;
 pub mod fft;
 pub mod fft_mcu;

@@ -87,9 +87,9 @@ fn init_tmc_state(slot: &'static mut MaybeUninit<tmc::State>) -> &'static mut tm
 /// The held-record decode job, written in place into its slot of the owners (its own frame: `DecodeJob` is up to 920 B).
 #[inline(never)]
 pub(crate) fn init_decode(
-    slot: &'static mut MaybeUninit<scope_core::decode_job::DecodeJob>,
-) -> &'static mut scope_core::decode_job::DecodeJob {
-    slot.write(scope_core::decode_job::DecodeJob::new())
+    slot: &'static mut MaybeUninit<scope_core::decode::job::DecodeJob>,
+) -> &'static mut scope_core::decode::job::DecodeJob {
+    slot.write(scope_core::decode::job::DecodeJob::new())
 }
 
 /// The line editor of the CDC console, written in place into its slot of the owners.
@@ -243,7 +243,7 @@ fn apply_menu(acq: &mut AcqState) {
 #[inline(never)]
 pub(crate) fn init_acq(
     slot: &'static mut MaybeUninit<AcqState>,
-    decode: &'static mut scope_core::decode_job::DecodeJob,
+    decode: &'static mut scope_core::decode::job::DecodeJob,
     saver: &settings_io::Saver,
     ref_io: &mut RefIo,
     readout: &'static scope_core::readout::ReadOut,

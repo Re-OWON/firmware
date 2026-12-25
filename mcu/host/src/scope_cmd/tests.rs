@@ -216,7 +216,7 @@ fn setup_reply_round_trip() {
         ),
         (
             291,
-            Some(scope_core::decode_job::Idle::Peak),
+            Some(scope_core::decode::job::Idle::Peak),
             2,
             2053,
             scope_core::measure::Source::Math,

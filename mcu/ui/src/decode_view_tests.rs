@@ -7,10 +7,9 @@ use crate::draw::Area;
 use crate::menu::{Event, Key};
 use crate::menu_harness::Menu; // the menu + its choices (the fw: Menu + App::settings)
 use crate::{Code, carbon};
-use scope_core::decode_job::Idle;
-use scope_core::decode_menu::{self, DecodeItem};
-use scope_core::decode_text;
-use scope_core::decode_uart::{Entry, Fault};
+use scope_core::decode::job::Idle;
+use scope_core::decode::uart::{Entry, Fault};
+use scope_core::decode::{self, menu::DecodeItem};
 
 /// 1 sample per column from sample 0 (column = COL_MIN + sample).
 const PX1: u32 = 256;
@@ -61,7 +60,7 @@ fn render_idle(
     if let Ok(dir) = std::env::var("DECODE_PPM_DIR") {
         let n = std::format!(
             "{dir}/decode_{}_{}.ppm",
-            decode_menu::format(m.decode()) as u8,
+            decode::menu::format(m.decode()) as u8,
             entries.len()
         );
         crate::tests::write_ppm(&img, &n);
@@ -86,13 +85,13 @@ fn pixels(img: &crate::Image, a: Area) -> std::vec::Vec<u8> {
 #[test]
 fn menu_path_has_the_clause_items() {
     let mut m = Menu::new();
-    assert_eq!(decode_menu::DEFAULT, m.decode());
+    assert_eq!(decode::menu::DEFAULT, m.decode());
     // F4 on Measure = Decode; its four slots: Decode Off/UART/I2C/SPI/CAN/LIN, Input CH1/CH2, Setup >, Format Hex/ASCII/Dec
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     // Off shows the Decode and Format items only; F1 turns UART on and the full menu follows
     assert_eq!(m.current().unwrap().0.pages[0][2], crate::menu::Item::Empty);
     assert_eq!(press(&mut m, &[Key::F1]), Event::Redraw);
-    assert!(decode_menu::is_on(m.decode()));
+    assert!(decode::menu::is_on(m.decode()));
     let (def, _) = m.current().unwrap();
     assert_eq!(def.name, "Decode");
     let mut seen: std::vec::Vec<(&str, std::vec::Vec<&str>)> = std::vec::Vec::new();
@@ -127,17 +126,17 @@ fn menu_path_has_the_clause_items() {
     );
     // each Decode item changes only its own field, and Setup (key F3) opens Baud / Bits / Parity
     press(&mut m, &[Key::F2]);
-    assert!(decode_menu::input_ch2(m.decode()));
+    assert!(decode::menu::input_ch2(m.decode()));
     press(&mut m, &[Key::F4, Key::F1, Key::F1, Key::F4]);
-    assert_eq!(decode_menu::format(m.decode()), decode_menu::Format::Dec);
+    assert_eq!(decode::menu::format(m.decode()), decode::menu::Format::Dec);
     press(&mut m, &[Key::F3]);
     let (setup, _) = m.current().unwrap();
     assert_eq!(setup.name, "UART setup");
     // Baud list: 9600 -> 19200 -> ... -> 2000000 (16 entries) wraps to 1200 after 16 presses in all
-    let mut bauds = std::vec![decode_menu::baud(m.decode())];
+    let mut bauds = std::vec![decode::menu::baud(m.decode())];
     for _ in 0..16 {
         press(&mut m, &[Key::F1]);
-        bauds.push(decode_menu::baud(m.decode()));
+        bauds.push(decode::menu::baud(m.decode()));
     }
     assert_eq!(
         bauds,
@@ -155,8 +154,8 @@ fn menu_path_has_the_clause_items() {
     // Return goes back up one level at a time; the other fields kept their values
     press(&mut m, &[Key::Return]);
     assert_eq!(m.current().unwrap().0.name, "Decode");
-    assert!(decode_menu::is_on(m.decode()) && decode_menu::input_ch2(m.decode()));
-    assert_eq!(decode_menu::format(m.decode()), decode_menu::Format::Dec);
+    assert!(decode::menu::is_on(m.decode()) && decode::menu::input_ch2(m.decode()));
+    assert_eq!(decode::menu::format(m.decode()), decode::menu::Format::Dec);
 }
 
 #[test]
@@ -168,7 +167,7 @@ fn decode_off_draws_nothing_and_on_draws_the_label_for_the_chosen_setup() {
         "Off: nothing"
     );
     let m = decoded(0);
-    assert!(decode_menu::is_on(m.decode()));
+    assert!(decode::menu::is_on(m.decode()));
     let img = render(&m, &[], PX1);
     // the label "UART 9600 8N1" = 13 chars x 6 px at the row's left end, nothing elsewhere in the row
     let label = Area { x0: COL_MIN, x1: COL_MIN + 13 * 6, y0: ROW_TOP, y1: ROW_BOTTOM };
@@ -200,7 +199,7 @@ fn decode_off_draws_nothing_and_on_draws_the_label_for_the_chosen_setup() {
     );
     assert_eq!(
         (
-            decode_menu::baud(m2.decode()),
+            decode::menu::baud(m2.decode()),
             DecodeItem::Bits.get(m2.decode()),
             DecodeItem::Parity.get(m2.decode())
         ),
@@ -280,7 +279,8 @@ fn narrow_box_is_a_bar_without_text_and_the_window_clips() {
     let bar = Area { x0: COL_MIN + 150, x1: COL_MIN + 152, y0: ROW_TOP, y1: ROW_BOTTOM };
     assert_eq!(count(&img, bar, carbon::MAGENTA), 3 * 14);
     assert_eq!(count(&img, Area { x0: COL_MIN + 140, x1: COL_MIN + 170, ..ROW }, Code::WHITE), 0);
-    // 2 window samples per column (entry samples count from the window's first, scope-core decode_job)
+    // 2 window samples per column (entry samples count from the window's first, scope-core
+    // decode::job)
     let es = [entry(0, 300, 2, Fault::None), entry(8000, 8100, 3, Fault::None)];
     let img = render(&m, &es, 512);
     // the first starts at the window's first sample = the first plot column (behind the label panel), ends at COL_MIN + 150
@@ -421,7 +421,7 @@ fn closed(mut m: Menu) -> Menu {
 #[test]
 fn per_protocol_menus_input_and_setup_items() {
     use crate::menu::Item;
-    use scope_core::decode_menu::Protocol;
+    use scope_core::decode::menu::Protocol;
     let titles = |m: &Menu, i: usize| match m.current().unwrap().0.pages[0][i] {
         Item::Field { title, options, .. } => (title, options.to_vec()),
         Item::Sub { title, .. } => (title, std::vec![]),
@@ -434,7 +434,7 @@ fn per_protocol_menus_input_and_setup_items() {
     for (n, p) in Protocol::ALL.into_iter().enumerate() {
         press(&mut m, &[Key::F1]);
         assert_eq!(
-            (decode_menu::is_on(m.decode()), decode_menu::protocol(m.decode())),
+            (decode::menu::is_on(m.decode()), decode::menu::protocol(m.decode())),
             (true, p),
             "press {}",
             n + 1
@@ -443,18 +443,18 @@ fn per_protocol_menus_input_and_setup_items() {
     }
     for p in &Protocol::DECODE[Protocol::ALL.len()..] {
         press(&mut m, &[Key::F1]);
-        assert_eq!(decode_menu::protocol(m.decode()), *p);
+        assert_eq!(decode::menu::protocol(m.decode()), *p);
     }
     press(&mut m, &[Key::F1]);
-    assert!(!decode_menu::is_on(m.decode()));
+    assert!(!decode::menu::is_on(m.decode()));
     // Inputs: one lane = CH1 / CH2; I2C / SPI = lane order (swap bit)
     assert_eq!(titles(&menu_for(1), 1), ("Input", std::vec!["CH1", "CH2"]));
     let mut m = menu_for(2);
     assert_eq!(titles(&m, 1), ("Inputs", std::vec!["SCL1 SDA2", "SCL2 SDA1"]));
     press(&mut m, &[Key::F2]);
-    assert!(decode_menu::lanes_swapped(m.decode()) && !decode_menu::input_ch2(m.decode()));
+    assert!(decode::menu::lanes_swapped(m.decode()) && !decode::menu::input_ch2(m.decode()));
     press(&mut m, &[Key::F2]);
-    assert!(!decode_menu::lanes_swapped(m.decode()));
+    assert!(!decode::menu::lanes_swapped(m.decode()));
     assert_eq!(titles(&menu_for(3), 1), ("Inputs", std::vec!["CLK1 DATA2", "CLK2 DATA1"]));
     assert_eq!(titles(&menu_for(4), 1).1, ["CH1", "CH2"]);
     assert_eq!(titles(&menu_for(5), 1).1, ["CH1", "CH2"]);
@@ -487,19 +487,19 @@ fn per_protocol_menus_input_and_setup_items() {
     let mut m = menu_for(3);
     press(&mut m, &[Key::F3, Key::F1, Key::F2]);
     assert_eq!(
-        (decode_menu::spi_edge(m.decode()), decode_menu::spi_order(m.decode())),
-        (decode_menu::SpiEdge::Falling, decode_menu::SpiOrder::LsbFirst)
+        (decode::menu::spi_edge(m.decode()), decode::menu::spi_order(m.decode())),
+        (decode::menu::SpiEdge::Falling, decode::menu::SpiOrder::LsbFirst)
     );
     let mut m = menu_for(4);
     press(&mut m, &[Key::F3, Key::F1]);
-    assert_eq!(decode_menu::can_bit_rate(m.decode()), 125_000);
+    assert_eq!(decode::menu::can_bit_rate(m.decode()), 125_000);
     // the menu reopened after closing opens the protocol in use, and Return from Setup lands in it
     let mut m = closed(menu_for(4));
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(titles(&m, 1).0, "Input");
     press(&mut m, &[Key::F3, Key::Return]);
     assert_eq!(m.current().unwrap().0.name, "Decode");
-    assert_eq!(decode_menu::protocol(m.decode()), Protocol::Can);
+    assert_eq!(decode::menu::protocol(m.decode()), Protocol::Can);
     let mut m = closed(menu_for(2));
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(titles(&m, 1).0, "Inputs");
@@ -508,7 +508,7 @@ fn per_protocol_menus_input_and_setup_items() {
 /// Bus-row label and entry texts per protocol (ink counts: the label's width, boxes' colours), faults red.
 #[test]
 fn render_per_protocol_label_and_entries() {
-    use scope_core::decode_list::Kind;
+    use scope_core::decode::list::Kind;
     let e = |k, s, en, v, f| Entry::new(k, s, en, v, f);
     let (uart, i2c, spi, can, lin) = (
         closed(menu_for(1)),
@@ -665,6 +665,6 @@ fn label_stays_readable_over_a_box_at_the_left_edge() {
 
 fn decode_menu_label(m: &Menu) -> std::string::String {
     let mut t = crate::text::Text24::new();
-    let _ = decode_text::label(&mut t, m.decode());
+    let _ = decode::text::label(&mut t, m.decode());
     std::string::String::from(t.as_str())
 }

@@ -331,13 +331,13 @@ fn popup_cases() -> Vec<Case> {
         || menu_after(&[Key::Measure, Key::F4, Key::F1, Key::F1, Key::Return, Key::Return]);
     let mut c = Case::new("decode UART on, empty bus row");
     c.menu = decode_on();
-    assert!(scope_core::decode_menu::is_on(c.menu.decode()) && !c.menu.is_open());
+    assert!(scope_core::decode::menu::is_on(c.menu.decode()) && !c.menu.is_open());
     out.push(c);
     let mut c = Case::new("decode UART held with entries");
     c.menu = decode_on();
     c.held = true;
     c.edit = |v| {
-        use scope_core::decode_uart::{Entry, Fault};
+        use scope_core::decode::uart::{Entry, Fault};
         static ENTRIES: [Entry; 2] =
             [Entry::uart(400, 800, 0x41, Fault::None), Entry::uart(900, 1100, 0x42, Fault::Parity)];
         Screen {
@@ -508,11 +508,13 @@ fn corpus() -> Vec<Case> {
     out.extend(dmm_cases());
     out.extend(gen_cases());
     out.extend(menu_page_cases(&crate::menu::UserSettings::new(), "menu ", ""));
-    for p in scope_core::decode_menu::Protocol::DECODE {
+    for p in scope_core::decode::menu::Protocol::DECODE {
         let mut u = crate::menu::UserSettings::new();
-        let on =
-            scope_core::decode_menu::DecodeOptions { on: true, ..scope_core::decode_menu::DEFAULT };
-        u.set_decode(scope_core::decode_menu::with_protocol(on, p));
+        let on = scope_core::decode::menu::DecodeOptions {
+            on: true,
+            ..scope_core::decode::menu::DEFAULT
+        };
+        u.set_decode(scope_core::decode::menu::with_protocol(on, p));
         out.extend(menu_page_cases(&u, &format!("menu decode {} ", p.name()), ">Decode"));
     }
     out
