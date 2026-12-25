@@ -218,6 +218,7 @@ impl RefShown {
     }
 
     /// The ref_show value the FPGA has: the user's, R4 shown for the band and hidden for a reload.
+    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn fpga_mask(&self) -> u8 {
         match self.band {
             Band::On => self.mask() | 1 << BAND_SLOT,

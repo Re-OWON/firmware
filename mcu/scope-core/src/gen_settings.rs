@@ -423,6 +423,7 @@ impl GenSettings {
     }
 
     /// Half the largest amplitude at the load (mV).
+    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn peak_mv(&self) -> i32 {
         // max_oc_mv is at most a u16
         (self.load().at_load_max(self.max_oc_mv()) / 2) as i32

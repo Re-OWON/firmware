@@ -79,6 +79,7 @@ impl Edges {
     }
 
     /// The next sample (2 x code, meas_stream::v2); the edge when the level changed.
+    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub(crate) fn step(&mut self, v2: i16) -> Option<Edge> {
         let at = self.idx;
         self.idx += 1;

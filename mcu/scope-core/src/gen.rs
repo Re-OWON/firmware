@@ -67,6 +67,7 @@ pub struct GenCal {
 }
 
 /// Flatness correction at f from the 7 knots (piecewise linear between them, held outside).
+#[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
 fn flat_corr_of(flat: &[i16; 7], f_uhz: u64) -> i32 {
     let f_hz = f_uhz / 1_000_000;
     if f_hz <= u64::from(FLAT_HZ[0]) {
@@ -83,6 +84,7 @@ fn flat_corr_of(flat: &[i16; 7], f_uhz: u64) -> i32 {
 }
 
 /// Gain for an open-circuit amplitude on a band line with the flatness correction `corr`, not yet clamped to the word.
+#[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
 pub(crate) fn band_gain(b: &Band, flat_mode: u16, corr: i32, a_mv: u32) -> i64 {
     let (x0, y0) = (i64::from(b.lo_mv), i64::from(b.lo_gain));
     let (x1, y1) = (i64::from(b.hi_mv), i64::from(b.hi_gain));
