@@ -170,14 +170,32 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
         }
         sums(times)
     };
-    let rises: Vec<i64> = edges.iter().filter(|e| e.0).map(|e| e.1).collect();
+    let mut rises: Vec<i64> = edges.iter().filter(|e| e.0).map(|e| e.1).collect();
+    let rise = slopes(true);
+    // Noise makes short high parts at a slow edge. Below a hyst of 8 codes, with a part of 12
+    // samples or more, and when fewer edges swing from 10 % to 90 %, the edges that count are
+    // those of the parts longer than 1/6 of the longest one up to them, from the last part on that
+    // is longer than 6 times all before it.
+    let highs: Vec<(i64, i64)> =
+        edges.windows(2).filter(|w| w[0].0).map(|w| (w[0].1, w[1].1 - w[0].1)).collect();
+    let longest = |parts: &[(i64, i64)]| parts.iter().map(|p| p.1).max().unwrap_or(0);
+    let from = (0..highs.len()).rev().find(|&i| highs[i].1 > 6 * longest(&highs[..i])).unwrap_or(0);
+    let long: Vec<i64> = (from..highs.len())
+        .filter(|&i| 6 * highs[i].1 > longest(&highs[..=i]))
+        .map(|i| highs[i].0)
+        .collect();
+    let noise =
+        long.len() >= 2 && long.len() < highs.len() && rise.count as usize <= long.len() + 1;
+    if hyst < 16 && longest(&highs) >= 12 * 256 && noise {
+        rises = long;
+    }
     new_ms::TimingResult {
         rising: rises.len() as u32,
         first_rise: rises.first().copied().unwrap_or(0),
         last_rise: rises.last().copied().unwrap_or(0),
         high: widths(true),
         low: widths(false),
-        rise: slopes(true),
+        rise,
         fall: slopes(false),
         missed: None,
     }

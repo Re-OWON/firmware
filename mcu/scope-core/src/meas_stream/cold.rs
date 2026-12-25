@@ -24,6 +24,33 @@ impl Fit {
     }
 }
 
+/// Noise reaches this hyst (codes x 2) at most: above it every edge is one of the signal.
+const NOISE_HYST: i16 = 16;
+/// The longest high part (1/256 steps) from which on short ones are noise: in a faster signal a
+/// long part is one with missed edges, and the short ones are right.
+const NOISE_LONGEST: i32 = 12 * SUB32;
+
+impl LongHighs {
+    /// Counts the rising edges of the long high parts only, when `r` holds edges made by noise:
+    /// there are short high parts, and they do not swing from 10 % to 90 % as those of a pulse
+    /// train do (one swing more than long parts is the high part the record ends in).
+    // Use: once per record.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub(super) fn replace_noise_edges(&self, hyst: i16, r: &mut TimingResult) {
+        if hyst < NOISE_HYST
+            && self.longest >= NOISE_LONGEST
+            && self.count >= 2
+            && r.high.count > self.count
+            && r.rise.count <= self.count + 1
+        {
+            r.rising = self.count;
+            r.first_rise = i64::from(self.first);
+            r.last_rise = i64::from(self.last);
+        }
+    }
+}
+
 impl PairEdges {
     /// The verdict on a record of `end` steps with the edges `r`. A part can be missing only when
     /// it is shorter than 4 steps, and one that is found then reads 6 steps at most (three pairs).

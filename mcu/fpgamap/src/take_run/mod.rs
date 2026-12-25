@@ -75,10 +75,6 @@ use step_times::StepTimes;
 
 /// The measure of the lane that has this half (`Lane::half`) in the running run: Levels during read
 /// 0, Timing during read 1 or the replay (one at a time), then its result.
-#[expect(
-    clippy::large_enum_variant,
-    reason = "both live in one place of the TakeRunBufs static; a Box needs an allocator (no_std, none) and Levels carries the histogram itself"
-)]
 enum MeasState {
     Idle,
     LevelHistogram(LevelHistogram),
