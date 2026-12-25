@@ -15,7 +15,7 @@ fn run(args: &[&str]) -> (Option<i32>, String, String) {
 }
 
 fn scratch(name: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("uirender-error-paths-{}", std::process::id()));
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("error_paths");
     std::fs::create_dir_all(&dir).expect("scratch dir");
     dir.join(name).to_str().expect("utf-8 path").to_string()
 }

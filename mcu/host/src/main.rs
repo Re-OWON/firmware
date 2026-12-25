@@ -10,6 +10,8 @@ mod read_bar;
 mod scene;
 mod scope_cmd;
 mod scope_reply;
+#[cfg(test)]
+mod scratch;
 mod screens;
 #[cfg(test)]
 mod setup_reply_tests;

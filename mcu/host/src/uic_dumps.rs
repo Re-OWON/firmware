@@ -195,7 +195,7 @@ mod tests {
     /// `--uic-dumps` writes a dump per scene (each with the FRAME rows and an end line) and the index with one line per scene.
     #[test]
     fn uic_dumps_write_all_scenes_and_the_index() {
-        let dir = std::env::temp_dir().join(format!("uic_dumps_test_{}", std::process::id()));
+        let dir = crate::scratch::Scratch::new("uic_dumps");
         super::run(&dir).unwrap();
         let index = std::fs::read_to_string(dir.join("uic_scenes.txt")).unwrap();
         let lines: Vec<&str> = index.lines().collect();

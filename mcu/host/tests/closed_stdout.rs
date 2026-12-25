@@ -18,7 +18,7 @@ fn run_closed(args: &[&str]) -> (Option<i32>, Option<i32>) {
 }
 
 fn tmp_prefix(name: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("uirender-closed-stdout-{}", std::process::id()));
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("closed_stdout");
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name).to_str().unwrap().to_string()
 }

@@ -200,7 +200,12 @@ def structure_trees(tree):
 
 
 def selftest(cg):
-    tree = tempfile.mkdtemp(prefix='code_gate_')
+    with tempfile.TemporaryDirectory(prefix='code_gate_') as top:     # removed at the end, on PASS and on FAIL
+        return selftest_in(cg, top)
+
+
+def selftest_in(cg, top):
+    tree = tempfile.mkdtemp(dir=top)
     copy_tree(tree, cg)
     amaranth = next(f for f in cg.rel_files(['fpga/hds307s'], ('.py',)) if 'amaranth' in open(os.path.join(tree, f)).read())
     results = [('clean copy', run(tree).returncode == 0), ('unknown argument', run(tree, '--bogus').returncode == 2)]
@@ -213,21 +218,21 @@ def selftest(cg):
         open(path, 'w').write(before)
         results.append((f'{check}: damaged {rel}', got.returncode == 1))
     results += wrong_trees(tree)
-    sample = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.is_empty()')
-    damaged = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.len() == 0')
+    sample = clippy_sample(tempfile.mkdtemp(dir=top), 'v.is_empty()')
+    damaged = clippy_sample(tempfile.mkdtemp(dir=top), 'v.len() == 0')
     results.append(('clippy: clean sample crate', not cg.cargo_findings(sample, [])))
     results.append(('clippy: damaged sample crate (len_zero)', len(cg.cargo_findings(damaged, [])) == 1))
     results.append(('clippy: the test code of hds307s-fw is one of the runs',
                     any(a[:3] == ['-p', 'hds307s-fw', '--tests'] for _, _, a in cg.clippy_runs())))
-    manifest = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.is_empty()')
+    manifest = clippy_sample(tempfile.mkdtemp(dir=top), 'v.is_empty()')
     with open(os.path.join(manifest, 'Cargo.toml'), 'a') as f:
         f.write('gate_unknown_key = 1\n')
     results.append(('clippy: warning without a position (unused manifest key)', len(cg.cargo_findings(manifest, [])) == 1))
-    broken = clippy_sample(tempfile.mkdtemp(prefix='code_gate_check_'), 'v.no_such_method()')
+    broken = clippy_sample(tempfile.mkdtemp(dir=top), 'v.no_such_method()')
     results.append(('check: clean sample crate', not cg.cargo_findings(sample, [], command='check')))
     results.append(('check: sample crate that does not compile', bool(cg.cargo_findings(broken, [], command='check'))))
     for name, ok in results:
         print(f'{"ok  " if ok else "FAIL"} {name}')
     good = sum(ok for _, ok in results)
-    print(f'SELFTEST {good}/{len(results)} (copy in {tree})')
+    print(f'SELFTEST {good}/{len(results)}')
     return 0 if good == len(results) else 1

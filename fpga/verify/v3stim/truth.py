@@ -1971,5 +1971,6 @@ if __name__ == "__main__":
         import tempfile
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script dir from sys.path
         import truth_selftest
-        sys.exit(0 if truth_selftest.selftest(tempfile.mkdtemp()) else 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            sys.exit(0 if truth_selftest.selftest(tmp) else 1)
     sys.exit(0 if judge(sys.argv[1] if len(sys.argv) > 1 else "fpga/build/v3stim/v3") else 1)

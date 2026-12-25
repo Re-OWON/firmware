@@ -31,7 +31,8 @@ report() {   # report <n> <name> <violations-file>
   local n=$(grep -c . "$3")
   if [ "$n" -eq 0 ]; then echo "CHECK $1 $2: PASS (0)"; else echo "CHECK $1 $2: FAIL ($n)"; head -n "$LIST" "$3" | sed 's/^/    /'; fail=1; fi
 }
-T=$(mktemp -d); V=$T/v
+T=$(mktemp -d) || exit 2; V=$T/v
+trap 'rm -rf -- "$T"' EXIT
 
 # 2: target-specific crates only in fw, in mcu/drivers (the chip drivers fw and boot share) and in
 #    the target-only modules of the own bootloader (main.rs compiles these for target_os = "none"

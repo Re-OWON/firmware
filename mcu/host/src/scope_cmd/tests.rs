@@ -1,6 +1,7 @@
 use super::*;
 use crate::gen_render::genmod_of_reply;
 use crate::raw_record;
+use crate::scratch::Scratch;
 use crate::setup_reply_tests::{setup_of_reply, setup3_of_reply};
 use scope_core::fft::{Peak, RunPeak};
 use scope_core::hold::MaskCounts;
@@ -35,8 +36,7 @@ fn scope_set_operands_reach_the_trigger_menu() {
                  SETUP2 fft off r1 - r2 - r3 - r4 - miss - mask 0 inv 0 0 hold 0 rfr 0 ui 1 0 0 0 \
                  0 0 mres - pk - ln1 - ln2 - cf 0 - \
                  SETUP3 mp 5 2 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt - ar - bx -";
-    let dir = std::env::temp_dir().join(format!("scope_set_test_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("scope_set");
     let render = |name: &str, sets: &[&str]| {
         let prefix = dir.join(name);
         let sets: Vec<(ui::menu::Setting, u8)> =
@@ -68,8 +68,7 @@ fn scope_setup3_is_required_only_while_a_ui_flag_is_up() {
                 SETUP2 fft off r1 - r2 - r3 - r4 - miss - mask 0 inv 0 0 hold 0 rfr 0 ui";
     let tail = "mres - pk - ln1 - ln2 - cf 0 -";
     let s3 = "SETUP3 mp 5 2 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt - ar - bx -";
-    let dir = std::env::temp_dir().join(format!("scope_setup3_test_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("scope_setup3");
     let prefix = dir.join("s3");
     let run = |reply: &str| scope_render(prefix.to_str().unwrap(), reply, None, &[]);
     assert_eq!(run(&format!("{head} 0 0 0 0 0 0 {tail}")), 0, "all ui flags 0: no SETUP3 needed");
@@ -390,8 +389,7 @@ fn setup3_quoted_text_both_fields() {
 /// The `--scope` run on `operands` with the output prefix `name` in a scratch dir: (its exit code,
 /// the .565 picture bytes).
 fn scope_picture(name: &str, operands: &[&str]) -> (i32, Vec<u8>) {
-    let dir = std::env::temp_dir().join(format!("uirender-scope-records-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new(&format!("scope_records_{name}"));
     let prefix = dir.join(name).to_str().unwrap().to_string();
     let a: Vec<String> =
         std::iter::once(prefix.clone()).chain(operands.iter().map(|s| s.to_string())).collect();

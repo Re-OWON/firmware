@@ -946,4 +946,5 @@ def selftest(tmp):
 
 
 if __name__ == "__main__":
-    sys.exit(0 if selftest(tempfile.mkdtemp()) else 1)
+    with tempfile.TemporaryDirectory() as tmp:
+        sys.exit(0 if selftest(tmp) else 1)
