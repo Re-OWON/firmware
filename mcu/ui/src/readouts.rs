@@ -6,7 +6,7 @@ use crate::Frame;
 use crate::draw::{KEY_AREA, text_cell, text_width};
 use crate::measure_view::put_value;
 use crate::palette;
-use crate::text::{Text24, write_dec};
+use crate::text::{Text24, Text32, write_dec};
 use core::fmt::Write as _;
 use fpgamap::measure::Value;
 
@@ -50,8 +50,8 @@ pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>) {
 /// ending 15 characters left of the right edge (the counter's lines are <= 14 characters), green
 /// while nothing failed,
 /// red after.
-pub fn mask_line(failed: u32, tested: u32) -> Text24 {
-    let mut t = Text24::new();
+pub fn mask_line(failed: u32, tested: u32) -> Text32 {
+    let mut t = Text32::new();
     let _ = t.write_str("Mask ");
     let _ = write_dec(&mut t, u64::from(failed), 0);
     let _ = t.write_str("/");
@@ -138,6 +138,8 @@ mod tests {
     fn mask_line_text_and_place() {
         assert_eq!(mask_line(3, 120).as_str(), "Mask 3/120");
         assert_eq!(mask_line(0, 0).as_str(), "Mask 0/0");
+        // both counts at their largest: 26 bytes, no number lost (UIB-121: 24 bytes cut the last)
+        assert_eq!(mask_line(u32::MAX, u32::MAX).as_str(), "Mask 4294967295/4294967295");
         let f = crate::tests::image(|b| draw_mask(b, 0, 7));
         let (r0, r1) = COUNTER_ROWS;
         let ink = |x: usize, y: usize| f.get(x, y) == palette::GREEN;
