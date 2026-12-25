@@ -21,6 +21,17 @@ fn cal() -> GenCal {
     GenCal::parse(TABLE).unwrap()
 }
 
+/// The built-in table of `g` uploaded in one go (`gen::Upload`; fpgamap's tests hold it against the
+/// points in address order); the output on.
+fn render_table(b: &mut Bus, cal: &GenCal, g: &Gen) -> gen::GenRegs {
+    let (mut upload, mut at) = (gen::Upload::new(), 0);
+    upload.start(b);
+    while at < TABLE_LEN {
+        at = upload.render(b, g, at);
+    }
+    upload.finish(b, cal, g, true, &mut gen::Applied::default())
+}
+
 fn gen() -> Gen {
     Gen { load: Load::HighZ, ..Gen::default() }
 }
@@ -410,7 +421,7 @@ fn arb_job_missing_busy_gone() {
     let (r, _) = load(&mut d, &mut b, 7, 100, |d, pass| d.refuse = pass < 20);
     assert_eq!(r, Ok(()));
     // the entry gone in pass 2 (table words written): Bad file; the caller re-applies the previous shape (fw
-    // Acquire::set_gen -> gen::apply), which leaves the previous table again
+    // Acquire::set_gen -> the pass renders it), which leaves the previous table again
     let (mut d, mut b) = (ram(), Bus::default());
     let vals: Vec<i64> = (0..8192).map(|i| i % 1000).collect();
     put(&mut d, "ARB8.CSV", &lines(&vals, "\n"));
@@ -422,7 +433,7 @@ fn arb_job_missing_busy_gone() {
     assert_eq!(r, Err(FileResult::BadFile));
     assert!(b.writes().iter().any(|&(x, _)| x == addr::GEN_DATA), "pass 2 had begun");
     let before = gen();
-    gen::apply(&mut b, &cal, &before, &mut gen::Applied::default());
+    render_table(&mut b, &cal, &before);
     let s: Vec<u16> = (0..TABLE_LEN).map(|i| gen::sample(before.shape, before.f_uhz, i)).collect();
     assert_eq!(table_of(&b.writes()), points(&s), "the previous shape's table again");
     // the file changed between the passes (other length): Bad file
@@ -558,13 +569,13 @@ fn arb_abort_then_a_whole_table_plays() {
         assert!(job.active());
         job
     };
-    // (a) a built-in shape: the write (gen::apply, Acquire::set_gen) first, then the pass aborts; no write after the abort
+    // (a) a built-in shape: the write (Acquire::set_gen) first, then the pass aborts; no write after the abort
     let (mut d, mut b) = (ram(), Bus::default());
     put(&mut d, "ARB1.CSV", &lines(&vals, "\n"));
     let mut job = partial(&mut d, &mut b);
     let mut link = Link::new();
     let want = gen();
-    gen::apply(&mut b, &cal, &want, &mut gen::Applied::default());
+    render_table(&mut b, &cal, &want);
     link.output_off();
     let t = link.take(job.active());
     assert_eq!(t, Take { abort: true, slot: None, ..Take::default() });
@@ -661,14 +672,14 @@ fn load_leaves_the_preview_table() {
 }
 
 /// A built-in table through the load job (`render_start` / `render_poll` / `finish`): one slice per
-/// pass, active but not `loading` (settings edits do not wait), the table and registers `gen::apply` leaves, and a
+/// pass, active but not `loading` (settings edits do not wait), the table and registers `render_table` leaves, and a
 /// restart (abort + render_start) writes the whole new table again.
 #[test]
-fn arb_render_over_passes_equals_apply() {
+fn arb_render_over_passes_equals_the_upload_in_one_go() {
     let (cal, g) =
         (cal(), Gen { shape: gen::Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 }, ..gen() });
     let mut want = Bus::default();
-    let regs = gen::apply(&mut want, &cal, &g, &mut gen::Applied::default());
+    let regs = render_table(&mut want, &cal, &g);
     let mut b = Bus::default();
     let mut job = ArbLoad::new();
     assert_eq!(job.render_poll(&mut b, &g), ArbPass::Pending, "idle: nothing");

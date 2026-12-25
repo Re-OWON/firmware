@@ -28,7 +28,7 @@ use scan_host::ClockScanHost;
 pub use scan_host::PHASE_LOG_LEN; // PHASE LOG? pages
 
 use app::command::GenError;
-pub use fpgamap::phase::{How, KeyUse};
+pub use fpgamap::phase::{Check, How, KeyUse};
 
 /// The BUNDLE gate (`fpgamap::image::Loaded::is_match`); Err = another image, with the id read.
 fn scope_check(bus: &mut impl fpgamap::Bus) -> Result<(), GenError> {

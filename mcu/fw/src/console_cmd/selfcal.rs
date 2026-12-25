@@ -354,6 +354,11 @@ pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
         acquire::How::Unsettled => "unsettled",
         acquire::How::Stored => "stored",
     };
+    let check = ac.engine.phase().check_result().map(|check| match check {
+        acquire::Check::Clean => "clean",
+        acquire::Check::Glitch => "glitch",
+        acquire::Check::Unproven => "unproven",
+    });
     // The configuration key the phase was chosen on (image id / build / kind, hex) and what the
     // stored phase was at that choice: match (used, after its check), mismatch (another key: scanned), none
     let key = ac.phase_key().map(|(k, used)| {
@@ -378,13 +383,7 @@ pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
             centre_budget_out,
         }
     });
-    out.say(phase(Some(&Phase {
-        phase: p,
-        how,
-        check: ac.engine.phase().check_result(),
-        key,
-        trace,
-    })));
+    out.say(phase(Some(&Phase { phase: p, how, check, key, trace })));
 }
 
 /// `PLOG <page> n <records> from <first>: <phase>[g]:<neg a>/<neg b>@<ms> ...` (12 per page: <= 20 B each in LINE_CAP 336, oldest kept first; g =

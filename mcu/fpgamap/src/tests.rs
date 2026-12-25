@@ -211,7 +211,7 @@ fn calibrate_short<B: Bus>(
     bus: &mut B,
     claim: &mut crate::readout::Claim,
     polls: u32,
-    wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
 ) -> phase::Scan {
     calibrate_traced(bus, claim, polls, u32::MAX, wait, &mut phase::Trace::default())
 }
@@ -222,7 +222,7 @@ fn calibrate_traced<B: Bus>(
     claim: &mut crate::readout::Claim,
     polls: u32,
     budget: u32,
-    wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
     trace: &mut phase::Trace,
 ) -> phase::Scan {
     let mut no_log = |_: u8, _: &phase::Record| {};
