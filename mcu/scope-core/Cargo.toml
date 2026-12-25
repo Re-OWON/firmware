@@ -33,6 +33,7 @@ required-features = ["cycle-proxy"]
 # the host UART decoder on a sample record (a second reading of the same codes to compare with)
 [[example]]
 name = "uart_dec"
+test = true
 
 [lints]
 workspace = true

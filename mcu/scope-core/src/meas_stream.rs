@@ -120,11 +120,13 @@ struct Fit {
 /// Fewer band samples than this (a sharp edge) -> the interpolated mid crossing.
 const FIT_MIN: i64 = 4;
 
+const _: () = assert!(LevelHistogram::MAX_N <= 65536);
+
 /// In-band sample sums with absolute x = k: both edges' fits collect exactly the same in-band
 /// samples (mid - fit < v < mid + fit), so one set of sums gets every push and each edge keeps only
 /// its episode start + a snapshot (Episode); its Fit = the difference re-based to k0
-/// (Episode::fit), exact integers = the per-edge relative sums. Range: a read has at most 65535
-/// samples (take.rs MEASURE_MAX_POPS is a u16): k, n < 2^16, so n, sx (< 2^32) are u32, sy
+/// (Episode::fit), exact integers = the per-edge relative sums. Range: a record has at most 65535
+/// samples (`LevelHistogram::MAX_N`, asserted below): k, n < 2^16, so n, sx (< 2^32) are u32, sy
 /// (|y| <= 256) i32, and only sxx (< 2^48) and sxy go to 64 bits; times (k x 256 < 2^24) are i32
 /// (widened in `Fit`, the fit products).
 #[derive(Clone, Copy, Debug, Default)]
@@ -584,7 +586,7 @@ impl Timing {
                 let out = |p: u8| (i32::from(v2(p as i8)) - lo32) as u32 > span;
                 let m = if push {
                     // inside the band both fits get the same samples: run-local sums, added once (Acc::push_run);
-                    // |v| <= 256 and m < 2^16 (take.rs MEASURE_MAX_POPS is a u16) keep sv in i32;
+                    // |v| <= 256 and m < 2^16 (`LevelHistogram::MAX_N` = u16::MAX) keep sv in i32;
                     // j * v = i32 x i32 -> i64 (SMLAL)
                     let (mut m, mut sv, mut sjv) = (0i32, 0i32, 0i64);
                     for &p in rest {
