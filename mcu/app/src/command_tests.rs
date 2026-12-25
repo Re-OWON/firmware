@@ -3217,3 +3217,18 @@ fn a_selfcal_asked_before_a_mode_change_of_the_message_is_not_started() {
     assert!(!scpi_applied(&mut u, b":Selfcorrec;:MODe DMM").selfcal);
     assert_eq!(u.app.mode(), Mode::Dmm);
 }
+
+/// A running frequency sweep: the halves probe is refused like the gain measurement (it would restart the acquisition
+/// with its own Setup and correction under the sweep).
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn a_halves_probe_is_refused_while_a_frequency_sweep_runs() {
+    let mut u = Unit::boot();
+    u.app.gen.on = true;
+    u.app.bode.start((100, 1000), 0, &*u.app.gen);
+    assert!(u.app.bode.active());
+    let before = (*u.app.acq_setup(), u.engine.correction);
+    let c = u.engine.correction;
+    assert_eq!(u.app.half_probe(&mut u.engine, 0, 0, 10, &c), Err(crate::selfcal::NoStart::Busy));
+    assert_eq!((*u.app.acq_setup(), u.engine.correction), before);
+}
