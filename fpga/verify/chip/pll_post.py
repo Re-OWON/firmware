@@ -784,8 +784,15 @@ def main():
     json.dump(loads, open(R + "/sta_loads.json", "w"))
     sys.path.insert(0, "toolchain")
     import prjeagle_env  # noqa: E402  (pin helper, python twin: REFUSES unless the clone = prjeagle_pin.txt)
-    args = ["python3", "-m", "prjeagle.sta.analyze", "--db", prjeagle_env.setup(), R + "/hds.v", "%s/dec.sdf" % R,
-            "--tsv", "%s/sta.tsv" % R]
+    prjeagle_db = prjeagle_env.setup()      # also puts the pinned prjeagle on PYTHONPATH
+    # data loads behind a global buffer move to its input net (the analyzer skips EG_PHY_GCLK)
+    with open(R + "/gclk_through.txt", "w") as f:
+        thru = ["python3", T + "/timing/gclk_through.py", R + "/hds.v", R + "/hds_thru.v"]
+        if subprocess.call(thru, stdout=f, stderr=subprocess.STDOUT):
+            print("PNR VOID: GCLK output with data loads and no driver (%s/gclk_through.txt)" % R)
+            sys.exit(1)
+    args = ["python3", "-m", "prjeagle.sta.analyze", "--db", prjeagle_db, R + "/hds_thru.v",
+            "%s/dec.sdf" % R, "--tsv", "%s/sta.tsv" % R]
     for c in clocks:
         args += ["--clock", c]
     with open("%s/sta.txt" % R, "w") as f:
