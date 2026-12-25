@@ -376,7 +376,7 @@ fn screen_setters() -> Vec<Setter> {
             variants: (0..TIMEBASES as u64).collect(),
             start: |app, t| app.user.tb = t as u8,
             old: |v, t| Ok(old_round_f(v * (tb_ns(t as usize) * 1000) as f64)),
-            store: |s, ps| s.edit_user(|u| u.h_pos_ps = ps),
+            store: |s, ps| s.edit_user(|u| crate::controls::put_h_pos(u, ps, 0)),
             grid: Grid::Counts {
                 step: 4, // 1e-4 div: 0.5 ps at 5 ns/div
                 range: 200_000,

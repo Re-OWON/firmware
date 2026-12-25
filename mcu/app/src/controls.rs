@@ -19,9 +19,9 @@ use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
 use fpgamap::focus::*;
 use fpgamap::measure::Update;
-use fpgamap::num::{div_i128, div_round_i128};
+use fpgamap::num::{div_round, div_round_i128};
 use fpgamap::start::Setup;
-use fpgamap::window::{COLS, DIVS, FS, Window};
+use fpgamap::window::{COLS, DIVS, Window, shift_samples};
 use ui::menu::{Key, Menu, UserSettings};
 
 /// Pixels per press of a position / level key (0.2 div; see the module text).
@@ -59,6 +59,13 @@ pub fn clamp_ranges(s: &mut Setup, means: Means) {
     s.h_pos_ps = s.h_pos_ps.clamp(lo, hi);
     let r = level_ref(s, means);
     s.trig_level_px = s.trig_level_px.clamp(-LEVEL_SPAN_PX - r, LEVEL_SPAN_PX - r);
+}
+
+/// The horizontal position to the whole sample nearest to `ps`, moved by `samples`. The window
+/// moves by whole samples (`shift_samples`): the marker then stands where the trace triggers.
+pub fn put_h_pos(s: &mut Setup, ps: i64, samples: i64) {
+    let d = s.acq().derive();
+    s.h_pos_ps = (shift_samples(&d, ps) + samples).saturating_mul(d.sample_ps() as i64);
 }
 
 /// Menu Hor Center (manual p13): the trigger back to the screen centre; true = `s` changed.
@@ -325,17 +332,13 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
         // Left/Right move the horizontal (trigger) position in the HOR and the Trigger focus alike.
         (Focus::Horizontal | Focus::Trigger, Arrow::Left | Arrow::Right) => {
             // STEP_PX columns (one column = tb / (COLS / DIVS), 25 per division), at least one
-            // sample, and the position snapped to whole samples: the marker / T: then match the
-            // trace shift (at 5 ns/div a 5-column step is 1/8 sample).
+            // sample (at 5 ns/div a 5-column step is 1/8 sample)
             let acq = s.acq();
-            let rate = i128::from(acq.derive().rate_milli_sps().max(1));
-            let col_ps = i128::from(tb_ns(acq.tb_index())) * 1000 / i128::from(COLS / DIVS);
-            let step = div_round_i128(i128::from(STEP_PX) * col_ps * rate, FS).max(1)
-                * i128::from(h_step_mult(repeat));
-            let now = div_round_i128(i128::from(s.h_pos_ps) * rate, FS);
-            let n = if key == Arrow::Right { now + step } else { now - step };
-            s.h_pos_ps =
-                div_i128(n * FS, rate).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+            let col_ps = tb_ns(acq.tb_index()) as i64 * 1000 / i64::from(COLS / DIVS);
+            let sample_ps = acq.derive().sample_ps() as i64;
+            let step = div_round(i64::from(STEP_PX) * col_ps, sample_ps).max(1)
+                * i64::from(h_step_mult(repeat));
+            put_h_pos(s, s.h_pos_ps, if key == Arrow::Right { step } else { -step });
         }
         // the cursor lines move in ui::cursor; the FFT view settings are not in the Setup: `fft_arrow`
         (Focus::Cursor | Focus::Fft, _) => {}

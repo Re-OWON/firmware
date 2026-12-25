@@ -5,6 +5,7 @@ use super::{
     MODEL, MODES, Mode, Need, OFF_ON, ON_OFF, Op, PROBE, Remote, SHUTDOWN, SWEEP, Status,
     Suspended, TRIG_COUPLING, TreeItem, eng3, fixed, nearest, positive, sci,
 };
+use crate::controls::put_h_pos;
 use core::fmt::{self, Write};
 use fpgamap::acq::{TIMEBASES, tb_ns};
 use fpgamap::channel::ChannelId;
@@ -143,12 +144,12 @@ fn hor_offset_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(
     Ok(())
 }
 
-/// Divisions; clamped to the record as the arrows are.
+/// Divisions; on a whole sample and clamped to the record as the arrows are.
 fn hor_offset_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let div = call.params.number_unit("DIV")?;
     call.params.done()?;
     let ps = div.ratio(Scale { num: tb_ps(i) as u64, ..Scale::ONE }, i64::MAX as u64);
-    i.edit_user(|u| u.h_pos_ps = ps)
+    i.edit_user(|u| put_h_pos(u, ps, 0))
 }
 
 pub(super) static HORIZONTAL: [Node<Instrument>; 5] = [
