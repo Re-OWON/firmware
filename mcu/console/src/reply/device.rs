@@ -26,10 +26,8 @@ pub struct Stat {
     pub table_refused: u32,
     /// The guard stopped every PC write until the next attach of the drive.
     pub pc_writes_stopped: bool,
-    /// The stale-mount rule (`msc::Disk::mount`): PREVENT / ALLOW MEDIUM REMOVAL commands and USB Suspend entries
+    /// The stale-mount rule (`msc::Disk::mount`): USB Suspend entries
     /// counted, the rule's two flags, PC WRITEs refused while stale.
-    pub prevent: u32,
-    pub allow: u32,
     pub suspend: u32,
     pub session: bool,
     pub stale: bool,
@@ -39,7 +37,7 @@ pub struct Stat {
 }
 
 /// `STAT written <n> skipped <n> errors <n> spi <hex6|err-id-hex6|err-init> set <opened> seq <n> w <n> e <n> table_refused <n> pc_writes_stopped <0|1>
-/// prevent <n> allow <n> suspend <n> session <0|1> stale <0|1> refused <n> table=<equal|differs|missing|no_volume>`, filled into `out` (the `Console::feed` callback; `Console` appends nothing).
+/// suspend <n> session <0|1> stale <0|1> refused <n> table=<equal|differs|missing|no_volume>`, filled into `out` (the `Console::feed` callback; `Console` appends nothing).
 pub fn stat(out: &mut Line, s: &Stat) {
     let _ = write!(out, "STAT written {} skipped {} errors {}", s.written, s.skipped, s.errors);
     let _ = match s.spi {
@@ -49,15 +47,13 @@ pub fn stat(out: &mut Line, s: &Stat) {
     };
     let _ = write!(
         out,
-        " set {} seq {} w {} e {} table_refused {} pc_writes_stopped {} prevent {} allow {} suspend {} session {} stale {} refused {}",
+        " set {} seq {} w {} e {} table_refused {} pc_writes_stopped {} suspend {} session {} stale {} refused {}",
         s.set,
         s.seq,
         s.saves,
         s.save_errors,
         s.table_refused,
         u8::from(s.pc_writes_stopped),
-        s.prevent,
-        s.allow,
         s.suspend,
         u8::from(s.session),
         u8::from(s.stale),
@@ -349,17 +345,15 @@ mod tests {
             save_errors: 1,
             table_refused: 5,
             pc_writes_stopped: true,
-            prevent: 1,
-            allow: 2,
             suspend: 3,
             session: true,
             stale: false,
             stale_refused: 4,
             table: "equal",
         };
-        assert_eq!(run(&s(SpiState::Id(0xef4018))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi ef4018 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 prevent 1 allow 2 suspend 3 session 1 stale 0 refused 4 table=equal\r\n");
-        assert_eq!(run(&s(SpiState::WrongId(0x12))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-id-000012 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 prevent 1 allow 2 suspend 3 session 1 stale 0 refused 4 table=equal\r\n");
-        assert_eq!(run(&s(SpiState::InitFailed)).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-init set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 prevent 1 allow 2 suspend 3 session 1 stale 0 refused 4 table=equal\r\n");
+        assert_eq!(run(&s(SpiState::Id(0xef4018))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi ef4018 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 suspend 3 session 1 stale 0 refused 4 table=equal\r\n");
+        assert_eq!(run(&s(SpiState::WrongId(0x12))).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-id-000012 set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 suspend 3 session 1 stale 0 refused 4 table=equal\r\n");
+        assert_eq!(run(&s(SpiState::InitFailed)).as_bytes(), b"STAT written 3 skipped 4 errors 0 spi err-init set Loaded seq 7 w 2 e 1 table_refused 5 pc_writes_stopped 1 suspend 3 session 1 stale 0 refused 4 table=equal\r\n");
         let m = u32::MAX;
         run(&Stat {
             written: m,
@@ -372,8 +366,6 @@ mod tests {
             save_errors: m,
             table_refused: m,
             pc_writes_stopped: true,
-            prevent: m,
-            allow: m,
             suspend: m,
             session: true,
             stale: true,

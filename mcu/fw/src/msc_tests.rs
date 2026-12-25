@@ -360,7 +360,6 @@ fn a_save_while_a_host_reads_makes_the_mount_stale_and_only_allow_or_a_replug_en
     r.disk.prevent_allow(false);
     assert!(!r.disk.mount.stale() && !r.disk.mount.session());
     assert!(r.disk.begin_write());
-    assert_eq!((r.disk.mount.prevent, r.disk.mount.allow), (2, 1));
 }
 
 #[test]
