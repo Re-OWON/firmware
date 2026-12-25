@@ -483,9 +483,9 @@ fn generator_nodes() {
     assert!(b.err().starts_with("-224,"));
 }
 
-/// A suffix a numeric item has no unit for is -224 and changes nothing (`LOAD 1k` is rejected, it
-/// is not 1 ohm); LOAD takes OHM with multipliers; `%` / `DIV` stay accepted where the item is a
-/// percentage / a division count.
+/// A suffix a numeric item has no unit for is -131, on an item without any unit -138, and changes
+/// nothing (`LOAD 1k` is 1 kilohm, not 1 ohm); LOAD takes OHM with multipliers; `%` / `DIV` stay
+/// accepted where the item is a percentage / a division count.
 #[test]
 fn suffix_without_a_unit_is_refused() {
     let mut b = Bench::new();
@@ -505,32 +505,32 @@ fn suffix_without_a_unit_is_refused() {
     b.run(":FUNC:LOAD INF");
     assert_eq!(b.run(":FUNC:LOAD?"), "INF");
     b.run(":FUNC:LOAD 50V");
-    assert!(b.err().starts_with("-224,"));
+    assert!(b.err().starts_with("-131,"));
     b.run(":FUNC:LOAD 1m");
     assert!(b.err().starts_with("-224,"), "milli ohm is below 0.5 ohm");
     assert_eq!(b.run(":FUNC:LOAD?"), "INF", "refused loads change nothing");
     b.run(":FUNC RAMP;:FUNC:SYMM 25%");
     assert_eq!(b.run(":FUNC:SYMM?"), "25.0");
     b.run(":FUNC:SYMM 30k");
-    assert!(b.err().starts_with("-224,"));
+    assert!(b.err().starts_with("-131,"));
     b.run(":FUNC:SYMM 30 DIV");
-    assert!(b.err().starts_with("-224,"));
+    assert!(b.err().starts_with("-131,"));
     assert_eq!(b.run(":FUNC:SYMM?"), "25.0");
     b.run(":FUNC PULS;:FUNC:DTYC 250%");
-    assert!(b.err().starts_with("-224,"), "duty is permille: no percent");
+    assert!(b.err().starts_with("-138,"), "duty is permille: no percent");
     b.run(":CH2:OFFS 2 DIV");
     assert_eq!(b.run(":CH2:OFFS?"), "2.00");
     b.run(":CH2:OFFS 500mV");
-    assert!(b.err().starts_with("-224,"));
+    assert!(b.err().starts_with("-131,"));
     assert_eq!(b.run(":CH2:OFFS?"), "2.00");
     b.run(":HOR:OFFS 1 div");
     assert_eq!(b.run(":HOR:OFFS?"), "1.00");
     b.run(":HOR:OFFS 1ms");
-    assert!(b.err().starts_with("-224,"));
+    assert!(b.err().starts_with("-131,"));
     b.run(":DISP:BRIG 60%");
     assert_eq!(b.run(":DISP:BRIG?"), "60%");
     b.run(":DISP:BRIG 40k");
-    assert!(b.err().starts_with("-224,"));
+    assert!(b.err().starts_with("-131,"));
     assert_eq!(b.run(":DISP:BRIG?"), "60%");
     b.no_error();
 }
@@ -2468,7 +2468,7 @@ fn current_probe_takes_ampere_suffix() {
     assert_eq!(b.run(":CH1:SCAL?"), "2e+00", "no suffix stays the unit of the probe");
     b.no_error();
     b.run(":CH1:SCAL 1V");
-    assert!(b.err().starts_with("-224,"), "V on a current probe");
+    assert!(b.err().starts_with("-131,"), "V on a current probe");
     // level: 1 A at 1 A/div = 25 px
     b.run(":CH1:SCAL 1;:TRIG:EDGE:SOUR CH1;:TRIG:EDGE:LEV 1A");
     assert_eq!(b.run(":TRIG:EDGE:LEV?"), "1.00A");
@@ -2630,7 +2630,7 @@ fn channel_scale_refuses_the_other_probe_unit() {
     let range = b.app.user.ch[0].range;
     for bad in [":CH1:SCAL 1A", ":CH1:SCAL 1mA"] {
         b.run(bad);
-        assert_eq!(b.err(), "-224,\"Illegal parameter value\"", "{bad}");
+        assert_eq!(b.err(), "-131,\"Invalid suffix\"", "{bad}");
     }
     assert_eq!(b.app.user.ch[0].range, range);
     b.run(":CH1:PROB 10MVA;:CH1:SCAL 100mA");
