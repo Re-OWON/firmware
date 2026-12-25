@@ -186,15 +186,28 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
         .collect();
     let noise =
         long.len() >= 2 && long.len() < highs.len() && rise.count as usize <= long.len() + 1;
+    // The widths are the high and the low time from the first of these edges to the last, per
+    // period, unless a high part is longer than the mean period.
+    let (mut high, mut low) = (widths(true), widths(false));
     if hyst < 16 && longest(&highs) >= 12 * 256 && noise {
         rises = long;
+        let (first, last) = (rises[0], rises[rises.len() - 1]);
+        let periods = rises.len() as i64 - 1;
+        if longest(&highs) * periods <= last - first {
+            let time = |up: bool| {
+                let within = |t: i64| (first..last).contains(&t);
+                let parts = edges.windows(2).filter(|w| w[0].0 == up && within(w[0].1));
+                new_ms::Sums { sum: parts.map(|w| w[1].1 - w[0].1).sum(), count: periods as u32 }
+            };
+            (high, low) = (time(true), time(false));
+        }
     }
     new_ms::TimingResult {
         rising: rises.len() as u32,
         first_rise: rises.first().copied().unwrap_or(0),
         last_rise: rises.last().copied().unwrap_or(0),
-        high: widths(true),
-        low: widths(false),
+        high,
+        low,
         rise,
         fall: slopes(false),
         missed: None,

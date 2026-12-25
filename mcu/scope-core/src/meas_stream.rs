@@ -335,6 +335,9 @@ struct LongHighs {
     count: u32,
     first: i32,
     last: i32,
+    /// The high time of the record up to `first` and up to `last`, short parts included.
+    high_to_first: i32,
+    high_to_last: i32,
 }
 
 /// See `LongHighs`. With 4 a noisy square of a few codes loses right periods: single samples that
@@ -342,9 +345,10 @@ struct LongHighs {
 const NOISE_WIDTH: i32 = 6;
 
 impl LongHighs {
-    /// The high part of `width` that begins at `rise` (1/256 steps); once per falling edge.
+    /// The high part of `width` that begins at `rise`, after the time `high` of all high parts
+    /// before it (1/256 steps); once per falling edge.
     #[inline(always)]
-    fn add(&mut self, rise: i32, width: i32) {
+    fn add(&mut self, rise: i32, width: i32, high: i32) {
         if width > self.longest * NOISE_WIDTH {
             // all parts before it were short ones
             self.count = 0;
@@ -353,8 +357,10 @@ impl LongHighs {
         if width * NOISE_WIDTH > self.longest {
             if self.count == 0 {
                 self.first = rise;
+                self.high_to_first = high;
             }
             self.last = rise;
+            self.high_to_last = high;
             self.count += 1;
         }
     }
@@ -724,7 +730,7 @@ impl Timing {
             debug_assert!(t >= t0, "an edge before the one it follows (see close)");
             if was_rising != rising {
                 if was_rising {
-                    self.long_highs.add(t0, t - t0);
+                    self.long_highs.add(t0, t - t0, self.r.high.sum as i32);
                     self.r.high.push(i64::from(t - t0));
                 } else {
                     self.r.low.push(i64::from(t - t0));
@@ -746,8 +752,9 @@ impl Timing {
         // at most one edge is pending (an opposite confirm closes the other first)
         self.close(true, self.prev);
         self.close(false, self.prev);
-        self.long_highs.replace_noise_edges(self.lv.hyst, &mut self.r);
+        // judged by the widths of all parts, those of noise too
         self.r.missed = self.pair_edges.missed(&self.r, self.k);
+        self.long_highs.replace_noise_edges(self.lv.hyst, &mut self.r);
         self.r
     }
 }

@@ -34,6 +34,9 @@ impl LongHighs {
     /// Counts the rising edges of the long high parts only, when `r` holds edges made by noise:
     /// there are short high parts, and they do not swing from 10 % to 90 % as those of a pulse
     /// train do (one swing more than long parts is the high part the record ends in).
+    /// The widths are then the high and the low time per period between the first and the last of
+    /// these edges: at a slow edge noise makes as much high time as low time. A long part longer
+    /// than that period holds missed edges; the widths stay those of all parts.
     // Use: once per record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
@@ -47,6 +50,12 @@ impl LongHighs {
             r.rising = self.count;
             r.first_rise = i64::from(self.first);
             r.last_rise = i64::from(self.last);
+            let (span, count) = (self.last - self.first, self.count - 1);
+            if self.longest * count as i32 <= span {
+                let high = self.high_to_last - self.high_to_first;
+                r.high = Sums { sum: i64::from(high), count };
+                r.low = Sums { sum: i64::from(span - high), count };
+            }
         }
     }
 }
