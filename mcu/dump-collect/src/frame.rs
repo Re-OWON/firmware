@@ -110,6 +110,9 @@ pub enum Error {
     Rows { rows: u32, span_lines: u32, end_rows: u32, bad: u32 },
     /// The payload sum differs from the end line's.
     Sum { got: u32, want: u32 },
+    /// The end line says `lanes 0`: the fw sent the S lines while a run filled them, they are
+    /// partial (fpgamap glass::frame_dump head comment: take FRAME? again).
+    PartialLanes,
 }
 
 /// Host side of a dump: feed it every received line; the picture, spans and end line collect here.
@@ -169,8 +172,7 @@ impl Collector {
     }
 
     /// The end line when the dump is whole: every row and all 18 span lines (`S 1`, `S 2`, `S 3`),
-    /// well formed, the sum
-    /// equal.
+    /// well formed, the sum equal, the end line's `lanes` flag 1 (`lanes 0` = partial S lines).
     pub fn verdict(&self) -> Result<End, Error> {
         if let Some(r) = self.abort {
             return Err(Error::Abort(r));
@@ -187,6 +189,9 @@ impl Collector {
         }
         if self.tally.sum != end.sum {
             return Err(Error::Sum { got: self.tally.sum, want: end.sum });
+        }
+        if !end.lanes_valid {
+            return Err(Error::PartialLanes);
         }
         Ok(end)
     }
@@ -221,5 +226,46 @@ mod lane2_line_tests {
         assert_eq!(&o2[..2], b"S ");
         assert_eq!(o2[2], b'2');
         assert_eq!(&o2[3..], &out[3..]);
+    }
+}
+
+/// The verdict of a whole dump by its end line's `lanes` flag.
+#[cfg(test)]
+mod lanes_flag_tests {
+    extern crate std;
+    use super::*;
+    use core::ops::Range;
+    use fpgamap::glass::frame_dump::{Dump, send_lines};
+    use std::{string::String, vec::Vec};
+
+    /// The fw side of FRAME?: one band of row code 3, the lines kept.
+    struct Lines(Vec<String>);
+    impl Dump for Lines {
+        fn band(&mut self, band: usize) -> Option<Range<usize>> {
+            (band == 0).then_some(0..HEIGHT)
+        }
+        fn code(&self, _x: usize, _y: usize) -> u8 {
+            3
+        }
+        fn put(&mut self, line: &[u8]) -> bool {
+            self.0.push(String::from_utf8(line.to_vec()).unwrap());
+            true
+        }
+    }
+
+    fn verdict_of(lanes_valid: bool) -> Result<End, Error> {
+        let mut d = Lines(Vec::new());
+        let lane = [EMPTY; SPAN_COLS];
+        let end = End { rows: 0, sum: 0, progress: None, refs: 0, lanes_valid };
+        send_lines(&mut d, [&lane, &lane, &lane], end).unwrap();
+        let mut c = Collector::new();
+        assert_eq!(d.0.iter().filter(|l| c.line(l.as_bytes())).count(), 1);
+        c.verdict()
+    }
+
+    #[test]
+    fn lanes_1_is_a_whole_dump_and_lanes_0_is_partial() {
+        assert!(verdict_of(true).unwrap().lanes_valid);
+        assert_eq!(verdict_of(false), Err(Error::PartialLanes));
     }
 }

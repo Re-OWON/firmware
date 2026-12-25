@@ -225,6 +225,13 @@ mod tests {
                 m.set_burst_period_us(123_456, 1_000_000_000);
             }),
             (ModMode::Burst, |m| m.set_manual(true)),
+            // the unit's carrier is not in the reply: this period is below the 7-cycle limit at the
+            // power-up carrier and above it at the highest one (the value the unit holds)
+            (ModMode::Burst, |m| {
+                m.set_count(7, scope_core::gen::MAX_UHZ);
+                m.set_manual(false);
+                m.set_burst_period_us(3_000, scope_core::gen::MAX_UHZ);
+            }),
         ] {
             let mut m = GenMod::new();
             set(&mut m);
