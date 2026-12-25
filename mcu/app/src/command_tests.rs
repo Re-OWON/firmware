@@ -722,6 +722,21 @@ fn a_remote_stop_or_setup_change_ends_a_pending_trigger_centre_and_a_resume_keep
     }
 }
 
+/// A remote `:RUNN RUN` with no Trigger Centre wait pending leaves nothing pending, and a tick long
+/// after any deadline shows no note (held before 0aac907118 by a test of the chord function).
+#[test]
+fn a_remote_run_with_no_trigger_centre_wait_pending_leaves_nothing_pending() {
+    for before in [":RUNN RUN", ":RUNN STOP"] {
+        let mut u = Unit::boot();
+        u.scpi(before);
+        assert!(!u.app.centre().pending(), "{before}");
+        u.scpi(":RUNN RUN");
+        assert!(!u.app.centre().pending(), "{before}, then RUN");
+        assert!(!u.app.centre_tick(&mut u.engine, &mut u.note, 60_000), "{before}, then RUN");
+        assert_ne!(u.note.tag(), "NoSig", "{before}, then RUN");
+    }
+}
+
 /// The measure results of a CH1 record with these extremes.
 fn record_of(min: i8, max: i8) -> [Option<fpgamap::measure::Update>; 2] {
     let levels = fpgamap::meas_stream::LevelResult {
