@@ -148,7 +148,7 @@ impl Timers {
         self.lamp
     }
 
-    /// Lit without a key (the sleep-current test); true = it was not, the caller writes the duty.
+    /// Lit without a key (the sleep-current test, a Backlight time change by SCPI); true = it was not, the caller writes the duty.
     pub fn light(&mut self) -> bool {
         core::mem::replace(&mut self.lamp, Lamp::Lit) != Lamp::Lit
     }
@@ -173,7 +173,10 @@ impl Timers {
     /// test). The aborting press does not act.
     pub fn key_during_test(&mut self, now_ms: u32, repeat: u16, aborts_test: bool) -> KeyDone {
         if aborts_test {
-            return KeyDone { used: KeyUse::Swallow, relit: false };
+            // the Backlight time and Auto dim count from this key; its auto-repeats do not act (as after a waking press)
+            self.last_key_ms = now_ms;
+            self.last_activity_ms = now_ms;
+            return KeyDone { used: KeyUse::Swallow, relit: self.light() };
         }
         self.key(now_ms, repeat)
     }
@@ -190,6 +193,11 @@ impl Timers {
         test: bool,
     ) -> (Due, bool) {
         let limits = if test { chosen.lit() } else { chosen };
+        // the test counts as a key at every poll: the Backlight time and Auto dim count from the end of the test
+        // (at most one poll interval late)
+        if test {
+            self.last_key_ms = now_ms;
+        }
         let relit = test && self.light();
         (self.poll(now_ms, active || test, limits, on_battery), relit)
     }
