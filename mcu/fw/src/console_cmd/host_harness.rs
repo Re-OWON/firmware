@@ -15,7 +15,7 @@ use crate::{
     Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
     spi1_flash, uptime, usb,
 };
-use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ScpiCmd, ScreenCmd};
+use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ScreenCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
 use std::{boxed::Box, format, string::String, vec::Vec};
@@ -291,7 +291,7 @@ impl Harness {
     }
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
-    /// keys.rs `console_keys` KeyCmd::Key, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
+    /// keys.rs `console_keys` KeyCmd::Press, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
     /// NoteQuery / GenUiQuery / CalibQuery, scpi.rs `console_scpi` Line; a line the editor answers itself).
     fn routed(&mut self, text: &str) {
         let mut action = Action::None;
@@ -301,13 +301,13 @@ impl Harness {
         match action {
             Action::None
             | Action::Reply(_)
-            | Action::Keys(KeyCmd::Key(_))
+            | Action::Keys(KeyCmd::Press(_))
             | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
             | Action::Screen(
                 ScreenCmd::NoteQuery | ScreenCmd::GenUiQuery | ScreenCmd::CalibQuery,
             )
             | Action::Flash(FlashCmd::Spi1Crc(..))
-            | Action::Scpi(ScpiCmd::Line) => {}
+            | Action::Scpi => {}
             _ => panic!(
                 "harness: line {text:?} not routed (KEY GEN GEN? GENUI? NOTE? CALIB? S1CRC? SCPI)"
             ),
@@ -1005,7 +1005,7 @@ mod tests {
         let mut w = crate::pass::state::Work { acq, ui, usb, files, pending: &mut *pending };
         crate::console_cmd::shadow::console_shadow(
             &mut out,
-            console::ShadowCmd::ShadowQuery,
+            console::ShadowCmd::Query,
             hw,
             &mut w,
             power,

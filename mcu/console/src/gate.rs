@@ -48,7 +48,7 @@ impl ReadBack {
             ScreenCmd::Shot(_) => ReadBack::Shot,
             ScreenCmd::Pixels(_) => ReadBack::Pixels,
             ScreenCmd::BusWriteTest(_) => ReadBack::BusWriteTest,
-            ScreenCmd::Screen(_) => ReadBack::Screen,
+            ScreenCmd::TestScreen(_) => ReadBack::Screen,
             ScreenCmd::Frame => ReadBack::Frame,
             ScreenCmd::Screenshot(target) => ReadBack::Screenshot(*target),
             _ => return None,

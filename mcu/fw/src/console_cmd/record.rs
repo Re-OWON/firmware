@@ -21,8 +21,8 @@ pub(super) fn console_record(
     pending: &mut Pending,
 ) {
     match cmd {
-        RecordCmd::RecordTakes { lanes, reps } => record_takes(out, lanes, reps, hw, acq, pending),
-        RecordCmd::RecordDump { lane, what } => record_dump(out, lane, what, hw, acq, pending),
+        RecordCmd::Takes { lanes, reps } => record_takes(out, lanes, reps, hw, acq, pending),
+        RecordCmd::Dump { lane, what } => record_dump(out, lane, what, hw, acq, pending),
     }
 }
 

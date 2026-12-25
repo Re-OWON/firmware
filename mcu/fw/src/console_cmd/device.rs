@@ -106,7 +106,7 @@ pub(super) fn console_device(
             out.say(reply::backlight(display::set_backlight(&mut hw.fpga, duty)))
         }
         #[cfg(feature = "debug-deep")]
-        DeviceCmd::Keys => {
+        DeviceCmd::Keypad => {
             out.say(reply::keys(hw.keys.word, hw.keys.code, hw.keys.presses, hw.keys.last_code))
         }
         #[cfg(feature = "debug-cmds")]

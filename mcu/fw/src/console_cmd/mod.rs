@@ -183,7 +183,7 @@ pub(crate) fn console_dispatch(
                 console_flash(a.out, c, hw, &mut w, power);
             }
             #[cfg(feature = "debug-cmds")]
-            Action::Scpi(c) => console_scpi(c, hw, acq, ui, usb, files, t),
+            Action::Scpi => console_scpi(hw, acq, ui, usb, files, t),
             #[cfg(not(feature = "debug-cmds"))]
             _ => {} // the debug domains: never parsed in this build
         }
