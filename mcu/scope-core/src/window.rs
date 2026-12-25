@@ -223,28 +223,35 @@ impl Window {
     /// record, i.e. its columns stay empty (spans::ColumnSpans `miss`). The written part = the last
     /// `filled` samples of the record, filled = min(domain x take_len, depth) in u32 (domain =
     /// AcqDerived::sample_dom: 2 samples per element for SINGLE and PEAK, else 1; take_len 0x5A
-    /// saturates at 0xFFFF). Rounded up: a point that reaches into the stale part is never drawn.
+    /// saturates at 0xFFFF). Rounded up: a point that reaches into the stale part is never drawn, and
+    /// in a ZIP window neither is the other point of its pair (`points_of`).
     pub fn roll_miss(&self, acq: &Acq, take_len: u16) -> u32 {
         let depth = acq.depth.samples();
         let filled = acq.roll_filled(take_len);
         self.points_of(i64::from(depth - filled) - i64::from(self.first()))
     }
 
-    /// Window points that cover `samples` of the window's span (clamped to 0..=span), rounded up: a point that reaches
-    /// into the part is counted (`roll_miss`, `cut_mask`).
+    /// Window points that cover `samples` of the window's span (clamped to 0..=span), rounded up: a
+    /// point that reaches into the part is counted (`roll_miss`, `cut_mask`). In a ZIP window the
+    /// points 2k and 2k + 1 are the max and min of one group of samples: whole pairs.
     fn points_of(&self, samples: i64) -> u32 {
         let span = i64::from(self.span().max(1));
-        (samples.clamp(0, span) as u64 * u64::from(self.win_len)).div_ceil(span as u64) as u32
+        let samples = samples.clamp(0, span) as u64;
+        match self.mode {
+            Mode::Zip(z) => 2 * samples.div_ceil(u64::from(z)) as u32,
+            _ => (samples * u64::from(self.win_len)).div_ceil(span as u64) as u32,
+        }
     }
 
-    /// Screen points of a `points`-point read-out that cover `window_points` window points, rounded up (`screen_skip`,
-    /// `screen_cut`).
+    /// Screen points of a `points`-point read-out that cover `window_points` window points, rounded
+    /// up (`screen_skip`, `screen_cut`). ZIP: whole pairs, `points` is even there.
     #[expect(
         clippy::wrong_self_convention,
         reason = "to_screen is the window to screen mapping of this geometry (a name from the display layer), not a conversion of self into another type"
     )]
     fn to_screen(&self, window_points: u32, points: usize) -> usize {
-        (window_points as usize * points).div_ceil(self.win_len.max(1) as usize)
+        let count = (window_points as usize * points).div_ceil(self.win_len.max(1) as usize);
+        if matches!(self.mode, Mode::Zip(_)) { count.next_multiple_of(2) } else { count }
     }
 
     /// Window points without a written sample, as (head, tail), of a record written in the samples [lo, hi)
@@ -259,13 +266,8 @@ impl Window {
         let (lo, hi) = (i64::from(written.lo), i64::from(written.hi));
         let (f, span) = (i64::from(self.first()), i64::from(self.span().max(1)));
         let n = u32::from(self.win_len);
-        let points = |samples: i64| match self.mode {
-            // pairs: bins of z samples, 2 points each
-            Mode::Zip(z) => 2 * ((samples.clamp(0, span) + i64::from(z) - 1) / i64::from(z)) as u32,
-            _ => self.points_of(samples),
-        };
-        let head = points(lo - f).min(n);
-        (head, points(f + span - hi).min(n - head))
+        let head = self.points_of(lo - f).min(n);
+        (head, self.points_of(f + span - hi).min(n - head))
     }
 
     /// The points of an INTERP window that do not lie between two samples of its record [lo, hi) or on one, as (head,
@@ -291,16 +293,13 @@ impl Window {
     /// lone max of a bin whose min was never written), `points` is even there.
     pub fn screen_cut(&self, written: Samples, points: usize) -> (usize, usize) {
         let (head, tail) = self.cut_mask(written);
-        let even = |count: usize| {
-            if matches!(self.mode, Mode::Zip(_)) { count.next_multiple_of(2) } else { count }
-        };
-        let h = even(self.to_screen(head, points)).min(points);
-        (h, even(self.to_screen(tail, points)).min(points - h))
+        let h = self.to_screen(head, points).min(points);
+        (h, self.to_screen(tail, points).min(points - h))
     }
 
     /// Leading screen points of a `points`-point read-out (`screen_points`) that map to the roll's stale window points
     /// (`roll_miss`): point k maps to window point k * win_len / points, so the points k < miss * points / win_len (rounded
-    /// up) are not data of this record: the read-out leaves them out.
+    /// up; ZIP: to whole pairs, as `screen_cut`) are not data of this record: the read-out leaves them out.
     pub fn screen_skip(&self, acq: &Acq, take_len: u16, points: usize) -> usize {
         self.to_screen(self.roll_miss(acq, take_len), points).min(points)
     }
