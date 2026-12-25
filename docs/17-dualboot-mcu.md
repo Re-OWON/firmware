@@ -74,17 +74,18 @@ passes the checks above.
 - App valid but crashing at every start: the watchdog restarts it (about 20 s each); the third such restart in a row ends in
   the USB rescue by itself (an armed update with a good file is installed first), and the restart after the rescue tries the
   app again. The app sets the count to 0 after 30 s of running, any other reset does so too. Also: hold System at power-on, or
-  SWD. Emulator: `boot_own_emu.py`, cases `restarts:`; not proven on the unit.
+  SWD. Emulator: `boot_own_emu.py`, cases `restarts:`. Proven on the unit: starts 2 and 3 are restarted by the watchdog, the third hang ends in the rescue drive, and the restart after it starts the app.
 - Bootloader pages damaged: SWD only.
-- Proven on the unit: install, start of the app, update from `REOWON.UPP`, and the restart by the watchdog behind our
-  bootloader (the app hangs, the watchdog resets it 20 s later, `UP?` reads `reset fwdgt`: process/VLOG.md V6030).
-- The rescue by the System key, emulator (`toolchain/flash/boot_own_emu.py`, cases 8-11, both builds, RESCUE-KEY-TEST):
+- Proven on the unit: install, start of the app, update from `REOWON.UPP`, the restart by the watchdog behind our
+  bootloader (the app hangs, the watchdog resets it 20 s later, `UP?` reads `reset fwdgt`), and the rescue after three hangs
+  in a row: the PC sees the rescue drive with all its files (equal to the originals, also after the restart).
+- The rescue by the System key, emulator (`toolchain/flash/boot_own_emu.py`, cases 8-11, both builds):
   with PC14 low the real boot ELF runs `rescue_key_held` (`boot/src/run.rs`). Build with `rescue`: a valid app with the key
   held (no file; a good file with the flag set; a file with no flag) does not jump, no FMC operation happens, the flash stays
   as it was, and the USB rescue attaches (PB1 low, `rescue.rs`). Build without `rescue`: the key is read and ignored; the boot
   runs as with the key released (jump; with a good file and the flag set the update is installed). The selftest shows the cases
-  can fail (key level not delivered: the rescue case reports FAIL). Not proven: the USB drive itself (not emulated), and the key
-  on the unit: still open, the unit check with the System key held at power-on has not been done. `boot_own_app_emu.py` still
+  can fail (key level not delivered: the rescue case reports FAIL). Not proven: the key on the unit; the unit check with
+  the System key held at power-on has not been done (the USB drive itself is proven by the rescue after three hangs). `boot_own_app_emu.py` still
   holds the key released.
 
 ### Save held at power-on
