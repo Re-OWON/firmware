@@ -61,12 +61,13 @@ fn hold(mode: HoldMode) -> std::boxed::Box<Hold> {
 }
 
 /// RAM review the hold state is <= 2400 B of words + tags, so TakeRunBufs grows by <= 2432 B; Mask
-/// adds 12 B (limit 48 B); Acquisition ETS adds <= 64 B, the kept setup <= 60 B.
+/// adds 12 B (limit 48 B); Acquisition ETS adds <= 64 B, the kept setup <= 60 B, the count
+/// of statistics resets 8 B with its padding.
 #[test]
 fn hold_state_size() {
     let n = core::mem::size_of::<Hold>();
     std::println!("size_of Hold = {n} B");
-    assert!(n <= 2444 + 64 + 60, "{n}");
+    assert!(n <= 2444 + 64 + 60 + 8, "{n}");
 }
 
 /// Average tracks the f64 recursion avg += (x - avg) / 16 (per column, top and bottom). The i16 state in 1/64 row
