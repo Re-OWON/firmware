@@ -467,6 +467,11 @@ impl Hold {
         self.tags.trend_range = range.unwrap_or(NO_RANGE);
     }
 
+    /// The ring holds points of measurement type `kind` (they may be drawn with that type's range, and only with it).
+    pub fn trend_has_points_of(&self, kind: u8) -> bool {
+        self.tags.trend_len > 0 && self.tags.trend_kind == kind
+    }
+
     /// The ring's points, oldest first (tests / console).
     pub fn trend_points(&self) -> impl Iterator<Item = i32> + '_ {
         (self.trend_first()..SPAN_COLS).map(|col| self.trend_value(col))

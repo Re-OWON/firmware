@@ -268,10 +268,11 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
     if let (true, Some(cur)) = (fresh, k.cur()) {
         hold.trend_push(kind as u8, trend_scaled(scaled, cur), k.count == 1);
     }
+    // the ring's points are of its own kind: a chosen kind without points (no value yet since the ring took
+    // another kind) shows an empty lane, never the other kind's points on this kind's scale
+    let range = k.min().zip(k.max()).filter(|_| hold.trend_has_points_of(kind as u8));
     hold.set_trend_range(
-        k.min()
-            .zip(k.max())
-            .map(|(min, max)| (trend_scaled(scaled, min), trend_scaled(scaled, max))),
+        range.map(|(min, max)| (trend_scaled(scaled, min), trend_scaled(scaled, max))),
     );
 }
 
