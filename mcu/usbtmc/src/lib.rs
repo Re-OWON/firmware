@@ -145,8 +145,9 @@ enum BulkIn {
 /// one Linux URB, the driver does not read the ZLP behind it unless the data fills it exactly) is
 /// cut 4 bytes short and the tail follows in the next transfer (EOM once, on the last). A request
 /// with nothing to answer (the message had no query) gets an empty EOM transfer and the glue queues
-/// -420, instead of a host timeout. A new message while a response is unread drops it (glue queues
-/// -410, 488.2 6.3.2.3).
+/// -420, instead of a host timeout; behind a flushed part that was the whole response the empty EOM
+/// transfer is its end, without -420. A new message while a response is unread drops it (glue
+/// queues -410, 488.2 6.3.2.3).
 ///
 /// Interrupt-IN (USB488 3.4): READ_STATUS_BYTE answers on it with [0x80 | bTag, STB]; no SRQ (SR0),
 /// no REN (RL0), no TRIGGER (DT0). The request (answered inside the USB stack's poll) stores its
@@ -164,6 +165,8 @@ pub struct Tmc<const IN: usize, const OUT: usize> {
     out_len: usize,
     /// Output bytes already handed to finished transfers.
     out_sent: usize,
+    /// The last transfer of this response had no EOM: one more follows, even an empty one.
+    eom_owed: bool,
 
     /// Pending REQUEST_DEV_DEP_MSG_IN (bTag, TransferSize).
     request: Option<(u8, usize)>,
@@ -196,6 +199,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             output: [0; OUT],
             out_len: 0,
             out_sent: 0,
+            eom_owed: false,
             request: None,
             bulk_in: BulkIn::Nothing,
             tx_bytes_last: 0,
@@ -469,6 +473,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         self.bulk_in = if tx.total % PACKET == 0 { BulkIn::Terminator } else { BulkIn::Nothing };
         self.tx_bytes_last = tx.n as u32;
         self.out_sent += tx.n;
+        self.eom_owed = !tx.eom;
         if tx.eom {
             self.out_len = 0;
             self.out_sent = 0;
@@ -488,7 +493,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
             return;
         }
         self.request = None;
-        if left == 0 {
+        if left == 0 && !self.eom_owed {
             self.unterminated = true;
         }
         let mut n = left.min(max);
@@ -528,6 +533,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         }
         self.out_len = 0;
         self.out_sent = 0;
+        self.eom_owed = false;
     }
 
     /// Next interrupt-IN notification; call `interrupt_sent` after the endpoint accepted it.

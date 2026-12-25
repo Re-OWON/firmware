@@ -933,6 +933,40 @@ fn flushed_response_streams_past_the_output_buffer() {
     assert_eq!((d, eom), (b"\n".to_vec(), true));
 }
 
+/// A flushed response that ends with no further byte: the host read all of it in transfers without
+/// EOM, so its next request gets the empty EOM transfer, which is no error. The request after that
+/// has nothing to answer (-420).
+#[test]
+fn an_empty_end_of_a_flushed_response_is_no_error() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q", true));
+    t.respond(|_, sink| held(sink.write(&expected(300))));
+    t.flush();
+    let (data, eom) = linux_read(&mut t, 2, 4096).unwrap();
+    assert_eq!((data, eom), (expected(300), false));
+    assert!(t.resume(|_, _| MessageRun::Complete));
+    assert_eq!(linux_read(&mut t, 3, 4096).unwrap(), (Vec::new(), true));
+    assert!(!t.take_unterminated(), "the end of a response");
+    assert_eq!(linux_read(&mut t, 4, 4096).unwrap(), (Vec::new(), true));
+    assert!(t.take_unterminated(), "nothing was asked");
+}
+
+/// The end owed for a flushed response is dropped with it: a new message without a query answers
+/// its request with -420.
+#[test]
+fn an_owed_end_does_not_outlive_its_message() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q", true));
+    t.respond(|_, sink| held(sink.write(&expected(300))));
+    t.flush();
+    assert!(!linux_read(&mut t, 2, 4096).unwrap().1);
+    assert!(t.resume(|_, _| MessageRun::Complete));
+    send(&mut t, out_transfer(3, b"X", true));
+    execute(&mut t);
+    assert_eq!(linux_read(&mut t, 4, 4096).unwrap(), (Vec::new(), true));
+    assert!(t.take_unterminated());
+}
+
 /// The fw glue around the state machine, one main-loop pass in the fw's order (mcu/fw: pass/usb_io.rs
 /// `pass_usb_service` -> tmc.rs `TmcClass::service`, then `decode_start`; `pass_usb_resume` -> `usb_resume_read`, then
 /// `decode_start`). The engine = app scpi_tree/scope.rs `decode_data_q`: rows while `room` takes the next one, else the
