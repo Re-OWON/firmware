@@ -51,6 +51,18 @@ fn alike(widths: Sums, shortest: i32) -> bool {
     widths.sum as i32 * 19 <= shortest * widths.count as i32 * 20
 }
 
+/// The mean of the widths in percent of the shortest one. The products stay below 2^24 x 100.
+fn stretch(widths: Sums, shortest: i32) -> i32 {
+    widths.sum as i32 * 100 / (shortest * widths.count as i32).max(1)
+}
+/// One kind of width alone holds missed cycles when its `stretch` is above that of the other kind
+/// by more than this, which moves a duty of 50 % by 2.2 % or more, and the other one is at most
+/// `CLEAN_STRETCH`: above it noise makes the short parts, and it adds to both kinds. Fitted, both:
+/// on sines of 4 to 60 codes with a modulated amplitude; with 120 in place of 115 three times as
+/// many right duties are hidden.
+const MISSED_STRETCH: u32 = 11;
+const CLEAN_STRETCH: i32 = 115;
+
 impl Thresholds {
     /// Turns the times from `lo10` to `hi90` into those from 10 % to 90 % of the amplitude: at 8
     /// codes the levels are 7 codes apart, not 6.4. Near these levels the time between two of them
@@ -78,7 +90,8 @@ impl LongHighs {
     /// than that period holds missed edges; the widths stay those of all parts.
     /// `lv` = the levels `r` was timed with: its rise and fall times are scaled first.
     /// Then judges the times between the edges that count, `squares` = the sum of the squares of
-    /// those between all edges: `NoPeriod::Uneven`.
+    /// those between all edges: `NoPeriod::Uneven`, and drops the widths that alone hold missed
+    /// cycles.
     // Use: once per record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
@@ -122,6 +135,11 @@ impl LongHighs {
                 high_alike: alike(r.high, self.shortest[1]),
                 low_alike: alike(r.low, self.shortest[0]),
             });
+            let high = stretch(r.high, self.shortest[1]);
+            let low = stretch(r.low, self.shortest[0]);
+            if high.min(low) <= CLEAN_STRETCH && high.abs_diff(low) > MISSED_STRETCH {
+                *(if high > low { &mut r.high } else { &mut r.low }) = Sums::default();
+            }
         }
     }
 }
