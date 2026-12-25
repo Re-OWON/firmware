@@ -320,3 +320,30 @@ fn auto_range_behind_a_waiting_auto_press_ends_the_manual_range() {
     assert_eq!(m.send(":DMM:AUTo?"), "ON");
     m.bench.no_error();
 }
+
+/// AUTo ON, then the manual range the chip already shows: the frames that still show the range
+/// from before the AUTO press do not count as the range reached.
+#[test]
+fn a_manual_range_the_chip_shows_follows_an_auto_press_set_before_it() {
+    const MANUAL_20V: [u8; 7] = [0x32, 0x04, 0xD2, 0x10, 0x01, 0x00, 0x00];
+    const AUTO_20V: [u8; 7] = [0x32, 0x04, 0xD2, 0x10, 0x01, 0x20, 0x00];
+    let mut m = Meter::new();
+    m.chip.auto = false;
+    m.session.frame_in(&MANUAL_20V);
+    m.send(":DMM:AUTo ON;:DMM:RANG 20V");
+    m.bench.no_error();
+    // the chip frames show its state two frames late (the press settle time)
+    let mut shown = [false; 2];
+    for _ in 0..14 {
+        let payload = if shown[0] { AUTO_20V } else { MANUAL_20V };
+        shown = [shown[1], m.chip.auto];
+        m.session.frame_in(&payload);
+        while let Some(plan) = m.session.next_plan(false) {
+            for &step in plan.steps() {
+                m.chip_takes(step);
+            }
+        }
+    }
+    assert!(!m.chip.auto, "the meter ends in the manual range");
+    assert_eq!(m.session.range_goal(), None);
+}
