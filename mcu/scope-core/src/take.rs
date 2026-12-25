@@ -280,7 +280,7 @@ impl Plan {
         if (self.cursor.entry, self.cursor.at) != (0, 0) {
             return;
         }
-        let lead = crate::window::take_window(&self.cfg.display).win_start - read.win_start;
+        let lead = crate::window::take_window(&self.cfg.display).first() - read.first();
         debug_assert!(
             read == self.cfg.display
                 || read.mode == Mode::Pass && (0..=i32::from(u16::MAX)).contains(&lead),
@@ -297,9 +297,7 @@ impl Plan {
         let w = crate::window::take_window(&self.cfg.display);
         match self.display_read {
             (_, 0) => w,
-            (lead, len) => {
-                Window { mode: Mode::Pass, win_start: w.win_start - i32::from(lead), win_len: len }
-            }
+            (lead, len) => Window::new(Mode::Pass, w.first() - i32::from(lead), len),
         }
     }
 
@@ -752,7 +750,7 @@ mod tests {
     use crate::acq::AcqMode;
 
     fn display(win_len: u16) -> Window {
-        Window { mode: Mode::Zip(8), win_start: 3500, win_len }
+        Window::new(Mode::Zip(8), 3500, win_len)
     }
 
     fn run(plan: &mut Plan) -> ([u32; 3], u32, u32) {
@@ -874,13 +872,9 @@ mod tests {
     /// trig_align); the display window itself is never written.
     #[test]
     fn interp_display_takes_pass_source() {
-        let win = Window { mode: Mode::Interp(10), win_start: 2000 - 8 - 1, win_len: 300 };
+        let win = Window::new(Mode::Interp(10), 2000 - 8 - 1, 300);
         let sp = crate::trig_align::SPARE;
-        let src = Window {
-            mode: Mode::Pass,
-            win_start: 2000 - 8 - 1 - 3 - i32::from(sp),
-            win_len: 37 + 2 * sp,
-        };
+        let src = Window::new(Mode::Pass, 2000 - 8 - 1 - 3 - i32::from(sp), 37 + 2 * sp);
         assert_eq!(win.interp_source(), Some((src, 10)));
         let mut p =
             Plan::new(Config { display: win, ..cfg(4000, [true, true], false, None) }).unwrap();
@@ -926,8 +920,8 @@ mod tests {
     /// window and pop count.
     #[test]
     fn display_read_is_taken() {
-        let win = Window { mode: Mode::Zip(10), win_start: 475, win_len: 600 };
-        let read = Window { mode: Mode::Pass, win_start: 475 - 256, win_len: 3000 + 256 };
+        let win = Window::new(Mode::Zip(10), 475, 600);
+        let read = Window::new(Mode::Pass, 475 - 256, 3000 + 256);
         let mut p =
             Plan::new(Config { display: win, ..cfg(4000, [true, true], false, None) }).unwrap();
         p.set_display_read(read);
@@ -1163,7 +1157,7 @@ mod tests {
         fft: Option<FftTake>,
     ) -> (Option<crate::meas_stream::LevelResult>, u32, Vec<Window>, u32) {
         let c = Config {
-            display: Window { mode: Mode::Pass, win_start: 0, win_len: 600 },
+            display: Window::new(Mode::Pass, 0, 600),
             depth: acq.depth.samples(),
             ch_on: [true, false],
             measure: true,
@@ -1192,7 +1186,7 @@ mod tests {
                 count,
                 read: 0,
             } => {
-                let at = win.unwrap().win_start as usize + first as usize;
+                let at = win.unwrap().first() as usize + first as usize;
                 let pops: Vec<u16> =
                     record[at..at + count as usize].iter().map(|&c| u16::from(c)).collect();
                 levels.add(&pops);
@@ -1248,7 +1242,7 @@ mod tests {
         let mut starts = Vec::new();
         walk_plan(&mut plan, |plan, _| {
             if let Step::Take { purpose: Purpose::Measure, window: w, .. } = plan.current() {
-                starts.push((w.win_start, w.win_len));
+                starts.push((w.first(), w.win_len));
             }
         });
         assert_eq!(starts[0], (0, depth as u16), "the whole record from sample 0");
@@ -1277,7 +1271,7 @@ mod tests {
             if expect_fft {
                 assert_eq!((wins.len(), pops), (1, 8192), "take_len {take_len}");
                 assert_eq!(
-                    (wins[0].win_start, wins[0].win_len),
+                    (wins[0].first(), wins[0].win_len),
                     ((depth - 8192) as i32, 8192),
                     "take_len {take_len}"
                 );
@@ -1292,7 +1286,7 @@ mod tests {
         let mut starts = Vec::new();
         walk_plan(&mut plan, |plan, _| {
             if let Step::Take { purpose: Purpose::Fft, window: w, .. } = plan.current() {
-                starts.push(w.win_start);
+                starts.push(w.first());
             }
         });
         assert_eq!(starts, [0], "not roll: the first N samples");
@@ -1428,7 +1422,7 @@ mod tests {
             Step::WaitReady => plan.set_partial(a, cut_rows_part(row, a.depth.samples())),
             Step::Pop { purpose: Purpose::Display, .. } => {}
             Step::Pop { purpose, lanes, first, count, read } => {
-                let at = win.unwrap().win_start as u32 + first;
+                let at = win.unwrap().first() as u32 + first;
                 assert!(
                     at >= lo && at + u32::from(count) <= hi,
                     "{ctx}: {purpose:?} pops [{at}, +{count}) stale"
@@ -1516,7 +1510,7 @@ mod tests {
                         assert!(
                             r.f_wins
                                 .iter()
-                                .all(|w| (w.win_start, w.win_len) == (start as i32, s.n())),
+                                .all(|w| (w.first(), w.win_len) == (start as i32, s.n())),
                             "{ctx}: {:?}",
                             r.f_wins
                         );
@@ -1734,7 +1728,7 @@ mod tests {
             let starts: Vec<_> = seen
                 .iter()
                 .filter_map(|s| match s {
-                    Step::Take { purpose: Purpose::Fft, window, .. } => Some(window.win_start),
+                    Step::Take { purpose: Purpose::Fft, window, .. } => Some(window.first()),
                     _ => None,
                 })
                 .collect();
@@ -1829,7 +1823,7 @@ mod tests {
                     );
                     assert_eq!(releases, 0);
                     if purpose != Purpose::Display {
-                        assert_eq!((window.mode, window.win_start), (Mode::Pass, 0));
+                        assert_eq!((window.mode, window.first()), (Mode::Pass, 0));
                     }
                     claimed = true;
                 }

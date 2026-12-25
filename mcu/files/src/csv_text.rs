@@ -222,9 +222,7 @@ impl WindowRows {
     fn raw_window(&self, win: &fpgamap::window::Window) -> fpgamap::window::Window {
         use fpgamap::window::{Mode, Window};
         match win.mode {
-            Mode::Interp(_) => {
-                Window { mode: Mode::Pass, win_start: win.first(), win_len: self.n as u16 }
-            }
+            Mode::Interp(_) => Window::new(Mode::Pass, win.first(), self.n as u16),
             _ => *win,
         }
     }
@@ -561,7 +559,7 @@ impl RecordExport {
         if self.phase != Phase::Write || !self.claimed {
             return 0;
         }
-        let (single, ch, second) = (self.at.single, self.ch, &mut self.second);
+        let (single, ch, second) = (self.at.single(), self.ch, &mut self.second);
         let mut codes = core::iter::from_fn(|| {
             if second.is_some() {
                 return second.take();

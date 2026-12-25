@@ -45,7 +45,7 @@ impl Digest {
                     Mode::Interp(n) => 0x2_0000 + u32::from(n),
                 };
                 let flags = u32::from(read) << 1 | u32::from(rewindow);
-                [1, purpose(p), flags, mode, w.win_start as u32, u32::from(w.win_len)]
+                [1, purpose(p), flags, mode, w.first() as u32, u32::from(w.win_len)]
             }
             Step::WaitReady => [2, 0, 0, 0, 0, 0],
             Step::Pop { purpose: p, lanes, first, count, read } => {
@@ -201,7 +201,7 @@ fn runs_with_math_are_unchanged() {
             ..c
         }
     };
-    let read = Window { mode: Mode::Pass, win_start: 3500 - 256, win_len: 4800 + 256 };
+    let read = Window::new(Mode::Pass, 3500 - 256, 4800 + 256);
     check("math", Digest::family(math, Some(read)), 1536, 59264, 0xd18e_1c9d_d001_47d9);
 }
 
@@ -245,7 +245,7 @@ fn a_plan_without_a_channel_is_done_at_once() {
 /// The display read is chosen before the first step: a call in the run leaves the run as it is.
 #[test]
 fn a_late_display_read_is_ignored() {
-    let read = Window { mode: Mode::Pass, win_start: 3500 - 256, win_len: 4800 + 256 };
+    let read = Window::new(Mode::Pass, 3500 - 256, 4800 + 256);
     for c in every_plan() {
         let (mut plain, mut late) = (Plan::new(c).unwrap(), Plan::new(c).unwrap());
         while plain.current() != Step::Done {

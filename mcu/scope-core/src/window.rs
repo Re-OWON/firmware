@@ -63,7 +63,7 @@ impl Fmt {
 pub struct Window {
     pub mode: Mode,
     /// First sample of the window, counted in the record (0 .. `Depth::samples`); row 0x50 = `offset`.
-    pub win_start: i32,
+    win_start: i32,
     /// Points in the window (spread over COLS columns).
     pub win_len: u16,
 }
@@ -123,7 +123,7 @@ impl Window {
             let interp = cols.div_ceil(screen);
             (Mode::Interp(interp as u16), round(screen * interp, sample))
         };
-        let mut w = Window { mode, win_start: 0, win_len };
+        let mut w = Window::new(mode, 0, win_len);
         // trigger sample = the first sample of column 150: half the window's own span (S within one point) before it
         w.win_start = d.trig_sample - w.half_span() as i32;
         w
@@ -140,6 +140,11 @@ impl Window {
         }
     }
 
+    /// The window `mode` over `len` points whose first sample is `first` in the record.
+    pub const fn new(mode: Mode, first: i32, len: u16) -> Window {
+        Window { mode, win_start: first, win_len: len }
+    }
+
     /// First sample of the window in the record.
     pub fn first(&self) -> i32 {
         self.win_start
@@ -152,9 +157,9 @@ impl Window {
     }
 
     /// Row 0x52: FIFO words of the window. In DUAL and PEAK a word holds one point of each channel, in SINGLE
-    /// (`single`) two points of the one channel.
-    pub fn words(&self, single: bool) -> u16 {
-        if single { self.win_len.div_ceil(2) } else { self.win_len }
+    /// two points of the one channel.
+    pub fn words(&self, fmt: Fmt) -> u16 {
+        if fmt == Fmt::Single { self.win_len.div_ceil(2) } else { self.win_len }
     }
 
     /// Window with the trigger `h_pos_ps` right of the screen centre (negative = left), clamped to `h_range_ps`.
@@ -354,7 +359,7 @@ impl Window {
                     self.win_start - 3 - i32::from(SPARE),
                     self.win_len.div_ceil(i) + 7 + 2 * SPARE,
                 );
-                Some((Window { mode: Mode::Pass, win_start: start, win_len: len }, i))
+                Some((Window::new(Mode::Pass, start, len), i))
             }
             _ => None,
         }
@@ -495,19 +500,24 @@ impl TakenRecord {
 pub struct Place {
     /// The trigger sample; the end of the record for a roll and for a record without a trigger (`Acq::zero`).
     pub zero: i32,
-    /// SINGLE record: a FIFO word holds two points of the one channel, else one point of each channel.
-    pub single: bool,
+    /// SINGLE: a FIFO word holds two points of the one channel, else one point of each channel.
+    pub fmt: Fmt,
 }
 
 impl Place {
     /// `from_end`: a roll record, or a record without a trigger.
     pub fn of(acq: &Acq, from_end: bool) -> Place {
-        Place { zero: acq.zero(from_end), single: acq.derive().regs.single() }
+        Place { zero: acq.zero(from_end), fmt: Fmt::of(acq) }
+    }
+
+    /// The record is SINGLE: one channel, two samples per FIFO word.
+    pub fn single(&self) -> bool {
+        self.fmt == Fmt::Single
     }
 
     /// Rows 0x51 (ratio - 1), 0x50 (first sample) and 0x52 (FIFO words) of the window `win`.
     pub fn rows(&self, win: &Window) -> [u16; 3] {
-        [win.ratios().0 - 1, win.offset(self.zero), win.words(self.single)]
+        [win.ratios().0 - 1, win.offset(self.zero), win.words(self.fmt)]
     }
 }
 
@@ -566,6 +576,25 @@ mod tests {
     }
 
     /// The window spans S samples within half a point, fits the FIFO and the record, mode follows F.
+    /// A `Place` holds `Fmt::of`, and only SINGLE halves the FIFO words (the old bool was `regs.single()`:
+    /// interleave and not PEAK).
+    #[test]
+    fn place_holds_the_record_format_and_words_follow_it() {
+        let win = Window::new(Mode::Pass, 0, 301);
+        assert_eq!(
+            (win.words(Fmt::Dual), win.words(Fmt::Single), win.words(Fmt::Peak)),
+            (301, 151, 301)
+        );
+        let mut seen = [false; 3];
+        for a in all_acq().chain(all_acq().map(|a| Acq { mode: AcqMode::Peak, ..a })) {
+            let at = Place::of(&a, false);
+            assert_eq!(at.fmt, Fmt::of(&a));
+            assert_eq!(at.single(), a.derive().regs.single());
+            seen[at.fmt as usize] = true;
+        }
+        assert_eq!(seen, [true; 3], "every record format is covered");
+    }
+
     #[test]
     fn window_spans_the_screen() {
         for a in all_acq() {
@@ -827,10 +856,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert_eq!(
-            Window::of(&a),
-            Window { mode: Mode::Zip(10), win_start: a.derive().trig_sample - 1500, win_len: 600 }
-        );
+        assert_eq!(Window::of(&a), Window::new(Mode::Zip(10), a.derive().trig_sample - 1500, 600));
         let a = Acq {
             tb: 0,
             depth: Depth::K4,
@@ -842,10 +868,7 @@ mod tests {
         };
         let w = Window::of(&a);
         assert_eq!(a.derive().rate_milli_sps(), 250_000_000_000);
-        assert_eq!(
-            w,
-            Window { mode: Mode::Interp(20), win_start: a.derive().trig_sample - 8, win_len: 300 }
-        );
+        assert_eq!(w, Window::new(Mode::Interp(20), a.derive().trig_sample - 8, 300));
     }
 
     /// A ratio that is no integer keeps the time scale: 12.5 samples per column -> zip 12, 313

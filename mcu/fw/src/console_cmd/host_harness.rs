@@ -1091,11 +1091,7 @@ mod tests {
         let shot = crate::usb::host::resets_answered();
 
         let setup = *acq.app.acq_setup().as_ref().unwrap();
-        let win = fpgamap::window::Window {
-            mode: fpgamap::window::Mode::Pass,
-            win_start: 0,
-            win_len: 300,
-        };
+        let win = fpgamap::window::Window::new(fpgamap::window::Mode::Pass, 0, 300);
         acq.shadow.set_outcome(crate::shadow::Outcome::Spans {
             setup,
             win,

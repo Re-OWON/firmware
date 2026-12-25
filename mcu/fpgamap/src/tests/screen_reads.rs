@@ -12,7 +12,7 @@ fn screen_points_resample_the_record() {
         let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
         window::take(&mut b, &mut claim);
         assert!(window::ready(&mut b, &claim));
-        let win = window::Window { mode: window::Mode::Pass, win_start: 0, win_len: n as u16 };
+        let win = window::Window::new(window::Mode::Pass, 0, n as u16);
         window::screen_points_cut(
             &mut b,
             1,
@@ -47,7 +47,7 @@ fn screen_points_resample_the_record() {
         &mut b,
         0,
         false,
-        &window::Window { mode: window::Mode::Pass, win_start: 0, win_len: 4 },
+        &window::Window::new(window::Mode::Pass, 0, 4),
         window::Samples::whole(4),
         600,
         0,
@@ -165,7 +165,7 @@ fn screen_read_interp_takes_the_source() {
         assert_eq!(f.pops, u32::from(words), "ch2 {ch2}");
         // the trigger is in the middle of the screen: half of 15 (7.5) samples before it is the
         // window's first
-        let first = (display.win_start - s.acq().derive().trig_sample) as i16;
+        let first = (display.first() - s.acq().derive().trig_sample) as i16;
         assert!(
             if ch2 { (-4..=-3).contains(&first) } else { (-8..=-7).contains(&first) },
             "ch2 {ch2}: {first}"
@@ -221,7 +221,7 @@ fn screen_read_step_at_the_centre_everywhere() {
                 window::screen_points_cut(
                     &mut f,
                     0,
-                    at.single,
+                    at.single(),
                     &display,
                     window::Samples::whole(depth.samples()),
                     window::SCREEN_POINTS,

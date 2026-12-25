@@ -2188,7 +2188,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     use fpgamap::decode_menu::{DEFAULT, DecodeItem};
     use fpgamap::window::{Mode as WMode, Window};
     let on = DecodeItem::Decode.put(DEFAULT, 1);
-    let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
+    let win = Window::new(WMode::Pass, 0, 8000);
     let mut b = Bench::new();
     b.app.settings.set_decode(on);
     b.facts.stopped = true;
@@ -2323,7 +2323,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     let bytes: Vec<u8> = (0..261).map(|k| [0x55, 0xA7, 0x3C, 0xE1][k % 4]).collect();
     let rec = uart_record(&bytes, 32768, RATE);
     let on = DecodeItem::Decode.put(DEFAULT, 1);
-    let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
+    let win = Window::new(WMode::Pass, 0, 8000);
     let key = Key::new(3, on, win, RATE).listing(fpgamap::acq::Depth::K32);
     let mut b = Bench::new();
     b.app.settings.set_decode(on);

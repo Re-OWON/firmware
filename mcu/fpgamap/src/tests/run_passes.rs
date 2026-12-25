@@ -111,7 +111,9 @@ fn whole_run(tb: u8, single: bool, words: u32) {
                     continue;
                 }
             }
-            Step::Pop { count, .. } => window::pop_points(&mut f, s.place().single, count, |_| ()),
+            Step::Pop { count, .. } => {
+                window::pop_points(&mut f, s.place().single(), count, |_| ());
+            }
             st @ Step::Take { .. } => {
                 take::write_step(st, &mut f, s.place(), &mut claim);
                 reads += 1;
@@ -128,7 +130,7 @@ fn whole_run(tb: u8, single: bool, words: u32) {
     assert_eq!(p.current(), Step::Done);
     let count = |r: u8| f.writes_to(r);
     assert!(reads >= 2, "display + measure reads");
-    assert_eq!((s.place().single, f.pops), (single, words));
+    assert_eq!((s.place().single(), f.pops), (single, words));
     assert_eq!(
         (
             count(crate::regs::addr::CMD_TAKE),
@@ -186,7 +188,7 @@ fn normal_wait_without_trigger_is_waiting() {
     // later ones follow a re-window of the claimed record: a deadline there fails, Normal too
     use crate::take::{FftSize, FftTake};
     use crate::window::{Mode, Window};
-    let interp = Window { mode: Mode::Interp(10), win_start: 2000 - 8 - 1, win_len: 300 };
+    let interp = Window::new(Mode::Interp(10), 2000 - 8 - 1, 300);
     let mut plans = 0;
     for display in [cfg.display, interp] {
         for (depth, fft) in [

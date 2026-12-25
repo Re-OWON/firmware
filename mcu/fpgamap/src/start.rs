@@ -90,7 +90,7 @@ pub fn screen_readout<B: Bus>(
 ) {
     let (skip, tail) = screen_cut(setup, rec, part);
     begin(crate::window::SCREEN_POINTS - skip - tail);
-    let (single, record) = (setup.place().single, part.samples(&setup.acq()));
+    let (single, record) = (setup.place().single(), part.samples(&setup.acq()));
     crate::window::screen_points_cut(
         bus,
         ch,
@@ -528,7 +528,7 @@ mod tests {
         assert_eq!(display_window(&roll, &RecordView::STOPPED), Window::roll(&acq));
         let older =
             display_window(&Setup { h_pos_ps: 3_000_000_000, ..roll }, &RecordView::STOPPED);
-        assert!(older.win_start < Window::roll(&acq).win_start && older.first() >= 0, "{older:?}");
+        assert!(older.first() < Window::roll(&acq).first() && older.first() >= 0, "{older:?}");
         assert_eq!(
             display_window(&Setup { h_pos_ps: -3_000_000_000, ..roll }, &RecordView::STOPPED),
             Window::roll(&acq),
@@ -736,7 +736,7 @@ mod tests {
         let readout = |setup: &Setup, rec: &RecordView, take_len: u16, stale: &[bool]| {
             let mut bus = RegFile::with(RollRecord {
                 stale_point: stale.to_vec(),
-                single: setup.place().single,
+                single: setup.place().single(),
                 pops: 0,
             });
             let (announced, mut codes) = (core::cell::Cell::new(None), std::vec::Vec::new());

@@ -452,7 +452,7 @@ impl CsvIo {
         };
         let (head, tail) =
             if roll || acq.derive().deep() { rows.mask(&acq, &window, part) } else { (0, 0) };
-        let single = taken.at.single;
+        let single = taken.at.single();
         let ch = self.csv.ch;
         let s = taken.claim.codes();
         // read k = point k, no discarded read.

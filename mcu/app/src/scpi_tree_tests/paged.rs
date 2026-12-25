@@ -49,7 +49,7 @@ fn bench() -> Bench {
 fn job(page: u8) -> &'static DecodeJob {
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
     let rec = uart_record(&bytes, 32768, DEC_RATE);
-    let win = Window { mode: WMode::Pass, win_start: 0, win_len: 8000 };
+    let win = Window::new(WMode::Pass, 0, 8000);
     let key = Key::new(2, DecodeItem::Decode.put(DEFAULT, 1), win, DEC_RATE).listing(Depth::K32);
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);

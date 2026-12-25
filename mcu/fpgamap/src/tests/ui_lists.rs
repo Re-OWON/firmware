@@ -352,7 +352,7 @@ pub fn boot_full_with_time() -> (UiList, u32, usize) {
     let disp = window::take_window(&Window::at(&setup.acq(), setup.h_pos_ps));
     let take = |s: &mut Sess| {
         window::write(&mut s.bus, &disp, setup.place());
-        s.op(format!("T {}", disp.words(setup.place().single)));
+        s.op(format!("T {}", disp.words(setup.place().fmt)));
     };
     // main_pass redraw: palette, settle, the whole screen
     s.boot_screen();
