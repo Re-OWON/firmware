@@ -2,6 +2,45 @@
 //! the digit layout behind each row, and the text of a value with its cursor digit.
 use super::*;
 
+/// The row label of a generator field (the Load row serves Ohm and HighZ).
+pub(crate) fn field_label(field: Field) -> &'static str {
+    match field {
+        Field::Freq => "Frequency",
+        Field::Period => "Period",
+        Field::Ampl => "Amplitude",
+        Field::High => "High level",
+        Field::Offset => "Offset",
+        Field::Low => "Low level",
+        Field::Symmetry => "Symmetry",
+        Field::Width => "Pulse width",
+        Field::Duty => "Duty cycle",
+        Field::Rise => "Rise time",
+        Field::Fall => "Fall time",
+        Field::Type => "Type",
+        Field::Ohm | Field::HighZ => "Load",
+    }
+}
+
+/// The F2 label: what F2 switches to (None: F2 does nothing on this row).
+pub(crate) fn field_alternate(field: Field) -> Option<&'static str> {
+    Some(match field {
+        Field::Freq => "Period",
+        Field::Period => "Frequency",
+        Field::Ampl => "High",
+        Field::High => "Amplitude",
+        Field::Offset => "Low",
+        Field::Low => "Offset",
+        Field::Width => "Duty",
+        Field::Duty => "Width",
+        Field::Rise => "Fall",
+        Field::Fall => "Rise",
+        Field::Type => "Next",
+        Field::Ohm => "High Z",
+        Field::HighZ => "Ohm",
+        Field::Symmetry => return None,
+    })
+}
+
 /// The rows of the shape's menu (manual p26-28) + the load.
 pub(super) fn rows(kind: Kind) -> &'static [Row] {
     use Row::*;

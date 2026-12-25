@@ -203,7 +203,7 @@ impl Drawn {
             power: main_screen::PowerShown::of(v.power),
             triggered: v.triggered,
             ets: v.ets,
-            trig_mean: super::trig_ac(user).then_some(v.trig_means[v.shown.trig_channel()]),
+            trig_mean: super::trig_ac(user).then_some(v.trig_means[v.shown.trig_channel().index()]),
             fft,
             decode: (
                 v.decode.stamp,

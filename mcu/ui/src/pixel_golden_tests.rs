@@ -204,7 +204,7 @@ fn scope_cases() -> Vec<Case> {
     let mut c = Case::new("scope battery low and external power");
     c.edit = |v| Screen {
         power: crate::main_screen::PowerInput {
-            battery_mv: Some(3300),
+            battery_bars: Some(0),
             external: true,
             low_battery_off: true,
         },
@@ -214,7 +214,7 @@ fn scope_cases() -> Vec<Case> {
     let mut c = Case::new("scope battery full");
     c.edit = |v| Screen {
         power: crate::main_screen::PowerInput {
-            battery_mv: Some(4150),
+            battery_bars: Some(4),
             external: false,
             low_battery_off: false,
         },

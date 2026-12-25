@@ -119,7 +119,7 @@ pub(crate) fn scope_view(
         ch: [ch(true, "1", 69), ch(ch2_on, "2", 169)],
         focus,
         sample_rate: "250kSa/s",
-        trig_source: 0,
+        trig_source: ChannelId::Ch1,
         trig_label: "CH1:DC",
         rising: true,
         trig_level: Quantity { number: "400", unit: "mV" },

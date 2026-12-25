@@ -464,7 +464,7 @@ fn trig_cell(f: &mut Frame, v: &MainView, at: (i32, i32), focused: bool) {
         tag_box(f, at);
     }
     let (ex, ey) = EDGE_ICON_AT;
-    edge_icon(f, x0 + ex, y0 + ey, v.rising, IDENT[v.trig_source.min(1)]);
+    edge_icon(f, x0 + ex, y0 + ey, v.rising, IDENT[v.trig_source.index()]);
     let (lo, hi) = LEVEL_SLOT;
     value_text(f, v.trig_level, x0 + lo, hi - lo + 1, y0 + CELL_BASE_M, ink);
     coupling_icon(f, x0 + TRIG_ICON_X, y0 + COUPLING_ICON_Y, v.trig_coupling, ink);
