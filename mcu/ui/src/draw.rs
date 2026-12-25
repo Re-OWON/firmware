@@ -76,7 +76,12 @@ pub(crate) const CELL_BASE: i32 = 9;
 
 /// Opaque text cell with its top row on `top`: the cell (text width x CELL_H) filled, then FACE_S at `top + CELL_BASE`.
 pub(crate) fn text_cell(f: &mut Frame, s: &str, x: i32, top: i32, ink: Code, fill: Code) {
-    slot_cell(f, ("", s), x, x + text_width(s), top, ink, fill);
+    if !f.rows_hit(top, top + CELL_H - 1) {
+        return;
+    }
+    let x_end = x + text_width(s);
+    rect(f, Area { x0: x, x1: x_end - 1, y0: top, y1: top + CELL_H - 1 }, fill);
+    text(f, s, x, top + CELL_BASE, ink);
 }
 
 /// A readout text in the slot `x .. x_end` (exclusive) with its baseline on `row`: the `label` at `x`, the
@@ -90,9 +95,14 @@ pub(crate) fn slot_text(
     row: i32,
     c: Code,
 ) {
-    let x_end = x_end.max(x + text_width(label) + text_width(value));
+    let (lw, vw) = (text_width(label), text_width(value));
+    put_slot(f, (label, value), x, x_end.max(x + lw + vw) - vw, row, c);
+}
+
+/// The slot's two texts: the label at `x`, the value from `value_x` (the caller has the widths).
+fn put_slot(f: &mut Frame, (label, value): (&str, &str), x: i32, value_x: i32, row: i32, c: Code) {
     text(f, label, x, row, c);
-    crate::face::text_r(f, crate::face::T2.s, value, x_end, row, c);
+    text(f, value, value_x, row, c);
 }
 
 /// `slot_text` as an opaque cell with its top row on `top`: the slot `x .. x_end` x CELL_H filled with `fill`, then the text.
@@ -108,9 +118,10 @@ pub(crate) fn slot_cell(
     if !f.rows_hit(top, top + CELL_H - 1) {
         return;
     }
-    let x_end = x_end.max(x + text_width(s.0) + text_width(s.1));
+    let (lw, vw) = (text_width(s.0), text_width(s.1));
+    let x_end = x_end.max(x + lw + vw);
     rect(f, Area { x0: x, x1: x_end - 1, y0: top, y1: top + CELL_H - 1 }, fill);
-    slot_text(f, s, x, x_end, top + CELL_BASE, ink);
+    put_slot(f, s, x, x_end - vw, top + CELL_BASE, ink);
 }
 
 /// A panel block ending at column `right`: the widest of the `lines` (values) and their `labels`

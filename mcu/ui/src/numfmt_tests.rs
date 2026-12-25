@@ -22,6 +22,10 @@ fn write_dec_golden() {
     assert_eq!(d(7, 3), "007");
     assert_eq!(d(1234, 2), "1234");
     assert_eq!(d(u64::MAX, 0), "18446744073709551615");
+    // the u32 / u64 split of the digit loop
+    assert_eq!(d(4_294_967_295, 0), "4294967295");
+    assert_eq!(d(4_294_967_296, 0), "4294967296");
+    assert_eq!(d(42_949_672_950, 13), "0042949672950");
 }
 
 #[test]

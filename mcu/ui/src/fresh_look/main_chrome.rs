@@ -116,6 +116,8 @@ pub(crate) const DELAY_END: i32 = 283;
 
 /// First row of the trigger-time marker (a downward triangle of 5 rows).
 const TIME_MARKER_Y: i32 = 20;
+/// The last row of the top bar (the plot frame is row 19): `top_strip` and the DMM / GEN head lines draw nothing below.
+pub(crate) const TOP_STRIP_END: i32 = 18;
 
 /// Top strip rows 0..=18.
 fn top_strip(f: &mut Frame, v: &MainView) {
@@ -251,18 +253,22 @@ pub(crate) fn tab_tag_pen(face: &face::PFont, s: &str, tab: (i32, i32)) -> i32 {
 /// Columns of the trigger level marker's tab: 8 wide, the H1 S "T" ink is 7 columns (cols 312..=318 by `tab_tag_pen`), so
 /// the last tab column (319) is the blank column right of the T; the blank column left of it is the pointer column 311
 /// (the T does not fill the tab edge to edge).
-const LEVEL_TAB: (i32, i32) = (312, 319);
-/// Every column the trigger level marker draws: pointer col 311 + `LEVEL_TAB` (host AC-coupling mask).
-pub const LEVEL_MARKER_COLS: (i32, i32) = (311, LEVEL_TAB.1);
+pub(crate) const LEVEL_TAB: (i32, i32) = (312, 319);
 /// The trigger-state pill in every state; the host scope check masks this live state.
 pub const STATE_PILL: Area = Area { x0: 2, x1: 41, y0: 2, y1: 16 };
-/// The USB plug + battery icons of `power_icons`; the host GEN page check masks this live state.
-pub const POWER_ICONS: Area = Area { x0: 287, x1: 315, y0: 4, y1: 15 };
 
 /// A channel zero marker: tab body cols 0..=7 and bevel col 8 round the tab row, the tag in black, the pointer col 9
 /// on the zero row (run on to the tab's bevel rows when stacked) inside `place.arrow_rows`.
 fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
     let tab = place.tab_row;
+    let (lo, hi) = place.arrow_rows;
+    let (y0, y1) = ((row - 1).min(tab + 4).max(lo), (row + 1).max(tab - 4).min(hi));
+    // the tab and its tag (rows tab - HALF ..= tab + 6) and the pointer rows
+    let (top, bottom) = (tab - ZERO_MARKER_HALF, tab + ZERO_MARKER_HALF.max(6));
+    let (top, bottom) = if y0 <= y1 { (top.min(y0), bottom.max(y1)) } else { (top, bottom) };
+    if !f.rows_hit(top, bottom) {
+        return;
+    }
     rect(
         f,
         Area {
@@ -274,8 +280,6 @@ fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
         c,
     );
     vline(f, ZERO_TAB.1 + 1, tab - 4, tab + 4, c);
-    let (lo, hi) = place.arrow_rows;
-    let (y0, y1) = ((row - 1).min(tab + 4).max(lo), (row + 1).max(tab - 4).min(hi));
     if y0 <= y1 {
         vline(f, ZERO_TAB.1 + 2, y0, y1, c);
     }
@@ -293,6 +297,9 @@ fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
 /// corners, the T's 8 rows are row-4..=row+3; col 311 is the graticule frame line, the marker's only pixels inside the plot), "T" in black with its ink
 /// (cols 312..=318) centred in the tab.
 fn level_marker(f: &mut Frame, row: i32) {
+    if !f.rows_hit(row - LEVEL_MARKER_HALF, row + LEVEL_MARKER_HALF) {
+        return;
+    }
     vline(f, 311, row - 4, row + 4, ORANGE);
     rect(
         f,
@@ -465,6 +472,9 @@ fn trig_cell(f: &mut Frame, v: &MainView, at: (i32, i32), focused: bool) {
 
 /// Bottom status cell k at row `y0`: identity bar y0..=y0+1, body y0+2..=y0+18.
 fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
+    if !f.rows_hit(y0, y0 + CELL_BODY_END) {
+        return;
+    }
     let (x0, x1) = crate::softkeys::box_cols(k as i32);
     let off = k < 2 && !v.ch[k].on;
     let focused = match k {
@@ -487,7 +497,9 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
 pub fn draw(f: &mut Frame, v: &MainView) {
     f.clear(GROUND);
     rect(f, KEY_AREA, Code::KEY);
-    top_strip(f, v);
+    if f.rows_hit(0, TOP_STRIP_END) {
+        top_strip(f, v);
+    }
     let places = zero_places(v);
     for (i, ch) in v.ch.iter().enumerate() {
         if ch.on {
@@ -495,7 +507,7 @@ pub fn draw(f: &mut Frame, v: &MainView) {
         }
     }
     level_marker(f, v.trig_level_row);
-    if v.trig_pos_shown {
+    if v.trig_pos_shown && f.rows_hit(TIME_MARKER_Y, TIME_MARKER_Y + 4) {
         down_triangle(f, v.trig_time_col, TIME_MARKER_Y, &[9, 7, 5, 3, 1], ORANGE);
     }
     if !v.menu_open {

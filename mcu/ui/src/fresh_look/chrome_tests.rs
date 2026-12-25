@@ -419,7 +419,7 @@ fn zero_marker_tag_ink_inside_the_tab() {
         "T rows {top}..={bottom} inside the pointer rows"
     );
     // The host AC-coupling mask uses LEVEL_MARKER_COLS; every marker column lies inside it, and its ends are drawn.
-    let (c0, c1) = crate::main_chrome::LEVEL_MARKER_COLS;
+    let (c0, c1) = crate::rects::LEVEL_MARKER_COLS;
     let cols: std::vec::Vec<i32> =
         (300..=319).filter(|&x| (level - 5..=level + 5).any(|y| orange(x, y))).collect();
     assert_eq!(
@@ -597,7 +597,7 @@ fn state_pill_rect_covers_every_pill_state() {
 #[test]
 fn power_icons_rect_covers_every_power_state() {
     use crate::main_screen::{MainView, PowerShown, draw};
-    let crate::draw::Area { x0, x1, y0, y1 } = crate::main_chrome::POWER_ICONS;
+    let crate::draw::Area { x0, x1, y0, y1 } = crate::rects::POWER_ICONS;
     let base = crate::main_screen::REFERENCE_VIEW;
     let at = |external, bars, low_battery_warn| {
         image(|b| {
