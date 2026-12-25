@@ -299,7 +299,6 @@ impl Run {
     // this crate's code for the per-sample loop, not the size-first caller's (fpgamap take-run
     // `poll`, in fw)
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn load(&mut self, read: u8, first: usize, pops: &[u16], arena: &mut [[i16; 2]; M]) {
         match self.size {
             FftSize::K8 => {
