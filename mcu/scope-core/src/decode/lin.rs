@@ -141,7 +141,7 @@ impl Lin {
     fn step(&mut self, list: &mut EntryList, v: i16) {
         let idx = self.s.samples();
         let (edge, frame) = self.s.step_breaks(&mut self.since, v, !list.is_full());
-        if let Some(e) = edge.filter(|e| e.rising && self.s.lasts(e.at - e.from, BREAK_BITS)) {
+        if let Some(e) = edge.filter(|e| e.rising && self.s.lasts(e.at - e.from + 1, BREAK_BITS)) {
             self.end_frame(list, e.from);
             list.push(Entry::new(Kind::Break, e.from, e.at - 1, 0, Fault::None));
             self.st = St::Sync;
@@ -458,6 +458,25 @@ mod tests {
         assert!(e.is_empty());
         let (e, _) = run(&frame(11, &[0x55, protected_id(1)]));
         assert_eq!(e[0].kind, Kind::Break);
+    }
+
+    /// The shortest break, one sample less than 11 bit times (an edge lies between samples): as
+    /// decode::dmx it is a break, the frame is not ignored.
+    #[test]
+    fn shortest_break_may_lack_one_sample() {
+        let mut p = pops(&frame(10, &[0x55, protected_id(1)]));
+        let lo = p[6 * SPB];
+        p.splice(6 * SPB..6 * SPB, std::iter::repeat_n(lo, SPB - 1)); // 109 low samples
+        let mut d = lin();
+        let mut list = EntryList::new();
+        d.feed_pops(&mut list, &p);
+        assert_eq!(list.entries()[0].kind, Kind::Break);
+        // 108 samples is still a 0x00 byte with a framing error
+        let mut p = pops(&frame(10, &[0x55, protected_id(1)]));
+        p.splice(6 * SPB..6 * SPB, std::iter::repeat_n(lo, SPB - 2));
+        let (mut d, mut list) = (lin(), EntryList::new());
+        d.feed_pops(&mut list, &p);
+        assert!(list.entries().iter().all(|e| e.kind != Kind::Break));
     }
 
     #[test]
