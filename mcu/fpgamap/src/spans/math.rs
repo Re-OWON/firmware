@@ -178,6 +178,12 @@ fn display_math_interp<B: Bus>(
     }
 }
 
+/// Words of one `display_math` burst (two chunk slots, the CH2 points and the codes = 224 B of
+/// stack): even, a ZIP pair stays whole; more words bring the frame of `display_math` near the
+/// 1024 B limit of a stack frame.
+const MATH_CHUNK: usize = 28;
+const _: () = assert!(MATH_CHUNK <= scope_core::chan_math::STAGE_POPS && MATH_CHUNK % 2 == 0);
+
 /// The pairs of a PASS / ZIP Math read on their way to the traces.
 struct PairDraw {
     stream: scope_core::chan_math::PairStream,
@@ -259,8 +265,10 @@ pub fn display_math<B: Bus + crate::Burst>(
         _ => *win,
     };
     let (first, count) = piece;
-    // a later piece continues the lanes and the filter of the earlier ones
-    let kept = resume.as_mut().and_then(|r| r.take()).filter(|r| first > 0 && r.next == first);
+    // a later piece continues the lanes and the filter of the earlier ones; the shadow run fails a
+    // step that does not follow them before it gets here (StepRun::display_goes_on)
+    let kept = resume.as_mut().and_then(|r| r.take());
+    debug_assert_eq!(kept.map_or(0, |r| r.next), first, "piece {piece:?} does not continue");
     let mut traces = MathTraces::new(lanes, read, &drawn, kept.map(|r| r.pos));
     let last = resume.is_none() || u32::from(first) + u32::from(count) >= u32::from(source.win_len);
     if let Some((_, ratio)) = win.interp_source() {
@@ -298,9 +306,3 @@ pub fn display_math<B: Bus + crate::Burst>(
     traces.finish();
     Ok(())
 }
-
-/// Words of one `display_math` burst (two chunk slots, the CH2 points and the codes = 224 B of
-/// stack): even, a ZIP pair stays whole; more words bring the frame of `display_math` near the
-/// 1024 B limit of a stack frame.
-const MATH_CHUNK: usize = 28;
-const _: () = assert!(MATH_CHUNK <= scope_core::chan_math::STAGE_POPS && MATH_CHUNK % 2 == 0);
