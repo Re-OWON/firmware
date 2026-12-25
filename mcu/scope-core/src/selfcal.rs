@@ -166,6 +166,7 @@ pub const TOL_MC: i64 = 300;
 pub const TOL_MARGIN_MC: i64 = 150;
 
 /// Converged band (milli-codes) of an end point whose master DAC span is `span` (DAC codes over 2 POS_SPAN pixels).
+/// `span` is not 0: `Cal::usable` refuses a calibration with equal end codes, `with_cell` a cell.
 pub fn tolerance_mc(span: i32) -> i64 {
     TOL_MC.max(half_step_mc(span)) + TOL_MARGIN_MC
 }
@@ -578,6 +579,8 @@ impl SelfCal {
     #[cfg(any(test, feature = "debug-cmds"))]
     /// A probe run (console `SCAL HALF?`): the halves step of channel `ch` at `range` on the correction in force
     /// `corr` (its halves replaced by `HalfMatch::Probe`, as in the run). `probe_step` ends it after the last position.
+    /// `ch` is 0 or 1 and `range` a row of `Cal::gain`: the command's parser refuses others
+    /// (`probe_step` would panic).
     pub fn probe(corr: &Correction, ch: u8, range: u8) -> SelfCal {
         let mut p = SelfCal::new();
         p.range = range;
@@ -626,6 +629,7 @@ impl SelfCal {
     /// stored. A probe (`is_probe`) whose `iter` is its state: iter[0] = the position,
     /// iter[1] = 1 while the record with the probe words (`HalfMatch::Probe`: own - other) is due, 2 while the one with
     /// the sum words (`HalfMatch::Sum`: own + other) is due. The first record's mean is kept in `below`.
+    /// `ch` and `range` as for `probe`.
     pub fn sweep(corr: &Correction, ch: u8, range: u8) -> SelfCal {
         let mut p = SelfCal::probe(corr, ch, range);
         p.iter = [0, SWEEP_DIFF];

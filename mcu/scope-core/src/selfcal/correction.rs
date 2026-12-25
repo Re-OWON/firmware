@@ -218,7 +218,8 @@ pub fn with_cell(
 
 /// One cell of one channel over the 16 ranges, as console `SCAL? <1|2> <LO|HI|BW|AD|MI>` reports
 /// it;
-/// `Cell::Half` = AD: gain, trim of the ADC halves, then zeros.
+/// `Cell::Half` = AD: gain, trim of the ADC halves, then zeros. `ch` is 0 or 1, as `with_cell`
+/// takes it (this console report alone reads any other as its lowest bit).
 pub fn end_codes(c: &Correction, ch: u8, cell: Cell) -> [i16; RANGE_INDICES] {
     let ch = ch as usize % 2;
     core::array::from_fn(|r| c.cell(ch, r, cell))
