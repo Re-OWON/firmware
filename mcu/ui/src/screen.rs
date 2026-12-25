@@ -362,7 +362,7 @@ pub fn draw(frame: &mut Frame, v: &Screen<'_>, held: bool) {
                 frame,
                 fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
                 math_label,
-                user.probe_amp(0) && user.probe_amp(1),
+                user.probe(0).amp() && user.probe(1).amp(),
             );
             // A readout box dodged to the top right starts below the label block's last row
             // the active cursor line solid + labelled, the inactive one dashed
@@ -629,7 +629,7 @@ pub fn live_input(
         on: s.ch[c].on,
         coupling: s.ch[c].coupling,
         vdiv_uv: tip_vdiv_uv(user, s, c),
-        amp: user.probe_amp(c),
+        amp: user.probe(c).amp(),
         pos_px: s.ch[c].pos,
     };
     main_screen::LiveInput {
@@ -680,7 +680,7 @@ fn tb_ps(s: &Setup) -> u64 {
 /// as the csv does it in csv_io).
 pub fn tip_vdiv_uv(user: &menu::UserSettings, s: &Setup, c: usize) -> u64 {
     let r = (s.ch[c].range as usize).min(fpgamap::fe::VDIV_UV.len() - 1);
-    u64::from(fpgamap::fe::VDIV_UV[r]) * u64::from(user.probe_factor(c))
+    u64::from(fpgamap::fe::VDIV_UV[r]) * u64::from(user.probe(c).factor())
 }
 
 /// The Measure > FFT items' options of the FFT view config (no view yet = the power-up view's).
@@ -698,6 +698,6 @@ pub fn cursor_scale(user: &menu::UserSettings, s: &Setup) -> cursor::Scale {
         trig_col: main_screen::trig_col(s.h_pos_ps, tb_ps),
         vdiv_uv: [tip_vdiv_uv(user, s, 0), tip_vdiv_uv(user, s, 1)],
         zero_row: [centre - s.ch[0].pos, centre - s.ch[1].pos],
-        amp: [user.probe_amp(0), user.probe_amp(1)],
+        amp: [user.probe(0).amp(), user.probe(1).amp()],
     }
 }
