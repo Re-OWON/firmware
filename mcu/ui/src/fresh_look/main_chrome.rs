@@ -261,6 +261,14 @@ pub const STATE_PILL: Area = Area { x0: 2, x1: 41, y0: 2, y1: 16 };
 /// on the zero row (run on to the tab's bevel rows when stacked) inside `place.arrow_rows`.
 fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
     let tab = place.tab_row;
+    let (lo, hi) = place.arrow_rows;
+    let (y0, y1) = ((row - 1).min(tab + 4).max(lo), (row + 1).max(tab - 4).min(hi));
+    // the tab and its tag (rows tab - HALF ..= tab + 6) and the pointer rows
+    let (top, bottom) = (tab - ZERO_MARKER_HALF, tab + ZERO_MARKER_HALF.max(6));
+    let (top, bottom) = if y0 <= y1 { (top.min(y0), bottom.max(y1)) } else { (top, bottom) };
+    if !f.rows_hit(top, bottom) {
+        return;
+    }
     rect(
         f,
         Area {
@@ -272,8 +280,6 @@ fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
         c,
     );
     vline(f, ZERO_TAB.1 + 1, tab - 4, tab + 4, c);
-    let (lo, hi) = place.arrow_rows;
-    let (y0, y1) = ((row - 1).min(tab + 4).max(lo), (row + 1).max(tab - 4).min(hi));
     if y0 <= y1 {
         vline(f, ZERO_TAB.1 + 2, y0, y1, c);
     }
@@ -291,6 +297,9 @@ fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
 /// corners, the T's 8 rows are row-4..=row+3; col 311 is the graticule frame line, the marker's only pixels inside the plot), "T" in black with its ink
 /// (cols 312..=318) centred in the tab.
 fn level_marker(f: &mut Frame, row: i32) {
+    if !f.rows_hit(row - LEVEL_MARKER_HALF, row + LEVEL_MARKER_HALF) {
+        return;
+    }
     vline(f, 311, row - 4, row + 4, ORANGE);
     rect(
         f,
@@ -498,7 +507,7 @@ pub fn draw(f: &mut Frame, v: &MainView) {
         }
     }
     level_marker(f, v.trig_level_row);
-    if v.trig_pos_shown {
+    if v.trig_pos_shown && f.rows_hit(TIME_MARKER_Y, TIME_MARKER_Y + 4) {
         down_triangle(f, v.trig_time_col, TIME_MARKER_Y, &[9, 7, 5, 3, 1], ORANGE);
     }
     if !v.menu_open {
