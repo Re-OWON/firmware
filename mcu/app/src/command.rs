@@ -518,6 +518,7 @@ impl App {
                 let outcome = self.restart(ports, s);
                 if self.acq_setup.is_some() {
                     *self.user = s;
+                    self.settings.follow_setup(&s); // the next menu apply keeps its Segments and Invert
                 }
                 outcome
             }

@@ -3178,3 +3178,14 @@ fn two_mode_changes_before_the_dmm_service_cancel_its_request() {
     let _ = u.app.apply(Command::Mode(Mode::Gen), &mut u.engine);
     assert_eq!(u.app.take_dmm_request(), None, "Osc, DMM, Gen: the link never moved");
 }
+
+/// Console ACQ with a Setup that carries other Segments / Invert than the choices: the next menu apply keeps them.
+#[test]
+fn acquire_sequence_makes_its_segments_and_invert_the_menu_choices() {
+    let mut u = Unit::boot();
+    let mut s = *u.app.user();
+    s.ch[0].invert = true;
+    assert!(u.app.start(Start::Acquire(s), &mut u.engine));
+    u.app.menu_apply(&u.engine, NO_MEANS);
+    assert!(u.app.user().ch[0].invert, "the choice followed the Setup");
+}
