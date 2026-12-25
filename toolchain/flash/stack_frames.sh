@@ -13,10 +13,13 @@
 [ -n "$1" ] && ELF=$(realpath "$1")
 cd "$(dirname "$0")/../.." || exit 1   # the directory that holds mcu/ and toolchain/ (relative paths below)
 eval "$(python3 -I toolchain/flash/flashmap.py --sh)" || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }   # decimal FLASH_END APP_BASE STATUS_PAGE HOT_END ..
-ELF=${ELF:-mcu/target/thumbv7em-none-eabihf/release/hds307s-fw}
+ELF=${ELF:-$PWD/mcu/target/thumbv7em-none-eabihf/release/hds307s-fw}
 # stale-ELF guard: a failed build leaves the old ELF; refuse it when any mcu source/manifest, the linker wrapper
-# or the cargo config that names it is newer.
-if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" -o -name config.toml \) -newer "$ELF" -print -quit; find toolchain/flash/link_cold.py -newer "$ELF")" ]; then
+# or the cargo config that names it, or a register-map source of the generated regs
+# is newer (no argument only).
+if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" -o -name config.toml \) -newer "$ELF" -print -quit; find toolchain/flash/link_cold.py -newer "$ELF";
+  find fpga/hds307s -maxdepth 1 \( -name "regmap_v[0-9].*" -o -name "regtypes.*" \
+    -o -name "rows_[a-z]*.*" \) ! -name "*unit_test*" -newer "$ELF")" ]; then
   echo "FAIL stale ELF: mcu sources newer than $ELF (fw build failed? PATH needs ~/.cargo/bin first: Fedora /usr/bin/cargo has no thumb target)"; exit 2; fi
 LIMIT=1024
 ALLOWED='__cortex_m_rt_main'
@@ -68,5 +71,5 @@ python3 toolchain/flash/hot_calls.py "$ELF" --memx mcu/fw/memory.x || rc=1   # +
 # Per-sample / per-pass helpers (MUST_INLINE) called out of line on the hot path
 python3 toolchain/flash/hot_calls.py "$ELF" --inline || rc=1
 # MCU arch gate incl. check 6 (placement on this fresh release ELF; the host test skips check 6)
-sh toolchain/check/mcu_arch.sh || rc=1
+ELF6="$ELF" sh toolchain/check/mcu_arch.sh || rc=1   # the ELF judged above, absolute
 exit $rc
