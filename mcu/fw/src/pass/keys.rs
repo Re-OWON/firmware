@@ -273,10 +273,10 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: dm
 /// Save > File F4 (Start / Stop), and the Save key in DMM mode (Start while none runs, Stop while one runs): the act
 /// does what it says. Stop ends a running log (its end note comes from `pass_files`), Start starts a log into
 /// LOG<File no.>.CSV at the Interval; an existing file is kept ("Exists": the log never overwrites). A Start while a log
-/// while the old log is still stopping (its file not cut yet) starts none, says "Stopping" and
-/// leaves the running flag as it is; a log whose end was told and whose file cut waits
-/// (`State::Cutting`) is not active: Start asks the writer, which refuses it (Busy).
-/// which refuses it (Busy).
+/// runs and a Stop while none runs (a stale menu item) change nothing and only resync the menu's running flag.
+/// A Start while the old log is still stopping starts none, says "Stopping" and leaves the flag as
+/// it is. A log whose end was told and whose file cut still waits (`State::Cutting`) is not active:
+/// the writer refuses the Start (Busy).
 #[inline(never)]
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use app::scpi_tree::Mode;
