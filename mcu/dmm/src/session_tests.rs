@@ -462,3 +462,33 @@ fn stats_keep_extremes_across_unit_scale_of_one_quantity() {
     let (min, max, _) = d.stats.values().unwrap();
     assert_eq!((min, max), (1_200_000, 10_000_000));
 }
+
+/// APP-177: a reload keeps the Hold and the Min / Max / Average, and a second reload before the
+/// first
+/// reading keeps the function and range of the first.
+#[test]
+fn restart_after_reload_keeps_hold_stats_and_survives_a_second_reload() {
+    let mv = pl(1, 1, 5, 0x03, 0x02, 0, 0); // mV input, manual
+    let mut d = running();
+    d.stats.toggle();
+    let _ = d.frame(&dcv(1000, false));
+    let _ = d.frame(&dcv(3000, false));
+    let _ = d.frame(&mv);
+    d.set_hold(true);
+    let shown = d.shown();
+    assert!(shown.is_some());
+    let _ = d.restart_after_reload().unwrap();
+    assert!(d.hold(), "hold kept");
+    assert_eq!(d.shown(), shown, "the held reading stays on show");
+    assert!(
+        d.stats.on && d.stats.n == 1,
+        "statistics kept (the mV frame restarted them): on {} n {}",
+        d.stats.on,
+        d.stats.n
+    );
+    // a second reload before the first reading: the target and range are still the first ones
+    let _ = d.restart_after_reload().unwrap();
+    let start = [0x31, 0x00, 0x12, 0x0c, 0x01, 0x20, 0x00];
+    let p = d.frame(&start).expect("plan to the kept input after two reloads");
+    assert!(p.steps().contains(&crate::Step::Pattern(crate::Pattern::MilliV)), "{:?}", p.steps());
+}

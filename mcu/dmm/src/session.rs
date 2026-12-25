@@ -73,8 +73,9 @@ pub struct Session {
     /// Local display hold: the shown reading stays `shown` while set.
     hold: bool,
     shown: Option<Reading>,
-    /// The latest frame that measured (the page without a value names its function, `Session::last_function`). Reset by
-    /// `enter` only; `leave` keeps it. Not read by `state()`, the plans or the soft keys.
+    /// The latest frame that measured (the page without a value names its function,
+    /// `Session::last_function`). Reset by `enter` only (`restart_after_reload` keeps it); `leave`
+    /// keeps it. Not read by `state()`, the plans or the soft keys.
     last_measuring: Option<Reading>,
     variant: Variant,
     /// One-line note (refused key, link error); cleared by the next key.
@@ -284,8 +285,15 @@ impl Session {
             let range = range.or_else(|| (!r.auto).then(|| r.range_index(self.variant)));
             Some(Resume { target: Target { func: s.func, low: s.input.is_low() }, range })
         });
-        let plan = self.enter();
+        // what the user set on this side stays (`enter` less): the hold with its reading, the
+        // statistics, the last measuring frame (a second reload before the first frame of the new
+        // start still finds the function and range)
+        self.shown = self.shown.filter(|_| self.hold);
+        self.link = Link::Starting;
+        (self.last, self.note, self.frames) = (None, None, 0);
+        (self.range_goal, self.plan, self.leaving) = (None, None, false);
         self.resume = resume;
+        let plan = crate::mode_plan();
         Some(plan)
     }
 
