@@ -137,7 +137,7 @@ fn every_read_item_has_a_reader() {
     for e in fs::read_dir(mcu).unwrap() {
         let crate_dir = e.unwrap().path();
         let name = crate_dir.file_name().unwrap().to_string_lossy().to_string();
-        // fpga-model is the host model of the FPGA: it writes the status and event bits, it reads none
+        // fpga-model is the host model of the FPGA: it writes the status and event bits
         if crate_dir.join("src").is_dir() && !matches!(name.as_str(), "host" | "fpga-model") {
             sources(&crate_dir.join("src"), &mut files);
         }

@@ -51,7 +51,8 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `linear` and `dbv`, a compute step as its number, the held split as `RecSplit(n)` with
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
 /// under their names of then, the copy with the flag `math`, never set in it, the timing result
-/// without its `no_period` field while that is None, the levels without their `amp` (the amplitude: top less base).
+/// without its `no_period` field while that is None, the levels without their `amp` (the
+/// amplitude: top less base).
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
