@@ -29,15 +29,34 @@ pub struct TimingResult {
 }
 
 impl TimingResult {
+    /// Time from the first to the last rising edge (1/256 steps) and the number of periods in it.
+    fn rise_span(&self) -> (u64, u64) {
+        ((self.last_rise - self.first_rise).max(0) as u64, u64::from(self.rising).saturating_sub(1))
+    }
+
+    /// Whole cycles are missing between the edges: below 2.3 steps per period (near two) some stay
+    /// inside the hysteresis band, so the count is too low and the widths are too long (a sine of
+    /// 2.08 steps read as 2.27). False with fewer than two rising edges: there is no period to
+    /// judge, and the width of a single pulse is right.
+    fn misses_cycles(&self) -> bool {
+        let (span, periods) = self.rise_span();
+        span * 10 < periods * 23 * SUB as u64
+    }
+
     /// Time from the first to the last rising edge (1/256 steps, > 0) and the number of periods in it (>= 1).
-    /// None below 2.3 steps per period: near two steps the cycles that stay inside the hysteresis band are missed and
-    /// the count is wrong (a sine of 2.08 steps read as 2.27).
+    /// None with fewer than two rising edges or with missed cycles.
     pub fn periods(&self) -> Option<(u64, u64)> {
-        let (span, periods) = (
-            (self.last_rise - self.first_rise).max(0) as u64,
-            u64::from(self.rising).saturating_sub(1),
-        );
-        (periods > 0 && span * 10 >= periods * 23 * SUB as u64).then_some((span, periods))
+        Some(self.rise_span()).filter(|&(_, periods)| periods > 0 && !self.misses_cycles())
+    }
+
+    /// The widths of the high parts; None with missed cycles.
+    pub fn high_widths(&self) -> Option<Sums> {
+        (!self.misses_cycles()).then_some(self.high)
+    }
+
+    /// The widths of the low parts; None with missed cycles.
+    pub fn low_widths(&self) -> Option<Sums> {
+        (!self.misses_cycles()).then_some(self.low)
     }
 
     /// Period in whole 1/256 steps (>= 2 rising edges).
@@ -46,11 +65,11 @@ impl TimingResult {
             .then(|| (self.last_rise - self.first_rise) / (i64::from(self.rising) - 1))
     }
 
-    /// Duty in 1/1000 (0 ..= 1000) from the mean high and low widths; None for a width that is no
-    /// time in a record (negative, or past u32).
+    /// Duty in 1/1000 (0 ..= 1000) from the mean high and low widths; None with missed cycles and
+    /// for a width that is no time in a record (negative, or past u32).
     pub fn duty_permille(&self) -> Option<u32> {
-        let width = |s: Sums| s.mean().and_then(|m| u32::try_from(m).ok()).map(u64::from);
-        let (h, l) = (width(self.high)?, width(self.low)?);
+        let mean = |widths: Sums| u32::try_from(widths.mean()?).ok().map(u64::from);
+        let (h, l) = (mean(self.high_widths()?)?, mean(self.low_widths()?)?);
         (h + l > 0).then(|| ((h * 1000 + (h + l) / 2) / (h + l)) as u32)
     }
 }
