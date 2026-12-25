@@ -65,7 +65,8 @@ pub(crate) struct BusWriteResult {
     pub(crate) bad_frames: u32,
     pub(crate) mismatched: u32,
     pub(crate) timeouts: u32,
-    /// CPU cycles of the uploads (all frames): the knob's effect on the bus.
+    /// CPU cycles of the band uploads alone (all frames, not `frame.begin` / the draw): the
+    /// knob's effect on the bus.
     pub(crate) upload_cycles: u32,
     pub(crate) shift_prev: u32,
     pub(crate) shift_next: u32,
@@ -189,9 +190,12 @@ pub(crate) fn bus_write_test(
             r.regs = dset.regs;
             let (fpga, dma) = dset.bus();
             let t0 = clock.now_cycles();
+            let mut drawn = 0u32; // cycles of `frame.begin` + draw: not write timing (FWA-53)
             for b in 0..ui::BANDS {
+                let t1 = clock.now_cycles();
                 frame.begin(b);
                 draw(frame);
+                drawn = drawn.wrapping_add(clock.now_cycles().wrapping_sub(t1));
                 match t.mode {
                     console::XwMode::Plain => {
                         r.words += display::upload_band(&mut *fpga, frame) as u32;
@@ -225,7 +229,8 @@ pub(crate) fn bus_write_test(
                     r.words += 2;
                 }
             }
-            r.upload_cycles = r.upload_cycles.wrapping_add(clock.now_cycles().wrapping_sub(t0));
+            let spent = clock.now_cycles().wrapping_sub(t0);
+            r.upload_cycles = r.upload_cycles.wrapping_add(spent.wrapping_sub(drawn));
         }
         let c = shot_compare::capture_compare(&mut *fpga, frame, &mut draw, &mut time, 0, None);
         time.kick()();
