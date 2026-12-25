@@ -2582,23 +2582,30 @@ fn trigger_serial_page_value_and_refusals() {
 }
 
 /// The Digit rows of the serial trigger show the ID the trigger matches, for each value the menu
-/// lets the user set.
+/// lets the user set: the lowest value whose rows are the rows of the trigger's ID (UART with 7
+/// data bits matches the low 7 bits of the byte, LIN the 6-bit ID, CAN the 11-bit ID).
 #[test]
 fn the_shown_serial_trigger_digits_are_the_id_the_trigger_matches() {
     use Setting::{TriggerDigit0, TriggerDigit1, TriggerDigit2, TriggerType};
-    use scope_core::decode::menu::{Protocol, with_protocol};
+    use scope_core::decode::menu::{DecodeOptions, Protocol, with_protocol};
+    use scope_core::decode::uart::Bits;
     use scope_core::serial_rows::serial_rows;
     let mut wrong = std::vec::Vec::new();
-    for (p, digits) in [
-        (Protocol::Can, 3),
-        (Protocol::I2c, 2),
-        (Protocol::Lin, 2),
-        (Protocol::Uart, 2),
-        (Protocol::Spi, 2),
+    for (p, bits, digits) in [
+        (Protocol::Can, Bits::Eight, 3),
+        (Protocol::I2c, Bits::Eight, 2),
+        (Protocol::Lin, Bits::Eight, 2),
+        (Protocol::Uart, Bits::Eight, 2),
+        (Protocol::Uart, Bits::Seven, 2),
+        (Protocol::Spi, Bits::Eight, 2),
     ] {
         let mut m = Menu::new();
         m.set(TriggerType, 6);
-        m.user.set_decode(with_protocol(m.user.decode(), p));
+        let d = with_protocol(m.user.decode(), p);
+        m.user.set_decode(DecodeOptions { bits, ..d });
+        let decode = m.user.decode();
+        let rows = |id: u32| serial_rows(decode, id as u16);
+        let all: std::vec::Vec<_> = (0..1u32 << (4 * digits)).map(rows).collect();
         let differ: std::vec::Vec<(u32, u32)> = (0..1u32 << (4 * digits))
             .filter_map(|n| {
                 for (k, s) in [TriggerDigit0, TriggerDigit1, TriggerDigit2]
@@ -2615,18 +2622,14 @@ fn the_shown_serial_trigger_digits_are_the_id_the_trigger_matches() {
                 let c = m.user.choices();
                 assert_eq!(c.trig_qual.kind, scope_core::acq::TrigKind::Serial, "{p:?}");
                 let id = c.trig_qual.serial_value().id;
-                // LIN has 6 ID bits: the ID whose frame the trigger programs
-                let rows = |id: u32| serial_rows(m.user.decode(), id as u16);
-                let matched = match p {
-                    Protocol::Lin => (0..64).find(|&n| rows(n) == rows(id)).unwrap(),
-                    _ => id,
-                };
+                // the ID whose rows the trigger programs (LIN: 6 ID bits, UART 7 bits: 7)
+                let matched = (0..all.len()).find(|&n| all[n] == rows(id)).unwrap() as u32;
                 (shown != matched).then_some((shown, matched))
             })
             .collect();
         if let Some(&(shown, matched)) = differ.first() {
             wrong.push(std::format!(
-                "{p:?}: {shown:X} shown, {matched:X} matched, {} IDs",
+                "{p:?} {bits:?}: {shown:X} shown, {matched:X} matched, {} IDs",
                 differ.len()
             ));
         }

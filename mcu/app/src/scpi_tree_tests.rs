@@ -1664,6 +1664,36 @@ fn serial_trigger_data_range_per_protocol() {
     }
 }
 
+/// UART with 7 data bits: the trigger matches the low 7 bits of the byte, so
+/// `:TRIGger:SERial:DATA` tops out at 127 (the Bits item has no SCPI word: the menu / a loaded
+/// setup sets it); with 8 bits 255 is taken. A Bits change clears the digits above the top, as
+/// a change of the protocol does.
+#[test]
+fn serial_trigger_data_top_follows_the_uart_bits() {
+    use scope_core::decode::menu::DecodeItem;
+    let mut b = Bench::new();
+    b.run(":TRIG:TYPE SER");
+    b.run(":DEC:TYPE UART");
+    b.fold();
+    b.run(":TRIG:SER:DATA 255");
+    b.no_error();
+    assert_eq!(b.run(":TRIG:SER:DATA?"), "255", "8 bits: the byte");
+    let d = b.app.settings.decode();
+    b.app.settings.set_decode(DecodeItem::Bits.put(d, 1));
+    b.fold();
+    assert_eq!(b.run(":TRIG:SER:DATA?"), "127", "7 bits: the digits above the top are cleared");
+    b.run(":TRIG:SER:DATA 128");
+    assert_eq!(b.err(), "-222,\"Data out of range\"", "7 bits: 128 refused");
+    b.run(":TRIG:SER:DATA 127");
+    b.no_error();
+    let d = b.app.settings.decode();
+    b.app.settings.set_decode(DecodeItem::Bits.put(d, 0));
+    b.fold();
+    b.run(":TRIG:SER:DATA 128");
+    b.no_error();
+    assert_eq!(b.run(":TRIG:SER:DATA?"), "128", "8 bits: taken");
+}
+
 /// The decode protocol of the same message counts for the serial trigger: its range, its lanes and the Setup.
 #[test]
 fn serial_trigger_follows_the_staged_protocol() {
