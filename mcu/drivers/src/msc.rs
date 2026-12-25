@@ -603,11 +603,8 @@ impl<'b> Disk<'b> {
             let count = match cmd.read_data(&mut self.block[offset..]) {
                 Ok(count) => count,
                 // safety net: the transport left the data phase with bytes undrained -> visible
-                // error.
-                Err(TransportError::Error(BulkOnlyError::InvalidState)) => {
-                    return self.fail(cmd, SENSE_WRITE_ERROR);
-                }
-                Err(error) => return Err(error),
+                // error. Every error ends the command with a status: without one the host waits.
+                Err(_) => return self.fail(cmd, SENSE_WRITE_ERROR),
             };
             // the host announced less data than its blocks need: the cut block is not written
             if count == 0 && cmd.host_data_complete() {
