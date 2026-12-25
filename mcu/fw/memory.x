@@ -131,8 +131,8 @@ SECTIONS
        cold fn: files_body, apply_ref_menu, console_cmd). Named here since the `.text.slow.ref_*` attributes went (STORE-74 / 75); the
        attributes matched no statement, so these ten stayed in the hot .text. load_shown / not_loaded are show_slot's own callees */
     *(.text.*5files4refs*5RefIo4open* .text.*5files4refs*5RefIo9sync_menu* .text.*5files4refs*5RefIo11menu_closed* .text.*5files4refs*5RefIo12image_loaded*
-      .text.*5files4refs*5RefIo9key_event* .text.*5files4refs*5RefIo9show_slot* .text.*5files4refs*5RefIo11load_shown* .text.*5files4refs*5RefIo10not_loaded*
-      .text.*5files4refs*5RefIo12request_save* .text.*5files4refs*5RefIo9poll_save* .text.*5files4refs*5RefIo19ref_words_into_arena* .text.*5files4refs*5RefIo5query*);
+      .text.*5files4refs*5RefIo9key_event* .text.*5files4refs*5RefIo9show_slot* .text.*5files4refs*5RefIo10load_shown* .text.*5files4refs*5RefIo10not_loaded*
+      .text.*5files4refs*5RefIo12request_save* .text.*5files4refs*5RefIo9poll_save* .text.*5files4refs*5RefIo20ref_words_into_arena* .text.*5files4refs*5RefIo5query*);
     /* fw console-only fns (RELOAD; S1E / S1W) and the settings saver's per-pass note (C20, ex `.text.slow.*`
        attributes). Saver::note (200 B: one compare of the saved form) runs once per pass from the hot pass_files stub;
        kept cold: a few us of slow-flash fetch in a 4.5 ms pass target (HYPOTHESIS, not measured) vs 200 B fast flash */
