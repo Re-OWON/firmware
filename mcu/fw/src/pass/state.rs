@@ -558,8 +558,8 @@ pub(crate) struct AppPorts<'p, 'q, B: fpgamap::Bus> {
     pub(crate) ac: &'p mut acquire::Acquire,
     pub(crate) shadow: &'p mut shadow::Shadow,
     pub(crate) bus: &'p mut B,
-    /// The page a start shows before a scan; None = the scan runs without it (a start of a running
-    /// acquisition, the console).
+    /// The page a start shows before a scan; None = the scan runs without it (the console, a key
+    /// that cancels a Self-cal).
     pub(crate) scan_page: Option<&'p mut ScanPage<'q>>,
 }
 
@@ -667,8 +667,7 @@ impl AcqState {
         (&mut self.app, AppPorts { ac, shadow, bus, scan_page: None })
     }
 
-    /// `app_view` for a command that can start the first acquisition of a loaded image (after a
-    /// refused start too): its start shows `page` before a scan.
+    /// `app_view` for work that can start the acquisition: its start shows `page` before a scan.
     pub(crate) fn app_view_paged<'p, 'q, B: fpgamap::Bus>(
         &'p mut self,
         bus: &'p mut B,

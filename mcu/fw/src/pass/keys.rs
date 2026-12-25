@@ -40,6 +40,7 @@ fn menu_key(
     let Io { fpga, dma, time, battery, .. } = hw.io();
     let mut kick_hw = time.kick();
     let kick: &mut dyn FnMut() = &mut kick_hw;
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, time.clock);
     // app::key_route `App::key` (host-tested): the note line, the Shot / About / Mode / DMM / GEN routes, the menu step
     let step = {
         let mut k = KeyUi {
@@ -50,9 +51,12 @@ fn menu_key(
             redraw: &mut ui.redraw,
             about_open: ui.about.open,
         };
-        let (app, mut ports) = acq.app_view(&mut *fpga);
+        let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
         app.key(&mut ports, &mut k, press.key, ms)
     };
+    if page.shown {
+        ui.redraw.request();
+    }
     let (result, overlay_key) = match step {
         KeyStep::Done(event) => return (event, KeyNote::None, NOT_DID),
         KeyStep::AboutClose => {
@@ -87,7 +91,6 @@ fn menu_key(
         return (event, note, NOT_DID);
     }
     // the rest of a scope-mode key: app::command::App::key_after_menu (host-tested)
-    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, time.clock);
     let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
     let after = app.key_after_menu(
         &mut ports,
@@ -160,13 +163,9 @@ pub(crate) fn fft_view_apply(
 
 /// Main loop, while the Trigger Center wait is pending: `App::centre_tick`.
 #[inline(never)]
-pub(crate) fn trigger_centre_pending(
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    fpga: &mut impl fpgamap::Bus,
-    ms: u32,
-) {
-    let (app, mut ports) = acq.app_view(&mut *fpga);
+pub(crate) fn trigger_centre_pending(acq: &mut AcqState, ui: &mut UiState, hw: &mut Hw, ms: u32) {
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
     if app.centre_tick(&mut ports, &mut ui.note, ms) {
         ui.redraw.request();
     }
@@ -307,7 +306,8 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
         // a running autoset ends; inputs idle: the own generator output (test wire loop) off too; the run replaces
         // the last end (no stale end text while running).
         let started = {
-            let (app, mut ports) = acq.app_view(&mut hw.fpga);
+            let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+            let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
             app.selfcal_begin(&mut ports, ms)
         };
         if started {
@@ -319,7 +319,7 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
                 ui::selfcal_note::SelfCalNote::NoAcquisition,
                 &files.saver.saved.selfcal,
                 acq,
-                &mut hw.fpga,
+                hw,
             );
         }
         ui.redraw.request();

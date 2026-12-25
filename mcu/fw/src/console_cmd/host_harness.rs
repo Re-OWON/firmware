@@ -1042,6 +1042,111 @@ mod tests {
         }
     }
 
+    /// `start` on a running acquisition whose capture phase is still to be chosen (no stored one):
+    /// the page is on the glass before the scan, the live screen after it.
+    fn assert_page_before_scan(h: &mut Harness, way: &str, start: &dyn Fn(&mut Harness)) {
+        use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
+        use fpgamap::regs::CMD_CAP_PHASE;
+        const WORDS: usize = BAND_WORDS * BANDS;
+        h.s.acq.acquire.set_stored_phase(None);
+        h.s.acq.acquire.engine.forget_phase();
+        // no shadow run holds the read-out: the start may scan
+        let (hw, work, ..) = h.s.split();
+        let acq = work.acq;
+        crate::pass::shadow::scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
+        hw.fpga.ungated().0.clear_log();
+        start(h);
+        assert!(h.s.acq.app.acq_setup().is_some(), "{way}: it runs");
+        h.passes(20);
+        let writes = h.s.hw.fpga.ungated().0.writes();
+        let phase = |w: &(u8, u16)| w.0 == CMD_CAP_PHASE.addr();
+        let chosen = writes.iter().position(phase).expect("the scan chooses a phase");
+        let words = |w: &[(u8, u16)]| w.iter().filter(|a| a.0 == OVERLAY_DATA_ADDR).count();
+        let (before, after) = writes.split_at(chosen);
+        assert!(words(before) >= WORDS, "{way}: the page before the scan");
+        assert!(words(after) >= WORDS, "{way}: the live screen after it");
+    }
+
+    /// The run of the AUTO key, its first pass started.
+    fn with_autoset() -> Harness {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.line("SCPI :TRIGger:SWEep NORMal"); // the passes of the autoset run with another sweep
+        h.line("KEY AUTO");
+        assert!(h.s.acq.app.autoset().is_some(), "an autoset runs");
+        h.passes(20);
+        h
+    }
+
+    #[test]
+    fn fwhost_the_mode_key_that_ends_an_autoset_shows_the_page_before_a_scan() {
+        let mut h = with_autoset();
+        assert_page_before_scan(&mut h, "Mode key", &|h| {
+            let ms = h.ms;
+            let (hw, mut work, ..) = h.s.split();
+            let press = app::keyrep::Press { key: ui::menu::Key::Mode, repeat: 0 };
+            crate::pass::keys::key_press(hw, &mut work, press, true, None, ms);
+        });
+        assert!(h.s.acq.app.autoset().is_none(), "the key ended it");
+    }
+
+    #[test]
+    fn fwhost_an_autoset_pass_shows_the_page_before_a_scan() {
+        let mut h = with_autoset();
+        assert_page_before_scan(&mut h, "autoset pass", &|h| {
+            for _ in 0..app::autoset::AUTOSET_UPDATES {
+                h.s.acq.app.autoset_measured();
+            }
+            let ms = h.ms + 60_000;
+            let (hw, mut work, ..) = h.s.split();
+            crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
+        });
+    }
+
+    #[test]
+    fn fwhost_the_trigger_centre_wait_shows_the_page_before_a_scan() {
+        let mut h = Harness::boot(drive_with(&[]));
+        assert_page_before_scan(&mut h, "Trigger Center", &|h| {
+            let ms = h.ms;
+            let (hw, mut work, ..) = h.s.split();
+            work.acq.app.clear_meas();
+            for key in [ui::menu::Key::Trigger, ui::menu::Key::UpDown] {
+                let press = app::keyrep::Press { key, repeat: 0 };
+                crate::pass::keys::key_press(hw, &mut work, press, true, None, ms);
+            }
+            assert!(work.acq.app.centre().pending(), "it waits for the next record");
+            let levels = fpgamap::meas_stream::LevelResult {
+                n: 1000,
+                min: -20,
+                max: 80,
+                top: 80,
+                base: -20,
+                sum: 0,
+                sq: 0,
+                tone: None,
+            };
+            let stats = Default::default();
+            let record = fpgamap::measure::Update { levels, timing: None, run_mean: None, stats };
+            work.acq.app.set_meas(0, Some(record));
+            assert!(work.acq.acquire.engine.phase().state().is_none(), "no start so far");
+            crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
+        });
+    }
+
+    #[test]
+    fn fwhost_the_end_of_a_selfcal_shows_the_page_before_a_scan() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        assert_page_before_scan(&mut h, "Self-cal end", &|h| {
+            // no measure update came: the run fails at its give-up time
+            let ms = h.ms + 600_000;
+            let (hw, mut work, ..) = h.s.split();
+            crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
+            assert!(!h.s.acq.app.selfcal().active(), "the run ended");
+        });
+    }
+
     /// The generator output is off after every image load; the note says so when it was on.
     #[cfg(feature = "debug-cmds")]
     #[test]

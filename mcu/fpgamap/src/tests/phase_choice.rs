@@ -321,6 +321,24 @@ fn choice_pauses_once_before_a_scan_it_needs() {
     );
 }
 
+/// A forced scan (Self-cal, PHASE SCAN) pauses too and stays forced: the stored phase is not
+/// checked in its place, before or after the pause.
+#[test]
+fn choice_pauses_before_a_forced_scan_and_keeps_it_forced() {
+    let cal = cal();
+    let host = Host::default();
+    let mut c = Choice::new();
+    let run = |c: &mut Choice| {
+        let mut env = ScanEnv { cal: &cal, setup: &Setup::default(), host: &host };
+        c.establish(&mut eye(0, 0), &mut test_claim(Scan), &mut env, Stored::Match(12))
+    };
+    c.rescan();
+    c.pause_before_scan();
+    assert_eq!((run(&mut c), c.state(), c.check_result()), (None, None, None));
+    assert_eq!((run(&mut c), c.check_result()), (Some(15), None));
+    assert_eq!(c.take_scanned(), Some(15), "scanned, not the stored 12");
+}
+
 /// The unit eye behind the identity rows of the product image, for a whole start.
 struct Scope(Eye);
 impl crate::Bus for Scope {

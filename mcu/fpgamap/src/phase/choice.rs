@@ -138,6 +138,8 @@ enum NextChoice {
     PauseBeforeScan,
     /// Even with a stored phase: Self-cal, PHASE SCAN, after the pause.
     Scan,
+    /// As Scan, but it hands back once before it.
+    PauseBeforeForcedScan,
 }
 
 /// What `Choice::traced` runs on the scan setup.
@@ -215,10 +217,15 @@ impl Choice {
         self.next = NextChoice::Scan;
     }
 
-    /// The next establish hands back (None, nothing chosen) before a scan that is not forced; the
-    /// one after it scans. The caller tells the user in between.
+    /// The next establish hands back (None, nothing chosen) before a scan; the one after it scans.
+    /// The caller tells the user in between. A forced scan (`rescan`) stays forced.
     pub fn pause_before_scan(&mut self) {
-        self.next = NextChoice::PauseBeforeScan;
+        self.next = match self.next {
+            NextChoice::ScanIfNeeded | NextChoice::PauseBeforeScan => NextChoice::PauseBeforeScan,
+            NextChoice::Scan | NextChoice::PauseBeforeForcedScan => {
+                NextChoice::PauseBeforeForcedScan
+            }
+        };
     }
 
     /// A start refused before the choice spends a forced scan and the pause: neither is left for a
@@ -276,7 +283,8 @@ impl Choice {
         };
         self.key_use = key_use;
         // a forced scan (Self-cal Done, PHASE SCAN) that finds no clean run keeps the stored phase too
-        if let Some(p) = keep.filter(|_| rule != NextChoice::Scan) {
+        let forced = matches!(rule, NextChoice::Scan | NextChoice::PauseBeforeForcedScan);
+        if let Some(p) = keep.filter(|_| !forced) {
             let check = self.check(bus, claim, env, p);
             self.checked = Some(check);
             if check != Check::Glitch {
@@ -284,7 +292,7 @@ impl Choice {
                 return Some(p);
             }
         }
-        if rule == NextChoice::PauseBeforeScan {
+        if matches!(rule, NextChoice::PauseBeforeScan | NextChoice::PauseBeforeForcedScan) {
             self.next = NextChoice::Scan; // the check is done: the next establish scans at once
             return None;
         }
