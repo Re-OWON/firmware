@@ -104,6 +104,9 @@ fn garbage_messages() {
             t.d.ready = rng.chance(2);
             run = t.s.resume(&mut t.d, &msg, &mut out);
         }
+        if run == Ok(Run::Complete) {
+            assert!(t.s.owner().is_none(), "a complete message leaves no owner");
+        }
         if rng.chance(8) {
             t.s.device_clear();
         }

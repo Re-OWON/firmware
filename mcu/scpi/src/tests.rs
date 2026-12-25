@@ -825,6 +825,8 @@ fn suspend_resume_keeps_order_and_base() {
     assert!(t.s.owner().is_some());
     assert_eq!((t.d.waits, t.d.scale), (1, 0.0));
     let before = out.0.clone();
+    // the answer of `:CH1:SCAL?` is written before the suspension
+    assert_eq!(before, b"0");
     // not ready yet: suspends again, nothing written
     assert_eq!(t.s.resume(&mut t.d, msg, &mut out), Ok(Run::Suspended));
     assert_eq!((t.d.waits, out.0.len()), (2, before.len()));
@@ -838,7 +840,7 @@ fn suspend_resume_keeps_order_and_base() {
     want.extend_from_slice(b"3\n");
     assert_eq!(out.0, want);
     assert_eq!(t.errors(), Vec::<i16>::new());
-    // the same unit again in a new message suspends again (no stale ready)
+    // the same unit again in a new message suspends again (`ready` of the test device was taken by get_slow)
     let mut out = Sink::new();
     assert_eq!(
         t.s.execute(Transport::Usbtmc, &mut t.d, b"DATA:SLOW?", &mut out),
@@ -997,6 +999,7 @@ fn space_before_exponent() {
     }
     t.run(":DATA:COUN 1 E3");
     assert_eq!(t.d.count, 1000);
+    t.d.display = true;
     t.run(":CH1:DISP 0 E3");
     assert!(!t.d.display);
     assert!(t.errors().is_empty());

@@ -986,7 +986,9 @@ mod tests {
         // Case 11: Ho > Do
         for ps in PACKET_SIZES {
             let (csw, _) = run(ps, 32, Host::DataOut, |b| {
-                let n = b.read_data(&mut [0u8; 16]).unwrap();
+                let mut got = [0u8; 16];
+                let n = b.read_data(&mut got).unwrap();
+                assert_eq!(got[..n], out_data(32)[..n], "ps={ps}");
                 b.set_status(CommandStatus::Passed, n as u32);
             });
             assert_eq!(csw.status, 0, "ps={ps}");
@@ -999,7 +1001,9 @@ mod tests {
         // Case 12: Ho = Do
         for ps in PACKET_SIZES {
             let (csw, _) = run(ps, 32, Host::DataOut, |b| {
-                let n = b.read_data(&mut [0u8; 32]).unwrap();
+                let mut got = [0u8; 32];
+                let n = b.read_data(&mut got).unwrap();
+                assert_eq!(got[..n], out_data(32)[..n], "ps={ps}");
                 b.set_status(CommandStatus::Passed, n as u32);
             });
             assert_eq!(csw.status, 0, "ps={ps}");
@@ -1267,6 +1271,11 @@ mod tests {
     }
 
     /// Builds a CBW. `data_len` of 0 yields a no-data command.
+    /// The Data-Out bytes the test host sends: every byte differs from its neighbours, so a wrong copy shows.
+    fn out_data(len: usize) -> Vec<u8> {
+        (0..len).map(|i| (i as u8) ^ 0xA5).collect()
+    }
+
     fn cbw(data_len: u32, host: Host) -> Vec<u8> {
         let mut c = vec![0u8; CBW_LEN];
         c[..4].copy_from_slice(&0x43425355u32.to_le_bytes());
@@ -1302,7 +1311,7 @@ mod tests {
 
         enqueue(&shared, &cbw(data_len, host), packet_size);
         if matches!(host, Host::DataOut) {
-            enqueue(&shared, &vec![0xAA; data_len as usize], packet_size);
+            enqueue(&shared, &out_data(data_len as usize), packet_size);
         }
 
         // Read the CBW (and, for Data-Out, all the OUT data) into the transport. A CBW
