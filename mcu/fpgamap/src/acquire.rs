@@ -253,10 +253,10 @@ impl Acquire {
         self.trig_mean[setup.trig_channel().index()] as i16
     }
 
-    /// Place a relative trigger band of the started `setup` for the mean last read
+    /// Place the relative trigger thresholds of the started `setup` for the mean last read
     /// (`read_trig_means`): the thresholds are written again only when they move by more than
-    /// `MEAN_DEAD_BAND`, and not into a stopped or held acquisition. A band clear of the ends of
-    /// the codes does not depend on the mean, so nothing is written for it.
+    /// `MEAN_DEAD_BAND`, and not into a stopped or held acquisition. Clear of the ends
+    /// of the codes they do not depend on the mean, so nothing is written.
     pub fn follow_trig_mean<B: Bus>(&mut self, bus: &mut B, setup: &Setup) {
         let Some(fe) = &self.last_fe else { return };
         let (trig, top, mean) = (setup.trig(), fe.top_code(), self.source_mean(setup));
