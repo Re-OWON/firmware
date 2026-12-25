@@ -801,6 +801,7 @@ impl SelfCal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::channel::ChannelId;
     use crate::fe::front_end;
 
     use crate::test_record::{TABLE, device_table};
@@ -1550,11 +1551,13 @@ mod tests {
         // the other ranges carry no correction in either state
         assert_eq!(corrected(&master, &c, [true; 2]).dac_lo[0][5], master.dac_lo[0][5]);
         // the BW cell reads and writes like an end (console SCAL? / SCAL SET <ch> <range> BW)
-        assert_eq!(end_codes(&c, 1, Cell::Bw)[4], -7);
-        let set = with_cell(&master, &c, CellAt { ch: 0, range: 5, cell: Cell::Bw }, -2).unwrap();
+        assert_eq!(end_codes(&c, ChannelId::Ch2, Cell::Bw)[4], -7);
+        let set =
+            with_cell(&master, &c, CellAt { ch: ChannelId::Ch1, range: 5, cell: Cell::Bw }, -2)
+                .unwrap();
         assert_eq!((set.bw_on[0][1], set.ends, set.bw_on[1]), (-2, c.ends, c.bw_on[1]));
         assert_eq!(
-            with_cell(&master, &c, CellAt { ch: 0, range: 5, cell: Cell::Half }, 0),
+            with_cell(&master, &c, CellAt { ch: ChannelId::Ch1, range: 5, cell: Cell::Half }, 0),
             Err(CellRefusal::NoSuchCell)
         );
     }
@@ -2204,13 +2207,13 @@ mod tests {
         stored[0][5][1] = -2;
         stored[1][5][1] = 1;
         let stored_before = stored;
-        let cell = CellAt { ch: 0, range: 9, cell: Cell::Hi };
+        let cell = CellAt { ch: ChannelId::Ch1, range: 9, cell: Cell::Hi };
         let span = master.dac_span(0, 9);
         let limit = corr_limit_codes(span);
         assert!(limit >= 4, "D7 sweeps -4..+4 at CH1 r9 HI (limit {limit})");
         for code in -4..=4i16 {
             let c = with_cell(&master, &stored, cell, code).unwrap();
-            assert_eq!(end_codes(&c, 0, Cell::Hi)[9], code);
+            assert_eq!(end_codes(&c, ChannelId::Ch1, Cell::Hi)[9], code);
             let mut expect = stored;
             expect[0][5][1] = code;
             assert_eq!(c, expect, "only the one cell changes");
@@ -2235,7 +2238,6 @@ mod tests {
             CellAt { range: RANGE_MIN - 1, ..cell },
             CellAt { range: RANGE_MAX + 1, ..cell },
             CellAt { range: 15, ..cell },
-            CellAt { ch: 2, ..cell },
             CellAt { cell: Cell::Half, ..cell },
         ] {
             assert_eq!(
@@ -2247,11 +2249,11 @@ mod tests {
         let mut flat = master.clone();
         flat.dac_hi[1][9] = flat.dac_lo[1][9];
         assert_eq!(
-            with_cell(&flat, &stored, CellAt { ch: 1, ..cell }, 0),
+            with_cell(&flat, &stored, CellAt { ch: ChannelId::Ch2, ..cell }, 0),
             Err(CellRefusal::NoSpan)
         );
-        assert_eq!(end_codes(&stored, 1, Cell::Hi)[9], 1);
-        assert_eq!(end_codes(&stored, 0, Cell::Lo), [0; 16]);
+        assert_eq!(end_codes(&stored, ChannelId::Ch2, Cell::Hi)[9], 1);
+        assert_eq!(end_codes(&stored, ChannelId::Ch1, Cell::Lo), [0; 16]);
     }
 
     /// A front end whose level at the centre is `BOW_MC` below the line of its ends (both limit states, falling linearly
@@ -2346,10 +2348,15 @@ mod tests {
         let mut master = Cal::parse(TABLE).unwrap();
         for (lo, hi) in [(1000, 3000), (3000, 1000)] {
             (master.dac_lo[0][10], master.dac_hi[0][10]) = (lo, hi);
-            let c = with_cell(&master, &ZERO, CellAt { ch: 0, range: 10, cell: Cell::Mid }, -8)
-                .unwrap();
+            let c = with_cell(
+                &master,
+                &ZERO,
+                CellAt { ch: ChannelId::Ch1, range: 10, cell: Cell::Mid },
+                -8,
+            )
+            .unwrap();
             assert_eq!(
-                (end_codes(&c, 0, Cell::Mid)[10], c.mid[1], c.ends),
+                (end_codes(&c, ChannelId::Ch1, Cell::Mid)[10], c.mid[1], c.ends),
                 (-8, ZERO.mid[1], ZERO.ends)
             );
             let word = |k: &Correction, pos: i32, bw: bool| {
@@ -2363,11 +2370,11 @@ mod tests {
             }
             assert!([-5, -4, -3].contains(&(word(&c, 38, false) - word(&ZERO, 38, false))));
         }
-        let cell = CellAt { ch: 0, range: 8, cell: Cell::Mid };
+        let cell = CellAt { ch: ChannelId::Ch1, range: 8, cell: Cell::Mid };
         (master.dac_lo[0][8], master.dac_hi[0][8]) = (10_000, 14_500);
         assert!(with_cell(&master, &ZERO, cell, -127).is_ok());
         assert_eq!(with_cell(&master, &ZERO, cell, 128), Err(CellRefusal::Code { limit: 127 }));
-        assert_eq!(end_codes(&ZERO, 1, Cell::Mid), [0; 16]);
+        assert_eq!(end_codes(&ZERO, ChannelId::Ch2, Cell::Mid), [0; 16]);
         let mut sc = SelfCal { range: 8, point: Point::Mid, ..SelfCal::new() };
         assert_eq!(sc.step(&master, [flat(-400), flat(100)]), Progress::Again);
         assert_eq!(

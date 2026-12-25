@@ -1,6 +1,7 @@
 //! The correction table of a Self-cal: `Correction`, its cell numbers, the corrected master `Cal`,
 //! the limits of a cell and the console override of one cell.
 
+use crate::channel::ChannelId;
 use crate::fe::{
     Cal, HalfMatch, POS_SPAN, RANGE_INDICES, RANGE_MAX, RANGE_MIN, RANGES, range_slot,
 };
@@ -171,7 +172,7 @@ pub(super) fn cell_limit(cell: Cell, span: i32) -> i64 {
 /// Where a cell of a Correction is: channel 0..=1, range, and which cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellAt {
-    pub ch: u8,
+    pub ch: ChannelId,
     pub range: u8,
     pub cell: Cell,
 }
@@ -179,7 +180,7 @@ pub struct CellAt {
 /// Why `with_cell` refuses a code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellRefusal {
-    /// Channel above 1, the halves cell (measured only), or a range outside
+    /// The halves cell (measured only), or a range outside
     /// RANGE_MIN..=RANGE_MAX (Self-cal corrects only those).
     NoSuchCell,
     /// The master DAC span of that range is 0: no correction is legal there.
@@ -199,10 +200,10 @@ pub fn with_cell(
     cell: CellAt,
     code: i16,
 ) -> Result<Correction, CellRefusal> {
-    if cell.ch > 1 || cell.cell == Cell::Half || !(RANGE_MIN..=RANGE_MAX).contains(&cell.range) {
+    if cell.cell == Cell::Half || !(RANGE_MIN..=RANGE_MAX).contains(&cell.range) {
         return Err(CellRefusal::NoSuchCell);
     }
-    let (ch, r) = (cell.ch as usize, cell.range as usize);
+    let (ch, r) = (cell.ch.index(), cell.range as usize);
     let span = master.dac_span(ch, r);
     if span == 0 {
         return Err(CellRefusal::NoSpan);
@@ -218,9 +219,7 @@ pub fn with_cell(
 
 /// One cell of one channel over the 16 ranges, as console `SCAL? <1|2> <LO|HI|BW|AD|MI>` reports
 /// it;
-/// `Cell::Half` = AD: gain, trim of the ADC halves, then zeros. `ch` is 0 or 1, as `with_cell`
-/// takes it (this console report alone reads any other as its lowest bit).
-pub fn end_codes(c: &Correction, ch: u8, cell: Cell) -> [i16; RANGE_INDICES] {
-    let ch = ch as usize % 2;
-    core::array::from_fn(|r| c.cell(ch, r, cell))
+/// `Cell::Half` = AD: gain, trim of the ADC halves, then zeros.
+pub fn end_codes(c: &Correction, ch: ChannelId, cell: Cell) -> [i16; RANGE_INDICES] {
+    core::array::from_fn(|r| c.cell(ch.index(), r, cell))
 }

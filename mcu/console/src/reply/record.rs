@@ -2,6 +2,7 @@
 use super::line;
 use crate::ReplyText;
 use core::fmt::{Display, Write};
+use scope_core::channel::ChannelId;
 
 /// `ERR <cmd> <why>` (cmd `RTAKE` / `RDUMP`; why = the refusal text or the fw error).
 pub fn err<'a>(cmd: &'a str, why: &'a dyn Display) -> impl ReplyText + 'a {
@@ -50,8 +51,7 @@ pub fn rtake<'a>(
 
 /// The values of the `RDUMP? <lane> H` line.
 pub struct DumpHeader<'a> {
-    /// 0-based lane.
-    pub lane: u8,
+    pub lane: ChannelId,
     pub depth: u32,
     /// `pass` / `zip` / `interp` and its factor.
     pub mode: &'a str,
@@ -69,7 +69,7 @@ pub fn dump_header<'a>(h: &'a DumpHeader<'a>) -> impl ReplyText + 'a {
         let _ = write!(
             out,
             "RDUMP L{} depth {} mode {} {} start {} len {} R n {} crc {:08x} D n {} crc {:08x}",
-            u32::from(h.lane) + 1,
+            h.lane.index() + 1,
             h.depth,
             h.mode,
             u32::from(h.factor),
@@ -86,8 +86,7 @@ pub fn dump_header<'a>(h: &'a DumpHeader<'a>) -> impl ReplyText + 'a {
 /// The written part of the held record's take (`RDUMP? <lane> W`): samples [lo, hi) of 0..depth and the part kind
 /// (`whole`: every sample, `cut`: a deep record cut by a stop request, `roll`: a roll record).
 pub struct DumpWritten<'a> {
-    /// 0-based lane.
-    pub lane: u8,
+    pub lane: ChannelId,
     pub lo: u32,
     pub hi: u32,
     pub part: &'a str,
@@ -96,21 +95,15 @@ pub struct DumpWritten<'a> {
 /// `RDUMP L<lane> W lo <lo> hi <hi> part <part>`.
 pub fn dump_written<'a>(w: &'a DumpWritten<'a>) -> impl ReplyText + 'a {
     line(move |out| {
-        let _ = write!(
-            out,
-            "RDUMP L{} W lo {} hi {} part {}",
-            u32::from(w.lane) + 1,
-            w.lo,
-            w.hi,
-            w.part
-        );
+        let _ =
+            write!(out, "RDUMP L{} W lo {} hi {} part {}", w.lane.index() + 1, w.lo, w.hi, w.part);
     })
 }
 
-/// `RDUMP L<lane> R|D p <p> n <n> crc <crc of the n codes> <codes as 2 hex digits each>` (lane 0-based,
+/// `RDUMP L<lane> R|D p <p> n <n> crc <crc of the n codes> <codes as 2 hex digits each>` (
 /// `display` = D).
 pub fn dump_page(
-    lane: u8,
+    lane: ChannelId,
     display: bool,
     p: u16,
     n: usize,
@@ -121,7 +114,7 @@ pub fn dump_page(
         let _ = write!(
             out,
             "RDUMP L{} {} p {} n {} crc {:08x} ",
-            u32::from(lane) + 1,
+            lane.index() + 1,
             if display { "D" } else { "R" },
             u32::from(p),
             n,
@@ -166,7 +159,7 @@ mod tests {
     #[test]
     fn dump_texts_and_worst_case() {
         let h = DumpHeader {
-            lane: 1,
+            lane: ChannelId::Ch2,
             depth: 8192,
             mode: "interp",
             factor: 4,
@@ -183,7 +176,7 @@ mod tests {
         );
         let m = u32::MAX;
         text(dump_header(&DumpHeader {
-            lane: 1,
+            lane: ChannelId::Ch2,
             depth: m,
             mode: "interp",
             factor: u16::MAX,
@@ -194,15 +187,15 @@ mod tests {
             disp_n: m,
             disp_crc: m,
         }));
-        let w = DumpWritten { lane: 0, lo: 0, hi: 44982, part: "cut" };
+        let w = DumpWritten { lane: ChannelId::Ch1, lo: 0, hi: 44982, part: "cut" };
         assert_eq!(text(dump_written(&w)), "RDUMP L1 W lo 0 hi 44982 part cut\r\n");
         assert_eq!(
-            text(dump_page(0, false, 3, 4, 0xabc, &[1, -1, 127, -128])),
+            text(dump_page(ChannelId::Ch1, false, 3, 4, 0xabc, &[1, -1, 127, -128])),
             "RDUMP L1 R p 3 n 4 crc 00000abc 01ff7f80\r\n"
         );
         // a full page of 128 codes as 2 hex chars each (max page index)
         let codes = [-1i8; DUMP_PAGE];
-        let t = text(dump_page(1, true, DUMP_PAGES_MAX as u16, DUMP_PAGE, m, &codes));
+        let t = text(dump_page(ChannelId::Ch2, true, DUMP_PAGES_MAX as u16, DUMP_PAGE, m, &codes));
         assert!(t.starts_with("RDUMP L2 D p 511 n 128 crc ffffffff ffff") && t.ends_with("ff\r\n"));
     }
 }

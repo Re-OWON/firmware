@@ -108,28 +108,28 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"LOOP NS?", end), Action::Loop(LoopCmd::Ns)));
         assert!(matches!(
             line(&mut c, b"RDUMP? 1 H", end),
-            Action::Record(RecordCmd::Dump { lane: 0, what: Dump::Header })
+            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Header })
         ));
         assert!(matches!(
             line(&mut c, b"RDUMP? 2 W", end),
-            Action::Record(RecordCmd::Dump { lane: 1, what: Dump::Written })
+            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch2, what: Dump::Written })
         ));
         assert!(matches!(
             line(&mut c, b"RDUMP? 2 R 127", end),
-            Action::Record(RecordCmd::Dump { lane: 1, what: Dump::Record(127) })
+            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch2, what: Dump::Record(127) })
         ));
         assert!(matches!(
             line(&mut c, b"RDUMP? 1 D 0", end),
-            Action::Record(RecordCmd::Dump { lane: 0, what: Dump::Display(0) })
+            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Display(0) })
         ));
         // deep-depth pages of a 32K / 64K record (128 codes each); 512 = past the 64K record
         assert!(matches!(
             line(&mut c, b"RDUMP? 1 R 255", end),
-            Action::Record(RecordCmd::Dump { lane: 0, what: Dump::Record(255) })
+            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Record(255) })
         ));
         assert!(matches!(
             line(&mut c, b"RDUMP? 1 R 511", end),
-            Action::Record(RecordCmd::Dump { lane: 0, what: Dump::Record(511) })
+            Action::Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Record(511) })
         ));
         for bad in [
             &b"RDUMP? 3 H"[..],
@@ -220,23 +220,29 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"SCAL?", end), Action::Selfcal(SelfcalCmd::Query(None))));
         assert!(matches!(
             line(&mut c, b"SCAL? 1 LO", end),
-            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: 0, cell: Cell::Lo })))
+            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery {
+                ch: ChannelId::Ch1,
+                cell: Cell::Lo
+            })))
         ));
         assert!(matches!(
             line(&mut c, b"SCAL? 2 hi", end),
-            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: 1, cell: Cell::Hi })))
+            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery {
+                ch: ChannelId::Ch2,
+                cell: Cell::Hi
+            })))
         ));
         assert!(matches!(
             line(&mut c, b"SCAL HALF? 1 10", end),
-            Action::Selfcal(SelfcalCmd::HalfProbe { ch: 0, range: 10 })
+            Action::Selfcal(SelfcalCmd::HalfProbe { ch: ChannelId::Ch1, range: 10 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL GAIN 1", end),
-            Action::Selfcal(SelfcalCmd::HalfGain { ch: 0 })
+            Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::Ch1 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL GAIN 2", end),
-            Action::Selfcal(SelfcalCmd::HalfGain { ch: 1 })
+            Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::Ch2 })
         ));
         for bad in
             [&b"SCAL GAIN 0"[..], b"SCAL GAIN 3", b"SCAL GAIN", b"SCAL GAIN 1 1", b"SCAL GAIN? 1"]
@@ -245,11 +251,11 @@ fn every_command_maps_to_its_action() {
         }
         assert!(matches!(
             line(&mut c, b"SCAL TRIM 1", end),
-            Action::Selfcal(SelfcalCmd::HalfTrim { ch: 0 })
+            Action::Selfcal(SelfcalCmd::HalfTrim { ch: ChannelId::Ch1 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL TRIM 2", end),
-            Action::Selfcal(SelfcalCmd::HalfTrim { ch: 1 })
+            Action::Selfcal(SelfcalCmd::HalfTrim { ch: ChannelId::Ch2 })
         ));
         for bad in
             [&b"SCAL TRIM 0"[..], b"SCAL TRIM 3", b"SCAL TRIM", b"SCAL TRIM 1 1", b"SCAL TRIM? 1"]
@@ -258,15 +264,15 @@ fn every_command_maps_to_its_action() {
         }
         assert!(matches!(
             line(&mut c, b"SCAL HALF? 2 4", end),
-            Action::Selfcal(SelfcalCmd::HalfProbe { ch: 1, range: 4 })
+            Action::Selfcal(SelfcalCmd::HalfProbe { ch: ChannelId::Ch2, range: 4 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL HALF? 2 10 SWEEP", end),
-            Action::Selfcal(SelfcalCmd::HalfSweep { ch: 1, range: 10 })
+            Action::Selfcal(SelfcalCmd::HalfSweep { ch: ChannelId::Ch2, range: 10 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL HALF? 1 4 sweep", end),
-            Action::Selfcal(SelfcalCmd::HalfSweep { ch: 0, range: 4 })
+            Action::Selfcal(SelfcalCmd::HalfSweep { ch: ChannelId::Ch1, range: 4 })
         ));
         for bad in [
             &b"SCAL HALF? 2 14"[..],
@@ -288,42 +294,83 @@ fn every_command_maps_to_its_action() {
         // The 20 MHz limit cell (selfcal::BW_CELL = 2)
         assert!(matches!(
             line(&mut c, b"SCAL? 1 BW", end),
-            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: 0, cell: Cell::Bw })))
+            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery {
+                ch: ChannelId::Ch1,
+                cell: Cell::Bw
+            })))
         ));
         // The ADC halves (selfcal::HALF_CELL = 3): query only
         assert!(matches!(
             line(&mut c, b"SCAL? 2 AD", end),
-            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: 1, cell: Cell::Half })))
+            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery {
+                ch: ChannelId::Ch2,
+                cell: Cell::Half
+            })))
         ));
         assert!(!matches!(line(&mut c, b"SCAL SET 2 4 AD 1", end), Action::Selfcal(_)));
         assert!(matches!(
             line(&mut c, b"SCAL SET 2 4 bw -3", end),
-            Action::Selfcal(SelfcalCmd::Set { ch: 1, range: 4, end: Cell::Bw, code: -3 })
+            Action::Selfcal(SelfcalCmd::Set {
+                ch: ChannelId::Ch2,
+                range: 4,
+                end: Cell::Bw,
+                code: -3
+            })
         ));
         // SCAL SET <1|2> <range> <LO|HI> <code>
         assert!(matches!(
             line(&mut c, b"SCAL SET 1 9 HI -4", end),
-            Action::Selfcal(SelfcalCmd::Set { ch: 0, range: 9, end: Cell::Hi, code: -4 })
+            Action::Selfcal(SelfcalCmd::Set {
+                ch: ChannelId::Ch1,
+                range: 9,
+                end: Cell::Hi,
+                code: -4
+            })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 1 9 HI 4", end),
-            Action::Selfcal(SelfcalCmd::Set { ch: 0, range: 9, end: Cell::Hi, code: 4 })
+            Action::Selfcal(SelfcalCmd::Set {
+                ch: ChannelId::Ch1,
+                range: 9,
+                end: Cell::Hi,
+                code: 4
+            })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 1 9 HI +4", end),
-            Action::Selfcal(SelfcalCmd::Set { ch: 0, range: 9, end: Cell::Hi, code: 4 })
+            Action::Selfcal(SelfcalCmd::Set {
+                ch: ChannelId::Ch1,
+                range: 9,
+                end: Cell::Hi,
+                code: 4
+            })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 2 4 lo 0", end),
-            Action::Selfcal(SelfcalCmd::Set { ch: 1, range: 4, end: Cell::Lo, code: 0 })
+            Action::Selfcal(SelfcalCmd::Set {
+                ch: ChannelId::Ch2,
+                range: 4,
+                end: Cell::Lo,
+                code: 0
+            })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 2 15 LO -4096", end),
-            Action::Selfcal(SelfcalCmd::Set { ch: 1, range: 15, end: Cell::Lo, code: -4096 })
+            Action::Selfcal(SelfcalCmd::Set {
+                ch: ChannelId::Ch2,
+                range: 15,
+                end: Cell::Lo,
+                code: -4096
+            })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 1  9  HI  -0", end),
-            Action::Selfcal(SelfcalCmd::Set { ch: 0, range: 9, end: Cell::Hi, code: 0 })
+            Action::Selfcal(SelfcalCmd::Set {
+                ch: ChannelId::Ch1,
+                range: 9,
+                end: Cell::Hi,
+                code: 0
+            })
         ));
         for bad in [
             &b"SCAL SET"[..],
@@ -355,7 +402,10 @@ fn every_command_maps_to_its_action() {
         }
         assert!(matches!(line(&mut c, b"ACQ 16", end), Action::Keys(KeyCmd::Acquire(Some(16)))));
         assert!(matches!(line(&mut c, b"ACQ 35", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"MEAS? 2", end), Action::Keys(KeyCmd::Measure(1))));
+        assert!(matches!(
+            line(&mut c, b"MEAS? 2", end),
+            Action::Keys(KeyCmd::Measure(ChannelId::Ch2))
+        ));
         assert!(matches!(line(&mut c, b"MEAS? 3", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"MEAS? 0", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"FFT 1", end), Action::Keys(KeyCmd::Fft(true))));
@@ -1010,10 +1060,13 @@ fn numeric_arguments_are_range_checked() {
         Action::Shadow(ShadowCmd::Defer(DeferMode::Overdue))
     ));
     assert_eq!(reply_text(line(&mut c, b"SHADOW DEFER 3", b'\n')), b"ERR SHADOW DEFER <0|1|2>\r\n");
-    assert!(matches!(line(&mut c, b"SHADOWM? 2", b'\n'), Action::Shadow(ShadowCmd::Meas(1))));
+    assert!(matches!(
+        line(&mut c, b"SHADOWM? 2", b'\n'),
+        Action::Shadow(ShadowCmd::Meas(ChannelId::Ch2))
+    ));
     assert!(matches!(
         line(&mut c, b"SHADOWM? 1 stats 1", b'\n'),
-        Action::Shadow(ShadowCmd::MeasStats { ch: 0, page: 1 })
+        Action::Shadow(ShadowCmd::MeasStats { ch: ChannelId::Ch1, page: 1 })
     ));
 }
 

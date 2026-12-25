@@ -7,6 +7,7 @@ use crate::uptime::Uptime;
 use console::reply::record as reply;
 use console::{Line, RecordCmd};
 use fpgamap::Bus;
+use fpgamap::channel::ChannelId;
 use fpgamap::start::Setup;
 use fpgamap::take;
 use fpgamap::window::{self, Window};
@@ -112,7 +113,7 @@ fn record_takes(
 #[inline(never)]
 fn record_dump(
     out: &mut Line,
-    lane: u8,
+    lane: ChannelId,
     what: console::Dump,
     hw: &mut Hw,
     acq: &mut AcqState,
@@ -197,7 +198,7 @@ fn record_dump(
 fn rdump_header(
     fpga: &mut crate::Fpga,
     s: &fpgamap::start::Setup,
-    lane: u8,
+    lane: ChannelId,
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
     rec: crate::acquire::RecordView,
@@ -368,7 +369,7 @@ pub(super) struct RecordDump {
 fn dump_take(
     fpga: &mut impl Bus,
     setup: &Setup,
-    lane: u8,
+    lane: ChannelId,
     display: bool,
     page: Option<u16>,
     clock: crate::clock::Clock,
@@ -397,7 +398,7 @@ fn dump_take(
     }
     let result = take_ready(bus, setup, &win, clock, kick, claim);
     if result.is_ok() {
-        let ch = lane as usize & 1;
+        let ch = lane.index();
         let mut st = TakeStats::new();
         let mut i = 0u32;
         drain_points(bus, setup.place().single, points as usize, |lanes| {
@@ -534,7 +535,7 @@ mod tests {
             let d = dump_take(
                 &mut bus,
                 &setup,
-                lane as u8,
+                ChannelId::of(lane == 1),
                 false,
                 page,
                 clock,

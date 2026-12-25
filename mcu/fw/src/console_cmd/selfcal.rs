@@ -4,6 +4,7 @@ use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pass, UiState};
 use crate::{Hw, acquire};
 use console::{Line, SelfcalCmd, lit, reply_lit};
+use fpgamap::channel::ChannelId;
 
 /// Console lines of self-cal and the capture phase.
 #[inline(never)]
@@ -120,12 +121,19 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
 }
 
 /// `SCAL HALF? <ch> <range>` sweep: the answer of the half sweep.
-fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch: u8, range: u8) {
+fn half_sweep_reply(
+    out: &mut Line,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ms: u32,
+    ch: ChannelId,
+    range: u8,
+) {
     use app::selfcal::{SweepAnswer, SweepEvent};
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
-        app.half_sweep(&mut ports, ms, ch, range, &in_force)
+        app.half_sweep(&mut ports, ms, ch.index() as u8, range, &in_force)
     };
     match answer {
         SweepAnswer::Run => out.say(console::reply::selfcal::sweep(ch, range, None)),
@@ -168,21 +176,21 @@ fn half_gain_reply(
     acq: &mut AcqState,
     files: &mut FileState,
     ms: u32,
-    ch: u8,
+    ch: ChannelId,
 ) {
     use app::selfcal::{GainAnswer, GainStop};
     use console::reply::selfcal::{Gain, gain};
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
-        app.half_gain(&mut ports, ms, ch, &in_force)
+        app.half_gain(&mut ports, ms, ch.index() as u8, &in_force)
     };
     match answer {
         GainAnswer::Run => out.say(gain(ch, Gain::Run)),
         GainAnswer::Done(Ok(h)) => {
             // stored for this and every later Self-cal; the stored correction with it takes effect at once
             let mut in_force = false;
-            files.saver.update(ms, |s| in_force = s.set_half_gain(ch as usize, h.gain));
+            files.saver.update(ms, |s| in_force = s.set_half_gain(ch.index(), h.gain));
             if let (true, Some(c)) = (in_force, &files.saver.saved.selfcal) {
                 acq.acquire.set_correction(c);
                 if acq.app.acq_setup().is_some() {
@@ -218,13 +226,13 @@ fn half_trim_reply(
     acq: &mut AcqState,
     files: &mut FileState,
     ms: u32,
-    ch: u8,
+    ch: ChannelId,
 ) {
     use app::selfcal::{HALF_RANGE, HalfAnswer};
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
-        app.half_probe(&mut ports, ms, ch, HALF_RANGE, &in_force)
+        app.half_probe(&mut ports, ms, ch.index() as u8, HALF_RANGE, &in_force)
     };
     match answer {
         HalfAnswer::Run => out.say(console::reply::selfcal::trim(ch, None)),
@@ -241,12 +249,19 @@ fn half_trim_reply(
 }
 
 /// `SCAL HALF? <ch> <range>` probe: the answer of the half probe.
-fn half_probe_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch: u8, range: u8) {
+fn half_probe_reply(
+    out: &mut Line,
+    hw: &mut Hw,
+    acq: &mut AcqState,
+    ms: u32,
+    ch: ChannelId,
+    range: u8,
+) {
     use app::selfcal::HalfAnswer;
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
-        app.half_probe(&mut ports, ms, ch, range, &in_force)
+        app.half_probe(&mut ports, ms, ch.index() as u8, range, &in_force)
     };
     match answer {
         HalfAnswer::Run => out.say(console::reply::selfcal::half(ch, range, None)),
@@ -296,12 +311,12 @@ fn store_trim(
     acq: &mut AcqState,
     files: &mut FileState,
     ms: u32,
-    ch: u8,
+    ch: ChannelId,
     trim: i16,
 ) -> (i16, i16, bool, bool) {
-    let was = acq.acquire.correction().halves[ch as usize].trim();
+    let was = acq.acquire.correction().halves[ch.index()].trim();
     let mut stored = false;
-    files.saver.update(ms, |s| stored = s.set_half_trim(ch as usize, trim));
+    files.saver.update(ms, |s| stored = s.set_half_trim(ch.index(), trim));
     if let (true, Some(c)) = (stored, &files.saver.saved.selfcal) {
         acq.acquire.set_correction(c);
         if acq.app.acq_setup().is_some() {
@@ -364,7 +379,7 @@ pub(crate) fn selfcal_end_reply(
     out: &mut Line,
     running: Option<&fpgamap::selfcal::Correction>,
     ac: &acquire::Acquire,
-    ch: u8,
+    ch: ChannelId,
     end: fpgamap::selfcal::Cell,
 ) {
     let corr = running.copied().unwrap_or_else(|| ac.correction());
@@ -397,8 +412,8 @@ pub(crate) fn selfcal_set_cell(
     let in_force = ac.correction();
     match fpgamap::selfcal::with_cell(&master, &in_force, cell, code) {
         Ok(c) => {
-            // with_cell took the cell (ch 0..=1, range in RANGE_MIN..=RANGE_MAX): no mask
-            let was = in_force.cell(cell.ch as usize, cell.range as usize, cell.cell);
+            // with_cell took the cell (range in RANGE_MIN..=RANGE_MAX): no mask
+            let was = in_force.cell(cell.ch.index(), cell.range as usize, cell.cell);
             ac.set_correction(&c);
             if acq.app.acq_setup().is_some() {
                 let (app, mut ports) = acq.app_view(&mut *fpga);

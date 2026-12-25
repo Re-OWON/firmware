@@ -308,7 +308,7 @@ pub(crate) fn shadow_fft(s: &[u8]) -> Option<FftRequest> {
         l if same(l, lit!(b"16")) => FftSize::K16,
         _ => return None,
     };
-    let source = FftSource::channel(channel(it.next()?)? == 1);
+    let source = FftSource::channel(channel(it.next()?)? == ChannelId::Ch2);
     let window = window(it.next()?)?;
     let raw = match it.next() {
         None => false,
@@ -575,12 +575,12 @@ pub(crate) fn signed(s: &[u8], max: u32) -> Option<i32> {
     Some(if neg { -v } else { v })
 }
 
-/// Channel argument `1` | `2` -> index 0 | 1.
+/// Channel argument `1` | `2`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn channel(w: &[u8]) -> Option<u8> {
+pub(crate) fn channel(w: &[u8]) -> Option<ChannelId> {
     match w {
-        l if same(l, lit!(b"1")) => Some(0),
-        l if same(l, lit!(b"2")) => Some(1),
+        l if same(l, lit!(b"1")) => Some(ChannelId::Ch1),
+        l if same(l, lit!(b"2")) => Some(ChannelId::Ch2),
         _ => None,
     }
 }
