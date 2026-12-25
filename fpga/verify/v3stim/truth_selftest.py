@@ -680,7 +680,18 @@ def span_ui_rows_cases():
     res, txt, _ = ui(shot_flip=(7, 200))
     d2 = damaged("UISHOT", "pop (7,200) flipped", res) and "UIFRAME ui_selftest 0 PASS" in txt \
         and "UISHOT ui_selftest FAIL popped=76800/76800 diff=1/76800 first=(7,200," in txt
-    return all(out) and ok and d1 and d2
+    dd = new_dir("ui")                       # the list lost its L op: no capture, but its expected frame file exists
+    saved = truth.EXP_DIR
+    truth.EXP_DIR = new_dir("uiexp")
+    with open(os.path.join(truth.EXP_DIR, "ui_selftest_0.rgb565"), "wb") as fh:
+        fh.write(bytes(320 * 240 * 2))
+    write_pkl(dd, "ui_selftest", "# v3stim ui_selftest\n", [], stim={})
+    d3 = damaged("UIFRAME", "no L capture, one expected frame file", run_dir(dd)[0])
+    truth.EXP_DIR = saved
+    dd = new_dir("rowx")
+    write_pkl(dd, "row_unlisted", "# v3stim row_unlisted\n", [], stim={})
+    d4 = damaged("ROWLIST", "row_* list that no branch names", run_dir(dd)[0])
+    return all(out) and ok and d1 and d2 and d3 and d4
 
 
 def uart_lane(n, frames, tb, idle=100, low=-100):

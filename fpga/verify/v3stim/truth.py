@@ -1189,6 +1189,12 @@ def ui_rows(name, d, load=None):
     words popped from the 0x63 shot FIFO (replay.py 'N') are the 76800 pixels of the LCD-pin frame of the same list."""
     frames = []
     dots = xy_rows(name, d) if name == "ui_xy" else ()
+    files = 0                                   # expected frame files <list>_0, _1, ... of the checked-in list
+    while os.path.exists(os.path.join(EXP_DIR, "%s_%d.rgb565" % (name, files))):
+        files += 1
+    if files != len(d.get("lcd", [])):          # a list that lost its L op would otherwise judge no frame at all
+        ROWS.append(False)
+        print("UIFRAME %s - FAIL captures %d, expected frame files %d" % (name, len(d.get("lcd", [])), files))
     for n, c in enumerate(d.get("lcd", [])):
         got = lcd_frame(c["words"])
         frames.append(got)
@@ -1337,6 +1343,8 @@ def none_rows(name, d):
             got.append("ch%d events %d ticks %d" % (ch + 1, events, ticks))
         row("STATS", name, ok, "%s (want events %d or %d, ticks = events x %d +- %d)" %
             (", ".join(got), want - 1, want, per, tol))
+    else:
+        row("ROWLIST", name, False, "no rule")      # a new or renamed row_* list gets no verdict from silence
 
 
 # gen_rows (interface, not a run): fpga/hds307s/gen.py PIN_OF_BIT (DAC pin carrying code bit k), docs/46 rows 0x8D
