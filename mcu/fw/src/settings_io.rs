@@ -140,15 +140,7 @@ impl Saver {
     pub fn new() -> Saver {
         Saver {
             store: None,
-            saved: Saved {
-                current: defaults(),
-                selfcal: None,
-                selfcal_on: None,
-                gen_zero: None,
-                half_gain: [0; 2],
-                phase: None,
-                gen: None,
-            },
+            saved: Saved::new(defaults()),
             pending: SlotOp::Keep,
             stale: true,
             dirty_at: None,
@@ -372,7 +364,7 @@ mod tests {
 
         // the stored content replaced behind the App (Factory Setting): the running state comes back
         let running = saver.saved.current;
-        saver.saved.factory(defaults());
+        saver.saved.current = defaults();
         saver.touch(30);
         saver.follow(&mut app, 40);
         assert_eq!((saver.saved.current, saver.dirty_at), (running, Some(40)));

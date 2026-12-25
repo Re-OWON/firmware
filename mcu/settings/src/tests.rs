@@ -352,27 +352,6 @@ fn measures_mask_keeps_the_pair_type_bits() {
     }
 }
 
-#[test]
-fn reset_actions() {
-    let mut s = saved(3);
-    let d = State { setup: Setup::default(), menu: [0; M], measures: 0 };
-    s.current = d;
-    assert_eq!(s.current, d);
-    s.factory(d);
-    assert_eq!(
-        s,
-        Saved {
-            current: d,
-            selfcal: None,
-            selfcal_on: None,
-            gen_zero: None,
-            half_gain: [0; 2],
-            phase: None,
-            gen: None
-        }
-    );
-}
-
 /// A record that a load would reject (timebase index out of range) is never written.
 #[test]
 fn save_refuses_an_invalid_record() {
@@ -469,7 +448,7 @@ fn selfcal_block_survives_version_change_and_factory() {
     assert_eq!(l.unwrap().selfcal, s2.selfcal);
     // Factory reset keeps the calibration.
     let mut f = s2;
-    f.factory(state(0));
+    f.current = state(0);
     assert_eq!((f.selfcal, f.current), (s2.selfcal, state(0)));
     // Another settings VERSION in both copies: settings load as the caller's defaults, the calibration stays and the
     // seq continues from the highest header (the next save is the newest).
@@ -728,7 +707,7 @@ fn gen_zero_block_saved_loaded_and_kept() {
     let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
     assert_eq!(l.unwrap().gen_zero, Some(-15));
     let mut f = s;
-    f.factory(state(0));
+    f.current = state(0);
     assert_eq!(f.gen_zero, Some(-15));
     let n = m.writes.len();
     for a in [m.writes[n - 1], m.writes[n - 2]] {
@@ -773,7 +752,7 @@ fn cap_phase_block_saved_loaded_and_kept() {
     let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
     assert_eq!(l.unwrap().phase, Some(p));
     let mut f = s;
-    f.factory(state(0));
+    f.current = state(0);
     assert_eq!(f.phase, Some(p));
     let n = m.writes.len();
     for a in [m.writes[n - 1], m.writes[n - 2]] {
@@ -1490,7 +1469,7 @@ fn half_gain_block_saved_loaded_and_kept() {
     let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
     assert_eq!(l.unwrap(), s);
     s.half_gain[1] = 16_063;
-    s.factory(state(0));
+    s.current = state(0);
     (s.selfcal, s.selfcal_on) = (None, None);
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     let n = m.writes.len();

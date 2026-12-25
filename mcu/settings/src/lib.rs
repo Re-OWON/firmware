@@ -207,12 +207,6 @@ impl<const M: usize> Saved<M> {
         }
     }
 
-    /// Factory reset: Default Setting; S1..S8 are cleared by the save (SlotOp::ClearAll); the self-cal result stays
-    /// (it belongs to the hardware).
-    pub fn factory(&mut self, defaults: State<M>) {
-        self.current = defaults;
-    }
-
     /// Stores a Self-cal result; a gain of the halves measured with a signal replaces the one of its sweep.
     #[expect(
         clippy::needless_range_loop,
