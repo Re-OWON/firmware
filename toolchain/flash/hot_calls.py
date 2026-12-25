@@ -111,6 +111,24 @@ def dead_names(mcu, patterns):
     return bad
 
 
+# A call or tail call to the start of a function, with a condition (blne, beq.w) or without; `<name+0x..>` = a branch inside one.
+CALL_RE = re.compile(r'\t(?:bl|b)(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?(?:\.[wn])?\s+([0-9a-f]+) <[^>+]+>')
+
+
+def call_target(line):
+    m = CALL_RE.search(line)
+    return int(m.group(1), 16) if m else None
+
+
+def calls_selftest():
+    ops = ['bl', 'blne', 'bleq', 'b', 'b.w', 'b.n', 'beq.w', 'bne.w', 'bcs.w', 'bls.n', 'ble.w', 'blt']
+    bad = [o for o in ops if call_target(' 802f538:\t%s\t805b3b0 <cold_fn>' % o) != 0x805b3b0]
+    other = ['bl\t805b3b0 <f+0x10>', 'blx\tr3', 'bic.w\tr0, r1, #4', 'ldr\tr0, [pc, #8]\t@ (805b3b0 <f>)']
+    bad += [o for o in other if call_target(' 802f538:\t' + o) is not None]
+    print('SELFTEST calls %d/%d' % (len(ops) + len(other) - len(bad), len(ops) + len(other)), *bad)
+    return 1 if bad else 0
+
+
 def names_selftest():
     """The moved fn of 12-24 (ST-D2b): a pattern of the old module fails, one of the new module and an unknown fn."""
     mcu = tempfile.mkdtemp(prefix='hot_calls_names_')
@@ -129,7 +147,7 @@ def names_selftest():
 
 def main():
     if sys.argv[1:] == ['--selftest']:
-        return names_selftest()
+        return names_selftest() | calls_selftest()
     bad = dead_names(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'mcu'),
                      list(ROOTS) + list(INLINE_ROOTS) + list(MUST_INLINE))
     for b in bad:
@@ -147,7 +165,6 @@ def main():
     dis = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', elf], capture_output=True, text=True, check=True).stdout
     calls, cur = {}, None
     fn_re = re.compile(r'^([0-9a-f]{8}) <(.+)>:$')
-    call_re = re.compile(r'\t(bl|b\.w|b)\s+([0-9a-f]+) <([^>+]+)>')
     for line in dis.splitlines():
         m = fn_re.match(line)
         if m:
@@ -155,9 +172,8 @@ def main():
             cur = a if a in starts else cur
             calls.setdefault(cur, set())
             continue
-        m = call_re.search(line)
-        if m and cur is not None:
-            t = int(m.group(2), 16)
+        t = call_target(line)
+        if t is not None and cur is not None:
             if t in starts and t != cur:
                 calls[cur].add(t)
     if '--inline' in sys.argv:
