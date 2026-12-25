@@ -174,6 +174,7 @@ impl ByteSampler {
     /// the first sample of the current run, which the caller keeps (0 before the first change). A
     /// break is told by its low run; its first bit times, read as a byte 0x00 without a stop bit,
     /// are no frame.
+    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub(crate) fn step_breaks(
         &mut self,
         since: &mut u32,

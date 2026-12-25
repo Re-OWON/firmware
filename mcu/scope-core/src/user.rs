@@ -460,6 +460,7 @@ impl UserSettings {
 
     /// Replace the chosen measurement types (a Type list check, loaded or recalled settings): bits past
     /// `MEASURE_KINDS` are dropped and at most `SHOWN_MAX` types stay (lowest bits first), as Add/Delete would allow.
+    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn set_measures(&mut self, mask: u16) {
         let mut m = mask & ((1u32 << MEASURE_KINDS) - 1) as u16;
         while m.count_ones() > SHOWN_MAX {
@@ -532,6 +533,7 @@ impl UserSettings {
     }
 
     /// `set` would store `v` for `s` as it is (a refused 64K or Mode Serial becomes another value).
+    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn allowed(&self, s: Setting, v: u8) -> bool {
         match s {
             Setting::RecordLength => {

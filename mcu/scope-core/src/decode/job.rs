@@ -570,6 +570,7 @@ impl DecodeJob {
     /// key only at its next take run, so until then its list is of the options and kind before.
     /// With `now` (the shown setup and record) a window key (event list off) is also of the
     /// display window and rate of `now`: the job takes a changed window at its next take run too.
+    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     pub fn lists_of(
         &self,
         gen: u32,

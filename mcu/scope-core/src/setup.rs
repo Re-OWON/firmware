@@ -377,6 +377,7 @@ impl Partial {
 /// of its display window; a complete or whole record (0, 0): always 600 points, those after its last sample (INTERP
 /// window at the end of the pan range) hold the value of that one. A complete deep SINGLE record counts without its last
 /// sample (`TakenRecord::samples`), so it is cut there.
+#[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
 pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usize) {
     let points = crate::window::SCREEN_POINTS;
     match part {

@@ -110,6 +110,7 @@ fn word_ok(w: u16) -> bool {
     w == EMPTY_RECORD_WORD || (Y_BOTTOM <= bottom && bottom <= top && top <= Y_TOP)
 }
 
+#[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
 fn crc(b: &[u8]) -> u32 {
     crate::crc::crc32(0, b)
 }

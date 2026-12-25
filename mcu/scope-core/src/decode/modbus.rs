@@ -204,6 +204,7 @@ impl Modbus {
     }
 
     /// List held byte `k` (`Held`: 0 = the older one, 1 = the last) as it came.
+    #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     fn list_held(&self, list: &mut EntryList, k: usize) {
         let kind = match self.n + k as u8 - 2 {
             0 => Kind::Device,
