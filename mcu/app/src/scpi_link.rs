@@ -4,6 +4,7 @@ use crate::command::{App, Command, Ports};
 use crate::controls::RemoteEvent;
 use crate::scpi_tree::{Instrument, Mode, Op};
 use ui::menu::UserSettings;
+use ui::note::Message;
 use ui::refs::RefMenuWrite;
 
 /// What the fw does after the App ops of a message.
@@ -18,8 +19,8 @@ pub struct Applied {
     pub gen_trigs: u8,
     /// A `:DMM` handler changed the DMM state / plan (fw: DMM_UI, DMM_PENDING).
     pub dmm: bool,
-    /// A setting change waits for RUN on a held record (fw: the note line "Stopped: applies at Run").
-    pub stop_note: bool,
+    /// The note line of the message's changes (a setting waits for RUN, a refused start).
+    pub start_note: Option<Message<'static>>,
 }
 
 /// The ops of the message `i` just ran, in message order: a running autoset ends first (back to the user's setup
@@ -36,8 +37,8 @@ pub fn scpi_apply<P: Ports>(
     ms: u32,
 ) -> Applied {
     let dmm = core::mem::take(&mut i.dmm_changed);
-    let mut done = Applied { failed: None, selfcal: false, gen_trigs: 0, dmm, stop_note: false };
-    app.stop_note = false;
+    let mut done = Applied { failed: None, selfcal: false, gen_trigs: 0, dmm, start_note: None };
+    app.start_note = None;
     // the tags walked in place, each state tag applying its kind's staged payload (no copy of the queue)
     let p = i.pending();
     if p.ops().is_empty() {
@@ -64,13 +65,15 @@ pub fn scpi_apply<P: Ports>(
             Op::SelfCal => done.selfcal = true,
             Op::GenTrig => done.gen_trigs = done.gen_trigs.saturating_add(1),
             Op::RunStop(stop) => {
-                let _ = app.apply(Command::RunStop { stop }, ports);
+                let e = app.apply(Command::RunStop { stop }, ports).err();
+                done.failed = done.failed.or(e);
                 let event = if stop { RemoteEvent::Stop } else { RemoteEvent::Run };
                 app.centre_remote(event);
             }
             Op::Autoset => {
                 if app.mode() == Mode::Osc {
-                    let _ = app.apply(Command::Autoset { ms }, ports);
+                    let e = app.apply(Command::Autoset { ms }, ports).err();
+                    done.failed = done.failed.or(e);
                 }
             }
             Op::Mode(m) => {
@@ -93,6 +96,6 @@ pub fn scpi_apply<P: Ports>(
         }
     }
     i.clear_pending();
-    done.stop_note = app.take_stop_note();
+    done.start_note = app.take_start_note();
     done
 }

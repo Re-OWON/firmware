@@ -5,6 +5,7 @@
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::Sweep;
 use crate::{acquire, display, gpio, instrument, msc, settings_io, shadow, spi_flash, tmc, uptime};
+use app::acquisition::StartRefused;
 use console::Console;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr::{addr_of, addr_of_mut};
@@ -574,8 +575,13 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
     fn start(&mut self, setup: &fpgamap::start::Setup) -> acquire::Outcome {
         self.ac.start(&mut *self.bus, setup)
     }
-    fn started(outcome: &acquire::Outcome) -> bool {
-        matches!(outcome, acquire::Outcome::Started)
+    fn refused(outcome: &acquire::Outcome) -> Option<StartRefused> {
+        match outcome {
+            acquire::Outcome::Started => None,
+            acquire::Outcome::NotClean { .. } => Some(StartRefused::Image),
+            acquire::Outcome::NoCal => Some(StartRefused::Calibration),
+            acquire::Outcome::ScanDue => Some(StartRefused::ScanDue),
+        }
     }
     fn pan(
         &mut self,

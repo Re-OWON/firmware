@@ -102,8 +102,8 @@ fn menu_key(
 }
 
 /// A recalled setting: its menu choices, and the Setup they give as the user Setup
-/// (`App::load_state`, `Command::Recall`); a running acquisition cancels a running Self-cal and
-/// restarts. Own frame (the Setup copies; stack-frame budget check: pass_menu_act <= 1024 B).
+/// (`App::load_state`, `Command::Recall`); a running acquisition cancels a running Self-cal, the
+/// acquisition restarts; a refused start shows its note over the recall's. Own frame (the Setup copies; stack-frame budget check: pass_menu_act <= 1024 B).
 #[inline(never)]
 fn recall_setup(
     acq: &mut AcqState,
@@ -111,6 +111,7 @@ fn recall_setup(
     files: &mut FileState,
     st: &settings_io::State,
     fpga: &mut impl fpgamap::Bus,
+    ms: u32,
 ) {
     let means = acq.acquire.engine.trig_means();
     // Reference > Display = what is shown, not the recalled value
@@ -120,7 +121,10 @@ fn recall_setup(
         selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     }
     let (app, mut ports) = acq.app_view(&mut *fpga);
-    let _ = app.apply(app::command::Command::Recall(user), &mut ports); // restarts a running acquisition
+    let _ = app.apply(app::command::Command::Recall(user), &mut ports);
+    if let Some(message) = app.take_start_note() {
+        ui.note.show(ms, message);
+    }
 }
 
 pub(crate) use app::controls::focus;
@@ -603,7 +607,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
         if a == ui::menu::Act::CallSetting {
             ui.note.show(ms, Message::SettingRecalled(slot));
         }
-        recall_setup(acq, ui, files, &st, fpga);
+        recall_setup(acq, ui, files, &st, fpga, ms);
         ui.redraw.request();
     }
 }

@@ -511,8 +511,11 @@ fn scope_action_allowed(i: &Remote, scope_mode_only: bool) -> Result<(), Error> 
 pub(super) fn running_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let stop = call.params.choice(&["RUN", "STOP"])? == 1;
     call.params.done()?;
-    scope_action_allowed(i, false)?;
-    if stop != i.stopped() {
+    if stop {
+        scope_action_allowed(i, false)?;
+    }
+    // RUN after a refused start tries it again: the apply answers -241 when it is refused again
+    if stop != i.stopped() || !i.acquisition() {
         i.push(Op::RunStop(stop))?;
     }
     Ok(())
@@ -520,7 +523,9 @@ pub(super) fn running_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 
 pub(super) fn autoset_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     call.params.done()?;
-    scope_action_allowed(i, true)?;
+    if i.mode() != Mode::Osc {
+        return Err(Error::SETTINGS_CONFLICT);
+    }
     i.push(Op::Autoset)?;
     Ok(())
 }

@@ -464,8 +464,8 @@ impl<'v> Remote<'v> {
         self.facts.facts()
     }
 
-    /// An acquisition runs (fw: FPGA up, acq setup present). Without it RUN/STOP, AUToseton and Selfcorrec answer -241
-    /// instead of a silent no-op.
+    /// An acquisition runs (fw: FPGA up, acq setup present). Without it STOP and Selfcorrec answer -241;
+    /// RUN and AUToseton try the start again and answer -241 when it is refused.
     pub fn acquisition(&self) -> bool {
         self.app.acq_setup().is_some()
     }

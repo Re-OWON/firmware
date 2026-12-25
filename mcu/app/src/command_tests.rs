@@ -3,6 +3,7 @@
 //! front-ends run as the fw runs them (fw keys.rs menu_key, fw scpi_link.rs remote_facts /
 //! scpi_apply, fw keys.rs fft_view_apply) over the real start sequence on a logging bus.
 extern crate std;
+use crate::acquisition::StartRefused;
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -23,7 +24,6 @@ use fpgamap::start::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Scpi, Transport};
 use ui::menu::{Event, Key, Menu, UserSettings};
-use ui::note::Message;
 
 /// Engine model. start = fpgamap::start::start, the register sequence of fw acquire::Acquire::start (zero calibration
 /// record; the capture-phase writes of the fw are not modelled); held / run_stop = fw Acquire::held /
@@ -88,12 +88,16 @@ impl FftView for Engine {
 impl Ports for Engine {
     type Outcome = bool;
     fn start(&mut self, setup: &Setup) -> bool {
+        // fpgamap/src/acquire.rs start_gate: no calibration record = refused, nothing written
+        if !self.master {
+            return false;
+        }
         fpgamap::start::start(&mut self.bus, &self.cal, setup);
         self.stopped = false;
         true
     }
-    fn started(outcome: &bool) -> bool {
-        *outcome
+    fn refused(outcome: &bool) -> Option<StartRefused> {
+        (!outcome).then_some(StartRefused::Calibration)
     }
     fn pan(&mut self, __shown: &Setup, _user: &mut Setup) -> Option<Setup> {
         None // running record: the caller restarts (fw Acquire::pan)
@@ -313,9 +317,9 @@ impl Unit {
                 1000,
             );
             assert_eq!(done.failed, None);
-            if done.stop_note {
+            if let Some(message) = done.start_note {
                 // fw pass/scpi_link.rs scpi_apply: the note line after the app ops
-                u.note.show(1000, Message::AppliesAtRun);
+                u.note.show(1000, message);
             }
         }
         let s = String::from_utf8(out.0).unwrap();
@@ -499,8 +503,9 @@ fn key_reply_names_run_stop_and_autoset() {
     assert_ne!(hor, Event::Ignored);
     assert_eq!(Unit::boot().key_reply(Key::Hor), format!("{hor:?}"));
     assert_eq!(Unit::boot().key_reply(Key::Up), "Ignored");
-    // no acquisition started: AUTO does nothing, the reply stays Ignored
+    // the start is refused: AUTO started nothing, the reply stays Ignored
     let mut n = Unit::boot();
+    n.engine.master = false;
     n.app.acq_setup = None;
     assert_eq!(n.key_reply(Key::Auto), "Ignored");
 }
@@ -735,15 +740,17 @@ fn selfcal_sequences_end_autoset_turn_gen_off_and_restart() {
 }
 
 #[test]
-fn recall_restarts_only_a_running_acquisition() {
+fn recall_starts_with_the_recalled_setup_and_reports_a_refused_start() {
     let mut u = with_autoset();
     let s = Setup { tb: u.app.user().tb + 1, ..*u.app.user() };
     assert_eq!(u.app.apply(Command::Recall(s), &mut u.engine), Ok(true));
     assert_eq!((*u.app.user(), *u.app.acq_setup(), u.app.autoset().is_none()), (s, Some(s), true));
-    // nothing started: the user Setup only, no write
+    // refused: the user Setup only, no write, an error
     let mut app = App::new(Setup::default(), UserSettings::new());
     let mut fresh = Engine::default_for_fft_test();
-    assert_eq!(app.apply(Command::Recall(s), &mut fresh), Ok(false));
+    fresh.master = false;
+    let refused = Err(scpi::Error::HARDWARE_MISSING);
+    assert_eq!(app.apply(Command::Recall(s), &mut fresh), refused);
     let bus = &fresh.bus;
     assert_eq!((*app.user(), *app.acq_setup(), bus.writes().len()), (s, None, 0));
 }

@@ -2,6 +2,7 @@
 //! for the events the menu hands over (`Event::Do`, an FFT item) and for the keys it ignores in
 //! each focus.
 use super::*;
+use crate::acquisition::{StartNote, StartRefused};
 use crate::command::{AfterMenu, KeyDid};
 use crate::keyrep::Press;
 use fpgamap::fft::Source;
@@ -210,15 +211,6 @@ fn auto_and_run_stop_act_only_when_the_menu_ignored_them() {
 }
 
 #[test]
-fn auto_and_run_stop_without_an_acquisition_do_nothing() {
-    let mut u = Unit::boot();
-    u.app.acq_setup = None;
-    assert_eq!(after(&mut u, Key::Auto, 0, Event::Ignored), NOTHING);
-    assert_eq!(after(&mut u, Key::RunStop, 0, Event::Ignored), NOTHING);
-    assert!(u.app.autoset().is_none() && !u.engine.stopped);
-}
-
-#[test]
 fn a_key_that_changes_the_setup_ends_an_autoset_with_one_start() {
     let one_start = {
         let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
@@ -270,12 +262,53 @@ fn the_stop_note_is_shown_once_for_the_key_that_deferred_a_change() {
     u.app.user.trig_level_px += 1;
     u.menu.set_focus(Focus::Trigger);
     let _ = after(&mut u, Key::Up, 0, Event::Ignored);
-    assert!(!u.app.take_stop_note(), "taken by the key");
+    assert_eq!(u.app.take_start_note(), None, "taken by the key");
     expected.show(1000, Message::AppliesAtRun);
     assert!(u.note == expected);
     // a note left by another path does not show at the next key
     let mut u = Unit::boot();
-    u.app.stop_note = true;
+    u.app.start_note = Some(StartNote::AppliesAtRun);
     let _ = after(&mut u, Key::F4, 0, Event::Ignored);
     assert!(u.note == ui::note::Note::new());
+}
+
+/// A unit whose last start was refused: the calibration record does not parse.
+fn refused_unit() -> Unit {
+    let mut u = Unit::boot();
+    u.engine.master = false;
+    u.app.restart_user(&mut u.engine);
+    assert_eq!(u.app.start_note, Some(StartNote::Refused(StartRefused::Calibration)));
+    u.app.start_note = None;
+    u
+}
+
+/// RUN/STOP, AUTO, an arrow and a recall after a refused start try it again: the note names the
+/// reason while it is refused, and the acquisition runs once the reason is gone.
+#[test]
+fn after_a_refused_start_the_next_key_starts_or_names_the_reason() {
+    let mut reason = ui::note::Note::new();
+    reason.show(1000, Message::CalibrationBad);
+    for (key, did) in
+        [(Key::RunStop, KeyDid::RunStop), (Key::Auto, KeyDid::Autoset), (Key::Up, KeyDid::Nothing)]
+    {
+        let mut u = refused_unit();
+        u.menu.set_focus(Focus::Trigger);
+        assert_eq!(after(&mut u, key, 0, Event::Ignored).did, KeyDid::Nothing, "{key:?}");
+        assert!(u.note == reason, "{key:?}: the note names the reason");
+        assert!(u.app.acq_setup.is_none() && u.app.autoset.is_none(), "{key:?}");
+        u.engine.master = true;
+        assert_eq!(after(&mut u, key, 0, Event::Ignored).did, did, "{key:?}");
+        assert!(u.app.acq_setup.is_some(), "{key:?}: it runs");
+        assert_eq!(u.app.autoset.is_some(), key == Key::Auto);
+    }
+    // a recalled setting: the reply follows the start
+    let mut u = refused_unit();
+    let s = *u.app.user();
+    let refused = Err(scpi::Error::HARDWARE_MISSING);
+    assert_eq!(u.app.apply(Command::Recall(s), &mut u.engine), refused);
+    assert_eq!(u.app.take_start_note(), Some(Message::CalibrationBad));
+    assert_eq!(u.app.apply(Command::RunStop { stop: false }, &mut u.engine), refused);
+    u.engine.master = true;
+    assert_eq!(u.app.apply(Command::RunStop { stop: false }, &mut u.engine), Ok(true));
+    assert!(!u.engine.stopped);
 }

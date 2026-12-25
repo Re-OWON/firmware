@@ -3,6 +3,40 @@
 //! share. The engine's start is called from `start_shown` only; everything else restarts through it.
 use crate::command::{App, Ports};
 use fpgamap::start::Setup;
+use ui::note::Message;
+
+/// Why the engine started nothing (`Ports::refused`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartRefused {
+    /// The FPGA does not answer with the image of this firmware's register map.
+    Image,
+    /// The calibration record does not parse.
+    Calibration,
+    /// The start would scan the capture phase for seconds: the caller tells the user, then starts
+    /// again.
+    ScanDue,
+}
+
+/// What the last change of the acquisition has to tell the user (`App::take_start_note`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartNote {
+    /// `restart_with` kept a changed user Setup for RUN on a held record.
+    AppliesAtRun,
+    /// Nothing runs; the next RUN/STOP, AUTO, setting or recall tries the start again.
+    Refused(StartRefused),
+}
+
+impl StartNote {
+    /// The text for the note line.
+    pub fn message(self) -> Option<Message<'static>> {
+        match self {
+            Self::AppliesAtRun => Some(Message::AppliesAtRun),
+            Self::Refused(StartRefused::Image) => Some(Message::FpgaImageBad),
+            Self::Refused(StartRefused::Calibration) => Some(Message::CalibrationBad),
+            Self::Refused(StartRefused::ScanDue) => None,
+        }
+    }
+}
 
 impl App {
     /// Start the acquisition with `setup`; the shown Setup (`acq_setup`) becomes `setup` when it started, else None.
@@ -10,8 +44,9 @@ impl App {
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub(crate) fn start_shown<P: Ports>(&mut self, ac: &mut P, setup: Setup) -> P::Outcome {
         let outcome = ac.start(&setup);
-        self.stop_note = false;
-        self.acq_setup = P::started(&outcome).then_some(setup);
+        let refused = P::refused(&outcome);
+        self.start_note = refused.map(StartNote::Refused);
+        self.acq_setup = refused.is_none().then_some(setup);
         outcome
     }
 
@@ -30,10 +65,15 @@ impl App {
     /// shown Setup and RUN starts with the user's Setup (`run_stop_shown`; a pan-only change resumes with the new split,
     /// fw acquire::run_stop). The exception is the trigger sweep: a `sweep` difference between the shown and the user
     /// Setup restarts even a held record (AUTO/NORMAL/SINGLE is the arm command: a finished Single is re-armed by
-    /// choosing Single again). Shared by the keys and SCPI.
+    /// choosing Single again). Nothing started (the last start was refused): the start is tried
+    /// again.
+    /// Shared by the keys and SCPI.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub fn restart_with<P: Ports>(&mut self, ac: &mut P) {
-        let Some(shown) = self.acq_setup else { return };
+        let Some(shown) = self.acq_setup else {
+            self.restart(ac, *self.user);
+            return;
+        };
         if !self.changed_in_stop() {
             // pan-only (or no) change: a held record pans, a running one restarts
             match ac.pan(&shown, &mut self.user) {
@@ -44,7 +84,7 @@ impl App {
             }
         } else if ac.held(&shown) && shown.sweep == self.user.sweep {
             // STOP keeps STOP: the user h_pos still pans the held record (its other fields wait for RUN: the note)
-            self.stop_note = true;
+            self.start_note = Some(StartNote::AppliesAtRun);
             if shown.h_pos_ps != self.user.h_pos_ps {
                 let mut h = Setup { h_pos_ps: self.user.h_pos_ps, ..shown };
                 if let Some(panned) = ac.pan(&shown, &mut h) {
@@ -65,11 +105,16 @@ impl App {
         })
     }
 
-    /// RUN/STOP on the started acquisition (none started: false). A held record with a user Setup changed in STOP
+    /// RUN/STOP; true = it acted. Nothing started (the last start was refused): the start is tried
+    /// again, false when it is refused again.
+    /// A held record with a user Setup changed in STOP
     /// resumes with that Setup (a restart: the engine's start runs); else the engine's toggle.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub(crate) fn run_stop_shown<P: Ports>(&mut self, ac: &mut P) -> bool {
-        let Some(mut shown) = self.acq_setup else { return false };
+        let Some(mut shown) = self.acq_setup else {
+            self.restart(ac, *self.user);
+            return self.acq_setup.is_some();
+        };
         if self.changed_in_stop() && ac.held(&shown) {
             self.restart(ac, *self.user);
         } else {
@@ -114,8 +159,8 @@ mod tests {
             self.bus.write_raw(fpgamap::regs::addr::WIN_OFFSET, setup.h_pos_ps as u16);
             self.start_ok
         }
-        fn started(outcome: &bool) -> bool {
-            *outcome
+        fn refused(outcome: &bool) -> Option<StartRefused> {
+            (!outcome).then_some(StartRefused::Image)
         }
         fn pan(&mut self, shown: &Setup, user: &mut Setup) -> Option<Setup> {
             self.held.then_some(Setup { h_pos_ps: user.h_pos_ps, ..*shown })
@@ -187,10 +232,10 @@ mod tests {
         app.acq_setup = Some(shown);
         app.restart_with(&mut ac);
         assert_eq!((ac.starts, app.acq_setup), (1, Some(user)));
-        // nothing started: no start
+        // nothing started: the start is tried again
         app.acq_setup = None;
         app.restart_with(&mut ac);
-        assert_eq!(ac.starts, 1);
+        assert_eq!((ac.starts, app.acq_setup), (2, Some(user)));
     }
 
     /// A sweep difference restarts a held record (a finished Single re-armed by choosing Single); another
@@ -209,7 +254,7 @@ mod tests {
         assert_eq!(ac.starts, 0);
         let now = app.acq_setup.unwrap();
         assert_eq!((now.h_pos_ps, now.ch[0].range), (user.h_pos_ps, shown.ch[0].range));
-        assert!(app.take_stop_note());
+        assert_eq!(app.take_start_note(), Some(Message::AppliesAtRun));
         // RUN starts with the full user Setup
         assert!(app.changed_in_stop());
     }

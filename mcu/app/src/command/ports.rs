@@ -1,5 +1,6 @@
 //! What the application needs from the firmware: the acquisition engine, the generator and the
 //! shadow loop's FFT view, as traits the fw implements over its bus.
+use crate::acquisition::StartRefused;
 use crate::controls::Means;
 use fpgamap::acq::Depth;
 use fpgamap::fft::Fft;
@@ -46,8 +47,8 @@ pub trait Ports: FftView {
     type Outcome;
     /// Write `setup` and start the acquisition (fw: Acquire::start). Called by `start_shown` only.
     fn start(&mut self, setup: &Setup) -> Self::Outcome;
-    /// The outcome is a started acquisition.
-    fn started(outcome: &Self::Outcome) -> bool;
+    /// Why nothing was started; None = the acquisition runs.
+    fn refused(outcome: &Self::Outcome) -> Option<StartRefused>;
     /// A horizontal-position-only change on a held record: pan the shown record (fw: Acquire::pan);
     /// None = running, the caller restarts.
     fn pan(&mut self, shown: &Setup, user: &mut Setup) -> Option<Setup>;

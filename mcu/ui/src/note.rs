@@ -162,6 +162,8 @@ pub enum Message<'a> {
     /// Boot: the calibration record in the internal flash is erased or damaged (`Cal::parse_master` refused it), so no
     /// acquisition starts.
     CalibrationBad,
+    /// A start was refused: the FPGA does not answer with the image of this firmware.
+    FpgaImageBad,
     /// Boot: the settings of this start are the factory ones.
     Settings(SettingsFallback),
     /// Boot: SYSTEM/TABLE.BIN (the original firmware's copy of the calibration) differs from the calibration in this
@@ -256,6 +258,7 @@ impl Message<'_> {
             | Message::TableChanged
             | Message::TableMissing => (Tone::Hint, Span::UntilKey),
             Message::CalibrationBad
+            | Message::FpgaImageBad
             | Message::Settings(_)
             | Message::SelfCal(_)
             | Message::FpgaRestarted { .. }
@@ -304,6 +307,7 @@ impl fmt::Display for Message<'_> {
             Message::UsbHostWriting => USB_HOST_WRITING,
             Message::SelfCalNeeded => slow_str!("Self-cal needed"),
             Message::CalibrationBad => slow_str!("Calibration record bad - no trace"),
+            Message::FpgaImageBad => slow_str!("FPGA image does not answer - no trace"),
             Message::Settings(why) => why.line().1,
             Message::TableChanged => slow_str!("TABLE.BIN changed: System 2/2 > Restore"),
             Message::TableMissing => slow_str!("TABLE.BIN missing: System 2/2 > Restore"),

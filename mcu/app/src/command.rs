@@ -6,6 +6,7 @@
 //! `App` owns the application state (the fw keeps one value in its owners): the user Setup, the shown
 //! Setup, the last measure results, the autoset run, the Trigger Center wait, the screen mode, the
 //! DMM link request and the generator screen state.
+use crate::acquisition::StartNote;
 use crate::autoset::AutosetRun;
 use crate::controls::{self, Means, RemoteEvent, fft_math_guard, menu_choices};
 use crate::scpi_tree::Mode;
@@ -14,6 +15,7 @@ use fpgamap::measure::Update;
 use fpgamap::start::Setup;
 use ui::gen_screen::GenUi;
 use ui::menu::{Key, KeyResult, Menu, UserSettings};
+use ui::note::Message;
 use ui::refs::RefMenuWrite;
 
 pub(crate) mod generator;
@@ -59,11 +61,13 @@ pub enum Command<'a> {
     /// `*RST` (`UserSettings::reset`), ahead of the message's own ops. An FFT view of the Math
     /// stream goes to CH1.
     ResetChoices,
-    /// RUN/STOP key: toggle a started acquisition.
+    /// RUN/STOP key: toggle a started acquisition; after a refused start: start.
     RunStopToggle,
-    /// `:RUNning RUN|STOP`: a started acquisition to the asked held state.
+    /// `:RUNning RUN|STOP`: a started acquisition to the asked held state; RUN after a refused start:
+    /// start, Err(-241) when it is refused again.
     RunStop { stop: bool },
-    /// AUTO key / `:AUToseton` on a started acquisition: start the autoset passes; `ms` = now.
+    /// AUTO key / `:AUToseton`: start the autoset passes; `ms` = now.
+    /// Err(-241) = the start was refused.
     Autoset { ms: u32 },
     /// Trigger Force on a started acquisition.
     Force,
@@ -81,8 +85,9 @@ pub enum Command<'a> {
     /// next Type key steps from the failed slot (`GenUi::type_failed`): F2 Next walks past a missing ARB<n>.CSV. Only a
     /// selection by a generator key arms that (`arb_by_key`); it ends on a GEN page entry and on a drive change (`drive_changed`).
     GenArbRevert,
-    /// A recalled setting (the Setup `App::load_state` returned) becomes the user Setup; a running
-    /// acquisition restarts with it (`Start::Restart`: a running autoset ends). Ok(true) = it restarted.
+    /// A recalled setting (the Setup `App::load_state` returned) becomes the user Setup and
+    /// the acquisition restarts with it (`Start::Restart`: a running autoset ends). Err(-241) = the start
+    /// was refused.
     Recall(Setup),
 }
 
@@ -122,9 +127,9 @@ pub struct App {
     pub(crate) centre: CentreWait,
     pub(crate) mode: Mode,
     pub(crate) dmm_request: Option<DmmRequest>,
-    /// `restart_with` kept a changed user Setup for RUN on a held record: the front-end shows the note
-    /// "Stopped: applies at Run" (`take_stop_note`; key_after_menu and scpi_apply clear it first).
-    pub(crate) stop_note: bool,
+    /// What the last change of the acquisition has to tell the user (`take_start_note`; key_after_menu
+    /// and scpi_apply clear it first).
+    pub(crate) start_note: Option<StartNote>,
     /// The generator settings: the GEN screen, SCPI and the console read and change these.
     pub(crate) gen: Tracked<GenSettings>,
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
@@ -170,7 +175,7 @@ impl App {
             centre: CentreWait::default(),
             mode: Mode::Osc,
             dmm_request: None,
-            stop_note: false,
+            start_note: None,
             gen: Tracked::new(GenSettings::new()),
             gen_ui: GenUi::new(),
             arb_prev: GenSettings::new().type_pair(),
@@ -329,9 +334,9 @@ impl App {
     pub fn mode(&self) -> Mode {
         self.mode
     }
-    /// A change was deferred to RUN on a held record since the last clear (taken: false afterwards).
-    pub fn take_stop_note(&mut self) -> bool {
-        core::mem::take(&mut self.stop_note)
+    /// The note of the last change (deferred to RUN on a held record, a refused start), once.
+    pub fn take_start_note(&mut self) -> Option<Message<'static>> {
+        self.start_note.take()?.message()
     }
     /// The DMM link request, taken by the fw's DMM service.
     pub fn take_dmm_request(&mut self) -> Option<DmmRequest> {
@@ -396,14 +401,14 @@ impl App {
             }
             Command::RunStopToggle => Ok(self.run_stop_shown(ports)),
             Command::RunStop { stop } => {
-                let toggle = self.acq_setup.is_some_and(|s| ports.held(&s) != stop);
-                Ok(toggle && self.run_stop_shown(ports))
+                let toggle = self.acq_setup.map_or(!stop, |s| ports.held(&s) != stop);
+                let acted = toggle && self.run_stop_shown(ports);
+                self.started()?;
+                Ok(acted)
             }
             Command::Autoset { ms } => {
-                if self.acq_setup.is_none() {
-                    return Ok(false);
-                }
                 self.autoset_begin(ports, ms);
+                self.started()?;
                 Ok(true)
             }
             Command::Force => {
@@ -422,8 +427,19 @@ impl App {
                 self.gen_type_revert();
                 Ok(true)
             }
-            Command::Recall(s) => Ok(self.recall(ports, s)),
+            Command::Recall(s) => {
+                *self.user = s;
+                self.settings.follow_setup(&s);
+                let _ = self.start(Start::Restart, ports);
+                self.started()?;
+                Ok(true)
+            }
         }
+    }
+
+    /// Err(-241) = no acquisition runs, the last start was refused.
+    fn started(&self) -> Result<(), AppError> {
+        self.acq_setup.map(|_| ()).ok_or(scpi::Error::HARDWARE_MISSING)
     }
 
     /// A key other than AUTO ended a running autoset: back to the user's Setup, unless the key
@@ -458,18 +474,6 @@ impl App {
         self.autoset = None;
         self.gen_off(ports);
         self.bode_end(ports); // the output is off already
-    }
-
-    /// `Command::Recall`: true = an acquisition was running and restarted with `s`.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: a menu item press
-    fn recall<P: Ports>(&mut self, ports: &mut P, s: Setup) -> bool {
-        *self.user = s;
-        self.settings.follow_setup(&s);
-        let running = self.acq_setup.is_some();
-        if running {
-            let _ = self.start(Start::Restart, ports);
-        }
-        running
     }
 
     /// Carry out one start sequence (`Start`); the engine's outcome for the caller's reply.
