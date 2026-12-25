@@ -438,8 +438,9 @@ impl Autoset {
         let hidden = cm.hidden_until(s.tb).is_some();
         if let (true, Some(from)) = (hidden, self.look[c].from) {
             // The counter alone saw the signal. The first look is repeated at a timebase that shows
-            // it; a later one waits for that timebase, as the other channel may set another.
-            if self.look[c].taken == 1 {
+            // it; a later one waits for that timebase, as the other channel may set another. After
+            // the last pass none comes: the range of the look was fitted to no signal.
+            if self.look[c].taken == 1 || self.pass >= MAX_PASSES {
                 self.look[c].from = None;
                 (n.range, n.pos) = (from, 0);
             }
@@ -1195,6 +1196,38 @@ mod tests {
             assert!(ends_at_limit, "clips {clips}: {} passes {end:?}", a.pass);
             assert_eq!((end.tb, end.trig_source), (fit_tb(1_000_000), ChannelId::Ch1));
         }
+    }
+
+    /// A channel that is flat off GND in its first two closer looks, and from then on hidden with a
+    /// period that reads differently in each pass (bursts): AUTO does not end at the range of the
+    /// look, which nothing was fitted to.
+    #[test]
+    fn a_channel_hidden_to_the_last_pass_does_not_keep_the_range_of_a_look() {
+        let fast = sine(100, 0, Some(1_000_000));
+        let user_range = range_of(2_000_000);
+        let mut kept = std::vec::Vec::new();
+        for off_gnd in 1..=20 {
+            let mut a = Autoset::new();
+            let mut s = Setup { tb: fit_tb(1_000_000), ..Setup::default() };
+            (s.ch[1].on, s.ch[1].range) = (true, user_range);
+            let end = loop {
+                let slow = |period_ps| ChMeas { hidden: true, ..sine(20, 0, Some(period_ps)) };
+                let m = match a.pass {
+                    0 => sine(0, 0, None),
+                    1 => sine(0, 1000 * off_gnd, None),
+                    n if n % 2 == 0 => slow(10_000_000_000),
+                    _ => slow(100_000_000_000),
+                };
+                match a.step(&s, [Some(fast), Some(m)]) {
+                    Step::Again(n) => s = n,
+                    Step::Done(n) => break n,
+                }
+            };
+            if a.pass == MAX_PASSES && end.ch[1].range < user_range {
+                kept.push((off_gnd, a.look[1].taken, end.ch[1].range));
+            }
+        }
+        assert_eq!(kept, [], "(level of the looks in codes, looks, end range)");
     }
 
     /// A tone at a multiple of the sample rate is a flat record or a slow alias at the user's timebase; AUTO still ends
