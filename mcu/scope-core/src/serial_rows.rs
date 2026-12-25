@@ -307,7 +307,12 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
         )
     };
     match menu::protocol(o) {
-        menu::Protocol::Uart if v.data.is_some() => {
+        menu::Protocol::Uart
+        | menu::Protocol::OneWire
+        | menu::Protocol::Nec
+        | menu::Protocol::Modbus
+            if v.data.is_some() =>
+        {
             let c = menu::config(o, 0);
             let bits = if c.bits == Bits::Eight { 8 } else { 7 };
             let (s1, n) = byte_samples(v.id as u8, bits, c.parity);

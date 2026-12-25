@@ -467,3 +467,22 @@ fn a_list_query_after_the_decode_list_key_never_answers_the_list_before_it() {
     }
     assert_eq!(wrong, [""; 0]);
 }
+
+/// With the event list off only the shown window is decoded, so `:DECode:COUNt?` counts that
+/// window's entries cut at 64, not the 70 of the record.
+#[test]
+fn a_count_with_the_list_off_is_of_the_window_cut_at_64() {
+    let mut b = bench();
+    b.app.settings.set_decode_list(false);
+    b.app.acq_setup = None; // the window of the setup is not asked
+    let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
+    let rec = uart_record(&bytes, 32768, DEC_RATE);
+    let win = Window::new(WMode::Pass, 0, 32768);
+    let key = Key::new(2, DecodeItem::Decode.put(DEFAULT, 1), win, DEC_RATE);
+    let mut j = DecodeJob::new();
+    decoded(&mut j, key, &rec);
+    b.facts.decode = leak(j);
+    let sent = parts(&mut b, ":DEC:COUN?", |_, _| unreachable!("COUNt? does not wait"));
+    b.no_error();
+    assert_eq!(sent.concat(), "64\n");
+}
