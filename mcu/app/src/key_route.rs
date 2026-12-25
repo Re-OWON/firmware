@@ -8,7 +8,7 @@ use crate::controls::fft_options;
 use crate::scpi_tree::Mode;
 use ui::gen_screen::{GenSettings, GenUi};
 use ui::menu::{Act, Event, Key, KeyResult, Menu};
-use ui::note::Note;
+use ui::note::{FileResult, Message, Note};
 
 /// Where `App::key` sends a key; the first matching row wins. The Shot key is the screenshot
 /// (`Act::SaveImage`) on every screen: it neither closes the About page nor touches the DMM, GEN or menu state (no
@@ -155,9 +155,8 @@ impl App {
         }
         gen_limit_notes(note, &self.gen, &self.gen_ui, ms);
         if self.gen_ui.state().note == ui::gen_screen::GenNote::Busy {
-            note_show(note, |n| {
-                n.file_result(ms, ui::note::FileResult::Busy, "");
-            }); // a file load runs: the edit was refused
+            // a file load runs: the edit was refused
+            note.show(ms, Message::File(FileResult::Busy, ""));
         }
         scope_key_note(note, key, ms);
         true
@@ -169,7 +168,7 @@ impl App {
 #[inline(never)]
 pub fn scope_key_note(note: &mut Note, key: Key, ms: u32) {
     if ui::note::scope_key_refused(key) {
-        note_show(note, |n| n.scope_key(ms, key));
+        note.show(ms, Message::ScopeKey(key));
     }
 }
 
@@ -179,24 +178,21 @@ pub fn scope_key_note(note: &mut Note, key: Key, ms: u32) {
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
     use ui::gen_screen::FreqLimit;
-    if let Some((max_mv, ohm)) = g.limit_refused(s) {
-        note_show(note, |n| n.gen_limit(ms, max_mv, ohm));
+    let message = if let Some((max_mv, ohm)) = g.limit_refused(s) {
+        Message::GenLimit { max_mv, ohm }
     } else if let Some(max_mv) = g.offset_limit_refused(s) {
-        note_show(note, |n| n.gen_offset_limit(ms, max_mv));
+        Message::GenOffsetLimit { max_mv }
     } else if let Some(limit) = g.freq_limit_refused(s) {
         match limit {
-            FreqLimit::Max(uhz) => note_show(note, |n| n.gen_freq_max(ms, uhz, s.kind.name())),
-            FreqLimit::Min => note_show(note, |n| n.gen_freq_min(ms)),
+            FreqLimit::Max(max_uhz) => Message::GenFreqMax { max_uhz, shape: s.kind.name() },
+            FreqLimit::Min => Message::GenFreqMin,
         }
     } else if g.edge_refused() {
-        note.gen_edge(ms);
-    }
-}
-
-/// Change the note slot (the band redraws by ui::screen::dirty).
-#[inline(never)]
-pub fn note_show(note: &mut Note, f: impl FnOnce(&mut Note)) {
-    f(note); // the band redraws from the note state (ui::screen::dirty)
+        Message::GenEdge
+    } else {
+        return;
+    };
+    note.show(ms, message);
 }
 
 /// A key press: the note goes (the key still does its job); the band redraws by ui::screen::dirty.

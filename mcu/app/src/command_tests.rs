@@ -23,6 +23,7 @@ use fpgamap::start::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Scpi, Transport};
 use ui::menu::{Event, Key, Menu, UserSettings};
+use ui::note::Message;
 
 /// Engine model. start = fpgamap::start::start, the register sequence of fw acquire::Acquire::start (zero calibration
 /// record; the capture-phase writes of the fw are not modelled); held / run_stop = fw Acquire::held /
@@ -311,7 +312,7 @@ impl Unit {
             assert_eq!(done.failed, None);
             if done.stop_note {
                 // fw pass/scpi_link.rs scpi_apply: the note line after the app ops
-                u.note.stopped_applies_at_run(1000);
+                u.note.show(1000, Message::AppliesAtRun);
             }
         }
         let s = String::from_utf8(out.0).unwrap();

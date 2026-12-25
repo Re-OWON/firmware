@@ -72,9 +72,7 @@ pub(crate) fn sleeptest_pass(ui: &mut UiState, ms: u32, fpga: &mut impl fpgamap:
         fpga.write_raw(app::sleeptest::SLEEP_ROW, v);
     }
     if tick.redraw {
-        crate::pass::notes::note_show(&mut ui.note, |n| {
-            n.sleeptest(ms, app::sleeptest::LABELS[usize::from(tick.text)], tick.left_s);
-        });
+        ui.note.show_text(ms, format_args!("{tick}"));
         ui.redraw.request();
     }
 }

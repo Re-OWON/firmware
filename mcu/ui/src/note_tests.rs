@@ -118,183 +118,157 @@ fn tone_ink(tone: Tone) -> Code {
 /// results stay until the next key.
 #[test]
 fn tone_table_every_put_site() {
-    type Put = fn(&mut Note);
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Put, Tone, Option<u32>); 44] = [
-        ("Saved to S1", |n| n.setting_saved(0, 0), Tone::Info, Some(INFO_MS)),
-        ("Recalled S1", |n| n.setting_recalled(0, 0), Tone::Info, Some(INFO_MS)),
-        ("S1 is empty", |n| n.setting_empty(0, 0), Tone::Hint, Some(ERROR_MS)),
+    let table: [(&str, Message, Tone, Option<u32>); 44] = [
+        ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
+        ("Recalled S1", Message::SettingRecalled(0), Tone::Info, Some(INFO_MS)),
+        ("S1 is empty", Message::SettingEmpty(0), Tone::Hint, Some(ERROR_MS)),
         (
             "Drive not usable",
-            |n| assert!(n.file_result(0, FileResult::NotUsable, "WAVE3.CSV")),
+            Message::File(FileResult::NotUsable, "WAVE3.CSV"),
             Tone::Error,
             Some(ERROR_MS),
         ),
         (
             "Saved WAVE3.CSV",
-            |n| assert!(n.file_result(0, FileResult::Saved, "WAVE3.CSV")),
+            Message::File(FileResult::Saved, "WAVE3.CSV"),
             Tone::Info,
             Some(INFO_MS),
         ),
-        (
-            "Full",
-            |n| assert!(n.file_result(0, FileResult::Full, "WAVE3.CSV")),
-            Tone::Error,
-            Some(ERROR_MS),
-        ),
-        (
-            "No drive",
-            |n| assert!(n.file_result(0, FileResult::NoDrive, "WAVE3.CSV")),
-            Tone::Error,
-            Some(ERROR_MS),
-        ),
-        (
-            "Busy - retry",
-            |n| assert!(n.file_result(0, FileResult::Busy, "WAVE3.CSV")),
-            Tone::Error,
-            Some(ERROR_MS),
-        ),
+        ("Full", Message::File(FileResult::Full, "WAVE3.CSV"), Tone::Error, Some(ERROR_MS)),
+        ("No drive", Message::File(FileResult::NoDrive, "WAVE3.CSV"), Tone::Error, Some(ERROR_MS)),
+        ("Busy - retry", Message::File(FileResult::Busy, "WAVE3.CSV"), Tone::Error, Some(ERROR_MS)),
         (
             "Write error - not saved",
-            |n| assert!(n.file_result(0, FileResult::WriteError, "WAVE3.CSV")),
+            Message::File(FileResult::WriteError, "WAVE3.CSV"),
             Tone::Error,
             Some(ERROR_MS),
         ),
         (
             "WAVE3.CSV exists",
-            |n| assert!(n.file_result(0, FileResult::Exists, "WAVE3.CSV")),
+            Message::File(FileResult::Exists, "WAVE3.CSV"),
             Tone::Error,
             Some(ERROR_MS),
         ),
-        (
-            "No file",
-            |n| assert!(n.file_result(0, FileResult::NoFile, "ARB3.CSV")),
-            Tone::Hint,
-            Some(ERROR_MS),
-        ),
+        ("No file", Message::File(FileResult::NoFile, "ARB3.CSV"), Tone::Hint, Some(ERROR_MS)),
         (
             "ARB3.CSV: bad file",
-            |n| assert!(n.file_result(0, FileResult::BadFile, "ARB3.CSV")),
+            Message::File(FileResult::BadFile, "ARB3.CSV"),
             Tone::Error,
             Some(ERROR_MS),
         ),
-        ("Battery low - not saved", |n| n.battery_low(0), Tone::Error, Some(ERROR_MS)),
-        ("USB host writing - retry", |n| n.usb_host_writing(0), Tone::Error, Some(ERROR_MS)),
-        ("Self-cal needed", |n| n.selfcal_needed(0), Tone::Hint, Some(ERROR_MS)),
-        ("Calibration record bad - no trace", |n| n.cal_refused(0), Tone::Error, UNTIL_KEY),
-        ("Done", |n| assert!(n.selfcal_result(0, SelfCalNote::Done)), Tone::Info, UNTIL_KEY),
+        ("Battery low - not saved", Message::BatteryLow, Tone::Error, Some(ERROR_MS)),
+        ("USB host writing - retry", Message::UsbHostWriting, Tone::Error, Some(ERROR_MS)),
+        ("Self-cal needed", Message::SelfCalNeeded, Tone::Hint, Some(ERROR_MS)),
+        ("Calibration record bad - no trace", Message::CalibrationBad, Tone::Error, UNTIL_KEY),
+        ("Done", Message::SelfCal(SelfCalNote::Done), Tone::Info, UNTIL_KEY),
         (
             "Inputs not idle - disconnect them",
-            |n| assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::Signal))),
+            Message::SelfCal(SelfCalNote::Failed(Fail::Signal)),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "Inputs not idle - disconnect them",
-            |n| assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::Clipped))),
+            Message::SelfCal(SelfCalNote::Failed(Fail::Clipped)),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "Offset out of range",
-            |n| assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::Range))),
+            Message::SelfCal(SelfCalNote::Failed(Fail::Range)),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "Did not converge",
-            |n| assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::NoConverge))),
+            Message::SelfCal(SelfCalNote::Failed(Fail::NoConverge)),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "No acquisition - retry",
-            |n| assert!(n.selfcal_result(0, SelfCalNote::NoAcquisition)),
+            Message::SelfCal(SelfCalNote::NoAcquisition),
             Tone::Error,
             UNTIL_KEY,
         ),
+        ("Cancelled", Message::SelfCal(SelfCalNote::Cancelled), Tone::Info, UNTIL_KEY),
         (
-            "Cancelled",
-            |n| assert!(n.selfcal_result(0, SelfCalNote::Cancelled)),
-            Tone::Info,
+            "FPGA clock fault: restarted",
+            Message::FpgaRestarted { generator_was_on: false },
+            Tone::Error,
             UNTIL_KEY,
         ),
-        ("FPGA clock fault: restarted", |n| n.fpga_restarted(0, false), Tone::Error, UNTIL_KEY),
         (
             "FPGA clock fault: restarted, generator off",
-            |n| n.fpga_restarted(0, true),
+            Message::FpgaRestarted { generator_was_on: true },
             Tone::Error,
             UNTIL_KEY,
         ),
-        ("FPGA clock fault: switch off and on", |n| n.fpga_clock_fault(0), Tone::Error, UNTIL_KEY),
+        ("FPGA clock fault: switch off and on", Message::FpgaClockFault, Tone::Error, UNTIL_KEY),
         (
             "FPGA image missing: charge, press Power",
-            |n| n.fpga_update(0, FpgaUpdate::Broken),
+            Message::FpgaUpdate(FpgaUpdate::Broken),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "No FPGA image: charge, switch off and on",
-            |n| n.fpga_update(0, FpgaUpdate::Missing),
+            Message::FpgaUpdate(FpgaUpdate::Missing),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "Settings lost - factory settings loaded",
-            |n| n.settings_fallback(0, SettingsFallback::Damaged),
+            Message::Settings(SettingsFallback::Damaged),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "Settings format changed - factory settings",
-            |n| n.settings_fallback(0, SettingsFallback::OtherVersion),
+            Message::Settings(SettingsFallback::OtherVersion),
             Tone::Hint,
             UNTIL_KEY,
         ),
         (
             "No drive - settings are not kept",
-            |n| n.settings_fallback(0, SettingsFallback::NoDrive),
+            Message::Settings(SettingsFallback::NoDrive),
             Tone::Error,
             UNTIL_KEY,
         ),
         (
             "Drive not usable: System > System > Unsafe",
-            |n| n.settings_fallback(0, SettingsFallback::NoStore),
+            Message::Settings(SettingsFallback::NoStore),
             Tone::Error,
             UNTIL_KEY,
         ),
+        ("TABLE.BIN changed: System 2/2 > Restore", Message::TableChanged, Tone::Hint, UNTIL_KEY),
+        ("TABLE.BIN missing: System 2/2 > Restore", Message::TableMissing, Tone::Hint, UNTIL_KEY),
+        ("TABLE.BIN restored", Message::TableRestored(true), Tone::Info, Some(INFO_MS)),
+        ("TABLE.BIN not restored", Message::TableRestored(false), Tone::Error, Some(ERROR_MS)),
         (
-            "TABLE.BIN changed: System 2/2 > Restore",
-            |n| n.table_changed(0, false),
-            Tone::Hint,
-            UNTIL_KEY,
-        ),
-        (
-            "TABLE.BIN missing: System 2/2 > Restore",
-            |n| n.table_changed(0, true),
-            Tone::Hint,
-            UNTIL_KEY,
-        ),
-        ("TABLE.BIN restored", |n| n.table_restored(0, true), Tone::Info, Some(INFO_MS)),
-        ("TABLE.BIN not restored", |n| n.table_restored(0, false), Tone::Error, Some(ERROR_MS)),
-        ("Max 2.500", |n| n.gen_limit(0, 2500, Some(50)), Tone::Hint, Some(ERROR_MS)),
-        ("Max 5.000", |n| n.gen_limit(0, 5000, None), Tone::Hint, Some(ERROR_MS)),
-        ("Max offset 1.250", |n| n.gen_offset_limit(0, 1250), Tone::Hint, Some(ERROR_MS)),
-        (
-            "Max 25.000",
-            |n| n.gen_freq_max(0, 25_000_000_000_000, "Sine"),
+            "Max 2.500",
+            Message::GenLimit { max_mv: 2500, ohm: Some(50) },
             Tone::Hint,
             Some(ERROR_MS),
         ),
-        ("Min 0.1", |n| n.gen_freq_min(0), Tone::Hint, Some(ERROR_MS)),
-        ("Scope key - Mode to the scope", |n| n.scope_key(0, Key::Ch1), Tone::Hint, Some(ERROR_MS)),
-        ("No signal", |n| n.no_signal(0), Tone::Hint, Some(ERROR_MS)),
-        ("Upgrade armed", |n| n.upgrade_armed(0), Tone::Info, Some(INFO_MS)),
+        ("Max 5.000", Message::GenLimit { max_mv: 5000, ohm: None }, Tone::Hint, Some(ERROR_MS)),
+        ("Max offset 1.250", Message::GenOffsetLimit { max_mv: 1250 }, Tone::Hint, Some(ERROR_MS)),
+        (
+            "Max 25.000",
+            Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" },
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        ("Min 0.1", Message::GenFreqMin, Tone::Hint, Some(ERROR_MS)),
+        ("Scope key - Mode to the scope", Message::ScopeKey(Key::Ch1), Tone::Hint, Some(ERROR_MS)),
+        ("No signal", Message::NoSignal, Tone::Hint, Some(ERROR_MS)),
+        ("Upgrade armed", Message::UpgradeArmed, Tone::Info, Some(INFO_MS)),
     ];
     let mut seen = std::vec::Vec::new();
-    for (text, put, tone, time) in table {
+    for (text, message, tone, time) in table {
         let mut n = Note::new();
-        put(&mut n);
+        assert!(n.show(0, message));
         let shown = n.text().expect("shown");
         assert!(shown.starts_with(text), "{shown:?} vs {text:?}");
         assert_eq!(n.tone(), tone, "{text}");
@@ -315,12 +289,20 @@ fn tone_table_every_put_site() {
     }
 }
 
+/// A cut inside a character drops that character, not the note.
+#[test]
+fn an_overlong_text_is_cut_between_characters() {
+    let fits = "x".repeat(MAX_CHARS - 1);
+    let n = Note::showing(&std::format!("{fits}\u{3a9}"), Tone::Info);
+    assert_eq!(n.text(), Some(fits.as_str()));
+}
+
 /// Every scope key on DMM / GEN shows the same refusal text.
 #[test]
 fn scope_key_one_refusal_text() {
     for k in [Key::Ch1, Key::Ch2, Key::Chan, Key::Hor, Key::Cursor] {
         let mut n = Note::new();
-        n.scope_key(0, k);
+        n.show(0, Message::ScopeKey(k));
         check(&n, "Scope key - Mode to the scope", Tone::Hint);
     }
 }
@@ -328,44 +310,44 @@ fn scope_key_one_refusal_text() {
 #[test]
 fn setting_saved_to_s3() {
     let mut n = Note::new();
-    n.setting_saved(0, 2);
+    n.show(0, Message::SettingSaved(2));
     check(&n, "Saved to S3", Tone::Info);
 }
 
 #[test]
 fn setting_recalled_s3() {
     let mut n = Note::new();
-    n.setting_recalled(0, 2);
+    n.show(0, Message::SettingRecalled(2));
     check(&n, "Recalled S3", Tone::Info);
 }
 
 #[test]
 fn setting_s3_is_empty() {
     let mut n = Note::new();
-    n.setting_empty(0, 2);
+    n.show(0, Message::SettingEmpty(2));
     check(&n, "S3 is empty", Tone::Hint);
 }
 
 #[test]
 fn file_saved_wave3_csv_and_image() {
     let mut n = Note::new();
-    assert!(n.file_result(0, FileResult::Saved, "WAVE3.CSV"));
+    assert!(n.show(0, Message::File(FileResult::Saved, "WAVE3.CSV")));
     check(&n, "Saved WAVE3.CSV", Tone::Info);
-    assert!(n.file_result(0, FileResult::Saved, "IMAGE3.BMP"));
+    assert!(n.show(0, Message::File(FileResult::Saved, "IMAGE3.BMP")));
     check(&n, "Saved IMAGE3.BMP", Tone::Info);
 }
 
 #[test]
 fn file_battery_low_not_saved() {
     let mut n = Note::new();
-    n.battery_low(0);
+    n.show(0, Message::BatteryLow);
     check(&n, "Battery low - not saved", Tone::Error);
 }
 
 #[test]
 fn file_usb_host_writing_retry() {
     let mut n = Note::new();
-    n.usb_host_writing(0);
+    n.show(0, Message::UsbHostWriting);
     check(&n, "USB host writing - retry", Tone::Error);
 }
 
@@ -374,7 +356,7 @@ fn file_usb_host_writing_retry() {
 #[test]
 fn trigger_centre_chord_no_signal() {
     let mut n = Note::new();
-    n.no_signal(0);
+    n.show(0, Message::NoSignal);
     check(&n, "No signal", Tone::Hint);
     assert_eq!(n.tag(), "NoSig");
     assert!(n.expire(ERROR_MS));
@@ -385,7 +367,7 @@ fn trigger_centre_chord_no_signal() {
 #[test]
 fn stopped_applies_at_run_hint() {
     let mut n = Note::new();
-    n.stopped_applies_at_run(0);
+    n.show(0, Message::AppliesAtRun);
     check(&n, "Stopped: applies at Run", Tone::Hint);
     assert_eq!(n.tag(), "");
 }
@@ -393,9 +375,9 @@ fn stopped_applies_at_run_hint() {
 #[test]
 fn file_full_and_no_drive() {
     let mut n = Note::new();
-    assert!(n.file_result(0, FileResult::Full, "WAVE3.CSV"));
+    assert!(n.show(0, Message::File(FileResult::Full, "WAVE3.CSV")));
     check(&n, "Full", Tone::Error);
-    assert!(n.file_result(0, FileResult::NoDrive, "WAVE3.CSV"));
+    assert!(n.show(0, Message::File(FileResult::NoDrive, "WAVE3.CSV")));
     check(&n, "No drive", Tone::Error);
 }
 
@@ -410,7 +392,7 @@ fn file_results_without_a_design_text_are_not_routed() {
         FileResult::LogStopped,
         FileResult::BadName,
     ] {
-        assert!(!n.file_result(0, r, "WAVE3.CSV"), "{r:?}");
+        assert!(!n.show(0, Message::File(r, "WAVE3.CSV")), "{r:?}");
         assert_eq!(n.text(), None, "{r:?}");
     }
 }
@@ -455,7 +437,7 @@ fn file_result_words() {
 #[test]
 fn file_list_cut() {
     let mut n = Note::new();
-    assert!(n.file_result(0, FileResult::ListCut, "DECODE.CSV"));
+    assert!(n.show(0, Message::File(FileResult::ListCut, "DECODE.CSV")));
     check(&n, "Saved DECODE.CSV, list cut", Tone::Hint);
 }
 
@@ -463,66 +445,66 @@ fn file_list_cut() {
 #[test]
 fn file_no_file() {
     let mut n = Note::new();
-    assert!(n.file_result(0, FileResult::NoFile, "ARB3.CSV"));
+    assert!(n.show(0, Message::File(FileResult::NoFile, "ARB3.CSV")));
     check(&n, "No file", Tone::Hint);
 }
 
 #[test]
 fn file_busy_retry() {
     let mut n = Note::new();
-    assert!(n.file_result(0, FileResult::Busy, "WAVE3.CSV"));
+    assert!(n.show(0, Message::File(FileResult::Busy, "WAVE3.CSV")));
     check(&n, "Busy - retry", Tone::Error);
 }
 
 #[test]
 fn file_write_error_not_saved() {
     let mut n = Note::new();
-    assert!(n.file_result(0, FileResult::WriteError, "WAVE3.CSV"));
+    assert!(n.show(0, Message::File(FileResult::WriteError, "WAVE3.CSV")));
     check(&n, "Write error - not saved", Tone::Error);
 }
 
 #[test]
 fn file_exists() {
     let mut n = Note::new();
-    assert!(n.file_result(0, FileResult::Exists, "IMAGE3.BMP"));
+    assert!(n.show(0, Message::File(FileResult::Exists, "IMAGE3.BMP")));
     check(&n, "IMAGE3.BMP exists", Tone::Error);
 }
 
 #[test]
 fn gen_offset_limit() {
     let mut n = Note::new();
-    n.gen_offset_limit(0, 1250);
+    n.show(0, Message::GenOffsetLimit { max_mv: 1250 });
     check(&n, &std::format!("Max offset 1.250{GAP}V at this amplitude"), Tone::Hint);
 }
 
 #[test]
 fn gen_freq_max_for_sine() {
     let mut n = Note::new();
-    n.gen_freq_max(0, 25_000_000_000_000, "Sine");
+    n.show(0, Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" });
     check(&n, &std::format!("Max 25.000{GAP}MHz for Sine"), Tone::Hint);
     // the real top of each shape (fpgamap gen.rs max_uhz): sine 30 MHz, square 6, ramp 1
-    n.gen_freq_max(0, 6_000_000_000_000, "Square");
+    n.show(0, Message::GenFreqMax { max_uhz: 6_000_000_000_000, shape: "Square" });
     check(&n, &std::format!("Max 6.000{GAP}MHz for Square"), Tone::Hint);
 }
 
 #[test]
 fn gen_freq_min() {
     let mut n = Note::new();
-    n.gen_freq_min(0);
+    n.show(0, Message::GenFreqMin);
     check(&n, &std::format!("Min 0.1{GAP}Hz"), Tone::Hint);
 }
 
 #[test]
 fn gen_edge() {
     let mut n = Note::new();
-    n.gen_edge(0);
+    n.show(0, Message::GenEdge);
     check(&n, "At limit", Tone::Hint);
 }
 
 #[test]
 fn selfcal_done() {
     let mut n = Note::new();
-    assert!(n.selfcal_result(0, SelfCalNote::Done));
+    assert!(n.show(0, Message::SelfCal(SelfCalNote::Done)));
     check(&n, "Done", Tone::Info);
     assert_eq!(n.tag(), "Done");
 }
@@ -530,7 +512,7 @@ fn selfcal_done() {
 #[test]
 fn selfcal_not_saved() {
     let mut n = Note::new();
-    assert!(n.selfcal_result(0, SelfCalNote::Unsaved));
+    assert!(n.show(0, Message::SelfCal(SelfCalNote::Unsaved)));
     check(&n, "Done - not saved, lost at power-off", Tone::Error);
     assert_eq!(n.tag(), "Unsaved");
     assert!(!n.expire(1_000_000), "stays until the next key");
@@ -540,7 +522,7 @@ fn selfcal_not_saved() {
 fn selfcal_inputs_not_idle() {
     let mut n = Note::new();
     for end in [SelfCalNote::Failed(Fail::Signal), SelfCalNote::Failed(Fail::Clipped)] {
-        assert!(n.selfcal_result(0, end));
+        assert!(n.show(0, Message::SelfCal(end)));
         check(&n, "Inputs not idle - disconnect them", Tone::Error);
         assert_eq!(n.tag(), end.tag());
     }
@@ -549,14 +531,14 @@ fn selfcal_inputs_not_idle() {
 #[test]
 fn selfcal_offset_out_of_range() {
     let mut n = Note::new();
-    assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::Range)));
+    assert!(n.show(0, Message::SelfCal(SelfCalNote::Failed(Fail::Range))));
     check(&n, "Offset out of range", Tone::Error);
 }
 
 #[test]
 fn selfcal_did_not_converge() {
     let mut n = Note::new();
-    assert!(n.selfcal_result(0, SelfCalNote::Failed(Fail::NoConverge)));
+    assert!(n.show(0, Message::SelfCal(SelfCalNote::Failed(Fail::NoConverge))));
     check(&n, "Did not converge", Tone::Error);
 }
 
@@ -566,7 +548,7 @@ fn selfcal_no_acquisition_retry() {
     for end in
         [SelfCalNote::Failed(Fail::NoData), SelfCalNote::NoCalibration, SelfCalNote::NoAcquisition]
     {
-        assert!(n.selfcal_result(0, end));
+        assert!(n.show(0, Message::SelfCal(end)));
         check(&n, "No acquisition - retry", Tone::Error);
     }
 }
@@ -574,9 +556,9 @@ fn selfcal_no_acquisition_retry() {
 #[test]
 fn selfcal_cancelled() {
     let mut n = Note::new();
-    assert!(n.selfcal_result(0, SelfCalNote::Cancelled));
+    assert!(n.show(0, Message::SelfCal(SelfCalNote::Cancelled)));
     check(&n, "Cancelled", Tone::Info);
-    assert!(!n.selfcal_result(0, SelfCalNote::Running), "state words are not results");
+    assert!(!n.show(0, Message::SelfCal(SelfCalNote::Running)), "state words are not results");
 }
 
 /// GEN: Up on the Amplitude field at the limit -> "Max 2.500Vpp at 50Ω" (the key's state, not a
@@ -591,7 +573,7 @@ fn gen_limit_refused_step() {
     g.key(Key::Up);
     let (mv, ohm) = g.limit_refused().expect("refused");
     let mut n = Note::new();
-    n.gen_limit(0, mv, ohm);
+    n.show(0, Message::GenLimit { max_mv: mv, ohm });
     check(&n, &std::format!("Max 2.500{GAP}Vpp at 50{GAP}{OHM}"), Tone::Hint);
     // the next key clears the refusal; a step below the limit is no refusal
     g.key(Key::Down);
@@ -601,7 +583,7 @@ fn gen_limit_refused_step() {
     g.set(Field::Ampl, 5000);
     g.key(Key::Up);
     let (mv, ohm) = g.limit_refused().expect("refused at High Z");
-    n.gen_limit(0, mv, ohm);
+    n.show(0, Message::GenLimit { max_mv: mv, ohm });
     check(&n, &std::format!("Max 5.000{GAP}Vpp at High Z"), Tone::Hint);
 }
 
@@ -621,29 +603,29 @@ fn gen_down_and_other_fields_are_no_limit_refusal() {
 #[test]
 fn upgrade_armed() {
     let mut n = Note::new();
-    n.upgrade_armed(0);
+    n.show(0, Message::UpgradeArmed);
     check(&n, "Upgrade armed: switch off and on to update", Tone::Info);
 }
 
 #[test]
 fn timing_info_3s_error_5s_selfcal_until_key() {
     let mut n = Note::new();
-    n.setting_saved(1000, 0);
+    n.show(1000, Message::SettingSaved(0));
     assert!(!n.expire(1000 + INFO_MS - 1));
     assert!(n.text().is_some());
     assert!(n.expire(1000 + INFO_MS), "info goes after 3 s");
     assert_eq!(n.text(), None);
     assert!(!n.expire(1000 + INFO_MS), "gone once");
-    n.battery_low(5000);
+    n.show(5000, Message::BatteryLow);
     assert!(!n.expire(5000 + INFO_MS), "an error outlasts 3 s");
     assert!(n.expire(5000 + ERROR_MS), "error goes after 5 s");
-    n.selfcal_result(10, SelfCalNote::Done);
+    n.show(10, Message::SelfCal(SelfCalNote::Done));
     assert!(!n.expire(10u32.wrapping_add(1_000_000)), "a Self-cal result stays");
     assert!(n.clear(), "any key clears it");
     assert_eq!((n.text(), n.tag()), (None, ""));
     assert!(!n.clear());
     // the ms counter wraps
-    n.setting_saved(u32::MAX - 10, 0);
+    n.show(u32::MAX - 10, Message::SettingSaved(0));
     assert!(!n.expire(u32::MAX));
     assert!(n.expire(INFO_MS - 11));
 }
@@ -658,17 +640,6 @@ fn note_shows_nothing_when_empty() {
         n.draw(f);
     });
     assert_eq!(base.as_bytes(), with.as_bytes());
-}
-
-#[test]
-fn sleeptest_line_with_seconds_or_bare_stays_until_key() {
-    let mut n = Note::new();
-    n.sleeptest(0, "2/6 ADC SLEEP", 60);
-    assert_eq!(n.text(), Some("2/6 ADC SLEEP 60s"));
-    assert!(!n.expire(1_000_000), "the state line stays");
-    n.sleeptest(0, "SLEEPTEST DONE", 0);
-    assert_eq!(n.text(), Some("SLEEPTEST DONE"));
-    assert!(n.clear());
 }
 
 /// The four notes of a start on factory settings: exact text, tone, console tag, kept until a key, inside the band in this
@@ -693,7 +664,7 @@ fn settings_fallback_notes_text_tag_and_picture() {
     ];
     for (why, text, tone, tag) in want {
         let mut n = Note::new();
-        n.settings_fallback(7, why);
+        n.show(7, Message::Settings(why));
         check(&n, text, tone);
         assert_eq!(n.tag(), tag);
         assert!(!n.expire(1_000_000), "{text}: stays until a key");
@@ -720,12 +691,12 @@ fn text_width_of(text: &str) -> i32 {
 #[test]
 fn boot_notes_last_call_is_on_the_screen() {
     let mut n = Note::new();
-    n.selfcal_needed(0);
-    n.settings_fallback(0, SettingsFallback::Damaged);
+    n.show(0, Message::SelfCalNeeded);
+    n.show(0, Message::Settings(SettingsFallback::Damaged));
     assert_eq!(n.text(), Some("Settings lost - factory settings loaded"));
-    n.cal_refused(0);
+    n.show(0, Message::CalibrationBad);
     assert_eq!(n.text(), Some("Calibration record bad - no trace"));
-    n.selfcal_needed(0);
-    n.settings_fallback(0, SettingsFallback::NoDrive);
+    n.show(0, Message::SelfCalNeeded);
+    n.show(0, Message::Settings(SettingsFallback::NoDrive));
     assert_eq!((n.text(), n.tag()), (Some("No drive - settings are not kept"), "NoDrive"));
 }

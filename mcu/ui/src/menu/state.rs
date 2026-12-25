@@ -586,18 +586,14 @@ impl Menu {
     ) -> bool {
         let taken = u.take_lane1(owner, fft);
         // One press ends lane 1 and a Hold mode (FFT of CH1+CH2): one note names both, on the
-        // item that shows the lane note (the Hold note shows on Hold only and would replace it).
+        // items that show the lane note (Hold itself is on another page).
         let both = usize::from(taken.hold_off);
         let text = match taken.off {
             Some(LaneOwner::Trend) => ["Trend off", LANE_HOLD_TREND][both],
             Some(LaneOwner::Math) => ["Math off", LANE_HOLD_MATH][both],
             Some(LaneOwner::Fft) => "FFT off",
-            Some(LaneOwner::Ch2) | None => {
-                if taken.hold_off {
-                    self.set_note(Act::Hold, "Normal");
-                }
-                return false;
-            }
+            Some(LaneOwner::Ch2) | None if taken.hold_off => "Hold off",
+            Some(LaneOwner::Ch2) | None => return false,
         };
         self.set_note(Act::Lane1, text);
         taken.off == Some(LaneOwner::Fft)

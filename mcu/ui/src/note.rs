@@ -6,13 +6,14 @@
 //! LINE border so it reads as a box over the GEN preview. One slot (`Note`) owned by the fw main loop, drawn last by
 //! every screen (`draw`).
 //!
-//! The texts are the fixed ones below only; a result with no text here stays where it was (the menu item
-//! box, `menu::Menu::set_note`) and its method here returns false (the caller keeps the old path). A number touches its unit and the Ohm sign as the Greek capital omega (the faces carry it): "2.500Vpp at
-//! 50Ω".
+//! `Message` lists what the line can say, `Note::show` shows it; a result with no text here stays where it was (the menu
+//! item box, `menu::Menu::set_note`) and `show` returns false. A number touches its unit and the Ohm sign as the Greek
+//! capital omega (the faces carry it): "2.500Vpp at 50Ω".
 
 use crate::draw::outline;
 use crate::draw::{Area, rect, text, text_width};
 use crate::menu::Key;
+use crate::menu::slow_str;
 use crate::selfcal_note::SelfCalNote;
 use crate::{Code, Frame, WIDTH, palette};
 use core::fmt::{self, Write};
@@ -104,11 +105,255 @@ pub enum FpgaUpdate {
     Refused,
 }
 
+impl SettingsFallback {
+    /// The console tag (`NOTE?`) and the text.
+    fn line(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Damaged => ("Lost", slow_str!("Settings lost - factory settings loaded")),
+            Self::OtherVersion => {
+                ("Format", slow_str!("Settings format changed - factory settings"))
+            }
+            Self::NoDrive => ("NoDrive", slow_str!("No drive - settings are not kept")),
+            // the way out: System > System > Unsafe drive lets a PC check or format the drive
+            Self::NoStore => ("NoStore", slow_str!("Drive not usable: System > System > Unsafe")),
+        }
+    }
+}
+
+impl FpgaUpdate {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Written => slow_str!("FPGA updated: switch off and on"),
+            Self::OtherApp => slow_str!("Update file: FPGA image of another app"),
+            Self::Damaged => slow_str!("Update file damaged: copy it again"),
+            Self::BatteryLow => slow_str!("FPGA update waits: charge, switch off and on"),
+            Self::NotWritten => slow_str!("FPGA update failed: old image kept"),
+            Self::Broken => slow_str!("FPGA image missing: charge, press Power"),
+            Self::Missing => slow_str!("No FPGA image: charge, switch off and on"),
+            Self::NoFile => slow_str!("No update: no REOWON.UPP on the drive"),
+            Self::Refused => slow_str!("Update refused: file wrong or damaged"),
+        }
+    }
+}
+
+/// What the note line can say.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Message<'a> {
+    /// Save > Setting: the slot is 0-based, shown 1-based.
+    SettingSaved(usize),
+    SettingRecalled(usize),
+    SettingEmpty(usize),
+    /// The end of a file action on the named file. `Note::show` is false for a result with no text: the caller keeps
+    /// its `word` in the item box.
+    File(FileResult, &'a str),
+    BatteryLow,
+    UsbHostWriting,
+    /// Boot: the stored Self-cal was measured on another FPGA build or fw arithmetic (settings::selfcal_check).
+    SelfCalNeeded,
+    /// Boot: the calibration record in the internal flash is erased or damaged (`Cal::parse_master` refused it), so no
+    /// acquisition starts.
+    CalibrationBad,
+    /// Boot: the settings of this start are the factory ones.
+    Settings(SettingsFallback),
+    /// Boot: SYSTEM/TABLE.BIN (the original firmware's copy of the calibration) differs from the calibration in this
+    /// scope's flash. The Restore item of System page 2 writes it again.
+    TableChanged,
+    /// Boot: the drive has no SYSTEM/TABLE.BIN.
+    TableMissing,
+    /// The end of System page 2 Restore: true = the file now equals the calibration.
+    TableRestored(bool),
+    /// The end of a Self-cal in plain words. `Note::show` is false while it runs.
+    SelfCal(SelfCalNote),
+    /// An amplitude step refused by the limit; `ohm` None = High Z.
+    GenLimit {
+        max_mv: u32,
+        ohm: Option<u16>,
+    },
+    /// An Offset step refused by the level limit: the largest offset magnitude the amplitude leaves.
+    GenOffsetLimit {
+        max_mv: u32,
+    },
+    /// An Up / Down step that did not move at the field's limit (High, Low, the smallest
+    /// Amplitude, the modulation rows ...).
+    GenEdge,
+    /// A Freq/Period step clamped at the top frequency of the shape of this name (all are >= 1 MHz).
+    GenFreqMax {
+        max_uhz: u64,
+        shape: &'a str,
+    },
+    /// A Freq/Period step clamped at the lowest frequency.
+    GenFreqMin,
+    /// A scope key (`scope_key_refused`) on the DMM / GEN screen: one text for every such key, what was refused - what
+    /// to do.
+    ScopeKey(Key),
+    /// The Up+Down Trigger Center chord with the source off / nothing running (the menu item keeps its item-box note).
+    NoSignal,
+    /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held record's Setup, the
+    /// change waits for RUN.
+    AppliesAtRun,
+    /// The image was loaded again after a lost PLL lock (the user may not have been looking). The settings are back,
+    /// only the generator output stays off after a load, so the text says so when it was on.
+    FpgaRestarted {
+        generator_was_on: bool,
+    },
+    /// A PLL lost its lock again, or the reload did not start: nothing more is tried.
+    FpgaClockFault,
+    FpgaUpdate(FpgaUpdate),
+    UpgradeArmed,
+}
+
+impl Message<'_> {
+    /// Ink and time. None = there is no text for it.
+    fn tone(&self) -> Option<(Tone, Span)> {
+        Some(match *self {
+            Message::SettingSaved(_)
+            | Message::SettingRecalled(_)
+            | Message::File(FileResult::Saved, _)
+            | Message::TableRestored(true)
+            | Message::UpgradeArmed => (Tone::Info, Span::Timed),
+            Message::File(
+                FileResult::NoData
+                | FileResult::NoList
+                | FileResult::ChannelOff
+                | FileResult::LogFull
+                | FileResult::LogStopped
+                | FileResult::BadName,
+                _,
+            )
+            | Message::SelfCal(SelfCalNote::Running) => return None,
+            Message::SettingEmpty(_)
+            | Message::File(FileResult::NoFile | FileResult::ListCut, _)
+            | Message::SelfCalNeeded
+            | Message::GenLimit { .. }
+            | Message::GenOffsetLimit { .. }
+            | Message::GenEdge
+            | Message::GenFreqMax { .. }
+            | Message::GenFreqMin
+            | Message::ScopeKey(_)
+            | Message::NoSignal
+            | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
+            Message::File(..)
+            | Message::BatteryLow
+            | Message::UsbHostWriting
+            | Message::TableRestored(false) => (Tone::Error, Span::Timed),
+            Message::SelfCal(SelfCalNote::Done | SelfCalNote::Cancelled)
+            | Message::FpgaUpdate(FpgaUpdate::Written) => (Tone::Info, Span::UntilKey),
+            // the format change is the planned reset after an update, the others are failures
+            Message::Settings(SettingsFallback::OtherVersion)
+            | Message::TableChanged
+            | Message::TableMissing => (Tone::Hint, Span::UntilKey),
+            Message::CalibrationBad
+            | Message::Settings(_)
+            | Message::SelfCal(_)
+            | Message::FpgaRestarted { .. }
+            | Message::FpgaClockFault
+            | Message::FpgaUpdate(_) => (Tone::Error, Span::UntilKey),
+        })
+    }
+
+    /// The short tag the console `NOTE?` reads.
+    fn tag(&self) -> &'static str {
+        match *self {
+            Message::Settings(why) => why.line().0,
+            Message::SelfCal(end) => end.tag(),
+            Message::NoSignal => "NoSig",
+            _ => "",
+        }
+    }
+}
+
+impl fmt::Display for Message<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let fixed = match *self {
+            Message::SettingSaved(slot) => return write!(f, "Saved to S{}", slot + 1),
+            Message::SettingRecalled(slot) => return write!(f, "Recalled S{}", slot + 1),
+            Message::SettingEmpty(slot) => return write!(f, "S{} is empty", slot + 1),
+            Message::File(result, name) => return file_text(f, result, name),
+            Message::GenLimit { max_mv, ohm } => {
+                write!(f, "Max {}{UNIT_GAP}Vpp at ", Milli(max_mv))?;
+                match ohm {
+                    Some(ohm) => return write!(f, "{ohm}{UNIT_GAP}{OHM_TEXT}"),
+                    None => "High Z",
+                }
+            }
+            Message::GenOffsetLimit { max_mv } => {
+                return write!(f, "Max offset {}{UNIT_GAP}V at this amplitude", Milli(max_mv));
+            }
+            Message::GenFreqMax { max_uhz, shape } => {
+                let max_khz = Milli((max_uhz / 1_000_000_000) as u32);
+                return write!(f, "Max {max_khz}{UNIT_GAP}MHz for {shape}");
+            }
+            Message::FpgaRestarted { generator_was_on } => {
+                f.write_str(slow_str!("FPGA clock fault: restarted"))?;
+                if generator_was_on { slow_str!(", generator off") } else { "" }
+            }
+            Message::BatteryLow => BATTERY_LOW,
+            Message::UsbHostWriting => USB_HOST_WRITING,
+            Message::SelfCalNeeded => slow_str!("Self-cal needed"),
+            Message::CalibrationBad => slow_str!("Calibration record bad - no trace"),
+            Message::Settings(why) => why.line().1,
+            Message::TableChanged => slow_str!("TABLE.BIN changed: System 2/2 > Restore"),
+            Message::TableMissing => slow_str!("TABLE.BIN missing: System 2/2 > Restore"),
+            Message::TableRestored(true) => slow_str!("TABLE.BIN restored"),
+            Message::TableRestored(false) => slow_str!("TABLE.BIN not restored"),
+            Message::SelfCal(end) => selfcal_text(end),
+            Message::GenEdge => slow_str!("At limit"),
+            Message::GenFreqMin => return write!(f, "Min 0.1{UNIT_GAP}Hz"),
+            Message::ScopeKey(_) => slow_str!("Scope key - Mode to the scope"),
+            Message::NoSignal => slow_str!("No signal"),
+            Message::AppliesAtRun => slow_str!("Stopped: applies at Run"),
+            Message::FpgaClockFault => slow_str!("FPGA clock fault: switch off and on"),
+            Message::FpgaUpdate(end) => end.text(),
+            Message::UpgradeArmed => UPGRADE_ARMED,
+        };
+        f.write_str(fixed)
+    }
+}
+
+/// Thousandths as "2.500".
+struct Milli(u32);
+
+impl fmt::Display for Milli {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}.{:03}", self.0 / 1000, self.0 % 1000)
+    }
+}
+
+fn file_text(f: &mut fmt::Formatter, result: FileResult, name: &str) -> fmt::Result {
+    let (before, name, after) = match result {
+        FileResult::Saved => ("Saved ", name, ""),
+        FileResult::ListCut => ("Saved ", name, ", list cut"),
+        FileResult::Exists => ("", name, " exists"),
+        FileResult::BadFile => ("", name, ": bad file"),
+        FileResult::Busy => ("Busy - retry", "", ""),
+        FileResult::WriteError => ("Write error - not saved", "", ""),
+        _ => (result.word(), "", ""),
+    };
+    [before, name, after].into_iter().try_for_each(|part| f.write_str(part))
+}
+
+fn selfcal_text(end: SelfCalNote) -> &'static str {
+    match end {
+        SelfCalNote::Done => slow_str!("Done"),
+        SelfCalNote::Failed(Fail::Signal | Fail::Clipped) => {
+            slow_str!("Inputs not idle - disconnect them")
+        }
+        SelfCalNote::Failed(Fail::Range) => slow_str!("Offset out of range"),
+        SelfCalNote::Failed(Fail::NoConverge) => slow_str!("Did not converge"),
+        SelfCalNote::Failed(Fail::NoData)
+        | SelfCalNote::NoCalibration
+        | SelfCalNote::NoAcquisition => slow_str!("No acquisition - retry"),
+        SelfCalNote::Cancelled => slow_str!("Cancelled"),
+        SelfCalNote::Unsaved => slow_str!("Done - not saved, lost at power-off"),
+        SelfCalNote::Running => "",
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Span {
     /// Tone's time (`INFO_MS` / `ERROR_MS`) or the next key.
     Timed,
-    /// Until the next key (results of long runs).
+    /// Until the next key (results of long runs, boot notes).
     UntilKey,
 }
 
@@ -133,7 +378,7 @@ impl Default for Note {
 impl Write for Note {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         let room = MAX_CHARS - self.len as usize;
-        let n = s.len().min(room);
+        let n = s.floor_char_boundary(room);
         self.buf[self.len as usize..self.len as usize + n].copy_from_slice(&s.as_bytes()[..n]);
         self.len += n as u8;
         if n < s.len() { Err(fmt::Error) } else { Ok(()) }
@@ -185,7 +430,7 @@ impl Note {
         args: fmt::Arguments,
     ) {
         self.len = 0;
-        // an overlong text keeps its first MAX_CHARS bytes
+        // an overlong text keeps the characters that fit in MAX_CHARS bytes
         let _ = fmt::write(self, args);
         (self.shown, self.tone, self.span, self.since_ms, self.tag) =
             (true, tone, span, now_ms, tag);
@@ -206,308 +451,21 @@ impl Note {
         self.shown && now_ms.wrapping_sub(self.since_ms) >= limit && self.clear()
     }
 
-    // ---- Save > Setting: the slot is 0-based, shown 1-based ----
-
+    /// Show the message in place of the note shown now. False = there is no text for it, the shown note stays.
     #[inline(never)]
-    pub fn setting_saved(&mut self, now_ms: u32, slot: usize) {
-        self.put(now_ms, Tone::Info, Span::Timed, "", format_args!("Saved to S{}", slot + 1));
-    }
-
-    #[inline(never)]
-    pub fn setting_recalled(&mut self, now_ms: u32, slot: usize) {
-        self.put(now_ms, Tone::Info, Span::Timed, "", format_args!("Recalled S{}", slot + 1));
-    }
-
-    #[inline(never)]
-    pub fn setting_empty(&mut self, now_ms: u32, slot: usize) {
-        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("S{} is empty", slot + 1));
-    }
-
-    // ---- File save ----
-
-    /// The end of a file action on `name`: a file that was not saved is an
-    /// `Error`, nothing to load and a cut list a `Hint`. False = the
-    /// result has no note text: the caller keeps its `word` in the item box.
-    #[inline(never)]
-    pub fn file_result(&mut self, now_ms: u32, result: FileResult, name: &str) -> bool {
-        let tone = match result {
-            FileResult::Saved => Tone::Info,
-            FileResult::NoFile | FileResult::ListCut => Tone::Hint,
-            _ => Tone::Error,
-        };
-        let (before, name, after) = match result {
-            FileResult::Saved => ("Saved ", name, ""),
-            FileResult::ListCut => ("Saved ", name, ", list cut"),
-            FileResult::Exists => ("", name, " exists"),
-            FileResult::BadFile => ("", name, ": bad file"),
-            FileResult::Busy => ("Busy - retry", "", ""),
-            FileResult::WriteError => ("Write error - not saved", "", ""),
-            FileResult::Full | FileResult::NoDrive | FileResult::NotUsable | FileResult::NoFile => {
-                (result.word(), "", "")
-            }
-            FileResult::NoData
-            | FileResult::NoList
-            | FileResult::ChannelOff
-            | FileResult::LogFull
-            | FileResult::LogStopped
-            | FileResult::BadName => return false,
-        };
-        self.put(now_ms, tone, Span::Timed, "", format_args!("{before}{name}{after}"));
+    pub fn show(&mut self, now_ms: u32, message: Message) -> bool {
+        if let Message::ScopeKey(key) = message {
+            debug_assert!(scope_key_refused(key), "{key:?} is no scope key");
+        }
+        let Some((tone, span)) = message.tone() else { return false };
+        self.put(now_ms, tone, span, message.tag(), format_args!("{message}"));
         true
     }
 
+    /// A line of text from another module (white, until the next key).
     #[inline(never)]
-    pub fn battery_low(&mut self, now_ms: u32) {
-        self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("{BATTERY_LOW}"));
-    }
-
-    #[inline(never)]
-    pub fn usb_host_writing(&mut self, now_ms: u32) {
-        self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("{USB_HOST_WRITING}"));
-    }
-
-    /// Boot: the stored Self-cal was measured on another FPGA build or fw arithmetic (settings::selfcal_check).
-    #[inline(never)]
-    pub fn selfcal_needed(&mut self, now_ms: u32) {
-        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Self-cal needed"));
-    }
-
-    /// Boot: the calibration record in the internal flash is erased or damaged (`Cal::parse_master` refused it), so no
-    /// acquisition starts; stays until the next key.
-    #[inline(never)]
-    pub fn cal_refused(&mut self, now_ms: u32) {
-        self.put(
-            now_ms,
-            Tone::Error,
-            Span::UntilKey,
-            "",
-            format_args!("Calibration record bad - no trace"),
-        );
-    }
-
-    /// Boot: the settings of this start are the factory ones (`SettingsFallback`); stays until the next key. Tags for the
-    /// console `NOTE?`: "Lost", "Format", "NoDrive", "NoStore".
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // boot only, cold
-    pub fn settings_fallback(&mut self, now_ms: u32, why: SettingsFallback) {
-        // indexed by the enum; the two drive notes share their tail
-        const ROWS: [(&str, &str); 4] = [
-            ("Lost", "Settings lost - factory settings loaded"),
-            ("Format", "Settings format changed - factory settings"),
-            ("NoDrive", "No drive - settings are not kept"),
-            // the way out: System > System > Unsafe drive lets a PC check or format the drive
-            ("NoStore", "Drive not usable: System > System > Unsafe"),
-        ];
-        let (tag, text) = ROWS[why as usize];
-        // the format change is the planned reset after an update: a hint, the others failures
-        let tone = if why == SettingsFallback::OtherVersion { Tone::Hint } else { Tone::Error };
-        self.put(now_ms, tone, Span::UntilKey, tag, format_args!("{text}"));
-    }
-
-    /// Boot: SYSTEM/TABLE.BIN (the original firmware's copy of the calibration) differs from the calibration in this
-    /// scope's flash or is missing; stays until the next key. The Restore item of System page 2 writes it again.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // boot only, cold
-    pub fn table_changed(&mut self, now_ms: u32, missing: bool) {
-        let what = if missing { "missing" } else { "changed" };
-        self.put(
-            now_ms,
-            Tone::Hint,
-            Span::UntilKey,
-            "",
-            format_args!("TABLE.BIN {what}: System 2/2 > Restore"),
-        );
-    }
-
-    /// The end of System page 2 Restore: the file now equals the calibration (white, 3 s), else red, 5 s.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // one menu action, cold
-    pub fn table_restored(&mut self, now_ms: u32, ok: bool) {
-        if ok {
-            self.put(now_ms, Tone::Info, Span::Timed, "", format_args!("TABLE.BIN restored"));
-        } else {
-            self.put(now_ms, Tone::Error, Span::Timed, "", format_args!("TABLE.BIN not restored"));
-        }
-    }
-
-    // ---- Self-cal: plain words, stays until the next key ----
-
-    /// The end of a Self-cal in plain words. False = nothing to show: the run has not ended.
-    #[inline(never)]
-    pub fn selfcal_result(&mut self, now_ms: u32, end: SelfCalNote) -> bool {
-        let (text, tone) = match end {
-            SelfCalNote::Done => ("Done", Tone::Info),
-            SelfCalNote::Failed(Fail::Signal | Fail::Clipped) => {
-                ("Inputs not idle - disconnect them", Tone::Error)
-            }
-            SelfCalNote::Failed(Fail::Range) => ("Offset out of range", Tone::Error),
-            SelfCalNote::Failed(Fail::NoConverge) => ("Did not converge", Tone::Error),
-            SelfCalNote::Failed(Fail::NoData)
-            | SelfCalNote::NoCalibration
-            | SelfCalNote::NoAcquisition => ("No acquisition - retry", Tone::Error),
-            SelfCalNote::Cancelled => ("Cancelled", Tone::Info),
-            SelfCalNote::Unsaved => ("Done - not saved, lost at power-off", Tone::Error),
-            SelfCalNote::Running => return false,
-        };
-        self.put(now_ms, tone, Span::UntilKey, end.tag(), format_args!("{text}"));
-        true
-    }
-
-    // ---- sleep-current test (console SLEEPTEST) ----
-
-    /// The sleep-current test line (stays until the next key): "2/6 ADC SLEEP 60s" with the seconds left, or the bare end
-    /// text ("SLEEPTEST DONE", "SLEEPTEST ABORTED") with `left_s` 0.
-    #[inline(never)]
-    pub fn sleeptest(&mut self, now_ms: u32, text: &str, left_s: u32) {
-        match left_s {
-            0 => self.put(now_ms, Tone::Info, Span::UntilKey, "", format_args!("{text}")),
-            s => self.put(now_ms, Tone::Info, Span::UntilKey, "", format_args!("{text} {s}s")),
-        }
-    }
-
-    // ---- GEN limit ----
-
-    /// An amplitude step refused by the limit (a `Hint`, as every GEN limit note): "Max 2.500Vpp at 50Ω".
-    /// `ohm` None = High Z (same pattern).
-    #[inline(never)]
-    pub fn gen_limit(&mut self, now_ms: u32, max_mv: u32, ohm: Option<u16>) {
-        let (v, mv) = (max_mv / 1000, max_mv % 1000);
-        match ohm {
-            Some(o) => {
-                let o = u32::from(o);
-                self.put(
-                    now_ms,
-                    Tone::Hint,
-                    Span::Timed,
-                    "",
-                    format_args!("Max {v}.{mv:03}{UNIT_GAP}Vpp at {o}{UNIT_GAP}{OHM_TEXT}"),
-                );
-            }
-            None => self.put(
-                now_ms,
-                Tone::Hint,
-                Span::Timed,
-                "",
-                format_args!("Max {v}.{mv:03}{UNIT_GAP}Vpp at High Z"),
-            ),
-        }
-    }
-
-    /// An Offset step refused by the level limit: "Max offset 1.250V at this amplitude".
-    /// `max_mv` = the largest offset magnitude the amplitude leaves, in mV.
-    #[inline(never)]
-    pub fn gen_offset_limit(&mut self, now_ms: u32, max_mv: u32) {
-        let (v, mv) = (max_mv / 1000, max_mv % 1000);
-        self.put(
-            now_ms,
-            Tone::Hint,
-            Span::Timed,
-            "",
-            format_args!("Max offset {v}.{mv:03}{UNIT_GAP}V at this amplitude"),
-        );
-    }
-
-    /// An Up / Down step that did not move at the field's limit (High, Low, the smallest
-    /// Amplitude, the modulation rows ...): "At limit".
-    pub fn gen_edge(&mut self, now_ms: u32) {
-        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("At limit"));
-    }
-
-    /// A Freq/Period step clamped at the shape's top frequency: "Max 25.000MHz for Sine".
-    /// `max_uhz` = the shape's highest frequency in uHz (all shapes are >= 1 MHz), `shape` = its name.
-    #[inline(never)]
-    pub fn gen_freq_max(&mut self, now_ms: u32, max_uhz: u64, shape: &str) {
-        let max_khz = (max_uhz / 1_000_000_000) as u32;
-        let (mhz, khz) = (max_khz / 1000, max_khz % 1000);
-        self.put(
-            now_ms,
-            Tone::Hint,
-            Span::Timed,
-            "",
-            format_args!("Max {mhz}.{khz:03}{UNIT_GAP}MHz for {shape}"),
-        );
-    }
-
-    /// A Freq/Period step clamped at the lowest frequency: "Min 0.1Hz".
-    #[inline(never)]
-    pub fn gen_freq_min(&mut self, now_ms: u32) {
-        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("Min 0.1{UNIT_GAP}Hz"));
-    }
-
-    /// A scope key (`scope_key_refused`: CH1, CH2, CH1/2, HOR, Cursor) on the DMM / GEN screen: a white `Hint`, 5 s, one
-    /// text for every such key, "Scope key - Mode to the scope" (what was refused - what to do, as "Busy - retry";
-    /// replaced the second "CH1/2: scope key - .." text).
-    #[inline(never)]
-    pub fn scope_key(&mut self, now_ms: u32, key: Key) {
-        debug_assert!(scope_key_refused(key), "{key:?} is no scope key");
-        // slow_str: the bytes stay out of the hot.rodata_fast (a plain literal here costs 48 B of it).
-        let text = crate::menu::slow_str!("Scope key - Mode to the scope");
-        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("{text}"));
-    }
-
-    /// The Up+Down Trigger Center chord with the source off / nothing running: a white `Hint` "No signal" (the menu item
-    /// keeps its item-box note). Tag "NoSig" for the console `NOTE?`.
-    #[inline(never)]
-    pub fn no_signal(&mut self, now_ms: u32) {
-        let text = crate::menu::slow_str!("No signal");
-        self.put(now_ms, Tone::Hint, Span::Timed, "NoSig", format_args!("{text}"));
-    }
-
-    /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held record's Setup, the
-    /// change waits for RUN. A white `Hint`, no tag.
-    #[inline(never)]
-    pub fn stopped_applies_at_run(&mut self, now_ms: u32) {
-        let text = crate::menu::slow_str!("Stopped: applies at Run");
-        self.put(now_ms, Tone::Hint, Span::Timed, "", format_args!("{text}"));
-    }
-
-    // ---- FPGA clock (fw pass/image.rs `lock_poll`) ----
-
-    /// The image was loaded again after a lost PLL lock: red, until the next key (the user may not have been looking).
-    /// The settings are back, only the generator output stays off after a load, so the text says so when it was on.
-    #[inline(never)]
-    pub fn fpga_restarted(&mut self, now_ms: u32, generator_was_on: bool) {
-        let text = crate::menu::slow_str!("FPGA clock fault: restarted, generator off");
-        let len = if generator_was_on { text.len() } else { text.len() - ", generator off".len() };
-        self.put(now_ms, Tone::Error, Span::UntilKey, "", format_args!("{}", &text[..len]));
-    }
-
-    /// A PLL lost its lock again, or the reload did not start: nothing more is tried.
-    #[inline(never)]
-    pub fn fpga_clock_fault(&mut self, now_ms: u32) {
-        let text = crate::menu::slow_str!("FPGA clock fault: switch off and on");
-        self.put(now_ms, Tone::Error, Span::UntilKey, "", format_args!("{text}"));
-    }
-
-    // ---- Upgrade ----
-
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))]
-    pub fn fpga_update(&mut self, now_ms: u32, end: FpgaUpdate) {
-        let text = match end {
-            FpgaUpdate::Written => crate::menu::slow_str!("FPGA updated: switch off and on"),
-            FpgaUpdate::OtherApp => {
-                crate::menu::slow_str!("Update file: FPGA image of another app")
-            }
-            FpgaUpdate::Damaged => crate::menu::slow_str!("Update file damaged: copy it again"),
-            FpgaUpdate::BatteryLow => {
-                crate::menu::slow_str!("FPGA update waits: charge, switch off and on")
-            }
-            FpgaUpdate::NotWritten => crate::menu::slow_str!("FPGA update failed: old image kept"),
-            FpgaUpdate::Broken => crate::menu::slow_str!("FPGA image missing: charge, press Power"),
-            FpgaUpdate::Missing => {
-                crate::menu::slow_str!("No FPGA image: charge, switch off and on")
-            }
-            FpgaUpdate::NoFile => crate::menu::slow_str!("No update: no REOWON.UPP on the drive"),
-            FpgaUpdate::Refused => crate::menu::slow_str!("Update refused: file wrong or damaged"),
-        };
-        let tone = if end == FpgaUpdate::Written { Tone::Info } else { Tone::Error };
-        self.put(now_ms, tone, Span::UntilKey, "", format_args!("{text}"));
-    }
-
-    #[inline(never)]
-    pub fn upgrade_armed(&mut self, now_ms: u32) {
-        self.put(now_ms, Tone::Info, Span::Timed, "", format_args!("{UPGRADE_ARMED}"));
+    pub fn show_text(&mut self, now_ms: u32, text: fmt::Arguments) {
+        self.put(now_ms, Tone::Info, Span::UntilKey, "", text);
     }
 
     /// The band rectangle the shown text, its PANEL margin and (fresh) its LINE frame fill (the whole picture of the note);
