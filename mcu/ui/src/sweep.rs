@@ -37,6 +37,15 @@ enum PageSweep {
     Running,
 }
 
+/// How `Sweep::finish` left the glass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SweepEnd {
+    /// Every band asked for is on the glass.
+    Whole,
+    /// A band push failed: bands drawn before it are new, the ones after it old.
+    Cut,
+}
+
 /// The hardware side of a band sweep.
 pub trait BandSink {
     /// Kind of a failed band push (kept as the sweep's `last_push_error`).
@@ -511,7 +520,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         draw: &mut dyn FnMut(&mut Frame),
         io: SweepIo<'_, S, impl Fn() -> u32>,
         mut requested: impl FnMut() -> BandMask,
-    ) {
+    ) -> SweepEnd {
         let SweepIo { sink, clock, backlight } = io;
         // a deferral run (`step_in_pass`) ends here: the sweep is drawn now, the next
         // one starts its load window over
@@ -529,6 +538,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
                 break;
             }
         }
+        SweepEnd::Whole
     }
 }
 
@@ -1228,7 +1238,7 @@ mod tests {
         sink.pushes.clear();
         sweep.fail_next_push();
         let mut polls = 0;
-        sweep.finish(
+        let end = sweep.finish(
             &mut front,
             &mut draw,
             SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 3 },
@@ -1237,16 +1247,18 @@ mod tests {
                 0b1000
             },
         );
+        assert_eq!(end, SweepEnd::Cut, "a failed push leaves the glass cut");
         assert_eq!((sweep.stats.push_errors, polls), (2, 1));
         assert!(sink.pushes.is_empty());
         assert!(!sweep.push_fault, "the fault test applies to one push only");
         // finish() then runs the re-requested full sweep to the end
-        sweep.finish(
+        let end = sweep.finish(
             &mut front,
             &mut draw,
             SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 3 },
             || 0,
         );
+        assert_eq!(end, SweepEnd::Whole, "the re-requested full sweep reaches the glass whole");
         assert_eq!(sink.pushes.len(), BANDS);
         assert!(sweep.idle());
         assert_eq!(sweep.stats.push_errors, 2);

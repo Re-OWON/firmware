@@ -547,6 +547,39 @@ fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
     );
 }
 
+/// The running Self-cal's panel ("any key cancels", menu.rs `selfcal_panel`) stands on every live page
+/// (a run started on the DMM or GEN page goes on: loophold.rs), is drawn over the menu, not on a
+/// `SCREEN n` test screen, and its start and its end mark every band.
+#[test]
+fn selfcal_run_panel_stands_on_every_live_page() {
+    let (x0, x1, y0, y1) = (40, 279, 80, 140); // menu.rs selfcal_panel's rectangle
+    let panel_up = |v: &Screen<'_>| {
+        let f = render(|f| screen::draw(f, v, false));
+        let at = |x: i32, y: i32| f.get(x as usize, y as usize);
+        at(x0, 100) == Code::WHITE
+            && at(x1, 100) == Code::WHITE
+            && at(100, y0) == Code::WHITE
+            && at(100, y1) == Code::WHITE
+            && at(x0 + 3, y0 + 3) == carbon::SURFACE
+    };
+    let mut o = own();
+    o.menu.key(menu::Key::Ch1, 0);
+    let before: [bool; 3] =
+        [Page::Scope, Page::Dmm, Page::Gen].map(|p| panel_up(&view(&o, p, Overlay::None)));
+    assert_eq!(before, [false; 3], "no run: no panel");
+    let idle = [Page::Scope, Page::Dmm, Page::Gen, Page::Test(0)]
+        .map(|p| drawn(&view(&o, p, Overlay::None)));
+    o.menu.menu.set_selfcal_running();
+    for (page, was) in [Page::Scope, Page::Dmm, Page::Gen, Page::Test(0)].into_iter().zip(&idle) {
+        let v = view(&o, page, Overlay::None);
+        assert_eq!(panel_up(&v), page != Page::Test(0), "{page:?}: the run's panel");
+        assert_eq!(screen::dirty(was, &drawn(&v)), ALL_BANDS, "{page:?}: start");
+        if page != Page::Test(0) {
+            assert_eq!(screen::dirty(&drawn(&v), was), ALL_BANDS, "{page:?}: end");
+        }
+    }
+}
+
 #[test]
 fn dirty_gen_page_marks_only_the_menu_bar_and_the_power_symbol() {
     let mut o = own();
