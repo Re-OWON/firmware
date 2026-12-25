@@ -1,5 +1,5 @@
 //! Signal generator output sequences over the register bus (the FPGA generator contract): the table
-//! upload (`apply`, `Upload`), retune, stop and the modulation writes (`modulate`, `mod_hw`,
+//! upload (`Upload`), retune, stop and the modulation writes (`modulate`, `mod_hw`,
 //! `mod_trigger`). The output model (calibration record, settings, register values, shape tables,
 //! built-in waveforms, the file-preview table `TablePreview`, the upload point / clean-jump rule
 //! `point`) is `scope_core::gen`, the pure modulation steps (`mod_step` / `burst_regs`) are
@@ -12,33 +12,6 @@ use crate::{Bus, regs};
 pub use scope_core::gen::*;
 pub use scope_core::gen_mod::*;
 
-/// Generator on with a setting: off while the table loads, then the settings, then on. One blocking call (Pulse 460 ms,
-/// a built-in arbitrary shape 300 ms, Ramp 12 ms); the fw writes built-in tables over passes with
-/// `Upload::render` instead and ends in the same table and register state. This stays the reference of that equality.
-pub fn apply<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen, applied: &mut Applied) -> GenRegs {
-    debug_assert!(
-        g.shape.file_slot().is_none(),
-        "a file slot is loaded (files::arb), not rendered"
-    );
-    let r = regs(cal, g);
-    let f = g.f_clamped();
-    output_on(bus, false, applied.restart());
-    // interface v3 table upload: restart at point 0, then per point its gen_jump just before its
-    // gen_data (+1 each)
-    bus.strobe(regs::CMD_GEN_RESTART);
-    // one Sampler for the whole table: `sample` would rebuild it for every one of the ~9216 `at` calls
-    let sampler = Sampler::new(g.shape, f);
-    for k in 0..POINTS {
-        let (d, j) = point(|i| sampler.at(i), k);
-        write_point(bus, d, j);
-    }
-    write_settings(bus, &r);
-    applied.settings(&r);
-    bus.set(regs::GEN_OUTPUT, 1); // 1 = output connected
-    output_on(bus, true, applied.restart());
-    r
-}
-
 /// Table samples one table point (gen_jump + gen_data pair) covers: `scope_core::gen::point` reads
 /// the 8 samples of its segment and the next segment's first one.
 pub const SAMPLES_PER_POINT: usize = 8;
@@ -50,8 +23,8 @@ pub const RENDER_POINTS: usize = 4;
 pub const RENDER_SAMPLES: usize = RENDER_POINTS * SAMPLES_PER_POINT;
 
 /// A table upload fed sample by sample (the arbitrary-wave file reader, files::arb), no table in
-/// RAM: only the window of `SAMPLES_PER_POINT` + 1 samples `point` needs. Same words as `apply` (per point gen_jump just
-/// before gen_data), other order: pointer 0, a placeholder at point 0, points 1..1023 as their
+/// RAM: only the window of `SAMPLES_PER_POINT` + 1 samples `point` needs. Per point gen_jump just
+/// before gen_data; the order: pointer 0, a placeholder at point 0, points 1..1023 as their
 /// segment's last sample arrives, then (the point address wraps at 1024) the real point 0 in
 /// `finish`, which needs the last segment (samples 8184..8191, 0).
 #[derive(Clone, Copy)]
@@ -71,7 +44,7 @@ impl Upload {
         Upload { win: [0; SAMPLES_PER_POINT + 1] }
     }
 
-    /// Output stopped (gen_on 0, as `apply`), pointer 0, the placeholder at point 0 (overwritten by `finish`).
+    /// Output stopped (gen_on 0), pointer 0, the placeholder at point 0 (overwritten by `finish`).
     pub fn start<B: Bus>(&mut self, bus: &mut B) {
         output_on(bus, false, true);
         bus.strobe(regs::CMD_GEN_RESTART);
@@ -91,8 +64,8 @@ impl Upload {
 
     /// The next slice of a built-in table: samples `at..` (at most `RENDER_SAMPLES` = `RENDER_POINTS`
     /// points, so one pass's bus writes and sample evaluations are bounded) of `g`'s shape, fed in order as the file
-    /// reader does; returns the next `at` (TABLE_LEN = all fed: `finish` follows). The first slice follows `start`, and
-    /// `finish` ends as `apply` does. `g` must be the same table for every slice of one render.
+    /// reader does; returns the next `at` (TABLE_LEN = all fed: `finish` follows). The first slice follows `start`.
+    /// `g` must be the same table for every slice of one render.
     pub fn render<B: Bus>(&mut self, bus: &mut B, g: &Gen, at: usize) -> usize {
         debug_assert!(
             g.shape.file_slot().is_none(),
@@ -120,7 +93,7 @@ impl Upload {
     }
 
     /// All TABLE_LEN samples fed: point 0 (the address wrapped to 0), then the settings of `g` and, with `on`, the
-    /// output on, as `apply` ends. `on` = false leaves GEN_ON / GEN_OUTPUT untouched: a file load for a generator that
+    /// output on (gen_output, gen_on, then the apply command). `on` = false leaves GEN_ON / GEN_OUTPUT untouched: a file load for a generator that
     /// was off stays off (no on / off blink on the output).
     pub fn finish<B: Bus>(
         &mut self,
@@ -166,7 +139,7 @@ const MODE_NOT_PLAIN: u16 = GEN_MODE_BURST | GEN_MODE_MANUAL;
 const APPLY_RESTART: u16 = 1;
 
 impl Applied {
-    /// Gain and phase step of a setting whose rows are written; its apply follows (`apply`, `Upload::finish`, `retune`).
+    /// Gain and phase step of a setting whose rows are written; its apply follows (`Upload::finish`, `retune`).
     fn settings(&mut self, r: &GenRegs) {
         self.step(Some(r.phase), Some(r.gain));
     }
@@ -247,7 +220,7 @@ pub fn off<B: Bus>(bus: &mut B, gen_off: &crate::fe::GenOff) {
 }
 
 /// One modulation step on the running generator: GEN_GAIN and / or the phase step, then the apply command. Band, offset,
-/// table and output rows stay as `apply` / `retune` left them; the phase runs on.
+/// table and output rows stay as `Upload::finish` / `retune` left them; the phase runs on.
 pub fn modulate<B: Bus>(
     bus: &mut B,
     phase_step: Option<u64>,
@@ -461,6 +434,28 @@ mod tests {
 
     fn cal() -> GenCal {
         GenCal::parse(TABLE).unwrap()
+    }
+
+    /// The table of `g` written in one call: output off, every point in address order, the settings,
+    /// output on. The reference the sliced upload (`Upload::render`) has to equal.
+    fn apply<B: Bus>(bus: &mut B, cal: &GenCal, g: &Gen, applied: &mut Applied) -> GenRegs {
+        let r = regs(cal, g);
+        let f = g.f_clamped();
+        output_on(bus, false, applied.restart());
+        // interface v3 table upload: restart at point 0, then per point its gen_jump just before its
+        // gen_data (+1 each)
+        bus.strobe(regs::CMD_GEN_RESTART);
+        // one Sampler for the whole table: `sample` would rebuild it for every one of the ~9216 `at` calls
+        let sampler = Sampler::new(g.shape, f);
+        for k in 0..POINTS {
+            let (d, j) = point(|i| sampler.at(i), k);
+            write_point(bus, d, j);
+        }
+        write_settings(bus, &r);
+        applied.settings(&r);
+        bus.set(regs::GEN_OUTPUT, 1); // 1 = output connected
+        output_on(bus, true, applied.restart());
+        r
     }
 
     #[recorded::recorded("testdata/TABLE.BIN")]
@@ -815,18 +810,12 @@ mod tests {
         );
     }
 
-    /// `apply` never renders a file slot (debug_assert).
+    /// `Upload::render` never renders a file slot (debug_assert).
     #[test]
     #[should_panic(expected = "a file slot is loaded")]
-    fn apply_refuses_a_file_slot() {
-        let cal = GenCal::parse(TABLE).unwrap();
-        let mut bus = RegFile::default();
-        apply(
-            &mut bus,
-            &cal,
-            &Gen { shape: Shape::File(1), ..Gen::default() },
-            &mut Applied::default(),
-        );
+    fn render_refuses_a_file_slot() {
+        let g = Gen { shape: Shape::File(1), ..Gen::default() };
+        Upload::new().render(&mut RegFile::default(), &g, 0);
     }
 
     /// The image of this map answers (the sync's and the trigger's image gate, `image::Loaded::read`).

@@ -487,7 +487,7 @@ impl ArbLoad {
         self.step != Step::Idle && self.step != Step::Render
     }
 
-    /// Begin a built-in table (`apply` over passes): output stopped as `Upload::start`, the position 0.
+    /// Begin a built-in table (`gen::Upload` over passes): output stopped as `Upload::start`, the position 0.
     /// The file preview stays (the GEN screen draws a built-in shape from its setting).
     pub fn render_start<B: Bus>(&mut self, bus: &mut B) {
         self.feed = Feed::default();

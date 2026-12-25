@@ -86,7 +86,6 @@ fn freq(w: &mut dyn Write, milli_hz: u64) -> fmt::Result {
 
 /// 2 decimals in the first unit whose ROUNDED value stays below 1000 (999.999 us -> '1.00mS', not
 /// '1000.00uS'); the last unit takes the rest.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn scaled(
     w: &mut dyn Write,
     v: u64,
@@ -114,13 +113,11 @@ impl Csv<'_> {
         d
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn volts(&self, w: &mut dyn Write, uv: i64) -> fmt::Result {
         rounded(w, uv, 6, self.decimals())?;
         w.write_str(if self.amp { "A" } else { "V" })
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn header(&self, w: &mut dyn Write) -> fmt::Result {
         let ch = (self.ch & 1) + 1;
         let opt = |w: &mut dyn Write, v: Option<i64>| match v {
@@ -161,7 +158,6 @@ impl Csv<'_> {
     // Cold (CSV save only): placed by fw/memory.x in the slow region, kept out of the fast-flash
     // hot patterns (fw/memory.x).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn row(&self, w: &mut dyn Write, i: u32, code: i8, dec: u32) -> fmt::Result {
         write!(w, "{i},")?;
         rounded(w, i64::from(code) * self.uv_per_code as i64 - self.pos_uv, 6, dec)?;
@@ -334,7 +330,6 @@ impl RowCursor {
     };
 
     /// The start of the file of `csv` with `rows` rows.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn start(csv: &Csv, rows: u32) -> RowCursor {
         let header_bytes = Csv { samples: &[], ..*csv }.len();
         RowCursor { dec: csv.decimals(), header_bytes, rows, ..RowCursor::EMPTY }
@@ -348,7 +343,6 @@ impl RowCursor {
     /// The next file bytes into `out` (one cluster), the codes of the new rows from `codes`;
     /// returns the bytes written (< out.len() only at the end). `csv` = the one of `start`.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn fill(&mut self, csv: &Csv, codes: &mut dyn Iterator<Item = i8>, out: &mut [u8]) -> usize {
         let mut n = 0;
         if self.bytes < self.header_bytes {
@@ -373,7 +367,6 @@ impl RowCursor {
     }
 
     /// `fill` of a display-window export: the rows are `csv.samples`.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn fill_samples(&mut self, csv: &Csv, out: &mut [u8]) -> usize {
         let mut codes = csv.samples.iter().copied().skip(self.row as usize);
         self.fill(csv, &mut codes, out)
@@ -496,7 +489,6 @@ impl RecordExport {
     /// placed again from the end of the record; so does a written part that does not start at the
     /// first sample of the record.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn ready<B: fpgamap::Bus>(
         &mut self,
         bus: &mut B,
@@ -535,7 +527,6 @@ impl RecordExport {
     /// every row the longest value a code can give. The value text grows with the distance from 0 V
     /// on either side, so the longest one belongs to the lowest or the highest code.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn max_len(&self, csv: &Csv) -> u32 {
         let row_0 = |code| {
             let mut row = RowBuf { b: [0; ROW_MAX], n: 0 };
@@ -566,7 +557,6 @@ impl RecordExport {
     /// the end). A row is the next sample of the exported channel: its byte of a FIFO word {CH2,
     /// CH1}; in SINGLE a word holds two samples of the one channel, the low byte first.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn fill<B: fpgamap::Bus>(&mut self, bus: &mut B, csv: &Csv, out: &mut [u8]) -> usize {
         if self.phase != Phase::Write || !self.claimed {
             return 0;
@@ -589,7 +579,6 @@ impl RecordExport {
     /// End of the export on every exit: CMD_RELEASE once (while claimed). Every take writes its own
     /// window, so there is none to write back.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn end<B: fpgamap::Bus>(&mut self, bus: &mut B, claim: &mut fpgamap::readout::Claim<'_>) {
         if self.claimed {
             fpgamap::window::release(bus, claim);

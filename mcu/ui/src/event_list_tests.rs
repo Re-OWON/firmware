@@ -247,6 +247,37 @@ fn table_only_over_a_held_record() {
     assert_eq!(on.menu.list_cursor().sel, 3);
 }
 
+/// The list cursor is not part of `Menu::drawn_change`: the table's redraw key
+/// (screen::decode_len_key) holds the selection, so a cursor move dirties the panel bands with
+/// the table shown, and no band with List Off or in RUN.
+#[test]
+fn list_cursor_move_redraws_only_a_shown_table() {
+    use crate::screen::{self, Decoded, Overlay, Screen};
+    let mut on = Menu::new();
+    press(
+        &mut on,
+        &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::F2, Key::Return, Key::Return],
+    );
+    let mut other = Menu::new();
+    press(
+        &mut other,
+        &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::F2, Key::Return, Key::Return],
+    );
+    other.menu.set_inputs(other.menu.inputs().with_list_cursor(Cursor { sel: 3 }));
+    let moved = &other.menu;
+    assert_eq!(moved.drawn_change(&on.menu), crate::menu::MenuChange::Same);
+    let es = entries();
+    let fx = crate::fixture::Fixture::default();
+    let decode = Decoded { page: Some(page(&es, 12)), ..Decoded::NONE };
+    let v0 = Screen { decode, ..fx.screen(screen::Page::Scope, &on.menu, &on.user, Overlay::None) };
+    let v1 = Screen { menu: moved, ..v0.clone() };
+    let panel = crate::band_mask(PANEL.y0, PANEL.y1);
+    let (held0, held1) = (screen::Drawn::of(&v0, true), screen::Drawn::of(&v1, true));
+    assert_eq!(screen::dirty(&held0, &held1) & panel, panel, "STOP: the selection row moves");
+    let (run0, run1) = (screen::Drawn::of(&v0, false), screen::Drawn::of(&v1, false));
+    assert_eq!(screen::dirty(&run0, &run1), 0, "RUN: no table, nothing to redraw");
+}
+
 /// UIB-43 / OM-16: the title counts screens of `ROWS` entries, not job pages of 64: eight screens
 /// in a row do not
 /// share a page number. The longest title leaves the "Event list" label alone.

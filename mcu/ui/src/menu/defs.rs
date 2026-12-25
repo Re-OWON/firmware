@@ -620,19 +620,21 @@ static DECODE_CAN: MenuDef =
     decode_menu!(DecodeCan, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_CAN });
 static DECODE_LIN: MenuDef =
     decode_menu!(DecodeLin, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_LIN });
-static S7_DEC_DMX_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, Item::Empty);
+// The page statics of the four newer protocols' menus are named `COLD_DECODE_*`: fw/memory.x
+// places them in the cold block by that name (`.rodata.*2ui4menu4defs*COLD_DECODE_*`); a rename
+// changes the pattern too.
+// DMX, 1-Wire and NEC: the same pages, nothing to set up (one static).
+static COLD_DECODE_INPUT_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, Item::Empty);
 static DECODE_DMX: MenuDef =
-    MenuDef { id: MenuId::DecodeDmx, name: "Decode", pages: &S7_DEC_DMX_PAGES };
-static S7_DEC_ONEWIRE_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, Item::Empty);
+    MenuDef { id: MenuId::DecodeDmx, name: "Decode", pages: &COLD_DECODE_INPUT_PAGES };
 static DECODE_ONEWIRE: MenuDef =
-    MenuDef { id: MenuId::DecodeOnewire, name: "Decode", pages: &S7_DEC_ONEWIRE_PAGES };
-static S7_DEC_NEC_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, Item::Empty);
+    MenuDef { id: MenuId::DecodeOnewire, name: "Decode", pages: &COLD_DECODE_INPUT_PAGES };
 static DECODE_NEC: MenuDef =
-    MenuDef { id: MenuId::DecodeNec, name: "Decode", pages: &S7_DEC_NEC_PAGES };
-static S7_DEC_MODBUS_PAGES: [[Item; 4]; 2] =
+    MenuDef { id: MenuId::DecodeNec, name: "Decode", pages: &COLD_DECODE_INPUT_PAGES };
+static COLD_DECODE_MODBUS_PAGES: [[Item; 4]; 2] =
     decode_menu_pages!("Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_MODBUS });
 static DECODE_MODBUS: MenuDef =
-    MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &S7_DEC_MODBUS_PAGES };
+    MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &COLD_DECODE_MODBUS_PAGES };
 /// The Decode menus by protocol (`fpgamap::decode_menu::Protocol` discriminant).
 pub static DECODE_MENUS: [&MenuDef; 9] = [
     &MEASURE_DECODE,
@@ -750,7 +752,7 @@ static DECODE_SETUP_LIN: MenuDef = MenuDef {
 };
 
 /// Modbus RTU: the UART's baud and parity (8 data bits fixed).
-static S7_DEC_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
+static COLD_DECODE_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
     Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: &DEC_BAUD_NAMES },
     Item::Field {
         title: "Parity",
@@ -763,7 +765,7 @@ static S7_DEC_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
 static DECODE_SETUP_MODBUS: MenuDef = MenuDef {
     id: MenuId::DecodeSetupModbus,
     name: "Modbus setup",
-    pages: &S7_DEC_MODBUS_SETUP_PAGES,
+    pages: &COLD_DECODE_MODBUS_SETUP_PAGES,
 };
 
 /// LIN: the first 8 of the list (bit 14 is the SPI order there).

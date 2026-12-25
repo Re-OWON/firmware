@@ -7,6 +7,12 @@ use crate::cursor::{COL_MAX, COL_MIN, ROW_MAX, ROW_MIN};
 use crate::draw::{CELL_BASE, CELL_H, KEY_AREA};
 use crate::softkeys::{BAR, MENU_Y0, box_cols};
 
+/// The USB plug + battery icons of the top bar: live power state no read-back carries; the host
+/// GEN page check masks it.
+pub const POWER_ICONS: crate::draw::Area = crate::draw::Area { x0: 287, x1: 315, y0: 4, y1: 15 };
+/// Every column the trigger level marker draws: pointer col 311 + the tab (host AC-coupling mask).
+pub const LEVEL_MARKER_COLS: (i32, i32) = (311, crate::main_chrome::LEVEL_TAB.1);
+
 fn rect(a: crate::draw::Area) -> [i32; 4] {
     [a.x0, a.x1, a.y0, a.y1]
 }
@@ -67,7 +73,7 @@ fn fresh(emit: &mut dyn FnMut(&str, &[i32])) {
     let (b, tray) = (crate::menu::BAR_TOP, crate::tray::TOP);
     emit("geom.fresh", &[b, tray]);
     // power icons: USB plug + battery bars (the live pixels of every fresh page's top bar)
-    let p = crate::main_chrome::POWER_ICONS;
+    let p = POWER_ICONS;
     emit("main_chrome.POWER_ICONS", &[p.x0, p.x1, p.y0, p.y1]);
     // DMM page: the reading follows the live meter between the DMM? read-back and the screenshot (value digits to the unit's left
     // neighbour column, rows READING_ROWS; the 8 is the value box's left edge), the range / state text on the top strip

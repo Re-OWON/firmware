@@ -140,9 +140,10 @@ pub enum RefSaved {
 }
 
 impl RefSaved {
-    pub const fn text(self) -> &'static str {
+    /// The item-box text; "Saved" is `FileResult::Saved`'s word (also the note and the SAVE line).
+    pub fn text(self) -> &'static str {
         match self {
-            RefSaved::Shown => "Saved",
+            RefSaved::Shown => crate::file_result::FileResult::Saved.word(),
             RefSaved::NoWave => "No wave",
             RefSaved::WriteError => "Write error",
             RefSaved::Missing(why) => why.text(),

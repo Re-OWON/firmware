@@ -4,7 +4,7 @@
 use super::{Eye, eye};
 use crate::acquire::{Acquire, Outcome, StartPort};
 use crate::fe::Cal;
-use crate::phase::{self, Choice, ScanEnv, Stored};
+use crate::phase::{self, Check, Choice, ScanEnv, Stored};
 use crate::readout::{Holder::Scan, test_claim};
 use crate::start::{self, Setup};
 use scope_core::phase::{CapPhase, PhaseKey};
@@ -57,7 +57,7 @@ fn choice_stored_phase_match_is_checked_not_scanned() {
     let (p, _, host) = establish(&mut c, &mut e, Stored::Match(12));
     assert_eq!(
         (p, c.state(), c.check_result(), c.key_use()),
-        (12, Some((12, phase::How::Stored)), Some("clean"), phase::KeyUse::Match)
+        (12, Some((12, phase::How::Stored)), Some(Check::Clean), phase::KeyUse::Match)
     );
     assert_eq!(c.take_scanned(), None, "a checked stored phase is not stored again");
     // one attempt (a check), every record logged in order with its phase
@@ -99,7 +99,7 @@ fn choice_glitch_at_the_stored_phase_rescans() {
     let (p, _, _) = establish(&mut c, &mut eye(0, 0), Stored::Match(0));
     assert_eq!(
         (p, c.state(), c.check_result(), c.take_scanned()),
-        (15, Some((15, phase::How::Scan)), Some("glitch"), Some(15))
+        (15, Some((15, phase::How::Scan)), Some(Check::Glitch), Some(15))
     );
 }
 
@@ -117,7 +117,7 @@ fn choice_scan_fallback() {
     let (p, _, _) = establish(&mut c, &mut eye(0, u32::MAX), Stored::Match(12));
     assert_eq!(
         (p, c.state(), c.check_result()),
-        (12, Some((12, phase::How::Stored)), Some("unproven"))
+        (12, Some((12, phase::How::Stored)), Some(Check::Unproven))
     );
     // a forced scan (PHASE SCAN) that does not settle keeps the stored phase; the force is one-shot
     c.rescan();
@@ -125,12 +125,12 @@ fn choice_scan_fallback() {
     let (p, _, _) = establish(&mut c, &mut eye(0, u32::MAX), Stored::Match(12));
     assert_eq!((p, c.state(), c.check_result()), (12, Some((12, phase::How::Stored)), None));
     let (_, _, _) = establish(&mut c, &mut eye(0, 0), Stored::Match(12));
-    assert_eq!(c.check_result(), Some("clean"), "the force was spent: checked again");
+    assert_eq!(c.check_result(), Some(Check::Clean), "the force was spent: checked again");
     // a dropped force (start refused before the choice) does not scan later
     c.rescan();
     c.drop_forced_scan();
     establish(&mut c, &mut eye(0, 0), Stored::Match(12));
-    assert_eq!(c.check_result(), Some("clean"));
+    assert_eq!(c.check_result(), Some(Check::Clean));
 }
 
 /// A scan that sees no bad phase at all has not seen the edges of the capture window: it names no
@@ -219,7 +219,7 @@ fn reference(bus: &mut Eye, stored: Stored) {
                 log: &mut |_, _| {},
                 ofs: Some(ofs),
             };
-            phase::calibrate(b, &mut test_claim(Scan), 1_000_000, || {}, cx);
+            phase::calibrate(b, &mut test_claim(Scan), 1_000_000, &mut || {}, cx);
             true
         });
     };
@@ -234,7 +234,7 @@ fn reference(bus: &mut Eye, stored: Stored) {
                     log: &mut |_, _| {},
                     ofs: Some(ofs),
                 };
-                phase::check_logged(b, &mut test_claim(Scan), budget, || {}, cx, p)
+                phase::check_logged(b, &mut test_claim(Scan), budget, &mut || {}, cx, p)
                     == phase::Check::Glitch
             });
             if glitch {
@@ -276,7 +276,7 @@ fn choice_reports_the_scan_trace_only_after_a_scan_ran() {
     // lanes that never flip: the check's budget and settle results come back field by field
     establish(&mut c, &mut eye(0, u32::MAX), Stored::Match(12));
     let unproven = c.trace().unwrap();
-    assert_eq!((unproven.0, unproven.2, c.check_result()), (1, false, Some("unproven")));
+    assert_eq!((unproven.0, unproven.2, c.check_result()), (1, false, Some(Check::Unproven)));
     assert!(unproven.1 <= phase::SETTLE_RECORDS);
     // a new configuration drops the choice, not the report of the last scan
     c.forget();
@@ -300,7 +300,7 @@ fn choice_pauses_once_before_a_scan_it_needs() {
         let mut env = ScanEnv { cal: &cal, setup: &Setup::default(), host: &host };
         c.establish(&mut eye(0, 0), &mut test_claim(Scan), &mut env, stored)
     };
-    for (stored, checked) in [(Stored::NoneStored, None), (Stored::Match(0), Some("glitch"))] {
+    for (stored, checked) in [(Stored::NoneStored, None), (Stored::Match(0), Some(Check::Glitch))] {
         let mut c = Choice::new();
         c.pause_before_scan();
         assert_eq!((run(&mut c, stored), c.state(), c.check_result()), (None, None, checked));

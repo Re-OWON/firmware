@@ -174,13 +174,9 @@ impl Choice {
         self.key_use
     }
 
-    /// The last stored-phase check: "clean", "glitch", "unproven" (None before the first check of this configuration).
-    pub fn check_result(&self) -> Option<&'static str> {
-        self.checked.map(|check| match check {
-            Check::Clean => "clean",
-            Check::Glitch => "glitch",
-            Check::Unproven => "unproven",
-        })
+    /// The last stored-phase check (None before the first check of this configuration).
+    pub fn check_result(&self) -> Option<Check> {
+        self.checked
     }
 
     /// (attempts, settle records, no READY, budget out, void phase, scan ms) of the last scan; None before one ran.

@@ -194,7 +194,7 @@ pub fn measure<B: Bus>(
     claim: &mut Claim,
     window: &ScanWindow,
     polls: u32,
-    mut wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
 ) -> Option<Record> {
     crate::window::write(bus, &window.window, window.at);
     crate::window::take(bus, claim);
@@ -293,7 +293,7 @@ struct Polls<'a, 'c> {
     log: &'a mut dyn FnMut(u8, &Record),
 }
 
-/// `measure` within the budget (`wait` dyn: one instance per bus, not per caller closure type): the polls it waited are taken from `p.left`.
+/// `measure` within the budget: the polls it waited are taken from `p.left`.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn take<B: Bus>(
     bus: &mut B,
@@ -306,7 +306,7 @@ fn take<B: Bus>(
         return None;
     }
     let mut used = 0u32;
-    let r = measure(bus, p.claim, &p.window, p.per_record.min(p.left), || {
+    let r = measure(bus, p.claim, &p.window, p.per_record.min(p.left), &mut || {
         used += 1;
         wait();
     });
@@ -325,14 +325,14 @@ fn take<B: Bus>(
 fn settle<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
-    mut wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
     trace: &mut Trace,
 ) -> bool {
     let mut run = 0;
     trace.settle_records = 0;
     trace.no_ready = false;
     for _ in 0..SETTLE_RECORDS {
-        let record = take(bus, polls, &mut wait, trace);
+        let record = take(bus, polls, wait, trace);
         trace.settle_records += 1;
         match record {
             None => {
@@ -357,7 +357,7 @@ fn settle<B: Bus>(
 fn centre<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
-    mut wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
     trace: &mut Trace,
     ofs: &Offsets,
 ) {
@@ -368,7 +368,7 @@ fn centre<B: Bus>(
     for _ in 0..CENTRE_STEPS {
         let mut rec = None;
         for _ in 0..CENTRE_SETTLE {
-            rec = take(bus, polls, &mut wait, trace);
+            rec = take(bus, polls, wait, trace);
             if rec.is_none() {
                 return;
             }
@@ -403,7 +403,7 @@ fn centre<B: Bus>(
 fn judge<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
-    wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
     trace: &mut Trace,
     p: u8,
 ) -> Option<bool> {
@@ -415,17 +415,17 @@ fn judge<B: Bus>(
 fn judge_lanes<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
-    mut wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
     trace: &mut Trace,
     p: u8,
 ) -> Option<[bool; 2]> {
     apply(bus, p);
     polls.phase = p;
-    let _ = take(bus, polls, &mut wait, trace); // record from before or during the move
+    let _ = take(bus, polls, wait, trace); // record from before or during the move
     // samples of each sign per lane over the judged records: [lane][negative, other]
     let mut signs = [[0u32; 2]; 2];
     for _ in 0..RETRIES {
-        let r = take(bus, polls, &mut wait, trace)?;
+        let r = take(bus, polls, wait, trace)?;
         // glitches prove the bad zone is visible; clean counts only once both lanes flipped MIN_SIGN times each way
         if r.glitches() > 0 {
             return Some(r.lane_glitches.map(|n| n > 0));
@@ -446,13 +446,13 @@ fn judge_lanes<B: Bus>(
 fn attempt<B: Bus>(
     bus: &mut B,
     polls: &mut Polls,
-    mut wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
     trace: &mut Trace,
 ) -> Scan {
     apply(bus, FALLBACK);
     polls.phase = FALLBACK;
     trace.void_phase = None;
-    if !settle(bus, polls, &mut wait, trace) {
+    if !settle(bus, polls, wait, trace) {
         return Scan::Unsettled;
     }
     let mut void_phase = None;
@@ -460,7 +460,7 @@ fn attempt<B: Bus>(
         if void_phase.is_some() {
             return [true; 2];
         }
-        judge_lanes(bus, polls, &mut wait, trace, p).unwrap_or_else(|| {
+        judge_lanes(bus, polls, wait, trace, p).unwrap_or_else(|| {
             void_phase = Some(p);
             [true; 2]
         })
@@ -490,7 +490,7 @@ pub fn calibrate<B: Bus>(
     bus: &mut B,
     claim: &mut Claim,
     budget: u32,
-    mut wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
     cx: ScanCtx,
 ) -> Scan {
     let ScanCtx { window, polls: per_record, trace, log, ofs } = cx;
@@ -498,11 +498,11 @@ pub fn calibrate<B: Bus>(
     *trace = Trace::default();
     let polls = &mut Polls { claim, window, per_record, left: budget, phase: FALLBACK, log };
     if let Some(ofs) = ofs {
-        centre(bus, polls, &mut wait, trace, ofs);
+        centre(bus, polls, wait, trace, ofs);
     }
     for _ in 0..ATTEMPTS {
         trace.attempts += 1;
-        last = attempt(bus, polls, &mut wait, trace);
+        last = attempt(bus, polls, wait, trace);
         // retry only a voided scan: a settle timeout (or no READY) would repeat
         if last != Scan::Unsettled || trace.void_phase.is_none() {
             break;
@@ -538,7 +538,7 @@ pub fn check_logged<B: Bus>(
     bus: &mut B,
     claim: &mut Claim,
     budget: CheckBudget,
-    mut wait: impl FnMut(),
+    wait: &mut dyn FnMut(),
     cx: ScanCtx,
     phase: u8,
 ) -> Check {
@@ -547,19 +547,19 @@ pub fn check_logged<B: Bus>(
     trace.attempts = 1;
     let polls = &mut Polls { claim, window, per_record, left: budget.centre, phase: FALLBACK, log };
     if let Some(ofs) = ofs {
-        centre(bus, polls, &mut wait, trace, ofs);
+        centre(bus, polls, wait, trace, ofs);
         // `take` flags any budget out in trace.budget_out: here it was the centring's
         trace.centre_budget_out = core::mem::take(&mut trace.budget_out);
     }
     polls.left = budget.verdict;
     apply(bus, FALLBACK);
     polls.phase = FALLBACK;
-    if !settle(bus, polls, &mut wait, trace) {
+    if !settle(bus, polls, wait, trace) {
         return Check::Unproven;
     }
     let p = phase % PERIOD;
     for q in [p, (p + PERIOD - CHECK_MARGIN) % PERIOD, (p + CHECK_MARGIN) % PERIOD] {
-        match judge(bus, polls, &mut wait, trace, q) {
+        match judge(bus, polls, wait, trace, q) {
             Some(true) => {}
             Some(false) => return Check::Glitch,
             None => {

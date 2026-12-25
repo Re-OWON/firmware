@@ -300,7 +300,7 @@ fn mask_boxes(state: &ScopeState, menu: &ui::menu::Menu) -> Vec<Rect> {
     // the AC trigger marker (its row follows the channel mean, which changes every frame)
     if user.get(ui::menu::Setting::TriggerCoupling) == 1 {
         // the level marker: pointer + tab 311..=319
-        let (c0, c1) = ui::main_screen::LEVEL_MARKER_COLS;
+        let (c0, c1) = ui::rects::LEVEL_MARKER_COLS;
         boxes.push((c0, c1, ui::cursor::ROW_MIN, ui::cursor::ROW_MAX));
     }
     // The look's trigger-state box (the whole pill incl. its rim): Trig / Wait / Stop is live state

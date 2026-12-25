@@ -168,9 +168,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
 const TAG_DIGIT: [&str; 2] = ["1", "2"];
 
 // The chrome drawing (boxes, icons, markers, `draw`) is the look module `crate::main_chrome`.
-pub use crate::main_chrome::{
-    LEVEL_MARKER_COLS, MENU_CELLS, POWER_ICONS, STATE_PILL, draw, menu_cells,
-};
+pub use crate::main_chrome::{MENU_CELLS, STATE_PILL, draw, menu_cells};
 
 /// First row of the REF info lines (top of the cell, Baseline::Top): inside the plot below the top bar (rows 0..=18)
 /// and the frame row 19 + its 2-pixel ticks, as the cursor readout (cursor.rs ROW_MIN + 2).

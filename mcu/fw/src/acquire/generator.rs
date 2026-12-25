@@ -147,7 +147,7 @@ impl Acquire {
         self.fw.generator.modrun.dirty();
         let mut bus = fpga;
         scope_check(&mut bus)?;
-        // A file slot is never rendered here (`gen::apply` builds built-in tables only): the pass loads the file
+        // A file slot is never rendered here (`gen::Upload::render` builds built-in tables only): the pass loads the file
         // (`arb_link`); the live setting and the output stay until the load ends. The registers are the settings' own.
         if let Some(g) = g.filter(|g| g.shape.file_slot().is_some()) {
             let regs = gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
@@ -163,7 +163,7 @@ impl Acquire {
         self.fw.generator.live = g.copied();
         match regs {
             // A built-in table is fed over the next passes (`arb_requests`: `ArbLoad::render_start`,
-            // `render_poll` slices, then `arb_finish` = the end of `gen::apply`), not written in one blocking call
+            // `render_poll` slices, then `arb_finish`: point 0, the settings, the output on), not written in one blocking call
             Some(regs) => {
                 self.fw.generator.arb.render();
                 Ok(Some(regs))
