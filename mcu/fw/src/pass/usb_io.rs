@@ -39,19 +39,20 @@ pub(crate) fn pass_usb_service(
     // a CHn? query suspended its message; the changes before it are applied (above), so the record is
     // taken from the acquisition they started. READY is polled once per pass; then the owner resumes the message.
     if let Some(ch) = wait_start(usb, ui, ms) {
-        acq.shadow.abort(&mut *fpga); // a host read-out preempts the shadow (take.rs abort; B4 Failed)
         screen_start(fpga, acq, usb, ms, ch);
     }
 }
 
-/// Starts the read-out a `:DATa:WAVe:SCReen:CHn?` waits for.
+/// Starts the read-out a `:DATa:WAVe:SCReen:CHn?` waits for. A host read-out preempts the shadow
+/// run (take.rs abort; B4 Failed): the claim is refused while a run holds the read-out (FWA-112).
 fn screen_start(
     fpga: &mut impl fpgamap::Bus,
-    acq: &AcqState,
+    acq: &mut AcqState,
     usb: &mut UsbState,
     ms: u32,
     ch: usize,
 ) {
+    acq.shadow.abort(&mut *fpga);
     usb.screen_wait.start(
         fpga,
         acq.app.acq_setup().as_ref(),
@@ -196,5 +197,27 @@ fn usb_resume_read(
         if let Some(ch) = wait_start(usb, ui, ms) {
             screen_start(fpga, acq, usb, ms, ch); // the next CHn? of the same message
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::screen_start;
+    use crate::console_cmd::host_harness::{Harness, drive_with};
+    use fpgamap::readout::Holder;
+
+    /// FWA-112: the screen read-out of a CHn? that follows a `:DECode:DATA?` in one message (the
+    /// resume path of `usb_resume_read`) starts while a shadow run holds the read-out.
+    #[test]
+    fn screen_start_preempts_a_running_shadow_run() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let s = &mut h.s;
+        assert!(s.acq.shadow.active(), "the harness runs a shadow run");
+        screen_start(&mut s.hw.fpga, s.acq, s.usb, 0, 0);
+        assert!(
+            s.acq.acquire.readout().blocked_by(Holder::Scan, Holder::Screen),
+            "the Screen claim is held"
+        );
+        assert!(!s.acq.shadow.active());
     }
 }
