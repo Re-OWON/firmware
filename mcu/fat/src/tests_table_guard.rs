@@ -873,3 +873,40 @@ fn a_table_linked_to_its_directory_can_be_repaired() {
         }
     }
 }
+
+/// A TABLE.BIN entry that starts at a number that is no data cluster of the volume (an end mark, a
+/// bad-cluster mark, the first number past the last cluster) protects nothing: every block of a new
+/// file of the PC is written, its chain ends with the same mark. The last data cluster is guarded.
+#[test]
+fn a_table_that_starts_outside_the_data_clusters_leaves_the_drive_to_the_pc() {
+    let good = drive();
+    let (v, _, table) = places(&good);
+    let last = (v.clusters + 1) as u16;
+    let damaged = |start: u16| {
+        let mut d = good.clone();
+        d[table as usize + 26..][..2].copy_from_slice(&start.to_le_bytes());
+        d
+    };
+    for start in [0xFFF, 0xFF7, last + 1] {
+        let d = damaged(start);
+        let after = mcopy(&d, "NEW.TXT", &content(5, 3000));
+        let guard = TableGuard::find(&mut Mem::new(d.clone()));
+        let changed = (0..d.len() / SECTOR).filter(|b| {
+            let at = b * SECTOR;
+            d[at..at + SECTOR] != after[at..at + SECTOR]
+        });
+        for b in changed {
+            let verdict = guard.map_or(Pass, |g| judge(&g, &d, b as u32, &after));
+            assert_eq!(verdict, Pass, "block {b}, start {start:#x}");
+        }
+        assert_eq!(guard, None, "start {start:#x}");
+        assert!(file(&after, "NEW.TXT").as_deref() == Some(&content(5, 3000)[..]), "{start:#x}");
+    }
+    // The last data cluster is a place of the table: a chain that leads to it is refused.
+    let d = damaged(last);
+    let guard = TableGuard::find(&mut Mem::new(d.clone())).unwrap();
+    let free = (2..last).find(|&c| fat12_get(&d[v.fat as usize..][..SECTOR], c) == 0).unwrap();
+    let mut after = d.clone();
+    fat12_set(&mut after[v.fat as usize..][..SECTOR], free, last);
+    assert_eq!(judge(&guard, &d, FAT_BLOCK, &after), Refused);
+}
