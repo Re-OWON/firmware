@@ -40,7 +40,7 @@ fn closed_stdout_is_a_sigpipe_death_in_every_printing_option() {
     }
 }
 
-/// `--fresh-check` compares with the reference pictures of `ref/fresh_check`, which are not published.
+/// `--fresh-check` compares with pictures of `ref/fresh_check`, which are not published.
 #[recorded::recorded("host/ref/fresh_check/")]
 #[test]
 fn closed_stdout_is_a_sigpipe_death_in_fresh_check() {
@@ -53,6 +53,6 @@ fn assert_sigpipe_death(args: &[&str]) {
     let (code, sig) = run_closed(args);
     assert!(
         sig == Some(SIGPIPE) && code.is_none(),
-        "{args:?}: exit code {code:?}, signal {sig:?} (want the SIGPIPE death, 141 in a shell)"
+        "{args:?}: exit code {code:?}, signal {sig:?} (want SIGPIPE, 141 in a shell)"
     );
 }

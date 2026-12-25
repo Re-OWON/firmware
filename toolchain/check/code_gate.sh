@@ -1,6 +1,6 @@
 #!/bin/bash
 # Code gate: the machine part of the coding guidelines. Text checks, host only, no build.
-# Usage: toolchain/check/code_gate.sh [--full | --only CHECK | --write-sizes | --write-edges |
+# Usage: code_gate [--full | --only CHECK | --write-sizes | --write-edges |
 #        --selftest | -h]
 # Exit 0 = pass, 1 = a check failed, 2 = unknown argument. The checks of the default run:
 #   sizes      function over 100 lines or 7 parameters, file over 800 lines, script line over

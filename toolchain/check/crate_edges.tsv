@@ -67,6 +67,7 @@ host	dmm	dep
 host	dump-collect	dep
 host	fpgamap	dep
 host	scope-core	dep
+host	testdata/recorded	dev
 host	ui	dep
 scope-core	regs	dep
 scope-core	testdata/recorded	dev
