@@ -1147,6 +1147,42 @@ mod tests {
         });
     }
 
+    /// A running Self-cal, started on a boot with no stored capture phase.
+    fn with_selfcal() -> Harness {
+        let h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        h
+    }
+
+    #[test]
+    fn fwhost_a_key_that_cancels_a_selfcal_shows_the_page_before_a_scan() {
+        // the console path (KEY) and the panel path (a held key, pass_keys)
+        for way in ["console key", "held key"] {
+            let mut h = with_selfcal();
+            assert_page_before_scan(&mut h, way, &|h| {
+                if way == "console key" {
+                    h.line("KEY F1");
+                } else {
+                    let (ms, hold) = (h.ms, &mut h.s.ui.console_hold);
+                    assert!(hold.start(ui::menu::Key::F1, 50, ms), "the key is held");
+                }
+                h.passes(3);
+                assert!(!h.s.acq.app.selfcal().active(), "{way}: the key ended the run");
+            });
+        }
+    }
+
+    #[test]
+    fn fwhost_a_scpi_message_that_cancels_a_selfcal_shows_the_page_before_a_scan() {
+        let mut h = with_selfcal();
+        assert_page_before_scan(&mut h, "SCPI", &|h| {
+            h.line("SCPI :TRIGger:SWEep NORMal");
+            assert!(!h.s.acq.app.selfcal().active(), "the message ended the run");
+        });
+    }
+
     /// The generator output is off after every image load; the note says so when it was on.
     #[cfg(feature = "debug-cmds")]
     #[test]

@@ -40,7 +40,7 @@ pub(super) fn console_keys(
                     acq,
                     ui,
                     &files.saver.saved.selfcal,
-                    CancelCause::Key,
+                    CancelCause::Key { dma: &mut hw.dma, clock: hw.clock },
                 );
             if cancelled {
                 out.say(reply::key_cancel(key.name()));

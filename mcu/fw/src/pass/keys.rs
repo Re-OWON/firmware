@@ -247,7 +247,8 @@ fn keys_press_run(
     ms: u32,
 ) {
     // a key during a Self-cal run only cancels it (consumed).
-    if selfcal_cancel(&mut hw.fpga, w.acq, w.ui, &w.files.saver.saved.selfcal, CancelCause::Key) {
+    let cause = CancelCause::Key { dma: &mut hw.dma, clock: hw.clock };
+    if selfcal_cancel(&mut hw.fpga, w.acq, w.ui, &w.files.saver.saved.selfcal, cause) {
         return;
     }
     let exempt = key_press(hw, w, press, true, battery_force, ms).2;
