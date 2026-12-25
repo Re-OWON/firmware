@@ -1614,3 +1614,61 @@ fn a_slot_index_past_s8_is_invalid_and_writes_nothing() {
     assert_eq!(m.writes.len(), n);
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &st1, &SlotOp::Clear(SLOTS - 1)), Ok(true));
 }
+
+/// Invert of each channel is bit 1 of its on byte, in the current state and in a saved slot; the
+/// bits above it are refused.
+#[test]
+fn invert_is_stored_per_channel_in_the_state_and_in_a_slot() {
+    for (ch0, ch1) in [(true, false), (false, true), (true, true)] {
+        let (mut now, mut slot) = (saved(1), state(2));
+        (now.current.setup.ch[0].invert, now.current.setup.ch[1].invert) = (ch0, ch1);
+        (slot.setup.ch[0].invert, slot.setup.ch[1].invert) = (ch1, ch0);
+        let mut b = [0u8; SECTOR];
+        encode(&now, &SlotOp::Put(0, slot), false, 1, &mut b);
+        assert_eq!(decode::<M>(&b).map(|(_, d)| d.current), Some(now.current));
+        assert_eq!(decode_slot::<M>(&b, &DEF, 0), Some(slot));
+    }
+    let mut b = [0u8; SETUP_LEN];
+    encode_setup(&Setup::default(), &mut b);
+    for (stored, loaded) in [(2, Some((false, true))), (3, Some((true, true))), (4, None)] {
+        b[at::ON] = stored;
+        assert_eq!(decode_setup(&b).map(|s| (s.ch[0].on, s.ch[0].invert)), loaded, "{stored}");
+    }
+}
+
+/// The setup bytes as a build without the Invert bit wrote them (both channels On, byte by byte):
+/// a record with them in the current state and in S1 loads, Invert Off. This build writes the same
+/// bytes while Invert is Off, so that build reads them too.
+#[test]
+fn a_record_written_before_invert_was_stored_loads_with_invert_off() {
+    #[rustfmt::skip]
+    const OLD: [u8; SETUP_LEN] = [
+        1, 0, 5, 0xF6, 0xFF, 1, // CH1: on, DC, range 5, position -10, 20 MHz limit
+        1, 1, 7, 20, 0, 0, // CH2: on, AC, range 7, position 20, full bandwidth
+        11, 1, 1, 1, 1, // timebase, 8K, source CH2, falling, Normal
+        0xE2, 0xFF, // level -30
+        0x40, 0x42, 0x0F, 0, 0, 0, 0, 0, // horizontal position 1_000_000 ps
+        1, 0, 0, 0, 0, 0, 0, 0, // trigger AC, edge, no qualifier
+    ];
+    let mut b = [0u8; SECTOR];
+    encode(&saved(1), &SlotOp::Put(0, state(2)), false, 1, &mut b);
+    for place in [HEADER, HEADER + state_len(M)] {
+        b[place..place + SETUP_LEN].copy_from_slice(&OLD);
+    }
+    let n = record_len(M);
+    let crc = crc32(0, &b[..n]);
+    b[n..n + 4].copy_from_slice(&crc.to_le_bytes());
+
+    let now = decode::<M>(&b).expect("the old record loads").1.current;
+    let slot = decode_slot::<M>(&b, &DEF, 0).expect("the old S1 loads");
+    for s in [now.setup, slot.setup] {
+        assert_eq!(
+            s.ch.map(|c| (c.on, c.range, c.pos, c.invert)),
+            [(true, 5, -10, false), (true, 7, 20, false)]
+        );
+        assert_eq!((s.tb, s.trig_level_px, s.h_pos_ps), (11, -30, 1_000_000));
+        let mut again = [0u8; SETUP_LEN];
+        encode_setup(&s, &mut again);
+        assert_eq!(again, OLD);
+    }
+}

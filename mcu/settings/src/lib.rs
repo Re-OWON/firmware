@@ -166,6 +166,7 @@ pub fn stored_phase_for(stored: Option<CapPhase>, loaded: PhaseKey) -> Stored {
 /// A setting of a menu is in both: channel on, coupling and bandwidth, depth and the trigger but
 /// its level. The menu value is its owner. The copy in `setup` is range-checked and no loader puts
 /// it in force: `App::new` and `App::load_state` (app/src/command.rs) derive it from the menu.
+/// Invert has no menu value: `setup` owns it (`UserSettings::load_setup_choices`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct State<const M: usize> {
     pub setup: Setup,
@@ -294,11 +295,12 @@ impl<E> From<fat::Error<E>> for Error<E> {
 }
 
 /// Byte places in the setup bytes (`SETUP_LEN`): the one table `encode_setup` and `decode_setup`
-/// share. Per channel `CH_LEN` bytes from `CH`: on, coupling, range, position (i16 LE), bandwidth
-/// limit.
+/// share. Per channel `CH_LEN` bytes from `CH`: on and Invert, coupling, range, position (i16 LE),
+/// bandwidth limit.
 mod at {
     pub(super) const CH: usize = 0;
     pub(super) const CH_LEN: usize = 6;
+    /// Bit 0 = on, bit 1 = Invert.
     pub(super) const ON: usize = 0;
     pub(super) const COUPLING: usize = 1;
     pub(super) const RANGE: usize = 2;
@@ -328,7 +330,7 @@ mod at {
 pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
     for (i, ch) in s.ch.iter().enumerate() {
         let o = &mut out[at::CH + at::CH_LEN * i..at::CH + at::CH_LEN * (i + 1)];
-        o[at::ON] = u8::from(ch.on);
+        o[at::ON] = u8::from(ch.on) | u8::from(ch.invert) << 1;
         o[at::COUPLING] = match ch.coupling {
             Coupling::Dc => 0,
             Coupling::Ac => 1,
@@ -378,8 +380,8 @@ fn flag(b: u8) -> Option<bool> {
 }
 
 /// The setup in `b`; None when any field is out of its range (the record is then invalid). Not the
-/// exact inverse of `encode_setup`: the invert flags are not stored (always off) and a 64K depth
-/// with another channel count than one loads as 32K (`scope_core::focus::coerce_depth`).
+/// exact inverse of `encode_setup`: a 64K depth with another channel count than one loads as 32K
+/// (`scope_core::focus::coerce_depth`).
 pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
     let mut s = Setup::default();
     for i in 0..2 {
@@ -396,8 +398,14 @@ pub fn decode_setup(b: &[u8; SETUP_LEN]) -> Option<Setup> {
             2 => Coupling::Gnd,
             _ => return None,
         };
-        s.ch[i] =
-            Channel { on: flag(o[at::ON])?, coupling, range: o[at::RANGE], pos, invert: false };
+        s.ch[i] = Channel {
+            on: o[at::ON] & 1 != 0,
+            coupling,
+            range: o[at::RANGE],
+            pos,
+            // a build that knows bit 0 alone rejects a copy with Invert On
+            invert: flag(o[at::ON] >> 1)?,
+        };
         s.bw_limit[i] = flag(o[at::BW_LIMIT])?;
     }
     if b[at::TB] as usize >= TIMEBASES {

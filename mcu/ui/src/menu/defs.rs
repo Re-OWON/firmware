@@ -220,7 +220,7 @@ pub enum Field {
     /// CH1 / CH2 page 3 Cutoff of the Math LPF (`UserSettings::math_cutoff`, not saved): the -3 dB point as a fraction of
     /// the sample rate (chan_math::CUTOFF_OPTIONS); applies while Math is LPF1 / LPF2.
     MathCutoff,
-    /// CH1 / CH2 page 2 Invert: Off / On of the channel (`UserSettings::invert`, not saved): negated ADC
+    /// CH1 / CH2 page 2 Invert: Off / On of the channel (`UserSettings::invert`): negated ADC
     /// gain in the front end (fpgamap::fe::front_end), the zero marker stays.
     Invert(ChannelId),
     /// HOR page 2 Hold: Normal / Average / Envelope / Persist (`UserSettings::hold`, not saved): the display

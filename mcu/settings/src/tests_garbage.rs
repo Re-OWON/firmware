@@ -40,7 +40,7 @@ fn random_setup(rng: &mut garbage::Lcg) -> Setup {
             coupling: *rng.pick(&[Coupling::Dc, Coupling::Ac, Coupling::Gnd]),
             range: RANGE_MIN + rng.below(u32::from(RANGE_MAX - RANGE_MIN + 1)) as u8,
             pos: rng.below(2 * POS_SPAN as u32 + 1) as i32 - POS_SPAN,
-            invert: false,
+            invert: rng.chance(2),
         };
         s.bw_limit[i] = rng.chance(2);
     }

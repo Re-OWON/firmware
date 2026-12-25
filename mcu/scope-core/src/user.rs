@@ -215,8 +215,8 @@ enum Panel {
     All,
 }
 
-/// The user's choices (see the module doc). A record holds `values` and `measures`; the other
-/// fields are runtime only and start at the power-on state of `new`.
+/// The user's choices (see the module doc). A record holds `values`, `measures` and (in its Setup)
+/// `invert`; the other fields are runtime only and start at the power-on state of `new`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UserSettings {
     /// Option index per `Setting`.
@@ -409,11 +409,11 @@ impl UserSettings {
         (0..2).for_each(|c| self.set_invert(c, s.ch[c].invert));
     }
 
-    /// Segments and both channels' Invert Off: the choices no record holds (a loaded or
-    /// recalled state starts without them).
-    pub fn clear_unstored_choices(&mut self) {
+    /// The choices of a loaded or recalled state that its menu values do not hold: Invert is in the
+    /// stored Setup `s`, Segments are in no record (Off).
+    pub fn load_setup_choices(&mut self, s: &Setup) {
+        self.follow_setup(s);
         self.set_seg_choice(0);
-        (0..2).for_each(|c| self.set_invert(c, false));
     }
 
     /// Replace all values (loaded or recalled settings), each clamped to `max` (a record from another build never
