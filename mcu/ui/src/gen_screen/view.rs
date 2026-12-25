@@ -110,7 +110,7 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
         let cur = first + i == sel;
         let (label, value, idx) = if let Some(field) = g.field_of(s, r) {
             let (value, idx) = g.value_text(s, field);
-            (field.label(), value, idx)
+            (field_label(field), value, idx)
         } else {
             let m = mod_field(r, g.st.alt & MOD_ALT != 0);
             let (value, idx) = g.mod_value(s, r);
@@ -138,7 +138,7 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
     let alternate = if sel_row.is_mod() {
         mod_field(sel_row, g.st.alt & MOD_ALT == 0).map(ModField::label)
     } else {
-        g.field(s).and_then(Field::alternate)
+        g.field(s).and_then(field_alternate)
     };
     GenView {
         title,

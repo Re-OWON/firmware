@@ -814,21 +814,21 @@ fn mod_row_follows_load_and_scrolls_the_window() {
     press(&mut g, Key::F1, 3);
     assert_eq!(g.kind, Kind::Pulse);
     assert_eq!((vw(&g).n_rows(), vw(&g).sel(), vw(&g).more()), (6, 0, (false, true)));
-    is(&g, 0, Field::Freq.label(), &val(&g, Field::Freq).0);
+    is(&g, 0, field_label(Field::Freq), &val(&g, Field::Freq).0);
     press(&mut g, Key::F4, 5);
-    is(&g, 5, Field::Ohm.label(), &val(&g, Field::Ohm).0);
+    is(&g, 5, field_label(Field::Ohm), &val(&g, Field::Ohm).0);
     assert_eq!((vw(&g).sel(), vw(&g).more()), (5, (false, true)));
     g.key(Key::F4); // Mod: the window moves down by one (Noise is below)
     assert_eq!(g.ui.row(&g.s), Row::Mod);
     assert_eq!((vw(&g).n_rows(), vw(&g).sel(), vw(&g).more()), (6, 5, (true, true)));
-    is(&g, 0, Field::Ampl.label(), &val(&g, Field::Ampl).0);
+    is(&g, 0, field_label(Field::Ampl), &val(&g, Field::Ampl).0);
     is(&g, 5, "Mod", "Off");
     // F4 goes on to Noise, then wraps to the top: the window returns.
     g.key(Key::F4);
     assert_eq!(g.ui.row(&g.s), Row::Noise);
     g.key(Key::F4);
     assert_eq!((vw(&g).sel(), vw(&g).more()), (0, (false, true)));
-    is(&g, 0, Field::Freq.label(), &val(&g, Field::Freq).0);
+    is(&g, 0, field_label(Field::Freq), &val(&g, Field::Freq).0);
     // F3 wraps back to Noise, then Mod.
     g.key(Key::F3);
     assert_eq!(g.ui.row(&g.s), Row::Noise);
@@ -898,7 +898,7 @@ fn mod_row_cycles_the_modes_and_shows_the_rows_of_each() {
     assert_eq!(g.key(Key::F2), GenEvent::Ignored);
     assert_eq!(g.key(Key::Left), GenEvent::Ignored);
     // The old rows up to Load are untouched (6 rows fit: no scrolling).
-    is(&g, 0, Field::Freq.label(), &val(&g, Field::Freq).0);
+    is(&g, 0, field_label(Field::Freq), &val(&g, Field::Freq).0);
 }
 
 #[test]
