@@ -1938,17 +1938,12 @@ fn update_memoizes_the_fft_label_key() {
     };
     let (v0, mut memo) = (at(cfg, run_peak(100, 3000)), screen::FftMemo::new());
     let mut d = screen::Drawn::first(&mut screen::FftMemo::new(), &v0, false);
-    let calls = || screen::fft_label_calls::take();
-    calls();
     assert_eq!(d.update(&mut memo, &v0, false), 0);
-    assert_eq!(calls(), 1, "the first update builds the label");
+    assert_eq!(d.fft_key(), Some(1), "the first label is count 1");
     for _ in 0..3 {
         assert_eq!(d.update(&mut memo, &v0, false), 0);
     }
-    assert_eq!(calls(), 0, "repeated identical inputs: no fft_label call");
-    assert!(d.fft_key().is_some());
-    assert_eq!(d.fft_key(), Some(1), "the first label is count 1");
-    calls();
+    assert_eq!(d.fft_key(), Some(1), "repeated identical inputs: the count stays (no rebuild)");
     // a changed peak (bin -> another frequency text) and a changed config rebuild, and count one up
     for (n, v) in [
         at(cfg, run_peak(400, 3000)),
@@ -1959,12 +1954,10 @@ fn update_memoizes_the_fft_label_key() {
     .enumerate()
     {
         let m = d.update(&mut memo, &v, false);
-        assert_eq!(calls(), 1);
         assert_ne!(m, 0, "the changed label redraws");
-        assert_eq!(d.fft_key(), Some(n as u32 + 2));
-        calls();
+        assert_eq!(d.fft_key(), Some(n as u32 + 2), "one rebuild, one count up");
         assert_eq!(d.update(&mut memo, &v, false), 0);
-        assert_eq!(calls(), 0);
+        assert_eq!(d.fft_key(), Some(n as u32 + 2));
     }
 }
 
@@ -1977,7 +1970,6 @@ fn memo_compares_the_setup_fields_the_label_reads() {
     let o = own();
     let cfg = Fft { on: true, unit: Unit::DbV, ..Default::default() };
     let base = Setup::default();
-    let calls = || screen::fft_label_calls::take();
     let key = |memo: &mut screen::FftMemo, shown: &Setup| {
         let v = Screen {
             fft: FftShown { cfg: Some(cfg), peak: run_peak(100, 3000), ..FftShown::default() },
@@ -1987,33 +1979,28 @@ fn memo_compares_the_setup_fields_the_label_reads() {
         screen::Drawn::first(memo, &v, false).fft_key()
     };
     let mut memo = screen::FftMemo::new();
-    calls();
     let k0 = key(&mut memo, &base);
-    assert_eq!((calls(), k0), (1, Some(1)), "first pass builds");
+    assert_eq!(k0, Some(1), "first pass builds");
     // not read by the label: no rebuild through the memo, the count stays
     let mut other = base;
     other.ch[0].pos += 7;
     other.trig_source = other.trig_source.other();
-    assert_eq!(
-        (key(&mut memo, &other), calls()),
-        (k0, 0),
-        "unread fields keep the key without a label build"
-    );
+    assert_eq!(key(&mut memo, &other), k0, "unread fields keep the key: no label build");
     // read: the dBV level offset of CH1's range
     let mut range = base;
     range.ch[0].range = if base.ch[0].range == 3 { 4 } else { 3 };
     let k1 = key(&mut memo, &range);
-    assert_eq!((calls(), k1), (1, Some(2)), "a changed range rebuilds");
+    assert_eq!(k1, Some(2), "a changed range rebuilds");
     // read: the sample rate of the time base
     let mut tb = range;
     tb.tb = if range.tb == 12 { 13 } else { 12 };
     let k2 = key(&mut memo, &tb);
-    assert_eq!((calls(), k2), (1, Some(3)), "a changed time base (sample rate) rebuilds");
+    assert_eq!(k2, Some(3), "a changed time base (sample rate) rebuilds");
     // read: the channels on
     let mut on = tb;
     on.ch[1].on = !tb.ch[1].on;
     let k3 = key(&mut memo, &on);
-    assert_eq!((calls(), k3), (1, Some(4)), "a changed channel on rebuilds");
+    assert_eq!(k3, Some(4), "a changed channel on rebuilds");
     // back to the first inputs: a new count, never the old key of the first label
     assert_eq!(key(&mut memo, &base), Some(5));
 }
@@ -2045,17 +2032,12 @@ fn memo_ignores_the_turn_of_a_two_channel_view() {
     };
     let lanes = [Some(Peak { bin: 100, code: 3000 }), Some(Peak { bin: 200, code: 2000 })];
     let mut memo = screen::FftMemo::new();
-    let mut key = |v: &Screen| {
-        screen::fft_label_calls::take();
-        let k = screen::Drawn::first(&mut memo, v, false).fft_key();
-        (k, screen::fft_label_calls::take())
-    };
+    let mut key = |v: &Screen| screen::Drawn::first(&mut memo, v, false).fft_key();
     let first = key(&at(false, lanes));
-    assert_eq!(first.1, 1);
-    assert_eq!(key(&at(true, lanes)), (first.0, 0), "the turn alone builds no label");
+    assert_eq!(first, Some(1));
+    assert_eq!(key(&at(true, lanes)), first, "the turn alone builds no label: the count stays");
     let moved = key(&at(true, [lanes[0], Some(Peak { bin: 300, code: 2000 })]));
-    assert_eq!(moved.1, 1, "a moved CH2 peak builds the label");
-    assert_ne!(moved.0, first.0);
+    assert_eq!(moved, Some(2), "a moved CH2 peak builds the label");
 }
 
 /// The live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the shadow reports

@@ -547,8 +547,6 @@ impl LabelInputs {
 /// The label without the peak table.
 #[inline(never)]
 fn fft_label_plain(i: &LabelInputs) -> Option<fft_label::FftLabel> {
-    #[cfg(test)]
-    fft_label_calls::bump();
     let rate = i.rate_milli_sps();
     let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak)?;
     // A CH1+CH2 view reads one peak per shown spectrum (the channels that are on, CH1 first)
@@ -701,19 +699,5 @@ pub fn cursor_scale(user: &menu::UserSettings, s: &Setup) -> cursor::Scale {
         vdiv_uv: [tip_vdiv_uv(user, s, 0), tip_vdiv_uv(user, s, 1)],
         zero_row: [centre - s.ch[0].pos, centre - s.ch[1].pos],
         amp: [user.probe_amp(0), user.probe_amp(1)],
-    }
-}
-
-/// The `fft_label` calls on this thread (host tests: the `FftMemo` keeps repeated passes from building the label).
-#[cfg(test)]
-pub(crate) mod fft_label_calls {
-    extern crate std;
-    std::thread_local!(static N: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
-    pub(crate) fn bump() {
-        N.with(|n| n.set(n.get() + 1));
-    }
-    /// The count since the last `take`.
-    pub(crate) fn take() -> u32 {
-        N.with(|n| n.replace(0))
     }
 }
