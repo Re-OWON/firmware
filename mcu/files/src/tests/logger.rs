@@ -335,16 +335,21 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
     assert_eq!(l.finish(&mut d, 0), None, "no log: nothing to do");
 }
 
-/// A stop before the file is created (Starting): nothing ran, no file, no row due; a new start logs again, and a
-/// stopping log takes no rows.
+/// A stop before the file is created (Starting): the next poll tells the end, also while the drive
+/// is refused; no file, no row due; a new start logs again, and a stopping log takes no rows.
 #[test]
 fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
     let mut d = ram();
     let mut l = Logger::new();
     l.start("LOG6.CSV", 0, LogSource::Dmm, 0).unwrap();
     assert!(l.logging() && l.due(0), "Starting takes rows");
-    assert!(!l.stop(), "no file yet: nothing ran");
-    assert!(!l.active() && !l.logging() && !l.due(0));
+    d.refuse = true;
+    assert_eq!(l.poll(&mut d, 0), None);
+    assert!(l.stop());
+    assert!(l.active() && !l.logging() && !l.due(0));
+    assert_eq!(l.poll(&mut d, 0), Some((FileResult::LogStopped, 0)));
+    assert!(l.idle() && !l.active());
+    d.refuse = false;
     assert_eq!(l.poll(&mut d, 0), None);
     assert!(file(&mut d, "LOG6.CSV").is_none());
     l.start("LOG6.CSV", 0, LogSource::Dmm, 1_000).unwrap();

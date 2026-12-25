@@ -233,7 +233,7 @@ impl Logger {
 
     /// A log runs and takes rows.
     pub fn logging(&self) -> bool {
-        self.writer.active() && !self.writer.in_state(State::Stopping)
+        self.writer.in_state(State::Starting) || self.writer.in_state(State::Logging)
     }
 
     pub fn source(&self) -> LogSource {
@@ -300,7 +300,8 @@ impl Logger {
         }
     }
 
-    /// End the log: the rows waiting are flushed, the file is cut to its length (by `poll`s). False: nothing ran.
+    /// End the log: the rows waiting are flushed, the file is cut to its length (by `poll`s); no
+    /// file if it is not created yet. `poll` gives the end. False: nothing ran.
     pub fn stop(&mut self) -> bool {
         self.writer.stop()
     }

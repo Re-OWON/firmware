@@ -574,9 +574,14 @@ fn log_start_requests() {
     w.start("LOG1.CSV").unwrap();
     assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::Exists, written: 0 });
     assert_eq!(d.writes.len(), n);
-    // a stop before the file exists: idle at once, nothing written
+    // a stop before the file exists: the next poll tells the end, nothing written
     w.start("LOG2.CSV").unwrap();
-    assert!(!w.stop());
+    assert_eq!(w.push(&row(0)), Push::Queued);
+    assert!(w.stop() && w.stop() && w.active());
+    assert_eq!(w.push(&row(1)), Push::Refused);
+    assert_eq!(w.start("LOG2.CSV"), Err(FileResult::Busy));
+    assert_eq!(w.poll(&mut d, 0), LogPass::End { note: FileResult::LogStopped, written: 0 });
+    assert!(w.idle() && !w.stop());
     assert_eq!(w.poll(&mut d, 0), LogPass::Pending);
     assert_eq!(d.writes.len(), n);
     // no drive
