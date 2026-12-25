@@ -18,8 +18,11 @@ Model of the text (the Verilog of `python -m hds307s.emit chip`, hierarchical, o
  - a crossing = a state element with an input from a state element of another domain. Allowed without a row: the first flip-flop
    of a synchroniser cell (all regs of its module are named stage<N>: the library FFSynchronizer that cdc.py builds) that takes
    exactly one bit, copied through plain assigns / port connections of one bit nets from one register of the other domain. Every
-   other crossing, a cell with a bus or logic on its input included, needs a row of the table: sink net (path/name), source
-   domains, reason. A row that matches no crossing fails (stale);
+   other crossing, a cell with a bus or logic on its input included, needs a row of the table: sink net (path/name), sink domain,
+   source domains, source registers, reason. The source registers are compared exactly with the registers the sink reads from the
+   other domains; a register read in part is written with its bits (`reg[3]`, `reg[9:8]`, runs comma separated). The bits follow
+   a copy `a[3:2] = b`, `assign a = b[7:6]` and a port connection `.p(b[7:6])`; any other logic reads every bit of its inputs.
+   A row that matches no crossing fails (stale), a row whose domains or registers differ fails with the registers named;
  - a pin of a primitive that PRIMS does not list is an input (clock enable, reset, ...): a net of another domain on it is a crossing.
 Not judged: the unit image (its timing test bank crosses the domains on purpose), the clock pins
 themselves, the async inputs of the PLL / MBOOT, pins of the board (no domain)."""
@@ -151,6 +154,47 @@ def block_info(t, s, e):
     return targets, [r for r in reads if r not in targets and "verilog_backend" not in r]
 
 
+def select_ref(t, k):
+    """(name, lo, hi, next index) of the operand `name`, `name[n]` or `name[n:m]` (numbers) that starts at t[k], else None; lo = hi = None:
+    the whole net"""
+    if k >= len(t) or not is_id(t[k]):
+        return None
+    name = ident(t[k])
+    if k + 1 < len(t) and t[k + 1] == "[":
+        if k + 3 < len(t) and t[k + 2].isdigit() and t[k + 3] == "]":
+            return name, int(t[k + 2]), int(t[k + 2]), k + 4
+        if k + 5 < len(t) and t[k + 2].isdigit() and t[k + 3] == ":" and t[k + 4].isdigit() and t[k + 5] == "]":
+            return name, int(t[k + 4]), int(t[k + 2]), k + 6
+        return name, -1, -1, k + 1
+    return name, None, None, k + 1
+
+
+def read_masks(t, s, e, targets):
+    """{name: bit mask} of the names read in t[s:e] (the targets excluded, as in block_info): a literal select reads those bits, any
+    other read of the name (also a select by a signal) reads the whole net: -1"""
+    masks = {}
+    for k in range(s, e):
+        ref = select_ref(t, k) if is_id(t[k]) else None
+        if not ref or ref[0] in targets or "verilog_backend" in ref[0]:
+            continue
+        lo, hi = ref[1], ref[2]
+        again = ref[3] < len(t) and t[ref[3]] == "["
+        bits = -1 if lo is None or lo < 0 or again else ((1 << (hi - lo + 1)) - 1) << lo
+        masks[ref[0]] = -1 if bits == -1 else masks.get(ref[0], 0) | bits
+    return masks
+
+
+def copy_assign(t, i, j):
+    """(target, tlo, thi, source, slo, shi) of `assign target[sel] = source[sel];` (t[i] = assign, t[j] = the `;`), else None"""
+    tg = select_ref(t, i + 1)
+    if not tg or tg[3] >= len(t) or t[tg[3]] != "=":
+        return None
+    src = select_ref(t, tg[3] + 1)
+    if not src or src[3] != j or tg[1] == -1 or src[1] == -1:
+        return None
+    return tg[0], tg[1], tg[2], src[0], src[1], src[2]
+
+
 def parse_decls(t, i, mod):
     kind = t[i]
     i += 1
@@ -163,17 +207,19 @@ def parse_decls(t, i, mod):
         while t[i] != "]":
             i += 1
         i += 1
-    names = []
+    names, arrays = [], set()
     while t[i] != ";":
         if is_id(t[i]) and t[i - 1] in (kind, "]", ","):
             names.append(ident(t[i]))
+            if t[i + 1] == "[":
+                arrays.add(ident(t[i]))
         if t[i] == "=":
             while t[i] not in (",", ";"):
                 i += 1
             continue
         i += 1
     for n in names:
-        d = mod["decl"].setdefault(n, {"dir": None, "reg": False, "width": width})
+        d = mod["decl"].setdefault(n, {"dir": None, "reg": False, "width": width, "array": n in arrays})
         if kind in ("input", "output", "inout"):
             d["dir"] = kind
         if kind == "reg":
@@ -189,7 +235,7 @@ def parse_instance(t, i, mod):
     name = ident(t[i])
     i += 1
     end = skip_paren(t, i)
-    conns, k = {}, i + 1
+    conns, refs, k = {}, {}, i + 1
     while k < end - 1:
         if t[k] == "." and is_id(t[k + 1]):
             port = ident(t[k + 1])
@@ -197,10 +243,13 @@ def parse_instance(t, i, mod):
             ids = [ident(x) for x in t[k + 3:ex - 1] if is_id(x)]
             plain = len(t[k + 3:ex - 1]) == 1 and len(ids) == 1
             conns[port] = (ids, plain)
+            ref = select_ref(t, k + 3)
+            if ref and ref[3] == ex - 1:
+                refs[port] = ref[:3]
             k = ex
         else:
             k += 1
-    mod["insts"].append((cell, name, conns))
+    mod["insts"].append((cell, name, conns, refs))
     return end + 1
 
 
@@ -217,7 +266,7 @@ def parse_module(t, i):
                 j += 1
             targets, reads = block_info(t, i + 1, j)
             plain = len(reads) == 1 and j - i == 4 and t[j - 1] == reads[0] or (j - i == 4 and is_id(t[j - 1]))
-            mod["assigns"].append((targets, reads, plain))
+            mod["assigns"].append((targets, reads, plain, copy_assign(t, i, j), read_masks(t, i + 1, j, targets)))
             i = j + 1
         elif x == "always":
             j = i + 1
@@ -227,7 +276,7 @@ def parse_module(t, i):
             k = skip_paren(t, j + 1) if t[j + 1] == "(" else j + 2
             e = skip_stmt(t, k)
             targets, reads = block_info(t, k, e)
-            mod["seq" if clk else "comb"].append((clk, targets, reads))
+            mod["seq" if clk else "comb"].append((clk, targets, reads, read_masks(t, k, e, targets)))
             i = e
         elif x == "initial":
             i = skip_stmt(t, i + 1)
@@ -252,63 +301,89 @@ def parse(path):
 
 
 class Flat:
-    """flattened design: nodes are 'path/name'; dep[n] = nets read, alias[n] = driver of a plain copy, dom[n] = clock root"""
+    """flattened design: nodes are 'path/name'; drv[n] = what drives n (see add_copy / add_expr), alias[n] = driver of a plain copy,
+    clock[n] = clock root. Bits are masks (python ints, -1 = every bit of the net)"""
 
     def __init__(self, mods, top):
         self.mods = mods
-        self.dep = collections.defaultdict(set)
+        self.drv = collections.defaultdict(list)
         self.alias, self.clock, self.sinks, self.pad = {}, {}, [], set()
         self.width = {}      # net -> bit width (None = not a plain number range)
+        self.array = set()   # memories: a select is a word, not a bit
         self.state = {}      # state net -> clock net
         self.walk(top, "")
+
+    def add_copy(self, tg, tlo, thi, src, slo, shi):
+        """tg[tlo..thi] = src[slo..shi] bit for bit (None = the whole net: the select of the other side decides the width)"""
+        width = (thi - tlo + 1) if tlo is not None else (shi - slo + 1) if slo is not None else None
+        tmask = -1 if width is None else ((1 << width) - 1) << (tlo or 0)
+        self.drv[tg].append((tmask, tlo or 0, (src, slo or 0), None))
+
+    def add_expr(self, tg, reads):
+        """every bit of tg depends on reads = [(net, mask)]"""
+        self.drv[tg].append((-1, 0, None, reads))
 
     def walk(self, modname, path):
         m = self.mods[modname]
         q = lambda n: path + "/" + n
-        cell = bool(m["seq"]) and all(re.fullmatch(r"stage\d+", n) for _, tg, _ in m["seq"] for n in tg)
+        cell = bool(m["seq"]) and all(re.fullmatch(r"stage\d+", n) for _, tg, _, _ in m["seq"] for n in tg)
+        arr = lambda n: m["decl"].get(n, {}).get("array")
         for n, d in m["decl"].items():
             self.width[q(n)] = d["width"]
             if d["dir"] == "inout":
                 self.pad.add(q(n))
-        for targets, reads, plain in m["assigns"]:
+            if d["array"]:
+                self.array.add(q(n))
+        for targets, reads, plain, copy, masks in m["assigns"]:
+            if copy and not arr(copy[0]) and not arr(copy[3]):
+                self.add_copy(q(copy[0]), copy[1], copy[2], q(copy[3]), copy[4], copy[5])
+            else:
+                for tg in targets:
+                    self.add_expr(q(tg), [(q(r), masks.get(r, -1)) for r in reads])
             for tg in targets:
-                self.dep[q(tg)].update(q(r) for r in reads)
                 if plain and len(reads) == 1:
                     self.alias[q(tg)] = q(reads[0])
-        for targets, reads in ((tg, rd) for _, tg, rd in m["comb"]):
+        for _, targets, reads, masks in m["comb"]:
             for tg in targets:
-                self.dep[q(tg)].update(q(r) for r in reads)
-        for clk, targets, reads in m["seq"]:
+                self.add_expr(q(tg), [(q(r), masks.get(r, -1)) for r in reads])
+        for clk, targets, reads, masks in m["seq"]:
             for tg in targets:
                 self.state[q(tg)] = q(clk)
-                self.sinks.append((q(tg), q(clk), [q(r) for r in reads], cell))
-        for cellname, inst, conns in m["insts"]:
+                self.sinks.append((q(tg), q(clk), [q(r) for r in reads], cell, {q(r): masks.get(r, -1) for r in reads}))
+        for cellname, inst, conns, refs in m["insts"]:
             if cellname in self.mods:
-                self.child(cellname, path + "/" + inst, conns, q)
+                self.child(cellname, path + "/" + inst, conns, q, refs)
             elif cellname in PRIMS:
                 self.prim(cellname, path + "/" + inst, conns, q)
             elif cellname in COMB_PRIMS:
                 outp = COMB_PRIMS[cellname]
                 for x in conns[outp][0]:
-                    self.dep[q(x)].update(q(y) for p, (ids, _) in conns.items() if p != outp for y in ids)
+                    self.add_expr(q(x), [(q(y), -1) for p, (ids, _) in conns.items() if p != outp for y in ids])
             elif cellname not in NO_DATA:
                 raise SystemExit("cdc_cross_check: unknown primitive %s (%s): add it to PRIMS or NO_DATA" % (cellname, inst))
             elif cellname == "EG_PHY_GCLK":
                 self.pad.discard(q(inst))
 
-    def child(self, cellname, cpath, conns, q):
+    def child(self, cellname, cpath, conns, q, refs):
         cm = self.mods[cellname]
         self.walk(cellname, cpath)
         for port, (ids, plain) in conns.items():
             d = cm["decl"][port]["dir"]
             cn = cpath + "/" + port
+            ref = refs.get(port)
             if d == "input":
-                self.dep[cn].update(q(x) for x in ids)
+                if ref:
+                    self.add_copy(cn, None, None, q(ref[0]), ref[1], ref[2])
+                else:
+                    self.add_expr(cn, [(q(x), -1) for x in ids])
                 if plain:
                     self.alias[cn] = q(ids[0])
             elif d == "output":
                 for x in ids:
-                    self.dep[q(x)].add(cn)
+                    if ref:
+                        self.add_copy(q(ref[0]), ref[1], ref[2], cn, None, None)
+                    else:
+                        self.add_expr(q(x), [(cn, -1)])
                 if plain:
                     self.alias[q(ids[0])] = cn
 
@@ -330,7 +405,32 @@ class Flat:
             elif direction == "in":
                 ins[clk].extend(q(x) for x in ids)
         for clk, reads in ins.items():
-            self.sinks.append((ipath, clk, reads, False))
+            self.sinks.append((ipath, clk, reads, False, {}))
+
+    def reach(self, n0, mask0):
+        """{state: bits} that feed the bits mask0 of net n0 through combinational logic, iterative; a copy `a[3:2] = b` or a port
+        connection `.p(b[7:6])` passes the bits on, any other driver reads every bit of its inputs"""
+        out, seen, todo = {}, {}, [(n0, mask0)]
+        while todo:
+            n, mask = todo.pop()
+            mask = -1 if n in self.array else mask
+            if n in self.pad:
+                continue
+            if n in self.state:
+                out[n] = out.get(n, 0) | mask
+                continue
+            new = mask & ~seen.get(n, 0)
+            if not new:
+                continue
+            seen[n] = seen.get(n, 0) | mask
+            for tmask, tlo, copy, reads in self.drv.get(n, ()):
+                if not tmask & new:
+                    continue
+                if copy:
+                    todo.append((copy[0], ((new & tmask) >> tlo) << copy[1]))
+                else:
+                    todo.extend(reads)
+        return out
 
 
 def chain(flat, n):
@@ -354,39 +454,45 @@ def one_bit_register(flat, reads, foreign):
 
 
 def judge(flat):
-    """list of (sink, sink domain, [source states with another domain], kind): kind = "cell" for the first flip-flop of a
-    synchroniser cell that takes one bit straight from a register, "wide" for a flip-flop of a synchroniser cell with any
-    other input, "" for the rest"""
-    mask = {}
-
+    """list of (sink, sink domain, [source states with another domain], kind, {state: bits read}): kind = "cell" for the first
+    flip-flop of a synchroniser cell that takes one bit straight from a register, "wide" for a flip-flop of a synchroniser cell
+    with any other input, "" for the rest"""
     def domain_of(s):
         return root(flat, flat.state[s]) if flat.state.get(s) else None
 
-    def reach(n0):
-        """states that feed net n0 through combinational logic, iterative"""
-        out, seen, todo = set(), {n0}, [n0]
-        while todo:
-            n = todo.pop()
-            if n in flat.pad:
-                continue
-            if n in flat.state and n != n0:
-                out.add(n)
-                continue
-            for x in flat.dep.get(n, ()):
-                if x not in seen:
-                    seen.add(x)
-                    todo.append(x)
-        return out
     result = []
-    for sink, clk, reads, cell in flat.sinks:
+    for sink, clk, reads, cell, rmask in flat.sinks:
         dom = root(flat, clk)
-        src = set()
+        src = {}
         for r in reads:
-            src |= {r} if r in flat.state else reach(r)
+            mask = -1 if r in flat.array else rmask.get(r, -1)
+            for st, bits in ({r: mask} if r in flat.state else flat.reach(r, mask)).items():
+                src[st] = src.get(st, 0) | bits
         foreign = sorted(s for s in src if domain_of(s) not in (None, dom) and s != sink)
         if foreign:
-            result.append((sink, dom, foreign, ("cell" if one_bit_register(flat, reads, foreign) else "wide") if cell else ""))
+            kind = ("cell" if one_bit_register(flat, reads, foreign) else "wide") if cell else ""
+            result.append((sink, dom, foreign, kind, {s: src[s] for s in foreign}))
     return result
+
+
+def source_text(flat, net, bits):
+    """`net` (every bit, or a width the check does not know) or `net[b]`, `net[hi:lo]`, comma separated runs of the bits read"""
+    width = flat.width.get(net)
+    if bits == -1 or net in flat.array or not width:
+        return net
+    bits &= (1 << width) - 1
+    if not bits or bits == (1 << width) - 1:
+        return net
+    runs, b = [], 0
+    while b < width:
+        if bits >> b & 1:
+            e = b
+            while e + 1 < width and bits >> (e + 1) & 1:
+                e += 1
+            runs.append("%s[%d]" % (net, b) if e == b else "%s[%d:%d]" % (net, e, b))
+            b = e
+        b += 1
+    return ",".join(runs)
 
 
 def short(dom):
@@ -398,8 +504,9 @@ def load_table(path):
     for ln in open(path):
         if ln.strip() and not ln.startswith("#"):
             f = ln.rstrip("\n").split("\t")
-            if len(f) != 4 or not f[3].strip():
-                raise SystemExit("cdc_cross_check: %s: a row is sink<TAB>sink domain<TAB>source domains<TAB>reason: %r" % (path, ln))
+            if len(f) != 5 or not f[4].strip():
+                raise SystemExit("cdc_cross_check: %s: a row is sink<TAB>sink domain<TAB>source domains<TAB>source registers<TAB>reason: %r"
+                                 % (path, ln))
             rows.append(f)
     return rows
 
@@ -413,8 +520,9 @@ def check(chip, table, out=print):
         return False
     found = judge(flat)
     rows, used, bad, cells = load_table(table), set(), [], 0
-    for sink, dom, foreign, kind in found:
+    for sink, dom, foreign, kind, bits in found:
         srcdoms = ",".join(sorted({short(root(flat, flat.state[s])) for s in foreign}))
+        srcregs = ",".join(source_text(flat, s, bits[s]) for s in foreign)
         hit = [r for r in rows if r[0] == sink.lstrip("/") or r[0] == sink]
         if kind == "cell":
             cells += 1
@@ -422,6 +530,10 @@ def check(chip, table, out=print):
             used.add(hit[0][0])
             if hit[0][1] != short(dom) or hit[0][2] != srcdoms:
                 bad.append("domains changed: %s %s <- %s, row says %s <- %s" % (sink, short(dom), srcdoms, hit[0][1], hit[0][2]))
+            if hit[0][3] != srcregs:
+                have, want = set(srcregs.split(",")), set(hit[0][3].split(","))
+                bad.append("sources changed: %s reads %s, row says %s; not in the row: %s; in the row only: %s"
+                           % (sink, srcregs, hit[0][3], ",".join(sorted(have - want)) or "-", ",".join(sorted(want - have)) or "-"))
         else:
             bad.append("%s: %s (%s) <- %s e.g. %s" % ("synchroniser cell without one bit straight from a register of the other domain, needs a row"
                                                      if kind else "crossing without a cdc.py cell and without a row", sink, short(dom), srcdoms, foreign[0]))
@@ -441,6 +553,12 @@ DAMAGES = [   # (name, file, old, new, expected text of the failure)
     ("core signal left of an unsigned compare in an m.d.lcd statement of compose.py", "compose.py",
      "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1))",
      "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1) ^ (self.settings.shot_start <= 2))", "without a cdc.py cell and without a row: /u_core/compose/hpos"),
+    ("XOR of the two sleep bits of the facade into the input of adc_sleep_sync", "pads.py",
+     "cross_flag(m, self.sleep.sleep_adc, adc_asleep,", "cross_flag(m, self.sleep.sleep_adc ^ self.sleep.sleep_dac, adc_asleep,",
+     "sources changed: /u_pads/adc_sleep_sync/stage0 reads /u_core/facade/r_sleep, row says /u_core/facade/r_sleep[0]"),
+    ("a second register of the same domain in the lcd statement of a listed sink (capturing)", "compose.py",
+     "m.d.lcd += [capturing.eq(1), count.eq(count + 1)]", "m.d.lcd += [capturing.eq(1 ^ self.settings.ref_show[0]), count.eq(count + 1)]",
+     "sources changed: /u_core/compose/capturing reads "),
 ]
 
 # Texts of small chips in the form of the emit (chip.v: clocked blocks `always @(posedge clk)`,
@@ -449,7 +567,7 @@ DAMAGES = [   # (name, file, old, new, expected text of the failure)
 # \compose_released$225`). clk_a and clk_b are pins without a driver = two clock domains; the table
 # is empty, so every crossing that is not a synchroniser cell of one bit must be reported. TEXTS
 # rows: (name, text between the declarations and endmodule, modules after the top, expected text of
-# a failure or None = the chip passes)
+# a failure or None = the chip passes, optional: the table, default no rows)
 TOP = """module \\hds307s_fpga (clk_a, clk_b, x);
   input clk_a;
   wire clk_a;
@@ -492,6 +610,25 @@ module \\hds307s_fpga.bus_sync (clk, i, stage1);
 endmodule
 """
 SYNC1, SYNC4 = SYNC % {"w": "", "z": "1'h0"}, SYNC % {"w": "[3:0]", "z": "4'h0"}
+SYNCSEL = """
+(* generator = "Amaranth" *)
+module \\hds307s_fpga.sel_sync (clk, i, stage1);
+  input clk;
+  wire clk;
+  input [1:0] i;
+  wire [1:0] i;
+  output stage1;
+  reg stage1 = 1'h0;
+  reg stage0 = 1'h0;
+  always @(posedge clk)
+    stage0 <= i[0];
+  always @(posedge clk)
+    stage1 <= stage0;
+endmodule
+"""
+ROW = "/rc\tclk_b\tclk_a\t%s\ta row of the text cases\n"
+ROWU = "/u/stage0\tclk_b\tclk_a\t%s\ta row of the text cases\n"
+SELINST = "  \\hds307s_fpga.sel_sync  u (\n    .clk(clk_b),\n    .i(%s),\n    .stage1(w1)\n  );"
 TEXTS = [
     ("a register read in another clock (the sample every case below departs from)", "  always @(posedge clk_b)\n    rc <= rf;", "",
      "crossing without a cdc.py cell and without a row: /rc"),
@@ -519,6 +656,19 @@ TEXTS = [
      "    .CE(rf),\n    .CLK(clk_b),\n    .D(rd),\n    .Q(w1)\n  );", "", "crossing without a cdc.py cell and without a row: /ffce"),
     ("a net of the same clock on the reset pin of a DDR output", "  EG_LOGIC_ODDR #(\n    .ASYNCRST(\"ENABLE\")\n  ) dacq_d0 (\n    .clk(clk_b),\n"
      "    .d0(1'h0),\n    .d1(1'h0),\n    .q(w1),\n    .rst(rd)\n  );\n  always @(posedge clk_b)\n    rd <= x;", "", None),
+    ("a row with the register of its crossing", "  always @(posedge clk_b)\n    rc <= rf;", "", None, ROW % "/rf"),
+    ("a second register of the same clock in the crossing of a row", "  always @(posedge clk_b)\n    rc <= rf ^ rg;", "",
+     "sources changed: /rc reads /rf,/rg, row says /rf; not in the row: /rg", ROW % "/rf"),
+    ("another register than the row names", "  always @(posedge clk_b)\n    rc <= rg;", "",
+     "sources changed: /rc reads /rg, row says /rf; not in the row: /rg; in the row only: /rf", ROW % "/rf"),
+    ("a row with the bit of its crossing", "  always @(posedge clk_b)\n    rc <= ra[1];", "", None, ROW % "/ra[1]"),
+    ("a second bit of the register in the crossing of a row", "  always @(posedge clk_b)\n    rc <= ra[1] ^ ra[2];", "",
+     "sources changed: /rc reads /ra[2:1], row says /ra[1]", ROW % "/ra[1]"),
+    ("the row says the whole register, the sink reads one bit", "  always @(posedge clk_b)\n    rc <= ra[1];", "",
+     "sources changed: /rc reads /ra[1], row says /ra", ROW % "/ra"),
+    ("the bit through a copy of a slice and a port select", "  assign w2 = ra[3:2];\n" + SELINST % "w2", SYNCSEL, None, ROWU % "/ra[2]"),
+    ("a port select of a slice", SELINST % "ra[3:1]", SYNCSEL,
+     "sources changed: /u/stage0 reads /ra[1], row says /ra", ROWU % "/ra"),
 ]
 
 
@@ -543,21 +693,21 @@ def selftest():
             print("selftest: the undamaged chip FAILs:", *lines, sep="\n  ")
         stale = os.path.join(d, "stale.tsv")
         with open(stale, "w") as f:
-            f.write(open(table).read() + "/u_core/no_such_net\tcore\tlcd\ta row that no longer has a crossing\n")
+            f.write(open(table).read() + "/u_core/no_such_net\tcore\tlcd\t/u_core/x\ta row that no longer has a crossing\n")
         lines = []
         n += 1
         if check(good, stale, lines.append) or not any("stale row" in x and "no_such_net" in x for x in lines):
             fails += 1
             print("selftest: the stale row is not refused:", *lines, sep="\n  ")
-        for name, body, extra, want in TEXTS:
+        for name, body, extra, want, *row in TEXTS:
             path = os.path.join(d, "text.v")
             with open(path, "w") as f:
                 f.write(TOP % (body, extra))
-            empty = os.path.join(d, "empty.tsv")
-            open(empty, "w").write("# no rows\n")
+            rows = os.path.join(d, "rows.tsv")
+            open(rows, "w").write(row[0] if row else "# no rows\n")
             lines = []
             n += 1
-            if check(path, empty, lines.append) != (want is None) or (want and not any(want in x for x in lines)):
+            if check(path, rows, lines.append) != (want is None) or (want and not any(want in x for x in lines)):
                 fails += 1
                 print("selftest: '%s': %s:" % (name, "not refused with '%s'" % want if want else "refused"), *lines[-4:], sep="\n  ")
         for k, (name, fn, old, new, want) in enumerate(DAMAGES):
