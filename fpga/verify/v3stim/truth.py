@@ -1568,24 +1568,28 @@ def can_frames(data, n, bit, active):
     return out
 
 
-def clocked_frames(data, clock, n, mode, falling, rest):
+def clocked_frames(data, clock, n, mode, falling):
     """docs/33 section 2.2 modes 1 (I2C) and 2 (SPI): [(sample index of the n-th clock edge, data states at the n edges)]. I2C: a frame
     starts (again) where the data falls while the clock stays 1, samples at the rising clock edges. SPI: the first clock edge of the
-    polarity after more than `rest` samples without a clock change is sample 0"""
-    out, bits, changed = [], None, 0
+    polarity after a pause is sample 0, also inside a frame: more than 4 clock periods from edge to edge. The
+    period is the latest interval that was no pause, or the one after a pause that was a pause too"""
+    out, bits, last, period, paused = [], None, None, None, False
     for i in range(1, len(data)):
         if mode == 1 and data[i - 1] and not data[i] and clock[i - 1] and clock[i]:
             bits = []
         if clock[i] != clock[i - 1]:
             if clock[i] != falling:
-                if mode == 2 and bits is None and i - changed > rest:
+                pause = period is not None and i - last > 4 * period
+                if last is not None and (not pause or paused):
+                    period = i - last
+                last, paused = i, pause
+                if mode == 2 and pause:
                     bits = []
                 if bits is not None:
                     bits.append(data[i])
                     if len(bits) == n:
                         out.append((i, bits))
                         bits = None
-            changed = i
     return out
 
 
@@ -1615,7 +1619,7 @@ def bus_rows(name, d):
         row("SERBUS", name, False, "bus %s want %s stim %s, takes %d (want one, DUAL)" % (bus, want, sorted(stim), len(tk)))
         return
     cfg, src, spc = w.get(0x48, 0), w.get(0x31, 0) & 1, samples_per_clock(w)
-    n, mode, framing, idle = (cfg & 63) + 1, cfg >> 6 & 3, cfg >> 13 & 3, cfg >> 9 & 15
+    n, mode, framing = (cfg & 63) + 1, cfg >> 6 & 3, cfg >> 13 & 3
     t = w.get(0x39, 0) | w.get(0x3A, 0) << 16
     if w.get(0x3F, 0) & 7 != 6 or w.get(0x34, 0) & 1 or (mode, framing) != dict(can=(0, 1), i2c=(1, 0), spi=(2, 0))[bus]:
         row("SERBUS", name, False, "trig_type 0x%x, level mode %d, ser_cfg 0x%04x: not the %s trigger" %
@@ -1628,7 +1632,7 @@ def bus_rows(name, d):
         fr = [(x + 0.5, b) for x, b in can_frames(data, n, t * spc, active)]
         tol = t / 4 * spc
     else:
-        fr = clocked_frames(data, clock, n, mode, cfg >> 8 & 1, ((t >> 1) + (idle - 1) * t) * spc)
+        fr = clocked_frames(data, clock, n, mode, cfg >> 8 & 1)
         tol = 2
     pattern, mask = (sum(w.get(r + k, 0) << 16 * k for k in range(4)) for r in (0x40, 0x44))
     msgs = [bus_message(bus, b, active) for _, b in fr]

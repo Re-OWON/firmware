@@ -19,13 +19,13 @@ module tb_compose;
   reg clk = 0, lcd_clk = 0;
   reg [`SETTINGS_W-1:0] settings = 0;
   reg [`CMD_W-1:0] cmd = 0;
-  reg xy = 0, xyw = 0, xyb = 0, xy_m = 0; reg [15:0] xya = 0;
+  reg xy = 0, xyf = 0, xy_full = 0, xyw = 0, xyb = 0, xy_m = 0; reg [15:0] xya = 0;
   reg wv = 0, pop = 0; reg [7:0] wa = 0; reg [15:0] wd = 0;
   wire frame, shot_valid, hs, vs, de, span_swap, stream_overrun; wire [15:0] shot_data, rgb;
   wire [`STATUS_W-1:0] status;
   wire span_pending = status[`S_SPAN_PENDING_LSB], shot_ready = status[`S_SHOT_READY_LSB];   // read rows status (0x0E) / shot_ready
   compose dut(.clk(clk), .rst(1'b0), .lcd_clk(lcd_clk), .lcd_rst(1'b0),
-    .xy_plane__frame(frame), .xy_plane__xy(xy), .xy_plane__xy_we(xyw), .xy_plane__xy_addr(xya), .xy_plane__xy_bit(xyb),
+    .xy_plane__frame(frame), .xy_plane__xy(xy), .xy_plane__front(xyf), .xy_plane__xy_we(xyw), .xy_plane__xy_addr(xya), .xy_plane__xy_bit(xyb),
     .wstream__valid(wv), .wstream__addr(wa), .wstream__data(wd), .shot__pop(pop), .shot__data(shot_data),
     .shot__valid(shot_valid), .lcd__rgb(rgb), .lcd__hsync(hs), .lcd__vsync(vs), .lcd__de(de),
     .settings(settings), .cmd(cmd), .status(status),
@@ -87,7 +87,7 @@ module tb_compose;
         model = (r >= 114 && r <= 124 && c >= 109 && c <= 108 + 50) ? 16'h42F0 :
                 (c >= 108 && c <= 208 && r >= 112 && r <= 125) ? 16'h0001 : 16'h1904;
       else if (code_at(c, r) != 0) model = pal(code_at(c, r));
-      else if (xy_m && c >= 61 && c <= 260 && r >= 19 && r <= 218 && xy_dot(r - 19, (c - 61) / 2)) model = 16'hA3DF;
+      else if (xy_m && c >= 61 && c <= 260 && r >= 19 && r <= 218 && (xy_full || xy_dot(r - 19, (c - 61) / 2))) model = 16'hA3DF;
       else if (pc >= 0 && pc < 300 && grid && !ch_empty(q0) && r_bot(0, q0) <= y && y <= r_top(0, q0)) model = pal(5);
       else if (pc >= 0 && pc < 300 && grid && !ch_empty(q1) && r_bot(1, q1) <= y && y <= r_top(1, q1)) model = pal(6);
       else if (pc >= 0 && pc < 300 && grid && !ch_empty(q2) && r_bot(2, q2) <= y && y <= r_top(2, q2)) model = pal(13);   // lane 2 = palette_10
@@ -379,14 +379,22 @@ module tb_compose;
     end
     shot_last;
     if (n_busy_valid == 0) ok = ok + 1; else begin bad = bad + 1; $display("BAD shot_valid while shot_ready 0: %0d clocks", n_busy_valid); end
-    // XY: plane written while 0x2C = 0 -> not shown; 0x2C = 1 -> dots 0xA3DF over traces and REF, under the overlay
+    // XY: the plane that is not shown is written: the pattern into plane 1 while plane 0 is `front`, then every bit of plane 0
+    // while plane 1 is. xy = 0 -> no dot; xy = 1 -> the pattern alone (0xA3DF over traces and REF, under the overlay);
+    // front = 0 -> the full plane
     for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= xy_dot(k / 100, k % 100); end
+    @(posedge clk) xyw <= 0;
+    @(posedge clk) xyf <= 1;
+    for (k = 0; k < 20000; k = k + 1) @(posedge clk) begin xyw <= 1; xya <= k; xyb <= 1; end
     @(posedge clk) xyw <= 0;
     @(frame); @(frame); check = 1; wait (capture); wait (!capture);
     $display("INFO xy off ok=%0d bad=%0d", ok, bad);
     xy = 1; xy_m = 1;
     @(frame); @(frame); check = 1; wait (capture); wait (!capture);
     $display("INFO xy on ok=%0d bad=%0d", ok, bad);
+    @(frame); xyf = 0; xy_full = 1;
+    @(frame); check = 1; wait (capture); wait (!capture);
+    $display("INFO xy other plane ok=%0d bad=%0d", ok, bad);
     xy = 0; xy_m = 0;
     // (d) pass 2 goes to the other (back) buffer: the shown picture stays pass 1 until its swap
     span_words(0, 0, 900, 7);

@@ -209,7 +209,7 @@ with `--slot B --unfreeze-b`.
 | `record.rs` | made-up calibration record in the layout of `SYSTEM/TABLE.BIN` | tests of `scope-core`, `fpgamap`, `fat`, `files`, `fw` |
 | `drive.rs` | made-up image of the 8 MB user drive with that record | tests of `fat`, `files`, `settings`, `fw` |
 | `garbage.rs` | random byte changes for the parsers | tests of `fat`, `files`, `console`, `scpi`, `usbtmc`, `scope-core` |
-| `arb_staircase*`, `mask_*`, `trigger_serial.txt` | small inputs and expected results of our own scripts | `files`, `scope-core` |
+| `arb_staircase*`, `mask_*`, `trigger_serial.txt`, `trigger_spi.txt` | small inputs and expected results of our own scripts | `files`, `scope-core` |
 | `recorded/` | the attribute `#[recorded("FILE")]` for tests on the files below | all crates |
 | not published: | | |
 | `TABLE.BIN` | the calibration record of the authors' instrument (user drive) | recorded tests of `scope-core`, `fpgamap` |

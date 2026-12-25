@@ -368,7 +368,8 @@ class XyBench(Bench):
         if copies:
             self.copied = self.rows
         self.put(1, "clock", toggle, pack(XySettings, **self.rows) if toggle and copies else self.noise(XySettings), grant is not None,
-                 record_bits(grant) if grant else self.noise(RecordDesc), self.port.want, KIND[self.port.kind], self.xy.on)
+                 record_bits(grant) if grant else self.noise(RecordDesc), self.port.want, KIND[self.port.kind],
+                 int(self.xy.visible), int(self.xy.front))
 
     def idle(self, clocks):
         assert self.xy.state in ("REST", "WAIT")
@@ -431,6 +432,9 @@ def xy_rows(b):
         b.row(name)
         b.frame(some, **{**plain, "ch_enable": 0b11})
         b.frame(info, **rows)
+    b.row("after_empty")                        # the last empty picture is shown, too
+    b.step(toggle=True)
+    b.step()
     b.rows = b.rows | dict(ch_enable=0b11) | plain
     # a frame toggle while the plane is cleared and drawn: no new request, no new settings, the ring stays until the finish
     for period in (1, 2, 1001):
@@ -469,7 +473,18 @@ def xy_rows(b):
     for _ in range(3):
         b.step(toggle=True)
         b.idle(300)
-    b.frame(some, xy_on=1)
+    # on again: nothing is shown before the first new picture is complete
+    b.row("on_again")
+    b.step(toggle=True, xy_on=1)
+    for _ in range(3):
+        b.step()
+        b.idle(9)
+        b.step(toggle=True)
+    b.step()
+    b.step(grant=some)
+    b.draw()
+    b.step(toggle=True)
+    b.step()
 
 
 BLOCKS = {"prefetch": (PrefetchBench, prefetch_rows), "readout": (ReadoutBench, readout_rows), "xy": (XyBench, xy_rows)}

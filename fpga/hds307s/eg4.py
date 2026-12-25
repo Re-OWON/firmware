@@ -27,28 +27,6 @@ def pwm(m, cnt, period, duties=(), end=None, domain="sync"):
     return [cnt < duty for duty in duties]
 
 
-def carry_split(m, name, a, b, width, lo=10, subtract=False, cin=None):
-    """a + b (or a - b) as two registered adder stages, valid 2 clocks after the operands: the low `lo` bits with
-    their carry / borrow, then the high bits. Slack in the timing analysis of the product image for the 33-bit `time_limit`
-    of the trigger (lo = 16): 4.0 ns low part, 2.9 ns high part. The Timebase carry of 40 bits and the burst period borrow
-    of 33 bits meet the core clock in one stage, so the split is a margin, not a proven need.
-    Operands are unsigned or `width`-bit two's complement; the result wraps at `width` bits; an int operand is a `width`-bit constant (a bare int has no slices). cin (add only): a 1-bit carry-in of the low stage
-    (a + b + cin: one adder with a carry-in, as the high stage's)"""
-    a, b = (Const(v, width) if isinstance(v, int) else v for v in (a, b))
-    assert cin is None or not subtract
-    s_lo = Signal(lo + 1, name=f"{name}_lo")
-    a_hi, b_hi = Signal(width - lo, name=f"{name}_a_hi"), Signal(width - lo, name=f"{name}_b_hi")
-    r = Signal(width, name=name)
-    lo_sum = a[0:lo] - b[0:lo] if subtract else (a[0:lo] + b[0:lo] if cin is None else a[0:lo] + b[0:lo] + cin)
-    m.d.sync += [s_lo.eq(lo_sum),
-                 a_hi.eq(a[lo:]), b_hi.eq(b[lo:])]
-    # a_hi - b_hi - borrow as a_hi + ~b_hi + ~borrow (same value mod 2^(width-lo)): one adder with a carry-in; a
-    # three-operand difference is synthesized as a $macc without a carry chain
-    hi = a_hi + ~b_hi + ~s_lo[lo] if subtract else a_hi + b_hi + s_lo[lo]
-    m.d.sync += r.eq(Cat(s_lo[0:lo], hi))
-    return r
-
-
 def block_ram(width, depth, init=()):
     """a Memory that maps to block RAM without extra logic. no_rw_check: the design never reads the address it writes in
     the same clock (yosys otherwise adds a bypass: address compare + data register + mux, ~1 LUT + 2.5 FF per bit).

@@ -126,7 +126,8 @@ class Compose(wiring.Component):
             mem = block_ram(16, 512, [EMPTY_SPAN] * 512)       # power-up: empty words, a slot never written shows nothing
             m.submodules["ref%d" % n] = mem
             self.refs.append(mem)
-        m.submodules.xy_bits = self.xy_bits = block_ram(1, XY_PLANE)       # single buffer, xy.py clears it
+        # two XY planes, address {bit, plane}: xy.py draws in the hidden one
+        m.submodules.xy_bits = self.xy_bits = block_ram(1, 2 * XY_PLANE)
         m.submodules.colours = self.colours = lut_ram(16, 32, [COLOURS.get(i, 0) for i in range(32)])
         # Crossing core -> lcd without a synchronizer: the colour table is written in `core` and read combinationally into
         # the `lcd` register of the pins (lcd_colour_read). A palette write during a pixel can give that one pixel a mixed
@@ -231,11 +232,12 @@ class Compose(wiring.Component):
         with m.If(self.cmd.cmd_span_swap & ~self.status.span_pending):
             m.d.sync += self.filled.eq(~self.filled)
 
-        # XY plane: registered before the block RAM like the spans
+        # XY plane that is not shown: registered before the block RAM like the spans
         xy_we_q = Signal()
-        xy_addr_q = Signal(range(XY_PLANE))
+        xy_addr_q = Signal(range(2 * XY_PLANE))
         xy_bit_q = Signal()
-        m.d.sync += [xy_we_q.eq(self.xy_plane.xy_we), xy_addr_q.eq(self.xy_plane.xy_addr), xy_bit_q.eq(self.xy_plane.xy_bit)]
+        m.d.sync += [xy_we_q.eq(self.xy_plane.xy_we), xy_addr_q.eq(Cat(~self.xy_plane.front, self.xy_plane.xy_addr)),
+                     xy_bit_q.eq(self.xy_plane.xy_bit)]
         xy_w = write_port(self.xy_bits, "xy_write")
         m.d.comb += [xy_w.en.eq(xy_we_q), xy_w.addr.eq(xy_addr_q), xy_w.data.eq(xy_bit_q)]
 
@@ -373,9 +375,12 @@ class Compose(wiring.Component):
             bottom, top = rp.data[0:8].as_signed(), rp.data[8:16].as_signed()
             m.d.comb += [rp.addr.eq(plot_col_next), ref_hit[n].eq(in_plot & settings.ref_show[n] & (bottom <= trace_y) & (trace_y <= top))]
 
-        # XY plane: address = first bit of the row, + 1 after every second box column
+        # XY plane: address = first bit of the row, + 1 after every second box column. Both flags
+        # change at the frame toggle (line 0) and have crossed long before the first row of the box
         xy_on = Signal()
+        xy_front = Signal()
         cross_flag(m, self.xy_plane.xy, xy_on, "lcd")
+        cross_flag(m, self.xy_plane.front, xy_front, "lcd")
         xy_r = read_port(self.xy_bits, "xy_read", domain="lcd")
         xy_row_addr = Signal(range(XY_PLANE + 1))
         xy_addr = Signal(range(XY_PLANE + 1))
@@ -388,7 +393,7 @@ class Compose(wiring.Component):
             m.d.lcd += xy_row_addr.eq(xy_row_addr + XY_ROW_BITS)
         m.d.comb += xy_addr_next.eq(Mux(hpos == H_START - 1, xy_row_addr, xy_addr + (in_box & second_col)))
         m.d.lcd += xy_addr.eq(xy_addr_next)
-        m.d.comb += xy_r.addr.eq(xy_addr_next)
+        m.d.comb += xy_r.addr.eq(Cat(xy_front, xy_addr_next))
         xy_hit = xy_on & in_box & xy_r.data
 
         # the first layer that shows here gives the colour

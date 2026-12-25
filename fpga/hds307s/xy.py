@@ -1,8 +1,8 @@
 # XY block (contract: docs/47 section 11; rows: docs/46 window 0xD0; y model: docs/38): one dot per element of a DUAL record
-# into the 200 x 100 bit XY plane of compose. At a frame toggle it asks for a record; at the grant it clears the plane,
-# draws the whole record and gives the ring back.
+# into a 200 x 100 bit XY plane of compose. A frame toggle asks for a record; at the grant it clears
+# the hidden plane, draws the whole record there and gives the ring back. The next toggle shows it.
 #   y = ((sample + off) x scale >> 10) + pos per channel, dot at column XY_COL0 + y1, row XY_ROW0 - y2
-# SINGLE / PEAK record or a channel off: the plane stays empty. The plane RAM and the picture are in compose.
+# SINGLE / PEAK record or a channel off: the plane stays empty. The plane RAMs and the picture are in compose.
 # Clock domain: core. Verification: fpga/verify/xy/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
@@ -57,6 +57,16 @@ class Xy(wiring.Component):
         m.d.sync += frame_seen.eq(self.plane.frame)
         m.d.comb += frame_toggle.eq(self.plane.frame != frame_seen)
 
+        # ---- the two planes: a complete picture is shown from a frame toggle on, so no LCD frame
+        # shows a part of one. After `xy_on` rises nothing is shown before the first new picture:
+        # the planes still hold the last ones
+        front = Signal(name="front")                     # the plane shown
+        complete = Signal(name="complete")               # the hidden plane holds a whole picture
+        visible = Signal(name="visible")
+        new_frame = [settings.eq(self.settings), front.eq(front ^ complete), complete.eq(0),
+                     visible.eq(self.settings.xy_on & (visible | complete))]
+        m.d.comb += [self.plane.xy.eq(visible), self.plane.front.eq(front)]
+
         # ---- take: ASK keeps `want` low for the one clock between two requests. While it waits, each frame toggle withdraws the
         # request and asks again with the new settings; a grant wins over a toggle in its clock
         REST, ASK, WAIT, CLEAR, DRAW = range(5)
@@ -64,7 +74,7 @@ class Xy(wiring.Component):
         want, kind = Signal(name="want"), Signal(TakeKind, name="kind")
         record = Signal(RecordDesc)
         start, length = record.extent.start, record.extent.length
-        m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind), self.plane.xy.eq(settings.xy_on)]
+        m.d.comb += [self.take.want.eq(want), self.take.kind.eq(kind)]
         # used after CLEAR, 20000 clocks after the grant
         dots, len_m1 = Signal(name="dots"), Signal(16, name="len_m1")
         m.d.sync += [dots.eq((record.extent.fmt == FMT_DUAL) & (settings.ch_enable == 0b11)), len_m1.eq(length - 1)]
@@ -78,7 +88,7 @@ class Xy(wiring.Component):
         with m.Switch(state):
             with m.Case(REST):
                 with m.If(frame_toggle):
-                    m.d.sync += [state.eq(ASK), settings.eq(self.settings)]
+                    m.d.sync += [state.eq(ASK), *new_frame]
             with m.Case(ASK):
                 m.d.sync += [state.eq(Mux(settings.xy_on, WAIT, REST)), want.eq(settings.xy_on),
                              kind.eq(Mux(settings.roll, TakeKind.LIVE, TakeKind.NEWEST))]
@@ -86,7 +96,7 @@ class Xy(wiring.Component):
                 with m.If(self.take.done):
                     m.d.sync += [state.eq(CLEAR), record.eq(self.take.record), plane_addr.eq(0), plane_last.eq(0)]
                 with m.Elif(frame_toggle):
-                    m.d.sync += [state.eq(ASK), want.eq(0), settings.eq(self.settings)]
+                    m.d.sync += [state.eq(ASK), want.eq(0), *new_frame]
             with m.Case(CLEAR):                          # one plane bit per clock
                 m.d.comb += [self.plane.xy_we.eq(1), self.plane.xy_addr.eq(plane_addr), self.plane.xy_bit.eq(0)]
                 # end compare registered one clock ahead
@@ -95,13 +105,13 @@ class Xy(wiring.Component):
                     with m.If(dots):
                         m.d.comb += restart.eq(1)
                         m.d.sync += [state.eq(DRAW), running.eq(1), fin.eq(0), drain.eq(DRAIN)]
-                    with m.Else():
-                        m.d.sync += [state.eq(REST), want.eq(0)]
+                    with m.Else():                       # the empty plane is the picture
+                        m.d.sync += [state.eq(REST), want.eq(0), complete.eq(1)]
             with m.Case(DRAW):
                 with m.If(fin):                          # all elements sent: the dot pipeline runs empty
                     m.d.sync += drain.eq(drain - 1)
                     with m.If(drain == 0):
-                        m.d.sync += [state.eq(REST), want.eq(0), running.eq(0)]
+                        m.d.sync += [state.eq(REST), want.eq(0), running.eq(0), complete.eq(1)]
 
         # ---- store words -> samples (a word = 2 elements = CH1, CH2, CH1, CH2) ----------------------------------------
         m.submodules.fetch = fetch = WordFetch()

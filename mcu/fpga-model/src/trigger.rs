@@ -157,8 +157,8 @@ pub struct TrigModel {
     zone: [Zone; 2],
     /// The rows' decode, one clock behind them.
     decoded: Decoded,
-    /// The qualifier's time limit: the first adder stage, the result (carry_split: 2 clocks).
-    limit_sum: [u64; 2],
+    /// The qualifier's time limit: one clock behind the rows.
+    limit: u64,
     // stage 3: state after the last sample of the previous beat
     above: bool,
     zone_hi: bool,
@@ -212,7 +212,7 @@ impl TrigModel {
             slot: [0; 2],
             zone: [Zone::default(); 2],
             decoded: Decoded::default(),
-            limit_sum: [0; 2],
+            limit: 0,
             above: false,
             zone_hi: false,
             zone_lo: false,
@@ -259,13 +259,11 @@ impl TrigModel {
 
         self.restarts = [restart, r.restarts[0], r.restarts[1], r.restarts[2]];
 
-        // the rows: decode (1 clock), time limit (2 clocks), thresholds (3 clocks); the holdoff is used as it is
+        // the rows: decode (1 clock), time limit (1 clock), thresholds (3 clocks); the holdoff is used as it is
         self.decoded = dec;
-        self.limit_sum = [
-            (if dec.runt { 1 } else { u64::from(s.time) }).wrapping_sub(1 + u64::from(dec.shorter))
-                & MASK33,
-            r.limit_sum[0],
-        ];
+        self.limit = (if dec.runt { 1 } else { u64::from(s.time) })
+            .wrapping_sub(1 + u64::from(dec.shorter))
+            & MASK33;
         let ch = (s.source & 1) as usize;
         self.level_hi = s.hi[ch];
         self.level_lo = s.lo[ch];
@@ -336,7 +334,7 @@ impl TrigModel {
         self.inside = was_inside;
         self.deep = was_deep;
         self.count = if start || settling {
-            r.limit_sum[1]
+            r.limit
         } else if over {
             r.count
         } else {

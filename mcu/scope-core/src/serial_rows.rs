@@ -36,13 +36,10 @@
 //!   with `data`: + ACK (masked) + data byte MSB first (N = 17). Start = SDA falls while SCL high (slope falling);
 //!   mode 1, no period, no K. The ACK of the address alone is never compared.
 //! - SPI: one 8 bit word on the data lane at the clock edge of the SPI Edge item, in the SPI Order
-//!   item's order; start = the first clock edge after the clock rested K x period (K = 8 x 1 us:
-//!   the menu has no SPI rate, so the rest is fixed and does not follow the clock as the decoder's
-//!   gap does). The FPGA counts 8 rests after 7.5 us without a clock edge (`fpga/hds307s` module
-//!   `trigser`, `idle_ok`). So a word that follows the one before after a shorter pause is never
-//!   framed and never triggers. With a clock below about 67 kHz (half period over 7.5 us) every
-//!   selected edge can open a frame: a running frame is not restarted, so 8 edges are taken from
-//!   wherever the first one began, and words are found only if that was a word start. Mode 2.
+//!   item's order. Mode 2, no period, no K. Start = the first such edge after a pause, also inside a
+//!   word. The engine measures the clock itself: a pause is longer than 4 clock periods, the
+//!   decoder's rule (`decode_spi`), or longer than 8.4 ms. Words with shorter pauses between them
+//!   are one burst: only its first word can trigger. A clock below about 120 Hz never triggers.
 //! - DMX, Modbus, 1-Wire, NEC: the UART byte rows; `data` / `ext` / `rw` are ignored there and for LIN / SPI.
 //!
 //! `source_ch2` is the channel the trigger source is set to: the decode input for the one-lane protocols, the DATA lane
@@ -61,9 +58,6 @@ pub const CLOCK_HZ: u32 = 125_000_000;
 pub const MODE_ASYNC: u16 = 0;
 pub const MODE_I2C: u16 = 1;
 pub const MODE_SPI: u16 = 2;
-/// SPI: the clock-rest unit (1 us in clocks) and the idle count K the rest has to last.
-const SPI_REST_UNIT: u32 = CLOCK_HZ / 1_000_000;
-const SPI_REST_K: u16 = 8;
 const BYTE_IDLE_K: u16 = 1;
 /// `ser_cfg` [14:13]: N samples one bit period apart.
 pub const FRAMING_PLAIN: u16 = 0;
@@ -74,7 +68,7 @@ pub const FRAMING_CAN: u16 = 1;
 pub const FRAMING_UART_PAIR: u16 = 2;
 /// The shortest bit period the engine takes, in 8 ns clocks (the engine's minimum period).
 pub const MIN_PERIOD: u32 = 16;
-// no bit rate of the menus gives a shorter bit period (I2C writes no period, SPI the clock-rest unit: at least 4 clocks)
+// no bit rate of the menus gives a shorter bit period (I2C and SPI write no period)
 const _: () = {
     let mut i = 0;
     while i < menu::BAUDS.len() {
@@ -86,7 +80,7 @@ const _: () = {
         assert!(bit_period(menu::CAN_RATES[i]) >= MIN_PERIOD);
         i += 1;
     }
-    assert!(bit_period(crate::decode_dmx::BAUD) >= MIN_PERIOD && SPI_REST_UNIT >= 4);
+    assert!(bit_period(crate::decode_dmx::BAUD) >= MIN_PERIOD);
 };
 
 /// The value a serial trigger matches (where it is kept is the trigger menu's; the builders only read it).
@@ -123,7 +117,7 @@ pub struct SerialRows {
     pub mask: u64,
     /// 0x48.
     pub cfg: u16,
-    /// trig_time (0x39 / 0x3A): the bit period in 8 ns clocks (async), the SPI clock-rest unit, 0 for I2C.
+    /// trig_time (0x39 / 0x3A): the bit period in 8 ns clocks (async), 0 for I2C and SPI.
     pub period: u32,
     /// trig_slope: the start edge is rising (CAN) or falling (everything else).
     pub rising: bool,
@@ -372,18 +366,14 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
             let falling = menu::spi_edge(o) == menu::SpiEdge::Falling;
             rows(
                 Frame::NEW.samples(samples, 8),
-                Setup {
-                    mode: MODE_SPI,
-                    spi_falling: falling,
-                    k: SPI_REST_K,
-                    period: SPI_REST_UNIT,
-                    ch2: one_lane_ch2,
-                    ..Setup::BASE
-                },
+                Setup { mode: MODE_SPI, spi_falling: falling, ch2: one_lane_ch2, ..Setup::BASE },
             )
         }
     }
 }
+
+#[cfg(test)]
+mod spi_pause;
 
 #[cfg(test)]
 mod tests {
@@ -510,12 +500,12 @@ mod tests {
         let s = opts(menu::Protocol::Spi);
         let r = serial_rows(s, 0xA4);
         assert_eq!((r.pattern, r.mask), (0xA4, 0xFF));
-        assert_eq!(r.cfg, 7 | 2 << 6 | 8 << 9);
-        assert_eq!(r.period, 125);
+        assert_eq!(r.cfg, 7 | 2 << 6);
+        assert_eq!(r.period, 0);
         let r = serial_rows(menu::with_spi_order(s, SpiOrder::LsbFirst), 0xA4);
         assert_eq!(r.pattern, 0x25);
         let r = serial_rows(menu::with_spi_edge(s, SpiEdge::Falling), 0xA4);
-        assert_eq!(r.cfg, 7 | 2 << 6 | 1 << 8 | 8 << 9);
+        assert_eq!(r.cfg, 7 | 2 << 6 | 1 << 8);
     }
 
     fn val(id: u32, ext: bool, data: Option<u8>, read: Option<bool>) -> SerialValue {
@@ -611,12 +601,12 @@ mod tests {
                                     assert!([8, 17].contains(&n) && r.period == 0);
                                 }
                                 (MODE_SPI, FRAMING_PLAIN) => {
-                                    assert!(n == 8 && k == 8 && r.period == 125);
+                                    assert!(n == 8 && k == 0 && r.period == 0);
                                 }
                                 _ => panic!("{p:?}: mode {mode} framing {framing}"),
                             }
                             assert!(
-                                mode == MODE_I2C || r.period >= MIN_PERIOD,
+                                mode != MODE_ASYNC || r.period >= MIN_PERIOD,
                                 "{p:?}: period {}",
                                 r.period
                             );

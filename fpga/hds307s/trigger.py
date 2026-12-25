@@ -22,7 +22,7 @@ from amaranth.lib import data, enum, wiring
 from amaranth.lib.wiring import In, Out
 
 from .iface import *
-from .eg4 import carry_split, down_counter
+from .eg4 import down_counter
 from .frontend import REC_D
 from .trigser import SerialTrigger
 
@@ -227,12 +227,13 @@ class Trigger(wiring.Component):
         return zones, clock_zone
 
     def _time_limit(self, m, shorter, is_runt):
-        """start value of the qualifier's down-counter, 2 clocks after the settings. The counter is negative once the
-        elapsed time e is: "longer" e > T: T - 1; "shorter" not e < T: T - 2; runt e > 1: 0, as "longer" with T = 1"""
-        time = Signal(33, name="time_ext")
-        less = Signal(33, name="time_less")
-        m.d.comb += [time.eq(Mux(is_runt, 1, self.settings.trig_time)), less.eq(1 + shorter)]
-        return carry_split(m, "time_limit", time, less, 33, lo=16, subtract=True)
+        """start value of the qualifier's down-counter, 1 clock after the settings. The counter is negative once the
+        elapsed time e is: "longer" e > T: T - 1; "shorter" not e < T: T - 2; runt e > 1: 0, as "longer" with T = 1.
+        A load of the counter that lasts is made 4 clocks after a settings write (the last blanked one) or later"""
+        limit = Signal(33, name="time_limit")
+        # a Mux, not 1 + shorter: synthesis builds no carry chain for a sum of three operands
+        m.d.sync += limit.eq(Mux(is_runt, 0, self.settings.trig_time - Mux(shorter, 2, 1)))
+        return limit
 
     def _qualifier(self, m, zones, settling, consumed):
         """stage 3: walks over the samples of the beat and finds the event of the selected type (docs/33 section 2.1).

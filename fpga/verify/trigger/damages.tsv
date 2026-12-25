@@ -10,13 +10,13 @@ trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx + 1)	block_short	model
 # relative thresholds wrap instead of saturating
 trigger.py	sum_hi.eq(sat(level_hi + offset))	sum_hi.eq((level_hi + offset)[:8])	block_short	thresholds k 0
 # pulse width: 'shorter than' includes the limit
-trigger.py	less.eq(1 + shorter)	less.eq(1 + (shorter & (self.settings.trig_type[:3] == 4)))	ref	ref type 1
+trigger.py	Mux(shorter, 2, 1)	Mux(shorter & (self.settings.trig_type[:3] == 4), 2, 1)	ref	ref type 1
 # timeout: fires again in the same idle stay
 trigger.py	idle_stay & ~(consumed & due)	idle_stay	ref	ref type 2
 # timeout: an expiry while unarmed or in holdoff is lost
 trigger.py	idle_stay & ~(consumed & due)	idle_stay & ~due	ref	ref type 2
 # runt: minimum time between the thresholds is 3 clocks
-trigger.py	Mux(is_runt, 1, self.settings.trig_time)	Mux(is_runt, 2, self.settings.trig_time)	ref	ref type 3
+trigger.py	Mux(is_runt, 0, 	Mux(is_runt, 1, 	ref	ref type 3
 # runt: no minimum depth (noise at the idle threshold fires)
 trigger.py	& ~was_on & was_deep & time_ok	& ~was_on & time_ok	ref	ref type 3
 # slope: a jump from idle to active is timed by the counter
@@ -28,7 +28,7 @@ trigger.py	(z.from_lo & z.to_hi & between) |	between |	ref	ref type 5
 # holdoff: a forced event restarts the holdoff
 trigger.py	down_counter(holdoff_count, fire & real, 	down_counter(holdoff_count, fire, 	ref	ref type 0
 # 'longer than' and timeout limits one clock too low
-trigger.py	less.eq(1 + shorter)	less.eq(2)	ref	ref type 1
+trigger.py	Mux(shorter, 2, 1)	2	ref	ref type 1
 # 'shorter than 0' accepts an elapsed time of 0
 trigger.py	shorter & (st.trig_time != 0)	shorter	ref	ref type 4
 # SINGLE: a start in slot 0 of the ending clock is timed by the counter
@@ -85,11 +85,11 @@ trigger.py	        m.d.sync += [above.eq(state), zone_hi	        left = Signal()
 # force: a forced event waits for the holdoff
 trigger.py	& (real | force)	& (real | (force & holdoff_count[32]))	ref	group 3
 # runt: a stay of one clock between the thresholds is enough
-trigger.py	Mux(is_runt, 1, self.settings.trig_time)	Mux(is_runt, 0, self.settings.trig_time)	ref	group 4
+trigger.py	Mux(is_runt, 0, 	Mux(is_runt, -1, 	ref	group 4
 # holdoff: only 12 bits are used
 trigger.py	fire & real, self.settings.trig_holdoff)	fire & real, self.settings.trig_holdoff[:12])	ref	group 5
 # time limit: only 20 bits are used
-trigger.py	Mux(is_runt, 1, self.settings.trig_time)	Mux(is_runt, 1, self.settings.trig_time[:20])	ref	group 7
+trigger.py	self.settings.trig_time - Mux(	self.settings.trig_time[:20] - Mux(	ref	group 7
 # pulse width: counted from the start of the closing edge
 trigger.py	by_zone = is_runt | is_slope	by_zone = is_runt | is_slope | is_pulse	ref	group 8
 # serial: only the first matching frame after a settings change fires
@@ -108,10 +108,12 @@ trigger.py	delay(m, decoded, 1,	delay(m, decoded, 6,	ref	group 15
 trigger.py	self._samples(m, self.settings.trig_source)	self._samples(m, delay(m, self.settings.trig_source, 4, "late"))	ref	group 15
 # the upper level acts one beat after the blanking ends
 trigger.py	hi.eq(sum_hi), lo	hi.eq(delay(m, sum_hi, 2, name + "_late")), lo	ref	group 15
+# the time limit acts one beat after the blanking ends
+trigger.py	return limit	return delay(m, limit, 4, "limit_late")	ref	ref type 2
 # serial: a bit time of 2^20 loses its top bit
 trigger.py	Mux(st.trig_time[ser.PERIOD_BITS:] != 0, longest,	Mux(Const(0), longest,	ref	group 16
 # serial: the rest of the line before a settings write counts for the next frame
-trigser.py	clock_changes, self.d_chg) | abort)	clock_changes, self.d_chg))	ref	group 18
+trigser.py	line_changed.eq(self.d_chg | abort)	line_changed.eq(self.d_chg)	ref	group 18
 # timeout: a fired timeout stays due in the stages before the event
 trigger.py	(waited & ~consumed)	waited	ref	group 17
 # a settings write on constant levels fires by itself
@@ -144,3 +146,15 @@ trigger.py	Mux(auto, tick & ~(source_on & waiting), self.cmd.cmd_force)	Mux(auto
 trigger.py	auto.eq(st.trig_sweep == TrigSweep.AUTO)	auto.eq(~st.trig_sweep[0])	block_short	sweep 2
 # relative levels: the clock line of the serial types gets the mean of the data channel
 trigger.py	self._thresholds(m, "clock", ~source, mean)	self._thresholds(m, "clock", ~source, {"a": mean["b"], "b": mean["a"]})	block_short	relative serial
+# serial, SPI: a pause is taken at more than 2 clock periods
+trigser.py	PAUSE_SHIFT = 2 	PAUSE_SHIFT = 1 	spi_short	SPI unexpected hit
+# serial, SPI: a pause is taken at more than 8 clock periods
+trigser.py	PAUSE_SHIFT = 2 	PAUSE_SHIFT = 3 	spi_short	SPI hit missing
+# serial, SPI: the period is never taken from a pause, so a clock that becomes slower restarts at every edge
+trigser.py	~pause | after_pause	~pause	ref	ref type 6
+# serial, SPI: a pause inside a frame does not restart the sample count
+trigser.py	Mux(at_last & ~pause, byte_last, Mux(pause, n_last, left) - 1)	Mux(at_last, byte_last, left - 1)	spi_short	SPI hit missing
+# serial, SPI: the first edge after a pause can end the frame that the pause cut
+trigser.py	 & at_last & ~pause	 & at_last	ref	ref type 6
+# serial, SPI: the first interval after a settings write is judged by the period before the write
+trigser.py	interval_seen.eq(edge_seen)	interval_seen.eq(1)	ref	ref type 6

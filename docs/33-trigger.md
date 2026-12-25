@@ -155,10 +155,10 @@ T = `trig_time` in 8 ns clocks.
 | CAN 11-bit ID, + data byte | async | CAN | 19, 27 | 6, fixed in the engine | 125 .. 12500 (1 Mbit/s .. 10 kbit/s) |
 | CAN 29-bit ID, + data byte | async | CAN | 33, 47 | 6, fixed in the engine | as CAN 11-bit |
 | I2C address, + data byte | I2C | plain | 8, 17 | 0 | 0 (not a bit period, not used) |
-| SPI | SPI | plain | 8 | 8 | 125 (1 us, unit of the clock rest, not a bit period) |
+| SPI | SPI | plain | 8 | 0 | 0 (not a bit period, not used) |
 
-Limits the firmware keeps: N >= 2; mask bits above N - 1 are 0; N even for the UART pair; SPI K >= 1; T >= 16 for async
-(checked at compile time against every bit rate of the menus) and T >= 4 for SPI. I2C does not use T.
+Limits the firmware keeps: N >= 2; mask bits above N - 1 are 0; N even for the UART pair; T >= 16 for async
+(checked at compile time against every bit rate of the menus). I2C and SPI use neither T nor K.
 
 Framing (ser_cfg [14:13], async mode only; the other modes use plain):
 - 0 plain: N samples, one bit period apart.
@@ -175,7 +175,7 @@ The clock of the hit does not depend on mode, framing or N. I2C and SPI take one
 the fastest the hysteresis state can show.
 
 What a match does not say: LIN compares the ID byte only, so an equal data byte of the frame matches too; the LIN break
-is the pulse-width type (section 2.1). SPI compares the first word after the clock rest. CAN compares the ID and the
+is the pulse-width type (section 2.1). SPI compares the first word after a pause of the clock (more than 4 measured clock periods, or 8.4 ms). CAN compares the ID and the
 first data byte. The I2C / SPI clock channel uses the level rows of its own channel (the one that is not the source).
 Verification: type-6 vectors in `ref_model.py` / `tb_trigger_ref.v` (§4); the engine is not ported to the MCU model.
 

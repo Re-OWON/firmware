@@ -15,13 +15,13 @@ pixels (docs/39).
 ## 1. Contract
 | Item | Behaviour | Rows |
 |---|---|---|
-| when | at each frame toggle of the compositor (`plane.frame`) with `xy_on` set the block takes a record, clears the plane and draws it; with `xy_on` clear it takes nothing and the compositor shows the live spans | `xy_on` |
-| settings | all XY settings (the `XySettings` struct, also `roll` and `ch_enable`) are copied together at a frame toggle in the idle or waiting state; a change shows from the next frame on | all |
+| when | at each frame toggle of the compositor (`plane.frame`) with `xy_on` set the block takes a record, clears the hidden plane and draws it there; the next frame toggle shows it; with `xy_on` clear it takes nothing and the compositor shows the live spans | `xy_on` |
+| settings | all XY settings (the `XySettings` struct, also `roll` and `ch_enable`) are copied together at a frame toggle in the idle or waiting state; a change shows with the next picture, one frame later | all |
 | record | own reader `xy` of the record contract (docs/47 section 11): `roll` = 1 takes the filling record, else the newest finished one; the whole record, no window rows, no coupling to the host read-out | `roll` |
 | y | y = clamp(((s + off) x scale >> 10) + pos, -100 .. +99) per channel, s = the 8-bit sample, off and pos 16-bit signed, scale 16-bit unsigned; the product of the 18-bit sum and the scale is kept whole (34 bit), so a large offset and scale clip and never wrap; +y = up from the screen centre; y outside -100 .. +99 is no dot, it is not clamped to the edge | `xy_off_ch*`, `xy_scale_ch*`, `xy_pos_ch*` |
 | dot | per element (CH1, CH2): column = 100 + y1, row = 99 - y2 of the plane (X = CH1 to the right, Y = CH2 up, 1 pixel per code); no dot when either channel is outside; the plane address = row x 100 + column / 2 (a bit column = 2 screen columns) | - |
 | channels | only a DUAL record with both channels enabled (`ch_enable` = 3) is drawn; a SINGLE / PEAK record or a channel off gives an empty plane | `ch_enable` |
-| plane | 200 rows x 100 bits (`XY_PLANE` = 20000 bits), a single buffer in the compositor: this block writes it (core clock), the compositor reads it (lcd clock) | - |
+| plane | 200 rows x 100 bits (`XY_PLANE` = 20000 bits), two of them in the compositor: this block writes the hidden one (core clock), the compositor reads the shown one (lcd clock) | - |
 
 The compositor places the plane in the box at screen columns 61 .. 260, rows 19 .. 218 and draws it in the dot colour instead
 of the live spans while the block's `xy` flag (`xy_on` as taken at the frame) is set (docs/39).
