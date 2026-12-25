@@ -172,7 +172,8 @@ pub struct Screen<'a> {
     pub meas_values: &'a MeasShown,
     /// The statistics of the Source's 12 kinds (Show = Stats).
     pub meas_stats: &'a scope_core::measure::Stats,
-    /// The Bode plot owns the Trend lane (`App::bode_plot`): the measure Trend's "Mx:" / "Mn:" labels stay off.
+    /// The Bode plot owns the Trend lane (`App::bode_plot`): the measure Trend's "Mx:" / "Mn:"
+    /// labels stay off.
     pub bode_plot: bool,
     pub power: main_screen::PowerInput,
     pub triggered: bool,

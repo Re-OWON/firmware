@@ -275,8 +275,8 @@ impl GenUi {
         l.r[usize::from(self.st.sel).min(usize::from(l.n) - 1)]
     }
     pub fn field_of(&self, s: &GenSettings, r: Row) -> Option<Field> {
-        // DC has no Low level (its amplitude is a pseudo value): its Offset row never shows the alternate, whatever
-        // F2 chose in a shape that has one (`alt` survives F1).
+        // DC has no Low level (its amplitude is a pseudo value): its Offset row never shows the
+        // alternate, whatever F2 chose in a shape that has one (`alt` survives F1).
         let alt = self.st.alt & alt_mask(r) != 0 && !(s.kind == Kind::Dc && r == Row::Offset);
         match (r, alt) {
             (Row::Freq, false) => Some(Field::Freq),
@@ -488,7 +488,14 @@ impl GenUi {
             }
             _ => {
                 let step = (if up { 1 } else { -1 }) * pow10(self.mcursor(s, m) - sp.base);
+                let (was, was_manual) = (s.modulation().get(m), s.modulation().manual());
                 if s.step_mod(m, step) {
+                    // cut short at the row's limit: the same note as a shape row (`step`); the
+                    // burst period's switch to / from manual moves no value by the step: no cut
+                    if s.modulation().manual() == was_manual && s.modulation().get(m) != was + step
+                    {
+                        self.refused = Clip::Edge;
+                    }
                     GenEvent::Changed
                 } else {
                     self.refused = Clip::Edge; // at the limit of the row

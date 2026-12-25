@@ -1007,8 +1007,9 @@ fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     );
 }
 
-/// RECHECK-BODE-LABELS: while the Bode plot owns the Trend lane no "Mx:" / "Mn:" label is drawn (the frame equals the one
-/// with Trend off), they come back with the measure Trend, and the change of the owner redraws their rows.
+/// While the Bode plot owns the Trend lane no "Mx:" / "Mn:" label is drawn (the frame equals the
+/// one with Trend off); they come back with the measure Trend, and a change of the owner redraws
+/// their rows.
 #[test]
 fn bode_plot_owning_the_trend_lane_draws_no_trend_labels() {
     let mut o = own();

@@ -1225,9 +1225,9 @@ fn dc_shows_offset_and_load_only() {
     assert_eq!(g.ui.row(&g.s), Row::Offset);
 }
 
-/// RECHECK-GEN-DC-LOW: DC has no Low level: with the Offset row on its F2 choice in Sine (`alt` survives F1) the DC
-/// row is still the Offset (name, value, Up / Down move it) and F2 neither offers nor makes a change to Low; back in
-/// Sine the choice is as it was.
+/// DC has no Low level: with the Offset row on its F2 choice in Sine (`alt` survives F1) the DC
+/// row is still the Offset (name, value, Up / Down move it) and F2 neither offers nor makes a
+/// change to Low; back in Sine the choice is as it was.
 #[test]
 fn dc_offset_row_stays_the_offset_whatever_f2_chose_in_sine() {
     let mut g = Rig::new();
@@ -1258,6 +1258,24 @@ fn dc_f2_on_the_offset_row_does_nothing() {
     assert_eq!(g.key(Key::F2), GenEvent::Ignored);
     assert_eq!(g.field(), Field::Offset);
     assert_eq!(g.ui.state().alt, 0);
+}
+
+/// A modulation step the limit cut short (AM depth 95 %, digit 10 %, Up: 100 %) sets the edge note
+/// like a shape row's step does (`GenUi::edge_refused`); the next step that fits clears it.
+#[test]
+fn a_modulation_step_cut_short_at_the_limit_sets_the_edge_note() {
+    let mut g = on_mod();
+    mode(&mut g, ModMode::Am);
+    press(&mut g, Key::Up, 4); // 90 %, digit 10 %
+    g.key(Key::Right); // digit 1 %
+    press(&mut g, Key::Up, 5); // 95 %
+    assert!(!g.edge_refused());
+    g.key(Key::Left); // digit 10 %
+    assert_eq!(g.key(Key::Up), GenEvent::Changed, "95 -> 100 %: it moved");
+    assert_eq!(g.modulation().get(ModField::Depth), 1000);
+    assert!(g.edge_refused(), "cut short at 100 %");
+    g.key(Key::Down);
+    assert!(!g.edge_refused(), "a step that fits clears it");
 }
 
 /// UIA-30: an Up / Down that does not move at a limit sets the edge note on the modulation rows,
