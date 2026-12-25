@@ -475,3 +475,37 @@ fn inquiry_names_fill_their_fields() {
     assert_eq!(&INQUIRY[16..32], b"HDS307S         ");
     assert!(INQUIRY[8..36].iter().all(|b| (0x20..0x7F).contains(b)));
 }
+
+/// The unit runs on while the power key is held after a power-off, and every pass ends its files
+/// again (`pass_power`): only the first one writes.
+#[test]
+fn a_held_power_key_writes_the_files_once() {
+    let mut r = Rig::new(crate::test_drive::drive());
+    let files =
+        crate::pass::boot::init_files(Box::leak(Box::new(core::mem::MaybeUninit::uninit())));
+    let mut kick = || {};
+    files.saver.open(
+        &mut crate::drive::Drive::boot(Some(&r.flash), &r.port, &mut kick),
+        &mut [0; SECTOR_SIZE],
+        0,
+    );
+    assert!(files.saver.has_store());
+    files.saver.update(0, |saved| saved.half_gain[0] ^= 1);
+    files.log.start("LOG1.CSV", 0, files::logger::LogSource::Dmm, 0).unwrap();
+    let mut flush = |files: &mut crate::pass::state::FileState| {
+        files.flush_now(&mut crate::drive::Drive::new(
+            Some(&r.flash),
+            &r.port,
+            &mut kick,
+            &mut r.disk,
+        ));
+        spi_flash::host::wear()
+    };
+    let before = spi_flash::host::wear();
+    let first = flush(files);
+    assert_ne!(first, before);
+    assert_eq!((files.saver.writes, files.log.active()), (1, false));
+    for _ in 0..3 {
+        assert_eq!(flush(files), first);
+    }
+}

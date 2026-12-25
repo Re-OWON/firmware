@@ -180,22 +180,17 @@ pub(crate) fn bus_write_test(
                     }
                     console::XwMode::Dma => {
                         display::begin_band(&mut *fpga, b);
-                        let pushed = dma.push_while(
-                            &mut *fpga,
-                            frame.as_bytes(),
-                            fpgamap::regs::OVERLAY_DATA.addr(),
-                            |dma, fpga| {
-                                // Bounded: one pair round ~1 us, 10_000 rounds cap the wait at ~10
-                                // ms;
-                                // the push has its own bound.
-                                for _ in 0..10_000 {
-                                    if dma.transfer_ended() {
-                                        break;
-                                    }
-                                    r.pairs.read(fpga);
+                        let pushed = dma.push_while(&mut *fpga, frame.as_bytes(), |dma, fpga| {
+                            // Bounded: one pair round ~1 us, 10_000 rounds cap the wait at ~10
+                            // ms;
+                            // the push has its own bound.
+                            for _ in 0..10_000 {
+                                if dma.transfer_ended() {
+                                    break;
                                 }
-                            },
-                        );
+                                r.pairs.read(fpga);
+                            }
+                        });
                         if pushed.is_err() {
                             r.push_errors += 1;
                         }

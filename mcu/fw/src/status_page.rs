@@ -164,6 +164,27 @@ fn open(fmc: &Fmc, kick: &mut dyn FnMut()) -> Result<(), StatusError> {
     Ok(())
 }
 
+/// Erase the status page, that page only (the FMC unlocked by the caller).
+fn erase_page(fmc: &Fmc, kick: &mut dyn FnMut()) -> Result<(), StatusError> {
+    fmc.start_erase(STATUS_PAGE);
+    let ended = wait_idle(fmc, kick);
+    fmc.end_erase();
+    ended?;
+    if check_errors(fmc) { Ok(()) } else { Err(StatusError::Program) }
+}
+
+/// Program the (index, value) words up to the first error (the FMC unlocked by the caller).
+fn program_words(
+    fmc: &Fmc,
+    mut words: impl Iterator<Item = (usize, u32)>,
+    kick: &mut dyn FnMut(),
+) -> Result<(), StatusError> {
+    fmc.begin_program();
+    let result = words.try_for_each(|(index, value)| program_word(fmc, index, value, kick));
+    fmc.end_program();
+    result
+}
+
 /// Program one word of the status page (program mode on by the caller).
 fn program_word(
     fmc: &Fmc,
@@ -174,9 +195,7 @@ fn program_word(
     // SAFETY: STATUS_PAGE + index word is inside the status page (index < PAGE_WORDS from the
     // plan or the copy); the FMC is unlocked and in program mode, one aligned word.
     unsafe { fmc.program(STATUS_PAGE + index as u32 * 4, value) };
-    if wait_idle(fmc, kick).is_err() {
-        return Err(StatusError::Timeout);
-    }
+    wait_idle(fmc, kick)?;
     if check_errors(fmc) { Ok(()) } else { Err(StatusError::Program) }
 }
 
@@ -193,15 +212,7 @@ fn append(writes: &[(usize, u32)], _kick: &mut dyn FnMut()) -> Result<(), Status
 fn append(writes: &[(usize, u32)], kick: &mut dyn FnMut()) -> Result<(), StatusError> {
     let fmc = &fmc();
     open(fmc, kick)?;
-    fmc.begin_program();
-    let mut result = Ok(());
-    for &(index, value) in writes {
-        result = program_word(fmc, index, value, kick);
-        if result.is_err() {
-            break;
-        }
-    }
-    fmc.end_program();
+    let result = program_words(fmc, writes.iter().copied(), kick);
     fmc.lock();
     result?;
     if writes.iter().any(|&(index, value)| word(index) != value) {
@@ -214,28 +225,13 @@ fn append(writes: &[(usize, u32)], kick: &mut dyn FnMut()) -> Result<(), StatusE
 fn write_page(copy: &[u8], kick: &mut dyn FnMut()) -> Result<(), StatusError> {
     let fmc = &fmc();
     open(fmc, kick)?;
-    // Page erase of STATUS_PAGE only.
-    fmc.start_erase(STATUS_PAGE);
-    let mut result = if wait_idle(fmc, kick).is_err() { Err(StatusError::Timeout) } else { Ok(()) };
-    fmc.end_erase();
-    if result.is_ok() && !check_errors(fmc) {
-        result = Err(StatusError::Program);
-    }
-    // Word program; erased words (0xFFFFFFFF) are skipped.
-    if result.is_ok() {
-        fmc.begin_program();
-        for index in 0..PAGE_WORDS {
-            let value = settings::upgrade_record::word(copy, index);
-            if value == 0xFFFF_FFFF {
-                continue;
-            }
-            result = program_word(fmc, index, value, kick);
-            if result.is_err() {
-                break;
-            }
-        }
-        fmc.end_program();
-    }
+    let result = erase_page(fmc, kick).and_then(|()| {
+        // erased words are skipped
+        let words = (0..PAGE_WORDS)
+            .map(|index| (index, settings::upgrade_record::word(copy, index)))
+            .filter(|&(_, value)| value != 0xFFFF_FFFF);
+        program_words(fmc, words, kick)
+    });
     // Lock again (LK = 1) whatever happened (also on a BUSY timeout).
     fmc.lock();
     result?;

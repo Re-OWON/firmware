@@ -640,10 +640,11 @@ pub enum FlashCmd {
     Spi1Id,
     /// `S1CRC? <addr> <len>` (hex): CRC-32 (zlib) of an SPI1 range (any address: read only).
     Spi1Crc(u32, u32),
-    /// `S1E <addr>` (hex): erase the 64 KiB SPI1 block (any block, fpgamap::image::erase_ok).
+    /// `S1E <addr>` (hex): erase the 64 KiB SPI1 block (any but the jump record's,
+    /// fpgamap::image::erase_ok).
     ///
     /// `S1E <addr>` -> `S1E ok` | `S1E ERR low battery <mV> mV < 3500` | `S1E ERR battery unreadable` (no SPI1
-    ///     access) | `S1E ERR <flash error>` (any 64 KiB block of SPI1, fpgamap::image::erase_ok); S1W has no battery
+    ///     access) | `S1E ERR <flash error>` (`Refused` at the jump record's block); S1W has no battery
     ///     check (the image write is gated at its erases; pages in slot A [0, 0C0000) or slot B [100000, 200000)
     ///     only); both refuse before any SPI1 access with `S1E|S1W ERR bus busy 49 <hex4> ready <k>/20 <bus stats>`
     ///     unless reg 0x49 == 1 for 20 reads or a 50 ms sample is quiet (PB12 high, no PB13 edge) (recovery review
