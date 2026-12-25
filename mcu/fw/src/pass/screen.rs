@@ -214,15 +214,17 @@ fn held_now(
 }
 
 /// A running / requested band sweep finished now with this pass's state (FRAME? and both screenshot targets);
-/// only the screenshots read the glass back, so only they look at the result.
+/// only the screenshots read the glass back, so only they look at the result. The held flag is read now and the
+/// screen values are tracked once (`Sweep::finish_tracking`): the bands a running sweep drew before this call are
+/// drawn again with the new values, so the glass is one state; the flag may change under a running sweep because the
+/// tracking sees it (`held_drawn` stays what the glass shows afterwards, for the next pass's tracking).
 #[inline(never)]
 pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<'_>) -> SweepEnd {
-    if g.sweep.idle() {
-        *g.held_drawn = held_now(&g.ac.engine, s.view.setup(), g.fpga);
-    }
-    let held = *g.held_drawn;
-    sweep_finish(
+    let held = held_now(&g.ac.engine, s.view.setup(), g.fpga);
+    *g.held_drawn = held;
+    finish_with(
         g.sweep,
+        Some(&mut |sweep| sweep_track(sweep, &s.view, held)),
         g.redraw,
         g.frame,
         &mut |f| draw_screen(f, &s.view, held),
@@ -331,7 +333,8 @@ pub(crate) fn sweep_step(
 }
 
 /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold; ui::sweep::Sweep::finish: a
-/// push error ends the call, the main loop retries on its next pass).
+/// push error ends the call, the main loop retries on its next pass). No tracking: the bands are drawn from the
+/// values the closure shows now.
 pub(crate) fn sweep_finish(
     sweep: &mut Sweep,
     redraw: &mut ui::sweep::Redraw,
@@ -340,17 +343,29 @@ pub(crate) fn sweep_finish(
     io: BandHw<'_, impl fpgamap::Bus>,
     backlight: u16,
 ) -> SweepEnd {
+    finish_with(sweep, None, redraw, frame, draw, io, backlight)
+}
+
+/// `sweep_finish` with the tracking of the screen values (`Sweep::finish_tracking`) when `track` is given.
+fn finish_with(
+    sweep: &mut Sweep,
+    track: Option<&mut dyn FnMut(&mut Sweep)>,
+    redraw: &mut ui::sweep::Redraw,
+    frame: &mut ui::Frame,
+    draw: &mut dyn FnMut(&mut ui::Frame),
+    io: BandHw<'_, impl fpgamap::Bus>,
+    backlight: u16,
+) -> SweepEnd {
     let BandHw { fpga, dma, clock } = io;
-    sweep.finish(
-        frame,
-        draw,
-        ui::sweep::SweepIo {
-            sink: &mut BandPush { fpga, dma },
-            clock: || clock.now_cycles(),
-            backlight,
-        },
-        || redraw.take(),
-    )
+    let io = ui::sweep::SweepIo {
+        sink: &mut BandPush { fpga, dma },
+        clock: || clock.now_cycles(),
+        backlight,
+    };
+    match track {
+        Some(track) => sweep.finish_tracking(track, frame, draw, io, || redraw.take()),
+        None => sweep.finish(frame, draw, io, || redraw.take()),
+    }
 }
 
 /// What a start needs to put the page of the capture phase on the glass before a scan, which holds
