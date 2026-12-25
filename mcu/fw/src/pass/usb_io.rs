@@ -113,7 +113,7 @@ pub(crate) fn pass_drive_step(
     scsi: &mut ScsiT,
     disk: &mut crate::msc::Disk<'static>,
     state: UsbDeviceState,
-    flash: Option<&crate::spi_flash::SpiFlash>,
+    flash: Option<&crate::drive_flash::SpiFlash>,
     port_a: &crate::gpio::PortA,
     kick: &mut dyn FnMut(),
 ) {

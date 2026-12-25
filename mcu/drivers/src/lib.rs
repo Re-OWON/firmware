@@ -10,6 +10,7 @@ compile_error!("feature test-support is for host tests: it replaces the register
 extern crate std;
 
 pub mod clock;
+pub mod drive_flash;
 pub mod fmc;
 pub mod gpio;
 #[cfg(feature = "test-support")]
@@ -20,4 +21,3 @@ pub mod nor;
 #[cfg(feature = "test-support")]
 pub mod nor_host;
 pub mod ports;
-pub mod spi_flash;

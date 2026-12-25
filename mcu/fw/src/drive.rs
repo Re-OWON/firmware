@@ -3,9 +3,9 @@
 //! erase and programs the sector needs + read-back verify; program = the journal records of crate `fat`) and lends the MSC block (msc::Disk::lend: None while a host READ/WRITE holds it).
 //! `lend` hands the closure the Drive itself (as the fat::Disk) and the lent sector together: the MSC reference is
 //! taken out of the Drive for the closure's run and put back after it (no second borrow of the block).
+use crate::drive_flash::{FlashError, SpiFlash};
 use crate::gpio::PortA;
 use crate::msc;
-use crate::spi_flash::{FlashError, SpiFlash};
 use fat::Sector;
 use files::Lend as _;
 

@@ -2,8 +2,8 @@
 
 use crate::chip::Hardware;
 use crate::clock::Clock;
+use crate::drive_flash::{FlashError, SECTOR_SIZE, SpiFlash};
 use crate::gpio::PortA;
-use crate::spi_flash::{FlashError, SECTOR_SIZE, SpiFlash};
 use boot::install::{Payload, install};
 use boot::{Chip, layout::ORIGINAL_APP_BASE};
 

@@ -3,8 +3,8 @@
 //! and a block equal to the flash content is not rewritten.
 //! SCSI over Bulk-Only (usbmsc), one LUN, 2048 blocks of 4096 B = 8 MB.
 
+use crate::drive_flash::{CAPACITY, SECTOR_SIZE, SpiFlash};
 use crate::gpio::PortA;
-use crate::spi_flash::{CAPACITY, SECTOR_SIZE, SpiFlash};
 use usb_device::UsbError;
 use usb_device::bus::UsbBus;
 #[cfg(feature = "table-guard")]

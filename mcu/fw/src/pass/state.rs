@@ -4,7 +4,9 @@
 //! console handlers (console_cmd/), `main` or a driver module use it too.
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::{ScanPage, Sweep};
-use crate::{acquire, display, gpio, instrument, msc, settings_io, shadow, spi_flash, tmc, uptime};
+use crate::{
+    acquire, display, drive_flash, gpio, instrument, msc, settings_io, shadow, tmc, uptime,
+};
 use app::acquisition::StartRefused;
 use console::Console;
 use core::mem::{MaybeUninit, size_of};
@@ -65,7 +67,7 @@ impl fpgamap::glass::readback::Waiter for Time<'_> {
 /// (drive lines). Built per call by `Hw::store`.
 #[derive(Clone, Copy)]
 pub(crate) struct Store<'a> {
-    pub(crate) flash: Option<&'a spi_flash::SpiFlash>,
+    pub(crate) flash: Option<&'a drive_flash::SpiFlash>,
     pub(crate) port_a: &'a gpio::PortA,
 }
 
@@ -73,7 +75,7 @@ impl<'a> Store<'a> {
     /// From the two drivers of `Hw`, for a caller that keeps the others (else `Hw::store`).
     #[inline]
     pub(crate) fn new(
-        flash: &'a Result<spi_flash::SpiFlash, spi_flash::FlashError>,
+        flash: &'a Result<drive_flash::SpiFlash, drive_flash::FlashError>,
         port_a: &'a gpio::PortA,
     ) -> Self {
         Store { flash: flash.as_ref().ok(), port_a }
@@ -442,7 +444,7 @@ static mut USB_BUS: MaybeUninit<usb_device::bus::UsbBusAllocator<UsbBusT>> = May
 // static: static-lifetime: mass-storage transport buffer the Scsi class borrows as `&'static` (512 B: >= CBW and one 64 B packet; stack guard is 1 KB)
 static mut MSC_TRANSPORT_BUFFER: [u8; 512] = [0; 512];
 // static: buffer >= 1 KB: one flash sector
-static mut MSC_BLOCK: [u8; spi_flash::SECTOR_SIZE] = [0; spi_flash::SECTOR_SIZE];
+static mut MSC_BLOCK: [u8; drive_flash::SECTOR_SIZE] = [0; drive_flash::SECTOR_SIZE];
 // static: buffer >= 1 KB: USBTMC transfer buffers
 static mut TMC_STATE: MaybeUninit<tmc::State> = MaybeUninit::uninit();
 // static: buffer >= 1 KB: console transmit queue
@@ -481,7 +483,7 @@ pub(crate) struct UsbBufs {
 /// the drive, and hands the rest to the `boot::init_*` of their owner.
 pub(crate) struct Buffers {
     /// one flash sector (the file opens at boot, then the drive's)
-    pub(crate) msc_block: &'static mut [u8; spi_flash::SECTOR_SIZE],
+    pub(crate) msc_block: &'static mut [u8; drive_flash::SECTOR_SIZE],
     pub(crate) usb: UsbBufs,
     /// the overlay band (`UiState::frame`) and the second band (`Sweep::back`)
     pub(crate) frame: &'static mut ui::Frame,

@@ -8,8 +8,8 @@ use crate::pass::state::{
     UsbState,
 };
 use crate::{
-    USB_VID_PID, acquire, display, instrument, msc, pass::power::POWER_POLL_MS, settings_io,
-    shadow, spi_flash, tmc, usb,
+    USB_VID_PID, acquire, display, drive_flash, instrument, msc, pass::power::POWER_POLL_MS,
+    settings_io, shadow, tmc, usb,
 };
 use console::Console;
 use core::mem::MaybeUninit;
@@ -103,7 +103,7 @@ pub(crate) fn init_console(slot: &'static mut MaybeUninit<Console>) -> &'static 
 pub(crate) fn init_usb(
     slot: &'static mut MaybeUninit<UsbState>,
     bufs: UsbBufs,
-    msc_block: &'static mut [u8; spi_flash::SECTOR_SIZE],
+    msc_block: &'static mut [u8; drive_flash::SECTOR_SIZE],
 ) -> &'static mut UsbState {
     let UsbBufs { bus, transport: transport_buffer, tmc_state, cdc_tx } = bufs;
     let tmc_state = init_tmc_state(tmc_state);
