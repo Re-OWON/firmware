@@ -1,7 +1,8 @@
 //! `FRAME?` screen dump (CDC console): the overlay codes of all 240 screen
 //! rows, the live trace spans under the key and an end line, as ASCII lines; the host turns them into a picture
 //! (mcu/host `uirender --frame`). No LCD read-back, no flash: the fw re-renders the bands (`draw_screen`)
-//! into its band buffer and formats them here. One format; the encoder is here (no_std, no allocation), the host decoder + `Collector` in `collect` (feature `host-collect`).
+//! into its band buffer and formats them here. One format; the encoder is here (no_std, no allocation), the host
+//! decoder + `Collector` in the crate `dump-collect`.
 //!
 //! Lines (each ends CR LF; hex digits lower case):
 //!   `F <y:3> <320 hex>`  screen row y (000..239): one hex digit per pixel code, x ascending; byte view = pixels
@@ -21,15 +22,9 @@
 
 use crate::spans::{SPAN_COLS, Span};
 
-use crate::glass::lines::{HEX, Out, dec3};
-#[cfg(any(test, feature = "host-collect"))]
-use crate::glass::lines::{hex_value, trim_end};
-#[cfg(any(test, feature = "host-collect"))]
-mod collect;
 use crate::glass::WIDTH;
 pub use crate::glass::lines::END_MAX;
-#[cfg(any(test, feature = "host-collect"))]
-pub use collect::*;
+use crate::glass::lines::{HEX, Out, dec3};
 
 /// Bytes of one `F` line: "F yyy " + 320 digits + CR LF.
 pub const ROW_MAX: usize = 6 + WIDTH + 2;
@@ -89,26 +84,6 @@ pub fn lane_line(
     }
     out[SPAN_MAX - 2..].copy_from_slice(b"\r\n");
     sum
-}
-
-/// The sum contribution of one F or S line: F = its payload nibbles, S = its payload bytes; 0 for
-/// any other line. The text side of the sums `row` and `lane_line` return (host collector, tests).
-#[cfg(any(test, feature = "host-collect"))]
-pub fn line_sum(line: &[u8]) -> u32 {
-    let line = trim_end(line);
-    if line.starts_with(b"F ") && line.len() > 6 {
-        line[6..].iter().filter_map(|&d| hex_value(d)).map(u32::from).fold(0u32, u32::wrapping_add)
-    } else if line.starts_with(b"S ") && line.len() > 8 {
-        line[8..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .filter_map(|p| Some(hex_value(p[0])? << 4 | hex_value(p[1])?))
-            .map(u32::from)
-            .fold(0u32, u32::wrapping_add)
-    } else {
-        0
-    }
 }
 
 /// The end line's fields.
@@ -185,28 +160,4 @@ pub fn send_lines(d: &mut dyn Dump, lanes: [&[Span; SPAN_COLS]; 3], end: End) ->
     let Some(e) = line.first_chunk_mut::<END_MAX>() else { return Err(HEIGHT) };
     let n = end_line(&End { rows: HEIGHT as u32, sum, ..end }, e);
     if d.put(&line[..n]) { Ok(()) } else { Err(HEIGHT) }
-}
-
-/// FRAME? `S 3` lines (span lane 2).
-#[cfg(test)]
-mod lane2_line_tests {
-    use super::*;
-
-    #[test]
-    fn lane_line_prints_lane_2_as_s_3() {
-        let mut l = [crate::spans::EMPTY; SPAN_COLS];
-        l[SPAN_LINE_COLS] = Span { top: 0x12, bottom: -2 };
-        let mut out = [0u8; SPAN_MAX];
-        let sum = lane_line(&l, 2, 1, &mut out);
-        assert_eq!(sum, line_sum(&out));
-        let line = core::str::from_utf8(&out).unwrap();
-        assert!(line.starts_with("S 3 ") && line.ends_with("\r\n"), "{line}");
-        assert_eq!(&line[4..16], &std::format!("{SPAN_LINE_COLS:03} 12fe807f"));
-        // lanes 0 / 1 differ only in the lane digit
-        let mut o2 = [0u8; SPAN_MAX];
-        lane_line(&l, 1, 1, &mut o2);
-        assert_eq!(&o2[..2], b"S ");
-        assert_eq!(o2[2], b'2');
-        assert_eq!(&o2[3..], &out[3..]);
-    }
 }

@@ -36,7 +36,7 @@ impl Image {
         &self.bytes
     }
 
-    /// Out-of-range coordinates are ignored (host decoders, `frame_dump::Collector`).
+    /// Out-of-range coordinates are ignored (host decoders, `dump_collect::frame::Collector`).
     pub fn set(&mut self, x: usize, y: usize, code: Code) {
         if x >= WIDTH || y >= HEIGHT {
             return;

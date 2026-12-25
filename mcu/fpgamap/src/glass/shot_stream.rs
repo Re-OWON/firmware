@@ -1,8 +1,8 @@
 //! The usb target of the screenshot (Screenshot(target usb|flash), as
 //! changed): the FPGA read-back of the glass (crate::glass::readback) streamed as ASCII lines over the CDC console (console
 //! `SCREENSHOT`), no flash write, no full-frame buffer: window by window, each word run-length encoded into a small
-//! chunk buffer handed to the caller's sink. Encoder and the capture loop here (no_std, no allocation), the host decoder + `Collector` in `collect` (feature `host-collect`);
-//! host: mcu/host `uirender --shot`.
+//! chunk buffer handed to the caller's sink. Encoder and the capture loop here (no_std, no allocation), the host decoder
+//! and `Collector` are in the crate `dump-collect` (used by mcu/host `uirender --shot`).
 //!
 //! Lines (each ends CR LF; hex digits lower case):
 //!   `P <y:3> <pairs>`  screen row y (000..239), x ascending: pairs `cccc` + `rr` without separators = RGB565 colour
@@ -14,22 +14,15 @@
 
 use crate::Bus;
 use crate::glass::lines::{END_MAX, HEX, Out, dec3};
-#[cfg(any(test, feature = "host-collect"))]
-mod collect;
 use crate::glass::readback::{SETTLE_MS, WINDOW_PIXELS, WINDOWS, Waiter, Window, read_window};
 use crate::glass::{HEIGHT, WIDTH};
-#[cfg(any(test, feature = "host-collect"))]
-pub use collect::*;
 
 /// Bytes the encoder collects before it calls the sink (one CDC packet).
 pub const CHUNK: usize = 64;
 /// Longest run of one pair.
 const RUN_MAX: u16 = 0xff;
 /// Digits of one pair.
-const PAIR: usize = 6;
-/// Length of the `P yyy ` prefix.
-#[cfg(any(test, feature = "host-collect"))]
-const PREFIX: usize = 6;
+pub const PAIR: usize = 6;
 
 /// Why a stream ended without its end line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +34,8 @@ pub enum Abort {
 }
 
 impl Abort {
-    pub(crate) fn name(self) -> &'static [u8] {
+    /// Its word in the abort line.
+    pub fn name(self) -> &'static [u8] {
         match self {
             Abort::Host => b"host",
             Abort::Ready => b"ready",

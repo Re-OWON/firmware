@@ -426,7 +426,7 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
 /// Whether a line of the text is the valid end line of a FRAME? dump (`frame_dump::parse_end`, the
 /// decoder of the same dump format); the bar reader needs only the rows of the bar (`parse`).
 fn has_end_line(text: &str) -> bool {
-    text.lines().any(|l| fpgamap::glass::frame_dump::parse_end(l.trim_end().as_bytes()).is_some())
+    text.lines().any(|l| dump_collect::frame::parse_end(l.trim_end().as_bytes()).is_some())
 }
 
 /// `--read-bar`: print the JSON line (a rejected line is data, not an error); an unreadable or

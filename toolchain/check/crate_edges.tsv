@@ -26,6 +26,7 @@ dmm	scope-core	dep
 drivers	fat	dep
 drivers	sessionguard	dep
 drivers	usbmsc	dep
+dump-collect	fpgamap	dep
 files	dmm	dep
 files	fat	dep
 files	fpga-model	dev
@@ -58,6 +59,7 @@ fw	usbmsc	dep
 fw	usbtmc	dep
 host	console	dep
 host	dmm	dep
+host	dump-collect	dep
 host	fpgamap	dep
 host	ui	dep
 scope-core	regs	dep
@@ -67,6 +69,7 @@ settings	fat	dev
 settings	scope-core	dep
 settings	testdata/recorded	dev
 ui	dmm	dep
+ui	dump-collect	dev
 ui	fpga-model	dev
 ui	fpgamap	dep
 ui	fpgamap	dev

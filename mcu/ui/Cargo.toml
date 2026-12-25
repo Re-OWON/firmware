@@ -26,7 +26,9 @@ ui = { path = ".", features = ["test-support"] }
 recorded = { path = "../testdata/recorded" }
 fpga-model = { path = "../fpga-model" }
 # the span port model for the compose test of the uploaded trace
-fpgamap = { path = "../fpgamap", features = ["span-port-model", "host-collect"] }
+fpgamap = { path = "../fpgamap", features = ["span-port-model"] }
+# the host side of the FRAME? / SCREENSHOT dumps, for the round trips
+dump-collect = { path = "../dump-collect" }
 
 [lints]
 workspace = true

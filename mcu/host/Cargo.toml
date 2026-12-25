@@ -12,7 +12,8 @@ png = "0.18.1"
 dmm = { path = "../dmm" }
 console = { path = "../console" }
 ui = { path = "../ui", features = ["test-support"] }
-fpgamap = { path = "../fpgamap", features = ["host-collect"] }
+fpgamap = { path = "../fpgamap" }
+dump-collect = { path = "../dump-collect" }
 embedded-graphics = "0.8.2"
 
 # The same lint names and levels as mcu/Cargo.toml [workspace.lints.clippy] (this crate is its own workspace, so no `workspace = true`).
