@@ -186,16 +186,31 @@ pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     let mut kick = time.kick();
     let mut drive = store.drive(&mut kick, &mut usb.disk);
     if let Some((note, _written)) = files.log.poll(&mut drive, ms) {
-        acq.app.set_log_running(false);
-        if note == files::FileResult::NotUsable && source != LogSource::Dmm {
-            // the word is wider than the item box
-            ui.menu.clear_note(ui::menu::Act::LogStart);
-            file_result_note(ui, ms, note, "");
-        } else {
-            log_note(ui, source == LogSource::Dmm, ui::menu::Act::LogStart, dmm::Note::File(note));
-        }
-        ui.redraw.request();
+        log_end(acq, ui, source, note, ms);
     }
+}
+
+/// The end of a data log is told: the menu offers Start again, and the note (menu item box in scope
+/// mode, the DMM note line in DMM mode) says how it ended. The end of the log poll (`log_step`) and
+/// of the log that `FileState::flush_now` ended before a power-off that left the unit on.
+#[inline(never)]
+pub(crate) fn log_end(
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    source: files::logger::LogSource,
+    note: files::FileResult,
+    ms: u32,
+) {
+    acq.app.set_log_running(false);
+    if note == files::FileResult::NotUsable && source != files::logger::LogSource::Dmm {
+        // the word is wider than the item box
+        ui.menu.clear_note(ui::menu::Act::LogStart);
+        file_result_note(ui, ms, note, "");
+    } else {
+        let dmm = source == files::logger::LogSource::Dmm;
+        log_note(ui, dmm, ui::menu::Act::LogStart, dmm::Note::File(note));
+    }
+    ui.redraw.request();
 }
 
 /// The main-loop side of a Gen > Type ARB<n> selection. The generator write (`Acquire::set_gen`,

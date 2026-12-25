@@ -320,16 +320,22 @@ impl FileState {
     /// Every file is ended now: the power drops (power key, auto / low-battery power-off) or the MCU resets next (console
     /// REBOOT, System > Unsafe drive), RAM is lost. The one "flush before power loss", bounded (each step one lend, no
     /// wait). A half-done MSC transfer would hold the buffer and skip the writes: the power goes anyway, so it is dropped.
-    /// - a running data log: rows flushed, file cut to its length;
+    /// - a running data log: rows flushed, file cut to its length; its end (note, source) is
+    ///   returned for a caller that goes on running to tell (`files::log_end`);
     /// - a running CSV, screenshot or export save: its unfinished file removed. Not finished instead: a whole-record CSV or a
     ///   screenshot still needs many passes of FPGA read-out, a removal a few sector writes;
     /// - a pending settings change: written.
     #[inline(never)]
-    pub(crate) fn flush_now(&mut self, drive: &mut crate::drive::Drive) {
+    pub(crate) fn flush_now(
+        &mut self,
+        drive: &mut crate::drive::Drive,
+    ) -> Option<(files::FileResult, files::logger::LogSource)> {
         drive.abort();
-        self.log.finish(drive, 0);
+        let source = self.log.source();
+        let log_end = self.log.finish(drive, 0).map(|(note, _written)| (note, source));
         self.exports.cut(drive);
         self.saver.poll(0, true, drive);
+        log_end
     }
 }
 

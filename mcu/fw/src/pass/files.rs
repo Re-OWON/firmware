@@ -7,6 +7,7 @@ use files::refs::RefIo;
 use ui::note::{FileResult, Message};
 
 mod cold;
+pub(crate) use cold::log_end;
 use cold::{arb_revert, files_body};
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
