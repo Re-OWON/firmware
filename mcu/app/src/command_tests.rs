@@ -1126,6 +1126,26 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
 }
 
+/// APP-147: no measure update ever comes (selfcal_measured is never called): the step ends as
+/// NoData after its give-up time, not only at a key.
+#[test]
+fn a_selfcal_step_without_any_update_ends_as_no_data() {
+    use fpgamap::selfcal::Fail;
+    use ui::selfcal_note::SelfCalNote;
+    let (mut u, due) = selfcal_running();
+    assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+    assert_eq!(u.app.selfcal_step(&mut u.engine, due + 5000), None, "still inside the wait");
+    assert!(u.app.selfcal().run().is_some());
+    // the wait is bounded: 16 update periods of the slowest step, 600 s are far over it
+    assert_eq!(
+        u.app.selfcal_step(&mut u.engine, due + 600_000),
+        Some((SelfCalNote::Failed(Fail::NoData), false)),
+        "no update: the run never ended"
+    );
+    assert!(u.app.selfcal().run().is_none());
+    assert!(!u.app.selfcal().active());
+}
+
 /// APP-146: no master record = no first step: nothing put in force, no run left.
 #[test]
 fn selfcal_begin_without_master_starts_nothing() {
@@ -1399,9 +1419,71 @@ fn half_sweep_answers_the_position_when_the_next_does_not_start() {
     // the rest of the sweep: each position that cannot be measured is answered, then it ends
     for _ in 1..SWEEP_POINTS {
         let ev = u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored);
-        assert!(matches!(ev, SweepAnswer::Event(_)), "{ev:?}");
+        // APP-150: the reason is "the acquisition did not start" (6), not "no data" (0)
+        assert!(
+            matches!(ev, SweepAnswer::Event(SweepEvent::Failed(_, fpgamap::selfcal::Fail::NoAcq))),
+            "{ev:?}"
+        );
     }
     assert!(u.app.selfcal().run().is_none());
+}
+
+/// APP-151: a sweep position the console never reads ends the sweep after SWEEP_READ_MS (the setup
+/// and the auto power-off hold end with it).
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn an_unread_sweep_position_ends_the_sweep() {
+    use crate::selfcal::SweepAnswer;
+    use fpgamap::selfcal::SelfCal;
+    let mut stored = fpgamap::selfcal::ZERO;
+    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
+    stored.halves = [fpgamap::fe::HalfMatch::measured(16000, 3); 2];
+    let mut u = with_autoset();
+    u.app.autoset = None;
+    u.engine.cal.gain = [[963; 16], [951; 16]];
+    u.engine.correction = stored;
+    let user = *u.app.user();
+    let _ = SelfCal::sweep(&stored, 0, 10);
+    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), SweepAnswer::Run);
+    // position 0 is done after two records (the second at `done`) and waits for the console
+    let mut done = 0;
+    for mean in [-3000, 1000] {
+        done = u.app.selfcal().run().unwrap().due_ms();
+        probe_feed(&mut u, mean);
+        assert_eq!(u.app.selfcal_step(&mut u.engine, done), None);
+    }
+    assert_eq!(u.app.selfcal().run().map(|r| r.due_ms()), Some(done + 10_000));
+    assert_eq!(u.app.selfcal_step(&mut u.engine, done + 9999), None);
+    assert!(u.app.selfcal().run().is_some(), "ended too early");
+    assert!(u.app.selfcal().active());
+    assert_eq!(u.app.selfcal_step(&mut u.engine, done + 10_000), None);
+    assert!(u.app.selfcal().run().is_none(), "the host did not come: the sweep still runs");
+    assert!(!u.app.selfcal().active());
+    assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored, Some(user)));
+}
+
+/// APP-150: the master record gone in the middle of a probe is reason 5 (NoMaster), not 0 (NoData).
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn half_probe_without_master_answers_no_master() {
+    use crate::selfcal::HalfAnswer;
+    use fpgamap::fe::HalfMatch;
+    use fpgamap::selfcal::Fail;
+    let mut stored = fpgamap::selfcal::ZERO;
+    stored.halves = [HalfMatch::measured(16000, -3), HalfMatch::measured(16500, -3)];
+    let mut u = with_autoset();
+    u.app.autoset = None;
+    u.engine.cal.gain = [[963; 16], [951; 16]];
+    u.engine.correction = stored;
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, 10, &stored), HalfAnswer::Run);
+    u.engine.master = false;
+    let due = u.app.selfcal().run().unwrap().due_ms();
+    probe_feed(&mut u, 1000);
+    assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+    let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, 1, 10, &stored) else {
+        panic!("no result")
+    };
+    assert_eq!(h.trim(), Err(Fail::NoMaster));
 }
 
 #[cfg(feature = "debug-cmds")]

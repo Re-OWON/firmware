@@ -30,7 +30,7 @@ impl SelfCalNote {
             SelfCalNote::Failed(Fail::Clipped) => "Fail clip",
             SelfCalNote::Failed(Fail::Range) => "Fail rng",
             SelfCalNote::Failed(Fail::NoConverge) => "Fail conv",
-            SelfCalNote::Failed(Fail::NoData) => "No data",
+            SelfCalNote::Failed(Fail::NoData | Fail::NoMaster | Fail::NoAcq) => "No data",
             SelfCalNote::NoCalibration => "No cal",
             SelfCalNote::NoAcquisition => "No acq",
             SelfCalNote::Cancelled => "Cancel",

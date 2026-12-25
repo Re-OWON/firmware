@@ -5,23 +5,29 @@
 //! pass/selfcal.rs.
 use crate::command::{App, Ports, Start};
 use crate::timers::reached;
+use fpgamap::autoset::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
 #[cfg(feature = "debug-cmds")]
 use fpgamap::gen::Gen;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::gen_settings::Kind;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
-use fpgamap::selfcal::{Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
+use fpgamap::selfcal::{AVG_UPDATES, Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
 pub use fpgamap::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
 #[cfg(feature = "debug-cmds")]
-use fpgamap::selfcal::{HalfReading, Probe, SWEEP_POINTS, SweepPoint, SweepStep};
+use fpgamap::selfcal::{HalfReading, Probe, SweepPoint, SweepStep};
 use ui::selfcal_note::SelfCalNote;
+
+#[cfg(feature = "debug-cmds")]
+mod sweep;
 
 /// A Self-cal: the model, the ms from which measure updates count and their average. It stays in
 /// place when it ends (`ended`), for the console's SCAL?.
 pub struct SelfCalRun {
     pub(crate) model: SelfCal,
     pub(crate) due_ms: u32,
+    /// The ms at which the step gives up waiting for its updates: the missing ones count as no result.
+    give_up_ms: u32,
     pub(crate) acc: Acc,
     /// The averaged samples of the last step (console SCAL?).
     pub(crate) last_m: [Option<Sample>; 2],
@@ -39,6 +45,10 @@ struct SelfCalEnd {
     /// The failing channel (0-based).
     fail_ch: Option<u8>,
 }
+
+/// How long a sweep position waits for the console to read it (`SCAL HALF? .. SWEEP` is polled every few 100 ms).
+#[cfg(feature = "debug-cmds")]
+const SWEEP_READ_MS: u32 = 10_000;
 
 #[cfg(feature = "debug-cmds")]
 /// One position of a halves sweep as the console gets it.
@@ -190,6 +200,7 @@ impl SelfCalRun {
         SelfCalRun {
             model: SelfCal::new(),
             due_ms: 0,
+            give_up_ms: 0,
             acc: Acc::default(),
             last_m: [None; 2],
             #[cfg(feature = "debug-cmds")]
@@ -384,6 +395,10 @@ impl App {
         let s = r.model.setup();
         ports.set_correction(r.model.current());
         r.due_ms = ms.wrapping_add(r.model.settle_ms());
+        // the updates of an edge-less input come every AUTO_TIMEOUT_MS, of a slow timebase every record
+        let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
+        let wait = (period * 2 * u64::from(AVG_UPDATES)).min(u64::from(u32::MAX));
+        r.give_up_ms = r.due_ms.wrapping_add(wait as u32);
         r.acc = Acc::default();
         let _ = self.start(Start::SelfCalStep(s), ports);
         self.acq_setup.is_some()
@@ -422,7 +437,11 @@ impl App {
         }
         let r = self.selfcal.run_mut()?;
         if !r.acc.full() {
-            return None;
+            if !reached(ms, r.give_up_ms) {
+                return None;
+            }
+            // no updates for 2 x AVG_UPDATES periods: the step has no result (ends as NoData below)
+            r.acc.give_up();
         }
         #[cfg(feature = "debug-cmds")]
         {
@@ -585,13 +604,13 @@ impl App {
         }
         r.last_m = r.acc.result();
         let out = match ports.cal_master() {
-            None => Err(Fail::NoData),
+            None => Err(Fail::NoMaster),
             Some(master) => match r.model.probe_step(&master, r.last_m) {
                 Probe::Again => {
                     if self.selfcal_apply(ports, ms) {
                         return;
                     }
-                    Err(Fail::NoData)
+                    Err(Fail::NoAcq)
                 }
                 Probe::Done(h) => Ok(h),
                 Probe::Failed(f) => Err(f),
@@ -715,79 +734,5 @@ impl App {
         };
         self.selfcal = SelfCalState::GainEnd(ch, out);
         self.probe_end(ports, Some(back));
-    }
-
-    #[cfg(feature = "debug-cmds")]
-    /// Console `SCAL HALF? <ch> <range> SWEEP` (ch 0-based): the same call returns `Run` until the next position is
-    /// measured, then that position once (its index, the means of the even and of the odd samples or the failure); the
-    /// following position is measured after that reply. So nothing is kept beyond one position, and the sweep waits for
-    /// the console. It ends after the position SWEEP_POINTS - 1 with `in_force` and the user's acquisition back, or at a
-    /// key / console restart (`selfcal_cancel`). Nothing is stored; refused while a Self-cal, probe or autoset runs.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn half_sweep<P: Ports>(
-        &mut self,
-        ports: &mut P,
-        ms: u32,
-        ch: u8,
-        range: u8,
-        in_force: &Correction,
-    ) -> SweepAnswer {
-        if let Some(r) = self.selfcal.run_mut() {
-            if !r.model.is_sweep() || r.probe_of() != Some((ch, range)) {
-                return SweepAnswer::Busy;
-            }
-            let Some(ev) = SweepEvent::of(core::mem::replace(&mut r.sweep_done, SweepStep::Again))
-            else {
-                return SweepAnswer::Run;
-            };
-            if ev.idx() + 1 < SWEEP_POINTS {
-                // the position is answered; no acquisition for the next one: it ends as a failure
-                // (`sweep_step`), the console's next call goes on or ends the sweep
-                if !self.selfcal_apply(ports, ms) {
-                    if let Some(r) = self.selfcal.step_mut() {
-                        r.sweep_done = r.model.sweep_fail(Fail::NoData);
-                    }
-                }
-                return SweepAnswer::Event(ev);
-            }
-            let back = self.selfcal.back();
-            self.selfcal = SelfCalState::Idle;
-            self.probe_end(ports, back);
-            return SweepAnswer::Event(ev);
-        }
-        match self.probe_start(ports, ms, SelfCal::sweep, (ch, range), in_force) {
-            Ok(()) => SweepAnswer::Run,
-            Err(NoStart::Busy) => SweepAnswer::Busy,
-            Err(NoStart::NoCal) => SweepAnswer::NoCal,
-            Err(NoStart::NoAcq) => SweepAnswer::NoAcq,
-        }
-    }
-
-    #[cfg(feature = "debug-cmds")]
-    /// A sweep's step on the averaged samples: the next record of the position, or the position's result kept in the
-    /// model until the console reads it.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn sweep_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {
-        let Some(r) = self.selfcal.step_mut() else {
-            return;
-        };
-        if r.sweep_done != SweepStep::Again {
-            return;
-        }
-        r.last_m = r.acc.result();
-        let step = match ports.cal_master() {
-            None => r.model.sweep_fail(Fail::NoData),
-            Some(master) => r.model.sweep_step(&master, r.last_m),
-        };
-        r.sweep_done = step;
-        let again = step == SweepStep::Again;
-        // no acquisition: the position fails, the console's next call goes on or ends the sweep
-        if again && !self.selfcal_apply(ports, ms) {
-            if let Some(r) = self.selfcal.step_mut() {
-                r.sweep_done = r.model.sweep_fail(Fail::NoData);
-            }
-        }
     }
 }

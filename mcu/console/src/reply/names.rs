@@ -87,7 +87,7 @@ mod tests {
         codes!(fft::Size: K8 0, K4 1, K2 2, K1 3, K16 4);
         codes!(fft::Window: Rect 0, Hann 1, FlatTop 2);
         codes!(fft::Mode: Normal 0, Average 1, MaxHold 2);
-        codes!(Fail: NoData 0, Signal 1, Clipped 2, Range 3, NoConverge 4);
+        codes!(Fail: NoData 0, Signal 1, Clipped 2, Range 3, NoConverge 4, NoMaster 5, NoAcq 6);
         codes!(UpgradeState: Idle 0, Armed 1, Error 2);
         codes!(Kind: Data 0, Address 1, Start 2, Stop 3, Id 4, Control 5, Check 6, Break 7);
         codes!(Kind: Sync 8, Ack 9, Error 10, Code 11, Reset 12, Device 13, Command 14, Repeat 15);

@@ -243,8 +243,9 @@ SECTIONS
     *(.text.*_7fpgamap5glass12shot_compare15capture_compare* .text.*_7fpgamap6window17screen_points_cut*
       .text.*_7fpgamap6window11screen_take*
       .text.*_7fpgamap7spi1bus6sample* .text.*_7fpgamap7spi1bus10write_gate*);
-    /* app::selfcal App::half_sweep: a console command, its only caller is console_cmd::selfcal */
-    *(.text.*_3app7selfcal*3App10half_sweep*);
+    /* app::selfcal App::half_sweep: a console command, its only caller is console_cmd::selfcal. selfcal_apply and the
+       sweep position step run once per Self-cal / sweep step (seconds apart), called from selfcal_step / half_step */
+    *(.text.*_3app7selfcal*3App10half_sweep* .text.*_3app7selfcal*3App13selfcal_apply* .text.*_3app7selfcal*3App10sweep_step*);
     /* fpgamap::shadow::pops::capture_run_means is HOT (no pattern here): once per take, three to four takes per FFT run */
     /* scope_core::meas_stream Timing::add_pairs is HOT (no pattern here): the per-pop loop of every
        PEAK Timing measure (8192 pops per lane and run). In the cold list it ran from slow flash at 0x08068e78, 170 B:
