@@ -33,7 +33,7 @@ pub const COLS: usize = crate::spans::SPAN_COLS;
 pub const CLUSTER: usize = 4096;
 
 /// The record word of an undrawn column (spans::EMPTY, biased): bottom byte 255 > top byte 0, never hit.
-pub const EMPTY_WORD: u16 = 0x00FF;
+pub const EMPTY_RECORD_WORD: u16 = 0x00FF;
 
 const MAGIC: [u8; 4] = *b"NREF";
 
@@ -80,7 +80,7 @@ impl Info {
     }
 }
 
-/// The record word of a span: `((top + 128) << 8) | (bottom + 128)`; EMPTY -> EMPTY_WORD.
+/// The record word of a span: `((top + 128) << 8) | (bottom + 128)`; EMPTY -> EMPTY_RECORD_WORD.
 pub const fn word(s: Span) -> u16 {
     (((s.top as i16 + 128) as u16) << 8) | (s.bottom as i16 + 128) as u16
 }
@@ -94,15 +94,16 @@ pub const fn word_hit(word: u16, y: i32) -> bool {
 }
 
 /// The span word the REF layer holds for a record word: both bytes signed instead of biased by 128, so the top bit of
-/// each byte flips (EMPTY_WORD -> `spans::EMPTY_WORD`).
+/// each byte flips (EMPTY_RECORD_WORD -> `spans::EMPTY_WORD`).
 pub const fn port_word(word: u16) -> u16 {
     word ^ 0x8080
 }
 
-/// A word a saved record may hold: EMPTY_WORD or a span inside the plot rows (bottom <= top, both -100..=99).
+/// A word a saved record may hold: EMPTY_RECORD_WORD or a span inside the plot rows (bottom <= top,
+/// both -100..=99).
 fn word_ok(w: u16) -> bool {
     let (bottom, top) = (i32::from(w & 0xFF) - 128, i32::from(w >> 8) - 128);
-    w == EMPTY_WORD || (Y_BOTTOM <= bottom && bottom <= top && top <= Y_TOP)
+    w == EMPTY_RECORD_WORD || (Y_BOTTOM <= bottom && bottom <= top && top <= Y_TOP)
 }
 
 fn crc(b: &[u8]) -> u32 {
@@ -124,7 +125,7 @@ pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
     (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) =
         (info.source, info.range, info.tb, info.probe);
     for c in 0..COLS {
-        let w = spans.get(c).map_or(EMPTY_WORD, |&s| word(s));
+        let w = spans.get(c).map_or(EMPTY_RECORD_WORD, |&s| word(s));
         out[WORDS_AT + 2 * c..WORDS_AT + 2 * c + 2].copy_from_slice(&w.to_le_bytes());
     }
     let crc = crc(&out[..CRC_AT]);
@@ -204,17 +205,17 @@ mod tests {
 
     #[test]
     fn word_layout() {
-        assert_eq!(word(EMPTY), EMPTY_WORD);
+        assert_eq!(word(EMPTY), EMPTY_RECORD_WORD);
         assert_eq!(word(Span { top: 0, bottom: 0 }), 0x8080);
         assert_eq!(word(Span { top: 99, bottom: -100 }), (227 << 8) | 28);
         for y in -128..=127 {
-            assert!(!word_hit(EMPTY_WORD, y), "EMPTY never hits");
+            assert!(!word_hit(EMPTY_RECORD_WORD, y), "EMPTY never hits");
         }
         assert!(word_hit(0x8080, 0) && !word_hit(0x8080, 1) && !word_hit(0x8080, -1));
         // rows no signed byte holds: 0 +- 256 is not row 0
         assert!(!word_hit(0x8080, 256) && !word_hit(0x8080, -256));
         // the record word converts to the signed span word of the layer: the same hit for every row and span
-        assert_eq!(port_word(EMPTY_WORD), crate::spans::EMPTY_WORD);
+        assert_eq!(port_word(EMPTY_RECORD_WORD), crate::spans::EMPTY_WORD);
         for (top, bottom) in [(0i8, 0i8), (99, -100), (5, -3), (-100, -100), (99, 99)] {
             let s = Span { top, bottom };
             assert_eq!(port_word(word(s)), s.port_word(), "top {top} bottom {bottom}");
@@ -232,7 +233,7 @@ mod tests {
         assert_eq!(words_crc(&b), crate::crc::crc32(0, &b[WORDS_AT..CRC_AT]));
         // short span list: the rest EMPTY
         assert!(encode(&info(), &s[..10], &mut b));
-        assert!(words(&b).skip(10).all(|w| w == EMPTY_WORD));
+        assert!(words(&b).skip(10).all(|w| w == EMPTY_RECORD_WORD));
     }
 
     #[test]

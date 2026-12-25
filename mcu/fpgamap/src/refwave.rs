@@ -8,8 +8,8 @@ pub const LANE0: usize = 3;
 
 /// Upload slot `slot` (0..3) and show it: ref_show with the slot's bit cleared (the layer never shows a half-written
 /// slot), the 300 words to lane 3 + slot (`spans::push_lanes`; `words` are record words, `port_word` converts each to
-/// the layer's signed span word; missing ones EMPTY_WORD, which never shows: a wave narrower than the plot has empty
-/// words left and right of it), ref_show with the bit set. `shown` = the mask before; returns the new mask. A pending span swap does not matter here: it concerns the live lanes only.
+/// the layer's signed span word; missing ones EMPTY_RECORD_WORD, which never shows: a wave narrower
+/// than the plot has empty words left and right of it), ref_show with the bit set. `shown` = the mask before; returns the new mask. A pending span swap does not matter here: it concerns the live lanes only.
 /// The layer has no slot from SLOTS on: nothing is written, `shown` stays.
 pub fn upload<B: Bus>(
     bus: &mut B,
@@ -25,7 +25,7 @@ pub fn upload<B: Bus>(
     push_lanes(
         bus,
         LANE0 + slot,
-        words.into_iter().chain(core::iter::repeat(EMPTY_WORD)).take(COLS).map(port_word),
+        words.into_iter().chain(core::iter::repeat(EMPTY_RECORD_WORD)).take(COLS).map(port_word),
     );
     let mask = shown | bit;
     bus.set(regs::REF_SHOW, u16::from(mask));
@@ -146,13 +146,14 @@ mod tests {
                 &mut p,
                 0,
                 2,
-                (0..COLS).map(|c| if (first..=last).contains(&c) { 0x9088 } else { EMPTY_WORD }),
+                (0..COLS)
+                    .map(|c| if (first..=last).contains(&c) { 0x9088 } else { EMPTY_RECORD_WORD }),
             );
             for (c, &w) in p.reference(2).iter().enumerate() {
                 let inside = first <= c && c <= last;
                 assert_eq!(
                     w,
-                    port_word(if inside { 0x9088 } else { EMPTY_WORD }),
+                    port_word(if inside { 0x9088 } else { EMPTY_RECORD_WORD }),
                     "{first}..{last} column {c}"
                 );
                 assert_eq!((-100..=99).any(|y| span_hit(w, y)), inside);
