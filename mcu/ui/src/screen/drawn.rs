@@ -87,15 +87,17 @@ fn key_mix(h: u64, x: u64) -> u64 {
     (h ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)
 }
 
-/// The DMM statistics as shown (on / off and the three values).
+/// The DMM statistics as shown (on / off and the three values, each with its own unit and decimals:
+/// a change of the unit alone redraws).
 fn dmm_stats_key(s: &dmm::Stats) -> u64 {
     let h = key_mix(0, u64::from(s.on));
-    match s.values() {
+    match s.shown() {
         None => h,
-        Some((min, max, avg)) => key_mix(
-            key_mix(key_mix(key_mix(h, 1), u64::from(min as u32)), u64::from(max as u32)),
-            u64::from(avg as u32),
-        ),
+        Some(v) => v.iter().fold(key_mix(h, 1), |h, v| {
+            let shape =
+                u64::from(v.unit as u8) << 16 | u64::from(v.exp) << 8 | u64::from(v.negative);
+            key_mix(key_mix(h, u64::from(v.count)), shape)
+        }),
     }
 }
 

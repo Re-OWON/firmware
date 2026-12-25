@@ -1,7 +1,8 @@
 //! Host tests of the DMM session (dmm session.rs: enter / leave / start_timeout / frame / goal_step / hold / plan slot).
 extern crate std;
 use crate::session::*;
-use crate::{Func, Reading};
+use crate::stats::StatValue;
+use crate::{Func, Reading, Unit};
 
 /// Payload b1..b7 (tests' layout): code/range nibbles, count big endian, b4..b7.
 fn pl(code: u8, range: u8, count: u16, b4: u8, b5: u8, b6: u8, b7: u8) -> [u8; 7] {
@@ -322,15 +323,16 @@ fn dcv(count: u16, neg: bool) -> [u8; 7] {
 fn stats_off_collects_nothing_and_on_tracks_min_max_avg() {
     let mut d = running();
     d.frame(&dcv(1000, false));
-    assert_eq!(d.stats.values(), None);
+    assert_eq!(d.stats.shown(), None);
     d.stats.toggle();
     for c in [1000, 3000, 2000] {
         d.frame(&dcv(c, false));
     }
-    // keys at 4 decimals: 1.000 V = 10000
-    assert_eq!(d.stats.values(), Some((10000, 30000, 20000)));
+    assert_eq!(
+        d.stats.shown(),
+        Some([sv(1000, 3, Unit::V), sv(3000, 3, Unit::V), sv(2000, 3, Unit::V)])
+    );
     assert_eq!(d.stats.n, 3);
-    assert_eq!(crate::stats::at_exp(20000, 3), (false, 2000));
 }
 
 /// APP-181: a frame while the link is Off (no entry, or left) changes nothing and queues no press.
@@ -350,9 +352,9 @@ fn stats_reset_key_and_quantity_change_restart() {
     d.frame(&dcv(3000, false));
     d.stats.reset();
     assert!(d.stats.on);
-    assert_eq!(d.stats.values(), None);
+    assert_eq!(d.stats.shown(), None);
     d.frame(&dcv(500, false));
-    assert_eq!(d.stats.values(), Some((5000, 5000, 5000)));
+    assert_eq!(d.stats.shown(), Some([sv(500, 3, Unit::V); 3]));
     // another input (mV, frame code 1, AC: b5 bit 1) restarts the statistics
     d.frame(&pl(1, 2, 700, 0x10, 0x02, 0x20, 0));
     assert_eq!(d.stats.n, 1);
@@ -369,7 +371,7 @@ fn stats_restart_on_a_function_change_at_the_same_input() {
     d.frame(&dcv(1000, false));
     d.frame(&dcv(3000, false));
     d.frame(&pl(3, 2, 500, 0x10, 0x02, 0x20, 0));
-    assert_eq!((d.stats.n, d.stats.values()), (1, Some((5000, 5000, 5000))));
+    assert_eq!((d.stats.n, d.stats.shown()), (1, Some([sv(500, 3, Unit::V); 3])));
 }
 
 #[test]
@@ -380,13 +382,11 @@ fn stats_skip_overload_and_nonmeasuring_and_scale_exp() {
     d.frame(&dcv(0xFFFF, false)); // OL
     d.frame(&pl(3, 2, 9876, 0x00, 0x01, 0x20, 0)); // exp 1: 987.6 V -> key 9876000, same quantity
     assert_eq!(d.stats.n, 2);
-    let (min, max, _) = d.stats.values().unwrap();
-    assert_eq!((min, max), (12340, 9876000));
-    // shown at the latest exp (1 decimal), rounded half away from zero
-    assert_eq!(crate::stats::at_exp(12340, 1), (false, 12));
-    assert_eq!(crate::stats::at_exp(-15000, 3), (true, 1500));
+    // shown at the latest exp (1 decimal), rounded half away from zero: 1.234 V = 1.2 V
+    let [min, max, _] = d.stats.shown().unwrap();
+    assert_eq!((min, max), (sv(12, 1, Unit::V), sv(9876, 1, Unit::V)));
     d.frame(&dcv(1234, true));
-    assert_eq!(d.stats.values().unwrap().0, -12340);
+    assert_eq!(d.stats.shown().unwrap()[0], sv(-1234, 3, Unit::V));
     d.stats.toggle();
     assert!(!d.stats.on);
     assert_eq!(d.stats.n, 0);
@@ -452,13 +452,13 @@ fn stats_keep_extremes_across_unit_scale_of_one_quantity() {
     d.frame(&pl(0xB, 0, 1500, 0x00, 0x01, 0x20, 0)); // 150.0 Ohm (range 0 = Ohm), exp 1
     d.frame(&pl(0xB, 1, 1000, 0x10, 0x01, 0x20, 0)); // 1.000 kOhm (range 1 = kOhm)
     assert_eq!(d.stats.n, 2, "no restart at the unit step");
-    // keys at the live unit (kOhm) and 4 decimals: min 150 Ohm = 0.1500 kOhm, max 1.0000 kOhm
-    let (min, max, _) = d.stats.values().unwrap();
-    assert_eq!((min, max), (1500, 10000));
+    // in the live unit (kOhm) and its 3 decimals: min 150 Ohm = 0.150 kOhm, max 1.000 kOhm
+    let [min, max, _] = d.stats.shown().unwrap();
+    assert_eq!((min, max), (sv(150, 3, Unit::KOhm), sv(1000, 3, Unit::KOhm)));
     // and back down: the values follow the new live unit (Ohm): 1000.0 Ohm and 120.0 Ohm
     d.frame(&pl(0xB, 0, 1200, 0x00, 0x01, 0x20, 0));
-    let (min, max, _) = d.stats.values().unwrap();
-    assert_eq!((min, max), (1_200_000, 10_000_000));
+    let [min, max, _] = d.stats.shown().unwrap();
+    assert_eq!((min, max), (sv(1200, 1, Unit::Ohm), sv(10000, 1, Unit::Ohm)));
 }
 
 /// APP-177: a reload keeps the Hold and the Min / Max / Average, and a second reload before the
@@ -510,4 +510,165 @@ fn range_kick_is_not_repeated_while_the_press_settles() {
         Some(crate::kick_plan()),
         "range left and entered again: new press at once"
     );
+}
+
+/// Case B: another function whose first frame is an overload restarts the statistics
+/// (no old 5.000 V value is left to be shown with an Ohm unit); also Continuity and Diode.
+#[test]
+fn stats_restart_when_the_first_frame_of_another_function_is_ol() {
+    let ohm_ol = pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0);
+    let cont_ol = pl(0xB, 0, 0xFFFF, 0x20, 0, 0x20, 0x08);
+    let diode_ol = pl(0xB, 0, 0xFFFF, 0x08, 0, 0x20, 0x02);
+    for ol in [ohm_ol, cont_ol, diode_ol] {
+        let mut d = running();
+        d.stats.toggle();
+        d.frame(&dcv(5000, false));
+        assert_eq!(d.stats.shown(), Some([sv(5000, 3, Unit::V); 3]));
+        d.frame(&ol);
+        assert_eq!((d.stats.n, d.stats.shown()), (0, None), "{ol:02x?}");
+        // the same overload again joins nothing; a reading of that function starts the values
+        d.frame(&ol);
+        assert_eq!(d.stats.shown(), None);
+        d.frame(&pl(0xB, 2, 4700, 0x10, 0x01, 0x20, 0));
+        assert_eq!(d.stats.n, 1, "{ol:02x?}");
+    }
+}
+
+/// Case A: an overload frame of the same quantity (the chip ranged up) joins
+/// nothing, restarts nothing and leaves the unit and the decimals of the values alone.
+#[test]
+fn stats_keep_values_unit_and_decimals_over_an_ol_range_up() {
+    let mut d = running();
+    d.stats.toggle();
+    d.frame(&pl(0xB, 2, 4700, 0x10, 0x01, 0x20, 0)); // 4.700 kOhm (range 2 = 20 kOhm)
+    d.frame(&pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0)); // OL on the 20 MOhm range
+    assert_eq!((d.stats.n, d.stats.shown()), (1, Some([sv(4700, 3, Unit::KOhm); 3])));
+}
+
+/// An overload frame of a capacitance run (the chip sets no unit bit there) restarts nothing and
+/// joins nothing.
+#[test]
+fn stats_ol_frame_without_a_unit_keeps_the_family() {
+    let mut d = running();
+    d.stats.toggle();
+    d.frame(&pl(0xE, 2, 1000, 0x10, 0x01, 0xA0, 0)); // 1.000 nF (b6 bit 7)
+    let before = d.stats;
+    d.frame(&pl(0xE, 7, 0xFFFF, 0x00, 0x01, 0x20, 0)); // OL, no unit bit
+    assert_eq!((d.stats.n, d.stats.shown()), (1, before.shown()));
+    assert_eq!((d.stats.unit(), d.stats.exp()), (before.unit(), before.exp()));
+}
+
+/// `Session` is Copy and the SCPI message copies it: the unit and the decimals of the values
+/// fit the padding of `Stats` (35 of 40 bytes): no RAM added.
+#[test]
+fn stats_keep_their_size() {
+    assert_eq!(size_of::<Stats>(), 40);
+}
+
+/// -1.2345 A, then 1.000 uA of the same function and input (the unit of the reading is set by
+/// hand: the chip's input fixes it, so the frames alone never mix them): the minimum is not cut.
+#[test]
+fn stats_negative_a_against_ua_is_not_cut() {
+    let mut d = running();
+    d.stats.toggle();
+    let mut big = crate::decode(&pl(9, 2, 12345, 0x09, 0x01, 0x20, 0)).unwrap();
+    big.unit = Unit::A;
+    d.stats.add(&big);
+    d.stats.add(&crate::decode(&pl(9, 2, 1000, 0x10, 0x01, 0x20, 0)).unwrap());
+    assert_eq!(d.stats.unit(), Unit::MicroA);
+    // 3 decimals in the larger unit: -1.2345 A -> -1.235 A (half away from zero)
+    let [min, max, avg] = d.stats.shown().unwrap();
+    assert_eq!((min, max), (sv(-1235, 3, Unit::A), sv(1000, 3, Unit::MicroA)));
+    assert_eq!(avg, sv(-61725, 2, Unit::MilliA)); // -617.25 mA: under 1000 mA, 2 decimals
+}
+
+/// The shown value of a signed `count` with `exp` decimals in `unit`.
+fn sv(count: i32, exp: u8, unit: Unit) -> StatValue {
+    StatValue { count: count.unsigned_abs(), negative: count < 0, exp, unit }
+}
+
+/// Every pairing of a latest unit and an earlier value of its family: the shown count never exceeds
+/// `MAX_COUNT` and keeps its value to the shown decimals; the text is short for the buffer and
+/// for the screen column (see ui `stats_texts_fit_their_column`).
+#[test]
+fn stats_shown_count_fits_and_keeps_the_value() {
+    for latest in ALL_UNITS {
+        for earlier in ALL_UNITS {
+            let fam = |u| crate::stats::key_of(&sv(1, 4, u)).0;
+            if fam(latest) != fam(earlier) {
+                continue;
+            }
+            for exp in 1..=4u8 {
+                for exp_e in 1..=4u8 {
+                    let mut st = Stats::new();
+                    st.toggle();
+                    let mut keys = [0i64; 2];
+                    for (i, (unit, e, neg)) in
+                        [(earlier, exp_e, true), (latest, exp, false)].into_iter().enumerate()
+                    {
+                        let mut r = crate::decode(&pl(9, 2, 65000, 0x00, 0x01, 0x20, 0)).unwrap();
+                        (r.unit, r.exp, r.negative) = (unit, e, neg);
+                        if r.overload() {
+                            r.count = 11; // A: the full scale is 10 A
+                        }
+                        st.add(&r);
+                        keys[i] = crate::stats::key_of(&sv(
+                            i32::from(r.count) * if neg { -1 } else { 1 },
+                            e,
+                            unit,
+                        ))
+                        .1;
+                    }
+                    let [min, max, _] = st.shown().unwrap();
+                    // the shown value is the stored one to the half of its last decimal
+                    for (v, k) in [(min, keys[0]), (max, keys[1])] {
+                        let step = 10i64.pow(u32::from(4 - v.exp))
+                            * crate::stats::key_of(&sv(1, 4, v.unit)).1;
+                        assert!((crate::stats::key_of(&v).1 - k).abs() * 2 <= step, "{v:?} {k}");
+                    }
+                    for v in st.shown().unwrap() {
+                        assert!(v.count <= crate::stats::MAX_COUNT, "{latest:?} {earlier:?} {v:?}");
+                        let t = crate::text::stat_text("Min ", Some(&v));
+                        assert!(t.as_str().len() <= 4 + 1 + 6 + 1 + 3, "{}", t.as_str());
+                    }
+                }
+            }
+        }
+    }
+}
+
+const ALL_UNITS: [Unit; 13] = [
+    Unit::Ohm,
+    Unit::KOhm,
+    Unit::MOhm,
+    Unit::MicroA,
+    Unit::MilliA,
+    Unit::A,
+    Unit::PicoF,
+    Unit::NanoF,
+    Unit::MicroF,
+    Unit::MilliF,
+    Unit::MicroV,
+    Unit::MilliV,
+    Unit::V,
+];
+
+/// A reload between a `:DMM` function + range set and the first frame of the new function: the
+/// resume asks for the new function with the new range index, not for the old one with it.
+#[test]
+fn restart_after_reload_resumes_the_function_a_set_asked_for() {
+    use crate::{Input, State};
+    let ohm = State { func: Func::Ohm, input: Input::Res };
+    let mut d = running();
+    d.frame(&dcv(1234, false));
+    assert!(d.queue_set(crate::mode_plan(), Some(ohm)));
+    d.set_range_goal(Some(RangeGoal { index: 3, presses: 2, wait: 0 }));
+    let _ = d.restart_after_reload().unwrap();
+    let want = Resume { target: Target { func: Func::Ohm, low: false }, range: Some(3) };
+    assert_eq!(d.resume, Some(want));
+    // no set: the function and the manual range of the last measuring frame, as before
+    let mut d = running();
+    d.frame(&pl(3, 2, 1234, 0x10, 0x01, 0, 0));
+    let _ = d.restart_after_reload().unwrap();
+    assert_eq!(d.resume.map(|r| (r.target.func, r.range)), Some((Func::Dcv, Some(2))));
 }

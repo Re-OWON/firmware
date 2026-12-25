@@ -327,9 +327,13 @@ impl Session {
             return None;
         }
         let range = self.range_goal.map(|g| g.index);
+        // the function a `:DMM` set asked for (with its range goal) is the one to come back to
+        let asked = self.asked.and_then(|a| a.state);
         let resume = self.last_measuring.and_then(|r| {
-            let s = r.state()?;
-            let range = range.or_else(|| (!r.auto).then(|| r.range_index()));
+            let s = asked.or_else(|| r.state())?;
+            let moved = r.state() != Some(s);
+            // the manual range of the old function says nothing about the asked one
+            let range = range.or_else(|| (!r.auto && !moved).then(|| r.range_index()));
             Some(Resume { target: Target { func: s.func, low: s.input.is_low() }, range })
         });
         // what the user set on this side stays (`enter` less): the hold with its reading, the

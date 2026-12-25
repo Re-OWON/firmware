@@ -407,3 +407,134 @@ fn dmm_file_note_reads_as_the_scope_note() {
     // the results without a longer text keep their word
     assert_eq!(note_text(Some(dmm::Note::File(FileResult::NoDrive))), "No drive");
 }
+
+/// The texts a view of `d` gives, as one string.
+fn stats_line(d: &Session) -> std::string::String {
+    let t = stats_texts(&view(d)).unwrap();
+    t.each_ref().map(|t| t.as_str()).join(" | ")
+}
+
+/// Case A: 4.700 kOhm measured, the leads lifted, the chip ranges up and sends OL on
+/// a MOhm range: the values stay 4.700 kOhm (not 4.700 MOhm).
+#[test]
+fn stats_keep_their_unit_when_an_ol_frame_ranges_up() {
+    let kohm = pl(0xB, 2, 4700, 0x10, 0x01, 0x20, 0);
+    let unit = unit_text(&dmm::decode(&kohm).unwrap());
+    let mut d = running();
+    let _ = d.frame(&kohm);
+    let _ = key(&mut d, Key::Return);
+    let _ = d.frame(&kohm);
+    let _ = d.frame(&pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0));
+    let u = unit.as_str();
+    let want = std::format!("Min 4.700 {u} | Max 4.700 {u} | Avg 4.700 {u}");
+    assert_eq!(stats_line(&d), want);
+}
+
+/// Case B: statistics on in DC V (5.000 V), the function changes to Ohm / Continuity /
+/// Diode with open leads (every frame OL): the statistics restart, "Min ----", no 5.000 MOhm.
+#[test]
+fn stats_restart_when_the_new_function_only_sends_ol() {
+    for ol in [
+        pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0),
+        pl(0xB, 0, 0xFFFF, 0x20, 0, 0x20, 0x08),
+        pl(0xB, 0, 0xFFFF, 0x08, 0, 0x20, 0x02),
+    ] {
+        let mut d = running();
+        let _ = d.frame(&DCV);
+        let _ = key(&mut d, Key::Return);
+        let _ = d.frame(&DCV);
+        let _ = d.frame(&ol);
+        assert_eq!(stats_line(&d), "Min ---- | Max ---- | Avg ----", "{ol:02x?}");
+    }
+}
+
+/// Case C: a frame that measures nothing on another input (no function named): the
+/// old values stay with the unit and the decimals they were measured in, never a bare number.
+#[test]
+fn stats_keep_their_unit_while_no_function_is_named() {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    let _ = key(&mut d, Key::Return);
+    let _ = d.frame(&pl(3, 2, 5000, 0x10, 0x01, 0x20, 0));
+    let _ = d.frame(&[0xC0, 0, 0, 0, 0, 0x20, 0]); // code C: no function, no input
+    assert!(d.last_function().is_none());
+    assert_eq!(stats_line(&d), "Min 5.000 V | Max 5.000 V | Avg 5.000 V");
+}
+
+/// The statistics texts of a session after `frames`, statistics switched on first (Return).
+fn stats_lines(frames: &[[u8; 7]]) -> [std::string::String; 3] {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    let _ = key(&mut d, Key::Return);
+    for f in frames {
+        let _ = d.frame(f);
+    }
+    stats_texts(&view(&d)).unwrap().each_ref().map(|t| t.as_str().into())
+}
+
+/// 1.000 MOhm, then 100.0 Ohm (same function, input and family: no restart). The maximum
+/// is 1 MOhm, never the cut `214748.4`; the unit of the latest reading holds where the value fits.
+#[test]
+fn stats_ohm_range_4_then_range_0_shows_the_maximum_in_the_larger_unit() {
+    let lines = stats_lines(&[
+        pl(0xB, 4, 1000, 0x10, 0x01, 0x20, 0), // 1.000 MOhm
+        pl(0xB, 0, 1000, 0x00, 0x01, 0x20, 0), // 100.0 Ohm
+    ]);
+    assert_eq!(lines, ["Min 100.0 Ω", "Max 1.000 MΩ", "Avg 500.05 kΩ"]);
+}
+
+/// The average alone cut: three readings of 1 MOhm and one of 100 Ohm average to 750.025 kOhm.
+#[test]
+fn stats_average_above_the_i32_range_of_the_latest_unit_is_not_cut() {
+    let m = pl(0xB, 4, 1000, 0x10, 0x01, 0x20, 0);
+    let lines = stats_lines(&[m, m, m, pl(0xB, 0, 1000, 0x00, 0x01, 0x20, 0)]);
+    assert_eq!(lines[2], "Avg 750.03 kΩ");
+}
+
+/// A capacitance pair: 500.0 uF, then 1.000 nF (the chip ranges down in capacitance too).
+#[test]
+fn stats_capacitance_uf_against_nf_is_not_cut() {
+    let lines = stats_lines(&[
+        pl(0xE, 5, 5000, 0x00, 0x01, 0x60, 0), // 500.0 uF
+        pl(0xE, 2, 1000, 0x10, 0x01, 0xA0, 0), // 1.000 nF
+    ]);
+    assert_eq!(lines, ["Min 1.000 nF", "Max 500.00 uF", "Avg 250.00 uF"]);
+}
+
+/// A negative extreme: -1000.0 V, then 10.0 mV on the same DC V input.
+#[test]
+fn stats_negative_extreme_is_not_cut() {
+    let lines = stats_lines(&[
+        pl(3, 4, 10000, 0x01, 0x01, 0x20, 0), // -1000.0 V
+        pl(3, 1, 100, 0x02, 0x01, 0x20, 0),   // 10.0 mV
+    ]);
+    assert_eq!(lines, ["Min -1000.0 V", "Max 10.0 mV", "Avg -500.00 V"]);
+}
+
+/// the widest statistics text (label, sign, 5 digits of one kind, decimals, widest unit)
+/// fits the buffer and its column on the screen, every unit and every decimal count.
+#[test]
+fn stats_texts_fit_their_column() {
+    use dmm::Unit::*;
+    use dmm::stats::{MAX_COUNT, StatValue};
+    let [x0, x1, x2] = page::STATS_AT.0;
+    let room = [x1 - x0, x2 - x1, 320 - x2];
+    let units =
+        [Ohm, KOhm, MOhm, MicroA, MilliA, A, PicoF, NanoF, MicroF, MilliF, MicroV, MilliV, V];
+    let mut widest = 0;
+    for unit in units {
+        for exp in 1..=4 {
+            for digit in 0..=9u32 {
+                let count = (digit * 11111).min(MAX_COUNT);
+                let v = StatValue { count, negative: true, exp, unit };
+                for (label, room) in ["Min ", "Max ", "Avg "].into_iter().zip(room) {
+                    let t = dmm::text::stat_text(label, Some(&v));
+                    let w = crate::face::FACE_S.width(t.as_str());
+                    assert!(w <= room, "{:?} is {w} px in {room}", t.as_str());
+                    widest = widest.max(w);
+                }
+            }
+        }
+    }
+    assert!(widest > 60, "the measure works: {widest}");
+}
