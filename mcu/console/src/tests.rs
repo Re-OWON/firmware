@@ -695,12 +695,10 @@ fn every_command_maps_to_its_action() {
             line(&mut c, b"PHASE LOG? 3", end),
             Action::Selfcal(SelfcalCmd::PhaseLog(3))
         ));
-        // the log has PHASE_LOG_PAGES pages (42 records, 12 per page): the next page is an error, named by its limit
         assert!(!matches!(
             line(&mut c, b"PHASE LOG? 4", end),
             Action::Selfcal(SelfcalCmd::PhaseLog(_))
         ));
-        assert_eq!(PHASE_LOG_PAGES, 4);
         // PHASE DEFER is gone (an error reply now)
         assert!(matches!(line(&mut c, b"PHASE DEFER 8000", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"PHASE 0", end), Action::Selfcal(SelfcalCmd::PhaseSet(0))));
@@ -1369,8 +1367,8 @@ fn screenshot_flash_refused_request_replies_the_gate_busy_line() {
     assert_eq!(flash.admit(&matching_image(), &ro).err(), Some(Refusal::Busy(flash)));
 }
 
-/// A screenshot of a glass a failed band push left half new and half old is refused with a line that says so
-/// (the sweep's `SweepEnd::Cut`), not the busy line: nothing is busy.
+/// A screenshot of a glass that a failed band push left part old (`SweepEnd::Cut`) is refused with
+/// a line that says so, not the busy line: nothing is busy.
 #[test]
 fn screenshot_of_a_cut_glass_replies_that_the_screen_is_not_complete() {
     for target in [ShotTarget::Usb, ShotTarget::Flash] {

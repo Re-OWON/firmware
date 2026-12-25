@@ -467,7 +467,8 @@ fn every_grammar_row_is_in_the_readme_table() {
     for r in ROWS {
         let key = core::str::from_utf8(r.key).expect("a key is ASCII").trim_end();
         // an exact row is a whole form of the table, a row with arguments the start of one
-        let listed = |c: &str| if r.kind == Kind::Exact { c == key } else { c.starts_with(key) };
+        let exact = r.kind == Kind::Exact;
+        let listed = |c: &str| if exact { c == key } else { c.starts_with(key) };
         assert!(readme_commands().any(listed), "{key} is not in the table");
     }
 }
@@ -480,7 +481,8 @@ mod tests {
         for c in readme_commands() {
             let takes = |r: &&Row| match r.kind {
                 Kind::Exact => c.as_bytes() == r.key,
-                // an argument row does not take a word of its own that has an exact row (`GEN TRIG`)
+                // an argument row does not take a word that has an exact row of its own
+                // (`GEN TRIG`)
                 _ => c
                     .as_bytes()
                     .strip_prefix(r.key)

@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(underrun_by_shown(&c)[Holder::Shot as usize], BY_SHOWN_MAX);
     }
 
-    /// A status with a different value in every field, so that two fields swapped in the record show.
+    /// A status with a different value in every field, so that two swapped fields show.
     fn distinct_status<'a>(passes: &'a LoopStat, events: &'a EventCounts) -> LoopStatus<'a> {
         LoopStatus {
             passes,
@@ -279,7 +279,8 @@ mod tests {
         let v = distinct_status(&open, &counts);
         assert_eq!(
             text(loop_status(&v)),
-            "%LOOP bus 0 30 0 31 32 33 fe00 ff00 41 42 43 44 45 46 47 48 49 4a 4b 2e 3 5 0 0 0 0 0 0 0 0 0\r\n"
+            "%LOOP bus 0 30 0 31 32 33 fe00 ff00 41 42 43 44 45 46 47 48 49 4a 4b 2e 3 5 \
+             0 0 0 0 0 0 0 0 0\r\n"
         );
         let mut held = counts;
         held.underrun_by[2] = 2;
@@ -291,9 +292,11 @@ mod tests {
         let v = distinct_status(&bounded, &held);
         assert_eq!(
             text(loop_status(&v)),
-            "%LOOP bus 1 30 186a0 31 32 33 fe00 ff00 41 42 43 44 45 46 47 48 49 4a 4b 2e 3 5 0 0 2 0 0 4 0 0 1\r\n"
+            "%LOOP bus 1 30 186a0 31 32 33 fe00 ff00 41 42 43 44 45 46 47 48 49 4a 4b 2e 3 5 \
+             0 0 2 0 0 4 0 0 1\r\n"
         );
-        // every field at its widest (a word is widest at 0x8000_0000: "-80000000") fits LINE_CAP (the `ev` tail is not cut)
+        // every field at its widest (0x8000_0000 = "-80000000") fits LINE_CAP: the `ev` tail is
+        // not cut
         text(loop_status(&status(0x8000_0000, &passes(0x8000_0000, BINS - 2))));
     }
 

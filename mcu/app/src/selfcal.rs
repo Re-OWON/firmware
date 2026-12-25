@@ -362,8 +362,8 @@ impl App {
         false
     }
 
-    /// `selfcal_begin` with the end note of a start that did not happen: no master record = `NoCalibration` (a retry cannot
-    /// help), else the first step did not start = `NoAcquisition`.
+    /// `selfcal_begin` with the end note of a start that did not happen: no master record =
+    /// `NoCalibration` (a retry cannot help), else the first step did not start = `NoAcquisition`.
     pub fn selfcal_start<P: Ports>(&mut self, ports: &mut P, ms: u32) -> Result<(), SelfCalNote> {
         if self.selfcal_begin(ports, ms) {
             Ok(())

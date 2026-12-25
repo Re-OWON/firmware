@@ -422,29 +422,33 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             draw_menu(frame, v);
         }
     }
-    // The running Self-cal's panel (any key cancels) above the menu on every live page: a run
-    // started on the DMM or GEN page goes on (loophold.rs), and the next key cancels it
-    if !v.page.is_test_screen() && menu.selfcal_running() {
-        menu::selfcal_panel(frame);
-    }
-    // About / the image-mismatch panel over every live page: the next key closes it on every page (key_route)
     if !v.page.is_test_screen() {
-        match v.overlay {
-            Overlay::About(a) => about::draw(frame, &a),
-            Overlay::Image(n) => fpga_image::draw(frame, &n),
-            Overlay::None => {}
-        }
+        draw_panels(frame, v);
     }
     // the note line last, in every mode (it covers the trigger-time marker while shown)
     v.note.draw(frame);
 }
 
-/// The frequency counter is on (menu Counter item: 0 = Off, 1 = On).
+/// The panels above the menu on every live page; the next key ends each of them on every page
+/// (key_route).
+fn draw_panels(frame: &mut Frame, v: &Screen<'_>) {
+    // a Self-cal run started on the DMM or GEN page goes on (loophold.rs)
+    if v.menu.selfcal_running() {
+        menu::selfcal_panel(frame);
+    }
+    match v.overlay {
+        Overlay::About(a) => about::draw(frame, &a),
+        Overlay::Image(n) => fpga_image::draw(frame, &n),
+        Overlay::None => {}
+    }
+}
+
 /// The measure Trend's labels are drawn: Trend is on and the Bode plot does not own the lane.
 pub(crate) fn trend_labels_shown(user: &menu::UserSettings, bode_plot: bool) -> bool {
     user.trend() && !bode_plot
 }
 
+/// The frequency counter is on (menu Counter item: 0 = Off, 1 = On).
 pub(crate) fn counter_on(user: &menu::UserSettings) -> bool {
     user.get(menu::Setting::Counter) == 1
 }

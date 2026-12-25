@@ -547,8 +547,8 @@ fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
     );
 }
 
-/// The running Self-cal's panel ("any key cancels", menu.rs `selfcal_panel`) stands on every live page
-/// (a run started on the DMM or GEN page goes on: loophold.rs), is drawn over the menu, not on a
+/// The running Self-cal's panel ("any key cancels", menu.rs `selfcal_panel`) stands on every live
+/// page (a run started on the DMM or GEN page goes on: loophold.rs), is drawn over the menu, not on a
 /// `SCREEN n` test screen, and its start and its end mark every band.
 #[test]
 fn selfcal_run_panel_stands_on_every_live_page() {

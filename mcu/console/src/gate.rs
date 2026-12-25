@@ -23,8 +23,8 @@ pub enum ReadBack {
 pub enum Refusal {
     /// A holder of the read-out refuses it: `ERR <command> busy`.
     Busy(ReadBack),
-    /// A band push failed while the screen was drawn for the read-back, so the glass is part new, part old:
-    /// `ERR <command> screen not complete, retry`.
+    /// A band push failed while the screen was drawn for the read-back, so the glass is part new,
+    /// part old: `ERR <command> screen not complete, retry`.
     GlassCut(ReadBack),
     /// The FPGA image is not this app's; `read` = its id and map_rev: `ERR <command> needs the fpga image ..`.
     WrongImage { command: ReadBack, read: fpgamap::image::ImageId },
