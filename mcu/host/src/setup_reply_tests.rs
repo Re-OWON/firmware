@@ -68,7 +68,7 @@ fn setup3_detail(u: Ui3) {
     assert_eq!(u.about, Some(about));
     let i = u.image.unwrap();
     assert_eq!((i.missing, i.ready, i.id, i.map_rev), (false, 0x51, 0x55, 3));
-    assert_eq!((i.expect, i.kind), ((0x1235, 6), Some(4)));
+    assert_eq!((i.expect, i.kind), (fpgamap::image::ImageId { id: 0x1235, map_rev: 6 }, Some(4)));
     assert_eq!(u.note, Some((true, "Saved \"x\"".into())));
     assert_eq!(u.armed, Some(2));
     assert_eq!(u.item_note, Some((ui::menu::Act::from_code(11).unwrap(), "Run\\ning".into())));

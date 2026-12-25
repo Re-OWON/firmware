@@ -16,7 +16,7 @@
 use crate::SECTOR;
 use fat::{Cursor, Disk, Entry, Sector, Volume};
 use fpgamap::image::{
-    BLOCK, EXPECTED, HEADER_BYTES, PAGE, SLOT_A_END, SLOT_B, header_erased, is_own_image,
+    BLOCK, EXPECTED, HEADER_BYTES, ImageId, PAGE, SLOT_A_END, SLOT_B, header_erased, is_own_image,
 };
 use scope_core::crc::crc32;
 use settings::update_file::Header;
@@ -90,7 +90,7 @@ pub(crate) fn update<D: Disk>(
     flash: &mut impl ConfigFlash,
 ) -> Update {
     let Some(fpga) = header.fpga else { return Update::Equal };
-    if (fpga.image_id, fpga.map_rev) != EXPECTED {
+    if (ImageId { id: fpga.image_id, map_rev: fpga.map_rev }) != EXPECTED {
         return Update::WrongImage;
     }
     if fpga.len <= PAGE || fpga.len > SLOT_A_END || header.file_len() != entry.size {

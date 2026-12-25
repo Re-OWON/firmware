@@ -8,6 +8,7 @@ use crate::draw::{Area, hline, rect, text, vline};
 use crate::text::{Text24, Text32};
 use crate::{Code, Frame, carbon};
 use core::fmt::Write as _;
+use fpgamap::image::ImageId;
 
 /// What the panel shows (fw: fpgamap::image::Loaded of the last image load + image::EXPECTED).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +22,7 @@ pub struct ImageNote {
     /// 0x04 map_rev read (0 on a foreign image id, fpgamap::image::Loaded::read).
     pub map_rev: u16,
     /// The (id, map_rev) this app was built for.
-    pub expect: (u16, u16),
+    pub expect: ImageId,
     /// 0x05 image_kind read (fpgamap::image::Loaded::kind); None = not read (a foreign id or map_rev, or no image).
     pub kind: Option<u16>,
 }
@@ -48,10 +49,12 @@ pub fn lines(n: &ImageNote) -> [Text32; 4] {
         write!(out[1], "Read  {:04X} {}", n.id, rev_text(n.map_rev).as_str())
     };
     // The id and the map revision are the expected ones: the kind is what is wrong, so the line shows it.
-    if let Some(kind) = n.kind.filter(|_| !n.missing && (n.id, n.map_rev) == n.expect) {
+    if let Some(kind) =
+        n.kind.filter(|_| !n.missing && ImageId { id: n.id, map_rev: n.map_rev } == n.expect)
+    {
         let _ = write!(out[1], " kind {kind:04X}");
     }
-    let _ = write!(out[2], "Needs {:04X} {}", n.expect.0, rev_text(n.expect.1).as_str());
+    let _ = write!(out[2], "Needs {:04X} {}", n.expect.id, rev_text(n.expect.map_rev).as_str());
     let _ = out[3].write_str("Scope off, console on");
     out
 }
@@ -88,7 +91,7 @@ mod tests {
         ready: 1,
         id: 0x5307,
         map_rev: 0,
-        expect: (0x53C4, 0x0200),
+        expect: ImageId { id: 0x53C4, map_rev: 0x0200 },
         kind: None,
     };
 
@@ -124,7 +127,12 @@ mod tests {
         );
         assert_eq!(shown(&ImageNote { kind: Some(0), ..kind })[1], "Read  53C4 2.0 kind 0000");
         // a minor revision of two digits keeps the kind on the line (UIB-58: 24 bytes cut it off)
-        let wide = ImageNote { id: 0x53C4, map_rev: 0x0A10, expect: (0x53C4, 0x0A10), ..kind };
+        let wide = ImageNote {
+            id: 0x53C4,
+            map_rev: 0x0A10,
+            expect: ImageId { id: 0x53C4, map_rev: 0x0A10 },
+            ..kind
+        };
         assert_eq!(shown(&wide)[1], "Read  53C4 10.16 kind 0004");
         // another id or revision: the kind (when read) is not shown
         assert_eq!(shown(&ImageNote { map_rev: 0x0003, ..kind })[1], "Read  53C4 0.3");
@@ -137,7 +145,8 @@ mod tests {
     )]
     fn panel_stays_inside_its_area_and_the_text_fits() {
         let kind = ImageNote { id: 0x53C4, map_rev: 0x0200, kind: Some(0xFFFF), ..MISMATCH };
-        let wide = ImageNote { map_rev: 0xFFFF, expect: (0x53C4, 0xFFFF), ..kind };
+        let wide =
+            ImageNote { map_rev: 0xFFFF, expect: ImageId { id: 0x53C4, map_rev: 0xFFFF }, ..kind };
         for n in [
             MISMATCH,
             kind,
@@ -147,7 +156,7 @@ mod tests {
                 ready: 0xFFFF,
                 id: 0xFFFF,
                 map_rev: 0xFFFF,
-                expect: (0xFFFF, 0xFFFF),
+                expect: ImageId { id: 0xFFFF, map_rev: 0xFFFF },
                 kind: None,
             },
         ] {

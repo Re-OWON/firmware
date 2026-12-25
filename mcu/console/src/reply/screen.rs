@@ -153,16 +153,21 @@ pub struct ImageLoaded<'a> {
     pub id: u16,
     pub map_rev: u16,
     pub build: Option<u16>,
-    pub expect: (u16, u16),
+    pub expect: ImageId,
     /// `match` / `mismatch` / `missing` (Loaded::state().name()).
     pub state: &'a str,
 }
 
 /// The image tokens of a record: `<id> <map_rev> <has build> <build> <expect id> <expect map_rev> <state>` (the text of `write_image`).
 pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
-    r.ws(
-        &words![l.id, l.map_rev, l.build.is_some(), l.build.unwrap_or(0), l.expect.0, l.expect.1,],
-    );
+    r.ws(&words![
+        l.id,
+        l.map_rev,
+        l.build.is_some(),
+        l.build.unwrap_or(0),
+        l.expect.id,
+        l.expect.map_rev,
+    ]);
     r.tok(l.state);
 }
 
@@ -247,7 +252,11 @@ mod tests {
         abort_tail(&[0xff, 0xfe]).write(&mut out);
         assert_eq!(out.as_bytes(), b"\r\n\xff\xfe");
         assert_eq!(
-            text(wrong_image("XW", (0x30e1, 4).into(), (0xffff, 0).into())),
+            text(wrong_image(
+                "XW",
+                ImageId { id: 0x30e1, map_rev: 4 },
+                ImageId { id: 0xffff, map_rev: 0 }
+            )),
             "ERR XW needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n"
         );
         assert_eq!(
@@ -327,7 +336,7 @@ mod tests {
             id: 0x30e1,
             map_rev: 4,
             build: Some(0xbeef),
-            expect: (0x30e1, 4),
+            expect: ImageId { id: 0x30e1, map_rev: 4 },
             state: "match",
         };
         let l = img();
@@ -339,7 +348,7 @@ mod tests {
             id: 0xffff,
             map_rev: 0,
             build: None,
-            expect: (0x30e1, 4),
+            expect: ImageId { id: 0x30e1, map_rev: 4 },
             state: "missing",
         };
         assert_eq!(

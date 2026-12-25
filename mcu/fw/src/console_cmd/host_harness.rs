@@ -1042,7 +1042,7 @@ mod tests {
             );
             assert!(acq.app.acq_setup().is_none(), "{way}: the start is refused");
             h.passes(300);
-            let rev = fpgamap::image::EXPECTED.1;
+            let rev = fpgamap::image::EXPECTED.map_rev;
             h.s.hw.fpga.ungated().0.rows.answer(MAP_REV.addr(), rev);
             let State { hw, ui, .. } = &mut h.s;
             crate::pass::image::load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga);

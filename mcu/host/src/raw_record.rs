@@ -305,7 +305,10 @@ mod table_text {
         let kind = s.image_kind.map_or("-".into(), |k| k.to_string());
         let image = s.image.map(|n| {
             let (missing, expect) = (u8::from(n.missing), n.expect);
-            format!("{missing} {} {} {} {} {} {kind}", n.ready, n.id, n.map_rev, expect.0, expect.1)
+            format!(
+                "{missing} {} {} {} {} {} {kind}",
+                n.ready, n.id, n.map_rev, expect.id, expect.map_rev
+            )
         });
         opt(o, "im", image);
         let note = s.note.map(|(error, t)| format!("{} {}", u8::from(error), quoted(t, NOTE_MAX)));

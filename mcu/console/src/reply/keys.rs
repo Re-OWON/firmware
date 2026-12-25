@@ -6,6 +6,7 @@ use super::names::write_event;
 use super::raw::{self, words};
 use crate::{Line, ReplyText};
 use core::fmt::{self, Write};
+use fpgamap::image::ImageId;
 use scope_core::fft::{Peak, RunPeak};
 use scope_core::hold::MaskCounts;
 use scope_core::ref_shown::Missing;
@@ -363,9 +364,14 @@ pub struct ImagePanel {
     pub id: u16,
     pub map_rev: u16,
     /// The (id, map_rev) this app was built for.
-    pub expect: (u16, u16),
+    pub expect: ImageId,
 }
 }
+
+record_fields!(impl ImageId {
+    id: u16,
+    map_rev: u16,
+});
 
 record_fields!(impl SegShown {
     count: u8,
@@ -824,7 +830,7 @@ mod tests {
                 ready: 1,
                 id: 0x55,
                 map_rev: 3,
-                expect: (0x1234, 4),
+                expect: ImageId { id: 0x1234, map_rev: 4 },
             }),
             image_kind: Some(4),
             note: Some((true, "Saved \"x\"")),
@@ -864,7 +870,7 @@ mod tests {
                 ready: u16::MAX,
                 id: u16::MAX,
                 map_rev: u16::MAX,
-                expect: (u16::MAX, u16::MAX),
+                expect: ImageId { id: u16::MAX, map_rev: u16::MAX },
             }),
             image_kind: Some(u16::MAX),
             note: Some((true, &"\"".repeat(44))),
@@ -960,7 +966,7 @@ mod tests {
                 ready: 0x51,
                 id: 0x55,
                 map_rev: 3,
-                expect: (0x1235, 6),
+                expect: ImageId { id: 0x1235, map_rev: 6 },
             }),
             image_kind: Some(4),
             note: Some((true, "Saved \"x\"")),

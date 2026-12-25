@@ -69,6 +69,7 @@ pub(crate) fn text(r: impl ReplyText) -> std::string::String {
 mod recorded {
     use super::text;
     use super::{device, flash, keys, screen};
+    use fpgamap::image::ImageId;
 
     #[test]
     fn five_replies_equal_the_recorded_bytes() {
@@ -104,7 +105,7 @@ mod recorded {
             id: 0x53c3,
             map_rev: 6,
             build: Some(0x5d37),
-            expect: (0x53c3, 6),
+            expect: ImageId { id: 0x53c3, map_rev: 6 },
             state: "match",
         };
         assert_eq!(
