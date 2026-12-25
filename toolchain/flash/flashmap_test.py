@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """flashmap.py vs its other copies: the Rust literals STATUS_PAGE (fw status_page.rs)
-equals the value flashmap.py derives from memory.x; a memory.x without exactly one FLASH line, or a chip-inconsistent one,
+equals the value flashmap.py derives from memory.x; a memory.x without exactly one FLASH line or exactly one _fast_flash_end line
 is refused (negative case on scratch copies). OWNBL-D6: the app base is set only by the FLASH line of memory.x: any other
 spelling of it (0x0800C800, 0x0800_C800, 0xC800, the region length 0x70800) in a file under mcu/ or toolchain/ fails, comments
 included. Excluded: history and docs (*.md, logs, toolchain/ext), toolchain/flash/blpatch/ (the stock bootloader's own
@@ -98,11 +98,13 @@ with tempfile.TemporaryDirectory() as d:    # one damage per case on a scratch t
 
 src = open(flashmap.MEMORY_X).read()
 with tempfile.TemporaryDirectory() as d:
-    for tag, text in (('no FLASH line', src.replace('FLASH : ORIGIN', 'ROM : ORIGIN')),
-                      ('two FLASH lines', src + '\nFLASH : ORIGIN = 0x08000000, LENGTH = 0x1000\n')):
+    for tag, parse, text in (('no FLASH line', flashmap.parse_memory_x, src.replace('FLASH : ORIGIN', 'ROM : ORIGIN')),
+                             ('two FLASH lines', flashmap.parse_memory_x, src + '\nFLASH : ORIGIN = 0x08000000, LENGTH = 0x1000\n'),
+                             ('no _fast_flash_end', flashmap.parse_fast_flash_end, src.replace('_fast_flash_end = ', '_fast_end = ')),
+                             ('two _fast_flash_end', flashmap.parse_fast_flash_end, src + '\n_fast_flash_end = 0x08020000;\n')):
         p = os.path.join(d, 'memory.x'); open(p, 'w').write(text)
         try:
-            flashmap.parse_memory_x(p)
+            parse(p)
         except AssertionError:
             continue
         sys.exit(f'FAIL negative case accepted: {tag}')

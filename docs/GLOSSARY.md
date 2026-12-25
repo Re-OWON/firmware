@@ -99,7 +99,7 @@ documents of the flow; none of it is in this tree.
 register reads (docs/41, `fpga/hds307s/facade.py`).
 
 **fast flash** - the first 256 KB of the GD32F303 flash (below 0x08040000), which runs without wait states; the hot code
-must end there (`mcu/fw/memory.x`, `toolchain/flash/stack_frames.sh`).
+must end there (an ASSERT of `mcu/fw/memory.x`).
 
 **FD34x (fd34f, fd34h, fd34m, fd34n, fd34o)** - names of nextpnr forks in `fpga/verify/chip/forks.tsv`: each is its
 predecessor plus the change in the note column. `chip/fork.sh` and the flow scripts select a fork by these names and by the

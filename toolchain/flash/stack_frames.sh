@@ -3,12 +3,12 @@
 # where it faults and is recorded; the statics lie above the stack, an overflow never reaches them). Lists every function whose `sub sp` exceeds LIMIT in the release fw ELF and exits 1
 # when one is not in ALLOWED (main = the bottom frame, entered with the whole stack free; further allowances by name).
 # Gate: exit 1 also when main's frame > MAINMAX
-# (2048 B), when the fast-flash margin < MARGIN (4096 B), when the total flash end + MARGIN > STATUS_PAGE (TOTAL-FLASH),
+# (2048 B), when the total flash end + MARGIN > STATUS_PAGE (TOTAL-FLASH),
 # or when a hot symbol (fft_mcu SIN_Q, main, TakeRunner::poll and its per-step callees, Sweep::step) lies at or above HOT_END. The cold list (every
 # pattern of the memory.x cold block) is checked by mcu_arch.sh check 6, run at the end of this script; mcu/fw/memory.x
 # header has the whole hot / cold placement rule. Flash map constants (APP_BASE, STATUS_PAGE, HOT_END, FLASH_END):
-# toolchain/flash/flashmap.py (memory.x FLASH line + chip facts), the one source of every address in this script.
-# Prints the 10 largest fast-region symbols.
+# toolchain/flash/flashmap.py (memory.x FLASH line and _fast_flash_end + chip facts), the one source of every address in this script.
+# Prints the fast-flash margin (its limit is an ASSERT of memory.x: an image over it does not link) and the 10 largest fast-region symbols.
 # Usage: sh toolchain/flash/stack_frames.sh [ELF]   (default mcu/target/thumbv7em-none-eabihf/release/hds307s-fw)
 [ -n "$1" ] && ELF=$(realpath "$1")
 cd "$(dirname "$0")/../.." || exit 1   # the directory that holds mcu/ and toolchain/ (relative paths below)
@@ -21,7 +21,7 @@ if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs
 LIMIT=1024
 ALLOWED='__cortex_m_rt_main'
 MAINMAX=2048
-MARGIN=4096 # per-band draw code moved hot; was 8192
+MARGIN=4096     # free flash below STATUS_PAGE
 STACKMIN=14272  # = 65280 - 49972 (statics budget) - 1024 guard
 arm-none-eabi-objdump -d -C --no-show-raw-insn "$ELF" | awk -v lim=$LIMIT -v ok="$ALLOWED" -v mmax=$MAINMAX '
   /^[0-9a-f]+ <.*>:$/ { fn = $0; next }
@@ -34,11 +34,10 @@ arm-none-eabi-objdump -d -C --no-show-raw-insn "$ELF" | awk -v lim=$LIMIT -v ok=
         print (mf > mmax ? "FAIL main frame" : "PASS main frame"), mf + 0, "B (limit", mmax, "B)"
         exit (bad || mf > mmax ? 1 : 0) }'
 rc=$?
-# Fast-flash check (mcu/fw/memory.x): GD32F303 runs zero-wait only below HOT_END; the hot section
-# (.rodata_fast = tables + hot crates + main loop) must end there with >= MARGIN B margin (below it: move cold code to
-# .text.slow.* or the memory.x slow block first). Prints the slow-region code size.
-arm-none-eabi-objdump -h "$ELF" | awk -v mg=$MARGIN -v hot=$HOT_END '$2==".rodata_fast"{e=strtonum("0x"$4)+strtonum("0x"$3)} $2==".text"{t=strtonum("0x"$4)+strtonum("0x"$3)}
-  END { ok = (e > 0 && e + mg <= hot); printf "%s fast-flash hot end 0x%08x (limit 0x%08x, margin %d B >= %d), slow code %d B\n", (ok ? "PASS" : "FAIL"), e, hot, hot - e, mg, (t > hot ? t - hot : 0); exit (ok ? 0 : 1) }' || rc=1
+# Fast-flash margin: GD32F303 runs zero-wait only below HOT_END; .rodata_fast (tables + hot crates + main loop) ends below it
+# (checked at the link, mcu/fw/memory.x). Prints the margin and the slow-region code size.
+arm-none-eabi-objdump -h "$ELF" | awk -v hot=$HOT_END '$2==".rodata_fast"{e=strtonum("0x"$4)+strtonum("0x"$3)} $2==".text"{t=strtonum("0x"$4)+strtonum("0x"$3)}
+  END { printf "fast-flash hot end 0x%08x (limit 0x%08x, margin %d B), slow code %d B\n", e, hot, hot - e, (t > hot ? t - hot : 0) }'
 # Total-flash check: the app region ends at STATUS_PAGE (mcu/fw/memory.x FLASH end); the image (all LOAD sections with
 # contents whose LMA lies in APP_BASE..FLASH_END: code, tables, the .data load image) must end >= MARGIN B below it.
 # .data is boot-once state only when it stays small: big zero / MaybeUninit statics belong in .bss, initialised in place by a

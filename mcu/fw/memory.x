@@ -176,5 +176,15 @@ SECTIONS
    ui::screen::cold::fft_label_table
    ui::screen::cold::fft_table
 HOT-ALLOWLIST-END */
+/* The GD32F303 reads flash without wait states only below _fast_flash_end; toolchain/flash/flashmap.py
+   takes the limit from this line. The fast block ends at least _fast_flash_reserve bytes below it.
+   link_cold.py links twice. In its first pass (_link_cold_first_pass, set on its command line) the
+   fast block still holds the literals that cold_auto.x moves out of the second, so only the second
+   pass, the image, is checked. */
+_fast_flash_end = 0x08040000;
+_fast_flash_reserve = 4096;
+ASSERT(DEFINED(_link_cold_first_pass)
+       || ADDR(.rodata_fast) + SIZEOF(.rodata_fast) + _fast_flash_reserve <= _fast_flash_end,
+       "fast flash: .rodata_fast ends too close to _fast_flash_end: move code that does not run in every pass into a module `cold`");
 /* cortex-m-rt places .text at _stext (PROVIDE default = end of .vector_table) */
 _stext = ALIGN(ADDR(.rodata_fast) + SIZEOF(.rodata_fast), ALIGNOF(.text));

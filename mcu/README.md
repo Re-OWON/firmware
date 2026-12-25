@@ -139,8 +139,8 @@ attribute: the hot zone (`.rodata_fast`: read-only tables, `fpgamap`, `scope-cor
 0x08040000 with >= 4096 B margin. The cold list goes after `.text`, above that address: `core::fmt`, `app::scpi_tree`,
 `ui::gen_screen`, `ui::dmm_screen`, `fpgamap::gen` + `scope_core::gen`, `files::csv_text`, `console_cmd` (all handlers), `console::reply`,
 `app::scpi_link`, the cold `app::controls` functions and the SCPI run (`scpi_run`).
-A new cold module gets its pattern in the cold block of `memory.x`. `toolchain/flash/stack_frames.sh` fails when the margin
-is below 4096 B, a hot symbol (`SIN_Q`, `main`, `TakeRunner::poll`, `Sweep::step`) lies above the limit, a checked cold symbol
+A new cold module gets its pattern in the cold block of `memory.x`. The link fails when the margin is below 4096 B (an ASSERT of
+`memory.x`). `toolchain/flash/stack_frames.sh` prints the margin and fails when a hot symbol (`SIN_Q`, `main`, `TakeRunner::poll`, `Sweep::step`) lies above the limit, a checked cold symbol
 (`scpi_tree`, `Console::feed`, `gen_screen`, `dmm_screen`, `files::csv_text`, `core::fmt`) lies below it, a frame is > 1 KB
 (`main` <= 2 KB).
 
@@ -183,8 +183,8 @@ Firmware (needs the rustup toolchain of `mcu/rust-toolchain.toml`: latest nightl
 
 Output: `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw` (ELF).
 
-Stack-frame + fast-flash check of the release ELF (exit 1 on a frame > 1 KB outside the allowed list, or a hot section
-ending above 0x08040000; needs `objdump`, `nm` and `readelf` of the binutils for `arm-none-eabi`, and gawk):
+Stack-frame + placement check of the release ELF (exit 1 on a frame > 1 KB outside the allowed list, or a hot symbol
+above 0x08040000; it prints the fast-flash margin; needs `objdump`, `nm` and `readelf` of the binutils for `arm-none-eabi`, and gawk):
 
     sh toolchain/flash/stack_frames.sh
 
@@ -249,8 +249,8 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
 - Architecture gate: `mcu/app/tests/mcu_arch.rs` runs the gate script (six checks: `main.rs` <= 800 lines, target crates only in `fw`, no
   `Bus` in the pure analysis files, no `.rs:<line>` comment reference, a reason on every fw `static`, no `link_section` where
   `memory.x` has a pattern); it runs with the host tests (`mcu/app/tests/mcu_arch.rs`).
-- Flash size: the app must fit 0x70800 B (the package tool asserts it); the hot section must end below 0x08040000
-  (`stack_frames.sh`).
+- Flash size: the app must fit 0x70800 B (the package tool asserts it); the hot section must end 4096 B below
+  0x08040000 (an ASSERT of `mcu/fw/memory.x`: the image does not link).
 - Stack: no single frame > 1 KB (keeps an overflow close to the 1024 B MPU guard at the RAM base, `mcu/fw/src/stack_guard.rs`;
   `stack_frames.sh`, which also checks the stack total). The stack lies below the statics: an overflow never reaches them.
 - Device-facing names: USB product string "HDS307S" (manufacturer "Re:OWON") and `*IDN?` = `OWON,HDS307S,<serial>,Re:OWON-<version>`

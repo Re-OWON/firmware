@@ -6,6 +6,8 @@ Why: memory.x fills the hot zone (.rodata_fast, zero-wait flash) by name pattern
 with every source edit, so no hand-kept pattern can send the ones only cold code uses to the cold block. This script decides
 it at link time from who references the bytes:
   pass 1: the rustc link line + `-Map` + `--emit-relocs` into <out>.linkcold/pass1.{elf,map}, with an empty cold_auto.x;
+     the symbol _link_cold_first_pass is set: nothing is moved yet, so memory.x does not limit
+     the fast block;
   analysis: every relocation of an allocated section is an edge (input section holding the location -> input section holding
      the target). Cold = the input sections placed in .text_fmt_slow. A candidate (`.rodata..Lanon.*`,
      `.rodata..Lswitch.table.*`, `.text.OUTLINED_FUNCTION_*`, outside .text_fmt_slow, name unique in the map) moves when it
@@ -33,6 +35,8 @@ COLD_OUT = '.text_fmt_slow'
 TEXT_OUT = '.text'  # unlisted code: no hot-zone pattern matched it, so it does not keep a candidate hot
 CAND_RE = re.compile(r'^(\.rodata\.\.Lanon\.|\.rodata\.\.Lswitch\.table\.|\.text\.OUTLINED_FUNCTION_)')
 INCLUDE_NAME = 'cold_auto.x'
+# set in pass 1 only: mcu/fw/memory.x then does not limit the fast block (unsorted literals)
+FIRST_PASS_SYMBOL = '_link_cold_first_pass'
 
 # ---------------------------------------------------------------------------------------------------------------- map
 
@@ -355,7 +359,8 @@ def link(argv):
     p1 = list(args)
     p1[oi] = os.path.join(work, 'pass1.elf')
     p1 = [lld] + p1[:2] + ['-L', os.path.join(work, 'p1')] + p1[2:] + [
-        '-Map', os.path.join(work, 'pass1.map'), '--emit-relocs']
+        '-Map', os.path.join(work, 'pass1.map'), '--emit-relocs',
+        '--defsym=%s=1' % FIRST_PASS_SYMBOL]
     rc = run(p1, os.path.join(work, 'pass1.log'))
     if rc:
         return rc
