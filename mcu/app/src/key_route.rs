@@ -12,7 +12,8 @@ use ui::note::{FileResult, Message, Note};
 
 /// Where `App::key` sends a key; the first matching row wins. The Shot key is the screenshot
 /// (`Act::SaveImage`) on every screen: it neither closes the About page nor touches the DMM, GEN or menu state (no
-/// `Menu::key`: that would clear the menu note and disarm a confirm prompt).
+/// `Menu::key`: that would clear the menu note and disarm a confirm prompt), nor the note line
+/// or the Trigger Center wait. No panel key maps to it (keyscan.rs): only console `KEY SHOT`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum KeyRoute {
     Shot,
@@ -76,7 +77,8 @@ pub struct KeyUi<'a> {
 
 impl App {
     /// One menu key up to the menu step (fw `pass::keys::menu_key` runs the rest): any key clears
-    /// the note line and the Trigger Center wait and still does its job. `route_of` (host-tested):
+    /// the note line and the Trigger Center wait and still does its job (Shot: neither). `route_of`
+    /// (host-tested):
     /// the Shot key saves the screen image on every screen; any other key closes an open About page
     /// and does nothing else; Mode cycles SCOPE -> DMM -> GEN -> SCOPE (HDS300 manual p22, p25);
     /// the DMM and GEN screens take the other keys. The generator output stays as set in every mode
@@ -89,9 +91,11 @@ impl App {
         key: Key,
         ms: u32,
     ) -> KeyStep {
-        ui.note.clear(); // any key clears the note line and still does its job
-        self.centre_clear(); // a chord below sets it again
         let route = route_of(key, ui.about_open, self.mode, ui.menu.is_open());
+        if route != KeyRoute::Shot {
+            ui.note.clear(); // any key clears the note line and still does its job
+            self.centre_clear(); // a chord below sets it again
+        }
         if matches!(route, KeyRoute::Shot | KeyRoute::Mode | KeyRoute::Dmm | KeyRoute::Gen) {
             // these routes never reach `key_after_menu`: a running autoset ends here, back to the user's Setup
             self.autoset_end_key(ports, false);

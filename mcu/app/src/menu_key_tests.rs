@@ -195,6 +195,18 @@ mod route {
         }
     }
 
+    /// APP-69: the Shot key touches no screen state: the note line and a Trigger Center wait stay
+    /// (the save's own note replaces the line when it ends).
+    #[test]
+    fn shot_leaves_the_note_and_the_centre_wait() {
+        let mut u = on(Mode::Osc);
+        u.note.show_text(0, format_args!("Kept"));
+        u.app.centre.pending = true;
+        assert_eq!(step(&mut u, Key::Shot, false), KeyStep::Done(Event::Do(Act::SaveImage)));
+        assert_eq!(u.note.text(), Some("Kept"));
+        assert!(u.app.centre.pending);
+    }
+
     #[test]
     fn mode_closes_the_overlay_and_cycles() {
         let mut u = on(Mode::Dmm);
