@@ -170,7 +170,8 @@ const COUNTED_CODES: i32 = 16;
 /// The levels move when they are this far apart (codes of the smaller range of the two) beyond
 /// `MEAN_CODES` on both sides: at one range that is `COUNTED_CODES`, and no period was counted.
 const MOVE_CODES: i64 = COUNTED_CODES as i64 - 2 * MEAN_CODES;
-/// The lowest / highest level of a flat record that clipped on the other side: none.
+/// The lowest / highest level of a flat record that clipped on the other side: none. Never scaled
+/// by a range: at 10 mV/div `i16::MAX` is 131 mV, below the level of a later record.
 const NO_LO: i16 = i16::MAX;
 const NO_HI: i16 = i16::MIN;
 
@@ -197,8 +198,14 @@ impl Levels {
     /// These levels and those of the record `new`; of two levels the one that is further
     /// out by more than the offset of its range.
     fn with(mut self, new: Levels) -> Levels {
-        let lo = |l: &Levels| level_uv(l.lo_centi_code, l.lo_range) + offset_uv(l.lo_range);
-        let hi = |l: &Levels| level_uv(l.hi_centi_code, l.hi_range) - offset_uv(l.hi_range);
+        let lo = |l: &Levels| match l.lo_centi_code {
+            NO_LO => i64::MAX,
+            code => level_uv(code, l.lo_range) + offset_uv(l.lo_range),
+        };
+        let hi = |l: &Levels| match l.hi_centi_code {
+            NO_HI => i64::MIN,
+            code => level_uv(code, l.hi_range) - offset_uv(l.hi_range),
+        };
         if lo(&new) < lo(&self) {
             (self.lo_centi_code, self.lo_range) = (new.lo_centi_code, new.lo_range);
         }
@@ -1100,11 +1107,14 @@ mod tests {
         offset_codes: f64,
         /// Cycles before the first pass.
         phase: f64,
+        /// DC the signal rides on.
+        dc_uv: f64,
     }
 
     impl Input {
         fn sine(hz: f64, vpp_uv: f64) -> Input {
-            Input { hz, vpp_uv, logic: false, noise_codes: 0, offset_codes: 0.0, phase: 0.05 }
+            let (noise_codes, offset_codes, dc_uv) = (0, 0.0, 0.0);
+            Input { hz, vpp_uv, logic: false, noise_codes, offset_codes, phase: 0.05, dc_uv }
         }
 
         fn noise(noise_codes: u8) -> Input {
@@ -1124,7 +1134,7 @@ mod tests {
             let code_uv = f64::from(VDIV_UV[s.ch[ch].range as usize]) / f64::from(PX_PER_DIV);
             let amp = self.vpp_uv / 2.0 / code_uv;
             let side = if s.ch[ch].range % 2 == 0 { 1.0 } else { -1.0 };
-            let gnd = side * self.offset_codes + f64::from(s.ch[ch].pos);
+            let gnd = side * self.offset_codes + f64::from(s.ch[ch].pos) + self.dc_uv / code_uv;
             let step = self.hz * 1000.0 / s.acq().derive().rate_milli_sps() as f64;
             let mut random = 0x2F6E_2B1Du32;
             let mut noise = || {
@@ -1708,6 +1718,28 @@ mod tests {
             for c in [0, 1] {
                 for user_range in RANGE_MIN..=RANGE_MAX {
                     rail_is_fitted(rail_uv, c, user_range);
+                }
+            }
+        }
+    }
+
+    /// A signal too slow for the counter that never comes near GND, beside a fast one: a record
+    /// that clips at a small range tells nothing of its low level, so that is the one of a later
+    /// record. It ends on the screen from every range.
+    #[test]
+    fn a_slow_signal_off_gnd_that_clips_first_is_fitted() {
+        for hz in [1.5, 1.23, 0.9, 0.7, 0.4, 0.23, 0.11] {
+            for (dc_uv, c) in [(2e6, 0), (-2e6, 1), (3e6, 0)] {
+                for user_range in RANGE_MIN..=RANGE_MAX {
+                    let mut user = user_at(1_000_000, 9, [true, true]);
+                    user.ch[c].range = user_range;
+                    let mut inputs = [Input::sine(1e6, 2e6); 2];
+                    inputs[c] = Input { dc_uv, ..Input::sine(hz, 2e6) };
+                    let end = auto_with(&user, inputs).0.ch[c];
+                    let code_uv = f64::from(vdiv_uv(end.range)) / f64::from(PX_PER_DIV);
+                    let ends = [-1e6, 1e6].map(|v| (dc_uv + v) / code_uv + f64::from(end.pos));
+                    let at = std::format!("{hz} Hz at {dc_uv} uV, ch{c} from range {user_range}");
+                    assert!(ends.iter().all(|px| px.abs() <= 100.0), "{at}: {end:?} {ends:?}");
                 }
             }
         }
