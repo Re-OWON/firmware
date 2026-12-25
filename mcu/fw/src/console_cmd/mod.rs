@@ -76,8 +76,8 @@ use reply_queue::queue_reply;
 use {device::console_device, flash::console_flash, probe::console_probe};
 #[cfg(feature = "debug-cmds")]
 use {
-    keys::console_keys, loop_stat::console_loop, pages::console_pages, record::console_record,
-    scpi::console_scpi, screen::console_screen, selfcal::console_selfcal,
+    held::console_held, keys::console_keys, loop_stat::console_loop, pages::console_pages,
+    record::console_record, scpi::console_scpi, screen::console_screen, selfcal::console_selfcal,
     take_run::console_take_run,
 };
 
@@ -189,6 +189,8 @@ pub(crate) fn console_dispatch(
                 console_take_run(&mut out, c, hw, w, power, t);
             }
             #[cfg(feature = "debug-cmds")]
+            Action::Held(c) => console_held(&mut out, c, hw, w.acq, t.ms),
+            #[cfg(feature = "debug-cmds")]
             Action::Record(c) => console_record(&mut out, c, hw, w.acq, w.pending),
             #[cfg(feature = "debug-cmds")]
             Action::Pages(c) => console_pages(&mut out, c, w.acq),
@@ -204,6 +206,7 @@ pub(crate) fn console_dispatch(
             | Action::Keys(_)
             | Action::Selfcal(_)
             | Action::TakeRun(_)
+            | Action::Held(_)
             | Action::Record(_)
             | Action::Pages(_)
             | Action::Scpi(_) => {}

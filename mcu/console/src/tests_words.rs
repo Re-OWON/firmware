@@ -5,7 +5,7 @@ extern crate std;
 use super::*;
 use Action::{Device, Flash, Probe};
 #[cfg(feature = "debug-cmds")]
-use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, TakeRun};
+use Action::{Held, Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, TakeRun};
 #[cfg(feature = "debug-cmds")]
 use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
@@ -192,9 +192,9 @@ const TAKE_RUN_AND_RECORD: &[Taken] = taken! {
     b"SHADOW LOOP 1" => TakeRun(TakeRunCmd::Loop(TakeLoop::On(None))),
     b"SHADOW LOOP END" => TakeRun(TakeRunCmd::LoopEnd),
     b"SHADOW LOOP?" => TakeRun(TakeRunCmd::LoopQuery),
-    b"DECODE?" => TakeRun(TakeRunCmd::DecodeQuery),
-    b"MASK?" => TakeRun(TakeRunCmd::MaskQuery),
-    b"ETS?" => TakeRun(TakeRunCmd::EtsQuery),
+    b"DECODE?" => Held(HeldCmd::Decode),
+    b"MASK?" => Held(HeldCmd::Mask),
+    b"ETS?" => Held(HeldCmd::Ets),
     b"SHADOW LOOP FFT 8 1 HANN" => TakeRun(TakeRunCmd::Loop(TakeLoop::On(Some(FftRequest {
         take: FftTake { size: FftSize::K8, source: FftSource::Ch1 }, window: Window::Hann, raw: false,
     })))),

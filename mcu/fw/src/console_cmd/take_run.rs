@@ -1,5 +1,4 @@
 //! Console domain handler: take runs (cold: memory.x slow block by module pattern).
-use super::held;
 use crate::pass::screen::{ScanPage, draw_screen, screen_view};
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, Pass, PowerState, Store, Time, UiState, Work};
@@ -48,9 +47,6 @@ pub(super) fn console_take_run(
                 acq.take_run.spans_owed(),
             );
         }
-        TakeRunCmd::DecodeQuery => held::decode_query_reply(out, hw, acq, ms),
-        TakeRunCmd::MaskQuery => held::mask_query_reply(out, acq),
-        TakeRunCmd::EtsQuery => held::ets_query_reply(out, acq),
         TakeRunCmd::Defer(mode) => {
             acq.take_run_defer = mode;
             take_run_setting_reply(out, "DEFER", u32::from(mode.wire_code()));

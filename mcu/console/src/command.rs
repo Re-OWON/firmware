@@ -26,8 +26,10 @@ pub enum Action<'a> {
     Keys(KeyCmd),
     /// Self-calibration, front end and capture phase (`selfcal.rs`).
     Selfcal(SelfcalCmd),
-    /// Take runs, their loop and the held-record jobs (`take_run.rs`).
+    /// Take runs and their loop (`take_run.rs`).
     TakeRun(TakeRunCmd),
+    /// State of the jobs on the held record (`held.rs`).
+    Held(HeldCmd),
     /// Takes and dumps of the held record (`record.rs`).
     Record(RecordCmd),
     /// Result pages of the last take run (`pages.rs`).
@@ -226,7 +228,7 @@ pub enum SelfcalCmd {
     PhaseLog(u8),
 }
 
-/// TakeRunner runs, their loop and the held-record jobs.
+/// TakeRunner runs and their loop.
 pub enum TakeRunCmd {
     /// `SHADOW [FFT ..]`: one take run on the held record, with the FFT when given.
     Start(Option<FftRequest>),
@@ -236,12 +238,6 @@ pub enum TakeRunCmd {
     LoopEnd,
     /// `SHADOW LOOP?`: the counters of the loop.
     LoopQuery,
-    /// `DECODE?`: the decode job.
-    DecodeQuery,
-    /// `MASK?`: the Hold mode and the Mask counts.
-    MaskQuery,
-    /// `ETS?`: the state of the ETS acquisition.
-    EtsQuery,
     /// `SHADOW DEFER <0|1|2>`: when the FFT compute steps run.
     Defer(scope_core::take::DeferMode),
     /// `SHADOW SPREAD <us>`: run time between two deferred FFT compute steps.
@@ -256,6 +252,16 @@ pub enum TakeRunCmd {
     Meas(ChannelId),
     /// `SHADOWM? <ch> stats <0|1>`: the statistics of the chosen measure types, one page.
     MeasStats { ch: ChannelId, page: u8 },
+}
+
+/// State of the jobs on the held record.
+pub enum HeldCmd {
+    /// `DECODE?`: the decode job.
+    Decode,
+    /// `MASK?`: the Hold mode and the Mask counts.
+    Mask,
+    /// `ETS?`: the state of the ETS acquisition.
+    Ets,
 }
 
 /// Takes and dumps of the held record.
