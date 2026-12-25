@@ -490,8 +490,9 @@ pub enum SelfcalCmd {
     ///     the restart would lose the held record; RUN first); a refusal changes nothing. The scan aborts a running
     ///     shadow run first (not counted failed, no retry delay)
     PhaseScan,
-    /// `PHASE LOG? <page>`: the last scan's records, 12 per page (phase, negative samples per lane, ms), oldest first
+    /// `PHASE LOG? <page>` (debug-cmds): the last scan's records, 12 per page (phase, negative samples per lane, ms), oldest first
     /// (per-lane data).
+    #[cfg(feature = "debug-cmds")]
     PhaseLog(u8),
 }
 
