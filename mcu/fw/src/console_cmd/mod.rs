@@ -39,6 +39,8 @@ mod held;
 pub(crate) mod host_harness;
 #[cfg(feature = "debug-cmds")]
 mod keys;
+#[cfg(test)]
+mod loop_exempt_tests;
 #[cfg(feature = "debug-cmds")]
 mod loop_stat;
 #[cfg(feature = "debug-cmds")]
