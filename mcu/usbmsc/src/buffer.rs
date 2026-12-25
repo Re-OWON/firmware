@@ -83,8 +83,8 @@ impl<T: BorrowMut<[u8]>> Buffer<T> {
         self.wpos = 0;
     }
 
-    /// The unread bytes move to the front, in steps no longer than the gap before them: each step
-    /// is a copy between separate ranges. `copy_within` would link `memmove`, 1.4 KB in the
+    /// The unread bytes move to the front, in steps of at most the gap before them: each step is
+    /// a copy between separate ranges. `copy_within` would link `memmove`, 1.4 KB in the
     /// bootloader, which has no other use for it.
     fn shift(&mut self) {
         let (gap, unread) = (self.rpos, self.available_read());
