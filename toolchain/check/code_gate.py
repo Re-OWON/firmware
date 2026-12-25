@@ -487,7 +487,7 @@ def lint_switches():
         if 'package' in doc and rel.endswith('Cargo.toml') and doc.get('lints', {}).get('workspace') is not True \
                 and not ('workspace' in doc and doc.get('lints')):
             msgs.append(f'{rel}: no `[lints] workspace = true`: the lint list of mcu/Cargo.toml does not reach this crate')
-        if rel.endswith('config.toml') and re.search(r'cap-lints|"-A|--allow|-Awarnings', text_of(rel)):
+        if rel.endswith('config.toml') and re.search(r'cap-lints|(?:"|\s)-A|--allow|-Awarnings', text_of(rel)):
             msgs.append(f'{rel}: cap-lints / -A / --allow in a cargo config switches lints off for the whole build')
     return msgs
 
