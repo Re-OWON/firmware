@@ -194,6 +194,5 @@ static SCREEN_CHILDREN: [Node<Instrument>; 3] = [
     item!("CH2", TreeItem::Screen(1)),
 ];
 /// `:DATa:WAVe:SCReen?` = CH1.
-static WAVE: [Node<Instrument>; 1] =
-    [Node { keyword: "SCReen", item: TreeItem::Screen(0), children: &SCREEN_CHILDREN }];
+static WAVE: [Node<Instrument>; 1] = [parent!("SCReen", TreeItem::Screen(0), &SCREEN_CHILDREN)];
 pub(super) static DATA: [Node<Instrument>; 1] = [branch!("WAVe", &WAVE)];
