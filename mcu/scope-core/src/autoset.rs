@@ -413,7 +413,7 @@ impl Autoset {
         let rank = |c: usize| {
             m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
                 (
-                    (cm.periodic(), cm.period_ps.is_some()),
+                    u8::from(periodic[c]) + u8::from(cm.period_ps.is_some()),
                     self.look[c].taken == 0,
                     u64::from(cm.level.p2p) * old_vdiv(c) / u64::from(vdiv_uv(n.ch[c].range)),
                 )
