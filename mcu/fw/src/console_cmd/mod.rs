@@ -57,6 +57,7 @@ mod pages;
 mod probe;
 #[cfg(feature = "debug-cmds")]
 mod record;
+mod reply_queue;
 #[cfg(test)]
 mod save_cut_tests;
 #[cfg(feature = "debug-cmds")]
@@ -71,6 +72,7 @@ mod settings_note_tests;
 mod setup_query;
 #[cfg(feature = "debug-cmds")]
 mod shadow;
+use reply_queue::queue_reply;
 use {device::console_device, flash::console_flash, probe::console_probe};
 #[cfg(feature = "debug-cmds")]
 use {
@@ -110,7 +112,7 @@ fn frame_hold_serve(
             files,
             power,
         );
-        let _ = usb.cdc_tx.push(out.as_bytes());
+        queue_reply(usb.cdc_tx, out.as_bytes());
     }
 }
 
@@ -203,7 +205,7 @@ pub(crate) fn console_dispatch(
             | Action::Pages(_)
             | Action::Scpi => {}
         }
-        let _ = usb.cdc_tx.push(out.as_bytes());
+        queue_reply(usb.cdc_tx, out.as_bytes());
     }
 }
 
@@ -235,7 +237,7 @@ pub(crate) fn file_reply(out: &mut Line, r: FileReply<'_>) {
 pub(crate) fn push_save_line(tx: &mut crate::cdc_tx::TxQueue, o: &files::Outcome) {
     let mut out = Line::new();
     file_reply(&mut out, FileReply::Save(o));
-    let _ = tx.push(out.as_bytes());
+    queue_reply(tx, out.as_bytes());
 }
 
 #[cfg(test)]

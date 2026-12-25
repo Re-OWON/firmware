@@ -8,6 +8,9 @@ pub struct TxQueue {
     bytes: [u8; Self::CAP],
     len: usize,
     sent: usize,
+    /// A console reply line did not fit and was dropped: the next one is led by the mark line
+    /// (`console_cmd::reply_queue`).
+    pub(crate) lost: bool,
 }
 
 impl TxQueue {
@@ -15,7 +18,7 @@ impl TxQueue {
     pub const CAP: usize = 1024;
 
     pub const fn new() -> Self {
-        TxQueue { bytes: [0; Self::CAP], len: 0, sent: 0 }
+        TxQueue { bytes: [0; Self::CAP], len: 0, sent: 0, lost: false }
     }
 
     /// Bytes waiting (the mark for `truncate`; compaction in `push` keeps it valid).
@@ -32,6 +35,7 @@ impl TxQueue {
     pub fn clear(&mut self) {
         self.len = 0;
         self.sent = 0;
+        self.lost = false;
     }
 
     /// Back to `pending` waiting bytes: removes a failed SCPI response queued after the mark.
