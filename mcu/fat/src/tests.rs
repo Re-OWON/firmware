@@ -401,11 +401,14 @@ fn remove_frees_a_host_file_with_its_long_name() {
     let before = mtype("remove_before", &m.d[0x3F000..], "WAVEFO~1.CSV");
     assert_eq!(before.len(), 10_000);
     let mut buf = [0u8; SECTOR];
-    v.remove(&mut m, &mut buf, "WAVEFO~1.CSV").unwrap();
+    crate::test_support::remove_path(&v, &mut m, &mut buf, "WAVEFO~1.CSV").unwrap();
     assert_eq!(lfn(&m), 0, "long-name entries deleted with the file");
     assert_eq!(v.lookup(&mut m, "WAVEFO~1.CSV"), Ok(None));
     fsck_clean("remove", &m.d[0x3F000..]);
-    assert_eq!(v.remove(&mut m, &mut buf, "WAVEFO~1.CSV"), Err(Error::NotFound));
+    assert_eq!(
+        crate::test_support::remove_path(&v, &mut m, &mut buf, "WAVEFO~1.CSV"),
+        Err(Error::NotFound)
+    );
     let (e, created) = v.open_len(&mut m, &mut buf, "WAVEFO~1.CSV", 5_000).unwrap();
     assert!(created && e.size == 5_000);
     fsck_clean("remove_recreate", &m.d[0x3F000..]);
@@ -443,7 +446,7 @@ fn remove_in_a_sub_directory_with_a_long_name() {
     assert!(lfn(&m) >= 1, "mtools wrote a long-name entry in the sub directory");
     let table = mtype("remove_sub_table", &m.d[0x3F000..], "SYSTEM/TABLE.BIN");
     let mut buf = [0u8; SECTOR];
-    v.remove(&mut m, &mut buf, "SYSTEM/WAVEFO~1.CSV").unwrap();
+    crate::test_support::remove_path(&v, &mut m, &mut buf, "SYSTEM/WAVEFO~1.CSV").unwrap();
     assert_eq!(lfn(&m), 0, "long-name entries deleted with the file");
     assert_eq!(v.lookup(&mut m, "SYSTEM/WAVEFO~1.CSV"), Ok(None));
     assert_eq!(
@@ -452,9 +455,12 @@ fn remove_in_a_sub_directory_with_a_long_name() {
         "the neighbour is untouched"
     );
     fsck_clean("remove_sub", &m.d[0x3F000..]);
-    assert_eq!(v.remove(&mut m, &mut buf, "SYSTEM/WAVEFO~1.CSV"), Err(Error::NotFound));
     assert_eq!(
-        v.remove(&mut m, &mut buf, "SYSTEM"),
+        crate::test_support::remove_path(&v, &mut m, &mut buf, "SYSTEM/WAVEFO~1.CSV"),
+        Err(Error::NotFound)
+    );
+    assert_eq!(
+        crate::test_support::remove_path(&v, &mut m, &mut buf, "SYSTEM"),
         Err(Error::NotAPlainFile),
         "a directory is not removed"
     );
@@ -486,7 +492,7 @@ fn remove_stops_at_the_start_of_a_directory_cluster() {
         Some((0x47000, 5))
     );
     let mut buf = [0u8; SECTOR];
-    v.remove(&mut m, &mut buf, "SYSTEM/LATER.TXT").unwrap();
+    crate::test_support::remove_path(&v, &mut m, &mut buf, "SYSTEM/LATER.TXT").unwrap();
     assert_eq!(m.d[0x47000], 0xE5);
     assert_eq!(m.d[0x46FE0..0x47000], tail[..], "the data in front is not an entry of the file");
     assert_eq!(v.lookup(&mut m, "SYSTEM/LATER.TXT"), Ok(None));
@@ -595,7 +601,7 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
     refuse(&mut m, "fewer free clusters");
     fsck_clean("d8_full", &m.d[0x3F000..]);
     // (b) enough free clusters, no run of `need`: two runs of need - 1 behind one-cluster files
-    v.remove(&mut m, &mut buf, "FILL.BIN").unwrap();
+    crate::test_support::remove_path(&v, &mut m, &mut buf, "FILL.BIN").unwrap();
     for (name, clusters) in
         [("F1.BIN", need - 1), ("G1.BIN", 1), ("F2.BIN", need - 1), ("G2.BIN", 1)]
     {
@@ -603,118 +609,32 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
     }
     let (rest, _) = free_runs(&mut m, &v);
     v.create(&mut m, &mut buf, "", "FILL.BIN", rest).unwrap();
-    v.remove(&mut m, &mut buf, "F1.BIN").unwrap();
-    v.remove(&mut m, &mut buf, "F2.BIN").unwrap();
+    crate::test_support::remove_path(&v, &mut m, &mut buf, "F1.BIN").unwrap();
+    crate::test_support::remove_path(&v, &mut m, &mut buf, "F2.BIN").unwrap();
     let (free, run) = free_runs(&mut m, &v);
     assert!(free >= need && run < need, "free {free} longest {run} need {need}");
     refuse(&mut m, "fragmented");
     fsck_clean("d8_frag", &m.d[0x3F000..]);
 }
 
-/// A CSV export can end early while the drive is refused (MSC transfer: fw `disk.lend` = None).
-/// Abandoned there, it would leave a full-size WAVE1.CSV over stale clusters (and, from the Free step,
-/// the replaced file's chain as lost clusters). So the export keeps a `Partial` and removes it in a
-/// later granted lend: refused passes write nothing, the granted one leaves no file,
-/// every cluster free again, fsck clean. A file the host put under the name meanwhile is kept; another volume is not
-/// written.
+/// A file is removed only as the entry that was looked up: one the PC made anew under the name, and
+/// any file of a volume it formatted, stays and nothing is written.
 #[test]
-fn abort_with_refused_lend_leaves_no_file() {
+fn remove_refuses_a_file_that_is_not_the_one_looked_up() {
     let mut m = drive();
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
-    let (free0, _) = free_runs(&mut m, &v);
-    // one export pass of the pending removal: `granted` = the fw's lend outcome
-    let pass = |m: &mut Mem, granted: bool, p: &Partial| -> Option<()> {
-        let mut buf = [0u8; SECTOR];
-        granted.then(|| p.remove(m, &mut buf, "WAVE1.CSV").unwrap())
-    };
-    // an earlier export (3 clusters written)
-    let (e0, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
-    for i in 0..3 {
-        v.write_block_at(&mut m, "WAVE1.CSV", &e0, i, &pattern(60 + i as u8)).unwrap();
-    }
-    // (a) Free step: a new export of another size = new chain, the old chain not yet freed; record changes, refused
-    let (e1, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
-    assert_eq!(old, e0.cluster);
-    let p = Partial { volume: v, entry: e1, old };
-    for _ in 0..3 {
-        m.writes.clear();
-        assert_eq!(pass(&mut m, false, &p), None);
-        assert!(m.writes.is_empty(), "refused pass wrote {:x?}", m.writes);
-    }
-    assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(e1)), "pending: the old code's end state");
-    assert_eq!(pass(&mut m, true, &p), Some(()));
-    assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(None));
-    assert_eq!(free_runs(&mut m, &v).0, free0, "old and new chain freed");
-    fsck_clean("d5_free", &m.d[0x3F000..]);
-    // (b) Write step: 2 of 5 clusters written (old = 0), refused, then granted
-    let (e2, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
-    assert_eq!(old, 0);
-    for i in 0..2 {
-        v.write_block_at(&mut m, "WAVE1.CSV", &e2, i, &pattern(70 + i as u8)).unwrap();
-    }
-    let p = Partial { volume: v, entry: e2, old };
-    assert_eq!(pass(&mut m, false, &p), None);
-    assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(e2)));
-    assert_eq!(pass(&mut m, true, &p), Some(()));
-    assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(None));
-    assert_eq!(free_runs(&mut m, &v).0, free0);
-    fsck_clean("d5_write", &m.d[0x3F000..]);
-    // (c) the host replaced the partial file before the granted lend: its file stays; the old chain
-    // is not freed, because it may be referenced again
-    // (`partial_remove_frees_old_only_with_its_own_entry...`): 3 lost clusters
-    let (e3, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
-    let (e4, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
-    assert_eq!(old, e3.cluster);
-    v.remove(&mut m, &mut buf, "WAVE1.CSV").unwrap();
+    let ours = v.create_len(&mut m, &mut buf, "", "WAVE1.CSV", 20_000).unwrap();
+    v.remove(&mut m, &mut buf, "", &ours).unwrap();
     let host = v.create_len(&mut m, &mut buf, "", "WAVE1.CSV", 5_000).unwrap();
-    assert_ne!((host.cluster, host.size), (e4.cluster, e4.size));
-    assert_eq!(pass(&mut m, true, &Partial { volume: v, entry: e4, old }), Some(()));
-    assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(host)), "host file kept");
-    assert_eq!(
-        free_runs(&mut m, &v).0,
-        free0 - 2 - 3,
-        "the host file's 2 clusters in use + the 3 lost ones of `old`"
-    );
-    fsck_lost("d5_host", &m.d[0x3F000..], 3);
-    // (d) another volume (host reformat): nothing written
-    let other = Partial { volume: Volume { clusters: v.clusters - 1, ..v }, entry: host, old: 0 };
     m.writes.clear();
-    assert_eq!(pass(&mut m, true, &other), Some(()));
+    assert_eq!(v.remove(&mut m, &mut buf, "", &ours), Err(Error::Changed));
+    assert_eq!(v.remove(&mut m, &mut buf, "SYSTEM", &host), Err(Error::Changed));
+    let other = Volume { clusters: v.clusters - 1, ..v };
+    assert_eq!(other.remove(&mut m, &mut buf, "", &host), Err(Error::Changed));
     assert!(m.writes.is_empty(), "{:x?}", m.writes);
-    assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(host)));
-}
-
-/// C28-4 / C28-5: `Partial::remove` frees `old` only while the export's entry is still the one on the drive. A host
-/// reformat (same geometry: the same `Volume`) with files that took `old`'s clusters is not written at all; and when
-/// freeing `old` fails the entry is removed all the same (no full-size file of stale clusters), the error returned.
-#[test]
-fn partial_remove_frees_old_only_with_its_own_entry_and_removes_the_entry_when_freeing_old_fails() {
-    let mut buf = [0u8; SECTOR];
-    let exported = || {
-        let mut m = drive();
-        let v = Volume::mount(&mut m).unwrap();
-        let mut buf = [0u8; SECTOR];
-        let (e0, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
-        let (e1, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
-        assert_eq!(old, e0.cluster);
-        (m, v, Partial { volume: v, entry: e1, old })
-    };
-    // (a) the host reformats and writes files that take the clusters of `old`: nothing of ours is written
-    let (mut m, v, p) = exported();
-    m.d = crate::test_drive::drive();
-    let host = v.create_len(&mut m, &mut buf, "", "HOST.BIN", 8 * SECTOR as u32).unwrap();
-    assert!((host.cluster..host.cluster + 8).contains(&p.old), "the host file holds `old`");
-    let image = m.d.clone();
-    m.writes.clear();
-    assert_eq!(p.remove(&mut m, &mut buf, "WAVE1.CSV"), Ok(()));
-    assert!(m.writes.is_empty() && m.d == image, "wrote {:x?}", m.writes);
-    // (b) freeing `old` fails (the first FAT write): the entry and its chain are removed all the same, the error comes back
-    let (mut m, v, p) = exported();
-    m.writes.clear();
-    m.cut = Some((0, 0));
-    assert_eq!(p.remove(&mut m, &mut buf, "WAVE1.CSV"), Err(Error::Disk(())));
-    assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(None), "no full-size file of stale clusters");
+    v.remove(&mut m, &mut buf, "", &host).unwrap();
+    assert_eq!(v.remove(&mut m, &mut buf, "", &host), Err(Error::Changed), "already gone");
 }
 
 /// fsck.fat -n of a state with exactly `n` lost (unreferenced, allocated) clusters and nothing else wrong: the
@@ -741,7 +661,7 @@ fn fsck_lost(name: &str, vol: &[u8], n: u32) {
 
 /// The fw save path replayed on the drive image with
 /// IMAGE1.BMP (153666 B) present. Call order as the `files` crate's CSV save: Step::Open = `replace_len`, Step::Free = `free_chain(old)`
-/// when old >= 2, Step::Write = `write_block_at` per cluster, abort = `Partial::remove` (Write: old = 0; Free: the old chain).
+/// when old >= 2, Step::Write = `write_block_at` per cluster, abort = `free_chain(old)` (Free step only) + `remove`.
 /// WAVE1.CSV sizes 398079, 804934, 193717, 231322 (each a different cluster count = new chain, old freed), then a WAVE2.CSV
 /// abort from the Write step and one from the Free step. fsck.fat clean after every step; at the end the free-cluster count
 /// = start - the clusters of the live files (IMAGE1.BMP + the last WAVE1.CSV).
@@ -803,18 +723,18 @@ fn replay_fw_save_path_fsck_clean() {
         assert_eq!(v.lookup(&mut m, "WAVE1.CSV"), Ok(Some(e)));
         prev = len;
     }
-    // WAVE2.CSV abort from the Write step: new file (old = 0), 5 of 98 clusters written, Partial::remove
+    // WAVE2.CSV abort from the Write step: new file (old = 0), 5 of 98 clusters written, removed
     let (e, old) = v.replace_len(&mut m, &mut buf, "WAVE2.CSV", 398_079).unwrap();
     assert_eq!(old, 0);
     for i in 0..5 {
         v.write_block_at(&mut m, "WAVE2.CSV", &e, i, &pattern(90 + i as u8)).unwrap();
     }
     fsck_clean("d7_w2_write_before", &m.d[0x3F000..]);
-    Partial { volume: v, entry: e, old }.remove(&mut m, &mut buf, "WAVE2.CSV").unwrap();
+    v.remove(&mut m, &mut buf, "", &e).unwrap();
     assert_eq!(v.lookup(&mut m, "WAVE2.CSV"), Ok(None));
     fsck_clean("d7_w2_write_abort", &m.d[0x3F000..]);
     // WAVE2.CSV abort from the Free step: a complete export (57 clusters), then a new one of another size (new chain,
-    // old chain not yet freed); Partial::remove frees old + new
+    // old chain not yet freed); both freed
     let (e, _) = v.replace_len(&mut m, &mut buf, "WAVE2.CSV", 231_322).unwrap();
     for i in 0..cl(231_322) {
         v.write_block_at(&mut m, "WAVE2.CSV", &e, i, &pattern(120 + i as u8)).unwrap();
@@ -823,7 +743,8 @@ fn replay_fw_save_path_fsck_clean() {
     let (e, old) = v.replace_len(&mut m, &mut buf, "WAVE2.CSV", 193_717).unwrap();
     assert!(old >= 2);
     fsck_lost("d7_w2_free_before", &m.d[0x3F000..], cl(231_322)); // the old chain, no entry yet
-    Partial { volume: v, entry: e, old }.remove(&mut m, &mut buf, "WAVE2.CSV").unwrap();
+    v.free_chain(&mut m, &mut buf, old).unwrap();
+    v.remove(&mut m, &mut buf, "", &e).unwrap();
     assert_eq!(v.lookup(&mut m, "WAVE2.CSV"), Ok(None));
     fsck_clean("d7_w2_free_abort", &m.d[0x3F000..]);
     // end state: free = start - live clusters (IMAGE1.BMP + WAVE1.CSV of 231322 B)

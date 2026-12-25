@@ -621,7 +621,9 @@ fn no_spi0_write_by_the_bootloader() {
     let mut disk = ReadOnly(drive.clone());
     assert_eq!(fat::Disk::write_sector(&mut disk, 0, &[0; SECTOR]), Err(ReadFault));
     let volume = Volume::mount(&mut disk).unwrap();
-    assert!(volume.remove(&mut disk, &mut [0; SECTOR], "REOWON.UPP").is_err());
+    assert!(
+        fat::test_support::remove_path(&volume, &mut disk, &mut [0; SECTOR], "REOWON.UPP").is_err()
+    );
     // outside the rescue (where the USB host writes through msc.rs) no source names a sector write
     for (name, text) in sources().iter().filter(|(name, _)| !name.ends_with("lib.rs")) {
         assert!(!text.contains("write_sector"), "{name}");

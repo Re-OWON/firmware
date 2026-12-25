@@ -1,5 +1,5 @@
 //! Measure > Decode > page 2 Export: the decode event list of the held record as DECODE.CSV in the drive root
-//! (fpgamap::decode_table::CSV_HEADER + one `csv_row` per entry, CRLF ended).
+//! (fpgamap::decode_table::CSV_HEADER, then one `csv_entry` per entry; CRLF ended here).
 //!
 //! The list is paged by re-decode (fpgamap::decode_job::DecodeJob::set_page: one job page of MAX_ENTRIES entries at a
 //! time, 0 B of list storage), so the export writes page by page and never holds more than the page the job has. Every
@@ -36,6 +36,8 @@ use fpgamap::start::Setup;
 pub const NAME: &str = "DECODE.CSV";
 /// Bytes of every line of the file.
 pub const ROW: usize = MAX_ROW;
+/// Bytes of the line end `Line::finish` writes.
+const CRLF: usize = 2;
 const LINES: usize = SECTOR as usize / ROW;
 const _: () = assert!(LINES == MAX_ENTRIES && (SECTOR as usize).is_multiple_of(ROW));
 /// Longest wait for one page of the job (re-decode of the held record, the list key kept).
@@ -80,17 +82,15 @@ impl Default for DecodeCsvIo {
 /// The header line: the column names, CRLF.
 fn header_line(out: &mut [u8; MAX_ROW]) -> usize {
     let mut l = Line::new(ROW);
-    let _ = l.write_str(decode_table::CSV_HEADER.trim_end());
+    let _ = l.write_str(decode_table::CSV_HEADER);
     l.finish(Pad::None, out)
 }
 
-/// Entry `number` (0-based) as its `ROW`-byte line: `csv_row` (the Time from record sample `offset + start`), the index
+/// Entry `number` (0-based) as its `ROW`-byte line: `csv_entry` (the Time from record sample `offset + start`), the index
 /// left-padded with spaces. A row longer than `ROW` (no real entry: the longest is ~57 bytes) is cut and CRLF ended.
 fn entry_line(out: &mut [u8; MAX_ROW], number: u16, e: &Entry, h: &Head) -> usize {
     let mut l = Line::new(ROW);
-    // a row cut at ROW has no CRLF to take off; `finish` ends every line, so the CRLF of
-    // `csv_row` goes
-    let _ = fpgamap::decode_table::csv_entry(
+    let _ = decode_table::csv_entry(
         &mut l,
         number,
         e,
@@ -99,7 +99,6 @@ fn entry_line(out: &mut [u8; MAX_ROW], number: u16, e: &Entry, h: &Head) -> usiz
         h.trig_sample,
         h.rate_milli_sps,
     );
-    l.trim_crlf();
     l.finish(Pad::Left, out)
 }
 
@@ -118,7 +117,7 @@ impl Text<'_> {
 
 impl Source for Text<'_> {
     fn len(&mut self) -> u32 {
-        (decode_table::CSV_HEADER.len() + usize::from(self.head.listed) * ROW) as u32
+        (decode_table::CSV_HEADER.len() + CRLF + usize::from(self.head.listed) * ROW) as u32
     }
 
     fn fill(&mut self, cluster: u32, out: &mut Sector) -> usize {

@@ -549,51 +549,6 @@ pub fn name83_text<'a>(n: &[u8; 11], out: &'a mut [u8; 12]) -> &'a str {
     core::str::from_utf8(&out[..len]).unwrap_or("")
 }
 
-/// The root file of an export that ended before its last cluster (fw csv_io.rs: record changed, lend deadline, save
-/// deadline): after `Volume::replace_len` the entry `entry` is full size over unwritten (stale) clusters, and a
-/// replaced file's chain `old` (first cluster, < 2 = none) may still be allocated with no entry. The export keeps it
-/// pending and calls `remove` in the first granted lend (retried every pass while the drive is refused), so no
-/// partial file and no lost chain stay behind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Partial {
-    pub volume: Volume,
-    pub entry: Entry,
-    pub old: u16,
-}
-
-impl Partial {
-    /// Remove root file `name` while it is still this export's entry (same slot, first cluster, size), and free `old`
-    /// (only then: `old` is orphaned and allocated only as long as the drive is the one of the export). The host may
-    /// have changed the drive since (USB mass storage): a file it put under the name is kept, an already deleted one
-    /// is fine, and another volume (a reformat) is not written at all; `old` is freed with the entry only, so a
-    /// cluster the host's new files took is never freed. Order as `remove`: the unreferenced old chain first, then the
-    /// entry, then its chain (power loss: lost clusters at worst, fsck). A failed free of `old` does not keep the
-    /// entry: both are tried, the first error is returned.
-    pub fn remove<D: Disk>(
-        &self,
-        disk: &mut D,
-        buf: &mut Sector,
-        name: &str,
-    ) -> Result<(), Error<D::Error>> {
-        if Volume::mount(disk)? != self.volume {
-            return Ok(());
-        }
-        let v = &self.volume;
-        let n = name83(name).ok_or(Error::BadName)?;
-        match v.find_in(disk, Dir::Root, &n)? {
-            Some(e)
-                if (e.at, e.cluster, e.size)
-                    == (self.entry.at, self.entry.cluster, self.entry.size) =>
-            {
-                let freed = v.free_chain(disk, buf, self.old);
-                let removed = v.remove(disk, buf, name);
-                freed.and(removed)
-            }
-            _ => Ok(()),
-        }
-    }
-}
-
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 #[cfg(test)]

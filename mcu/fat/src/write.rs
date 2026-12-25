@@ -171,18 +171,19 @@ impl Volume {
         }
     }
 
-    /// Delete the file `path` (a new CSV export replaces the old file). Only a plain file
-    /// (`Entry::is_plain`, else NotAPlainFile). Its entry and the long-name entries right before
-    /// it are
-    /// marked deleted first (directory sector), then its chain is freed (FAT, bounded walk): power
-    /// loss in between leaves lost clusters only (fsck), never a cross-link.
+    /// Delete file `e` of directory `parent` ("" = root), only while the drive still has it
+    /// (`same_file`, else Changed) and only a plain file (`Entry::is_plain`, else NotAPlainFile).
+    /// Its entry and the long-name entries right before it are marked deleted first (directory
+    /// sector), then its chain is freed (FAT, bounded walk): power loss in between leaves lost
+    /// clusters only (fsck), never a cross-link.
     pub fn remove<D: Disk>(
         &self,
         disk: &mut D,
         buf: &mut Sector,
-        path: &str,
+        parent: &str,
+        e: &Entry,
     ) -> Result<(), Error<D::Error>> {
-        let e = self.lookup(disk, path)?.ok_or(Error::NotFound)?;
+        let e = self.same_file(disk, parent, e)?.ok_or(Error::Changed)?;
         if !e.is_plain() {
             return Err(Error::NotAPlainFile);
         }
@@ -213,6 +214,28 @@ impl Volume {
             self.write_meta(disk, sector, buf)?;
         }
         self.free_chain(disk, buf, e.cluster)
+    }
+
+    /// The entry of file `e` as directory `parent` ("" = root) has it now, if it is still the file
+    /// that was looked up: the same volume, slot, name, first cluster and size (the attributes may
+    /// differ). None = the PC replaced, moved or deleted the file, or formatted the drive.
+    #[inline(never)] // one copy for its callers
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn same_file<D: Disk>(
+        &self,
+        disk: &mut D,
+        parent: &str,
+        e: &Entry,
+    ) -> Result<Option<Entry>, Error<D::Error>> {
+        if Volume::mount(disk)? != *self {
+            return Ok(None);
+        }
+        let dir = match self.dir(disk, parent) {
+            Err(Error::NotFound | Error::NotADirectory) => return Ok(None),
+            dir => dir?,
+        };
+        let now = self.find_in(disk, dir, &e.name)?;
+        Ok(now.filter(|now| (now.at, now.cluster, now.size) == (e.at, e.cluster, e.size)))
     }
 
     /// Free the FAT chain starting at `first` (bounded walk, every FAT copy written, `buf` not
@@ -439,15 +462,8 @@ impl Volume {
         index: u32,
         purpose: Purpose,
     ) -> Result<u32, Error<D::Error>> {
-        if Volume::mount(disk)? != *self {
-            return Err(Error::Changed);
-        }
-        let dir = match self.dir(disk, parent) {
-            Err(Error::NotFound | Error::NotADirectory) => return Err(Error::Changed),
-            dir => dir?,
-        };
         let clusters = self.clusters_for(e.size);
-        if self.find_in(disk, dir, &e.name)? != Some(*e) || clusters > self.clusters {
+        if self.same_file(disk, parent, e)? != Some(*e) || clusters > self.clusters {
             return Err(Error::Changed);
         }
         let kept = if purpose == Purpose::Read || disk.table_open() {

@@ -52,6 +52,7 @@ pub mod fpga_update;
 pub mod log;
 pub mod logger;
 pub mod package;
+mod partial;
 pub mod refs;
 pub mod shot;
 #[cfg(test)]
@@ -59,6 +60,7 @@ mod tests;
 
 use fat::{Entry, Sector, Volume};
 pub use fpgamap::file_result::FileResult;
+use partial::Partial;
 
 /// Bytes per FAT cluster / MSC block (one cluster per pass).
 pub const SECTOR: u32 = fat::SECTOR as u32;
@@ -233,7 +235,7 @@ enum Step {
     /// The save ended early with its file partly written: the file (and a replaced file's old chain) removed in the
     /// next granted lend, retried every pass, then the outcome `note`.
     Remove {
-        file: fat::Partial,
+        file: Partial,
         note: FileResult,
     },
 }
@@ -260,8 +262,8 @@ pub enum Pass {
 /// its last flushed row).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // cold
-pub(crate) fn remove_unfinished<D: Lend>(drive: &mut D, file: &fat::Partial, name: &str) {
-    let _ = drive.lend(|d, sector: &mut Sector| file.remove(d, sector, name)); // an error: FAT consistent (lost clusters at worst)
+pub(crate) fn remove_unfinished<D: Lend>(drive: &mut D, file: &Partial) {
+    let _ = drive.lend(|d, sector: &mut Sector| file.remove(d, sector)); // an error: FAT consistent (lost clusters at worst)
 }
 
 /// The one file-save skeleton (request / lend + deadline / open / per-cluster step / finish), owned by a save kind.
@@ -354,7 +356,7 @@ impl FileSave {
     /// The file of this save while it is not finished (from Free / Write on, also one waiting for its removal).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // cold
-    pub(crate) fn unfinished(&self) -> Option<fat::Partial> {
+    pub(crate) fn unfinished(&self) -> Option<Partial> {
         let (volume, entry, old) = match self.step {
             Step::Free { volume, entry, old } => (volume, entry, old),
             Step::Write { volume, entry, .. } | Step::Close { volume, entry, .. } => {
@@ -363,13 +365,13 @@ impl FileSave {
             Step::Remove { file, .. } => return Some(file),
             Step::Idle | Step::Source | Step::Open => return None,
         };
-        Some(fat::Partial { volume, entry, old })
+        Some(Partial { volume, entry, old })
     }
 
     /// The power drops or the scope restarts: no unfinished file stays (`remove_unfinished`).
     pub fn cut<D: Lend>(&self, drive: &mut D) {
         if let Some(file) = self.unfinished() {
-            remove_unfinished(drive, &file, self.name);
+            remove_unfinished(drive, &file);
         }
     }
 
@@ -406,18 +408,12 @@ impl FileSave {
 
     /// The partial file removed (one lend try a pass), then the outcome `note`.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn remove_step<D: Lend>(
-        &mut self,
-        drive: &mut D,
-        file: fat::Partial,
-        note: FileResult,
-    ) -> Pass {
-        let name = self.name;
-        // one lend try a pass; granted = the partial file removed (fat::Partial::remove: a file the host put
+    fn remove_step<D: Lend>(&mut self, drive: &mut D, file: Partial, note: FileResult) -> Pass {
+        // one lend try a pass; granted = the partial file removed (Partial::remove: a file the host put
         // under the name is kept), UNIT ATTENTION
         if drive.present() {
             let lent = drive.lend(|d, sector: &mut Sector| {
-                let _ = file.remove(d, sector, name); // an error: FAT consistent (lost clusters at worst, fsck)
+                let _ = file.remove(d, sector); // an error: FAT consistent (lost clusters at worst, fsck)
             });
             if lent.is_err() {
                 return Pass::Pending;
@@ -478,7 +474,6 @@ impl FileSave {
         entry: Entry,
         old: u16,
     ) -> Pass {
-        let name = self.name;
         let r = drive.lend(|d, sector: &mut Sector| {
             // the host may have written to the drive since the open: `old` is freed only while this save's file
             // is still the one on the drive (same volume, entry and chain), else it could hold live clusters
@@ -486,7 +481,7 @@ impl FileSave {
                 volume.check_entry(d, "", &entry).and_then(|()| volume.free_chain(d, sector, old));
             if r.is_err() {
                 // no full-size file of stale clusters: this save's own file only (a file the host put under the name stays)
-                let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);
+                let _ = Partial { volume, entry, old: 0 }.remove(d, sector);
             }
             r
         });
@@ -513,7 +508,6 @@ impl FileSave {
         cluster: u32,
         src: &mut dyn Source,
     ) -> Pass {
-        let name = self.name;
         let r = drive.lend(|d, sector: &mut Sector| {
             let n = src.fill(cluster, sector);
             sector[n..].fill(0);
@@ -521,7 +515,7 @@ impl FileSave {
             if r.is_err() {
                 // No full-size file of stale clusters left behind: this save's own file only (write_block fails
                 // with Changed exactly when the host replaced the file or the volume; that file stays)
-                let _ = fat::Partial { volume, entry, old: 0 }.remove(d, sector, name);
+                let _ = Partial { volume, entry, old: 0 }.remove(d, sector);
             }
             r
         });
@@ -552,14 +546,13 @@ impl FileSave {
         entry: Entry,
         len: u32,
     ) -> Pass {
-        let name = self.name;
         let r = drive.lend(|d, sector: &mut Sector| {
             let r = volume.shrink_file(d, sector, "", &entry, len);
             if r.is_err() {
                 // this save's own file only, with the size before or after the cut
                 for size in [entry.size, len] {
-                    let own = fat::Partial { volume, entry: Entry { size, ..entry }, old: 0 };
-                    let _ = own.remove(d, sector, name);
+                    let own = Partial { volume, entry: Entry { size, ..entry }, old: 0 };
+                    let _ = own.remove(d, sector);
                 }
             }
             r

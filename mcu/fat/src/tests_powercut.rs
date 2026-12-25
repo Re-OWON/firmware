@@ -209,7 +209,7 @@ const OPS: [(&str, &str, Op, Option<Op>); 8] = [
         |c, v, b| v.replace_len(c, b, "OLD.CSV", 2 * SECTOR as u32 + 1).map(drop),
         None,
     ),
-    ("remove", "OLD.CSV", |c, v, b| v.remove(c, b, "OLD.CSV"), None),
+    ("remove", "OLD.CSV", |c, v, b| crate::test_support::remove_path(v, c, b, "OLD.CSV"), None),
     (
         "shrink",
         "OLD.CSV",

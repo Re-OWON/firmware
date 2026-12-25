@@ -59,7 +59,7 @@ fn is_restored(f: &[u8], flash: &[u8; LEN]) -> bool {
 fn without_file() -> MemDisk {
     let mut d = drive();
     let v = Volume::mount(&mut d).unwrap();
-    v.remove(&mut Unlocked(&mut d), &mut [0; SECTOR], PATH).unwrap();
+    fat::test_support::remove_path(&v, &mut Unlocked(&mut d), &mut [0; SECTOR], PATH).unwrap();
     d.writes.clear();
     d
 }

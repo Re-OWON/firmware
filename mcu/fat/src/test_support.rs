@@ -1,7 +1,7 @@
 //! In-memory disk for host tests: `fat`'s own tests and, through the `test-support` feature
 //! (dev-dependencies only, never the firmware), the tests of the crates that sit on a `Disk` (settings).
 extern crate std;
-use crate::{Disk, SECTOR, Sector};
+use crate::{Disk, Error, SECTOR, Sector, Volume};
 use std::vec::Vec;
 
 /// A RAM image behind `Disk`: every written sector address is logged; `cut` models a power cut.
@@ -65,4 +65,15 @@ impl<D: Disk> Disk for Unlocked<'_, D> {
     fn table_open(&self) -> bool {
         true
     }
+}
+
+/// The file at `path` looked up and removed (`Volume::remove`); NotFound without one.
+pub fn remove_path<D: Disk>(
+    v: &Volume,
+    disk: &mut D,
+    buf: &mut Sector,
+    path: &str,
+) -> Result<(), Error<D::Error>> {
+    let e = v.lookup(disk, path)?.ok_or(Error::NotFound)?;
+    v.remove(disk, buf, path.rsplit_once('/').map_or("", |(dir, _)| dir), &e)
 }

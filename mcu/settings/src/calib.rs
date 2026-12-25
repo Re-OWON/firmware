@@ -75,7 +75,7 @@ pub fn keep<D: Disk>(
                 // A broken cluster chain: the file is removed and made anew in the next round, once.
                 Err(fat::Error::Changed) if !anew => {
                     anew = true;
-                    vol.remove(disk, buf, PATH)?;
+                    vol.remove(disk, buf, DIR, &entry)?;
                     continue 'again;
                 }
                 written => written?,

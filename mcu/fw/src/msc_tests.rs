@@ -135,7 +135,8 @@ fn normal_copy_and_delete_pass_with_no_refusal() {
             v.write_block_at(&mut after, name, &e, c, &[0x30 + c as u8; SECTOR]).unwrap();
         }
     }
-    v.remove(&mut after, &mut s, "PHOTO.BMP").unwrap();
+    let photo = v.lookup(&mut after, "PHOTO.BMP").unwrap().unwrap();
+    v.remove(&mut after, &mut s, "", &photo).unwrap();
     let mut changed = 0;
     for block in 0..(after.0.len() / SECTOR) as u32 {
         let new = block_of(&after.0, block);
@@ -393,7 +394,11 @@ fn only_metadata_below_the_mounted_data_start_marks() {
         let mut kick = || {};
         let mut drive = crate::drive::Drive::new(Some(&r.flash), &r.port, &mut kick, &mut r.disk);
         drive
-            .lend(|d, buf| Volume::mount(d).unwrap().remove(d, buf, "WAVE3.CSV").unwrap())
+            .lend(|d, buf| {
+                let v = Volume::mount(d).unwrap();
+                let e = v.lookup(d, "WAVE3.CSV").unwrap().unwrap();
+                v.remove(d, buf, "", &e).unwrap();
+            })
             .unwrap();
     }
     assert!(r.disk.mount.stale());
