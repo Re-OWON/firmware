@@ -47,7 +47,8 @@ pub fn seg_plan(
             .acq()
             .derive()
             .segments()
-            .min(SEG_CAP) as u8
+            .min(SEG_CAP)
+            .max(u32::from(count)) as u8
     } else {
         last.max.max(count)
     };
