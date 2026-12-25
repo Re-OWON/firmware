@@ -2718,7 +2718,9 @@ fn a_changed_math_choice_measures_math_again() {
         }
         sh.upload_spans(&mut m, true);
         let l = sh.latest_meas(Some(&s), REC).expect("published");
-        (l.seq, l.ch.map(|c| format!("{c:?}")))
+        assert_eq!(l.math_source, math);
+        let shown = if math { vec![l.math] } else { l.ch.to_vec() };
+        (l.seq, shown.iter().map(|c| format!("{c:?}")).collect::<Vec<_>>())
     };
     let new = || TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
     let mut sh = new();

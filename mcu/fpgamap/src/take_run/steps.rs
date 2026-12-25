@@ -329,16 +329,16 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         let total = plan.measure_pops();
         if first == 0 {
             for lane in lanes.into_iter().flatten() {
-                let ch = lane.slot();
-                self.bufs.meas[ch] = if read == 0 {
+                self.bufs.meas[lane.half()] = if read == 0 {
                     levels_state(self.tone_uhz, lane, s, total)
                 } else {
-                    timing_state(&self.res.meas_out[ch], s)
+                    timing_state(&self.res.meas_out[lane.slot()], s)
                 };
             }
         }
-        // one-read measure: read 0 of a RAM lane keeps its codes for the Replay steps
-        let ram = plan.ram_lanes();
+        // one-read measure: read 0 of a RAM lane keeps its codes for the Replay steps (all lanes of
+        // a measure read or none: one record, one arena)
+        let keeps = read == 0 && lanes.into_iter().flatten().any(|l| plan.keeps_codes(l));
         let owner = arena_owner_of(&self.res.fft_next, &self.res.fft, true);
         let (arena, states) = (&mut *self.arena, &mut self.bufs.meas);
         let t0 = clock.now();
@@ -350,16 +350,13 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             math,
             count as usize,
             |lane, off, piece| {
-                let ch = lane.slot();
                 let k0 = first as usize + off;
-                if let Some(k) =
-                    (read == 0 && ram[ch]).then(|| kept_codes(arena, plan, lane, owner)).flatten()
-                {
+                if let Some(k) = keeps.then(|| kept_codes(arena, plan, lane, owner)).flatten() {
                     for (d, &p) in k[k0..k0 + piece.len()].iter_mut().zip(piece) {
                         *d = p as u8;
                     }
                 }
-                match &mut states[ch] {
+                match &mut states[lane.half()] {
                     MeasState::LevelHistogram(l) => l.add(piece),
                     MeasState::Timing(t) => feed_timing(t, piece, |p| p as u8),
                     MeasState::Idle => {}
@@ -370,8 +367,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         self.res.times.measure_popped(clock, t0, wait);
         if first + u32::from(count) >= total {
             for lane in lanes.into_iter().flatten() {
-                let ch = lane.slot();
-                finish_state(&mut self.bufs.meas[ch], &mut self.res.meas_out[ch]);
+                finish_state(&mut self.bufs.meas[lane.half()], &mut self.res.meas_out[lane.slot()]);
             }
         }
         StepEnd::Finished
@@ -384,10 +380,10 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn replay(&mut self, lane: Lane, first: u16, count: u16) -> StepEnd {
         let Run { plan, setup: s, deferred, .. } = &*self.run;
-        let ch = lane.slot();
+        let slot = lane.slot();
         let total = plan.measure_pops();
         let range = first as usize..(first + count) as usize;
-        let state = &mut self.bufs.meas[ch];
+        let state = &mut self.bufs.meas[lane.half()];
         let of_fft = plan.replays_fft_codes(lane);
         if of_fft {
             let Some(codes) = fft_input_codes(self.arena, plan, *deferred, lane, self.res)
@@ -396,7 +392,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
                 return StepEnd::Failed(Fail::ReplayFftCodes);
             };
             if first == 0 {
-                *state = timing_state(&self.res.meas_out[ch], s);
+                *state = timing_state(&self.res.meas_out[slot], s);
             }
             if let MeasState::Timing(t) = state {
                 // i16 codes -> their low byte = the u8 code (as the FIFO read 1)
@@ -404,13 +400,13 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             }
         } else {
             // a kept-codes Replay implies a RAM lane, so the run owns the arena
-            // (scope_core::take::Plan::ram_lanes)
+            // (scope_core::take::Plan::keeps_codes)
             let owner = arena_owner_of(&self.res.fft_next, &self.res.fft, true);
             let Some(kept) = kept_codes(self.arena, plan, lane, owner) else {
                 return StepEnd::Failed(Fail::ReplayCodes);
             };
             if first == 0 {
-                *state = timing_state(&self.res.meas_out[ch], s);
+                *state = timing_state(&self.res.meas_out[slot], s);
             }
             // the kept u8 codes directly (Sample for u8; no stage copy, zone runs not cut at 64)
             if let MeasState::Timing(t) = state {
@@ -418,7 +414,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
             }
         }
         if u32::from(first + count) >= total {
-            finish_state(state, &mut self.res.meas_out[ch]);
+            finish_state(state, &mut self.res.meas_out[slot]);
             // Early compute start: the last reader of the FFT input codes is done (the plan has the
             // replay right behind the FFT pops, no FFT pop after it), so a deferred carrier's FFT
             // is Loaded now, not at Done: its compute step 0 may window the codes in the READY wait
@@ -460,10 +456,9 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         // shared FFT pops (scope_core::take::Plan::levels_lane): read 0 of the levels lane also
         // feeds its Levels with the first `total` pops (= the dropped measure read 0: same record,
         // window start 0)
-        let ch = lane.slot();
         let total = plan.measure_pops() as usize;
         let levels = read == 0 && plan.levels_lane() == Some(lane);
-        let state = &mut self.bufs.meas[ch];
+        let state = &mut self.bufs.meas[lane.half()];
         if levels && first == 0 {
             *state = levels_state(self.tone_uhz, lane, s, total as u32);
         }
@@ -499,7 +494,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         }
         if levels && first <= total && total <= end && matches!(state, MeasState::LevelHistogram(_))
         {
-            finish_state(state, &mut self.res.meas_out[ch]);
+            finish_state(state, &mut self.res.meas_out[lane.slot()]);
         }
         StepEnd::Finished
     }

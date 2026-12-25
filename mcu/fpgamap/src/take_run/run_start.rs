@@ -74,8 +74,10 @@ impl TakeRunner<'_> {
         }
         // in place (no array temporaries: the main-loop frame guard, swd_app_flash 1024 B per
         // frame)
-        for (m, o) in self.bufs.meas.iter_mut().zip(self.res.meas_out.iter_mut()) {
+        for m in &mut self.bufs.meas {
             *m = MeasState::Idle;
+        }
+        for o in &mut self.res.meas_out {
             *o = RunMeas::default();
         }
     }
@@ -141,7 +143,7 @@ impl TakeRunner<'_> {
         let measure_math = self.res.measures_math();
         // FFT-run measure thinning (8K too): the ages of the published values (Plan ignores them
         // without an FFT take)
-        let meas_age = Some(self.res.meas_age(s, gen, measure_math, ms));
+        let meas_age = Some(self.res.meas_age(s, gen, ms));
         let cfg = scope_core::take::Config {
             display: win,
             depth: acq.depth.samples(),

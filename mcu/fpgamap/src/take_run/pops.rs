@@ -47,8 +47,8 @@ pub(super) fn capture_run_means<B: Bus>(
     }
 }
 
-/// One-read measure: the kept read-0 codes of `lane` = arena half `lane` (MEASURE_MAX_POPS bytes); None unless the
-/// run owns the arena and its plan keeps codes there (scope_core::take::Plan::codes_in_arena).
+/// One-read measure: the kept read-0 codes of `lane` = its arena half (`Lane::half`,
+/// MEASURE_MAX_POPS bytes); None unless the run owns the arena and its plan keeps codes there (scope_core::take::Plan::codes_in_arena).
 /// `owner` = Results::arena_owner(true).
 /// The slice borrows `arena` (main loop only, inside a run: `poll`).
 #[inline(always)] // a select of the half, smaller in its callers
@@ -64,7 +64,7 @@ pub(super) fn kept_codes<'r>(
     }
     // the run owns the arena (checked above); a half is ARENA_POINTS codes of i16
     let (first, second) = arena.as_flattened_mut().split_at_mut(ARENA_POINTS);
-    let half = if lane.slot() == 0 { first } else { second };
+    let half = if lane.half() == 0 { first } else { second };
     Some(view_mut::<KeptCodes>(half))
 }
 

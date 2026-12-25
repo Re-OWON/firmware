@@ -50,7 +50,7 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `text` in the words the recorded digests were taken over: the FFT view's unit as the two flags
 /// `linear` and `dbv`, a compute step as its number, the held split as `RecSplit(n)` with
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
-/// under their names of then.
+/// under their names of then, the copy with the flag `math`, never set in it.
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -68,6 +68,11 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
         ("RunMeas", "MeasShadow"),
     ] {
         text = text.replace(name, recorded);
+    }
+    let mut done = 0;
+    while let Some(at) = text[done..].find("run_mean: ") {
+        done += at + text[done + at..].find(" }").expect("the end of the measure copy");
+        text.insert_str(done, ", math: false");
     }
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));
@@ -158,7 +163,12 @@ impl Log {
         let lanes = digest(&(sh.spans(), sh.shown_lane2()));
         // the log digests each slot's ms, u32::MAX = none
         let renewed = sh.res.meas_renewed.map(|t| t.age(0).map_or(u32::MAX, u32::wrapping_neg));
-        let meas = digest(&(sh.meas(0), sh.meas(1), renewed));
+        let [ch1, ch2, math] = [Lane::Ch1, Lane::Ch2, Lane::Math].map(|l| sh.meas(l.slot()));
+        let meas = if sh.res.measures_math() {
+            digest(&(ch1, ch2, math, renewed))
+        } else {
+            digest(&(ch1, ch2, &renewed[..2]))
+        };
         let clocks = digest(&(sh.meas_split_cycles(), sh.ready_cycles()));
         let fft = digest(&sh.fft().map(|f| f.spectrum()));
         let arena = digest(&sh.arena.as_flattened());
@@ -349,18 +359,18 @@ Ok(true): 2x1 3x1 4x1 2x1 3x1 8x8 2x1 3x1 9x32 2x1 3x1 4x8 10x1 11x1 12x1 13x1 1
   17x1 2x1 3x1 4x8 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 5x1 7!x1 spans 7
   pops 66136 bursts 512 bus b14ee851 decode 33925304
   lanes 268ff716 meas b88d5e4d clocks e4850765 fft 8ab7afe0 arena b8c1800a
-Ok(false): 2x1 3x1 4x2 2x1 3x1 8x4 5x1 9x16 7!x1 spans 7
-  pops 8792 bursts 87 bus f159ed33 decode 33925304
-  lanes 967b16bf meas d60027f8 clocks a167a69f fft 304ff7fb arena e2b7ab6c
+Ok(false): 2x1 3x1 4x2 2x1 3x1 8x4 9x16 2x1 3x1 8x8 5x1 9x32 7!x1 spans 7
+  pops 16984 bursts 151 bus fa7bc995 decode 33925304
+  lanes 967b16bf meas 3689ef01 clocks e0e23c23 fft 304ff7fb arena 8993ccb6
 Ok(true): 2x1 3x1 4x2 2x1 3x1 4x4 5x1 9x16 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 7!x1 spans 7
   pops 8792 bursts 87 bus f159ed33 decode 33925304
-  lanes 091ae518 meas 4d89b0e8 clocks e14306b3 fft 1d95c61c arena 3ba69586
+  lanes 091ae518 meas 6143003a clocks e14306b3 fft 1d95c61c arena 3ba69586
 Ok(false): 2x1 3x1 4x1 2x1 3x1 20x3 2x1 3x1 8x8 5x1 9x32 7!x1 spans 7
   pops 9866 bursts 73 bus 5267e0c8 decode e3efabbd
   lanes 0b84a088 meas 23febd1b clocks b0c030e0 fft 304ff7fb arena 8993ccb6
-Ok(false): 2x1 3x1 4x2 2x1 3x1 20x3 2x1 3x1 8x4 5x1 9x16 7!x1 spans 7
-  pops 9866 bursts 96 bus 5267e0c8 decode bb972e47
-  lanes 967b16bf meas d60027f8 clocks 55ea926b fft 304ff7fb arena e2b7ab6c
+Ok(false): 2x1 3x1 4x2 2x1 3x1 20x3 2x1 3x1 8x4 9x16 2x1 3x1 8x8 5x1 9x32 7!x1 spans 7
+  pops 18058 bursts 160 bus 0791cb2a decode bb972e47
+  lanes 967b16bf meas 3689ef01 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Ok(true): 2x1 3x1 4x1 2x1 3x1 4x4 5x1 9x16 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 7!x1 spans 5
   pops 8792 bursts 64 bus f159ed33 decode 33925304
   lanes 0b84a088 meas 626f3870 clocks e14306b3 fft fa284bea arena 471535f8

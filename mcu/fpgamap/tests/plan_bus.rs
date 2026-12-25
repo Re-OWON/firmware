@@ -134,9 +134,9 @@ fn decodes(base: Config) -> Vec<Config> {
     DECODES.iter().flat_map(|&lane| [take(lane, true), take(lane, false)]).collect()
 }
 
-/// `configs` with measure results of different ages: both due, one due, none due.
+/// `configs` with measure results of different ages: all due, CH2 due, CH1 and Math due, none due.
 fn aged(configs: Vec<Config>) -> Vec<Config> {
-    let ages = [[u32::MAX; 2], [0, 700], [700, 0], [0, 0]];
+    let ages = [[u32::MAX; 3], [0, 700, 0], [700, 0, 700], [0; 3]];
     configs.iter().flat_map(|c| ages.map(|age| Config { meas_age: Some(age), ..*c })).collect()
 }
 
@@ -153,6 +153,7 @@ fn every_plan_kind_keeps_its_bus_traffic() {
         ("display", vec![NONE]),
         ("measure", vec![MEASURE]),
         ("measure math", vec![MEASURE_MATH]),
+        ("measure math and due channels", aged(vec![MEASURE_MATH])),
         ("measure, arena busy", vec![busy(MEASURE), busy(MEASURE_MATH)]),
         ("decode", decodes(NONE)),
         ("decode, measure", decodes(MEASURE)),
@@ -186,10 +187,11 @@ fn every_plan_kind_keeps_its_bus_traffic() {
 }
 
 /// (kind, plans run, registers written, points popped, CRC of the sequence).
-const PLANS: [(&str, u32, u32, u64, u32); 20] = [
+const PLANS: [(&str, u32, u32, u64, u32); 21] = [
     ("display", 720, 2700, 868050, 0xB31AC557),
     ("measure", 720, 5076, 14652324, 0x417940A1),
     ("measure math", 720, 3492, 5462808, 0x51F8F4D7),
+    ("measure math and due channels", 2880, 19512, 54014538, 0xC010BB9B),
     ("measure, arena busy", 1440, 10008, 21993684, 0xF8AEF92D),
     ("decode", 4320, 21960, 17146050, 0xA697CF3D),
     ("decode, measure", 4320, 36216, 99851694, 0xD0508C4B),
@@ -198,13 +200,13 @@ const PLANS: [(&str, u32, u32, u64, u32); 20] = [
     ("fft 8K, measure", 600, 7968, 26088768, 0xA596C3B9),
     ("fft 8K, measure math", 600, 6528, 17159724, 0xC63C32C8),
     ("fft 8K, measure thinned", 2400, 28272, 74299656, 0xB6F6E123),
-    ("fft 8K, measure math thinned", 2400, 23136, 43101792, 0x3C172C07),
+    ("fft 8K, measure math thinned", 2400, 29472, 75505176, 0xC3F8BE2F),
     ("fft 8K deferred", 2400, 28272, 74299656, 0xB6F6E123),
     ("fft 16K", 450, 4170, 8587695, 0xD9F8FBE3),
     ("fft 16K, measure", 450, 6954, 29360091, 0xD4C918F8),
     ("fft 16K, measure math", 450, 5850, 21090453, 0xC05DB738),
     ("fft 16K, measure thinned", 1800, 25176, 90128982, 0x8BC5ACCE),
-    ("fft 16K, measure math thinned", 1800, 21192, 61176744, 0x2825D79B),
+    ("fft 16K, measure math thinned", 1800, 26136, 91646022, 0x4F74F927),
     ("fft 16K deferred", 1800, 25176, 90128982, 0x8BC5ACCE),
     ("fft and decode", 3600, 56256, 177317922, 0xB1D043B3),
 ];

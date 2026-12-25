@@ -44,23 +44,18 @@ pub(super) fn poll_done(
         if carry_kept(res, plan, s, gen, ms) {
             res.meas_seq = res.meas_seq.wrapping_add(1);
         }
-        let latest = res.latest_meas.insert(LatestMeas {
+        // Math has no `run_mean`: the FPGA running means are those of the channels, so its mean has
+        // no bound.
+        // HYPOTHESIS: the bound only fixes a clock alias; a Math mean off the take mean shows it
+        //     wrong.
+        res.latest_meas = Some(LatestMeas {
             setup: *s,
             gen,
             seq: res.meas_seq,
-            ch: res.meas_out,
+            ch: [res.meas_out[0], res.meas_out[1]],
+            math: res.meas_out[Lane::Math.slot()],
+            math_source: plan.measures_math(),
         });
-        if plan.measures_math() {
-            // the FPGA running means are those of the channels, not of the Math stream: no mean
-            // bound. Edited in place: a copy of `meas_out` here would put poll_done at 1636 B (> 1
-            // KB frame limit).
-            // HYPOTHESIS: the bound only fixes a clock alias; a Math mean off the take mean shows
-            //     it wrong.
-            for m in latest.ch.iter_mut() {
-                m.run_mean = None;
-            }
-            latest.ch[0].math = true;
-        }
         if let Some(f) = res.fft.as_mut() {
             f.done = true;
             if let Some(cfg) = f.view.filter(|_| f.kept) {
@@ -83,35 +78,37 @@ pub(super) fn poll_done(
     }
 }
 
-/// FFT-run measure thinning (8K too) (scope_core::take::Config::meas_age), before the publish of
-/// `meas_out`: a lane slot the run measured is renewed at `ms`; a slot it skipped
-/// (`Plan::measure_kept`) carries its published values (same setup, record generation and measure
-/// source as `latest_meas`, as `Results::meas_age` judged at the start), else it stays empty and
-/// unrenewed. Returns whether the publish is a new measurement (`LatestMeas::seq` counts it): false
-/// only for a thinned run that measured no lane (a carry-only publish; a run without thinning
-/// measures every lane it measures at all, so it is true). Own frame: the RunMeas copies stay
-/// out of poll_done's.
+/// Measure thinning (scope_core::take::Config::meas_age), before the publish of `meas_out`: a lane
+/// slot the run measured is renewed at `ms`; a slot it skipped (`Plan::measure_kept`) carries its
+/// published values (same setup and record generation as `latest_meas`, as `Results::meas_age`
+/// judged at the start), else it stays empty and unrenewed. Returns whether the publish is a new
+/// measurement of the measure source (`LatestMeas::seq` counts it). Math source: the run measured
+/// the Math stream; the channels beside it never count. Channel source: false only for a thinned
+/// run that measured no lane (a carry-only publish; a run without thinning measures every lane it
+/// measures at all, so it is true). Own frame: the RunMeas copies stay out of poll_done's.
 #[inline(never)]
 pub(super) fn carry_kept(res: &mut Results, plan: &Plan, s: &Setup, gen: u32, ms: u32) -> bool {
     let (mut renewed, mut kept) = (false, false);
-    let same = res
-        .latest_meas
-        .as_ref()
-        .is_some_and(|l| l.setup == *s && l.gen == gen && l.is_math() == plan.measures_math());
-    for slot in 0..2u8 {
-        let i = slot as usize;
+    let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *s && l.gen == gen);
+    for lane in [Lane::Ch1, Lane::Ch2, Lane::Math] {
+        let i = lane.slot();
+        let slot = i as u8;
         let carried = plan.measure_kept(slot);
         kept |= carried;
         if plan.measure_renews(slot) {
             renewed = true;
             res.meas_renewed[i] = RenewedAt::at(ms);
         } else if let Some(l) = res.latest_meas.as_ref().filter(|_| same && carried) {
-            res.meas_out[i] = l.ch[i];
+            res.meas_out[i] = if lane == Lane::Math { l.math } else { l.ch[i] };
         } else {
             res.meas_renewed[i] = RenewedAt::NEVER;
         }
     }
-    renewed || !kept
+    if plan.measures_math() {
+        plan.measure_renews(Lane::Math.slot() as u8)
+    } else {
+        renewed || !kept
+    }
 }
 
 /// The hold mode over the finished frame `cur` of `run` (edited in place: a frame copy here breaks
