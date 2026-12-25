@@ -576,12 +576,12 @@ fn a_relative_band_follows_the_running_mean() {
         assert_eq!(level_writes(&mut bus), [], "inside the dead band");
     }
     // stopped: nothing is written; running again: the band follows
-    let mut shown = s;
+    let shown = s;
     set_mean(&mut a, &mut bus, 20);
-    assert!(a.run_stop(&mut bus, &mut shown));
+    assert!(a.run_stop(&mut bus, &shown));
     a.follow_trig_mean(&mut bus, &shown);
     assert_eq!(level_writes(&mut bus), []);
-    assert!(!a.run_stop(&mut bus, &mut shown));
+    assert!(!a.run_stop(&mut bus, &shown));
     a.follow_trig_mean(&mut bus, &shown);
     assert_eq!(level_writes(&mut bus), [92, -8]);
     // a finished Single holds its record: nothing is written
