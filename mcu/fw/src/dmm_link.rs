@@ -434,6 +434,19 @@ mod tests {
         assert!(link.rx_overrun(), "sticky until the next open");
     }
 
+    /// FWA-81: `run` is refused on a closed link and taken on an open idle one (the two `dmm::pass`
+    /// callers drop the result for these reasons).
+    #[test]
+    fn run_is_taken_after_open_only() {
+        let (_dma, receive) = crate::dma::Dma::host();
+        let mut link = DmmLink::new(host_usart(), receive);
+        assert!(!link.run(dmm::mode_plan(), 0), "closed link");
+        link.host_open();
+        link.abort();
+        assert!(link.run(dmm::mode_plan(), 0), "open and idle");
+        assert!(!link.run(dmm::mode_plan(), 0), "busy");
+    }
+
     fn ring_bytes(at: usize, bytes: &[u8]) {
         for (i, b) in bytes.iter().enumerate() {
             // SAFETY: a test write into the static ring, the hardware's part (nothing else writes

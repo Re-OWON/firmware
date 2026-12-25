@@ -866,6 +866,8 @@ fn recall_starts_with_the_recalled_setup_and_reports_a_refused_start() {
     assert_eq!(app.apply(Command::Recall(s), &mut fresh), refused);
     let bus = &fresh.bus;
     assert_eq!((*app.user(), *app.acq_setup(), bus.writes().len()), (s, None, 0));
+    // the refusal waits as the start note for the fw to show (keys.rs recall_setup)
+    assert_eq!(app.take_start_note(), Some(ui::note::Message::CalibrationBad));
 }
 
 #[test]
