@@ -1669,7 +1669,9 @@ mod tests {
                     t.finish()
                 });
                 timed += t.map_or(0, |t| usize::from(t.rising >= 2));
-                for b in format!("{lr:?}{t:?}").bytes() {
+                // GOLDEN was taken while `SignalLevels` was named `LevelResult`
+                let text = format!("{lr:?}{t:?}").replace("SignalLevels", "LevelResult");
+                for b in text.bytes() {
                     h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
                 }
             }
