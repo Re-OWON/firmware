@@ -572,7 +572,7 @@ module tb_gen;
     -> fire_ev; burst_run(3, 2, 400, 3000, -1);
     check("manual: second command = one burst of 3 cycles, then idle 3000 clocks", berr, 0);
     // two commands at the shortest write distance: the first burst (1 cycle = 4 samples, 3 of them not point 0) is over
-    `F_GEN_BURST_COUNT = 1; restart_bit = 1; settle; restart_bit = 0;   // the phase of the model starts again with the apply
+    `F_GEN_BURST_COUNT = 1; settle;
     -> fire_ev; repeat (WRITE_GAP_MIN) @(posedge clk); -> fire_ev;
     n = 0; for (i = 0; i < 1000; i = i + 1) begin @(posedge clk); n = n + (code != n13(8)); end
     check("manual: two commands in a row = two bursts", n, 6);
