@@ -233,8 +233,8 @@ def python_functions(rel):
     """[(name, lines, parameters)]; `elaborate` of the design is held by fpga/verify/structure_check.py, its lines are not listed."""
     try:
         tree = ast.parse(text_of(rel), rel)
-    except SyntaxError:
-        return []
+    except SyntaxError as e:
+        raise GateError(f'{rel}: does not parse ({e.msg}, line {e.lineno}): its functions cannot be counted')
     out = []
     for x in ast.walk(tree):
         if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -281,8 +281,11 @@ def measure():
 
 def keep(got, kind, rel, name, number, limit):
     if number > limit:
-        key = (kind, rel, name)
-        got[key] = max(got.get(key, 0), number)
+        key, copy = (kind, rel, name), 1
+        while key in got:                    # a second item of one name is its own row, NAME#2
+            copy += 1
+            key = (kind, rel, f'{name}#{copy}')
+        got[key] = number
 
 
 def exempt_rows():
@@ -383,8 +386,12 @@ def attributes_of(text, m):
     return '\n'.join(out)
 
 
+# a file named by source: path attribute (also in cfg_attr), include!, include_str!, include_bytes!
+PATH_USES = re.compile(r'#\[[^\]]*?\bpath\s*=\s*"([^"]+)"|\binclude(?:_str|_bytes)?!\s*\(\s*"([^"]+)"')
+
+
 def check_paths():
-    """A #[path] whose target is outside its crate, outside test code, and not one of the 7 listed."""
+    """A #[path] or include! whose target is outside its crate, outside test code, and not listed."""
     msgs = []
     for rel in rel_files(['mcu'], ('.rs',)):
         if is_test_file(rel):
@@ -392,16 +399,16 @@ def check_paths():
         text = text_of(rel)
         regions = test_regions(rel)
         mask = mask_rust(text)
-        for m in re.finditer(r'#\[path\s*=\s*"([^"]+)"\]', text):
+        for m in PATH_USES.finditer(text):
             if mask[m.start():m.start() + 6].strip() == '':
                 continue                                # inside a comment
             crate = '/'.join(rel.split('/')[:2]) + '/'
-            target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1)))
+            target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1) or m.group(2)))
             near = attributes_of(text, m)
             if target.startswith(crate) or 'cfg(test)' in near or any(a <= m.start() <= b for a, b in regions) or is_test_file(target):
                 continue
             if (rel, target) not in LISTED_PATHS:
-                msgs.append(f'{rel}: #[path] leaves its crate outside test code: {target}')
+                msgs.append(f'{rel}: {"#[path]" if m.group(1) else "include!"} leaves its crate outside test code: {target}')
     return msgs
 
 
@@ -594,10 +601,12 @@ def cargo_bin():
 
 
 def cargo_findings(cwd, args, env=None, command='clippy'):
-    """`cargo COMMAND ARGS` in `cwd`: every `file:line:col: warning` / `error` line once; a failed run without such a line gives its output."""
+    """`cargo COMMAND ARGS` in `cwd`: every `warning` / `error` line once, with a position (`file:line:col:`) or without (a
+    manifest or a build message); a failed run without such a line gives its output."""
     r = subprocess.run([cargo_bin(), command, *args, '--message-format', 'short'], capture_output=True, text=True, cwd=cwd,
                        env=dict(os.environ, **(env or {})))
-    found = sorted(set(l for l in r.stdout.splitlines() + r.stderr.splitlines() if re.match(r'\S+:\d+:\d+: (warning|error)', l)))
+    found = sorted(set(l for l in r.stdout.splitlines() + r.stderr.splitlines()
+                       if re.match(r'(?:\S+:\d+:\d+: )?(warning|error)\b', l) and not re.search(r'generated \d+ warnings?\b', l)))
     if r.returncode and not found:
         found = [f'cargo {command} failed: ' + ' '.join(args) + '\n' + (r.stdout + r.stderr)[-600:]]
     return found
