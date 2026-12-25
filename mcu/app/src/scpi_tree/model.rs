@@ -264,6 +264,9 @@ pub struct Facts<'a> {
     pub depth_override: Option<scope_core::acq::Depth>,
     /// The segmented record of the shown acquisition (`SegFacts`; all 0 when it is not segmented).
     pub seg: SegFacts,
+    /// The generation of the shown record (`RecordView::gen`): the held decode job's list is of it
+    /// or old (`DecodeJob::lists_of`).
+    pub record_gen: u32,
     /// The held decode job (fw AcqState::decode), read by `:DECode:DATA?` / `:DECode:COUNt?`.
     pub decode: &'a scope_core::decode::job::DecodeJob,
 }
@@ -326,6 +329,7 @@ impl Facts<'static> {
             fft_size: scope_core::take::FftSize::K8,
             depth_override: None,
             seg: SegFacts { count: 0, index: 0, time_clocks: 0 },
+            record_gen: 0,
             decode: &NO_DECODE,
         }
     }

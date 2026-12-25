@@ -41,6 +41,7 @@ fn bench() -> Bench {
     b.app.settings.set_decode(DecodeItem::Decode.put(DEFAULT, 1));
     b.app.settings.set_decode_list(true);
     b.facts.stopped = true;
+    b.facts.record_gen = 2; // the generation `job` decoded
     b.facts.decode = job(0);
     b
 }
@@ -250,11 +251,14 @@ fn a_page_not_held_waits_for_the_set_before_it() {
 /// took the new ones, and its rows are not answered meanwhile: the query waits for the job.
 #[test]
 fn a_list_of_the_options_before_the_last_set_is_never_answered() {
-    let after = DecodeItem::Format.put(DecodeItem::Decode.put(DEFAULT, 1), 1);
+    let after = DecodeItem::Parity.put(DecodeItem::Decode.put(DEFAULT, 1), 1);
     let mut b = bench();
     b.app.settings.set_decode(after); // the set of the message before, applied
     let mut waited = false;
     let sent = parts(&mut b, ":DEC:DATA? 0", |b, need| {
+        if need == Need::Room {
+            return true; // the page streams through the reply buffer
+        }
         assert_eq!(need, Need::Page { page: 0, table: Some(0) });
         waited = true;
         b.facts.decode = job_of(0, after); // the job took the options
@@ -264,7 +268,10 @@ fn a_list_of_the_options_before_the_last_set_is_never_answered() {
     let mut now = bench();
     now.app.settings.set_decode(after);
     now.facts.decode = job_of(0, after);
-    let expect = parts(&mut now, ":DEC:DATA? 0", |_, _| unreachable!("the job holds the list"));
+    let expect = parts(&mut now, ":DEC:DATA? 0", |_, need| {
+        assert_eq!(need, Need::Room, "the job holds the list: no wait");
+        true
+    });
     assert_eq!(sent, expect);
     b.no_error();
 }
@@ -273,7 +280,28 @@ fn a_list_of_the_options_before_the_last_set_is_never_answered() {
 #[test]
 fn a_count_of_the_options_before_the_last_set_is_never_answered() {
     let mut b = bench();
-    b.app.settings.set_decode(DecodeItem::Format.put(DecodeItem::Decode.put(DEFAULT, 1), 1));
+    b.app.settings.set_decode(DecodeItem::Parity.put(DecodeItem::Decode.put(DEFAULT, 1), 1));
+    let sent = parts(&mut b, ":DEC:COUN?", |_, _| unreachable!("COUNt? does not wait"));
+    assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", STALE));
+}
+
+/// The job holds the list of an earlier record: the page waits for the record held now.
+#[test]
+fn a_list_of_another_record_is_never_answered() {
+    let mut b = bench();
+    b.facts.record_gen = 3;
+    let mut waited = false;
+    let sent = parts(&mut b, ":DEC:DATA? 0", |b, need| {
+        if need == Need::Room {
+            return true;
+        }
+        waited = true;
+        b.facts.record_gen = 2; // the job decoded the record held now
+        true
+    });
+    assert!(waited, "the old record answered: {:?}", sent.concat().get(..40));
+    let mut b = bench();
+    b.facts.record_gen = 3;
     let sent = parts(&mut b, ":DEC:COUN?", |_, _| unreachable!("COUNt? does not wait"));
     assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", STALE));
 }

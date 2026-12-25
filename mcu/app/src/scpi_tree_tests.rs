@@ -2210,6 +2210,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     decoded(&mut j, Key::new(1, on, win, DEC_RATE), &rec);
     assert_eq!(j.entries().0.iter().map(|e| e.byte()).collect::<Vec<_>>(), b"AB");
     b.facts.decode = leak(j);
+    b.facts.record_gen = 1;
     assert_eq!(b.run(":DEC:COUN?"), "2");
     let page0 = b.run(":DEC:DATA? 0");
     let rows: Vec<&str> = page0.split("\r\n").collect();
@@ -2246,6 +2247,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
     b.facts.decode = leak(j);
+    b.facts.record_gen = 2;
     assert_eq!(b.run(":DEC:COUN?"), "70");
     let page0 = b.run(":DEC:DATA? 0");
     assert_eq!(page0.matches("\r\n").count(), 64);
@@ -2343,6 +2345,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
     b.facts.decode = leak(j);
+    b.facts.record_gen = 3;
     assert_eq!(b.run(":DEC:COUN?"), "261");
     let mut rows_seen = 0;
     for page in 0..=4u8 {
