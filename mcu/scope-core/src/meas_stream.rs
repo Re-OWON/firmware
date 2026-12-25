@@ -967,7 +967,7 @@ mod tests {
     #[test]
     fn small_sine_shows_its_rise_and_fall_time() {
         let missed = small_sine_swings_missed(|f| {
-            measure(&(0..4000).map(|n| f(n as f64).round() as i8).collect::<Vec<_>>())
+            measure(&(0..4000).map(|n| f(f64::from(n)).round() as i8).collect::<Vec<_>>())
                 .1
                 .unwrap_or_default()
         });

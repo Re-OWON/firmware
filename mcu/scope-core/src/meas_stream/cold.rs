@@ -38,8 +38,8 @@ const NOISE_LONGEST: i32 = 12 * SUB32;
 /// and squares of 4 to 60 codes amplitude with noise of 1 to 8 codes. With 14 right periods of
 /// PEAK records are hidden, with 16 wrong widths are shown.
 const EVEN_VARIANCE: u64 = 15;
-/// The same for a record with half codes (`Timing::of`), 1 / 36 (a deviation of 17 %). Derived: only
-/// that it is stricter, as without the rounding of the middles the edges are more even. Fitted: 36,
+/// The same for a record with half codes (`Timing::of`), 1 / 36 (a deviation of 17 %). Derived:
+/// only that it is stricter, as without the rounding of the middles the edges are more even. Fitted: 36,
 /// on the same signals as PEAK records: 26 to 40 show none of their periods wrong, but with 30 and
 /// 33 a sine of 100 steps as small as its noise shows a wrong period.
 const EVEN_VARIANCE_HALF_CODES: u64 = 36;

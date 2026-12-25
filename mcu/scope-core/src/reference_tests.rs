@@ -227,7 +227,8 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds, even: i128) -> new_m
     let rise = slopes(true);
     let (rises, high, low) = counted_edges(&edges, hyst, rise.count as usize);
     // Below a hyst of 8 codes, and when fewer than 3/4 of these edges swing from 10 % to 90 %,
-    // noise made the times between them uneven: their variance is above 1/even of their mean squared.
+    // noise made the times between them uneven: their variance is above 1/even of their
+    // mean squared.
     let gaps: Vec<i128> = rises.windows(2).map(|w| i128::from(w[1] - w[0])).collect();
     let (n, sum) = (gaps.len() as i128, gaps.iter().sum::<i128>());
     let variance_n2 = n * gaps.iter().map(|g| g * g).sum::<i128>() - sum * sum;
@@ -306,8 +307,8 @@ fn measure_equals_its_definition() {
 /// Small sines with noise up to their own size, as plain samples and as the (min, max) pairs of a
 /// PEAK record: `Timing` gives what the definition gives for the samples, or for the middles of the
 /// pairs. These are exact below a span of 32 codes, where the times of the edges must be more even
-/// (1/36), and whole codes, rounded down, from there on. With missed cycles the verdict of the pairs
-/// is taken as given.
+/// (1/36), and whole codes, rounded down, from there on. With missed cycles the verdict of the
+/// pairs is taken as given.
 #[test]
 fn timing_of_small_noisy_records_equals_its_definition() {
     let mut r = Lcg(2512);
