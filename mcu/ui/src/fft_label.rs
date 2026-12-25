@@ -210,11 +210,15 @@ const OFFSET_1X_TENTHS: [i16; fpgamap::fe::VDIV_UV.len()] = {
     let mut t = [0i16; fpgamap::fe::VDIV_UV.len()];
     let mut i = 0;
     while i < t.len() {
-        let (mut x, mut d) = (fpgamap::fe::VDIV_UV[i], FS_RMS_DIV_TENTHS - 1200);
+        let (mut x, mut d, mut ten) = (fpgamap::fe::VDIV_UV[i], FS_RMS_DIV_TENTHS - 1200, 1);
+        let v = x;
         while x >= 10 {
             x /= 10;
+            ten *= 10;
             d += 200;
         }
+        // the table keeps the first digit only: a V/div such as 2.5 V would read as 2 V
+        assert!(x * ten == v, "a V/div of VDIV_UV is one digit x 10^k");
         t[i] = (d + LOG20_TENTHS[x as usize - 1]) as i16;
         i += 1;
     }
