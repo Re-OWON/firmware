@@ -14,46 +14,24 @@ use table::*;
 /// One complete console line (not empty) -> its action: the first table row that takes the line,
 /// else `ERR unknown command`.
 pub(crate) fn parse_line(line: &[u8]) -> Action {
-    let g: &'static [u8] = &GRAMMAR;
-    let mut at = 0;
-    let mut next_row = 0;
-    while at < g.len() {
-        let row = next_row;
-        next_row += 1;
-        let (kind, klen) = (g[at] >> KIND_SHIFT, usize::from(g[at] & ((1 << KIND_SHIFT) - 1)));
-        let key = &g[at + 1..at + 1 + klen];
-        at += 1 + klen;
-        let mut err: &'static [u8] = &[];
-        let mut range = (0, 0);
-        if kind != EXACT {
-            let elen = usize::from(g[at]);
-            err = &g[at + 1..at + 1 + elen];
-            at += 1 + elen;
-            if kind == NUMBER {
-                range = (
-                    u32::from_le_bytes([g[at], g[at + 1], 0, 0]),
-                    u32::from_le_bytes([g[at + 2], g[at + 3], g[at + 4], 0]),
-                );
-                at += 5;
-            }
-        }
-        let Some(rest) = behind(line, key) else { continue };
-        let arg = match (kind, rest) {
-            (REST | NUMBER, _) | (_, []) => rest,
-            (WORDS, [b' ', words @ ..]) => words,
+    for (name, row) in rows() {
+        let Some(rest) = behind(line, row.key) else { continue };
+        let arg = match (row.kind, rest) {
+            (Kind::Rest | Kind::Number, _) | (_, []) => rest,
+            (Kind::Words, [b' ', words @ ..]) => words,
             _ => continue,
         };
         let mut n = 0;
-        if kind == NUMBER {
+        if row.kind == Kind::Number {
             match dec(arg) {
-                Some(v) if v >= range.0 && v <= range.1 => n = v,
-                _ => return Action::Reply(Reply::Text(err)),
+                Some(v) if v >= row.lo && v <= row.hi => n = v,
+                _ => return Action::Reply(Reply::Text(row.err)),
             }
         }
         let mut out = Action::None;
-        return match action(row, arg, n, &mut out) {
+        return match action(name, arg, n, &mut out) {
             Some(()) => out,
-            None => Action::Reply(Reply::Text(err)),
+            None => Action::Reply(Reply::Text(row.err)),
         };
     }
     err_unknown_command()
