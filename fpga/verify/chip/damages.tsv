@@ -117,6 +117,12 @@ trigger.py	self.cmd.cmd_force))]	0))]	product	trigger: one force did not end the
 # trigger: packed SINGLE judges group b again (the second slot of a beat is group b), which crosses a code early
 trigger.py	slot1_is_ch2 = Mux(beat.single, ~beat.packed, source)	slot1_is_ch2 = Mux(beat.single, 1, source)	product	packed SINGLE: the trigger sample is not where group a reaches the level
 
+# frontend: packed SINGLE takes the samples of group b (record and both trigger slots): the window is placed relative to the trigger, so only the shape of the ramp tells b from a
+frontend.py	m.d.comb += d.eq(lowpass.filtered[lane])	m.d.comb += d.eq(Mux(st.interleave & (st.sample_div != 0), lowpass.filtered[1 - lane], lowpass.filtered[lane]))	product	packed SINGLE: the record holds group b, not group a
+
+# frontend: packed SINGLE puts the later interval in the low byte of a word and the earlier one in the high byte
+frontend.py	elem.lane[0].eq(Mux(emit_packed, pair_a, mean["a"])),\n                             elem.lane[1].eq(Mux(emit_packed, mean["a"], mean["b"])),	elem.lane[0].eq(Mux(emit_packed, mean["a"], mean["a"])),\n                             elem.lane[1].eq(Mux(emit_packed, pair_a, mean["b"])),	product	packed SINGLE: the low and high byte of a word are swapped
+
 # LCD: two entries of the RGB pad order swapped (B0 and B1)
 pads.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: no run of the frame colour 4A69 in the board pad order
 

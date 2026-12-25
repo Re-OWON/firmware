@@ -1,5 +1,5 @@
 # number of checks a full undamaged run makes (variant TAB number). netlist, netlist_test: the post-route netlist runs
-product	169
+product	172
 test	150
 unit	173
 netlist	75

@@ -461,19 +461,34 @@ module tb;
     chk(deep_wrong2 == 0, "32K record: a CH2 sample is not the code at the pins");
   end endtask
 
-  // ---- Packed SINGLE (one channel, interleave on, slow rate, no peak): the record holds group a of the converter pair only,
-  // and so must the trigger (docs/32 section 1, docs/47). CH1 pins = group a, CH2 pins = group b. Both ramp up one code every
-  // PK_STEP clocks, group b one code above group a, so group b reaches the +16 level one code step (PK_STEP clocks = 8
-  // intervals) before group a. The trigger sample must be the interval where group a reaches it: in the window of PK_WIN
-  // samples that begin PK_TRIG samples before it, the sample at PK_TRIG is the first one at the level (16) and the one before
-  // it reads 15. The element = two intervals (docs/47 section 7.3): word w holds the samples 2w (low byte) and 2w + 1.
-  localparam PK_STEP = 32, PK_WIN = 64, PK_TRIG = 32, PK_PRE = 64, PK_POST = 64;
+  // ---- Packed SINGLE (one channel, interleave on, slow rate, no peak): the record holds group a
+  // of the converter pair only, and so must the trigger (docs/32 section 1, docs/47). CH1 pins =
+  // group a, CH2 pins = group b. The groups are different ramps: a chip that records and triggers
+  // on b would still show a ramp (the window is placed relative to the trigger), only the shape
+  // tells a from b. Group a: one code per PK_RUN = 3 intervals (PK_STEP clocks). Group b: one code
+  // per PK_RUN_B = 2 intervals, so b reaches the level first (a trigger that also judges b fires
+  // early). PK_RUN = 3 puts the code steps at every position of a word, not only at its start, so
+  // a low / high byte swap or a sample in both bytes changes a sample. The trigger sample is the
+  // interval where group a reaches the level 16. The window has PK_WIN samples and begins PK_TRIG
+  // samples before it, so sample j reads 16 + floor((j - PK_TRIG) / PK_RUN) (pk_a; group b: pk_b):
+  // sample PK_TRIG reads 16, the one before it 15. The element = two intervals (docs/47 section
+  // 7.3): word w holds the samples 2w (low byte) and 2w + 1.
+  localparam PK_RUN = 3, PK_RUN_B = 2, PK_STEP = 4 * PK_RUN, PK_STEP_B = 4 * PK_RUN_B;
+  localparam PK_WIN = 64, PK_TRIG = 32, PK_PRE = 64, PK_POST = 64;
   reg pk_run = 0;
-  integer pk_n = 0, pk_first, pk_wrong;
+  integer pk_n = 0, pk_first, pk_wrong, pk_on_b, pk_swap, pk_unknown;
   reg [7:0] pk_s [0:PK_WIN - 1];
+  function [7:0] pk_a(input integer j);
+    pk_a = 8'h10 + ((j - PK_TRIG + PK_RUN * PK_WIN) / PK_RUN - PK_WIN);
+  endfunction
+  function [7:0] pk_b(input integer j);
+    pk_b = 8'h10 + ((j - PK_TRIG + PK_RUN_B * PK_WIN) / PK_RUN_B - PK_WIN);
+  endfunction
   always @(posedge adc_clk0) if (pk_run) begin
-    adc_ch1 = 8'hC0 + pk_n / PK_STEP;                    // -64 up
-    adc_ch2 = 8'hC1 + pk_n / PK_STEP;
+    // -96 up: a reaches the level 336 intervals on, b 224; both stay below the low level -16 while
+    // the record fills
+    adc_ch1 = 8'hA0 + pk_n / PK_STEP;
+    adc_ch2 = 8'hA0 + pk_n / PK_STEP_B;
     pk_n = pk_n + 1;
   end
   task packed_rows; integer j; begin
@@ -494,15 +509,22 @@ module tb;
     fifo_read(PK_WIN / 2);
     rd(`R_TAKE_REF, q); chk(q[15] === 1'b1, "packed SINGLE: the record is not triggered");
     wr(`R_CMD_RELEASE, 16'h0001);
-    pk_first = -1;
+    pk_first = -1; pk_wrong = 0; pk_on_b = 0; pk_swap = 0; pk_unknown = 0;
     for (j = 0; j < PK_WIN; j = j + 1) begin
       pk_s[j] = j[0] ? adc_read[ADC_WORDS + j / 2] : adc_read[j / 2];
       if (pk_first < 0 && pk_s[j] >= 8'h10 && pk_s[j] < 8'h80) pk_first = j;
+      if ((^pk_s[j]) === 1'bx) pk_unknown = pk_unknown + 1;       // a bit that is x or z
+      if (pk_s[j] !== pk_a(j)) pk_wrong = pk_wrong + 1;
+      if (pk_s[j] === pk_b(j)) pk_on_b = pk_on_b + 1;
     end
-    pk_wrong = 0;
-    for (j = 1; j < PK_WIN; j = j + 1) if (pk_s[j] < pk_s[j - 1] || pk_s[j] > pk_s[j - 1] + 1) pk_wrong = pk_wrong + 1;
-    $display("INFO packed SINGLE: sample %0d of the window reads %0d, the one before it %0d, first sample at the level is %0d, %0d jumps",
-             PK_TRIG, pk_s[PK_TRIG], pk_s[PK_TRIG - 1], pk_first, pk_wrong);
+    for (j = 0; j < PK_WIN; j = j + 2)                      // the right bytes the wrong way round
+      if (pk_a(j) !== pk_a(j + 1) && pk_s[j] === pk_a(j + 1) && pk_s[j + 1] === pk_a(j))
+        pk_swap = pk_swap + 1;
+    $display("INFO packed SINGLE: sample %0d reads %0d, the one before it %0d, first at the level %0d, %0d off the ramp of a, %0d on the ramp of b, %0d swapped words, %0d with x or z",
+             PK_TRIG, pk_s[PK_TRIG], pk_s[PK_TRIG - 1], pk_first, pk_wrong, pk_on_b, pk_swap, pk_unknown);
+    chk(pk_unknown == 0, "packed SINGLE: a sample of the window reads x or z");
+    chk(pk_on_b != PK_WIN, "packed SINGLE: the record holds group b, not group a");
+    chk(pk_swap == 0, "packed SINGLE: the low and high byte of a word are swapped");
     chk(pk_wrong == 0, "packed SINGLE: the samples are not the ramp of group a");
     chk(pk_s[PK_TRIG] === 8'h10 && pk_s[PK_TRIG - 1] === 8'h0F,
         "packed SINGLE: the trigger sample is not where group a reaches the level");
