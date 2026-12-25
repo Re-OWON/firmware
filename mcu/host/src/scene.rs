@@ -108,7 +108,7 @@ pub(crate) fn scope_view(
         acq_lp: false,
         ets: fpgamap::hold::EtsState::Off,
         record_len: "8K",
-        running: true,
+        running: pill != ui::main_screen::Pill::Stop,
         // the look's time/div label and zero T offset (fresh_look main_chrome::CHROME_PREFIX,
         // CHROME_ZERO)
         timebase: Quantity { number: "500", unit: "μs" },
@@ -302,7 +302,9 @@ fn product() -> Vec<Scene> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Group, scenes};
+    use super::{Group, scenes, scope_view};
+    use fpgamap::focus::Focus;
+    use ui::main_screen::Pill;
 
     /// A writer names its files by scene name: no group may list a name twice or be empty.
     #[test]
@@ -315,6 +317,14 @@ mod tests {
             sorted.sort();
             sorted.dedup();
             assert_eq!(sorted.len(), names.len(), "{names:?}");
+        }
+    }
+
+    /// The run flag of a scope view follows its pill: Stop = stopped, Trig / Wait = running.
+    #[test]
+    fn the_run_flag_of_a_scope_view_follows_its_pill() {
+        for (pill, running) in [(Pill::Stop, false), (Pill::Trig, true), (Pill::Wait, true)] {
+            assert_eq!(scope_view(pill, "x", Focus::Trigger, true).running, running, "{pill:?}");
         }
     }
 }
