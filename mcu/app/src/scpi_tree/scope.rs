@@ -311,18 +311,11 @@ fn sweep_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 pub(super) const TRIG_TYPE: &[&str] =
     &["EDGE", "PULSe", "TIMeout", "RUNT", "SLOPe", "WINDow", "SERial"];
 
-/// The top of `:TRIGger:SERial:DATA` of the decode protocol: CAN ID 0x7FF (Std) / 0x1FFFFFFF (Ext), LIN ID 63,
-/// I2C 7-bit address 127, UART / SPI 255.
+/// The top of `:TRIGger:SERial:DATA` of the decode protocol (`serial_data_top`).
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data_top(i: &Remote) -> i32 {
-    use scope_core::decode::menu::Protocol as P;
-    match scope_core::decode::menu::protocol(i.decode_opts()) {
-        P::Can if i.menu()[Setting::TriggerIdExt as usize] == 1 => 0x1FFF_FFFF,
-        P::Can => 0x7FF,
-        P::Lin => 63,
-        P::I2c => 127,
-        _ => 255,
-    }
+    let ext = i.menu()[Setting::TriggerIdExt as usize] == 1;
+    user::serial_data_top(i.decode_opts(), ext) as i32
 }
 
 /// The nibbles of the ID / value, lowest first: Digit 0 .. 2, then Digit 3 .. 7 (bit 28).

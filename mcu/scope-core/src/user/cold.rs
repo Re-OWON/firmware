@@ -1,6 +1,7 @@
 //! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
+use values::serial_data_top;
 
 impl UserSettings {
     /// The menu's acquisition choices: the values (`choices`), the serial trigger's rows and
@@ -23,12 +24,7 @@ impl UserSettings {
                 && matches!(p, P::Can | P::Uart | P::I2c))
             .then(|| (get(Setting::TriggerByteHi) & 15) << 4 | get(Setting::TriggerByteLo) & 15);
             let v = crate::acq::SerialValue {
-                id: match p {
-                    P::Can if !ext => n & 0x7FF,
-                    P::Can => n,
-                    P::I2c => n & 0x7F,
-                    _ => n & 0xFF,
-                },
+                id: n & serial_data_top(decode, get(Setting::TriggerIdExt) == OPTION_ON),
                 ext,
                 data,
                 rw: match get(Setting::TriggerRw) {
@@ -109,5 +105,6 @@ impl UserSettings {
     pub fn set_decode(&mut self, d: DecodeOptions) {
         put_decode(&mut self.values, Some(PackedOptions::new(d)));
         coerce_serial(self);
+        coerce_serial_digits(self);
     }
 }

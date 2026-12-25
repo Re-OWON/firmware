@@ -107,6 +107,45 @@ pub(super) fn serial_value(values: &[u8; SETTINGS]) -> u32 {
     digits.iter().fold(0, |n, &s| n << 4 | u32::from(values[s as usize] & 15)) & 0x1FFF_FFFF
 }
 
+/// The Digit items of the serial trigger value, lowest nibble first.
+const SERIAL_DIGITS: [Setting; 8] = {
+    use Setting::*;
+    [
+        TriggerDigit0,
+        TriggerDigit1,
+        TriggerDigit2,
+        TriggerDigit3,
+        TriggerDigit4,
+        TriggerDigit5,
+        TriggerDigit6,
+        TriggerDigit7,
+    ]
+};
+
+/// The top of the serial trigger ID / value of the decode protocol: CAN ID 0x7FF (Std) /
+/// 0x1FFFFFFF (`ext`: ID Ext on), LIN ID 63, I2C 7-bit address 127, UART / SPI 255. The trigger
+/// matches these bits; `UserSettings::normalize` keeps the Digit items inside them and
+/// `:TRIGger:SERial:DATA` refuses a value above.
+pub fn serial_data_top(decode: DecodeOptions, ext: bool) -> u32 {
+    use decode::menu::Protocol as P;
+    match decode::menu::protocol(decode) {
+        P::Can if ext => 0x1FFF_FFFF,
+        P::Can => 0x7FF,
+        P::Lin => 63,
+        P::I2c => 127,
+        _ => 255,
+    }
+}
+
+/// The Digit items cleared above `serial_data_top`: what the menu shows is what the trigger
+/// matches, after every change of the protocol, ID Ext or a digit.
+pub(super) fn coerce_serial_digits(u: &mut UserSettings) {
+    let top = serial_data_top(u.decode(), u.values[Setting::TriggerIdExt as usize] == OPTION_ON);
+    for (k, s) in SERIAL_DIGITS.into_iter().enumerate() {
+        u.values[s as usize] &= (top >> (4 * k) & 15) as u8;
+    }
+}
+
 /// HOR "Length" option of 32K / 64K (the options below).
 pub const LENGTH_32K: u8 = 2;
 pub const LENGTH_64K: u8 = 3;
