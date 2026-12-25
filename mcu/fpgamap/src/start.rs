@@ -104,10 +104,16 @@ pub fn screen_readout<B: Bus>(
     );
 }
 
-/// Write `setup` (calibrated by `cal`) and start the acquisition.
+/// `start_at_mean` for a setup without a relative trigger level, or with no mean read yet.
+pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
+    start_at_mean(bus, cal, setup, 0)
+}
+
+/// Write `setup` (calibrated by `cal`) and start the acquisition; `trig_mean` = the running mean of
+/// the trigger source (codes), which places a relative trigger band.
 /// Returns the front-end words it wrote (console `FE?`).
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
+pub fn start_at_mean<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup, trig_mean: i16) -> fe::Fe {
     // No generator writes: the generator owns its output, a restart (V/div, AUTO, Self-cal step) keeps it.
     // The fw switches it off (gen::off: power-up = output on) once per fresh configuration
     // (boot, RELOAD) before the first start.
@@ -117,7 +123,7 @@ pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
     acq.regs.write(bus);
     // A finished sequence is held on its newest segment (the one the fill showed last)
     bus.set(regs::SEG_SEL, newest_segment(acq.segments()));
-    setup.trig().regs_within(written.top_code()).write(bus);
+    setup.trig().regs_within(written.top_code(), trig_mean).write(bus);
     // No window: every take writes its own (window::write).
     render(setup).write(bus);
     // Roll (acq::ROLL_FROM_TB): the recorder fills continuously and never waits for a trigger
@@ -749,6 +755,40 @@ mod tests {
                 assert!(ends[0].max(ends[1]) >= hi, "hi {hi} {ends:?} {what:?}");
                 assert!(ends[0].min(ends[1]) <= lo, "lo {lo} {ends:?} {what:?}");
             }
+        }
+    }
+
+    /// One channel on, any accepted match of the ADC halves, absolute level or level + mean: the
+    /// threshold that arms the edge trigger lies within the codes both halves reach, the other one
+    /// is the level; where every code is reached the hysteresis is the full one.
+    #[test]
+    fn edge_trigger_arms_with_every_accepted_halves_trim() {
+        use crate::acq::{MEAN_DEAD_BAND, Slope, TRIG_HYST};
+        use crate::fe::HalfMatch;
+        let mut cal = Cal::parse(TABLE).unwrap();
+        cal.gain = [[952; crate::fe::RANGE_INDICES]; 2];
+        let max = crate::selfcal::HALF_TRIM_MAX as i16;
+        for (trim, level, slope, mean) in (-max..=max)
+            .flat_map(|t| (-100..=100).map(move |l| (t, l)))
+            .flat_map(|(t, l)| Slope::ALL.map(|s| (t, l, s)))
+            .flat_map(|(t, l, s)| [None, Some(-10), Some(10)].map(|m| (t, l, s, m)))
+        {
+            cal.halves = [HalfMatch::measured(HalfMatch::ONE as i16, trim); 2];
+            let ac = mean.unwrap_or(0);
+            let mut setup =
+                Setup { slope, trig_level_px: i32::from(level - ac), ..Setup::default() };
+            setup.trig_ac = mean.is_some();
+            setup.ch[1].on = false;
+            let mut bus = RegFile::default();
+            let top = start_at_mean(&mut bus, &cal, &setup, ac).top_code();
+            let [hi, lo] = [regs::addr::TRIG_HI_CH1, regs::addr::TRIG_LO_CH1]
+                .map(|r| i16::from(bus.written().or(r, 0) as i8) + ac);
+            let what = (trim, level, slope, mean, top);
+            assert!(hi <= top && lo >= -top, "{hi} {lo} {what:?}");
+            assert_eq!(if slope == Slope::Rising { hi } else { lo }, level, "{what:?}");
+            let end = if mean.is_some() { top - MEAN_DEAD_BAND } else { top };
+            let room = (end - if slope == Slope::Rising { -level } else { level }).max(0);
+            assert_eq!(hi - lo, room.min(TRIG_HYST), "{what:?}");
         }
     }
 

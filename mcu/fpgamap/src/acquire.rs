@@ -3,6 +3,7 @@
 //! (`RunState`) with the screenshot hold, the record generation (`RecordView`), the trigger readings. Generic over `Bus`; the fw parts of a start
 //! (the internal-flash calibration record, the stored phase of the settings, the read-out arbiter static, the watchdog kick, the DWT scan time base) come through `StartPort`. The fw's
 //! `acquire::Acquire` = this engine + its port (generator trim and live setting, self-cal correction, stored phase).
+use crate::acq::{MEAN_DEAD_BAND, write_levels};
 use crate::fe::{Cal, Fe};
 use crate::phase::{self, Choice, ScanHost};
 use crate::readout::{Holder, ReadOut};
@@ -72,6 +73,8 @@ pub struct Acquire {
     /// Running trigger means per channel (ADC codes, FPGA TRIG_MEAN_CH1 / _CH2, signed 8.8 fixed point read as its high byte = floor; one mean period = 2^22
     /// clocks): the AC trigger level reference. Read by read_trig_means() every measure period.
     trig_mean: [i32; 2],
+    /// The source's mean the thresholds in the FPGA were placed for (start, follow_trig_mean).
+    placed_mean: i16,
     triggered: bool,
     /// Shadow checks: record generation, bumped by every start(), RUN/STOP press and screenshot stop / resume
     /// (shot_hold / shot_release): results computed from a held record (shadow.rs) belong to it only while this is unchanged (a RUN -> STOP with the same setup holds a new record).
@@ -95,6 +98,7 @@ impl Acquire {
         Acquire {
             last_fe: None,
             trig_mean: [0; 2],
+            placed_mean: 0,
             triggered: false,
             record_gen: 0,
             run: RunState::Running,
@@ -162,7 +166,8 @@ impl Acquire {
         if let (Some(phase), Some(key)) = (self.choice.take_scanned(), self.loaded) {
             self.scanned = Some(CapPhase { key, phase });
         }
-        self.last_fe = Some(write_start(bus, &gate.cal, setup));
+        self.placed_mean = self.source_mean(setup);
+        self.last_fe = Some(write_start(bus, &gate.cal, setup, self.placed_mean));
         if let Some(p) = p {
             phase::apply(&mut *bus, p);
         }
@@ -241,6 +246,27 @@ impl Acquire {
         for (ch, m) in self.trig_mean.iter_mut().enumerate() {
             *m = i32::from(trig_mean(bus, ch));
         }
+    }
+
+    /// The last read mean of the trigger source of `setup`: an 8-bit code (`trig_mean`).
+    fn source_mean(&self, setup: &Setup) -> i16 {
+        self.trig_mean[setup.trig_channel().index()] as i16
+    }
+
+    /// Place the relative trigger thresholds of the started `setup` for the mean last read
+    /// (`read_trig_means`): the thresholds are written again only when they move by more than
+    /// `MEAN_DEAD_BAND`, and not into a stopped or held acquisition. Clear of the ends
+    /// of the codes they do not depend on the mean, so nothing is written.
+    pub fn follow_trig_mean<B: Bus>(&mut self, bus: &mut B, setup: &Setup) {
+        let Some(fe) = &self.last_fe else { return };
+        let (trig, top, mean) = (setup.trig(), fe.top_code(), self.source_mean(setup));
+        let [placed, new] = [self.placed_mean, mean].map(|m| trig.levels_within(top, m));
+        let near = (0..2).all(|k| (new[k] - placed[k]).abs() <= MEAN_DEAD_BAND);
+        if near || self.run != RunState::Running || self.held(&mut *bus, setup) {
+            return;
+        }
+        write_levels(bus, trig.source.index(), new.map(|v| v as u16));
+        self.placed_mean = mean;
     }
 
     /// FPGA status trigger wait state (status bits [3:2]) != 0 = real source edges within the auto
@@ -432,8 +458,8 @@ fn start_gate<B: Bus, P: StartPort + ?Sized>(
 /// The register writes of start::start, in their own frame: inlined into start() the frame would be
 /// 1116 B, over the fw stack guard's 1 KB (fw stack_guard.rs: no frame > 1 KB).
 #[inline(never)]
-fn write_start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> Fe {
-    crate::start::start(bus, cal, setup)
+fn write_start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup, trig_mean: i16) -> Fe {
+    crate::start::start_at_mean(bus, cal, setup, trig_mean)
 }
 
 #[cfg(test)]

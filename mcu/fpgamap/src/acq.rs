@@ -31,7 +31,8 @@ impl crate::WriteRegs for AcqRegs {
 impl crate::WriteRegs for TrigRegs {
     /// Thresholds before source/slope so the new edge never sees the old channel's levels; sweep; then the
     /// time and the holdoff (low word first, the high word commits) and the type word LAST, so a new type never runs
-    /// on the old time. The caller writes these at a start only (a change restarts the acquisition: Setup inequality).
+    /// on the old time. Written at a start only (a change restarts the acquisition: Setup inequality);
+    /// `Acquire::follow_trig_mean` alone writes the thresholds between two starts.
     ///
     /// With the serial type the rows come from the decode setup (`serial_rows::trigger_rows`, CAN with its stuff-bit framing): the source is the decode
     /// input (the data lane for I2C / SPI), the slope the start edge, `trig_time` the bit period; I2C / SPI take the
@@ -43,8 +44,7 @@ impl crate::WriteRegs for TrigRegs {
         .then(|| crate::serial_rows::trigger_rows(self.decode.get(), self.serial.value()));
         let source = serial.map_or(self.source, |r| u16::from(r.source_ch2));
         let ch = usize::from(source == 1);
-        bus.set(regs::TRIG_HI_CH[ch], self.hi);
-        bus.set(regs::TRIG_LO_CH[ch], self.lo);
+        write_levels(bus, ch, [self.hi, self.lo]);
         if serial.is_some_and(|r| regs::ser_cfg::MODE.get(r.cfg) != crate::serial_rows::MODE_ASYNC)
         {
             bus.set(regs::TRIG_HI_CH[1 - ch], self.hi);
@@ -61,6 +61,12 @@ impl crate::WriteRegs for TrigRegs {
         }
         bus.set(regs::TRIG_TYPE, self.kind);
     }
+}
+
+/// The upper and lower threshold of source channel `ch` (0 = CH1).
+pub(crate) fn write_levels<B: Bus>(bus: &mut B, ch: usize, [hi, lo]: [u16; 2]) {
+    bus.set(regs::TRIG_HI_CH[ch], hi);
+    bus.set(regs::TRIG_LO_CH[ch], lo);
 }
 
 /// The serial trigger rows of `r`: pattern, mask, then the config. Every word every time (0 for a one-frame value), so no

@@ -195,6 +195,10 @@ const CODES_PER_DIV: i16 = 25;
 /// With one channel on, the trim of the ADC halves can end the samples earlier (`Fe::top_code`).
 pub(crate) const BAND_END: i16 = 4 * CODES_PER_DIV + TRIG_HYST;
 const _: () = assert!(2 * BAND_END >= band_codes(TRIG_BANDS as u8 - 1));
+/// The running mean may move by this many codes before thresholds placed for it are written again
+/// (each write ends a running holdoff). A relative band or arming threshold keeps this distance
+/// from the end of the codes, so it is still reached at the end of the dead band.
+pub const MEAN_DEAD_BAND: i16 = 4;
 
 /// Time of table index `i` in ns: 1-2-5 from 20 ns (i = 0) to 20 s (i = 27).
 pub const fn trig_time_ns(i: usize) -> u64 {
@@ -241,35 +245,48 @@ impl Trig {
     /// The trigger words for a source / slope / sweep / level (hysteresis `TRIG_HYST`, thresholds
     /// saturated to ADC codes), for a source whose samples reach every code a level needs.
     pub fn regs(&self) -> TrigRegs {
-        self.regs_within(BAND_END)
+        self.regs_within(i16::MAX, 0)
     }
 
-    /// `regs` for a source whose samples end at +- `top_code` (`Fe::top_code`): the band stays
-    /// inside it. A band wider than the codes is centred on 0 and never met.
-    pub fn regs_within(&self, top_code: i16) -> TrigRegs {
-        let l = self.level;
+    /// The upper and lower threshold for a source whose samples end at +- `top_code`
+    /// (`Fe::top_code`) and whose running mean is `mean`, which the FPGA adds to a relative level:
+    /// the band stays inside the codes with the mean added (one wider than the codes is centred on
+    /// 0 and never met), and so does the threshold that arms the other types, with less hysteresis;
+    /// their level itself never moves.
+    pub fn levels_within(&self, top_code: i16, mean: i16) -> [i16; 2] {
+        let (mean, top) =
+            if self.relative { (mean, top_code - MEAN_DEAD_BAND) } else { (0, top_code) };
+        let l = self.level + mean;
         let q = self.qual;
         let (hi, lo) = if q.kind.banded() {
             // band types: hi - lo = the band always (the slope trigger measures over it), around
             // the level; near an end of the codes a sample reaches the whole band moves inwards
             let w = band_codes(q.band);
-            let end = top_code.min(BAND_END).max((w + 1) / 2);
-            let lo = (l - w / 2).clamp(-end, end - w);
+            let end = top.min(BAND_END).max((w + 1) / 2);
+            let lo = (l - w / 2).clamp(-end, end - w) - mean;
+            let lo = lo.clamp(-128, 127 - w); // both words fit the 8-bit rows
             (lo + w, lo)
         } else {
             match self.slope {
-                Slope::Rising => (l, l - TRIG_HYST),
-                Slope::Falling => (l + TRIG_HYST, l),
+                Slope::Rising => (l - mean, (l - TRIG_HYST).max(l.min(-top)) - mean),
+                Slope::Falling => ((l + TRIG_HYST).min(l.max(top)) - mean, l - mean),
             }
         };
+        [hi.clamp(-128, 127), lo.clamp(-128, 127)]
+    }
+
+    /// `regs` with the thresholds of `levels_within`.
+    pub fn regs_within(&self, top_code: i16, mean: i16) -> TrigRegs {
+        let [hi, lo] = self.levels_within(top_code, mean);
+        let q = self.qual;
         let ch2 = self.source == ChannelId::Ch2;
         TrigRegs {
             source: u16::from(ch2),
             slope: u16::from(self.slope == Slope::Falling),
             sweep: self.sweep as u16,
             level_mode: u16::from(self.relative),
-            hi: hi.clamp(-128, 127) as u16,
-            lo: lo.clamp(-128, 127) as u16,
+            hi: hi as u16,
+            lo: lo as u16,
             time: time_clocks(q.time),
             holdoff: holdoff_clocks(q.holdoff),
             kind: q.kind as u16
