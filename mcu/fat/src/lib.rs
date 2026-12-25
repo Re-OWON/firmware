@@ -254,34 +254,35 @@ fn fat12_set(fat: &mut [u8], c: u16, value: u16) {
     }
 }
 
-/// Block 0 of the drive with the first byte `first` is a boot sector (it starts with a jump), else
-/// it holds a partition table.
+/// Block 0 of the drive with the first byte `first` may be the boot sector of a volume without a
+/// partition table: it starts with a jump. The boot code in front of a partition table may too.
 fn is_boot_sector(first: u8) -> bool {
     matches!(first, 0xEB | 0xE9)
 }
 
 impl Volume {
-    /// Find the volume: MBR partition 0, else a boot sector at address 0.
+    /// Find the volume: a boot sector at address 0, else partition 0 of the table there. A block 0
+    /// that starts with a jump and has no usable geometry is a partition table behind boot code
+    /// (GRUB); without a volume in partition 0 the error is the one of the boot sector.
     pub fn mount<D: Disk>(disk: &mut D) -> Result<Volume, Error<D::Error>> {
         let mut s0 = [0u8; 512];
         disk.read(0, &mut s0)?;
         if s0[510..512] != [0x55, 0xAA] {
             return Err(Error::NoVolume);
         }
-        if is_boot_sector(s0[0]) {
-            return Volume::from_bpb(&s0, 0);
-        }
+        let whole =
+            if is_boot_sector(s0[0]) { Volume::from_bpb(&s0, 0) } else { Err(Error::NoVolume) };
         let p = &s0[446..462];
         let lba = u32::from_le_bytes([p[8], p[9], p[10], p[11]]);
-        if p[4] == 0 || lba == 0 {
-            return Err(Error::NoVolume);
+        if whole.is_ok() || p[4] == 0 || lba == 0 {
+            return whole;
         }
         // A host-written partition start past 4 GB = no volume, never a wrapped address.
-        let base = lba.checked_mul(SECTOR as u32).ok_or(Error::NoVolume)?;
+        let Some(base) = lba.checked_mul(SECTOR as u32) else { return whole };
         // One 512-byte buffer for both reads (fw stack guard: no frame > 1 KB).
         disk.read(base, &mut s0)?;
         if s0[510..512] != [0x55, 0xAA] {
-            return Err(Error::NoVolume);
+            return whole;
         }
         Volume::from_bpb(&s0, base)
     }

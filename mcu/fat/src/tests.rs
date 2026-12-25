@@ -247,6 +247,21 @@ fn partition_past_4gb_is_no_volume() {
     assert_eq!(Volume::mount(&mut m), Err(Error::NoVolume));
 }
 
+/// A PC that partitions the drive may put boot code that starts with a jump (GRUB: EB 63 90) in
+/// front of the partition table: partition 0 is the volume all the same. The boot sector of a
+/// whole-drive volume that is not supported stays Unsupported.
+#[test]
+fn boot_code_that_starts_with_a_jump_does_not_hide_partition_0() {
+    let mut m = drive();
+    let v = Volume::mount(&mut m).unwrap();
+    for jump in [[0xEB, 0x63, 0x90], [0xE9, 0x00, 0x01]] {
+        m.d[..3].copy_from_slice(&jump);
+        assert_eq!(Volume::mount(&mut m), Ok(v), "{jump:x?}");
+    }
+    m.d[446 + 4] = 0; // no partition: only the boot sector is left, without a usable geometry
+    assert_eq!(Volume::mount(&mut m), Err(Error::Unsupported));
+}
+
 #[test]
 fn superfloppy_mkdir_create_fsck_clean() {
     // A host reformat without a partition table: 8 MB, 4096 B sectors, 1 sector/cluster, FAT12, 1 FAT, 512 root entries.
