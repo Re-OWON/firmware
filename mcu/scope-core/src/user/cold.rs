@@ -16,7 +16,7 @@ impl UserSettings {
             // and the value's meaning: CAN std = 11 bits, ext 29; I2C = 7-bit address + R/W; Data
             // (CAN / UART / I2C) the data byte
             use decode::menu::Protocol as P;
-            let p = decode::menu::protocol(decode);
+            let p = decode::menu::protocol(decode).trigger();
             let get = |s: Setting| values[s as usize];
             let n = serial_value(values);
             let ext = p == P::Can && get(Setting::TriggerIdExt) == OPTION_ON;

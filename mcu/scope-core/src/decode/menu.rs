@@ -323,6 +323,11 @@ impl Protocol {
         if (self as u8) < Protocol::ALL.len() as u8 { self as u8 } else { 0 }
     }
 
+    /// The protocol the serial trigger runs: a decode-only protocol runs as UART (`trigger_index`).
+    pub const fn trigger(self) -> Protocol {
+        Protocol::ALL[self.trigger_index() as usize]
+    }
+
     /// Lanes the protocol reads: I2C (SDA + SCL) and SPI (clock + data) both channels, lane A =
     /// CH1, lane B = CH2; the others the `Input` channel only.
     pub const fn two_lanes(self) -> bool {

@@ -1400,7 +1400,7 @@ pub const LOG_STOP: Item =
 /// always shown (the fw acts on each of them, test `no_menu_item_whose_setting_has_no_fw_reader`).
 fn shown_item(item: &Item, u: &UserSettings) -> Item {
     use scope_core::decode::menu::Protocol as P;
-    let protocol = || scope_core::decode::menu::protocol(u.decode());
+    let protocol = || scope_core::decode::menu::protocol(u.decode()).trigger();
     let shown = match *item {
         // Hold = Mask: On fail in place of Hor Center (the page has no free slot).
         Item::Action { act: Act::HorCenter, .. }

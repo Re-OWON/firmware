@@ -800,6 +800,35 @@ mod tests {
             assert_eq!(kind(&u), TrigKind::Serial, "decode off, last {p:?}");
         }
     }
+
+    /// SERIAL-TRIG-OFF: the trigger page shows UART for a decode-only protocol (Decode off, last
+    /// protocol 1-Wire / NEC / Modbus) and the trigger runs as UART: its Data byte (Data On) is
+    /// matched as it is for UART, not dropped.
+    #[test]
+    fn decode_only_protocol_shown_as_uart_keeps_the_data_byte() {
+        let data = |n: u8| {
+            let mut u = UserSettings::new();
+            u.set_decode(DecodeItem::Decode.put(u.decode(), 0));
+            u.set_decode(DecodeItem::Protocol.put(u.decode(), 0));
+            if n > 0 {
+                u.set_decode(crate::decode::menu::with_protocol(
+                    u.decode(),
+                    Protocol::DECODE[n as usize - 1],
+                ));
+            }
+            u.set(Setting::TriggerType, TrigKind::Serial as u8);
+            u.set(Setting::TriggerDataOn, OPTION_ON);
+            u.set(Setting::TriggerByteHi, 4);
+            u.set(Setting::TriggerByteLo, 1);
+            u.choices().trig_qual.serial_value().data
+        };
+        assert_eq!(data(0), Some(0x41), "UART");
+        for (n, &p) in Protocol::DECODE.iter().enumerate() {
+            if matches!(p, Protocol::OneWire | Protocol::Nec | Protocol::Modbus) {
+                assert_eq!(data(n as u8 + 1), Some(0x41), "{p:?} shown as UART");
+            }
+        }
+    }
 }
 
 #[cfg(test)]
