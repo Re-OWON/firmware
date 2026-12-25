@@ -20,7 +20,7 @@ pub(super) fn console_selfcal(
     match cmd {
         SelfcalCmd::Clear => selfcal_clear(out, hw, acq, ui, files, ms),
         SelfcalCmd::Query(None) => selfcal_query(out, acq, ui, files),
-        SelfcalCmd::Query(Some((ch, end))) => {
+        SelfcalCmd::Query(Some(console::CellQuery { ch, cell: end })) => {
             // The correction in force: the running model's, else the applied one (the stored one, or
             // a console SCAL SET override in RAM).
             selfcal_end_reply(
@@ -82,7 +82,7 @@ fn selfcal_clear(
 
 /// `SCAL?` without a cell: the run or the last run, its end and steps.
 fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState) {
-    use console::reply::selfcal::{End, EndMeas, Pos, Step, query};
+    use console::reply::selfcal::{End, Pos, query};
     let pos = |m: &fpgamap::selfcal::SelfCal| {
         let (range, point, iter) = m.position();
         Pos { range, point, iter }
@@ -96,32 +96,17 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
             let p = pos(l.model());
             let c = l.model().current();
             let (rg, pt) = (p.range as usize, p.point.cell());
-            let m = l.last_samples().map(|m| {
-                m.map(|m| EndMeas {
-                    mean_milli_code: m.mean_milli_code,
-                    p2p: m.p2p,
-                    base: m.base,
-                    top: m.top,
-                })
-            });
             Some(End {
                 pos: p,
                 fail_ch: l.fail_ch(),
                 corr: [c.cell(0, rg, pt), c.cell(1, rg, pt)],
-                m,
+                m: l.last_samples(),
             })
         }
         _ => None,
     };
     // Steps (oldest first): r p iterations, both means (mc), corrections before>after.
-    let steps = shown.iter().flat_map(|m| m.trace()).map(|t| Step {
-        range: t.range,
-        point: t.point,
-        iter: t.iter,
-        mean_mc: t.mean_mc,
-        before: t.before,
-        after: t.after,
-    });
+    let steps = shown.iter().flat_map(|m| m.trace());
     // steps done of total: the running model's, else the last run's (0 of total before any run)
     let prog = shown.map(|m| m.progress()).unwrap_or((0, fpgamap::selfcal::PROGRESS_TOTAL));
     out.say(query(
@@ -333,7 +318,7 @@ fn store_trim(
 /// or the check's settle + judge budget ran out, centrebudget = the check's centring budget ran out) or `PHASE none`
 /// before the first one.
 pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
-    use console::reply::selfcal::{Phase, PhaseTrace, phase};
+    use console::reply::selfcal::{Phase, phase};
     let Some((p, how)) = ac.engine.phase().state() else {
         return out.say(phase(None));
     };
@@ -359,20 +344,7 @@ pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
         };
         ([k.image, k.build, k.kind], used)
     });
-    let trace = ac.engine.phase().trace().map(|(att, settle, no_ready, budget_out, void, ms)| {
-        let (ta, tb, steps, centre_budget_out) = ac.engine.phase().trim();
-        PhaseTrace {
-            att,
-            settle,
-            no_ready,
-            budget_out,
-            void,
-            ms,
-            trim: [ta, tb],
-            steps,
-            centre_budget_out,
-        }
-    });
+    let trace = ac.engine.phase().trace();
     out.say(phase(Some(&Phase { phase: p, how, check, key, trace })));
 }
 
@@ -381,9 +353,7 @@ pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
 pub(crate) fn phase_log_reply(out: &mut Line, ac: &acquire::Acquire, page: u8) {
     let count = ac.engine.phase().log_count();
     let first = count.saturating_sub(acquire::PHASE_LOG_LEN as u32) + 12 * u32::from(page);
-    let entries = (first..(first + 12).min(count)).filter_map(|n| ac.phase_log(n)).map(
-        |(phase, glitch, a, b, ms)| console::reply::selfcal::PlogEntry { phase, glitch, a, b, ms },
-    );
+    let entries = (first..(first + 12).min(count)).filter_map(|n| ac.phase_log(n));
     out.say(console::reply::selfcal::plog(page, count, first, entries));
 }
 

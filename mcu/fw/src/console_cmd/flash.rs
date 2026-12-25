@@ -24,16 +24,16 @@ pub(super) fn console_flash(
             sread_reply(out, &mut usb.disk, hw.flash.as_ref().ok(), &hw.port_a, sector, page);
         }
         FlashCmd::Spi1Id => out.say(console::reply::flash::s1id(hw.spi1.read_id(&hw.gpiob))),
-        FlashCmd::Spi1Crc(_, len) if len > 0x40_0000 => {
+        FlashCmd::Spi1Crc { len, .. } if len > 0x40_0000 => {
             out.say(console::reply_lit(console::lit!(b"ERR len > 400000")));
         }
         // a range that ends past the chip would read wrapped or erased bytes: refused, no CRC
-        FlashCmd::Spi1Crc(address, len)
+        FlashCmd::Spi1Crc { addr: address, len }
             if address.checked_add(len).is_none_or(|end| end > fpgamap::image::SPI1_SIZE) =>
         {
             out.say(console::reply_lit(console::lit!(b"ERR end > 200000")));
         }
-        FlashCmd::Spi1Crc(address, len) => spi1_crc_reply(out, hw, power, address, len),
+        FlashCmd::Spi1Crc { addr: address, len } => spi1_crc_reply(out, hw, power, address, len),
         FlashCmd::Spi1Erase(address) => {
             pending.loop_exempt = true;
             spi1_erase_reply(out, hw, power, address);
@@ -42,9 +42,9 @@ pub(super) fn console_flash(
             pending.loop_exempt = true;
             spi1_write_reply(out, hw, usb, power, address);
         }
-        FlashCmd::Reload(slot_b) => {
+        FlashCmd::Reload(target) => {
             pending.loop_exempt = true;
-            reload_reply(out, hw, acq, ui, files, slot_b);
+            reload_reply(out, hw, acq, ui, files, target);
         }
         // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-cmds"))]
@@ -126,14 +126,13 @@ fn reload_reply(
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &mut FileState,
-    slot_b: bool,
+    target: fpgamap::image::Target,
 ) {
     // the gate first: a refusal writes no register and changes nothing; RELOAD under STOP runs
     // (the reload ends the held record, the restart is running)
     if let Some(busy) = scan_gate_now(app::scangate::ScanEntry::Reload, acq, &mut hw.fpga) {
         return out.say(console::reply::record::err("RELOAD", &super::scan_busy_text(busy)));
     }
-    let target = if slot_b { fpgamap::image::Target::B } else { fpgamap::image::Target::A };
     let (reloaded, outcome) = reload_image(hw, acq, ui, files, target);
     out.say(console::reply::screen::reload(match reloaded {
         fpgamap::image::Reloaded::NoTrigger => Err("no trigger"),

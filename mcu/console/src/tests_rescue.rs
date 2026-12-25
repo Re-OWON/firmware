@@ -30,11 +30,20 @@ fn rescue_set_parses() {
     assert!(matches!(line(&mut c, b"CRASH?"), Action::Device(DeviceCmd::Crash)));
     assert!(matches!(line(&mut c, b"FPGA?"), Action::Probe(ProbeCmd::FpgaRead)));
     assert!(matches!(line(&mut c, b"S1ID?"), Action::Flash(FlashCmd::Spi1Id)));
-    assert!(matches!(line(&mut c, b"S1CRC? 0 100"), Action::Flash(FlashCmd::Spi1Crc(0, 0x100))));
+    assert!(matches!(
+        line(&mut c, b"S1CRC? 0 100"),
+        Action::Flash(FlashCmd::Spi1Crc { addr: 0, len: 0x100 })
+    ));
     assert!(matches!(line(&mut c, b"S1E 10000"), Action::Flash(FlashCmd::Spi1Erase(0x10000))));
     assert!(matches!(line(&mut c, b"S1W 0 00ff"), Action::Flash(FlashCmd::Spi1Write(0))));
-    assert!(matches!(line(&mut c, b"RELOAD"), Action::Flash(FlashCmd::Reload(false))));
-    assert!(matches!(line(&mut c, b"RELOAD B"), Action::Flash(FlashCmd::Reload(true))));
+    assert!(matches!(
+        line(&mut c, b"RELOAD"),
+        Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))
+    ));
+    assert!(matches!(
+        line(&mut c, b"RELOAD B"),
+        Action::Flash(FlashCmd::Reload(fpgamap::image::Target::B))
+    ));
 }
 
 #[test]

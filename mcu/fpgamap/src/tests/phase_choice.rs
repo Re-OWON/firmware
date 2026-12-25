@@ -61,12 +61,12 @@ fn choice_stored_phase_match_is_checked_not_scanned() {
     );
     assert_eq!(c.take_scanned(), None, "a checked stored phase is not stored again");
     // one attempt (a check), every record logged in order with its phase
-    assert_eq!(c.trace().map(|t| t.0), Some(1));
+    assert_eq!(c.trace().map(|(t, _)| t.attempts), Some(1));
     let log = host.log.borrow();
     assert_eq!((c.log_count(), log.len() as u32), (e.records, e.records));
     assert!(log.iter().enumerate().all(|(i, l)| l.0 == i as u32));
     assert_eq!(
-        phase::log_fields(log.last().unwrap().1).0,
+        phase::log_fields(log.last().unwrap().1).phase,
         12 + phase::CHECK_MARGIN,
         "the last judged phase is +margin"
     );
@@ -165,7 +165,7 @@ fn choice_waits_kick_the_watchdog_and_stay_in_budget() {
     assert!(polls > phase::SCAN_KICK_POLLS && polls <= phase::SCAN_BUDGET_POLLS, "polls {polls}");
     assert_eq!(kicks, polls / phase::SCAN_KICK_POLLS);
     assert_eq!(
-        c.trace().map(|t| (t.2, t.5)),
+        c.trace().map(|(t, ms)| (t.no_ready, ms)),
         Some((true, polls)),
         "no READY, ms = polls in this model"
     );
@@ -272,12 +272,15 @@ fn choice_register_writes_match_the_pre_move_fw() {
 #[test]
 fn choice_reports_the_scan_trace_only_after_a_scan_ran() {
     let mut c = Choice::new();
-    assert_eq!((c.state(), c.trace(), c.trim(), c.log_count()), (None, None, (0, 0, 0, false), 0));
+    assert_eq!((c.state(), c.trace(), c.log_count()), (None, None, 0));
     // lanes that never flip: the check's budget and settle results come back field by field
     establish(&mut c, &mut eye(0, u32::MAX), Stored::Match(12));
     let unproven = c.trace().unwrap();
-    assert_eq!((unproven.0, unproven.2, c.check_result()), (1, false, Some(Check::Unproven)));
-    assert!(unproven.1 <= phase::SETTLE_RECORDS);
+    assert_eq!(
+        (unproven.0.attempts, unproven.0.no_ready, c.check_result()),
+        (1, false, Some(Check::Unproven))
+    );
+    assert!(unproven.0.settle_records <= phase::SETTLE_RECORDS);
     // a new configuration drops the choice, not the report of the last scan
     c.forget();
     assert_eq!((c.state(), c.trace()), (None, Some(unproven)));

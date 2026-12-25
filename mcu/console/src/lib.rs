@@ -237,7 +237,7 @@ pub enum ProbeCmd {
     /// `REG? <r>`: one FPGA register read (decimal r; FIFO/stream registers pop on read).
     RegRead(u8),
     /// `REG <r> <v>`: one FPGA register write (decimal r and v).
-    RegWrite(u8, u16),
+    RegWrite { register: u8, value: u16 },
 }
 
 /// Main-loop pass statistics, LOOP? family (fw console_cmd/loop_stat.rs).
@@ -428,6 +428,13 @@ pub enum KeyCmd {
     SlotClear(u8),
 }
 
+/// One cell of one channel (`SCAL? <ch> <cell>`; `ch` 0-based).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellQuery {
+    pub ch: u8,
+    pub cell: scope_core::selfcal::Cell,
+}
+
 /// Self-calibration and phase (fw console_cmd/selfcal.rs).
 pub enum SelfcalCmd {
     /// `SCAL CLEAR`: drop the stored Self-cal correction (back to the factory master).
@@ -437,7 +444,7 @@ pub enum SelfcalCmd {
     /// `SCAL? <1|2> <LO|HI|BW|AD|MI>`: that channel's correction in force, 16 ranges at that end or the 20 MHz limit cell
     /// (BW: added to both ends while the limit is on; DAC codes); AD: `<gain> <trim> 0 ..` = the other ADC half in
     /// one-channel mode, gain in 1/16384 of the own word (0 = not measured) and offset trim in codes.
-    Query(Option<(u8, scope_core::selfcal::Cell)>),
+    Query(Option<CellQuery>),
     /// `SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code>`: that cell of the correction in force set to `code` (DAC codes,
     /// signed), RAM only: never stored, lost at power-off, reboot, a Self-cal run or `SCAL CLEAR` (the mean per code at one end point). The fw refuses it during a run, outside the Self-cal ranges and beyond
     /// the run's own correction limit (fpgamap::selfcal::with_cell). ch / end are 0-based.
@@ -575,7 +582,7 @@ pub enum ShadowCmd {
     ///     statistics over the finished runs of the Auto measure Source, per chosen type k = 0..11 in menu order,
     ///     three types per page p; cur / mean / min / max in uV at the BNC, ps or mHz, `-` = none yet, n = runs
     ///     counted; `SHADOWM <ch> stats <p> -` = no chosen type on this page, or <ch> is not the Source)
-    MeasStats(u8, u8),
+    MeasStats { ch: u8, page: u8 },
 }
 
 /// Held-record re-takes and dumps (fw console_cmd/record.rs).
@@ -638,7 +645,7 @@ pub enum FlashCmd {
     /// `S1ID?`: JEDEC ID of the FPGA configuration flash (SPI1).
     Spi1Id,
     /// `S1CRC? <addr> <len>` (hex): CRC-32 (zlib) of an SPI1 range (any address: read only).
-    Spi1Crc(u32, u32),
+    Spi1Crc { addr: u32, len: u32 },
     /// `S1E <addr>` (hex): erase the 64 KiB SPI1 block (any but the jump record's,
     /// fpgamap::image::erase_ok).
     ///
@@ -652,8 +659,8 @@ pub enum FlashCmd {
     /// `S1W <addr> <hex bytes>`: program 1..S1W_MAX bytes inside one page (slot A or slot B, fpgamap::image::program_ok);
     /// data = `Console::payload()`.
     Spi1Write(u32),
-    /// `RELOAD` / `RELOAD A` (false): reload the FPGA through the loaded image's trigger (the
-    /// bundle image: offset 0); `RELOAD B` (true): the slot B key (the failsafe copy of our image,
+    /// `RELOAD` / `RELOAD A`: reload the FPGA through the loaded image's trigger (the
+    /// bundle image: offset 0); `RELOAD B`: the slot B key (the failsafe copy of our image,
     /// docs/18-fpga-multiboot.md). BUNDLE: see the
     /// FPGA multiboot notes in docs/.
     ///
@@ -672,7 +679,7 @@ pub enum FlashCmd {
     ///     shadow loop is no input): PHASE SCAN refuses on screen_wait|csv, shot, held; RELOAD on
     ///     screen_wait|csv, shot; the Self-cal Done rescan skips on screen_wait|csv|shot
     ///     (correction stored, stored phase kept) and goes over a held record
-    Reload(bool),
+    Reload(fpgamap::image::Target),
 }
 
 /// Reply line capacity incl. "\r\n", the one place that states it. The longest reply is `LOOP?`
@@ -821,7 +828,10 @@ impl Console {
         let digits = &line[4 + i + 1..];
         let n = (digits.len() / 2).min(out.len());
         for (k, o) in out[..n].iter_mut().enumerate() {
-            *o = (nibble(digits[2 * k]) << 4) | nibble(digits[2 * k + 1]);
+            let (Some(hi), Some(lo)) = (nibble(digits[2 * k]), nibble(digits[2 * k + 1])) else {
+                return k;
+            };
+            *o = hi << 4 | lo;
         }
         n
     }

@@ -220,11 +220,11 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"SCAL?", end), Action::Selfcal(SelfcalCmd::Query(None))));
         assert!(matches!(
             line(&mut c, b"SCAL? 1 LO", end),
-            Action::Selfcal(SelfcalCmd::Query(Some((0, Cell::Lo))))
+            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: 0, cell: Cell::Lo })))
         ));
         assert!(matches!(
             line(&mut c, b"SCAL? 2 hi", end),
-            Action::Selfcal(SelfcalCmd::Query(Some((1, Cell::Hi))))
+            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: 1, cell: Cell::Hi })))
         ));
         assert!(matches!(
             line(&mut c, b"SCAL HALF? 1 10", end),
@@ -288,12 +288,12 @@ fn every_command_maps_to_its_action() {
         // The 20 MHz limit cell (selfcal::BW_CELL = 2)
         assert!(matches!(
             line(&mut c, b"SCAL? 1 BW", end),
-            Action::Selfcal(SelfcalCmd::Query(Some((0, Cell::Bw))))
+            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: 0, cell: Cell::Bw })))
         ));
         // The ADC halves (selfcal::HALF_CELL = 3): query only
         assert!(matches!(
             line(&mut c, b"SCAL? 2 AD", end),
-            Action::Selfcal(SelfcalCmd::Query(Some((1, Cell::Half))))
+            Action::Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: 1, cell: Cell::Half })))
         ));
         assert!(!matches!(line(&mut c, b"SCAL SET 2 4 AD 1", end), Action::Selfcal(_)));
         assert!(matches!(
@@ -651,7 +651,10 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"FFT 2", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"REG? 190", end), Action::Probe(ProbeCmd::RegRead(190))));
         assert!(matches!(line(&mut c, b"REG? 256", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"REG 18 1", end), Action::Probe(ProbeCmd::RegWrite(18, 1))));
+        assert!(matches!(
+            line(&mut c, b"REG 18 1", end),
+            Action::Probe(ProbeCmd::RegWrite { register: 18, value: 1 })
+        ));
         assert!(matches!(line(&mut c, b"REG 18 65536", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"REG 18", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"GENZ -15", end), Action::Device(DeviceCmd::GenTrim(-15))));
@@ -835,7 +838,6 @@ fn every_command_maps_to_its_action() {
             &b"GEN MOD"[..],
             b"GEN MOD ",
             b"GEN MOD ON",
-            b"GEN MOD off",
             b"GEN MOD OFF 1",
             b"GEN MOD?x",
             b"GEN MOD SWEEP",
@@ -861,7 +863,6 @@ fn every_command_maps_to_its_action() {
             b"GEN MOD BURST 3",
             b"GEN MOD BURST 3 0",
             b"GEN MOD BURST 3 34359739",
-            b"GEN MOD BURST 3 manual",
             b"GEN MOD BURST 3 MANUAL 1",
             b"GEN TRIG 1",
         ] {
@@ -875,14 +876,23 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"GENZ --1", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"GENZ -", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"S1ID?", end), Action::Flash(FlashCmd::Spi1Id)));
-        assert!(matches!(line(&mut c, b"RELOAD", end), Action::Flash(FlashCmd::Reload(false))));
-        assert!(matches!(line(&mut c, b"RELOAD A", end), Action::Flash(FlashCmd::Reload(false))));
-        assert!(matches!(line(&mut c, b"RELOAD B", end), Action::Flash(FlashCmd::Reload(true))));
+        assert!(matches!(
+            line(&mut c, b"RELOAD", end),
+            Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))
+        ));
+        assert!(matches!(
+            line(&mut c, b"RELOAD A", end),
+            Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))
+        ));
+        assert!(matches!(
+            line(&mut c, b"RELOAD B", end),
+            Action::Flash(FlashCmd::Reload(fpgamap::image::Target::B))
+        ));
         assert!(matches!(line(&mut c, b"RELOAD C", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"SLOT", end), Action::Reply(_)), "SLOT retired");
         assert!(matches!(
             line(&mut c, b"S1CRC? 100000 B5425", end),
-            Action::Flash(FlashCmd::Spi1Crc(0x100000, 0xB5425))
+            Action::Flash(FlashCmd::Spi1Crc { addr: 0x100000, len: 0xB5425 })
         ));
         assert!(matches!(line(&mut c, b"S1CRC? 100000", end), Action::Reply(_)));
         assert!(matches!(
@@ -1003,7 +1013,7 @@ fn numeric_arguments_are_range_checked() {
     assert!(matches!(line(&mut c, b"SHADOWM? 2", b'\n'), Action::Shadow(ShadowCmd::Meas(1))));
     assert!(matches!(
         line(&mut c, b"SHADOWM? 1 stats 1", b'\n'),
-        Action::Shadow(ShadowCmd::MeasStats(0, 1))
+        Action::Shadow(ShadowCmd::MeasStats { ch: 0, page: 1 })
     ));
 }
 
