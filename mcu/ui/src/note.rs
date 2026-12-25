@@ -15,7 +15,7 @@ use crate::draw::{Area, rect, text, text_width};
 use crate::menu::Key;
 use crate::menu::slow_str;
 use crate::selfcal_note::SelfCalNote;
-use crate::{Code, Frame, WIDTH, palette};
+use crate::{Code, Frame, WIDTH, carbon};
 use core::fmt::{self, Write};
 use scope_core::selfcal::Fail;
 
@@ -512,14 +512,14 @@ impl Note {
     /// Draw the note (last in the screen's draw: it covers what is under it). Nothing when none is shown.
     pub fn draw(&self, f: &mut Frame) {
         let (Some(s), Some(a)) = (self.text(), self.area()) else { return };
-        rect(f, a, palette::PANEL);
+        rect(f, a, carbon::SURFACE);
         {
             use crate::carbon::LINE;
             outline(f, a, LINE);
         }
         let c = match self.tone {
             Tone::Info | Tone::Hint => Code::WHITE,
-            Tone::Error => palette::RED,
+            Tone::Error => carbon::RED,
         };
         text(f, s, a.x0 + PAD, BASELINE, c);
     }

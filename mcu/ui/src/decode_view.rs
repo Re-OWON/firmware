@@ -25,7 +25,7 @@ use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, hline, rect, text, text_width};
 use crate::menu::Menu;
 use crate::text::Text24;
-use crate::{Code, Frame, palette};
+use crate::{Code, Frame, carbon};
 use scope_core::decode_job::Idle;
 use scope_core::decode_menu::{self, DecodeOptions};
 use scope_core::decode_text;
@@ -134,7 +134,7 @@ fn draw_row(
         }
         let right = if x1 > COL_MAX { RightEnd::Open } else { RightEnd::Closed };
         let x1 = x1.max(x0 + MIN_W - 1).min(COL_MAX);
-        let colour = if e.fault == Fault::None { palette::MAGENTA } else { palette::RED };
+        let colour = if e.fault == Fault::None { carbon::MAGENTA } else { carbon::RED };
         bus_box(f, (x0, x1), right, colour);
         // the visible part right of the label panel; inner width between the chamfers (2 px each
         // end) and the side lines; a part too narrow for one glyph shows no text, nothing is formatted
@@ -151,12 +151,12 @@ fn draw_row(
                 t.as_str(),
                 v0 + (x1 - v0 + 1 - w) / 2,
                 BASELINE,
-                if e.fault == Fault::None { Code::WHITE } else { palette::RED },
+                if e.fault == Fault::None { Code::WHITE } else { carbon::RED },
             );
         }
     }
     // the label on its own panel, over any box under it
-    rect(f, Area { x0: COL_MIN, x1: panel_end, y0: ROW_TOP, y1: ROW_BOTTOM }, palette::BACKGROUND);
+    rect(f, Area { x0: COL_MIN, x1: panel_end, y0: ROW_TOP, y1: ROW_BOTTOM }, carbon::GROUND);
     text(f, label.as_str(), COL_MIN + 1, BASELINE, Code::WHITE);
     if let Some(r) = reason {
         // two spaces after the label
@@ -165,7 +165,7 @@ fn draw_row(
             r,
             COL_MIN + 1 + text_width(label.as_str()) + text_width(REASON_GAP),
             BASELINE,
-            palette::ORANGE,
+            carbon::ORANGE,
         );
     }
 }
@@ -192,7 +192,7 @@ fn bus_box(f: &mut Frame, (x0, x1): (i32, i32), right: RightEnd, c: Code) {
         if k == 0 {
             hline(f, x0 + inset, x1, y, c);
         } else {
-            hline(f, x0 + inset + 1, x1, y, palette::BACKGROUND);
+            hline(f, x0 + inset + 1, x1, y, carbon::GROUND);
             hline(f, x0 + inset, x0 + inset, y, c);
             if right == RightEnd::Closed {
                 hline(f, x1, x1, y, c);

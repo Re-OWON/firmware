@@ -5,7 +5,7 @@ use crate::power_floor::Low;
 use crate::softkeys::{BOX_CHARS, MENU_Y0, box_cols};
 // the menu with its two owners (choices, FFT options) in one value: the test calls stay as they were
 use crate::menu_harness::{Menu, bar_view};
-use crate::{Code, palette};
+use crate::{Code, carbon};
 use scope_core::channel::ChannelId;
 use scope_core::fft::MenuItem;
 
@@ -1588,7 +1588,7 @@ fn panel_shown(m: &Menu) -> bool {
         && at(PANEL_X1, 100) == Code::WHITE
         && at(100, PANEL_Y0) == Code::WHITE
         && at(100, PANEL_Y1) == Code::WHITE
-        && at(PANEL_X0 + 3, PANEL_Y0 + 3) == palette::PANEL
+        && at(PANEL_X0 + 3, PANEL_Y0 + 3) == carbon::SURFACE
 }
 
 fn panel_bytes(m: &Menu) -> std::vec::Vec<u8> {
@@ -1752,7 +1752,7 @@ fn selfcal_running_shows_its_panel_until_end_or_cancel() {
             && at(PANEL_X1, 100) == Code::WHITE
             && at(100, PANEL_Y0) == Code::WHITE
             && at(100, PANEL_Y1) == Code::WHITE
-            && at(PANEL_X0 + 3, PANEL_Y0 + 3) == palette::PANEL
+            && at(PANEL_X0 + 3, PANEL_Y0 + 3) == carbon::SURFACE
     };
     // the fw's run start: the item box note "Running" (main.rs SelfCal start)
     let mut m = armed_selfcal();

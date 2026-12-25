@@ -318,9 +318,9 @@ pub(crate) const PANEL_TEXT_X: i32 = PANEL_AREA.x0 + 8;
 #[inline(never)]
 pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
     let p = PANEL_AREA;
-    rect(f, p, palette::PANEL);
+    rect(f, p, carbon::SURFACE);
     crate::draw::outline(f, p, Code::WHITE);
-    text(f, title, PANEL_TEXT_X, PANEL_TITLE_Y, palette::GREEN);
+    text(f, title, PANEL_TEXT_X, PANEL_TITLE_Y, carbon::GREEN);
 }
 
 pub(crate) use scope_core::slow_str;
@@ -431,12 +431,12 @@ mod fresh_panel_tests {
         // the dim hint text and the selection fill are look roles, never the SURFACE_HI palette index (1.3:1 on the panel)
         assert_ne!(
             crate::look::TEXT_DIM,
-            palette::PANEL,
+            carbon::SURFACE,
             "hint text must differ from the panel fill"
         );
         assert_ne!(
             crate::look::SELECT_FILL,
-            palette::PANEL,
+            carbon::SURFACE,
             "selection fill must differ from the panel fill"
         );
         assert_ne!(
@@ -449,7 +449,7 @@ mod fresh_panel_tests {
             crate::carbon::SURFACE_HI,
             "fresh hint text is not the SURFACE_HI index"
         );
-        for c in [palette::GREEN, crate::look::TEXT_DIM] {
+        for c in [carbon::GREEN, crate::look::TEXT_DIM] {
             let whole = ink_cols(
                 &img,
                 c,

@@ -3,7 +3,7 @@
 
 use crate::draw::{Area, outline, rect, text, text_width};
 use crate::menu::slow_str;
-use crate::{Code, Frame, WIDTH, palette};
+use crate::{Code, Frame, WIDTH, carbon};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -28,7 +28,7 @@ pub fn draw(f: &mut Frame, page: Page) {
     rect(
         f,
         Area { x0: 0, x1: WIDTH as i32 - 1, y0: 0, y1: crate::HEIGHT as i32 - 1 },
-        palette::PANEL,
+        carbon::SURFACE,
     );
     let (title, percent) = match page {
         Page::CheckFile(percent) => (slow_str!("Checking the update file"), percent),
@@ -48,10 +48,10 @@ pub fn draw(f: &mut Frame, page: Page) {
         rect(
             f,
             Area { x0: BAR.x0 + 2, x1: BAR.x0 + 1 + filled, y0: BAR.y0 + 2, y1: BAR.y1 - 2 },
-            palette::GREEN,
+            carbon::GREEN,
         );
     }
-    centred(f, slow_str!("Do not switch off, leave the charger in"), 155, palette::RED);
+    centred(f, slow_str!("Do not switch off, leave the charger in"), 155, carbon::RED);
 }
 
 #[cfg(test)]
@@ -64,10 +64,10 @@ mod tests {
             let f = crate::tests::image(|b| draw(b, page));
             for y in 0..crate::HEIGHT {
                 for x in [0, WIDTH - 1] {
-                    assert_eq!(f.get(x, y), palette::PANEL, "{page:?} reaches the edge at {y}");
+                    assert_eq!(f.get(x, y), carbon::SURFACE, "{page:?} reaches the edge at {y}");
                 }
             }
-            (0..WIDTH).filter(|&x| f.get(x, 124) == palette::GREEN).count()
+            (0..WIDTH).filter(|&x| f.get(x, 124) == carbon::GREEN).count()
         };
         assert_eq!([0, 50, 100, 200].map(|p| green(Page::WriteMain(p))), [0, 98, 196, 196]);
         assert_eq!(

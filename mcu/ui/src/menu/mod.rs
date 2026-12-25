@@ -9,7 +9,7 @@
 //! item-box note), `draw` (bar view, panels); every public item is re-exported here.
 use crate::draw::{Area, rect, text};
 use crate::softkeys::box_cols;
-use crate::{Code, Frame, palette};
+use crate::{Code, Frame, carbon};
 use scope_core::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, trig_time_ns};
 use scope_core::bode::BodeItem;
 use scope_core::channel::ChannelId;
