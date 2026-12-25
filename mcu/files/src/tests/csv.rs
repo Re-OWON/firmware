@@ -148,7 +148,7 @@ fn ramp(n: usize, seed: usize) -> Vec<i8> {
     v
 }
 
-const STOPPED_REC: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2] };
+const STOPPED_REC: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0 };
 
 /// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file = crate::csv_text text of the whole
 /// source lane over the save's own header, many clusters.

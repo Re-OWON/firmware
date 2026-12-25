@@ -500,8 +500,9 @@ fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu
     if a == Act::DecodeExport {
         // the file text comes from the job's pages (files::decode_csv); a note at once only when it cannot start
         let options = acq.app.settings().decode();
-        let o =
-            files.exports.decode_csv.request(acq.decode, options, acq.app.acq_setup().as_ref(), ms);
+        let split = acq.acquire.engine.record().split;
+        let shown = acq.app.acq_setup().as_ref().map(|s| (s, split));
+        let o = files.exports.decode_csv.request(acq.decode, options, shown, ms);
         super::files::export_end(o, ui, usb.cdc_tx, ms);
         ui.redraw.request();
         return;

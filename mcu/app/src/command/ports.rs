@@ -49,9 +49,11 @@ pub trait Ports: FftView {
     fn start(&mut self, setup: &Setup) -> Self::Outcome;
     /// Why nothing was started; None = the acquisition runs.
     fn refused(outcome: &Self::Outcome) -> Option<StartRefused>;
-    /// A horizontal-position-only change on a held record: pan the shown record (fw: Acquire::pan);
-    /// None = running, the caller restarts.
-    fn pan(&mut self, shown: &Setup, user: &mut Setup) -> Option<Setup>;
+    /// A horizontal-position-only change on a held record: pan the shown record (fw: Acquire::pan)
+    /// to the h_pos_ps returned; None = running, the caller restarts.
+    fn pan(&mut self, shown: &Setup, user: &Setup) -> Option<i64>;
+    /// The split of the shown record (`RecordView::split`).
+    fn record_split(&self) -> i16;
     /// Force a trigger on the started acquisition (fw: the register write of `fpgamap::start`, on
     /// the port's bus).
     fn force(&mut self);
@@ -59,9 +61,8 @@ pub trait Ports: FftView {
     fn trig_means(&self) -> Means;
     /// The shown record is held (stopped or a finished Single).
     fn held(&mut self, shown: &Setup) -> bool;
-    /// RUN/STOP on a started acquisition (running -> stopped, held -> running); `shown` follows a
-    /// resume's split.
-    fn run_stop(&mut self, shown: &mut Setup);
+    /// RUN/STOP on a started acquisition (running -> stopped, held -> running).
+    fn run_stop(&mut self, shown: &Setup);
     /// Show segment `k` of the held segmented record `shown` (fw: `Acquire::select_segment` with a
     /// Console claim that preempts the shadow loop run). False = nothing written (not held, not
     /// segmented, `k` not finished).

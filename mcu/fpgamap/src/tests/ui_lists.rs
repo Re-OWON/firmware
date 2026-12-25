@@ -355,8 +355,8 @@ pub fn boot_full_with_time() -> (UiList, u32, usize) {
     crate::phase::apply(&mut s.bus, BOOT_PHASE);
     let disp = scope_core::window::take_window(&Window::at(&setup.acq(), setup.h_pos_ps));
     let take = |s: &mut Sess| {
-        window::write(&mut s.bus, &disp, setup.place());
-        s.op(format!("T {}", disp.words(setup.place().fmt)));
+        window::write(&mut s.bus, &disp, setup.place(&crate::tests::started(&setup)));
+        s.op(format!("T {}", disp.words(setup.place(&crate::tests::started(&setup)).fmt)));
     };
     // main_pass redraw: palette, settle, the whole screen
     s.boot_screen();

@@ -38,7 +38,7 @@ fn roll_display_passes_never_arm() {
             take::write_step(
                 s,
                 &mut bus,
-                roll.place(),
+                roll.place(&crate::tests::started(&roll)),
                 &mut scope_core::readout::test_claim(scope_core::readout::Holder::Console),
             );
             p.done();
@@ -114,13 +114,18 @@ fn whole_run(tb: u8, single: bool, words: u32) {
                 }
             }
             Step::Pop { count, .. } => {
-                window::pop_points(&mut f, s.place().single(), count, |_| ());
+                window::pop_points(
+                    &mut f,
+                    s.place(&crate::tests::started(&s)).single(),
+                    count,
+                    |_| (),
+                );
             }
             st @ Step::Take { .. } => {
-                take::write_step(st, &mut f, s.place(), &mut claim);
+                take::write_step(st, &mut f, s.place(&crate::tests::started(&s)), &mut claim);
                 reads += 1;
             }
-            st => take::write_step(st, &mut f, s.place(), &mut claim),
+            st => take::write_step(st, &mut f, s.place(&crate::tests::started(&s)), &mut claim),
         }
         if steps == 0 {
             // the one Force: its record finishes while the first take waits
@@ -132,7 +137,7 @@ fn whole_run(tb: u8, single: bool, words: u32) {
     assert_eq!(p.current(), Step::Done);
     let count = |r: u8| f.writes_to(r);
     assert!(reads >= 2, "display + measure reads");
-    assert_eq!((s.place().single(), f.pops), (single, words));
+    assert_eq!((s.place(&crate::tests::started(&s)).single(), f.pops), (single, words));
     assert_eq!(
         (
             count(crate::regs::addr::CMD_TAKE),
@@ -176,7 +181,7 @@ fn normal_wait_without_trigger_is_waiting() {
     let mut f = RegFile::with(Take::running());
     assert!(!p.ready_timeout_waits(Sweep::Normal), "Take step");
     let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Console);
-    take::write_step(p.current(), &mut f, s.place(), &mut claim);
+    take::write_step(p.current(), &mut f, s.place(&crate::tests::started(&s)), &mut claim);
     p.done();
     assert_eq!(p.current(), Step::WaitReady);
     for _ in 0..100 {

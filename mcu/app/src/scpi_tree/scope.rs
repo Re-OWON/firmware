@@ -639,7 +639,8 @@ pub(super) fn decode_data_query(
         Suspended::Continue(Need::Room { row }) => Some(usize::from(row)),
         _ => None,
     };
-    let trig = i.app().acq_setup().map_or(0, |s| s.acq().derive().trig_sample);
+    let split = i.facts().record_split;
+    let trig = i.app().acq_setup().map_or(0, |s| s.record_acq(split).derive().trig_sample);
     let format = scope_core::decode::menu::format(i.app().settings.decode());
     let first = next.unwrap_or(0);
     for (k, e) in p.entries.iter().enumerate().skip(first) {

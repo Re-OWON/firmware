@@ -30,6 +30,8 @@ use ui::menu::{Event, Key, Menu, UserSettings};
 pub(crate) struct Engine {
     cal: Cal,
     stopped: bool,
+    /// As fpgamap::acquire::Acquire: the split of the last start or resume (`RecordView::split`).
+    split: i16,
     /// SEG_COUNT of the model (fw: the FPGA row 0x1C) and the segments `select_segment` showed
     seg_count: u8,
     picked: Vec<u8>,
@@ -61,6 +63,7 @@ impl Engine {
         Engine {
             cal: plain_cal(),
             stopped: false,
+            split: 0,
             seg_count: 0,
             picked: Vec::new(),
             view: None,
@@ -91,6 +94,7 @@ impl Ports for Engine {
             return false;
         }
         fpgamap::start::start(&mut self.bus, &self.cal, setup);
+        self.split = setup.acq().split_i16();
         self.stopped = false;
         true
     }
@@ -98,9 +102,12 @@ impl Ports for Engine {
         (!outcome).then_some(StartRefused::Calibration)
     }
     /// As fpgamap::acquire::Acquire::pan: a held record pans, a running one restarts (None). The
-    /// window registers and the clamp of `user` are not modelled.
-    fn pan(&mut self, shown: &Setup, user: &mut Setup) -> Option<Setup> {
-        self.stopped.then_some(Setup { h_pos_ps: user.h_pos_ps, ..*shown })
+    /// window registers and the clamp of h_pos are not modelled.
+    fn pan(&mut self, _shown: &Setup, user: &Setup) -> Option<i64> {
+        self.stopped.then_some(user.h_pos_ps)
+    }
+    fn record_split(&self) -> i16 {
+        self.split
     }
     fn force(&mut self) {
         fpgamap::start::force(&mut self.bus);
@@ -111,12 +118,12 @@ impl Ports for Engine {
     fn held(&mut self, __shown: &Setup) -> bool {
         self.stopped
     }
-    fn run_stop(&mut self, shown: &mut Setup) {
+    fn run_stop(&mut self, shown: &Setup) {
         let stop = !self.stopped;
         if stop {
             fpgamap::start::stop(&mut self.bus, shown);
         } else {
-            fpgamap::start::resume_setup(&mut self.bus, shown);
+            fpgamap::start::resume_setup(&mut self.bus, shown, &mut self.split);
         }
         self.stopped = stop;
     }
@@ -195,6 +202,7 @@ impl Unit {
             engine: Engine {
                 cal: plain_cal(),
                 stopped: false,
+                split: 0,
                 seg_count: 0,
                 picked: Vec::new(),
                 view: None,
@@ -269,6 +277,7 @@ impl Unit {
         Facts {
             screen_available: true,
             stopped: self.app.acq_setup.is_some() && self.engine.stopped,
+            record_split: self.engine.split,
             means: NO_MEANS,
             fft_on: mc.runtime.fft.is_some(),
             fft_size: mc.runtime.fft.unwrap_or(scope_core::take::FftSize::K8),
@@ -962,6 +971,7 @@ fn saved_record_loads_into_user_settings() {
     let engine_view = Engine {
         cal: plain_cal(),
         stopped: false,
+        split: 0,
         seg_count: 0,
         picked: Vec::new(),
         view: None,

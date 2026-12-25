@@ -242,6 +242,8 @@ pub struct Facts<'a> {
     pub screen_available: bool,
     /// Run/Stop held (fw: the shown acquisition is held); the message's ops overlay it (`Remote::stopped`).
     pub stopped: bool,
+    /// The split of the shown record (`RecordView::split`): the trigger sample of the event list.
+    pub record_split: i16,
     /// The top bar's acquisition state (fw main_screen, the shown setup).
     pub status: Status,
     /// Points the next CHn? returns, HEAD `DATALEN` (fw: from the shown acquisition and the last TAKE_LEN;
@@ -315,6 +317,7 @@ impl Facts<'static> {
             gen_cal: None,
             screen_available: false,
             stopped: false,
+            record_split: 0,
             status: Status::Auto,
             screen_len: SCREEN_POINTS,
             means: controls::NO_MEANS,

@@ -99,7 +99,7 @@ fn export_lists_every_frame_of_a_64k_record() {
     let (mut j, mut d, mut io) = (job(&rec), ram(), DecodeCsvIo::new());
     without(&mut d, NAME);
     let setup = Setup::default();
-    assert!(io.request(&j, options(), Some(&setup), 100).is_none());
+    assert!(io.request(&j, options(), Some((&setup, setup.acq().split_i16())), 100).is_none());
     assert_eq!(io.percent(), Some(0));
     let o = export(&mut io, &mut d, &mut j, &rec, 110);
     assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
@@ -138,7 +138,7 @@ fn another_record_of_the_same_shape_ends_the_export() {
     let next = Key { gen: 6, ..key() };
     let (mut j, mut d, mut io) = (job(&rec), ram(), DecodeCsvIo::new());
     without(&mut d, NAME);
-    assert!(io.request(&j, options(), Some(&Setup::default()), 0).is_none());
+    assert!(io.request(&j, options(), Some((&Setup::default(), 0)), 0).is_none());
     let mut ms = 0;
     let o = loop {
         ms += 1;
@@ -164,19 +164,25 @@ fn refusals_and_the_page_wait() {
     assert!(j.set_page(3));
     assert_eq!(feed(&mut j, Some(key()), &rec), 1);
     assert!(
-        io.request(&j, options(), Some(&setup), 0).is_none(),
+        io.request(&j, options(), Some((&setup, setup.acq().split_i16())), 0).is_none(),
         "the cursor's page is the list's: any done page starts"
     );
-    let busy = io.request(&j, options(), Some(&setup), 1).unwrap();
+    let busy = io.request(&j, options(), Some((&setup, setup.acq().split_i16())), 1).unwrap();
     assert_eq!((busy.note, busy.name), (FileResult::Busy, NAME));
     assert_eq!(export(&mut io, &mut d, &mut j, &rec, 10).note, FileResult::Saved);
     // nothing started / a flat window job (no list)
     assert_eq!(io.request(&j, options(), None, 0).unwrap().note, FileResult::NoData);
     let mut flat = DecodeJob::new();
-    assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, FileResult::NoList);
+    assert_eq!(
+        io.request(&flat, options(), Some((&setup, setup.acq().split_i16())), 0).unwrap().note,
+        FileResult::NoList
+    );
     let w = Key::new(5, options(), Window::new(Mode::Pass, 1000, 300), RATE);
     assert_eq!(feed(&mut flat, Some(w), &rec), 2);
-    assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, FileResult::NoList);
+    assert_eq!(
+        io.request(&flat, options(), Some((&setup, setup.acq().split_i16())), 0).unwrap().note,
+        FileResult::NoList
+    );
 }
 
 /// The record changes while the export runs (another key: a new record, no list page): the export ends "No data" once the
@@ -187,7 +193,7 @@ fn a_changed_record_ends_the_export() {
     let setup = Setup::default();
     let (mut j, mut d, mut io) = (job(&rec), ram(), DecodeCsvIo::new());
     without(&mut d, NAME);
-    assert!(io.request(&j, options(), Some(&setup), 0).is_none());
+    assert!(io.request(&j, options(), Some((&setup, setup.acq().split_i16())), 0).is_none());
     // a few clusters written, then the job's key moves to a window key of another record (no list)
     let mut ms = 1;
     for _ in 0..40 {
@@ -223,7 +229,7 @@ fn an_overdue_page_ends_the_export_busy() {
     let setup = Setup::default();
     let (mut j, mut d, mut io) = (job(&rec), ram(), DecodeCsvIo::new());
     without(&mut d, NAME);
-    assert!(io.request(&j, options(), Some(&setup), 0).is_none());
+    assert!(io.request(&j, options(), Some((&setup, setup.acq().split_i16())), 0).is_none());
     // no read of the record any more: page 0 is there, page 1 never comes
     let wait = crate::decode_csv::PAGE_WAIT_MS;
     let ends: Vec<_> =
@@ -254,7 +260,7 @@ fn a_list_past_the_last_page_is_saved_as_cut() {
     assert!(total > MAX_LISTED, "{total} entries");
     let (mut d, mut io) = (ram(), DecodeCsvIo::new());
     without(&mut d, NAME);
-    assert!(io.request(&j, i2c, Some(&Setup::default()), 0).is_none());
+    assert!(io.request(&j, i2c, Some((&Setup::default(), 0)), 0).is_none());
     let mut ms = 0;
     let o = loop {
         ms += 1;

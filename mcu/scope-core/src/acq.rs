@@ -357,6 +357,12 @@ pub const READY_BASE_MS: u32 = 3_000;
 pub const READY_MAX_MS: u32 = 60_000;
 
 impl Acq {
+    /// `split` as a record keeps it (`RecordView::split`): the split of every record fits (const
+    /// assert at `split_bounds_of`).
+    pub const fn split_i16(&self) -> i16 {
+        self.split as i16
+    }
+
     /// Roll (scan) mode: AUTO sweep, XY off, timebase >= ROLL_FROM_TB. Normal / Single stay triggered at every timebase.
     pub fn roll(&self, sweep: Sweep, xy: bool) -> bool {
         sweep == Sweep::Auto && !xy && self.tb_index() >= ROLL_FROM_TB as usize
@@ -576,7 +582,7 @@ const _: () = {
     while i < Depth::ALL.len() {
         let n = Depth::ALL[i].samples();
         assert!(n <= 65536 && n % 4 == 0);
-        // `Setup::rec_split` holds a split as i16
+        // `RecordView::split` holds a split as i16
         let (min, max) = split_bounds_of(n, 1);
         assert!(min >= i16::MIN as i32 && max <= i16::MAX as i32);
         i += 1;

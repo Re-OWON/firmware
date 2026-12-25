@@ -174,12 +174,12 @@ impl DecodeCsvIo {
         &mut self,
         job: &DecodeJob,
         options: DecodeOptions,
-        setup: Option<&Setup>,
+        shown: Option<(&Setup, i16)>,
         ms: u32,
     ) -> Option<Outcome> {
         let refuse = if !self.idle() {
             Some(FileResult::Busy)
-        } else if let Some(setup) = setup {
+        } else if let Some((setup, split)) = shown {
             match job.page().filter(|p| p.total > 0) {
                 Some(p) => {
                     self.head.request = Head {
@@ -188,7 +188,7 @@ impl DecodeCsvIo {
                         total: p.total,
                         rate_milli_sps: p.rate_milli_sps,
                         offset: p.offset,
-                        trig_sample: setup.acq().derive().trig_sample,
+                        trig_sample: setup.record_acq(split).derive().trig_sample,
                         format: decode::menu::format(options),
                     };
                     (self.head.at, self.head.at_ms) = (0, ms);

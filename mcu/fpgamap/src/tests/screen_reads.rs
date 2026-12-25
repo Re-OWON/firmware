@@ -83,8 +83,14 @@ fn screen_read(setup: &scope_core::start::Setup, ch: usize) -> (Vec<i8>, RegFile
     let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Console);
     assert!(start::screen_take(&mut f, setup, &run, &mut claim));
     assert!(window::ready(&mut f, &claim));
-    let part = start::screen_part(&mut f, setup, &run, &mut setup.place(), &mut claim)
-        .expect("the record has its trigger");
+    let part = start::screen_part(
+        &mut f,
+        setup,
+        &run,
+        &mut setup.place(&crate::tests::started(setup)),
+        &mut claim,
+    )
+    .expect("the record has its trigger");
     let mut got = Vec::new();
     start::screen_readout(
         &mut f,

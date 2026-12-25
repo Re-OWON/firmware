@@ -67,7 +67,6 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
         trig_decode: scope_core::decode::menu::PackedOptions::ZERO,
         xy: true,
         mode: scope_core::start::AcqMode::Peak,
-        rec_split: Some(77),
         seg_lp: scope_core::start::SegLp::OFF,
     };
     user.seg_lp.set_segments(4);

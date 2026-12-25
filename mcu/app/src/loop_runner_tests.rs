@@ -866,7 +866,7 @@ mod console_shadow {
         ))
     }
 
-    const REC: RecordView = RecordView { stopped: true, gen: 91, gain: [1024; 2] };
+    const REC: RecordView = RecordView { stopped: true, gen: 91, gain: [1024; 2], split: 0 };
 
     fn shadow() -> (Shadow<'static>, &'static ReadOut) {
         let ro: &'static ReadOut = Box::leak(Box::new(ReadOut::new()));
@@ -950,7 +950,8 @@ mod console_shadow {
         );
         assert!(l.console && l.run.is_none(), "{l:?}");
         // RUN (a new record generation): the result is not the shown record's, the loop runs again
-        let (ok, run) = (l.counts.ok, RecordView { stopped: false, gen: 92, gain: [1024; 2] });
+        let (ok, run) =
+            (l.counts.ok, RecordView { stopped: false, gen: 92, gain: [1024; 2], split: 0 });
         for ms in 4001..6001 {
             pass(&mut sh, ro, &mut l, &mut m, &s, run, ms);
         }

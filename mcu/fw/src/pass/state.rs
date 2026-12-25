@@ -606,9 +606,12 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     fn pan(
         &mut self,
         shown: &scope_core::start::Setup,
-        user: &mut scope_core::start::Setup,
-    ) -> Option<scope_core::start::Setup> {
+        user: &scope_core::start::Setup,
+    ) -> Option<i64> {
         self.ac.engine.pan(&mut *self.bus, shown, user)
+    }
+    fn record_split(&self) -> i16 {
+        self.ac.engine.record().split
     }
     fn force(&mut self) {
         fpgamap::start::force(&mut *self.bus);
@@ -619,7 +622,7 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     fn held(&mut self, shown: &scope_core::start::Setup) -> bool {
         self.ac.engine.held(&mut *self.bus, shown)
     }
-    fn run_stop(&mut self, shown: &mut scope_core::start::Setup) {
+    fn run_stop(&mut self, shown: &scope_core::start::Setup) {
         self.ac.engine.run_stop(&mut *self.bus, shown);
     }
     /// A Console claim (it preempts the shadow loop's run, as RTAKE / RDUMP do; the record generation bump of

@@ -224,7 +224,7 @@ impl CsvIo {
         if !setup.ch[ch].on {
             return Some(self.save.outcome(FileResult::ChannelOff, ms, SaveTail::Bytes(0)));
         }
-        let acq = setup.acq();
+        let acq = setup.record_acq(rec.split);
         let rows = crate::csv_text::window_rows(&acq);
         // a running / held roll record is valid only up to TAKE_LEN, a held deep record cut by a
         // stop request only in its written part (TAKE_LEN / TAKE_START / TAKE_REF; read once READY
@@ -238,7 +238,7 @@ impl CsvIo {
             rows,
             window: scope_core::start::display_window(setup, rec),
             roll,
-            at: setup.place(),
+            at: setup.place(rec),
             head: 0,
             tail: 0,
         });
@@ -411,7 +411,7 @@ impl CsvIo {
         let Some(taken) = self.taken.as_mut() else {
             return Some(self.finish(fpga, FileResult::NoData, ms, 0)); // no take, no rows
         };
-        let acq = taken.setup.acq();
+        let acq = taken.setup.record_acq(rec.split);
         let in_time = ms.wrapping_sub(taken.ms) < acq.ready_deadline_ms();
         if let Some(record) = self.text.record_mut() {
             // whole record: READY of the take, then of the window on its written part

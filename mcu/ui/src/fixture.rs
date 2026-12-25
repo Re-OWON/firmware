@@ -63,6 +63,7 @@ impl Fixture {
             user,
             cursors: &self.cursors,
             shown: &self.shown,
+            split: self.shown.acq().split_i16(),
             running: true,
             cursor_focus: false,
             gen: &self.gen,

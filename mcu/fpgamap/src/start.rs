@@ -45,7 +45,7 @@ pub fn screen_take<B: Bus>(
     crate::window::screen_take(
         bus,
         &take_window(&display_window(setup, rec)),
-        setup.place(),
+        setup.place(rec),
         setup.roll(),
         claim,
     )
@@ -67,7 +67,7 @@ pub fn screen_part<B: Bus>(
     }
     crate::take::placed_part(
         bus,
-        &setup.acq(),
+        &setup.record_acq(rec.split),
         roll,
         &take_window(&display_window(setup, rec)),
         at,
@@ -90,7 +90,7 @@ pub fn screen_readout<B: Bus>(
 ) {
     let (skip, tail) = screen_cut(setup, rec, part);
     begin(scope_core::window::SCREEN_POINTS - skip - tail);
-    let (single, record) = (setup.place().single(), part.samples(&setup.acq()));
+    let (single, record) = (setup.place(rec).single(), part.samples(&setup.record_acq(rec.split)));
     crate::window::screen_points_cut(
         bus,
         ch,
@@ -179,21 +179,25 @@ pub fn resume<B: Bus>(bus: &mut B) {
     bus.strobe(regs::CMD_ARM);
 }
 
-/// RUN/STOP key (or a finished Single re-armed) on the shown setup `shown`: a held record shown with
-/// its own split (`rec_split`, h_pos panned past it) re-arms with the split of h_pos: the record shape (PRE,
-/// POST) of the setup without `rec_split`, then `resume`
-/// (CMD_ARM applies them). `shown` becomes that setup. Without `rec_split` = `resume`.
+/// RUN/STOP key (or a finished Single re-armed) on the shown setup `shown`: a held record whose
+/// split
+/// `split` (`RecordView::split`) is not that of h_pos (panned past its range) re-arms with the
+/// split of h_pos:
+/// the record shape (PRE, POST) of `shown`, then `resume` (CMD_ARM applies them). `split` follows.
 /// Segmented: SEG_SEL back to the newest segment of the new sequence (a step or a STOP moved it), as `start`.
-pub fn resume_setup<B: Bus>(bus: &mut B, shown: &mut Setup) {
-    resume_prepare(bus, shown);
+pub fn resume_setup<B: Bus>(bus: &mut B, shown: &Setup, split: &mut i16) {
+    resume_prepare(bus, shown, split);
     resume_segments(bus, shown.acq().derive().segments());
 }
 
-/// The setup part of `resume_setup`: the record shape of a held record shown with its own split, written (applied by the
-/// next CMD_ARM; nothing runs yet).
-pub fn resume_prepare<B: Bus>(bus: &mut B, shown: &mut Setup) {
-    if shown.rec_split.take().is_some() {
-        shown.acq().derive().regs.write(bus);
+/// The setup part of `resume_setup`: the record shape where the split changes, written (applied by
+/// the next CMD_ARM;
+/// nothing runs yet).
+pub fn resume_prepare<B: Bus>(bus: &mut B, shown: &Setup, split: &mut i16) {
+    let acq = shown.acq();
+    if i32::from(*split) != acq.split {
+        acq.derive().regs.write(bus);
+        *split = acq.split_i16();
     }
 }
 
@@ -245,25 +249,28 @@ pub fn select_segment<B: Bus>(
 }
 
 /// Horizontal-position-only change from the shown setup `shown` to `user` (fw restart_with; `held` = `held`, `stopped`
-/// = the RUN/STOP state). A running roll ignores h_pos: Some(user), nothing written. A running record: None (the caller
-/// restarts it). A held record keeps the split it was recorded with: user h_pos clamps to that
-/// record's own range (`Window::pan_range_ps`; a held roll pans its end view, `display_window`), and the result = `user`
-/// with `rec_split` = the record's split where the split of h_pos differs. Nothing is written: the record shape stays
-/// until `resume_setup`, and the next take writes the window of the result.
-pub fn pan(shown: &Setup, user: &mut Setup, held: bool, rec: &RecordView) -> Option<Setup> {
-    let acq = shown.acq();
+/// = the RUN/STOP state): the h_pos_ps both have from now on. A running roll ignores h_pos: that of
+/// `user`. A running
+/// record: None (the caller restarts it). A held record keeps the split it was recorded with: user
+/// h_pos clamps to
+/// that record's own range (`Window::pan_range_ps`; a held roll pans its end view,
+/// `display_window`). Nothing is
+/// written: the record shape stays until `resume_setup`, and the next take writes the window of the
+/// result.
+pub fn pan(shown: &Setup, user: &Setup, held: bool, rec: &RecordView) -> Option<i64> {
+    let acq = shown.record_acq(rec.split);
     let roll = acq.roll(user.sweep, user.xy); // the SHOWN timebase with the USER's sweep / XY (not `Setup::roll`)
     if roll && !rec.stopped {
-        return Some(*user);
+        return Some(user.h_pos_ps);
     }
     if !held {
         return None;
     }
-    if !roll {
-        let (lo, hi) = Window::pan_range_ps(&acq);
-        user.h_pos_ps = user.h_pos_ps.clamp(lo, hi);
+    if roll {
+        return Some(user.h_pos_ps);
     }
-    Some(user.holding_split(acq.split))
+    let (lo, hi) = Window::pan_range_ps(&acq);
+    Some(user.h_pos_ps.clamp(lo, hi))
 }
 
 #[cfg(test)]
@@ -657,17 +664,18 @@ mod tests {
         assert_eq!(pre_row(&bus), Some(2750), "start writes the record shape of the split");
         stop(&mut bus, &user0);
         // h_pos across the pan limit on the held record
-        let mut user = Setup { h_pos_ps: 0, ..user0 };
-        let shown = pan(&user0, &mut user, true, &RecordView::STOPPED).expect("held record: pan");
-        assert_eq!(user.h_pos_ps, div, "h_pos clamps to the held record's range (+1 div)");
+        let held = RecordView { split: rec.split_i16(), ..RecordView::STOPPED };
+        let centred = Setup { h_pos_ps: 0, ..user0 };
+        let h_pos_ps = pan(&user0, &centred, true, &held).expect("held record: pan");
+        let user = Setup { h_pos_ps, ..user0 };
+        assert_eq!(h_pos_ps, div, "h_pos clamps to the held record's range (+1 div)");
         assert_eq!(Window::pan_range_ps(&rec), (div, 5 * div));
-        assert_eq!((shown.rec_split, shown.h_pos_ps), (Some(750), div));
         assert_eq!(
-            shown.acq().derive().trig_sample,
+            user.record_acq(held.split).derive().trig_sample,
             rec.derive().trig_sample,
             "the held record's trigger sample"
         );
-        let w = display_window(&shown, &RecordView::STOPPED);
+        let w = display_window(&user, &held);
         assert!(w.first() >= 0 && w.first() + w.span() as i32 <= 4000, "{w:?}");
         assert_eq!(
             rec.derive().trig_sample - w.first() - w.half_span() as i32,
@@ -675,10 +683,10 @@ mod tests {
             "trigger 1 div right of the centre"
         );
         // RUN: the new split, the record shape rows before CMD_ARM
-        let mut shown = shown;
+        let mut split = held.split;
         let mut bus = RegFile::default();
-        resume_setup(&mut bus, &mut shown);
-        assert_eq!(shown, user, "the shown setup = the user's (no held split)");
+        resume_setup(&mut bus, &user, &mut split);
+        assert_eq!(split, 0, "the records to come have the split of h_pos");
         assert_eq!(
             (user.acq().split, user.acq().derive().regs.pre, user.acq().derive().regs.post),
             (0, 2000, 1999)
@@ -701,9 +709,9 @@ mod tests {
                 (regs::addr::CMD_ARM, 0)
             ]
         );
-        // RUN without a held split = resume
+        // RUN with the split of the record = resume
         let mut bus = RegFile::default();
-        resume_setup(&mut bus, &mut shown);
+        resume_setup(&mut bus, &user, &mut split);
         assert_eq!(
             bus.writes(),
             [
@@ -714,12 +722,12 @@ mod tests {
             ]
         );
         // running: the caller restarts (the split follows h_pos); a running roll ignores h_pos
-        let mut moved = Setup { h_pos_ps: 5 * div, ..user };
-        assert_eq!(pan(&user, &mut moved, false, &RecordView::RUNNING), None);
+        let moved = Setup { h_pos_ps: 5 * div, ..user };
+        assert_eq!(pan(&user, &moved, false, &RecordView::RUNNING), None);
         let roll =
             Setup { tb: scope_core::acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
-        let mut roll_moved = Setup { h_pos_ps: 50 * div, ..roll };
-        assert_eq!(pan(&roll, &mut roll_moved, false, &RecordView::RUNNING), Some(roll_moved));
+        let roll_moved = Setup { h_pos_ps: 50 * div, ..roll };
+        assert_eq!(pan(&roll, &roll_moved, false, &RecordView::RUNNING), Some(50 * div));
         assert!(roll_moved.acq().split == 0);
     }
 
@@ -793,7 +801,7 @@ mod tests {
         let readout = |setup: &Setup, rec: &RecordView, take_len: u16, stale: &[bool]| {
             let mut bus = RegFile::with(RollRecord {
                 stale_point: stale.to_vec(),
-                single: setup.place().single(),
+                single: setup.place(&crate::tests::started(setup)).single(),
                 pops: 0,
             });
             let (announced, mut codes) = (core::cell::Cell::new(None), std::vec::Vec::new());

@@ -59,7 +59,7 @@ impl<'r> ScreenWait<'r> {
             (setup, readout.claim(scope_core::readout::Holder::Screen))
         {
             if screen_take(bus, s, &rec, &mut claim) {
-                self.at = s.place();
+                self.at = s.place(&rec);
                 self.taken = Some(Taken { setup: *s, gen: rec.gen, since_ms: ms, ch });
                 self.claim = Some(claim);
             }

@@ -100,13 +100,8 @@ pub struct ScanWindow {
 impl ScanWindow {
     /// The window for the running setup `scan` (`scan_setup`).
     pub fn of(scan: &scope_core::start::Setup) -> ScanWindow {
-        ScanWindow {
-            window: scope_core::start::display_window(
-                scan,
-                &scope_core::record_view::RecordView::RUNNING,
-            ),
-            at: scan.place(),
-        }
+        let rec = scope_core::record_view::RecordView::RUNNING; // `scan_setup`: h_pos 0, split 0
+        ScanWindow { window: scope_core::start::display_window(scan, &rec), at: scan.place(&rec) }
     }
 }
 

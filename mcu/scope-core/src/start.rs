@@ -52,10 +52,6 @@ pub struct Setup {
     /// Setup byte budget (const assert below). The FPGA PEAK row = AcqDerived::peak_active, its
     /// hires_log2 = `AcqRegs::hires_log2`.
     pub mode: AcqMode,
-    /// Pre/post split (`Acq::split`) of the held record this setup shows: a record held by STOP or a
-    /// finished Single keeps the split it was recorded with while h_pos pans it (`pan`); `resume_setup` (RUN) re-arms
-    /// with the split of h_pos and clears it. None = the split follows h_pos_ps (`acq`); always None in the user setup.
-    pub rec_split: Option<i16>,
     /// The Segments choice (runtime only, not in the settings record) and the acquisition low-pass
     /// (the menu value is saved).
     pub seg_lp: SegLp,
@@ -82,7 +78,6 @@ impl PartialEq for Setup {
             trig_decode,
             xy,
             mode,
-            rec_split,
             seg_lp,
         } = *self;
         ch == other.ch
@@ -99,7 +94,6 @@ impl PartialEq for Setup {
             && trig_decode == other.trig_decode
             && xy == other.xy
             && mode == other.mode
-            && rec_split == other.rec_split
             && seg_lp == other.seg_lp
     }
 }
@@ -126,7 +120,6 @@ impl Default for Setup {
             trig_decode: PackedOptions::ZERO,
             xy: false,
             mode: AcqMode::Sample,
-            rec_split: None,
             seg_lp: SegLp::OFF,
         }
     }
@@ -203,35 +196,28 @@ impl Setup {
         self.centred_acq().0.derive().segments() > 1
     }
 
-    /// This setup showing a held record of split `split`: `rec_split` is set where the split of
-    /// h_pos differs. A split of the longest record fits an i16 (const assert at `split_bounds`).
-    pub fn holding_split(&self, split: i32) -> Setup {
-        let held = split.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-        Setup { rec_split: (self.acq().split != split).then_some(held), ..*self }
-    }
-
-    /// This setup without the split of a held record (`rec_split`), as the user setup has it.
-    #[must_use]
-    pub fn without_rec_split(&self) -> Setup {
-        Setup { rec_split: None, ..*self }
-    }
-
-    /// The acquisition setting, with the record's pre/post split (the one place it is set): the held
-    /// record's (`rec_split`), else the split of h_pos_ps (`Window::split_for`: 0 inside today's pan range); a roll
-    /// ignores h_pos (split 0) and the segments choice (a roll is one scan record).
+    /// The acquisition a start with this setup records, with the pre/post split of h_pos_ps
+    /// (`Window::split_for`: 0 inside the pan range of the centred record); a roll ignores h_pos
+    /// (split 0)
+    /// and the segments choice (a roll is one scan record). A record that exists has its own split:
+    /// `record_acq`.
     pub fn acq(&self) -> Acq {
         let (a, roll) = self.centred_acq();
-        let split = match self.rec_split {
-            Some(held) => i32::from(held),
-            None if roll => 0,
-            None => Window::split_for(&a, self.h_pos_ps),
-        };
+        let split = if roll { 0 } else { Window::split_for(&a, self.h_pos_ps) };
         Acq { split, ..a }
     }
 
-    /// Where the window of a take is placed (`Place`): from the trigger, in roll from the end of the record.
-    pub fn place(&self) -> crate::window::Place {
-        crate::window::Place::of(&self.acq(), self.roll())
+    /// The acquisition of the shown record, taken with this setup but for a later pan of h_pos:
+    /// `acq`
+    /// with the split the record was written with (`RecordView::split`).
+    pub fn record_acq(&self, split: i16) -> Acq {
+        Acq { split: i32::from(split), ..self.centred_acq().0 }
+    }
+
+    /// Where the window of a take of `rec` is placed (`Place`): from the trigger, in roll from the
+    /// end of the record.
+    pub fn place(&self, rec: &RecordView) -> crate::window::Place {
+        crate::window::Place::of(&self.record_acq(rec.split), self.roll())
     }
 
     /// The channel the trigger threshold and the level marker belong to: the Source item for every trigger type but
@@ -284,7 +270,7 @@ pub fn render(setup: &Setup) -> Render {
 /// `stopped` (RUN/STOP): the frozen end view panned by h_pos (positive = older samples), so STOP keeps the picture where
 /// it was (roll review CHANGED: Window::at would jump it to the record centre).
 pub fn display_window(setup: &Setup, rec: &RecordView) -> Window {
-    let acq = setup.acq();
+    let acq = setup.record_acq(rec.split);
     match (setup.roll(), rec.stopped) {
         (false, _) => Window::at(&acq, setup.h_pos_ps),
         (true, false) => Window::roll(&acq),
@@ -393,9 +379,10 @@ impl Partial {
 pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usize) {
     let points = crate::window::SCREEN_POINTS;
     match part {
-        Partial::Roll { take_len } if !rec.stopped => {
-            (display_window(setup, rec).screen_skip(&setup.acq(), take_len, points), 0)
-        }
+        Partial::Roll { take_len } if !rec.stopped => (
+            display_window(setup, rec).screen_skip(&setup.record_acq(rec.split), take_len, points),
+            0,
+        ),
         Partial::Cut { samples, .. } if samples != Samples::whole(setup.depth.samples()) => {
             display_window(setup, rec).screen_cut(samples, points)
         }

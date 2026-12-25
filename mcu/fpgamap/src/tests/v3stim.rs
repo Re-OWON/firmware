@@ -34,10 +34,10 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         b.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")).collect()
     };
     // the FIFO words of the window `win` of a record of `s`; its rows; its rows and the take
-    let words = |s: &Setup, win: &Window| win.words(s.place().fmt);
+    let words = |s: &Setup, win: &Window| win.words(s.place(&crate::tests::started(s)).fmt);
     let rows = |s: &Setup, win: &Window| -> Vec<String> {
         let mut b = Rec::default();
-        window::write(&mut b, win, s.place());
+        window::write(&mut b, win, s.place(&crate::tests::started(s)));
         lines(&b)
     };
     let take = |s: &Setup, win: &Window| -> Vec<String> {
@@ -621,7 +621,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     cf.push("D 2000".into());
     cf.extend(calls(&mut |b| {
         crate::window::ready(b, &test_claim(Scan));
-        window::write(b, &disp(&normal), normal.place());
+        window::write(b, &disp(&normal), normal.place(&crate::tests::started(&normal)));
         crate::window::take(b, &mut test_claim(Scan));
         crate::start::force(b);
     }));
@@ -682,7 +682,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // record the same way: PRE + 1 + POST elements.
     let cut = Setup { depth: Depth::K32, tb: 18, ..base };
     assert!(cut.acq().derive().deep() && !cut.roll(), "a non-roll deep record");
-    let held = RecordView { stopped: true, gen: 0, gain: [1024; 2] };
+    let held = RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0 };
     let mut ts = ops(&cut, &[]);
     ts.push("D 53000".into());
     let stop_ops = calls(&mut |b| crate::start::stop(b, &cut));
@@ -694,15 +694,21 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     ts.extend(stop_ops);
     ts.push("D 100".into());
     let cut_take = |b: &mut RegFile<(Answers, Otherwise)>| {
-        window::write(b, &disp(&cut), cut.place());
+        window::write(b, &disp(&cut), cut.place(&crate::tests::started(&cut)));
         crate::window::take(b, &mut test_claim(Scan));
     };
     ts.extend(calls(&mut |b| cut_take(b)));
     ts.push("D 2000".into());
     ts.extend(calls(&mut |b| {
         assert!(
-            crate::start::screen_part(b, &cut, &held, &mut cut.place(), &mut test_claim(Scan))
-                .is_some(),
+            crate::start::screen_part(
+                b,
+                &cut,
+                &held,
+                &mut cut.place(&crate::tests::started(&cut)),
+                &mut test_claim(Scan)
+            )
+            .is_some(),
             "stopped after its trigger"
         );
     }));
@@ -714,7 +720,16 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     ts.push("D 100000".into());
     ts.extend(calls(&mut |b| {
         let (run, claim) = (RecordView::RUNNING, &mut test_claim(Scan));
-        assert!(crate::start::screen_part(b, &cut, &run, &mut cut.place(), claim).is_some());
+        assert!(
+            crate::start::screen_part(
+                b,
+                &cut,
+                &run,
+                &mut cut.place(&crate::tests::started(&cut)),
+                claim
+            )
+            .is_some()
+        );
     }));
     ts.push(format!("P {}", words(&cut, &disp(&cut))));
     let cut_reads: Vec<&String> = ts.iter().filter(|l| l.starts_with("R ")).collect();

@@ -146,6 +146,8 @@ pub struct Screen<'a> {
     pub cursors: &'a cursor::Cursors,
     /// The setup the chrome shows: the running one, else the user's (not the defaults while no acquisition runs).
     pub shown: &'a Setup,
+    /// The split of the shown record (`RecordView::split`), of the setup's h_pos while none runs.
+    pub split: i16,
     /// An acquisition setup is running (run marker, held state).
     pub running: bool,
     /// The key focus is on the cursors (the active cursor line is drawn solid).
@@ -264,8 +266,11 @@ fn draw_decode(frame: &mut Frame, v: &Screen<'_>, held: bool, work: impl BandWor
 /// The event list table's view of `v` (Measure > Decode List on; menu open or closed: its keys are the arrows); `held` =
 /// `draw`'s run-and-held state (no table in RUN: event_list::view).
 fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>> {
-    let trig_sample =
-        if held && v.user.decode_list() { v.shown.acq().derive().trig_sample } else { 0 };
+    let trig_sample = if held && v.user.decode_list() {
+        v.shown.record_acq(v.split).derive().trig_sample
+    } else {
+        0
+    };
     event_list::view(
         v.user,
         held,
@@ -324,7 +329,7 @@ fn scope_live<'a>(
     work: impl BandWork,
 ) -> main_screen::MainView<'a> {
     let run = RunMarks { started: v.running, held, triggered: v.triggered };
-    let mut inp = live_input(v.menu, v.user, v.shown, run, v.power, v.trig_means);
+    let mut inp = live_input(v.menu, v.user, (v.shown, v.split), run, v.power, v.trig_means);
     // ETS chosen: the shadow's state (Off = not yet started: filling)
     if inp.ets != scope_core::hold::EtsState::Off && v.ets != scope_core::hold::EtsState::Off {
         inp.ets = v.ets;
@@ -623,17 +628,18 @@ pub struct RunMarks {
     pub triggered: bool,
 }
 
-/// Main-screen chrome from the shown setup (running, else the user's) + menu.
+/// Main-screen chrome from the shown setup (running, else the user's), its record's split and the
+/// menu.
 pub fn live_input(
     menu: &menu::Menu,
     user: &menu::UserSettings,
-    s: &Setup,
+    (s, split): (&Setup, i16),
     run: RunMarks,
     power: main_screen::PowerInput,
     trig_means: [i32; 2],
 ) -> main_screen::LiveInput {
     use main_screen::LiveChannel;
-    let acq = s.acq();
+    let acq = s.record_acq(split);
     let roll = acq.roll(s.sweep, s.xy);
     let win = scope_core::window::Window::at(&acq, s.h_pos_ps);
     let channel = |c: usize| LiveChannel {

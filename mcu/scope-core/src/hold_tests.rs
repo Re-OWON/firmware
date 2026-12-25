@@ -478,15 +478,14 @@ fn trend_ring_restarts() {
     assert!(trend_lane(&h).iter().all(|s| s.is_empty()));
 }
 
-/// The held split (STOP sets it) is no Setup change, each user setting is one.
+/// Each user setting is a Setup change.
 #[test]
-fn a_user_setting_restarts_the_hold_and_the_held_split_does_not() {
+fn a_user_setting_restarts_the_hold() {
     let s = Setup::default();
-    let split = Setup { rec_split: Some(12), ..s };
     let mut h = Hold::new();
     assert!(h.adopt(&s), "the first setup");
-    assert!(!h.adopt(&s) && !h.adopt(&split) && !h.adopt(&s));
-    for changed in [Setup { tb: s.tb + 1, ..s }, Setup { h_pos_ps: 1, ..split }] {
+    assert!(!h.adopt(&s));
+    for changed in [Setup { tb: s.tb + 1, ..s }, Setup { h_pos_ps: 1, ..s }] {
         assert!(h.adopt(&changed) && !h.adopt(&changed), "{changed:?}");
     }
 }

@@ -110,7 +110,7 @@ fn acquire_start_writes_the_start_sequence() {
     );
     assert_eq!(
         (a.run_state(), a.record()),
-        (RunState::Running, RecordView { stopped: false, gen: 1, gain: a.ets_gain() })
+        (RunState::Running, RecordView { stopped: false, gen: 1, gain: a.ets_gain(), split: 0 })
     );
     // The record carries the gain rows of the start's front-end write (`Fe::gain` of this setup, the test table's calibration)
     assert_eq!(a.record().gain, [974, 954]);
@@ -157,30 +157,30 @@ fn acquire_start_without_the_scan_claim_chooses_nothing() {
 fn acquire_run_stop_stops_and_resumes() {
     let p = port();
     let (mut a, mut bus) = (Acquire::new(), fpga());
-    let mut setup = Setup::default();
+    let setup = Setup::default();
     a.set_phase(&mut bus, 0);
     assert!(matches!(a.start(&mut bus, &p, &setup), Outcome::Started));
     bus.take();
-    assert!(a.run_stop(&mut bus, &mut setup));
+    assert!(a.run_stop(&mut bus, &setup));
     assert_eq!(bus.take(), writes(|b| crate::start::stop(b, &Setup::default())));
     assert_eq!(
         (a.run_state(), a.record()),
         (
             RunState::Stopped { shot: false },
-            RecordView { stopped: true, gen: 2, gain: a.ets_gain() }
+            RecordView { stopped: true, gen: 2, gain: a.ets_gain(), split: 0 }
         )
     );
     assert!(a.held(&mut stopped_fpga(), &setup));
-    assert!(!a.run_stop(&mut bus, &mut setup));
-    assert_eq!(bus.take(), writes(|b| crate::start::resume_setup(b, &mut Setup::default())));
+    assert!(!a.run_stop(&mut bus, &setup));
+    assert_eq!(bus.take(), writes(|b| crate::start::resume_setup(b, &Setup::default(), &mut 0)));
     assert_eq!(
         (a.run_state(), a.record()),
-        (RunState::Running, RecordView { stopped: false, gen: 3, gain: a.ets_gain() })
+        (RunState::Running, RecordView { stopped: false, gen: 3, gain: a.ets_gain(), split: 0 })
     );
     // a finished Single (status stopped) is held: the key resumes it
-    let mut single = Setup { sweep: scope_core::acq::Sweep::Single, ..setup };
+    let single = Setup { sweep: scope_core::acq::Sweep::Single, ..setup };
     bus.answer(regs::addr::STATUS, regs::status::STOPPED);
-    assert!(!a.run_stop(&mut bus, &mut single));
+    assert!(!a.run_stop(&mut bus, &single));
     assert_eq!(a.run_state(), RunState::Running);
 }
 
@@ -207,8 +207,8 @@ fn acquire_shot_hold_and_release() {
     a.shot_release(&mut bus);
     assert!(bus.take().is_empty() && a.run_state() == RunState::Running);
     // under STOP: no stop, no resume
-    let mut s = setup;
-    a.run_stop(&mut bus, &mut s);
+    let s = setup;
+    a.run_stop(&mut bus, &s);
     bus.take();
     a.shot_hold(&mut bus, Some(&setup));
     a.shot_release(&mut bus);
@@ -220,21 +220,18 @@ fn acquire_shot_hold_and_release() {
 /// (stopped, shot_hold) pair).
 #[test]
 fn acquire_run_stop_during_a_shot_hold() {
-    let mut setup = shot_setup();
+    let setup = shot_setup();
     let (mut a, mut bus) = (Acquire::new(), fpga());
     a.shot_hold(&mut bus, Some(&setup));
-    assert!(
-        a.run_stop(&mut bus, &mut setup),
-        "stop not yet acknowledged (status 0): the key stops"
-    );
+    assert!(a.run_stop(&mut bus, &setup), "stop not yet acknowledged (status 0): the key stops");
     assert_eq!(a.run_state(), RunState::Stopped { shot: true });
     bus.take();
     a.shot_release(&mut bus);
     assert!(bus.take().is_empty() && a.run_state() == RunState::Stopped { shot: false });
-    a.run_stop(&mut bus, &mut setup);
+    a.run_stop(&mut bus, &setup);
     a.shot_hold(&mut bus, Some(&setup));
-    a.run_stop(&mut bus, &mut setup);
-    assert!(!a.run_stop(&mut bus, &mut setup));
+    a.run_stop(&mut bus, &setup);
+    assert!(!a.run_stop(&mut bus, &setup));
     assert_eq!(a.run_state(), RunState::ShotHold);
     bus.take();
     a.shot_release(&mut bus);
@@ -246,12 +243,12 @@ fn acquire_run_stop_during_a_shot_hold() {
 /// screenshot's own stop, not by a finished record. The release leaves it stopped.
 #[test]
 fn run_stop_during_the_screenshot_of_an_armed_single_stops_it() {
-    let mut setup = Setup { sweep: scope_core::acq::Sweep::Single, ..shot_setup() };
+    let setup = Setup { sweep: scope_core::acq::Sweep::Single, ..shot_setup() };
     let (mut a, mut bus) = (Acquire::new(), fpga());
     a.shot_hold(&mut bus, Some(&setup));
     assert_eq!(a.run_state(), RunState::ShotHold);
     bus.answer(regs::addr::STATUS, regs::status::STOPPED);
-    assert!(a.run_stop(&mut bus, &mut setup), "the key stops the armed Single");
+    assert!(a.run_stop(&mut bus, &setup), "the key stops the armed Single");
     assert_eq!(a.run_state(), RunState::Stopped { shot: true });
     bus.take();
     a.shot_release(&mut bus);
@@ -264,7 +261,7 @@ fn run_stop_during_the_screenshot_of_an_armed_single_stops_it() {
 /// writes nothing keeps it.
 #[test]
 fn shot_hold_and_release_bump_the_record_generation() {
-    let mut setup = shot_setup();
+    let setup = shot_setup();
     let (mut a, mut bus) = (Acquire::new(), fpga());
     let g0 = a.record().gen;
     a.shot_hold(&mut bus, Some(&setup));
@@ -276,7 +273,7 @@ fn shot_hold_and_release_bump_the_record_generation() {
     a.shot_release(&mut bus);
     assert_eq!(a.record().gen, g2, "no hold: nothing written, the generation stays");
     // under STOP: hold and release write nothing, the generation stays
-    a.run_stop(&mut bus, &mut setup);
+    a.run_stop(&mut bus, &setup);
     let g3 = a.record().gen;
     a.shot_hold(&mut bus, Some(&setup));
     a.shot_release(&mut bus);
@@ -292,7 +289,7 @@ fn shot_hold_and_release_bump_the_record_generation() {
 fn acquire_select_segment_is_seg_sel_release_take() {
     let p = port();
     let (mut a, mut bus) = (Acquire::new(), fpga());
-    let mut setup = Setup {
+    let setup = Setup {
         sweep: scope_core::acq::Sweep::Normal,
         seg_lp: scope_core::start::SegLp::of_segments(3),
         ..Setup::default()
@@ -325,7 +322,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     assert!(!ops.contains(&('w', regs::addr::CMD_ARM)), "{ops:?}");
     assert_eq!(
         a.record(),
-        RecordView { stopped: false, gen: gen + 1, gain: a.ets_gain() },
+        RecordView { stopped: false, gen: gen + 1, gain: a.ets_gain(), split: 0 },
         "one generation bump"
     );
     // not a finished segment / no segments: nothing written, no bump
@@ -338,15 +335,15 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     ));
     assert_eq!((bus.take(), a.record().gen), (Vec::new(), gen + 1));
     // RUN/STOP on the held sequence: re-arms, SEG_SEL back to the newest segment before CMD_ARM
-    assert!(!a.run_stop(&mut bus, &mut setup));
+    assert!(!a.run_stop(&mut bus, &setup));
     let resume = bus.take();
-    assert_eq!(resume, writes(|b| crate::start::resume_setup(b, &mut setup.clone())));
+    assert_eq!(resume, writes(|b| crate::start::resume_setup(b, &setup, &mut 0)));
     let sel = resume.iter().position(|w| *w == (regs::addr::SEG_SEL, 7)).expect("SEG_SEL");
     assert!(sel < resume.iter().position(|w| w.0 == regs::addr::CMD_ARM).unwrap(), "{resume:?}");
     // STOP mid-sequence: the abandon form, then SEG_SEL = the newest finished segment
     bus.answer(regs::addr::STATUS, 0);
     bus.answer(regs::addr::SEG_COUNT, 3);
-    assert!(a.run_stop(&mut bus, &mut setup));
+    assert!(a.run_stop(&mut bus, &setup));
     let stop = bus.take();
     assert_eq!(
         &stop[..3],
@@ -401,7 +398,7 @@ fn the_time_of_a_sequence_that_finished_by_itself_is_read() {
 fn segment_view_follows_the_pick_and_the_generation() {
     let p = port();
     let (mut a, mut bus) = (Acquire::new(), fpga());
-    let mut setup = Setup {
+    let setup = Setup {
         sweep: scope_core::acq::Sweep::Normal,
         seg_lp: scope_core::start::SegLp::of_segments(2),
         ..Setup::default()
@@ -428,7 +425,7 @@ fn segment_view_follows_the_pick_and_the_generation() {
     assert!(a.select_segment(&mut bus, &setup, 2, &mut claim));
     assert_eq!(a.segment_view(&mut bus, &setup).1, 2);
     // RUN/STOP re-arms (new generation): the pick ends
-    assert!(!a.run_stop(&mut bus, &mut setup));
+    assert!(!a.run_stop(&mut bus, &setup));
     bus.answer(regs::addr::SEG_COUNT, 1);
     assert_eq!(a.segment_view(&mut bus, &setup).1, 0, "a new sequence: the newest finished");
 }
@@ -469,18 +466,50 @@ fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
 /// once; the one resume is the release's.
 #[test]
 fn run_in_a_shot_stop_writes_no_run_and_the_release_resumes_once() {
-    let mut setup = shot_setup();
+    let setup = shot_setup();
     let (mut a, mut bus) = (Acquire::new(), fpga());
     a.shot_hold(&mut bus, Some(&setup));
-    assert!(a.run_stop(&mut bus, &mut setup));
+    assert!(a.run_stop(&mut bus, &setup));
     assert_eq!(a.run_state(), RunState::Stopped { shot: true });
     bus.take();
     let g = a.record().gen;
-    assert!(!a.run_stop(&mut bus, &mut setup), "the key resumes");
+    assert!(!a.run_stop(&mut bus, &setup), "the key resumes");
     let w = bus.take();
     assert!(!w.iter().any(|x| x.0 == regs::addr::RUN || x.0 == regs::addr::CMD_ARM), "{w:?}");
     assert_eq!((a.run_state(), a.record().gen), (RunState::ShotHold, g + 1));
     a.shot_release(&mut bus);
     assert_eq!(bus.take(), writes(crate::start::resume));
     assert_eq!((a.run_state(), a.record().gen), (RunState::Running, g + 2));
+}
+
+/// The split belongs to the record: a pan of a held record past its range leaves it, so the reads
+/// of
+/// the record keep its trigger sample, and RUN writes the record shape of the panned h_pos.
+#[test]
+fn a_held_record_keeps_its_split_over_a_pan_until_run() {
+    use crate::WriteRegs;
+    let (mut a, mut bus, p) = (Acquire::new(), fpga(), port());
+    let div = scope_core::acq::tb_ns(14) as i64 * 1000;
+    let taken = Setup { tb: 14, h_pos_ps: 5 * div, ..Setup::default() };
+    a.set_phase(&mut bus, 0);
+    assert!(matches!(a.start(&mut bus, &p, &taken), Outcome::Started));
+    assert!(a.run_stop(&mut bus, &taken));
+    let split = a.record().split;
+    assert_eq!(i32::from(split), taken.acq().split);
+    let centred = Setup { h_pos_ps: 0, ..taken };
+    let h_pos_ps = a.pan(&mut stopped_fpga(), &taken, &centred).expect("held");
+    let shown = Setup { h_pos_ps, ..taken };
+    assert_ne!(shown.acq().split, taken.acq().split, "h_pos left the split of the record");
+    assert_eq!(a.record().split, split);
+    assert_eq!(shown.record_acq(a.record().split), taken.acq());
+    bus.take();
+    assert!(!a.run_stop(&mut bus, &shown));
+    assert_eq!(i32::from(a.record().split), shown.acq().split);
+    assert_eq!(
+        bus.take(),
+        writes(|b| {
+            shown.acq().derive().regs.write(b);
+            crate::start::resume(b);
+        })
+    );
 }

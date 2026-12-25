@@ -87,8 +87,8 @@ impl App {
         };
         if !self.changed_in_stop() {
             // pan-only (or no) change: a held record pans, a running one restarts
-            match ac.pan(&shown, &mut self.user) {
-                Some(panned) => self.acq_setup = Some(panned),
+            match ac.pan(&shown, &self.user) {
+                Some(h_pos_ps) => self.put_panned(shown, h_pos_ps),
                 None => {
                     self.restart(ac, *self.user);
                 }
@@ -97,10 +97,9 @@ impl App {
             // STOP keeps STOP: the user h_pos still pans the held record (its other fields wait for RUN: the note)
             self.start_note = Some(StartNote::AppliesAtRun);
             if shown.h_pos_ps != self.user.h_pos_ps {
-                let mut h = Setup { h_pos_ps: self.user.h_pos_ps, ..shown };
-                if let Some(panned) = ac.pan(&shown, &mut h) {
-                    self.acq_setup = Some(panned);
-                    self.user.h_pos_ps = h.h_pos_ps;
+                let moved = Setup { h_pos_ps: self.user.h_pos_ps, ..shown };
+                if let Some(h_pos_ps) = ac.pan(&shown, &moved) {
+                    self.put_panned(shown, h_pos_ps);
                 }
             }
         } else {
@@ -108,12 +107,17 @@ impl App {
         }
     }
 
+    /// The record of `shown` stays, panned to `h_pos_ps` (`Ports::pan`): the shown and the user's
+    /// h_pos.
+    fn put_panned(&mut self, shown: Setup, h_pos_ps: i64) {
+        self.acq_setup = Some(Setup { h_pos_ps, ..shown });
+        self.user.h_pos_ps = h_pos_ps;
+    }
+
     /// The user Setup differs from the shown one in more than h_pos (a change `restart_with` kept for RUN on a held
     /// record, or one not yet started).
     pub(crate) fn changed_in_stop(&self) -> bool {
-        self.acq_setup.is_some_and(|a| {
-            Setup { h_pos_ps: self.user.h_pos_ps, ..a.without_rec_split() } != *self.user
-        })
+        self.acq_setup.is_some_and(|a| Setup { h_pos_ps: self.user.h_pos_ps, ..a } != *self.user)
     }
 
     /// RUN/STOP; true = it acted. Nothing started (the last start was refused): the start is tried
@@ -125,7 +129,7 @@ impl App {
     /// takes the user Setup.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub(crate) fn run_stop_shown<P: Ports>(&mut self, ac: &mut P) -> bool {
-        let Some(mut shown) = self.acq_setup else {
+        let Some(shown) = self.acq_setup else {
             self.restart(ac, *self.user);
             return self.acq_setup.is_some();
         };
@@ -133,8 +137,7 @@ impl App {
         if differs && ac.held(&shown) {
             self.restart(ac, *self.user);
         } else {
-            ac.run_stop(&mut shown);
-            self.acq_setup = Some(shown);
+            ac.run_stop(&shown);
             if differs {
                 self.armed_sweep = self.user.sweep;
                 self.start_note = Some(StartNote::AppliesAtRun);
@@ -181,8 +184,11 @@ mod tests {
         fn refused(outcome: &bool) -> Option<StartRefused> {
             (!outcome).then_some(StartRefused::Image)
         }
-        fn pan(&mut self, shown: &Setup, user: &mut Setup) -> Option<Setup> {
-            self.held.then_some(Setup { h_pos_ps: user.h_pos_ps, ..*shown })
+        fn pan(&mut self, _shown: &Setup, user: &Setup) -> Option<i64> {
+            self.held.then_some(user.h_pos_ps)
+        }
+        fn record_split(&self) -> i16 {
+            unimplemented!()
         }
         fn force(&mut self) {
             unimplemented!()
@@ -193,7 +199,7 @@ mod tests {
         fn held(&mut self, _shown: &Setup) -> bool {
             self.held
         }
-        fn run_stop(&mut self, _shown: &mut Setup) {
+        fn run_stop(&mut self, _shown: &Setup) {
             unimplemented!()
         }
         fn select_segment(&mut self, _shown: &Setup, _k: u8) -> bool {

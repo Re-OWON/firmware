@@ -86,6 +86,9 @@ pub struct Acquire {
     /// The segment `select_segment` chose (SEG_SEL is write-only), None after any other bump of the
     /// record generation (start, stop, resume, shot: SEG_SEL is the newest finished segment then).
     seg_pick: Option<u8>,
+    /// The split the recorder writes its records with (`RecordView::split`): set by a start and a
+    /// resume.
+    split: i16,
     /// Segments of the sequence a screenshot stopped (1 = none): the release resumes it with SEG_SEL at the newest of the new one.
     shot_segments: u8,
 }
@@ -102,6 +105,7 @@ impl Acquire {
             loaded: None,
             scanned: None,
             seg_pick: None,
+            split: 0,
             shot_segments: 1,
         }
     }
@@ -120,7 +124,12 @@ impl Acquire {
 
     /// The RUN/STOP state and the record generation as a copy (see `RecordView`).
     pub fn record(&self) -> RecordView {
-        RecordView { stopped: self.run.stopped(), gen: self.record_gen, gain: self.ets_gain() }
+        RecordView {
+            stopped: self.run.stopped(),
+            gen: self.record_gen,
+            gain: self.ets_gain(),
+            split: self.split,
+        }
     }
 
     /// The front-end words of the last start (console `FE?`), None before the first.
@@ -163,6 +172,7 @@ impl Acquire {
             self.scanned = Some(CapPhase { key, phase });
         }
         self.last_fe = Some(write_start(bus, &gate.cal, setup));
+        self.split = setup.acq().split_i16();
         if let Some(p) = p {
             phase::apply(&mut *bus, p);
         }
@@ -262,11 +272,11 @@ impl Acquire {
     /// On a held record (RUN/STOP stopped, or a Single record finished: FPGA status stopped) a
     /// horizontal position change from the shown setup `shown` to `user` only moves the readout
     /// window over the kept record, which keeps its pre/post split (user h_pos clamps to the
-    /// record's own range; `start::pan`); Some(the new shown setup) = done that way (no restart,
+    /// record's own range; `start::pan`); Some(the h_pos_ps of both) = done that way (no restart,
     /// the record stays). A running roll ignores h_pos (scope_core::start::display_window: the
     /// window stays at the record end, no restart). None = running: the caller restarts.
     /// HYPOTHESIS: the read-out re-renders the held record at the new window; pan after STOP shows.
-    pub fn pan<B: Bus>(&self, bus: &mut B, shown: &Setup, user: &mut Setup) -> Option<Setup> {
+    pub fn pan<B: Bus>(&self, bus: &mut B, shown: &Setup, user: &Setup) -> Option<i64> {
         let held = self.held(bus, shown);
         crate::start::pan(shown, user, held, &self.record())
     }
@@ -334,10 +344,11 @@ impl Acquire {
 
     /// RUN/STOP key on a started acquisition: running -> stopped; held (stopped or a finished Single) -> running (re-arms
     /// the Single in one press). Returns the new stopped state. The stop abandons the record in flight and freezes the last
-    /// finished one except in deep mode and roll (`start::stop`). The resume re-arms a held record shown with its
-    /// own split with the split of h_pos (`start::resume_setup`): `setup` (the shown one) follows.
+    /// finished one except in deep mode and roll (`start::stop`). The resume of the shown `setup`
+    /// re-arms with the
+    /// split of its h_pos (`start::resume_setup`).
     /// The screenshot hold carries over (RunState::Stopped { shot }).
-    pub fn run_stop<B: Bus>(&mut self, bus: &mut B, setup: &mut Setup) -> bool {
+    pub fn run_stop<B: Bus>(&mut self, bus: &mut B, setup: &Setup) -> bool {
         let stop = match self.run {
             // stopping (stop not yet acknowledged) counts as stopped here: the key then resumes
             RunState::Stopped { .. } => false,
@@ -352,9 +363,9 @@ impl Acquire {
         } else if shot {
             // the screenshot read-back still runs on the stopped recorder: no RUN / CMD_ARM (a running recorder would
             // mosaic it); the one resume is `shot_release`'s
-            crate::start::resume_prepare(&mut *bus, setup);
+            crate::start::resume_prepare(&mut *bus, setup, &mut self.split);
         } else {
-            crate::start::resume_setup(&mut *bus, setup);
+            crate::start::resume_setup(&mut *bus, setup, &mut self.split);
         }
         self.run = match (stop, shot) {
             (true, _) => RunState::Stopped { shot },

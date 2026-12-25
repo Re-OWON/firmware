@@ -279,7 +279,7 @@ impl App {
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn list_jump<P: Ports>(&mut self, ports: &mut P, sample: u32) -> bool {
         let Some(shown) = self.acq_setup else { return false };
-        let acq = shown.acq().derive();
+        let acq = shown.record_acq(ports.record_split()).derive();
         self.user.h_pos_ps = scope_core::decode::table::centre_h_pos_ps(
             sample,
             acq.trig_sample,

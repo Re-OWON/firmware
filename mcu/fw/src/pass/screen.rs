@@ -87,6 +87,10 @@ macro_rules! screen_view {
                 user: settings,
                 cursors: &$ui.cursors,
                 shown,
+                split: running.map_or_else(
+                    || shown.acq().split_i16(),
+                    |_| $acq.acquire.engine.record().split,
+                ),
                 running: running.is_some(),
                 cursor_focus: $crate::pass::keys::focus(&$ui.menu, settings)
                     == scope_core::focus::Focus::Cursor,

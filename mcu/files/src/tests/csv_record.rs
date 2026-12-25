@@ -6,7 +6,7 @@ use fpgamap::regs::addr::CMD_RELEASE;
 use fpgamap::regs::status::{DONE_ANY, STOPPED};
 use scope_core::acq::{AcqMode, Depth};
 
-const HELD: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2] };
+const HELD: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0 };
 
 /// One held record and what its save must read and write.
 struct Held {

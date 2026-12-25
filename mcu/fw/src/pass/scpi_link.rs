@@ -40,6 +40,7 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
             && !acq.acquire.readout().is_held(scope_core::readout::Holder::Csv)
             && !app.selfcal().active(),
         stopped,
+        record_split: engine.record().split,
         status: Status::of(scope_core::instrument::StatusFacts {
             stopped,
             single: shown.sweep == scope_core::acq::Sweep::Single,
@@ -55,7 +56,7 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
                 let part = if roll && rec.stopped {
                     scope_core::start::Partial::Whole
                 } else {
-                    fpgamap::take::read_part(&mut *fpga, &shown.acq(), roll)
+                    fpgamap::take::read_part(&mut *fpga, &shown.record_acq(rec.split), roll)
                 };
                 let (skip, tail) = scope_core::start::screen_cut(&shown, &rec, part);
                 skip + tail

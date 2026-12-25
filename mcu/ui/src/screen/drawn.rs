@@ -39,6 +39,8 @@ pub struct Drawn {
     fft_items: scope_core::fft::MenuOptions,
     cursors: cursor::Cursors,
     shown: Setup,
+    /// A resume changes it without the setup (the record window of the chrome).
+    split: i16,
     running: bool,
     /// running && held (the STOP marker).
     held: bool,
@@ -188,6 +190,7 @@ impl Drawn {
             fft_items: fft_items(v.fft.cfg),
             cursors: *v.cursors,
             shown: *v.shown,
+            split: v.split,
             running: v.running,
             held: v.running && held,
             cursor_focus: v.cursor_focus,
@@ -276,6 +279,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         return if page_changed || overlay_user { ALL_BANDS } else { m };
     }
     if old.shown != new.shown
+        || old.split != new.split
         || old.cursors != new.cursors
         || old.cursor_focus != new.cursor_focus
         || old.fft != new.fft

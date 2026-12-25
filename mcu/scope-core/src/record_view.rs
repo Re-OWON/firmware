@@ -13,12 +13,16 @@ pub struct RecordView {
     /// (`Acquire::ets_gain`: the last start's `Fe::gain`; a later setting changes it only by a new
     /// start): the ETS bins' `trig_align::code64`.
     pub gain: [i16; 2],
+    /// The pre/post split (`Acq::split`) the record was written with: that of h_pos at the last
+    /// start or resume. A held record keeps it while h_pos pans (`Setup::record_acq`).
+    pub split: i16,
 }
 
 impl RecordView {
-    /// A running acquisition, generation 0: for the `start::*` functions that read only the
-    /// RUN/STOP state.
-    pub const RUNNING: RecordView = RecordView { stopped: false, gen: 0, gain: [1024; 2] };
+    /// A running acquisition of a centred record (split 0), generation 0: for the `start::*`
+    /// functions that read only the RUN/STOP state and the split.
+    pub const RUNNING: RecordView =
+        RecordView { stopped: false, gen: 0, gain: [1024; 2], split: 0 };
     /// A RUN/STOP-stopped acquisition, generation 0 (as `RUNNING`).
-    pub const STOPPED: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2] };
+    pub const STOPPED: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2], split: 0 };
 }

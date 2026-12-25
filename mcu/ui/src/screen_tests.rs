@@ -52,12 +52,12 @@ fn view<'a>(o: &'a Own, page: Page, overlay: Overlay<about::About<'a>>) -> Scree
 
 /// The scope branch of the old fw draw_screen, call for call.
 fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
-    let Screen { menu, user, cursors, shown, .. } = *v;
+    let Screen { menu, user, cursors, shown, split, .. } = *v;
     let mut text = main_screen::LiveText::new();
     let held = v.running && held;
     let run = RunMarks { started: v.running, held, triggered: v.triggered };
     let live = main_screen::live(
-        &screen::live_input(menu, user, shown, run, v.power, v.trig_means),
+        &screen::live_input(menu, user, (shown, split), run, v.power, v.trig_means),
         &mut text,
         main_screen::TextBlocks::ALL,
     );
@@ -290,14 +290,14 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
     let m = crate::menu_harness::Menu::default();
     let s = Setup::default();
     let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
-    let run = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
+    let run = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
     assert!(run.running && run.status != main_screen::Status::Stop);
-    let stop = screen::live_input(&m, &m.user, &s, RunMarks { held: true, ..RUN }, p, [7, 9]);
+    let stop = screen::live_input(&m, &m.user, (&s, 0), RunMarks { held: true, ..RUN }, p, [7, 9]);
     assert!(!stop.running && stop.status == main_screen::Status::Stop);
     let none = screen::live_input(
         &m,
         &m.user,
-        &s,
+        (&s, 0),
         RunMarks { started: false, held: true, ..RUN },
         p,
         [7, 9],
@@ -321,16 +321,16 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
     s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
     s.trig_decode = dm::PackedOptions::new(i2c);
-    let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
+    let v = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px, v.ch[1].pos_px), (ChannelId::Ch2, 9, 0));
     s.trig_decode = dm::PackedOptions::new(dm::with_lanes_swapped(i2c, true));
-    let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
+    let v = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (ChannelId::Ch1, 7));
     s.trig_qual.kind = TrigKind::Edge;
-    let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
+    let v = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (ChannelId::Ch1, 7));
     s.trig_source = ChannelId::Ch2;
-    let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
+    let v = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [7, 9]);
     assert_eq!((v.trig_source, v.trig_mean_px), (ChannelId::Ch2, 9));
 }
 
@@ -366,6 +366,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         user: _,         // Drawn::user (+ fft_items from fft_cfg)
         cursors: _,      // Drawn::cursors
         shown: _,        // Drawn::shown
+        split: _,        // Drawn::split
         running: _,      // Drawn::running, held
         cursor_focus: _, // Drawn::cursor_focus
         gen: _,          // Drawn::gen
@@ -1545,7 +1546,7 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     let s = Setup::default();
     let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
     m.user.set_math(1);
-    let three = screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]);
+    let three = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [0, 0]);
     let unit = screen::math_label(&m.user, &s, false);
     assert_eq!(unit, m.user.math_unit(&s));
     assert!(unit.is_some());
@@ -2130,10 +2131,10 @@ fn live_input_ets_state() {
     let p = PowerInput { battery_bars: Some(3), external: false, low_battery_off: false };
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
-    assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Off);
+    assert_eq!(screen::live_input(&m, &m.user, (&s, 0), RUN, p, [0, 0]).ets, EtsState::Off);
     m.user.set(menu::Setting::Acquisition, scope_core::hold::ACQ_ETS);
     assert!(m.user.ets());
-    assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Fill);
+    assert_eq!(screen::live_input(&m, &m.user, (&s, 0), RUN, p, [0, 0]).ets, EtsState::Fill);
     let o = own();
     let v = Screen { ets: EtsState::Fill, ..view(&o, Page::Scope, Overlay::None) };
     assert_eq!(

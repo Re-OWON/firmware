@@ -88,7 +88,16 @@ fn record_takes(
         None => {} // held_record answered
         Some(s) => {
             pending.loop_exempt = true;
-            match retake_record(&mut hw.fpga, s, lanes, reps, hw.clock, &mut kick, &mut claim) {
+            let rec = acq.acquire.engine.record();
+            match retake_record(
+                &mut hw.fpga,
+                (s, &rec),
+                lanes,
+                reps,
+                hw.clock,
+                &mut kick,
+                &mut claim,
+            ) {
                 Err(e) => out.say(reply::err("RTAKE", &e)),
                 Ok(t) => out.say(reply::rtake(
                     t.depth,
@@ -144,11 +153,12 @@ fn record_dump(
                     Err(e) => out.say(reply::err("RDUMP", &e)),
                 },
                 console::Dump::Written => {
-                    match written_take(&mut hw.fpga, s, hw.clock, &mut kick, &mut claim) {
+                    let rec = acq.acquire.engine.record();
+                    match written_take(&mut hw.fpga, (s, &rec), hw.clock, &mut kick, &mut claim) {
                         Err(e) => out.say(reply::err("RDUMP", &e)),
                         Ok(part) => {
                             let (scope_core::window::Samples { lo, hi }, kind) = (
-                                part.samples(&s.acq()),
+                                part.samples(&s.record_acq(rec.split)),
                                 match part {
                                     scope_core::start::Partial::Whole => "whole",
                                     scope_core::start::Partial::Cut { .. } => "cut",
@@ -239,7 +249,7 @@ fn rdump_header(
 #[inline(never)]
 fn written_take(
     fpga: &mut impl Bus,
-    setup: &Setup,
+    (setup, rec): (&Setup, &RecordView),
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
     claim: &mut scope_core::readout::Claim<'_>,
@@ -247,8 +257,8 @@ fn written_take(
     let bus = &mut *fpga;
     let result = take_ready(
         bus,
-        setup,
-        &scope_core::take::record_window(setup.acq().depth.samples()),
+        (setup, rec),
+        &scope_core::take::record_window(setup.record_acq(rec.split).depth.samples()),
         clock,
         kick,
         claim,
@@ -263,14 +273,14 @@ fn written_take(
 /// caller releases the take.
 fn take_ready(
     bus: &mut impl Bus,
-    setup: &Setup,
+    (setup, rec): (&Setup, &RecordView),
     win: &Window,
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
     claim: &mut scope_core::readout::Claim<'_>,
 ) -> Result<scope_core::start::Partial, &'static str> {
-    let (acq, roll) = (setup.acq(), setup.roll());
-    let mut at = setup.place();
+    let (acq, roll) = (setup.record_acq(rec.split), setup.roll());
+    let mut at = setup.place(rec);
     window::write(bus, win, at);
     let waited = Uptime::new(clock.now_cycles());
     window::take(bus, claim);
@@ -379,7 +389,7 @@ fn dump_take(
     claim: &mut scope_core::readout::Claim<'_>,
 ) -> Result<RecordDump, &'static str> {
     let bus = &mut *fpga;
-    let acq = setup.acq();
+    let acq = setup.record_acq(rec.split);
     let shown = scope_core::start::display_window(setup, &rec);
     let depth = acq.depth.samples();
     let page_start = page.map(|p| u32::from(p) * console::DUMP_PAGE as u32);
@@ -397,12 +407,12 @@ fn dump_take(
     if points == 0 {
         return Ok(out);
     }
-    let result = take_ready(bus, setup, &win, clock, kick, claim);
+    let result = take_ready(bus, (setup, &rec), &win, clock, kick, claim);
     if result.is_ok() {
         let ch = lane.index();
         let mut st = TakeStats::new();
         let mut i = 0u32;
-        drain_points(bus, setup.place().single(), points as usize, |lanes| {
+        drain_points(bus, setup.place(&rec).single(), points as usize, |lanes| {
             let at = i;
             i += 1;
             if let Some(first) = first {
@@ -439,7 +449,7 @@ pub(super) struct RecordTakes {
 /// / no other read-out.
 fn retake_record(
     fpga: &mut impl Bus,
-    setup: &Setup,
+    (setup, rec): (&Setup, &RecordView),
     lanes: [bool; 2],
     reps: u8,
     clock: crate::clock::Clock,
@@ -447,16 +457,21 @@ fn retake_record(
     claim: &mut scope_core::readout::Claim<'_>,
 ) -> Result<RecordTakes, &'static str> {
     let bus = &mut *fpga;
-    let acq = setup.acq();
+    let acq = setup.record_acq(rec.split);
     let depth = acq.depth.samples(); // samples, not the 0x1A word (64K = word 0, deep-depth)
     let mut out = RecordTakes { depth, reps, max_us: 0, lanes: [None; 2] };
     let mut result = Ok(());
-    let single = setup.place().single();
+    let single = setup.place(rec).single();
     for r in 0..reps {
         let t0 = clock.now_cycles();
-        if let Err(e) =
-            take_ready(bus, setup, &scope_core::take::record_window(depth), clock, kick, claim)
-        {
+        if let Err(e) = take_ready(
+            bus,
+            (setup, rec),
+            &scope_core::take::record_window(depth),
+            clock,
+            kick,
+            claim,
+        ) {
             result = Err(e);
             window::release(bus, claim);
             break;

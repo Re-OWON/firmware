@@ -567,12 +567,11 @@ impl Hold {
         }
     }
 
-    /// `setup` is the setup of the held state from now on; returns whether it is another one. The
-    /// held split does not count: STOP sets it, the user does not.
+    /// `setup` is the setup of the held state from now on; returns whether it is another one.
     #[cfg_attr(target_os = "none", optimize(size))] // once per finished frame / ETS record
     #[inline(never)] // three callers
     fn adopt(&mut self, setup: &Setup) -> bool {
-        let setup = Some(setup.without_rec_split());
+        let setup = Some(*setup);
         let another = setup != self.tags.setup;
         self.tags.setup = setup;
         another
