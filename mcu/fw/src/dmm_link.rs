@@ -364,8 +364,26 @@ impl DmmLink {
             }
             self.step += 1;
         }
+        self.drain_ring(ms);
+        let timeout = self.start_wait.is_some_and(|t| ms.wrapping_sub(t) >= START_TIMEOUT_MS);
+        if timeout {
+            self.start_wait = None;
+        }
+        timeout
+    }
+
+    /// Reads the ring to the DMA write index. A ring the DMA has run over (it started over and
+    /// the write index is at or past the read index) holds only new bytes: the unread ones are
+    /// gone, and a frame begun from them must not end in new ones (FWB-69), so the reader starts
+    /// again.
+    fn drain_ring(&mut self, ms: u32) {
+        let (remaining, lapped) = self.receive.remaining_lapped();
         // DMA write index = RING - remaining count.
-        let wr = (RING - self.receive.remaining()) % RING;
+        let wr = (RING - remaining) % RING;
+        if lapped && wr >= self.rd {
+            self.rd = wr;
+            self.reader = Reader::new();
+        }
         while self.rd != wr {
             // SAFETY: a byte the DMA has finished writing (index before the write index).
             let b =
@@ -380,11 +398,6 @@ impl DmmLink {
                 self.keep_newest(p.bytes(), ms);
             }
         }
-        let timeout = self.start_wait.is_some_and(|t| ms.wrapping_sub(t) >= START_TIMEOUT_MS);
-        if timeout {
-            self.start_wait = None;
-        }
-        timeout
     }
 
     /// A frame arrived: it replaces the pending one; the debug record keeps the last `RAW_KEEP`.
@@ -419,5 +432,60 @@ mod tests {
         // the DMA's DATA read completes the clear sequence of the hardware
         drivers::host::set(&usart.stat0, TBE);
         assert!(link.rx_overrun(), "sticky until the next open");
+    }
+
+    /// FWA-81: `run` is refused on a closed link and taken on an open idle one (the two `dmm::pass`
+    /// callers drop the result for these reasons).
+    #[test]
+    fn run_is_taken_after_open_only() {
+        let (_dma, receive) = crate::dma::Dma::host();
+        let mut link = DmmLink::new(host_usart(), receive);
+        assert!(!link.run(dmm::mode_plan(), 0), "closed link");
+        link.host_open();
+        link.abort();
+        assert!(link.run(dmm::mode_plan(), 0), "open and idle");
+        assert!(!link.run(dmm::mode_plan(), 0), "busy");
+    }
+
+    fn ring_bytes(at: usize, bytes: &[u8]) {
+        for (i, b) in bytes.iter().enumerate() {
+            // SAFETY: a test write into the static ring, the hardware's part (nothing else writes
+            // it on the host).
+            unsafe { (&raw mut RX_RING).cast::<u8>().add(at + i).write_volatile(*b) };
+        }
+    }
+
+    /// FWB-69: a frame begun before the ring was run over does not end in the new bytes. Old code:
+    /// the reader kept "f " + 7 payload bytes and the "\r\n" after the lap completed a frame.
+    #[test]
+    fn a_lapped_ring_does_not_complete_the_stale_frame() {
+        let (_dma, receive) = crate::dma::Dma::host();
+        let mut link = DmmLink::new(host_usart(), receive);
+        ring_bytes(0, b"f 1234567");
+        link.receive.host_ring(RING - 9, false);
+        link.drain_ring(10_000);
+        assert_eq!(link.rd, 9);
+        assert_eq!(link.take_newest(10_000), None);
+        // the ring was run over: the write index is at 11, the bytes at 9 and 10 are new
+        ring_bytes(9, b"\r\n");
+        link.receive.host_ring(RING - 11, true);
+        link.drain_ring(20_000);
+        assert_eq!(link.rd, 11);
+        assert_eq!(link.take_newest(20_000), None, "no frame from the stale partial one");
+    }
+
+    /// A start-over behind the read index is the normal wrap: a frame across the ring end is whole.
+    #[test]
+    fn a_wrap_behind_the_read_index_keeps_the_frame() {
+        let (_dma, receive) = crate::dma::Dma::host();
+        let mut link = DmmLink::new(host_usart(), receive);
+        let frame = b"f 1234567\r\n";
+        let at = RING - 4;
+        ring_bytes(at, &frame[..4]);
+        ring_bytes(0, &frame[4..]);
+        link.rd = at;
+        link.receive.host_ring(RING - (frame.len() - 4), true);
+        link.drain_ring(10_000);
+        assert!(link.take_newest(10_000).is_some());
     }
 }

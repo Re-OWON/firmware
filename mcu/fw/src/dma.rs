@@ -93,6 +93,7 @@ impl ReceiveChannel {
         d.ch5maddr.write(|w| unsafe { w.bits(ring as u32) });
         // SAFETY: CNT is a 16-bit field.
         d.ch5cnt.write(|w| unsafe { w.bits(u32::from(len)) });
+        d.intc.write(|w| w.ftfifc5().set_bit());
         // SAFETY: PRIORITY fits the 2-bit PRIO field; the channel is enabled only on the next line.
         d.ch5ctl
             .write(|w| unsafe { w.cmen().set_bit().mnaga().set_bit().prio().bits(Self::PRIORITY) });
@@ -106,6 +107,28 @@ impl ReceiveChannel {
     /// Bytes until the ring starts over: the write index is its length minus this.
     pub fn remaining(&self) -> usize {
         self.regs().ch5cnt.read().bits() as usize & 0xFFFF
+    }
+
+    /// `remaining` and whether the ring started over since the last call (full-transfer flag of
+    /// channel 5, cleared here). The flag is read first, the clear follows the count: a start-over
+    /// in between stays in the count.
+    pub fn remaining_lapped(&self) -> (usize, bool) {
+        let d = self.regs();
+        let lapped = d.intf.read().ftfif5().bit_is_set();
+        let remaining = self.remaining();
+        if lapped {
+            d.intc.write(|w| w.ftfifc5().set_bit());
+        }
+        (remaining, lapped)
+    }
+
+    /// Host tests: the channel as the hardware leaves it, `remaining` bytes to the ring end and
+    /// the start-over flag.
+    #[cfg(test)]
+    pub(crate) fn host_ring(&self, remaining: usize, lapped: bool) {
+        let d = self.regs();
+        drivers::host::set(&d.ch5cnt, remaining as u32);
+        drivers::host::set(&d.intf, u32::from(lapped) << 21);
     }
 
     /// The PRIO field as set in hardware (console `DMM`).

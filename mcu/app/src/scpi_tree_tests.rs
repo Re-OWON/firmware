@@ -1307,7 +1307,12 @@ fn head_rate_text_keeps_slow_fractions() {
 fn trigger_status_answers_scan_in_roll() {
     let mut b = Bench::new();
     for (stopped, word) in [(false, "SCAN"), (true, "STOP")] {
-        b.facts.status = crate::scpi_tree::Status::of(stopped, false, true, false, true);
+        b.facts.status = crate::scpi_tree::Status::of(fpgamap::instrument::StatusFacts {
+            stopped,
+            auto_sweep: true,
+            roll: true,
+            ..Default::default()
+        });
         assert_eq!(b.run(":TRIGger:STATus?"), word);
     }
 }
@@ -1486,7 +1491,7 @@ fn menu_write_keeps_depth_override() {
 }
 
 /// A query sees the sets before it in the same message (the view overlays the pending ops); the
-/// App changes only after the message (fold = the fw's scpi_apply).
+/// App changes only after the message (fold = the fw's apply_ops).
 #[test]
 fn query_sees_earlier_set_of_the_message() {
     let mut b = Bench::new();

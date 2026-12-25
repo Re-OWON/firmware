@@ -1,7 +1,7 @@
 //! Host tests: the key path and the SCPI path (FFT: the console FFT path, there is no SCPI FFT node) give
 //! equal register-write logs and equal Setups for timebase, channel on/off, Run/Stop, Autoset, Mode and FFT on. Both
 //! front-ends run as the fw runs them (fw keys.rs menu_key, fw scpi_link.rs remote_facts /
-//! scpi_apply, fw keys.rs fft_view_apply) over the real start sequence on a logging bus.
+//! apply_ops, fw keys.rs fft_view_apply) over the real start sequence on a logging bus.
 extern crate std;
 use crate::acquisition::StartRefused;
 use std::format;
@@ -287,7 +287,7 @@ impl Unit {
         }
     }
 
-    /// One SCPI message as the fw runs it (remote_facts, execute, scpi_apply); the reply without LF.
+    /// One SCPI message as the fw runs it (remote_facts, execute, apply_ops); the reply without LF.
     pub(crate) fn scpi(&mut self, msg: &str) -> String {
         self.scpi_between(msg, |_| ())
     }
@@ -309,7 +309,7 @@ impl Unit {
         let u = self;
         between(&mut u.app);
         if u.i.has_pending() {
-            let done = crate::scpi_link::scpi_apply(
+            let done = crate::scpi_link::apply_ops(
                 &mut u.app,
                 &mut u.engine,
                 &mut u.i,
@@ -318,7 +318,7 @@ impl Unit {
             );
             assert_eq!(done.failed, None);
             if let Some(message) = done.start_note {
-                // fw pass/scpi_link.rs scpi_apply: the note line after the app ops
+                // fw pass/scpi_link.rs apply_ops: the note line after the app ops
                 u.note.show(1000, message);
             }
         }
@@ -876,6 +876,8 @@ fn recall_starts_with_the_recalled_setup_and_reports_a_refused_start() {
     assert_eq!(app.apply(Command::Recall(s), &mut fresh), refused);
     let bus = &fresh.bus;
     assert_eq!((*app.user(), *app.acq_setup(), bus.writes().len()), (s, None, 0));
+    // the refusal waits as the start note for the fw to show (keys.rs recall_setup)
+    assert_eq!(app.take_start_note(), Some(ui::note::Message::CalibrationBad));
 }
 
 #[test]
@@ -2295,7 +2297,7 @@ fn scpi_menu_op_syncs_after_the_load() {
     assert_eq!(run, Run::Complete);
     assert!(u.i.has_pending());
     let mut seen = None;
-    let done = crate::scpi_link::scpi_apply(
+    let done = crate::scpi_link::apply_ops(
         &mut u.app,
         &mut u.engine,
         &mut u.i,

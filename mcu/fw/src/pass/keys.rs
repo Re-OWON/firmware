@@ -127,6 +127,8 @@ fn recall_setup(
     }
     let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, clock);
     let (app, mut ports) = acq.app_view_paged(fpga, &mut page);
+    // Err = refused start; its note is held for `show_start_note` below (command_tests.rs
+    // recall_starts_with_the_recalled_setup_and_reports_a_refused_start)
     let _ = app.apply(app::command::Command::Recall(user), &mut ports);
     app.show_start_note(&mut ui.note, ms);
 }

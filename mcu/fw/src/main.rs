@@ -543,7 +543,7 @@ pub(crate) fn main_pass(s: &mut State) {
     // domain.
     console_dispatch(hw, w.acq, w.ui, w.usb, w.files, power, diag, w.pending, t);
     lap!(Console);
-    // USBTMC service with `remote_facts` / `scpi_apply` (pass/scpi_link.rs) around each SCPI
+    // USBTMC service with `remote_facts` / `apply_ops` (pass/scpi_link.rs) around each SCPI
     // message; a CHn? query's screen read-out start (a host read-out aborts the shadow run).
     pass_usb_service(hw, w.acq, w.ui, w.usb, w.files, t.ms);
     lap!(UsbService);

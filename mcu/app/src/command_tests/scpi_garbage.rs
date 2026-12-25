@@ -1,5 +1,5 @@
 //! Random-input test: the real SCPI tree on random messages built from its own keywords, run the way the fw runs a
-//! message (facts, execute, suspensions, `scpi_apply`) on one unit that lives through all rounds.
+//! message (facts, execute, suspensions, `apply_ops`) on one unit that lives through all rounds.
 //! Never a panic; a message ends within a bounded number of resumes; the ops it queued apply.
 use super::*;
 use crate::scpi_tree::{Need, ScreenRead};
@@ -256,7 +256,7 @@ struct Reached {
     answered: u32,
     /// Messages that queued ops (a set the tree accepted).
     queued: u32,
-    /// Messages after which `scpi_apply` ran with ops.
+    /// Messages after which `apply_ops` ran with ops.
     applied: u32,
     suspensions: u32,
     /// Messages whose output overflowed the sink.
@@ -264,7 +264,7 @@ struct Reached {
 }
 
 /// One message the way the fw runs it: facts, execute, the suspensions the fw resumes (screen read-out, decode page,
-/// drained reply), then the ops of the message into the App (`scpi_apply`) and what the main loop derives from the
+/// drained reply), then the ops of the message into the App (`apply_ops`) and what the main loop derives from the
 /// menu (`menu_choices`, `apply_menu`).
 /// Not covered: the register writes the engine model does not log, the REF store (`menu_synced` is a stub), the fw's
 /// burst trigger, self-cal start, DMM plan and redraw after the ops (fw pass/scpi_link.rs).
@@ -330,7 +330,7 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
     }
     if u.i.has_pending() {
         reached.queued += 1;
-        let _ = crate::scpi_link::scpi_apply(
+        let _ = crate::scpi_link::apply_ops(
             &mut u.app,
             &mut u.engine,
             &mut u.i,

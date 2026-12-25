@@ -3,7 +3,7 @@
 //! Instrument plus safe borrows of the App and the fw's per-message `Facts`) and push their changes
 //! as `Op` tags (state payloads staged once per kind in `Pending`) in message order; a query reads
 //! the view overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw
-//! applies the queue after the message (app::scpi_link::scpi_apply), each op the way the key path
+//! applies the queue after the message (app::scpi_link::apply_ops), each op the way the key path
 //! does it.
 //! Reply formats: see the doc of `TREE`.
 use ::dmm::Group;

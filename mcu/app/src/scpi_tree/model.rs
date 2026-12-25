@@ -21,7 +21,7 @@ pub use fpgamap::instrument::{Mode, Status};
 
 /// One change a handler emits, as a small tag; the payloads of the state ops (menu values, user Setup, generator) are
 /// staged once per kind in `Pending`. The fw applies the tags after the message in message order
-/// (app::scpi_link::scpi_apply walks them in place).
+/// (app::scpi_link::apply_ops walks them in place).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Op {
     /// The staged menu values (Menu::values order; Command::MenuValues, then the fw's follow-ups).

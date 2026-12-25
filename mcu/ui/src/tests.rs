@@ -6,6 +6,7 @@ use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X14};
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
 use fpgamap::channel::ChannelId;
+use fpgamap::instrument::StatusFacts;
 use std::boxed::Box;
 use std::vec::Vec;
 
@@ -398,7 +399,13 @@ fn live_view_follows_the_setup() {
         (true, false, true, true, "Stop"),
     ] {
         let mut i = inp;
-        i.status = Status::of(stopped, single, auto, trig, false);
+        i.status = Status::of(StatusFacts {
+            stopped,
+            single,
+            auto_sweep: auto,
+            triggered: trig,
+            roll: false,
+        });
         assert_eq!(
             live(&i, &mut t, TextBlocks::ALL).mode,
             label,
@@ -410,7 +417,14 @@ fn live_view_follows_the_setup() {
         [(false, false, "Scan"), (true, false, "Scan"), (false, true, "Stop")]
     {
         let mut i = inp;
-        (i.roll, i.status) = (true, Status::of(stopped, false, true, trig, true));
+        let facts = StatusFacts {
+            stopped,
+            auto_sweep: true,
+            triggered: trig,
+            roll: true,
+            ..Default::default()
+        };
+        (i.roll, i.status) = (true, Status::of(facts));
         assert_eq!(
             live(&i, &mut t, TextBlocks::ALL).mode,
             label,

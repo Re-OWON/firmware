@@ -65,8 +65,11 @@ pub(crate) fn selfcal_end(
     fpga: &mut impl fpgamap::Bus,
 ) {
     let (app, mut ports) = acq.app_view(&mut *fpga);
+    // The outcome is the refusal held in the start note (command_tests/scope_key.rs, refused
+    // start = `CalibrationBad`): the run's note, then the refusal over it.
     let _ = app.selfcal_end(&mut ports, stored);
     selfcal_note(ui, end);
+    app.show_start_note(&mut ui.note, 0);
 }
 
 /// The image and arithmetic a correction measured now belongs to: stored with it and compared at

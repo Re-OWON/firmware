@@ -271,7 +271,7 @@ fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     match arb_start(hw.io(), usb, files, slot, table_lost) {
         Start::Started => {}
         Start::Missing => {
-            arb_revert(acq, &mut hw.fpga, table_lost);
+            arb_revert(acq, &mut hw.fpga, ui, table_lost);
             file_result_note(
                 ui,
                 ms,
@@ -286,7 +286,7 @@ fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         }
         Start::NoGenerator => {
             // not our image: no table to replay into, `set_gen` would only meet the image gate
-            arb_revert(acq, &mut hw.fpga, false);
+            arb_revert(acq, &mut hw.fpga, ui, false);
             let id = fpgamap::image::Loaded::read(&mut hw.fpga).id();
             render_failed(acq, &mut hw.fpga, ui, app::command::GenError::OtherImage { id });
         }
@@ -299,14 +299,20 @@ fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 /// output state come back through `set_gen`, a file slot through a new request marked stale (`Link::replayed`: its own
 /// failure replays built-in 0 too).
 #[inline(never)]
-fn arb_revert(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, replay: bool) {
+fn arb_revert(acq: &mut AcqState, fpga: &mut impl fpgamap::Bus, ui: &mut UiState, replay: bool) {
     {
         let (app, mut ports) = acq.app_view(&mut *fpga);
+        // never Err: the arm is `Ok(true)` (command_tests
+        // gen_type_revert_goes_back_then_to_builtin_0)
         let _ = app.apply(app::command::Command::GenArbRevert, &mut ports);
     }
     if replay {
         let (on, g) = (acq.app.gen_settings().on, acq.app.gen_settings().gen());
-        let _ = acq.acquire.set_gen(fpga, on.then_some(&g));
+        // Err = not this map's image / no calibration: the GEN screen shows the note
+        // (`render_failed`)
+        if let Err(why) = acq.acquire.set_gen(fpga, on.then_some(&g)) {
+            render_failed(acq, fpga, ui, why);
+        }
         acq.acquire.arb_link().replayed();
     }
 }
@@ -329,7 +335,7 @@ pub(crate) fn arb_reload_end(
         return;
     }
     files.arb.abort();
-    arb_revert(acq, fpga, true);
+    arb_revert(acq, fpga, ui, true);
     file_result_note(ui, ms, files::FileResult::BadFile, files.arb.name());
     ui.redraw.request();
 }
@@ -388,7 +394,7 @@ fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
                 Err(why) => {
                     // no calibration record / not this map's image: the generator's reason
                     files.arb.abort();
-                    arb_revert(acq, fpga, files.arb.table_lost());
+                    arb_revert(acq, fpga, ui, files.arb.table_lost());
                     render_failed(acq, fpga, ui, why);
                 }
             }
@@ -396,7 +402,7 @@ fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         }
         ArbPass::Failed(note) => note,
     };
-    arb_revert(acq, fpga, files.arb.table_lost());
+    arb_revert(acq, fpga, ui, files.arb.table_lost());
     file_result_note(ui, ms, note, files.arb.name());
     ui.redraw.request();
 }
