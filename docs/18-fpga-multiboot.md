@@ -2,7 +2,7 @@
 
 How the EG4 multiboot works and how the scope's SPI1 configuration flash holds the FPGA image. Bundle layout: an installed unit carries our FPGA image at SPI1 offset 0 (slot A) and in slot B, plus one
 app (the installer writes B first, then A: docs/17, docs/INSTALL.md); power-on configures offset 0 directly, the firmware performs no switch at boot and keeps no jump
-record of its own. Slot B (0x100000..0x200000) = our image ni14 (id 53c4 build c1c1, since V6031) as the failsafe,
+record of its own. Slot B (0x100000..0x200000) = our image ni14 (id 53c4 build c1c1) as the failsafe,
 reached at runtime by console `RELOAD B` (key 0xD00B); the bundle flash tool needs `--slot B --unfreeze-b` to write it; the firmware never
 falls back to it by itself. The firmware side is `mcu/fpgamap/src/image.rs`
 (layout, guards, `scope_image`) and `mcu/fw/src/fpga_reload.rs` (reload); the image's own trigger is

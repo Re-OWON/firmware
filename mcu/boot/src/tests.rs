@@ -14,8 +14,8 @@ use std::{cell::RefCell, format, ops::Range, rc::Rc, string::String, vec, vec::V
 
 const FLASH: u32 = 0x0800_0000;
 const FLAG: usize = (STATUS_PAGE - FLASH) as usize + 8;
-/// A file written by the packer (`package_test.py --write`): 600 bytes of app, 100 bytes of FPGA
-/// image.
+/// A file written by the packer (its test with `--write`, authors' toolchain): 600 bytes of
+/// app, 100 bytes of FPGA image.
 const PACKED: &[u8] = include_bytes!("../../testdata/update_file.vec");
 
 #[derive(Clone, Copy, Debug, PartialEq)]

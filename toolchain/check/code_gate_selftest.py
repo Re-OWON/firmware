@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SMALL_RS = 'mcu/dmm/src/lib.rs'
+# the copy has no manual of its own: the one of the authors' tree
 # the copy has no work/ dir: the repo's manual
 MANUAL = os.path.join(HERE, '..', '..', '..', 'work', 'manual', 'v3-additions.md')
 CODING_FIXTURE = 'Fixture of the page: `mcu/dmm/src/lib.rs`, `toolchain/check/code_gate.sh`.\n'
@@ -115,7 +115,7 @@ def merged_branch(repo, name, rel, text):
 
 
 def wrong_trees(tree):
-    """The wrong trees of the 12-25 gate re-read (work/main/handback_1225_gate-reread.txt): exit 1."""
+    """The wrong trees of the gate re-read: exit 1."""
     small = open(os.path.join(tree, SMALL_RS)).read()
     fault = small + '// ' + 'x' * 120 + '\n'
     results = [

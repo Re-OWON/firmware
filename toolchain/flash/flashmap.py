@@ -54,7 +54,7 @@ assert STATUS_PAGE + PAGE_BYTES == CALIBRATION < FLASH_END, 'the calibration pag
 def swd_writable(lo, hi, installer=False):
     """May an SWD script erase or write lo..hi (hi exclusive)? Page-aligned and inside APP_BASE..STATUS_PAGE (below the status page: the
     record page ends there); only boot_own_install (installer=True) also the original bootloader pages from FLASH_BASE. Never the status
-    page, never the calibration pages, never the option bytes (CAL-LOCK D5)."""
+    page, never the calibration pages, never the option bytes."""
     first = FLASH_BASE if installer else APP_BASE
     return first <= lo < hi <= STATUS_PAGE and lo % PAGE_BYTES == 0 and hi % PAGE_BYTES == 0
 

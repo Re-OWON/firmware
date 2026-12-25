@@ -733,7 +733,7 @@ fn boot_notes_last_call_is_on_the_screen() {
     assert_eq!((n.text(), n.tag()), (Some("No drive - settings are not kept"), "NoDrive"));
 }
 
-/// UIB-84 (design review D8): the four result texts of the note, each within MAX_CHARS;
+/// The four result texts of the note, each within MAX_CHARS;
 /// the console tag and the file word that host scripts read stay the short ones.
 #[test]
 fn uib84_result_texts() {

@@ -167,7 +167,7 @@ def calls_selftest():
 
 
 def names_selftest():
-    """The moved fn of 12-24 (ST-D2b): a pattern of the old module fails, one of the new module and an unknown fn."""
+    """The moved fn: a pattern of the old module fails, one of the new module and an unknown fn."""
     mcu = tempfile.mkdtemp(prefix='hot_calls_names_')
     os.makedirs(os.path.join(mcu, 'console', 'src'))
     open(os.path.join(mcu, 'console', 'src', 'loop_stat.rs'), 'w').write('pub fn bin_of(us: u32) -> usize { 0 }\n')

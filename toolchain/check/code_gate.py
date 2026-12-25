@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The machine part of the coding guidelines (checks of D3, D4, D5, D7), host only, no build. Called by code_gate.sh, which
+"""The machine part of the coding guidelines, host only, no build. Called by code_gate.sh, which
 holds the usage text. Reads ROOT = the hds307s dir (env CODE_GATE_ROOT, default: this script's ../..); the tables
 sizes.tsv and crate_edges.tsv lie next to this script in ROOT/toolchain/check/.
 Text checks, not a parser of the language: the counters mask comments, strings and character literals, then match braces,
@@ -461,7 +461,7 @@ def check_inputs():
 
 
 def check_allow():
-    """`allow(` in an attribute: the exempt test files and the listed counts only (D11 turns the listed ones into `expect`)."""
+    """`allow(` in an attribute: the exempt test files and the listed counts only (the listed ones are to become `expect`)."""
     rows = read_rows('sizes.tsv')
     exempt = {r[1] for r in rows if r[0] == 'exempt' and r[2] == 'allow'}
     listed = {r[1]: int(r[3]) for r in rows if r[0] == 'allow'}
@@ -499,7 +499,7 @@ def check_coding():
     msgs = []
     for tok in sorted(set(re.findall(r'`([^`\s]+)`', open(path, encoding='utf-8').read()))):
         p = tok.split('::')[0].rstrip('.,;:')
-        looks_like_path = re.match(r'^(?:mcu|fpga|toolchain|docs|process|work|\.claude)/|\.(?:rs|py|sh|md|toml|tsv|txt)$', p)
+        looks_like_path = re.match(r'^(?:mcu|fpga|toolchain|docs|process|work)/|\.(?:rs|py|sh|md|toml|tsv|txt)$', p)
         if '/' in p and not re.search(r'[*<>{}$|]|NN', p) and looks_like_path:
             if not os.path.exists(os.path.join(ROOT, p)):
                 msgs.append(f'CODING.md names {p}: no such path')

@@ -328,7 +328,7 @@ pub fn boot_full_with_time() -> (UiList, u32, usize) {
     use crate::window;
     use scope_core::setup::Setup;
     use scope_core::window::Window;
-    // the host drive's record (D2 compares with its boot)
+    // the host drive's record
     let cal = scope_core::fe::Cal::parse(crate::test_record::TABLE).unwrap();
     let setup = Setup::default();
     let mut s = Sess::new();

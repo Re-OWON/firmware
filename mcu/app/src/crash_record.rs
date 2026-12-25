@@ -4,7 +4,7 @@
 use core::ops::Range;
 
 /// The crash record (fw `FAULT_RECORD`). It lies in RAM across a reset and the SWD scripts read it
-/// as nine words (toolchain/flash/swd_lib.tcl), so the order of the words is fixed.
+/// as nine words (a script of the authors' toolchain), so the order of the words is fixed.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FaultRecord {

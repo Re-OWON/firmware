@@ -41,7 +41,7 @@ drivers = { path = "../drivers", features = ["mass-storage", "test-support"] }
 # Variant R: System key held at power-on (or no valid app) = USB mass storage of drive 1:. Without it = variant N.
 rescue = ["drivers/mass-storage", "dep:usbd", "dep:usb-device", "dep:usbmsc"]
 # The installer: an app of the original bootloader that carries variant R (its .bin: env REOWON_BOOTLOADER) and puts it in
-# the place of that bootloader. Built and packed as Scope.upp by toolchain/package/installer.py.
+# the place of that bootloader. Built and packed as Scope.upp by a script of the authors' toolchain (not published).
 install = ["swap"]
 # The restorer: an app of our bootloader that puts the original one back. Packed as RESTORE.UPP by the same script.
 restore = ["swap"]
