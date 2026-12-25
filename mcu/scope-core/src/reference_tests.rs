@@ -95,6 +95,59 @@ fn chunks(r: &mut Lcg, p: &[u16]) -> Vec<(usize, usize)> {
     out
 }
 
+fn sums_of(times: &[i64]) -> new_ms::Sums {
+    new_ms::Sums { sum: times.iter().sum(), count: times.len() as u32 }
+}
+
+/// The rising edges that count, and the high and the low widths, of the `edges` (rising, time) of
+/// a record; `swings` = its edges that swing from 10 % to 90 %.
+fn counted_edges(
+    edges: &[(bool, i64)],
+    hyst: i64,
+    swings: usize,
+) -> (Vec<i64>, new_ms::Sums, new_ms::Sums) {
+    let widths = |high: bool| {
+        sums_of(
+            &edges
+                .windows(2)
+                .filter(|w| w[0].0 == high)
+                .map(|w| w[1].1 - w[0].1)
+                .collect::<Vec<_>>(),
+        )
+    };
+    let mut rises: Vec<i64> = edges.iter().filter(|e| e.0).map(|e| e.1).collect();
+    // Noise makes short high parts at a slow edge. Below a hyst of 8 codes, with a part of 12
+    // samples or more, and when fewer edges swing from 10 % to 90 %, the edges that count are
+    // those of the parts longer than 1/6 of the longest one up to them, from the last part on that
+    // is longer than 6 times all before it.
+    let highs: Vec<(i64, i64)> =
+        edges.windows(2).filter(|w| w[0].0).map(|w| (w[0].1, w[1].1 - w[0].1)).collect();
+    let longest = |parts: &[(i64, i64)]| parts.iter().map(|p| p.1).max().unwrap_or(0);
+    let from = (0..highs.len()).rev().find(|&i| highs[i].1 > 6 * longest(&highs[..i])).unwrap_or(0);
+    let long: Vec<i64> = (from..highs.len())
+        .filter(|&i| 6 * highs[i].1 > longest(&highs[..=i]))
+        .map(|i| highs[i].0)
+        .collect();
+    let noise = long.len() >= 2 && long.len() < highs.len() && swings <= long.len() + 1;
+    // The widths are the high and the low time from the first of these edges to the last, per
+    // period, unless a high part is longer than the mean period.
+    let (mut high, mut low) = (widths(true), widths(false));
+    if hyst < 16 && longest(&highs) >= 12 * 256 && noise {
+        rises = long;
+        let (first, last) = (rises[0], rises[rises.len() - 1]);
+        let periods = rises.len() as i64 - 1;
+        if longest(&highs) * periods <= last - first {
+            let time = |up: bool| {
+                let within = |t: i64| (first..last).contains(&t);
+                let parts = edges.windows(2).filter(|w| w[0].0 == up && within(w[0].1));
+                new_ms::Sums { sum: parts.map(|w| w[1].1 - w[0].1).sum(), count: periods as u32 }
+            };
+            (high, low) = (time(true), time(false));
+        }
+    }
+    (rises, high, low)
+}
+
 /// The edges and times of the record `y` (codes x 2) at the levels `lv`, by their definition: an
 /// edge is a change between the states beyond mid + hyst and mid - hyst; its time is where the
 /// least-squares line through the band samples around it crosses mid, or the last crossing of mid
@@ -146,11 +199,6 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
             (up, edge_time((e > 1).then(|| entered[e - 1].1), up, at))
         })
         .collect();
-    let sums =
-        |times: Vec<i64>| new_ms::Sums { sum: times.iter().sum(), count: times.len() as u32 };
-    let widths = |high: bool| {
-        sums(edges.windows(2).filter(|w| w[0].0 == high).map(|w| w[1].1 - w[0].1).collect())
-    };
     // from the last crossing of the start level to that of the end level, both within one state
     let slopes = |up: bool| {
         let (from, to) = if up { (lv.lo10, lv.hi90) } else { (lv.hi90, lv.lo10) };
@@ -168,40 +216,10 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
                 used = i;
             }
         }
-        sums(times)
+        sums_of(&times)
     };
-    let mut rises: Vec<i64> = edges.iter().filter(|e| e.0).map(|e| e.1).collect();
     let rise = slopes(true);
-    // Noise makes short high parts at a slow edge. Below a hyst of 8 codes, with a part of 12
-    // samples or more, and when fewer edges swing from 10 % to 90 %, the edges that count are
-    // those of the parts longer than 1/6 of the longest one up to them, from the last part on that
-    // is longer than 6 times all before it.
-    let highs: Vec<(i64, i64)> =
-        edges.windows(2).filter(|w| w[0].0).map(|w| (w[0].1, w[1].1 - w[0].1)).collect();
-    let longest = |parts: &[(i64, i64)]| parts.iter().map(|p| p.1).max().unwrap_or(0);
-    let from = (0..highs.len()).rev().find(|&i| highs[i].1 > 6 * longest(&highs[..i])).unwrap_or(0);
-    let long: Vec<i64> = (from..highs.len())
-        .filter(|&i| 6 * highs[i].1 > longest(&highs[..=i]))
-        .map(|i| highs[i].0)
-        .collect();
-    let noise =
-        long.len() >= 2 && long.len() < highs.len() && rise.count as usize <= long.len() + 1;
-    // The widths are the high and the low time from the first of these edges to the last, per
-    // period, unless a high part is longer than the mean period.
-    let (mut high, mut low) = (widths(true), widths(false));
-    if hyst < 16 && longest(&highs) >= 12 * 256 && noise {
-        rises = long;
-        let (first, last) = (rises[0], rises[rises.len() - 1]);
-        let periods = rises.len() as i64 - 1;
-        if longest(&highs) * periods <= last - first {
-            let time = |up: bool| {
-                let within = |t: i64| (first..last).contains(&t);
-                let parts = edges.windows(2).filter(|w| w[0].0 == up && within(w[0].1));
-                new_ms::Sums { sum: parts.map(|w| w[1].1 - w[0].1).sum(), count: periods as u32 }
-            };
-            (high, low) = (time(true), time(false));
-        }
-    }
+    let (rises, high, low) = counted_edges(&edges, hyst, rise.count as usize);
     new_ms::TimingResult {
         rising: rises.len() as u32,
         first_rise: rises.first().copied().unwrap_or(0),
