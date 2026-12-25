@@ -218,6 +218,13 @@ fn bit_subsets(mask: u8) -> std::vec::Vec<u8> {
     (0..=255u8).filter(|s| s & !mask == 0).collect()
 }
 
+/// The decode loop produced texts: a layout drift decoding nothing leaves these slots empty.
+fn slots_filled(sl: &FitSlots, slots: std::ops::Range<usize>) {
+    for k in slots {
+        assert!(!sl.s[k].shapes.is_empty(), "slot {k} ({}) got no text", sl.s[k].name);
+    }
+}
+
 /// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text of each DMM slot against its room (function name x 48..167,
 /// left half of the top bar beside the range; range text right-aligned to 284 from x 168; state texts x 48..284; value
 /// (XL) x 10..247; unit x 254..311; the note x 20..309; tray values 78). The readings are decoded frames
@@ -367,14 +374,7 @@ fn slot_fit_list() {
             }
         }
     }
-    // the decode loop produced instances: a frame layout drift that decodes nothing leaves the slots 3..=8 empty
-    for (k, s) in sl.s.iter().enumerate().take(9).skip(3) {
-        assert!(
-            !s.shapes.is_empty(),
-            "slot {k} ({}) got no text: dmm::decode refused every frame",
-            s.name
-        );
-    }
+    slots_filled(&sl, 3..9);
     let mut n = 0;
     for s in &sl.s {
         let widest = s.shapes.values().map(|v| v.0).max().unwrap_or(0);

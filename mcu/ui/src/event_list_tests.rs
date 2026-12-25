@@ -78,7 +78,7 @@ fn rows_selection_and_faults() {
     assert!(count(&img, row(2), carbon::RED) > 8, "framing fault in red");
     assert_eq!(count(&img, row(2), Code::WHITE), 0, "no white in the fault row");
     // row ROWS is not shown on this screen (entry 8 .. 11 are the next screen)
-    // a ninth row would start where the panel ends: its edge, then its text one cell below the panel's last row
+    // a ninth row would start where the panel ends: nothing is drawn below it
     let below = Area { y0: PANEL.y1 + 1, y1: PANEL.y1 + CELL_H, ..row(ROWS) };
     for c in [Code::WHITE, carbon::SURFACE, carbon::RED] {
         assert_eq!(count(&img, below, c), 0, "nothing below the panel: {c:?}");
@@ -159,7 +159,7 @@ fn time_and_format_columns_change_the_pixels() {
         })
     };
     assert!(differs(&a, &b), "Dec differs from Hex");
-    // the Time column (event_list X_TIME = PANEL.x0 + 40, 72 px): the trigger sample and the rate change it, and only it
+    // the Time column (X_TIME = PANEL.x0 + 40, 72 px): trigger sample and rate change only it
     let time = Area { x0: PANEL.x0 + 40, x1: PANEL.x0 + 40 + 71, ..PANEL };
     let rest = |x: &crate::Image, y: &crate::Image| {
         (PANEL.y0..=PANEL.y1).any(|yy| {

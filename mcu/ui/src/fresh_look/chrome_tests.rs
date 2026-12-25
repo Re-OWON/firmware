@@ -601,14 +601,13 @@ fn power_icons_rect_covers_every_power_state() {
                         battery_bars: bars,
                         low_battery_warn,
                         low_battery_off,
-                        ..base.power
                     },
                     ..base
                 },
             );
         })
     };
-    // the red body of the power-off note and the dimmed body of an unknown level are power states too
+    // the red body (power-off note) and the dimmed body (unknown level) are power states too
     let imgs = [
         at(false, Some(0), false, false),
         at(true, Some(4), false, false),

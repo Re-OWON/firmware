@@ -178,7 +178,7 @@ fn decode_off_draws_nothing_and_on_draws_the_label_for_the_chosen_setup() {
     for y in [ROW_TOP - 1, ROW_BOTTOM + 1] {
         assert_eq!(count(&img, Area { y0: y, y1: y, ..ROW }, Code::KEY), 320, "row {y} untouched");
     }
-    // another setup = another label text (7E1 at 115200 is two chars longer: more ink; the text itself is compared)
+    // another setup = another label text (7E1 at 115200: two chars longer, more ink)
     let mut m2 = decoded(0);
     press(
         &mut m2,
@@ -248,7 +248,7 @@ fn render_per_format_boxes_text_and_errors() {
         }
         // text: white inside the good boxes, red inside the error boxes, no white in an error box
         assert!(count(&img, inside(&es[0]), Code::WHITE) > 8, "fmt {fmt}: text of 0x41");
-        // 0x0A = "." in Ascii (fmt 1): the dot of FACE_S is one pixel; Hex "0A" and Dec "10" are two glyphs
+        // 0x0A = "." in Ascii (fmt 1): one pixel in FACE_S; Hex "0A" / Dec "10" are two glyphs
         let ink = count(&img, inside(&es[1]), Code::WHITE);
         if fmt == 1 {
             assert_eq!(ink, 1, "fmt {fmt}: the dot of 0x0A");

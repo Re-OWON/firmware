@@ -137,7 +137,7 @@ fn each_other_key_on_every_menu_page_moves_the_menu_or_is_handed_back() {
                 continue;
             }
             if key == Key::Chan {
-                // the channel key is a menu key (state.rs channel_key): the other channel's menu while a channel
+                // the channel key is a menu key (state.rs channel_key): the other channel's menu
                 // menu is open, else the last one's
                 let was = page_menu.current().unwrap().0.id;
                 let id = m.current().map(|(d, _)| (d.id, m.is_open()));
