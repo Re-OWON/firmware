@@ -4,13 +4,13 @@
 //! Per pass, each channel that is on gets the smallest range that holds its signal within
 //! `TARGET_DIV` divisions (a clipped one goes 2 ranges up and is measured again), with the mean at
 //! the screen centre. The trigger goes to the mean of the channel with edges, else the tallest.
-//! The timebase shows at least `MIN_PERIODS` periods; without a period the search goes slower.
-//! Done when a pass changes nothing or after `MAX_PASSES` (without a period then `TB_DEFAULT`).
+//! The timebase shows `MIN_PERIODS` periods of it (none: slower, `TB_DEFAULT` at the end). A
+//! channel hidden there is fitted last, at its own timebase. Done when settled or at `MAX_PASSES`.
 
 use crate::acq::Sweep;
 use crate::acq::{Slope, TIMEBASES, tb_ns};
 use crate::channel::ChannelId;
-use crate::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use crate::fe::{Channel, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
 
 /// Signal height target in divisions (8 on screen: room for the trigger marker and the readouts).
@@ -28,8 +28,8 @@ pub const MIN_PERIODS: u64 = 2;
 pub const TB_NO_EDGE_MAX: u8 = 22;
 /// The fastest look of the search (2 us/div): full sample rate, record 32 us or longer.
 pub const TB_FAST: u8 = 8;
-/// From this timebase on (20 us/div) the record can be sampled at 25 MSa/s or less: a tone at a multiple of the rate
-/// looks flat.
+/// From this timebase on (10 us/div) the record can be sampled at 25 MSa/s or less: a tone at a
+/// multiple of the rate looks flat.
 pub const TB_UNDERSAMPLED: u8 = 10;
 /// Upper bound of passes (each pass = one restart + settle in the app).
 pub const MAX_PASSES: u8 = 12;
@@ -78,12 +78,27 @@ pub struct ChMeas {
     pub hidden: bool,
 }
 
+impl ChMeas {
+    /// The timebase to judge the signal at when a record at timebase `tb` hides it.
+    fn hidden_until(&self, tb: u8) -> Option<u8> {
+        self.period_ps.filter(|_| self.hidden).map(fit_tb).filter(|&own| own != tb)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     /// Apply this Setup, let the measures settle, call `step` again.
     Again(Setup),
     /// Final Setup (apply it; autoset ends).
     Done(Setup),
+}
+
+/// The passes at the timebase of the channel that the trigger source's timebase hides.
+#[derive(Clone, Copy, Debug)]
+struct HiddenFit {
+    ch: ChannelId,
+    /// Timebase of the source: the one AUTO ends with.
+    source_tb: u8,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -93,6 +108,10 @@ pub struct Autoset {
     resume_tb: u8,
     /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
     clip: Option<i8>,
+    /// Per channel: a record that shows its period confirmed the range it has.
+    fitted: [bool; 2],
+    /// Set while the hidden channel is fitted; everything else is final then.
+    hidden_fit: Option<HiddenFit>,
 }
 
 impl Autoset {
@@ -120,40 +139,18 @@ impl Autoset {
     /// One pass: `s` = the Setup the measures `m` were taken with (None = channel off / no result).
     pub fn step(&mut self, s: &Setup, m: [Option<ChMeas>; 2]) -> Step {
         self.pass += 1;
+        if let Some(h) = self.hidden_fit {
+            return self.step_hidden(s, m[h.ch.index()], h);
+        }
         let mut n = *s;
         let mut again = false;
         // V/div of channel `c`'s range when `m` was taken
         let old_vdiv = |c: usize| u64::from(vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)));
-        for c in 0..2 {
-            let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
-            let range = s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX);
-            if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
-                n.ch[c].range = (range + 2).min(RANGE_MAX);
-                n.ch[c].pos = 0;
-                again = true;
-                continue;
+        for ch in [ChannelId::Ch1, ChannelId::Ch2] {
+            if let Some(cm) = m[ch.index()].filter(|_| s.ch[ch.index()].on) {
+                n.ch[ch.index()] = self.fit_channel(s, ch, &cm);
+                again |= n.ch[ch.index()].range != s.ch[ch.index()].range;
             }
-            if cm.hidden && cm.period_ps.map(fit_tb) != Some(s.tb) {
-                continue; // judged at a timebase that shows the signal
-            }
-            let vdiv = old_vdiv(c);
-            // The range also keeps the offset on screen (else small AC on a large DC oscillates).
-            let mean_uv = i64::from(cm.level.mean_milli_code).unsigned_abs() * vdiv
-                / PX_PER_DIV as u64
-                / 1000;
-            let vpp_uv = u64::from(cm.level.p2p) * vdiv / PX_PER_DIV as u64;
-            // A flat channel at GND keeps its range (noise only); a flat one with an offset zooms in to the offset's
-            // range (a small ripple on a rail shows up there and is fitted next pass).
-            let at_gnd =
-                i64::from(cm.level.mean_milli_code).abs() < 2 * i64::from(FLAT_CODES) * 1000;
-            let new_range = if cm.level.flat() && at_gnd && fits(0, mean_uv, range) {
-                range
-            } else {
-                fit_range(vpp_uv, mean_uv)
-            };
-            n.ch[c].range = new_range;
-            n.ch[c].pos = centre_pos(cm.level.mean_milli_code, vdiv, u64::from(vdiv_uv(new_range)));
-            again |= new_range != range;
         }
         // Trigger source: a channel with edges (a period) first, then the taller signal in divisions at the new ranges;
         // a tie keeps CH1.
@@ -207,8 +204,67 @@ impl Autoset {
             if m[src].is_some_and(|cm| cm.period_ps.is_none()) {
                 n.tb = TB_DEFAULT;
             }
+        } else if self.pass < MAX_PASSES {
+            let ch = n.trig_source.other();
+            let hidden = m[ch.index()].filter(|_| s.ch[ch.index()].on && !self.fitted[ch.index()]);
+            if let Some(own_tb) = hidden.and_then(|cm| cm.hidden_until(s.tb)) {
+                self.hidden_fit = Some(HiddenFit { ch, source_tb: n.tb });
+                n.tb = own_tb;
+                return Step::Again(n);
+            }
         }
         Step::Done(n)
+    }
+
+    /// A pass at the timebase of the hidden channel, measured as `m`: only its range and position
+    /// change. The source's timebase comes back when they are final or no pass is left (the
+    /// channel then keeps the range the last pass chose).
+    fn step_hidden(&mut self, s: &Setup, m: Option<ChMeas>, h: HiddenFit) -> Step {
+        let mut n = *s;
+        if let Some(cm) = m {
+            let c = h.ch.index();
+            n.ch[c] = self.fit_channel(s, h.ch, &cm);
+            // the counter reads another period than before: judged at that timebase
+            n.tb = cm.hidden_until(s.tb).unwrap_or(s.tb);
+            if (n.ch[c].range, n.tb) != (s.ch[c].range, s.tb) && self.pass < MAX_PASSES {
+                return Step::Again(n);
+            }
+        }
+        n.tb = h.source_tb;
+        Step::Done(n)
+    }
+
+    /// Channel `ch` with the range and position for its signal, measured as `cm` at Setup `s`:
+    /// unchanged when the record hides the signal, 2 ranges up when it clips. Another range than in
+    /// `s` measures again.
+    fn fit_channel(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> Channel {
+        let mut n = s.ch[ch.index()];
+        let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
+        if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
+            n.range = (range + 2).min(RANGE_MAX);
+            n.pos = 0;
+            self.fitted[ch.index()] = false;
+            return n;
+        }
+        if cm.hidden_until(s.tb).is_some() {
+            return n; // judged at a timebase that shows the signal
+        }
+        let vdiv = u64::from(vdiv_uv(range));
+        // The range also keeps the offset on screen (else small AC on a large DC oscillates).
+        let mean_uv =
+            i64::from(cm.level.mean_milli_code).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
+        let vpp_uv = u64::from(cm.level.p2p) * vdiv / PX_PER_DIV as u64;
+        // A flat channel at GND keeps its range (noise only); a flat one with an offset zooms in to
+        // the offset's range (a small ripple on a rail shows up there and is fitted next pass).
+        let at_gnd = i64::from(cm.level.mean_milli_code).abs() < 2 * i64::from(FLAT_CODES) * 1000;
+        n.range = if cm.level.flat() && at_gnd && fits(0, mean_uv, range) {
+            range
+        } else {
+            fit_range(vpp_uv, mean_uv)
+        };
+        n.pos = centre_pos(cm.level.mean_milli_code, vdiv, u64::from(vdiv_uv(n.range)));
+        self.fitted[ch.index()] = cm.period_ps.is_some() && n.range == range;
+        n
     }
 
     /// The timebase after a pass at `tb` that measured the source as `cm`; true = it is fitted or
@@ -723,14 +779,132 @@ mod tests {
         for c in 0..2 {
             user.ch[c].on = sig[c].0 > 0.0;
         }
+        let (n, passes, _) = auto_from(&user, sig);
+        (n, passes)
+    }
+
+    /// AUTO on sines (Hz, uVpp per channel) from the user's setup: the final Setup, the passes and
+    /// the ms they wait for their measures.
+    fn auto_from(user: &Setup, sig: [(f64, f64); 2]) -> (Setup, u8, u32) {
         let mut a = Autoset::new();
-        let mut s = Autoset::begin(&user);
+        let mut s = Autoset::begin(user);
+        let mut ms = 0;
         loop {
+            ms += fresh_ms(&s);
             let m = [0, 1].map(|c| s.ch[c].on.then(|| sine_meas(&s, c, sig[c].0, sig[c].1)));
             match a.step(&s, m) {
                 Step::Again(n) => s = n,
-                Step::Done(n) => return (n, a.pass),
+                Step::Done(n) => return (n, a.pass, ms),
             }
+        }
+    }
+
+    /// Range index of a V/div in uV.
+    fn range_of(uv: u32) -> u8 {
+        VDIV_UV.iter().position(|&v| v == uv).expect("a V/div of the table") as u8
+    }
+
+    /// AUTO on two 2 Vpp sines around GND, both channels on at `vdiv` (uV) and off centre, from
+    /// timebase `tb`: both end at 500 mV/div and centred, with the timebase and the trigger of
+    /// channel `src`.
+    fn both_channels_fitted(hz: [f64; 2], vdiv: [u32; 2], tb: u8, src: ChannelId) {
+        let mut user = Setup { tb, ..Setup::default() };
+        for c in 0..2 {
+            user.ch[c].on = true;
+            user.ch[c].range = range_of(vdiv[c]);
+            user.ch[c].pos = 40;
+        }
+        let (n, passes, ms) = auto_from(&user, hz.map(|f| (f, 2e6)));
+        let at =
+            std::format!("{hz:?} Hz at {vdiv:?} uV/div, tb {tb}: {passes} passes {ms} ms {n:?}");
+        assert_eq!([n.ch[0].range, n.ch[1].range], [range_of(500_000); 2], "range: {at}");
+        assert!(n.ch.iter().all(|c| c.pos.abs() <= 5), "position: {at}");
+        let period = (1e12 / hz[src.index()]) as u64;
+        assert_eq!((n.tb, n.trig_source), (fit_tb(period), src), "{at}");
+        assert!(n.trig_level_px.abs() <= 5 && passes < MAX_PASSES, "{at}");
+    }
+
+    #[test]
+    fn fast_ch1_and_slow_ch2_are_both_fitted() {
+        both_channels_fitted([1e6, 100.0], [2_000_000; 2], 9, ChannelId::Ch1);
+    }
+
+    #[test]
+    fn slow_ch1_and_fast_ch2_are_both_fitted() {
+        both_channels_fitted([100.0, 1e6], [2_000_000; 2], 9, ChannelId::Ch2);
+    }
+
+    /// 2 Vpp at 200 mV/div reaches the rails: the short records show a part of the slow signal
+    /// that does not clip, the whole of it does. At 50 mV/div the short records clip too.
+    #[test]
+    fn a_slow_channel_that_clips_is_fitted() {
+        for v in [200_000, 50_000] {
+            both_channels_fitted([1e6, 100.0], [2_000_000, v], 9, ChannelId::Ch1);
+            both_channels_fitted([100.0, 1e6], [v, 2_000_000], 9, ChannelId::Ch2);
+        }
+    }
+
+    /// The slowest period the counter measures (2^26 clocks, 1.87 Hz) beside a fast channel: a few
+    /// passes at 100 ms/div.
+    #[test]
+    fn the_slowest_counted_signal_is_fitted_beside_a_fast_one() {
+        let slowest_hz = 1.87;
+        both_channels_fitted([1e6, slowest_hz], [2_000_000; 2], 9, ChannelId::Ch1);
+        let mut user = Setup { tb: 9, ..Setup::default() };
+        (user.ch[1].on, user.ch[1].range) = (true, range_of(2_000_000));
+        let (_, passes, ms) = auto_from(&user, [(1e6, 2e6), (slowest_hz, 2e6)]);
+        assert!(passes <= 6 && ms <= 20_000, "{passes} passes {ms} ms");
+    }
+
+    /// From a timebase that shows the slow channel it is fitted before that of the source, the
+    /// taller trace, hides it: no pass goes back for it.
+    #[test]
+    fn a_channel_fitted_before_it_is_hidden_is_not_measured_again() {
+        let mut s = Setup { tb: fit_tb(10_000_000_000), ..Setup::default() };
+        s.ch[1].on = true;
+        (s.ch[0].range, s.ch[1].range) = (range_of(500_000), range_of(2_000_000));
+        let mut a = Autoset::new();
+        let end = loop {
+            let m = [(1.000_3e6, 2e6), (100.0, 3e6)];
+            let m = [0, 1].map(|c| Some(sine_meas(&s, c, m[c].0, m[c].1)));
+            match a.step(&s, m) {
+                Step::Again(n) => s = n,
+                Step::Done(n) => break n,
+            }
+            assert!(a.hidden_fit.is_none(), "pass {}: {s:?}", a.pass);
+        };
+        assert_eq!([end.ch[0].range, end.ch[1].range], [range_of(500_000), range_of(1_000_000)]);
+        assert_eq!((end.tb, end.trig_source), (fit_tb(999_700), ChannelId::Ch1));
+    }
+
+    /// A channel that clips in every record of its own timebase, or whose period reads differently
+    /// in each pass: AUTO ends at the largest range or after `MAX_PASSES`, at the source's timebase.
+    #[test]
+    fn a_hidden_channel_that_never_settles_ends_at_the_sources_timebase() {
+        let fast = sine(100, 0, Some(1_000_000));
+        let slow = |period_ps| ChMeas { hidden: true, ..sine(20, 0, Some(period_ps)) };
+        let clipped = LevelSample { p2p: 20, top: 119, base: 99, mean_milli_code: 109_000 };
+        for clips in [true, false] {
+            let mut a = Autoset::new();
+            let mut s = Setup { tb: fit_tb(1_000_000), ..Setup::default() };
+            s.ch[1].on = true;
+            let end = loop {
+                let m = if clips && a.hidden_fit.is_some() {
+                    ChMeas { level: clipped, hidden: false, ..slow(10_000_000_000) }
+                } else if a.pass % 2 == 0 || clips {
+                    slow(10_000_000_000)
+                } else {
+                    slow(100_000_000_000)
+                };
+                match a.step(&s, [Some(fast), Some(m)]) {
+                    Step::Again(n) => s = n,
+                    Step::Done(n) => break n,
+                }
+            };
+            let ends_at_limit =
+                if clips { end.ch[1].range == RANGE_MAX } else { a.pass == MAX_PASSES };
+            assert!(ends_at_limit, "clips {clips}: {} passes {end:?}", a.pass);
+            assert_eq!((end.tb, end.trig_source), (fit_tb(1_000_000), ChannelId::Ch1));
         }
     }
 
