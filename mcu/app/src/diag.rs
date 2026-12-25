@@ -43,10 +43,13 @@ impl StepStats {
             (self.max_us, self.max_tag) = (us, tag);
         }
         let t = tag as usize;
-        self.step_n[t] = self.step_n[t].wrapping_add(1);
-        #[cfg(any(test, feature = "debug-cmds"))]
-        {
-            self.step_sum_us[t] = self.step_sum_us[t].saturating_add(u64::from(us));
+        // after 2^32 steps of one kind the count stops and its sum with it: the mean stays right
+        if self.step_n[t] != u32::MAX {
+            self.step_n[t] += 1;
+            #[cfg(any(test, feature = "debug-cmds"))]
+            {
+                self.step_sum_us[t] = self.step_sum_us[t].saturating_add(u64::from(us));
+            }
         }
         self.step_max_us[t] = self.step_max_us[t].max(us);
     }
