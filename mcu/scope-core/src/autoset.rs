@@ -1531,9 +1531,9 @@ mod tests {
     }
 
     /// Beside a small fast signal (5 codes at 1 V/div) and a normal one, a sine of `codes` and
-    /// `hz`, slower than the counter measures, ends whole on the screen and at least 1 division tall
-    /// after `most_ms` or less. In 1 of 20 starts at most, every pass meets it near one level, as
-    /// it would a rail.
+    /// `hz`, slower than the counter measures, ends whole on the screen and at least 1 division
+    /// tall after `most_ms` or less. In 1 of 20 starts at most, every pass meets it near one
+    /// level, as it would a rail.
     fn slow_signal_is_fitted_beside_a_fast_one(hz: f64, codes: f64, noise: [u8; 3], most_ms: u32) {
         for fast_uv in [200e3, 2e6] {
             let mut missed = std::vec![];
