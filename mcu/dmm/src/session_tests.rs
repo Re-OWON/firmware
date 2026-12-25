@@ -637,6 +637,34 @@ fn stats_shown_count_fits_and_keeps_the_value() {
     }
 }
 
+/// Literal values over each step of a unit family (the key table above and the shown count of the pairing test use the same
+/// `key_of`): 25.00 of the smaller unit and 1.000 of the next one show as 0.025 and 1.000 of the next.
+#[test]
+fn stats_shown_across_each_family_step_in_literal_values() {
+    let steps = [
+        (Unit::Ohm, Unit::KOhm),
+        (Unit::KOhm, Unit::MOhm),
+        (Unit::MicroA, Unit::MilliA),
+        (Unit::MilliA, Unit::A),
+        (Unit::PicoF, Unit::NanoF),
+        (Unit::NanoF, Unit::MicroF),
+        (Unit::MicroF, Unit::MilliF),
+        (Unit::MicroV, Unit::MilliV),
+        (Unit::MilliV, Unit::V),
+    ];
+    for (small, big) in steps {
+        let mut st = Stats::new();
+        st.toggle();
+        for (unit, count, exp) in [(small, 2500, 2), (big, 1000, 3)] {
+            let mut r = crate::decode(&pl(9, 2, 65000, 0x00, 0x01, 0x20, 0)).unwrap();
+            (r.unit, r.exp, r.count, r.negative) = (unit, exp, count, false);
+            st.add(&r);
+        }
+        let [min, max, _] = st.shown().unwrap();
+        assert_eq!((min, max), (sv(25, 3, big), sv(1000, 3, big)), "{small:?} -> {big:?}");
+    }
+}
+
 /// The key of 1.0000 of each unit is its size against the smallest unit of its family (1000 per
 /// step: kOhm 10^3 Ohm, nF 10^3 pF, mF 10^9 pF), and a unit of another family never shares a key.
 #[test]

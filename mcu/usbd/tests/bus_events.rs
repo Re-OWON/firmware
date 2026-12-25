@@ -82,12 +82,18 @@ fn reset_then_suspend_before_one_poll_suspends_and_keeps_the_reset() {
 #[test]
 fn resume_then_suspend_before_one_poll_suspends() {
     let mut fw = boot();
+    let force_suspend = |fw: &mut Fw| fw.model().read_register(CONTROL) & CONTROL_FORCE_SUSPEND;
     fw.suspend();
     polls(&mut fw);
+    assert_eq!(fw.state(), UsbDeviceState::Suspend);
+    assert_ne!(force_suspend(&mut fw), 0, "the first suspend stopped the peripheral");
+    // the resume (clears FSUSP) and the suspend that follows are both latched before one poll: only the second one is
+    // seen after the polls, so a driver that drops either latch leaves the peripheral awake
     fw.resume();
     fw.suspend();
     polls(&mut fw);
     assert_eq!(fw.state(), UsbDeviceState::Suspend);
+    assert_ne!(force_suspend(&mut fw), 0, "the newest suspend stopped the peripheral again");
     fw.resume();
     assert_live(&mut fw);
 }
