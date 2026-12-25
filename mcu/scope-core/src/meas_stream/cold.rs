@@ -89,6 +89,14 @@ impl LongHighs {
     }
 }
 
+/// The code that stands for the middle of a (min, max) pair: (min + max - `offset`) >> `shift`.
+/// With `shift` 0 (a small signal, `Timing::of`) half codes are kept.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PairMid {
+    pub(super) offset: i16,
+    pub(super) shift: u8,
+}
+
 /// The span (codes) of a PEAK record below which `Timing` keeps the half codes of the middles.
 /// Rounded down, a middle is a quarter of a code low on average: that moves the edges of a sine of
 /// 4 codes by 2 % of its period, those of one of 16 codes by 0.5 %. Up to 128 the code fits i8.

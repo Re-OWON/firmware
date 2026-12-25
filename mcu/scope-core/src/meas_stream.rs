@@ -15,6 +15,7 @@ mod levels;
 pub use levels::*;
 
 mod cold;
+use cold::PairMid;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TimingResult {
@@ -425,14 +426,6 @@ pub struct Timing {
     squares: u64,
     /// `zone_thresholds(lv)`: the zone fast path of `add_samples`.
     th: [i16; 7],
-}
-
-/// The code that stands for the middle of a (min, max) pair: (min + max - `offset`) >> `shift`.
-/// With `shift` 0 (a small signal, `Timing::of`) half codes are kept.
-#[derive(Clone, Copy, Debug)]
-struct PairMid {
-    offset: i16,
-    shift: u8,
 }
 
 /// Codes per `add_pairs` stage (stack, u8 codes; Timing::add of a PEAK record).
