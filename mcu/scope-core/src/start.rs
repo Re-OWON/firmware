@@ -14,7 +14,7 @@ use crate::fe::{Channel, Coupling};
 
 use crate::window::{Render, Samples, TakenRecord, Window};
 
-use crate::acquire::RecordView;
+use crate::record_view::RecordView;
 use crate::user::{ACQ_LP_MAX, SEG_CHOICE_MAX};
 
 use crate::acq::Sweep;

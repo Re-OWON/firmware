@@ -103,7 +103,7 @@ impl ScanWindow {
         ScanWindow {
             window: scope_core::start::display_window(
                 scan,
-                &scope_core::acquire::RecordView::RUNNING,
+                &scope_core::record_view::RecordView::RUNNING,
             ),
             at: scan.place(),
         }

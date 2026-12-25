@@ -75,7 +75,7 @@ fn scan_window() -> (phase::ScanWindow, [(u8, u16); 3]) {
     let mut rows = Rec::default();
     window::write(
         &mut rows,
-        &scope_core::start::display_window(&scan, &acquire::RecordView::RUNNING),
+        &scope_core::start::display_window(&scan, &scope_core::record_view::RecordView::RUNNING),
         scan.place(),
     );
     (phase::ScanWindow::of(&scan), rows.writes().try_into().expect("a window is three rows"))

@@ -833,8 +833,8 @@ mod console_shadow {
     use super::*;
     use crate::shadow_loop::RunEnd;
     use fpgamap::shadow::{Outcome, RunReads, RunRecord, Shadow, ShadowBufs};
-    use scope_core::acquire::RecordView;
     use scope_core::readout::{Holder, ReadOut};
+    use scope_core::record_view::RecordView;
     use scope_core::start::Setup;
     use scope_core::take::ARENA_POINTS;
     use std::boxed::Box;

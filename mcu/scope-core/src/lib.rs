@@ -11,7 +11,6 @@
 extern crate std;
 
 pub mod acq;
-pub mod acquire;
 pub mod autoset;
 pub mod bode;
 pub mod chan_math;
@@ -68,6 +67,7 @@ pub mod num;
 pub mod numfmt;
 pub mod phase;
 pub mod readout;
+pub mod record_view;
 pub mod ref_shown;
 pub mod refwave;
 #[cfg(test)]

@@ -66,7 +66,7 @@ pub const CHECK_CENTRE_BUDGET_POLLS: u32 = 250_000;
 /// outside the polls, 1581 ms for 1.5 s) ~14.8 s; the waits reload the watchdog (SCAN_KICK_POLLS), the UI waits that long.
 pub const CHECK_VERDICT_BUDGET_POLLS: u32 = 150_000;
 
-pub use scope_core::phase::Stored;
+use scope_core::phase::Stored;
 
 /// The caller's time base and scan log (fw: the DWT cycle counter, the debugger-read static ring).
 pub trait ScanHost {

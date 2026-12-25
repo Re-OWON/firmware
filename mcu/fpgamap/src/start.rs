@@ -7,7 +7,7 @@ use scope_core::fe::Cal;
 
 use scope_core::window::{Place, Window, take_window};
 
-use scope_core::acquire::RecordView;
+use scope_core::record_view::RecordView;
 
 use crate::{Bus, regs};
 

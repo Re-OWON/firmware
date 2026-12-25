@@ -2,7 +2,7 @@
 //! polls it once per main-loop pass; the codes land in the Screen claim's buffer.
 use crate::Bus;
 use crate::start::{screen_part, screen_readout, screen_take};
-use scope_core::acquire::RecordView;
+use scope_core::record_view::RecordView;
 use scope_core::start::Partial;
 use scope_core::start::{Setup, same_record};
 use scope_core::window::{Fmt, Place};
