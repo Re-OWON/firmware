@@ -1,6 +1,8 @@
 """Self-test of code_gate: a copy of the sources in a fresh directory, damaged once per check; each damaged run must exit 1
-(an unknown argument 2) and the clean copy 0. The copy is left in place (a directory of mktemp, never deleted)."""
+(an unknown argument 2) and the clean copy 0. The copy, the clones and the nm lists are made below one temporary directory
+that the run removes at its end."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -88,7 +90,11 @@ def clippy_sample(dest, expr):
 
 
 def run(tree, *args, base='HEAD~1'):
-    env = dict(os.environ, CODE_GATE_ROOT=tree, GATE_BASE=base, MANUAL_COVER_MANUAL=MANUAL)
+    """code_gate.py on `tree` with GATE_BASE = base (None: not set)."""
+    env = dict(os.environ, CODE_GATE_ROOT=tree, MANUAL_COVER_MANUAL=MANUAL)
+    env.pop('GATE_BASE', None)
+    if base is not None:
+        env['GATE_BASE'] = base
     return subprocess.run(['python3', '-I', os.path.join(HERE, 'code_gate.py'), *args], capture_output=True, text=True, env=env)
 
 
@@ -102,7 +108,9 @@ def wrong_trees(tree):
         ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
     ]
     results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree) + moved_trees(tree)
-    results += testdata_trees(tree) + dirty_style_trees(tree) + sizes_row_trees(tree) + mcu_gate_trees(tree) + hot_list_trees()
+    top = os.path.dirname(tree)
+    results += testdata_trees(tree) + dirty_style_trees(tree) + sizes_row_trees(tree) + branch_style_trees(tree)
+    results += mcu_gate_trees(tree, top) + hot_list_trees(top)
     return results
 
 
@@ -152,56 +160,104 @@ def sizes_row_trees(tree):
             ('sizes: row of an item that is gone', wrong_tree(tree, 'sizes', {rel: gone}) == 1)]
 
 
-def mcu_gate_trees(tree):
-    """RECHECK-GATE-HOLES 5: mcu_gate.sh with BASE = HEAD on a clean tree is a FAIL with the GATE_BASE hint, never SKIP."""
-    clean = tempfile.mkdtemp(prefix='code_gate_clean_')
+def mcu_gate_trees(tree, top):
+    """mcu_gate.sh with BASE = HEAD is a FAIL with the GATE_BASE hint, never SKIP: on a clean tree and with one untracked file;
+    a GATE_ROOT that is no git tree is a FAIL that says so."""
+    clean = tempfile.mkdtemp(prefix='code_gate_clean_', dir=top)
     subprocess.run(['git', 'clone', '-q', tree, clean], check=True)
-    got = subprocess.run(['bash', os.path.join(HERE, 'mcu_gate.sh'), 'HEAD'], capture_output=True, text=True, env=dict(os.environ, GATE_ROOT=clean))
-    return [('mcu_gate: BASE = HEAD, clean tree: FAIL with the GATE_BASE hint',
-             got.returncode == 1 and 'VERDICT mcu FAIL' in got.stdout and 'GATE_BASE' in got.stdout + got.stderr)]
+    export = tempfile.mkdtemp(prefix='code_gate_export_', dir=top)
+
+    def gate(root, *args):
+        env = dict(os.environ, GATE_ROOT=root, GIT_CEILING_DIRECTORIES=top)
+        got = subprocess.run(['bash', os.path.join(HERE, 'mcu_gate.sh'), *args], capture_output=True, text=True, env=env)
+        return got.returncode, got.stdout + got.stderr
+    out = []
+    rc, text = gate(clean, 'HEAD')
+    out.append(('mcu_gate: BASE = HEAD, clean tree: FAIL with the GATE_BASE hint', rc == 1 and 'VERDICT mcu FAIL' in text and 'GATE_BASE' in text))
+    open(os.path.join(clean, 'mcu/dmm/src/gate_untracked.rs'), 'w').write('fn gate_untracked() {}\n')
+    rc, text = gate(clean, 'HEAD')
+    out.append(('mcu_gate: BASE = HEAD, one untracked file: FAIL with the GATE_BASE hint', rc == 1 and 'VERDICT mcu FAIL' in text and 'GATE_BASE' in text))
+    rc, text = gate(export, 'HEAD')
+    out.append(('mcu_gate: GATE_ROOT is no git tree: FAIL that says so', rc == 1 and 'no git tree' in text))
+    return out
 
 
 # the hot list of check 6 of the arch gate: (name, nm pattern of the lifted / removed symbols)
 HOT_NAMES = [('TakeRunner::poll', '10TakeRunner4poll'), ('Sweep::step', '5Sweep(4step|N.*E4step)'), ('usb_device', '10usb_device'),
-             ('main', 'cortex_m_rt_main'), ('SIN_Q', '10scope_core7fft_mcu5SIN_Q$'), ('pass_draw (draw_screen inlined)', '4pass6screen9pass_draw$'),
-             ('pass_*', '3app.*pass_|4pass.*pass_')]
+             ('main', 'cortex_m_rt_main'), ('fft SIN_Q', '10scope_core7fft_mcu5SIN_Q$'), ('pass_draw (the code of draw_screen)', '4pass6screen9pass_draw$'),
+             ('pass_*', '3app.*pass_|4pass.*pass_')]       # the names the check prints
 
 
 def release_elf():
-    """The release ELF of this tree, else of the main checkout (read only); None when there is none."""
+    """(the release ELF of this tree, else of the main checkout (read only); the memory.x of the tree it was built from); None when
+    there is no ELF. The cold globs of that memory.x are the ones the ELF is placed by."""
     sub = 'mcu/target/thumbv7em-none-eabihf/release/hds307s-fw'
     common = subprocess.run(['git', '-C', HERE, 'rev-parse', '--git-common-dir'], capture_output=True, text=True).stdout.strip()
     for base in (os.path.join(HERE, '..', '..'), os.path.join(os.path.abspath(os.path.join(HERE, common)), '..', 'hds307s')):
         if os.path.exists(os.path.join(base, sub)):
-            return os.path.normpath(os.path.join(base, sub))
+            return os.path.normpath(os.path.join(base, sub)), os.path.normpath(os.path.join(base, 'mcu/fw/memory.x'))
     return None
 
 
-def hot_list_trees():
-    """RECHECK-GATE-HOLES 1: mcu_arch.sh check 6 on the nm list of the release ELF with each hot-list name lifted above
-    HOT_END or removed (ELF6 + SYMS6): exit 1; the list as it is: exit 0."""
-    import re
-    elf = release_elf()
-    if elf is None:
-        print('SKIP hot list samples: no release ELF (build fw, or read the one of the main checkout)')
-        return []
+def usb_cold():
+    """The USB_COLD pattern of mcu_arch.sh check 6 (the symbols of USB enumeration, cold by design)."""
+    return re.search(r"USB_COLD='([^']*)'", open(os.path.join(HERE, 'mcu_arch.sh')).read()).group(1)
+
+
+def hot_list_trees(top):
+    """mcu_arch.sh check 6 on the nm list of the release ELF with each hot-list name lifted above HOT_END or removed (ELF6 + SYMS6 +
+    the memory.x of that ELF, MEMX6): exit 1 and the line of that fault; the list as it is: exit 0. Without a release ELF the
+    samples cannot run: that is a FAIL, not a smaller count."""
+    found = release_elf()
+    if found is None:
+        return [('arch: check 6 samples: a release ELF to read (build fw, or the main checkout has one)', False)]
+    elf, memx = found
     nm = subprocess.run(['arm-none-eabi-nm', elf], capture_output=True, text=True).stdout.split('\n')
-    work = tempfile.mkdtemp(prefix='code_gate_nm_')
+    work = tempfile.mkdtemp(prefix='code_gate_nm_', dir=top)
 
     def run6(lines):
+        """(exit code, the output) of check 6 on `lines`."""
         path = os.path.join(work, 'syms.txt')
         open(path, 'w').write('\n'.join(lines) + '\n')
-        env = dict(os.environ, ELF6=elf, SYMS6=path)
-        return subprocess.run(['bash', os.path.join(HERE, 'mcu_arch.sh')], capture_output=True, text=True, env=env).returncode
+        env = dict(os.environ, ELF6=elf, SYMS6=path, MEMX6=memx)
+        got = subprocess.run(['bash', os.path.join(HERE, 'mcu_arch.sh')], capture_output=True, text=True, env=env)
+        return got.returncode, got.stdout
 
     def hit(line, pattern):
         f = line.split()
         return len(f) == 3 and f[1] in ('t', 'T') and re.search(pattern, f[2]) is not None
-    out = [('arch: check 6 on the list as it is', run6(nm) == 0)]
+    rc, text = run6(nm)
+    out = [('arch: check 6 on the list as it is', rc == 0)]
     for name, pattern in HOT_NAMES:
-        lifted = ['0806f000 ' + l.split(' ', 1)[1] if hit(l, pattern) else l for l in nm]
-        out.append((f'arch: check 6, {name} lifted above HOT_END', run6(lifted) == 1))
-        out.append((f'arch: check 6, no symbol of {name}', run6([l for l in nm if not hit(l, pattern)]) == 1))
+        rc, text = run6(['0806f000 ' + l.split(' ', 1)[1] if hit(l, pattern) else l for l in nm])
+        out.append((f'arch: check 6, {name} lifted above HOT_END', rc == 1 and 'hot symbol at or above' in text))
+        rc, text = run6([l for l in nm if not hit(l, pattern)])
+        out.append((f'arch: check 6, no symbol of {name}', rc == 1 and f'hot list: no symbol matches {name}' in text))
+    cold = usb_cold()
+    rc, text = run6([l for l in nm if not (hit(l, '10usb_device') and not re.search(cold, l.split()[2]))])
+    out.append(('arch: check 6, no symbol of usb_device but the cold enumeration ones', rc == 1 and 'hot list: no symbol matches usb_device' in text))
+    return out
+
+
+def branch_style_trees(tree):
+    """check_style on a branch with no commit of its own (GATE_BASE not set, `master` at HEAD): the uncommitted files are judged,
+    good = exit 0, a wide comment line = that file named. On master itself it stays refused."""
+    git = ['git', '-C', tree, '-c', 'user.name=gate', '-c', 'user.email=gate@example.invalid']
+    first = subprocess.run(git + ['symbolic-ref', '--short', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
+    new = os.path.join(tree, 'mcu/dmm/src/gate_branch.rs')
+    out = []
+    subprocess.run(git + ['checkout', '-q', '-b', 'gate_work'], check=True)
+    subprocess.run(git + ['branch', '-f', 'master', 'HEAD'], check=True)
+    for what, text, rc, named in (('good change passes', 'fn gate_branch() {}\n', 0, False),
+                                  ('a wide comment line names the file', 'fn gate_branch() {}\n// ' + 'x' * 120 + '\n', 1, True)):
+        open(new, 'w').write(text)
+        got = run(tree, '--only', 'style', base=None)
+        out.append((f'style: branch without own commit, uncommitted file: {what}',
+                    got.returncode == rc and ('gate_branch.rs' in got.stdout + got.stderr) == named))
+    subprocess.run(git + ['checkout', '-q', 'master'], check=True)
+    out.append(('style: master at HEAD, no GATE_BASE, uncommitted good file: refused', run(tree, '--only', 'style', base=None).returncode == 1))
+    os.rename(new, new + '.off')
+    subprocess.run(git + ['checkout', '-q', first], check=True)
     return out
 
 
@@ -276,7 +332,9 @@ def lint_trees(tree):
              ('a crate without [lints] workspace = true',
               {'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml').replace('[lints]\nworkspace = true', '')}),
              ('cap-lints in .cargo/config.toml',
-              {'mcu/.cargo/config.toml': read('mcu/.cargo/config.toml') + '\n[env]\nRUSTFLAGS = "--cap-lints allow"\n'})]
+              {'mcu/.cargo/config.toml': read('mcu/.cargo/config.toml') + '\n[env]\nRUSTFLAGS = "--cap-lints allow"\n'}),
+             ("-A in single quotes (a TOML literal string) in .cargo/config.toml",
+              {'mcu/.cargo/config.toml': read('mcu/.cargo/config.toml') + "\n[target.x86_64-unknown-linux-gnu]\nrustflags = ['-A', 'dead_code']\n"})]
     return [(f'allow: {what}', wrong_tree(tree, 'allow', edits) == 1) for what, edits in wrong]
 
 
