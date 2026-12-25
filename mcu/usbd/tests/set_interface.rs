@@ -1,5 +1,7 @@
 //! SET_INTERFACE (alternate setting 0) puts the data toggles of that interface's endpoints back to
 //! DATA0, as the host does with its own (USB 2.0 9.1.1.5); the other interfaces keep theirs.
+//! SET_CONFIGURATION and SET_INTERFACE also end the halt of the endpoints they restart (USB 2.0
+//! 9.4.5): all of them for the configuration, those of the interface for SET_INTERFACE.
 
 mod model;
 
@@ -133,4 +135,59 @@ fn a_refused_alternate_setting_or_an_unknown_interface_keeps_every_toggle() {
         assert_eq!(fw.model().device_toggles(first.ep()), (true, true), "{request:?}");
         assert_eq!(fw.model().device_toggles(second.ep()), (true, true), "{request:?}");
     }
+}
+
+const SET_CONFIGURATION_1: [u8; 8] = [0x00, 0x09, 1, 0, 0, 0, 0, 0];
+
+fn halt_all(classes: &[&BulkInterface]) {
+    for class in classes {
+        class.out.stall();
+        class.inp.stall();
+    }
+}
+
+fn assert_halted(fw: &mut Fw, class: &BulkInterface, context: &str) {
+    assert_eq!(fw.host_out(class.ep(), &[3; 8]), Handshake::Stall, "OUT {context}");
+    assert_eq!(fw.host_in(class.ep()), Handshake::Stall, "IN {context}");
+}
+
+#[test]
+fn set_configuration_ends_the_halt_of_every_endpoint() {
+    let (mut fw, mut first, mut second) = enumerated();
+    halt_all(&[&first, &second]);
+    assert_halted(&mut fw, &first, "first");
+    assert_halted(&mut fw, &second, "second");
+    assert!(fw.control_no_data(&mut [&mut first, &mut second], SET_CONFIGURATION_1));
+    exchange(&mut fw, &mut first);
+    exchange(&mut fw, &mut second);
+}
+
+#[test]
+fn set_interface_ends_the_halt_of_its_interface_only() {
+    for selected in [0u8, 1] {
+        let (mut fw, mut first, mut second) = enumerated();
+        halt_all(&[&first, &second]);
+        let request = set_interface(0, selected);
+        assert!(fw.control_no_data(&mut [&mut first, &mut second], request));
+        let (reset, kept) =
+            if selected == 0 { (&mut first, &mut second) } else { (&mut second, &mut first) };
+        exchange(&mut fw, reset);
+        assert_halted(&mut fw, kept, &format!("interface {selected} selected"));
+    }
+}
+
+/// The unread packet of a halted OUT endpoint is still there when SET_CONFIGURATION ends the halt.
+#[test]
+fn the_end_of_a_halt_by_a_request_keeps_an_unread_packet() {
+    let (mut fw, mut first, mut second) = enumerated();
+    let ep = first.ep();
+    assert_eq!(fw.host_out(ep, &[1; 8]), Handshake::Ack);
+    first.out.stall();
+    assert!(fw.control_no_data(&mut [&mut first, &mut second], SET_CONFIGURATION_1));
+    fw.model().host_set_configuration();
+    assert_eq!(fw.host_out(ep, &[2; 8]), Handshake::Nak, "the buffer is not free yet");
+    let mut buf = [0u8; 64];
+    assert_eq!(first.out.read(&mut buf), Ok(8));
+    assert_eq!(buf[..8], [1; 8]);
+    assert_eq!(fw.host_out(ep, &[2; 8]), Handshake::Ack);
 }

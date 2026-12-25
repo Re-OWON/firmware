@@ -5,7 +5,7 @@
 use core::cell::Cell;
 
 use critical_section::Mutex;
-use usb_device::bus::{PollResult, UsbBusAllocator};
+use usb_device::bus::{PollResult, UsbBus as _, UsbBusAllocator};
 use usb_device::endpoint::{EndpointAddress, EndpointType};
 use usb_device::{Result, UsbDirection, UsbError};
 
@@ -155,7 +155,7 @@ impl<H: Hardware> UsbBus<H> {
         });
         if setup && matches!(result, Ok(8)) {
             self.update_interfaces(|interfaces| interfaces.setup_received(&buf[..8]));
-            self.reset_toggles_for_request(&buf[..8]);
+            self.restart_endpoints_for_request(&buf[..8]);
         }
         result
     }
@@ -170,29 +170,46 @@ impl<H: Hardware> UsbBus<H> {
         })
     }
 
-    /// USB 2.0 9.4.5 / 9.1.1.5 toggle resets (usb-device does none) at the SETUP read, before
-    /// any class sees the request: `02 01 00 00 ep ..` CLEAR_FEATURE(ENDPOINT_HALT) = DATA0 for
-    /// that direction of endpoint 1..; `00 09 ..` SET_CONFIGURATION = DATA0 for all but endpoint 0;
-    /// `01 0b 00 00 if 00 ..` SET_INTERFACE = DATA0 for the endpoints of that interface
-    /// (usb-device refuses every alternate setting but 0, so another one resets nothing).
-    /// Not in `set_stalled` (storage unstalls after every command status).
-    fn reset_toggles_for_request(&self, setup: &[u8]) {
-        let (endpoints, toggles) = match *setup {
+    /// USB 2.0 9.4.5 / 9.1.1.5 restarts (usb-device does none) at the SETUP read, before any class
+    /// sees the request: `02 01 00 00 ep ..` CLEAR_FEATURE(ENDPOINT_HALT) = DATA0 for that
+    /// direction of endpoint 1..; `00 09 ..` SET_CONFIGURATION = DATA0 and no halt for all but
+    /// endpoint 0; `01 0b 00 00 if 00 ..` SET_INTERFACE = DATA0 and no halt for the endpoints of
+    /// that interface (usb-device refuses every alternate setting but 0, so another one restarts
+    /// nothing). The end of a halt keeps an unread OUT packet, as in `set_stalled`. CLEAR_FEATURE
+    /// leaves the halt to usb-device. Not in `set_stalled` (storage unstalls after every command
+    /// status).
+    fn restart_endpoints_for_request(&self, setup: &[u8]) {
+        match *setup {
             [0x02, 0x01, 0, 0, a, ..] if a & 0x0f != 0 => {
                 let ep = usize::from(a & 0x0f);
-                (ep..ep + 1, if a & 0x80 != 0 { EP_TOGGLE_TX } else { EP_TOGGLE_RX })
+                let toggles = if a & 0x80 != 0 { EP_TOGGLE_TX } else { EP_TOGGLE_RX };
+                self.peripheral.reset_data_toggles(ep..ep + 1, toggles);
             }
-            [0x00, 0x09, ..] => (1..ENDPOINT_COUNT, EP_TOGGLE_RX | EP_TOGGLE_TX),
+            [0x00, 0x09, ..] => {
+                for index in 1..ENDPOINT_COUNT {
+                    self.restart_endpoint(index, EP_TOGGLE_RX | EP_TOGGLE_TX);
+                }
+            }
             [0x01, 0x0b, 0, 0, interface, 0, ..] => {
                 let toggles = self.update_interfaces(|interfaces| interfaces.toggles(interface));
                 for (index, toggles) in toggles.into_iter().enumerate().skip(1) {
-                    self.peripheral.reset_data_toggles(index..index + 1, toggles);
+                    self.restart_endpoint(index, toggles);
                 }
-                return;
             }
-            _ => return,
-        };
-        self.peripheral.reset_data_toggles(endpoints, toggles);
+            _ => {}
+        }
+    }
+
+    /// DATA0 and no halt for the directions of endpoint `index` named by `toggles`.
+    fn restart_endpoint(&self, index: usize, toggles: u16) {
+        self.peripheral.reset_data_toggles(index..index + 1, toggles);
+        for (toggle, direction) in
+            [(EP_TOGGLE_RX, UsbDirection::Out), (EP_TOGGLE_TX, UsbDirection::In)]
+        {
+            if toggles & toggle != 0 {
+                self.set_stalled(EndpointAddress::from_parts(index, direction), false);
+            }
+        }
     }
 
     fn allocate_buffer(&mut self, size: usize) -> Result<Buffer> {
