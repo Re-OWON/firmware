@@ -36,7 +36,10 @@ pub(crate) fn fresh_ref() -> Result<(), String> {
         enc.set_palette(
             (0..16u8).flat_map(|c| code_rgb(Code::new(c), [24, 24, 24])).collect::<Vec<u8>>(),
         );
-        enc.write_header().map_err(path_err(&p))?.write_image_data(&data).map_err(path_err(&p))?;
+        // finish: the IEND chunk and the last buffer are written here, not in a Drop that drops the error
+        let mut writer = enc.write_header().map_err(path_err(&p))?;
+        writer.write_image_data(&data).map_err(path_err(&p))?;
+        writer.finish().map_err(path_err(&p))?;
         println!("FRESH-REF saved {}", p.display());
     }
     Ok(())
@@ -206,7 +209,10 @@ pub(crate) fn png_rgb(
     );
     enc.set_color(png::ColorType::Rgb);
     enc.set_depth(png::BitDepth::Eight);
-    enc.write_header()?.write_image_data(data)?;
+    let mut writer = enc.write_header()?;
+    writer.write_image_data(data)?;
+    // finish: the IEND chunk and the last buffer are written here, not in a Drop that drops the error
+    writer.finish()?;
     Ok(())
 }
 
@@ -305,4 +311,18 @@ pub(crate) fn product_render(dir: &Path) -> Result<(), String> {
         println!("PRODUCT png {}", path.display());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::png_rgb;
+    use std::path::Path;
+
+    /// A full disk is an error of the writer, not a cut picture with a good exit code (the end of
+    /// the PNG is written when the writer is finished).
+    #[test]
+    fn png_rgb_to_a_full_device_is_an_error() {
+        let data = [0u8; 2 * 2 * 3];
+        assert!(png_rgb(Path::new("/dev/full"), (2, 2), &data).is_err());
+    }
 }
