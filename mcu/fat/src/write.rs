@@ -5,6 +5,18 @@ use crate::{
     FAT12_EOC_MIN, FREE, SECTOR, Sector, Volume, fat12_get, fat12_set, name83,
 };
 
+/// A byte of the drive after an erase.
+const ERASED: u8 = 0xFF;
+/// `Disk::program` writes inside one page of this many bytes.
+const PAGE: usize = 256;
+
+/// `rows` at offset `from` of a log's block, the block erased after them.
+fn log_block(buf: &mut Sector, from: usize, rows: &[u8]) {
+    let tail = &mut buf[from..];
+    tail.fill(ERASED);
+    tail.iter_mut().zip(rows).for_each(|(b, row)| *b = *row);
+}
+
 /// What a file is checked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Purpose {
@@ -103,6 +115,21 @@ impl Volume {
         name: &str,
         len: u32,
     ) -> Result<Entry, Error<D::Error>> {
+        self.create_with(disk, buf, parent, name, len, None)
+    }
+
+    /// `create_len`; `rows` = a log's first bytes: its first block is written before the entry,
+    /// so no cut leaves an entry over a block without them.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn create_with<D: Disk>(
+        &self,
+        disk: &mut D,
+        buf: &mut Sector,
+        parent: &str,
+        name: &str,
+        len: u32,
+        rows: Option<&[u8]>,
+    ) -> Result<Entry, Error<D::Error>> {
         let clusters = self.clusters_for(len);
         let dir = self.dir(disk, parent)?;
         let n = name83(name).ok_or(Error::BadName)?;
@@ -111,6 +138,10 @@ impl Volume {
         }
         let at = self.free_slot(disk, dir)?;
         let first = self.alloc(disk, buf, clusters)?;
+        if let Some(rows) = rows {
+            log_block(buf, 0, rows);
+            disk.write_sector(self.cluster_addr(first), buf)?;
+        }
         let e = Entry { at, name: n, attr: ATTR_ARCHIVE, cluster: first, size: len };
         self.put_entry(disk, buf, &e)?;
         Ok(e)
@@ -470,10 +501,11 @@ impl Volume {
     }
 
     /// Create the file of a data log in `parent`: min(largest free run, `max_blocks`) blocks of
-    /// 4096 bytes in contiguous clusters, the entry full length. Order as `create_len`: FAT first,
-    /// then the directory entry, so a cut leaves no entry pointing at free clusters (at worst lost
-    /// clusters). No free cluster = NoSpace, nothing written. The log then fills it with `append`
-    /// and ends with `shrink_file`.
+    /// 4096 bytes in contiguous clusters, the entry full length. `rows` (less than one block) are
+    /// its first bytes, the rest of their block is erased. Order: FAT, first block, directory
+    /// entry, so a cut leaves no entry pointing at free clusters (at worst lost clusters). No free
+    /// cluster = NoSpace, nothing written. The log then fills it with `append` and ends with
+    /// `shrink_file`.
     pub fn create_log<D: Disk>(
         &self,
         disk: &mut D,
@@ -481,22 +513,25 @@ impl Volume {
         parent: &str,
         name: &str,
         max_blocks: u32,
+        rows: &[u8],
     ) -> Result<Entry, Error<D::Error>> {
         let (_, run) = self.largest_free_run(disk, buf)?;
         let n = run.min(max_blocks);
         if n == 0 {
             return Err(Error::NoSpace);
         }
-        self.create_len(disk, buf, parent, name, n * SECTOR as u32)
+        self.create_with(disk, buf, parent, name, n * SECTOR as u32, Some(rows))
     }
 
     /// Append `bytes` to file `e` of directory `parent` at file offset `at` (= the end of its data
-    /// so far; `bytes` at most one block of 4096, so at most two blocks are touched):
-    /// read-modify-write of each touched block, each after the checks of `write_block`
-    /// (Changed = that block not written). In each written block the bytes
-    /// before `at` are kept, the bytes after the appended data become 0 (nothing logged there yet).
-    /// The directory and the FAT are not written. `at + bytes.len()` past the file size =
+    /// so far; `bytes` at most one block of 4096, so at most two blocks are touched), each block
+    /// after the checks of `write_block` (Changed = that block not written). From the end of the
+    /// data to the end of its block the file is erased (0xFF): a log's text has no such byte, so
+    /// the first one marks the end after a power cut. The next block is therefore written before
+    /// the data reaches it. An erased range is programmed without an erase, so a block is erased
+    /// once. The directory and the FAT are not written. `at + bytes.len()` past the file size =
     /// OutOfRange.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn append<D: Disk>(
         &self,
         disk: &mut D,
@@ -510,20 +545,29 @@ impl Volume {
         if e.is_dir() || bytes.len() > SECTOR || end > e.size {
             return Err(Error::OutOfRange);
         }
+        if bytes.is_empty() {
+            return Ok(());
+        }
         let s = SECTOR as u32;
-        let mut pos = at;
-        while pos < end {
-            let index = pos / s;
-            let keep = (pos % s) as usize;
-            let block = self.checked_block(disk, parent, e, index, Purpose::Change)?;
-            buf.fill(0);
-            // the logged part of the current block (its own data, bounded by the file size)
-            disk.read(block, &mut buf[..keep])?;
-            let n = (s - pos % s).min(end - pos) as usize;
-            let src = (pos - at) as usize;
-            buf[keep..keep + n].copy_from_slice(&bytes[src..src + n]);
+        let (index, from) = (at / s, (at % s) as usize);
+        let (here, rest) = bytes.split_at(bytes.len().min(SECTOR - from));
+        if end / s != index && end / s * s < e.size {
+            let next = self.checked_block(disk, parent, e, end / s, Purpose::Change)?;
+            log_block(buf, 0, rest);
+            disk.write_sector(next, buf)?;
+        }
+        let block = self.checked_block(disk, parent, e, index, Purpose::Change)?;
+        disk.read(block, buf)?;
+        let erased = buf[from..].iter().all(|&b| b == ERASED);
+        log_block(buf, from, here);
+        if !erased || !disk.program(block, &[])? {
             disk.write_sector(block, buf)?;
-            pos += n as u32;
+            return Ok(());
+        }
+        // whole pages: the bytes before the rows are there already, the ones after them stay erased
+        for page in from / PAGE..(from + here.len()).div_ceil(PAGE) {
+            let at = page * PAGE;
+            disk.program(block + at as u32, &buf[at..at + PAGE])?;
         }
         Ok(())
     }

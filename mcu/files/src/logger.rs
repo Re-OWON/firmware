@@ -3,7 +3,7 @@
 //! DMM mode: elapsed seconds, the reading text, its unit and the range text. Host-tested (tests/logger.rs); the fw
 //! feeds it the clock, the values and the drive (fw pass files.rs) and starts / stops it (keys.rs, power.rs).
 use crate::log::{LogPass, LogWriter, PENDING, Push, State};
-use crate::{FileResult, Lend};
+use crate::{FileResult, Lend, SECTOR};
 use core::fmt::Write as _;
 use dmm::text::{range_text, unit_text, value_text};
 use dmm::{Reading, Variant};
@@ -85,10 +85,13 @@ fn elapsed(r: &mut Row, ms: u32) {
     let _ = rounded(r, i64::from(ms), 3, 3);
 }
 
+/// Every log's first bytes (`header`; `recover` knows a log by them).
+const HEADER_START: &str = "Elapsed s (interval ";
+
 /// The header line of a log (interval, the shown type names with units / the DMM columns).
 pub fn header(src: LogSource, interval: usize) -> Row {
     let mut r = Row::new();
-    let _ = write!(r, "Elapsed s (interval {})", INTERVALS[interval.min(INTERVALS.len() - 1)].0);
+    let _ = write!(r, "{HEADER_START}{})", INTERVALS[interval.min(INTERVALS.len() - 1)].0);
     match src {
         LogSource::Scope { mask, probe, .. } => {
             for (k, kind) in chosen(mask) {
@@ -195,6 +198,12 @@ impl Logger {
         self.writer.active()
     }
 
+    /// `poll` has nothing to do (a log that ended while the drive was refused still has its file to
+    /// cut).
+    pub fn idle(&self) -> bool {
+        self.writer.idle()
+    }
+
     /// A log runs and takes rows.
     pub fn logging(&self) -> bool {
         self.writer.active() && !self.writer.in_state(State::Stopping)
@@ -262,7 +271,9 @@ impl Logger {
     }
 
     /// Before a power-off or a restart: stop the log and end its file in one step (rows flushed, file cut to length).
-    /// None: no log ran, or the drive refused (no retry: the caller has dropped the PC's transfer, waiting would not help).
+    /// None: no log ran, its end is told already, or the drive refused (no retry: the caller has
+    /// dropped the PC's
+    /// transfer, waiting would not help).
     pub fn finish<D: Lend>(&mut self, drive: &mut D, ms: u32) -> Option<(FileResult, u32)> {
         if self.stop() { self.poll(drive, ms) } else { None }
     }
@@ -270,7 +281,7 @@ impl Logger {
     /// One pass: a writer step only when it has work (file to create, stop to finish, or the flush policy: rows
     /// waiting and `FLUSH_MS` since the last flush / the buffer near full). Some(note, bytes) when the log ended.
     pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32) -> Option<(FileResult, u32)> {
-        if !self.writer.active() {
+        if self.writer.idle() {
             return None;
         }
         let pending = self.writer.pending_len();
@@ -293,4 +304,51 @@ impl Logger {
         }
         None
     }
+}
+
+/// At start, after `fat::recover`: a log that a power cut (or a PC's change of the drive) left at
+/// its full length is
+/// cut after its last whole row. Known by its name, a length of whole blocks and the header; its
+/// end is the first
+/// 0xFF (`log` header). A file without one, and one the drive cannot change, stays as it is.
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // once at boot
+pub fn recover<D: fat::Disk>(disk: &mut D, buf: &mut fat::Sector) {
+    let Ok(volume) = fat::Volume::mount(disk) else { return };
+    for name in &LOG_FILE_NAMES {
+        let Ok(Some(entry)) = volume.lookup(disk, name) else { continue };
+        if !entry.is_plain() || !entry.size.is_multiple_of(SECTOR) {
+            continue;
+        }
+        if let Some(end) = rows_end(disk, buf, &volume, &entry) {
+            // an error: the next start tries again
+            let _ = volume.shrink_file(disk, buf, "", &entry, end);
+        }
+    }
+}
+
+/// The end of the last whole row before the first 0xFF of log file `entry`; None = no log, no 0xFF
+/// or a failed read.
+fn rows_end<D: fat::Disk>(
+    disk: &mut D,
+    buf: &mut fat::Sector,
+    volume: &fat::Volume,
+    entry: &fat::Entry,
+) -> Option<u32> {
+    let (mut cursor, mut end) = (fat::Cursor::default(), 0);
+    for at in (0..entry.size).step_by(SECTOR as usize) {
+        volume.read_from(disk, entry, at, buf, &mut cursor).ok()?;
+        if at == 0 && !buf.starts_with(HEADER_START.as_bytes()) {
+            return None;
+        }
+        let erased = buf.iter().position(|&b| b == 0xFF);
+        let rows = &buf[..erased.unwrap_or(buf.len())];
+        if let Some(k) = rows.iter().rposition(|&b| b == b'\n') {
+            end = at + k as u32 + 1;
+        }
+        if erased.is_some() {
+            return Some(end);
+        }
+    }
+    None
 }

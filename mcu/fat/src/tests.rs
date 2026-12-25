@@ -847,11 +847,12 @@ fn log_file_helpers() {
     let v = Volume::mount(&mut m).unwrap();
     let mut buf = [0u8; SECTOR];
     let (_, run) = v.largest_free_run(&mut m, &mut buf).unwrap();
-    let e = v.create_log(&mut m, &mut buf, "", "LOG1.CSV", 4).unwrap();
+    let e = v.create_log(&mut m, &mut buf, "", "LOG1.CSV", 4, &[b'a'; 100]).unwrap();
     assert_eq!(e.size, 4 * SECTOR as u32);
     assert_eq!(v.largest_free_run(&mut m, &mut buf).unwrap().1, run - 4);
-    // append across a cluster boundary keeps the bytes before, zeroes the rest of the cluster
-    v.append(&mut m, &mut buf, "", &e, 0, &[b'a'; 4000]).unwrap();
+    // append across a cluster boundary keeps the bytes before, leaves the rest of the cluster
+    // erased
+    v.append(&mut m, &mut buf, "", &e, 100, &[b'a'; 3900]).unwrap();
     v.append(&mut m, &mut buf, "", &e, 4000, &[b'b'; 200]).unwrap();
     assert_eq!(
         v.append(&mut m, &mut buf, "", &e, 4 * SECTOR as u32 - 10, &[0; 11]),
@@ -860,7 +861,7 @@ fn log_file_helpers() {
     let mut back = vec![0u8; 2 * SECTOR];
     v.read(&mut m, &e, 0, &mut back).unwrap();
     assert!(back[..4000].iter().all(|&b| b == b'a') && back[4000..4200].iter().all(|&b| b == b'b'));
-    assert!(back[4200..].iter().all(|&b| b == 0));
+    assert!(back[4200..].iter().all(|&b| b == 0xFF));
     // a host-changed entry: shrink refused, nothing written
     let n = m.writes.len();
     let stale = Entry { size: 3 * SECTOR as u32, ..e };

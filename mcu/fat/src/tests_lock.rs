@@ -92,7 +92,7 @@ fn chain_that_holds_the_cluster_is_refused_by_every_changing_function() {
     });
     untouched("create", &m, &v, |v, m, b| v.create(m, b, "SYSTEM", "TABLE.BIN", 1).map(|_| ()));
     untouched("create_log", &m, &v, |v, m, b| {
-        v.create_log(m, b, "SYSTEM", "TABLE.BIN", 1).map(|_| ())
+        v.create_log(m, b, "SYSTEM", "TABLE.BIN", 1, b"x").map(|_| ())
     });
     untouched("mkdir", &m, &v, |v, m, b| v.mkdir(m, b, "SYSTEM", "TABLE.BIN").map(|_| ()));
 }
@@ -163,7 +163,7 @@ fn a_new_file_never_gets_the_cluster_of_the_table() {
         ("create_len", |v, m, b| v.create_len(m, b, "", "NEW.BIN", 9000)),
         ("replace_len", |v, m, b| v.replace_len(m, b, "NEW.BIN", 9000).map(|r| r.0)),
         ("open_len", |v, m, b| v.open_len(m, b, "NEW.BIN", 9000).map(|r| r.0)),
-        ("create_log", |v, m, b| v.create_log(m, b, "", "NEW.BIN", u32::MAX)),
+        ("create_log", |v, m, b| v.create_log(m, b, "", "NEW.BIN", u32::MAX, b"x")),
         ("mkdir", |v, m, b| v.mkdir(m, b, "", "NEW.BIN")),
     ];
     for (what, make) in makes {

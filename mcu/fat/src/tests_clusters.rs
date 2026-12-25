@@ -124,7 +124,7 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
         write_all(&mut m, &v, "F2.BIN", &e, &content(50, cluster + 1));
         let (_, blocks) = v.largest_free_run(&mut m, &mut buf).unwrap();
         assert_eq!(blocks, free_runs(&mut m, &v).1 * sectors as u32);
-        let log = v.create_log(&mut m, &mut buf, "", "LOG.CSV", 20).unwrap();
+        let log = v.create_log(&mut m, &mut buf, "", "LOG.CSV", 20, &[]).unwrap();
         let rows = content(60, 2 * cluster + 700);
         let mut at = 0;
         for part in rows.chunks(3000) {

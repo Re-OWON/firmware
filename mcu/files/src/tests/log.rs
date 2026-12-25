@@ -4,6 +4,7 @@
 extern crate std;
 use super::{Ram, ram};
 use crate::log::{LOG_BLOCKS, LogPass, LogWriter, PENDING, Push};
+use crate::logger::{LogSource, header};
 use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, SECTOR};
 use fat::{Sector, Volume};
 use std::process::Command;
@@ -17,6 +18,9 @@ const VOL: usize = 0x3F000;
 struct Rec {
     ram: Ram,
     writes: Vec<(u32, Vec<u8>)>,
+    /// The drive can program without an erase (as the unit's; such writes are recorded too, shorter
+    /// than a sector).
+    programs: bool,
 }
 
 impl fat::Disk for Rec {
@@ -27,6 +31,17 @@ impl fat::Disk for Rec {
     fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), ()> {
         self.writes.push((addr, data.to_vec()));
         self.ram.write_sector(addr, data)
+    }
+    fn program(&mut self, addr: u32, data: &[u8]) -> Result<bool, ()> {
+        if self.programs && !data.is_empty() {
+            assert!(addr % 256 + data.len() as u32 <= 256, "past the page {addr:#x}");
+            for (d, b) in self.ram.d[addr as usize..].iter_mut().zip(data) {
+                *d &= b;
+                assert_eq!(d, b, "programmed over data {addr:#x}");
+            }
+            self.writes.push((addr, data.to_vec()));
+        }
+        Ok(self.programs)
     }
 }
 
@@ -50,7 +65,7 @@ impl Lend for Rec {
 }
 
 fn rec() -> Rec {
-    let mut r = Rec { ram: ram(), writes: vec![] };
+    let mut r = Rec { ram: ram(), writes: vec![], programs: false };
     super::without(&mut r.ram, "LOG1.CSV");
     r
 }
@@ -151,11 +166,12 @@ fn log_start_flush_stop_fsck_clean() {
     let mut w = LogWriter::new();
     let cap = start(&mut w, &mut d);
     assert_eq!(cap, run.min(LOG_BLOCKS) * SECTOR);
-    // start: FAT, then the directory entry (full length)
+    // start: FAT, the first block, then the directory entry (full length)
     let v = Volume::mount(&mut d.ram).unwrap();
-    assert_eq!(d.writes.len(), 2);
+    assert_eq!(d.writes.len(), 3);
     assert_eq!(d.writes[0].0, v.fat);
-    assert!(d.writes[1].0 >= v.root && d.writes[1].0 < v.data);
+    assert!(d.writes[1].0 >= v.data);
+    assert!(d.writes[2].0 >= v.root && d.writes[2].0 < v.data);
     fsck_clean("start", &d.ram.d);
     assert_eq!(super::file(&mut d.ram, "LOG1.CSV").unwrap().len() as u32, cap);
     // flushes: rows over three clusters, one flush every 5 rows; each flush = data clusters only
@@ -176,9 +192,9 @@ fn log_start_flush_stop_fsck_clean() {
         fsck_clean("flush", &d.ram.d);
         let f = super::file(&mut d.ram, "LOG1.CSV").unwrap();
         assert_eq!(&f[..log.len()], &log[..]);
-        // the rest of the current cluster: zero (nothing logged there yet)
+        // the rest of the current cluster: erased (nothing logged there yet)
         let end = log.len().div_ceil(SECTOR as usize) * SECTOR as usize;
-        assert!(f[log.len()..end].iter().all(|&b| b == 0));
+        assert!(f[log.len()..end].iter().all(|&b| b == 0xFF));
     }
     // rows still waiting at stop: flushed, then the length set
     assert!(push(&mut w, &mut d, i, &mut log));
@@ -242,7 +258,7 @@ fn log_cut_at_every_write_step_fsck() {
         match k {
             0 => assert!(ok && entry.is_none(), "cut {k}: {text}"),
             // the chain allocated, no entry yet: lost clusters only (fsck reclaims them)
-            1 => {
+            1 | 2 => {
                 assert!(!ok && entry.is_none() && text.contains("Reclaimed"), "cut {k}: {text}");
                 assert!(!text.contains("Truncat"), "cut {k}: {text}");
             }
@@ -361,9 +377,18 @@ fn log_lend_refused_for_the_deadline_ends_log_stopped() {
         w.poll(&mut d, 5000 + LEND_DEADLINE_MS),
         LogPass::End { note: FileResult::LogStopped, written: row(0).len() as u32 }
     );
-    // the file stays full length, clean
+    // the file stays full length, clean, as long as the drive is refused; no log starts meanwhile
     assert_eq!(super::file(&mut d.ram, "LOG1.CSV").unwrap().len() as u32, cap);
     fsck_clean("deadline", &d.ram.d);
+    pending(&mut w, &mut d, 60_000);
+    assert_eq!((w.active(), w.idle(), w.start("LOG2.CSV")), (false, false, Err(FileResult::Busy)));
+    // the next granted lend writes the row that waited and cuts the file; the end is not told again
+    d.ram.refuse = false;
+    assert_eq!(w.push(b"late\r\n"), Push::Refused);
+    pending(&mut w, &mut d, 60_100);
+    assert!(w.idle());
+    assert_eq!(super::file(&mut d.ram, "LOG1.CSV").unwrap(), log);
+    fsck_clean("cut late", &d.ram.d);
     // stop's lend refused for the deadline: Log stopped too
     super::without(&mut d.ram, "LOG1.CSV");
     d.ram.refuse = false;
@@ -375,6 +400,109 @@ fn log_lend_refused_for_the_deadline_ends_log_stopped() {
         w.poll(&mut d, LEND_DEADLINE_MS),
         LogPass::End { note: FileResult::LogStopped, written: 0 }
     );
+    d.ram.refuse = false;
+    pending(&mut w, &mut d, 2 * LEND_DEADLINE_MS);
+    assert_eq!((w.idle(), super::file(&mut d.ram, "LOG1.CSV").unwrap().len()), (true, 0));
+}
+
+/// A running log of the header and flushes of 3 rows each, at least `until` bytes; its bytes.
+fn flushed_log(w: &mut LogWriter, d: &mut Rec, until: usize) -> Vec<u8> {
+    let mut log = header(LogSource::Dmm, 0).bytes().to_vec();
+    w.start("LOG1.CSV").unwrap();
+    assert_eq!(w.push(&log), Push::Queued);
+    assert!(matches!(w.poll(d, 0), LogPass::Started { .. }));
+    let mut i = 0;
+    while log.len() < until {
+        for _ in 0..3 {
+            assert!(push(w, d, i, &mut log));
+            i += 1;
+        }
+        pending(w, d, 0);
+    }
+    log
+}
+
+/// The drive with old text in the free clusters (no 0xFF in it).
+fn used_rec(programs: bool) -> Rec {
+    let mut d = rec();
+    let v = Volume::mount(&mut d.ram).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    let e = v.create_log(&mut d.ram, &mut s, "", "OLD.TXT", u32::MAX, &[]).unwrap();
+    for k in 0..e.size / SECTOR {
+        v.write_block(&mut d.ram, "", &e, k, &[b'o'; fat::SECTOR]).unwrap();
+    }
+    v.remove(&mut d.ram, &mut s, "OLD.TXT").unwrap();
+    d.programs = programs;
+    d
+}
+
+#[test]
+fn a_log_cut_by_a_power_loss_ends_after_its_last_whole_row_at_the_next_start() {
+    for programs in [false, true] {
+        let mut d = used_rec(programs);
+        let base = d.ram.d.clone();
+        let mut w = LogWriter::new();
+        let log = flushed_log(&mut w, &mut d, 2 * SECTOR as usize + 300);
+        let mut ends = vec![];
+        // after each write, and in the middle of the one after it when that one needs no erase
+        for (k, half) in (0..=d.writes.len()).flat_map(|k| [(k, false), (k, true)]) {
+            let mut cut = Rec { ram: Ram { d: base.clone(), ..ram() }, writes: vec![], programs };
+            let torn = d.writes.get(k).filter(|w| half && w.1.len() < fat::SECTOR);
+            let torn = torn.map(|(a, s)| (*a, s[..s.len() / 2].to_vec()));
+            for (a, s) in d.writes[..k].iter().chain(&torn) {
+                cut.ram.d[*a as usize..][..s.len()].copy_from_slice(s);
+            }
+            let mut s = [0u8; fat::SECTOR];
+            fat::recover(&mut cut, &mut s).unwrap();
+            crate::logger::recover(&mut cut, &mut s);
+            let Some(f) = super::file(&mut cut.ram, "LOG1.CSV") else {
+                assert!(ends.is_empty(), "cut {k}: the file is gone");
+                continue;
+            };
+            assert!(
+                log.starts_with(&f) && f.ends_with(b"\r\n"),
+                "cut {k} {half}: {} bytes",
+                f.len()
+            );
+            fsck_clean("recovered", &cut.ram.d);
+            ends.push(f.len());
+        }
+        assert!(ends.is_sorted() && ends.last() == Some(&log.len()), "{ends:?}");
+    }
+}
+
+#[test]
+fn a_log_erases_each_block_once() {
+    let mut d = used_rec(true);
+    let mut w = LogWriter::new();
+    let log = flushed_log(&mut w, &mut d, 2 * SECTOR as usize + 300);
+    let data = Volume::mount(&mut d.ram).unwrap().data;
+    let mut blocks: Vec<u32> =
+        d.writes.iter().filter(|w| w.0 >= data && w.1.len() == fat::SECTOR).map(|w| w.0).collect();
+    assert_eq!(blocks.len(), 3, "{blocks:?}");
+    blocks.dedup();
+    assert_eq!(blocks.len(), 3);
+    assert_eq!(super::file(&mut d.ram, "LOG1.CSV").unwrap()[..log.len()], log);
+}
+
+#[test]
+fn the_start_leaves_other_files_under_a_log_name_alone() {
+    let text = header(LogSource::Dmm, 0);
+    let whole = |fill: u8, start: &[u8]| {
+        let mut b = [fill; fat::SECTOR];
+        b[..start.len()].copy_from_slice(start);
+        b
+    };
+    // no header; the header but no 0xFF (a log that filled its last block)
+    for block in [whole(0xFF, b"mine\n"), whole(b'x', text.bytes())] {
+        let mut d = rec();
+        let v = Volume::mount(&mut d.ram).unwrap();
+        let mut s = [0u8; fat::SECTOR];
+        let e = v.create(&mut d.ram, &mut s, "", "LOG1.CSV", 1).unwrap();
+        v.write_block(&mut d.ram, "", &e, 0, &block).unwrap();
+        crate::logger::recover(&mut d, &mut s);
+        assert!(d.writes.is_empty());
+    }
 }
 
 #[test]

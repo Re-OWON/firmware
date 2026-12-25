@@ -3,27 +3,31 @@
 //!
 //! Life of a log (one lend of the MSC block per step, each refused at most `LEND_DEADLINE_MS`):
 //!  - `start(name)`: the next `poll` creates the file (fat `create_log`): min(largest free run, `LOG_BLOCKS`)
-//!    blocks of 4096 bytes in contiguous clusters, entry full length; no free cluster = end Full,
-//!    nothing written;
+//!    blocks of 4096 bytes in contiguous clusters, the rows waiting in the first one, entry full
+//!    length; no free cluster = end Full, nothing written;
 //!  - `push(row)`: the row waits in RAM (`PENDING` bytes at most; the only state between flushes: the lent block is
 //!    the MSC block and cannot hold a half-filled cluster between passes);
-//!  - `poll` with rows waiting: one flush = fat `append` (read-modify-write of the current cluster after
-//!    a host-change re-check); the FAT and the directory are not written;
+//!  - `poll` with rows waiting: one flush = fat `append` after a host-change re-check; the FAT and
+//!    the directory are not written;
 //!  - `stop()`: the next `poll` flushes the rows still waiting, then fat `shrink_file` (entry length = bytes
 //!    written, then the unused chain freed).
 //!
-//! A failed re-check (the host changed the drive over USB) or a lend refused for `LEND_DEADLINE_MS` ends the log with
-//! end LogStopped and no further write: the file stays full length (its unwritten part = old drive contents).
+//! A lend refused for `LEND_DEADLINE_MS` ends the log with end LogStopped, once; the rows waiting
+//! and the cut follow in the first lend granted after it (`State::Cutting`). A failed re-check (the
+//! host changed the drive over USB) or a failed write ends it with no further write: the file stays
+//! full length.
 //!
-//! Power-loss order (each step one 4 KB sector write; a cut between two steps):
+//! Power-loss order (a cut between two steps); from the rows' end to the end of its block the file
+//! is 0xFF, so `logger::recover` finds the end of a full-length file at the next start:
 //!  1 FAT (chain allocated)      -> cut: lost clusters only (fsck reclaims them), no file;
-//!  2 directory (entry, full length) -> cut: a full-length file, its logged rows + old drive contents after them;
-//!  3.. data clusters (flushes)  -> cut: a full-length file (the rows of the last flush done);
+//!  2 first block (header)       -> cut: as 1;
+//!  3 directory (entry, full length) -> cut: a full-length file;
+//!  4.. data (flushes)           -> cut: a full-length file (the rows of the last flush done);
 //!  n-1 directory (length = bytes written) -> cut: the chain longer than the entry (fsck truncates: lost clusters);
 //!  n FAT (chain cut, tail freed) -> clean.
 //! Never an entry pointing at free clusters or past its chain.
 use crate::{FileResult, Lend, LendDeadline};
-use fat::{Entry, Sector, Volume};
+use fat::{Entry, Volume};
 
 /// Pending row buffer (bytes): rows wait here between flushes.
 pub const PENDING: usize = 256;
@@ -38,6 +42,9 @@ pub(crate) enum State {
     Logging,
     /// Rows still waiting are flushed, then the file is cut to its length, in the next granted lend.
     Stopping,
+    /// The log has ended for its user (LogStopped told): Stopping's work is done in the next
+    /// granted lend.
+    Cutting,
 }
 
 /// What `push` did with a row.
@@ -59,9 +66,9 @@ pub enum LogPass {
     Pending,
     /// The file was created: `capacity` bytes.
     Started { capacity: u32 },
-    /// The log ended (writer idle): Saved (stopped, length set), Full, Exists, NoDrive, NotUsable, WriteError,
+    /// The log ended: Saved (stopped, length set), Full, Exists, NoDrive, NotUsable, WriteError,
     /// Busy (start lend refused for the deadline), LogStopped (a failed re-check / write, or a lend refused for the
-    /// deadline while logging).
+    /// deadline while logging: the file is cut later, `idle` is false until then).
     End { note: FileResult, written: u32 },
 }
 
@@ -147,7 +154,7 @@ impl LogWriter {
                 self.deadline.granted();
                 true
             }
-            State::Stopping => true,
+            State::Stopping | State::Cutting => true,
             State::Starting | State::Idle => {
                 self.state = State::Idle;
                 self.pending_len = 0;
@@ -158,7 +165,12 @@ impl LogWriter {
 
     /// A log is requested, running or stopping.
     pub fn active(&self) -> bool {
-        self.state != State::Idle
+        !matches!(self.state, State::Idle | State::Cutting)
+    }
+
+    /// `poll` has nothing to do and a log can start.
+    pub fn idle(&self) -> bool {
+        self.state == State::Idle
     }
 
     /// The writer is in `state` (Logging: the file is created and no stop is asked).
@@ -177,7 +189,7 @@ impl LogWriter {
     }
 
     /// One drive step a pass: create the file (Starting), flush waiting rows (Logging, rows waiting), flush + cut
-    /// (Stopping). Idle / Logging with nothing waiting: Pending, no lend.
+    /// (Stopping, Cutting). Idle / Logging with nothing waiting: Pending, no lend.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32) -> LogPass {
@@ -185,8 +197,7 @@ impl LogWriter {
             State::Idle => LogPass::Pending,
             State::Logging if self.pending_len == 0 => LogPass::Pending,
             State::Starting => self.create(drive, ms),
-            State::Logging => self.flush(drive, ms),
-            State::Stopping => self.finish(drive, ms),
+            State::Logging | State::Stopping | State::Cutting => self.write(drive, ms),
         }
     }
 
@@ -199,14 +210,22 @@ impl LogWriter {
         let r = drive.lend(|d, sector| -> Result<(Volume, Entry), FileResult> {
             let volume = Volume::mount(d).map_err(|_| FileResult::NotUsable)?;
             volume
-                .create_log(d, sector, "", name, LOG_BLOCKS)
+                .create_log(
+                    d,
+                    sector,
+                    "",
+                    name,
+                    LOG_BLOCKS,
+                    &self.pending[..self.pending_len as usize],
+                )
                 .map(|e| (volume, e))
                 .map_err(crate::open_error)
         });
         match self.deadline.settle(r, ms) {
             Ok(Ok((volume, entry))) => {
                 drive.medium_changed();
-                (self.volume, self.entry, self.written) = (volume, entry, 0);
+                (self.volume, self.entry) = (volume, entry);
+                self.flushed();
                 self.state = State::Logging;
                 LogPass::Started { capacity: entry.size }
             }
@@ -216,50 +235,45 @@ impl LogWriter {
         }
     }
 
-    /// The waiting rows appended at `written` (in the lent block).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn append<D: Lend>(&self, d: &mut D, sector: &mut Sector) -> Result<(), fat::Error<D::Error>> {
-        let rows = &self.pending[..self.pending_len as usize];
-        self.volume.append(d, sector, "", &self.entry, self.written, rows)
-    }
-
-    fn flush<D: Lend>(&mut self, drive: &mut D, ms: u32) -> LogPass {
-        let r = drive.lend(|d, sector| self.append(d, sector));
-        match self.deadline.settle(r, ms) {
-            Ok(Ok(())) => {
-                self.written += u32::from(self.pending_len);
-                self.pending_len = 0;
-                LogPass::Pending
+    /// The waiting rows written at the end of the file; a log that stops or has ended is then cut
+    /// to its length.
+    fn write<D: Lend>(&mut self, drive: &mut D, ms: u32) -> LogPass {
+        let last = self.state != State::Logging;
+        let r = drive.lend(|d, sector| -> Result<(), fat::Error<D::Error>> {
+            let rows = &self.pending[..self.pending_len as usize];
+            self.volume.append(d, sector, "", &self.entry, self.written, rows)?;
+            if last {
+                let written = self.written + u32::from(self.pending_len);
+                self.volume.shrink_file(d, sector, "", &self.entry, written)?;
             }
-            Ok(Err(_)) | Err(true) => self.ended(FileResult::LogStopped),
-            Err(false) => LogPass::Pending,
-        }
-    }
-
-    fn finish<D: Lend>(&mut self, drive: &mut D, ms: u32) -> LogPass {
-        let r = drive.lend(|d, sector| -> Result<u32, ()> {
-            let mut written = self.written;
-            if self.pending_len > 0 {
-                self.append(d, sector).map_err(|_| ())?;
-                written += u32::from(self.pending_len);
-            }
-            self.volume.shrink_file(d, sector, "", &self.entry, written).map_err(|_| ())?;
-            Ok(written)
+            Ok(())
         });
         let r = match self.deadline.settle(r, ms) {
             Ok(r) => r,
-            Err(overdue) => {
-                return if overdue { self.ended(FileResult::LogStopped) } else { LogPass::Pending };
+            Err(true) if self.state != State::Cutting => {
+                self.state = State::Cutting;
+                return LogPass::End { note: FileResult::LogStopped, written: self.written };
             }
+            Err(_) => return LogPass::Pending,
         };
-        drive.medium_changed();
-        match r {
-            Ok(written) => {
-                (self.written, self.pending_len) = (written, 0);
-                self.ended(FileResult::Saved)
-            }
-            Err(()) => self.ended(FileResult::LogStopped),
+        if last {
+            drive.medium_changed();
         }
+        if r.is_ok() {
+            self.flushed();
+            if !last {
+                return LogPass::Pending;
+            }
+        }
+        let told = self.state == State::Cutting;
+        let end = self.ended(if r.is_ok() { FileResult::Saved } else { FileResult::LogStopped });
+        if told { LogPass::Pending } else { end }
+    }
+
+    /// The waiting rows are on the drive.
+    fn flushed(&mut self) {
+        self.written += u32::from(self.pending_len);
+        self.pending_len = 0;
     }
 
     fn ended(&mut self, note: FileResult) -> LogPass {
