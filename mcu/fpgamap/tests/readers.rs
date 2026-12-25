@@ -92,7 +92,8 @@ fn code_only(text: &str) -> String {
             (j + 1).min(c.len())
         } else if at(i) == '\'' && (at(i + 1) == '\\' || at(i + 2) == '\'') {
             // a char literal ('x', '\n', '"'); a lifetime has no closing quote
-            let mut j = i + 2;
+            // after a backslash the next char is the escaped one ('\'' holds a quote)
+            let mut j = if at(i + 1) == '\\' { i + 3 } else { i + 2 };
             while j < c.len() && c[j] != '\'' {
                 j += 1;
             }
@@ -118,13 +119,15 @@ fn ident_before(c: &[char], i: usize) -> bool {
 #[test]
 fn code_only_drops_comments_and_strings() {
     let src = "a(); // regs::X\n/* regs::Y /* nested */ regs::Z */ b();\n\
-               let s = \"regs::S \\\" regs::Q\"; let c = '\"'; let r = r#\"regs::R\"#; regs::KEEP<'a>";
+               let s = \"regs::S \\\" regs::Q\"; let c = '\"'; let r = r#\"regs::R\"#; \
+               let q = '\\''; let b = '\\\\'; let n = '\\n'; regs::KEEP<'a>";
     let code = code_only(src);
     assert!(word_at(&code, "regs::KEEP") && word_at(&code, "a") && word_at(&code, "b"));
     for gone in ["regs::X", "regs::Y", "regs::Z", "regs::S", "regs::Q", "regs::R"] {
         assert!(!word_at(&code, gone), "{gone} survived: {code}");
     }
     assert_eq!(code.len(), src.len());
+    assert!(!code.contains("';"), "the escaped quote ends the char literal early: {code}");
 }
 
 #[test]
@@ -134,7 +137,8 @@ fn every_read_item_has_a_reader() {
     for e in fs::read_dir(mcu).unwrap() {
         let crate_dir = e.unwrap().path();
         let name = crate_dir.file_name().unwrap().to_string_lossy().to_string();
-        if crate_dir.join("src").is_dir() && name != "host" {
+        // fpga-model is the host model of the FPGA: it writes the status and event bits
+        if crate_dir.join("src").is_dir() && !matches!(name.as_str(), "host" | "fpga-model") {
             sources(&crate_dir.join("src"), &mut files);
         }
     }

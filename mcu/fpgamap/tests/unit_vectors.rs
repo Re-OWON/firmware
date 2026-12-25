@@ -311,7 +311,8 @@ fn gen_unit_vectors() {
                     let mode = match row[2].as_str() {
                         "pass" => Mode::Pass,
                         "zip" => Mode::Zip(k),
-                        _ => Mode::Interp(k),
+                        "interp" => Mode::Interp(k),
+                        other => panic!("{}: unknown mode {other:?}", row[0]),
                     };
                     let lane = row[1].parse::<usize>().unwrap() - 1;
                     if without_swing_sums(&own_measure(&r)) != without_swing_sums(&ownm) {
@@ -514,7 +515,12 @@ fn parse_fe_vector(text: &str) -> (Correction, Vec<FeBlock>) {
         match t.first().copied() {
             Some("#") if t.get(1).is_some_and(|w| w.starts_with("SCAL")) => {
                 let w = t[1].as_bytes();
-                let (ch, end) = ((w[4] - b'1') as usize, if &t[1][5..] == "LO" { 0 } else { 1 });
+                let end = match &t[1][5..] {
+                    "LO" => 0,
+                    "HI" => 1,
+                    other => panic!("{line}: {other:?} is neither LO nor HI"),
+                };
+                let ch = (w[4] - b'1') as usize;
                 assert_eq!(t.len(), 18, "{line}");
                 // 16 words in the file, one per range number; the table starts at RANGE_MIN
                 for (r, ends) in corr[ch].iter_mut().enumerate() {

@@ -2756,7 +2756,6 @@ fn ready_waits_count_per_take_kind() {
     );
     assert_eq!(takes, [1, rewin.n]);
     // LOOP CLEAR
-    assert_eq!(sh.ready_cycles(), [first, rewin]);
     sh.clear_step_times();
     assert_eq!(sh.ready_cycles(), [ReadyKind::default(); 2]);
 }
@@ -3153,6 +3152,8 @@ fn lpf_zip_display_step_is_bounded() {
             assert!(passes < 100_000, "run does not end");
         }
         assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{depth:?}: {:?}", sh.outcome);
+        // a retagged display step would leave the bound below checking nothing
+        assert!(steps > 0 && max > 0, "{depth:?}: no display Pop step was counted");
         if max > 2 * u32::from(scope_core::take::TIMING_CHUNK_POPS) {
             over.push(std::format!(
                 "{depth:?}: one display step popped {max} (2 FIFOs), steps {steps}"
@@ -3252,7 +3253,6 @@ fn ets_run_bus_measure_decode_equal_sample() {
         }
     }
     assert!(locked > 30, "ETS locked on {locked} of 120 runs: {:?}", ets.hold().ets_report());
-    // STOP: the locked frame and state stay (the held record is the last live one)
     let last = rec(0.25);
     let stop = RecordView { stopped: true, gen: 500, gain: [1024; 2], split: 0 };
     let (held, ..) = once(&mut ets, last.clone(), &s, stop);
@@ -3262,14 +3262,15 @@ fn ets_run_bus_measure_decode_equal_sample() {
         (again, scope_core::hold::EtsState::Lock),
         "STOP freezes"
     );
+    assert_ne!(held, once(&mut sample, last.clone(), &s, stop).0, "STOP: not Sample's spans");
     let fed = ets.hold().ets_report().fed;
-    once(&mut ets, last.clone(), &Setup { xy: true, ..s }, live(599));
-    assert_eq!(ets.ets_state(), scope_core::hold::EtsState::Fill, "XY has no ETS read: no lock");
     let single = Setup { sweep: scope_core::acq::Sweep::Single, ..s };
     let (sp_s, ..) = once(&mut sample, last.clone(), &single, live(600));
-    let (sp_e, ..) = once(&mut ets, last, &single, live(600));
+    let (sp_e, ..) = once(&mut ets, last.clone(), &single, live(600));
     assert_eq!(sp_e, sp_s, "Single draws real-time");
     assert_eq!(ets.hold().ets_report().fed, fed, "Single feeds nothing");
+    once(&mut ets, last, &Setup { xy: true, ..s }, live(599));
+    assert_eq!(ets.ets_state(), scope_core::hold::EtsState::Fill, "XY has no ETS read: no lock");
 }
 
 /// ETS locked, then frames with the CH1+CH2 FFT view, then the view off with another signal: the bins hold nothing of

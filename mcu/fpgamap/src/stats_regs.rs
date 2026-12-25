@@ -61,5 +61,13 @@ mod tests {
             (s.events, s.ticks),
             ((regs::EVENTS_CH2.mask() & 0xFFFF_0042) as u32, regs::TICKS_CH2.mask() as u32)
         );
+        // channel 0 reads the CH1 rows, not CH2's
+        let mut b = RegFile::with(Answers::new(&[
+            (regs::addr::EVENTS_LO_CH1, 0x0007),
+            (regs::addr::TICKS_LO_CH1, 0x0009),
+            (regs::addr::EVENTS_LO_CH2, 0x0042),
+        ]));
+        let s = read_stats(&mut b, 0);
+        assert_eq!((s.events, s.ticks), (7, 9));
     }
 }

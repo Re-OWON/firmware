@@ -51,7 +51,8 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `linear` and `dbv`, a compute step as its number, the held split as `RecSplit(n)` with
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
 /// under their names of then, the copy with the flag `math`, never set in it, the timing result
-/// without its `pairs` flag, the levels without their `amp` (the amplitude: top less base).
+/// without its `no_period` field while that is None, the levels without their `amp` (the
+/// amplitude: top less base).
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -85,7 +86,8 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
             text.replace_range(value_end..value_end + amp_len, "");
         }
     }
-    // the timing result's `pairs` flag (PEAK pair read) was not there
+    // the timing result's `no_period` field was not there; a set one (a PEAK pair read that
+    // missed cycles) stays in the text and so in the digest
     text = text.replace(", no_period: None", "");
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));
@@ -297,7 +299,7 @@ fn failed_runs(s: &Setup) -> String {
         (0, 0, RunReads::default()),
         (0, 1, RunReads::default()),
         (2, 0, fft_of(FftSize::K8, ch1, false)),
-        (90, 1, fft_of(FftSize::K8, ch1, false)),
+        (40, 1, fft_of(FftSize::K8, ch1, false)),
         (23, 1, fft_of(FftSize::K8, math, false)),
         (1, 0, decode_of(Lane::Ch2)),
         (1, 0, decode_of(Lane::DecodePairs)),
@@ -456,9 +458,9 @@ Ok(false): 2x1 3x1 4!x1 5x1 7!x1 Failed(\"display DMA pop error\")
 Ok(true): 2x1 3x1 4x1 2x1 3x1 4!x1 5x1 7!x1 Failed(\"FFT DMA pop error\")
   pops 856 bursts 3 bus a90a285e decode 33925304
   lanes 0b84a088 meas 7c4a185a clocks e14306b3 fft 304ff7fb arena a53ad360
-Ok(true): 2x1 3x1 4x2 2x1 3x1 4x4 5x1 9x16 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 7!x1 spans 7
-  pops 8792 bursts 87 bus f159ed33 decode 33925304
-  lanes 967b16bf meas 1711de4a clocks e14306b3 fft fa284bea arena 471535f8
+Ok(true): 2x1 3x1 4x2 2x1 3x1 4x1 4!x1 5x1 7!x1 Failed(\"FFT DMA pop error\")
+  pops 2776 bursts 41 bus ff7caf83 decode 33925304
+  lanes 967b16bf meas 7c4a185a clocks e14306b3 fft 304ff7fb arena 3fffe592
 Ok(true): 2x1 3x1 4x2 2x1 3x1 8!x1 5x1 7!x1 Failed(\"measure DMA pop error\")
   pops 600 bursts 24 bus dabf7f50 decode 33925304
   lanes 967b16bf meas 7c4a185a clocks e14306b3 fft 304ff7fb arena 04324fa1
