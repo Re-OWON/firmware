@@ -67,7 +67,8 @@ pub use args::{BusWriteTest, GenModCmd, XW_MAX_FRAMES, XwMode};
 pub use gate::{ReadBack, Refusal, holds_pass};
 use parse::*;
 
-pub const VERSION: &str = "0.1";
+/// The workspace version (mcu/Cargo.toml): the `ID?` reply, the `*IDN?` version field, About.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `HANG`: the no-kick spin bound, ms (> the ~19 s FWDGT period; < the 35.8 s DWT wrap at 120 MHz: one u32 cycle span).
 pub const HANG_MS: u32 = 25_000;
 
@@ -652,7 +653,8 @@ pub enum FlashCmd {
     /// data = `Console::payload()`.
     Spi1Write(u32),
     /// `RELOAD` / `RELOAD A` (false): reload the FPGA through the loaded image's trigger (the
-    /// bundle image: offset 0); `RELOAD B` (true): the slot B key (for A/B tests). BUNDLE: see the
+    /// bundle image: offset 0); `RELOAD B` (true): the slot B key (the failsafe copy of our image,
+    /// docs/18-fpga-multiboot.md). BUNDLE: see the
     /// FPGA multiboot notes in docs/.
     ///
     /// `RELOAD [A|B]` -> `RELOAD <A|B> id <hex4> map_rev <n> build <hex4|-> expect <hex4> <n>
@@ -661,8 +663,9 @@ pub enum FlashCmd {
     ///     answers` (FPGA dead until a power cycle; console, mass storage and S1* stay) | `ERR
     ///     RELOAD read-out busy` | `ERR RELOAD busy` (as above; a refusal writes no register).
     ///     BUNDLE RELOAD = the loaded image's own trigger (the bundle image reloads offset 0);
-    ///     RELOAD B = the slot B key (for A/B tests; no image implements it yet -> `RELOAD failed
-    ///     no trigger`). Bounded: the reply comes within fpgamap::image::RETURN_MS (4 s). RELOAD
+    ///     RELOAD B = the slot B key (the failsafe copy; an image that ignores
+    ///     it -> `RELOAD failed no trigger`). Bounded: the reply comes within
+    ///     fpgamap::image::RETURN_MS (4 s). RELOAD
     ///     under STOP runs: the FPGA reload ends the held record and the acquisition restarts
     ///     running. Aborts a shadow run first. Gate table (app/src/scangate.rs `scan_gate`;
     ///     fw/src/pass/shadow.rs `scan_gate_now`; reasons in the order read-out, shot, held; the
