@@ -44,7 +44,7 @@ impl Saver {
         if end.is_some() {
             self.slot_end = end;
         }
-        // Also after an error: the user is told, and a later write would change S1..S8 without a key.
+        // also after an error: the user is told, a later write would change S1..S8 without a key
         self.pending = SlotOp::Keep;
         match r {
             Ok(wrote) => {
