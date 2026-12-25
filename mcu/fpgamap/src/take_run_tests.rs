@@ -2338,6 +2338,65 @@ fn held_decode_rides_on_the_loop_runs() {
     assert_eq!(job.entries().0, &want[..]);
 }
 
+/// A held roll that was stopped after 1000 of its 32K samples, decode on: a window before the
+/// written part ends the decode with an empty list in one run, and no later run reads for it. The
+/// window over the written part (panned there) then decodes that part.
+#[test]
+fn held_decode_of_an_unwritten_window_ends_empty() {
+    use scope_core::decode::menu::{BAUDS, DecodeItem};
+    use scope_core::decode::{
+        self,
+        job::{DecodeJob, Phase},
+    };
+    const WRITTEN: u16 = 1000;
+    let centred = Setup { depth: Depth::K32, tb: scope_core::acq::ROLL_FROM_TB, ..setup() };
+    assert!(centred.acq().roll(centred.sweep, centred.xy));
+    let newest = scope_core::window::Window::h_range_ps(&centred.acq()).0;
+    let rate = (centred.acq().derive().rate_milli_sps() / 1000) as u32;
+    let code =
+        (0..BAUDS.len()).rev().find(|&c| rate / BAUDS[c] >= 8).expect("a baud the rate samples");
+    let options =
+        DecodeItem::Baud.put(DecodeItem::Decode.put(decode::menu::DEFAULT, 1), code as u8);
+    let spb = (rate / BAUDS[code]) as usize;
+    let pat = &scope_core::decode::patterns::PATTERNS[0];
+    let lane0: Vec<i8> = (0..65536)
+        .map(|k| if pat.level(k / spb % pat.nbits as usize) { 50 } else { -50 })
+        .collect();
+    let mut job = DecodeJob::new();
+    // (window position, runs with a decode read, the list is empty)
+    for (h_pos_ps, reads, empty) in [(0, 1, true), (newest, 2, false), (0, 1, true)] {
+        let s = Setup { h_pos_ps, ..centred };
+        let key = decode::job::want(options, false, Some(&s), &REC, |_| true).expect("held key");
+        assert!(!key.live);
+        for run in 0..4 {
+            let read = job.run_take(Some(key), 0);
+            assert_eq!(read.is_some(), run < reads, "h_pos {h_pos_ps} run {run}");
+            let (mut sh, _ro) = fresh();
+            let mut m = model_of(&s, [&lane0, &record(1)]);
+            m.live.as_mut().expect("the roll record").length = WRITTEN;
+            let started = sh.start(
+                &mut m,
+                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunReads { decode: read, ..Default::default() },
+                0,
+                Holder::TakeLoop,
+            );
+            assert_eq!(started, Ok(false));
+            let mut steps = 0;
+            while sh.active() {
+                sh.poll(&mut m, Some(&s), 0, REC, &mut job);
+                steps += 1;
+                assert!(steps < 100_000);
+            }
+            assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+            assert_eq!(job.phase() == Phase::Done, run + 1 >= reads, "h_pos {h_pos_ps} run {run}");
+        }
+        assert_eq!(job.entries().0.is_empty(), empty, "h_pos {h_pos_ps}");
+        let page = job.remote_page(Some(0)).expect("the decode is done");
+        assert_eq!((page.entries.is_empty(), page.total == 0), (empty, empty), "h_pos {h_pos_ps}");
+    }
+}
+
 /// The rows of the written part (TAKE_LEN, TAKE_START, TAKE_REF) hold their value from the grant on, so a run reads them
 /// once, at the display take's READY, though it reads the record again for measure and FFT (re-windows of the same
 /// claim). A whole record reads none of them.

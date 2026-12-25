@@ -1244,6 +1244,69 @@ mod tests {
         assert_eq!(fh + ft, SCREEN_POINTS);
     }
 
+    /// The points of a PASS or ZIP window that read a sample before `written_from`, counted point
+    /// by point: both points of a ZIP pair read the whole group of the pair.
+    fn points_reading_before(w: &Window, written_from: i64) -> u32 {
+        let (group, points) = match w.mode {
+            Mode::Pass => (1, 1),
+            Mode::Zip(z) => (i64::from(z), 2),
+            Mode::Interp(_) => panic!("{w:?}"),
+        };
+        let first_read = |j: i64| i64::from(w.first()) + j / points * group;
+        (0..i64::from(w.win_len)).filter(|&j| first_read(j) < written_from).count() as u32
+    }
+
+    /// A roll record that is not full, in every ZIP window (running, and held at the centre and
+    /// both ends of the pan range): a (max, min) pair counts as missing with one stale sample in its
+    /// group, and the screen read-out leaves out whole pairs, no more than those that map to a
+    /// missing point.
+    #[test]
+    fn roll_miss_zip_leaves_out_whole_pairs() {
+        let (mut seen, mut one_half_stale) = (0, 0);
+        for tb in crate::acq::ROLL_FROM_TB..crate::acq::TIMEBASES as u8 {
+            for (depth, ch_on, mode) in Depth::ALL.into_iter().flat_map(|d| {
+                [
+                    (d, [true, true], AcqMode::Sample),
+                    (d, [true, false], AcqMode::Sample),
+                    (d, [true, true], AcqMode::Peak),
+                ]
+            }) {
+                let a = Acq { tb, depth, ch_on, mode, split: 0, seg_choice: 0, lp: 0 };
+                let Mode::Zip(z) = Window::of(&a).mode else { continue };
+                if !a.roll(crate::acq::Sweep::Auto, false) {
+                    continue;
+                }
+                let (lo_ps, hi_ps) = Window::h_range_ps(&a);
+                let held = [0, lo_ps, hi_ps].map(|h| Window::at(&a, h));
+                let samples = depth.samples();
+                let cap = samples / a.derive().sample_dom();
+                for w in [Window::roll(&a)].into_iter().chain(held) {
+                    for take_len in (0..=cap).step_by((cap / 61) as usize | 1).chain([cap]) {
+                        let take_len = take_len as u16;
+                        let written_from = i64::from(samples - a.roll_filled(take_len));
+                        let ctx = std::format!("{a:?} {w:?} take_len {take_len}");
+                        let miss = w.roll_miss(&a, take_len);
+                        assert_eq!(miss, points_reading_before(&w, written_from), "{ctx}");
+                        let stale = written_from - i64::from(w.first());
+                        if stale > 0 && stale < i64::from(w.span()) {
+                            let rest = stale % i64::from(z);
+                            one_half_stale += u32::from(rest > 0 && 2 * rest <= i64::from(z));
+                        }
+                        let skip = w.screen_skip(&a, take_len, SCREEN_POINTS);
+                        assert_eq!(skip % 2, 0, "{ctx}: screen skip {skip}");
+                        let missing =
+                            |k: usize| k * w.win_len as usize / SCREEN_POINTS < miss as usize;
+                        for k in (0..SCREEN_POINTS).step_by(2) {
+                            assert_eq!(k < skip, missing(k) || missing(k + 1), "{ctx}: point {k}");
+                        }
+                        seen += 1;
+                    }
+                }
+            }
+        }
+        assert!(seen > 1000 && one_half_stale > 100, "{seen} {one_half_stale}");
+    }
+
     /// Deep-depth roll at K32, `roll_miss` in u32 for take_len 0, 100, 32768 and 0xFFFF (saturated, above the depth).
     #[test]
     fn roll_miss_at_k32() {
@@ -1259,9 +1322,8 @@ mod tests {
         assert!(a.roll(crate::acq::Sweep::Auto, false));
         let w = Window::roll(&a);
         assert_eq!(w.first() as u32 + w.span(), 32768, "{w:?}");
-        let (span, n) = (u64::from(w.span()), u64::from(w.win_len));
         assert_eq!(w.roll_miss(&a, 0), u32::from(w.win_len));
-        assert_eq!(u64::from(w.roll_miss(&a, 100)), ((span - 100) * n).div_ceil(span));
+        assert_eq!(w.roll_miss(&a, 100), points_reading_before(&w, 32768 - 100));
         assert_eq!(w.roll_miss(&a, 32768u32 as u16), 0); // 0x8000 = the whole K32 record written
         assert_eq!(w.roll_miss(&a, 0xFFFF), 0);
     }
@@ -1286,9 +1348,9 @@ mod tests {
         );
         let w = Window::roll(&a);
         assert_eq!(w.first() as u32 + w.span(), 65536, "{w:?}");
-        let (span, n) = (u64::from(w.span()), u64::from(w.win_len));
         assert_eq!(w.roll_miss(&a, 0), u32::from(w.win_len));
-        assert_eq!(u64::from(w.roll_miss(&a, 100)), ((span - 200) * n).div_ceil(span)); // 100 elements = 200 samples
+        // 100 elements = 200 samples
+        assert_eq!(w.roll_miss(&a, 100), points_reading_before(&w, 65536 - 200));
         assert_eq!(w.roll_miss(&a, 32768u32 as u16), 0);
         assert_eq!(w.roll_miss(&a, 0xFFFF), 0);
     }
