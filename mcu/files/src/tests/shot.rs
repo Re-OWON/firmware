@@ -220,6 +220,27 @@ fn shot_failed_over_an_older_picture_removes_it_once_written_to() {
     }
 }
 
+/// A read-back that never gets ready ends the save before the older picture of the name is touched
+/// (the zero block of its header waits for the first captured block).
+#[test]
+fn shot_read_back_dead_from_the_start_keeps_the_older_picture_whole() {
+    let ro = readout();
+    let (mut d, mut io) = (ram(), ShotIo::new());
+    without(&mut d, "IMAGE2.BMP");
+    assert!(io.request(1, ro));
+    assert_eq!(
+        run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 0, 10).0.note,
+        FileResult::Saved
+    );
+    let mut dead = glass(Ready::DeadAfter(0));
+    assert!(io.request(1, ro));
+    let (o, _) = run_shot(&mut io, &mut dead, &mut d, 0, 10);
+    assert_eq!((o.note, o.name), (FileResult::WriteError, "IMAGE2.BMP"));
+    assert!(io.idle(), "nothing was written: nothing to remove");
+    assert!(file(&mut d, "IMAGE2.BMP").expect("the older picture stays") == bmp(), "whole");
+    fsck_clean("after a read-back dead from the start", &d);
+}
+
 /// C28-6: a file the USB host put under the name while the removal waited stays (Partial::remove compares the
 /// entry).
 #[test]

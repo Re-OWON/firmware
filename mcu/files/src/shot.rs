@@ -196,21 +196,28 @@ impl ShotIo {
             Poll::Busy => return None,
             Poll::Cluster(c) => {
                 let shot = &mut self.shot;
+                let mut wrote = false; // a block went to the drive
                 let r = drive.lend(|d, sector: &mut Sector| {
+                    let block = file_block(c);
                     let mut write = |block, sector: &Sector| {
-                        o.volume
-                            .write_block(d, "", &o.entry, block, sector)
-                            .map_err(|_| ClusterError::Write)
+                        wrote = true;
+                        let r = o.volume.write_block(d, "", &o.entry, block, sector);
+                        r.map_err(|_| ClusterError::Write)
                     };
-                    if c == 0 {
+                    let mut zeroed = c != 0; // 1st capture before the older file is zeroed
+                    loop {
+                        let f = shot.fill(fpga, block, sector, waiter);
+                        f.map_err(|_| ClusterError::Capture)?;
+                        if zeroed {
+                            break;
+                        }
+                        zeroed = true;
                         sector.fill(0);
                         write(0, sector)?;
                     }
-                    let block = file_block(c);
-                    shot.fill(fpga, block, sector, waiter).map_err(|_| ClusterError::Capture)?;
                     write(block, sector)
                 });
-                remove |= matches!(r, Ok(Err(_)));
+                remove |= wrote;
                 match self.deadline.settle(r, ms) {
                     Err(false) => return None, // MSC transfer in progress: next pass
                     Err(true) => {
