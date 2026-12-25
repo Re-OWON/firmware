@@ -164,6 +164,18 @@ impl App {
         self.gen_ui.clamp_sel(&self.gen);
     }
 
+    /// After a failed file selection: the frequency that the file limit cut comes back from the
+    /// generator's live setting (`live`: what plays), because the user did not ask for the limit.
+    /// Only when the shown frequency is exactly the file limit and the live one is above it.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a failed file selection
+    pub fn gen_revert_frequency(&mut self, live: &Gen) {
+        use scope_core::gen::Shape;
+        let cut_to = Shape::File(1).max_uhz();
+        if self.gen.f_uhz() == cut_to && live.f_uhz > cut_to {
+            self.gen.set(scope_core::gen_settings::Field::Freq, live.f_uhz as i64);
+        }
+    }
+
     /// The (kind, Type) the last change left (a file selection that fails goes back to it);
     /// `by_key` = a generator key made the change.
     fn note_type(&mut self, before: &GenSettings, by_key: bool) {

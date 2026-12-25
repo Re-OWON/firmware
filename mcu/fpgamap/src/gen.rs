@@ -431,7 +431,9 @@ impl ModRun {
     }
 
     /// One manual burst start (`mod_trigger`): only with the output on and Burst with the manual
-    /// start; a pending sync runs first. false = nothing written.
+    /// start; a pending sync runs first. false = nothing written, also while a table is fed (a file
+    /// or a built-in one: the output is off, no burst comes out, and the end of the upload would
+    /// end a burst gate that runs).
     #[inline(never)]
     pub fn trigger<B: Bus>(
         &mut self,
@@ -440,7 +442,7 @@ impl ModRun {
         feed: TableFeed,
         m: &GenMod,
     ) -> bool {
-        if feed == TableFeed::File {
+        if feed != TableFeed::Idle {
             return false;
         }
         if self.dirty {
@@ -1146,6 +1148,10 @@ mod tests {
         assert!(b.log().is_empty());
         r.image_loaded();
         assert!(!r.trigger(&mut b, Some(&g), TableFeed::File, &m));
+        assert!(b.log().is_empty());
+        // a built-in table is being fed (GEN_ON = 0): no burst comes out, so no start is reported
+        // and nothing is written (the end of the upload would end a burst gate that runs)
+        assert!(!r.trigger(&mut b, Some(&g), TableFeed::BuiltIn, &m));
         assert!(b.log().is_empty());
         let (bm, apply, fire) =
             (GEN_MODE_BURST | GEN_MODE_MANUAL, (CMD_GEN_APPLY, 1), (CMD_GEN_BURST, 1));
