@@ -1086,7 +1086,8 @@ mod tests {
         assert!(words(after) >= WORDS, "{way}: the live screen after it");
     }
 
-    /// The run of the AUTO key, its first pass started.
+    /// The run of the AUTO key, its first pass started (KEY and SCPI are debug commands).
+    #[cfg(feature = "debug-cmds")]
     fn with_autoset() -> Harness {
         let mut h = Harness::boot(drive_with(&[]));
         h.line("SCPI :TRIGger:SWEep NORMal"); // the passes of the autoset run with another sweep
@@ -1096,6 +1097,7 @@ mod tests {
         h
     }
 
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_the_mode_key_that_ends_an_autoset_shows_the_page_before_a_scan() {
         let mut h = with_autoset();
@@ -1108,6 +1110,7 @@ mod tests {
         assert!(h.s.acq.app.autoset().is_none(), "the key ended it");
     }
 
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_an_autoset_pass_shows_the_page_before_a_scan() {
         let mut h = with_autoset();
@@ -1178,8 +1181,10 @@ mod tests {
 
     #[test]
     fn fwhost_a_key_that_cancels_a_selfcal_shows_the_page_before_a_scan() {
-        // the console path (KEY) and the panel path (a held key, pass_keys)
-        for way in ["console key", "held key"] {
+        // the console path (KEY, a debug command) and the panel path (a held key, pass_keys)
+        let all = ["console key", "held key"];
+        let ways = if cfg!(feature = "debug-cmds") { &all[..] } else { &all[1..] };
+        for &way in ways {
             let mut h = with_selfcal();
             assert_page_before_scan(&mut h, way, &|h| {
                 if way == "console key" {
@@ -1194,6 +1199,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_a_scpi_message_that_cancels_a_selfcal_shows_the_page_before_a_scan() {
         let mut h = with_selfcal();
