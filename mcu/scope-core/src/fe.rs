@@ -403,17 +403,14 @@ impl Cal {
     /// limits are the word's, not a unit's data:
     /// - offset DAC end points: a PWM high count of the 30000-clock period (`OFFSET_DAC_MAX`), so
     ///   0..=30000; the two ends differ, as `half_gain` divides by `dac_span`;
-    /// - ADC gain word: a signed 16-bit factor (`Fe::gain` is written as i16, 0x400 = 1.0;
-    ///   `half_gain` divides by it), so 1..=0x7FFF: 0 divides by zero, 0xFFFF reads as -1 (the
-    ///   erased value).
+    /// - ADC gain word: a signed 12-bit factor (the GAIN row takes `g & 0xFFF`, 0x400 = 1.0;
+    ///   `half_gain` divides by it), so 1..=0x7FF: 0 divides by zero, 0x800.. reads as negative
+    ///   (0xFFFF, the erased value, as -1).
     fn usable(&self) -> bool {
         (0..2).all(|c| {
             (RANGE_MIN as usize..=RANGE_MAX as usize).all(|r| {
                 let (lo, hi, g) = (self.dac_lo[c][r], self.dac_hi[c][r], self.gain[c][r]);
-                lo <= OFFSET_DAC_MAX
-                    && hi <= OFFSET_DAC_MAX
-                    && lo != hi
-                    && (1..=0x7FFF).contains(&g)
+                lo <= OFFSET_DAC_MAX && hi <= OFFSET_DAC_MAX && lo != hi && (1..=0x7FF).contains(&g)
             })
         })
     }
@@ -777,6 +774,7 @@ mod tests {
             ("gain 0xFFFF", OFS_GAIN + r10, 0xFFFF),
             ("gain 0", OFS_GAIN + 32 + r4, 0),
             ("gain negative as i16", OFS_GAIN + r13, 0x8000),
+            ("gain above the 12-bit row", OFS_GAIN + r10, 0x0C00),
             ("dac_lo above the PWM period", OFS_DAC_LO + r10, OFFSET_DAC_MAX + 1),
             ("dac_hi 0xFFFF", OFS_DAC_HI + 32 + r13, 0xFFFF),
             ("dac ends equal (span 0)", OFS_DAC_HI + r4, 0),
@@ -804,7 +802,7 @@ mod tests {
         }
         // the limits themselves still parse (the word's own range, not a unit's data)
         let mut t = TABLE.to_vec();
-        set(&mut t, OFS_GAIN + r10, 0x7FFF);
+        set(&mut t, OFS_GAIN + r10, 0x7FF);
         set(&mut t, OFS_GAIN + 32 + r4, 1);
         set(&mut t, OFS_DAC_LO + r10, OFFSET_DAC_MAX);
         set(&mut t, OFS_DAC_HI + r10, 0);
