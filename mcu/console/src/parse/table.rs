@@ -8,6 +8,7 @@
 //! error text`; a NUMBER row adds the inclusive range `lo` (u16 LE), `hi` (24 bit LE).
 
 use super::*;
+use fpgamap::image::Target;
 
 /// The line equals the key.
 pub(super) const EXACT: u8 = 0;
@@ -381,12 +382,12 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     SREAD: rest(b"SREAD? ", b"ERR SREAD? <0..2047> <0..31>") => Action::Flash(sector_read(arg)?),
     S1ID: exact(b"S1ID?") => Action::Flash(FlashCmd::Spi1Id),
-    RELOAD: exact(b"RELOAD") => Action::Flash(FlashCmd::Reload(false)),
-    RELOAD_A: exact(b"RELOAD A") => Action::Flash(FlashCmd::Reload(false)),
-    RELOAD_B: exact(b"RELOAD B") => Action::Flash(FlashCmd::Reload(true)),
+    RELOAD: exact(b"RELOAD") => Action::Flash(FlashCmd::Reload(Target::A)),
+    RELOAD_A: exact(b"RELOAD A") => Action::Flash(FlashCmd::Reload(Target::A)),
+    RELOAD_B: exact(b"RELOAD B") => Action::Flash(FlashCmd::Reload(Target::B)),
     S1CRC: rest(b"S1CRC? ", b"ERR S1CRC? <hex addr> <hex len>") => {
         let (addr, len) = two_hex(arg)?;
-        Action::Flash(FlashCmd::Spi1Crc(addr, len))
+        Action::Flash(FlashCmd::Spi1Crc { addr, len })
     },
     S1E: rest(b"S1E ", b"ERR S1E <hex addr>") => Action::Flash(FlashCmd::Spi1Erase(hex(arg)?)),
     S1W: rest(b"S1W ", b"ERR S1W <hex addr> <2..256 hex digits>") => Action::Flash(s1w(arg)?),

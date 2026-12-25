@@ -319,7 +319,7 @@ impl Harness {
                 | ScreenCmd::Shot(_),
             )
             | Action::Probe(ProbeCmd::BusReadTest(_))
-            | Action::Flash(FlashCmd::Spi1Crc(..))
+            | Action::Flash(FlashCmd::Spi1Crc { .. })
             | Action::Scpi => {}
             _ => panic!(
                 "harness: line {text:?} not routed (KEY GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? SCPI)"

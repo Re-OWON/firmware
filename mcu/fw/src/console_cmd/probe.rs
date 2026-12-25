@@ -36,7 +36,7 @@ pub(super) fn console_probe(
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::RegRead(reg) => out.say(reply::reg(reg, hw.fpga.read_raw(reg))),
         #[cfg(feature = "debug-cmds")]
-        ProbeCmd::RegWrite(reg, value) => {
+        ProbeCmd::RegWrite { register: reg, value } => {
             // on any image, past the write gate (a diagnosis command of the debug build)
             hw.fpga.ungated().write_raw(reg, value);
             out.say(reply::reg(reg, value));

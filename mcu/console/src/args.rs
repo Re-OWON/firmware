@@ -7,27 +7,29 @@ use scope_core::fft::{Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::take::{FftSize, FftSource, FftTake};
 
-pub(crate) fn nibble(d: u8) -> u8 {
-    match d {
+/// The value of one hex digit; None for any other byte.
+pub(crate) fn nibble(d: u8) -> Option<u8> {
+    Some(match d {
         b'0'..=b'9' => d - b'0',
         b'a'..=b'f' => d - b'a' + 10,
         b'A'..=b'F' => d - b'A' + 10,
-        _ => 0,
-    }
+        _ => return None,
+    })
 }
 
 /// Unsigned hex of 1..=8 digits (no prefix); anything else = None.
 pub(crate) fn hex(s: &[u8]) -> Option<u32> {
-    if s.is_empty() || s.len() > 8 || !s.iter().all(u8::is_ascii_hexdigit) {
+    if s.is_empty() || s.len() > 8 {
         return None;
     }
-    Some(s.iter().fold(0, |v, &d| (v << 4) | u32::from(nibble(d))))
+    s.iter().try_fold(0, |v, &d| Some((v << 4) | u32::from(nibble(d)?)))
 }
 
 /// The shared argument reader of the grammar: the words of an argument, split at each space. `strict` keeps empty
 /// words (two spaces = an empty word, which no number or name takes: `GEN`, `GEN MOD`, `SHADOWM?`); `loose` skips
 /// them. One non-generic reader for every multi-word argument (each `split` closure was its own iterator copy).
 #[cfg(feature = "debug-cmds")]
+#[derive(Clone)]
 pub(crate) struct Words<'a> {
     rest: Option<&'a [u8]>,
     skip_empty: bool,
@@ -49,9 +51,9 @@ impl<'a> Words<'a> {
     pub(crate) fn tail(&mut self) -> Option<&'a [u8]> {
         self.rest.take()
     }
-    /// True when no word is left (the argument ends).
-    pub(crate) fn end(&mut self) -> bool {
-        self.next().is_none()
+    /// True when no word is left (the argument ends); it takes none.
+    pub(crate) fn end(&self) -> bool {
+        self.clone().next().is_none()
     }
 }
 
@@ -425,7 +427,7 @@ pub(crate) fn reg_write(s: &[u8]) -> Option<ProbeCmd> {
     let mut w = Words::strict(s);
     let register = w.num(0, 255)? as u8;
     let value = w.num(0, 65535)? as u16;
-    w.end().then_some(ProbeCmd::RegWrite(register, value))
+    w.end().then_some(ProbeCmd::RegWrite { register, value })
 }
 
 /// Why `key_press` takes no key.
@@ -453,11 +455,11 @@ pub(crate) fn key_press(s: &[u8]) -> Result<KeyCmd, KeyError> {
     }
 }
 
-/// `SCAL?` arguments `<1|2> <cell>` as (channel, cell).
+/// `SCAL?` arguments `<1|2> <cell>`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn selfcal_query(s: &[u8]) -> Option<(u8, scope_core::selfcal::Cell)> {
+pub(crate) fn selfcal_query(s: &[u8]) -> Option<CellQuery> {
     let mut w = Words::strict(s);
-    Some((channel(w.next()?)?, selfcal_cell(w.tail()?)?))
+    Some(CellQuery { ch: channel(w.next()?)?, cell: selfcal_cell(w.tail()?)? })
 }
 
 /// `SCAL HALF?` arguments `<1|2> <range> [SWEEP]`.
@@ -483,8 +485,8 @@ pub(crate) fn shadow_meas(s: &[u8]) -> Option<ShadowCmd> {
     let ch = channel(w.next()?)?;
     match w.tail() {
         None => Some(ShadowCmd::Meas(ch)),
-        Some(t) if t == lit!(b"stats 0") => Some(ShadowCmd::MeasStats(ch, 0)),
-        Some(t) if t == lit!(b"stats 1") => Some(ShadowCmd::MeasStats(ch, 1)),
+        Some(t) if t == lit!(b"stats 0") => Some(ShadowCmd::MeasStats { ch, page: 0 }),
+        Some(t) if t == lit!(b"stats 1") => Some(ShadowCmd::MeasStats { ch, page: 1 }),
         Some(_) => None,
     }
 }
@@ -548,7 +550,7 @@ pub(crate) fn signed(s: &[u8], max: u32) -> Option<i32> {
         [b'+', d @ ..] => (false, d),
         d => (false, d),
     };
-    let v = dec(digits).filter(|&v| v <= max)? as i32;
+    let v = i32::try_from(dec(digits).filter(|&v| v <= max)?).ok()?;
     Some(if neg { -v } else { v })
 }
 
@@ -570,6 +572,35 @@ pub(crate) fn window(w: &[u8]) -> Option<Window> {
         l if l == lit!(b"HANN") => Some(Window::Hann),
         l if l == lit!(b"FLAT") => Some(Window::FlatTop),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "debug-cmds")]
+mod word_tests {
+    use super::{Words, hex, nibble, signed};
+
+    #[test]
+    fn a_byte_that_is_no_hex_digit_has_no_value() {
+        assert_eq!((nibble(b'7'), nibble(b'b'), nibble(b'F')), (Some(7), Some(11), Some(15)));
+        for d in [b'g', b'G', b'/', b':', b'@', b'`', b' ', 0, 0xFF] {
+            assert_eq!((d, nibble(d)), (d, None));
+        }
+        assert_eq!((hex(lit!(b"1F0")), hex(lit!(b"1G0")), hex(&[])), (Some(0x1F0), None, None));
+    }
+
+    #[test]
+    fn asking_for_the_end_takes_no_word() {
+        let mut w = Words::strict(lit!(b"A B"));
+        assert!(!w.end() && !w.end());
+        assert_eq!((w.next(), w.next()), (Some(lit!(b"A")), Some(lit!(b"B"))));
+        assert!(w.end());
+    }
+
+    #[test]
+    fn a_signed_number_beyond_i32_is_refused() {
+        assert_eq!(signed(lit!(b"-5"), 5), Some(-5));
+        assert_eq!(signed(lit!(b"4294967295"), u32::MAX), None);
     }
 }
 

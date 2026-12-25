@@ -20,7 +20,7 @@ pub(super) fn console_selfcal(
     match cmd {
         SelfcalCmd::Clear => selfcal_clear(out, hw, acq, ui, files, ms),
         SelfcalCmd::Query(None) => selfcal_query(out, acq, ui, files),
-        SelfcalCmd::Query(Some((ch, end))) => {
+        SelfcalCmd::Query(Some(console::CellQuery { ch, cell: end })) => {
             // The correction in force: the running model's, else the applied one (the stored one, or
             // a console SCAL SET override in RAM).
             selfcal_end_reply(
