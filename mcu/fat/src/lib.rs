@@ -560,6 +560,8 @@ mod tests_garbage;
 #[cfg(test)]
 mod tests_garbage_journal;
 #[cfg(test)]
+mod tests_lfn_cut;
+#[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
 mod tests_powercut;
