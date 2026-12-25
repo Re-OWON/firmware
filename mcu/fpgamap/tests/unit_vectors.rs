@@ -207,14 +207,14 @@ fn pops_of(hex: &str) -> Vec<u16> {
         .collect()
 }
 
-/// The fw's own measure of a record (shadow.rs Purpose::Measure: Levels pass, then Timing on Levels2::of) in the
-/// SHADOWM? own-field format (fw console_cmd/shadow.rs, without `fpga ..`).
+/// The fw's own measure of a record (shadow.rs Purpose::Measure: Levels pass, then Timing on
+/// Thresholds::of) in the SHADOWM? own-field format (fw console_cmd/shadow.rs, without `fpga ..`).
 fn own_measure(pops: &[u16]) -> String {
-    use scope_core::meas_stream::{Levels, Levels2, Timing};
-    let mut lv = Levels::default();
+    use scope_core::meas_stream::{LevelHistogram, Thresholds, Timing};
+    let mut lv = LevelHistogram::default();
     pops.chunks(64).for_each(|c| lv.add(c));
     let levels = lv.finish();
-    let timing = levels.as_ref().and_then(Levels2::of).map(|l2| {
+    let timing = levels.as_ref().and_then(Thresholds::of).map(|l2| {
         let mut t = Timing::new(l2);
         pops.chunks(64).for_each(|c| t.add(&c.iter().map(|&p| p as u8).collect::<Vec<_>>()));
         t.finish()
@@ -323,7 +323,7 @@ fn gen_unit_vectors() {
     reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
 )]
 fn gen_measure_vs_truth() {
-    use scope_core::meas_stream::{Levels, Levels2, Timing};
+    use scope_core::meas_stream::{LevelHistogram, Thresholds, Timing};
     use scope_core::measure::{self, Kind, StatsRaw, Update, Value};
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
     let mut files: Vec<_> = std::fs::read_dir(dir)
@@ -356,10 +356,10 @@ fn gen_measure_vs_truth() {
             setup.tb = scope_core::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8;
             let rate = setup.acq().derive().rate_milli_sps();
             let pops = pops_of(rest);
-            let mut lv = Levels::default();
+            let mut lv = LevelHistogram::default();
             pops.chunks(64).for_each(|c| lv.add(c));
             let levels = lv.finish();
-            let timing = levels.as_ref().and_then(Levels2::of).map(|l2| {
+            let timing = levels.as_ref().and_then(Thresholds::of).map(|l2| {
                 let mut t = Timing::new(l2);
                 pops.chunks(64)
                     .for_each(|c| t.add(&c.iter().map(|&p| p as u8).collect::<Vec<_>>()));

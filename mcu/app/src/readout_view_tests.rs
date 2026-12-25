@@ -1,13 +1,13 @@
 use super::*;
 use scope_core::{
-    meas_stream::LevelResult,
+    meas_stream::SignalLevels,
     measure::{StatsRaw, Value},
     spans::{EMPTY, SPAN_COLS},
 };
 use ui::menu::Setting;
 
-fn levels(n: u32) -> LevelResult {
-    LevelResult {
+fn levels(n: u32) -> SignalLevels {
+    SignalLevels {
         n,
         min: -10,
         max: 30,

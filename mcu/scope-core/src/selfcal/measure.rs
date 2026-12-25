@@ -6,7 +6,7 @@ use crate::num::div_round;
 use super::AVG_UPDATES;
 
 /// Measured state of one channel at the current step: the mean in milli-codes relative to screen
-/// centre (meas_stream::LevelResult::mean_milli(0)), the other levels as for the autoset
+/// centre (meas_stream::SignalLevels::mean_milli(0)), the other levels as for the autoset
 /// (`autoset::LevelSample`).
 pub type Sample = crate::autoset::LevelSample;
 

@@ -22,7 +22,7 @@ mod qemu;
 
 #[cfg(target_os = "none")]
 mod thumb {
-    use scope_core::meas_stream::{Levels, Levels2, Timing, TimingResult};
+    use scope_core::meas_stream::{LevelHistogram, Thresholds, Timing, TimingResult};
 
     use crate::qemu::{exit, mark, put, put_hex};
 
@@ -68,7 +68,7 @@ mod thumb {
 
     /// Zone index of `v` among the Timing thresholds (2 x the thresholds below + 1 on one): the `add_samples` fast
     /// path runs while it stays, so its changes count the full `sample` steps.
-    fn zone(l: &Levels2, v: i16) -> u32 {
+    fn zone(l: &Thresholds, v: i16) -> u32 {
         let th =
             [l.lo10, l.mid - l.fit, l.mid - l.hyst, l.mid, l.mid + l.hyst, l.mid + l.fit, l.hi90];
         th.iter()
@@ -124,11 +124,11 @@ mod thumb {
         mark();
         let mut l2 = [None; 2];
         for (lane, lane_pops) in pops.iter().enumerate() {
-            let mut lv = Levels::default();
+            let mut lv = LevelHistogram::default();
             for piece in lane_pops[..2 * pairs].chunks(2048) {
                 lv.add(piece);
             }
-            l2[lane] = lv.finish().as_ref().and_then(Levels2::of);
+            l2[lane] = lv.finish().as_ref().and_then(Thresholds::of);
         }
         // read 1: Timing, one marked step per lane (64 u8 codes per `add` as feed_timing, + finish)
         let mut res = [TimingResult::default(); 2];

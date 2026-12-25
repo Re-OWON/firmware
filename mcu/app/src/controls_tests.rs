@@ -662,7 +662,7 @@ fn serial_level_reference_is_the_engine_lane() {
     assert_eq!(level_ref(&s, [50, -7]), -7, "AC: the data lane's mean");
     let mut meas = [None, None];
     let ext = |lo: i8, hi: i8| {
-        let l = scope_core::meas_stream::LevelResult {
+        let l = scope_core::meas_stream::SignalLevels {
             n: 100,
             min: lo,
             max: hi,

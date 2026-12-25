@@ -1,9 +1,9 @@
-//! Read 0 of the measurement: the sample codes, the level histogram (`Levels`, `Levels2`) and its
-//! sums, the plateau constants and the thresholds they give.
+//! Read 0 of the measurement: the sample codes, the level histogram (`LevelHistogram`,
+//! `Thresholds`) and its sums, the plateau constants and the thresholds they give.
 
 /// A level plateau: the mode +- PLATEAU_CODES holds >= 1 / PLATEAU of its half's samples
-/// (Levels::finish). Ramp ~8 %, sine ~18 %, coherent 12.5 samples per period sine ~23 % = flat
-/// (extreme); square >= 50 % even with tilt / ringing.
+/// (LevelHistogram::finish). Ramp ~8 %, sine ~18 %, coherent 12.5 samples per period sine ~23 % =
+/// flat (extreme); square >= 50 % even with tilt / ringing.
 const PLATEAU: u32 = 3;
 const PLATEAU_CODES: usize = 2;
 /// ... AND the cluster is >= PLATEAU_DENSITY x as dense (samples per code) as its whole half: a
@@ -19,16 +19,16 @@ const LEVEL_NOISE_CODES: usize = 1;
 pub(crate) const LEVEL_SPAN_CODES: usize = 8;
 
 #[derive(Clone, Debug)]
-pub struct Levels {
+pub struct LevelHistogram {
     pub(super) hist: [u16; 256],
     pub(super) n: u32,
     /// The generator-tone bin of the same pops (tone.rs; None = no tone asked for this read).
     tone: Option<crate::tone::Acc>,
 }
 
-impl Default for Levels {
+impl Default for LevelHistogram {
     fn default() -> Self {
-        Levels { hist: [0; 256], n: 0, tone: None }
+        LevelHistogram { hist: [0; 256], n: 0, tone: None }
     }
 }
 
@@ -51,7 +51,7 @@ pub const fn v2(code: i8) -> i16 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LevelResult {
+pub struct SignalLevels {
     pub n: u32,
     pub min: i8,
     pub max: i8,
@@ -65,7 +65,7 @@ pub struct LevelResult {
     pub tone: Option<crate::tone::Bin>,
 }
 
-impl LevelResult {
+impl SignalLevels {
     /// Mean in milli-codes relative to `gnd` (the trace position code).
     pub fn mean_milli(&self, gnd: i32) -> i32 {
         if self.n == 0 {
@@ -95,15 +95,15 @@ impl LevelResult {
     }
 }
 
-impl Levels {
-    /// Most samples one `Levels` takes: every histogram bin stays exact (no saturation), so
+impl LevelHistogram {
+    /// Most samples one `LevelHistogram` takes: every histogram bin stays exact (no saturation), so
     /// `finish` derives the sum and sum of squares from the bins. The measure take reads at
     /// most take::MEASURE_MAX_POPS per lane (const assert there).
     pub const MAX_N: u32 = u16::MAX as u32;
 
     /// Levels that also correlate their pops with the tone `cfg` (None = plain Levels).
-    pub fn with_tone(cfg: Option<crate::tone::Cfg>) -> Levels {
-        Levels { tone: cfg.map(crate::tone::Acc::new), ..Levels::default() }
+    pub fn with_tone(cfg: Option<crate::tone::Cfg>) -> LevelHistogram {
+        LevelHistogram { tone: cfg.map(crate::tone::Acc::new), ..LevelHistogram::default() }
     }
 
     pub fn add(&mut self, pops: &[u16]) {
@@ -118,7 +118,7 @@ impl Levels {
         debug_assert!(self.n <= Self::MAX_N);
     }
 
-    pub fn finish(&self) -> Option<LevelResult> {
+    pub fn finish(&self) -> Option<SignalLevels> {
         let at = |i: usize| (i as u8 ^ 0x80) as i8;
         let lo = self.hist.iter().position(|&h| h != 0)?;
         let hi = 255 - self.hist.iter().rev().position(|&h| h != 0)?;
@@ -178,7 +178,7 @@ impl Levels {
             sum += i64::from(i32::from(h) * c);
             sq += u64::from(h) * (c * c) as u64;
         }
-        Some(LevelResult {
+        Some(SignalLevels {
             n: self.n,
             min: at(lo),
             max: at(hi),
@@ -193,7 +193,7 @@ impl Levels {
 
 /// Levels of read 1 (codes x 2, so the mid of an odd span stays exact).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Levels2 {
+pub struct Thresholds {
     pub lo10: i16,
     pub mid: i16,
     pub hi90: i16,
@@ -203,15 +203,15 @@ pub struct Levels2 {
     pub fit: i16,
 }
 
-impl Levels2 {
+impl Thresholds {
     /// None: flat record (top == base): no edges to time.
-    pub fn of(l: &LevelResult) -> Option<Levels2> {
+    pub fn of(l: &SignalLevels) -> Option<Thresholds> {
         let (t, b) = (i16::from(l.top) * 2, i16::from(l.base) * 2);
         if t <= b {
             return None;
         }
         let amp = t - b;
-        Some(Levels2 {
+        Some(Thresholds {
             lo10: b + amp / 10,
             mid: (t + b) / 2,
             hi90: t - amp / 10,
@@ -224,11 +224,11 @@ impl Levels2 {
     /// lo10 / hi90 swap roles (the start level of a falling edge is -hi90, its end -lo10).
     /// Timing::cross is exact under the negation (cross_is_negation_symmetric).
     #[inline(always)]
-    pub(super) fn toward(self, rising: bool) -> Levels2 {
+    pub(super) fn toward(self, rising: bool) -> Thresholds {
         if rising {
             self
         } else {
-            Levels2 { lo10: -self.hi90, mid: -self.mid, hi90: -self.lo10, ..self }
+            Thresholds { lo10: -self.hi90, mid: -self.mid, hi90: -self.lo10, ..self }
         }
     }
 

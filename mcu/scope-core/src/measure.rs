@@ -7,7 +7,7 @@
 //! to the screen centre; level values count from the channel's GND marker (`Setup::ch[c].pos`).
 //! The arithmetic is integer with rounding.
 use crate::channel::ChannelId;
-use crate::meas_stream::{LevelResult, SUB, Sums, TimingResult};
+use crate::meas_stream::{SUB, SignalLevels, Sums, TimingResult};
 use crate::user::Probe;
 
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa
@@ -88,7 +88,7 @@ pub fn run_mean_margin_milli(pkpk: u8, period_ps: u64) -> i32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Update {
     /// Record levels (take read 0): extremes, top / base, exact sum and sum of squares of the codes.
-    pub levels: LevelResult,
+    pub levels: SignalLevels,
     /// Edges and widths (take read 1); None = flat record (top == base: no edges to time).
     pub timing: Option<TimingResult>,
     /// The FPGA running mean of this channel (TRIG_MEAN, codes) captured with the take of this record (fw shadow.rs:
@@ -102,7 +102,7 @@ impl Update {
     /// From one channel's take results of the newest record, its running mean and its counter; None without levels
     /// (no finished read 0).
     pub fn of(
-        levels: Option<LevelResult>,
+        levels: Option<SignalLevels>,
         timing: Option<TimingResult>,
         run_mean: Option<i8>,
         stats: StatsRaw,
@@ -151,7 +151,7 @@ impl Update {
     }
 
     /// Frequency in mHz from the record's rising edges: periods per time from the first to the last; None without two.
-    /// Fits u64: 1e12 mSa/s x 256 x half of `Levels::MAX_N` periods < 2^63.
+    /// Fits u64: 1e12 mSa/s x 256 x half of `LevelHistogram::MAX_N` periods < 2^63.
     pub fn freq_milli_hz(&self, rate_milli_sps: u64) -> Option<u64> {
         let (span, periods) = self.timing?.periods()?;
         Some(rate_milli_sps * SUB as u64 * periods / span)
@@ -607,8 +607,8 @@ mod tests {
     extern crate std;
     use std::vec::Vec;
 
-    fn levels(min: i8, max: i8, top: i8, base: i8, n: u32, sum: i64, sq: u64) -> LevelResult {
-        LevelResult { n, min, max, top, base, sum, sq, tone: None }
+    fn levels(min: i8, max: i8, top: i8, base: i8, n: u32, sum: i64, sq: u64) -> SignalLevels {
+        SignalLevels { n, min, max, top, base, sum, sq, tone: None }
     }
 
     #[test]
@@ -668,11 +668,11 @@ mod tests {
             let pops: Vec<u16> = (0..8000)
                 .map(|n| (80.0 * (step * f64::from(n) + 0.3).sin()).round() as i16 as u16)
                 .collect();
-            let mut l = crate::meas_stream::Levels::default();
+            let mut l = crate::meas_stream::LevelHistogram::default();
             l.add(&pops);
             let l = l.finish().unwrap();
             let mut t =
-                crate::meas_stream::Timing::new(crate::meas_stream::Levels2::of(&l).unwrap());
+                crate::meas_stream::Timing::new(crate::meas_stream::Thresholds::of(&l).unwrap());
             t.add(&crate::meas_stream::kept_codes(&pops));
             let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
             let (f, p) = (u.freq_milli_hz(RATE).unwrap(), u.period_ps(RATE).unwrap());
@@ -702,11 +702,11 @@ mod tests {
             let pops: Vec<u16> = (0..8000)
                 .map(|n| (80.0 * (step * f64::from(n) + 0.3).sin()).round() as i16 as u16)
                 .collect();
-            let mut l = crate::meas_stream::Levels::default();
+            let mut l = crate::meas_stream::LevelHistogram::default();
             l.add(&pops);
             let l = l.finish().unwrap();
             let mut t =
-                crate::meas_stream::Timing::new(crate::meas_stream::Levels2::of(&l).unwrap());
+                crate::meas_stream::Timing::new(crate::meas_stream::Thresholds::of(&l).unwrap());
             t.add(&crate::meas_stream::kept_codes(&pops));
             let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
             (u.freq_milli_hz(RATE), u.period_ps(RATE))
@@ -956,15 +956,15 @@ mod tests {
     /// The update of a clipped square phase-locked to the sample clock (meas-alias-v3 review section 4): 4000 samples
     /// of `high` x code 119 then `low` x code -120 per period, through meas_stream Levels / Timing as the fw take.
     fn phase_locked_square(high: usize, low: usize, run_mean: Option<i8>) -> Update {
-        use crate::meas_stream::{Levels, Levels2, Timing};
+        use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
         let period: Vec<u16> = (0..high + low)
             .map(|i| if i < high { u16::from(119i8 as u8) } else { u16::from(-120i8 as u8) })
             .collect();
         let pops: Vec<u16> = period.iter().copied().cycle().take(4000).collect();
-        let mut lv = Levels::default();
+        let mut lv = LevelHistogram::default();
         pops.chunks(64).for_each(|c| lv.add(c));
         let levels = lv.finish();
-        let timing = levels.as_ref().and_then(Levels2::of).map(|l2| {
+        let timing = levels.as_ref().and_then(Thresholds::of).map(|l2| {
             let mut t = Timing::new(l2);
             pops.chunks(64).for_each(|c| t.add(&crate::meas_stream::kept_codes(c)));
             t.finish()
@@ -1092,7 +1092,7 @@ mod tests {
         }
         // levels of 4000 samples (pkpk 239) with take mean `m` relative to ground `pos`: sum = (m / 1000 + pos) x 4000
         let upd = |m: i32, pos: i32| {
-            let l = LevelResult {
+            let l = SignalLevels {
                 sum: i64::from(m) * 4 + i64::from(pos) * 4000,
                 ..levels(-120, 119, 119, -120, 4000, 0, 0)
             };
@@ -1115,7 +1115,7 @@ mod tests {
         assert_eq!(u.run_mean, Some(-1), "-0.001 codes floors to -1, not 0");
         assert_eq!(u.mean_milli_code_at(rate, 0), -1);
         let off = |take: i32, rm: i8| Update {
-            levels: LevelResult { sum: i64::from(take) * 4, ..u.levels },
+            levels: SignalLevels { sum: i64::from(take) * 4, ..u.levels },
             run_mean: Some(rm),
             ..u
         };
