@@ -62,7 +62,7 @@ fn drive_with(bytes: &[u8]) -> Ram {
     for (i, chunk) in bytes.chunks(fat::SECTOR).enumerate() {
         let mut block: Sector = [0u8; fat::SECTOR];
         block[..chunk.len()].copy_from_slice(chunk);
-        v.write_cluster(&mut d, FILE_NAME, &e, i as u32, &block).unwrap();
+        v.write_block_at(&mut d, FILE_NAME, &e, i as u32, &block).unwrap();
     }
     d
 }

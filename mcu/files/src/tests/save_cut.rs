@@ -32,7 +32,7 @@ fn old_file(d: &mut Ram, name: &str, len: u32) {
     let mut s = [0u8; fat::SECTOR];
     let e = v.create_len(d, &mut s, "", name, len).unwrap();
     for c in 0..len.div_ceil(SECTOR) {
-        v.write_cluster(d, name, &e, c, &[b'o'; fat::SECTOR]).unwrap();
+        v.write_block_at(d, name, &e, c, &[b'o'; fat::SECTOR]).unwrap();
     }
 }
 

@@ -1,5 +1,5 @@
 //! A file named by its entry (`write_block`, `check_entry`) is checked as the one named by its path
-//! (`write_cluster`, `check_file`): on every change a PC can make meanwhile both give the same
+//! (`write_block_at`, `check_file`): on every change a PC can make meanwhile both give the same
 //! answer and leave the same bytes.
 use super::*;
 use crate::test_support::MemDisk as Mem;
@@ -82,7 +82,7 @@ fn a_file_by_its_entry_is_checked_as_by_its_path() {
                 for index in 0..4 {
                     let (mut a, mut b) = (changed.copy_image(), changed.copy_image());
                     let data = [0xA5 ^ index as u8; SECTOR];
-                    let by_path = v.write_cluster(&mut a, path, &e, index, &data);
+                    let by_path = v.write_block_at(&mut a, path, &e, index, &data);
                     let by_entry = v.write_block(&mut b, parent, &e, index, &data);
                     assert_eq!(by_entry, by_path, "{what}, block {index}");
                     assert!(a.writes == b.writes && a.d == b.d, "{what}, block {index}");

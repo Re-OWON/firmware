@@ -10,7 +10,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-// File = 2 clusters (copy A = cluster 0, copy B = cluster 1). Each copy is one whole record:
+// File = 2 sectors (`fat::SECTOR`; copy A = sector 0, copy B = sector 1). Each copy is one record:
 //   bytes     content
 //   0..4      magic "NSET"
 //   4..6      format version (LE)
@@ -35,7 +35,7 @@
 // loaded/saved one is not written again (flash wear).
 // The file is created only by `Store::open(.., create = true)`, which the firmware calls only at
 // boot before USB starts (the host owns the drive's metadata while it is mounted); afterwards only
-// in-place cluster rewrites, which fat re-checks against a host change (Error::Changed -> remount +
+// in-place sector rewrites, which fat re-checks against a host change (Error::Changed -> remount +
 // lookup + re-read both headers once, never a create).
 // The saved reference waveforms R1 to R4 (SYSTEM/NREF.BIN, same file rules) = module `nref`.
 // `upgrade_record` is here because the app (fw/src/status_page.rs) and the bootloader
@@ -276,10 +276,14 @@ pub enum SlotOp<const M: usize> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error<E> {
     Fat(fat::Error<E>),
-    /// NSETUP.BIN exists but is not a file of exactly 2 clusters (a host put it there): never written.
+    /// NSETUP.BIN exists but is not a file of exactly 2 sectors (a host put it there): never written.
     BadFile,
-    /// The encoded record fails its own validation (a state field out of range): nothing written.
+    /// What the caller asked to store is out of range (a state field, a slot index): nothing
+    /// written.
     Invalid,
+    /// The copy that holds the newest record reads as damaged, also after the file was found again:
+    /// nothing written, nothing recalled.
+    Damaged,
 }
 
 impl<E> From<fat::Error<E>> for Error<E> {
@@ -502,38 +506,55 @@ fn widen_slots<const M: usize>(out: &mut Sector, old: usize, defaults: &[u8; M])
     }
 }
 
-/// One copy: the record, then 0xFF to the cluster end. A record that does not fit one cluster is a compile error.
-/// `master` = `master_crc` of this unit: the self-cal block is bound to it. `defaults` = the menu values of a factory
-/// state: kept slots of a record stored with fewer menu values (see `widen_slots`) take them for the appended values.
+/// Where the slots S1..S8 of an encoded copy come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slots {
+    /// None is taken over: every slot empty before the `SlotOp`.
+    Empty,
+    /// The buffer holds the newest valid copy: its slot bitmap and slot area stay.
+    Kept,
+}
+
+/// What a copy is written with beside its content.
+#[derive(Clone, Copy, Debug)]
+pub struct Context<'a, const M: usize> {
+    pub seq: u32,
+    /// `master_crc` of this unit: the self-cal block is bound to it.
+    pub master: u32,
+    /// The menu values of a factory state: kept slots of a record stored with fewer menu values
+    /// (see `widen_slots`) take them for the appended values.
+    pub defaults: &'a [u8; M],
+}
+
+/// One copy: the record, then 0xFF to the sector end. A record that does not fit one sector is a
+/// compile error.
 pub fn encode<const M: usize>(
     s: &Saved<M>,
     op: &SlotOp<M>,
-    keep_slots: bool,
-    seq: u32,
-    master: u32,
-    defaults: &[u8; M],
+    from: Slots,
+    ctx: Context<M>,
     out: &mut Sector,
 ) {
     const { assert!(record_len(M) + 4 <= CAL_AT && M <= u16::MAX as usize) }
     let n = record_len(M);
     let l = state_len(M);
     let slots = HEADER + l..HEADER + (1 + SLOTS) * l;
-    if keep_slots && stored_m(out) < M {
-        widen_slots(out, stored_m(out), defaults);
+    let kept = from == Slots::Kept;
+    if kept && stored_m(out) < M {
+        widen_slots(out, stored_m(out), ctx.defaults);
     }
-    // keep_slots: `out` holds the newest valid copy (Store::save read it): its bitmap out[12] + slot area stay.
-    let mut bits = if keep_slots { out[12] } else { 0 };
-    if !keep_slots || matches!(op, SlotOp::ClearAll) {
+    let mut bits = if kept { out[12] } else { 0 };
+    if !kept || matches!(op, SlotOp::ClearAll) {
         bits = 0;
         out[slots.clone()].fill(0);
     }
     out[..slots.start].fill(0xFF);
     out[slots.end..].fill(0xFF);
-    blocks::put_all(s, master, out);
+    blocks::put_all(s, ctx.master, out);
     out[0..4].copy_from_slice(&MAGIC);
     out[4..6].copy_from_slice(&VERSION.to_le_bytes());
     out[6..8].copy_from_slice(&(M as u16).to_le_bytes());
-    out[8..12].copy_from_slice(&seq.to_le_bytes());
+    out[8..12].copy_from_slice(&ctx.seq.to_le_bytes());
     put_state(&s.current, &mut out[HEADER..HEADER + l]);
     if let SlotOp::Put(i, st) = op {
         bits |= 1 << i;

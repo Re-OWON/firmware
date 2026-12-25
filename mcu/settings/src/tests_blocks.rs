@@ -136,7 +136,7 @@ fn full(k: i16) -> Saved<M> {
 
 fn copy_of(s: &Saved<M>, seq: u32) -> Sector {
     let mut b = [0; SECTOR];
-    encode(s, &SlotOp::Keep, false, seq, MASTER, &DEF, &mut b);
+    encode(s, &SlotOp::Keep, Slots::Empty, Context { seq, master: MASTER, defaults: &DEF }, &mut b);
     b
 }
 

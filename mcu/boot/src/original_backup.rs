@@ -159,7 +159,7 @@ pub fn write<D: Disk>(
             };
             bytes.copy_from_slice(&content.to_le_bytes());
         }
-        volume.write_cluster(disk, FILE_NAME, &file, index, buf).map_err(|_| Fault::Write)?;
+        volume.write_block_at(disk, FILE_NAME, &file, index, buf).map_err(|_| Fault::Write)?;
     }
     volume.free_chain(disk, buf, old_chain).map_err(|_| Fault::Write)?;
     open(chip, disk, buf)

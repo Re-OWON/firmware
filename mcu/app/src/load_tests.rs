@@ -8,7 +8,7 @@ use fat::SECTOR;
 use fpgamap::acq::{Slope, Sweep, TrigKind, TrigQual};
 use fpgamap::decode_menu::{Protocol, protocol, with_protocol};
 use fpgamap::start::Setup;
-use settings::{SLOTS, Saved, SlotOp, State, decode, decode_slot, encode};
+use settings::{Context, SLOTS, Saved, SlotOp, Slots, State, decode, decode_slot, encode};
 use ui::menu::{SETTINGS, Setting, UserSettings, appended_values};
 use ui::refs::RefMenuWrite;
 
@@ -74,7 +74,13 @@ fn stored<const M: usize>(st: State<M>) -> [u8; SECTOR] {
     };
     let mut sector = [0u8; SECTOR];
     for slot in 0..SLOTS {
-        encode(&saved, &SlotOp::Put(slot, st), slot > 0, 1, 0, &st.menu, &mut sector);
+        encode(
+            &saved,
+            &SlotOp::Put(slot, st),
+            if slot > 0 { Slots::Kept } else { Slots::Empty },
+            Context { seq: 1, master: 0, defaults: &st.menu },
+            &mut sector,
+        );
     }
     sector
 }

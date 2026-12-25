@@ -198,7 +198,7 @@ fn host_file(d: &mut Ram, name: &str, len: u32, fill: u8) {
     let _ = v.remove(d, &mut s, name);
     let e = v.create_len(d, &mut s, "", name, len).unwrap();
     for c in 0..len.div_ceil(SECTOR) {
-        v.write_cluster(d, name, &e, c, &[fill; fat::SECTOR]).unwrap();
+        v.write_block_at(d, name, &e, c, &[fill; fat::SECTOR]).unwrap();
     }
 }
 

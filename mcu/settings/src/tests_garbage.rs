@@ -87,10 +87,22 @@ fn valid_copy(rng: &mut garbage::Lcg) -> Sector {
     let mut b = [0u8; SECTOR];
     for i in 0..SLOTS {
         if rng.chance(2) {
-            encode(&s, &SlotOp::Put(i, random_state(rng)), i > 0, rng.u32(), MASTER, &DEF, &mut b);
+            encode(
+                &s,
+                &SlotOp::Put(i, random_state(rng)),
+                if i > 0 { Slots::Kept } else { Slots::Empty },
+                Context { seq: rng.u32(), master: MASTER, defaults: &DEF },
+                &mut b,
+            );
         }
     }
-    encode(&s, &SlotOp::Keep, true, rng.u32(), MASTER, &DEF, &mut b);
+    encode(
+        &s,
+        &SlotOp::Keep,
+        Slots::Kept,
+        Context { seq: rng.u32(), master: MASTER, defaults: &DEF },
+        &mut b,
+    );
     assert!(check::<M>(&b).is_some());
     b
 }

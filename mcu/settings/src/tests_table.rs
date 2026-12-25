@@ -77,7 +77,7 @@ fn of_size(len: u32) -> MemDisk {
     let (v, mut buf) = (Volume::mount(&mut d).unwrap(), [0x5A; SECTOR]);
     let e = v.create_len(&mut d, &mut buf, "SYSTEM", "TABLE.BIN", len).unwrap();
     for i in 0..len.div_ceil(SECTOR as u32) {
-        v.write_cluster(&mut Unlocked(&mut d), PATH, &e, i, &buf).unwrap();
+        v.write_block_at(&mut Unlocked(&mut d), PATH, &e, i, &buf).unwrap();
     }
     d.writes.clear();
     d
@@ -89,7 +89,7 @@ fn put_file<D: Disk<Error = ()>>(d: &mut D, bytes: &[u8]) {
     let e = v.lookup(d, PATH).unwrap().unwrap();
     let mut sector = [0; SECTOR];
     sector[..bytes.len()].copy_from_slice(bytes);
-    v.write_cluster(&mut Unlocked(d), PATH, &e, 0, &sector).unwrap();
+    v.write_block_at(&mut Unlocked(d), PATH, &e, 0, &sector).unwrap();
 }
 
 /// A file `len` bytes long with `dest` (a path with mtools' "::") written by the PC: `mcopy` makes a long name where the
@@ -134,7 +134,7 @@ fn with_other_files(mut d: MemDisk) -> MemDisk {
     let (v, mut buf) = (Volume::mount(&mut d).unwrap(), [0; SECTOR]);
     let e = v.create_len(&mut d, &mut buf, "", "KEEP.TXT", 3000).unwrap();
     buf.iter_mut().enumerate().for_each(|(i, b)| *b = (i * 13 + 5) as u8);
-    v.write_cluster(&mut d, "KEEP.TXT", &e, 0, &buf).unwrap();
+    v.write_block_at(&mut d, "KEEP.TXT", &e, 0, &buf).unwrap();
     d.writes.clear();
     d
 }

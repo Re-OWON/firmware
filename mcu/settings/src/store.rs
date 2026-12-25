@@ -3,8 +3,8 @@
 
 use crate::blocks::{self, get_cal, get_cal_on, get_gz, get_hg, get_ph};
 use crate::{
-    COPIES, CalOn, CapPhase, DIR, Error, FILE, MAGIC, PATH, SLOTS, Saved, SlotOp, State, VERSION,
-    check, decode_slot, decode_valid, encode, fixed_file, record_len, stored_m,
+    COPIES, CalOn, CapPhase, Context, DIR, Error, FILE, MAGIC, PATH, SLOTS, Saved, SlotOp, Slots,
+    State, VERSION, check, decode_slot, decode_valid, encode, fixed_file, record_len, stored_m,
 };
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::crc::crc32;
@@ -215,8 +215,8 @@ impl Store {
         s: &Saved<M>,
         op: &SlotOp<M>,
     ) -> Result<bool, Error<D::Error>> {
-        let keep = self.read_valid::<D, M>(disk, buf)?;
-        Self::encode_checked(s, op, keep, self.seq.wrapping_add(1), self.master, defaults, buf)?;
+        let from = self.read_valid::<D, M>(disk, buf)?;
+        self.encode_checked(s, op, from, defaults, buf)?;
         let mut crc = content_crc(buf, record_len(M));
         if self.last == Some(crc) {
             return Ok(false);
@@ -226,16 +226,8 @@ impl Store {
                 // The host changed the drive over USB: find the file again (never create it while
                 // USB runs).
                 self.refind::<D, M>(disk, buf)?;
-                let keep = self.read_valid::<D, M>(disk, buf)?;
-                Self::encode_checked(
-                    s,
-                    op,
-                    keep,
-                    self.seq.wrapping_add(1),
-                    self.master,
-                    defaults,
-                    buf,
-                )?;
+                let from = self.read_valid::<D, M>(disk, buf)?;
+                self.encode_checked(s, op, from, defaults, buf)?;
                 crc = content_crc(buf, record_len(M));
                 if self.last == Some(crc) {
                     return Ok(false);
@@ -251,24 +243,25 @@ impl Store {
         Ok(true)
     }
 
-    /// Encode `s` with `seq` into `buf`; Err(Invalid) when the result fails `check` (never write a
-    /// record that a load would reject; both the first write and its retry go through here); also
-    /// Err(Invalid) for a slot index of `op` past S8, which `encode` would index with.
+    /// Encode `s` as the next record into `buf`; Err(Invalid) when the result fails `check`
+    /// (never write a record that a load would reject; both the first write and its retry go
+    /// through here); also Err(Invalid) for a slot index of `op` past S8, which `encode` would
+    /// index with.
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn encode_checked<E, const M: usize>(
+        &self,
         s: &Saved<M>,
         op: &SlotOp<M>,
-        keep: bool,
-        seq: u32,
-        master: u32,
+        from: Slots,
         defaults: &[u8; M],
         buf: &mut Sector,
     ) -> Result<(), Error<E>> {
         if matches!(op, SlotOp::Put(i, _) | SlotOp::Clear(i) if *i >= SLOTS) {
             return Err(Error::Invalid);
         }
-        encode(s, op, keep, seq, master, defaults, buf);
+        let ctx = Context { seq: self.seq.wrapping_add(1), master: self.master, defaults };
+        encode(s, op, from, ctx, buf);
         if check::<M>(buf).is_some() { Ok(()) } else { Err(Error::Invalid) }
     }
 
@@ -286,29 +279,29 @@ impl Store {
         Ok(())
     }
 
-    /// The newest valid copy into `buf` (true; false = the drive holds none). A copy that does not
-    /// check any more (the host changed the file) -> find the file again and re-scan once, so a
-    /// save never drops S1..S8 by mistake.
+    /// The newest valid copy into `buf` (`Slots::Kept`; `Slots::Empty` = the drive holds none). A
+    /// copy that does not check any more (the host changed the file) -> find the file again and
+    /// re-scan once, so a save never drops S1..S8 by mistake; still not valid = Err(Damaged).
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn read_valid<D: Disk, const M: usize>(
         &mut self,
         disk: &mut D,
         buf: &mut Sector,
-    ) -> Result<bool, Error<D::Error>> {
+    ) -> Result<Slots, Error<D::Error>> {
         for attempt in 0..2 {
             let Some(i) = self.valid else {
-                return Ok(false);
+                return Ok(Slots::Empty);
             };
             self.vol.read(disk, &self.entry, i * SECTOR as u32, buf)?;
             if check::<M>(buf).is_some() {
-                return Ok(true);
+                return Ok(Slots::Kept);
             }
             if attempt == 0 {
                 self.refind::<D, M>(disk, buf)?;
             }
         }
-        Err(Error::Invalid)
+        Err(Error::Damaged)
     }
 
     /// Recall: slot i (0 = S1) from the newest valid copy on the drive; None = empty or no valid
@@ -320,10 +313,9 @@ impl Store {
         defaults: &[u8; M],
         i: usize,
     ) -> Result<Option<State<M>>, Error<D::Error>> {
-        Ok(if self.read_valid::<D, M>(disk, buf)? {
-            decode_slot::<M>(buf, defaults, i)
-        } else {
-            None
+        Ok(match self.read_valid::<D, M>(disk, buf)? {
+            Slots::Kept => decode_slot::<M>(buf, defaults, i),
+            Slots::Empty => None,
         })
     }
 }
