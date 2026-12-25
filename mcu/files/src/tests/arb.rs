@@ -4,7 +4,8 @@
 //! expected samples.
 extern crate std;
 use super::{Ram, file, ram, without};
-use crate::arb::{ARB_FILE_NAMES, ArbLoad, ArbPass, Link, Parser, Start, Take, samples_of};
+use crate::arb::{ARB_FILE_NAMES, ArbLoad, ArbPass, Link, Start, Take, samples_of};
+use crate::arb_text::Parser;
 use crate::{FileResult, LEND_DEADLINE_MS, SECTOR};
 use fat::Volume;
 use fpgamap::gen;
@@ -169,7 +170,8 @@ fn loads_to(text: &[u8], expect: &[u16]) {
 fn arb_load_size() {
     let n = core::mem::size_of::<ArbLoad>();
     std::println!("ArbLoad {n} B");
-    assert!(n <= 88 + core::mem::size_of::<scope_core::gen::TablePreview>());
+    // 108 B + the preview: the parser keeps a `,` and a `;` reading of the line (read byte by byte)
+    assert!(n <= 108 + core::mem::size_of::<scope_core::gen::TablePreview>());
 }
 
 #[test]
@@ -233,6 +235,49 @@ fn arb_number_forms_lines_and_fields() {
     // 9 significant digits kept: 1234567891 and 1234567899 read equal
     assert_eq!(mem_samples(b"1234567891\n1234567899\n"), Err(FileResult::BadFile));
     assert_eq!(mem_samples(b"1.5e300\n-2.5e-300\n").unwrap(), reference(&[1, 0]));
+}
+
+/// A line that holds a `;` is a `;`-separated one: `,` and `.` are both the decimal point, the last
+/// numeric field counts; a line without `;` reads as before. Every chunk cut (the `;` may
+/// come after a `,`) gives the same values.
+#[test]
+fn arb_semicolon_lines_use_the_decimal_comma() {
+    let values = |text: &[u8], cut: usize| {
+        let mut p = Parser::new();
+        let mut v = Vec::new();
+        for part in text.chunks(cut) {
+            v.extend(part.iter().filter_map(|&b| p.byte(b)));
+        }
+        v.extend(p.end());
+        v
+    };
+    for (text, same_as) in [
+        (&b"0;0.5\n"[..], &b"0.5\n"[..]),
+        (b"0;0,5\n", b"0.5\n"),
+        (b"1;-1,5e-3\n", b"-1.5e-3\n"),
+        (b"0,5;0,7\n", b"0.7\n"),
+        (b"0,5;0,7", b"0.7\n"),            // the file ends inside the line
+        (b"Time;Volt\n0;0,5\n", b"0.5\n"), // a header line with `;` is skipped
+        (b"x;1,5\n2;3,5\n", b"3.5\n"),     // the first field is no number: the line is skipped
+        (b"1;2,5;3,25\r\n", b"3.25\n"),
+        (b"0,5\n", b"5\n"), // no `;`: as before, the last comma field
+        (b"1,2,3\n", b"3\n"),
+        (b"0.5\n1,0.25\n", b"0.5\n0.25\n"),
+    ] {
+        let want = values(same_as, same_as.len());
+        for cut in 1..=text.len() {
+            assert_eq!(
+                values(text, cut),
+                want,
+                "{}, chunks of {cut}",
+                String::from_utf8_lossy(text)
+            );
+        }
+    }
+    // through the drive: a German spreadsheet's staircase (index; value with a decimal comma)
+    let vals: Vec<i64> = (0..1000).map(|i| (i / 100) * 10).collect();
+    let text: String = vals.iter().enumerate().map(|(i, v)| format!("{i};{v},0\n")).collect();
+    loads_to(text.as_bytes(), &reference(&vals));
 }
 
 #[test]

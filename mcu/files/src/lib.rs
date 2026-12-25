@@ -42,6 +42,7 @@ macro_rules! numbered_names {
 }
 
 pub mod arb;
+mod arb_text;
 pub mod bode_csv;
 pub mod calib;
 pub mod csv;

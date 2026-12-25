@@ -6,15 +6,20 @@
 //! Text: one value per line; decimal, optional sign, fraction, exponent (`-1.5`, `+.5`, `2e-3`, `7.`); text after the
 //! number in a field is ignored (the volts unit of crate::csv_text rows: `0,-1.23V`). A line whose first field does not
 //! start with a number is skipped (headers, blank lines); of several comma-separated fields the last one that starts
-//! with a number counts. A UTF-8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last line may lack its end. 2..=65536 values.
+//! with a number counts. A line that holds a `;` is read as a `;`-separated one instead (a German
+//! spreadsheet's `0;0,5`): fields end at `;` only, `,` and `.` are both the decimal point, the last
+//! field that starts with a number counts; a line without `;` is read as above.
+//! A UTF-8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last
+//! line may lack its end. 2..=65536 values.
 //! Mapping: virtual sample i (0..TABLE_LEN) = value floor(i x N / TABLE_LEN), scaled min -> 0, max -> 16383 (floor).
 //! Values keep 9 significant digits (more are cut); the scaling works in fixed point with 14 digits relative to the
 //! larger of |min| and |max| (exact for every file whose values need fewer digits).
+use crate::arb_text::{Dec, Parser, code, scaling};
 use crate::{FileResult, Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
 use fpgamap::Bus;
 use fpgamap::gen::{Applied, TableFeed, Upload};
-use scope_core::gen::{FULL, Gen, GenCal, GenRegs, TABLE_LEN, TablePreview};
+use scope_core::gen::{Gen, GenCal, GenRegs, TABLE_LEN, TablePreview};
 
 /// The file of slot 1..8.
 pub const ARB_FILE_NAMES: [&str; 8] = numbered_names!("ARB", "CSV");
@@ -22,287 +27,6 @@ pub const ARB_FILE_NAMES: [&str; 8] = numbered_names!("ARB", "CSV");
 pub const MAX_VALUES: u32 = 65_536;
 /// Fewest values.
 pub const MIN_VALUES: u32 = 2;
-
-/// Mantissa digits kept.
-const DIGITS: u8 = 9;
-const NORM: u32 = 100_000_000; // 10^(DIGITS-1)
-/// Fixed-point digits of the scaling (|value| < 10^14: (v - min) x 16383 stays inside i64).
-const FIXED_DIGITS: i32 = 14;
-
-/// A parsed value: (-1)^neg x m x 10^e, m normalized to NORM..10 x NORM (0 = zero).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Dec {
-    m: u32,
-    e: i16,
-    neg: bool,
-}
-
-impl Dec {
-    fn new(mut m: u32, e: i32, neg: bool) -> Dec {
-        if m == 0 {
-            return Dec::default();
-        }
-        let mut e = e;
-        while m < NORM {
-            m *= 10;
-            e -= 1;
-        }
-        Dec { m, e: e.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16, neg }
-    }
-
-    /// Signed order.
-    fn less(&self, o: &Dec) -> bool {
-        let sign = |d: &Dec| {
-            if d.m == 0 {
-                0
-            } else if d.neg {
-                -1
-            } else {
-                1
-            }
-        };
-        let (a, b) = (sign(self), sign(o));
-        if a != b || a == 0 {
-            return a < b;
-        }
-        let mag_less = (self.e, self.m) < (o.e, o.m);
-        let mag_more = (self.e, self.m) > (o.e, o.m);
-        if a > 0 { mag_less } else { mag_more }
-    }
-
-    /// The value in units of 10^t (cut towards zero); |value| <= 10^(t + 14).
-    fn fixed(&self, t: i32) -> i64 {
-        if self.m == 0 {
-            return 0;
-        }
-        let sh = i32::from(self.e) - t;
-        // `scaling` takes t from the larger exponent, so sh <= FIXED_DIGITS - DIGITS = 5 for every
-        // value of the file (m < 10^9, |mag| < 10^14); the `min` only keeps a value outside the
-        // file in range. The number of values (more than 8192 too) is `Count`'s, not the scale's.
-        debug_assert!(sh <= FIXED_DIGITS - i32::from(DIGITS));
-        let mag = if sh >= 0 {
-            i64::from(self.m) * 10i64.pow(sh.min(5) as u32)
-        } else if sh < -9 {
-            0
-        } else {
-            i64::from(self.m / 10u32.pow((-sh) as u32))
-        };
-        if self.neg { -mag } else { mag }
-    }
-}
-
-/// The scaling of a file with `min` < `max`: (unit exponent, min in units, max - min in units); None = equal at the
-/// fixed-point resolution.
-fn scaling(min: &Dec, max: &Dec) -> Option<(i32, i64, i64)> {
-    let mag = |d: &Dec| if d.m == 0 { (i16::MIN, 0) } else { (d.e, d.m) };
-    let big = if mag(min) > mag(max) { min } else { max };
-    let t = i32::from(big.e) + i32::from(DIGITS) - FIXED_DIGITS;
-    let lo = min.fixed(t);
-    let den = max.fixed(t) - lo;
-    (den > 0).then_some((t, lo, den))
-}
-
-/// Sample code 0..=FULL of `v` under `scaling`.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn code(v: &Dec, (t, lo, den): (i32, i64, i64)) -> u16 {
-    ((v.fixed(t) - lo).clamp(0, den) * i64::from(FULL) / den) as u16
-}
-
-/// Number state of the running field.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Num {
-    /// The file start: a UTF-8 byte order mark EF BB BF is ignored here (only here), anything else is `Lead`.
-    Start,
-    /// EF / EF BB of a byte order mark at the file start seen.
-    Bom1,
-    Bom2,
-    /// Leading blanks.
-    Lead,
-    Sign,
-    /// `.` without a digit before it.
-    Dot,
-    Int,
-    Frac,
-    /// `e` / `E` after the mantissa.
-    ExpE,
-    ExpSign,
-    ExpDig,
-    /// A number ended, the rest of the field is ignored.
-    Done,
-    /// The field does not start with a number.
-    Not,
-}
-
-const NEG: u8 = 1;
-const EXP_NEG: u8 = 2;
-/// The line's first field did not start with a number: the line is skipped.
-const SKIP: u8 = 4;
-/// A later field of the line is running.
-const LATER: u8 = 8;
-/// `cand` holds the line's last numeric field.
-const HAVE: u8 = 16;
-
-/// Byte-by-byte line parser (state kept across clusters).
-#[derive(Clone, Copy, Debug)]
-pub struct Parser {
-    m: u32,
-    e: i16,
-    exp: u16,
-    digits: u8,
-    num: Num,
-    flags: u8,
-    cand: Dec,
-}
-
-impl Default for Parser {
-    fn default() -> Self {
-        Parser::new()
-    }
-}
-
-impl Parser {
-    pub const fn new() -> Parser {
-        Parser {
-            m: 0,
-            e: 0,
-            exp: 0,
-            digits: 0,
-            num: Num::Start,
-            flags: 0,
-            cand: Dec { m: 0, e: 0, neg: false },
-        }
-    }
-
-    fn digit(&mut self, d: u8, frac: bool) {
-        if self.m == 0 && d == 0 {
-            if frac {
-                self.e = self.e.saturating_sub(1);
-            }
-        } else if self.digits < DIGITS {
-            self.m = self.m * 10 + u32::from(d);
-            self.digits += 1;
-            if frac {
-                self.e = self.e.saturating_sub(1);
-            }
-        } else if !frac {
-            self.e = self.e.saturating_add(1);
-        }
-    }
-
-    /// The field ends (`,`, line end, file end).
-    fn field_end(&mut self) {
-        let num = match self.num {
-            Num::Int | Num::Frac | Num::ExpE | Num::ExpSign | Num::ExpDig | Num::Done => true,
-            Num::Start | Num::Bom1 | Num::Bom2 | Num::Lead | Num::Sign | Num::Dot | Num::Not => {
-                false
-            }
-        };
-        if num {
-            let exp =
-                if matches!(self.num, Num::ExpE | Num::ExpSign) { 0 } else { i32::from(self.exp) };
-            let exp = if self.flags & EXP_NEG != 0 { -exp } else { exp };
-            self.cand = Dec::new(self.m, i32::from(self.e) + exp, self.flags & NEG != 0);
-            self.flags |= HAVE;
-        } else if self.flags & LATER == 0 {
-            self.flags |= SKIP;
-        }
-        self.flags = (self.flags & (SKIP | HAVE)) | LATER;
-        (self.m, self.e, self.exp, self.digits, self.num) = (0, 0, 0, 0, Num::Lead); // the file start only is `Start`
-    }
-
-    /// The line ends: its value (None: skipped / no numeric field).
-    fn line_end(&mut self) -> Option<Dec> {
-        self.field_end();
-        let v = (self.flags & (SKIP | HAVE) == HAVE).then_some(self.cand);
-        self.flags = 0;
-        v
-    }
-
-    /// One byte; Some = the value of the line it ended.
-    #[expect(
-        clippy::match_same_arms,
-        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
-    )]
-    pub fn byte(&mut self, b: u8) -> Option<Dec> {
-        match b {
-            b'\n' => return self.line_end(),
-            b',' => {
-                self.field_end();
-                return None;
-            }
-            _ => {}
-        }
-        if self.flags & SKIP != 0 {
-            return None;
-        }
-        let d = b.wrapping_sub(b'0');
-        let num = if self.num == Num::Start && b != 0xEF { Num::Lead } else { self.num };
-        self.num = match (num, b) {
-            (Num::Start, _) => Num::Bom1, // 0xEF
-            (Num::Bom1, 0xBB) => Num::Bom2,
-            (Num::Bom2, 0xBF) => Num::Lead,
-            (Num::Bom1 | Num::Bom2, _) => Num::Not, // a cut mark: text, as any other non-number byte
-            (Num::Lead, b' ' | b'\t' | b'\r') => Num::Lead,
-            (Num::Lead, b'+' | b'-') => {
-                if b == b'-' {
-                    self.flags |= NEG;
-                }
-                Num::Sign
-            }
-            (Num::Lead | Num::Sign, b'.') => Num::Dot,
-            (Num::Lead | Num::Sign | Num::Int, _) if d < 10 => {
-                self.digit(d, false);
-                Num::Int
-            }
-            (Num::Int, b'.') => Num::Frac,
-            (Num::Dot | Num::Frac, _) if d < 10 => {
-                self.digit(d, true);
-                Num::Frac
-            }
-            (Num::Int | Num::Frac, b'e' | b'E') => Num::ExpE,
-            (Num::ExpE, b'+' | b'-') => {
-                if b == b'-' {
-                    self.flags |= EXP_NEG;
-                }
-                Num::ExpSign
-            }
-            (Num::ExpE | Num::ExpSign | Num::ExpDig, _) if d < 10 => {
-                self.exp = (u32::from(self.exp) * 10 + u32::from(d)).min(9_999) as u16;
-                Num::ExpDig
-            }
-            (Num::ExpE | Num::ExpSign, _) => {
-                // an `e` without exponent digits: the mantissa alone
-                self.flags &= !EXP_NEG;
-                self.exp = 0;
-                Num::Done
-            }
-            (Num::Int | Num::Frac | Num::ExpDig | Num::Done, _) => Num::Done,
-            (Num::Lead | Num::Sign | Num::Dot | Num::Not, _) => Num::Not,
-        };
-        None
-    }
-
-    /// The file ends (a last line without its line end).
-    pub fn end(&mut self) -> Option<Dec> {
-        let v = self.line_end();
-        *self = Parser::new();
-        v
-    }
-
-    /// The values of `data` to `each` in order, then the `end` value when `data` is the file's last part; false =
-    /// `each` refused a value (the rest is not parsed).
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-    pub fn run(&mut self, data: &[u8], last: bool, mut each: impl FnMut(Dec) -> bool) -> bool {
-        for &b in data {
-            if let Some(v) = self.byte(b) {
-                if !each(v) {
-                    return false;
-                }
-            }
-        }
-        !last || self.end().is_none_or(each)
-    }
-}
 
 /// The value count and range of a whole text (pass 1 over memory; the job does the same per cluster).
 #[derive(Clone, Copy, Debug, Default)]
@@ -448,11 +172,7 @@ impl ArbLoad {
     pub const fn new() -> ArbLoad {
         ArbLoad {
             parser: Parser::new(),
-            count: Count {
-                n: 0,
-                min: Dec { m: 0, e: 0, neg: false },
-                max: Dec { m: 0, e: 0, neg: false },
-            },
+            count: Count { n: 0, min: Dec::ZERO, max: Dec::ZERO },
             feed: Feed { j: 0, i: 0 },
             upload: Upload::new(),
             preview: TablePreview::new(),
@@ -781,5 +501,6 @@ impl Link {
     }
 }
 
-/// The job's RAM (fw static, the budget <= 96 B with the fw glue).
-const _: () = assert!(core::mem::size_of::<ArbLoad>() <= 88 + core::mem::size_of::<TablePreview>());
+/// The job's RAM (fw static, the budget <= 116 B with the fw glue); the parser keeps a `,` and a `;` reading of the line.
+const _: () =
+    assert!(core::mem::size_of::<ArbLoad>() <= 108 + core::mem::size_of::<TablePreview>());

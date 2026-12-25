@@ -80,7 +80,12 @@ fn time(w: &mut dyn Write, ps: u64) -> fmt::Result {
     scaled(w, ps, &[(3, "nS"), (6, "uS"), (9, "mS")], &(12, "S"))
 }
 
+/// Frequency with a unit: below 1 Hz whole mHz with the screen's 4 significant digits ("4.000mHz",
+/// "14.00mHz", "999.0mHz"); from 1 Hz up 2 decimals in Hz / KHz / MHz (0 = "0.00Hz").
 fn freq(w: &mut dyn Write, milli_hz: u64) -> fmt::Result {
+    if (1..1000).contains(&milli_hz) {
+        return write!(w, "{milli_hz}.{:0>1$}mHz", 0, 3 - milli_hz.ilog10() as usize);
+    }
     scaled(w, milli_hz, &[(3, "Hz"), (6, "KHz")], &(9, "MHz"))
 }
 
@@ -713,6 +718,23 @@ mod tests {
         assert!(!t.contains("V/A"), "{t}");
     }
 
+    /// Below 1 Hz in mHz with the digits of the screen; 0 and 1 Hz up as before.
+    #[test]
+    fn slow_frequencies_are_written_in_millihertz() {
+        let text = |milli_hz| {
+            let mut s = String::new();
+            freq(&mut s, milli_hz).unwrap();
+            s
+        };
+        assert_eq!(text(4), "4.000mHz");
+        assert_eq!(text(14), "14.00mHz");
+        assert_eq!(text(999), "999.0mHz");
+        assert_eq!(text(100), "100.0mHz");
+        assert_eq!(text(1_000), "1.00Hz");
+        assert_eq!(text(1_500), "1.50Hz");
+        assert_eq!(text(0), "0.00Hz");
+    }
+
     #[test]
     fn units_and_rounding() {
         let mut s = String::new();
@@ -726,7 +748,7 @@ mod tests {
         s.push(' ');
         time(&mut s, 5_000_000_000_000).unwrap();
         s.push(' ');
-        freq(&mut s, 999).unwrap();
+        freq(&mut s, 1_000).unwrap();
         s.push(' ');
         freq(&mut s, 12_345_678_901).unwrap();
         assert_eq!(s, "4.00nS 1.00mS 999.99uS 1.00KHz 5.00S 1.00Hz 12.35MHz");
