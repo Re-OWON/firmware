@@ -176,6 +176,10 @@ impl Volume {
     /// Its entry and the long-name entries right before it are marked deleted first (directory
     /// sector), then its chain is freed (FAT, bounded walk): power loss in between leaves lost
     /// clusters only (fsck), never a cross-link.
+    /// A name that crosses a directory sector takes two sector writes; a cut between them is
+    /// accepted, no data is lost: the file stays whole under its short name (what callers look up),
+    /// at most one long-name fragment in front of it, and a retry deletes it (tests_lfn_cut.rs).
+    /// The reverse order would lose the entry and the clusters.
     pub fn remove<D: Disk>(
         &self,
         disk: &mut D,
