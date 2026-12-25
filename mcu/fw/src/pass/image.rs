@@ -76,6 +76,7 @@ pub(crate) fn reload_image(
     // before the restart
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
+    #[cfg(feature = "debug-cmds")]
     if ui.sleeptest.active() {
         crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
     }
@@ -120,7 +121,7 @@ pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_imag
         fpgamap::image::ImageState::Mismatch => false,
         fpgamap::image::ImageState::Missing => true,
     };
-    let (id, map_rev) = image.id_rev();
+    let fpgamap::image::ImageId { id, map_rev } = image.id_rev();
     Some(ui::fpga_image::ImageNote {
         missing,
         ready: image.ready_word(),

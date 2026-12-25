@@ -14,6 +14,7 @@
 //! LINE_CAP ends with the `~` cut tail like every reply; the host drops the partial token.
 use super::line;
 use crate::{Line, ReplyText};
+use fpgamap::glass::Mismatch;
 
 /// The first byte of every raw record line (no text reply starts with it).
 pub const MARK: &[u8] = b"%";
@@ -42,13 +43,40 @@ fn put_word(out: &mut Line, w: u32) {
     let _ = out.put(&buf[i..]);
 }
 
+/// One word token of a record: a flag as 0 / 1, an unsigned value as it is, a signed one with its
+/// sign kept (`-5` is sent as `-5`).
+#[derive(Clone, Copy)]
+pub struct Word(pub(super) u32);
+
+macro_rules! word_from {
+    ($($t:ty as $wide:ty),*) => {$(
+        impl From<$t> for Word {
+            #[inline(always)]
+            fn from(v: $t) -> Word {
+                Word(<$wide>::from(v) as u32)
+            }
+        }
+    )*};
+}
+word_from!(bool as u32, u8 as u32, u16 as u32, u32 as u32, i8 as i32, i16 as i32, i32 as i32);
+
+/// The words of the values `words![a, b, ..]` in wire order, each of a type with a `Word` form: the
+/// list for `Rec::ws` and `put_words` (one call for all; a `Rec::w` each costs more flash).
+macro_rules! words {
+    ($($v:expr),* $(,)?) => {
+        [$($crate::reply::raw::Word::from($v).0),*]
+    };
+}
+pub(crate) use words;
+
 /// The record being written (`rec`).
 pub struct Rec<'a>(&'a mut Line);
 
 impl Rec<'_> {
     /// One word token.
-    pub fn w(&mut self, v: u32) {
-        put_word(self.0, v);
+    #[inline(always)]
+    pub fn w(&mut self, v: impl Into<Word>) {
+        put_word(self.0, v.into().0);
     }
     /// A 64-bit value as two word tokens: the low word, then the high word.
     pub fn w64(&mut self, v: u64) {
@@ -63,15 +91,9 @@ impl Rec<'_> {
         }
     }
     /// A first-mismatch field (x, y, got, expected): `1` + the four words, or five zeros.
-    pub fn first4(&mut self, f: Option<(u16, u16, u16, u16)>) {
-        let (x, y, got, exp) = f.unwrap_or((0, 0, 0, 0));
-        self.ws(&[
-            u32::from(f.is_some()),
-            u32::from(x),
-            u32::from(y),
-            u32::from(got),
-            u32::from(exp),
-        ]);
+    pub fn first4(&mut self, f: Option<Mismatch>) {
+        let m = f.unwrap_or_default();
+        self.ws(&words![f.is_some(), m.x, m.y, m.got, m.expected,]);
     }
     /// A string token: ` ` + `s`. `s` holds no space or control byte (a space would split the
     /// token for the host decoder); every caller passes a name of our own, so only a debug build

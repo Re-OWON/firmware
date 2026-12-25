@@ -20,14 +20,11 @@ use settings::{CapPhase, PhaseKey};
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
 )]
 pub(crate) mod generator;
-#[cfg_attr(
-    not(feature = "debug-cmds"),
-    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
-)]
 mod scan_host;
 
 use generator::Generator;
 use scan_host::ClockScanHost;
+#[cfg(feature = "debug-cmds")]
 pub use scan_host::PHASE_LOG_LEN; // PHASE LOG? pages
 
 use app::command::GenError;

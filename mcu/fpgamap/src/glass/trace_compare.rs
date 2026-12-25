@@ -21,7 +21,7 @@
 
 use crate::spans::{SPAN_COLS, Span};
 
-use crate::glass::{CODE_CH1, CODE_CH2, code_rgb565};
+use crate::glass::{CODE_CH1, CODE_CH2, Mismatch, code_rgb565};
 
 // One plot geometry, compose's (the drawn rows are the judged rows)
 use crate::glass::compose::span_hit as inside;
@@ -42,11 +42,11 @@ pub struct TraceResult {
     pub near: u32,
     pub far: u32,
     /// x, y, read colour, expected colour (0 = no trace colour) of the first mismatch.
-    pub first: Option<(u16, u16, u16, u16)>,
+    pub first: Option<Mismatch>,
     /// Every key pixel (whole screen) vs crate::glass::compose (the MCU's own picture): match / mismatch.
     pub composed: [u32; 2],
     /// x, y, read colour, composed colour of the first composed mismatch.
-    pub composed_first: Option<(u16, u16, u16, u16)>,
+    pub composed_first: Option<Mismatch>,
 }
 
 impl TraceResult {
@@ -120,7 +120,8 @@ impl<'a> TraceCompare<'a> {
         } else {
             self.r.composed[1] += 1;
             if self.r.composed_first.is_none() {
-                self.r.composed_first = Some((x as u16, y as u16, got, want));
+                self.r.composed_first =
+                    Some(Mismatch { x: x as u16, y: y as u16, got, expected: want });
             }
         }
         if !(PLOT_COL0..PLOT_COL0 + PLOT_COLS).contains(&x) || !(FIRST_ROW..=LAST_ROW).contains(&y)
@@ -160,7 +161,7 @@ impl<'a> TraceCompare<'a> {
             self.r.far += 1;
         }
         let exp = expected.map_or(0, |ch| self.colour[ch]);
-        self.r.first.get_or_insert((x as u16, y as u16, got, exp));
+        self.r.first.get_or_insert(Mismatch { x: x as u16, y: y as u16, got, expected: exp });
     }
 }
 
@@ -227,7 +228,15 @@ mod tests {
         shown[0][40].top = 11; // one row higher: CH1 pixel above own top
         let r = judge(&own, &shown);
         assert_eq!((r.extra, r.missing, r.near, r.far), ([1, 0], [0, 0], 1, 0));
-        assert_eq!(r.first, Some(((PLOT_COL0 + 40) as u16, (CENTRE_ROW - 11) as u16, C1, 0)));
+        assert_eq!(
+            r.first,
+            Some(Mismatch {
+                x: (PLOT_COL0 + 40) as u16,
+                y: (CENTRE_ROW - 11) as u16,
+                got: C1,
+                expected: 0
+            })
+        );
         let mut shown = own;
         shown[1][100] = Span { top: 7, bottom: -10 }; // CH2 10 rows short at the bottom
         let r = judge(&own, &shown);
@@ -303,7 +312,15 @@ mod tests {
         }
         let n = (crate::glass::WIDTH * crate::glass::HEIGHT) as u32;
         assert_eq!(t.r.composed, [n - 1, 1]);
-        assert_eq!(t.r.composed_first, Some((35, 44, 0x1234, crate::glass::DEFAULT_PALETTE[13])));
+        assert_eq!(
+            t.r.composed_first,
+            Some(Mismatch {
+                x: 35,
+                y: 44,
+                got: 0x1234,
+                expected: crate::glass::DEFAULT_PALETTE[13]
+            })
+        );
         assert_eq!(t.r.mismatched(), 0); // the grid dot is not a trace pixel
     }
 
@@ -353,7 +370,10 @@ mod tests {
         without.pixel(x, y, p10);
         assert_eq!(with.r.composed, [1, 0]);
         assert_eq!(without.r.composed, [0, 1]);
-        assert_eq!(without.r.composed_first, Some((x as u16, y as u16, p10, 0)));
+        assert_eq!(
+            without.r.composed_first,
+            Some(Mismatch { x: x as u16, y: y as u16, got: p10, expected: 0 })
+        );
         assert_eq!((with.r.mismatched(), without.r.mismatched()), (0, 0)); // palette 10 is no span-count colour
     }
 }

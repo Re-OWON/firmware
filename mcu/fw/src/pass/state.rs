@@ -243,6 +243,7 @@ pub(crate) struct UiState {
     /// Remote use (an SCPI message or a console line) since the last timers poll (= shutdown activity).
     pub(crate) remote_use: bool,
     /// The sleep-current test (console SLEEPTEST, app::sleeptest); its state line is the note.
+    #[cfg(feature = "debug-cmds")]
     pub(crate) sleeptest: app::sleeptest::SleepTest,
     pub(crate) readout: app::readout_view::ReadoutShown, // what the screen last showed of the readout
     /// Full-screen redraw request + the `SCREEN n` test screen: a screen change only requests a redraw; `Sweep::step`

@@ -23,7 +23,7 @@ pub enum Refusal {
     /// A holder of the read-out refuses it: `ERR <command> busy`.
     Busy(ReadBack),
     /// The FPGA image is not this app's; `read` = its id and map_rev: `ERR <command> needs the fpga image ..`.
-    WrongImage { command: ReadBack, read: (u16, u16) },
+    WrongImage { command: ReadBack, read: fpgamap::image::ImageId },
 }
 
 impl ReplyText for Refusal {
@@ -34,7 +34,7 @@ impl ReplyText for Refusal {
             }
             Refusal::WrongImage { command, read } => out.say(crate::reply::screen::wrong_image(
                 command.word(),
-                fpgamap::image::EXPECTED,
+                fpgamap::image::EXPECTED.into(),
                 read,
             )),
         }
@@ -48,7 +48,7 @@ impl ReadBack {
             ScreenCmd::Shot(_) => ReadBack::Shot,
             ScreenCmd::Pixels(_) => ReadBack::Pixels,
             ScreenCmd::BusWriteTest(_) => ReadBack::BusWriteTest,
-            ScreenCmd::Screen(_) => ReadBack::Screen,
+            ScreenCmd::TestScreen(_) => ReadBack::Screen,
             ScreenCmd::Frame => ReadBack::Frame,
             ScreenCmd::Screenshot(target) => ReadBack::Screenshot(*target),
             _ => return None,

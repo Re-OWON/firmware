@@ -45,6 +45,7 @@ pub(crate) fn pass_power(
     }
     hw.uptime.update(now);
     let ms = hw.uptime.ms32();
+    #[cfg(feature = "debug-cmds")]
     if w.ui.sleeptest.active() {
         crate::pass::timers::sleeptest_pass(w.ui, ms, &mut hw.fpga, false);
     }

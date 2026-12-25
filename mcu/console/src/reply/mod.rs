@@ -4,6 +4,10 @@
 //! One file per command domain of the table in lib.rs; the generator replies have no file of their
 //! own: `GEN?`,
 //! `GEN MOD` and `GEN TRIM` are in device.rs, `GEN` and `GENUI?` in keys.rs.
+//!
+//! A text reply (`write!`) widens every small number to `u32` / `i32` first: each further integer
+//! type it prints links its own `Display` code (i8 and i16 cost 174 and 228 B of flash). A record
+//! takes the values as they are (`raw::words!`, `Rec::w`).
 pub mod bus;
 pub mod device;
 pub mod fields;

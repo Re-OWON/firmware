@@ -205,7 +205,7 @@ fn pops_of(hex: &str) -> Vec<u16> {
 }
 
 /// The fw's own measure of a record (shadow.rs Purpose::Measure: Levels pass, then Timing on Levels2::of) in the
-/// SHADOWM? own-field format (fw main.rs ShadowMeas, without `fpga ..`).
+/// SHADOWM? own-field format (fw console_cmd/shadow.rs, without `fpga ..`).
 fn own_measure(pops: &[u16]) -> String {
     use fpgamap::meas_stream::{Levels, Levels2, Timing};
     let mut lv = Levels::default();

@@ -13,7 +13,8 @@
 //! A holder never claims twice at once (its own bit set: refused). `Scan` claims around the phase choice of a start
 //! (fw acquire.rs `Acquire::start`: the takes of `phase::measure`); its entries also query the gate (`refusing`) first
 //! and preempt the shadow before the restart. The window buffer (`Claim::codes`) belongs to Screen and Csv only; the table makes the
-//! two refuse each other (host test `window_users_exclude_each_other`).
+//! two refuse each other (host test `window_users_exclude_each_other`). What each holder uses is in
+//! `uses`; the build fails when two that share something may hold at once.
 //!
 //! The shadow loop (on from boot) ends a run and starts the next one in the same pass, also on a held
 //! record, so a ShadowLoop claim is held at every console dispatch: a Console that it refused got `read-out busy` for
@@ -121,10 +122,67 @@ pub const fn rule(req: Holder, held: Holder) -> Rule {
     Rule::Coexist
 }
 
+/// What a holder reads or writes while it holds.
+#[derive(Clone, Copy)]
+struct Uses {
+    /// The record FIFOs (CMD_TAKE .. CMD_RELEASE).
+    record_fifos: bool,
+    /// The window-code buffer (`Claim::codes`).
+    window_codes: bool,
+    /// The read-back rows 0x60-0x64.
+    readback_rows: bool,
+}
+
+const fn uses(h: Holder) -> Uses {
+    const NOTHING: Uses = Uses { record_fifos: false, window_codes: false, readback_rows: false };
+    const RECORD: Uses = Uses { record_fifos: true, ..NOTHING };
+    match h {
+        Holder::Screen | Holder::Csv => Uses { window_codes: true, ..RECORD },
+        Holder::Shot => Uses { readback_rows: true, ..NOTHING },
+        // its claim only keeps the loop from a new run (files refs.rs `PendingSave`)
+        Holder::RefSave => NOTHING,
+        Holder::Shadow | Holder::ShadowLoop | Holder::Console => RECORD,
+        // a RELOAD behind the same gate configures the FPGA anew, which ends a read-back too
+        Holder::Scan => Uses { readback_rows: true, ..RECORD },
+    }
+}
+
 /// Holders that use the window-code buffer.
 const fn owns_window(h: Holder) -> bool {
-    matches!(h, Holder::Screen | Holder::Csv)
+    uses(h).window_codes
 }
+
+/// The exceptions of the check below: a claim of these ends in the call that took it (a console
+/// command, a segment choice, the phase choice of a start), so no other requester runs while it
+/// holds and most rows leave it out.
+const HELD_WITHIN_ONE_CALL: &[Holder] = &[Holder::Console, Holder::Scan];
+
+/// Two holders with a common resource refuse or preempt each other, in both directions, or the
+/// build fails. The window codes know no exception (`Claim::codes` relies on it); an exception that
+/// no row needs fails too. A row may refuse more (Shot under Csv, ShadowLoop under RefSave).
+const _: () = {
+    let mut needed = 0;
+    let mut pair = 0;
+    while pair < HOLDERS.len() * HOLDERS.len() {
+        let (req, held) = (HOLDERS[pair / HOLDERS.len()], HOLDERS[pair % HOLDERS.len()]);
+        pair += 1;
+        let (a, b) = (uses(req), uses(held));
+        let share_codes = a.window_codes && b.window_codes;
+        let share =
+            share_codes || a.record_fifos && b.record_fifos || a.readback_rows && b.readback_rows;
+        // `claim` itself refuses a holder that holds already
+        if req as u8 == held as u8 || !share || !matches!(rule(req, held), Rule::Coexist) {
+            continue;
+        }
+        assert!(!share_codes, "two holders of the window codes may hold at once");
+        assert!(
+            mask(HELD_WITHIN_ONE_CALL) & bit(held) != 0,
+            "two holders that share a resource may hold at once"
+        );
+        needed |= bit(held);
+    }
+    assert!(needed == mask(HELD_WITHIN_ONE_CALL), "an exception that no row needs");
+};
 
 const fn bit(h: Holder) -> u16 {
     1 << h as u8
@@ -221,6 +279,7 @@ impl<'a> Claim<'a> {
     /// The window-code buffer (Screen and Csv claims only: the table keeps the two apart).
     pub fn codes(&mut self) -> &mut [i8; crate::window::WIN_MAX as usize] {
         assert!(owns_window(self.holder), "{:?} has no window buffer", self.holder);
+        // The check after `uses` proves the exclusion for every holder of the window codes.
         // SAFETY: only a Screen or Csv claim gets here, they refuse each other and a holder claims once, so this is the
         // only live claim with the buffer; the returned `&mut` is tied to this `&mut self`, as every `view` slice is
         // to a `&self` of it, so neither outlives the claim nor overlaps the other (main loop only, no interrupts).

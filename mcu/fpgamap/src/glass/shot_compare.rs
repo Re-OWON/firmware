@@ -6,7 +6,7 @@
 
 use crate::Bus;
 use crate::glass::readback::{SETTLE_MS, WINDOW_PIXELS, WINDOWS, Waiter, Window, read_window};
-use crate::glass::{BAND_ROWS, BandFrame};
+use crate::glass::{BAND_ROWS, BandFrame, Mismatch};
 
 /// Composite read back vs the overlay: every non-key pixel must read its code's colour.
 pub struct ShotCompare {
@@ -21,7 +21,7 @@ pub struct ShotCompare {
     pub shift_prev: u32,
     pub shift_next: u32,
     /// x, y, read colour, expected colour of the first mismatch.
-    pub first: Option<(u16, u16, u16, u16)>,
+    pub first: Option<Mismatch>,
 }
 
 /// Expected colour of pixel p in read order (row-major); None = key, outside the frame or
@@ -109,7 +109,12 @@ pub fn capture_compare<F: BandFrame>(
                     if expected_at(frame, p + 1) == Some(got) {
                         r.shift_next += 1;
                     }
-                    r.first.get_or_insert((x as u16, y as u16, got, exp));
+                    r.first.get_or_insert(Mismatch {
+                        x: x as u16,
+                        y: y as u16,
+                        got,
+                        expected: exp,
+                    });
                 }
             }
             true

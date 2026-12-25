@@ -19,7 +19,8 @@ fat = { path = "../fat" }
 fpga-model = { path = "../fpga-model" }
 
 [features]
-# the shadow loop keeps the result of a console SHADOW run (shadow_loop.rs); hds307s-fw forwards its own debug-cmds
+# the shadow loop keeps the result of a console SHADOW run (shadow_loop.rs) and the sleep-current test of SLEEPTEST (sleeptest.rs,
+# built for host tests too); hds307s-fw forwards its own debug-cmds
 debug-cmds = ["fpgamap/debug-cmds"]
 # the time sums per step tag of LOOP SUMS? (diag.rs); hds307s-fw forwards its own debug-deep
 debug-deep = ["debug-cmds", "fpgamap/debug-deep"]

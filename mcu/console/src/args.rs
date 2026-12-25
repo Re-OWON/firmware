@@ -364,7 +364,7 @@ pub(crate) fn selfcal_set(s: &[u8]) -> Option<SelfcalCmd> {
     // AD is measured only
     let end = selfcal_cell(it.next()?).filter(|&e| e != scope_core::selfcal::Cell::Half)?;
     let code = signed(it.next()?, 4096)? as i16;
-    it.end().then_some(SelfcalCmd::SelfCalSet { ch, range, end, code })
+    it.end().then_some(SelfcalCmd::Set { ch, range, end, code })
 }
 
 /// `FFT 1..` arguments as the view config: window, source 1 CH1 / 2 CH2 / 3 Math / 4 CH1+CH2
@@ -444,10 +444,10 @@ pub(crate) fn key_press(s: &[u8]) -> Result<KeyCmd, KeyError> {
     let name = w.next().unwrap_or_default();
     let key = scope_core::key::Key::from_name(name).ok_or(KeyError::Name)?;
     match w.tail().map(|t| t.split_at_checked(5)) {
-        None => Ok(KeyCmd::Key(key)),
+        None => Ok(KeyCmd::Press(key)),
         Some(Some((word, ms))) if word.eq_ignore_ascii_case(lit!(b"HOLD ")) => dec(ms)
             .filter(|ms| (1..=10000).contains(ms))
-            .map(|ms| KeyCmd::KeyHold(key, ms))
+            .map(|ms| KeyCmd::Hold(key, ms))
             .ok_or(KeyError::Hold),
         Some(_) => Err(KeyError::Name),
     }
@@ -482,9 +482,9 @@ pub(crate) fn shadow_meas(s: &[u8]) -> Option<ShadowCmd> {
     let mut w = Words::strict(s);
     let ch = channel(w.next()?)?;
     match w.tail() {
-        None => Some(ShadowCmd::ShadowMeas(ch)),
-        Some(t) if t == lit!(b"stats 0") => Some(ShadowCmd::ShadowMeasStats(ch, 0)),
-        Some(t) if t == lit!(b"stats 1") => Some(ShadowCmd::ShadowMeasStats(ch, 1)),
+        None => Some(ShadowCmd::Meas(ch)),
+        Some(t) if t == lit!(b"stats 0") => Some(ShadowCmd::MeasStats(ch, 0)),
+        Some(t) if t == lit!(b"stats 1") => Some(ShadowCmd::MeasStats(ch, 1)),
         Some(_) => None,
     }
 }
@@ -501,7 +501,7 @@ pub(crate) fn record_dump(s: &[u8]) -> Option<RecordCmd> {
         l if l == lit!(b"D") => Dump::Display(it.num(0, DUMP_PAGES_MAX)? as u16),
         _ => return None,
     };
-    it.end().then_some(RecordCmd::RecordDump { lane, what })
+    it.end().then_some(RecordCmd::Dump { lane, what })
 }
 
 /// `RTAKE?` arguments `<1|2|12> <1..4>`.
@@ -515,7 +515,7 @@ pub(crate) fn record_takes(s: &[u8]) -> Option<RecordCmd> {
         _ => return None,
     };
     let reps = it.num(1, 4)? as u8;
-    it.end().then_some(RecordCmd::RecordTakes { lanes, reps })
+    it.end().then_some(RecordCmd::Takes { lanes, reps })
 }
 
 /// `SREAD?` arguments `<sector> <page>`.

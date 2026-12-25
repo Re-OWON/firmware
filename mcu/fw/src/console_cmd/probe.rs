@@ -180,7 +180,7 @@ pub(crate) fn bus_read_test(
 pub(crate) fn image_loaded(
     l: &fpgamap::image::Loaded,
 ) -> console::reply::screen::ImageLoaded<'static> {
-    let (id, map_rev) = l.id_rev();
+    let fpgamap::image::ImageId { id, map_rev } = l.id_rev();
     console::reply::screen::ImageLoaded {
         id,
         map_rev,

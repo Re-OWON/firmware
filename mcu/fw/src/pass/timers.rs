@@ -16,6 +16,7 @@ pub(crate) fn key_acts(
     fpga: &mut impl fpgamap::Bus,
 ) -> bool {
     // a key press aborts a running sleep-current test (row 0xB9 = 0); the key is consumed
+    #[cfg(feature = "debug-cmds")]
     if ui.sleeptest.active() {
         sleeptest_pass(ui, ms, fpga, true);
         return false;
@@ -40,12 +41,15 @@ pub(crate) fn timers_poll(
     on_battery: bool,
     fpga: &mut impl fpgamap::Bus,
 ) -> bool {
-    let UiState { timers, menu, remote_use, sleeptest, .. } = ui;
+    #[cfg(feature = "debug-cmds")]
+    let test = ui.sleeptest.active();
+    #[cfg(not(feature = "debug-cmds"))]
+    let test = false;
+    let UiState { timers, menu, remote_use, .. } = ui;
     // a new Turned-on / About minute or flag redraws through ui::screen::dirty
     menu.set_inputs(menu.inputs().with_on_ms(uptime_ms).with_upgrade(upgrade_state()));
     // a running sleep-current test: backlight at the menu Brightness all along (Unlimited, Auto dim Off) and the test is
     // activity (no auto power-off); the key abort path ends it
-    let test = sleeptest.active();
     let chosen = Limits::chosen(settings);
     let limits = if test { chosen.lit() } else { chosen };
     if test && timers.light() {
@@ -65,6 +69,7 @@ pub(crate) fn timers_poll(
 /// The sleep-current test: every main-loop pass (`key` false) the state change writes row 0xB9 and the state line follows
 /// the seconds left, the end writes 0 and shows "SLEEPTEST DONE"; a key (`key` true) aborts: row 0, "SLEEPTEST ABORTED".
 // Cold (a test is a rare console run): own section.
+#[cfg(feature = "debug-cmds")]
 #[inline(never)]
 pub(crate) fn sleeptest_pass(ui: &mut UiState, ms: u32, fpga: &mut impl fpgamap::Bus, key: bool) {
     let tick = if key { ui.sleeptest.abort() } else { ui.sleeptest.tick(ms) };

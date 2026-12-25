@@ -13,7 +13,7 @@ use table::*;
 
 /// One complete console line (not empty) -> its action: the first table row that takes the line,
 /// else `ERR unknown command`.
-pub(crate) fn parse_line<'a>(line: &[u8], stat: &'a dyn Fn(&mut Line)) -> Action<'a> {
+pub(crate) fn parse_line(line: &[u8]) -> Action {
     let g: &'static [u8] = &GRAMMAR;
     let mut at = 0;
     let mut next_row = 0;
@@ -51,7 +51,7 @@ pub(crate) fn parse_line<'a>(line: &[u8], stat: &'a dyn Fn(&mut Line)) -> Action
             }
         }
         let mut out = Action::None;
-        return match action(row, arg, n, stat, &mut out) {
+        return match action(row, arg, n, &mut out) {
             Some(()) => out,
             None => Action::Reply(Reply::Text(err)),
         };
@@ -61,11 +61,11 @@ pub(crate) fn parse_line<'a>(line: &[u8], stat: &'a dyn Fn(&mut Line)) -> Action
 
 /// `ERR line too long` (the line overflowed the buffer); here so its literal is a `parse` named
 /// static (cold).
-pub(crate) fn err_line_too_long() -> Action<'static> {
+pub(crate) fn err_line_too_long() -> Action {
     Action::Reply(Reply::Text(lit!(b"ERR line too long")))
 }
 
 /// `ERR unknown command` (no grammar row took the line).
-pub(crate) fn err_unknown_command() -> Action<'static> {
+pub(crate) fn err_unknown_command() -> Action {
     Action::Reply(Reply::Text(lit!(b"ERR unknown command")))
 }

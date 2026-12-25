@@ -1,15 +1,15 @@
 //! Bus probe replies: `REG`, `DSET`, `DMA?`.
-use super::raw;
+use super::raw::{self, words};
 use crate::{Line, ReplyText};
 
 /// `REG <r> <v>` (read: the value read; write: the value written) as the record `%REG <r> <v>`.
 pub fn reg(reg: u8, value: u16) -> impl ReplyText {
-    move |out: &mut Line| raw::put_words(out, "REG", &[u32::from(reg), u32::from(value)])
+    move |out: &mut Line| raw::put_words(out, "REG", &words![reg, value])
 }
 
 /// `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (the EXMC write timing read back) as the record `%DSET <d> <ctl> <wt>`.
 pub fn dset(d: u8, ctl: u32, wt: u32) -> impl ReplyText {
-    move |out: &mut Line| raw::put_words(out, "DSET", &[u32::from(d), ctl, wt])
+    move |out: &mut Line| raw::put_words(out, "DSET", &words![d, ctl, wt])
 }
 
 /// The results of the `XR?` bus read test.
@@ -36,17 +36,17 @@ pub fn xr(t: &ReadTest) -> impl ReplyText + '_ {
         raw::put_words(
             out,
             "XR",
-            &[
+            &words![
                 t.n,
                 t.wrong,
-                u32::from(t.first_image_id),
-                u32::from(t.first_build),
+                t.first_image_id,
+                t.first_build,
                 t.us,
                 t.ctl,
                 t.wt,
-                u32::from(t.first.is_some()),
+                t.first.is_some(),
                 i,
-                u32::from(got),
+                got,
             ],
         );
     }
@@ -90,24 +90,24 @@ pub fn dma(p: &DmaProbe) -> impl ReplyText + '_ {
         raw::put_words(
             out,
             "DMA",
-            &[
+            &words![
                 p.ones as u32,
-                u32::from(p.first),
-                u32::from(p.r49_ok),
-                u32::from(p.canary),
-                u32::from(p.fixed_src),
-                u32::from(p.src_ok),
-                u32::from(p.fixed_dst),
-                u32::from(p.dst_ok),
-                u32::from(p.fpga_w_ok),
-                u32::from(p.v92_ok),
+                p.first,
+                p.r49_ok,
+                p.canary,
+                p.fixed_src,
+                p.src_ok,
+                p.fixed_dst,
+                p.dst_ok,
+                p.fpga_w_ok,
+                p.v92_ok,
                 p.cycles_92,
-                u32::from(p.v92_first),
-                u32::from(p.v92_last),
+                p.v92_first,
+                p.v92_last,
                 p.changes as u32,
-                u32::from(p.gray),
-                u32::from(p.kind.is_some()),
-                u32::from(p.kind.unwrap_or(0)),
+                p.gray,
+                p.kind.is_some(),
+                p.kind.unwrap_or(0),
                 row92,
             ],
         );

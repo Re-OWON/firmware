@@ -4,18 +4,13 @@
 //! `PLOG?`: raw
 //! records (reply::raw; the host text in the host decoder, pinned by its selftest). Each doc names
 //! the record and the host text.
-use super::raw::{put_words, rec};
+use super::raw::{put_words, rec, words};
 use crate::{Line, ReplyText};
 use scope_core::selfcal::{Cell, Point};
 
-/// A signed field as its record word (sign-extended).
-fn sw(v: impl Into<i32>) -> u32 {
-    v.into() as u32
-}
-
 /// `%SCALCLR <has store>` (host text `SCAL cleared` + ` (no store)` when no settings store exists).
 pub fn cleared(has_store: bool) -> impl ReplyText {
-    move |out: &mut Line| put_words(out, "SCALCLR", &[u32::from(has_store)])
+    move |out: &mut Line| put_words(out, "SCALCLR", &words![has_store])
 }
 
 /// The position of a Self-cal model: range, point (0 / 1), iterations per channel.
@@ -89,26 +84,26 @@ pub fn query<'a>(
         r.ws(&[flags | pct << 8, rpos, u32::from(prog.0) | u32::from(prog.1) << 16]);
         r.text(note);
         if let Some(e) = end {
-            r.ws(&[pw(&e.pos), sw(e.corr[0]), sw(e.corr[1])]);
+            r.ws(&words![pw(&e.pos), e.corr[0], e.corr[1]]);
             for m in e.m.iter().flatten() {
-                r.ws(&[
-                    m.mean_milli_code as u32,
+                r.ws(&words![
+                    m.mean_milli_code,
                     u32::from(m.p2p) | u32::from(m.base as u8) << 8 | u32::from(m.top as u8) << 16,
                 ]);
             }
         }
         for t in steps {
-            r.ws(&[
+            r.ws(&words![
                 u32::from(t.range)
                     | u32::from(t.point.number()) << 8
                     | u32::from(t.iter[0]) << 16
                     | u32::from(t.iter[1]) << 24,
-                t.mean_mc[0] as u32,
-                t.mean_mc[1] as u32,
-                sw(t.before[0]),
-                sw(t.after[0]),
-                sw(t.before[1]),
-                sw(t.after[1]),
+                t.mean_mc[0],
+                t.mean_mc[1],
+                t.before[0],
+                t.after[0],
+                t.before[1],
+                t.after[1],
             ]);
         }
     })
@@ -118,9 +113,9 @@ pub fn query<'a>(
 /// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_CELL, the 20 MHz limit cell, 3 = AD: selfcal::HALF_CELL, gain and trim of the ADC halves).
 pub fn end_codes(ch: u8, end: Cell, codes: &[i16]) -> impl ReplyText + '_ {
     rec("SCALC", move |r| {
-        r.ws(&[u32::from(ch), u32::from(end.number())]);
+        r.ws(&words![ch, end.number()]);
         for code in codes {
-            r.w(sw(*code));
+            r.w(*code);
         }
     })
 }
@@ -146,25 +141,19 @@ pub enum SetOutcome {
 /// (RAM only, lost at power-off)` / `ERR SCAL SET: ...`.
 pub fn set(o: SetOutcome) -> impl ReplyText {
     move |out: &mut Line| match o {
-        SetOutcome::Applied { ch, range, end, code, was } => put_words(
-            out,
-            "SCALSET",
-            &[0, u32::from(ch), u32::from(range), u32::from(end.number()), sw(code), sw(was)],
-        ),
+        SetOutcome::Applied { ch, range, end, code, was } => {
+            put_words(out, "SCALSET", &words![0, ch, range, end.number(), code, was]);
+        }
         SetOutcome::Running => put_words(out, "SCALSET", &[1]),
         SetOutcome::NoCal => put_words(out, "SCALSET", &[2]),
         SetOutcome::NoSuchCell { min, max } => {
-            put_words(out, "SCALSET", &[3, u32::from(min), u32::from(max)]);
+            put_words(out, "SCALSET", &words![3, min, max]);
         }
         SetOutcome::NoSpan { range, end } => {
-            put_words(out, "SCALSET", &[4, u32::from(range), u32::from(end.number())]);
+            put_words(out, "SCALSET", &words![4, range, end.number()]);
         }
         SetOutcome::Code { range, end, code, limit } => {
-            put_words(
-                out,
-                "SCALSET",
-                &[5, u32::from(range), u32::from(end.number()), sw(code), sw(limit)],
-            );
+            put_words(out, "SCALSET", &words![5, range, end.number(), code, limit]);
         }
     }
 }
@@ -183,11 +172,7 @@ pub fn half(
         match outcome {
             None => put_words(out, "SCALHALF", &[0, ch, range]),
             Some(Ok(h)) => {
-                put_words(
-                    out,
-                    "SCALHALF",
-                    &[1, ch, range, sw(h.centre_mc), sw(h.gain), sw(h.trim)],
-                );
+                put_words(out, "SCALHALF", &words![1, ch, range, h.centre_mc, h.gain, h.trim]);
             }
             Some(Err(f)) => {
                 let why = match f {
@@ -220,14 +205,7 @@ pub fn trim(
             Some(Ok((trim, was, in_force, has_store))) => put_words(
                 out,
                 "SCALTRIM",
-                &[
-                    1,
-                    ch,
-                    sw(i32::from(trim)),
-                    sw(i32::from(was)),
-                    u32::from(in_force),
-                    u32::from(has_store),
-                ],
+                &words![1, ch, i32::from(trim), i32::from(was), in_force, has_store,],
             ),
             Some(Err(f)) => {
                 let why = match f {
@@ -277,15 +255,7 @@ pub fn gain(ch: u8, state: Gain) -> impl ReplyText {
                 return put_words(
                     out,
                     "SCALGAIN",
-                    &[
-                        1,
-                        ch,
-                        sw(h.gain),
-                        sw(h.ratio_e5),
-                        sw(h.amp_mc),
-                        u32::from(in_force),
-                        u32::from(has_store),
-                    ],
+                    &words![1, ch, h.gain, h.ratio_e5, h.amp_mc, in_force, has_store,],
                 );
             }
             Gain::Failed(GainFail::NoSignal) => 0,
@@ -319,11 +289,9 @@ pub fn sweep(
         let (ch, range) = (u32::from(ch), u32::from(range));
         match outcome {
             None => put_words(out, "SCALSWEEP", &[0, ch, range]),
-            Some(Ok((idx, even_mc, odd_mc))) => put_words(
-                out,
-                "SCALSWEEP",
-                &[1, ch, range, u32::from(idx), sw(even_mc), sw(odd_mc)],
-            ),
+            Some(Ok((idx, even_mc, odd_mc))) => {
+                put_words(out, "SCALSWEEP", &words![1, ch, range, idx, even_mc, odd_mc]);
+            }
             Some(Err((idx, f))) => {
                 let why = match f {
                     Fail::NoData => 0,
@@ -332,7 +300,7 @@ pub fn sweep(
                     Fail::Range => 3,
                     Fail::NoConverge => 4,
                 };
-                put_words(out, "SCALSWEEP", &[2, ch, range, u32::from(idx), why]);
+                put_words(out, "SCALSWEEP", &words![2, ch, range, idx, why]);
             }
         }
     }
@@ -346,25 +314,25 @@ pub fn fe(f: Option<&scope_core::fe::Fe>) -> impl ReplyText + '_ {
         Some(f) => put_words(
             out,
             "FE",
-            &[
-                u32::from(f.coupling_code[0]),
-                u32::from(f.coupling_code[1]),
-                u32::from(f.atten[0]),
-                u32::from(f.atten[1]),
-                u32::from(f.gain_code[0]),
-                u32::from(f.gain_code[1]),
-                u32::from(f.offset[0]),
-                u32::from(f.offset[1]),
-                u32::from(f.gain[0]),
-                u32::from(f.gain[1]),
-                u32::from(f.adc_ofs[0]),
-                u32::from(f.adc_ofs[1]),
-                u32::from(f.clamp_hi[0]),
-                u32::from(f.clamp_hi[1]),
-                u32::from(f.clamp_lo[0]),
-                u32::from(f.clamp_lo[1]),
-                u32::from(f.gnd_pos[0]),
-                u32::from(f.gnd_pos[1]),
+            &words![
+                f.coupling_code[0],
+                f.coupling_code[1],
+                f.atten[0],
+                f.atten[1],
+                f.gain_code[0],
+                f.gain_code[1],
+                f.offset[0],
+                f.offset[1],
+                f.gain[0],
+                f.gain[1],
+                f.adc_ofs[0],
+                f.adc_ofs[1],
+                f.clamp_hi[0],
+                f.clamp_hi[1],
+                f.clamp_lo[0],
+                f.clamp_lo[1],
+                f.gnd_pos[0],
+                f.gnd_pos[1],
             ],
         ),
         None => put_words(out, "FE", &[]),
@@ -409,7 +377,7 @@ pub fn phase<'a>(p: Option<&'a Phase<'a>>) -> impl ReplyText + 'a {
         };
         let t = p.trace.as_ref();
         let fl = |b: Option<bool>, n: u32| u32::from(b.unwrap_or(false)) << n;
-        r.ws(&[
+        r.ws(&words![
             1 | u32::from(p.check.is_some()) << 1
                 | u32::from(p.key.is_some()) << 2
                 | u32::from(t.is_some()) << 3
@@ -417,7 +385,7 @@ pub fn phase<'a>(p: Option<&'a Phase<'a>>) -> impl ReplyText + 'a {
                 | fl(t.map(|t| t.budget_out), 5)
                 | fl(t.map(|t| t.void.is_some()), 6)
                 | fl(t.map(|t| t.centre_budget_out), 7),
-            u32::from(p.phase),
+            p.phase,
         ]);
         r.tok(p.how);
         if let Some(c) = p.check {
@@ -425,17 +393,17 @@ pub fn phase<'a>(p: Option<&'a Phase<'a>>) -> impl ReplyText + 'a {
         }
         if let Some((k, used)) = p.key {
             r.tok(used);
-            r.ws(&[u32::from(k[0]), u32::from(k[1]), u32::from(k[2])]);
+            r.ws(&words![k[0], k[1], k[2]]);
         }
         if let Some(t) = t {
-            r.ws(&[
-                u32::from(t.att),
+            r.ws(&words![
+                t.att,
                 t.settle,
-                u32::from(t.void.unwrap_or(0)),
+                t.void.unwrap_or(0),
                 t.ms,
-                t.trim[0] as u32,
-                t.trim[1] as u32,
-                u32::from(t.steps),
+                t.trim[0],
+                t.trim[1],
+                t.steps,
             ]);
         }
     })
@@ -446,7 +414,7 @@ pub fn phase<'a>(p: Option<&'a Phase<'a>>) -> impl ReplyText + 'a {
 pub fn phase_err(not_clean: Option<(u16, u16)>) -> impl ReplyText {
     move |out: &mut Line| match not_clean {
         None => put_words(out, "PHERR", &[]),
-        Some((id, rev)) => put_words(out, "PHERR", &[u32::from(id), u32::from(rev)]),
+        Some((id, rev)) => put_words(out, "PHERR", &words![id, rev]),
     }
 }
 
@@ -468,7 +436,7 @@ pub fn plog<'a>(
     entries: impl Iterator<Item = PlogEntry> + 'a,
 ) -> impl ReplyText + 'a {
     rec("PLOG", move |r| {
-        r.ws(&[u32::from(page), count, first]);
+        r.ws(&words![page, count, first]);
         for e in entries {
             r.ws(&[
                 u32::from(e.phase) | u32::from(e.glitch) << 8,

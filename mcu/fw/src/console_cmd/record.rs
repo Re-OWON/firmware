@@ -8,7 +8,7 @@ use console::reply::record as reply;
 use console::{Line, RecordCmd};
 use fpgamap::Bus;
 use fpgamap::start::Setup;
-use fpgamap::take::{self, TakeStats};
+use fpgamap::take;
 use fpgamap::window::{self, Window};
 
 /// Console lines of the held record: re-takes (RTAKE?) and dumps (RDUMP?: header, record and display pages).
@@ -21,8 +21,8 @@ pub(super) fn console_record(
     pending: &mut Pending,
 ) {
     match cmd {
-        RecordCmd::RecordTakes { lanes, reps } => record_takes(out, lanes, reps, hw, acq, pending),
-        RecordCmd::RecordDump { lane, what } => record_dump(out, lane, what, hw, acq, pending),
+        RecordCmd::Takes { lanes, reps } => record_takes(out, lanes, reps, hw, acq, pending),
+        RecordCmd::Dump { lane, what } => record_dump(out, lane, what, hw, acq, pending),
     }
 }
 
@@ -311,6 +311,43 @@ fn drain_points(bus: &mut impl Bus, single: bool, count: usize, mut each: impl F
     }
 }
 
+/// Test rows (console `RTAKE?`): one lane's pops of a plain record take, as codes
+/// (meas_stream::code): count, CRC-32 of the code bytes (zlib), range, and the steps
+/// |c[n] - c[n-1]| > JUMP_CODES (a generator ramp: one per period wrap; any other = a broken
+/// record).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TakeStats {
+    pub(super) n: u32,
+    pub(super) crc: u32,
+    pub(super) min: i8,
+    pub(super) max: i8,
+    pub(super) jumps: u32,
+    last: Option<i8>,
+}
+
+/// Step between two consecutive codes counted as a jump by TakeStats.
+const JUMP_CODES: i16 = 8;
+
+impl TakeStats {
+    pub(super) const fn new() -> Self {
+        TakeStats { n: 0, crc: 0, min: i8::MAX, max: i8::MIN, jumps: 0, last: None }
+    }
+
+    pub(super) fn add(&mut self, pops: &[u16]) {
+        for &p in pops {
+            let c = fpgamap::meas_stream::code(p);
+            self.crc = fpgamap::crc::crc32(self.crc, &[c as u8]);
+            self.min = self.min.min(c);
+            self.max = self.max.max(c);
+            if let Some(l) = self.last {
+                self.jumps += u32::from((i16::from(c) - i16::from(l)).abs() > JUMP_CODES);
+            }
+            self.last = Some(c);
+            self.n += 1;
+        }
+    }
+}
+
 /// One `RDUMP?` take (host test vectors): `n` codes of one lane, their CRC (TakeStats), the requested page.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct RecordDump {
@@ -431,4 +468,32 @@ fn retake_record(
         kick();
     }
     result.map(|()| out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A ramp -128..127 twice (one wrap), popped sign-extended in two chunks: n, CRC = zlib of the
+    /// code bytes in one go, range, 1 jump; a flipped sample changes the CRC and adds 2 jumps.
+    #[test]
+    fn take_stats_ramp() {
+        let codes: std::vec::Vec<i8> =
+            (0..512).map(|i| (i % 256) as u8 as i8).map(|c| c.wrapping_sub(-128i8)).collect();
+        let pops: std::vec::Vec<u16> = codes.iter().map(|&c| i16::from(c) as u16).collect();
+        let mut t = TakeStats::new();
+        t.add(&pops[..100]);
+        t.add(&pops[100..]);
+        let bytes: std::vec::Vec<u8> = codes.iter().map(|&c| c as u8).collect();
+        assert_eq!(
+            (t.n, t.crc, t.min, t.max, t.jumps),
+            (512, fpgamap::crc::crc32(0, &bytes), -128, 127, 1)
+        );
+        let mut bad = pops.clone();
+        bad[300] = 0x0040;
+        let mut u = TakeStats::new();
+        u.add(&bad);
+        assert_ne!(u.crc, t.crc);
+        assert_eq!(u.jumps, 3);
+    }
 }
