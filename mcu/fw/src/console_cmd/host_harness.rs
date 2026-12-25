@@ -953,6 +953,61 @@ mod tests {
         }
     }
 
+    /// The first start of a loaded image was refused: the start that a key, a recall or an SCPI
+    /// message tries again shows the page before its scan, and the live screen comes back.
+    #[test]
+    fn fwhost_a_start_after_a_refused_one_shows_the_page_before_its_scan() {
+        use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
+        use fpgamap::regs::{CMD_CAP_PHASE, MAP_REV};
+        const WORDS: usize = BAND_WORDS * BANDS;
+        let recall = |h: &mut Harness| {
+            let (hw, mut work, ..) = h.s.split();
+            crate::pass::keys::setting_act(hw, &mut work, 1, ui::menu::Act::DefaultSetting);
+        };
+        let retries: [(&str, &dyn Fn(&mut Harness)); 3] = [
+            ("key", &|h| drop(h.line("KEY RUNSTOP"))),
+            ("SCPI", &|h| drop(h.line("SCPI :TRIGger:SWEep NORMal"))),
+            ("recall", &recall),
+        ];
+        for (way, retry) in retries {
+            let mut h = Harness::boot(drive_with(&[]));
+            let s = &mut h.s;
+            let acq = &mut *s.acq;
+            acq.acquire.set_stored_phase(None);
+            s.hw.fpga.ungated().0.rows.answer(MAP_REV.addr(), 12);
+            crate::pass::shadow::scan_preempt(
+                &mut s.hw.fpga,
+                &mut acq.shadow,
+                &mut acq.shadow_loop,
+            );
+            crate::pass::image::after_reload(
+                s.hw,
+                acq,
+                s.ui,
+                s.files,
+                fpgamap::image::Reloaded::Loaded,
+            );
+            assert!(acq.app.acq_setup().is_none(), "{way}: the start is refused");
+            h.passes(300);
+            let rev = fpgamap::image::EXPECTED.1;
+            h.s.hw.fpga.ungated().0.rows.answer(MAP_REV.addr(), rev);
+            let State { hw, ui, .. } = &mut h.s;
+            crate::pass::image::load_image(&mut ui.image, &mut ui.redraw, &mut hw.fpga);
+            h.passes(20);
+            h.s.hw.fpga.ungated().0.clear_log();
+            retry(&mut h);
+            assert!(h.s.acq.app.acq_setup().is_some(), "{way}: it runs now");
+            h.passes(20);
+            let writes = h.s.hw.fpga.ungated().0.writes();
+            let phase = |w: &(u8, u16)| w.0 == CMD_CAP_PHASE.addr();
+            let chosen = writes.iter().position(phase).expect("the scan chooses a phase");
+            let words = |w: &[(u8, u16)]| w.iter().filter(|a| a.0 == OVERLAY_DATA_ADDR).count();
+            let (before, after) = writes.split_at(chosen);
+            assert!(words(before) >= WORDS, "{way}: the page before the scan");
+            assert!(words(after) >= WORDS, "{way}: the live screen after it");
+        }
+    }
+
     /// The generator output is off after every image load; the note says so when it was on.
     #[cfg(feature = "debug-cmds")]
     #[test]

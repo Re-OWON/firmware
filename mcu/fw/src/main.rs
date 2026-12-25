@@ -545,7 +545,7 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(Console);
     // USBTMC service with `remote_facts` / `scpi_apply` (pass/scpi_link.rs) around each SCPI
     // message; a CHn? query's screen read-out start (a host read-out aborts the shadow run).
-    pass_usb_service(&mut hw.fpga, w.acq, w.ui, w.usb, w.files, t.ms);
+    pass_usb_service(hw, w.acq, w.ui, w.usb, w.files, t.ms);
     lap!(UsbService);
     // The shadow run steps within the pass budget (`fpgamap::shadow`, glue shadow.rs), the span
     // upload, the run count and next

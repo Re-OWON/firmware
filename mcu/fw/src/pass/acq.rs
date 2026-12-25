@@ -2,7 +2,7 @@
 //! `pass_timed` (generator modulation, menu timeout, loop hold) and `pass_tasks` (Trigger Center,
 //! Self-cal, autoset, scanned phase, restart).
 use crate::pass::keys::trigger_centre_pending;
-use crate::pass::screen::{BandHw, show_busy_page};
+use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{selfcal_end, store_correction};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Mode, Pass, UiState, Work};
@@ -60,18 +60,9 @@ pub(crate) fn image_loaded_start(
         let w = ref_io.image_loaded(fpga, acq.app.settings());
         acq.app.apply_ref_menu(w);
     }
-    acq.acquire.engine.pause_before_scan();
-    let (app, mut ports) = acq.app_view(&mut *fpga);
-    let mut sequence = app::command::Start::ImageLoaded { fresh };
-    loop {
-        let outcome = app.start(sequence, &mut ports);
-        if !matches!(outcome, acquire::Outcome::ScanDue) {
-            return outcome;
-        }
-        let io = BandHw { fpga: &mut *ports.bus, dma: &mut hw.dma, clock: hw.clock };
-        show_busy_page(ui, io, ui::update_page::Page::CapturePhase);
-        sequence = app::command::Start::Restart;
-    }
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(fpga, &mut page);
+    app.start(app::command::Start::ImageLoaded { fresh }, &mut ports)
 }
 
 #[inline(never)]

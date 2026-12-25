@@ -90,7 +90,7 @@ fn acquire_reply(
         acquire::Outcome::Started => {
             out.say(reply::acq(reply::AcqOutcome::Started { tb: setup.tb }));
         }
-        // ScanDue: only the start of a loaded image pauses before the scan (pass/acq.rs)
+        // ScanDue: never here, a start pauses only with its page (AppPorts::start)
         acquire::Outcome::NoCal | acquire::Outcome::ScanDue => {
             out.say(reply::acq(reply::AcqOutcome::NoCal));
         }

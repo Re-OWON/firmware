@@ -30,5 +30,5 @@ pub(super) fn console_scpi(
             &mut usb.cdc_tx.scpi_reply(),
         );
     }
-    scpi_after(usb, ui, acq, files, t.ms, &mut hw.fpga);
+    scpi_after(usb, ui, acq, files, t.ms, hw);
 }

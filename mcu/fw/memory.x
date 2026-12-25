@@ -122,6 +122,8 @@ SECTIONS
     *(.text.*5files*8FileSave4poll*);
     /* the PC-write guard of SYSTEM/TABLE.BIN: find + arm at each attach of the drive, check only for a block that differs */
     *(.text.*3fat11table_guard* .text.*3mscNt*4Disk11write_phase* .text.*5drive19table_guard_session*);
+    /* the page of a start that scans the capture phase, and of the FPGA update */
+    *(.text.*4pass6screen*8ScanPage4show* .text.*4pass6screen14show_busy_page*);
     *(.text.*4pass5files10files_body* .text.*4pass5files14mask_band_step* .text.*4pass5files8log_step* .text.*4pass5files12arb_requests* .text.*4pass5files8arb_step* .text.*4pass5files10arb_revert* .text.*4pass5files11render_step* .text.*4pass5files13render_failed*);
     /* files::refs RefIo::mask_band_show / mask_band_end: called only from mask_band_step (Mask band upload / take-back, once per Mask
        entry / exit). Symbol-specific globs: a generic instance (mask_band_show::<.., mask_band_step closure>) names mask_band_step only
