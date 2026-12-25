@@ -460,3 +460,53 @@ fn stats_keep_their_unit_while_no_function_is_named() {
     assert!(d.last_function().is_none());
     assert_eq!(stats_line(&d), "Min 5.000 V | Max 5.000 V | Avg 5.000 V");
 }
+
+/// The statistics texts of a session after `frames`, statistics switched on first (Return).
+fn stats_lines(frames: &[[u8; 7]]) -> [std::string::String; 3] {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    let _ = key(&mut d, Key::Return);
+    for f in frames {
+        let _ = d.frame(f);
+    }
+    stats_texts(&view(&d)).unwrap().each_ref().map(|t| t.as_str().into())
+}
+
+/// RECHECK-DMM-RANGE: 1.000 MOhm, then 100.0 Ohm (same function, input and family: no restart). The maximum
+/// is 1 MOhm, never the cut `214748.4`; the unit of the latest reading holds where the value fits.
+#[test]
+fn stats_ohm_range_4_then_range_0_shows_the_maximum_in_the_larger_unit() {
+    let lines = stats_lines(&[
+        pl(0xB, 4, 1000, 0x10, 0x01, 0x20, 0), // 1.000 MOhm
+        pl(0xB, 0, 1000, 0x00, 0x01, 0x20, 0), // 100.0 Ohm
+    ]);
+    assert_eq!(lines, ["Min 100.0 Ω", "Max 1.000 MΩ", "Avg 500.05 kΩ"]);
+}
+
+/// The average alone cut: three readings of 1 MOhm and one of 100 Ohm average to 750.025 kOhm.
+#[test]
+fn stats_average_above_the_i32_range_of_the_latest_unit_is_not_cut() {
+    let m = pl(0xB, 4, 1000, 0x10, 0x01, 0x20, 0);
+    let lines = stats_lines(&[m, m, m, pl(0xB, 0, 1000, 0x00, 0x01, 0x20, 0)]);
+    assert_eq!(lines[2], "Avg 750.03 kΩ");
+}
+
+/// A capacitance pair: 500.0 uF, then 1.000 nF (the chip ranges down in capacitance too).
+#[test]
+fn stats_capacitance_uf_against_nf_is_not_cut() {
+    let lines = stats_lines(&[
+        pl(0xE, 5, 5000, 0x00, 0x01, 0x60, 0), // 500.0 uF
+        pl(0xE, 2, 1000, 0x10, 0x01, 0xA0, 0), // 1.000 nF
+    ]);
+    assert_eq!(lines, ["Min 1.000 nF", "Max 500.00 uF", "Avg 250.00 uF"]);
+}
+
+/// A negative extreme: -1000.0 V, then 10.0 mV on the same DC V input.
+#[test]
+fn stats_negative_extreme_is_not_cut() {
+    let lines = stats_lines(&[
+        pl(3, 4, 10000, 0x01, 0x01, 0x20, 0), // -1000.0 V
+        pl(3, 1, 100, 0x02, 0x01, 0x20, 0),   // 10.0 mV
+    ]);
+    assert_eq!(lines, ["Min -1000.0 V", "Max 10.0 mV", "Avg -500.00 V"]);
+}

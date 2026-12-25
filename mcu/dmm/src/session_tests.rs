@@ -564,3 +564,18 @@ fn stats_ol_frame_without_a_unit_keeps_the_family() {
 fn stats_keep_their_size() {
     assert_eq!(size_of::<Stats>(), 40);
 }
+
+/// RECHECK-DMM-RANGE: -1.2345 A, then 1.000 uA of the same function and input (the unit of the reading is
+/// set by hand: the chip's input fixes it, so the frames alone never mix them): the minimum must not be a cut count.
+#[test]
+fn stats_negative_a_against_ua_is_not_cut() {
+    let mut d = running();
+    d.stats.toggle();
+    let mut big = crate::decode(&pl(9, 2, 12345, 0x09, 0x01, 0x20, 0)).unwrap();
+    big.unit = crate::Unit::A;
+    d.stats.add(&big);
+    d.stats.add(&crate::decode(&pl(9, 2, 1000, 0x10, 0x01, 0x20, 0)).unwrap());
+    assert_eq!(d.stats.unit(), crate::Unit::MicroA);
+    let (min, _, _) = d.stats.values().unwrap();
+    assert!(min.unsigned_abs() < i32::MAX as u32, "{min}");
+}
