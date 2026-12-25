@@ -10,6 +10,7 @@ use crate::clock::APB1_HZ;
 use crate::dma::ReceiveChannel;
 use crate::gpio::{PinMode, PortA};
 use crate::ports::{PortB, PortD, Rcu};
+use core::cell::Cell;
 use dmm::{Plan, Reader, Step};
 use gd32f3::gd32f303 as pac;
 
@@ -105,6 +106,9 @@ pub struct DmmLink {
     pub diag: DmmDiag,
     /// ms of the last `take_newest`.
     consumed_ms: u32,
+    /// ORERR seen since the last `open`: every STAT0 read here (`tx`, `rx_overrun`) is the
+    /// first step of the clear sequence, so the next DMA read of DATA clears the hardware flag.
+    overrun: Cell<bool>,
 }
 
 impl DmmLink {
@@ -127,6 +131,7 @@ impl DmmLink {
             #[cfg(feature = "debug-cmds")]
             diag: DmmDiag::new(),
             consumed_ms: 0,
+            overrun: Cell::new(false),
         }
     }
 
@@ -136,11 +141,22 @@ impl DmmLink {
     pub fn power(&self) -> bool {
         self.power
     }
-    /// USART1 ORERR: a received byte was lost because DMA ch5 did not read DATA within one byte time
-    /// (observable). Sticky until the next open: never cleared here, because the clear sequence (STAT0 then DATA read)
-    /// would take a byte from the DMA ring; `open` clears it before the ring starts.
+    /// USART1 ORERR: a received byte was lost because DMA ch5 did not read DATA within one byte
+    /// time (observable). Sticky until the next open: a latch, because every STAT0 read here (`tx`,
+    /// this one) is followed by a DMA read of DATA, which clears the hardware flag; `open` clears
+    /// the latch before the ring starts.
     pub fn rx_overrun(&self) -> bool {
-        self.usart.stat0.read().orerr().bit_is_set()
+        let _ = self.seen_orerr();
+        self.overrun.get()
+    }
+
+    /// STAT0 read: ORERR is latched; true = TBE (the transmitter is free).
+    fn seen_orerr(&self) -> bool {
+        let stat = self.usart.stat0.read();
+        if stat.orerr().bit_is_set() {
+            self.overrun.set(true);
+        }
+        stat.tbe().bit_is_set()
     }
 
     /// DMA0 ch5 (DMM RX) PRIO field as set in hardware, for the console `DMM` status line.
@@ -179,6 +195,7 @@ impl DmmLink {
         // An overrun from the closed time (USART kept on, ring off): STAT0 then DATA read clears ORERR.
         let _ = u.stat0.read().bits();
         let _ = u.data.read().bits();
+        self.overrun.set(false);
         // SAFETY: BAUD_REG is the USART1 divider computed at compile time from APB1_HZ and the DMM
         // baud rate (it fits the register).
         u.baud.write(|w| unsafe { w.bits(BAUD_REG) });
@@ -281,7 +298,7 @@ impl DmmLink {
     }
     /// One byte to the chip; false while the transmitter is still busy (the step retries on the next poll).
     fn tx(&mut self, b: u8) -> bool {
-        if self.usart.stat0.read().tbe().bit_is_clear() {
+        if !self.seen_orerr() {
             return false;
         }
         // SAFETY: a byte widened to u32 fits the USART data register (9-bit DATA field).
@@ -379,5 +396,28 @@ impl DmmLink {
         self.diag.keep_raw(p, ms);
         #[cfg(not(feature = "debug-cmds"))]
         let _ = ms;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ORERR: u32 = 1 << 3;
+    const TBE: u32 = 1 << 7;
+
+    /// FWB-66: the overrun flag stays seen when a byte is sent after the overrun (`tx` reads
+    /// STAT0, the DMA read of DATA then clears ORERR in the hardware: the clear sequence).
+    #[test]
+    fn rx_overrun_stays_after_a_byte_was_sent() {
+        let (_dma, receive) = crate::dma::Dma::host();
+        let usart = host_usart();
+        let mut link = DmmLink::new(usart, receive);
+        assert!(!link.rx_overrun());
+        drivers::host::set(&usart.stat0, TBE | ORERR);
+        assert!(link.tx(0x55));
+        // the DMA's DATA read completes the clear sequence of the hardware
+        drivers::host::set(&usart.stat0, TBE);
+        assert!(link.rx_overrun(), "sticky until the next open");
     }
 }
