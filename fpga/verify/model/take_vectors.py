@@ -46,6 +46,8 @@ class Bus:
 
     def __init__(self, lines, name, fmt=DUAL):
         self.m, self.lines, self.fmt = Model(), lines, fmt
+        # the FPGA field win_words has no reset; the model's default 1 is not the unit's
+        self.m.set.win_words = 0
         self.pending, self.idx = {}, random.randrange(IDX_MASK)
         self.events, self.popped, self.ready = 0, 0, False
         self.live = None                        # the record in flight as last written to `lines`
@@ -103,6 +105,8 @@ class Bus:
                     setattr(self.m.set, field, waiting)
                 self.pending = {}
             if row in ("cmd_take", "cmd_rewindow"):
+                # the FPGA field has no reset: the MCU writes it before the first take
+                assert self.m.set.win_words, f"{row} before the first win_words write"
                 self.popped = 0
             self.clock(**command)
             for _ in range(WRITE_CLOCKS):
@@ -307,7 +311,8 @@ def stop_after_the_trigger(b):
     b.start(ring_log2=1, pre=20, post=200)
     b.feed(250)
     b.feed(60)                                          # the next record has its trigger
-    b.write(cmd_take=0)
+    # the window rows before the first take, as the MCU writes them (the field has no reset)
+    b.write(win_offset=0, win_words=1, zip_m1=0, cmd_take=0)
     b.check()
     b.write(cmd_take=0, stop_req=1)
     b.check()                                           # waits for the record that still finishes
