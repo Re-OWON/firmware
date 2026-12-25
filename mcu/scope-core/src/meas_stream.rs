@@ -15,6 +15,7 @@ mod levels;
 pub use levels::*;
 
 mod cold;
+use cold::PairMid;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TimingResult {
@@ -412,10 +413,12 @@ pub struct Timing {
     acc: Acc,
     dirs: [Dir; 2],
     r: TimingResult,
-    /// PEAK record (AcqDerived::peak_active): every (min, max) pair is timed as (m, m), m = (min +
-    /// max) >> 1
-    /// (`add_pairs`); `pair_min` = the pair's first code when a chunk ended inside a pair.
+    /// PEAK record (AcqDerived::peak_active): every (min, max) pair is timed as (m, m), m = its
+    /// middle in the scale `pair_mid`, which `lv` has too; `record_lv` = the levels in codes x 2.
+    /// `pair_min` = the pair's first code when a chunk ended inside a pair (`add_pairs`).
     pairs: bool,
+    pair_mid: PairMid,
+    record_lv: Thresholds,
     pair_min: Option<i16>,
     pair_edges: PairEdges,
     long_highs: LongHighs,
@@ -492,6 +495,8 @@ impl Timing {
             dirs: [Dir::default(); 2],
             r: TimingResult::default(),
             pairs: false,
+            pair_mid: PairMid { offset: 0, shift: 1 },
+            record_lv: lv,
             pair_min: None,
             pair_edges: PairEdges::default(),
             long_highs: LongHighs::default(),
@@ -500,16 +505,9 @@ impl Timing {
         }
     }
 
-    /// Timing of a PEAK record (`pairs` = AcqDerived::peak_active of the measured setup): the read
-    /// gets
-    /// (min, max) pairs (low lane, then high lane), which as plain samples alternate between the
-    /// band edges and give a bogus rising crossing inside every falling edge pair (max of the pair
-    /// before above mid, min of the edge pair below, its max above, the next min below). Each pair
-    /// is read as (m, m) instead, m = (min + max) >> 1: one sample per half pair at the nominal
-    /// rate, the levels (read 0) unchanged. The pairs are aligned: the measure take reads from
-    /// record sample 0 (take::record_window) and a pair split across two `add` calls is joined
-    /// (`pair_min`).
-    pub fn with_pairs(lv: Thresholds, pairs: bool) -> Timing {
+    /// `new` for a record that may be one of pairs, their middles in whole codes (`Timing::of`).
+    #[cfg(test)]
+    fn with_pairs(lv: Thresholds, pairs: bool) -> Timing {
         Timing { pairs, ..Timing::new(lv) }
     }
 
@@ -540,7 +538,7 @@ impl Timing {
         reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
     )]
     fn add_pairs(&mut self, pops: &[u8]) {
-        let lv = self.lv;
+        let (lv, PairMid { offset, shift }) = (self.record_lv, self.pair_mid);
         let mut pops = pops;
         if let Some(lo) = self.pair_min {
             let Some((&p, rest)) = pops.split_first() else { return };
@@ -553,10 +551,10 @@ impl Timing {
             let mut k = self.k;
             for (d, pair) in stage.as_chunks_mut::<2>().0.iter_mut().zip(chunk.chunks_exact(2)) {
                 let (lo, hi) = (i16::from(pair[0] as i8), i16::from(pair[1] as i8));
-                let m = (lo + hi) >> 1;
-                self.pair_edges.add(lv, k, [2 * lo, 2 * m, 2 * hi]);
+                let m2 = lo + hi;
+                self.pair_edges.add(lv, k, [2 * lo, m2, 2 * hi]);
                 k += 2;
-                *d = [m as i8 as u8; 2];
+                *d = [((m2 - offset) >> shift) as i8 as u8; 2];
             }
             self.add_samples(&stage[..chunk.len() & !1]);
             if chunk.len() & 1 == 1 {
@@ -793,7 +791,8 @@ impl Timing {
         self.close(false, self.prev);
         // judged by the widths of all parts, those of noise too
         self.r.no_period = self.pair_edges.missed(&self.r, self.k).map(NoPeriod::Missed);
-        self.long_highs.judge_edges(self.lv.hyst, self.squares, &mut self.r);
+        let half_codes = self.pair_mid.shift == 0;
+        self.long_highs.judge_edges(self.record_lv.hyst, half_codes, self.squares, &mut self.r);
         self.r
     }
 }
@@ -934,12 +933,36 @@ mod tests {
         let mut l = LevelHistogram::default();
         pops.chunks(2048).for_each(|c| l.add(c));
         let l = l.finish().unwrap();
-        let t = Thresholds::of(&l).map(|lv| {
-            let mut t = Timing::with_pairs(lv, true);
+        let t = Timing::of(&l, true).map(|mut t| {
             pops.chunks(63).for_each(|c| t.add(&kept_codes(c)));
             t.finish()
         });
         (l, t.unwrap_or_default())
+    }
+
+    /// The middle of a (min, max) pair with an odd sum is half a code: a rounded one moves both
+    /// edges of a small sine.
+    #[test]
+    fn small_sine_of_peak_pairs_has_equal_widths() {
+        for amp in [3.0, 4.0, 6.0] {
+            for period in [16.0, 24.0, 45.5, 60.0, 100.0, 333.0, 900.0] {
+                // on the screen centre, and off it by an odd and by a large number of codes
+                for (phase, off) in [(0.0, 0.0), (0.2, 1.0), (0.4, -87.0), (0.6, 100.0), (0.8, 0.0)]
+                {
+                    let (_, t) =
+                        peak_record(4000, |x| off + amp * (2.0 * PI * (x / period + phase)).sin());
+                    let steps = |widths: Option<Sums>| {
+                        widths.and_then(|w| w.mean()).unwrap_or(0) as f64 / SUB as f64
+                    };
+                    let (high, low) = (steps(t.high_widths()), steps(t.low_widths()));
+                    let half = |w: f64| (w - period / 2.0).abs() <= 0.02 * period;
+                    assert!(
+                        half(high) && half(low),
+                        "{amp} codes at {off}, period {period}, phase {phase}: +W {high} -W {low}"
+                    );
+                }
+            }
+        }
     }
 
     /// Periods from 2.0 to 40 steps, the fast ones close together.
@@ -1213,8 +1236,9 @@ mod tests {
     fn ringing_burst_of_peak_pairs_has_true_widths_duty_and_period() {
         let mut x: Vec<i8> = (0..4000).map(|n| ringing(f64::from(n)).round() as i8).collect();
         x.as_chunks_mut::<2>().0.iter_mut().for_each(|p| p.sort_unstable());
-        let lv = Thresholds::of(&measure(&x).0).unwrap();
-        let mut t = Timing::with_pairs(lv, true);
+        let levels = measure(&x).0;
+        let lv = Thresholds::of(&levels).unwrap();
+        let mut t = Timing::of(&levels, true).unwrap();
         t.add(&x.iter().map(|&c| c as u8).collect::<Vec<u8>>());
         let truth = true_times(4000, f64::from(lv.mid) / 2.0, f64::from(lv.hyst) / 2.0, ringing);
         check_times("pairs", &t.finish(), truth);

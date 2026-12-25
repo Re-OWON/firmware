@@ -34,6 +34,9 @@ const NOISE_LONGEST: i32 = 12 * SUB32;
 /// are those of noise, or of cycles that noise hides. Below, a square of 2.3 steps per period
 /// passes, whose edges are 2 or 3 steps apart.
 const EVEN_VARIANCE: u64 = 15;
+/// The same for a record with half codes (`Timing::of`), 1 / 36 (a deviation of 17 %): without the
+/// rounding of the middles the edges of a signal are more even.
+const EVEN_VARIANCE_HALF_CODES: u64 = 36;
 
 impl LongHighs {
     /// Counts the rising edges of the long high parts only, when `r` holds edges made by noise:
@@ -47,7 +50,13 @@ impl LongHighs {
     // Use: once per record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
-    pub(super) fn judge_edges(&self, hyst: i16, mut squares: u64, r: &mut TimingResult) {
+    pub(super) fn judge_edges(
+        &self,
+        hyst: i16,
+        half_codes: bool,
+        mut squares: u64,
+        r: &mut TimingResult,
+    ) {
         if hyst >= NOISE_HYST {
             return;
         }
@@ -70,12 +79,60 @@ impl LongHighs {
         // n x squares = span^2 x (1 + relative variance). The edges of a pulse train or of data
         // are uneven too, but they swing from 10 % to 90 %
         let (span, n) = r.rise_span();
+        let even = if half_codes { EVEN_VARIANCE_HALF_CODES } else { EVEN_VARIANCE };
         if r.no_period.is_none()
             && u64::from(r.rise.count) * 4 < u64::from(r.rising) * 3
-            && squares / 16 * n * EVEN_VARIANCE > span * span / 16 * (EVEN_VARIANCE + 1)
+            && squares / 16 * n * even > span * span / 16 * (even + 1)
         {
             r.no_period = Some(NoPeriod::Uneven);
         }
+    }
+}
+
+/// The code that stands for the middle of a (min, max) pair: (min + max - `offset`) >> `shift`.
+/// With `shift` 0 (a small signal, `Timing::of`) half codes are kept.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PairMid {
+    pub(super) offset: i16,
+    pub(super) shift: u8,
+}
+
+/// The span (codes) of a PEAK record below which `Timing` keeps the half codes of the middles.
+/// Rounded down, a middle is a quarter of a code low on average: that moves the edges of a sine of
+/// 4 codes by 2 % of its period, those of one of 16 codes by 0.5 %. Up to 128 the code fits i8.
+const HALF_CODE_SPAN: u8 = 32;
+
+impl Timing {
+    /// The timing of the record with these levels, None for a flat one. `pairs` = a PEAK record
+    /// (AcqDerived::peak_active): the read gets
+    /// (min, max) pairs (low lane, then high lane), which as plain samples alternate between the
+    /// band edges and give a bogus rising crossing inside every falling edge pair (max of the pair
+    /// before above mid, min of the edge pair below, its max above, the next min below). Each pair
+    /// is read as (m, m) instead, m = its middle (`PairMid`): one sample per half pair at the
+    /// nominal rate, the levels (read 0) unchanged. The pairs are aligned: the measure take reads
+    /// from record sample 0 (take::record_window) and a pair split across two `add` calls is joined
+    /// (`pair_min`).
+    // Use: once per measure read.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn of(levels: &SignalLevels, pairs: bool) -> Option<Timing> {
+        let record_lv = Thresholds::of(levels)?;
+        let half_codes = pairs && levels.pkpk() < HALF_CODE_SPAN;
+        // min + max is twice the middle: about the middle of the span it fits i8
+        let (offset, scale) =
+            if half_codes { (i16::from(levels.min) + i16::from(levels.max), 2) } else { (0, 1) };
+        let lv = Thresholds {
+            lo10: (record_lv.lo10 - offset) * scale,
+            mid: (record_lv.mid - offset) * scale,
+            hi90: (record_lv.hi90 - offset) * scale,
+            hyst: record_lv.hyst * scale,
+            fit: record_lv.fit * scale,
+        };
+        let mut t = Timing::new(lv);
+        t.pairs = pairs;
+        t.pair_mid = PairMid { offset, shift: u8::from(!half_codes) };
+        t.record_lv = record_lv;
+        Some(t)
     }
 }
 

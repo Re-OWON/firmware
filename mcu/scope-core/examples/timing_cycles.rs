@@ -1,5 +1,5 @@
 //! Cycle proxy of the PEAK Timing measure (meas_stream::Timing, the fw's call order: a Levels pass over the lane's
-//! pops, then `Timing::with_pairs(.., true)` fed 64 u8 codes at a time like fpgamap take-run
+//! pops, then `Timing::of(.., true)` fed 64 u8 codes at a time like fpgamap take-run
 //! `feed_timing`, then `finish`), as a thumbv7em-none-eabihf program for qemu-arm user mode
 //! (fft_cycles.rs is the FFT twin). Build it for thumbv7em with `--features cycle-proxy`, run it
 //! under qemu-arm one instruction per translation block, and count the executed instructions
@@ -122,20 +122,21 @@ mod thumb {
         }
         // read 0: the Levels pass (CHUNK_POPS pieces as take.rs), both lanes
         mark();
-        let mut l2 = [None; 2];
+        let mut levels = [None; 2];
         for (lane, lane_pops) in pops.iter().enumerate() {
             let mut lv = LevelHistogram::default();
             for piece in lane_pops[..2 * pairs].chunks(2048) {
                 lv.add(piece);
             }
-            l2[lane] = lv.finish().as_ref().and_then(Thresholds::of);
+            levels[lane] = lv.finish();
         }
         // read 1: Timing, one marked step per lane (64 u8 codes per `add` as feed_timing, + finish)
         let mut res = [TimingResult::default(); 2];
         for (lane, lane_pops) in pops.iter().enumerate() {
             mark();
-            let Some(l2) = l2[lane] else { continue };
-            let mut t = Timing::with_pairs(l2, true);
+            let Some(mut t) = levels[lane].as_ref().and_then(|l| Timing::of(l, true)) else {
+                continue;
+            };
             let mut stage = [0u8; 64];
             for piece in lane_pops[..2 * pairs].chunks(64) {
                 for (d, &p) in stage.iter_mut().zip(piece) {
@@ -147,7 +148,7 @@ mod thumb {
         }
         mark();
         for (lane, lane_pops) in pops.iter().enumerate() {
-            let Some(l2) = l2[lane] else { continue };
+            let Some(l2) = levels[lane].as_ref().and_then(Thresholds::of) else { continue };
             let (mut zones, mut last) = (0u32, u32::MAX);
             for pair in lane_pops[..2 * pairs].chunks(2) {
                 let m = ((pair[0] as u8 as i8 as i16 + pair[1] as u8 as i8 as i16) >> 1) * 2;

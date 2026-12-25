@@ -35,7 +35,7 @@ use scope_core::fft;
 use scope_core::fft_mcu;
 use scope_core::fft_view::{self, Trace};
 use scope_core::hold::{self, Hold, HoldMode};
-use scope_core::meas_stream::{LevelHistogram, SignalLevels, Thresholds, Timing, TimingResult};
+use scope_core::meas_stream::{LevelHistogram, SignalLevels, Timing, TimingResult};
 use scope_core::setup::Setup;
 use scope_core::spans::LaneOwner;
 use scope_core::spans::{SPAN_COLS, Span};
