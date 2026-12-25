@@ -31,11 +31,7 @@ fn closed_stdout_is_a_sigpipe_death_in_every_printing_option() {
     let gen = tmp_prefix("gen");
     let rec = "%SETUP2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0";
     let setup = "%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3";
-    for args in [
-        vec!["--rects"],
-        vec!["--scope", &scope, setup, rec],
-        vec!["--gen", &gen],
-    ] {
+    for args in [vec!["--rects"], vec!["--scope", &scope, setup, rec], vec!["--gen", &gen]] {
         assert_sigpipe_death(&args);
     }
 }
