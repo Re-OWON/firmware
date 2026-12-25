@@ -101,13 +101,8 @@ impl Store {
         master: u32,
         out: &mut Saved<M>,
     ) -> Result<(Store, Found), Error<D::Error>> {
-        let (vol, entry) = fixed_file::open(
-            disk,
-            buf,
-            &FILE,
-            COPIES * SECTOR as u32,
-            fixed_file::Create::zeros_or_as_is(create),
-        )?;
+        let (vol, entry) =
+            fixed_file::open_readable(disk, buf, &FILE, COPIES * SECTOR as u32, create)?;
         let mut store = Store::unread(vol, entry, master);
         let found = store.scan(disk, buf, Some(out))?;
         Ok((store, found))

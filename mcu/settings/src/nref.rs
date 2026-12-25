@@ -29,13 +29,8 @@ impl RefStore {
         buf: &mut Sector,
         create: bool,
     ) -> Result<RefStore, Error<D::Error>> {
-        let (vol, entry) = fixed_file::open(
-            disk,
-            buf,
-            &FILE,
-            (SLOTS * SECTOR) as u32,
-            fixed_file::Create::zeros_or_as_is(create),
-        )?;
+        let (vol, entry) =
+            fixed_file::open_readable(disk, buf, &FILE, (SLOTS * SECTOR) as u32, create)?;
         Ok(RefStore { vol, entry })
     }
 

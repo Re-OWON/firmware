@@ -6,28 +6,18 @@ use super::{DIR, Error};
 use fat::{Disk, Entry, Sector, Volume};
 
 /// What `open` may write: nothing, or an absent file (made and filled) and a cluster chain that is
-/// broken or shared (mended). `fill` is the fill byte of a new file.
+/// broken or shared (mended). The value is the fill byte of a new file.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub(crate) enum Create {
-    Zeros,
-    /// As `Zeros`; a chain that cannot be mended for want of room stays as it is (still readable).
-    ZerosOrAsIs,
-    No,
-    Ones,
+    Zeros = 0,
+    No = 1,
+    Ones = 0xFF,
 }
 
 impl Create {
     pub(crate) fn zeros(create: bool) -> Create {
         if create { Create::Zeros } else { Create::No }
-    }
-
-    /// As `zeros`; a full drive leaves the file as it is (`Create::ZerosOrAsIs`).
-    pub(crate) fn zeros_or_as_is(create: bool) -> Create {
-        if create { Create::ZerosOrAsIs } else { Create::No }
-    }
-
-    fn fill(self) -> u8 {
-        if self == Create::Ones { 0xFF } else { 0 }
     }
 }
 
@@ -46,8 +36,7 @@ fn usable(e: &Entry, len: u32) -> bool {
 /// with the drive lent) make DIR and the file when absent: `len` bytes, every sector filled as
 /// it says before the file has its name, so a power cut never leaves one with older bytes. A file
 /// whose cluster chain is broken or shared with another file then gets a whole one of its own, with
-/// the sectors that can still be read (`Volume::mend_chain`); without room (`ZerosOrAsIs`) the
-/// file stays as it is.
+/// the sectors that can still be read (`Volume::mend_chain`).
 pub(crate) fn open<D: Disk>(
     disk: &mut D,
     buf: &mut Sector,
@@ -59,17 +48,13 @@ pub(crate) fn open<D: Disk>(
     let entry = match vol.lookup(disk, file.path)? {
         Some(e) if !usable(&e, len) => return Err(Error::BadFile),
         Some(e) if create == Create::No => e,
-        Some(e) => match vol.mend_chain(disk, buf, e) {
-            // The data stays readable; a write is refused while the chain is shared (`refind`).
-            Err(fat::Error::NoSpace) if create == Create::ZerosOrAsIs => e,
-            mended => mended?,
-        },
+        Some(e) => vol.mend_chain(disk, buf, e)?,
         None if create == Create::No => return Err(Error::Fat(fat::Error::NotFound)),
         None => {
             if vol.lookup(disk, DIR)?.is_none() {
                 vol.mkdir(disk, buf, "", DIR)?;
             }
-            vol.create_filled(disk, buf, DIR, file.name, len, create.fill())?
+            vol.create_filled(disk, buf, DIR, file.name, len, create as u8)?
         }
     };
     Ok((vol, entry))
@@ -93,4 +78,23 @@ pub(crate) fn refind<D: Disk>(
         return Err(Error::BadFile);
     }
     Ok(e)
+}
+
+/// `open` for the files that hold the user's data (NSETUP.BIN, NREF.BIN). `create` as in `open`;
+/// when it finds no room to mend a chain, the file is opened as it is: its data stays readable, and
+/// a write into it is refused while the chain is shared (`refind`, `Volume::owns_chain`).
+pub(crate) fn open_readable<D: Disk>(
+    disk: &mut D,
+    buf: &mut Sector,
+    file: &Fixed,
+    len: u32,
+    create: bool,
+) -> Result<(Volume, Entry), Error<D::Error>> {
+    match open(disk, buf, file, len, Create::zeros(create)) {
+        Err(Error::Fat(fat::Error::NoSpace)) => match open(disk, buf, file, len, Create::No) {
+            Err(Error::Fat(fat::Error::NotFound)) => Err(Error::Fat(fat::Error::NoSpace)),
+            as_is => as_is,
+        },
+        opened => opened,
+    }
 }
