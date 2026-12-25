@@ -30,9 +30,10 @@ ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::scr
          r'pass::screen::hot::sweep_track$', r'pass::screen::pass_draw$')
 # A root whose function is inlined into another one has no symbol of its own: the pattern then
 # names the function that holds its body, and that one must match instead. The holder is checked,
-# not walked (it may sit in slow flash): the callees of the inlined body are walked through the
-# roots that body calls. draw_screen is one call, ui::screen::draw (a root too); its body is the
-# closure of console_cmd's frame_command (the closures of finish_sweep and pass_draw call it).
+# not walked itself (it may sit in slow flash): its direct callees are roots, so a slow call
+# added to the inlined body is found. draw_screen is one call, ui::screen::draw (a root too);
+# its body is the closure of console_cmd's frame_command (the closures of finish_sweep and
+# pass_draw call it).
 INLINED_INTO = {
     r'pass::screen::draw_screen$': r'console_cmd::screen::frame_command::<.*>::\{closure#0\}$',
 }
@@ -81,16 +82,19 @@ def strip_hash(n):
     return re.sub(r'\[[0-9a-f]+\]', '', n)
 
 
-def find_roots(patterns, name_of, starts, inlined=INLINED_INTO):
+def find_roots(patterns, name_of, starts, inlined=INLINED_INTO, calls=None):
     """([root addresses], [FAIL lines]): every pattern of `patterns` must match a symbol of `starts`
     (address -> symbol), by name_of(address); a pattern in `inlined` with none needs a symbol for the
-    function that holds its body instead (checked, not walked). A pattern with no symbol, at all or
-    in the holder, is a FAIL line of its own: its callees would go unchecked."""
+    function that holds its body instead: the holder is not a root, its direct callees (`calls`:
+    address -> set of callee addresses) are. A pattern with no symbol, at all or in the holder, is
+    a FAIL line of its own: its callees would go unchecked."""
     roots, fails = [], []
     for pat in patterns:
         hit = [a for a in starts if re.search(pat, name_of(a))]
         if not hit and pat in inlined:
-            if not any(re.search(inlined[pat], name_of(a)) for a in starts):
+            holders = [a for a in starts if re.search(inlined[pat], name_of(a))]
+            roots += [t for h in holders for t in (calls or {}).get(h, ())]
+            if not holders:
                 fails.append('FAIL hot-path root %s: no symbol, and its holder %s matches none'
                              % (pat, inlined[pat]))
         elif not hit:
@@ -179,21 +183,23 @@ def roots_selftest():
     so a lone unmatched pattern passed; here each unmatched pattern is one FAIL line, an inlined one
     is judged by its holder."""
     holder = 'console_cmd::screen::frame_command::<G>::{closure#0}'
-    starts = {0x100: 'ui::screen::draw', 0x200: 'pass::screen::pass_draw', 0x300: holder}
+    starts = {0x100: 'ui::screen::draw', 0x200: 'pass::screen::pass_draw', 0x300: holder,
+              0x400: 'ui::slow_callee'}
     name = lambda a: starts[a]
     ds = r'pass::screen::draw_screen$'
     inlined = INLINED_INTO
+    callees = {0x300: {0x400}}   # a slow call added to the inlined body
     cases = [
         ('all matched', (r'ui::screen::draw$', r'pass::screen::pass_draw$'), {}, 2, 0),
         ('one unmatched of two', (r'ui::screen::draw$', r'pass::screen::gone$'), {}, 1, 1),
         ('two unmatched', (r'a::b$', r'c::d$'), {}, 0, 2),
-        ('inlined, holder matches (not a root)', (ds,), inlined, 0, 0),
+        ('inlined, holder matches (not a root, its callees are)', (ds,), inlined, 1, 0),
         ('inlined, holder renamed', (ds,), {ds: r'no::holder$'}, 0, 1),
         ('inlined, no mark', (ds,), {}, 0, 1),
     ]
     good = 0
     for what, pats, mark, n_roots, n_fail in cases:
-        roots, fails = find_roots(pats, name, starts, mark)
+        roots, fails = find_roots(pats, name, starts, mark, callees)
         ok = (len(roots), len(fails)) == (n_roots, n_fail)
         good += ok
         print('%s  roots: %s -> %d root(s), %d FAIL line(s)'
@@ -235,7 +241,7 @@ def main():
                 calls[cur].add(t)
     if '--inline' in sys.argv:
         return inline_check(starts, dem, calls)
-    roots, fails = find_roots(ROOTS, lambda a: dem.get(starts[a], starts[a]), starts)
+    roots, fails = find_roots(ROOTS, lambda a: dem.get(starts[a], starts[a]), starts, calls=calls)
     for f in fails:
         print(f)
     if fails:
@@ -312,7 +318,7 @@ def memx_list(path, names, write):
 def inline_check(starts, dem, calls):
     """--inline: MUST_INLINE functions reachable (out of line) from INLINE_ROOTS, each with its callers."""
     name = lambda a: dem.get(starts[a], starts[a])
-    roots, fails = find_roots(INLINE_ROOTS, name, starts)
+    roots, fails = find_roots(INLINE_ROOTS, name, starts, calls=calls)
     for f in fails:
         print(f)
     if fails:
