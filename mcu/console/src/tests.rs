@@ -4,7 +4,6 @@ use super::*;
 use scope_core::channel::ChannelId;
 use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 use scope_core::selfcal::Cell;
-use scope_core::take::DeferMode;
 use scope_core::take::{FftSize, FftSource, FftTake};
 use scope_core::take_loop_args::TakeLoop;
 use std::vec::Vec;
@@ -510,19 +509,6 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(line(&mut c, b"SHADOW DEPTH 8000", end), Action::Reply(_)));
         assert!(matches!(
-            line(&mut c, b"SHADOW DEFER 0", end),
-            Action::TakeRun(TakeRunCmd::Defer(DeferMode::Off))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW DEFER 1", end),
-            Action::TakeRun(TakeRunCmd::Defer(DeferMode::Wanted))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW DEFER 2", end),
-            Action::TakeRun(TakeRunCmd::Defer(DeferMode::Overdue))
-        ));
-        assert!(matches!(line(&mut c, b"SHADOW DEFER 3", end), Action::Reply(_)));
-        assert!(matches!(
             line(&mut c, b"SHADOW CHAIN", end),
             Action::TakeRun(TakeRunCmd::Chain(None))
         ));
@@ -991,7 +977,7 @@ fn every_command_maps_to_its_action() {
     assert!(matches!(line(&mut c, b"DMM?", b'\r'), Action::Device(DeviceCmd::DmmRead)));
     assert!(matches!(line(&mut c, b"DMMUI?", b'\r'), Action::Device(DeviceCmd::DmmUi)));
     assert!(!matches!(line(&mut c, b"DMMUI", b'\r'), Action::Device(DeviceCmd::DmmUi)));
-    // DMMTX, DMMPAT, S1BUS? and SHADOW SPREAD (the set and the query form) had no user and are gone: unknown in every build
+    // DMMTX, DMMPAT, S1BUS? and SHADOW SPREAD and SHADOW DEFER had no user and are gone: unknown in every build
     for gone in [
         &b"DMMTX cc"[..],
         b"DMMTX 5",
@@ -1002,6 +988,7 @@ fn every_command_maps_to_its_action() {
         b"S1BUS?",
         b"SHADOW SPREAD",
         b"SHADOW SPREAD 3000",
+        b"SHADOW DEFER 2",
     ] {
         assert_eq!(
             reply_text(line(&mut c, gone, b'\r')),
@@ -1051,11 +1038,6 @@ fn numeric_arguments_are_range_checked() {
         line(&mut c, b"GENZ -4096", b'\n'),
         Action::Device(DeviceCmd::GenTrim(-4096))
     ));
-    assert!(matches!(
-        line(&mut c, b"SHADOW DEFER 2", b'\n'),
-        Action::TakeRun(TakeRunCmd::Defer(DeferMode::Overdue))
-    ));
-    assert_eq!(reply_text(line(&mut c, b"SHADOW DEFER 3", b'\n')), b"ERR SHADOW DEFER <0|1|2>\r\n");
     assert!(matches!(
         line(&mut c, b"SHADOWM? 2", b'\n'),
         Action::TakeRun(TakeRunCmd::Meas(ChannelId::Ch2))

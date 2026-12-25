@@ -123,7 +123,6 @@ Builds with `debug-cmds` only:
 | `PHASE LOG? <page>` | records of the last scan, 12 per page, page 0..3 | `%PLOG` `selfcal.rs` `plog` |
 | `PHASE <0..63>` | this phase until the next FPGA configuration | the `PHASE?` line, or `ERR PHASE no scope image` |
 | `SHADOW`, `SHADOW FFT <8\|16> <1\|2> <RECT\|HANN\|FLAT> [RAW]` | one take run on the held record, with the FFT; `RAW` keeps the input codes and computes nothing. Send `SHADOW LOOP 0` first: the loop starts its next run at once | `SHADOW started` or `ERR SHADOW <why>` |
-| `SHADOW DEFER <0\|1\|2>` | deferred FFT compute: off, a step per pass while the next FFT is wanted, a step per pass only when overdue | `SHADOW DEFER <n>` |
 | `SHADOW CHAIN`, `SHADOW CHAIN <0\|1>` | 1 = a second compute step in a pass that has room | `SHADOW CHAIN <0\|1>` |
 | `SHADOW DEPTH <0\|8192\|16384>` | record depth in samples, 0 = the menu's; restarts the acquisition | `SHADOW DEPTH <samples> started <0\|1>` or `ERR SHADOW DEPTH read-out busy` |
 | `SHADOW LOOP 0`, `SHADOW LOOP 1`, `SHADOW LOOP FFT <8\|16> <1\|2> <RECT\|HANN\|FLAT>` | take runs back to back, on from boot: they give the traces and the measurements | `SHADOW LOOP <on\|off>` |

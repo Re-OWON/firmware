@@ -164,7 +164,7 @@ pub(crate) struct AcqState {
     /// `TakeRunTuning::defer_spread_us`, fixed at boot
     #[cfg(feature = "debug-cmds")]
     pub(crate) defer_spread_us: u32,
-    /// `TakeRunTuning::defer_mode`, set by the console (`SHADOW DEFER 0|1|2`)
+    /// `TakeRunTuning::defer_mode`, fixed at boot
     #[cfg(feature = "debug-cmds")]
     pub(crate) take_run_defer: DeferMode,
     /// `TakeRunTuning::compute_chain`, set by the console (`SHADOW CHAIN 0|1`)

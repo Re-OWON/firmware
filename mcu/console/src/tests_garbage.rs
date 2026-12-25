@@ -82,7 +82,6 @@ const HEADS: &[&str] = &[
     "SETUP3?",
     "SHADOW",
     "SHADOWC?",
-    "SHADOW DEFER",
     "SHADOW DEPTH",
     "SHADOWF?",
     "SHADOW FFT",

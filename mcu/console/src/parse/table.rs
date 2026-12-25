@@ -291,10 +291,6 @@ grammar! {
             Action::Selfcal(SelfcalCmd::PhaseSet(n as u8)),
         // TakeRunner
         SHADOW: exact(b"SHADOW") => Action::TakeRun(TakeRunCmd::Start(None)),
-        SHADOW_DEFER: rest(b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>") => match arg {
-            [b' ', d] => Action::TakeRun(TakeRunCmd::Defer(scope_core::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
-            _ => return None,
-        },
         SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::TakeRun(TakeRunCmd::Chain(None)),
         SHADOW_CHAIN_N: number(b"SHADOW CHAIN ", 0, 1, b"ERR SHADOW CHAIN [0|1]") =>
             Action::TakeRun(TakeRunCmd::Chain(Some(n == 1))),
