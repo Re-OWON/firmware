@@ -326,6 +326,40 @@ impl PairEdges {
     }
 }
 
+/// The high parts longer than 1 / `NOISE_WIDTH` of the longest one so far, and the times of their
+/// rising edges. Noise larger than hyst crosses mid several times at a slow edge: the parts between these
+/// crossings are short, the one of each cycle is long.
+#[derive(Clone, Copy, Debug, Default)]
+struct LongHighs {
+    longest: i32,
+    count: u32,
+    first: i32,
+    last: i32,
+}
+
+/// See `LongHighs`. With 4 a noisy square of a few codes loses right periods: single samples that
+/// noise takes to the other side split its high parts into halves and quarters.
+const NOISE_WIDTH: i32 = 6;
+
+impl LongHighs {
+    /// The high part of `width` that begins at `rise` (1/256 steps); once per falling edge.
+    #[inline(always)]
+    fn add(&mut self, rise: i32, width: i32) {
+        if width > self.longest * NOISE_WIDTH {
+            // all parts before it were short ones
+            self.count = 0;
+        }
+        self.longest = self.longest.max(width);
+        if width * NOISE_WIDTH > self.longest {
+            if self.count == 0 {
+                self.first = rise;
+            }
+            self.last = rise;
+            self.count += 1;
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
     lv: Thresholds,
@@ -344,6 +378,7 @@ pub struct Timing {
     pairs: bool,
     pair_min: Option<i16>,
     pair_edges: PairEdges,
+    long_highs: LongHighs,
     /// `zone_thresholds(lv)`: the zone fast path of `add_samples`.
     th: [i16; 7],
 }
@@ -417,6 +452,7 @@ impl Timing {
             pairs: false,
             pair_min: None,
             pair_edges: PairEdges::default(),
+            long_highs: LongHighs::default(),
             th: zone_thresholds(&lv),
         }
     }
@@ -462,17 +498,11 @@ impl Timing {
     )]
     fn add_pairs(&mut self, pops: &[u8]) {
         let lv = self.lv;
-        let read = |edges: &mut PairEdges, k: i32, lo: i16, hi: i16| {
-            let m = (lo + hi) >> 1;
-            edges.add(lv, k, [2 * lo, 2 * m, 2 * hi]);
-            m as i8 as u8
-        };
         let mut pops = pops;
         if let Some(lo) = self.pair_min {
             let Some((&p, rest)) = pops.split_first() else { return };
             self.pair_min = None;
-            let m = read(&mut self.pair_edges, self.k, lo, i16::from(p as i8));
-            self.add_samples(&[m; 2]);
+            self.add_pairs(&[lo as i8 as u8, p]);
             pops = rest;
         }
         let mut stage = [0u8; PAIR_STAGE];
@@ -480,10 +510,10 @@ impl Timing {
             let mut k = self.k;
             for (d, pair) in stage.as_chunks_mut::<2>().0.iter_mut().zip(chunk.chunks_exact(2)) {
                 let (lo, hi) = (i16::from(pair[0] as i8), i16::from(pair[1] as i8));
-                let m = read(&mut self.pair_edges, k, lo, hi);
+                let m = (lo + hi) >> 1;
+                self.pair_edges.add(lv, k, [2 * lo, 2 * m, 2 * hi]);
                 k += 2;
-                d[0] = m;
-                d[1] = m;
+                *d = [m as i8 as u8; 2];
             }
             self.add_samples(&stage[..chunk.len() & !1]);
             if chunk.len() & 1 == 1 {
@@ -694,6 +724,7 @@ impl Timing {
             debug_assert!(t >= t0, "an edge before the one it follows (see close)");
             if was_rising != rising {
                 if was_rising {
+                    self.long_highs.add(t0, t - t0);
                     self.r.high.push(i64::from(t - t0));
                 } else {
                     self.r.low.push(i64::from(t - t0));
@@ -715,6 +746,7 @@ impl Timing {
         // at most one edge is pending (an opposite confirm closes the other first)
         self.close(true, self.prev);
         self.close(false, self.prev);
+        self.long_highs.replace_noise_edges(self.lv.hyst, &mut self.r);
         self.r.missed = self.pair_edges.missed(&self.r, self.k);
         self.r
     }
@@ -929,6 +961,57 @@ mod tests {
             assert!((got - period).abs() <= 0.01 * period, "{name}: {got}");
             assert!(t.high_widths().is_some() && t.rise_times().is_some(), "{name}: {t:?}");
         }
+    }
+
+    /// Noise of the sample `n`: a whole number of codes, -4 to 4, all equally often.
+    fn noise_of_4_codes(n: usize) -> f64 {
+        let x = (n as u32 + 1).wrapping_mul(0x9e37_79b9);
+        let x = (x ^ x >> 15).wrapping_mul(0x85eb_ca6b);
+        f64::from((x ^ x >> 13) % 9) - 4.0
+    }
+
+    /// Sines of 20 codes with that noise whose period `time` shows wrong or not at all.
+    fn noisy_sines_missed(time: impl Fn(&dyn Fn(f64) -> f64) -> TimingResult) -> Vec<String> {
+        let shown_of = |period: f64| {
+            let sine = |t: f64| (20.0 * (2.0 * PI * t / period).sin()).round();
+            shown(&time(&|t| sine(t) + noise_of_4_codes(t as usize)))
+        };
+        [40.0, 60.0, 100.0, 170.0, 300.0, 520.0, 900.0]
+            .map(|p| (p, shown_of(p)))
+            .into_iter()
+            .filter(|(p, got)| got.is_none_or(|got| (got - p).abs() > 0.02 * p))
+            .map(|(p, got)| format!("period {p}: {got:.1?}"))
+            .collect()
+    }
+
+    /// Noise of 4 codes makes several edges at each slow edge of a sine of 20 codes: the
+    /// period shown is that of the sine.
+    #[test]
+    fn noisy_sine_shows_its_period() {
+        let missed = noisy_sines_missed(|f| {
+            let x: Vec<i8> = (0..4000).map(|n| f(f64::from(n)) as i8).collect();
+            measure(&x).1.unwrap()
+        });
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// The same sines as PEAK records.
+    #[test]
+    fn noisy_sine_of_peak_pairs_shows_its_period() {
+        let missed = noisy_sines_missed(|f| peak_record(4000, f).1);
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// The short pulses of a pulse train swing from 10 % to 90 %: they are edges of the signal, not
+    /// of noise, however long the other pulses are.
+    #[test]
+    fn short_pulses_between_long_ones_count_as_edges() {
+        // 100 steps high, 20 low, 10 high, 20 low
+        let x: Vec<i8> = (0..N)
+            .map(|n| if matches!(n % 150, 0..100 | 120..130) { 10 } else { -10 } + noise(n))
+            .collect();
+        let got = shown(&measure(&x).1.unwrap()).unwrap();
+        assert!((got - 75.0).abs() <= 1.0, "{got}");
     }
 
     /// The mean high and low width and the mean period (steps) of the generator `f` over n
