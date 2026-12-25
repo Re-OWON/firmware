@@ -1,5 +1,6 @@
-//! The halves sweep of the console `SCAL HALF? .. SWEEP` (debug-deep images only): the position
-//! steps over the Self-cal run of the parent module.
+//! The halves sweep of the console `SCAL HALF? .. SWEEP` (a debug command: the `debug-cmds` feature
+//! only): the
+//! position steps over the Self-cal run of the parent module.
 use super::{NoStart, SWEEP_READ_MS, SelfCalState, SweepAnswer, SweepEvent};
 use crate::command::{App, Ports};
 use crate::timers::reached;
