@@ -213,7 +213,6 @@ fn dmm_read_reply(out: &mut Line, hw: &Hw, ui: &UiState, ms: u32) {
             busy: hw.dmm.busy(),
             bytes: dd.bytes,
             frames: dd.frames,
-            start_answers: dd.start_answers,
             ms,
             rx_prio: hw.dmm.rx_prio(),
             rx_overrun: hw.dmm.rx_overrun(),

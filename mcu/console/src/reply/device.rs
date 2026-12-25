@@ -143,7 +143,6 @@ pub struct DmmLink {
     pub busy: bool,
     pub bytes: u32,
     pub frames: u32,
-    pub start_answers: u32,
     pub ms: u32,
     pub rx_prio: u8,
     pub rx_overrun: bool,
@@ -155,22 +154,13 @@ pub struct DmmLink {
 /// `DMM?`: the link line (ends with ` last` + the newest frame's bytes when the whole reply still fits `LINE_CAP`; the
 /// absolute worst case, four 12-byte frames with 10-digit times, does not), then one `F<k> <ms>: <hex bytes>` line per
 /// kept raw frame (newest first).
-/// Sent as the record `%DMM <open> <power> <link> <busy> <bytes> <frames> <answers> <ms> <rxprio> <rxovr> <tx>` then per kept raw frame
+/// Sent as the record `%DMM <open> <power> <link> <busy> <bytes> <frames> <ms> <rxprio> <rxovr> <tx>` then per kept raw frame
 /// `<ms> <byte count> <byte>...` (the host decoder prints the lines above, the `last` tail only when the whole reply fits `LINE_CAP`).
 pub fn dmm<'a>(d: &'a DmmLink, raw: &'a [(u32, &'a [u8])]) -> impl ReplyText + 'a {
     raw::rec("DMM", move |r| {
         r.ws(&words![d.open, d.power]);
         r.tok(d.link);
-        r.ws(&words![
-            d.busy,
-            d.bytes,
-            d.frames,
-            d.start_answers,
-            d.ms,
-            d.rx_prio,
-            d.rx_overrun,
-            d.tx_bytes,
-        ]);
+        r.ws(&words![d.busy, d.bytes, d.frames, d.ms, d.rx_prio, d.rx_overrun, d.tx_bytes,]);
         for (ms, bytes) in raw {
             r.ws(&[*ms, bytes.len() as u32]);
             for &b in *bytes {
@@ -686,7 +676,6 @@ mod tests {
             busy: true,
             bytes: 10,
             frames: 2,
-            start_answers: 1,
             ms: 5000,
             rx_prio: 3,
             rx_overrun: false,
@@ -694,7 +683,7 @@ mod tests {
         };
         assert_eq!(
             text(dmm(&d, &[(4990, &[0x55, 0x0a]), (4000, &[])])),
-            "%DMM 1 0 Up 1 a 2 1 1388 3 0 3 137e 2 55 a fa0 0\r\n"
+            "%DMM 1 0 Up 1 a 2 1388 3 0 3 137e 2 55 a fa0 0\r\n"
         );
         const PAYLOAD_MAX: usize = 12; // dmm::PAYLOAD_MAX
         let big = [0xffu8; PAYLOAD_MAX];
@@ -705,7 +694,6 @@ mod tests {
             busy: true,
             bytes: u32::MAX,
             frames: u32::MAX,
-            start_answers: u32::MAX,
             ms: u32::MAX,
             rx_prio: 3,
             rx_overrun: true,
@@ -716,7 +704,7 @@ mod tests {
         let t = text(dmm(&w, &frames)); // worst case: `last` dropped, the reply still whole
         assert_eq!(
             t,
-            "%DMM 1 1 Up 1 -1 -1 -1 -1 3 1 ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff\r\n"
+            "%DMM 1 1 Up 1 -1 -1 -1 3 1 ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff\r\n"
         ); // the host text keeps no ` last` here (the host decoder's selftest: the whole reply is 5 lines)
         // real frames (9 bytes, minutes of uptime): `last` on the first line and all four F lines
         let good = [0x31u8, 0, 0x12, 0x0c, 1, 0x20, 0, 0xaa, 0x55];
@@ -727,7 +715,6 @@ mod tests {
             busy: false,
             bytes: 123456,
             frames: 4000,
-            start_answers: 0,
             ms: 600000,
             rx_prio: 3,
             rx_overrun: false,
@@ -736,7 +723,7 @@ mod tests {
         let t = text(dmm(&d2, &[(599900, &good[..]); 4]));
         assert_eq!(
             t,
-            "%DMM 1 1 Up 0 1e240 fa0 0 927c0 3 0 c8 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55\r\n"
+            "%DMM 1 1 Up 0 1e240 fa0 927c0 3 0 c8 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55 9275c 9 31 0 12 c 1 20 0 aa 55\r\n"
         );
     }
 }

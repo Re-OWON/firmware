@@ -10,7 +10,7 @@ use crate::clock::APB1_HZ;
 use crate::dma::ReceiveChannel;
 use crate::gpio::{PinMode, PortA};
 use crate::ports::{PortB, PortD, Rcu};
-use dmm::{Event, Plan, Reader, Step};
+use dmm::{Plan, Reader, Step};
 use gd32f3::gd32f303 as pac;
 
 const PIN_TX: u8 = 2;
@@ -36,7 +36,6 @@ pub const RAW_KEEP: usize = 4;
 pub struct DmmDiag {
     pub frames: u32,
     pub bytes: u32,
-    pub start_answers: u32,
     /// Bytes written to USART1 DATA, wrapping (console `DMM?` tx).
     pub tx_bytes: u8,
     pub raw: [[u8; dmm::PAYLOAD_MAX]; RAW_KEEP],
@@ -50,7 +49,6 @@ impl DmmDiag {
         DmmDiag {
             frames: 0,
             bytes: 0,
-            start_answers: 0,
             tx_bytes: 0,
             raw: [[0; dmm::PAYLOAD_MAX]; RAW_KEEP],
             raw_len: [0; RAW_KEEP],
@@ -360,19 +358,9 @@ impl DmmLink {
             {
                 self.diag.bytes = self.diag.bytes.wrapping_add(1);
             }
-            match self.reader.push(b) {
-                // 0xBB / 0xEE answer only the 0xCC start, which no plan sends (dmm::mode_plan)
-                Some(Event::Start(_)) => {
-                    #[cfg(feature = "debug-cmds")]
-                    {
-                        self.diag.start_answers += 1;
-                    }
-                }
-                Some(Event::Frame(p)) => {
-                    self.start_wait = None;
-                    self.keep_newest(p.bytes(), ms);
-                }
-                None => {}
+            if let Some(p) = self.reader.push(b) {
+                self.start_wait = None;
+                self.keep_newest(p.bytes(), ms);
             }
         }
         let timeout = self.start_wait.is_some_and(|t| ms.wrapping_sub(t) >= START_TIMEOUT_MS);

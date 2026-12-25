@@ -22,18 +22,13 @@ mod tests;
 
 /// USART1 baud rate (8N1; C1).
 pub const BAUD: u32 = 9600;
-/// tx: the chip's special start (pattern 5, 0xCC, then a progress bar until 0xBB /
-/// 0xEE). HYPOTHESIS: a chip calibration / self-test mode; proven by an answer 0xBB to a full start
-/// or by the chip's command list. Outside a frame 0xBB / 0xEE answer only this start. Our app does
-/// not send it.
+/// tx: the chip's special start (pattern 5, 0xCC); the chip answers it with one byte outside a
+/// frame, 0xBB = ok, 0xEE = failed. HYPOTHESIS: a chip calibration / self-test mode; the chip's
+/// command list proves it. Our app does not send it, so `Reader` drops every byte outside a frame.
 pub const TX_START: u8 = 0xCC;
 /// tx: the byte the DMM mode entry / leave sends after the power wait (`mode_plan`).
 /// HYPOTHESIS: the chip's "normal measuring" command; the chip's command list proves it.
 pub const TX_MODE: u8 = 0xEE;
-/// rx outside a frame: start ok.
-pub const RX_START_OK: u8 = 0xBB;
-/// rx outside a frame: start failed.
-pub const RX_START_FAIL: u8 = 0xEE;
 /// Gap between two actions of a plan (50 ms).
 pub const STEP_GAP_MS: u16 = 50;
 /// Wait after AUTO before more keys (600 ms).
@@ -263,15 +258,9 @@ impl Payload {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
-    /// 0xBB (true) / 0xEE (false) outside a frame: answer to TX_START.
-    Start(bool),
-    Frame(Payload),
-}
-
 /// Byte-wise frame reader: matches "f " and "\r\n" at any position; a "\r\n" inside the first
-/// PAYLOAD_MIN payload bytes is data (count bytes can hold 0x0D 0x0A).
+/// PAYLOAD_MIN payload bytes is data (count bytes can hold 0x0D 0x0A). Bytes outside a frame are
+/// dropped.
 #[derive(Clone, Debug, Default)]
 pub struct Reader {
     prev: u8,
@@ -285,7 +274,8 @@ impl Reader {
         Reader { prev: 0, in_frame: false, buf: [0; PAYLOAD_MAX + 1], len: 0 }
     }
 
-    pub fn push(&mut self, b: u8) -> Option<Event> {
+    /// Takes one received byte; returns the payload of the frame it ends.
+    pub fn push(&mut self, b: u8) -> Option<Payload> {
         let prev = core::mem::replace(&mut self.prev, b);
         if self.in_frame {
             if prev == b'\r' && b == b'\n' && self.len > PAYLOAD_MIN {
@@ -294,7 +284,7 @@ impl Reader {
                 let n = self.len - 1;
                 let mut p = Payload { bytes: [0; PAYLOAD_MAX], len: n as u8 };
                 p.bytes[..n].copy_from_slice(&self.buf[..n]);
-                return Some(Event::Frame(p));
+                return Some(p);
             }
             if self.len < self.buf.len() {
                 self.buf[self.len] = b;
@@ -309,13 +299,8 @@ impl Reader {
             self.len = 0;
             // a following "\r\n" must not pair with this ' '
             self.prev = 0;
-            return None;
         }
-        match b {
-            RX_START_OK => Some(Event::Start(true)),
-            RX_START_FAIL => Some(Event::Start(false)),
-            _ => None,
-        }
+        None
     }
 }
 
