@@ -434,6 +434,29 @@ fn a_deep_second_entry_at_the_cluster_of_the_table_is_found() {
     }
 }
 
+/// Damage that has nothing to do with the table is no sharing: a link of the value 1, and what
+/// stands behind the end of a folder. The table keeps its cluster at every start.
+#[test]
+fn damage_elsewhere_leaves_the_table_where_it_is() {
+    let mut buf = [0; SECTOR];
+    let mut m = Mem::new(crate::test_drive::drive());
+    let v = Volume::mount(&mut m).unwrap();
+    let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+    let user = v.create_len(&mut m, &mut buf, "", "USER.BIN", 9).unwrap();
+    fat12_set(&mut m.d[v.fat as usize..], user.cluster, 1);
+    let sub = v.mkdir(&mut m, &mut buf, "SYSTEM", "SUB").unwrap();
+    let behind = v.cluster_addr(sub.cluster) as usize + 3 * ENTRY;
+    let stale = Entry { size: 9, ..t }.encode();
+    m.d[behind..][..ENTRY].copy_from_slice(&stale);
+    let image = m.d.clone();
+    assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf));
+    assert!(m.d == image);
+    // in front of the end it counts
+    m.d[behind - ENTRY..][..ENTRY].copy_from_slice(&stale);
+    assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf));
+    assert!(v.lookup(&mut m, TABLE_PATH).unwrap().unwrap().cluster != t.cluster);
+}
+
 /// The drive of `Mem` whose reads of one entry slot fail.
 struct Unreadable<'a>(&'a mut Mem, u32);
 
