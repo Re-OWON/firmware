@@ -6,7 +6,9 @@
 //! Text: one value per line; decimal, optional sign, fraction, exponent (`-1.5`, `+.5`, `2e-3`, `7.`); text after the
 //! number in a field is ignored (the volts unit of crate::csv_text rows: `0,-1.23V`). A line whose first field does not
 //! start with a number is skipped (headers, blank lines); of several comma-separated fields the last one that starts
-//! with a number counts. A UTF-8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last line may lack its end. 2..=65536 values.
+//! with a number counts. A line that holds a `;` is read as a `;`-separated one instead (a German spreadsheet's `0;0,5`):
+//! the fields end at `;` only, `,` and `.` are both the decimal point, and again the last field that starts with a number
+//! counts; a line without `;` is read as above. A UTF-8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last line may lack its end. 2..=65536 values.
 //! Mapping: virtual sample i (0..TABLE_LEN) = value floor(i x N / TABLE_LEN), scaled min -> 0, max -> 16383 (floor).
 //! Values keep 9 significant digits (more are cut); the scaling works in fixed point with 14 digits relative to the
 //! larger of |min| and |max| (exact for every file whose values need fewer digits).
@@ -142,9 +144,9 @@ const LATER: u8 = 8;
 /// `cand` holds the line's last numeric field.
 const HAVE: u8 = 16;
 
-/// Byte-by-byte line parser (state kept across clusters).
+/// Byte-by-byte parser of one line's comma-separated fields (state kept across clusters).
 #[derive(Clone, Copy, Debug)]
-pub struct Parser {
+struct Fields {
     m: u32,
     e: i16,
     exp: u16,
@@ -154,15 +156,9 @@ pub struct Parser {
     cand: Dec,
 }
 
-impl Default for Parser {
-    fn default() -> Self {
-        Parser::new()
-    }
-}
-
-impl Parser {
-    pub const fn new() -> Parser {
-        Parser {
+impl Fields {
+    const fn new() -> Fields {
+        Fields {
             m: 0,
             e: 0,
             exp: 0,
@@ -223,7 +219,7 @@ impl Parser {
         clippy::match_same_arms,
         reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
     )]
-    pub fn byte(&mut self, b: u8) -> Option<Dec> {
+    fn byte(&mut self, b: u8) -> Option<Dec> {
         match b {
             b'\n' => return self.line_end(),
             b',' => {
@@ -281,10 +277,50 @@ impl Parser {
         };
         None
     }
+}
+
+/// Byte-by-byte line parser (state kept across clusters). Two readings of every line run side by side: `comma` takes the
+/// bytes as they are, `semi` the line as a `;`-separated one (`;` ends a field, `,` is a decimal point). The line's
+/// value is the `semi` one when the line holds a `;`, else the `comma` one.
+#[derive(Clone, Copy, Debug)]
+pub struct Parser {
+    comma: Fields,
+    semi: Fields,
+    /// The running line holds a `;`.
+    has_semi: bool,
+}
+
+impl Default for Parser {
+    fn default() -> Self {
+        Parser::new()
+    }
+}
+
+impl Parser {
+    pub const fn new() -> Parser {
+        Parser { comma: Fields::new(), semi: Fields::new(), has_semi: false }
+    }
+
+    /// One byte; Some = the value of the line it ended.
+    pub fn byte(&mut self, b: u8) -> Option<Dec> {
+        self.has_semi |= b == b';';
+        let semi = self.semi.byte(match b {
+            b',' => b'.',
+            b';' => b',',
+            _ => b,
+        });
+        let comma = self.comma.byte(b);
+        if b != b'\n' {
+            return None;
+        }
+        let v = if self.has_semi { semi } else { comma };
+        self.has_semi = false;
+        v
+    }
 
     /// The file ends (a last line without its line end).
     pub fn end(&mut self) -> Option<Dec> {
-        let v = self.line_end();
+        let v = self.byte(b'\n');
         *self = Parser::new();
         v
     }
