@@ -3159,3 +3159,22 @@ fn start_in_place_is_the_app_of_choices_loaded_apart() {
         );
     }
 }
+
+/// Two mode changes before the fw's DMM service takes the request cancel: the link never moved (a Leave over an Enter
+/// would reach a link that was not entered; an Enter over a Leave one that was not left).
+#[test]
+fn two_mode_changes_before_the_dmm_service_cancel_its_request() {
+    let mut u = Unit::boot();
+    assert_eq!(u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine), Ok(true));
+    assert_eq!(u.app.take_dmm_request(), Some(DmmRequest::Enter));
+    for (first, second) in [(Mode::Gen, Mode::Dmm), (Mode::Osc, Mode::Dmm)] {
+        let _ = u.app.apply(Command::Mode(first), &mut u.engine);
+        let _ = u.app.apply(Command::Mode(second), &mut u.engine);
+        assert_eq!(u.app.take_dmm_request(), None, "{first:?} then {second:?} from DMM");
+    }
+    let _ = u.app.apply(Command::Mode(Mode::Osc), &mut u.engine);
+    assert_eq!(u.app.take_dmm_request(), Some(DmmRequest::Leave));
+    let _ = u.app.apply(Command::Mode(Mode::Dmm), &mut u.engine);
+    let _ = u.app.apply(Command::Mode(Mode::Gen), &mut u.engine);
+    assert_eq!(u.app.take_dmm_request(), None, "Osc, DMM, Gen: the link never moved");
+}

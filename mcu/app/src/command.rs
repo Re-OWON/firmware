@@ -541,8 +541,11 @@ impl App {
         let before = self.mode;
         self.mode = next;
         if (next == Mode::Dmm) != (before == Mode::Dmm) {
-            self.dmm_request =
-                Some(if next == Mode::Dmm { DmmRequest::Enter } else { DmmRequest::Leave });
+            // a request the service has not taken yet is undone by the opposite change (it never saw the link move)
+            self.dmm_request = match self.dmm_request {
+                Some(_) => None,
+                None => Some(if next == Mode::Dmm { DmmRequest::Enter } else { DmmRequest::Leave }),
+            };
         }
         if next == Mode::Gen {
             if before != Mode::Gen {
