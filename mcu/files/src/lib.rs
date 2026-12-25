@@ -449,7 +449,11 @@ impl FileSave {
             Err(false) => return Pass::Pending,
             Err(true) => return self.ended(FileResult::Busy, 0),
         };
-        drive.medium_changed();
+        // the host's view is dropped only when the drive may have changed: a volume that does not
+        // mount, an Exists and a Full leave it as found (tests/csv.rs, tests/csv_record.rs)
+        if !matches!(r, Err(FileResult::NotUsable | FileResult::Exists | FileResult::Full)) {
+            drive.medium_changed();
+        }
         match r {
             Ok((volume, entry, old)) => {
                 self.step = if old >= 2 {

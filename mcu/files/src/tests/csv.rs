@@ -111,9 +111,11 @@ fn a_directory_under_the_name_is_exists() {
     let v = Volume::mount(&mut d).unwrap();
     let mut s = [0u8; fat::SECTOR];
     v.mkdir(&mut d, &mut s, "", "WAVE5.CSV").unwrap();
+    let changed = d.changed;
     assert!(io.request(&mut b, readout(), &wanted(4, 0, Some(&setup)), &REC, 0).is_none());
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 0, 10, |_, _| {});
     assert_eq!(o.note, FileResult::Exists);
+    assert_eq!(d.changed, changed, "nothing written: no UNIT ATTENTION");
 }
 
 #[test]
