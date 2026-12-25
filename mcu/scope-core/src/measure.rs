@@ -1032,6 +1032,23 @@ mod tests {
         }
     }
 
+    /// A PEAK record of ground with one short pulse (pair `at` of 2000 reads (0, `top`)) shows the
+    /// take mean and RMS of that record, not a running mean of a signal that ended before it (one
+    /// crossed pair proves nothing about the whole record, R3P4).
+    #[test]
+    fn a_peak_record_with_one_pulse_does_not_take_the_running_mean() {
+        for (top, at, rm) in
+            [(100, 0, 30), (100, 1000, 30), (100, 1999, 30), (50, 700, 20), (120, 5, -30)]
+        {
+            let mut codes = vec![0i8; 4000];
+            codes[2 * at + 1] = top;
+            let u = record_update(&codes, true, Some(rm));
+            assert_as_taken(&u, &format!("pulse {top} at {at} over running mean {rm}"));
+            let missed = u.timing.and_then(|t| t.missed);
+            assert!(missed.is_none_or(|m| !m.throughout), "{missed:?}");
+        }
+    }
+
     /// `before` samples of idle input (-120), then a square of `high` samples of 119 and `low` of
     /// -120.
     fn burst(before: usize, high: usize, low: usize, len: usize) -> Vec<i8> {
