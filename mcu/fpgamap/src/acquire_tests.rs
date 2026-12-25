@@ -603,3 +603,244 @@ fn a_relative_band_follows_the_running_mean() {
         }
     }
 }
+
+#[test]
+fn an_ac_edge_level_follows_the_running_mean() {
+    use scope_core::acq::Slope;
+    let (mut bus, p) = (fpga(), port());
+    let set_mean = |a: &mut Acquire, bus: &mut Fpga, mean: i16| {
+        bus.answer(regs::addr::TRIG_MEAN_CH1, (mean << 8) as u16);
+        a.read_trig_means(bus);
+    };
+    // the words written since the last call, as (hi, lo)
+    let words = |bus: &mut Fpga, now: &mut [i16; 2]| {
+        for w in bus.take() {
+            match w.0 {
+                a if a == regs::addr::TRIG_HI_CH1 => now[0] = w.1 as i16,
+                a if a == regs::addr::TRIG_LO_CH1 => now[1] = w.1 as i16,
+                _ => {}
+            }
+        }
+    };
+    for (slope, level) in [Slope::Rising, Slope::Falling]
+        .into_iter()
+        .flat_map(|s| [-100, -60, 0, 60, 100].map(|l| (s, l)))
+    {
+        let s = Setup { trig_ac: true, trig_level_px: level, slope, ..Setup::default() };
+        let mut a = Acquire::new();
+        a.set_phase(&mut bus, 0);
+        // the start before the first mean is read (mean 0), then the mean moves
+        assert!(matches!(a.start(&mut bus, &p, &s), Outcome::Started));
+        let top = a.last_fe().unwrap().top_code();
+        let mut now = [0i16; 2];
+        words(&mut bus, &mut now);
+        for mean in (-100..=100).chain((-100..=100).rev()) {
+            set_mean(&mut a, &mut bus, mean);
+            a.follow_trig_mean(&mut bus, &s);
+            words(&mut bus, &mut now);
+            let what = (slope, level, mean, top, now);
+            assert!(now[0] + mean <= top && now[0] + mean >= -top, "hi {what:?}");
+            assert!(now[1] + mean <= top && now[1] + mean >= -top, "lo {what:?}");
+            // the set level is a user setting: the mean never writes it
+            assert_eq!(s.trig_level_px, level);
+        }
+    }
+}
+
+const THRESHOLD_ROWS: [[u8; 2]; 2] = [
+    [regs::addr::TRIG_HI_CH1, regs::addr::TRIG_LO_CH1],
+    [regs::addr::TRIG_HI_CH2, regs::addr::TRIG_LO_CH2],
+];
+
+/// The threshold words `[channel][hi, lo]` after the writes `w` over the state `at`.
+fn threshold_words(w: Vec<(u8, u16)>, mut at: [[i16; 2]; 2]) -> [[i16; 2]; 2] {
+    for (row, v) in w {
+        for (ch, rows) in THRESHOLD_ROWS.iter().enumerate() {
+            for (k, a) in rows.iter().enumerate() {
+                if *a == row {
+                    at[ch][k] = v as i16;
+                }
+            }
+        }
+    }
+    at
+}
+
+type DecodeCase = (&'static str, bool, scope_core::decode::menu::DecodeOptions);
+
+/// Serial decode setups: the name, whether the type is async (no clock lane), the options. I2C and
+/// SPI with both lane orders, UART on both inputs.
+fn serial_decode_cases() -> [DecodeCase; 6] {
+    use scope_core::decode::menu::{self as dm, DecodeOptions, Protocol};
+    let lanes = |p, swapped| dm::with_lanes_swapped(dm::with_protocol(dm::DEFAULT, p), swapped);
+    let uart =
+        |ch2| dm::with_protocol(DecodeOptions { input_ch2: ch2, ..dm::DEFAULT }, Protocol::Uart);
+    [
+        ("I2C", false, lanes(Protocol::I2c, false)),
+        ("I2C swapped", false, lanes(Protocol::I2c, true)),
+        ("SPI", false, lanes(Protocol::Spi, false)),
+        ("SPI swapped", false, lanes(Protocol::Spi, true)),
+        ("UART CH1", true, uart(false)),
+        ("UART CH2", true, uart(true)),
+    ]
+}
+
+/// The rows of both lanes after a mean move are the rows a new start with that mean writes. The
+/// FPGA adds the mean of each channel to its own words (the `_thresholds` of the fpga trigger,
+/// `mean["b"]` for the clock lane `~source`) and the start writes the one word pair to the clock
+/// lane of I2C / SPI (`TrigRegs::write`), so a move that writes only the data lane leaves the
+/// clock lane at the old words. Async types have no clock lane: the other channel's rows stay as
+/// the start left them.
+#[test]
+fn a_serial_ac_mean_move_writes_both_lanes_like_a_new_start() {
+    use scope_core::acq::{TrigKind, TrigQual};
+    use scope_core::decode::menu::PackedOptions;
+    use scope_core::serial_rows::{SerialValue, source_ch2};
+    let mut moved = 0;
+    for (name, async_type, opts) in serial_decode_cases() {
+        let data_ch2 = source_ch2(opts);
+        let (data, clock) = (usize::from(data_ch2), usize::from(!data_ch2));
+        let mean_rows = [regs::addr::TRIG_MEAN_CH1, regs::addr::TRIG_MEAN_CH2];
+        for level in [-100, -60, 0, 60, 100] {
+            let s = Setup {
+                trig_ac: true,
+                trig_level_px: level,
+                trig_qual: TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
+                    .with_serial_value(SerialValue::default()),
+                trig_decode: PackedOptions::new(opts),
+                ..Setup::default()
+            };
+            let p = port();
+            // a start with the data lane's mean `m`: the model, its bus and the words it wrote
+            let start_at = |m: i16| {
+                let mut bus = fpga();
+                for r in mean_rows {
+                    bus.answer(r, (m << 8) as u16);
+                }
+                let mut a = Acquire::new();
+                a.set_phase(&mut bus, 0);
+                a.read_trig_means(&mut bus);
+                assert!(matches!(a.start(&mut bus, &p, &s), Outcome::Started));
+                let rows = threshold_words(bus.take(), [[0; 2]; 2]);
+                (a, bus, rows)
+            };
+            for (m0, m1) in [(0, 60), (0, -60), (0, 100), (0, -100), (60, -60), (-100, 100)] {
+                let (mut a, mut bus, before) = start_at(m0);
+                for r in mean_rows {
+                    bus.answer(r, (m1 << 8) as u16);
+                }
+                a.read_trig_means(&mut bus);
+                a.follow_trig_mean(&mut bus, &s);
+                let after = threshold_words(bus.take(), before);
+                let fresh = start_at(m1).2;
+                let what = (name, level, m0, m1, before, after, fresh);
+                if after[data] != before[data] {
+                    moved += 1;
+                    assert_eq!(after[data], fresh[data], "data lane {what:?}");
+                    assert!(async_type || after == fresh, "both lanes {what:?}");
+                }
+                if async_type {
+                    assert_eq!(after[clock], before[clock], "other channel stays {what:?}");
+                } else {
+                    assert_eq!(after[clock], after[data], "clock lane = data lane {what:?}");
+                }
+            }
+        }
+    }
+    assert!(moved > 20, "the cases move the thresholds: {moved}");
+}
+
+/// A started `Acquire` over a fresh bus whose means of both channels read `means`: it, the bus, the
+/// codes `top` and the threshold words the start wrote.
+fn start_with_means(s: &Setup, means: [i16; 2]) -> (Acquire, Fpga, i16, [[i16; 2]; 2]) {
+    let mut bus = fpga();
+    set_means(&mut bus, means);
+    let mut a = Acquire::new();
+    a.set_phase(&mut bus, 0);
+    a.read_trig_means(&mut bus);
+    assert!(matches!(a.start(&mut bus, &port(), s), Outcome::Started));
+    let top = a.last_fe().unwrap().top_code();
+    let words = threshold_words(bus.take(), [[0; 2]; 2]);
+    (a, bus, top, words)
+}
+
+fn set_means(bus: &mut Fpga, means: [i16; 2]) {
+    for (row, m) in [regs::addr::TRIG_MEAN_CH1, regs::addr::TRIG_MEAN_CH2].into_iter().zip(means) {
+        bus.answer(row, (m << 8) as u16);
+    }
+}
+
+/// Each channel's own words plus its own mean stay inside the codes, hi above lo, with I2C / SPI in
+/// AC: the FPGA adds each lane's own mean to its words (`_thresholds` of the fpga trigger), so the
+/// clock lane's words are clamped with the clock channel's mean, not the data lane's. Swept over
+/// levels and the pairs of means, at the start and after a mean move of either channel alone (the
+/// clock channel's move alone writes its rows). With equal means both lanes carry the words of
+/// `levels_within` (the one level); UART (async) writes its input only, and DC ignores the means.
+#[test]
+fn a_serial_ac_words_with_each_channels_mean_stay_in_the_codes() {
+    use scope_core::acq::{MEAN_DEAD_BAND, TrigKind, TrigQual};
+    use scope_core::decode::menu::PackedOptions;
+    use scope_core::serial_rows::{SerialValue, source_ch2};
+    let levels = (-100..=100).step_by(20).chain([-127, -110, 110, 127]);
+    let mean_pairs: Vec<[i16; 2]> = [-110, -100, -60, 0, 60, 100, 110]
+        .iter()
+        .flat_map(|&a| [-110, -60, 0, 60, 110].map(|b| [a, b]))
+        .collect();
+    let mut checked = 0;
+    for (name, async_type, opts) in serial_decode_cases() {
+        let data = usize::from(source_ch2(opts));
+        for (ac, level) in
+            [true, false].into_iter().flat_map(|a| levels.clone().map(move |l| (a, l)))
+        {
+            let s = Setup {
+                trig_ac: ac,
+                trig_level_px: level,
+                trig_qual: TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
+                    .with_serial_value(SerialValue::default()),
+                trig_decode: PackedOptions::new(opts),
+                ..Setup::default()
+            };
+            for m0 in [[0, 0], [60, -60]] {
+                for &m1 in &mean_pairs {
+                    let (mut a, mut bus, top, before) = start_with_means(&s, m0);
+                    set_means(&mut bus, m1);
+                    a.read_trig_means(&mut bus);
+                    a.follow_trig_mean(&mut bus, &s);
+                    let after = threshold_words(bus.take(), before);
+                    let fresh = start_with_means(&s, m1).3;
+                    let what = (name, ac, level, m0, m1, top, before, after, fresh);
+                    for (words, means) in [(before, m0), (fresh, m1)] {
+                        for ch in (0..2).filter(|&ch| !async_type || ch == data) {
+                            let [hi, lo] = words[ch];
+                            let m = if ac { means[ch] } else { 0 };
+                            // DC places the level as set (no mean): not clamped to the codes
+                            assert!(hi >= lo, "order ch{ch} {what:?}");
+                            assert!(
+                                !ac || (hi + m <= top && lo + m >= -top),
+                                "codes ch{ch} {what:?}"
+                            );
+                            checked += 1;
+                        }
+                    }
+                    if async_type {
+                        assert_eq!(fresh[1 - data], [0; 2], "async: other rows untouched {what:?}");
+                    } else if m1[0] == m1[1] || !ac {
+                        // equal means (or DC): the one level, the same words on both lanes
+                        let t = s.trig().levels_within(top, if ac { m1[0] } else { 0 });
+                        assert_eq!([fresh[0], fresh[1]], [t; 2], "equal means {what:?}");
+                    }
+                    for ch in (0..2).filter(|&ch| !async_type || ch == data) {
+                        // a move within the dead band keeps the old rows: still near the codes
+                        let [hi, lo] = after[ch];
+                        let m = if ac { m1[ch] } else { 0 };
+                        let near =
+                            hi + m <= top + MEAN_DEAD_BAND && lo + m >= -top - MEAN_DEAD_BAND;
+                        assert!(!ac || (near && hi >= lo), "after the move ch{ch} {what:?}");
+                        assert!(after == before || after[ch] == fresh[ch], "moved rows {what:?}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 5000, "{checked}");
+}

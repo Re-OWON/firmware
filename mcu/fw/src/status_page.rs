@@ -34,21 +34,6 @@ pub enum StatusError {
     Timeout,
 }
 
-/// FWHOST host double (console_cmd/host_harness.rs; the host has no internal flash): the page of this thread, erased
-/// until `load`. `append` programs it; a page erase has no double.
-#[cfg(test)]
-pub(crate) mod host {
-    use std::cell::RefCell;
-    std::thread_local!(pub(super) static PAGE: RefCell<[u32; super::PAGE_WORDS]> = const { RefCell::new([u32::MAX; super::PAGE_WORDS]) });
-
-    pub(crate) fn load(words: &[u32]) {
-        PAGE.with_borrow_mut(|page| {
-            page.fill(u32::MAX);
-            page[..words.len()].copy_from_slice(words);
-        });
-    }
-}
-
 #[cfg(test)]
 pub fn word(index: usize) -> u32 {
     host::PAGE.with_borrow(|page| page[index])
@@ -258,4 +243,19 @@ fn wait_idle(fmc: &Fmc, kick: &mut dyn FnMut()) -> Result<(), StatusError> {
         kick();
     }
     Ok(())
+}
+
+/// FWHOST host double (console_cmd/host_harness.rs; the host has no internal flash): the page of this thread, erased
+/// until `load`. `append` programs it; a page erase has no double.
+#[cfg(test)]
+pub(crate) mod host {
+    use std::cell::RefCell;
+    std::thread_local!(pub(super) static PAGE: RefCell<[u32; super::PAGE_WORDS]> = const { RefCell::new([u32::MAX; super::PAGE_WORDS]) });
+
+    pub(crate) fn load(words: &[u32]) {
+        PAGE.with_borrow_mut(|page| {
+            page.fill(u32::MAX);
+            page[..words.len()].copy_from_slice(words);
+        });
+    }
 }

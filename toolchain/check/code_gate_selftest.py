@@ -96,8 +96,36 @@ def wrong_trees(tree):
         ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
         ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
     ]
-    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree)
+    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree)
     return results
+
+
+def pattern_trees(tree):
+    """One pattern each that a check let through: paths (cfg_attr, include!), arch (pub(in ..) static, a dependency table),
+    sizes (a second fn of a listed name, a .py that does not parse)."""
+    read = lambda rel: open(os.path.join(tree, rel)).read()      # noqa: E731
+    # the fn below is listed in sizes.tsv at 143 lines
+    listed = 'mcu/boot/src/tests_garbage.rs'
+    clock = '"../../drivers/src/clock.rs"'
+    wrong = [('paths', 'cfg_attr path leaves the crate', {SMALL_RS: read(SMALL_RS) + f'#[cfg_attr(not(test), path = {clock})]\nmod gate_probe;\n'}),
+             ('paths', 'include! leaves the crate', {SMALL_RS: read(SMALL_RS) + f'include!({clock});\n'}),
+             ('arch', 'static without a reason, pub(in crate::x)',
+              {'mcu/fw/src/main.rs': read('mcu/fw/src/main.rs') + 'pub(in crate::gate) static GATE_PROBE: u8 = 0;\n'}),
+             ('arch', 'fpga-model as a [dependencies.fpga-model] table',
+              {'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml') + '\n[dependencies.fpga-model]\npath = "../fpga-model"\n'}),
+             ('sizes', 'second fn of a listed name over the limit',
+              {listed: read(listed) + '\nfn update_package_mutated_and_random() {\n' + '    let _ = 0;\n' * 103 + '}\n'}),
+             ('sizes', 'a .py that does not parse', {'toolchain/check/gate_probe.py': 'def (:\n'})]
+    return [(f'{check}: {what}', wrong_tree(tree, check, edits) == 1) for check, what, edits in wrong]
+
+
+def missing_trees(tree):
+    """A tree without a folder or a page the checks read: exit 1, never a pass on nothing."""
+    out = [(f'{check}: folder {top}/ is missing', wrong_tree(tree, check, {}, moves=[(top, top + '_off')]) == 1)
+           for check, top in [('sizes', 'mcu'), ('edges', 'mcu'), ('paths', 'mcu'), ('inputs', 'mcu'), ('allow', 'mcu'),
+                              ('style', 'mcu'), ('style', 'fpga'), ('sizes', 'toolchain')]]
+    out.append(('coding: CODING.md is missing', wrong_tree(tree, 'coding', {}, moves=[('CODING.md', 'CODING.md.off')]) == 1))
+    return out
 
 
 def input_trees(tree):
@@ -161,6 +189,12 @@ def selftest(cg):
     damaged = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.len() == 0')
     results.append(('clippy: clean sample crate', not cg.cargo_findings(sample, [])))
     results.append(('clippy: damaged sample crate (len_zero)', len(cg.cargo_findings(damaged, [])) == 1))
+    results.append(('clippy: the test code of hds307s-fw is one of the runs',
+                    any(a[:3] == ['-p', 'hds307s-fw', '--tests'] for _, _, a in cg.clippy_runs())))
+    manifest = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.is_empty()')
+    with open(os.path.join(manifest, 'Cargo.toml'), 'a') as f:
+        f.write('gate_unknown_key = 1\n')
+    results.append(('clippy: warning without a position (unused manifest key)', len(cg.cargo_findings(manifest, [])) == 1))
     broken = clippy_sample(tempfile.mkdtemp(prefix='code_gate_check_'), 'v.no_such_method()')
     results.append(('check: clean sample crate', not cg.cargo_findings(sample, [], command='check')))
     results.append(('check: sample crate that does not compile', bool(cg.cargo_findings(broken, [], command='check'))))

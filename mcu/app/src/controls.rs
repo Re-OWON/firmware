@@ -53,7 +53,9 @@ pub fn apply_menu(s: &mut Setup, choices: &AcqChoices, means: Means) -> bool {
 
 /// Keeps the horizontal position inside what the record holds at the current timebase / depth / channels, and the
 /// trigger level on screen from its reference (AC: the running mean, which also keeps mean + level inside
-/// the FPGA's 8-bit threshold sum while the mean holds).
+/// the FPGA's 8-bit threshold sum while the mean holds). When the mean moves later, the placed
+/// thresholds stay inside the codes with the mean added, all types (`Trig::levels_within`); the set
+/// level is not changed by the mean.
 pub fn clamp_ranges(s: &mut Setup, means: Means) {
     let (lo, hi) = Window::h_range_ps(&s.acq());
     s.h_pos_ps = s.h_pos_ps.clamp(lo, hi);

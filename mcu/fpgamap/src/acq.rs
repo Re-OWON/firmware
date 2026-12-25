@@ -39,18 +39,8 @@ impl crate::WriteRegs for TrigRegs {
     /// other channel as the clock with the same thresholds (DECISION: one trigger level; the clock channel has its own
     /// rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
     fn write<B: Bus>(&self, bus: &mut B) {
-        let serial = (regs::trig_type::TYPE.get(self.kind)
-            == u16::from(scope_core::serial_rows::TRIG_TYPE_SERIAL))
-        .then(|| scope_core::serial_rows::trigger_rows(self.decode.get(), self.serial.value()));
-        let source = serial.map_or(self.source, |r| u16::from(r.source_ch2));
-        let ch = usize::from(source == 1);
-        write_levels(bus, ch, [self.hi, self.lo]);
-        if serial
-            .is_some_and(|r| regs::ser_cfg::MODE.get(r.cfg) != scope_core::serial_rows::MODE_ASYNC)
-        {
-            bus.set(regs::TRIG_HI_CH[1 - ch], self.hi);
-            bus.set(regs::TRIG_LO_CH[1 - ch], self.lo);
-        }
+        let serial = serial_rows_of(self);
+        let source = write_thresholds(bus, self, serial.as_ref());
         bus.set(regs::TRIG_LEVEL_MODE, self.level_mode);
         bus.set(regs::TRIG_SOURCE, source);
         bus.set(regs::TRIG_SLOPE, serial.map_or(self.slope, |r| u16::from(!r.rising)));
@@ -62,6 +52,71 @@ impl crate::WriteRegs for TrigRegs {
         }
         bus.set(regs::TRIG_TYPE, self.kind);
     }
+}
+
+/// The serial rows of `t` (None for every other type): `serial_rows::trigger_rows` of its decode
+/// setup and value.
+fn serial_rows_of(t: &TrigRegs) -> Option<scope_core::serial_rows::SerialRows> {
+    (regs::trig_type::TYPE.get(t.kind) == u16::from(scope_core::serial_rows::TRIG_TYPE_SERIAL))
+        .then(|| scope_core::serial_rows::trigger_rows(t.decode.get(), t.serial.value()))
+}
+
+/// I2C / SPI have a clock lane (the other channel); async serial types and others have none.
+fn has_clock_lane(serial: Option<&scope_core::serial_rows::SerialRows>) -> bool {
+    serial.is_some_and(|r| regs::ser_cfg::MODE.get(r.cfg) != scope_core::serial_rows::MODE_ASYNC)
+}
+
+/// The threshold rows of the trigger `t` (`serial`: its `serial_rows_of`), returning the source
+/// row value: the one home of the channel rule, for the start (`TrigRegs::write`) and the mean
+/// follow (`write_trig_levels`). The words go to the source channel (with the serial type the
+/// decode input, for I2C / SPI the data lane); I2C / SPI write the clock lane the same level in
+/// words placed for the clock channel's own mean (`clock_hi` / `clock_lo`), because the FPGA
+/// offsets each lane's words by that lane's own mean (the `_thresholds` of the fpga trigger).
+/// Async serial types have no clock lane.
+fn write_thresholds<B: Bus>(
+    bus: &mut B,
+    t: &TrigRegs,
+    serial: Option<&scope_core::serial_rows::SerialRows>,
+) -> u16 {
+    let source = serial.map_or(t.source, |r| u16::from(r.source_ch2));
+    let ch = usize::from(source == 1);
+    write_levels(bus, ch, [t.hi, t.lo]);
+    if has_clock_lane(serial) {
+        write_levels(bus, 1 - ch, [t.clock_hi, t.clock_lo]);
+    }
+    source
+}
+
+/// The thresholds a start writes for the started `trig` with the running `means` of both channels
+/// and the codes `top_code`, written again between two starts (`Acquire::follow_trig_mean`).
+pub(crate) fn write_trig_levels<B: Bus>(
+    bus: &mut B,
+    trig: &scope_core::acq::Trig,
+    top_code: i16,
+    means: [i16; 2],
+) {
+    let t = trig.regs_within(top_code, means);
+    write_thresholds(bus, &t, serial_rows_of(&t).as_ref());
+}
+
+/// Whether the words `write_trig_levels` writes for `means` differ by more than `MEAN_DEAD_BAND`
+/// from those for the `placed` means: on the source channel, and with a clock lane (I2C / SPI) on
+/// that channel's words too.
+pub(crate) fn trig_levels_moved(
+    trig: &scope_core::acq::Trig,
+    top_code: i16,
+    placed: [i16; 2],
+    means: [i16; 2],
+) -> bool {
+    let [p, n] = [placed, means].map(|m| trig.regs_within(top_code, m));
+    let far = |a: [u16; 2], b: [u16; 2]| {
+        (0..2).any(|k| {
+            (i32::from(a[k] as i8) - i32::from(b[k] as i8)).abs() > i32::from(MEAN_DEAD_BAND)
+        })
+    };
+    far([p.hi, p.lo], [n.hi, n.lo])
+        || (has_clock_lane(serial_rows_of(&n).as_ref())
+            && far([p.clock_hi, p.clock_lo], [n.clock_hi, n.clock_lo]))
 }
 
 /// The upper and lower threshold of source channel `ch` (0 = CH1).

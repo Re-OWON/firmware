@@ -1341,6 +1341,43 @@ mod tests {
         assert_eq!(trig_level(100, 100), 127);
         assert_eq!(trig_level(-100, -100), -128);
     }
+
+    /// An absolute (DC) edge level is placed as before the mean clamp (the formula of master
+    /// 0aa7f0d62e: no mean, hysteresis cut at the codes); a relative one stays inside the codes
+    /// with the mean added, for every level, slope and mean.
+    #[test]
+    fn edge_words_absolute_unchanged_relative_inside_the_codes() {
+        for (level, slope, top, mean) in (-128..=127i16)
+            .flat_map(|l| Slope::ALL.map(|s| (l, s)))
+            .flat_map(|(l, s)| (103..=118).map(move |t| (l, s, t)))
+            .flat_map(|(l, s, t)| [-128, -100, -17, 0, 5, 100, 127].map(|m| (l, s, t, m)))
+        {
+            let mut t = Trig {
+                source: crate::channel::ChannelId::Ch1,
+                slope,
+                sweep: Sweep::Auto,
+                relative: false,
+                level,
+                qual: TrigQual::EDGE,
+                decode: PackedOptions::ZERO,
+            };
+            let old = match slope {
+                Slope::Rising => (level, (level - TRIG_HYST).max(level.min(-top))),
+                Slope::Falling => ((level + TRIG_HYST).min(level.max(top)), level),
+            };
+            let old = [old.0.clamp(-128, 127), old.1.clamp(-128, 127)];
+            assert_eq!(t.levels_within(top, mean), old, "{:?}", (level, slope, top, mean));
+            t.relative = true;
+            let end = top - MEAN_DEAD_BAND;
+            let [hi, lo] = t.levels_within(top, mean);
+            let what = (level, slope, top, mean, hi, lo);
+            let (hi, lo) = (i32::from(hi) + i32::from(mean), i32::from(lo) + i32::from(mean));
+            if (-128..=127).contains(&(i32::from(level) + i32::from(mean))) {
+                // words that fit the 8-bit rows (the FPGA saturates the rest)
+                assert!(hi.abs() <= i32::from(end) && lo.abs() <= i32::from(top), "{what:?}");
+            }
+        }
+    }
 }
 
 #[cfg(test)]

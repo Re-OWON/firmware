@@ -106,18 +106,18 @@ pub fn screen_readout<B: Bus>(
 
 /// `start_at_mean` for a setup without a relative trigger level, or with no mean read yet.
 pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> scope_core::fe::Fe {
-    start_at_mean(bus, cal, setup, 0)
+    start_at_mean(bus, cal, setup, [0; 2])
 }
 
-/// Write `setup` (calibrated by `cal`) and start the acquisition; `trig_mean` = the running mean of
-/// the trigger source (codes), which places a relative trigger band.
+/// Write `setup` (calibrated by `cal`) and start the acquisition; `trig_means` = the running mean of
+/// each channel (codes, CH1 first), which place a relative trigger band.
 /// Returns the front-end words it wrote (console `FE?`).
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 pub fn start_at_mean<B: Bus>(
     bus: &mut B,
     cal: &Cal,
     setup: &Setup,
-    trig_mean: i16,
+    trig_means: [i16; 2],
 ) -> scope_core::fe::Fe {
     // No generator writes: the generator owns its output, a restart (V/div, AUTO, Self-cal step) keeps it.
     // The fw switches it off (gen::off: power-up = output on) once per fresh configuration
@@ -128,7 +128,7 @@ pub fn start_at_mean<B: Bus>(
     acq.regs.write(bus);
     // A finished sequence is held on its newest segment (the one the fill showed last)
     bus.set(regs::SEG_SEL, newest_segment(acq.segments()));
-    setup.trig().regs_within(written.top_code(), trig_mean).write(bus);
+    setup.trig().regs_within(written.top_code(), trig_means).write(bus);
     // No window: every take writes its own (window::write).
     render(setup).write(bus);
     // Roll (scope_core::acq::ROLL_FROM_TB): the recorder fills continuously and never waits for a
@@ -805,13 +805,15 @@ mod tests {
             setup.trig_ac = mean.is_some();
             setup.ch[1].on = false;
             let mut bus = RegFile::default();
-            let top = start_at_mean(&mut bus, &cal, &setup, ac).top_code();
+            let top = start_at_mean(&mut bus, &cal, &setup, [ac; 2]).top_code();
             let [hi, lo] = [regs::addr::TRIG_HI_CH1, regs::addr::TRIG_LO_CH1]
                 .map(|r| i16::from(bus.written().or(r, 0) as i8) + ac);
             let what = (trim, level, slope, mean, top);
             assert!(hi <= top && lo >= -top, "{hi} {lo} {what:?}");
-            assert_eq!(if slope == Slope::Rising { hi } else { lo }, level, "{what:?}");
             let end = if mean.is_some() { top - MEAN_DEAD_BAND } else { top };
+            // a level + mean past the end is held at the end (an AC level of +- 100 at top 103)
+            let level = if mean.is_some() { level.clamp(-end, end) } else { level };
+            assert_eq!(if slope == Slope::Rising { hi } else { lo }, level, "{what:?}");
             let room = (end - if slope == Slope::Rising { -level } else { level }).max(0);
             assert_eq!(hi - lo, room.min(TRIG_HYST), "{what:?}");
         }
