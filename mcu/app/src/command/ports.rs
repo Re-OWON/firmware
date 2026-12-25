@@ -80,6 +80,12 @@ pub trait Ports: FftView {
     }
     /// The calibration master record (None = it does not parse): the Self-cal model's reference.
     fn cal_master(&self) -> Option<fpgamap::fe::Cal>;
+    /// The code both ADC halves reach under the last start's front-end words (`Fe::top_code`;
+    /// fw: `Acquire::last_fe`), the autoset's clip limit. None = no start yet (and the host
+    /// fakes): CLIP_CODE.
+    fn top_code(&self) -> Option<i16> {
+        None
+    }
     /// The Self-cal correction in force (the next start applies it on top of the master).
     fn set_correction(&mut self, c: &fpgamap::selfcal::Correction);
 }
