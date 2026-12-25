@@ -2,11 +2,10 @@
 extern crate std;
 use super::{file, ram};
 use crate::FileResult;
-use crate::logger::{FLUSH_MS, LogSource, Logger, dmm_row, header, scope_row};
+use crate::logger::{FLUSH_MS, INTERVALS, LogSource, Logger, Row, dmm_row, header, scope_row};
 use dmm::{Func, Input, Reading, Unit};
-use scope_core::measure::Source;
-use scope_core::measure::Value;
-use scope_core::user::Probe;
+use scope_core::measure::{Kind, Source, Value};
+use scope_core::user::{Probe, SINGLE_KINDS};
 use std::{string::String, vec::Vec};
 
 const TYPES_FREQ_VPP: u16 = 1 | 1 << 5; // Freq, Pk-pk
@@ -105,22 +104,47 @@ fn scope_row_of_a_current_probe_is_in_amperes() {
     );
 }
 
-/// The longest header and row of 6 types keep their line end.
+/// Every set of at most 12 types (Show = All lists 12), each probe and interval, values up to the ends of their types.
 #[test]
-fn six_types_fit_in_a_row() {
-    let slow = [Some(Value::SignedPs(-1_000_000_000_000_000)); scope_core::measure::Kind::COUNT];
-    for skip in 0..11 {
-        let mask = 0x3F << skip;
-        assert!(
-            header(LogSource::Scope { mask, ch: Source::CH1, probe: Probe::X1 }, 2)
-                .as_str()
-                .ends_with(")\r\n")
-        );
-        assert!(
-            scope_row(u32::MAX, mask, Some(&slow), Probe::X1, Probe::X1)
-                .as_str()
-                .ends_with("0\r\n")
-        );
+fn every_header_and_row_has_all_its_columns_and_a_line_end() {
+    let whole = |row: &Row, mask: u16| {
+        let t = row.as_str();
+        let columns = t.matches(',').count() as u32;
+        assert!(t.ends_with("\r\n") && columns == mask.count_ones(), "{mask:#06x}: {t:?}");
+    };
+    let times = [1_000_000_000, 262_144_000_000_000_000, i64::MAX as u64, u64::MAX];
+    let values =
+        [(times[0], -1), (times[1], -400_000_000_000), (times[2], i64::MAX), (times[3], i64::MIN)]
+            .map(|(ps, signed)| {
+                Kind::ALL.map(|k| {
+                    Some(match k {
+                        Kind::Freq => Value::MilliHz(ps),
+                        Kind::Period
+                        | Kind::Rise
+                        | Kind::Fall
+                        | Kind::PosWidth
+                        | Kind::NegWidth => Value::Ps(ps),
+                        Kind::Delay => Value::SignedPs(signed),
+                        Kind::Gain => Value::MilliDb(signed),
+                        Kind::Phase => Value::MilliDeg(signed),
+                        Kind::Duty => Value::Permille(signed),
+                        _ => Value::Uv(signed),
+                    })
+                })
+            });
+    let probes = [0, 1, 2, 3, 4, 5, 6, 7].map(Probe::of_option);
+    let single = (1u16 << SINGLE_KINDS) - 1;
+    for mask in (0..=u16::MAX).filter(|m| m.count_ones() <= single.count_ones()) {
+        // every set for the header and one probe, the longest and the shown ones for all
+        let probes = if mask == single { &probes[..] } else { &probes[1..2] };
+        for &probe in probes {
+            for interval in 0..INTERVALS.len() {
+                whole(&header(LogSource::Scope { mask, ch: Source::CH1, probe }, interval), mask);
+            }
+            for v in &values {
+                whole(&scope_row(u32::MAX, mask, Some(v), probe, probe), mask);
+            }
+        }
     }
 }
 

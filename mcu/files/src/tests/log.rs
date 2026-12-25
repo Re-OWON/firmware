@@ -501,6 +501,49 @@ fn the_start_leaves_other_files_under_a_log_name_alone() {
     }
 }
 
+/// Rows cut to 128 bytes have no line end, and neither has their header; the text of such a log stays.
+#[test]
+fn a_log_without_line_ends_keeps_its_text_at_the_next_start() {
+    let single = (1u16 << scope_core::user::SINGLE_KINDS) - 1;
+    let names: String =
+        scope_core::measure::TYPE_NAMES[..12].iter().map(|n| format!(",{n} (V)")).collect();
+    let head = format!("Elapsed s (interval 1 s){names}\r\n");
+    let long = format!("1.000{}\r\n", ",0.000500000000".repeat(12));
+    let short = format!("2.000{}\r\n", ",".repeat(12));
+    assert!(head.len() > 128 && long.len() > 128 && single.count_ones() == 12);
+    // the rows after the header: none, long ones, a short one with its line end before a long one, one cut by the power loss
+    for (rows, torn) in [
+        ("", 0),
+        ("l", 0),
+        ("lll", 0),
+        ("s", 0),
+        ("sl", 0),
+        ("lsl", 0),
+        ("sls", 50),
+        (&*"l".repeat(60), 7),
+    ] {
+        let mut text = head.as_bytes()[..128].to_vec();
+        for r in rows.chars() {
+            let row = if r == 'l' { &long } else { &short };
+            text.extend(&row.as_bytes()[..row.len().min(128)]);
+        }
+        text.extend(&long.as_bytes()[..torn]);
+        let mut d = rec();
+        let mut w = LogWriter::new();
+        start(&mut w, &mut d);
+        for part in text.chunks(100) {
+            assert_eq!(w.push(part), Push::Queued);
+            pending(&mut w, &mut d, 0);
+        }
+        // the power goes: the file has its full length
+        let mut s = [0u8; fat::SECTOR];
+        crate::logger::recover(&mut d, &mut s);
+        let f = super::file(&mut d.ram, "LOG1.CSV").unwrap();
+        assert!(f == text, "{rows} {torn}: {} of {} bytes left", f.len(), text.len());
+        fsck_clean("kept", &d.ram.d);
+    }
+}
+
 #[test]
 fn log_stop_without_rows_leaves_an_empty_file() {
     let mut d = rec();
