@@ -663,6 +663,11 @@ fn mode_key_and_scpi_set_the_same() {
     s.scpi(":MODe DMM");
     assert_eq!((k.app.mode, k.app.dmm_request), (Mode::Dmm, Some(DmmRequest::Enter)));
     assert_same(&k, &s, "mode DMM");
+    // the fw's DMM service takes the request every pass
+    assert_eq!(
+        (k.app.take_dmm_request(), s.app.take_dmm_request()),
+        (Some(DmmRequest::Enter), Some(DmmRequest::Enter))
+    );
     k.key(Key::Mode);
     s.scpi(":MODe AG");
     assert_eq!((k.app.mode, k.app.dmm_request), (Mode::Gen, Some(DmmRequest::Leave)));
@@ -1177,11 +1182,21 @@ fn a_selfcal_step_without_any_update_ends_as_no_data() {
     use ui::selfcal_note::SelfCalNote;
     let (mut u, due) = selfcal_running();
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+    // the wait: 2 x AVG_UPDATES update periods of the step's record (the constants of the give-up)
+    let record = u.app.acq_setup().expect("started").acq().record_ms();
+    let wait = ((record.max(scope_core::autoset::AUTO_TIMEOUT_MS)
+        + scope_core::autoset::SETTLE_UPDATE_MS)
+        * 2
+        * u64::from(scope_core::selfcal::AVG_UPDATES)) as u32;
     assert_eq!(u.app.selfcal_step(&mut u.engine, due + 5000), None, "still inside the wait");
-    assert!(u.app.selfcal().run().is_some());
-    // the wait is bounded: 16 update periods of the slowest step, 600 s are far over it
     assert_eq!(
-        u.app.selfcal_step(&mut u.engine, due + 600_000),
+        u.app.selfcal_step(&mut u.engine, due + wait - 1),
+        None,
+        "one ms short of the bound"
+    );
+    assert!(u.app.selfcal().run().is_some());
+    assert_eq!(
+        u.app.selfcal_step(&mut u.engine, due + wait),
         Some((SelfCalNote::Failed(Fail::NoData), false)),
         "no update: the run never ended"
     );
@@ -2262,7 +2277,7 @@ fn gen_edits_while_a_file_load_runs() {
     assert_eq!(u.app.apply(Command::GenKey(Key::F3), &mut u.engine), Ok(true));
     let before = (*u.app.gen_settings(), u.engine.arb.sets.len(), u.engine.arb.retunes);
     let row = u.app.gen_ui().field(u.app.gen_settings());
-    assert_ne!(row, Some(Field::Type));
+    assert_eq!(row, Some(Field::Freq), "row 0 is the frequency");
     assert_eq!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine), Ok(true));
     assert_eq!(
         (*u.app.gen_settings(), u.engine.arb.sets.len(), u.engine.arb.retunes),
@@ -2602,8 +2617,8 @@ fn settings_setters_match_the_direct_writes() {
     let mut want = UserSettings::new();
     app.set_log_running(true);
     want.set_log_running(true);
-    app.set_hold(scope_core::hold::HoldMode::Normal);
-    want.set_hold(0);
+    app.set_hold(scope_core::hold::HoldMode::Mask);
+    want.set_hold(scope_core::hold::HoldMode::Mask as u8);
     app.advance_file_number();
     ui::menu::advance_file_number(&mut want);
     app.apply_ref_menu(ui::refs::RefMenuWrite { display: 1 });
@@ -2611,6 +2626,7 @@ fn settings_setters_match_the_direct_writes() {
     assert_eq!(app.settings().values(), want.values());
     assert_eq!(app.settings().log_running(), want.log_running());
     assert_eq!(app.settings().get(Setting::FileNumber), want.get(Setting::FileNumber));
+    assert_eq!((app.settings().hold(), want.hold()), (4, 4), "the Hold mode went in");
 
     // menu keys: App::menu_key / menu_overlay_key = Menu::key / overlay_key on the same choices
     let fft = scope_core::fft::MenuOptions::default();

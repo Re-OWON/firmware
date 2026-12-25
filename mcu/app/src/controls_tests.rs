@@ -111,6 +111,10 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
     s.ch[0].pos = -100;
     trig_centre(&mut s, 120, 127, NO_MEANS);
     assert!(s.trig_level_px + level_ref(&s, NO_MEANS) <= LEVEL_SPAN_PX);
+    // and at the bottom
+    s.ch[0].pos = 100;
+    trig_centre(&mut s, -127, -120, NO_MEANS);
+    assert!(s.trig_level_px + level_ref(&s, NO_MEANS) >= -LEVEL_SPAN_PX);
 }
 
 /// Up (one single press of the physical chord, the level steps, the restart clears the record), then the

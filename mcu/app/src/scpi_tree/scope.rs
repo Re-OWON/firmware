@@ -504,8 +504,9 @@ pub(super) fn running_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> 
     Ok(())
 }
 
-/// The scope-only actions need a running acquisition (-241) and, for AUToseton / Selfcorrec, scope mode (-221;
-/// the AUTO key and the self-cal menu exist only there). A running self-cal ends like on a key (fw apply_ops).
+/// Selfcorrec needs a running acquisition (-241) and scope mode (-221; the self-cal menu exists only there);
+/// AUToseton (`autoset_s`) needs scope mode only: with no acquisition it tries the start again like RUN. A running
+/// self-cal ends like on a key (fw apply_ops).
 fn scope_action_allowed(i: &Remote, scope_mode_only: bool) -> Result<(), Error> {
     if !i.acquisition() {
         return Err(Error::HARDWARE_MISSING);

@@ -194,8 +194,9 @@ impl Bench {
             .unwrap();
         // a row of 32 B or more in a small buffer: at most one row per round, 64 rows per page
         for _ in 0..200 {
+            // the fw applies the ops after every execute and resume (scpi_after)
+            self.fold();
             if r == Run::Complete {
-                self.fold();
                 return parts;
             }
             let need = self.i.suspended.start(0).expect("a suspension names what it waits for");
