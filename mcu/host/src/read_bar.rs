@@ -427,10 +427,27 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
     slot
 }
 
-/// Whether a line of the text is the valid end line of a FRAME? dump (`frame_dump::parse_end`, the
-/// decoder of the same dump format); the bar reader needs only the rows of the bar (`parse`).
-fn has_end_line(text: &str) -> bool {
-    text.lines().any(|l| dump_collect::frame::parse_end(l.trim_end().as_bytes()).is_some())
+/// What is wrong with the dump as a whole, one text each (`--read-bar` reads the rows it has and
+/// warns): no valid end line, more than one end line (the rows of the later dump win in `parse`),
+/// or the payload sum of the F / S lines differs from the end line's (a damaged row; `parse`
+/// accepts any hex digit). The end line is `frame::parse_end`, the sum `frame::line_sum`, the
+/// decoders of the same dump format.
+fn dump_warnings(text: &str) -> Vec<String> {
+    use dump_collect::frame::{line_sum, parse_end};
+    let ends: Vec<_> = text.lines().filter_map(|l| parse_end(l.trim_end().as_bytes())).collect();
+    let sum = text.lines().map(|l| line_sum(l.trim_end().as_bytes())).fold(0u32, u32::wrapping_add);
+    match ends.as_slice() {
+        [] => vec!["no valid FRAME? end line in the dump; the rows it has are read".to_string()],
+        [end] if end.sum != sum => vec![format!(
+            "the payload sum of the rows is {sum:x}, the end line says {:x}: a damaged row",
+            end.sum
+        )],
+        [_] => Vec::new(),
+        _ => vec![format!(
+            "{} FRAME? end lines in the dump: rows of the later dump replace those of the earlier",
+            ends.len()
+        )],
+    }
 }
 
 /// `--read-bar`: print the JSON line (a rejected line is data, not an error); an unreadable or
@@ -439,10 +456,8 @@ pub fn run(dump: &Path) -> Result<(), String> {
     let bytes = fs::read(dump).map_err(|e| format!("read-bar: {}: {e}", dump.display()))?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let rows = parse(&text).map_err(|e| format!("read-bar: {e}"))?;
-    if !has_end_line(&text) {
-        eprintln!(
-            "read-bar: warning: no valid FRAME? end line in the dump; the rows it has are read"
-        );
+    for warning in dump_warnings(&text) {
+        eprintln!("read-bar: warning: {warning}");
     }
     println!("{}", read(&rows).json());
     Ok(())
@@ -536,6 +551,24 @@ mod tests {
         assert!(b.slots.iter().take(2).all(|s| s.unexplained == 0), "{b:?}");
     }
 
+    /// A Sub cell (a title and the chevron) reads as the title with ">" as its value, and the chevron
+    /// ink is not taken for part of the title.
+    #[test]
+    fn sub_cell_reads_back_with_its_chevron() {
+        let img = crate::render(|b| {
+            tray::ground(b);
+            tray::cell(
+                b,
+                0,
+                &tray::Item { title: "Volt", value: "", selected: false, chevron: true },
+            );
+        });
+        let rows: Rows = (0..H).map(|y| std::array::from_fn(|x| img.get(x, y).value())).collect();
+        let b = read(&rows);
+        assert_eq!(tv(&b, 0), ("Volt".to_string(), ">".to_string()));
+        assert_eq!(b.slots[0].unexplained, 0, "{b:?}");
+    }
+
     /// The strings that start with `I` read back as `I...` although `l...` draws the same pixels; a string with a
     /// real ambiguity elsewhere is still rejected.
     #[test]
@@ -593,6 +626,24 @@ mod tests {
         let b = read(&r);
         assert_eq!(b.look, Look::None);
         assert!(b.slots.iter().all(|s| *s == Slot::default()));
+    }
+
+    /// A dump with a damaged digit, with two dumps or with no end line is warned about, a whole one
+    /// is not.
+    #[test]
+    fn dump_warnings_name_a_damaged_or_doubled_dump() {
+        let dump = crate::bar_dumps::frame_dump_text(&ui::Image::new());
+        assert_eq!(dump_warnings(&dump), Vec::<String>::new());
+        let flipped = dump.replacen("F 230 0", "F 230 1", 1);
+        assert_ne!(flipped, dump);
+        let w = dump_warnings(&flipped);
+        assert!(w.len() == 1 && w[0].contains("payload sum"), "{w:?}");
+        let w = dump_warnings(&format!("{dump}{dump}"));
+        assert!(w.len() == 1 && w[0].contains("2 FRAME? end lines"), "{w:?}");
+        let rows_only: String =
+            dump.lines().filter(|l| l.starts_with("F ")).collect::<Vec<_>>().join("\n");
+        let w = dump_warnings(&rows_only);
+        assert!(w.len() == 1 && w[0].contains("no valid FRAME? end line"), "{w:?}");
     }
 
     /// The dump text parses back to the rows (the F lines of a FRAME? dump), a missing bar row is an error.
