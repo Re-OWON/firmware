@@ -1,5 +1,5 @@
 //! Random-input test: each protocol decoder (decode::uart / i2c / spi / can / lin / dmx / onewire /
-//! nec / modbus, built as decode::job::Decoder::new builds them) on random records: random options,
+//! nec / modbus / ws2812, built as decode::job::Decoder::new builds them) on random records: random options,
 //! sample rate, thresholds and chunking, records of random runs (idle, bit-like, long) and pure
 //! noise. Never a panic, the list never passes MAX_ENTRIES, every entry renders in every format.
 use crate::decode::can::Can;
@@ -13,6 +13,7 @@ use crate::decode::nec::Nec;
 use crate::decode::onewire::OneWire;
 use crate::decode::spi::Spi;
 use crate::decode::uart::Uart;
+use crate::decode::ws2812::Ws2812;
 use crate::decode::{
     self,
     menu::{DecodeOptions, Format, Protocol},
@@ -94,8 +95,8 @@ fn feed_pops(rng: &mut garbage::Lcg, rec: &[u16], mut each: impl FnMut(&[u16])) 
 #[test]
 fn garbage_decoders() {
     // ROUNDS per protocol; `built` = rounds whose config the decoder accepted: [uart, i2c, spi,
-    // can, lin, dmx, onewire, nec, modbus]
-    let mut built = [0u32; 9];
+    // can, lin, dmx, onewire, nec, modbus, ws2812]
+    let mut built = [0u32; 10];
     let protocols = [
         Protocol::Uart,
         Protocol::I2c,
@@ -106,6 +107,7 @@ fn garbage_decoders() {
         Protocol::OneWire,
         Protocol::Nec,
         Protocol::Modbus,
+        Protocol::Ws2812,
     ];
     for (k, &p) in protocols.iter().enumerate() {
         garbage::run("decoders", 0xDEC0_0001 + k as u32, garbage::ROUNDS, |rng, _| {
@@ -180,12 +182,19 @@ fn garbage_decoders() {
                         d.finish(&mut list);
                     }
                 }
+                Protocol::Ws2812 => {
+                    if let Ok(mut d) = Ws2812::new(rate, th[0]) {
+                        built[9] += 1;
+                        let rec = lane(rng, n, scale);
+                        feed_pops(rng, &rec, |c| d.feed_pops(&mut list, c));
+                    }
+                }
             }
             render(&list);
         });
     }
     std::eprintln!(
-        "garbage test: decoders built per protocol [uart i2c spi can lin dmx 1wire nec modbus]: {built:?}"
+        "garbage test: decoders built per protocol [uart i2c spi can lin dmx 1wire nec modbus ws2812]: {built:?}"
     );
     assert!(built.iter().all(|&b| b > 0), "a protocol never ran: {built:?}");
 }

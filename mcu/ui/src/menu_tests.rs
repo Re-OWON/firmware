@@ -3516,7 +3516,10 @@ fn field_press_opens_the_peek_with_its_options() {
             Event::Redraw,
             0,
             1,
-            &["Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus"],
+            &[
+                "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus",
+                "WS2812",
+            ],
         ),
         (
             &[Measure, F1],

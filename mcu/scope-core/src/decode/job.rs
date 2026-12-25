@@ -5,7 +5,7 @@
 //! popped in take::TIMING_CHUNK_POPS steps; one pass decodes with the previous read's Range
 //! thresholds and collects this read's Range. Held: Range read, decode read, then nothing until the
 //! key changes; live: at most one read per LIVE_PERIOD_MS. Entry indices count from the window's
-//! first sample. Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus read the input channel (`feed`);
+//! first sample. Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus, WS2812 read the input channel (`feed`);
 //! I2C and SPI read both as pairs (`feed_pairs`). RAM: one `EntryList` and one `Decoder` enum
 //! within the 920 B bound (test `ram_size`); a held list key reads the whole record and pages
 //! (`set_page`).
@@ -25,6 +25,7 @@ use crate::decode::nec::Nec;
 use crate::decode::onewire::OneWire;
 use crate::decode::spi::Spi;
 use crate::decode::uart::Uart;
+use crate::decode::ws2812::Ws2812;
 use crate::decode::{
     self,
     menu::{DecodeOptions, PackedOptions, Protocol},
@@ -143,6 +144,7 @@ pub enum Decoder {
     OneWire(OneWire),
     Nec(Nec),
     Modbus(Modbus),
+    Ws2812(Ws2812),
 }
 
 /// Least time between the starts of two live decode reads (<= 10 decodes/s in RUN: a decode costs
@@ -167,9 +169,11 @@ impl Decoder {
             Protocol::Spi => Decoder::Spi(Spi::new(o, th)),
             Protocol::Can => Decoder::Can(Can::new(o, sample_rate, th[0])?),
             Protocol::Lin => Decoder::Lin(Lin::new(o, sample_rate, th[0])?),
-            Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus => {
-                Decoder::new_cold(o, sample_rate, th[0])?
-            }
+            Protocol::Dmx
+            | Protocol::OneWire
+            | Protocol::Nec
+            | Protocol::Modbus
+            | Protocol::Ws2812 => Decoder::new_cold(o, sample_rate, th[0])?,
         })
     }
 
@@ -692,7 +696,7 @@ mod tests {
     }
 
     /// A Modbus record that ends inside a frame shows every byte up to its end, none as a CRC
-    /// (Modbus = the last value of the Decode item).
+    /// (Modbus = its place in `Protocol::DECODE`).
     #[test]
     fn a_modbus_frame_cut_by_the_record_end_lists_all_its_bytes() {
         use crate::decode::list::Kind;
@@ -705,7 +709,8 @@ mod tests {
         let rec: Vec<u16> = (0..bits.len() * RATE as usize / 9600)
             .map(|i| i16::from(if bits[i * 9600 / RATE as usize] { 50i8 } else { -50 }) as u16)
             .collect();
-        let o = DecodeItem::Decode.put(DEFAULT, Protocol::DECODE.len() as u8);
+        let modbus = Protocol::DECODE.iter().position(|&p| p == Protocol::Modbus).unwrap();
+        let o = DecodeItem::Decode.put(DEFAULT, modbus as u8 + 1);
         let win = Window::new(Mode::Pass, 0, rec.len() as u16);
         let mut j = DecodeJob::new();
         run(&mut j, Some(Key::new(1, o, win, RATE)), &rec);

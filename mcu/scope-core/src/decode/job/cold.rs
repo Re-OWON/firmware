@@ -3,7 +3,7 @@
 use super::*;
 
 impl Decoder {
-    /// The decoder of the four protocols (DMX512, 1-Wire, NEC, Modbus): called
+    /// The decoder of the five protocols (DMX512, 1-Wire, NEC, Modbus, WS2812): called
     /// from `new` only while one of them is selected; `th` = the input lane's threshold.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -15,6 +15,7 @@ impl Decoder {
         Ok(match decode::menu::protocol(o) {
             Protocol::OneWire => Decoder::OneWire(OneWire::new(sample_rate, th)?),
             Protocol::Nec => Decoder::Nec(Nec::new(sample_rate, th)?),
+            Protocol::Ws2812 => Decoder::Ws2812(Ws2812::new(sample_rate, th)?),
             Protocol::Modbus => {
                 let c = decode::menu::config(o, sample_rate);
                 Decoder::Modbus(Modbus::new(c.baud, c.parity, sample_rate, th)?)
@@ -23,7 +24,7 @@ impl Decoder {
         })
     }
 
-    /// `feed` of the same four protocols. The marks stand here, not at the `feed_pops` of a
+    /// `feed` of the same five protocols. The marks stand here, not at the `feed_pops` of a
     /// protocol: the calls become part of this function, in the slow flash and for size. The other
     /// decoders are part of `feed`, in the fast flash.
     #[inline(never)]
@@ -33,6 +34,7 @@ impl Decoder {
             Decoder::Dmx(d) => d.feed_pops(list, pops),
             Decoder::OneWire(d) => d.feed_pops(list, pops),
             Decoder::Nec(d) => d.feed_pops(list, pops),
+            Decoder::Ws2812(d) => d.feed_pops(list, pops),
             Decoder::Modbus(d) => d.feed_pops(list, pops),
             _ => {}
         }

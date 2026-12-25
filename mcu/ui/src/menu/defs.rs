@@ -318,6 +318,7 @@ pub enum MenuId {
     DecodeOnewire,
     DecodeNec,
     DecodeModbus,
+    DecodeWs2812,
     DecodeOff,
     DecodeSetup,
     DecodeSetupSpi,
@@ -545,7 +546,8 @@ macro_rules! decode_menu_pages {
                     title: "Decode",
                     item: Field::Decode(DecodeItem::Decode),
                     options: &[
-                        "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus",
+                        "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC",
+                        "Modbus", "WS2812",
                     ],
                 },
                 Item::Field {
@@ -640,8 +642,10 @@ static DECODE_NEC: MenuDef =
 
 static DECODE_MODBUS: MenuDef =
     MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &DECODE_MODBUS_PAGES };
+static DECODE_WS2812: MenuDef =
+    MenuDef { id: MenuId::DecodeWs2812, name: "Decode", pages: &DECODE_INPUT_PAGES };
 /// The Decode menus by protocol (`scope_core::decode::menu::Protocol` discriminant).
-pub static DECODE_MENUS: [&MenuDef; 9] = [
+pub static DECODE_MENUS: [&MenuDef; 10] = [
     &MEASURE_DECODE,
     &DECODE_I2C,
     &DECODE_SPI,
@@ -651,6 +655,7 @@ pub static DECODE_MENUS: [&MenuDef; 9] = [
     &DECODE_ONEWIRE,
     &DECODE_NEC,
     &DECODE_MODBUS,
+    &DECODE_WS2812,
 ];
 
 /// The Decode menu with decode Off: the Decode item and Format. Input / Setup of a protocol that is
@@ -665,7 +670,10 @@ pub(crate) static DECODE_OFF: MenuDef = MenuDef {
         Item::Field {
             title: "Decode",
             item: Field::Decode(DecodeItem::Decode),
-            options: &["Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus"],
+            options: &[
+                "Off", "UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus",
+                "WS2812",
+            ],
         },
         Item::Field {
             title: "Format",

@@ -186,7 +186,10 @@ pub fn coerce_length(values: &mut [u8; SETTINGS], math: bool) -> bool {
 pub(super) fn serial_trigger_ok(acq_on: [bool; 2], decode: DecodeOptions) -> bool {
     use decode::menu::Protocol;
     if decode::menu::is_on(decode)
-        && matches!(decode::menu::protocol(decode), Protocol::OneWire | Protocol::Nec)
+        && matches!(
+            decode::menu::protocol(decode),
+            Protocol::OneWire | Protocol::Nec | Protocol::Ws2812
+        )
     {
         return false;
     }

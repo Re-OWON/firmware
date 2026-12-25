@@ -36,7 +36,9 @@ pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
             w.write_str("LIN ")?;
             write_dec(w, u64::from(baud(o)), 0)
         }
-        Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus => label_cold(w, o),
+        Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus | Protocol::Ws2812 => {
+            label_cold(w, o)
+        }
     }
 }
 

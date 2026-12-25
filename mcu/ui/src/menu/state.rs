@@ -10,7 +10,7 @@ const LANE_HOLD_TREND: &str = "Trnd+Hld off";
 const _: () = assert!(LANE_HOLD_MATH.len() <= crate::softkeys::BOX_CHARS);
 const _: () = assert!(LANE_HOLD_TREND.len() <= crate::softkeys::BOX_CHARS);
 
-// `follow_decode` tells the Decode menus by the id range: the nine protocols and the Off menu.
+// `follow_decode` tells the Decode menus by the id range: the ten protocols and the Off menu.
 const _: () = assert!(
     MenuId::DecodeOff as usize - MenuId::MeasureDecode as usize + 1 == DECODE_MENUS.len() + 1
 );

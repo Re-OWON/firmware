@@ -811,12 +811,13 @@ mod tests {
         }
     }
 
-    /// Decode on 1-Wire or NEC ends Mode Serial and refuses it: they have no byte the serial trigger could match.
+    /// Decode on 1-Wire, NEC or WS2812 ends Mode Serial and refuses it: they have no byte the serial
+    /// trigger could match.
     #[test]
     fn decode_only_protocols_have_no_serial_trigger() {
         let kind = |u: &UserSettings| u.choices().trig_qual.kind;
         for (n, &p) in Protocol::DECODE.iter().enumerate() {
-            let runs = !matches!(p, Protocol::OneWire | Protocol::Nec);
+            let runs = !matches!(p, Protocol::OneWire | Protocol::Nec | Protocol::Ws2812);
             let want = if runs { TrigKind::Serial } else { TrigKind::Edge };
             let mut u = UserSettings::new();
             u.set(Setting::TriggerType, TrigKind::Serial as u8);

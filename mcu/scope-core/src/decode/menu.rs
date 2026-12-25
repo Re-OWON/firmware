@@ -31,12 +31,14 @@ impl DecodeOptions {
     /// The stored word: bit 0 on, 1 Input, 2..4 Baud, 5 Bits, 6..7 Parity, 8..9 Format, 10..12
     /// protocol, 15 lane swap. Bits 13 and 14 depend on the protocol: SPI has its clock edge and
     /// bit order there; UART and Modbus share protocol field 0, where bit 13 = Modbus and bit 14 =
-    /// the high bit of the Baud index; 0 for every other one.
+    /// the high bit of the Baud index; NEC and WS2812 share the NEC field, where bit 13 = WS2812;
+    /// 0 for every other one.
     #[cfg_attr(target_os = "none", optimize(size))]
     pub const fn pack(self) -> u16 {
         let (field, bit_13, bit_14) = match self.protocol {
             Protocol::Uart => (0, 0, self.baud as u16 >> 3),
             Protocol::Modbus => (0, 1, self.baud as u16 >> 3),
+            Protocol::Ws2812 => (Protocol::Nec as u16, 1, 0),
             Protocol::Spi => (Protocol::Spi as u16, self.spi_edge as u16, self.spi_order as u16),
             p => (p as u16, 0, 0),
         };
@@ -79,6 +81,7 @@ impl DecodeOptions {
                     o.protocol = Protocol::Modbus;
                 }
             }
+            Protocol::Nec if bit_13 == 1 => o.protocol = Protocol::Ws2812,
             Protocol::Spi => {
                 o.spi_edge = SpiEdge::of(bit_13);
                 o.spi_order = SpiOrder::of(bit_14);
@@ -298,6 +301,8 @@ pub enum Protocol {
     Nec,
     /// Modbus RTU on the UART bytes (one lane).
     Modbus,
+    /// WS2812 / SK6812 LED strip (one lane).
+    Ws2812,
 }
 
 impl Protocol {
@@ -305,7 +310,7 @@ impl Protocol {
     pub const ALL: [Protocol; 6] =
         [Protocol::Uart, Protocol::I2c, Protocol::Spi, Protocol::Can, Protocol::Lin, Protocol::Dmx];
     /// The protocols of the Decode item, in menu order (after Off).
-    pub const DECODE: [Protocol; 9] = [
+    pub const DECODE: [Protocol; 10] = [
         Protocol::Uart,
         Protocol::I2c,
         Protocol::Spi,
@@ -315,6 +320,7 @@ impl Protocol {
         Protocol::OneWire,
         Protocol::Nec,
         Protocol::Modbus,
+        Protocol::Ws2812,
     ];
 
     /// The TRIG page's Protocol option of this protocol: a decode-only protocol shows as UART
@@ -336,7 +342,8 @@ impl Protocol {
 
     /// The name in the Decode item, the `DECODE?` reply and the labels.
     pub const fn name(self) -> &'static str {
-        ["UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus"][self as usize]
+        ["UART", "I2C", "SPI", "CAN", "LIN", "DMX", "1-Wire", "NEC", "Modbus", "WS2812"]
+            [self as usize]
     }
 }
 
@@ -489,7 +496,7 @@ pub const fn bus_rate(o: DecodeOptions) -> u32 {
         Protocol::Uart | Protocol::Lin | Protocol::Modbus => baud(o),
         Protocol::Can => can_bit_rate(o),
         Protocol::Dmx => crate::decode::dmx::BAUD,
-        Protocol::OneWire | Protocol::Nec => 0,
+        Protocol::OneWire | Protocol::Nec | Protocol::Ws2812 => 0,
         Protocol::I2c | Protocol::Spi => 0,
     }
 }
@@ -815,6 +822,30 @@ mod tests {
         );
         assert_eq!(k(e(Kind::Error, 0, Fault::Stuff)), "ERR!");
         assert_eq!(k(e(Kind::Id, 0x1FFF_FFFF, Fault::None)), "ID1FFFFFFF");
+    }
+
+    /// WS2812 = NEC field + bit 13; a word saved with NEC (bit 13 clear) still reads NEC.
+    #[test]
+    fn ws2812_is_the_nec_field_with_bit_13() {
+        let nec = with_protocol(DEFAULT, Protocol::Nec);
+        let ws = with_protocol(DEFAULT, Protocol::Ws2812);
+        let (nw, ww) = (nec.pack(), ws.pack());
+        assert_eq!(ww, nw | 1 << 13);
+        assert_eq!(protocol(DecodeOptions::unpack(nw)), Protocol::Nec);
+        assert_eq!(protocol(DecodeOptions::unpack(ww)), Protocol::Ws2812);
+        assert_eq!(DecodeOptions::unpack(ww), ws);
+        // a word saved by the app before WS2812 existed: NEC, bits 13 / 14 written 0
+        assert_eq!(
+            protocol(DecodeOptions::unpack(Protocol::Nec as u16 * 0x400 | 1)),
+            Protocol::Nec
+        );
+        assert_eq!(DecodeItem::Decode.get(DecodeItem::Decode.put(DEFAULT, 10)), 10);
+        assert_eq!(protocol(DecodeItem::Decode.put(DEFAULT, 10)), Protocol::Ws2812);
+        assert_eq!(DecodeItem::Decode.options(), 11);
+        assert_eq!(text_of(|s| label(s, ws)), "WS2812");
+        let led = Entry::new(Kind::Led, 0, 3, 7 << 24 | 0x00FF80, Fault::None);
+        assert_eq!(text_of(|s| entry_text(s, &led, Format::Hex)), "7:00FF80");
+        assert_eq!(text_of(|s| entry_token(s, &led)), "LD700FF80");
     }
 
     #[test]

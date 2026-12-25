@@ -53,7 +53,7 @@ impl Ws2812 {
 
     /// A decoder with no config (a static's initial value: decode::job::DecodeJob::new; `new`
     /// replaces it).
-    pub(super) const fn empty() -> Ws2812 {
+    const fn empty() -> Ws2812 {
         Ws2812 { e: Edges::empty(), led_at: 0, word: 0, n: 0, led: 0, in_frame: false }
     }
 
