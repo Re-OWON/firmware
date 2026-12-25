@@ -251,8 +251,9 @@ fn source_update(
         .and_then(|t| Update::of(t.levels, t.timing, t.run_mean, Default::default()))
 }
 
-/// The Trend lane follows the statistics of the lowest chosen kind: a fresh value is pushed (a reset of
-/// the statistics empties the ring first) and the trace's range = the statistics' min / max (None = nothing chosen / no value).
+/// The Trend lane follows the statistics of the lowest chosen kind: a fresh value is pushed (a
+/// reset of the statistics empties the ring first) and the trace's range = the statistics' min /
+/// max (None = nothing chosen / no value).
 #[inline(never)]
 pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
     // before every return: a reset empties the ring even while no kind is chosen or Trend is off
@@ -270,8 +271,9 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
     if let (true, Some(cur)) = (fresh, k.cur()) {
         hold.trend_push(kind as u8, trend_scaled(scaled, cur), false);
     }
-    // the ring's points are of its own kind: a chosen kind without points (no value yet since the ring took
-    // another kind) shows an empty lane, never the other kind's points on this kind's scale
+    // the ring's points are of its own kind: a chosen kind without points (no value yet since the
+    // ring took another kind) shows an empty lane, never the other kind's points on this kind's
+    // scale
     let range = k.min().zip(k.max()).filter(|_| hold.trend_has_points_of(kind as u8));
     hold.set_trend_range(
         range.map(|(min, max)| (trend_scaled(scaled, min), trend_scaled(scaled, max))),

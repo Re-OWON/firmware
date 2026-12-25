@@ -463,8 +463,9 @@ pub struct Stats {
     /// The `stamp` the panel redraw follows: latched by `latch_shown` (a 500 ms tick) and by `clear`, so 100 ms pushes
     /// do not redraw the Stats rows each time.
     shown_stamp: u32,
-    /// Counts every reset (`clear`, so `track` as well), wrapping: who keeps points of the old statistics (the
-    /// Trend ring) compares it with the count it saw last, so a reset is seen even if no run is pushed on its edge.
+    /// Counts every reset (`clear`, so `track` as well), wrapping: who keeps points of the old
+    /// statistics (the Trend ring) compares it with the count it saw last, so a reset is seen even
+    /// if no run is pushed on its edge.
     resets: u8,
     key: Option<(crate::setup::Setup, Source, u8, [Probe; 2])>,
 }
