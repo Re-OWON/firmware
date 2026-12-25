@@ -373,6 +373,85 @@ DAMAGES = [   # (name, file, old, new, expected text of the failure)
     ("core signal read in an m.d.lcd statement of compose.py", "compose.py",
      "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1))",
      "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1) ^ self.settings.ref_show[0])", "without a cdc.py cell and without a row: /u_core/compose/hpos"),
+    ("core signal left of an unsigned compare in an m.d.lcd statement of compose.py", "compose.py",
+     "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1))",
+     "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1) ^ (self.settings.shot_start <= 2))", "without a cdc.py cell and without a row: /u_core/compose/hpos"),
+]
+
+# Texts of small chips in the form of the emit (chip.v: clocked blocks `always @(posedge clk)`, `assign \$n  = a <= 2'h2;` as in
+# the compose lcd statements, a synchroniser module as `ps_load_sync.ff_sync`, a primitive as `EG_LOGIC_ODDR ... dacq_d0`, a DFF as
+# `DFF ... \compose_released$225`). clk_a and clk_b are pins without a driver = two clock domains; the table is empty, so
+# every crossing that is not a synchroniser cell of one bit must be reported. (name, text between the declarations and endmodule,
+# modules after the top, expected text of a failure or None = the chip passes)
+TOP = """module \\hds307s_fpga (clk_a, clk_b, x);
+  input clk_a;
+  wire clk_a;
+  input clk_b;
+  wire clk_b;
+  input x;
+  wire x;
+  reg [3:0] ra = 4'h0;
+  reg [3:0] rb = 4'h0;
+  reg rf = 1'h0;
+  reg rg = 1'h0;
+  reg rc = 1'h0;
+  reg rd = 1'h0;
+  wire \\$n ;
+  wire w1;
+  wire w2;
+  always @(posedge clk_a)
+    ra <= { x, x, x, x };
+  always @(posedge clk_a)
+    rf <= x;
+  always @(posedge clk_a)
+    rg <= ~x;
+%s
+endmodule
+%s"""
+SYNC = """
+(* generator = "Amaranth" *)
+module \\hds307s_fpga.bus_sync (clk, i, stage1);
+  input clk;
+  wire clk;
+  input %(w)s i;
+  wire %(w)s i;
+  output %(w)s stage1;
+  reg %(w)s stage1 = %(z)s;
+  reg %(w)s stage0 = %(z)s;
+  always @(posedge clk)
+    stage0 <= i;
+  always @(posedge clk)
+    stage1 <= stage0;
+endmodule
+"""
+SYNC1, SYNC4 = SYNC % {"w": "", "z": "1'h0"}, SYNC % {"w": "[3:0]", "z": "4'h0"}
+TEXTS = [
+    ("a register read in another clock (the sample every case below departs from)", "  always @(posedge clk_b)\n    rc <= rf;", "",
+     "crossing without a cdc.py cell and without a row: /rc"),
+    ("a register of the same clock passes", "  always @(posedge clk_b)\n    rc <= rd;\n  always @(posedge clk_b)\n    rd <= x;", "", None),
+    ("unsigned compare, register on the left of <= in an assign", "  assign \\$n  = ra <= 4'h2;\n  always @(posedge clk_b)\n    rc <= \\$n ;", "",
+     "crossing without a cdc.py cell and without a row: /rc"),
+    ("unsigned compare, register on the right of <= in an assign", "  assign \\$n  = 4'h2 <= ra;\n  always @(posedge clk_b)\n    rc <= \\$n ;", "",
+     "crossing without a cdc.py cell and without a row: /rc"),
+    ("unsigned compare after the nonblocking assignment", "  always @(posedge clk_b)\n    rc <= ra <= 4'h2;", "",
+     "crossing without a cdc.py cell and without a row: /rc"),
+    ("concatenation on the left of an assign", "  assign { w1, w2 } = rf;\n  always @(posedge clk_b)\n    rc <= w1;", "",
+     "crossing without a cdc.py cell and without a row: /rc"),
+    ("concatenation on the left of <=", "  always @(posedge clk_b)\n    { rc, rd } <= { rf, rg };", "",
+     "crossing without a cdc.py cell and without a row: /rc"),
+    ("an assignment target of a form the parser does not know", "  always @(posedge clk_b)\n    ( rc ) <= rf;", "", "cannot parse"),
+    ("a one bit register of the other clock into a synchroniser cell", "  \\hds307s_fpga.bus_sync  u (\n    .clk(clk_b),\n    .i(rf),\n    .stage1(w1)\n  );",
+     SYNC1, None),
+    ("a bus into a synchroniser cell", "  \\hds307s_fpga.bus_sync  u (\n    .clk(clk_b),\n    .i(ra),\n    .stage1(w1)\n  );", SYNC4,
+     "needs a row: /u/stage0"),
+    ("logic of two registers into a synchroniser cell", "  \\hds307s_fpga.bus_sync  u (\n    .clk(clk_b),\n    .i(rf | rg),\n    .stage1(w1)\n  );",
+     SYNC1, "needs a row: /u/stage0"),
+    ("a net of the other clock on the reset pin of a DDR output", "  EG_LOGIC_ODDR #(\n    .ASYNCRST(\"ENABLE\")\n  ) dacq_d0 (\n    .clk(clk_b),\n"
+     "    .d0(1'h0),\n    .d1(1'h0),\n    .q(w1),\n    .rst(rf)\n  );", "", "crossing without a cdc.py cell and without a row: /dacq_d0"),
+    ("a net of the other clock on the enable pin of a DFF", "  (* keep = 1 *)\n  DFF #(\n    .CLKMUX(\"CLK\"),\n    .REGSET(\"RESET\")\n  ) ffce  (\n"
+     "    .CE(rf),\n    .CLK(clk_b),\n    .D(rd),\n    .Q(w1)\n  );", "", "crossing without a cdc.py cell and without a row: /ffce"),
+    ("a net of the same clock on the reset pin of a DDR output", "  EG_LOGIC_ODDR #(\n    .ASYNCRST(\"ENABLE\")\n  ) dacq_d0 (\n    .clk(clk_b),\n"
+     "    .d0(1'h0),\n    .d1(1'h0),\n    .q(w1),\n    .rst(rd)\n  );\n  always @(posedge clk_b)\n    rd <= x;", "", None),
 ]
 
 
@@ -403,6 +482,17 @@ def selftest():
         if check(good, stale, lines.append) or not any("stale row" in x and "no_such_net" in x for x in lines):
             fails += 1
             print("selftest: the stale row is not refused:", *lines, sep="\n  ")
+        for name, body, extra, want in TEXTS:
+            path = os.path.join(d, "text.v")
+            with open(path, "w") as f:
+                f.write(TOP % (body, extra))
+            empty = os.path.join(d, "empty.tsv")
+            open(empty, "w").write("# no rows\n")
+            lines = []
+            n += 1
+            if check(path, empty, lines.append) != (want is None) or (want and not any(want in x for x in lines)):
+                fails += 1
+                print("selftest: '%s': %s:" % (name, "not refused with '%s'" % want if want else "refused"), *lines[-4:], sep="\n  ")
         for k, (name, fn, old, new, want) in enumerate(DAMAGES):
             tree = os.path.join(d, "tree%d" % k)
             os.makedirs(os.path.join(tree, "fpga"))
