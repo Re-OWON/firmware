@@ -109,8 +109,8 @@ pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> scope_core::fe::F
     start_at_mean(bus, cal, setup, [0; 2])
 }
 
-/// Write `setup` (calibrated by `cal`) and start the acquisition; `trig_mean` = the running mean of
-/// of each channel (codes, CH1 first), which place a relative trigger band.
+/// Write `setup` (calibrated by `cal`) and start the acquisition; `trig_means` = the running mean of
+/// each channel (codes, CH1 first), which place a relative trigger band.
 /// Returns the front-end words it wrote (console `FE?`).
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 pub fn start_at_mean<B: Bus>(
