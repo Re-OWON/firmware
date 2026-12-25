@@ -1091,6 +1091,7 @@ fn response_takes_a_part_back_and_counts_a_block() {
     let mut out = Response {
         out: &mut sink,
         last_text: false,
+        answered: false,
         separator_due: false,
         raw: false,
         failed: false,
@@ -1118,6 +1119,16 @@ fn stb_query_shows_mav_behind_another_answer() {
     t.run("*CLS");
     assert_eq!(t.run("*STB?"), "0\n");
     assert_eq!(t.run("*ESE?;*STB?"), "0;16\n");
+}
+
+/// A binary answer in front of `*STB?` waits in the output queue like a text answer.
+#[test]
+fn stb_query_shows_mav_behind_a_binary_answer() {
+    let mut t = T::new();
+    t.run("*CLS");
+    let mut out = Sink::new();
+    t.s.execute(Transport::Usbtmc, &mut t.d, b":DATA:WAVE?;*STB?", &mut out).unwrap();
+    assert_eq!(out.0, [4, 0, 0, 0, 0x80, 0xff, b'\n', 0, b'1', b'6', b'\n']);
 }
 
 #[test]

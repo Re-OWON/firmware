@@ -190,6 +190,8 @@ pub struct Response<'a> {
     out: &'a mut dyn Output,
     /// The previous response was text (a ';' goes before the next text response, '\n' after the last).
     last_text: bool,
+    /// An earlier response of this message (text or binary) is queued: the MAV of `*STB?`.
+    answered: bool,
     /// The current response has not written yet and owes the ';' before its first byte.
     separator_due: bool,
     raw: bool,
@@ -280,6 +282,7 @@ impl Response<'_> {
         // program that splits the reply at ';' gives each answer to its own query.
         self.separator_due = false;
         self.last_text = !self.raw;
+        self.answered |= self.wrote || !self.raw;
     }
 }
 
@@ -354,7 +357,7 @@ impl<D: Device> Scpi<D> {
         out: &mut dyn Output,
     ) -> Result<Run, Full> {
         self.suspended = None;
-        let start = ResumeAt { offset: 0, base: self.tree, last_text: false };
+        let start = ResumeAt { offset: 0, base: self.tree, last_text: false, answered: false };
         self.run(from, device, message, out, start)
     }
 
@@ -387,6 +390,7 @@ impl<D: Device> Scpi<D> {
         let mut responses = Response {
             out,
             last_text: at.last_text,
+            answered: at.answered,
             separator_due: false,
             raw: false,
             failed: false,
@@ -406,6 +410,7 @@ impl<D: Device> Scpi<D> {
                     offset: message.len() - rest.len(),
                     base,
                     last_text: responses.last_text,
+                    answered: responses.answered,
                 };
                 match self.unit(device, unit, &mut base, &mut responses) {
                     Ok(()) => {}
@@ -447,6 +452,7 @@ impl<D: Device> Scpi<D> {
             responses.send(b"\n")?;
         }
         responses.last_text = false;
+        responses.answered = false;
         Ok(())
     }
 
@@ -569,7 +575,7 @@ impl<D: Device> Scpi<D> {
             CommonCommand::Ese => i32::from(self.ese),
             CommonCommand::Sre => i32::from(self.sre),
             // an answer of this message in front of this one waits in the output queue
-            CommonCommand::StatusByte => i32::from(self.status_byte(responses.last_text)),
+            CommonCommand::StatusByte => i32::from(self.status_byte(responses.answered)),
             CommonCommand::Complete => 1,
             CommonCommand::SelfTest => device.self_test(),
         };
@@ -630,6 +636,7 @@ struct ResumeAt<D: Device> {
     offset: usize,
     base: &'static [Node<D>],
     last_text: bool,
+    answered: bool,
 }
 
 enum UnitError {
