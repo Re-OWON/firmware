@@ -116,6 +116,8 @@ pub(crate) const DELAY_END: i32 = 283;
 
 /// First row of the trigger-time marker (a downward triangle of 5 rows).
 const TIME_MARKER_Y: i32 = 20;
+/// The last row of the top bar (the plot frame is row 19): `top_strip` draws nothing below.
+const TOP_STRIP_END: i32 = 18;
 
 /// Top strip rows 0..=18.
 fn top_strip(f: &mut Frame, v: &MainView) {
@@ -461,6 +463,9 @@ fn trig_cell(f: &mut Frame, v: &MainView, at: (i32, i32), focused: bool) {
 
 /// Bottom status cell k at row `y0`: identity bar y0..=y0+1, body y0+2..=y0+18.
 fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
+    if !f.rows_hit(y0, y0 + CELL_BODY_END) {
+        return;
+    }
     let (x0, x1) = crate::softkeys::box_cols(k as i32);
     let off = k < 2 && !v.ch[k].on;
     let focused = match k {
@@ -483,7 +488,9 @@ fn status_cell(f: &mut Frame, v: &MainView, k: usize, y0: i32) {
 pub fn draw(f: &mut Frame, v: &MainView) {
     f.clear(GROUND);
     rect(f, KEY_AREA, Code::KEY);
-    top_strip(f, v);
+    if f.rows_hit(0, TOP_STRIP_END) {
+        top_strip(f, v);
+    }
     let places = zero_places(v);
     for (i, ch) in v.ch.iter().enumerate() {
         if ch.on {
