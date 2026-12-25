@@ -31,7 +31,7 @@ One 5-bit colour index per pixel; the colour table turns it into RGB565 at the p
 | overlay | 76800 x 4 | core | lcd | 38 |
 | live spans, one per lane | 3 x 1024 x 16, address {buffer, column}, word {top, bottom} | core | lcd | 6 |
 | REF, one per slot | 4 x 512 x 16, address column, word {top, bottom} | core | lcd | 4 |
-| XY plane | 20000 x 1 | core | lcd | 3 |
+| XY planes, two (one shown, one drawn), address {bit, plane} | 40000 x 1 | core | lcd | 5 |
 | screenshot | 2 x 1024 x 5, colour indexes (1920 used) | lcd | core | 2 |
 | colour table | 32 x 16, LUT RAM | core | lcd (pins), core (screenshot) | 0 |
 

@@ -4,6 +4,10 @@
 compose.v	16'hb9f7	16'hb9f6	main	lcd col
 # XY dot colour
 compose.v	16'ha3df	16'ha3de	main	lcd col
+# the XY writes go to the plane that is shown: a frame shows a partly drawn picture
+compose.py	Cat(~self.xy_plane.front, self.xy_plane.xy_addr)	Cat(self.xy_plane.front, self.xy_plane.xy_addr)	main	lcd col
+# one XY plane for the display and the writes
+compose.py	Cat(xy_front, xy_addr_next)	Cat(Const(1, 1), xy_addr_next)	main	lcd col
 # screenshot start + 1
 compose.py	start.eq(self.settings.shot_start)	start.eq(self.settings.shot_start + 1)	main	shot
 # screenshot start loses bit 16: a capture above pixel 65535 starts elsewhere

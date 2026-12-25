@@ -294,9 +294,12 @@ FifoRead = wiring.Signature({"data": Out(16), "valid": Out(1), "pop": In(1)})
 
 # ---- block-pair and pad interfaces --------------------------------------------------------------------------------
 EMPTY_SPAN = 0x807F                 # span {top, bottom} = -128 < 127: nothing drawn (compose span RAM power-up content)
-XyPlane = wiring.Signature({        # XY block (xy.py, core) -> compose's XY plane RAM (core write, lcd read), single buffer
+XyPlane = wiring.Signature({        # XY block (xy.py, core) -> compose's two XY planes (core write, lcd read)
     "frame": In(1),                 # toggle from compose: LCD frame start
-    "xy": Out(1),                   # xy_on taken at the frame: compose shows the XY plane instead of the live spans (docs/38 xy)
+    "xy": Out(1),                   # compose shows plane `front`: xy_on taken at the frame, once a
+                                    # picture is complete
+    "front": Out(1),                # the plane that is shown, changes at a frame toggle
+                                    # only; every write goes to the other one
     "xy_we": Out(1),                # XY plane bit write (200 rows x 100, addr = row x 100 + column / 2)
     "xy_addr": Out(16),
     "xy_bit": Out(1),

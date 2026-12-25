@@ -614,9 +614,18 @@ class XyReader:
         self.dots = []                          # tags and values of the record being read
         self.frames = []                        # finished records: (info, dots); an empty plane has no dots
         self.clears = 0                         # plane clears: one per record taken
+        # the plane shown; the hidden plane holds a whole picture; the plane is on the screen
+        self.front, self.complete, self.visible = 0, False, False
 
     def _copy(self, s):
+        """a frame toggle in REST or WAIT: the settings, and a complete picture comes on the screen"""
         self.on, self.roll, self.ch_enable = s.xy_on, s.roll, s.ch_enable
+        self.visible = bool(s.xy_on and (self.visible or self.complete))
+        self.front, self.complete = self.front ^ self.complete, False
+
+    def _finish(self, dots):
+        self.frames.append((self.info, dots))
+        self.port.want, self.state, self.complete = False, "REST", True
 
     def _clear(self):
         self.clears += 1
@@ -639,16 +648,14 @@ class XyReader:
         elif self.state == "READ":
             draws = self.info.fmt == DUAL and self.ch_enable == 0b11
             if not draws and self.rules.xy_empty_plane:
-                self.frames.append((self.info, []))
-                self.port.want, self.state = False, "REST"
+                self._finish([])
                 return
             step = 1 if self.info.fmt == DUAL else 2            # one element
             sample = (self.info.start + self.at) * step
             self.dots.append(tuple(self.store.read(self.rules, self.info, sample, c) for c in (0, 1)))
             self.at += 1
             if self.at == self.info.length:
-                self.frames.append((self.info, self.dots))
-                self.port.want, self.state = False, "REST"
+                self._finish(self.dots)
 
 
 class Model:

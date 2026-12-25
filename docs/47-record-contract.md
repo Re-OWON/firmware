@@ -704,7 +704,7 @@ The rows of the self-test, the port vectors of the record model and the benches 
 
 ## 11. XY reader
 
-XY draws one dot per element of a DUAL record into a picture of 200 x 200 screen pixels, the **plane**. It uses its own
+XY draws one dot per element of a DUAL record into a picture of 200 x 200 screen pixels, the **plane**. The display has two planes and shows one of them. It uses its own
 take port (section 5) and its own store read port (section 2.1). It has no window rows and nothing in common with the
 host read-out. Core clock.
 
@@ -720,8 +720,9 @@ host read-out. Core clock.
 | `roll` | 1 | chooses the `kind` |
 
 **Port to the display** (`iface.XyPlane`): `frame` changes its level once at the start of each LCD frame and is already
-synchronised to the core clock; a change is the **frame toggle**. `xy` is the copied `xy_on`; the display shows the
-plane instead of the traces while it is 1. `xy_we`, `xy_addr` (0 to 19999) and `xy_bit` write one plane bit per clock.
+synchronised to the core clock; a change is the **frame toggle**. The display shows plane `front`
+while `xy` is 1. Both change at a frame toggle only. `xy` is the copied `xy_on`, but it rises with the first picture drawn since
+`xy_on` was set. Every write goes to the plane that is not shown: `xy_we`, `xy_addr` (0 to 19999) and `xy_bit` write one plane bit per clock.
 
 **States**
 
@@ -729,7 +730,7 @@ plane instead of the traces while it is 1. `xy_we`, `xy_addr` (0 to 19999) and `
 |---|---|---|
 | REST | low | at a frame toggle: copy the settings; if `xy_on` = 1, ask |
 | WAIT | high; `kind` = LIVE if `roll` is 1, else NEWEST | at the grant: copy the information, go to READ. At a frame toggle without a grant: lower `want` for one clock, copy the settings, ask again (if `xy_on` = 1). A grant wins over a frame toggle in the same clock |
-| READ | high | clear the plane, draw the record, then lower `want`: REST. A frame toggle in READ is ignored. The clearing starts at the grant, also in the middle of a frame (below) |
+| READ | high | clear the hidden plane, draw the record there, then lower `want`: REST. A frame toggle in READ is ignored. The clearing starts at the grant, also in the middle of a frame (below) |
 
 - So XY takes at most one record per frame. NEWEST gives the same record again in each frame while no newer one has
   finished; it is drawn again, with the settings of that frame.
@@ -739,10 +740,14 @@ plane instead of the traces while it is 1. `xy_we`, `xy_addr` (0 to 19999) and `
   and XY rests. An arm or a run/hold command does not. A START that needs the ring waits until XY has drawn it
   (section 4).
 - **Clear and draw at the grant.** XY clears the plane and draws when the grant comes, also in the middle of a frame; it
-  does not wait for the next frame toggle. A deep recorder never waits for a frame toggle. The plane has one buffer, so
-  the LCD frame in which this happens can show a partly drawn picture.
-- Clearing takes 20000 clocks, one bit each. Drawing sends one sample per clock, so it takes at least 2 clocks per element (CH1 and CH2); the store fetch comes on top
-  (section 8).
+  does not wait for the next frame toggle. A deep recorder never waits for a frame toggle.
+- **A picture is shown whole.** It is drawn in the hidden plane, and the first frame toggle after its end (in REST) swaps the
+  planes. So no LCD frame shows a partly drawn picture; a picture comes on the screen one frame after its frame toggle.
+- One plane drawn in the vertical blanking would not do. The blanking has 24 lines = 173250 clocks; clear and draw take
+  183900 clocks for a full deep record. A deep record also finishes in any part of a frame, so XY would have to keep its
+  ring for up to one frame (15.3 ms), and the next record could not start.
+- Clearing takes 20000 clocks, one bit each. Drawing sends one sample per clock, so it takes at least 2 clocks per element (CH1 and CH2); with the store
+  fetch it is 5 clocks per element (section 8).
 
 **Dots.** For `i` = 0 to `length - 1` the element at ring position `(start + i) mod capacity` gives one dot. All
 elements of the record are drawn, also those before `pre`. If `start` is odd, the first store word holds one element of

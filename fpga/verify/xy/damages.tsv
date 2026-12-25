@@ -28,13 +28,13 @@ xy.py	DRAIN = 15 	DRAIN = 5 	main	plane write row wrap
 xy.py	Mux(settings.roll, TakeKind.LIVE, TakeKind.NEWEST)	TakeKind.NEWEST	main	kind row roll
 
 # `want` stays high between two requests
-xy.py	[state.eq(ASK), want.eq(0), settings.eq(self.settings)]	[state.eq(ASK), settings.eq(self.settings)]	main	want row ask_again
+xy.py	[state.eq(ASK), want.eq(0), *new_frame]	[state.eq(ASK), *new_frame]	main	want row ask_again
 
 # a frame toggle while the record is drawn copies the settings
 xy.py	        with m.Switch(state):	        with m.If(frame_toggle):\n            m.d.sync += settings.eq(self.settings)\n        with m.Switch(state):	main	plane row toggle_in_draw_1
 
 # `xy_on` reaches the display without a frame toggle
-xy.py	self.plane.xy.eq(settings.xy_on)	self.plane.xy.eq(st.xy_on)	main	xy row wrap
+xy.py	self.plane.xy.eq(visible)	self.plane.xy.eq(visible & st.xy_on)	main	xy row odd
 
 # a SINGLE record is drawn
 xy.py	(record.extent.fmt == FMT_DUAL)	(record.extent.fmt != FMT_PEAK)	main	plane row single
@@ -52,4 +52,22 @@ xy.py	self.rd.valid.eq(fetch.rd.valid),	self.rd.valid.eq(fetch.rd.valid | (state
 xy.py	plane_addr == XY_PLANE - 2	plane_addr == XY_PLANE - 1	main	xy_addr row wrap
 
 # `want` does not fall after the last dot
-xy.py	want.eq(0), running.eq(0)]	running.eq(0)]	main	no end row wrap
+xy.py	want.eq(0), running.eq(0), complete.eq(1)]	running.eq(0), complete.eq(1)]	main	no end row wrap
+
+# a frame toggle while the record is drawn shows the half picture
+xy.py	        with m.Switch(state):	        with m.If(frame_toggle):\n            m.d.sync += front.eq(~front)\n        with m.Switch(state):	main	front row toggle_in_draw_1
+
+# the drawn picture never comes on the screen
+xy.py	want.eq(0), running.eq(0), complete.eq(1)]	want.eq(0), running.eq(0)]	main	xy row odd
+
+# the planes change at every frame toggle, also without a new picture
+xy.py	front.eq(front ^ complete)	front.eq(~front)	main	front row wrap
+
+# one picture is taken for a new one at each later frame toggle
+xy.py	complete.eq(0),	complete.eq(complete),	main	front row ask_again
+
+# the empty plane of a record without dots does not come on the screen
+xy.py	want.eq(0), complete.eq(1)]	want.eq(0)]	main	front row peak
+
+# after `xy_on` rises the plane is shown before the first new picture
+xy.py	visible.eq(self.settings.xy_on & (visible | complete))	visible.eq(self.settings.xy_on)	main	xy row on_again

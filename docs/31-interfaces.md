@@ -177,18 +177,18 @@ only: the MCU interpolates.
 | sample store 64K x 8 | recorder / store | | 16 | |
 | overlay 320 x 240 x 4 bit (core write, lcd read) | compose | 38 | | |
 | live spans, 3 lanes x 1024 x 16 bit, double buffer | compose | 6 | | |
-| XY bit plane 200 rows x 100 x 1 bit (2 px per bit column), single buffer (docs/38 xy) | xy / compose | 3 | | |
+| XY bit plane 200 rows x 100 x 1 bit (2 px per bit column), two planes (docs/38 xy) | xy / compose | 5 | | |
 | REF spans, 4 slots x 512 x 16 bit | compose | 4 | | |
 | generator table 1024 + jump; multipliers: step inside the table, gain | gen | 2 | | 2 |
 | screenshot, 2 x 1024 x 5 bit | compose | 2 | | |
 | read-out FIFOs | readout | 2 | | |
 | channel gain | front end | | | 2 |
 | XY plot scale | xy | | | 1 |
-| **sum** | | **57** of 64 | **16** of 16 | **5** of 32 |
+| **sum** | | **59** of 64 | **16** of 16 | **5** of 32 |
 LUT / FF: each block VERDICT records them; the sum must stay <= 70 % of the device. The chip VERDICT reports the
 measured totals.
 
-Measured on the product image after packing: LUT4 3536 of 19600 (18 %), flip-flops 5555 of 19600 (28 %),
+Measured on the product image after packing, with one XY plane (3 BRAM9K): LUT4 3536 of 19600 (18 %), flip-flops 5555 of 19600 (28 %),
 slices 2009 of 9800 (20 %), BRAM9K 57 of 64 (89 %), BRAM32K 16 of 16, MULT18 5 of 32, PLL 2 of 4.
 The block RAM is the tight resource: the sample store takes every BRAM32K, the 320 x 240 overlay 38 BRAM9K.
 
