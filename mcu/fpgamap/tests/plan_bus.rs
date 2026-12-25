@@ -59,7 +59,8 @@ impl Traffic {
                     plan.set_partial(acq, part);
                     placed = true;
                 }
-                Step::Pop { lanes, first, count, .. } => {
+                // a Pop of no points (a decode without a written sample) does nothing on the bus
+                Step::Pop { lanes, first, count, .. } if count > 0 => {
                     self.points += u64::from(count);
                     self.crc = crc32(self.crc, &[b'p', channels(lanes)]);
                     self.crc = crc32(self.crc, &first.to_le_bytes());

@@ -2391,62 +2391,128 @@ fn held_decode_rides_on_the_loop_runs() {
     assert_eq!(job.entries().0, &want[..]);
 }
 
+/// A 32K roll of a UART pattern on CH1, for the decode of a record written in part.
+struct UartRoll {
+    /// The window at the start of the record, panned to its oldest samples: 30000 of the 32768.
+    setup: Setup,
+    options: scope_core::decode::menu::DecodeOptions,
+    lane: Vec<i8>,
+}
+
+impl UartRoll {
+    fn new() -> UartRoll {
+        use scope_core::decode::{
+            self,
+            menu::{BAUDS, DecodeItem},
+        };
+        let setup = Setup { depth: Depth::K32, tb: scope_core::acq::ROLL_FROM_TB, ..setup() };
+        assert!(setup.acq().roll(setup.sweep, setup.xy));
+        let oldest = scope_core::window::Window::h_range_ps(&setup.acq()).1;
+        let setup = Setup { h_pos_ps: oldest, ..setup };
+        let rate = (setup.acq().derive().rate_milli_sps() / 1000) as u32;
+        let code = (0..BAUDS.len())
+            .rev()
+            .find(|&c| rate / BAUDS[c] >= 8)
+            .expect("a baud the rate samples");
+        let options =
+            DecodeItem::Baud.put(DecodeItem::Decode.put(decode::menu::DEFAULT, 1), code as u8);
+        let spb = (rate / BAUDS[code]) as usize;
+        let pat = &decode::patterns::PATTERNS[0];
+        let lane = (0..65536)
+            .map(|k| if pat.level(k / spb % pat.nbits as usize) { 50 } else { -50 })
+            .collect();
+        UartRoll { setup, options, lane }
+    }
+
+    fn key(&self, s: &Setup, rec: &RecordView, held: bool) -> scope_core::decode::job::Key {
+        scope_core::decode::job::want(self.options, false, Some(s), rec, |_| held).expect("a key")
+    }
+
+    /// One take run at `ms` with the decode read `read`; the newest `written` samples of the
+    /// record are written.
+    fn take_run(
+        &self,
+        s: &Setup,
+        written: u16,
+        read: Option<scope_core::take::DecodeTake>,
+        ms: u32,
+        job: &mut scope_core::decode::job::DecodeJob,
+    ) {
+        let (mut sh, _ro) = fresh();
+        let mut m = model_of(s, [&self.lane, &record(1)]);
+        m.live.as_mut().expect("the roll record").length = written;
+        let started = sh.start(
+            &mut m,
+            RunRecord { setup: Some(s), held: true, view: REC },
+            RunReads { decode: read, ..Default::default() },
+            ms,
+            Holder::TakeLoop,
+        );
+        assert_eq!(started, Ok(false));
+        let mut steps = 0;
+        while sh.active() {
+            sh.poll(&mut m, Some(s), ms, REC, job);
+            steps += 1;
+            assert!(steps < 100_000);
+        }
+        assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+    }
+}
+
 /// A held roll that was stopped after 1000 of its 32K samples, decode on: a window before the
 /// written part ends the decode with an empty list in one run, and no later run reads for it. The
 /// window over the written part (panned there) then decodes that part.
 #[test]
 fn held_decode_of_an_unwritten_window_ends_empty() {
-    use scope_core::decode::menu::{BAUDS, DecodeItem};
-    use scope_core::decode::{
-        self,
-        job::{DecodeJob, Phase},
-    };
-    const WRITTEN: u16 = 1000;
-    let centred = Setup { depth: Depth::K32, tb: scope_core::acq::ROLL_FROM_TB, ..setup() };
-    assert!(centred.acq().roll(centred.sweep, centred.xy));
-    let newest = scope_core::window::Window::h_range_ps(&centred.acq()).0;
-    let rate = (centred.acq().derive().rate_milli_sps() / 1000) as u32;
-    let code =
-        (0..BAUDS.len()).rev().find(|&c| rate / BAUDS[c] >= 8).expect("a baud the rate samples");
-    let options =
-        DecodeItem::Baud.put(DecodeItem::Decode.put(decode::menu::DEFAULT, 1), code as u8);
-    let spb = (rate / BAUDS[code]) as usize;
-    let pat = &scope_core::decode::patterns::PATTERNS[0];
-    let lane0: Vec<i8> = (0..65536)
-        .map(|k| if pat.level(k / spb % pat.nbits as usize) { 50 } else { -50 })
-        .collect();
+    use scope_core::decode::job::{DecodeJob, Phase};
+    let roll = UartRoll::new();
+    let oldest = roll.setup.h_pos_ps;
+    let newest = scope_core::window::Window::h_range_ps(&roll.setup.acq()).0;
     let mut job = DecodeJob::new();
     // (window position, runs with a decode read, the list is empty)
-    for (h_pos_ps, reads, empty) in [(0, 1, true), (newest, 2, false), (0, 1, true)] {
-        let s = Setup { h_pos_ps, ..centred };
-        let key = decode::job::want(options, false, Some(&s), &REC, |_| true).expect("held key");
+    for (h_pos_ps, reads, empty) in [(oldest, 1, true), (newest, 2, false), (oldest, 1, true)] {
+        let s = Setup { h_pos_ps, ..roll.setup };
+        let key = roll.key(&s, &REC, true);
         assert!(!key.live);
+        let shown = scope_core::setup::display_window(&s, &REC);
+        assert_eq!(shown.first() + 30000 <= 32768 - 1000, empty, "{shown:?}");
         for run in 0..4 {
             let read = job.run_take(Some(key), 0);
             assert_eq!(read.is_some(), run < reads, "h_pos {h_pos_ps} run {run}");
-            let (mut sh, _ro) = fresh();
-            let mut m = model_of(&s, [&lane0, &record(1)]);
-            m.live.as_mut().expect("the roll record").length = WRITTEN;
-            let started = sh.start(
-                &mut m,
-                RunRecord { setup: Some(&s), held: true, view: REC },
-                RunReads { decode: read, ..Default::default() },
-                0,
-                Holder::TakeLoop,
-            );
-            assert_eq!(started, Ok(false));
-            let mut steps = 0;
-            while sh.active() {
-                sh.poll(&mut m, Some(&s), 0, REC, &mut job);
-                steps += 1;
-                assert!(steps < 100_000);
-            }
-            assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+            roll.take_run(&s, 1000, read, 0, &mut job);
             assert_eq!(job.phase() == Phase::Done, run + 1 >= reads, "h_pos {h_pos_ps} run {run}");
         }
         assert_eq!(job.entries().0.is_empty(), empty, "h_pos {h_pos_ps}");
         let page = job.remote_page(Some(0)).expect("the decode is done");
         assert_eq!((page.entries.is_empty(), page.total == 0), (empty, empty), "h_pos {h_pos_ps}");
+    }
+}
+
+/// A live key keeps the thresholds of the last record. A new record with nothing written in the
+/// window yet ends its decode with an empty list all the same, the entries of the last record go,
+/// and the next read waits for its period.
+#[test]
+fn live_decode_of_an_unwritten_window_ends_empty() {
+    use scope_core::decode::job::{DecodeJob, LIVE_PERIOD_MS, Phase};
+    let roll = UartRoll::new();
+    let s = roll.setup;
+    let mut job = DecodeJob::new();
+    // (written samples, phase after the run, live decodes done, the shown list is empty)
+    let records = [
+        (32000, Phase::Range, 0, true),
+        (32000, Phase::Done, 1, false),
+        (1000, Phase::Done, 2, true),
+    ];
+    for (gen, (written, phase, done, empty)) in (REC.gen..).zip(records) {
+        let ms = gen.wrapping_sub(REC.gen) * LIVE_PERIOD_MS;
+        let key = roll.key(&s, &RecordView { gen, ..REC }, false);
+        assert!(key.live);
+        let read = job.run_take(Some(key), ms);
+        assert!(read.is_some(), "record {gen}");
+        roll.take_run(&s, written, read, ms, &mut job);
+        assert_eq!((job.phase(), job.live_stats(ms).0), (phase, done), "record {gen}");
+        assert_eq!(job.entries().0.is_empty(), empty, "record {gen}");
+        assert_eq!(job.run_take(Some(key), ms + LIVE_PERIOD_MS - 1), None, "record {gen}");
     }
 }
 
