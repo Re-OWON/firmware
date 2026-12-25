@@ -154,7 +154,8 @@ pub enum Message<'a> {
     SettingSaved(usize),
     SettingRecalled(usize),
     SettingEmpty(usize),
-    /// Factory Setting: the defaults run, the write that erases S1..S8 failed and is not tried again.
+    /// Factory Setting: the defaults run, the write that erases S1..S8 failed and is not tried
+    /// again.
     SettingsNotErased,
     /// The end of a file action on the named file. `Note::show` is false for a result with no text: the caller keeps
     /// its `word` in the item box.
