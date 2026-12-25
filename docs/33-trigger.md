@@ -186,8 +186,8 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
   crossing on the raw samples (`trig_align::ets_place`, ETS reads only; the drawn skip is unchanged). Each source sample
   goes to the bin of its column (1 column, 2 when ratio > 20): first hit = the sample, then mean += (v - mean) / 4.
 - Lock: drawn from the bin means once no run of more than 3
-  adjacent trigger-lane bins is empty (`ETS_MAX_GAP`) and the 20-entry residue histogram is balanced (each entry within
-  1/4..4x of the mean, +-2 records slack); until then the frame equals Sample. An empty bin is drawn on the line of its
+  adjacent trigger-lane bins is empty (`ETS_MAX_GAP`) and the 20-entry residue histogram has no excess (no entry above
+  4x its share + 2 records; halved every 256 fed records, so it judges the last few hundred); until then the frame equals Sample. An empty bin is drawn on the line of its
   nearest filled neighbours, an outer empty bin on the line of the two nearest filled bins; the trace refines as the
   bins fill (host: lock within 40 records, first locked 50 MHz trace <= 12.5 codes = below Sample's 16.68, settled
   1.9). The histogram entry is the record's bin class. Cleared on a setup change, RUN after STOP and after 256
