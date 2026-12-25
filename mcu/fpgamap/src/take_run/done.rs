@@ -75,7 +75,7 @@ pub(super) fn poll_done(
 fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u32) {
     let Run { plan, setup, gen, run_means, .. } = run;
     let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *setup && l.gen == *gen);
-    let latest = res.latest_meas.get_or_insert_with(|| LatestMeas {
+    let latest = res.latest_meas.get_or_insert(LatestMeas {
         setup: *setup,
         gen: *gen,
         seq: 0,
