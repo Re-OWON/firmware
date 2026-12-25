@@ -1,8 +1,9 @@
 //! Host test (FWHOST harness + the fpga-model FIFO) of the measure tick with Measure Source =
 //! Math, from a finished take run through `pass_measure_update` to the Trigger Center key.
-//! Untested here: the take loop's own start (`take_run/hot.rs loop_start`, whose set_math call the
-//! test repeats), the run on the loop's bus (the model is the FIFO) and the real menu pages for
-//! Measure Source (the value goes in as `Command::MenuValues`).
+//! Untested here: the run on the loop's bus (the harness bus holds no record: the loop's run is
+//! aborted and the runs go on the model, which is the FIFO; the loop's own start,
+//! `take_run/hot.rs loop_start`, is run by harness passes and its options stay) and the real menu
+//! pages for Measure Source (the value goes in as `Command::MenuValues`).
 use super::*;
 use crate::console_cmd::host_harness::Harness;
 use app::command::Command;
@@ -10,6 +11,9 @@ use scope_core::chan_math::OpChoice;
 use scope_core::readout::Holder;
 use scope_core::user::{MEASURE_SOURCE_MATH, Setting};
 use ui::menu::{Act, Event, Key};
+
+/// Passes after which the loop has started its run of the gain measurement.
+const PASSES_TO_START: u32 = 20;
 
 /// The model of a stopped scope with one DUAL record of `setup`: CH1 a sine of 40 codes around
 /// `ch1_mid` codes over the ground, CH2 a sine of 40 codes around its ground (the held-record bus
@@ -136,7 +140,8 @@ fn no_signal(ms: u32) -> ui::note::Note {
 /// The gain measurement of the ADC halves (console `SCAL GAIN`) with Measure Source Math, Math on:
 /// its setup shows one channel alone, so its runs measure the channels and every run counts as a
 /// new measurement (the Math stream of a setup without both channels renews nothing: only the
-/// first run counted and the measurement ended as no signal).
+/// first run counted and the measurement ended as no signal). The run options come from the
+/// loop's own start (harness passes), not from the test.
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn gain_run_with_measure_source_math_counts_the_channel_measures() {
@@ -164,18 +169,17 @@ fn gain_run_with_measure_source_math_counts_the_channel_measures() {
     let setup = acq.app.acq_setup().expect("the acquisition runs");
     assert!(setup.ch[0].on && !setup.ch[1].on, "one channel alone");
     let mut m = model(&setup, MID);
-    let u = acq.app.settings();
-    acq.take_run.set_math(
-        OpChoice::of(u.math_packed()),
-        [u.probe(0).factor(), u.probe(1).factor()],
-        acq.app.runs_measure_math(),
-    );
-    acq.take_run.set_tone(acq.app.tone_uhz(false));
+    // the loop's own start (pass_loop_tick -> loop_start) hands over the run's options (set_math,
+    // set_tone) and starts a run on the harness bus, which holds no record; the runs below
+    // start on the model (start aborts that run first) and keep those options
+    h.passes(PASSES_TO_START);
+    let acq = &mut *h.s.acq;
+    assert!(acq.take_run.active(), "the loop started the gain run");
     let rec = acq.acquire.engine.record();
-    let record = fpgamap::take_run::RunRecord { setup: Some(&setup), held: true, view: rec };
     let mut hold = app::readout_view::CounterHold::NEW;
     let mut fresh = [false; 4];
     for (k, ms) in [0u32, 100, 200, 300].into_iter().enumerate() {
+        let record = fpgamap::take_run::RunRecord { setup: Some(&setup), held: true, view: rec };
         acq.take_run.start(&mut m, record, Default::default(), ms, Holder::TakeRun).expect("start");
         while acq.take_run.active() {
             if acq.take_run.compute_pending() {
