@@ -513,6 +513,7 @@ impl Timing {
     }
 
     /// `new` for a record that may be one of pairs, their middles in whole codes (`Timing::of`).
+    #[cfg(test)]
     fn with_pairs(lv: Thresholds, pairs: bool) -> Timing {
         Timing { pairs, ..Timing::new(lv) }
     }

@@ -109,21 +109,21 @@ impl Timing {
     #[cfg_attr(target_os = "none", optimize(size))]
     pub fn of(levels: &SignalLevels, pairs: bool) -> Option<Timing> {
         let record_lv = Thresholds::of(levels)?;
-        let mut t = Timing::with_pairs(record_lv, pairs);
-        if pairs && levels.pkpk() < HALF_CODE_SPAN {
-            // min + max is twice the middle: about the middle of the span it fits i8
-            let offset = i16::from(levels.min) + i16::from(levels.max);
-            let level = |l: i16| 2 * (l - offset);
-            t.pair_mid = PairMid { offset, shift: 0 };
-            t.lv = Thresholds {
-                lo10: level(record_lv.lo10),
-                mid: level(record_lv.mid),
-                hi90: level(record_lv.hi90),
-                hyst: 2 * record_lv.hyst,
-                fit: 2 * record_lv.fit,
-            };
-            t.th = zone_thresholds(&t.lv);
-        }
+        let half_codes = pairs && levels.pkpk() < HALF_CODE_SPAN;
+        // min + max is twice the middle: about the middle of the span it fits i8
+        let (offset, scale) =
+            if half_codes { (i16::from(levels.min) + i16::from(levels.max), 2) } else { (0, 1) };
+        let lv = Thresholds {
+            lo10: (record_lv.lo10 - offset) * scale,
+            mid: (record_lv.mid - offset) * scale,
+            hi90: (record_lv.hi90 - offset) * scale,
+            hyst: record_lv.hyst * scale,
+            fit: record_lv.fit * scale,
+        };
+        let mut t = Timing::new(lv);
+        t.pairs = pairs;
+        t.pair_mid = PairMid { offset, shift: u8::from(!half_codes) };
+        t.record_lv = record_lv;
         Some(t)
     }
 }
