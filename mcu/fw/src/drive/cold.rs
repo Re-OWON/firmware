@@ -45,8 +45,12 @@ pub fn restore_table(
         d.table_open = true; // the drive ends with this statement
         settings::table::keep(d, buf, calibration, true)
     });
-    disk.medium_changed();
-    disk.unplugged();
+    // `lend` did not run (no drive, or a transfer holds it): nothing was written, so the PC's disk
+    // stays as it was (else its next command fails)
+    if state.is_ok() {
+        disk.medium_changed();
+        disk.unplugged();
+    }
     state
 }
 
