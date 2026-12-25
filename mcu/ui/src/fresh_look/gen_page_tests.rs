@@ -477,9 +477,8 @@ impl FitM {
     fn range(m: ModField) -> (u8, u32, bool) {
         match m {
             ModField::Stop | ModField::Dev => (7, 9, false),
-            ModField::Time => (5, 7, true),
+            ModField::Time | ModField::Rate => (5, 7, true),
             ModField::Depth => (3, 4, false),
-            ModField::Rate => (2, 4, true),
             ModField::Cycles => (4, 6, false),
             ModField::Period => (7, 11, true),
         }

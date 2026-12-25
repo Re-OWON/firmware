@@ -51,20 +51,21 @@ const MOD_LOG: u8 = 1;
 /// `GenMod::flags` bit 1: burst is started by hand (`*TRG`), not by the period timer.
 const MOD_MANUAL: u8 = 2;
 
-/// Modulating frequency limits for AM / FM in 0.1 Hz (0.1 Hz .. 10.0 Hz: the pass rate is the limit).
-pub const RATE_DHZ_MIN: u16 = 1;
-pub const RATE_DHZ_MAX: u16 = 100;
+/// Modulating frequency limits for AM / FM in 0.1 Hz (0.1 Hz .. 20 kHz). Above 31 kHz a period is
+/// shorter than the 500 ticks of 8 DAC clocks that the slope table needs (`ramp`).
+pub const RATE_DHZ_MIN: u32 = 1;
+pub const RATE_DHZ_MAX: u32 = 200_000;
 /// AM depth in 0.1 % (0 ..= 1000 = 0.0 % ..= 100.0 %).
 pub const DEPTH_MAX: u16 = 1000;
-/// Sweep time limits in ms (>= 100 ms: the pass rate is the limit).
-pub const SWEEP_MS_MIN: u32 = 100;
+/// Sweep time limits in ms.
+pub const SWEEP_MS_MIN: u32 = 1;
 pub const SWEEP_MS_MAX: u32 = 100_000;
 /// Longest burst period (us): 2^32 - 1 DAC clocks at 125 MHz.
 pub const BURST_US_MAX: u32 = (u32::MAX as u64 / (DAC_HZ / 1_000_000)) as u32;
 /// Highest sweep stop / FM deviation frequency (Hz): the sine maximum.
 pub const F2_HZ_MAX: u32 = 30_000_000;
 
-/// Modulation settings (20 B, volatile like the other generator settings: RAM only, in no settings file).
+/// Modulation settings (24 B, volatile like the other generator settings: RAM only, in no settings file).
 /// Every field is written only by its clamping setter (`mod_step` / `burst_regs` clamp no more).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenMod {
@@ -76,7 +77,7 @@ pub struct GenMod {
     /// Burst cycles per burst.
     count: u16,
     /// AM / FM modulating rate, 0.1 Hz steps (10 = 1.0 Hz).
-    rate_dhz: u16,
+    rate_dhz: u32,
     /// Sweep time in ms (the sweep engine input, `mod_step`).
     sweep_ms: u32,
     /// Burst period in us (the FPGA burst period register, `burst_regs`).
@@ -146,11 +147,11 @@ impl GenMod {
     pub fn set_depth(&mut self, permille: u32) {
         self.depth = permille.min(u32::from(DEPTH_MAX)) as u16;
     }
-    pub fn rate_dhz(&self) -> u16 {
+    pub fn rate_dhz(&self) -> u32 {
         self.rate_dhz
     }
     pub fn set_rate_dhz(&mut self, dhz: u32) {
-        self.rate_dhz = dhz.clamp(u32::from(RATE_DHZ_MIN), u32::from(RATE_DHZ_MAX)) as u16;
+        self.rate_dhz = dhz.clamp(RATE_DHZ_MIN, RATE_DHZ_MAX);
     }
     /// Burst cycles 1..=`burst_max_count(f_uhz)`; the burst period follows UP to the new minimum at `f_uhz` (more cycles need
     /// a longer period; as a Cycles step on the screen does), in every mode (the period is its own field).
@@ -241,7 +242,7 @@ impl GenMod {
             ModField::Stop | ModField::Dev => self.f2_hz,
             ModField::Time => self.sweep_ms,
             ModField::Depth => u32::from(self.depth),
-            ModField::Rate => u32::from(self.rate_dhz),
+            ModField::Rate => self.rate_dhz,
             ModField::Cycles => u32::from(self.count),
             ModField::Period => self.burst_us,
         })
@@ -490,10 +491,33 @@ mod tests {
 
     /// The step `t_ms` after the start of a period, with the amplitude of its own settings.
     fn one_step(cal: &GenCal, g: &Gen, m: &GenMod, t_ms: u32) -> ModStep {
-        let period_ms =
-            if m.mode == ModMode::Sweep { m.sweep_ms } else { 10_000 / u32::from(m.rate_dhz) };
+        let period_ms = if m.mode == ModMode::Sweep { m.sweep_ms } else { 10_000 / m.rate_dhz };
         let frac = (u64::from(t_ms) << FRAC_BITS) / u64::from(period_ms);
         mod_step(cal, g, m, mod_amplitude(cal, g, m), frac as u32)
+    }
+
+    /// The FPGA plays the modulation: Time 1 ms .. 100 s, Rate 0.1 Hz .. 20 kHz. Each limit has its
+    /// slope table, with the period inside 1 %.
+    #[test]
+    fn time_and_rate_reach_what_the_ramp_plays() {
+        let mut m = GenMod::new();
+        for (field, v, want) in [
+            (ModField::Time, 0, 1),
+            (ModField::Time, 1, 1),
+            (ModField::Time, 100_000, 100_000),
+            (ModField::Time, 100_001, 100_000),
+            (ModField::Rate, 0, 1),
+            (ModField::Rate, 1, 1),
+            (ModField::Rate, 200_000, 200_000),
+            (ModField::Rate, 200_001, 200_000),
+        ] {
+            m.set_mode(if field == ModField::Time { ModMode::Sweep } else { ModMode::Fm });
+            m.set(field, v, 1_000_000_000);
+            assert_eq!(m.get(field), want, "{field:?} {v}");
+            let period = m.period_clocks();
+            let error = RampTiming::of(period).period().abs_diff(period);
+            assert!(error * 100 <= period, "{field:?} {v}: {error} of {period} clocks");
+        }
     }
 
     #[test]
@@ -529,10 +553,10 @@ mod tests {
         let mut m = GenMod::new();
         m.set_rate_dhz(0);
         assert_eq!(m.rate_dhz(), 1);
-        m.set_rate_dhz(5000);
-        assert_eq!(m.rate_dhz(), 100);
-        m.set_sweep_time_ms(5);
-        assert_eq!((m.sweep_time_ms(), m.sweep_ms), (100, 100));
+        m.set_rate_dhz(5_000_000);
+        assert_eq!(m.rate_dhz(), 200_000);
+        m.set_sweep_time_ms(0);
+        assert_eq!((m.sweep_time_ms(), m.sweep_ms), (1, 1));
         m.set_sweep_time_ms(10_000_000);
         assert_eq!(m.sweep_time_ms(), 100_000);
         m.set_count(0, 10_000_000_000);

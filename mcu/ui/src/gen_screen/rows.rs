@@ -122,12 +122,12 @@ pub(super) fn mod_spec(m: ModField) -> Spec {
     match m {
         // 1 Hz .. 30 MHz (the carrier clamps it further, `GenMod::dev_limit_hz`).
         ModField::Stop | ModField::Dev => s(0, 0, 7, "Hz", true),
-        // 100 ms .. 100 s.
+        // 1 ms .. 100 s.
         ModField::Time => s(0, 0, 5, "ms", false),
         // 0.0 .. 100.0 %.
         ModField::Depth => s(-1, -1, 2, "%", false),
-        // 0.1 .. 10.0 Hz.
-        ModField::Rate => s(-1, -1, 1, "Hz", false),
+        // 0.1 Hz .. 20 kHz.
+        ModField::Rate => s(-1, -1, 4, "Hz", false),
         ModField::Cycles => s(0, 0, 4, "", false),
         // us .. 10 s digits (the stored us, at most `BURST_US_MAX`).
         ModField::Period => s(-6, -6, 1, "s", true),

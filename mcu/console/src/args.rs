@@ -125,21 +125,21 @@ pub(crate) fn dec_uhz(s: &[u8]) -> Option<u64> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GenModCmd {
     Off,
-    /// `SWEEP <stop Hz 1..30000000> <time ms 100..100000> [LIN|LOG]`.
+    /// `SWEEP <stop Hz 1..30000000> <time ms 1..100000> [LIN|LOG]`.
     Sweep {
         stop_hz: u32,
         time_ms: u32,
         log: bool,
     },
-    /// `AM <depth 0..1000 (0.1 %)> <rate 1..100 (0.1 Hz)>`.
+    /// `AM <depth 0..1000 (0.1 %)> <rate 1..200000 (0.1 Hz)>`.
     Am {
         depth_pm: u16,
-        rate_dhz: u16,
+        rate_dhz: u32,
     },
-    /// `FM <deviation Hz 1..30000000> <rate 1..100 (0.1 Hz)>`.
+    /// `FM <deviation Hz 1..30000000> <rate 1..200000 (0.1 Hz)>`.
     Fm {
         dev_hz: u32,
-        rate_dhz: u16,
+        rate_dhz: u32,
     },
     /// `BURST <cycles 1..65535> <period us | MANUAL>`: `period_us` None = manual start (`GEN TRIG` / `*TRG`).
     Burst {
@@ -164,12 +164,12 @@ impl GenModCmd {
             GenModCmd::Am { depth_pm, rate_dhz } => {
                 m.set_mode(ModMode::Am);
                 m.set_depth(u32::from(depth_pm));
-                m.set_rate_dhz(u32::from(rate_dhz));
+                m.set_rate_dhz(rate_dhz);
             }
             GenModCmd::Fm { dev_hz, rate_dhz } => {
                 m.set_mode(ModMode::Fm);
                 m.set_f2_hz(dev_hz);
-                m.set_rate_dhz(u32::from(rate_dhz));
+                m.set_rate_dhz(rate_dhz);
             }
             GenModCmd::Burst { cycles, period_us } => {
                 m.set_count(u32::from(cycles), f_uhz);
@@ -187,9 +187,7 @@ impl GenModCmd {
 pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
     use scope_core::gen_settings as gs;
     let mut a = Words::strict(s);
-    let rate = |a: &mut Words| {
-        a.num(u32::from(gs::RATE_DHZ_MIN), u32::from(gs::RATE_DHZ_MAX)).map(|r| r as u16)
-    };
+    let rate = |a: &mut Words| a.num(gs::RATE_DHZ_MIN, gs::RATE_DHZ_MAX);
     let cmd = match a.next()? {
         l if same(l, lit!(b"OFF")) => GenModCmd::Off,
         l if same(l, lit!(b"SWEEP")) => {

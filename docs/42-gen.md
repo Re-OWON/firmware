@@ -128,13 +128,13 @@ like all generator settings, not part of the saved record).
 - **Edits.** A retune and the end of a waveform upload write the carrier gain. The slopes belong to the start gain of their
   table (AM starts below the carrier), so both clear the ramp bit with the same apply.
 - **Sweep:** Lin or Log between the carrier frequency (start) and the stop frequency (1 Hz..30 MHz, clamped to the
-  shape's range); sweep time 100 ms to 100 s. Log uses a 2^x table of 16 segments (17 points, `POW2_Q16`) with linear interpolation (error
+  shape's range); sweep time 1 ms to 100 s. Log uses a 2^x table of 16 segments (17 points, `POW2_Q16`) with linear interpolation (error
   < 0.1 %). The gain follows the flatness line at the instantaneous frequency. The sweep repeats.
 - **AM:** gain = carrier gain x (1 + d x s) / (1 + d), s = sine of the modulating wave, d = depth 0..100 % (0.1 %
   steps). Peak-preserving: the maximum is the set amplitude, so the output band (relay) never changes. Modulating
-  rate 0.1..10.0 Hz.
+  rate 0.1 Hz..20 kHz.
 - **FM:** phase step = carrier + deviation x s, deviation limited so fc +- dev stays inside the shape's range
-  (`GenMod::dev_limit_hz`); gain follows the flatness line. Modulating rate 0.1..10.0 Hz.
+  (`GenMod::dev_limit_hz`); gain follows the flatness line. Modulating rate 0.1 Hz..20 kHz.
 - **Burst:** `burst_regs` computes count, period (us -> DAC clocks) and the gen_mode word: Burst = [0] (+ [1] manual),
   a manual trigger = `cmd_gen_burst`; every other mode = 0 plus the noise level. A burst starts at phase 0; Sweep /
   AM / FM apply without a restart.

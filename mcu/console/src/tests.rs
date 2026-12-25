@@ -860,8 +860,8 @@ fn every_command_maps_to_its_action() {
             Some(Some(GenModCmd::Sweep { stop_hz: 5000, time_ms: 2500, log: false }))
         );
         assert_eq!(
-            m(b"GEN MOD SWEEP 30000000 100 LIN", &mut c),
-            Some(Some(GenModCmd::Sweep { stop_hz: 30_000_000, time_ms: 100, log: false }))
+            m(b"GEN MOD SWEEP 30000000 1 LIN", &mut c),
+            Some(Some(GenModCmd::Sweep { stop_hz: 30_000_000, time_ms: 1, log: false }))
         );
         assert_eq!(
             m(b"GEN MOD SWEEP 1 100000 LOG", &mut c),
@@ -876,8 +876,8 @@ fn every_command_maps_to_its_action() {
             Some(Some(GenModCmd::Am { depth_pm: 0, rate_dhz: 1 }))
         );
         assert_eq!(
-            m(b"GEN MOD AM 1000 100", &mut c),
-            Some(Some(GenModCmd::Am { depth_pm: 1000, rate_dhz: 100 }))
+            m(b"GEN MOD AM 1000 200000", &mut c),
+            Some(Some(GenModCmd::Am { depth_pm: 1000, rate_dhz: 200_000 }))
         );
         assert_eq!(
             m(b"GEN MOD FM 2000 25", &mut c),
@@ -901,13 +901,13 @@ fn every_command_maps_to_its_action() {
             b"GEN MOD SWEEP 5000",
             b"GEN MOD SWEEP 0 1000",
             b"GEN MOD SWEEP 30000001 1000",
-            b"GEN MOD SWEEP 5000 99",
+            b"GEN MOD SWEEP 5000 0",
             b"GEN MOD SWEEP 5000 100001",
             b"GEN MOD SWEEP 5000 1000 LOGX",
             b"GEN MOD SWEEP 5000 1000 LIN 1",
             b"GEN MOD AM 1001 10",
             b"GEN MOD AM 500 0",
-            b"GEN MOD AM 500 101",
+            b"GEN MOD AM 500 200001",
             b"GEN MOD AM 500",
             b"GEN MOD AM 5.5 10",
             b"GEN MOD AM -1 10",
@@ -1388,19 +1388,27 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     let wrong = [
         (
             image(1, id, rev, Some(4)),
-            "ERR SHOT? needs the fpga image 53c4 map_rev 1024, read 53c4 map_rev 1024\r\n",
+            std::format!(
+                "ERR SHOT? needs the fpga image 53c4 map_rev {rev}, read 53c4 map_rev {rev}\r\n"
+            ),
         ),
         (
             image(1, id, rev, None),
-            "ERR SHOT? needs the fpga image 53c4 map_rev 1024, read 53c4 map_rev 1024\r\n",
+            std::format!(
+                "ERR SHOT? needs the fpga image 53c4 map_rev {rev}, read 53c4 map_rev {rev}\r\n"
+            ),
         ),
         (
             image(1, 0x53c3, 0, None),
-            "ERR SHOT? needs the fpga image 53c4 map_rev 1024, read 53c3 map_rev 0\r\n",
+            std::format!(
+                "ERR SHOT? needs the fpga image 53c4 map_rev {rev}, read 53c3 map_rev 0\r\n"
+            ),
         ),
         (
             image(0, 0xffff, 0, None),
-            "ERR SHOT? needs the fpga image 53c4 map_rev 1024, read ffff map_rev 0\r\n",
+            std::format!(
+                "ERR SHOT? needs the fpga image 53c4 map_rev {rev}, read ffff map_rev 0\r\n"
+            ),
         ),
     ];
     for (word, text) in
