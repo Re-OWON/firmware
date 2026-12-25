@@ -81,6 +81,7 @@ use {
 };
 
 /// What a command leaves behind: its reply line (empty = no reply) and the work of later passes.
+#[cfg(feature = "debug-cmds")]
 pub(crate) struct Answer<'a> {
     pub(crate) out: &'a mut Line,
     pub(crate) pending: &'a mut Pending,
