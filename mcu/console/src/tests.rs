@@ -1367,6 +1367,18 @@ fn screenshot_flash_refused_request_replies_the_gate_busy_line() {
     assert_eq!(flash.admit(&matching_image(), &ro).err(), Some(Refusal::Busy(flash)));
 }
 
+/// A screenshot of a glass a failed band push left half new and half old is refused with a line that says so
+/// (the sweep's `SweepEnd::Cut`), not the busy line: nothing is busy.
+#[test]
+fn screenshot_of_a_cut_glass_replies_that_the_screen_is_not_complete() {
+    for target in [ShotTarget::Usb, ShotTarget::Flash] {
+        assert_eq!(
+            reply_text(Refusal::GlassCut(ReadBack::Screenshot(target))),
+            b"ERR SCREENSHOT screen not complete, retry\r\n"
+        );
+    }
+}
+
 /// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a missing or unknown image kind, no
 /// ready word) answer at once with the XW wording and the image read; on the matching image they run, and the other
 /// screen commands are never refused by it.

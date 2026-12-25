@@ -511,7 +511,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
         }
     }
 
-    /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold).
+    /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold). The result says whether
+    /// the glass is whole: a screenshot of a `Cut` glass would mix new bands above the failed one with old below.
     /// A push error (the result of `step`, not the saturating `push_errors` count) ends the call: the failed sweep re-requests
     /// ALL_BANDS, so a persistent push fault would spin here without a watchdog kick; the caller's loop retries on its next pass.
     pub fn finish<S: BandSink<Error = E>>(
@@ -535,7 +536,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
             }
             if self.step(frame, draw, SweepIo { sink: &mut *sink, clock: &clock, backlight }, None)
             {
-                break;
+                return SweepEnd::Cut;
             }
         }
         SweepEnd::Whole

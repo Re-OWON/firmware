@@ -4,7 +4,7 @@ use crate::pass::image::about_close;
 use crate::pass::menu_effects::{MenuEffects, menu_effects};
 use crate::pass::notes::{file_result_note, shot_mark};
 use crate::pass::screen::{
-    BandHw, FrameState, Glass, ScanPage, screen_view, screenshot_flash, task_percent,
+    BandHw, FrameState, Glass, ScanPage, ShotRefused, screen_view, screenshot_flash, task_percent,
 };
 use crate::pass::selfcal::{CancelCause, selfcal_cancel, selfcal_end, table_state_set};
 use crate::pass::state::{

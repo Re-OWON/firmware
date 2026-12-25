@@ -1,10 +1,10 @@
 //! Console domain handler: screen: test screens, screenshots, read-back compares, band dumps, bus write test, note / focus / REF queries (cold: memory.x slow block by module pattern).
 use crate::console_cmd::Answer;
-use crate::pass::screen::screenshot_flash;
 use crate::pass::screen::{
     BandHw, FrameState, Glass, draw_screen, finish_sweep, held_refresh, screen_view,
     shot_hold_scope, sweep_finish, task_percent,
 };
+use crate::pass::screen::{ShotRefused, screenshot_flash};
 use crate::pass::state::{
     AcqState, CDC_STORE, FileState, PowerState, ScsiT, Store, Time, UiState, UsbBusT, UsbState,
 };
@@ -16,6 +16,7 @@ use files::shot::ShotIo;
 use fpgamap::glass::lines::CutDump;
 use fpgamap::glass::readback::Waiter;
 use ui::BandFrame;
+use ui::sweep::SweepEnd;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
 
@@ -413,10 +414,14 @@ pub(crate) fn screenshot(
 ) {
     match flash {
         None => screenshot_usb(out, glass, s, usb, cdc_tx),
-        Some(shot) => match screenshot_flash(&mut glass, s, shot) {
-            Some(number) => out.say(reply::screenshot_flash(u32::from(number))),
-            None => out.say(Refusal::Busy(ReadBack::Screenshot(console::ShotTarget::Flash))),
-        },
+        Some(shot) => {
+            let target = ReadBack::Screenshot(console::ShotTarget::Flash);
+            match screenshot_flash(&mut glass, s, shot) {
+                Ok(number) => out.say(reply::screenshot_flash(u32::from(number))),
+                Err(ShotRefused::Busy) => out.say(Refusal::Busy(target)),
+                Err(ShotRefused::GlassCut) => out.say(Refusal::GlassCut(target)),
+            }
+        }
     }
 }
 
@@ -434,7 +439,10 @@ pub(crate) fn screenshot_usb(
     usb: HeldUsb<'_>,
     cdc_tx: &mut crate::cdc_tx::TxQueue,
 ) {
-    finish_sweep(&mut glass, s);
+    if finish_sweep(&mut glass, s) == SweepEnd::Cut {
+        out.say(Refusal::GlassCut(ReadBack::Screenshot(console::ShotTarget::Usb)));
+        return;
+    }
     let Glass { fpga, ac, .. } = glass;
     shot_hold_scope(ac, fpga, s.view.mode, s.view.setup()); // one record over the whole read-back (a running XY / Y-T trace: no mosaic)
     // Every capture end (queued replies not drained = host, ready, stale, success) leaves this block: no return
