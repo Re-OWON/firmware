@@ -409,6 +409,31 @@ fn a_second_entry_at_the_cluster_of_the_table_leaves_it_to_that_file() {
     }
 }
 
+/// The same with the second entry in a folder of a folder, and with a folder that starts there.
+#[test]
+fn a_deep_second_entry_at_the_cluster_of_the_table_is_found() {
+    let mut buf = [0; SECTOR];
+    for folder in [false, true] {
+        let mut m = Mem::new(crate::test_drive::drive());
+        let v = Volume::mount(&mut m).unwrap();
+        v.mkdir(&mut m, &mut buf, "SYSTEM", "SUB").unwrap();
+        v.mkdir(&mut m, &mut buf, "SYSTEM/SUB", "DEEP").unwrap();
+        let deep = "SYSTEM/SUB/DEEP";
+        let twin = if folder {
+            v.mkdir(&mut m, &mut buf, deep, "TWIN").unwrap()
+        } else {
+            v.create_len(&mut m, &mut buf, deep, "TWIN.BIN", 9).unwrap()
+        };
+        let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+        assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf));
+        assert_eq!(v.lookup(&mut m, TABLE_PATH).unwrap(), Some(t), "no second entry yet");
+        m.d[twin.at as usize + 26..][..2].copy_from_slice(&t.cluster.to_le_bytes());
+        assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf));
+        let now = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+        assert!(now.cluster != t.cluster, "folder {folder}");
+    }
+}
+
 /// The drive of `Mem` whose reads of one entry slot fail.
 struct Unreadable<'a>(&'a mut Mem, u32);
 

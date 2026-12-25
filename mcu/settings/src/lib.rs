@@ -613,6 +613,9 @@ mod tests_calib;
 mod tests_found;
 
 #[cfg(test)]
+mod tests_replaced;
+
+#[cfg(test)]
 mod tests_table;
 
 #[cfg(test)]
