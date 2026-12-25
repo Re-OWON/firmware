@@ -85,7 +85,7 @@ passes the checks above.
   as it was, and the USB rescue attaches (PB1 low, `rescue.rs`). Build without `rescue`: the key is read and ignored; the boot
   runs as with the key released (jump; with a good file and the flag set the update is installed). The selftest shows the cases
   can fail (key level not delivered: the rescue case reports FAIL). Not proven: the key on the unit; the unit check with
-  the System key held at power-on has not been done (the USB drive itself is proven by the rescue after three hangs). the app emulator of the authors' toolchain still
+  the System key held at power-on has not been done (the USB drive itself is proven by the rescue after three hangs). The app emulator of the authors' toolchain still
   holds the key released.
 
 ### Save held at power-on

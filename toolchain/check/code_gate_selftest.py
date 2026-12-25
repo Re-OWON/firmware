@@ -9,8 +9,8 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SMALL_RS = 'mcu/dmm/src/lib.rs'
 # the copy has no manual of its own: the one of the authors' tree
-# the copy has no work/ dir: the repo's manual
 MANUAL = os.path.join(HERE, '..', '..', '..', 'work', 'manual', 'v3-additions.md')
 CODING_FIXTURE = 'Fixture of the page: `mcu/dmm/src/lib.rs`, `toolchain/check/code_gate.sh`.\n'
 # (check, text appended to a file, file or None = SMALL_RS): each breaks that check and no other one
