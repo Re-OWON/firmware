@@ -2,15 +2,20 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-/// Timing of read 1 starts from the read-0 levels (none = flat record: no timing); a PEAK record
+/// Timing of read 1 starts from the read-0 levels in `state` (a flat record: no timing, they stay
+/// the result; no levels: Idle); a PEAK record
 /// (`setup`'s AcqDerived::peak_active) is timed by its pair mids (Timing::with_pairs).
 // Use: once per measure read.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub(in crate::take_run) fn timing_state(out: &RunMeas, setup: &Setup) -> MeasState {
-    match out.levels.as_ref().and_then(Thresholds::of) {
-        Some(l2) => MeasState::Timing(Timing::with_pairs(l2, setup.acq().derive().peak_active())),
-        None => MeasState::Idle,
+pub(in crate::take_run) fn start_timing(state: &mut MeasState, setup: &Setup) {
+    let MeasState::Done(LaneResult { levels, .. }) = *state else {
+        *state = MeasState::Idle;
+        return;
+    };
+    if let Some(l2) = Thresholds::of(&levels) {
+        let timing = Timing::with_pairs(l2, setup.acq().derive().peak_active());
+        *state = MeasState::Timing { levels, timing };
     }
 }
 

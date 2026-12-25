@@ -2657,7 +2657,7 @@ fn k16_runs_measure_one_due_lane_and_carry_the_other() {
             }
         }
         assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
-        (sh.latest_meas(Some(s), rec).expect("published"), m.pops)
+        (*sh.latest_meas(Some(s), rec).expect("published"), m.pops)
     };
     let mut run = |s: &Setup, ms: u32| run_of(s, ms, REC);
     let has = |l: &LatestMeas| l.ch.map(|c| c.levels.is_some() && c.timing.is_some());
@@ -3310,7 +3310,7 @@ fn math_source_runs(
             sh.poll(&mut m, Some(&s), ms, REC, &mut ());
         }
         sh.upload_spans(&mut m, true);
-        let latest = sh.latest_meas(Some(&s), REC).expect("published");
+        let latest = *sh.latest_meas(Some(&s), REC).expect("published");
         (latest, sh.latest_math(Some(&s), REC).copied(), m.pops - popped)
     }
 }

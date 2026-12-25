@@ -170,7 +170,13 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         take::write_step(step, self.bus, run.at, &mut run.claim);
         *self.since_ms = self.ms;
         self.res.times.take_written(self.clock, rewindow);
-        capture_run_means(self.bus, &run.setup, self.rec, self.res);
+        capture_run_means(
+            self.bus,
+            &run.setup,
+            self.rec,
+            &mut run.run_means,
+            &mut self.res.held_run_means,
+        );
         StepEnd::Finished
     }
 
@@ -252,7 +258,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         // trigger), the other lane is drawn with its skip
         let src = s.trig_source as u8;
         let edge = if s.ch[src as usize].on {
-            scope_core::trig_align::Edge::of(&s.trig(), self.res.meas_out[src as usize].run_mean)
+            scope_core::trig_align::Edge::of(&s.trig(), run.run_means.map(|m| m[src as usize]))
         } else {
             None
         };
@@ -329,11 +335,12 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         let total = plan.measure_pops();
         if first == 0 {
             for lane in lanes.into_iter().flatten() {
-                self.bufs.meas[lane.half()] = if read == 0 {
-                    levels_state(self.tone_uhz, lane, s, total)
+                let state = &mut self.bufs.meas[lane.half()];
+                if read == 0 {
+                    *state = levels_state(self.tone_uhz, lane, s, total);
                 } else {
-                    timing_state(&self.res.meas_out[lane.slot()], s)
-                };
+                    start_timing(state, s);
+                }
             }
         }
         // one-read measure: read 0 of a RAM lane keeps its codes for the Replay steps (all lanes of
@@ -358,8 +365,8 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
                 }
                 match &mut states[lane.half()] {
                     MeasState::LevelHistogram(l) => l.add(piece),
-                    MeasState::Timing(t) => feed_timing(t, piece, |p| p as u8),
-                    MeasState::Idle => {}
+                    MeasState::Timing { timing, .. } => feed_timing(timing, piece, |p| p as u8),
+                    MeasState::Idle | MeasState::Done(_) => {}
                 }
             },
         );
@@ -367,7 +374,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         self.res.times.measure_popped(clock, t0, wait);
         if first + u32::from(count) >= total {
             for lane in lanes.into_iter().flatten() {
-                finish_state(&mut self.bufs.meas[lane.half()], &mut self.res.meas_out[lane.slot()]);
+                finish_state(&mut self.bufs.meas[lane.half()], lane, &mut self.res.math_result);
             }
         }
         StepEnd::Finished
@@ -380,7 +387,6 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn replay(&mut self, lane: Lane, first: u16, count: u16) -> StepEnd {
         let Run { plan, setup: s, deferred, .. } = &*self.run;
-        let slot = lane.slot();
         let total = plan.measure_pops();
         let range = first as usize..(first + count) as usize;
         let state = &mut self.bufs.meas[lane.half()];
@@ -392,11 +398,11 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
                 return StepEnd::Failed(Fail::ReplayFftCodes);
             };
             if first == 0 {
-                *state = timing_state(&self.res.meas_out[slot], s);
+                start_timing(state, s);
             }
-            if let MeasState::Timing(t) = state {
+            if let MeasState::Timing { timing, .. } = state {
                 // i16 codes -> their low byte = the u8 code (as the FIFO read 1)
-                feed_timing(t, codes, |v| v as u8);
+                feed_timing(timing, codes, |v| v as u8);
             }
         } else {
             // a kept-codes Replay implies a RAM lane, so the run owns the arena
@@ -406,15 +412,15 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
                 return StepEnd::Failed(Fail::ReplayCodes);
             };
             if first == 0 {
-                *state = timing_state(&self.res.meas_out[slot], s);
+                start_timing(state, s);
             }
             // the kept u8 codes directly (Sample for u8; no stage copy, zone runs not cut at 64)
-            if let MeasState::Timing(t) = state {
-                t.add(&kept[range]);
+            if let MeasState::Timing { timing, .. } = state {
+                timing.add(&kept[range]);
             }
         }
         if u32::from(first + count) >= total {
-            finish_state(state, &mut self.res.meas_out[slot]);
+            finish_state(state, lane, &mut self.res.math_result);
             // Early compute start: the last reader of the FFT input codes is done (the plan has the
             // replay right behind the FFT pops, no FFT pop after it), so a deferred carrier's FFT
             // is Loaded now, not at Done: its compute step 0 may window the codes in the READY wait
@@ -494,7 +500,7 @@ impl<T: Bus + Burst> StepRun<'_, '_, T> {
         }
         if levels && first <= total && total <= end && matches!(state, MeasState::LevelHistogram(_))
         {
-            finish_state(state, &mut self.res.meas_out[lane.slot()]);
+            finish_state(state, lane, &mut self.res.math_result);
         }
         StepEnd::Finished
     }

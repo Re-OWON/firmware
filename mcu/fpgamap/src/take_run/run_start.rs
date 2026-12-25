@@ -53,6 +53,7 @@ impl TakeRunner<'_> {
             at: s.place(&rec),
             part: None,
             align_skip: None,
+            run_means: None,
             disp: None,
         });
         self.since_ms = ms;
@@ -77,9 +78,7 @@ impl TakeRunner<'_> {
         for m in &mut self.bufs.meas {
             *m = MeasState::Idle;
         }
-        for o in &mut self.res.meas_out {
-            *o = RunMeas::default();
-        }
+        self.res.math_result = None;
     }
 
     /// Keeps or drops the FFT results of the runs before (`fft_pace`) and says which FFT take of

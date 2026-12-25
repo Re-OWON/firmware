@@ -39,23 +39,7 @@ pub(super) fn poll_done(
     }
     if *outcome == Outcome::Running {
         *outcome = Outcome::Spans { setup: *s, win: *win, gen };
-        // the sequence number counts renewed measure values: a carry-only publish keeps it (no new measurement for
-        // autoset / self-cal, fw pass_measure_update; a size-free flag: LatestMeas gets no field, AcqState bound)
-        if carry_kept(res, plan, s, gen, ms) {
-            res.meas_seq = res.meas_seq.wrapping_add(1);
-        }
-        // Math has no `run_mean`: the FPGA running means are those of the channels, so its mean has
-        // no bound.
-        // HYPOTHESIS: the bound only fixes a clock alias; a Math mean off the take mean shows it
-        //     wrong.
-        res.latest_meas = Some(LatestMeas {
-            setup: *s,
-            gen,
-            seq: res.meas_seq,
-            ch: [res.meas_out[0], res.meas_out[1]],
-            math: res.meas_out[Lane::Math.slot()],
-            math_source: plan.measures_math(),
-        });
+        publish_meas(res, &mut bufs.meas, run, ms);
         if let Some(f) = res.fft.as_mut() {
             f.done = true;
             if let Some(cfg) = f.view.filter(|_| f.kept) {
@@ -78,37 +62,65 @@ pub(super) fn poll_done(
     }
 }
 
-/// Measure thinning (scope_core::take::Config::meas_age), before the publish of `meas_out`: a lane
-/// slot the run measured is renewed at `ms`; a slot it skipped (`Plan::measure_kept`) carries its
-/// published values (same setup and record generation as `latest_meas`, as `Results::meas_age`
-/// judged at the start), else it stays empty and unrenewed. Returns whether the publish is a new
-/// measurement of the measure source (`LatestMeas::seq` counts it). Math source: the run measured
-/// the Math stream; the channels beside it never count. Channel source: false only for a thinned
-/// run that measured no lane (a carry-only publish; a run without thinning measures every lane it
-/// measures at all, so it is true). Own frame: the RunMeas copies stay out of poll_done's.
+/// The measure results of the finished `run` into `latest_meas`, in place (a copy costs 0.5 KB of
+/// stack). Measure thinning (scope_core::take::Config::meas_age): a lane slot the run measured is
+/// renewed at `ms`; a slot it skipped (`Plan::measure_kept`) keeps its published values if they are
+/// of the same setup and record generation (as `Results::meas_age` judged at the start), else it is
+/// empty and unrenewed.
+/// `LatestMeas::seq` counts new measurements of the measure source (autoset, self-cal and the
+/// statistics count it, fw pass_measure_update). Math source: the run measured the Math stream; the
+/// channels beside it never count. Channel source: not counted only for a thinned run that measured
+/// no lane (a run without thinning measures every lane it measures at all).
 #[inline(never)]
-pub(super) fn carry_kept(res: &mut Results, plan: &Plan, s: &Setup, gen: u32, ms: u32) -> bool {
+fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u32) {
+    let Run { plan, setup, gen, run_means, .. } = run;
+    let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *setup && l.gen == *gen);
+    let latest = res.latest_meas.get_or_insert_with(|| LatestMeas {
+        setup: *setup,
+        gen: *gen,
+        seq: 0,
+        ch: [RunMeas::NONE; 2],
+        math: RunMeas::NONE,
+        math_source: false,
+    });
     let (mut renewed, mut kept) = (false, false);
-    let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *s && l.gen == gen);
     for lane in [Lane::Ch1, Lane::Ch2, Lane::Math] {
         let i = lane.slot();
-        let slot = i as u8;
-        let carried = plan.measure_kept(slot);
+        let carried = plan.measure_kept(i as u8);
         kept |= carried;
-        if plan.measure_renews(slot) {
+        let result = if !plan.measure_renews(i as u8) {
+            if same && carried {
+                continue;
+            }
+            res.meas_renewed[i] = RenewedAt::NEVER;
+            None
+        } else {
             renewed = true;
             res.meas_renewed[i] = RenewedAt::at(ms);
-        } else if let Some(l) = res.latest_meas.as_ref().filter(|_| same && carried) {
-            res.meas_out[i] = if lane == Lane::Math { l.math } else { l.ch[i] };
-        } else {
-            res.meas_renewed[i] = RenewedAt::NEVER;
-        }
+            match (lane, &states[lane.half()]) {
+                (Lane::Math, _) => res.math_result,
+                (_, MeasState::Done(r)) => Some(*r),
+                _ => None,
+            }
+        };
+        // Math has no `run_mean`: the FPGA running means are those of the channels, so its mean has
+        // no bound.
+        // HYPOTHESIS: the bound only fixes a clock alias; a Math mean off the take mean shows it
+        //     wrong.
+        let run_mean = run_means.and_then(|m| m.get(i).copied());
+        *latest.of_slot_mut(i) = RunMeas::new(result, run_mean);
     }
-    if plan.measures_math() {
-        plan.measure_renews(Lane::Math.slot() as u8)
-    } else {
-        renewed || !kept
+    for state in states {
+        *state = MeasState::Idle;
     }
+    let math_source = plan.measures_math();
+    let of_source =
+        if math_source { plan.measure_renews(Lane::Math.slot() as u8) } else { renewed || !kept };
+    if of_source {
+        res.meas_seq = res.meas_seq.wrapping_add(1);
+    }
+    (latest.setup, latest.gen) = (*setup, *gen);
+    (latest.seq, latest.math_source) = (res.meas_seq, math_source);
 }
 
 /// The hold mode over the finished frame `cur` of `run` (edited in place: a frame copy here breaks

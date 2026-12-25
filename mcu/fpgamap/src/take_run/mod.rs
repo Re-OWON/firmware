@@ -73,7 +73,8 @@ pub use step_times::ReadyKind;
 pub(crate) use step_times::StepClock;
 use step_times::StepTimes;
 
-/// One channel's run-measure: Levels during read 0, Timing during read 1 (one at a time).
+/// The measure of the lane that has this half (`Lane::half`) in the running run: Levels during read
+/// 0, Timing during read 1 or the replay (one at a time), then its result.
 #[expect(
     clippy::large_enum_variant,
     reason = "both live in one place of the TakeRunBufs static; a Box needs an allocator (no_std, none) and Levels carries the histogram itself"
@@ -81,7 +82,21 @@ use step_times::StepTimes;
 enum MeasState {
     Idle,
     LevelHistogram(LevelHistogram),
-    Timing(Timing),
+    /// `levels` = the result of read 0.
+    Timing {
+        levels: SignalLevels,
+        timing: Timing,
+    },
+    /// Until the run publishes it (`done::publish_meas`), or until the next lane of the run takes
+    /// the half: the channels after Math (`Results::math_result`).
+    Done(LaneResult),
+}
+
+/// The measure result of one lane; `timing` None = read 0 alone is done, or a flat record.
+#[derive(Clone, Copy)]
+struct LaneResult {
+    levels: SignalLevels,
+    timing: Option<TimingResult>,
 }
 
 /// Measure results per channel of the last run (levels of read 0, timing of read 1, the running mean of its take).
@@ -93,11 +108,23 @@ pub struct RunMeas {
     pub run_mean: Option<i8>,
 }
 
+impl RunMeas {
+    const NONE: Self = RunMeas { levels: None, timing: None, run_mean: None };
+
+    fn new(result: Option<LaneResult>, run_mean: Option<i8>) -> Self {
+        RunMeas {
+            levels: result.map(|r| r.levels),
+            timing: result.and_then(|r| r.timing),
+            run_mean,
+        }
+    }
+}
+
 /// The measure results of the newest finished run: its acquisition setup, record generation (acquire::record_gen),
 /// a sequence number (+1 per published run that renewed a lane of the measure source; a run that
 /// only carried their published values keeps it: the fw counts a changed number as a new measurement
 /// for autoset, self-cal and the statistics), both channels and the Math stream (main loop only;
-/// `start` clears MEAS_OUT, this stays).
+/// `start` leaves it as it is).
 #[derive(Clone, Copy, Debug)]
 pub struct LatestMeas {
     pub setup: Setup,
@@ -116,6 +143,15 @@ impl LatestMeas {
     fn is_of_shown(&self, setup: Option<&Setup>, rec: RecordView) -> bool {
         setup == Some(&self.setup) && self.gen == rec.gen
     }
+
+    /// The result in lane slot `slot` (`Lane::slot`).
+    fn of_slot(&self, slot: usize) -> &RunMeas {
+        self.ch.get(slot).unwrap_or(&self.math)
+    }
+
+    fn of_slot_mut(&mut self, slot: usize) -> &mut RunMeas {
+        self.ch.get_mut(slot).unwrap_or(&mut self.math)
+    }
 }
 
 /// The results and FFT state of the take runs (field `res` of `TakeRunner`, main loop only): the
@@ -126,8 +162,9 @@ struct Results {
     /// since the last `start`, or the last compare found the arena owned).
     #[cfg(feature = "debug-cmds")]
     seen_gen: Option<u32>,
-    /// Measure results per lane slot (`Lane::slot`) of the running / last run.
-    meas_out: [RunMeas; 3],
+    /// The Math result of the running run: Math is measured before the channels, which then take its
+    /// half of `TakeRunBufs::meas`. A channel's result stays there.
+    math_result: Option<LaneResult>,
     /// The running means of the held record of a record generation (acquire::record_gen), from its first take: the
     /// FPGA mean follows the live input, a held record (STOP, finished Single) is re-taken by later runs.
     held_run_means: Option<(u32, [i8; 2])>,
@@ -195,7 +232,7 @@ impl Results {
         Results {
             #[cfg(feature = "debug-cmds")]
             seen_gen: None,
-            meas_out: [RunMeas { levels: None, timing: None, run_mean: None }; 3],
+            math_result: None,
             held_run_means: None,
             latest_meas: None,
             meas_seq: 0,
@@ -334,6 +371,8 @@ struct Run<'a> {
     part: Option<scope_core::setup::Partial>,
     /// The trigger lane's sub-sample alignment skip of this run's display read (trig_align); None before it is read.
     align_skip: Option<u16>,
+    /// The channels' running means at the run's first take (`capture_run_means`); None before it.
+    run_means: Option<[i8; 2]>,
     /// The paired (Math) display read drawn so far when it pops in
     /// scope_core::take::DISPLAY_CHUNK_POPS steps (spans::display_math); None before it and after
     /// its last piece.
@@ -384,7 +423,7 @@ pub struct TakeRunBufs {
     /// failed or preempted run never finishes a frame: the last uploaded trace stays shown. Main
     /// loop only.
     frame: crate::spans::FrameUpload,
-    /// Levels / Timing run state of both lanes (~550 B each).
+    /// The measure of the running run per half (`Lane::half`), ~550 B each.
     meas: [MeasState; 2],
     /// FFT view trace state across take runs (fft_view::Trace).
     view_trace: [Trace; 2],
@@ -478,7 +517,7 @@ impl<'a> TakeRunner<'a> {
         // run's setup, generation and FFT stay), and the next run measures again.
         // The channels' values do not depend on the choice.
         if let Some(l) = self.res.latest_meas.as_mut() {
-            l.math = RunMeas::default();
+            l.math = RunMeas::NONE;
         }
         self.res.meas_renewed[Lane::Math.slot()] = RenewedAt::NEVER;
         // An FFT of the Math signal before is not one of this: with the view off or on Math the
@@ -634,25 +673,26 @@ impl<'a> TakeRunner<'a> {
         self.bufs.frame.shown()
     }
 
-    /// Measure results of the last finished run in lane slot `slot` (`Lane::slot`; main loop only).
+    /// Measure results of the last run in lane slot `slot` (`Lane::slot`), none unless it finished.
     pub fn meas(&self, slot: usize) -> RunMeas {
-        self.res.meas_out.get(slot).copied().unwrap_or_default()
+        match (&self.outcome, &self.res.latest_meas) {
+            (Outcome::Spans { .. }, Some(l)) => *l.of_slot(slot),
+            _ => RunMeas::NONE,
+        }
     }
 
     /// The measure results of the newest finished run while it belongs to the shown record (same acquisition setup,
     /// record generation unchanged); None = no such run (main loop only).
-    #[inline(never)] // own frame: pass_measure_update stays <= 1 KB (fpgamap opt-level 3 inlined it, 1148 B)
-    pub fn latest_meas(&self, setup: Option<&Setup>, rec: RecordView) -> Option<LatestMeas> {
-        let l = self.res.latest_meas?;
-        l.is_of_shown(setup, rec).then_some(l)
+    pub fn latest_meas(&self, setup: Option<&Setup>, rec: RecordView) -> Option<&LatestMeas> {
+        self.res.latest_meas.as_ref().filter(|l| l.is_of_shown(setup, rec))
     }
 
     /// The Math stream's measure result of the newest finished run while it belongs to the shown
     /// record; None = no such result (the measure source is the channels, Math is not measured yet,
     /// or no run finished).
     pub fn latest_math(&self, setup: Option<&Setup>, rec: RecordView) -> Option<&RunMeas> {
-        let l = self.res.latest_meas.as_ref()?;
-        (l.is_of_shown(setup, rec) && l.math_source && l.math.levels.is_some()).then_some(&l.math)
+        let l = self.latest_meas(setup, rec)?;
+        (l.math_source && l.math.levels.is_some()).then_some(&l.math)
     }
 
     /// The FFT summary of the newest finished FFT run while it belongs to the shown record (same acquisition setup,

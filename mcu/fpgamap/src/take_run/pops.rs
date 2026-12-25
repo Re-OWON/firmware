@@ -5,7 +5,7 @@ use super::arena::{Plain, view_mut};
 use super::*;
 
 mod cold;
-pub(super) use cold::timing_state;
+pub(super) use cold::start_timing;
 use cold::tone_cfg;
 
 // SAFETY: bytes: any bits are valid, no padding.
@@ -14,7 +14,7 @@ unsafe impl Plain for KeptCodes {}
 /// The read-0 codes of one lane.
 pub(super) type KeptCodes = [u8; scope_core::take::MEASURE_MAX_POPS as usize];
 
-/// meas-alias-v3 the running means of the record a run takes, into MEAS_OUT (measure::Update::run_mean). Read at
+/// meas-alias-v3 the running means of the record a run takes, into `out` (measure::Update::run_mean). Read at
 /// the run's first take: a running acquisition's take freezes the newest record, whose 33.5 ms mean window
 /// (measure::RUN_MEAN_PS) ends about now. A held record keeps the means of its first take for every later run of the
 /// same record generation (JUDGEMENT: that take follows the STOP press or the Single's end within a main-loop pass or
@@ -25,11 +25,11 @@ pub(super) fn capture_run_means<B: Bus>(
     bus: &mut B,
     setup: &Setup,
     rec: RecordView,
-    res: &mut Results,
+    out: &mut Option<[i8; 2]>,
+    held_means: &mut Option<(u32, [i8; 2])>,
 ) {
     let gen = rec.gen;
-    let (out, held_means) = (&mut res.meas_out, &mut res.held_run_means);
-    if out[0].run_mean.is_some() || out[1].run_mean.is_some() {
+    if out.is_some() {
         return; // a later take of the same run (read 1)
     }
     let held = crate::start::held(&rec, setup, bus.read_row(regs::STATUS));
@@ -42,9 +42,7 @@ pub(super) fn capture_run_means<B: Bus>(
     if held {
         *held_means = Some((gen, means));
     }
-    for (o, m) in out.iter_mut().zip(means) {
-        o.run_mean = Some(m);
-    }
+    *out = Some(means);
 }
 
 /// One-read measure: the kept read-0 codes of `lane` = its arena half (`Lane::half`,
@@ -79,12 +77,22 @@ pub(super) fn levels_state(
     MeasState::LevelHistogram(LevelHistogram::with_tone(tone_cfg(tone_uhz, lane, setup, total)))
 }
 
-/// End of a lane's read: its result into the lane's RunMeas.
-pub(super) fn finish_state(state: &mut MeasState, out: &mut RunMeas) {
-    match core::mem::replace(state, MeasState::Idle) {
-        MeasState::LevelHistogram(l) => out.levels = l.finish(),
-        MeasState::Timing(t) => out.timing = Some(t.finish()),
-        MeasState::Idle => {}
+/// End of a read of `lane`: its state becomes the result so far. Math's is kept in `math` too
+/// (`Results::math_result`).
+pub(super) fn finish_state(state: &mut MeasState, lane: Lane, math: &mut Option<LaneResult>) {
+    let result = match state {
+        MeasState::Idle => None,
+        MeasState::LevelHistogram(l) => {
+            l.finish().map(|levels| LaneResult { levels, timing: None })
+        }
+        MeasState::Timing { levels, timing } => {
+            Some(LaneResult { levels: *levels, timing: Some(timing.finish()) })
+        }
+        MeasState::Done(r) => Some(*r), // a flat record: read 1 found no timing to start
+    };
+    *state = result.map_or(MeasState::Idle, MeasState::Done);
+    if lane == Lane::Math {
+        *math = result;
     }
 }
 

@@ -125,6 +125,7 @@ impl Log {
         write!(text, "{carries:?}:").unwrap();
         let mut spy = DecodeSpy::default();
         let (mut last, mut times, mut polls) = ((0, ' '), 0, 0);
+        let mut run_means = None;
         while sh.active() {
             let (s, rec) = match change {
                 Some((n, s, rec)) if polls >= n => (s, rec),
@@ -139,6 +140,7 @@ impl Log {
                 let advanced = sh.poll(m, Some(&s), 100, rec, &mut spy);
                 (tag, if advanced { ' ' } else { '!' })
             };
+            run_means = sh.run.as_ref().map_or(run_means, |r| r.run_means);
             if step != last {
                 push_steps(text, last, times);
                 (last, times) = (step, 0);
@@ -154,16 +156,20 @@ impl Log {
         let decode = (&spy.begun, spy.ends, &spy.ones, &spy.pairs);
         write!(text, "\n  pops {} bursts {}", m.pops, m.bursts).unwrap();
         write!(text, " bus {:08x} decode {:08x}", digest(&m.log()), digest(&decode)).unwrap();
-        self.results();
+        self.results(run_means);
     }
 
-    /// The digests of the drawn lanes, the measure results and the FFT.
-    fn results(&mut self) {
+    /// The digests of the drawn lanes, the measure results and the FFT. A run that did not finish
+    /// has no measure results: the running means it took stand for them.
+    fn results(&mut self, run_means: Option<[i8; 2]>) {
         let Log { sh, text } = self;
         let lanes = digest(&(sh.spans(), sh.shown_lane2()));
         // the log digests each slot's ms, u32::MAX = none
         let renewed = sh.res.meas_renewed.map(|t| t.age(0).map_or(u32::MAX, u32::wrapping_neg));
-        let [ch1, ch2, math] = [Lane::Ch1, Lane::Ch2, Lane::Math].map(|l| sh.meas(l.slot()));
+        let [ch1, ch2, math] = [Lane::Ch1, Lane::Ch2, Lane::Math].map(|l| match sh.outcome {
+            Outcome::Spans { .. } => sh.meas(l.slot()),
+            _ => RunMeas::new(None, run_means.and_then(|m| m.get(l.slot()).copied())),
+        });
         let meas = if sh.res.measures_math() {
             digest(&(ch1, ch2, math, renewed))
         } else {
