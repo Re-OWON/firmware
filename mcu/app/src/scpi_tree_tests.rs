@@ -16,6 +16,7 @@ use ui::gen_screen::{Field, Kind};
 use ui::menu::Setting;
 
 mod bench;
+mod dmm_sets;
 mod paged;
 
 /// APP-104: no two sibling keywords share a long or short form (the first match would hide one).
