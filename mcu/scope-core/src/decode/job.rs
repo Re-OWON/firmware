@@ -5,7 +5,8 @@
 //! popped in take::TIMING_CHUNK_POPS steps; one pass decodes with the previous read's Range
 //! thresholds and collects this read's Range. Held: Range read, decode read, then nothing until the
 //! key changes; live: at most one read per LIVE_PERIOD_MS. Entry indices count from the window's
-//! first sample. Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus, WS2812 read the input channel (`feed`);
+//! first sample. Lanes: UART, CAN, LIN, DMX, 1-Wire, NEC, Modbus, WS2812 read the input channel
+//! (`feed`);
 //! I2C and SPI read both as pairs (`feed_pairs`). RAM: one `EntryList` and one `Decoder` enum
 //! within the 920 B bound (test `ram_size`); a held list key reads the whole record and pages
 //! (`set_page`).

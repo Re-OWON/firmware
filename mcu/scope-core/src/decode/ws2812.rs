@@ -10,10 +10,10 @@
 //! `Led` (value = the LED's number in the frame, counted from 0 modulo 256, in bits 24..31, and its
 //! colour 0xRRGGBB below), listed when its 24th bit has been read. A frame ends at a reset low; the
 //! bits of a last LED that are fewer than 24 are one `Error` entry (fault `Framing`), and so is a
-//! high pulse of `RESET_US` or more (no strip sends it): the frame is lost, the decoder waits for the
-//! next reset. A frame starts at a reset low, or at the first sample of the record when the line is
-//! low there; a record that starts inside a pulse waits for the first reset. The sample rate must be
-//! at least 5 MS/s (`CfgError` below: no list).
+//! high pulse of `RESET_US` or more (no strip sends it): the frame is lost, the decoder waits for
+//! the next reset. A frame starts at a reset low, or at the first sample of the record when the
+//! line is low there; a record that starts inside a pulse waits for the first reset. The sample
+//! rate must be at least 5 MS/s (`CfgError` below: no list).
 use crate::decode::edges::{Edge, Edges};
 use crate::decode::level::{CfgError, Threshold};
 use crate::decode::list::{Entry, EntryList, Fault, Kind};

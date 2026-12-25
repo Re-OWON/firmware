@@ -836,7 +836,7 @@ mod tests {
         assert_eq!(DecodeOptions::unpack(ww), ws);
         // a word saved by the app before WS2812 existed: NEC, bits 13 / 14 written 0
         assert_eq!(
-            protocol(DecodeOptions::unpack(Protocol::Nec as u16 * 0x400 | 1)),
+            protocol(DecodeOptions::unpack((Protocol::Nec as u16 * 0x400) | 1)),
             Protocol::Nec
         );
         assert_eq!(DecodeItem::Decode.get(DecodeItem::Decode.put(DEFAULT, 10)), 10);

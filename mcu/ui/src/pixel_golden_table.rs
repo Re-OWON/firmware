@@ -153,4 +153,6 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("menu decode Modbus Measure/p1>Decode/p0", 0xBD595CE2),
     ("menu decode Modbus Measure/p1>Decode/p0>Modbus setup/p0", 0x5039860E),
     ("menu decode Modbus Measure/p1>Decode/p1", 0xB399DB7F),
+    ("menu decode WS2812 Measure/p1>Decode/p0", 0x99CF26DE),
+    ("menu decode WS2812 Measure/p1>Decode/p1", 0xB399DB7F),
 ];

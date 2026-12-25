@@ -62,7 +62,7 @@ pub enum Kind {
     Command = 14,
     /// NEC IR repeat code (value 0).
     Repeat = 15,
-    /// WS2812 LED: value = the LED's number in its frame (modulo 256) << 24 | its colour as 0xRRGGBB.
+    /// WS2812 LED: value = its number in the frame (modulo 256) << 24 | its colour 0xRRGGBB.
     Led = 16,
 }
 

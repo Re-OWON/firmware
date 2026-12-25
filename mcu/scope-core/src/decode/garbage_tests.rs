@@ -1,7 +1,8 @@
 //! Random-input test: each protocol decoder (decode::uart / i2c / spi / can / lin / dmx / onewire /
-//! nec / modbus / ws2812, built as decode::job::Decoder::new builds them) on random records: random options,
-//! sample rate, thresholds and chunking, records of random runs (idle, bit-like, long) and pure
-//! noise. Never a panic, the list never passes MAX_ENTRIES, every entry renders in every format.
+//! nec / modbus / ws2812, built as decode::job::Decoder::new builds them) on random records: random
+//! options, sample rate, thresholds and chunking, records of random runs (idle, bit-like, long) and
+//! pure noise. Never a panic, the list never passes MAX_ENTRIES, every entry renders in every
+//! format.
 use crate::decode::can::Can;
 use crate::decode::dmx::Dmx;
 use crate::decode::i2c::I2c;
@@ -97,19 +98,7 @@ fn garbage_decoders() {
     // ROUNDS per protocol; `built` = rounds whose config the decoder accepted: [uart, i2c, spi,
     // can, lin, dmx, onewire, nec, modbus, ws2812]
     let mut built = [0u32; 10];
-    let protocols = [
-        Protocol::Uart,
-        Protocol::I2c,
-        Protocol::Spi,
-        Protocol::Can,
-        Protocol::Lin,
-        Protocol::Dmx,
-        Protocol::OneWire,
-        Protocol::Nec,
-        Protocol::Modbus,
-        Protocol::Ws2812,
-    ];
-    for (k, &p) in protocols.iter().enumerate() {
+    for (k, &p) in Protocol::DECODE.iter().enumerate() {
         garbage::run("decoders", 0xDEC0_0001 + k as u32, garbage::ROUNDS, |rng, _| {
             let o: DecodeOptions = decode::menu::with_protocol(DecodeOptions::unpack(rng.u16()), p);
             assert_eq!(decode::menu::protocol(o), p);
@@ -194,7 +183,8 @@ fn garbage_decoders() {
         });
     }
     std::eprintln!(
-        "garbage test: decoders built per protocol [uart i2c spi can lin dmx 1wire nec modbus ws2812]: {built:?}"
+        "garbage test: decoders built per protocol [uart i2c spi can lin dmx 1wire nec modbus \
+         ws2812]: {built:?}"
     );
     assert!(built.iter().all(|&b| b > 0), "a protocol never ran: {built:?}");
 }
