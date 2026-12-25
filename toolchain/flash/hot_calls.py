@@ -227,7 +227,8 @@ class Elf:
     """A release ELF read through nm and objdump. starts: address -> symbol of every function; sizes: address ->
     bytes (nm -S); dem: symbol -> demangled name without hash; calls: address -> direct callee addresses;
     mnem: address -> mnemonic sequence of the body (operands left out: addresses and registers differ between
-    builds; the call of an OUTLINED_FUNCTION carries that function's mnemonics, since its number is not stable); indirect: address -> number of `blx rN` / `bx rN` sites; taken: address -> functions whose address
+    builds; the call of an OUTLINED_FUNCTION carries that function's mnemonics, since its number is not stable);
+    indirect: address -> number of `blx rN` / `bx rN` sites; taken: address -> functions whose address
     is a literal-pool word of the body (a function pointer or a vtable entry loaded there); vectors: the
     exception and interrupt handlers of the vector table (entered by hardware, called by no function)."""
 
