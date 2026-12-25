@@ -850,7 +850,7 @@ fn dmm_auto_rel_hold_keys_and_the_held_reading() {
     b.run(":DMM:AUTo ON");
     assert_eq!(b.i.dmm.queued().unwrap().steps()[0], ChipKey::Auto.step());
     b.run(":DMM:REL ON");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()]);
+    assert_eq!(b.i.dmm.queued().unwrap().steps().last(), Some(&ChipKey::Rel.step()));
     b.run(":DMM:HOLD ON");
     b.i.dmm.set_last(Some(reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false)));
     assert_eq!(b.run(":DMM:HOLD?;:DMM:MEAS?"), "ON;1.2340e+00", "held = the frozen reading");
@@ -2611,6 +2611,12 @@ fn reset_restores_decode_options() {
     b.no_error();
 }
 
+/// The link takes the queued chip keys and is done with them (fw pass/dmm.rs).
+fn link_sends(b: &mut Bench) {
+    assert!(b.i.dmm.next_plan(false).is_some());
+    assert!(b.i.dmm.next_plan(false).is_none());
+}
+
 /// REL and AUTO-off are key presses the chip shows some frames later: a set repeated before a frame shows the first
 /// presses nothing more, and the query answers the asked state; a frame that shows it, a refusing chip (frames pass
 /// without the flag) and a new DMM start end the ask.
@@ -2621,7 +2627,7 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     b.run(":DMM:REL ON;REL ON");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()], "one press");
     assert_eq!(b.run(":DMM:REL?"), "ON", "asked, no frame yet");
-    b.i.dmm.drop_plan();
+    link_sends(&mut b);
     b.run(":DMM:REL ON"); // a later message, still no frame
     assert!(b.i.dmm.queued().is_none(), "no second press");
     b.no_error();
@@ -2633,7 +2639,7 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     assert_eq!(b.run(":DMM:REL?"), "ON");
     b.run(":DMM:REL OFF;REL OFF;REL?");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()]);
-    b.i.dmm.drop_plan();
+    link_sends(&mut b);
     // the chip refused: frames pass with the old flag, the ask expires and the next set presses again
     for _ in 0..4 {
         b.i.dmm.set_frames(b.i.dmm.frames() + 1);
@@ -2641,14 +2647,14 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     assert_eq!(b.run(":DMM:REL?"), "ON");
     b.run(":DMM:REL OFF");
     assert!(b.i.dmm.queued().is_some());
-    b.i.dmm.drop_plan();
+    link_sends(&mut b);
 
     // AUTo OFF steps the range once; the second OFF waits for the frame
     let mut b = dmm_bench(reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, true));
     b.run(":DMM:AUTo OFF;AUTo OFF;AUTo?");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Range.step()]);
     assert_eq!(b.run(":DMM:AUTo?"), "OFF");
-    b.i.dmm.drop_plan();
+    link_sends(&mut b);
     b.run(":DMM:AUTo OFF");
     assert!(b.i.dmm.queued().is_none());
     let manual = dmm::Reading { auto: false, ..b.i.dmm.last().unwrap() };

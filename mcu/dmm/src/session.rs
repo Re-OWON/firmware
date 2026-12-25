@@ -1,10 +1,11 @@
 //! The DMM session: chip link state, the last frame, local hold, the SCPI range goal and the sequencing that drives
 //! them (`enter` / `leave` / `start_timeout` / `frame` / `goal_step`), and the chip plan slot (`queue` / `next_plan`:
-//! one queued plan, held back while the leave plan runs). The firmware owns the chip link (USART, switch lines, plan
+//! one queued plan, held back while the leave plan runs; the sets of `:DMM` join theirs,
+//! `queue_set`). The firmware owns the chip link (USART, switch lines, plan
 //! timing) and runs the plans these calls return; `ui::dmm_screen` draws a `Session` and maps keys to
 //! plans; the SCPI model (`:DMM:...`) reads and steers the same `Session`.
 
-use crate::{Plan, Reading, State, Stats, Target};
+use crate::{Plan, Reading, State, Stats, Step, Target};
 use scope_core::file_result::FileResult;
 
 /// Chip link after the DMM mode entry (`crate::mode_plan`). The entry has no answer handshake (0xBB
@@ -95,6 +96,32 @@ pub struct Session {
     /// Range-0 frames to skip after an automatic RANGE press was handed out (`frame`): the frames
     /// that arrive while the press runs show the old range and must not queue a second press.
     kick_wait: u8,
+    /// What the keys of the `:DMM` sets lead to; None = the frames alone tell (a panel key, a
+    /// start).
+    asked: Option<Asked>,
+}
+
+/// The chip keys of the `:DMM` sets on their way: queued, on the link, or sent with frames that may
+/// still show the state before them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Asked {
+    /// The function and input they lead to; None = no set switched them.
+    state: Option<State>,
+    /// `Session::frames` when a key last waited or ran.
+    frames: u32,
+    /// The link runs a plan.
+    sending: bool,
+}
+
+/// How far the chip keys of the `:DMM` sets are (`Session::set_keys`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetKeys {
+    /// None on the way: the frames tell the chip's state.
+    None,
+    /// Queued or on the link: no frame shows them yet.
+    Waiting,
+    /// Sent at this count of `Session::frames`.
+    Sent(u32),
 }
 
 /// What `restart_after_reload` keeps across the new start: the target function / input and the manual range (None = auto).
@@ -151,6 +178,7 @@ impl Session {
             stats: Stats::new(),
             resume: None,
             kick_wait: 0,
+            asked: None,
         }
     }
 
@@ -257,6 +285,32 @@ impl Session {
         self.last.and_then(|r| r.state())
     }
 
+    /// How far the keys of the `:DMM` sets are.
+    pub fn set_keys(&self) -> SetKeys {
+        match self.asked {
+            None => SetKeys::None,
+            Some(a) if a.sending || self.plan.is_some() => SetKeys::Waiting,
+            Some(a) => SetKeys::Sent(a.frames),
+        }
+    }
+
+    /// The function and input a `:DMM` set asked for, until the frames after its keys had the time
+    /// to show them (`SWITCH_SETTLE_FRAMES`).
+    pub fn switching_to(&self) -> Option<State> {
+        let settling = match self.set_keys() {
+            SetKeys::None => false,
+            SetKeys::Waiting => true,
+            SetKeys::Sent(at) => self.frames.wrapping_sub(at) < u32::from(SWITCH_SETTLE_FRAMES),
+        };
+        self.asked?.state.filter(|_| settling)
+    }
+
+    /// The chip's function and input once the keys on their way took effect: a `:DMM` set starts
+    /// from it.
+    pub fn state_after_sets(&self) -> Option<State> {
+        self.switching_to().or_else(|| self.state())
+    }
+
     /// Entering DMM mode: the mode key plan (power on, 500 ms, 0xEE, pattern 0 = DCV); no 0xCC.
     /// Drops a queued plan and a running leave.
     pub fn enter(&mut self) -> Plan {
@@ -286,6 +340,7 @@ impl Session {
         (self.last, self.note, self.frames) = (None, None, 0);
         (self.range_goal, self.plan, self.leaving) = (None, None, false);
         self.kick_wait = 0;
+        self.asked = None;
         self.resume = resume;
         let plan = crate::mode_plan();
         Some(plan)
@@ -309,7 +364,7 @@ impl Session {
     /// fw reports whether the link took the plan (`leave_running`).
     pub fn leave(&mut self) -> Plan {
         self.link = Link::Off;
-        self.plan = None;
+        (self.plan, self.asked) = (None, None);
         crate::mode_plan()
     }
 
@@ -327,9 +382,33 @@ impl Session {
         due
     }
 
-    /// A DMM key / an SCPI set asks for chip steps: the plan replaces a queued one.
+    /// A DMM key asks for chip steps: the plan replaces a queued one, also that of the sets.
     pub fn queue(&mut self, p: Plan) {
-        self.plan = Some(p);
+        (self.plan, self.asked) = (Some(p), None);
+    }
+
+    /// The chip steps of a `:DMM` set, behind those of the sets before it that still wait; `to` =
+    /// the function and input they switch to (None: they switch none). An input switch replaces the
+    /// waiting steps: it resets all they set. False = no room: nothing changed.
+    pub fn queue_set(&mut self, p: Plan, to: Option<State>) -> bool {
+        let before = self.switching_to();
+        let restarts = matches!(p.steps().first(), Some(Step::Pattern(_)));
+        let plan = match self.plan.filter(|_| self.asked.is_some() && !restarts) {
+            Some(waiting) => waiting.then(&p),
+            None => Some(p),
+        };
+        if plan.is_some() {
+            let sending = self.asked.is_some_and(|a| a.sending);
+            self.asked = Some(Asked { state: to.or(before), frames: self.frames, sending });
+            self.plan = plan;
+        }
+        plan.is_some()
+    }
+
+    /// The last waiting step sequence is the AUTO press: a second one behind it changes nothing.
+    pub fn auto_waits(&self) -> bool {
+        self.asked.is_some()
+            && self.plan.is_some_and(|p| p.steps().ends_with(crate::auto_plan().steps()))
     }
 
     /// The queued plan (not taken); read by the host tests of dmm and app.
@@ -340,15 +419,25 @@ impl Session {
 
     /// Drop the queued plan (`*RST` in the SCPI copy, where a `:DMM` set of the message queued it).
     pub fn drop_plan(&mut self) {
-        self.plan = None;
+        (self.plan, self.asked) = (None, None);
     }
 
     /// The plan the idle link runs now (taken from the slot); none while the link is busy or the leave plan runs.
     pub fn next_plan(&mut self, link_busy: bool) -> Option<Plan> {
         if self.leaving || link_busy {
+            if let Some(a) = &mut self.asked {
+                a.frames = self.frames;
+            }
             return None;
         }
-        self.plan.take()
+        let plan = self.plan.take();
+        if let Some(a) = &mut self.asked {
+            if a.sending || plan.is_some() {
+                a.frames = self.frames;
+            }
+            a.sending = plan.is_some();
+        }
+        plan
     }
 
     /// One frame from the link (`frame`): its automatic RANGE press is queued unless a plan already waits.
@@ -360,9 +449,11 @@ impl Session {
         }
     }
 
-    /// The session copy an SCPI message reads and steers (fw scpi_link): no plan queued in it yet.
+    /// The session copy an SCPI message reads and steers (fw scpi_link): with the waiting plan of
+    /// the sets before it,
+    /// not with that of a key.
     pub fn remote_copy(&self) -> Session {
-        Session { plan: None, ..*self }
+        Session { plan: self.plan.filter(|_| self.asked.is_some()), ..*self }
     }
 
     /// The SCPI copy back after a message that changed the DMM: its state, and its plan replaces a queued one (as a
@@ -415,6 +506,9 @@ impl Session {
             return Some(crate::kick_plan());
         }
         self.kick_wait = 0;
+        if self.set_keys() == SetKeys::Waiting {
+            return None; // the frame is older than the keys the range goal follows
+        }
         self.goal_step(&r)
     }
 
