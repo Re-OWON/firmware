@@ -47,3 +47,64 @@ pub(crate) fn shot_render(dump: &Path, png_path: &Path) -> Result<(), String> {
     println!("SHOT png {}", png_path.display());
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::frame_render;
+    use fpgamap::glass::frame_dump::{Dump, End, send_lines};
+    use scope_core::spans::{EMPTY, SPAN_COLS};
+    use std::{fs, ops::Range, path::PathBuf};
+
+    /// The fw side of FRAME?: every row code 3, one band, the lines collected as text.
+    struct Lines(String);
+    impl Dump for Lines {
+        fn band(&mut self, band: usize) -> Option<Range<usize>> {
+            (band == 0).then_some(0..ui::HEIGHT)
+        }
+        fn code(&self, _x: usize, _y: usize) -> u8 {
+            3
+        }
+        fn put(&mut self, line: &[u8]) -> bool {
+            self.0.push_str(std::str::from_utf8(line).unwrap());
+            true
+        }
+    }
+
+    /// A whole FRAME? dump as the fw sends it, with the end line's `lanes` flag as given.
+    fn dump_text(lanes_valid: bool) -> String {
+        let mut d = Lines(String::new());
+        let lane = [EMPTY; SPAN_COLS];
+        let end = End { rows: 0, sum: 0, progress: None, refs: 0, lanes_valid };
+        send_lines(&mut d, [&lane, &lane, &lane], end).unwrap();
+        d.0
+    }
+
+    /// A fresh scratch directory of this test (the process id keeps parallel runs apart).
+    fn scratch(test: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("uirender-frame-shot-{}-{test}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_dump_with_valid_lanes_is_drawn() {
+        let dir = scratch("valid");
+        let (dump, png) = (dir.join("dump.txt"), dir.join("out.png"));
+        fs::write(&dump, dump_text(true)).unwrap();
+        frame_render(&dump, &png).unwrap();
+        assert!(png.exists());
+    }
+
+    #[test]
+    fn a_dump_that_ends_with_lanes_0_is_an_error_and_no_picture() {
+        let dir = scratch("partial");
+        let (dump, png) = (dir.join("dump.txt"), dir.join("out.png"));
+        let text = dump_text(false);
+        assert!(text.trim_end().ends_with(" lanes 0"), "the end line of the test dump");
+        fs::write(&dump, text).unwrap();
+        let err = frame_render(&dump, &png).unwrap_err();
+        assert!(err.contains("lanes") && err.contains("again"), "{err}");
+        assert!(!png.exists(), "a picture of partial lanes was written");
+    }
+}
