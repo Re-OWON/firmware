@@ -1729,6 +1729,19 @@ fn channel_off_ends_an_i2c_serial_trigger_as_edge() {
     }
 }
 
+/// A sweep Stop set while FM runs is the Stop of the next sweep: FM limits its Deviation only.
+#[test]
+fn a_sweep_stop_set_under_fm_is_the_stop_of_the_sweep() {
+    let mut b = Bench::new();
+    b.run(":FUNC:FREQ 1000");
+    b.run(":FUNC:MOD FM");
+    b.run(":FUNC:SWE:STOP 20000");
+    assert_eq!(b.run(":FUNC:FM:DEV?"), "9.990000e+02");
+    b.run(":FUNC:MOD SWE");
+    assert_eq!(b.run(":FUNC:SWE:STOP?"), "2.000000e+04");
+    b.no_error();
+}
+
 #[test]
 fn gen_mod_nodes_round_trip() {
     use scope_core::gen_settings::ModMode;
