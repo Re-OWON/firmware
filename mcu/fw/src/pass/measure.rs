@@ -166,3 +166,6 @@ pub(crate) fn pass_events(
         diag.events.poll(fpga, readout);
     }
 }
+
+#[cfg(test)]
+mod tests;

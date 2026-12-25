@@ -1,0 +1,134 @@
+//! Host test (FWHOST harness + the fpga-model FIFO) of the measure tick with Measure Source =
+//! Math, from a finished take run through `pass_measure_update` to the Trigger Center key.
+//! Untested here: the take loop's own start (`take_run/hot.rs loop_start`, whose set_math call the
+//! test repeats), the run on the loop's bus (the model is the FIFO) and the real menu pages for
+//! Measure Source (the value goes in as `Command::MenuValues`).
+use super::*;
+use crate::console_cmd::host_harness::Harness;
+use app::command::Command;
+use scope_core::chan_math::OpChoice;
+use scope_core::readout::Holder;
+use scope_core::user::{MEASURE_SOURCE_MATH, Setting};
+use ui::menu::{Act, Event, Key};
+
+/// The model of a stopped scope with one DUAL record of `setup`: CH1 a sine of 40 codes around
+/// `ch1_mid` codes over the ground, CH2 a sine of 40 codes around its ground (the held-record bus
+/// of fpgamap's take_run_tests `take_of`, whose helpers are not visible here).
+fn model(setup: &scope_core::setup::Setup, ch1_mid: i32) -> fpga_model::RegFile<fpga_model::Take> {
+    const START: usize = 1000;
+    let acq = setup.acq();
+    let (n, regs) = (acq.depth.samples() as usize, acq.derive().regs);
+    let lane = |c: usize, mid: i32| -> Vec<i8> {
+        (0..n)
+            .map(|k| {
+                let ph = 2.0 * core::f64::consts::PI * (100 * k) as f64 / n as f64;
+                (setup.ch[c].pos + mid + (40.0 * ph.sin()).round() as i32) as i8
+            })
+            .collect()
+    };
+    let record = fpga_model::Record::new(
+        fpga_model::Fmt::Dual,
+        regs.ring_log2(),
+        START,
+        [&lane(0, ch1_mid), &lane(1, 0)],
+        Some((acq.derive().trig_sample as usize, 0)),
+    );
+    let take = fpga_model::Take::held(
+        vec![record],
+        fpgamap::regs::status::STOPPED | fpgamap::regs::status::DONE_ANY,
+    );
+    fpga_model::RegFile::with(take)
+}
+
+/// One key through the menu and `App::key_after_menu` (the fw's pass_menu_key without the DMM / GEN
+/// screens and the menu effects).
+fn press(h: &mut Harness, key: Key, ms: u32) -> app::command::AfterMenu {
+    let result = h.s.acq.app.menu_key(&mut h.s.ui.menu, Default::default(), key, ms);
+    after(h, key, result, ms)
+}
+
+fn after(
+    h: &mut Harness,
+    key: Key,
+    result: impl Into<ui::menu::KeyResult>,
+    ms: u32,
+) -> app::command::AfterMenu {
+    let (acq, ui) = (&mut *h.s.acq, &mut *h.s.ui);
+    let (app, mut ports) = acq.app_view(&mut h.s.hw.fpga);
+    let press = app::keyrep::Press { key, repeat: 0 };
+    app.key_after_menu(
+        &mut ports,
+        &mut ui.menu,
+        &mut ui.cursors,
+        &mut ui.note,
+        press,
+        result.into(),
+        ms,
+    )
+}
+
+/// Measure Source Math with the Math option on and a signal on the trigger channel (CH1: a sine of
+/// 40 codes around +20 codes over the ground): a run of the take loop measures the Math stream and
+/// the channels (it has both), `pass_measure_update` hands the channels' values to the app, and
+/// Trigger Center puts the level in the middle of the signal, with no "No signal" note.
+/// Before the fix the update dropped the channels' values of a Math run
+/// (`filter(|l| !l.is_math())`), so Trigger Center waited for a record that never came.
+#[test]
+fn trigger_centre_with_measure_source_math_centres_on_the_signal() {
+    const MID: i32 = 20;
+    let mut h = Harness::boot(crate::test_drive::drive());
+    // CH1 > page 2 > Math = A+B (ui menu_tests ch1_f4_f2_sets_math...)
+    for k in [Key::Ch1, Key::F4, Key::F2] {
+        press(&mut h, k, 0);
+    }
+    let acq = &mut *h.s.acq;
+    let mut v = acq.app.settings().values();
+    v[Setting::MeasureSource as usize] = MEASURE_SOURCE_MATH;
+    {
+        let (app, mut ports) = acq.app_view(&mut h.s.hw.fpga);
+        assert_eq!(app.apply(Command::MenuValues(&v), &mut ports), Ok(true));
+    }
+    assert!(acq.app.runs_measure_math(), "Source Math with Math on");
+    let setup = acq.app.acq_setup().expect("the acquisition runs");
+    assert!(setup.ch[0].on && setup.ch[1].on, "Math acquires both channels");
+    assert_eq!(setup.trig_source, scope_core::channel::ChannelId::Ch1);
+    let mut m = model(&setup, MID);
+    // pass/take_run/hot.rs loop_start: the Math option and the source of the run
+    let u = acq.app.settings();
+    acq.take_run.set_math(
+        OpChoice::of(u.math_packed()),
+        [u.probe(0).factor(), u.probe(1).factor()],
+        acq.app.runs_measure_math(),
+    );
+    let rec = acq.acquire.engine.record();
+    let record = fpgamap::take_run::RunRecord { setup: Some(&setup), held: true, view: rec };
+    acq.take_run.start(&mut m, record, Default::default(), 0, Holder::TakeRun).expect("start");
+    while acq.take_run.active() {
+        if acq.take_run.compute_pending() {
+            acq.take_run.compute_step(Some(&setup));
+        } else {
+            acq.take_run.poll(&mut m, Some(&setup), 0, rec, &mut ());
+        }
+    }
+    assert!(acq.take_run.latest_meas(Some(&setup), rec).is_some_and(|l| l.math_source));
+    assert_eq!(acq.app.meas_last().map(|m| m.is_some()), [false, false], "nothing handed on yet");
+    // the measure tick of the pass
+    let mut hold = app::readout_view::CounterHold::NEW;
+    assert!(pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup), "a new measurement");
+    assert_eq!(acq.app.meas_last().map(|m| m.is_some()), [true, true], "the channels' values");
+    // Trigger > Center
+    assert_eq!(h.s.acq.app.user().trig_level_px, 0);
+    after(&mut h, Key::F4, Event::Do(Act::TriggerCenter), 1000);
+    let (app, note) = (&h.s.acq.app, &h.s.ui.note);
+    assert!(!app.centre().pending(), "centred now, no wait for a next record");
+    assert!(*note != no_signal(1000), "no \"No signal\" note");
+    let level = app.user().trig_level_px;
+    assert!((level - MID).abs() <= 2, "the level {level} is in the middle of the signal ({MID})");
+}
+
+/// The note of "No signal" shown at `ms`.
+fn no_signal(ms: u32) -> ui::note::Note {
+    let mut n = ui::note::Note::new();
+    n.show(ms, ui::note::Message::NoSignal);
+    n
+}
