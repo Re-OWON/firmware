@@ -87,6 +87,12 @@ impl Idle {
     }
 }
 
+/// The display window and the exact rate (milli-samples/s) a window key of `setup` at `rec` holds
+/// (`want`).
+pub fn window_part_of(setup: &Setup, rec: &RecordView) -> (Reads, u64) {
+    (Reads::Window(setup::display_window(setup, rec)), setup.acq().derive().rate_milli_sps())
+}
+
 /// The decode job's key now (the one copy of the conditions, fw `decode_want` and `DECODE?`): Ok
 /// while the decode is on with its input channel recorded as samples (not PEAK: min / max pairs),
 /// on a held record or live (RUN: `Key::live`); Err = no work and the first reason (decode Off, the
@@ -562,8 +568,19 @@ impl DecodeJob {
     /// The list is of record generation `gen` decoded under `options` (those in force now): the job
     /// takes new options only at its next take run, so until then its list is of the options
     /// before.
-    pub fn lists_of(&self, gen: u32, options: DecodeOptions) -> bool {
+    /// With `now` (the shown setup and record) a window key (event list off) is also of the
+    /// display window and rate of `now`: the job takes a changed window at its next take run too.
+    pub fn lists_of(
+        &self,
+        gen: u32,
+        options: DecodeOptions,
+        now: Option<(&Setup, &RecordView)>,
+    ) -> bool {
         self.list_id() == Some((gen, Key::pack_options(options)))
+            && self.key.is_some_and(|k| {
+                k.list().is_some()
+                    || now.is_none_or(|(s, r)| k.window_part() == window_part_of(s, r))
+            })
     }
 
     /// The held list for a remote reader (`:DECode:DATA?` / `:DECode:COUNt?`): `page` = the page
