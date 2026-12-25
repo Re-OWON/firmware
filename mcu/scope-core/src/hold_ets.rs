@@ -208,6 +208,9 @@ impl Hold {
     /// = RUN/STOP stopped: a frame ETS did not read keeps the bins, they are the held record's; a
     /// running one empties them, as the signal goes on unseen.
     pub fn ets_frame_finished(&mut self, stopped: bool) {
+        // what the trigger lane's read left for the other lane's is for this frame only: a frame
+        // without a trigger-lane read (its channel went off, the other came on) draws real time
+        self.ets.run = OtherLane::NoRead;
         if core::mem::take(&mut self.ets.read) || self.ets.state == EtsState::Off {
             return;
         }
