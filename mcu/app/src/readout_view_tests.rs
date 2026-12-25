@@ -101,8 +101,8 @@ fn channel_source_reads_its_meas_last_while_on() {
     assert_eq!(source_update(Source::CH1, &st, &s, &[None, None], None), None, "nothing measured");
 }
 
-/// Channel values at hand (they are measured with Source Math too) do not get into the Math readout:
-/// Gain / Phase / Delay compare the channels, so they have no Math value to show or to count.
+/// Channel values at hand (measured with Source Math too) do not get into the Math readout: Gain,
+/// Phase and Delay compare the channels, so they have no Math value to show or to count.
 #[test]
 fn math_source_shows_and_counts_no_channel_value() {
     let pairs = mask(&[Kind::Gain, Kind::Phase, Kind::Delay]);
