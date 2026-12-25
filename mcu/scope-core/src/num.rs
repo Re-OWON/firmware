@@ -22,11 +22,31 @@ pub fn div_round_u(n: u64, d: u64) -> u64 {
     (n + d / 2) / d
 }
 
-/// `n / d` (`d` != 0). The only 128-bit division of the fw: this core has no library routine for it, every `/` on 128 bits
-/// becomes a loop of about 700 B in place, so it stays one function (128-bit `/` elsewhere = call this).
+/// `n / d` (panics with `d` = 0). The only 128-bit division of the fw: this core has no library routine for it, every
+/// `/` on 128 bits becomes a loop of about 700 B in place (128-bit `/` elsewhere = call this). Shift and subtract, one
+/// step per quotient bit.
+#[cfg_attr(target_os = "none", optimize(size))]
 #[inline(never)]
 pub fn div_u128(n: u128, d: u128) -> u128 {
-    n / d
+    assert!(d != 0);
+    let mut rest = n;
+    let mut part = d;
+    let mut bit = 1u128;
+    // part = d * bit: up to the last multiple that does not lose its top bit and is not above n
+    while part <= n >> 1 {
+        part <<= 1;
+        bit <<= 1;
+    }
+    let mut quotient = 0;
+    while bit != 0 {
+        if rest >= part {
+            rest -= part;
+            quotient |= bit;
+        }
+        part >>= 1;
+        bit >>= 1;
+    }
+    quotient
 }
 
 /// `n / d` rounded toward 0 (`d` > 0).
@@ -66,6 +86,8 @@ pub fn isqrt(mut v: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decode::garbage_tests::garbage;
+    extern crate std;
 
     #[test]
     fn isqrt_is_floor_sqrt() {
@@ -79,6 +101,38 @@ mod tests {
         ]) {
             assert_eq!(isqrt(v), v.isqrt(), "v={v}");
         }
+    }
+
+    #[test]
+    fn div_u128_equals_the_operator_at_the_edges() {
+        let powers = (0..128).map(|b| 1u128 << b);
+        let edges: std::vec::Vec<u128> =
+            powers.flat_map(|p| [p - 1, p, p + 1]).chain([u128::MAX - 1, u128::MAX]).collect();
+        for &n in &edges {
+            for &d in edges.iter().filter(|&&d| d != 0) {
+                assert_eq!(div_u128(n, d), n / d, "{n} / {d}");
+            }
+        }
+    }
+
+    #[test]
+    fn div_u128_equals_the_operator_on_random_pairs() {
+        let mut rng = garbage::Lcg::new(0x5EED_0128);
+        for _ in 0..100_000 {
+            // any width of 1 to 128 bits on both sides
+            let mut value = || {
+                let bits = (0..16).fold(0u128, |v, _| v << 8 | u128::from(rng.byte()));
+                bits >> rng.below(128)
+            };
+            let (n, d) = (value(), value().max(1));
+            assert_eq!(div_u128(n, d), n / d, "{n} / {d}");
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn div_u128_by_zero_panics() {
+        div_u128(1, 0);
     }
 
     #[test]

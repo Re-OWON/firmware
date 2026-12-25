@@ -8,7 +8,7 @@ pub mod can;
 pub mod dmx;
 pub mod edges;
 #[cfg(test)]
-mod garbage_tests;
+pub(crate) mod garbage_tests;
 pub mod i2c;
 /// Held-record decode scheduler: the chunks the fw main loop reads into the decoder.
 pub mod job;
