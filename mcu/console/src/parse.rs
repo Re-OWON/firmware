@@ -13,7 +13,7 @@ use table::*;
 
 /// One complete console line (not empty) -> its action: the first table row that takes the line,
 /// else `ERR unknown command`.
-pub(crate) fn parse_line(line: &[u8]) -> Action {
+pub(crate) fn parse_line(line: &[u8]) -> Action<'_> {
     for (name, row) in rows() {
         let Some(rest) = behind(line, row.key) else { continue };
         let arg = match (row.kind, rest) {
@@ -39,11 +39,11 @@ pub(crate) fn parse_line(line: &[u8]) -> Action {
 
 /// `ERR line too long` (the line overflowed the buffer); here so its literal is a `parse` named
 /// static (cold).
-pub(crate) fn err_line_too_long() -> Action {
+pub(crate) fn err_line_too_long() -> Action<'static> {
     Action::Reply(Reply::Text(lit!(b"ERR line too long")))
 }
 
 /// `ERR unknown command` (no grammar row took the line).
-pub(crate) fn err_unknown_command() -> Action {
+pub(crate) fn err_unknown_command() -> Action<'static> {
     Action::Reply(Reply::Text(lit!(b"ERR unknown command")))
 }

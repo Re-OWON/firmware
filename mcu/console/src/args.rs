@@ -435,13 +435,29 @@ pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
     })
 }
 
-/// `S1W` arguments `<hex addr> <2..256 hex digits>`; the data stays in the line
-/// (`Console::payload`).
-pub(crate) fn s1w(s: &[u8]) -> Option<FlashCmd> {
+/// The data of an `S1W` line: 2..=2 * S1W_MAX hex digits, an even count (`s1w` makes no other).
+#[derive(Clone, Copy)]
+pub struct S1wData<'a>(&'a [u8]);
+
+impl S1wData<'_> {
+    /// Decodes the bytes into `out` and returns them.
+    pub fn decode<'o>(&self, out: &'o mut [u8; S1W_MAX]) -> &'o [u8] {
+        let mut n = 0;
+        for (o, digits) in out.iter_mut().zip(self.0.as_chunks::<2>().0) {
+            *o = digits.iter().fold(0, |byte, &d| byte << 4 | nibble(d).unwrap_or(0));
+            n += 1;
+        }
+        &out[..n]
+    }
+}
+
+/// `S1W` arguments `<hex addr> <2..256 hex digits>`.
+pub(crate) fn s1w(s: &[u8]) -> Option<FlashCmd<'_>> {
     let i = s.iter().position(|&b| b == b' ')?;
     let (addr, data) = (hex(&s[..i])?, &s[i + 1..]);
     let whole_bytes = !data.is_empty() && data.len() % 2 == 0 && data.len() <= 2 * S1W_MAX;
-    (whole_bytes && data.iter().all(u8::is_ascii_hexdigit)).then_some(FlashCmd::Spi1Write(addr))
+    (whole_bytes && data.iter().all(u8::is_ascii_hexdigit))
+        .then_some(FlashCmd::Spi1Write { addr, data: S1wData(data) })
 }
 
 /// `REG` arguments `<register 0..255> <value 0..65535>`.
@@ -543,7 +559,7 @@ pub(crate) fn record_takes(s: &[u8]) -> Option<RecordCmd> {
 
 /// `SREAD?` arguments `<sector> <page>`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn sector_read(s: &[u8]) -> Option<FlashCmd> {
+pub(crate) fn sector_read(s: &[u8]) -> Option<FlashCmd<'static>> {
     let mut it = Words::loose(s);
     let sector = it.num(0, SREAD_SECTORS - 1)? as u16;
     let page = it.num(0, SREAD_PAGES - 1)? as u8;

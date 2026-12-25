@@ -92,7 +92,13 @@ pub(crate) fn init_decode(
     slot.write(fpgamap::decode_job::DecodeJob::new())
 }
 
-/// USB owner: the bus allocator, then the classes in interface order, the device, the drive, the console and SCPI.
+/// The line editor of the CDC console, written in place into its slot of the owners.
+#[inline(never)]
+pub(crate) fn init_console(slot: &'static mut MaybeUninit<Console>) -> &'static mut Console {
+    slot.write(Console::new())
+}
+
+/// USB owner: the bus allocator, then the classes in interface order, the device, the drive and SCPI.
 #[inline(never)]
 pub(crate) fn init_usb(
     slot: &'static mut MaybeUninit<UsbState>,
@@ -122,7 +128,6 @@ pub(crate) fn init_usb(
                     .unwrap()
                     .build(),
                 disk: msc::Disk::new(msc_block),
-                console: Console::new(),
                 scpi: scpi::ScpiSession::new(instrument::engine()),
                 instrument: instrument::new(),
                 buffer: [0u8; 64],

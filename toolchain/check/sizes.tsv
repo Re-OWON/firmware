@@ -15,7 +15,6 @@ params	mcu/fpga-model/src/trigger.rs	from_rows	8
 params	mcu/fpgamap/src/glass/display.rs	capture_compare	8
 params	mcu/fpgamap/src/glass/display.rs	shared	8
 params	mcu/fpgamap/src/window.rs	screen_points_cut	9
-params	mcu/fw/src/console_cmd/mod.rs	console_dispatch	9
 params	mcu/fw/src/console_cmd/mod.rs	frame_hold_serve	8
 params	mcu/fw/src/console_cmd/record.rs	dump_take	9
 params	mcu/fw/src/console_cmd/screen.rs	console_screen	8

@@ -189,7 +189,9 @@ use fpgamap::glass::display;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::glass::shot_compare;
 use pass::acq::{image_loaded_start, pass_tasks, pass_timed};
-use pass::boot::{init_acq, init_decode, init_diag, init_files, init_power, init_ui, init_usb};
+use pass::boot::{
+    init_acq, init_console, init_decode, init_diag, init_files, init_power, init_ui, init_usb,
+};
 use pass::files::pass_files;
 use pass::image::{boot_ready_wait, image_features, load_image, lock_poll};
 use pass::keys::{pass_keys, pass_menu_act};
@@ -277,6 +279,8 @@ pub(crate) struct State<'a> {
     pub(crate) acq: &'static mut AcqState,
     pub(crate) ui: &'static mut UiState,
     pub(crate) usb: &'static mut UsbState,
+    /// Beside `usb`: a parsed line borrows its text from here while its handler works on `usb`.
+    pub(crate) console: &'static mut console::Console,
     pub(crate) files: &'static mut FileState,
     pub(crate) power: &'static mut PowerState,
     pub(crate) diag: &'static mut DiagState,
@@ -284,9 +288,11 @@ pub(crate) struct State<'a> {
 }
 
 impl State<'_> {
-    /// The drivers, the owners a key, menu, file or power step works on, and the two owners
+    /// The drivers, the owners a key, menu, file or power step works on, and the three owners
     /// beside them.
-    pub(crate) fn split(&mut self) -> (&mut Hw, Work<'_>, &mut PowerState, &mut DiagState) {
+    pub(crate) fn split(
+        &mut self,
+    ) -> (&mut Hw, Work<'_>, &mut PowerState, &mut DiagState, &mut console::Console) {
         let work = Work {
             acq: self.acq,
             ui: self.ui,
@@ -294,7 +300,7 @@ impl State<'_> {
             files: self.files,
             pending: self.pending,
         };
-        (self.hw, work, self.power, self.diag)
+        (self.hw, work, self.power, self.diag, self.console)
     }
 }
 
@@ -458,6 +464,7 @@ pub(crate) fn boot<'a>(
     );
     kick();
     let usb = init_usb(&mut slots.usb, usb_bufs, msc_block);
+    let console = init_console(&mut slots.console);
     let ui = init_ui(&mut slots.ui, frame, frame_back);
     let acq = init_acq(
         &mut slots.acq,
@@ -488,7 +495,7 @@ pub(crate) fn boot<'a>(
     pass::selfcal::boot_notes(ui, acq, files, hw.uptime.ms32());
     pass::fpga_update::report(updated, hw, ui, power);
     let diag = init_diag(&mut slots.diag, &files.saver, clock);
-    State { hw, acq, ui, usb, files, power, diag, pending }
+    State { hw, acq, ui, usb, console, files, power, diag, pending }
 }
 
 /// One main-loop pass: the schedule below (the order must stay). Each pass takes `Work` or the
@@ -497,7 +504,7 @@ pub(crate) fn boot<'a>(
 /// `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`) runs this function
 /// with every pass.
 pub(crate) fn main_pass(s: &mut State) {
-    let (hw, mut work, power, diag) = s.split();
+    let (hw, mut work, power, diag, console) = s.split();
     let w = &mut work;
     // LOOP STAGES?: one cycle-counter read per stage boundary, each stage's span summed per stage
     // (app::diag::StageStats); a stage built out of the host harness keeps 0
@@ -541,7 +548,7 @@ pub(crate) fn main_pass(s: &mut State) {
     lap!(UsbPoll);
     // CDC console lines: one match over the nested `console::Action` domain, one handler per
     // domain.
-    console_dispatch(hw, w.acq, w.ui, w.usb, w.files, power, diag, w.pending, t);
+    console_dispatch(hw, w, power, diag, console, t);
     lap!(Console);
     // USBTMC service with `remote_facts` / `apply_ops` (pass/scpi_link.rs) around each SCPI
     // message; a CHn? query's screen read-out start (a host read-out aborts the shadow run).
@@ -555,7 +562,7 @@ pub(crate) fn main_pass(s: &mut State) {
     pass_shadow(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
     lap!(Shadow);
     // The suspended screen read-out resumes, CDC transmit, mass storage commands.
-    pass_usb_resume(hw, w, t.ms);
+    pass_usb_resume(hw, w, console, t.ms);
     lap!(UsbResume);
     // Mass storage commands, menu actions (save / recall settings, Self-cal, file saves).
     pass_menu_act(hw, w, power, t.ms);

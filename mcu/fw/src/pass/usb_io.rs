@@ -88,10 +88,10 @@ fn wait_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) -> Option<usize> {
 
 /// The USB service pass after the shadow steps: the suspended screen read-out resumes, CDC transmit, mass storage.
 #[inline(never)]
-pub(crate) fn pass_usb_resume(hw: &mut Hw, w: &mut Work, ms: u32) {
+pub(crate) fn pass_usb_resume(hw: &mut Hw, w: &mut Work, console: &console::Console, ms: u32) {
     let Work { acq, ui, usb, files, .. } = w;
     if usb.scpi.busy() {
-        usb_resume_read(hw, acq, ui, usb, files, ms);
+        usb_resume_read(hw, acq, ui, usb, files, console, ms);
     } else {
         usb.screen_wait.abort(&mut hw.fpga); // the message was dropped (device clear)
     }
@@ -147,6 +147,7 @@ fn usb_resume_read(
     ui: &mut UiState,
     usb: &mut UsbState,
     files: &mut FileState,
+    console: &console::Console,
     ms: u32,
 ) {
     let fpga = &mut hw.fpga;
@@ -180,7 +181,10 @@ fn usb_resume_read(
             let facts = remote_facts(&mut usb.instrument, ui, acq, fpga);
             // NB2: an overflow drops only what the resume wrote (ScpiReply's mark)
             let mut run = instrument::Remote::resumed(&mut usb.instrument, &acq.app, &facts, read);
-            usb.scpi.resume(&mut run, usb.console.scpi_message(), &mut usb.cdc_tx.scpi_reply());
+            // no byte is fed while the console's message waits, so it is still in the line buffer
+            if let Some(message) = console.waiting_message() {
+                usb.scpi.resume(&mut run, message, &mut usb.cdc_tx.scpi_reply());
+            }
         } else {
             usb.usbtmc.resume(&mut usb.scpi, |scpi, message, out| {
                 let facts = remote_facts(&mut usb.instrument, ui, acq, fpga);

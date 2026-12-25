@@ -322,11 +322,10 @@ impl Harness {
     /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs `console_scpi`; a
     /// line the editor answers itself).
     fn routed(&mut self, text: &str) {
-        let mut action = Action::None;
-        for &b in text.as_bytes().iter().chain(b"\n") {
-            action = self.check.feed(b);
+        for &b in text.as_bytes() {
+            self.check.feed(b);
         }
-        match action {
+        match self.check.feed(b'\n') {
             Action::None
             | Action::Reply(_)
             | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_))
@@ -341,7 +340,7 @@ impl Harness {
             | Action::Screen(ScreenCmd::BusWriteTest(_))
             | Action::Flash(FlashCmd::Spi1Crc { .. })
             | Action::Selfcal(SelfcalCmd::PhaseSet(_) | SelfcalCmd::Set { .. })
-            | Action::Scpi => {}
+            | Action::Scpi(_) => {}
             _ => panic!(
                 "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCAL SET SCPI)"
             ),
