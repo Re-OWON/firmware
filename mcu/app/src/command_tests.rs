@@ -718,6 +718,7 @@ fn a_remote_stop_or_setup_change_ends_a_pending_trigger_centre_and_a_resume_keep
     for (before, message, keeps) in [
         (":RUNN RUN", ":RUNN STOP", false),
         (":RUNN RUN", ":TRIG:EDG FALL", false),
+        (":RUNN RUN", ":AUToseton", false),
         (":RUNN STOP", ":RUNN RUN", true),
     ] {
         let mut u = Unit::boot();
