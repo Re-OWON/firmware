@@ -250,7 +250,8 @@ module tb_gen;
   reg [39:0] rm_phase = 0, rm_step0 = 0; reg [15:0] rm_gain0 = 0, rm_clocks = 0, rm_left = 0, rm_ticks = 0, rm_tick = 0;
   reg [6:0] rm_last = 0, rm_seg = 0;
   reg [12:0] rm_idx [1:13]; reg [15:0] rm_g [1:5]; integer rm_k;   // the code comes 13 clocks after its index, 5 after its gain
-  wire [12:0] rm_index = rm_zero ? 13'd0 : rm_phase[39:27];
+  reg rm_burst = 0, rm_pr = 0;                                             // 1: the index of the burst gate (the DUT's), not the model's phase
+  wire [12:0] rm_index = rm_burst ? dut.timebase.index : rm_zero ? 13'd0 : rm_phase[39:27];
   wire [15:0] rm_w0 = rm_word[{rm_seg, 2'd0}], rm_w1 = rm_word[{rm_seg, 2'd1}], rm_w2 = rm_word[{rm_seg, 2'd2}], rm_w3 = rm_word[{rm_seg, 2'd3}];
   wire [47:0] rm_step_to = rm_step + {{8{rm_w2[7]}}, rm_w2[7:0], rm_w1, rm_w0};
   wire [27:0] rm_gain_to = rm_gain + {{4{rm_w3[15]}}, rm_w3, rm_w2[15:8]};
@@ -571,7 +572,7 @@ module tb_gen;
     -> fire_ev; burst_run(3, 2, 400, 3000, -1);
     check("manual: second command = one burst of 3 cycles, then idle 3000 clocks", berr, 0);
     // two commands at the shortest write distance: the first burst (1 cycle = 4 samples, 3 of them not point 0) is over
-    `F_GEN_BURST_COUNT = 1; settle;
+    `F_GEN_BURST_COUNT = 1; restart_bit = 1; settle; restart_bit = 0;   // the phase of the model starts again with the apply
     -> fire_ev; repeat (WRITE_GAP_MIN) @(posedge clk); -> fire_ev;
     n = 0; for (i = 0; i < 1000; i = i + 1) begin @(posedge clk); n = n + (code != n13(8)); end
     check("manual: two commands in a row = two bursts", n, 6);
@@ -668,6 +669,17 @@ module tb_gen;
     repeat (8000) @(posedge clk);
     check("ramp: 128 segments, 13 clocks per tick: every clock exact", rm_cerr + rm_verr == 0 && rm_wraps > 1, 1);
     ramp_watch(0); `F_GEN_MODE = 6'h00; settle;
+    // ramp and Burst together (gen_mode 6'h21, automatic): the ramp runs through the bursts and the idle time between them
+    // (idle holds the phase at 0, not the step); every clock the step and the gain are the model's, and the code is the
+    // model's output stage on the index of the burst gate (the gate itself: the burst rows)
+    ramp_random(8); ramp_load(8); `F_GEN_BURST_COUNT = 3; `F_GEN_BURST_PERIOD = 3000 - 1;
+    ramp_rows(40'h01_2345_6789, 16'hC123, 8, 3, 8); `F_GEN_MODE = 6'h21; rm_burst = 1; settle; ramp_watch(1);
+    n = 0; kk = 0; nramp = 0; for (i = 0; i < 15000; i = i + 1) begin
+      @(negedge clk); n = n + dut.timebase.burst_running; kk = kk + (!dut.timebase.burst_running && dut.timebase.index == 0);
+      nramp = nramp + (dut.timebase.burst_running && !rm_pr); rm_pr = dut.timebase.burst_running; end   // nramp = bursts
+    check("ramp + burst: 5 bursts (period 3000), idle between them, the ramp goes on", nramp == 5 && n > 50 && kk > 10000 && rm_wraps > 30, 1);
+    check("ramp + burst: step, gain and every clock exact", rm_cerr + rm_verr, 0);
+    ramp_watch(0); rm_burst = 0; `F_GEN_MODE = 6'h00; `F_GEN_BURST_COUNT = 1; restart_bit = 1; settle; restart_bit = 0;   // the phase of the model starts again with the apply
     if (!quick) begin
       rf = $fopen("mcu/testdata/gen_ramp.txt", "r"); rf_case = 0; rf_c = "#";
       if (rf != 0) begin

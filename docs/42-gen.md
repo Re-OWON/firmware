@@ -90,7 +90,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 - An apply starts the table over with the new values, or with the ramp bit 0 holds them. The sums do not saturate: the
   table keeps the step and the gain in range.
 
-Rows of `tb_gen.v`: "ramp off", "ramp", "ramp wrap", "ramp table" (tables of `mod_step`, `mcu/testdata/gen_ramp.txt`), every DAC code against
+Rows of `tb_gen.v`: "ramp off", "ramp", "ramp wrap", "ramp + burst" (gen_mode 0x21: the ramp runs through bursts and idle time), "ramp table" (tables of `mod_step`, `mcu/testdata/gen_ramp.txt`), every DAC code against
 a model of the ramp.
 
 ## 4. Verification: `fpga/verify/gen/verify.sh`
