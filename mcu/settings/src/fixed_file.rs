@@ -1,6 +1,6 @@
 //! The fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN, CALIB.BIN, TABLE.BIN): one open
-//! (mount, find, create or mend at boot) and one refind (the host changed the drive), shared by `Store`,
-//! `nref::RefStore`, `calib::keep` and `table::keep`.
+//! (mount, find, create or mend at boot) and one refind (the host changed the drive), shared by
+//! `Store`, `nref::RefStore`, `calib::keep` and `table::keep`.
 
 use super::{DIR, Error};
 use fat::{Disk, Entry, Sector, Volume};

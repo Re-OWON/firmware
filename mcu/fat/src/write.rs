@@ -66,9 +66,9 @@ impl Volume {
         self.alloc_beside(disk, buf, n, 0)
     }
 
-    /// `alloc` that takes no cluster of the chain starting at `old` (< 2 = no chain). If the FAT has
-    /// one of them free (the end of a chain that is too short), it gets an end mark in the same
-    /// write.
+    /// `alloc` that takes no cluster of the chain starting at `old` (< 2 = no chain). If the FAT
+    /// has one of them free (the end of a chain that is too short), it gets an end mark in the
+    /// same write.
     fn alloc_beside<D: Disk>(
         &self,
         disk: &mut D,

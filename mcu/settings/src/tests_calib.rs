@@ -333,7 +333,8 @@ impl Disk for EndMarks {
     }
 }
 
-/// The chain reads as broken after it was mended too: the error is returned after one repair; no other file changes.
+/// The chain reads as broken after it was mended too: the error is returned after one repair; no
+/// other file changes.
 #[test]
 fn second_failure_is_returned_once() {
     let (mut d, a, mut buf) = (drive(), area(), [0; SECTOR]);
@@ -365,7 +366,8 @@ fn garble(d: &mut MemDisk, v: &Volume, c: u16) {
 }
 
 /// A chain that shares clusters with a file of the user: the copy moves to clusters of its own and
-/// is whole; the file of the user keeps its bytes, wherever the chains meet and wherever its entry is.
+/// is whole; the file of the user keeps its bytes, wherever the chains meet and wherever its entry
+/// is.
 #[test]
 fn chain_shared_with_another_file_is_left_to_it() {
     let a = area();

@@ -1,5 +1,6 @@
-//! The files of SYSTEM/ at a start with a broken or shared cluster chain, with a power cut at every flash operation while
-//! they are made or mended, and with a flash that does not read: what is kept, and that no other file changes.
+//! The files of SYSTEM/ at a start with a broken or shared cluster chain, with a power cut at every
+//! flash operation while they are made or mended, and with a flash that does not read: what is
+//! kept, and that no other file changes.
 use super::nref::{PATH as REFS, RefStore};
 use super::tests_calib::{Chip, area, file};
 use super::*;
