@@ -37,7 +37,7 @@ class Model:
     def at(self, clock):
         """samples of the unit whose first beat is at `clock`"""
         u, sh = self.unit, self.sh
-        if u.step <= 1 << sh:                     # no ramp code is stepped over: the first and the last beat give the codes
+        if u.step <= 1 << sh:     # no code is stepped over: first and last beat give the codes
             key = (clock >> sh & 255, (clock + (u.count - 1) * u.step >> sh) - (clock >> sh))
             codes = range(key[0], key[0] + key[1] + 1)
         else:

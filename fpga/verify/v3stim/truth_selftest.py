@@ -226,7 +226,7 @@ def roll_rows():
     out.append(damaged("ROLL", "held take still growing", case([1, 51, 52, 60, 1, 51, 67])))
     out.append(damaged("ROLL", "not STOPPED after stop", case(lens, status=0x10)))
     out.append(damaged("ROLL", "SCAN 0 restarted the record", case([1, 51, 52, 52, 1, 60, 50])))
-    # D1: the read-out answers with nothing but 0. One pair of the record wrong; the same pair outside it is stale ring
+    # nothing but 0 read; one wrong pair in the record; stale ring outside it
     out.append(only("ROLL", "every sample of every take 0", case(lens, data=[[[0] * 600] * 2] * 7)))
     out.append(only("ROLL", "newest pair of take 6 one code off", case(lens, data=rd[:6] + [[v[:-1] + [v[-1] + 1] for v in rd[6]]])))
     out.append(good("ROLL", "stale ring before the record", case(lens, data=[[[7] * 588 + v[588:] for v in ln] for ln in rd])))
@@ -238,8 +238,9 @@ def centre_rows_cases():
     """TRIGPOS / CENTRE of the centre_* lists: the wrap sits at the trigger element of take 1 (window sample = trigger
     index from row 0x50), take 0 shows it in column 150 of 300"""
     def pk(late=0):
-        # centre_peak_zip: take 0 = 300 ZIP (max, min) pairs (ratio 10) of a rising ramp with the wrap in pair 150; take 1 =
-        # the ramp's own PEAK elements, its wrap 100 clocks into the element at window sample 500 + late
+        # take 0 = 300 (max, min) pairs (ratio 10) of a rising ramp with the wrap at pair 150;
+        # take 1 = the ramp's own PEAK elements, its wrap 100 clocks into the element at window
+        # sample 500 + late
         code = lambda k: 100 + k // 50 if k < 1500 else -120 + (k - 1500) // 50
         z = [x for p in range(300) for x in (code(10 * p + 9), code(10 * p))]
         return [[z] * 2, ramp_take(lst("centre_peak_zip"), 1, (1 << 19) - 100 - (500 + late) // 2 * 500)]
@@ -258,7 +259,7 @@ def centre_rows_cases():
     out.append(good("CENTRE", "peak zip, pair 150 / sample 500", case("centre_peak_zip", pk())))
     out.append(good("TRIGPOS", "peak zip, wrap pair at 500", case("centre_peak_zip", pk())))
     out.append(damaged("TRIGPOS", "peak zip, trigger 4 samples late", case("centre_peak_zip", pk(4))))
-    # D2: no peak detection: the front end stores one sample of the interval twice; then the element order turned round
+    # no peak detection: one sample of the interval stored twice; then the order turned round
     z, r = pk()
     out.append(good("ORDER", "peak zip, take 1 = (min, max) of every interval", case("centre_peak_zip", pk())))
     out.append(only("ORDER", "peak zip, both samples of every pair equal", case("centre_peak_zip", [
@@ -290,7 +291,7 @@ def deep_cases():
             tk = [ramp_take(text, k, c, sp) for k, c, sp in ((0, 411445, splice[0]), (1, 236558, splice[1]))]
             return lists_case("deep", {name: (text, [tk[0], [edit(v) for v in tk[1]]], {})})[0]
         out.append(good("DEEP", name, case()))
-        # D3: the top address bit of the ring stuck: the older half of the window reads the samples half a ring later
+        # top address bit of the ring stuck: the older half reads the samples half a ring later
         mid = [trigger_index(r) for r in take_rows(text)]
         out.append(only("DEEP", name + " older half from half a ring later", case([(m, half * 25) for m in mid])))
         out.append(only("DEEP", name + " the same in take 0 alone", case([(mid[0], half * 25), None])))

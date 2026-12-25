@@ -9,8 +9,8 @@ def ramp_take(text, k, clock, splice=None):
     that window sample were taken so many clocks later"""
     r, w = take_rows(text)[k], list_rows(text)
     fmt, every, group = "PEAK" if r[0x23] & 1 else "SINGLE" if r[0x22] & 1 else "DUAL", (r[0x20] | r[0x21] << 16) + 1, r[0x51] + 1
-    n = r[0x52] * (2 if fmt == "SINGLE" else 1) * (group if group > 1 else 1)          # samples of the window
-    n = n // 2 if group > 1 else n                                                     # two words per pair
+    n = r[0x52] * (2 if fmt == "SINGLE" else 1) * (group if group > 1 else 1)          # samples
+    n = n // 2 if group > 1 else n                                               # 2 words a pair
     out = []
     for g in "a" if fmt == "SINGLE" else "ab":
         table = [fe_code(w, g, u - 128) for u in range(256)]

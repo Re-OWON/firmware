@@ -267,7 +267,7 @@ def judge(dd):
             row("MONO", name, not bad, "falls " + (", ".join(bad) if bad else "0"))
         if peak:
             bad = []
-            raw = name.startswith("centre_")      # take 1 = raw PASS take: every element against the ramp model
+            raw = name.startswith("centre_")      # take 1 = raw PASS take: the ramp model
             for k, tl in enumerate(lv[:1] if raw else lv):
                 for li, v in enumerate(tl):
                     half = span(v) / 2
@@ -698,7 +698,7 @@ def rewindow_offset(text):
 STOP_READ_NS = 128            # 16 core clocks: the STATUS read after stop()'s RUN 0 write must see STOPPED
 
 
-ROLL_PAIRS = 5                # whole (max, min) pairs in the record of every roll take but the two just started (0, 4)
+ROLL_PAIRS = 5                # whole pairs in every roll take but the just started 0 and 4
 
 
 def roll_snapshot(d, k, r):
@@ -712,8 +712,8 @@ def roll_snapshot(d, k, r):
             or (take["take_start"] + take["take_len"] - take["take_ref"]) % ring:
         why.append("take %d: start %d + len %d, ref %d of ring %d, triggered %d" % (
             k, take["take_start"], take["take_len"], take["take_ref"], ring, take["triggered"]))
-    group = r[0x51] + 1                           # window samples per pair; the pairs start at window sample 0
-    end = trigger_index(r)                        # window index of take_ref = one past the newest sample
+    group = r[0x51] + 1           # samples per pair; the pairs start at window sample 0
+    end = trigger_index(r)        # window index of take_ref = one past the newest sample
     begin = max(0, end - take["take_len"] * (2 if take["fmt"] == "SINGLE" else 1))
     first, last = -(-begin // group), end // group            # the pairs wholly inside the record
     if last - first < ROLL_PAIRS and k not in (0, 4):
@@ -815,7 +815,8 @@ def deep_rows(name, d):
         row("DEEP", name, False, "takes %d (want 2)" % len(d["takes"]))
         return
     r, fits = take_rows(d["list"])[0], [take_fit(d, k) for k in (0, 1)]
-    want = (256 << ramp_sh(d)) / ((reload_of(d["list"]) + 1) * (r[0x51] + 1))        # ramp period in pairs of take 0
+    # the ramp period in pairs of take 0
+    want = (256 << ramp_sh(d)) / ((reload_of(d["list"]) + 1) * (r[0x51] + 1))
     wraps = [zip_wraps(v) for v in lanes(d["takes"][0])]
     far = [[b - a for a, b in zip(ks, ks[1:])] for ks in wraps]
     ok = not any(f for f, _ in fits) and all(g and all(abs(x - want) <= 1 for x in g) for g in far)
