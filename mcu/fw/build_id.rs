@@ -12,9 +12,27 @@ pub fn build_id(head: Option<&str>, status: Option<&str>) -> String {
     }
 }
 
+/// The id of an image built without the `debug-cmds` feature (`--no-default-features`) names it:
+/// `<id>.nodebug`. The id of the default feature set (the unit image) is unchanged.
+pub fn with_features(id: String, debug_cmds: bool) -> String {
+    if debug_cmds { id } else { format!("{id}.nodebug") }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::build_id;
+    use super::{build_id, with_features};
+
+    #[test]
+    fn the_default_feature_set_keeps_the_id() {
+        assert_eq!(with_features("abc123def".into(), true), "abc123def");
+        assert_eq!(with_features("abc123def.dirty".into(), true), "abc123def.dirty");
+    }
+
+    #[test]
+    fn an_image_without_the_debug_commands_names_it() {
+        assert_eq!(with_features("abc123def".into(), false), "abc123def.nodebug");
+        assert_eq!(with_features("abc123def.dirty".into(), false), "abc123def.dirty.nodebug");
+    }
 
     #[test]
     fn a_failing_git_status_gives_the_dirty_id() {
