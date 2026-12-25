@@ -511,3 +511,36 @@ fn range_kick_is_not_repeated_while_the_press_settles() {
         "range left and entered again: new press at once"
     );
 }
+
+/// Case B: another function whose first frame is an overload restarts the statistics
+/// (no old 5.000 V value is left to be shown with an Ohm unit); also Continuity and Diode.
+#[test]
+fn stats_restart_when_the_first_frame_of_another_function_is_ol() {
+    let ohm_ol = pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0);
+    let cont_ol = pl(0xB, 0, 0xFFFF, 0x20, 0, 0x20, 0x08);
+    let diode_ol = pl(0xB, 0, 0xFFFF, 0x08, 0, 0x20, 0x02);
+    for ol in [ohm_ol, cont_ol, diode_ol] {
+        let mut d = running();
+        d.stats.toggle();
+        d.frame(&dcv(5000, false));
+        assert_eq!(d.stats.values(), Some((50000, 50000, 50000)));
+        d.frame(&ol);
+        assert_eq!((d.stats.n, d.stats.values()), (0, None), "{ol:02x?}");
+        // the same overload again joins nothing; a reading of that function starts the values
+        d.frame(&ol);
+        assert_eq!(d.stats.values(), None);
+        d.frame(&pl(0xB, 2, 4700, 0x10, 0x01, 0x20, 0));
+        assert_eq!(d.stats.n, 1, "{ol:02x?}");
+    }
+}
+
+/// Case A: an overload frame of the same quantity (the chip ranged up) joins
+/// nothing, restarts nothing and leaves the unit and the decimals of the values alone.
+#[test]
+fn stats_keep_values_unit_and_decimals_over_an_ol_range_up() {
+    let mut d = running();
+    d.stats.toggle();
+    d.frame(&pl(0xB, 2, 4700, 0x10, 0x01, 0x20, 0)); // 4.700 kOhm (range 2 = 20 kOhm)
+    d.frame(&pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0)); // OL on the 20 MOhm range
+    assert_eq!((d.stats.n, d.stats.values()), (1, Some((47000, 47000, 47000))));
+}

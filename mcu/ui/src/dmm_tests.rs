@@ -407,3 +407,56 @@ fn dmm_file_note_reads_as_the_scope_note() {
     // the results without a longer text keep their word
     assert_eq!(note_text(Some(dmm::Note::File(FileResult::NoDrive))), "No drive");
 }
+
+/// The texts a view of `d` gives, as one string.
+fn stats_line(d: &Session) -> std::string::String {
+    let t = stats_texts(&view(d)).unwrap();
+    t.each_ref().map(|t| t.as_str()).join(" | ")
+}
+
+/// Case A: 4.700 kOhm measured, the leads lifted, the chip ranges up and sends OL on
+/// a MOhm range: the values stay 4.700 kOhm (not 4.700 MOhm).
+#[test]
+fn stats_keep_their_unit_when_an_ol_frame_ranges_up() {
+    let kohm = pl(0xB, 2, 4700, 0x10, 0x01, 0x20, 0);
+    let unit = unit_text(&dmm::decode(&kohm).unwrap());
+    let mut d = running();
+    let _ = d.frame(&kohm);
+    let _ = key(&mut d, Key::Return);
+    let _ = d.frame(&kohm);
+    let _ = d.frame(&pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0));
+    let u = unit.as_str();
+    let want = std::format!("Min 4.700 {u} | Max 4.700 {u} | Avg 4.700 {u}");
+    assert_eq!(stats_line(&d), want);
+}
+
+/// Case B: statistics on in DC V (5.000 V), the function changes to Ohm / Continuity /
+/// Diode with open leads (every frame OL): the statistics restart, "Min ----", no 5.000 MOhm.
+#[test]
+fn stats_restart_when_the_new_function_only_sends_ol() {
+    for ol in [
+        pl(0xB, 5, 0xFFFF, 0x00, 0x01, 0x20, 0),
+        pl(0xB, 0, 0xFFFF, 0x20, 0, 0x20, 0x08),
+        pl(0xB, 0, 0xFFFF, 0x08, 0, 0x20, 0x02),
+    ] {
+        let mut d = running();
+        let _ = d.frame(&DCV);
+        let _ = key(&mut d, Key::Return);
+        let _ = d.frame(&DCV);
+        let _ = d.frame(&ol);
+        assert_eq!(stats_line(&d), "Min ---- | Max ---- | Avg ----", "{ol:02x?}");
+    }
+}
+
+/// Case C: a frame that measures nothing on another input (no function named): the
+/// old values stay with the unit and the decimals they were measured in, never a bare number.
+#[test]
+fn stats_keep_their_unit_while_no_function_is_named() {
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    let _ = key(&mut d, Key::Return);
+    let _ = d.frame(&pl(3, 2, 5000, 0x10, 0x01, 0x20, 0));
+    let _ = d.frame(&[0xC0, 0, 0, 0, 0, 0x20, 0]); // code C: no function, no input
+    assert!(d.last_function().is_none());
+    assert_eq!(stats_line(&d), "Min 5.000 V | Max 5.000 V | Avg 5.000 V");
+}
