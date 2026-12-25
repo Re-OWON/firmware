@@ -103,7 +103,7 @@ fn centre_trim_stays_within_the_offset_dac() {
     let dac_max = u32::from(front_end(&past, &top).offset[0]);
     let ends = [0u16, 1, 100, 15000, 29800, 29900, 29990, 29995, 29998, 29999, 30000];
     let longest = (phase::CENTRE_STEPS as i32) * phase::CENTRE_STEP_MILLI;
-    let (mut worst, mut cases) = (0u32, 0);
+    let (mut worst, mut lowest, mut cases) = (0u32, 0i32, 0);
     for lo in ends {
         for hi in ends.into_iter().filter(|&hi| hi != lo) {
             let mut master = Cal::parse(crate::test_record::TABLE).unwrap();
@@ -131,6 +131,10 @@ fn centre_trim_stays_within_the_offset_dac() {
                     for c in 0..2 {
                         for trim in [-longest, 0, longest] {
                             worst = worst.max(u32::from(ofs.trimmed(c, trim)));
+                            // the sum `trimmed` clamps: a clamp at 0 shows only here
+                            let sum = i32::from(ofs.dac[c])
+                                + trim * ofs.span[c] / (2 * scope_core::fe::POS_SPAN * 1000);
+                            lowest = lowest.min(sum);
                             cases += 1;
                         }
                     }
@@ -139,5 +143,6 @@ fn centre_trim_stays_within_the_offset_dac() {
         }
     }
     assert!(cases > 10_000);
+    assert!(lowest >= 0, "a trimmed offset {lowest} below the DAC's code 0 (cut by the clamp)");
     assert!(worst <= dac_max, "a trimmed offset {worst} above the DAC's largest code {dac_max}");
 }
