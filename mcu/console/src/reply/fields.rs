@@ -11,7 +11,7 @@ use crate::ReplyText;
 use fpgamap::fft::{Peak, RunPeak};
 use fpgamap::hold::MaskCounts;
 use fpgamap::refwave::Info;
-use ui::refs::Missing;
+use scope_core::ref_shown::Missing;
 
 /// A value of the table: what it takes in the record, and both directions.
 pub trait Fields<'a>: Sized {

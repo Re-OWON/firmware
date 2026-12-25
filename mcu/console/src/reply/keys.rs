@@ -10,9 +10,9 @@ use fpgamap::fft::{Peak, RunPeak};
 use fpgamap::hold::MaskCounts;
 use fpgamap::refwave::Info;
 use fpgamap::start::Setup;
+use scope_core::ref_shown::Missing;
 use scope_core::slow_str;
 use ui::menu::{Event, SegShown, UpgradeResult};
-use ui::refs::Missing;
 
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
 pub fn key_cancel(name: &str) -> impl ReplyText + '_ {

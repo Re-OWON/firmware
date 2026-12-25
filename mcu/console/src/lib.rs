@@ -17,6 +17,7 @@
 //! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
 //! line is `ERR unknown command` (the command types stay; no parser makes them).
 
+use scope_core::channel::ChannelId;
 use scope_core::fft::Fft;
 use scope_core::fft::FftRequest;
 use scope_core::shadow_args::ShadowLoop;
@@ -390,7 +391,7 @@ pub enum KeyCmd {
     Acquire(Option<u8>),
     /// `MEAS? <1|2>`: the channel's last measurement (the MCU take of the newest record + the FPGA counter,
     /// fpgamap::measure::report).
-    Measure(u8),
+    Measure(ChannelId),
     /// `FFT <0|1>`: MCU FFT view off / on with the default settings (fpgamap::fft::Fft, CH1, Hann, N 8192, 20 dB/div).
     Fft(bool),
     /// `FFT?`: main replies with `fft_query_reply` of the current FFT settings, sample rate and peak.
@@ -414,10 +415,10 @@ pub enum KeyCmd {
     SlotClear(u8),
 }
 
-/// One cell of one channel (`SCAL? <ch> <cell>`; `ch` 0-based).
+/// One cell of one channel (`SCAL? <ch> <cell>`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellQuery {
-    pub ch: u8,
+    pub ch: ChannelId,
     pub cell: scope_core::selfcal::Cell,
 }
 
@@ -433,28 +434,28 @@ pub enum SelfcalCmd {
     Query(Option<CellQuery>),
     /// `SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code>`: that cell of the correction in force set to `code` (DAC codes,
     /// signed), RAM only: never stored, lost at power-off, reboot, a Self-cal run or `SCAL CLEAR` (the mean per code at one end point). The fw refuses it during a run, outside the Self-cal ranges and beyond
-    /// the run's own correction limit (fpgamap::selfcal::with_cell). ch / end are 0-based.
-    Set { ch: u8, range: u8, end: scope_core::selfcal::Cell, code: i16 },
-    /// `SCAL HALF? <1|2> <range 4..13>` (ch 0-based): measure-only probe of the ADC halves of that channel at that range
+    /// the run's own correction limit (fpgamap::selfcal::with_cell).
+    Set { ch: ChannelId, range: u8, end: scope_core::selfcal::Cell, code: i16 },
+    /// `SCAL HALF? <1|2> <range 4..13>`: measure-only probe of the ADC halves of that channel at that range
     /// (the halves step of a Self-cal run, selfcal::SelfCal::probe), nothing stored. The first call starts it, a
     /// call with the same arguments returns `run` until it ends, then the result (reply::selfcal::half). Refused
     /// while a Self-cal, another probe or an autoset runs.
-    HalfProbe { ch: u8, range: u8 },
-    /// `SCAL HALF? <1|2> <range 4..13> SWEEP` (ch 0-based): the halves at SWEEP_POINTS trace positions, nothing stored
+    HalfProbe { ch: ChannelId, range: u8 },
+    /// `SCAL HALF? <1|2> <range 4..13> SWEEP`: the halves at SWEEP_POINTS trace positions, nothing stored
     /// (selfcal::SelfCal::sweep). The first call starts it; a call with the same arguments returns `run` until the next
     /// position is measured, then that position once (reply::selfcal::sweep), the next one is measured after that reply:
     /// one position per line (29 positions of two values would not fit a line). The reply of the last position ends it.
-    HalfSweep { ch: u8, range: u8 },
-    /// `SCAL GAIN <1|2>` (ch 0-based): the gain ratio of the ADC halves from the unit's own generator on that channel
+    HalfSweep { ch: ChannelId, range: u8 },
+    /// `SCAL GAIN <1|2>`: the gain ratio of the ADC halves from the unit's own generator on that channel
     /// (sine 1.003 MHz, output on; it is checked, never changed). The first call starts it, the same call returns `run`
     /// until it ends, then the result (reply::selfcal::gain); a measured one is stored with that reply and kept across
     /// Self-cal runs. Refused while a Self-cal, a probe, an autoset or a frequency sweep runs.
-    HalfGain { ch: u8 },
-    /// `SCAL TRIM <1|2>` (ch 0-based): the offset trim of the ADC halves of that channel from the Self-cal's own sweep at its
+    HalfGain { ch: ChannelId },
+    /// `SCAL TRIM <1|2>`: the offset trim of the ADC halves of that channel from the Self-cal's own sweep at its
     /// range (`SCAL HALF? <ch> 10`, polled the same way: `run` until it ends, then the result once, reply::selfcal::trim); a
     /// measured one within the Self-cal's limit is stored with that reply and in force at once; the gain of the halves, the
     /// other channel and every cell stay. Needs a stored Self-cal; refused as `SCAL HALF?`.
-    HalfTrim { ch: u8 },
+    HalfTrim { ch: ChannelId },
     /// `FE?` -> `FE cpl=<c1>,<c2> atten=<>,<> gcode=<>,<> ofs=<>,<> gain=<A>,<B> adc_ofs=<A>,<B> clamp_hi=<A>,<B>
     ///     clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal; the Fe words of the last front_end() write, the
     ///     start, from fw state, no FPGA read; per channel cpl = coupling_code, atten, gcode = gain_code, ofs =
@@ -563,12 +564,12 @@ pub enum ShadowCmd {
     ///     <first> <last> high|low|rt|ft <sum> <count>` (times in 1/256 steps; `-` = no result; `SHADOWM <ch> -` = no
     ///     finished run of this record; the newest finished run, also while a loop run is Running: RUN = a new record
     ///     per loop run, held = the same record)
-    Meas(u8),
+    Meas(ChannelId),
     /// `SHADOWM? <1|2> stats <0|1>` -> `SHADOWM <ch> stats <p> <k>:<cur>/<mean>/<min>/<max>/<n>...` (the
     ///     statistics over the finished runs of the Auto measure Source, per chosen type k = 0..11 in menu order,
     ///     three types per page p; cur / mean / min / max in uV at the BNC, ps or mHz, `-` = none yet, n = runs
     ///     counted; `SHADOWM <ch> stats <p> -` = no chosen type on this page, or <ch> is not the Source)
-    MeasStats { ch: u8, page: u8 },
+    MeasStats { ch: ChannelId, page: u8 },
 }
 
 /// Held-record re-takes and dumps (fw console_cmd/record.rs).
@@ -592,7 +593,7 @@ pub enum RecordCmd {
     ///     `RDUMP? <1|2> W` -> `RDUMP L<ch> W lo <lo> hi <hi> part <whole|cut|roll>` (the
     ///     record take's written samples [lo, hi) of 0..depth, `start::Partial::samples`; a deep record cut by a stop
     ///     request holds stale store bytes outside them)
-    Dump { lane: u8, what: Dump },
+    Dump { lane: ChannelId, what: Dump },
 }
 
 /// Span / seen / raw / FFT pages of the shown shadow run (fw console_cmd/pages.rs).

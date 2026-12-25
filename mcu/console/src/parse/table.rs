@@ -266,9 +266,9 @@ grammar! {
         SCAL_HALF: rest(b"SCAL HALF? ", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]") =>
             Action::Selfcal(half_gain_probe(arg)?),
         SCAL_GAIN: ordinal(b"SCAL GAIN ", 2, b"ERR SCAL GAIN <1|2>") =>
-            Action::Selfcal(SelfcalCmd::HalfGain { ch: n as u8 - 1 }),
+            Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::of(n == 2) }),
         SCAL_TRIM: ordinal(b"SCAL TRIM ", 2, b"ERR SCAL TRIM <1|2>") =>
-            Action::Selfcal(SelfcalCmd::HalfTrim { ch: n as u8 - 1 }),
+            Action::Selfcal(SelfcalCmd::HalfTrim { ch: ChannelId::of(n == 2) }),
         FE: exact(b"FE?") => Action::Selfcal(SelfcalCmd::FeQuery),
         PHASE_Q: exact(b"PHASE?") => Action::Selfcal(SelfcalCmd::PhaseQuery),
         PHASE_SCAN: exact(b"PHASE SCAN") => Action::Selfcal(SelfcalCmd::PhaseScan),

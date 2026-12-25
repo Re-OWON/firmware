@@ -24,25 +24,6 @@ pub(super) fn file_reply(r: FileReply<'_>) -> impl console::ReplyText + '_ {
                 out.say(console::reply::save::plain(o.name, o.note.word(), o.ms));
             }
         },
-        FileReply::Ref(q) => {
-            use console::reply::refs::{Slot, SlotFields};
-            use fpgamap::refwave::Stale;
-            let mut slots = [Slot::Empty; fpgamap::refwave::SLOTS];
-            for (slot, s) in slots.iter_mut().zip(q.read_slots()) {
-                *slot = match s {
-                    Ok((i, crc)) => Slot::Saved(SlotFields {
-                        source: i.source,
-                        range: i.range,
-                        tb: i.tb,
-                        probe: i.probe,
-                        crc: *crc,
-                    }),
-                    Err(Stale::Empty) => Slot::Empty,
-                    Err(Stale::OtherFormat) => Slot::Format,
-                    Err(Stale::Lost) => Slot::Lost,
-                };
-            }
-            out.say(console::reply::refs::query(q.mask, &slots[..q.read_slots().len()], q.err));
-        }
+        FileReply::Ref(q) => out.say(console::reply::refs::query(q.mask, q.read_slots(), q.err)),
     }
 }

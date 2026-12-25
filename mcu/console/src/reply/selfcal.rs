@@ -7,6 +7,7 @@
 use super::raw::{put_words, rec, words};
 use crate::{Line, ReplyText};
 use fpgamap::phase::{LogRecord, Trace as PhaseTrace};
+use scope_core::channel::ChannelId;
 use scope_core::selfcal::{Cell, Point, Sample, Trace};
 
 /// `%SCALCLR <has store>` (host text `SCAL cleared` + ` (no store)` when no settings store exists).
@@ -94,9 +95,9 @@ pub fn query<'a>(
 
 /// `%SCALC <ch> <end> <code> ...` (host text `SCAL<ch><LO|HI|BW|AD|MI> <code> ...`): one cell of one channel over the ranges
 /// (`ch` 0-based, `end` 0 = LO, 1 = HI, 2 = BW: selfcal::BW_CELL, the 20 MHz limit cell, 3 = AD: selfcal::HALF_CELL, gain and trim of the ADC halves).
-pub fn end_codes(ch: u8, end: Cell, codes: &[i16]) -> impl ReplyText + '_ {
+pub fn end_codes(ch: ChannelId, end: Cell, codes: &[i16]) -> impl ReplyText + '_ {
     rec("SCALC", move |r| {
-        r.ws(&words![ch, end.number()]);
+        r.ws(&words![ch.index() as u32, end.number()]);
         for code in codes {
             r.w(*code);
         }
@@ -106,7 +107,7 @@ pub fn end_codes(ch: u8, end: Cell, codes: &[i16]) -> impl ReplyText + '_ {
 /// How a `SCAL SET` ended (fw selfcal_set_cell; `end` 0 = LO, `ch` 0-based).
 pub enum SetOutcome {
     /// Applied: the cell, the new code and the one it had.
-    Applied { ch: u8, range: u8, end: Cell, code: i16, was: i16 },
+    Applied { ch: ChannelId, range: u8, end: Cell, code: i16, was: i16 },
     /// A Self-cal run is active.
     Running,
     /// No master calibration record.
@@ -125,7 +126,11 @@ pub enum SetOutcome {
 pub fn set(o: SetOutcome) -> impl ReplyText {
     move |out: &mut Line| match o {
         SetOutcome::Applied { ch, range, end, code, was } => {
-            put_words(out, "SCALSET", &words![0, ch, range, end.number(), code, was]);
+            put_words(
+                out,
+                "SCALSET",
+                &words![0, ch.index() as u32, range, end.number(), code, was],
+            );
         }
         SetOutcome::Running => put_words(out, "SCALSET", &[1]),
         SetOutcome::NoCal => put_words(out, "SCALSET", &[2]),
@@ -145,12 +150,12 @@ pub fn set(o: SetOutcome) -> impl ReplyText {
 /// measured: `<centre> <gain> <trim>` (signed; other - own half in milli-codes), kind 2 = failed: `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range,
 /// 4 NoConverge); host text `SCAL HALF ch <ch+1> range <r> run` | `.. centre <mc> gain <n> trim <n>` | `.. fail <reason>`.
 pub fn half(
-    ch: u8,
+    ch: ChannelId,
     range: u8,
     outcome: Option<Result<scope_core::selfcal::HalfReading, scope_core::selfcal::Fail>>,
 ) -> impl ReplyText {
     move |out: &mut Line| {
-        let (ch, range) = (u32::from(ch), u32::from(range));
+        let (ch, range) = (ch.index() as u32, u32::from(range));
         match outcome {
             None => put_words(out, "SCALHALF", &[0, ch, range]),
             Some(Ok(h)) => {
@@ -169,11 +174,11 @@ pub fn half(
 /// than the Self-cal's limit, 4 NoConverge), nothing stored. Host text `SCAL TRIM ch <ch+1> run` | `.. trim <n> was <n> stored,
 /// in force` | `.. trim <n> was <n> not stored, no Self-cal` (+ ` (no store)` when no settings store exists) | `.. fail <reason>`.
 pub fn trim(
-    ch: u8,
+    ch: ChannelId,
     outcome: Option<Result<(i16, i16, bool, bool), scope_core::selfcal::Fail>>,
 ) -> impl ReplyText {
     move |out: &mut Line| {
-        let ch = u32::from(ch);
+        let ch = ch.index() as u32;
         match outcome {
             None => put_words(out, "SCALTRIM", &[0, ch]),
             Some(Ok((trim, was, in_force, has_store))) => put_words(
@@ -212,10 +217,10 @@ pub enum Gain {
 /// signal, 1 amplitude, 2 clipped, 3 not a sine, 4 implausible, 5 gen changed, 6 no acq). Host text `SCAL GAIN ch <ch+1>
 /// run` | `.. ratio <x.xxxxx> gain <n> amp <mc> stored, in force` | `.. stored, Self-cal needed`, each + ` (no store)`
 /// when no settings store exists | `.. fail <reason>`.
-pub fn gain(ch: u8, state: Gain) -> impl ReplyText {
+pub fn gain(ch: ChannelId, state: Gain) -> impl ReplyText {
     move |out: &mut Line| {
         use scope_core::half_gain::GainFail;
-        let ch = u32::from(ch);
+        let ch = ch.index() as u32;
         let why = match state {
             Gain::Run => return put_words(out, "SCALGAIN", &[0, ch]),
             Gain::Done { h, in_force, has_store } => {
@@ -247,12 +252,12 @@ pub fn gain(ch: u8, state: Gain) -> impl ReplyText {
     reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
 )]
 pub fn sweep(
-    ch: u8,
+    ch: ChannelId,
     range: u8,
     outcome: Option<Result<(u8, i32, i32), (u8, scope_core::selfcal::Fail)>>,
 ) -> impl ReplyText {
     move |out: &mut Line| {
-        let (ch, range) = (u32::from(ch), u32::from(range));
+        let (ch, range) = (ch.index() as u32, u32::from(range));
         match outcome {
             None => put_words(out, "SCALSWEEP", &[0, ch, range]),
             Some(Ok((idx, even_mc, odd_mc))) => {
@@ -500,45 +505,63 @@ mod tests {
     fn scal_end_set_records() {
         let codes = [-1i16, 0, 5, 1000, -1000, 7, 8, 9, 10, 11];
         assert_eq!(
-            text(end_codes(0, Cell::Lo, &codes)),
+            text(end_codes(ChannelId::Ch1, Cell::Lo, &codes)),
             "%SCALC 0 0 -1 0 5 3e8 -3e8 7 8 9 a b\r\n"
         );
-        assert_eq!(text(end_codes(1, Cell::Hi, &[1, 2])), "%SCALC 1 1 1 2\r\n");
-        assert_eq!(text(end_codes(0, Cell::Bw, &[3, -1])), "%SCALC 0 2 3 -1\r\n");
-        fits(end_codes(1, Cell::Hi, &[i16::MIN; 16]));
+        assert_eq!(text(end_codes(ChannelId::Ch2, Cell::Hi, &[1, 2])), "%SCALC 1 1 1 2\r\n");
+        assert_eq!(text(end_codes(ChannelId::Ch1, Cell::Bw, &[3, -1])), "%SCALC 0 2 3 -1\r\n");
+        fits(end_codes(ChannelId::Ch2, Cell::Hi, &[i16::MIN; 16]));
         assert_eq!(
-            text(set(SetOutcome::Applied { ch: 0, range: 7, end: Cell::Hi, code: -30, was: 4 })),
+            text(set(SetOutcome::Applied {
+                ch: ChannelId::Ch1,
+                range: 7,
+                end: Cell::Hi,
+                code: -30,
+                was: 4
+            })),
             "%SCALSET 0 0 7 1 -1e 4\r\n"
         );
         assert_eq!(text(set(SetOutcome::Running)), "%SCALSET 1\r\n");
         use scope_core::selfcal::{Fail, HalfReading};
-        assert_eq!(text(half(0, 10, None)), "%SCALHALF 0 0 a\r\n");
+        assert_eq!(text(half(ChannelId::Ch1, 10, None)), "%SCALHALF 0 0 a\r\n");
         let h = HalfReading { centre_mc: 2370, gain: 16675, trim: -2 };
-        assert_eq!(text(half(1, 13, Some(Ok(h)))), "%SCALHALF 1 1 d 942 4123 -2\r\n");
-        assert_eq!(text(half(1, 9, Some(Err(Fail::Range)))), "%SCALHALF 2 1 9 3\r\n");
+        assert_eq!(text(half(ChannelId::Ch2, 13, Some(Ok(h)))), "%SCALHALF 1 1 d 942 4123 -2\r\n");
+        assert_eq!(text(half(ChannelId::Ch2, 9, Some(Err(Fail::Range)))), "%SCALHALF 2 1 9 3\r\n");
         use scope_core::half_gain::{GainFail, HalfGain};
-        assert_eq!(text(gain(0, Gain::Run)), "%SCALGAIN 0 0\r\n");
+        assert_eq!(text(gain(ChannelId::Ch1, Gain::Run)), "%SCALGAIN 0 0\r\n");
         let h = HalfGain { gain: 16094, ratio_e5: 101_800, amp_mc: 66_000 };
         assert_eq!(
-            text(gain(0, Gain::Done { h, in_force: true, has_store: true })),
+            text(gain(ChannelId::Ch1, Gain::Done { h, in_force: true, has_store: true })),
             "%SCALGAIN 1 0 3ede 18da8 101d0 1 1\r\n"
         );
         assert_eq!(
-            text(gain(1, Gain::Done { h, in_force: false, has_store: false })),
+            text(gain(ChannelId::Ch2, Gain::Done { h, in_force: false, has_store: false })),
             "%SCALGAIN 1 1 3ede 18da8 101d0 0 0\r\n"
         );
-        assert_eq!(text(gain(1, Gain::Failed(GainFail::NotSine))), "%SCALGAIN 2 1 3\r\n");
-        assert_eq!(text(gain(0, Gain::NoAcq)), "%SCALGAIN 2 0 6\r\n");
-        assert_eq!(text(trim(1, None)), "%SCALTRIM 0 1\r\n");
-        assert_eq!(text(trim(1, Some(Ok((-2, -3, true, true))))), "%SCALTRIM 1 1 -2 -3 1 1\r\n");
-        assert_eq!(text(trim(0, Some(Ok((5, 1, false, false))))), "%SCALTRIM 1 0 5 1 0 0\r\n");
-        assert_eq!(text(trim(1, Some(Err(Fail::Range)))), "%SCALTRIM 2 1 3\r\n");
-        assert_eq!(text(sweep(0, 10, None)), "%SCALSWEEP 0 0 a\r\n");
         assert_eq!(
-            text(sweep(1, 10, Some(Ok((28, 1234, -3000))))),
+            text(gain(ChannelId::Ch2, Gain::Failed(GainFail::NotSine))),
+            "%SCALGAIN 2 1 3\r\n"
+        );
+        assert_eq!(text(gain(ChannelId::Ch1, Gain::NoAcq)), "%SCALGAIN 2 0 6\r\n");
+        assert_eq!(text(trim(ChannelId::Ch2, None)), "%SCALTRIM 0 1\r\n");
+        assert_eq!(
+            text(trim(ChannelId::Ch2, Some(Ok((-2, -3, true, true))))),
+            "%SCALTRIM 1 1 -2 -3 1 1\r\n"
+        );
+        assert_eq!(
+            text(trim(ChannelId::Ch1, Some(Ok((5, 1, false, false))))),
+            "%SCALTRIM 1 0 5 1 0 0\r\n"
+        );
+        assert_eq!(text(trim(ChannelId::Ch2, Some(Err(Fail::Range)))), "%SCALTRIM 2 1 3\r\n");
+        assert_eq!(text(sweep(ChannelId::Ch1, 10, None)), "%SCALSWEEP 0 0 a\r\n");
+        assert_eq!(
+            text(sweep(ChannelId::Ch2, 10, Some(Ok((28, 1234, -3000))))),
             "%SCALSWEEP 1 1 a 1c 4d2 -bb8\r\n"
         );
-        assert_eq!(text(sweep(0, 10, Some(Err((3, Fail::Signal))))), "%SCALSWEEP 2 0 a 3 1\r\n");
+        assert_eq!(
+            text(sweep(ChannelId::Ch1, 10, Some(Err((3, Fail::Signal))))),
+            "%SCALSWEEP 2 0 a 3 1\r\n"
+        );
         assert_eq!(text(set(SetOutcome::NoCal)), "%SCALSET 2\r\n");
         assert_eq!(text(set(SetOutcome::NoSuchCell { min: 4, max: 13 })), "%SCALSET 3 4 d\r\n");
         assert_eq!(text(set(SetOutcome::NoSpan { range: 5, end: Cell::Lo })), "%SCALSET 4 5 0\r\n");
