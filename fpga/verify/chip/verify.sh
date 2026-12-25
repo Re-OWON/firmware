@@ -64,6 +64,10 @@ damages
 # ADC pin order against the board wiring, on the emitted text of the two images with a signal path
 PINS=PASS
 for image in product test; do python3 -I $V/adc_pins_check.py $O/good_$image/$B.v || PINS=FAIL; done
+# clock crossings of the emitted chip: every one is a cdc.py cell or a row of cdc_cross.tsv (product and test; the unit image
+# adds the timing test bank, which crosses the domains on purpose); the damaged trees and the stale row: --selftest
+for image in product test; do python3 -I $V/cdc_cross_check.py $O/good_$image/$B.v || PINS=FAIL; done
+AMARANTH_PY=$PY python3 -I $V/cdc_cross_check.py --selftest || PINS=FAIL
 simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && [ $PINS = PASS ] && R=PASS || R=FAIL
 # budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18, 19600 LUT4 and 19600 flip-flops (docs/31 §8); no LUT at all = no usable synthesis (unless the tree
 # has no synthesis tools: synth=not-run, all counts 0)
