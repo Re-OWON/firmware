@@ -3843,6 +3843,22 @@ fn type_popup_takes_the_keys() {
     assert_eq!(m.menu.current(), at, "the menu level and page stay");
 }
 
+/// The FFT view's Source is kept with the view off and Measure > FFT shows it, so Math off with
+/// Source Math moves it to CH1 (app::controls::fft_math_guard) and the note "FFT CH1" is true
+/// with the view off too.
+#[test]
+fn math_off_with_the_fft_view_off_and_source_math_notes_ch1() {
+    use fpgamap::fft::{Fft, Source};
+    let mut m = Menu::new();
+    m.user.set_math(5);
+    m.store_view(&Fft { on: false, source: Source::Math, ..Fft::DEFAULT });
+    m.key(Key::Ch1, 0);
+    m.key(Key::F4, 0);
+    m.key(Key::F2, 0);
+    assert_eq!(m.user.math(), 0);
+    assert_eq!(m.note(Act::Lane1), Some("FFT CH1"));
+}
+
 /// Math off with the FFT on a channel gives no note; the FFT of Math gives "FFT CH1" (math_off_redirects_the_fft_math_source).
 #[test]
 fn math_off_with_an_fft_of_a_channel_notes_nothing() {
