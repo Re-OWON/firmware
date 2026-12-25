@@ -44,7 +44,8 @@ pub fn calib<'a>((state, why): (&'a str, &'a str)) -> impl ReplyText + 'a {
 /// `fpgamap::glass::lines::CutDump::abort_line`), on its own line.
 pub fn abort_tail(text: &[u8]) -> impl ReplyText + '_ {
     line_bare(move |out| {
-        let _ = write!(out, "\r\n{}", core::str::from_utf8(text).unwrap_or(""));
+        let _ = out.put(b"\r\n");
+        let _ = out.put(text);
     })
 }
 
@@ -242,7 +243,9 @@ mod tests {
         assert_eq!(text(screen(3, "Menu", 19_200, 8_100)), "%SCREEN 3 Menu 4b00 1fa4\r\n");
         assert_eq!(text(screenshot_flash(0)), "SCREENSHOT flash IMAGE1.BMP\r\n");
         assert_eq!(text(abort_tail(b"FRAME ERR row 3")), "\r\nFRAME ERR row 3");
-        assert_eq!(text(abort_tail(&[0xff, 0xfe])), "\r\n");
+        let mut out = crate::Line::new();
+        abort_tail(&[0xff, 0xfe]).write(&mut out);
+        assert_eq!(out.as_bytes(), b"\r\n\xff\xfe");
         assert_eq!(
             text(wrong_image("XW", (0x30e1, 4).into(), (0xffff, 0).into())),
             "ERR XW needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n"

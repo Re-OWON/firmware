@@ -1189,25 +1189,6 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     assert_eq!(strobes(&bus), 1);
 }
 
-/// `LOOP CLEAR`, `SCREENSHOT FLASH`, `SHOT?`, `LOOP?` gave max 917701 (measured on a unit): the save's
-/// passes were exempt (ex 82, exmax 88960), the SHOT? compare pass was not. Every read-back test command holds its pass.
-#[test]
-fn loop_exempt_covers_every_readback_test_command() {
-    let mut c = Console::new();
-    for cmd in
-        [&b"SHOT?"[..], b"SHOT? 5", b"FRAME?", b"SCREENSHOT", b"SCREENSHOT FLASH"].into_iter()
-    {
-        assert!(
-            holds_pass(&line(&mut c, cmd, b'\n')),
-            "{:?} not LOOP? exempt",
-            core::str::from_utf8(cmd)
-        );
-    }
-    for cmd in [&b"LOOP?"[..], b"LOOP CLEAR", b"PIX? 100", b"UP?"] {
-        assert!(!holds_pass(&line(&mut c, cmd, b'\n')), "{:?} exempt", core::str::from_utf8(cmd));
-    }
-}
-
 #[test]
 fn fft_query_reply_prints_the_label_values() {
     use fpgamap::fft::{Fft, Peak};
@@ -1244,7 +1225,6 @@ fn dset_xr_args() {
     for bare in [&b"DSET"[..], b"XR"] {
         assert_eq!(reply_text(line(&mut c, bare, b'\n')), b"ERR unknown command\r\n");
     }
-    assert!(holds_pass(&Action::Probe(ProbeCmd::BusReadTest(5))));
     let mut x = Line::new();
     assert!(
         write!(

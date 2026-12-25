@@ -48,11 +48,11 @@ pub enum LowBattery {
     NoReading,
 }
 
-/// `<prefix>ERR low battery <mV> mV < <floor>` or `<prefix>ERR battery unreadable` (prefix `` for ARM, `S1E `) as the record
-/// `%LOWBAT <prefix: text> <below 0|1> <mV> <floor>`.
-pub fn low_battery(prefix: &str, low: LowBattery) -> impl ReplyText + '_ {
+/// `[<command> ]ERR low battery <mV> mV < <floor>` or `[<command> ]ERR battery unreadable` as the record
+/// `%LOWBAT <command: text, may be empty> <below 0|1> <mV> <floor>`.
+pub fn low_battery(command: &str, low: LowBattery) -> impl ReplyText + '_ {
     raw::rec("LOWBAT", move |r| {
-        r.text(prefix); // first: a trailing blank of the last text field would be stripped with the line end
+        r.text(command);
         match low {
             LowBattery::Below { mv, floor_mv } => r.ws(&[1, mv, floor_mv]),
             LowBattery::NoReading => r.ws(&[0, 0, 0]),
@@ -134,11 +134,11 @@ mod tests {
             "S1W ERR NoChip(16777215)\r\n"
         );
         assert_eq!(
-            text(low_battery("S1E ", LowBattery::Below { mv: 3300, floor_mv: 3400 })),
-            "%LOWBAT 4 S1E  1 ce4 d48\r\n"
+            text(low_battery("S1E", LowBattery::Below { mv: 3300, floor_mv: 3400 })),
+            "%LOWBAT 3 S1E 1 ce4 d48\r\n"
         );
         assert_eq!(text(low_battery("", LowBattery::NoReading)), "%LOWBAT 0  0 0 0\r\n");
-        text(low_battery("S1E ", LowBattery::Below { mv: u32::MAX, floor_mv: u32::MAX }));
+        text(low_battery("S1E", LowBattery::Below { mv: u32::MAX, floor_mv: u32::MAX }));
     }
 
     #[test]

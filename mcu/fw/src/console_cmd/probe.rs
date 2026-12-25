@@ -3,7 +3,7 @@ use crate::Hw;
 use crate::console_cmd::dset;
 use crate::pass::state::{Pending, UiState, UsbState};
 use console::reply::bus as reply;
-use console::{Action, Line, ProbeCmd};
+use console::{Line, ProbeCmd};
 use fpgamap::Bus as _;
 
 /// Console lines of the bus probes: FPGA image state, DMA paths, register read / write.
@@ -53,8 +53,8 @@ pub(super) fn console_probe(
             out.say(reply::dset(d, ctl, wt));
         }
         // Row busread: n CPU reads alternating 0xBE / 0x06 (a test command: loop-exempt pass)
-        a @ ProbeCmd::BusReadTest(n) => {
-            pending.loop_exempt |= console::holds_pass(&Action::Probe(a));
+        ProbeCmd::BusReadTest(n) => {
+            pending.loop_exempt = true;
             let timing = hw.fpga.ungated().write_timing();
             bus_read_test(out, hw.clock, &mut hw.fpga, timing, n);
         }

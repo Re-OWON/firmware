@@ -89,13 +89,11 @@ pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
 
 /// `%<label> <n> ...` (raw record; host text `STEPS <us per step tag>` / `NS <passes per tag>` /
 /// `BINS <passes per bin>` / `BANDS <us per band>`).
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn numbers<'a, T: Copy + Into<u32>>(label: &'a str, values: &'a [T]) -> impl ReplyText + 'a {
     rec(label, move |r| words_of(r, &mut values.iter().map(|&n| n.into())))
 }
 
 /// The one copy of the word loop of `numbers`, whatever the element type.
-#[cfg_attr(target_os = "none", optimize(size))]
 #[inline(never)]
 fn words_of(r: &mut Rec, values: &mut dyn Iterator<Item = u32>) {
     values.for_each(|n| r.w(n));
@@ -128,20 +126,20 @@ pub fn ready(first: (u64, u32, u32), rewin: (u64, u32, u32)) -> impl ReplyText {
     }
 }
 
-/// `%SUMS <rd lo> <hi> <cons lo> <hi> <ms per step tag> ...` (raw record; host text `SUMS <ms per step tag> | rd <ms> cons <ms>`):
-/// `sum_us` in us (sent in ms, capped at u32::MAX), `rd` / `cons` already in ms.
+/// `%SUMS <rd> <cons> <ms per step tag> ...` (raw record; host text `SUMS <ms per step tag> | rd <ms> cons <ms>`):
+/// `sum_us` in us (sent in ms), `rd` / `cons` already in ms; each one word, capped at u32::MAX
+/// (49 days).
 pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> impl ReplyText + '_ {
     rec("SUMS", move |r| {
-        r.ws(&[rd_ms as u32, (rd_ms >> 32) as u32, cons_ms as u32, (cons_ms >> 32) as u32]);
-        for us in sum_us {
-            r.w((us / 1000).min(u64::from(u32::MAX)) as u32);
-        }
+        let mut word = |ms: u64| r.w(ms.min(u64::from(u32::MAX)) as u32);
+        word(rd_ms);
+        word(cons_ms);
+        sum_us.iter().for_each(|us| word(us / 1000));
     })
 }
 
 /// `%STAGES <us> <n> ...` (raw record; host text `STAGES <name> <us>/<n> ...`, names in the host decoder
 /// `STAGE_NAMES`): per main-loop pass stage (app::diag::Stage order) the summed us + calls since LOOP CLEAR.
-#[cfg_attr(target_os = "none", optimize(size))]
 pub fn stages(us_n: &[(u32, u32)]) -> impl ReplyText + '_ {
     rec("STAGES", move |r| {
         for &(us, n) in us_n {
@@ -316,8 +314,9 @@ mod tests {
 
     #[test]
     fn sums_record() {
-        assert_eq!(text(sums(&[1500, 999, 2_000_000], 12, 34)), "%SUMS c 0 22 0 1 0 7d0\r\n");
-        text(sums(&[0x7fff_ffff * 1000; 20], 0x7fff_ffff_7fff_ffff, 0x7fff_ffff_7fff_ffff));
+        assert_eq!(text(sums(&[1500, 999, 2_000_000], 12, 34)), "%SUMS c 22 1 0 7d0\r\n");
+        assert_eq!(text(sums(&[u64::MAX], u64::MAX, 1 << 32)), "%SUMS -1 -1 -1\r\n");
+        text(sums(&[0x7fff_ffff * 1000; 20], 0x7fff_ffff, 0x7fff_ffff)); // the longest record fits
     }
 
     #[test]

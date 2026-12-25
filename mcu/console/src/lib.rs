@@ -62,7 +62,7 @@ pub mod reply;
 
 use args::*;
 pub use args::{BusWriteTest, GenModCmd, XW_MAX_FRAMES, XwMode};
-pub use gate::{ReadBack, Refusal, holds_pass};
+pub use gate::{ReadBack, Refusal};
 use parse::*;
 
 /// The workspace version (mcu/Cargo.toml): the `ID?` reply, the `*IDN?` version field, About.
