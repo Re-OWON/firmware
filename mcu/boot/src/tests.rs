@@ -1063,6 +1063,41 @@ fn rescue_flashes_the_package_the_host_brings() {
     assert!(!rescue_flashes(&mut model, &empty, &broken));
 }
 
+/// The drive with the entry of REOWON.UPP changed by `edit`: the file is where it was, same bytes.
+fn entry_edited(drive: &Drive, edit: impl FnOnce(&mut [u8])) -> Drive {
+    let mut disk = MemDisk::new(drive.data.to_vec());
+    let root = Volume::mount(&mut disk).unwrap().root as usize;
+    let at = (root..).step_by(32).find(|&at| disk.d[at..at + 11] == *b"REOWON  UPP").unwrap();
+    edit(&mut disk.d[at..at + 32]);
+    Drive::new(disk.d)
+}
+
+#[test]
+fn rescue_flashes_a_copy_that_only_has_another_write_time() {
+    let mut model = unit(&image(9000, 1));
+    let left = with_package(&image(7000, 2));
+    // the same slot, the same first cluster, the same bytes: the host wrote the file once more
+    let again =
+        entry_edited(&left, |entry| entry[22..26].copy_from_slice(&[0x21, 0x43, 0x65, 0x57]));
+    assert!(rescue_flashes(&mut model, &left, &again));
+    // the creation time of a copy that keeps the write time (a PC copy does)
+    let created =
+        entry_edited(&left, |entry| entry[14..18].copy_from_slice(&[0x21, 0x43, 0x65, 0x57]));
+    assert!(rescue_flashes(&mut model, &left, &created));
+}
+
+#[test]
+fn rescue_leaves_a_package_alone_that_nobody_touched() {
+    let mut model = unit(&image(9000, 1));
+    let left = with_package(&image(7000, 2));
+    assert!(!rescue_flashes(&mut model, &left, &mounted(&left)));
+    // a host that only reads the file sets the day of the last access
+    let read = entry_edited(&left, |entry| entry[18..20].copy_from_slice(&[0x21, 0x57]));
+    assert!(!rescue_flashes(&mut model, &left, &read));
+    // the entry written back as it was
+    assert!(!rescue_flashes(&mut model, &left, &entry_edited(&left, |_| {})));
+}
+
 #[test]
 fn rescue_without_a_valid_app_flashes_any_good_package() {
     let app = image(9000, 1);
