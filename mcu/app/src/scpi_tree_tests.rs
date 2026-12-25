@@ -18,6 +18,32 @@ use ui::menu::Setting;
 mod bench;
 mod paged;
 
+/// APP-104: no two sibling keywords share a long or short form (the first match would hide one).
+fn forms_collide(nodes: &[scpi::Node<Instrument>], path: &str, found: &mut Vec<String>) {
+    let forms = |k: &str| {
+        let short = k.bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit()).count();
+        [k.to_ascii_uppercase(), k[..short].to_ascii_uppercase()]
+    };
+    for (i, a) in nodes.iter().enumerate() {
+        for b in &nodes[i + 1..] {
+            if forms(a.keyword).iter().any(|f| forms(b.keyword).contains(f)) {
+                found.push(format!("{path}: {} / {}", a.keyword, b.keyword));
+            }
+        }
+        forms_collide(a.children, &format!("{path}:{}", a.keyword), found);
+    }
+}
+
+#[test]
+fn sibling_keywords_have_unique_forms() {
+    let mut found = Vec::new();
+    forms_collide(&crate::scpi_tree::TREE, "", &mut found);
+    assert!(found.is_empty(), "{found:?}");
+    let mut b = Bench::new();
+    assert_eq!(b.run(":MODEL?"), crate::scpi_tree::MODEL);
+    assert_eq!(b.run(":MODe?"), "OSC");
+}
+
 use bench::{Bench, change};
 
 /// The model name has one source: `*IDN?`, `:MODel?` and the DMM session variant all follow

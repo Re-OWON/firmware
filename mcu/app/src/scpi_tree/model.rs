@@ -683,7 +683,7 @@ impl<'v> Remote<'v> {
 
 impl Common for Remote<'_> {
     fn identify(&mut self, out: &mut dyn Write) -> fmt::Result {
-        // Shape the host tools match ("OWON"); the last field names the own firmware: project name and version (APP-115).
+        // Shape the host tools match ("OWON"); the last field: project name and firmware version.
         write!(out, "OWON,{},{},Re:OWON-{}", MODEL, self.serial, self.version)
     }
 

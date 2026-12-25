@@ -235,7 +235,8 @@ pub static TREE: [Node<Instrument>; 19] = [
     node!("CHANnel", Some(channel_s), Some(channel_q), &[]),
     node!("DMM", Some(dmm_conf_s), Some(dmm_conf_q), &DMM_NODES),
     node!("MODe", Some(mode_s), Some(mode_q)),
-    node!("MODel", None, Some(model_q)),
+    // All upper case: no short form that `MODe` also has (APP-104).
+    node!("MODEL", None, Some(model_q)),
     node!("AUToseton", Some(autoset_s), None),
     node!("Selfcorrec", Some(selfcal_s), None),
     branch!("SHUTdown", &SHUTDOWN_CHILDREN),
