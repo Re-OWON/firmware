@@ -652,3 +652,23 @@ const ALL_UNITS: [Unit; 13] = [
     Unit::MilliV,
     Unit::V,
 ];
+
+/// A reload between a `:DMM` function + range set and the first frame of the new function: the
+/// resume asks for the new function with the new range index, not for the old one with it.
+#[test]
+fn restart_after_reload_resumes_the_function_a_set_asked_for() {
+    use crate::{Input, State};
+    let ohm = State { func: Func::Ohm, input: Input::Res };
+    let mut d = running();
+    d.frame(&dcv(1234, false));
+    assert!(d.queue_set(crate::mode_plan(), Some(ohm)));
+    d.set_range_goal(Some(RangeGoal { index: 3, presses: 2, wait: 0 }));
+    let _ = d.restart_after_reload().unwrap();
+    let want = Resume { target: Target { func: Func::Ohm, low: false }, range: Some(3) };
+    assert_eq!(d.resume, Some(want));
+    // no set: the function and the manual range of the last measuring frame, as before
+    let mut d = running();
+    d.frame(&pl(3, 2, 1234, 0x10, 0x01, 0, 0));
+    let _ = d.restart_after_reload().unwrap();
+    assert_eq!(d.resume.map(|r| (r.target.func, r.range)), Some((Func::Dcv, Some(2))));
+}
