@@ -47,7 +47,11 @@ pub fn abort_tail(text: &[u8]) -> impl ReplyText + '_ {
 
 /// `ERR <command> needs the fpga image <id> map_rev <n>, read <id> map_rev <n>` (a command that reads the screenshot rows on an
 /// image that is not this app's).
-pub fn wrong_image(command: &str, need: (u16, u16), read: (u16, u16)) -> impl ReplyText + '_ {
+pub(crate) fn wrong_image(
+    command: &str,
+    need: (u16, u16),
+    read: (u16, u16),
+) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = write!(
             out,
@@ -185,9 +189,16 @@ pub fn fpga<'a>(
 
 /// How the acquisition restart after a `RELOAD` ended.
 pub enum ReloadAcq {
-    Started,
-    NoCal,
-    Refused,
+    Started = 0,
+    NoCal = 1,
+    Refused = 2,
+}
+
+impl ReloadAcq {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    const fn wire_code(self) -> u8 {
+        self as u8
+    }
 }
 
 /// `RELOAD failed no trigger` | `RELOAD failed no image answers` | `RELOAD <target> <image> ACQ <outcome>` as the record `%RELOAD 0 <why: text>` |
@@ -205,7 +216,7 @@ pub fn reload<'a>(
             o.w(1);
             o.tok(target);
             image_tokens(o, &l);
-            o.w(acq as u32);
+            o.w(u32::from(acq.wire_code()));
         }
     })
 }

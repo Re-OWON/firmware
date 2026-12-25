@@ -1,117 +1,110 @@
-//! Busy and hold rules of the console read-out commands: which `Action`s are refused while a screenshot / CSV save holds the read-out
-//! (`screenshot_busy`, `readback_claim`) and which hold the main-loop pass (`holds_pass`).
+//! May a console read-back run now (`ReadBack::admit`), and which commands hold the main-loop pass (`holds_pass`).
 
 use super::*;
+use fpgamap::image::Loaded;
+use fpgamap::readout::{Claim, Holder, ReadOut};
 
-impl ScreenCmd {
-    /// The busy reply of a command that reads back or uploads the glass (SHOT?, PIX?, XW, SCREENSHOT, SCREEN, FRAME?),
-    /// None = no such command, never refused by the busy gates.
-    pub(crate) fn busy_line(&self) -> Option<&'static str> {
+/// A command that reads the glass back (rows 0x60-0x65) or uploads bands over a screenshot save.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ReadBack {
+    Shot,
+    Pixels,
+    BusWriteTest,
+    Screen,
+    Frame,
+    Screenshot(ShotTarget),
+    /// `SHADOW?` after finished spans: the composite read-back is compared with the shadow's own spans.
+    ShadowCompare,
+}
+
+/// Why a read-back does not run; its reply text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Refusal {
+    /// A holder of the read-out refuses it: `ERR <command> busy`.
+    Busy(ReadBack),
+    /// The FPGA image is not this app's; `read` = its id and map_rev: `ERR <command> needs the fpga image ..`.
+    WrongImage { command: ReadBack, read: (u16, u16) },
+}
+
+impl ReplyText for Refusal {
+    fn write(self, out: &mut Line) {
         match self {
-            ScreenCmd::Shot(_) => Some("ERR SHOT? busy"),
-            ScreenCmd::Pixels(_) => Some("ERR PIX? busy"),
-            ScreenCmd::BusWriteTest(_) => Some("ERR XW busy"),
-            ScreenCmd::Screenshot(_) => Some("ERR SCREENSHOT busy"),
-            ScreenCmd::Screen(_) => Some("ERR SCREEN busy"),
-            ScreenCmd::Frame => Some("ERR FRAME? busy"),
-            _ => None,
+            Refusal::Busy(command) => {
+                let _ = write!(out, "ERR {} busy\r\n", command.word());
+            }
+            Refusal::WrongImage { command, read } => out.say(crate::reply::screen::wrong_image(
+                command.word(),
+                fpgamap::image::EXPECTED,
+                read,
+            )),
         }
     }
 }
 
-impl ScreenCmd {
-    /// The command word of a read-back that needs this app's FPGA image (SHOT?, PIX?, SCREENSHOT); None = any other command.
-    fn image_word(&self) -> Option<&'static str> {
+impl ReadBack {
+    /// The read-back of a screen command; None = it needs neither the image nor the read-out.
+    pub fn of(cmd: &ScreenCmd) -> Option<ReadBack> {
+        Some(match cmd {
+            ScreenCmd::Shot(_) => ReadBack::Shot,
+            ScreenCmd::Pixels(_) => ReadBack::Pixels,
+            ScreenCmd::BusWriteTest(_) => ReadBack::BusWriteTest,
+            ScreenCmd::Screen(_) => ReadBack::Screen,
+            ScreenCmd::Frame => ReadBack::Frame,
+            ScreenCmd::Screenshot(target) => ReadBack::Screenshot(*target),
+            _ => return None,
+        })
+    }
+
+    /// The command word of the refusals.
+    fn word(self) -> &'static str {
         match self {
-            ScreenCmd::Shot(_) => Some("SHOT?"),
-            ScreenCmd::Pixels(_) => Some("PIX?"),
-            ScreenCmd::Screenshot(_) => Some("SCREENSHOT"),
-            _ => None,
+            ReadBack::Shot => "SHOT?",
+            ReadBack::Pixels => "PIX?",
+            ReadBack::BusWriteTest => "XW",
+            ReadBack::Screen => "SCREEN",
+            ReadBack::Frame => "FRAME?",
+            ReadBack::Screenshot(_) => "SCREENSHOT",
+            ReadBack::ShadowCompare => "SHADOW?",
         }
     }
-}
 
-/// SHOT?, PIX? and SCREENSHOT read the screenshot rows 0x60-0x65, which only an image of this app's map has: on an image whose
-/// state is not Match they would wait for a ready that never comes. The refusal at once, the wording of `XW` on a wrong
-/// image (`reply::screen::wrong_image`); None = the command runs (it is no such read-back, or the image matches).
-pub fn image_refusal<'a>(
-    cmd: &'a ScreenCmd,
-    image: &'a fpgamap::image::Loaded,
-) -> Option<impl ReplyText + 'a> {
-    let word = cmd.image_word().filter(|_| !image.is_match())?;
-    Some(crate::reply::screen::wrong_image(word, fpgamap::image::EXPECTED, image.id_rev()))
-}
-
-/// The one busy gate: the busy reply of a read-back command when `busy`, else None (run the command). A flash screenshot
-/// save (fw shot_io::ShotIo::active) owns 0x60-0x65 over many passes (0x65 = 1 until its last cluster) and holds the frame
-/// upload, so a second read-back (its own 0x65 = 0 at the end, a band upload first) would corrupt the BMP.
-fn busy_reply(action: &Action, busy: bool) -> Option<Reply<'static>> {
-    match action {
-        Action::Screen(cmd) if busy => cmd.busy_line().map(reply),
-        _ => None,
-    }
-}
-
-/// SHOT? / PIX? / XW read the screenshot buffer 0x60-0x65 as a `Shot` reader of the read-out arbiter
-/// (fpgamap::readout rule table: `Shot` is refused by a Shot save and by a CSV save), not by the Shot save's own flag:
-/// every holder the table lets refuse `Shot` refuses them; SCREEN n and FRAME? upload bands over the same save and take
-/// the same claim, with the `ScreenCmd::busy_line` reply. Ok(Some(claim)) = the command
-/// runs and holds the claim for its handler (dropped on return), Ok(None) = not a 0x60-0x65 compare / dump command (no
-/// claim), Err(the busy reply) = refused. SCREENSHOT [USB|FLASH] has its own gate (`screenshot_busy`).
-pub fn readback_claim<'a>(
-    cmd: &ScreenCmd,
-    readout: &'a fpgamap::readout::ReadOut,
-) -> Result<Option<fpgamap::readout::Claim<'a>>, Reply<'static>> {
-    let Some(busy) = cmd.busy_line().filter(|_| !matches!(cmd, ScreenCmd::Screenshot(_))) else {
-        return Ok(None);
-    };
-    match readout.claim(fpgamap::readout::Holder::Shot) {
-        Some(claim) => Ok(Some(claim)),
-        None => Err(reply(busy)),
-    }
-}
-
-/// `SHADOW?` after finished spans compares the composite read-back of the glass (rows 0x60-0x65) with the shadow's own
-/// spans: the same image check and `Shot` claim as SHOT?. Ok(claim) = it runs and holds the claim until it returns,
-/// Err(the reply) = the wrong-image refusal or the busy reply.
-pub fn shadow_readback_claim<'a>(
-    readout: &'a fpgamap::readout::ReadOut,
-    image: &fpgamap::image::Loaded,
-) -> Result<fpgamap::readout::Claim<'a>, impl ReplyText> {
-    let wrong = (!image.is_match()).then_some(image.id_rev());
-    let refusal = move |out: &mut Line| match wrong {
-        Some(read) => {
-            out.say(crate::reply::screen::wrong_image("SHADOW?", fpgamap::image::EXPECTED, read));
+    /// Refused on an image that is not this app's: only an image of this app's map has the rows 0x60-0x65, on another one
+    /// the read-back would wait for a ready that never comes.
+    pub fn check_image(self, image: &Loaded) -> Result<(), Refusal> {
+        if image.is_match() {
+            return Ok(());
         }
-        None => out.say(reply("ERR SHADOW? busy")),
-    };
-    if wrong.is_some() {
-        return Err(refusal);
+        Err(Refusal::WrongImage { command: self, read: image.id_rev() })
     }
-    readout.claim(fpgamap::readout::Holder::Shot).ok_or(refusal)
-}
 
-/// The busy gate of SCREENSHOT (fw/src/console_cmd/screen.rs `screenshot`): the USB target only reads the glass back to the console, so it
-/// is busy only while a flash screenshot save holds the read-back (`shot_held` = the Shot holder); the flash target also
-/// takes the BMP file's frame and needs the read-out arbiter free of a CSV save (`shot_refused` = `refusing(Shot)` is
-/// some: a Shot or Csv holder). Other actions: `shot_held`.
-pub fn screenshot_busy(
-    action: &Action,
-    shot_held: bool,
-    shot_refused: bool,
-) -> Option<Reply<'static>> {
-    match action {
-        Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash)) => {
-            busy_reply(action, shot_refused)
+    /// The one gate of every read-back: the image first, then the read-out arbiter as a `Shot` reader. Ok(Some(claim)) =
+    /// it runs and the handler holds the claim until it returns; Ok(None) = a screenshot, which takes no claim here: the
+    /// USB target only waits for a flash save's end, and that save claims `Shot` itself at its request.
+    pub fn admit<'a>(
+        self,
+        image: &Loaded,
+        readout: &'a ReadOut,
+    ) -> Result<Option<Claim<'a>>, Refusal> {
+        match self {
+            // The first two only upload bands; the handler of XW reads the image from the FPGA again and checks that one.
+            ReadBack::Screen | ReadBack::Frame | ReadBack::BusWriteTest => {}
+            ReadBack::Shot
+            | ReadBack::Pixels
+            | ReadBack::Screenshot(_)
+            | ReadBack::ShadowCompare => self.check_image(image)?,
         }
-        _ => busy_reply(action, shot_held),
+        let claim = match self {
+            ReadBack::Screenshot(target) => {
+                let busy = match target {
+                    ShotTarget::Usb => readout.is_held(Holder::Shot),
+                    ShotTarget::Flash => readout.refusing(Holder::Shot).is_some(),
+                };
+                (!busy).then_some(None)
+            }
+            _ => readout.claim(Holder::Shot).map(Some),
+        };
+        claim.ok_or(Refusal::Busy(self))
     }
-}
-
-/// The busy reply of SCREENSHOT FLASH when the save's request was refused after the gate (`screenshot_busy`) let it
-/// through (fw shot_io `ShotIo::request` = false): the same line as the gate's.
-pub fn screenshot_refused() -> impl ReplyText {
-    reply(ScreenCmd::Screenshot(ShotTarget::Flash).busy_line().unwrap_or("ERR SCREENSHOT busy"))
 }
 
 /// LOOP? (fw console_cmd/loop_stat.rs): the test commands whose handler holds its main-loop pass for a whole read-back of the glass,

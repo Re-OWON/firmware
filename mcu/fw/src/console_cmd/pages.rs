@@ -100,7 +100,7 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
         view: l.view.map(|(c, m)| reply::FftView {
             start_bin: c.start_bin,
             zoom: c.zoom,
-            mode: c.mode as u8,
+            mode: c.mode.wire_code(),
             avg_k: c.avg_k,
             linear: c.unit.is_linear(),
             ref_code: c.ref_code,

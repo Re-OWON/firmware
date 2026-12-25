@@ -158,10 +158,17 @@ impl Act {
 /// earlier boot, a flag changed elsewhere).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UpgradeState {
-    Idle,
-    Armed,
+    Idle = 0,
+    Armed = 1,
     /// The flag word is neither 0/erased nor 1 (unknown bootloader state).
-    Error,
+    Error = 2,
+}
+
+impl UpgradeState {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
 }
 
 /// What a key press did (for the instrument and the redraw).

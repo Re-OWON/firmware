@@ -1201,7 +1201,7 @@ fn xw_args() {
 type RecBus = fpga_model::Shared<()>;
 
 /// The fw order of a read-back command (main.rs Shot / Pixels / XW arms, screenshot()): the busy check first, the
-/// read-back (modelled by one 0x60 strobe) only when screenshot_busy lets it run.
+/// read-back (modelled by one 0x60 strobe) only when `ReadBack::admit` lets it run.
 fn dispatch(
     c: &mut Console,
     text: &[u8],
@@ -1209,13 +1209,24 @@ fn dispatch(
     bus: &RecBus,
 ) -> Option<Vec<u8>> {
     let a = line(c, text, b'\n');
-    match screenshot_busy(&a, save.active(), save.active()) {
-        Some(busy) => Some(reply_text(busy)),
-        None => {
+    let Action::Screen(cmd) = a else { panic!("{text:?} is no screen command") };
+    let ro = fpgamap::readout::ReadOut::new();
+    let _save = save.active().then(|| ro.claim(fpgamap::readout::Holder::Shot).unwrap());
+    let admitted = ReadBack::of(&cmd).unwrap().admit(&matching_image(), &ro);
+    match admitted {
+        Err(busy) => Some(reply_text(busy)),
+        Ok(_) => {
             fpgamap::Bus::strobe_word(&mut { bus }, fpgamap::regs::SHOT_STROBE, 1);
             None
         }
     }
+}
+
+/// The state of an FPGA that runs this app's image.
+fn matching_image() -> fpgamap::image::Loaded {
+    let (id, rev) = fpgamap::image::EXPECTED;
+    let kind = Some(fpgamap::regs::image_kind::PRODUCT);
+    fpgamap::image::Loaded::judge(1, id, Some((rev, 0)), kind)
 }
 
 /// 0x60 (read-back strobe) writes so far.
@@ -1253,7 +1264,8 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     }
     assert_eq!(strobes(&bus), 0, "no 0x60 strobe while the save runs");
     // other commands are not gated
-    assert!(screenshot_busy(&line(&mut c, b"NOTE?", b'\n'), true, true).is_none());
+    let Action::Screen(note) = line(&mut c, b"NOTE?", b'\n') else { panic!() };
+    assert!(ReadBack::of(&note).is_none());
     // the save ended: SCREENSHOT runs its own read-back
     save.abort();
     assert!(!save.active());
@@ -1337,19 +1349,16 @@ fn dset_xr_args() {
     );
 }
 
-/// The fw `screenshot` gate (fw/src/console_cmd/screen.rs) feeds `screenshot_busy` with the arbiter's `Shot` holder and
+/// The fw `screenshot` gate (fw/src/console_cmd/screen.rs) asks the arbiter's `Shot` holder and
 /// `refusing(Shot)`. A CSV save holds `Csv`: `Shot` refuses it (readout::rule), so the flash target is busy, the USB target
 /// (console read-back only, no Shot claim) is not.
 #[test]
 fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
     use fpgamap::readout::{Holder, ReadOut};
     let ro = ReadOut::new();
-    let mut c = Console::new();
-    let usb = line(&mut c, b"SCREENSHOT", b'\n');
-    let flash = Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash)); // gate.rs has the FLASH row
-    let gate = |a: &Action| {
-        screenshot_busy(a, ro.is_held(Holder::Shot), ro.refusing(Holder::Shot).is_some())
-    };
+    let usb = ReadBack::Screenshot(ShotTarget::Usb);
+    let flash = ReadBack::Screenshot(ShotTarget::Flash);
+    let gate = |r: &ReadBack| r.admit(&matching_image(), &ro).err();
     assert!(gate(&usb).is_none() && gate(&flash).is_none(), "idle");
     let csv = ro.claim(Holder::Csv).unwrap();
     assert!(ro.refusing(Holder::Shot).is_some(), "the table: a CSV save refuses a Shot claim");
@@ -1365,12 +1374,11 @@ fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
 /// C28-7: a SCREENSHOT FLASH request the save refused after the gate let it through answers the gate's own busy line.
 #[test]
 fn screenshot_flash_refused_request_replies_the_gate_busy_line() {
-    assert_eq!(reply_text(screenshot_refused()), b"ERR SCREENSHOT busy\r\n");
-    let flash = Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash));
-    assert_eq!(
-        reply_text(screenshot_refused()),
-        reply_text(screenshot_busy(&flash, true, true).unwrap())
-    );
+    let flash = ReadBack::Screenshot(ShotTarget::Flash);
+    assert_eq!(reply_text(Refusal::Busy(flash)), b"ERR SCREENSHOT busy\r\n");
+    let ro = fpgamap::readout::ReadOut::new();
+    let _save = ro.claim(fpgamap::readout::Holder::Shot).unwrap();
+    assert_eq!(flash.admit(&matching_image(), &ro).err(), Some(Refusal::Busy(flash)));
 }
 
 /// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a missing or unknown image kind, no
@@ -1387,6 +1395,10 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     let shot = |c: &mut Console, text: &[u8]| match line(c, text, b'\n') {
         Action::Screen(cmd) => cmd,
         _ => panic!("{text:?} is no screen command"),
+    };
+    let refusal = |cmd: &ScreenCmd, image: &Loaded| {
+        let ro = fpgamap::readout::ReadOut::new();
+        ReadBack::of(cmd).unwrap().admit(image, &ro).err()
     };
     let (id, rev) = EXPECTED;
     let ok = image(1, id, rev, Some(image_kind::PRODUCT));
@@ -1412,17 +1424,16 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
         [("SHOT?", &b"SHOT?"[..]), ("PIX?", b"PIX? 100"), ("SCREENSHOT", b"SCREENSHOT")]
     {
         let cmd = shot(&mut c, text);
-        assert!(image_refusal(&cmd, &ok).is_none(), "{word} on the matching image");
+        assert!(refusal(&cmd, &ok).is_none(), "{word} on the matching image");
         for (bad, want) in &wrong {
-            let got = reply_text(
-                image_refusal(&cmd, bad).unwrap_or_else(|| panic!("{word} on {bad:?} ran")),
-            );
+            let got =
+                reply_text(refusal(&cmd, bad).unwrap_or_else(|| panic!("{word} on {bad:?} ran")));
             assert_eq!(got, want.replace("SHOT?", word).as_bytes(), "{word}");
         }
     }
     for text in [&b"SCREEN 1"[..], b"FRAME?", b"XW 6 1"] {
         let cmd = shot(&mut c, text);
-        assert!(image_refusal(&cmd, &wrong[2].0).is_none(), "{text:?} has its own gate");
+        assert!(refusal(&cmd, &wrong[2].0).is_none(), "{text:?} has its own gate");
     }
 }
 
@@ -1439,6 +1450,12 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         (b"PIX? 100", b"ERR PIX? busy\r\n"),
         (b"XW 6 1", b"ERR XW busy\r\n"),
     ];
+    fn readback_claim<'a>(
+        cmd: &ScreenCmd,
+        ro: &'a ReadOut,
+    ) -> Result<Option<fpgamap::readout::Claim<'a>>, Refusal> {
+        ReadBack::of(cmd).unwrap().admit(&matching_image(), ro)
+    }
     let mut refusers = 0;
     for held in HOLDERS {
         let ro = ReadOut::new();
@@ -1488,25 +1505,18 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         drop(save);
     }
     // SHADOW? after finished spans: the wrong image is refused, a Shot holder makes it busy, else it claims Shot
-    let image = fpgamap::image::Loaded::judge(
-        1,
-        fpgamap::image::EXPECTED.0,
-        Some((fpgamap::image::EXPECTED.1, 0)),
-        Some(fpgamap::regs::image_kind::PRODUCT),
-    );
-    use reply_text as text;
-    assert!(
-        text(shadow_readback_claim(&ro, &fpgamap::image::Loaded::NONE).err().unwrap())
-            .starts_with(b"ERR")
-    );
+    let shadow = |image: &fpgamap::image::Loaded| ReadBack::ShadowCompare.admit(image, &ro);
+    let refused = shadow(&fpgamap::image::Loaded::NONE).err().unwrap();
+    assert!(reply_text(refused).starts_with(b"ERR SHADOW? needs the fpga image"));
     let save = ro.claim(Holder::Shot).unwrap();
-    assert_eq!(text(shadow_readback_claim(&ro, &image).err().unwrap()), b"ERR SHADOW? busy\r\n");
+    let busy = shadow(&matching_image()).err().unwrap();
+    assert_eq!(reply_text(busy), b"ERR SHADOW? busy\r\n");
     drop(save);
-    assert!(shadow_readback_claim(&ro, &image).is_ok());
+    assert!(shadow(&matching_image()).unwrap().is_some());
     let Action::Screen(shotscreen) = line(&mut c, b"SCREENSHOT", b'\n') else { panic!() };
     assert!(
         matches!(readback_claim(&shotscreen, &ro), Ok(None)),
-        "SCREENSHOT has its own gate (screenshot_busy)"
+        "SCREENSHOT runs without a claim of the gate"
     );
 }
 
