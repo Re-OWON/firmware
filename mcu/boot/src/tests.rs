@@ -650,21 +650,30 @@ fn no_spi0_write_by_the_bootloader() {
     }
 }
 
-/// Every function the FAT layer offers that changes the drive: the sector write of its `Disk`
-/// trait and each `pub fn` of fat/src/write.rs and fat/src/journal.rs (the files that write).
+/// Every function the FAT layer offers that changes the drive, whatever its visibility or
+/// qualifier (`pub`, `pub(crate)`, `const`): the sector write of its `Disk` trait and each public
+/// function of fat/src/write.rs and fat/src/journal.rs (the files that write), and the sector
+/// write and the sector update of the drive's flash driver (its `program` is the application
+/// flash's name too).
 fn fat_write_functions() -> Vec<String> {
     let root = env!("CARGO_MANIFEST_DIR");
-    let mut names = vec![String::from("write_sector")];
-    for file in ["write.rs", "journal.rs"] {
-        let text = std::fs::read_to_string(format!("{root}/../fat/src/{file}")).unwrap();
-        for line in text.lines().map(str::trim_start) {
-            if let Some(rest) = line.strip_prefix("pub fn ") {
+    let mut names = vec![String::from("write_sector"), String::from("update_sector")];
+    for file in ["fat/src/write.rs", "fat/src/journal.rs"] {
+        let text = std::fs::read_to_string(format!("{root}/../{file}")).unwrap();
+        for line in text.lines().map(str::trim_start).filter(|l| l.starts_with("pub")) {
+            if let Some((_, rest)) = line.split_once(" fn ") {
                 names.push(
                     rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap().into(),
                 );
             }
         }
     }
+    let flash = std::fs::read_to_string(format!("{root}/../drivers/src/drive_flash.rs")).unwrap();
+    for name in ["write_sector", "update_sector"] {
+        assert!(flash.contains(&format!("pub fn {name}(")), "the drive driver has no {name}");
+    }
+    names.sort();
+    names.dedup();
     names
 }
 

@@ -38,6 +38,12 @@ impl Meter {
         }
     }
 
+    /// The chip takes one step. Its keys and cycles are those of the key table and C6 of
+    /// `hds307s/docs/29-dmm.md` (SELECT cycles DC <-> AC and Ohm -> Cont -> Diode -> Ohm, REL
+    /// toggles, RANGE leaves auto, AUTO sets it) and of the header of `hds307s/mcu/dmm/src/lib.rs`
+    /// (a pattern change starts the first function of the new input group).
+    /// HYPOTHESIS: a switch of function clears REL and sets AUTO; a unit log of the chip frames
+    /// after a SELECT or a pattern step would prove it.
     fn chip_takes(&mut self, step: Step) {
         let to = |func, input| Some((func, input));
         let switched = match step {
