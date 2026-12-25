@@ -5,9 +5,7 @@ use super::*;
 /// The decode job's key now, or why there is none (the conditions live in `decode::job::want`,
 /// shared with `DECODE?`). The held check reads the bus only when every earlier condition holds.
 /// With Measure > Decode List on, a held key becomes the event list's whole-record key of the
-/// record's written part (decode::job::Key::listing_part; start::Partial::samples: a cut deep
-/// record or an unstopped roll record holds stale samples outside it, read as fpgamap start's
-/// display take does).
+/// record's written part (`listing_key`).
 pub(crate) fn decode_want(
     fpga: &mut impl fpgamap::Bus,
     acq: &AcqState,
@@ -23,17 +21,25 @@ pub(crate) fn decode_want(
     )?;
     match setup {
         Some(s) if acq.app.settings().decode_list() && !key.live => {
-            let a = s.record_acq(rec.split);
-            let part = if s.roll() && rec.stopped {
-                scope_core::setup::Partial::Whole
-            } else {
-                fpgamap::take::read_part(fpga, &a, s.roll())
-            };
-            let written = part.samples(&a);
-            Ok(key.listing_part(a.depth, (written.lo, written.hi)))
+            Ok(listing_key(fpga, key, s, rec.split))
         }
         _ => Ok(key),
     }
+}
+
+/// The event list's key of a held record `key` of `s` (pre/post split `split`): the whole record
+/// but for the samples outside its written part (decode::job::Key::listing_part). The part is
+/// read as the display's take reads it (fpgamap take::read_part): a cut deep record or a roll
+/// record, running or held, holds stale samples outside it.
+fn listing_key(
+    fpga: &mut impl fpgamap::Bus,
+    key: scope_core::decode::job::Key,
+    s: &scope_core::setup::Setup,
+    split: i16,
+) -> scope_core::decode::job::Key {
+    let a = s.record_acq(split);
+    let written = fpgamap::take::read_part(fpga, &a, s.roll()).samples(&a);
+    key.listing_part(a.depth, (written.lo, written.hi))
 }
 
 /// The start of the next take run (`pass_loop_tick` got a Start action): set the run's views,
@@ -109,5 +115,36 @@ pub(super) fn loop_start(
         let t0 = p.clock.now_cycles();
         p.poll();
         p.step_done(next, t0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::console_cmd::host_harness::fpga;
+    use scope_core::acq::{Depth, ROLL_FROM_TB};
+    use scope_core::decode::job::Key;
+    use scope_core::record_view::RecordView;
+    use scope_core::setup::Setup;
+
+    /// A roll record that stopped with TAKE_LEN 100 lists the samples it wrote, not the whole
+    /// record (the rest is data of an earlier fill).
+    #[test]
+    fn a_stopped_roll_lists_its_filled_samples() {
+        let mut s = Setup { tb: ROLL_FROM_TB, depth: Depth::K8, ..Setup::default() };
+        s.ch[0].on = true;
+        assert!(s.roll());
+        let a = s.record_acq(0);
+        let mut bus = fpga();
+        bus.ungated().0.rows.answer(fpgamap::regs::TAKE_LEN.addr(), 100);
+        let filled = a.roll_filled(100);
+        assert!(0 < filled && filled < a.depth.samples(), "a part-filled record");
+        let win = scope_core::setup::display_window(&s, &RecordView::STOPPED);
+        let key = Key::new(1, scope_core::decode::menu::DEFAULT, win, 0);
+        let depth = a.depth.samples();
+        assert_eq!(
+            listing_key(&mut bus, key, &s, 0),
+            key.listing_part(a.depth, (depth - filled, depth))
+        );
     }
 }
