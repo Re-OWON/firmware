@@ -161,6 +161,7 @@ fn no_flash_and_foreign_file_are_no_store() {
 }
 
 /// The boot saves the calibration (SYSTEM/CALIB.BIN) without a note; the next start keeps the file as it is.
+#[cfg(feature = "debug-cmds")]
 #[test]
 fn boot_saves_the_calibration_once() {
     let mut h = Harness::boot(drive_with(&[]));

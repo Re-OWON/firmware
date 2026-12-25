@@ -478,6 +478,7 @@ mod tests {
 
     /// Keep rule: with only ARB1.CSV on the drive, 27 F2 presses from ARB0 read every Type once (ARB1..15, FILE1,
     /// the missing file slots stepped past, BITS...) and never stay on FILE1 (as found on the unit before the fix).
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_typekey_walk_reads_every_type_once() {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
@@ -502,6 +503,7 @@ mod tests {
 
     /// A file copied onto the drive over USB while the main loop has no file work: the next Type key steps from the shown slot
     /// again and loads the new file (slot 2 failed before the copy; the failed slot would otherwise steer the next key past it).
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_copied_arb_file_is_read_by_the_next_type_key_while_idle() {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
@@ -599,6 +601,7 @@ mod tests {
     /// the rows of the image message, whatever ran before it: the acquisition, a sleep-current test, the generator with an
     /// ARB file load, then the generator keys and lines. The control (the same steps, reloaded to the matching image) writes
     /// other rows. The passes without host double (drawing, trace upload, DMM link) are not in it (fpgamap tests.rs has them).
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_to_another_map_writes_only_the_message_rows() {
         use fpgamap::regs::{IMAGE_ID, IMAGE_ID_V3, MAP_REV, MAP_REV_V3};
@@ -680,6 +683,7 @@ mod tests {
 
     /// RELOAD during an arbitrary-wave file load (`after_reload`, matching image): the load ends like a failed one, the
     /// selection goes back and the note "Bad file" shows. No file load running (control): no note, nothing changes.
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_ends_a_running_file_load() {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
@@ -755,6 +759,7 @@ mod tests {
     /// RELOAD during the render of a built-in table: a fresh configuration has the generator off (`Start::ImageLoaded`), so
     /// the render ends with no table word written after the reload; Type, frequency and amplitude stay, only the output
     /// state reads off; the next `GEN` line renders the table again from its first word.
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_during_a_table_render_ends_it_output_off() {
         let (was, now, data, on, active, again) = reload_with_shape(|h| {
@@ -778,6 +783,7 @@ mod tests {
 
     /// RELOAD after the table was written and the output is on: the output is off, no table word is written (the
     /// table of the FPGA is gone with the image and is not needed while off); the next `GEN` line writes it whole.
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_reload_after_a_finished_render_leaves_the_output_off() {
         let (was, now, data, on, active, again) = reload_with_shape(|h| {
@@ -869,6 +875,7 @@ mod tests {
 
     /// A lost PLL lock: one reload in the main loop, the same rows written again as by the boot (so every setting), the
     /// note until a key; lost again: the note only, once.
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_lost_lock_reloads_once_then_reports() {
         const RESTARTED: &str = "FPGA clock fault: restarted";
@@ -947,6 +954,7 @@ mod tests {
     }
 
     /// The generator output is off after every image load; the note says so when it was on.
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_lost_lock_names_the_generator() {
         let mut h = Harness::boot(drive_with(&[]));
@@ -974,6 +982,7 @@ mod tests {
 
     /// A port reset that comes while a read-back compare holds the pass is answered inside the
     /// command, not after it (usb_io.rs `pass_drive_step` + poll, screen.rs `HeldUsb::serve`).
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_read_back_compares_answer_a_port_reset() {
         let mut h = Harness::boot(drive_with(&[]));
@@ -1082,6 +1091,7 @@ mod tests {
 
     /// The Mode key reaches the DMM screen and opens the link; after the next Mode key the leave plan
     /// runs to its end and the link closes.
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_the_mode_key_opens_and_closes_the_dmm_link() {
         const LEAVE_PASSES: u32 = 3000 / PASS_MS;
@@ -1124,6 +1134,7 @@ mod tests {
         assert!(!text.trim().is_empty() && text.trim() == console.trim(), "{text:?} {console:?}");
     }
 
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_a_usbtmc_query_is_answered() {
         usbtmc_identification(&mut Harness::boot(drive_with(&[])));
@@ -1131,6 +1142,7 @@ mod tests {
 
     /// The second packet of a refused transfer arrives while the scope still reads the first one:
     /// it goes with its transfer, however soon the PC clears the halt.
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_a_query_after_a_refused_usbtmc_transfer_is_answered() {
         for passes_before_clear in [0, 1, 3] {
@@ -1179,6 +1191,7 @@ mod tests {
 
     /// While the PC writes files to the drive, a changed setting is not written; it is written `DEBOUNCE_MS` after the PC's last
     /// block (settings_io.rs `poll`; `quiet` runs before it in the same pass and must leave it the block count).
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_settings_save_waits_for_host_writes() {
         let mut h = Harness::boot(drive_with(&[]));
