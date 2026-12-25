@@ -303,7 +303,7 @@ fn ref_info_lines() {
     let width = ink.last().unwrap() - ink.first().unwrap() + 1;
     // fresh look: FACE_S (proportional): the ink spans the pen advance less the last glyph's right bearing
     let (lo, hi) = {
-        let pen = ui::face::T2.s.width("R2: No waveform saved") as usize;
+        let pen = ui::face::FACE_S.width("R2: No waveform saved") as usize;
         (pen - 6, pen)
     };
     assert!(width > lo && width <= hi, "{width} columns of text");

@@ -5,7 +5,7 @@
 use super::*;
 use crate::BandFrame;
 use crate::carbon::{GREEN, GREY2, GROUND, RED, SURFACE, SURFACE_HI};
-use crate::face::{self, T2};
+use crate::face::{self, FACE_M, FACE_S};
 use crate::gen_screen::page::{
     MARK_X, NOTE_END, OUT_PILL, ROW_COLS, TITLE_AT, TRAY_ALTERNATE_TITLE, TRAY_NEXT_ROW,
     TRAY_PREV_ROW, VALUE_X, row_rows, value_split,
@@ -109,8 +109,8 @@ fn mod_row_shows_the_mode_when_modulation_is_on() {
         assert_eq!(value_split(whole), (number, unit), "row {i}");
         let (y, _) = row_rows(i);
         let want = crate::tests::image(|b| {
-            let w = face::text(b, T2.m, number, VALUE_X, y + 14, Code::WHITE);
-            face::text(b, T2.s, unit, VALUE_X + w, y + 14, Code::WHITE);
+            let w = face::text(b, FACE_M, number, VALUE_X, y + 14, Code::WHITE);
+            face::text(b, FACE_S, unit, VALUE_X + w, y + 14, Code::WHITE);
         });
         assert!(mask(&f_off, y) == mask(&want, y), "row {i} {whole:?}: number M + unit S");
     }
@@ -258,8 +258,8 @@ fn six_rows_with_the_underline_at_cursor_k() {
             }
             seen.push(k);
             let s = t.as_str();
-            let x = VALUE_X + T2.m.width(&s[..k]);
-            let w = T2.m.width(&s[k..k + 1]);
+            let x = VALUE_X + FACE_M.width(&s[..k]);
+            let w = FACE_M.width(&s[k..k + 1]);
             let f = img(&g);
             let ul = |x: i32| {
                 f.get(x as usize, (y + 15) as usize) == Code::WHITE
@@ -354,9 +354,9 @@ impl FitSlots {
     /// its own face, the width the sum of both.
     fn put_value(&mut self, k: usize, text: &str, ctx: &dyn Fn() -> std::string::String) {
         let (number, unit) = value_split(text);
-        crate::face_clean::assert_text(T2.m, number);
-        crate::face_clean::assert_text(T2.s, unit);
-        self.record(k, text, T2.m.width(number) + T2.s.width(unit), ctx);
+        crate::face_clean::assert_text(FACE_M, number);
+        crate::face_clean::assert_text(FACE_S, unit);
+        self.record(k, text, FACE_M.width(number) + FACE_S.width(unit), ctx);
     }
     fn record(&mut self, k: usize, text: &str, w: i32, ctx: &dyn Fn() -> std::string::String) {
         self.n += 1;
@@ -522,20 +522,20 @@ fn flat_limit(oc: u32) -> scope_core::gen::FlatLimit {
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
 )]
 fn slot_fit_list() {
-    use crate::face::T2;
+    use crate::face::{FACE_M, FACE_S};
     use scope_core::gen_settings::{TYPE_COUNT, type_name};
     let t0 = std::time::Instant::now();
     let mut sl = FitSlots::new(&[
-        ("gen label x16..119", T2.s, 104),
-        ("gen value x120..299", T2.m, 180),
-        ("gen title x108..286", T2.m, 179),
-        ("gen tray cell", T2.s, 78),
-        ("gen note x102..284", T2.s, 182),
-        ("gen title+note x108..284", T2.m, 177),
+        ("gen label x16..119", FACE_S, 104),
+        ("gen value x120..299", FACE_M, 180),
+        ("gen title x108..286", FACE_M, 179),
+        ("gen tray cell", FACE_S, 78),
+        ("gen note x102..284", FACE_S, 182),
+        ("gen title+note x108..284", FACE_M, 177),
     ]);
     const BIG: i64 = 1 << 50;
-    // The gap between the title and the right-aligned note: one T2.s space.
-    let gap = T2.s.width(" ");
+    // The gap between the title and the right-aligned note: one FACE_S space.
+    let gap = FACE_S.width(" ");
     let base = |k: Kind, mode: ModMode, oc: u32| {
         let mut g = Rig::new();
         g.ui.set_kind(&mut g.s, k);
@@ -676,7 +676,7 @@ fn slot_fit_list() {
     }
     for t in &titles {
         for (n, kind) in notes {
-            let w = T2.m.width(t) + T2.s.width(n) + gap;
+            let w = FACE_M.width(t) + FACE_S.width(n) + gap;
             sl.put_w(5, &std::format!("{t} | {n}"), w, &|| std::format!("{kind} note"));
         }
     }

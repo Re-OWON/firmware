@@ -12,8 +12,8 @@
 //! One rule per line: rule - source item.
 //!
 //! - Faces per role: S = FACE_S for tray, menu, notes, labels; M = FACE_M for the DMM function
-//!   name and unit; XL = FACE_XL for the large DMM digits (`faces/README.md`) - `face::T2` (`.s` /
-//!   `.m` / `.xl`), `fresh_look/dmm_page.rs`.
+//!   name and unit; XL = FACE_XL for the large DMM digits (`faces/README.md`) - `face::FACE_S` /
+//!   `FACE_M` / `FACE_XL`, `fresh_look/dmm_page.rs`.
 //! - Ink roles: primary text WHITE, secondary text (key hints, About labels, tray titles) grey -
 //!   `look::TEXT_DIM` (= `carbon::GREY2`); selected fill WHITE with BLACK ink -
 //!   `look::SELECT_FILL`, `look::SELECT_INK`.

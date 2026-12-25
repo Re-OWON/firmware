@@ -8,7 +8,7 @@ use crate::dmm_screen::page::{
     FUNC_AT, HOLD_NO_READING, METER_FAILED, METER_OFF, METER_STARTING, NO_READING, RANGE_END,
 };
 use crate::dmm_screen::page::{NOTE_AT, NOTE_ROWS, READING_ROWS, VALUE_BASE};
-use crate::face::T2;
+use crate::face::{FACE_S, FACE_XL};
 use crate::main_screen::PowerShown;
 use dmm::Meter;
 use std::boxed::Box;
@@ -226,22 +226,22 @@ fn bit_subsets(mask: u8) -> std::vec::Vec<u8> {
 /// 0..=15, the counts 0, 1999, 65534 and 0xFFFF (the value slot per count), exp 1..4, both signs. Run with `--nocapture`.
 #[test]
 fn slot_fit_list() {
-    use crate::face::T2;
+    use crate::face::{FACE_M, FACE_S, FACE_XL};
     use dmm::{Func, Input};
     let t0 = std::time::Instant::now();
     let slot = |name, face, room| FitSlot { name, face, room, shapes: Default::default() };
     let mut sl = FitSlots {
         s: std::vec![
-            slot("dmm function x48..167", T2.m, 120),
-            slot("dmm state x48..284", T2.s, 237),
-            slot("dmm note x20..309", T2.s, 290),
-            slot("dmm value count 0", T2.xl, 238),
-            slot("dmm value count 1999", T2.xl, 238),
-            slot("dmm value count 65534", T2.xl, 238),
-            slot("dmm value count 0xFFFF", T2.xl, 238),
-            slot("dmm unit x254..311", T2.m, 58),
-            slot("dmm range x168..284", T2.s, 117),
-            slot("dmm tray cell", T2.s, 78),
+            slot("dmm function x48..167", FACE_M, 120),
+            slot("dmm state x48..284", FACE_S, 237),
+            slot("dmm note x20..309", FACE_S, 290),
+            slot("dmm value count 0", FACE_XL, 238),
+            slot("dmm value count 1999", FACE_XL, 238),
+            slot("dmm value count 65534", FACE_XL, 238),
+            slot("dmm value count 0xFFFF", FACE_XL, 238),
+            slot("dmm unit x254..311", FACE_M, 58),
+            slot("dmm range x168..284", FACE_S, 117),
+            slot("dmm tray cell", FACE_S, 78),
         ],
         n: 0,
     };
@@ -446,9 +446,9 @@ fn invented_last_function_named_on_a_page_without_reading() {
 
 #[test]
 fn invented_last_function_state_text_never_meets_the_widest_name() {
-    use crate::face::T2;
-    let name_end = FUNC_AT.0 + T2.m.width("Capacitance");
-    let text_start = RANGE_END.0 - T2.s.width(HOLD_NO_READING);
+    use crate::face::{FACE_M, FACE_S};
+    let name_end = FUNC_AT.0 + FACE_M.width("Capacitance");
+    let text_start = RANGE_END.0 - FACE_S.width(HOLD_NO_READING);
     assert!(
         name_end + 4 < text_start,
         "Capacitance ends {name_end}, 'Hold - no reading' starts {text_start}"
@@ -485,7 +485,7 @@ fn last_function_other_pages_unchanged() {
 /// The host check's reading rows `READING_ROWS` hold every XL glyph's ink and start at the face cap row (no looser, no tighter).
 #[test]
 fn value_rows_cover_every_xl_glyph() {
-    let xl = T2.xl;
+    let xl = FACE_XL;
     assert_eq!(READING_ROWS.0, VALUE_BASE - i32::from(xl.cap));
     let mut top = i32::MAX;
     for ch in xl.chars() {
@@ -504,7 +504,7 @@ fn value_rows_cover_every_xl_glyph() {
 /// The note line's rows `NOTE_ROWS` hold every S glyph's ink (the host decodes the note over them) and a drawn note leaves no red outside them.
 #[test]
 fn note_rows_cover_the_note_line() {
-    let s = T2.s;
+    let s = FACE_S;
     assert_eq!(NOTE_ROWS.0, NOTE_AT.1 - i32::from(s.cap));
     let (mut top, mut bottom) = (i32::MAX, i32::MIN);
     for ch in s.chars() {

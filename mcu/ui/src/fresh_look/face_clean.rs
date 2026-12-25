@@ -6,7 +6,7 @@
 //! and gen slot-fit recorders, so every string those pages can show is checked; `face_clean` checks
 //! the menu strings.
 extern crate std;
-use crate::face::{Glyph, PFont, T2};
+use crate::face::{FACE_M, FACE_S, FACE_XL, Glyph, PFont};
 use crate::menu::*;
 use crate::menu_tests::{each_menu, titles};
 use std::cell::RefCell;
@@ -209,7 +209,7 @@ fn face_clean() {
     let menus = menu_strings();
     let digits = digit_set();
     let mut bad = Vec::new();
-    for (name, f) in [("S", T2.s), ("M", T2.m)] {
+    for (name, f) in [("S", FACE_S), ("M", FACE_M)] {
         let mut r2: BTreeSet<String> = digits.clone();
         if name == "S" {
             r2.extend(menus.iter().cloned());
@@ -252,7 +252,7 @@ fn xl_shared_row_gap() {
     let glyphs: Vec<(char, i32, Vec<(i32, i32)>)> = "-.0123456789LO"
         .chars()
         .map(|c| {
-            let (adv, ink) = ink_of(T2.xl, c).unwrap_or_else(|| panic!("XL glyphless {c:?}"));
+            let (adv, ink) = ink_of(FACE_XL, c).unwrap_or_else(|| panic!("XL glyphless {c:?}"));
             (c, adv, ink)
         })
         .collect();
@@ -260,7 +260,7 @@ fn xl_shared_row_gap() {
     let mut min_gap = i32::MAX;
     for (l, adv, a) in &glyphs {
         for (r, _, b) in &glyphs {
-            assert!(!touches(T2.xl, *l, *r), "XL touching pair {l:?}{r:?}");
+            assert!(!touches(FACE_XL, *l, *r), "XL touching pair {l:?}{r:?}");
             let rows: BTreeSet<i32> =
                 a.iter().map(|p| p.1).filter(|y| b.iter().any(|q| q.1 == *y)).collect();
             for y in rows {

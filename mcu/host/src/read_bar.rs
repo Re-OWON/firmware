@@ -8,14 +8,15 @@
 //! the face draws both alike and the product's menu strings start with `I`).
 //! What it reads from the product (nothing is copied):
 //!   fresh: `ui::tray` (TOP, TITLE_BASE, VALUE_BASE, TITLE_ONLY_BASE, `chevron_pixels`), `ui::softkeys::box_cols` (cell k = box k),
-//!          `ui::face::T2.s` through `PFont::chars` / `glyph_ink` (the table is never read directly), colours `ui::carbon`.
+//!          `ui::face::FACE_S` through `PFont::chars` / `glyph_ink` (the table is never read
+//!          directly), colours `ui::carbon`.
 //! The bar is detected from the dump itself (the gaps between the boxes = GROUND over the tray rows); a dump without it
 //! reads as `none`.
 
 use crate::json::quote;
 use std::collections::{HashMap, HashSet};
 use std::{fs, path::Path};
-use ui::face::{PFont, T2};
+use ui::face::{FACE_S, PFont};
 use ui::softkeys::{self, box_cols};
 use ui::{Code, carbon, tray};
 
@@ -146,7 +147,7 @@ pub fn detect(r: &Rows) -> Look {
 
 pub fn read(r: &Rows) -> Bar {
     let look = detect(r);
-    let fg = (look == Look::Fresh).then(|| FaceGlyphs::of(T2.s));
+    let fg = (look == Look::Fresh).then(|| FaceGlyphs::of(FACE_S));
     let slots = (0..4)
         .map(|k| match &fg {
             Some(fg) => fresh_slot(r, k, fg),
@@ -539,14 +540,14 @@ mod tests {
     /// real ambiguity elsewhere is still rejected.
     #[test]
     fn leading_capital_i_wins_over_the_l_lookalike() {
-        let fg = FaceGlyphs::of(T2.s);
+        let fg = FaceGlyphs::of(FACE_S);
         let (x0, x1, base) = (box_cols(0).0, box_cols(0).1, tray::TITLE_BASE);
         let ink_of = |text: &str| -> HashSet<Px> {
             let mut ink = HashSet::new();
-            let mut pen = x0 + (x1 - x0 + 1 - T2.s.width(text)) / 2;
+            let mut pen = x0 + (x1 - x0 + 1 - FACE_S.width(text)) / 2;
             for c in text.chars() {
-                pen +=
-                    T2.s.glyph_ink(c, |dx, dy| {
+                pen += FACE_S
+                    .glyph_ink(c, |dx, dy| {
                         ink.insert((pen + dx, base + dy));
                     })
                     .unwrap();
@@ -562,8 +563,8 @@ mod tests {
         // the cause: `l` is `I` one pixel to the left with one less advance
         let (mut i, mut l) = (Vec::new(), Vec::new());
         let (ai, al) = (
-            T2.s.glyph_ink('I', |dx, dy| i.push((dx - 1, dy))).unwrap(),
-            T2.s.glyph_ink('l', |dx, dy| l.push((dx, dy))).unwrap(),
+            FACE_S.glyph_ink('I', |dx, dy| i.push((dx - 1, dy))).unwrap(),
+            FACE_S.glyph_ink('l', |dx, dy| l.push((dx, dy))).unwrap(),
         );
         assert_eq!((i, ai), (l, al + 1));
     }

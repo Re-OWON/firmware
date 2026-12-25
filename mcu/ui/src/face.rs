@@ -101,20 +101,12 @@ impl PFont {
     }
 }
 
-/// The three faces of one look.
-#[derive(Clone, Copy)]
-pub struct Look {
-    pub s: &'static PFont,
-    pub m: &'static PFont,
-    pub xl: &'static PFont,
-}
-
-/// The approved look T2 (user's choice; faces = own drawing H1): S = FACE_S H1_S, M = FACE_M H1_M, XL = FACE_XL H1_XL.
-pub const T2: Look = Look {
-    s: &crate::face_tables::FACE_S,
-    m: &crate::face_tables::FACE_M,
-    xl: &crate::face_tables::FACE_XL,
-};
+/// The S face of the fresh look (own drawing H1, `faces/H1_S.txt`).
+pub const FACE_S: &PFont = &crate::face_tables::FACE_S;
+/// The M face of the fresh look (own drawing H1, `faces/H1_M.txt`).
+pub const FACE_M: &PFont = &crate::face_tables::FACE_M;
+/// The XL face of the fresh look (own drawing H1, `faces/H1_XL.txt`).
+pub const FACE_XL: &PFont = &crate::face_tables::FACE_XL;
 
 /// Text with the pen at (x, baseline `base`); returns the advance. Only the glyph rows inside the band `f` holds are
 /// visited (a line that misses the band costs the row test only).
