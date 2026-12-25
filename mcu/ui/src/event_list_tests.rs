@@ -299,3 +299,31 @@ fn title_pages_count_screens_of_rows_entries() {
         "title overlaps the label"
     );
 }
+
+/// The cursor on entry 499 of a 500-entry record, then a finished list of 50 entries (the job's
+/// page 7 of the new record: first 448, no entries, total 50): the cursor comes back to the last
+/// entry (49) and its screen draws rows; a list of 0 entries puts it on 0; a cursor inside the
+/// list stays.
+#[test]
+fn cursor_past_a_smaller_list_returns_to_its_last_entry() {
+    let es: std::vec::Vec<Entry> =
+        (0..50u32).map(|i| Entry::uart(100 * i + 50, 100 * i + 90, 0x41, Fault::None)).collect();
+    let past_end = Page { first: 448, ..page(&es[..0], 50) };
+    let cursor = Cursor { sel: 499 };
+    let shown = |c: Cursor, p: Page<'_>| render(&view(Some(p), c.sel));
+    let before = shown(cursor, past_end);
+    assert_eq!(count(&before, row(0), Code::WHITE), 0, "the old cursor draws no row");
+    let back = cursor.within(past_end.total);
+    assert_eq!(back, Cursor { sel: 49 });
+    let after = shown(back, page(&es, 50));
+    assert!(count(&after, row(0), Code::WHITE) > 8, "entry 48 of the screen from 48");
+    assert_eq!(
+        after.get((PANEL.x1 - 2) as usize, (row(1).y0 + 1) as usize),
+        Code::WHITE,
+        "selection bar on entry 49"
+    );
+    assert_eq!(Cursor { sel: 499 }.within(0), Cursor { sel: 0 });
+    assert_eq!(Cursor { sel: 30 }.within(50), Cursor { sel: 30 });
+    assert_eq!(Cursor { sel: 50 }.within(50), Cursor { sel: 49 });
+    assert_eq!(Cursor { sel: u16::MAX }.within(u16::MAX), Cursor { sel: 256 * 64 - 1 });
+}

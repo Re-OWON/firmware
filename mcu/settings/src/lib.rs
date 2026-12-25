@@ -35,8 +35,8 @@
 // loaded/saved one is not written again (flash wear).
 // The file is created only by `Store::open(.., create = true)`, which the firmware calls only at
 // boot before USB starts (the host owns the drive's metadata while it is mounted); afterwards only
-// in-place sector rewrites, which fat re-checks against a host change (Error::Changed -> remount +
-// lookup + re-read both headers once, never a create).
+// in-place sector rewrites. Every save and recall first checks the file against a host change
+// (another entry, chain or record -> remount + lookup + re-read both headers once, never a create).
 // The saved reference waveforms R1 to R4 (SYSTEM/NREF.BIN, same file rules) = module `nref`.
 // `upgrade_record` is here because the app (fw/src/status_page.rs) and the bootloader
 // (boot/src/update.rs) share it.
@@ -611,6 +611,9 @@ mod tests_calib;
 
 #[cfg(test)]
 mod tests_found;
+
+#[cfg(test)]
+mod tests_replaced;
 
 #[cfg(test)]
 mod tests_table;

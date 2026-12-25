@@ -2,7 +2,8 @@
 
 use super::{DmmAsk, Instrument, Mode, Remote, TreeItem, on_off, sci};
 use ::dmm::{
-    Func, GOAL_PRESSES, Group, Plan, RangeGoal, Reading, SWITCH_SETTLE_FRAMES, State, Target,
+    Func, GOAL_PRESSES, Group, Plan, RangeGoal, Reading, SWITCH_SETTLE_FRAMES, SetKeys, State,
+    Target,
 };
 use core::fmt::{self, Write};
 use scpi::{Call, Error, Node, Response};
@@ -26,19 +27,31 @@ fn dmm_reading(i: &Remote) -> Result<Reading, Error> {
     i.dmm.last().ok_or(Error::HARDWARE_MISSING)
 }
 
-/// Chip steps for the fw (an empty plan = nothing to press); an SCPI set ends a range goal like a key does.
-fn dmm_run(i: &mut Remote, p: Plan) {
-    i.dmm.key_pressed();
-    if !p.steps().is_empty() {
-        i.dmm.queue(p);
+/// The keys `p` of a set for the fw, behind those of the sets before it (`to` = the state a switch
+/// leads to); they
+/// end a range goal like a key does. -223 when the queue has no room: nothing changed.
+fn queue_keys(i: &mut Remote, p: Plan, to: Option<State>) -> Result<(), Error> {
+    if !i.dmm.queue_set(p, to) {
+        return Err(Error::TOO_MUCH_DATA);
     }
+    i.dmm.key_pressed();
     i.dmm_changed = true;
+    Ok(())
 }
 
-fn dmm_to(i: &mut Remote, t: Target) {
-    i.dmm_ask = DmmAsk::default(); // a function or input switch resets the chip's REL and AUTO flags
-    let p = ::dmm::plan_to(i.dmm.state(), t);
-    dmm_run(i, p);
+/// Switches to `t` from the state the sets before it lead to; false = already there, nothing is
+/// pressed.
+fn switch_to(i: &mut Remote, t: Target) -> Result<bool, Error> {
+    let from = i.dmm.state_after_sets();
+    let p = ::dmm::plan_to(from, t);
+    if p.steps().is_empty() {
+        return Ok(false);
+    }
+    queue_keys(i, p, Some(t.reached_from(from)))?;
+    // a function or input switch resets the chip's flags: REL off, auto range
+    let frames = i.dmm.frames();
+    i.dmm_ask = DmmAsk { rel: Some((false, frames)), auto: Some((true, frames)) };
+    Ok(true)
 }
 
 /// The word column of a word table, built at compile time: `choice` reads it from flash.
@@ -65,8 +78,7 @@ pub(super) fn dmm_conf_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let k = call.params.choice(&CONF_WORDS)?;
     call.params.done()?;
     dmm_ready(i)?;
-    dmm_to(i, Target { func: CONF_SET[k].1, low: false });
-    Ok(())
+    switch_to(i, Target { func: CONF_SET[k].1, low: false }).map(|_| ())
 }
 
 pub(super) fn dmm_conf_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
@@ -94,15 +106,14 @@ pub(super) fn dmm_conf_group_set(
     let ac = call.params.choice(&["DC", "AC"])? == 1;
     call.params.done()?;
     dmm_ready(i)?;
-    let low = i.dmm.state().is_some_and(|c| c.func.group() == group && c.input.is_low());
+    let low = i.dmm.state_after_sets().is_some_and(|c| c.func.group() == group && c.input.is_low());
     let func = match (group == Group::Curr, ac) {
         (false, false) => Func::Dcv,
         (false, true) => Func::Acv,
         (true, false) => Func::Dca,
         (true, true) => Func::Aca,
     };
-    dmm_to(i, Target { func, low });
-    Ok(())
+    switch_to(i, Target { func, low }).map(|_| ())
 }
 
 #[inline(never)]
@@ -121,26 +132,42 @@ pub(super) fn dmm_conf_group_query(
     Ok(())
 }
 
-/// REL as the chip will show it: the asked state until a frame shows it (`DmmAsk::state`).
-fn rel_state(i: &mut Remote) -> bool {
-    let (frames, shown) = (i.dmm.frames(), i.dmm.rel_active());
-    DmmAsk::state(&mut i.dmm_ask.rel, frames, shown)
+/// A flag as the chip will show it: the asked state while the keys of the sets are on their way,
+/// then until a frame
+/// shows it (`DmmAsk::state`); `shown` again once a panel key or a new start ended them.
+fn flag_state(dmm: &::dmm::Session, ask: &mut Option<(bool, u32)>, shown: bool) -> bool {
+    match dmm.set_keys() {
+        SetKeys::None => *ask = None,
+        SetKeys::Waiting => return ask.map_or(shown, |(on, _)| on),
+        SetKeys::Sent(at) => *ask = ask.map(|(on, asked)| (on, asked.max(at))),
+    }
+    DmmAsk::state(ask, dmm.frames(), shown)
 }
 
-/// AUTO range as the chip will show it (see `rel_state`).
+fn rel_state(i: &mut Remote) -> bool {
+    let inst = &mut *i.inst;
+    flag_state(&inst.dmm, &mut inst.dmm_ask.rel, inst.dmm.rel_active())
+}
+
+/// AUTO range (`flag_state`); off while a manual range is being reached.
 fn auto_state(i: &mut Remote, r: &Reading) -> bool {
-    let frames = i.dmm.frames();
-    DmmAsk::state(&mut i.dmm_ask.auto, frames, r.auto)
+    let inst = &mut *i.inst;
+    inst.dmm.range_goal().is_none() && flag_state(&inst.dmm, &mut inst.dmm_ask.auto, r.auto)
 }
 
 fn dmm_rel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let on = call.params.boolean()?;
     call.params.done()?;
-    let r = dmm_reading(i)?;
+    dmm_reading(i)?;
     // a REL key press toggles: pressed only when the state the chip will show differs from the asked one
     if rel_state(i) != on {
-        let p = ::dmm::rel_plan(r.state(), i.dmm.hold()).ok_or(Error::SETTINGS_CONFLICT)?;
-        dmm_run(i, p);
+        // the press would end a manual range that is still being reached
+        if i.dmm.range_goal().is_some() {
+            return Err(Error::SETTINGS_CONFLICT);
+        }
+        let state = i.dmm.state_after_sets();
+        let p = ::dmm::rel_plan(state, i.dmm.hold()).ok_or(Error::SETTINGS_CONFLICT)?;
+        queue_keys(i, p, None)?;
         i.dmm_ask.rel = Some((on, i.dmm.frames()));
     }
     Ok(())
@@ -153,17 +180,27 @@ fn dmm_rel_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), 
     on_off(out, on)
 }
 
+/// Auto range: one AUTO press, none when the last waiting key is that press.
+fn press_auto(i: &mut Remote) -> Result<(), Error> {
+    if !i.dmm.auto_waits() {
+        queue_keys(i, ::dmm::auto_plan(), None)?;
+    }
+    i.dmm.set_range_goal(None);
+    i.dmm_ask.auto = Some((true, i.dmm.frames()));
+    Ok(())
+}
+
 fn dmm_auto_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let on = call.params.boolean()?;
     call.params.done()?;
     let r = dmm_reading(i)?;
     if on {
-        dmm_run(i, ::dmm::auto_plan());
-        i.dmm_ask.auto = Some((true, i.dmm.frames()));
+        press_auto(i)?;
     } else if auto_state(i, &r) {
         // one RANGE press leaves auto range: pressed only while the chip will still show auto
-        let p = ::dmm::range_plan(r.state()).ok_or(Error::SETTINGS_CONFLICT)?;
-        dmm_run(i, p);
+        let state = i.dmm.state_after_sets();
+        let p = ::dmm::range_plan(state).ok_or(Error::SETTINGS_CONFLICT)?;
+        queue_keys(i, p, None)?;
         i.dmm_ask.auto = Some((false, i.dmm.frames()));
     }
     Ok(())
@@ -232,15 +269,10 @@ const RANGE_WORDS: [&str; 31] = words(&RANGE_SET);
 fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let k = call.params.choice_exact(&RANGE_WORDS)?; // '2' is not '2.4V'
     call.params.done()?;
-    let r = dmm_reading(i)?;
-    let cur = r.state();
-    i.dmm_ask = DmmAsk::default(); // a range set ends the flags asked before
+    dmm_reading(i)?;
+    let cur = i.dmm.state_after_sets();
     let (target, index) = match RANGE_SET[k].1 {
-        RangeAsk::Auto => {
-            dmm_run(i, ::dmm::auto_plan());
-            i.dmm_ask.auto = Some((true, i.dmm.frames()));
-            return Ok(());
-        }
+        RangeAsk::Auto => return press_auto(i),
         RangeAsk::Input { group, low, index } => {
             // the group's function kept (DC / AC), else its DC function
             let func = match cur {
@@ -252,19 +284,22 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         }
         RangeAsk::Ohm(n) => (Target { func: Func::Ohm, low: false }, Some(n)),
     };
-    let p = ::dmm::plan_to(cur, target);
-    let switched = !p.steps().is_empty();
+    let switched = switch_to(i, target)?;
     // an input switch alone: the chip comes up in auto range (a pattern resets the group); V / A ask for that
     if index.is_none() && !switched && !target.low {
-        dmm_run(i, ::dmm::auto_plan());
-        return Ok(());
+        return press_auto(i);
     }
-    dmm_run(i, p);
+    // the frames of an earlier set's switch settle first, too
+    let settling = switched || i.dmm.switching_to().is_some();
+    if !switched {
+        i.dmm.key_pressed();
+    }
     i.dmm.set_range_goal(index.map(|index| RangeGoal {
         index,
         presses: GOAL_PRESSES,
-        wait: if switched { SWITCH_SETTLE_FRAMES } else { 0 },
+        wait: if settling { SWITCH_SETTLE_FRAMES } else { 0 },
     }));
+    i.dmm_changed = true;
     Ok(())
 }
 

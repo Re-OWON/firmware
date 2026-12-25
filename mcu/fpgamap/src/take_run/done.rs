@@ -75,14 +75,7 @@ pub(super) fn poll_done(
 fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u32) {
     let Run { plan, setup, gen, run_means, .. } = run;
     let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *setup && l.gen == *gen);
-    let latest = res.latest_meas.get_or_insert(LatestMeas {
-        setup: *setup,
-        gen: *gen,
-        seq: 0,
-        ch: [RunMeas::NONE; 2],
-        math: RunMeas::NONE,
-        math_source: false,
-    });
+    let latest = latest_or_empty(&mut res.latest_meas, setup, *gen);
     let (mut renewed, mut kept) = (false, false);
     for lane in [Lane::Ch1, Lane::Ch2, Lane::Math] {
         let i = lane.slot();
@@ -121,6 +114,25 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
     }
     (latest.setup, latest.gen) = (*setup, *gen);
     (latest.seq, latest.math_source) = (res.meas_seq, math_source);
+}
+
+/// The published values to renew in place; before the first ones: an empty set of `setup` and `gen`.
+/// Own frame: the empty set is built on the stack (528 B), beside publish_meas's results it breaks
+/// the 1 KB frame limit.
+#[inline(never)]
+fn latest_or_empty<'a>(
+    latest: &'a mut Option<LatestMeas>,
+    setup: &Setup,
+    gen: u32,
+) -> &'a mut LatestMeas {
+    latest.get_or_insert(LatestMeas {
+        setup: *setup,
+        gen,
+        seq: 0,
+        ch: [RunMeas::NONE; 2],
+        math: RunMeas::NONE,
+        math_source: false,
+    })
 }
 
 /// The hold mode over the finished frame `cur` of `run` (edited in place: a frame copy here breaks

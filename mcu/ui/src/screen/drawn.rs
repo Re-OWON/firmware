@@ -63,6 +63,8 @@ pub struct Drawn {
     /// / max labels); one field for both (the user settings, equal when it is compared, say which
     /// of them applies).
     stamp: u32,
+    /// The measure Trend's labels are drawn (Trend on, the Bode plot not owning the lane).
+    trend_labels: bool,
     /// The top bar's power symbol as shown (bars, USB, low-battery off and warn), so any shown
     /// change marks the bar.
     power: main_screen::PowerShown,
@@ -87,15 +89,17 @@ fn key_mix(h: u64, x: u64) -> u64 {
     (h ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)
 }
 
-/// The DMM statistics as shown (on / off and the three values).
+/// The DMM statistics as shown (on / off and the three values, each with its own unit and decimals:
+/// a change of the unit alone redraws).
 fn dmm_stats_key(s: &dmm::Stats) -> u64 {
     let h = key_mix(0, u64::from(s.on));
-    match s.values() {
+    match s.shown() {
         None => h,
-        Some((min, max, avg)) => key_mix(
-            key_mix(key_mix(key_mix(h, 1), u64::from(min as u32)), u64::from(max as u32)),
-            u64::from(avg as u32),
-        ),
+        Some(v) => v.iter().fold(key_mix(h, 1), |h, v| {
+            let shape =
+                u64::from(v.unit as u8) << 16 | u64::from(v.exp) << 8 | u64::from(v.negative);
+            key_mix(key_mix(h, u64::from(v.count)), shape)
+        }),
     }
 }
 
@@ -203,6 +207,7 @@ impl Drawn {
             mask: v.mask,
             meas: v.meas_values.of(src).map(meas_key),
             stamp: v.meas_stats.shown_stamp(),
+            trend_labels: super::trend_labels_shown(user, v.bode_plot),
             power: main_screen::PowerShown::of(v.power),
             triggered: v.triggered,
             ets: v.ets,
@@ -315,7 +320,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         m |= rows(readouts::COUNTER_ROWS);
     }
     let stamp_new = old.stamp != new.stamp;
-    if stamp_new && new.user.trend() {
+    if (stamp_new && new.trend_labels) || old.trend_labels != new.trend_labels {
         m |= rows(measure_view::TREND_ROWS);
     }
     if old.meas != new.meas || (stamp_new && new.user.show() == 2) {

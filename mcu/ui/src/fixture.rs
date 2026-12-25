@@ -75,6 +75,7 @@ impl Fixture {
             mask: None,
             meas_values: &self.meas,
             meas_stats: &self.stats,
+            bode_plot: false,
             power: main_screen::PowerInput {
                 battery_bars: Some(3),
                 external: false,

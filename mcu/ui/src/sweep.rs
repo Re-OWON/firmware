@@ -37,6 +37,15 @@ enum PageSweep {
     Running,
 }
 
+/// How `Sweep::finish` left the glass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SweepEnd {
+    /// Every band asked for is on the glass.
+    Whole,
+    /// A band push failed: bands drawn before it are new, the ones after it old.
+    Cut,
+}
+
 /// The hardware side of a band sweep.
 pub trait BandSink {
     /// Kind of a failed band push (kept as the sweep's `last_push_error`).
@@ -502,7 +511,9 @@ impl<'b, E: Copy> Sweep<'b, E> {
         }
     }
 
-    /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold).
+    /// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold). The
+    /// result says whether the glass is whole: a screenshot of a `Cut` glass would mix new bands
+    /// above the failed one with old below.
     /// A push error (the result of `step`, not the saturating `push_errors` count) ends the call: the failed sweep re-requests
     /// ALL_BANDS, so a persistent push fault would spin here without a watchdog kick; the caller's loop retries on its next pass.
     pub fn finish<S: BandSink<Error = E>>(
@@ -511,7 +522,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         draw: &mut dyn FnMut(&mut Frame),
         io: SweepIo<'_, S, impl Fn() -> u32>,
         mut requested: impl FnMut() -> BandMask,
-    ) {
+    ) -> SweepEnd {
         let SweepIo { sink, clock, backlight } = io;
         // a deferral run (`step_in_pass`) ends here: the sweep is drawn now, the next
         // one starts its load window over
@@ -526,9 +537,10 @@ impl<'b, E: Copy> Sweep<'b, E> {
             }
             if self.step(frame, draw, SweepIo { sink: &mut *sink, clock: &clock, backlight }, None)
             {
-                break;
+                return SweepEnd::Cut;
             }
         }
+        SweepEnd::Whole
     }
 }
 
@@ -567,8 +579,6 @@ impl Redraw {
     }
 }
 
-/// Cost of `band` in us: its last measured time in `band_us`, else `unmeasured` (a band never
-/// measured, or no band).
 /// Band `b` is up after `band_us` (its draw and the wait for the push before it): the slowest
 /// band's stats, the sweep's slowest band, and the band's own time `measured` (>= 1: a measured
 /// band never reads as 'not measured'). `cur` = the frame the band was drawn into (the text work of
@@ -605,6 +615,8 @@ fn next_fits(
     next.is_some() && budget_us.is_none_or(|us| elapsed_us.saturating_add(estimate) <= us)
 }
 
+/// Cost of `band` in us: its last measured time in `band_us`, else `unmeasured` (a band never
+/// measured, or no band).
 fn estimate_us(
     band_us: &[u16; BANDS],
     band: Option<usize>,
@@ -1228,7 +1240,7 @@ mod tests {
         sink.pushes.clear();
         sweep.fail_next_push();
         let mut polls = 0;
-        sweep.finish(
+        let end = sweep.finish(
             &mut front,
             &mut draw,
             SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 3 },
@@ -1237,16 +1249,18 @@ mod tests {
                 0b1000
             },
         );
+        assert_eq!(end, SweepEnd::Cut, "a failed push leaves the glass cut");
         assert_eq!((sweep.stats.push_errors, polls), (2, 1));
         assert!(sink.pushes.is_empty());
         assert!(!sweep.push_fault, "the fault test applies to one push only");
         // finish() then runs the re-requested full sweep to the end
-        sweep.finish(
+        let end = sweep.finish(
             &mut front,
             &mut draw,
             SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 3 },
             || 0,
         );
+        assert_eq!(end, SweepEnd::Whole, "the re-requested full sweep reaches the glass whole");
         assert_eq!(sink.pushes.len(), BANDS);
         assert!(sweep.idle());
         assert_eq!(sweep.stats.push_errors, 2);

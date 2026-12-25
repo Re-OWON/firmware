@@ -54,7 +54,8 @@ pub fn screen_take<B: Bus>(
     )
 }
 
-/// The written part of the READY screen take (a held roll record: all 600 points, nothing read). None = the record has
+/// The written part of the READY screen take (a roll, running or held: TAKE_LEN). None = the record
+/// has
 /// no trigger and its window was placed again (`take::placed_part`): wait for READY once more. `at` = `Setup::place`
 /// at the take.
 pub fn screen_part<B: Bus>(
@@ -64,14 +65,10 @@ pub fn screen_part<B: Bus>(
     at: &mut Place,
     claim: &mut scope_core::readout::Claim<'_>,
 ) -> Option<Partial> {
-    let roll = setup.roll();
-    if roll && rec.stopped {
-        return Some(Partial::Whole);
-    }
     crate::take::placed_part(
         bus,
         &setup.record_acq(rec.split),
-        roll,
+        setup.roll(),
         &take_window(&display_window(setup, rec)),
         at,
         claim,
@@ -807,35 +804,44 @@ mod tests {
         assert_eq!(setup.trig().regs().level_mode, 0);
     }
 
+    /// Count and codes of the screen read-out of channel 1 of a roll record of `setup`; the window
+    /// point p
+    /// is stale where `stale[p]` (code 100, else 1).
+    fn roll_readout(
+        setup: &Setup,
+        rec: &RecordView,
+        take_len: u16,
+        stale: &[bool],
+    ) -> (usize, std::vec::Vec<i8>) {
+        let mut bus = RegFile::with(RollRecord {
+            stale_point: stale.to_vec(),
+            single: setup.place(&crate::tests::started(setup)).single(),
+            pops: 0,
+        });
+        let (announced, mut codes) = (core::cell::Cell::new(None), std::vec::Vec::new());
+        screen_readout(
+            &mut bus,
+            setup,
+            rec,
+            Partial::Roll { take_len },
+            0,
+            |n| announced.set(Some(n)),
+            |c| {
+                assert!(announced.get().is_some(), "the count comes before the first code");
+                codes.push(c);
+            },
+        );
+        (announced.get().expect("count announced"), codes)
+    }
+
     /// A running roll read-out gives the written screen points only (the right part of the full read-out,
-    /// no stale code, count known before the first code); take_len 0 = none, a full record = 600; held and non-roll = 600.
+    /// no stale code, count known before the first code); take_len 0 = none, a full record = 600;
+    /// non-roll = 600.
     #[test]
     fn screen_readout_of_a_running_roll_is_the_written_part() {
         use scope_core::{
             acq::{Depth, ROLL_FROM_TB},
-            setup::Partial,
             window::{SCREEN_POINTS, TakenRecord},
-        };
-        let readout = |setup: &Setup, rec: &RecordView, take_len: u16, stale: &[bool]| {
-            let mut bus = RegFile::with(RollRecord {
-                stale_point: stale.to_vec(),
-                single: setup.place(&crate::tests::started(setup)).single(),
-                pops: 0,
-            });
-            let (announced, mut codes) = (core::cell::Cell::new(None), std::vec::Vec::new());
-            screen_readout(
-                &mut bus,
-                setup,
-                rec,
-                Partial::Roll { take_len },
-                0,
-                |n| announced.set(Some(n)),
-                |c| {
-                    assert!(announced.get().is_some(), "the count comes before the first code");
-                    codes.push(c);
-                },
-            );
-            (announced.get().expect("count announced"), codes)
         };
         for depth in [Depth::K4, Depth::K32, Depth::K64] {
             let mut setup = Setup { tb: ROLL_FROM_TB, depth, ..Default::default() };
@@ -851,7 +857,8 @@ mod tests {
                 // a SINGLE word holds two points: one more word than points when the count is odd
                 let stale_point: std::vec::Vec<bool> =
                     (0..n as i64 + 1).map(|p| p * span < stale.clamp(0, span) * n as i64).collect();
-                let (count, codes) = readout(&setup, &RecordView::RUNNING, take_len, &stale_point);
+                let (count, codes) =
+                    roll_readout(&setup, &RecordView::RUNNING, take_len, &stale_point);
                 assert_eq!(codes.len(), count, "{depth:?} take_len {take_len}");
                 assert!(!codes.contains(&100), "{depth:?} take_len {take_len}: stale code emitted");
                 assert!(codes.iter().all(|&c| c == 1), "{depth:?} take_len {take_len}");
@@ -870,18 +877,6 @@ mod tests {
                 partial += u32::from(count > 0 && count < SCREEN_POINTS);
             }
             assert!(partial > 0, "{depth:?}: no partial case covered");
-            // held roll: all 600 (stale points included, as the display of a held record), not roll: 600
-            let all_written = std::vec![false; n];
-            for take_len in [0u16, 100] {
-                assert_eq!(
-                    readout(&setup, &RecordView::STOPPED, take_len, &all_written).0,
-                    SCREEN_POINTS
-                );
-                assert_eq!(
-                    screen_cut(&setup, &RecordView::STOPPED, Partial::Roll { take_len }),
-                    (0, 0)
-                );
-            }
             let triggered = Setup { tb: 0, ..setup };
             assert!(!triggered.roll());
             // not roll: never a roll part; a complete record (all elements, the trigger element in
@@ -905,6 +900,75 @@ mod tests {
                 assert_eq!(screen_cut(&end, &RecordView::RUNNING, part), (0, 0), "{win:?}");
             }
         }
+    }
+
+    /// The read-out rows of a taken record of `len` elements.
+    struct TakeLength(u16);
+
+    impl Behaviour for TakeLength {
+        fn read(&mut self, reg: u8, _: &Written) -> Option<u16> {
+            Some(if reg == regs::addr::TAKE_LEN { self.0 } else { 0 })
+        }
+    }
+
+    /// STOP soon after the start of a roll: the read-out of the held record sends the points the
+    /// display
+    /// draws (`Partial::mask`), panned or not, and no stale code; a roll that filled its record
+    /// sends 600.
+    #[test]
+    fn screen_readout_of_a_held_roll_is_what_the_display_draws() {
+        use scope_core::{
+            acq::{Depth, ROLL_FROM_TB},
+            window::SCREEN_POINTS,
+        };
+        let held = RecordView::STOPPED;
+        let mut partial = 0;
+        for (depth, both) in
+            [Depth::K4, Depth::K32, Depth::K64].into_iter().flat_map(|d| [(d, false), (d, true)])
+        {
+            let mut shown = Setup { tb: ROLL_FROM_TB, depth, ..Setup::default() };
+            (shown.ch[0].on, shown.ch[1].on) = (true, both);
+            let acq = shown.acq();
+            for h_pos_ps in [0, Window::pan_range_ps(&acq).1 / 2] {
+                let setup = Setup { h_pos_ps, ..shown };
+                assert!(setup.roll());
+                let win = display_window(&setup, &held);
+                let n = usize::from(win.win_len);
+                for take_len in [0u16, 1, 100, 1000, 0x4000, 0xFFFF] {
+                    let what = (depth, both, h_pos_ps, take_len);
+                    let mut claim =
+                        scope_core::readout::test_claim(scope_core::readout::Holder::Console);
+                    let part = screen_part(
+                        &mut RegFile::with(TakeLength(take_len)),
+                        &setup,
+                        &held,
+                        &mut setup.place(&held),
+                        &mut claim,
+                    );
+                    let part = part.expect("a roll record has no trigger to wait for");
+                    let record = setup.record_acq(held.split);
+                    let mut bus = RegFile::with(TakeLength(take_len));
+                    let display = crate::take::read_part(&mut bus, &record, true);
+                    assert_eq!(part, display, "{what:?}");
+                    let (empty, tail) = display.mask(&record, &win);
+                    assert_eq!(tail, 0, "{what:?}");
+                    // a SINGLE word holds two points: one more word than points when the count is
+                    // odd
+                    let stale: std::vec::Vec<bool> = (0..=n).map(|p| p < empty as usize).collect();
+                    let (count, codes) = roll_readout(&setup, &held, take_len, &stale);
+                    let drawn = (0..SCREEN_POINTS).filter(|k| !stale[k * n / SCREEN_POINTS]);
+                    assert_eq!(count, drawn.count(), "{what:?}");
+                    assert_eq!(codes, std::vec![1i8; count], "{what:?}: a stale code");
+                    let (skip, end) = screen_cut(&setup, &held, part);
+                    assert_eq!(SCREEN_POINTS - skip - end, count, "{what:?}: DATALEN");
+                    if acq.roll_filled(take_len) == acq.depth.samples() {
+                        assert_eq!(count, SCREEN_POINTS, "{what:?}: a full record");
+                    }
+                    partial += usize::from(count > 0 && count < SCREEN_POINTS);
+                }
+            }
+        }
+        assert!(partial > 0, "no partial case covered");
     }
 
     /// Read-out bus of a roll record: window point p pops 100 when it lies in the stale part (p x span < stale x win_len,

@@ -368,7 +368,9 @@ pub struct PowerShown {
     pub battery_bars: Option<u8>,
     /// The battery body is filled red; has priority over `low_battery_warn`.
     pub low_battery_off: bool,
-    /// A red '!' in the battery icon at 0 bars, below the lowest bar level `BAR_MV[0]` (measurements may be affected).
+    /// A red '!' in the battery icon at 0 bars: below the lowest bar level `BAR_MV[0]` (3500 mV),
+    /// and from 0 bars up to
+    /// `BAR_MV[0] + BAR_ADD_MV` (3550 mV, the first bar's hysteresis; measurements may be affected).
     pub low_battery_warn: bool,
 }
 
@@ -906,6 +908,7 @@ mod low_battery_warn_tests {
         // external, note)
         // changes exactly when the warning does; below the first threshold no bar is shown,
         // whatever was shown before
+        let mut seen = [false; 5];
         for mv in 0..=5000 {
             for prev in [None, Some(0), Some(1), Some(2), Some(3), Some(4)] {
                 let bars = battery_bars_next(prev, mv);
@@ -917,8 +920,45 @@ mod low_battery_warn_tests {
                         .low_battery_warn,
                     bars == 0
                 );
+                seen[usize::from(bars)] = true;
             }
         }
+        // Pixels: every bar count the sweep reaches is drawn; the '!' (the red 2 px stroke and
+        // dot) is in the picture of 0 bars only, never in one with a bar.
+        assert_eq!(seen, [true; 5], "the sweep reaches every bar count");
+        let mark: Vec<(i32, i32)> =
+            [7, 8, 9, 10, 12].iter().flat_map(|&y| [(304, y), (305, y)]).collect();
+        for bars in 0..=4u8 {
+            let mut text = LiveText::new();
+            let power = PowerInput { battery_bars: Some(bars), ..on_battery(None) };
+            let v = live_through(&mut text, power);
+            assert_eq!(v.power.low_battery_warn, bars == 0);
+            let red = red_in_body(&v);
+            let on_mark: Vec<_> = red.iter().filter(|p| mark.contains(p)).copied().collect();
+            if bars == 0 {
+                assert_eq!(red, mark, "0 bars: the mark and nothing else is red");
+            } else {
+                // a bar may be red (the first one), but none of its pixels is a mark pixel and the
+                // mark is not drawn
+                assert!(on_mark.is_empty(), "{bars} bars: red on the mark's pixels {on_mark:?}");
+                let forced =
+                    MainView { power: PowerShown { low_battery_warn: true, ..v.power }, ..v };
+                let covered = differing_pixels(&v, &forced);
+                assert!(
+                    !covered.is_empty(),
+                    "{bars} bars: a forced mark would paint over the bars"
+                );
+            }
+        }
+        // the hysteresis: from 0 bars a bar comes at BAR_MV[0] + BAR_ADD_MV, so the mark stays up
+        // to there
+        assert_eq!(battery_bars_next(Some(0), BAR_MV[0] + BAR_ADD_MV - 1), 0);
+        assert_eq!(battery_bars_next(Some(0), BAR_MV[0] + BAR_ADD_MV), 1);
+        assert_eq!(
+            battery_bars_next(Some(1), BAR_MV[0]),
+            1,
+            "a shown bar stays down to its threshold"
+        );
     }
 }
 

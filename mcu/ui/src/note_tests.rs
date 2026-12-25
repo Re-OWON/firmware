@@ -551,12 +551,18 @@ fn selfcal_did_not_converge() {
 #[test]
 fn selfcal_no_acquisition_retry() {
     let mut n = Note::new();
-    for end in
-        [SelfCalNote::Failed(Fail::NoData), SelfCalNote::NoCalibration, SelfCalNote::NoAcquisition]
-    {
+    for end in [SelfCalNote::Failed(Fail::NoData), SelfCalNote::NoAcquisition] {
         assert!(n.show(0, Message::SelfCal(end)));
         check(&n, "No acquisition - retry", Tone::Error);
     }
+}
+
+/// Without the factory record a retry cannot help: the text does not ask for one.
+#[test]
+fn selfcal_no_calibration_does_not_ask_for_a_retry() {
+    let mut n = Note::new();
+    assert!(n.show(0, Message::SelfCal(SelfCalNote::NoCalibration)));
+    check(&n, "No factory calibration record", Tone::Error);
 }
 
 #[test]

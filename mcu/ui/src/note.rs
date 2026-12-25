@@ -99,7 +99,7 @@ pub enum FpgaUpdate {
     /// The image power-on loads is missing, since this start or an earlier one; the running FPGA is the last one. No key
     /// tries the write again without a switch-off, so the text names only what keeps the scope on.
     Broken,
-    /// As `Broken`, but a power-off loses nothing: the start was a power-on, or no FPGA runs.
+    /// As `Broken`, but a power-off loses nothing: a power-on found it missing, or no FPGA runs.
     Missing,
     /// An update was armed, but the drive holds no update file.
     NoFile,
@@ -360,8 +360,8 @@ fn selfcal_text(end: SelfCalNote) -> &'static str {
         SelfCalNote::Failed(Fail::Range) => slow_str!("Offset out of range"),
         SelfCalNote::Failed(Fail::NoConverge) => slow_str!("Self-cal did not converge"),
         SelfCalNote::Failed(Fail::NoData | Fail::NoMaster | Fail::NoAcq)
-        | SelfCalNote::NoCalibration
         | SelfCalNote::NoAcquisition => slow_str!("No acquisition - retry"),
+        SelfCalNote::NoCalibration => slow_str!("No factory calibration record"),
         SelfCalNote::Cancelled => slow_str!("Self-cal cancelled"),
         SelfCalNote::Unsaved => slow_str!("Done - not saved, lost at power-off"),
         SelfCalNote::Running => "",

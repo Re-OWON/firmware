@@ -17,7 +17,7 @@ pub use crate::gen_mod::{
     BURST_US_MAX, DEPTH_MAX, F2_HZ_MAX, GenMod, ModField, ModMode, NOISE_MAX, RATE_DHZ_MAX,
     RATE_DHZ_MIN, SWEEP_MS_MAX, SWEEP_MS_MIN,
 };
-use crate::num::div_round_u;
+use crate::num::{div_round_u, div_u128};
 
 mod cold;
 pub use cold::{load_gate, type_name};
@@ -120,6 +120,73 @@ pub const GEN_SAVED_LEN: usize = 41;
 pub type GenSaved = [u8; GEN_SAVED_LEN];
 /// Largest level magnitude a saved form may hold (mV): a larger one is not a record this code wrote.
 const SAVED_LEVEL_MAX: u32 = 100_000;
+
+/// The generator values a frequency change clamps (`GenSettings::set` Freq): the frequency with its
+/// period, the levels, Rise, Fall and the burst count and period. A sweep that steps the frequency
+/// keeps them from before Go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FreqDependent {
+    pub f_uhz: u64,
+    period_ns: u64,
+    hi_mv: i32,
+    lo_mv: i32,
+    rise_ns: u32,
+    fall_ns: u32,
+    count: u16,
+    burst_us: u32,
+}
+
+impl FreqDependent {
+    pub const fn new() -> FreqDependent {
+        FreqDependent {
+            f_uhz: 0,
+            period_ns: 0,
+            hi_mv: 0,
+            lo_mv: 0,
+            rise_ns: 0,
+            fall_ns: 0,
+            count: 0,
+            burst_us: 0,
+        }
+    }
+
+    /// A step of a sweep (`bode::Sweep::adopt_user_changes`): what the user changed since `written`
+    /// (the sweep's last write) becomes the value `self` (the one from before Go) holds for the
+    /// end.
+    pub fn adopt_changes(&mut self, written: &FreqDependent, now: &FreqDependent) {
+        if now.rise_ns != written.rise_ns {
+            self.rise_ns = now.rise_ns;
+        }
+        if now.fall_ns != written.fall_ns {
+            self.fall_ns = now.fall_ns;
+        }
+        if (now.hi_mv, now.lo_mv) != (written.hi_mv, written.lo_mv) {
+            (self.hi_mv, self.lo_mv) = (now.hi_mv, now.lo_mv);
+        }
+        if (now.count, now.burst_us) != (written.count, written.burst_us) {
+            (self.count, self.burst_us) = (now.count, now.burst_us);
+        }
+    }
+}
+
+impl From<u64> for FreqDependent {
+    /// The frequency alone (uHz), the rest empty.
+    fn from(f_uhz: u64) -> Self {
+        FreqDependent { f_uhz, ..FreqDependent::new() }
+    }
+}
+
+impl From<&GenSettings> for FreqDependent {
+    fn from(g: &GenSettings) -> Self {
+        g.freq_dependent()
+    }
+}
+
+impl Default for FreqDependent {
+    fn default() -> Self {
+        FreqDependent::new()
+    }
+}
 
 /// Generator settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,6 +313,7 @@ impl GenSettings {
         if self.f_uhz > self.shape().max_uhz() {
             self.set(Field::Freq, self.f_uhz as i64); // the new shape's limit cuts the frequency; else the exact period stays
         }
+        self.reclamp_f2();
         self.reclamp_levels(); // the amplitude limit depends on the shape
         if was_dc && k != Kind::Dc && held != 0 {
             self.set(Field::Ampl, i64::from(held));
@@ -402,11 +470,47 @@ impl GenSettings {
         }
     }
 
-    /// The edges are at most half a period (`Sampler::new` cuts them there); a shorter period takes them along.
+    /// The room the two edges share (ns): the 50 % points are `width` apart, so Rise + Fall is at
+    /// most twice the shorter of the high and the low part of the period (what `Sampler::new` needs
+    /// not to move the falling edge).
+    fn edge_room_ns(&self) -> u64 {
+        let width = u64::from(self.duty) * self.period_ns / 1000;
+        2 * width.min(self.period_ns - width)
+    }
+
+    /// An edge alone is at most half a period and the room of both edges.
+    fn edge_max_ns(&self) -> i64 {
+        (self.period_ns / 2).min(self.edge_room_ns()).min(u64::from(u32::MAX)) as i64
+    }
+
+    /// The Duty (Width) and the period lead, the edges follow: both edges are cut to half a period
+    /// and, when together they are wider than `edge_room_ns`, to their share of it. Called by every
+    /// set that moves the period or the Duty, so the edges shown are the edges on the output.
     fn reclamp_edges(&mut self) {
         let half = (self.period_ns / 2).min(u64::from(u32::MAX)) as u32;
-        self.rise_ns = self.rise_ns.min(half);
-        self.fall_ns = self.fall_ns.min(half);
+        let (rise, fall) = (self.rise_ns.min(half), self.fall_ns.min(half));
+        let (room, sum) = (self.edge_room_ns(), u64::from(rise) + u64::from(fall));
+        let share = |e: u32| -> u32 {
+            if sum <= room {
+                e
+            } else {
+                div_u128(u128::from(e) * u128::from(room), u128::from(sum)) as u32
+            }
+        };
+        (self.rise_ns, self.fall_ns) = (share(rise), share(fall));
+    }
+
+    /// An edge was set: the other one gives way to what the room leaves it (the edge set last is
+    /// the one the caller meant, so a SCPI message or a recall that sets Duty, Rise, Fall in any
+    /// order ends on its values when they fit).
+    fn reclamp_other_edge(&mut self, set_rise: bool) {
+        let room = self.edge_room_ns();
+        let (set, other) = if set_rise {
+            (self.rise_ns, &mut self.fall_ns)
+        } else {
+            (self.fall_ns, &mut self.rise_ns)
+        };
+        *other = (*other).min(room.saturating_sub(u64::from(set)).min(u64::from(u32::MAX)) as u32);
     }
 
     /// Invariant: the burst count fits the carrier (`burst_max_count`) and the burst period is >= its carrier-derived
@@ -446,6 +550,7 @@ impl GenSettings {
             return; // DC has no modulation (the constant table carries nothing to modulate)
         }
         self.modulation.set_mode(mode);
+        self.reclamp_f2();
         self.reclamp_levels(); // the limit depends on the frequencies the mode reaches
     }
 
@@ -458,6 +563,7 @@ impl GenSettings {
     /// Take a whole modulation (console `GEN MOD`); the levels as in `set_mod`.
     pub fn set_modulation(&mut self, m: GenMod) {
         self.modulation = m;
+        self.reclamp_f2();
     }
 
     pub fn set_mod_log(&mut self, on: bool) {
@@ -479,10 +585,7 @@ impl GenSettings {
         let before = self.modulation;
         let mut want = self.modulation.get(f) + step;
         match f {
-            ModField::Dev => {
-                let lim = GenMod::dev_limit_hz(self.f_uhz, self.shape().max_uhz());
-                want = want.min(i64::from(lim));
-            }
+            ModField::Dev | ModField::Stop => want = want.min(i64::from(self.f2_limit_hz(f))),
             ModField::Period if self.modulation.manual() => {
                 if step < 0 {
                     return false;
@@ -504,21 +607,65 @@ impl GenSettings {
         changed
     }
 
+    /// The values a frequency change clamps (`set` Freq).
+    pub fn freq_dependent(&self) -> FreqDependent {
+        FreqDependent {
+            f_uhz: self.f_uhz,
+            period_ns: self.period_ns,
+            hi_mv: self.hi_mv,
+            lo_mv: self.lo_mv,
+            rise_ns: self.rise_ns,
+            fall_ns: self.fall_ns,
+            count: self.modulation.count(),
+            burst_us: self.modulation.burst_period_us(),
+        }
+    }
+
+    /// The end of a sweep (`bode::Sweep::give_back`): the frequency and the values its steps
+    /// clamped go back to `before` (as at Go), each unless it differs from `written` (the sweep's
+    /// last write): then the user changed it, and it stays.
+    pub fn give_back_freq_dependent(&mut self, before: &FreqDependent, written: &FreqDependent) {
+        let now = self.freq_dependent();
+        (self.f_uhz, self.period_ns) = (before.f_uhz, before.period_ns);
+        if now.rise_ns == written.rise_ns {
+            self.rise_ns = before.rise_ns;
+        }
+        if now.fall_ns == written.fall_ns {
+            self.fall_ns = before.fall_ns;
+        }
+        if (now.hi_mv, now.lo_mv) == (written.hi_mv, written.lo_mv) {
+            (self.hi_mv, self.lo_mv) = (before.hi_mv, before.lo_mv);
+        }
+        if (now.count, now.burst_us) == (written.count, written.burst_us) {
+            // the count first: a longer burst needs the longer period it allows
+            self.modulation.set(ModField::Cycles, i64::from(before.count), self.f_uhz);
+            self.modulation.set(ModField::Period, i64::from(before.burst_us), self.f_uhz);
+        }
+        self.reclamp_levels(); // the amplitude limit depends on the frequency
+    }
+
     /// The saved form (layout: `GEN_SAVED_LEN`). The shape is the `Kind::ALL` index, so a later kind (an index this
     /// build does not know) restores as the power-up shape instead of rejecting the block.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: per pass in the saver's note, never per sample
     pub fn saved_bytes(&self) -> GenSaved {
+        self.saved_bytes_with(&self.freq_dependent())
+    }
+
+    /// The saved form with the frequency-dependent values of `k` instead of the own (a record
+    /// written while a sweep steps the frequency holds those from before Go).
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: the saver's note, never per sample
+    pub fn saved_bytes_with(&self, k: &FreqDependent) -> GenSaved {
         let mut b = [0u8; GEN_SAVED_LEN];
         b[0] = self.kind.index();
         b[1] = self.arb;
-        b[2..10].copy_from_slice(&self.f_uhz.to_le_bytes());
-        b[10..18].copy_from_slice(&self.period_ns.to_le_bytes());
-        b[18..22].copy_from_slice(&self.hi_mv.to_le_bytes());
-        b[22..26].copy_from_slice(&self.lo_mv.to_le_bytes());
+        b[2..10].copy_from_slice(&k.f_uhz.to_le_bytes());
+        b[10..18].copy_from_slice(&k.period_ns.to_le_bytes());
+        b[18..22].copy_from_slice(&k.hi_mv.to_le_bytes());
+        b[22..26].copy_from_slice(&k.lo_mv.to_le_bytes());
         b[26..28].copy_from_slice(&self.symmetry.to_le_bytes());
         b[28..30].copy_from_slice(&self.duty.to_le_bytes());
-        b[30..34].copy_from_slice(&self.rise_ns.to_le_bytes());
-        b[34..38].copy_from_slice(&self.fall_ns.to_le_bytes());
+        b[30..34].copy_from_slice(&k.rise_ns.to_le_bytes());
+        b[34..38].copy_from_slice(&k.fall_ns.to_le_bytes());
         b[38..40].copy_from_slice(&self.ohm.to_le_bytes());
         b[40] = u8::from(self.high_z);
         b
@@ -1174,6 +1321,178 @@ mod tests {
         s.set(Field::Rise, 500_000);
         s.set(Field::Period, 1_000);
         assert_eq!(s.get(Field::Rise), 500);
+    }
+
+    /// The deviation of an FM (or the stop of a sweep) the screen and SCPI show is the one the
+    /// output has: FM on at the power-up settings (Sine 1 kHz) shows 999 Hz, not the 10 kHz that
+    /// the carrier cannot hold.
+    #[test]
+    fn fm_deviation_is_cut_to_the_carrier_when_the_mode_starts() {
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Fm);
+        let lim = GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
+        assert_eq!((s.modulation().f2_hz(), lim), (999, 999));
+        // a set above the limit and a lower carrier cut it as well
+        s.set(Field::Freq, 10_000_000_000_000);
+        s.set_mod(ModField::Dev, 30_000_000);
+        let lim = GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
+        assert_eq!(s.modulation().f2_hz(), lim);
+        s.set(Field::Freq, 2_000_000_000);
+        assert_eq!(s.modulation().f2_hz(), 1999);
+        s.set(Field::Period, 10_000); // 100 kHz carrier: the deviation 1999 fits and stays
+        assert_eq!(s.modulation().f2_hz(), 1999);
+        s.set(Field::Period, 1_000_000); // 1 kHz
+        assert_eq!(s.modulation().f2_hz(), 999);
+    }
+
+    /// A sweep stops at the shape's top frequency: a Stop above it is cut at the set, at the step
+    /// and when the shape changes with the Stop kept.
+    #[test]
+    fn sweep_stop_is_cut_to_the_shape() {
+        let mut s = GenSettings::new();
+        s.set_kind(Kind::Ramp);
+        s.set_mod_mode(ModMode::Sweep);
+        assert!(s.step_mod(ModField::Stop, 30_000_000));
+        assert_eq!(s.modulation().f2_hz(), 1_000_000);
+        assert!(!s.step_mod(ModField::Stop, 1), "at the limit the step reports not changed");
+        s.set_mod(ModField::Stop, 30_000_000);
+        assert_eq!(s.modulation().f2_hz(), 1_000_000);
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Sweep);
+        s.set_mod(ModField::Stop, 30_000_000);
+        let stop = s.modulation().f2_hz();
+        assert_eq!(u64::from(stop), s.shape().max_uhz().min(30_000_000_000_000) / 1_000_000);
+        s.set_kind(Kind::Ramp);
+        assert_eq!(s.modulation().f2_hz(), 1_000_000);
+    }
+
+    /// In a mode without the value (Off, AM, Burst) nothing is cut; the mode that has it cuts.
+    #[test]
+    fn a_mode_without_a_stop_or_deviation_keeps_the_value() {
+        let mut s = GenSettings::new();
+        s.set_mod(ModField::Dev, 30_000_000);
+        assert_eq!(s.modulation().f2_hz(), 30_000_000);
+        s.set_mod_mode(ModMode::Am);
+        assert_eq!(s.modulation().f2_hz(), 30_000_000);
+        s.set_mod_mode(ModMode::Fm);
+        assert_eq!(s.modulation().f2_hz(), 999);
+    }
+
+    /// The carrier before the deviation: the deviation set is the deviation kept. A deviation set
+    /// before a higher carrier is cut by the carrier it met (the order of the message decides).
+    #[test]
+    fn deviation_set_after_the_carrier_is_kept() {
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Fm);
+        s.set(Field::Freq, 1_000_000_000_000); // 1 MHz
+        s.set_mod(ModField::Dev, 50_000);
+        assert_eq!(s.modulation().f2_hz(), 50_000);
+        // a whole modulation taken (console `GEN MOD`) is cut as well
+        let mut m = *s.modulation();
+        m.set_mode(ModMode::Fm);
+        m.set_f2_hz(30_000_000);
+        s.set(Field::Freq, 1_000_000_000);
+        s.set_modulation(m);
+        assert_eq!(s.modulation().f2_hz(), 999);
+    }
+
+    /// Samples of the output table at or above the middle: the pulse width the output has.
+    fn pulse_samples_high(s: &GenSettings) -> i64 {
+        let sampler = gen::Sampler::new(s.shape(), s.f_uhz());
+        (0..gen::TABLE_LEN).filter(|&i| sampler.at(i) >= gen::MID).count() as i64
+    }
+
+    /// Pulse 1 kHz, Duty 10 %: the table has 819 (+-1) samples at or above the middle.
+    fn pulse_1khz(duty: i64) -> GenSettings {
+        let mut s = GenSettings::new();
+        s.set_kind(Kind::Pulse);
+        s.set(Field::Freq, 1_000_000_000);
+        s.set(Field::Duty, duty);
+        s
+    }
+
+    /// The output keeps the Duty the screen shows: a Rise that does not fit beside the width is cut
+    /// at the setting (it gave 25 % for a Duty of 10 %).
+    #[test]
+    fn pulse_rise_wider_than_the_duty_allows_is_cut() {
+        let mut s = pulse_1khz(100);
+        s.set(Field::Rise, 500_000);
+        assert_eq!(s.get(Field::Rise), 200_000, "2 x width");
+        assert!((pulse_samples_high(&s) - 819).abs() <= 1, "{}", pulse_samples_high(&s));
+    }
+
+    /// The mirror case: Duty 90 %, the Fall is limited by the low part of the period.
+    #[test]
+    fn pulse_fall_wider_than_the_low_part_allows_is_cut() {
+        let mut s = pulse_1khz(900);
+        s.set(Field::Fall, 500_000);
+        assert_eq!(s.get(Field::Fall), 200_000, "2 x (period - width)");
+        assert!((pulse_samples_high(&s) - 7372).abs() <= 1, "{}", pulse_samples_high(&s));
+    }
+
+    /// The edge set last keeps its value, the other one gives way (a SCPI message or a recall sets
+    /// Duty, Rise and Fall in a row; with the final values fitting, the last edge set must not be
+    /// held back by the value the other one had before).
+    #[test]
+    fn pulse_edge_set_last_keeps_its_value() {
+        let mut s = pulse_1khz(100);
+        s.set(Field::Rise, 150_000);
+        s.set(Field::Fall, 150_000);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (50_000, 150_000));
+        // Duty 90 -> 10 %, then the edges: the result is the values set
+        let mut s = pulse_1khz(900);
+        s.set(Field::Fall, 200_000);
+        s.set(Field::Duty, 100);
+        s.set(Field::Rise, 150_000);
+        s.set(Field::Fall, 50_000);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (150_000, 50_000));
+    }
+
+    /// A recall sets the Duty and then the edges of the record: the edges of the state before do not
+    /// hold them back.
+    #[test]
+    fn pulse_restore_keeps_the_recorded_edges() {
+        let mut rec = pulse_1khz(100);
+        rec.set(Field::Rise, 150_000);
+        rec.set(Field::Fall, 50_000);
+        let mut s = pulse_1khz(900);
+        s.set(Field::Fall, 200_000);
+        assert!(s.restore(&rec.saved_bytes()));
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (150_000, 50_000));
+        assert_eq!(s.get(Field::Duty), 100);
+    }
+
+    /// A Duty change that leaves no room for the edges cuts both, in their proportion; the width
+    /// on the output stays the Duty.
+    #[test]
+    fn pulse_duty_change_cuts_the_edges_to_the_new_room() {
+        let mut s = pulse_1khz(500);
+        s.set(Field::Rise, 300_000);
+        s.set(Field::Fall, 100_000);
+        s.set(Field::Duty, 100);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (150_000, 50_000));
+        assert!((pulse_samples_high(&s) - 819).abs() <= 1, "{}", pulse_samples_high(&s));
+        let mut s = pulse_1khz(500);
+        s.set(Field::Rise, 300_000);
+        s.set(Field::Width, 100_000);
+        assert_eq!(s.get(Field::Rise), 200_000, "Width cuts like Duty");
+        // Duty 30 -> 90 %: the low part is 100 us, room 200 us for 400 us of edges
+        let mut s = pulse_1khz(300);
+        s.set(Field::Rise, 200_000);
+        s.set(Field::Fall, 200_000);
+        s.set(Field::Duty, 900);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (100_000, 100_000));
+    }
+
+    /// Edges that fit at the new Duty stay as they are.
+    #[test]
+    fn pulse_duty_change_keeps_edges_that_fit() {
+        let mut s = pulse_1khz(500);
+        s.set(Field::Rise, 200_000);
+        s.set(Field::Fall, 200_000);
+        s.set(Field::Duty, 300);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (200_000, 200_000));
+        assert!((pulse_samples_high(&s) - 2457).abs() <= 1, "{}", pulse_samples_high(&s));
     }
 
     /// Arb with a serial test frame: the bit rate follows whenever the kind becomes Arb, not only when the Type is set.

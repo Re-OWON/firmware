@@ -7,6 +7,7 @@ use files::refs::RefIo;
 use ui::note::{FileResult, Message};
 
 mod cold;
+pub(crate) use cold::log_end;
 use cold::{arb_revert, files_body};
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
@@ -82,7 +83,7 @@ pub(crate) fn arb_reload_end(
         return;
     }
     files.arb.abort();
-    arb_revert(acq, fpga, ui, true);
+    arb_revert(acq, fpga, ui, cold::RevertWrite::Replay);
     file_result_note(ui, ms, files::FileResult::BadFile, files.arb.name());
     ui.redraw.request();
 }

@@ -91,9 +91,13 @@ pub struct Acquire {
     /// The segment `select_segment` chose (SEG_SEL is write-only), None after any other bump of the
     /// record generation (start, stop, resume, shot: SEG_SEL is the newest finished segment then).
     seg_pick: Option<u8>,
-    /// The split the recorder writes its records with (`RecordView::split`): set by a start and a
-    /// resume.
+    /// The split of the record the FPGA holds or records (`RecordView::split`): set by a start and
+    /// by the resume that arms.
     split: i16,
+    /// The split of the record shape (PRE / POST) a RUN/STOP inside a screenshot save wrote without
+    /// an arm; None = the registers hold the shape of `split`. The next arm (`shot_release`, a
+    /// RUN/STOP resume) makes it `split`.
+    written_split: Option<i16>,
     /// Segments of the sequence a screenshot stopped (1 = none): the release resumes it with SEG_SEL at the newest of the new one.
     shot_segments: u8,
 }
@@ -112,6 +116,7 @@ impl Acquire {
             scanned: None,
             seg_pick: None,
             split: 0,
+            written_split: None,
             shot_segments: 1,
         }
     }
@@ -180,6 +185,7 @@ impl Acquire {
         self.placed_means = self.means();
         self.last_fe = Some(write_start(bus, &gate.cal, setup, self.placed_means));
         self.split = setup.acq().split_i16();
+        self.written_split = None;
         if let Some(p) = p {
             phase::apply(&mut *bus, p);
         }
@@ -385,15 +391,22 @@ impl Acquire {
             RunState::Running => !self.held(&mut *bus, setup),
         };
         let shot = matches!(self.run, RunState::ShotHold | RunState::Stopped { shot: true });
+        let seg_pick = self.seg_pick;
         self.bump_gen();
         if stop {
             crate::start::stop(&mut *bus, setup);
         } else if shot {
             // the screenshot read-back still runs on the stopped recorder: no RUN / CMD_ARM (a running recorder would
-            // mosaic it); the one resume is `shot_release`'s
-            crate::start::resume_prepare(&mut *bus, setup, &mut self.split);
+            // mosaic it); the one resume is `shot_release`'s. The record and its split stay as they
+            // are until that arm, and so does SEG_SEL (not written here): the picked segment stays.
+            let mut written = self.written_split.unwrap_or(self.split);
+            crate::start::resume_prepare(&mut *bus, setup, &mut written);
+            self.written_split = (written != self.split).then_some(written);
+            self.seg_pick = seg_pick;
         } else {
-            crate::start::resume_setup(&mut *bus, setup, &mut self.split);
+            let mut written = self.written_split.take().unwrap_or(self.split);
+            crate::start::resume_setup(&mut *bus, setup, &mut written);
+            self.split = written;
         }
         self.run = match (stop, shot) {
             (true, _) => RunState::Stopped { shot },
@@ -432,6 +445,7 @@ impl Acquire {
         match self.run {
             RunState::ShotHold => {
                 crate::start::resume_segments(bus, u32::from(self.shot_segments));
+                self.split = self.written_split.take().unwrap_or(self.split);
                 self.run = RunState::Running;
                 self.bump_gen();
             }

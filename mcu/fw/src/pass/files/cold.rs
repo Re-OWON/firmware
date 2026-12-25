@@ -186,16 +186,31 @@ pub(super) fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     let mut kick = time.kick();
     let mut drive = store.drive(&mut kick, &mut usb.disk);
     if let Some((note, _written)) = files.log.poll(&mut drive, ms) {
-        acq.app.set_log_running(false);
-        if note == files::FileResult::NotUsable && source != LogSource::Dmm {
-            // the word is wider than the item box
-            ui.menu.clear_note(ui::menu::Act::LogStart);
-            file_result_note(ui, ms, note, "");
-        } else {
-            log_note(ui, source == LogSource::Dmm, ui::menu::Act::LogStart, dmm::Note::File(note));
-        }
-        ui.redraw.request();
+        log_end(acq, ui, source, note, ms);
     }
+}
+
+/// The end of a data log is told: the menu offers Start again, and the note (menu item box in scope
+/// mode, the DMM note line in DMM mode) says how it ended. The end of the log poll (`log_step`) and
+/// of the log that `FileState::flush_now` ended before a power-off that left the unit on.
+#[inline(never)]
+pub(crate) fn log_end(
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    source: files::logger::LogSource,
+    note: files::FileResult,
+    ms: u32,
+) {
+    acq.app.set_log_running(false);
+    if note == files::FileResult::NotUsable && source != files::logger::LogSource::Dmm {
+        // the word is wider than the item box
+        ui.menu.clear_note(ui::menu::Act::LogStart);
+        file_result_note(ui, ms, note, "");
+    } else {
+        let dmm = source == files::logger::LogSource::Dmm;
+        log_note(ui, dmm, ui::menu::Act::LogStart, dmm::Note::File(note));
+    }
+    ui.redraw.request();
 }
 
 /// The main-loop side of a Gen > Type ARB<n> selection. The generator write (`Acquire::set_gen`,
@@ -222,7 +237,7 @@ pub(super) fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     match arb_start(hw.io(), usb, files, slot, table_lost) {
         Start::Started => {}
         Start::Missing => {
-            arb_revert(acq, &mut hw.fpga, ui, table_lost);
+            arb_revert(acq, &mut hw.fpga, ui, RevertWrite::after(table_lost));
             file_result_note(
                 ui,
                 ms,
@@ -237,41 +252,74 @@ pub(super) fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         }
         Start::NoGenerator => {
             // not our image: no table to replay into, `set_gen` would only meet the image gate
-            arb_revert(acq, &mut hw.fpga, ui, false);
+            arb_revert(acq, &mut hw.fpga, ui, RevertWrite::Nothing);
             let id = fpgamap::image::Loaded::read(&mut hw.fpga).id();
             render_failed(acq, &mut hw.fpga, ui, app::command::GenError::OtherImage { id });
         }
     }
 }
 
+/// What `arb_revert` writes to the generator once the Type went back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RevertWrite {
+    /// The table or the output was disturbed by a load, or the table never held the Type it lands
+    /// on: the settings are rendered anew (`set_gen`).
+    Replay,
+    /// The table that runs is intact: the settings the screen shows are written, settings only
+    /// (`retune_gen`, no gap) when the table is the same, else a new table (`set_gen`).
+    Settings,
+    /// Not this map's image: nothing is written.
+    Nothing,
+}
+
+impl RevertWrite {
+    /// The write after a failed selection: a lost table is rendered again, an intact one stays.
+    pub(super) fn after(table_lost: bool) -> Self {
+        if table_lost { Self::Replay } else { Self::Settings }
+    }
+}
+
 /// A file selection that found no file or whose load failed: the Type (and shape kind) goes back
-/// to the one before (`Command::GenArbRevert`; built-in 0 when the previous one fails too);
-/// `replay` = re-render the settings (the table or the output was disturbed by a load, or the
-/// table never held the Type it lands on): a built-in shape and the output state come back
-/// through `set_gen`, a file slot through a new request marked stale (`Link::replayed`: its own
-/// failure replays built-in 0 too).
+/// to the one before (`Command::GenArbRevert`; built-in 0 when the previous one fails too), the
+/// frequency the file limit cut comes back, and `write` brings the generator to the settings the
+/// screen and SCPI show (every field of the Gen write the selection came with, the output on or
+/// off, the modulation): a built-in shape and the output state come back through `set_gen`, a file
+/// slot through a new request marked stale (`Link::replayed`: its own failure replays built-in 0
+/// too).
 #[inline(never)]
 pub(super) fn arb_revert(
     acq: &mut AcqState,
     fpga: &mut impl fpgamap::Bus,
     ui: &mut UiState,
-    replay: bool,
+    write: RevertWrite,
 ) {
+    let live = acq.acquire.gen_live();
     {
         let (app, mut ports) = acq.app_view(&mut *fpga);
         // never Err: the arm is `Ok(true)` (command_tests
         // gen_type_revert_goes_back_then_to_builtin_0)
         let _ = app.apply(app::command::Command::GenArbRevert, &mut ports);
     }
-    if replay {
-        let (on, g) = (acq.app.gen_settings().on, acq.app.gen_settings().gen());
-        // Err = not this map's image / no calibration: the GEN screen shows the note
-        // (`render_failed`)
-        if let Err(why) = acq.acquire.set_gen(fpga, on.then_some(&g)) {
-            render_failed(acq, fpga, ui, why);
-        }
-        acq.acquire.arb_link().replayed();
+    if write == RevertWrite::Nothing {
+        return;
     }
+    if let Some(live) = &live {
+        acq.app.gen_revert_frequency(live);
+    }
+    let (on, g) = (acq.app.gen_settings().on, acq.app.gen_settings().gen());
+    // Err = not this map's image / no calibration: the GEN screen shows the note (`render_failed`)
+    let written = match (write, on, &live) {
+        (RevertWrite::Settings, true, Some(live)) if scope_core::gen::same_table(live, &g) => {
+            acq.acquire.retune_gen(fpga, &g).map(drop)
+        }
+        (RevertWrite::Settings, false, None) => Ok(()),
+        _ => acq.acquire.set_gen(fpga, on.then_some(&g)).map(drop),
+    };
+    if let Err(why) = written {
+        render_failed(acq, fpga, ui, why);
+    }
+    // a file slot requested here lands on a table that never held it: its own failure replays too
+    acq.acquire.arb_link().replayed();
 }
 
 /// One pass of a running arbitrary-wave file load (one cluster). Ready = the table plays with the
@@ -303,7 +351,7 @@ pub(super) fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
                 Err(why) => {
                     // no calibration record / not this map's image: the generator's reason
                     files.arb.abort();
-                    arb_revert(acq, fpga, ui, files.arb.table_lost());
+                    arb_revert(acq, fpga, ui, RevertWrite::after(files.arb.table_lost()));
                     render_failed(acq, fpga, ui, why);
                 }
             }
@@ -311,7 +359,7 @@ pub(super) fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         }
         ArbPass::Failed(note) => note,
     };
-    arb_revert(acq, fpga, ui, files.arb.table_lost());
+    arb_revert(acq, fpga, ui, RevertWrite::after(files.arb.table_lost()));
     file_result_note(ui, ms, note, files.arb.name());
     ui.redraw.request();
 }

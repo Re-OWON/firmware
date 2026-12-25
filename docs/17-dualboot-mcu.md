@@ -139,7 +139,9 @@ Way back. `RESTORE.UPP` is a `REOWON.UPP` whose app is the restorer, running fro
 bootloader never uses). Our bootloader installs it as an app, the restorer starts:
 
 1. Refused before any erase: no whole `STOCKBL.BIN` of a known bootloader, or no good `Scope.upp` of the original format
-   (CRC, title, an app section that fits below the status page).
+   (CRC, title, an app section that fits below the status page), or one without an FPGA image. Our own `Scope.upp` has the same
+   name and format, but its FPGA section is empty (`toolchain/package/package.py`): the original bootloader would install the
+   installer from it and undo the way back.
 2. Swap with 17 pages: interim page 0, pages 1-16 (0x08000800-0x080087FF) from the backup, the status page from the backup
    with the update flag set (the flag word last), final page 0, reset.
 3. The original bootloader installs the vendor's `Scope.upp` as in install stage 1.

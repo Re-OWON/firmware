@@ -112,19 +112,12 @@ pub(super) fn menu_act_run(
         let started = {
             let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
             let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-            app.selfcal_begin(&mut ports, ms)
+            app.selfcal_start(&mut ports, ms)
         };
-        if started {
-            ui.menu.set_selfcal_running();
-        } else {
+        match started {
+            Ok(()) => ui.menu.set_selfcal_running(),
             // the first step did not start -> the stored correction back in RAM (not ZERO)
-            selfcal_end(
-                ui,
-                ui::selfcal_note::SelfCalNote::NoAcquisition,
-                &files.saver.saved.selfcal,
-                acq,
-                hw,
-            );
+            Err(note) => selfcal_end(ui, note, &files.saver.saved.selfcal, acq, hw),
         }
         ui.redraw.request();
     } else if a == ui::menu::Act::Unsafe {
@@ -221,13 +214,20 @@ pub(super) fn file_act(
             clock: hw.clock,
             ac: &mut acq.acquire,
         };
-        if screenshot_flash(&mut glass, &state, &mut files.exports.shot).is_some() {
-            shot_mark(&mut files.shot_from_key, shot_key);
-        } else {
-            // the request was refused (a save still removes its failed file, or the read-out
-            // refuses the claim)
-            ui.menu.set_note(a, "Busy");
-            ui.redraw.request();
+        match screenshot_flash(&mut glass, &state, &mut files.exports.shot) {
+            Ok(_) => shot_mark(&mut files.shot_from_key, shot_key),
+            Err(refused) => {
+                // refused: a save still removes its failed file, or the read-out refuses the
+                // claim; or a failed band push left the glass part old (no true picture to save)
+                ui.menu.set_note(
+                    a,
+                    match refused {
+                        ShotRefused::Busy => "Busy",
+                        ShotRefused::GlassCut => "Draw failed",
+                    },
+                );
+                ui.redraw.request();
+            }
         }
     } else {
         let ch = acq.app.settings().get(ui::menu::Setting::FileSource) as usize & 1;

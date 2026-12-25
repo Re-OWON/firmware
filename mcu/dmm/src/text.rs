@@ -1,4 +1,5 @@
 //! The texts of a reading: the DMM screen shows them and the data log writes them.
+use crate::stats::StatValue;
 use crate::{Reading, Unit, range_name};
 use core::fmt::Write;
 use scope_core::text::{Text24, fixed};
@@ -29,6 +30,26 @@ pub fn range_text(r: &Reading) -> Text24 {
     let _ = t.write_str(if r.auto { "Auto " } else { "Manual " });
     if let Some(func) = r.func {
         let _ = t.write_str(range_name(func, r.range_index()));
+    }
+    t
+}
+
+/// One statistics line: `label`, then the value with its decimals and its unit ("Max 1.000 MΩ"; a
+/// value without a unit has none), or "----" before the first reading. At most 4 + 15 bytes.
+pub fn stat_text(label: &str, v: Option<&StatValue>) -> Text24 {
+    let mut t = Text24::new();
+    let _ = t.write_str(label);
+    match v {
+        Some(v) => {
+            let _ = fixed(&mut t, v.negative, u64::from(v.count), u32::from(v.exp));
+            if v.unit != Unit::None {
+                let _ = t.write_char(' ');
+                let _ = t.write_str(v.unit.text());
+            }
+        }
+        None => {
+            let _ = t.write_str("----");
+        }
     }
     t
 }

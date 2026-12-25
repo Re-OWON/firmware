@@ -16,6 +16,7 @@ use ui::gen_screen::{Field, Kind};
 use ui::menu::Setting;
 
 mod bench;
+mod dmm_sets;
 mod paged;
 
 /// APP-104: no two sibling keywords share a long or short form (the first match would hide one).
@@ -849,7 +850,7 @@ fn dmm_auto_rel_hold_keys_and_the_held_reading() {
     b.run(":DMM:AUTo ON");
     assert_eq!(b.i.dmm.queued().unwrap().steps()[0], ChipKey::Auto.step());
     b.run(":DMM:REL ON");
-    assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()]);
+    assert_eq!(b.i.dmm.queued().unwrap().steps().last(), Some(&ChipKey::Rel.step()));
     b.run(":DMM:HOLD ON");
     b.i.dmm.set_last(Some(reading(Func::Dcv, Input::V, 2, Unit::V, 1234, 2, false)));
     assert_eq!(b.run(":DMM:HOLD?;:DMM:MEAS?"), "ON;1.2340e+00", "held = the frozen reading");
@@ -1169,7 +1170,7 @@ fn ramp_codes(ch: usize) -> Vec<i8> {
     (0..scope_core::window::SCREEN_POINTS).map(|k| (k as i32 - 50 + ch as i32 * 7) as i8).collect()
 }
 
-/// Fake read-out of a running roll record with 150 written points (the last 150 of the ramp) / none.
+/// Fake read-out of a roll record with 150 written points (the last 150 of the ramp) / none.
 fn roll_partial_codes(_: usize) -> Vec<i8> {
     (0..150).map(|k| k as i8).collect()
 }
@@ -1177,7 +1178,7 @@ fn roll_empty_codes(_: usize) -> Vec<i8> {
     Vec::new()
 }
 
-/// A running roll record answers CHn? with the written points only (header = count, 0 = no data bytes);
+/// A roll record answers CHn? with the written points only (header = count, 0 = no data bytes);
 /// The fw facts are read when a handler first asks, all of them in one sample: none for `*IDN?`
 /// and the App's own values, one for a message of several queries, one more for the run a CHn?
 /// record resumes, whose HEAD gives the popped points.
@@ -2202,6 +2203,9 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     let mut b = Bench::new();
     b.app.settings.set_decode(on);
     b.facts.stopped = true;
+    // list off: the key holds the window and rate of its setup; this record's (9600 baud, 8 samples
+    // a bit) is not one a setup gives: no shown setup = no window to compare (see paged.rs)
+    b.app.acq_setup = None;
 
     // list off: the window's decode is page 0 (the console DECODE? list: 'A' 'B'), later pages are empty
     let rec = uart_record(b"AB", 8000, DEC_RATE);
@@ -2209,6 +2213,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     decoded(&mut j, Key::new(1, on, win, DEC_RATE), &rec);
     assert_eq!(j.entries().0.iter().map(|e| e.byte()).collect::<Vec<_>>(), b"AB");
     b.facts.decode = leak(j);
+    b.facts.record_gen = 1;
     assert_eq!(b.run(":DEC:COUN?"), "2");
     let page0 = b.run(":DEC:DATA? 0");
     let rows: Vec<&str> = page0.split("\r\n").collect();
@@ -2237,6 +2242,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
         "no setter, no `#` block: DATA takes no set form"
     );
 
+    b.app.acq_setup = Some(Setup::default());
     // list on: 70 frames = pages of 64 and 6 entries; another page is -230 + the table moves, then the page answers
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
     let rec = uart_record(&bytes, 32768, DEC_RATE);
@@ -2245,6 +2251,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
     b.facts.decode = leak(j);
+    b.facts.record_gen = 2;
     assert_eq!(b.run(":DEC:COUN?"), "70");
     let page0 = b.run(":DEC:DATA? 0");
     assert_eq!(page0.matches("\r\n").count(), 64);
@@ -2342,6 +2349,7 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
     b.facts.decode = leak(j);
+    b.facts.record_gen = 3;
     assert_eq!(b.run(":DEC:COUN?"), "261");
     let mut rows_seen = 0;
     for page in 0..=4u8 {
@@ -2610,6 +2618,12 @@ fn reset_restores_decode_options() {
     b.no_error();
 }
 
+/// The link takes the queued chip keys and is done with them (fw pass/dmm.rs).
+fn link_sends(b: &mut Bench) {
+    assert!(b.i.dmm.next_plan(false).is_some());
+    assert!(b.i.dmm.next_plan(false).is_none());
+}
+
 /// REL and AUTO-off are key presses the chip shows some frames later: a set repeated before a frame shows the first
 /// presses nothing more, and the query answers the asked state; a frame that shows it, a refusing chip (frames pass
 /// without the flag) and a new DMM start end the ask.
@@ -2620,7 +2634,7 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     b.run(":DMM:REL ON;REL ON");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()], "one press");
     assert_eq!(b.run(":DMM:REL?"), "ON", "asked, no frame yet");
-    b.i.dmm.drop_plan();
+    link_sends(&mut b);
     b.run(":DMM:REL ON"); // a later message, still no frame
     assert!(b.i.dmm.queued().is_none(), "no second press");
     b.no_error();
@@ -2632,7 +2646,7 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     assert_eq!(b.run(":DMM:REL?"), "ON");
     b.run(":DMM:REL OFF;REL OFF;REL?");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Rel.step()]);
-    b.i.dmm.drop_plan();
+    link_sends(&mut b);
     // the chip refused: frames pass with the old flag, the ask expires and the next set presses again
     for _ in 0..4 {
         b.i.dmm.set_frames(b.i.dmm.frames() + 1);
@@ -2640,14 +2654,14 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     assert_eq!(b.run(":DMM:REL?"), "ON");
     b.run(":DMM:REL OFF");
     assert!(b.i.dmm.queued().is_some());
-    b.i.dmm.drop_plan();
+    link_sends(&mut b);
 
     // AUTo OFF steps the range once; the second OFF waits for the frame
     let mut b = dmm_bench(reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, true));
     b.run(":DMM:AUTo OFF;AUTo OFF;AUTo?");
     assert_eq!(b.i.dmm.queued().unwrap().steps(), &[ChipKey::Range.step()]);
     assert_eq!(b.run(":DMM:AUTo?"), "OFF");
-    b.i.dmm.drop_plan();
+    link_sends(&mut b);
     b.run(":DMM:AUTo OFF");
     assert!(b.i.dmm.queued().is_none());
     let manual = dmm::Reading { auto: false, ..b.i.dmm.last().unwrap() };

@@ -4,7 +4,7 @@ use crate::pass::image::about_close;
 use crate::pass::menu_effects::{MenuEffects, menu_effects};
 use crate::pass::notes::{file_result_note, shot_mark};
 use crate::pass::screen::{
-    BandHw, FrameState, Glass, ScanPage, screen_view, screenshot_flash, task_percent,
+    BandHw, FrameState, Glass, ScanPage, ShotRefused, screen_view, screenshot_flash, task_percent,
 };
 use crate::pass::selfcal::{CancelCause, selfcal_cancel, selfcal_end, table_state_set};
 use crate::pass::state::{
@@ -203,7 +203,20 @@ pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, m
     // the decode event list's page: the table cursor's (a different page of a done list re-decodes the held record
     // on the next run read; refused while no list key or a read runs: asked again next pass)
     if files.exports.decode_csv.idle() {
-        let _ = acq.decode.set_page(ui.menu.list_cursor().page());
+        // a finished list smaller than the cursor's number (another record, protocol or baud, or a
+        // `:DECode:DATA?` page past the end) brings the cursor to its last entry; not while a SCPI
+        // query waits for the page it asked
+        let cursor = ui.menu.list_cursor();
+        let kept = acq
+            .decode
+            .page()
+            .filter(|_| !usb.scpi.busy())
+            .map_or(cursor, |p| cursor.within(p.total));
+        if kept != cursor {
+            ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(kept));
+            ui.redraw.request();
+        }
+        let _ = acq.decode.set_page(kept.page());
     }
     // a menu action runs its body (cold flash, mcu/fw/memory.x) once; per pass only this take
     if let Some(a) = ui.act.take() {
@@ -309,6 +322,60 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
 mod tests {
     use super::cold::key_press;
     use crate::console_cmd::host_harness::{Harness, drive_with};
+
+    /// A Stop, or a mode change, before the log's file is made (the PC's transfer holds the drive
+    /// for some passes).
+    #[test]
+    fn a_log_stopped_before_its_file_exists_is_told_and_the_menu_offers_start() {
+        use app::scpi_tree::Mode;
+        use ui::menu::Act;
+        for by_key in [true, false] {
+            let mut h = Harness::boot(drive_with(&[]));
+            let ms = h.ms;
+            let (hw, w, ..) = h.s.split();
+            super::log_act(w.acq, w.ui, w.files, ms, Act::LogStart);
+            assert!(w.acq.app.settings().log_running() && w.files.log.active());
+            if by_key {
+                super::log_act(w.acq, w.ui, w.files, ms, Act::LogStop);
+            } else {
+                let (app, mut ports) = w.acq.app_view(&mut hw.fpga);
+                app.mode_key(&mut ports);
+                assert_eq!(app.mode(), Mode::Dmm);
+            }
+            h.passes(2);
+            assert!(!h.s.acq.app.settings().log_running(), "by key {by_key}");
+            assert!(h.s.files.log.idle());
+            assert_eq!(h.s.ui.menu.note(Act::LogStart), Some("Log stopped"), "by key {by_key}");
+        }
+    }
+
+    /// A power-off that does not switch the unit off (USB supply) ended the log in `flush_now`: its
+    /// end is told like the end of a normal stop (note, menu flag): the menu offers Start again.
+    #[test]
+    fn a_log_ended_by_a_power_off_is_told_and_the_menu_offers_start() {
+        use ui::menu::Act;
+        let end_note = |power_off: bool| {
+            let mut h = Harness::boot(drive_with(&[]));
+            let ms = h.ms;
+            let (_, w, ..) = h.s.split();
+            super::log_act(w.acq, w.ui, w.files, ms, Act::LogStart);
+            h.passes(40);
+            assert!(h.s.acq.app.settings().log_running() && h.s.files.log.active());
+            if power_off {
+                h.s.power.auto_off_due = true;
+            } else {
+                let (_, w, ..) = h.s.split();
+                super::log_act(w.acq, w.ui, w.files, ms, Act::LogStop);
+            }
+            h.passes(2);
+            assert!(h.s.files.log.idle(), "power off {power_off}");
+            assert!(!h.s.acq.app.settings().log_running(), "menu flag, power off {power_off}");
+            h.s.ui.menu.note(Act::LogStart).map(str::to_owned)
+        };
+        let by_stop = end_note(false);
+        assert!(by_stop.is_some());
+        assert_eq!(end_note(true), by_stop, "the same end note as a Stop gives");
+    }
 
     /// A press in the pass of a queued menu action (a console KEY in the pass of a panel
     /// key) is not taken: it must not replace the action in the slot, nor move the menu.

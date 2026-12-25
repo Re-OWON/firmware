@@ -9,6 +9,7 @@ use crate::controls::put_h_pos;
 use core::fmt::{self, Write};
 use scope_core::acq::{Sweep, TIMEBASES, tb_ns};
 use scope_core::channel::ChannelId;
+use scope_core::decode::job::window_part_of;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::measure::{self, Kind, Value};
 use scope_core::setup::Setup;
@@ -592,12 +593,37 @@ pub(super) static SYSTEM: [Node<Instrument>; 2] = [
 
 // ---- decode list ----
 
-/// The decode state a list query needs: stopped and the decode on, else -221 (RUN decodes only the last live window).
+/// The decode state a list query needs, with this message's sets: stopped and the decode on, else
+/// -221 (RUN decodes
+/// only the last live window).
 fn decode_held(i: &Remote) -> Result<(), Error> {
-    if !i.stopped() || !scope_core::decode::menu::is_on(i.app().settings.decode()) {
+    if !i.stopped() || !scope_core::decode::menu::is_on(i.decode_opts()) {
         return Err(Error::SETTINGS_CONFLICT);
     }
     Ok(())
+}
+
+/// A set of this message makes the held list old: other decode options, another segment, or (list
+/// off: the key holds the display window and the rate) a window of the staged setup that is not
+/// the shown one.
+fn list_outdated(i: &Remote) -> bool {
+    let segment = i.pending.last(Op::Segment(0));
+    i.decode_opts() != i.app().settings.decode()
+        || segment.is_some_and(|s| s != Op::Segment(i.facts().seg.index))
+        || (!i.app().settings.decode_list()
+            && i.pending_user().zip(i.app().acq_setup().as_ref()).is_some_and(|(staged, shown)| {
+                let rec = i.shown_record();
+                window_part_of(staged, &rec) != window_part_of(shown, &rec)
+            }))
+}
+
+/// The held list is of the options, the record and (list off) the window of now: a set of an
+/// earlier message is applied before the job took it, and the job's list is of the options and the
+/// window before it until then.
+fn list_of_now(i: &Remote) -> bool {
+    let rec = i.shown_record();
+    let now = i.app().acq_setup().as_ref().map(|s| (s, &rec));
+    i.facts().decode.lists_of(rec.gen, i.app().settings.decode(), now)
 }
 
 /// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..:
@@ -607,7 +633,11 @@ fn decode_held(i: &Remote) -> Result<(), Error> {
 /// (decode list on: the table's page) or the window's decode (list off: page 0, later pages empty)
 /// is answered at once; another list page moves the table to it and suspends the message like a
 /// CHn? (`Need::Page`: the fw resumes it once the held record re-decoded; -230 when the fw's
-/// deadline passes first). -221 while running or with the decode off, -222 past page 255.
+/// deadline passes first). -221 while running or with the decode off, -222 past page 255. -221 also
+/// for a held page
+/// that a set of this message makes old: the job holds it until its next take run, so the fw's wait
+/// for the page would
+/// end at once with the old rows.
 /// A page larger than the transport's reply buffer (fw USBTMC OUTPUT_SIZE / CDC TxQueue, 1024 B)
 /// streams: a row that does not fit (the message's final LF kept free) suspends the query at that
 /// row (`Need::Room`), the fw sends the partial reply (USBTMC: transfers without
@@ -627,7 +657,8 @@ pub(super) fn decode_data_query(
     if reply == Suspended::Late {
         return Err(Error::DATA_STALE.into());
     }
-    let Some(p) = i.facts().decode.remote_page(Some(page)) else {
+    let held = i.facts().decode.remote_page(Some(page));
+    let Some(p) = held.filter(|_| list_outdated(i) || list_of_now(i)) else {
         if matches!(reply, Suspended::Continue(_)) {
             return Err(Error::DATA_STALE.into());
         }
@@ -635,6 +666,9 @@ pub(super) fn decode_data_query(
         i.suspended = Suspended::Asked(Need::Page { page, list });
         return Err(Stop::Suspended);
     };
+    if list_outdated(i) {
+        return Err(Error::SETTINGS_CONFLICT.into());
+    }
     let next = match reply {
         Suspended::Continue(Need::Room { row }) => Some(usize::from(row)),
         _ => None,
@@ -668,11 +702,15 @@ pub(super) fn decode_data_query(
 }
 
 /// `:DECode:COUNt?` = the entries of the whole stopped record (the list's count, whichever page shows); -230 while the
-/// held record is decoding.
+/// held record is decoding, -221 after a set of this message that makes the list old.
 fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     decode_held(i)?;
-    let p = i.facts().decode.remote_page(None).ok_or(Error::DATA_STALE)?;
+    if list_outdated(i) {
+        return Err(Error::SETTINGS_CONFLICT);
+    }
+    let held = i.facts().decode.remote_page(None).filter(|_| list_of_now(i));
+    let p = held.ok_or(Error::DATA_STALE)?;
     write!(out, "{}", u32::from(p.total))?;
     Ok(())
 }

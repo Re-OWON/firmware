@@ -5,6 +5,7 @@ use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiSta
 use crate::{Hw, acquire, clock, display, dma, msc, take_run};
 use files::shot::ShotIo;
 use scope_core::readout::ReadOut;
+use ui::sweep::SweepEnd;
 
 mod cold;
 pub(crate) use cold::show_busy_page;
@@ -110,6 +111,7 @@ macro_rules! screen_view {
                 mask: $ui.readout.mask(),
                 meas_values: $ui.readout.meas(),
                 meas_stats: $ui.readout.stats(),
+                bode_plot: $acq.app.bode_plot(),
                 power: $power.input,
                 triggered: $acq.acquire.engine.triggered(),
                 trig_means: $acq.acquire.engine.trig_means(),
@@ -160,21 +162,32 @@ pub(crate) struct Glass<'a, B: fpgamap::Bus> {
 
 /// Screenshot(target flash) (Save > File > Image, console SCREENSHOT FLASH): upload this pass's screen (sweep finished)
 /// before uploads are held, stop a running recorder for the read-back (acquire::shot_hold), request IMAGE<File no.>.BMP
-/// (ShotIo: one cluster per pass; its end line `SAVE ...`). Result = the number of the started file; None = the request was refused
-/// (a save runs or the read-out claim is refused: the recorder stays as it is, the caller says "Busy").
+/// (ShotIo: one cluster per pass; its end line `SAVE ...`). Result = the number of the started file, or why the request was
+/// refused (`ShotRefused`; the recorder stays as it is).
 #[inline(never)]
 pub(crate) fn screenshot_flash(
     g: &mut Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
     shot: &mut ShotIo,
-) -> Option<u8> {
-    finish_sweep(g, s);
+) -> Result<u8, ShotRefused> {
+    if finish_sweep(g, s) == SweepEnd::Cut {
+        return Err(ShotRefused::GlassCut);
+    }
     let number = s.view.screen.user.get(ui::menu::Setting::FileNumber);
     if !shot.request(number, g.ac.readout()) {
-        return None;
+        return Err(ShotRefused::Busy);
     }
     shot_hold_scope(g.ac, g.fpga, s.view.mode, s.view.setup()); // one record over the whole read-back
-    Some(number)
+    Ok(number)
+}
+
+/// Why a screenshot does not start.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ShotRefused {
+    /// A save runs or the read-out claim is refused.
+    Busy,
+    /// A band push failed while the screen was drawn: the glass is part new, part old (`SweepEnd::Cut`).
+    GlassCut,
 }
 
 /// Stop the running recorder for a screenshot read-back (acquire::shot_hold) on the scope screen only: the DMM and GEN
@@ -200,9 +213,10 @@ fn held_now(
     setup.is_some_and(|s| engine.held(fpga, s))
 }
 
-/// A running / requested band sweep finished now with this pass's state (FRAME? and both screenshot targets).
+/// A running / requested band sweep finished now with this pass's state (FRAME? and both screenshot targets);
+/// only the screenshots read the glass back, so only they look at the result.
 #[inline(never)]
-pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<'_>) {
+pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<'_>) -> SweepEnd {
     if g.sweep.idle() {
         *g.held_drawn = held_now(&g.ac.engine, s.view.setup(), g.fpga);
     }
@@ -214,7 +228,7 @@ pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<
         &mut |f| draw_screen(f, &s.view, held),
         BandHw { fpga: g.fpga, dma: g.dma, clock: g.clock },
         s.view.lamp.duty(s.view.screen.user),
-    );
+    )
 }
 
 /// The whole screen into `frame` (one band of the sweep).
@@ -325,7 +339,7 @@ pub(crate) fn sweep_finish(
     draw: &mut dyn FnMut(&mut ui::Frame),
     io: BandHw<'_, impl fpgamap::Bus>,
     backlight: u16,
-) {
+) -> SweepEnd {
     let BandHw { fpga, dma, clock } = io;
     sweep.finish(
         frame,
@@ -336,7 +350,7 @@ pub(crate) fn sweep_finish(
             backlight,
         },
         || redraw.take(),
-    );
+    )
 }
 
 /// What a start needs to put the page of the capture phase on the glass before a scan, which holds

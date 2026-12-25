@@ -95,8 +95,8 @@ Builds with `debug-cmds` only:
 | `CALIB?` | `SYSTEM/CALIB.BIN` against the factory calibration in the internal flash | `CALIB <state>[: <why>]` |
 | `SHOT?`, `SHOT? <us>` | compares the glass with the drawn frame, key pixels left out; us = wait between two reads | `%SHOT` `screen.rs` `shot`, or `ERR SHOT? busy` |
 | `FRAME?` | the drawn screen, no read-back; for `uirender --frame` | the lines of `fpgamap/src/glass/frame_dump.rs`, or `FRAME abort <row>` when the host takes no bytes |
-| `SCREENSHOT` | the read-back of the glass; for `uirender --shot`; a running recorder pauses | the lines of `fpgamap/src/glass/shot_stream.rs`, `SHOT abort <row> <host\|ready\|stale>`, or `ERR SCREENSHOT busy` |
-| `SCREENSHOT FLASH` | Save > File > Image | `SCREENSHOT flash IMAGE<n>.BMP`, later the `SAVE` line; or `ERR SCREENSHOT busy` |
+| `SCREENSHOT` | the read-back of the glass; for `uirender --shot`; a running recorder pauses | the lines of `fpgamap/src/glass/shot_stream.rs`, `SHOT abort <row> <host\|ready\|stale>`, `ERR SCREENSHOT busy`, or `ERR SCREENSHOT screen not complete, retry` |
+| `SCREENSHOT FLASH` | Save > File > Image | `SCREENSHOT flash IMAGE<n>.BMP`, later the `SAVE` line; `ERR SCREENSHOT busy`, or `ERR SCREENSHOT screen not complete, retry` |
 | `PIX? <p>` | 16 pixels of the read-back from pixel p, row by row | `%PIX` `PIX <p> <16 x hex RGB565>[ timeout]`, or `ERR PIX? busy` |
 | `XW <dset> <frames> [<seed>] [N\|D]` | bus write test: random frames written at this data setup, read back at the boot timing; `N` = a second write after each word, `D` = DMA | `%XW` `screen.rs` `xw`, or `ERR XW busy` |
 | `SCPI <message>` | one program message for the SCPI engine | the response message, nothing without a query; errors by `SCPI :SYST:ERR?`; `ERR SCPI busy (USBTMC read in progress)` |
@@ -121,7 +121,7 @@ Builds with `debug-cmds` only:
 | `FE?` | words of the last front-end write | `%FE` `selfcal.rs` `fe` |
 | `PHASE?` | capture phase, how it was chosen, last scan | `%PHASE` `selfcal.rs` `phase` |
 | `PHASE SCAN` | scans again, then restarts the acquisition; a clean result is stored; refused while a held record would be lost | the `PHASE?` line, `%PHERR` `PHASE ERR <why>`, or `ERR PHASE SCAN <why>` (nothing done) |
-| `PHASE LOG? <page>` | records of the last scan, 12 per page | `%PLOG` `selfcal.rs` `plog` |
+| `PHASE LOG? <page>` | records of the last scan, 12 per page, page 0..3 | `%PLOG` `selfcal.rs` `plog` |
 | `PHASE <0..63>` | this phase until the next FPGA configuration | the `PHASE?` line, or `ERR PHASE no scope image` |
 | `SHADOW`, `SHADOW FFT <8\|16> <1\|2> <RECT\|HANN\|FLAT> [RAW]` | one take run on the held record, with the FFT; `RAW` keeps the input codes and computes nothing. Send `SHADOW LOOP 0` first: the loop starts its next run at once | `SHADOW started` or `ERR SHADOW <why>` |
 | `SHADOW DEFER <0\|1\|2>` | deferred FFT compute: off, a step per pass while the next FFT is wanted, a step per pass only when overdue | `SHADOW DEFER <n>` |

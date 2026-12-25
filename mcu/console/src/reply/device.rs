@@ -369,7 +369,7 @@ mod tests {
             skipped: m,
             errors: m,
             spi: SpiState::WrongId(m),
-            set: "Defaults",
+            set: "OtherVersion",
             seq: m,
             saves: m,
             save_errors: m,
@@ -690,7 +690,7 @@ mod tests {
         let w = DmmLink {
             open: true,
             power: true,
-            link: "Up",
+            link: "Starting",
             busy: true,
             bytes: u32::MAX,
             frames: u32::MAX,
@@ -704,7 +704,7 @@ mod tests {
         let t = text(dmm(&w, &frames)); // worst case: `last` dropped, the reply still whole
         assert_eq!(
             t,
-            "%DMM 1 1 Up 1 -1 -1 -1 3 1 ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff\r\n"
+            "%DMM 1 1 Starting 1 -1 -1 -1 3 1 ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff\r\n"
         ); // the host text keeps no ` last` here (the host decoder's selftest: the whole reply is 5 lines)
         // real frames (9 bytes, minutes of uptime): `last` on the first line and all four F lines
         let good = [0x31u8, 0, 0x12, 0x0c, 1, 0x20, 0, 0xaa, 0x55];

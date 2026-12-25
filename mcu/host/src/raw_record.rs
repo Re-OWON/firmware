@@ -392,7 +392,7 @@ mod tests {
             // a record cut at the line limit: the `~` mark, with the partial last token or without
             assert!(text_of_record(&format!("{rec}~")).unwrap_err().contains("cut"), "{rec}");
             let words = rec.split(' ').count();
-            if words > 1 && !rec.starts_with("%SETUP3") {
+            if words > 1 {
                 let short = rec.rsplit_once(' ').unwrap().0;
                 assert!(text_of_record(short).is_err(), "one word short: {short}");
                 assert!(

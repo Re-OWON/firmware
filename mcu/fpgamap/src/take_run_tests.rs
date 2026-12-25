@@ -573,6 +573,59 @@ fn a_refused_start_keeps_the_results_of_the_run_before() {
     assert!(results(&sh) == before, "the refused start changed a result");
 }
 
+/// The user turns the FFT zoom and start bin while a run computes its own FFT (not deferred).
+/// The run's result is of the old view: at its Done it must not clear the restart, so the next run
+/// (even with `may_keep`) takes a new FFT of the live view. Without the change the same next run
+/// keeps the result.
+#[test]
+fn fft_view_turned_during_a_run_is_taken_again() {
+    let s = setup();
+    let view_a = fft::Fft { on: true, size: fft::Size::K8, ..fft::Fft::DEFAULT };
+    let view_b = fft::Fft { zoom: 1, start_bin: 100, ..view_a };
+    let one_run = |sh: &mut TakeRunner, turn: Option<&fft::Fft>, may_keep: bool| {
+        let mut m = model(&s);
+        let reads = RunReads {
+            fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
+            may_keep,
+            ..Default::default()
+        };
+        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+        sh.start(&mut m, rec, reads, 0, Holder::TakeRun).expect("start");
+        if let Some(v) = turn {
+            sh.set_fft_view(v);
+        }
+        run(sh, &mut m, &s);
+        sh.upload_spans(&mut m, true);
+    };
+    let start = || {
+        let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
+        sh.set_fft_view(&view_a);
+        sh
+    };
+    // the drawing of a run of the view alone
+    let alone = |v: &fft::Fft| {
+        let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
+        sh.set_fft_view(v);
+        one_run(&mut sh, None, false);
+        sh.bufs.frame.shown()[1]
+    };
+    let (shown_a, shown_b) = (alone(&view_a), alone(&view_b));
+    assert!(shown_a != shown_b, "premise: zoom x2 and the start bin change the drawing");
+    // the view turned during run 1: run 2 (may_keep) takes a new FFT and draws view B
+    let mut sh = start();
+    one_run(&mut sh, Some(&view_b), false);
+    one_run(&mut sh, None, true);
+    let kept = sh.fft().expect("no FFT result").summary.kept;
+    assert!(!kept, "run 2 kept the spectrum of the old view");
+    assert!(sh.bufs.frame.shown()[1] == shown_b, "run 2 does not show view B");
+    // control: no turn, the same run 2 keeps the result
+    let mut sh = start();
+    one_run(&mut sh, None, false);
+    one_run(&mut sh, None, true);
+    assert!(sh.fft().expect("no FFT result").summary.kept, "no turn: run 2 keeps the result");
+    assert!(sh.bufs.frame.shown()[1] == shown_a);
+}
+
 /// The drawn composite lane 1 follows a trace-restarting FFT view change (Zoom / Mode /
 /// Window) within a few loop runs, whatever the press hits: between runs, a run carrying a fresh take, a kept run with
 /// a deferred FFT pending. Loop emulation of fw pass/take_run.rs: FFT pacing (may_keep on 2 of 3
@@ -2336,6 +2389,65 @@ fn held_decode_rides_on_the_loop_runs() {
         assert_eq!(job.phase(), phase, "run {run}");
     }
     assert_eq!(job.entries().0, &want[..]);
+}
+
+/// A held roll that was stopped after 1000 of its 32K samples, decode on: a window before the
+/// written part ends the decode with an empty list in one run, and no later run reads for it. The
+/// window over the written part (panned there) then decodes that part.
+#[test]
+fn held_decode_of_an_unwritten_window_ends_empty() {
+    use scope_core::decode::menu::{BAUDS, DecodeItem};
+    use scope_core::decode::{
+        self,
+        job::{DecodeJob, Phase},
+    };
+    const WRITTEN: u16 = 1000;
+    let centred = Setup { depth: Depth::K32, tb: scope_core::acq::ROLL_FROM_TB, ..setup() };
+    assert!(centred.acq().roll(centred.sweep, centred.xy));
+    let newest = scope_core::window::Window::h_range_ps(&centred.acq()).0;
+    let rate = (centred.acq().derive().rate_milli_sps() / 1000) as u32;
+    let code =
+        (0..BAUDS.len()).rev().find(|&c| rate / BAUDS[c] >= 8).expect("a baud the rate samples");
+    let options =
+        DecodeItem::Baud.put(DecodeItem::Decode.put(decode::menu::DEFAULT, 1), code as u8);
+    let spb = (rate / BAUDS[code]) as usize;
+    let pat = &scope_core::decode::patterns::PATTERNS[0];
+    let lane0: Vec<i8> = (0..65536)
+        .map(|k| if pat.level(k / spb % pat.nbits as usize) { 50 } else { -50 })
+        .collect();
+    let mut job = DecodeJob::new();
+    // (window position, runs with a decode read, the list is empty)
+    for (h_pos_ps, reads, empty) in [(0, 1, true), (newest, 2, false), (0, 1, true)] {
+        let s = Setup { h_pos_ps, ..centred };
+        let key = decode::job::want(options, false, Some(&s), &REC, |_| true).expect("held key");
+        assert!(!key.live);
+        for run in 0..4 {
+            let read = job.run_take(Some(key), 0);
+            assert_eq!(read.is_some(), run < reads, "h_pos {h_pos_ps} run {run}");
+            let (mut sh, _ro) = fresh();
+            let mut m = model_of(&s, [&lane0, &record(1)]);
+            m.live.as_mut().expect("the roll record").length = WRITTEN;
+            let started = sh.start(
+                &mut m,
+                RunRecord { setup: Some(&s), held: true, view: REC },
+                RunReads { decode: read, ..Default::default() },
+                0,
+                Holder::TakeLoop,
+            );
+            assert_eq!(started, Ok(false));
+            let mut steps = 0;
+            while sh.active() {
+                sh.poll(&mut m, Some(&s), 0, REC, &mut job);
+                steps += 1;
+                assert!(steps < 100_000);
+            }
+            assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+            assert_eq!(job.phase() == Phase::Done, run + 1 >= reads, "h_pos {h_pos_ps} run {run}");
+        }
+        assert_eq!(job.entries().0.is_empty(), empty, "h_pos {h_pos_ps}");
+        let page = job.remote_page(Some(0)).expect("the decode is done");
+        assert_eq!((page.entries.is_empty(), page.total == 0), (empty, empty), "h_pos {h_pos_ps}");
+    }
 }
 
 /// The rows of the written part (TAKE_LEN, TAKE_START, TAKE_REF) hold their value from the grant on, so a run reads them

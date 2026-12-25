@@ -334,11 +334,16 @@ fn trend_restart_range_and_gating() {
         [2000],
         "a run without a value pushes nothing"
     );
-    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(5_000_000))]), &tr, true);
+    let mut reset = freq_stats(&[Some(Value::MilliHz(2_000_000)), None]);
+    reset.clear();
+    let mut all = [None; Kind::COUNT];
+    all[Kind::Freq.index()] = Some(Value::MilliHz(5_000_000));
+    reset.push(&all);
+    trend(&mut h, &reset, &tr, true);
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
         [5000],
-        "count 1 = the statistics were reset: the ring restarts"
+        "the statistics were reset: the ring restarts"
     );
     let mut off = trend_hold();
     off.set_trend_owner(false);
@@ -352,10 +357,56 @@ fn trend_restart_range_and_gating() {
         lane.iter().any(|s| *s != EMPTY)
     };
     assert!(drawn(&h), "a range from the statistics: the trace is drawn");
-    trend(&mut h, &one, &none, true);
+    trend(&mut h, &reset, &none, true);
     assert_eq!(h.trend_points().count(), 1, "nothing chosen: no push (the range is cleared)");
     assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [5000], "the point stays");
     assert!(!drawn(&h), "no range: nothing drawn");
+}
+
+fn trend_drawn(h: &Hold) -> bool {
+    let mut lane = [EMPTY; SPAN_COLS];
+    h.draw_trend(&mut lane);
+    lane.iter().any(|s| *s != EMPTY)
+}
+
+#[test]
+fn a_chosen_kind_without_points_shows_an_empty_lane() {
+    let mut tr = settings(1, 0, 0);
+    tr.set_trend(true);
+    let mut h = trend_hold();
+    h.trend_push(5, 100, false);
+    // Freq has a min / max of earlier runs, but no value in the last one
+    let freq = freq_stats(&[Some(Value::MilliHz(2_000_000)), None]);
+    assert!(freq.kind(Kind::Freq.index()).min().is_some());
+    assert!(freq.kind(Kind::Freq.index()).cur().is_none());
+    trend(&mut h, &freq, &tr, true);
+    assert!(!trend_drawn(&h), "the points of kind 5 are not drawn on the scale of Freq");
+}
+
+#[test]
+fn a_statistics_reset_empties_the_ring_whatever_is_chosen() {
+    let mut tr = settings(1, 0, 0);
+    tr.set_trend(true);
+    let mut none = settings(0, 0, 0);
+    none.set_trend(true);
+    let mut h = trend_hold();
+    let mut stats = freq_stats(&[Some(Value::MilliHz(1_000_000)), Some(Value::MilliHz(2_000_000))]);
+    trend(&mut h, &stats, &tr, true);
+    assert_eq!(h.trend_points().count(), 1);
+    trend(&mut h, &stats, &none, true);
+    // Setup / Source change: reset while no kind is chosen, two runs before a kind is chosen again
+    stats.clear();
+    for hz in [3_000_000, 4_000_000] {
+        let mut all = [None; Kind::COUNT];
+        all[Kind::Freq.index()] = Some(Value::MilliHz(hz));
+        stats.push(&all);
+    }
+    trend(&mut h, &stats, &tr, true);
+    assert_eq!(
+        h.trend_points().collect::<std::vec::Vec<_>>(),
+        [4000],
+        "the points of the old statistics are gone"
+    );
 }
 
 #[test]
@@ -456,4 +507,54 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
     assert_eq!(tick(&s, &user, slow, t + 100).0, None);
     assert_eq!(tick(&s, &user, slow, t + 1399), (None, [None, Some(5000)]));
     assert_eq!(tick(&s, &user, slow, t + 1400), (Some(5000), [Some(5000); 2]));
+}
+
+/// Two channel updates whose tones give Gain / Phase / Delay (as in `pair_value_from_two_updates`).
+fn tone_pair() -> [Option<Update>; 2] {
+    let rate = Setup::default().acq().derive().rate_milli_sps();
+    let step = core::num::NonZeroU32::new(scope_core::bode::step_of(1_000_000_000, rate)).unwrap();
+    let upd = |re, im| {
+        let tone = Some(scope_core::tone::Bin { re, im, step });
+        Update::of(Some(SignalLevels { tone, ..levels(10) }), None, Some(2), StatsRaw::default())
+    };
+    [upd(16384, 0), upd(0, 8192)]
+}
+
+#[test]
+fn a_probe_change_restarts_the_gain_statistics() {
+    let (s, ml) = (setup(true, true), tone_pair());
+    let gain = mask(&[Kind::Gain]);
+    let mut st = settings(gain, 0, 0);
+    let mut sh = shown();
+    sh.readout(&st, &ml, None, &s, 0, true);
+    sh.readout(&st, &ml, None, &s, 500, true);
+    let k = Kind::Gain.index();
+    let (before, count) = (sh.stats.kind(k).cur(), sh.stats.kind(k).count);
+    assert_eq!(count, 2);
+    st.set(Setting::Ch2Probe, 1 - st.get(Setting::Ch2Probe));
+    sh.readout(&st, &ml, None, &s, 1000, true);
+    let after = sh.stats.kind(k);
+    assert_ne!(after.cur(), before, "the probe factor is in the Gain value");
+    assert_eq!(after.count, 1, "the old factor's values are gone");
+    assert_eq!(
+        (after.min(), after.max()),
+        (after.cur(), after.cur()),
+        "min and max hold the new factor only"
+    );
+}
+
+#[test]
+fn a_probe_change_restarts_the_math_source_statistics() {
+    let (s, t) = (setup(true, true), math_take(10));
+    let mut st = settings(MAX, 2, 1);
+    let mut sh = shown();
+    sh.readout(&st, &[None, None], Some(&t), &s, 0, true);
+    sh.readout(&st, &[None, None], Some(&t), &s, 500, true);
+    let k = Kind::Max.index();
+    assert_eq!(sh.stats.kind(k).count, 2);
+    st.set(Setting::Ch1Probe, 1 - st.get(Setting::Ch1Probe));
+    sh.readout(&st, &[None, None], Some(&t), &s, 1000, true);
+    let after = sh.stats.kind(k);
+    assert_eq!(after.count, 1, "the old factor's values are gone");
+    assert_eq!((after.min(), after.max()), (after.cur(), after.cur()));
 }

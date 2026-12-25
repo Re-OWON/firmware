@@ -18,6 +18,7 @@ fn note_of_text(text: &str) -> Result<dmm::Note, String> {
         F::BadFile,
         F::NoData,
         F::NoList,
+        F::ListCut,
         F::ChannelOff,
         F::LogFull,
         F::LogStopped,
@@ -92,6 +93,53 @@ pub(crate) fn dmm_render(prefix: &str, operands: &[String]) -> Result<(), String
 mod tests {
     use super::*;
     use ui::Image;
+
+    /// `NOTE=<text>` is accepted for the text of every `FileResult` (`dmm::Note::File` holds any of
+    /// them; the list of `note_of_text` is kept by hand): a new variant fails to compile here.
+    #[test]
+    fn every_file_result_text_is_a_dmm_note() {
+        use ui::note::FileResult as F;
+        let all = [
+            F::Saved,
+            F::Full,
+            F::Exists,
+            F::WriteError,
+            F::NoDrive,
+            F::NotUsable,
+            F::Busy,
+            F::NoFile,
+            F::BadFile,
+            F::NoData,
+            F::NoList,
+            F::ListCut,
+            F::ChannelOff,
+            F::LogFull,
+            F::LogStopped,
+            F::BadName,
+        ];
+        for f in all {
+            match f {
+                F::Saved
+                | F::Full
+                | F::Exists
+                | F::WriteError
+                | F::NoDrive
+                | F::NotUsable
+                | F::Busy
+                | F::NoFile
+                | F::BadFile
+                | F::NoData
+                | F::NoList
+                | F::ListCut
+                | F::ChannelOff
+                | F::LogFull
+                | F::LogStopped
+                | F::BadName => {}
+            }
+            let text = ui::dmm_screen::note_text(Some(dmm::Note::File(f)));
+            assert_eq!(note_of_text(text), Ok(dmm::Note::File(f)), "{f:?}: {text:?}");
+        }
+    }
 
     /// `--dmm` frames split on a lone "/" reach one session in order, so a measuring frame
     /// followed by one that measures nothing (same V input) leaves no value shown but the last

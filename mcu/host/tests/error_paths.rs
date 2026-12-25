@@ -77,3 +77,33 @@ fn an_output_that_cannot_be_written_is_an_error_text() {
     }
     assert_error(&["--dmm", &format!("{below}/x"), "31"], "a-file");
 }
+
+/// An operand past the ones an option takes is a usage error (exit 2, `usage:` on stderr, nothing
+/// on stdout) before anything is written: `--fresh-ref <dir>` once ignored the operand and
+/// overwrote the saved reference pictures.
+#[test]
+fn a_surplus_operand_is_a_usage_error_and_writes_nothing() {
+    let dirs: Vec<String> = (0..6).map(|i| scratch(&format!("surplus-dir-{i}"))).collect();
+    let (missing, png) = (scratch("surplus-missing.txt"), scratch("surplus.png"));
+    let mut runs: Vec<Vec<&str>> = vec![vec!["--fresh-ref", "surplus"], vec!["--rects", "surplus"]];
+    for (flag, dir) in
+        ["--screens", "--hor-tag", "--product", "--bar-dumps", "--uic-dumps", "--fresh-check"]
+            .into_iter()
+            .zip(&dirs)
+    {
+        runs.push(vec![flag, dir, "surplus"]);
+    }
+    runs.push(vec!["--frame", &missing, &png, "surplus"]);
+    runs.push(vec!["--shot", &missing, &png, "surplus"]);
+    runs.push(vec!["--read-bar", &missing, "surplus"]);
+    runs.push(vec!["--model-bar", &missing, "surplus"]);
+    for args in runs {
+        let (code, stdout, stderr) = run(&args);
+        assert_eq!(code, Some(2), "{args:?}: stderr {stderr:?}");
+        assert_eq!(stdout, "", "{args:?}");
+        assert!(stderr.starts_with("usage: uirender "), "{args:?}: stderr {stderr:?}");
+    }
+    for path in dirs.iter().chain([&png]) {
+        assert!(!std::path::Path::new(path).exists(), "{path} was written");
+    }
+}

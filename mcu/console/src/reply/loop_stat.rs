@@ -241,30 +241,63 @@ mod tests {
         assert_eq!(underrun_by_shown(&c)[Holder::Shot as usize], BY_SHOWN_MAX);
     }
 
+    /// A status with a different value in every field, so that two swapped fields show.
+    fn distinct_status<'a>(passes: &'a LoopStat, events: &'a EventCounts) -> LoopStatus<'a> {
+        LoopStatus {
+            passes,
+            stack_free: 0xfe00,
+            stack_total: 0xff00,
+            sweep_us: 0x41,
+            sweep_passes: 0x42,
+            sweep_bands: 0x43,
+            sweep_max_band_us: 0x44,
+            push_errors: 0x45,
+            last_push_error: "bus",
+            sh_max_us: 0x46,
+            sh_max_tag: 0x47,
+            max_pass_sh_us: 0x48,
+            ep0_zlp: 0x49,
+            ep0_setup: 0x4a,
+            ep0_out: 0x4b,
+            events,
+        }
+    }
+
     // The host text of each record below: the host decoder's selftest (same raw literals).
     #[test]
     fn loop_status_record_and_worst_case() {
-        let open = passes(7, BINS - 1);
-        let mut v = status(7, &open);
-        v.last_push_error = "none";
-        let counts = EventCounts { stream_overrun: 1, ..EventCounts::new() };
-        v.events = &counts;
+        let mut open = LoopStat {
+            count: 0x30,
+            max_us: 0x31,
+            exempt: 0x32,
+            exempt_max_us: 0x33,
+            ..LoopStat::new()
+        };
+        open.bins[0] = 2;
+        open.bins[BINS - 1] = 0x2e; // over5ms 0x2e, no p99 bound
+        let counts = EventCounts { fifo_underrun: 3, stream_overrun: 5, ..EventCounts::new() };
+        let v = distinct_status(&open, &counts);
         assert_eq!(
             text(loop_status(&v)),
-            "%LOOP none 0 7 0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 0 0 0 0 0 0 0\r\n"
+            "%LOOP bus 0 30 0 31 32 33 fe00 ff00 41 42 43 44 45 46 47 48 49 4a 4b 2e 3 5 \
+             0 0 0 0 0 0 0 0 0\r\n"
         );
         let mut held = counts;
         held.underrun_by[2] = 2;
+        held.underrun_by[5] = 4;
         held.underrun_by[BY_NONE] = 1;
-        v.events = &held;
-        let bounded = passes(7, BINS - 2); // p99 bound 100 000 us
-        v.passes = &bounded;
+        let mut bounded = open;
+        bounded.bins[BINS - 1] = 0;
+        bounded.bins[BINS - 2] = 0x2e; // p99 bound 100 000 us
+        let v = distinct_status(&bounded, &held);
         assert_eq!(
             text(loop_status(&v)),
-            "%LOOP none 1 7 186a0 7 7 7 ff00 ff00 7 7 7 7 7 7 ff 7 7 7 7 7 0 1 0 0 2 0 0 0 0 0 1\r\n"
+            "%LOOP bus 1 30 186a0 31 32 33 fe00 ff00 41 42 43 44 45 46 47 48 49 4a 4b 2e 3 5 \
+             0 0 2 0 0 4 0 0 1\r\n"
         );
-        // every field at its widest fits LINE_CAP (the `ev` tail is not cut)
-        text(loop_status(&status(0x7fff_ffff, &passes(0x7fff_ffff, BINS - 2))));
+        // every field at its widest (0x8000_0000 = "-80000000") fits LINE_CAP: the `ev` tail is
+        // not cut
+        text(loop_status(&status(0x8000_0000, &passes(0x8000_0000, BINS - 2))));
     }
 
     #[test]

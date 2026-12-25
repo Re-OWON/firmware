@@ -392,19 +392,19 @@ Ok(true): 2x1 3x1 4x1 2x1 3x1 4cx8 4x4 5x1 7!x1 spans 5
 Ok(true): 2x1 3x1 4x1 2x1 3x1 4x8 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 2x1 3x1 9x32 2x1
   3x1 4x8 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 5x1 7!x1 spans 5
   pops 49752 bursts 384 bus 5cfbcd1b decode 33925304
-  lanes 0b84a088 meas 9e01c393 clocks 0aaef03d fft b50f84a6 arena 377d32aa
+  lanes 0b84a088 meas 1845e4cd clocks 0aaef03d fft b50f84a6 arena 377d32aa
 Ok(true): 2x1 3x1 4x1 2x1 3x1 8x8 2x1 3x1 9x32 2x1 3x1 4x8 10x1 11x1 12x1 13x1 14x1 15x1 16x1
   17x1 2x1 3x1 4x8 5x1 7!x1 spans 5
   pops 66136 bursts 512 bus cf42e955 decode 33925304
-  lanes 749722d9 meas 39392bce clocks 35cdfc77 fft b50f84a6 arena 0903c378
+  lanes 749722d9 meas 9ee1b5c0 clocks 35cdfc77 fft b50f84a6 arena 0903c378
 Ok(true): 2x1 3x1 4x1 2x1 3x1 4cx8 4x8 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 2x1 3x1 4x8
   5x1 7!x1 spans 5
   pops 33368 bursts 256 bus e92c426a decode 33925304
-  lanes f1275975 meas 39392bce clocks f33f3a4b fft cead26e9 arena a2036204
+  lanes f1275975 meas 9ee1b5c0 clocks f33f3a4b fft cead26e9 arena a2036204
 Ok(true): 2x1 3x1 4x1 2x1 3x1 4cx8 4x8 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 2x1 3x1 4x8
   5x1 7!x1 spans 5
   pops 33368 bursts 256 bus 6b312425 decode 33925304
-  lanes f0f9b16c meas 39392bce clocks baa32463 fft 242f28fd arena 317a9ec9
+  lanes f0f9b16c meas 9ee1b5c0 clocks baa32463 fft 242f28fd arena 317a9ec9
 Ok(true): 2x1 3x1 4x1 2x1 3x1 4x4 5x1 9x16 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 7!x1 spans 5
   pops 8792 bursts 64 bus f159ed33 decode 33925304
   lanes 0b84a088 meas 626f3870 clocks e14306b3 fft fa284bea arena 471535f8

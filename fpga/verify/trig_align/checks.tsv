@@ -1,3 +1,3 @@
 # number of checks a full undamaged run makes (variant TAB number)
-# 92 step shots x 6 + 2 lane + 20 k coverage + 10 forced shots x 2 + 4 d coverage + 4 wrap burst
-main	602
+# 110 step shots x 6 + 40 lane + 22 k coverage + 10 forced shots x 2 + 4 d coverage + 4 wrap burst
+main	750

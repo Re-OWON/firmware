@@ -660,13 +660,17 @@ impl UserSettings {
 
     /// The Trigger menu values of a Setup's trigger fields (the inverse of `choices` for the trigger rows): an autoset
     /// chose them; the Setup is then derived from these values again (`put_choices`).
+    /// Of the qualifier only the type and the holdoff are written.
     pub fn set_trigger(
         &mut self,
         trig_source: ChannelId,
         slope: Slope,
         sweep: Sweep,
         trig_ac: bool,
+        trig_qual: crate::acq::TrigQual,
     ) {
+        self.set(Setting::TriggerType, trig_qual.kind as u8);
+        self.set(Setting::TriggerHoldoff, trig_qual.holdoff);
         self.set(Setting::TriggerSource, trig_source as u8);
         self.set(Setting::TriggerSlope, u8::from(slope == Slope::Falling));
         self.set(

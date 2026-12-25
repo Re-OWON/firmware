@@ -438,8 +438,9 @@ pub struct TakeRunBufs {
 // RAM budget: the hold state grows TakeRunBufs by <= 2432 B;
 // Mask adds <= 48 B of statics (12 B: counts, Mask-off latch, lane-1 owners);
 // ETS adds <= 64 B (state, counts, 20-entry residue histogram);
-// the kept setup of the held frames adds <= 60 B.
-const _: () = assert!(core::mem::size_of::<Hold>() <= 2444 + 64 + 60);
+// the kept setup of the held frames adds <= 60 B;
+// the count of statistics resets the Trend ring follows adds 8 B (1 B and its padding).
+const _: () = assert!(core::mem::size_of::<Hold>() <= 2444 + 64 + 60 + 8);
 // all buffers together, on the 64-bit host (the thumb target is smaller)
 const _: () = assert!(core::mem::size_of::<TakeRunBufs>() <= 8000);
 

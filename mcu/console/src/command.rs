@@ -228,6 +228,14 @@ pub enum SelfcalCmd {
     PhaseLog(u8),
 }
 
+/// Records of one `PHASE LOG?` page (`PLOG` line).
+#[cfg(feature = "debug-cmds")]
+pub const PHASE_LOG_PAGE_RECORDS: usize = 12;
+/// Pages of `PHASE LOG?` (0..PHASE_LOG_PAGES-1) for the firmware's log of `PHASE_LOG_LEN` records
+/// (fw console_cmd/selfcal.rs asserts that these agree).
+#[cfg(feature = "debug-cmds")]
+pub const PHASE_LOG_PAGES: u8 = 4;
+
 /// TakeRunner runs and their loop.
 pub enum TakeRunCmd {
     /// `SHADOW [FFT ..]`: one take run on the held record, with the FFT when given.

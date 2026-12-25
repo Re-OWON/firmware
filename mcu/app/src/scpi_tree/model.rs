@@ -247,8 +247,7 @@ pub struct Facts<'a> {
     /// The top bar's acquisition state (fw main_screen, the shown setup).
     pub status: Status,
     /// Points the next CHn? returns, HEAD `DATALEN` (fw: from the shown acquisition and the last TAKE_LEN;
-    /// SCREEN_POINTS except a running roll record, `scope_core::setup::screen_cut` /
-    /// `Window::screen_skip`).
+    /// SCREEN_POINTS less the points without a written sample, `scope_core::setup::screen_cut`).
     pub screen_len: usize,
     /// Running means of the trigger sources (AC trigger level reference).
     pub means: Means,
@@ -264,6 +263,12 @@ pub struct Facts<'a> {
     pub depth_override: Option<scope_core::acq::Depth>,
     /// The segmented record of the shown acquisition (`SegFacts`; all 0 when it is not segmented).
     pub seg: SegFacts,
+    /// The generation of the shown record (`RecordView::gen`): the held decode job's list is of it
+    /// or old (`DecodeJob::lists_of`).
+    pub record_gen: u32,
+    /// `RecordView::stopped` of the shown record (RUN/STOP stopped it; `stopped` is the held
+    /// check): the display window of a roll record depends on it (`DecodeJob::lists_of`).
+    pub record_stopped: bool,
     /// The held decode job (fw AcqState::decode), read by `:DECode:DATA?` / `:DECode:COUNt?`.
     pub decode: &'a scope_core::decode::job::DecodeJob,
 }
@@ -326,6 +331,8 @@ impl Facts<'static> {
             fft_size: scope_core::take::FftSize::K8,
             depth_override: None,
             seg: SegFacts { count: 0, index: 0, time_clocks: 0 },
+            record_gen: 0,
+            record_stopped: false,
             decode: &NO_DECODE,
         }
     }
@@ -374,7 +381,7 @@ pub enum ScreenRead<'c> {
     /// A read-out can start.
     Idle,
     /// READY came for the requested channel: the fw popped the record and released it; these are
-    /// its screen codes (the screen points of its display window; a running roll record: its
+    /// its screen codes (the screen points of its display window; a roll record: its
     /// written points only).
     Ready(&'c [i8]),
     /// No READY within the fw's deadline, or the acquisition changed meanwhile (released): -230.
@@ -491,6 +498,18 @@ impl<'v> Remote<'v> {
             return SCREEN_POINTS;
         }
         self.popped.unwrap_or_else(|| self.facts().screen_len)
+    }
+
+    /// The shown record as the fw's `Acquire::record` gives it, as far as the display window
+    /// reads it (`DecodeJob::lists_of`).
+    pub(super) fn shown_record(&self) -> scope_core::record_view::RecordView {
+        let f = self.facts();
+        scope_core::record_view::RecordView {
+            stopped: f.record_stopped,
+            gen: f.record_gen,
+            gain: [1024; 2],
+            split: f.record_split,
+        }
     }
 
     /// The user's Setup: this message's staged one, else the App's.

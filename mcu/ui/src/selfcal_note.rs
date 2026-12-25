@@ -79,7 +79,7 @@ mod tests {
             (SelfCalNote::Failed(Fail::Range), "Fail rng", Some("Offset out of range")),
             (SelfCalNote::Failed(Fail::NoConverge), "Fail conv", Some("Self-cal did not converge")),
             (SelfCalNote::Failed(Fail::NoData), "No data", Some("No acquisition - retry")),
-            (SelfCalNote::NoCalibration, "No cal", Some("No acquisition - retry")),
+            (SelfCalNote::NoCalibration, "No cal", Some("No factory calibration record")),
             (SelfCalNote::NoAcquisition, "No acq", Some("No acquisition - retry")),
             (SelfCalNote::Cancelled, "Cancel", Some("Self-cal cancelled")),
             (SelfCalNote::Unsaved, "Unsaved", Some("Done - not saved, lost at power-off")),

@@ -31,7 +31,7 @@ module tb_stats;
   reg [25:0] tb_time = 0;  // shared timebase (fpga/hds307s/top.py "timebase"): free-running since power-up
   reg [25:0] tb_step = 1;  // (f): 1024 = the scaled tick
   always @(posedge clk) tb_time <= tb_time + tb_step;
-  stats dut(.clk(clk), .rst(1'b0), .raw__beat({single, l1, l0, 17'd0}), .cmd(cmd), .timebase(tb_time), .status(status));
+  stats dut(.clk(clk), .rst(1'b0), .raw__beat({2'b00, single, l1, l0, 17'd0}), .cmd(cmd), .timebase(tb_time), .status(status));
   always #4 clk = ~clk;
   integer ok = 0, bad = 0, cyc = 0;
   // (e) alternating periods: from the first window end after `alt_req`, each window end swaps the CH1 / CH2 periods;

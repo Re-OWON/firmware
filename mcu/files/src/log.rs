@@ -10,7 +10,7 @@
 //!  - `poll` with rows waiting: one flush = fat `append` after a host-change re-check; the FAT and
 //!    the directory are not written;
 //!  - `stop()`: the next `poll` flushes the rows still waiting, then fat `shrink_file` (entry length = bytes
-//!    written, then the unused chain freed).
+//!    written, then the unused chain freed). Before the file is created: no file, end LogStopped.
 //!
 //! A lend refused for `LEND_DEADLINE_MS` ends the log with end LogStopped, once; the rows waiting
 //! and the cut follow in the first lend granted after it (`State::Cutting`). A failed re-check (the
@@ -39,6 +39,8 @@ pub(crate) enum State {
     Idle,
     /// The file is created in the next granted lend (`entry.name` holds the 8.3 name).
     Starting,
+    /// Stopped before the file was created: the next `poll` tells the end, without the drive.
+    Cancelled,
     Logging,
     /// Rows still waiting are flushed, then the file is cut to its length, in the next granted lend.
     Stopping,
@@ -67,8 +69,9 @@ pub enum LogPass {
     /// The file was created: `capacity` bytes.
     Started { capacity: u32 },
     /// The log ended: Saved (stopped, length set), Full, Exists, NoDrive, NotUsable, WriteError,
-    /// Busy (start lend refused for the deadline), LogStopped (a failed re-check / write, or a lend refused for the
-    /// deadline while logging: the file is cut later, `idle` is false until then).
+    /// Busy (start lend refused for the deadline), LogStopped (stopped before the file was created:
+    /// no file; a failed re-check / write; or a lend refused for the deadline while logging: the
+    /// file is cut later, `idle` is false until then).
     End { note: FileResult, written: u32 },
 }
 
@@ -146,7 +149,8 @@ impl LogWriter {
         Push::Queued
     }
 
-    /// Request the stop: true = the next `poll`s flush and cut the file (`LogPass::End`); false = no file (idle now).
+    /// Request the stop: true = the next `poll`s end the log (`LogPass::End`) and cut its file, if
+    /// it is created; false = none ran.
     pub fn stop(&mut self) -> bool {
         match self.state {
             State::Logging => {
@@ -154,12 +158,12 @@ impl LogWriter {
                 self.deadline.granted();
                 true
             }
-            State::Stopping | State::Cutting => true,
-            State::Starting | State::Idle => {
-                self.state = State::Idle;
-                self.pending_len = 0;
-                false
+            State::Starting => {
+                self.state = State::Cancelled;
+                true
             }
+            State::Cancelled | State::Stopping | State::Cutting => true,
+            State::Idle => false,
         }
     }
 
@@ -190,6 +194,7 @@ impl LogWriter {
 
     /// One drive step a pass: create the file (Starting), flush waiting rows (Logging, rows waiting), flush + cut
     /// (Stopping, Cutting). Idle / Logging with nothing waiting: Pending, no lend.
+    /// Cancelled: the end, no lend.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32) -> LogPass {
@@ -197,6 +202,7 @@ impl LogWriter {
             State::Idle => LogPass::Pending,
             State::Logging if self.pending_len == 0 => LogPass::Pending,
             State::Starting => self.create(drive, ms),
+            State::Cancelled => self.ended(FileResult::LogStopped),
             State::Logging | State::Stopping | State::Cutting => self.write(drive, ms),
         }
     }

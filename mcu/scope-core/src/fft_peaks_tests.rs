@@ -226,3 +226,87 @@ fn first_peak_column_is_the_first_column_clear_of_the_dc_lobe() {
         }
     }
 }
+
+/// A clean sine near the upper edge of its column: the next column holds its window skirt (Hann
+/// -6 dB); the exact-bin search of the 2nd harmonic read it as a harmonic (THD 50 %).
+#[test]
+fn thd_of_a_clean_sine_at_the_column_edge_is_none() {
+    let f = fft();
+    let t = trace_with_peak(&[(1, -500), (2, -628)], -5000, (54, -500));
+    assert_eq!(build(&t, &f, RATE).thd_centi(), None);
+}
+
+/// Every exact bin of a clean sine, widest column (27 bins) to narrowest (1 bin), Hann and
+/// flat-top: the columns that hold a bin of the main lobe (`dc_bins` bins to each side of the
+/// peak bin) are never read as a harmonic.
+#[test]
+fn thd_of_a_clean_sine_never_reads_its_main_lobe_columns() {
+    use crate::fft::{Size, Window};
+    for window in [Window::Hann, Window::FlatTop] {
+        for size in [Size::K16, Size::K8, Size::K4, Size::K2, Size::K1] {
+            for zoom in [0, 3] {
+                let f = Fft { window, size, zoom, ..fft() };
+                let (start, span) = (fft::shown_start_bin(&f), fft::span_bins(&f));
+                let rate = RATE * u64::from(f.points()) / 16384;
+                let col = |bin: u32| ((bin - start) * COLUMNS as u32 / span) as usize;
+                let radius = dc_bins(window, size.shift()) as u32;
+                let first = first_peak_column(start, span, radius);
+                for bin in radius..(start + span).min(220) {
+                    let c0 = col(bin);
+                    if c0 < first {
+                        continue;
+                    }
+                    let skirt = -500 - code(6.0);
+                    let mut lines = Vec::new();
+                    for lobe in bin.saturating_sub(radius)..(bin + radius + 1).min(start + span) {
+                        lines.push((col(lobe), skirt));
+                    }
+                    lines.push((c0, -500));
+                    let t = trace_with_peak(&lines, -5000, (bin as u16, -500));
+                    let table = build(&t, &f, rate);
+                    assert_eq!(
+                        table.thd_centi(),
+                        None,
+                        "{window:?} {size:?} zoom {zoom} bin {bin}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A real 2nd harmonic outside the main lobe columns is still measured (bin 80 = column 2, harmonic
+/// at bin 160 = column 5, the skirt in column 3).
+#[test]
+fn thd_measures_a_harmonic_beyond_the_main_lobe_columns() {
+    let f = fft();
+    let h2 = -500 - code(40.0);
+    let t = trace_with_peak(&[(2, -500), (3, -500 - code(6.0)), (5, h2)], -5000, (80, -500));
+    let thd = build(&t, &f, RATE).thd_centi().expect("thd");
+    assert!((thd as i32 - 100).abs() <= 1, "THD {thd} (0.01 %)");
+}
+
+/// DC columns take no part in the comparison: a tone in the first column after the DC lobe is a
+/// peak when the DC level is higher, and the first row is the marker's peak.
+#[test]
+fn tone_in_the_first_column_after_the_dc_lobe_is_row_zero() {
+    let f = fft();
+    let (a, b) = fft::range_milli_hz(&f, RATE);
+    let p = build(&trace(&[(0, -100), (1, -600)], -4000), &f, RATE);
+    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(centre(1, a, b)), "{p:?}");
+    // with the run's peak bin (column 1 = bins 28..=54) the row is that bin: table and marker agree
+    let t = trace_with_peak(&[(0, -100), (1, -600)], -4000, (30, -600));
+    let p = build(&t, &f, RATE);
+    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(fft::bin_milli_hz(30, RATE, f.points())));
+}
+
+/// Without a tone the skirt of DC in the first column after the DC lobe is the strongest bin
+/// outside the lobe, which is the marker's rule (`Run::peak_dbfs` leaves the lobe bins out only):
+/// it is row 0, as the marker stands on it.
+#[test]
+fn dc_skirt_in_the_first_column_is_row_zero_like_the_marker() {
+    let f = fft();
+    let (a, b) = fft::range_milli_hz(&f, RATE);
+    let p = build(&trace(&[(0, -100), (1, -300), (2, -400)], -4000), &f, RATE);
+    assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(centre(1, a, b)), "{p:?}");
+}

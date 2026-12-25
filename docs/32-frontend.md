@@ -28,7 +28,7 @@ lane 0 = group a, lane 1 = group b.
 | GND select | coupling code 2 in `fe_ch1` (group a) / `fe_ch2` (group b): the sample is `gnd_pos_g` (signed 8 bit), else the saturated sample | `fe_ch1`, `fe_ch2`, `gnd_pos_a`, `gnd_pos_b` |
 | rate | one element every `reload + 1` clocks, `reload` = the 30-bit value of the row pair; a rate of 125 MSa/s / div is `reload = max(div, 1) - 1` | `sample_reload_lo`, `sample_reload_hi` |
 | interleave | `interleave` = 1: one active channel, the two groups carry it at alternating instants (group a first); at `reload` = 0 (250 MSa/s) an element = (group a, group b) of one clock, lanes = the samples n and n + 1 | `interleave` |
-| packed SINGLE | `interleave` = 1 with `reload` != 0: an element = two consecutive interval samples of group a (lane 0 = interval n, lane 1 = n + 1), one element per 2 intervals. The two groups sit 4 ns apart at a divider, not half an interval, so group b is not used | `interleave`, `sample_reload_*` |
+| packed SINGLE | `interleave` = 1 with `reload` != 0: an element = two consecutive interval samples of group a (lane 0 = interval n, lane 1 = n + 1), one element per 2 intervals. The two groups sit 4 ns apart at a divider, not half an interval, so group b is not used: not in the record and not by the trigger (docs/33 §1) | `interleave`, `sample_reload_*` |
 | PEAK | `peak` field = 1: one element = (min, max) per group over one interval, lanes (a min, a max, b min, b max); the interval is `reload + 1` clocks as written, so for a PEAK acquisition without interleave the MCU writes `2 x div - 1` (the block does not double) | `peak`, `sample_reload_*` |
 
 Power-up: every setting 0; the interval former starts with `elem_end` high and the zero flags of the reload at 1, so a
@@ -71,7 +71,8 @@ first element never takes 2^30 clocks. PEAK ignores `interleave` (the MCU never 
   (k 1..4: DUAL 72 / 88 / 120 / 184 ns, SINGLE 68 / 76 / 92 / 124 ns); -3 dB at 45.5 / 20.5 / 10.0 / 5.0 MHz SINGLE
   (half in DUAL) for k 1..4. k = 0 = off: the unfiltered path, clock for clock. The MCU writes k from its Low-pass setting.
 - **`raw` stream:** a beat every clock: lanes (a, b), `single` = the applied interleave setting, `idx` = the index of the
-  element being formed (rounding rule docs/31 §1).
+  element being formed (rounding rule docs/31 §1). `packed` = packed SINGLE is applied: the lanes are still (a, b), but only
+  group a is recorded. `second` = packed and the beat lies in the second interval of its element (n + 1), else 0.
 - **Settings.** The arithmetic fields (offset, clamp, gain, GND) apply immediately (slow controls, docs/31 §6). The acquisition
   fields (interval, `interleave`, `peak`, `hires_log2`) pass two register stages and are applied when an element ends,
   also when the interval is 0 (so the former never sticks); no element mixes two settings, and the element's `fmt` tells the

@@ -108,13 +108,20 @@ impl Store {
             COPIES * SECTOR as u32,
             fixed_file::Create::zeros(create),
         )?;
-        let mut store = Store { vol, entry, seq: 0, next: 0, last: None, valid: None, master };
+        let mut store = Store::unread(vol, entry, master);
         let found = store.scan(disk, buf, Some(out))?;
         Ok((store, found))
     }
 
-    /// Read both copies: seq/next/last from the newest valid one (decoded into `out` when given);
-    /// `Found::Loaded` = one found. Nothing valid: seq 0, next = copy A, last None.
+    /// The store of a file whose copies are not read yet: only `scan` may follow.
+    fn unread(vol: Volume, entry: Entry, master: u32) -> Store {
+        Store { vol, entry, seq: 0, next: 0, last: None, valid: None, master }
+    }
+
+    /// Read both copies into an `unread` store: seq/next/last from the newest valid one (decoded
+    /// into `out` when given); `Found::Loaded` = one found. Nothing valid: seq 0, next = copy A,
+    /// last None. After an Err the store is not to be used: a save would take the file as empty
+    /// and drop S1..S8.
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn scan<D: Disk, const M: usize>(
@@ -123,7 +130,6 @@ impl Store {
         buf: &mut Sector,
         mut out: Option<&mut Saved<M>>,
     ) -> Result<Found, Error<D::Error>> {
-        (self.seq, self.next, self.last, self.valid) = (0, 0, None, None);
         let mut found = false;
         // for the result without a valid copy, bits: 0 = a copy with a nonzero first 4 bytes, 1 = a
         // copy with the magic of another format, 2 = a copy with the magic of this format
@@ -203,10 +209,11 @@ impl Store {
     }
 
     /// Write `s` as the next record into the older copy. Ok(false) = equal to the newest record,
-    /// nothing written. Every write re-checks the file on the drive (fat::Volume::write_block:
-    /// volume, path, entry, chain); after a host change the file is found again and both headers
-    /// re-read, so the record continues from the highest seq on the drive (a restored file with a
-    /// higher seq must not win over this newer save).
+    /// nothing written. Both look at the file on the drive first (`read_valid`): after a host
+    /// change the file is found again and both headers re-read, so the record continues from the
+    /// highest seq on the drive (a restored file with a higher seq must not win over this newer
+    /// save) and keeps the slots of that file. A file that is gone = Err(NotFound), never created
+    /// here (USB runs).
     pub fn save<D: Disk, const M: usize>(
         &mut self,
         disk: &mut D,
@@ -217,25 +224,11 @@ impl Store {
     ) -> Result<bool, Error<D::Error>> {
         let from = self.read_valid::<D, M>(disk, buf)?;
         self.encode_checked(s, op, from, defaults, buf)?;
-        let mut crc = content_crc(buf, record_len(M));
+        let crc = content_crc(buf, record_len(M));
         if self.last == Some(crc) {
             return Ok(false);
         }
-        match self.vol.write_block(disk, DIR, &self.entry, self.next, buf) {
-            Err(fat::Error::Changed) => {
-                // The host changed the drive over USB: find the file again (never create it while
-                // USB runs).
-                self.refind::<D, M>(disk, buf)?;
-                let from = self.read_valid::<D, M>(disk, buf)?;
-                self.encode_checked(s, op, from, defaults, buf)?;
-                crc = content_crc(buf, record_len(M));
-                if self.last == Some(crc) {
-                    return Ok(false);
-                }
-                self.vol.write_block(disk, DIR, &self.entry, self.next, buf)?;
-            }
-            r => r?,
-        }
+        self.vol.write_block(disk, DIR, &self.entry, self.next, buf)?;
         self.valid = Some(self.next);
         self.seq = self.seq.wrapping_add(1);
         self.next = (self.next + 1) % COPIES;
@@ -244,9 +237,8 @@ impl Store {
     }
 
     /// Encode `s` as the next record into `buf`; Err(Invalid) when the result fails `check`
-    /// (never write a record that a load would reject; both the first write and its retry go
-    /// through here); also Err(Invalid) for a slot index of `op` past S8, which `encode` would
-    /// index with.
+    /// (never write a record that a load would reject); also Err(Invalid) for a slot index of `op`
+    /// past S8, which `encode` would index with.
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn encode_checked<E, const M: usize>(
@@ -266,7 +258,7 @@ impl Store {
     }
 
     /// Mount the volume again and find the file (the host changed the drive over USB), then re-scan
-    /// both copies.
+    /// both copies. On Err the store is as before, so the next save or recall looks again.
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn refind<D: Disk, const M: usize>(
@@ -274,14 +266,19 @@ impl Store {
         disk: &mut D,
         buf: &mut Sector,
     ) -> Result<(), Error<D::Error>> {
-        self.entry = fixed_file::refind(&mut self.vol, disk, PATH, COPIES * SECTOR as u32)?;
-        self.scan::<D, M>(disk, buf, None)?;
+        let mut vol = self.vol;
+        let entry = fixed_file::refind(&mut vol, disk, PATH, COPIES * SECTOR as u32)?;
+        let mut found = Store::unread(vol, entry, self.master);
+        found.scan::<D, M>(disk, buf, None)?;
+        *self = found;
         Ok(())
     }
 
-    /// The newest valid copy into `buf` (`Slots::Kept`; `Slots::Empty` = the drive holds none). A
-    /// copy that does not check any more (the host changed the file) -> find the file again and
-    /// re-scan once, so a save never drops S1..S8 by mistake; still not valid = Err(Damaged).
+    /// The newest valid copy of the file on the drive now into `buf` (`Slots::Kept`; `Slots::Empty`
+    /// = the drive holds none). The file is found again and re-scanned, once, when its entry or
+    /// chain changed, when the copy is not the record this store knows (a PC can write another file
+    /// into the same clusters), and when the store knows no record; so a recall never gives, and a
+    /// save never drops, slots by an old view of the drive. Still not that record = Err(Damaged).
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn read_valid<D: Disk, const M: usize>(
@@ -289,23 +286,37 @@ impl Store {
         disk: &mut D,
         buf: &mut Sector,
     ) -> Result<Slots, Error<D::Error>> {
-        for attempt in 0..2 {
-            let Some(i) = self.valid else {
-                return Ok(Slots::Empty);
-            };
-            self.vol.read(disk, &self.entry, i * SECTOR as u32, buf)?;
-            if check::<M>(buf).is_some() {
-                return Ok(Slots::Kept);
-            }
-            if attempt == 0 {
+        let mut searched = match self.vol.check_entry(disk, DIR, &self.entry) {
+            Err(fat::Error::Changed) => {
                 self.refind::<D, M>(disk, buf)?;
+                true
             }
+            r => {
+                r?;
+                false
+            }
+        };
+        loop {
+            if let Some(i) = self.valid {
+                self.vol.read(disk, &self.entry, i * SECTOR as u32, buf)?;
+                if check::<M>(buf) == Some(self.seq)
+                    && self.last == Some(content_crc(buf, record_len(stored_m(buf))))
+                {
+                    return Ok(Slots::Kept);
+                }
+                if searched {
+                    return Err(Error::Damaged);
+                }
+            } else if searched {
+                return Ok(Slots::Empty);
+            }
+            self.refind::<D, M>(disk, buf)?;
+            searched = true;
         }
-        Err(Error::Damaged)
     }
 
-    /// Recall: slot i (0 = S1) from the newest valid copy on the drive; None = empty or no valid
-    /// record.
+    /// Recall: slot i (0 = S1) from the newest valid copy of the file on the drive now; None =
+    /// empty or no valid record.
     pub fn load_slot<D: Disk, const M: usize>(
         &mut self,
         disk: &mut D,

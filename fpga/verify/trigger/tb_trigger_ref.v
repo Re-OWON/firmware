@@ -20,7 +20,7 @@ module tb_trigger_ref;
   wire ev, lane, forced; wire [16:0] tidx; wire [`STATUS_W-1:0] status;
   reg [7:0] tb_time = 0;
   always @(posedge clk) tb_time <= tb_time + 1'b1;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .restart(restart),
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({2'b00, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .restart(restart),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .debug__forced(forced),
               .status(status));
   always #4 clk = ~clk;

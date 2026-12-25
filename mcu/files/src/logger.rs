@@ -8,8 +8,8 @@ use core::fmt::Write as _;
 use dmm::Reading;
 use dmm::text::{range_text, unit_text, value_text};
 use scope_core::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
-use scope_core::text::rounded;
-use scope_core::user::Probe;
+use scope_core::text::{Text24, rounded};
+use scope_core::user::{Probe, SHOWN_MAX, SINGLE_KINDS};
 
 mod cold;
 pub use cold::recover;
@@ -20,8 +20,24 @@ mod hot;
 pub const INTERVALS: [(&str, u32); 3] = [("1 s", 1_000), ("10 s", 10_000), ("60 s", 60_000)];
 /// The log file of File no. 1..8 (Save > File > Type Log csv).
 pub const LOG_FILE_NAMES: [&str; 8] = numbered_names!("LOG", "CSV");
-/// Longest row (bytes): the header of the 6 longest type names and 6 values of 15 characters with the time field fit inside.
-pub const ROW_MAX: usize = 128;
+/// Longest elapsed time (bytes): "4294967.295".
+const ELAPSED_MAX: usize = 11;
+/// The values a column has room for, in the counts of `Value`: any time to 11 days, any level to
+/// 100 GV. One beyond them cannot be measured and is written as no value.
+const COUNTS: core::ops::Range<i64> = 1 - 10i64.pow(17)..10i64.pow(18);
+/// Longest text of a value in `COUNTS` (bytes): 18 digits and the point, or a sign less one digit.
+const VALUE_MAX: usize = 19;
+const LINE_END: &str = "\r\n";
+/// Longest scope row of `types` columns (bytes).
+const fn scope_row_max(types: usize) -> usize {
+    ELAPSED_MAX + types * (1 + VALUE_MAX) + LINE_END.len()
+}
+/// Longest DMM row (bytes): three texts of the DMM screen.
+const DMM_ROW_MAX: usize = ELAPSED_MAX + 3 * (1 + size_of::<Text24>()) + LINE_END.len();
+/// Longest row (bytes): the `SINGLE_KINDS` types of Show = All. Every header is shorter.
+pub const ROW_MAX: usize = scope_row_max(SINGLE_KINDS);
+const _: () = assert!(SHOWN_MAX as usize <= SINGLE_KINDS && DMM_ROW_MAX <= ROW_MAX);
+const _: () = assert!(ROW_MAX <= PENDING, "the writer refuses a row longer than its buffer");
 /// Flush at least this often while rows wait (ms); also when the pending buffer cannot take one more row.
 pub const FLUSH_MS: u32 = 10_000;
 
@@ -77,10 +93,11 @@ impl Default for Row {
 }
 
 impl core::fmt::Write for Row {
+    /// All of `s`, or an error and nothing of it.
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let n = s.len().min(ROW_MAX - self.len);
-        self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
-        self.len += n;
+        let room = self.buf[self.len..].get_mut(..s.len()).ok_or(core::fmt::Error)?;
+        room.copy_from_slice(s.as_bytes());
+        self.len += s.len();
         Ok(())
     }
 }
@@ -92,6 +109,8 @@ fn elapsed(r: &mut Row, ms: u32) {
 
 /// Every log's first bytes (`header`; `recover` knows a log by them).
 const HEADER_START: &str = "Elapsed s (interval ";
+/// The columns of a DMM log.
+const DMM_COLUMNS: &str = ",Reading,Unit,Range";
 
 /// The header line of a log (interval, the shown type names with units / the DMM columns).
 pub fn header(src: LogSource, interval: usize) -> Row {
@@ -104,25 +123,28 @@ pub fn header(src: LogSource, interval: usize) -> Row {
             }
         }
         LogSource::Dmm => {
-            let _ = r.write_str(",Reading,Unit,Range");
+            let _ = r.write_str(DMM_COLUMNS);
         }
     }
-    let _ = r.write_str("\r\n");
+    let _ = r.write_str(LINE_END);
     r
 }
 
-/// `v` as a plain number in the header's unit (`type_unit`), so a spreadsheet reads it.
+/// `v` as a plain number in the header's unit (`type_unit`), so a spreadsheet reads it; nothing for
+/// one beyond `COUNTS`.
 fn number(r: &mut Row, v: Value, probe: Probe) {
     let (n, scale, decimals) = match v {
-        Value::MilliHz(f) => (f as i64, 3, 3),
-        Value::Ps(p) => (p as i64, 12, 12),
+        Value::MilliHz(f) => (i64::try_from(f).unwrap_or(i64::MAX), 3, 3),
+        Value::Ps(p) => (i64::try_from(p).unwrap_or(i64::MAX), 12, 12),
         Value::SignedPs(p) => (p, 12, 12),
         Value::Uv(u) => (u.saturating_mul(i64::from(probe.factor())), 6, 6),
         Value::MilliDb(m) => (m, 3, 2),
         Value::MilliDeg(m) => (m, 3, 1),
         Value::Permille(m) => (m, 1, 1),
     };
-    let _ = rounded(r, n, scale, decimals);
+    if COUNTS.contains(&n) {
+        let _ = rounded(r, n, scale, decimals);
+    }
 }
 
 /// One scope row at `elapsed_ms`: the values of the types of `mask` (`values` None = no values of the logged channel
@@ -145,7 +167,7 @@ pub fn scope_row(
             }
         }
     }
-    let _ = r.write_str("\r\n");
+    let _ = r.write_str(LINE_END);
     r
 }
 
@@ -163,7 +185,7 @@ pub fn dmm_row(elapsed_ms: u32, reading: Option<&Reading>) -> Row {
     } else {
         let _ = r.write_str(",,");
     }
-    let _ = r.write_str("\r\n");
+    let _ = r.write_str(LINE_END);
     r
 }
 
@@ -211,11 +233,19 @@ impl Logger {
 
     /// A log runs and takes rows.
     pub fn logging(&self) -> bool {
-        self.writer.active() && !self.writer.in_state(State::Stopping)
+        self.writer.in_state(State::Starting) || self.writer.in_state(State::Logging)
     }
 
     pub fn source(&self) -> LogSource {
         self.src
+    }
+
+    /// Longest row of this log (bytes).
+    fn row_max(&self) -> usize {
+        match self.src {
+            LogSource::Scope { mask, .. } => scope_row_max(mask.count_ones() as usize),
+            LogSource::Dmm => DMM_ROW_MAX,
+        }
     }
 
     pub fn written(&self) -> u32 {
@@ -270,7 +300,8 @@ impl Logger {
         }
     }
 
-    /// End the log: the rows waiting are flushed, the file is cut to its length (by `poll`s). False: nothing ran.
+    /// End the log: the rows waiting are flushed, the file is cut to its length (by `poll`s); no
+    /// file if it is not created yet. `poll` gives the end. False: nothing ran.
     pub fn stop(&mut self) -> bool {
         self.writer.stop()
     }
@@ -284,24 +315,38 @@ impl Logger {
     }
 }
 
-/// The end of the last whole row before the first 0xFF of log file `entry`; None = no log, no 0xFF
-/// or a failed read.
+/// `block` starts with a whole header line (`header`): a unit in brackets or the DMM columns before
+/// its line end. Some firmware versions cut a header or row of over 128 bytes there, line end
+/// included: their first line has no end, or it is the header and a row in one and ends in a value.
+fn has_whole_header(block: &[u8]) -> bool {
+    let line = block.split_inclusive(|&b| b == b'\n').next().unwrap_or(&[]);
+    line.strip_suffix(LINE_END.as_bytes())
+        .is_some_and(|l| l.ends_with(b")") || l.ends_with(DMM_COLUMNS.as_bytes()))
+}
+
+/// The end of the text of log file `entry`, which the first 0xFF follows: the last line end, as a
+/// row without one was cut by the power loss. In a log with a cut header whole rows have none
+/// either: all its text counts. None = no log, no 0xFF or a failed read.
 fn rows_end<D: fat::Disk>(
     disk: &mut D,
     buf: &mut fat::Sector,
     volume: &fat::Volume,
     entry: &fat::Entry,
 ) -> Option<u32> {
-    let (mut cursor, mut end) = (fat::Cursor::default(), 0);
+    let (mut cursor, mut end, mut whole_lines) = (fat::Cursor::default(), 0, true);
     for at in (0..entry.size).step_by(SECTOR as usize) {
         volume.read_from(disk, entry, at, buf, &mut cursor).ok()?;
-        if at == 0 && !buf.starts_with(HEADER_START.as_bytes()) {
-            return None;
+        if at == 0 {
+            if !buf.starts_with(HEADER_START.as_bytes()) {
+                return None;
+            }
+            whole_lines = has_whole_header(buf);
         }
         let erased = buf.iter().position(|&b| b == 0xFF);
-        let rows = &buf[..erased.unwrap_or(buf.len())];
-        if let Some(k) = rows.iter().rposition(|&b| b == b'\n') {
-            end = at + k as u32 + 1;
+        let text = &buf[..erased.unwrap_or(buf.len())];
+        let last_line_end = text.iter().rposition(|&b| b == b'\n').map(|k| k + 1);
+        if let Some(kept) = if whole_lines { last_line_end } else { Some(text.len()) } {
+            end = at + kept as u32;
         }
         if erased.is_some() {
             return Some(end);

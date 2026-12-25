@@ -727,9 +727,6 @@ mod gen_tests {
                 load: Load::Ohm(50)
             }
         );
-        assert_eq!(
-            Gen { load: Load::HighZ, ..args(lit!(b"SIN 1.5 2000 -300 50")) }.load,
-            Load::HighZ
-        );
+        assert_eq!(args(lit!(b"SIN 1.5 2000 -300 HZ")).load, Load::HighZ);
     }
 }

@@ -1,0 +1,222 @@
+//! Sequences of `:DMM` sets: the meter ends in the state they ask for, or a set answers an error.
+use super::*;
+use dmm::{ChipKey, Func, Input, Pattern, Reading, Session, Step, Unit};
+
+const CONFLICT: &str = "-221,\"Settings conflict\"";
+
+/// The firmware's session, the SCPI bench and a chip that takes every key.
+struct Meter {
+    bench: Bench,
+    session: Session,
+    chip: Reading,
+}
+
+impl Meter {
+    /// The chip measures DC V in auto range; one frame showed it.
+    fn new() -> Meter {
+        let chip = reading(Func::Dcv, Input::V, 1, Unit::V, 1234, 3, true);
+        let bench = dmm_bench(chip);
+        Meter { session: bench.i.dmm, bench, chip }
+    }
+
+    /// One message, as fw pass/scpi_link.rs runs it.
+    fn send(&mut self, msg: &str) -> String {
+        self.bench.i.dmm = self.session.remote_copy();
+        let reply = self.bench.run(msg);
+        if self.bench.take_changes() & change::DMM != 0 {
+            self.session.remote_apply(self.bench.i.dmm);
+        }
+        reply
+    }
+
+    /// The link sends the queued keys (fw pass/dmm.rs) until none is left.
+    fn send_keys(&mut self) {
+        while let Some(plan) = self.session.next_plan(false) {
+            for &step in plan.steps() {
+                self.chip_takes(step);
+            }
+        }
+    }
+
+    fn chip_takes(&mut self, step: Step) {
+        let to = |func, input| Some((func, input));
+        let switched = match step {
+            Step::Pattern(Pattern::V) => to(Func::Dcv, Input::V),
+            Step::Pattern(Pattern::MilliV) => to(Func::Dcv, Input::MilliV),
+            Step::Pattern(Pattern::A) => to(Func::Dca, Input::A),
+            Step::Pattern(Pattern::MilliA) => to(Func::Dca, Input::MilliA),
+            Step::Pattern(Pattern::Ohm) => to(Func::Ohm, Input::Res),
+            Step::Pattern(Pattern::Cap) => to(Func::Cap, Input::Cap),
+            s if s == ChipKey::Select.step() => {
+                let next = match self.chip.func.unwrap() {
+                    Func::Dcv => Func::Acv,
+                    Func::Acv => Func::Dcv,
+                    Func::Dca => Func::Aca,
+                    Func::Aca => Func::Dca,
+                    Func::Ohm => Func::Cont,
+                    Func::Cont => Func::Diode,
+                    Func::Diode => Func::Ohm,
+                    Func::Cap => Func::Cap,
+                };
+                to(next, self.chip.input.unwrap())
+            }
+            s => {
+                self.chip.rel ^= s == ChipKey::Rel.step();
+                self.chip.auto |= s == ChipKey::Auto.step();
+                self.chip.auto &= s != ChipKey::Range.step();
+                None
+            }
+        };
+        if let Some((func, input)) = switched {
+            (self.chip.func, self.chip.input) = (Some(func), Some(input));
+            (self.chip.rel, self.chip.auto) = (false, true);
+        }
+    }
+
+    /// Frames show the chip as it is now.
+    fn show(&mut self, frames: u32) {
+        for _ in 0..frames {
+            self.session.set_last(Some(self.chip));
+            self.session.set_frames(self.session.frames() + 1);
+            self.send_keys();
+        }
+    }
+
+    fn func(&self) -> Func {
+        self.chip.func.unwrap()
+    }
+}
+
+/// What a sequence ends in: the function, REL, AUTO.
+type End = (Func, bool, bool);
+
+const SEQUENCES: [(&[&str], End); 14] = [
+    (&[":DMM:CONF:VOLT AC", ":DMM:CONF:VOLT DC"], (Func::Dcv, false, true)),
+    (&[":DMM:CONF:VOLT AC", ":DMM:CONF:VOLT AC"], (Func::Acv, false, true)),
+    (&[":DMM:CONF RES", ":DMM:CONF CONT"], (Func::Cont, false, true)),
+    (&[":DMM:CONF DIOD", ":DMM:CONF RES"], (Func::Ohm, false, true)),
+    (&[":DMM:CONF:CURR AC", ":DMM:CONF:CURR DC"], (Func::Dca, false, true)),
+    (&[":DMM:CONF RES", ":DMM:CONF:VOLT AC"], (Func::Acv, false, true)),
+    (&[":DMM:CONF RES", ":DMM:AUTo ON"], (Func::Ohm, false, true)),
+    (&[":DMM:CONF RES", ":DMM:AUTo OFF"], (Func::Ohm, false, false)),
+    (&[":DMM:CONF RES", ":DMM:REL ON"], (Func::Ohm, true, true)),
+    (&[":DMM:REL ON", ":DMM:AUTo ON"], (Func::Dcv, true, true)),
+    (&[":DMM:REL ON", ":DMM:AUTo OFF", ":DMM:REL OFF"], (Func::Dcv, false, false)),
+    (&[":DMM:AUTo OFF", ":DMM:REL ON", ":DMM:AUTo ON"], (Func::Dcv, true, true)),
+    (&[":DMM:REL ON", ":DMM:CONF:VOLT DC"], (Func::Dcv, true, true)),
+    (&[":DMM:REL ON", ":DMM:CONF RES", ":DMM:CONF:VOLT DC"], (Func::Dcv, false, true)),
+];
+
+fn assert_ends_in(m: &mut Meter, how: &str, sets: &[&str], (func, rel, auto): End) {
+    m.send_keys();
+    assert_eq!((m.func(), m.chip.rel, m.chip.auto), (func, rel, auto), "{how}: {sets:?}");
+    m.bench.no_error();
+    let on_off = |on| if on { "ON" } else { "OFF" };
+    let want = format!("{};{}", on_off(rel), on_off(auto));
+    assert_eq!(m.send(":DMM:REL?;:DMM:AUTo?"), want, "{how}, before a frame: {sets:?}");
+    m.show(6);
+    assert_eq!(m.send(":DMM:REL?;:DMM:AUTo?"), want, "{how}, after the frames: {sets:?}");
+}
+
+#[test]
+fn the_sets_of_one_message_all_reach_the_meter() {
+    for (sets, end) in SEQUENCES {
+        let mut m = Meter::new();
+        m.send(&sets.join(";"));
+        assert_ends_in(&mut m, "one message", sets, end);
+    }
+}
+
+#[test]
+fn the_sets_of_quick_messages_all_reach_the_meter() {
+    for (sets, end) in SEQUENCES {
+        // the keys of a set still wait for the link when the next one comes
+        let mut m = Meter::new();
+        for set in sets {
+            m.send(set);
+        }
+        assert_ends_in(&mut m, "keys queued", sets, end);
+        // the keys are sent, no frame shows them yet
+        let mut m = Meter::new();
+        for set in sets {
+            m.send(set);
+            m.send_keys();
+        }
+        assert_ends_in(&mut m, "keys sent", sets, end);
+        // the frames showed each set
+        let mut m = Meter::new();
+        for set in sets {
+            m.send(set);
+            m.show(6);
+        }
+        assert_ends_in(&mut m, "frames between", sets, end);
+    }
+}
+
+#[test]
+fn rel_after_a_queued_ac_function_is_refused() {
+    let mut m = Meter::new();
+    m.send(":DMM:CONF:VOLT AC;:DMM:REL ON");
+    assert_eq!(m.bench.err(), CONFLICT);
+    m.send_keys();
+    assert_eq!((m.func(), m.chip.rel), (Func::Acv, false));
+    assert_eq!(m.send(":DMM:REL?"), "OFF");
+}
+
+/// A manual range is reached frame by frame: a later set keeps it, ends it by its own meaning, or
+/// is refused.
+#[test]
+fn a_manual_range_is_not_lost_to_a_later_set() {
+    let goal = |m: &Meter| m.session.range_goal().map(|g| g.index);
+    let mut m = Meter::new();
+    m.send(":DMM:RANG 20V;:DMM:REL ON");
+    assert_eq!((m.bench.err().as_str(), goal(&m)), (CONFLICT, Some(2)));
+    for set in [":DMM:AUTo OFF", ":DMM:CONF:VOLT DC"] {
+        m.send(set);
+        assert_eq!(goal(&m), Some(2), "{set}");
+    }
+    m.send(":DMM:AUTo ON");
+    assert_eq!(goal(&m), None, "auto range replaces the manual one");
+    m.bench.no_error();
+}
+
+/// The range is looked for on the function asked before it, not on the frames before the switch.
+#[test]
+fn a_range_after_a_queued_function_waits_for_the_switch() {
+    let mut m = Meter::new();
+    m.send(":DMM:CONF:VOLT AC;:DMM:RANG 20V");
+    let goal = m.session.range_goal().unwrap();
+    assert_eq!((goal.index, goal.wait), (2, dmm::SWITCH_SETTLE_FRAMES));
+    m.send_keys();
+    assert_eq!(m.func(), Func::Acv);
+}
+
+/// More keys than the queue holds: the set that finds no room answers an error, the ones before
+/// it stay.
+#[test]
+fn a_set_without_room_for_its_keys_answers_an_error() {
+    let mut m = Meter::new();
+    let mut taken = false;
+    while m.bench.err().starts_with("0,") {
+        taken = !taken;
+        assert!(m.session.queued().is_none_or(|p| p.steps().len() <= dmm::PLAN_MAX));
+        m.send(if taken { ":DMM:REL ON" } else { ":DMM:REL OFF" });
+        assert!(m.session.queued().is_some());
+        if m.session.queued().unwrap().steps().len() == 1 && !taken {
+            panic!("a REL press was lost");
+        }
+    }
+    m.send_keys();
+    assert_eq!(m.chip.rel, !taken, "the refused set changed nothing");
+    assert_eq!(m.send(":DMM:REL?"), if taken { "OFF" } else { "ON" });
+}
+
+/// A key on the panel replaces what the sets queued, and the queries follow the frames again.
+#[test]
+fn a_panel_key_replaces_the_keys_of_the_sets() {
+    let mut m = Meter::new();
+    m.send(":DMM:REL ON");
+    m.session.queue(dmm::auto_plan());
+    assert_eq!(m.session.queued(), Some(dmm::auto_plan()));
+    assert_eq!(m.send(":DMM:REL?"), "OFF");
+}

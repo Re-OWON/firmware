@@ -12,7 +12,8 @@ impl Logger {
         }
         let pending = self.writer.pending_len();
         let flush = pending > 0
-            && (pending + ROW_MAX > PENDING || ms.wrapping_sub(self.last_flush_ms) >= FLUSH_MS);
+            && (pending + self.row_max() > PENDING
+                || ms.wrapping_sub(self.last_flush_ms) >= FLUSH_MS);
         if self.writer.in_state(State::Logging) && !flush {
             return None;
         }

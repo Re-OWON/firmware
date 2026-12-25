@@ -7,7 +7,7 @@ impl Saver {
     /// silently: a generator change alone arms no write (flash wear), it rides the next save).
     #[inline(never)]
     pub(super) fn note(&mut self, app: &App, ms: u32) {
-        if self.saved.take(saved_form(app.saved_state()), app.gen_settings().saved_bytes()) {
+        if self.saved.take(saved_form(app.saved_state()), app.saved_gen_bytes()) {
             self.touch(ms);
         }
         self.stale = false;

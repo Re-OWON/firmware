@@ -378,6 +378,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         mask: _,        // Drawn::mask
         meas_values: _, // Drawn::meas
         meas_stats: _,  // Drawn::stats, trend (the change stamps)
+        bode_plot: _,   // Drawn::trend_labels
         power: _,       // Drawn::power
         triggered: _,   // Drawn::triggered
         trig_means: _,  // Drawn::trig_mean
@@ -544,6 +545,39 @@ fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
         screen::dirty(&a, &drawn(&bars(0))),
         rows(screen::MENU_ROWS) | rows(screen::TOP_BAR_ROWS)
     );
+}
+
+/// The running Self-cal's panel ("any key cancels", menu.rs `selfcal_panel`) stands on every live
+/// page (a run started on the DMM or GEN page goes on: loophold.rs), is drawn over the menu, not
+/// on a `SCREEN n` test screen, and its start and its end mark every band.
+#[test]
+fn selfcal_run_panel_stands_on_every_live_page() {
+    let (x0, x1, y0, y1) = (40, 279, 80, 140); // menu.rs selfcal_panel's rectangle
+    let panel_up = |v: &Screen<'_>| {
+        let f = render(|f| screen::draw(f, v, false));
+        let at = |x: i32, y: i32| f.get(x as usize, y as usize);
+        at(x0, 100) == Code::WHITE
+            && at(x1, 100) == Code::WHITE
+            && at(100, y0) == Code::WHITE
+            && at(100, y1) == Code::WHITE
+            && at(x0 + 3, y0 + 3) == carbon::SURFACE
+    };
+    let mut o = own();
+    o.menu.key(menu::Key::Ch1, 0);
+    let before: [bool; 3] =
+        [Page::Scope, Page::Dmm, Page::Gen].map(|p| panel_up(&view(&o, p, Overlay::None)));
+    assert_eq!(before, [false; 3], "no run: no panel");
+    let idle = [Page::Scope, Page::Dmm, Page::Gen, Page::Test(0)]
+        .map(|p| drawn(&view(&o, p, Overlay::None)));
+    o.menu.menu.set_selfcal_running();
+    for (page, was) in [Page::Scope, Page::Dmm, Page::Gen, Page::Test(0)].into_iter().zip(&idle) {
+        let v = view(&o, page, Overlay::None);
+        assert_eq!(panel_up(&v), page != Page::Test(0), "{page:?}: the run's panel");
+        if page != Page::Test(0) {
+            assert_eq!(screen::dirty(was, &drawn(&v)), ALL_BANDS, "{page:?}: start");
+            assert_eq!(screen::dirty(&drawn(&v), was), ALL_BANDS, "{page:?}: end");
+        }
+    }
 }
 
 #[test]
@@ -970,6 +1004,45 @@ fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     assert_eq!(
         screen::dirty(&t0, &drawn(&view(&o, Page::Scope, Overlay::None))),
         rows_of(&o) | rows(measure_view::TREND_ROWS)
+    );
+}
+
+/// While the Bode plot owns the Trend lane no "Mx:" / "Mn:" label is drawn (the frame equals the
+/// one with Trend off); they come back with the measure Trend, and a change of the owner redraws
+/// their rows.
+#[test]
+fn bode_plot_owning_the_trend_lane_draws_no_trend_labels() {
+    let mut o = own();
+    o.menu.user.set_measures(0b1);
+    let vals =
+        [Some(scope_core::measure::Value::MilliHz(1_000_000)); scope_core::measure::Kind::COUNT];
+    o.stats.push(&vals);
+    o.stats.latch_shown();
+    let frame = |o: &Own, bode_plot: bool| {
+        let v = Screen { bode_plot, ..view(o, Page::Scope, Overlay::None) };
+        render(|f| screen::draw(f, &v, false))
+    };
+    let trend_off = frame(&o, false);
+    o.menu.user.set_trend(true);
+    let labels = frame(&o, false);
+    assert!(labels.as_bytes() != trend_off.as_bytes(), "the measure Trend draws its labels");
+    assert!(
+        frame(&o, true).as_bytes() == trend_off.as_bytes(),
+        "the Bode plot owns the lane: no Trend label pixels"
+    );
+    let drawn_of = |o: &Own, bode_plot: bool| {
+        drawn(&Screen { bode_plot, ..view(o, Page::Scope, Overlay::None) })
+    };
+    let (own_by_measure, own_by_bode) = (drawn_of(&o, false), drawn_of(&o, true));
+    let trend_rows = rows(measure_view::TREND_ROWS);
+    assert_eq!(screen::dirty(&own_by_measure, &own_by_bode), trend_rows, "labels go");
+    assert_eq!(screen::dirty(&own_by_bode, &own_by_measure), trend_rows, "labels come back");
+    o.stats.push(&vals);
+    o.stats.latch_shown();
+    assert_eq!(
+        screen::dirty(&own_by_bode, &drawn_of(&o, true)),
+        0,
+        "a statistics change under the Bode plot marks no Trend row"
     );
 }
 
@@ -2142,4 +2215,25 @@ fn live_input_ets_state() {
         screen::dirty(&drawn(&v), &drawn(&Screen { ets: EtsState::Lock, ..v.clone() })),
         ALL_BANDS
     );
+}
+
+/// the same counts in another unit redraw the DMM page (the change key holds each value's unit).
+/// The display is held on 1.000 Ohm, so the reading on show is the same in both sessions: only the
+/// statistics differ.
+#[test]
+fn dirty_dmm_stats_unit_change_alone_marks_the_dmm_page() {
+    let after = |unit_bit: u8| {
+        let frame = |b7: u8| [0xB2, 0x03, 0xE8, 0x10, 0x01, 0x20, b7];
+        let mut o = own();
+        o.dmm_ui.set_link(dmm::Link::Running);
+        o.dmm_ui.stats_toggle();
+        let _ = o.dmm_ui.frame(&frame(0x10)); // 1.000 Ohm (b7 bit 4), exp 3
+        o.dmm_ui.set_hold(true);
+        o.dmm_ui.stats_reset();
+        let _ = o.dmm_ui.frame(&frame(unit_bit));
+        drawn(&view(&o, Page::Dmm, Overlay::None))
+    };
+    let (ohm, kohm) = (after(0x10), after(0x11)); // b7 bit 0: kOhm, the same count and decimals
+    assert_eq!(screen::dirty(&ohm, &after(0x10)), 0, "same values, same bands");
+    assert_eq!(screen::dirty(&ohm, &kohm), crate::ALL_BANDS);
 }

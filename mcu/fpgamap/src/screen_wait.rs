@@ -70,7 +70,7 @@ impl<'r> ScreenWait<'r> {
 
     /// One poll: Some(Some(codes)) once READY came (the record popped into the read-out window-code
     /// buffer as the screen points of its display window, released, the display window back; a
-    /// running roll record gives its written points only); Some(None) = NoRecord: the deadline
+    /// roll record gives its written points only); Some(None) = NoRecord: the deadline
     /// passed or the acquisition changed / restarted / stopped meanwhile (released, as in csv's
     /// Wait). None = still waiting.
     /// The codes borrow the Screen claim's buffer (`self.claim`) until the reply is written

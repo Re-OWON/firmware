@@ -24,13 +24,17 @@ pub(crate) fn timers_poll(
     menu.set_inputs(menu.inputs().with_on_ms(uptime_ms).with_upgrade(upgrade_state()));
     // a running sleep-current test: backlight at the menu Brightness all along (Unlimited, Auto
     // dim Off) and the test is activity (no auto power-off); the key abort path ends it
-    let chosen = Limits::chosen(settings);
-    let limits = if test { chosen.lit() } else { chosen };
-    if test && timers.light() {
+    let (due, relit) = timers.poll_during_test(
+        ms,
+        core::mem::take(remote_use) || busy,
+        Limits::chosen(settings),
+        on_battery,
+        test,
+    );
+    if relit {
         display::set_backlight(&mut *fpga, Lamp::Lit.duty(settings));
     }
-    let active = core::mem::take(remote_use) || busy || test;
-    match timers.poll(ms, active, limits, on_battery) {
+    match due {
         Due::BacklightOff | Due::Dim | Due::Undim => {
             display::set_backlight(&mut *fpga, timers.lamp().duty(settings));
             false
