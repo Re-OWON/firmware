@@ -186,8 +186,8 @@ mod stages;
 mod window;
 
 use bins::{
-    code_of, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point, pf_log2_parts, rev6, slot_get,
-    slot_put,
+    code_of, log2_of_parts, log2_q16, pair_pf, pair_rows, pf_dec, pf_enc_point, pf_log2_parts,
+    rev6, slot_get, slot_put,
 };
 use stages::{
     FRAC, GROUP, ROW_TW, Twiddle, column_shifts, column_store, fused_stages_column,
@@ -596,7 +596,6 @@ impl Run {
         let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);
         let base = ((2 * self.exp + off) << 16) - 2 * log2_sum_w + ZERO_DBFS_Q16;
         let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
-        let base_code = base + 512;
         let first_bin = |c: usize| start + (c << log2_span).div_ceil(COLUMNS);
         // first k at or above `bin` (stride 1 / 4: ceil((bin - phase) / stride)), at most `bins`
         // (a view bin is 2^shift 8K bins; shift 0 for 16K)
@@ -634,7 +633,7 @@ impl Run {
             if open > best_p {
                 (best_from, best_p) = (split, open);
             }
-            self.flush(c, lobe.max(open), base_code);
+            self.flush(c, lobe.max(open), base);
             k0 = k1;
         }
         let best_k = (best_from..bins).find(|&k| power(k) == best_p).unwrap_or(best_from);
@@ -650,50 +649,15 @@ impl Run {
         }
     }
 
-    /// cols[col] = max(cols[col], code_of(log2_q16(pf_dec(e)) + level offset)) for the column's strongest bin power `e`
-    /// (pseudo-float; 0 = no bin: unchanged); `base` = the level offset + 512 (the rounding of `code_of`). The 16 fraction bits of the log2 come out top down (`log2_q16`'s squaring loop); with the
-    /// bits b - 1..0 still open the level is t..t + 2^b - 1, and the loop ends as soon as that range cannot change
-    /// the result: all of it rounds to one code (no carry out of the code's 10 fraction bits) or to no more than the
-    /// column already holds (a 16K column gets three folds: read 0 one, read 1 two). Cycle proxy: the full 16 squarings per column were 47 % of
-    /// post; the offset is a multiple of one code, so seven bits decide every column. Equal to the full computation for every e and base (test flush_equals_full_log2).
+    /// cols[col] = the larger of itself and the code of the column's strongest bin power `e`
+    /// (pseudo-float; 0 = no bin: unchanged); `base` = the level offset. A 16K column gets three
+    /// folds: read 0 one, read 1 two.
     #[inline(always)]
     fn flush(&mut self, col: usize, e: u32, base: i32) {
-        if e == 0 {
-            return;
+        if e != 0 {
+            let (msb, m) = pf_log2_parts(e);
+            self.cols[col] = self.cols[col].max(code_of(log2_of_parts(msb, m) + base));
         }
-        let c = &mut self.cols[col];
-        let (msb, m) = pf_log2_parts(e);
-        let mut t = base + ((msb as i32) << 16);
-        // code(t + 2^b - 1) <= *c  <=>  t + 2^b <= need
-        let need = (i32::from(*c) + 1) << 10;
-        if t + (1 << 16) > need {
-            // `log2_q16`'s squaring on the mantissa x 2 (bit 31 set, bit 0 clear): the high word of the square is
-            // its (m m) >> 30, the top bit the fraction bit, and its `m >>= 1` clears bit 0 here.
-            let mut m = m << 1;
-            let mut bit = || {
-                let sq = ((u64::from(m) * u64::from(m)) >> 32) as u32;
-                let one = sq >> 31 != 0;
-                m = if one { sq & !1 } else { sq << 1 };
-                one
-            };
-            // one code is 2^10: with more than ten bits open the range spans codes (the column's value is only
-            // tested before the first bit and from here on)
-            let mut top = 0;
-            for _ in 10..16 {
-                top = 2 * top + i32::from(bit());
-            }
-            t += top << 10;
-            // 2^b of the b open bits; ends at b = 0 at the latest (one level left)
-            let mut open = 1 << 10;
-            while t + open > need && (t & 1023) + open > 1024 {
-                open >>= 1;
-                if bit() {
-                    t += open;
-                }
-            }
-        }
-        // t >> 10 = the code, or (ended by the column's value) a code not above the exact one, which is <= *c
-        *c = (*c).max((t >> 10).clamp(i32::from(FLOOR_CODE), i32::from(i16::MAX)) as i16);
     }
 }
 

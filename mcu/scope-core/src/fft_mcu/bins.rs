@@ -19,7 +19,7 @@ pub(super) fn pf_enc(p: u64) -> u32 {
     let lz = p.leading_zeros();
     ((64 - lz) << PF_MANT) | ((p << lz) >> (63 - PF_MANT)) as u32 & ((1 << PF_MANT) - 1)
 }
-/// (msb, Q30 mantissa) of pf_dec(e) as `log2_q16` forms them (e != 0), without the u64: the
+/// (msb, Q30 mantissa) of pf_dec(e) for `log2_of_parts` (e != 0), without the u64: the
 /// mantissa is the pseudo-float's, less the bits pf_dec drops below bit 0 of p (msb < PF_MANT).
 #[inline(always)]
 pub(super) fn pf_log2_parts(e: u32) -> (u32, u32) {
@@ -68,21 +68,46 @@ pub(super) fn rev6(v: usize) -> usize {
     (v as u8).reverse_bits() as usize >> 2
 }
 
-/// log2(p) in Q16 (p > 0): integer part from the top bit, 16 fraction bits by repeated squaring of
-/// the Q30 mantissa (u32: m < 2^31 squares to < 2^62; after >> 30 the square is < 2^32, one UMULL
-/// per bit).
+/// The Q16 fraction of log2(1 + i / 32), rounded; the last entry is 1.0, whose 65536 wraps to 0.
+static LOG2_FRAC: [u16; 33] = {
+    let mut t = [0; 33];
+    let mut i = 0;
+    while i < 32 {
+        // seventeen fraction bits by repeated squaring of the Q31 mantissa, then rounded to sixteen
+        let (mut m, mut bits, mut n) = (((32 + i) as u64) << 26, 0u32, 0);
+        while n < 17 {
+            m = (m * m) >> 31;
+            let one = m >> 32;
+            bits = 2 * bits + one as u32;
+            m >>= one;
+            n += 1;
+        }
+        t[i] = bits.div_ceil(2) as u16;
+        i += 1;
+    }
+    t
+};
+
+/// log2 in Q16 of the number with top bit `msb` and the Q30 mantissa `m` (1.0 to below 2.0): the
+/// chord between two entries of `LOG2_FRAC` plus the parabola over it, within two Q16 steps of the
+/// exact value (test log2_accuracy). One copy in the flash: `Run::flush` and `log2_q16` call it.
+#[inline(never)]
+pub(super) fn log2_of_parts(msb: u32, m: u32) -> i32 {
+    let i = (m >> 25) as usize & 31;
+    // the step to the next entry; the wrapped last entry gives the right one too
+    let step = u32::from(LOG2_FRAC[i + 1].wrapping_sub(LOG2_FRAC[i]));
+    let chord = step * ((m >> 9) & 0xFFFF);
+    // log2 lies above its chord by ln(2) / 2 * (step part before m) * (step part after m): the two
+    // parts in Q4 of a Q16 step, the sum in Q16 of one, so the divisor is 2^9 / ln(2)
+    let before = chord >> 12;
+    let bow = before * ((step << 4) - before) / 739;
+    ((msb << 16) + u32::from(LOG2_FRAC[i]) + ((chord + bow + 0x8000) >> 16)) as i32
+}
+
+/// log2(p) in Q16 (p > 0).
 pub(super) fn log2_q16(p: u64) -> i32 {
     let msb = 63 - p.leading_zeros();
-    let mut m = (if msb >= 30 { p >> (msb - 30) } else { p << (30 - msb) }) as u32;
-    let mut frac = 0i32;
-    for b in (0..16).rev() {
-        m = ((u64::from(m) * u64::from(m)) >> 30) as u32;
-        if m >= 2 << 30 {
-            m >>= 1;
-            frac |= 1 << b;
-        }
-    }
-    ((msb as i32) << 16) | frac
+    log2_of_parts(msb, (if msb >= 30 { p >> (msb - 30) } else { p << (30 - msb) }) as u32)
 }
 
 /// Q16 log2 power level (0 = full-scale sine on a bin) -> power code, Q6, FLOOR_CODE at the bottom.
