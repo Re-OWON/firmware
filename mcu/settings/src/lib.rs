@@ -610,6 +610,9 @@ mod tests_blocks;
 mod tests_calib;
 
 #[cfg(test)]
+mod tests_chain;
+
+#[cfg(test)]
 mod tests_found;
 
 #[cfg(test)]

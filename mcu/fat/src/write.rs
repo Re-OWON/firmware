@@ -17,6 +17,16 @@ fn log_block(buf: &mut Sector, from: usize, rows: &[u8]) {
     tail.iter_mut().zip(rows).for_each(|(b, row)| *b = *row);
 }
 
+/// What is written to the blocks of a new chain before an entry leads to it.
+enum Content<'a> {
+    /// Nothing: the caller writes every block after it.
+    Later,
+    /// The first bytes of a log, in its first block.
+    Rows(&'a [u8]),
+    /// Every block: a copy of the file's block where its chain now reaches one, else this byte.
+    Copied(u8),
+}
+
 /// What a file is checked for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Purpose {
@@ -53,10 +63,35 @@ impl Volume {
         buf: &mut Sector,
         n: u32,
     ) -> Result<u16, Error<D::Error>> {
+        self.alloc_beside(disk, buf, n, 0)
+    }
+
+    /// `alloc` that takes no cluster of the chain starting at `old` (< 2 = no chain). If the FAT
+    /// has one of them free (the end of a chain that is too short), it gets an end mark in the
+    /// same write.
+    fn alloc_beside<D: Disk>(
+        &self,
+        disk: &mut D,
+        buf: &mut Sector,
+        n: u32,
+        old: u16,
+    ) -> Result<u16, Error<D::Error>> {
         if n == 0 {
             return Err(Error::OutOfRange);
         }
         self.read_fat_in_use(disk, buf)?;
+        let mut c = old;
+        // the count ends a circle
+        for _ in 0..self.clusters {
+            if !self.valid_cluster(c) {
+                break;
+            }
+            let next = fat12_get(buf, c);
+            if next == 0 {
+                fat12_set(buf, c, FAT12_EOC);
+            }
+            c = next;
+        }
         let last = self.clusters + 2;
         let mut first = 2u32;
         while first + n <= last {
@@ -115,11 +150,25 @@ impl Volume {
         name: &str,
         len: u32,
     ) -> Result<Entry, Error<D::Error>> {
-        self.create_with(disk, buf, parent, name, len, None)
+        self.create_with(disk, buf, parent, name, len, Content::Later)
     }
 
-    /// `create_len`; `rows` = a log's first bytes: its first block is written before the entry,
-    /// so no cut leaves an entry over a block without them.
+    /// `create_len` with `fill` in every byte. The blocks are written before the entry: no cut
+    /// leaves a file with the bytes its clusters held before.
+    pub fn create_filled<D: Disk>(
+        &self,
+        disk: &mut D,
+        buf: &mut Sector,
+        parent: &str,
+        name: &str,
+        len: u32,
+        fill: u8,
+    ) -> Result<Entry, Error<D::Error>> {
+        self.create_with(disk, buf, parent, name, len, Content::Copied(fill))
+    }
+
+    /// `create_len` with `content` written before the entry, so no cut leaves an entry over blocks
+    /// without it.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn create_with<D: Disk>(
         &self,
@@ -128,23 +177,75 @@ impl Volume {
         parent: &str,
         name: &str,
         len: u32,
-        rows: Option<&[u8]>,
+        content: Content,
     ) -> Result<Entry, Error<D::Error>> {
-        let clusters = self.clusters_for(len);
         let dir = self.dir(disk, parent)?;
         let n = name83(name).ok_or(Error::BadName)?;
         if self.find_in(disk, dir, &n)?.is_some() {
             return Err(Error::Exists);
         }
         let at = self.free_slot(disk, dir)?;
-        let first = self.alloc(disk, buf, clusters)?;
-        if let Some(rows) = rows {
-            log_block(buf, 0, rows);
-            disk.write_sector(self.cluster_addr(first), buf)?;
+        // no chain yet: nothing to copy, nothing to keep clear of
+        let e = Entry { at, name: n, attr: ATTR_ARCHIVE, cluster: 0, size: len };
+        self.put_on_new_chain(disk, buf, &e, content)
+    }
+
+    /// Entry `e` over a new chain for its size. Order: FAT, `content`, entry. The chain `e` has now
+    /// is only read; the new one takes no cluster of it.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn put_on_new_chain<D: Disk>(
+        &self,
+        disk: &mut D,
+        buf: &mut Sector,
+        e: &Entry,
+        content: Content,
+    ) -> Result<Entry, Error<D::Error>> {
+        let first = self.alloc_beside(disk, buf, self.clusters_for(e.size), e.cluster)?;
+        let start = self.cluster_addr(first);
+        match content {
+            Content::Later => {}
+            Content::Rows(rows) => {
+                log_block(buf, 0, rows);
+                disk.write_sector(start, buf)?;
+            }
+            Content::Copied(fill) => {
+                for offset in (0..e.size).step_by(SECTOR) {
+                    buf.fill(fill);
+                    match self.read(disk, e, offset, buf) {
+                        Err(Error::Changed) => {} // the chain does not reach this block
+                        read => drop(read?),
+                    }
+                    disk.write_sector(start + offset, buf)?;
+                }
+            }
         }
-        let e = Entry { at, name: n, attr: ATTR_ARCHIVE, cluster: first, size: len };
+        let e = Entry { cluster: first, ..*e };
         self.put_entry(disk, buf, &e)?;
         Ok(e)
+    }
+
+    /// File `e` as it is when its chain has exactly the clusters its size needs and no other file
+    /// has a part of it (`owns_chain`). Else (a PC was unplugged between its writes of the
+    /// directory and the FAT) the file moves to a new chain: the blocks the old chain still reaches
+    /// are copied, the others are erased (0xFF), then the entry leads there. The old chain is freed
+    /// only when it was the file's alone; no other cluster is changed. NoSpace = the file stays as
+    /// it is.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn mend_chain<D: Disk>(
+        &self,
+        disk: &mut D,
+        buf: &mut Sector,
+        e: Entry,
+    ) -> Result<Entry, Error<D::Error>> {
+        let own = self.owns_chain(disk, buf, &e)?;
+        if own && self.chain_len(disk, &e)? == Some(self.clusters_for(e.size)) {
+            return Ok(e);
+        }
+        let mended = self.put_on_new_chain(disk, buf, &e, Content::Copied(ERASED))?;
+        if own {
+            self.free_chain(disk, buf, e.cluster)?;
+        }
+        Ok(mended)
     }
 
     /// Open file `name` (a name in the root, never a path: BadName) for an in-place rewrite of
@@ -544,7 +645,7 @@ impl Volume {
         if n == 0 {
             return Err(Error::NoSpace);
         }
-        self.create_with(disk, buf, parent, name, n * SECTOR as u32, Some(rows))
+        self.create_with(disk, buf, parent, name, n * SECTOR as u32, Content::Rows(rows))
     }
 
     /// Append `bytes` to file `e` of directory `parent` at file offset `at` (= the end of its data
