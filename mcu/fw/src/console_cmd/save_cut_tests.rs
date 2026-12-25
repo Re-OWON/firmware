@@ -74,6 +74,24 @@ fn a_running_log_is_cut_to_its_rows() {
     }
 }
 
+/// A log with 1 to 6 value columns holds a row per second, before and after its first block write.
+#[test]
+fn a_log_holds_a_row_per_second() {
+    for types in 1..=scope_core::user::SHOWN_MAX {
+        let mut h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        let probe = h.s.acq.app.settings().measure_probe();
+        let mask = (1u16 << types) - 1;
+        let source = LogSource::Scope { mask, ch: scope_core::measure::Source::CH1, probe };
+        h.s.files.log.start("LOG1.CSV", 0, source, ms).unwrap();
+        h.passes(14_500 / super::host_harness::PASS_MS);
+        assert!(h.s.files.log.logging(), "{types} types: the log runs");
+        end(&mut h, End::Restart);
+        let text = String::from_utf8(file("LOG1.CSV").unwrap()).expect("text only");
+        assert_eq!(text.lines().count(), 1 + 15, "{types} types: {text:?}");
+    }
+}
+
 #[test]
 fn an_unfinished_save_leaves_no_file_after_a_restart() {
     unfinished_save(End::Restart);
