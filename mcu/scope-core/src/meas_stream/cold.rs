@@ -24,18 +24,24 @@ impl Fit {
     }
 }
 
-/// Noise reaches this hyst (codes x 2) at most: above it every edge is one of the signal.
+/// Noise reaches this hyst (codes x 2) at most: above it every edge is one of the signal. Not
+/// derived: 8 codes are the hyst of an amplitude of 160 codes, and the signals the rules below were
+/// fitted on have noise of at most 8 codes.
 const NOISE_HYST: i16 = 16;
 /// The longest high part (1/256 steps) from which on short ones are noise: in a faster signal a
 /// long part is one with missed edges, and the short ones are right.
 const NOISE_LONGEST: i32 = 12 * SUB32;
 
 /// Times between edges with a relative variance above 1 / 15 (a deviation of 26 % of their mean)
-/// are those of noise, or of cycles that noise hides. Below, a square of 2.3 steps per period
-/// passes, whose edges are 2 or 3 steps apart.
+/// are those of noise, or of cycles that noise hides. Derived: a square of 2.3 steps per period,
+/// whose edges are 2 or 3 steps apart, must pass (1 / 25). Fitted: 15 itself, on generated sines
+/// and squares of 4 to 60 codes amplitude with noise of 1 to 8 codes. With 14 right periods of
+/// PEAK records are hidden, with 16 wrong widths are shown.
 const EVEN_VARIANCE: u64 = 15;
-/// The same for a record with half codes (`Timing::of`), 1 / 36 (a deviation of 17 %): without the
-/// rounding of the middles the edges of a signal are more even.
+/// The same for a record with half codes (`Timing::of`), 1 / 36 (a deviation of 17 %). Derived: only
+/// that it is stricter, as without the rounding of the middles the edges are more even. Fitted: 36,
+/// on the same signals as PEAK records: 26 to 40 show none of their periods wrong, but with 30 and
+/// 33 a sine of 100 steps as small as its noise shows a wrong period.
 const EVEN_VARIANCE_HALF_CODES: u64 = 36;
 
 /// Widths are alike when their mean is at most 20 / 19 of the shortest one: noise makes short parts
@@ -45,6 +51,24 @@ fn alike(widths: Sums, shortest: i32) -> bool {
     widths.sum as i32 * 19 <= shortest * widths.count as i32 * 20
 }
 
+impl Thresholds {
+    /// Turns the times from `lo10` to `hi90` into those from 10 % to 90 % of the amplitude: at 8
+    /// codes the levels are 7 codes apart, not 6.4. Near these levels the time between two of them
+    /// grows with their distance to the power 1 on a straight edge, 1.4 on a sine and 2 on the
+    /// charging curve of a capacitor. This takes 3/2, to the first order: time x (3 q - 1) / 2,
+    /// q = 80 % of the amplitude / distance.
+    #[inline(always)]
+    fn scale_swings(self, r: &mut TimingResult) {
+        // > 0: a tenth of the amplitude or less, rounded to an odd number, is cut on each side
+        let distance = i32::from(self.hi90 - self.lo10);
+        // the numerator is at most 8 x 510
+        let factor = (12 * i32::from(self.amp) - 5 * distance) * 0x1_0000 / (10 * distance);
+        let scaled = |sum: i64| i64::from(sum as i32) * i64::from(factor) >> 16;
+        r.rise.sum = scaled(r.rise.sum);
+        r.fall.sum = scaled(r.fall.sum);
+    }
+}
+
 impl LongHighs {
     /// Counts the rising edges of the long high parts only, when `r` holds edges made by noise:
     /// there are short high parts, and they do not swing from 10 % to 90 % as those of a pulse
@@ -52,6 +76,7 @@ impl LongHighs {
     /// The widths are then the high and the low time per period between the first and the last of
     /// these edges: at a slow edge noise makes as much high time as low time. A long part longer
     /// than that period holds missed edges; the widths stay those of all parts.
+    /// `lv` = the levels `r` was timed with: its rise and fall times are scaled first.
     /// Then judges the times between the edges that count, `squares` = the sum of the squares of
     /// those between all edges: `NoPeriod::Uneven`.
     // Use: once per record.
@@ -59,12 +84,13 @@ impl LongHighs {
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn judge_edges(
         &self,
-        hyst: i16,
-        half_codes: bool,
+        lv: Thresholds,
+        scale: PairMid,
         mut squares: u64,
         r: &mut TimingResult,
     ) {
-        if hyst >= NOISE_HYST {
+        lv.scale_swings(r);
+        if scale.hyst >= NOISE_HYST {
             return;
         }
         if self.longest >= NOISE_LONGEST
@@ -77,7 +103,7 @@ impl LongHighs {
             r.first_rise = i64::from(self.first);
             r.last_rise = i64::from(self.last);
             let (span, count) = (self.last - self.first, self.count - 1);
-            if self.longest * count as i32 <= span {
+            if i64::from(self.longest) * i64::from(count) <= i64::from(span) {
                 let high = self.high_to_last - self.high_to_first;
                 r.high = Sums { sum: i64::from(high), count };
                 r.low = Sums { sum: i64::from(span - high), count };
@@ -87,7 +113,7 @@ impl LongHighs {
         // are uneven too, but they swing from 10 % to 90 %
         let (span, n) = r.rise_span();
         let square = span * span;
-        let even = if half_codes { EVEN_VARIANCE_HALF_CODES } else { EVEN_VARIANCE };
+        let even = if scale.shift == 0 { EVEN_VARIANCE_HALF_CODES } else { EVEN_VARIANCE };
         if r.no_period.is_none()
             && u64::from(r.rise.count) * 4 < u64::from(r.rising) * 3
             && n * squares - square > square / even
@@ -101,16 +127,20 @@ impl LongHighs {
 }
 
 /// The code that stands for the middle of a (min, max) pair: (min + max - `offset`) >> `shift`.
-/// With `shift` 0 (a small signal, `Timing::of`) half codes are kept.
+/// With `shift` 0 (a small signal, `Timing::of`) half codes are kept. `mid` and `hyst` are the
+/// levels of the record in codes x 2, for the pairs themselves (`PairEdges`).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct PairMid {
     pub(super) offset: i16,
     pub(super) shift: u8,
+    pub(super) mid: i16,
+    pub(super) hyst: i16,
 }
 
 /// The span (codes) of a PEAK record below which `Timing` keeps the half codes of the middles.
-/// Rounded down, a middle is a quarter of a code low on average: that moves the edges of a sine of
-/// 4 codes by 2 % of its period, those of one of 16 codes by 0.5 %. Up to 128 the code fits i8.
+/// Derived: rounded down, a middle is a quarter of a code low on average, which moves the edges of
+/// a sine of 4 codes by 2 % of its period, those of one of 16 codes (a span of 32) by 0.5 %; up to
+/// 128 the code fits i8. Chosen, not fitted: that 0.5 % is little enough.
 const HALF_CODE_SPAN: u8 = 32;
 
 impl Timing {
@@ -136,13 +166,18 @@ impl Timing {
             lo10: (record_lv.lo10 - offset) * scale,
             mid: (record_lv.mid - offset) * scale,
             hi90: (record_lv.hi90 - offset) * scale,
+            amp: record_lv.amp * scale,
             hyst: record_lv.hyst * scale,
             fit: record_lv.fit * scale,
         };
         let mut t = Timing::new(lv);
         t.pairs = pairs;
-        t.pair_mid = PairMid { offset, shift: u8::from(!half_codes) };
-        t.record_lv = record_lv;
+        t.pair_mid = PairMid {
+            offset,
+            shift: u8::from(!half_codes),
+            mid: record_lv.mid,
+            hyst: record_lv.hyst,
+        };
         Some(t)
     }
 }

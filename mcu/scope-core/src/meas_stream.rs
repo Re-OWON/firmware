@@ -306,7 +306,7 @@ struct PairEdges {
 impl PairEdges {
     /// The pair (`lo`, `hi`) with the middle `m` at step `k` (levels and codes x 2).
     #[inline(always)]
-    fn add(&mut self, lv: Thresholds, k: i32, [lo, m, hi]: [i16; 3]) {
+    fn add(&mut self, lv: PairMid, k: i32, [lo, m, hi]: [i16; 3]) {
         let (below, above) = (lv.mid - lv.hyst, lv.mid + lv.hyst);
         let crossed = lo <= lv.mid - lv.hyst / 2 && hi >= lv.mid + lv.hyst / 2;
         let state = if m >= above {
@@ -408,11 +408,10 @@ pub struct Timing {
     dirs: [Dir; 2],
     r: TimingResult,
     /// PEAK record (AcqDerived::peak_active): every (min, max) pair is timed as (m, m), m = its
-    /// middle in the scale `pair_mid`, which `lv` has too; `record_lv` = the levels in codes x 2.
+    /// middle in the scale `pair_mid`, which `lv` has too.
     /// `pair_min` = the pair's first code when a chunk ended inside a pair (`add_pairs`).
     pairs: bool,
     pair_mid: PairMid,
-    record_lv: Thresholds,
     pair_min: Option<i16>,
     pair_edges: PairEdges,
     long_highs: LongHighs,
@@ -486,11 +485,10 @@ impl Timing {
             high: None,
             last_edge: None,
             acc: Acc::default(),
-            dirs: [Dir::default(); 2],
+            dirs: [Dir::default(), Dir::default()],
             r: TimingResult::default(),
             pairs: false,
-            pair_mid: PairMid { offset: 0, shift: 1 },
-            record_lv: lv,
+            pair_mid: PairMid { offset: 0, shift: 1, mid: lv.mid, hyst: lv.hyst },
             pair_min: None,
             pair_edges: PairEdges::default(),
             long_highs: LongHighs { shortest: [i32::MAX; 2], ..LongHighs::default() },
@@ -532,7 +530,8 @@ impl Timing {
         reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
     )]
     fn add_pairs(&mut self, pops: &[u8]) {
-        let (lv, PairMid { offset, shift }) = (self.record_lv, self.pair_mid);
+        let scale = self.pair_mid;
+        let PairMid { offset, shift, .. } = scale;
         let mut pops = pops;
         if let Some(lo) = self.pair_min {
             let Some((&p, rest)) = pops.split_first() else { return };
@@ -546,7 +545,7 @@ impl Timing {
             for (d, pair) in stage.as_chunks_mut::<2>().0.iter_mut().zip(chunk.chunks_exact(2)) {
                 let (lo, hi) = (i16::from(pair[0] as i8), i16::from(pair[1] as i8));
                 let m2 = lo + hi;
-                self.pair_edges.add(lv, k, [2 * lo, m2, 2 * hi]);
+                self.pair_edges.add(scale, k, [2 * lo, m2, 2 * hi]);
                 k += 2;
                 *d = [((m2 - offset) >> shift) as i8 as u8; 2];
             }
@@ -786,8 +785,7 @@ impl Timing {
         self.close(false, self.prev);
         // judged by the widths of all parts, those of noise too
         self.r.no_period = self.pair_edges.missed(&self.r, self.k).map(NoPeriod::Missed);
-        let half_codes = self.pair_mid.shift == 0;
-        self.long_highs.judge_edges(self.record_lv.hyst, half_codes, self.squares, &mut self.r);
+        self.long_highs.judge_edges(self.lv, self.pair_mid, self.squares, &mut self.r);
         self.r
     }
 }
@@ -933,6 +931,53 @@ mod tests {
             t.finish()
         });
         (l, t.unwrap_or_default())
+    }
+
+    /// The rise and fall times of small sines that are off by more than 3 % and half a step (the
+    /// first few): `time` = the timing of a record of the generator it gets (code at a time in
+    /// steps).
+    fn small_sine_swings_missed(time: impl Fn(&dyn Fn(f64) -> f64) -> TimingResult) -> Vec<String> {
+        let mut missed = Vec::new();
+        for codes in [5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 19, 20, 24, 31, 40] {
+            // top and base are whole codes: the middle of an odd number of them is half a code
+            let (amp, off) = (f64::from(codes) / 2.0, f64::from(codes % 2) / 2.0);
+            // no small ratio of whole numbers: such a period meets the codes at the same few
+            // places in every cycle, and the time is off by up to the distance of two samples
+            for period in [45.7, 61.3, 101.7, 333.3, 900.7] {
+                for phase in [0.0, 0.2, 0.4, 0.6, 0.8] {
+                    let t = time(&|x| off + amp * (2.0 * PI * (x / period + phase)).sin());
+                    // sin from -0.8 to 0.8
+                    let right = 0.8f64.asin() / PI * period;
+                    let steps = |swings: Option<Sums>| {
+                        swings.and_then(|s| s.mean()).unwrap_or(0) as f64 / SUB as f64
+                    };
+                    let (rise, fall) = (steps(t.rise_times()), steps(t.fall_times()));
+                    if (rise - right).abs().max((fall - right).abs()) > (0.03 * right).max(0.5) {
+                        missed.push(format!(
+                            "{codes} codes, period {period}, phase {phase}: rise {rise:.2} fall {fall:.2}, right {right:.2}"
+                        ));
+                    }
+                }
+            }
+        }
+        missed.truncate(6);
+        missed
+    }
+
+    #[test]
+    fn small_sine_shows_its_rise_and_fall_time() {
+        let missed = small_sine_swings_missed(|f| {
+            measure(&(0..4000).map(|n| f(n as f64).round() as i8).collect::<Vec<_>>())
+                .1
+                .unwrap_or_default()
+        });
+        assert_eq!(missed, Vec::<String>::new());
+    }
+
+    #[test]
+    fn small_sine_of_peak_pairs_shows_its_rise_and_fall_time() {
+        let missed = small_sine_swings_missed(|f| peak_record(4000, f).1);
+        assert_eq!(missed, Vec::<String>::new());
     }
 
     /// The middle of a (min, max) pair with an odd sum is half a code: a rounded one moves both
@@ -1657,7 +1702,7 @@ mod tests {
             .iter()
             .flat_map(|p| [((i16::from(p[0] as i8) + i16::from(p[1] as i8)) >> 1) as i8 as u8; 2])
             .collect();
-        let lv = Thresholds { lo10: -144, mid: 10, hi90: 164, hyst: 18, fit: 45 };
+        let lv = Thresholds { lo10: -144, mid: 10, hi90: 164, amp: 385, hyst: 18, fit: 45 };
         let mut plain = Timing::new(lv);
         plain.add(&mids);
         let want = plain.finish();
@@ -1705,7 +1750,8 @@ mod tests {
 
     #[test]
     fn cross_is_negation_symmetric() {
-        let mut t = Timing::new(Thresholds { lo10: -80, mid: 0, hi90: 80, hyst: 10, fit: 12 });
+        let mut t =
+            Timing::new(Thresholds { lo10: -80, mid: 0, hi90: 80, amp: 200, hyst: 10, fit: 12 });
         let mut vals: Vec<i16> = (-40..=40).collect();
         vals.extend([-256, -255, -254, -129, -128, 127, 128, 253, 254, 255, 256]);
         let mut n = 0u32;
@@ -2175,24 +2221,24 @@ mod tests {
             }
         }
         const EXPECT: [&str; 18] = [
-            "TimingResult { rising: 79, first_rise: 25600, last_rise: 2022400, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 593211, count: 79 }, fall: Sums { sum: 600720, count: 80 } }",
-            "TimingResult { rising: 79, first_rise: 25600, last_rise: 2022400, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 593211, count: 79 }, fall: Sums { sum: 600720, count: 80 } }",
-            "TimingResult { rising: 6, first_rise: 320000, last_rise: 1920000, high: Sums { sum: 800000, count: 5 }, low: Sums { sum: 960000, count: 6 }, rise: Sums { sum: 572928, count: 6 }, fall: Sums { sum: 572928, count: 6 } }",
-            "TimingResult { rising: 6, first_rise: 320000, last_rise: 1920000, high: Sums { sum: 800000, count: 5 }, low: Sums { sum: 960000, count: 6 }, rise: Sums { sum: 572928, count: 6 }, fall: Sums { sum: 572928, count: 6 } }",
-            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
-            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
-            "TimingResult { rising: 31, first_rise: 62337, last_rise: 1986176, high: Sums { sum: 599044, count: 31 }, low: Sums { sum: 1388798, count: 31 }, rise: Sums { sum: 6353, count: 31 }, fall: Sums { sum: 6564, count: 32 } }",
-            "TimingResult { rising: 31, first_rise: 62337, last_rise: 1986176, high: Sums { sum: 599044, count: 31 }, low: Sums { sum: 1388798, count: 31 }, rise: Sums { sum: 6353, count: 31 }, fall: Sums { sum: 6564, count: 32 } }",
-            "TimingResult { rising: 214, first_rise: 7808, last_rise: 2041712, high: Sums { sum: 1024257, count: 214 }, low: Sums { sum: 1019132, count: 214 }, rise: Sums { sum: 164354, count: 214 }, fall: Sums { sum: 157065, count: 215 } }",
-            "TimingResult { rising: 214, first_rise: 7808, last_rise: 2041712, high: Sums { sum: 1024257, count: 214 }, low: Sums { sum: 1019132, count: 214 }, rise: Sums { sum: 164354, count: 214 }, fall: Sums { sum: 157065, count: 215 } }",
-            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
-            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
-            "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 967936, count: 19 }, fall: Sums { sum: 1018880, count: 20 } }",
-            "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 967936, count: 19 }, fall: Sums { sum: 1018880, count: 20 } }",
-            "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 619520, count: 88 }, fall: Sums { sum: 603776, count: 89 } }",
-            "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 619520, count: 88 }, fall: Sums { sum: 603776, count: 89 } }",
-            "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 25625, count: 125 }, fall: Sums { sum: 25625, count: 125 } }",
-            "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 25625, count: 125 }, fall: Sums { sum: 25625, count: 125 } }",
+            "TimingResult { rising: 79, first_rise: 25600, last_rise: 2022400, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 595749, count: 79 }, fall: Sums { sum: 603290, count: 80 } }",
+            "TimingResult { rising: 79, first_rise: 25600, last_rise: 2022400, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 595749, count: 79 }, fall: Sums { sum: 603290, count: 80 } }",
+            "TimingResult { rising: 6, first_rise: 320000, last_rise: 1920000, high: Sums { sum: 800000, count: 5 }, low: Sums { sum: 960000, count: 6 }, rise: Sums { sum: 565415, count: 6 }, fall: Sums { sum: 565415, count: 6 } }",
+            "TimingResult { rising: 6, first_rise: 320000, last_rise: 1920000, high: Sums { sum: 800000, count: 5 }, low: Sums { sum: 960000, count: 6 }, rise: Sums { sum: 565415, count: 6 }, fall: Sums { sum: 565415, count: 6 } }",
+            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16341, count: 79 }, fall: Sums { sum: 16548, count: 80 } }",
+            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16341, count: 79 }, fall: Sums { sum: 16548, count: 80 } }",
+            "TimingResult { rising: 31, first_rise: 62337, last_rise: 1986176, high: Sums { sum: 599044, count: 31 }, low: Sums { sum: 1388798, count: 31 }, rise: Sums { sum: 6389, count: 31 }, fall: Sums { sum: 6603, count: 32 } }",
+            "TimingResult { rising: 31, first_rise: 62337, last_rise: 1986176, high: Sums { sum: 599044, count: 31 }, low: Sums { sum: 1388798, count: 31 }, rise: Sums { sum: 6389, count: 31 }, fall: Sums { sum: 6603, count: 32 } }",
+            "TimingResult { rising: 214, first_rise: 7808, last_rise: 2041712, high: Sums { sum: 1024257, count: 214 }, low: Sums { sum: 1019132, count: 214 }, rise: Sums { sum: 65792, count: 214 }, fall: Sums { sum: 69208, count: 215 } }",
+            "TimingResult { rising: 214, first_rise: 7808, last_rise: 2041712, high: Sums { sum: 1024257, count: 214 }, low: Sums { sum: 1019132, count: 214 }, rise: Sums { sum: 65792, count: 214 }, fall: Sums { sum: 69208, count: 215 } }",
+            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16341, count: 79 }, fall: Sums { sum: 16548, count: 80 } }",
+            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16341, count: 79 }, fall: Sums { sum: 16548, count: 80 } }",
+            "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 909847, count: 19 }, fall: Sums { sum: 957734, count: 20 } }",
+            "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 909847, count: 19 }, fall: Sums { sum: 957734, count: 20 } }",
+            "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 602585, count: 88 }, fall: Sums { sum: 609432, count: 89 } }",
+            "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 602585, count: 88 }, fall: Sums { sum: 609432, count: 89 } }",
+            "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 26078, count: 125 }, fall: Sums { sum: 26078, count: 125 } }",
+            "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 26078, count: 125 }, fall: Sums { sum: 26078, count: 125 } }",
         ];
         if got.len() != EXPECT.len() || got.iter().zip(EXPECT).any(|(g, e)| g != e) {
             panic!("RECORD {got:#?}");
@@ -2203,7 +2249,7 @@ mod tests {
     /// sine / square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code before the edits.
     #[test]
     fn golden_hash_levels_timing() {
-        const GOLDEN: u64 = 0xc4abbc1d583ab0ad;
+        const GOLDEN: u64 = 0xcf3ae26c36f32f69;
         let mut timed = 0;
         let mut sets: Vec<Vec<i8>> = Vec::new();
         for &(p, a, o) in

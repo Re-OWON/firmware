@@ -153,8 +153,9 @@ fn counted_edges(
 /// least-squares line through the band samples around it crosses mid, or the last crossing of mid
 /// when the band holds fewer than four samples or slopes the wrong way, or when the signal turns
 /// back inside the band before or after the edge. Times in 1/256 sample, each division rounded
-/// toward 0.
-fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingResult {
+/// toward 0. `even` = the divisor of the largest relative variance of even times. What the pairs of
+/// a PEAK record tell of missed cycles is not in it.
+fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds, even: i128) -> new_ms::TimingResult {
     let (mid, hyst, fit) = (i64::from(lv.mid), i64::from(lv.hyst), i64::from(lv.fit));
     // the crossing of `level` on the step into sample i
     let cross =
@@ -216,12 +217,17 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
                 used = i;
             }
         }
-        sums_of(&times)
+        // from the distance of the two levels to 80 % of the amplitude: x (3 q - 1) / 2, q = their
+        // ratio, the factor in whole 1/65536
+        let (distance, amp) = (i64::from(lv.hi90 - lv.lo10), i64::from(lv.amp));
+        let factor = 65536 * (24 * amp - 10 * distance) / (20 * distance);
+        let swings = sums_of(&times);
+        new_ms::Sums { sum: swings.sum * factor / 65536, ..swings }
     };
     let rise = slopes(true);
     let (rises, high, low) = counted_edges(&edges, hyst, rise.count as usize);
     // Below a hyst of 8 codes, and when fewer than 3/4 of these edges swing from 10 % to 90 %,
-    // noise made the times between them uneven: their variance is above 1/15 of their mean squared.
+    // noise made the times between them uneven: their variance is above 1/even of their mean squared.
     let gaps: Vec<i128> = rises.windows(2).map(|w| i128::from(w[1] - w[0])).collect();
     let (n, sum) = (gaps.len() as i128, gaps.iter().sum::<i128>());
     let variance_n2 = n * gaps.iter().map(|g| g * g).sum::<i128>() - sum * sum;
@@ -240,7 +246,7 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
         low,
         rise,
         fall: slopes(false),
-        no_period: (noise && 15 * variance_n2 > sum * sum).then_some(new_ms::NoPeriod::Uneven {
+        no_period: (noise && even * variance_n2 > sum * sum).then_some(new_ms::NoPeriod::Uneven {
             high_alike: alike(true, high),
             low_alike: alike(false, low),
         }),
@@ -291,10 +297,67 @@ fn measure_equals_its_definition() {
         let mut t = new_ms::Timing::new(lv);
         cs.iter().for_each(|&(i, k)| t.add(&new_ms::kept_codes(&p[i..i + k])));
         let (got, y) = (t.finish(), wide().map(|c| 2 * c).collect::<Vec<_>>());
-        assert_eq!(got, timing_by_definition(&y, &lv), "case {case} {n} {l:?}");
+        assert_eq!(got, timing_by_definition(&y, &lv, 15), "case {case} {n} {l:?}");
         timed += usize::from(got.rising >= 2);
     }
     assert!(timed >= 150 && flat >= 50, "{timed} timed, {flat} flat");
+}
+
+/// Small sines with noise up to their own size, as plain samples and as the (min, max) pairs of a
+/// PEAK record: `Timing` gives what the definition gives for the samples, or for the middles of the
+/// pairs. These are exact below a span of 32 codes, where the times of the edges must be more even
+/// (1/36), and whole codes, rounded down, from there on. With missed cycles the verdict of the pairs
+/// is taken as given.
+#[test]
+fn timing_of_small_noisy_records_equals_its_definition() {
+    let mut r = Lcg(2512);
+    // records with a verdict: [plain, pairs in half codes, pairs in whole codes]
+    let (mut even, mut uneven, mut missed) = ([0; 3], [0; 3], 0);
+    for case in 0..900 {
+        let pairs = case % 3 != 0;
+        let amp = f64::from(r.below(if case % 3 == 1 { 14 } else { 40 }) + 2);
+        let (noise, off) = (r.below(amp as u32 + 1) as i32, i32::from(r.code(-60, 60)));
+        let period = 10f64.powf(0.7 + f64::from(r.below(1000)) / 500.0);
+        let mut sample = |n: usize| {
+            let v = amp * (std::f64::consts::TAU * n as f64 / period).sin();
+            off + v.round() as i32 + i32::from(r.code(-noise, noise))
+        };
+        let mut x: Vec<i8> = (0..2000).map(|n| sample(n) as i8).collect();
+        if pairs {
+            x.as_chunks_mut::<2>().0.iter_mut().for_each(|p| p.sort());
+        }
+        let mut levels = new_ms::LevelHistogram::default();
+        levels.add(&pops(&x));
+        let l = levels.finish().unwrap();
+        let (Some(lv), Some(mut t)) = (new_ms::Thresholds::of(&l), new_ms::Timing::of(&l, pairs))
+        else {
+            continue;
+        };
+        pops(&x).chunks(63).for_each(|c| t.add(&new_ms::kept_codes(c)));
+        let got = t.finish();
+        let half_codes = pairs && l.pkpk() < 32;
+        let y: Vec<i64> = if pairs {
+            let middle = |p: &[i8; 2]| {
+                let twice = i64::from(p[0]) + i64::from(p[1]);
+                [if half_codes { twice } else { twice.div_euclid(2) * 2 }; 2]
+            };
+            x.as_chunks::<2>().0.iter().flat_map(middle).collect()
+        } else {
+            x.iter().map(|&c| 2 * i64::from(c)).collect()
+        };
+        let mut want = timing_by_definition(&y, &lv, if half_codes { 36 } else { 15 });
+        if got.missed().is_some() {
+            want.no_period = got.no_period;
+            missed += 1;
+        } else {
+            let form = usize::from(pairs) + usize::from(pairs && !half_codes);
+            let verdict = if got.no_period.is_some() { &mut uneven } else { &mut even };
+            verdict[form] += 1;
+        }
+        assert_eq!(got, want, "case {case}: pairs {pairs} period {period} noise {noise} {l:?}");
+    }
+    let enough = even.iter().chain(&uneven).all(|&n| n >= 10);
+    assert!(enough, "even {even:?} uneven {uneven:?} missed {missed}");
 }
 
 /// Reference columns below this level (dBFS) are the rounding floor of noiseless synthetic

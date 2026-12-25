@@ -194,9 +194,15 @@ impl LevelHistogram {
 /// Levels of read 1 (codes x 2, so the mid of an odd span stays exact).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Thresholds {
+    /// The levels between which an edge is timed: the changes from one code to the next that are
+    /// nearest to 10 % and 90 %. A code stands for all levels within half a code of it, so a slow
+    /// edge is seen only where the code changes, halfway between two codes: a level anywhere
+    /// between them gives that same time. `Thresholds::scale_swings` makes it that of 10 % to 90 %.
     pub lo10: i16,
     pub mid: i16,
     pub hi90: i16,
+    /// Top less base.
+    pub amp: i16,
     pub hyst: i16,
     /// Half width of the line-fit band around mid (>= hyst; measured: amp/20 gave the device's 0.1
     /// code/step ramp ~120 samples -> 1.08 steps worst period error; amp/8 -> ~310 samples).
@@ -211,10 +217,14 @@ impl Thresholds {
             return None;
         }
         let amp = t - b;
+        // odd = halfway between two codes; 0 below 5 codes, where the noise of a flat record swings
+        // from base to top too: no edge has a time then
+        let cut = if amp < 10 { 0 } else { amp / 10 | 1 };
         Some(Thresholds {
-            lo10: b + amp / 10,
+            lo10: b + cut,
             mid: (t + b) / 2,
-            hi90: t - amp / 10,
+            hi90: t - cut,
+            amp,
             hyst: (amp / 20).max(4),
             fit: (amp / 8).max((amp / 20).max(4)),
         })

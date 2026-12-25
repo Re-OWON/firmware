@@ -1944,7 +1944,7 @@ mod tests {
             d = d.wrapping_add(0x35);
         }
         i2c.resize(N, [lvl(true), lvl(true)]);
-        let lv = Thresholds { lo10: -80, mid: 0, hi90: 80, hyst: 10, fit: 12 };
+        let lv = Thresholds { lo10: -80, mid: 0, hi90: 80, amp: 200, hyst: 10, fit: 12 };
         let chunk = crate::take::TIMING_CHUNK_POPS as usize;
         let best = |f: &mut dyn FnMut() -> Duration| -> Duration {
             let (mut tot, mut min) = (Duration::ZERO, Duration::MAX);
