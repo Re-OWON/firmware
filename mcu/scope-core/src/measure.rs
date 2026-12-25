@@ -658,7 +658,8 @@ mod tests {
     }
 
     /// Close to half the sample rate whole cycles stay inside the hysteresis band and are not counted (60 MHz at
-    /// 125 MSa/s gave 55.0 MHz), and above it the signal folds back: no value instead of a wrong one.
+    /// 125 MSa/s gave 55.0 MHz), and above it the signal folds back: no value instead of a wrong one,
+    /// for the widths and the duty between the same edges, too.
     #[test]
     fn frequency_near_half_the_sample_rate_is_not_shown() {
         const RATE: u64 = 125_000_000_000; // 125 MSa/s in mSa/s
@@ -674,13 +675,34 @@ mod tests {
                 crate::meas_stream::Timing::new(crate::meas_stream::Thresholds::of(&l).unwrap());
             t.add(&crate::meas_stream::kept_codes(&pops));
             let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
-            (u.freq_milli_hz(RATE), u.period_ps(RATE))
+            [Kind::Freq, Kind::Period, Kind::PosWidth, Kind::NegWidth, Kind::Duty]
+                .map(|k| value_scaled(&u, RATE, 0, None, k))
         };
         for f_hz in [59_000_000, 60_000_000, 61_000_000, 65_000_000, 70_000_000] {
-            assert_eq!(read(f_hz), (None, None), "{f_hz} Hz");
+            assert_eq!(read(f_hz), [None; 5], "{f_hz} Hz");
         }
-        let f = read(54_000_000).0.expect("below the limit");
+        let below = read(54_000_000);
+        assert!(below.iter().all(Option::is_some), "below the limit: {below:?}");
+        let Some(Value::MilliHz(f)) = below[0] else { panic!("{below:?}") };
         assert!(f.abs_diff(54_000_000_000) <= 5_400_000, "54 MHz reads {f} mHz");
+    }
+
+    /// One rising edge gives no period; the width of that pulse is complete and stays.
+    #[test]
+    fn a_single_pulse_keeps_its_width() {
+        const RATE: u64 = 125_000_000_000; // 125 MSa/s in mSa/s: a step = 8000 ps
+        let pops: Vec<u16> =
+            (0..4000).map(|n| if (1000..1002).contains(&n) { 80 } else { 0 }).collect();
+        let mut l = crate::meas_stream::LevelHistogram::default();
+        l.add(&pops);
+        let l = l.finish().unwrap();
+        let mut t =
+            crate::meas_stream::Timing::new(crate::meas_stream::Thresholds::of(&l).unwrap());
+        t.add(&crate::meas_stream::kept_codes(&pops));
+        let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
+        let read = |k| value_scaled(&u, RATE, 0, None, k);
+        assert_eq!(read(Kind::PosWidth), Some(Value::Ps(16_000)));
+        assert_eq!([Kind::Freq, Kind::Period, Kind::NegWidth, Kind::Duty].map(read), [None; 4]);
     }
 
     /// No levels (read 0 not finished, empty record) = no update: the readout shows '-', not a zero level.

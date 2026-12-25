@@ -711,6 +711,106 @@ mod tests {
         }
     }
 
+    /// The mean high and low width and the mean period (steps) of the generator `f` over n
+    /// samples, from its own crossings of `mid`; a crossing counts once `f` has passed
+    /// mid +- hyst (codes), as an edge does.
+    fn true_times(n: usize, mid: f64, hyst: f64, f: impl Fn(f64) -> f64) -> [f64; 3] {
+        const FINE: usize = 64;
+        let (mut high, mut cross) = (None, 0.0);
+        let mut edges: Vec<(bool, f64)> = Vec::new();
+        for i in 1..n * FINE {
+            let (t, u) = ((i - 1) as f64 / FINE as f64, i as f64 / FINE as f64);
+            let (a, b) = (f(t) - mid, f(u) - mid);
+            if (a < 0.0) != (b < 0.0) {
+                cross = t + a / (a - b) / FINE as f64;
+            }
+            if b.abs() >= hyst && high != Some(b > 0.0) {
+                if high.is_some() {
+                    edges.push((b > 0.0, cross));
+                }
+                high = Some(b > 0.0);
+            }
+        }
+        let width = |up: bool| {
+            let w: Vec<f64> =
+                edges.windows(2).filter(|w| w[0].0 == up).map(|w| w[1].1 - w[0].1).collect();
+            w.iter().sum::<f64>() / w.len() as f64
+        };
+        let rises: Vec<f64> = edges.iter().filter(|e| e.0).map(|e| e.1).collect();
+        [width(true), width(false), (rises[rises.len() - 1] - rises[0]) / (rises.len() - 1) as f64]
+    }
+
+    /// Widths, duty and period of `t` against `true_times`: widths within a step, the period
+    /// within 1 %.
+    fn check_times(name: &str, t: &TimingResult, [high, low, period]: [f64; 3]) {
+        let steps = |v: Option<i64>| v.unwrap() as f64 / SUB as f64;
+        let got = [steps(t.high.mean()), steps(t.low.mean()), steps(t.period())];
+        assert!(
+            (got[0] - high).abs() <= 1.0 && (got[1] - low).abs() <= 1.0,
+            "{name}: widths {got:?}, true {high} {low}"
+        );
+        assert!((got[2] - period).abs() <= 0.01 * period, "{name}: period {got:?}, true {period}");
+        let duty = t.duty_permille().unwrap();
+        let want = 1000.0 * high / (high + low);
+        assert!((f64::from(duty) - want).abs() <= 10.0, "{name}: duty {duty}, true {want}");
+    }
+
+    /// A burst that rings down: its last cycles pass mid +- hyst and stay inside mid +- fit.
+    fn ringing(t: f64) -> f64 {
+        100.0 * (-PI * t / 4000.0).exp() * (2.0 * PI * t / 100.0).sin()
+    }
+
+    /// The edges of cycles inside the fit band are timed, too, and no width is negative.
+    #[test]
+    fn ringing_burst_has_true_widths_duty_and_period() {
+        for sign in [1.0, -1.0] {
+            let f = |t: f64| sign * ringing(t);
+            let x: Vec<i8> = (0..4000).map(|n| f(f64::from(n)).round() as i8).collect();
+            let (l, t) = measure(&x);
+            let lv = Thresholds::of(&l).unwrap();
+            let truth = true_times(4000, f64::from(lv.mid) / 2.0, f64::from(lv.hyst) / 2.0, f);
+            check_times(&format!("sign {sign}"), &t.unwrap(), truth);
+        }
+    }
+
+    /// The same burst as a PEAK record (each pair = min and max of its two samples).
+    #[test]
+    fn ringing_burst_of_peak_pairs_has_true_widths_duty_and_period() {
+        let mut x: Vec<i8> = (0..4000).map(|n| ringing(f64::from(n)).round() as i8).collect();
+        x.as_chunks_mut::<2>().0.iter_mut().for_each(|p| p.sort_unstable());
+        let lv = Thresholds::of(&measure(&x).0).unwrap();
+        let mut t = Timing::with_pairs(lv, true);
+        t.add(&x.iter().map(|&c| c as u8).collect::<Vec<u8>>());
+        let truth = true_times(4000, f64::from(lv.mid) / 2.0, f64::from(lv.hyst) / 2.0, ringing);
+        check_times("pairs", &t.finish(), truth);
+    }
+
+    /// A pulse followed by a smaller bump that ends between mid + hyst (+10) and mid + fit (+25).
+    #[test]
+    fn pulse_with_a_small_bump_has_true_widths_duty_and_period() {
+        for (peak, sign) in [12.0, 20.0, 24.0].into_iter().flat_map(|p| [(p, 1.0), (p, -1.0)]) {
+            let f = |t: f64| {
+                let x = t % 1000.0;
+                let (pulse, bump) =
+                    (300.0 - 4.0 * (x - 250.0).abs(), peak - 2.0 * (x - 750.0).abs());
+                sign * pulse.max(bump).clamp(-100.0, 100.0)
+            };
+            let x: Vec<i8> = (0..8000).map(|n| f(f64::from(n)).round() as i8).collect();
+            let t = measure(&x).1.unwrap();
+            check_times(&format!("bump {peak} x {sign}"), &t, true_times(8000, 0.0, 10.0, f));
+        }
+    }
+
+    /// Sums that no record gives: no duty instead of a wrapped number.
+    #[test]
+    fn duty_of_impossible_sums_is_none() {
+        let sums = |mean: i64| Sums { sum: mean, count: 1 };
+        for (h, l) in [(-121, 200), (200, -121), (0, 0), (i64::MAX, 1), (1, i64::MIN)] {
+            let t = TimingResult { high: sums(h), low: sums(l), ..TimingResult::default() };
+            assert_eq!(t.duty_permille(), None, "{h} {l}");
+        }
+    }
+
     /// Deep depth: a 32768-sample record (depth K32, the whole record streamed, two reads) gives
     /// the same period and Vpp as 8000 samples of the same signal (depth K8) within the tolerances
     /// above (period 1 step, levels 1 code).
