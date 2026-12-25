@@ -29,7 +29,7 @@ pub struct Applied {
 /// a menu change); a SetUser restarts a running acquisition; the generator like gen_key (same table = retune); Run/Stop
 /// to the asked state; Autoset (scope mode at that point of the message) like AUTO. The fw handles a running self-cal
 /// before and the self-cal start and the DMM state after (`Applied`).
-pub fn scpi_apply<P: Ports>(
+pub fn apply_ops<P: Ports>(
     app: &mut App,
     ports: &mut P,
     i: &mut Instrument,

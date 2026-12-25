@@ -1,5 +1,5 @@
 //! The bench of the SCPI tree tests: an engine, an `Instrument` and the App the handlers read; the
-//! ops of a message fold into the App after it (the fw's `scpi_apply`), their kinds as `change`
+//! ops of a message fold into the App after it (the fw's `apply_ops`), their kinds as `change`
 //! bits.
 extern crate std;
 use std::string::String;

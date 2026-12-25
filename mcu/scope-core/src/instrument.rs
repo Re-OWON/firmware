@@ -19,16 +19,26 @@ pub enum Status {
     Stop,
 }
 
+/// What the status bar state is derived from (`Status::of`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StatusFacts {
+    /// RUN/STOP holds the record.
+    pub stopped: bool,
+    /// Sweep = Single.
+    pub single: bool,
+    /// Sweep = Auto.
+    pub auto_sweep: bool,
+    /// The engine reports a trigger.
+    pub triggered: bool,
+    /// fpgamap Acq::roll: the AUTO roll timebase.
+    pub roll: bool,
+}
+
 impl Status {
     /// The top-bar state (main_screen): stopped -> Stop; Single armed or Normal untriggered -> Ready;
     /// triggered -> Trig; else Auto. `roll` (fpgamap Acq::roll: AUTO roll timebase) running -> Scan, stopped -> Stop.
-    pub fn of(
-        stopped: bool,
-        single: bool,
-        auto_sweep: bool,
-        triggered: bool,
-        roll: bool,
-    ) -> Status {
+    pub fn of(facts: StatusFacts) -> Status {
+        let StatusFacts { stopped, single, auto_sweep, triggered, roll } = facts;
         if stopped {
             Status::Stop
         } else if roll {

@@ -128,7 +128,7 @@ pub struct App {
     pub(crate) mode: Mode,
     pub(crate) dmm_request: Option<DmmRequest>,
     /// What the last change of the acquisition has to tell the user (`take_start_note`; key_after_menu
-    /// and scpi_apply clear it first).
+    /// and apply_ops clear it first).
     pub(crate) start_note: Option<StartNote>,
     /// The user's sweep at the last start or STOP: another one chosen later arms a held record
     /// (`restart_with`).

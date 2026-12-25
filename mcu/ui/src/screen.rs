@@ -633,6 +633,7 @@ pub fn live_input(
 ) -> main_screen::LiveInput {
     use main_screen::LiveChannel;
     let acq = s.acq();
+    let roll = acq.roll(s.sweep, s.xy);
     let win = fpgamap::window::Window::at(&acq, s.h_pos_ps);
     let channel = |c: usize| LiveChannel {
         on: s.ch[c].on,
@@ -646,14 +647,14 @@ pub fn live_input(
         acq_lp: s.seg_lp.lp() != 0,
         ets: if user.ets() { fpgamap::hold::EtsState::Fill } else { fpgamap::hold::EtsState::Off },
         running: run.started && !run.held,
-        status: crate::main_screen::Status::of(
-            run.started && run.held,
-            s.sweep == fpgamap::acq::Sweep::Single,
-            s.sweep == fpgamap::acq::Sweep::Auto,
-            run.triggered,
-            acq.roll(s.sweep, s.xy),
-        ),
-        roll: acq.roll(s.sweep, s.xy),
+        status: crate::main_screen::Status::of(fpgamap::instrument::StatusFacts {
+            stopped: run.started && run.held,
+            single: s.sweep == fpgamap::acq::Sweep::Single,
+            auto_sweep: s.sweep == fpgamap::acq::Sweep::Auto,
+            triggered: run.triggered,
+            roll,
+        }),
+        roll,
         tb_label: fpgamap::acq::TB_LABEL[tb_index(s)],
         ch: [channel(0), channel(1)],
         rate_milli_sps: acq.derive().rate_milli_sps(),
