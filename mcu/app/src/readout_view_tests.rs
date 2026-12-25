@@ -101,6 +101,33 @@ fn channel_source_reads_its_meas_last_while_on() {
     assert_eq!(source_update(Source::CH1, &st, &s, &[None, None], None), None, "nothing measured");
 }
 
+/// Channel values at hand (they are measured with Source Math too) do not get into the Math readout:
+/// Gain / Phase / Delay compare the channels, so they have no Math value to show or to count.
+#[test]
+fn math_source_shows_and_counts_no_channel_value() {
+    let pairs = mask(&[Kind::Gain, Kind::Phase, Kind::Delay]);
+    let s = setup(true, true);
+    let step = core::num::NonZeroU32::new(1 << 24);
+    let ml = [16384, 8192].map(|re| {
+        let mut u = update(10, 0).expect("levels");
+        u.levels.tone = step.map(|step| scope_core::tone::Bin { re, im: 0, step });
+        Some(u)
+    });
+    let count = |sh: &ReadoutShown, k: Kind| sh.stats.kind(k.index()).count;
+    let mut channel = shown();
+    channel.readout(&settings(MAX | pairs, 0, 1), &ml, None, &s, MEAS_SHOW_MS, true);
+    assert_eq!(count(&channel, Kind::Gain), 1, "Source CH1 has the pair kinds");
+    let (mut with, mut without) = (shown(), shown());
+    let (st, t) = (settings(MAX | pairs, 2, 1), math_take(10));
+    with.readout(&st, &ml, Some(&t), &s, MEAS_SHOW_MS, true);
+    without.readout(&st, &[None, None], Some(&t), &s, MEAS_SHOW_MS, true);
+    assert_eq!(count(&with, Kind::Max), 1);
+    for k in Kind::ALL {
+        assert_eq!(count(&with, k), count(&without, k), "{k:?} counted");
+        assert_eq!(with.meas.values[k.index()], without.meas.values[k.index()], "{k:?} shown");
+    }
+}
+
 #[test]
 fn stats_push_only_on_fresh_with_all_kinds() {
     let (s, ml, st) = (setup(true, true), [update(10, 0), None], settings(MAX, 0, 0));

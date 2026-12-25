@@ -3289,3 +3289,98 @@ fn single_arm_then_trigger_shows_no_old_spectrum() {
     old_record_run(&mut sh, &s, armed, 1, true).unwrap();
     assert_first_frame_is_record(&sh, &s, armed, 1, "after the trigger");
 }
+
+/// Runs of one TakeRunner over a tone of both channels; each gives its published result, whether
+/// the Math stream has one, and the points it popped.
+fn math_source_runs(
+    s: Setup,
+    fft: Option<fft::FftRequest>,
+) -> impl FnMut(bool, u32) -> (LatestMeas, Option<RunMeas>, u32) {
+    let mut m = tone_model(&s, 100, 50.0);
+    let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
+    move |math, ms| {
+        sh.set_math(OpChoice::of(3), [1, 1], math);
+        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+        let reads = RunReads { fft, ..Default::default() };
+        let popped = m.pops;
+        sh.start(&mut m, rec, reads, ms, Holder::TakeRun).expect("start");
+        while sh.active() {
+            sh.poll(&mut m, Some(&s), ms, REC, &mut ());
+        }
+        sh.upload_spans(&mut m, true);
+        let latest = sh.latest_meas(Some(&s), REC).expect("published");
+        (latest, sh.latest_math(Some(&s), REC).copied(), m.pops - popped)
+    }
+}
+
+/// The values of a result as text (the types have no `PartialEq`).
+fn values_of(m: &RunMeas) -> String {
+    format!("{:?} {:?}", m.levels, m.timing)
+}
+
+/// Measure Source Math without an FFT take: every run measures the Math stream, and the channels
+/// that are on are measured too, from the same record, whenever their values are
+/// scope_core::take::MEAS_RENEW_MS old. The first run of a setup has all of them.
+#[test]
+fn math_source_runs_measure_the_channels_that_are_on_too() {
+    let s = setup();
+    let (channels, no_math, _) = math_source_runs(s, None)(false, 0);
+    assert!(no_math.is_none(), "Source = Channels");
+    let mut run = math_source_runs(s, None);
+    let (first, math, p_first) = run(true, 0);
+    let math = values_of(&math.expect("the Math stream is measured"));
+    for c in 0..2 {
+        assert!(channels.ch[c].levels.is_some() && channels.ch[c].timing.is_some());
+        assert_eq!(values_of(&first.ch[c]), values_of(&channels.ch[c]), "CH{}", c + 1);
+        assert_eq!(first.ch[c].run_mean, channels.ch[c].run_mean);
+        assert_ne!(values_of(&first.ch[c]), math, "not the Math values");
+    }
+    let mut seq = first.seq;
+    for (ms, channels_due) in [(10, false), (499, false), (500, true), (999, false), (1000, true)] {
+        let (l, m, pops) = run(true, ms);
+        assert_eq!(values_of(&m.expect("in every run")), math, "{ms} ms");
+        assert_eq!(l.seq, seq + 1, "{ms} ms: a new Math measurement");
+        seq = l.seq;
+        assert_eq!(pops == p_first, channels_due, "{ms} ms: {pops} of {p_first} points");
+        assert!(l.ch.iter().all(|c| c.levels.is_some() && c.timing.is_some()), "{ms} ms");
+    }
+}
+
+/// With one channel off there is no Math stream; the other channel has its values all the same.
+#[test]
+fn math_source_with_one_channel_off_measures_the_other() {
+    for on in 0..2 {
+        let mut s = setup();
+        s.ch[1 - on].on = false;
+        let (l, math, _) = math_source_runs(s, None)(true, 0);
+        assert!(l.ch[on].levels.is_some() && l.ch[on].timing.is_some(), "CH{}", on + 1);
+        assert!(l.ch[1 - on].levels.is_none() && math.is_none());
+    }
+}
+
+/// Measure Source Math over runs with an FFT take: one lane per run as always, Math first, then the
+/// channels. A run that renews only a channel is no new Math measurement (`LatestMeas::seq` stays,
+/// so the statistics do not count it) and the Math values stay those of the Math stream.
+#[test]
+fn math_source_fft_runs_take_turns_and_count_math_only() {
+    let take = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
+    let mut run = math_source_runs(setup(), Some(fft::FftRequest::new(take, fft::Window::Hann)));
+    let has = |l: &LatestMeas| [0, 1].map(|c| l.ch[c].levels.is_some());
+    let (first, math, _) = run(true, 0);
+    let math = values_of(&math.expect("Math first"));
+    assert_eq!((has(&first), first.seq), ([false, false], 1));
+    let after = [
+        (50, [true, false], 1),
+        (100, [true, true], 1),
+        (150, [true, true], 1),
+        (500, [true, true], 2),
+        (550, [true, true], 2),
+        (600, [true, true], 2),
+        (1000, [true, true], 3),
+    ];
+    for (ms, channels, seq) in after {
+        let (l, m, _) = run(true, ms);
+        assert_eq!((has(&l), l.seq), (channels, seq), "{ms} ms");
+        assert_eq!(values_of(&m.expect("carried")), math, "{ms} ms");
+    }
+}
