@@ -3,6 +3,31 @@
 Parsing only (one ASCII command per line -> `console::Action`), reply text (`src/reply/`), the CDC transmit queue. The command
 forms and replies are documented on the `Action` variants in `src/lib.rs`; the fw handlers are in `mcu/fw/src/console_cmd/`.
 
+## Reply lines
+
+A reply is a text line or a raw record, `%<TAG> <token> <token> ...`; both end with CR LF. A line cut at its capacity
+(`LINE_CAP`) ends with `~`, and the token before the `~` is not whole.
+
+| Token of a record | Written as |
+|---|---|
+| word | signed hex, 32 bit: `-` and the magnitude when bit 31 is set, lowercase, no leading zeros (0xFFFFFFFF = `-1`) |
+| 64-bit value | two words: low, high |
+| string | the bytes; a name without a space |
+| text | its length in bytes as a word, then a space and the bytes; may hold spaces |
+
+`toolchain/unit/rawrec.py` turns a record into its text line; `mcu/host/src/raw_record.rs` does it for the host render.
+
+A value that is not there is never told by a number that a present value could have:
+
+| Place | No value |
+|---|---|
+| a text line; a string or text field of a record | `-` |
+| words of a record at a fixed place | a flag of the same record before the value is 0 (a word of its own, or a bit of a flags word) and the value's words are 0, a text is empty |
+| words of a record that are left out | the flag is 0 and nothing stands for the value: the next field follows at once |
+
+The doc of the function in `src/reply/` that writes a tag shows which of the two it is: `0 | 1 <words>` and `[ .. ]` are left
+out, `<set> <words>` stays in place.
+
 ## Builds (features, Cargo.toml)
 
 | Build | Feature set | Grammar |

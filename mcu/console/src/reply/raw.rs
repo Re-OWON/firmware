@@ -1,17 +1,7 @@
-//! Raw hex records (console raw records): a reply whose text costs flash in the
-//! fw (many `write!` arguments + format pieces) is sent as one record line of plain values instead:
-//!
-//!   `%<TAG> <tok> <tok> ...\r\n`
-//!
-//! A word token is ` ` + the word as a signed 32-bit hex number (`-` + magnitude when bit 31 is
-//! set, lowercase, no leading zeros: u32::MAX = `-1`); the host knows each field's type and masks
-//! unsigned ones back. A string token (`Rec::tok`, names without spaces) is ` ` + the bytes; a text
-//! field (`Rec::text`, may hold spaces) is its byte length as a word token, then ` ` + the bytes.
-//! The host turns the record back into the reply text (the host decoder
-//! toolchain/unit/rawrec, called by the unit scripts' `Cdc.ask`), so the unit scripts read text
-//! lines. The field layout of each tag is in the
-//! doc of the function that writes it (console reply::selfcal / loop_stat). A record cut at
-//! LINE_CAP ends with the `~` cut tail like every reply; the host drops the partial token.
+//! Raw hex records: a reply whose text costs flash in the fw (many `write!` arguments and format
+//! pieces) is sent as one line `%<TAG> <tok> <tok> ...` of plain values instead. The tokens, the
+//! rule for a value that is not there and the host decoder: mcu/console/README.md "Reply lines".
+//! The fields of a tag are in the doc of the function that writes it.
 use super::line;
 use crate::{Line, ReplyText};
 use fpgamap::glass::Mismatch;
@@ -90,7 +80,8 @@ impl Rec<'_> {
             put_word(self.0, x);
         }
     }
-    /// A first-mismatch field (x, y, got, expected): `1` + the four words, or five zeros.
+    /// A first-mismatch field (x, y, got, expected) in its fixed place: `1` + the four words; no
+    /// mismatch = five zeros.
     pub fn first4(&mut self, f: Option<Mismatch>) {
         let m = f.unwrap_or_default();
         self.ws(&words![f.is_some(), m.x, m.y, m.got, m.expected,]);
