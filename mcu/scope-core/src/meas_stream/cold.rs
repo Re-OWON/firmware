@@ -59,11 +59,11 @@ impl Thresholds {
     /// q = 80 % of the amplitude / distance.
     #[inline(always)]
     fn scale_swings(self, r: &mut TimingResult) {
-        // > 0: a tenth of the amplitude or less, rounded to an odd number, is cut on each side
+        // > 0: a tenth of the amplitude or less is cut on each side
         let distance = i32::from(self.hi90 - self.lo10);
         // the numerator is at most 8 x 510
         let factor = (12 * i32::from(self.amp) - 5 * distance) * 0x1_0000 / (10 * distance);
-        let scaled = |sum: i64| i64::from(sum as i32) * i64::from(factor) >> 16;
+        let scaled = |sum: i64| (i64::from(sum as i32) * i64::from(factor)) >> 16;
         r.rise.sum = scaled(r.rise.sum);
         r.fall.sum = scaled(r.fall.sum);
     }

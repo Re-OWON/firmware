@@ -2221,24 +2221,24 @@ mod tests {
             }
         }
         const EXPECT: [&str; 18] = [
-            "TimingResult { rising: 79, first_rise: 25600, last_rise: 2022400, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 595749, count: 79 }, fall: Sums { sum: 603290, count: 80 } }",
-            "TimingResult { rising: 79, first_rise: 25600, last_rise: 2022400, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 595749, count: 79 }, fall: Sums { sum: 603290, count: 80 } }",
-            "TimingResult { rising: 6, first_rise: 320000, last_rise: 1920000, high: Sums { sum: 800000, count: 5 }, low: Sums { sum: 960000, count: 6 }, rise: Sums { sum: 565415, count: 6 }, fall: Sums { sum: 565415, count: 6 } }",
-            "TimingResult { rising: 6, first_rise: 320000, last_rise: 1920000, high: Sums { sum: 800000, count: 5 }, low: Sums { sum: 960000, count: 6 }, rise: Sums { sum: 565415, count: 6 }, fall: Sums { sum: 565415, count: 6 } }",
-            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16341, count: 79 }, fall: Sums { sum: 16548, count: 80 } }",
-            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16341, count: 79 }, fall: Sums { sum: 16548, count: 80 } }",
-            "TimingResult { rising: 31, first_rise: 62337, last_rise: 1986176, high: Sums { sum: 599044, count: 31 }, low: Sums { sum: 1388798, count: 31 }, rise: Sums { sum: 6389, count: 31 }, fall: Sums { sum: 6603, count: 32 } }",
-            "TimingResult { rising: 31, first_rise: 62337, last_rise: 1986176, high: Sums { sum: 599044, count: 31 }, low: Sums { sum: 1388798, count: 31 }, rise: Sums { sum: 6389, count: 31 }, fall: Sums { sum: 6603, count: 32 } }",
-            "TimingResult { rising: 214, first_rise: 7808, last_rise: 2041712, high: Sums { sum: 1024257, count: 214 }, low: Sums { sum: 1019132, count: 214 }, rise: Sums { sum: 65792, count: 214 }, fall: Sums { sum: 69208, count: 215 } }",
-            "TimingResult { rising: 214, first_rise: 7808, last_rise: 2041712, high: Sums { sum: 1024257, count: 214 }, low: Sums { sum: 1019132, count: 214 }, rise: Sums { sum: 65792, count: 214 }, fall: Sums { sum: 69208, count: 215 } }",
-            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16341, count: 79 }, fall: Sums { sum: 16548, count: 80 } }",
-            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16341, count: 79 }, fall: Sums { sum: 16548, count: 80 } }",
+            "TimingResult { rising: 79, first_rise: 25600, last_rise: 2022400, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 593211, count: 79 }, fall: Sums { sum: 600720, count: 80 } }",
+            "TimingResult { rising: 79, first_rise: 25600, last_rise: 2022400, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 593211, count: 79 }, fall: Sums { sum: 600720, count: 80 } }",
+            "TimingResult { rising: 6, first_rise: 320000, last_rise: 1920000, high: Sums { sum: 800000, count: 5 }, low: Sums { sum: 960000, count: 6 }, rise: Sums { sum: 566047, count: 6 }, fall: Sums { sum: 566047, count: 6 } }",
+            "TimingResult { rising: 6, first_rise: 320000, last_rise: 1920000, high: Sums { sum: 800000, count: 5 }, low: Sums { sum: 960000, count: 6 }, rise: Sums { sum: 566047, count: 6 }, fall: Sums { sum: 566047, count: 6 } }",
+            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
+            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
+            "TimingResult { rising: 31, first_rise: 62337, last_rise: 1986176, high: Sums { sum: 599044, count: 31 }, low: Sums { sum: 1388798, count: 31 }, rise: Sums { sum: 6353, count: 31 }, fall: Sums { sum: 6564, count: 32 } }",
+            "TimingResult { rising: 31, first_rise: 62337, last_rise: 1986176, high: Sums { sum: 599044, count: 31 }, low: Sums { sum: 1388798, count: 31 }, rise: Sums { sum: 6353, count: 31 }, fall: Sums { sum: 6564, count: 32 } }",
+            "TimingResult { rising: 214, first_rise: 7808, last_rise: 2041712, high: Sums { sum: 1024257, count: 214 }, low: Sums { sum: 1019132, count: 214 }, rise: Sums { sum: 158874, count: 214 }, fall: Sums { sum: 151828, count: 215 } }",
+            "TimingResult { rising: 214, first_rise: 7808, last_rise: 2041712, high: Sums { sum: 1024257, count: 214 }, low: Sums { sum: 1019132, count: 214 }, rise: Sums { sum: 158874, count: 214 }, fall: Sums { sum: 151828, count: 215 } }",
+            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
+            "TimingResult { rising: 79, first_rise: 25472, last_rise: 2022272, high: Sums { sum: 1011200, count: 79 }, low: Sums { sum: 1011200, count: 79 }, rise: Sums { sum: 16195, count: 79 }, fall: Sums { sum: 16400, count: 80 } }",
             "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 909847, count: 19 }, fall: Sums { sum: 957734, count: 20 } }",
             "TimingResult { rising: 19, first_rise: 102400, last_rise: 1945600, high: Sums { sum: 972800, count: 19 }, low: Sums { sum: 972800, count: 19 }, rise: Sums { sum: 909847, count: 19 }, fall: Sums { sum: 957734, count: 20 } }",
-            "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 602585, count: 88 }, fall: Sums { sum: 609432, count: 89 } }",
-            "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 602585, count: 88 }, fall: Sums { sum: 609432, count: 89 } }",
-            "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 26078, count: 125 }, fall: Sums { sum: 26078, count: 125 } }",
-            "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 26078, count: 125 }, fall: Sums { sum: 26078, count: 125 } }",
+            "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 619520, count: 88 }, fall: Sums { sum: 603776, count: 89 } }",
+            "TimingResult { rising: 88, first_rise: 23074, last_rise: 2027554, high: Sums { sum: 1007688, count: 88 }, low: Sums { sum: 1019832, count: 88 }, rise: Sums { sum: 619520, count: 88 }, fall: Sums { sum: 603776, count: 89 } }",
+            "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 25625, count: 125 }, fall: Sums { sum: 25625, count: 125 } }",
+            "TimingResult { rising: 125, first_rise: 15488, last_rise: 2047104, high: Sums { sum: 507904, count: 124 }, low: Sums { sum: 1536000, count: 125 }, rise: Sums { sum: 25625, count: 125 }, fall: Sums { sum: 25625, count: 125 } }",
         ];
         if got.len() != EXPECT.len() || got.iter().zip(EXPECT).any(|(g, e)| g != e) {
             panic!("RECORD {got:#?}");
@@ -2249,7 +2249,7 @@ mod tests {
     /// sine / square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code before the edits.
     #[test]
     fn golden_hash_levels_timing() {
-        const GOLDEN: u64 = 0xcf3ae26c36f32f69;
+        const GOLDEN: u64 = 0x96b9fa1763ee0e85;
         let mut timed = 0;
         let mut sets: Vec<Vec<i8>> = Vec::new();
         for &(p, a, o) in
