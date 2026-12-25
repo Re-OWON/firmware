@@ -106,6 +106,9 @@ fn a_failed_factory_setting_is_told_and_keeps_the_slots() {
 #[test]
 fn the_power_off_saves_the_defaults_of_a_failed_factory_setting() {
     let (mut h, saved) = with_s1();
+    // the record on the drive is not the defaults: a power-off that writes nothing leaves it
+    let before = h.s.files.saver.saved.current;
+    assert_ne!(before.menu, defaults().menu, "the drive holds another setting than the defaults");
     drive_flash::host::wear_out();
     act(&mut h, Act::FactorySetting);
     h.passes(TRY_PASSES);
@@ -114,7 +117,8 @@ fn the_power_off_saves_the_defaults_of_a_failed_factory_setting() {
     h.passes(1);
     let mut next = Harness::boot_bare(drive_flash::host::image());
     let start = next.s.files.saver.saved.current;
-    assert_eq!(start.setup, defaults().setup);
+    let want = (defaults().setup, defaults().menu);
+    assert_eq!((start.setup, start.menu), want, "the defaults are on the drive");
     assert!(s1(&mut next) == Some(saved), "S1 stays as it was");
 }
 
