@@ -167,7 +167,9 @@ fn bufs_init_matches_new() {
     let mut slot: Box<core::mem::MaybeUninit<TakeRunBufs>> =
         Box::new(core::mem::MaybeUninit::uninit());
     // SAFETY: a byte fill of the slot's own memory; init then writes every field.
-    unsafe { core::ptr::write_bytes(slot.as_mut_ptr().cast::<u8>(), 0xAA, 1) };
+    unsafe {
+        slot.as_mut_ptr().cast::<u8>().write_bytes(0xAA, core::mem::size_of::<TakeRunBufs>());
+    }
     let b = Box::new(TakeRunBufs::new());
     let TakeRunBufs { frame, meas, view_trace, latest_fft, hold: _ } = TakeRunBufs::init(&mut slot);
     assert!(latest_fft.is_none() && b.latest_fft.is_none());
