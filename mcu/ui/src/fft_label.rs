@@ -320,8 +320,6 @@ impl FftLabel {
     /// such peak), then "THD 0.35%" ("THD -" = no harmonic in the span or none above the
     /// threshold).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
-        #[cfg(test)]
-        tests::BODY_LINES.with(|n| n.set(n.get() + 1));
         let (tag, peak, channel) = match &self.body {
             Body::Peak(s, p) => ("Pk ", *p, s.channel()),
             Body::Both([p, _]) if i == 0 => ("Pk1 ", *p, 0),
@@ -499,9 +497,9 @@ pub fn draw(
         } else {
             let (mut title, mut a, mut b) = (Line::new(), Text24::new(), Text24::new());
             let _ = work.format(|| l.line1(&mut title));
-            let _ = work.format(|| l.body_line(0, &mut a));
+            let _ = work.body_line(|| l.body_line(0, &mut a));
             if l.body_len() > 1 {
-                let _ = work.format(|| l.body_line(1, &mut b));
+                let _ = work.body_line(|| l.body_line(1, &mut b));
             }
             let lines = [title.as_str(), a.as_str(), b.as_str()];
             label_block(
@@ -546,7 +544,7 @@ fn draw_table(
     };
     let row = |i: usize| {
         let mut t = Text24::new();
-        let _ = work.format(|| l.body_line(i, &mut t));
+        let _ = work.body_line(|| l.body_line(i, &mut t));
         t
     };
     let w = width.get().unwrap_or_else(|| {
@@ -752,9 +750,15 @@ mod tests {
         assert_eq!((a.as_str(), b.as_str()), ("THD 0.35%", "THD 12.3%"));
     }
 
-    std::thread_local! {
-        /// The `body_line` calls on this thread.
-        pub(super) static BODY_LINES: Cell<usize> = const { Cell::new(0) };
+    /// Counts the body lines a draw formats.
+    #[derive(Clone, Copy)]
+    struct CountLines<'a>(&'a Cell<usize>);
+
+    impl crate::band_work::BandWork for CountLines<'_> {
+        fn body_line<T>(self, make: impl FnOnce() -> T) -> T {
+            self.0.set(self.0.get() + 1);
+            make()
+        }
     }
 
     /// A band of the table formats the body lines whose rows it holds and no other; only the first
@@ -787,9 +791,9 @@ mod tests {
         let (mut frame, width) = (std::boxed::Box::new(Frame::new()), Cell::new(None));
         let mut formatted = |band: usize, width: &Cell<Option<i32>>| {
             frame.begin(band);
-            BODY_LINES.with(|n| n.set(0));
-            draw(&mut frame, Some(&l), 20, width, crate::band_work::Direct);
-            BODY_LINES.with(Cell::get)
+            let n = Cell::new(0);
+            draw(&mut frame, Some(&l), 20, width, CountLines(&n));
+            n.get()
         };
         let bands: std::vec::Vec<usize> = (0..BANDS).filter(|&b| held(b) > 0).collect();
         assert!(bands.len() > 2 && bands.iter().any(|&b| held(b) < lines), "{bands:?}");

@@ -253,7 +253,7 @@ pub fn draw_trend_labels(
     probe: Probe,
     work: impl BandWork,
 ) {
-    if mask == 0 {
+    if mask == 0 || !f.rows_hit(TREND_ROWS.0, TREND_ROWS.1) {
         return;
     }
     let labels = work.format(|| trend_labels(mask.trailing_zeros() as usize, st, probe));

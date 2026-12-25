@@ -344,12 +344,24 @@ fn file_text(f: &mut fmt::Formatter, result: FileResult, name: &str) -> fmt::Res
         FileResult::ListCut => ("Saved ", name, ", list cut"),
         FileResult::Exists => ("", name, " exists"),
         FileResult::BadFile => ("", name, ": bad file"),
-        FileResult::Full => (slow_str!("Drive full - not saved"), "", ""),
-        FileResult::Busy => ("Busy - retry", "", ""),
-        FileResult::WriteError => ("Write error - not saved", "", ""),
-        _ => (result.word(), "", ""),
+        _ => (Message::nameless_file_text(result), "", ""),
     };
     [before, name, after].into_iter().try_for_each(|part| f.write_str(part))
+}
+
+impl Message<'_> {
+    /// The text of a file result that names no file: the scope screens' note line and the DMM
+    /// screen's note line show it (the other results keep their `word`). Inside `Message` for the
+    /// cold pattern of `fw/memory.x`.
+    #[inline(never)]
+    pub(crate) fn nameless_file_text(result: FileResult) -> &'static str {
+        match result {
+            FileResult::Full => slow_str!("Drive full - not saved"),
+            FileResult::Busy => slow_str!("Busy - retry"),
+            FileResult::WriteError => slow_str!("Write error - not saved"),
+            _ => result.word(),
+        }
+    }
 }
 
 fn selfcal_text(end: SelfCalNote) -> &'static str {

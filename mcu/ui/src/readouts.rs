@@ -34,6 +34,9 @@ pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
 // memory.x T4).
 #[inline(never)]
 pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>, work: impl BandWork) {
+    if !f.rows_hit(COUNTER_ROWS.0, COUNTER_ROWS.1) {
+        return;
+    }
     let code = if ch & 1 == 0 { palette::CH1 } else { palette::CH2 };
     let t = work.format(|| counter_line(ch, milli_hz));
     text_cell(
@@ -64,6 +67,9 @@ pub fn mask_line(failed: u32, tested: u32) -> Text32 {
 // (fw memory.x T4).
 #[inline(never)]
 pub fn draw_mask(f: &mut Frame, failed: u32, tested: u32, work: impl BandWork) {
+    if !f.rows_hit(COUNTER_ROWS.0, COUNTER_ROWS.1) {
+        return;
+    }
     let code = if failed == 0 { palette::GREEN } else { palette::RED };
     let t = work.format(|| mask_line(failed, tested));
     let x = KEY_AREA.x1 - 2 - COUNTER_SLOT_W - text_width(t.as_str());
@@ -127,6 +133,9 @@ pub const SEG_ROWS: (i32, i32) = (COUNTER_ROWS.0 + LINE_H, COUNTER_ROWS.1 + LINE
 // Cold (only with segments on, one line): own section like `draw_mask`.
 #[inline(never)]
 pub fn draw_seg(f: &mut Frame, s: crate::menu::SegShown, work: impl BandWork) {
+    if !f.rows_hit(SEG_ROWS.0, SEG_ROWS.1) {
+        return;
+    }
     let Some(t) = seg_line_through(s, work) else { return };
     text_cell(
         f,

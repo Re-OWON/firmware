@@ -1059,6 +1059,16 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
             rows.push((last + 1, last + h));
         }
     }
+    // The one-line readouts at the right: counter / mask on one row, segments below, Trend labels
+    if screen::counter_on(v.user) || v.mask.is_some() {
+        rows.push(readouts::COUNTER_ROWS);
+    }
+    if readouts::seg_line(v.menu.segments()).is_some() {
+        rows.push(readouts::SEG_ROWS);
+    }
+    if v.user.trend() && v.user.measures() != 0 {
+        rows.push(measure_view::TREND_ROWS);
+    }
     let lines = main_screen::ref_info_lines(&v.refs);
     let ref_top = screen::left_tops(v.user, v.cursors, v.fft.is_on(), &v.refs).1;
     for i in 0..lines {
@@ -1175,6 +1185,24 @@ fn bands_without_text_rows_format_no_values() {
     let mut refs = refs::RefShown::new();
     refs.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
     check_formats_only_text_bands("fft + time cursors + refs", &view_with(&time, fft, refs));
+    // Each one-line readout on its own (the widgets that once formatted in all bands)
+    let mut counter = own();
+    counter.menu.user.set(menu::Setting::Counter, 1);
+    check_formats_only_text_bands("counter", &view(&counter, Page::Scope, Overlay::None));
+    let counts = fpgamap::hold::MaskCounts { tested: 120, failed: 3 };
+    check_formats_only_text_bands(
+        "mask",
+        &Screen { mask: Some(counts), ..view(&o, Page::Scope, Overlay::None) },
+    );
+    let mut seg = own();
+    let filling =
+        menu::SegShown { count: 8, max: 16, held: false, finished: 3, k: 0, ts_clocks: 0 };
+    seg.menu.menu.set_inputs(seg.menu.menu.inputs().with_segments(filling));
+    check_formats_only_text_bands("segments", &view(&seg, Page::Scope, Overlay::None));
+    let mut trend = own();
+    trend.menu.user.set_measures(0b1);
+    trend.menu.user.set_trend(true);
+    check_formats_only_text_bands("trend", &view(&trend, Page::Scope, Overlay::None));
 }
 
 /// The cursor readout box, the FFT range text and the REF info lines never share a
@@ -1602,16 +1630,27 @@ fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
 /// reads the box's 300 table columns, a file ARB without its table none (the note).
 #[test]
 fn gen_bands_outside_the_preview_take_no_samples() {
-    use crate::gen_screen::{PREVIEW, sample_count};
+    use crate::gen_screen::PREVIEW;
+    use core::cell::Cell;
+
+    /// Counts the samples a draw takes.
+    #[derive(Clone, Copy)]
+    struct CountSamples<'a>(&'a Cell<u32>);
+    impl crate::band_work::BandWork for CountSamples<'_> {
+        fn sample<T>(self, take: impl FnOnce() -> T) -> T {
+            self.0.set(self.0.get() + 1);
+            take()
+        }
+    }
     for (name, o) in gen_corpus() {
         let v = view(&o, Page::Gen, Overlay::None);
         let mut f = Box::new(Frame::new());
         let mut inside = 0;
         for b in 0..BANDS {
             f.begin(b);
-            sample_count::take();
-            screen::draw(&mut f, &v, false);
-            let n = sample_count::take();
+            let taken = Cell::new(0);
+            screen::draw_through(&mut f, &v, false, CountSamples(&taken));
+            let n = taken.get();
             let (y0, y1) = ((b * BAND_ROWS) as i32, ((b + 1) * BAND_ROWS - 1) as i32);
             if y1 < PREVIEW.y0 || y0 > PREVIEW.y1 {
                 assert_eq!(n, 0, "{name} band {b}: rows {y0}..={y1} outside the preview");

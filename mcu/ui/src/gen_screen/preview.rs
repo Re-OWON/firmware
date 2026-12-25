@@ -18,6 +18,7 @@ pub(super) fn curve(
     f_uhz: u64,
     table: &gen::TablePreview,
     cache: &PreviewCache,
+    work: impl BandWork,
     mut put: impl FnMut(&mut Frame, i32, i32, i32),
 ) {
     let a = PREVIEW;
@@ -33,7 +34,7 @@ pub(super) fn curve(
         Some(held)
     } else {
         own = PreviewCache::EMPTY;
-        Some(own.fill(shape, f_uhz))
+        Some(own.fill(shape, f_uhz, work))
     };
     let mut last: Option<i32> = None;
     for x in 0..w {
@@ -45,9 +46,7 @@ pub(super) fn curve(
             None => {
                 // two periods over the area; a file table keeps PREVIEW_COLS columns of one period
                 // (w = 2 x PREVIEW_COLS, `col` wraps the second period)
-                #[cfg(test)]
-                sample_count::bump();
-                i64::from(table.col(x)) * h / 255
+                i64::from(work.sample(|| table.col(x))) * h / 255
             }
         };
         let y = page::CURVE_BOTTOM - off as i32;
@@ -96,19 +95,22 @@ impl PreviewCache {
     /// cached setting plays another table; a file ARB is drawn from its loaded table
     /// (`TablePreview`) and takes none.
     pub fn update(&mut self, s: &GenSettings) {
-        self.fill(s.shape(), s.f_uhz());
+        self.fill(s.shape(), s.f_uhz(), Direct);
     }
 
     /// The period of (shape, f_uhz), sampled unless held (a file ARB: none, not read).
-    fn fill(&mut self, shape: gen::Shape, f_uhz: u64) -> &[u8; gen::PREVIEW_COLS] {
+    fn fill(
+        &mut self,
+        shape: gen::Shape,
+        f_uhz: u64,
+        work: impl BandWork,
+    ) -> &[u8; gen::PREVIEW_COLS] {
         if matches!(shape, gen::Shape::File(_)) || self.get(shape, f_uhz).is_some() {
             return &self.vals;
         }
         let sampler = gen::Sampler::new(shape, f_uhz);
         for (c, v) in self.vals.iter_mut().enumerate() {
-            #[cfg(test)]
-            sample_count::bump();
-            *v = row_off(sampler.at(c * gen::TABLE_LEN / gen::PREVIEW_COLS));
+            *v = row_off(work.sample(|| sampler.at(c * gen::TABLE_LEN / gen::PREVIEW_COLS)));
         }
         self.key = Some(Gen { shape, f_uhz, ..Gen::default() });
         &self.vals
@@ -124,21 +126,6 @@ impl PreviewCache {
 impl Default for PreviewCache {
     fn default() -> Self {
         PreviewCache::EMPTY
-    }
-}
-
-/// The preview samples taken on this thread (one per file-table column drawn, one per
-/// `gen::Sampler::at` of `PreviewCache::fill`).
-#[cfg(test)]
-pub(crate) mod sample_count {
-    extern crate std;
-    std::thread_local!(static N: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
-    pub(crate) fn bump() {
-        N.with(|n| n.set(n.get() + 1));
-    }
-    /// The count since the last `take`.
-    pub(crate) fn take() -> u32 {
-        N.with(|n| n.replace(0))
     }
 }
 
@@ -168,6 +155,7 @@ mod preview_tests {
                 1_000_000_000,
                 &t,
                 &PreviewCache::EMPTY,
+                Direct,
                 |_, px, lo, hi| spans.push((px, lo, hi)),
             );
         });

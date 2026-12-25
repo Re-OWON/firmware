@@ -6,6 +6,7 @@
 //! right-aligned in the top bar), the OUT OFF pill, the scroll marks, the "No table loaded" note, rows 5 and 6.
 
 use super::{GenView, MAX_ROWS, Output, PreviewCache, curve, table_missing};
+use crate::band_work::BandWork;
 use crate::carbon::{GREEN, GREY2, GROUND, LINE, RED, SURFACE, SURFACE_HI};
 use crate::draw::{Area, hline, rect, vline};
 use crate::face::{self, T2};
@@ -91,7 +92,13 @@ pub(crate) fn value_split(text: &str) -> (&str, &str) {
 }
 
 /// The whole page with the preview curve from `cache` when it holds the shown setting.
-pub fn draw_cached(f: &mut Frame, v: &GenView, table: &gen::TablePreview, cache: &PreviewCache) {
+pub fn draw_cached(
+    f: &mut Frame,
+    v: &GenView,
+    table: &gen::TablePreview,
+    cache: &PreviewCache,
+    work: impl BandWork,
+) {
     f.clear(GROUND);
     if f.rows_hit(0, TOP_STRIP_END) {
         pill(f, 2, 41, Code::WHITE, "GEN", Code::BLACK);
@@ -107,7 +114,7 @@ pub fn draw_cached(f: &mut Frame, v: &GenView, table: &gen::TablePreview, cache:
         face::text(f, T2.m, v.title.as_str(), TITLE_AT.0, TITLE_AT.1, Code::WHITE);
         power_icons(f, &v.power);
     }
-    preview(f, v.shape, v.f_uhz, table, cache);
+    preview(f, v.shape, v.f_uhz, table, cache, work);
     for (i, row) in v.rows[..usize::from(v.n_rows)].iter().enumerate() {
         // A row outside the band is skipped (`view_in` left it unformatted)
         let (y, y1) = row_rows(i);
@@ -170,6 +177,7 @@ fn preview(
     f_uhz: u64,
     table: &gen::TablePreview,
     cache: &PreviewCache,
+    work: impl BandWork,
 ) {
     let a = PREVIEW;
     // A band outside the box takes no sample
@@ -183,5 +191,5 @@ fn preview(
         face::text_c(f, T2.s, "No table loaded", a.x0, a.x1, MIDLINE - 4, GREY2);
         return;
     }
-    curve(f, shape, f_uhz, table, cache, |f, px, lo, hi| vline(f, px, lo, hi + 1, GREEN));
+    curve(f, shape, f_uhz, table, cache, work, |f, px, lo, hi| vline(f, px, lo, hi + 1, GREEN));
 }
