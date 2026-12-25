@@ -106,15 +106,8 @@ fn log_closer(t: Dec, unit: i32, c: u64, b: u64) -> bool {
     }
 }
 
-/// `v` if 0 < v < f64::MAX (the range the f64 parser had: larger was infinite, smaller than 1e-324 zero), else -222.
+/// `v` if v > 0, else -222. Any size is taken: `nearest` compares exactly (saturating exponents), so
+/// a value beyond the old f64 range picks the largest / smallest entry instead of an error.
 pub(super) fn positive(v: Dec) -> Result<Dec, Error> {
-    let m = v.magnitude();
-    if !v.neg && (-323..=309).contains(&m) && !(m == 309 && v > F64_MAX) {
-        Ok(v)
-    } else {
-        Err(Error::DATA_OUT_OF_RANGE)
-    }
+    if !v.neg && v.mant != 0 { Ok(v) } else { Err(Error::DATA_OUT_OF_RANGE) }
 }
-
-/// f64::MAX (1.7976931348623157e308) rounded up to the decimal that core's parser still maps to it.
-const F64_MAX: Dec = Dec { neg: false, mant: 17_976_931_348_623_158, exp: 292 };

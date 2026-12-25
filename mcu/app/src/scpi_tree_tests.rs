@@ -18,6 +18,47 @@ use ui::menu::Setting;
 mod bench;
 mod paged;
 
+/// APP-104: no two sibling keywords share a long or short form (the first match would hide one).
+fn forms_collide(nodes: &[scpi::Node<Instrument>], path: &str, found: &mut Vec<String>) {
+    let forms = |k: &str| {
+        let short = k.bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit()).count();
+        [k.to_ascii_uppercase(), k[..short].to_ascii_uppercase()]
+    };
+    for (i, a) in nodes.iter().enumerate() {
+        for b in &nodes[i + 1..] {
+            if forms(a.keyword).iter().any(|f| forms(b.keyword).contains(f)) {
+                found.push(format!("{path}: {} / {}", a.keyword, b.keyword));
+            }
+        }
+        forms_collide(a.children, &format!("{path}:{}", a.keyword), found);
+    }
+}
+
+/// APP-119: a value beyond the f64 range is no error: it picks the end of the table.
+#[test]
+fn a_scale_beyond_the_f64_range_picks_the_end_of_the_table() {
+    let mut b = Bench::new();
+    b.run(":HORizontal:SCALe 1e3");
+    let top = b.run(":HORizontal:SCALe?");
+    b.run("*ESR?"); // reads and clears the power-on bit
+    b.run(":HORizontal:SCALe 1e-9");
+    let bottom = b.run(":HORizontal:SCALe?");
+    b.run(":HORizontal:SCALe 1e400");
+    assert_eq!((b.run(":HORizontal:SCALe?"), b.run("*ESR?")), (top, "0".into()));
+    b.run(":HORizontal:SCALe 1e-400");
+    assert_eq!(b.run(":HORizontal:SCALe?"), bottom);
+}
+
+#[test]
+fn sibling_keywords_have_unique_forms() {
+    let mut found = Vec::new();
+    forms_collide(&crate::scpi_tree::TREE, "", &mut found);
+    assert!(found.is_empty(), "{found:?}");
+    let mut b = Bench::new();
+    assert_eq!(b.run(":MODEL?"), crate::scpi_tree::MODEL);
+    assert_eq!(b.run(":MODe?"), "OSC");
+}
+
 use bench::{Bench, change};
 
 /// The model name has one source: `*IDN?`, `:MODel?` and the DMM session variant all follow
@@ -28,7 +69,7 @@ fn identify_and_model_one_source() {
     let mut b = Bench::new();
     assert_eq!(MODEL, "HDS307S");
     assert_eq!(b.run(":MODel?"), MODEL);
-    assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,newmcu-v1"));
+    assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,Re:OWON-v1"));
     assert_eq!(b.run(":SYSTem:VERSion?"), "1999.0");
     assert_eq!(b.i.dmm.variant(), ::dmm::Variant::from_model(MODEL));
     assert_eq!(dmm_session().variant(), ::dmm::Variant::from_model(MODEL));
@@ -162,7 +203,7 @@ fn trigger_nodes() {
 #[test]
 fn measurement_nodes() {
     let mut b = Bench::new();
-    assert_eq!(b.run(":MEAS:CH1:FREQ?;:MEAS:CH2:RMS?"), "9.9e37;9.9e37");
+    assert_eq!(b.run(":MEAS:CH1:FREQ?;:MEAS:CH2:RMS?"), "9.91e37;9.91e37");
     b.run(":MEAS:DISP ON");
     assert_eq!(b.app.settings.values()[Setting::MeasureOn as usize], 1);
     assert_eq!(b.run(":MEASurement:DISPlay?"), "ON");
@@ -271,7 +312,7 @@ fn measurement_items_answer_in_si_units() {
 }
 
 /// Gain, Phase, Delay (CH2 against CH1 from the tone bins, whatever the channel node) and PDUTy (percent)
-/// read like the other items; no bin / no timing = 9.9e37.
+/// read like the other items; no bin / no timing = 9.91e37.
 #[test]
 fn measurement_pair_and_duty_nodes() {
     use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
@@ -305,7 +346,7 @@ fn measurement_pair_and_duty_nodes() {
     assert!(!b.i.pair_asked, "a single-channel item does not ask for the tone bin");
     assert_eq!(
         b.run(":MEAS:CH1:GAIN?;:MEAS:CH2:PHAS?;:MEAS:CH1:DEL?;:MEAS:CH2:PDUT?"),
-        "9.9e37;9.9e37;9.9e37;9.9e37"
+        "9.91e37;9.91e37;9.91e37;9.91e37"
     );
     assert!(b.i.pair_asked, "GAIN? asks the fw to bin the generator tone (App::tone_uhz)");
     b.run("*RST");
@@ -330,7 +371,7 @@ fn measurement_pair_and_duty_nodes() {
     // a channel off: no value
     setup.ch[1].on = false;
     b.app.acq_setup = Some(setup);
-    assert_eq!(b.run(":MEAS:CH1:GAIN?"), "9.9e37");
+    assert_eq!(b.run(":MEAS:CH1:GAIN?"), "9.91e37");
     // PULS duty 25 %: high 25 steps, low 75 steps of 1/256
     let sums = |n: i64| Sums { sum: n * 256, count: 1 };
     let t = TimingResult {
@@ -344,7 +385,7 @@ fn measurement_pair_and_duty_nodes() {
     };
     b.app.meas_last = [upd(16384, 0, Some(t)), None];
     assert!((num(&mut b, ":MEAS:CH1:PDUTy?") - 25.0).abs() <= 1.0);
-    assert_eq!(b.run(":MEAS:CH2:PDUTy?"), "9.9e37");
+    assert_eq!(b.run(":MEAS:CH2:PDUTy?"), "9.91e37");
     b.no_error();
 }
 
@@ -831,7 +872,7 @@ fn dmm_meas_overload_and_scaled_unit() {
     use dmm::{Func, Input, Unit};
     let ol = reading(Func::Dcv, Input::V, 4, Unit::V, 1500, 0, false);
     let mut b = dmm_bench(ol);
-    assert_eq!(b.run(":DMM:MEAS?"), "9.9e37");
+    assert_eq!(b.run(":DMM:MEAS?"), "9.91e37");
     let kohm = reading(Func::Ohm, Input::Res, 2, Unit::KOhm, 4700, 3, false);
     let mut b = dmm_bench(kohm);
     assert_eq!(b.run(":DMM:MEAS?;:DMM?"), "4.7000e+03;RES");

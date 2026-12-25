@@ -302,21 +302,24 @@ fn serial_data_top(i: &Remote) -> i32 {
     }
 }
 
-/// The ID / value of the menu, up to Digit 7 (bit 28): Digit 7 .. 3, then the three nibbles Digit 2 .. 0.
-fn serial_data(values: &[u8; SETTINGS]) -> u32 {
+/// The nibbles of the ID / value, lowest first: Digit 0 .. 2, then Digit 3 .. 7 (bit 28).
+const SERIAL_NIBBLES: [Setting; 8] = {
     use Setting::*;
     [
-        TriggerDigit7,
-        TriggerDigit6,
-        TriggerDigit5,
-        TriggerDigit4,
-        TriggerDigit3,
-        TriggerDataHi,
-        TriggerDataMid,
         TriggerDataLo,
+        TriggerDataMid,
+        TriggerDataHi,
+        TriggerDigit3,
+        TriggerDigit4,
+        TriggerDigit5,
+        TriggerDigit6,
+        TriggerDigit7,
     ]
-    .iter()
-    .fold(0, |acc, s| acc << 4 | u32::from(values[*s as usize] & 15))
+};
+
+/// The ID / value of the menu, up to Digit 7 (bit 28).
+fn serial_data(values: &[u8; SETTINGS]) -> u32 {
+    SERIAL_NIBBLES.iter().rev().fold(0, |acc, s| acc << 4 | u32::from(values[*s as usize] & 15))
 }
 
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
@@ -331,28 +334,16 @@ fn serial_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
 /// Mode Serial. Digits 3..7 take the bits above the three nibbles (zero outside CAN Ext).
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    use Setting::*;
     let n = call.params.integer()?;
     call.params.done()?;
     if !(0..=serial_data_top(i)).contains(&n) {
         return Err(Error::DATA_OUT_OF_RANGE);
     }
-    for (k, s) in [
-        TriggerDataLo,
-        TriggerDataMid,
-        TriggerDataHi,
-        TriggerDigit3,
-        TriggerDigit4,
-        TriggerDigit5,
-        TriggerDigit6,
-        TriggerDigit7,
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        i.set_menu(s, (n >> (4 * k) & 15) as u8)?;
+    let mut items = SERIAL_NIBBLES.map(|s| (s, 0));
+    for (k, item) in items.iter_mut().enumerate() {
+        item.1 = (n >> (4 * k) & 15) as u8;
     }
-    Ok(())
+    i.set_menu_many(items)
 }
 
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
@@ -433,7 +424,7 @@ pub(super) fn meas_query(
         Some(Value::MilliDb(m) | Value::MilliDeg(m)) => sci(out, m, -3, 4)?,
         Some(Value::SignedPs(ps)) => sci(out, ps, -12, 4)?,
         Some(Value::Permille(p)) => sci(out, p, -1, 4)?, // percent
-        None => out.write_str("9.9e37")?,
+        None => out.write_str("9.91e37")?,
     }
     Ok(())
 }
@@ -673,6 +664,10 @@ const DECODE_TYPE: &[&str] =
 /// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a one-lane protocol; I2C / SPI
 /// lane order CH1+CH2 (CH1) or CH2+CH1 (CH2).
 const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
+// `DecodeItem::Decode.get` is 0 (Off) or 1 + the protocol's place in `Protocol::DECODE`,
+// `Input.get` one bit: both tables hold every value, so the two index reads below stay in range
+// (APP-126).
+const _: () = assert!(DECODE_TYPE.len() == 1 + fpgamap::decode_menu::Protocol::DECODE.len());
 
 /// The rate list of the protocol's Baud item: the first `DecodeItem::Baud.options_in` of `BAUDS` for UART / LIN / Modbus (16 for
 /// UART / Modbus, 8 for LIN: `DecodeItem::put` would clamp a LIN rate beyond them silently), CAN `CAN_RATES`, none for the rest.

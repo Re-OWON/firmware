@@ -41,6 +41,17 @@ fn dmm_to(i: &mut Remote, t: Target) {
     dmm_run(i, p);
 }
 
+/// The word column of a word table, built at compile time: `choice` reads it from flash.
+const fn words<T: Copy, const N: usize>(set: &[(&'static str, T); N]) -> [&'static str; N] {
+    let mut out = [""; N];
+    let mut k = 0;
+    while k < N {
+        out[k] = set[k].0;
+        k += 1;
+    }
+    out
+}
+
 const CONF_SET: [(&str, Func); 4] = [
     ("RESistance", Func::Ohm),
     ("DIODe", Func::Diode),
@@ -48,8 +59,10 @@ const CONF_SET: [(&str, Func); 4] = [
     ("CAPacitance", Func::Cap),
 ];
 
+const CONF_WORDS: [&str; 4] = words(&CONF_SET);
+
 pub(super) fn dmm_conf_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let k = call.params.choice(&CONF_SET.map(|(n, _)| n))?;
+    let k = call.params.choice(&CONF_WORDS)?;
     call.params.done()?;
     dmm_ready(i)?;
     dmm_to(i, Target { func: CONF_SET[k].1, low: false });
@@ -214,8 +227,10 @@ const RANGE_SET: [(&str, RangeAsk); 31] = {
     ]
 };
 
+const RANGE_WORDS: [&str; 31] = words(&RANGE_SET);
+
 fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let k = call.params.choice_exact(&RANGE_SET.map(|(n, _)| n))?; // '2' is not '2.4V'
+    let k = call.params.choice_exact(&RANGE_WORDS)?; // '2' is not '2.4V'
     call.params.done()?;
     let r = dmm_reading(i)?;
     let cur = r.state();
@@ -294,8 +309,8 @@ fn dmm_hold_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
     on_off(out, i.dmm.hold())
 }
 
-/// `:DMM:MEAS?` the shown reading (held = the frozen one) in V / A / ohm / F, '%.4e'; 9.9e37 without one (overload,
-/// no unit, or a frame that measures nothing).
+/// `:DMM:MEAS?` the shown reading (held = the frozen one) in V / A / ohm / F, '%.4e'; 9.91e37 without one
+/// (overload, no unit, or a frame that measures nothing).
 fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_ready(i)?;
@@ -305,7 +320,7 @@ fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
             let count = if r.negative { -i64::from(r.count) } else { i64::from(r.count) };
             sci(out, count, e - i32::from(r.exp), 4)?;
         }
-        None => out.write_str("9.9e37")?,
+        None => out.write_str("9.91e37")?,
     }
     Ok(())
 }

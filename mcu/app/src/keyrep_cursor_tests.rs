@@ -18,6 +18,7 @@ fn hold_until(c: &mut Cursors, kind: Kind, key: Key, px: i32) -> u32 {
     panic!("travel not reached");
 }
 
+/// The limit is 3 s; the step table is held by keyrep.rs `multiplier_follows_the_hold_time`.
 #[test]
 fn eight_div_of_travel_on_a_held_key_takes_at_most_3_s() {
     // The voltage lines span the 199 rows inside the frame (the whole 8 div screen); time lines have 12 div.
@@ -30,7 +31,6 @@ fn eight_div_of_travel_on_a_held_key_takes_at_most_3_s() {
         c.rows[0] = from;
         let t = hold_until(&mut c, kind, key, px);
         assert!(t <= 3000, "{kind:?}: 8 div took {t} ms");
-        assert!(t >= 2000, "{kind:?}: {t} ms is faster than the step multiplier table allows");
     }
     // and back with Left / Up from the far end
     let mut c = Cursors::default();

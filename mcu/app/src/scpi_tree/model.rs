@@ -569,6 +569,15 @@ impl<'v> Remote<'v> {
         self.stage_choices(next)
     }
 
+    /// Several menu values as one edit: one stage, so a failed push leaves none of them staged.
+    pub(super) fn set_menu_many(&mut self, items: [(Setting, u8); 8]) -> Result<(), Error> {
+        let mut next = *self.settings();
+        for (s, v) in items {
+            next.set(s, v);
+        }
+        self.stage_choices(next)
+    }
+
     /// Stage the choices `next` and the user Setup that follows from them, as the key path's menu
     /// apply. A choice or a Setup that does not change stages nothing (a polling script's repeated
     /// setter must not restart the acquisition or arm the settings saver).
@@ -683,8 +692,8 @@ impl<'v> Remote<'v> {
 
 impl Common for Remote<'_> {
     fn identify(&mut self, out: &mut dyn Write) -> fmt::Result {
-        // Shape the host tools match ("OWON"); the version field names the own firmware.
-        write!(out, "OWON,{},{},newmcu-{}", MODEL, self.serial, self.version)
+        // Shape the host tools match ("OWON"); the last field: project name and firmware version.
+        write!(out, "OWON,{},{},Re:OWON-{}", MODEL, self.serial, self.version)
     }
 
     /// One manual burst trigger (`*TRG`): as `:FUNCtion:BURSt:TRIGger`.

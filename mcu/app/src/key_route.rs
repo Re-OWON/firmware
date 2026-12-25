@@ -89,7 +89,7 @@ impl App {
         key: Key,
         ms: u32,
     ) -> KeyStep {
-        note_key_clears(ui.note); // any key clears the note line and still does its job
+        ui.note.clear(); // any key clears the note line and still does its job
         self.centre_clear(); // a chord below sets it again
         let route = route_of(key, ui.about_open, self.mode, ui.menu.is_open());
         if matches!(route, KeyRoute::Shot | KeyRoute::Mode | KeyRoute::Dmm | KeyRoute::Gen) {

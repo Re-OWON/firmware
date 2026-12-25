@@ -2,10 +2,17 @@
 
 use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, TreeItem, fixed, on_off, sci};
 use core::fmt::{self, Write};
-use fpgamap::gen_settings::{Field, GenSettings, Kind, ModField, ModMode};
+use fpgamap::gen_settings::{self, Field, GenSettings, Kind, ModField, ModMode};
 use scpi::{Call, Error, Node, Param, Response, Scale};
 
 // ---- generator ----
+
+// `function_q` / `function_s` index FUNCTIONS by Kind (the SHAPES kinds before Arb), SHAPES +
+// the Type value (0..TYPE_COUNT) and the last entry (Dc): the table has exactly those, so no
+// fallback below is reached (APP-97).
+const _: () = assert!(
+    Kind::ALL.len() == SHAPES + 2 && FUNCTIONS.len() == SHAPES + gen_settings::TYPE_COUNT + 1
+);
 
 pub(super) fn function_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
@@ -161,10 +168,18 @@ pub(super) fn channel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 
 const MOD_MODES: &[&str] = &["OFF", "SWEep", "AM", "FM", "BURSt"];
 const SPACINGS: &[&str] = &["LINear", "LOGarithmic"];
+// One word table per vocabulary: the set takes the words, the query answers their short forms.
+const _: () = assert!(MOD_MODES.len() == ModMode::ALL.len());
+
+/// The short form of a keyword word: its leading upper-case run ("SWEep" -> "SWE").
+fn short_form(word: &str) -> &str {
+    let n = word.bytes().take_while(u8::is_ascii_uppercase).count();
+    &word[..n]
+}
 
 fn modulation_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(["OFF", "SWE", "AM", "FM", "BURS"][i.gen().modulation().mode() as usize])?;
+    out.write_str(short_form(MOD_MODES[i.gen().modulation().mode() as usize]))?;
     Ok(())
 }
 
@@ -291,7 +306,7 @@ static GEN_SWEEP: [Node<Instrument>; 3] = [
         }),
         Some(|i: &mut Remote, call: &mut Call, out: &mut Response| {
             call.params.done()?;
-            out.write_str(if i.gen().modulation().log() { "LOG" } else { "LIN" })?;
+            out.write_str(short_form(SPACINGS[usize::from(i.gen().modulation().log())]))?;
             Ok(())
         })
     ),

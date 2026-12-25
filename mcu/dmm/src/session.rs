@@ -331,11 +331,12 @@ impl Session {
     }
 
     /// The queued plan (not taken); read by the host tests of dmm and app.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn queued(&self) -> Option<Plan> {
         self.plan
     }
 
-    /// Drop the queued plan (`*RST` in the SCPI copy).
+    /// Drop the queued plan (`*RST` in the SCPI copy, where a `:DMM` set of the message queued it).
     pub fn drop_plan(&mut self) {
         self.plan = None;
     }
@@ -377,14 +378,15 @@ impl Session {
     }
 
     /// One frame payload. Returns the automatic RANGE press (mV / mA input left at range 0) when one is due.
-    /// A frame sets `Link::Running` (out of Starting / Failed). A frame that measures nothing (`Reading::measuring`)
-    /// shows no value and triggers no press.
+    /// A frame sets `Link::Running` (out of Starting / Failed); while the link is Off it does nothing.
+    /// A frame that measures nothing (`Reading::measuring`) shows no value and triggers no press.
     pub fn frame(&mut self, payload: &[u8]) -> Option<Plan> {
+        if self.link == Link::Off {
+            return None; // no entry yet or left: no statistics, no press queued (APP-181)
+        }
         let r = crate::decode(payload)?;
         self.frames = self.frames.wrapping_add(1);
-        if self.link != Link::Off {
-            self.link = Link::Running;
-        }
+        self.link = Link::Running;
         if matches!(self.note, Some(Note::StartFailed)) {
             self.note = None;
         }

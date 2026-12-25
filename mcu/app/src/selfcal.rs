@@ -362,7 +362,9 @@ impl App {
     pub fn selfcal_begin<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
         self.idle_for_selfcal(ports);
         self.selfcal = SelfCalState::Run(SelfCalRun::new());
-        if self.selfcal_apply(ports, ms) {
+        // No master record: the engine refuses the step (`Outcome::NoCal`); stop before a
+        // correction is put in force.
+        if ports.cal_master().is_some() && self.selfcal_apply(ports, ms) {
             return true;
         }
         self.selfcal = SelfCalState::Idle;
