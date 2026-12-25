@@ -245,7 +245,7 @@ impl Trig {
     /// The trigger words for a source / slope / sweep / level (hysteresis `TRIG_HYST`, thresholds
     /// saturated to ADC codes), for a source whose samples reach every code a level needs.
     pub fn regs(&self) -> TrigRegs {
-        self.regs_within(i16::MAX, 0)
+        self.regs_within(i16::MAX, [0; 2])
     }
 
     /// The upper and lower threshold for a source whose samples end at +- `top_code`
@@ -278,9 +278,13 @@ impl Trig {
         [hi.clamp(-128, 127), lo.clamp(-128, 127)]
     }
 
-    /// `regs` with the thresholds of `levels_within`.
-    pub fn regs_within(&self, top_code: i16, mean: i16) -> TrigRegs {
-        let [hi, lo] = self.levels_within(top_code, mean);
+    /// `regs` with the thresholds of `levels_within`: the source channel's with its own mean
+    /// (`means`: the running mean of each channel, CH1 first), the clock lane's (`clock_hi`,
+    /// `clock_lo`) with the mean of the other channel, which the FPGA adds to that lane's words.
+    pub fn regs_within(&self, top_code: i16, means: [i16; 2]) -> TrigRegs {
+        let src = usize::from(self.source == ChannelId::Ch2);
+        let [hi, lo] = self.levels_within(top_code, means[src]);
+        let [clock_hi, clock_lo] = self.levels_within(top_code, means[1 - src]);
         let q = self.qual;
         let ch2 = self.source == ChannelId::Ch2;
         TrigRegs {
@@ -290,6 +294,8 @@ impl Trig {
             level_mode: u16::from(self.relative),
             hi: hi as u16,
             lo: lo as u16,
+            clock_hi: clock_hi as u16,
+            clock_lo: clock_lo as u16,
             time: time_clocks(q.time),
             holdoff: holdoff_clocks(q.holdoff),
             kind: q.kind as u16
@@ -309,6 +315,10 @@ pub struct TrigRegs {
     /// Upper and lower threshold (ADC codes) of the source channel (`source`: 0 = CH1, 1 = CH2).
     pub hi: u16,
     pub lo: u16,
+    /// The words of the clock lane (the other channel) of I2C / SPI: the same level placed for that
+    /// channel's own mean (equal to `hi` / `lo` with equal means).
+    pub clock_hi: u16,
+    pub clock_lo: u16,
     /// Trigger time (rows 0x39 / 0x3A) and holdoff (0x3B / 0x3C) in 8 ns clocks; type word (0x3F:
     /// [2:0] type, [3] condition shorter, set for pulse width / slope only).
     pub time: u32,
