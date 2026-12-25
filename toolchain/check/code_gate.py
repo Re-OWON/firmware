@@ -612,8 +612,16 @@ def check_arch():
     return [] if r.returncode == 0 else [l for l in r.stdout.splitlines() if 'FAIL' in l or l.startswith('    ')][:8] or [r.stdout + r.stderr]
 
 
+def check_manual():
+    """toolchain/check/manual_cover.py: every label of the UI sources is a word of the manual addendum (env MANUAL_COVER_MANUAL
+    names another manual file; the self-test copy has none of its own)."""
+    r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'manual_cover.py'), ROOT], capture_output=True, text=True)
+    lines = [l for l in r.stdout.splitlines() if l.startswith(('MISSING', 'STALE-INTERNAL', 'HEADING-ID', 'PENDING-MISMATCH'))]
+    return lines or ([] if r.returncode == 0 else [r.stdout + r.stderr])
+
+
 CHECKS = {'sizes': check_sizes, 'edges': check_edges, 'paths': check_paths, 'inputs': check_inputs, 'allow': check_allow, 'coding': check_coding,
-          'style': check_style, 'structure': check_structure, 'arch': check_arch}
+          'style': check_style, 'structure': check_structure, 'arch': check_arch, 'manual': check_manual}
 
 
 def check_fmt():
