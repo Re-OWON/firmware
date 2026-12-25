@@ -32,7 +32,7 @@ PROBES = [
 
 
 def copy_tree(dest, cg):
-    files = cg.rel_files(['mcu'], ('.rs', '.toml', '.x', '.S')) + cg.rel_files(['fpga'], ('.py',))
+    files = cg.rel_files(['mcu'], ('.rs', '.toml', '.x', '.S', '.py')) + cg.rel_files(['fpga'], ('.py', '.sh'))
     files += cg.rel_files(['toolchain'], ('.py', '.sh', '.tsv', '.txt'))
     files += ['fpga/README.md']   # the structure check reads its rows
     for rel in files:
@@ -211,17 +211,18 @@ def moved_trees(tree):
     a, b, c = 'mcu/dmm/src/gate_wide_a.rs', 'mcu/dmm/src/gate_wide_b.rs', 'mcu/dmm/src/gate_wide_c.rs'
     body = ''.join(f'fn gate_wide_{i}() {{}}\n// {"x" * 120} {i}\n' for i in range(4))
     open(os.path.join(tree, a), 'w').write(body)
-    git_commit(tree, 'wide file')   # the base of the three runs is HEAD: the file with 4 wide lines
+    git_commit(tree, 'wide file')   # the base of the runs is HEAD~1: the file with 4 wide lines
+    git_commit(tree, 'after the wide file')   # a base that is HEAD itself fails
     results = [
-        ('style: moved file, wide lines unchanged', wrong_tree(tree, 'style', {}, base='HEAD', moves=[(a, b)]) == 0),
+        ('style: moved file, wide lines unchanged', wrong_tree(tree, 'style', {}, base='HEAD~1', moves=[(a, b)]) == 0),
     ]
     os.rename(os.path.join(tree, a), os.path.join(tree, b))
     open(os.path.join(tree, b), 'a').write('// ' + 'y' * 120 + '\n')
-    results.append(('style: moved file, one more wide line', run(tree, '--only', 'style', base='HEAD').returncode == 1))
+    results.append(('style: moved file, one more wide line', run(tree, '--only', 'style', base='HEAD~1').returncode == 1))
     os.rename(os.path.join(tree, b), os.path.join(tree, a))
     open(os.path.join(tree, a), 'w').write(body)
     open(os.path.join(tree, c), 'w').write('fn gate_other() { let v = [1, 2, 3]; drop(v); }\n// ' + 'z' * 120 + '\n')
-    results.append(('style: new file with a wide line', run(tree, '--only', 'style', base='HEAD').returncode == 1))
+    results.append(('style: new file with a wide line', run(tree, '--only', 'style', base='HEAD~1').returncode == 1))
     for rel in (a, c):
         os.rename(os.path.join(tree, rel), os.path.join(tree, rel + '.off'))
     git_commit(tree, 'wide file back')
