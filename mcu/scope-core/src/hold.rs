@@ -30,8 +30,8 @@
 //! already fed) only shows the state, it never updates it (Mask: never counted).
 
 use crate::measure::Kind;
-use crate::spans::LaneOwner;
 use crate::setup::Setup;
+use crate::spans::LaneOwner;
 
 #[path = "hold_ets.rs"]
 mod ets;

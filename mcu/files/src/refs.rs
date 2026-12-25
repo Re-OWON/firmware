@@ -34,8 +34,8 @@ use fpgamap::Bus;
 use fpgamap::image::scope_image;
 use fpgamap::take_run::TakeRunner;
 use scope_core::readout::{Claim, Holder, ReadOut};
-use scope_core::spans::{EMPTY, SPAN_COLS, Span};
 use scope_core::setup::Setup;
+use scope_core::spans::{EMPTY, SPAN_COLS, Span};
 
 /// What `RefIo::key_event` hands back: the LOOP? exempt flag, the redraw request and the menu write of the re-sync (the caller applies it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

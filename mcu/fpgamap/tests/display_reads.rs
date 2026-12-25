@@ -9,8 +9,8 @@ use fpgamap::window;
 use scope_core::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep, TIMEBASES};
 use scope_core::chan_math::{Lane, Math, Op, display_read};
 use scope_core::readout::{Holder, ReadOut};
-use scope_core::spans::{EMPTY, SPAN_COLS, Span};
 use scope_core::setup::Partial;
+use scope_core::spans::{EMPTY, SPAN_COLS, Span};
 use scope_core::trig_align::{Align, Edge};
 use scope_core::window::{ChanY, Mode, Place, Window};
 
