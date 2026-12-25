@@ -3,18 +3,11 @@
 extern crate std;
 use super::*;
 
-fn no_stat(out: &mut Line) {
-    let _ = write!(out, "STAT test\r\n");
-}
-
-fn line(c: &mut Console, text: &[u8]) -> Action<'static> {
+fn line(c: &mut Console, text: &[u8]) -> Action {
     for &b in text {
-        assert!(
-            matches!(c.feed(b, &no_stat), Action::None),
-            "byte before the end returned an action"
-        );
+        assert!(matches!(c.feed(b), Action::None), "byte before the end returned an action");
     }
-    c.feed(b'\n', &no_stat)
+    c.feed(b'\n')
 }
 
 fn is_reply(a: &Action, text: &[u8]) -> bool {
@@ -27,7 +20,7 @@ fn rescue_set_parses() {
     assert!(
         matches!(line(&mut c, b"ID?"), Action::Reply(l) if l.as_bytes().starts_with(b"ID Re:OWON HDS307S"))
     );
-    assert!(is_reply(&line(&mut c, b"STAT?"), b"STAT test\r\n"));
+    assert!(matches!(line(&mut c, b"STAT?"), Action::Device(DeviceCmd::Stat)));
     assert!(matches!(line(&mut c, b"FLAG?"), Action::Device(DeviceCmd::Flag)));
     assert!(matches!(line(&mut c, b"ARM"), Action::Device(DeviceCmd::Arm(true))));
     assert!(matches!(line(&mut c, b"DISARM"), Action::Device(DeviceCmd::Arm(false))));

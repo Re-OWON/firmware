@@ -46,9 +46,9 @@ const fn words(key: &'static [u8], err: &'static [u8]) -> Row {
 }
 
 /// Makes `ROWS` and `action` of the rows `NAME: <key and argument rule> => <action>`. An action
-/// sees the three names of the first line; `?` or `return None` in it = the row's error reply.
+/// sees the two names of the first line; `?` or `return None` in it = the row's error reply.
 macro_rules! grammar {
-    ($arg:ident, $n:ident, $stat:ident;
+    ($arg:ident, $n:ident;
      $($(#[$cfg:meta])* $name:ident: $row:expr => $action:expr,)*) => {
         const ROWS: &[Row] = &[$($(#[$cfg])* $row,)*];
 
@@ -63,19 +63,18 @@ macro_rules! grammar {
         }
 
         /// Puts the action of row `row` in `out`: `arg` = the line after the key, `n` = the number
-        /// of a NUMBER row (in the row's range), `stat` writes the status line. None = the row's
-        /// error reply. (`out` and not `Option<Action>`: each `?` would write the large result.)
+        /// of a NUMBER row (in the row's range). None = the row's error reply.
+        /// (`out` and not `Option<Action>`: each `?` would write the large result.)
         #[inline(never)]
         #[cfg_attr(
             not(feature = "debug-cmds"),
             expect(unused_variables, reason = "the rescue set has no NUMBER row")
         )]
-        pub(super) fn action<'a>(
+        pub(super) fn action(
             row: u8,
             $arg: &[u8],
             $n: u32,
-            $stat: &'a dyn Fn(&mut Line),
-            out: &mut Action<'a>,
+            out: &mut Action,
         ) -> Option<()> {
             $($(#[$cfg])* const $name: u8 = RowNumber::$name as u8;)*
             *out = match row {
@@ -88,11 +87,11 @@ macro_rules! grammar {
 }
 
 grammar! {
-    arg, n, stat;
+    arg, n;
     // Device (rescue set)
     ID: exact(b"ID?") => Action::Reply(Reply::Id),
     FLAG: exact(b"FLAG?") => Action::Device(DeviceCmd::Flag),
-    STAT: exact(b"STAT?") => Action::Reply(Reply::Stat(stat)),
+    STAT: exact(b"STAT?") => Action::Device(DeviceCmd::Stat),
     BAT: exact(b"BAT?") => Action::Device(DeviceCmd::Battery),
     UP: exact(b"UP?") => Action::Device(DeviceCmd::Uptime),
     CRASH: exact(b"CRASH?") => Action::Device(DeviceCmd::Crash),

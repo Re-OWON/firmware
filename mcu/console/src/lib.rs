@@ -7,7 +7,7 @@
 //! own analysis of a record (trace spans, measurements, FFT; interface v3 has no FPGA trace render,
 //! measure engine or FFT; fpgamap/src/shadow/ and fpgamap/src/take.rs hold it). Grammar: every
 //! command is documented once, on its variant of `Action` / the domain enums below (argument forms,
-//! reply formats, refusals); `ID?` and `STAT?` have no variant (`Action::Reply`). Index by domain
+//! reply formats, refusals); `ID?` has no variant (`Action::Reply`). Index by domain
 //! (rows of the one keyword table parse/table.rs; fw handler fw/src/console_cmd/<domain>.rs):
 //!   Device  ID? STAT? FLAG? ARM DISARM REBOOT BAT? BAT FORCE KEY? UP? CRASH? HANG DMM? DMMUI?
 //!       DMMPWR GENZ GEN GEN? GEN MOD GEN TRIG BL
@@ -86,13 +86,10 @@ const SCPI_PREFIX: &[u8] = b"SCPI ";
 
 /// One parsed console line: nothing, a finished reply, or a command of one domain (the fw main loop has ONE match over
 /// the domain, one handler per domain: fw console_cmd/).
-pub enum Action<'a> {
+pub enum Action {
     None,
     /// `ID?` -> `ID Re:OWON HDS307S <version>`
-    /// `STAT?` -> `STAT written <n> skipped <n> errors <n> spi <jedec hex>|err-id-<hex>|err-init set .. seq .. w .. e .. ..`
-    ///     (mass storage blocks since start; SPI0 flash init result; settings store, table and session fields:
-    ///     the whole line in reply/device.rs `stat`)
-    Reply(Reply<'a>),
+    Reply(Reply<'static>),
     /// Device, power and generator commands (fw console_cmd/device.rs).
     Device(DeviceCmd),
     /// Bus probes: FPGA image state, DMA paths, register read / write, DSET, XR (fw console_cmd/probe.rs).
@@ -130,6 +127,10 @@ pub enum DeviceCmd {
     ///
     /// `FLAG?` -> `FLAG <word 2> CRC <word 0> GATE <word 3>`
     Flag,
+    /// `STAT?` -> `STAT written <n> skipped <n> errors <n> spi <jedec hex>|err-id-<hex>|err-init set .. seq .. w .. e .. ..`
+    ///     (mass storage blocks since start; SPI0 flash init result; settings store, table and session fields:
+    ///     the whole line in reply/device.rs `stat`)
+    Stat,
     /// `REBOOT` -> `REBOOTING`, USB detach, system reset (the patched bootloader keeps the power on; the bootloader
     ///     runs)
     Reboot,
@@ -785,9 +786,8 @@ impl Console {
         Console { line: [0; LINE_MAX], len: 0, overflow: false, last_len: 0 }
     }
 
-    /// Feed one received byte; a complete line returns the action. `stat` writes the `STAT?` reply
-    /// (called when the reply is written).
-    pub fn feed<'a>(&mut self, byte: u8, stat: &'a dyn Fn(&mut Line)) -> Action<'a> {
+    /// Feed one received byte; a complete line returns the action.
+    pub fn feed(&mut self, byte: u8) -> Action {
         if byte != b'\r' && byte != b'\n' {
             if self.len < LINE_MAX {
                 self.line[self.len] = byte;
@@ -806,7 +806,7 @@ impl Console {
         if line.is_empty() {
             return Action::None;
         }
-        parse_line(line, stat)
+        parse_line(line)
     }
     /// The data bytes of the last `S1W` line (validated by the parser), decoded into `out`; returns the byte count.
     pub fn payload(&self, out: &mut [u8; S1W_MAX]) -> usize {
@@ -876,8 +876,6 @@ pub enum Reply<'a> {
     Text(&'a [u8]),
     /// `ID?`
     Id,
-    /// `STAT?`: the `stat` writer given to `Console::feed`.
-    Stat(&'a dyn Fn(&mut Line)),
 }
 
 impl ReplyText for Reply<'_> {
@@ -888,7 +886,6 @@ impl ReplyText for Reply<'_> {
             Reply::Id => {
                 out.put(lit!(b"ID Re:OWON HDS307S ")).and_then(|()| out.write_str(VERSION))
             }
-            Reply::Stat(stat) => return stat(out),
         }
         .and_then(|()| out.put(lit!(b"\r\n")));
     }

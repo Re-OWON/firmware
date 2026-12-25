@@ -60,22 +60,15 @@ fn deep(cmd: &[u8]) -> bool {
     cmd.starts_with(b"SHOT? ") && cmd.len() > 6
 }
 
-fn no_stat(out: &mut Line) {
-    let _ = write!(out, "STAT test\r\n");
-}
-
 /// Feed one line (terminated by `end`) and return the action of its terminator; bytes before it must return None.
-fn line(c: &mut Console, text: &[u8], end: u8) -> Action<'static> {
+fn line(c: &mut Console, text: &[u8], end: u8) -> Action {
     for &b in text {
-        assert!(
-            matches!(c.feed(b, &no_stat), Action::None),
-            "byte before the end returned an action"
-        );
+        assert!(matches!(c.feed(b), Action::None), "byte before the end returned an action");
     }
-    c.feed(end, &no_stat)
+    c.feed(end)
 }
 
-impl ReplyText for Action<'_> {
+impl ReplyText for Action {
     fn write(self, out: &mut Line) {
         match self {
             Action::Reply(l) => out.say(l),
@@ -975,7 +968,7 @@ fn every_command_maps_to_its_action() {
         );
         assert_eq!(reply_text(line(&mut c, b"KEY F5 HOLD 100", end)), b"ERR key name\r\n");
         assert!(line(&mut c, b"ID?", end).is_reply_starting(b"ID Re:OWON HDS307S "));
-        assert_eq!(reply_text(line(&mut c, b"STAT?", end)), b"STAT test\r\n");
+        assert!(matches!(line(&mut c, b"STAT?", end), Action::Device(DeviceCmd::Stat)));
     }
     // CR LF: the LF is an empty line = no action
     assert!(matches!(line(&mut c, b"UP?", b'\r'), Action::Device(DeviceCmd::Uptime)));
@@ -1003,7 +996,7 @@ fn every_command_maps_to_its_action() {
     assert!(matches!(line(&mut c, b"DMMPWR 1", b'\r'), Action::Device(DeviceCmd::DmmPwr(true))));
     assert!(matches!(line(&mut c, b"DMMPWR 0", b'\r'), Action::Device(DeviceCmd::DmmPwr(false))));
     assert!(line(&mut c, b"DMMPWR 2", b'\r').is_reply_starting(b"ERR DMMPWR"));
-    assert!(matches!(c.feed(b'\n', &no_stat), Action::None));
+    assert!(matches!(c.feed(b'\n'), Action::None));
 }
 
 #[test]
@@ -1089,7 +1082,7 @@ trait ReplyStart {
     fn is_reply_starting(self, prefix: &[u8]) -> bool;
 }
 
-impl ReplyStart for Action<'_> {
+impl ReplyStart for Action {
     fn is_reply_starting(self, prefix: &[u8]) -> bool {
         matches!(self, Action::Reply(l) if l.as_bytes().starts_with(prefix))
     }

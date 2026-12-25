@@ -1,8 +1,8 @@
 //! Main-loop pass of the CDC console: line feed and the per-domain command handlers (one file per domain, cold: memory.x slow block).
+use crate::Hw;
 use crate::pass::state::{
     AcqState, DiagState, FileState, Pass, Pending, PowerState, UiState, UsbState, Work,
 };
-use crate::{Hw, spi_flash};
 use app::frame_hold::FrameHoldStep;
 use console::{Action, Line, ScreenCmd};
 
@@ -137,9 +137,8 @@ pub(crate) fn console_dispatch(
         usb.cdc_pos += 1;
         ui.remote_use = true; // timers: console use = activity
         let mut out = Line::new(); // the one reply line, written by the handler of the command
-        let stat = |l: &mut Line| stat_line(l, hw, &usb.disk, files);
         let a = Answer { out: &mut out, pending };
-        match usb.console.feed(byte, &stat) {
+        match usb.console.feed(byte) {
             Action::None => {}
             Action::Reply(r) => a.out.say(r),
             Action::Device(c) => {
@@ -189,40 +188,6 @@ pub(crate) fn console_dispatch(
         }
         let _ = usb.cdc_tx.push(out.as_bytes());
     }
-}
-
-/// The `STAT?` line, from the drive and settings counters.
-#[inline(never)]
-fn stat_line(out: &mut Line, hw: &Hw, disk: &crate::msc::Disk, files: &FileState) {
-    use console::reply::device::{SpiState, Stat, stat};
-    let spi = match &hw.flash {
-        Ok(chip) => SpiState::Id(chip.id()),
-        Err(spi_flash::FlashError::WrongId(id)) => SpiState::WrongId(*id),
-        Err(_) => SpiState::InitFailed,
-    };
-    stat(
-        out,
-        &Stat {
-            written: disk.blocks_written(),
-            skipped: disk.blocks_skipped(),
-            errors: disk.errors,
-            spi,
-            set: files.saver.opened.name(),
-            seq: files.saver.seq(),
-            saves: files.saver.writes,
-            save_errors: files.saver.errors,
-            table_refused: disk.table_refused,
-            pc_writes_stopped: disk.pc_writes_stopped(),
-            prevent: disk.mount.prevent,
-            allow: disk.mount.allow,
-            suspend: disk.mount.suspend,
-            session: disk.mount.session(),
-            stale: disk.mount.stale(),
-            stale_refused: disk.mount.refused,
-            ua_opcode: disk.mount.ua_opcode,
-            table: files.calib.table.name(),
-        },
-    );
 }
 
 pub(crate) use file_lines::FileReply;

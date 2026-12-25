@@ -23,14 +23,13 @@ macro_rules! taken {
     };
 }
 
-fn parse(text: &[u8]) -> Action<'_> {
-    parse_line(text, &|out| {
-        let _ = write!(out, "STAT test\r\n");
-    })
+fn parse(text: &[u8]) -> Action {
+    parse_line(text)
 }
 
 const RESCUE: &[Taken] = taken! {
     b"FLAG?" => Device(DeviceCmd::Flag),
+    b"STAT?" => Device(DeviceCmd::Stat),
     b"BAT?" => Device(DeviceCmd::Battery),
     b"UP?" => Device(DeviceCmd::Uptime),
     b"CRASH?" => Device(DeviceCmd::Crash),
@@ -352,7 +351,7 @@ const REFUSED: &[&[Refused]] = &[
 ];
 
 /// The words whose action is the reply itself.
-const REPLIES: &[Refused] = &[(b"ID?", b"ID Re:OWON HDS307S 0.1"), (b"STAT?", b"STAT test")];
+const REPLIES: &[Refused] = &[(b"ID?", b"ID Re:OWON HDS307S 0.1")];
 
 fn text(line: impl AsRef<[u8]>) -> std::string::String {
     std::string::String::from_utf8_lossy(line.as_ref()).into_owned()
