@@ -280,12 +280,12 @@ impl RevertWrite {
 }
 
 /// A file selection that found no file or whose load failed: the Type (and shape kind) goes back
-/// to the one before (`Command::GenArbRevert`; built-in 0 when the previous one fails too), the
-/// frequency the file limit cut comes back, and `write` brings the generator to the settings the
-/// screen and SCPI show (every field of the Gen write the selection came with, the output on or
-/// off, the modulation): a built-in shape and the output state come back through `set_gen`, a file
-/// slot through a new request marked stale (`Link::replayed`: its own failure replays built-in 0
-/// too).
+/// to the one before (`Command::GenArbRevert`; built-in 0 when the previous one fails too; the
+/// frequency and the sweep stop / FM deviation the file limit cut come back there), and `write`
+/// brings the generator to the settings the screen and SCPI show (every field of the Gen write the
+/// selection came with, the output on or off, the modulation): a built-in shape and the output
+/// state come back through `set_gen`, a file slot through a new request marked stale
+/// (`Link::replayed`: its own failure replays built-in 0 too).
 #[inline(never)]
 pub(super) fn arb_revert(
     acq: &mut AcqState,
@@ -302,9 +302,6 @@ pub(super) fn arb_revert(
     }
     if write == RevertWrite::Nothing {
         return;
-    }
-    if let Some(live) = &live {
-        acq.app.gen_revert_frequency(live);
     }
     let (on, g) = (acq.app.gen_settings().on, acq.app.gen_settings().gen());
     // Err = not this map's image / no calibration: the GEN screen shows the note (`render_failed`)
