@@ -168,7 +168,6 @@ fn stat_line(out: &mut Line, hw: &Hw, disk: &msc::Disk, files: &FileState) {
             session: disk.mount.session(),
             stale: disk.mount.stale(),
             stale_refused: disk.mount.refused,
-            ua_opcode: disk.mount.ua_opcode,
             table: files.calib.table.name(),
         },
     );
