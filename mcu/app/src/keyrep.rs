@@ -130,6 +130,8 @@ pub struct ConsoleHold {
     /// Index into `Key::ALL` + 1; 0 = not active.
     key: u8,
     until_ms: u32,
+    /// `held` gave the key once (a hold shorter than a pass still gives one press).
+    served: bool,
 }
 
 impl Default for ConsoleHold {
@@ -140,7 +142,7 @@ impl Default for ConsoleHold {
 
 impl ConsoleHold {
     pub const fn new() -> ConsoleHold {
-        ConsoleHold { key: 0, until_ms: 0 }
+        ConsoleHold { key: 0, until_ms: 0, served: false }
     }
 
     /// Hold `key` from `now_ms` for `ms` (1..=CONSOLE_HOLD_MAX_MS, else refused with false).
@@ -151,6 +153,7 @@ impl ConsoleHold {
         }
         self.until_ms = now_ms.wrapping_add(ms);
         self.key = i as u8 + 1;
+        self.served = false;
         true
     }
 
@@ -160,10 +163,11 @@ impl ConsoleHold {
         if k == 0 {
             return scanned;
         }
-        if reached(now_ms, self.until_ms) {
+        if self.served && reached(now_ms, self.until_ms) {
             self.key = 0;
             Held::Idle
         } else {
+            self.served = true;
             Held::Key(Key::ALL[k as usize - 1])
         }
     }
@@ -321,6 +325,18 @@ mod tests {
         assert_eq!(h.held(Held::Key(Key::F1), 1103), Held::Key(Key::F1), "scan again");
         assert_eq!(r.update(Held::Idle, 1100), None);
         assert!(r.update(Held::Key(Key::Left), 1200).is_some());
+    }
+
+    /// APP-74: a hold shorter than one pass still gives its press (the reply says yes).
+    #[test]
+    fn a_hold_shorter_than_a_pass_gives_one_press() {
+        let mut hold = ConsoleHold::new();
+        let mut r = Repeater::new();
+        assert!(hold.start(Key::F1, 1, 0));
+        let first = r.update(hold.held(Held::Idle, 10), 10);
+        assert_eq!(first, Some(Press { key: Key::F1, repeat: 0 }));
+        assert_eq!(hold.held(Held::Idle, 20), Held::Idle);
+        assert_eq!(r.update(Held::Idle, 20), None);
     }
 
     #[test]
