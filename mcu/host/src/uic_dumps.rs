@@ -60,23 +60,29 @@ fn scope_scene(
 /// The GEN screen after `keys` from the power-up GenUi, with the note line the fw raises for the last key (limit refusals,
 /// scope keys on the GEN screen: ui::note).
 fn gen_scene(name: &'static str, keys: &[Key]) -> Scene {
+    let fx = gen_fixture(keys);
+    let (m, u) = (Menu::new(), UserSettings::new());
+    let scr = fx.screen(Page::Gen, &m, &u, Overlay::None);
+    Scene::product(name, &scr, false).indexed(names(keys), "")
+}
+
+/// The GEN fixture after `keys`: settings, edit state and the note the product raises for the
+/// last key.
+fn gen_fixture(keys: &[Key]) -> Fixture {
     let mut fx = Fixture::default();
     let (mut s, mut g) = (ui::gen_screen::GenSettings::new(), ui::gen_screen::GenUi::new());
     for k in keys {
         let _ = g.key(&mut s, *k);
         if ui::note::scope_key_refused(*k) {
             fx.note.show(0, Message::ScopeKey(*k));
-        } else if let Some((mv, ohm)) = g.limit_refused(&s) {
-            fx.note.show(0, Message::GenLimit { max_mv: mv, ohm });
-        } else if g.edge_refused() {
-            fx.note.show(0, Message::GenEdge);
+        } else if let Some(message) = g.limit_message(&s) {
+            // the product's rule (key_route::gen_limit_notes): amplitude, offset, frequency, edge
+            fx.note.show(0, message);
         }
     }
     fx.gen = s;
     fx.gen_ui = g;
-    let (m, u) = (Menu::new(), UserSettings::new());
-    let scr = fx.screen(Page::Gen, &m, &u, Overlay::None);
-    Scene::product(name, &scr, false).indexed(names(keys), "")
+    fx
 }
 
 pub fn build() -> Vec<Scene> {
@@ -202,6 +208,29 @@ mod tests {
                 "{name}: dump too small"
             );
             assert!(l.contains('\t'), "{l}: no keys column");
+        }
+    }
+}
+
+#[cfg(test)]
+mod gen_note_tests {
+    use super::*;
+
+    /// The GEN scenes raise the note of the product rule (`GenUi::limit_message`, called by
+    /// `app::key_route::gen_limit_notes`): the offset and frequency limits show, not the
+    /// amplitude limit alone.
+    #[test]
+    fn the_gen_scene_note_is_the_product_note_of_every_limit() {
+        use Key::{Down, F1, F2, F4, Left, Up};
+        for (keys, text) in [
+            (&[F4, Up, Up][..], "Max 2.500Vpp at 50\u{3a9}"),
+            (&[F4, F4, Left, Up], "Max offset 0.750V at this amplitude"),
+            (&[Down], "Min 0.1Hz"),
+            (&[F2, Down], "Max 30.000MHz for Sine"),
+            (&[F2, F1, Down], "Max 6.000MHz for Square"),
+            (&[F4, Down], "At limit"),
+        ] {
+            assert_eq!(gen_fixture(keys).note.text(), Some(text), "{keys:?}");
         }
     }
 }
