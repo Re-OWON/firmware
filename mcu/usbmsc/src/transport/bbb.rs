@@ -362,10 +362,19 @@ where
     fn handle_read_cbw(&mut self) -> BulkOnlyTransportResult<()> {
         assert_matches!(self.state, State::CommandTransfer);
 
-        self.read_packet()?;
+        let bytes_read = self.read_packet()?;
 
-        if self.buf.available_read() >= CBW_LEN {
-            // try parse CBW if enough data available
+        // Spec. 6.2.1: a CBW is one transfer of exactly CBW_LEN bytes. The transfer ends with
+        // a short packet (CBW_LEN is no multiple of a bulk packet size, so a full packet never
+        // ends it exactly).
+        let len = self.buf.available_read();
+        let transfer_ended = bytes_read < self.packet_size();
+        if len > CBW_LEN || (transfer_ended && len != CBW_LEN) {
+            self.enter_state_cbw_invalid();
+            return self.handle_cbw_invalid();
+        }
+
+        if len == CBW_LEN {
             match self.try_parse_cbw() {
                 Ok(cbw) => {
                     return self.start_data_transfer(cbw);
@@ -1082,6 +1091,47 @@ mod tests {
 
             assert_matches!(bbb.state, State::CommandTransferInvalid);
             assert!(bbb.get_command().is_none());
+        }
+    }
+
+    /// Spec. 6.2.1: a CBW is valid only as a transfer of exactly 31 bytes. A sequence the
+    /// old per-packet check accepted: 31 CBW bytes followed by more bytes in the same transfer.
+    #[test]
+    fn cbw_transfer_longer_than_31_bytes_is_invalid() {
+        for ps in PACKET_SIZES {
+            for extra in [1usize, 33] {
+                let (shared, mut bbb) = new_bbb(ps);
+
+                let mut long = cbw(0, Host::NoData);
+                long.extend(vec![0u8; extra]);
+                enqueue(&shared, &long, ps);
+
+                for _ in 0..64 {
+                    let _ = bbb.poll();
+                }
+
+                assert_matches!(bbb.state, State::CommandTransferInvalid, "ps={ps} extra={extra}");
+                assert!(bbb.get_command().is_none(), "ps={ps} extra={extra}");
+            }
+        }
+    }
+
+    /// Two short transfers (20 + 11 bytes) are not one CBW.
+    #[test]
+    fn cbw_split_over_two_transfers_is_invalid() {
+        for ps in PACKET_SIZES {
+            let (shared, mut bbb) = new_bbb(ps);
+
+            let c = cbw(0, Host::NoData);
+            enqueue(&shared, &c[..20], ps);
+            enqueue(&shared, &c[20..], ps);
+
+            for _ in 0..64 {
+                let _ = bbb.poll();
+            }
+
+            assert_matches!(bbb.state, State::CommandTransferInvalid, "ps={ps}");
+            assert!(bbb.get_command().is_none(), "ps={ps}");
         }
     }
 
