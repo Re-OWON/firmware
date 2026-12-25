@@ -344,6 +344,8 @@ pub fn draw_stats(
 pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
     let code = source_colour(v.ch);
     let top = panel_top(f, v, bottom, SHOWN_MAX as i32);
+    // the 2 x 6 panel holds the SINGLE_KINDS (12) one-channel types; the loop bound is tied to it
+    const _: () = assert!(scope_core::user::SINGLE_KINDS == 12);
     for k in 0..12usize {
         let (x, y) = (READOUT_X + ALL_COL2 * (k / 6) as i32, top + LINE_H * (k % 6) as i32);
         if !f.rows_hit(y, y + LINE_H - 1) {

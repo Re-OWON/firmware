@@ -124,11 +124,15 @@ mod tests {
         );
         let l = lines(&A);
         for (i, (name, value)) in l.iter().enumerate() {
-            let (x, label_w) =
-                if i % 2 == 0 { (crate::menu::PANEL_TEXT_X, 10) } else { (RIGHT_X, 7) };
+            // a left value ends at its column end (RIGHT_X - 6), a right one inside the panel
+            let (x, label_w, end) = if i % 2 == 0 {
+                (crate::menu::PANEL_TEXT_X, 10, RIGHT_X - 5)
+            } else {
+                (RIGHT_X, 7, PANEL.x1)
+            };
             assert!(
                 (name.len() as i32) < label_w
-                    && x + 6 * (label_w + value.as_str().len() as i32) < PANEL.x1,
+                    && x + 6 * (label_w + value.as_str().len() as i32) < end,
                 "{name}"
             );
         }

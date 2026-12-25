@@ -2,7 +2,7 @@
 //! (USART, switch lines, plan timing) is the firmware's; this module only decides which `dmm::Plan`
 //! a key needs and what the screen shows. Keys: F1 DCV <-> ACV, F2 DCA <-> ACA, F3 high <-> low
 //! input, F4 Ohm -> Cont -> Diode -> Cap, Measure = RANGE step, Auto = AUTO range, Trigger = REL,
-//! Run/Stop = local hold (the chip also gets its byte 1), Return = Min/Max/Average on / off,
+//! Run/Stop = local hold (no chip key), Return = Min/Max/Average on / off,
 //! Down = restart them (`dmm::Stats`, own feature).
 
 use crate::main_screen::PowerShown;

@@ -539,7 +539,7 @@ fn console_gen_clamps_to_the_screen_limits() {
     assert!(g.on);
     assert_eq!(g.ui.note(), "");
     assert_eq!(i64::from(g.gen().ampl_mv), g.get(Field::Ampl));
-    assert!(g.gen().ampl_mv < 20_000 && g.gen().ampl_mv >= 2_000);
+    assert_eq!(g.gen().ampl_mv, 2500, "the 50 ohm limit");
 }
 
 #[test]
