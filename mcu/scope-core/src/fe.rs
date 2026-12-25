@@ -498,7 +498,8 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
             i64::from((pos(c) + POS_SPAN) * span + mid),
             i64::from(2 * POS_SPAN),
         ) as i32;
-        fe.offset[c] = wrap_i16(step + lo) as u16;
+        // A centre term next to an end point at a limit of the PWM would leave its range
+        fe.offset[c] = (step + lo).clamp(0, i32::from(OFFSET_DAC_MAX)) as u16;
         // Both groups follow the single active channel; otherwise each group its own channel.
         let src = solo.unwrap_or(c);
         fe.coupling_code[c] = ch[src].coupling.code();
@@ -721,6 +722,24 @@ mod tests {
         assert_eq!((at(-30), at(-20), at(-16), at(0)), (1, 1, 2, 2));
     }
 
+    /// The centre term cannot take the offset word out of the PWM's range: next to an end point at
+    /// 0 or at the largest count the word stays at that limit.
+    #[test]
+    fn offset_word_stays_inside_the_pwm_range() {
+        let mut cal = Cal::parse(TABLE).unwrap();
+        let on = Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 0, invert: false };
+        let slot = range_slot(10);
+        for (lo, hi, mid) in [(0, 200, i8::MIN), (OFFSET_DAC_MAX, OFFSET_DAC_MAX - 200, i8::MAX)] {
+            (cal.dac_lo[0][10], cal.dac_hi[0][10], cal.mid[0][slot]) = (lo, hi, mid);
+            for pos in -POS_SPAN..=POS_SPAN {
+                let word = front_end(&cal, &[Channel { pos, ..on }, on]).offset[0];
+                assert!(word <= OFFSET_DAC_MAX, "ends {lo} {hi} centre {mid} pos {pos}: {word}");
+            }
+            let at = |pos| front_end(&cal, &[Channel { pos, ..on }, on]).offset[0];
+            assert_eq!((at(-POS_SPAN), at(0), at(POS_SPAN)), (lo, lo, hi), "held at the limit");
+        }
+    }
+
     /// The instrument's two copies of its record agree.
     #[recorded("../../work/testdata/calib_master.bin", "testdata/TABLE.BIN")]
     #[test]
@@ -793,6 +812,25 @@ mod tests {
     #[test]
     fn instruments_record_is_accepted() {
         assert!(Cal::parse(&device_table()).is_some());
+    }
+
+    /// The band of the runt, slope and window triggers ends inside the codes a sample reaches with
+    /// both channels on: the FPGA limits it to the clamp words, then multiplies by gain / 1024.
+    #[recorded("testdata/TABLE.BIN")]
+    #[test]
+    fn a_sample_reaches_both_ends_of_the_trigger_band() {
+        let cal = Cal::parse(&device_table()).unwrap();
+        for range in RANGE_MIN..=RANGE_MAX {
+            let coupling = Coupling::Dc;
+            let ch = [Channel { on: true, coupling, range, pos: 0, invert: false }; 2];
+            let fe = front_end(&cal, &ch);
+            for c in 0..2 {
+                let code = |clamp: u16| (i32::from(clamp as i16) * i32::from(fe.gain[c])) >> 10;
+                let end = i32::from(crate::acq::BAND_END);
+                assert!(code(fe.clamp_hi[c]) >= end, "range {range} ch {c}: top");
+                assert!(code(fe.clamp_lo[c]) <= -end, "range {range} ch {c}: bottom");
+            }
+        }
     }
 
     #[test]

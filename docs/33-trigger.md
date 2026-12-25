@@ -90,7 +90,8 @@ Thresholds: types 0, 1, 2 keep the edge hysteresis (rising: hi = level, lo = lev
 level; the firmware's `TRIG_HYST`), so widths are taken at hi (rising) and at lo (falling), 12 codes apart: a slow edge makes
 a pulse measure longer or shorter by its crossing time of 12 codes. Types 3, 4, 5 use a band around the level, hi = level +
 half band, lo = level - half band, with the band 0.5 / 1 / 2 / 4 div = 13 / 25 / 50 / 100 codes (25 codes per div, firmware
-`band_codes`). Relative levels (mean + level) saturate to -128..127 for every type.
+`band_codes`); the firmware keeps the band inside +-112 codes (a sample is limited to +-127 before the channel
+gain, below 1.0 on a calibrated instrument, so a threshold at 127 is never met). Relative levels (mean + level) saturate to -128..127 for every type.
 Timer: ONE 33-bit down-counter in the 125 MHz core clock, so the resolution is 8 ns at every timebase, also in SINGLE
 (two samples per clock; a start and an end inside one clock = elapsed 0). SINGLE widths are therefore +-1 clock: the
 time is counted in clocks from the clock of the start sample to the clock of the end sample, whichever slot (4 ns
@@ -186,12 +187,13 @@ HOR > Acquisition `ETS` (SCPI `:ACQuire:MODe ETS`). No FPGA change: the bus read
   crossing on the raw samples (`trig_align::ets_place`, ETS reads only; the drawn skip is unchanged). Each source sample
   goes to the bin of its column (1 column, 2 when ratio > 20): first hit = the sample, then mean += (v - mean) / 4.
 - Lock: drawn from the bin means once no run of more than 3
-  adjacent trigger-lane bins is empty (`ETS_MAX_GAP`) and the 20-entry residue histogram is balanced (each entry within
-  1/4..4x of the mean, +-2 records slack); until then the frame equals Sample. An empty bin is drawn on the line of its
+  adjacent trigger-lane bins is empty (`ETS_MAX_GAP`) and the 20-entry residue histogram has no excess (no entry above
+  4x its share + 2 records; halved every 256 fed records, so it judges the last few hundred); until then the frame equals Sample. An empty bin is drawn on the line of its
   nearest filled neighbours, an outer empty bin on the line of the two nearest filled bins; the trace refines as the
   bins fill (host: lock within 40 records, first locked 50 MHz trace <= 12.5 codes = below Sample's 16.68, settled
   1.9). The histogram entry is the record's bin class. Cleared on a setup change, RUN after STOP and after 256
-  records without lock. HOR cell: `ETS` grey filling, white locked, orange `ETS?` timeout. Console `ETS?`
+  records without lock. HOR cell: `ETS` grey filling, white while the trace is
+  drawn from the bins (a real-time trace of Single, Math or a slower timebase is grey again), orange `ETS?` timeout. Console `ETS?`
   (debug-cmds): state, bins, fed / rejected, histogram.
 - Limits: edge >= 1 sample period (a faster edge never locks), the signal asynchronous to the sample clock (a
   commensurate phase times out), measure and decode stay real-time (byte-equal to Sample). Single, Math / FFT / XY,

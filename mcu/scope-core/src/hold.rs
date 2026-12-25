@@ -209,6 +209,8 @@ struct Tags {
     lane1_fed: LaneOwner,
     /// `Feed::fft` of lane 1's held trace
     fft_fed: u32,
+    /// The FFT trace took a spectrum since lane 1 was fed (`Hold::new_spectrum`)
+    spectrum_new: bool,
     /// The owner of lane 1 the Mask band was taken from (lane 1 is tested only while it still owns it); `Trend` =
     /// lane 1 has no band (Trend left it since)
     mask_lane1: LaneOwner,
@@ -235,6 +237,7 @@ impl Tags {
             stop: 0,
             lane1_fed: LaneOwner::Ch2,
             fft_fed: 0,
+            spectrum_new: false,
             mask_lane1: LaneOwner::Ch2,
         }
     }
@@ -529,7 +532,18 @@ impl Hold {
         if !self.tags.frozen {
             self.roll(feed.ms);
             let mode = self.tags.mode;
-            self.for_hold_lanes(|lane, words| feed_lane(mode, words, &frame[lane]));
+            // A run without a new spectrum shows the last FFT trace again: no Average step.
+            // Persist does take it again: it is shown (`roll` ages it out).
+            let new = core::mem::take(&mut self.tags.spectrum_new);
+            let again = mode == HoldMode::Average
+                && !self.tags.fresh
+                && !new
+                && self.tags.lane1_fed == LaneOwner::Fft;
+            self.for_hold_lanes(|lane, words| {
+                if lane == 0 || !again {
+                    feed_lane(mode, words, &frame[lane]);
+                }
+            });
             self.tags.fresh = false;
             self.tags.fed_gen = feed.gen;
             self.tags.last_ms = feed.ms;
@@ -558,6 +572,11 @@ impl Hold {
         self.tags.fft_fed = 0;
     }
 
+    /// The FFT trace took a finished spectrum: the next feed of lane 1 is an Average step.
+    pub fn new_spectrum(&mut self) {
+        self.tags.spectrum_new = true;
+    }
+
     /// Lane 1 is drawn as another trace than the held one (another owner, or the FFT trace drawn another way): its
     /// state starts empty, also while frozen (a held record then shows its own lane 1). Lane 0 keeps its state; the Trend
     /// ring is not the hold's.
@@ -577,7 +596,7 @@ impl Hold {
         self.own_lane1(LaneOwner::Fft, fft);
         if !self.tags.frozen && !self.trend_owner() {
             feed_lane(self.tags.mode, &mut self.lane1, lane);
-            self.tags.lane1_fed = LaneOwner::Fft;
+            (self.tags.lane1_fed, self.tags.spectrum_new) = (LaneOwner::Fft, false);
         }
         self.show_lane(1, lane);
     }
