@@ -382,19 +382,26 @@ impl Acq {
     }
 
     /// READY deadline (ms) of a read-out take of this acquisition, from the take to the record's READY: the fixed
-    /// part (`READY_BASE_MS`) plus one record time, at most `READY_MAX_MS`. Roll takes READY at once (it reads the
-    /// FILLING record); AUTO non-roll (up to 20 ms/div: record <= ~0.4 s) is within the base; Normal / Single wait for
-    /// a trigger event and then for the rest of the record, which is up to one record at slow timebases. A wait longer
-    /// than the cap is 'no record' (a trigger event may never come; the cap bounds a save / read-out that cannot be
-    /// cancelled).
+    /// part (`READY_BASE_MS`) plus one record time (a segmented
+    /// take: every segment's), at most `READY_MAX_MS`. Roll takes READY at once (it reads the FILLING record);
+    /// AUTO non-roll (up to 20 ms/div: record <= ~0.4 s) is within the base; Normal / Single wait for a trigger
+    /// event and then for the rest of the record, which is up to one record at slow timebases. A wait longer
+    /// than the cap is 'no record' (a trigger event may never come; the cap bounds a save / read-out that
+    /// cannot be cancelled).
     pub fn ready_deadline_ms(&self) -> u32 {
-        (u64::from(READY_BASE_MS) + self.record_ms()).min(u64::from(READY_MAX_MS)) as u32
+        (u64::from(READY_BASE_MS) + self.fill_ms()).min(u64::from(READY_MAX_MS)) as u32
+    }
+
+    /// Time to the record's READY: a segmented record is READY after its last segment (`record_ms` each).
+    #[inline(never)] // two callers (size: one copy)
+    fn fill_ms(&self) -> u64 {
+        self.record_ms() * u64::from(self.derive().segments())
     }
 
     /// One record takes longer than the READY deadline can hold: `READY_BASE_MS` plus the record
     /// time is above `READY_MAX_MS` (10 s/div and slower in Normal / Single).
     pub fn record_exceeds_ready_cap(&self) -> bool {
-        u64::from(READY_BASE_MS) + self.record_ms() > u64::from(READY_MAX_MS)
+        u64::from(READY_BASE_MS) + self.fill_ms() > u64::from(READY_MAX_MS)
     }
 
     pub fn tb_index(&self) -> usize {
@@ -776,6 +783,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// READY-DEADLINE: a segmented take is READY after its LAST segment (`segmented`: the recorder fills every
+    /// segment, then holds), so the deadline covers `segments` record times, not one.
+    #[test]
+    fn ready_deadline_covers_every_segment_of_a_segmented_take() {
+        let mut checked = 0;
+        for a in all_acq().map(|a| Acq { seg_choice: SEG_LOG2_MAX, ..a }) {
+            let fill = a.record_ms() * u64::from(a.derive().segments());
+            let want = (u64::from(READY_BASE_MS) + fill).min(u64::from(READY_MAX_MS));
+            assert_eq!(u64::from(a.ready_deadline_ms()), want, "{a:?}");
+            assert_eq!(
+                a.record_exceeds_ready_cap(),
+                u64::from(READY_BASE_MS) + fill > u64::from(READY_MAX_MS),
+                "{a:?}"
+            );
+            checked += u32::from(a.derive().segments() > 1 && (4_000..50_000).contains(&fill));
+        }
+        assert!(checked > 0, "no segmented acquisition with a 4 to 50 s fill");
     }
 
     #[test]
