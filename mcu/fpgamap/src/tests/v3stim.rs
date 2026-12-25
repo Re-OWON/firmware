@@ -1004,8 +1004,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         ser("ser_uart2", Some(0x5A), &[&[0xA7, 0x11], &[0xA6, 0x5A], &[0xA7, 0x5A]], true);
     let ser_uart2_miss =
         ser("ser_uart2_miss", Some(0x5A), &[&[0xA7, 0x11], &[0xA6, 0x5A], &[0xA7, 0x5B]], false);
-    // Functions no other list switches on (the expected values: docs/32-frontend.md section 2,
-    // docs/33-trigger.md section 2.2, docs/46-register-map.md rows
+    // Functions no other list switches on (the expected values: docs/32-frontend.md,
+    // docs/33-trigger.md, docs/46-register-map.md rows
     // 0x23, 0x48, 0x87).
     // acq_hires / acq_lowpass (truth HIRES / LOWPASS): K4 DUAL raw record windows on '# ramp sh 0'
     // (one code per clock,

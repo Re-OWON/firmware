@@ -114,7 +114,7 @@ fn other_places_are_normal() {
         let s = v.lookup(m, "SYSTEM").unwrap().unwrap();
         f(&mut m.d[s.at as usize..s.at as usize + ENTRY]);
     };
-    // SYSTEM renamed, then removed: the file is no longer found by its path
+    // SYSTEM renamed, then removed: the file is not found by its path now
     for edit in
         [(|e: &mut [u8]| e[..6].copy_from_slice(b"SYSTEX")) as fn(&mut [u8]), |e| e[0] = FREE]
     {

@@ -1,4 +1,4 @@
-//! The SCPI instrument tree: the command set of the original firmware (`docs/16-usb-scpi.md`) on
+//! The SCPI instrument tree: the command set of the original firmware on
 //! an instrument. Handlers get a `Remote` (scpi::Device::Run of one execute / resume: the
 //! Instrument plus safe borrows of the App and the fw's per-message `Facts`) and push their changes
 //! as `Op` tags (state payloads staged once per kind in `Pending`) in message order; a query reads

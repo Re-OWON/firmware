@@ -1,5 +1,5 @@
 //! A sequential read of a file walks the FAT once per cluster, not once per sector from the first cluster
-//! (FR-SEQREAD), and gives the bytes of a fresh read after a write, a truncation or a jump back.
+//! and gives the bytes of a fresh read after a write, a truncation or a jump back.
 use super::*;
 use crate::test_support::MemDisk as Mem;
 use crate::tests::clusters::formatted;

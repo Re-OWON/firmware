@@ -26,7 +26,7 @@ pub struct Stat {
     pub table_refused: u32,
     /// The guard stopped every PC write until the next attach of the drive.
     pub pc_writes_stopped: bool,
-    /// The stale-mount rule (`msc::Disk::mount`, MSC-STALE-FAT): PREVENT / ALLOW MEDIUM REMOVAL commands and USB Suspend entries
+    /// The stale-mount rule (`msc::Disk::mount`): PREVENT / ALLOW MEDIUM REMOVAL commands and USB Suspend entries
     /// counted, the rule's two flags, PC WRITEs refused while stale, the opcode that took the last UNIT ATTENTION (hex).
     pub prevent: u32,
     pub allow: u32,

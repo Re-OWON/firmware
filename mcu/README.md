@@ -108,24 +108,26 @@ The task layer: `TakeRunner`, `Sweep`, `CsvIo`, `ShotIo`, `Saver`, `RefIo`, `Scr
 
 `Hw` (drivers and the peripheral blocks the loop still names) and `State` are defined in `main.rs`; `Hw` stays a local of `main`. The state is cut by owner into six
 structs held in the one `OWNERS` static (installed once by `main` through `boot::init_*`, then used only by the
-single-threaded main loop); a pass function gets `State { hw, acq, ui, usb, files, power, diag }` and the `Pass { now, ms }` time.
+single-threaded main loop); `State` also holds the console and the cross-pass hand-offs (`Pending`). `main_pass` splits it into disjoint borrows (`Hw`, `Work { acq, ui, usb, files, pending }`, `PowerState`, `DiagState`, the console); each pass function takes the ones it needs, and after `pass_power` the `Pass { now, ms }` time by value.
 
 | struct | owns |
 |---|---|
 | `AcqState` | `app` (`app::command::App`: user + acquisition setup, screen mode, last measurements, AUTO passes, Trigger Center wait, DMM request, GEN screen state; the one copy, keys and SCPI both go through `App::apply`), the `Acquire` engine with the one read-out arbiter (`Acquire::readout`; its window codes stay in the `READOUT` buffer), calibration record, `TakeRunner` + its loop state, loop hold, Self-cal run, run FFT switches |
 | `UiState` | key repeater, `Menu`, cursors, timers, the band `Sweep`, DMM screen, About page, note line, progress bar, what the top bar last showed |
 | `UsbState` | USB device and its classes (USBTMC, CDC serial, mass storage), `Console`, SCPI engine + `Instrument`, CDC buffers and transmit queue, `ScreenWait`, pending reboot |
-| `FileState` | settings `Saver`, `RefIo`, `ShotIo`, `CsvIo` |
+| `FileState` | settings `Saver`, `RefIo`, the factory calibration copy (`CalibIo`), picture and CSV saves (`Exports`), the data log (`Logger`), the arbitrary-wave load (`ArbLoad`), the Shot key mark and the power-off time that stops file steps |
 | `PowerState` | battery reading and poll, low-battery cutoff, auto power-off, slot-A flash window |
 | `DiagState` | LOOP? pass statistics and take-run step times, FPGA event counters |
 
 Each loop pass runs these functions in this order (details: `main_pass` in `main.rs`): `pass_power` (kick, time, power key, battery),
-`pass_keys` (key scan -> `menu_key`), `pass_timed` (menu timeout, loop hold), `pass_measure` (measure tick),
-`pass_events` (FPGA events register), `pass_tasks` (Trigger Center, Self-cal, autoset, scanned phase, reboot),
-`pass_usb_poll` (USB device poll, CDC bytes), `console_dispatch` (console lines: one match over the nested `console::Action`
-domains, one handler per domain in `fw/src/console_cmd/`), `pass_usb_service` (USBTMC + SCPI, take run steps, span upload),
-`pass_menu_act` (mass storage, menu actions), `pass_files` (settings / reference / screenshot / CSV saves), `pass_draw`
-(band sweep). Every step is bounded; the watchdog is kicked in `pass_power` and inside the long waits.
+the lock poll of the FPGA clocks (`lock_poll`, every `fpgamap::lock::POLL_MS`), `pass_keys` (key scan -> `menu_key`), `pass_timed`
+(menu timeout, loop hold), `pass_measure` (measure tick), `pass_events` (FPGA events register), `pass_tasks` (Trigger Center,
+Self-cal, autoset, scanned phase, reboot), `pass_usb_poll` (USB device poll, CDC bytes), `console_dispatch` (console lines: one
+match over the nested `console::Action` domains, one handler per domain in `fw/src/console_cmd/`), `pass_usb_service` (USBTMC
+messages with their SCPI execution, the start of a screen read-out), `pass_take_run` (take run steps, span upload, run count and
+next start), `pass_usb_resume` (the suspended screen read-out resumes, CDC transmit, the step of the running mass-storage
+command), `pass_menu_act` (host drive writes noted, decode list page, menu actions), `pass_files` (settings / reference /
+screenshot / CSV / log saves), `pass_draw` (band sweep). Every step is bounded; the watchdog is kicked in `pass_power` and inside the long waits.
 
 ## Hot / cold flash placement (`fw/memory.x`)
 
@@ -244,6 +246,46 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
 - Display = a call, not a state: On loads the slot from the file and uploads it to the FPGA REF RAM (empty slot -> Off +
   "R<n>: No waveform saved"); Off = one ref_show write. Every slot is Off at boot and after every FPGA image load; the
   MCU keeps no REF word copy (the file is the copy, `mcu/files/src/refs.rs`).
+
+## Resources of the firmware image
+
+The release image `hds307s-fw` at commit `9481d1cb1e` (the build the merge gates measured; the flash end, `.data` and stack lines
+below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw`, built with
+`cargo build --release -p hds307s-fw`; the commands run from the directory that holds `mcu/` and `toolchain/`.
+
+| resource | measured | limit | margin | command |
+|---|---|---|---|---|
+| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08038e70 | 0x08040000 less 4096 B | 29072 B | `sh toolchain/flash/stack_frames.sh` |
+| code above 0x08040000 (`__etext` less 0x08040000) | 40844 B | | | `sh toolchain/flash/stack_frames.sh` |
+| total flash, app and its initial data | ends at 0x0807ac44 | 0x0807d000 less 4096 B | 9148 B | `sh toolchain/flash/stack_frames.sh` |
+| static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49296 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e70) | 49972 B budget | 676 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
+| stack region (below the statics, 1024 B guard at its base) | 14960 B | at least 14272 B | 688 B | `sh toolchain/flash/stack_frames.sh` |
+| worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
+| loop time per pass | measured on the scope at the next flash | | | console `LOOP?` |
+
+The worst stack is held by the frame limits and the stack total above; no tool adds up the deepest call chain, so the deepest
+use of the stack is not a measured number. Flash per crate, in bytes of symbols (`python3 toolchain/flash/size_diff.py --crates ELF`;
+fast = below 0x08040000, slow = above; the sections also hold padding and unnamed data, so the sum is below the section sizes):
+
+| crate | fast | slow | total |
+|---|---|---|---|
+| `hds307s_fw` | 29544 | 81188 | 110732 |
+| `scope_core` | 64108 | 25684 | 89792 |
+| `ui` | 42512 | 20451 | 62963 |
+| `fpgamap` | 32972 | 12714 | 45686 |
+| `app` | 9836 | 29624 | 39460 |
+| `files` | 4318 | 12610 | 16928 |
+| `console` | 214 | 12673 | 12887 |
+| `fat` | 7237 | 2894 | 10131 |
+| `settings` | 3966 | 4733 | 8699 |
+| `scpi` | 0 | 7692 | 7692 |
+| `core` (the Rust library) | 4110 | 1718 | 5828 |
+| `usb_device` | 5020 | 0 | 5020 |
+| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 30729 |
+| sum of all symbols | 220089 | 226458 | 446547 |
+
+The bootloader (`hds307s-boot`) has the flash region 0x08000000 to 0x08005800 (0x5800 B, `boot/link.x`); its size is taken from the
+bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output above.
 
 ## Rules the code enforces
 
