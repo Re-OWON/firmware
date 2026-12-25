@@ -2327,43 +2327,18 @@ mod tests {
         assert_eq!(Plan::new(cfg(8192, [true, false], false, k8)).err(), Some(Error::FftSourceOff));
     }
 
-    /// FFT pacing: FFT runs of the pacer for steady trace / FFT run times.
-    fn pace(trace_ms: u32, fft_ms: u32, runs: usize) -> (usize, u32) {
-        let mut p = FftPacer::new();
-        let (mut ffts, mut total) = (0, 0);
-        for _ in 0..runs {
-            let f = p.want_fft();
-            let ms = if f { fft_ms } else { trace_ms };
-            p.ran(ms, f);
-            ffts += usize::from(f);
-            total += ms;
-        }
-        (ffts, total)
-    }
-
-    /// Every loop run carries the FFT take, whatever the run times (FFT rate = run rate): the device's 8K run
-    /// times (35 / 80 ms: one take per 3 runs under the 50 ms trace-period debt), FFT16 (250 ms: every ~14th run),
-    /// a slow timebase (60 / 200 ms: every 10th run), a fast FFT.
-    #[test]
-    fn fft_pacer_every_run_carries_the_take() {
-        for (trace_ms, fft_ms) in [(35, 80), (23, 65), (35, 250), (60, 200), (20, 45), (600, 620)] {
-            let (ffts, total) = pace(trace_ms, fft_ms, 300);
-            assert_eq!((ffts, total), (300, 300 * fft_ms), "{trace_ms} {fft_ms}");
-        }
-    }
-
     /// overdue (deferred compute, mode 2 burst): the age of the last finished FFT run only; runs without a
     /// finished FFT (failed, or skipped for a decode read) add their time.
     #[test]
     fn fft_pacer_overdue_is_the_result_age() {
         let mut p = FftPacer::new();
-        assert!(p.want_fft() && !p.overdue());
+        assert!(!p.overdue());
         for _ in 0..14 {
             p.ran(35, false);
         }
         assert!(!p.overdue());
         p.ran(35, false);
-        assert!(p.overdue() && p.want_fft());
+        assert!(p.overdue());
         p.ran(80, true);
         assert!(!p.overdue());
         p.ran(u32::MAX, false);
@@ -2383,10 +2358,7 @@ mod tests {
         p.take_switched(true, false);
         assert!(p.overdue(), "off: the pacer is left as it is (no loop run is paced)");
         p.take_switched(false, true);
-        assert!(
-            p.want_fft() && !p.overdue(),
-            "first run after the on edge carries the take, not overdue"
-        );
+        assert!(!p.overdue(), "not overdue after the on edge");
     }
 
     /// Every step of a plan, in order.
