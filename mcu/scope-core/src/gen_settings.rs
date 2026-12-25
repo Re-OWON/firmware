@@ -135,7 +135,8 @@ pub struct FreqDependent {
     count: u16,
     burst_us: u32,
     dev_hz: u32,
-    /// The amplitude (mV) held before DC while the shape is DC (`pre_dc_ampl`), else 0.
+    /// The amplitude (mV) held before DC while the shape is DC (`pre_dc_ampl`), else 0. In `kept`:
+    /// Go was in DC, its levels are the collapsed ones and this is the amplitude to come back.
     dc_ampl: u16,
     /// The edge the user set last while the sweep ran: the other one gives way to it.
     edge_set: Option<Edge>,
@@ -149,6 +150,11 @@ enum Edge {
 }
 
 impl FreqDependent {
+    /// The amplitude of Go: the one held before DC while the levels are DC's.
+    fn go_ampl(&self) -> i32 {
+        if self.dc_ampl != 0 { i32::from(self.dc_ampl) } else { self.hi_mv - self.lo_mv }
+    }
+
     pub const fn new() -> FreqDependent {
         FreqDependent {
             f_uhz: 0,
@@ -1808,6 +1814,74 @@ mod tests {
         user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Sine));
         g.give_back(&kept);
         assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (4000, 300));
+    }
+
+    /// Go in Sine 4000 mV at High Z (peak 2500 mV), the sweep steps once; `Some(offset)` = the
+    /// user sets the Offset after selecting DC.
+    fn dc_in_the_sweep(offset: Option<i64>) -> (GenSettings, FreqDependent) {
+        let mut g = GenSettings::new();
+        g.set_high_z(true);
+        g.set(Field::Ampl, 4000);
+        assert_eq!(g.peak_mv(), 2500);
+        let mut kept = g.freq_dependent();
+        g.set(Field::Freq, 30_000_000);
+        user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Dc));
+        if let Some(o) = offset {
+            user_edit(&mut g, &mut kept, |g| {
+                g.set(Field::Offset, o);
+            });
+        }
+        (g, kept)
+    }
+
+    /// DC selected during the sweep and the sweep ends in DC: DC shows the Offset the user set (or
+    /// that of Go), at its minimum amplitude; leaving DC after the end gives the amplitude of Go.
+    #[test]
+    fn give_back_in_dc_keeps_the_offset_of_the_user() {
+        for (offset, want, back) in [(Some(2000), 2000, 1000), (None, 0, 4000)] {
+            let (mut g, kept) = dc_in_the_sweep(offset);
+            g.give_back(&kept);
+            assert_eq!(
+                (g.kind, g.get(Field::Offset), g.ampl()),
+                (Kind::Dc, want, AMPL_MIN_MV),
+                "offset {offset:?}"
+            );
+            let saved = g.saved_bytes();
+            let mut h = GenSettings::new();
+            h.set_high_z(true);
+            assert!(h.restore(&saved));
+            assert_eq!((h.get(Field::Offset), h.ampl()), (want, AMPL_MIN_MV), "saved");
+            g.set_kind(Kind::Sine);
+            assert_eq!(g.get(Field::Ampl), back, "left DC, {offset:?}");
+        }
+    }
+
+    /// Go in DC with an amplitude held before it, the user selects Sine during the sweep: the
+    /// amplitude held comes back, with the Offset the user sets after it.
+    #[test]
+    fn give_back_after_go_in_dc_keeps_the_amplitude_held() {
+        for offset in [None, Some(300)] {
+            let mut g = GenSettings::new();
+            g.set(Field::Ampl, 1000);
+            g.set_kind(Kind::Dc);
+            let mut kept = g.freq_dependent();
+            g.set(Field::Freq, 30_000_000);
+            user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Sine));
+            if let Some(o) = offset {
+                user_edit(&mut g, &mut kept, |g| {
+                    g.set(Field::Offset, o);
+                });
+            }
+            g.give_back(&kept);
+            assert_eq!(
+                (g.kind, g.get(Field::Ampl), g.get(Field::Offset)),
+                (Kind::Sine, 1000, offset.unwrap_or(0)),
+                "{offset:?}"
+            );
+            let mut h = GenSettings::new();
+            assert!(h.restore(&g.saved_bytes()));
+            assert_eq!(h.get(Field::Ampl), 1000);
+        }
     }
 
     /// An edge the user set at the sweep's low frequency is cut to the period given back.

@@ -729,6 +729,64 @@ mod tests {
         assert_eq!(recorded_gen(&u.app), before.saved_bytes());
     }
 
+    /// The user sets the generator as a key does (`Command::Gen`) while the sweep runs.
+    fn user_gens(u: &mut Unit, edit: impl FnOnce(&mut GenSettings)) {
+        let mut next = *u.app.gen;
+        edit(&mut next);
+        assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine), Ok(true));
+    }
+
+    /// DC selected during the sweep (Sine 4000 mV at High Z, peak 2500 mV), the Offset set in it:
+    /// a record written then and the generator after the end hold the same levels, the Offset the
+    /// user set (not the High clipped to the peak: 1250 mV, 2500 mV amplitude).
+    #[test]
+    fn a_sweep_ending_in_dc_keeps_the_offset_and_the_record_agrees() {
+        for (offset, want) in [(Some(2000), 2000), (None, 0)] {
+            let mut before = GenSettings::new();
+            before.set_high_z(true);
+            before.set(Field::Ampl, 4000);
+            before.on = true;
+            let mut u = go_from(before, 1, 1);
+            tick(&mut u, false);
+            user_gens(&mut u, |g| g.set_kind(GenKind::Dc));
+            if let Some(o) = offset {
+                user_gens(&mut u, |g| {
+                    g.set(Field::Offset, o);
+                });
+            }
+            let recorded = recorded_gen(&u.app);
+            run_to_end(&mut u);
+            assert_eq!(recorded_gen(&u.app), recorded, "the record after the end, {offset:?}");
+            assert_eq!(
+                (u.app.gen.kind, u.app.gen.get(Field::Offset), u.app.gen.get(Field::Ampl)),
+                (GenKind::Dc, want, 10),
+                "{offset:?}"
+            );
+            let mut h = GenSettings::new();
+            assert!(h.restore(&recorded));
+            assert_eq!(h.get(Field::Offset), want, "restored, {offset:?}");
+        }
+    }
+
+    /// Go in DC with 1000 mV held before it, Sine selected during the sweep: the end gives 1000 mV.
+    #[test]
+    fn a_sweep_left_to_sine_from_dc_gives_the_amplitude_held() {
+        let mut before = GenSettings::new();
+        before.set(Field::Ampl, 1000);
+        before.set_kind(GenKind::Dc);
+        before.on = true;
+        let mut u = go_from(before, 1, 1);
+        tick(&mut u, false);
+        user_gens(&mut u, |g| g.set_kind(GenKind::Sine));
+        let recorded = recorded_gen(&u.app);
+        run_to_end(&mut u);
+        assert_eq!((u.app.gen.kind, u.app.gen.get(Field::Ampl)), (GenKind::Sine, 1000));
+        assert_eq!(recorded_gen(&u.app), recorded, "the record after the end");
+        let mut h = GenSettings::new();
+        assert!(h.restore(&recorded));
+        assert_eq!(h.get(Field::Ampl), 1000, "restored");
+    }
+
     /// Points until the sweep's frequency is above 100 kHz: Rise, Fall and the burst period are
     /// clamped by it.
     fn run_above_100_khz(u: &mut Unit) {

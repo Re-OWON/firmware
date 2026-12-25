@@ -279,7 +279,13 @@ impl GenSettings {
         if (self.hi_mv, self.lo_mv) == (follow.hi_mv, follow.lo_mv) {
             return;
         }
-        let (ampl, centre) = (kept.hi_mv - kept.lo_mv, kept.hi_mv + kept.lo_mv);
+        // kept holds DC's collapsed levels with the amplitude held before DC (`dc_ampl`): an edit
+        // of the levels makes that amplitude the real one
+        let (ampl, centre) = (kept.go_ampl(), kept.hi_mv + kept.lo_mv);
+        if kept.dc_ampl != 0 {
+            kept.hi_mv = (Self::centre_for(centre, ampl) + ampl) / 2;
+            (kept.lo_mv, kept.dc_ampl) = (kept.hi_mv - ampl, 0);
+        }
         let (hi, lo) = (follow.hi_mv, follow.lo_mv);
         let (ampl, centre) = if self.ampl() == follow.ampl() {
             (ampl, self.centre())
@@ -329,6 +335,17 @@ impl GenSettings {
         self.set_mod(ModField::Period, i64::from(kept.burst_us));
         self.set_mod(ModField::Dev, i64::from(kept.dev_hz));
         (self.hi_mv, self.lo_mv) = (kept.hi_mv, kept.lo_mv);
-        self.reclamp_levels(); // the amplitude limit depends on the frequency
+        if self.kind == Kind::Dc {
+            // the Offset of the levels at the minimum amplitude; the amplitude of Go is the one
+            // held for leaving DC (none when it was the minimum)
+            let ampl = kept.go_ampl();
+            self.pre_dc_ampl = if ampl > AMPL_MIN_MV { ampl.min(i32::from(u16::MAX)) as u16 } else { 0 };
+            self.collapse_to_dc_levels();
+        } else {
+            self.reclamp_levels(); // the amplitude limit depends on the frequency
+            if kept.dc_ampl != 0 {
+                self.set(Field::Ampl, i64::from(kept.dc_ampl)); // Go in DC, left during the sweep
+            }
+        }
     }
 }
