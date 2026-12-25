@@ -65,7 +65,8 @@ pub(crate) struct BusWriteResult {
     pub(crate) bad_frames: u32,
     pub(crate) mismatched: u32,
     pub(crate) timeouts: u32,
-    /// CPU cycles of the uploads (all frames): the knob's effect on the bus.
+    /// CPU cycles of the band uploads alone (all frames, not `frame.begin` / the draw): the
+    /// knob's effect on the bus.
     pub(crate) upload_cycles: u32,
     pub(crate) shift_prev: u32,
     pub(crate) shift_next: u32,
@@ -122,6 +123,25 @@ impl PairReads {
 /// pixel shift in the read-back.
 pub(crate) const XW_NEIGHBOURS: [u8; 3] = [0x00, 0x05, 0x09];
 
+// FWA-52: no neighbour row takes a write in the register map (regs::ROW_KIND, regmap_v3): a later
+// map that gives one of them a writable row stops the build here, not as a wrong XW result.
+const _: () = {
+    let mut i = 0;
+    while i < XW_NEIGHBOURS.len() {
+        let row = XW_NEIGHBOURS[i];
+        match fpgamap::regs::ROW_KIND[row as usize] {
+            None | Some((_, fpgamap::regs::Kind::Read)) => {}
+            _ => panic!("XW_NEIGHBOURS: a row of the map takes a write"),
+        }
+        let mut k = 0;
+        while k < fpgamap::regs::KEYED_WRITES.len() {
+            assert!(fpgamap::regs::KEYED_WRITES[k].0 != row, "XW_NEIGHBOURS: a keyed write row");
+            k += 1;
+        }
+        i += 1;
+    }
+};
+
 /// Fills the band with the xorshift32 codes of (seed, frame `n`, band).
 fn draw_random_codes(f: &mut ui::Frame, seed: u32, n: u8) {
     let mut x = seed ^ (u32::from(n) << 24) ^ ((f.band() as u32 + 1).wrapping_mul(0x9E37_79B9));
@@ -170,9 +190,12 @@ pub(crate) fn bus_write_test(
             r.regs = dset.regs;
             let (fpga, dma) = dset.bus();
             let t0 = clock.now_cycles();
+            let mut drawn = 0u32; // cycles of `frame.begin` + draw: not write timing (FWA-53)
             for b in 0..ui::BANDS {
+                let t1 = clock.now_cycles();
                 frame.begin(b);
                 draw(frame);
+                drawn = drawn.wrapping_add(clock.now_cycles().wrapping_sub(t1));
                 match t.mode {
                     console::XwMode::Plain => {
                         r.words += display::upload_band(&mut *fpga, frame) as u32;
@@ -206,7 +229,8 @@ pub(crate) fn bus_write_test(
                     r.words += 2;
                 }
             }
-            r.upload_cycles = r.upload_cycles.wrapping_add(clock.now_cycles().wrapping_sub(t0));
+            let spent = clock.now_cycles().wrapping_sub(t0);
+            r.upload_cycles = r.upload_cycles.wrapping_add(spent.wrapping_sub(drawn));
         }
         let c = shot_compare::capture_compare(&mut *fpga, frame, &mut draw, &mut time, 0, None);
         time.kick()();

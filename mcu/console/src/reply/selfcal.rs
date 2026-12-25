@@ -118,10 +118,13 @@ pub enum SetOutcome {
     NoSpan { range: u8, end: Cell },
     /// Code outside `-limit..limit`.
     Code { range: u8, end: Cell, code: i16, limit: i16 },
+    /// The cell is in RAM, the restart that applies it was refused: another FPGA image (FWA-58).
+    NotClean { id: u16, map_rev: u16 },
 }
 
 /// `%SCALSET <kind> ...` of `o` (kind 0 Applied <ch> <range> <end> <code> <was>, 1 Running, 2 NoCal, 3 NoSuchCell <min> <max>,
-/// 4 NoSpan <range> <end>, 5 Code <range> <end> <code> <limit>); host text `SCAL SET <ch> r<r> <LO|HI|BW|MI> <code> was <was>
+/// 4 NoSpan <range> <end>, 5 Code <range> <end> <code> <limit>,
+/// 6 NotClean <image id> <map_rev>: stored, not applied); host text `SCAL SET <ch> r<r> <LO|HI|BW|MI> <code> was <was>
 /// (RAM only, lost at power-off)` / `ERR SCAL SET: ...`.
 pub fn set(o: SetOutcome) -> impl ReplyText {
     move |out: &mut Line| match o {
@@ -143,6 +146,7 @@ pub fn set(o: SetOutcome) -> impl ReplyText {
         SetOutcome::Code { range, end, code, limit } => {
             put_words(out, "SCALSET", &words![5, range, end.number(), code, limit]);
         }
+        SetOutcome::NotClean { id, map_rev } => put_words(out, "SCALSET", &words![6, id, map_rev]),
     }
 }
 
@@ -573,6 +577,10 @@ mod tests {
         assert_eq!(
             text(set(SetOutcome::Code { range: 5, end: Cell::Lo, code: 999, limit: 500 })),
             "%SCALSET 5 5 0 3e7 1f4\r\n"
+        );
+        assert_eq!(
+            text(set(SetOutcome::NotClean { id: 0x53c3, map_rev: 3 })),
+            "%SCALSET 6 53c3 3\r\n"
         );
         fits(set(SetOutcome::Code {
             range: u8::MAX,

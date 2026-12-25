@@ -32,12 +32,20 @@ pub(super) fn console_keys(
             out.say(reply::key_hold(key.name(), hold_ms, ok));
         }
         KeyCmd::Press(key) => {
-            let cancelled =
-                selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Key);
+            // as pass_keys (FWA-35): the backlight rule first (dark: only wakes), then the cancel
+            let acts = key_acts(ui, acq.app.settings(), ms, 0, &mut hw.fpga);
+            let cancelled = acts
+                && selfcal_cancel(
+                    &mut hw.fpga,
+                    acq,
+                    ui,
+                    &files.saver.saved.selfcal,
+                    CancelCause::Key,
+                );
             if cancelled {
                 out.say(reply::key_cancel(key.name()));
             } else {
-                key_reply(out, hw, w, power, key, ms);
+                key_reply(out, hw, w, power, key, acts, ms);
             }
         }
         KeyCmd::Acquire(tb) => acquire_reply(out, hw, acq, ui, files, tb),
@@ -129,10 +137,10 @@ fn key_reply(
     w: &mut Work<'_>,
     power: &PowerState,
     key: ui::menu::Key,
+    acts: bool,
     ms: u32,
 ) {
-    // timers: a console key = a panel key, also for the backlight wake.
-    let acts = key_acts(w.ui, w.acq.app.settings(), ms, 0, &mut hw.fpga);
+    // timers: a console key = a panel key, also for the backlight wake (`acts`: key_acts)
     let press = app::keyrep::Press { key, repeat: 0 };
     let (event, note, exempt, did) = key_press(hw, w, press, acts, power.battery_force, ms);
     w.pending.loop_exempt |= exempt;

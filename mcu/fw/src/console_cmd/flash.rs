@@ -33,7 +33,10 @@ pub(super) fn console_flash(
         {
             out.say(console::reply_lit(console::lit!(b"ERR end > 200000")));
         }
-        FlashCmd::Spi1Crc { addr: address, len } => spi1_crc_reply(out, hw, power, address, len),
+        FlashCmd::Spi1Crc { addr: address, len } => {
+            pending.loop_exempt = true; // FWA-31: the chunked read holds its pass (as S1E)
+            spi1_crc_reply(out, hw, power, address, len);
+        }
         FlashCmd::Spi1Erase(address) => {
             pending.loop_exempt = true;
             spi1_erase_reply(out, hw, power, address);
