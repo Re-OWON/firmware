@@ -82,18 +82,14 @@ impl Traffic {
                 [Partial::Whole, cut(0, n as i32 - 1), cut(100, n as i32), cut(0, 3000), cut(0, 0)];
             for ch_on in [[true, true], [true, false], [false, true], [false, false]] {
                 for mode in [Mode::Pass, Mode::Zip(8), Mode::Interp(10)] {
-                    let display = Window { mode, win_start: 200, win_len: 300 };
+                    let display = Window::new(mode, 200, 300);
                     for part in parts {
                         for c in configs {
                             // Err: a record shorter than the FFT, or a source channel that is off
                             if let Ok(plan) = Plan::new(Config { display, depth: n, ch_on, ..*c }) {
                                 t.run(plan, &acq, part);
                                 let mut wide = plan;
-                                wide.set_display_read(Window {
-                                    mode: Mode::Pass,
-                                    win_start: 100,
-                                    win_len: 3000,
-                                });
+                                wide.set_display_read(Window::new(Mode::Pass, 100, 3000));
                                 t.run(wide, &acq, part);
                             }
                         }
@@ -106,7 +102,7 @@ impl Traffic {
 }
 
 const NONE: Config = Config {
-    display: Window { mode: Mode::Pass, win_start: 0, win_len: 0 },
+    display: Window::new(Mode::Pass, 0, 0),
     depth: 0,
     ch_on: [false; 2],
     measure: false,

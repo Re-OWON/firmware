@@ -383,7 +383,7 @@ pub fn nominal_skip(win: &Window, ratio: u16) -> u16 {
 /// Index of the trigger sample (`AcqDerived::trig_sample`) in the INTERP source take of `win` (may
 /// lie outside it).
 pub fn trig_index(win: &Window, acq: &Acq) -> i32 {
-    acq.derive().trig_sample - (win.win_start - LEAD - i32::from(SPARE))
+    acq.derive().trig_sample - (win.first() - LEAD - i32::from(SPARE))
 }
 
 /// The skip of one buffered source take `x` of `win` (`count` = its pops) drawn in the trace style `vectors`: aligned
@@ -527,7 +527,7 @@ mod tests {
     fn no_crossing_keeps_the_nominal_start() {
         let flat = [10i8; 40];
         assert_eq!(crossing_out(&flat, 20, Edge { level: 0, falling: false }, 20, true), None);
-        let win = Window { mode: crate::window::Mode::Interp(20), win_start: 0, win_len: 300 };
+        let win = Window::new(crate::window::Mode::Interp(20), 0, 300);
         assert_eq!(skip(None, &win, 20), nominal_skip(&win, 20));
         assert_eq!(
             nominal_skip(&win, 20),
@@ -540,7 +540,7 @@ mod tests {
             None,
             "trigger outside the take"
         );
-        let win3 = Window { mode: crate::window::Mode::Interp(3), ..win };
+        let win3 = Window::new(crate::window::Mode::Interp(3), win.first(), win.win_len);
         assert_eq!(skip(Some(-100), &win3, 3), 0);
         assert_eq!(skip(Some(100), &win3, 3), 2 * SPARE * 3);
     }

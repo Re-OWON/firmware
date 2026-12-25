@@ -614,10 +614,10 @@ fn timebase_change_reclamps_to_the_h_range() {
 fn horizontal_step_is_whole_samples_at_fast_timebases() {
     let mut s = Setup::default();
     s.tb = 0; // fastest: a 5-column step is below one sample
-    let mut last = Window::at(&s.acq(), s.h_pos_ps).win_start;
+    let mut last = Window::at(&s.acq(), s.h_pos_ps).first();
     for _ in 0..5 {
         assert!(arrow(&mut s, Focus::Horizontal, Arrow::Right, NO_MEANS, 0));
-        let w = Window::at(&s.acq(), s.h_pos_ps).win_start;
+        let w = Window::at(&s.acq(), s.h_pos_ps).first();
         assert_eq!(w, last - 1, "one sample per press");
         last = w;
     }

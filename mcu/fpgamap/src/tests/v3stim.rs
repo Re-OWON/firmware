@@ -104,13 +104,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // take, then one raw record take of 2048 pops centred on element 16384 (a continuous ramp
     // across it, rate per the reload; the record centre = the trigger element)
     let k32 = Setup { depth: Depth::K32, ..base };
-    let d32 = ops(
-        &k32,
-        &[
-            disp(&k32),
-            Window { mode: crate::window::Mode::Pass, win_start: 16384 - 1024, win_len: 2048 },
-        ],
-    );
+    let d32 = ops(&k32, &[disp(&k32), Window::new(crate::window::Mode::Pass, 16384 - 1024, 2048)]);
     // PRE 16384 + the trigger element + POST 16383 = 32768 elements, RING_LOG2 0; the raw window
     // from trigger - 1024
     for want in ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 50 fc00", "T 2048"] {
@@ -121,13 +115,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // centred on sample 32768 (element 16384) = the record centre = the trigger element; two
     // samples in a FIFO word
     let k64 = Setup { depth: Depth::K64, tb: 16, ..single };
-    let d64 = ops(
-        &k64,
-        &[
-            disp(&k64),
-            Window { mode: crate::window::Mode::Pass, win_start: 32768 - 1024, win_len: 2048 },
-        ],
-    );
+    let d64 = ops(&k64, &[disp(&k64), Window::new(crate::window::Mode::Pass, 32768 - 1024, 2048)]);
     for want in
         ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 22 0001", "W 20 0018", "W 50 fc00", "T 1024"]
     {
@@ -265,13 +253,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             };
             v.push(format!("# centre target {target}"));
         }
-        v.extend(ops(
-            &s,
-            &[
-                window::take_window(&w),
-                Window { mode: Mode::Pass, win_start: start1, win_len: 1000 },
-            ],
-        ));
+        v.extend(ops(&s, &[window::take_window(&w), Window::new(Mode::Pass, start1, 1000)]));
         (name, v)
     };
     let k4 = |s: Setup| Setup { depth: Depth::K4, ..s };
@@ -299,7 +281,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             start1 >= 0 && start1 + 1000 <= a.depth.samples() as i32,
             "{name}: PASS take in the record"
         );
-        let pass = Window { mode: Mode::Pass, win_start: start1, win_len: 1000 };
+        let pass = Window::new(Mode::Pass, start1, 1000);
         let mut v = vec![format!("# tb {}", s.tb)];
         v.extend(ops(&s, &[pass, pass]));
         (name, v)
@@ -359,14 +341,14 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             for r in 0..3u8 {
                 v.push(format!("R {:02x}", crate::regs::addr::SEG_TIME_LO + r));
             }
-            v.extend(take(&s, &Window { mode: Mode::Pass, win_start: t - 500, win_len: 1000 }));
+            v.extend(take(&s, &Window::new(Mode::Pass, t - 500, 1000)));
         }
         if rewin {
             v.insert(2, "# seg rewindow off 400 len 32".into());
             v.push(format!("W {CMD_TAKE:02x} 0001"));
             v.push("D 200".into());
             v.push(format!("R {:02x}", crate::regs::addr::STATUS));
-            let part = Window { mode: Mode::Pass, win_start: t - 100, win_len: 32 };
+            let part = Window::new(Mode::Pass, t - 100, 32);
             v.extend(rows(&s, &part));
             let mut rw = Rec::default();
             crate::window::rewindow(&mut rw, &mut test_claim(Scan));
@@ -510,7 +492,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             );
         }
         let sels = [3u8, 0, 1, 2];
-        let whole = Window { mode: Mode::Pass, win_start: 0, win_len: depth as u16 };
+        let whole = Window::new(Mode::Pass, 0, depth as u16);
         let mut v = Vec::<String>::new();
         v.extend(ops(&s, &[whole]));
         for (row, val) in [(0x35u8, r.hi), (0x36, r.lo), (0x32, r.slope), (0x3F, r.kind)] {
@@ -950,7 +932,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             crate::acq::write_serial(&mut rv, &r);
             w.splice(at..at + 9, rv.writes());
         }
-        let whole = Window { mode: Mode::Pass, win_start: 0, win_len: depth };
+        let whole = Window::new(Mode::Pass, 0, depth);
         let want = match two {
             Some(b2) => format!("a7 {b2:02x}"),
             None => "a7".into(),
@@ -1016,7 +998,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // filtered samples.
     let acq_list = |s: Setup, want: &str| -> Vec<String> {
         let t = s.acq().derive().trig_sample;
-        let pass = Window { mode: Mode::Pass, win_start: t - 500, win_len: 1000 };
+        let pass = Window::new(Mode::Pass, t - 500, 1000);
         let v = ops(&s, &[pass, pass]);
         assert!(
             v.iter().any(|l| l == want),
@@ -1136,10 +1118,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         }));
         v.extend(["D 2".to_string(), "A loop".to_string()]);
         v.extend(w.iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
-        v.extend(take(
-            &s,
-            &Window { mode: Mode::Pass, win_start: 0, win_len: s.acq().depth.samples() as u16 },
-        ));
+        v.extend(take(&s, &Window::new(Mode::Pass, 0, s.acq().depth.samples() as u16)));
         (name, v)
     };
     let bits = |x: u32, n: u32| (0..n).rev().map(move |k| x >> k & 1 != 0);

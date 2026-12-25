@@ -71,7 +71,7 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
 /// Also the bound of the ETS bins' feed (`spans::display_lanes`): a held copy fills no bin.
 #[inline(always)]
 pub fn record_pops(win: &Window, record: Samples, count: u16) -> (i32, i32) {
-    let (first, count_i) = (take_window(win).win_start, i32::from(count));
+    let (first, count_i) = (take_window(win).first(), i32::from(count));
     let from = (record.lo as i32 - first).clamp(0, count_i);
     let to = (record.hi as i32 - first).clamp(0, count_i);
     if from >= to { (0, count_i) } else { (from, to) }
@@ -247,22 +247,14 @@ mod tests {
         let mut b = RegFile::default();
         // The record contract: zip_m1 = ratio - 1, win_offset = first sample - trigger sample,
         // win_words = FIFO words
-        write(
-            &mut b,
-            &Window { mode: Mode::Zip(10), win_start: 1997, win_len: 600 },
-            Place { zero: 2000, single: false },
-        );
+        write(&mut b, &Window::new(Mode::Zip(10), 1997, 600), Place { zero: 2000, single: false });
         assert_eq!(
             b.writes(),
             vec![(addr::ZIP_M1, 9), (addr::WIN_OFFSET, 0xFFFD), (addr::WIN_WORDS, 600)]
         );
         // SINGLE: two points in a word
         let mut b = RegFile::default();
-        write(
-            &mut b,
-            &Window { mode: Mode::Pass, win_start: 2005, win_len: 301 },
-            Place { zero: 2000, single: true },
-        );
+        write(&mut b, &Window::new(Mode::Pass, 2005, 301), Place { zero: 2000, single: true });
         assert_eq!(
             b.writes(),
             vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, 5), (addr::WIN_WORDS, 151)]
@@ -293,13 +285,14 @@ mod tests {
     fn screen_take_writes_its_own_window_once() {
         use regs::status::{DONE_ANY, STOPPED};
         let at = Place { zero: 2000, single: false };
-        let interp = Window { mode: Mode::Interp(4), win_start: 2010, win_len: 600 };
+        let interp = Window::new(Mode::Interp(4), 2010, 600);
         let rows = |offset, words| {
             vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, offset), (addr::WIN_WORDS, words)]
         };
-        for (display, want) in
-            [(interp, rows(3, 165)), (Window { mode: Mode::Pass, ..interp }, rows(10, 600))]
-        {
+        for (display, want) in [
+            (interp, rows(3, 165)),
+            (Window::new(Mode::Pass, interp.first(), interp.win_len), rows(10, 600)),
+        ] {
             for (status, takes) in [(STOPPED, false), (STOPPED | DONE_ANY, true)] {
                 let mut b = RegFile::with(Status::ready(status));
                 let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);

@@ -134,7 +134,7 @@ fn display_math_interp<B: Bus>(
     // Math LPF: the read's `lead` samples first, filtered only (from the first sample of the
     // record on); then the INTERP source window as without it
     let mut lpf = scope_core::chan_math::Lpf::of(&math);
-    let start = crate::window::take_window(win).win_start - i32::from(lead);
+    let start = crate::window::take_window(win).first() - i32::from(lead);
     let unwritten = (part.samples(acq).lo as i32 - start).clamp(0, i32::from(lead)) as u16;
     crate::window::pop_points(bus, false, unwritten, |_| {});
     crate::window::pop_points(bus, false, lead - unwritten, |[a, b]| {
@@ -256,11 +256,9 @@ pub fn display_math<B: Bus + crate::Burst>(
     // samples filtered but not drawn; `drawn` = the window of the drawn points
     let (source, lead) = scope_core::chan_math::display_read(&math, win, acq);
     let drawn = match (win.mode, source.mode) {
-        (Mode::Zip(_), Mode::Pass) => Window {
-            mode: Mode::Pass,
-            win_start: source.win_start + i32::from(lead),
-            win_len: source.win_len - lead,
-        },
+        (Mode::Zip(_), Mode::Pass) => {
+            Window::new(Mode::Pass, source.first() + i32::from(lead), source.win_len - lead)
+        }
         _ => *win,
     };
     let (first, count) = piece;

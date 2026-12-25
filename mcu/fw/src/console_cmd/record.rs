@@ -219,7 +219,7 @@ fn rdump_header(
                 depth: r.depth,
                 mode,
                 factor: k,
-                win_start: d.shown.win_start,
+                win_start: d.shown.first(),
                 win_len: d.shown.win_len,
                 rec_n: r.n,
                 rec_crc: r.crc,

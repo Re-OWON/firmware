@@ -1268,7 +1268,7 @@ mod lane2_tests {
         use scope_core::chan_math::Op;
         let (acq, win, math, count, lead) = interp_math(Op::Lpf1, 20);
         assert!(lead >= 8, "lead {lead}");
-        let start = crate::window::take_window(&win).win_start - i32::from(lead);
+        let start = crate::window::take_window(&win).first() - i32::from(lead);
         let depth = acq.depth.samples();
         let samples =
             crate::window::Samples::within(start + i32::from(lead) / 2, depth as i32, depth);
@@ -1721,11 +1721,7 @@ mod lane2_tests {
                     })
                     .collect();
                 let rw = match win.mode {
-                    Mode::Zip(_) => Window {
-                        mode: Mode::Pass,
-                        win_start: win.win_start,
-                        win_len: win.span() as u16,
-                    },
+                    Mode::Zip(_) => Window::new(Mode::Pass, win.first(), win.span() as u16),
                     _ => win,
                 };
                 let src = take_window(&rw);

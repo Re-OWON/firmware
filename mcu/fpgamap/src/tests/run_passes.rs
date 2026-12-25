@@ -186,7 +186,7 @@ fn normal_wait_without_trigger_is_waiting() {
     // later ones follow a re-window of the claimed record: a deadline there fails, Normal too
     use crate::take::{FftSize, FftTake};
     use crate::window::{Mode, Window};
-    let interp = Window { mode: Mode::Interp(10), win_start: 2000 - 8 - 1, win_len: 300 };
+    let interp = Window::new(Mode::Interp(10), 2000 - 8 - 1, 300);
     let mut plans = 0;
     for display in [cfg.display, interp] {
         for (depth, fft) in [

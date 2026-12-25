@@ -134,7 +134,7 @@ fn check(what: &str, got: &[Span; SPAN_COLS], want: &[Span; SPAN_COLS]) {
 }
 
 fn pass(win_start: i32) -> Window {
-    Window { mode: Mode::Pass, win_start, win_len: 300 }
+    Window::new(Mode::Pass, win_start, 300)
 }
 
 /// DUAL: one pass of 300 words gives both lanes; a lane that is off is not written.
@@ -189,7 +189,7 @@ fn single_record_in_either_lane() {
             check("the other lane", &out[1 - l], &[OLD; SPAN_COLS]);
             assert_eq!(b.reads_of(addr::RECORD_FIFO), 150);
 
-            let odd = Window { win_len: 301, ..pass(a.derive().trig_sample - 101) };
+            let odd = Window::new(Mode::Pass, a.derive().trig_sample - 101, 301);
             let (_, mut b) = draw(&a, false, Take::held(vec![record], HELD), &odd, on);
             assert_eq!((b.reads_of(addr::RECORD_FIFO), b.window.words), (151, 151));
             // the same window once more, point by point
@@ -208,11 +208,7 @@ fn single_record_in_either_lane() {
 /// maxima and a word of minima per group, SINGLE one word per group.
 #[test]
 fn zip_window_draws_the_extremes_of_each_group() {
-    let zip = |a: &Acq| Window {
-        mode: Mode::Zip(3),
-        win_start: a.derive().trig_sample - 450,
-        win_len: 600,
-    };
+    let zip = |a: &Acq| Window::new(Mode::Zip(3), a.derive().trig_sample - 450, 600);
     let groups = |x: &[i8]| -> [Span; SPAN_COLS] {
         std::array::from_fn(|k| Span {
             top: *x[3 * k..][..3].iter().max().unwrap(),
@@ -447,11 +443,8 @@ fn record_stopped_shortly_after_its_trigger() {
                 }
                 assert_eq!((b.writes_to(addr::CMD_TAKE), b.writes_to(addr::CMD_REWINDOW)), (1, 0));
                 // ZIP 3: column k = the samples 3 k .. 3 k + 3, the same in both styles
-                let (out, _) = drawn(&Window {
-                    mode: Mode::Zip(3),
-                    win_start: a.derive().trig_sample - before as i32,
-                    win_len: 600,
-                });
+                let (out, _) =
+                    drawn(&Window::new(Mode::Zip(3), a.derive().trig_sample - before as i32, 600));
                 for l in (0..2).filter(|&l| shown(l)) {
                     let want = std::array::from_fn(|k| match 3 * k + 3 <= before + after {
                         true => extremes(&ch[l][trigger - before + 3 * k..][..3]),
@@ -681,7 +674,7 @@ fn math_of_a_zip_window_spans_the_sums_of_the_extremes() {
     let half = |step| wave(32768, step).iter().map(|v| v / 2).collect::<Vec<i8>>();
     let ch = [half(3), half(7)];
     let record = Record::new(Fmt::Dual, 0, 777, [&ch[0], &ch[1]], Some((16384, 0)));
-    let win = Window { mode: Mode::Zip(3), win_start: a.derive().trig_sample - 450, win_len: 600 };
+    let win = Window::new(Mode::Zip(3), a.derive().trig_sample - 450, 600);
     let group = |l: usize, k: usize| {
         let g = &ch[l][16384 - 450 + 3 * k..][..3];
         (*g.iter().max().unwrap(), *g.iter().min().unwrap())
@@ -714,7 +707,7 @@ fn math_ends_where_a_stopped_record_ends() {
     let first = 16384 - 200;
     let windows = [
         pass(a.derive().trig_sample - 200),
-        Window { mode: Mode::Zip(3), win_start: a.derive().trig_sample - 200, win_len: 600 },
+        Window::new(Mode::Zip(3), a.derive().trig_sample - 200, 600),
     ];
     for (ch, math) in [([half(3), half(7)], sum()), ([vec![40; n], half(7)], filter)] {
         let record = Record::new(Fmt::Dual, 0, 30000, [&ch[0], &ch[1]], Some((16384, 0)));
@@ -768,7 +761,7 @@ fn filter_starts_at_the_first_sample_of_the_record() {
         for (mode, win_len, before, empty) in
             [(Mode::Pass, 300, 150, 100), (Mode::Zip(3), 600, 150, 33), (Mode::Pass, 300, 40, 0)]
         {
-            let win = Window { mode, win_start: a.derive().trig_sample - before, win_len };
+            let win = Window::new(mode, a.derive().trig_sample - before, win_len);
             for piece in [0, 128, 58] {
                 let (out, _) = draw_math(
                     &a,
@@ -865,13 +858,13 @@ fn borders(ch_on: [bool; 2]) -> Vec<Border> {
     let (t, n) = (deep.derive().trig_sample, deep.depth.samples() as i32);
     let mid = Window::of(&deep);
     let span = mid.span() as i32;
-    let at = |win_start| Window { win_start, ..mid };
+    let at = |win_start| Window::new(mid.mode, win_start, mid.win_len);
     let mut out = Vec::new();
     // stopped 4 elements after the trigger element; a SINGLE record does not count its last sample
     let end = t + 5 * dom;
     let post = make(30000, end, Some(t));
     for (what, first) in [
-        ("end in the window", mid.win_start),
+        ("end in the window", mid.first()),
         ("window ends at the end", end - span - dom),
         ("1 sample over the end", end - span + 1 - dom),
     ] {
@@ -934,7 +927,7 @@ impl Border {
     /// the centred window is at column 150, a panned one shows the same place of its window there.
     fn columns(&self) -> (usize, usize) {
         let trigger =
-            self.win.win_start + self.acq.derive().trig_sample - Window::of(&self.acq).win_start;
+            self.win.first() + self.acq.derive().trig_sample - Window::of(&self.acq).first();
         between_samples(&self.win, trigger, None, &self.written)
     }
 }
@@ -1113,13 +1106,13 @@ fn between_samples(
     record: &std::ops::Range<i32>,
 ) -> (usize, usize) {
     let ratio = i32::from(win.interp_source().unwrap().1);
-    let trigger_out = (trigger - (win.win_start - 4)) * ratio;
+    let trigger_out = (trigger - (win.first() - 4)) * ratio;
     let first = match skip {
         Some(s) => i32::from(s),
         None => trigger_out - 150,
     };
     let inside = |k: &usize| {
-        let out = *k as i32 + first - 4 * ratio + win.win_start * ratio;
+        let out = *k as i32 + first - 4 * ratio + win.first() * ratio;
         out >= record.start * ratio && out <= (record.end - 1) * ratio
     };
     let all: Vec<usize> = (0..SPAN_COLS).filter(inside).collect();
@@ -1271,7 +1264,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                     "{what}: the samples of the record"
                 );
                 // the source as the record gives it, then the phase the display places it with
-                let first = window::take_window(&win).win_start;
+                let first = window::take_window(&win).first();
                 let x: Vec<i8> = (0..i32::from(src.win_len))
                     .map(|k| code((first + k).clamp(t - before, t + after - 1)))
                     .collect();

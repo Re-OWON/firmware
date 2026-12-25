@@ -63,7 +63,7 @@ impl Fmt {
 pub struct Window {
     pub mode: Mode,
     /// First sample of the window, counted in the record (0 .. `Depth::samples`); row 0x50 = `offset`.
-    pub win_start: i32,
+    win_start: i32,
     /// Points in the window (spread over COLS columns).
     pub win_len: u16,
 }
@@ -123,7 +123,7 @@ impl Window {
             let interp = cols.div_ceil(screen);
             (Mode::Interp(interp as u16), round(screen * interp, sample))
         };
-        let mut w = Window { mode, win_start: 0, win_len };
+        let mut w = Window::new(mode, 0, win_len);
         // trigger sample = the first sample of column 150: half the window's own span (S within one point) before it
         w.win_start = d.trig_sample - w.half_span() as i32;
         w
@@ -138,6 +138,11 @@ impl Window {
             Mode::Zip(z) => (n / 2 * u32::from(z)).div_ceil(2),
             Mode::Interp(i) => n.div_ceil(2 * u32::from(i)),
         }
+    }
+
+    /// The window `mode` over `len` points whose first sample is `first` in the record.
+    pub const fn new(mode: Mode, first: i32, len: u16) -> Window {
+        Window { mode, win_start: first, win_len: len }
     }
 
     /// First sample of the window in the record.
@@ -354,7 +359,7 @@ impl Window {
                     self.win_start - 3 - i32::from(SPARE),
                     self.win_len.div_ceil(i) + 7 + 2 * SPARE,
                 );
-                Some((Window { mode: Mode::Pass, win_start: start, win_len: len }, i))
+                Some((Window::new(Mode::Pass, start, len), i))
             }
             _ => None,
         }
@@ -827,10 +832,7 @@ mod tests {
             seg_choice: 0,
             lp: 0,
         };
-        assert_eq!(
-            Window::of(&a),
-            Window { mode: Mode::Zip(10), win_start: a.derive().trig_sample - 1500, win_len: 600 }
-        );
+        assert_eq!(Window::of(&a), Window::new(Mode::Zip(10), a.derive().trig_sample - 1500, 600));
         let a = Acq {
             tb: 0,
             depth: Depth::K4,
@@ -842,10 +844,7 @@ mod tests {
         };
         let w = Window::of(&a);
         assert_eq!(a.derive().rate_milli_sps(), 250_000_000_000);
-        assert_eq!(
-            w,
-            Window { mode: Mode::Interp(20), win_start: a.derive().trig_sample - 8, win_len: 300 }
-        );
+        assert_eq!(w, Window::new(Mode::Interp(20), a.derive().trig_sample - 8, 300));
     }
 
     /// A ratio that is no integer keeps the time scale: 12.5 samples per column -> zip 12, 313

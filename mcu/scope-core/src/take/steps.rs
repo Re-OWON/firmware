@@ -120,9 +120,5 @@ pub const fn record_window(len: u32) -> Window {
 /// PASS window of `len` samples from sample `start` of the record (`record_window` = from 0): the
 /// valid part of a roll record (`Plan::set_partial`) or the newest N samples of an FFT.
 pub const fn part_window(start: u32, len: u32) -> Window {
-    Window {
-        mode: Mode::Pass,
-        win_start: start as i32,
-        win_len: if len > 0xFFFF { 0xFFFF } else { len as u16 },
-    }
+    Window::new(Mode::Pass, start as i32, if len > 0xFFFF { 0xFFFF } else { len as u16 })
 }

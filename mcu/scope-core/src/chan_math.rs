@@ -559,24 +559,15 @@ pub fn display_read(
     }
     let base = match display.mode {
         Mode::Zip(_) if acq.derive().peak_active() => return (read, 0),
-        Mode::Zip(_) => Window {
-            mode: Mode::Pass,
-            win_start: display.win_start,
-            win_len: display.span().min(u32::from(u16::MAX)) as u16,
-        },
+        Mode::Zip(_) => {
+            Window::new(Mode::Pass, display.first(), display.span().min(u32::from(u16::MAX)) as u16)
+        }
         _ => read,
     };
     let lead = (4u32 << math.shift)
-        .min(base.win_start.max(0) as u32)
+        .min(base.first().max(0) as u32)
         .min(u32::from(u16::MAX - base.win_len)) as u16;
-    (
-        Window {
-            win_start: base.win_start - i32::from(lead),
-            win_len: base.win_len + lead,
-            ..base
-        },
-        lead,
-    )
+    (Window::new(base.mode, base.first() - i32::from(lead), base.win_len + lead), lead)
 }
 
 /// The screen code of math code `m` for the span lane (1 div = `Math::unit`, zero at the screen centre: the
@@ -1273,17 +1264,14 @@ mod tests {
                             _ => assert_eq!(read.win_len, base.win_len + lead, "{acq:?}"),
                         }
                         assert_eq!(
-                            read.win_start + i32::from(lead),
+                            read.first() + i32::from(lead),
                             if matches!(win.mode, Mode::Zip(_)) {
-                                win.win_start
+                                win.first()
                             } else {
-                                base.win_start
+                                base.first()
                             }
                         );
-                        assert!(
-                            lead <= 4 << 6 && read.win_start >= 0.min(base.win_start),
-                            "{acq:?}"
-                        );
+                        assert!(lead <= 4 << 6 && read.first() >= 0.min(base.first()), "{acq:?}");
                         if read.win_len > most.0 {
                             most = (read.win_len, tb, depth);
                         }

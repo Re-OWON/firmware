@@ -44,8 +44,7 @@ fn options() -> fpgamap::decode_menu::DecodeOptions {
 }
 
 fn key() -> Key {
-    Key::new(5, options(), Window { mode: Mode::Pass, win_start: 1000, win_len: 300 }, RATE)
-        .listing(Depth::K64)
+    Key::new(5, options(), Window::new(Mode::Pass, 1000, 300), RATE).listing(Depth::K64)
 }
 
 /// The held runs the job asks for, fed from `rec` (as decode_job's tests: 64-sample pieces); the runs taken.
@@ -174,8 +173,7 @@ fn refusals_and_the_page_wait() {
     assert_eq!(io.request(&j, options(), None, 0).unwrap().note, FileResult::NoData);
     let mut flat = DecodeJob::new();
     assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, FileResult::NoList);
-    let w =
-        Key::new(5, options(), Window { mode: Mode::Pass, win_start: 1000, win_len: 300 }, RATE);
+    let w = Key::new(5, options(), Window::new(Mode::Pass, 1000, 300), RATE);
     assert_eq!(feed(&mut flat, Some(w), &rec), 2);
     assert_eq!(io.request(&flat, options(), Some(&setup), 0).unwrap().note, FileResult::NoList);
 }
@@ -200,8 +198,7 @@ fn a_changed_record_ends_the_export() {
         }
     }
     assert!(io.percent().is_some_and(|p| p > 0), "writing");
-    let other =
-        Key::new(6, options(), Window { mode: Mode::Pass, win_start: 1000, win_len: 300 }, RATE);
+    let other = Key::new(6, options(), Window::new(Mode::Pass, 1000, 300), RATE);
     let mut o = None;
     for _ in 0..40 {
         feed(&mut j, Some(other), &rec);
@@ -242,8 +239,7 @@ fn a_list_past_the_last_page_is_saved_as_cut() {
     let i2c = DecodeItem::Decode.put(DEFAULT, 2);
     let rec: Vec<[u16; 2]> =
         (0..32_768).map(|i| [lvl(!(16..32).contains(&i)), lvl(i & 1 == 0)]).collect();
-    let key = Key::new(5, i2c, Window { mode: Mode::Pass, win_start: 1000, win_len: 300 }, RATE)
-        .listing(Depth::K32);
+    let key = Key::new(5, i2c, Window::new(Mode::Pass, 1000, 300), RATE).listing(Depth::K32);
     let feed = |j: &mut DecodeJob| {
         while let Some(t) = j.run_take(Some(key), 0) {
             j.run_begin(0, t, 0);

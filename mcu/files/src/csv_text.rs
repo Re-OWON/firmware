@@ -222,9 +222,7 @@ impl WindowRows {
     fn raw_window(&self, win: &fpgamap::window::Window) -> fpgamap::window::Window {
         use fpgamap::window::{Mode, Window};
         match win.mode {
-            Mode::Interp(_) => {
-                Window { mode: Mode::Pass, win_start: win.first(), win_len: self.n as u16 }
-            }
+            Mode::Interp(_) => Window::new(Mode::Pass, win.first(), self.n as u16),
             _ => *win,
         }
     }

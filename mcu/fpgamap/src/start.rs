@@ -528,7 +528,7 @@ mod tests {
         assert_eq!(display_window(&roll, &RecordView::STOPPED), Window::roll(&acq));
         let older =
             display_window(&Setup { h_pos_ps: 3_000_000_000, ..roll }, &RecordView::STOPPED);
-        assert!(older.win_start < Window::roll(&acq).win_start && older.first() >= 0, "{older:?}");
+        assert!(older.first() < Window::roll(&acq).first() && older.first() >= 0, "{older:?}");
         assert_eq!(
             display_window(&Setup { h_pos_ps: -3_000_000_000, ..roll }, &RecordView::STOPPED),
             Window::roll(&acq),
