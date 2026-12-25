@@ -135,8 +135,8 @@ pub struct FreqDependent {
     count: u16,
     burst_us: u32,
     dev_hz: u32,
-    /// The amplitude (mV) held before DC while the shape is DC (`pre_dc_ampl`), else 0. In `kept`:
-    /// Go was in DC, its levels are the collapsed ones and this is the amplitude to come back.
+    /// The amplitude (mV) held before DC while the shape is DC (`pre_dc_ampl`; the levels are the
+    /// collapsed ones), else 0.
     dc_ampl: u16,
     /// The edge the user set last while the sweep ran: the other one gives way to it.
     edge_set: Option<Edge>,
@@ -150,11 +150,6 @@ enum Edge {
 }
 
 impl FreqDependent {
-    /// The amplitude of Go: the one held before DC while the levels are DC's.
-    fn go_ampl(&self) -> i32 {
-        if self.dc_ampl != 0 { i32::from(self.dc_ampl) } else { self.hi_mv - self.lo_mv }
-    }
-
     pub const fn new() -> FreqDependent {
         FreqDependent {
             f_uhz: 0,
@@ -1918,21 +1913,183 @@ mod tests {
         }
     }
 
-    /// An Offset the user did not edit in the sweep comes back as Go had it, when a frequency the
-    /// user set (the sweep ends there) lowers the peak: the amplitude takes what the peak leaves.
+    /// A frequency the user set (the sweep ends there) lowers the peak: it cuts the levels as it
+    /// does without a sweep.
     #[test]
-    fn give_back_keeps_the_offset_of_go_when_the_peak_cuts_the_amplitude() {
+    fn give_back_cuts_the_levels_of_go_to_the_peak_as_a_new_frequency_does() {
         let mut g = GenSettings::new();
         g.set_cal(&low_at_30_mhz());
         g.set_high_z(true);
         g.set(Field::Ampl, 4000);
         g.set(Field::Offset, 500);
-        let mut kept = g.freq_dependent();
+        let (mut kept, mut without) = (g.freq_dependent(), g);
         user_edit(&mut g, &mut kept, |g| {
             g.set(Field::Freq, 30_000_000_000_000);
         });
         g.give_back(&kept);
-        assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (2022, 500));
+        assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (3011, 5));
+        without.set(Field::Freq, 30_000_000_000_000);
+        assert_eq!(g, without);
+    }
+
+    /// One edit of the comparison below.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Edit {
+        Set(Field, i64),
+        Type(Kind),
+        /// The load in Ohm, None = High Z.
+        Load(Option<u16>),
+    }
+
+    /// Why the settings at a sweep point do not hold what an edit asked for.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    enum Hidden {
+        /// The settings showed the asked value already.
+        AlreadyShown,
+        /// The limits at the point's frequency cut the value.
+        CutAtThePoint,
+        /// High or Low moved by 1 mV, which is what an amplitude of 1 mV more or less does.
+        OneMillivolt,
+    }
+
+    impl Edit {
+        fn apply(self, g: &mut GenSettings) {
+            match self {
+                Edit::Set(field, v) => {
+                    g.set(field, v);
+                }
+                Edit::Type(kind) => g.set_kind(kind),
+                Edit::Load(ohm) => {
+                    g.set_high_z(ohm.is_none());
+                    if let Some(r) = ohm {
+                        g.set(Field::Ohm, i64::from(r));
+                    }
+                }
+            }
+        }
+
+        /// What `now` does not show of this edit made on `before`.
+        fn hidden(self, before: &GenSettings, now: &GenSettings) -> Option<Hidden> {
+            let Edit::Set(field, v) = self else { return None };
+            if field != Field::Freq && before.kind == Kind::Dc && field != Field::Offset {
+                return None; // refused, at every frequency
+            }
+            let step = (now.get(field) - before.get(field)).abs();
+            if matches!(field, Field::High | Field::Low) && step == 1 {
+                Some(Hidden::OneMillivolt)
+            } else if now.get(field) != v {
+                Some(Hidden::CutAtThePoint)
+            } else {
+                (step == 0).then_some(Hidden::AlreadyShown)
+            }
+        }
+    }
+
+    /// The settings after `edits` made one by one at the frequencies of a sweep (`points`, in uHz,
+    /// in turn) that started from `go`; those after the same edits without a sweep, with the values
+    /// asked for and with the values the points showed (an edit that changed nothing there left
+    /// out); what the points hid. A frequency the user sets ends the steps.
+    fn edits_in_a_sweep(
+        go: &GenSettings,
+        points: [i64; 2],
+        edits: &[Edit],
+    ) -> ([GenSettings; 3], Option<Hidden>) {
+        let (mut g, mut asked, mut shown, mut hidden) = (*go, *go, *go, None);
+        let mut kept = go.freq_dependent();
+        for (i, &edit) in edits.iter().enumerate() {
+            if kept.f_uhz == go.f_uhz {
+                g.set(Field::Freq, points[i % 2]);
+            }
+            let before = g;
+            user_edit(&mut g, &mut kept, |g| edit.apply(g));
+            hidden = hidden.max(edit.hidden(&before, &g));
+            edit.apply(&mut asked);
+            match edit {
+                Edit::Set(field, _) if g.get(field) == before.get(field) => {}
+                Edit::Set(field, _) => Edit::Set(field, g.get(field)).apply(&mut shown),
+                _ => edit.apply(&mut shown),
+            }
+        }
+        g.give_back(&kept);
+        ([g, asked, shown], hidden)
+    }
+
+    /// Every order of up to three edits of the levels, the load, Type DC and the frequency: after
+    /// the sweep the generator is as the same edits leave it without one. Where a point could not
+    /// show the value asked for, the value it showed counts.
+    #[test]
+    fn edits_in_a_sweep_end_on_what_they_give_without_one() {
+        const LOW: i64 = 1_000_000_000; // uHz
+        const HIGH: i64 = 30_000_000_000_000;
+        let mut edits = std::vec![
+            Edit::Type(Kind::Dc),
+            Edit::Type(Kind::Sine),
+            Edit::Load(None),
+            Edit::Load(Some(50)),
+            Edit::Set(Field::Freq, 5_000_000_000),
+            Edit::Set(Field::Freq, HIGH),
+        ];
+        for (field, values) in [
+            (Field::High, [1000, 2400, -301]),
+            (Field::Low, [-1000, 300, -2001]),
+            (Field::Ampl, [1000, 2001, 3500]),
+            (Field::Offset, [0, 500, -1201]),
+        ] {
+            edits.extend(values.map(|v| Edit::Set(field, v)));
+        }
+        let mut orders: std::vec::Vec<std::vec::Vec<Edit>> = std::vec![std::vec![]];
+        for (n, len) in [(0, 1), (1, 2), (2, 3)] {
+            let longer: std::vec::Vec<_> = orders
+                .iter()
+                .filter(|o| o.len() == n)
+                .flat_map(|o| edits.iter().map(move |&e| [o.as_slice(), &[e]].concat()))
+                .collect();
+            assert_eq!(longer.len(), edits.len().pow(len));
+            orders.extend(longer);
+        }
+        let default_cal = GenCal::parse(TABLE).unwrap();
+        let (mut cases, mut wrong) = (0u32, std::vec![]);
+        let mut hidden_cases = std::collections::BTreeMap::new();
+        for cal in [default_cal, low_at_30_mhz()] {
+            for (ohm, kind, freq, points) in [
+                (None, Kind::Sine, LOW, [HIGH, 2 * LOW]),
+                (None, Kind::Sine, HIGH, [LOW, HIGH / 2]),
+                (Some(50), Kind::Sine, LOW, [HIGH, 2 * LOW]),
+                (Some(50), Kind::Sine, HIGH, [LOW, HIGH / 2]),
+                (None, Kind::Dc, LOW, [HIGH, 2 * LOW]),
+                (None, Kind::Dc, HIGH, [LOW, HIGH / 2]),
+                (Some(50), Kind::Dc, LOW, [HIGH, 2 * LOW]),
+            ] {
+                for (ampl, offset) in [(1000, 0), (3000, 0), (4000, 500), (1501, -700)] {
+                    let mut go = GenSettings::new();
+                    go.set_cal(&cal);
+                    Edit::Load(ohm).apply(&mut go);
+                    go.set(Field::Freq, freq);
+                    go.set(Field::Ampl, ampl);
+                    go.set(Field::Offset, offset);
+                    go.set_kind(kind);
+                    for order in &orders {
+                        let (ends, hidden) = edits_in_a_sweep(&go, points, order);
+                        let [end, asked, shown] = ends.map(|g| {
+                            // the amplitude DC holds shows when it is left
+                            let mut left = g;
+                            left.set_kind(Kind::Sine);
+                            (g.saved_bytes(), left.saved_bytes())
+                        });
+                        cases += 1;
+                        if end != asked && hidden.is_some() {
+                            *hidden_cases.entry(hidden).or_insert(0u32) += 1;
+                        }
+                        let one_mv = hidden == Some(Hidden::OneMillivolt);
+                        if (end != asked && hidden.is_none()) || (end != shown && !one_mv) {
+                            wrong.push((ohm, kind, freq, ampl, offset, order.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("{cases} cases, {} wrong, not as asked: {hidden_cases:?}", wrong.len());
+        assert!(wrong.is_empty(), "{} of {cases}, first {:?}", wrong.len(), wrong[0]);
     }
 
     /// An edge the user set at the sweep's low frequency is cut to the period given back.

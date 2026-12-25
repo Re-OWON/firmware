@@ -218,7 +218,8 @@ impl GenSettings {
     /// frequency: a value the edit set goes into `kept`, what the end of the sweep gives back
     /// (`give_back`). A value that only follows the edit (a new Duty cuts the edges, an edge the
     /// other one, a new shape the frequency) leaves `kept` alone: it is what the limits of these
-    /// settings make of `point`. `kept` is not cut here, a later edit may make the room again.
+    /// settings make of `point`. The levels of `kept` are those the same edits give without a
+    /// sweep; the other values are not cut here, a later edit may make the room again.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn keep_edit(&self, kept: &mut FreqDependent, point: &FreqDependent) {
         if self.f_uhz != point.f_uhz.min(self.shape().max_uhz()) {
@@ -261,49 +262,52 @@ impl GenSettings {
         };
 
         follow.modulation = self.modulation; // the amplitude limit is that of the mode now
-        (follow.hi_mv, follow.lo_mv) = (point.hi_mv, point.lo_mv);
-        follow.reclamp_levels();
-        if self.kind == Kind::Dc {
-            follow.collapse_to_dc_levels(); // the shape's own levels, not an edit of the user
-        } else if point.dc_ampl != 0 {
-            follow.set(Field::Ampl, i64::from(point.dc_ampl)); // leaving DC gives it back
-        }
-        self.keep_levels(kept, follow);
+        follow.take_levels(point);
+        let mut end = *self;
+        end.give_back(kept);
+        self.edit_levels(&follow, &mut end);
+        (kept.hi_mv, kept.lo_mv) = (end.hi_mv, end.lo_mv);
+        kept.dc_ampl = end.freq_dependent().dc_ampl;
     }
 
-    /// The levels of `keep_edit`: `follow` holds what the limits make of the point's. A new Offset
-    /// keeps the amplitude of `kept`, a new amplitude its centre, a new High or Low the other
-    /// level.
+    /// The edit of the levels that made these settings out of `follow` (what the limits make of the
+    /// point's), made on `end`: a new Offset keeps the amplitude, a new amplitude the centre, a new
+    /// High or Low the other level.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn keep_levels(&self, kept: &mut FreqDependent, mut follow: GenSettings) {
-        if (self.hi_mv, self.lo_mv) == (follow.hi_mv, follow.lo_mv) {
-            return;
-        }
-        // kept holds DC's collapsed levels with the amplitude held before DC (`dc_ampl`): an edit
-        // of the levels makes that amplitude the real one
-        let (ampl, centre) = (kept.go_ampl(), kept.hi_mv + kept.lo_mv);
-        if kept.dc_ampl != 0 {
-            kept.hi_mv = (Self::centre_for(centre, ampl) + ampl) / 2;
-            (kept.lo_mv, kept.dc_ampl) = (kept.hi_mv - ampl, 0);
-        }
-        let (hi, lo) = (follow.hi_mv, follow.lo_mv);
-        let (ampl, centre) = if self.ampl() == follow.ampl() {
-            (ampl, self.centre())
-        } else if follow.set(Field::Ampl, i64::from(self.ampl()))
-            && (self.hi_mv, self.lo_mv) == (follow.hi_mv, follow.lo_mv)
-        {
-            (self.ampl(), centre)
+    fn edit_levels(&self, follow: &GenSettings, end: &mut GenSettings) {
+        let mut by_ampl = *follow;
+        by_ampl.set(Field::Ampl, i64::from(self.ampl()));
+        let fields: &[Field] = if self.ampl() == follow.ampl() {
+            &[Field::Offset]
+        } else if (self.hi_mv, self.lo_mv) == (by_ampl.hi_mv, by_ampl.lo_mv) {
+            &[Field::Ampl]
         } else {
-            if self.hi_mv != hi {
-                kept.hi_mv = self.hi_mv;
-            }
-            if self.lo_mv != lo {
-                kept.lo_mv = self.lo_mv;
-            }
-            return;
+            // High again: a Low below the other level of `end` makes the room for it
+            &[Field::High, Field::Low, Field::High]
         };
-        let hi = (Self::centre_for(centre, ampl) + ampl) / 2;
-        (kept.hi_mv, kept.lo_mv) = (hi, hi - ampl);
+        for &f in fields {
+            if self.get(f) != follow.get(f) {
+                end.set(f, self.get(f));
+            }
+        }
+    }
+
+    /// The levels of `from` in this shape, load and mode, as the same change of them without a
+    /// sweep leaves the levels: cut to the peak, in DC collapsed with the amplitude held, out of DC
+    /// with that amplitude again.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn take_levels(&mut self, from: &FreqDependent) {
+        (self.hi_mv, self.lo_mv) = (from.hi_mv, from.lo_mv);
+        self.reclamp_levels();
+        if self.kind == Kind::Dc {
+            self.pre_dc_ampl = from.dc_ampl;
+            if from.dc_ampl == 0 {
+                self.pre_dc_ampl = (from.hi_mv - from.lo_mv).min(i32::from(u16::MAX)) as u16;
+            }
+            self.collapse_to_dc_levels();
+        } else if from.dc_ampl != 0 {
+            self.set(Field::Ampl, i64::from(from.dc_ampl));
+        }
     }
 
     /// The end of a sweep: the frequency and the values its steps cut become those of `kept`, cut
@@ -334,20 +338,6 @@ impl GenSettings {
         self.set_mod(ModField::Cycles, i64::from(kept.count));
         self.set_mod(ModField::Period, i64::from(kept.burst_us));
         self.set_mod(ModField::Dev, i64::from(kept.dev_hz));
-        (self.hi_mv, self.lo_mv) = (kept.hi_mv, kept.lo_mv);
-        if self.kind == Kind::Dc {
-            // the Offset of the levels at the minimum amplitude; the amplitude of Go is the one
-            // held for leaving DC (none when it was the minimum)
-            let ampl = kept.go_ampl();
-            self.pre_dc_ampl =
-                if ampl > AMPL_MIN_MV { ampl.min(i32::from(u16::MAX)) as u16 } else { 0 };
-            self.collapse_to_dc_levels();
-        } else {
-            // The amplitude limit depends on the frequency: the amplitude of Go (in DC the one
-            // held) takes what the peak leaves around the centre kept, as `set` Ampl does, then
-            // a centre beyond the peak is cut.
-            self.set(Field::Ampl, i64::from(kept.go_ampl()));
-            self.reclamp_levels();
-        }
+        self.take_levels(kept);
     }
 }
