@@ -181,7 +181,7 @@ fn codec_round_trip_and_rejects() {
         let s = saved(k);
         encode(&s, &SlotOp::Keep, false, 0xFFFF_FFF0u32.wrapping_add(u32::from(k)), &mut b);
         assert_eq!(decode::<M>(&b), Some((0xFFFF_FFF0u32.wrapping_add(u32::from(k)), s)));
-        assert!(b[record_len(M) + 4..].iter().all(|&x| x == 0xFF));
+        assert!(crate::tests_blocks::no_value(&b, record_len(M) + 4));
     }
     let d = Saved {
         current: State { setup: Setup::default(), menu: [0; M], measures: 0 },
@@ -1346,7 +1346,8 @@ fn record_without_generator_loads(b: Sector) {
     encode(&want, &SlotOp::Keep, true, 8, &mut old);
     assert_eq!((old[..GN_AT] == n[..GN_AT], u16::from_le_bytes([n[4], n[5]])), (true, 6));
     assert!(
-        old[GN_AT..].iter().all(|&x| x == 0xFF) && n[GN_AT + GN_LEN..].iter().all(|&x| x == 0xFF)
+        crate::tests_blocks::no_value(&old, GN_AT)
+            && crate::tests_blocks::no_value(&n, GN_AT + GN_LEN)
     );
 }
 
@@ -1479,8 +1480,8 @@ fn half_gain_block_saved_loaded_and_kept() {
     let mut b = [0xFFu8; SECTOR];
     encode(&s, &SlotOp::Keep, false, 7, &mut b);
     assert!(
-        b[HG_AT..].iter().all(|&v| v == 0xFF),
-        "not measured = the record of a build before the block"
+        crate::tests_blocks::no_value(&b, HG_AT),
+        "not measured = no block, only the mark that says so"
     );
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     s.half_gain = [16_094, 0];

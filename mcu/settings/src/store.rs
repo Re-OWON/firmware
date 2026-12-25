@@ -136,7 +136,7 @@ impl Store {
         let mut hg: Option<(u32, [i16; 2])> = None;
         let mut ph: Option<(u32, CapPhase)> = None;
         let mut raw: Option<(u32, u32)> = None;
-        // per block (ENDS, GEN_ZERO, HALF_GAIN, PHASE): erased in the newest valid record
+        // per block (ENDS, GEN_ZERO, HALF_GAIN, PHASE): stored as none by the newest valid record
         let mut gone = [false; 4];
         // the caller's factory menu values: what a record with fewer menu values gets for the rest
         let defaults = out.as_deref().map_or([0; M], |o| o.current.menu);
@@ -162,15 +162,15 @@ impl Store {
                     self.last = Some(content_crc(buf, record_len(stored_m(buf))));
                     self.valid = Some(i);
                     gone = [blocks::ENDS, blocks::GEN_ZERO, blocks::HALF_GAIN, blocks::PHASE]
-                        .map(|b| b.is_erased(buf));
+                        .map(|b| b.is_cleared(buf));
                     found = true;
                 }
             }
         }
         if let Some(o) = out {
-            // A value that the newest valid record stored as none (its block is erased: console
-            // SCAL CLEAR) does not come back from the block of an older copy; a block that is torn
-            // there still does. Without a valid record (another VERSION, damage) the newest copy
+            // A value that the newest valid record stored as none (console SCAL CLEAR) does not come
+            // back from the block of an older copy; a block that is torn or missing there (a power
+            // cut during the write) still does. Without a valid record (another VERSION, damage) the newest copy
             // with the block wins as before.
             let seq = self.seq;
             let keep = |s: u32, k: usize| !(found && gone[k] && newer(seq, s));
