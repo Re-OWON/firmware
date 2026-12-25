@@ -122,6 +122,25 @@ impl PairReads {
 /// pixel shift in the read-back.
 pub(crate) const XW_NEIGHBOURS: [u8; 3] = [0x00, 0x05, 0x09];
 
+// FWA-52: no neighbour row takes a write in the register map (regs::ROW_KIND, regmap_v3): a later
+// map that gives one of them a writable row stops the build here, not as a wrong XW result.
+const _: () = {
+    let mut i = 0;
+    while i < XW_NEIGHBOURS.len() {
+        let row = XW_NEIGHBOURS[i];
+        match fpgamap::regs::ROW_KIND[row as usize] {
+            None | Some((_, fpgamap::regs::Kind::Read)) => {}
+            _ => panic!("XW_NEIGHBOURS: a row of the map takes a write"),
+        }
+        let mut k = 0;
+        while k < fpgamap::regs::KEYED_WRITES.len() {
+            assert!(fpgamap::regs::KEYED_WRITES[k].0 != row, "XW_NEIGHBOURS: a keyed write row");
+            k += 1;
+        }
+        i += 1;
+    }
+};
+
 /// Fills the band with the xorshift32 codes of (seed, frame `n`, band).
 fn draw_random_codes(f: &mut ui::Frame, seed: u32, n: u8) {
     let mut x = seed ^ (u32::from(n) << 24) ^ ((f.band() as u32 + 1).wrapping_mul(0x9E37_79B9));
