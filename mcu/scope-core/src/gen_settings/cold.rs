@@ -339,7 +339,8 @@ impl GenSettings {
             // the Offset of the levels at the minimum amplitude; the amplitude of Go is the one
             // held for leaving DC (none when it was the minimum)
             let ampl = kept.go_ampl();
-            self.pre_dc_ampl = if ampl > AMPL_MIN_MV { ampl.min(i32::from(u16::MAX)) as u16 } else { 0 };
+            self.pre_dc_ampl =
+                if ampl > AMPL_MIN_MV { ampl.min(i32::from(u16::MAX)) as u16 } else { 0 };
             self.collapse_to_dc_levels();
         } else {
             self.reclamp_levels(); // the amplitude limit depends on the frequency
