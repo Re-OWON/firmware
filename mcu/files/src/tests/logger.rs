@@ -370,7 +370,7 @@ fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
 fn each_type_of_a_row_is_written_in_the_unit_of_its_header() {
     let probe = Probe::X1;
     for k in 0..SINGLE_KINDS {
-        let kind = Kind::ALL[k as usize];
+        let kind = Kind::ALL[k];
         let (value, unit, number) = match kind {
             Kind::Freq => (Value::MilliHz(1_234_000), "Hz", "1234.000"),
             Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth => {
@@ -379,7 +379,7 @@ fn each_type_of_a_row_is_written_in_the_unit_of_its_header() {
             _ => (Value::Uv(-1_234_000), "V", "-1.234000"),
         };
         let mut values = [None; Kind::COUNT];
-        values[k as usize] = Some(value);
+        values[k] = Some(value);
         let mask = 1u16 << k;
         let head = header(LogSource::Scope { mask, ch: Source::CH1, probe }, 0);
         assert!(
