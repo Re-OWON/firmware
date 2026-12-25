@@ -1,13 +1,15 @@
 #!/bin/bash
 # Fail if vendor/TD-derived files or content are in a revision range or the index.
 # usage: check-no-vendor.sh [<rev-range>... |--staged]   (a bare revision such as HEAD = its whole history)   (default: --staged)
+#        check-no-vendor.sh --pre-push [REMOTE]   as the pre-push hook: reads the pushed refs on stdin, checks what is sent
 #        check-no-vendor.sh --selftest
 # rc 0 = clean, rc 1 = hits (listed on stdout), rc 2 = usage/git error.
 set -u
 
 # Paths: vendor / stock / device images and dumps, TD files, crash dumps. Lines: TD version stamps, decompiler names of
 # the stock firmware (routine / variable / label names, decompile line refs).
-PATH_RE='(\.bba$|\.[bB][iI][nN]$|\.upp$|\.hex$|decrypted|(^|/)eagle_macro\.v$|(^|/)td503/|(^|/)TD_5\.0\.3|_NL/|(^|/)rustc-ice-|(^|/)awgu/|(^|/)toolchain/ext/)'
+PATH_RE='(\.bba$|\.[bB][iI][nN]$|\.[uU][pP][pP]$|\.[hH][eE][xX]$|decrypted'
+PATH_RE+='|(^|/)eagle_macro\.v$|(^|/)td503/|(^|/)TD_5\.0\.3|_NL/|(^|/)rustc-ice-|(^|/)awgu/|(^|/)toolchain/ext/)'
 LINE_RE='TD_5\.0\.3_28716|FUN_[0-9a-fA-F]{6,8}|DAT_[0-9a-fA-F]{6,8}|LAB_[0-9a-f]{8}|all\.c:[0-9]'
 # Personal paths.
 HOME_RE='/home/[a-z]'
@@ -41,6 +43,25 @@ check() {
     return $hits
 }
 
+# pre-push hook: stdin holds "<local ref> <local sha> <remote ref> <remote sha>" per pushed ref. A new remote ref is
+# checked from its tip back to what the remote's tracking refs already hold, an update from the old to the new tip; a
+# deletion sends nothing. Not HEAD: another branch than the checked-out one can be pushed.
+pre_push() {
+    local rc=0 c zero='^0+$' sha rsha
+    local -a range
+    while read -r _ sha _ rsha; do
+        [[ $sha =~ $zero ]] && continue
+        if [[ $rsha =~ $zero ]]; then
+            range=("$sha"); [ -n "${1:-}" ] && range+=(--not "--remotes=$1")
+        else
+            range=("$rsha..$sha")
+        fi
+        check "${range[@]}"; c=$?
+        [ "$c" -gt "$rc" ] && rc=$c
+    done
+    return $rc
+}
+
 selftest() {
     local self t rc
     self=$(readlink -f "$0")
@@ -60,12 +81,29 @@ selftest() {
     echo "--- guard output for the bad range:"
     "$self" "$base..HEAD"; rc=$?
     [ $rc -eq 1 ] && echo "PASS(expected FAIL): bad range rc=1" || { echo "FAIL: bad range rc=$rc (want 1)"; exit 1; }
+    local name
+    for name in SCOPE.UPP scope.upp dump.HEX; do
+        base=$(git rev-parse HEAD)
+        echo x > "$name"; git add "$name"; git commit -q -m "$name"
+        "$self" "$base..HEAD" >/dev/null; rc=$?
+        [ $rc -eq 1 ] && echo "PASS(expected FAIL): $name rc=1" || { echo "FAIL: $name rc=$rc (want 1)"; exit 1; }
+    done
+    local z=0000000000000000000000000000000000000000 bad root
+    bad=$(git rev-parse HEAD); root=$(git rev-list --max-parents=0 HEAD)
+    git checkout -q -b clean-b "$root"           # the checked-out branch is clean, the bad one is only pushed
+    "$self" --pre-push origin <<< "refs/heads/main $bad refs/heads/main $z" >/dev/null; rc=$?
+    [ $rc -eq 1 ] && echo "PASS(expected FAIL): push of a new branch that is not checked out rc=1" || { echo "FAIL: pre-push new ref rc=$rc (want 1)"; exit 1; }
+    "$self" --pre-push origin <<< "refs/heads/main $bad refs/heads/main $root" >/dev/null; rc=$?
+    [ $rc -eq 1 ] && echo "PASS(expected FAIL): push of an update that is not checked out rc=1" || { echo "FAIL: pre-push update rc=$rc (want 1)"; exit 1; }
+    "$self" --pre-push origin <<< "refs/heads/clean-b $root refs/heads/clean-b $z"$'\n'"(delete) $z refs/heads/gone $bad" >/dev/null; rc=$?
+    [ $rc -eq 0 ] && echo "PASS: pre-push of a clean ref and a deletion rc=0" || { echo "FAIL: pre-push clean rc=$rc (want 0)"; exit 1; }
     echo "(scratch repo left in $t)"
     echo "selftest ok"
 }
 
 case "${1:-}" in
     --selftest) selftest ;;
-    -h|--help) sed -n '2,5p' "$0" ;;
+    --pre-push) pre_push "${2:-}" ;;
+    -h|--help) sed -n '2,6p' "$0" ;;
     *) check "$@" ;;
 esac
