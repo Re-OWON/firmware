@@ -1004,7 +1004,8 @@ fn saved_record_loads_into_user_settings() {
     );
 }
 
-/// The saved state after a restart: the record written and read, then the fw's start (`App::fresh`, `App::load_boot`).
+/// The saved state after a restart: the record written and read, then the fw's start
+/// (`App::fresh`, `App::load_boot`).
 fn restarted(st: crate::command::SavedState) -> App {
     use settings::{Context, Saved, SlotOp, Slots, decode, encode};
     use ui::menu::SETTINGS;
@@ -2979,8 +2980,8 @@ fn a_changed_part_of_the_stored_state_is_marked_once() {
 /// (`App::fresh`, `App::load_boot`; fw pass::boot new_app). It is the App the old start built:
 /// the choices loaded apart (`load_settings`), then `App::new(setup, choices)`.
 /// A record that differs from the defaults in the Setup (time base, trigger level), the choices
-/// (trigger mode, probe, Ch2 switch) and the measures; the defaults record. It fails when `load_boot` skips the load
-/// of the choices, the Setup, the menu-derived Setup fields (`put_choices`) or the armed sweep.
+/// (trigger mode, probe, Ch2 switch) and the measures; the defaults record. It fails when
+/// `load_boot` skips the load of the choices, the Setup, the menu-derived Setup fields (`put_choices`) or the armed sweep.
 #[test]
 fn start_in_place_is_the_app_of_choices_loaded_apart() {
     use scope_core::acq::Sweep;
@@ -2993,7 +2994,8 @@ fn start_in_place_is_the_app_of_choices_loaded_apart() {
     };
     let mut changed = plain;
     changed.setup.sweep = Sweep::Normal;
-    changed.menu[Setting::TriggerMode as usize] = 2; // Single (scope-core user/values.rs MODE_SINGLE)
+    // Single (scope-core user/values.rs MODE_SINGLE)
+    changed.menu[Setting::TriggerMode as usize] = 2;
     changed.setup.tb = 9;
     changed.setup.trig_level_px = -17;
     changed.menu[Setting::Ch1Probe as usize] = 1;

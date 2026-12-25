@@ -173,12 +173,13 @@ impl App {
         app
     }
 
-    /// The App of the defaults, the first half of the fw's start (`load_boot` is the second). Inlined,
-    /// the fw builds it in its slot (pass::boot::new_app). Each value is built in its field, no
-    /// copy of it lives beside the App.
+    /// The App of the defaults, the first half of the fw's start (`load_boot` is the second).
+    /// Inlined, the fw builds it in its slot (pass::boot::new_app). Each value is built in its
+    /// field, no copy of it lives beside the App.
     #[inline(always)]
     pub fn fresh() -> App {
-        // The generator defaults are built twice: the first value is gone before the App is written.
+        // The generator defaults are built twice: the first value is gone before the App is
+        // written.
         let (arb_prev, arb_cut) = {
             let gen = GenSettings::new();
             (gen.type_pair(), generator::TypeCut::new(&gen, &gen))
