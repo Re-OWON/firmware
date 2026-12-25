@@ -84,7 +84,13 @@ impl App {
         if refused {
             self.show_start_note(note, ms);
         } else if done {
-            self.settings.set_trigger(next.trig_source, next.slope, next.sweep, next.trig_ac);
+            self.settings.set_trigger(
+                next.trig_source,
+                next.slope,
+                next.sweep,
+                next.trig_ac,
+                next.trig_qual,
+            );
             *self.user = next;
             scope_core::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));
         }

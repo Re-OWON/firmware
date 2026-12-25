@@ -439,9 +439,14 @@ fn stop_during_an_autoset_holds_the_pass_and_run_takes_the_user_setup() {
 #[test]
 fn autoset_runs_and_ends_with_an_edge_trigger_and_no_holdoff() {
     use scope_core::acq::{TrigKind, TrigQual};
-    for kind in
-        [TrigKind::Pulse, TrigKind::Timeout, TrigKind::Runt, TrigKind::Slope, TrigKind::Window]
-    {
+    for kind in [
+        TrigKind::Pulse,
+        TrigKind::Timeout,
+        TrigKind::Runt,
+        TrigKind::Slope,
+        TrigKind::Window,
+        TrigKind::Serial,
+    ] {
         let mut u = Unit::boot();
         u.app.settings.set(Setting::TriggerType, kind as u8);
         u.app.settings.set(Setting::TriggerTime, 9);
