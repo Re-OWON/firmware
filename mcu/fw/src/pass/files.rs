@@ -38,7 +38,7 @@ fn files_idle(w: &mut Work<'_>) -> bool {
         && band_quiet
         && files.saver.quiet(usb.disk.blocks_written())
         && files.exports.idle()
-        && !files.log.active()
+        && files.log.idle()
         && !files.arb.active()
 }
 
@@ -129,7 +129,7 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     let o = files.exports.fft_csv.poll(&mut drive, acq.shadow.fft_traces(), ms);
     export_end(o, ui, usb.cdc_tx, ms);
     drop(kick);
-    if w.files.log.active() {
+    if !w.files.log.idle() {
         log_step(hw, w, ms);
     }
     if w.files.arb.rendering() {
