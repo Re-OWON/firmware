@@ -18,7 +18,7 @@ PROBES = [
     ('sizes', 'fn gate_probe_long() {\n' + '    let _ = 0;\n' * 105 + '}\n', None),
     ('sizes', 'fn gate_probe_args(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {}\n', None),
     ('sizes', 'const GATE_PROBE: u8 = 0;\n' * 850, None),
-    ('sizes', '\n# ' + 'x' * 170 + '\n', 'toolchain/check/xlang.sh'),
+    ('sizes', '\n# ' + 'x' * 170 + '\n', 'toolchain/check/code_gate.sh'),
     ('edges', "\n[target.'cfg(unix)'.dependencies]\nfw = { path = \"../fw\" }\n", 'mcu/dmm/Cargo.toml'),
     ('paths', '#[path = "../../drivers/src/clock.rs"]\nmod gate_probe;\n', None),
     ('inputs', 'static GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n', 'mcu/boot/src/lib.rs'),
