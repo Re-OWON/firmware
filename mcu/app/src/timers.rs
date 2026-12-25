@@ -1,7 +1,8 @@
 //! Timers: backlight time, auto dim, auto shutdown and turned-on time (HDS300 manual p20). Pure
-//! logic; the fw feeds it the uptime ms. Changing a setting restarts its count.
-//! - Backlight time (30 / 60 / 120 s / Unlimited): dark that long after the last key press. A key
-//!   press while dark only relights; it and its auto-repeats do not act.
+//! logic; the fw feeds it the uptime ms.
+//! - Backlight time (30 / 60 / 120 s / Unlimited): dark that long after the last key press or
+//!   change of this setting by SCPI, which also relights. A key press while dark only relights; it
+//!   and its auto-repeats do not act.
 //! - Auto dim (Off / 15 / 30 / 60 s, default Off): on battery only; any key restores the duty and
 //!   acts. A dark backlight wins over the dim.
 //! - Shutdown time (10 / 30 / 60 min / Unlimited, default Unlimited): power-off that long after the
@@ -173,10 +174,14 @@ impl Timers {
         self.last_activity_ms = now_ms;
     }
 
-    /// A setting change restarts both counts (`key` already did for a key press; SCPI / a settings recall call this).
-    pub fn restart(&mut self, now_ms: u32) {
-        self.last_key_ms = now_ms;
-        self.last_activity_ms = now_ms;
+    /// The choices after a remote message at `now_ms` (`before` = ahead of it): another Backlight
+    /// time lights the lamp and counts from now, as chosen by a key. The next sweep writes the
+    /// duty.
+    pub fn remote_choices(&mut self, now_ms: u32, before: Limits, after: Limits) {
+        if after.backlight != before.backlight {
+            self.last_key_ms = now_ms;
+            self.light();
+        }
     }
 
     /// The fw's periodic poll: `active` (remote use, or a busy task of the fw's task list: a running Self-cal, CSV save,
@@ -259,6 +264,26 @@ mod tests {
         assert_eq!(t.key(61_000, 0), KeyDone { used: KeyUse::Wake, relit: true });
         assert_eq!(t.key(61_500, 1), KeyDone { used: KeyUse::Swallow, relit: false });
         assert!(!t.light());
+    }
+
+    #[test]
+    fn a_backlight_time_set_by_scpi_relights_and_counts_anew() {
+        let (short, long) = (at(0, UNLIMITED, 0), at(1, UNLIMITED, 0));
+        for after in [long, at(UNLIMITED, UNLIMITED, 0)] {
+            let mut t = Timers::new(0);
+            assert_eq!(t.poll(30_000, false, short, false), Due::BacklightOff);
+            t.remote_choices(40_000, short, short);
+            assert!(dark(&t), "nothing changed: a polling script keeps it dark");
+            t.remote_choices(40_000, short, after);
+            assert_eq!(t.lamp(), Lamp::Lit);
+            assert_eq!(t.poll(99_999, false, after, false), Due::Nothing);
+            assert_eq!(t.key(99_999, 0).used, KeyUse::Act);
+        }
+        // a shorter time counts from its choice, not from the last key
+        let mut t = Timers::new(0);
+        t.remote_choices(50_000, long, short);
+        assert_eq!(t.poll(79_999, false, short, false), Due::Nothing);
+        assert_eq!(t.poll(80_000, false, short, false), Due::BacklightOff);
     }
 
     #[test]

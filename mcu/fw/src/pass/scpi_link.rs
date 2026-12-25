@@ -5,6 +5,7 @@ use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, UiState, UsbState};
 use app::scpi_tree::Status;
+use app::timers::Limits;
 use core::cell::LazyCell;
 
 /// The start of a message or of its resumed run (scpi_apply follows each run, so no op is pending
@@ -105,6 +106,7 @@ pub(crate) fn scpi_apply(
     let Hw { fpga, dma, clock, .. } = hw;
     selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Key);
     let mode_before = acq.app.mode();
+    let limits_before = Limits::chosen(acq.app.settings());
     // autoset end, Mode, Trigger Center wait, menu values, Setup, generator, Run/Stop, Autoset (host-tested)
     let done = {
         let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, *clock);
@@ -113,6 +115,7 @@ pub(crate) fn scpi_apply(
         app::scpi_link::scpi_apply(app, &mut ports, i, |u| files.ref_io.sync_menu(u), ms)
     };
     let mut failed = done.failed;
+    ui.timers.remote_choices(ms, limits_before, Limits::chosen(acq.app.settings()));
     if acq.app.mode() != mode_before {
         ui.menu.close(); // like the Mode key (pass::keys), a menu does not follow `:MODe` to the next screen
     }
