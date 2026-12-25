@@ -875,9 +875,8 @@ pub(crate) mod tests {
         GenCal::parse(&device_table()).unwrap()
     }
 
-    /// An erased or damaged record is refused, by `parse` and by `parse_master`: all 0xFF, all 0x00,
-    /// a band gain word of 0 or 0xFFFF, the offset line outside the PWM period; the made-up record
-    /// parses.
+    /// The largest level at a load stays inside the open-circuit limit: the exact bound in volts at
+    /// the load times (R + 50), for every load and limit.
     #[test]
     fn largest_level_at_the_load_stays_inside_the_open_circuit_limit() {
         for ohm in [1, 50, 75, 600, 10_000] {
@@ -892,6 +891,9 @@ pub(crate) mod tests {
         assert_eq!(Load::HighZ.at_load_max(4999), 4999);
     }
 
+    /// An erased or damaged record is refused, by `parse` and by `parse_master`: all 0xFF, all 0x00,
+    /// a band gain word of 0 or 0xFFFF, the offset line outside the PWM period; the made-up record
+    /// parses.
     #[test]
     fn damaged_record_is_refused() {
         let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
@@ -1129,11 +1131,11 @@ pub(crate) mod tests {
     fn max_mv_at_frequency() {
         let c = cal();
         let f = |mhz: u64| mhz * 1_000_000_000_000;
-        // 1 kHz: the flatness is 0, the record's top gain 54227 fits: the limit is the record's.
+        // 1 kHz: the flatness is 0, the record's top gain fits: the limit is the record's.
         assert_eq!(c.max_mv_at(1_000_000_000), c.max_mv());
         for mhz in [25, 30, 40, 50] {
             let m = c.max_mv_at(f(mhz));
-            // 25 MHz: 54227 x 1.1531 = 62530 still fits (the limit stays the record's); from 30 MHz on it overflows.
+            // 25 MHz: the top gain x the flatness factor still fits (the instrument's record: 54227 x 1.1531 = 62530; the limit stays the record's); from 30 MHz on it overflows.
             assert_eq!(m < c.max_mv(), mhz >= 30, "{mhz} MHz");
             let raw = |a| band_gain(&c.bands[1], c.flat_mode, c.flat_corr(f(mhz)), a);
             assert!(raw(m) <= 0xFFFF && c.gain(m, f(mhz)) <= 0xFFFF, "{mhz} MHz fits");

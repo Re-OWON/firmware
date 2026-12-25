@@ -407,11 +407,15 @@ fn pulse_rows() {
     assert_eq!(g.get(Field::Duty), 999);
     g.select(Row::Edge);
     assert_eq!(g.field(), Field::Rise);
+    // the low part is 1 us: both edges together are at most 2 us
+    g.set(Field::Rise, 20_000);
+    assert_eq!(g.get(Field::Rise), 2000);
+    g.set(Field::Duty, 500);
     g.set(Field::Rise, 20);
     g.key(Key::F2);
     assert_eq!(g.field(), Field::Fall);
     g.key(Key::Up);
-    assert_eq!(g.gen().shape, Shape::Pulse { duty: 999, rise_ns: 20, fall_ns: 1 });
+    assert_eq!(g.gen().shape, Shape::Pulse { duty: 500, rise_ns: 20, fall_ns: 1 });
     // Edges at most half the period.
     g.set(Field::Fall, 10_000_000);
     assert_eq!(g.get(Field::Fall), 500_000);
@@ -999,6 +1003,9 @@ fn fm_rows() {
     // Sine 1 kHz: the deviation stays below the carrier (999 Hz), `dev_limit_hz`.
     let lim = scope_core::gen_settings::GenMod::dev_limit_hz(g.f_uhz(), g.shape().max_uhz());
     assert_eq!(lim, 999);
+    // the mode starts with the deviation the output has (not the 10 kHz of power-up): Up at the
+    // limit does not move it
+    assert_eq!(g.modulation().f2_hz(), lim);
     g.key(Key::Up);
     assert_eq!(g.modulation().f2_hz(), lim);
     press(&mut g, Key::Right, 3);
