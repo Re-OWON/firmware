@@ -1627,49 +1627,69 @@ fn gen_bands_outside_the_preview_take_no_samples() {
 
 // ---- the GEN preview cache ----
 
-/// With the preview cache filled for the shown setting (as the fw's pass_draw does before the sweep), every band of
-/// the GEN page takes 0 `gen::Sampler::at` and the page renders as the gold; an unchanged setting refills nothing,
-/// a change of the table (shape, or a Pulse's frequency) refills it with at most 150 (`gen::PREVIEW_COLS`), a change
-/// that keeps the table (a Sine's frequency) with none; a file ARB takes none (its table preview is drawn).
+/// With the preview cache filled for the shown setting (as the fw's pass_draw does before the
+/// sweep), the bands of the GEN page draw the curve the cache holds (a sentinel written into it
+/// shows in every column: the band draw does not sample again) and the page renders as the gold; an
+/// unchanged setting refills nothing (a sentinel in the cache survives `update`), a change of the
+/// table (shape, or a Pulse's frequency) refills it with at most 150 (`gen::PREVIEW_COLS`: every
+/// column of the sentinel is replaced), a change that keeps the table (a Sine's frequency) with
+/// none; a file ARB takes none (its table preview is drawn).
 #[test]
 fn gen_preview_cache_takes_no_sample_per_band() {
-    use crate::gen_screen::sample_count;
+    use crate::gen_screen::page;
     use fpgamap::gen::{Gen, PREVIEW_COLS, Shape};
+    /// Above every row offset (`page::PREVIEW_H` = 60).
+    const SENT: u8 = u8::MAX;
+    const _: () = assert!((page::PREVIEW_H as u8) < SENT);
     let fnv = |img: &Image| {
         img.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |a, &x| {
             (a ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3)
         })
     };
-    let bands = |o: &Own, name: &str| {
-        let v = view(o, Page::Gen, Overlay::None);
-        let mut f = Box::new(Frame::new());
-        for b in 0..BANDS {
-            f.begin(b);
-            sample_count::take_at();
-            screen::draw(&mut f, &v, false);
-            assert_eq!(sample_count::take_at(), 0, "{name} band {b}: Sampler::at in the band draw");
-        }
+    // the columns of the cache that differ from the sentinel = the columns a fill wrote
+    let written = |o: &Own| o.fx.gen_preview.vals.iter().filter(|&&v| v != SENT).count();
+    // the bands draw the held curve: a constant offset `off` in the cache is a line `off` rows
+    // above the curve's bottom row (every pixel column of the preview), which the render of another
+    // offset does not have there
+    let held_line = |o: &mut Own, off: u8| {
+        o.fx.gen_preview.vals = [off; PREVIEW_COLS];
+        render(|f| screen::draw(f, &view(o, Page::Gen, Overlay::None), false))
     };
     for (name, mut o) in gen_corpus() {
-        sample_count::take_at();
-        o.fx.gen_preview.update(&o.fx.gen);
-        let n = sample_count::take_at();
         let file = matches!(o.fx.gen.shape(), Shape::File(_));
-        assert_eq!(n, if file { 0 } else { PREVIEW_COLS as u32 }, "{name}: fill");
-        assert!(n <= 150, "{name}: fill {n}");
-        bands(&o, name);
-        // the cached curve renders as the sampled one (gold)
-        let got = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
-        // (against the sampled render)
-        let keep = o.fx.gen_preview;
         o.fx.gen_preview = crate::gen_screen::PreviewCache::EMPTY;
-        let gold = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
-        o.fx.gen_preview = keep;
-        sample_count::take_at();
-        assert_eq!(got, gold, "{name}: cached render");
-        // unchanged setting: no refill
+        o.fx.gen_preview.vals = [SENT; PREVIEW_COLS];
         o.fx.gen_preview.update(&o.fx.gen);
-        assert_eq!(sample_count::take_at(), 0, "{name}: unchanged setting refilled");
+        let n = written(&o);
+        assert_eq!(n, if file { 0 } else { PREVIEW_COLS }, "{name}: fill");
+        assert!(n <= 150, "{name}: fill {n}");
+        if !file {
+            // the cached curve renders as the sampled one (gold)
+            let got = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
+            let keep = o.fx.gen_preview;
+            o.fx.gen_preview = crate::gen_screen::PreviewCache::EMPTY;
+            let gold =
+                fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
+            o.fx.gen_preview = keep;
+            assert_eq!(got, gold, "{name}: cached render");
+            // the bands draw what the cache holds (no band samples again)
+            let (a, b) = (held_line(&mut o, 20), held_line(&mut o, 40));
+            for x in crate::gen_screen::PREVIEW.x0..=crate::gen_screen::PREVIEW.x1 {
+                for off in [20, 40] {
+                    let y = (page::CURVE_BOTTOM - off) as usize;
+                    assert_ne!(
+                        a.get(x as usize, y),
+                        b.get(x as usize, y),
+                        "{name}: column {x}, offset {off}"
+                    );
+                }
+            }
+            o.fx.gen_preview = keep;
+        }
+        // unchanged setting: no refill
+        o.fx.gen_preview.vals = [SENT; PREVIEW_COLS];
+        o.fx.gen_preview.update(&o.fx.gen);
+        assert_eq!(written(&o), 0, "{name}: unchanged setting refilled");
     }
     // setting changes: (from, to, refills)
     let pulse = |f_uhz| Gen {
@@ -1690,19 +1710,24 @@ fn gen_preview_cache_takes_no_sample_per_band() {
         fx.gen_ui.take(&mut fx.gen, Some(&from));
         fx.gen_preview.update(&fx.gen);
         fx.gen_ui.take(&mut fx.gen, Some(&to));
-        sample_count::take_at();
+        let before = fx.gen_preview;
         fx.gen_preview.update(&fx.gen);
-        let n = sample_count::take_at();
-        assert_eq!(n, if refill { PREVIEW_COLS as u32 } else { 0 }, "{from:?} -> {to:?}");
-        assert!(n <= 150);
-        bands(&o, "changed");
         // the refilled curve is the new setting's: the render equals the uncached one
         let mut fresh = own();
-        let Own { fx, .. } = &mut fresh;
-        fx.gen_ui.take(&mut fx.gen, Some(&to));
+        let Own { fx: fresh_fx, .. } = &mut fresh;
+        fresh_fx.gen_ui.take(&mut fresh_fx.gen, Some(&to));
         let draw =
             |o: &Own| fnv(&render(|f| screen::draw(f, &view(o, Page::Gen, Overlay::None), false)));
         assert_eq!(draw(&o), draw(&fresh), "{from:?} -> {to:?}: render");
+        // a sentinel in the cache of `from`: replaced in every column when the table changes, else
+        // it survives
+        o.fx.gen_preview = before;
+        o.fx.gen_preview.vals = [SENT; PREVIEW_COLS];
+        let Own { fx, .. } = &mut o;
+        fx.gen_preview.update(&fx.gen);
+        let n = written(&o);
+        assert_eq!(n, if refill { PREVIEW_COLS } else { 0 }, "{from:?} -> {to:?}");
+        assert!(n <= 150);
     }
 }
 

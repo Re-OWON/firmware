@@ -73,7 +73,9 @@ pub struct PreviewCache {
     /// The setting the values are of (shape + frequency; the other fields do not change the table);
     /// None = empty.
     key: Option<Gen>,
-    vals: [u8; gen::PREVIEW_COLS],
+    /// The row offsets (`row_off`) of one period; the tests write a sentinel into it to see a
+    /// refill.
+    pub(crate) vals: [u8; gen::PREVIEW_COLS],
 }
 
 /// The preview's curve height in rows (the page's `PREVIEW_H`); the row offset of a sample fits a
@@ -105,7 +107,7 @@ impl PreviewCache {
         let sampler = gen::Sampler::new(shape, f_uhz);
         for (c, v) in self.vals.iter_mut().enumerate() {
             #[cfg(test)]
-            sample_count::bump_at();
+            sample_count::bump();
             *v = row_off(sampler.at(c * gen::TABLE_LEN / gen::PREVIEW_COLS));
         }
         self.key = Some(Gen { shape, f_uhz, ..Gen::default() });
@@ -126,7 +128,7 @@ impl Default for PreviewCache {
 }
 
 /// The preview samples taken on this thread (one per file-table column drawn, one per
-/// `gen::Sampler::at` of `PreviewCache::fill`); `take_at` = the `gen::Sampler::at` calls alone.
+/// `gen::Sampler::at` of `PreviewCache::fill`).
 #[cfg(test)]
 pub(crate) mod sample_count {
     extern crate std;
@@ -137,16 +139,6 @@ pub(crate) mod sample_count {
     /// The count since the last `take`.
     pub(crate) fn take() -> u32 {
         N.with(|n| n.replace(0))
-    }
-    std::thread_local!(static AT: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
-    /// A `gen::Sampler::at` (`take` counts it too).
-    pub(crate) fn bump_at() {
-        bump();
-        AT.with(|n| n.set(n.get() + 1));
-    }
-    /// The `gen::Sampler::at` count since the last `take_at`.
-    pub(crate) fn take_at() -> u32 {
-        AT.with(|n| n.replace(0))
     }
 }
 
