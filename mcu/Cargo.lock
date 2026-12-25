@@ -10,6 +10,7 @@ dependencies = [
  "fat",
  "fpga-model",
  "fpgamap",
+ "scope-core",
  "scpi",
  "settings",
  "ui",
@@ -141,6 +142,7 @@ name = "dump-collect"
 version = "0.1.0"
 dependencies = [
  "fpgamap",
+ "scope-core",
 ]
 
 [[package]]
@@ -200,6 +202,7 @@ dependencies = [
  "fat",
  "fpga-model",
  "fpgamap",
+ "scope-core",
  "settings",
 ]
 
@@ -283,6 +286,7 @@ dependencies = [
  "fpga-model",
  "fpgamap",
  "gd32f3",
+ "scope-core",
  "scpi",
  "sessionguard",
  "settings",
@@ -480,6 +484,7 @@ dependencies = [
  "fpga-model",
  "fpgamap",
  "recorded",
+ "scope-core",
  "ui",
 ]
 

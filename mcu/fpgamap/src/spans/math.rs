@@ -6,9 +6,9 @@ use super::{
     read_source,
 };
 use crate::Bus;
-use crate::meas_stream::code;
-use crate::trig_align::{self, Align};
-use crate::window::ChanY;
+use scope_core::meas_stream::code;
+use scope_core::trig_align::{self, Align};
+use scope_core::window::ChanY;
 
 /// The lanes a Math read draws into.
 pub struct MathLanes<'a> {
@@ -19,9 +19,9 @@ pub struct MathLanes<'a> {
     pub math: &'a mut [Span; SPAN_COLS],
 }
 
-/// The state of a paired display read drawn over several plan steps (take::DISPLAY_CHUNK_POPS): the
-/// column binning of the lanes and the LPF state after the record indices drawn so far, kept by
-/// the shadow run between the steps (`display_math`).
+/// The state of a paired display read drawn over several plan steps
+/// (scope_core::take::DISPLAY_CHUNK_POPS): the column binning of the lanes and the LPF state after
+/// the record indices drawn so far, kept by the shadow run between the steps (`display_math`).
 #[derive(Clone, Copy, Debug)]
 pub struct MathResume {
     /// CH1, CH2, the Math trace.
@@ -52,7 +52,7 @@ impl<'a> MathTraces<'a> {
     fn new(
         lanes: MathLanes<'a>,
         read: &DisplayRead,
-        drawn: &crate::window::Window,
+        drawn: &scope_core::window::Window,
         kept: Option<[ColumnPos; 3]>,
     ) -> Self {
         let style = Style::of(read.vectors, read.win.mode);
@@ -134,7 +134,7 @@ fn display_math_interp<B: Bus>(
     // Math LPF: the read's `lead` samples first, filtered only (from the first sample of the
     // record on); then the INTERP source window as without it
     let mut lpf = scope_core::chan_math::Lpf::of(&math);
-    let start = crate::window::take_window(win).first() - i32::from(lead);
+    let start = scope_core::window::take_window(win).first() - i32::from(lead);
     let unwritten = (part.samples(acq).lo as i32 - start).clamp(0, i32::from(lead)) as u16;
     crate::window::pop_points(bus, false, unwritten, |_| {});
     crate::window::pop_points(bus, false, lead - unwritten, |[a, b]| {
@@ -153,10 +153,10 @@ fn display_math_interp<B: Bus>(
     };
     // the columns outside the record move with the trace
     traces.set_mask(part.mask_at(acq, win, skip));
-    let mut sh = crate::interp::Shift::<2>::with_skip(ratio, win.win_len, skip);
+    let mut sh = scope_core::interp::Shift::<2>::with_skip(ratio, win.win_len, skip);
     // Math LPF: the filter runs per source sample, its codes (pos added back) interpolated like a
     // lane
-    let mut shf = crate::interp::Shift::<1>::with_skip(ratio, win.win_len, skip);
+    let mut shf = scope_core::interp::Shift::<1>::with_skip(ratio, win.win_len, skip);
     let mut draw = |v: [i8; 2]| {
         let plain = lpf.is_none();
         sh.push(v, |[a, b]| {
@@ -231,11 +231,11 @@ impl PairDraw {
 /// lanes and the Math trace start `skip` outputs late.
 ///
 /// `piece` = (the read's first index of this piece, its count of FIFO words): a PASS / ZIP read may
-/// come in pieces (take::DISPLAY_CHUNK_POPS), in order; an INTERP read is one piece. `resume` =
-/// None at the read's start (the lanes are cleared), the state of the earlier pieces after it; the
-/// read's last piece finishes the lanes and leaves None. Without `resume` this one call finishes
-/// the lanes after its count. The pops, filter and drawn points of the pieces equal one call over
-/// the whole read (test lpf_zip_display_read_through_the_plan).
+/// come in pieces (scope_core::take::DISPLAY_CHUNK_POPS), in order; an INTERP read is one piece.
+/// `resume` = None at the read's start (the lanes are cleared), the state of the earlier pieces
+/// after it; the read's last piece finishes the lanes and leaves None. Without `resume` this one
+/// call finishes the lanes after its count. The pops, filter and drawn points of the pieces equal
+/// one call over the whole read (test lpf_zip_display_read_through_the_plan).
 ///
 /// Err = a burst failed (the lanes are then partly drawn; the caller aborts the run).
 #[inline(never)]
@@ -250,7 +250,7 @@ pub fn display_math<B: Bus + crate::Burst>(
     mut resume: Option<&mut Option<MathResume>>,
     align: &mut Align,
 ) -> Result<(), B::Error> {
-    use crate::window::{Mode, Window};
+    use scope_core::window::{Mode, Window};
     let DisplayRead { win, acq, part, .. } = *read;
     // Math LPF (chan_math::display_read): a ZIP window read as a PASS window of its span, `lead`
     // samples filtered but not drawn; `drawn` = the window of the drawn points

@@ -5,9 +5,9 @@ extern crate std;
 use crate::csv::{CsvIo, Wanted};
 use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, Outcome, SECTOR};
 use fat::{Sector, Volume};
-use fpgamap::acquire::RecordView;
-use fpgamap::readout::ReadOut;
-use fpgamap::start::Setup;
+use scope_core::readout::ReadOut;
+use scope_core::record_view::RecordView;
+use scope_core::start::Setup;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{boxed::Box, vec, vec::Vec};
@@ -172,7 +172,7 @@ fn codes() -> Vec<i8> {
 /// half up).
 fn window_rows(setup: &Setup) -> Vec<i8> {
     let acq = setup.acq();
-    let win = fpgamap::window::take_window(&fpgamap::start::display_window(setup, &REC));
+    let win = scope_core::window::take_window(&scope_core::start::display_window(setup, &REC));
     let codes = codes();
     let first = win.first().rem_euclid(codes.len() as i32) as usize;
     let at = |k: usize| i16::from(codes[(first + k) % codes.len()]);
@@ -193,7 +193,7 @@ const REC: RecordView = RecordView { stopped: false, gen: 0, gain: [1024; 2] };
 
 /// The CSV save of channel `ch` as file `number` (0-based), probe factor 10, no measure step yet.
 fn wanted(number: u8, ch: usize, setup: Option<&Setup>) -> Wanted<'_> {
-    Wanted { number, ch, probe: fpgamap::user::Probe::X10, setup, meas: None }
+    Wanted { number, ch, probe: scope_core::user::Probe::X10, setup, meas: None }
 }
 
 pub(crate) fn readout() -> &'static ReadOut {

@@ -4,8 +4,9 @@
 //! With the FFT on: a label at the top right of the trace area (rows 33..56, below the trigger-time marker): line 1
 //! "FFT CH<n> <window> <x>Hz/div", line 2 "Pk <f> <dB>dB"; and the shown span "<start>-<stop>" under the `M:` box
 //! (the `M:` box itself keeps the time/div: the top bar has no free column, the trigger-position bar starts at col 105).
-//! Every number comes from the pure fns of fpgamap::fft (hz_per_div_milli, range_milli_hz, code_db_tenths) of the sample
-//! rate, the FFT settings and the marker bin; the console `FFT?` reply (`query`) prints the same values.
+//! Every number comes from the pure fns of scope_core::fft (hz_per_div_milli, range_milli_hz,
+//! code_db_tenths) of the sample rate, the FFT settings and the marker bin; the console `FFT?`
+//! reply (`query`) prints the same values.
 use crate::draw::{
     Area, CELL_BASE, CELL_H, KEY_AREA, label_block, rect, slot_text, text, text_width,
 };
@@ -15,13 +16,13 @@ use crate::text::{Text24, Text32};
 /// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24 cut its "/div").
 type Line = Text32;
 use crate::band_work::BandWork;
-use crate::{Code, Frame, palette};
+use crate::{Code, Frame, carbon};
 use core::cell::Cell;
 use core::fmt::Write;
-use fpgamap::fft::{self, Fft, Peak, PeakLevel, RunPeak, Window};
-use fpgamap::fft_mcu::FLOOR_CODE;
-use fpgamap::fft_peaks::{self, PeakTable};
-use fpgamap::user::{Probe, ProbeUnit};
+use scope_core::fft::{self, Fft, Peak, PeakLevel, RunPeak, Window};
+use scope_core::fft_mcu::FLOOR_CODE;
+use scope_core::fft_peaks::{self, PeakTable};
+use scope_core::user::{Probe, ProbeUnit};
 
 /// Label rows and the right margin inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
@@ -146,7 +147,7 @@ fn unit_text(scale: Option<&LevelScale>) -> &'static str {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FftLabel {
     pub window: Window,
-    /// Frequencies in mHz (fpgamap::fft).
+    /// Frequencies in mHz (scope_core::fft).
     pub hz_per_div_milli: u64,
     pub start_milli: u64,
     pub stop_milli: u64,
@@ -171,11 +172,11 @@ const LOG20_TENTHS: [i32; 9] = [0, 60, 95, 120, 140, 156, 169, 181, 191];
 
 /// dBV - dBFS in tenths of a dB of every range at probe 1X: 20 log10 of the full-scale sine's Vrms at the BNC =
 /// 20 log10(3.620 divs x V/div) from `fe::VDIV_UV` (uV; 1 uV = -120 dB re 1 V), built at compile time.
-const OFFSET_1X_TENTHS: [i16; fpgamap::fe::VDIV_UV.len()] = {
-    let mut t = [0i16; fpgamap::fe::VDIV_UV.len()];
+const OFFSET_1X_TENTHS: [i16; scope_core::fe::VDIV_UV.len()] = {
+    let mut t = [0i16; scope_core::fe::VDIV_UV.len()];
     let mut i = 0;
     while i < t.len() {
-        let (mut x, mut d, mut ten) = (fpgamap::fe::VDIV_UV[i], FS_RMS_DIV_TENTHS - 1200, 1);
+        let (mut x, mut d, mut ten) = (scope_core::fe::VDIV_UV[i], FS_RMS_DIV_TENTHS - 1200, 1);
         let v = x;
         while x >= 10 {
             x /= 10;
@@ -261,7 +262,11 @@ impl FftLabel {
     }
 
     /// The trace the peak table reads: CH1's, CH2's only in a CH1+CH2 view with CH1 off or without a run.
-    pub fn table_lane(f: &Fft, ch_on: [bool; 2], traces: &[fpgamap::fft_view::Trace; 2]) -> usize {
+    pub fn table_lane(
+        f: &Fft,
+        ch_on: [bool; 2],
+        traces: &[scope_core::fft_view::Trace; 2],
+    ) -> usize {
         usize::from(f.source.is_both() && !(ch_on[0] && traces[0].is_valid()))
     }
 
@@ -320,8 +325,6 @@ impl FftLabel {
     /// such peak), then "THD 0.35%" ("THD -" = no harmonic in the span or none above the
     /// threshold).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
-        #[cfg(test)]
-        tests::BODY_LINES.with(|n| n.set(n.get() + 1));
         let (tag, peak, channel) = match &self.body {
             Body::Peak(s, p) => ("Pk ", *p, s.channel()),
             Body::Both([p, _]) if i == 0 => ("Pk1 ", *p, 0),
@@ -438,7 +441,7 @@ fn pk_line<W: Write>(
 /// "125kHz", "62.5MHz"; 0 -> "0Hz"; below 1 Hz in mHz.
 fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
     use crate::text::{PREFIX_LOWER, SiStyle, si};
-    use fpgamap::numfmt::Cut;
+    use scope_core::numfmt::Cut;
     const CUT: Cut = Cut { digits: 0, round: false, full_int: Some(3), lo: -1, hi: 2 };
     const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
     si(w, v.min(i64::MAX as u64) as i64, -3, "Hz", &STYLE.with_digits(digits as u8))
@@ -461,7 +464,7 @@ fn tenths<W: Write>(w: &mut W, v: i32) -> core::fmt::Result {
 pub fn draw_math(
     f: &mut Frame,
     op: &str,
-    unit: Option<fpgamap::chan_math::Unit>,
+    unit: Option<scope_core::chan_math::Unit>,
     amp: bool,
     work: impl BandWork,
 ) {
@@ -477,7 +480,7 @@ pub fn draw_math(
 }
 
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
-pub const MATH_INK: Code = palette::ORANGE;
+pub const MATH_INK: Code = carbon::ORANGE;
 
 /// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with the FFT off.
 /// `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP, or below the cursor readout box).
@@ -499,9 +502,9 @@ pub fn draw(
         } else {
             let (mut title, mut a, mut b) = (Line::new(), Text24::new(), Text24::new());
             let _ = work.format(|| l.line1(&mut title));
-            let _ = work.format(|| l.body_line(0, &mut a));
+            let _ = work.body_line(|| l.body_line(0, &mut a));
             if l.body_len() > 1 {
-                let _ = work.format(|| l.body_line(1, &mut b));
+                let _ = work.body_line(|| l.body_line(1, &mut b));
             }
             let lines = [title.as_str(), a.as_str(), b.as_str()];
             label_block(
@@ -522,7 +525,7 @@ pub fn draw(
         rect(
             f,
             Area { x0: RANGE_X - 1, x1: RANGE_X + rw, y0: range_rows.0, y1: range_rows.1 },
-            palette::PANEL,
+            carbon::SURFACE,
         );
         text(f, r.as_str(), RANGE_X, range_top + RANGE_BASE_OFF, Code::WHITE);
     }
@@ -546,7 +549,7 @@ fn draw_table(
     };
     let row = |i: usize| {
         let mut t = Text24::new();
-        let _ = work.format(|| l.body_line(i, &mut t));
+        let _ = work.body_line(|| l.body_line(i, &mut t));
         t
     };
     let w = width.get().unwrap_or_else(|| {
@@ -555,7 +558,7 @@ fn draw_table(
             .fold(text_width(title().as_str()), i32::max)
     });
     width.set(Some(w));
-    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
+    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, carbon::SURFACE);
     let hit = |f: &Frame, line: i32| {
         f.rows_hit(ROW_TOP + CELL_H * line, ROW_TOP + CELL_H * (line + 1) - 1)
     };
@@ -573,10 +576,10 @@ fn draw_table(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fpgamap::acq::AcqMode;
-    use fpgamap::fft::Unit;
+    use scope_core::acq::AcqMode;
+    use scope_core::fft::Unit;
     extern crate std;
-    use fpgamap::acq::{Acq, Depth};
+    use scope_core::acq::{Acq, Depth};
     use std::string::String;
 
     fn pk(bin: u16, code: i16) -> Option<Peak> {
@@ -685,8 +688,8 @@ mod tests {
     /// "-" rows without a peak; the drawn block covers rows 33..116 and nothing without the item.
     #[test]
     fn peak_table_rows_thd_line_and_block() {
-        use fpgamap::fft_mcu::COLUMNS;
-        use fpgamap::fft_view::Trace;
+        use scope_core::fft_mcu::COLUMNS;
+        use scope_core::fft_view::Trace;
         let rate = 1_638_400_000;
         let f = Fft {
             on: true,
@@ -698,7 +701,7 @@ mod tests {
         cols[100] = 2192;
         cols[200] = 1792;
         let mut t = Trace::new();
-        t.update(&cols, fpgamap::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
         let traces = [Trace::new(), t];
         let base = FftLabel::new(&f, rate, pk(0, FLOOR_CODE)).unwrap().with_lanes(
             &f,
@@ -752,9 +755,15 @@ mod tests {
         assert_eq!((a.as_str(), b.as_str()), ("THD 0.35%", "THD 12.3%"));
     }
 
-    std::thread_local! {
-        /// The `body_line` calls on this thread.
-        pub(super) static BODY_LINES: Cell<usize> = const { Cell::new(0) };
+    /// Counts the body lines a draw formats.
+    #[derive(Clone, Copy)]
+    struct CountLines<'a>(&'a Cell<usize>);
+
+    impl crate::band_work::BandWork for CountLines<'_> {
+        fn body_line<T>(self, make: impl FnOnce() -> T) -> T {
+            self.0.set(self.0.get() + 1);
+            make()
+        }
     }
 
     /// A band of the table formats the body lines whose rows it holds and no other; only the first
@@ -762,13 +771,13 @@ mod tests {
     #[test]
     fn a_table_band_formats_only_its_own_lines() {
         use crate::{BAND_ROWS, BANDS, BandFrame};
-        use fpgamap::fft_view::Trace;
+        use scope_core::fft_view::Trace;
         let f = Fft { on: true, peaks: true, source: fft::Source::Ch1, ..Fft::default() };
         let rate = 1_638_400_000;
-        let mut cols = [1292i16; fpgamap::fft_mcu::COLUMNS];
+        let mut cols = [1292i16; scope_core::fft_mcu::COLUMNS];
         cols[100] = 2192;
         let mut t = Trace::new();
-        t.update(&cols, fpgamap::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
         let l = FftLabel::new(&f, rate, pk(100, 2192))
             .unwrap()
             .with_table(0, fft_peaks::build(&t, &f, rate));
@@ -787,9 +796,9 @@ mod tests {
         let (mut frame, width) = (std::boxed::Box::new(Frame::new()), Cell::new(None));
         let mut formatted = |band: usize, width: &Cell<Option<i32>>| {
             frame.begin(band);
-            BODY_LINES.with(|n| n.set(0));
-            draw(&mut frame, Some(&l), 20, width, crate::band_work::Direct);
-            BODY_LINES.with(Cell::get)
+            let n = Cell::new(0);
+            draw(&mut frame, Some(&l), 20, width, CountLines(&n));
+            n.get()
         };
         let bands: std::vec::Vec<usize> = (0..BANDS).filter(|&b| held(b) > 0).collect();
         assert!(bands.len() > 2 && bands.iter().any(|&b| held(b) < lines), "{bands:?}");
@@ -803,14 +812,14 @@ mod tests {
     /// the peak table; the longest text still sits inside the screen (drawn panel left of the trace-area right edge).
     #[test]
     fn every_label_text_fits_its_buffer() {
-        use fpgamap::acq::TIMEBASES;
-        use fpgamap::fft_mcu::COLUMNS;
-        use fpgamap::fft_view::Trace;
+        use scope_core::acq::TIMEBASES;
+        use scope_core::fft_mcu::COLUMNS;
+        use scope_core::fft_view::Trace;
         let mut cols = [1292i16; COLUMNS];
         cols[100] = 2192;
         cols[200] = 1792;
         let mut t = Trace::new();
-        t.update(&cols, fpgamap::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
+        t.update(&cols, scope_core::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
         let traces = [t.clone(), t];
         let mut longest = 0;
         let mut n = 0;
@@ -918,8 +927,8 @@ mod tests {
     /// every window and both sizes (an earlier version gave ~+84 dB with Hann).
     #[test]
     fn peak_db_full_scale_sine_is_0_dbfs() {
-        use fpgamap::fft_mcu::{Fold, M, Run};
-        use fpgamap::take::{ComputeStep, FftSize};
+        use scope_core::fft_mcu::{Fold, M, Run};
+        use scope_core::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
         for (size, view_size) in [(FftSize::K8, fft::Size::K8), (FftSize::K16, fft::Size::K16)] {
@@ -972,8 +981,8 @@ mod tests {
     /// the same offset; dBFS and Linear keep the dBFS level.
     #[test]
     fn peak_db_1vpp_sine_is_minus_9_dbv() {
-        use fpgamap::fft_mcu::{Fold, M, Run};
-        use fpgamap::take::{ComputeStep, FftSize};
+        use scope_core::fft_mcu::{Fold, M, Run};
+        use scope_core::take::{ComputeStep, FftSize};
         use std::boxed::Box;
         use std::vec::Vec;
         let size = FftSize::K16;
@@ -1155,7 +1164,7 @@ mod tests {
 
     fn render(l: Option<&FftLabel>) -> std::boxed::Box<crate::Image> {
         crate::tests::image(|b| {
-            b.clear(palette::BACKGROUND);
+            b.clear(carbon::GROUND);
             rect(b, KEY_AREA, Code::KEY);
             draw(b, l, crate::main_screen::RANGE_TOP, &Cell::new(None), crate::band_work::Direct);
         })

@@ -6,22 +6,23 @@ use crate::controls::{self, Means};
 use ::dmm::Session;
 use core::cell::LazyCell;
 use core::fmt::{self, Write};
-use fpgamap::decode_menu::{DecodeItem, DecodeOptions};
-use fpgamap::fe::vdiv_uv;
-use fpgamap::gen_settings::GenSettings;
-use fpgamap::measure::Update;
-use fpgamap::start::Setup;
-use fpgamap::user;
-use fpgamap::window::SCREEN_POINTS;
+use scope_core::decode::menu::{DecodeItem, DecodeOptions};
+use scope_core::fe::vdiv_uv;
+use scope_core::gen_settings::GenSettings;
+use scope_core::measure::Update;
+use scope_core::start::Setup;
+use scope_core::user;
+use scope_core::window::SCREEN_POINTS;
 use scpi::{Call, Common, Device, Error, Response};
 use ui::menu::{SETTINGS, Setting, UserSettings};
 
-/// Instrument mode and the top-bar acquisition state: model types (fpgamap::instrument), old paths kept.
-pub use fpgamap::instrument::{Mode, Status};
+/// Instrument mode and the top-bar acquisition state: model types (scope_core::instrument), old
+/// paths kept.
+pub use scope_core::instrument::{Mode, Status};
 
 /// One change a handler emits, as a small tag; the payloads of the state ops (menu values, user Setup, generator) are
 /// staged once per kind in `Pending`. The fw applies the tags after the message in message order
-/// (app::scpi_link::scpi_apply walks them in place).
+/// (app::scpi_link::apply_ops walks them in place).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Op {
     /// The staged menu values (Menu::values order; Command::MenuValues, then the fw's follow-ups).
@@ -235,7 +236,7 @@ pub struct Instrument {
 #[derive(Clone, Copy)]
 pub struct Facts<'a> {
     /// The calibrated generator level limit (fw: Acquire::gen_cal), applied to the App's generator settings read here.
-    pub gen_cal: Option<fpgamap::gen::GenCal>,
+    pub gen_cal: Option<scope_core::gen::GenCal>,
     /// A record read-out can start (an acquisition runs, no csv save holds it, no self-cal owns
     /// it): the first CHn? of an executed message asks (`ScreenRead::Unchecked`).
     pub screen_available: bool,
@@ -244,7 +245,8 @@ pub struct Facts<'a> {
     /// The top bar's acquisition state (fw main_screen, the shown setup).
     pub status: Status,
     /// Points the next CHn? returns, HEAD `DATALEN` (fw: from the shown acquisition and the last TAKE_LEN;
-    /// SCREEN_POINTS except a running roll record, `fpgamap::start::screen_cut` / `Window::screen_skip`).
+    /// SCREEN_POINTS except a running roll record, `scope_core::start::screen_cut` /
+    /// `Window::screen_skip`).
     pub screen_len: usize,
     /// Running means of the trigger sources (AC trigger level reference).
     pub means: Means,
@@ -252,15 +254,15 @@ pub struct Facts<'a> {
     /// `fft_size` (controls::apply_menu).
     pub fft_on: bool,
     /// The FFT view's take size (controls::MenuChoices::fft_size), read with `fft_on`.
-    pub fft_size: fpgamap::take::FftSize,
+    pub fft_size: scope_core::take::FftSize,
     /// The console `SHADOW DEPTH` record depth override (shadow::depth): a menu apply uses it instead of the menu's
     /// depth, as the key path's menu_choices does (else an SCPI menu write and the next key Set compute two Setups
     /// from one menu, and the second restart ends a STOP; 8.x-REF unit run).
-    pub depth_override: Option<fpgamap::acq::Depth>,
+    pub depth_override: Option<scope_core::acq::Depth>,
     /// The segmented record of the shown acquisition (`SegFacts`; all 0 when it is not segmented).
     pub seg: SegFacts,
     /// The held decode job (fw AcqState::decode), read by `:DECode:DATA?` / `:DECode:COUNt?`.
-    pub decode: &'a fpgamap::decode_job::DecodeJob,
+    pub decode: &'a scope_core::decode::job::DecodeJob,
 }
 
 /// The facts of a run, read on demand: every call of a run gives the same sample, so a message sees
@@ -307,7 +309,8 @@ impl Default for Facts<'static> {
 impl Facts<'static> {
     pub fn new() -> Self {
         /// No key: nothing listed.
-        static NO_DECODE: fpgamap::decode_job::DecodeJob = fpgamap::decode_job::DecodeJob::new();
+        static NO_DECODE: scope_core::decode::job::DecodeJob =
+            scope_core::decode::job::DecodeJob::new();
         Facts {
             gen_cal: None,
             screen_available: false,
@@ -316,7 +319,7 @@ impl Facts<'static> {
             screen_len: SCREEN_POINTS,
             means: controls::NO_MEANS,
             fft_on: false,
-            fft_size: fpgamap::take::FftSize::K8,
+            fft_size: scope_core::take::FftSize::K8,
             depth_override: None,
             seg: SegFacts { count: 0, index: 0, time_clocks: 0 },
             decode: &NO_DECODE,
@@ -399,22 +402,15 @@ impl DmmAsk {
     }
 }
 
-/// The model name: the one source of `:MODel?`, `*IDN?` and the DMM session variant.
+/// The model name: the one source of `:MODel?` and `*IDN?` (the DMM has no variant, C10).
 pub const MODEL: &str = "HDS307S";
-
-/// A fresh DMM session whose variant follows `MODEL`.
-pub fn dmm_session() -> Session {
-    let mut s = Session::new();
-    s.set_variant(::dmm::Variant::from_model(MODEL));
-    s
-}
 
 impl Instrument {
     pub fn new(version: &'static str, serial: &'static str) -> Self {
         Instrument {
             pending: Pending::new(),
             dmm_changed: false,
-            dmm: dmm_session(),
+            dmm: Session::new(),
             dmm_ask: DmmAsk::default(),
             version,
             serial,

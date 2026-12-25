@@ -59,15 +59,15 @@ pub(crate) fn rect(f: &mut Frame, a: Area, c: Code) {
     let _ = f.fill_solid(&r, c);
 }
 
-/// Text with its baseline on `row` in FACE_S (`face::T2.s`); its glyph rows base - 8 ..= base + 2 lie inside the text
-/// cell rows base - 9 ..= base + 2 (`CELL_H`, `CELL_BASE`).
+/// Text with its baseline on `row` in FACE_S (`face::FACE_S`); its glyph rows base - 8 ..= base + 2
+/// lie inside the text cell rows base - 9 ..= base + 2 (`CELL_H`, `CELL_BASE`).
 pub(crate) fn text(f: &mut Frame, s: &str, x: i32, row: i32, c: Code) {
-    crate::face::text(f, crate::face::T2.s, s, x, row, c);
+    crate::face::text(f, crate::face::FACE_S, s, x, row, c);
 }
 
 /// Pen advance of `s` in the text face: the sum of the FACE_S advances.
 pub(crate) fn text_width(s: &str) -> i32 {
-    crate::face::T2.s.width(s)
+    crate::face::FACE_S.width(s)
 }
 
 /// Rows of one text cell (a readout line) and its baseline below the cell's top row.
@@ -142,7 +142,7 @@ pub(crate) fn label_block(
     rect(
         f,
         Area { x0: right - w - 1, x1: right + 1, y0: rows.0, y1: rows.1 },
-        crate::palette::PANEL,
+        crate::carbon::SURFACE,
     );
     for (i, s) in lines.iter().enumerate() {
         slot_text(
@@ -159,7 +159,7 @@ pub(crate) fn label_block(
 /// A value text right-aligned to `x_end` (`x` is the column after its label).
 pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c: Code) {
     let _ = x;
-    crate::face::text_r(f, crate::face::T2.s, s, x_end, row, c);
+    crate::face::text_r(f, crate::face::FACE_S, s, x_end, row, c);
 }
 
 /// Per-view checks (FACE_S through `text` / `slot_text` / `slot_cell`): the ink stays
@@ -170,7 +170,7 @@ pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c
 mod fresh_view_tests {
     use super::*;
     use crate::band_work::Direct;
-    use crate::{Image, palette};
+    use crate::{Image, carbon};
 
     /// Columns `x0..=x1` of rows `y0..=y1` holding `c`: (first, last), None = no such pixel.
     fn ink_span(img: &Image, c: Code, x0: i32, x1: i32, y0: i32, y1: i32) -> Option<(i32, i32)> {
@@ -204,33 +204,33 @@ mod fresh_view_tests {
     #[test]
     fn slot_cell_fills_the_slot_and_ends_the_value_there() {
         let img = crate::tests::image(|f| {
-            slot_cell(f, ("F:", "1.000kHz"), 20, 110, 100, palette::CH1, palette::PANEL);
+            slot_cell(f, ("F:", "1.000kHz"), 20, 110, 100, carbon::CH1, carbon::SURFACE);
         });
-        only_inside(&img, palette::CH1, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell ink");
-        only_inside(&img, palette::PANEL, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell fill");
+        only_inside(&img, carbon::CH1, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell ink");
+        only_inside(&img, carbon::SURFACE, Area { x0: 20, x1: 109, y0: 100, y1: 111 }, "cell fill");
         assert!(
             (100..=111).all(|y| img.get(20, y) != Code::KEY && img.get(109, y) != Code::KEY),
             "slot filled end to end"
         );
-        ends_at_slot_end(&img, palette::CH1, 20, 110, 100, 111, "value");
-        let (first, _) = ink_span(&img, palette::CH1, 20, 109, 100, 111).unwrap();
+        ends_at_slot_end(&img, carbon::CH1, 20, 110, 100, 111, "value");
+        let (first, _) = ink_span(&img, carbon::CH1, 20, 109, 100, 111).unwrap();
         assert!(first <= 21, "label at the slot start: {first}");
     }
 
     #[test]
     fn measure_on_stats_all_numbers_end_at_their_slot() {
         use crate::measure_view::{self as mv, MeasureView};
-        use fpgamap::measure::Value;
-        let mut vals = [Some(Value::Uv(1_234_567)); fpgamap::measure::Kind::COUNT];
+        use scope_core::measure::Value;
+        let mut vals = [Some(Value::Uv(1_234_567)); scope_core::measure::Kind::COUNT];
         vals[0] = Some(Value::MilliHz(1_000_000));
         vals[3] = None;
-        let mut st = fpgamap::measure::Stats::new();
+        let mut st = scope_core::measure::Stats::new();
         st.push(&vals);
         let v = MeasureView {
             mask: 1 << 0 | 1 << 3 | 1 << 5,
-            ch: fpgamap::measure::Source::CH2,
+            ch: scope_core::measure::Source::CH2,
             values: Some(&vals),
-            probe: fpgamap::user::Probe::X1,
+            probe: scope_core::user::Probe::X1,
         };
         let x0 = KEY_AREA.x0 + 3;
         // On: three lines ending at row 200
@@ -238,7 +238,7 @@ mod fresh_view_tests {
         let top = 201 - 3 * CELL_H;
         only_inside(
             &img,
-            palette::CH2,
+            carbon::CH2,
             Area { x0, x1: x0 + mv::LINE_SLOT_W - 1, y0: top, y1: 200 },
             "On",
         );
@@ -246,7 +246,7 @@ mod fresh_view_tests {
             let y = top + CELL_H * i;
             ends_at_slot_end(
                 &img,
-                palette::CH2,
+                carbon::CH2,
                 x0,
                 x0 + mv::LINE_SLOT_W,
                 y,
@@ -263,7 +263,7 @@ mod fresh_view_tests {
                 let x = x0 + col;
                 ends_at_slot_end(
                     &img,
-                    palette::CH2,
+                    carbon::CH2,
                     x,
                     x + mv::STAT_SLOT_W,
                     y,
@@ -279,7 +279,7 @@ mod fresh_view_tests {
             let (x, y) = (x0 + mv::ALL_COL2 * (k / 6), top + CELL_H * (k % 6));
             ends_at_slot_end(
                 &img,
-                palette::CH2,
+                carbon::CH2,
                 x,
                 x + mv::LINE_SLOT_W,
                 y,
@@ -340,20 +340,20 @@ mod fresh_view_tests {
     #[test]
     fn fft_label_lines_end_at_the_right_margin() {
         use crate::fft_label::{self, FftLabel};
-        let rate = fpgamap::acq::Acq {
+        let rate = scope_core::acq::Acq {
             tb: 16,
-            depth: fpgamap::acq::Depth::K4,
+            depth: scope_core::acq::Depth::K4,
             ch_on: [true, false],
-            mode: fpgamap::acq::AcqMode::Sample,
+            mode: scope_core::acq::AcqMode::Sample,
             split: 0,
             seg_choice: 0,
             lp: 0,
         }
         .derive()
         .rate_milli_sps();
-        let fft = fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() };
+        let fft = scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() };
         let l =
-            FftLabel::new(&fft, rate, Some(fpgamap::fft::Peak { bin: 100, code: -64 })).unwrap();
+            FftLabel::new(&fft, rate, Some(scope_core::fft::Peak { bin: 100, code: -64 })).unwrap();
         let img =
             crate::tests::image(|f| fft_label::draw(f, Some(&l), 60, &Default::default(), Direct));
         let right = KEY_AREA.x1 - 3;
@@ -371,7 +371,7 @@ mod fresh_view_tests {
         }
         only_inside(
             &img,
-            palette::PANEL,
+            carbon::SURFACE,
             Area { x0: KEY_AREA.x0, x1: right + 1, y0: fft_label::ROW_TOP, y1: 60 + 20 },
             "label panels",
         );
@@ -420,7 +420,7 @@ mod fresh_view_tests {
     fn selfcal_and_mismatch_panels_keep_their_ink_inside() {
         let img = crate::tests::image(crate::menu::selfcal_panel);
         let p = crate::menu::PANEL_AREA;
-        for c in [Code::WHITE, palette::GREEN, crate::look::TEXT_DIM] {
+        for c in [Code::WHITE, carbon::GREEN, crate::look::TEXT_DIM] {
             only_inside(&img, c, p, "selfcal");
             assert!(
                 ink_span(&img, c, p.x0 + 1, p.x1 - 1, p.y0 + 1, p.y1 - 1).is_some(),

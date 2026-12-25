@@ -1,8 +1,8 @@
 //! The bytes and errors of a `:DECode:DATA?` reply that waits for its page and leaves in parts.
 use super::*;
-use fpgamap::decode_job::{DecodeJob, Key};
-use fpgamap::decode_menu::{DEFAULT, DecodeItem};
-use fpgamap::window::{Mode as WMode, Window};
+use scope_core::decode::job::{DecodeJob, Key};
+use scope_core::decode::menu::{DEFAULT, DecodeItem};
+use scope_core::window::{Mode as WMode, Window};
 
 /// The reply buffer of both transports, bytes.
 const CAP: usize = 1024;
@@ -32,7 +32,7 @@ fn need(i: &mut Instrument) -> Need {
 
 /// The wait ended: the need is met, or its deadline passed.
 fn end_wait(i: &mut Instrument, met: bool) {
-    assert!(i.suspended.poll(fpgamap::acq::READY_MAX_MS, met));
+    assert!(i.suspended.poll(scope_core::acq::READY_MAX_MS, met));
 }
 
 /// 70 entries: page 0 has 64 rows, page 1 has 6. The list is on, the record is held.

@@ -3,11 +3,11 @@
 //! generator wrote, the pages' seams (the carried line), refusals, and a record that changes during the export.
 use super::*;
 use crate::decode_csv::{DecodeCsvIo, NAME, ROW};
-use fpgamap::acq::Depth;
-use fpgamap::decode_job::{DecodeJob, Key};
-use fpgamap::decode_list::MAX_ENTRIES;
-use fpgamap::decode_menu::{DEFAULT, DecodeItem};
-use fpgamap::window::{Mode, Window};
+use scope_core::acq::Depth;
+use scope_core::decode::job::{DecodeJob, Key};
+use scope_core::decode::list::MAX_ENTRIES;
+use scope_core::decode::menu::{DEFAULT, DecodeItem};
+use scope_core::window::{Mode, Window};
 use std::format;
 use std::string::ToString;
 
@@ -20,7 +20,7 @@ fn lvl(b: bool) -> u16 {
 }
 
 /// A 64K UART record (115200 8N1 at 1 MS/s, byte k = k as u8 back to back, one idle bit between): the record and the
-/// frames' bytes (as decode_job's uart_64k test record).
+/// frames' bytes (as decode::job's uart_64k test record).
 fn uart_64k() -> (Vec<u16>, usize) {
     const BAUD: u64 = 115_200;
     let (rate, n) = (u64::from(RATE), 65_536u64);
@@ -39,7 +39,7 @@ fn uart_64k() -> (Vec<u16>, usize) {
     ((0..n).map(|i| lvl(*bits.get((i * BAUD / rate) as usize).unwrap_or(&true))).collect(), frames)
 }
 
-fn options() -> fpgamap::decode_menu::DecodeOptions {
+fn options() -> scope_core::decode::menu::DecodeOptions {
     DecodeItem::Baud.put(DecodeItem::Decode.put(DEFAULT, 1), 7)
 }
 
@@ -47,7 +47,8 @@ fn key() -> Key {
     Key::new(5, options(), Window::new(Mode::Pass, 1000, 300), RATE).listing(Depth::K64)
 }
 
-/// The held runs the job asks for, fed from `rec` (as decode_job's tests: 64-sample pieces); the runs taken.
+/// The held runs the job asks for, fed from `rec` (as decode::job's tests: 64-sample pieces); the
+/// runs taken.
 fn feed(j: &mut DecodeJob, want: Option<Key>, rec: &[u16]) -> usize {
     let mut runs = 0;
     while let Some(t) = j.run_take(want, 0) {

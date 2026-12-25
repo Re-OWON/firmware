@@ -22,6 +22,8 @@ pub(crate) fn dmm_service(
             link.open(rcu, port_a, gpiob, gpiod, fpga);
             link.abort();
             link.skip_frames(ms);
+            // open and abort just ran: the link takes the plan
+            // (dmm_link::tests run_is_taken_after_open_only)
             let _ = link.run(d.enter(), ms);
             redraw = true;
         }
@@ -38,6 +40,9 @@ pub(crate) fn dmm_service(
         link.close();
     }
     if let Some(p) = d.next_plan(link.busy()) {
+        // closed link = DMM mode left: a queued key / frame plan has no chip to steer and is
+        // dropped (the next entry plan restarts the chip; dmm_link::tests
+        // run_is_taken_after_open_only)
         let _ = link.run(p, ms);
     }
     while link.poll(ms, gpiob, gpiod, fpga) {

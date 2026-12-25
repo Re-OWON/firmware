@@ -4,23 +4,24 @@ use crate::pass::state::AcqState;
 use crate::shadow;
 use console::reply::pages as reply;
 use console::{Line, PageCmd};
-use fpgamap::take::{FftSource, FftTake};
+use scope_core::take::{FftSource, FftTake};
 
-const _: () = assert!(reply::SPAN_PAGE_COLS * 30 == fpgamap::spans::SPAN_COLS);
-const _: () = assert!(reply::FFT_PAGE_COLS * 10 == fpgamap::fft_mcu::COLUMNS);
+const _: () = assert!(reply::SPAN_PAGE_COLS * 30 == scope_core::spans::SPAN_COLS);
+const _: () = assert!(reply::FFT_PAGE_COLS * 10 == scope_core::fft_mcu::COLUMNS);
 
 /// Console lines of the paged shadow dumps of the shown run: spans (SHADOWS?), seen (SHADOWC?), raw FFT input (SHADOWR?),
 /// FFT result (SHADOWF?).
 #[inline(never)]
 pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
     // the plot columns of a page: lane A top / bottom, lane B top / bottom
-    let page_cols =
-        |sp: &[&[fpgamap::spans::Span]; 2], page: u8| -> [reply::SpanCols; reply::SPAN_PAGE_COLS] {
-            core::array::from_fn(|i| {
-                let c = usize::from(page) * reply::SPAN_PAGE_COLS + i;
-                (sp[0][c].top, sp[0][c].bottom, sp[1][c].top, sp[1][c].bottom)
-            })
-        };
+    let page_cols = |sp: &[&[scope_core::spans::Span]; 2],
+                     page: u8|
+     -> [reply::SpanCols; reply::SPAN_PAGE_COLS] {
+        core::array::from_fn(|i| {
+            let c = usize::from(page) * reply::SPAN_PAGE_COLS + i;
+            (sp[0][c].top, sp[0][c].bottom, sp[1][c].top, sp[1][c].bottom)
+        })
+    };
     match cmd {
         PageCmd::Spans(page) => {
             // B3: only the finished run of the shown record
@@ -115,7 +116,7 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
             linear: c.unit.is_linear(),
             ref_code: c.ref_code,
             gain: c.gain,
-            shown_start: fpgamap::fft_mcu::Fold { start: c.start_bin, zoom: c.zoom.min(3) }
+            shown_start: scope_core::fft_mcu::Fold { start: c.start_bin, zoom: c.zoom.min(3) }
                 .clamped_start(c.points()),
             marker: m,
         }),
@@ -141,7 +142,7 @@ fn fft_page_reply(out: &mut Line, cols: Option<&[i16]>, page: u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fpgamap::take::FftSize;
+    use scope_core::take::FftSize;
 
     /// The `SHADOWF` `src` names the lane + 1 (it printed 1 for a Math take).
     #[test]

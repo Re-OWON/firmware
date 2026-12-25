@@ -192,6 +192,7 @@ const CODES_PER_DIV: i16 = 25;
 /// The band's thresholds stay within +- this code: the outermost edge threshold of a level on the
 /// screen (4 div + `TRIG_HYST`). A sample is limited to +-127 before the channel gain, which is
 /// below 1.0 on a calibrated instrument: a threshold at the end of the code range is never met.
+/// With one channel on, the trim of the ADC halves can end the samples earlier (`Fe::top_code`).
 pub(crate) const BAND_END: i16 = 4 * CODES_PER_DIV + TRIG_HYST;
 const _: () = assert!(2 * BAND_END >= band_codes(TRIG_BANDS as u8 - 1));
 
@@ -238,15 +239,22 @@ pub const fn band_codes(b: u8) -> i16 {
 
 impl Trig {
     /// The trigger words for a source / slope / sweep / level (hysteresis `TRIG_HYST`, thresholds
-    /// saturated to ADC codes).
+    /// saturated to ADC codes), for a source whose samples reach every code a level needs.
     pub fn regs(&self) -> TrigRegs {
+        self.regs_within(BAND_END)
+    }
+
+    /// `regs` for a source whose samples end at +- `top_code` (`Fe::top_code`): the band stays
+    /// inside it. A band wider than the codes is centred on 0 and never met.
+    pub fn regs_within(&self, top_code: i16) -> TrigRegs {
         let l = self.level;
         let q = self.qual;
         let (hi, lo) = if q.kind.banded() {
             // band types: hi - lo = the band always (the slope trigger measures over it), around
             // the level; near an end of the codes a sample reaches the whole band moves inwards
             let w = band_codes(q.band);
-            let lo = (l - w / 2).clamp(-BAND_END, BAND_END - w);
+            let end = top_code.min(BAND_END).max((w + 1) / 2);
+            let lo = (l - w / 2).clamp(-end, end - w);
             (lo + w, lo)
         } else {
             match self.slope {
@@ -287,7 +295,7 @@ pub struct TrigRegs {
     pub holdoff: u32,
     pub kind: u16,
     /// Serial value (`TrigQual::serial_word`) and decode options (`Setup::trig_decode`); the bus
-    /// write derives the rows (`fpgamap::serial_rows::trigger_rows`).
+    /// write derives the rows (`scope_core::serial_rows::trigger_rows`).
     pub serial: SerialWord,
     pub decode: PackedOptions,
 }

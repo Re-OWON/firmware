@@ -3,9 +3,9 @@
 //! self-cal correction applied on top of the master (`StartPort::cal` of `Fw`, per the start's 20 MHz limit state).
 use super::{Acquire, Fw, scope_check};
 use app::command::GenError;
-use fpgamap::fe::{Cal, MASTER_ADDR, MASTER_LEN};
 use fpgamap::gen;
-use fpgamap::selfcal::Correction;
+use scope_core::fe::{Cal, MASTER_ADDR, MASTER_LEN};
+use scope_core::selfcal::Correction;
 use settings::calib::LEN as CALIB_LEN;
 
 /// The calibration master record, parsed (None if it does not parse), generator trim not applied.
@@ -26,7 +26,7 @@ fn master_bytes() -> &'static [u8] {
         &[0; MASTER_LEN]
     } else {
         &crate::test_drive::record::TABLE
-            [fpgamap::fe::MASTER_SHIFT..fpgamap::fe::MASTER_SHIFT + MASTER_LEN]
+            [scope_core::fe::MASTER_SHIFT..scope_core::fe::MASTER_SHIFT + MASTER_LEN]
     };
 }
 
@@ -52,15 +52,15 @@ pub fn calibration() -> &'static [u8; CALIB_LEN] {
 const HOST_AREA: [u8; CALIB_LEN] = {
     let (mut a, mut i) = ([0; CALIB_LEN], 0);
     while i < MASTER_LEN {
-        a[i] = crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT + i];
+        a[i] = crate::test_drive::record::TABLE[scope_core::fe::MASTER_SHIFT + i];
         i += 1;
     }
     a
 };
 
 /// Generator calibration from the internal-flash master record with the GENZ trim `trim`.
-fn gen_cal(trim: i16) -> Option<gen::GenCal> {
-    gen::GenCal::parse_master(master_bytes()).map(|c| c.trimmed(i32::from(trim)))
+fn gen_cal(trim: i16) -> Option<scope_core::gen::GenCal> {
+    scope_core::gen::GenCal::parse_master(master_bytes()).map(|c| c.trimmed(i32::from(trim)))
 }
 
 /// The identity of this unit's calibration master (`settings::master_crc` of its offset DAC tables) that the
@@ -76,7 +76,7 @@ pub(crate) struct Generator {
     /// write).
     trim: i16,
     /// The running setting (None = off), so a trim change reaches the live output.
-    live: Option<gen::Gen>,
+    live: Option<scope_core::gen::Gen>,
     /// The file slot a write asked for and the load mirror (the main-loop pass loads it).
     arb: files::arb::Link,
     /// The modulation run (sweep / AM / FM time origin, armed / dirty / trigger-toggle bits).
@@ -132,7 +132,7 @@ impl Acquire {
     }
 
     /// Generator calibration from the internal-flash master record.
-    pub fn gen_cal(&self) -> Option<gen::GenCal> {
+    pub fn gen_cal(&self) -> Option<scope_core::gen::GenCal> {
         gen_cal(self.fw.generator.trim)
     }
 
@@ -141,8 +141,8 @@ impl Acquire {
     pub fn set_gen(
         &mut self,
         fpga: &mut impl fpgamap::Bus,
-        g: Option<&gen::Gen>,
-    ) -> Result<Option<gen::GenRegs>, GenError> {
+        g: Option<&scope_core::gen::Gen>,
+    ) -> Result<Option<scope_core::gen::GenRegs>, GenError> {
         // the pass syncs the modulation rows to the new output state
         self.fw.generator.modrun.dirty();
         let mut bus = fpga;
@@ -150,13 +150,15 @@ impl Acquire {
         // A file slot is never rendered here (`gen::Upload::render` builds built-in tables only): the pass loads the file
         // (`arb_link`); the live setting and the output stay until the load ends. The registers are the settings' own.
         if let Some(g) = g.filter(|g| g.shape.file_slot().is_some()) {
-            let regs = gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
+            let regs = scope_core::gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
             self.fw.generator.arb.request(g.shape.file_slot().unwrap_or(1));
             return Ok(Some(regs));
         }
         // the calibration first: without it nothing changes (the live setting stays the output's)
         let regs = match g {
-            Some(g) => Some(gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g)),
+            Some(g) => {
+                Some(scope_core::gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g))
+            }
             None => None,
         };
         self.fw.generator.arb.output_off(); // a running load or render ends (the pass aborts it)
@@ -179,12 +181,13 @@ impl Acquire {
         }
     }
 
-    /// A running generator to a setting with the same table (gen::same_table): settings only, no gap.
+    /// A running generator to a setting with the same table (scope_core::gen::same_table): settings
+    /// only, no gap.
     pub fn retune_gen(
         &mut self,
         fpga: &mut impl fpgamap::Bus,
-        g: &gen::Gen,
-    ) -> Result<gen::GenRegs, GenError> {
+        g: &scope_core::gen::Gen,
+    ) -> Result<scope_core::gen::GenRegs, GenError> {
         self.fw.generator.modrun.dirty(); // a modulation edit arrives as a retune (app gen_write)
         let mut bus = fpga;
         scope_check(&mut bus)?;
@@ -193,7 +196,7 @@ impl Acquire {
         // a retune is the same table (`same_table`): the live shape stays (the console's Bits pattern plays under a
         // screen state holding a sine; a built-in table render in progress feeds the live shape)
         let live = match self.fw.generator.live {
-            Some(live) => gen::Gen { shape: live.shape, ..*g },
+            Some(live) => scope_core::gen::Gen { shape: live.shape, ..*g },
             None => *g,
         };
         self.fw.generator.live = Some(live);
@@ -208,9 +211,9 @@ impl Acquire {
         &mut self,
         fpga: &mut impl fpgamap::Bus,
         job: &mut files::arb::ArbLoad,
-        g: &gen::Gen,
+        g: &scope_core::gen::Gen,
         on: bool,
-    ) -> Result<gen::GenRegs, GenError> {
+    ) -> Result<scope_core::gen::GenRegs, GenError> {
         self.fw.generator.modrun.dirty();
         let mut bus = fpga;
         scope_check(&mut bus)?;
@@ -228,7 +231,7 @@ impl Acquire {
     pub(crate) fn modulation_pass(
         &mut self,
         fpga: &mut impl fpgamap::Bus,
-        m: &gen::GenMod,
+        m: &scope_core::gen_mod::GenMod,
         ms: u32,
     ) {
         let Generator { trim, live, arb, modrun } = &mut self.fw.generator;
@@ -239,7 +242,7 @@ impl Acquire {
     pub(crate) fn modulation_trigger(
         &mut self,
         fpga: &mut impl fpgamap::Bus,
-        m: &gen::GenMod,
+        m: &scope_core::gen_mod::GenMod,
         ms: u32,
     ) -> bool {
         let Generator { live, arb, modrun, .. } = &mut self.fw.generator;
@@ -247,7 +250,7 @@ impl Acquire {
     }
 
     /// The live generator setting (the table a running render feeds).
-    pub fn gen_live(&self) -> Option<gen::Gen> {
+    pub fn gen_live(&self) -> Option<scope_core::gen::Gen> {
         self.fw.generator.live
     }
 
@@ -275,14 +278,14 @@ impl Acquire {
 mod tests {
     use super::*;
     use crate::console_cmd::host_harness::fpga;
-    use fpgamap::gen_settings::{Field, GenSettings, Kind};
+    use scope_core::gen_settings::{Field, GenSettings, Kind};
 
     /// FWB-54: a missing calibration record refuses the write; the live setting stays the output's.
     #[test]
     fn missing_calibration_leaves_the_live_setting() {
         let mut ac = Acquire::new(
             crate::clock::host::clock(),
-            Box::leak(Box::new(fpgamap::readout::ReadOut::new())),
+            Box::leak(Box::new(scope_core::readout::ReadOut::new())),
         );
         let mut bus = fpga();
         let mut s = GenSettings::new();

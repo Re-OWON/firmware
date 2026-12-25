@@ -15,7 +15,6 @@ params	mcu/fpga-model/src/trigger.rs	from_rows	8
 params	mcu/fpgamap/src/glass/display.rs	capture_compare	8
 params	mcu/fpgamap/src/glass/display.rs	shared	8
 params	mcu/fpgamap/src/window.rs	screen_points_cut	9
-params	mcu/fw/src/console_cmd/mod.rs	console_dispatch	9
 params	mcu/fw/src/console_cmd/mod.rs	frame_hold_serve	8
 params	mcu/fw/src/console_cmd/record.rs	dump_take	9
 params	mcu/fw/src/console_cmd/screen.rs	console_screen	8
@@ -66,7 +65,7 @@ fnlines	mcu/fpgamap/tests/display_reads.rs	ets_bins_at_the_border	110
 fnlines	mcu/fw/src/console_cmd/screen.rs	bus_write_test	109
 fnlines	mcu/fw/src/handover.rs	quiesce_bootloader_state	182
 fnlines	mcu/host/src/read_bar.rs	fresh_slot	107
-fnlines	mcu/scope-core/src/decode_job.rs	bench_decode_vs_timing	136
+fnlines	mcu/scope-core/src/decode/job.rs	bench_decode_vs_timing	136
 fnlines	mcu/scope-core/src/hold_ets.rs	ets_meas_run	164
 fnlines	mcu/scope-core/src/serial_rows.rs	serial_trigger_vectors	213
 fnlines	mcu/scope-core/src/start.rs	effective_segments_per_depth_format_and_choice	110
@@ -109,7 +108,6 @@ filelines	fpga/verify/model/selftest.py	-	1236
 filelines	fpga/verify/trigger/ref_model.py	-	1578
 filelines	fpga/verify/v3stim/truth.py	-	1851
 filelines	fpga/verify/v3stim/truth_selftest.py	-	829
-filelines	mcu/console/src/lib.rs	-	894
 filelines	mcu/scope-core/src/gen.rs	-	826
 filelines	mcu/scope-core/src/hold.rs	-	811
 filelines	toolchain/bitstream/eg4_netlist.py	-	810

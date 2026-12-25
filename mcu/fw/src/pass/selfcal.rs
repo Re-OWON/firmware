@@ -1,4 +1,6 @@
 //! Self-cal run state and passes.
+use crate::Hw;
+use crate::pass::screen::ScanPage;
 use crate::pass::state::{AcqState, UiState};
 use ui::selfcal_note::SelfCalNote;
 
@@ -36,7 +38,7 @@ pub(crate) fn selfcal_cancel(
     bus: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
     ui: &mut UiState,
-    stored: &Option<fpgamap::selfcal::Correction>,
+    stored: &Option<scope_core::selfcal::Correction>,
     cause: CancelCause,
 ) -> bool {
     if cause == CancelCause::Key {
@@ -56,17 +58,22 @@ pub(crate) fn selfcal_cancel(
     cancelled
 }
 
-/// After a run: the stored correction in force, the user's acquisition back, the note on the menu item.
+/// After a run: the stored correction in force, the user's acquisition back, the note on the menu
+/// item. The caller requests the live screen.
 pub(crate) fn selfcal_end(
     ui: &mut UiState,
     end: SelfCalNote,
-    stored: &Option<fpgamap::selfcal::Correction>,
+    stored: &Option<scope_core::selfcal::Correction>,
     acq: &mut AcqState,
-    fpga: &mut impl fpgamap::Bus,
+    hw: &mut Hw,
 ) {
-    let (app, mut ports) = acq.app_view(&mut *fpga);
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+    // The outcome is the refusal held in the start note (command_tests/scope_key.rs, refused
+    // start = `CalibrationBad`): the run's note, then the refusal over it.
     let _ = app.selfcal_end(&mut ports, stored);
     selfcal_note(ui, end);
+    acq.app.show_start_note(&mut ui.note, 0);
 }
 
 /// The image and arithmetic a correction measured now belongs to: stored with it and compared at
@@ -82,7 +89,7 @@ pub(crate) fn measured_on(image: &fpgamap::image::Loaded) -> Option<settings::Ca
 pub(crate) fn store_correction(
     saver: &mut crate::settings_io::Saver,
     image: &fpgamap::image::Loaded,
-    correction: fpgamap::selfcal::Correction,
+    correction: scope_core::selfcal::Correction,
     ms: u32,
 ) {
     saver.update(ms, |s| s.set_selfcal(correction, measured_on(image)));

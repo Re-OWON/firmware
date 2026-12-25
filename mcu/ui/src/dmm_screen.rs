@@ -10,7 +10,7 @@ use crate::menu::Key;
 use crate::text::Text24;
 use core::fmt::Write;
 pub use dmm::text::{range_text, unit_text, value_text};
-use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session, Variant};
+use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session};
 
 // The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block).
 #[path = "fresh_look/dmm_page.rs"]
@@ -127,7 +127,7 @@ pub fn note_text(note: Option<Note>) -> &'static str {
         Some(Note::Logging) => "Logging",
         Some(Note::Stopping) => "Stopping",
         Some(Note::NoLogHere) => "No log here",
-        Some(Note::File(r)) => r.word(),
+        Some(Note::File(r)) => crate::note::Message::nameless_file_text(r),
     }
 }
 
@@ -158,7 +158,6 @@ pub struct DmmView {
     meter: Meter,
     /// The function a page without a reading still names (`Session::last_function`).
     last_function: Option<Reading>,
-    variant: Variant,
     hold: bool,
     /// REL marker (manual screen item 12): `Session::rel_active`.
     rel: bool,
@@ -183,7 +182,6 @@ pub fn view(d: &Session) -> DmmView {
     DmmView {
         meter: d.meter(),
         last_function: d.last_function(),
-        variant: d.variant(),
         hold: d.hold(),
         rel: d.rel_active(),
         stats: d.stats().on.then(|| d.stats().values()),

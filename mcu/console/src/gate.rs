@@ -2,7 +2,7 @@
 
 use super::*;
 use fpgamap::image::Loaded;
-use fpgamap::readout::{Claim, Holder, ReadOut};
+use scope_core::readout::{Claim, Holder, ReadOut};
 
 /// A command that reads the glass back (rows 0x60-0x65) or uploads bands over a screenshot save.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

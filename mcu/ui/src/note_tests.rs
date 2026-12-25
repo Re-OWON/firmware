@@ -8,8 +8,8 @@ use crate::menu::Key;
 use crate::note::*;
 use crate::selfcal_note::SelfCalNote;
 use crate::tests::image;
-use crate::{Code, Frame, HEIGHT, WIDTH, palette};
-use fpgamap::selfcal::Fail;
+use crate::{Code, Frame, HEIGHT, WIDTH, carbon};
+use scope_core::selfcal::Fail;
 use std::vec::Vec;
 
 /// The screens the note draws over (it shows in every mode): scope reference, GEN, DMM.
@@ -96,7 +96,7 @@ fn check(note: &Note, want: &str, tone: Tone) {
                     assert_eq!(c, crate::carbon::LINE, "{name}: {want} frame pixel {x},{y}");
                 } else {
                     assert!(
-                        c == palette::PANEL || c == ink,
+                        c == carbon::SURFACE || c == ink,
                         "{name}: {want} pixel {x},{y} = {c:?}"
                     );
                 }
@@ -109,7 +109,7 @@ fn check(note: &Note, want: &str, tone: Tone) {
 fn tone_ink(tone: Tone) -> Code {
     match tone {
         Tone::Info | Tone::Hint => Code::WHITE,
-        Tone::Error => palette::RED,
+        Tone::Error => carbon::RED,
     }
 }
 
@@ -428,7 +428,7 @@ fn file_result_words() {
     let (x0, x1) = crate::softkeys::box_cols(1);
     for (r, word) in words {
         assert_eq!(r.word(), word);
-        let w = crate::face::T2.s.width(word);
+        let w = crate::face::FACE_S.width(word);
         assert_eq!(
             w <= x1 - x0 + 1,
             r != FileResult::NotUsable,

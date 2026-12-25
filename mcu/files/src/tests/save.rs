@@ -6,12 +6,12 @@ use crate::shot::ShotIo;
 use crate::{FileResult, LEND_DEADLINE_MS, Outcome, SECTOR};
 use fat::Volume;
 use fpgamap::glass::shot::{FILE_BYTES, Shot};
-use fpgamap::ref_shown::{Missing, RefSaved};
-use fpgamap::refwave::{self, COLS, SLOTS};
 use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
-use fpgamap::spans::{SPAN_COLS, Span};
-use fpgamap::start::Setup;
-use fpgamap::user::{Setting, UserSettings};
+use scope_core::ref_shown::{Missing, RefSaved};
+use scope_core::refwave::{COLS, SLOTS};
+use scope_core::spans::{SPAN_COLS, Span};
+use scope_core::start::Setup;
+use scope_core::user::{Setting, UserSettings};
 extern crate std;
 use std::vec::Vec;
 
@@ -227,7 +227,8 @@ fn ref_save_to_a_slot_and_load_back() {
     let info = io.shown().info(2).unwrap();
     assert_eq!((info.source, info.range, info.tb), (0, setup.ch[0].range, setup.tb));
     assert_eq!(u.get(Setting::RefDisplay), 1, "the menu value = the mask bit");
-    let want: Vec<u16> = run.spans[0].iter().take(COLS).map(|&s| refwave::word(s)).collect();
+    let want: Vec<u16> =
+        run.spans[0].iter().take(COLS).map(|&s| scope_core::refwave::word(s)).collect();
     assert_eq!(slot_words(&mut d, 2), Some(want), "the slot read back = the spans' words");
     assert_eq!(slot_words(&mut d, 1), None, "another slot stays empty");
 }
@@ -320,7 +321,7 @@ fn ref_save_takes_the_shown_trace_with_its_own_setup() {
 fn ref_save_without_a_shown_trace_is_no_wave() {
     let setup = Setup::default();
     let u = UserSettings::new();
-    let empty = [[fpgamap::spans::EMPTY; SPAN_COLS]; 2];
+    let empty = [[scope_core::spans::EMPTY; SPAN_COLS]; 2];
     let none = Run { setup: None, ..run_of(&setup) };
     for run in [none, Run { spans: empty, ..run_of(&setup) }] {
         let (mut d, mut f) = (ram(), ref_fpga());
@@ -339,7 +340,7 @@ fn ref_save_without_the_read_out_claim_is_refused() {
     let mut d = ram();
     let mut io = ref_io(&mut d);
     let arbiter = readout();
-    let other = arbiter.claim(fpgamap::readout::Holder::RefSave).expect("free");
+    let other = arbiter.claim(scope_core::readout::Holder::RefSave).expect("free");
     let u = UserSettings::new();
     let taken = io.request_save(&u, 0, arbiter);
     assert!(!io.save_waiting(), "no save waits without the claim");

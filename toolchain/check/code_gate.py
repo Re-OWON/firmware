@@ -549,13 +549,13 @@ def cargo_bin():
     return home if os.path.exists(home) else 'cargo'
 
 
-def clippy_findings(cwd, args, env=None):
-    """`cargo clippy ARGS` in `cwd`: every `file:line:col: warning` / `error` line once; a failed run without such a line gives its output."""
-    r = subprocess.run([cargo_bin(), 'clippy', *args, '--message-format', 'short'], capture_output=True, text=True, cwd=cwd,
+def cargo_findings(cwd, args, env=None, command='clippy'):
+    """`cargo COMMAND ARGS` in `cwd`: every `file:line:col: warning` / `error` line once; a failed run without such a line gives its output."""
+    r = subprocess.run([cargo_bin(), command, *args, '--message-format', 'short'], capture_output=True, text=True, cwd=cwd,
                        env=dict(os.environ, **(env or {})))
     found = sorted(set(l for l in r.stdout.splitlines() + r.stderr.splitlines() if re.match(r'\S+:\d+:\d+: (warning|error)', l)))
     if r.returncode and not found:
-        found = ['cargo clippy failed: ' + ' '.join(args) + '\n' + (r.stdout + r.stderr)[-600:]]
+        found = [f'cargo {command} failed: ' + ' '.join(args) + '\n' + (r.stdout + r.stderr)[-600:]]
     return found
 
 
@@ -576,11 +576,16 @@ def check_clippy():
             ('mcu/host', os.path.join(mcu, 'host'), ['--all-targets'])]
     msgs = []
     for name, cwd, args in runs:
-        msgs += [f'{name}: {m}' for m in clippy_findings(cwd, args)]
+        msgs += [f'{name}: {m}' for m in cargo_findings(cwd, args)]
     return msgs
 
 
-FULL_CHECKS = {'fmt': check_fmt, 'clippy': check_clippy}
+def check_rescue_set():
+    """The fw compiles without a warning with the rescue command set only (no `debug-cmds`): no other build has that set."""
+    return cargo_findings(os.path.join(ROOT, 'mcu'), ['-p', 'hds307s-fw', '--no-default-features'], command='check')
+
+
+FULL_CHECKS = {'fmt': check_fmt, 'clippy': check_clippy, 'rescue-set': check_rescue_set}
 
 
 def run(names):

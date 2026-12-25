@@ -6,11 +6,11 @@
 
 use super::lane2_tests::fifo;
 use super::*;
-use crate::acq::{Acq, AcqMode, Depth, TIMEBASES};
-use crate::hold::{EtsRun, EtsState, Hold};
-use crate::start::Setup;
-use crate::take::Partial;
-use crate::window::Window;
+use scope_core::acq::{Acq, AcqMode, Depth, TIMEBASES};
+use scope_core::hold::{EtsRun, EtsState, Hold};
+use scope_core::start::Partial;
+use scope_core::start::Setup;
+use scope_core::window::Window;
 use std::vec::Vec;
 
 fn run_of(setup: &Setup) -> EtsRun<'_> {
@@ -33,7 +33,7 @@ fn setting(ratio: u16, ch_on: [bool; 2]) -> Option<(Acq, Window)> {
             let (src, r) = win.interp_source()?;
             (r == ratio
                 && src.win_len as usize <= trig_align::SRC_MAX
-                && u32::from(win.win_len) == crate::window::COLS)
+                && u32::from(win.win_len) == scope_core::window::COLS)
                 .then_some((acq, win))
         })
 }
@@ -113,7 +113,7 @@ impl Rec<'_> {
     /// The real-time (Lanczos) points of `lane` drawn with `skip` (as the read of `display_lanes` interpolates).
     fn realtime(&self, lane: usize, skip: u16) -> Vec<i8> {
         let ratio = self.win.interp_source().unwrap().1;
-        let mut sh = crate::interp::Shift::<1>::with_skip(ratio, self.win.win_len, skip);
+        let mut sh = scope_core::interp::Shift::<1>::with_skip(ratio, self.win.win_len, skip);
         let mut pts = Vec::new();
         for k in 0..self.count() as usize {
             sh.push([self.code(lane, k)], |[v]| pts.push(v));
@@ -395,7 +395,7 @@ fn d10c_commensurate_phase_times_out() {
     let first = states.iter().position(|&s| s == EtsState::Timeout).expect("no timeout");
     assert_eq!(
         first + 1,
-        crate::hold::ETS_AGE as usize,
+        scope_core::hold::ETS_AGE as usize,
         "timeout after ETS_AGE records without lock"
     );
     let r = hold.ets_report();

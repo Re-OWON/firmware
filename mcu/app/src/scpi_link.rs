@@ -1,7 +1,6 @@
 //! The SCPI front-end: a message's queued `Op`s -> `Command`s in message order, each
 //! the way the key path does it (cold: slow flash by the memory.x `3app9scpi_link` pattern).
 use crate::command::{App, Command, Ports};
-use crate::controls::RemoteEvent;
 use crate::scpi_tree::{Instrument, Mode, Op};
 use ui::menu::UserSettings;
 use ui::note::Message;
@@ -29,7 +28,7 @@ pub struct Applied {
 /// a menu change); a SetUser restarts a running acquisition; the generator like gen_key (same table = retune); Run/Stop
 /// to the asked state; Autoset (scope mode at that point of the message) like AUTO. The fw handles a running self-cal
 /// before and the self-cal start and the DMM state after (`Applied`).
-pub fn scpi_apply<P: Ports>(
+pub fn apply_ops<P: Ports>(
     app: &mut App,
     ports: &mut P,
     i: &mut Instrument,
@@ -54,7 +53,7 @@ pub fn scpi_apply<P: Ports>(
         app.autoset_end_remote(ports, setup || op == Op::RunStop(true));
         if matches!(op, Op::Menu | Op::User) && !setup_change_sent {
             setup_change_sent = true;
-            app.centre_remote(RemoteEvent::SetupChange);
+            app.centre.clear();
         }
         match op {
             Op::Menu => {
@@ -67,8 +66,9 @@ pub fn scpi_apply<P: Ports>(
             Op::RunStop(stop) => {
                 let e = app.apply(Command::RunStop { stop }, ports).err();
                 done.failed = done.failed.or(e);
-                let event = if stop { RemoteEvent::Stop } else { RemoteEvent::Run };
-                app.centre_remote(event);
+                if stop {
+                    app.centre.clear(); // a resume keeps it: its record still comes
+                }
             }
             Op::Autoset => {
                 if app.mode() == Mode::Osc {

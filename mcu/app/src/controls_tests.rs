@@ -1,10 +1,10 @@
 //! Host tests of the key policy (app/src/controls.rs; a child module of it, so the private helpers are in reach).
 
 use super::*;
-use fpgamap::acq::Sweep;
-use fpgamap::acq::{AcqMode, Depth, Slope};
-use fpgamap::fe::Coupling;
-use fpgamap::take::FftSize;
+use scope_core::acq::Sweep;
+use scope_core::acq::{AcqMode, Depth, Slope};
+use scope_core::fe::Coupling;
+use scope_core::take::FftSize;
 use std::{vec, vec::Vec};
 
 fn menu_of(s: &Setup) -> AcqChoices {
@@ -79,9 +79,9 @@ fn fft_view_record_is_never_deep() {
     assert!(n > 0);
     assert_eq!(
         (
-            fpgamap::take::fft_take_size(1024),
-            fpgamap::take::fft_take_size(8192),
-            fpgamap::take::fft_take_size(16384)
+            scope_core::take::fft_take_size(1024),
+            scope_core::take::fft_take_size(8192),
+            scope_core::take::fft_take_size(16384)
         ),
         (FftSize::K8, FftSize::K8, FftSize::K16)
     );
@@ -99,8 +99,11 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
     assert!(trig_centre(&mut s, -101, -50, NO_MEANS));
     assert_eq!(s.trig_level_px, -76 - 25);
     // AC: from the running mean of the source (CH2 here)
-    let mut s =
-        Setup { trig_source: fpgamap::channel::ChannelId::Ch2, trig_ac: true, ..Setup::default() };
+    let mut s = Setup {
+        trig_source: scope_core::channel::ChannelId::Ch2,
+        trig_ac: true,
+        ..Setup::default()
+    };
     assert!(trig_centre(&mut s, -20, 40, [0, 4]));
     assert_eq!(s.trig_level_px, 10 - 4);
     // the clamp keeps the level on screen
@@ -117,109 +120,89 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
 fn trigger_centre_chord_after_a_level_step_centres_on_the_next_record() {
     let (min, max) = (-30i32, 70i32);
     let mut s = Setup::default();
-    let deadline = 1000u32;
     // the fw: restart_with clears meas_last on every changed Setup; the measure tick refills it
     assert!(arrow(&mut s, Focus::Trigger, Arrow::Up, NO_MEANS, 0));
     let stepped = s.trig_level_px;
     let mut meas: Option<(i32, i32)> = None;
     // chord within 100 ms: no record yet, the source is live
-    assert_eq!(centre_chord(&mut s, meas, true, NO_MEANS), CentreChord::Wait);
+    let mut wait = CentreWait::default();
+    wait.start(&s, true, 0);
+    assert_eq!(wait.tick(&mut s, meas, 0, NO_MEANS), CentreTick::Idle);
+    assert!(wait.pending());
     assert_eq!(s.trig_level_px, stepped, "nothing changes before the record");
     // a tick without a record: still pending
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, deadline - 1, NO_MEANS),
-        CentreTick::Idle
-    );
+    assert_eq!(wait.tick(&mut s, None, 999, NO_MEANS), CentreTick::Idle);
     // the record arrives
     meas = Some((min, max));
-    assert_eq!(
-        centre_pending_tick(&mut s, meas, deadline, deadline - 1, NO_MEANS),
-        CentreTick::Centred(true)
-    );
+    assert_eq!(wait.tick(&mut s, meas, 999, NO_MEANS), CentreTick::Centred(true));
+    assert!(!wait.pending());
     assert_eq!(s.trig_level_px + level_ref(&s, NO_MEANS), (min + max) / 2, "level = (min+max)/2");
     s.trig_level_px += 3;
     // a record at hand: centred at once, nothing pending
-    assert_eq!(centre_chord(&mut s, meas, true, NO_MEANS), CentreChord::Centred(true));
+    wait.start(&s, true, 0);
+    assert_eq!(wait.tick(&mut s, meas, 0, NO_MEANS), CentreTick::Centred(true));
+    assert!(!wait.pending());
     // source off / nothing runs: the red note, nothing pending
-    assert_eq!(centre_chord(&mut s, None, false, NO_MEANS), CentreChord::NoSignal);
+    wait.start(&s, false, 0);
+    assert_eq!(wait.tick(&mut s, None, 0, NO_MEANS), CentreTick::NoSignal);
+    assert!(!wait.pending());
+}
+
+fn waiting(deadline_ms: u32) -> CentreWait {
+    CentreWait { deadline_ms: Some(deadline_ms) }
 }
 
 /// A pending chord with no record of the source until its deadline gives up with the "No
-/// signal" note and clears the pending state (limit: Normal, no trigger, source on, no record ever = nothing
-/// shown). The deadline is chord time + `centre_wait_ms` (here 1000 ms: the deadline argument is plain ms).
+/// signal" note and ends the wait (limit: Normal, no trigger, source on, no record ever = nothing
+/// shown).
 #[test]
-fn pending_trigger_centre_without_a_record_for_1000_ms_is_no_signal() {
+fn pending_trigger_centre_without_a_record_until_its_deadline_is_no_signal() {
     let mut s = Setup::default();
     let level = s.trig_level_px;
     let deadline = 5_000u32 + 1000;
     // inside the wait: still pending, nothing changes
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, deadline - 1, NO_MEANS),
-        CentreTick::Idle
-    );
-    // at the deadline, no update: the red note, pending cleared
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, deadline, NO_MEANS),
-        CentreTick::NoSignal
-    );
+    let mut wait = waiting(deadline);
+    assert_eq!(wait.tick(&mut s, None, deadline - 1, NO_MEANS), CentreTick::Idle);
+    assert_eq!(wait, waiting(deadline));
+    // at the deadline, no update: the red note, once
+    assert_eq!(wait.tick(&mut s, None, deadline, NO_MEANS), CentreTick::NoSignal);
+    assert_eq!(wait.tick(&mut s, None, deadline, NO_MEANS), CentreTick::Idle);
     assert_eq!(s.trig_level_px, level);
     // the record arrives in time: centred, no note
-    assert_eq!(
-        centre_pending_tick(&mut s, Some((-30, 70)), deadline, deadline - 500, NO_MEANS),
-        CentreTick::Centred(true)
-    );
+    let tick = waiting(deadline).tick(&mut s, Some((-30, 70)), deadline - 500, NO_MEANS);
+    assert_eq!(tick, CentreTick::Centred(true));
     // a record at hand wins over an expired deadline
-    assert_eq!(
-        centre_pending_tick(&mut s, Some((-10, 90)), deadline, deadline + 500, NO_MEANS),
-        CentreTick::Centred(true)
-    );
+    let tick = waiting(deadline).tick(&mut s, Some((-10, 90)), deadline + 500, NO_MEANS);
+    assert_eq!(tick, CentreTick::Centred(true));
     // wrapping ms counter: chord at u32::MAX - 100, deadline = chord + 1000 wraps past u32::MAX to 899
     let wrapped = (u32::MAX - 100).wrapping_add(1000);
     assert_eq!(wrapped, 899);
-    assert_eq!(centre_pending_tick(&mut s, None, wrapped, 898, NO_MEANS), CentreTick::Idle);
-    assert_eq!(centre_pending_tick(&mut s, None, wrapped, 899, NO_MEANS), CentreTick::NoSignal);
+    let mut at = |now_ms| waiting(wrapped).tick(&mut s, None, now_ms, NO_MEANS);
+    assert_eq!(at(898), CentreTick::Idle);
+    assert_eq!(at(899), CentreTick::NoSignal);
     // before the counter wraps the deadline is still ahead: waiting
-    assert_eq!(
-        centre_pending_tick(&mut s, None, wrapped, u32::MAX - 100, NO_MEANS),
-        CentreTick::Idle
-    );
+    assert_eq!(at(u32::MAX - 100), CentreTick::Idle);
 }
 
-/// (next-block): a chord is pending, a console / SCPI stop (or a setup change) clears it, and
-/// 3 s later (past the deadline) the tick gives NO "No signal" note. Without the clear the same tick gives NoSignal.
+/// A chord is pending, a console / SCPI stop (or a setup change) clears it, and 3 s later (past the
+/// deadline) the tick gives no "No signal" note and no record centres the level.
 #[test]
-fn chord_pending_scpi_stop_3_s_later_note_is_empty() {
+fn a_cleared_chord_gives_no_note_3_s_later() {
     let mut s = Setup::default();
     let chord = 10_000u32;
-    let deadline = chord.wrapping_add(centre_wait_ms(&s));
-    // the chord found no record: pending (as centre_chord with a running acquisition)
-    assert_eq!(centre_chord(&mut s, None, true, NO_MEANS), CentreChord::Wait);
-    let mut pending = true;
-    // the old behaviour (no clear): 3 s later the note appears
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, chord + 3000, NO_MEANS),
-        CentreTick::NoSignal
-    );
-    // SCPI stop: cleared, 3 s later nothing
-    pending = centre_pending_after_remote(pending, RemoteEvent::Stop);
-    assert!(!pending);
-}
-
-#[test]
-fn chord_pending_setup_change_clears_it_without_a_note() {
-    let pending = centre_pending_after_remote(true, RemoteEvent::SetupChange);
-    assert!(!pending);
-}
-
-#[test]
-fn chord_pending_scpi_run_keeps_waiting_and_nothing_pending_stays_so() {
-    assert!(centre_pending_after_remote(true, RemoteEvent::Run));
-    assert!(!centre_pending_after_remote(false, RemoteEvent::Run));
-    assert!(!centre_pending_after_remote(false, RemoteEvent::Stop));
+    let mut wait = CentreWait::default();
+    wait.start(&s, true, chord);
+    // without the clear: 3 s later the note appears
+    let mut kept = wait;
+    assert_eq!(kept.tick(&mut s, None, chord + 3000, NO_MEANS), CentreTick::NoSignal);
+    wait.clear();
+    assert!(!wait.pending());
+    assert_eq!(wait.tick(&mut s, None, chord + 3000, NO_MEANS), CentreTick::Idle);
+    assert_eq!(wait.tick(&mut s, Some((-30, 70)), chord + 3000, NO_MEANS), CentreTick::Idle);
 }
 
 fn tb_of(label: &str) -> u8 {
-    fpgamap::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8
+    scope_core::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8
 }
 
 /// Normal at 100 ms/div (a record takes >= 1.3 s): the chord does not give up at 1000 ms, the first record
@@ -229,20 +212,16 @@ fn tb_of(label: &str) -> u8 {
 fn pending_trigger_centre_waits_for_a_slow_timebase_record() {
     let mut s = Setup { tb: tb_of("100ms"), sweep: Sweep::Normal, ..Setup::default() };
     let chord = 20_000u32;
-    let wait = centre_wait_ms(&s);
-    let deadline = chord.wrapping_add(wait);
+    let mut wait = CentreWait::default();
+    wait.start(&s, true, chord);
+    let deadline = chord + CentreWait::wait_ms(&s);
+    assert_eq!(wait, waiting(deadline));
+    assert_eq!(wait.tick(&mut s, None, chord + 1000, NO_MEANS), CentreTick::Idle);
     assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, chord + 1000, NO_MEANS),
-        CentreTick::Idle
-    );
-    assert_eq!(
-        centre_pending_tick(&mut s, Some((-30, 70)), deadline, chord + 1400, NO_MEANS),
+        { wait }.tick(&mut s, Some((-30, 70)), chord + 1400, NO_MEANS),
         CentreTick::Centred(true)
     );
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, chord + wait, NO_MEANS),
-        CentreTick::NoSignal
-    );
+    assert_eq!(wait.tick(&mut s, None, deadline, NO_MEANS), CentreTick::NoSignal);
 }
 
 /// The wait is 1000 ms + two records, capped at READY_MAX_MS.
@@ -250,20 +229,20 @@ fn pending_trigger_centre_waits_for_a_slow_timebase_record() {
 fn centre_wait_is_one_second_plus_two_records_capped() {
     let at = |label: &str, sweep| Setup { tb: tb_of(label), sweep, ..Setup::default() };
     let one = at("1.0ms", Sweep::Normal);
-    assert_eq!(centre_wait_ms(&one), 1000 + 2 * one.acq().record_ms() as u32); // 1032: the 16 ms record counts
-    assert_eq!(centre_wait_ms(&at("1.0us", Sweep::Normal)), 1000);
+    assert_eq!(CentreWait::wait_ms(&one), 1000 + 2 * one.acq().record_ms() as u32); // 1032: the 16 ms record counts
+    assert_eq!(CentreWait::wait_ms(&at("1.0us", Sweep::Normal)), 1000);
     assert!(
-        centre_wait_ms(&at("20ms", Sweep::Auto)) <= 1700,
+        CentreWait::wait_ms(&at("20ms", Sweep::Auto)) <= 1700,
         /* 1640: the plan said 1600, the record is 320 ms */ "{}",
-        centre_wait_ms(&at("20ms", Sweep::Auto))
+        CentreWait::wait_ms(&at("20ms", Sweep::Auto))
     );
     let s = at("100ms", Sweep::Normal);
     assert!(
-        u64::from(centre_wait_ms(&s)) >= 2 * s.acq().record_ms() + 1000,
+        u64::from(CentreWait::wait_ms(&s)) >= 2 * s.acq().record_ms() + 1000,
         "{}",
-        centre_wait_ms(&s)
+        CentreWait::wait_ms(&s)
     );
-    assert_eq!(centre_wait_ms(&at("1000s", Sweep::Normal)), fpgamap::acq::READY_MAX_MS);
+    assert_eq!(CentreWait::wait_ms(&at("1000s", Sweep::Normal)), scope_core::acq::READY_MAX_MS);
 }
 
 #[test]
@@ -356,8 +335,8 @@ fn held_key_acceleration_and_pos_centre() {
 /// Auto / Normal / Single alike; the same values again = no restart.
 #[test]
 fn trigger_type_change_restarts() {
-    use fpgamap::acq::{TrigKind, TrigQual};
-    use fpgamap::user::{Setting, UserSettings};
+    use scope_core::acq::{TrigKind, TrigQual};
+    use scope_core::user::{Setting, UserSettings};
     for sweep in [Sweep::Auto, Sweep::Normal, Sweep::Single] {
         let mut s = Setup { sweep, ..Setup::default() };
         let mut u = UserSettings::new();
@@ -399,7 +378,7 @@ fn trigger_type_change_restarts() {
         let r = s.trig().regs();
         assert_eq!(
             (r.kind, r.time, r.holdoff),
-            (5, fpgamap::acq::time_clocks(7), fpgamap::acq::time_clocks(8))
+            (5, scope_core::acq::time_clocks(7), scope_core::acq::time_clocks(8))
         );
     }
 }
@@ -419,7 +398,7 @@ fn menu_choices_reach_the_setup() {
     m.menu.coupling[0] = Coupling::Ac;
     m.menu.bw_limit[1] = true;
     m.menu.depth = Depth::K8;
-    m.menu.trig_source = fpgamap::channel::ChannelId::Ch2;
+    m.menu.trig_source = scope_core::channel::ChannelId::Ch2;
     m.menu.slope = Slope::Falling;
     assert!(apply_menu(&mut s, &m, NO_MEANS));
     assert_eq!(menu_of(&s), m);
@@ -662,7 +641,7 @@ fn ac_trigger_level_counts_from_the_running_mean() {
     assert!(apply_menu(&mut d, &m, [50, 0]));
     assert_eq!(50 + d.trig_level_px, LEVEL_SPAN_PX);
     assert_eq!(level_ref(&d, [50, -7]), 50);
-    d.trig_source = fpgamap::channel::ChannelId::Ch2;
+    d.trig_source = scope_core::channel::ChannelId::Ch2;
     assert_eq!(level_ref(&d, [50, -7]), -7);
 }
 
@@ -670,12 +649,12 @@ fn ac_trigger_level_counts_from_the_running_mean() {
 /// engine's lane (I2C: CH2 by default), not the edge Source item.
 #[test]
 fn serial_level_reference_is_the_engine_lane() {
-    use fpgamap::acq::{TrigKind, TrigQual};
-    use fpgamap::decode_menu::{self as dm, Protocol};
+    use scope_core::acq::{TrigKind, TrigQual};
+    use scope_core::decode::menu::{self as dm, Protocol};
     let mut s = Setup::default();
     s.ch[0].pos = 25;
     s.ch[1].pos = -10;
-    s.trig_source = fpgamap::channel::ChannelId::Ch1;
+    s.trig_source = scope_core::channel::ChannelId::Ch1;
     s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
     s.trig_decode = dm::PackedOptions::new(dm::with_protocol(dm::DEFAULT, Protocol::I2c));
     assert_eq!(level_ref(&s, [50, -7]), -10, "DC: the data lane's position");
@@ -683,7 +662,7 @@ fn serial_level_reference_is_the_engine_lane() {
     assert_eq!(level_ref(&s, [50, -7]), -7, "AC: the data lane's mean");
     let mut meas = [None, None];
     let ext = |lo: i8, hi: i8| {
-        let l = fpgamap::meas_stream::LevelResult {
+        let l = scope_core::meas_stream::SignalLevels {
             n: 100,
             min: lo,
             max: hi,
@@ -693,11 +672,11 @@ fn serial_level_reference_is_the_engine_lane() {
             sq: 0,
             tone: None,
         };
-        fpgamap::measure::Update::of(
+        scope_core::measure::Update::of(
             Some(l),
             None,
             None,
-            fpgamap::measure::StatsRaw { events: 0, ticks: 0 },
+            scope_core::measure::StatsRaw { events: 0, ticks: 0 },
         )
     };
     meas[0] = ext(1, 2);
@@ -715,7 +694,7 @@ fn serial_level_reference_is_the_engine_lane() {
 )]
 fn trigger_level_stays_on_screen() {
     let mut s = Setup::default();
-    s.trig_source = fpgamap::channel::ChannelId::Ch2;
+    s.trig_source = scope_core::channel::ChannelId::Ch2;
     s.ch[1].pos = 50;
     assert!(arrow(&mut s, Focus::Trigger, Arrow::Up, NO_MEANS, 0));
     assert_eq!(s.trig_level_px, STEP_PX);
@@ -735,11 +714,11 @@ fn trigger_level_stays_on_screen() {
 fn chord_routing() {
     assert_eq!(
         chord(Focus::Channel(ChannelId::Ch2), ChordKey::UpDown),
-        Chord::PosCentre(fpgamap::channel::ChannelId::Ch2)
+        Chord::PosCentre(scope_core::channel::ChannelId::Ch2)
     );
     assert_eq!(
         chord(Focus::Channel(ChannelId::Ch1), ChordKey::UpDown),
-        Chord::PosCentre(fpgamap::channel::ChannelId::Ch1)
+        Chord::PosCentre(scope_core::channel::ChannelId::Ch1)
     );
     for f in [
         Focus::Channel(ChannelId::Ch1),
@@ -961,7 +940,13 @@ fn arrow_in_cursor_and_fft_focus_changes_nothing() {
 
 fn fft_zoomed() -> Fft {
     // N = 8192: B = 4096 bins, zoom 2 = span 1024, pan range start 0..=3072, step span / 48 = 21 bins
-    Fft { zoom: 2, size: fpgamap::fft::Size::K8, start_bin: 1000, ref_code: 2500, ..Fft::default() }
+    Fft {
+        zoom: 2,
+        size: scope_core::fft::Size::K8,
+        start_bin: 1000,
+        ref_code: 2500,
+        ..Fft::default()
+    }
 }
 
 #[test]
@@ -1011,14 +996,14 @@ fn fft_left_pans_the_start_frequency_down_while_zoomed() {
     let mut whole = Fft { zoom: 0, start_bin: 0, ..f };
     assert!(!fft_arrow(&mut whole, Arrow::Left, 0), "zoom x1: no pan");
     // N = 1024: the zoom cannot narrow the span below B, so no pan at any zoom
-    let mut small = Fft { size: fpgamap::fft::Size::K1, zoom: 3, start_bin: 0, ..f };
+    let mut small = Fft { size: scope_core::fft::Size::K1, zoom: 3, start_bin: 0, ..f };
     assert!(!fft_arrow(&mut small, Arrow::Right, 0));
 }
 
 /// At 16K the bins are B = 8192, so zoom x8 pans to start 7168 (no 12-bit start mask).
 #[test]
 fn fft_pan_at_16k_zoom_x8_reaches_start_7168() {
-    let mut f = Fft { size: fpgamap::fft::Size::K16, zoom: 3, start_bin: 0, ..Fft::default() };
+    let mut f = Fft { size: scope_core::fft::Size::K16, zoom: 3, start_bin: 0, ..Fft::default() };
     assert_eq!(fft::span_bins(&f), 1024);
     for _ in 0..2000 {
         fft_arrow(&mut f, Arrow::Right, 10);
@@ -1042,13 +1027,13 @@ fn fft_16k_view_gives_depth_s16k_and_sample_mode() {
         }
     }
     for (size, depth) in
-        [(fpgamap::fft::Size::K16, Depth::S16K), (fpgamap::fft::Size::K8, Depth::S8K)]
+        [(scope_core::fft::Size::K16, Depth::S16K), (scope_core::fft::Size::K8, Depth::S8K)]
     {
         let view = View(Some(Fft { on: true, size, ..Fft::default() }));
-        let mut c = menu_choices(&fpgamap::user::UserSettings::new(), &view);
+        let mut c = menu_choices(&scope_core::user::UserSettings::new(), &view);
         c.menu.mode = AcqMode::Peak;
         let mut s = Setup::default();
-        fpgamap::user::put_choices(&mut s, &c);
+        scope_core::user::put_choices(&mut s, &c);
         assert_eq!((s.depth, s.mode), (depth, AcqMode::Sample), "{size:?}");
     }
 }
@@ -1067,17 +1052,17 @@ fn fft_up_down_chord_sets_the_reference_level_to_default() {
 /// floor draw on different rows after the chord.
 #[test]
 fn fft_up_down_chord_in_linear_leaves_a_trace() {
-    use fpgamap::fft::Window as Win;
-    use fpgamap::fft_view::row;
+    use scope_core::fft::Window as Win;
+    use scope_core::fft_view::row;
     for win in [Win::Rect, Win::Hann, Win::FlatTop] {
-        let mut f =
-            Fft { on: true, window: win, ..Fft::default() }.with_unit(fpgamap::fft::Unit::Linear);
+        let mut f = Fft { on: true, window: win, ..Fft::default() }
+            .with_unit(scope_core::fft::Unit::Linear);
         assert!(fft_arrow(&mut f, Arrow::Up, 0));
         assert!(fft_ref_to_default(&mut f));
         assert_eq!(f.ref_code, f.default_ref(), "{win:?}");
         assert_eq!(
             f.ref_code,
-            Fft { window: win, ..Fft::default() }.with_unit(fpgamap::fft::Unit::Linear).ref_code,
+            Fft { window: win, ..Fft::default() }.with_unit(scope_core::fft::Unit::Linear).ref_code,
             "{win:?}: the with_unit default"
         );
         assert!(f.ref_code > 0, "{win:?}: not the dB 0");

@@ -10,12 +10,13 @@
 use crate::csv_text::{Csv, RecordExport, RowCursor};
 use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source};
 use fat::Sector;
-use fpgamap::acquire::RecordView;
-use fpgamap::channel::ChannelId;
-use fpgamap::readout::{Claim, Holder, ReadOut};
-use fpgamap::start::Setup;
-use fpgamap::user::{Probe, ProbeUnit};
-use fpgamap::{Bus, measure};
+use fpgamap::Bus;
+use scope_core::channel::ChannelId;
+use scope_core::measure;
+use scope_core::readout::{Claim, Holder, ReadOut};
+use scope_core::record_view::RecordView;
+use scope_core::start::Setup;
+use scope_core::user::{Probe, ProbeUnit};
 
 // HYPOTHESIS: popping one lane and releasing is enough; RDUMP? (first / last page, CRC)
 // giving the bytes of the file would prove it. The record of a running acquisition = the
@@ -23,7 +24,7 @@ use fpgamap::{Bus, measure};
 // A whole-record take pops the source lane alone for the whole record (the other lane's FIFO is
 // full and stalled, as the shadow's per-lane measure reads), and K64 reads its 65536 samples
 // through the 0xFFFF win_len row (the fetch does not stop at the end of the window; see
-// fpgamap::take::record_window).
+// scope_core::take::record_window).
 
 const NAMES: [&str; 8] = numbered_names!("WAVE", "CSV");
 // READY deadline of the save: the setup's Acq::ready_deadline_ms (3 s + one record time, at most 60
@@ -64,12 +65,12 @@ struct Taken {
     /// The display window of this save (start::display_window): the window a partly written record
     /// is read through (stale part: crate::csv_text::WindowRows::mask), and the one the take
     /// writes.
-    window: fpgamap::window::Window,
+    window: scope_core::window::Window,
     /// `window` is a roll window.
     roll: bool,
     /// Where the window of the take was placed (window::Place); `placed_part` places it again when
     /// the record has no trigger.
-    at: fpgamap::window::Place,
+    at: scope_core::window::Place,
     /// The first `head` and the last `tail` read points of the window that hold stale data
     /// (`WindowRows::mask`; set by the read-in, 0 before).
     head: u32,
@@ -86,7 +87,7 @@ impl Taken {
     /// The record of this save is still the shown one (start::same_record: same setup, no restart /
     /// since the take).
     fn same(&self, setup: Option<&Setup>, rec: &RecordView) -> bool {
-        fpgamap::start::same_record(&self.setup, self.gen, setup, rec.gen)
+        scope_core::start::same_record(&self.setup, self.gen, setup, rec.gen)
     }
 }
 
@@ -235,7 +236,7 @@ impl CsvIo {
             gen: rec.gen,
             ms,
             rows,
-            window: fpgamap::start::display_window(setup, rec),
+            window: scope_core::start::display_window(setup, rec),
             roll,
             at: setup.place(),
             head: 0,
@@ -244,8 +245,8 @@ impl CsvIo {
         // V/div (VDIV_UV) is at the BNC; the file is in probe-tip volts (header 'Probe
         // attenuation').
         let probe = wanted.probe.factor();
-        let vdiv = u64::from(fpgamap::fe::vdiv_uv(setup.ch[ch].range)) * u64::from(probe);
-        let px = fpgamap::fe::PX_PER_DIV as u64;
+        let vdiv = u64::from(scope_core::fe::vdiv_uv(setup.ch[ch].range)) * u64::from(probe);
+        let px = scope_core::fe::PX_PER_DIV as u64;
         let rate = acq.derive().rate_milli_sps();
         let meas = wanted.meas.as_ref();
         self.csv = Csv {
@@ -273,7 +274,7 @@ impl CsvIo {
         // the display window
         let held =
             rec.stopped || fpgamap::start::held(rec, setup, fpga.read_row(fpgamap::regs::STATUS));
-        let deep = matches!(acq.depth, fpgamap::acq::Depth::K32 | fpgamap::acq::Depth::K64);
+        let deep = matches!(acq.depth, scope_core::acq::Depth::K32 | scope_core::acq::Depth::K64);
         self.text = Text::Window(RowCursor::EMPTY);
         if deep && held {
             self.text = Text::Record(RecordExport::new(&acq, roll, ch));

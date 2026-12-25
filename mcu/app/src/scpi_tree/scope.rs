@@ -7,12 +7,12 @@ use super::{
 };
 use crate::controls::put_h_pos;
 use core::fmt::{self, Write};
-use fpgamap::acq::{Sweep, TIMEBASES, tb_ns};
-use fpgamap::channel::ChannelId;
-use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use fpgamap::measure::{self, Kind, Value};
-use fpgamap::start::Setup;
-use fpgamap::user;
+use scope_core::acq::{Sweep, TIMEBASES, tb_ns};
+use scope_core::channel::ChannelId;
+use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use scope_core::measure::{self, Kind, Value};
+use scope_core::start::Setup;
+use scope_core::user;
 use scpi::{Call, Dec, Error, Node, Response, Scale, Stop, system_error_next};
 use ui::menu::{SETTINGS, Setting};
 
@@ -225,7 +225,7 @@ fn seg_time_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
     sci(
         out,
         (i.facts().seg.time_clocks as i64)
-            .saturating_mul(fpgamap::acq::TRIG_CLOCK_NS as i64 * 1000),
+            .saturating_mul(scope_core::acq::TRIG_CLOCK_NS as i64 * 1000),
         -12,
         9,
     )?;
@@ -314,8 +314,8 @@ pub(super) const TRIG_TYPE: &[&str] =
 /// I2C 7-bit address 127, UART / SPI 255.
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data_top(i: &Remote) -> i32 {
-    use fpgamap::decode_menu::Protocol as P;
-    match fpgamap::decode_menu::protocol(i.decode_opts()) {
+    use scope_core::decode::menu::Protocol as P;
+    match scope_core::decode::menu::protocol(i.decode_opts()) {
         P::Can if i.menu()[Setting::TriggerIdExt as usize] == 1 => 0x1FFF_FFFF,
         P::Can => 0x7FF,
         P::Lin => 63,
@@ -328,9 +328,9 @@ fn serial_data_top(i: &Remote) -> i32 {
 const SERIAL_NIBBLES: [Setting; 8] = {
     use Setting::*;
     [
-        TriggerDataLo,
-        TriggerDataMid,
-        TriggerDataHi,
+        TriggerDigit0,
+        TriggerDigit1,
+        TriggerDigit2,
         TriggerDigit3,
         TriggerDigit4,
         TriggerDigit5,
@@ -451,14 +451,6 @@ pub(super) fn meas_query(
     Ok(())
 }
 
-/// The keyword "GAIN" is cut from a 5-byte static: LLVM puts a 4-byte literal into the merged .rodata.cst4, which the linker
-/// script places in the fast-flash hot zone (+8 B hot end); a named static of app::scpi_tree goes to the cold block.
-static GAIN_KW: [u8; 5] = *b"GAIN\0";
-const GAIN: &str = match core::str::from_utf8(GAIN_KW.split_at(4).0) {
-    Ok(k) => k,
-    Err(_) => "",
-};
-
 macro_rules! meas_nodes {
     ($c:expr) => {
         [
@@ -474,7 +466,7 @@ macro_rules! meas_nodes {
             item!("PWIDth", TreeItem::Measure($c, Kind::PosWidth)),
             item!("NWIDth", TreeItem::Measure($c, Kind::NegWidth)),
             item!("RMS", TreeItem::Measure($c, Kind::Rms)),
-            item!(GAIN, TreeItem::Measure($c, Kind::Gain)),
+            item!("GAIN", TreeItem::Measure($c, Kind::Gain)),
             item!("PHASe", TreeItem::Measure($c, Kind::Phase)),
             item!("DELay", TreeItem::Measure($c, Kind::Delay)),
             item!("PDUTy", TreeItem::Measure($c, Kind::Duty)),
@@ -519,7 +511,7 @@ pub(super) fn running_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> 
 }
 
 /// The scope-only actions need a running acquisition (-241) and, for AUToseton / Selfcorrec, scope mode (-221;
-/// the AUTO key and the self-cal menu exist only there). A running self-cal ends like on a key (fw scpi_apply).
+/// the AUTO key and the self-cal menu exist only there). A running self-cal ends like on a key (fw apply_ops).
 fn scope_action_allowed(i: &Remote, scope_mode_only: bool) -> Result<(), Error> {
     if !i.acquisition() {
         return Err(Error::HARDWARE_MISSING);
@@ -602,15 +594,15 @@ pub(super) static SYSTEM: [Node<Instrument>; 2] = [
 
 /// The decode state a list query needs: stopped and the decode on, else -221 (RUN decodes only the last live window).
 fn decode_held(i: &Remote) -> Result<(), Error> {
-    if !i.stopped() || !fpgamap::decode_menu::is_on(i.app().settings.decode()) {
+    if !i.stopped() || !scope_core::decode::menu::is_on(i.app().settings.decode()) {
         return Err(Error::SETTINGS_CONFLICT);
     }
     Ok(())
 }
 
 /// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..:
-/// one export row per entry, `decode_table::csv_entry` (Index, Time(s) from the trigger, Type, Data
-/// in the menu's Format, Error; CRLF ended, a row <= 57 B (5 + 21 + 5 + 10 + 10 digits and 6
+/// one export row per entry, `decode::table::csv_entry` (Index, Time(s) from the trigger, Type,
+/// Data in the menu's Format, Error; CRLF ended, a row <= 57 B (5 + 21 + 5 + 10 + 10 digits and 6
 /// separators), a page <= 3.7 KB: a text reply, never a `#` block). The page the table shows
 /// (decode list on: the table's page) or the window's decode (list off: page 0, later pages empty)
 /// is answered at once; another list page moves the table to it and suspends the message like a
@@ -648,11 +640,11 @@ pub(super) fn decode_data_query(
         _ => None,
     };
     let trig = i.app().acq_setup().map_or(0, |s| s.acq().derive().trig_sample);
-    let format = fpgamap::decode_menu::format(i.app().settings.decode());
+    let format = scope_core::decode::menu::format(i.app().settings.decode());
     let first = next.unwrap_or(0);
     for (k, e) in p.entries.iter().enumerate().skip(first) {
         let before = out.mark();
-        let written = fpgamap::decode_table::csv_entry(
+        let written = scope_core::decode::table::csv_entry(
             out,
             p.first + k as u16,
             e,
@@ -684,7 +676,7 @@ fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
     Ok(())
 }
 
-use fpgamap::decode_menu::DecodeItem;
+use scope_core::decode::menu::DecodeItem;
 
 /// `:DECode:TYPE` words = the menu's Decode item options (`DecodeItem::Decode`: Off, then `Protocol::DECODE`).
 const DECODE_TYPE: &[&str] =
@@ -695,12 +687,12 @@ const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
 // `DecodeItem::Decode.get` is 0 (Off) or 1 + the protocol's place in `Protocol::DECODE`,
 // `Input.get` one bit: both tables hold every value, so the two index reads below stay in range
 // (APP-126).
-const _: () = assert!(DECODE_TYPE.len() == 1 + fpgamap::decode_menu::Protocol::DECODE.len());
+const _: () = assert!(DECODE_TYPE.len() == 1 + scope_core::decode::menu::Protocol::DECODE.len());
 
 /// The rate list of the protocol's Baud item: the first `DecodeItem::Baud.options_in` of `BAUDS` for UART / LIN / Modbus (16 for
 /// UART / Modbus, 8 for LIN: `DecodeItem::put` would clamp a LIN rate beyond them silently), CAN `CAN_RATES`, none for the rest.
-fn decode_rates(o: fpgamap::decode_menu::DecodeOptions) -> &'static [u32] {
-    use fpgamap::decode_menu::{BAUDS, CAN_RATES, Protocol as P, protocol};
+fn decode_rates(o: scope_core::decode::menu::DecodeOptions) -> &'static [u32] {
+    use scope_core::decode::menu::{BAUDS, CAN_RATES, Protocol as P, protocol};
     match protocol(o) {
         P::Uart | P::Lin | P::Modbus => &BAUDS[..DecodeItem::Baud.options_in(o) as usize],
         P::Can => &CAN_RATES,

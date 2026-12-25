@@ -82,5 +82,5 @@ pub fn cursor_time(f: &mut Frame) {
 }
 
 pub fn cursor_volt(f: &mut Frame) {
-    cursor_screen(f, crate::cursor::Kind::Volt(fpgamap::channel::ChannelId::Ch1));
+    cursor_screen(f, crate::cursor::Kind::Volt(scope_core::channel::ChannelId::Ch1));
 }

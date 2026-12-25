@@ -8,15 +8,16 @@
 //! level within +-peak, peak = half the record's largest open-circuit amplitude (default 5 Vpp).
 
 use crate::Frame;
+use crate::band_work::{BandWork, Direct};
 use crate::main_screen::PowerShown;
 use crate::menu::Key;
 use crate::quantity::QuantityBuf;
 use crate::text::{Text24, fixed, write_dec};
 use core::fmt::Write;
-use fpgamap::gen::{self, Gen};
-pub use fpgamap::gen_settings::{AMPL_MIN_MV, DEFAULT_MAX_OC_MV, Field, GenSettings, Kind};
-use fpgamap::gen_settings::{FIELDS, ModField, ModMode, NOISE_MAX, TYPE_COUNT, type_name};
-use fpgamap::num::div_round_u;
+use scope_core::gen::Gen;
+pub use scope_core::gen_settings::{AMPL_MIN_MV, DEFAULT_MAX_OC_MV, Field, GenSettings, Kind};
+use scope_core::gen_settings::{FIELDS, ModField, ModMode, NOISE_MAX, TYPE_COUNT, type_name};
+use scope_core::num::div_round_u;
 
 mod preview;
 mod rows;
@@ -29,8 +30,6 @@ pub(crate) mod page;
 use page::row_rows;
 pub use page::{PREVIEW, draw_cached};
 pub use preview::PreviewCache;
-#[cfg(test)]
-pub(crate) use preview::sample_count;
 use preview::{curve, table_missing};
 use rows::MAX_LIST;
 pub use rows::Row;
@@ -50,7 +49,7 @@ pub use view::view;
 pub enum FreqLimit {
     /// The shape's top frequency (uHz).
     Max(u64),
-    /// `gen::MIN_UHZ`.
+    /// `scope_core::gen::MIN_UHZ`.
     Min,
 }
 
@@ -632,14 +631,14 @@ impl GenUi {
 /// The whole generator screen (opaque: no FPGA trace layer shows through); no file table loaded.
 #[cfg(any(test, feature = "test-support"))] // host and test renderers only
 pub fn draw(f: &mut Frame, v: &GenView) {
-    draw_with(f, v, &gen::TablePreview::new());
+    draw_with(f, v, &scope_core::gen::TablePreview::new());
 }
 
 /// `draw` with the file table `table`: a Type ARB<n> preview draws the table when it holds slot n,
 /// else the note "No table loaded". No preview cache: `curve` fills its own (`draw_cached` with an empty cache).
 #[cfg(any(test, feature = "test-support"))] // host and test renderers only
-pub fn draw_with(f: &mut Frame, v: &GenView, table: &gen::TablePreview) {
-    draw_cached(f, v, table, &PreviewCache::EMPTY);
+pub fn draw_with(f: &mut Frame, v: &GenView, table: &scope_core::gen::TablePreview) {
+    draw_cached(f, v, table, &PreviewCache::EMPTY, Direct);
 }
 
 #[cfg(test)]

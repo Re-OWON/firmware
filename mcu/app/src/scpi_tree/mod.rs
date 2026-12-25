@@ -3,13 +3,13 @@
 //! Instrument plus safe borrows of the App and the fw's per-message `Facts`) and push their changes
 //! as `Op` tags (state payloads staged once per kind in `Pending`) in message order; a query reads
 //! the view overlaid with this message's pending ops (":CH1:SCALe 1;:CH1:SCALe?" answers 1). The fw
-//! applies the queue after the message (app::scpi_link::scpi_apply), each op the way the key path
+//! applies the queue after the message (app::scpi_link::apply_ops), each op the way the key path
 //! does it.
 //! Reply formats: see the doc of `TREE`.
 use ::dmm::Group;
 use core::fmt::Write;
-use fpgamap::gen_settings::Field;
-use fpgamap::measure::Kind;
+use scope_core::gen_settings::Field;
+use scope_core::measure::Kind;
 use scpi::{Call, Error, Handlers, Item, Node, Response, Stop};
 use ui::menu::{SETTINGS, Setting};
 
@@ -43,16 +43,17 @@ const ACQ_LPASS: &[&str] = &["OFF", "1", "2", "3", "4"];
 const DEPMEM: &[&str] = &["4K", "8K", "32K", "64K"];
 const TRIG_COUPLING: &[&str] = &["DC", "AC"];
 const SWEEP: &[&str] = &["AUTo", "NORMal", "SINGle"];
-/// `:FUNCtion` shapes: Kind order, then the arbitrary waveforms in fpgamap::gen::Arb::ALL order (the names of
-/// the original firmware first, own names for the 8 arbs it lacks), then FILE1..FILE8 (Type 16..23), then
-/// UART, LIN, CAN (Type 24..26).
+/// `:FUNCtion` shapes: Kind order, then the arbitrary waveforms in scope_core::gen::Arb::ALL order
+/// (the names of the original firmware first, own names for the 8 arbs it lacks), then FILE1..FILE8
+/// (Type 16..23), then UART, LIN, CAN (Type 24..26).
 const FUNCTIONS: &[&str] = &[
     "SINe", "SQUare", "RAMP", "PULSe", "AMPalt", "ATTalt", "STairD", "STairUD", "STairUp",
     "BESSelJ", "BESSelY", "SINC", "EXPFall", "EXPRise", "GAUSs", "HSINe", "LOG", "LORentz", "LN",
     "X2",
     // The file slots (Type ARB1..ARB8 = ARB1.CSV.. ARB8.CSV in the drive's root)
     "FILE1", "FILE2", "FILE3", "FILE4", "FILE5", "FILE6", "FILE7", "FILE8",
-    // The serial test frames (Type UART, LIN, CAN = 24..26: decode_patterns uart_4b, LIN good, CAN good)
+    // The serial test frames (Type UART, LIN, CAN = 24..26: decode::patterns uart_4b, LIN good, CAN
+    // good)
     "UART", "LIN", "CAN",
     // Kind::Dc, after the Types (its Kind::ALL index is 5, which the Type numbers use)
     "DC",
@@ -303,7 +304,11 @@ mod vocab_tests {
                 && max[Setting::TriggerByteLo as usize] >= 15
         );
         assert!(max[Setting::Brightness as usize] >= 9);
-        assert!(max[Setting::Ch1Probe as usize] as usize + 1 >= fpgamap::user::PROBE_FACTOR.len());
-        assert!(max[Setting::Ch2Probe as usize] as usize + 1 >= fpgamap::user::PROBE_FACTOR.len());
+        assert!(
+            max[Setting::Ch1Probe as usize] as usize + 1 >= scope_core::user::PROBE_FACTOR.len()
+        );
+        assert!(
+            max[Setting::Ch2Probe as usize] as usize + 1 >= scope_core::user::PROBE_FACTOR.len()
+        );
     }
 }

@@ -3,7 +3,9 @@
 
 use super::*;
 #[cfg(feature = "debug-cmds")]
-use scope_core::fft::{Mode, Source, Unit, Window};
+use scope_core::channel::ChannelId;
+#[cfg(feature = "debug-cmds")]
+use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::take::{FftSize, FftSource, FftTake};
 
@@ -41,22 +43,22 @@ pub(crate) fn hex(s: &[u8]) -> Option<u32> {
 /// The shared argument reader of the grammar: the words of an argument, split at each space. `strict` keeps empty
 /// words (two spaces = an empty word, which no number or name takes: `GEN`, `GEN MOD`, `SHADOWM?`); `loose` skips
 /// them. One non-generic reader for every multi-word argument (each `split` closure was its own iterator copy).
-#[cfg(feature = "debug-cmds")]
 #[derive(Clone)]
 pub(crate) struct Words<'a> {
     rest: Option<&'a [u8]>,
     skip_empty: bool,
 }
 
-#[cfg(feature = "debug-cmds")]
 impl<'a> Words<'a> {
     pub(crate) fn strict(s: &'a [u8]) -> Self {
         Words { rest: Some(s), skip_empty: false }
     }
+    #[cfg(feature = "debug-cmds")]
     pub(crate) fn loose(s: &'a [u8]) -> Self {
         Words { rest: Some(s), skip_empty: true }
     }
     /// The next word as a decimal number in `lo..=hi`.
+    #[cfg(feature = "debug-cmds")]
     pub(crate) fn num(&mut self, lo: u32, hi: u32) -> Option<u32> {
         dec(self.next()?).filter(|v| (lo..=hi).contains(v))
     }
@@ -65,12 +67,12 @@ impl<'a> Words<'a> {
         self.rest.take()
     }
     /// True when no word is left (the argument ends); it takes none.
+    #[cfg(feature = "debug-cmds")]
     pub(crate) fn end(&self) -> bool {
         self.clone().next().is_none()
     }
 }
 
-#[cfg(feature = "debug-cmds")]
 impl<'a> Iterator for Words<'a> {
     type Item = &'a [u8];
     fn next(&mut self) -> Option<&'a [u8]> {
@@ -88,10 +90,15 @@ impl<'a> Iterator for Words<'a> {
     }
 }
 
-/// Two hex numbers separated by one space.
-pub(crate) fn two_hex(s: &[u8]) -> Option<(u32, u32)> {
-    let i = s.iter().position(|&b| b == b' ')?;
-    Some((hex(&s[..i])?, hex(&s[i + 1..])?))
+/// `<addr> <len> [<expected CRC>]`: hex numbers separated by one space.
+pub(crate) fn crc_range(s: &[u8]) -> Option<(u32, u32, Option<u32>)> {
+    let mut words = Words::strict(s);
+    let (addr, len) = (hex(words.next()?)?, hex(words.next()?)?);
+    let expected = match words.tail() {
+        Some(crc) => Some(hex(crc)?),
+        None => None,
+    };
+    Some((addr, len, expected))
 }
 
 /// Largest `RISE` / `FALL` the console takes (ns); the screen clamps it to its own limit for the period.
@@ -144,8 +151,8 @@ pub enum GenModCmd {
 impl GenModCmd {
     /// The settings change a `GEN MOD <mode> ..` makes (the GenMod setters' clamps, as an SCPI set does): the one mapping of the fw
     /// `console_gen_mod` and the uirender `GENMOD=` read-back. `f_uhz` = the carrier (the burst period's lower limit).
-    pub fn apply(self, m: &mut fpgamap::gen_settings::GenMod, f_uhz: u64) {
-        use fpgamap::gen_settings::ModMode;
+    pub fn apply(self, m: &mut scope_core::gen_settings::GenMod, f_uhz: u64) {
+        use scope_core::gen_settings::ModMode;
         match self {
             GenModCmd::Off => m.set_mode(ModMode::Off),
             GenModCmd::Sweep { stop_hz, time_ms, log } => {
@@ -178,7 +185,7 @@ impl GenModCmd {
 
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
-    use fpgamap::gen_settings as gs;
+    use scope_core::gen_settings as gs;
     let mut a = Words::strict(s);
     let rate = |a: &mut Words| {
         a.num(u32::from(gs::RATE_DHZ_MIN), u32::from(gs::RATE_DHZ_MAX)).map(|r| r as u16)
@@ -219,11 +226,11 @@ pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
 
 /// `GEN`: `SIN`, `SQU` (no duty argument: 50 %), `RAMP` (`SYM`), `PULS` (`DUTY` / `RISE` / `FALL`),
 /// `ARB0..ARB15` built-in arbs, `FILE1..FILE8` the file ARB<n>.CSV, `BITS<p>` decode test pattern p
-/// (`scope_core::decode_patterns::PATTERNS`; not in the usage text); frequency in micro-Hz
+/// (`scope_core::decode::patterns::PATTERNS`; not in the usage text); frequency in micro-Hz
 /// (`<Hz>` takes up to 6 decimals, 1 Hz..30 MHz); amplitude / offset at the load, `HZ` = High Z.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn gen_args(s: &[u8]) -> Option<fpgamap::gen::Gen> {
-    use fpgamap::gen::{Gen, Load, Shape};
+pub(crate) fn gen_args(s: &[u8]) -> Option<scope_core::gen::Gen> {
+    use scope_core::gen::{Gen, Load, Shape};
     let mut a = Words::strict(s);
     let mut shape = match a.next()? {
         l if same(l, lit!(b"SIN")) => Shape::Sine,
@@ -284,8 +291,8 @@ pub(crate) fn gen_args(s: &[u8]) -> Option<fpgamap::gen::Gen> {
 
 /// `ARB<0..15>`, `FILE<1..8>` or `BITS<p>`.
 #[cfg(feature = "debug-cmds")]
-fn numbered_shape(w: &[u8]) -> Option<fpgamap::gen::Shape> {
-    use fpgamap::gen::{Arb, Shape};
+fn numbered_shape(w: &[u8]) -> Option<scope_core::gen::Shape> {
+    use scope_core::gen::{Arb, Shape};
     let (name, n) = w.split_at(w.iter().position(u8::is_ascii_digit)?);
     let n = dec(n)?;
     if same(name, lit!(b"ARB")) {
@@ -293,7 +300,8 @@ fn numbered_shape(w: &[u8]) -> Option<fpgamap::gen::Shape> {
     } else if same(name, lit!(b"FILE")) {
         (1..=8).contains(&n).then_some(Shape::File(n as u8))
     } else if same(name, lit!(b"BITS")) {
-        ((n as usize) < scope_core::decode_patterns::PATTERNS.len()).then_some(Shape::Bits(n as u8))
+        ((n as usize) < scope_core::decode::patterns::PATTERNS.len())
+            .then_some(Shape::Bits(n as u8))
     } else {
         None
     }
@@ -435,13 +443,29 @@ pub(crate) fn fft_view(s: &[u8]) -> Option<Fft> {
     })
 }
 
-/// `S1W` arguments `<hex addr> <2..256 hex digits>`; the data stays in the line
-/// (`Console::payload`).
-pub(crate) fn s1w(s: &[u8]) -> Option<FlashCmd> {
+/// The data of an `S1W` line: 2..=2 * S1W_MAX hex digits, an even count (`s1w` makes no other).
+#[derive(Clone, Copy)]
+pub struct S1wData<'a>(&'a [u8]);
+
+impl S1wData<'_> {
+    /// Decodes the bytes into `out` and returns them.
+    pub fn decode<'o>(&self, out: &'o mut [u8; S1W_MAX]) -> &'o [u8] {
+        let mut n = 0;
+        for (o, digits) in out.iter_mut().zip(self.0.as_chunks::<2>().0) {
+            *o = digits.iter().fold(0, |byte, &d| byte << 4 | nibble(d).unwrap_or(0));
+            n += 1;
+        }
+        &out[..n]
+    }
+}
+
+/// `S1W` arguments `<hex addr> <2..256 hex digits>`.
+pub(crate) fn s1w(s: &[u8]) -> Option<FlashCmd<'_>> {
     let i = s.iter().position(|&b| b == b' ')?;
     let (addr, data) = (hex(&s[..i])?, &s[i + 1..]);
     let whole_bytes = !data.is_empty() && data.len() % 2 == 0 && data.len() <= 2 * S1W_MAX;
-    (whole_bytes && data.iter().all(u8::is_ascii_hexdigit)).then_some(FlashCmd::Spi1Write(addr))
+    (whole_bytes && data.iter().all(u8::is_ascii_hexdigit))
+        .then_some(FlashCmd::Spi1Write { addr, data: S1wData(data) })
 }
 
 /// `REG` arguments `<register 0..255> <value 0..65535>`.
@@ -543,7 +567,7 @@ pub(crate) fn record_takes(s: &[u8]) -> Option<RecordCmd> {
 
 /// `SREAD?` arguments `<sector> <page>`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn sector_read(s: &[u8]) -> Option<FlashCmd> {
+pub(crate) fn sector_read(s: &[u8]) -> Option<FlashCmd<'static>> {
     let mut it = Words::loose(s);
     let sector = it.num(0, SREAD_SECTORS - 1)? as u16;
     let page = it.num(0, SREAD_PAGES - 1)? as u8;
@@ -669,7 +693,7 @@ mod word_tests {
 #[cfg(feature = "debug-cmds")]
 mod gen_tests {
     use super::gen_args;
-    use fpgamap::gen::{Arb, Gen, Load, Shape};
+    use scope_core::gen::{Arb, Gen, Load, Shape};
 
     fn args(line: &[u8]) -> Gen {
         gen_args(line).unwrap()

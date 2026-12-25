@@ -10,7 +10,7 @@ use crate::Frame;
 use crate::carbon::GROUND;
 use crate::carbon::{GREY2, SURFACE};
 use crate::draw::{Area, px, rect};
-use crate::face::{self, T2};
+use crate::face::{self, FACE_S};
 
 /// First row of the tray (the GROUND strip).
 pub const TOP: i32 = 215;
@@ -68,13 +68,13 @@ pub fn cell(f: &mut Frame, k: i32, it: &Item<'_>) {
     rect(f, Area { x0, x1, y0: TOP + 1, y1: TOP + 23 }, fill);
     if it.value.is_empty() {
         if !it.title.is_empty() {
-            face::text_c(f, T2.s, it.title, x0, x1, TITLE_ONLY_BASE, value_ink);
+            face::text_c(f, FACE_S, it.title, x0, x1, TITLE_ONLY_BASE, value_ink);
         }
     } else if !it.title.is_empty() {
-        face::text_c(f, T2.s, it.title, x0, x1, TITLE_BASE, title_ink);
+        face::text_c(f, FACE_S, it.title, x0, x1, TITLE_BASE, title_ink);
     }
     if !it.value.is_empty() {
-        face::text_c(f, T2.s, it.value, x0, x1, VALUE_BASE, value_ink);
+        face::text_c(f, FACE_S, it.value, x0, x1, VALUE_BASE, value_ink);
     }
     if it.chevron {
         for (x, y) in chevron_pixels(x1) {

@@ -81,8 +81,8 @@ pub fn flag(word2: u32, word0: u32, word3: u32) -> impl ReplyText {
 /// Hz>`, BURST `cycles <n> period <us|MANUAL>`; sent as the record `%GENMOD <mode index 0..4>` +
 /// SWEEP `<stop> <time> <log 0|1>`, AM `<depth> <rate>`, FM `<dev> <rate>`, BURST `<cycles> <period
 /// us> <manual 0|1>` (the host decoder prints the text form).
-pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> impl ReplyText + '_ {
-    use fpgamap::gen_settings::ModMode;
+pub fn gen_mod(m: &scope_core::gen_settings::GenMod) -> impl ReplyText + '_ {
+    use scope_core::gen_settings::ModMode;
     raw::rec("GENMOD", move |r| {
         r.ws(&words![m.mode().wire_code()]);
         match m.mode() {
@@ -105,8 +105,8 @@ pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> impl ReplyText + '_ {
 /// `GEN BITS<p>` sets it back). Sent as the record `%GEN <shape kind 0 SIN 1 SQU 2 RAMP 3 PULS 4
 /// ARB 5 FILE 6 BITS 7 DC> <index> <on> <uHz lo hi> <mvpp> <offset> <ohm, 0 = HZ> <sym or duty>
 /// <rise ns> <fall ns>` (the host decoder prints the text form).
-pub fn gen_query(g: &fpgamap::gen::Gen, on: bool) -> impl ReplyText + '_ {
-    use fpgamap::gen::{Load, Shape};
+pub fn gen_query(g: &scope_core::gen::Gen, on: bool) -> impl ReplyText + '_ {
+    use scope_core::gen::{Load, Shape};
     raw::rec("GEN", move |r| {
         let (kind, n, a, rise, fall) = match g.shape {
             Shape::Sine => (0, 0, 0, 0, 0),
@@ -535,7 +535,7 @@ mod tests {
 
     #[test]
     fn gen_query_text() {
-        use fpgamap::gen::{Arb, Gen, Load, Shape};
+        use scope_core::gen::{Arb, Gen, Load, Shape};
         let g =
             |shape, f_uhz, ampl_mv, offset_mv, load| Gen { shape, f_uhz, ampl_mv, offset_mv, load };
         assert_eq!(
@@ -631,7 +631,7 @@ mod tests {
 
     #[test]
     fn gen_mod_text_and_worst_case() {
-        use fpgamap::gen_settings::{GenMod, ModMode};
+        use scope_core::gen_settings::{GenMod, ModMode};
         let mut m = GenMod::new();
         assert_eq!(text(gen_mod(&m)), "%GENMOD 0\r\n");
         m.set_mode(ModMode::Sweep);

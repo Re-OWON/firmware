@@ -3,8 +3,8 @@
 //! and a block equal to the flash content is not rewritten.
 //! SCSI over Bulk-Only (usbmsc), one LUN, 2048 blocks of 4096 B = 8 MB.
 
+use crate::drive_flash::{CAPACITY, SECTOR_SIZE, SpiFlash};
 use crate::gpio::PortA;
-use crate::spi_flash::{CAPACITY, SECTOR_SIZE, SpiFlash};
 use usb_device::UsbError;
 use usb_device::bus::UsbBus;
 #[cfg(feature = "table-guard")]
@@ -603,11 +603,8 @@ impl<'b> Disk<'b> {
             let count = match cmd.read_data(&mut self.block[offset..]) {
                 Ok(count) => count,
                 // safety net: the transport left the data phase with bytes undrained -> visible
-                // error.
-                Err(TransportError::Error(BulkOnlyError::InvalidState)) => {
-                    return self.fail(cmd, SENSE_WRITE_ERROR);
-                }
-                Err(error) => return Err(error),
+                // error. Every error ends the command with a status: without one the host waits.
+                Err(_) => return self.fail(cmd, SENSE_WRITE_ERROR),
             };
             // the host announced less data than its blocks need: the cut block is not written
             if count == 0 && cmd.host_data_complete() {

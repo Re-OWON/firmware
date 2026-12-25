@@ -17,20 +17,20 @@ recorded = { path = "../testdata/recorded" }
 test-support = []
 # the Self-cal lab instruments of the console SCAL HALF? / SCAL GAIN / SCAL TRIM (selfcal.rs probe and sweep); hds307s-fw forwards its own debug-cmds through fpgamap
 debug-cmds = []
-# the FFT cycle proxy example (examples/fft_cycles.rs: thumbv7em program for qemu-arm, run by a script of the authors), never in the fw
+# the FFT cycle proxy example (examples/fft_cycles.rs: thumbv7em program for qemu-arm user mode), never in the fw
 cycle-proxy = []
 
-# the FFT cycle proxy (thumbv7em, qemu-arm user mode, run by a script of the authors)
+# the FFT cycle proxy (thumbv7em, qemu-arm user mode)
 [[example]]
 name = "fft_cycles"
 required-features = ["cycle-proxy"]
 
-# the Peak-detect Timing measure cycle proxy (thumbv7em, qemu-arm user mode, run by a script of the authors)
+# the Peak-detect Timing measure cycle proxy (thumbv7em, qemu-arm user mode)
 [[example]]
 name = "timing_cycles"
 required-features = ["cycle-proxy"]
 
-# the host UART decoder on a sample record (the UART CSV unit script's self-test)
+# the host UART decoder on a sample record (a second reading of the same codes to compare with)
 [[example]]
 name = "uart_dec"
 

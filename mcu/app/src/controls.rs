@@ -13,15 +13,15 @@
 //! larger :HORizontal:OFFSet?); a press moves 5 px (0.2 div).
 use crate::command::FftView;
 use crate::timers::reached;
-use fpgamap::acq::{TIMEBASES, tb_ns};
-use fpgamap::channel::ChannelId;
-use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
-use fpgamap::focus::*;
-use fpgamap::measure::Update;
-use fpgamap::num::{div_round, div_round_i128};
-use fpgamap::start::Setup;
-use fpgamap::window::{COLS, DIVS, Window, shift_samples};
+use scope_core::acq::{TIMEBASES, tb_ns};
+use scope_core::channel::ChannelId;
+use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use scope_core::fft::{self, Fft, MenuItem, MenuOptions};
+use scope_core::focus::*;
+use scope_core::measure::Update;
+use scope_core::num::{div_round, div_round_i128};
+use scope_core::start::Setup;
+use scope_core::window::{COLS, DIVS, Window, shift_samples};
 use ui::menu::{Key, Menu, UserSettings};
 
 /// Pixels per press of a position / level key (0.2 div; see the module text).
@@ -46,7 +46,7 @@ pub fn level_ref(s: &Setup, means: Means) -> i32 {
 /// the FFT size (`fft_depth`); the menu's depth comes back when the view is off.
 pub fn apply_menu(s: &mut Setup, choices: &AcqChoices, means: Means) -> bool {
     let was = *s;
-    fpgamap::user::put_choices(s, choices);
+    scope_core::user::put_choices(s, choices);
     clamp_ranges(s, means);
     *s != was
 }
@@ -87,91 +87,72 @@ pub fn trig_centre(s: &mut Setup, min: i32, max: i32, means: Means) -> bool {
     s.trig_level_px != was
 }
 
-/// What the Up+Down chord in the Trigger focus did: the level centred now (`Centred`, true = it changed), or no
-/// record of the source yet and the acquisition runs (`Wait`: a level step just restarted it, the next record centres:
-/// the caller's pending flag), or the source is off / nothing runs (`NoSignal`: the red note).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CentreChord {
-    Centred(bool),
-    Wait,
-    NoSignal,
+/// The Trigger Center wait: the chord (or menu item) centres on the source's next record, given up
+/// at the deadline. One state, `tick` decides both at the chord and in every pass while it waits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CentreWait {
+    /// None = nothing waits.
+    deadline_ms: Option<u32>,
 }
 
-/// The Trigger Center chord: `extremes` = (min, max) of the source's last record (None = none yet), `live` = the source
-/// is on and an acquisition runs. The caller owns the fw's "centre on the next record" flag: set exactly by `Wait`.
-pub fn centre_chord(
-    s: &mut Setup,
-    extremes: Option<(i32, i32)>,
-    live: bool,
-    means: Means,
-) -> CentreChord {
-    match extremes {
-        Some((min, max)) => CentreChord::Centred(trig_centre(s, min, max, means)),
-        None if live => CentreChord::Wait,
-        None => CentreChord::NoSignal,
-    }
-}
-
-/// The fixed part of how long a pending Trigger Center chord waits for a record of the source.
-pub const CENTRE_WAIT_MS: u32 = 1000;
-
-/// How long the chord waits in all: `CENTRE_WAIT_MS` plus two records of the Setup's acquisition (the level step
-/// restarted it: the trigger event, then the record itself; a record is ~13.1 div x timebase), at most `READY_MAX_MS`
-/// (a flat 1000 ms gave "No signal" before the first record at 100 ms/div and slower).
-#[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
-pub fn centre_wait_ms(s: &Setup) -> u32 {
-    (u64::from(CENTRE_WAIT_MS) + 2 * s.acq().record_ms()).min(u64::from(fpgamap::acq::READY_MAX_MS))
-        as u32
-}
-
-/// A console / SCPI action seen by a pending Trigger Center chord (`centre_pending_after_remote`; the key path clears the
-/// pending state on every key, main.rs `menu_key`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RemoteEvent {
-    /// A stop (`:STOP`, held acquisition): no new record comes, the chord must not give up later with a note.
-    Stop,
-    /// A setup change (SCPI setup / menu values, console FFT view): the record the chord waited for is gone.
-    SetupChange,
-    /// A resume (`:RUN`): the chord keeps waiting for its record.
-    Run,
-}
-
-/// Pending state of a Trigger Center chord after a console / SCPI action: a stop or a setup change
-/// clears it WITHOUT a note (the "No signal" note belongs to the chord the user keyed, and appeared 3 s after a stop the
-/// user never saw it for); a resume leaves it. The key path is not changed.
-pub const fn centre_pending_after_remote(pending: bool, event: RemoteEvent) -> bool {
-    match event {
-        RemoteEvent::Stop | RemoteEvent::SetupChange => false,
-        RemoteEvent::Run => pending,
-    }
-}
-
-/// What the main loop's tick found for a pending Trigger Center chord (`centre_pending_tick`).
+/// What `CentreWait::tick` found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CentreTick {
-    /// Still waiting for the record (deadline not reached).
+    /// Nothing waits, or no record yet and the deadline is ahead.
     Idle,
-    /// The record arrived: the level centred (true = `s` changed), the caller clears the flag.
+    /// A record of the source: the level centred (true = it changed), the wait is over.
     Centred(bool),
-    /// No record of the source before the chord's deadline (`centre_wait_ms`): the red "No signal" note, the caller clears the flag.
+    /// No record of the source by the deadline: the "No signal" note, the wait is over.
     NoSignal,
 }
 
-/// Main-loop tick of a pending Trigger Center chord (the caller owns the flag and keeps it set exactly for `Idle`;
-/// the fw calls this only while it is set): `deadline_ms` = the chord's time + `centre_wait_ms`, `now_ms` = now
-/// (wrapping u32 ms). A record at hand centres even past the deadline; with none at or after the
-/// deadline the chord gives up (`NoSignal`).
-pub fn centre_pending_tick(
-    s: &mut Setup,
-    extremes: Option<(i32, i32)>,
-    deadline_ms: u32,
-    now_ms: u32,
-    means: Means,
-) -> CentreTick {
-    match extremes {
-        Some((min, max)) => CentreTick::Centred(trig_centre(s, min, max, means)),
-        None if reached(now_ms, deadline_ms) => CentreTick::NoSignal,
-        None => CentreTick::Idle,
+impl CentreWait {
+    /// The chord at `now_ms`, `tick` follows at once. `live` = the source is on and an acquisition
+    /// runs: a level step may just have restarted it, so a missing record is waited for. Else none
+    /// can come: the deadline is now.
+    #[inline(never)] // its own cold symbol (memory.x cold block)
+    pub fn start(&mut self, s: &Setup, live: bool, now_ms: u32) {
+        let wait = if live { Self::wait_ms(s) } else { 0 };
+        self.deadline_ms = Some(now_ms.wrapping_add(wait));
+    }
+
+    /// 1000 ms plus two records of the Setup's acquisition (the trigger event, then the record
+    /// itself; a record is ~13.1 div x timebase), at most `READY_MAX_MS`. A flat 1000 ms gave
+    /// "No signal" before the first record at 100 ms/div and slower.
+    fn wait_ms(s: &Setup) -> u32 {
+        (1000 + 2 * s.acq().record_ms()).min(u64::from(scope_core::acq::READY_MAX_MS)) as u32
+    }
+
+    /// Ends the wait without a note: a key, or a remote stop or setup change (the record it waited
+    /// for does not come; "No signal" 3 s later would answer nothing the user did).
+    pub fn clear(&mut self) {
+        self.deadline_ms = None;
+    }
+
+    pub fn pending(&self) -> bool {
+        self.deadline_ms.is_some()
+    }
+
+    /// `extremes` = (min, max) of the source's last record (None = none yet), `now_ms` wraps. A
+    /// record at hand centres even past the deadline.
+    #[inline(never)] // its own cold symbol (memory.x cold block)
+    pub fn tick(
+        &mut self,
+        s: &mut Setup,
+        extremes: Option<(i32, i32)>,
+        now_ms: u32,
+        means: Means,
+    ) -> CentreTick {
+        let Some(deadline_ms) = self.deadline_ms else {
+            return CentreTick::Idle;
+        };
+        let tick = match extremes {
+            Some((min, max)) => CentreTick::Centred(trig_centre(s, min, max, means)),
+            None if reached(now_ms, deadline_ms) => CentreTick::NoSignal,
+            None => return CentreTick::Idle,
+        };
+        self.clear();
+        tick
     }
 }
 
@@ -195,7 +176,7 @@ pub enum Chord {
     HorCentre,
     /// The channel's vertical position to 0 (`pos_centre`).
     PosCentre(ChannelId),
-    /// Trigger Center (the fw reads the source's last record extremes; `centre_chord` decides).
+    /// Trigger Center (`CentreWait` on the source's last record extremes).
     TrigCentre,
     /// CURSOR focus Up+Down: the active cursor line(s) to the centre (`ui::cursor::Cursors::centre`).
     CursorCentre,
@@ -379,7 +360,7 @@ pub fn chord_of_key(key: Key) -> Option<ChordKey> {
 /// record depth = the FFT size (apply_menu), so the record is never deep.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> AcqChoices {
-    let fft = view.fft_view().filter(|f| f.on).map(|f| fpgamap::take::fft_take_size(f.points()));
+    let fft = view.fft_view().filter(|f| f.on).map(|f| scope_core::take::fft_take_size(f.points()));
     choices_under(settings, view.depth(), fft)
 }
 
@@ -388,8 +369,8 @@ pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> A
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn choices_under(
     settings: &UserSettings,
-    depth: Option<fpgamap::acq::Depth>,
-    fft: Option<fpgamap::take::FftSize>,
+    depth: Option<scope_core::acq::Depth>,
+    fft: Option<scope_core::take::FftSize>,
 ) -> AcqChoices {
     let mut c = settings.acq_choices();
     if let Some(d) = depth {
@@ -471,6 +452,7 @@ pub fn fft_key<V: FftView + ?Sized>(
 /// The source's last record extremes (the take's min / max) as rows of the user's Setup, None = no record of it. The
 /// record belongs to `shown` (the Setup it was taken with): its rows count from the shown reference (DC: GND marker, AC:
 /// running mean) and scale with the shown V/div, so they are moved to the user's reference and V/div.
+#[inline(never)] // its own cold symbol (memory.x cold block)
 pub fn source_extremes(
     user: &Setup,
     shown: &Setup,

@@ -1,19 +1,21 @@
 //! FWHOST host test harness of
 //! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host: fpga-model `RegFile`
-//! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (testdata/drive.rs; spi_flash.rs
-//! `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the power key pressed by gpio.rs `host_power_key`, the
-//! USB classes on the USBD register model with a PC attached (usb.rs `host`); the GPIO
-//! ports, the RCU, the keypad, the DMM link's USART and DMA0 on register blocks in RAM (drivers `host`).
-//! The harness keeps no pass order of its own: a harness pass = one `main_pass` at the next fw time step.
-//! Console lines in, reply lines out (`Harness::line`): the PC sends the line's packets to the CDC port and
-//! reads its IN endpoint after every pass. A line of a domain whose handler reaches a driver without host double
-//! panics before it runs (no silent skip). Routed: the lines of `Harness::routed`.
-//! Test `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script (`--host`).
+//! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (testdata/drive.rs;
+//! drive_flash.rs `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the
+//! power key pressed by gpio.rs `host_power_key`, the USB classes on the USBD register model with a
+//! PC attached (usb.rs `host`); the GPIO ports, the RCU, the keypad, the DMM link's USART and DMA0
+//! on register blocks in RAM (drivers `host`). The harness keeps no pass order of its own: a
+//! harness pass = one `main_pass` at the next fw time step. Console lines in, reply lines out
+//! (`Harness::line`): the PC sends the line's packets to the CDC port and reads its IN endpoint
+//! after every pass. A line of a domain whose handler reaches a driver without host double panics
+//! before it runs (no silent skip). Routed: the lines of `Harness::routed`. Test `fwhost_stdio`
+//! (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script
+//! (`--host`).
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
 use crate::usbd_model::Handshake;
 use crate::{
-    Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
-    spi1_flash, uptime, usb,
+    Hw, State, adc, clock, config_flash, dma, dmm_link, drive_flash, gpio, keypad, ports,
+    power_key, shadow, uptime, usb,
 };
 use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ProbeCmd, ScreenCmd, SelfcalCmd};
 use core::mem::MaybeUninit;
@@ -126,12 +128,12 @@ fn host_hw(clock: clock::Clock) -> Hw {
         uptime: uptime::Uptime::new(clock.now_cycles()),
         dma,
         keys: keypad::Keypad::host(&gpioc, &gpioe, clock.now_cycles()),
-        flash: Ok(spi_flash::host::flash(clock)),
+        flash: Ok(drive_flash::host::flash(clock)),
         spi1: {
             // programmed cells: every start looks whether slot A holds an image
             drivers::nor_host::HostSpi::Configuration
                 .load(vec![0; fpgamap::image::SLOT_B_END as usize]);
-            spi1_flash::Spi1Flash::host(dp.SPI1, clock)
+            config_flash::Spi1Flash::host(dp.SPI1, clock)
         },
         reset_flags: 0,
         rcu: ports::Rcu::new(drivers::host::block()),
@@ -148,7 +150,7 @@ fn host_owners() -> (&'static mut Owners, Buffers) {
     // SAFETY: every field of `Owners` is a `MaybeUninit`, so the uninitialised struct is a valid value.
     let slots = unsafe { slot::<Owners>().assume_init_mut() };
     let bufs = Buffers {
-        msc_block: leak([0u8; spi_flash::SECTOR_SIZE]),
+        msc_block: leak([0u8; drive_flash::SECTOR_SIZE]),
         usb: UsbBufs {
             bus: slot(),
             transport: leak([0u8; 512]),
@@ -157,8 +159,11 @@ fn host_owners() -> (&'static mut Owners, Buffers) {
         },
         frame: leak(ui::Frame::new()),
         frame_back: leak(ui::Frame::new()),
-        readout: leak(fpgamap::readout::ReadOut::new()),
-        shadow: shadow::Mem { arena: leak([[0i16; 2]; fpgamap::take::ARENA_POINTS]), bufs: slot() },
+        readout: leak(scope_core::readout::ReadOut::new()),
+        shadow: shadow::Mem {
+            arena: leak([[0i16; 2]; scope_core::take::ARENA_POINTS]),
+            bufs: slot(),
+        },
     };
     (slots, bufs)
 }
@@ -220,7 +225,7 @@ impl Harness {
 
     /// `boot` without the passes after it: the FPGA log holds exactly the bus accesses of main.rs `boot`.
     pub(crate) fn boot_bare(image: Vec<u8>) -> Harness {
-        spi_flash::host::load(image);
+        drive_flash::host::load(image);
         clock::host::set_ms(0);
         usb::host::power_up();
         let hw = leak(host_hw(clock::host::clock()));
@@ -322,11 +327,10 @@ impl Harness {
     /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs `console_scpi`; a
     /// line the editor answers itself).
     fn routed(&mut self, text: &str) {
-        let mut action = Action::None;
-        for &b in text.as_bytes().iter().chain(b"\n") {
-            action = self.check.feed(b);
+        for &b in text.as_bytes() {
+            self.check.feed(b);
         }
-        match action {
+        match self.check.feed(b'\n') {
             Action::None
             | Action::Reply(_)
             | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_))
@@ -341,7 +345,7 @@ impl Harness {
             | Action::Screen(ScreenCmd::BusWriteTest(_))
             | Action::Flash(FlashCmd::Spi1Crc { .. })
             | Action::Selfcal(SelfcalCmd::PhaseSet(_) | SelfcalCmd::Set { .. })
-            | Action::Scpi => {}
+            | Action::Scpi(_) => {}
             _ => panic!(
                 "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCAL SET SCPI)"
             ),
@@ -497,12 +501,12 @@ mod tests {
         let whole = image[FAT..FAT + fat::SECTOR].to_vec();
         image[0x2000 + SLOT as usize * fat::SECTOR..][..fat::SECTOR].copy_from_slice(&whole);
         let head = [(FAT as u32).to_le_bytes(), SLOT.to_le_bytes()].concat();
-        let crc = fpgamap::crc::crc32(fpgamap::crc::crc32(0, &head), &whole);
+        let crc = scope_core::crc::crc32(scope_core::crc::crc32(0, &head), &whole);
         image[RECORD..RECORD + 8].copy_from_slice(&head);
         image[RECORD + 8..RECORD + 12].copy_from_slice(&crc.to_le_bytes());
         image[FAT..FAT + fat::SECTOR].fill(0xFF);
         let _h = Harness::boot_bare(image);
-        let after = spi_flash::host::image();
+        let after = drive_flash::host::image();
         assert_eq!(after[RECORD + 12..RECORD + 16], [0; 4], "record done");
         // the clusters in use before the cut are linked as before (the boot's own files take free ones)
         let used = whole.iter().rposition(|&b| b != 0).unwrap();
@@ -552,7 +556,8 @@ mod tests {
         h.line("KEY F2");
         h.passes(200);
         assert_eq!(gen_shape(&mut h), "FILE1", "slot 2 is missing: the shown shape stays FILE1");
-        spi_flash::host::load(drive_with(&[("ARB1.CSV", ARB1), ("ARB2.CSV", ARB1)])); // the PC copied ARB2.CSV
+        // the PC copied ARB2.CSV
+        drive_flash::host::load(drive_with(&[("ARB1.CSV", ARB1), ("ARB2.CSV", ARB1)]));
         h.s.usb.disk.count_host_write();
         h.passes(200);
         h.line("KEY F2");
@@ -566,7 +571,7 @@ mod tests {
     fn fwhost_setting_save_failure_shows_a_failure_note() {
         let mut h = Harness::boot(drive_with(&[]));
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
-        spi_flash::host::load(drive_with(&[])); // the PC deleted SYSTEM/NSETUP.BIN
+        drive_flash::host::load(drive_with(&[])); // the PC deleted SYSTEM/NSETUP.BIN
         let s = &mut h.s;
         let (hw, mut work, ..) = s.split();
         crate::pass::keys::setting_act(hw, &mut work, h.ms, ui::menu::Act::SaveSetting);
@@ -989,6 +994,7 @@ mod tests {
 
     /// The first start of a loaded image was refused: the start that a key, a recall or an SCPI
     /// message tries again shows the page before its scan, and the live screen comes back.
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_a_start_after_a_refused_one_shows_the_page_before_its_scan() {
         use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
@@ -1042,6 +1048,112 @@ mod tests {
         }
     }
 
+    /// `start` on a running acquisition whose capture phase is still to be chosen (no stored one):
+    /// the page is on the glass before the scan, the live screen after it.
+    fn assert_page_before_scan(h: &mut Harness, way: &str, start: &dyn Fn(&mut Harness)) {
+        use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
+        use fpgamap::regs::CMD_CAP_PHASE;
+        const WORDS: usize = BAND_WORDS * BANDS;
+        h.s.acq.acquire.set_stored_phase(None);
+        h.s.acq.acquire.engine.forget_phase();
+        // no shadow run holds the read-out: the start may scan
+        let (hw, work, ..) = h.s.split();
+        let acq = work.acq;
+        crate::pass::shadow::scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
+        hw.fpga.ungated().0.clear_log();
+        start(h);
+        assert!(h.s.acq.app.acq_setup().is_some(), "{way}: it runs");
+        h.passes(20);
+        let writes = h.s.hw.fpga.ungated().0.writes();
+        let phase = |w: &(u8, u16)| w.0 == CMD_CAP_PHASE.addr();
+        let chosen = writes.iter().position(phase).expect("the scan chooses a phase");
+        let words = |w: &[(u8, u16)]| w.iter().filter(|a| a.0 == OVERLAY_DATA_ADDR).count();
+        let (before, after) = writes.split_at(chosen);
+        assert!(words(before) >= WORDS, "{way}: the page before the scan");
+        assert!(words(after) >= WORDS, "{way}: the live screen after it");
+    }
+
+    /// The run of the AUTO key, its first pass started.
+    fn with_autoset() -> Harness {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.line("SCPI :TRIGger:SWEep NORMal"); // the passes of the autoset run with another sweep
+        h.line("KEY AUTO");
+        assert!(h.s.acq.app.autoset().is_some(), "an autoset runs");
+        h.passes(20);
+        h
+    }
+
+    #[test]
+    fn fwhost_the_mode_key_that_ends_an_autoset_shows_the_page_before_a_scan() {
+        let mut h = with_autoset();
+        assert_page_before_scan(&mut h, "Mode key", &|h| {
+            let ms = h.ms;
+            let (hw, mut work, ..) = h.s.split();
+            let press = app::keyrep::Press { key: ui::menu::Key::Mode, repeat: 0 };
+            crate::pass::keys::key_press(hw, &mut work, press, true, None, ms);
+        });
+        assert!(h.s.acq.app.autoset().is_none(), "the key ended it");
+    }
+
+    #[test]
+    fn fwhost_an_autoset_pass_shows_the_page_before_a_scan() {
+        let mut h = with_autoset();
+        assert_page_before_scan(&mut h, "autoset pass", &|h| {
+            for _ in 0..app::autoset::AUTOSET_UPDATES {
+                h.s.acq.app.autoset_measured();
+            }
+            let ms = h.ms + 60_000;
+            let (hw, mut work, ..) = h.s.split();
+            crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
+        });
+    }
+
+    #[test]
+    fn fwhost_the_trigger_centre_wait_shows_the_page_before_a_scan() {
+        let mut h = Harness::boot(drive_with(&[]));
+        assert_page_before_scan(&mut h, "Trigger Center", &|h| {
+            let ms = h.ms;
+            let (hw, mut work, ..) = h.s.split();
+            work.acq.app.clear_meas();
+            for key in [ui::menu::Key::Trigger, ui::menu::Key::UpDown] {
+                let press = app::keyrep::Press { key, repeat: 0 };
+                crate::pass::keys::key_press(hw, &mut work, press, true, None, ms);
+            }
+            assert!(work.acq.app.centre().pending(), "it waits for the next record");
+            let levels = scope_core::meas_stream::SignalLevels {
+                n: 1000,
+                min: -20,
+                max: 80,
+                top: 80,
+                base: -20,
+                sum: 0,
+                sq: 0,
+                tone: None,
+            };
+            let stats = Default::default();
+            let record =
+                scope_core::measure::Update { levels, timing: None, run_mean: None, stats };
+            work.acq.app.set_meas(0, Some(record));
+            assert!(work.acq.acquire.engine.phase().state().is_none(), "no start so far");
+            crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
+        });
+    }
+
+    #[test]
+    fn fwhost_the_end_of_a_selfcal_shows_the_page_before_a_scan() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        assert_page_before_scan(&mut h, "Self-cal end", &|h| {
+            // no measure update came: the run fails at its give-up time
+            let ms = h.ms + 600_000;
+            let (hw, mut work, ..) = h.s.split();
+            crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
+            assert!(!h.s.acq.app.selfcal().active(), "the run ended");
+        });
+    }
+
     /// The generator output is off after every image load; the note says so when it was on.
     #[cfg(feature = "debug-cmds")]
     #[test]
@@ -1065,7 +1177,7 @@ mod tests {
         h.s.power.slot_a_window.erase(0, h.ms.wrapping_sub(app::flashwin::TIMEOUT_MS));
         assert!(!h.s.power.slot_a_window.power_off_blocked(h.ms));
         assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
-        h.s.power.slot_a_window.crc(0, fpgamap::image::SLOT_A_END, || false);
+        h.s.power.slot_a_window.crc(0, fpgamap::image::SLOT_A_END, 7, Some(7), || false);
         assert_eq!(second(&mut h).1, 1);
     }
 
@@ -1092,7 +1204,7 @@ mod tests {
         let shot = crate::usb::host::resets_answered();
 
         let setup = *acq.app.acq_setup().as_ref().unwrap();
-        let win = fpgamap::window::Window::new(fpgamap::window::Mode::Pass, 0, 300);
+        let win = scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, 300);
         acq.shadow.set_outcome(crate::shadow::Outcome::Spans {
             setup,
             win,
@@ -1282,13 +1394,31 @@ mod tests {
     #[test]
     fn fwhost_s1crc_refuses_a_range_past_the_chip_end() {
         let mut h = Harness::boot(drive_with(&[]));
-        let zeros = fpgamap::crc::crc32(0, &[0; 256]);
+        let zeros = scope_core::crc::crc32(0, &[0; 256]);
         assert_eq!(h.line("S1CRC? 1FFF00 100").trim(), format!("%S1CRC {zeros:x}"));
         assert_eq!(h.line("S1CRC? 200000 0").trim(), "%S1CRC 0");
         assert_eq!(h.line("S1CRC? 1FFF00 101").trim(), "ERR end > 200000");
         assert_eq!(h.line("S1CRC? 200000 1").trim(), "ERR end > 200000");
         assert_eq!(h.line("S1CRC? FFFFFFFF 2").trim(), "ERR end > 200000");
         assert_eq!(h.line("S1CRC? 0 400001").trim(), "ERR len > 400000", "the old refusal");
+    }
+
+    /// The slot-A window: only an `S1CRC?` with the CRC the slot really has closes it. A wrong
+    /// body under a good header gives another CRC than expected; the plain probe expects none.
+    #[test]
+    fn fwhost_only_the_matching_crc_ends_the_slot_a_write() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let have = scope_core::crc::crc32(0, &[0; 0x1_0000]);
+        let reply = format!("%S1CRC -{:x}", (have as i32).unsigned_abs()); // a word prints signed
+        h.s.power.slot_a_window.erase(0, h.ms);
+        for line in ["S1CRC? 0 10000".into(), format!("S1CRC? 0 10000 {:x}", have ^ 1)] {
+            assert_eq!(h.line(&line).trim(), reply, "{line}");
+            assert!(h.s.power.slot_a_window.incomplete(), "{line}");
+            assert!(h.s.power.slot_a_window.power_off_blocked(h.ms), "{line}");
+        }
+        assert_eq!(h.line(&format!("S1CRC? 0 10000 {have:x}")).trim(), reply);
+        assert!(!h.s.power.slot_a_window.incomplete());
+        assert!(!h.s.power.slot_a_window.power_off_blocked(h.ms));
     }
 
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of

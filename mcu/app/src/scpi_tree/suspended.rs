@@ -1,7 +1,7 @@
 //! What a suspended message waits for: the query names it, the fw ends the wait, the resumed query
 //! goes on or answers -230.
 
-use fpgamap::acq::READY_MAX_MS;
+use scope_core::acq::READY_MAX_MS;
 
 /// What a suspended query waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

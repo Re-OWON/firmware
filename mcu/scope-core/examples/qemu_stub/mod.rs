@@ -1,5 +1,5 @@
 //! The qemu-arm user-mode stub of the cycle-proxy examples (fft_cycles.rs, timing_cycles.rs): Linux
-//! syscalls, the step marker the script counts between, the output and the panic handler of a
+//! syscalls, the step marker between the counts, the output and the panic handler of a
 //! `no_std` thumbv7em program.
 
 /// Linux syscall `nr` (r7) with three arguments.

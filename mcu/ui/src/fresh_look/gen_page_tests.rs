@@ -5,7 +5,7 @@
 use super::*;
 use crate::BandFrame;
 use crate::carbon::{GREEN, GREY2, GROUND, RED, SURFACE, SURFACE_HI};
-use crate::face::{self, T2};
+use crate::face::{self, FACE_M, FACE_S};
 use crate::gen_screen::page::{
     MARK_X, NOTE_END, OUT_PILL, ROW_COLS, TITLE_AT, TRAY_ALTERNATE_TITLE, TRAY_NEXT_ROW,
     TRAY_PREV_ROW, VALUE_X, row_rows, value_split,
@@ -109,8 +109,8 @@ fn mod_row_shows_the_mode_when_modulation_is_on() {
         assert_eq!(value_split(whole), (number, unit), "row {i}");
         let (y, _) = row_rows(i);
         let want = crate::tests::image(|b| {
-            let w = face::text(b, T2.m, number, VALUE_X, y + 14, Code::WHITE);
-            face::text(b, T2.s, unit, VALUE_X + w, y + 14, Code::WHITE);
+            let w = face::text(b, FACE_M, number, VALUE_X, y + 14, Code::WHITE);
+            face::text(b, FACE_S, unit, VALUE_X + w, y + 14, Code::WHITE);
         });
         assert!(mask(&f_off, y) == mask(&want, y), "row {i} {whole:?}: number M + unit S");
     }
@@ -138,7 +138,7 @@ fn invented_scroll_marks() {
 fn invented_no_table_note() {
     let mut g = Rig::new();
     g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
-    let none = fpgamap::gen::TablePreview::new();
+    let none = scope_core::gen::TablePreview::new();
     let f = crate::tests::image(|b| draw_with(b, &view(&g.s, &g.ui), &none));
     assert!(
         count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREY2) > 30,
@@ -166,7 +166,7 @@ fn page_is_opaque() {
 /// periods), and the note "No table loaded" while the table holds another slot or none.
 #[test]
 fn file_preview_draws_the_loaded_table_or_a_note() {
-    use fpgamap::gen::{FULL, TABLE_LEN, TablePreview};
+    use scope_core::gen::{FULL, TABLE_LEN, TablePreview};
     let mut g = Rig::new();
     g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
     let v = view(&g.s, &g.ui);
@@ -258,8 +258,8 @@ fn six_rows_with_the_underline_at_cursor_k() {
             }
             seen.push(k);
             let s = t.as_str();
-            let x = VALUE_X + T2.m.width(&s[..k]);
-            let w = T2.m.width(&s[k..k + 1]);
+            let x = VALUE_X + FACE_M.width(&s[..k]);
+            let w = FACE_M.width(&s[k..k + 1]);
             let f = img(&g);
             let ul = |x: i32| {
                 f.get(x as usize, (y + 15) as usize) == Code::WHITE
@@ -293,7 +293,7 @@ fn band_draw_equals_full_draw() {
     let p = PowerShown { external: true, battery_bars: Some(2), ..PowerShown::default() };
     let mut cache = PreviewCache::EMPTY;
     cache.update(&g.s);
-    let table = fpgamap::gen::TablePreview::new();
+    let table = scope_core::gen::TablePreview::new();
     let full = crate::tests::image(|b| draw(b, &view(&g.s, &g.ui).with_power(p)));
     for b in 0..crate::BANDS {
         let mut f = Box::new(crate::Frame::new());
@@ -304,7 +304,7 @@ fn band_draw_equals_full_draw() {
             }
         }
         let v = view_in(&g.s, &g.ui, &f, false).with_power(p);
-        draw_cached(&mut f, &v, &table, &cache);
+        draw_cached(&mut f, &v, &table, &cache, crate::band_work::Direct);
         for y in f.y0()..f.y0() + crate::BAND_ROWS {
             for x in 0..crate::WIDTH {
                 assert_eq!(f.get(x, y), full.get(x, y), "band {b} pixel ({x}, {y})");
@@ -354,9 +354,9 @@ impl FitSlots {
     /// its own face, the width the sum of both.
     fn put_value(&mut self, k: usize, text: &str, ctx: &dyn Fn() -> std::string::String) {
         let (number, unit) = value_split(text);
-        crate::face_clean::assert_text(T2.m, number);
-        crate::face_clean::assert_text(T2.s, unit);
-        self.record(k, text, T2.m.width(number) + T2.s.width(unit), ctx);
+        crate::face_clean::assert_text(FACE_M, number);
+        crate::face_clean::assert_text(FACE_S, unit);
+        self.record(k, text, FACE_M.width(number) + FACE_S.width(unit), ctx);
     }
     fn record(&mut self, k: usize, text: &str, w: i32, ctx: &dyn Fn() -> std::string::String) {
         self.n += 1;
@@ -485,24 +485,30 @@ impl FitM {
         }
     }
     /// The setter of a key step (Dev capped by the carrier).
-    fn set(m: ModField, s: &mut fpgamap::gen_settings::GenSettings, v: i64) {
-        let lim = fpgamap::gen_settings::GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
+    fn set(m: ModField, s: &mut scope_core::gen_settings::GenSettings, v: i64) {
+        let lim = scope_core::gen_settings::GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
         s.set_mod(m, if m == ModField::Dev { v.min(i64::from(lim)) } else { v });
     }
 }
 
 /// The limit of a record without flatness: the amplitude limit `oc` (mV) at every frequency, the top
 /// band's noise scale that of the sample record (369 uV per code) as far as the gain word holds it.
-fn flat_limit(oc: u32) -> fpgamap::gen::FlatLimit {
-    let top = fpgamap::gen::Band {
+fn flat_limit(oc: u32) -> scope_core::gen::FlatLimit {
+    let top = scope_core::gen::Band {
         word: 0,
         lo_mv: 501,
         lo_gain: 0,
         hi_mv: oc as u16,
         hi_gain: (4000 * oc / 369).min(0xFFFF) as u16,
     };
-    fpgamap::gen::GenCal { bands: [top; 5], n_bands: 2, flat_mode: 1, flat: [0; 7], line: [0; 4] }
-        .flat_limit()
+    scope_core::gen::GenCal {
+        bands: [top; 5],
+        n_bands: 2,
+        flat_mode: 1,
+        flat: [0; 7],
+        line: [0; 4],
+    }
+    .flat_limit()
 }
 
 /// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text each GEN slot can show, against its room (label x 16..119, value
@@ -516,20 +522,20 @@ fn flat_limit(oc: u32) -> fpgamap::gen::FlatLimit {
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
 )]
 fn slot_fit_list() {
-    use crate::face::T2;
-    use fpgamap::gen_settings::{TYPE_COUNT, type_name};
+    use crate::face::{FACE_M, FACE_S};
+    use scope_core::gen_settings::{TYPE_COUNT, type_name};
     let t0 = std::time::Instant::now();
     let mut sl = FitSlots::new(&[
-        ("gen label x16..119", T2.s, 104),
-        ("gen value x120..299", T2.m, 180),
-        ("gen title x108..286", T2.m, 179),
-        ("gen tray cell", T2.s, 78),
-        ("gen note x102..284", T2.s, 182),
-        ("gen title+note x108..284", T2.m, 177),
+        ("gen label x16..119", FACE_S, 104),
+        ("gen value x120..299", FACE_M, 180),
+        ("gen title x108..286", FACE_M, 179),
+        ("gen tray cell", FACE_S, 78),
+        ("gen note x102..284", FACE_S, 182),
+        ("gen title+note x108..284", FACE_M, 177),
     ]);
     const BIG: i64 = 1 << 50;
-    // The gap between the title and the right-aligned note: one T2.s space.
-    let gap = T2.s.width(" ");
+    // The gap between the title and the right-aligned note: one FACE_S space.
+    let gap = FACE_S.width(" ");
     let base = |k: Kind, mode: ModMode, oc: u32| {
         let mut g = Rig::new();
         g.ui.set_kind(&mut g.s, k);
@@ -670,7 +676,7 @@ fn slot_fit_list() {
     }
     for t in &titles {
         for (n, kind) in notes {
-            let w = T2.m.width(t) + T2.s.width(n) + gap;
+            let w = FACE_M.width(t) + FACE_S.width(n) + gap;
             sl.put_w(5, &std::format!("{t} | {n}"), w, &|| std::format!("{kind} note"));
         }
     }
@@ -774,7 +780,7 @@ fn slot_fit_list() {
 fn open_menu_draws_no_gen_row_under_the_tab() {
     use crate::fixture::Fixture;
     use crate::screen::{self, Overlay, Page};
-    use fpgamap::gen_settings::ModMode;
+    use scope_core::gen_settings::ModMode;
     let from = row_rows(page::MENU_ROWS).0;
     assert_eq!(page::MENU_ROWS, 4, "fresh look: rows 0..3 end at row 171, row 4 would reach 188");
     for kind in Kind::ALL {

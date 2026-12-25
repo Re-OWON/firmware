@@ -1,4 +1,4 @@
-//! SCPI link: `remote_facts` / `scpi_apply` around each SCPI message (cold, slow flash by memory.x).
+//! SCPI link: `remote_facts` / `apply_ops` around each SCPI message (cold, slow flash by memory.x).
 use crate::Hw;
 use crate::instrument::{self, Facts};
 use crate::pass::screen::ScanPage;
@@ -8,7 +8,7 @@ use app::scpi_tree::Status;
 use app::timers::Limits;
 use core::cell::LazyCell;
 
-/// The start of a message or of its resumed run (scpi_apply follows each run, so no op is pending
+/// The start of a message or of its resumed run (apply_ops follows each run, so no op is pending
 /// here): the DMM screen state goes into the Instrument, and the run's `Remote` gets the fw-only facts,
 /// read when a handler first asks. What the App holds is read through the Remote.
 pub(crate) fn remote_facts<'a, B: fpgamap::Bus>(
@@ -37,34 +37,34 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
         // a running self-cal or SCAL GAIN owns the acquisition (its own setups), so no record read-out then either; no
         // acquisition or a csv save between its take and pops = no read-out.
         screen_available: setup.is_some()
-            && !acq.acquire.readout().is_held(fpgamap::readout::Holder::Csv)
+            && !acq.acquire.readout().is_held(scope_core::readout::Holder::Csv)
             && !app.selfcal().active(),
         stopped,
-        status: Status::of(
+        status: Status::of(scope_core::instrument::StatusFacts {
             stopped,
-            shown.sweep == fpgamap::acq::Sweep::Single,
-            shown.sweep == fpgamap::acq::Sweep::Auto,
-            engine.triggered(),
-            shown.acq().roll(shown.sweep, shown.xy),
-        ),
+            single: shown.sweep == scope_core::acq::Sweep::Single,
+            auto_sweep: shown.sweep == scope_core::acq::Sweep::Auto,
+            triggered: engine.triggered(),
+            roll: shown.acq().roll(shown.sweep, shown.xy),
+        }),
         // HEAD DATALEN: the points the next CHn? returns (a running roll record: its written part; a cut
         // deep record: its written part; TAKE_LEN / TAKE_START / TAKE_REF of the last take, read only for those)
-        screen_len: fpgamap::window::SCREEN_POINTS
+        screen_len: scope_core::window::SCREEN_POINTS
             - if setup.is_some() {
                 let (rec, roll) = (engine.record(), shown.roll());
                 let part = if roll && rec.stopped {
-                    fpgamap::take::Partial::Whole
+                    scope_core::start::Partial::Whole
                 } else {
                     fpgamap::take::read_part(&mut *fpga, &shown.acq(), roll)
                 };
-                let (skip, tail) = fpgamap::start::screen_cut(&shown, &rec, part);
+                let (skip, tail) = scope_core::start::screen_cut(&shown, &rec, part);
                 skip + tail
             } else {
                 0
             },
         means: engine.trig_means(),
         fft_on: choices.runtime.fft.is_some(),
-        fft_size: choices.runtime.fft.unwrap_or(fpgamap::take::FftSize::K8),
+        fft_size: choices.runtime.fft.unwrap_or(scope_core::take::FftSize::K8),
         depth_override: acq.shadow.depth(),
         seg: {
             let (count, index, time_clocks) =
@@ -75,7 +75,7 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
     }
 }
 
-/// After each execute / resume of a message: apply its ops (`scpi_apply`) and queue the error the apply reports.
+/// After each execute / resume of a message: apply its ops (`apply_ops`) and queue the error the apply reports.
 pub(crate) fn scpi_after(
     usb: &mut UsbState,
     ui: &mut UiState,
@@ -84,15 +84,15 @@ pub(crate) fn scpi_after(
     ms: u32,
     hw: &mut Hw,
 ) {
-    if let Some(e) = scpi_apply(&mut usb.instrument, ui, acq, files, ms, hw) {
+    if let Some(e) = apply_ops(&mut usb.instrument, ui, acq, files, ms, hw) {
         usb.scpi.push_error(e);
     }
 }
 
-/// The message's ops in message order after an execute, each the way the key path does it (app::scpi_link::scpi_apply):
+/// The message's ops in message order after an execute, each the way the key path does it (app::scpi_link::apply_ops):
 /// any op ends a running self-cal (Cancel, user setup back) or autoset like any key; self-cal through the menu action
 /// (main loop `act`, same pass); DMM state back + its plan (`dmm::Session::remote_apply`).
-pub(crate) fn scpi_apply(
+pub(crate) fn apply_ops(
     i: &mut instrument::Instrument,
     ui: &mut UiState,
     acq: &mut AcqState,
@@ -112,7 +112,7 @@ pub(crate) fn scpi_apply(
         let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, *clock);
         let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
         // 8.x-REF Display = what is shown
-        app::scpi_link::scpi_apply(app, &mut ports, i, |u| files.ref_io.sync_menu(u), ms)
+        app::scpi_link::apply_ops(app, &mut ports, i, |u| files.ref_io.sync_menu(u), ms)
     };
     let mut failed = done.failed;
     ui.timers.remote_choices(ms, limits_before, Limits::chosen(acq.app.settings()));

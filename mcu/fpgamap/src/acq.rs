@@ -1,5 +1,5 @@
 //! The bus sequences of `scope_core::acq` (the model and the pure parts are there; re-exported here).
-pub use scope_core::acq::*;
+use scope_core::acq::*;
 
 use crate::regs;
 
@@ -39,13 +39,14 @@ impl crate::WriteRegs for TrigRegs {
     /// rows 0x35-0x38). Pattern, mask and cfg go before the type word, like the time.
     fn write<B: Bus>(&self, bus: &mut B) {
         let serial = (regs::trig_type::TYPE.get(self.kind)
-            == u16::from(crate::serial_rows::TRIG_TYPE_SERIAL))
-        .then(|| crate::serial_rows::trigger_rows(self.decode.get(), self.serial.value()));
+            == u16::from(scope_core::serial_rows::TRIG_TYPE_SERIAL))
+        .then(|| scope_core::serial_rows::trigger_rows(self.decode.get(), self.serial.value()));
         let source = serial.map_or(self.source, |r| u16::from(r.source_ch2));
         let ch = usize::from(source == 1);
         bus.set(regs::TRIG_HI_CH[ch], self.hi);
         bus.set(regs::TRIG_LO_CH[ch], self.lo);
-        if serial.is_some_and(|r| regs::ser_cfg::MODE.get(r.cfg) != crate::serial_rows::MODE_ASYNC)
+        if serial
+            .is_some_and(|r| regs::ser_cfg::MODE.get(r.cfg) != scope_core::serial_rows::MODE_ASYNC)
         {
             bus.set(regs::TRIG_HI_CH[1 - ch], self.hi);
             bus.set(regs::TRIG_LO_CH[1 - ch], self.lo);
@@ -65,7 +66,7 @@ impl crate::WriteRegs for TrigRegs {
 
 /// The serial trigger rows of `r`: pattern, mask, then the config. Every word every time (0 for a one-frame value), so no
 /// word of a longer frame stays.
-pub(crate) fn write_serial<B: Bus>(bus: &mut B, r: &crate::serial_rows::SerialRows) {
+pub(crate) fn write_serial<B: Bus>(bus: &mut B, r: &scope_core::serial_rows::SerialRows) {
     regs::SER_PATTERN.write(bus, r.pattern);
     regs::SER_MASK.write(bus, r.mask);
     bus.set(regs::SER_CFG, r.cfg);
@@ -79,7 +80,7 @@ mod tests {
     use regs::addr;
 
     /// The nine writes of `write_serial`: pattern and mask words from 0x40 on, then the config.
-    fn serial_writes(r: &crate::serial_rows::SerialRows) -> std::vec::Vec<(u8, u16)> {
+    fn serial_writes(r: &scope_core::serial_rows::SerialRows) -> std::vec::Vec<(u8, u16)> {
         let words =
             |row: u8, value: u64| (0..4u8).map(move |k| (row + k, (value >> (16 * k)) as u16));
         words(addr::SER_PATTERN_0, r.pattern)
@@ -118,7 +119,11 @@ mod tests {
                     (65536, 0, 16384, 16383),
                     "{a:?}"
                 );
-                assert_eq!(crate::window::Fmt::of(&a), crate::window::Fmt::Single, "{a:?}");
+                assert_eq!(
+                    scope_core::window::Fmt::of(&a),
+                    scope_core::window::Fmt::Single,
+                    "{a:?}"
+                );
                 let on_screen =
                     12 * u128::from(tb_ns(a.tb_index())) * u128::from(a.derive().rate_milli_sps())
                         / 1_000_000_000_000;
@@ -372,13 +377,13 @@ mod tests {
     fn trig_write_order() {
         let mut bus = RegFile::default();
         Trig {
-            source: crate::channel::ChannelId::Ch2,
+            source: scope_core::channel::ChannelId::Ch2,
             slope: Slope::Rising,
             sweep: Sweep::Auto,
             relative: false,
             level: 0,
             qual: TrigQual::EDGE,
-            decode: crate::decode_menu::PackedOptions::ZERO,
+            decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
         .regs()
         .write(&mut bus);
@@ -410,13 +415,13 @@ mod tests {
             ..TrigQual::EDGE
         };
         Trig {
-            source: crate::channel::ChannelId::Ch1,
+            source: scope_core::channel::ChannelId::Ch1,
             slope: Slope::Falling,
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
             qual,
-            decode: crate::decode_menu::PackedOptions::ZERO,
+            decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
         .regs()
         .write(&mut bus);
@@ -430,8 +435,8 @@ mod tests {
     /// bit period replace the edge ones; I2C also writes the other channel's thresholds.
     #[test]
     fn serial_rows_are_written_before_the_type() {
-        use crate::decode_menu::{self as dm, Protocol};
-        use crate::serial_rows::serial_rows;
+        use scope_core::decode::menu::{self as dm, Protocol};
+        use scope_core::serial_rows::serial_rows;
         // A recording bus instead of the RegFile: the order of every write counts.
         #[derive(Default)]
         struct Rec(std::vec::Vec<(u8, u16)>);
@@ -444,18 +449,18 @@ mod tests {
             }
         }
         let uart = dm::DEFAULT;
-        let sv = |id: u32| crate::serial_rows::SerialValue { id, ..Default::default() };
+        let sv = |id: u32| scope_core::serial_rows::SerialValue { id, ..Default::default() };
         let qual =
             TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial_value(sv(0xA7));
         let mut bus = Rec::default();
         Trig {
-            source: crate::channel::ChannelId::Ch1,
+            source: scope_core::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
             qual,
-            decode: crate::decode_menu::PackedOptions::new(uart),
+            decode: scope_core::decode::menu::PackedOptions::new(uart),
         }
         .regs()
         .write(&mut bus);
@@ -468,20 +473,20 @@ mod tests {
         assert!(w.contains(&(0x39, r.period as u16)) && w.contains(&(0x32, 1))); // falling start edge
         assert_eq!(w.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 4); // one lane: one channel's rows
         let i2c = dm::with_protocol(uart, Protocol::I2c);
-        let qual = qual.with_serial_value(crate::serial_rows::SerialValue {
+        let qual = qual.with_serial_value(scope_core::serial_rows::SerialValue {
             id: 0x28,
-            rw: crate::acq::ReadWrite::Write,
+            rw: scope_core::acq::ReadWrite::Write,
             ..Default::default()
         });
         let mut bus = Rec::default();
         Trig {
-            source: crate::channel::ChannelId::Ch1,
+            source: scope_core::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
             qual,
-            decode: crate::decode_menu::PackedOptions::new(i2c),
+            decode: scope_core::decode::menu::PackedOptions::new(i2c),
         }
         .regs()
         .write(&mut bus);
@@ -494,39 +499,39 @@ mod tests {
         // every other type writes none of the serial rows
         let mut bus = Rec::default();
         Trig {
-            source: crate::channel::ChannelId::Ch1,
+            source: scope_core::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
             qual: TrigQual::EDGE,
-            decode: crate::decode_menu::PackedOptions::ZERO,
+            decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
         .regs()
         .write(&mut bus);
         assert!(bus.0.iter().all(|x| !matches!(x.0, addr::SER_PATTERN_0..=addr::SER_CFG)));
         // a long frame: every word carries bits
         let can = dm::with_protocol(uart, Protocol::Can);
-        let v = crate::serial_rows::SerialValue {
+        let v = scope_core::serial_rows::SerialValue {
             id: 0x0F83_E0F5,
             ext: true,
             data: Some(0x5A),
-            rw: crate::acq::ReadWrite::Either,
+            rw: scope_core::acq::ReadWrite::Either,
         };
-        let r = crate::serial_rows::trigger_rows(can, v);
+        let r = scope_core::serial_rows::trigger_rows(can, v);
         let mut bus = Rec::default();
         write_serial(&mut bus, &r);
         assert_eq!(bus.0, serial_writes(&r));
         assert_eq!(
             (r.samples(), regs::ser_cfg::FRAMING.get(r.cfg)),
-            (47, crate::serial_rows::FRAMING_CAN)
+            (47, scope_core::serial_rows::FRAMING_CAN)
         );
     }
 
     /// A CAN standard ID writes the CAN framing (0x48 [14:13] = 1).
     #[test]
     fn can_writes_the_can_framing() {
-        use crate::decode_menu::{self as dm, Protocol};
+        use scope_core::decode::menu::{self as dm, Protocol};
         #[derive(Default)]
         struct Rec(std::vec::Vec<(u8, u16)>);
         impl regs::Bus for Rec {
@@ -538,23 +543,23 @@ mod tests {
             }
         }
         let can = dm::with_protocol(dm::DEFAULT, Protocol::Can);
-        let v = crate::serial_rows::SerialValue { id: 0x100, ..Default::default() };
+        let v = scope_core::serial_rows::SerialValue { id: 0x100, ..Default::default() };
         let qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial_value(v);
         let mut bus = Rec::default();
         Trig {
-            source: crate::channel::ChannelId::Ch1,
+            source: scope_core::channel::ChannelId::Ch1,
             slope: Slope::Rising,
             sweep: Sweep::Normal,
             relative: false,
             level: 0,
             qual,
-            decode: crate::decode_menu::PackedOptions::new(can),
+            decode: scope_core::decode::menu::PackedOptions::new(can),
         }
         .regs()
         .write(&mut bus);
         let cfg =
             bus.0.iter().find(|x| x.0 == addr::SER_CFG).expect("a serial start writes ser_cfg").1;
-        assert_eq!(regs::ser_cfg::FRAMING.get(cfg), crate::serial_rows::FRAMING_CAN);
+        assert_eq!(regs::ser_cfg::FRAMING.get(cfg), scope_core::serial_rows::FRAMING_CAN);
     }
 
     /// The written rows drive the bit-true trigger model (fpga_model::trigger): a 10-clock pulse fires a
@@ -573,13 +578,13 @@ mod tests {
             };
             let mut bus = RegFile::default();
             Trig {
-                source: crate::channel::ChannelId::Ch1,
+                source: scope_core::channel::ChannelId::Ch1,
                 slope: Slope::Rising,
                 sweep: Sweep::Normal,
                 relative: false,
                 level: 0,
                 qual,
-                decode: crate::decode_menu::PackedOptions::ZERO,
+                decode: scope_core::decode::menu::PackedOptions::ZERO,
             }
             .regs()
             .write(&mut bus);

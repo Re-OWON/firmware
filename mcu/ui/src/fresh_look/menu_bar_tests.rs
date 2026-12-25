@@ -3,7 +3,7 @@
 //! value lines keep an empty row between them) and the tab dot clearance.
 
 extern crate std;
-use crate::face::T2;
+use crate::face::FACE_S;
 use crate::menu::*;
 use crate::menu_harness::Menu;
 use crate::menu_tests::{bar, each_menu, open_upgrade_page, titles};
@@ -43,7 +43,7 @@ fn tray_b_open_close_changes_bands_23_to_29() {
     m.key(Key::Trigger, 0);
     m.key(Key::Return, 10);
     assert!(
-        !m.menu.is_open() && m.menu.focus(&m.user) == fpgamap::focus::Focus::Trigger,
+        !m.menu.is_open() && m.menu.focus(&m.user) == scope_core::focus::Focus::Trigger,
         "closed, TRIG focus kept"
     );
     let closed_drawn =
@@ -172,7 +172,7 @@ fn tab_name_colour_and_dots() {
         "Trigger tab text WHITE"
     );
     // dots at x 15 + the measured "TRIGGER" width + 3 + 6p, rows 188..190; page 1 shown = WHITE, the next GREY1
-    let w = T2.s.width("TRIGGER");
+    let w = FACE_S.width("TRIGGER");
     assert_eq!(
         trig.get(tab_dot_x(w, 0) as usize, 189),
         crate::Code::WHITE,
@@ -198,7 +198,7 @@ fn tab_name_colour_and_dots() {
 /// of the upper-case name (pen x `TAB_TEXT.0`) and dot 0, and the dots of up to 5 pages stay inside the tab box.
 #[test]
 fn tab_dot_clear_of_name_ink() {
-    let s = T2.s;
+    let s = FACE_S;
     let mut names = 0;
     each_menu(&mut |def| {
         let up = def.name.to_ascii_uppercase();
@@ -236,11 +236,11 @@ fn tab_dot_clear_of_name_ink() {
     assert!(names >= 10, "menus visited: {names}");
 }
 
-/// Slot fit: every item string in a tray cell (T2 S face vs `ITEM_TEXT_PX`) and the peek
+/// Slot fit: every item string in a tray cell (S face vs `ITEM_TEXT_PX`) and the peek
 /// column of each Choice (top row vs row 19, entry width vs 72 px) fit: 0 overflow lines. The tab is `tab_dot_clear_of_name_ink`.
 #[test]
 fn slot_fit_list_has_no_overflow() {
-    let s = T2.s;
+    let s = FACE_S;
     // The lowest ink row of any two-line tray title and the highest ink row of any tray value (from the baselines)
     let (mut title_bottom, mut value_top) = (i32::MIN, i32::MAX);
     let ink_rows = |text: &str, bottom: &mut i32, top: &mut i32| {

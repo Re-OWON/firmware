@@ -1,7 +1,7 @@
 //! Host tests of a restart or a power-off while a file is being written (FWHOST harness: the fw's own passes on a RAM drive):
 //! what the drive holds afterwards.
 use super::host_harness::{Harness, drive_with};
-use crate::spi_flash;
+use crate::drive_flash;
 use files::logger::LogSource;
 
 /// The root file `name` of the drive image as it is now.
@@ -18,7 +18,7 @@ fn file(name: &str) -> Option<Vec<u8>> {
             Err(())
         }
     }
-    let mut d = Image(spi_flash::host::image());
+    let mut d = Image(drive_flash::host::image());
     let v = fat::Volume::mount(&mut d).unwrap();
     let e = v.lookup(&mut d, name).unwrap()?;
     let mut bytes = vec![0; e.size as usize];
@@ -59,7 +59,7 @@ fn a_running_log_is_cut_to_its_rows() {
             .start(
                 "LOG1.CSV",
                 0,
-                LogSource::Scope { mask: 1, ch: fpgamap::measure::Source::CH1, probe },
+                LogSource::Scope { mask: 1, ch: scope_core::measure::Source::CH1, probe },
                 ms,
             )
             .unwrap();
@@ -115,7 +115,7 @@ fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
     let mut h = Harness::boot(drive_with(&[]));
     let ms = h.ms;
     let probe = h.s.acq.app.settings().measure_probe();
-    let source = LogSource::Scope { mask: 1, ch: fpgamap::measure::Source::CH1, probe };
+    let source = LogSource::Scope { mask: 1, ch: scope_core::measure::Source::CH1, probe };
     h.s.files.log.start("LOG1.CSV", 0, source, ms).unwrap();
     h.passes(1);
     assert!(h.s.files.exports.shot.request(0, h.s.acq.acquire.readout()));
@@ -152,7 +152,7 @@ fn the_power_key_saves_a_changed_setting() {
     let changed = h.s.files.saver.saved.half_gain;
     hold_power_key(&mut h, LONG_PRESS_MS);
     assert_eq!(h.s.files.saver.writes, writes + 1);
-    let next = Harness::boot(spi_flash::host::image());
+    let next = Harness::boot(drive_flash::host::image());
     assert_eq!(next.s.files.saver.saved.half_gain, changed);
 }
 
@@ -163,7 +163,7 @@ fn a_held_power_key_tries_a_failing_save_once() {
     for failed_before in [false, true] {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
-        spi_flash::host::wear_out();
+        drive_flash::host::wear_out();
         h.s.files.saver.update(ms, |saved| saved.half_gain[0] ^= 1);
         if failed_before {
             h.passes(2 * crate::settings_io::DEBOUNCE_MS / super::host_harness::PASS_MS);
@@ -172,8 +172,8 @@ fn a_held_power_key_tries_a_failing_save_once() {
         assert_eq!(errors, u32::from(failed_before));
         hold_power_key(&mut h, LONG_PRESS_MS);
         assert_eq!(h.s.files.saver.errors, errors + 1, "failed before: {failed_before}");
-        let wear = spi_flash::host::wear();
+        let wear = drive_flash::host::wear();
         h.passes(10);
-        assert_eq!(spi_flash::host::wear(), wear, "failed before: {failed_before}");
+        assert_eq!(drive_flash::host::wear(), wear, "failed before: {failed_before}");
     }
 }

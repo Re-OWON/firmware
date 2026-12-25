@@ -58,7 +58,7 @@ pub enum ScsiCommand {
         alloc_len: u16,
     },
     TestUnitReady,
-    /// PREVENT ALLOW MEDIUM REMOVAL (the only change to upstream): `prevent` = CDB byte 4 bit 0.
+    /// PREVENT ALLOW MEDIUM REMOVAL (changes to upstream: README): `prevent` = CDB byte 4 bit 0.
     PreventAllowRemoval {
         prevent: bool,
     },

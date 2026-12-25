@@ -4,13 +4,13 @@
 //! `Formatter::debug_tuple_field*_finish` / `PadAdapter` / the `&dyn Debug` vtables for them .
 //! Every match is exhaustive (macro `name_fn!`): a new variant is a compile error here.
 use core::fmt::Write;
-use fpgamap::acq::{Depth, Slope, Sweep};
-use fpgamap::fe::Coupling;
-use fpgamap::fft::{MenuItem, Window};
-use fpgamap::start::AcqMode;
-use fpgamap::user::Setting;
-use fpgamap::window::Mode;
+use scope_core::acq::{Depth, Slope, Sweep};
+use scope_core::fe::Coupling;
+use scope_core::fft::{MenuItem, Window};
 use scope_core::ref_shown::Missing;
+use scope_core::start::AcqMode;
+use scope_core::user::Setting;
+use scope_core::window::Mode;
 use ui::menu::Event;
 
 /// `name_fn!(f, Enum: A, B, ..)` = `pub fn f(Enum) -> &'static str` with an exhaustive match returning each variant's own
@@ -37,12 +37,12 @@ name_fn!(setting_name, Setting: Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth, 
             Ch2Bandwidth, Acquisition, RecordLength, XyMode, Refresh, Counter, MeasureOn, MeasureSource, MeasureType,
             CursorType, CursorActive, TriggerSource, TriggerCoupling, TriggerMode, TriggerSlope, SaveSlot, RefSource,
             RefSlot, RefDisplay, FileKind, FileNumber, FileSource, Brightness, BacklightTime, MenuTime, LogInterval,
-            ShutdownTime, AutoDim, TriggerType, TriggerCondition, TriggerTime, TriggerBand, TriggerHoldoff, TriggerDataHi,
-            TriggerDataMid, TriggerDataLo, AcqLowPass, TriggerIdExt, TriggerDigit3, TriggerDigit4, TriggerDigit5, TriggerDigit6,
+            ShutdownTime, AutoDim, TriggerType, TriggerCondition, TriggerTime, TriggerBand, TriggerHoldoff, TriggerDigit2,
+            TriggerDigit1, TriggerDigit0, AcqLowPass, TriggerIdExt, TriggerDigit3, TriggerDigit4, TriggerDigit5, TriggerDigit6,
             TriggerDigit7, TriggerDataOn, TriggerByteHi, TriggerByteLo, TriggerRw,
             DecodeLo, DecodeHi);
 
-/// `Pass` / `Zip(<n>)` / `Interp(<n>)` (fpgamap::window::Mode).
+/// `Pass` / `Zip(<n>)` / `Interp(<n>)` (scope_core::window::Mode).
 pub fn write_window_mode(out: &mut impl Write, m: Mode) -> core::fmt::Result {
     match m {
         Mode::Pass => out.write_str("Pass"),
@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn every_enum_in_a_record_keeps_its_number() {
         use scope_core::acq::{AcqMode, Depth, Slope, Sweep};
-        use scope_core::decode_list::Kind;
+        use scope_core::decode::list::Kind;
         use scope_core::selfcal::Fail;
         use scope_core::{fe::Coupling, fft, gen_mod::ModMode, take::DeferMode};
         use ui::menu::UpgradeState;

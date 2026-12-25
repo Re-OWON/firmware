@@ -152,7 +152,7 @@ const STOPPED_REC: RecordView = RecordView { stopped: true, gen: 0, gain: [1024;
 
 /// A held record of `depth` saved as WAVE<number+1>.CSV from channel `ch`: the file = crate::csv_text text of the whole
 /// source lane over the save's own header, many clusters.
-fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, number: u8) {
+fn whole_record(depth: scope_core::acq::Depth, tb: u8, dual: bool, ch: usize, number: u8) {
     use fpgamap::regs::status::{DONE_ANY, STOPPED};
     let mut setup = Setup { depth, tb, ..Setup::default() };
     setup.ch[1].on = dual;
@@ -212,12 +212,12 @@ fn whole_record(depth: fpgamap::acq::Depth, tb: u8, dual: bool, ch: usize, numbe
 
 #[test]
 fn csv_k32_held_record_is_saved_whole_over_many_clusters() {
-    whole_record(fpgamap::acq::Depth::K32, 10, true, 1, 0);
+    whole_record(scope_core::acq::Depth::K32, 10, true, 1, 0);
 }
 
 #[test]
 fn csv_k64_held_record_is_saved_whole_over_many_clusters() {
-    whole_record(fpgamap::acq::Depth::K64, 12, false, 0, 1);
+    whole_record(scope_core::acq::Depth::K64, 12, false, 0, 1);
 }
 
 /// The outcome fields of the CSV save (saved, refused at once, ended without a drive), as in the SAVE lines

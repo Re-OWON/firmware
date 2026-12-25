@@ -10,6 +10,10 @@
 
 use super::*;
 use fpgamap::image::Target;
+#[cfg(feature = "debug-cmds")]
+use scope_core::channel::ChannelId;
+#[cfg(feature = "debug-cmds")]
+use scope_core::shadow_args::ShadowLoop;
 
 /// How a row takes a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,11 +112,11 @@ macro_rules! grammar {
             not(feature = "debug-cmds"),
             expect(unused_variables, reason = "the rescue set has no NUMBER row")
         )]
-        pub(super) fn action(
+        pub(super) fn action<'a>(
             row: RowName,
-            $arg: &[u8],
+            $arg: &'a [u8],
             $n: u32,
-            out: &mut Action,
+            out: &mut Action<'a>,
         ) -> Option<()> {
             *out = match row {
                 $(RowName::$rescue => $rescue_action,)*
@@ -143,9 +147,9 @@ grammar! {
         RELOAD: exact(b"RELOAD") => Action::Flash(FlashCmd::Reload(Target::A)),
         RELOAD_A: exact(b"RELOAD A") => Action::Flash(FlashCmd::Reload(Target::A)),
         RELOAD_B: exact(b"RELOAD B") => Action::Flash(FlashCmd::Reload(Target::B)),
-        S1CRC: rest(b"S1CRC? ", b"ERR S1CRC? <hex addr> <hex len>") => {
-            let (addr, len) = two_hex(arg)?;
-            Action::Flash(FlashCmd::Spi1Crc { addr, len })
+        S1CRC: rest(b"S1CRC? ", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]") => {
+            let (addr, len, expected) = crc_range(arg)?;
+            Action::Flash(FlashCmd::Spi1Crc { addr, len, expected })
         },
         S1E: rest(b"S1E ", b"ERR S1E <hex addr>") => Action::Flash(FlashCmd::Spi1Erase(hex(arg)?)),
         S1W: rest(b"S1W ", b"ERR S1W <hex addr> <2..256 hex digits>") => Action::Flash(s1w(arg)?),
@@ -228,8 +232,8 @@ grammar! {
             Action::Screen(ScreenCmd::BusWriteTest(bus_write_test(arg)?)),
         SHOT_PACE: number(b"SHOT? ", 0, fpgamap::glass::shot_compare::MAX_PACE_US, b"ERR pace 0..10 us") =>
             Action::Screen(ScreenCmd::Shot(n)),
-        // Scpi (`SCPI <msg>`: the message is `Console::scpi_message`)
-        SCPI: rest(b"SCPI ", b"") => Action::Scpi,
+        // Scpi
+        SCPI: rest(b"SCPI ", b"") => Action::Scpi(arg),
         // Keys
         KEY: rest(b"KEY ", b"ERR HOLD <1..10000 ms>") => match key_press(arg) {
             Ok(cmd) => Action::Keys(cmd),
@@ -280,7 +284,7 @@ grammar! {
         // Shadow
         SHADOW: exact(b"SHADOW") => Action::Shadow(ShadowCmd::Start(None)),
         SHADOW_DEFER: rest(b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>") => match arg {
-            [b' ', d] => Action::Shadow(ShadowCmd::Defer(fpgamap::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
+            [b' ', d] => Action::Shadow(ShadowCmd::Defer(scope_core::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
             _ => return None,
         },
         SHADOW_SPREAD: number(
@@ -448,8 +452,41 @@ fn the_packed_grammar_reads_back_every_row() {
     assert_eq!(rows().map(|(name, _)| name as usize).last(), Some(ROWS.len() - 1));
 }
 
+/// The command forms of the table in mcu/console/README.md (the code spans of its first column).
+#[cfg(test)]
+fn readme_commands() -> impl Iterator<Item = &'static str> {
+    let mut sections = include_str!("../../README.md").split("\n## ");
+    let table = sections.find(|s| s.starts_with("Commands and replies")).expect("its section");
+    let first = table.lines().filter_map(|l| l.strip_prefix("| `")?.split("` | ").next());
+    first.flat_map(|cell| cell.split("`, `"))
+}
+
+#[cfg(test)]
+#[test]
+fn every_grammar_row_is_in_the_readme_table() {
+    for r in ROWS {
+        let key = core::str::from_utf8(r.key).expect("a key is ASCII").trim_end();
+        assert!(readme_commands().any(|c| c.starts_with(key)), "{key} is not in the table");
+    }
+}
+
 #[cfg(all(test, feature = "debug-cmds"))]
 mod tests {
+    #[test]
+    fn every_command_of_the_readme_table_has_a_grammar_row() {
+        assert!(readme_commands().count() > 80);
+        for c in readme_commands() {
+            let takes = |r: &&Row| match r.kind {
+                Kind::Exact => c.as_bytes() == r.key,
+                _ => c.as_bytes().starts_with(r.key),
+            };
+            // rows that only refuse a wrong argument
+            let any_form = |r: &Row| [&b"SCREENSHOT"[..], b"FRAME?"].contains(&r.key);
+            let row = ROWS.iter().filter(|r| r.kind == Kind::Exact || !any_form(r)).find(takes);
+            assert!(row.is_some(), "no row takes {c}");
+        }
+    }
+
     use super::*;
     extern crate std;
     use std::string::String;
@@ -468,7 +505,8 @@ mod tests {
             }
             assert!(named.contains(&r.lo) && named.contains(&r.hi), "{err}: {}..{}", r.lo, r.hi);
             for n in named {
-                let taken = parse_line(std::format!("{key}{n}").as_bytes());
+                let line = std::format!("{key}{n}");
+                let taken = parse_line(line.as_bytes());
                 assert!(!matches!(taken, Action::Reply(_)), "{err}: {n} is refused");
             }
         }

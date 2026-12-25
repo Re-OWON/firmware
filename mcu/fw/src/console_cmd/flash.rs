@@ -3,15 +3,15 @@ use crate::console_cmd::probe::image_loaded;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::reload_image;
 use crate::pass::shadow::scan_gate_now;
-use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState, UsbState, Work};
-use crate::{Hw, acquire, gpio, msc, nor, spi_flash, spi1_flash};
-use console::{FlashCmd, Line};
+use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState, Work};
+use crate::{Hw, acquire, config_flash, drive_flash, gpio, msc, nor};
+use console::{FlashCmd, Line, S1wData};
 
 /// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC / bus / erase / write, RELOAD.
 #[inline(never)]
 pub(super) fn console_flash(
     out: &mut Line,
-    cmd: FlashCmd,
+    cmd: FlashCmd<'_>,
     hw: &mut Hw,
     w: &mut Work<'_>,
     power: &mut PowerState,
@@ -28,22 +28,22 @@ pub(super) fn console_flash(
             out.say(console::reply_lit(console::lit!(b"ERR len > 400000")));
         }
         // a range that ends past the chip would read wrapped or erased bytes: refused, no CRC
-        FlashCmd::Spi1Crc { addr: address, len }
+        FlashCmd::Spi1Crc { addr: address, len, .. }
             if address.checked_add(len).is_none_or(|end| end > fpgamap::image::SPI1_SIZE) =>
         {
             out.say(console::reply_lit(console::lit!(b"ERR end > 200000")));
         }
-        FlashCmd::Spi1Crc { addr: address, len } => {
+        FlashCmd::Spi1Crc { addr: address, len, expected } => {
             pending.loop_exempt = true; // FWA-31: the chunked read holds its pass (as S1E)
-            spi1_crc_reply(out, hw, power, address, len);
+            spi1_crc_reply(out, hw, power, (address, len), expected);
         }
         FlashCmd::Spi1Erase(address) => {
             pending.loop_exempt = true;
             spi1_erase_reply(out, hw, power, address);
         }
-        FlashCmd::Spi1Write(address) => {
+        FlashCmd::Spi1Write { addr: address, data } => {
             pending.loop_exempt = true;
-            spi1_write_reply(out, hw, usb, power, address);
+            spi1_write_reply(out, hw, power, address, data);
         }
         FlashCmd::Reload(target) => {
             pending.loop_exempt = true;
@@ -55,12 +55,18 @@ pub(super) fn console_flash(
     }
 }
 
-/// `S1C <address> <len>`: CRC32 of a SPI1 range; the covering CRC closes the recovery slot-A window.
-fn spi1_crc_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address: u32, len: u32) {
+/// `S1CRC? <address> <len> [<expected>]`: CRC32 of a SPI1 range; a covering one that is as expected
+/// closes the slot-A window.
+fn spi1_crc_reply(
+    out: &mut Line,
+    hw: &mut Hw,
+    power: &mut PowerState,
+    (address, len): (u32, u32),
+    expected: Option<u32>,
+) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let crc = hw.spi1.read_crc32(&hw.gpiob, address, len, &mut kick);
-    // recovery the covering CRC closes the slot-A window when the slot has its header
-    power.slot_a_window.crc(address, len, || {
+    power.slot_a_window.crc(address, len, crc, expected, || {
         let mut head = [0; fpgamap::image::HEADER_BYTES];
         hw.spi1.read(&hw.gpiob, 0, &mut head);
         fpgamap::image::header_erased(&head)
@@ -85,7 +91,7 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
                 &mut kick,
             );
             // recovery an erase that reached the flash opens the slot-A window (refusals before the bus did not)
-            if r.as_ref().err().is_none_or(spi1_flash::Spi1Error::reached_flash) {
+            if r.as_ref().err().is_none_or(config_flash::Spi1Error::reached_flash) {
                 power.slot_a_window.erase(address, hw.uptime.ms32());
             }
             spi1_result_reply(out, "S1E", r);
@@ -93,7 +99,7 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
     }
 }
 
-/// `S1W <address>`: one page line of the image write.
+/// `S1W <address> <data>`: one page line of the image write.
 /// No battery check here on purpose: the flash tool erases every block of the image first (the
 /// image is already invalid then), so a refusal in the middle of programming would only guarantee
 /// a broken image, and one unaveraged reading near the floor would fail runs at random. The floor
@@ -101,18 +107,16 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
 fn spi1_write_reply(
     out: &mut Line,
     hw: &mut Hw,
-    usb: &mut UsbState,
     power: &mut PowerState,
     address: u32,
+    data: S1wData<'_>,
 ) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
-    let mut data = [0u8; console::S1W_MAX];
-    let n = usb.console.payload(&mut data);
     // recovery the same bus gate as S1E, per page line
     let r = hw.spi1.program(
         &hw.gpiob,
         address,
-        &data[..n],
+        data.decode(&mut [0; console::S1W_MAX]),
         &mut || fpgamap::image::ready_word(&mut hw.fpga),
         &mut kick,
     );
@@ -157,30 +161,30 @@ fn reload_reply(
 /// S1E / S1W reply: `<cmd> ok` | `<cmd> ERR bus busy...` (recovery, fpgamap::spi1bus::Busy) | `<cmd> ERR <error>`.
 // Cold (console path): placed by the module pattern of fw/memory.x.
 #[inline(never)]
-pub(crate) fn spi1_result_reply(out: &mut Line, cmd: &str, r: Result<(), spi1_flash::Spi1Error>) {
+pub(crate) fn spi1_result_reply(out: &mut Line, cmd: &str, r: Result<(), config_flash::Spi1Error>) {
     use console::reply::flash::{Spi1Result, spi1_result};
     match r {
         Ok(()) => out.say(spi1_result(cmd, Spi1Result::Ok)),
-        Err(spi1_flash::Spi1Error::BusBusy(b)) => {
+        Err(config_flash::Spi1Error::BusBusy(b)) => {
             out.say(spi1_result(cmd, Spi1Result::BusBusy(&b)));
         }
-        Err(spi1_flash::Spi1Error::Refused) => {
+        Err(config_flash::Spi1Error::Refused) => {
             out.say(spi1_result(cmd, Spi1Result::Failed("Refused", None)));
         }
-        Err(spi1_flash::Spi1Error::NoChip(id)) => {
+        Err(config_flash::Spi1Error::NoChip(id)) => {
             out.say(spi1_result(cmd, Spi1Result::Failed("NoChip", Some(id))));
         }
-        Err(spi1_flash::Spi1Error::Nor(nor::NorError::WriteEnable)) => {
+        Err(config_flash::Spi1Error::Nor(nor::NorError::WriteEnable)) => {
             out.say(spi1_result(cmd, Spi1Result::Failed("WriteEnable", None)));
         }
-        Err(spi1_flash::Spi1Error::Nor(nor::NorError::Timeout)) => {
+        Err(config_flash::Spi1Error::Nor(nor::NorError::Timeout)) => {
             out.say(spi1_result(cmd, Spi1Result::Failed("Timeout", None)));
         }
     }
 }
 
 const _: () = assert!(
-    console::SREAD_SECTORS as usize * spi_flash::SECTOR_SIZE == spi_flash::CAPACITY as usize
+    console::SREAD_SECTORS as usize * drive_flash::SECTOR_SIZE == drive_flash::CAPACITY as usize
 );
 
 /// `SREAD? <sector> <page>` reply: 128 B of the SPI0 flash read through the msc block lend (refused while
@@ -189,13 +193,13 @@ const _: () = assert!(
 pub(crate) fn sread_reply(
     out: &mut Line,
     disk: &mut msc::Disk,
-    flash: Option<&spi_flash::SpiFlash>,
+    flash: Option<&drive_flash::SpiFlash>,
     port: &gpio::PortA,
     sector: u16,
     page: u8,
 ) {
     use console::reply::flash::{Sread, sread};
-    let address = u32::from(sector) * spi_flash::SECTOR_SIZE as u32
+    let address = u32::from(sector) * drive_flash::SECTOR_SIZE as u32
         + u32::from(page) * console::SREAD_PAGE as u32;
     match flash {
         None => out.say(sread(Sread::NoFlash)),
@@ -206,7 +210,7 @@ pub(crate) fn sread_reply(
                     sector,
                     page,
                     data,
-                    crc: fpgamap::crc::crc32(0, data),
+                    crc: scope_core::crc::crc32(0, data),
                 }));
             })
         }) {

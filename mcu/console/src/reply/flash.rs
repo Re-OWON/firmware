@@ -17,7 +17,7 @@ pub fn s1crc(crc: u32) -> impl ReplyText {
     move |out: &mut Line| raw::put_words(out, "S1CRC", &[crc])
 }
 
-/// How an S1E / S1W SPI1 operation ended (fw spi1_flash::Spi1Error).
+/// How an S1E / S1W SPI1 operation ended (fw config_flash::Spi1Error).
 pub enum Spi1Result<'a> {
     Ok,
     /// The gate refusal (spi1bus::Busy Display text).

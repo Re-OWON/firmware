@@ -158,8 +158,8 @@ fn another_map_gets_only_the_rows_of_the_image_message() {
 fn a_running_job_writes_nothing_to_another_map() {
     use image::Gated;
     type Fpga = Gated<RegFile<(Answers, Otherwise)>>;
-    let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap();
-    let setup = start::Setup::default();
+    let cal = scope_core::fe::Cal::parse(crate::test_record::TABLE).unwrap();
+    let setup = scope_core::start::Setup::default();
     let jobs: [(&str, &dyn Fn(&mut Fpga)); 14] = [
         ("ref upload", &|b| {
             refwave::upload(b, 0, 0, [0x8080u16; 300]);

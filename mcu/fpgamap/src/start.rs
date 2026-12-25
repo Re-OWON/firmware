@@ -1,13 +1,13 @@
 //! The bus sequences of `scope_core::start` (the model and the pure parts are there; re-exported here).
-pub use scope_core::start::*;
+use scope_core::start::*;
 
 use crate::WriteRegs;
 use crate::fe::write_fe;
-use crate::fe::{self, Cal};
+use scope_core::fe::Cal;
 
-use crate::window::{Place, Window, take_window};
+use scope_core::window::{Place, Window, take_window};
 
-use crate::acquire::RecordView;
+use scope_core::record_view::RecordView;
 
 use crate::{Bus, regs};
 
@@ -28,7 +28,7 @@ pub fn held(rec: &RecordView, setup: &Setup, status: u16) -> bool {
 pub fn take_record<B: Bus>(
     bus: &mut B,
     setup: &Setup,
-    claim: &mut crate::readout::Claim<'_>,
+    claim: &mut scope_core::readout::Claim<'_>,
 ) -> bool {
     crate::window::take_record(bus, setup.roll(), claim)
 }
@@ -40,7 +40,7 @@ pub fn screen_take<B: Bus>(
     bus: &mut B,
     setup: &Setup,
     rec: &RecordView,
-    claim: &mut crate::readout::Claim<'_>,
+    claim: &mut scope_core::readout::Claim<'_>,
 ) -> bool {
     crate::window::screen_take(
         bus,
@@ -59,7 +59,7 @@ pub fn screen_part<B: Bus>(
     setup: &Setup,
     rec: &RecordView,
     at: &mut Place,
-    claim: &mut crate::readout::Claim<'_>,
+    claim: &mut scope_core::readout::Claim<'_>,
 ) -> Option<Partial> {
     let roll = setup.roll();
     if roll && rec.stopped {
@@ -89,7 +89,7 @@ pub fn screen_readout<B: Bus>(
     emit: impl FnMut(i8),
 ) {
     let (skip, tail) = screen_cut(setup, rec, part);
-    begin(crate::window::SCREEN_POINTS - skip - tail);
+    begin(scope_core::window::SCREEN_POINTS - skip - tail);
     let (single, record) = (setup.place().single(), part.samples(&setup.acq()));
     crate::window::screen_points_cut(
         bus,
@@ -97,7 +97,7 @@ pub fn screen_readout<B: Bus>(
         single,
         &display_window(setup, rec),
         record,
-        crate::window::SCREEN_POINTS,
+        scope_core::window::SCREEN_POINTS,
         skip,
         tail,
         emit,
@@ -107,20 +107,21 @@ pub fn screen_readout<B: Bus>(
 /// Write `setup` (calibrated by `cal`) and start the acquisition.
 /// Returns the front-end words it wrote (console `FE?`).
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
+pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> scope_core::fe::Fe {
     // No generator writes: the generator owns its output, a restart (V/div, AUTO, Self-cal step) keeps it.
     // The fw switches it off (gen::off: power-up = output on) once per fresh configuration
     // (boot, RELOAD) before the first start.
-    let written = fe::front_end(cal, &setup.ch);
+    let written = scope_core::fe::front_end(cal, &setup.ch);
     write_fe(&written, bus, setup.bw_limit);
     let acq = setup.acq().derive();
     acq.regs.write(bus);
     // A finished sequence is held on its newest segment (the one the fill showed last)
     bus.set(regs::SEG_SEL, newest_segment(acq.segments()));
-    setup.trig().regs().write(bus);
+    setup.trig().regs_within(written.top_code()).write(bus);
     // No window: every take writes its own (window::write).
     render(setup).write(bus);
-    // Roll (acq::ROLL_FROM_TB): the recorder fills continuously and never waits for a trigger
+    // Roll (scope_core::acq::ROLL_FROM_TB): the recorder fills continuously and never waits for a
+    // trigger
     bus.set(regs::ROLL, u16::from(setup.roll()));
     bus.set(regs::STOP_REQ, 0);
     bus.set(regs::RUN, 1);
@@ -229,7 +230,11 @@ pub fn segment_time_clocks<B: Bus>(bus: &mut B, segment: u8) -> u64 {
 /// spans, measure, FFT, decode and CSV take segment k with no new buffer. No CMD_ARM: the held
 /// sequence stays. False (nothing written) when `k` is not a finished segment (>= SEG_COUNT).
 /// `held` = `held` of the shown setup, checked by the caller.
-pub fn select_segment<B: Bus>(bus: &mut B, k: u8, claim: &mut crate::readout::Claim<'_>) -> bool {
+pub fn select_segment<B: Bus>(
+    bus: &mut B,
+    k: u8,
+    claim: &mut scope_core::readout::Claim<'_>,
+) -> bool {
     if k >= segment_count(bus) {
         return false;
     }
@@ -264,8 +269,8 @@ pub fn pan(shown: &Setup, user: &mut Setup, held: bool, rec: &RecordView) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acq::{self, Depth, Sweep};
     use fpga_model::{Behaviour, RegFile, Status, Written};
+    use scope_core::acq::{Depth, Sweep};
 
     impl Behaviour for RollRecord {
         /// The record contract: a FIFO word holds one sample of each channel, in SINGLE two samples
@@ -329,14 +334,17 @@ mod tests {
     /// d2 re-review a held roll record (STOPPED, no DONE_ANY) is taken; a triggered hold with no record is not.
     #[test]
     fn take_record_follows_the_roll_of_the_setup() {
-        let roll = Setup { tb: acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
-        for (setup, taken) in [(roll, true), (Setup { tb: acq::ROLL_FROM_TB - 1, ..roll }, false)] {
+        let roll =
+            Setup { tb: scope_core::acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
+        for (setup, taken) in
+            [(roll, true), (Setup { tb: scope_core::acq::ROLL_FROM_TB - 1, ..roll }, false)]
+        {
             let mut bus = RegFile::with(Status::ready(regs::status::STOPPED));
             assert_eq!(
                 take_record(
                     &mut bus,
                     &setup,
-                    &mut crate::readout::test_claim(crate::readout::Holder::Console)
+                    &mut scope_core::readout::test_claim(scope_core::readout::Holder::Console)
                 ),
                 taken,
                 "{setup:?}"
@@ -353,7 +361,8 @@ mod tests {
         let cal = Cal::parse(TABLE).unwrap();
         let slot = Setup { sweep: Sweep::Normal, ..Setup::default() };
         let deep = Setup { depth: Depth::K32, ..slot };
-        let roll = Setup { tb: acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
+        let roll =
+            Setup { tb: scope_core::acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
         assert!(!slot.acq().derive().deep() && !slot.roll());
         assert!(deep.acq().derive().deep() && !deep.roll());
         assert!(roll.roll());
@@ -516,7 +525,7 @@ mod tests {
             start(&mut bus, &cal, s);
             bus.writes().iter().filter(|w| w.0 == regs::addr::ROLL).map(|w| w.1).collect::<Vec<_>>()
         };
-        let roll = Setup { tb: crate::acq::ROLL_FROM_TB, ..setup };
+        let roll = Setup { tb: scope_core::acq::ROLL_FROM_TB, ..setup };
         assert_eq!(roll_of(&roll), [1]);
         // a roll ignores h_pos: the same rows (the record has no split, the window is written by the take)
         let (mut moved, mut still) = (RegFile::default(), RegFile::default());
@@ -562,7 +571,9 @@ mod tests {
         for depth in Depth::ALL {
             for ch_on in [[true, true], [true, false]] {
                 for sweep in [Sweep::Auto, Sweep::Normal, Sweep::Single] {
-                    for tb in [0u8, 10, acq::ROLL_FROM_TB - 1, acq::ROLL_FROM_TB] {
+                    for tb in
+                        [0u8, 10, scope_core::acq::ROLL_FROM_TB - 1, scope_core::acq::ROLL_FROM_TB]
+                    {
                         let mut s = Setup { depth, tb, sweep, ..Setup::default() };
                         s.ch[0].on = ch_on[0];
                         s.ch[1].on = ch_on[1];
@@ -599,7 +610,7 @@ mod tests {
         // deep mode and roll: the stop request first (the deep record is cut as far as written / the scan record freezes)
         for setup in [
             Setup { depth: Depth::K32, ..Setup::default() },
-            Setup { tb: acq::ROLL_FROM_TB, ..Setup::default() },
+            Setup { tb: scope_core::acq::ROLL_FROM_TB, ..Setup::default() },
         ] {
             let mut bus = RegFile::default();
             stop(&mut bus, &setup);
@@ -634,7 +645,7 @@ mod tests {
     #[test]
     fn held_record_keeps_its_split_until_run() {
         let cal = Cal::parse(TABLE).unwrap();
-        let div = acq::tb_ns(14) as i64 * 1000;
+        let div = scope_core::acq::tb_ns(14) as i64 * 1000;
         let user0 = Setup { tb: 14, h_pos_ps: 5 * div, sweep: Sweep::Normal, ..Setup::default() };
         let rec = user0.acq();
         let r = rec.derive().regs;
@@ -705,17 +716,59 @@ mod tests {
         // running: the caller restarts (the split follows h_pos); a running roll ignores h_pos
         let mut moved = Setup { h_pos_ps: 5 * div, ..user };
         assert_eq!(pan(&user, &mut moved, false, &RecordView::RUNNING), None);
-        let roll = Setup { tb: acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
+        let roll =
+            Setup { tb: scope_core::acq::ROLL_FROM_TB, sweep: Sweep::Auto, ..Setup::default() };
         let mut roll_moved = Setup { h_pos_ps: 50 * div, ..roll };
         assert_eq!(pan(&roll, &mut roll_moved, false, &RecordView::RUNNING), Some(roll_moved));
         assert!(roll_moved.acq().split == 0);
+    }
+
+    /// One channel on, any accepted match of the ADC halves: the FPGA limits each half to its clamp
+    /// words, then multiplies by gain / 1024 and rounds. Both halves reach both band thresholds.
+    #[test]
+    fn band_thresholds_are_reached_with_every_accepted_halves_trim() {
+        use scope_core::acq::{TrigKind, TrigQual};
+        use scope_core::channel::ChannelId;
+        use scope_core::fe::HalfMatch;
+        let mut cal = Cal::parse(TABLE).unwrap();
+        cal.gain = [[952; scope_core::fe::RANGE_INDICES]; 2];
+        let max = scope_core::selfcal::HALF_TRIM_MAX as i16;
+        for (src, trim, level, band, invert) in [ChannelId::Ch1, ChannelId::Ch2]
+            .into_iter()
+            .flat_map(|s| (-max..=max).map(move |t| (s, t)))
+            .flat_map(|(s, t)| [-100, 0, 100].map(|l| (s, t, l)))
+            .flat_map(|(s, t, l)| [0, 3].map(|b| (s, t, l, b)))
+            .flat_map(|(s, t, l, b)| [false, true].map(|i| (s, t, l, b, i)))
+        {
+            cal.halves = [HalfMatch::measured(HalfMatch::ONE as i16, trim); 2];
+            let mut setup = Setup { trig_source: src, trig_level_px: level, ..Setup::default() };
+            setup.ch[src.other().index()].on = false;
+            setup.ch[src.index()].invert = invert;
+            setup.trig_qual = TrigQual { kind: TrigKind::Window, band, ..TrigQual::EDGE };
+            let mut bus = RegFile::default();
+            let fe = start(&mut bus, &cal, &setup);
+            let rows = match src {
+                ChannelId::Ch1 => [regs::addr::TRIG_HI_CH1, regs::addr::TRIG_LO_CH1],
+                ChannelId::Ch2 => [regs::addr::TRIG_HI_CH2, regs::addr::TRIG_LO_CH2],
+            };
+            let [hi, lo] = rows.map(|r| i32::from(bus.written().or(r, 0) as i8));
+            let what = (src, trim, level, band, invert);
+            assert_eq!(hi - lo, i32::from(scope_core::acq::band_codes(band)), "width {what:?}");
+            for g in 0..2 {
+                let gain = i32::from(fe.gain[g] as i16);
+                let code = |clamp: u16| (i32::from(clamp as i16) * gain + 512) >> 10;
+                let ends = [code(fe.clamp_hi[g]), code(fe.clamp_lo[g])];
+                assert!(ends[0].max(ends[1]) >= hi, "hi {hi} {ends:?} {what:?}");
+                assert!(ends[0].min(ends[1]) <= lo, "lo {lo} {ends:?} {what:?}");
+            }
+        }
     }
 
     #[test]
     fn trigger_follows_source_position() {
         let mut setup = Setup::default();
         setup.ch[1].pos = 10;
-        setup.trig_source = crate::channel::ChannelId::Ch2;
+        setup.trig_source = scope_core::channel::ChannelId::Ch2;
         setup.trig_level_px = 84;
         let t = setup.trig().regs();
         assert_eq!((t.hi, t.lo), (94, 82));
@@ -732,7 +785,11 @@ mod tests {
     /// no stale code, count known before the first code); take_len 0 = none, a full record = 600; held and non-roll = 600.
     #[test]
     fn screen_readout_of_a_running_roll_is_the_written_part() {
-        use crate::acq::{Depth, ROLL_FROM_TB};
+        use scope_core::{
+            acq::{Depth, ROLL_FROM_TB},
+            start::Partial,
+            window::{SCREEN_POINTS, TakenRecord},
+        };
         let readout = |setup: &Setup, rec: &RecordView, take_len: u16, stale: &[bool]| {
             let mut bus = RegFile::with(RollRecord {
                 stale_point: stale.to_vec(),
@@ -744,7 +801,7 @@ mod tests {
                 &mut bus,
                 setup,
                 rec,
-                crate::take::Partial::Roll { take_len },
+                Partial::Roll { take_len },
                 0,
                 |n| announced.set(Some(n)),
                 |c| {
@@ -772,19 +829,19 @@ mod tests {
                 assert_eq!(codes.len(), count, "{depth:?} take_len {take_len}");
                 assert!(!codes.contains(&100), "{depth:?} take_len {take_len}: stale code emitted");
                 assert!(codes.iter().all(|&c| c == 1), "{depth:?} take_len {take_len}");
-                let part = crate::take::Partial::Roll { take_len };
+                let part = Partial::Roll { take_len };
                 assert_eq!(
                     screen_cut(&setup, &RecordView::RUNNING, part),
-                    (crate::window::SCREEN_POINTS - count, 0)
+                    (SCREEN_POINTS - count, 0)
                 );
                 match take_len {
                     0 => assert_eq!(count, 0),
                     0xFFFF if depth != Depth::K64 => {
-                        assert_eq!(count, crate::window::SCREEN_POINTS);
+                        assert_eq!(count, SCREEN_POINTS);
                     }
                     _ => {}
                 }
-                partial += u32::from(count > 0 && count < crate::window::SCREEN_POINTS);
+                partial += u32::from(count > 0 && count < SCREEN_POINTS);
             }
             assert!(partial > 0, "{depth:?}: no partial case covered");
             // held roll: all 600 (stale points included, as the display of a held record), not roll: 600
@@ -792,14 +849,10 @@ mod tests {
             for take_len in [0u16, 100] {
                 assert_eq!(
                     readout(&setup, &RecordView::STOPPED, take_len, &all_written).0,
-                    crate::window::SCREEN_POINTS
+                    SCREEN_POINTS
                 );
                 assert_eq!(
-                    screen_cut(
-                        &setup,
-                        &RecordView::STOPPED,
-                        crate::take::Partial::Roll { take_len }
-                    ),
+                    screen_cut(&setup, &RecordView::STOPPED, Partial::Roll { take_len }),
                     (0, 0)
                 );
             }
@@ -809,19 +862,16 @@ mod tests {
             // the middle) leaves nothing out
             let a = triggered.acq().derive().regs;
             let elems = (a.samples / a.sample_dom()) as u16;
-            let complete = crate::window::TakenRecord {
-                len: elems,
-                start: 0,
-                reference: elems / 2,
-                triggered: true,
-            };
-            let part = crate::take::Partial::of(&triggered.acq(), triggered.roll(), || complete);
-            assert!(!matches!(part, crate::take::Partial::Roll { .. }), "{part:?}");
+            let complete =
+                TakenRecord { len: elems, start: 0, reference: elems / 2, triggered: true };
+            let part = Partial::of(&triggered.acq(), triggered.roll(), || complete);
+            assert!(!matches!(part, Partial::Roll { .. }), "{part:?}");
             assert_eq!(screen_cut(&triggered, &RecordView::RUNNING, part), (0, 0));
             // the window at the end of the record: the trace ends at the last sample, the read-out goes on to 600 points
             // (a complete SINGLE deep record counts without its last sample, `TakenRecord::samples`)
             let acq = triggered.acq();
-            let end = Setup { h_pos_ps: crate::window::Window::pan_range_ps(&acq).0, ..triggered };
+            let end =
+                Setup { h_pos_ps: scope_core::window::Window::pan_range_ps(&acq).0, ..triggered };
             let win = display_window(&end, &RecordView::RUNNING);
             assert!(win.interp_source().is_some() && end.acq() == acq, "{win:?}");
             assert!(part.mask(&acq, &win).1 > 0, "{win:?}");

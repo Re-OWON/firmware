@@ -10,12 +10,12 @@ use crate::band_work::BandWork;
 use crate::draw::{Area, KEY_AREA, hline, rect, vline};
 use crate::menu::{Key, Setting};
 use crate::text::{Text24, eng};
-use crate::{BAND_ROWS, Code, Frame, palette};
+use crate::{BAND_ROWS, Code, Frame, carbon};
 use core::fmt::Write;
 use embedded_graphics::mono_font::{MonoTextStyleBuilder, ascii::FONT_5X8};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
-use fpgamap::channel::ChannelId;
+use scope_core::channel::ChannelId;
 
 /// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame lines).
 pub const PX_PER_DIV: i32 = 25;
@@ -111,8 +111,9 @@ impl Default for Cursors {
 impl Cursors {
     /// An arrow key the menu ignored, for the press (`repeat` 0) or an auto-repeat of a held key (true = a line moved,
     /// redraw): one press = one pixel, a held key steps
-    /// `fpgamap::focus::step_mult(repeat)` pixels (8 div held take about 2.5 s). A step that would leave the range
-    /// stops at the range end (AB: at the end of the first line to arrive, the distance kept).
+    /// `scope_core::focus::step_mult(repeat)` pixels (8 div held take about 2.5 s). A step that
+    /// would leave the range stops at the range end (AB: at the end of the first line to arrive,
+    /// the distance kept).
     pub fn key_repeat(&mut self, kind: Kind, active: Active, key: Key, repeat: u16) -> bool {
         let (pos, lo, hi, dir) = match (kind, key) {
             (Kind::Volt(_), Key::Up) => (&mut self.rows, ROW_MIN, ROW_MAX, -1),
@@ -128,7 +129,7 @@ impl Cursors {
             .map(|&i| if dir < 0 { pos[i] - lo } else { hi - pos[i] })
             .min()
             .unwrap_or(0);
-        let step = fpgamap::focus::step_mult(repeat).min(room);
+        let step = scope_core::focus::step_mult(repeat).min(room);
         if step <= 0 {
             return false;
         }
@@ -214,8 +215,8 @@ pub fn readouts(c: &Cursors, kind: Kind, s: &Scale) -> [Text24; 4] {
 /// `look::CURSOR_TIME` (they measure no channel; fresh: not the trigger's orange).
 pub fn colour(kind: Kind) -> Code {
     match kind {
-        Kind::Volt(ChannelId::Ch1) => palette::CH1,
-        Kind::Volt(ChannelId::Ch2) => palette::CH2,
+        Kind::Volt(ChannelId::Ch1) => carbon::CH1,
+        Kind::Volt(ChannelId::Ch2) => carbon::CH2,
         _ => crate::look::CURSOR_TIME,
     }
 }
@@ -375,7 +376,7 @@ pub fn draw_stacked(
     let label = MonoTextStyleBuilder::new()
         .font(&FONT_5X8)
         .text_color(code)
-        .background_color(palette::PANEL)
+        .background_color(carbon::SURFACE)
         .build();
     for (i, p) in pos.into_iter().enumerate() {
         if active.has(i) {
@@ -406,7 +407,7 @@ pub fn draw_stacked(
         return;
     }
     let (fill, ink) =
-        if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (palette::PANEL, code) };
+        if focused { (crate::look::SELECT_FILL, Code::BLACK) } else { (carbon::SURFACE, code) };
     let lines = work.format(|| readouts(c, kind, s));
     let place = if time { place_of(c, &lines, active) } else { Place::Left };
     let Some(area) = readout_box(c, kind, &lines, place, label_last_row) else { return };
@@ -717,7 +718,7 @@ pub(crate) mod tests {
         let style = MonoTextStyleBuilder::new()
             .font(&FONT_5X8)
             .text_color(colour(kind))
-            .background_color(palette::PANEL)
+            .background_color(carbon::SURFACE)
             .build();
         crate::tests::image(|b| b.text(&Text::with_baseline(name, at, style, Baseline::Top)))
     }
@@ -806,7 +807,7 @@ pub(crate) mod tests {
         let a = readout_area(c, kind, &scale(), place, None).unwrap();
         let n = (a.y0..=a.y1)
             .flat_map(|y| (a.x0..=a.x1).map(move |x| (x, y)))
-            .filter(|&(x, y)| img.get(x as usize, y as usize) == palette::PANEL)
+            .filter(|&(x, y)| img.get(x as usize, y as usize) == carbon::SURFACE)
             .count();
         n > 100
     }
@@ -920,7 +921,7 @@ pub(crate) mod tests {
         assert_eq!(count(&on, colour(CH1_V)), 0, "no channel-colour text in the lit box");
         let off = render(&c, CH1_V, Active::A);
         assert_eq!(count(&off, crate::look::SELECT_FILL), 0, "no highlight without the focus");
-        assert!(count(&off, colour(CH1_V)) > 20 && count(&off, palette::PANEL) > 100);
+        assert!(count(&off, colour(CH1_V)) > 20 && count(&off, carbon::SURFACE) > 100);
     }
 
     #[test]
@@ -987,17 +988,17 @@ pub(crate) mod tests {
         let c = Cursors::default();
         let img = |kind| render(&c, kind, Active::Both);
         let on_line = [
-            (CH1_V, img(CH1_V).get(100, c.rows[0] as usize), palette::CH1),
-            (CH2_V, img(CH2_V).get(100, c.rows[0] as usize), palette::CH2),
+            (CH1_V, img(CH1_V).get(100, c.rows[0] as usize), carbon::CH1),
+            (CH2_V, img(CH2_V).get(100, c.rows[0] as usize), carbon::CH2),
             (Kind::Time, img(Kind::Time).get(c.cols[0] as usize, 100), crate::look::CURSOR_TIME),
         ];
         for (kind, got, want) in on_line {
             assert_eq!((colour(kind), got), (want, want), "{kind:?}");
         }
         assert!(
-            palette::CH1 != palette::CH2
-                && palette::CH2 != crate::look::CURSOR_TIME
-                && palette::CH1 != crate::look::CURSOR_TIME
+            carbon::CH1 != carbon::CH2
+                && carbon::CH2 != crate::look::CURSOR_TIME
+                && carbon::CH1 != crate::look::CURSOR_TIME
         );
     }
 

@@ -93,7 +93,7 @@ fn look_eng4_golden() {
 #[test]
 fn dmm_value_text_golden() {
     use crate::dmm_screen::value_text;
-    use dmm::{Func, Input, Reading, Unit, Variant};
+    use dmm::{Func, Input, Reading, Unit};
     let r = |count: u16, exp: u8, negative: bool| Reading {
         code: 2,
         range: 2,
@@ -106,11 +106,10 @@ fn dmm_value_text_golden() {
         auto: true,
         rel: false,
     };
-    let v = Variant::default();
-    assert_eq!(value_text(&r(0, 3, false), v).as_str(), "0.000");
-    assert_eq!(value_text(&r(1234, 3, false), v).as_str(), "1.234");
-    assert_eq!(value_text(&r(500, 1, true), v).as_str(), "-50.0");
-    assert_eq!(value_text(&r(50, 3, false), v).as_str(), "0.050");
-    assert_eq!(value_text(&r(9999, 0, false), v).as_str(), "9999.0");
-    assert_eq!(value_text(&r(9999, 2, true), v).as_str(), "-99.99");
+    assert_eq!(value_text(&r(0, 3, false)).as_str(), "0.000");
+    assert_eq!(value_text(&r(1234, 3, false)).as_str(), "1.234");
+    assert_eq!(value_text(&r(500, 1, true)).as_str(), "-50.0");
+    assert_eq!(value_text(&r(50, 3, false)).as_str(), "0.050");
+    assert_eq!(value_text(&r(9999, 0, false)).as_str(), "9999.0");
+    assert_eq!(value_text(&r(9999, 2, true)).as_str(), "-99.99");
 }

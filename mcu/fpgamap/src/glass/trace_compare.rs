@@ -19,7 +19,7 @@
 //! counts (SHADOWC?, diagnosis). A CH2 row under the CH1 span shows CH1 there (layer order), so the
 //! CH2 extent is the visible part only.
 
-use crate::spans::{SPAN_COLS, Span};
+use scope_core::spans::{SPAN_COLS, Span};
 
 use crate::glass::Mismatch;
 use crate::glass::compose::{CH_COLOURS, Layers, channel_of, plot_point};
@@ -52,7 +52,7 @@ pub struct TraceCompare<'a> {
     spans: &'a [[Span; SPAN_COLS]; 2],
     /// The shown REF slots' words for the composed count (crate::glass::compose::Layers::refs; REF pixels are no trace colour
     /// for the span counts).
-    refs: [Option<&'a [u16; crate::refwave::COLS]>; crate::refwave::SLOTS],
+    refs: [Option<&'a [u16; scope_core::refwave::COLS]>; scope_core::refwave::SLOTS],
     /// The shown span lane 2 (None = the image has none, or it is not held whole): palette 10 in the composed count.
     lane2: Option<&'a [Span; SPAN_COLS]>,
     seen: Option<&'a mut [[Span; SPAN_COLS]; 2]>,
@@ -77,7 +77,7 @@ impl<'a> TraceCompare<'a> {
     /// The composed count with these REF slots shown (default none).
     pub fn with_refs(
         self,
-        refs: [Option<&'a [u16; crate::refwave::COLS]>; crate::refwave::SLOTS],
+        refs: [Option<&'a [u16; scope_core::refwave::COLS]>; scope_core::refwave::SLOTS],
     ) -> Self {
         TraceCompare { refs, ..self }
     }
@@ -94,7 +94,7 @@ impl<'a> TraceCompare<'a> {
     ) -> Self {
         // in place (no 1200 B array temporary in the caller's frame: fw main-loop frame guard)
         for lane in seen.iter_mut() {
-            lane.fill(crate::spans::EMPTY);
+            lane.fill(scope_core::spans::EMPTY);
         }
         TraceCompare { seen: Some(seen), ..Self::new(spans) }
     }
@@ -141,7 +141,7 @@ mod tests {
     use super::*;
     use crate::glass::compose::{CENTRE_ROW, PLOT_COL0, PLOT_COLS, span_hit};
     use crate::glass::{CODE_CH1, CODE_CH2, code_rgb565};
-    use crate::spans::EMPTY;
+    use scope_core::spans::EMPTY;
 
     const C1: u16 = 0xFF20;
     const C2: u16 = 0x6E3E;
@@ -297,11 +297,13 @@ mod tests {
     /// mismatch; the span counts ignore them either way.
     #[test]
     fn composed_with_ref() {
-        use crate::refwave;
         let s = spans();
-        let mut r = [refwave::EMPTY_RECORD_WORD; refwave::COLS];
+        let mut r = [scope_core::refwave::EMPTY_RECORD_WORD; scope_core::refwave::COLS];
         for (c, w) in r.iter_mut().enumerate() {
-            *w = refwave::word(Span { top: (c % 60) as i8 - 30, bottom: (c % 60) as i8 - 40 });
+            *w = scope_core::refwave::word(Span {
+                top: (c % 60) as i8 - 30,
+                bottom: (c % 60) as i8 - 40,
+            });
         }
         let refs = [None, None, Some(&r), None];
         let l = Layers { spans: &s, refs, lane2: None };

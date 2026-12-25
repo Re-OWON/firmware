@@ -1,13 +1,13 @@
 //! The bus sequences of `scope_core::take` (the model and the pure parts are there; re-exported here).
-pub use scope_core::take::*;
+use scope_core::take::*;
 
-use crate::window::{Place, TakenRecord, Window};
 use crate::{Bus, regs};
-pub use scope_core::start::Partial;
+use scope_core::start::Partial;
+use scope_core::window::{Place, TakenRecord, Window};
 
 /// The written part of the READY take of `acq` (`roll` = `Acq::roll` of its setup; `Partial::of`): rows 0x5A, 0x5C and
 /// 0x5D, which hold their value from READY to the next take. A record that is always whole reads nothing.
-pub fn read_part<B: Bus>(bus: &mut B, acq: &crate::acq::Acq, roll: bool) -> Partial {
+pub fn read_part<B: Bus>(bus: &mut B, acq: &scope_core::acq::Acq, roll: bool) -> Partial {
     Partial::of(acq, roll, || {
         let reference = bus.read_raw(regs::addr::TAKE_REF);
         TakenRecord {
@@ -24,11 +24,11 @@ pub fn read_part<B: Bus>(bus: &mut B, acq: &crate::acq::Acq, roll: bool) -> Part
 /// returned: wait for READY once more. `at` keeps the place for the later windows on the same record.
 pub fn placed_part<B: Bus>(
     bus: &mut B,
-    acq: &crate::acq::Acq,
+    acq: &scope_core::acq::Acq,
     roll: bool,
     win: &Window,
     at: &mut Place,
-    claim: &mut crate::readout::Claim<'_>,
+    claim: &mut scope_core::readout::Claim<'_>,
 ) -> Option<Partial> {
     let part = read_part(bus, acq, roll);
     let place = Place::of(acq, roll || part.untriggered());
@@ -48,7 +48,7 @@ pub fn write_step<B: Bus>(
     step: Step,
     bus: &mut B,
     at: Place,
-    claim: &mut crate::readout::Claim<'_>,
+    claim: &mut scope_core::readout::Claim<'_>,
 ) {
     match step {
         Step::Take { window, rewindow, .. } => {

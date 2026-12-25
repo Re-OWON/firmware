@@ -8,11 +8,12 @@
 //! on a foreign image or a dead FPGA.
 use crate::clock::Clock;
 use fpgamap::acquire::StartPort;
-use fpgamap::fe::Cal;
-use fpgamap::phase::{self, ScanHost, Stored};
-use fpgamap::readout::ReadOut;
-use fpgamap::selfcal::{self, Correction};
-use fpgamap::start::Setup;
+use fpgamap::phase::{self, ScanHost};
+use scope_core::fe::Cal;
+use scope_core::phase::Stored;
+use scope_core::readout::ReadOut;
+use scope_core::selfcal::{self, Correction};
+use scope_core::start::Setup;
 use settings::{CapPhase, PhaseKey};
 
 #[cfg_attr(
@@ -41,7 +42,7 @@ pub use fpgamap::image::scope_image;
 pub use fpgamap::acquire::Outcome;
 
 /// The RUN/STOP state and record generation of the readers of the record (fpgamap::acquire).
-pub use fpgamap::acquire::RecordView;
+pub use scope_core::record_view::RecordView;
 
 /// The fw side of the acquisition owner and the port of its starts (fpgamap::acquire::StartPort).
 pub(crate) struct Fw {

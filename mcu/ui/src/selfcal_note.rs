@@ -1,7 +1,7 @@
 //! What the menu and the note line say about a Self-cal run.
 use crate::menu::{Act, Menu};
 use crate::note::Note;
-use fpgamap::selfcal::Fail;
+use scope_core::selfcal::Fail;
 
 /// A Self-cal run as the user and the console are told of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

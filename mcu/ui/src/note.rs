@@ -15,9 +15,9 @@ use crate::draw::{Area, rect, text, text_width};
 use crate::menu::Key;
 use crate::menu::slow_str;
 use crate::selfcal_note::SelfCalNote;
-use crate::{Code, Frame, WIDTH, palette};
+use crate::{Code, Frame, WIDTH, carbon};
 use core::fmt::{self, Write};
-use fpgamap::selfcal::Fail;
+use scope_core::selfcal::Fail;
 
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
 /// area, covers the trigger-time marker while shown (`INFO_MS` / `ERROR_MS`). Rows 20..=34 = the LINE frame
@@ -82,7 +82,7 @@ pub enum SettingsFallback {
     NoStore,
 }
 
-pub use fpgamap::file_result::FileResult;
+pub use scope_core::file_result::FileResult;
 
 /// How the update file ended at this start: its FPGA part, or the whole file when the bootloader did not take it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -344,12 +344,24 @@ fn file_text(f: &mut fmt::Formatter, result: FileResult, name: &str) -> fmt::Res
         FileResult::ListCut => ("Saved ", name, ", list cut"),
         FileResult::Exists => ("", name, " exists"),
         FileResult::BadFile => ("", name, ": bad file"),
-        FileResult::Full => (slow_str!("Drive full - not saved"), "", ""),
-        FileResult::Busy => ("Busy - retry", "", ""),
-        FileResult::WriteError => ("Write error - not saved", "", ""),
-        _ => (result.word(), "", ""),
+        _ => (Message::nameless_file_text(result), "", ""),
     };
     [before, name, after].into_iter().try_for_each(|part| f.write_str(part))
+}
+
+impl Message<'_> {
+    /// The text of a file result that names no file: the scope screens' note line and the DMM
+    /// screen's note line show it (the other results keep their `word`). Inside `Message` for the
+    /// cold pattern of `fw/memory.x`.
+    #[inline(never)]
+    pub(crate) fn nameless_file_text(result: FileResult) -> &'static str {
+        match result {
+            FileResult::Full => slow_str!("Drive full - not saved"),
+            FileResult::Busy => slow_str!("Busy - retry"),
+            FileResult::WriteError => slow_str!("Write error - not saved"),
+            _ => result.word(),
+        }
+    }
 }
 
 fn selfcal_text(end: SelfCalNote) -> &'static str {
@@ -500,14 +512,14 @@ impl Note {
     /// Draw the note (last in the screen's draw: it covers what is under it). Nothing when none is shown.
     pub fn draw(&self, f: &mut Frame) {
         let (Some(s), Some(a)) = (self.text(), self.area()) else { return };
-        rect(f, a, palette::PANEL);
+        rect(f, a, carbon::SURFACE);
         {
             use crate::carbon::LINE;
             outline(f, a, LINE);
         }
         let c = match self.tone {
             Tone::Info | Tone::Hint => Code::WHITE,
-            Tone::Error => palette::RED,
+            Tone::Error => carbon::RED,
         };
         text(f, s, a.x0 + PAD, BASELINE, c);
     }

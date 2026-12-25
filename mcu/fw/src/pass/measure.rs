@@ -19,7 +19,7 @@ fn mask_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState)
         ui.redraw.request();
     }
     let hold = acq.shadow.hold();
-    let shown = (hold.mode() == fpgamap::hold::HoldMode::Mask).then(|| hold.mask_counts());
+    let shown = (hold.mode() == scope_core::hold::HoldMode::Mask).then(|| hold.mask_counts());
     if ui.readout.show_mask(shown) {
         ui.redraw.request();
     }
@@ -34,7 +34,7 @@ pub(crate) fn pass_measure(
 ) {
     // A Setup change left Mask (the hold is Normal already): the menu's Hold follows, with the note
     if acq.shadow.hold().take_mask_off() {
-        acq.app.set_hold(fpgamap::hold::HoldMode::Normal);
+        acq.app.set_hold(scope_core::hold::HoldMode::Normal);
         ui.menu.set_note(ui::menu::Act::Hold, "Mask off");
         ui.redraw.request();
     }
@@ -102,9 +102,9 @@ fn bode_tick(
     if let Some(p) = point {
         let hold = acq.shadow.hold();
         for k in 0..p.cols {
-            hold.trend_push(fpgamap::bode::TREND_KIND, p.value, p.first && k == 0);
+            hold.trend_push(scope_core::bode::TREND_KIND, p.value, p.first && k == 0);
         }
-        hold.set_trend_range(Some(fpgamap::bode::PLOT_MDB));
+        hold.set_trend_range(Some(scope_core::bode::PLOT_MDB));
     }
     if running != acq.app.settings().bode_running() {
         ui.redraw.request();
@@ -119,7 +119,7 @@ fn pass_measure_update(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
     hold: &mut readout_view::CounterHold,
-    setup: &fpgamap::start::Setup,
+    setup: &scope_core::start::Setup,
 ) -> bool {
     // levels + timing = the shadow loop's take of the newest record of this setup and record
     // generation (None until one finished: '-') with the running mean captured at its take (the
@@ -137,8 +137,9 @@ fn pass_measure_update(
         let take = latest.as_ref().filter(|l| !l.is_math()).map(|l| &l.ch[ch]);
         acq.app.set_meas(
             ch,
-            take.filter(|_| setup.ch[ch].on)
-                .and_then(|t| fpgamap::measure::Update::of(t.levels, t.timing, t.run_mean, stats)),
+            take.filter(|_| setup.ch[ch].on).and_then(|t| {
+                scope_core::measure::Update::of(t.levels, t.timing, t.run_mean, stats)
+            }),
         );
     }
     // autoset passes and self-cal steps count new measurements only (one per finished run;
@@ -155,7 +156,7 @@ fn pass_measure_update(
 #[inline(never)]
 pub(crate) fn pass_events(
     fpga: &mut impl fpgamap::Bus,
-    readout: &fpgamap::readout::ReadOut,
+    readout: &scope_core::readout::ReadOut,
     ui: &UiState,
     diag: &mut DiagState,
 ) {

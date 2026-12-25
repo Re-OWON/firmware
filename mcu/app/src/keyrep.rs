@@ -18,7 +18,7 @@ pub const REPEAT_PERIOD_MS: u32 = 100;
 
 /// Held-arrow step multiplier by the repeat number (x1, x5 from repeat 6, x25 from repeat 16); defined in fpgamap (channel position and trigger
 /// level use it there), shared here with the cursor lines.
-pub use fpgamap::focus::step_mult;
+pub use scope_core::focus::step_mult;
 
 /// What the keypad holds at a poll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

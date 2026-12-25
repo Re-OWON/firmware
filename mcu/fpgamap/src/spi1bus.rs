@@ -5,7 +5,7 @@
 //! - the bus, sampled with the pins as floating inputs for at least QUIET_MS, shows PB12 high on every sample (no
 //!   PB12 edge) and zero PB13 edges.
 //! Otherwise `write_gate` returns `Busy` (console `S1E ERR bus busy ...` / `S1W ERR bus busy ...`).
-//! Pure logic: the fw (spi1_flash.rs) supplies
+//! Pure logic: the fw (config_flash.rs) supplies
 //! the time source (DWT cycles), the pin levels (GPIOB ISTAT) and the 0x49 reads.
 //! Sampled counts are lower bounds: an SCK faster than half the sample rate aliases, but a running clock still shows
 //! edges (n = samples, so the rate is n / ms).

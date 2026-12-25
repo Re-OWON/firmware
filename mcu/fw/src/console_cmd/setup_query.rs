@@ -60,7 +60,7 @@ fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState)
         mask: ui.readout.mask().is_some(),
         invert: [st.invert(0), st.invert(1)],
         hold: st.hold(),
-        refresh: st.get(fpgamap::user::Setting::Refresh),
+        refresh: st.get(scope_core::user::Setting::Refresh),
         // The same predicates `pass::image::pass_overlay` uses (About beats the image panel)
         held: reply::Held {
             menu: ui.menu.is_open(),
@@ -87,21 +87,21 @@ fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     // coupling, the Trigger Coupling /
     // Probe / Math menu values and `xy` (roll) besides what the first fields carry
     let more = reply::SetupMore {
-        trig_ac: st.get(fpgamap::user::Setting::TriggerCoupling) == 1,
+        trig_ac: st.get(scope_core::user::Setting::TriggerCoupling) == 1,
         math: st.math(),
         probe: [st.probe(0).factor(), st.probe(1).factor()],
         // The overlay state `ui::screen::draw` reads from the user settings, the decode job's
         // idle reason
         overlay: reply::SetupOverlay {
             decode: st.stored_decode().0,
-            decode_why: fpgamap::decode_job::Idle::word(acq.decode.idle()),
+            decode_why: scope_core::decode::job::Idle::word(acq.decode.idle()),
             show: st.show(),
             measures: st.measures(),
             measure_source: st.measure_source().index(),
-            counter: st.get(fpgamap::user::Setting::Counter) == 1,
+            counter: st.get(scope_core::user::Setting::Counter) == 1,
             cursor: [
-                st.get(fpgamap::user::Setting::CursorType),
-                st.get(fpgamap::user::Setting::CursorActive),
+                st.get(scope_core::user::Setting::CursorType),
+                st.get(scope_core::user::Setting::CursorActive),
             ],
             cursor_pos: [
                 ui.cursors.rows[0],

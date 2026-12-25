@@ -7,7 +7,10 @@
 
 use crate::acq::{Slope, Sweep};
 use crate::channel::ChannelId;
-use crate::decode_menu::{self, DecodeOptions, PackedOptions};
+use crate::decode::{
+    self,
+    menu::{DecodeOptions, PackedOptions},
+};
 use crate::fft::{MenuItem, MenuOptions, Source};
 use crate::focus::{AcqChoices, MenuChoices, RuntimeChoices};
 use crate::hold::HoldMode;
@@ -129,9 +132,9 @@ pub enum Setting {
     /// (Appended) the serial trigger's value digits 2 / 1 / 0 (hex nibbles; TRIG > Serial "Digit 2/1/0"): the CAN ID
     /// [11:0] (masked to 11 bits standard), the I2C 7-bit address (low 7 bits of digits 1 / 0), LIN ID / byte / word
     /// in digits 1 / 0. The setup bytes 33..35 keep these 12 bits.
-    TriggerDataHi,
-    TriggerDataMid,
-    TriggerDataLo,
+    TriggerDigit2,
+    TriggerDigit1,
+    TriggerDigit0,
     /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23 acq_lp).
     AcqLowPass,
     /// (Appended: a record without them loads them as 0) TRIG > Serial "ID": 0 = Std (11 bit),
@@ -236,7 +239,7 @@ pub struct UserSettings {
     math: u8,
     /// The Math LPF cutoff option (`chan_math::CUTOFF_OPTIONS` index).
     math_cutoff: u8,
-    /// The Decode menu's event list is shown (`decode_table`).
+    /// The Decode menu's event list is shown (`decode::table`).
     decode_list: bool,
     /// Invert per channel.
     invert: [bool; 2],
@@ -506,7 +509,7 @@ impl UserSettings {
     }
 
     /// Measure > Decode page 2 List: the decode event list table is shown (the fw decodes the whole held record,
-    /// decode_job::Key::listing). Runtime only (not saved).
+    /// decode::job::Key::listing). Runtime only (not saved).
     pub fn decode_list(&self) -> bool {
         self.decode_list
     }
@@ -727,8 +730,8 @@ impl UserSettings {
             // the serial rows follow the decode options (0 for every mode but Serial)
             // and the value's meaning: CAN std = 11 bits, ext 29; I2C = 7-bit address + R/W; Data
             // (CAN / UART / I2C) the data byte
-            use decode_menu::Protocol as P;
-            let p = decode_menu::protocol(decode);
+            use decode::menu::Protocol as P;
+            let p = decode::menu::protocol(decode);
             let get = |s: Setting| values[s as usize];
             let n = serial_value(values);
             let ext = p == P::Can && get(Setting::TriggerIdExt) == OPTION_ON;
@@ -866,7 +869,7 @@ mod measure_mask_tests {
 mod tests {
     use super::*;
     use crate::acq::TrigKind;
-    use crate::decode_menu::{DecodeItem, Protocol};
+    use crate::decode::menu::{DecodeItem, Protocol};
 
     /// Decode on 1-Wire or NEC ends Mode Serial and refuses it: they have no byte the serial trigger could match.
     #[test]
@@ -1035,12 +1038,12 @@ mod exclusion_tests {
     #[test]
     fn math_lends_the_serial_trigger_its_clock_channel() {
         let serial = crate::acq::TrigKind::Serial as u8;
-        let i2c = decode_menu::Protocol::DECODE
+        let i2c = decode::menu::Protocol::DECODE
             .iter()
-            .position(|&p| p == decode_menu::Protocol::I2c)
+            .position(|&p| p == decode::menu::Protocol::I2c)
             .unwrap();
         let mut u = UserSettings::new();
-        u.set_decode(decode_menu::DecodeItem::Decode.put(u.decode(), i2c as u8 + 1));
+        u.set_decode(decode::menu::DecodeItem::Decode.put(u.decode(), i2c as u8 + 1));
         u.set(Setting::Ch2Switch, 1);
         u.set(Setting::TriggerType, serial);
         assert_eq!(u.get(Setting::TriggerType), 0, "CH2 is not acquired");

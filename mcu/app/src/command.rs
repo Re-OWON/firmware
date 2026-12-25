@@ -8,11 +8,11 @@
 //! DMM link request and the generator screen state.
 use crate::acquisition::StartNote;
 use crate::autoset::AutosetRun;
-use crate::controls::{self, Means, RemoteEvent, fft_math_guard, menu_choices};
+use crate::controls::{self, CentreWait, Means, fft_math_guard, menu_choices};
 use crate::scpi_tree::Mode;
-use fpgamap::gen_settings::GenSettings;
-use fpgamap::measure::Update;
-use fpgamap::start::Setup;
+use scope_core::gen_settings::GenSettings;
+use scope_core::measure::Update;
+use scope_core::start::Setup;
 use ui::gen_screen::GenUi;
 use ui::menu::{Key, KeyResult, Menu, UserSettings};
 use ui::note::Message;
@@ -34,13 +34,6 @@ pub enum DmmRequest {
     Leave,
 }
 
-/// The trigger-centre chord waiting for its second key (`pending`) and when it times out.
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
-pub struct CentreWait {
-    pub pending: bool,
-    pub deadline_ms: u32,
-}
-
 /// The application's error (a failed generator write: its SCPI error).
 pub type AppError = scpi::Error;
 
@@ -52,7 +45,7 @@ pub enum Command<'a> {
     /// (`App::restart_with`, which a key that changed the user Setup in place calls).
     SetUser(Setup),
     /// SCPI Measure > Decode options (`Op::Decode`): as the menu's Decode fields, the fw reads them when it draws / decodes.
-    SetDecode(fpgamap::decode_menu::DecodeOptions),
+    SetDecode(scope_core::decode::menu::DecodeOptions),
     /// Scope / DMM / GEN screen (Mode key, `:MODe`).
     Mode(Mode),
     /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these (`ui::menu::load_values`).
@@ -118,7 +111,7 @@ pub enum Start {
 /// through `apply` / `start` / `autoset_step` and the named setters below.
 pub struct App {
     /// The user's saved choices (menu option values, measures, decode): the one stored truth of the Setup's
-    /// menu-derived fields (`fpgamap::user::put_choices` derives them).
+    /// menu-derived fields (`scope_core::user::put_choices` derives them).
     pub(crate) settings: Tracked<UserSettings>,
     pub(crate) user: Tracked<Setup>,
     pub(crate) acq_setup: Option<Setup>,
@@ -128,24 +121,24 @@ pub struct App {
     pub(crate) mode: Mode,
     pub(crate) dmm_request: Option<DmmRequest>,
     /// What the last change of the acquisition has to tell the user (`take_start_note`; key_after_menu
-    /// and scpi_apply clear it first).
+    /// and apply_ops clear it first).
     pub(crate) start_note: Option<StartNote>,
     /// The user's sweep at the last start or STOP: another one chosen later arms a held record
     /// (`restart_with`).
-    pub(crate) armed_sweep: fpgamap::acq::Sweep,
+    pub(crate) armed_sweep: scope_core::acq::Sweep,
     /// The generator settings: the GEN screen, SCPI and the console read and change these.
     pub(crate) gen: Tracked<GenSettings>,
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
     pub(crate) gen_ui: GenUi,
     /// The (kind, Type) pair (`GenSettings::type_pair`) before the last change of either (`type_fallback`).
-    pub(crate) arb_prev: fpgamap::gen_settings::TypePair,
+    pub(crate) arb_prev: scope_core::gen_settings::TypePair,
     /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console): only then does a failed
     /// file selection steer the next Type key (`GenUi::type_failed`).
     pub(crate) arb_by_key: bool,
     /// The Self-cal run / its last end (crate::selfcal).
     pub(crate) selfcal: crate::selfcal::SelfCalState,
     /// The frequency-response sweep (crate::bode).
-    pub(crate) bode: fpgamap::bode::Sweep,
+    pub(crate) bode: scope_core::bode::Sweep,
 }
 
 /// The saved file content of one setup (`App::saved_state`).
@@ -168,7 +161,7 @@ impl App {
     /// The boot state: `settings` = the user's choices (loaded or default), `user` = the user Setup (loaded or default)
     /// with its menu-derived fields from `settings` (`put_choices`), nothing running, scope screen, no request.
     pub fn new(mut user: Setup, settings: UserSettings) -> App {
-        fpgamap::user::put_choices(&mut user, &settings.acq_choices());
+        scope_core::user::put_choices(&mut user, &settings.acq_choices());
         App {
             settings: Tracked::new(settings),
             user: Tracked::new(user),
@@ -185,7 +178,7 @@ impl App {
             arb_prev: GenSettings::new().type_pair(),
             arb_by_key: false,
             selfcal: crate::selfcal::SelfCalState::Idle,
-            bode: fpgamap::bode::Sweep::new(),
+            bode: scope_core::bode::Sweep::new(),
         }
     }
 
@@ -234,7 +227,7 @@ impl App {
     pub fn menu_key(
         &mut self,
         menu: &mut Menu,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         key: Key,
         ms: u32,
     ) -> KeyResult {
@@ -245,7 +238,7 @@ impl App {
     pub fn menu_overlay_key(
         &mut self,
         menu: &mut Menu,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         key: Key,
         ms: u32,
         gen_screen: bool,
@@ -264,7 +257,7 @@ impl App {
     }
 
     /// The menu's Hold value (fw: a Setup change left Mask -> Normal).
-    pub fn set_hold(&mut self, mode: fpgamap::hold::HoldMode) {
+    pub fn set_hold(&mut self, mode: scope_core::hold::HoldMode) {
         self.settings.set_hold(mode as u8);
     }
 
@@ -287,8 +280,11 @@ impl App {
     pub fn list_jump<P: Ports>(&mut self, ports: &mut P, sample: u32) -> bool {
         let Some(shown) = self.acq_setup else { return false };
         let acq = shown.acq().derive();
-        self.user.h_pos_ps =
-            fpgamap::decode_table::centre_h_pos_ps(sample, acq.trig_sample, acq.rate_milli_sps());
+        self.user.h_pos_ps = scope_core::decode::table::centre_h_pos_ps(
+            sample,
+            acq.trig_sample,
+            acq.rate_milli_sps(),
+        );
         controls::clamp_ranges(&mut self.user, ports.trig_means());
         self.restart_with(ports);
         true
@@ -318,8 +314,8 @@ impl App {
     /// the limits of the calibration `cal`; false = not a saved form, unchanged.
     pub fn restore_gen(
         &mut self,
-        g: &fpgamap::gen_settings::GenSaved,
-        cal: Option<&fpgamap::gen::GenCal>,
+        g: &scope_core::gen_settings::GenSaved,
+        cal: Option<&scope_core::gen::GenCal>,
     ) -> bool {
         if let Some(c) = cal {
             self.gen.set_cal(c);
@@ -345,10 +341,6 @@ impl App {
     /// The DMM link request, taken by the fw's DMM service.
     pub fn take_dmm_request(&mut self) -> Option<DmmRequest> {
         self.dmm_request.take()
-    }
-    /// A key press clears the Trigger Center wait (a chord sets it again).
-    pub fn centre_clear(&mut self) {
-        self.centre.pending = false;
     }
     /// A measure result of channel `ch` = 0 or 1 (fw readout; None = channel off / no take).
     pub fn set_meas(&mut self, ch: usize, m: Option<Update>) {
@@ -466,11 +458,6 @@ impl App {
         if self.autoset.take().is_some() && !restarts {
             self.restart_with(ports);
         }
-    }
-
-    /// A remote stop, resume or setup change seen by a pending Trigger Center chord.
-    pub(crate) fn centre_remote(&mut self, event: RemoteEvent) {
-        self.centre.pending = controls::centre_pending_after_remote(self.centre.pending, event);
     }
 
     /// Self-cal starts and needs idle inputs: a running autoset and a running frequency sweep end,

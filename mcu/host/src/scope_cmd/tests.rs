@@ -2,8 +2,8 @@ use super::*;
 use crate::gen_render::genmod_of_reply;
 use crate::raw_record;
 use crate::setup_reply_tests::{setup_of_reply, setup3_of_reply};
-use fpgamap::fft::{Peak, RunPeak};
-use fpgamap::hold::MaskCounts;
+use scope_core::fft::{Peak, RunPeak};
+use scope_core::hold::MaskCounts;
 use std::fs;
 use ui::{HEIGHT, WIDTH};
 
@@ -150,7 +150,7 @@ fn setup2_value_fields_round_trip() {
 /// keeps the defaults (`kw` = the required `SETUP2?` keyword fields).
 #[test]
 fn setup_reply_round_trip() {
-    use fpgamap::{
+    use scope_core::{
         acq::{Depth, Slope, Sweep},
         fe::Coupling,
         start::{AcqMode, Setup},
@@ -168,7 +168,7 @@ fn setup_reply_round_trip() {
         (
             15,
             Sweep::Auto,
-            fpgamap::channel::ChannelId::Ch1,
+            scope_core::channel::ChannelId::Ch1,
             -33,
             Depth::K8,
             -2_500_000,
@@ -216,10 +216,10 @@ fn setup_reply_round_trip() {
         ),
         (
             291,
-            Some(fpgamap::decode_job::Idle::Peak),
+            Some(scope_core::decode::job::Idle::Peak),
             2,
             2053,
-            fpgamap::measure::Source::Math,
+            scope_core::measure::Source::Math,
             1,
             true,
             3

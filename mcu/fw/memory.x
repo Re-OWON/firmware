@@ -138,12 +138,12 @@ SECTIONS
     /* fw console-only fns (RELOAD; S1E / S1W) and the settings saver's per-pass note (C20, ex `.text.slow.*`
        attributes). Saver::note (200 B: one compare of the saved form) runs once per pass from the hot pass_files stub;
        kept cold: a few us of slow-flash fetch in a 4.5 ms pass target (HYPOTHESIS, not measured) vs 200 B fast flash */
-    *(.text.*11fpga_reload6reload* .text.*10spi1_flash*9Spi1Flash8bus_gate* .text.*10spi1_flash*9Spi1Flash10sample_bus*
+    *(.text.*11fpga_reload6reload* .text.*12config_flash*9Spi1Flash8bus_gate* .text.*12config_flash*9Spi1Flash10sample_bus*
       .text.*11settings_io*5Saver4note*);
     /* cold key-policy fns of app::controls (setting change / SCPI / chord / one arrow press): symbol-specific, the module
        itself stays in the hot block below (this statement is textually first, so it wins) */
-    *(.text.*_3app8controls*clamp_ranges* .text.*_3app8controls*trig_centre*
-      .text.*_3app8controls*centre_wait_ms* .text.*_3app8controls*arrow* .text.*_3app8controls*9put_h_pos*
+    *(.text.*_3app8controls*clamp_ranges*
+      .text.*_3app8controls*10CentreWait* .text.*_3app8controls*arrow* .text.*_3app8controls*9put_h_pos*
       /* moved from app::command (default placement there): menu / Trigger Center glue of the key path */
       .text.*_3app8controls*menu_choices* .text.*_3app8controls*source_extremes*);
     /* cold fns of the hot crates (menu / note / dump / selfcal / refwave paths, once per key press or file action, not per pass).
@@ -169,9 +169,9 @@ SECTIONS
     *(.text.*7fpgamap5phase*);
     /* app::controls apply_menu (fast-flash margin): one menu value applied per key / recall / SCPI / console call; every caller is a slow-flash fn */
     *(.text.*_3app8controls*10apply_menu*);
-    /* scope_core::decode_menu DecodeItem::put and UserSettings::set_decode (SCPI decode settings): their callers are the menu's field_step (one key press) and the
+    /* scope_core::decode::menu DecodeItem::put and UserSettings::set_decode (SCPI decode settings): their callers are the menu's field_step (one key press) and the
        three :DECode SCPI setters, all slow-flash fns; called from three places it is no longer inlined, and stayed 276 B in the hot zone */
-    *(.text.*10scope_core11decode_menu*10DecodeItem3put* .text.*10scope_core4user*12UserSettings10set_decode*);
+    *(.text.*10scope_core6decode4menu*10DecodeItem3put* .text.*10scope_core4user*12UserSettings10set_decode*);
     /* app::controls fft_math_guard (fast-flash margin): one key press (Math off / FFT source), caller is app::command key handling */
     *(.text.*_3app8controls*14fft_math_guard*);
     /* usb_device UsbDevice::get_descriptor: no glob while the fw crate is at opt-level "z" (the glob returns when fw is back
@@ -213,31 +213,31 @@ SECTIONS
     /* the per-press bodies below keys_press_run, each runs once per accepted key press or menu action, never every pass:
        key_press (panel + console key), file_act (Save -> File / Shot), setting_act (Save -> Setting / Call / Default / Factory) */
     *(.text.*4pass4keys9key_press* .text.*4pass4keys8file_act* .text.*4pass4keys11setting_act*);
-    /* the four bus decoders, DMX512, 1-Wire, NEC and Modbus RTU (scope_core decode_dmx / decode_onewire /
-       decode_nec / decode_modbus, and decode_edges, the level-edge tracker only the 1-Wire and NEC decoders use). Their entries
-       (feed_pops, #[inline(never)]) are called from the hot Decoder::feed of decode_job only while that protocol is selected; the five
-       older decoders (UART, I2C, SPI, CAN, LIN) stay hot. The shared ByteSampler (decode_byte) and threshold code (decode_level) stay hot.
+    /* the four bus decoders, DMX512, 1-Wire, NEC and Modbus RTU (scope_core decode::dmx / decode::onewire /
+       decode::nec / decode::modbus, and decode::edges, the level-edge tracker only the 1-Wire and NEC decoders use). Their entries
+       (feed_pops, #[inline(never)]) are called from the hot Decoder::feed of decode::job only while that protocol is selected; the five
+       older decoders (UART, I2C, SPI, CAN, LIN) stay hot. The shared ByteSampler (decode::byte) and threshold code (decode::level) stay hot.
        The cold fetch costs a few us per decode pass of the selected decoder (HYPOTHESIS, not measured: the unit row reads the live
        pass time from the DECODE? reply) */
-    *(.text.*_10scope_core10decode_dmx* .text.*_10scope_core14decode_onewire* .text.*_10scope_core10decode_nec*
-      .text.*_10scope_core13decode_modbus* .text.*_10scope_core12decode_edges*);
+    *(.text.*_10scope_core6decode3dmx* .text.*_10scope_core6decode7onewire* .text.*_10scope_core6decode3nec*
+      .text.*_10scope_core6decode6modbus* .text.*_10scope_core6decode5edges*);
     /* the arms of the four new protocols that the hot decode code would inline (flash-margin win-back of the M10 merge):
-       decode_job Decoder::new_s7 (the decoder set-up; a run read of the selected protocol), decode_text label_s7 (bus-row label)
+       decode::job Decoder::new_s7 (the decoder set-up; a run read of the selected protocol), decode::text label_s7 (bus-row label)
        and entry_text_s7 (box text of the 1-Wire / NEC entry kinds), each `#[inline(never)]`, called from the hot fn only while one of
        the four is selected / shown; and the named page statics of their Decode / Setup menus (ui::menu::defs COLD_DECODE_*), read only
        while such a menu is open. The five older protocols stay hot. */
-    *(.text.*_10scope_core10decode_job*7Decoder6new_s7* .text.*_10scope_core11decode_text8label_s7*
-      .text.*_10scope_core11decode_text13entry_text_s7*);
+    *(.text.*_10scope_core6decode3job*7Decoder6new_s7* .text.*_10scope_core6decode4text8label_s7*
+      .text.*_10scope_core6decode4text13entry_text_s7*);
     *(.rodata.*2ui4menu4defs*COLD_DECODE_*);
     /* The Baud name table (16 &str, 8 of them for LIN) of the Decode / Setup menus, read only while such a menu is open */
     *(.rodata.*2ui4menu4defs*DEC_BAUD_NAMES*);
     /* the decode event list (M2), each part runs only while Decode > List is On or on its own key: the table (ui::event_list,
-       drawn per band while shown; hot_calls.py ALLOW), the table model scope_core::decode_table (time / CSV / cursor), the job's list and page
-       fns (decode_job Key::listing / listing_part, DecodeJob::set_page / page), fw keys list_act and App::list_jump (one key press) */
-    *(.text.*2ui10event_list* .text.*10scope_core12decode_table* .text.*10scope_core10decode_job*3Key12listing_part*
-      .text.*10scope_core10decode_job*9DecodeJob8set_page* .text.*10scope_core10decode_job*9DecodeJob4page*
+       drawn per band while shown; hot_calls.py ALLOW), the table model scope_core::decode::table (time / CSV / cursor), the job's list and page
+       fns (decode::job Key::listing / listing_part, DecodeJob::set_page / page), fw keys list_act and App::list_jump (one key press) */
+    *(.text.*2ui10event_list* .text.*10scope_core6decode5table* .text.*10scope_core6decode3job*3Key12listing_part*
+      .text.*10scope_core6decode3job*9DecodeJob8set_page* .text.*10scope_core6decode3job*9DecodeJob4page*
       .text.*4pass4keys8list_act* .text.*3app7command*9list_jump*);
-    *(.rodata.*2ui10event_list* .rodata.*10scope_core12decode_table*);
+    *(.rodata.*2ui10event_list* .rodata.*10scope_core6decode5table*);
     /* generic fns (mangled _RINv..., instantiated in fw): formerly .text.slow attributes; the per-module patterns above
        were generated from the non-generic symbols and missed them */
     *(.text.*_7fpgamap5glass12shot_compare15capture_compare* .text.*_7fpgamap6window17screen_points_cut*
@@ -275,8 +275,8 @@ SECTIONS
       .text.*_2ui4menu*4Menu3key* .text.*_2ui4menu*11load_values* .text.*_2ui4menu*10field_step*);   /* fast-flash margin: Menu::key (one key press), load_values (recall / boot / SCPI apply); also Menu::field_step (one value step, called from Menu::key paths only) */
     /* ui::note */
     *(.text.*_10scope_core11file_result*10FileResult4word* .text.*_2ui4note*4show* .text.*_2ui4note*3put* .text.*_2ui4note*7Message* .text.*_2ui4note*5Milli* .rodata.*_2ui4note*);
-    /* scope_core::decode_text */
-    /* decode_text label: hot (decode_view::draw per band) */
+    /* scope_core::decode::text */
+    /* decode::text label: hot (decode_view::draw per band) */
     /* scope_core::refwave */
     *(.text.*_10scope_core7refwave*8classify* .text.*_10scope_core7refwave*6encode*);
     /* ui::about */
@@ -356,11 +356,11 @@ SECTIONS
    own event, cold by design). stack_frames.sh FAILs, naming the lines of the block, when the list differs from the walk. A comment: no flash byte. */
 /* HOT-ALLOWLIST-BEGIN
    <dmm::stats::Stats>::values
-   <scope_core::decode_job::DecodeJob>::page
+   <scope_core::decode::job::DecodeJob>::page
    <scope_core::fft_peaks::PeakTable>::row
-   <ui::gen_screen::preview::PreviewCache>::fill
-   scope_core::decode_text::entry_text_s7::<scope_core::text::Text<24: usize>>
-   scope_core::decode_text::label_s7::<scope_core::text::Text<24: usize>>
+   <ui::gen_screen::preview::PreviewCache>::fill::<ui::band_work::Direct>
+   scope_core::decode::text::entry_text_s7::<scope_core::text::Text<24: usize>>
+   scope_core::decode::text::label_s7::<scope_core::text::Text<24: usize>>
    ui::about::draw
    ui::event_list::draw::<ui::band_work::Direct>
    ui::event_list::drawn_key
@@ -369,7 +369,7 @@ SECTIONS
    ui::fpga_image::draw
    ui::menu::draw::selfcal_panel
    ui::screen::draw_dmm
-   ui::screen::draw_gen
+   ui::screen::draw_gen::<ui::band_work::Direct>
    ui::screen::fft_label_table
    ui::screen::fft_table
 HOT-ALLOWLIST-END */

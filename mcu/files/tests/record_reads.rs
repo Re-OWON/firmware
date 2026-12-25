@@ -4,9 +4,9 @@
 //! samples of the one channel.
 use files::csv_text::{Csv, RecordExport};
 use fpga_model::{Fmt, Record, RegFile, Take};
-use fpgamap::acq::{Acq, AcqMode, Depth, TIMEBASES};
-use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::regs::{self, addr};
+use scope_core::acq::{Acq, AcqMode, Depth, TIMEBASES};
+use scope_core::readout::{Holder, ReadOut};
 
 /// The first timebase at which `depth` is one deep record (it fills the store).
 fn deep(depth: Depth, ch_on: [bool; 2], mode: AcqMode) -> Acq {

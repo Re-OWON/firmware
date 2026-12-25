@@ -2,10 +2,10 @@
 //! model (usbd/tests/model). The PC of these tests sends nothing else: a class is polled only on a bus event (`UsbDevice::poll`),
 //! so a status the transport does not send by itself never comes and Linux resets the device after its 30 s command time.
 use crate::clock;
+use crate::drive_flash::{self, SECTOR_SIZE, SpiFlash};
 use crate::gpio::{self, PortA};
 use crate::msc::{BLOCK_COUNT, Disk, SENSE_LBA_OUT_OF_RANGE, ScsiBbb};
 use crate::msc_tests as tests;
-use crate::spi_flash::{self, SECTOR_SIZE, SpiFlash};
 use crate::usb::host::VARIANT;
 use crate::usbd_model::Handshake;
 use crate::usbd_model::fw::{Bus, Fw, PASS_US, allocator};
@@ -56,7 +56,7 @@ impl Pc {
 
     fn build(rescue: bool) -> Pc {
         let image = crate::test_drive::drive();
-        spi_flash::host::load(image.clone());
+        drive_flash::host::load(image.clone());
         clock::host::set_ms(0);
         let (peripheral, bus) = allocator(VARIANT);
         let drive =
@@ -69,7 +69,7 @@ impl Pc {
             disk.arm_table_guard(TableGuard::find(&mut tests::Mem(image)));
         }
         let fw = Fw::build(peripheral, bus);
-        let flash = spi_flash::host::flash(clock::host::clock());
+        let flash = drive_flash::host::flash(clock::host::clock());
         let mut pc = Pc {
             fw,
             drive,
@@ -266,13 +266,13 @@ fn a_write_on_a_stale_mount_ends_with_an_error_at_every_length() {
     for count in [1, 2, 25] {
         let mut pc = Pc::new();
         pc.scope_saves_a_file();
-        let image = spi_flash::host::image();
+        let image = drive_flash::host::image();
         let data = vec![0x5A; count * SECTOR_SIZE];
         pc.refused(0x41, &data, data.len(), STALE);
         pc.refused(0x41, &data, data.len(), STALE); // the PC tries again: the mount is still stale
         assert!(pc.read_block(0x41) == blocks(&image, 0x41, 1), "a read works");
         pc.refused(0x41, &data, data.len(), STALE); // and does not clear the stale state
-        assert!(spi_flash::host::image() == image, "flash untouched");
+        assert!(drive_flash::host::image() == image, "flash untouched");
     }
 }
 
@@ -295,14 +295,14 @@ fn a_write_refused_at_table_bin_ends_with_an_error_wherever_the_block_lies() {
     let (table, _) = tests::table_block(&crate::test_drive::drive());
     for (before, count) in [(0, 1), (0, 2), (1, 2), (0, 25), (12, 25), (24, 25)] {
         let mut pc = Pc::new();
-        let image = spi_flash::host::image();
+        let image = drive_flash::host::image();
         let lba = table - before as u32;
         let mut data = blocks(&image, lba, count);
         data[before * SECTOR_SIZE] ^= 0xFF; // a byte of TABLE.BIN; the other blocks are as in the flash
         let residue = (count - before - 1) * SECTOR_SIZE;
         pc.refused(lba, &data, residue, PROTECTED);
         pc.refused(lba, &data, (count - 1) * SECTOR_SIZE, PROTECTED); // the latch: refused at the first block
-        assert!(spi_flash::host::image() == image, "flash untouched");
+        assert!(drive_flash::host::image() == image, "flash untouched");
     }
 }
 
@@ -312,7 +312,7 @@ fn a_write_that_is_allowed_passes() {
         let mut pc = Pc::new();
         let data = vec![0x5A; count * SECTOR_SIZE];
         assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
-        assert!(blocks(&spi_flash::host::image(), 1000, count) == data);
+        assert!(blocks(&drive_flash::host::image(), 1000, count) == data);
         assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
     }
 }
@@ -328,7 +328,7 @@ fn numbered(count: usize) -> Vec<u8> {
 fn assert_only_written(before: &[u8], lba: u32, data: &[u8], written: usize, what: &str) {
     let mut expected = before.to_vec();
     expected[lba as usize * SECTOR_SIZE..][..written].copy_from_slice(&data[..written]);
-    let wrong: Vec<usize> = spi_flash::host::image()
+    let wrong: Vec<usize> = drive_flash::host::image()
         .chunks(SECTOR_SIZE)
         .zip(expected.chunks(SECTOR_SIZE))
         .enumerate()
@@ -359,7 +359,7 @@ fn a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
     for stop in STOPS {
         let what = format!("suspend after {stop} packets");
         let mut pc = Pc::new();
-        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
         let (sent, rest) = data.split_at(stop * PACKET);
         assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(sent), "{what}");
         pc.suspend();
@@ -377,7 +377,7 @@ fn a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
 #[test]
 fn a_suspend_after_the_last_data_of_a_write_keeps_its_passed_status() {
     let mut pc = Pc::new();
-    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
     assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(&data));
     pc.suspend();
     pc.resume();
@@ -391,7 +391,7 @@ fn a_suspend_after_the_last_data_of_a_write_keeps_its_passed_status() {
 fn a_suspend_in_a_refused_write_keeps_the_refusal() {
     let (table, _) = tests::table_block(&crate::test_drive::drive());
     let mut pc = Pc::new();
-    let before = spi_flash::host::image();
+    let before = drive_flash::host::image();
     let mut data = blocks(&before, table, BLOCKS);
     data[0] ^= 0xFF;
     let (sent, rest) = data.split_at(SECTOR_SIZE + 3 * PACKET);
@@ -401,7 +401,7 @@ fn a_suspend_in_a_refused_write_keeps_the_refusal() {
     assert!(pc.send_all(rest));
     assert_eq!(pc.status(), Some((FAILED, (data.len() - SECTOR_SIZE) as u32)));
     assert_eq!(pc.sense(), PROTECTED);
-    assert!(spi_flash::host::image() == before, "flash untouched");
+    assert!(drive_flash::host::image() == before, "flash untouched");
 }
 
 #[test]
@@ -409,7 +409,7 @@ fn a_bus_reset_after_a_suspend_in_a_write_leaves_no_block_out_of_place() {
     for stop in STOPS {
         let what = format!("suspend after {stop} packets");
         let mut pc = Pc::new();
-        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
         assert!(
             pc.transfer(false, 1000, data.len()) && pc.send_all(&data[..stop * PACKET]),
             "{what}"
@@ -428,7 +428,7 @@ fn a_bus_reset_after_a_suspend_in_a_write_leaves_no_block_out_of_place() {
 #[test]
 fn a_write_started_again_after_a_suspend_without_a_reset_writes_nothing() {
     let mut pc = Pc::new();
-    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
     let sent = 2 * PACKETS_PER_BLOCK + 3;
     assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(&data[..sent * PACKET]));
     let old_tag = pc.tag.to_le_bytes();
@@ -482,7 +482,7 @@ fn a_suspend_in_a_read_fails_it_and_the_next_read_is_right() {
 fn a_suspend_between_two_commands_changes_nothing() {
     for reset in [false, true] {
         let mut pc = Pc::new();
-        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
         assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
         pc.suspend();
         if reset {
@@ -503,7 +503,7 @@ fn rescue_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
     for (stop, reset) in STOPS.into_iter().flat_map(|stop| [(stop, false), (stop, true)]) {
         let what = format!("rescue drive, suspend after {stop} packets, bus reset {reset}");
         let mut pc = Pc::rescue();
-        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
         let (sent, rest) = data.split_at(stop * PACKET);
         assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(sent), "{what}");
         pc.suspend();
@@ -541,7 +541,7 @@ fn rescue_a_suspend_in_a_write_fails_it_with_no_block_out_of_place() {
 #[test]
 fn rescue_a_suspend_after_the_data_or_between_commands_changes_nothing() {
     let mut pc = Pc::rescue();
-    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
     assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
     pc.suspend();
     pc.resume();
@@ -558,20 +558,20 @@ fn rescue_a_suspend_after_the_data_or_between_commands_changes_nothing() {
 #[test]
 fn rescue_prevent_allow_medium_removal_passes() {
     let mut pc = Pc::rescue();
-    let before = spi_flash::host::image();
+    let before = drive_flash::host::image();
     for prevent in [1u8, 0] {
         assert!(pc.block(&[0x1E, 0, 0, 0, prevent, 0], 0, false));
         assert_eq!(pc.status(), Some((PASSED, 0)), "prevent {prevent}");
     }
     assert_eq!(pc.unit_ready(), Some((PASSED, 0)));
-    assert!(spi_flash::host::image() == before && !pc.disk.take_host_write());
+    assert!(drive_flash::host::image() == before && !pc.disk.take_host_write());
 }
 
 /// The rescue drive: the normal copy (no suspend) is written in place and seen by `take_host_write`.
 #[test]
 fn rescue_a_normal_copy_is_written_in_place() {
     let mut pc = Pc::rescue();
-    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
     assert!(!pc.disk.take_host_write());
     assert_eq!(pc.write(1000, &data), Some((PASSED, 0)));
     assert_only_written(&before, 1000, &data, data.len(), "rescue copy");
@@ -584,7 +584,7 @@ fn a_flush_in_a_write_fails_it_with_no_block_out_of_place() {
     for stop in STOPS {
         let what = format!("flush after {stop} packets");
         let mut pc = Pc::new();
-        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
         let (sent, rest) = data.split_at(stop * PACKET);
         assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(sent), "{what}");
         pc.flush();
@@ -609,7 +609,7 @@ fn a_flush_in_a_write_fails_it_with_no_block_out_of_place() {
 #[test]
 fn a_flush_before_the_first_data_of_a_write_leaves_it_alone() {
     let mut pc = Pc::new();
-    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
     assert!(pc.transfer(false, 1000, data.len()));
     pc.flush();
     assert!(pc.send_all(&data));
@@ -623,7 +623,7 @@ fn a_flush_every_pass_in_a_write_fails_it_once_and_the_next_command_runs() {
     for stop in STOPS {
         let what = format!("flush every pass from {stop} packets");
         let mut pc = Pc::new();
-        let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+        let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
         let (sent, rest) = data.split_at(stop * PACKET);
         assert!(pc.transfer(false, 1000, data.len()) && pc.send_all(sent), "{what}");
         pc.flushing = true;
@@ -639,7 +639,7 @@ fn a_flush_every_pass_in_a_write_fails_it_once_and_the_next_command_runs() {
         pc.flushing = false;
         assert_eq!(
             pc.read_block(1000),
-            spi_flash::host::image()[1000 * SECTOR_SIZE..][..SECTOR_SIZE].to_vec(),
+            drive_flash::host::image()[1000 * SECTOR_SIZE..][..SECTOR_SIZE].to_vec(),
             "{what}: a read"
         );
         assert_eq!(pc.write(1000, &data), Some((PASSED, 0)), "{what}: sent again");
@@ -651,7 +651,7 @@ fn a_flush_every_pass_in_a_write_fails_it_once_and_the_next_command_runs() {
 #[test]
 fn a_flush_with_no_command_fails_nothing() {
     let mut pc = Pc::new();
-    let (before, data) = (spi_flash::host::image(), numbered(BLOCKS));
+    let (before, data) = (drive_flash::host::image(), numbered(BLOCKS));
     for _ in 0..5 {
         pc.flush();
         pc.pass();
@@ -706,7 +706,7 @@ fn a_write_with_less_usb_data_than_its_blocks_ends_with_an_error() {
     for (announced, rescue) in lengths.into_iter().flat_map(|n| [(n, false), (n, true)]) {
         let what = format!("two blocks, {announced} bytes announced, rescue {rescue}");
         let mut pc = Pc::build(rescue);
-        let (before, data) = (spi_flash::host::image(), numbered(2));
+        let (before, data) = (drive_flash::host::image(), numbered(2));
         assert!(pc.block(&[0x2A, 0, 0, 0, 0x03, 0xE8, 0, 0, 2, 0], announced, false), "{what}");
         assert!(pc.send_all(&data[..announced]), "{what}: the data is taken");
         assert_eq!(pc.status(), Some((FAILED, 0)), "{what}");
@@ -725,14 +725,14 @@ fn a_write_with_less_usb_data_than_its_blocks_ends_with_an_error() {
 fn a_verify_with_data_to_compare_is_refused_and_one_without_passes() {
     for rescue in [false, true] {
         let mut pc = Pc::build(rescue);
-        let before = spi_flash::host::image();
+        let before = drive_flash::host::image();
         assert!(pc.block(&[0x2F, 0x02, 0, 0, 0, 40, 0, 0, 1, 0], SECTOR_SIZE, false));
         assert!(pc.send_all(&[0xA5; SECTOR_SIZE]));
         assert_eq!(pc.status(), Some((FAILED, SECTOR_SIZE as u32)), "rescue {rescue}");
         assert_eq!(pc.sense(), INVALID_FIELD, "rescue {rescue}");
         assert!(pc.block(&[0x2F, 0, 0, 0, 0, 40, 0, 0, 1, 0], 0, false));
         assert_eq!(pc.status(), Some((PASSED, 0)), "rescue {rescue}");
-        assert!(spi_flash::host::image() == before, "flash untouched");
+        assert!(drive_flash::host::image() == before, "flash untouched");
     }
 }
 
@@ -751,9 +751,9 @@ fn a_mount_stays_stale_over_a_suspend_and_resume() {
             pc.disk.firmware_saves_metadata();
         }
         pc.resume();
-        let image = spi_flash::host::image();
+        let image = drive_flash::host::image();
         pc.refused(1000, &[0x5A; SECTOR_SIZE], SECTOR_SIZE, STALE);
-        assert!(spi_flash::host::image() == image, "flash untouched");
+        assert!(drive_flash::host::image() == image, "flash untouched");
     }
 }
 

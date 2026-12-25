@@ -5,23 +5,23 @@
 //! and page on its right ("12/873  Page 2/110"), a column header "#  Time  Type  Data  Error",
 //! then `ROWS` entry rows of
 //! one text cell each (draw::CELL_H). The rows shown are the `ROWS`-row screen of the selection
-//! (decode_table::Cursor::top); `ROWS` divides decode_list::MAX_ENTRIES, so a screen never straddles two job pages.
-//! The selected row is inverted (light fill, dark text); an entry with a fault is drawn red. While the job re-decodes
-//! for another page (decode_job::DecodeJob::page is None) the rows read "Decoding...", or "Timebase too slow" when the job
-//! refused the rate (`Idle::Rate`: under the least rate of the protocol).
+//! (decode::table::Cursor::top); `ROWS` divides decode::list::MAX_ENTRIES, so a screen never
+//! straddles two job pages. The selected row is inverted (light fill, dark text); an entry with a
+//! fault is drawn red. While the job re-decodes for another page (decode::job::DecodeJob::page is
+//! None) the rows read "Decoding...", or "Timebase too slow" when the job refused the rate
+//! (`Idle::Rate`: under the least rate of the protocol).
 //!
 //! Columns: "#" the entry number from 1, Time from the trigger (text::eng, ps base), Type (`Kind::name`),
-//! Data (decode_text::entry_text in the menu's Format, cut to its column), Error (`Fault::name`).
+//! Data (decode::text::entry_text in the menu's Format, cut to its column), Error (`Fault::name`).
 use crate::band_work::BandWork;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
 use crate::text::{Text24, Text32};
-use crate::{Code, Frame, palette};
-use fpgamap::decode_job::Page;
-use fpgamap::decode_list::{Fault, MAX_ENTRIES};
-use fpgamap::decode_menu::{self, DecodeOptions};
-use fpgamap::decode_table::{self, Cursor};
-use fpgamap::decode_text;
+use crate::{Code, Frame, carbon};
+use scope_core::decode::job::Page;
+use scope_core::decode::list::{Fault, MAX_ENTRIES};
+use scope_core::decode::table::Cursor;
+use scope_core::decode::{self, menu::DecodeOptions};
 
 /// Entry rows per screen (divides MAX_ENTRIES: one screen = one job page's slice).
 pub const ROWS: usize = 8;
@@ -50,7 +50,8 @@ pub struct ListView<'a> {
     pub cursor: Cursor,
     /// The job's page (None = decoding: another page asked, or the record not read yet).
     pub page: Option<Page<'a>>,
-    /// The decode refused the timebase (decode_job::Idle::Rate): no page will come, the rows say why.
+    /// The decode refused the timebase (decode::job::Idle::Rate): no page will come, the rows say
+    /// why.
     pub slow: bool,
     /// The record sample of the trigger (acq::AcqDerived::trig_sample) and the rate (mSa/s): the Time column.
     pub trig_sample: i32,
@@ -59,10 +60,10 @@ pub struct ListView<'a> {
 
 /// The title's right side, "12/873  Page 2/110": the selected entry of the total, and the screen
 /// of `ROWS` entries it
-/// lies on of all screens (0 entries: "0/0  Page 1/1"; the entries past `decode_table::PAGES` job
+/// lies on of all screens (0 entries: "0/0  Page 1/1"; the entries past `decode::table::PAGES` job
 /// pages are counted, not listed).
 pub(crate) fn position_text(sel: u16, total: u16) -> Text32 {
-    let listed = total.min(decode_table::PAGES * MAX_ENTRIES as u16);
+    let listed = total.min(decode::table::PAGES * MAX_ENTRIES as u16);
     let mut t = Text32::new();
     let sel = if total == 0 { 0 } else { u64::from(sel) + 1 };
     let _ = crate::text::write_dec(&mut t, sel, 0);
@@ -77,7 +78,8 @@ pub(crate) fn position_text(sel: u16, total: u16) -> Text32 {
 
 /// The table's view: shown with decode and List on over a held record (`held` = screen::draw's run-and-held state, the
 /// STOP marker: Run/Stop pressed or a finished Single). In RUN there is no table, the bus row shows the live decode (the
-/// job's list key is a held key only: decode_job::Key::listing_part); the cursor is kept for the next held record.
+/// job's list key is a held key only: decode::job::Key::listing_part); the cursor is kept for the
+/// next held record.
 #[inline(never)]
 pub fn view<'a>(
     u: &crate::menu::UserSettings,
@@ -88,7 +90,7 @@ pub fn view<'a>(
     trig_sample: i32,
 ) -> Option<ListView<'a>> {
     let o = u.decode();
-    (held && decode_menu::is_on(o) && u.decode_list()).then(|| ListView {
+    (held && decode::menu::is_on(o) && u.decode_list()).then(|| ListView {
         options: o,
         cursor,
         page,
@@ -110,8 +112,8 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
     if !f.rows_hit(PANEL.y0, PANEL.y1) {
         return;
     }
-    rect(f, PANEL, palette::PANEL);
-    outline(f, PANEL, palette::GREY);
+    rect(f, PANEL, carbon::SURFACE);
+    outline(f, PANEL, carbon::LINE);
     text(f, "Event list", X_NUM, TITLE_TOP + BASE, Code::WHITE);
     if let Some(p) = v.page {
         let t = work.format(|| position_text(v.cursor.sel, p.total));
@@ -120,31 +122,31 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
             t.as_str(),
             PANEL.x1 - 3 - text_width(t.as_str()),
             TITLE_TOP + BASE,
-            palette::LIGHT_GREY,
+            carbon::SURFACE_HI,
         );
     }
     for (x, h) in
         [(X_NUM, "#"), (X_TIME, "Time"), (X_TYPE, "Type"), (X_DATA, "Data"), (X_ERR, "Error")]
     {
-        text(f, h, x, HEAD_TOP + BASE, palette::LIGHT_GREY);
+        text(f, h, x, HEAD_TOP + BASE, carbon::SURFACE_HI);
     }
-    hline(f, PANEL.x0 + 1, PANEL.x1 - 1, ROW0_TOP - 1, palette::GREY);
+    hline(f, PANEL.x0 + 1, PANEL.x1 - 1, ROW0_TOP - 1, carbon::LINE);
     let Some(p) = v.page else {
         text(
             f,
             if v.slow { "Timebase too slow" } else { "Decoding..." },
             X_NUM,
             ROW0_TOP + BASE,
-            palette::ORANGE,
+            carbon::ORANGE,
         );
         return;
     };
     if p.total == 0 {
-        text(f, "No frames decoded", X_NUM, ROW0_TOP + BASE, palette::LIGHT_GREY);
+        text(f, "No frames decoded", X_NUM, ROW0_TOP + BASE, carbon::SURFACE_HI);
         return;
     }
     let top = v.cursor.top(ROWS);
-    let fmt = decode_menu::format(v.options);
+    let fmt = decode::menu::format(v.options);
     for r in 0..ROWS as u16 {
         let n = top + r;
         let Some(e) = (Cursor { sel: n }).entry(p.first, p.entries) else { break };
@@ -162,7 +164,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
             );
         }
         let ink = match (faulty, selected) {
-            (true, _) => palette::RED,
+            (true, _) => carbon::RED,
             (false, true) => Code::BLACK,
             (false, false) => Code::WHITE,
         };
@@ -170,12 +172,12 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
         let _ = work.format(|| crate::text::write_dec(&mut t, u64::from(n) + 1, 0));
         text(f, t.as_str(), X_NUM, y + BASE, ink);
         let mut t = Text24::new();
-        let ps = decode_table::time_ps(p.offset + e.start, v.trig_sample, v.rate_milli_sps);
+        let ps = decode::table::time_ps(p.offset + e.start, v.trig_sample, v.rate_milli_sps);
         let _ = work.format(|| crate::text::eng(&mut t, ps, -12, "s"));
         text(f, t.as_str(), X_TIME, y + BASE, ink);
         text(f, e.kind.name(), X_TYPE, y + BASE, ink);
         let mut t = Text24::new();
-        let _ = work.format(|| decode_text::entry_text(&mut t, e, fmt));
+        let _ = work.format(|| decode::text::entry_text(&mut t, e, fmt));
         text(f, fit(t.as_str(), X_ERR - 4 - X_DATA), X_DATA, y + BASE, ink);
         text(f, e.fault.name(), X_ERR, y + BASE, ink);
     }

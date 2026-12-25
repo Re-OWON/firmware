@@ -4,12 +4,12 @@
 //! `measure_view`'s.
 use crate::Frame;
 use crate::band_work::BandWork;
+use crate::carbon;
 use crate::draw::{KEY_AREA, text_cell, text_width};
 use crate::measure_view::put_value;
-use crate::palette;
 use crate::text::{Text24, Text32, write_dec};
 use core::fmt::Write as _;
-use fpgamap::measure::Value;
+use scope_core::measure::Value;
 
 /// The height of one readout line.
 const LINE_H: i32 = crate::draw::CELL_H;
@@ -26,7 +26,7 @@ pub const COUNTER_ROWS: (i32, i32) = (KEY_AREA.y0 + 3, KEY_AREA.y0 + 3 + LINE_H 
 pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
     let mut t = Text24::new();
     let _ = t.write_str(if ch & 1 == 0 { "CH1 f:" } else { "CH2 f:" });
-    put_value(&mut t, milli_hz.map(Value::MilliHz), fpgamap::user::Probe::X1);
+    put_value(&mut t, milli_hz.map(Value::MilliHz), scope_core::user::Probe::X1);
     t
 }
 
@@ -34,7 +34,10 @@ pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
 // memory.x T4).
 #[inline(never)]
 pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>, work: impl BandWork) {
-    let code = if ch & 1 == 0 { palette::CH1 } else { palette::CH2 };
+    if !f.rows_hit(COUNTER_ROWS.0, COUNTER_ROWS.1) {
+        return;
+    }
+    let code = if ch & 1 == 0 { carbon::CH1 } else { carbon::CH2 };
     let t = work.format(|| counter_line(ch, milli_hz));
     text_cell(
         f,
@@ -42,7 +45,7 @@ pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>, work: impl 
         KEY_AREA.x1 - 2 - text_width(t.as_str()),
         COUNTER_ROWS.0,
         code,
-        palette::PANEL,
+        carbon::SURFACE,
     );
 }
 
@@ -64,10 +67,13 @@ pub fn mask_line(failed: u32, tested: u32) -> Text32 {
 // (fw memory.x T4).
 #[inline(never)]
 pub fn draw_mask(f: &mut Frame, failed: u32, tested: u32, work: impl BandWork) {
-    let code = if failed == 0 { palette::GREEN } else { palette::RED };
+    if !f.rows_hit(COUNTER_ROWS.0, COUNTER_ROWS.1) {
+        return;
+    }
+    let code = if failed == 0 { carbon::GREEN } else { carbon::RED };
     let t = work.format(|| mask_line(failed, tested));
     let x = KEY_AREA.x1 - 2 - COUNTER_SLOT_W - text_width(t.as_str());
-    text_cell(f, t.as_str(), x, COUNTER_ROWS.0, code, palette::PANEL);
+    text_cell(f, t.as_str(), x, COUNTER_ROWS.0, code, carbon::SURFACE);
 }
 
 /// "k/N" of the segment with 0-based index `sel` of `count` (the Segment item's value and the
@@ -86,7 +92,7 @@ pub fn seg_of(sel: u8, count: u8) -> Text24 {
 /// else s.
 pub fn seg_time<W: core::fmt::Write>(w: &mut W, ns: u64) -> core::fmt::Result {
     use crate::text::{PREFIX_READOUT, SiStyle, si};
-    use fpgamap::numfmt::Cut;
+    use scope_core::numfmt::Cut;
     const CUT: Cut = Cut { digits: 4, round: false, full_int: Some(4), lo: -2, hi: 0 };
     const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_READOUT, crate::text::ZeroStyle::Engine);
     si(w, ns.min(i64::MAX as u64) as i64, -9, "s", &STYLE)
@@ -127,14 +133,17 @@ pub const SEG_ROWS: (i32, i32) = (COUNTER_ROWS.0 + LINE_H, COUNTER_ROWS.1 + LINE
 // Cold (only with segments on, one line): own section like `draw_mask`.
 #[inline(never)]
 pub fn draw_seg(f: &mut Frame, s: crate::menu::SegShown, work: impl BandWork) {
+    if !f.rows_hit(SEG_ROWS.0, SEG_ROWS.1) {
+        return;
+    }
     let Some(t) = seg_line_through(s, work) else { return };
     text_cell(
         f,
         t.as_str(),
         KEY_AREA.x1 - 2 - text_width(t.as_str()),
         SEG_ROWS.0,
-        palette::GREEN,
-        palette::PANEL,
+        carbon::GREEN,
+        carbon::SURFACE,
     );
 }
 
@@ -151,7 +160,7 @@ mod tests {
         assert_eq!(mask_line(u32::MAX, u32::MAX).as_str(), "Mask 4294967295/4294967295");
         let f = crate::tests::image(|b| draw_mask(b, 0, 7, crate::band_work::Direct));
         let (r0, r1) = COUNTER_ROWS;
-        let ink = |x: usize, y: usize| f.get(x, y) == palette::GREEN;
+        let ink = |x: usize, y: usize| f.get(x, y) == carbon::GREEN;
         assert!(
             (r0..=r1).any(|y| (150..KEY_AREA.x1 as usize).any(|x| ink(x, y as usize))),
             "top right, green"
@@ -159,7 +168,7 @@ mod tests {
         let g = crate::tests::image(|b| draw_mask(b, 1, 7, crate::band_work::Direct));
         assert!(
             (r0..=r1)
-                .any(|y| (150..KEY_AREA.x1 as usize).any(|x| g.get(x, y as usize) == palette::RED)),
+                .any(|y| (150..KEY_AREA.x1 as usize).any(|x| g.get(x, y as usize) == carbon::RED)),
             "red after a fail"
         );
     }
@@ -216,7 +225,7 @@ mod tests {
         let (r0, r1) = SEG_ROWS;
         assert!(
             (r0..=r1).any(
-                |y| (250..KEY_AREA.x1 as usize).any(|x| f.get(x, y as usize) == palette::GREEN)
+                |y| (250..KEY_AREA.x1 as usize).any(|x| f.get(x, y as usize) == carbon::GREEN)
             )
         );
         assert!(SEG_ROWS.0 > COUNTER_ROWS.1);
@@ -238,7 +247,7 @@ mod tests {
             draw_counter(b, 1, Some(123_456_789), crate::band_work::Direct);
         });
         let (r0, r1) = COUNTER_ROWS;
-        let ink = |x: usize, y: usize| f.get(x, y) == palette::CH2;
+        let ink = |x: usize, y: usize| f.get(x, y) == carbon::CH2;
         assert!(
             (r0..=r1).any(|y| (250..KEY_AREA.x1 as usize).any(|x| ink(x, y as usize))),
             "top right, CH2 colour"

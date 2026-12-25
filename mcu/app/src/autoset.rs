@@ -8,7 +8,7 @@ use ui::note::Note;
 
 /// A running AUTO key autoset: the model and the ms its pass reads the settled measure results.
 pub struct AutosetRun {
-    pub(crate) model: fpgamap::autoset::Autoset,
+    pub(crate) model: scope_core::autoset::Autoset,
     pub(crate) due_ms: u32,
     /// Measure updates since the pass's start (a stalled loop must not feed update 1 to step()).
     pub(crate) updates: u8,
@@ -22,11 +22,11 @@ impl App {
     /// Start the autoset passes from the user's setup (fw main loop: autoset_pass). AUTO key and
     /// SCPI `:AUToset`, scope mode with a started acquisition.
     pub fn autoset_begin<P: Ports>(&mut self, ac: &mut P, ms: u32) {
-        let s = fpgamap::autoset::Autoset::begin(&self.user);
+        let s = scope_core::autoset::Autoset::begin(&self.user);
         self.restart(ac, s);
         self.autoset = self.acq_setup.is_some().then(|| AutosetRun {
-            model: fpgamap::autoset::Autoset::new(),
-            due_ms: ms.wrapping_add(fpgamap::autoset::fresh_ms(&s)),
+            model: scope_core::autoset::Autoset::new(),
+            due_ms: ms.wrapping_add(scope_core::autoset::fresh_ms(&s)),
             updates: 0,
         });
     }
@@ -58,7 +58,7 @@ impl App {
         let m = [0, 1].map(|c| {
             meas_last[c]
                 .filter(|_| setup.ch[c].on)
-                .map(|u| fpgamap::autoset::ch_meas(&u, &setup, c))
+                .map(|u| scope_core::autoset::ch_meas(&u, &setup, c))
         });
         if m == [None, None] {
             // nothing measured (no channel on): end without touching the user's setup.
@@ -68,10 +68,10 @@ impl App {
             return true;
         }
         let (next, done) = match r.model.step(&setup, m) {
-            fpgamap::autoset::Step::Again(n) => (n, false),
-            fpgamap::autoset::Step::Done(n) => (n, true),
+            scope_core::autoset::Step::Again(n) => (n, false),
+            scope_core::autoset::Step::Done(n) => (n, true),
         };
-        r.due_ms = ms.wrapping_add(fpgamap::autoset::fresh_ms(&next));
+        r.due_ms = ms.wrapping_add(scope_core::autoset::fresh_ms(&next));
         r.updates = 0;
         self.restart(ports, next);
         let refused = self.acq_setup.is_none();
@@ -83,7 +83,7 @@ impl App {
         } else if done {
             self.settings.set_trigger(next.trig_source, next.slope, next.sweep, next.trig_ac);
             *self.user = next;
-            fpgamap::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));
+            scope_core::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));
         }
         true
     }

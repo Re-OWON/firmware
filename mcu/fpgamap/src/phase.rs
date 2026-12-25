@@ -6,8 +6,8 @@
 //! 0xFF88 at GND). Eye scan on the device (4-step grid, 256 words per lane): CH1 fails at -4..0 (=
 //! +60..+64), CH2 at +-32, every other phase clean; the pattern repeats every `PERIOD` steps (one 8
 //! ns clock period, so a step is ~125 ps). Method and window choice: below the imports.
-use crate::readout::Claim;
 use crate::{Bus, regs};
+use scope_core::readout::Claim;
 
 mod choice;
 pub use choice::*;
@@ -60,19 +60,19 @@ pub const SCAN_TB: u8 = 15;
     clippy::field_reassign_with_default,
     reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
 )]
-pub fn scan_setup(user: &crate::start::Setup) -> crate::start::Setup {
-    let mut s = crate::start::Setup::default();
+pub fn scan_setup(user: &scope_core::start::Setup) -> scope_core::start::Setup {
+    let mut s = scope_core::start::Setup::default();
     s.bw_limit = user.bw_limit;
     for ch in s.ch.iter_mut() {
         ch.on = true;
-        ch.coupling = crate::fe::Coupling::Dc;
+        ch.coupling = scope_core::fe::Coupling::Dc;
         ch.range = SCAN_RANGE;
         ch.pos = 0;
         ch.invert = false;
     }
     s.tb = SCAN_TB;
-    s.sweep = crate::acq::Sweep::Auto;
-    s.mode = crate::start::AcqMode::Sample;
+    s.sweep = scope_core::acq::Sweep::Auto;
+    s.mode = scope_core::start::AcqMode::Sample;
     s
 }
 
@@ -93,15 +93,18 @@ pub fn apply<B: Bus>(bus: &mut B, phase: u8) {
 /// samples (a lane at the flip shows 512 of 1024: every minimum negative, every maximum not).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScanWindow {
-    window: crate::window::Window,
-    at: crate::window::Place,
+    window: scope_core::window::Window,
+    at: scope_core::window::Place,
 }
 
 impl ScanWindow {
     /// The window for the running setup `scan` (`scan_setup`).
-    pub fn of(scan: &crate::start::Setup) -> ScanWindow {
+    pub fn of(scan: &scope_core::start::Setup) -> ScanWindow {
         ScanWindow {
-            window: crate::start::display_window(scan, &crate::acquire::RecordView::RUNNING),
+            window: scope_core::start::display_window(
+                scan,
+                &scope_core::record_view::RecordView::RUNNING,
+            ),
             at: scan.place(),
         }
     }
@@ -161,16 +164,19 @@ pub struct Offsets {
 impl Offsets {
     /// OFFSET_CHn value for a trim of `milli` codes of trace on channel `c`.
     pub fn trimmed(&self, c: usize, milli: i32) -> u16 {
-        let d = milli * self.span[c] / (2 * crate::fe::POS_SPAN * 1000);
+        let d = milli * self.span[c] / (2 * scope_core::fe::POS_SPAN * 1000);
         (i32::from(self.dac[c]) + d).clamp(0, 0xFFFF) as u16
     }
 }
 
-/// The `Offsets` of `scan` (a `scan_setup`) as start::start writes them (fe::front_end).
-pub fn scan_offsets(cal: &crate::fe::Cal, scan: &crate::start::Setup) -> Offsets {
-    let r = |c: usize| scan.ch[c].range.clamp(crate::fe::RANGE_MIN, crate::fe::RANGE_MAX) as usize;
+/// The `Offsets` of `scan` (a `scan_setup`) as start::start writes them
+/// (scope_core::fe::front_end).
+pub fn scan_offsets(cal: &scope_core::fe::Cal, scan: &scope_core::start::Setup) -> Offsets {
+    let r = |c: usize| {
+        scan.ch[c].range.clamp(scope_core::fe::RANGE_MIN, scope_core::fe::RANGE_MAX) as usize
+    };
     let span = |c: usize| i32::from(cal.dac_hi[c][r(c)]) - i32::from(cal.dac_lo[c][r(c)]);
-    Offsets { dac: crate::fe::front_end(cal, &scan.ch).offset, span: [span(0), span(1)] }
+    Offsets { dac: scope_core::fe::front_end(cal, &scan.ch).offset, span: [span(0), span(1)] }
 }
 
 /// Scan attempts (settle + all phases) before `Scan::Unsettled`; only a voided scan is retried (a settle timeout means the

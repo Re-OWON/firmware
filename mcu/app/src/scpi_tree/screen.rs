@@ -5,13 +5,13 @@ use super::{
     vocab_word,
 };
 use core::fmt::{self, Write};
-use fpgamap::acq::{AcqChoice, AcqMode, TB_LABEL, TrigKind, tb_ns};
-use fpgamap::channel::ChannelId;
-use fpgamap::fe::PX_PER_DIV;
-use fpgamap::measure::{self, Value};
-use fpgamap::num::div_round;
-use fpgamap::user;
-use fpgamap::window::SCREEN_POINTS;
+use scope_core::acq::{AcqChoice, AcqMode, TB_LABEL, TrigKind, tb_ns};
+use scope_core::channel::ChannelId;
+use scope_core::fe::PX_PER_DIV;
+use scope_core::measure::{self, Value};
+use scope_core::num::div_round;
+use scope_core::user;
+use scope_core::window::SCREEN_POINTS;
 use scpi::{Call, Error, Node, Response, Stop};
 use ui::main_screen::record_len;
 use ui::menu::Setting;

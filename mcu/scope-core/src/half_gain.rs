@@ -194,7 +194,7 @@ fn ratio([s, p, k]: [u32; 3]) -> Option<HalfGain> {
 pub(crate) mod model {
     use super::*;
     use crate::fe::{Cal, POS_SPAN, front_end};
-    use crate::meas_stream::LevelResult;
+    use crate::meas_stream::SignalLevels;
     use crate::tone;
 
     /// B - A (codes) at each pad level -128..=127 of the channel that is on.
@@ -286,7 +286,7 @@ pub(crate) mod model {
             (lo, hi) = (lo.min(out), hi.max(out));
         }
         let (min, max) = (lo as i8, hi as i8);
-        let levels = LevelResult {
+        let levels = SignalLevels {
             n: N as u32,
             min,
             max,

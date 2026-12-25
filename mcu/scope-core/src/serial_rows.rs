@@ -1,7 +1,8 @@
-//! The serial-trigger row values of a decode setup: from the decode options (`decode_menu::DecodeOptions`)
-//! and the value to trigger on (`SerialValue`), the numbers the FPGA's serial trigger (type 6) is programmed with:
-//! pattern, mask, cfg, bit period and slope. Pure table work on `decode_menu` + the `decode_patterns` const fns;
-//! no bus access (the writes are the trigger setup's).
+//! The serial-trigger row values of a decode setup: from the decode options
+//! (`decode::menu::DecodeOptions`) and the value to trigger on (`SerialValue`), the numbers the
+//! FPGA's serial trigger (type 6) is programmed with: pattern, mask, cfg, bit period and slope.
+//! Pure table work on `decode::menu` + the `decode::patterns` const fns; no bus access (the writes
+//! are the trigger setup's).
 //!
 //! Row layout (the rows are declared in `fpga/hds307s` module `rows_trigser`, row `ser_cfg` and its
 //! neighbours, and generated into `regs`): 0x40-0x43 `ser_pattern` and
@@ -38,15 +39,15 @@
 //! - SPI: one 8 bit word on the data lane at the clock edge of the SPI Edge item, in the SPI Order
 //!   item's order. Mode 2, no period, no K. Start = the first such edge after a pause, also inside a
 //!   word. The engine measures the clock itself: a pause is longer than 4 clock periods, the
-//!   decoder's rule (`decode_spi`), or longer than 8.4 ms. Words with shorter pauses between them
+//!   decoder's rule (`decode::spi`), or longer than 8.4 ms. Words with shorter pauses between them
 //!   are one burst: only its first word can trigger. A clock below about 120 Hz never triggers.
 //! - DMX, Modbus, 1-Wire, NEC: the UART byte rows; `data` / `ext` / `rw` are ignored there and for LIN / SPI.
 //!
 //! `source_ch2` is the channel the trigger source is set to: the decode input for the one-lane protocols, the DATA lane
 //! for I2C / SPI (CH2 unless the lanes are swapped; the other channel is the clock).
-use crate::decode_lin::protected_id;
-use crate::decode_menu::{self as menu, DecodeOptions};
-use crate::decode_uart::{Bits, Parity};
+use crate::decode::lin::protected_id;
+use crate::decode::menu::{self as menu, DecodeOptions};
+use crate::decode::uart::{Bits, Parity};
 
 // The rows 0x40 / 0x44 / 0x48 are the generated `regs::SER_PATTERN` / `SER_MASK` / `SER_CFG`
 // (`fpga/hds307s` module `rows_trigser`).
@@ -80,7 +81,7 @@ const _: () = {
         assert!(bit_period(menu::CAN_RATES[i]) >= MIN_PERIOD);
         i += 1;
     }
-    assert!(bit_period(crate::decode_dmx::BAUD) >= MIN_PERIOD);
+    assert!(bit_period(crate::decode::dmx::BAUD) >= MIN_PERIOD);
 };
 
 /// The value a serial trigger matches (where it is kept is the trigger menu's; the builders only read it).
@@ -331,7 +332,7 @@ fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
         }
         // HYPOTHESIS: a DMX512 slot = a UART byte at 250 kbit/s, 8N1; a missed slot shows it wrong
         // (the 2nd stop bit is idle high)
-        menu::Protocol::Dmx => byte(v.id as u8, 8, Parity::None, crate::decode_dmx::BAUD),
+        menu::Protocol::Dmx => byte(v.id as u8, 8, Parity::None, crate::decode::dmx::BAUD),
         menu::Protocol::Lin => {
             byte(protected_id(v.id as u8 & 0x3F), 8, Parity::None, menu::baud(o))
         }
@@ -378,8 +379,8 @@ mod spi_pause;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decode_menu::{BAUDS, CAN_RATES, DecodeItem, SpiEdge, SpiOrder};
-    use crate::decode_patterns::{self as pat, MEANINGS, PATTERNS};
+    use crate::decode::menu::{BAUDS, CAN_RATES, DecodeItem, SpiEdge, SpiOrder};
+    use crate::decode::patterns::{self as pat, MEANINGS, PATTERNS};
 
     fn opts(p: menu::Protocol) -> DecodeOptions {
         DecodeItem::Decode.put(menu::DEFAULT, 1 + p as u8)

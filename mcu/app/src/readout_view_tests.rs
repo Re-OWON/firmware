@@ -1,13 +1,13 @@
 use super::*;
-use fpgamap::{
-    meas_stream::LevelResult,
+use scope_core::{
+    meas_stream::SignalLevels,
     measure::{StatsRaw, Value},
     spans::{EMPTY, SPAN_COLS},
 };
 use ui::menu::Setting;
 
-fn levels(n: u32) -> LevelResult {
-    LevelResult {
+fn levels(n: u32) -> SignalLevels {
+    SignalLevels {
         n,
         min: -10,
         max: 30,
@@ -335,7 +335,7 @@ fn trend_restart_range_and_gating() {
 fn counter_reads_trigger_source_every_500_ms_while_on() {
     let ml = [update(10, 3), update(10, 7)];
     let mut s = setup(true, true);
-    s.trig_source = fpgamap::channel::ChannelId::Ch2;
+    s.trig_source = scope_core::channel::ChannelId::Ch2;
     let mut on = UserSettings::new();
     on.set(Setting::Counter, 1);
     let f1 = measure::counter_milli_hz(&ml[1].unwrap().stats);
@@ -351,7 +351,7 @@ fn counter_reads_trigger_source_every_500_ms_while_on() {
     s.ch[1].on = false;
     counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1000);
     assert_eq!(shown, at(1000, 1, None), "trigger source channel off");
-    s.trig_source = fpgamap::channel::ChannelId::Ch1;
+    s.trig_source = scope_core::channel::ChannelId::Ch1;
     s.ch[0].on = true;
     counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1500);
     assert_eq!(shown, at(1500, 0, measure::counter_milli_hz(&ml[0].unwrap().stats)));
@@ -388,10 +388,10 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
             1 => s.ch[0].range += 1,
             2 => s.ch[0].pos += 20,
             3 => {
-                s.ch[0].coupling = if s.ch[0].coupling == fpgamap::fe::Coupling::Ac {
-                    fpgamap::fe::Coupling::Dc
+                s.ch[0].coupling = if s.ch[0].coupling == scope_core::fe::Coupling::Ac {
+                    scope_core::fe::Coupling::Dc
                 } else {
-                    fpgamap::fe::Coupling::Ac
+                    scope_core::fe::Coupling::Ac
                 }
             }
             4 => user.set(Setting::Ch1Probe, 1 - user.get(Setting::Ch1Probe)),

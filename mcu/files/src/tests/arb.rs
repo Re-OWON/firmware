@@ -1,14 +1,15 @@
 //! The arbitrary-wave file reader and load job (files::arb) on the RAM drive; the table each load
 //! leaves = the FPGA table model (gen_ptr -> address 0, gen_jump one-shot, gen_data at the address
-//! then address + 1 mod 1024) compared with gen::point over an in-memory copy of the expected
-//! samples.
+//! then address + 1 mod 1024) compared with scope_core::gen::point over an in-memory copy of the
+//! expected samples.
 extern crate std;
 use super::{Ram, file, ram, without};
 use crate::arb::{ARB_FILE_NAMES, ArbLoad, ArbPass, Link, Parser, Start, Take, samples_of};
 use crate::{FileResult, LEND_DEADLINE_MS, SECTOR};
 use fat::Volume;
-use fpgamap::gen::{self, Gen, GenCal, Load, POINTS, TABLE_LEN, point};
+use fpgamap::gen;
 use fpgamap::regs::addr;
+use scope_core::gen::{Gen, GenCal, Load, POINTS, TABLE_LEN, point};
 use std::{format, string::String, vec, vec::Vec};
 
 use crate::test_drive::record::TABLE;
@@ -23,7 +24,7 @@ fn cal() -> GenCal {
 
 /// The built-in table of `g` uploaded in one go (`gen::Upload`; fpgamap's tests hold it against the
 /// points in address order); the output on.
-fn render_table(b: &mut Bus, cal: &GenCal, g: &Gen) -> gen::GenRegs {
+fn render_table(b: &mut Bus, cal: &GenCal, g: &Gen) -> scope_core::gen::GenRegs {
     let (mut upload, mut at) = (gen::Upload::new(), 0);
     upload.start(b);
     while at < TABLE_LEN {
@@ -66,7 +67,7 @@ fn reference(vals: &[i64]) -> Vec<u16> {
         .collect()
 }
 
-/// The expected table of samples `s`: gen::point over the in-memory copy.
+/// The expected table of samples `s`: scope_core::gen::point over the in-memory copy.
 fn points(s: &[u16]) -> Vec<Option<(u16, u8)>> {
     (0..POINTS).map(|k| Some(point(|i| s[i], k))).collect()
 }
@@ -168,7 +169,7 @@ fn loads_to(text: &[u8], expect: &[u16]) {
 fn arb_load_size() {
     let n = core::mem::size_of::<ArbLoad>();
     std::println!("ArbLoad {n} B");
-    assert!(n <= 88 + core::mem::size_of::<fpgamap::gen::TablePreview>());
+    assert!(n <= 88 + core::mem::size_of::<scope_core::gen::TablePreview>());
 }
 
 #[test]
@@ -434,7 +435,8 @@ fn arb_job_missing_busy_gone() {
     assert!(b.writes().iter().any(|&(x, _)| x == addr::GEN_DATA), "pass 2 had begun");
     let before = gen();
     render_table(&mut b, &cal, &before);
-    let s: Vec<u16> = (0..TABLE_LEN).map(|i| gen::sample(before.shape, before.f_uhz, i)).collect();
+    let s: Vec<u16> =
+        (0..TABLE_LEN).map(|i| scope_core::gen::sample(before.shape, before.f_uhz, i)).collect();
     assert_eq!(table_of(&b.writes()), points(&s), "the previous shape's table again");
     // the file changed between the passes (other length): Bad file
     let (mut d, mut b) = (ram(), Bus::default());
@@ -584,7 +586,8 @@ fn arb_abort_then_a_whole_table_plays() {
     let n = b.writes().len();
     assert_eq!(job.poll(&mut d, &mut b, 99), ArbPass::Pending);
     assert_eq!(b.writes().len(), n, "no write after the abort");
-    let s: Vec<u16> = (0..TABLE_LEN).map(|i| gen::sample(want.shape, want.f_uhz, i)).collect();
+    let s: Vec<u16> =
+        (0..TABLE_LEN).map(|i| scope_core::gen::sample(want.shape, want.f_uhz, i)).collect();
     assert_eq!(table_of(&b.writes()), points(&s), "the requested built-in table plays whole");
     assert_eq!(
         b.writes()[b.writes().len() - 3..],
@@ -632,7 +635,7 @@ fn arb_abort_then_a_whole_table_plays() {
 /// that fails or is aborted leaves none.
 #[test]
 fn load_leaves_the_preview_table() {
-    use fpgamap::gen::PREVIEW_COLS;
+    use scope_core::gen::PREVIEW_COLS;
     let (mut d, mut b) = (ram(), Bus::default());
     put(&mut d, "ARB3.CSV", STAIR);
     let mut job = ArbLoad::new();
@@ -676,8 +679,13 @@ fn load_leaves_the_preview_table() {
 /// restart (abort + render_start) writes the whole new table again.
 #[test]
 fn arb_render_over_passes_equals_the_upload_in_one_go() {
-    let (cal, g) =
-        (cal(), Gen { shape: gen::Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 }, ..gen() });
+    let (cal, g) = (
+        cal(),
+        Gen {
+            shape: scope_core::gen::Shape::Pulse { duty: 300, rise_ns: 40, fall_ns: 100 },
+            ..gen()
+        },
+    );
     let mut want = Bus::default();
     let regs = render_table(&mut want, &cal, &g);
     let mut b = Bus::default();

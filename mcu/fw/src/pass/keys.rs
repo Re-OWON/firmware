@@ -40,6 +40,7 @@ fn menu_key(
     let Io { fpga, dma, time, battery, .. } = hw.io();
     let mut kick_hw = time.kick();
     let kick: &mut dyn FnMut() = &mut kick_hw;
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, time.clock);
     // app::key_route `App::key` (host-tested): the note line, the Shot / About / Mode / DMM / GEN routes, the menu step
     let step = {
         let mut k = KeyUi {
@@ -50,9 +51,12 @@ fn menu_key(
             redraw: &mut ui.redraw,
             about_open: ui.about.open,
         };
-        let (app, mut ports) = acq.app_view(&mut *fpga);
+        let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
         app.key(&mut ports, &mut k, press.key, ms)
     };
+    if page.shown {
+        ui.redraw.request();
+    }
     let (result, overlay_key) = match step {
         KeyStep::Done(event) => return (event, KeyNote::None, NOT_DID),
         KeyStep::AboutClose => {
@@ -87,7 +91,6 @@ fn menu_key(
         return (event, note, NOT_DID);
     }
     // the rest of a scope-mode key: app::command::App::key_after_menu (host-tested)
-    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, time.clock);
     let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
     let after = app.key_after_menu(
         &mut ports,
@@ -127,6 +130,8 @@ fn recall_setup(
     }
     let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, clock);
     let (app, mut ports) = acq.app_view_paged(fpga, &mut page);
+    // Err = refused start; its note is held for `show_start_note` below (command_tests.rs
+    // recall_starts_with_the_recalled_setup_and_reports_a_refused_start)
     let _ = app.apply(app::command::Command::Recall(user), &mut ports);
     app.show_start_note(&mut ui.note, ms);
 }
@@ -139,9 +144,9 @@ pub(crate) use app::controls::focus;
 pub(crate) fn fft_view_apply(
     fpga: &mut impl fpgamap::Bus,
     ui: &mut UiState,
-    stored: &Option<fpgamap::selfcal::Correction>,
+    stored: &Option<scope_core::selfcal::Correction>,
     acq: &mut AcqState,
-    view: &fpgamap::fft::Fft,
+    view: &scope_core::fft::Fft,
 ) {
     let changed = {
         let (app, mut ports) = acq.app_view(&mut *fpga);
@@ -156,16 +161,11 @@ pub(crate) fn fft_view_apply(
     }
 }
 
-/// Main loop, `CentreWait::pending` set: the source's record arrived -> the pending chord centres the level now; none by
-/// `CentreWait::deadline_ms` -> red "No signal" note, flag cleared.
+/// Main loop, while the Trigger Center wait is pending: `App::centre_tick`.
 #[inline(never)]
-pub(crate) fn trigger_centre_pending(
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    fpga: &mut impl fpgamap::Bus,
-    ms: u32,
-) {
-    let (app, mut ports) = acq.app_view(&mut *fpga);
+pub(crate) fn trigger_centre_pending(acq: &mut AcqState, ui: &mut UiState, hw: &mut Hw, ms: u32) {
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
     if app.centre_tick(&mut ports, &mut ui.note, ms) {
         ui.redraw.request();
     }
@@ -306,7 +306,8 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
         // a running autoset ends; inputs idle: the own generator output (test wire loop) off too; the run replaces
         // the last end (no stale end text while running).
         let started = {
-            let (app, mut ports) = acq.app_view(&mut hw.fpga);
+            let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+            let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
             app.selfcal_begin(&mut ports, ms)
         };
         if started {
@@ -318,7 +319,7 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
                 ui::selfcal_note::SelfCalNote::NoAcquisition,
                 &files.saver.saved.selfcal,
                 acq,
-                &mut hw.fpga,
+                hw,
             );
         }
         ui.redraw.request();
@@ -395,7 +396,7 @@ fn file_act(
     // a file save (its request pass draws a full sweep) = in the LOOP? exception set 'save'
     pending.loop_exempt = true;
     let image = shot_key || acq.app.settings().file_kind() == ui::menu::FileKind::Image;
-    if image && acq.acquire.readout().refusing(fpgamap::readout::Holder::Shot).is_some() {
+    if image && acq.acquire.readout().refusing(scope_core::readout::Holder::Shot).is_some() {
         // a save already runs: it owns the read-back and the flash write
         ui.menu.set_note(a, "Busy");
         ui.redraw.request();
@@ -427,8 +428,8 @@ fn file_act(
         let ch = acq.app.settings().get(ui::menu::Setting::FileSource) as usize & 1;
         let number = acq.app.settings().get(ui::menu::Setting::FileNumber);
         let probe = acq.app.settings().probe(ch);
-        if acq.acquire.readout().refusing(fpgamap::readout::Holder::Csv)
-            == Some(fpgamap::readout::Holder::Screen)
+        if acq.acquire.readout().refusing(scope_core::readout::Holder::Csv)
+            == Some(scope_core::readout::Holder::Screen)
         {
             // SCPI read-out: a CHn? query holds the read-out path (at most the take's Acq::ready_deadline_ms)
             ui.menu.set_note(a, "Busy");
@@ -469,7 +470,7 @@ fn fft_export(
 ) {
     let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
     let (rate, ch_on) = (shown.acq().derive().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
-    use fpgamap::user::ProbeUnit;
+    use scope_core::user::ProbeUnit;
     let scale = [0, 1].map(|c| {
         let probe = acq.app.settings().probe(c);
         files::fft_csv::Scale {
@@ -493,7 +494,7 @@ fn fft_export(
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
 fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
-    use fpgamap::decode_table::Move;
+    use scope_core::decode::table::Move;
     use ui::menu::Act;
     let Work { acq, ui, usb, files, .. } = w;
     if a == Act::DecodeExport {
@@ -691,7 +692,7 @@ mod tests {
     fn a_press_does_not_replace_a_queued_menu_action() {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
-        let (hw, mut w, _, _) = h.s.split();
+        let (hw, mut w, ..) = h.s.split();
         w.ui.act = Some(ui::menu::Act::SelfCal);
         let press = app::keyrep::Press { key: ui::menu::Key::Save, repeat: 0 };
         let (event, _, _, _) = key_press(hw, &mut w, press, true, None, ms);

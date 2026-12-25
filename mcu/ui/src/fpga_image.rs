@@ -6,7 +6,7 @@
 
 use crate::draw::{Area, hline, rect, text, vline};
 use crate::text::{Text24, Text32};
-use crate::{Code, Frame, palette};
+use crate::{Code, Frame, carbon};
 use core::fmt::Write as _;
 
 /// What the panel shows (fw: fpgamap::image::Loaded of the last image load + image::EXPECTED).
@@ -60,13 +60,13 @@ pub fn lines(n: &ImageNote) -> [Text32; 4] {
 #[inline(never)]
 pub fn draw(f: &mut Frame, n: &ImageNote) {
     let p = PANEL;
-    rect(f, Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 }, palette::PANEL);
-    hline(f, p.x0, p.x1, p.y0, palette::RED);
-    hline(f, p.x0, p.x1, p.y1, palette::RED);
-    vline(f, p.x0, p.y0, p.y1, palette::RED);
-    vline(f, p.x1, p.y0, p.y1, palette::RED);
+    rect(f, Area { x0: p.x0 + 1, x1: p.x1 - 1, y0: p.y0 + 1, y1: p.y1 - 1 }, carbon::SURFACE);
+    hline(f, p.x0, p.x1, p.y0, carbon::RED);
+    hline(f, p.x0, p.x1, p.y1, carbon::RED);
+    vline(f, p.x0, p.y0, p.y1, carbon::RED);
+    vline(f, p.x1, p.y0, p.y1, carbon::RED);
     let l = lines(n);
-    text(f, l[0].as_str(), p.x0 + 8, p.y0 + 15, palette::RED);
+    text(f, l[0].as_str(), p.x0 + 8, p.y0 + 15, carbon::RED);
     for (i, line) in l[1..].iter().enumerate() {
         text(
             f,
@@ -159,7 +159,7 @@ mod tests {
                         PANEL.contains(x as i32, y as i32) || f.get(x, y) == Code::KEY,
                         "pixel {x},{y} outside the panel"
                     );
-                    ink += u32::from(f.get(x, y) == palette::RED);
+                    ink += u32::from(f.get(x, y) == carbon::RED);
                 }
             }
             assert!(ink > 100, "title + border drawn");

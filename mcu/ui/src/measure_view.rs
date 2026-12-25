@@ -9,16 +9,16 @@ use crate::draw::{KEY_AREA, slot_cell, text_cell, text_width};
 use crate::quantity::LabelBuf;
 use crate::text::eng;
 use crate::text::{Text24, write_dec};
-use crate::{Frame, palette};
+use crate::{Frame, carbon};
 use core::fmt::Write as _;
-use fpgamap::channel::ChannelId;
-use fpgamap::measure::{Kind, Source, Value};
-use fpgamap::user::Probe;
+use scope_core::channel::ChannelId;
+use scope_core::measure::{Kind, Source, Value};
+use scope_core::user::Probe;
 
-pub use fpgamap::measure::{TYPE_NAMES, chosen};
+pub use scope_core::measure::{TYPE_NAMES, chosen};
 /// At most this many types are chosen (manual: up to 6 shown at the lower left): the model's limit,
-/// one definition (`fpgamap::user::SHOWN_MAX`).
-pub use fpgamap::user::SHOWN_MAX;
+/// one definition (`scope_core::user::SHOWN_MAX`).
+pub use scope_core::user::SHOWN_MAX;
 /// The readout label per measurement type (Kind::ALL order): the type's name.
 pub const LABELS: [&str; Kind::COUNT] = TYPE_NAMES;
 const LINE_H: i32 = crate::draw::CELL_H;
@@ -51,9 +51,9 @@ impl MeasureView<'_> {
 /// The readout ink of Source `source`: CH1 yellow, CH2 light blue, Math green (the channel colours stay the channels').
 fn source_colour(source: Source) -> crate::Code {
     match source {
-        Source::Channel(ChannelId::Ch1) => palette::CH1,
-        Source::Math => palette::GREEN,
-        Source::Channel(ChannelId::Ch2) => palette::CH2,
+        Source::Channel(ChannelId::Ch1) => carbon::CH1,
+        Source::Math => carbon::GREEN,
+        Source::Channel(ChannelId::Ch2) => carbon::CH2,
     }
 }
 
@@ -74,8 +74,8 @@ fn panel_top(f: &mut Frame, v: &MeasureView, bottom: i32, lines: i32) -> i32 {
             MATH_TAG,
             KEY_AREA.x1 - 2 - text_width(MATH_TAG),
             top,
-            palette::GREEN,
-            palette::PANEL,
+            carbon::GREEN,
+            carbon::SURFACE,
         );
     }
     top
@@ -167,7 +167,7 @@ fn labelled(label: &str, v: Option<Value>, probe: Probe) -> LabelBuf {
     t
 }
 
-/// The raw statistics number of type `k` (fpgamap::measure::raw) as its `Value`. Every `Kind` is
+/// The raw statistics number of type `k` (scope_core::measure::raw) as its `Value`. Every `Kind` is
 /// named: a kind added to `Kind::ALL` stops the build here (no volts by default).
 // Cold (Stats panel only): own section, see fw memory.x.
 #[inline(never)]
@@ -221,7 +221,7 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
             continue; // no formatting for a line outside this band
         }
         let t = work.format(|| line(k, v.values.and_then(|vs| vs[k]), v.probe));
-        slot_cell(f, t.parts(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
+        slot_cell(f, t.parts(), x, x + LINE_SLOT_W, y, code, carbon::SURFACE);
     }
 }
 
@@ -231,7 +231,7 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
 #[inline(never)]
 pub fn trend_labels(
     k: usize,
-    st: &fpgamap::measure::Stats,
+    st: &scope_core::measure::Stats,
     probe: Probe,
 ) -> Option<(LabelBuf, LabelBuf)> {
     let s = st.kind(k);
@@ -249,11 +249,11 @@ const TREND_TOP: i32 = 33;
 pub fn draw_trend_labels(
     f: &mut Frame,
     mask: u16,
-    st: &fpgamap::measure::Stats,
+    st: &scope_core::measure::Stats,
     probe: Probe,
     work: impl BandWork,
 ) {
-    if mask == 0 {
+    if mask == 0 || !f.rows_hit(TREND_ROWS.0, TREND_ROWS.1) {
         return;
     }
     let labels = work.format(|| trend_labels(mask.trailing_zeros() as usize, st, probe));
@@ -264,7 +264,7 @@ pub fn draw_trend_labels(
         TREND_ROWS,
         TREND_TOP + crate::draw::CELL_BASE,
         (&[hi.parts().0, lo.parts().0], &[hi.parts().1, lo.parts().1]),
-        palette::CH2,
+        carbon::CH2,
     );
 }
 
@@ -294,7 +294,7 @@ pub(crate) const ALL_COL2: i32 = 100;
 pub fn draw_stats(
     f: &mut Frame,
     v: &MeasureView,
-    st: &fpgamap::measure::Stats,
+    st: &scope_core::measure::Stats,
     bottom: i32,
     work: impl BandWork,
 ) {
@@ -317,7 +317,7 @@ pub fn draw_stats(
         let s = st.kind(k);
         let mut put = |col: usize, row: i32, t: LabelBuf| {
             let x = x0 + STAT_COLS[col];
-            slot_cell(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
+            slot_cell(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H, code, carbon::SURFACE);
         };
         if hit1 {
             put(
@@ -350,7 +350,7 @@ pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork
             continue;
         }
         let t = work.format(|| line(k, v.values.and_then(|vs| vs[k]), v.probe));
-        slot_cell(f, t.parts(), x, x + LINE_SLOT_W, y, code, palette::PANEL);
+        slot_cell(f, t.parts(), x, x + LINE_SLOT_W, y, code, carbon::SURFACE);
     }
 }
 
@@ -447,7 +447,7 @@ mod tests {
     fn draw_stats_pair_guard(
         f: &mut Frame,
         v: &MeasureView,
-        st: &fpgamap::measure::Stats,
+        st: &scope_core::measure::Stats,
         bottom: i32,
     ) {
         let n = v.mask.count_ones().min(SHOWN_MAX) as i32;
@@ -465,7 +465,15 @@ mod tests {
             let s = st.kind(k);
             let mut put = |col: usize, row: i32, t: LabelBuf| {
                 let x = x0 + STAT_COLS[col];
-                slot_cell(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
+                slot_cell(
+                    f,
+                    t.parts(),
+                    x,
+                    x + STAT_SLOT_W,
+                    y + row * LINE_H,
+                    code,
+                    carbon::SURFACE,
+                );
             };
             put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur(), v.probe));
             let mut c = LabelBuf::new();
@@ -481,7 +489,7 @@ mod tests {
     /// without finished runs).
     #[test]
     fn stats_per_line_guard_renders_the_pair_guard_bands_unchanged() {
-        let mut st = fpgamap::measure::Stats::new();
+        let mut st = scope_core::measure::Stats::new();
         let mut vals = [None; Kind::COUNT];
         for i in 0..5i64 {
             for (k, slot) in vals.iter_mut().enumerate() {
@@ -490,7 +498,7 @@ mod tests {
             st.push(&vals);
         }
         st.latch_shown();
-        let empty = fpgamap::measure::Stats::new();
+        let empty = scope_core::measure::Stats::new();
         let mut cases = 0;
         for (mask, name) in
             [(1u16 << 0, "1 type"), (0b11_1111, "6 types"), (1 << 3 | 1 << 8, "2 types")]
@@ -517,7 +525,7 @@ mod tests {
 
     #[test]
     fn stats_and_all_panels_draw_inside_their_rows() {
-        let mut st = fpgamap::measure::Stats::new();
+        let mut st = scope_core::measure::Stats::new();
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
         st.push(&a);
@@ -526,7 +534,7 @@ mod tests {
         let f = crate::tests::image(|b| draw_stats(b, &view, &st, 208, crate::band_work::Direct));
         let (r0, r1) = rows_lines(208, STATS_LINES);
         assert_eq!(r1 - r0 + 1, STATS_LINES * LINE_H, "six types x two lines");
-        let ink = |f: &crate::Image, y: i32| (0..320).any(|x| f.get(x, y as usize) == palette::CH1);
+        let ink = |f: &crate::Image, y: i32| (0..320).any(|x| f.get(x, y as usize) == carbon::CH1);
         assert!(
             (r0..r0 + LINE_H).any(|y| ink(&f, y)) && (r1 - LINE_H..=r1).any(|y| ink(&f, y)),
             "first and last line drawn"
@@ -557,7 +565,7 @@ mod tests {
         );
         assert!(
             (KEY_AREA.x0 + 3 + ALL_COL2..KEY_AREA.x0 + 3 + 2 * ALL_COL2)
-                .any(|x| (a0..=a1).any(|y| g.get(x as usize, y as usize) == palette::CH1)),
+                .any(|x| (a0..=a1).any(|y| g.get(x as usize, y as usize) == carbon::CH1)),
             "second column"
         );
         assert_eq!(stat_text("avg", 0, Some(1_000_000), Probe::X1).as_str(), "avg:1.000kHz");
@@ -572,7 +580,7 @@ mod tests {
     /// The host mask columns `panel_cols` hold every pixel each Show panel draws; the slot fill reaches the last column.
     #[test]
     fn panel_cols_cover_every_show_panel() {
-        let mut st = fpgamap::measure::Stats::new();
+        let mut st = scope_core::measure::Stats::new();
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
         st.push(&a);
@@ -606,11 +614,11 @@ mod tests {
     #[test]
     fn math_source_is_green_with_a_math_tag() {
         let math = Source::Math;
-        let st = fpgamap::measure::Stats::new();
+        let st = scope_core::measure::Stats::new();
         let tag_x = KEY_AREA.x1 - 2 - 6 * MATH_TAG.len() as i32;
         let tag_ink = |f: &crate::Image, y0: i32| {
             (tag_x..KEY_AREA.x1)
-                .any(|x| (y0..y0 + LINE_H).any(|y| f.get(x as usize, y as usize) == palette::GREEN))
+                .any(|x| (y0..y0 + LINE_H).any(|y| f.get(x as usize, y as usize) == carbon::GREEN))
         };
         let left_ink = |f: &crate::Image, colour| {
             (KEY_AREA.x0 + 3..KEY_AREA.x0 + 40)
@@ -630,17 +638,17 @@ mod tests {
                 if name == "lines" { 209 - 2 * LINE_H } else { 209 - SHOWN_MAX as i32 * LINE_H };
             assert!(tag_ink(&f, first_row), "{name}: Math tag on the first line");
             assert!(
-                left_ink(&f, palette::GREEN)
-                    && !left_ink(&f, palette::CH1)
-                    && !left_ink(&f, palette::CH2),
+                left_ink(&f, carbon::GREEN)
+                    && !left_ink(&f, carbon::CH1)
+                    && !left_ink(&f, carbon::CH2),
                 "{name}: green lines"
             );
             let c = MeasureView { ch: Source::CH1, ..v };
             let g = crate::tests::image(|b| draw_panel(b, &c));
             assert!(
                 !tag_ink(&g, first_row)
-                    && left_ink(&g, palette::CH1)
-                    && !left_ink(&g, palette::GREEN),
+                    && left_ink(&g, carbon::CH1)
+                    && !left_ink(&g, carbon::GREEN),
                 "{name}: CH1 untagged"
             );
         }
@@ -657,7 +665,7 @@ mod tests {
         let ink = |y0: i32, y1: i32| {
             (y0..=y1).any(|y| {
                 (KEY_AREA.x0 + 3..KEY_AREA.x0 + 40)
-                    .any(|x| f.get(x as usize, y as usize) == palette::CH2)
+                    .any(|x| f.get(x as usize, y as usize) == carbon::CH2)
             })
         };
         assert!(ink(185, 196) && ink(197, 208), "two lines in CH2 colour ending at row 208");
@@ -676,7 +684,7 @@ mod tests {
         }
         let g = crate::tests::image(|b| draw(b, &MeasureView::OFF, 208, crate::band_work::Direct));
         assert!(
-            !(0..240).any(|y| (0..320).any(|x| g.get(x, y) == palette::CH1)),
+            !(0..240).any(|y| (0..320).any(|x| g.get(x, y) == carbon::CH1)),
             "mask 0 draws nothing"
         );
     }
@@ -685,7 +693,7 @@ mod tests {
     /// before a value; drawn in the lane-1 colour at the top right.
     #[test]
     fn trend_labels_show_stats_max_and_min() {
-        let mut st = fpgamap::measure::Stats::new();
+        let mut st = scope_core::measure::Stats::new();
         assert!(trend_labels(5, &st, Probe::X1).is_none());
         let mut all = [None; Kind::COUNT];
         for uv in [200_000, 1_000_000, -300_000] {
@@ -699,13 +707,13 @@ mod tests {
         });
         assert!(
             (TREND_ROWS.0..=TREND_ROWS.1)
-                .any(|y| (200..KEY_AREA.x1).any(|x| f.get(x as usize, y as usize) == palette::CH2))
+                .any(|y| (200..KEY_AREA.x1).any(|x| f.get(x as usize, y as usize) == carbon::CH2))
         );
         let g = crate::tests::image(|b| {
             draw_trend_labels(b, 0, &st, Probe::X10, crate::band_work::Direct);
         });
         assert!(
-            !(0..240).any(|y| (0..320).any(|x| g.get(x, y) == palette::CH2)),
+            !(0..240).any(|y| (0..320).any(|x| g.get(x, y) == carbon::CH2)),
             "mask 0 draws nothing"
         );
     }
@@ -721,7 +729,7 @@ mod tests {
         };
         let mut vals = [Some(Value::Uv(1_234_567)); Kind::COUNT];
         vals[3] = None;
-        let mut st = fpgamap::measure::Stats::new();
+        let mut st = scope_core::measure::Stats::new();
         for i in 0..4 {
             vals[0] = Some(Value::Uv(100_000 * i));
             st.push(&vals);

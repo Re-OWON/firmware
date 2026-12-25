@@ -3,8 +3,9 @@ use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pass, UiState};
 use crate::{Hw, acquire};
+use app::selfcal::NoStart;
 use console::{Line, SelfcalCmd, lit, reply_lit};
-use fpgamap::channel::ChannelId;
+use scope_core::channel::ChannelId;
 
 /// Console lines of self-cal and the capture phase.
 #[inline(never)]
@@ -34,7 +35,7 @@ pub(super) fn console_selfcal(
         }
         SelfcalCmd::Set { ch, range, end, code } => {
             // RAM only: saver.saved.selfcal (what the saver writes) stays, so no store write follows.
-            let cell = fpgamap::selfcal::CellAt { ch, range, cell: end };
+            let cell = scope_core::selfcal::CellAt { ch, range, cell: end };
             if acq.app.selfcal().active() {
                 out.say(console::reply::selfcal::set(console::reply::selfcal::SetOutcome::Running));
             } else {
@@ -76,7 +77,7 @@ fn selfcal_clear(
     // another Done; factory reset keeps the correction). A running cal ends first.
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     files.saver.update(ms, |s| (s.selfcal, s.selfcal_on) = (None, None));
-    acq.acquire.set_correction(&fpgamap::selfcal::ZERO);
+    acq.acquire.set_correction(&scope_core::selfcal::ZERO);
     if acq.app.acq_setup().is_some() {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
@@ -87,7 +88,7 @@ fn selfcal_clear(
 /// `SCAL?` without a cell: the run or the last run, its end and steps.
 fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState) {
     use console::reply::selfcal::{End, Pos, query};
-    let pos = |m: &fpgamap::selfcal::SelfCal| {
+    let pos = |m: &scope_core::selfcal::SelfCal| {
         let (range, point, iter) = m.position();
         Pos { range, point, iter }
     };
@@ -112,7 +113,7 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
     // Steps (oldest first): r p iterations, both means (mc), corrections before>after.
     let steps = shown.iter().flat_map(|m| m.trace());
     // steps done of total: the running model's, else the last run's (0 of total before any run)
-    let prog = shown.map(|m| m.progress()).unwrap_or((0, fpgamap::selfcal::PROGRESS_TOTAL));
+    let prog = shown.map(|m| m.progress()).unwrap_or((0, scope_core::selfcal::PROGRESS_TOTAL));
     out.say(query(
         run,
         ui::selfcal_note::console_tag(&ui.menu, &ui.note),
@@ -132,44 +133,37 @@ fn half_sweep_reply(
     ch: ChannelId,
     range: u8,
 ) {
-    use app::selfcal::{SweepAnswer, SweepEvent};
+    use app::selfcal::SweepEvent;
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         app.half_sweep(&mut ports, ms, ch.index() as u8, range, &in_force)
     };
     match answer {
-        SweepAnswer::Run => out.say(console::reply::selfcal::sweep(ch, range, None)),
-        SweepAnswer::Event(SweepEvent::Point(p)) => {
+        Ok(None) => out.say(console::reply::selfcal::sweep(ch, range, None)),
+        Ok(Some(SweepEvent::Point(p))) => {
             out.say(console::reply::selfcal::sweep(
                 ch,
                 range,
                 Some(Ok((p.idx, p.even_mc, p.odd_mc))),
             ));
         }
-        SweepAnswer::Event(SweepEvent::Failed(i, f)) => {
+        Ok(Some(SweepEvent::Failed(i, f))) => {
             out.say(console::reply::selfcal::sweep(ch, range, Some(Err((i, f)))));
         }
-        SweepAnswer::Busy => half_refusal(out, HalfRefusal::Busy),
-        SweepAnswer::NoCal => half_refusal(out, HalfRefusal::NoCal),
-        SweepAnswer::NoAcq => half_refusal(out, HalfRefusal::NoAcq),
+        Err(why) => no_start_reply(out, "SCAL HALF?:", why),
     }
 }
 
-/// Why `SCAL HALF?` (sweep or probe) answers `ERR` instead of a run.
-enum HalfRefusal {
-    Busy,
-    NoCal,
-    NoAcq,
-}
-
-/// The one place of the `ERR SCAL HALF?: ..` texts, shared by the sweep and the probe.
-fn half_refusal(out: &mut Line, why: HalfRefusal) {
-    out.say(reply_lit(match why {
-        HalfRefusal::Busy => lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running"),
-        HalfRefusal::NoCal => lit!(b"ERR SCAL HALF?: no cal"),
-        HalfRefusal::NoAcq => lit!(b"ERR SCAL HALF?: no acq"),
-    }));
+/// The one place of the `ERR SCAL HALF?: ..` and `ERR SCAL TRIM: ..` refusals (`command` with its
+/// colon).
+fn no_start_reply(out: &mut Line, command: &str, why: NoStart) {
+    let text = match why {
+        NoStart::Busy => "Self-cal, probe or autoset running",
+        NoStart::NoCal => "no cal",
+        NoStart::NoAcq => "no acq",
+    };
+    out.say(console::reply::record::err(command, &text));
 }
 
 /// `SCAL GAIN`: the half-gain run and its stored result.
@@ -231,23 +225,19 @@ fn half_trim_reply(
     ms: u32,
     ch: ChannelId,
 ) {
-    use app::selfcal::{HALF_RANGE, HalfAnswer};
+    use app::selfcal::HALF_RANGE;
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         app.half_probe(&mut ports, ms, ch.index() as u8, HALF_RANGE, &in_force)
     };
     match answer {
-        HalfAnswer::Run => out.say(console::reply::selfcal::trim(ch, None)),
-        HalfAnswer::Done(h) => out.say(console::reply::selfcal::trim(
+        Ok(None) => out.say(console::reply::selfcal::trim(ch, None)),
+        Ok(Some(h)) => out.say(console::reply::selfcal::trim(
             ch,
             Some(h.trim().map(|t| store_trim(hw, acq, files, ms, ch, t))),
         )),
-        HalfAnswer::Busy => {
-            out.say(reply_lit(lit!(b"ERR SCAL TRIM: Self-cal, probe or autoset running")));
-        }
-        HalfAnswer::NoCal => out.say(reply_lit(lit!(b"ERR SCAL TRIM: no cal"))),
-        HalfAnswer::NoAcq => out.say(reply_lit(lit!(b"ERR SCAL TRIM: no acq"))),
+        Err(why) => no_start_reply(out, "SCAL TRIM:", why),
     }
 }
 
@@ -260,18 +250,15 @@ fn half_probe_reply(
     ch: ChannelId,
     range: u8,
 ) {
-    use app::selfcal::HalfAnswer;
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         app.half_probe(&mut ports, ms, ch.index() as u8, range, &in_force)
     };
     match answer {
-        HalfAnswer::Run => out.say(console::reply::selfcal::half(ch, range, None)),
-        HalfAnswer::Done(h) => out.say(console::reply::selfcal::half(ch, range, Some(h.out))),
-        HalfAnswer::Busy => half_refusal(out, HalfRefusal::Busy),
-        HalfAnswer::NoCal => half_refusal(out, HalfRefusal::NoCal),
-        HalfAnswer::NoAcq => half_refusal(out, HalfRefusal::NoAcq),
+        Ok(None) => out.say(console::reply::selfcal::half(ch, range, None)),
+        Ok(Some(h)) => out.say(console::reply::selfcal::half(ch, range, Some(h.out))),
+        Err(why) => no_start_reply(out, "SCAL HALF?:", why),
     }
 }
 
@@ -380,16 +367,16 @@ pub(crate) fn phase_log_reply(out: &mut Line, ac: &acquire::Acquire, page: u8) {
 #[inline(never)]
 pub(crate) fn selfcal_end_reply(
     out: &mut Line,
-    running: Option<&fpgamap::selfcal::Correction>,
+    running: Option<&scope_core::selfcal::Correction>,
     ac: &acquire::Acquire,
     ch: ChannelId,
-    end: fpgamap::selfcal::Cell,
+    end: scope_core::selfcal::Cell,
 ) {
     let corr = running.copied().unwrap_or_else(|| ac.correction());
     out.say(console::reply::selfcal::end_codes(
         ch,
         end,
-        &fpgamap::selfcal::end_codes(&corr, ch, end),
+        &scope_core::selfcal::end_codes(&corr, ch, end),
     ));
 }
 
@@ -401,19 +388,19 @@ pub(crate) fn selfcal_end_reply(
 #[inline(never)]
 pub(crate) fn selfcal_set_cell(
     out: &mut Line,
-    cell: fpgamap::selfcal::CellAt,
+    cell: scope_core::selfcal::CellAt,
     code: i16,
     acq: &mut AcqState,
     fpga: &mut impl fpgamap::Bus,
 ) {
     let ac = &mut acq.acquire;
     use console::reply::selfcal::{SetOutcome, set};
-    use fpgamap::selfcal::CellRefusal;
+    use scope_core::selfcal::CellRefusal;
     let Some(master) = ac.master() else {
         return out.say(set(SetOutcome::NoCal));
     };
     let in_force = ac.correction();
-    match fpgamap::selfcal::with_cell(&master, &in_force, cell, code) {
+    match scope_core::selfcal::with_cell(&master, &in_force, cell, code) {
         Ok(c) => {
             // with_cell took the cell (range in RANGE_MIN..=RANGE_MAX): no mask
             let was = in_force.cell(cell.ch.index(), cell.range as usize, cell.cell);
@@ -437,8 +424,8 @@ pub(crate) fn selfcal_set_cell(
             }));
         }
         Err(CellRefusal::NoSuchCell) => out.say(set(SetOutcome::NoSuchCell {
-            min: fpgamap::fe::RANGE_MIN,
-            max: fpgamap::fe::RANGE_MAX,
+            min: scope_core::fe::RANGE_MIN,
+            max: scope_core::fe::RANGE_MAX,
         })),
         Err(CellRefusal::NoSpan) => {
             out.say(set(SetOutcome::NoSpan { range: cell.range, end: cell.cell }));
@@ -451,7 +438,27 @@ pub(crate) fn selfcal_set_cell(
 
 #[cfg(test)]
 mod tests {
+    use super::no_start_reply;
     use crate::console_cmd::host_harness::{Harness, drive_with};
+    use app::selfcal::NoStart;
+
+    /// The refusal bytes of `SCAL HALF?` and `SCAL TRIM`, the texts of the code before 732c327905
+    /// (literals per command): `ERR <command> <why>` and the line end.
+    #[test]
+    fn no_start_refusals_keep_their_bytes() {
+        for (command, why, bytes) in [
+            ("SCAL HALF?:", NoStart::Busy, "ERR SCAL HALF?: Self-cal, probe or autoset running"),
+            ("SCAL HALF?:", NoStart::NoCal, "ERR SCAL HALF?: no cal"),
+            ("SCAL HALF?:", NoStart::NoAcq, "ERR SCAL HALF?: no acq"),
+            ("SCAL TRIM:", NoStart::Busy, "ERR SCAL TRIM: Self-cal, probe or autoset running"),
+            ("SCAL TRIM:", NoStart::NoCal, "ERR SCAL TRIM: no cal"),
+            ("SCAL TRIM:", NoStart::NoAcq, "ERR SCAL TRIM: no acq"),
+        ] {
+            let mut out = console::Line::new();
+            no_start_reply(&mut out, command, why);
+            assert_eq!(out.as_bytes(), std::format!("{bytes}\r\n").as_bytes(), "{command} {why:?}");
+        }
+    }
 
     /// FWA-61: `PHASE <p>` on an image that is not this map's refuses (before: it answered with
     /// the old phase, no error, and wrote nothing); on the scope image it answers as before.
@@ -482,7 +489,7 @@ mod tests {
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
         assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
         let limits =
-            app::timers::Limits { backlight: 0, shutdown: 3, dim: fpgamap::user::AUTO_DIM_OFF };
+            app::timers::Limits { backlight: 0, shutdown: 3, dim: scope_core::user::AUTO_DIM_OFF };
         h.s.ui.timers.poll(ms + 31_000, false, limits, false);
         assert_eq!(h.s.ui.timers.lamp(), app::timers::Lamp::Dark);
         let dark = h.line("KEY F1");

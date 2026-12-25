@@ -986,7 +986,7 @@ mod tests {
     /// phased records.
     fn ets_meas_run(seed: u64, k: u16, exact: bool, post: usize) -> (Vec<MeasCase>, (f64, f64)) {
         use crate::acq::{Acq, AcqMode, Depth};
-        use crate::meas_stream::{Levels, Levels2, Timing};
+        use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
         use crate::trig_align::{Edge, Take, nominal_skip, phase_of, trig_index, with_place};
         use crate::window::Window;
         // erf (Abramowitz-Stegun 7.1.26, |error| < 1.5e-7)
@@ -1098,9 +1098,9 @@ mod tests {
                         ready = rec + 1;
                     }
                     let pops: Vec<u16> = full.iter().map(|&v| u16::from(v as u8)).collect();
-                    let mut lv = Levels::default();
+                    let mut lv = LevelHistogram::default();
                     lv.add(&pops);
-                    let l2 = Levels2::of(&lv.finish().unwrap()).unwrap();
+                    let l2 = Thresholds::of(&lv.finish().unwrap()).unwrap();
                     let mut ts = Timing::new(l2);
                     ts.add(&crate::meas_stream::kept_codes(&pops));
                     let single = ts.finish().rise.mean().unwrap() as f64 / 256.0;

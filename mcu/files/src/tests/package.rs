@@ -56,13 +56,13 @@ fn package(len: u32, crc: u32) -> Vec<u8> {
 }
 
 fn seal(p: &mut [u8]) {
-    let crc = fpgamap::crc::crc32(0, &p[..HEADER - 4]);
+    let crc = scope_core::crc::crc32(0, &p[..HEADER - 4]);
     p[HEADER - 4..HEADER].copy_from_slice(&crc.to_le_bytes());
 }
 
 #[test]
 fn the_file_of_the_packer_without_fpga_part_is_deleted() {
-    let record = (600, fpgamap::crc::crc32(0, &PACKED[HEADER..HEADER + 600]));
+    let record = (600, scope_core::crc::crc32(0, &PACKED[HEADER..HEADER + 600]));
     let mut d = drive_with(&[(FILE_NAME, package(record.0, record.1))]);
     assert_eq!(finish(&mut d, Some(record)), DELETED);
 }

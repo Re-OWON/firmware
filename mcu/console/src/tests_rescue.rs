@@ -3,14 +3,14 @@
 extern crate std;
 use super::*;
 
-fn line(c: &mut Console, text: &[u8]) -> Action {
+fn line<'c>(c: &'c mut Console, text: &[u8]) -> Action<'c> {
     for &b in text {
         assert!(matches!(c.feed(b), Action::None), "byte before the end returned an action");
     }
     c.feed(b'\n')
 }
 
-fn is_reply(a: &Action, text: &[u8]) -> bool {
+fn is_reply(a: &Action<'_>, text: &[u8]) -> bool {
     matches!(a, Action::Reply(l) if l.as_bytes() == text)
 }
 
@@ -32,10 +32,13 @@ fn rescue_set_parses() {
     assert!(matches!(line(&mut c, b"S1ID?"), Action::Flash(FlashCmd::Spi1Id)));
     assert!(matches!(
         line(&mut c, b"S1CRC? 0 100"),
-        Action::Flash(FlashCmd::Spi1Crc { addr: 0, len: 0x100 })
+        Action::Flash(FlashCmd::Spi1Crc { addr: 0, len: 0x100, expected: None })
     ));
     assert!(matches!(line(&mut c, b"S1E 10000"), Action::Flash(FlashCmd::Spi1Erase(0x10000))));
-    assert!(matches!(line(&mut c, b"S1W 0 00ff"), Action::Flash(FlashCmd::Spi1Write(0))));
+    assert!(matches!(
+        line(&mut c, b"S1W 0 00ff"),
+        Action::Flash(FlashCmd::Spi1Write { addr: 0, .. })
+    ));
     assert!(matches!(
         line(&mut c, b"RELOAD"),
         Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))

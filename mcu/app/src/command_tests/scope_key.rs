@@ -5,9 +5,9 @@ use super::*;
 use crate::acquisition::{StartNote, StartRefused};
 use crate::command::{AfterMenu, KeyDid};
 use crate::keyrep::Press;
-use fpgamap::fft::Source;
-use fpgamap::focus::Focus;
 use fpgamap::regs::addr::SEQUENCE;
+use scope_core::fft::Source;
+use scope_core::focus::Focus;
 use ui::cursor::Cursors;
 use ui::menu::{Act, KeyResult, Setting};
 use ui::note::Message;
@@ -79,7 +79,7 @@ fn chords_in_the_cursor_focus_centre_the_active_line_or_the_trigger_time() {
 
 #[test]
 fn arrows_and_chords_in_the_channel_focus_move_the_position() {
-    let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
+    let mut u = focused(Focus::Channel(scope_core::channel::ChannelId::Ch1));
     let was = u.app.user.ch[0].pos;
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert!(u.app.user.ch[0].pos > was);
@@ -95,7 +95,7 @@ fn arrows_and_chords_in_the_channel_focus_move_the_position() {
 #[test]
 fn a_held_arrow_moves_further_than_a_press() {
     let moved = |repeat| {
-        let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
+        let mut u = focused(Focus::Channel(scope_core::channel::ChannelId::Ch1));
         let was = u.app.user.ch[0].pos;
         let _ = after(&mut u, Key::Down, repeat, Event::Ignored);
         was - u.app.user.ch[0].pos
@@ -109,7 +109,7 @@ fn the_trigger_chord_without_a_record_waits_and_changes_nothing() {
     let mut u = focused(Focus::Trigger);
     let user = *u.app.user;
     assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), NOTHING);
-    assert!(u.app.centre().pending);
+    assert!(u.app.centre().pending());
     assert_eq!((*u.app.user, starts(&u)), (user, 0));
 }
 
@@ -150,7 +150,7 @@ fn math_off_takes_the_math_source_of_the_fft_with_it() {
 }
 
 #[test]
-fn hor_center_item_restarts_only_when_the_position_changes() {
+fn hor_centre_item_restarts_only_when_the_position_changes() {
     let mut u = Unit::boot();
     assert_eq!(after(&mut u, Key::F1, 0, Event::Do(Act::HorCenter)), REDRAW);
     assert_eq!(starts(&u), 0);
@@ -162,7 +162,7 @@ fn hor_center_item_restarts_only_when_the_position_changes() {
 }
 
 #[test]
-fn trigger_center_item_uses_the_last_record() {
+fn trigger_centre_item_uses_the_last_record() {
     let mut u = held_with_record(-20, 80);
     let shown_pos = u.app.acq_setup().unwrap().ch[0].pos;
     assert_eq!(after(&mut u, Key::F1, 0, Event::Do(Act::TriggerCenter)), REDRAW);
@@ -213,12 +213,12 @@ fn auto_and_run_stop_act_only_when_the_menu_ignored_them() {
 #[test]
 fn a_key_that_changes_the_setup_ends_an_autoset_with_one_start() {
     let one_start = {
-        let mut u = focused(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
+        let mut u = focused(Focus::Channel(scope_core::channel::ChannelId::Ch1));
         let _ = after(&mut u, Key::Up, 0, Event::Ignored);
         starts(&u)
     };
     let mut u = with_autoset();
-    u.menu.set_focus(Focus::Channel(fpgamap::channel::ChannelId::Ch1));
+    u.menu.set_focus(Focus::Channel(scope_core::channel::ChannelId::Ch1));
     assert_eq!(after(&mut u, Key::Up, 0, Event::Ignored), REDRAW);
     assert!(u.app.autoset().is_none());
     assert_eq!(starts(&u), one_start);
@@ -346,10 +346,10 @@ fn a_start_refused_in_an_autoset_pass_keeps_the_user_setup_and_names_the_reason(
                 let m = [0, 1].map(|c| {
                     u.app.meas_last[c]
                         .filter(|_| shown.ch[c].on)
-                        .map(|r| fpgamap::autoset::ch_meas(&r, &shown, c))
+                        .map(|r| scope_core::autoset::ch_meas(&r, &shown, c))
                 });
                 let mut model = u.app.autoset().unwrap().model;
-                if matches!(model.step(&shown, m), fpgamap::autoset::Step::Done(_)) {
+                if matches!(model.step(&shown, m), scope_core::autoset::Step::Done(_)) {
                     break;
                 }
                 assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
@@ -370,23 +370,23 @@ fn a_start_refused_in_an_autoset_pass_keeps_the_user_setup_and_names_the_reason(
 
 /// The record the Trigger Center wait waits for arrives, the start with the new level is refused.
 #[test]
-fn a_start_refused_in_the_trigger_center_wait_names_the_reason() {
+fn a_start_refused_in_the_trigger_centre_wait_names_the_reason() {
     let mut u = focused(Focus::Trigger);
     let _ = after(&mut u, Key::UpDown, 0, Event::Ignored);
-    assert!(u.app.centre().pending);
+    assert!(u.app.centre().pending());
     u.app.meas_last = record_of(-20, 80);
     u.engine.master = false;
     assert!(u.app.centre_tick(&mut u.engine, &mut u.note, 1500));
-    assert!(!u.app.centre().pending && u.app.acq_setup.is_none());
+    assert!(!u.app.centre().pending() && u.app.acq_setup.is_none());
     assert!(u.note == note_of(Message::CalibrationBad, 1500));
 }
 
 /// Trigger > Center does what the Up+Down chord does, also before the first record after a change.
 #[test]
-fn trigger_center_item_waits_for_the_next_record_as_the_chord_does() {
+fn trigger_centre_item_waits_for_the_next_record_as_the_chord_does() {
     let mut u = Unit::boot();
     let _ = after(&mut u, Key::F4, 0, Event::Do(Act::TriggerCenter));
-    assert!(u.app.centre().pending, "no record yet: the next one centres");
+    assert!(u.app.centre().pending(), "no record yet: the next one centres");
     assert!(u.note == ui::note::Note::new());
     u.app.meas_last = record_of(-20, 80);
     assert!(u.app.centre_tick(&mut u.engine, &mut u.note, 1500));
@@ -395,7 +395,7 @@ fn trigger_center_item_waits_for_the_next_record_as_the_chord_does() {
     let mut u = Unit::boot();
     u.app.user.ch[0].on = false;
     let _ = after(&mut u, Key::F4, 0, Event::Do(Act::TriggerCenter));
-    assert!(!u.app.centre().pending);
+    assert!(!u.app.centre().pending());
     assert!(u.note == note_of(Message::NoSignal, 1000));
 }
 
@@ -403,7 +403,7 @@ fn trigger_center_item_waits_for_the_next_record_as_the_chord_does() {
 /// settings wait, and stays STOP on the next setting; RUN takes the user Setup.
 #[test]
 fn stop_during_an_autoset_holds_the_pass_and_run_takes_the_user_setup() {
-    use fpgamap::acq::Sweep;
+    use scope_core::acq::Sweep;
     for remote in [false, true] {
         for h_pos_only in [false, true] {
             let mut u = focused(Focus::Trigger);

@@ -58,23 +58,23 @@ const _: () = assert!(
 pub const MEASURE_MAX_POPS: u16 = 8192;
 
 // Levels takes the read-0 pops of one lane (the whole record up to MAX_N, also when fed from the FFT pops): exact sums
-// need n <= Levels::MAX_N (measure_pops caps K64's 65536 at 65535); Timing fit sums (meas_stream.rs Fit::push_run S2,
-// sxx) are exact i64 up to ~1.66e6 band samples.
+// need n <= LevelHistogram::MAX_N (measure_pops caps K64's 65536 at 65535); Timing fit sums
+// (meas_stream.rs Fit::push_run S2, sxx) are exact i64 up to ~1.66e6 band samples.
 const _: () = {
     let mut i = 0;
     while i < crate::acq::Depth::ALL.len() {
         let n = crate::acq::Depth::ALL[i].samples();
-        assert!(measure_pops_of(n) <= crate::meas_stream::Levels::MAX_N && n <= 1 << 20);
+        assert!(measure_pops_of(n) <= crate::meas_stream::LevelHistogram::MAX_N && n <= 1 << 20);
         i += 1;
     }
 };
 
 /// Measure pops per lane and read of a `depth`-sample record: the whole record (deep-depth review), at most
-/// Levels::MAX_N = 65535 (deep-depth a K64 record measures its first 65535 of 65536 samples; the histogram bins
-/// stay u16).
+/// LevelHistogram::MAX_N = 65535 (deep-depth a K64 record measures its first 65535 of 65536
+/// samples; the histogram bins stay u16).
 pub const fn measure_pops_of(depth: u32) -> u32 {
-    if depth > crate::meas_stream::Levels::MAX_N {
-        crate::meas_stream::Levels::MAX_N
+    if depth > crate::meas_stream::LevelHistogram::MAX_N {
+        crate::meas_stream::LevelHistogram::MAX_N
     } else {
         depth
     }
@@ -100,7 +100,8 @@ pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_wi
 ///     `Step::Take{rewindow:true}` right after the display read, popped in TIMING_CHUNK_POPS steps
 ///     (tag DECODE_TAG) into the decode job through the shadow's `DecodeSink` (one lane, or the
 ///     pairs A[k], B[k] for I2C / SPI). Only when decode is on and its lane is on; the fw sends it
-///     at most every decode_job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT take;
+///     at most every decode::job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT
+///     take;
 ///  3. measure (streaming, no sample copy): the whole record in PASS (start 0, length = depth; deep
 ///     records too), lane A then lane B of the channels on; two reads of the held record
 ///     (meas_stream::Levels read 0 -> thresholds, read 1 timing; read 1 = Step::Replay of the
@@ -979,7 +980,8 @@ mod tests {
         assert_eq!(p.levels_lane(), None);
         assert_eq!(run(&mut p), ([600, 2 * 32768, 2 * 16384], 2 * u32::from(FFT_COMPUTE_STEPS), 5));
         assert_eq!(record_window(65536).win_len, 0xFFFF);
-        // deep-depth K64 (one channel = one lane; a SINGLE word holds two samples of it) = 2 reads x 65535 pops (Levels::MAX_N), CH2 too; with FFT 16K no shared levels lane
+        // deep-depth K64 (one channel = one lane; a SINGLE word holds two samples of it) = 2 reads
+        // x 65535 pops (LevelHistogram::MAX_N), CH2 too; with FFT 16K no shared levels lane
         for ch_on in [[true, false], [false, true]] {
             let mut p = Plan::new(cfg(65536, ch_on, true, None)).unwrap();
             assert_eq!((p.measure_pops(), p.ram_lanes()), (65535, [false; 2]));
@@ -1155,7 +1157,7 @@ mod tests {
         take_len: u16,
         record: &[u8],
         fft: Option<FftTake>,
-    ) -> (Option<crate::meas_stream::LevelResult>, u32, Vec<Window>, u32) {
+    ) -> (Option<crate::meas_stream::SignalLevels>, u32, Vec<Window>, u32) {
         let c = Config {
             display: Window::new(Mode::Pass, 0, 600),
             depth: acq.depth.samples(),
@@ -1170,7 +1172,7 @@ mod tests {
         };
         let mut plan = Plan::new(c).unwrap();
         let (mut win, mut levels, mut m_pops, mut f_wins, mut f_pops) =
-            (None, crate::meas_stream::Levels::default(), 0, Vec::new(), 0);
+            (None, crate::meas_stream::LevelHistogram::default(), 0, Vec::new(), 0);
         walk_plan(&mut plan, |plan, _| match plan.current() {
             Step::Take { purpose, window, .. } => {
                 win = Some(window);
@@ -1393,7 +1395,7 @@ mod tests {
         m_pops: [[u32; 2]; 2],
         f_wins: Vec<Window>,
         f_pops: u32,
-        levels: [Option<crate::meas_stream::LevelResult>; 2],
+        levels: [Option<crate::meas_stream::SignalLevels>; 2],
     }
 
     /// Walks the plan of `a` like the fw (set_partial at the display take's READY) over a simulated
@@ -1409,8 +1411,10 @@ mod tests {
         let ctx = std::format!("{a:?} len {len} short {short} [{lo}, {hi}) fft {fft:?}");
         let mut plan = Plan::new(cfg(depth, a.ch_on, true, fft)).unwrap();
         let mut win = None;
-        let mut levels =
-            [crate::meas_stream::Levels::default(), crate::meas_stream::Levels::default()];
+        let mut levels = [
+            crate::meas_stream::LevelHistogram::default(),
+            crate::meas_stream::LevelHistogram::default(),
+        ];
         let (mut m_pops, mut f_wins, mut f_pops) = ([[0u32; 2]; 2], Vec::new(), 0u32);
         walk_plan(&mut plan, |plan, step| match step {
             Step::Take { purpose, window, .. } => {

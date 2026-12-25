@@ -1,7 +1,7 @@
 //! Host tests of the boot notes for a start on factory settings (FWHOST harness: the fw's own boot on a RAM drive).
 use super::host_harness::{Harness, drive_with};
+use crate::drive_flash;
 use crate::settings_io::Opened;
-use crate::spi_flash;
 
 /// Offsets of the sectors of the drive image that hold a settings copy.
 fn copies(image: &[u8]) -> Vec<usize> {
@@ -17,7 +17,7 @@ fn saved_drive() -> Vec<u8> {
         h.passes(crate::settings_io::MIN_INTERVAL_MS / super::host_harness::PASS_MS + 500);
     }
     assert_eq!(h.s.files.saver.writes, 2);
-    let image = spi_flash::host::image();
+    let image = drive_flash::host::image();
     assert_eq!(copies(&image).len(), 2);
     image
 }
@@ -62,7 +62,7 @@ fn damaged_start_notes_loses_nothing_the_file_kept_and_loads_next_time() {
     );
     h.passes(2 * crate::settings_io::DEBOUNCE_MS / super::host_harness::PASS_MS);
     assert_eq!(h.s.files.saver.writes, 1);
-    let h2 = Harness::boot_bare(spi_flash::host::image());
+    let h2 = Harness::boot_bare(drive_flash::host::image());
     assert_eq!(h2.s.files.saver.opened, Opened::Loaded);
     assert!(!note_of(&h2).0.is_some_and(|t| t.contains("ettings")));
     assert_eq!(
@@ -86,7 +86,7 @@ fn other_version_start_hints_and_loads_next_time() {
         (Some(6), [3, 4])
     );
     h.passes(2 * crate::settings_io::DEBOUNCE_MS / super::host_harness::PASS_MS);
-    assert_eq!(Harness::boot_bare(spi_flash::host::image()).s.files.saver.opened, Opened::Loaded);
+    assert_eq!(Harness::boot_bare(drive_flash::host::image()).s.files.saver.opened, Opened::Loaded);
 }
 
 /// The note line holds one text: the last of the three boot calls is the one on the screen.
@@ -96,7 +96,7 @@ fn boot_note_order_self_cal_then_settings_then_calibration_record() {
     let shown = |h: &mut Harness, opened: Opened, selfcal: bool, master_bad: bool| {
         h.s.ui.note.clear();
         h.s.files.saver.opened = opened;
-        h.s.files.saver.saved.selfcal = selfcal.then_some(fpgamap::selfcal::ZERO);
+        h.s.files.saver.saved.selfcal = selfcal.then_some(scope_core::selfcal::ZERO);
         h.s.files.saver.saved.selfcal_on = None;
         let _ = master_bad;
         crate::pass::selfcal::boot_notes(&mut *h.s.ui, &mut *h.s.acq, &*h.s.files, 0);
@@ -120,7 +120,7 @@ fn a_stored_self_cal_asks_for_no_new_one_at_the_next_boot() {
     let h = Harness::boot_bare(drive_with(&[]));
     assert!(h.s.ui.image.is_match());
     let (ui, saver, ms) = (&mut *h.s.ui, &mut h.s.files.saver, h.ms);
-    crate::pass::selfcal::store_correction(saver, &ui.image, fpgamap::selfcal::ZERO, ms);
+    crate::pass::selfcal::store_correction(saver, &ui.image, scope_core::selfcal::ZERO, ms);
     ui.note.clear();
     crate::pass::selfcal::selfcal_boot_note(ui, &saver.saved, ms);
     assert_eq!(ui.note.text(), None);
@@ -182,14 +182,14 @@ fn no_flash_and_foreign_file_are_no_store() {
 fn boot_saves_the_calibration_once() {
     let mut h = Harness::boot(drive_with(&[]));
     assert_eq!(h.line("CALIB?"), "CALIB copy equal\r\n");
-    let image = spi_flash::host::image();
+    let image = drive_flash::host::image();
     let at =
         (0..image.len() / 512).map(|i| i * 512).find(|&a| image[a..a + 4] == *b"CALB").unwrap();
     assert_eq!(image[at + 12..at + 4096], crate::acquire::generator::calibration()[..4084]);
     let mut other = image.clone();
     other[at + 12 + 8000] ^= 1; // one bit of the data: damaged, so written again
     Harness::boot(other);
-    assert_eq!(spi_flash::host::image()[at..at + 12288], image[at..at + 12288]);
+    assert_eq!(drive_flash::host::image()[at..at + 12288], image[at..at + 12288]);
 }
 
 // ---- SYSTEM/TABLE.BIN: the boot note, the System menu item and its action (FILE-ACCESS D6) ----
@@ -236,7 +236,7 @@ fn table_note_comes_after_selfcal_needed_and_before_the_settings_note() {
         h.s.ui.note.clear();
         h.s.files.calib.table = table;
         h.s.files.saver.opened = opened;
-        h.s.files.saver.saved.selfcal = selfcal.then_some(fpgamap::selfcal::ZERO);
+        h.s.files.saver.saved.selfcal = selfcal.then_some(scope_core::selfcal::ZERO);
         h.s.files.saver.saved.selfcal_on = None;
         crate::pass::selfcal::boot_notes(&mut *h.s.ui, &mut *h.s.acq, &*h.s.files, 0);
         (h.s.ui.note.text().map(String::from), h.s.ui.note.tone())
@@ -287,7 +287,7 @@ fn restore_action_writes_the_file_and_the_item_goes() {
     );
     assert_eq!(restore_slot(&h), ui::menu::Item::Empty, "Equal: the slot is empty again");
     // the file on the drive is the one the check reads
-    let image = spi_flash::host::image();
+    let image = drive_flash::host::image();
     assert_eq!(
         settings::table::keep(
             &mut MemDisk(image),

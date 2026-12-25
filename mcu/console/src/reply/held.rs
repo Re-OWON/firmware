@@ -34,7 +34,7 @@ pub fn ets_status<'a>(
     })
 }
 
-/// The held-record decode job of `DECODE?` (fw pass::shadow, scope-core decode_job).
+/// The held-record decode job of `DECODE?` (fw pass::shadow, scope-core decode::job).
 pub struct DecodeStatus<'a> {
     pub on: bool,
     pub held: bool,
@@ -43,15 +43,15 @@ pub struct DecodeStatus<'a> {
     pub n: u32,
     /// Entries with a parity or framing fault.
     pub err: u32,
-    /// The UART / LIN baud, the CAN bit rate, 0 for I2C / SPI (`decode_menu::bus_rate`).
+    /// The UART / LIN baud, the CAN bit rate, 0 for I2C / SPI (`decode::menu::bus_rate`).
     pub baud: u32,
-    /// `decode_menu::input_name`: CH1, CH2, or CH1+CH2 / CH2+CH1 (I2C / SPI).
+    /// `decode::menu::input_name`: CH1, CH2, or CH1+CH2 / CH2+CH1 (I2C / SPI).
     pub input: &'a str,
     /// The protocol: only a non-UART one adds `proto <name>` and kind tokens.
-    pub proto: fpgamap::decode_menu::Protocol,
+    pub proto: scope_core::decode::menu::Protocol,
     /// The first entries of the list (the reply shows <= 16 UART bytes, <= 8 tokens of another
     /// protocol).
-    pub first: &'a [fpgamap::decode_list::Entry],
+    pub first: &'a [scope_core::decode::list::Entry],
     /// The job's phase (`idle|range|decode|done`), why it has no key
     /// (`-|off|hold|nosetup|peak|inputoff|rate`).
     pub state: &'a str,
@@ -74,12 +74,12 @@ pub struct DecodeStatus<'a> {
 /// to 16, '-' if none> state idle|range|decode|done why <-|off|hold|nosetup|peak|inputoff> at
 /// <fed>/<span> takes <n>` for UART (the host decoder's text). Another
 /// protocol adds `proto I2C|SPI|CAN|LIN` after the input and writes `first` as up to 8
-/// space-separated kind tokens (`decode_text::entry_token`: tag + hex value, "!" = the entry has a
+/// space-separated kind tokens (`decode::text::entry_token`: tag + hex value, "!" = the entry has a
 /// fault), e.g. `... baud 125000 input CH1 proto CAN first ID100 C04 CK1A5F! state done ...`; the
 /// input is `CH1+CH2` / `CH2+CH1` (SCL / CLK first) for I2C / SPI, the baud 0 there; `n` and `err`
 /// count all entries / faulty ones.
 pub fn decode_status<'a>(s: &'a DecodeStatus<'a>) -> impl ReplyText + 'a {
-    use fpgamap::decode_menu::Protocol;
+    use scope_core::decode::menu::Protocol;
     raw::rec("DECODE", move |r| {
         r.ws(&words![s.on, s.held, s.done, s.n, s.err, s.baud]);
         r.tok(s.input);
@@ -97,7 +97,7 @@ pub fn decode_status<'a>(s: &'a DecodeStatus<'a>) -> impl ReplyText + 'a {
             for e in s.first.iter().take(8) {
                 r.ws(&[
                     u32::from(e.kind.wire_code())
-                        | u32::from(e.fault != fpgamap::decode_list::Fault::None) << 8,
+                        | u32::from(e.fault != scope_core::decode::list::Fault::None) << 8,
                     e.value,
                 ]);
             }
@@ -131,8 +131,8 @@ mod tests {
         assert_eq!(text(mask_status("Normal", 0, 0, false)), "%MASK Normal 0 0 0\r\n");
     }
 
-    use fpgamap::decode_list::{Entry, Fault, Kind};
-    use fpgamap::decode_menu::Protocol;
+    use scope_core::decode::list::{Entry, Fault, Kind};
+    use scope_core::decode::menu::Protocol;
 
     fn uart(bytes: &[u8]) -> std::vec::Vec<Entry> {
         bytes.iter().map(|&b| Entry::uart(0, 9, b, Fault::None)).collect()

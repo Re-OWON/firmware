@@ -11,13 +11,14 @@
 use super::{DmmView, func_name, note_text, range_text, unit_text, value_text};
 use crate::carbon::{CH1, GREY2, GROUND, LINE, RED};
 use crate::draw::{Area, hline, rect};
-use crate::face::{self, T2};
+use crate::face::{self, FACE_M, FACE_S, FACE_XL};
 use crate::main_chrome::{TOP_STRIP_END, pill, power_icons};
 use crate::tray::{self, Item};
 use crate::{Code, Frame};
 use dmm::{Meter, Note};
 
-/// The ohm sign of the unit, the range text and the R/C box value (the T2 faces carry the Ω glyph).
+/// The ohm sign of the unit, the range text and the R/C box value (the fresh-look faces carry the Ω
+/// glyph).
 pub const OHM: &str = "\u{3a9}";
 /// The meter's user texts on the function name's pen (user words, no developer strings).
 pub const NO_READING: &str = "No reading";
@@ -66,7 +67,7 @@ pub const NOTE_ROWS: (i32, i32) = (NOTE_AT.1 - 8, NOTE_AT.1 + 1);
 
 fn chip(f: &mut Frame, (x0, x1): (i32, i32), c: Code, s: &str, ink: Code) {
     rect(f, Area { x0, x1, y0: CHIP_ROWS.0, y1: CHIP_ROWS.1 }, c);
-    face::text_c(f, T2.s, s, x0, x1, CHIP_BASE, ink);
+    face::text_c(f, FACE_S, s, x0, x1, CHIP_BASE, ink);
 }
 
 pub fn draw(f: &mut Frame, d: &DmmView) {
@@ -75,17 +76,16 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
         pill(f, 2, 41, Code::WHITE, "DMM", Code::BLACK);
         power_icons(f, &d.power);
     }
-    let v = d.variant;
     let shows_value = matches!(d.meter, Meter::Measuring(_));
     match d.meter {
         Meter::Measuring(r) => {
             if let Some(func) = r.func {
-                face::text(f, T2.m, func_name(func, r.input), FUNC_AT.0, FUNC_AT.1, Code::WHITE);
+                face::text(f, FACE_M, func_name(func, r.input), FUNC_AT.0, FUNC_AT.1, Code::WHITE);
             }
-            face::text_r(f, T2.s, range_text(&r, v).as_str(), RANGE_END.0, RANGE_END.1, GREY2);
-            let ink = if r.overload(v) { RED } else { Code::WHITE };
-            face::text_r(f, T2.xl, value_text(&r, v).as_str(), VALUE_END, VALUE_BASE, ink);
-            face::text(f, T2.m, unit_text(&r).as_str(), UNIT_X, VALUE_BASE, Code::WHITE);
+            face::text_r(f, FACE_S, range_text(&r).as_str(), RANGE_END.0, RANGE_END.1, GREY2);
+            let ink = if r.overload() { RED } else { Code::WHITE };
+            face::text_r(f, FACE_XL, value_text(&r).as_str(), VALUE_END, VALUE_BASE, ink);
+            face::text(f, FACE_M, unit_text(&r).as_str(), UNIT_X, VALUE_BASE, Code::WHITE);
         }
         Meter::Streaming => no_reading(
             f,
@@ -107,14 +107,14 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
     hline(f, RULE.1, RULE.2, RULE.0, LINE);
     if let Some(t) = super::stats_texts(d) {
         for (x, t) in STATS_AT.0.iter().zip(t.iter()) {
-            face::text(f, T2.s, t.as_str(), *x, STATS_AT.1, Code::WHITE);
+            face::text(f, FACE_S, t.as_str(), *x, STATS_AT.1, Code::WHITE);
         }
     }
     // A failed start already shows its fault text at the state place: the session's note of it is not drawn twice.
     let fault_shown = matches!((d.meter, d.note), (Meter::Failed, Some(Note::StartFailed)));
     let note = note_text(d.note);
     if !note.is_empty() && !fault_shown {
-        face::text(f, T2.s, note, NOTE_AT.0, NOTE_AT.1, RED);
+        face::text(f, FACE_S, note, NOTE_AT.0, NOTE_AT.1, RED);
     }
     tray::ground(f);
     for (k, &(title, value, selected)) in d.boxes.iter().enumerate() {
@@ -128,13 +128,13 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
 pub(crate) fn no_reading(f: &mut Frame, s: &str, ink: Code, last: Option<&dmm::Reading>) {
     match last.and_then(|r| Some((r, r.func?))) {
         Some((r, func)) => {
-            face::text(f, T2.m, func_name(func, r.input), FUNC_AT.0, FUNC_AT.1, Code::WHITE);
-            face::text_r(f, T2.s, s, RANGE_END.0, RANGE_END.1, ink);
-            face::text(f, T2.m, unit_text(r).as_str(), UNIT_X, VALUE_BASE, GREY2);
+            face::text(f, FACE_M, func_name(func, r.input), FUNC_AT.0, FUNC_AT.1, Code::WHITE);
+            face::text_r(f, FACE_S, s, RANGE_END.0, RANGE_END.1, ink);
+            face::text(f, FACE_M, unit_text(r).as_str(), UNIT_X, VALUE_BASE, GREY2);
         }
         None => {
-            face::text(f, T2.s, s, STATE_LEFT, STATE_BASE, ink);
+            face::text(f, FACE_S, s, STATE_LEFT, STATE_BASE, ink);
         }
     }
-    face::text_r(f, T2.xl, NO_VALUE, VALUE_END, VALUE_BASE, GREY2);
+    face::text_r(f, FACE_XL, NO_VALUE, VALUE_END, VALUE_BASE, GREY2);
 }

@@ -118,6 +118,7 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
     /// Mode of one pin 0..15: read-modify-write of its field only.
     #[inline(always)]
     pub fn set_mode(&self, pin: u8, mode: PinMode) {
+        debug_assert!(pin < 16);
         let shift = u32::from(pin % 8) * 4;
         let (field, value) = (0xF << shift, mode.at(shift));
         if pin < 8 { self.replace_low(field, value) } else { self.replace_high(field, value) }

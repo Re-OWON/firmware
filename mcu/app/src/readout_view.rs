@@ -1,11 +1,11 @@
 //! Measure readout decisions of the measure tick: Math-source gating, the statistics push on a fresh run, the
 //! MEAS_SHOW_MS latch, the chosen kinds, the Trend kind + range and the counter source. Plain inputs, no bus: the fw
 //! keeps the stats snap and the bus reads. Cold, own frames (fw memory.x T4).
-use fpgamap::{
+use fpgamap::shadow::MeasShadow;
+use scope_core::{
     fe::Channel,
     hold::{Hold, MaskCounts, trend_scaled},
     measure::{self, Kind, Source, Stats, StatsRaw, Update},
-    shadow::MeasShadow,
     start::Setup,
 };
 use ui::menu::UserSettings;

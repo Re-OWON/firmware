@@ -9,8 +9,8 @@
 use core::num::NonZeroU16;
 
 use crate::{Bus, regs};
-pub use scope_core::gen::*;
-pub use scope_core::gen_mod::*;
+use scope_core::gen::*;
+use scope_core::gen_mod::*;
 
 /// Table samples one table point (gen_jump + gen_data pair) covers: `scope_core::gen::point` reads
 /// the 8 samples of its segment and the next segment's first one.
@@ -213,7 +213,7 @@ pub fn stop<B: Bus>(bus: &mut B) {
 }
 
 /// Generator off (the fw's boot / RELOAD state): output off, band PWMs at the record's gen-off values.
-pub fn off<B: Bus>(bus: &mut B, gen_off: &crate::fe::GenOff) {
+pub fn off<B: Bus>(bus: &mut B, gen_off: &scope_core::fe::GenOff) {
     stop(bus);
     bus.set(regs::GEN_BAND_WORD, gen_off.band_word);
     bus.set(regs::GEN_BAND_REF, gen_off.band_ref);
@@ -495,7 +495,7 @@ mod tests {
                 (regs::addr::CMD_GEN_RESTART, 0)
             ]
         );
-        // per point: gen_jump then gen_data, values = gen::point of the shape's table
+        // per point: gen_jump then gen_data, values = scope_core::gen::point of the shape's table
         let s = |i| sample(Shape::Sine, Gen::default().f_uhz, i);
         for k in 0..POINTS {
             let (d, j) = point(s, k);
@@ -541,7 +541,7 @@ mod tests {
         let p = Gen { shape: Shape::Pulse { duty: 500, rise_ns: 0, fall_ns: 0 }, ..g };
         assert!(!same_table(&p, &Gen { f_uhz: 2_000_000_000, ..p }));
         let mut b = RegFile::default();
-        off(&mut b, &crate::fe::Cal::parse(table).unwrap().gen_off);
+        off(&mut b, &scope_core::fe::Cal::parse(table).unwrap().gen_off);
         assert_eq!(
             b.writes(),
             [

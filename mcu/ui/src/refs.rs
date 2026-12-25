@@ -1,6 +1,8 @@
 //! Reference waveforms R1 to R4 on the screen: the state is `scope_core::ref_shown`, the tests here
 //! run it against the menu.
-pub use fpgamap::ref_shown::{BAND_SLOT, Band, Missing, RefKey, RefMenuWrite, RefSaved, RefShown};
+pub use scope_core::ref_shown::{
+    BAND_SLOT, Band, Missing, RefKey, RefMenuWrite, RefSaved, RefShown,
+};
 
 use crate::menu::{Event, Menu, MenuId, Setting};
 
@@ -24,7 +26,7 @@ mod tests {
     use super::*;
     use crate::menu::{Event, Key, Setting};
     use crate::menu_harness::Menu;
-    use fpgamap::refwave::Info; // the menu + its choices (the fw: Menu + App::settings)
+    use scope_core::refwave::Info; // the menu + its choices (the fw: Menu + App::settings)
 
     const INFO: Info = Info { source: 0, range: 9, tb: 15, probe: 1 };
 

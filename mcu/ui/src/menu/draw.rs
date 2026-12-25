@@ -8,7 +8,7 @@ pub(crate) mod bar;
 /// First row the open menu owns (the menu tab above the status cells and the tray); the
 /// screen's menu rows, the measure readout's bottom and the panels' clearance read it.
 pub const BAR_TOP: i32 = bar::TOP;
-/// Text budget of one bar item in pixels of the T2 S face inside a tray cell.
+/// Text budget of one bar item in pixels of the S face inside a tray cell.
 pub const ITEM_TEXT_PX: i32 = bar::ITEM_TEXT_PX;
 /// The peek window (first shown entry, shown entries, column top row) for `n` entries with `current`
 /// shown (the slot-fit test reads the product's rule).
@@ -90,7 +90,7 @@ pub struct MenuView {
 }
 
 /// The menu bar's view of the menu `m` with the settings `u` and the FFT menu options `fft`.
-pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuView {
+pub fn view(m: &Menu, u: &UserSettings, fft: scope_core::fft::MenuOptions) -> MenuView {
     let Some((def, page)) = m.current() else { return MenuView { open: None } };
     let ch = match def.id {
         MenuId::Ch1 => Some(0),
@@ -118,7 +118,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
 struct Shown<'a> {
     m: &'a Menu,
     u: &'a UserSettings,
-    fft: fpgamap::fft::MenuOptions,
+    fft: scope_core::fft::MenuOptions,
     def: &'a MenuDef,
     page: (u8, u8),
 }
@@ -219,7 +219,7 @@ fn choice_entries(
 }
 
 /// The option index the Field `item` shows.
-fn field_value(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions, item: Field) -> u8 {
+fn field_value(m: &Menu, u: &UserSettings, fft: scope_core::fft::MenuOptions, item: Field) -> u8 {
     match item {
         Field::Fft(i) => i.get(fft),
         Field::Decode(i) => i.get(u.decode()),
@@ -241,7 +241,7 @@ fn field_value(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions, item:
 /// note on Hold.
 fn field_note(m: &Menu, item: Field) -> Option<&'static str> {
     match item {
-        Field::Math | Field::Trend | Field::Fft(fpgamap::fft::MenuItem::OnOff) => {
+        Field::Math | Field::Trend | Field::Fft(scope_core::fft::MenuItem::OnOff) => {
             m.note(Act::Lane1)
         }
         Field::Hold => m.note(Act::Hold),
@@ -318,12 +318,12 @@ pub(crate) const PANEL_TEXT_X: i32 = PANEL_AREA.x0 + 8;
 #[inline(never)]
 pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
     let p = PANEL_AREA;
-    rect(f, p, palette::PANEL);
+    rect(f, p, carbon::SURFACE);
     crate::draw::outline(f, p, Code::WHITE);
-    text(f, title, PANEL_TEXT_X, PANEL_TITLE_Y, palette::GREEN);
+    text(f, title, PANEL_TEXT_X, PANEL_TITLE_Y, carbon::GREEN);
 }
 
-pub(crate) use fpgamap::slow_str;
+pub(crate) use scope_core::slow_str;
 
 /// The armed key of the open page asks: title, consequence lines and "Fn: confirm   Return: cancel".
 // Cold (a prompt is up): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
@@ -431,12 +431,12 @@ mod fresh_panel_tests {
         // the dim hint text and the selection fill are look roles, never the SURFACE_HI palette index (1.3:1 on the panel)
         assert_ne!(
             crate::look::TEXT_DIM,
-            palette::PANEL,
+            carbon::SURFACE,
             "hint text must differ from the panel fill"
         );
         assert_ne!(
             crate::look::SELECT_FILL,
-            palette::PANEL,
+            carbon::SURFACE,
             "selection fill must differ from the panel fill"
         );
         assert_ne!(
@@ -449,7 +449,7 @@ mod fresh_panel_tests {
             crate::carbon::SURFACE_HI,
             "fresh hint text is not the SURFACE_HI index"
         );
-        for c in [palette::GREEN, crate::look::TEXT_DIM] {
+        for c in [carbon::GREEN, crate::look::TEXT_DIM] {
             let whole = ink_cols(
                 &img,
                 c,

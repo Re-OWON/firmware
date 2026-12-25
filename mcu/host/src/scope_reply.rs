@@ -4,13 +4,13 @@
 use crate::raw_record;
 use console::reply::fields::{BadWord, Fields, Rows, Source, of_record};
 use console::reply::keys::{ImagePanel, Setup2, Setup3};
-use fpgamap::acq::{Depth, Slope, Sweep};
-use fpgamap::channel::ChannelId;
-use fpgamap::decode_job::Idle;
-use fpgamap::fe::Coupling;
-use fpgamap::fft::{Fft, Peak, RunPeak, Size, Source as FftSource, Window};
-use fpgamap::refwave::SLOTS;
-use fpgamap::start::{AcqMode, Setup};
+use scope_core::acq::{Depth, Slope, Sweep};
+use scope_core::channel::ChannelId;
+use scope_core::decode::job::Idle;
+use scope_core::fe::Coupling;
+use scope_core::fft::{Fft, Peak, RunPeak, Size, Source as FftSource, Window};
+use scope_core::refwave::SLOTS;
+use scope_core::start::{AcqMode, Setup};
 use std::str::FromStr;
 use ui::menu::{Act, SegShown, Setting, UpgradeState, UserSettings};
 use ui::refs::{Missing, RefShown};
@@ -71,7 +71,7 @@ pub struct ScopeState {
     pub mask: bool,
     /// The Mask readout (failed, tested), the FFT run's peak, each CH1+CH2 lane's peak, the counter
     /// (channel it measured, mHz).
-    pub mask_counts: Option<fpgamap::hold::MaskCounts>,
+    pub mask_counts: Option<scope_core::hold::MaskCounts>,
     pub fft_peak: Option<RunPeak>,
     pub fft_lanes: [Option<Peak>; 2],
     pub counter: (usize, Option<u64>),
@@ -367,11 +367,11 @@ impl ScopeState {
                 user.set(c, option);
             }
             "dec" => {
-                user.set_decode(fpgamap::decode_menu::DecodeOptions::unpack(v.num()?));
+                user.set_decode(scope_core::decode::menu::DecodeOptions::unpack(v.num()?));
             }
             "why" => {
                 let word = v.next()?;
-                // every `Idle` the firmware names in `SETUP?` (decode_job.rs `Idle::word`)
+                // every `Idle` the firmware names in `SETUP?` (decode/job.rs `Idle::word`)
                 let reasons = [
                     Idle::Off,
                     Idle::LoopHold,

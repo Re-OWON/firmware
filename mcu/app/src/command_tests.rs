@@ -1,7 +1,7 @@
 //! Host tests: the key path and the SCPI path (FFT: the console FFT path, there is no SCPI FFT node) give
 //! equal register-write logs and equal Setups for timebase, channel on/off, Run/Stop, Autoset, Mode and FFT on. Both
 //! front-ends run as the fw runs them (fw keys.rs menu_key, fw scpi_link.rs remote_facts /
-//! scpi_apply, fw keys.rs fft_view_apply) over the real start sequence on a logging bus.
+//! apply_ops, fw keys.rs fft_view_apply) over the real start sequence on a logging bus.
 extern crate std;
 use crate::acquisition::StartRefused;
 use std::format;
@@ -9,18 +9,16 @@ use std::string::String;
 use std::vec::Vec;
 
 use crate::command::*;
-use crate::controls::{
-    Means, NO_MEANS, RemoteEvent, apply_menu, fft_item_store, fft_view_store, menu_choices,
-};
+use crate::controls::{Means, NO_MEANS, apply_menu, fft_item_store, fft_view_store, menu_choices};
 use crate::scpi_tree::{Facts, Instrument, Mode, Remote, SegFacts, TREE};
 use fpga_model::RegFile;
 use fpgamap::Bus;
-use fpgamap::acq::Depth;
-use fpgamap::fe::Cal;
-use fpgamap::fft::{Fft, MenuItem};
-use fpgamap::gen::Gen;
 use fpgamap::regs::addr::GEN_ON;
-use fpgamap::start::Setup;
+use scope_core::acq::Depth;
+use scope_core::fe::Cal;
+use scope_core::fft::{Fft, MenuItem};
+use scope_core::gen::Gen;
+use scope_core::start::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Scpi, Transport};
 use ui::menu::{Event, Key, Menu, UserSettings};
@@ -41,7 +39,7 @@ pub(crate) struct Engine {
     /// cal_master gives `cal` (fw Acquire::master: the parsed master record), false = it does not parse
     master: bool,
     /// the correction in force (fw Acquire::set_correction: stored for the next start)
-    correction: fpgamap::selfcal::Correction,
+    correction: scope_core::selfcal::Correction,
     /// the file-load side
     pub(crate) arb: ArbModel,
     /// the logging bus the port writes to (fw: AppPorts' `&FpgaBus`)
@@ -68,7 +66,7 @@ impl Engine {
             view: None,
             depth: None,
             master: true,
-            correction: fpgamap::selfcal::ZERO,
+            correction: scope_core::selfcal::ZERO,
             arb: ArbModel::default(),
             bus: RegFile::default(),
         }
@@ -132,17 +130,17 @@ impl Ports for Engine {
         self.picked.push(k);
         true
     }
-    fn gen_cal(&self) -> Option<fpgamap::gen::GenCal> {
+    fn gen_cal(&self) -> Option<scope_core::gen::GenCal> {
         None
     }
-    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<fpgamap::gen::GenRegs>, GenError> {
+    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<scope_core::gen::GenRegs>, GenError> {
         self.arb.sets.push(g.copied());
         self.bus.write_raw(GEN_ON, 0);
         if let Some(id) = self.arb.refuse {
             return Err(id);
         }
         // the model's registers: a recognisable word per setting (fw Acquire::set_gen returns gen::apply's GenRegs)
-        Ok(g.map(|g| fpgamap::gen::GenRegs {
+        Ok(g.map(|g| scope_core::gen::GenRegs {
             band_word: g.ampl_mv as u16,
             band_ref: 7,
             gain: 9,
@@ -163,7 +161,7 @@ impl Ports for Engine {
     fn cal_master(&self) -> Option<Cal> {
         self.master.then(|| self.cal.clone())
     }
-    fn set_correction(&mut self, c: &fpgamap::selfcal::Correction) {
+    fn set_correction(&mut self, c: &scope_core::selfcal::Correction) {
         self.correction = *c;
     }
 }
@@ -202,7 +200,7 @@ impl Unit {
                 view: None,
                 depth: None,
                 master: true,
-                correction: fpgamap::selfcal::ZERO,
+                correction: scope_core::selfcal::ZERO,
                 arb: ArbModel::default(),
                 bus: RegFile::default(),
             },
@@ -266,14 +264,14 @@ impl Unit {
     /// The fw facts from the unit state (fw remote_facts: the facts these commands read).
     fn sync(&mut self) -> Facts<'static> {
         let i = &mut self.i;
-        i.dmm = crate::scpi_tree::dmm_session();
+        i.dmm = ::dmm::Session::new();
         let mc = menu_choices(&self.app.settings, &self.engine);
         Facts {
             screen_available: true,
             stopped: self.app.acq_setup.is_some() && self.engine.stopped,
             means: NO_MEANS,
             fft_on: mc.runtime.fft.is_some(),
-            fft_size: mc.runtime.fft.unwrap_or(fpgamap::take::FftSize::K8),
+            fft_size: mc.runtime.fft.unwrap_or(scope_core::take::FftSize::K8),
             depth_override: self.engine.depth(),
             seg: SegFacts {
                 count: self.engine.seg_count,
@@ -289,7 +287,7 @@ impl Unit {
         }
     }
 
-    /// One SCPI message as the fw runs it (remote_facts, execute, scpi_apply); the reply without LF.
+    /// One SCPI message as the fw runs it (remote_facts, execute, apply_ops); the reply without LF.
     pub(crate) fn scpi(&mut self, msg: &str) -> String {
         self.scpi_between(msg, |_| ())
     }
@@ -311,7 +309,7 @@ impl Unit {
         let u = self;
         between(&mut u.app);
         if u.i.has_pending() {
-            let done = crate::scpi_link::scpi_apply(
+            let done = crate::scpi_link::apply_ops(
                 &mut u.app,
                 &mut u.engine,
                 &mut u.i,
@@ -320,7 +318,7 @@ impl Unit {
             );
             assert_eq!(done.failed, None);
             if let Some(message) = done.start_note {
-                // fw pass/scpi_link.rs scpi_apply: the note line after the app ops
+                // fw pass/scpi_link.rs apply_ops: the note line after the app ops
                 u.note.show(1000, message);
             }
         }
@@ -479,7 +477,7 @@ fn sweep_single_arms_a_finished_single_again() {
         u.scpi(msg);
         assert_eq!(u.scpi(":RUNN?;:TRIG:SWE?"), "RUN;SINGle", "{msg}");
         assert_eq!(u.app.acq_setup, Some(*u.app.user), "{msg}");
-        assert_eq!(u.app.user.sweep, fpgamap::acq::Sweep::Single, "{msg}");
+        assert_eq!(u.app.user.sweep, scope_core::acq::Sweep::Single, "{msg}");
     }
     let mut u = Unit::boot();
     u.scpi(":RUNN STOP");
@@ -575,7 +573,7 @@ fn stop_then_sweep_single_arms() {
     assert!(!u.engine.bus.writes().is_empty(), "a start");
     assert!(!u.engine.stopped);
     assert_eq!(u.scpi(":RUNN?").trim(), "RUN");
-    assert_eq!(u.app.acq_setup.map(|a| a.sweep), Some(fpgamap::acq::Sweep::Single));
+    assert_eq!(u.app.acq_setup.map(|a| a.sweep), Some(scope_core::acq::Sweep::Single));
 }
 
 /// F5: a settings recall replaces the whole Setup, so it restarts and runs even from STOP (`Command::Recall` ->
@@ -703,18 +701,45 @@ fn fft_on_key_and_console_write_the_same() {
     assert_same(&k, &s, "FFT on");
 }
 
+/// A remote stop or setup change ends the wait without a note (a tick long after the deadline shows
+/// nothing), a resume keeps it.
 #[test]
-fn a_remote_setup_change_ends_a_pending_centre_chord() {
-    let mut u = Unit::boot();
-    u.app.centre.pending = true;
-    let v = &mut u;
-    v.app.centre_remote(RemoteEvent::SetupChange);
-    assert!(!u.app.centre.pending);
+fn a_remote_stop_or_setup_change_ends_a_pending_trigger_centre_and_a_resume_keeps_it() {
+    for (before, message, keeps) in [
+        (":RUNN RUN", ":RUNN STOP", false),
+        (":RUNN RUN", ":TRIG:EDG FALL", false),
+        (":RUNN STOP", ":RUNN RUN", true),
+    ] {
+        let mut u = Unit::boot();
+        u.scpi(before);
+        assert!(!u.app.centre().pending(), "{before}");
+        let user = *u.app.user;
+        u.app.centre.start(&user, true, 1000);
+        u.scpi(message);
+        assert_eq!(u.app.centre().pending(), keeps, "{message}");
+        assert!(!u.app.centre_tick(&mut u.engine, &mut u.note, 60_000));
+        assert_eq!(u.note.tag() == "NoSig", keeps, "{message}");
+    }
+}
+
+/// A remote `:RUNN RUN` with no Trigger Centre wait pending leaves nothing pending, and a tick long
+/// after any deadline shows no note (held before 0aac907118 by a test of the chord function).
+#[test]
+fn a_remote_run_with_no_trigger_centre_wait_pending_leaves_nothing_pending() {
+    for before in [":RUNN RUN", ":RUNN STOP"] {
+        let mut u = Unit::boot();
+        u.scpi(before);
+        assert!(!u.app.centre().pending(), "{before}");
+        u.scpi(":RUNN RUN");
+        assert!(!u.app.centre().pending(), "{before}, then RUN");
+        assert!(!u.app.centre_tick(&mut u.engine, &mut u.note, 60_000), "{before}, then RUN");
+        assert_ne!(u.note.tag(), "NoSig", "{before}, then RUN");
+    }
 }
 
 /// The measure results of a CH1 record with these extremes.
-fn record_of(min: i8, max: i8) -> [Option<fpgamap::measure::Update>; 2] {
-    let levels = fpgamap::meas_stream::LevelResult {
+fn record_of(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
+    let levels = scope_core::meas_stream::SignalLevels {
         n: 1000,
         min,
         max,
@@ -725,7 +750,7 @@ fn record_of(min: i8, max: i8) -> [Option<fpgamap::measure::Update>; 2] {
         tone: None,
     };
     [
-        Some(fpgamap::measure::Update {
+        Some(scope_core::measure::Update {
             levels,
             timing: None,
             run_mean: None,
@@ -745,7 +770,7 @@ fn held_with_record(min: i8, max: i8) -> Unit {
 }
 
 #[test]
-fn trigger_center_on_a_held_record_gives_the_level_of_the_shown_record() {
+fn trigger_centre_on_a_held_record_gives_the_level_of_the_shown_record() {
     let mut u = held_with_record(-20, 80);
     let shown_pos = u.app.acq_setup().unwrap().ch[0].pos;
     u.app.user.ch[0].pos = shown_pos + 50; // moved in STOP: the held trace stays where it is
@@ -760,13 +785,13 @@ fn trigger_center_on_a_held_record_gives_the_level_of_the_shown_record() {
 }
 
 #[test]
-fn trigger_center_on_a_held_record_rescales_to_the_user_range() {
+fn trigger_centre_on_a_held_record_rescales_to_the_user_range() {
     let mut u = held_with_record(-20, 80);
     let shown = u.app.acq_setup().unwrap().ch[0];
     u.app.user.ch[0].range = shown.range + 1;
     let (a, b) = (
-        i64::from(fpgamap::fe::vdiv_uv(shown.range)),
-        i64::from(fpgamap::fe::vdiv_uv(shown.range + 1)),
+        i64::from(scope_core::fe::vdiv_uv(shown.range)),
+        i64::from(scope_core::fe::vdiv_uv(shown.range + 1)),
     );
     assert_ne!(a, b);
     let v = &mut u;
@@ -866,6 +891,8 @@ fn recall_starts_with_the_recalled_setup_and_reports_a_refused_start() {
     assert_eq!(app.apply(Command::Recall(s), &mut fresh), refused);
     let bus = &fresh.bus;
     assert_eq!((*app.user(), *app.acq_setup(), bus.writes().len()), (s, None, 0));
+    // the refusal waits as the start note for the fw to show (keys.rs recall_setup)
+    assert_eq!(app.take_start_note(), Some(ui::note::Message::CalibrationBad));
 }
 
 #[test]
@@ -940,7 +967,7 @@ fn saved_record_loads_into_user_settings() {
         view: None,
         depth: None,
         master: true,
-        correction: fpgamap::selfcal::ZERO,
+        correction: scope_core::selfcal::ZERO,
         arb: ArbModel::default(),
         bus: RegFile::default(),
     };
@@ -956,7 +983,7 @@ fn saved_record_loads_into_user_settings() {
 
     // the Setup's menu fields as the old boot derived them: put_choices + clamp_ranges on the saved Setup
     let mut old = back.current.setup;
-    fpgamap::user::put_choices(&mut old, &want.acq_choices());
+    scope_core::user::put_choices(&mut old, &want.acq_choices());
     crate::controls::clamp_ranges(&mut old, NO_MEANS);
     assert_eq!(*app.user(), old);
     assert_ne!(
@@ -997,13 +1024,13 @@ fn restarted(st: crate::command::SavedState) -> App {
 /// A saved serial trigger comes back with its protocol: CAN ID 0x123 stays CAN ID 0x123.
 #[test]
 fn can_id_trigger_survives_a_restart() {
-    use fpgamap::decode_menu::{Protocol, protocol, with_protocol};
+    use scope_core::decode::menu::{Protocol, protocol, with_protocol};
     use ui::menu::Setting;
     let mut u = UserSettings::new();
     u.set_decode(with_protocol(u.decode(), Protocol::Can));
-    u.set(Setting::TriggerType, fpgamap::acq::TrigKind::Serial as u8);
+    u.set(Setting::TriggerType, scope_core::acq::TrigKind::Serial as u8);
     for (s, digit) in
-        [(Setting::TriggerDataHi, 1), (Setting::TriggerDataMid, 2), (Setting::TriggerDataLo, 3)]
+        [(Setting::TriggerDigit2, 1), (Setting::TriggerDigit1, 2), (Setting::TriggerDigit0, 3)]
     {
         u.set(s, digit);
     }
@@ -1022,13 +1049,13 @@ fn can_id_trigger_survives_a_restart() {
 /// (the power-on ones at the boot, the current ones at the recall of such a slot).
 #[test]
 fn record_without_decode_options_loads_unchanged() {
-    use fpgamap::decode_menu::{DEFAULT, Protocol, with_protocol};
+    use scope_core::decode::menu::{DEFAULT, Protocol, with_protocol};
     use settings::{Context, Saved, SlotOp, Slots, State, decode, encode};
     use ui::menu::{SETTINGS, Setting, appended_values, saved_form};
     const OLD: usize = Setting::DecodeLo as usize;
     let mut menu: [u8; OLD] = UserSettings::new().values()[..OLD].try_into().unwrap();
-    menu[Setting::TriggerType as usize] = fpgamap::acq::TrigKind::Serial as u8;
-    menu[Setting::TriggerDataLo as usize] = 5;
+    menu[Setting::TriggerType as usize] = scope_core::acq::TrigKind::Serial as u8;
+    menu[Setting::TriggerDigit0 as usize] = 5;
     let current = State { setup: Setup::default(), menu, measures: 1 };
     let old = Saved::<OLD> {
         current,
@@ -1073,7 +1100,7 @@ fn selfcal_running() -> (Unit, u32) {
     u.app.gen.on = true;
     u.engine.correction[0][0][0] = 7; // a stale correction: the first step puts the model's in force
     assert!(u.app.selfcal_begin(&mut u.engine, 100));
-    let model = fpgamap::selfcal::SelfCal::new();
+    let model = scope_core::selfcal::SelfCal::new();
     let r = u.app.selfcal().run().expect("running");
     assert_eq!((u.app.autoset().is_none(), u.app.gen.on), (true, false));
     assert_eq!(u.engine.correction, *model.current());
@@ -1091,20 +1118,20 @@ fn selfcal_running() -> (Unit, u32) {
 fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     let (mut u, due) = selfcal_running();
     // updates before the settle time do not count
-    for _ in 0..fpgamap::selfcal::AVG_UPDATES {
+    for _ in 0..scope_core::selfcal::AVG_UPDATES {
         u.app.selfcal_measured(due.wrapping_sub(1));
     }
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
-    for _ in 0..fpgamap::selfcal::AVG_UPDATES - 1 {
+    for _ in 0..scope_core::selfcal::AVG_UPDATES - 1 {
         u.app.selfcal_measured(due);
     }
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None, "one update short");
     u.app.selfcal_measured(due);
     // the model on the same master and averaged samples decides the end
-    let mut model = fpgamap::selfcal::SelfCal::new();
+    let mut model = scope_core::selfcal::SelfCal::new();
     let want = match model.step(&u.engine.cal, [None; 2]) {
-        fpgamap::selfcal::Progress::Failed(fpgamap::selfcal::Fail::NoData, ch) => {
-            (ui::selfcal_note::SelfCalNote::Failed(fpgamap::selfcal::Fail::NoData), ch)
+        scope_core::selfcal::Progress::Failed(scope_core::selfcal::Fail::NoData, ch) => {
+            (ui::selfcal_note::SelfCalNote::Failed(scope_core::selfcal::Fail::NoData), ch)
         }
         p => panic!("zero master, no samples: {p:?}"),
     };
@@ -1115,10 +1142,10 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
         (Some(want.1), [None; 2], true)
     );
     // the end: the stored correction in force, the user Setup restarted
-    let stored = Some(fpgamap::selfcal::Correction {
-        ends: [[[3; 2]; fpgamap::fe::RANGES]; 2],
-        bw_on: [[1; fpgamap::fe::RANGES]; 2],
-        ..fpgamap::selfcal::ZERO
+    let stored = Some(scope_core::selfcal::Correction {
+        ends: [[[3; 2]; scope_core::fe::RANGES]; 2],
+        bw_on: [[1; scope_core::fe::RANGES]; 2],
+        ..scope_core::selfcal::ZERO
     });
     assert!(u.app.selfcal_end(&mut u.engine, &stored));
     assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored.unwrap(), Some(*u.app.user())));
@@ -1130,7 +1157,7 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
 /// NoData after its give-up time, not only at a key.
 #[test]
 fn a_selfcal_step_without_any_update_ends_as_no_data() {
-    use fpgamap::selfcal::Fail;
+    use scope_core::selfcal::Fail;
     use ui::selfcal_note::SelfCalNote;
     let (mut u, due) = selfcal_running();
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
@@ -1161,7 +1188,7 @@ fn selfcal_begin_without_master_starts_nothing() {
 fn selfcal_without_master_ends_no_cal() {
     let (mut u, due) = selfcal_running();
     u.engine.master = false;
-    for _ in 0..fpgamap::selfcal::AVG_UPDATES {
+    for _ in 0..scope_core::selfcal::AVG_UPDATES {
         u.app.selfcal_measured(due);
     }
     assert_eq!(
@@ -1177,10 +1204,10 @@ fn selfcal_without_master_ends_no_cal() {
     reason = "the test unwraps the value it built one line above on purpose, to keep the assertion in the form of the production call"
 )]
 fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_setup() {
-    let stored = Some(fpgamap::selfcal::Correction {
-        ends: [[[5; 2]; fpgamap::fe::RANGES]; 2],
-        bw_on: [[-2; fpgamap::fe::RANGES]; 2],
-        ..fpgamap::selfcal::ZERO
+    let stored = Some(scope_core::selfcal::Correction {
+        ends: [[[5; 2]; scope_core::fe::RANGES]; 2],
+        bw_on: [[-2; scope_core::fe::RANGES]; 2],
+        ..scope_core::selfcal::ZERO
     });
     // console / recall: no snapshot, no restart (the caller restarts)
     let (mut u, _) = selfcal_running();
@@ -1198,7 +1225,7 @@ fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_se
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
     assert_eq!(
         (u.engine.correction, *u.app.acq_setup()),
-        (fpgamap::selfcal::ZERO, Some(*u.app.user()))
+        (scope_core::selfcal::ZERO, Some(*u.app.user()))
     );
     assert_eq!(u.app.selfcal().last().map(|l| l.fail_ch()), Some(None));
     assert!(!u.app.selfcal_key_cancel(&mut u.engine, &None));
@@ -1207,7 +1234,7 @@ fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_se
 #[cfg(feature = "debug-cmds")]
 /// The halves probe of the console `SCAL HALF?`: `AVG_UPDATES` equal samples as the settled updates of the running step.
 fn probe_feed(u: &mut Unit, mean_mc: i32) {
-    use fpgamap::selfcal::{AVG_UPDATES, Sample};
+    use scope_core::selfcal::{AVG_UPDATES, Sample};
     let s = Sample { mean_milli_code: mean_mc, p2p: 0, top: 0, base: 0 };
     let crate::selfcal::SelfCalState::Run(r) = &mut u.app.selfcal else { panic!("no run") };
     for _ in 0..AVG_UPDATES {
@@ -1218,12 +1245,12 @@ fn probe_feed(u: &mut Unit, mean_mc: i32) {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_probe_stores_nothing_and_restores_the_setup() {
-    use crate::selfcal::HalfAnswer;
-    use fpgamap::fe::HalfMatch;
-    let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
-    stored.bw_on = [[1; fpgamap::fe::RANGES]; 2];
-    stored.mid = [[2; fpgamap::fe::RANGES]; 2];
+    use crate::selfcal::NoStart;
+    use scope_core::fe::HalfMatch;
+    let mut stored = scope_core::selfcal::ZERO;
+    stored.ends = [[[3, -2]; scope_core::fe::RANGES], [[-4, 5]; scope_core::fe::RANGES]];
+    stored.bw_on = [[1; scope_core::fe::RANGES]; 2];
+    stored.mid = [[2; scope_core::fe::RANGES]; 2];
     stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
     for range in [4u8, 9, 10, 13] {
         for ch in 0..2u8 {
@@ -1232,8 +1259,8 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             u.engine.cal.gain = [[963; 16], [951; 16]];
             u.engine.correction = stored;
             let user = *u.app.user();
-            let probe = fpgamap::selfcal::SelfCal::probe(&stored, ch, range);
-            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), HalfAnswer::Run);
+            let probe = scope_core::selfcal::SelfCal::probe(&stored, ch, range);
+            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), Ok(None));
             assert_eq!(*u.app.acq_setup(), Some(probe.setup()));
             let mut probing = stored;
             probing.halves = [HalfMatch::Probe; 2];
@@ -1242,12 +1269,12 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
                 "the stored cells in force, the halves as in the run"
             );
             // the same arguments again = still running; others, a Self-cal start key or a restart = refused / cancelled
-            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), HalfAnswer::Run);
+            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), Ok(None));
             assert_eq!(
                 u.app.half_probe(&mut u.engine, 100, 1 - ch, range, &stored),
-                HalfAnswer::Busy
+                Err(NoStart::Busy)
             );
-            for spot in 0..i32::from(fpgamap::selfcal::HALF_SPOTS) {
+            for spot in 0..i32::from(scope_core::selfcal::HALF_SPOTS) {
                 assert!(u.app.selfcal().run().is_some(), "position {spot} follows");
                 let pos = u.app.acq_setup().unwrap().ch[ch as usize].pos;
                 assert_eq!(pos, -60 + 5 * spot);
@@ -1266,8 +1293,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             );
             assert_eq!(*u.app.acq_setup(), Some(user));
             assert_eq!(*u.app.user(), user);
-            let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, ch, range, &stored)
-            else {
+            let Ok(Some(h)) = u.app.half_probe(&mut u.engine, 200, ch, range, &stored) else {
                 panic!("no result")
             };
             assert_eq!((h.ch, h.range), (ch, range));
@@ -1279,7 +1305,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             );
             assert!(u.app.selfcal().run().is_none(), "a result is answered without a new run");
             // the first answer consumed it: the same query measures again and never repeats the old result
-            assert_eq!(u.app.half_probe(&mut u.engine, 300, ch, range, &stored), HalfAnswer::Run);
+            assert_eq!(u.app.half_probe(&mut u.engine, 300, ch, range, &stored), Ok(None));
             assert!(u.app.selfcal().run().is_some());
         }
     }
@@ -1290,25 +1316,24 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
 /// from planted halves whose stored trim is -3), a reading beyond the Self-cal's limit or a failed sweep gives none.
 #[test]
 fn half_trim_is_the_probe_at_the_selfcal_range() {
-    use crate::selfcal::{HALF_RANGE, HalfAnswer};
-    use fpgamap::fe::HalfMatch;
-    use fpgamap::selfcal::Fail;
-    let mut stored = fpgamap::selfcal::ZERO;
+    use crate::selfcal::HALF_RANGE;
+    use scope_core::fe::HalfMatch;
+    use scope_core::selfcal::Fail;
+    let mut stored = scope_core::selfcal::ZERO;
     stored.halves = [HalfMatch::measured(16000, -3), HalfMatch::measured(16500, -3)];
     for (centre_mc, want) in [(2000, Ok(-2)), (40_000, Err(Fail::Range))] {
         let mut u = with_autoset();
         u.app.autoset = None;
         u.engine.cal.gain = [[963; 16], [951; 16]];
         u.engine.correction = stored;
-        assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, HALF_RANGE, &stored), HalfAnswer::Run);
-        for _ in 0..fpgamap::selfcal::HALF_SPOTS {
+        assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, HALF_RANGE, &stored), Ok(None));
+        for _ in 0..scope_core::selfcal::HALF_SPOTS {
             let due = u.app.selfcal().run().unwrap().due_ms();
             probe_feed(&mut u, -centre_mc / 2); // (own - other) / 2 = -centre / 2
             assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
         }
         assert_eq!(u.engine.correction, stored, "nothing stored by the probe itself");
-        let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, 1, HALF_RANGE, &stored)
-        else {
+        let Ok(Some(h)) = u.app.half_probe(&mut u.engine, 200, 1, HALF_RANGE, &stored) else {
             panic!("no result")
         };
         assert_eq!(h.trim(), want);
@@ -1318,13 +1343,13 @@ fn half_trim_is_the_probe_at_the_selfcal_range() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
-    use crate::selfcal::{SweepAnswer, SweepEvent};
-    use fpgamap::fe::HalfMatch;
-    use fpgamap::selfcal::{SWEEP_POINTS, SelfCal};
-    let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
-    stored.bw_on = [[1; fpgamap::fe::RANGES]; 2];
-    stored.mid = [[2; fpgamap::fe::RANGES]; 2];
+    use crate::selfcal::{NoStart, SweepEvent};
+    use scope_core::fe::HalfMatch;
+    use scope_core::selfcal::{SWEEP_POINTS, SelfCal};
+    let mut stored = scope_core::selfcal::ZERO;
+    stored.ends = [[[3, -2]; scope_core::fe::RANGES], [[-4, 5]; scope_core::fe::RANGES]];
+    stored.bw_on = [[1; scope_core::fe::RANGES]; 2];
+    stored.mid = [[2; scope_core::fe::RANGES]; 2];
     stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
     for ch in 0..2u8 {
         let mut u = with_autoset();
@@ -1333,21 +1358,21 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
         u.engine.correction = stored;
         let user = *u.app.user();
         let sweep = SelfCal::sweep(&stored, ch, 10);
-        assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), SweepAnswer::Run);
+        assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), Ok(None));
         assert_eq!(*u.app.acq_setup(), Some(sweep.setup()));
         // the plain probe and other arguments are refused while it runs
         assert_eq!(
             u.app.half_probe(&mut u.engine, 100, ch, 10, &stored),
-            crate::selfcal::HalfAnswer::Busy
+            Err(crate::selfcal::NoStart::Busy)
         );
-        assert_eq!(u.app.half_sweep(&mut u.engine, 100, 1 - ch, 10, &stored), SweepAnswer::Busy);
+        assert_eq!(u.app.half_sweep(&mut u.engine, 100, 1 - ch, 10, &stored), Err(NoStart::Busy));
         for idx in 0..SWEEP_POINTS {
             // probe words first (mean D = -3000), then the sum words (mean S = 1000): own = -2000, other = 4000
             assert_eq!(u.engine.correction.halves, [HalfMatch::Probe; 2], "idx {idx}");
             for mean in [-3000, 1000] {
                 assert_eq!(
                     u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored),
-                    SweepAnswer::Run,
+                    Ok(None),
                     "no position before its records"
                 );
                 let due = u.app.selfcal().run().unwrap().due_ms();
@@ -1362,12 +1387,12 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
             probe_feed(&mut u, 5000);
             assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None);
             let (even, odd) = if ch == 0 { (-2000, 4000) } else { (4000, -2000) };
-            let want =
-                SweepEvent::Point(fpgamap::selfcal::SweepPoint { idx, even_mc: even, odd_mc: odd });
-            assert_eq!(
-                u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored),
-                SweepAnswer::Event(want)
-            );
+            let want = SweepEvent::Point(scope_core::selfcal::SweepPoint {
+                idx,
+                even_mc: even,
+                odd_mc: odd,
+            });
+            assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), Ok(Some(want)));
         }
         // ended with the last position: nothing stored, the correction in force and the user's acquisition back
         assert_eq!(
@@ -1385,7 +1410,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
     let mut u = with_autoset();
     u.app.autoset = None;
     u.engine.correction = stored;
-    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), SweepAnswer::Run);
+    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
     assert_eq!((u.engine.correction, u.app.selfcal().run().is_none()), (stored, true));
 }
@@ -1395,17 +1420,17 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_sweep_answers_the_position_when_the_next_does_not_start() {
-    use crate::selfcal::{SweepAnswer, SweepEvent};
-    use fpgamap::selfcal::{SWEEP_POINTS, SelfCal};
-    let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
-    stored.halves = [fpgamap::fe::HalfMatch::measured(16000, 3); 2];
+    use crate::selfcal::SweepEvent;
+    use scope_core::selfcal::{SWEEP_POINTS, SelfCal};
+    let mut stored = scope_core::selfcal::ZERO;
+    stored.ends = [[[3, -2]; scope_core::fe::RANGES], [[-4, 5]; scope_core::fe::RANGES]];
+    stored.halves = [scope_core::fe::HalfMatch::measured(16000, 3); 2];
     let mut u = with_autoset();
     u.app.autoset = None;
     u.engine.cal.gain = [[963; 16], [951; 16]];
     u.engine.correction = stored;
     let _ = SelfCal::sweep(&stored, 0, 10);
-    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), SweepAnswer::Run);
+    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     for mean in [-3000, 1000] {
         let due = u.app.selfcal().run().unwrap().due_ms();
         probe_feed(&mut u, mean);
@@ -1415,13 +1440,13 @@ fn half_sweep_answers_the_position_when_the_next_does_not_start() {
     assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None);
     u.engine.master = false; // acquire.rs start_gate: the next start is refused
     let first = u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored);
-    assert!(matches!(first, SweepAnswer::Event(SweepEvent::Point(p)) if p.idx == 0), "{first:?}");
+    assert!(matches!(first, Ok(Some(SweepEvent::Point(p))) if p.idx == 0), "{first:?}");
     // the rest of the sweep: each position that cannot be measured is answered, then it ends
     for _ in 1..SWEEP_POINTS {
         let ev = u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored);
         // APP-150: the reason is "the acquisition did not start" (6), not "no data" (0)
         assert!(
-            matches!(ev, SweepAnswer::Event(SweepEvent::Failed(_, fpgamap::selfcal::Fail::NoAcq))),
+            matches!(ev, Ok(Some(SweepEvent::Failed(_, scope_core::selfcal::Fail::NoAcq)))),
             "{ev:?}"
         );
     }
@@ -1433,18 +1458,17 @@ fn half_sweep_answers_the_position_when_the_next_does_not_start() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn an_unread_sweep_position_ends_the_sweep() {
-    use crate::selfcal::SweepAnswer;
-    use fpgamap::selfcal::SelfCal;
-    let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
-    stored.halves = [fpgamap::fe::HalfMatch::measured(16000, 3); 2];
+    use scope_core::selfcal::SelfCal;
+    let mut stored = scope_core::selfcal::ZERO;
+    stored.ends = [[[3, -2]; scope_core::fe::RANGES], [[-4, 5]; scope_core::fe::RANGES]];
+    stored.halves = [scope_core::fe::HalfMatch::measured(16000, 3); 2];
     let mut u = with_autoset();
     u.app.autoset = None;
     u.engine.cal.gain = [[963; 16], [951; 16]];
     u.engine.correction = stored;
     let user = *u.app.user();
     let _ = SelfCal::sweep(&stored, 0, 10);
-    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), SweepAnswer::Run);
+    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     // position 0 is done after two records (the second at `done`) and waits for the console
     let mut done = 0;
     for mean in [-3000, 1000] {
@@ -1466,21 +1490,20 @@ fn an_unread_sweep_position_ends_the_sweep() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_probe_without_master_answers_no_master() {
-    use crate::selfcal::HalfAnswer;
-    use fpgamap::fe::HalfMatch;
-    use fpgamap::selfcal::Fail;
-    let mut stored = fpgamap::selfcal::ZERO;
+    use scope_core::fe::HalfMatch;
+    use scope_core::selfcal::Fail;
+    let mut stored = scope_core::selfcal::ZERO;
     stored.halves = [HalfMatch::measured(16000, -3), HalfMatch::measured(16500, -3)];
     let mut u = with_autoset();
     u.app.autoset = None;
     u.engine.cal.gain = [[963; 16], [951; 16]];
     u.engine.correction = stored;
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, 10, &stored), HalfAnswer::Run);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, 10, &stored), Ok(None));
     u.engine.master = false;
     let due = u.app.selfcal().run().unwrap().due_ms();
     probe_feed(&mut u, 1000);
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
-    let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, 1, 10, &stored) else {
+    let Ok(Some(h)) = u.app.half_probe(&mut u.engine, 200, 1, 10, &stored) else {
         panic!("no result")
     };
     assert_eq!(h.trim(), Err(Fail::NoMaster));
@@ -1489,15 +1512,15 @@ fn half_probe_without_master_answers_no_master() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_probe_cancel_and_busy() {
-    use crate::selfcal::HalfAnswer;
-    let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[7, 1]; fpgamap::fe::RANGES]; 2];
-    stored.halves = [fpgamap::fe::HalfMatch::measured(16100, 1); 2];
+    use crate::selfcal::NoStart;
+    let mut stored = scope_core::selfcal::ZERO;
+    stored.ends = [[[7, 1]; scope_core::fe::RANGES]; 2];
+    stored.halves = [scope_core::fe::HalfMatch::measured(16100, 1); 2];
     // a key: the in-force correction (not the saved one) back, no result, no Self-cal end
     let mut u = with_autoset();
     u.app.autoset = None;
     u.engine.correction = stored;
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Run);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
     assert_eq!(
         (u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()),
@@ -1506,16 +1529,16 @@ fn half_probe_cancel_and_busy() {
     assert_eq!(*u.app.acq_setup(), Some(*u.app.user()));
     assert!(matches!(u.app.selfcal(), crate::selfcal::SelfCalState::Idle));
     // a console restart
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Run);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     assert!(u.app.selfcal_cancel(&mut u.engine, &None));
     assert_eq!(u.engine.correction, stored);
     // a Self-cal run refuses a probe
     let (mut u, _) = selfcal_running();
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Busy);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), Err(NoStart::Busy));
     // a running autoset refuses it
     let mut u = with_autoset();
     assert!(u.app.autoset().is_some());
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Busy);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), Err(NoStart::Busy));
 }
 
 #[test]
@@ -1564,18 +1587,18 @@ fn gen_render_failed_turns_the_output_off_with_the_note() {
 }
 
 /// The Measure > FFT menu sequence On, Zoom x2, Mode Average, Unit Linear, Window Rect must leave a
-/// drawable spectrum. Rows are those of the shadow's view trace (fpgamap::fft_view: Trace::update +
-/// rows) for a tone at code 1600 over a floor at 300 (FPGA units: 0 dBFS is ~1792..1920). The Unit
-/// press must move the dB reference off 0: a reference below every code makes linear `e <= 0` =
-/// full scale for ALL columns, one flat row-99 line and no trace.
+/// drawable spectrum. Rows are those of the shadow's view trace (scope_core::fft_view:
+/// Trace::update + rows) for a tone at code 1600 over a floor at 300 (FPGA units: 0 dBFS is
+/// ~1792..1920). The Unit press must move the dB reference off 0: a reference below every code
+/// makes linear `e <= 0` = full scale for ALL columns, one flat row-99 line and no trace.
 #[test]
 fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
-    use fpgamap::fft_view::Trace;
+    use scope_core::fft_view::Trace;
     let rows_of = |view: &Fft| {
-        let mut cols = [300i16; fpgamap::fft_mcu::COLUMNS];
+        let mut cols = [300i16; scope_core::fft_mcu::COLUMNS];
         cols[100] = 1600;
         let mut t = Trace::new();
-        let floor = fpgamap::fft::Peak { bin: 0, code: fpgamap::fft_mcu::FLOOR_CODE };
+        let floor = scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE };
         t.update(&cols, view.mode, view.avg_k, floor);
         t.rows(view)
     };
@@ -1598,9 +1621,9 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
     let v = menu.view.unwrap();
     assert!(
         v.on && v.zoom == 1
-            && v.mode == fpgamap::fft::Mode::Average
-            && v.unit == fpgamap::fft::Unit::Linear
-            && v.window == fpgamap::fft::Window::Rect,
+            && v.mode == scope_core::fft::Mode::Average
+            && v.unit == scope_core::fft::Unit::Linear
+            && v.window == scope_core::fft::Window::Rect,
         "{v:?}"
     );
     let rows = rows_of(&v);
@@ -1627,12 +1650,12 @@ fn fft_menu_sequence_draws_a_spectrum_like_the_console_command() {
 #[test]
 fn console_fft_view_math_follows_the_menu_guard() {
     let math_view =
-        Fft { on: true, source: fpgamap::fft::Source::Math, zoom: 2, ..Default::default() };
+        Fft { on: true, source: scope_core::fft::Source::Math, zoom: 2, ..Default::default() };
     let mut off = Engine::default_for_fft_test();
     fft_view_store(&mut Menu::new(), &mut UserSettings::new(), &math_view, &mut off);
     let v = off.view.unwrap();
     assert!(
-        v.on && v.source == fpgamap::fft::Source::Ch1 && v.zoom == 2,
+        v.on && v.source == scope_core::fft::Source::Ch1 && v.zoom == 2,
         "Math off: CH1, rest kept: {v:?}"
     );
     // the menu path: Source stepped to Math then Math switched off gives the same view
@@ -1666,7 +1689,7 @@ fn gen_next(u: &mut Unit, n: usize) {
 /// off the request is made too (the table loads, the output stays off); the output state stays the settings' own.
 #[test]
 fn gen_type_file_slot_is_requested_not_rendered() {
-    use fpgamap::gen::Shape;
+    use scope_core::gen::Shape;
     let mut u = Unit::boot();
     gen_type_row(&mut u);
     gen_next(&mut u, 15); // built-in 15: output off, no write
@@ -1726,7 +1749,7 @@ fn gen_type_revert_goes_back_then_to_builtin_0() {
     assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
     assert_eq!(
         (u.app.gen_settings().kind, u.app.gen_settings().arb()),
-        (fpgamap::gen_settings::Kind::Arb, 0),
+        (scope_core::gen_settings::Kind::Arb, 0),
         "no previous: built-in 0"
     );
     // the kind goes back too: Sine -> Arb with a file Type (the Type value is already a file slot)
@@ -1737,14 +1760,14 @@ fn gen_type_revert_goes_back_then_to_builtin_0() {
     assert_eq!(u.app.apply(Command::GenKey(Key::F1), &mut u.engine), Ok(true)); // DC -> Sine
     assert_eq!(u.app.apply(Command::GenKey(Key::F1), &mut u.engine), Ok(true)); // Sine -> Square
     assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
-    assert_eq!(u.app.gen_settings().kind, fpgamap::gen_settings::Kind::Sine);
+    assert_eq!(u.app.gen_settings().kind, scope_core::gen_settings::Kind::Sine);
 }
 
 /// The failed entry onto the Arb kind (F1 from a shape whose Type value still holds a file slot) leaves that shape with
 /// built-in 0: the next F1 reaches Arb again at built-in 0, not at the failing slot.
 #[test]
 fn gen_f1_reaches_arb_after_a_failed_entry() {
-    use fpgamap::gen_settings::Kind;
+    use scope_core::gen_settings::Kind;
     let mut u = Unit::boot();
     gen_type_row(&mut u);
     gen_next(&mut u, 16); // Arb, ARB1
@@ -1777,7 +1800,7 @@ fn gen_f1_reaches_arb_after_a_failed_entry() {
     assert!(
         u.engine.arb.sets[sets..]
             .iter()
-            .all(|g| !matches!(g.map(|g| g.shape), Some(fpgamap::gen::Shape::File(_)))),
+            .all(|g| !matches!(g.map(|g| g.shape), Some(scope_core::gen::Shape::File(_)))),
         "no file requested"
     );
 }
@@ -1789,7 +1812,7 @@ fn gen_f1_reaches_arb_after_a_failed_entry() {
 /// revert of the revert = built-in 0, replayed as a built-in table. The row never names a Type the engine was not asked for.
 #[test]
 fn gen_two_type_keys_before_one_pass() {
-    use fpgamap::gen::Shape;
+    use scope_core::gen::Shape;
     let mut u = Unit::boot();
     gen_type_row(&mut u);
     gen_next(&mut u, 15); // built-in 15
@@ -1872,7 +1895,7 @@ fn gen_type_key_after_a_failed_slot_on_the_other_side() {
 /// the wrap to built-in 0. Down walks back the same way from UART to ARB1.
 #[test]
 fn gen_type_next_walks_past_missing_files() {
-    use fpgamap::gen::Shape;
+    use scope_core::gen::Shape;
     fn key_then_load(u: &mut Unit, key: Key) -> u8 {
         assert_eq!(u.app.apply(Command::GenKey(key), &mut u.engine), Ok(true));
         if u.app.gen_settings().file_slot().is_some_and(|n| n != 1) {
@@ -1946,7 +1969,7 @@ fn gen_type_next_walks_past_missing_files() {
     assert_eq!(u5.app.apply(Command::GenArbRevert, &mut u5.engine), Ok(true));
     assert_eq!(
         (u5.app.gen_settings().kind, u5.app.gen_settings().arb()),
-        (fpgamap::gen_settings::Kind::Arb, 0)
+        (scope_core::gen_settings::Kind::Arb, 0)
     );
     assert_eq!(u5.app.apply(Command::GenKey(Key::F2), &mut u5.engine), Ok(true));
     assert_eq!(u5.app.gen_settings().arb(), 18, "ARB3: the failed slot (ARB2) + 1");
@@ -1956,7 +1979,7 @@ fn gen_type_next_walks_past_missing_files() {
 /// goes through (the pass aborts the load); SCPI / console get the busy error, GEN OFF always goes through.
 #[test]
 fn gen_edits_while_a_file_load_runs() {
-    use fpgamap::gen_settings::Field;
+    use scope_core::gen_settings::Field;
     let mut u = Unit::boot();
     gen_type_row(&mut u);
     gen_next(&mut u, 16); // ARB1, output off
@@ -2001,7 +2024,7 @@ fn gen_edits_while_a_file_load_runs() {
     assert!(u.app.gen_take(&mut u.engine, Some(g)).is_ok());
     u.engine.arb.loading = true;
     let snap = *u.app.gen_settings();
-    let r = u.app.gen_take(&mut u.engine, Some(fpgamap::gen::Gen { f_uhz: g.f_uhz * 2, ..g }));
+    let r = u.app.gen_take(&mut u.engine, Some(scope_core::gen::Gen { f_uhz: g.f_uhz * 2, ..g }));
     assert_eq!((r.err(), *u.app.gen_settings()), (Some(scpi::Error::SETTINGS_CONFLICT), snap));
     assert!(u.app.gen_take(&mut u.engine, None).is_ok());
     assert!(!u.app.gen_settings().on);
@@ -2015,7 +2038,7 @@ fn gen_edits_while_a_file_load_runs() {
 /// alternate field (the Mod key would have cleared it) and its row: only the note differs.
 #[test]
 fn refused_mod_key_keeps_the_screens_alternate_field() {
-    use fpgamap::gen_settings::ModMode;
+    use scope_core::gen_settings::ModMode;
     use ui::gen_screen::Row;
     let mut u = Unit::boot();
     u.app.gen.set_mod_mode(ModMode::Am);
@@ -2199,7 +2222,7 @@ fn segments_menu_follows_scpi_and_segment_next_wraps() {
 /// same screen state.
 #[test]
 fn gen_console_command_equals_the_old_direct_path() {
-    use fpgamap::gen::{Gen, Load, Shape};
+    use scope_core::gen::{Gen, Load, Shape};
     let g = Gen {
         shape: Shape::Sine,
         f_uhz: 2_000_000_000,
@@ -2292,7 +2315,7 @@ fn scpi_menu_op_syncs_after_the_load() {
     assert_eq!(run, Run::Complete);
     assert!(u.i.has_pending());
     let mut seen = None;
-    let done = crate::scpi_link::scpi_apply(
+    let done = crate::scpi_link::apply_ops(
         &mut u.app,
         &mut u.engine,
         &mut u.i,
@@ -2316,7 +2339,7 @@ fn settings_setters_match_the_direct_writes() {
     let mut want = UserSettings::new();
     app.set_log_running(true);
     want.set_log_running(true);
-    app.set_hold(fpgamap::hold::HoldMode::Normal);
+    app.set_hold(scope_core::hold::HoldMode::Normal);
     want.set_hold(0);
     app.advance_file_number();
     ui::menu::advance_file_number(&mut want);
@@ -2327,7 +2350,7 @@ fn settings_setters_match_the_direct_writes() {
     assert_eq!(app.settings().get(Setting::FileNumber), want.get(Setting::FileNumber));
 
     // menu keys: App::menu_key / menu_overlay_key = Menu::key / overlay_key on the same choices
-    let fft = fpgamap::fft::MenuOptions::default();
+    let fft = scope_core::fft::MenuOptions::default();
     let (mut m_app, mut m_want) = (Menu::new(), Menu::new());
     for key in [Key::F1, Key::F2, Key::Down, Key::F3] {
         assert_eq!(app.menu_key(&mut m_app, fft, key, 1000), m_want.key(&mut want, fft, key, 1000));
@@ -2344,7 +2367,7 @@ fn settings_setters_match_the_direct_writes() {
 /// console (`App::gen_take`) arms no failed-slot step: the next F2 steps from the shown Type.
 #[test]
 fn gen_type_failed_select_from_scpi_or_console_does_not_steer_the_key() {
-    use fpgamap::gen_settings::Field;
+    use scope_core::gen_settings::Field;
     let mut u = Unit::boot();
     gen_type_row(&mut u);
     gen_next(&mut u, 15); // built-in 15
@@ -2406,30 +2429,30 @@ fn gen_type_failed_slot_ends_on_a_drive_change() {
 
 #[cfg(feature = "debug-cmds")]
 /// The generator as `SCAL GAIN` asks for it, on a unit with a stored correction in force.
-fn gain_unit() -> (Unit, fpgamap::selfcal::Correction) {
-    use fpgamap::fe::HalfMatch;
-    use fpgamap::gen_settings::Field;
+fn gain_unit() -> (Unit, scope_core::selfcal::Correction) {
+    use scope_core::fe::HalfMatch;
+    use scope_core::gen_settings::Field;
     let mut u = Unit::boot();
-    let mut stored = fpgamap::selfcal::ZERO;
-    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
+    let mut stored = scope_core::selfcal::ZERO;
+    stored.ends = [[[3, -2]; scope_core::fe::RANGES], [[-4, 5]; scope_core::fe::RANGES]];
     stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
     u.engine.correction = stored;
     u.app.gen.on = true;
-    u.app.gen.set(Field::Freq, fpgamap::half_gain::TONE_UHZ as i64);
-    assert_eq!(u.app.gen.f_uhz(), fpgamap::half_gain::TONE_UHZ);
+    u.app.gen.set(Field::Freq, scope_core::half_gain::TONE_UHZ as i64);
+    assert_eq!(u.app.gen.f_uhz(), scope_core::half_gain::TONE_UHZ);
     (u, stored)
 }
 
 #[cfg(feature = "debug-cmds")]
 /// One settled update of channel `ch` whose tone bin has `amp` codes; the levels are those of a sine of 66 codes.
 fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
-    use fpgamap::meas_stream::LevelResult;
-    let bin = fpgamap::tone::Bin {
+    use scope_core::meas_stream::SignalLevels;
+    let bin = scope_core::tone::Bin {
         re: (amp * 16384.0) as i32,
         im: 0,
         step: core::num::NonZeroU32::new(1).unwrap(),
     };
-    let levels = LevelResult {
+    let levels = SignalLevels {
         n: 1000,
         min: -66,
         max: 66,
@@ -2440,7 +2463,7 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
         tone: Some(bin),
     };
     u.app.meas_last = [None; 2];
-    u.app.meas_last[ch as usize] = Some(fpgamap::measure::Update {
+    u.app.meas_last[ch as usize] = Some(scope_core::measure::Update {
         levels,
         timing: None,
         run_mean: None,
@@ -2451,8 +2474,8 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
 
 #[cfg(feature = "debug-cmds")]
 /// Feeds a running gain measurement with the bins of the ratio `k` = other / own to its end, from `ms` on.
-fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &fpgamap::selfcal::Correction, mut ms: u32) {
-    use fpgamap::fe::HalfMatch;
+fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &scope_core::selfcal::Correction, mut ms: u32) {
+    use scope_core::fe::HalfMatch;
     let s = 66.0;
     let skew = 1.0 - k * f64::from(HalfMatch::SKEW_WORD) / 1024.0;
     let kinds = [
@@ -2463,7 +2486,7 @@ fn gain_run(u: &mut Unit, ch: u8, k: f64, back: &fpgamap::selfcal::Correction, m
     for (words, amp, wait) in kinds {
         assert_eq!(
             u.engine.correction,
-            fpgamap::selfcal::Correction { halves: [words; 2], ..*back }
+            scope_core::selfcal::Correction { halves: [words; 2], ..*back }
         );
         let due = ms + wait;
         for _ in 0..3 {
@@ -2488,10 +2511,10 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         let (user, gen) = (*u.app.user(), *u.app.gen);
         assert_eq!(u.app.tone_uhz(false), None);
         assert_eq!(u.app.half_gain(&mut u.engine, 1000, ch, &stored), GainAnswer::Run);
-        assert_eq!(*u.app.acq_setup(), Some(fpgamap::half_gain::GainRun::new(ch).setup()));
+        assert_eq!(*u.app.acq_setup(), Some(scope_core::half_gain::GainRun::new(ch).setup()));
         assert_eq!(
             u.app.tone_uhz(false),
-            Some(fpgamap::half_gain::TONE_UHZ),
+            Some(scope_core::half_gain::TONE_UHZ),
             "the measure reads bin the tone"
         );
         assert!(u.app.selfcal().run().is_none(), "no Self-cal");
@@ -2503,11 +2526,11 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         assert_eq!(u.app.half_gain(&mut u.engine, 1001, 1 - ch, &stored), GainAnswer::Busy);
         assert_eq!(
             u.app.half_probe(&mut u.engine, 1001, ch, 10, &stored),
-            crate::selfcal::HalfAnswer::Busy
+            Err(crate::selfcal::NoStart::Busy)
         );
         assert_eq!(
             u.app.half_sweep(&mut u.engine, 1001, ch, 10, &stored),
-            crate::selfcal::SweepAnswer::Busy
+            Err(crate::selfcal::NoStart::Busy)
         );
         gain_run(&mut u, ch, k, &stored, 1000);
         assert_eq!(
@@ -2541,11 +2564,11 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
 #[cfg(feature = "debug-cmds")]
 fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
     use crate::selfcal::GainAnswer;
-    use fpgamap::gen_settings::{Field, Kind};
+    use scope_core::gen_settings::{Field, Kind, ModMode};
     let spoil: [(GainAnswer, fn(&mut Unit)); 8] = [
         (GainAnswer::GenOff, |u| u.app.gen.on = false),
         (GainAnswer::GenNotSine, |u| u.app.gen.set_kind(Kind::Square)),
-        (GainAnswer::GenModulated, |u| u.app.gen.set_mod_mode(fpgamap::gen_settings::ModMode::Am)),
+        (GainAnswer::GenModulated, |u| u.app.gen.set_mod_mode(ModMode::Am)),
         (GainAnswer::GenFreq, |u| {
             u.app.gen.set(Field::Freq, 1_000_000_000_000);
         }),
@@ -2581,8 +2604,8 @@ fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
 #[test]
 fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     use crate::selfcal::{GainAnswer, GainStop};
-    use fpgamap::gen_settings::Field;
-    use fpgamap::half_gain::GainFail;
+    use scope_core::gen_settings::Field;
+    use scope_core::half_gain::GainFail;
     let start = || {
         let (mut u, stored) = gain_unit();
         assert_eq!(u.app.half_gain(&mut u.engine, 0, 0, &stored), GainAnswer::Run);
@@ -2590,7 +2613,7 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
         (u, stored)
     };
     // the correction that was in force comes back, not the stored one (a console SCAL SET override)
-    let other = Some(fpgamap::selfcal::ZERO);
+    let other = Some(scope_core::selfcal::ZERO);
     let (mut u, stored) = start();
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &other));
     assert_eq!(
@@ -2641,6 +2664,47 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     );
 }
 
+/// A gain measurement whose measure updates stop ends like a Self-cal step without data, not
+/// never: as no signal, with the correction in force before it and the user's acquisition back.
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn half_gain_without_any_update_ends_as_no_signal() {
+    use crate::selfcal::{GainAnswer, GainStop};
+    use scope_core::half_gain::GainFail;
+    let (mut u, stored) = gain_unit();
+    assert_eq!(u.app.half_gain(&mut u.engine, 0, 0, &stored), GainAnswer::Run);
+    assert!(u.engine.correction != stored);
+    assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None, "still inside the wait");
+    assert_eq!(u.app.half_gain(&mut u.engine, 1000, 0, &stored), GainAnswer::Run);
+    // the wait is bounded by the update period of the step: 600 s are far over it
+    assert_eq!(u.app.selfcal_step(&mut u.engine, 600_000), None);
+    assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored, Some(*u.app.user())));
+    assert!(!u.app.selfcal().active());
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 600_001, 0, &stored),
+        GainAnswer::Done(Err(GainStop::Signal(GainFail::NoSignal)))
+    );
+}
+
+/// The bound is per kind of record and starts again with the next kind, so a run that gets its
+/// updates is not cut: 18 updates 1 s apart (over the bound of the first kind, 8 x 2 x 650 ms)
+/// are still a running measurement.
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn half_gain_with_updates_is_not_given_up() {
+    use crate::selfcal::GainAnswer;
+    let (mut u, stored) = gain_unit();
+    assert_eq!(u.app.half_gain(&mut u.engine, 0, 0, &stored), GainAnswer::Run);
+    let mut ms = 650;
+    for _ in 0..18 {
+        gain_feed(&mut u, 0, 66.0, ms);
+        assert_eq!(u.app.selfcal_step(&mut u.engine, ms), None);
+        ms += 1000;
+        assert_eq!(u.app.half_gain(&mut u.engine, ms, 0, &stored), GainAnswer::Run, "at {ms} ms");
+    }
+    assert!(ms > 18_000);
+}
+
 /// `*RST` with Invert On: the Setup and the menu's Invert choice both end Off, so the next menu apply changes nothing.
 #[test]
 fn reset_clears_invert_in_the_menu_choices() {
@@ -2686,7 +2750,7 @@ mod scpi_garbage;
 /// The levels saved with a calibration that reaches beyond the built-in limit come back whole.
 #[test]
 fn saved_generator_levels_are_restored_within_the_calibration() {
-    let band = |lo_mv, lo_gain, hi_mv| fpgamap::gen::Band {
+    let band = |lo_mv, lo_gain, hi_mv| scope_core::gen::Band {
         word: 1,
         lo_mv,
         lo_gain,
@@ -2694,20 +2758,20 @@ fn saved_generator_levels_are_restored_within_the_calibration() {
         hi_gain: 40_000,
     };
     let (low, top) = (band(20, 1000, 500), band(501, 3000, 8000));
-    let cal = fpgamap::gen::GenCal {
+    let cal = scope_core::gen::GenCal {
         bands: [low, top, low, low, low],
         n_bands: 2,
         flat_mode: 1,
         flat: [0; 7],
         line: [-1000, 8000, 1000, 5000],
     };
-    let mut set = fpgamap::gen_settings::GenSettings::new();
+    let mut set = scope_core::gen_settings::GenSettings::new();
     set.set_cal(&cal);
     set.set_high_z(true);
-    set.set(fpgamap::gen_settings::Field::Ampl, 7000);
+    set.set(scope_core::gen_settings::Field::Ampl, 7000);
     let mut app = App::new(Setup::default(), UserSettings::new());
     assert!(app.restore_gen(&set.saved_bytes(), Some(&cal)));
-    assert_eq!(app.gen_settings().get(fpgamap::gen_settings::Field::Ampl), 7000);
+    assert_eq!(app.gen_settings().get(scope_core::gen_settings::Field::Ampl), 7000);
 }
 
 #[test]

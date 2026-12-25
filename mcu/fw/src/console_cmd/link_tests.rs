@@ -84,3 +84,22 @@ fn queue_reply_marks_a_dropped_reply_once() {
     queue_reply(&mut q, b"x");
     assert_eq!(q.pending(), b"x");
 }
+
+/// A console query that waits for its record is answered from its own line, the rest of the
+/// message too; the line typed behind it runs after it.
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn a_waiting_query_resumes_with_the_rest_of_its_message() {
+    let mut h = Harness::boot(drive_with(&[]));
+    h.type_half_line("SCPI :DATA:WAVE:SCREEN:CH1?;*IDN?\nNOTE?\n");
+    assert_ne!(h.s.usb.instrument.suspended, app::scpi_tree::Suspended::Idle);
+    let mut left = 2000;
+    while h.s.usb.scpi.busy() {
+        assert_ne!(left, 0, "the query did not end");
+        left -= 1;
+        h.passes(1);
+    }
+    let reply = h.line("ID?");
+    let at = |text: &str| reply.find(text).unwrap_or_else(|| panic!("no {text:?} in {reply:?}"));
+    assert!(at("HDS307S") < at("NOTE ") && at("NOTE ") < at("ID Re:OWON"), "{reply:?}");
+}

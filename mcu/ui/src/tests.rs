@@ -5,7 +5,8 @@ use crate::main_screen::TextBlocks;
 use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X14};
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
-use fpgamap::channel::ChannelId;
+use scope_core::channel::ChannelId;
+use scope_core::instrument::StatusFacts;
 use std::boxed::Box;
 use std::vec::Vec;
 
@@ -82,9 +83,9 @@ fn set_get_neighbours_and_clipping() {
 fn new_frame_is_all_key_and_clear_fills() {
     let mut f = frame();
     assert!(f.as_bytes().iter().all(|&b| b == 0));
-    f.clear(palette::CH1);
+    f.clear(carbon::CH1);
     assert!(f.as_bytes().iter().all(|&b| b == 0x55));
-    assert_eq!(palette::CH1.value(), 5);
+    assert_eq!(carbon::CH1.value(), 5);
 }
 
 #[test]
@@ -115,7 +116,7 @@ fn palette_codes_map_to_default_registers() {
     assert_eq!(code_rgb(Code::KEY, [1, 2, 3]), [1, 2, 3]);
     assert_eq!(code_rgb(Code::WHITE, [0; 3]), [255; 3]);
     assert_eq!(code_rgb(Code::BLACK, [9; 3]), [0; 3]);
-    assert_eq!(code_rgb(palette::CH1, [0; 3]), [255, 230, 0]);
+    assert_eq!(code_rgb(carbon::CH1, [0; 3]), [255, 230, 0]);
     assert_eq!(code_rgb(Code::new(15), [0; 3]), rgb565_to_888(0xB9F7));
     assert_eq!(rgb565_to_888(0xFFFF), [255; 3]);
 }
@@ -264,9 +265,9 @@ fn live_zero_level_and_offset_follow_the_look() {
     let ch =
         LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
     let inp = LiveInput {
-        acq_mode: fpgamap::start::AcqMode::Sample,
+        acq_mode: scope_core::start::AcqMode::Sample,
         acq_lp: false,
-        ets: fpgamap::hold::EtsState::Off,
+        ets: scope_core::hold::EtsState::Off,
         running: true,
         status: crate::main_screen::Status::Auto,
         roll: false,
@@ -278,7 +279,7 @@ fn live_zero_level_and_offset_follow_the_look() {
         trig_level_px: 0,
         trig_ac: false,
         trig_mean_px: 0,
-        focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+        focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
@@ -304,7 +305,7 @@ fn live_zero_level_and_offset_follow_the_look() {
 fn math_scale_text_uv2_up_to_1e20() {
     use crate::main_screen::math_scale_text;
     use crate::quantity::chrome3;
-    use fpgamap::chan_math::Unit;
+    use scope_core::chan_math::Unit;
     let text = |u: Unit, amp: bool| {
         let mut s = crate::text::Text24::new();
         math_scale_text(&mut s, u, amp).unwrap();
@@ -342,9 +343,9 @@ fn live_view_follows_the_setup() {
         pos_px: 0,
     };
     let mut inp = LiveInput {
-        acq_mode: fpgamap::start::AcqMode::Sample,
+        acq_mode: scope_core::start::AcqMode::Sample,
         acq_lp: false,
-        ets: fpgamap::hold::EtsState::Off,
+        ets: scope_core::hold::EtsState::Off,
         running: true,
         status: crate::main_screen::Status::Auto,
         roll: false,
@@ -356,7 +357,7 @@ fn live_view_follows_the_setup() {
         trig_level_px: 25,
         trig_ac: false,
         trig_mean_px: 0,
-        focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+        focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
@@ -398,7 +399,13 @@ fn live_view_follows_the_setup() {
         (true, false, true, true, "Stop"),
     ] {
         let mut i = inp;
-        i.status = Status::of(stopped, single, auto, trig, false);
+        i.status = Status::of(StatusFacts {
+            stopped,
+            single,
+            auto_sweep: auto,
+            triggered: trig,
+            roll: false,
+        });
         assert_eq!(
             live(&i, &mut t, TextBlocks::ALL).mode,
             label,
@@ -410,7 +417,14 @@ fn live_view_follows_the_setup() {
         [(false, false, "Scan"), (true, false, "Scan"), (false, true, "Stop")]
     {
         let mut i = inp;
-        (i.roll, i.status) = (true, Status::of(stopped, false, true, trig, true));
+        let facts = StatusFacts {
+            stopped,
+            auto_sweep: true,
+            triggered: trig,
+            roll: true,
+            ..Default::default()
+        };
+        (i.roll, i.status) = (true, Status::of(facts));
         assert_eq!(
             live(&i, &mut t, TextBlocks::ALL).mode,
             label,
@@ -421,7 +435,7 @@ fn live_view_follows_the_setup() {
     inp.status = Status::Ready; // Normal sweep, no edges
     inp.trig_ac = true;
     inp.trig_mean_px = 10; // AC: the level marker counts from CH2's running mean, not its position
-    inp.focus = fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch2);
+    inp.focus = scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch2);
     inp.ch[0].pos_px = 500; // off-screen: clamped inside the trace area
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!(v.ch[0].zero_row, crate::cursor::ROW_MIN + crate::main_chrome::ZERO_MARKER_HALF);

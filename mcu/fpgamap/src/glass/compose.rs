@@ -15,13 +15,13 @@
 //!
 //! REF: record words of the slots (crate::refwave; the upload converts them to the
 //! layer's signed words), one colour for all slots (palette 12 = 0xB9F7, compose REF_COLOUR), every
-//! column 0..299 (an empty word never hits), hit rule refwave::word_hit. Not drawn here: the XY
-//! plane (fw sets XY_ON, crate::window::Render::write); the FPGA composes it under the overlay and
-//! its screenshot read-back captures it (fpga/hds307s/compose), so a host re-render lacks it
-//! (TODO_later).
+//! column 0..299 (an empty word never hits), hit rule scope_core::refwave::word_hit. Not drawn
+//! here: the XY plane (fw sets XY_ON, scope_core::window::Render::write); the FPGA composes it
+//! under the overlay and its screenshot read-back captures it (fpga/hds307s/compose), so a host
+//! re-render lacks it (TODO_later).
 
-use crate::refwave::{self, SLOTS};
-use crate::spans::{SPAN_COLS, Span};
+use scope_core::refwave::SLOTS;
+use scope_core::spans::{SPAN_COLS, Span};
 
 use crate::glass::{UI_PALETTE, WIDTH, code_rgb565};
 
@@ -109,14 +109,14 @@ pub struct Layers<'a> {
     /// The live spans per channel and plot column (fw/shadow Shadow::spans(); EMPTY = not drawn).
     pub spans: &'a [[Span; SPAN_COLS]; 2],
     /// The REF words per slot and plot column as uploaded (None = slot not shown; fw ref_io::ref_words_into_arena).
-    pub refs: [Option<&'a [u16; refwave::COLS]>; SLOTS],
+    pub refs: [Option<&'a [u16; scope_core::refwave::COLS]>; SLOTS],
     /// Span lane 2 (the FRAME? `S 3` lines): drawn under CH2, over REF, in palette register 10
     /// (compose stage 4: hit3[2]); None = not given (nothing drawn).
     pub lane2: Option<&'a [Span; SPAN_COLS]>,
 }
 
 /// No REF slot shown.
-pub const NO_REFS: [Option<&'static [u16; refwave::COLS]>; SLOTS] = [None; SLOTS];
+pub const NO_REFS: [Option<&'static [u16; scope_core::refwave::COLS]>; SLOTS] = [None; SLOTS];
 
 /// The plot column and trace row (+y up, 0 = the centre row) of screen pixel (x, y), None = outside
 /// the plot.
@@ -142,7 +142,7 @@ impl Layers<'_> {
             if self.lane2.is_some_and(|l| span_hit(&l[c], trace_y)) {
                 return LANE2_COLOUR;
             }
-            if self.refs.iter().flatten().any(|w| refwave::word_hit(w[c], trace_y)) {
+            if self.refs.iter().flatten().any(|w| scope_core::refwave::word_hit(w[c], trace_y)) {
                 return REF_COLOUR;
             }
         }
@@ -165,7 +165,7 @@ impl Layers<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spans::EMPTY;
+    use scope_core::spans::EMPTY;
 
     fn none() -> [[Span; SPAN_COLS]; 2] {
         [[EMPTY; SPAN_COLS]; 2]
@@ -221,17 +221,18 @@ mod tests {
         assert_eq!(l.under(100, 18), BLACK);
     }
 
-    /// The FPGA REF hit of a span's word (compose, refwave::word_hit) == the CH span hit of that
-    /// span, for every span (all top / bottom pairs, EMPTY included) and every plot row.
+    /// The FPGA REF hit of a span's word (compose, scope_core::refwave::word_hit) == the CH span
+    /// hit of that span, for every span (all top / bottom pairs, EMPTY included) and every plot
+    /// row.
     #[test]
     fn ref_word_hit_equals_span_hit() {
         for top in i8::MIN..=i8::MAX {
             for bottom in i8::MIN..=i8::MAX {
                 let s = Span { top, bottom };
-                let w = refwave::word(s);
+                let w = scope_core::refwave::word(s);
                 for y in -100..=99 {
                     assert_eq!(
-                        refwave::word_hit(w, y),
+                        scope_core::refwave::word_hit(w, y),
                         span_hit(&s, y),
                         "top {top} bottom {bottom} y {y}"
                     );
@@ -246,10 +247,11 @@ mod tests {
     fn ref_layer() {
         let mut s = none();
         s[0][24] = Span { top: 0, bottom: 0 }; // x 35, y 119
-        let mut r = [refwave::EMPTY_RECORD_WORD; refwave::COLS];
-        r[24] = refwave::word(Span { top: 2, bottom: -2 }); // under CH1 at y 0, over the axis tick rows
-        r[0] = refwave::word(Span { top: 99, bottom: -100 });
-        r[299] = refwave::word(Span { top: 99, bottom: -100 });
+        let mut r = [scope_core::refwave::EMPTY_RECORD_WORD; scope_core::refwave::COLS];
+        // under CH1 at y 0, over the axis tick rows
+        r[24] = scope_core::refwave::word(Span { top: 2, bottom: -2 });
+        r[0] = scope_core::refwave::word(Span { top: 99, bottom: -100 });
+        r[299] = scope_core::refwave::word(Span { top: 99, bottom: -100 });
         let l = Layers { spans: &s, refs: [None, Some(&r), None, None], lane2: None };
         assert_eq!(l.under(35, 119), UI_PALETTE[2], "CH1 over REF");
         assert_eq!(l.under(35, 118), REF_COLOUR, "REF over the axis tick");
@@ -265,8 +267,8 @@ mod tests {
         assert_eq!(l.under(11, 19), FRAME_COLOUR, "row 19 = y 100: not in the word");
         let hidden = Layers { spans: &s, refs: NO_REFS, lane2: None };
         assert_eq!(hidden.under(35, 118), UI_PALETTE[13]);
-        let empty = [refwave::EMPTY_RECORD_WORD; refwave::COLS];
-        let zero = [0u16; refwave::COLS];
+        let empty = [scope_core::refwave::EMPTY_RECORD_WORD; scope_core::refwave::COLS];
+        let zero = [0u16; scope_core::refwave::COLS];
         let n = none();
         let blank =
             Layers { spans: &n, refs: [Some(&empty), Some(&zero), None, None], lane2: None };

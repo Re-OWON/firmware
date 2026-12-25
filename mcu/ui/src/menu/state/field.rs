@@ -9,7 +9,7 @@ impl Menu {
     pub(super) fn trend_step(
         &mut self,
         u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
     ) -> Event {
         u.set_trend(!u.trend());
         if !u.trend() {
@@ -18,7 +18,7 @@ impl Menu {
         let had_math = u.math() != 0;
         if self.lane1_owner(u, fft, LaneOwner::Trend) {
             // the apply also re-reads Math off
-            return self.fft_item_press(fft, fpgamap::fft::MenuItem::OnOff, false);
+            return self.fft_item_press(fft, scope_core::fft::MenuItem::OnOff, false);
         }
         if had_math { Event::Reapply } else { Event::Redraw }
     }
@@ -29,14 +29,14 @@ impl Menu {
     pub(super) fn math_step(
         &mut self,
         u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         to: u8,
     ) -> Event {
         let was_off = u.math() == 0;
         u.set_math(to);
         if u.math() != 0 {
             if self.lane1_owner(u, fft, LaneOwner::Math) {
-                return self.fft_item_press(fft, fpgamap::fft::MenuItem::OnOff, false);
+                return self.fft_item_press(fft, scope_core::fft::MenuItem::OnOff, false);
             }
         } else if !was_off && fft_of_math(fft) {
             // the FFT source goes to CH1 (app: fft_math_guard)
@@ -53,7 +53,7 @@ impl Menu {
     pub(super) fn hold_step(
         &mut self,
         u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         to: u8,
     ) -> Event {
         if fft_on(fft) && fft_of_both(fft) {

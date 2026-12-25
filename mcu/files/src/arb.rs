@@ -13,7 +13,8 @@
 use crate::{FileResult, Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
 use fpgamap::Bus;
-use fpgamap::gen::{Applied, FULL, Gen, GenCal, GenRegs, TABLE_LEN, TablePreview, Upload};
+use fpgamap::gen::{Applied, Upload};
+use scope_core::gen::{FULL, Gen, GenCal, GenRegs, TABLE_LEN, TablePreview};
 
 /// The file of slot 1..8.
 pub const ARB_FILE_NAMES: [&str; 8] = numbered_names!("ARB", "CSV");

@@ -17,11 +17,18 @@ use super::*;
         this place; an alias used once only adds an indirection"
 )]
 fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
-    use crate::acq::Depth;
-    use crate::start::{SegLp, Setup, start};
-    use crate::window::Window;
+    use crate::start::start;
+    use scope_core::start::{SegLp, Setup};
+    use scope_core::window::Window;
+    use scope_core::{
+        acq::{AcqRegs, Depth, ReadWrite, tb_ns},
+        fe::Channel,
+        gen::Gen,
+        record_view::RecordView,
+        start::display_window,
+    };
     use std::slice::from_ref;
-    let cal = crate::fe::Cal::parse(table).unwrap();
+    let cal = scope_core::fe::Cal::parse(table).unwrap();
     // the writes of `b` as lines
     let lines = |b: &Rec| -> Vec<String> {
         b.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")).collect()
@@ -45,25 +52,24 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         v.extend(takes.iter().flat_map(|win| take(setup, win)));
         v
     };
-    let disp = |s: &Setup| window::take_window(&Window::at(&s.acq(), s.h_pos_ps));
+    let disp = |s: &Setup| scope_core::window::take_window(&Window::at(&s.acq(), s.h_pos_ps));
     let base = Setup::default();
-    let single =
-        Setup { tb: 3, ch: [base.ch[0], crate::fe::Channel { on: false, ..base.ch[1] }], ..base };
+    let single = Setup { tb: 3, ch: [base.ch[0], Channel { on: false, ..base.ch[1] }], ..base };
     let zip = Setup { tb: 20, ..base };
     let deep = Setup { depth: Depth::S16K, ..base };
     let hpos = Setup { h_pos_ps: i64::MAX / 4, ..base };
     // peak: the fw's own PEAK start (Setup peak, AcqDerived::peak_active at 500 us/div 4K), no
     // re-written acq group
-    let peak = Setup { mode: crate::start::AcqMode::Peak, ..base };
+    let peak = Setup { mode: scope_core::start::AcqMode::Peak, ..base };
     assert!(peak.acq().derive().peak_active());
-    let rec_w = crate::take::record_window(1000);
-    let rec_full = crate::take::record_window(4000);
+    let rec_w = scope_core::take::record_window(1000);
+    let rec_full = scope_core::take::record_window(4000);
     // system row (register 0x10): APPLY writes (acq group, sample reload x 2) without
     // an ARM: the running records keep the old settings (take 2 = old rate); the next CMD_ARM
     // applies them (take 3 = new rate).
     let b_regs = base.acq().derive().regs;
     let mut k2_w = Rec::default();
-    crate::acq::AcqRegs { sample_div: b_regs.sample_div.max(1) * 2, ..b_regs }.write(&mut k2_w);
+    AcqRegs { sample_div: b_regs.sample_div.max(1) * 2, ..b_regs }.write(&mut k2_w);
     let mut k2 = ops(&base, &[rec_w]);
     k2.extend(k2_w.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")));
     k2.extend(take(&base, &rec_w));
@@ -74,7 +80,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // write (STOPPED at once); two held takes (equal take_len and data); resume() (stop release: a
     // new roll record, take_len small again); ROLL 0 written without an arm or run edge (the FPGA
     // facade holds it back, the running roll record goes on).
-    let roll = Setup { tb: crate::acq::ROLL_FROM_TB, ..base };
+    let roll = Setup { tb: scope_core::acq::ROLL_FROM_TB, ..base };
     assert!(roll.roll());
     let roll_take = take(&roll, &Window::roll(&roll.acq()));
     let gap = "D 3000".to_string(); // us: >= 15 elements at 50 ms/div (200 us per element)
@@ -104,7 +110,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // take, then one raw record take of 2048 pops centred on element 16384 (a continuous ramp
     // across it, rate per the reload; the record centre = the trigger element)
     let k32 = Setup { depth: Depth::K32, ..base };
-    let d32 = ops(&k32, &[disp(&k32), Window::new(crate::window::Mode::Pass, 16384 - 1024, 2048)]);
+    let d32 =
+        ops(&k32, &[disp(&k32), Window::new(scope_core::window::Mode::Pass, 16384 - 1024, 2048)]);
     // PRE 16384 + the trigger element + POST 16383 = 32768 elements, RING_LOG2 0; the raw window
     // from trigger - 1024
     for want in ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 50 fc00", "T 2048"] {
@@ -115,7 +122,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // centred on sample 32768 (element 16384) = the record centre = the trigger element; two
     // samples in a FIFO word
     let k64 = Setup { depth: Depth::K64, tb: 16, ..single };
-    let d64 = ops(&k64, &[disp(&k64), Window::new(crate::window::Mode::Pass, 32768 - 1024, 2048)]);
+    let d64 =
+        ops(&k64, &[disp(&k64), Window::new(scope_core::window::Mode::Pass, 32768 - 1024, 2048)]);
     for want in
         ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 22 0001", "W 20 0018", "W 50 fc00", "T 1024"]
     {
@@ -133,11 +141,10 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // h_pos at the end of `Window::h_range_ps` where POST is the minimum / maximum (the recorder's
     // two extreme splits); take 1 = the PASS window of 1000 samples clamped into the record (the
     // trigger lies at the record's edge), extra headers '# hpos ...', '# centre target C|none'.
-    use crate::acq::{Acq, Slope, TIMEBASES};
-    use crate::window::{Fmt, Mode};
+    use scope_core::acq::{Acq, Slope, TIMEBASES};
+    use scope_core::window::{Fmt, Mode};
     let falling = Setup { slope: Slope::Falling, sweep: Sweep::Normal, ..base };
-    let falling_ch1 =
-        Setup { ch: [base.ch[0], crate::fe::Channel { on: false, ..base.ch[1] }], ..falling };
+    let falling_ch1 = Setup { ch: [base.ch[0], Channel { on: false, ..base.ch[1] }], ..falling };
     // samples per ramp period: 2^19 core clocks at 125 MHz x the sample rate
     let ramp_period = |a: &Acq| (1u64 << 19) as f64 * a.derive().rate_milli_sps() as f64 / 125e9;
     let kind = |m: Mode| match m {
@@ -169,7 +176,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             match hp {
                 Hp::Centre => {}
                 // +2 div: trigger right of centre
-                Hp::Div2 => s.h_pos_ps = 2 * crate::acq::tb_ns(s.acq().tb_index()) as i64 * 1000,
+                Hp::Div2 => s.h_pos_ps = 2 * tb_ns(s.acq().tb_index()) as i64 * 1000,
                 Hp::PostMin | Hp::PostMax => {
                     // the h_range end whose record has the smallest / largest POST (the other end =
                     // the opposite)
@@ -209,8 +216,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let a = s.acq();
         let w = Window::at(&a, s.h_pos_ps);
         assert!(
-            !s.roll()
-                && w == crate::start::display_window(&s, &crate::acquire::RecordView::RUNNING),
+            !s.roll() && w == display_window(&s, &RecordView::RUNNING),
             "{name}: the fw display window"
         );
         let t = a.derive().trig_sample;
@@ -253,7 +259,10 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             };
             v.push(format!("# centre target {target}"));
         }
-        v.extend(ops(&s, &[window::take_window(&w), Window::new(Mode::Pass, start1, 1000)]));
+        v.extend(ops(
+            &s,
+            &[scope_core::window::take_window(&w), Window::new(Mode::Pass, start1, 1000)],
+        ));
         (name, v)
     };
     let k4 = |s: Setup| Setup { depth: Depth::K4, ..s };
@@ -379,11 +388,11 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // over the whole record, one run take (the newest finished segment), the sequence wait,
     // SEG_COUNT, then per segment k of 3, 0, 1, 2: SEG_SEL k, its SEG_TIME rows, a hold take. No
     // headers.
-    use crate::acq::{TrigKind, TrigQual};
+    use scope_core::acq::{TrigKind, TrigQual};
     // The trigger spec: clocks after the ramp wrap (raw -128) where the type's event lies, for a
     // rising sawtooth of 2^sh clocks per code (first clock at code x: (x + 128) << sh); None = the
     // type does not fire on this stimulus. `binv`: SINGLE stream (a, -1 - a) (cosim ADC b = ~ramp).
-    let tq_window = |r: &crate::acq::TrigRegs, sh: u32, binv: bool| -> Option<(u32, u32)> {
+    let tq_window = |r: &scope_core::acq::TrigRegs, sh: u32, binv: bool| -> Option<(u32, u32)> {
         let (hi, lo) = (i32::from(r.hi as u8 as i8), i32::from(r.lo as u8 as i8));
         let c = |x: i32| ((x + 128) as u32) << sh;
         let (kind, shorter, falling) = (r.kind & 7, r.kind & 8 != 0, r.slope & 1 == 1);
@@ -522,8 +531,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         holdoff,
         ..TrigQual::EDGE
     };
-    // time / holdoff indices (acq::trig_time_ns): 6 = 2 us, 7 = 5 us; holdoff 11 = 50 us, 12 = 100
-    // us, 13 = 200 us
+    // time / holdoff indices (scope_core::acq::trig_time_ns): 6 = 2 us, 7 = 5 us; holdoff 11 = 50
+    // us, 12 = 100 us, 13 = 200 us
     let tq_pulse = tq(
         "trig_pulse",
         Setup { slope: Slope::Falling, trig_qual: q(TrigKind::Pulse, false, 7, 0, 12), ..fast },
@@ -577,7 +586,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             .collect()
     };
     let poll = |b: &mut RegFile<(Answers, Otherwise)>| {
-        crate::events::EventCounts::new().poll(b, &crate::readout::ReadOut::new());
+        crate::events::EventCounts::new().poll(b, &scope_core::readout::ReadOut::new());
     };
     // row_status_events: STATUS 0x0E [1] done_any / [2] trig_wait (window::ready reads the whole
     // word), events 0x0F
@@ -673,7 +682,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // record the same way: PRE + 1 + POST elements.
     let cut = Setup { depth: Depth::K32, tb: 18, ..base };
     assert!(cut.acq().derive().deep() && !cut.roll(), "a non-roll deep record");
-    let held = crate::acquire::RecordView { stopped: true, gen: 0, gain: [1024; 2] };
+    let held = RecordView { stopped: true, gen: 0, gain: [1024; 2] };
     let mut ts = ops(&cut, &[]);
     ts.push("D 53000".into());
     let stop_ops = calls(&mut |b| crate::start::stop(b, &cut));
@@ -704,7 +713,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     }));
     ts.push("D 100000".into());
     ts.extend(calls(&mut |b| {
-        let (run, claim) = (crate::acquire::RecordView::RUNNING, &mut test_claim(Scan));
+        let (run, claim) = (RecordView::RUNNING, &mut test_claim(Scan));
         assert!(crate::start::screen_part(b, &cut, &run, &mut cut.place(), claim).is_some());
     }));
     ts.push(format!("P {}", words(&cut, &disp(&cut))));
@@ -721,20 +730,20 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // every other one and from the mid code), played at 125 MHz / 128 (phase step 2^33 exactly, 128
     // DAC clocks per cycle, 16 per level). 'S n gap_ns' = n DAC samples (replay probe1) every
     // gap_ns.
-    let gcal = crate::gen::GenCal::parse(table).unwrap();
-    let g = crate::gen::Gen {
-        shape: crate::gen::Shape::File(1),
+    let gcal = scope_core::gen::GenCal::parse(table).unwrap();
+    let g = Gen {
+        shape: scope_core::gen::Shape::File(1),
         f_uhz: 976_562_500_000,
         ampl_mv: 2000,
-        ..crate::gen::Gen::default()
+        ..Gen::default()
     };
-    assert_eq!(crate::gen::phase_step(g.f_uhz), 1 << 33, "128 DAC clocks per cycle");
+    assert_eq!(scope_core::gen::phase_step(g.f_uhz), 1 << 33, "128 DAC clocks per cycle");
     let level = |i: usize| 1000 + 2000 * (i / 1024) as u16;
     let upload = || {
         let mut v = calls(&mut |b| {
             let mut u = crate::gen::Upload::new();
             u.start(b);
-            for i in 0..crate::gen::TABLE_LEN {
+            for i in 0..scope_core::gen::TABLE_LEN {
                 u.sample(b, i, level(i));
             }
             u.finish(b, &gcal, &g, true, &mut crate::gen::Applied::default());
@@ -749,16 +758,16 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // 385): 3 cycles (384 clocks) from phase 0 then idle at the point-0 level, repeating every 625
     // clocks (the first about one period after the gen_mode write); sampled from 2 us after it for
     // 20.8 us = 3 complete bursts
-    let mut m_auto = crate::gen_settings::GenMod::new();
-    m_auto.set_mode(crate::gen_settings::ModMode::Burst);
+    let mut m_auto = scope_core::gen_settings::GenMod::new();
+    m_auto.set_mode(scope_core::gen_settings::ModMode::Burst);
     m_auto.set_count(3, g.f_uhz);
     m_auto.set_burst_period_us(5, g.f_uhz);
-    assert_eq!(crate::gen::burst_min_clocks(3, g.f_uhz), 385);
+    assert_eq!(scope_core::gen_mod::burst_min_clocks(3, g.f_uhz), 385);
     let mut gb = upload();
     gb.extend(calls(&mut |b| {
         assert_eq!(
             crate::gen::mod_hw(b, Some(&g), &m_auto, &mut crate::gen::Applied::default()),
-            crate::gen::GEN_MODE_BURST
+            scope_core::gen_mod::GEN_MODE_BURST
         );
     }));
     gb.push("D 2".into()); // us: the burst rows applied, the gate idle before the first sample
@@ -792,8 +801,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // >= 3 table cycles (no record done), then the row_cmd_force sequence (take, force, STATUS,
     // pops) proves the record ran and shows the frames it saw. Headers: '# ser uart period T frame
     // F want b1 [b2]', '# ser stim m1 m2 ..' (messages of the table, bytes joined by '+').
-    use crate::decode_menu::{self as dm, DecodeItem};
-    use crate::serial_rows::{SerialValue, bit_period, serial_rows, trigger_rows};
+    use scope_core::decode::menu::{self as dm, DecodeItem};
+    use scope_core::serial_rows::{SerialValue, bit_period, serial_rows, trigger_rows};
     let uart = DecodeItem::Baud.put(dm::with_protocol(dm::DEFAULT, dm::Protocol::Uart), 7);
     assert_eq!(dm::baud(uart), 115_200);
     let t_bit = bit_period(115_200);
@@ -823,11 +832,11 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // and the generator setting: f = 125 MHz / (bits x T) (the table cycle), amplitude 2000 mV as
     // row_gen_*
     let (lo, hi) = (1000u16, 15383u16);
-    let ser_gen = |bits: usize| crate::gen::Gen {
-        shape: crate::gen::Shape::File(1),
+    let ser_gen = |bits: usize| Gen {
+        shape: scope_core::gen::Shape::File(1),
         f_uhz: 125_000_000_000_000 / (bits as u64 * u64::from(t_bit)),
         ampl_mv: 2000,
-        ..crate::gen::Gen::default()
+        ..Gen::default()
     };
     let ser_upload = |cells: &[bool]| {
         let n = cells.len();
@@ -835,8 +844,8 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         let mut v = calls(&mut |b| {
             let mut u = crate::gen::Upload::new();
             u.start(b);
-            for i in 0..crate::gen::TABLE_LEN {
-                u.sample(b, i, if cells[i * n / crate::gen::TABLE_LEN] { hi } else { lo });
+            for i in 0..scope_core::gen::TABLE_LEN {
+                u.sample(b, i, if cells[i * n / scope_core::gen::TABLE_LEN] { hi } else { lo });
             }
             u.finish(b, &gcal, &g, true, &mut crate::gen::Applied::default());
         });
@@ -920,12 +929,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             // TrigRegs::write)
             let r = trigger_rows(
                 uart,
-                SerialValue {
-                    id: 0xA7,
-                    ext: false,
-                    data: Some(b2),
-                    rw: crate::acq::ReadWrite::Either,
-                },
+                SerialValue { id: 0xA7, ext: false, data: Some(b2), rw: ReadWrite::Either },
             );
             assert_eq!((r.samples(), r.period, r.rising, r.source_ch2), (20, t_bit, false, false));
             let mut rv = Rec::default();
@@ -1017,7 +1021,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
             .expect("a DUAL time base")
     };
     let hires = dual_tb(
-        Setup { mode: crate::start::AcqMode::HiRes, sweep: Sweep::Normal, ..k4(base) },
+        Setup { mode: scope_core::start::AcqMode::HiRes, sweep: Sweep::Normal, ..k4(base) },
         &|i| i % 2 == 1 && (16..256).contains(&i),
     );
     let k_hires = hires.acq().derive().regs.sample_div.ilog2();
@@ -1028,7 +1032,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // row_gen_noise (truth GENNOISE): plain playback of the staircase with noise level 6
     // (gen::mod_hw, mode Off): the
     // noise of +-255 codes stays inside half a level step
-    let mut m_noise = crate::gen_settings::GenMod::new();
+    let mut m_noise = scope_core::gen_settings::GenMod::new();
     m_noise.set_noise(6);
     let mut gn = upload();
     gn.extend(calls(&mut |b| {
@@ -1095,7 +1099,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
                 *x = (*x as i16 - 80) as u16;
             }
         }
-        let g = crate::gen::Gen { f_uhz: 125_000_000_000_000 / (n as u64 * u64::from(cell)), ..g };
+        let g = Gen { f_uhz: 125_000_000_000_000 / (n as u64 * u64::from(cell)), ..g };
         let mut v = vec![
             format!("# ser bus {proto} cell {cell} want {want}"),
             format!("# ser stim {stim}"),
@@ -1103,11 +1107,11 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         v.extend(calls(&mut |b| {
             let mut u = crate::gen::Upload::new();
             u.start(b);
-            for i in 0..crate::gen::TABLE_LEN {
+            for i in 0..scope_core::gen::TABLE_LEN {
                 u.sample(
                     b,
                     i,
-                    match cells[i * n / crate::gen::TABLE_LEN] {
+                    match cells[i * n / scope_core::gen::TABLE_LEN] {
                         L::Low => lo,
                         L::Mid => 8192,
                         L::Top => hi,
@@ -1190,7 +1194,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         "ser_i2c",
         "i2c",
         proto(dm::Protocol::I2c),
-        SerialValue { id: 0x53, ext: false, data: Some(0x5A), rw: crate::acq::ReadWrite::Write },
+        SerialValue { id: 0x53, ext: false, data: Some(0x5A), rw: ReadWrite::Write },
         "a6 5a",
         "a4+5a a6+5b a6+5a",
         128,
@@ -1270,7 +1274,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         //  (truth CENTRE / TRIGPOS, PEAK tolerance 2 samples): falling, Normal, K4, 500 us/div PEAK
         centre(
             "centre_peak_zip",
-            Setup { mode: crate::start::AcqMode::Peak, ..k4(falling) },
+            Setup { mode: scope_core::start::AcqMode::Peak, ..k4(falling) },
             Fmt::Peak,
             "zip",
             Hp::Centre,
@@ -1312,15 +1316,15 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
 
 /// `s` with a normal-sweep serial trigger on value `v` of the bus `opts`.
 fn serial_trigger(
-    s: crate::start::Setup,
-    v: crate::acq::SerialValue,
-    opts: crate::decode_menu::DecodeOptions,
-) -> crate::start::Setup {
-    use crate::acq::{TrigKind, TrigQual};
-    crate::start::Setup {
+    s: scope_core::start::Setup,
+    v: scope_core::acq::SerialValue,
+    opts: scope_core::decode::menu::DecodeOptions,
+) -> scope_core::start::Setup {
+    use scope_core::acq::{TrigKind, TrigQual};
+    scope_core::start::Setup {
         sweep: Sweep::Normal,
         trig_qual: TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial_value(v),
-        trig_decode: crate::decode_menu::PackedOptions::new(opts),
+        trig_decode: scope_core::decode::menu::PackedOptions::new(opts),
         ..s
     }
 }

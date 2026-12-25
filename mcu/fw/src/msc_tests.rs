@@ -1,9 +1,10 @@
-//! Host tests of the PC-write guard in `Disk::write_block` (drivers/src/msc.rs) on the host flash double (spi_flash::host): the drive is
-//! the test drive of crate fat (with SYSTEM/TABLE.BIN); a "PC block" is what `write_phase` leaves in `Disk::block`.
+//! Host tests of the PC-write guard in `Disk::write_block` (drivers/src/msc.rs) on the host flash
+//! double (drive_flash::host): the drive is the test drive of crate fat (with SYSTEM/TABLE.BIN); a
+//! "PC block" is what `write_phase` leaves in `Disk::block`.
 use crate::clock;
+use crate::drive_flash::{self, SECTOR_SIZE, SpiFlash};
 use crate::gpio::{self, PortA};
 use crate::msc::{BLOCK_SIZE, Disk, INQUIRY};
-use crate::spi_flash::{self, SECTOR_SIZE, SpiFlash};
 use fat::{SECTOR, Sector, TableGuard, Volume};
 use files::Lend as _;
 use usb_device::device::UsbDeviceState;
@@ -31,11 +32,11 @@ struct Rig {
 
 impl Rig {
     fn new(image: Vec<u8>) -> Rig {
-        spi_flash::host::load(image.clone());
+        drive_flash::host::load(image.clone());
         clock::host::set_ms(0);
         let block: &'static mut [u8; SECTOR_SIZE] = Box::leak(Box::new([0u8; SECTOR_SIZE]));
         let mut r = Rig {
-            flash: spi_flash::host::flash(clock::host::clock()),
+            flash: drive_flash::host::flash(clock::host::clock()),
             port: gpio::host_port_a(),
             disk: Disk::new(block),
         };
@@ -55,7 +56,7 @@ impl Rig {
             .map(|s| (s.key, s.asc))
     }
     fn flash(&self) -> Vec<u8> {
-        spi_flash::host::image()
+        drive_flash::host::image()
     }
 }
 
@@ -163,7 +164,7 @@ fn equal_block_passes_without_the_guard_judging_it() {
     let at = fat as usize * SECTOR + e.cluster as usize * 3 / 2;
     other[at] ^= 0xFF;
     let mut r = Rig::new(image.clone());
-    spi_flash::host::load(other.clone());
+    drive_flash::host::load(other.clone());
     let same = block_of(&other, fat);
     assert_eq!(r.pc_write(fat, &same), None);
     assert_eq!((r.disk.blocks_skipped(), r.disk.blocks_written(), r.disk.table_refused), (1, 0, 0));
@@ -183,7 +184,7 @@ fn equal_block_passes_without_the_guard_judging_it() {
 #[test]
 fn no_guard_writes_pass_as_before() {
     let (data, _) = table_block(&crate::test_drive::drive());
-    let mut r = Rig::new(vec![0xFF; spi_flash::CAPACITY as usize]); // blank drive: no volume
+    let mut r = Rig::new(vec![0xFF; drive_flash::CAPACITY as usize]); // blank drive: no volume
     assert_eq!(r.pc_write(data, &[1; SECTOR]), None);
     assert_eq!((r.disk.blocks_written(), r.disk.table_refused), (1, 0));
 }
@@ -259,8 +260,8 @@ fn allow_and_a_replug_end_the_latch_and_the_next_session_writes() {
 /// restore writes it).
 fn calibration() -> [u8; settings::calib::LEN] {
     let mut a = [0x5A; settings::calib::LEN];
-    let master =
-        &crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT..][..fpgamap::fe::MASTER_LEN];
+    let master = &crate::test_drive::record::TABLE[scope_core::fe::MASTER_SHIFT..]
+        [..scope_core::fe::MASTER_LEN];
     a[..master.len()].copy_from_slice(master);
     a
 }
@@ -460,7 +461,7 @@ fn a_new_partition_layout_is_read_again_after_the_unmount() {
 /// read again, as after a good write. (The flash double refuses an address off the sector grid.)
 #[test]
 fn a_failed_write_counts_as_a_change_of_the_drive() {
-    let mut r = Rig::new(vec![0xFF; spi_flash::CAPACITY as usize]);
+    let mut r = Rig::new(vec![0xFF; drive_flash::CAPACITY as usize]);
     assert!(!r.disk.take_host_write());
     let written = r.disk.blocks_written();
     let failed =
@@ -504,9 +505,9 @@ fn a_held_power_key_writes_the_files_once() {
             &mut kick,
             &mut r.disk,
         ));
-        spi_flash::host::wear()
+        drive_flash::host::wear()
     };
-    let before = spi_flash::host::wear();
+    let before = drive_flash::host::wear();
     let first = flush(files);
     assert_ne!(first, before);
     assert_eq!((files.saver.writes, files.log.active()), (1, false));

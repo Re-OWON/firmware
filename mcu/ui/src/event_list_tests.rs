@@ -5,11 +5,11 @@ use crate::draw::{Area, CELL_H};
 use crate::event_list::{ListView, PANEL, ROW0_TOP, ROWS, draw};
 use crate::menu::{Act, Event, Key};
 use crate::menu_harness::Menu;
-use crate::{Code, palette};
-use fpgamap::decode_job::Page;
-use fpgamap::decode_menu::{self, DecodeItem};
-use fpgamap::decode_table::Cursor;
-use fpgamap::decode_uart::{Entry, Fault};
+use crate::{Code, carbon};
+use scope_core::decode::job::Page;
+use scope_core::decode::table::Cursor;
+use scope_core::decode::uart::{Entry, Fault};
+use scope_core::decode::{self, menu::DecodeItem};
 
 const RATE: u32 = 1_000_000;
 
@@ -29,7 +29,7 @@ fn entries() -> std::vec::Vec<Entry> {
 
 fn view<'a>(page: Option<Page<'a>>, sel: u16) -> ListView<'a> {
     ListView {
-        options: decode_menu::DecodeItem::Decode.put(decode_menu::DEFAULT, 1), // on, Hex
+        options: decode::menu::DecodeItem::Decode.put(decode::menu::DEFAULT, 1), // on, Hex
         cursor: Cursor { sel },
         page,
         slow: false,
@@ -70,12 +70,12 @@ fn rows_selection_and_faults() {
     let edge = |r: usize| img.get((PANEL.x1 - 2) as usize, (row(r).y0 + 1) as usize);
     assert_eq!(edge(0), Code::WHITE, "selected row = white bar");
     for r in 1..ROWS {
-        assert_eq!(edge(r), palette::PANEL, "row {r} on the panel colour");
+        assert_eq!(edge(r), carbon::SURFACE, "row {r} on the panel colour");
     }
     assert!(count(&img, row(0), Code::BLACK) > 8, "dark text on the bar");
     assert!(count(&img, row(1), Code::WHITE) > 8, "white text, row 1");
-    assert_eq!(count(&img, row(1), palette::RED), 0, "row 1 has no fault");
-    assert!(count(&img, row(2), palette::RED) > 8, "framing fault in red");
+    assert_eq!(count(&img, row(1), carbon::RED), 0, "row 1 has no fault");
+    assert!(count(&img, row(2), carbon::RED) > 8, "framing fault in red");
     assert_eq!(count(&img, row(2), Code::WHITE), 0, "no white in the fault row");
     // row ROWS is not shown on this screen (entry 8 .. 11 are the next screen)
     assert_eq!(
@@ -93,8 +93,8 @@ fn selected_fault_and_the_second_screen() {
     let img = render(&view(Some(page(&es, 12)), 10));
     let edge = |r: usize| img.get((PANEL.x1 - 2) as usize, (row(r).y0 + 1) as usize);
     assert_eq!(edge(2), Code::WHITE, "entry 10 = row 2 of the screen from entry 8");
-    assert_eq!(edge(0), palette::PANEL);
-    assert!(count(&img, row(2), palette::RED) > 8, "parity fault, red on the bar");
+    assert_eq!(edge(0), carbon::SURFACE);
+    assert!(count(&img, row(2), carbon::RED) > 8, "parity fault, red on the bar");
     // entries 8 .. 11 fill rows 0 .. 3, rows 4.. are empty panel
     assert!(count(&img, row(3), Code::WHITE) > 8);
     assert_eq!(count(&img, row(4), Code::WHITE), 0, "no 13th entry");
@@ -105,14 +105,14 @@ fn selected_fault_and_the_second_screen() {
 fn decoding_and_empty_states() {
     let es = entries();
     let img = render(&view(None, 3));
-    assert!(count(&img, row(0), palette::ORANGE) > 8, "Decoding...");
+    assert!(count(&img, row(0), carbon::ORANGE) > 8, "Decoding...");
     assert_eq!(
         img.get((PANEL.x1 - 2) as usize, (row(3).y0 + 1) as usize),
-        palette::PANEL,
+        carbon::SURFACE,
         "no selection bar"
     );
     let img = render(&view(Some(page(&es[..0], 0)), 0));
-    assert!(count(&img, row(0), palette::LIGHT_GREY) > 8, "No frames decoded");
+    assert!(count(&img, row(0), carbon::SURFACE_HI) > 8, "No frames decoded");
     assert_eq!(count(&img, row(0), Code::WHITE), 0, "no bar");
 }
 
@@ -121,18 +121,18 @@ fn decoding_and_empty_states() {
 #[test]
 fn slow_timebase_says_why() {
     let mut u = crate::menu::UserSettings::default();
-    u.set_decode(decode_menu::DecodeItem::Decode.put(decode_menu::DEFAULT, 1));
+    u.set_decode(decode::menu::DecodeItem::Decode.put(decode::menu::DEFAULT, 1));
     u.set_decode_list(true);
     let v = |slow| {
         crate::event_list::view(&u, true, Cursor { sel: 0 }, None, slow, 500).expect("table shown")
     };
     assert!(!v(false).slow && v(true).slow);
     let (waiting, slow) = (render(&v(false)), render(&v(true)));
-    assert!(count(&slow, row(0), palette::ORANGE) > 8, "reason text");
+    assert!(count(&slow, row(0), carbon::ORANGE) > 8, "reason text");
     let r = row(0);
     let wide = |img: &crate::Image| {
         (0..320usize)
-            .filter(|&x| (r.y0..=r.y1).any(|y| img.get(x, y as usize) == palette::ORANGE))
+            .filter(|&x| (r.y0..=r.y1).any(|y| img.get(x, y as usize) == carbon::ORANGE))
             .count()
     };
     assert!(wide(&slow) > wide(&waiting), "Timebase too slow is wider than Decoding...");
@@ -188,7 +188,7 @@ fn arrows_move_the_table_with_list_on() {
     // the cursor itself is the owner's (fw list_act): the menu keeps what it is given
     m.menu.set_inputs(m.menu.inputs().with_list_cursor(Cursor { sel: 300 }));
     assert_eq!(m.menu.list_cursor().sel, 300);
-    assert_eq!(m.menu.list_cursor().page() as usize, 300 / fpgamap::decode_list::MAX_ENTRIES);
+    assert_eq!(m.menu.list_cursor().page() as usize, 300 / scope_core::decode::list::MAX_ENTRIES);
 }
 
 /// The table needs a held record (manual v3-additions "Only STOP"): Decode List On with a done page, the scope screen in
@@ -207,7 +207,7 @@ fn table_only_over_a_held_record() {
     on.menu.set_inputs(on.menu.inputs().with_list_cursor(Cursor { sel: 3 }));
     let mut off = Menu::new();
     press(&mut off, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F4, Key::Return, Key::Return]);
-    assert!(!off.user.decode_list() && decode_menu::is_on(off.user.decode()) && !off.is_open());
+    assert!(!off.user.decode_list() && decode::menu::is_on(off.user.decode()) && !off.is_open());
     let es = entries();
     let fx = crate::fixture::Fixture::default();
     let decode = Decoded { page: Some(page(&es, 12)), ..Decoded::NONE };
@@ -230,7 +230,7 @@ fn table_only_over_a_held_record() {
     let (held_on, held_off) = (shot(&v_on, true), shot(&v_off, true));
     assert!(panel_px(&held_on) != panel_px(&held_off), "held draws the table");
     assert!(
-        count(&held_on, inner, palette::PANEL) > count(&run_on, inner, palette::PANEL) + 1000,
+        count(&held_on, inner, carbon::SURFACE) > count(&run_on, inner, carbon::SURFACE) + 1000,
         "the panel fill is drawn when held"
     );
     // not running (no acquisition setup): no held record, no table

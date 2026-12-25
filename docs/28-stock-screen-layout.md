@@ -107,5 +107,5 @@ Type Wave csv / Image bmp, File no. 1..8, Source, Save. Implementation `mcu/ui/s
 over the main reference), console `KEY <name>` drives it on the unit.
 Console key commands: `KEY <name>` = one press of the named key (as a physical key); `KEY <name> HOLD <ms>` = the key held for
 <ms> (1..10000, else an error line) through the same key-repeat path as a physically held key (repeat every 100 ms after 500 ms,
-step x1 / x5 from 1.0 s / x25 from 2.0 s on the cursor lines, CH position and trigger level), released after <ms> (`mcu/console/src/lib.rs`, `KEY <name> HOLD <ms>`); checked on the unit.
+step x1 / x5 from 1.0 s / x25 from 2.0 s on the cursor lines, CH position and trigger level), released after <ms> (`mcu/console/README.md`, `KEY <name> HOLD <ms>`); checked on the unit.
 

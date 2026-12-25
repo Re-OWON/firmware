@@ -1,5 +1,5 @@
 //! The bench of the SCPI tree tests: an engine, an `Instrument` and the App the handlers read; the
-//! ops of a message fold into the App after it (the fw's `scpi_apply`), their kinds as `change`
+//! ops of a message fold into the App after it (the fw's `apply_ops`), their kinds as `change`
 //! bits.
 extern crate std;
 use std::string::String;
@@ -8,7 +8,7 @@ use std::vec::Vec;
 use crate::command::{App, Command};
 use crate::command_tests::Engine;
 use crate::scpi_tree::{Facts, Instrument, Need, Op, Remote, ScreenRead, TREE};
-use fpgamap::start::Setup;
+use scope_core::start::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Scpi, Transport};
 use ui::menu::Setting;
@@ -78,7 +78,7 @@ pub(super) struct Bench {
     pub(super) suspensions: u32,
     /// The job the fake fw holds once the table moved for a suspended `:DECode:DATA?` (fw:
     /// the job re-decoded the page).
-    pub(super) fake_decode: Option<&'static fpgamap::decode_job::DecodeJob>,
+    pub(super) fake_decode: Option<&'static scope_core::decode::job::DecodeJob>,
     /// The page a suspended `:DECode:DATA?` moved the event list's table to.
     pub(super) table_page: Option<u8>,
     /// Manual burst triggers folded (fw: gen_mode[3] toggles).
@@ -220,7 +220,7 @@ impl Bench {
                     Need::Page { page, .. } => self.facts.decode.remote_page(Some(page)).is_some(),
                     _ => true,
                 };
-                assert!(self.i.suspended.poll(fpgamap::acq::READY_MAX_MS, held));
+                assert!(self.i.suspended.poll(scope_core::acq::READY_MAX_MS, held));
                 r = self
                     .engine
                     .resume(

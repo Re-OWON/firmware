@@ -3,9 +3,9 @@
 extern crate std;
 use crate::menu::*;
 use crate::menu_harness::{bar_view, every_menu_page};
-use fpgamap::acq::TrigKind;
-use fpgamap::decode_menu::DecodeItem;
-use fpgamap::fft::MenuItem;
+use scope_core::acq::TrigKind;
+use scope_core::decode::menu::DecodeItem;
+use scope_core::fft::MenuItem;
 use std::vec::Vec;
 
 const F_KEYS: [Key; 4] = [Key::F1, Key::F2, Key::F3, Key::F4];
@@ -31,7 +31,7 @@ fn users() -> Vec<UserSettings> {
         users.push(u);
     }
     let mut u = new();
-    u.set_hold(fpgamap::hold::HOLD_OPTIONS.len() as u8 - 1); // Mask: "On fail" shows
+    u.set_hold(scope_core::hold::HOLD_OPTIONS.len() as u8 - 1); // Mask: "On fail" shows
     u.set(Setting::CursorType, 1);
     u.set_bode_running(true);
     users.push(u);

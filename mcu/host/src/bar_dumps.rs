@@ -12,7 +12,7 @@ pub(crate) fn frame_dump_text(img: &Image) -> String {
     use fpgamap::glass::frame_dump::{
         END_MAX, End, ROW_MAX, SPAN_LINES, SPAN_MAX, end_line, lane_line, row,
     };
-    use fpgamap::spans::{EMPTY, SPAN_COLS};
+    use scope_core::spans::{EMPTY, SPAN_COLS};
     let (mut out, mut sum, mut buf, mut sp) =
         (String::new(), 0u32, [0u8; ROW_MAX], [0u8; SPAN_MAX]);
     for y in 0..HEIGHT {
@@ -52,8 +52,8 @@ pub(crate) fn build() -> Vec<Scene> {
         ("trigger_p4_holdoff", {
             // A time option with a micro unit ("200μs"); Edge re-packs page 4 to Holdoff alone
             let (m, mut u) = open(&[Key::Trigger, Key::F4, Key::F4, Key::F4], None);
-            let t200us = (0..fpgamap::acq::TRIG_TIMES)
-                .position(|i| fpgamap::acq::trig_time_ns(i) == 200_000)
+            let t200us = (0..scope_core::acq::TRIG_TIMES)
+                .position(|i| scope_core::acq::trig_time_ns(i) == 200_000)
                 .unwrap();
             // Holdoff index 0 = Off, then every Time option
             u.set(Setting::TriggerHoldoff, t200us as u8 + 1);

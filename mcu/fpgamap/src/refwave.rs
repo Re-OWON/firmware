@@ -1,5 +1,5 @@
 //! The bus sequences of `scope_core::refwave` (the model and the pure parts are there; re-exported here).
-pub use scope_core::refwave::*;
+use scope_core::refwave::*;
 
 use crate::{Bus, regs, spans::push_lanes};
 
@@ -95,7 +95,7 @@ mod tests {
             bus.writes().iter().filter(|w| w.0 == regs::addr::SPAN_DATA).map(|w| w.1).collect();
         assert_eq!(
             (data.len(), &data[..4]),
-            (COLS, &[0x0000, 0x0000, 0x0000, crate::spans::EMPTY_WORD][..])
+            (COLS, &[0x0000, 0x0000, 0x0000, scope_core::spans::EMPTY_WORD][..])
         );
         let mut bus = RegFile::default();
         upload(&mut bus, 0, 2, core::iter::repeat(0x8080u16));
@@ -122,13 +122,9 @@ mod tests {
                 "slot {slot}"
             );
         }
-        assert!(
-            (0..3).all(|l| p
-                .front(l)
-                .iter()
-                .chain(p.back(l))
-                .all(|&w| w == crate::spans::EMPTY_WORD))
-        );
+        assert!((0..3).all(|l| {
+            p.front(l).iter().chain(p.back(l)).all(|&w| w == scope_core::spans::EMPTY_WORD)
+        }));
         // a slot switched off: one ref_show write, its words stay
         let n = p.writes().len();
         assert_eq!(hide(&mut p, mask, 1), 0b1101);
@@ -190,7 +186,7 @@ mod tests {
             p.push(regs::SPAN_DATA, 0x1234);
             assert_eq!(
                 (p.overruns, p.reference(1)[5], p.reference(1)[6]),
-                (1, 0x1234, crate::spans::EMPTY_WORD),
+                (1, 0x1234, scope_core::spans::EMPTY_WORD),
                 "{hi:#x}"
             );
         }
@@ -207,14 +203,10 @@ mod tests {
             p.push(regs::SPAN_DATA, 0x639C + c);
         }
         assert_eq!(p.overruns, 1);
-        assert!(
-            (0..3).all(|l| p
-                .front(l)
-                .iter()
-                .chain(p.back(l))
-                .all(|&w| w == crate::spans::EMPTY_WORD))
-        );
-        assert!((0..4).all(|s| p.reference(s).iter().all(|&w| w == crate::spans::EMPTY_WORD)));
+        assert!((0..3).all(|l| {
+            p.front(l).iter().chain(p.back(l)).all(|&w| w == scope_core::spans::EMPTY_WORD)
+        }));
+        assert!((0..4).all(|s| p.reference(s).iter().all(|&w| w == scope_core::spans::EMPTY_WORD)));
         p.push(regs::SPAN_DATA, 0x7777);
         assert_eq!((p.back(0)[0], p.overruns), (0x7777, 1));
     }

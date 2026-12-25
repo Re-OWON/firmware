@@ -10,7 +10,7 @@
 //! HYPOTHESIS: the divider ratio and the 3 % are the board's; a unit reading against a meter
 //! proves both.
 
-pub use ui::power_floor::{Low, MEASUREMENT_WARN_MV, measurement_warning};
+pub use ui::power_floor::Low;
 
 /// Lowest battery READING (mV, as `BAT?` shows it) at which the app writes flash on the user's
 /// behalf: Save -> File,
@@ -232,17 +232,5 @@ mod tests {
             l.push(Some(4120));
         }
         assert_eq!(l.mean_mv(), Some(4000));
-    }
-
-    #[test]
-    fn measurement_warning_only_on_battery_below_the_level() {
-        assert!(measurement_warning(Some(3499), false));
-        assert!(measurement_warning(Some(0), false));
-        assert!(!measurement_warning(Some(3500), false), "at the level: no warning");
-        assert!(!measurement_warning(Some(4000), false));
-        assert!(!measurement_warning(Some(3499), true), "external power: no warning");
-        assert!(!measurement_warning(Some(0), true));
-        assert!(!measurement_warning(None, false), "unreadable battery: no warning");
-        assert!(!measurement_warning(None, true));
     }
 }

@@ -36,7 +36,7 @@ pub struct Drawn {
     menu: menu::Menu,
     user: menu::UserSettings,
     /// The Measure > FFT items' options (of the FFT view config).
-    fft_items: fpgamap::fft::MenuOptions,
+    fft_items: scope_core::fft::MenuOptions,
     cursors: cursor::Cursors,
     shown: Setup,
     running: bool,
@@ -66,7 +66,7 @@ pub struct Drawn {
     power: main_screen::PowerShown,
     triggered: bool,
     /// The ETS state (the HOR cell's tag, `Screen::ets`).
-    ets: fpgamap::hold::EtsState,
+    ets: scope_core::hold::EtsState,
     /// The AC trigger reference (None = DC trigger: the marker follows the channel position).
     trig_mean: Option<i32>,
     /// Change count of the FFT label with its peak table (`FftMemo::key`; None = no label).
@@ -98,8 +98,8 @@ fn dmm_stats_key(s: &dmm::Stats) -> u64 {
 }
 
 /// The measure readout's values.
-fn meas_key(m: &[Option<fpgamap::measure::Value>; fpgamap::measure::Kind::COUNT]) -> u64 {
-    use fpgamap::measure::Value;
+fn meas_key(m: &[Option<scope_core::measure::Value>; scope_core::measure::Kind::COUNT]) -> u64 {
+    use scope_core::measure::Value;
     m.iter().fold(0, |h, v| match *v {
         None => key_mix(h, 0),
         Some(Value::Uv(x)) => key_mix(key_mix(h, 1), x as u64),
@@ -303,7 +303,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
     if old.decode != new.decode {
         m |= band_mask(decode_view::ROW_TOP, decode_view::ROW_BOTTOM);
         // the event list table (shown in both: a user change returned ALL_BANDS above)
-        if new.user.decode_list() && fpgamap::decode_menu::is_on(new.user.decode()) {
+        if new.user.decode_list() && scope_core::decode::menu::is_on(new.user.decode()) {
             m |= band_mask(event_list::PANEL.y0, event_list::PANEL.y1);
         }
     }

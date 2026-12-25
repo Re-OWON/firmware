@@ -69,8 +69,11 @@ def selftest(cg):
         results.append((f'{check}: damaged {rel}', got.returncode == 1))
     sample = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.is_empty()')
     damaged = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.len() == 0')
-    results.append(('clippy: clean sample crate', not cg.clippy_findings(sample, [])))
-    results.append(('clippy: damaged sample crate (len_zero)', len(cg.clippy_findings(damaged, [])) == 1))
+    results.append(('clippy: clean sample crate', not cg.cargo_findings(sample, [])))
+    results.append(('clippy: damaged sample crate (len_zero)', len(cg.cargo_findings(damaged, [])) == 1))
+    broken = clippy_sample(tempfile.mkdtemp(prefix='code_gate_check_'), 'v.no_such_method()')
+    results.append(('check: clean sample crate', not cg.cargo_findings(sample, [], command='check')))
+    results.append(('check: sample crate that does not compile', bool(cg.cargo_findings(broken, [], command='check'))))
     for name, ok in results:
         print(f'{"ok  " if ok else "FAIL"} {name}')
     good = sum(ok for _, ok in results)

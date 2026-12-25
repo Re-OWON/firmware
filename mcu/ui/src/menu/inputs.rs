@@ -1,7 +1,7 @@
 //! What the menu shows but does not own: the instrument's side gives it as one `MenuInputs`
 //! through `Menu::set_inputs`, the menu keeps it packed.
 use super::*;
-use fpgamap::decode_table::Cursor;
+use scope_core::decode::table::Cursor;
 
 /// Everything the menu shows that is not its own navigation state. A caller that knows one part
 /// changes that part only: `menu.set_inputs(menu.inputs().with_upgrade(state))`. Stored as bytes

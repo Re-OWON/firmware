@@ -1,21 +1,22 @@
-//! The Self-cal run (HDS300 manual 'Automatic Correction', inputs idle): the run state over the fpgamap::selfcal model,
-//! its judge and the correction each step puts in force, driven by the fw like the autoset (`App::selfcal_begin`, then
-//! `App::selfcal_measured` per fresh measure update and `App::selfcal_step` per pass). The fw keeps the hardware side
-//! (`Ports::cal_master`, `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
+//! The Self-cal run (HDS300 manual 'Automatic Correction', inputs idle): the run state over the
+//! scope_core::selfcal model, its judge and the correction each step puts in force, driven by the
+//! fw like the autoset (`App::selfcal_begin`, then `App::selfcal_measured` per fresh measure update
+//! and `App::selfcal_step` per pass). The fw keeps the hardware side (`Ports::cal_master`,
+//! `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
 //! pass/selfcal.rs.
 use crate::command::{App, Ports, Start};
 use crate::timers::reached;
-use fpgamap::autoset::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
+use scope_core::autoset::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
 #[cfg(feature = "debug-cmds")]
-use fpgamap::gen::Gen;
+use scope_core::gen::Gen;
 #[cfg(feature = "debug-cmds")]
-use fpgamap::gen_settings::Kind;
+use scope_core::gen_settings::Kind;
 #[cfg(feature = "debug-cmds")]
-use fpgamap::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
-use fpgamap::selfcal::{AVG_UPDATES, Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
-pub use fpgamap::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
+use scope_core::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
+use scope_core::selfcal::{AVG_UPDATES, Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
+pub use scope_core::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
 #[cfg(feature = "debug-cmds")]
-use fpgamap::selfcal::{HalfReading, Probe, SweepPoint, SweepStep};
+use scope_core::selfcal::{HalfReading, Probe, SweepPoint, SweepStep};
 use ui::selfcal_note::SelfCalNote;
 
 #[cfg(feature = "debug-cmds")]
@@ -79,23 +80,14 @@ impl SweepEvent {
 }
 
 #[cfg(feature = "debug-cmds")]
-/// Why a probe or a sweep did not start.
-enum NoStart {
-    Busy,
-    NoCal,
-    NoAcq,
-}
-
-#[cfg(feature = "debug-cmds")]
-/// The answer to `App::half_sweep`.
+/// Why `App::half_probe` or `App::half_sweep` is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SweepAnswer {
-    /// The sweep of these arguments runs, its next position is not ready.
-    Run,
-    /// The next position (the last one, idx SWEEP_POINTS - 1, ends the sweep).
-    Event(SweepEvent),
+pub enum NoStart {
+    /// A Self-cal, another probe or sweep, a gain measurement or an autoset runs.
     Busy,
+    /// No master calibration record.
     NoCal,
+    /// The acquisition did not start.
     NoAcq,
 }
 
@@ -122,27 +114,13 @@ impl HalfResult {
 }
 
 #[cfg(feature = "debug-cmds")]
-/// The answer to `App::half_probe`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HalfAnswer {
-    /// The probe of these arguments runs (started now or earlier).
-    Run,
-    /// Its result.
-    Done(HalfResult),
-    /// A Self-cal, another probe or an autoset runs.
-    Busy,
-    /// No master calibration record.
-    NoCal,
-    /// The acquisition did not start.
-    NoAcq,
-}
-
-#[cfg(feature = "debug-cmds")]
 /// The running gain measurement of the ADC halves from the generator's sine (`App::half_gain`): not a Self-cal.
 pub struct GainMeas {
     run: GainRun,
     /// The ms from which measure updates count.
     due_ms: u32,
+    /// The ms at which a kind of record without all its updates ends the run as no signal.
+    give_up_ms: u32,
     /// What the last update gave; until the next pass has acted on it no further update counts.
     step: GainStep,
     /// The correction in force before it.
@@ -382,6 +360,15 @@ impl App {
         false
     }
 
+    /// The ms to wait for `n` measure updates of a setup, 2 periods each: the updates of an
+    /// edge-less input come every AUTO_TIMEOUT_MS, of a slow timebase every record.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn update_wait_ms(s: &scope_core::start::Setup, n: u32) -> u32 {
+        let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
+        (period * 2 * u64::from(n)).min(u64::from(u32::MAX)) as u32
+    }
+
     /// Start the model's current step (its correction in force); false when the acquisition does
     /// not
     /// start. In place (moving the run by value cost a 2660 B frame); own frame (stack-frame budget
@@ -395,10 +382,7 @@ impl App {
         let s = r.model.setup();
         ports.set_correction(r.model.current());
         r.due_ms = ms.wrapping_add(r.model.settle_ms());
-        // the updates of an edge-less input come every AUTO_TIMEOUT_MS, of a slow timebase every record
-        let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
-        let wait = (period * 2 * u64::from(AVG_UPDATES)).min(u64::from(u32::MAX));
-        r.give_up_ms = r.due_ms.wrapping_add(wait as u32);
+        r.give_up_ms = r.due_ms.wrapping_add(Self::update_wait_ms(&s, u32::from(AVG_UPDATES)));
         r.acc = Acc::default();
         let _ = self.start(Start::SelfCalStep(s), ports);
         self.acq_setup.is_some()
@@ -521,7 +505,7 @@ impl App {
     }
 
     #[cfg(feature = "debug-cmds")]
-    /// Console `SCAL HALF? <ch> <range>` (ch 0-based): a run of the same arguments answers `Run`, a finished one its
+    /// Console `SCAL HALF? <ch> <range>` (ch 0-based): a run of the same arguments answers `Ok(None)`, a finished one its
     /// result once, else (no Self-cal, probe or autoset running) the probe starts on the correction in force `in_force`: the
     /// halves step of that channel at that range (HALF_SPOTS positions), nothing stored. It ends with `in_force` and the user's
     /// acquisition back (`half_step`); a key or a console restart cancels it like a Self-cal (`selfcal_cancel`).
@@ -534,26 +518,21 @@ impl App {
         ch: u8,
         range: u8,
         in_force: &Correction,
-    ) -> HalfAnswer {
+    ) -> Result<Option<HalfResult>, NoStart> {
         if let Some(r) = self.selfcal.run() {
             return if r.probe_of() == Some((ch, range)) && !r.model.is_sweep() {
-                HalfAnswer::Run
+                Ok(None)
             } else {
-                HalfAnswer::Busy
+                Err(NoStart::Busy)
             };
         }
         if let SelfCalState::Half(h) = self.selfcal {
             if (h.ch, h.range) == (ch, range) {
                 self.selfcal = SelfCalState::Idle; // answered once: the next query measures again
-                return HalfAnswer::Done(h);
+                return Ok(Some(h));
             }
         }
-        match self.probe_start(ports, ms, SelfCal::probe, (ch, range), in_force) {
-            Ok(()) => HalfAnswer::Run,
-            Err(NoStart::Busy) => HalfAnswer::Busy,
-            Err(NoStart::NoCal) => HalfAnswer::NoCal,
-            Err(NoStart::NoAcq) => HalfAnswer::NoAcq,
-        }
+        self.probe_start(ports, ms, SelfCal::probe, (ch, range), in_force).map(|()| None)
     }
 
     #[cfg(feature = "debug-cmds")]
@@ -623,9 +602,11 @@ impl App {
 
     #[cfg(feature = "debug-cmds")]
     /// Console `SCAL GAIN <ch>` (ch 0-based): the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
-    /// channel (`fpgamap::half_gain`). The first call starts it, the same call returns `Run` until it ends, then the result
-    /// once. The generator is checked and never changed: anything but that sine is refused. It ends with `in_force` and the
-    /// user's acquisition back; a key or a console restart cancels it (`selfcal_cancel`). Storing is the caller's.
+    /// channel (`scope_core::half_gain`). The first call starts it, the same call returns `Run`
+    /// until it ends, then the result once. The generator is checked and never changed: anything
+    /// but that sine is refused. It ends with `in_force` and the user's acquisition back; a key or
+    /// a console restart cancels it (`selfcal_cancel`); a kind of record whose updates do not come
+    /// within 2 x AVG_UPDATES periods ends it as `GainFail::NoSignal`. Storing is the caller's.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn half_gain<P: Ports>(
@@ -657,12 +638,13 @@ impl App {
         self.selfcal = SelfCalState::Gain(GainMeas {
             run: GainRun::new(ch),
             due_ms: 0,
+            give_up_ms: 0,
             step: GainStep::More,
             back: *in_force,
             gen,
         });
         // the first record waits for the Auto timeout like the first step of a Self-cal point
-        if self.gain_apply(ports, ms, fpgamap::autoset::FIRST_UPDATE_MS) {
+        if self.gain_apply(ports, ms, scope_core::autoset::FIRST_UPDATE_MS) {
             return GainAnswer::Run;
         }
         self.selfcal = SelfCalState::Idle;
@@ -678,7 +660,7 @@ impl App {
             Err(GainAnswer::GenOff)
         } else if g.kind != Kind::Sine {
             Err(GainAnswer::GenNotSine)
-        } else if g.modulation().mode() != fpgamap::gen_settings::ModMode::Off {
+        } else if g.modulation().mode() != scope_core::gen_settings::ModMode::Off {
             Err(GainAnswer::GenModulated)
         } else if g.f_uhz() != TONE_UHZ {
             Err(GainAnswer::GenFreq)
@@ -701,6 +683,8 @@ impl App {
         c.halves = [g.run.halves(); 2];
         ports.set_correction(&c);
         g.due_ms = ms.wrapping_add(wait);
+        // a kind has as many records as a Self-cal step has updates (8): the same bound
+        g.give_up_ms = g.due_ms.wrapping_add(Self::update_wait_ms(&setup, u32::from(AVG_UPDATES)));
         let _ = self.start(Start::SelfCalStep(setup), ports);
         self.acq_setup.is_some()
     }
@@ -714,7 +698,12 @@ impl App {
         let SelfCalState::Gain(g) = &mut self.selfcal else {
             return;
         };
-        let (ch, back, step) = (g.run.channel(), g.back, g.step);
+        let (ch, back) = (g.run.channel(), g.back);
+        // no update for the bound: no tone seen, as an update without a result
+        let step = match g.step {
+            GainStep::More if reached(ms, g.give_up_ms) => GainStep::Failed(GainFail::NoSignal),
+            step => step,
+        };
         let out = if source != Ok(g.gen) {
             Err(GainStop::GenChanged)
         } else {
@@ -722,7 +711,7 @@ impl App {
                 GainStep::More => return,
                 GainStep::Next => {
                     g.step = GainStep::More;
-                    let wait = fpgamap::autoset::settle_ms(&g.run.setup());
+                    let wait = scope_core::autoset::settle_ms(&g.run.setup());
                     if self.gain_apply(ports, ms, wait) {
                         return;
                     }

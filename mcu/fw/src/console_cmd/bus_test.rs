@@ -99,7 +99,7 @@ impl PairReads {
         // the product read (interface v3: snapshot strobe, then the CH1 rows), so the gate judges
         // what MEAS uses
         fpgamap::stats_regs::snap_stats(&mut *fpga);
-        let fpgamap::measure::StatsRaw { events, ticks } =
+        let scope_core::measure::StatsRaw { events, ticks } =
             fpgamap::stats_regs::read_stats(&mut *fpga, 0);
         if self.count == 0 {
             (self.q_min, self.ticks_min) = (u32::MAX, u32::MAX);

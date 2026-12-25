@@ -94,7 +94,7 @@ impl App {
         let route = route_of(key, ui.about_open, self.mode, ui.menu.is_open());
         if route != KeyRoute::Shot {
             ui.note.clear(); // any key clears the note line and still does its job
-            self.centre_clear(); // a chord below sets it again
+            self.centre.clear(); // a chord below sets it again
         }
         if matches!(route, KeyRoute::Shot | KeyRoute::Mode | KeyRoute::Dmm | KeyRoute::Gen) {
             // these routes never reach `key_after_menu`: a running autoset ends here, back to the user's Setup

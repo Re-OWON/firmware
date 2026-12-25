@@ -200,8 +200,8 @@ pub fn stream_shot(
 
 /// The main screen composed with traces + graticule (fpgamap::glass::compose), as the read-back shows it.
 pub fn composed_main() -> Vec<u16> {
-    use fpgamap::spans::{SPAN_COLS, Span};
-    let mut spans = [[fpgamap::spans::EMPTY; SPAN_COLS]; 2];
+    use scope_core::spans::{SPAN_COLS, Span};
+    let mut spans = [[scope_core::spans::EMPTY; SPAN_COLS]; 2];
     for c in 0..300 {
         spans[0][c] = Span { top: (c % 90) as i8, bottom: (c % 90) as i8 - 3 };
         spans[1][c] =

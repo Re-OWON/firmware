@@ -32,7 +32,7 @@ fn every_word_of_setup2_reaches_its_field() {
 }
 
 fn setup2_state(s: ScopeState) {
-    use fpgamap::fft::{Peak, RunPeak, Source, Window};
+    use scope_core::fft::{Peak, RunPeak, Source, Window};
     let f = s.fft.unwrap();
     assert_eq!((f.source, f.window as u16), (Source::Ch1.with_option(2), Window::Hann as u16));
     assert_eq!((f.size as u16, f.zoom, f.start_bin), (3, 4, 0x155));
@@ -44,7 +44,7 @@ fn setup2_state(s: ScopeState) {
     assert_eq!([s.user.invert(0), s.user.invert(1)].map(u8::from), [0, 1]);
     assert_eq!((s.user.hold(), s.user.get(Setting::Refresh)), (4, 1));
     assert_eq!(s.held.to_string(), "menu,seg,image,note");
-    assert_eq!(s.mask_counts, Some(fpgamap::hold::MaskCounts { failed: 37, tested: 4100 }));
+    assert_eq!(s.mask_counts, Some(scope_core::hold::MaskCounts { failed: 37, tested: 4100 }));
     assert_eq!(s.fft_peak, Some(RunPeak { peak: Peak { bin: 1234, code: -57 }, of_view: true }));
     assert_eq!(s.fft_lanes, [Some(Peak { bin: 10, code: -3 }), Some(Peak { bin: 700, code: -99 })]);
     assert_eq!(s.counter, (1, Some(0x1_2a05_f200)));
@@ -86,9 +86,9 @@ const ALL_OF_SETUP: &str = "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch
 
 #[test]
 fn every_name_of_the_setup_text_is_read() {
-    use fpgamap::acq::{Depth, Slope, Sweep};
-    use fpgamap::decode_job::Idle;
-    use fpgamap::{fe::Coupling, start::AcqMode};
+    use scope_core::acq::{Depth, Slope, Sweep};
+    use scope_core::decode::job::Idle;
+    use scope_core::{fe::Coupling, start::AcqMode};
     let with = |from: &str, to: &str| {
         assert!(ALL_OF_SETUP.contains(from), "{from}");
         setup_of_reply(&format!("{} {TEXT2}", ALL_OF_SETUP.replace(from, to))).unwrap()
@@ -118,11 +118,11 @@ fn every_name_of_the_setup_text_is_read() {
 }
 
 /// The decode job's idle reason `Idle::Rate` (the timebase is too slow for the bus rate) is a
-/// word the firmware sends in `SETUP?` (scope-core decode_job.rs `Idle::word`): the reply is read,
+/// word the firmware sends in `SETUP?` (scope-core decode/job.rs `Idle::word`): the reply is read,
 /// not refused.
 #[test]
 fn why_rate_of_the_setup_text_is_read() {
-    use fpgamap::decode_job::Idle;
+    use scope_core::decode::job::Idle;
     let text = format!("{} {TEXT2}", ALL_OF_SETUP.replace("why peak", "why rate"));
     assert_eq!(setup_of_reply(&text).unwrap().idle, Some(Idle::Rate));
 }
@@ -245,7 +245,7 @@ fn a_bad_value_of_the_setup3_text_is_refused() {
 /// in `SETUP?` and `rawrec` writes into logs (a rename of a variant changes the text format).
 #[test]
 fn every_enum_value_goes_name_to_value_to_name() {
-    use fpgamap::{
+    use scope_core::{
         acq::{Depth, Slope, Sweep},
         fe::Coupling,
         start::AcqMode,

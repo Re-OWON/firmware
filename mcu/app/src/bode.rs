@@ -1,4 +1,4 @@
-//! The frequency-response sweep in the app (plan fpgamap::bode): Go (the menu sets
+//! The frequency-response sweep in the app (plan scope_core::bode): Go (the menu sets
 //! `UserSettings::bode_running` and takes the Trend lane) starts it on the next measure tick, every fresh measure
 //! update may finish a point (gain CH2 / CH1 from the tone bins, measure::pair_value), the generator steps to the
 //! next frequency; at the end or on Stop / Trend off the generator goes back to the frequency it had at Go (its
@@ -7,9 +7,9 @@
 //! sweep waits. The fw plots the returned points into the Trend ring (hold::Hold::trend_push) and
 //! keeps the measure Trend from pushing while the plot owns the lane (`bode_plot`).
 use crate::command::{App, Command, Ports};
-use fpgamap::bode::{Point, Step};
-use fpgamap::gen_settings::Field;
-use fpgamap::measure::{self, Kind, Value};
+use scope_core::bode::{Point, Step};
+use scope_core::gen_settings::Field;
+use scope_core::measure::{self, Kind, Value};
 use ui::note::{BodeRefused, Message, Note};
 
 /// The measures-mask bits of the two-channel kinds (Gain, Phase, Delay).
@@ -36,7 +36,7 @@ impl App {
     }
 
     /// The sweep state (progress readout, tests).
-    pub fn bode(&self) -> &fpgamap::bode::Sweep {
+    pub fn bode(&self) -> &scope_core::bode::Sweep {
         &self.bode
     }
 
@@ -197,15 +197,15 @@ mod tests {
     use crate::command::FftView;
     use crate::command_tests::Unit;
     use core::num::NonZeroU32;
-    use fpgamap::bode::step_of;
-    use fpgamap::meas_stream::LevelResult;
-    use fpgamap::measure::StatsRaw;
-    use fpgamap::tone::Bin;
+    use scope_core::bode::step_of;
+    use scope_core::meas_stream::SignalLevels;
+    use scope_core::measure::StatsRaw;
+    use scope_core::tone::Bin;
 
     /// A measure update whose two-channel bin sits at `f_uhz` (CH2 half the amplitude of CH1, in phase).
-    fn bins(setup: &fpgamap::start::Setup, f_uhz: u64, amp: i32) -> Option<measure::Update> {
+    fn bins(setup: &scope_core::start::Setup, f_uhz: u64, amp: i32) -> Option<measure::Update> {
         let step = NonZeroU32::new(step_of(f_uhz, setup.acq().derive().rate_milli_sps())).unwrap();
-        let levels = LevelResult {
+        let levels = SignalLevels {
             n: 1000,
             min: -10,
             max: 10,
@@ -364,7 +364,7 @@ mod tests {
             assert_eq!(feed(&mut u, USER_UHZ), None, "no gap while the file loads");
         }
         u.engine.arb.loading = false;
-        assert!(point(&mut u).is_some_and(|p| p.first && p.value != fpgamap::bode::GAP));
+        assert!(point(&mut u).is_some_and(|p| p.first && p.value != scope_core::bode::GAP));
         assert!(u.app.bode.active() && u.app.settings.bode_running());
     }
 
@@ -399,13 +399,13 @@ mod tests {
     #[test]
     fn a_point_above_the_shape_limit_ends_the_sweep() {
         let mut u = go();
-        u.app.gen.set_kind(fpgamap::gen_settings::Kind::Square);
+        u.app.gen.set_kind(scope_core::gen_settings::Kind::Square);
         u.app.settings.set_bode(1, 4); // Stop 10 MHz
         tick(&mut u, false);
         let mut top = 0;
         while u.app.bode.active() {
             top = u.app.gen.f_uhz();
-            assert!(point(&mut u).is_some_and(|p| p.value != fpgamap::bode::GAP));
+            assert!(point(&mut u).is_some_and(|p| p.value != scope_core::bode::GAP));
         }
         assert!((4_500_000_000_000..6_000_000_000_000).contains(&top), "{top}");
         assert_eq!(u.note.text(), Some("Max 6.000MHz for Square"));

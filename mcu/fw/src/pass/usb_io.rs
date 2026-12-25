@@ -75,7 +75,7 @@ fn wait_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) -> Option<usize> {
     match usb.instrument.suspended.start(ms) {
         Some(Need::Record { ch }) => return Some(ch),
         Some(Need::Page { page, list: true }) => {
-            let list_cursor = fpgamap::decode_table::Cursor::first_of(page);
+            let list_cursor = scope_core::decode::table::Cursor::first_of(page);
             ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(list_cursor));
         }
         Some(Need::Room { .. }) if usb.scpi.owner() == Some(scpi::Transport::Usbtmc) => {
@@ -88,10 +88,10 @@ fn wait_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) -> Option<usize> {
 
 /// The USB service pass after the shadow steps: the suspended screen read-out resumes, CDC transmit, mass storage.
 #[inline(never)]
-pub(crate) fn pass_usb_resume(hw: &mut Hw, w: &mut Work, ms: u32) {
+pub(crate) fn pass_usb_resume(hw: &mut Hw, w: &mut Work, console: &console::Console, ms: u32) {
     let Work { acq, ui, usb, files, .. } = w;
     if usb.scpi.busy() {
-        usb_resume_read(hw, acq, ui, usb, files, ms);
+        usb_resume_read(hw, acq, ui, usb, files, console, ms);
     } else {
         usb.screen_wait.abort(&mut hw.fpga); // the message was dropped (device clear)
     }
@@ -113,7 +113,7 @@ pub(crate) fn pass_drive_step(
     scsi: &mut ScsiT,
     disk: &mut crate::msc::Disk<'static>,
     state: UsbDeviceState,
-    flash: Option<&crate::spi_flash::SpiFlash>,
+    flash: Option<&crate::drive_flash::SpiFlash>,
     port_a: &crate::gpio::PortA,
     kick: &mut dyn FnMut(),
 ) {
@@ -128,6 +128,21 @@ pub(crate) fn pass_drive_step(
     );
     disk.bus_state(state);
     let mut callback_ran = false;
+    // The Err is dropped on purpose: nothing is lost, no command is left without its status.
+    // - The callback (`Disk::handle`) answers every command with pass / fail (Ok), except a WRITE
+    //   that waits for the next OUT packet: Usb(WouldBlock) (drivers msc.rs `write_phase`).
+    //   `poll_command` skips its transport poll then and calls the callback again on the next pass,
+    //   as the command has no status yet (`has_status`). The other Err of `write_phase` is
+    //   `read_data`'s, only InvalidState (bbb.rs `read_data`; tests
+    //   `host_expects_no_data_device_wants_to_receive` and
+    //   `host_expects_data_in_device_wants_to_receive`), which is caught before: the PC gets the
+    //   failed status (SENSE_WRITE_ERROR).
+    // - The Err of the transport poll (WouldBlock of a busy IN / empty OUT endpoint,
+    //   IoBufferOverflow of a full buffer, Short / FullPacketExpected of data not yet staged)
+    //   leaves the state as it was: the next `device.poll` (`Scsi::poll` drops it the same way) or
+    //   pass retries.
+    // - A bad CBW is no Err: the transport stalls both endpoints (`handle_cbw_invalid`) and the
+    //   host's reset recovery ends it; a bus reset drops the command (`abort` below).
     let _ = scsi.poll_command(|command| {
         callback_ran = true;
         disk.handle(command, flash, port_a, kick)
@@ -147,6 +162,7 @@ fn usb_resume_read(
     ui: &mut UiState,
     usb: &mut UsbState,
     files: &mut FileState,
+    console: &console::Console,
     ms: u32,
 ) {
     let fpga = &mut hw.fpga;
@@ -180,7 +196,10 @@ fn usb_resume_read(
             let facts = remote_facts(&mut usb.instrument, ui, acq, fpga);
             // NB2: an overflow drops only what the resume wrote (ScpiReply's mark)
             let mut run = instrument::Remote::resumed(&mut usb.instrument, &acq.app, &facts, read);
-            usb.scpi.resume(&mut run, usb.console.scpi_message(), &mut usb.cdc_tx.scpi_reply());
+            // no byte is fed while the console's message waits, so it is still in the line buffer
+            if let Some(message) = console.waiting_message() {
+                usb.scpi.resume(&mut run, message, &mut usb.cdc_tx.scpi_reply());
+            }
         } else {
             usb.usbtmc.resume(&mut usb.scpi, |scpi, message, out| {
                 let facts = remote_facts(&mut usb.instrument, ui, acq, fpga);
@@ -204,7 +223,7 @@ fn usb_resume_read(
 mod tests {
     use super::screen_start;
     use crate::console_cmd::host_harness::{Harness, drive_with};
-    use fpgamap::readout::Holder;
+    use scope_core::readout::Holder;
 
     /// FWA-112: the screen read-out of a CHn? that follows a `:DECode:DATA?` in one message (the
     /// resume path of `usb_resume_read`) starts while a shadow run holds the read-out.

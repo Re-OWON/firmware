@@ -2,14 +2,14 @@
 //! list.
 use super::*;
 
-// The refusal note says the limit: it must follow `SHOWN_MAX` (one definition, `fpgamap::user`).
+// The refusal note says the limit: it must follow `SHOWN_MAX` (one definition, `scope_core::user`).
 const MAX_NOTE: &str = "Max 6";
-const _: () = assert!(fpgamap::user::SHOWN_MAX == 6, "the \"Max 6\" note names SHOWN_MAX");
+const _: () = assert!(scope_core::user::SHOWN_MAX == 6, "the \"Max 6\" note names SHOWN_MAX");
 
 /// The event list act of an arrow key while the list is shown (decode and List on): None = not a
 /// list key.
 pub(super) fn list_act(u: &UserSettings, key: Key) -> Option<Act> {
-    if !(u.decode_list() && fpgamap::decode_menu::is_on(u.decode())) {
+    if !(u.decode_list() && scope_core::decode::menu::is_on(u.decode())) {
         return None;
     }
     match key {
@@ -105,7 +105,7 @@ impl Menu {
     pub(super) fn peek_key(
         &mut self,
         u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         key: Key,
         now_ms: u32,
     ) -> Option<Event> {
@@ -155,7 +155,7 @@ impl Menu {
         let v = v as u8;
         if setting == Setting::CursorType {
             self.focus =
-                self.focus.after(fpgamap::focus::FocusEvent::CursorTypeSet { type_on: v != 0 });
+                self.focus.after(scope_core::focus::FocusEvent::CursorTypeSet { type_on: v != 0 });
         }
         // a channel switch that leaves 64K with two (or no) channels stores 32K; the one Set event
         // makes the fw apply both (one restart)
