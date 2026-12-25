@@ -431,6 +431,34 @@ fn restart_after_reload_keeps_function_input_and_range() {
     assert_eq!((d.frame(&start), d.range_goal), (None, None));
 }
 
+/// A chip key (or a `:DMM` set) between the reload and the first measuring frame is the newer
+/// wish: the resume of the old function and range must not undo it nor press RANGE on it.
+#[test]
+fn a_key_after_a_reload_cancels_the_resume() {
+    let dcv_manual = pl(3, 2, 1234, 0x10, 0x01, 0, 0); // DC V, manual range 2
+    let start = [0x31, 0x00, 0x12, 0x0c, 0x01, 0x20, 0x00];
+    let zero = [0x30, 0, 0, 0, 0, 0x20, 0];
+    // a DMM key (here AUTO) queued before the first measuring frame
+    let mut d = running();
+    let _ = d.frame(&dcv_manual);
+    let _ = d.restart_after_reload().unwrap();
+    assert_eq!(d.frame(&zero), None);
+    d.key_pressed();
+    d.queue(crate::auto_plan());
+    assert_eq!(d.frame(&start), None, "no resume plan or RANGE press after the key");
+    assert_eq!(d.range_goal, None);
+    // a `:DMM` set with a new function (queue_set) in the same window
+    let mut d = running();
+    let _ = d.frame(&dcv_manual);
+    let _ = d.restart_after_reload().unwrap();
+    assert_eq!(d.frame(&zero), None);
+    let to = crate::State { func: Func::Dcv, input: crate::Input::MilliV };
+    assert!(d.queue_set(crate::auto_plan(), Some(to)));
+    d.key_pressed();
+    assert_eq!(d.frame(&start), None);
+    assert_eq!(d.range_goal, None);
+}
+
 /// DMM mode not entered (or left): no start plan; no measuring frame before: the plain entry plan, nothing kept.
 #[test]
 fn restart_after_reload_needs_the_dmm_open() {
