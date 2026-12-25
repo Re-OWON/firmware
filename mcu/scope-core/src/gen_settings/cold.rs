@@ -94,6 +94,32 @@ impl GenSettings {
     /// of several sets is limited once, at its end.
     pub fn set_mod(&mut self, f: ModField, v: i64) {
         self.modulation.set(f, v, self.f_uhz);
+        self.reclamp_f2();
+    }
+
+    /// The largest `f2_hz` that the output reaches in the field's reading at the present shape and
+    /// carrier: the deviation keeps fc - dev and fc + dev inside the shape's range, the sweep stops
+    /// at the shape's top frequency.
+    pub(super) fn f2_limit_hz(&self, f: ModField) -> u32 {
+        let max_uhz = self.shape().max_uhz();
+        match f {
+            ModField::Dev => GenMod::dev_limit_hz(self.f_uhz, max_uhz),
+            _ => (max_uhz / 1_000_000) as u32,
+        }
+    }
+
+    /// Invariant: `f2_hz` is the value of the output. In Sweep (Stop) and FM (Deviation) it is cut
+    /// to `f2_limit_hz`, so the screen and SCPI show what the output does; in a mode without it
+    /// the value is kept for the mode that has it (it is cut when the mode starts). Called by every
+    /// way to a new mode, shape, carrier or value.
+    pub(super) fn reclamp_f2(&mut self) {
+        let field = match self.modulation.mode() {
+            ModMode::Sweep => ModField::Stop,
+            ModMode::Fm => ModField::Dev,
+            _ => return,
+        };
+        let capped = self.modulation.f2_hz().min(self.f2_limit_hz(field));
+        self.modulation.set_f2_hz(capped);
     }
 
     /// Set a field (clamped to the shape's / load's limits; dependent values follow). False when
@@ -108,6 +134,7 @@ impl GenSettings {
                 self.period_ns = div_round_u(gen::NS_X_UHZ, self.f_uhz);
                 self.reclamp_edges();
                 self.reclamp_burst_period();
+                self.reclamp_f2();
                 self.reclamp_levels(); // the amplitude limit depends on the frequency
             }
             Field::Period => {
@@ -117,6 +144,7 @@ impl GenSettings {
                     div_round_u(gen::NS_X_UHZ, self.period_ns).clamp(gen::MIN_UHZ, max_uhz);
                 self.reclamp_edges();
                 self.reclamp_burst_period();
+                self.reclamp_f2();
                 self.reclamp_levels();
             }
             Field::Ampl | Field::High | Field::Low if self.kind == Kind::Dc => return false,

@@ -1003,6 +1003,9 @@ fn fm_rows() {
     // Sine 1 kHz: the deviation stays below the carrier (999 Hz), `dev_limit_hz`.
     let lim = scope_core::gen_settings::GenMod::dev_limit_hz(g.f_uhz(), g.shape().max_uhz());
     assert_eq!(lim, 999);
+    // the mode starts with the deviation the output has (not the 10 kHz of power-up): Up at the
+    // limit does not move it
+    assert_eq!(g.modulation().f2_hz(), lim);
     g.key(Key::Up);
     assert_eq!(g.modulation().f2_hz(), lim);
     press(&mut g, Key::Right, 3);

@@ -246,6 +246,7 @@ impl GenSettings {
         if self.f_uhz > self.shape().max_uhz() {
             self.set(Field::Freq, self.f_uhz as i64); // the new shape's limit cuts the frequency; else the exact period stays
         }
+        self.reclamp_f2();
         self.reclamp_levels(); // the amplitude limit depends on the shape
         if was_dc && k != Kind::Dc && held != 0 {
             self.set(Field::Ampl, i64::from(held));
@@ -482,6 +483,7 @@ impl GenSettings {
             return; // DC has no modulation (the constant table carries nothing to modulate)
         }
         self.modulation.set_mode(mode);
+        self.reclamp_f2();
         self.reclamp_levels(); // the limit depends on the frequencies the mode reaches
     }
 
@@ -494,6 +496,7 @@ impl GenSettings {
     /// Take a whole modulation (console `GEN MOD`); the levels as in `set_mod`.
     pub fn set_modulation(&mut self, m: GenMod) {
         self.modulation = m;
+        self.reclamp_f2();
     }
 
     pub fn set_mod_log(&mut self, on: bool) {
@@ -515,10 +518,7 @@ impl GenSettings {
         let before = self.modulation;
         let mut want = self.modulation.get(f) + step;
         match f {
-            ModField::Dev => {
-                let lim = GenMod::dev_limit_hz(self.f_uhz, self.shape().max_uhz());
-                want = want.min(i64::from(lim));
-            }
+            ModField::Dev | ModField::Stop => want = want.min(i64::from(self.f2_limit_hz(f))),
             ModField::Period if self.modulation.manual() => {
                 if step < 0 {
                     return false;

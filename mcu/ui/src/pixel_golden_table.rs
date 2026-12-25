@@ -87,7 +87,7 @@ pub(super) const GOLDEN: &[(&str, u32)] = &[
     ("generator DC", 0xBE2105D0),
     ("generator sine sweep", 0xC43E9618),
     ("generator sine AM", 0xE08789B2),
-    ("generator sine FM", 0x3B87FFAE),
+    ("generator sine FM", 0xC342843B),
     ("generator sine burst", 0xFEE4E170),
     ("generator ARB built-in", 0xF6F2707B),
     ("generator ARB file loaded", 0xB6809284),
