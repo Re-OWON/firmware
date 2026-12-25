@@ -185,8 +185,10 @@ impl Decoder {
 
     /// The read is over: a decoder that holds bytes back lists them.
     fn finish(&mut self, list: &mut EntryList) {
-        if let Decoder::Modbus(d) = self {
-            d.finish(list);
+        match self {
+            Decoder::Modbus(d) => d.finish(list),
+            Decoder::I2c(d) => d.finish(list),
+            _ => {}
         }
     }
 
@@ -994,7 +996,7 @@ mod tests {
         );
     }
 
-    /// RECHECK-DECODE item 2: the held key's rate is the acquisition's exact rate for every time
+    /// the held key's rate is the acquisition's exact rate for every time
     /// base and depth (2.5 and 12.5 S/s are not whole times 1000 / 1000, 0.5 S/s is not 0).
     #[test]
     fn held_key_rate_is_the_exact_acquisition_rate() {
@@ -1025,7 +1027,7 @@ mod tests {
         runs
     }
 
-    /// RECHECK-DECODE item 2: I2C needs no rate: at 0.5 S/s (rate 0 in whole S/s) it decodes.
+    /// I2C needs no rate: at 0.5 S/s (rate 0 in whole S/s) it decodes.
     #[test]
     fn i2c_decodes_below_one_sample_per_second() {
         let lvl = |b: bool| u16::from(if b { 50i8 } else { -50 } as u8);
@@ -1050,7 +1052,7 @@ mod tests {
         assert!(j.entries().0.iter().any(|e| e.kind == crate::decode::list::Kind::Address));
     }
 
-    /// RECHECK-DECODE item 3: a job finished for good without a list answers the remote reader
+    /// a job finished for good without a list answers the remote reader
     /// with an empty page of total 0, the table on (event list key) and off (window key).
     #[test]
     fn remote_page_of_a_finished_job_without_a_list_is_empty() {
@@ -1068,7 +1070,8 @@ mod tests {
                 run(&mut j, Some(k), &flat);
                 assert_eq!(j.phase(), Phase::Done, "{name} table {table}");
                 for page in [None, Some(0)] {
-                    let p = j.remote_page(page).unwrap_or_else(|| panic!("{name} {table} {page:?}"));
+                    let p =
+                        j.remote_page(page).unwrap_or_else(|| panic!("{name} {table} {page:?}"));
                     assert_eq!((p.total, p.entries.len(), p.first), (0, 0, 0), "{name} {table}");
                 }
             }
