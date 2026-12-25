@@ -339,13 +339,14 @@ impl Take {
         self.sequence = sequence;
     }
 
-    /// Copy the window rows (sections 7.1, 7.2); win_words 0 is not allowed (7.3). A take with no
-    /// WIN_WORDS write uses 1, the reset value of the record model that take_vectors.txt was
-    /// generated from; the FPGA field has no init (so 0).
+    /// Copy the window rows (sections 7.1, 7.2); win_words 0 is not allowed (7.3). The WIN_WORDS
+    /// field has no reset in the FPGA (a reset_less register), so a take before the first write
+    /// of it is a fault of the caller: the model stops there, as the unit would read a value that
+    /// the power-up leaves undefined.
     fn copy_rows(&mut self, written: &Written) {
         let w = Window {
             offset: written.or(addr::WIN_OFFSET, 0) as i16,
-            words: written.or(addr::WIN_WORDS, 1),
+            words: written.get(addr::WIN_WORDS).expect("take before the first WIN_WORDS write"),
             zip_m1: written.or(addr::ZIP_M1, 0),
         };
         assert!(
@@ -571,6 +572,7 @@ mod tests {
         t.finish(dual10());
         t.read_upto = 1; // read earlier
         let mut b = RegFile::with(t);
+        b.set(regs::WIN_WORDS, 1);
         b.strobe(regs::CMD_TAKE);
         assert_eq!((b.read_row(regs::STATUS), b.read_events(regs::EVENTS)), (0, 0));
         b.finish(dual10());
@@ -791,6 +793,7 @@ mod contract {
         t.live = Some(Record::new(Fmt::Dual, 1, 0, [&[1, 2, 3], &[4, 5, 6]], None));
         let mut b = RegFile::with(t);
         b.set(regs::ROLL, 1);
+        b.set(regs::WIN_WORDS, 1);
         b.strobe(regs::CMD_TAKE);
         assert_eq!(b.read_row(regs::STATUS), 0, "ROLL written without an arm takes nothing");
     }
@@ -826,6 +829,7 @@ mod contract {
         let mut b = RegFile::with(Take::held(vec![one(1), one(2)], 0));
         b.set(regs::SEQUENCE, 1);
         b.set(regs::SEG_SEL, 0);
+        b.set(regs::WIN_WORDS, 1);
         b.strobe(regs::CMD_TAKE);
         assert_eq!(
             (b.read_row(regs::STATUS), b.pop(regs::RECORD_FIFO)),
@@ -842,6 +846,7 @@ mod contract {
             [&[(regs::RUN, 0), (regs::RUN, 1)], &[(regs::STOP_REQ, 1), (regs::STOP_REQ, 0)]];
         for start in [None, Some(starts[0]), Some(starts[1])] {
             let mut b = RegFile::with(Take::held(vec![one(1)], status::STOPPED));
+            b.set(regs::WIN_WORDS, 1);
             match start {
                 None => b.strobe(regs::CMD_ARM),
                 Some(rows) => rows.iter().for_each(|&(row, v)| b.set(row, v)),
@@ -860,6 +865,7 @@ mod contract {
         b.finish(one(3));
         b.set(regs::RUN, 1);
         b.set(regs::STOP_REQ, 0);
+        b.set(regs::WIN_WORDS, 1);
         b.strobe(regs::CMD_TAKE);
         assert_eq!(
             b.read_row(regs::STATUS),
@@ -905,6 +911,16 @@ mod contract {
     fn zero_win_words_fails() {
         let mut b = RegFile::with(Take::running());
         b.set(regs::WIN_WORDS, 0);
+        b.strobe(regs::CMD_TAKE);
+    }
+
+    /// The field has no reset in the FPGA (win_words is not among the reset settings of the
+    /// facade, its register is reset_less): a take before the first WIN_WORDS write reads an
+    /// undefined value.
+    #[test]
+    #[should_panic(expected = "take before the first WIN_WORDS write")]
+    fn take_without_a_win_words_write_fails() {
+        let mut b = RegFile::with(Take::running());
         b.strobe(regs::CMD_TAKE);
     }
 }

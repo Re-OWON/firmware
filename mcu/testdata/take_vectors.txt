@@ -937,6 +937,9 @@ finish 0 1 123555 227 26 0
 = 0 0 0 0 0
 finishing
 = 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
 w cmd_take 0
 = 1 2 227 8867 41661
 w cmd_take 0
@@ -974,6 +977,9 @@ finish 1 1 126560 227 26 0
 = 0 0 0 0 0
 finishing
 = 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
 w cmd_take 0
 = 1 2 227 11872 44666
 w cmd_take 0
@@ -1011,6 +1017,9 @@ finish 2 1 103842 227 26 0
 = 0 0 0 0 0
 finishing
 = 0 0 0 0 0
+w win_offset 0
+w win_words 1
+w zip_m1 0
 w cmd_take 0
 = 1 2 227 5538 38332
 w cmd_take 0
