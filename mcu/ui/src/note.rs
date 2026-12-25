@@ -154,6 +154,9 @@ pub enum Message<'a> {
     SettingSaved(usize),
     SettingRecalled(usize),
     SettingEmpty(usize),
+    /// Factory Setting: the defaults run, the write that erases S1..S8 failed and is not tried
+    /// again.
+    SettingsNotErased,
     /// The end of a file action on the named file. `Note::show` is false for a result with no text: the caller keeps
     /// its `word` in the item box.
     File(FileResult, &'a str),
@@ -249,6 +252,7 @@ impl Message<'_> {
             | Message::Bode(BodeRefused::Range)
             | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
             Message::File(..)
+            | Message::SettingsNotErased
             | Message::BatteryLow
             | Message::UsbHostWriting
             | Message::Bode(BodeRefused::Generator(_))
@@ -305,6 +309,7 @@ impl fmt::Display for Message<'_> {
                 f.write_str(slow_str!("FPGA clock fault: restarted"))?;
                 if generator_was_on { slow_str!(", generator off") } else { "" }
             }
+            Message::SettingsNotErased => slow_str!("Write error - S1-S8 not erased"),
             Message::BatteryLow => BATTERY_LOW,
             Message::UsbHostWriting => USB_HOST_WRITING,
             Message::SelfCalNeeded => slow_str!("Self-cal needed"),

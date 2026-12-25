@@ -347,7 +347,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
     let load = match a {
         ui::menu::Act::SaveSetting => {
             if files.saver.slot_op(settings_io::SlotOp::Put(slot, now), ms) {
-                // The note line follows with the saver's result (`setting_put_end`)
+                // The note line follows with the saver's result (`slot_end_note`)
                 ui.menu.set_note(a, "Saving");
                 ui.redraw.request();
             } else if files.saver.has_store() {

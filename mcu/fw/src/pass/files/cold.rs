@@ -45,7 +45,7 @@ pub(super) fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         ui.redraw.request();
     }
     files.saver.poll(ms, false, &mut drive);
-    setting_put_end(ui, files, ms);
+    slot_end_note(ui, files, ms);
     if exempt {
         pending.loop_exempt = true;
     }

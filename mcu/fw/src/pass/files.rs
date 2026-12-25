@@ -3,12 +3,15 @@ use crate::Hw;
 use crate::pass::keys::{log_mode, log_note};
 use crate::pass::notes::{file_result_note, note_expire, shot_advance};
 use crate::pass::state::{AcqState, FileState, Io, POWER_OFF_MS, UiState, UsbState, Work};
+use crate::settings_io::SlotEnd;
 use files::refs::RefIo;
 use ui::note::{FileResult, Message};
 
 mod cold;
 pub(crate) use cold::log_end;
 use cold::{arb_revert, files_body};
+#[cfg(test)]
+mod slot_end_tests;
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
 /// returns at once when no file work waits (no request, nothing running, no debounced settings write due, REF band as
@@ -48,18 +51,18 @@ fn files_idle(w: &mut Work<'_>) -> bool {
         && !files.arb.active()
 }
 
-/// The note of a finished Save Setting: "Saved to S<n>" only when the saver wrote the slot, else the write error
-/// (the setting is not on the drive; the item box's "Saving" goes either way).
+/// The note of a finished slot change: "Saved to S<n>" only when the saver wrote the slot, else the write error
+/// (S1..S8 are as before; the item box's "Saving" goes either way).
 #[inline(never)]
-fn setting_put_end(ui: &mut UiState, files: &mut FileState, ms: u32) {
-    let Some((slot, written)) = files.saver.take_put_end() else {
+fn slot_end_note(ui: &mut UiState, files: &mut FileState, ms: u32) {
+    let Some(end) = files.saver.take_slot_end() else {
         return;
     };
     ui.menu.clear_note(ui::menu::Act::SaveSetting);
-    let message = if written {
-        Message::SettingSaved(slot)
-    } else {
-        Message::File(FileResult::WriteError, "")
+    let message = match end {
+        SlotEnd::Saved(slot) => Message::SettingSaved(slot),
+        SlotEnd::NotSaved => Message::File(FileResult::WriteError, ""),
+        SlotEnd::NotErased => Message::SettingsNotErased,
     };
     ui.note.show(ms, message);
     ui.redraw.request();
