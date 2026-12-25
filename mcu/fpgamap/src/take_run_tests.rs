@@ -573,6 +573,59 @@ fn a_refused_start_keeps_the_results_of_the_run_before() {
     assert!(results(&sh) == before, "the refused start changed a result");
 }
 
+/// The user turns the FFT zoom and start bin while a run computes its own FFT (not deferred).
+/// The run's result is of the old view: at its Done it must not clear the restart, so the next run
+/// (even with `may_keep`) takes a new FFT of the live view. Without the change the same next run
+/// keeps the result.
+#[test]
+fn fft_view_turned_during_a_run_is_taken_again() {
+    let s = setup();
+    let view_a = fft::Fft { on: true, size: fft::Size::K8, ..fft::Fft::DEFAULT };
+    let view_b = fft::Fft { zoom: 1, start_bin: 100, ..view_a };
+    let one_run = |sh: &mut TakeRunner, turn: Option<&fft::Fft>, may_keep: bool| {
+        let mut m = model(&s);
+        let reads = RunReads {
+            fft: Some(fft::FftRequest::new(FFT8K, fft::Window::Hann)),
+            may_keep,
+            ..Default::default()
+        };
+        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+        sh.start(&mut m, rec, reads, 0, Holder::TakeRun).expect("start");
+        if let Some(v) = turn {
+            sh.set_fft_view(v);
+        }
+        run(sh, &mut m, &s);
+        sh.upload_spans(&mut m, true);
+    };
+    let start = || {
+        let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
+        sh.set_fft_view(&view_a);
+        sh
+    };
+    // the drawing of a run of the view alone
+    let alone = |v: &fft::Fft| {
+        let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
+        sh.set_fft_view(v);
+        one_run(&mut sh, None, false);
+        sh.bufs.frame.shown()[1]
+    };
+    let (shown_a, shown_b) = (alone(&view_a), alone(&view_b));
+    assert!(shown_a != shown_b, "premise: zoom x2 and the start bin change the drawing");
+    // the view turned during run 1: run 2 (may_keep) takes a new FFT and draws view B
+    let mut sh = start();
+    one_run(&mut sh, Some(&view_b), false);
+    one_run(&mut sh, None, true);
+    let kept = sh.fft().expect("no FFT result").summary.kept;
+    assert!(!kept, "run 2 kept the spectrum of the old view");
+    assert!(sh.bufs.frame.shown()[1] == shown_b, "run 2 does not show view B");
+    // control: no turn, the same run 2 keeps the result
+    let mut sh = start();
+    one_run(&mut sh, None, false);
+    one_run(&mut sh, None, true);
+    assert!(sh.fft().expect("no FFT result").summary.kept, "no turn: run 2 keeps the result");
+    assert!(sh.bufs.frame.shown()[1] == shown_a);
+}
+
 /// The drawn composite lane 1 follows a trace-restarting FFT view change (Zoom / Mode /
 /// Window) within a few loop runs, whatever the press hits: between runs, a run carrying a fresh take, a kept run with
 /// a deferred FFT pending. Loop emulation of fw pass/take_run.rs: FFT pacing (may_keep on 2 of 3

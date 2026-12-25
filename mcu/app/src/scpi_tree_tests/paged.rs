@@ -305,3 +305,85 @@ fn a_list_of_another_record_is_never_answered() {
     let sent = parts(&mut b, ":DEC:COUN?", |_, _| unreachable!("COUNt? does not wait"));
     assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", STALE));
 }
+
+/// With the event list off the job's key holds the display window and the
+/// rate of the setup it decoded. `window_bench` = the list off, the record held (generation 2),
+/// the shown setup `shown`, the job keyed with the window of `decoded_of`.
+fn window_bench(shown: Setup, decoded_of: &Setup) -> Bench {
+    let mut b = Bench::new();
+    b.app.settings.set_decode(DecodeItem::Decode.put(DEFAULT, 1));
+    b.facts.stopped = true;
+    b.facts.record_gen = 2;
+    b.app.acq_setup = Some(shown);
+    b.facts.decode = window_job(decoded_of);
+    b
+}
+
+/// The record view the key of `setup` was made at (generation 2, held).
+fn held_record() -> scope_core::record_view::RecordView {
+    scope_core::record_view::RecordView { stopped: false, gen: 2, gain: [1024; 2], split: 0 }
+}
+
+/// The job once it decoded the window of `setup` (a silent record: no entries, the page is
+/// answered all the same).
+fn window_job(setup: &Setup) -> &'static DecodeJob {
+    let options = DecodeItem::Decode.put(DEFAULT, 1);
+    let win = scope_core::setup::display_window(setup, &held_record());
+    let key =
+        Key::new(2, options, win, 0).with_rate_milli_sps(setup.acq().derive().rate_milli_sps());
+    let mut j = DecodeJob::new();
+    decoded(&mut j, key, &std::vec![0x0032u16; 140_000]);
+    leak(j)
+}
+
+/// Two setups whose key differs: the time base.
+fn two_time_bases() -> (Setup, Setup) {
+    let a = Setup::default();
+    let b = Setup { tb: a.tb + 1, ..a };
+    let rec = held_record();
+    let key =
+        |s: &Setup| (scope_core::setup::display_window(s, &rec), s.acq().derive().rate_milli_sps());
+    assert!(key(&a) != key(&b), "premise: the time base changes the window or the rate");
+    (a, b)
+}
+
+/// A set of this message makes the window of the held list old: -221 as the other sets of the
+/// message, for DATA? and COUNt? (the list is off).
+#[test]
+fn a_window_set_in_the_message_makes_the_held_list_old() {
+    let (a, b2) = two_time_bases();
+    let mut b = window_bench(a, &a);
+    // control: the same message without the set answers
+    let sent = parts(&mut b, ":DEC:DATA? 0", |_, need| panic!("a held list waits: {need:?}"));
+    assert_eq!(sent.concat().trim_end(), "");
+    b.no_error();
+    for query in [":DEC:DATA? 0", ":DEC:COUN?"] {
+        let mut b = window_bench(a, &a);
+        let msg = std::format!(
+            ":HOR:SCAL {};{query}",
+            scope_core::acq::tb_ns(usize::from(b2.tb)) as f64 * 1e-9
+        );
+        let sent = parts(&mut b, &msg, |_, need| panic!("{msg}: waited for {need:?}"));
+        assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", CONFLICT), "{msg}");
+    }
+}
+
+/// A set of an earlier message is applied but the job decoded the window before it: DATA? waits
+/// for the job (the deadline ends it with -230), COUNt? answers -230.
+#[test]
+fn a_window_set_of_an_earlier_message_is_never_answered_with_the_old_rows() {
+    let (a, b2) = two_time_bases();
+    let mut b = window_bench(b2, &a);
+    let mut waited = false;
+    let sent = parts(&mut b, ":DEC:DATA? 0", |b, need| {
+        waited = true;
+        assert_eq!(need, Need::Page { page: 0, table: None });
+        b.facts.decode = window_job(&b2); // the job took the window
+        true
+    });
+    assert!(waited, "the old window answered: {:?}", sent.concat().get(..40));
+    b.no_error();
+    let mut b = window_bench(b2, &a);
+    let sent = parts(&mut b, ":DEC:COUN?", |_, _| unreachable!("COUNt? does not wait"));
+    assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", STALE));
+}
