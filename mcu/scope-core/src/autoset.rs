@@ -143,7 +143,10 @@ struct Look {
 /// The levels a channel showed in records without a period, from GND. A signal slower than
 /// the FPGA counter measures is flat in a short record, but at another level in the next one; an
 /// open or a grounded input and a rail stay where they are. So does a signal with a period as long
-/// as a pass (about 1 s), until one pass waits longer (`UNEVEN_MS`).
+/// as a pass (about 1 s), until one pass waits longer (`UNEVEN_MS`). A record that clips shows
+/// the clip level, which is only a bound of its signal: on the clipped side that is the level
+/// (a rail that clips at one range and not at the next does not move), the other side of a flat
+/// record is unknown (`NO_LO`, `NO_HI`).
 #[derive(Clone, Copy, Debug)]
 struct Levels {
     /// Lowest and highest level in 1/100 codes, each of the range it was measured at.
@@ -151,8 +154,8 @@ struct Levels {
     hi_centi_code: i16,
     lo_range: u8,
     hi_range: u8,
-    /// The smallest range measured at.
-    min_range: NonZeroU8,
+    /// The smallest range measured at without a clip; `NonZeroU8::MAX` = none.
+    clean_range: NonZeroU8,
 }
 
 /// How far (codes) the mean of a constant level may be off, each range with its own offset: beyond
@@ -164,51 +167,63 @@ const MEAN_CODES: i64 = 2;
 /// Peak-to-peak from where on the FPGA counter gives the period of anything faster than a slow
 /// signal, such as the hum of an open input: a record this tall without one is a part of it.
 const COUNTED_CODES: i32 = 16;
-/// The levels move when they are this far apart (codes of the smallest range) beyond `MEAN_CODES`
-/// on both sides: at one range that is `COUNTED_CODES`, and no period was counted.
+/// The levels move when they are this far apart (codes of the smaller range of the two) beyond
+/// `MEAN_CODES` on both sides: at one range that is `COUNTED_CODES`, and no period was counted.
 const MOVE_CODES: i64 = COUNTED_CODES as i64 - 2 * MEAN_CODES;
+/// The lowest / highest level of a flat record that clipped on the other side: none.
+const NO_LO: i16 = i16::MAX;
+const NO_HI: i16 = i16::MIN;
 
 impl Levels {
-    /// The levels of the record `cm` measured at `range`.
-    fn of(cm: &ChMeas, range: u8) -> Levels {
+    /// The levels of the record `cm` measured at `range`, which clips at `limit`.
+    fn of(cm: &ChMeas, range: u8, limit: i8) -> Levels {
         let centi_code = |milli_code: i32| {
             (milli_code / 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
         };
         let mean = cm.level.mean_milli_code;
         let p2p = i32::from(cm.level.p2p);
         let half = if p2p < COUNTED_CODES { 0 } else { p2p * 1000 / 2 };
+        let (top, base) = (cm.level.top >= limit, cm.level.base <= -limit);
+        let flat = half == 0;
         Levels {
-            lo_centi_code: centi_code(mean - half),
-            hi_centi_code: centi_code(mean + half),
+            lo_centi_code: if top && flat { NO_LO } else { centi_code(mean - half) },
+            hi_centi_code: if base && flat { NO_HI } else { centi_code(mean + half) },
             lo_range: range,
             hi_range: range,
-            min_range: NonZeroU8::new(range).unwrap_or(NonZeroU8::MIN),
+            clean_range: NonZeroU8::new(range).filter(|_| !(top || base)).unwrap_or(NonZeroU8::MAX),
         }
     }
 
     /// These levels and those of the record `new`; of two levels the one that is further
     /// out by more than the offset of its range.
     fn with(mut self, new: Levels) -> Levels {
-        if new.lo_uv() + offset_uv(new.lo_range) < self.lo_uv() + offset_uv(self.lo_range) {
+        let lo = |l: &Levels| level_uv(l.lo_centi_code, l.lo_range) + offset_uv(l.lo_range);
+        let hi = |l: &Levels| level_uv(l.hi_centi_code, l.hi_range) - offset_uv(l.hi_range);
+        if lo(&new) < lo(&self) {
             (self.lo_centi_code, self.lo_range) = (new.lo_centi_code, new.lo_range);
         }
-        if new.hi_uv() - offset_uv(new.hi_range) > self.hi_uv() - offset_uv(self.hi_range) {
+        if hi(&new) > hi(&self) {
             (self.hi_centi_code, self.hi_range) = (new.hi_centi_code, new.hi_range);
         }
-        self.min_range = self.min_range.min(new.min_range);
+        self.clean_range = self.clean_range.min(new.clean_range);
         self
     }
 
-    fn lo_uv(&self) -> i64 {
-        i64::from(self.lo_centi_code) * code_uv(self.lo_range) / 100
-    }
-
-    fn hi_uv(&self) -> i64 {
-        i64::from(self.hi_centi_code) * code_uv(self.hi_range) / 100
+    /// The lowest and the highest level in uV, both the one the records showed when they showed
+    /// no other.
+    fn ends_uv(&self) -> (i64, i64) {
+        let lo = level_uv(self.lo_centi_code, self.lo_range);
+        let hi = level_uv(self.hi_centi_code, self.hi_range);
+        match (self.lo_centi_code, self.hi_centi_code) {
+            (NO_LO, _) => (hi, hi),
+            (_, NO_HI) => (lo, lo),
+            _ => (lo, hi),
+        }
     }
 
     fn mid_uv(&self) -> i64 {
-        self.lo_uv().midpoint(self.hi_uv())
+        let (lo, hi) = self.ends_uv();
+        lo.midpoint(hi)
     }
 
     /// Position (px of the GND marker) that puts their middle at the screen centre at `range`,
@@ -228,8 +243,14 @@ impl Levels {
     /// The levels are further apart than the offsets of their ranges explain.
     fn move_apart(&self) -> bool {
         let off_uv = offset_uv(self.lo_range) + offset_uv(self.hi_range);
-        self.hi_uv() - self.lo_uv() - off_uv >= MOVE_CODES * code_uv(self.min_range.get())
+        let (lo, hi) = self.ends_uv();
+        hi - lo - off_uv >= MOVE_CODES * code_uv(self.lo_range.min(self.hi_range))
     }
+}
+
+/// A level in 1/100 codes of `range` in uV.
+fn level_uv(centi_code: i16, range: u8) -> i64 {
+    i64::from(centi_code) * code_uv(range) / 100
 }
 
 /// One code at `range` in uV.
@@ -337,7 +358,9 @@ impl Autoset {
         };
         self.uneven_after = NonZeroU8::new(self.pass);
         self.look[c] = Look { taken: MAX_LOOKS, from: Some(fitted.range) };
-        let range = levels.min_range.get();
+        // none that did not clip: the range fitted
+        let range = Some(levels.clean_range.get()).filter(|r| *r <= RANGE_MAX);
+        let range = range.unwrap_or(fitted.range);
         (fitted.range, fitted.pos) = (range, levels.centre_pos(range));
         true
     }
@@ -486,7 +509,8 @@ impl Autoset {
     /// Adds the levels of `cm`, channel `ch` at Setup `s`; true = they move from record to record.
     fn levels_move(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> bool {
         let seen = &mut self.levels[ch.index()];
-        let new = Levels::of(cm, s.ch[ch.index()].range.clamp(RANGE_MIN, RANGE_MAX));
+        let range = s.ch[ch.index()].range.clamp(RANGE_MIN, RANGE_MAX);
+        let new = Levels::of(cm, range, self.clip.unwrap_or(CLIP_CODE));
         seen.insert(seen.map_or(new, |l| l.with(new))).move_apart()
     }
 
@@ -496,7 +520,7 @@ impl Autoset {
         let mut n = s.ch[ch.index()];
         let Some(l) = self.levels[ch.index()] else { return (n, Refit::Settled) };
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
-        n.range = fit_range(l.hi_uv().abs_diff(l.lo_uv()), l.mid_uv().unsigned_abs());
+        n.range = fit_range(l.ends_uv().1.abs_diff(l.ends_uv().0), l.mid_uv().unsigned_abs());
         let mut refit = Refit::Settled;
         if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
             n.range = n.range.max(range + 2).min(RANGE_MAX);
@@ -1623,6 +1647,67 @@ mod tests {
                     assert_eq!(n.ch[1].range, end, "{at}");
                     assert!((n.ch[1].pos - centred).abs() <= 1, "{centred} px: {at}");
                     assert!(passes <= most + 1 && ms <= u32::from(most) * 950 + 1425, "{at}");
+                }
+            }
+        }
+    }
+
+    /// AUTO beside a fast signal on `other`, `rail` on the other channel `c`: its end and the
+    /// timebases of the passes.
+    fn auto_beside_rail(user_range: u8, c: usize, rail: Input) -> (Setup, u32, std::vec::Vec<u8>) {
+        let mut user = user_at(1_000_000, TB_DEFAULT, [true, true]);
+        user.ch[0].range = user_range;
+        user.ch[1].range = user_range;
+        let mut inputs = [Input::sine(1e3, 2e6); 2];
+        inputs[c] = rail;
+        let (mut a, mut s) = (Autoset::new(), Autoset::begin(&user));
+        let (mut ms, mut tbs) = (0, std::vec::Vec::new());
+        loop {
+            (ms, tbs) = (ms + a.pass_ms(&s), [tbs, std::vec![s.tb]].concat());
+            let m = [0, 1].map(|c| Some(inputs[c].meas(&s, c)));
+            match a.step(&s, m) {
+                Step::Again(n) => s = n,
+                Step::Done(n) => return (n, ms, tbs),
+            }
+        }
+    }
+
+    /// AUTO from `user_range` beside a fast signal, a `rail_uv` rail on channel `c`: it ends at the
+    /// range of the rail, centred, with no pass at `TB_SLOW`.
+    fn rail_is_fitted(rail_uv: f64, c: usize, user_range: u8) {
+        let dc = Input { phase: 0.25, ..Input::sine(0.0, 2.0 * rail_uv) };
+        let (n, ms, tbs) = auto_beside_rail(user_range, c, dc);
+        let at =
+            std::format!("{rail_uv} uV on ch{c} from range {user_range}: {n:?}, {ms} ms {tbs:?}");
+        // 0.33 div at 10 V/div is flat near GND: the range stays, as at 1 V/div with 200 mV
+        // (`a_rail_costs_one_longer_pass_at_most`)
+        let end = if user_range == RANGE_MAX { RANGE_MAX } else { range_of(500_000) };
+        assert_eq!(n.ch[c].range, end, "{at}");
+        let centred = centre_pos((rail_uv / 40.0) as i32, 1_000_000, u64::from(vdiv_uv(end)));
+        assert!((n.ch[c].pos - centred).abs() <= 1, "{centred} px: {at}");
+        // one pass per range up, the last at 500 mV/div, and one longer pass
+        assert!(!tbs.contains(&TB_SLOW) && ms <= 7_125, "{at}");
+    }
+
+    /// A rail clips at the user's range and at the next ones: the records show the clip level, not
+    /// the rail, and that is no slow signal (before: AUTO ended at 1 V/div, after a pass at
+    /// 100 ms/div).
+    #[test]
+    fn a_rail_from_100_mv_div_is_no_slow_signal() {
+        rail_is_fitted(3.3e6, 1, range_of(100_000));
+    }
+
+    #[test]
+    fn a_rail_from_10_mv_div_is_no_slow_signal() {
+        rail_is_fitted(3.3e6, 1, RANGE_MIN);
+    }
+
+    #[test]
+    fn a_rail_that_clips_is_no_slow_signal() {
+        for rail_uv in [3.3e6, -3.3e6] {
+            for c in [0, 1] {
+                for user_range in RANGE_MIN..=RANGE_MAX {
+                    rail_is_fitted(rail_uv, c, user_range);
                 }
             }
         }
