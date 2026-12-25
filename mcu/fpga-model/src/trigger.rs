@@ -26,8 +26,8 @@ pub enum BeatFormat {
     /// SINGLE at 250 MSa/s: slot 0 = lane a, slot 1 = lane b.
     Single,
     /// SINGLE at a divider: the record holds lane a at the ends of two intervals per element, so
-    /// both slots = lane a and the event's `lane` = the interval of its beat. The first element starts
-    /// with beat 0.
+    /// both slots = lane a and the event's `lane` = the interval of its beat. The first element
+    /// starts with beat 0.
     Packed { interval_clocks: NonZeroU32 },
 }
 
@@ -564,9 +564,9 @@ mod tests {
         assert!(runt_events(false, 127, 120, &pulses(100, 124)) >= 4, "inner 124");
     }
 
-    /// Packed SINGLE: a ramp of one code per 32 clocks on lane a crosses the level at every clock of
-    /// an 8-clock element; lane b is one code ahead. The event is that of lane a and its lane is the
-    /// interval of the crossing beat; at 250 MSa/s the same stream fires at the lane b crossing.
+    /// Packed SINGLE: a ramp of one code per 32 clocks on lane a crosses the level at every clock
+    /// of an 8-clock element; lane b is one code ahead. The event is that of lane a and its lane is
+    /// the interval of the crossing beat; at 250 MSa/s the same stream fires at the lane b crossing.
     #[test]
     fn packed_single_triggers_on_the_recorded_group() {
         let interval_clocks = NonZeroU32::new(4).unwrap();
