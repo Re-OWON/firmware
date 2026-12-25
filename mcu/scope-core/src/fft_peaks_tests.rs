@@ -227,8 +227,8 @@ fn first_peak_column_is_the_first_column_clear_of_the_dc_lobe() {
     }
 }
 
-/// RECHECK-FFT-PEAKS 1: a clean sine near the upper edge of its column: the next column holds its window skirt
-/// (Hann -6 dB), the exact-bin search of the 2nd harmonic read it as a harmonic (THD 50 %).
+/// A clean sine near the upper edge of its column: the next column holds its window skirt (Hann
+/// -6 dB); the exact-bin search of the 2nd harmonic read it as a harmonic (THD 50 %).
 #[test]
 fn thd_of_a_clean_sine_at_the_column_edge_is_none() {
     let f = fft();
@@ -236,8 +236,9 @@ fn thd_of_a_clean_sine_at_the_column_edge_is_none() {
     assert_eq!(build(&t, &f, RATE).thd_centi(), None);
 }
 
-/// Every exact bin of a clean sine, widest column (27 bins) to narrowest (1 bin), Hann and flat-top: the columns that
-/// hold a bin of the main lobe (`dc_bins` bins to each side of the peak bin) are never read as a harmonic.
+/// Every exact bin of a clean sine, widest column (27 bins) to narrowest (1 bin), Hann and
+/// flat-top: the columns that hold a bin of the main lobe (`dc_bins` bins to each side of the
+/// peak bin) are never read as a harmonic.
 #[test]
 fn thd_of_a_clean_sine_never_reads_its_main_lobe_columns() {
     use crate::fft::{Size, Window};
@@ -274,8 +275,8 @@ fn thd_of_a_clean_sine_never_reads_its_main_lobe_columns() {
     }
 }
 
-/// A real 2nd harmonic outside the main lobe columns is still measured (bin 80 = column 2, harmonic at bin 160 =
-/// column 5, the skirt in column 3).
+/// A real 2nd harmonic outside the main lobe columns is still measured (bin 80 = column 2, harmonic
+/// at bin 160 = column 5, the skirt in column 3).
 #[test]
 fn thd_measures_a_harmonic_beyond_the_main_lobe_columns() {
     let f = fft();
@@ -285,7 +286,7 @@ fn thd_measures_a_harmonic_beyond_the_main_lobe_columns() {
     assert!((thd as i32 - 100).abs() <= 1, "THD {thd} (0.01 %)");
 }
 
-/// RECHECK-FFT-PEAKS 2: DC columns take no part in the comparison: a tone in the first column after the DC lobe is a
+/// DC columns take no part in the comparison: a tone in the first column after the DC lobe is a
 /// peak when the DC level is higher, and the first row is the marker's peak.
 #[test]
 fn tone_in_the_first_column_after_the_dc_lobe_is_row_zero() {
@@ -299,8 +300,9 @@ fn tone_in_the_first_column_after_the_dc_lobe_is_row_zero() {
     assert_eq!(p.row(0, a, b).map(|r| r.milli_hz), Some(fft::bin_milli_hz(30, RATE, f.points())));
 }
 
-/// Without a tone the skirt of DC in the first column after the DC lobe is the strongest bin outside the lobe, which
-/// is the marker's rule (`Run::peak_dbfs` leaves the lobe bins out only): it is row 0, as the marker stands on it.
+/// Without a tone the skirt of DC in the first column after the DC lobe is the strongest bin
+/// outside the lobe, which is the marker's rule (`Run::peak_dbfs` leaves the lobe bins out only):
+/// it is row 0, as the marker stands on it.
 #[test]
 fn dc_skirt_in_the_first_column_is_row_zero_like_the_marker() {
     let f = fft();

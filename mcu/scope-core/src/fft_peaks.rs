@@ -4,17 +4,20 @@
 //!
 //! Resolution: a peak is one of the 300 view columns (a column folds the strongest of its bins), so its frequency is
 //! the column centre, span / 300 wide; the strongest peak takes the exact bin of the last run (`Trace::peak`) when
-//! that bin lies in its column. A peak is a local maximum outside the DC lobe columns (`fft_mcu::dc_bins`; they take no part
-//! in the comparison, so the first column after them may be a peak and the table's row 0 is the marker's bin), at least
+//! that bin lies in its column. A peak is a local maximum outside the DC lobe columns (`fft_mcu::dc_bins`), at least
 //! MIN_SEP columns from a stronger one, within WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB)
 //! above the trace minimum. THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio) of the
 //! harmonics that lie inside the shown span and clear the same threshold (a harmonic in a neighbouring column of the
-//! fundamental cannot be resolved: no THD; nor is one whose search range reaches a column that can hold a bin of the
-//! main lobe of the fundamental: `fft_mcu::dc_bins` bins to each side of its peak bin, at least span / COLUMNS bins to a
-//! column, so that many columns (rounded up) to each side of the fundamental's column are never read as a harmonic).
-//! The harmonic's level is the strongest of its column and the two next to it;
+//! fundamental cannot be resolved: no THD). The harmonic's level is the strongest of its column and the two next to it;
 //! without the exact bin the fundamental lies anywhere in its column, so harmonic h is searched h / 2 columns to each
 //! side, and harmonics too close for that give no THD.
+//!
+//! The DC lobe columns take no part in the comparison of a column with its left neighbour, so
+//! the first column after them may be a peak and row 0 is the marker's peak (`Trace::peak`: the
+//! strongest bin outside the lobe). A column that can hold a bin of the main lobe of the
+//! fundamental is never read as a harmonic: the lobe reaches `dc_bins` bins to each side of the
+//! peak bin, a column holds at least span / COLUMNS bins, so that many columns (rounded up) to
+//! each side; a harmonic whose search range reaches them gives no THD.
 
 use crate::fft::{self, Fft, PeakLevel};
 use crate::fft_mcu::{COLUMNS, dc_bins};
@@ -144,7 +147,7 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     let is_max = |c: usize| {
         let v = code(c);
         v >= floor
-            // the DC columns before `first_col` take no part: a higher DC skirt must not hide the tone next to it
+            // DC columns (before `first_col`) take no part: a higher DC skirt hides no tone
             && (c == first_col || v > code(c - 1))
             // equal columns are one top or, with a higher one after them, a shoulder
             && (c + 1..COLUMNS).map(code).find(|&l| l != v).is_none_or(|l| v > l)
@@ -173,8 +176,8 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
     }
     let is_exact = exact.is_some_and(|(_, col)| col == cols[0]);
     if let (Some(p), c0) = (out.row(0, start_milli_hz, stop_milli_hz), cols[0]) {
-        // a column holds at least span / COLUMNS bins: the main lobe of the fundamental (dc bins to each side of
-        // its peak bin) reaches at most this many columns to each side
+        // a column holds at least span / COLUMNS bins: the main lobe (dc bins to each side of the
+        // fundamental's peak bin) reaches at most this many columns to each side
         let lobe_cols = dc.div_ceil((fft::span_bins(f) as usize / COLUMNS).max(1));
         let span = (start_milli_hz, stop_milli_hz);
         out.thd1 = thd(t, c0, p.milli_hz, is_exact, lobe_cols, span, floor)
@@ -184,8 +187,8 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
 }
 
 /// THD (0.01 %) of the fundamental in column `c0` at `f0` mHz (of its exact bin, else of the
-/// column centre): harmonics 2..=HARMONICS inside the span `(start, stop)` mHz. The columns `lobe_cols` to each side of
-/// column `c0` may hold the main lobe of the fundamental: the search of a harmonic never reaches them.
+/// column centre): harmonics 2..=HARMONICS inside the span `(start, stop)` mHz. The `lobe_cols`
+/// columns to each side of `c0` may hold the main lobe of the fundamental: no search reaches them.
 fn thd(
     t: &Trace,
     c0: usize,
