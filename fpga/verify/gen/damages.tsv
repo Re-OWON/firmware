@@ -101,3 +101,6 @@ gen_core.py	with m.If(self.load | (commit & wrap)):	with m.If(commit & wrap):	qu
 
 # the ramp ignores its mode bit
 gen_core.py	(prescaler == 1) & self.on & ~self.load	(prescaler == 1) & ~self.load	quick	ramp off: slope table loaded
+
+# the ramp does not run while the burst gate is on
+gen.py	ramp.on.eq(mode.ramp)	ramp.on.eq(mode.ramp & ~mode.burst)	quick	ramp + burst: step, gain and every clock exact

@@ -69,6 +69,8 @@ pub struct GenCal {
 /// Flatness correction at f from the 7 knots (piecewise linear between them, held outside).
 #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
 fn flat_corr_of(flat: &[i16; 7], f_uhz: u64) -> i32 {
+    #[cfg(test)]
+    crate::num::div_hit(1);
     let f_hz = f_uhz / 1_000_000;
     if f_hz <= u64::from(FLAT_HZ[0]) {
         return i32::from(flat[0]);
@@ -77,6 +79,8 @@ fn flat_corr_of(flat: &[i16; 7], f_uhz: u64) -> i32 {
         if f_hz <= u64::from(FLAT_HZ[k]) {
             let (x0, x1) = (i64::from(FLAT_HZ[k - 1]), i64::from(FLAT_HZ[k]));
             let (y0, y1) = (i64::from(flat[k - 1]), i64::from(flat[k]));
+            #[cfg(test)]
+            crate::num::div_hit(1);
             return (y0 + (y1 - y0) * (f_hz as i64 - x0) / (x1 - x0)) as i32;
         }
     }
@@ -496,6 +500,8 @@ const _: () = assert!(PHASE_DEN5 << 12 == DAC_HZ * 1_000_000 && PHASE_BITS == 40
 #[inline(never)]
 pub fn phase_step(f_uhz: u64) -> u64 {
     // f x 2^28 / D = (q D + r) 2^28 / D: q = f / D, then (r 2^28 + D / 2) / D with r < D < 2^35 (fits u64)
+    #[cfg(test)]
+    crate::num::div_hit(2);
     let (q, r) = (f_uhz / PHASE_DEN5, f_uhz % PHASE_DEN5);
     (q << 28) + ((r << 28) + PHASE_DEN5 / 2) / PHASE_DEN5
 }

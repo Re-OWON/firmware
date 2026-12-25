@@ -956,6 +956,52 @@ mod tests {
         }
     }
 
+    /// Worst case of the bus writes of one pass over Sweep (linear, log, both ways), AM and FM at
+    /// the shortest and the longest modulation periods, the lowest and the highest carriers: the
+    /// pass that starts the table writes 10 words and a slice 16, at most 35 passes in all.
+    #[test]
+    fn no_ramp_pass_writes_more_than_a_slice_for_any_setting() {
+        const WORDS_MAX: usize = SEGMENTS_PER_PASS * 4;
+        const PASSES_MAX: usize = 35;
+        let (mut words_worst, mut passes_worst) = (0, 0);
+        for f_hz in [1, 1000, 10_000_000, 30_000_000] {
+            for (mode, log, time_ms, rate_dhz) in [
+                (ModMode::Sweep, false, 1, 0),
+                (ModMode::Sweep, true, 1, 0),
+                (ModMode::Sweep, false, 100_000, 0),
+                (ModMode::Sweep, true, 100_000, 0),
+                (ModMode::Am, false, 0, 1),
+                (ModMode::Am, false, 0, 200_000),
+                (ModMode::Fm, false, 0, 1),
+                (ModMode::Fm, false, 0, 200_000),
+            ] {
+                let mut m = GenMod::new();
+                m.set_mode(mode);
+                m.set_log(log);
+                m.set_stop_hz(30_000_000);
+                m.set_dev_hz(30_000_000);
+                if time_ms != 0 {
+                    m.set_sweep_time_ms(time_ms);
+                } else {
+                    m.set_rate_dhz(rate_dhz);
+                }
+                let (mut r, mut b, g) = (ModRun::default(), scope(), mg(f_hz));
+                r.image_loaded();
+                let mut passes = 0;
+                while !r.applied.ramp() {
+                    b.clear_log();
+                    r.pass(&mut b, Some(&g), || Some(cal()), TableFeed::Idle, &m);
+                    words_worst = words_worst.max(b.writes().len());
+                    passes += 1;
+                    assert!(passes <= PASSES_MAX, "{mode:?} {f_hz} Hz: {passes} passes");
+                }
+                passes_worst = passes_worst.max(passes);
+            }
+        }
+        std::println!("ramp passes: {words_worst} words, {passes_worst} passes at most");
+        assert!(words_worst <= WORDS_MAX && words_worst > 10 && passes_worst > 30);
+    }
+
     /// The restart command clears the write address of both tables: a built-in waveform fed over
     /// the passes while a slope table is due or half written arrives whole, and the slope table
     /// follows whole.

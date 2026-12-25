@@ -43,6 +43,8 @@ impl RampTiming {
         let mut best = RampTiming { segments: 0, ticks: 0, clocks: 0 };
         let mut best_error = u64::MAX;
         for segments in SEGMENTS.rev() {
+            #[cfg(test)]
+            crate::num::div_hit(2);
             // at most 1.25e10 clocks / 64
             let clocks = (period / u64::from(segments)) as u32;
             let top = (clocks / TICK_CLOCKS_MIN).min(most);
@@ -51,6 +53,8 @@ impl RampTiming {
                 .max(clocks.div_ceil(TICK_CLOCKS_MAX))
                 .max((top + 1).saturating_sub(TICKS_TRIED));
             for ticks in (least..=top).rev() {
+                #[cfg(test)]
+                crate::num::div_hit(1);
                 let t = RampTiming { segments, ticks, clocks: (clocks + ticks / 2) / ticks };
                 let error = t.period().abs_diff(period);
                 if error < best_error {
@@ -77,6 +81,8 @@ impl GenMod {
             ModMode::Sweep => u64::from(self.sweep_ms.get()) * (DAC_HZ / 1000),
             _ => {
                 let rate = u64::from(self.rate_dhz.get());
+                #[cfg(test)]
+                crate::num::div_hit(1);
                 (DAC_HZ * 10 + rate / 2) / rate
             }
         }
@@ -127,6 +133,8 @@ impl RampTable {
             return None;
         }
         self.built += 1;
+        #[cfg(test)]
+        crate::num::div_hit(1);
         let end = mod_step(cal, g, m, self.amp_mv, (self.built << FRAC_BITS) / segments);
         let step =
             slope(&mut self.step, (end.phase as i64) << STEP_FRACTION, ticks, STEP_SLOPE_BITS);
@@ -141,6 +149,8 @@ impl RampTable {
 /// of `bits` bits. What rounding or the word leaves over stays in `value` and so goes into the
 /// next slope.
 fn slope(value: &mut i64, target: i64, ticks: u32, bits: u32) -> i64 {
+    #[cfg(test)]
+    crate::num::div_hit(1);
     let ticks = i64::from(ticks);
     let limit = 1i64 << (bits - 1);
     let slope = (2 * (target - *value) + ticks).div_euclid(2 * ticks).clamp(-limit, limit - 1);
