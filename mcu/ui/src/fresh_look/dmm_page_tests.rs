@@ -367,6 +367,14 @@ fn slot_fit_list() {
             }
         }
     }
+    // the decode loop produced instances: a frame layout drift that decodes nothing leaves the slots 3..=8 empty
+    for (k, s) in sl.s.iter().enumerate().take(9).skip(3) {
+        assert!(
+            !s.shapes.is_empty(),
+            "slot {k} ({}) got no text: dmm::decode refused every frame",
+            s.name
+        );
+    }
     let mut n = 0;
     for s in &sl.s {
         let widest = s.shapes.values().map(|v| v.0).max().unwrap_or(0);
@@ -519,6 +527,17 @@ fn note_rows_cover_the_note_line() {
         "S ink rows {top}..={bottom} vs NOTE_ROWS {NOTE_ROWS:?}"
     );
     assert_eq!(bottom, NOTE_ROWS.1, "NOTE_ROWS ends at the deepest S descender");
+    // a drawn note: red ink inside the rows, none in the reading rows above or the strip below
+    let mut d = running();
+    let _ = d.frame(&DCV);
+    d.set_note(dmm::Note::RelRefused);
+    let f = img(&d);
+    let (inside, all) = (
+        count(&f, (0, 320), (NOTE_ROWS.0 as usize, NOTE_ROWS.1 as usize + 1), RED),
+        count(&f, (0, 320), (NOTE_ROWS.0 as usize - 40, NOTE_ROWS.1 as usize + 41), RED),
+    );
+    assert!(inside > 30, "the note is drawn: {inside} red pixels");
+    assert_eq!(all, inside, "no red 40 rows above or below NOTE_ROWS");
 }
 
 /// Ink box (x0, x1, y0, y1) of every pixel not GROUND on the top strip rows 0..40 after `no_reading(s, ink, last)` (the dashes sit in the value rows, below).

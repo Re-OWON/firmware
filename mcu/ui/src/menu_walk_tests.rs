@@ -127,13 +127,26 @@ fn each_other_key_on_every_menu_page_moves_the_menu_or_is_handed_back() {
     let user = UserSettings::new();
     for (name, page_menu) in every_menu_page(&user) {
         let levels = name.matches('>').count() + 1;
-        for key in Key::ALL.into_iter().filter(|k| !F_KEYS.contains(k) && *k != Key::Chan) {
+        for key in Key::ALL.into_iter().filter(|k| !F_KEYS.contains(k)) {
             let mut m = page_menu.clone();
             let event = m.key(key, 10);
             let at = std::format!("{name} {key:?}");
             assert_eq!(m.user, user, "{at}: no choice changes");
             if key == Key::Return {
                 assert_eq!((event, m.is_open()), (Event::Redraw, levels > 1), "{at}");
+                continue;
+            }
+            if key == Key::Chan {
+                // the channel key is a menu key (state.rs channel_key): the other channel's menu while a channel
+                // menu is open, else the last one's
+                let was = page_menu.current().unwrap().0.id;
+                let id = m.current().map(|(d, _)| (d.id, m.is_open()));
+                assert_eq!(event, Event::Redraw, "{at}");
+                match was {
+                    MenuId::Ch1 => assert_eq!(id, Some((MenuId::Ch2, true)), "{at}"),
+                    MenuId::Ch2 => assert_eq!(id, Some((MenuId::Ch1, true)), "{at}"),
+                    _ => assert!(matches!(id, Some((MenuId::Ch1 | MenuId::Ch2, true))), "{at}"),
+                }
                 continue;
             }
             let Some((_, def)) = TOP.iter().find(|(k, _)| *k == key) else {

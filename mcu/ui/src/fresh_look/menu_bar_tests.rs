@@ -95,8 +95,12 @@ fn cursor_at_row_200_leaves_the_open_menu_cells_intact() {
     let closed = render(|f| {
         screen::draw(f, &fx.screen(Page::Scope, &m2.menu, &m2.user, Overlay::None), false);
     });
+    let m3 = Menu::default(); // the same closed menu with the cursor type 0 (no cursor)
+    let none = render(|f| {
+        screen::draw(f, &fx.screen(Page::Scope, &m3.menu, &m3.user, Overlay::None), false);
+    });
     assert!(
-        (0..crate::WIDTH).any(|x| closed.get(x, 200) != plain.get(x, 200)),
+        (0..crate::WIDTH).any(|x| closed.get(x, 200) != none.get(x, 200)),
         "the cursor shows with the menu closed"
     );
 }

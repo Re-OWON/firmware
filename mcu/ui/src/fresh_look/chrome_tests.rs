@@ -591,15 +591,16 @@ fn power_icons_rect_covers_every_power_state() {
     use crate::main_screen::{MainView, PowerShown, draw};
     let crate::draw::Area { x0, x1, y0, y1 } = crate::rects::POWER_ICONS;
     let base = crate::main_screen::REFERENCE_VIEW;
-    let at = |external, bars, low_battery_warn| {
+    let at = |external, bars, low_battery_warn, low_battery_off| {
         image(|b| {
             draw(
                 b,
                 &MainView {
                     power: PowerShown {
                         external,
-                        battery_bars: Some(bars),
+                        battery_bars: bars,
                         low_battery_warn,
+                        low_battery_off,
                         ..base.power
                     },
                     ..base
@@ -607,8 +608,18 @@ fn power_icons_rect_covers_every_power_state() {
             );
         })
     };
-    let imgs = [at(false, 0, false), at(true, 4, false), at(true, 2, false), at(false, 1, true)];
+    // the red body of the power-off note and the dimmed body of an unknown level are power states too
+    let imgs = [
+        at(false, Some(0), false, false),
+        at(true, Some(4), false, false),
+        at(true, Some(2), false, false),
+        at(false, Some(1), true, false),
+        at(false, Some(0), true, true),
+        at(false, None, false, false),
+        at(true, None, false, false),
+    ];
     let mut n = 0;
+    let (mut lo_x, mut hi_x, mut lo_y, mut hi_y) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
     for y in 0..240usize {
         for x in 0..320usize {
             if imgs.iter().any(|i| i.get(x, y) != imgs[0].get(x, y)) {
@@ -617,10 +628,21 @@ fn power_icons_rect_covers_every_power_state() {
                     (x0..=x1).contains(&(x as i32)) && (y0..=y1).contains(&(y as i32)),
                     "power state pixel ({x},{y}) outside POWER_ICONS"
                 );
+                (lo_x, hi_x, lo_y, hi_y) = (
+                    lo_x.min(x as i32),
+                    hi_x.max(x as i32),
+                    lo_y.min(y as i32),
+                    hi_y.max(y as i32),
+                );
             }
         }
     }
     assert!(n > 0, "the power states must differ somewhere");
+    assert_eq!(
+        (lo_x, hi_x, lo_y, hi_y),
+        (x0, x1, y0, y1),
+        "the power states reach every edge of POWER_ICONS"
+    );
 }
 
 /// (shot-issues): every level text shape of the format range (as `slot_fit_records_overflows`
@@ -1006,7 +1028,11 @@ fn hor_cell_shows_the_ets_state() {
     let colours =
         [EtsState::Fill, EtsState::Lock, EtsState::Timeout].map(|s| ets_tag(s, false).unwrap().1);
     assert_eq!(colours[0], crate::carbon::GREY2, "filling = the dim grey of the mode tag");
-    assert!(colours[0] != colours[1] && colours[1] != colours[2] && colours[0] != colours[2]);
+    assert_eq!(
+        colours,
+        [crate::carbon::GREY2, Code::WHITE, crate::carbon::ORANGE],
+        "dim / white / orange"
+    );
     assert_eq!(
         (ets_tag(EtsState::Fill, false).unwrap().0, ets_tag(EtsState::Timeout, false).unwrap().0),
         ("ETS", "ETS?")

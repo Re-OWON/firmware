@@ -592,6 +592,24 @@ fn slot_fit_list() {
                     // A modulation row has no `Field`: walked like the Type row.
                     let f = g.ui.field_of(&g.s, row).unwrap_or(Field::Type);
                     let mv = matches!(f, Field::Ampl | Field::High | Field::Low | Field::Offset);
+                    if row == Row::Noise {
+                        // the Noise row's value: every level, both loads, the low and the top amplitude band
+                        for (hz, ampl) in [(false, 10), (true, 10), (false, BIG), (true, BIG)] {
+                            for level in 0..=7 {
+                                let mut h = g;
+                                h.s.set_high_z(hz);
+                                h.s.set(Field::Ampl, ampl);
+                                h.s.set_noise(level);
+                                let (_, val) = fit_cell(&h);
+                                sl.put_value(1, &val, &|| {
+                                    std::format!(
+                                        "{} Noise {level} hz {hz} ampl {ampl} oc {oc}",
+                                        k.name()
+                                    )
+                                });
+                            }
+                        }
+                    }
                     if oc != 5000 && !mv {
                         continue;
                     }
@@ -662,9 +680,15 @@ fn slot_fit_list() {
         sl.put(0, &l, &|| "High Z load label".into());
         sl.put_value(1, &val, &|| "High Z".into());
     }
-    let notes: [(&str, &str); 3] =
-        [("No gen cal", "real"), ("Not clean image", "real"), ("Busy", "real")];
-    for (n, kind) in notes {
+    // the texts of `GenNote::ALL` themselves: a longer note text is measured
+    let notes: std::vec::Vec<(&str, &str)> = crate::gen_screen::GenNote::ALL
+        .iter()
+        .map(|n| n.text())
+        .filter(|t| !t.is_empty())
+        .map(|t| (t, "real"))
+        .collect();
+    assert_eq!(notes.len(), 3);
+    for &(n, kind) in &notes {
         sl.put(4, n, &|| std::format!("{kind} note"));
     }
     // The title (longest per shape: every Arb type, the others) + each note + the gap against the shared span.
@@ -674,7 +698,7 @@ fn slot_fit_list() {
         titles.push(std::format!("{} {}", Kind::Arb.name(), type_name(t)));
     }
     for t in &titles {
-        for (n, kind) in notes {
+        for &(n, kind) in &notes {
             let w = FACE_M.width(t) + FACE_S.width(n) + gap;
             sl.put_w(5, &std::format!("{t} | {n}"), w, &|| std::format!("{kind} note"));
         }

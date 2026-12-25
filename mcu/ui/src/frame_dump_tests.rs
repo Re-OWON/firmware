@@ -249,6 +249,9 @@ fn span_lines_round_trip() {
     lane_line(&s[0], 0, 5, &mut buf);
     assert_eq!(&buf[4..7], b"250");
     assert_eq!(&buf[SPAN_MAX - 6..SPAN_MAX - 2], b"807f"); // column 299 EMPTY
+    // the stored columns of part 5 differ from the line's payload, so a decoder that writes before it rejects shows
+    let stored = Span { top: 2, bottom: 2 };
+    got[0][5 * SPAN_LINE_COLS..].fill(stored);
     let before = got;
     let mut bad = buf;
     bad[2] = b'4';

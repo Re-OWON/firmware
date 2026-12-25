@@ -170,6 +170,7 @@ fn decode_off_draws_nothing_and_on_draws_the_label_for_the_chosen_setup() {
     assert!(decode::menu::is_on(m.decode()));
     let img = render(&m, &[], PX1);
     // the label "UART 9600 8N1" = 13 chars x 6 px at the row's left end, nothing elsewhere in the row
+    assert_eq!(decode_menu_label(&m), "UART 9600 8N1");
     let label = Area { x0: COL_MIN, x1: COL_MIN + 13 * 6, y0: ROW_TOP, y1: ROW_BOTTOM };
     assert!(count(&img, label, Code::WHITE) > 50);
     assert_eq!(count(&img, Area { x0: label.x1 + 1, ..ROW }, Code::WHITE), 0);
@@ -177,7 +178,7 @@ fn decode_off_draws_nothing_and_on_draws_the_label_for_the_chosen_setup() {
     for y in [ROW_TOP - 1, ROW_BOTTOM + 1] {
         assert_eq!(count(&img, Area { y0: y, y1: y, ..ROW }, Code::KEY), 320, "row {y} untouched");
     }
-    // another setup = another label text (7E1 at 115200 is one char longer: more ink)
+    // another setup = another label text (7E1 at 115200 is two chars longer: more ink; the text itself is compared)
     let mut m2 = decoded(0);
     press(
         &mut m2,
@@ -205,6 +206,7 @@ fn decode_off_draws_nothing_and_on_draws_the_label_for_the_chosen_setup() {
         ),
         (115200, 1, 1)
     );
+    assert_eq!(decode_menu_label(&m2), "UART 115200 7E1");
     let img2 = render(&m2, &[], PX1);
     assert!(
         count(&img2, Area { x1: COL_MIN + 15 * 6, ..label }, Code::WHITE)
@@ -246,9 +248,13 @@ fn render_per_format_boxes_text_and_errors() {
         }
         // text: white inside the good boxes, red inside the error boxes, no white in an error box
         assert!(count(&img, inside(&es[0]), Code::WHITE) > 8, "fmt {fmt}: text of 0x41");
-        // 0x0A = "." in Ascii: FONT_6X12's dot has 4 pixels, FACE_S's 1
-        let dot_ink = 0;
-        assert!(count(&img, inside(&es[1]), Code::WHITE) > dot_ink, "fmt {fmt}: text of 0x0A");
+        // 0x0A = "." in Ascii (fmt 1): the dot of FACE_S is one pixel; Hex "0A" and Dec "10" are two glyphs
+        let ink = count(&img, inside(&es[1]), Code::WHITE);
+        if fmt == 1 {
+            assert_eq!(ink, 1, "fmt {fmt}: the dot of 0x0A");
+        } else {
+            assert!(ink > 8, "fmt {fmt}: text of 0x0A");
+        }
         assert!(
             count(&img, inside(&es[2]), carbon::RED) > 8
                 && count(&img, inside(&es[3]), carbon::RED) > 8,

@@ -559,11 +559,12 @@ mod tests {
         let mut base = Menu::new();
         base.path[0] = Some((&SYSTEM_DISPLAY, 1)); // the page with the Turned-on item
         assert!(base.shows_turned_on());
-        let one_field: [(&str, fn(&mut Menu)); 7] = [
+        let one_field: [(&str, fn(&mut Menu)); 8] = [
             ("page", |m| m.path[0] = Some((&SYSTEM_DISPLAY, 0))),
             ("channel", |m| m.channel = 1),
             ("focus", |m| m.set_focus(scope_core::focus::Focus::Horizontal)),
             ("list_open", |m| m.list_open = true),
+            ("type_at", |m| m.type_at = 1),
             ("armed", |m| m.armed = Some(Armed::Confirm(0, 0))),
             ("note", |m| m.set_note(Act::Lane1, "x")),
             ("seg", |m| {
