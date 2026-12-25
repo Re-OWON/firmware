@@ -2,7 +2,7 @@
 //! a Setup, waits for settled measures, calls `Autoset::step` and repeats until `Step::Done`.
 //!
 //! Per pass, each channel that is on gets the smallest range that holds its signal within
-//! `TARGET_DIV` divisions (a clipped one goes 2 ranges up and is measured again), with the mean at
+//! `TARGET_DIV` divisions (clipped: 2 ranges up and again; noise: the user's range), its mean at
 //! the screen centre. The trigger goes to the mean of the channel with edges, else the tallest.
 //! The timebase shows `MIN_PERIODS` periods of it (none: slower, `TB_DEFAULT` at the end). A
 //! channel hidden there is fitted last, at its own timebase. Done when settled or at `MAX_PASSES`.
@@ -15,7 +15,10 @@ use crate::setup::Setup;
 
 /// Signal height target in divisions (8 on screen: room for the trigger marker and the readouts).
 pub const TARGET_DIV: u64 = 5;
-/// Below this peak-to-peak (codes) a channel counts as flat (noise is ~2 codes).
+/// Below this peak-to-peak (codes) a channel counts as flat: noise, or a signal too small for its
+/// range. A smaller V/div separates the two: a signal grows in codes, noise keeps its few codes.
+/// HYPOTHESIS: the noise is below this at every range; the peak-to-peak codes of an open input
+/// read at each range would prove it.
 pub const FLAT_CODES: u8 = 8;
 /// A level this close to the rails counts as clipped (signed codes). The measure levels saturate at +119 / -120 (unit
 /// measured on both channels), not at the ADC's -128..127: 120 never flagged the top rail. 2 codes margin, still above the
@@ -101,6 +104,31 @@ struct HiddenFit {
     source_tb: u8,
 }
 
+/// Closer looks (`Look`) at one channel at most: one that shows a part of a slow signal is
+/// repeated, which a signal in bursts could ask for until `MAX_PASSES`.
+const MAX_LOOKS: u8 = 3;
+
+/// The closer look at a flat channel near GND: one pass at the range that would fit it as a signal
+/// tells signal from noise (`FLAT_CODES`).
+#[derive(Clone, Copy, Debug, Default)]
+struct Look {
+    /// Looks taken; `MAX_LOOKS` once one has told signal from noise.
+    taken: u8,
+    /// The running pass is a look: the range to go back to when it shows only noise.
+    from: Option<u8>,
+}
+
+/// What a channel's new range asks of the next pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refit {
+    /// Nothing: the range is the one it was measured at, or the one a look started from.
+    Settled,
+    /// A look: to be measured, at whatever timebase the source gets.
+    Look,
+    /// Another range: to be measured before the timebase is judged.
+    Range,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Autoset {
     pass: u8,
@@ -110,6 +138,7 @@ pub struct Autoset {
     clip: Option<i8>,
     /// Per channel: a record that shows its period confirmed the range it has.
     fitted: [bool; 2],
+    look: [Look; 2],
     /// Set while the hidden channel is fitted; everything else is final then.
     hidden_fit: Option<HiddenFit>,
 }
@@ -147,21 +176,22 @@ impl Autoset {
             return self.step_hidden(s, m[h.ch.index()], h);
         }
         let mut n = *s;
-        let mut again = false;
+        let mut refit = [Refit::Settled; 2];
         // V/div of channel `c`'s range when `m` was taken
         let old_vdiv = |c: usize| u64::from(vdiv_uv(s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX)));
         for ch in [ChannelId::Ch1, ChannelId::Ch2] {
             if let Some(cm) = m[ch.index()].filter(|_| s.ch[ch.index()].on) {
-                n.ch[ch.index()] = self.fit_channel(s, ch, &cm);
-                again |= n.ch[ch.index()].range != s.ch[ch.index()].range;
+                (n.ch[ch.index()], refit[ch.index()]) = self.fit_channel(s, ch, &cm);
             }
         }
-        // Trigger source: a channel with edges (a period) first, then the taller signal in divisions at the new ranges;
-        // a tie keeps CH1.
+        // Trigger source: a channel with edges (a period) first, then one that needed no closer
+        // look (the hum of an open input does), then the taller signal in divisions at the new
+        // ranges; a tie keeps CH1.
         let rank = |c: usize| {
             m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
                 (
                     cm.period_ps.is_some(),
+                    self.look[c].taken == 0,
                     u64::from(cm.level.p2p) * old_vdiv(c) / u64::from(vdiv_uv(n.ch[c].range)),
                 )
             })
@@ -193,11 +223,15 @@ impl Autoset {
             _ => 0,
         };
         // Timebase from the source's period (only once its range is final: a clipped/re-ranged pass measures again).
-        if !again {
+        let mut again = refit != [Refit::Settled; 2];
+        if !refit.contains(&Refit::Range) {
             if let Some(cm) = m[src].filter(|_| s.ch[src].on) {
                 let (tb, moves) = self.next_tb(s.tb, &cm);
-                again = moves && tb != s.tb;
-                n.tb = tb;
+                // a look at the end of the search stays at its timebase
+                if moves || !again {
+                    again |= moves && tb != s.tb;
+                    n.tb = tb;
+                }
             }
         }
         if again {
@@ -227,10 +261,11 @@ impl Autoset {
         let mut n = *s;
         if let Some(cm) = m {
             let c = h.ch.index();
-            n.ch[c] = self.fit_channel(s, h.ch, &cm);
+            let refit;
+            (n.ch[c], refit) = self.fit_channel(s, h.ch, &cm);
             // the counter reads another period than before: judged at that timebase
             n.tb = cm.hidden_until(s.tb).unwrap_or(s.tb);
-            if (n.ch[c].range, n.tb) != (s.ch[c].range, s.tb) && self.pass < MAX_PASSES {
+            if (refit, n.tb) != (Refit::Settled, s.tb) && self.pass < MAX_PASSES {
                 return Step::Again(n);
             }
         }
@@ -239,36 +274,71 @@ impl Autoset {
     }
 
     /// Channel `ch` with the range and position for its signal, measured as `cm` at Setup `s`:
-    /// unchanged when the record hides the signal, 2 ranges up when it clips. Another range than in
-    /// `s` measures again.
-    fn fit_channel(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> Channel {
-        let mut n = s.ch[ch.index()];
+    /// unchanged when the record hides the signal, 2 ranges up when it clips, back at the range the
+    /// look started from when the look shows only noise.
+    fn fit_channel(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> (Channel, Refit) {
+        let c = ch.index();
+        let mut n = s.ch[c];
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
-        if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
-            n.range = (range + 2).min(RANGE_MAX);
-            n.pos = 0;
-            self.fitted[ch.index()] = false;
-            return n;
+        let hidden = cm.hidden_until(s.tb).is_some();
+        if let (true, Some(from)) = (hidden, self.look[c].from) {
+            // The counter alone saw the signal. The first look is repeated at a timebase that shows
+            // it; a later one waits for that timebase, as the other channel may set another.
+            if self.look[c].taken == 1 {
+                self.look[c].from = None;
+                (n.range, n.pos) = (from, 0);
+            }
+            return (n, Refit::Settled);
         }
-        if cm.hidden_until(s.tb).is_some() {
-            return n; // judged at a timebase that shows the signal
+        if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
+            n.pos = 0;
+            self.fitted[c] = false;
+            // The flat record held a part of a slow signal: its height is still unknown. Back at
+            // the range before the look, and measured there at the timebase of the period.
+            if let Some(from) = self.look[c].from.take() {
+                n.range = from;
+                let refit = if cm.period_ps.is_some() { Refit::Look } else { Refit::Settled };
+                return (n, refit);
+            }
+            n.range = (range + 2).min(RANGE_MAX);
+            return (n, Refit::Range);
+        }
+        if hidden {
+            return (n, Refit::Settled); // judged at a timebase that shows the signal
         }
         let vdiv = u64::from(vdiv_uv(range));
         // The range also keeps the offset on screen (else small AC on a large DC oscillates).
         let mean_uv =
             i64::from(cm.level.mean_milli_code).unsigned_abs() * vdiv / PX_PER_DIV as u64 / 1000;
         let vpp_uv = u64::from(cm.level.p2p) * vdiv / PX_PER_DIV as u64;
-        // A flat channel at GND keeps its range (noise only); a flat one with an offset zooms in to
-        // the offset's range (a small ripple on a rail shows up there and is fitted next pass).
+        let fit = fit_range(vpp_uv, mean_uv);
+        // A flat channel with an offset zooms in to the offset's range (a small ripple on a rail
+        // shows up there and is fitted next pass); one at GND keeps its range or is looked at.
         let at_gnd = i64::from(cm.level.mean_milli_code).abs() < 2 * i64::from(FLAT_CODES) * 1000;
-        n.range = if cm.level.flat() && at_gnd && fits(0, mean_uv, range) {
-            range
-        } else {
-            fit_range(vpp_uv, mean_uv)
+        let noise = cm.level.flat() && at_gnd && fits(0, mean_uv, range);
+        // a record of 0 codes can hide a signal of up to 1 code
+        let look = fit_range(vpp_uv.max(vdiv / PX_PER_DIV as u64), mean_uv);
+        let from = self.look[c].from.take();
+        if from.is_some() {
+            self.look[c].taken = MAX_LOOKS;
+        }
+        let refit;
+        (n.range, refit) = match from {
+            Some(from) if cm.level.flat() => (from, Refit::Settled),
+            _ if noise
+                && look < range
+                && self.look[c].taken < MAX_LOOKS
+                && self.pass < MAX_PASSES =>
+            {
+                self.look[c] = Look { taken: self.look[c].taken + 1, from: Some(range) };
+                (look, Refit::Look)
+            }
+            _ if noise || fit == range => (range, Refit::Settled),
+            _ => (fit, Refit::Range),
         };
         n.pos = centre_pos(cm.level.mean_milli_code, vdiv, u64::from(vdiv_uv(n.range)));
-        self.fitted[ch.index()] = cm.period_ps.is_some() && n.range == range;
-        n
+        self.fitted[c] = cm.period_ps.is_some() && n.range == range;
+        (n, refit)
     }
 
     /// The timebase after a pass at `tb` that measured the source as `cm`; true = it is fitted or
@@ -692,19 +762,26 @@ mod tests {
         let mut b = Autoset::new();
         let mut g = s;
         g.tb = TB_NO_EDGE_MAX;
-        let Step::Done(d) = b.step(&g, [Some(sine(0, 0, None)), None]) else {
+        let Step::Again(look) = b.step(&g, [Some(sine(0, 0, None)), None]) else {
+            panic!("flat: a closer look")
+        };
+        let Step::Done(d) = b.step(&look, [Some(sine(0, 0, None)), None]) else {
             panic!("flat at the search end = done")
         };
-        assert_eq!(d.tb, TB_DEFAULT);
+        assert_eq!((d.tb, d.ch[0].range), (TB_DEFAULT, g.ch[0].range));
     }
 
     #[test]
     fn flat_channel_keeps_range_and_source_follows_the_signal() {
         let mut a = Autoset::new();
         let s = Setup::default();
-        let flat = sine(2, -1_000, None);
-        let (Step::Again(f) | Step::Done(f)) =
-            a.step(&s, [Some(flat), Some(sine(100, 0, Some(1_000_000_000)))]);
+        let m = [Some(sine(2, -1_000, None)), Some(sine(100, 0, Some(1_000_000_000)))];
+        let Step::Again(look) = a.step(&s, m) else { panic!("flat CH1: a closer look") };
+        assert!(look.ch[0].range < s.ch[0].range && look.trig_source == ChannelId::Ch2);
+        // 1 code below GND at 1 V/div, the same 2 codes of noise at the look's range
+        let mean_mc = -40_000 * 25_000 / vdiv_uv(look.ch[0].range) as i32;
+        let m = [Some(sine(2, mean_mc, None)), m[1]];
+        let (Step::Again(f) | Step::Done(f)) = a.step(&look, m);
         assert_eq!(
             (f.ch[0].range, f.ch[0].pos, f.trig_source),
             (s.ch[0].range, 1, ChannelId::Ch2),
@@ -743,38 +820,71 @@ mod tests {
         assert_eq!(n.trig_source, ChannelId::Ch2, "both on and flat: the user's source stays");
     }
 
-    /// The measure of a sine of `f_hz` and `vpp_uv` around GND on channel `ch` at Setup `s`: the
-    /// record sampled at the rate of `s`, and the FPGA counter (full-rate edges in a 2^23-clock
-    /// window, none below 16 codes).
+    /// The measure of a sine of `f_hz` and `vpp_uv` around GND on channel `ch` at Setup `s`.
     fn sine_meas(s: &Setup, ch: usize, f_hz: f64, vpp_uv: f64) -> ChMeas {
-        use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
-        let amp =
-            vpp_uv / 2.0 * f64::from(PX_PER_DIV) / f64::from(VDIV_UV[s.ch[ch].range as usize]);
-        let step = f_hz * 1000.0 / s.acq().derive().rate_milli_sps() as f64;
-        let code = |n: u32| {
-            (amp * (core::f64::consts::TAU * (step * f64::from(n) + 0.05)).sin()
-                + f64::from(s.ch[ch].pos))
-            .round()
-            .clamp(-120.0, 119.0)
-        };
-        let pops: std::vec::Vec<u16> =
-            (0..s.depth.samples()).map(|n| code(n) as i16 as u16).collect();
-        let mut l = LevelHistogram::default();
-        l.add(&pops);
-        let l = l.finish().unwrap();
-        let t = Thresholds::of(&l).map(|lv| {
-            let mut t = Timing::new(lv);
-            t.add(&crate::meas_stream::kept_codes(&pops));
-            t.finish()
-        });
-        let events = if 2.0 * amp >= 16.0 {
-            (f64::from(1u32 << 23) / 125e6 * f_hz).max(1.0) as u32
-        } else {
-            0
-        };
-        let stats =
-            crate::measure::StatsRaw { events, ticks: (f64::from(events) * 125e6 / f_hz) as u32 };
-        ch_meas(&crate::measure::Update::of(Some(l), t, None, stats).unwrap(), s, ch)
+        Input::sine(f_hz, vpp_uv).meas(s, ch)
+    }
+
+    /// What a channel's BNC carries.
+    #[derive(Clone, Copy, Debug)]
+    struct Input {
+        hz: f64,
+        vpp_uv: f64,
+        /// A square between GND and `vpp_uv`, else a sine around GND.
+        logic: bool,
+        /// Peak-to-peak noise in codes, the same at every range.
+        noise_codes: u8,
+    }
+
+    impl Input {
+        fn sine(hz: f64, vpp_uv: f64) -> Input {
+            Input { hz, vpp_uv, logic: false, noise_codes: 0 }
+        }
+
+        fn noise(noise_codes: u8) -> Input {
+            Input { noise_codes, ..Input::sine(0.0, 0.0) }
+        }
+
+        /// Its measure on channel `ch` at Setup `s`: the record sampled at the rate of `s`, and the
+        /// FPGA counter (full-rate edges in a 2^23-clock window, none below 16 codes or for a
+        /// period above 2^26 clocks).
+        fn meas(&self, s: &Setup, ch: usize) -> ChMeas {
+            use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
+            let amp = self.vpp_uv / 2.0 * f64::from(PX_PER_DIV)
+                / f64::from(VDIV_UV[s.ch[ch].range as usize]);
+            let step = self.hz * 1000.0 / s.acq().derive().rate_milli_sps() as f64;
+            let mut random = 0x2F6E_2B1Du32;
+            let mut noise = || {
+                random ^= random << 13;
+                random ^= random >> 17;
+                random ^= random << 5;
+                let n = u32::from(self.noise_codes);
+                f64::from(random % (n + 1)) - f64::from(n / 2)
+            };
+            let mut code = |n: u32| {
+                let sine = (core::f64::consts::TAU * (step * f64::from(n) + 0.05)).sin();
+                let wave = if self.logic { 1.0 + sine.signum() } else { sine };
+                (amp * wave + f64::from(s.ch[ch].pos) + noise()).round().clamp(-120.0, 119.0)
+            };
+            let pops: std::vec::Vec<u16> =
+                (0..s.depth.samples()).map(|n| code(n) as i16 as u16).collect();
+            let mut l = LevelHistogram::default();
+            l.add(&pops);
+            let l = l.finish().unwrap();
+            let t = Thresholds::of(&l).map(|lv| {
+                let mut t = Timing::new(lv);
+                t.add(&crate::meas_stream::kept_codes(&pops));
+                t.finish()
+            });
+            let events = if 2.0 * amp >= 16.0 && self.hz * f64::from(1u32 << 26) >= 125e6 {
+                (f64::from(1u32 << 23) / 125e6 * self.hz).max(1.0) as u32
+            } else {
+                0
+            };
+            let ticks = if events > 0 { (f64::from(events) * 125e6 / self.hz) as u32 } else { 0 };
+            let stats = crate::measure::StatsRaw { events, ticks };
+            ch_meas(&crate::measure::Update::of(Some(l), t, None, stats).unwrap(), s, ch)
+        }
     }
 
     /// AUTO on sines (Hz, uVpp per channel; 0 Hz = channel off) from timebase `tb`: the final Setup and the passes.
@@ -790,12 +900,17 @@ mod tests {
     /// AUTO on sines (Hz, uVpp per channel) from the user's setup: the final Setup, the passes and
     /// the ms they wait for their measures.
     fn auto_from(user: &Setup, sig: [(f64, f64); 2]) -> (Setup, u8, u32) {
+        auto_with(user, sig.map(|(hz, vpp_uv)| Input::sine(hz, vpp_uv)))
+    }
+
+    /// AUTO on `inputs` from the user's setup, as `auto_from`.
+    fn auto_with(user: &Setup, inputs: [Input; 2]) -> (Setup, u8, u32) {
         let mut a = Autoset::new();
         let mut s = Autoset::begin(user);
         let mut ms = 0;
         loop {
             ms += fresh_ms(&s);
-            let m = [0, 1].map(|c| s.ch[c].on.then(|| sine_meas(&s, c, sig[c].0, sig[c].1)));
+            let m = [0, 1].map(|c| s.ch[c].on.then(|| inputs[c].meas(&s, c)));
             match a.step(&s, m) {
                 Step::Again(n) => s = n,
                 Step::Done(n) => return (n, a.pass, ms),
@@ -940,6 +1055,134 @@ mod tests {
                 let p = sine_meas(&n, 0, f, vpp).period_ps.expect("a period") as f64;
                 assert!((p * f / 1e12 - 1.0).abs() < 0.01 && passes <= 5, "{at}: period {p} ps");
             }
+        }
+    }
+
+    /// The user's setup with the channels of `on` at `uv` V/div and timebase `tb`.
+    fn user_at(uv: u32, tb: u8, on: [bool; 2]) -> Setup {
+        let mut user = Setup { tb, ..Setup::default() };
+        for c in 0..2 {
+            (user.ch[c].on, user.ch[c].range) = (on[c], range_of(uv));
+        }
+        user
+    }
+
+    /// AUTO on `input` from `from_uv` V/div ends at `fit_uv` V/div with two periods across: alone,
+    /// beside a channel with noise and with the same signal on both channels.
+    fn small_signal_is_fitted(input: Input, from_uv: u32, fit_uv: u32) {
+        let period = (1e12 / input.hz) as u64;
+        for tb in [19, TB_DEFAULT, 14, 9, 5] {
+            for (on, other) in [
+                ([true, false], input),
+                ([true, true], input),
+                ([true, true], Input::noise(2)),
+                ([true, true], Input::noise(4)),
+            ] {
+                let user = user_at(from_uv, tb, on);
+                let (n, passes, ms) = auto_with(&user, [input, other]);
+                let at = std::format!("tb {tb} {on:?} {other:?}: {passes} passes {ms} ms {n:?}");
+                assert_eq!((n.ch[0].range, n.tb), (range_of(fit_uv), fit_tb(period)), "{at}");
+                let other_uv = if other.hz > 0.0 { fit_uv } else { from_uv };
+                assert!(!on[1] || n.ch[1].range == range_of(other_uv), "CH2: {at}");
+                assert!(n.trig_source == ChannelId::Ch1 && passes < MAX_PASSES, "{at}");
+            }
+        }
+    }
+
+    /// 6 codes at 1 V/div.
+    #[test]
+    fn a_small_sine_near_gnd_is_fitted() {
+        small_signal_is_fitted(Input::sine(1e3, 240e3), 1_000_000, 50_000);
+    }
+
+    /// 4.5 codes at 10 V/div, the mean 2 codes above GND.
+    #[test]
+    fn logic_at_a_large_range_is_fitted() {
+        let logic = Input { logic: true, ..Input::sine(1e3, 1.8e6) };
+        small_signal_is_fitted(logic, 10_000_000, 500_000);
+        small_signal_is_fitted(Input { noise_codes: 2, ..logic }, 10_000_000, 500_000);
+    }
+
+    /// Noise has the same codes at every range: AUTO ends at the user's, on one or both channels.
+    #[test]
+    fn noise_keeps_the_users_range() {
+        for r in RANGE_MIN..=RANGE_MAX {
+            for codes in [2, 3, 4] {
+                for on in [[true, false], [false, true], [true, true]] {
+                    let user = user_at(VDIV_UV[r as usize], TB_DEFAULT, on);
+                    let (n, passes, _) = auto_with(&user, [Input::noise(codes); 2]);
+                    let at = std::format!("{codes} codes {on:?}: {passes} passes {n:?}");
+                    assert_eq!([n.ch[0].range, n.ch[1].range], [r; 2], "{at}");
+                    assert!(n.ch.iter().all(|c| c.pos.abs() <= 2), "{at}");
+                }
+            }
+        }
+    }
+
+    /// Both signals 5 codes at 10 V/div, the slow one flat at the timebase of the fast one.
+    #[test]
+    fn two_small_signals_of_different_speed_are_both_fitted() {
+        for tb in [TB_DEFAULT, 12, 9, 5] {
+            for hz in [[100.0, 1e6], [1e6, 100.0]] {
+                let user = user_at(10_000_000, tb, [true, true]);
+                let (n, passes, _) = auto_from(&user, hz.map(|f| (f, 2e6)));
+                let at = std::format!("{hz:?} Hz tb {tb}: {passes} passes {n:?}");
+                assert_eq!([n.ch[0].range, n.ch[1].range], [range_of(500_000); 2], "{at}");
+                let period = (1e12 / hz[n.trig_source.index()]) as u64;
+                assert!(n.tb == fit_tb(period) && passes < MAX_PASSES, "{at}");
+            }
+        }
+    }
+
+    /// The closer look costs a signal of 8 codes or more no pass, alone or beside a channel with
+    /// noise: the most passes each took from three timebases when a flat channel kept its range.
+    #[test]
+    fn a_normal_signal_takes_no_pass_for_the_closer_look() {
+        for (hz, vpp_uv, from_uv, most) in [
+            (10.0, 2e6, 1_000_000, [3, 3, 3]),
+            (1e3, 2e6, 1_000_000, [3, 3, 3]),
+            (1e6, 2e6, 1_000_000, [3, 3, 3]),
+            (1e3, 2e6, 100_000, [3, 3, 3]),
+            (10.0, 6e6, 10_000_000, [5, 6, 8]),
+            (1e3, 6e6, 10_000_000, [3, 4, 6]),
+            (1e6, 6e6, 10_000_000, [4, 3, 3]),
+        ] {
+            for (tb, most) in [TB_DEFAULT, 8, 3].into_iter().zip(most) {
+                for ch2 in [None, Some(2), Some(4)] {
+                    let user = user_at(from_uv, tb, [true, ch2.is_some()]);
+                    let inputs = [Input::sine(hz, vpp_uv), Input::noise(ch2.unwrap_or(0))];
+                    let (n, passes, _) = auto_with(&user, inputs);
+                    let at = std::format!("{hz} Hz {vpp_uv} uV tb {tb} CH2 {ch2:?}: {n:?}");
+                    assert_eq!(n.ch[0].range, fit_range(vpp_uv as u64, 0), "{at}");
+                    assert_eq!((n.ch[1].range, n.trig_source), (range_of(from_uv), ChannelId::Ch1));
+                    assert!(passes <= most, "{passes} passes, not {most}: {at}");
+                }
+            }
+        }
+    }
+
+    /// Bursts: flat in every record at the user's range, beyond the rails in every closer look.
+    #[test]
+    fn a_signal_that_clips_in_every_look_ends_at_the_users_range() {
+        let clipped = LevelSample { p2p: 239, top: 119, base: -120, mean_milli_code: 0 };
+        for period_ps in [None, Some(1_000_000_000)] {
+            let mut a = Autoset::new();
+            let user = user_at(1_000_000, fit_tb(1_000_000_000), [true, false]);
+            let mut s = Autoset::begin(&user);
+            let end = loop {
+                let seen = s.ch[0].range < user.ch[0].range;
+                let m = if seen {
+                    ChMeas { level: clipped, ..sine(0, 0, period_ps) }
+                } else {
+                    sine(3, 0, period_ps)
+                };
+                match a.step(&s, [Some(m), None]) {
+                    Step::Again(n) => s = n,
+                    Step::Done(n) => break n,
+                }
+            };
+            assert_eq!(end.ch[0].range, user.ch[0].range, "{period_ps:?}");
+            assert!(a.pass <= 2 * MAX_LOOKS + 1, "{period_ps:?}: {} passes", a.pass);
         }
     }
 
