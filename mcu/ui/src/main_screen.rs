@@ -6,6 +6,7 @@
 //! Text goes through `draw::text`: FACE_S; deg/Ohm glyphs come with the screens that need them.
 //! Values arrive preformatted.
 
+use crate::band_work::BandWork;
 use crate::draw::{Area, KEY_AREA};
 pub use crate::quantity::{Quantity, QuantityBuf};
 use crate::quantity::{chrome_quantity, chrome3, look_eng4, timebase_quantity, timebase_text};
@@ -243,9 +244,19 @@ pub fn ref_info_line(
 /// information upper left): one line per shown slot (R1 first), then the last Display On that found nothing
 /// ("R<n>: No waveform saved"); REF colour (palette 12 = the FPGA REF_COLOUR) on the panel colour as the cursor
 /// readout. `first_row` = the top row of the first line (`left_stack`: below the cursor readout box and the FFT range text).
+pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
+    ref_info_through(f, refs, first_row, crate::band_work::Direct);
+}
+
+/// `ref_info` with its texts formatted through `work`.
 // Cold (drawn only with a REF state): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 #[inline(never)]
-pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
+pub(crate) fn ref_info_through(
+    f: &mut Frame,
+    refs: &crate::refs::RefShown,
+    first_row: i32,
+    work: impl BandWork,
+) {
     use core::fmt::Write;
     let mut line = 0;
     // A line's text is formatted only when the band holds one of its rows
@@ -256,7 +267,7 @@ pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
             return;
         }
         let mut t = crate::text::Text24::new();
-        format(&mut t);
+        work.format(|| format(&mut t));
         crate::draw::text_cell(f, t.as_str(), at.x, at.y, palette::MAGENTA, palette::PANEL);
     };
     for slot in 0..fpgamap::refwave::SLOTS {
@@ -622,32 +633,44 @@ impl TextBlocks {
     }
 }
 
-/// The live main view of `inp`, texts formatted into `t`; every field is set here.
+/// `live_through` with every text formatted as it is.
 pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> MainView<'a> {
+    live_through(inp, t, blocks, crate::band_work::Direct)
+}
+
+/// The live main view of `inp`, texts formatted into `t`; every field is set here.
+pub(crate) fn live_through<'a>(
+    inp: &LiveInput,
+    t: &'a mut LiveText,
+    blocks: TextBlocks,
+    work: impl BandWork,
+) -> MainView<'a> {
     use core::fmt::Write;
     *t = LiveText::new();
     let src = inp.trig_source.index();
     // the timebase and the sample rate sit in the top or the bottom group depending on the look (main_chrome consts)
     let in_group = |top: bool| if top { blocks.top_bar } else { blocks.bottom_bar };
     if in_group(crate::main_chrome::TIMEBASE_IN_TOP) {
-        let _ = timebase_quantity(&mut t.timebase, inp.tb_label);
+        let _ = work.format(|| timebase_quantity(&mut t.timebase, inp.tb_label));
     }
     if in_group(crate::main_chrome::RATE_IN_TOP) {
-        let _ = chrome3(&mut t.rate, inp.rate_milli_sps as i64, -3, "Sa/s");
+        let _ = work.format(|| chrome3(&mut t.rate, inp.rate_milli_sps as i64, -3, "Sa/s"));
     }
     if blocks.top_bar {
-        let _ = look_eng4(&mut t.delay, inp.h_pos_ps, -12, "s");
-        let _ = record_len(&mut t.record, inp.record.samples);
+        let _ = work.format(|| look_eng4(&mut t.delay, inp.h_pos_ps, -12, "s"));
+        let _ = work.format(|| record_len(&mut t.record, inp.record.samples));
     }
     if blocks.bottom_bar {
         for c in 0..2 {
-            let _ = chrome_quantity(
-                &mut t.scale[c],
-                inp.ch[c].vdiv_uv as i64,
-                -6,
-                amp_unit(inp.ch[c].amp),
-                3,
-            );
+            let _ = work.format(|| {
+                chrome_quantity(
+                    &mut t.scale[c],
+                    inp.ch[c].vdiv_uv as i64,
+                    -6,
+                    amp_unit(inp.ch[c].amp),
+                    3,
+                )
+            });
         }
         let coupling = if inp.trig_ac { "AC" } else { "DC" };
         let _ = t
@@ -658,7 +681,8 @@ pub fn live<'a>(inp: &LiveInput, t: &'a mut LiveText, blocks: TextBlocks) -> Mai
             .and_then(|()| t.trig_label.write_str(coupling));
         let level_uv = i64::from(inp.trig_level_px) * inp.ch[src].vdiv_uv as i64
             / i64::from(crate::cursor::PX_PER_DIV);
-        let _ = chrome_quantity(&mut t.level, level_uv, -6, amp_unit(inp.ch[src].amp), 3);
+        let _ = work
+            .format(|| chrome_quantity(&mut t.level, level_uv, -6, amp_unit(inp.ch[src].amp), 3));
     }
     let trig_time_col = trig_time_col(inp.h_pos_ps, inp.tb_ps);
     let RecordWindow { samples: len, first, shown: span } = inp.record;
@@ -728,7 +752,7 @@ mod low_battery_warn_tests {
     /// Battery body interior: inside the white outline and the bars' margin (cols 297..=312, rows 6..=13).
     const BODY: Area = Area { x0: 297, x1: 312, y0: 6, y1: 13 };
 
-    fn live_view(text: &mut LiveText, power: PowerInput) -> MainView<'_> {
+    fn live_through(text: &mut LiveText, power: PowerInput) -> MainView<'_> {
         let ch = LiveChannel {
             on: true,
             coupling: Coupling::Dc,
@@ -805,7 +829,7 @@ mod low_battery_warn_tests {
             (PowerInput { external: true, ..on_battery(Some(3499)) }, false),
             (on_battery(None), false),
         ] {
-            let v = live_view(&mut text, power);
+            let v = live_through(&mut text, power);
             assert_eq!(v.power.low_battery_warn, warn, "{power:?}");
             // the rendered body carries the red '!' exactly when the warning shows (the single red bar of the 3.50 V
             // reading sits left of the mark's columns)
@@ -828,7 +852,7 @@ mod low_battery_warn_tests {
             let symbol = |battery_mv| {
                 let mut text = LiveText::new();
                 let power = PowerInput { external, ..on_battery(battery_mv) };
-                let v = live_view(&mut text, power);
+                let v = live_through(&mut text, power);
                 crate::tests::image(|f| draw(f, &v))
             };
             let (none, empty) = (symbol(None), symbol(Some(3400)));
@@ -840,7 +864,7 @@ mod low_battery_warn_tests {
     #[test]
     fn warning_mark_is_a_red_exclamation_inside_the_body() {
         let mut text = LiveText::new();
-        let v = live_view(&mut text, on_battery(Some(3499)));
+        let v = live_through(&mut text, on_battery(Some(3499)));
         assert_eq!(v.power.battery_bars, Some(0));
         let quiet = MainView { power: PowerShown { low_battery_warn: false, ..v.power }, ..v };
         // a 2 px wide stroke (rows 7..=10), a gap row 11 and a dot (row 12)
@@ -859,7 +883,7 @@ mod low_battery_warn_tests {
     fn low_battery_off_keeps_priority_and_stays_filled_red() {
         let mut text = LiveText::new();
         let off_power = PowerInput { low_battery_off: true, ..on_battery(Some(3300)) };
-        let off = live_view(&mut text, off_power);
+        let off = live_through(&mut text, off_power);
         assert!(
             off.power.low_battery_off && off.power.low_battery_warn,
             "both apply at 3300 mV on battery"

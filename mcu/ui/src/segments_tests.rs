@@ -112,7 +112,7 @@ fn segment_inputs_report_change_and_round_trips() {
 fn render(m: &Menu) -> std::boxed::Box<crate::Image> {
     crate::tests::image(|b| {
         crate::main_screen::draw(b, &crate::main_screen::REFERENCE_VIEW);
-        readouts::draw_seg(b, m.menu.segments());
+        readouts::draw_seg(b, m.menu.segments(), crate::band_work::Direct);
         crate::menu::draw(b, &bar_view(m));
     })
 }

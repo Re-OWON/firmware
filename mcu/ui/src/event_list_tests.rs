@@ -45,7 +45,7 @@ fn page(es: &[Entry], total: u16) -> Page<'_> {
 fn render(v: &ListView<'_>) -> std::boxed::Box<crate::Image> {
     crate::tests::image(|b| {
         b.clear(Code::KEY);
-        draw(b, v);
+        draw(b, v, crate::band_work::Direct);
     })
 }
 

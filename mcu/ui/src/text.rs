@@ -58,8 +58,6 @@ pub fn si_number<W: Write>(
     base_exp: i32,
     s: &SiStyle,
 ) -> Result<&'static str, core::fmt::Error> {
-    #[cfg(test)]
-    eng_count::bump();
     if v == 0 && s.zero == ZeroStyle::Bare {
         w.write_char('0')?;
         return Ok("");
@@ -104,24 +102,6 @@ const ENG: SiStyle = SiStyle::new(
     &PREFIX_READOUT,
     ZeroStyle::Bare,
 );
-
-/// Test-only count of the `si` format calls (cursor `eng`, main_screen `chrome3`/`look_eng4`, fft_label `freq`, `seg_time`) on this thread:
-/// Shows a band that hits no text row formats nothing.
-#[cfg(test)]
-pub(crate) mod eng_count {
-    extern crate std;
-    use std::cell::Cell;
-    std::thread_local! { static CALLS: Cell<usize> = const { Cell::new(0) }; }
-    pub fn bump() {
-        CALLS.with(|c| c.set(c.get() + 1));
-    }
-    pub fn reset() {
-        CALLS.with(|c| c.set(0));
-    }
-    pub fn get() -> usize {
-        CALLS.with(|c| c.get())
-    }
-}
 
 #[cfg(test)]
 mod si_style_tests {
