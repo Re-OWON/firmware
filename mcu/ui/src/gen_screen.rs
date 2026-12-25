@@ -38,6 +38,7 @@ use rows::{
     MOD_ALT, RowList, Spec, alt_mask, format, mod_field, mod_rows, mod_spec, noise_text, pow10,
     rows, secondary, spec, window,
 };
+pub(crate) use rows::{field_alternate, field_label};
 use view::MAX_ROWS;
 pub use view::{GenView, Output, view_in};
 // host and test renderers only; the firmware draws `view_in` + `draw_cached`

@@ -335,6 +335,8 @@ pub(crate) struct PowerState {
     /// What the status slot shows of the power: the last battery reading (`battery_poll`; none
     /// yet: no value).
     pub(crate) input: ui::main_screen::PowerInput,
+    /// Failed battery readings in a row (`ui::main_screen::battery_bars_poll`).
+    pub(in crate::pass) bar_misses: u8,
     pub(in crate::pass) power_polled_ms: u32,
     pub(in crate::pass) low_battery: app::low_battery::LowBattery,
     pub(crate) battery_force: Option<u32>,

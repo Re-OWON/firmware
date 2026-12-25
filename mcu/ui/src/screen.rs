@@ -652,7 +652,7 @@ pub fn live_input(
         rising: s.slope == fpgamap::acq::Slope::Rising,
         trig_level_px: s.trig_level_px,
         trig_ac: trig_ac(user),
-        trig_mean_px: trig_means[s.trig_channel()],
+        trig_mean_px: trig_means[s.trig_channel().index()],
         focus: menu.focus(user),
         h_pos_ps: s.h_pos_ps,
         tb_ps: tb_ps(s),

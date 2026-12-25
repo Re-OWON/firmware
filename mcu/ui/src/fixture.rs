@@ -7,6 +7,7 @@ use crate::main_screen::{
 };
 use crate::screen::{Decoded, Overlay, Page, Screen};
 use crate::{Frame, cursor, gen_screen, main_screen, menu, note, refs};
+use fpgamap::channel::ChannelId;
 use fpgamap::start::Setup;
 
 /// The owned state of a screen except the menu and the user's settings (each caller varies those per picture).
@@ -74,7 +75,7 @@ impl Fixture {
             meas_values: &self.meas,
             meas_stats: &self.stats,
             power: main_screen::PowerInput {
-                battery_mv: Some(3900),
+                battery_bars: Some(3),
                 external: false,
                 low_battery_off: false,
             },
@@ -105,7 +106,7 @@ pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
         tb_label: "500us",
         ch: [ch, LiveChannel { coupling: Coupling::Ac, vdiv_uv: 500_000, pos_px: 50, ..ch }],
         rate_milli_sps: 250_000_000,
-        trig_source: 0,
+        trig_source: ChannelId::Ch1,
         rising: true,
         trig_level_px: 25,
         trig_ac: false,
@@ -114,7 +115,7 @@ pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
-        power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
+        power: PowerInput { battery_bars: Some(2), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
     draw(f, &live(&inp, &mut t, TextBlocks::ALL));

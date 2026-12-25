@@ -122,7 +122,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     write!(
         w,
         "\"Trig\":{{\"Mode\":\"SINGle\",\"Type\":\"{kind}\",\"Items\":{{\"Channel\":\"{}\",\"Level\":\"",
-        CH_SRC[setup.trig_channel()]
+        CH_SRC[setup.trig_channel().index()]
     )?;
     level_text(i, setup, w)?;
     write!(

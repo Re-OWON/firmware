@@ -286,7 +286,7 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
 fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
     let m = crate::menu_harness::Menu::default();
     let s = Setup::default();
-    let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
+    let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
     let run = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert!(run.running && run.status != main_screen::Status::Stop);
     let stop = screen::live_input(&m, &m.user, &s, RunMarks { held: true, ..RUN }, p, [7, 9]);
@@ -314,21 +314,21 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     s.ch[0].pos = 25;
     s.ch[1].pos = 0;
     s.trig_source = ChannelId::Ch1;
-    let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
+    let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
     let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
     s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
     s.trig_decode = dm::PackedOptions::new(i2c);
     let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
-    assert_eq!((v.trig_source, v.trig_mean_px, v.ch[1].pos_px), (1, 9, 0));
+    assert_eq!((v.trig_source, v.trig_mean_px, v.ch[1].pos_px), (ChannelId::Ch2, 9, 0));
     s.trig_decode = dm::PackedOptions::new(dm::with_lanes_swapped(i2c, true));
     let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
-    assert_eq!((v.trig_source, v.trig_mean_px), (0, 7));
+    assert_eq!((v.trig_source, v.trig_mean_px), (ChannelId::Ch1, 7));
     s.trig_qual.kind = TrigKind::Edge;
     let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
-    assert_eq!((v.trig_source, v.trig_mean_px), (0, 7));
+    assert_eq!((v.trig_source, v.trig_mean_px), (ChannelId::Ch1, 7));
     s.trig_source = ChannelId::Ch2;
     let v = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
-    assert_eq!((v.trig_source, v.trig_mean_px), (1, 9));
+    assert_eq!((v.trig_source, v.trig_mean_px), (ChannelId::Ch2, 9));
 }
 
 #[test]
@@ -446,23 +446,21 @@ fn dirty_measure_values_mark_the_readout_rows() {
 fn dirty_power_symbol_marks_the_top_bar_only_on_a_shown_change() {
     let o = own();
     let v = view(&o, Page::Scope, Overlay::None);
-    let mv = |mv: u32| Screen {
-        power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
+    let bars = |b: u8| Screen {
+        power: main_screen::PowerInput { battery_bars: Some(b), ..v.power },
         ..v.clone()
     };
-    assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
-    assert_eq!(main_screen::battery_bars(3900), main_screen::battery_bars(3901));
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3901))), 0);
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&bars(0))), rows(screen::TOP_BAR_ROWS));
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&bars(3))), 0);
     let ext = Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v.clone() };
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&ext)), rows(screen::TOP_BAR_ROWS));
-    // The low-battery warning is part of the shown state (its threshold may differ from a bar threshold)
-    let w = crate::power_floor::MEASUREMENT_WARN_MV;
+    // The low-battery warning is part of the shown state (the '!' is shown with 0 bars on the
+    // battery)
     assert_ne!(
-        main_screen::PowerShown::of(mv(w - 1).power),
-        main_screen::PowerShown::of(mv(w).power)
+        main_screen::PowerShown::of(bars(1).power),
+        main_screen::PowerShown::of(bars(0).power)
     );
-    assert_eq!(screen::dirty(&drawn(&mv(w)), &drawn(&mv(w - 1))), rows(screen::TOP_BAR_ROWS));
+    assert_eq!(screen::dirty(&drawn(&bars(1)), &drawn(&bars(0))), rows(screen::TOP_BAR_ROWS));
 }
 
 #[test]
@@ -531,16 +529,15 @@ fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
     o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
     let v = view(&o, Page::Dmm, Overlay::None);
     assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
-    // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
-    let mv = |mv: u32| Screen {
-        power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
+    // a shown power change (3 bars -> 0 bars): the top bar rows alone
+    let bars = |b: u8| Screen {
+        power: main_screen::PowerInput { battery_bars: Some(b), ..v.power },
         ..v.clone()
     };
-    assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
-    assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
+    assert_eq!(screen::dirty(&drawn(&bars(3)), &drawn(&bars(0))), rows(screen::TOP_BAR_ROWS));
     // both at once: the union
     assert_eq!(
-        screen::dirty(&a, &drawn(&mv(3300))),
+        screen::dirty(&a, &drawn(&bars(0))),
         rows(screen::MENU_ROWS) | rows(screen::TOP_BAR_ROWS)
     );
 }
@@ -555,16 +552,15 @@ fn dirty_gen_page_marks_only_the_menu_bar_and_the_power_symbol() {
     o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
     let v = view(&o, Page::Gen, Overlay::None);
     assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
-    // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
-    let mv = |mv: u32| Screen {
-        power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
+    // a shown power change (3 bars -> 0 bars): the top bar rows alone
+    let bars = |b: u8| Screen {
+        power: main_screen::PowerInput { battery_bars: Some(b), ..v.power },
         ..v.clone()
     };
-    assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
-    assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
+    assert_eq!(screen::dirty(&drawn(&bars(3)), &drawn(&bars(0))), rows(screen::TOP_BAR_ROWS));
     // both at once: the union
     assert_eq!(
-        screen::dirty(&a, &drawn(&mv(3300))),
+        screen::dirty(&a, &drawn(&bars(0))),
         rows(screen::MENU_ROWS) | rows(screen::TOP_BAR_ROWS)
     );
 }
@@ -1501,7 +1497,7 @@ fn overlay_menu_draws_over_the_dmm_and_gen_soft_key_rows_and_marks_the_page() {
 fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
-    let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
+    let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
     m.user.set_math(1);
     let three = screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]);
     let unit = screen::math_label(&m.user, &s, false);
@@ -1631,49 +1627,69 @@ fn gen_bands_outside_the_preview_take_no_samples() {
 
 // ---- the GEN preview cache ----
 
-/// With the preview cache filled for the shown setting (as the fw's pass_draw does before the sweep), every band of
-/// the GEN page takes 0 `gen::Sampler::at` and the page renders as the gold; an unchanged setting refills nothing,
-/// a change of the table (shape, or a Pulse's frequency) refills it with at most 150 (`gen::PREVIEW_COLS`), a change
-/// that keeps the table (a Sine's frequency) with none; a file ARB takes none (its table preview is drawn).
+/// With the preview cache filled for the shown setting (as the fw's pass_draw does before the
+/// sweep), the bands of the GEN page draw the curve the cache holds (a sentinel written into it
+/// shows in every column: the band draw does not sample again) and the page renders as the gold; an
+/// unchanged setting refills nothing (a sentinel in the cache survives `update`), a change of the
+/// table (shape, or a Pulse's frequency) refills it with at most 150 (`gen::PREVIEW_COLS`: every
+/// column of the sentinel is replaced), a change that keeps the table (a Sine's frequency) with
+/// none; a file ARB takes none (its table preview is drawn).
 #[test]
 fn gen_preview_cache_takes_no_sample_per_band() {
-    use crate::gen_screen::sample_count;
+    use crate::gen_screen::page;
     use fpgamap::gen::{Gen, PREVIEW_COLS, Shape};
+    /// Above every row offset (`page::PREVIEW_H` = 60).
+    const SENT: u8 = u8::MAX;
+    const _: () = assert!((page::PREVIEW_H as u8) < SENT);
     let fnv = |img: &Image| {
         img.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |a, &x| {
             (a ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3)
         })
     };
-    let bands = |o: &Own, name: &str| {
-        let v = view(o, Page::Gen, Overlay::None);
-        let mut f = Box::new(Frame::new());
-        for b in 0..BANDS {
-            f.begin(b);
-            sample_count::take_at();
-            screen::draw(&mut f, &v, false);
-            assert_eq!(sample_count::take_at(), 0, "{name} band {b}: Sampler::at in the band draw");
-        }
+    // the columns of the cache that differ from the sentinel = the columns a fill wrote
+    let written = |o: &Own| o.fx.gen_preview.vals.iter().filter(|&&v| v != SENT).count();
+    // the bands draw the held curve: a constant offset `off` in the cache is a line `off` rows
+    // above the curve's bottom row (every pixel column of the preview), which the render of another
+    // offset does not have there
+    let held_line = |o: &mut Own, off: u8| {
+        o.fx.gen_preview.vals = [off; PREVIEW_COLS];
+        render(|f| screen::draw(f, &view(o, Page::Gen, Overlay::None), false))
     };
     for (name, mut o) in gen_corpus() {
-        sample_count::take_at();
-        o.fx.gen_preview.update(&o.fx.gen);
-        let n = sample_count::take_at();
         let file = matches!(o.fx.gen.shape(), Shape::File(_));
-        assert_eq!(n, if file { 0 } else { PREVIEW_COLS as u32 }, "{name}: fill");
-        assert!(n <= 150, "{name}: fill {n}");
-        bands(&o, name);
-        // the cached curve renders as the sampled one (gold)
-        let got = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
-        // (against the sampled render)
-        let keep = o.fx.gen_preview;
         o.fx.gen_preview = crate::gen_screen::PreviewCache::EMPTY;
-        let gold = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
-        o.fx.gen_preview = keep;
-        sample_count::take_at();
-        assert_eq!(got, gold, "{name}: cached render");
-        // unchanged setting: no refill
+        o.fx.gen_preview.vals = [SENT; PREVIEW_COLS];
         o.fx.gen_preview.update(&o.fx.gen);
-        assert_eq!(sample_count::take_at(), 0, "{name}: unchanged setting refilled");
+        let n = written(&o);
+        assert_eq!(n, if file { 0 } else { PREVIEW_COLS }, "{name}: fill");
+        assert!(n <= 150, "{name}: fill {n}");
+        if !file {
+            // the cached curve renders as the sampled one (gold)
+            let got = fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
+            let keep = o.fx.gen_preview;
+            o.fx.gen_preview = crate::gen_screen::PreviewCache::EMPTY;
+            let gold =
+                fnv(&render(|f| screen::draw(f, &view(&o, Page::Gen, Overlay::None), false)));
+            o.fx.gen_preview = keep;
+            assert_eq!(got, gold, "{name}: cached render");
+            // the bands draw what the cache holds (no band samples again)
+            let (a, b) = (held_line(&mut o, 20), held_line(&mut o, 40));
+            for x in crate::gen_screen::PREVIEW.x0..=crate::gen_screen::PREVIEW.x1 {
+                for off in [20, 40] {
+                    let y = (page::CURVE_BOTTOM - off) as usize;
+                    assert_ne!(
+                        a.get(x as usize, y),
+                        b.get(x as usize, y),
+                        "{name}: column {x}, offset {off}"
+                    );
+                }
+            }
+            o.fx.gen_preview = keep;
+        }
+        // unchanged setting: no refill
+        o.fx.gen_preview.vals = [SENT; PREVIEW_COLS];
+        o.fx.gen_preview.update(&o.fx.gen);
+        assert_eq!(written(&o), 0, "{name}: unchanged setting refilled");
     }
     // setting changes: (from, to, refills)
     let pulse = |f_uhz| Gen {
@@ -1694,19 +1710,24 @@ fn gen_preview_cache_takes_no_sample_per_band() {
         fx.gen_ui.take(&mut fx.gen, Some(&from));
         fx.gen_preview.update(&fx.gen);
         fx.gen_ui.take(&mut fx.gen, Some(&to));
-        sample_count::take_at();
+        let before = fx.gen_preview;
         fx.gen_preview.update(&fx.gen);
-        let n = sample_count::take_at();
-        assert_eq!(n, if refill { PREVIEW_COLS as u32 } else { 0 }, "{from:?} -> {to:?}");
-        assert!(n <= 150);
-        bands(&o, "changed");
         // the refilled curve is the new setting's: the render equals the uncached one
         let mut fresh = own();
-        let Own { fx, .. } = &mut fresh;
-        fx.gen_ui.take(&mut fx.gen, Some(&to));
+        let Own { fx: fresh_fx, .. } = &mut fresh;
+        fresh_fx.gen_ui.take(&mut fresh_fx.gen, Some(&to));
         let draw =
             |o: &Own| fnv(&render(|f| screen::draw(f, &view(o, Page::Gen, Overlay::None), false)));
         assert_eq!(draw(&o), draw(&fresh), "{from:?} -> {to:?}: render");
+        // a sentinel in the cache of `from`: replaced in every column when the table changes, else
+        // it survives
+        o.fx.gen_preview = before;
+        o.fx.gen_preview.vals = [SENT; PREVIEW_COLS];
+        let Own { fx, .. } = &mut o;
+        fx.gen_preview.update(&fx.gen);
+        let n = written(&o);
+        assert_eq!(n, if refill { PREVIEW_COLS } else { 0 }, "{from:?} -> {to:?}");
+        assert!(n <= 150);
     }
 }
 
@@ -1755,11 +1776,11 @@ fn band_count_status_only_scope() {
     counts[3] = screen::dirty(&drawn(&v), &drawn(&Screen { running: !v.running, ..v.clone() }))
         .count_ones();
     // battery bars / USB power
-    let mv = |mv: u32| Screen {
-        power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
+    let bars = |b: u8| Screen {
+        power: main_screen::PowerInput { battery_bars: Some(b), ..v.power },
         ..v.clone()
     };
-    counts[4] = screen::dirty(&drawn(&v), &drawn(&mv(3300))).count_ones();
+    counts[4] = screen::dirty(&drawn(&v), &drawn(&bars(0))).count_ones();
     counts[5] = screen::dirty(
         &drawn(&v),
         &drawn(&Screen {
@@ -2046,7 +2067,7 @@ fn memo_ignores_the_turn_of_a_two_channel_view() {
 fn live_input_ets_state() {
     use fpgamap::hold::EtsState;
     use main_screen::PowerInput;
-    let p = PowerInput { battery_mv: Some(3900), external: false, low_battery_off: false };
+    let p = PowerInput { battery_bars: Some(3), external: false, low_battery_off: false };
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
     assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Off);

@@ -94,7 +94,7 @@ impl App {
     ) -> bool {
         use controls::{CentreChord, centre_chord};
         let running = self.acq_setup.is_some();
-        let live = running && self.user.ch[self.user.trig_channel()].on;
+        let live = running && self.user.ch[self.user.trig_channel().index()].on;
         let ext = source_extremes(
             &self.user,
             &self.acq_setup.unwrap_or(*self.user),

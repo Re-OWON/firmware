@@ -2,6 +2,7 @@
 //! PNG writers.
 use crate::render;
 use crate::scene::{Group, Scene, scenes, scope_view};
+use fpgamap::channel::ChannelId;
 use fpgamap::focus::Focus;
 use std::{env, fs, io::BufReader, io::BufWriter, path::Path};
 use ui::{Code, HEIGHT, Image, WIDTH, code_rgb, code_rgb565};
@@ -114,7 +115,7 @@ pub(crate) fn fresh_check(dir: &Path) -> Result<i32, String> {
             tb_label: "500us",
             ch: [lane(FAR), lane(-FAR)],
             rate_milli_sps: 250_000_000,
-            trig_source: 0,
+            trig_source: ChannelId::Ch1,
             rising: true,
             trig_level_px: FAR,
             trig_ac: false,
@@ -123,7 +124,7 @@ pub(crate) fn fresh_check(dir: &Path) -> Result<i32, String> {
             h_pos_ps: 0,
             tb_ps: 500_000_000,
             record: ui::main_screen::RecordWindow { samples: 8000, first: 0, shown: 8000 },
-            power: PowerInput { battery_mv: Some(3800), external: true, low_battery_off: false },
+            power: PowerInput { battery_bars: Some(2), external: true, low_battery_off: false },
         };
         let mut text = LiveText::new();
         let rows = live(&inp, &mut text, TextBlocks::ALL);

@@ -237,18 +237,18 @@ impl Setup {
     /// The channel the trigger threshold and the level marker belong to: the Source item for every trigger type but
     /// Serial; there the channel the serial engine reads (`serial_rows::source_ch2`: the decode input, for I2C / SPI the
     /// data lane), which `TrigRegs::write` also sets as the source row, whatever the edge Source item says.
-    pub fn trig_channel(&self) -> usize {
+    pub fn trig_channel(&self) -> ChannelId {
         if self.trig_qual.kind == TrigKind::Serial {
-            usize::from(crate::serial_rows::source_ch2(self.trig_decode.get()))
+            ChannelId::of(crate::serial_rows::source_ch2(self.trig_decode.get()))
         } else {
-            self.trig_source.index()
+            self.trig_source
         }
     }
 
     pub fn trig(&self) -> Trig {
         let src = self.trig_channel();
         Trig {
-            source: ChannelId::of(src == 1),
+            source: src,
             slope: self.slope,
             sweep: self.sweep,
             relative: self.trig_ac,
@@ -259,7 +259,7 @@ impl Setup {
             level: if self.trig_ac {
                 acq::trig_level(0, self.trig_level_px)
             } else {
-                acq::trig_level(self.ch[src].pos, self.trig_level_px)
+                acq::trig_level(self.ch[src.index()].pos, self.trig_level_px)
             },
             qual: self.trig_qual,
             decode: self.trig_decode,
@@ -468,30 +468,30 @@ mod tests {
     fn serial_trigger_level_follows_the_engine_lane() {
         let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
         let s = serial_setup(i2c);
-        assert_eq!(s.trig_channel(), 1);
+        assert_eq!(s.trig_channel(), ChannelId::Ch2);
         let t = s.trig();
         assert_eq!((t.source, t.level), (ChannelId::Ch2, acq::trig_level(0, 12)));
         assert_eq!(t.level, acq::trig_level(s.ch[1].pos, 12));
         // lanes swapped (SDA1 SCL2): the data lane is CH1
         let s = serial_setup(dm::with_lanes_swapped(i2c, true));
-        assert_eq!(s.trig_channel(), 0);
+        assert_eq!(s.trig_channel(), ChannelId::Ch1);
         assert_eq!((s.trig().source, s.trig().level), (ChannelId::Ch1, acq::trig_level(25, 12)));
         // SPI follows the same swap bit
         let spi = dm::with_protocol(dm::DEFAULT, Protocol::Spi);
-        assert_eq!(serial_setup(spi).trig_channel(), 1);
-        assert_eq!(serial_setup(dm::with_lanes_swapped(spi, true)).trig_channel(), 0);
+        assert_eq!(serial_setup(spi).trig_channel(), ChannelId::Ch2);
+        assert_eq!(serial_setup(dm::with_lanes_swapped(spi, true)).trig_channel(), ChannelId::Ch1);
         // a one-lane protocol: the Input item (bit 1), here UART Input CH2 under Source CH1
         let uart = dm::with_protocol(dm::DEFAULT, Protocol::Uart);
         let on_ch2 = DecodeItem::Input.put(uart, 1);
         let ch2 = serial_setup(on_ch2);
         assert!(dm::input_ch2(on_ch2));
-        assert_eq!(ch2.trig_channel(), 1);
+        assert_eq!(ch2.trig_channel(), ChannelId::Ch2);
         assert_eq!(ch2.trig().level, acq::trig_level(0, 12));
-        assert_eq!(serial_setup(uart).trig_channel(), 0);
+        assert_eq!(serial_setup(uart).trig_channel(), ChannelId::Ch1);
         // one home: the channel is the one the register writer puts in the source row
         assert_eq!(
             crate::serial_rows::trigger_rows(i2c, SerialValue::default()).source_ch2,
-            serial_setup(i2c).trig_channel() == 1
+            serial_setup(i2c).trig_channel() == ChannelId::Ch2
         );
     }
 
@@ -500,12 +500,12 @@ mod tests {
     fn edge_trigger_level_keeps_the_source_channel() {
         let mut s = serial_setup(dm::with_protocol(dm::DEFAULT, Protocol::I2c));
         s.trig_qual.kind = TrigKind::Edge;
-        assert_eq!(s.trig_channel(), 0);
+        assert_eq!(s.trig_channel(), ChannelId::Ch1);
         assert_eq!((s.trig().source, s.trig().level), (ChannelId::Ch1, acq::trig_level(25, 12)));
         s.trig_source = ChannelId::Ch2;
         assert_eq!((s.trig().source, s.trig().level), (ChannelId::Ch2, acq::trig_level(0, 12)));
         s.trig_qual.kind = TrigKind::Pulse;
-        assert_eq!(s.trig_channel(), 1);
+        assert_eq!(s.trig_channel(), ChannelId::Ch2);
     }
 
     /// A same-setup restart (generation bumped) is another record; another setup or none too.

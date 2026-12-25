@@ -4,8 +4,8 @@
 
 /// Battery READING (mV, as `BAT?` shows it) below which, running on the battery, the status bar
 /// warns that measurements may be affected (a red '!' in the battery icon). It equals the lowest
-/// battery-bar level (`main_screen::battery_bars` shows 0 bars below it), so the fw top-bar redraw
-/// key (bars, external power, power-off note) also covers the warning.
+/// battery-bar level (`main_screen::battery_bars_next` shows 0 bars below it), so the fw top-bar
+/// redraw key (bars, external power, power-off note) also covers the warning.
 pub const MEASUREMENT_WARN_MV: u32 = 3500;
 /// Why a flash write is refused for the battery (the flash floor and its decision are `app::low_battery`; the
 /// menu reads the result through `menu::Effects::flash_floor`).
