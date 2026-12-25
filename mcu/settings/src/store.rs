@@ -288,7 +288,7 @@ impl Store {
 
     /// The newest valid copy into `buf` (true; false = the drive holds none). A copy that does not
     /// check any more (the host changed the file) -> find the file again and re-scan once, so a
-    /// save never drops S1..S8 by mistake.
+    /// save never drops S1..S8 by mistake; still not valid = Err(Damaged).
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn read_valid<D: Disk, const M: usize>(
@@ -308,7 +308,7 @@ impl Store {
                 self.refind::<D, M>(disk, buf)?;
             }
         }
-        Err(Error::Invalid)
+        Err(Error::Damaged)
     }
 
     /// Recall: slot i (0 = S1) from the newest valid copy on the drive; None = empty or no valid

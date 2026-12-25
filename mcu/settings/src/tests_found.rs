@@ -152,3 +152,51 @@ fn foreign_file_is_no_store() {
     v.create_len(&mut m, &mut buf, "SYSTEM", "NSETUP.BIN", 3 * SECTOR as u32).unwrap();
     assert_eq!(open(&mut m, true), Err(Error::BadFile));
 }
+
+/// Reads of a whole copy (one sector) listed in `bad` (1 = the first) come back with a wrong byte.
+struct BadReads<'a> {
+    disk: &'a mut Mem,
+    whole: usize,
+    bad: &'a [usize],
+}
+
+impl fat::Disk for BadReads<'_> {
+    type Error = ();
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), ()> {
+        self.disk.read(addr, buf)?;
+        if buf.len() == SECTOR {
+            self.whole += 1;
+            if self.bad.contains(&self.whole) {
+                buf[HEADER] ^= 1;
+            }
+        }
+        Ok(())
+    }
+    fn write_sector(&mut self, addr: u32, data: &Sector) -> Result<(), ()> {
+        self.disk.write_sector(addr, data)
+    }
+}
+
+/// The newest copy is read, found again (both copies read), and read once more: bad both times =
+/// `Error::Damaged` for a save and a recall and nothing written; bad once = the save goes on.
+#[test]
+fn copy_that_stays_damaged_is_told_from_an_invalid_request() {
+    let (mut m, _) = saved_twice();
+    let mut buf = [0u8; SECTOR];
+    let mut out = blank();
+    let (mut st, _) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
+    let before = m.d.clone();
+    out.current.menu[0] = 9;
+    let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1, 4] };
+    assert_eq!(st.save(&mut d, &mut buf, &DEF, &out, &SlotOp::Keep), Err(Error::Damaged));
+    let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1, 4] };
+    assert_eq!(st.load_slot::<_, M>(&mut d, &mut buf, &DEF, 0), Err(Error::Damaged));
+    assert_eq!(
+        st.save(&mut m, &mut buf, &DEF, &out, &SlotOp::Clear(SLOTS)),
+        Err(Error::Invalid),
+        "a slot past S8 is the caller's fault"
+    );
+    assert!(m.d == before, "nothing written");
+    let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1] };
+    assert_eq!(st.save(&mut d, &mut buf, &DEF, &out, &SlotOp::Keep), Ok(true));
+}

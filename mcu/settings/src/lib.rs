@@ -278,8 +278,12 @@ pub enum Error<E> {
     Fat(fat::Error<E>),
     /// NSETUP.BIN exists but is not a file of exactly 2 clusters (a host put it there): never written.
     BadFile,
-    /// The encoded record fails its own validation (a state field out of range): nothing written.
+    /// What the caller asked to store is out of range (a state field, a slot index): nothing
+    /// written.
     Invalid,
+    /// The copy that holds the newest record reads as damaged, also after the file was found again:
+    /// nothing written, nothing recalled.
+    Damaged,
 }
 
 impl<E> From<fat::Error<E>> for Error<E> {
