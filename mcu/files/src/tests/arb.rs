@@ -4,7 +4,8 @@
 //! expected samples.
 extern crate std;
 use super::{Ram, file, ram, without};
-use crate::arb::{ARB_FILE_NAMES, ArbLoad, ArbPass, Link, Parser, Start, Take, samples_of};
+use crate::arb::{ARB_FILE_NAMES, ArbLoad, ArbPass, Link, Start, Take, samples_of};
+use crate::arb_text::Parser;
 use crate::{FileResult, LEND_DEADLINE_MS, SECTOR};
 use fat::Volume;
 use fpgamap::gen;
@@ -169,7 +170,8 @@ fn loads_to(text: &[u8], expect: &[u16]) {
 fn arb_load_size() {
     let n = core::mem::size_of::<ArbLoad>();
     std::println!("ArbLoad {n} B");
-    assert!(n <= 88 + core::mem::size_of::<scope_core::gen::TablePreview>());
+    // 108 B + the preview: the parser keeps a `,` and a `;` reading of the line (read byte by byte)
+    assert!(n <= 108 + core::mem::size_of::<scope_core::gen::TablePreview>());
 }
 
 #[test]
