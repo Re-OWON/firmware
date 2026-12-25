@@ -43,6 +43,8 @@ struct Chip {
     read_at: usize,
     write_enabled: bool,
     wear: Wear,
+    /// Bytes until the SPI flags stop coming (`HostSpi::stall_after`).
+    bytes_left: Option<usize>,
 }
 
 impl Chip {
@@ -54,11 +56,20 @@ impl Chip {
             read_at: 0,
             write_enabled: false,
             wear: Wear { erases: 0, programs: 0 },
+            bytes_left: None,
         }
     }
 
     fn address(&self) -> usize {
         self.sent[1..4].iter().fold(0, |at, &byte| at << 8 | usize::from(byte))
+    }
+
+    /// None: the SPI block is stuck, the byte does not move.
+    fn transfer(&mut self, byte: u8) -> Option<u8> {
+        if let Some(left) = &mut self.bytes_left {
+            *left = left.checked_sub(1)?;
+        }
+        Some(self.exchange(byte))
     }
 
     fn exchange(&mut self, byte: u8) -> u8 {
@@ -81,6 +92,10 @@ impl Chip {
 
     /// CS rises: a write command starts, and is done.
     fn end(&mut self) {
+        if self.bytes_left == Some(0) {
+            self.sent.clear();
+            return; // cut inside the command: the chip starts nothing
+        }
         match self.sent.first() {
             Some(0x06) => self.write_enabled = true,
             Some(0x20) => self.erase(4096),
@@ -137,8 +152,13 @@ impl HostSpi {
         self.with(|chip| chip.wear)
     }
 
-    pub(crate) fn exchange(self, byte: u8) -> u8 {
-        self.with(|chip| chip.exchange(byte))
+    /// The SPI flags stop coming after `bytes` more bytes; None: they always come.
+    pub fn stall_after(self, bytes: Option<usize>) {
+        self.with(|chip| chip.bytes_left = bytes);
+    }
+
+    pub(crate) fn exchange(self, byte: u8) -> Option<u8> {
+        self.with(|chip| chip.transfer(byte))
     }
 
     pub(crate) fn end(self) {

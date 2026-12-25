@@ -63,3 +63,31 @@ fn a_struck_out_sector_is_erased_even_when_the_image_only_clears_bits() {
     flash.update_sector(&port, AT, &new, kick).unwrap();
     assert_eq!(spi_flash::host::wear().erases - before, 1);
 }
+
+/// The SPI flags stop coming, in the middle of a command or before it: every operation ends with
+/// an error, a read gives no old bytes for data, and the next one works once the block does.
+#[test]
+fn a_stuck_spi_block_ends_every_operation_with_an_error() {
+    use drivers::nor::NorError::Timeout;
+    use drivers::nor_host::HostSpi;
+    let stuck = Err(spi_flash::FlashError::Nor(Timeout));
+    let old = [0xA5; SECTOR_SIZE];
+    for bytes in [0, 1, 4, 100] {
+        spi_flash::host::load(vec![0xA5; spi_flash::CAPACITY as usize]);
+        let flash = spi_flash::host::flash(clock::host::clock());
+        let port = gpio::host_port_a();
+        let stall = || HostSpi::Drive.stall_after(Some(bytes));
+        let mut buf = [0; SECTOR_SIZE];
+        stall();
+        assert_eq!(flash.read(&port, AT, &mut buf), stuck, "read, {bytes}");
+        stall();
+        assert_eq!(flash.equals(&port, AT, &old).map(|_| ()), stuck, "equals, {bytes}");
+        stall();
+        assert_eq!(flash.write_sector(&port, AT, &[0; SECTOR_SIZE], &mut || {}), stuck, "{bytes}");
+        stall();
+        assert_eq!(flash.update_sector(&port, AT, &[0; SECTOR_SIZE], &mut || {}), stuck, "{bytes}");
+        HostSpi::Drive.stall_after(None);
+        assert_eq!(flash.read(&port, AT, &mut buf), Ok(()));
+        assert_eq!(flash.update_sector(&port, AT, &old, &mut || {}), Ok(()));
+    }
+}
