@@ -98,7 +98,7 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    function on the other side than its module moves into a submodule `cold` or `hot` (see "Hot / cold flash placement").
    The one `link_section` places data: `.preserved.FAULT_RECORD` in `fw/src/fault.rs`. Script check 6 reads the release ELF
    (FAIL when missing): no symbol of a cold-list pattern below 0x08040000, no hot-list symbol (pass_*, `TakeRunner::poll`,
-   `Sweep::step`, usb, `draw_screen`, main, SIN_Q) above it.
+   `Sweep::step`, usb, `pass_draw`, main, SIN_Q) above it.
 
 The task layer: `TakeRunner`, `Sweep`, `CsvIo`, `ShotIo`, `Saver`, `RefIo`, `ScreenWait` are structs with a `poll` / `step`;
 `fw/src/task.rs` names the `Task` trait. Each poll keeps its own arguments by decision: no common
