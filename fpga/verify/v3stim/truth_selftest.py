@@ -104,6 +104,14 @@ def good(row_name, label, res, rows=None):
     return ok
 
 
+def only(row_name, label, res):
+    """damaged input that fails its own row alone: row_name has a FAIL and no other row failed"""
+    ok = (any(r == row_name and not o for r, _, o in res)
+          and all(o for r, _, o in res if r != row_name))
+    TABLE.append((row_name, "damaged " + label, ok))
+    return ok
+
+
 def damaged(row_name, label, res):
     """damaged input: the row row_name has a FAIL"""
     ok = any(r == row_name and not o for r, _, o in res)
@@ -256,6 +264,10 @@ def centre_rows_cases():
     out.append(damaged("TRIGPOS", "dual pass, trigger 5 samples late", case("centre_dual_pass", [[wrapped(300, 150)] * 2, [wrapped(1000, 505)] * 2])))
     out.append(damaged("CENTRE", "dual pass, no wrap in take 0", case("centre_dual_pass", [[wrapped(300, None)] * 2, [wrapped(1000, 500)] * 2])))
     out.append(damaged("TRIGPOS", "dual pass, no wrap in take 1", case("centre_dual_pass", [[wrapped(300, 150)] * 2, [wrapped(1000, None)] * 2])))
+    # TRIGPOS tolerance 0: the recorded centre_* lists all read +0
+    late1 = [[wrapped(300, 150)] * 2, [wrapped(1000, 501)] * 2]
+    out.append(only("TRIGPOS", "dual pass, trigger 1 sample late", case("centre_dual_pass", late1)))
+    out.append(only("TRIGPOS", "peak zip, trigger 2 samples late", case("centre_peak_zip", pk(2))))
     out.append(good("CENTRE", "peak zip, pair 150 / sample 500", case("centre_peak_zip", pk())))
     out.append(good("TRIGPOS", "peak zip, wrap pair at 500", case("centre_peak_zip", pk())))
     out.append(damaged("TRIGPOS", "peak zip, trigger 4 samples late", case("centre_peak_zip", pk(4))))
@@ -340,6 +352,7 @@ def seg_rows_cases():
            good("SEGTIME", "periods + 1 clock", case()), good("SEGREWIN", "pops = the hold take from 400", case())]
     out.append(damaged("SEGCOUNT", "SEG_COUNT 7", case(count=7)))
     out.append(damaged("SEGPOS", "hold takes 2 samples late", case(late=2)))
+    out.append(only("SEGPOS", "hold takes 1 sample late (tolerance 0)", case(late=1)))
     out.append(damaged("SEGTIME", "segment 5 at 4 periods", case(time_off=-SEG_PERIOD)))
     out.append(damaged("SEGTIME", "103 clocks off a whole period", case(time_off=100)))
     out.append(damaged("SEGREWIN", "pops one sample later (SEGREWIN shift)", case(rw_shift=1)))
@@ -397,7 +410,12 @@ def tq_rows_cases():
                 binv = int(p[3])
         return sh, binv
 
-    def case(name, shift=0, gap_periods=None, first=0, good_cnt=4):
+    def case(name, shift=0, first=0, good_cnt=4, judge_time=None, gaps=None, offs=None):
+        """judge_time = the time row (0x39) of the list the pickle is judged with (the lanes keep
+        the recorded 250); gaps = the three SEG_TIME gaps in clocks (segments 0 -> 1 -> 2 -> 3);
+        offs = per take (run, then the hold takes of segments 3 0 1 2) the trigger's samples after
+        the wrap; the timeout lists put it T + 1 after the wrap (docs/33 section 2.1 Timeout:
+        T + 1 beats after the restart beat; tq_window gives T)"""
         text = lst(name)
         w = list_rows(text)
         sh, binv = headers(text)
@@ -405,25 +423,32 @@ def tq_rows_cases():
         assert not isinstance(win, str), (name, win)
         spc = samples_per_clock(w)
         t = trigger_index(take_rows(text)[0])
-        w0 = t - int(win[0] * spc) + shift
+        base = int(win[0] * spc) + (1 if name == "trig_timeout" else 0)
+        w0s = [t - (base if offs is None else offs[i]) + shift for i in range(5)]
         n = {"DUAL": 4000, "SINGLE": 2 * 2000}[fmt_of(take_rows(text)[0])]
-        if binv:
-            w0 += (w0 - first) % 2                       # the wrap sample is a group a sample
-            lane = [(((i - w0) // 2 >> sh) % 256 - 128) if (i - w0) % 2 == 0 else -1 - (((i - w0) // 2 >> sh) % 256 - 128)
-                    for i in range(n)]
-            lbt = [[lane]]
-        else:
-            lane = [(((i - w0) >> sh) % 256) - 128 for i in range(n)]
-            lbt = [[lane, lane]]
+        lbt = []
+        for w0 in w0s:
+            if binv:
+                w0 += (w0 - first) % 2                   # the wrap sample is a group a sample
+                lane = [(((i - w0) // 2 >> sh) % 256 - 128) if (i - w0) % 2 == 0
+                        else -1 - (((i - w0) // 2 >> sh) % 256 - 128) for i in range(n)]
+                lbt.append([lane])
+            else:
+                lane = [(((i - w0) >> sh) % 256) - 128 for i in range(n)]
+                lbt.append([lane, lane])
         hold = w.get(0x3B, 0) | w.get(0x3C, 0) << 16
         period = 256 << sh
-        gap = (gap_periods or hold // period + 1) * period
+        gl = gaps or [(hold // period + 1) * period] * 3
+        tsd = {0: 0, 1: gl[0], 2: gl[0] + gl[1], 3: gl[0] + gl[1] + gl[2]}
         reads = [dict(reg=0x1C, value=good_cnt, after_write_ns=100, after_takes=1)]
         for i, sel in enumerate([3, 0, 1, 2]):
-            ts = sel * gap
+            ts = tsd[sel]
             reads += [dict(reg=r, value=v, after_write_ns=100, after_takes=1 + i)
                       for r, v in ((0x54, ts & 0xFFFF), (0x55, ts >> 16 & 0xFFFF), (0x56, ts >> 32))]
-        return lists_case("tq", {name: (text, lbt, dict(stim=dict(sh=sh, binv=binv), reads=reads))})[0]
+        jt = text if judge_time is None else text.replace("W 39 00fa", "W 39 %04x" % judge_time)
+        assert jt != text or judge_time is None
+        kw = dict(stim=dict(sh=sh, binv=binv), reads=reads)
+        return lists_case("tq", {name: (jt, lbt, kw)})[0]
     out = []
     for nm in ("trig_pulse", "trig_slope", "trig_timeout", "trig_window", "trig_runt"):
         r = case(nm)
@@ -433,9 +458,23 @@ def tq_rows_cases():
     out.append(good("TQPOS", "trig_runt SINGLE, window starts on b", case("trig_runt", first=1)))
     out.append(damaged("TQPOS", "trig_runt SINGLE, window starts on a, 8 samples off", case("trig_runt", shift=-8)))
     out.append(damaged("TQPOS", "trig_runt SINGLE, window starts on b, 8 samples off", case("trig_runt", shift=8, first=1)))
-    out.append(damaged("TQHOLD", "trig_pulse 3-period gaps (holdoff not acting)", case("trig_pulse", gap_periods=3)))
-    out.append(damaged("TQHOLD", "trig_pulse 8-period gaps", case("trig_pulse", gap_periods=8)))
+    out.append(damaged("TQHOLD", "trig_pulse 3-period gaps (holdoff not acting)", case("trig_pulse", gaps=[3 * 2048] * 3)))
+    out.append(damaged("TQHOLD", "trig_pulse 8-period gaps", case("trig_pulse", gaps=[8 * 2048] * 3)))
     out.append(damaged("TQHOLD", "trig_pulse SEG_COUNT 3", case("trig_pulse", good_cnt=3)))
+    # the timeout is exact. Recorded trig_timeout.pkl: positions 251 / 677 / 251 / 677 / 251 (run,
+    # then segments 3 0 1 2), SEG_TIME gaps 25002 = H + 2, 26198, 25002 (H = 25000, period 2048,
+    # stay ends at 679); rule docs/33-trigger.md:31 and :68-71
+    rec_offs = [251, 677, 251, 677, 251]
+    rec_gaps = [25002, 26198, 25002]
+    r = case("trig_timeout", offs=rec_offs, gaps=rec_gaps)
+    out.append(good("TQPOS", "trig_timeout as recorded: T + 1, then H + 2 after the previous trigger", r)
+               and good("TQHOLD", "trig_timeout as recorded: gaps H + 2 and above", r))
+    out.append(only("TQPOS", "trig_timeout judged with time row 62 (recorded 250)",
+                    case("trig_timeout", judge_time=62)))
+    out.append(only("TQPOS", "trig_timeout held take 1 sample after H + 2",
+                    case("trig_timeout", offs=[251, 678, 251, 677, 251], gaps=rec_gaps)))
+    out.append(only("TQHOLD", "trig_timeout gap H + 1 (one clock under the rule)",
+                    case("trig_timeout", gaps=[25001, 26198, 25002])))
     return all(out)
 
 

@@ -47,8 +47,9 @@
   TRIGPOS centre_* lists (tests.rs: falling trigger on the default ramp, Normal sweep; MONO, no TRIG):
          take 1 = PASS window of raw samples across the trigger; the trigger sample is sample -win_offset of the window
          (row 0x50 as the take copied it, docs/47 section 7.3; every format). Per lane the single step below -half span
-         at index w: w + 1 = -win_offset within 1
-         sample (DUAL) / 2 samples (SINGLE = W 22 0001, PEAK = W 23 0001). PEAK (centre_peak_zip): the
+         at index w: w + 1 = -win_offset exactly: tolerance 0 for DUAL, SINGLE (W 22 0001) and
+         PEAK (W 23 0001), so a take shifted by one sample fails; only the CENTRE column below keeps
+         its wider tolerance. PEAK (centre_peak_zip): the
          (min, max) pair holding the wrap reads (bottom, top), so the take drops into it and out of it again: up to two
          drops within 2 samples, the first one counts.
   CENTRE centre_* lists: the wrap column in take 0 (header '# centre mode M ratio R win_len N'): ZIP = the first (max,
@@ -71,8 +72,12 @@
          SEGREWIN (one 0x5B inside a hold claim = the same segment record); rules in seg_rows.
   TQ*    trig_pulse / trig_timeout / trig_runt / trig_slope / trig_window (tests.rs: one list per non-edge
          trigger type with a holdoff, segmented K4, fast ramp; no MONO / TRIG): TQPOS the trigger sample (window sample
-         -win_offset) lies the docs/33 §2.1 event delay after the last ramp wrap (tq_window; thresholds on the front-end raw code, fe_code), TQHOLD consecutive SEG_TIME gaps in
-         (holdoff, holdoff + one ramp period] (docs/33 §1 holdoff); rules in tq_rows.
+         -win_offset) lies the event delay of the trigger doc after the last ramp wrap (tq_window;
+         thresholds on the front-end raw code, fe_code), within 3 samples; trig_timeout EXACTLY:
+         every hold take T + 1 clocks after the wrap, or H + 2 clocks after the previous segment's
+         trigger (SEG_TIME gap H + 2) while inside the idle stay, the run take at a hold take's
+         position. TQHOLD consecutive SEG_TIME gaps >= H + 2 (no tolerance below) and
+         <= H + one ramp period + 2 x (reload + 1) + 4 clocks; rules in tq_rows.
   NONE rows row_* (tests.rs: each list = the bus log of the fpgamap function the fw uses for the row):
          DONEANY TRIGWAIT EVRECDONE EVUNDER (row_status_events), TRIGMEAN (row_trig_mean), CMDFORCE
          (row_cmd_force), REFPTR (row_ref_ptr), STATS (row_stats), TAKESHORT (row_take_short: a deep
@@ -554,9 +559,9 @@ def centre_rows(name, d, ref=None):
             got.append("l%d %d wraps" % (li, len(w)))
             continue
         pos = w[0] + 1
-        ok = ok and abs(pos - t) <= k
+        ok = ok and pos == t
         got.append("l%d wrap at sample %d (%+d)" % (li, pos, pos - t))
-    row("TRIGPOS", name, ok, "trigger = window sample %d: %s (tol %d)" % (t, ", ".join(got), k))
+    row("TRIGPOS", name, ok, "trigger = window sample %d: %s (tol 0)" % (t, ", ".join(got)))
     n = len(d["takes"][0]["lanes"][0])
     span_samples = {"zip": n / 2 * h["ratio"], "pass": n, "interp": h["win_len"] / h["ratio"]}[h["mode"]]
     tol = max(1.0, k * 300 / span_samples)
@@ -615,8 +620,8 @@ def seg_rows(name, d):
     CENTRE / TRIGPOS of the two fill takes (centre_rows; run-mode takes answer the next or the unread finished segment);
     SEGCOUNT the SEG_COUNT read after the sequence wait = 2^ring_log2 = the header '# seg segments N', row sequence 1;
     SEGPOS every hold take of a segment (sels header; the take gets ring seg_sel, docs/46 row 0x53) has its ramp wrap at
-    sample -win_offset within 1 sample (DUAL)
-    / 2 (SINGLE), i.e. a written, triggered record at the segment's ring position (an unwritten segment = flat, no wrap);
+    sample -win_offset exactly (tolerance 0, DUAL, SINGLE and PEAK), i.e. a written, triggered record
+    at the segment's ring position (an unwritten segment = flat, no wrap);
     WEAK: the ramp is periodic, so segment k's record equals any other's within the sampling phase, a wrong but
     written segment passes SEGPOS; SEGTIME separates them: SEGTIME the 40-bit SEG_TIME (0x54 lo, 0x55 mid, 0x56 hi [7:0]),
     copied at the write of SEG_SEL k (docs/47 section 7.2; the list writes 0x53 before each three reads): k = 0 reads 0;
@@ -639,14 +644,13 @@ def seg_rows(name, d):
     rings = {1 << r[0x1B] if r[0x1A] & 1 else 0 for r in rows}       # 0 = no sequence
     row("SEGCOUNT", name, cnt == [h["segments"]] and rings == {h["segments"]},
         "SEG_COUNT reads %s, rings of the sequence %s, want [%d]" % (cnt, sorted(rings), h["segments"]))
-    k = 2 if hc["single"] or hc["peak"] else 1
     ok, got = True, []
     for j, sel in enumerate(sels):
         t = trigger_index(rows[2 + j])
         pos = [seg_wrap_pos(v, hc["peak"]) for v in lanes(tk[2 + j])]
-        ok = ok and all(p is not None and abs(p - t) <= k for p in pos)
+        ok = ok and all(p is not None and p == t for p in pos)
         got.append("seg %d %s" % (sel, ["no single wrap" if p is None else "%+d" % (p - t) for p in pos]))
-    row("SEGPOS", name, ok, "wrap minus trigger sample (tol %d): %s" % (k, "; ".join(got)))
+    row("SEGPOS", name, ok, "wrap minus trigger sample (tol 0): %s" % "; ".join(got))
     tol = 2 * (reload_of(d["list"]) + 1)
     tri = [r for r in rd if r["reg"] in (0x54, 0x55, 0x56)]
     ok, got, ms = len(tri) == 3 * len(sels) and len(tri) > 0, [], {}
@@ -886,14 +890,21 @@ def tq_rows(name, d):
     """trigger-type lists (tests.rs v3stim_scenarios tq: Normal, CH1, K4 segmented 4, ramp '# ramp sh N',
     trig_runt SINGLE '# ramp binv 1'; take 0 = run take, takes 1.. = hold takes of segments 3 0 1 2, each a PASS window
     over the whole record).
-    TQPOS (docs/33 §2.1): in every take the trigger sample (window sample -win_offset, docs/47 section 7.3) lies tq_window
-    clocks after the last ramp wrap before it (wrap = drop > half the span; lane 0 in DUAL; in SINGLE at reload 0 the
-    samples of group a, every second one: the window may start on either sample of an element, so group a = the half that
-    rises, b = ~ramp falls), in samples (samples_per_clock), within 3 samples (sampling phase of the wrap and of the
-    event, SINGLE lane). TQHOLD (docs/33 §1 holdoff row, §2.1 Holdoff): SEG_COUNT = 4; SEG_TIME (0x54/0x55/0x56[7:0],
-    segment 0 = 0) of consecutive segments k-1, k differ by more than the holdoff H (0x3B/0x3C) and at most H + one ramp period
-    (256 << sh; the next qualifying event after the holdoff), within 2 x (reload + 1) + 4 clocks; the holdoff
-    is above the segment re-arm (asserted in tests.rs), so without it the spacing would be <= the re-arm."""
+    TQPOS (docs/33 §2.1): in every take the trigger sample (window sample -win_offset, docs/47
+    section 7.3) lies tq_window clocks after the last ramp wrap before it (wrap = drop > half the
+    span; lane 0 in DUAL; in SINGLE at reload 0 the samples of group a, every second one: the
+    window may start on either sample of an element, so group a = the half that rises, b = ~ramp
+    falls), in samples (samples_per_clock), within 3 samples (sampling phase of the wrap and of
+    the event, SINGLE lane). The timeout list (type word [2:0] = 2) is exact (timeout_pos_ok):
+    every hold take (segments 3 0 1 2) lies T + 1 clocks after the wrap (T = time row 0x39/0x3A),
+    or, when its SEG_TIME minus the previous segment's is exactly H + 2, at the previous take's
+    position + H + 2 clocks modulo the ramp period and no later than the idle stay's end; the run
+    take lies at the position of one hold take. TQHOLD (docs/33 §1 holdoff row, §2.1 Holdoff):
+    SEG_COUNT = 4; SEG_TIME (0x54/0x55/0x56[7:0], segment 0 = 0) of consecutive segments k-1, k
+    differ by at least H + 2 (the holdoff H = 0x3B/0x3C; a real event fires H + 2 clocks after
+    the last one or later; no tolerance below) and at most H + one ramp period (256 << sh; the
+    next qualifying event after the holdoff) + 2 x (reload + 1) + 4 clocks; the holdoff is above
+    the segment re-arm (asserted in tests.rs), so without it the spacing would be <= the re-arm."""
     text, tk = d["list"], d["takes"]
     w = list_rows(text)
     sh, binv = d["stim"].get("sh", 11), bool(d["stim"].get("binv", 0))
@@ -904,34 +915,62 @@ def tq_rows(name, d):
         row("TQPOS", name, False, "rule %s, takes %d (want 5)" % (win, len(tk)))
         return
     lo_s, hi_s = win[0] * spc - 3, win[1] * spc + 3
-    ok, got = True, []
-    for k, (x, r) in enumerate(zip(tk, take_rows(text))):
-        t, v = trigger_index(r), lanes(x)[0]
-        step = 2 if binv else 1
-        first = 0 if step == 1 or mean_step(v[0::2]) > 0 else 1      # window index of the first group a sample
-        a = v[first::step]
-        half = span(a) / 2
-        wraps = [first + i * step for i in range(1, len(a)) if a[i - 1] - a[i] > half and first + i * step <= t]
-        off = t - wraps[-1] if wraps and t < len(v) else None
-        good = off is not None and lo_s <= off <= hi_s
-        ok = ok and good
-        got.append("t%d %s" % (k, "no wrap" if off is None else off))
-    row("TQPOS", name, ok, "type word 0x%x: trigger %s samples after the wrap, want %.1f..%.1f" %
-        (w.get(0x3F, 0), ", ".join(got), lo_s, hi_s))
     rd = d.get("reads", [])
     cnt = [r["value"] for r in rd if r["reg"] == 0x1C]
     tri = [r["value"] for r in rd if r["reg"] in (0x54, 0x55, 0x56)]
     sels = [3, 0, 1, 2]
     hold = w.get(0x3B, 0) | w.get(0x3C, 0) << 16
     period, tol = 256 << sh, 2 * (rel + 1) + 4
-    if cnt != [4] or len(tri) != 12:
-        row("TQHOLD", name, False, "SEG_COUNT %s (want [4]), %d SEG_TIME reads (want 12)" % (cnt, len(tri)))
+    reads_ok = cnt == [4] and len(tri) == 12
+    ts = {}
+    for i, sel in enumerate(sels if reads_ok else []):
+        ts[sel] = (tri[3 * i + 2] & 0xFF) << 32 | tri[3 * i + 1] << 16 | tri[3 * i]
+    ok, got, offs = True, [], []
+    for k, (x, r) in enumerate(zip(tk, take_rows(text))):
+        t, v = trigger_index(r), lanes(x)[0]
+        step = 2 if binv else 1
+        first = 0 if step == 1 or mean_step(v[0::2]) > 0 else 1   # window index of 1st group a sample
+        a = v[first::step]
+        half = span(a) / 2
+        wraps = [first + i * step for i in range(1, len(a))
+                 if a[i - 1] - a[i] > half and first + i * step <= t]
+        off = t - wraps[-1] if wraps and t < len(v) else None
+        offs.append(off)
+        ok = ok and off is not None and lo_s <= off <= hi_s
+        got.append("t%d %s" % (k, "no wrap" if off is None else off))
+    want = "want %.1f..%.1f" % (lo_s, hi_s)
+    if w.get(0x3F, 0) & 7 == 2:
+        time = w.get(0x39, 0) | w.get(0x3A, 0) << 16
+        ok = timeout_pos_ok(offs, ts, sels, (time + 1) * spc, win[1] * spc, (hold + 2) * spc, period * spc)
+        want = "want exactly T + 1 = %.1f, or H + 2 after the previous trigger (<= %.1f)" % (
+            (time + 1) * spc, win[1] * spc)
+    row("TQPOS", name, ok, "type word 0x%x: trigger %s samples after the wrap, %s" %
+        (w.get(0x3F, 0), ", ".join(got), want))
+    if not reads_ok:
+        row("TQHOLD", name, False, "SEG_COUNT %s (want [4]), %d SEG_TIME reads (want 12)" %
+            (cnt, len(tri)))
         return
-    ts = {s: (tri[3 * i + 2] & 0xFF) << 32 | tri[3 * i + 1] << 16 | tri[3 * i] for i, s in enumerate(sels)}
     gaps = [ts[k] - ts[k - 1] for k in (1, 2, 3)]
-    ok = ts[0] == 0 and all(hold - tol < g <= hold + period + tol for g in gaps)
-    row("TQHOLD", name, ok, "holdoff %d clocks, period %d: segment gaps %s (want %d..%d, tol %d), seg 0 time %d" %
-        (hold, period, gaps, hold, hold + period, tol, ts[0]))
+    ok = ts[0] == 0 and all(hold + 2 <= g <= hold + period + tol for g in gaps)
+    row("TQHOLD", name, ok, "holdoff %d clocks, period %d: segment gaps %s (want %d..%d, tol %d "
+        "above only), seg 0 time %d" % (hold, period, gaps, hold + 2, hold + period, tol, ts[0]))
+
+
+def timeout_pos_ok(offs, ts, sels, at_t, stay_end, held, period):
+    """TQPOS of the timeout list: offs = trigger samples after the wrap of the run take, then the hold
+    takes of segments `sels`; ts = their SEG_TIME clocks; at_t = T + 1, stay_end = the idle stay's
+    last sample, held = H + 2, period = the ramp period, all in samples (docs/33 section 2.1)"""
+    if len(offs) != len(sels) + 1 or None in offs:
+        return False
+    for i, sel in enumerate(sels):
+        off = offs[1 + i]
+        if off == at_t:
+            continue
+        if sel - 1 not in ts or ts[sel] - ts[sel - 1] != held or off > stay_end:
+            return False
+        if off != (offs[1 + sels.index(sel - 1)] + held) % period:
+            return False
+    return offs[0] in offs[1:]
 
 
 # the NONE rows (tests.rs v3stim_scenarios 'row_*'; the list = the bus log of the fpgamap
