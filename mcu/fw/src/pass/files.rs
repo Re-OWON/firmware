@@ -284,7 +284,8 @@ fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             ui.redraw.request();
         }
         Start::NoGenerator => {
-            arb_revert(acq, &mut hw.fpga, table_lost);
+            // not our image: no table to replay into, `set_gen` would only meet the image gate
+            arb_revert(acq, &mut hw.fpga, false);
             let id = fpgamap::image::Loaded::read(&mut hw.fpga).id();
             render_failed(acq, &mut hw.fpga, ui, app::command::GenError::OtherImage { id });
         }

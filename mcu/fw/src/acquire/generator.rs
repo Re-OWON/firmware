@@ -330,4 +330,29 @@ mod tests {
         assert_eq!(h.s.acq.app.gen_ui().note(), "Not clean image", "{:?}", h.s.ui.note.text());
         assert_ne!(h.s.ui.note.text(), Some("ARB1.CSV: no file"));
     }
+
+    /// A request that goes stale (two Type changes before one pass) and finds an image that is not
+    /// this map's: the revert does not replay the settings (`arb_revert` replay = true calls
+    /// `set_gen`, which reads the image ID once more), so the pass reads the image ID as often as
+    /// without the second change.
+    #[test]
+    fn stale_file_request_on_another_image_does_not_replay() {
+        use fpgamap::regs::IMAGE_ID;
+        let id_reads = |second_change: bool| {
+            let mut h = arb1_requested();
+            if second_change {
+                let mut s = GenSettings::new();
+                s.kind = Kind::Arb;
+                s.set(Field::Type, 17); // ARB2 before the pass took ARB1: the request is stale
+                let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+                assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
+            }
+            h.s.hw.fpga.ungated().0.rows.answer(IMAGE_ID.addr(), 0x53C3);
+            h.s.hw.fpga.ungated().0.clear_log();
+            h.passes(1);
+            assert_eq!(h.s.acq.app.gen_ui().note(), "Not clean image", "{:?}", h.s.ui.note.text());
+            h.s.hw.fpga.ungated().0.reads_of(IMAGE_ID.addr())
+        };
+        assert_eq!(id_reads(true), id_reads(false), "image ID reads of the pass");
+    }
 }
