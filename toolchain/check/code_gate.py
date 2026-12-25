@@ -328,8 +328,8 @@ def check_sizes():
     msgs = []
     got = measure()
     for (kind, rel, name), top in sorted(listed.items()):
-        # a row only goes down: its item is gone or back under the general limit (remove the row), or
-        # smaller than listed (lower the row); --write-sizes writes the measured values
+        # a row only goes down: its item is gone or back under the general limit (remove the
+        # row), or smaller than listed (lower the row); --write-sizes writes the measured values
         if (kind, rel) in exempt:
             continue
         n = got.get((kind, rel, name))
