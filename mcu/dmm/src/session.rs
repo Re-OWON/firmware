@@ -111,6 +111,49 @@ struct Asked {
     frames: u32,
     /// The link runs a plan.
     sending: bool,
+    /// REL and auto range as the sets asked for them; None = no set did.
+    rel: Option<FlagAsk>,
+    auto: Option<FlagAsk>,
+}
+
+/// A chip flag a `:DMM` set asked for: it counts until `SWITCH_SETTLE_FRAMES` frames after its own
+/// keys, then the frames tell again, so a press the chip refused does not hold a wrong answer.
+/// REL is a toggle: a set sent again before a frame shows the first must not press twice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FlagAsk {
+    on: bool,
+    keys: FlagKeys,
+}
+
+/// How far the keys of one `FlagAsk` are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FlagKeys {
+    Queued,
+    OnLink,
+    /// Sent at this count of `Session::frames`.
+    Sent(u32),
+}
+
+impl FlagAsk {
+    fn queued(on: bool) -> Option<FlagAsk> {
+        Some(FlagAsk { on, keys: FlagKeys::Queued })
+    }
+
+    /// The idle link takes the waiting plan (`starts`) or finds none.
+    fn link_idle(&mut self, starts: bool, frames: u32) {
+        self.keys = match self.keys {
+            FlagKeys::Queued if starts => FlagKeys::OnLink,
+            FlagKeys::OnLink => FlagKeys::Sent(frames),
+            keys => keys,
+        };
+    }
+
+    fn counts(&self, frames: u32) -> bool {
+        match self.keys {
+            FlagKeys::Sent(at) => frames.wrapping_sub(at) < u32::from(SWITCH_SETTLE_FRAMES),
+            FlagKeys::Queued | FlagKeys::OnLink => true,
+        }
+    }
 }
 
 /// How far the chip keys of the `:DMM` sets are (`Session::set_keys`).
@@ -256,8 +299,12 @@ impl Session {
         self.range_goal
     }
 
+    /// A manual range ends the auto range a set asked for.
     pub fn set_range_goal(&mut self, goal: Option<RangeGoal>) {
         self.range_goal = goal;
+        if let (Some(_), Some(a)) = (goal, &mut self.asked) {
+            a.auto = None;
+        }
     }
 
     pub fn stats(&self) -> &Stats {
@@ -309,6 +356,35 @@ impl Session {
     /// from it.
     pub fn state_after_sets(&self) -> Option<State> {
         self.switching_to().or_else(|| self.state())
+    }
+
+    /// REL as the chip will show it once the keys of the sets took effect.
+    pub fn rel_after_sets(&self) -> bool {
+        self.flag_after_sets(self.asked.and_then(|a| a.rel), self.rel_active())
+    }
+
+    /// Auto range, as `rel_after_sets`; off while a manual range is being reached.
+    pub fn auto_after_sets(&self) -> bool {
+        let shown = self.last.is_some_and(|r| r.auto);
+        self.range_goal.is_none() && self.flag_after_sets(self.asked.and_then(|a| a.auto), shown)
+    }
+
+    fn flag_after_sets(&self, ask: Option<FlagAsk>, shown: bool) -> bool {
+        ask.filter(|a| a.counts(self.frames)).map_or(shown, |a| a.on)
+    }
+
+    /// The keys queued last (`queue_set`) switch REL to `on`.
+    pub fn ask_rel(&mut self, on: bool) {
+        if let Some(a) = &mut self.asked {
+            a.rel = FlagAsk::queued(on);
+        }
+    }
+
+    /// The keys queued last (`queue_set`) switch auto range to `on`.
+    pub fn ask_auto(&mut self, on: bool) {
+        if let Some(a) = &mut self.asked {
+            a.auto = FlagAsk::queued(on);
+        }
     }
 
     /// Entering DMM mode: the mode key plan (power on, 500 ms, 0xEE, pattern 0 = DCV); no 0xCC.
@@ -393,7 +469,8 @@ impl Session {
 
     /// The chip steps of a `:DMM` set, behind those of the sets before it that still wait; `to` =
     /// the function and input they switch to (None: they switch none). An input switch replaces the
-    /// waiting steps: it resets all they set. False = no room: nothing changed.
+    /// waiting steps: it resets all they set. A switch leaves the chip with REL off and auto range.
+    /// False = no room: nothing changed.
     pub fn queue_set(&mut self, p: Plan, to: Option<State>) -> bool {
         let before = self.switching_to();
         let restarts = matches!(p.steps().first(), Some(Step::Pattern(_)));
@@ -403,7 +480,12 @@ impl Session {
         };
         if plan.is_some() {
             let sending = self.asked.is_some_and(|a| a.sending);
-            self.asked = Some(Asked { state: to.or(before), frames: self.frames, sending });
+            let (rel, auto) = match to {
+                Some(_) => (FlagAsk::queued(false), FlagAsk::queued(true)),
+                None => self.asked.map_or((None, None), |a| (a.rel, a.auto)),
+            };
+            let state = to.or(before);
+            self.asked = Some(Asked { state, frames: self.frames, sending, rel, auto });
             self.plan = plan;
         }
         plan.is_some()
@@ -440,6 +522,9 @@ impl Session {
                 a.frames = self.frames;
             }
             a.sending = plan.is_some();
+            for ask in [&mut a.rel, &mut a.auto].into_iter().flatten() {
+                ask.link_idle(a.sending, self.frames);
+            }
         }
         plan
     }
