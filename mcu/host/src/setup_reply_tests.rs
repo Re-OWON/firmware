@@ -4,7 +4,7 @@
 use crate::scope_reply::{ScopeState, Ui3, scope_state};
 use ui::menu::{Setting, UpgradeState};
 
-const SETUP: &str = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 ";
+const SETUP: &str = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 ";
 const SETUP2: &str = "%SETUP2 7ff 2 1 3 4 155 10f0900 100501 1110701 120600 3 9 1 0 1 4 1 1 0 1 2 0 1 25 1004 4d2 -39 1 a -3 2bc -63 1 2a05f200 1\r\n";
 const SETUP3: &str = "%SETUP3 5 12345 7 product 9 Saved \"x\" 8 Run\\ning 7f 4 1 2 0 ff 3 fde8 1 1 8 10 1 5 2 1e240 2 1234 7 9 64 3 0 51 55 3 1235 6 1 2 b 4\r\n";
 const TEXT2: &str = "SETUP2 fft on 2 1 3 4 341 r1 0 9 15 1 r2 1 5 16 0 r3 1 7 17 1 r4 0 6 18 0 miss 3 BadFile mask 1 inv 0 1 hold 4 rfr 1 ui 1 0 1 2 0 1 mres 37 4100 pk 1234 -57 1 ln1 10 -3 ln2 700 -99 cf 1 5000000000";
@@ -74,12 +74,13 @@ fn setup3_detail(u: Ui3) {
     assert_eq!(u.item_note, Some((ui::menu::Act::from_code(11).unwrap(), "Run\\ning".into())));
 }
 
-/// `reply` with `from` (in it once) as `to` is refused, and the message names `key`.
+/// `reply` with `from` (in it once) as `to` is refused, the message names `key`.
 fn refused(reply: &str, from: &str, to: &str, key: &str) {
     assert_eq!(reply.matches(from).count(), 1, "{from:?} in {reply:?}");
     let e = setup_of_reply(&reply.replace(from, to)).err();
     let e = e.unwrap_or_else(|| panic!("{from:?} as {to:?} is read"));
-    assert!(e.contains(&format!("bad {key} in ")), "{from:?} as {to:?}: {e}");
+    let named = [format!("bad {key} in "), format!("missing {key} in ")];
+    assert!(named.iter().any(|n| e.contains(n)), "{from:?} as {to:?}: {e}");
 }
 
 const ALL_OF_SETUP: &str = "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch1 on r9 p-12 ch2 off r3 p7 depth K8 hpos -2500000 slope Falling xy 1 mode Peak tac 1 math 2 cpl1 Ac cpl2 Gnd probe1 10 probe2 1 dec 291 why peak show 2 meas 2053 msrc 2 cnt 1 cur 3 2 60 150 100 220 trend 1 seg 3";
@@ -274,4 +275,30 @@ fn every_enum_value_goes_name_to_value_to_name() {
     for (word, m) in Missing::ALL.into_iter().enumerate() {
         assert_eq!(m as usize, word, "{m:?}: the wire word is the position");
     }
+}
+
+/// The keys of a whole `SETUP?` text in the order the fw writes them (console reply/keys.rs).
+const SETUP_KEYS: [&str; 27] = [
+    "tb", "running", "sweep", "trig", "lv", "ch1", "ch2", "depth", "hpos", "slope", "xy", "mode",
+    "tac", "math", "cpl1", "cpl2", "probe1", "probe2", "dec", "why", "show", "meas", "msrc", "cnt",
+    "cur", "trend", "seg",
+];
+
+/// A `SETUP` text cut after any key (and after any word of a key) is refused, the message names the
+/// first key the reply lacks.
+#[test]
+fn a_cut_setup_text_is_refused_naming_the_missing_key() {
+    let words: Vec<&str> = ALL_OF_SETUP.split_whitespace().collect();
+    let at: Vec<usize> = (1..words.len()).filter(|&i| SETUP_KEYS.contains(&words[i])).collect();
+    assert_eq!(at.len(), SETUP_KEYS.len(), "one position per key");
+    for (n, &i) in at.iter().enumerate() {
+        let cut = format!("{} {TEXT2}", words[..i].join(" "));
+        let e = setup_of_reply(&cut).err().unwrap_or_else(|| panic!("cut before {}", words[i]));
+        assert!(e.contains(&format!("missing {}", SETUP_KEYS[n])), "cut before {}: {e}", words[i]);
+    }
+    for n in 1..words.len() {
+        let cut = format!("{} {TEXT2}", words[..n].join(" "));
+        assert!(setup_of_reply(&cut).is_err(), "cut after {}", words[n - 1]);
+    }
+    assert!(setup_of_reply(&format!("{ALL_OF_SETUP} {TEXT2}")).is_ok());
 }

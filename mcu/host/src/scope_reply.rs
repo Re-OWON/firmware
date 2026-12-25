@@ -316,8 +316,8 @@ impl ScopeState {
         Ok(())
     }
 
-    /// The words of a `SETUP?` text after its tag; a key it lacks stays at the default, except
-    /// `running`.
+    /// The words of a `SETUP?` text after its tag; every key of a whole fw reply (`SETUP_KEYS`) is
+    /// required, a cut text is refused naming the first key it lacks.
     fn of_setup(words: &[String]) -> Result<Self, BadKey> {
         let mut state = ScopeState {
             setup: Setup::default(),
@@ -336,17 +336,19 @@ impl ScopeState {
             ui3: None,
         };
         let mut from = Words { words, at: 0, quotes: &[] };
+        let mut seen = Vec::new();
         while let Ok(key) = from.next() {
             let known = setup_value(&mut state.setup, key, &mut from)
                 .and_then(|known| Ok(known || state.menu_value(key, &mut from)?));
             if known != Ok(true) {
-                return Err(key.to_string());
+                return Err(format!("bad {key}"));
             }
+            seen.push(key);
         }
-        if !words.iter().any(|w| w == "running") {
-            return Err("running".into());
+        match SETUP_KEYS.iter().find(|k| !seen.contains(k)) {
+            Some(key) => Err(format!("missing {key}")),
+            None => Ok(state),
         }
-        Ok(state)
     }
 
     /// A `SETUP?` key of the run flag, the decode job, the cursors or the user settings;
@@ -401,6 +403,14 @@ impl ScopeState {
         Ok(true)
     }
 }
+
+/// The keys of a whole `SETUP?` text, in the order the fw writes them (console reply/keys.rs
+/// `setup`, host raw_record.rs `setup`).
+const SETUP_KEYS: [&str; 27] = [
+    "tb", "running", "sweep", "trig", "lv", "ch1", "ch2", "depth", "hpos", "slope", "xy", "mode",
+    "tac", "math", "cpl1", "cpl2", "probe1", "probe2", "dec", "why", "show", "meas", "msrc", "cnt",
+    "cur", "trend", "seg",
+];
 
 /// A `SETUP?` key of the acquisition setup; `false` = another key.
 fn setup_value(s: &mut Setup, key: &str, v: &mut Words) -> Result<bool, BadWord> {
@@ -460,8 +470,8 @@ pub fn scope_state(operands: &[&str]) -> Result<ScopeState, String> {
     if first.first().is_none_or(|w| w != "SETUP") {
         return Err(format!("not a SETUP? reply: {text:?}"));
     }
-    let mut state = ScopeState::of_setup(&first[1..])
-        .map_err(|k| format!("SETUP? reply: bad {k} in {text:?}"))?;
+    let mut state =
+        ScopeState::of_setup(&first[1..]).map_err(|k| format!("SETUP? reply: {k} in {text:?}"))?;
     let (setup2, shown) = match setup2 {
         Some((r, op)) if second.is_empty() => (Ok(r), op),
         _ => (rows_of_text(second.get(1..).unwrap_or_default(), "mres"), text),

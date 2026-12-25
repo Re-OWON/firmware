@@ -91,7 +91,7 @@ fn scope_setup3_is_required_only_while_a_ui_flag_is_up() {
 /// all 0 = none; a value out of range or a short field list is refused.
 #[test]
 fn setup2_ui_tail_names_the_held_state() {
-    let t = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 SETUP2 \
+    let t = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 SETUP2 \
         fft off r1 - r2 - r3 - r4 - miss - mask 0 inv 0 0 hold 0 rfr 0 mres - pk - ln1 - ln2 - cf \
         0 -";
     assert!(setup_of_reply(t).unwrap().held.is_empty());
@@ -114,7 +114,7 @@ fn setup2_ui_tail_names_the_held_state() {
 /// state; a reply without one of them, a short or a non-numeric field is refused.
 #[test]
 fn setup2_value_fields_round_trip() {
-    let t = "SETUP tb 10 running true sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 SETUP2 \
+    let t = "SETUP tb 10 running true sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 SETUP2 \
         fft off r1 - r2 - r3 - r4 - miss - mask 1 inv 0 0 hold 0 rfr 0 ui 0 0 0 0 0 0";
     assert!(setup_of_reply(t).is_err());
     let full = format!("{t} mres 3 40 pk 1234 -57 1 ln1 10 -3 ln2 - cf 1 1000500");
@@ -158,7 +158,7 @@ fn setup_reply_round_trip() {
     use ui::menu::Setting;
     let t = "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch1 on r9 p-12 ch2 off r0 p0 depth \
         K8 hpos -2500000 slope Falling xy 0 mode Peak tac 1 math 2 cpl1 Ac cpl2 Gnd probe1 10 \
-        probe2 1";
+        probe2 1 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0";
     let kw = " SETUP2 mres - pk - ln1 - ln2 - cf 0 -";
     let ScopeState { setup: s, running, user: u, .. } =
         setup_of_reply(&format!("{t}{kw}")).unwrap();
@@ -188,7 +188,7 @@ fn setup_reply_round_trip() {
     );
     let old = setup_of_reply(
         "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 \
-        on r10 p0 SETUP2 mres - pk - ln1 - ln2 - cf 0 -",
+        on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 SETUP2 mres - pk - ln1 - ln2 - cf 0 -",
     )
     .unwrap()
     .setup;
@@ -239,7 +239,7 @@ fn setup_reply_round_trip() {
 /// held states' detail, the note text unquoted.
 #[test]
 fn setup3_reply_is_parsed() {
-    let t = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 SETUP2 \
+    let t = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0 depth K4 hpos 0 slope Rising xy 0 mode Sample tac 0 math 0 cpl1 Dc cpl2 Dc probe1 10 probe2 10 dec 12 why off show 0 meas 0 msrc 0 cnt 0 cur 0 0 69 169 110 210 trend 0 seg 0 SETUP2 \
         fft off r1 - r2 - r3 - r4 - miss - mask 0 inv 0 0 hold 0 rfr 0 ui 1 0 1 1 1 1 mres - pk - \
         ln1 - ln2 - cf 0 - SETUP3 mp 4 1 2 0 255 0 on 65000 up 1 sg 8 16 1 5 2 123456 ab 12345 \
         product 4660 1 2 65000 im 0 1 85 3 4660 4 nt 1 \"Saved \\\"x\\\"\" ar - bx -";
