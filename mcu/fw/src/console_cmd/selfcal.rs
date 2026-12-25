@@ -420,7 +420,13 @@ pub(crate) fn selfcal_set_cell(
             ac.set_correction(&c);
             if acq.app.acq_setup().is_some() {
                 let (app, mut ports) = acq.app_view(&mut *fpga);
-                let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends too
+                // a running autoset ends too. FWA-58: a refused restart (NoCal: the master is
+                // there; ScanDue: never, as at PHASE) leaves the cell in RAM: the reply says so
+                if let acquire::Outcome::NotClean { id, map_rev } =
+                    app.start(app::command::Start::Restart, &mut ports)
+                {
+                    return out.say(set(SetOutcome::NotClean { id, map_rev }));
+                }
             }
             out.say(set(SetOutcome::Applied {
                 ch: cell.ch,
@@ -455,5 +461,15 @@ mod tests {
         assert!(h.line("PHASE 5").starts_with("%PHASE"), "scope image: the phase record");
         h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::IMAGE_ID.addr(), 0x53C3);
         assert_eq!(h.line("PHASE 5"), "ERR PHASE no scope image\r\n");
+    }
+
+    /// FWA-58: `SCAL SET` while the restart that applies it is refused (another image): the reply
+    /// says "not applied" (kind 6, image id, map rev), no `Applied`; on the scope image: Applied.
+    #[test]
+    fn scal_set_with_a_refused_restart_is_not_applied() {
+        let mut h = Harness::boot(drive_with(&[]));
+        assert_eq!(h.line("SCAL SET 1 7 HI -30"), "%SCALSET 0 0 7 1 -1e 0\r\n");
+        h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::IMAGE_ID.addr(), 0x53C3);
+        assert_eq!(h.line("SCAL SET 1 7 HI -31"), "%SCALSET 6 53c3 0\r\n");
     }
 }

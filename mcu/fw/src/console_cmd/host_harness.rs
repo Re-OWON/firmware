@@ -339,10 +339,10 @@ impl Harness {
             )
             | Action::Probe(ProbeCmd::BusReadTest(_))
             | Action::Flash(FlashCmd::Spi1Crc { .. })
-            | Action::Selfcal(SelfcalCmd::PhaseSet(_))
+            | Action::Selfcal(SelfcalCmd::PhaseSet(_) | SelfcalCmd::Set { .. })
             | Action::Scpi => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCPI)"
+                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCAL SET SCPI)"
             ),
         }
     }
