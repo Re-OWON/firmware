@@ -368,3 +368,47 @@ fn a_refused_command_stages_nothing() {
     assert!(u.scpi(":SYSTem:ERRor?").starts_with("-223,"));
     assert!(u.app.settings.acq_on()[1] && u.app.user.ch[1].on);
 }
+
+/// `*RST` behind a queue without room: the whole reset, also of what the message itself changed.
+#[test]
+fn rst_behind_a_full_queue_resets_everything() {
+    let mut u = Unit::boot();
+    let fresh = (*u.app.user, u.app.gen.f_uhz(), u.app.settings.values());
+    u.scpi(":CH1:COUPling AC;:CH1:SCALe 5;:FUNCtion:FREQuency 12345;:RUNNing STOP;:MODe DMM");
+    assert_ne!((*u.app.user, u.app.gen.f_uhz()), (fresh.0, fresh.1));
+    let fill = [":RUNNing RUN;:RUNNing STOP"; crate::scpi_tree::PENDING / 2].join(";");
+    u.scpi(&format!("{fill};*RST"));
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"));
+    assert_eq!((*u.app.user, u.app.gen.f_uhz(), u.app.settings.values()), fresh);
+    assert_eq!((u.scpi(":MODe?").as_str(), u.scpi(":RUNNing?").as_str()), ("OSC", "RUN"));
+}
+
+/// The kept display preference a message sets ahead of its `*RST` stays set; its other changes go.
+#[test]
+fn rst_keeps_the_display_choice_of_its_own_message() {
+    let mut u = Unit::boot();
+    u.scpi(":DISPlay:BACKlighttime 60;:CH1:COUPling AC;:RUNNing STOP;*RST");
+    assert_eq!(u.scpi(":DISPlay:BACKlighttime?;:CH1:COUPling?;:RUNNing?"), "60s;DC;RUN");
+}
+
+/// `:HORizontal:OFFSet` puts the trigger position on a whole sample, as the arrow keys do: the
+/// window moves by whole samples, so the marker stands on the trace's trigger point.
+#[test]
+fn a_horizontal_offset_lands_on_a_whole_sample() {
+    for tb in 0..fpgamap::acq::TIMEBASES as u8 {
+        for div in ["0", "0.5", "1", "-1.3", "2.99", "1e9"] {
+            let mut u = Unit::boot();
+            u.app.user.tb = tb;
+            u.scpi(&format!(":HORizontal:OFFSet {div}"));
+            let sample = u.app.user.acq().derive().sample_ps() as i64;
+            let asked = div.parse::<f64>().unwrap() * fpgamap::acq::tb_ns(tb.into()) as f64 * 1e3;
+            let ps = u.app.user.h_pos_ps;
+            assert_eq!(ps % sample, 0, "timebase {tb}, {div} div: {ps} ps at {sample} ps");
+            if asked < 1e12 {
+                assert!((ps as f64 - asked).abs() <= sample as f64 / 2.0, "timebase {tb}, {div}");
+            }
+        }
+    }
+    let mut u = Unit::boot();
+    assert_eq!(u.scpi(":HORizontal:SCALe 5ns;:HORizontal:OFFSet 1;:HORizontal:OFFSet?"), "1.60");
+}

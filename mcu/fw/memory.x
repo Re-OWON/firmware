@@ -143,7 +143,7 @@ SECTIONS
     /* cold key-policy fns of app::controls (setting change / SCPI / chord / one arrow press): symbol-specific, the module
        itself stays in the hot block below (this statement is textually first, so it wins) */
     *(.text.*_3app8controls*clamp_ranges* .text.*_3app8controls*trig_centre*
-      .text.*_3app8controls*centre_wait_ms* .text.*_3app8controls*arrow*
+      .text.*_3app8controls*centre_wait_ms* .text.*_3app8controls*arrow* .text.*_3app8controls*9put_h_pos*
       /* moved from app::command (default placement there): menu / Trigger Center glue of the key path */
       .text.*_3app8controls*menu_choices* .text.*_3app8controls*source_extremes*);
     /* cold fns of the hot crates (menu / note / dump / selfcal / refwave paths, once per key press or file action, not per pass).

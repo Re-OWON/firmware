@@ -57,7 +57,8 @@ impl Op {
     }
 }
 
-/// Ops one message may queue after the state-op merge (a whole *RST = 6).
+/// Ops one message may queue after the state-op merge (a whole *RST = 6, and a self-calibration
+/// asked before it).
 pub const PENDING: usize = 12;
 
 /// A message's ops in message order (small tags) plus one staged payload per state kind (the
@@ -706,13 +707,19 @@ impl Common for Remote<'_> {
     /// command that could switch it on again, and the key focus that goes with it is the menu's,
     /// which a message does not reach.
     fn reset(&mut self) {
-        // the ops in the old apply order (Mode, menu values, user Setup, generator, Run); a full queue drops the rest
-        // (-223 at the message's next op; an empty queue holds a whole reset, PENDING >= 6)
+        // The reset replaces the message's changes so far: an empty queue holds all of it, so no
+        // push below can fail. What they set of the kept choices is in `next`.
+        const _: () = assert!(PENDING > 6);
         let mut next = *self.settings();
         next.reset();
         let mut gen = GenSettings::default();
         if let Some(c) = self.gen().cal() {
             gen.set_limit(c);
+        }
+        let self_cal = self.pending.has(Op::SelfCal);
+        self.pending.clear();
+        if self_cal {
+            let _ = self.push(Op::SelfCal);
         }
         let stopped = self.stopped();
         if self.mode() != Mode::Osc {

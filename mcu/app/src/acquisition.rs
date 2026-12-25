@@ -75,7 +75,8 @@ impl App {
     /// fw acquire::run_stop). The exception is the trigger sweep: another
     /// sweep than at the last start or STOP (`armed_sweep`) restarts even a held record
     /// (AUTO/NORMAL/SINGLE is the arm command). The same sweep chosen again is no change here:
-    /// RUN/STOP arms a finished Single again. Nothing started (the last start was refused): the
+    /// a finished Single is armed again by RUN/STOP, or by SCPI with `:TRIGger:SWEep SINGle`, which
+    /// asks for RUN then. Nothing started (the last start was refused): the
     /// start is tried again.
     /// Shared by the keys and SCPI.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass

@@ -416,7 +416,7 @@ impl Default for Render {
 }
 
 /// `h_pos_ps` in samples of the setting `d`, rounded half away from zero. Any i64: no sum here wraps.
-fn shift_samples(d: &AcqDerived, h_pos_ps: i64) -> i64 {
+pub fn shift_samples(d: &AcqDerived, h_pos_ps: i64) -> i64 {
     let sample = d.sample_ps() as i64;
     let (whole, rest) = (h_pos_ps / sample, h_pos_ps % sample);
     if 2 * rest.abs() >= sample { whole + h_pos_ps.signum() } else { whole }
