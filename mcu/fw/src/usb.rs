@@ -77,6 +77,12 @@ pub(crate) mod host {
         USBD.hardware().host_set_configuration();
         event(|usbd| usbd.host_setup(0, [0x00, 0x09, 1, 0, 0, 0, 0, 0]))
     }
+    /// SET_CONTROL_LINE_STATE of the CDC communication interface (1: pass/boot.rs allocates the
+    /// USBTMC interface first): `lines` bit 0 = DTR; its SETUP packet, the status stage is
+    /// `receive(0)`.
+    pub(crate) fn set_control_lines(lines: u8) -> Handshake {
+        event(|usbd| usbd.host_setup(0, [0x21, 0x22, lines, 0, 1, 0, 0, 0]))
+    }
     /// One OUT packet of the PC.
     pub(crate) fn send(ep: usize, packet: &[u8]) -> Handshake {
         event(|usbd| usbd.host_out(ep, packet))

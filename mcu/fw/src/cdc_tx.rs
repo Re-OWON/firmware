@@ -28,6 +28,12 @@ impl TxQueue {
         self.bytes.len() - self.pending_len()
     }
 
+    /// Drops the waiting bytes (a terminal opens: the replies of the one before are not its).
+    pub fn clear(&mut self) {
+        self.len = 0;
+        self.sent = 0;
+    }
+
     /// Back to `pending` waiting bytes: removes a failed SCPI response queued after the mark.
     pub fn truncate(&mut self, pending: usize) {
         self.len = self.sent + pending.min(self.len - self.sent);
@@ -145,5 +151,17 @@ mod tests {
         assert!(r.write_bytes(&[0; 1024]).is_err());
         r.overflowed();
         assert_eq!(q.pending(), b"older\n");
+    }
+
+    /// CMD-34: a terminal that opens drops the replies the one before did not read.
+    #[test]
+    fn tx_queue_clear_drops_the_unread_replies() {
+        let mut q = TxQueue::new();
+        q.push(&[1; 900]).unwrap();
+        q.consumed(100);
+        q.clear();
+        assert!(q.pending().is_empty());
+        assert_eq!(q.room(), TxQueue::CAP);
+        q.push(&[2; 1024]).unwrap();
     }
 }
