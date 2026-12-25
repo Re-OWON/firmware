@@ -2709,6 +2709,39 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
     }
 }
 
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn a_gain_run_measures_the_channels_with_measure_source_math() {
+    use crate::selfcal::GainAnswer;
+    use scope_core::user::{MEASURE_SOURCE_MATH, Setting};
+    let (mut u, stored) = gain_unit();
+    u.app.settings.set_math(1);
+    u.app.settings.set(Setting::MeasureSource, MEASURE_SOURCE_MATH);
+    assert!(u.app.runs_measure_math(), "idle: the user's Math source");
+    // the end with the result
+    assert_eq!(u.app.half_gain(&mut u.engine, 1000, 0, &stored), GainAnswer::Run);
+    assert!(!u.app.runs_measure_math(), "the gain run reads the channel measures");
+    gain_run(&mut u, 0, 1.018, &stored, 1000);
+    assert!(u.app.runs_measure_math(), "after the end, before the answer is read");
+    assert!(matches!(u.app.half_gain(&mut u.engine, 9000, 0, &stored), GainAnswer::Done(Ok(_))));
+    assert!(u.app.runs_measure_math(), "after the answer");
+    // the failure: no update within the time limit
+    assert_eq!(u.app.half_gain(&mut u.engine, 20_000, 0, &stored), GainAnswer::Run);
+    assert!(!u.app.runs_measure_math());
+    assert_eq!(u.app.selfcal_step(&mut u.engine, 200_000), None);
+    assert!(!u.app.selfcal().active());
+    assert!(u.app.runs_measure_math(), "after the failure");
+    assert!(matches!(
+        u.app.half_gain(&mut u.engine, 200_001, 0, &stored),
+        GainAnswer::Done(Err(_))
+    ));
+    // the abort
+    assert_eq!(u.app.half_gain(&mut u.engine, 300_000, 0, &stored), GainAnswer::Run);
+    assert!(!u.app.runs_measure_math());
+    assert!(u.app.selfcal_cancel(&mut u.engine, &None));
+    assert!(u.app.runs_measure_math(), "after the abort");
+}
+
 #[test]
 #[expect(
     clippy::type_complexity,

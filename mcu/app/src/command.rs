@@ -290,12 +290,13 @@ impl App {
         &self.meas_last
     }
     /// The take runs measure the Math stream (Measure Source Math with Math on), except while an
-    /// autoset, a Self-cal or a Bode sweep runs: their steps read the channel measures, the
-    /// user's setting is used again after them.
+    /// autoset, a Self-cal (also a halves probe and a gain measurement of the ADC halves) or a Bode
+    /// sweep runs: their steps read the channel measures, the user's setting is used again after
+    /// them.
     pub fn runs_measure_math(&self) -> bool {
         self.settings.measure_math()
             && self.autoset.is_none()
-            && self.selfcal.run().is_none()
+            && !self.selfcal.active()
             && !self.settings.bode_running()
     }
     /// The running autoset, None = none.

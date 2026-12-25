@@ -132,3 +132,67 @@ fn no_signal(ms: u32) -> ui::note::Note {
     n.show(ms, ui::note::Message::NoSignal);
     n
 }
+
+/// The gain measurement of the ADC halves (console `SCAL GAIN`) with Measure Source Math, Math on:
+/// its setup shows one channel alone, so its runs measure the channels and every run counts as a
+/// new measurement (the Math stream of a setup without both channels renews nothing: only the
+/// first run counted and the measurement ended as no signal).
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn gain_run_with_measure_source_math_counts_the_channel_measures() {
+    use scope_core::gen_settings::Field;
+    const MID: i32 = 20;
+    let mut h = Harness::boot(crate::test_drive::drive());
+    for k in [Key::Ch1, Key::F4, Key::F2] {
+        press(&mut h, k, 0);
+    }
+    let acq = &mut *h.s.acq;
+    let mut v = acq.app.settings().values();
+    v[Setting::MeasureSource as usize] = MEASURE_SOURCE_MATH;
+    {
+        let (app, mut ports) = acq.app_view(&mut h.s.hw.fpga);
+        assert_eq!(app.apply(Command::MenuValues(&v), &mut ports), Ok(true));
+        let mut g = *app.gen_settings();
+        g.on = true;
+        g.set(Field::Freq, scope_core::half_gain::TONE_UHZ as i64);
+        assert_eq!(app.apply(Command::Gen(g), &mut ports), Ok(true));
+        let stored = scope_core::selfcal::ZERO;
+        let answer = app.half_gain(&mut ports, 1000, 0, &stored);
+        assert_eq!(answer, app::selfcal::GainAnswer::Run, "the gain run starts");
+    }
+    assert!(acq.app.selfcal().gain_running());
+    let setup = acq.app.acq_setup().expect("the acquisition runs");
+    assert!(setup.ch[0].on && !setup.ch[1].on, "one channel alone");
+    let mut m = model(&setup, MID);
+    let u = acq.app.settings();
+    acq.take_run.set_math(
+        OpChoice::of(u.math_packed()),
+        [u.probe(0).factor(), u.probe(1).factor()],
+        acq.app.runs_measure_math(),
+    );
+    acq.take_run.set_tone(acq.app.tone_uhz(false));
+    let rec = acq.acquire.engine.record();
+    let record = fpgamap::take_run::RunRecord { setup: Some(&setup), held: true, view: rec };
+    let mut hold = app::readout_view::CounterHold::NEW;
+    let mut fresh = [false; 4];
+    for (k, ms) in [0u32, 100, 200, 300].into_iter().enumerate() {
+        acq.take_run.start(&mut m, record, Default::default(), ms, Holder::TakeRun).expect("start");
+        while acq.take_run.active() {
+            if acq.take_run.compute_pending() {
+                acq.take_run.compute_step(Some(&setup));
+            } else {
+                acq.take_run.poll(&mut m, Some(&setup), ms, rec, &mut ());
+            }
+        }
+        fresh[k] = pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup);
+    }
+    assert_eq!(fresh, [true; 4], "every run is a new measurement");
+    assert!(acq.app.meas_last()[0].is_some_and(|u| u.levels.tone.is_some()), "the tone bin");
+    // the end of the run gives the user's source back
+    {
+        let (app, mut ports) = acq.app_view(&mut h.s.hw.fpga);
+        assert!(app.selfcal_cancel(&mut ports, &None));
+    }
+    assert!(!acq.app.selfcal().active());
+    assert!(acq.app.runs_measure_math(), "the user's Math source is used again");
+}
