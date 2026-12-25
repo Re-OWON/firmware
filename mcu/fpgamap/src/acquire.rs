@@ -422,7 +422,7 @@ fn start_gate<B: Bus, P: StartPort + ?Sized>(
 ) -> Result<StartGate, Outcome> {
     let image = image::Loaded::read(bus);
     let (true, Some((_, build)), Some(kind)) = (image.is_match(), image.v3(), image.kind()) else {
-        let (id, map_rev) = image.id_rev();
+        let image::ImageId { id, map_rev } = image.id_rev();
         return Err(Outcome::NotClean { id, map_rev });
     };
     let cal = port.cal(setup.bw_limit).ok_or(Outcome::NoCal)?;

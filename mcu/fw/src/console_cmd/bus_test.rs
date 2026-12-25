@@ -70,7 +70,7 @@ pub(crate) struct BusWriteResult {
     pub(crate) shift_prev: u32,
     pub(crate) shift_next: u32,
     /// First failing frame: (frame, x, y, read colour, expected colour).
-    pub(crate) first: Option<(u8, u16, u16, u16, u16)>,
+    pub(crate) first: Option<reply::XwFirst>,
     /// XwMode::Dma: failed band pushes and the 32-bit pair reads made while the pushes ran.
     pub(crate) push_errors: u32,
     pub(crate) pairs: PairReads,
@@ -218,7 +218,7 @@ pub(crate) fn bus_write_test(
         if c.mismatched != 0 || !c.complete {
             r.bad_frames += 1;
             if r.first.is_none() {
-                r.first = c.first.map(|(x, y, got, exp)| (n, x, y, got, exp));
+                r.first = c.first.map(|at| reply::XwFirst { frame: n, at });
             }
         }
         r.mismatched += c.mismatched as u32;

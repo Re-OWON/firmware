@@ -1196,7 +1196,7 @@ fn dispatch(
 
 /// The state of an FPGA that runs this app's image.
 fn matching_image() -> fpgamap::image::Loaded {
-    let (id, rev) = fpgamap::image::EXPECTED;
+    let fpgamap::image::ImageId { id, map_rev: rev } = fpgamap::image::EXPECTED.into();
     let kind = Some(fpgamap::regs::image_kind::PRODUCT);
     fpgamap::image::Loaded::judge(1, id, Some((rev, 0)), kind)
 }

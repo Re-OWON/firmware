@@ -120,7 +120,7 @@ pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_imag
         fpgamap::image::ImageState::Mismatch => false,
         fpgamap::image::ImageState::Missing => true,
     };
-    let (id, map_rev) = image.id_rev();
+    let fpgamap::image::ImageId { id, map_rev } = image.id_rev();
     Some(ui::fpga_image::ImageNote {
         missing,
         ready: image.ready_word(),

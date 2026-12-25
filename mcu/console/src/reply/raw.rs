@@ -14,6 +14,7 @@
 //! LINE_CAP ends with the `~` cut tail like every reply; the host drops the partial token.
 use super::line;
 use crate::{Line, ReplyText};
+use fpgamap::glass::Mismatch;
 
 /// The first byte of every raw record line (no text reply starts with it).
 pub const MARK: &[u8] = b"%";
@@ -90,9 +91,9 @@ impl Rec<'_> {
         }
     }
     /// A first-mismatch field (x, y, got, expected): `1` + the four words, or five zeros.
-    pub fn first4(&mut self, f: Option<(u16, u16, u16, u16)>) {
-        let (x, y, got, exp) = f.unwrap_or((0, 0, 0, 0));
-        self.ws(&words![f.is_some(), x, y, got, exp,]);
+    pub fn first4(&mut self, f: Option<Mismatch>) {
+        let m = f.unwrap_or_default();
+        self.ws(&words![f.is_some(), m.x, m.y, m.got, m.expected,]);
     }
     /// A string token: ` ` + `s`. `s` holds no space or control byte (a space would split the
     /// token for the host decoder); every caller passes a name of our own, so only a debug build

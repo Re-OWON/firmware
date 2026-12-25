@@ -20,6 +20,16 @@ pub mod shot_compare;
 pub mod shot_stream;
 pub mod trace_compare;
 
+/// A pixel that differs from its model: where, the colour read, the colour expected
+/// (0 = none).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mismatch {
+    pub x: u16,
+    pub y: u16,
+    pub got: u16,
+    pub expected: u16,
+}
+
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 240;
 pub const FRAME_BYTES: usize = WIDTH * HEIGHT / 2;

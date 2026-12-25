@@ -133,6 +133,19 @@ impl ImageState {
 /// later v3 revision with moved rows is refused too.
 pub const EXPECTED: (u16, u16) = (crate::regs::IMAGE_ID_V3, crate::regs::MAP_REV_V3);
 
+/// An image as the texts show it: the interface ID (0xBE) and the map revision (0x04).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageId {
+    pub id: u16,
+    pub map_rev: u16,
+}
+
+impl From<(u16, u16)> for ImageId {
+    fn from((id, map_rev): (u16, u16)) -> Self {
+        ImageId { id, map_rev }
+    }
+}
+
 /// What the loaded image reports, the one reader and judge of the image identity: 0x49 ready, 0xBE id,
 /// map_rev 0x04 and build 0x06 (both read only on the v3 image ID), the image kind 0x05 (read
 /// only on this app's id and map_rev).
@@ -208,10 +221,10 @@ impl Loaded {
     }
 
     /// (id, map_rev) as the texts show it: map_rev 0 on a foreign image ID.
-    pub const fn id_rev(&self) -> (u16, u16) {
+    pub const fn id_rev(&self) -> ImageId {
         match self.v3 {
-            Some((map_rev, _)) => (self.id, map_rev),
-            None => (self.id, 0),
+            Some((map_rev, _)) => ImageId { id: self.id, map_rev },
+            None => ImageId { id: self.id, map_rev: 0 },
         }
     }
 
