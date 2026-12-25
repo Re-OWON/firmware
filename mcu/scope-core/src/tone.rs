@@ -1,7 +1,8 @@
 //! Tone bin (frequency response, phase / delay): one single-bin DFT (Goertzel bin, computed as a direct
 //! correlation) of a record lane at a known frequency, the generator's. It runs inside the measure take's read 0
-//! (meas_stream::Levels::with_tone: the same pops, no sample copy, no new buffer), so CH1 and CH2 of one shown record
-//! each give one complex bin; gain, phase and delay are ratios of the two bins.
+//! (meas_stream::LevelHistogram::with_tone: the same pops, no sample copy, no new buffer), so CH1
+//! and CH2 of one shown record each give one complex bin; gain, phase and delay are ratios of the
+//! two bins.
 //!
 //! Correlation: X = sum x[n] (cos - j sin)(2 pi r n), r = f / rate cycles per sample as a Q32 phase step; the sine
 //! comes from the FFT's Q15 table (fft_mcu::sin_q, period 16384: phase >> 18, rounded), so host and target give
@@ -127,7 +128,8 @@ impl Acc {
     /// sum: S = sum of e^(-j t n) over `len` samples = e^(j (t - d) / 2) sin(d / 2) / sin(t / 2),
     /// t = the angle of one step, d = that of `len` steps past the whole turns. |S| <= 1, but
     /// m = 75 codes against a tone of 1 code in 1500 samples is up to 1 dB or 6 degrees.
-    // Cold (once per lane and take; fw memory.x names it): kept out of the hot Levels::finish.
+    // Cold (once per lane and take; fw memory.x names it): kept out of the hot
+    // LevelHistogram::finish.
     #[inline(never)]
     pub fn finish(&self, mean: f32) -> Option<Bin> {
         /// `sum` / `len` without the DC level's `share` at the table index `turn`.

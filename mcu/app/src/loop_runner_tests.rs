@@ -783,10 +783,10 @@ fn idle_run_busy_passes() {
         (StepTag::Pop, 810),
         (StepTag::Take, 115),
         (StepTag::WaitReady, 53),
-        (StepTag::Levels, 511),
-        (StepTag::Levels, 511),
-        (StepTag::Levels, 511),
-        (StepTag::Levels, 511),
+        (StepTag::LevelHistogram, 511),
+        (StepTag::LevelHistogram, 511),
+        (StepTag::LevelHistogram, 511),
+        (StepTag::LevelHistogram, 511),
         (StepTag::Release, 40)
     ];
     steps.extend([(StepTag::Timing, 459); 16]);

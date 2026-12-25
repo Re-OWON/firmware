@@ -42,7 +42,7 @@ pub const TB_DEFAULT: u8 = 16;
 pub struct LevelSample {
     /// Mean in milli-codes.
     pub mean_milli_code: i32,
-    /// Peak-to-peak in codes (record max - min, meas_stream::LevelResult::pkpk).
+    /// Peak-to-peak in codes (record max - min, meas_stream::SignalLevels::pkpk).
     pub p2p: u8,
     /// Top / base level (signed codes; clipping check).
     pub top: i8,
@@ -465,7 +465,7 @@ mod tests {
         // mean relative to the GND marker: record mean 30 codes, trace at +10 -> 20 codes above GND; p2p = max - min.
         let mut s = Setup::default();
         s.ch[0].pos = 10;
-        let l = crate::meas_stream::LevelResult {
+        let l = crate::meas_stream::SignalLevels {
             n: 600,
             min: 10,
             max: 50,
@@ -687,7 +687,7 @@ mod tests {
     /// record sampled at the rate of `s`, and the FPGA counter (full-rate edges in a 2^23-clock
     /// window, none below 16 codes).
     fn sine_meas(s: &Setup, ch: usize, f_hz: f64, vpp_uv: f64) -> ChMeas {
-        use crate::meas_stream::{Levels, Levels2, Timing};
+        use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
         let amp =
             vpp_uv / 2.0 * f64::from(PX_PER_DIV) / f64::from(VDIV_UV[s.ch[ch].range as usize]);
         let step = f_hz * 1000.0 / s.acq().derive().rate_milli_sps() as f64;
@@ -699,10 +699,10 @@ mod tests {
         };
         let pops: std::vec::Vec<u16> =
             (0..s.depth.samples()).map(|n| code(n) as i16 as u16).collect();
-        let mut l = Levels::default();
+        let mut l = LevelHistogram::default();
         l.add(&pops);
         let l = l.finish().unwrap();
-        let t = Levels2::of(&l).map(|lv| {
+        let t = Thresholds::of(&l).map(|lv| {
             let mut t = Timing::new(lv);
             t.add(&crate::meas_stream::kept_codes(&pops));
             t.finish()

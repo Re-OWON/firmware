@@ -1133,7 +1133,7 @@ mod tests {
                 crate::pass::keys::key_press(hw, &mut work, press, true, None, ms);
             }
             assert!(work.acq.app.centre().pending(), "it waits for the next record");
-            let levels = scope_core::meas_stream::LevelResult {
+            let levels = scope_core::meas_stream::SignalLevels {
                 n: 1000,
                 min: -20,
                 max: 80,

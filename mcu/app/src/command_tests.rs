@@ -739,7 +739,7 @@ fn a_remote_run_with_no_trigger_centre_wait_pending_leaves_nothing_pending() {
 
 /// The measure results of a CH1 record with these extremes.
 fn record_of(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
-    let levels = scope_core::meas_stream::LevelResult {
+    let levels = scope_core::meas_stream::SignalLevels {
         n: 1000,
         min,
         max,
@@ -2446,13 +2446,13 @@ fn gain_unit() -> (Unit, scope_core::selfcal::Correction) {
 #[cfg(feature = "debug-cmds")]
 /// One settled update of channel `ch` whose tone bin has `amp` codes; the levels are those of a sine of 66 codes.
 fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
-    use scope_core::meas_stream::LevelResult;
+    use scope_core::meas_stream::SignalLevels;
     let bin = scope_core::tone::Bin {
         re: (amp * 16384.0) as i32,
         im: 0,
         step: core::num::NonZeroU32::new(1).unwrap(),
     };
-    let levels = LevelResult {
+    let levels = SignalLevels {
         n: 1000,
         min: -66,
         max: 66,

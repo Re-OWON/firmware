@@ -7,8 +7,8 @@ use scope_core::measure::{COUNTER_CLOCK_HZ, StatsRaw};
 
 // Interface v3 stats rows of one channel (the register map, 0xF2-0xF5 CH1, 0xF6-0xF9 CH2): the
 // counter pair (events, ticks), each a generated `ReadWide<2>` (regs::EVENTS_CH / TICKS_CH, low row
-// first, masked to its generated width). The record extremes come from the take (LevelResult::min /
-// max).
+// first, masked to its generated width). The record extremes come from the take (SignalLevels::min
+// / max).
 
 // counter_milli_hz multiplies the events by the clock in mHz: the widest count of the register table must fit u64
 const _: () = assert!(regs::EVENTS_CH[0].mask().checked_mul(COUNTER_CLOCK_HZ * 1000).is_some());

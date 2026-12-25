@@ -215,7 +215,7 @@ fn measurement_nodes() {
     reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
 )]
 fn measurement_items_answer_in_si_units() {
-    use scope_core::meas_stream::{LevelResult, Sums, TimingResult};
+    use scope_core::meas_stream::{SignalLevels, Sums, TimingResult};
     use scope_core::measure::{StatsRaw, Update};
     use scope_core::tone::Bin;
     let mut b = Bench::new();
@@ -233,7 +233,7 @@ fn measurement_items_answer_in_si_units() {
     ))
     .unwrap();
     // 1000 samples: top 50, base -25, max 75, min -50, mean 10 codes (sum 10 000), mean square 400 (sq 400 000)
-    let mut levels = LevelResult {
+    let mut levels = SignalLevels {
         n: 1000,
         min: -50,
         max: 75,
@@ -310,7 +310,7 @@ fn measurement_items_answer_in_si_units() {
 /// read like the other items; no bin / no timing = 9.91e37.
 #[test]
 fn measurement_pair_and_duty_nodes() {
-    use scope_core::meas_stream::{LevelResult, Sums, TimingResult};
+    use scope_core::meas_stream::{SignalLevels, Sums, TimingResult};
     use scope_core::measure::{StatsRaw, Update};
     use scope_core::tone::Bin;
     let mut b = Bench::new();
@@ -324,7 +324,7 @@ fn measurement_pair_and_duty_nodes() {
     ))
     .unwrap();
     let upd = |re, im, timing| {
-        let levels = LevelResult {
+        let levels = SignalLevels {
             n: 1000,
             min: -10,
             max: 10,
@@ -1103,7 +1103,7 @@ fn head_record_and_channel_fields_are_of_the_shown_acquisition() {
 #[test]
 fn head_json_reports_the_measured_frequency_and_the_run_state() {
     use scope_core::instrument::Status;
-    use scope_core::meas_stream::{LevelResult, Sums, TimingResult};
+    use scope_core::meas_stream::{SignalLevels, Sums, TimingResult};
     use scope_core::measure::{StatsRaw, Update};
     let mut b = Bench::new();
     let mut setup = b.app.acq_setup.unwrap();
@@ -1113,7 +1113,7 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
     b.app.acq_setup = Some(setup);
     let rate = setup.acq().derive().rate_milli_sps() as f64 / 1000.0; // Sa/s
     let levels =
-        LevelResult { n: 1000, min: -50, max: 75, top: 50, base: -25, sum: 0, sq: 0, tone: None };
+        SignalLevels { n: 1000, min: -50, max: 75, top: 50, base: -25, sum: 0, sq: 0, tone: None };
     let sums = |steps: i64| Sums { sum: steps * 256, count: 1 };
     // period 40 steps (three rising edges 40 steps apart): the frequency is rate / 40
     let timing = TimingResult {

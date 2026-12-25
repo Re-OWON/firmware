@@ -1,10 +1,10 @@
 //! Measurement of a held record by the MCU: the record streams through in the order of the samples
 //! (`add`), without a copy, and every result is a pure function of the record.
 //!
-//! Read 0, `Levels`: histogram -> extremes, sums, top, base and thresholds. Read 1, `Timing`: mid
-//! crossings with hysteresis (edges, widths) and 10 % / 90 % crossings (rise and fall times).
-//! Times are in 1/256 of a step (`SUB`), interpolated between the two samples around the level.
-//! Amplitudes are ADC codes relative to the screen centre, 1 code = 1 pixel.
+//! Read 0, `LevelHistogram`: histogram -> extremes, sums, top, base and thresholds. Read 1,
+//! `Timing`: mid crossings with hysteresis (edges, widths) and 10 % / 90 % crossings (rise and fall
+//! times). Times are in 1/256 of a step (`SUB`), interpolated between the two samples around the
+//! level. Amplitudes are ADC codes relative to the screen centre, 1 code = 1 pixel.
 
 /// 1/256 step units per step.
 pub const SUB: i64 = 256;
@@ -213,7 +213,8 @@ impl Fit {
 }
 
 /// One edge direction's state. The falling edge is timed as the rising edge of the negated codes and levels
-/// (`toward`, `Levels2::toward`), so `Timing::sample` writes the edge logic once; index `rising as usize`.
+/// (`toward`, `Thresholds::toward`), so `Timing::sample` writes the edge logic once; index
+/// `rising as usize`.
 #[derive(Clone, Copy, Debug, Default)]
 struct Dir {
     /// Last mid crossing in this direction (1/256 steps).
@@ -234,7 +235,7 @@ fn toward(rising: bool, v: i16) -> i16 {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
-    lv: Levels2,
+    lv: Thresholds,
     k: i32,
     prev: i16,
     /// None until the first sample; true = high (above mid + hyst seen last), false = low.
@@ -258,7 +259,7 @@ const PAIR_STAGE: usize = 64;
 
 /// The zone thresholds of `lv`, ascending (equal ones stay): the 10 / 90 % levels, mid, mid +- hyst, mid +- fit. Every
 /// level `Timing::sample` compares a sample with is one of them (`zone_bounds`).
-fn zone_thresholds(lv: &Levels2) -> [i16; 7] {
+fn zone_thresholds(lv: &Thresholds) -> [i16; 7] {
     let mut th = [
         lv.lo10,
         lv.mid - lv.fit,
@@ -309,7 +310,7 @@ fn run_len(rest: &[u8], lo: i32, span: u32) -> usize {
 }
 
 impl Timing {
-    pub fn new(lv: Levels2) -> Timing {
+    pub fn new(lv: Thresholds) -> Timing {
         Timing {
             lv,
             k: 0,
@@ -334,7 +335,7 @@ impl Timing {
     /// rate, the levels (read 0) unchanged. The pairs are aligned: the measure take reads from
     /// record sample 0 (take::record_window) and a pair split across two `add` calls is joined
     /// (`pair_min`).
-    pub fn with_pairs(lv: Levels2, pairs: bool) -> Timing {
+    pub fn with_pairs(lv: Thresholds, pairs: bool) -> Timing {
         Timing { pairs, ..Timing::new(lv) }
     }
 
@@ -455,14 +456,16 @@ impl Timing {
         }
     }
 
-    /// One sample through the full edge / fit logic, per direction (`Levels2::toward`, index `rising as usize`). Each
-    /// step runs the rising direction first, then the falling one (the order of the mirrored form this replaces:
-    /// bit-exact, golden_hash_levels_timing). the direction is a const generic (`R`) of the per-direction
-    /// helpers, so each one compiles straight-line with its direction folded; a runtime `for rising in [true, false]`
-    /// stays a loop at opt-level "s" with the per-direction levels and state indexed through the stack (thumbv7em:
-    /// +14..47 % instructions, +60 % loads per sample against the mirrored form, LOOP? p99 5000 -> 10000 us).
+    /// One sample through the full edge / fit logic, per direction (`Thresholds::toward`, index
+    /// `rising as usize`). Each step runs the rising direction first, then the falling one (the
+    /// order of the mirrored form this replaces: bit-exact, golden_hash_levels_timing). the
+    /// direction is a const generic (`R`) of the per-direction helpers, so each one compiles
+    /// straight-line with its direction folded; a runtime `for rising in [true, false]` stays a
+    /// loop at opt-level "s" with the per-direction levels and state indexed through the stack
+    /// (thumbv7em: +14..47 % instructions, +60 % loads per sample against the mirrored form, LOOP?
+    /// p99 5000 -> 10000 us).
     #[inline(always)]
-    fn sample(&mut self, lv: Levels2, v: i16) {
+    fn sample(&mut self, lv: Thresholds, v: i16) {
         // a pending edge is timed when its fit episode ends: beyond the fit band, or the opposite edge confirmed
         if self.pending_ends::<true>(lv, v) {
             self.close(true);
@@ -501,21 +504,22 @@ impl Timing {
         self.k += 1;
     }
 
-    /// Direction `R`'s edge pends and `v` ends its fit episode (`Levels2::ends_fit` in that direction's frame).
+    /// Direction `R`'s edge pends and `v` ends its fit episode (`Thresholds::ends_fit` in that
+    /// direction's frame).
     #[inline(always)]
-    fn pending_ends<const R: bool>(&self, lv: Levels2, v: i16) -> bool {
+    fn pending_ends<const R: bool>(&self, lv: Thresholds, v: i16) -> bool {
         self.dirs[usize::from(R)].pend.is_some() && lv.toward(R).ends_fit(toward(R, v))
     }
 
-    /// `v` is on the far side of direction `R`'s fit band (`Levels2::far`).
+    /// `v` is on the far side of direction `R`'s fit band (`Thresholds::far`).
     #[inline(always)]
-    fn far<const R: bool>(lv: Levels2, v: i16) -> bool {
+    fn far<const R: bool>(lv: Thresholds, v: i16) -> bool {
         lv.toward(R).far(toward(R, v))
     }
 
     /// Restarts direction `R`'s fit episode when `v` is on its far side; true = it was.
     #[inline(always)]
-    fn reset_if_far<const R: bool>(&mut self, lv: Levels2, v: i16) -> bool {
+    fn reset_if_far<const R: bool>(&mut self, lv: Thresholds, v: i16) -> bool {
         let far = Self::far::<R>(lv, v);
         if far {
             self.dirs[usize::from(R)].ep.reset(self.k, &self.acc);
@@ -525,14 +529,14 @@ impl Timing {
 
     /// `v` is beyond mid + hyst in direction `R`'s frame (high for rising, low for falling).
     #[inline(always)]
-    fn beyond<const R: bool>(lv: Levels2, v: i16) -> bool {
+    fn beyond<const R: bool>(lv: Thresholds, v: i16) -> bool {
         toward(R, v) >= lv.toward(R).mid + lv.hyst
     }
 
     /// Direction `R`'s mid / start / end level crossings of the step prev `a` -> `x` (a < x in that frame holds for
     /// one direction at most).
     #[inline(always)]
-    fn crossings<const R: bool>(&mut self, lv: Levels2, a: i16, x: i16) {
+    fn crossings<const R: bool>(&mut self, lv: Thresholds, a: i16, x: i16) {
         let (i, l, a, x) = (usize::from(R), lv.toward(R), toward(R, a), toward(R, x));
         if a < x {
             if a < l.mid && x >= l.mid {
@@ -611,14 +615,14 @@ mod tests {
 
     const N: usize = 8000;
 
-    fn measure(x: &[i8]) -> (LevelResult, Option<TimingResult>) {
+    fn measure(x: &[i8]) -> (SignalLevels, Option<TimingResult>) {
         let pops: Vec<u16> = x.iter().map(|&c| i16::from(c) as u16).collect();
-        let mut l = Levels::default();
+        let mut l = LevelHistogram::default();
         for c in pops.chunks(2048) {
             l.add(c);
         }
         let lr = l.finish().unwrap();
-        let t = Levels2::of(&lr).map(|lv| {
+        let t = Thresholds::of(&lr).map(|lv| {
             let mut t = Timing::new(lv);
             for c in pops.chunks(2048) {
                 t.add(&kept_codes(c));
@@ -682,10 +686,10 @@ mod tests {
         ] {
             let x = peak_square(depth, period, duty, -40, 60);
             let pops: Vec<u16> = x.iter().map(|&c| i16::from(c) as u16).collect();
-            let mut l = Levels::default();
+            let mut l = LevelHistogram::default();
             pops.chunks(2048).for_each(|c| l.add(c));
             let lr = l.finish().unwrap();
-            let lv = Levels2::of(&lr).unwrap();
+            let lv = Thresholds::of(&lr).unwrap();
             let periods = depth as f64 / period;
             // the cause: plain samples
             let mut plain = Timing::new(lv);
@@ -730,7 +734,7 @@ mod tests {
     /// above (period 1 step, levels 1 code).
     #[test]
     fn k32_record_measures_as_k8() {
-        const { assert!(32768 <= Levels::MAX_N) };
+        const { assert!(32768 <= LevelHistogram::MAX_N) };
         for (period, sq) in [(250.0, true), (1234.5, false), (2500.0, true)] {
             let gen = |n: usize| -> i8 {
                 if sq {
@@ -841,7 +845,7 @@ mod tests {
         let x = square(77.7, 0.4, -30, 30, 5.0, true);
         let pops: Vec<u16> = x.iter().map(|&c| i16::from(c) as u16).collect();
         let (l, t) = measure(&x);
-        let lv = Levels2::of(&l).unwrap();
+        let lv = Thresholds::of(&l).unwrap();
         let mut one = Timing::new(lv);
         one.add(&kept_codes(&pops));
         assert_eq!(one.finish(), t.unwrap());
@@ -930,12 +934,13 @@ mod tests {
     }
 
     /// `Timing::cross` is exact under negation of a, b and level (the falling edge = the rising edge of the negated codes
-    /// and levels, Levels2::toward): (level - a) SUB / (b - a) truncates toward zero, so (-x) / (-y) == x / y. Edge
-    /// cases: non-divisible quotients of both signs (rounding toward zero), level == a, level == b, the extreme code
-    /// range (codes x 2 of i8, +-256); a == b never reaches the division (`sample` divides only after a < b in the
-    /// direction's frame, which a == b fails in both frames).
-    /// Fit::rel_small (i64) = Fit::rel_wide (i128) for every fit `small` admits: its corners (no i64 overflow: the
-    /// test profile panics on one) and random sums inside; a fit beyond the bounds is not `small`.
+    /// and levels, Thresholds::toward): (level - a) SUB / (b - a) truncates toward zero, so (-x) /
+    /// (-y) == x / y. Edge cases: non-divisible quotients of both signs (rounding toward zero),
+    /// level == a, level == b, the extreme code range (codes x 2 of i8, +-256); a == b never
+    /// reaches the division (`sample` divides only after a < b in the direction's frame, which a ==
+    /// b fails in both frames). Fit::rel_small (i64) = Fit::rel_wide (i128) for every fit `small`
+    /// admits: its corners (no i64 overflow: the test profile panics on one) and random sums
+    /// inside; a fit beyond the bounds is not `small`.
     #[test]
     fn fit_cross_small_equals_wide() {
         let mut lcg = 0x2545_f491_4f6c_dd1du64;
@@ -1033,7 +1038,7 @@ mod tests {
         let mut sets = 0;
         for base in (-128i16..127).step_by(5) {
             for top in (base + 1..=127).step_by(3).chain([base + 1, base + 2, base + 3, 127]) {
-                let l = LevelResult {
+                let l = SignalLevels {
                     n: 100,
                     min: base as i8,
                     max: top as i8,
@@ -1043,7 +1048,7 @@ mod tests {
                     sq: 0,
                     tone: None,
                 };
-                let lv = Levels2::of(&l).unwrap();
+                let lv = Thresholds::of(&l).unwrap();
                 let unsorted = [
                     lv.lo10,
                     lv.mid - lv.fit,
@@ -1080,7 +1085,7 @@ mod tests {
             .iter()
             .flat_map(|p| [((i16::from(p[0] as i8) + i16::from(p[1] as i8)) >> 1) as i8 as u8; 2])
             .collect();
-        let lv = Levels2 { lo10: -144, mid: 10, hi90: 164, hyst: 18, fit: 45 };
+        let lv = Thresholds { lo10: -144, mid: 10, hi90: 164, hyst: 18, fit: 45 };
         let mut plain = Timing::new(lv);
         plain.add(&mids);
         let want = plain.finish();
@@ -1128,7 +1133,7 @@ mod tests {
 
     #[test]
     fn cross_is_negation_symmetric() {
-        let mut t = Timing::new(Levels2 { lo10: -80, mid: 0, hi90: 80, hyst: 10, fit: 12 });
+        let mut t = Timing::new(Thresholds { lo10: -80, mid: 0, hi90: 80, hyst: 10, fit: 12 });
         let mut vals: Vec<i16> = (-40..=40).collect();
         vals.extend([-256, -255, -254, -129, -128, 127, 128, 253, 254, 255, 256]);
         let mut n = 0u32;
@@ -1246,13 +1251,13 @@ mod tests {
                     .collect(),
             );
         }
-        recs.push(vec![5; 3000]); // DC: Levels2::of -> None, skipped (no Timing)
+        recs.push(vec![5; 3000]); // DC: Thresholds::of -> None, skipped (no Timing)
         recs.push((0..3000).map(|k| if k % 500 < 250 { -100 } else { 100 }).collect());
         let mut checked = 0;
         for (n, x) in recs.iter().enumerate() {
             let pops: Vec<u16> = x.iter().map(|&c| i16::from(c) as u16).collect();
             let (l, _) = measure(x);
-            let Some(lv) = Levels2::of(&l) else { continue };
+            let Some(lv) = Thresholds::of(&l) else { continue };
             let mut slow = Timing::new(lv);
             for &p in &pops {
                 slow.sample(lv, i16::from(code(p)) * 2);
@@ -1285,13 +1290,13 @@ mod tests {
             s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (s >> 33) as u32
         };
-        let max = Levels::MAX_N as usize;
+        let max = LevelHistogram::MAX_N as usize;
         let mut records: Vec<Vec<u16>> =
             vec![vec![0x5580; max], vec![0x017f; max], vec![0x0000; 1]];
         records.push((0..max).map(|_| next() as u16).collect());
         records.push((0..8191).map(|_| (next() % 9) as u16 + 0x00fc).collect()); // codes -4..4 around 0, wrap at 0xff/0x00
         for pops in &records {
-            let mut l = Levels::default();
+            let mut l = LevelHistogram::default();
             let (mut n, mut sum, mut sq, mut hist) = (0u32, 0i64, 0u64, [0u16; 256]);
             let mut i = 0;
             for len in [1usize, 40_001, 2, 3, 7, 0, 65_536].iter().copied().cycle() {
@@ -1455,10 +1460,10 @@ mod tests {
         assert!(l.top == -1 && l.base == -1, "gnd: top {} base {}", l.top, l.base);
         // the longest measured record at the largest sigma the share rule accepts
         for _ in 0..20 {
-            let long: Vec<u16> = (0..Levels::MAX_N)
+            let long: Vec<u16> = (0..LevelHistogram::MAX_N)
                 .map(|_| (0.65 * (r.g() + r.g() + r.g()) / 3f64.sqrt()).round() as i16 as u16)
                 .collect();
-            let mut l = Levels::default();
+            let mut l = LevelHistogram::default();
             l.add(&long);
             let l = l.finish().unwrap();
             assert!(
@@ -1528,7 +1533,7 @@ mod tests {
                         "{at}"
                     );
                     // the same record in other chunks = the same levels (a held single record re-reads the same pops)
-                    let mut again = Levels::default();
+                    let mut again = LevelHistogram::default();
                     for c in x.iter().map(|&c| i16::from(c) as u16).collect::<Vec<_>>().chunks(333)
                     {
                         again.add(c);
@@ -1578,8 +1583,8 @@ mod tests {
         let mut got: Vec<String> = Vec::new();
         for (x, pairs) in &sets {
             let pops: Vec<u16> = x.iter().map(|&c| i16::from(c) as u16).collect();
-            let Some(lv) = Levels2::of(&{
-                let mut l = Levels::default();
+            let Some(lv) = Thresholds::of(&{
+                let mut l = LevelHistogram::default();
                 pops.chunks(2048).for_each(|c| l.add(c));
                 l.finish().unwrap()
             }) else {
@@ -1655,10 +1660,10 @@ mod tests {
         for x in &sets {
             let pops: Vec<u16> = x.iter().map(|&c| i16::from(c) as u16).collect();
             for chunk in [2048usize, 333] {
-                let mut l = Levels::default();
+                let mut l = LevelHistogram::default();
                 pops.chunks(chunk).for_each(|c| l.add(c));
                 let lr = l.finish();
-                let t = lr.as_ref().and_then(Levels2::of).map(|lv| {
+                let t = lr.as_ref().and_then(Thresholds::of).map(|lv| {
                     let mut t = Timing::new(lv);
                     pops.chunks(chunk).for_each(|c| t.add(&kept_codes(c)));
                     t.finish()
@@ -1680,7 +1685,7 @@ mod tests {
                 i16::from((amp * (2.0 * PI * f64::from(n) / 100.0).sin()).round() as i8) as u16
             })
             .collect();
-        let mut l = Levels::with_tone(cfg);
+        let mut l = LevelHistogram::with_tone(cfg);
         for c in pops.chunks(300) {
             l.add(c);
         }
@@ -1724,7 +1729,7 @@ mod tests {
     /// A small noisy square (levels 6 / -7, each spread over three codes): top and base are the levels, not the extremes.
     #[test]
     fn a_noisy_small_square_keeps_its_levels_as_top_and_base() {
-        let mut l = Levels::default();
+        let mut l = LevelHistogram::default();
         let pops: Vec<u16> = spread(6, 1000).chain(spread(-7, 1000)).collect();
         for c in pops.chunks(500) {
             l.add(c);
@@ -1739,7 +1744,7 @@ mod tests {
     #[test]
     fn a_half_with_a_bump_but_no_dense_plateau_keeps_its_extremes() {
         let counts = [100u32, 100, 100, 100, 100, 130, 140, 60]; // codes 0..=7, mirrored below zero as -1..=-8
-        let mut l = Levels::default();
+        let mut l = LevelHistogram::default();
         for (k, &c) in counts.iter().enumerate() {
             let (up, down) = (k as i16 as u16, (-(k as i16) - 1) as u16);
             l.add(&std::vec![up; c as usize]);

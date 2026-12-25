@@ -198,14 +198,14 @@ mod tests {
     use crate::command_tests::Unit;
     use core::num::NonZeroU32;
     use scope_core::bode::step_of;
-    use scope_core::meas_stream::LevelResult;
+    use scope_core::meas_stream::SignalLevels;
     use scope_core::measure::StatsRaw;
     use scope_core::tone::Bin;
 
     /// A measure update whose two-channel bin sits at `f_uhz` (CH2 half the amplitude of CH1, in phase).
     fn bins(setup: &scope_core::start::Setup, f_uhz: u64, amp: i32) -> Option<measure::Update> {
         let step = NonZeroU32::new(step_of(f_uhz, setup.acq().derive().rate_milli_sps())).unwrap();
-        let levels = LevelResult {
+        let levels = SignalLevels {
             n: 1000,
             min: -10,
             max: 10,

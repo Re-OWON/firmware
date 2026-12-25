@@ -100,7 +100,7 @@ fn chunks(r: &mut Lcg, p: &[u16]) -> Vec<(usize, usize)> {
 /// least-squares line through the band samples around it crosses mid, or the last crossing of mid
 /// when the band holds fewer than four samples or slopes the wrong way. Times in 1/256 sample,
 /// each division rounded toward 0.
-fn timing_by_definition(y: &[i64], lv: &new_ms::Levels2) -> new_ms::TimingResult {
+fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingResult {
     let (mid, hyst, fit) = (i64::from(lv.mid), i64::from(lv.hyst), i64::from(lv.fit));
     // the crossing of `level` on the step into sample i
     let cross =
@@ -173,8 +173,8 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Levels2) -> new_ms::TimingResult
     }
 }
 
-/// 600 records in random pieces: every number of `Levels` and `Timing` is the one its definition
-/// gives.
+/// 600 records in random pieces: every number of `LevelHistogram` and `Timing` is the one its
+/// definition gives.
 #[test]
 fn measure_equals_its_definition() {
     let mut r = Lcg(1601);
@@ -184,7 +184,7 @@ fn measure_equals_its_definition() {
         let x = record(&mut r, n);
         let p = pops(&x);
         let cs = chunks(&mut r, &p);
-        let mut levels = new_ms::Levels::default();
+        let mut levels = new_ms::LevelHistogram::default();
         cs.iter().for_each(|&(i, k)| levels.add(&p[i..i + k]));
         let l = levels.finish().unwrap();
         let wide = || x.iter().map(|&c| i64::from(c));
@@ -210,7 +210,7 @@ fn measure_equals_its_definition() {
             assert!(l.top == l.max || most(Some(true), l.top), "case {case}: {l:?}");
             assert!(l.base == l.min || most(Some(false), l.base), "case {case}: {l:?}");
         }
-        let Some(lv) = new_ms::Levels2::of(&l) else {
+        let Some(lv) = new_ms::Thresholds::of(&l) else {
             flat += 1;
             continue;
         };
