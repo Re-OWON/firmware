@@ -164,10 +164,6 @@ const TOKENS: &[&str] = &[
     "-",
 ];
 
-fn no_stat(out: &mut Line) {
-    let _ = write!(out, "STAT test\r\n");
-}
-
 fn line_bytes(rng: &mut garbage::Lcg) -> Vec<u8> {
     let mut l = Vec::new();
     match rng.below(4) {
@@ -212,11 +208,11 @@ fn garbage_lines() {
         let end = *rng.pick(b"\r\n");
         for &b in l.iter().filter(|&&b| b != b'\r' && b != b'\n') {
             assert!(
-                matches!(c.feed(b, &no_stat), Action::None),
+                matches!(c.feed(b), Action::None),
                 "byte before the line end returned an action"
             );
         }
-        let a = c.feed(end, &no_stat);
+        let a = c.feed(end);
         if let Action::Reply(r) = &a {
             assert!(r.as_bytes().len() <= LINE_CAP, "reply line {} bytes", r.as_bytes().len());
         }
@@ -227,7 +223,7 @@ fn garbage_lines() {
     });
     // still parsing a good line afterwards
     for b in *b"ID?" {
-        c.feed(b, &no_stat);
+        c.feed(b);
     }
-    assert!(!matches!(c.feed(b'\n', &no_stat), Action::None));
+    assert!(!matches!(c.feed(b'\n'), Action::None));
 }

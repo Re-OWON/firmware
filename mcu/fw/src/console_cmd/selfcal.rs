@@ -19,9 +19,9 @@ pub(super) fn console_selfcal(
     let Pass { ms, .. } = t;
     match cmd {
         #[cfg(feature = "debug-deep")]
-        SelfcalCmd::SelfCalClear => selfcal_clear(out, hw, acq, ui, files, ms),
-        SelfcalCmd::SelfCalQuery(None) => selfcal_query(out, acq, ui, files),
-        SelfcalCmd::SelfCalQuery(Some((ch, end))) => {
+        SelfcalCmd::Clear => selfcal_clear(out, hw, acq, ui, files, ms),
+        SelfcalCmd::Query(None) => selfcal_query(out, acq, ui, files),
+        SelfcalCmd::Query(Some((ch, end))) => {
             // The correction in force: the running model's, else the applied one (the stored one, or
             // a console SCAL SET override in RAM).
             selfcal_end_reply(
@@ -32,7 +32,7 @@ pub(super) fn console_selfcal(
                 end,
             );
         }
-        SelfcalCmd::SelfCalSet { ch, range, end, code } => {
+        SelfcalCmd::Set { ch, range, end, code } => {
             // RAM only: saver.saved.selfcal (what the saver writes) stays, so no store write follows.
             let cell = fpgamap::selfcal::CellAt { ch, range, cell: end };
             if acq.app.selfcal().active() {

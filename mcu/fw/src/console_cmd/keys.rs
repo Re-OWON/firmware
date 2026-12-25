@@ -27,11 +27,11 @@ pub(super) fn console_keys(
     match cmd {
         // A console key = a panel key (including the Self-cal cancel of the panel path).
         // the same keyrep path as a held key (press, arrow repeats x1/x5/x25), released after hold_ms
-        KeyCmd::KeyHold(key, hold_ms) => {
+        KeyCmd::Hold(key, hold_ms) => {
             let ok = ui.console_hold.start(key, hold_ms, ms);
             out.say(reply::key_hold(key.name(), hold_ms, ok));
         }
-        KeyCmd::Key(key) => {
+        KeyCmd::Press(key) => {
             let cancelled =
                 selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Key);
             if cancelled {

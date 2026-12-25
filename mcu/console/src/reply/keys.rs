@@ -1,8 +1,9 @@
 //! Replies of keys and acquisition control: `KEY`, `KEY HOLD`, `ACQ`, `MEAS?`, `FFT`, `SETUP?`.
 use super::fields::{record, record_fields};
 use super::flash::flag_error;
+use super::line;
 use super::names::write_event;
-use super::{line, raw};
+use super::raw::{self, words};
 use crate::{Line, ReplyText};
 use core::fmt::{self, Write};
 use fpgamap::fft::{Peak, RunPeak};
@@ -394,43 +395,43 @@ pub fn setup<'a>(s: &'a Setup, running: bool, more: &'a SetupMore) -> impl Reply
     let o = &more.overlay;
     let [c1, c2] = &s.ch;
     let p = &o.cursor_pos;
-    let w = [
-        u32::from(s.tb),
-        u32::from(running),
-        u32::from(s.sweep.wire_code()),
+    let w = words![
+        s.tb,
+        running,
+        s.sweep.wire_code(),
         s.trig_source.index() as u32,
-        s.trig_level_px as u32,
-        u32::from(c1.on),
-        u32::from(c1.range),
-        c1.pos as u32,
-        u32::from(c2.on),
-        u32::from(c2.range),
-        c2.pos as u32,
-        u32::from(s.depth.wire_code()),
+        s.trig_level_px,
+        c1.on,
+        c1.range,
+        c1.pos,
+        c2.on,
+        c2.range,
+        c2.pos,
+        s.depth.wire_code(),
         s.h_pos_ps as u32,
         (s.h_pos_ps >> 32) as u32,
-        u32::from(s.slope.wire_code()),
-        u32::from(s.xy),
-        u32::from(s.mode.wire_code()),
-        u32::from(more.trig_ac),
-        u32::from(more.math),
-        u32::from(c1.coupling.wire_code()),
-        u32::from(c2.coupling.wire_code()),
-        u32::from(more.probe[0]),
-        u32::from(more.probe[1]),
-        u32::from(o.decode),
-        u32::from(o.show),
-        u32::from(o.measures),
-        u32::from(o.measure_source),
-        u32::from(o.counter),
-        u32::from(o.cursor[0]),
-        u32::from(o.cursor[1]),
-        p[0] as u32,
-        p[1] as u32,
-        p[2] as u32,
-        p[3] as u32,
-        u32::from(o.trend),
-        u32::from(o.seg),
+        s.slope.wire_code(),
+        s.xy,
+        s.mode.wire_code(),
+        more.trig_ac,
+        more.math,
+        c1.coupling.wire_code(),
+        c2.coupling.wire_code(),
+        more.probe[0],
+        more.probe[1],
+        o.decode,
+        o.show,
+        o.measures,
+        o.measure_source,
+        o.counter,
+        o.cursor[0],
+        o.cursor[1],
+        p[0],
+        p[1],
+        p[2],
+        p[3],
+        o.trend,
+        o.seg,
     ];
     raw::rec("SETUP", move |r| {
         r.tok(o.decode_why);

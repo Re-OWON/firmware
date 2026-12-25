@@ -77,7 +77,7 @@ pub mod readout;
 pub mod ref_shown;
 pub mod refwave;
 pub mod selfcal;
-/// The console `SHADOW` argument types `ShadowLoop` / `ShadowFft` (parsed by console, acted on by app + fw).
+/// The console `SHADOW` argument types `ShadowLoop` / `FftRequest` (parsed by console, acted on by app + fw).
 pub mod shadow_args;
 mod slow_str;
 pub mod spans;

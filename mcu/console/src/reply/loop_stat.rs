@@ -1,6 +1,6 @@
 //! `LOOP?`, `LOOP STEPS?` / `NS?` / `SUMS?` / `BINS?` / `SWEEP?` / `READY?` / `EV?` replies: raw
 //! records (reply::raw; the host text in the host decoder, pinned by its selftest).
-use super::raw::{Rec, put_words, rec};
+use super::raw::{Rec, put_words, rec, words};
 use crate::loop_stat::LoopStat;
 use crate::{Line, ReplyText};
 use fpgamap::events::{BY_SLOTS, EventCounts};
@@ -59,8 +59,8 @@ pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
     let (underrun, overrun) = shown(v.events);
     rec("LOOP", move |r| {
         r.tok(v.last_push_error);
-        r.ws(&[
-            u32::from(p99_us.is_some()),
+        r.ws(&words![
+            p99_us.is_some(),
             p.count,
             p99_us.unwrap_or(0),
             p.max_us,
@@ -74,7 +74,7 @@ pub fn loop_status<'a>(v: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
             v.sweep_max_band_us,
             v.push_errors,
             v.sh_max_us,
-            u32::from(v.sh_max_tag),
+            v.sh_max_tag,
             v.max_pass_sh_us,
             v.ep0_zlp,
             v.ep0_setup,
@@ -169,10 +169,10 @@ pub fn sweep(
         put_words(
             out,
             "SWEEP",
-            &[
+            &words![
                 maxsw_us,
                 slowest_us,
-                u32::from(band),
+                band,
                 band_us,
                 text.0,
                 text.1,

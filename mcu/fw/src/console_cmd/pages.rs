@@ -21,7 +21,7 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
             })
         };
     match cmd {
-        PageCmd::ShadowSpans(page) => {
+        PageCmd::Spans(page) => {
             // B3: only the finished run of the shown record
             match acq
                 .shadow
@@ -37,7 +37,7 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
                 )),
             }
         }
-        PageCmd::ShadowSeen(page) => {
+        PageCmd::Seen(page) => {
             // only the last SHADOW? compare of the shown record (cleared by a shadow start)
             match acq
                 .shadow
@@ -55,8 +55,8 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
                 }
             }
         }
-        PageCmd::ShadowRaw(page) => raw_page(out, page, acq),
-        PageCmd::ShadowFft(page) => fft_page(out, page, acq),
+        PageCmd::Raw(page) => raw_page(out, page, acq),
+        PageCmd::Spectrum(page) => fft_page(out, page, acq),
     }
 }
 

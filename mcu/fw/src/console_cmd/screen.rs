@@ -43,7 +43,7 @@ pub(super) fn console_screen(
         Err(refusal) => return out.say(refusal),
     };
     match cmd {
-        ScreenCmd::Screen(n) => {
+        ScreenCmd::TestScreen(n) => {
             // the test screen stays until the next live redraw request; drawn + uploaded at once.
             let name = ui::screens::ALL[n].0;
             ui.redraw.show_test_screen(n as u8);

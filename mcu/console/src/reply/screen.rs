@@ -1,5 +1,6 @@
 //! Screen and image replies: `SCREEN`, `SHOT?`, `XW`, `PIX?`, `SCREENSHOT`, abort tails, `FPGA?` / `RELOAD` image text.
-use super::{line, line_bare, raw};
+use super::raw::{self, words};
+use super::{line, line_bare};
 use crate::ReplyText;
 use core::fmt::Write;
 
@@ -16,7 +17,7 @@ pub fn screen(n: usize, name: &str, words: usize, us: u32) -> impl ReplyText + '
 /// <first: 0|1 x y got exp>`.
 pub fn shot(r: &fpgamap::glass::shot_compare::ShotCompare) -> impl ReplyText + '_ {
     raw::rec("SHOT", move |o| {
-        o.ws(&[r.matched, r.mismatched, r.key, u32::from(!r.complete), r.shift_prev, r.shift_next]);
+        o.ws(&words![r.matched, r.mismatched, r.key, !r.complete, r.shift_prev, r.shift_next]);
         o.first4(r.first);
     })
 }
@@ -98,11 +99,11 @@ pub struct XwReport {
 /// ticks_max> <first 0|1 frame x y got exp>` (the host decoder prints the text form).
 pub fn xw(r: &XwReport) -> impl ReplyText + '_ {
     raw::rec("XW", move |o| {
-        o.ws(&[
-            u32::from(r.dset),
+        o.ws(&words![
+            r.dset,
             r.regs.0,
             r.regs.1,
-            u32::from(r.frames),
+            r.frames,
             r.words,
             r.bad_frames,
             r.mismatched,
@@ -116,8 +117,8 @@ pub fn xw(r: &XwReport) -> impl ReplyText + '_ {
             Some((push, p)) => (Some(push), p),
             None => (None, &no_pairs),
         };
-        o.ws(&[
-            u32::from(push.is_some()),
+        o.ws(&words![
+            push.is_some(),
             push.copied().unwrap_or(0),
             p.count,
             p.zero,
@@ -127,23 +128,16 @@ pub fn xw(r: &XwReport) -> impl ReplyText + '_ {
             p.ticks_max,
         ]);
         let (f, x, y, got, exp) = r.first.unwrap_or((0, 0, 0, 0, 0));
-        o.ws(&[
-            u32::from(r.first.is_some()),
-            u32::from(f),
-            u32::from(x),
-            u32::from(y),
-            u32::from(got),
-            u32::from(exp),
-        ]);
+        o.ws(&words![r.first.is_some(), f, x, y, got, exp,]);
     })
 }
 
 /// `PIX <p> <16 hex words>[ timeout]` as the record `%PIX <p> <ready 0|1> <16 words>`.
 pub fn pix<'a>(start: u32, words: &'a [u16; 16], ready: bool) -> impl ReplyText + 'a {
     raw::rec("PIX", move |r| {
-        r.ws(&[start, u32::from(ready)]);
+        r.ws(&words![start, ready]);
         for &w in words {
-            r.w(u32::from(w));
+            r.w(w);
         }
     })
 }
@@ -160,14 +154,9 @@ pub struct ImageLoaded<'a> {
 
 /// The image tokens of a record: `<id> <map_rev> <has build> <build> <expect id> <expect map_rev> <state>` (the text of `write_image`).
 pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
-    r.ws(&[
-        u32::from(l.id),
-        u32::from(l.map_rev),
-        u32::from(l.build.is_some()),
-        u32::from(l.build.unwrap_or(0)),
-        u32::from(l.expect.0),
-        u32::from(l.expect.1),
-    ]);
+    r.ws(
+        &words![l.id, l.map_rev, l.build.is_some(), l.build.unwrap_or(0), l.expect.0, l.expect.1,],
+    );
     r.tok(l.state);
 }
 
@@ -181,9 +170,9 @@ pub fn fpga<'a>(
     kind: Option<u32>,
 ) -> impl ReplyText + 'a {
     raw::rec("FPGA", move |r| {
-        r.ws(&[u32::from(ready_reg), u32::from(ready)]);
+        r.ws(&words![ready_reg, ready]);
         image_tokens(r, l);
-        r.ws(&[bus.0, bus.1, u32::from(kind.is_some()), kind.unwrap_or(0)]);
+        r.ws(&words![bus.0, bus.1, kind.is_some(), kind.unwrap_or(0)]);
     })
 }
 
@@ -216,7 +205,7 @@ pub fn reload<'a>(
             o.w(1);
             o.tok(target);
             image_tokens(o, &l);
-            o.w(u32::from(acq.wire_code()));
+            o.w(acq.wire_code());
         }
     })
 }

@@ -46,9 +46,9 @@ const fn words(key: &'static [u8], err: &'static [u8]) -> Row {
 }
 
 /// Makes `ROWS` and `action` of the rows `NAME: <key and argument rule> => <action>`. An action
-/// sees the three names of the first line; `?` or `return None` in it = the row's error reply.
+/// sees the two names of the first line; `?` or `return None` in it = the row's error reply.
 macro_rules! grammar {
-    ($arg:ident, $n:ident, $stat:ident;
+    ($arg:ident, $n:ident;
      $($(#[$cfg:meta])* $name:ident: $row:expr => $action:expr,)*) => {
         const ROWS: &[Row] = &[$($(#[$cfg])* $row,)*];
 
@@ -63,19 +63,18 @@ macro_rules! grammar {
         }
 
         /// Puts the action of row `row` in `out`: `arg` = the line after the key, `n` = the number
-        /// of a NUMBER row (in the row's range), `stat` writes the status line. None = the row's
-        /// error reply. (`out` and not `Option<Action>`: each `?` would write the large result.)
+        /// of a NUMBER row (in the row's range). None = the row's error reply.
+        /// (`out` and not `Option<Action>`: each `?` would write the large result.)
         #[inline(never)]
         #[cfg_attr(
             not(feature = "debug-cmds"),
             expect(unused_variables, reason = "the rescue set has no NUMBER row")
         )]
-        pub(super) fn action<'a>(
+        pub(super) fn action(
             row: u8,
             $arg: &[u8],
             $n: u32,
-            $stat: &'a dyn Fn(&mut Line),
-            out: &mut Action<'a>,
+            out: &mut Action,
         ) -> Option<()> {
             $($(#[$cfg])* const $name: u8 = RowNumber::$name as u8;)*
             *out = match row {
@@ -88,11 +87,11 @@ macro_rules! grammar {
 }
 
 grammar! {
-    arg, n, stat;
+    arg, n;
     // Device (rescue set)
     ID: exact(b"ID?") => Action::Reply(Reply::Id),
     FLAG: exact(b"FLAG?") => Action::Device(DeviceCmd::Flag),
-    STAT: exact(b"STAT?") => Action::Reply(Reply::Stat(stat)),
+    STAT: exact(b"STAT?") => Action::Device(DeviceCmd::Stat),
     BAT: exact(b"BAT?") => Action::Device(DeviceCmd::Battery),
     UP: exact(b"UP?") => Action::Device(DeviceCmd::Uptime),
     CRASH: exact(b"CRASH?") => Action::Device(DeviceCmd::Crash),
@@ -106,7 +105,7 @@ grammar! {
     BAT_FORCE: number(b"BAT FORCE ", 1, 5000, b"ERR BAT FORCE <1..5000 mV>|OFF") =>
         Action::Device(DeviceCmd::BatteryForce(Some(n))),
     #[cfg(feature = "debug-deep")]
-    KEYS: exact(b"KEY?") => Action::Device(DeviceCmd::Keys),
+    KEYS: exact(b"KEY?") => Action::Device(DeviceCmd::Keypad),
     #[cfg(feature = "debug-cmds")]
     HANG: exact(b"HANG") => Action::Device(DeviceCmd::Hang),
     #[cfg(feature = "debug-cmds")]
@@ -192,7 +191,7 @@ grammar! {
     XE: exact(b"XE") => Action::Screen(ScreenCmd::PushFault),
     #[cfg(feature = "debug-cmds")]
     SCREEN: number(b"SCREEN ", 0, ui::screens::ALL.len() as u32 - 1, b"ERR screen number") =>
-        Action::Screen(ScreenCmd::Screen(n as usize)),
+        Action::Screen(ScreenCmd::TestScreen(n as usize)),
     #[cfg(feature = "debug-cmds")]
     NOTE: exact(b"NOTE?") => Action::Screen(ScreenCmd::NoteQuery),
     #[cfg(feature = "debug-cmds")]
@@ -227,7 +226,7 @@ grammar! {
         Action::Screen(ScreenCmd::Shot(n)),
     // Scpi (`SCPI <msg>`: the message is `Console::scpi_message`)
     #[cfg(feature = "debug-cmds")]
-    SCPI: rest(b"SCPI ", b"") => Action::Scpi(ScpiCmd::Line),
+    SCPI: rest(b"SCPI ", b"") => Action::Scpi,
     // Keys
     #[cfg(feature = "debug-cmds")]
     KEY: rest(b"KEY ", b"ERR HOLD <1..10000 ms>") => match key_press(arg) {
@@ -267,12 +266,12 @@ grammar! {
         Action::Keys(KeyCmd::SlotClear(n as u8 - 1)),
     // Selfcal
     #[cfg(feature = "debug-deep")]
-    SCAL_CLEAR: exact(b"SCAL CLEAR") => Action::Selfcal(SelfcalCmd::SelfCalClear),
+    SCAL_CLEAR: exact(b"SCAL CLEAR") => Action::Selfcal(SelfcalCmd::Clear),
     #[cfg(feature = "debug-cmds")]
-    SCAL_Q: exact(b"SCAL?") => Action::Selfcal(SelfcalCmd::SelfCalQuery(None)),
+    SCAL_Q: exact(b"SCAL?") => Action::Selfcal(SelfcalCmd::Query(None)),
     #[cfg(feature = "debug-cmds")]
     SCAL_Q_CELL: rest(b"SCAL? ", b"ERR SCAL? <1|2> <LO|HI|BW|AD|MI>") =>
-        Action::Selfcal(SelfcalCmd::SelfCalQuery(Some(selfcal_query(arg)?))),
+        Action::Selfcal(SelfcalCmd::Query(Some(selfcal_query(arg)?))),
     #[cfg(feature = "debug-cmds")]
     SCAL_SET: rest(
         b"SCAL SET ",
@@ -301,10 +300,10 @@ grammar! {
         Action::Selfcal(SelfcalCmd::PhaseSet(n as u8)),
     // Shadow
     #[cfg(feature = "debug-cmds")]
-    SHADOW: exact(b"SHADOW") => Action::Shadow(ShadowCmd::ShadowStart(None)),
+    SHADOW: exact(b"SHADOW") => Action::Shadow(ShadowCmd::Start(None)),
     #[cfg(feature = "debug-deep")]
     SHADOW_DEFER: rest(b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>") => match arg {
-        [b' ', d] => Action::Shadow(ShadowCmd::ShadowDefer(fpgamap::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
+        [b' ', d] => Action::Shadow(ShadowCmd::Defer(fpgamap::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
         _ => return None,
     },
     #[cfg(feature = "debug-deep")]
@@ -312,27 +311,27 @@ grammar! {
         b"SHADOW SPREAD ",
         crate::SHADOW_SPREAD_MIN_US, 99_999,
         b"ERR SHADOW SPREAD [3000..99999]",
-    ) => Action::Shadow(ShadowCmd::ShadowSpread(n)),
+    ) => Action::Shadow(ShadowCmd::Spread(n)),
     #[cfg(feature = "debug-deep")]
-    SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::Shadow(ShadowCmd::ShadowChain(None)),
+    SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::Shadow(ShadowCmd::Chain(None)),
     #[cfg(feature = "debug-deep")]
     SHADOW_CHAIN_N: number(b"SHADOW CHAIN ", 0, 1, b"ERR SHADOW CHAIN [0|1]") =>
-        Action::Shadow(ShadowCmd::ShadowChain(Some(n == 1))),
+        Action::Shadow(ShadowCmd::Chain(Some(n == 1))),
     // SHADOW DEPTH takes 0, 8192 or 16384 (the action refuses the rest of the range)
     #[cfg(feature = "debug-cmds")]
     SHADOW_DEPTH: number(b"SHADOW DEPTH ", 0, 16384, b"ERR SHADOW DEPTH <0|8192|16384>") => {
-        Action::Shadow(ShadowCmd::ShadowDepth((n % 8192 == 0).then_some(n as u16)?))
+        Action::Shadow(ShadowCmd::Depth((n % 8192 == 0).then_some(n as u16)?))
     },
     #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_0: exact(b"SHADOW LOOP 0") =>
-        Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::Off)),
+        Action::Shadow(ShadowCmd::Loop(ShadowLoop::Off)),
     #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_1: exact(b"SHADOW LOOP 1") =>
-        Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(None))),
+        Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(None))),
     #[cfg(feature = "debug-deep")]
-    SHADOW_LOOP_END: exact(b"SHADOW LOOP END") => Action::Shadow(ShadowCmd::ShadowLoopEnd),
+    SHADOW_LOOP_END: exact(b"SHADOW LOOP END") => Action::Shadow(ShadowCmd::LoopEnd),
     #[cfg(feature = "debug-cmds")]
-    SHADOW_LOOP_Q: exact(b"SHADOW LOOP?") => Action::Shadow(ShadowCmd::ShadowLoopQuery),
+    SHADOW_LOOP_Q: exact(b"SHADOW LOOP?") => Action::Shadow(ShadowCmd::LoopQuery),
     #[cfg(feature = "debug-cmds")]
     DECODE: exact(b"DECODE?") => Action::Shadow(ShadowCmd::DecodeQuery),
     #[cfg(feature = "debug-cmds")]
@@ -345,13 +344,13 @@ grammar! {
         b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>",
     ) => {
         let fft = shadow_fft(arg).filter(|f| !f.raw)?;
-        Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(Some(fft))))
+        Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(Some(fft))))
     },
     #[cfg(feature = "debug-cmds")]
     SHADOW_FFT: rest(b"SHADOW FFT ", b"ERR SHADOW FFT <8|16> <1|2> <RECT|HANN|FLAT> [RAW]") =>
-        Action::Shadow(ShadowCmd::ShadowStart(Some(shadow_fft(arg)?))),
+        Action::Shadow(ShadowCmd::Start(Some(shadow_fft(arg)?))),
     #[cfg(feature = "debug-cmds")]
-    SHADOW_Q: exact(b"SHADOW?") => Action::Shadow(ShadowCmd::ShadowQuery),
+    SHADOW_Q: exact(b"SHADOW?") => Action::Shadow(ShadowCmd::Query),
     // `SHADOWM? <ch>` / `SHADOWM? <ch> stats <0|1>`; any other argument is an unknown command
     #[cfg(feature = "debug-cmds")]
     SHADOWM: rest(b"SHADOWM? ", b"ERR unknown command") => Action::Shadow(shadow_meas(arg)?),
@@ -376,19 +375,19 @@ grammar! {
     S1W: rest(b"S1W ", b"ERR S1W <hex addr> <2..256 hex digits>") => Action::Flash(s1w(arg)?),
     // Pages
     #[cfg(feature = "debug-cmds")]
-    SHADOWF: exact(b"SHADOWF?") => Action::Pages(PageCmd::ShadowFft(None)),
+    SHADOWF: exact(b"SHADOWF?") => Action::Pages(PageCmd::Spectrum(None)),
     #[cfg(feature = "debug-cmds")]
     SHADOWF_N: number(b"SHADOWF? ", 0, 9, b"ERR page 0..9") =>
-        Action::Pages(PageCmd::ShadowFft(Some(n as u8))),
+        Action::Pages(PageCmd::Spectrum(Some(n as u8))),
     #[cfg(feature = "debug-cmds")]
     SHADOWS: number(b"SHADOWS? ", 0, 29, b"ERR page 0..29") =>
-        Action::Pages(PageCmd::ShadowSpans(n as u8)),
+        Action::Pages(PageCmd::Spans(n as u8)),
     #[cfg(feature = "debug-cmds")]
     SHADOWR: number(b"SHADOWR? ", 0, 127, b"ERR page 0..127") =>
-        Action::Pages(PageCmd::ShadowRaw(n as u8)),
+        Action::Pages(PageCmd::Raw(n as u8)),
     #[cfg(feature = "debug-cmds")]
     SHADOWC: number(b"SHADOWC? ", 0, 29, b"ERR page 0..29") =>
-        Action::Pages(PageCmd::ShadowSeen(n as u8)),
+        Action::Pages(PageCmd::Seen(n as u8)),
 }
 
 /// Packed size of `rows`; a key over 63 or an error over 255 bytes fails the build.

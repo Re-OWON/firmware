@@ -1,6 +1,6 @@
 //! Reference-waveform replies: `REF?` and the ` ref ..` tail of a `SHADOW?` compare.
 use super::line;
-use super::raw::Rec;
+use super::raw::{Rec, words};
 use crate::ReplyText;
 use core::fmt::Write;
 
@@ -33,7 +33,7 @@ pub enum Slot {
 /// != 0; text ` ref <mask hex>`), `2 <why: text>` (text ` ref ERR <why>`).
 pub fn compare_tail(out: &mut Rec, shown: u8, refs: Result<u8, &str>) {
     match refs {
-        Ok(have) if shown != 0 => out.ws(&[1, u32::from(have)]),
+        Ok(have) if shown != 0 => out.ws(&words![1, have]),
         Ok(_) => out.w(0),
         Err(e) => {
             out.w(2);

@@ -5,14 +5,13 @@ use crate::screens::{path_err, write_565, write_png};
 use std::path::Path;
 
 /// What the fw console makes of one input line (`console::Console`, the parser the unit runs),
-/// given to `then` (the action borrows the status callback, which these commands do not need).
-fn console_line<R>(line: &str, then: impl FnOnce(console::Action<'_>) -> R) -> R {
+/// given to `then`.
+fn console_line<R>(line: &str, then: impl FnOnce(console::Action) -> R) -> R {
     let mut c = console::Console::new();
-    let stat = |_: &mut console::Line| {};
     for b in line.bytes() {
-        let _ = c.feed(b, &stat);
+        let _ = c.feed(b);
     }
-    then(c.feed(b'\n', &stat))
+    then(c.feed(b'\n'))
 }
 
 /// `GEN=<args>` (comma separated, `OFF` = GEN OFF) as the console line `GEN <args with spaces>`:
