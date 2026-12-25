@@ -21,6 +21,8 @@ import truth                                                     # noqa: E402
 from truth import *                                              # noqa: E402,F401,F403  (the row helpers judged here)
 from truth_ramp import ramp_take                                 # noqa: E402
 from truth_deep_cases import deep_clock, deep_phase_cases        # noqa: E402
+from truth_guard_cases import (empty_dir_case, hand_code_cases, literal_cases,    # noqa: E402
+                               none_take_cases, top_sha_cases)
 
 TMP = [None]
 TABLE = []          # (row, input, ok): the good input passes every row, the damaged one fails its row
@@ -105,14 +107,6 @@ def good(row_name, label, res, rows=None):
     return ok
 
 
-def only(row_name, label, res):
-    """damaged input that fails its own row alone: row_name has a FAIL and no other row failed"""
-    ok = (any(r == row_name and not o for r, _, o in res)
-          and all(o for r, _, o in res if r != row_name))
-    TABLE.append((row_name, "damaged " + label, ok))
-    return ok
-
-
 def damaged(row_name, label, res):
     """damaged input: the row row_name has a FAIL"""
     ok = any(r == row_name and not o for r, _, o in res)
@@ -166,6 +160,8 @@ def generic_rows():
     bad = ramp(0.6, 600, 10)
     bad[300] = bad[300] - 5
     out.append(damaged("MONO", "falling step", base(deep=[[bad] * 2] * 2)))
+    out.append(good("MONO", "zip ramp of 4.9 codes a sample", one("zip", [[ramp(4.9, 600, 10)] * 2] * 2)))
+    out.append(damaged("MONO", "zip lane flat", one("zip", [[[7] * 600, ramp(4.9, 600, 10)]] * 2)))
     swp = ramp(0.6, 600, 10)
     a, b = swp[100], swp[101]
     swp[100], swp[101] = b - 1, a                   # min-first pair
@@ -202,21 +198,23 @@ def wrapped(n, at):
 def merge_rows():
     """MERGE: merged CH1 stream a = ramp, b = ramp + 64 (cosim bofs), 2 samples per element, gain 0.94 (record_single
     pickles: codes -119..118); phase 1 = the window starts on pair sample b; one lane per take (SINGLE)"""
-    def case(phases, off=False, two_lanes=False):
+    def case(phases, off=False, two_lanes=False, lost_b=False):
         takes = []
         for ph in phases:
-            x = [int(0.94 * ((((s + ph) >> 1) + (64 if (s + ph) & 1 else 0)) % 256)) - 120 for s in range(4000)]
+            x = [int(0.94 * ((((s + ph) >> 1) + (64 if (s + ph) & 1 and not lost_b else 0)) % 256)) - 120 for s in range(4000)]
             if off:      # one element's pair broken (b - a 10 codes off)
                 x[201] += 10
             takes.append(dict(lanes=[x, x] if two_lanes else [x], fmt="SINGLE"))
-        return merge_judge(dict(stim=dict(sh=3, bofs=64), takes=takes))
+        return merge_judge(dict(stim=dict(sh=3, bofs=64), takes=takes, list=lst("record_single")))
     ok = case([0, 1])[0] and case([1, 0])[0] and case([0, 1])[1].count("phase 1") == 1
     TABLE.append(("MERGE", "good phases 0 / 1 and 1 / 0", ok))
     bad = not case([1, 1], off=True)[0]
     TABLE.append(("MERGE", "damaged element pair 10 codes off", bad))
     bad2 = not case([0, 1], two_lanes=True)[0]
     TABLE.append(("MERGE", "damaged two lanes", bad2))
-    return ok and bad and bad2
+    bad3 = not case([0, 1], lost_b=True)[0]
+    TABLE.append(("MERGE", "damaged group b lost (every element = a: b - a median 0)", bad3))
+    return ok and bad and bad2 and bad3
 
 
 def roll_rows():
@@ -620,6 +618,7 @@ def gen_rows_cases():
     d("manual: burst untriggered", case("row_gen_manual", [dict(mb[0], starts=[300]), mb[1], mb[2]]))
     d("manual: two commands, one burst", case("row_gen_manual", mb,
                                               text_fix=lambda t: t.replace("W a9 0001\n", "W a9 0001\n" * 2, 1)))
+    d("manual: only block 0 (no burst command in the list)", case("row_gen_manual", mb[:1], text_fix=lambda t: t[:t.index("W a9 0001")]))
     return all(out) and all(dmg)
 
 
@@ -674,7 +673,18 @@ def span_ui_rows_cases():
     res, txt, _ = ui(shot_flip=(7, 200))
     d2 = damaged("UISHOT", "pop (7,200) flipped", res) and "UIFRAME ui_selftest 0 PASS" in txt \
         and "UISHOT ui_selftest FAIL popped=76800/76800 diff=1/76800 first=(7,200," in txt
-    return all(out) and ok and d1 and d2
+    dd = new_dir("ui")                       # the list lost its L op: no capture, frame file exists
+    saved = truth.EXP_DIR
+    truth.EXP_DIR = new_dir("uiexp")
+    with open(os.path.join(truth.EXP_DIR, "ui_selftest_0.rgb565"), "wb") as fh:
+        fh.write(bytes(320 * 240 * 2))
+    write_pkl(dd, "ui_selftest", "# v3stim ui_selftest\n", [], stim={})
+    d3 = damaged("UIFRAME", "no L capture, one expected frame file", run_dir(dd)[0])
+    truth.EXP_DIR = saved
+    dd = new_dir("rowx")
+    write_pkl(dd, "row_unlisted", "# v3stim row_unlisted\n", [], stim={})
+    d4 = damaged("ROWLIST", "row_* list that no branch names", run_dir(dd)[0])
+    return all(out) and ok and d1 and d2 and d3 and d4
 
 
 def uart_lane(n, frames, tb, idle=100, low=-100):
@@ -845,6 +855,8 @@ def bus_rows_cases():
         ln = [[fe_code(w, g, (c >> 6) - 128) for c in code] for g in "ab"]
         return lists_case("bus", {name: (text, [ln], {})})[0]
     out = []
+    out.append(good("SERBUS", "ser_i2c with ser_cfg [8] set (the SPI clock edge: I2C samples at rising edges)", case(
+        "ser_i2c", text_fix=lambda t: t.replace("W 48 0050", "W 48 0150"))))
     for name in ("ser_can", "ser_i2c", "ser_spi"):
         out.append(good("SERBUS", name + " wanted message at the trigger", case(name)))
         out.append(damaged("SERBUS", name + " trigger 5 samples late", case(name, move=5)))
@@ -910,27 +922,13 @@ def xy_rows_cases():
     return all(out)
 
 
-def top_sha_cases():
-    """REPLAY-SHA: the VERDICT line names the pickles' top; none stored = unknown, still judged"""
-    def case(**extra):
-        res, out = lists_case("sha", {"boot": (lst("boot"), [[ramp(0.6, 600, 10)] * 2] * 2, extra)})
-        return res, out.splitlines()[-1]
-    res, line = case(top_sha="0123456789abcdef")
-    res_none, line_none = case()
-    ok = [line.endswith(" top=0123456789abcdef"),
-          line_none.endswith(" top=unknown") and len(res_none) == len(res) > 0]
-    TABLE.extend([("REPLAY-SHA", "good top_sha in the VERDICT line", ok[0]),
-                  ("REPLAY-SHA", "damaged pickle without top_sha: unknown, judged", ok[1])])
-    return all(ok)
-
-
 def regmap_cases():
     # REG_ROWS literals vs regmap_v3: the checked-in table matches; one renamed row is reported
     ok = regmap_check() == []
     TABLE.append(("REGMAP", "good checked-in table", ok))
     bad = regmap_check({0x20: "sample_reload_hi", 0x21: "sample_reload_hi"}) == [(0x20, "sample_reload_hi", "sample_reload_lo")]
     TABLE.append(("REGMAP", "damaged renamed row", bad))
-    return ok and bad
+    return ok and bad and literal_cases(TABLE)
 
 
 def selftest(tmp):
@@ -939,7 +937,8 @@ def selftest(tmp):
     ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), deep_cases(), deep_phase_cases(lst, lists_case, good, only), seg_rows_cases(),
               lane_rows_cases(), tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
               noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases(),
-              top_sha_cases()])
+              top_sha_cases(lst, ramp, lists_case, TABLE), none_take_cases(lst, write_pkl, new_dir, TABLE), empty_dir_case(new_dir, TABLE),
+              hand_code_cases(lst, TABLE)])
     for r, label, o in TABLE:
         print("CASE %-9s %-5s %s" % (r, "ok" if o else "WRONG", label))
     bad = [(r, label) for r, label, o in TABLE if not o]

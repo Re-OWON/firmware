@@ -133,6 +133,9 @@ def integer_side(node):
     """True for an integer literal, or a set / list / tuple that holds one."""
     if isinstance(node, (ast.Set, ast.List, ast.Tuple)):
         return any(integer_side(e) for e in node.elts)
+    # `waddr == Const(0x12)`
+    if isinstance(node, ast.Call) and call_name(node) == 'Const' and node.args:
+        return integer_side(node.args[0])
     return isinstance(node, ast.Constant) and type(node.value) is int
 
 
@@ -149,6 +152,9 @@ def address_literals(rel, tree):
     out = [f'{rel}:{x.lineno}: register address as a literal: {ast.unparse(x)[:60]}' for x in ast.walk(tree)
            if isinstance(x, ast.Compare) and any(address_side(p) for p in [x.left] + x.comparators)
            and any(integer_side(p) for p in [x.left] + x.comparators)]
+    out += [f'{rel}:{x.lineno}: register address as a literal: {ast.unparse(x)[:60]}' for x in ast.walk(tree)
+            if isinstance(x, ast.Call) and call_name(x) == 'matches' and isinstance(x.func, ast.Attribute)
+            and address_side(x.func.value) and any(case_literal(a) or integer_side(a) for a in x.args)]
     out += [f'{rel}:{x.lineno}: a register row outside the rows files: {ast.unparse(x)[:50]}'
             for x in ast.walk(tree) if isinstance(x, ast.Call) and call_name(x) == 'Row']
     # `with m.Switch(waddr):` and a `m.Case(0x12)` inside it
@@ -334,7 +340,18 @@ SWITCH_CASES = {
     'Switch on an address with an integer Case': (6, 'with m.Switch(waddr):\n    with m.Case(0x12):\n        pass\n'),
     'Switch on an attribute address with a pattern Case': (6, 'with m.Switch(self.bus.rd_addr[0:8]):\n    with m.Case("0001----"):\n        pass\n'),
 }
-NEW_CASES = {**DOMAIN_CASES, **SWITCH_CASES}
+ADDRESS_CASES = {
+    'address .matches() with a literal': (6, 'm.d.comb += hit.eq(waddr.matches(0x12))\n'),
+    'address compared with Const(literal)': (6, 'm.d.comb += hit.eq(waddr == Const(0x12))\n'),
+}
+NEW_CASES = {**DOMAIN_CASES, **SWITCH_CASES, **ADDRESS_CASES}
+# the rule (1 .. N_RULES) of each first-version damaged tree: only it may report it (selftest)
+FIRST_CASE_RULES = {
+    'star between signals': 1, 'star between names with a leading underscore': 1, 'long elaborate': 2,
+    'file without a README row': 3, 'README row without a file': 3, 'ClockDomain outside its files': 4,
+    'Instance outside its files': 5, 'address compared with a literal': 6, 'row outside the rows files': 6,
+    'synchroniser outside cdc.py': 7, 'cdc import outside cdc.py': 7,
+}
 
 
 def selftest():
@@ -361,6 +378,7 @@ def selftest():
         cases[name] = damaged(**{'fpga/hds307s/sub/' + base: text, 'fpga/README.md': GOOD_TREE['fpga/README.md'].replace('| `a.py`', '| `%s`, `a.py`' % base)})
     cases.update({name: damaged(**{a: GOOD_BLOCK + text}) for name, (rule, text) in DOMAIN_CASES.items()})
     cases.update({name: damaged(**{a: GOOD_BLOCK + text}) for name, (rule, text) in SWITCH_CASES.items()})
+    cases.update({name: damaged(**{a: GOOD_BLOCK + text}) for name, (rule, text) in ADDRESS_CASES.items()})
     n_ok = 0
     with tempfile.TemporaryDirectory() as d:
         for i, (name, files) in enumerate([('clean', GOOD_TREE)] + list(cases.items())):
@@ -370,8 +388,10 @@ def selftest():
                 open(os.path.join(tree, rel), 'w').write(text)
             msgs = failures(tree)
             good_run = (not msgs) if name == 'clean' else any(sub[name][2] in m for m in msgs) if name in sub else bool(msgs)
-            if name in NEW_CASES:                 # the rule it is made for, and no other
-                good_run = bool(rule_failures(tree)[NEW_CASES[name][0] - 1]) and sum(map(bool, rule_failures(tree))) == 1
+            rule = NEW_CASES[name][0] if name in NEW_CASES else FIRST_CASE_RULES.get(name)
+            if rule:                              # the rule it is made for, and no other
+                failed = rule_failures(tree)
+                good_run = bool(failed[rule - 1]) and sum(map(bool, failed)) == 1
             print(f'{"ok  " if good_run else "FAIL"} {name}: {msgs[0] if msgs else "no message"}')
             n_ok += good_run
     print(f'STRUCTURE SELFTEST {n_ok}/{1 + len(cases)}')

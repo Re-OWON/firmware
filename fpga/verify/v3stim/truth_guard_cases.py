@@ -1,0 +1,101 @@
+"""Self-test cases of the guards of truth.py judge() (split out of truth_selftest.py): a list whose replay gave no
+take, a directory without a pickle, the top_sha of the VERDICT line, and the register literals of truth.py against
+REG_ROWS. The helpers of truth_selftest.py are passed in (that module may run as __main__)."""
+import ast
+import contextlib
+import io
+import os
+
+import truth
+
+
+def none_take_cases(lst, write_pkl, new_dir, table):
+    """every checked-in list as a pickle whose takes are all None (the replay saw no READY): judge() prints a TAKES FAIL row
+    and its VERDICT FAIL line, and no row raises (a raise = no VERDICT line, the rows after it lost)"""
+    names = sorted(f[:-4] for f in os.listdir(os.path.join(os.path.dirname(os.path.abspath(truth.__file__)), "v3"))
+                   if f.endswith(".lst"))
+    bad = []
+    for name in names:
+        text = lst(name)
+        takes = [None] * len(truth.take_rows(text))
+        if not takes:                                # row_* lists read registers only: no take
+            continue
+        dd = new_dir("none")
+        write_pkl(dd, name, text, takes)
+        truth.ROWS.clear()
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                verdict = truth.judge(dd)
+        except (TypeError, KeyError, IndexError, ValueError) as e:
+            bad.append("%s raised %s" % (name, type(e).__name__))
+            continue
+        rows = [ln.split()[1:4] for ln in buf.getvalue().splitlines() if ln.startswith("ROW ")]
+        if verdict or ["TAKES", name, "FAIL"] not in rows or " FAIL rows=" not in buf.getvalue().splitlines()[-1]:
+            bad.append("%s: TAKES FAIL row / VERDICT FAIL missing" % name)
+    table.append(("TAKES", "damaged every list with None takes: a FAIL row, no raise (%s)" % (bad[:3] or "%d lists" % len(names)),
+                  not bad and len(names) > 0))
+    return not bad and len(names) > 0
+
+
+def empty_dir_case(new_dir, table):
+    """a directory without a pickle: judge() returns False (the VERDICT line says FAIL rows=0/0)"""
+    truth.ROWS.clear()
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        verdict = truth.judge(new_dir("empty"))
+    ok = verdict is False and " FAIL rows=0/0" in out.getvalue()
+    table.append(("VERDICT", "damaged directory without a pickle: FAIL, exit 1", ok))
+    return ok
+
+
+def literal_cases(table):
+    """REG_ROWS names every register literal of truth.py: an index of the row dicts r / w / rows / now / applied, an argument
+    of .get() and the right side of `r == ...` (the gen_list loop), as the module comment promises"""
+    with open(truth.__file__) as fh:
+        tree = ast.parse(fh.read())
+    lits = {}
+
+    def add(node):
+        if isinstance(node, ast.Constant) and type(node.value) is int and node.value >= 0x10:
+            lits.setdefault(node.value, node.lineno)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args:
+            add(node.args[0])
+        elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) \
+                and node.value.id in ("r", "w", "rows", "now", "applied"):
+            add(node.slice)
+        elif isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "r":
+            add(node.comparators[0])
+    missing = sorted((hex(a), line) for a, line in lits.items() if a not in truth.REG_ROWS)
+    ok = not missing and len(lits) > 20
+    table.append(("REGMAP", "good every register literal of truth.py is a REG_ROWS key (%s)" % (missing or len(lits)), ok))
+    return ok
+
+
+def hand_code_cases(lst, table):
+    """fe_code and take_rows against numbers worked out by hand from the rows of deep32.lst (gain a 0x3C3 = 963 / 1024, b 0x3BB =
+    955 / 1024, over threshold 127, under threshold -127, clamp values +127 / -127, offset 0, rounded to the nearest, floor on
+    a negative sum): ramp_take builds its takes from the same functions, so only fixed numbers can tell their fault"""
+    text = lst("deep32")
+    w = truth.list_rows(text)
+    by_hand = {"a": {-128: -119, -1: -1, 0: 0, 100: 94, 127: 119}, "b": {-128: -118, -1: -1, 0: 0, 100: 93, 127: 118}}
+    wrong = [(g, x, truth.fe_code(w, g, x), c) for g, cs in by_hand.items() for x, c in cs.items() if truth.fe_code(w, g, x) != c]
+    r = truth.take_rows(text)
+    rows = [(r[0][0x20], r[0][0x51], r[0][0x52], r[1][0x51], r[1][0x52]), len(r)]
+    ok = not wrong and rows == [(0x18, 0x63, 0x258, 0, 0x800), 2]
+    table.append(("FECODE", "good front-end codes and take rows equal the hand-worked numbers %s" % (wrong or rows), ok))
+    return ok
+
+
+def top_sha_cases(lst, ramp, lists_case, table):
+    """REPLAY-SHA: the VERDICT line names the pickles' top; none stored = unknown, still judged"""
+    def case(**extra):
+        res, out = lists_case("sha", {"boot": (lst("boot"), [[ramp(0.6, 600, 10)] * 2] * 2, extra)})
+        return res, out.splitlines()[-1]
+    res, line = case(top_sha="0123456789abcdef")
+    res_none, line_none = case()
+    ok = [line.endswith(" top=0123456789abcdef"),
+          line_none.endswith(" top=unknown") and len(res_none) == len(res) > 0]
+    table.extend([("REPLAY-SHA", "good top_sha in the VERDICT line", ok[0]),
+                  ("REPLAY-SHA", "damaged pickle without top_sha: unknown, judged", ok[1])])
+    return all(ok)

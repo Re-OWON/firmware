@@ -2,7 +2,8 @@
 # Register-stimulus replay (cwd = the tree root): builds the cosim model of the current top (cosim/build.sh) and
 # replays MCU register write lists on it (replay.py), all lists in parallel. Last line:
 # VERDICT v3stim PASS|FAIL lists=<ok>/<n> top=<sha> truth=<p>/<n>|none selftest=PASS|FAIL|none (truth.py rows on the replayed
-# pickles + truth_selftest.py, both run here; PASS = every list conserved, truth PASS and selftest PASS).
+# pickles + truth_selftest.py, both run here; PASS = every list conserved, truth PASS, selftest PASS, and the one top of the
+# pickles = the top.v of this build).
 #   bash fpga/verify/v3stim/run.sh
 # fpga/verify/v3stim/v3/*.lst = the lists the MCU host test writes (mcu/fpgamap/src/tests.rs v3stim_lists; it fails
 #   when a checked-in list is stale) -> fpga/build/v3stim/v3/<name>.pkl.
@@ -14,7 +15,9 @@ if [ -n "${GF_PREFLIGHT:-}" ]; then
   mkdir -p fpga/build/top; (cd fpga && "${AMARANTH_PY:?set AMARANTH_PY to the Python that has Amaranth}" -m hds307s.emit top $PWD/../fpga/build/top)
   python3 fpga/verify/cosim/vl_tie.py fpga/build/top/top.v fpga/build/top/top_vl.v
   python3 -m py_compile fpga/verify/v3stim/replay.py fpga/verify/v3stim/truth.py fpga/verify/v3stim/truth_fit.py fpga/verify/v3stim/truth_ramp.py \
-    fpga/verify/v3stim/truth_selftest.py fpga/verify/cosim/vl_tie.py
+    fpga/verify/v3stim/truth_selftest.py fpga/verify/v3stim/truth_deep_cases.py fpga/verify/v3stim/truth_guard_cases.py \
+    fpga/verify/v3stim/truth_text.py \
+    fpga/verify/cosim/vl_tie.py
   ls $D/*.lst > /dev/null
   echo "VERDICT v3stim PREFLIGHT lists=$(ls $D/*.lst | wc -l)"; exit 0
 fi
@@ -44,7 +47,10 @@ TR=$(nix-shell -p "$PY" --run "python3 -I fpga/verify/v3stim/truth.py $O" 2>&1 |
 TS=$(nix-shell -p "$PY" --run "python3 -I fpga/verify/v3stim/truth_selftest.py" 2>&1 | tee $O/truth_selftest.log | grep -o '^SELFTEST [A-Z]*' | tail -1) || true
 echo "truth: ${TR:-no 'VERDICT v3stim-truth' line ($O/truth.log)}; selftest: ${TS:-no SELFTEST line ($O/truth_selftest.log)}"
 TRUTH=$(echo "$TR" | sed -n 's/^VERDICT v3stim-truth [A-Z]* rows=\([0-9]*\/[0-9]*\).*/\1/p'); SELF=${TS#SELFTEST }
+# the pickles name the top.v on disk when they were written: that is the top of this build ($SHA, taken before the replay)
+TOPS=$(echo "$TR" | sed -n 's/^VERDICT v3stim-truth .* top=\(.*\)$/\1/p')
 R=PASS
+[ "$TOPS" = "$SHA" ] || R=FAIL
 [ $OK = $N ] || R=FAIL
 case "$TR" in *" PASS "*) ;; *) R=FAIL ;; esac
 [ "$SELF" = PASS ] || R=FAIL
