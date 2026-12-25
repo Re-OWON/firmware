@@ -682,8 +682,7 @@ fn fat_write_functions() -> Vec<String> {
     let root = env!("CARGO_MANIFEST_DIR");
     // `own_table_chain` (fat/src/table_guard.rs) allocates and writes the table file's chain; the
     // other functions of that file only read
-    let mut names =
-        ["write_sector", "update_sector", "own_table_chain"].map(String::from).to_vec();
+    let mut names = ["write_sector", "update_sector", "own_table_chain"].map(String::from).to_vec();
     for file in ["fat/src/write.rs", "fat/src/journal.rs"] {
         let text = std::fs::read_to_string(format!("{root}/../{file}")).unwrap();
         for line in text.lines().map(str::trim_start).filter(|l| l.starts_with("pub")) {

@@ -99,8 +99,8 @@ mod tests {
         let info = dec.next_frame(&mut data).unwrap();
         assert_eq!((info.width as usize, info.height as usize), (ui::WIDTH, ui::HEIGHT));
         let code3 = ui::rgb565_to_888(fpgamap::glass::code_rgb565(3).unwrap());
-        for px in data.chunks_exact(3) {
-            assert_eq!(px, code3, "every row code is 3");
+        for px in data.as_chunks::<3>().0.iter() {
+            assert_eq!(px, &code3, "every row code is 3");
         }
     }
 

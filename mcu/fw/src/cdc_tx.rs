@@ -165,7 +165,10 @@ mod tests {
         q.consumed(100);
         q.lost = true;
         q.clear();
-        assert!(!q.lost, "the mark of a reply dropped for the terminal before is not the next one's");
+        assert!(
+            !q.lost,
+            "the mark of a reply dropped for the terminal before is not the next one's"
+        );
         assert!(q.pending().is_empty());
         assert_eq!(q.room(), TxQueue::CAP);
         q.push(&[2; 1024]).unwrap();
