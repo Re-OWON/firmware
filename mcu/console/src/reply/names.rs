@@ -10,8 +10,8 @@ use fpgamap::fft::{MenuItem, Window};
 use fpgamap::start::AcqMode;
 use fpgamap::user::Setting;
 use fpgamap::window::Mode;
+use scope_core::ref_shown::Missing;
 use ui::menu::Event;
-use ui::refs::Missing;
 
 /// `name_fn!(f, Enum: A, B, ..)` = `pub fn f(Enum) -> &'static str` with an exhaustive match returning each variant's own
 /// identifier.
