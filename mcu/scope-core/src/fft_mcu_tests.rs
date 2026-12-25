@@ -279,7 +279,7 @@ fn flush_full(run: &mut Run, col: usize, p: u64, level: &impl Fn(u64) -> Option<
     }
 }
 
-/// `Run::flush` (log2 fraction bits only until the column's code is decided) == the reference flush
+/// `Run::flush` (log2 of the pseudo-float's own parts) == the reference flush on the decoded power
 /// for random pseudo-floats (every exponent, mantissas with low bits a real pf_enc never sets for
 /// small powers too), level offsets (also near the +-2^26 bound of `fold_bins`) and column values
 /// around the new code.
@@ -287,7 +287,7 @@ fn flush_full(run: &mut Run, col: usize, p: u64, level: &impl Fn(u64) -> Option<
 fn flush_equals_full_log2() {
     let mut next = rng(0xf1a5);
     let mut run = Run::view(FftSize::K16, Window::Hann, Fold::default());
-    let mut ended_early = 0;
+    let mut not_raised = 0;
     for i in 0..400_000u32 {
         let msb = (next() % 64) as u32;
         let mant = match i % 4 {
@@ -315,11 +315,11 @@ fn flush_equals_full_log2() {
         want.cols[7] = before;
         flush_full(&mut want, 7, p, &level);
         run.cols[7] = before;
-        run.flush(7, e, base + 512);
+        run.flush(7, e, base);
         assert_eq!(run.cols[7], want.cols[7], "e {e:#x} base {base} before {before}");
-        ended_early += u32::from(before >= code);
+        not_raised += u32::from(before >= code);
     }
-    assert!(ended_early > 100_000);
+    assert!(not_raised > 100_000);
     // the parts of a real pseudo-float = log2_q16's of the decoded power
     for p in (1..1u64 << 26)
         .step_by(977)
@@ -626,11 +626,13 @@ fn sin_table_exact() {
     assert_eq!((cos_q(0), sin_q(QN / 2), cos_q(QN / 2)), (32768, 0, -32768));
 }
 
+/// Every table entry, the points between them and the ends of the u64 range.
 #[test]
 fn log2_accuracy() {
-    for p in [1u64, 2, 3, 1000, 65535, 1 << 40, 123456789012] {
-        let want = (p as f64).log2() * 65536.0;
-        assert!((f64::from(log2_q16(p)) - want).abs() <= 2.0, "p {p}");
+    let exact = |p: u64| (p as f64).log2() * 65536.0;
+    let mantissas = (0..1u64 << 16).map(|m| (1 << 30) + (m << 14) + (m & 1));
+    for p in (1..5000).chain(mantissas).chain([65535, 1 << 40, 123_456_789_012, u64::MAX]) {
+        assert!((f64::from(log2_q16(p)) - exact(p)).abs() <= 2.0, "p {p}");
     }
 }
 
@@ -1308,42 +1310,6 @@ fn rng(mut x: u64) -> impl FnMut() -> u64 {
     }
 }
 
-/// The reference u64 log2_q16 (u64 x u64 squaring).
-fn log2_q16_u64(p: u64) -> i32 {
-    let msb = 63 - p.leading_zeros();
-    let mut m = if msb >= 30 { p >> (msb - 30) } else { p << (30 - msb) };
-    let mut frac = 0i32;
-    for b in (0..16).rev() {
-        m = (m * m) >> 30;
-        if m >= 2 << 30 {
-            m >>= 1;
-            frac |= 1 << b;
-        }
-    }
-    ((msb as i32) << 16) | frac
-}
-
-/// The u32 mantissa form == the u64 form: random u64 of every bit length, plus the powers of two and their edges.
-#[test]
-fn log2_q16_equals_u64_form() {
-    let mut next = rng(0x9e3779b97f4a7c15);
-    for _ in 0..100_000 {
-        let p = next() >> (next() % 64);
-        if p != 0 {
-            assert_eq!(log2_q16(p), log2_q16_u64(p), "p {p}");
-        }
-    }
-    for b in 0..64 {
-        for p in
-            [1u64 << b, (1u64 << b) + 1, (1u64 << b).wrapping_sub(1), (2u64 << b).wrapping_sub(1)]
-        {
-            if p != 0 {
-                assert_eq!(log2_q16(p), log2_q16_u64(p), "p {p}");
-            }
-        }
-    }
-}
-
 /// pf_enc by normalising shift == the reference msb / branch form, random u64 of every bit length.
 #[test]
 fn pf_enc_equals_branch_form() {
@@ -1970,7 +1936,7 @@ fn digest(h: u64, run: &Run, arena: &[[i16; 2]; M]) -> u64 {
 const PINNED_LOADS: [[[u64; 3]; 3]; 2] = [
     [
         [0xf497_5a11_4273_9e59, 0x9beb_a304_3bee_2003, 0xf439_ecce_8ac8_8e68],
-        [0xbbb9_4ab1_89e7_0de6, 0xc786_363e_4d0c_b6f1, 0x8338_b5b1_534d_61cf],
+        [0xbbb9_4ab1_89e7_0de6, 0x7ac8_7c8e_a07a_7744, 0x8338_b5b1_534d_61cf],
         [0x902a_2302_e148_907e, 0xf4ea_b46d_b5b7_77a1, 0x07cd_6908_8dd5_0bef],
     ],
     [

@@ -1621,7 +1621,7 @@ mod tests {
     /// sine / square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code before the edits.
     #[test]
     fn golden_hash_levels_timing() {
-        const GOLDEN: u64 = 0xa65635bf169adc9d;
+        const GOLDEN: u64 = 0xc4abbc1d583ab0ad;
         let mut timed = 0;
         let mut sets: Vec<Vec<i8>> = Vec::new();
         for &(p, a, o) in

@@ -13,7 +13,7 @@
 //!    from the Envelope union (Envelope fed) or else from the first frame after entry, widened by MASK_COLS columns
 //!    and MASK_ROWS rows each way (`widen`). The frame is shown unchanged; every later running frame is tested;
 //!  - lane 1 only, while Trend is on: the same 300 words are the raw i32 trend values (`trend_push`),
-//!    oldest first; the trace is drawn from them with the statistics range (`draw_trend`).
+//!    a ring; the trace is drawn from them with the statistics range (`draw_trend`).
 //!
 //! A mode change refills the words (`reset`; Envelope -> Mask re-views the union in place, same `Span` half), so a
 //! word is only ever read in the view it was written in; switching the lane-1 owner to or from Trend refills lane 1's
@@ -157,9 +157,6 @@ pub struct Feed<'a> {
     pub fft: u32,
 }
 
-const STOP_ON_FAIL: u8 = 1;
-const STOP_WANTED: u8 = 2;
-
 /// What lane 1's 300 words are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Lane1Words {
@@ -176,6 +173,8 @@ struct Tags {
     lane1_words: Lane1Words,
     /// Trend points in the ring (the newest at the last column; fewer than SPAN_COLS = the left columns are empty)
     trend_len: u16,
+    /// the ring word of column 0 (< SPAN_COLS): a push writes there and moves it one on
+    trend_head: u16,
     /// the measurement type (measure::Kind index) of the ring's points; a push of another type restarts the ring
     trend_kind: u8,
     /// the auto-scale range of the trace = the statistics (min, max) of that type; lo > hi (`NO_RANGE`) = nothing to draw; no Option: it would cost 4 B of the Hold size budget
@@ -200,10 +199,11 @@ struct Tags {
     mask_failed: u32,
     /// A Setup change left Mask; set until `take_mask_off` (the menu's Hold still says Mask until then)
     mask_off: bool,
-    /// On fail = Stop (the menu's choice, `set_on_fail_stop`) and the first failing frame asked for the stop
-    /// (`take_stop` clears it; no further frame is tested meanwhile)
-    /// (one byte: the Hold size budget, 2 bools = +4 B) bit 0 = On fail Stop, bit 1 = the stop is wanted
-    stop: u8,
+    /// On fail = Stop (the menu's choice, `set_on_fail_stop`)
+    stop_on_fail: bool,
+    /// The first failing frame under On fail = Stop asked for the RUN/STOP stop; no further frame is
+    /// tested until `take_stop` clears it
+    stop_wanted: bool,
     /// `Feed::lane1` of the last fed frame (the owner of an Envelope union's lane 1); `Trend` = lane 1 holds nothing
     /// (Trend left it or another trace took it, no frame fed since: a held record shows its own lane 1)
     lane1_fed: LaneOwner,
@@ -221,6 +221,7 @@ impl Tags {
         Tags {
             lane1_words: Lane1Words::Hold,
             trend_len: 0,
+            trend_head: 0,
             trend_kind: 0,
             trend_range: NO_RANGE,
             mode: HoldMode::Normal,
@@ -234,7 +235,8 @@ impl Tags {
             mask_tested: 0,
             mask_failed: 0,
             mask_off: false,
-            stop: 0,
+            stop_on_fail: false,
+            stop_wanted: false,
             lane1_fed: LaneOwner::Ch2,
             fft_fed: 0,
             spectrum_new: false,
@@ -317,7 +319,7 @@ impl Hold {
         self.tags.mode = mode;
         if mode == HoldMode::Mask {
             (self.tags.mask_tested, self.tags.mask_failed) = (0, 0);
-            self.tags.stop &= !STOP_WANTED;
+            self.tags.stop_wanted = false;
             if from_envelope {
                 self.tags.frozen = false;
                 self.tags.mask_lane1 = self.tags.lane1_fed;
@@ -336,14 +338,12 @@ impl Hold {
 
     /// On fail = Stop (every shadow start / measure tick from the menu).
     pub fn set_on_fail_stop(&mut self, stop: bool) {
-        self.tags.stop = (self.tags.stop & !STOP_ON_FAIL) | if stop { STOP_ON_FAIL } else { 0 };
+        self.tags.stop_on_fail = stop;
     }
 
     /// The first failing frame under On fail = Stop asked for the RUN/STOP stop: true once.
     pub fn take_stop(&mut self) -> bool {
-        let wanted = self.tags.stop & STOP_WANTED != 0;
-        self.tags.stop &= !STOP_WANTED;
-        wanted
+        core::mem::take(&mut self.tags.stop_wanted)
     }
 
     /// The lane whose Mask band is drawn as the REF R4 trace: lane 0 (CH1) when it has a band column, else
@@ -449,8 +449,10 @@ impl Hold {
             self.tags.trend_kind = kind;
             self.tags.trend_len = 0;
         }
-        self.lane1.copy_within(1.., 0);
-        self.lane1[SPAN_COLS - 1] = value as u32;
+        // column 0's word leaves the ring and is the new last column's
+        let head = usize::from(self.tags.trend_head);
+        self.lane1[head] = value as u32;
+        self.tags.trend_head = ((head + 1) % SPAN_COLS) as u16;
         self.tags.trend_len = (self.tags.trend_len + 1).min(SPAN_COLS as u16);
     }
 
@@ -461,7 +463,17 @@ impl Hold {
 
     /// The ring's points, oldest first (tests / console).
     pub fn trend_points(&self) -> impl Iterator<Item = i32> + '_ {
-        self.lane1[SPAN_COLS - self.tags.trend_len as usize..].iter().map(|&w| w as i32)
+        (self.trend_first()..SPAN_COLS).map(|col| self.trend_value(col))
+    }
+
+    /// The first column that holds a point (SPAN_COLS = none).
+    fn trend_first(&self) -> usize {
+        SPAN_COLS - usize::from(self.tags.trend_len)
+    }
+
+    /// The ring's word of column `col`.
+    fn trend_value(&self, col: usize) -> i32 {
+        self.lane1[(usize::from(self.tags.trend_head) + col) % SPAN_COLS] as i32
     }
 
     /// Draws the Trend trace into `lane` (lane 1 of the finished frame), all 300 columns from the raw ring
@@ -474,10 +486,10 @@ impl Hold {
         if lo > hi {
             return;
         }
-        let first = SPAN_COLS - self.tags.trend_len as usize;
         let mut prev: Option<i8> = None;
+        let first = self.trend_first();
         for (col, out) in lane.iter_mut().enumerate().skip(first) {
-            let row = trend_row(self.lane1[col] as i32, lo, hi);
+            let row = trend_row(self.trend_value(col), lo, hi);
             let from = prev.unwrap_or(row);
             *out = Span { top: row.max(from), bottom: row.min(from) };
             prev = Some(row);
@@ -632,7 +644,7 @@ impl Hold {
         if held {
             return;
         }
-        if self.tags.stop & STOP_WANTED != 0 {
+        if self.tags.stop_wanted {
             return; // the stop is on its way: the first failing record stays the last tested
         }
         self.tags.fed_gen = feed.gen;
@@ -643,8 +655,8 @@ impl Hold {
             lane_fails(&self.lane0, &frame[0]) || (lane1 && lane_fails(&self.lane1, &frame[1]));
         self.tags.mask_tested = self.tags.mask_tested.wrapping_add(1);
         self.tags.mask_failed = self.tags.mask_failed.wrapping_add(u32::from(fail));
-        if fail && self.tags.stop & STOP_ON_FAIL != 0 {
-            self.tags.stop |= STOP_WANTED;
+        if fail && self.tags.stop_on_fail {
+            self.tags.stop_wanted = true;
         }
     }
 
