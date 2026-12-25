@@ -10,7 +10,7 @@ use crate::pass::state::{
     AcqState, FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState, Work,
 };
 use crate::pass::timers::upgrade_state;
-use crate::{Hw, dmm_link, msc, spi_flash};
+use crate::{Hw, dmm_link, drive_flash, msc};
 use console::reply::device as reply;
 use console::{DeviceCmd, Line};
 
@@ -146,7 +146,7 @@ fn stat_line(out: &mut Line, hw: &Hw, disk: &msc::Disk, files: &FileState) {
     use reply::{SpiState, Stat, stat};
     let spi = match &hw.flash {
         Ok(chip) => SpiState::Id(chip.id()),
-        Err(spi_flash::FlashError::WrongId(id)) => SpiState::WrongId(*id),
+        Err(drive_flash::FlashError::WrongId(id)) => SpiState::WrongId(*id),
         Err(_) => SpiState::InitFailed,
     };
     stat(

@@ -2,7 +2,7 @@
 //! (drivers/src/nor_host.rs).
 
 use crate::drive::Drive;
-use crate::spi_flash::{self, SECTOR_SIZE};
+use crate::drive_flash::{self, SECTOR_SIZE};
 use crate::{clock, gpio};
 use drivers::nor_host::Wear;
 use fat::Disk;
@@ -11,15 +11,15 @@ const AT: u32 = 5 * SECTOR_SIZE as u32;
 
 /// A drive whose sector `AT` holds `old` and gets `new` by a file write: the wear of it.
 fn file_write(old: &fat::Sector, new: &fat::Sector) -> Wear {
-    let mut image = vec![0xA5; spi_flash::CAPACITY as usize];
+    let mut image = vec![0xA5; drive_flash::CAPACITY as usize];
     image[AT as usize..][..SECTOR_SIZE].copy_from_slice(old);
-    spi_flash::host::load(image.clone());
-    let flash = spi_flash::host::flash(clock::host::clock());
+    drive_flash::host::load(image.clone());
+    let flash = drive_flash::host::flash(clock::host::clock());
     let port = gpio::host_port_a();
     Drive::boot(Some(&flash), &port, &mut || {}).write_sector(AT, new).unwrap();
     image[AT as usize..][..SECTOR_SIZE].copy_from_slice(new);
-    assert!(spi_flash::host::image() == image, "the new sector, and nothing beside it");
-    spi_flash::host::wear()
+    assert!(drive_flash::host::image() == image, "the new sector, and nothing beside it");
+    drive_flash::host::wear()
 }
 
 #[test]
@@ -51,17 +51,17 @@ fn a_sector_that_sets_a_bit_is_erased_once() {
 fn a_struck_out_sector_is_erased_even_when_the_image_only_clears_bits() {
     let mut old = [0xFF; SECTOR_SIZE];
     old[1] = 0x0F;
-    spi_flash::host::load(vec![0xFF; spi_flash::CAPACITY as usize]);
-    let flash = spi_flash::host::flash(clock::host::clock());
+    drive_flash::host::load(vec![0xFF; drive_flash::CAPACITY as usize]);
+    let flash = drive_flash::host::flash(clock::host::clock());
     let port = gpio::host_port_a();
     let kick: &mut dyn FnMut() = &mut || {};
     flash.update_sector(&port, AT, &old, kick).unwrap();
     let mut new = old;
     new[300] = 0x7F;
-    let before = spi_flash::host::wear().erases;
+    let before = drive_flash::host::wear().erases;
     assert!(flash.program(&port, AT, &[0; 3], kick).is_ok());
     flash.update_sector(&port, AT, &new, kick).unwrap();
-    assert_eq!(spi_flash::host::wear().erases - before, 1);
+    assert_eq!(drive_flash::host::wear().erases - before, 1);
 }
 
 /// The SPI flags stop coming, in the middle of a command or before it: every operation ends with
@@ -70,11 +70,11 @@ fn a_struck_out_sector_is_erased_even_when_the_image_only_clears_bits() {
 fn a_stuck_spi_block_ends_every_operation_with_an_error() {
     use drivers::nor::NorError::Timeout;
     use drivers::nor_host::HostSpi;
-    let stuck = Err(spi_flash::FlashError::Nor(Timeout));
+    let stuck = Err(drive_flash::FlashError::Nor(Timeout));
     let old = [0xA5; SECTOR_SIZE];
     for bytes in [0, 1, 4, 100] {
-        spi_flash::host::load(vec![0xA5; spi_flash::CAPACITY as usize]);
-        let flash = spi_flash::host::flash(clock::host::clock());
+        drive_flash::host::load(vec![0xA5; drive_flash::CAPACITY as usize]);
+        let flash = drive_flash::host::flash(clock::host::clock());
         let port = gpio::host_port_a();
         let stall = || HostSpi::Drive.stall_after(Some(bytes));
         let mut buf = [0; SECTOR_SIZE];

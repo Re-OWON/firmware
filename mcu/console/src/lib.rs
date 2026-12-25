@@ -61,7 +61,8 @@ pub const DUMP_PAGE: usize = 128;
 
 pub const DUMP_PAGES_MAX: u32 = 65536 / DUMP_PAGE as u32 - 1;
 
-/// SREAD? geometry (= spi_flash SECTOR_SIZE / CAPACITY, checked by a const assert in the fw): 2048 sectors of 4096 B, 32 pages of 128 B.
+/// SREAD? geometry (= drive_flash SECTOR_SIZE / CAPACITY, checked by a const assert in the fw):
+/// 2048 sectors of 4096 B, 32 pages of 128 B.
 pub const SREAD_SECTORS: u32 = 2048;
 
 pub const SREAD_PAGE: usize = 128;

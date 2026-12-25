@@ -55,6 +55,14 @@ mod adc;
 mod build_id;
 mod cdc_tx;
 #[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
+mod config_flash;
+#[cfg_attr(
     not(feature = "debug-cmds"),
     expect(
         unused_imports,
@@ -131,14 +139,6 @@ mod settings_io;
     )
 )]
 mod shadow;
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
-mod spi1_flash;
 #[cfg(test)]
 mod spi_flash_tests;
 #[cfg_attr(
@@ -184,7 +184,7 @@ mod usb;
 #[path = "../../usbd/tests/model/mod.rs"]
 mod usbd_model;
 use console_cmd::console_dispatch;
-use drivers::{clock, gpio, msc, nor, ports, spi_flash};
+use drivers::{clock, drive_flash, gpio, msc, nor, ports};
 use fpgamap::glass::display;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::glass::shot_compare;
@@ -260,8 +260,8 @@ pub(crate) struct Hw {
     pub(crate) uptime: uptime::Uptime,
     pub(crate) dma: dma::Dma,
     pub(crate) keys: keypad::Keypad,
-    pub(crate) flash: Result<spi_flash::SpiFlash, spi_flash::FlashError>,
-    pub(crate) spi1: spi1_flash::Spi1Flash,
+    pub(crate) flash: Result<drive_flash::SpiFlash, drive_flash::FlashError>,
+    pub(crate) spi1: config_flash::Spi1Flash,
     /// RCU_RSTSCK at reset (`UP?`)
     pub(crate) reset_flags: u32,
     pub(crate) rcu: ports::Rcu,
@@ -349,7 +349,7 @@ fn main() -> ! {
         ports::PortE::new(dp.GPIOE),
     );
     let fpga = Fpga::new(fpga_bus::FpgaBus::new(dp.EXMC, &dp.RCU, &gpiod, &gpioe, || {
-        spi1_flash::release_pins(&gpiob);
+        config_flash::release_pins(&gpiob);
     }));
     let battery = adc::BatteryAdc::new(dp.ADC0, &dp.RCU, &gpiob, &gpioc);
     let uptime = uptime::Uptime::new(clock.now_cycles());
@@ -358,8 +358,8 @@ fn main() -> ! {
     let keys = keypad::Keypad::new(&dp.RCU, &gpioc, &gpioe, clock.now_cycles());
 
     // SPI0 flash (drive 1:). Without it the console still runs (no mass storage).
-    let flash = spi_flash::SpiFlash::new(dp.SPI0, &dp.RCU, &mut port_a, clock);
-    let spi1 = spi1_flash::Spi1Flash::new(dp.SPI1, &dp.RCU, clock);
+    let flash = drive_flash::SpiFlash::new(dp.SPI0, &dp.RCU, &mut port_a, clock);
+    let spi1 = config_flash::Spi1Flash::new(dp.SPI1, &dp.RCU, clock);
     // the drivers and the peripheral blocks the loop still names
     let mut hw = Hw {
         port_a,

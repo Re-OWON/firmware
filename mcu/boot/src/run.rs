@@ -2,12 +2,12 @@
 
 use crate::chip::Hardware;
 use crate::clock::{self, Clock};
+use crate::drive_flash::{SECTOR_SIZE, SpiFlash};
 #[cfg(not(feature = "swap"))]
 use crate::gpio::PinMode;
 use crate::gpio::PortA;
 #[cfg(not(feature = "swap"))]
 use crate::ports::PortC;
-use crate::spi_flash::{SECTOR_SIZE, SpiFlash};
 #[cfg(not(feature = "swap"))]
 use boot::update;
 use boot::{ReadFault, Source};

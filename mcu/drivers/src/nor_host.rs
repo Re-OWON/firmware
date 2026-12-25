@@ -132,7 +132,7 @@ impl Chip {
 
 std::thread_local! {
     static DRIVE: RefCell<Chip> =
-        const { RefCell::new(Chip::new(crate::spi_flash::JEDEC_GD25Q64)) };
+        const { RefCell::new(Chip::new(crate::drive_flash::JEDEC_GD25Q64)) };
     static CONFIGURATION: RefCell<Chip> = const { RefCell::new(Chip::new(0x00EF_4016)) };
 }
 

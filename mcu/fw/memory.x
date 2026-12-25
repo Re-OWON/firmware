@@ -138,7 +138,7 @@ SECTIONS
     /* fw console-only fns (RELOAD; S1E / S1W) and the settings saver's per-pass note (C20, ex `.text.slow.*`
        attributes). Saver::note (200 B: one compare of the saved form) runs once per pass from the hot pass_files stub;
        kept cold: a few us of slow-flash fetch in a 4.5 ms pass target (HYPOTHESIS, not measured) vs 200 B fast flash */
-    *(.text.*11fpga_reload6reload* .text.*10spi1_flash*9Spi1Flash8bus_gate* .text.*10spi1_flash*9Spi1Flash10sample_bus*
+    *(.text.*11fpga_reload6reload* .text.*12config_flash*9Spi1Flash8bus_gate* .text.*12config_flash*9Spi1Flash10sample_bus*
       .text.*11settings_io*5Saver4note*);
     /* cold key-policy fns of app::controls (setting change / SCPI / chord / one arrow press): symbol-specific, the module
        itself stays in the hot block below (this statement is textually first, so it wins) */

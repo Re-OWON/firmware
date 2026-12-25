@@ -2,10 +2,10 @@
 //! configuration flash, the battery floor, the page on the screen. It runs before USB attaches and
 //! before the main loop, so neither the host, the console, the power key nor the auto power-off can
 //! reach a half-written slot; the watchdog is served by the kick.
+use crate::config_flash::Spi1Error;
 use crate::pass::battery::BatterySource;
 use crate::pass::menu_effects::set_update_flag;
 use crate::pass::state::{PowerState, Store, Time, UiState};
-use crate::spi1_flash::Spi1Error;
 use crate::{Hw, clock, msc, status_page};
 use app::flashwin::last_image_runs;
 use files::fpga_update::{ConfigFlash, Step, Update, WriteError};
@@ -21,7 +21,7 @@ const PERCENT_STEP: u32 = 5;
 struct Board<'a> {
     fpga: &'a mut crate::Fpga,
     dma: &'a mut crate::dma::Dma,
-    spi1: &'a crate::spi1_flash::Spi1Flash,
+    spi1: &'a crate::config_flash::Spi1Flash,
     gpiob: &'a crate::ports::PortB,
     battery: BatterySource<'a>,
     ui: &'a mut UiState,

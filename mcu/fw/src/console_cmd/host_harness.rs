@@ -1,19 +1,21 @@
 //! FWHOST host test harness of
 //! the fw. The fw's own boot (main.rs `boot`) and loop body (main.rs `main_pass`) run on the host: fpga-model `RegFile`
-//! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (testdata/drive.rs; spi_flash.rs
-//! `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the power key pressed by gpio.rs `host_power_key`, the
-//! USB classes on the USBD register model with a PC attached (usb.rs `host`); the GPIO
-//! ports, the RCU, the keypad, the DMM link's USART and DMA0 on register blocks in RAM (drivers `host`).
-//! The harness keeps no pass order of its own: a harness pass = one `main_pass` at the next fw time step.
-//! Console lines in, reply lines out (`Harness::line`): the PC sends the line's packets to the CDC port and
-//! reads its IN endpoint after every pass. A line of a domain whose handler reaches a driver without host double
-//! panics before it runs (no silent skip). Routed: the lines of `Harness::routed`.
-//! Test `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script (`--host`).
+//! as the FPGA bus (`HostFpga`, main.rs `Fpga`), the SPI0 drive as a RAM image (testdata/drive.rs;
+//! drive_flash.rs `host`), the DWT counter and the watchdog as host doubles (clock.rs `host`), the
+//! power key pressed by gpio.rs `host_power_key`, the USB classes on the USBD register model with a
+//! PC attached (usb.rs `host`); the GPIO ports, the RCU, the keypad, the DMM link's USART and DMA0
+//! on register blocks in RAM (drivers `host`). The harness keeps no pass order of its own: a
+//! harness pass = one `main_pass` at the next fw time step. Console lines in, reply lines out
+//! (`Harness::line`): the PC sends the line's packets to the CDC port and reads its IN endpoint
+//! after every pass. A line of a domain whose handler reaches a driver without host double panics
+//! before it runs (no silent skip). Routed: the lines of `Harness::routed`. Test `fwhost_stdio`
+//! (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script
+//! (`--host`).
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
 use crate::usbd_model::Handshake;
 use crate::{
-    Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
-    spi1_flash, uptime, usb,
+    Hw, State, adc, clock, config_flash, dma, dmm_link, drive_flash, gpio, keypad, ports,
+    power_key, shadow, uptime, usb,
 };
 use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ProbeCmd, ScreenCmd, SelfcalCmd};
 use core::mem::MaybeUninit;
@@ -126,12 +128,12 @@ fn host_hw(clock: clock::Clock) -> Hw {
         uptime: uptime::Uptime::new(clock.now_cycles()),
         dma,
         keys: keypad::Keypad::host(&gpioc, &gpioe, clock.now_cycles()),
-        flash: Ok(spi_flash::host::flash(clock)),
+        flash: Ok(drive_flash::host::flash(clock)),
         spi1: {
             // programmed cells: every start looks whether slot A holds an image
             drivers::nor_host::HostSpi::Configuration
                 .load(vec![0; fpgamap::image::SLOT_B_END as usize]);
-            spi1_flash::Spi1Flash::host(dp.SPI1, clock)
+            config_flash::Spi1Flash::host(dp.SPI1, clock)
         },
         reset_flags: 0,
         rcu: ports::Rcu::new(drivers::host::block()),
@@ -148,7 +150,7 @@ fn host_owners() -> (&'static mut Owners, Buffers) {
     // SAFETY: every field of `Owners` is a `MaybeUninit`, so the uninitialised struct is a valid value.
     let slots = unsafe { slot::<Owners>().assume_init_mut() };
     let bufs = Buffers {
-        msc_block: leak([0u8; spi_flash::SECTOR_SIZE]),
+        msc_block: leak([0u8; drive_flash::SECTOR_SIZE]),
         usb: UsbBufs {
             bus: slot(),
             transport: leak([0u8; 512]),
@@ -223,7 +225,7 @@ impl Harness {
 
     /// `boot` without the passes after it: the FPGA log holds exactly the bus accesses of main.rs `boot`.
     pub(crate) fn boot_bare(image: Vec<u8>) -> Harness {
-        spi_flash::host::load(image);
+        drive_flash::host::load(image);
         clock::host::set_ms(0);
         usb::host::power_up();
         let hw = leak(host_hw(clock::host::clock()));
@@ -517,7 +519,7 @@ mod tests {
         image[RECORD + 8..RECORD + 12].copy_from_slice(&crc.to_le_bytes());
         image[FAT..FAT + fat::SECTOR].fill(0xFF);
         let _h = Harness::boot_bare(image);
-        let after = spi_flash::host::image();
+        let after = drive_flash::host::image();
         assert_eq!(after[RECORD + 12..RECORD + 16], [0; 4], "record done");
         // the clusters in use before the cut are linked as before (the boot's own files take free ones)
         let used = whole.iter().rposition(|&b| b != 0).unwrap();
@@ -567,7 +569,8 @@ mod tests {
         h.line("KEY F2");
         h.passes(200);
         assert_eq!(gen_shape(&mut h), "FILE1", "slot 2 is missing: the shown shape stays FILE1");
-        spi_flash::host::load(drive_with(&[("ARB1.CSV", ARB1), ("ARB2.CSV", ARB1)])); // the PC copied ARB2.CSV
+        // the PC copied ARB2.CSV
+        drive_flash::host::load(drive_with(&[("ARB1.CSV", ARB1), ("ARB2.CSV", ARB1)]));
         h.s.usb.disk.count_host_write();
         h.passes(200);
         h.line("KEY F2");
@@ -581,7 +584,7 @@ mod tests {
     fn fwhost_setting_save_failure_shows_a_failure_note() {
         let mut h = Harness::boot(drive_with(&[]));
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
-        spi_flash::host::load(drive_with(&[])); // the PC deleted SYSTEM/NSETUP.BIN
+        drive_flash::host::load(drive_with(&[])); // the PC deleted SYSTEM/NSETUP.BIN
         let s = &mut h.s;
         let (hw, mut work, ..) = s.split();
         crate::pass::keys::setting_act(hw, &mut work, h.ms, ui::menu::Act::SaveSetting);
