@@ -219,9 +219,6 @@ pub struct Instrument {
     pub dmm_changed: bool,
     /// The DMM screen state (fw DMM_UI): last frame, hold, range goal.
     pub dmm: Session,
-    /// The REL / AUTO state a `:DMM` set asked for, kept until a frame shows it or `ASK_FRAMES` frames passed (the
-    /// chip takes REL and AUTO-off as key presses: a set sent again before the frame shows the first must not press twice).
-    pub(super) dmm_ask: DmmAsk,
     pub version: &'static str,
     pub serial: &'static str,
     /// A `:MEASurement:CHn:GAIN? / PHASe? / DELay?` was asked since the last `*RST`: its one owner; the fw passes it
@@ -388,31 +385,6 @@ pub enum ScreenRead<'c> {
     NoRecord,
 }
 
-/// A flag a `:DMM` set asked for and the frame count (`Session::frames`) it was asked at.
-#[derive(Clone, Copy, Default)]
-pub(super) struct DmmAsk {
-    pub rel: Option<(bool, u32)>,
-    pub auto: Option<(bool, u32)>,
-}
-
-/// Frames a key press may take to show in the chip's flags (twice the settle wait of a range goal); after that the
-/// frame flag is the state again, so a press the chip refused does not hold a wrong answer.
-pub(super) const ASK_FRAMES: u32 = ::dmm::SWITCH_SETTLE_FRAMES as u32;
-
-impl DmmAsk {
-    /// The state of a flag: the asked one while its frame has not shown it and fewer than `ASK_FRAMES` frames
-    /// passed (a smaller frame count = a new DMM start: expired), else `shown`; an ask that ended is dropped.
-    pub(super) fn state(ask: &mut Option<(bool, u32)>, frames: u32, shown: bool) -> bool {
-        match *ask {
-            Some((on, at)) if on != shown && frames >= at && frames - at < ASK_FRAMES => on,
-            _ => {
-                *ask = None;
-                shown
-            }
-        }
-    }
-}
-
 /// The model name: the one source of `:MODel?` and `*IDN?` (the DMM has no variant, C10).
 pub const MODEL: &str = "HDS307S";
 
@@ -422,7 +394,6 @@ impl Instrument {
             pending: Pending::new(),
             dmm_changed: false,
             dmm: Session::new(),
-            dmm_ask: DmmAsk::default(),
             version,
             serial,
             pair_asked: false,
@@ -767,7 +738,6 @@ impl Common for Remote<'_> {
         // measurements and DATALEN read as fresh for the rest of the message: Pending::reset)
         self.pending.reset = true;
         self.dmm.drop_plan();
-        self.dmm_ask = DmmAsk::default();
         self.suspended = Suspended::Idle;
         self.pair_asked = false;
     }

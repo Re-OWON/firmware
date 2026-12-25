@@ -1,9 +1,8 @@
 //! DMM nodes (DMM mode with a running link).
 
-use super::{DmmAsk, Instrument, Mode, Remote, TreeItem, on_off, sci};
+use super::{Instrument, Mode, Remote, TreeItem, on_off, sci};
 use ::dmm::{
-    Func, GOAL_PRESSES, Group, Plan, RangeGoal, Reading, SWITCH_SETTLE_FRAMES, SetKeys, State,
-    Target,
+    Func, GOAL_PRESSES, Group, Plan, RangeGoal, Reading, SWITCH_SETTLE_FRAMES, State, Target,
 };
 use core::fmt::{self, Write};
 use scpi::{Call, Error, Node, Response};
@@ -48,9 +47,6 @@ fn switch_to(i: &mut Remote, t: Target) -> Result<bool, Error> {
         return Ok(false);
     }
     queue_keys(i, p, Some(t.reached_from(from)))?;
-    // a function or input switch resets the chip's flags: REL off, auto range
-    let frames = i.dmm.frames();
-    i.dmm_ask = DmmAsk { rel: Some((false, frames)), auto: Some((true, frames)) };
     Ok(true)
 }
 
@@ -132,35 +128,12 @@ pub(super) fn dmm_conf_group_query(
     Ok(())
 }
 
-/// A flag as the chip will show it: the asked state while the keys of the sets are on their way,
-/// then until a frame
-/// shows it (`DmmAsk::state`); `shown` again once a panel key or a new start ended them.
-fn flag_state(dmm: &::dmm::Session, ask: &mut Option<(bool, u32)>, shown: bool) -> bool {
-    match dmm.set_keys() {
-        SetKeys::None => *ask = None,
-        SetKeys::Waiting => return ask.map_or(shown, |(on, _)| on),
-        SetKeys::Sent(at) => *ask = ask.map(|(on, asked)| (on, asked.max(at))),
-    }
-    DmmAsk::state(ask, dmm.frames(), shown)
-}
-
-fn rel_state(i: &mut Remote) -> bool {
-    let inst = &mut *i.inst;
-    flag_state(&inst.dmm, &mut inst.dmm_ask.rel, inst.dmm.rel_active())
-}
-
-/// AUTO range (`flag_state`); off while a manual range is being reached.
-fn auto_state(i: &mut Remote, r: &Reading) -> bool {
-    let inst = &mut *i.inst;
-    inst.dmm.range_goal().is_none() && flag_state(&inst.dmm, &mut inst.dmm_ask.auto, r.auto)
-}
-
 fn dmm_rel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let on = call.params.boolean()?;
     call.params.done()?;
     dmm_reading(i)?;
     // a REL key press toggles: pressed only when the state the chip will show differs from the asked one
-    if rel_state(i) != on {
+    if i.dmm.rel_after_sets() != on {
         // the press would end a manual range that is still being reached
         if i.dmm.range_goal().is_some() {
             return Err(Error::SETTINGS_CONFLICT);
@@ -168,7 +141,7 @@ fn dmm_rel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         let state = i.dmm.state_after_sets();
         let p = ::dmm::rel_plan(state, i.dmm.hold()).ok_or(Error::SETTINGS_CONFLICT)?;
         queue_keys(i, p, None)?;
-        i.dmm_ask.rel = Some((on, i.dmm.frames()));
+        i.dmm.ask_rel(on);
     }
     Ok(())
 }
@@ -176,41 +149,42 @@ fn dmm_rel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 fn dmm_rel_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_reading(i)?;
-    let on = rel_state(i);
-    on_off(out, on)
+    on_off(out, i.dmm.rel_after_sets())
 }
 
-/// Auto range: one AUTO press, none when the last waiting key is that press.
+/// Auto range: one AUTO press, none when the last waiting key is that press; a manual range that is
+/// still being reached ends in both cases.
 fn press_auto(i: &mut Remote) -> Result<(), Error> {
-    if !i.dmm.auto_waits() {
+    if i.dmm.auto_waits() {
+        i.dmm.key_pressed();
+        i.dmm_changed = true;
+    } else {
         queue_keys(i, ::dmm::auto_plan(), None)?;
     }
-    i.dmm.set_range_goal(None);
-    i.dmm_ask.auto = Some((true, i.dmm.frames()));
+    i.dmm.ask_auto(true);
     Ok(())
 }
 
 fn dmm_auto_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let on = call.params.boolean()?;
     call.params.done()?;
-    let r = dmm_reading(i)?;
+    dmm_reading(i)?;
     if on {
         press_auto(i)?;
-    } else if auto_state(i, &r) {
+    } else if i.dmm.auto_after_sets() {
         // one RANGE press leaves auto range: pressed only while the chip will still show auto
         let state = i.dmm.state_after_sets();
         let p = ::dmm::range_plan(state).ok_or(Error::SETTINGS_CONFLICT)?;
         queue_keys(i, p, None)?;
-        i.dmm_ask.auto = Some((false, i.dmm.frames()));
+        i.dmm.ask_auto(false);
     }
     Ok(())
 }
 
 fn dmm_auto_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    let r = dmm_reading(i)?;
-    let on = auto_state(i, &r);
-    on_off(out, on)
+    dmm_reading(i)?;
+    on_off(out, i.dmm.auto_after_sets())
 }
 
 /// What a `RANGe` word asks: an input of the voltage / current group (`low` = mV / mA), optionally a manual range

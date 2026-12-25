@@ -82,6 +82,13 @@ impl Meter {
         }
     }
 
+    /// The RANGE presses of the range goal arrived: the chip shows the manual range.
+    fn range_reached(&mut self) {
+        assert!(self.session.range_goal().is_some());
+        self.session.set_range_goal(None);
+        self.chip.auto = false;
+    }
+
     fn func(&self) -> Func {
         self.chip.func.unwrap()
     }
@@ -219,4 +226,97 @@ fn a_panel_key_replaces_the_keys_of_the_sets() {
     m.session.queue(dmm::auto_plan());
     assert_eq!(m.session.queued(), Some(dmm::auto_plan()));
     assert_eq!(m.send(":DMM:REL?"), "OFF");
+}
+
+/// A manual range on another function, reached long after the function switch brought auto range.
+fn on_a_reached_range() -> Meter {
+    let mut m = Meter::new();
+    m.send(":DMM:CONF RES");
+    m.show(6);
+    m.send(":DMM:RANG 20V");
+    m.show(6);
+    m.range_reached();
+    m.show(6);
+    m
+}
+
+#[test]
+fn a_reached_manual_range_reads_manual_behind_a_rel_press() {
+    assert_eq!(on_a_reached_range().send(":DMM:REL ON;:DMM:AUTo?"), "OFF");
+}
+
+#[test]
+fn auto_off_keeps_a_reached_manual_range_behind_a_rel_press() {
+    let mut m = on_a_reached_range();
+    m.send(":DMM:REL ON;:DMM:AUTo OFF");
+    m.bench.no_error();
+    let rel = ::dmm::rel_plan(m.session.state(), false);
+    assert_eq!(m.session.queued(), rel, "no RANGE press");
+}
+
+/// A manual range ends the auto state asked just before it.
+#[test]
+fn a_manual_range_replaces_an_auto_range_asked_before() {
+    let mut m = Meter::new();
+    m.send(":DMM:AUTo ON;:DMM:RANG 20V");
+    m.send_keys();
+    m.range_reached();
+    m.show(1);
+    assert_eq!(m.send(":DMM:AUTo?"), "OFF");
+}
+
+/// REL switched off on the panel, or by leaving and entering the meter, is off for the next set.
+#[test]
+fn rel_ended_off_the_sets_is_pressed_again() {
+    let panel_key = |m: &mut Meter| {
+        m.session.key_pressed();
+        m.session.queue(::dmm::rel_plan(m.session.state(), false).unwrap());
+    };
+    let new_entry = |m: &mut Meter| {
+        m.session.leave();
+        m.session.enter();
+        m.chip.rel = false;
+    };
+    type Ending = fn(&mut Meter);
+    let ends: [(&str, Ending); 2] = [("panel", panel_key), ("entry", new_entry)];
+    let pressed = ends.map(|(how, end)| {
+        let mut m = Meter::new();
+        m.send(":DMM:REL ON");
+        m.show(6);
+        end(&mut m);
+        m.show(6);
+        assert!(!m.chip.rel, "{how}");
+        m.send(":DMM:AUTo ON;:DMM:REL ON");
+        m.send_keys();
+        m.bench.no_error();
+        (how, m.chip.rel)
+    });
+    assert_eq!(pressed, [("panel", true), ("entry", true)]);
+}
+
+/// A REL press the chip did not take is given up after its own frames, whatever is set meanwhile.
+#[test]
+fn a_later_set_does_not_renew_a_refused_rel() {
+    let mut m = Meter::new();
+    m.send(":DMM:REL ON");
+    m.send_keys();
+    m.chip.rel = false;
+    m.show(2);
+    assert_eq!(m.send(":DMM:AUTo ON;:DMM:REL?"), "ON", "its frames still run");
+    m.show(2);
+    assert_eq!(m.send(":DMM:REL?"), "OFF");
+}
+
+/// The AUTO press that still waits serves the later set too; the manual range between them ends.
+#[test]
+fn auto_range_behind_a_waiting_auto_press_ends_the_manual_range() {
+    let mut m = Meter::new();
+    for set in [":DMM:AUTo ON", ":DMM:AUTo ON", ":DMM:RANG 20V", ":DMM:AUTo ON"] {
+        m.send(set);
+    }
+    assert_eq!(m.session.range_goal(), None);
+    m.show(6);
+    assert!(m.chip.auto);
+    assert_eq!(m.send(":DMM:AUTo?"), "ON");
+    m.bench.no_error();
 }
