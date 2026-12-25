@@ -245,10 +245,8 @@ fn own_spans(pops: &[u16], lane: usize, mode: fpgamap::window::Mode) -> String {
         &mut out,
         r.y[lane],
         Style::of(r.vectors, mode),
-        0,
-        COLS as u16 - 1,
-        pops.len() as u32,
-        0,
+        pops.len() as u16,
+        (0, 0),
     );
     pops.iter().for_each(|&p| cs.push(p as u8 as i8));
     cs.finish();

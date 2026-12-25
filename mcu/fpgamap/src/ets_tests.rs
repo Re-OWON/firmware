@@ -125,17 +125,13 @@ impl Rec<'_> {
 /// The lane drawn from the bin means through ColumnSpans (the locked draw of `ets_lane`).
 fn bins_frame(hold: &Hold, lane: usize, acq: &Acq, win: &Window) -> [Span; SPAN_COLS] {
     let mut out = [EMPTY; SPAN_COLS];
-    let (miss, tail) = Partial::Whole.mask(acq, win);
     let mut cs = ColumnSpans::new(
         &mut out,
         ChanY::default(),
         Style::of(true, win.mode),
-        0,
-        crate::window::COLS as u16 - 1,
-        u32::from(win.win_len),
-        miss,
-    )
-    .tail(tail);
+        win.win_len,
+        Partial::Whole.mask(acq, win),
+    );
     hold.ets_points(lane, |v| cs.push(v));
     cs.finish();
     out

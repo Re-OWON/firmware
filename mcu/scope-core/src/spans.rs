@@ -1,7 +1,7 @@
 //! The MCU's trace spans of the display window, streamed: one `push` per window point, without a
 //! sample buffer. The compositor shows the spans the MCU writes into its span port.
 //!
-//! Point n of npts lies in column x0 + floor(n * ncol / npts); with npts < ncol each point has
+//! Point n of npts lies in column floor(n * SPAN_COLS / npts); with npts < SPAN_COLS each point has
 //! its own column and the rest stays empty. A column's span runs from the lowest to the highest y
 //! (`ChanY::y`) of its points; `Style` names what it takes from its neighbours.
 //! Points n < `miss` (a roll has not written them yet) are not drawn: a column that closes with one
@@ -102,126 +102,80 @@ impl Style {
     }
 }
 
-/// One channel's span builder over one display window. `push` every window point in order, then `finish`.
+/// One channel's span builder over one display window, all `SPAN_COLS` columns. `push` every window
+/// point in order, then `finish`.
 pub struct ColumnSpans<'a> {
     out: &'a mut [Span; SPAN_COLS],
     y: ChanY,
     style: Style,
-    ncol: u32,
     npts: u32,
+    /// The drawn points: first, and first after them (`set_mask`).
     miss: u32,
-    /// first point after the drawn part (npts - tail, `tail`: a cut deep record's unwritten points)
     end: u32,
-    acc: u32,
-    col: usize,
-    n: u32,
-    top: i8,
-    bottom: i8,
-    open: bool,
-    y_prev: i8,
-    /// The Join column before `col`, written when the next point arrives.
-    pend: Option<Span>,
+    pos: ColumnPos,
 }
 
-/// The binning position of a `ColumnSpans` after the points pushed so far (`pos`; `kept` + `at` continue there): a
-/// window drawn over several calls (fpgamap spans::display_math_piece, a Math display read in plan steps).
-/// 14 B (kept in the shadow run, fw AcqState): the window's fixed parts are the caller's (the same `kept` arguments),
-/// `npts` <= u16::MAX, a pending (Join) column is the one before `col`.
+/// The binning position of a `ColumnSpans` after the points pushed so far (`pos`; `kept` continues
+/// there): a window drawn over several calls (fpgamap spans::display_math_piece, a Math display
+/// read in plan steps). 14 B, kept in the shadow run.
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnPos {
     acc: u16,
+    /// Points pushed.
     n: u16,
     col: u16,
     top: i8,
     bottom: i8,
     y_prev: i8,
     open: bool,
+    /// The Join column before `col`, written when the next point arrives.
     pend: Option<Span>,
 }
 
+impl ColumnPos {
+    const START: ColumnPos =
+        ColumnPos { acc: 0, n: 0, col: 0, top: 0, bottom: 0, y_prev: 0, open: false, pend: None };
+}
+
 impl<'a> ColumnSpans<'a> {
-    /// `out` is cleared to EMPTY; columns x0 ..= x1 (x1 < SPAN_COLS); `npts` = window points (win_len);
-    /// `miss` = leading points not written yet (roll), 0 otherwise.
+    /// `out` is cleared to EMPTY; `npts` = window points (win_len); `mask` = `set_mask`'s.
     pub fn new(
         out: &'a mut [Span; SPAN_COLS],
         y: ChanY,
         style: Style,
-        x0: u16,
-        x1: u16,
-        npts: u32,
-        miss: u32,
+        npts: u16,
+        mask: (u32, u32),
     ) -> Self {
         out.fill(EMPTY);
-        Self::kept(out, y, style, x0, x1, npts, miss)
+        Self::kept(out, y, style, npts, mask, ColumnPos::START)
     }
 
-    /// `new` with `out` kept as it is: the window's later part (`at` the `pos` of its earlier part).
+    /// The window's later part: `out` as its earlier part left it, continued at that part's `pos`;
+    /// the other arguments are the earlier part's.
     pub fn kept(
         out: &'a mut [Span; SPAN_COLS],
         y: ChanY,
         style: Style,
-        x0: u16,
-        x1: u16,
-        npts: u32,
-        miss: u32,
+        npts: u16,
+        mask: (u32, u32),
+        pos: ColumnPos,
     ) -> Self {
-        let x1 = (x1 as usize).min(SPAN_COLS - 1);
-        let x0 = (x0 as usize).min(x1);
-        ColumnSpans {
-            out,
-            y,
-            style,
-            ncol: (x1 - x0 + 1) as u32,
-            npts,
-            miss,
-            end: npts,
-            acc: 0,
-            col: x0,
-            n: 0,
-            top: 0,
-            bottom: 0,
-            open: false,
-            y_prev: 0,
-            pend: None,
-        }
+        let mut spans = ColumnSpans { out, y, style, npts: u32::from(npts), miss: 0, end: 0, pos };
+        spans.set_mask(mask);
+        spans
     }
 
-    /// The last `tail` points are not drawn either (a cut deep record's points after its written part,
-    /// `Window::cut_mask`); a column that holds one of them stays empty, and no drawn column reaches into them.
-    pub fn tail(mut self, tail: u32) -> Self {
-        self.end = self.npts.saturating_sub(tail);
-        self
-    }
-
-    /// The leading and trailing points not drawn (`new` `miss`, `tail`), known only after the lane was begun; before the
-    /// first `push`.
+    /// The points that are not drawn (`Window::cut_mask`): `miss` leading ones (a roll has not
+    /// written them yet) and `tail` trailing ones (a cut deep record's after its written part). A
+    /// column that closes with one stays empty, and no drawn column reaches into them. Called when
+    /// the mask is known only after the lane was begun, before the first `push`.
     pub fn set_mask(&mut self, (miss, tail): (u32, u32)) {
-        debug_assert!(self.n == 0);
         (self.miss, self.end) = (miss, self.npts.saturating_sub(tail));
     }
 
-    /// The position after the points pushed so far (a window of <= u16::MAX points).
+    /// The position after the points pushed so far.
     pub fn pos(&self) -> ColumnPos {
-        debug_assert!(self.npts <= u32::from(u16::MAX), "{}", self.npts);
-        ColumnPos {
-            acc: self.acc as u16,
-            n: self.n as u16,
-            col: self.col as u16,
-            top: self.top,
-            bottom: self.bottom,
-            y_prev: self.y_prev,
-            open: self.open,
-            pend: self.pend,
-        }
-    }
-
-    /// Continues at `pos` (`pos` of the same window's earlier part; after `kept` + `tail` with its arguments).
-    pub fn at(mut self, pos: ColumnPos) -> Self {
-        (self.acc, self.n, self.col) = (u32::from(pos.acc), u32::from(pos.n), pos.col as usize);
-        (self.top, self.bottom, self.y_prev, self.open) =
-            (pos.top, pos.bottom, pos.y_prev, pos.open);
-        self.pend = pos.pend;
-        self
+        self.pos
     }
 
     fn write(&mut self, col: usize, s: Span) {
@@ -239,55 +193,58 @@ impl<'a> ColumnSpans<'a> {
     /// the call frame of `push` was ~20 of its ~65 cycles). Other callers use `push` (one copy in the flash).
     #[inline(always)]
     pub fn push_inline(&mut self, code: i8) {
-        if self.n >= self.npts {
+        let n = u32::from(self.pos.n);
+        if n >= self.npts {
             return;
         }
         let y = self.y.y(code);
-        let drawn = self.n >= self.miss && self.n < self.end;
+        let drawn = n >= self.miss && n < self.end;
+        let col = usize::from(self.pos.col);
         // Join: the pending column takes this point (the first of the next column; not an undrawn tail point) and is
         // written.
-        if let Some(mut s) = self.pend.take() {
+        if let Some(mut s) = self.pos.pend.take() {
             if drawn {
                 s.top = s.top.max(y);
                 s.bottom = s.bottom.min(y);
             }
-            self.write(self.col - 1, s);
+            self.write(col - 1, s);
         }
-        if self.open {
-            self.top = self.top.max(y);
-            self.bottom = self.bottom.min(y);
+        let p = &mut self.pos;
+        if p.open {
+            p.top = p.top.max(y);
+            p.bottom = p.bottom.min(y);
         } else {
-            self.top = y;
-            self.bottom = y;
-            if self.style == Style::Vectors && self.n > self.miss {
-                self.top = self.top.max(self.y_prev);
-                self.bottom = self.bottom.min(self.y_prev);
+            (p.top, p.bottom) = (y, y);
+            if self.style == Style::Vectors && n > self.miss {
+                p.top = y.max(p.y_prev);
+                p.bottom = y.min(p.y_prev);
             }
         }
-        self.y_prev = y;
-        if self.acc + self.ncol >= self.npts {
-            let s = Span { top: self.top, bottom: self.bottom };
+        p.y_prev = y;
+        p.n += 1;
+        let acc = u32::from(p.acc) + SPAN_COLS as u32;
+        if acc >= self.npts {
+            p.acc = (acc - self.npts) as u16;
+            p.col += 1;
+            p.open = false;
+            let s = Span { top: p.top, bottom: p.bottom };
             if !drawn {
                 // unwritten (roll): the column stays empty
             } else if self.style == Style::Join {
-                self.pend = Some(s);
+                p.pend = Some(s);
             } else {
-                self.write(self.col, s);
+                self.write(col, s);
             }
-            self.acc = self.acc + self.ncol - self.npts;
-            self.col += 1;
-            self.open = false;
         } else {
-            self.acc += self.ncol;
-            self.open = drawn;
+            p.acc = acc as u16;
+            p.open = drawn;
         }
-        self.n += 1;
     }
 
     /// End of the window: a pending (Join) last column is written alone.
     pub fn finish(mut self) {
-        if let Some(s) = self.pend.take() {
-            self.write(self.col - 1, s);
+        if let Some(s) = self.pos.pend.take() {
+            self.write(usize::from(self.pos.col) - 1, s);
         }
     }
 }
@@ -309,9 +266,9 @@ mod tests {
             .collect()
     }
 
-    fn run(c: &[i8], y: ChanY, style: Style, x0: u16, x1: u16, miss: u32) -> [Span; SPAN_COLS] {
+    fn run(c: &[i8], y: ChanY, style: Style, miss: u32) -> [Span; SPAN_COLS] {
         let mut out = [Span { top: 1, bottom: 1 }; SPAN_COLS];
-        let mut s = ColumnSpans::new(&mut out, y, style, x0, x1, c.len() as u32, miss);
+        let mut s = ColumnSpans::new(&mut out, y, style, c.len() as u16, (miss, 0));
         for &v in c {
             s.push(v);
         }
@@ -320,20 +277,13 @@ mod tests {
     }
 
     /// Independent reference: column of point n by the closed form, then the style rule as set algebra.
-    fn reference(
-        c: &[i8],
-        y: ChanY,
-        style: Style,
-        x0: usize,
-        x1: usize,
-        miss: usize,
-    ) -> [Span; SPAN_COLS] {
-        let (npts, ncol) = (c.len(), x1 - x0 + 1);
+    fn reference(c: &[i8], y: ChanY, style: Style, miss: usize) -> [Span; SPAN_COLS] {
+        let (npts, ncol) = (c.len(), SPAN_COLS);
         let col_of = |n: usize| if npts >= ncol { n * ncol / npts } else { n };
         let ys: Vec<i32> = c.iter().map(|&v| i32::from(y.y(v))).collect();
         let mut out = [EMPTY; SPAN_COLS];
         let last_col = col_of(npts - 1);
-        for k in 0..=last_col {
+        for (k, column) in out.iter_mut().enumerate().take(last_col + 1) {
             let pts: Vec<usize> = (0..npts).filter(|&n| col_of(n) == k).collect();
             let closing = *pts.last().unwrap();
             if closing < miss {
@@ -348,7 +298,7 @@ mod tests {
             }
             let top = set.iter().map(|&n| ys[n]).max().unwrap();
             let bottom = set.iter().map(|&n| ys[n]).min().unwrap();
-            out[x0 + k] = Span { top: top as i8, bottom: bottom as i8 };
+            *column = Span { top: top as i8, bottom: bottom as i8 };
         }
         out
     }
@@ -373,22 +323,10 @@ mod tests {
     fn spans_match_reference_all_styles() {
         let y = ChanY { off: -3, scale: 0x300, pos: 5 };
         // npts >= ncol (PASS / ZIP, columns of several points) and npts < ncol (INTERP-like, one point per column)
-        for &(npts, x0, x1) in &[
-            (600, 0, 299),
-            (300, 0, 299),
-            (1000, 10, 109),
-            (301, 0, 299),
-            (450, 5, 299),
-            (100, 0, 299),
-            (7, 3, 9),
-        ] {
-            let c = codes(npts, npts as u32 + u32::from(x0));
+        for npts in [600, 300, 1000, 301, 450, 100, 7] {
+            let c = codes(npts, npts as u32);
             for &st in &STYLES {
-                assert_eq!(
-                    run(&c, y, st, x0, x1, 0),
-                    reference(&c, y, st, x0 as usize, x1 as usize, 0),
-                    "{npts} {x0} {x1} {st:?}"
-                );
+                assert_eq!(run(&c, y, st, 0), reference(&c, y, st, 0), "{npts} {st:?}");
             }
         }
     }
@@ -399,31 +337,27 @@ mod tests {
         for &(npts, miss) in &[(600, 210), (600, 1), (600, 2), (300, 150), (1000, 999), (100, 40)] {
             let c = codes(npts, miss);
             for &st in &STYLES {
-                let got = run(&c, y, st, 0, 299, miss);
-                assert_eq!(
-                    got,
-                    reference(&c, y, st, 0, 299, miss as usize),
-                    "{npts} miss {miss} {st:?}"
-                );
+                let got = run(&c, y, st, miss);
+                assert_eq!(got, reference(&c, y, st, miss as usize), "{npts} miss {miss} {st:?}");
             }
         }
     }
 
     #[test]
-    fn columns_outside_window_stay_empty() {
-        let c = codes(500, 9);
-        let got = run(&c, ChanY::default(), Style::Vectors, 40, 239, 0);
-        assert!(got[..40].iter().chain(got[240..].iter()).all(Span::is_empty));
-        assert!(got[40..240].iter().all(|s| !s.is_empty() && s.top >= s.bottom));
+    fn columns_without_points_stay_empty() {
+        let c = codes(200, 9);
+        let got = run(&c, ChanY::default(), Style::Vectors, 0);
+        assert!(got[200..].iter().all(Span::is_empty));
+        assert!(got[..200].iter().all(|s| !s.is_empty() && s.top >= s.bottom));
         // no points (channel off / empty window): all empty
-        assert!(run(&[], ChanY::default(), Style::Join, 0, 299, 0).iter().all(Span::is_empty));
+        assert!(run(&[], ChanY::default(), Style::Join, 0).iter().all(Span::is_empty));
     }
 
     #[test]
     fn styles_on_a_step() {
         // 2 points per column, a step 0 -> 50 between column 1 and 2 (points 3 -> 4)
-        let c: Vec<i8> = (0..8).map(|n| if n < 4 { 0 } else { 50 }).collect();
-        let span = |st| run(&c, ChanY::default(), st, 0, 3, 0);
+        let c: Vec<i8> = (0..600).map(|n| if n < 4 { 0 } else { 50 }).collect();
+        let span = |st| run(&c, ChanY::default(), st, 0);
         let s = |top, bottom| Span { top, bottom };
         // vectors: column 2 reaches back to point 3; join: column 1 reaches forward to point 4; zip: neither
         assert_eq!(span(Style::Vectors)[..4], [s(0, 0), s(0, 0), s(50, 0), s(50, 50)]);
@@ -435,12 +369,12 @@ mod tests {
     fn extra_points_ignored() {
         let c = codes(300, 4);
         let mut out = [EMPTY; SPAN_COLS];
-        let mut s = ColumnSpans::new(&mut out, ChanY::default(), Style::Join, 0, 299, 200, 0);
+        let mut s = ColumnSpans::new(&mut out, ChanY::default(), Style::Join, 200, (0, 0));
         for &v in &c {
             s.push(v);
         }
         s.finish();
-        assert_eq!(out, run(&c[..200], ChanY::default(), Style::Join, 0, 299, 0));
+        assert_eq!(out, run(&c[..200], ChanY::default(), Style::Join, 0));
     }
 
     #[test]
