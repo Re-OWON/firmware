@@ -6,7 +6,7 @@ use core::fmt::Write;
 #[derive(Clone, Copy)]
 pub struct Text<const N: usize> {
     buf: [u8; N],
-    len: usize,
+    len: u8,
 }
 
 /// The readout line buffer (24 bytes); `Text32` for the FFT title.
@@ -15,10 +15,11 @@ pub type Text32 = Text<32>;
 
 impl<const N: usize> Text<N> {
     pub const fn new() -> Text<N> {
+        const { assert!(N <= u8::MAX as usize, "Text::len is a u8") };
         Text { buf: [0; N], len: 0 }
     }
     pub fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
+        core::str::from_utf8(&self.buf[..usize::from(self.len)]).unwrap_or("")
     }
 }
 
@@ -47,11 +48,11 @@ impl<const N: usize> Write for Text<N> {
 
 /// `Text::write_str` for every buffer size: one copy of the code, not one per call site.
 #[inline(never)]
-fn append(buf: &mut [u8], len: &mut usize, s: &str) -> core::fmt::Result {
-    let end = *len + s.len();
-    let free = buf.get_mut(*len..end).ok_or(core::fmt::Error)?;
+fn append(buf: &mut [u8], len: &mut u8, s: &str) -> core::fmt::Result {
+    let (from, end) = (usize::from(*len), usize::from(*len) + s.len());
+    let free = buf.get_mut(from..end).ok_or(core::fmt::Error)?;
     free.copy_from_slice(s.as_bytes());
-    *len = end;
+    *len = end as u8; // end <= buf.len() <= 255 (`Text::new`)
     Ok(())
 }
 
@@ -61,11 +62,18 @@ fn append(buf: &mut [u8], len: &mut usize, s: &str) -> core::fmt::Result {
 pub fn write_dec<W: Write>(w: &mut W, v: u64, width: usize) -> core::fmt::Result {
     let mut digits = [0u8; 20]; // u64::MAX has 20 digits, least significant first
     let (mut rest, mut n) = (v, 0);
-    loop {
+    // soft u64 divisions only for the digits above u32::MAX, the rest in u32
+    while rest > u64::from(u32::MAX) {
         digits[n] = (rest % 10) as u8;
         rest /= 10;
         n += 1;
-        if rest == 0 {
+    }
+    let mut small = rest as u32;
+    loop {
+        digits[n] = (small % 10) as u8;
+        small /= 10;
+        n += 1;
+        if small == 0 {
             break;
         }
     }
