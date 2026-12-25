@@ -9,7 +9,7 @@
 /// How long a FRAME? waits for a complete shown frame before it is answered with whatever is shown.
 pub const FRAME_HOLD_TIMEOUT_MS: u32 = 200;
 
-/// The most FRAME? requests held at once (further ones count as the last).
+/// The most FRAME? requests held at once (a further one is served at once, out of order).
 const MAX_WAITING: u8 = 8;
 
 /// What the fw does with a FRAME? request / a waiting one.
@@ -39,10 +39,13 @@ impl FrameHold {
         if self.waiting == 0 && shown_all_valid {
             return FrameHoldStep::Serve;
         }
+        if self.waiting >= MAX_WAITING {
+            return FrameHoldStep::Serve; // no room to hold it: answered now, never lost
+        }
         if self.waiting == 0 {
             self.since_ms = now_ms;
         }
-        self.waiting = (self.waiting + 1).min(MAX_WAITING);
+        self.waiting += 1;
         FrameHoldStep::Idle
     }
 
