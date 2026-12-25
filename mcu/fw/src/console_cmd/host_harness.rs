@@ -338,6 +338,7 @@ impl Harness {
                 | ScreenCmd::Shot(_),
             )
             | Action::Probe(ProbeCmd::BusReadTest(_))
+            | Action::Screen(ScreenCmd::BusWriteTest(_))
             | Action::Flash(FlashCmd::Spi1Crc { .. })
             | Action::Selfcal(SelfcalCmd::PhaseSet(_) | SelfcalCmd::Set { .. })
             | Action::Scpi => {}
