@@ -12,7 +12,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SMALL_RS = 'mcu/dmm/src/lib.rs'
 # the copy has no manual of its own: the one of the authors' tree
 MANUAL = os.path.join(HERE, '..', '..', '..', 'work', 'manual', 'v3-additions.md')
-NOT_RUN = []   # the cases that need a file of the authors' tree, left out in the published one (one line each)
+# the cases left out in the published tree (they need a file of the authors' tree), one line each
+NOT_RUN = []
 CODING_FIXTURE = 'Fixture of the page: `mcu/dmm/src/lib.rs`, `toolchain/check/code_gate.sh`.\n'
 # (check, text appended to a file, file or None = SMALL_RS): each breaks that check and no other one
 PROBES = [
@@ -130,11 +131,15 @@ def wrong_trees(tree):
     """The wrong trees of the gate re-read: exit 1."""
     small = open(os.path.join(tree, SMALL_RS)).read()
     fault = small + '// ' + 'x' * 120 + '\n'
-    results = [
-        ('style: fault committed, base = HEAD', wrong_tree(tree, 'style', {SMALL_RS: fault}, base='HEAD', committed=True) == 1),
-        ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
-        ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
-    ]
+    results = [('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1)]
+    if published():
+        # nothing to compare (base = HEAD, nothing uncommitted) is NOT RUN there, not a FAIL
+        got = run(tree, '--only', 'style', base='HEAD')
+        results.append(('style: base is HEAD, nothing changed: NOT RUN, exit 0', got.returncode == 0 and 'CHECK style: NOT RUN' in got.stdout))
+        not_run('style: fault committed, base = HEAD', 'the published tree reads a clean base = HEAD as nothing to compare')
+    else:
+        results.append(('style: fault committed, base = HEAD', wrong_tree(tree, 'style', {SMALL_RS: fault}, base='HEAD', committed=True) == 1))
+        results.append(('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1))
     results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree) + moved_trees(tree)
     top = os.path.dirname(tree)
     results += testdata_trees(tree) + dirty_style_trees(tree) + sizes_row_trees(tree) + branch_style_trees(tree)
