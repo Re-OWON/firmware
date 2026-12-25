@@ -49,7 +49,8 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 
 /// `text` in the words the recorded digests were taken over: the FFT view's unit as the two flags
 /// `linear` and `dbv`, a compute step as its number, the held split as `RecSplit(n)` with
-/// `i32::MIN` for none, three types of the level measurement under their names of then.
+/// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
+/// under their names of then.
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -60,9 +61,12 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
             text.replace_range(at..at + flag.len(), &std::format!(", linear: {linear}, "));
         }
     }
-    for (name, recorded) in
-        [("SignalLevels", "LevelResult"), ("LevelHistogram", "Levels"), ("Thresholds", "Levels2")]
-    {
+    for (name, recorded) in [
+        ("SignalLevels", "LevelResult"),
+        ("LevelHistogram", "Levels"),
+        ("Thresholds", "Levels2"),
+        ("RunMeas", "MeasShadow"),
+    ] {
         text = text.replace(name, recorded);
     }
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
