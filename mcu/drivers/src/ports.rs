@@ -19,28 +19,30 @@ pub struct Port<P> {
 /// What the port types hold: the PAC singletons.
 #[cfg(not(feature = "test-support"))]
 mod blocks {
-    pub use gd32f3::gd32f303::{GPIOB, GPIOC, GPIOD, GPIOE, RCU};
+    pub use gd32f3::gd32f303::{
+        GPIOB as BlockB, GPIOC as BlockC, GPIOD as BlockD, GPIOE as BlockE, RCU as BlockRcu,
+    };
 }
 /// What the port types hold in the host tests: blocks in RAM (`host::block`).
 #[cfg(feature = "test-support")]
 mod blocks {
     use gd32f3::gd32f303 as pac;
-    pub type GPIOB = &'static pac::gpiob::RegisterBlock;
-    pub type GPIOC = GPIOB;
-    pub type GPIOD = GPIOB;
-    pub type GPIOE = GPIOB;
-    pub type RCU = &'static pac::rcu::RegisterBlock;
+    pub type BlockB = &'static pac::gpiob::RegisterBlock;
+    pub type BlockC = BlockB;
+    pub type BlockD = BlockB;
+    pub type BlockE = BlockB;
+    pub type BlockRcu = &'static pac::rcu::RegisterBlock;
 }
 
 /// GPIOB: external power sense (PB0), USB D+ pull-up (PB1), DMM switch lines (PB5..PB8), SPI1
 /// flash bus (PB12..PB15).
-pub type PortB = Port<blocks::GPIOB>;
+pub type PortB = Port<blocks::BlockB>;
 /// GPIOC: keypad rows and columns, battery divider (PC5).
-pub type PortC = Port<blocks::GPIOC>;
+pub type PortC = Port<blocks::BlockC>;
 /// GPIOD: EXMC FPGA bus pins, DMM switch lines (PD3, PD6).
-pub type PortD = Port<blocks::GPIOD>;
+pub type PortD = Port<blocks::BlockD>;
 /// GPIOE: keypad rows, EXMC FPGA bus pins.
-pub type PortE = Port<blocks::GPIOE>;
+pub type PortE = Port<blocks::BlockE>;
 
 /// The modes of a group of neighbouring pins 8..15: their fields in CTL1.
 #[derive(Clone, Copy)]
@@ -173,12 +175,12 @@ impl<P: Deref<Target = RegisterBlock>> Port<P> {
 
 /// RCU: the clock enables the loop switches at run time.
 pub struct Rcu {
-    regs: blocks::RCU,
+    regs: blocks::BlockRcu,
 }
 
 impl Rcu {
     #[inline]
-    pub fn new(regs: blocks::RCU) -> Self {
+    pub fn new(regs: blocks::BlockRcu) -> Self {
         Rcu { regs }
     }
 

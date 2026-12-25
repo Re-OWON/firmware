@@ -409,7 +409,7 @@ pub(crate) fn console_arm(
 
 #[cfg(test)]
 fn crash_reply(out: &mut Line) {
-    out.say(reply::crash_none()) // FWHOST: no preserved RAM on the host
+    out.say(reply::crash_none()); // FWHOST: no preserved RAM on the host
 }
 
 /// `CRASH?`: the crash record decoded (app::crash_record::crash_of). The record is read, not

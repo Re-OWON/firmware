@@ -71,7 +71,7 @@ pub(super) fn table_block(image: &[u8]) -> (u32, u32) {
     let mut m = Mem(image.to_vec());
     let v = Volume::mount(&mut m).unwrap();
     let e = v.lookup(&mut m, "SYSTEM/TABLE.BIN").unwrap().unwrap();
-    ((v.data + (e.cluster as u32 - 2) * SECTOR as u32) / SECTOR as u32, v.fat / SECTOR as u32)
+    ((v.data + (u32::from(e.cluster) - 2) * SECTOR as u32) / SECTOR as u32, v.fat / SECTOR as u32)
 }
 
 fn block_of(image: &[u8], block: u32) -> Vec<u8> {
@@ -437,7 +437,7 @@ fn a_new_partition_layout_is_read_again_after_the_unmount() {
             &r.port,
             &mut || {},
             &mut r.disk,
-        )
+        );
     };
     session(&mut r, true);
     assert_eq!(r.disk.data_start(), 6 * BLOCK_SIZE);
