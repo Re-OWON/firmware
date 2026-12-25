@@ -459,6 +459,32 @@ fn finished_single_sweep_auto_then_single_restarts() {
     assert_eq!(u.app.acq_setup, Some(*u.app.user));
 }
 
+/// `:TRIG:SWE SING` alone arms a finished Single again, also behind an AUTO of the same message,
+/// with the settings written meanwhile; one that still waits is left alone.
+#[test]
+fn sweep_single_arms_a_finished_single_again() {
+    let twice = ":TRIG:SWE SING;:TRIG:SWE SING";
+    for msg in [":TRIG:SWE SING", ":TRIG:SWE AUTO;:TRIG:SWE SING", twice] {
+        let mut u = Unit::boot();
+        u.scpi(":TRIG:SWE SING");
+        u.engine.bus.clear_log();
+        u.scpi(msg);
+        // AUTO in the message is a change of the running sweep: a restart
+        assert_eq!(u.engine.bus.writes().is_empty(), !msg.contains("AUTO"), "{msg}: armed already");
+        u.engine.stopped = true; // the Single finished: held
+        u.scpi(":CH1:SCAL 5");
+        assert_eq!(u.scpi(":RUNN?"), "STOP", "{msg}");
+        u.scpi(msg);
+        assert_eq!(u.scpi(":RUNN?;:TRIG:SWE?"), "RUN;SINGle", "{msg}");
+        assert_eq!(u.app.acq_setup, Some(*u.app.user), "{msg}");
+        assert_eq!(u.app.user.sweep, fpgamap::acq::Sweep::Single, "{msg}");
+    }
+    let mut u = Unit::boot();
+    u.scpi(":RUNN STOP");
+    u.scpi(":TRIG:SWE AUTO");
+    assert_eq!(u.scpi(":RUNN?"), "STOP", "only SINGle arms");
+}
+
 /// STOP, then Single chosen (menu or SCPI) arms.
 #[test]
 fn stop_then_sweep_single_arms() {

@@ -7,7 +7,7 @@ use super::{
 };
 use crate::controls::put_h_pos;
 use core::fmt::{self, Write};
-use fpgamap::acq::{TIMEBASES, tb_ns};
+use fpgamap::acq::{Sweep, TIMEBASES, tb_ns};
 use fpgamap::channel::ChannelId;
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::measure::{self, Kind, Value};
@@ -287,6 +287,24 @@ fn level_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.edit_user(|u| u.trig_level_px = volts.ratio(px, 1_000_000) as i32)
 }
 
+fn sweep_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
+    i.menu_query(Setting::TriggerMode, SWEEP, call, out)
+}
+
+/// The sweep of the Trigger menu. Another sweep starts by its new Setup; SINGle where Single is the
+/// choice already arms a held record's sequence again.
+fn sweep_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+    const MODE: usize = Setting::TriggerMode as usize;
+    const SINGLE: u8 = Sweep::Single as u8;
+    // the App's choice too: AUTO and SINGle in one message end as no change of it
+    let again = i.menu()[MODE] == SINGLE || i.app().settings.values_ref()[MODE] == SINGLE;
+    i.menu_set(Setting::TriggerMode, SWEEP, None, call)?;
+    if again && i.menu()[MODE] == SINGLE && i.stopped() {
+        i.push(Op::RunStop(false))?;
+    }
+    Ok(())
+}
+
 const TRIG_TYPE: &[&str] = &["EDGE", "PULSe", "TIMeout", "RUNT", "SLOPe", "WINDow", "SERial"];
 
 /// The top of `:TRIGger:SERial:DATA` of the decode protocol: CAN ID 0x7FF (Std) / 0x1FFFFFFF (Ext), LIN ID 63,
@@ -388,7 +406,7 @@ pub(super) static TRIGGER: [Node<Instrument>; 8] = [
     menu_node!("EDGe", TriggerSlope, SLOPE, &EDGE_CHILDREN),
     branch!("SINGle", &SINGLE),
     menu_node!("COUPling", TriggerCoupling, TRIG_COUPLING),
-    menu_node!("SWEep", TriggerMode, SWEEP),
+    node!("SWEep", Some(sweep_s), Some(sweep_q)),
     menu_node!("SOURce", TriggerSource, CH_SRC),
     menu_node!("TYPE", TriggerType, TRIG_TYPE),
     branch!("SERial", &SERIAL_CHILDREN),
