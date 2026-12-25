@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[,CRATE]] | --crates ELF | --inlined ELF [--top N] | --selftest
+"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[,CRATE]] | --crates ELF | --inlined ELF [--top N | --callee TEXT] | --selftest
 
 --inlined ELF: from the DWARF of a release ELF (llvm-dwarfdump --debug-info), the functions inlined into two or more
 different cold callers, largest total first. Cold = the inlined code lies at or above HOT_END (the .text_fmt_slow zone).
 Columns: total bytes of all cold copies (exclusive of nested inlines), copies (cold sites), cold callers, bytes of the largest
 copy, the callee. total = bytes x copies; the ceiling of outlining the callee is total - largest - 4 B x copies
-(one body kept, a `bl` per site). Callers are the concrete functions holding the copy, nested inlines count for the callee only.
+(one body kept, a `bl` per site).
+--callee TEXT lists the cold copies of the callees named like TEXT:
+bytes, file:line of the call, caller.
 
 --crates ELF: the flash bytes of one ELF per crate (symbol sizes, fast / slow / total), largest first, and the sum.
 
@@ -157,7 +159,7 @@ INL_ATTR = re.compile(r'^\s+(DW_AT_\w+)\t\((.*)$')
 
 
 def inlined_sites(lines, hot_end):
-    """`llvm-dwarfdump --debug-info` text -> [(callee, caller, bytes)]: one row per inlined_subroutine whose code starts at or
+    """`llvm-dwarfdump --debug-info` text -> [(callee, caller, bytes, 'file:line' of the call)]: one row per inlined_subroutine whose code starts at or
     above hot_end. Names are the (mangled) names llvm-dwarfdump prints after an abstract_origin / linkage name. bytes = the ranges
     of the inline minus the ranges of the inlines directly inside it. caller = the enclosing concrete subprogram."""
     stack, out, cur = [], [], None   # stack entries: dict(depth, tag, name, rng, kids)
@@ -172,7 +174,7 @@ def inlined_sites(lines, hot_end):
             inl['kids'] += own
         sub = next((e for e in reversed(d['up']) if e['tag'] == 'subprogram'), None)
         if sub and d['rng'][0][0] >= hot_end and own - d['kids'] > 0:
-            out.append((d['name'], sub['name'], own - d['kids']))
+            out.append((d['name'], sub['name'], own - d['kids'], '%s:%s' % (d['file'], d['line'])))
 
     for line in lines:
         m = INL_DIE.match(line)
@@ -180,7 +182,7 @@ def inlined_sites(lines, hot_end):
             depth = len(m.group(1))
             while stack and stack[-1]['depth'] >= depth:
                 close(stack.pop())
-            cur = {'depth': depth, 'tag': m.group(2), 'name': '?', 'rng': [], 'kids': 0, 'up': list(stack), 'lo': None, 'rank': 0}
+            cur = {'depth': depth, 'tag': m.group(2), 'name': '?', 'rng': [], 'kids': 0, 'up': list(stack), 'lo': None, 'rank': 0, 'file': '', 'line': ''}
             stack.append(cur)
             attr = None
             continue
@@ -193,6 +195,10 @@ def inlined_sites(lines, hot_end):
             q = re.search(r'"([^"]*)"', val)
             if q and attr in NAME_RANK and NAME_RANK[attr] > cur['rank']:
                 cur['name'], cur['rank'] = q.group(1), NAME_RANK[attr]
+            elif attr == 'DW_AT_call_file' and q:
+                cur['file'] = q.group(1).rsplit('/mcu/', 1)[-1]
+            elif attr == 'DW_AT_call_line':
+                cur['line'] = val.split(')')[0]
             elif attr == 'DW_AT_low_pc':
                 cur['lo'] = int(val.split(')')[0], 16)
             elif attr == 'DW_AT_high_pc' and cur['lo'] is not None:
@@ -213,14 +219,14 @@ def demangle(names):
     if not names:
         return {}
     txt = subprocess.run(['arm-none-eabi-c++filt'], input='\n'.join(names) + '\n', check=True, capture_output=True, text=True).stdout
-    return dict(zip(names, (re.sub(r'\[[0-9a-f]{16}\]', '', n) for n in txt.splitlines())))
+    return dict(zip(names, (re.sub(r'\[[0-9a-f]{12,16}\]', '', n) for n in txt.splitlines())))
 
 
 def inlined_table(sites, top):
-    """[(callee, caller, bytes)] -> lines of the --inlined report (callees with >= 2 different cold callers)."""
+    """[(callee, caller, bytes, call site)] -> lines of the --inlined report (callees with >= 2 different cold callers)."""
     dm = demangle([x[0] for x in sites] + [x[1] for x in sites])
     by = {}
-    for callee, caller, size in sites:
+    for callee, caller, size, _ in sites:
         by.setdefault(dm[callee], []).append((dm[caller], size))
     rows = []
     for callee, v in by.items():
@@ -233,6 +239,13 @@ def inlined_table(sites, top):
     lines = ['%7s %6s %7s %7s %8s  %s' % ('total', 'copies', 'callers', 'largest', 'ceiling', 'callee (cold copies only, bytes)')]
     lines += ['%7d %6d %7d %7d %8d  %s' % (r[:5] + (r[5][:150],)) for r in rows[:top]]
     return lines
+
+
+def inlined_where(sites, text):
+    """The cold copies of the callees whose demangled name holds `text`: bytes, call site file:line, caller."""
+    dm = demangle([x[0] for x in sites] + [x[1] for x in sites])
+    return ['%5d  %-40s  %s' % (size, at[-40:], dm[caller][:100]) for callee, caller, size, at in sorted(sites, key=lambda x: (x[3], x[1]))
+            if text in dm[callee]]
 
 
 def dwarf_lines(elf):
@@ -262,8 +275,9 @@ def inlined_selftest():
     sites = inlined_sites(dwarf_lines(elf), flashmap.HOT_END)
     dm = demangle([s[0] for s in sites] + [s[1] for s in sites])
     cal = {}
-    for callee, caller, size in sites:
-        assert size > 0
+    line_of = {'f1': 4, 'f2': 5, 'f3': 6}     # the source line of each caller, which holds the call
+    for callee, caller, size, at in sites:
+        assert size > 0 and at.endswith('t.c:%d' % line_of[dm[caller]]), (callee, caller, at)
         cal.setdefault(dm[callee], set()).add(dm[caller])
     assert cal == {'big': {'f1', 'f2', 'f3'}, 'once': {'f1'}}, cal
     lines = inlined_table(sites, 10)
@@ -356,6 +370,8 @@ def main(argv):
         i = argv.index('--expect-change')
         expect = [c for c in argv[i + 1].split(',') if c]
         del argv[i:i + 2]
+    if argv[1:2] == ['--inlined'] and len(argv) == 5 and argv[3] == '--callee':
+        return print('\n'.join(inlined_where(inlined_sites(dwarf_lines(argv[2]), flashmap.HOT_END), argv[4])))
     if argv[1:2] == ['--inlined'] and len(argv) == 3:
         return print('\n'.join(inlined_table(inlined_sites(dwarf_lines(argv[2]), flashmap.HOT_END), top)))
     if argv[1:2] == ['--crates'] and len(argv) == 3:
