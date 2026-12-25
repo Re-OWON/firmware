@@ -96,7 +96,30 @@ def wrong_trees(tree):
         ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
         ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
     ]
-    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree)
+    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree) + moved_trees(tree)
+    return results
+
+
+def moved_trees(tree):
+    """check_style on a moved file (git rename detection between the base and the working tree): the old wide lines
+    do not count as new, one more does; a new file has no base. Gate code: toolchain/check/code_gate.py renamed_paths."""
+    a, b, c = 'mcu/dmm/src/gate_wide_a.rs', 'mcu/dmm/src/gate_wide_b.rs', 'mcu/dmm/src/gate_wide_c.rs'
+    body = ''.join(f'fn gate_wide_{i}() {{}}\n// {"x" * 120} {i}\n' for i in range(4))
+    open(os.path.join(tree, a), 'w').write(body)
+    git_commit(tree, 'wide file')   # the base of the three runs is HEAD: the file with 4 wide lines
+    results = [
+        ('style: moved file, wide lines unchanged', wrong_tree(tree, 'style', {}, base='HEAD', moves=[(a, b)]) == 0),
+    ]
+    os.rename(os.path.join(tree, a), os.path.join(tree, b))
+    open(os.path.join(tree, b), 'a').write('// ' + 'y' * 120 + '\n')
+    results.append(('style: moved file, one more wide line', run(tree, '--only', 'style', base='HEAD').returncode == 1))
+    os.rename(os.path.join(tree, b), os.path.join(tree, a))
+    open(os.path.join(tree, a), 'w').write(body)
+    open(os.path.join(tree, c), 'w').write('fn gate_other() { let v = [1, 2, 3]; drop(v); }\n// ' + 'z' * 120 + '\n')
+    results.append(('style: new file with a wide line', run(tree, '--only', 'style', base='HEAD').returncode == 1))
+    for rel in (a, c):
+        os.rename(os.path.join(tree, rel), os.path.join(tree, rel + '.off'))
+    git_commit(tree, 'wide file back')
     return results
 
 

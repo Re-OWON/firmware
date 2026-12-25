@@ -11,8 +11,10 @@ import fnmatch
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import tokenize
 import tomllib
 
@@ -543,6 +545,36 @@ def branch_point():
     return (r.stdout.strip(), p.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else (None, '')
 
 
+def renamed_paths(rev):
+    """{new path: old path} (relative to ROOT) of the files git sees as moved between `rev` and the working tree.
+    The working tree is read through a copy of the index (git add -A on the copy), so a moved file that is not
+    committed yet counts too and nothing of the real index changes."""
+    r = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--git-path', 'index'], capture_output=True, text=True)
+    if r.returncode != 0:
+        return {}
+    index = os.path.join(ROOT, r.stdout.strip())
+    fd, tmp = tempfile.mkstemp(prefix='code_gate_index_')
+    os.close(fd)
+    try:
+        if os.path.exists(index):
+            shutil.copyfile(index, tmp)
+        env = dict(os.environ, GIT_INDEX_FILE=tmp)
+        subprocess.run(['git', '-C', ROOT, 'add', '-A', '--', '.'], capture_output=True, env=env)
+        out = subprocess.run(['git', '-C', ROOT, 'diff', '--cached', '-M', '--name-status', '-z', '--relative', rev, '--', '.'],
+                             capture_output=True, text=True, errors='replace', env=env).stdout
+    finally:
+        os.unlink(tmp)
+    fields, moved, i = out.split('\0'), {}, 0
+    while i < len(fields) - 1:
+        if fields[i].startswith(('R', 'C')) and i + 2 < len(fields):
+            if fields[i].startswith('R'):
+                moved[fields[i + 2]] = fields[i + 1]
+            i += 3
+        else:
+            i += 2
+    return moved
+
+
 def check_style():
     """The comment-style classes (lint.py --style) per file: no file ends with more hits than at the branch point."""
     rev, prefix = branch_point()
@@ -554,12 +586,13 @@ def check_style():
     if rev == head and not dirty:
         return [f'the base {rev[:10]} is HEAD and nothing is uncommitted: each file would be compared with itself '
                 '(set GATE_BASE to the commit before the change; merge_gates.sh passes the HEAD of the last PASS log)']
-    msgs, saved = [], dict(_TEXT)
+    msgs, saved, moved = [], dict(_TEXT), renamed_paths(rev)
     for rel in style_files():
         now = style_counts(rel)
         if not now:
             continue
-        old = subprocess.run(['git', '-C', ROOT, 'show', f'{rev}:{prefix}{rel}'], capture_output=True, text=True, errors='replace')
+        # a moved file is compared with its old path; a file that is really new has no base (0 hits)
+        old = subprocess.run(['git', '-C', ROOT, 'show', f'{rev}:{prefix}{moved.get(rel, rel)}'], capture_output=True, text=True, errors='replace')
         before = style_counts(rel, old.stdout) if old.returncode == 0 else {}
         _TEXT.clear()
         _TEXT.update(saved)

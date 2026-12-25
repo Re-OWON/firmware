@@ -138,7 +138,9 @@ else
   awk -v Z=$HOT_END -v H=$HOT_HEX -v USB_COLD='10usb_device6device.*(14get_descriptor|11control_out)|10usb_device12control_pipe|10usb_device10descriptor|10usb_device3bus.*(5alloc|8alloc_ep)|8UsbClass.*(29get_configuration_descriptors|10control_in|11control_out)' "$HEX"'
     # USB enumeration / control-request code is cold by design (memory.x cold block): exempt below (USB_COLD)
     ($3 ~ /^_RNv/ && $3 ~ /3app.*pass_|4pass.*pass_/) || $3 ~ /^_RINvNtNtCs[0-9A-Za-z]*_10hds307s_fw4pass[0-9]+[a-z_]+[0-9]+pass_/ || $3 ~ /6Shadow4poll|5Sweep4step|10usb_device|cortex_m_rt_main|11draw_screen|10scope_core7fft_mcu5SIN_Q$/ { h++; if (hex($1) >= Z && $3 !~ USB_COLD) print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) }
-    END { if (h < 10) print "hot list found only " h " symbols (expected >= 10)" }' $T/syms >> $V
+    $3 ~ /6Shadow4poll/ { poll++ }
+    END { if (h < 10) print "hot list found only " h " symbols (expected >= 10)"
+      if (!poll) print "hot list: no symbol matches the poll pattern 6Shadow4poll (also in stack_frames.sh)" }' $T/syms >> $V
 fi
 if [ "$NO_ELF" = 1 ]; then
   echo "CHECK 6 placement on the release ELF: SKIP (--no-elf; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"
