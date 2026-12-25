@@ -90,10 +90,9 @@ pub mod user;
 pub mod wave_math;
 pub mod window;
 
-// Current meas_stream.rs / fft_mcu.rs against recorded outputs of their earlier versions (tests/vectors/d7f_*.txt);
-// test builds only.
+// meas_stream.rs and fft_mcu.rs against plain references; test builds only.
 #[cfg(test)]
-mod d7f_vectors;
+mod reference_tests;
 
 #[cfg(test)]
 #[path = "../../testdata/record.rs"]

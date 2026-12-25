@@ -1803,8 +1803,8 @@ fn s2_f64_tol(f: f64) -> i32 {
 /// arithmetic the vectors recorded): the peak bin and code as the recorded vector line `want` (S2_CODES); every
 /// column whose reference is at or above `visible_db` within s2_f64_tol of it (S2 + the arithmetic floor) or no
 /// farther from it than the recorded arithmetic (the 16K read 1 bins kept its arithmetic: its columns may sit where
-/// the recorded ones did, e.g. FlatTop -78 dBFS 1 dB low in d7f case 35); a column below `visible_db` stays below it or no higher than the recorded arithmetic's own floor (+ S2_CODES). Returns the
-/// largest code deviation (peak code vs the vector, judged columns vs f64).
+/// the recorded ones did); a column below `visible_db` stays below it or no higher than the recorded
+/// arithmetic's own floor (+ S2_CODES). Returns the largest code deviation (peak code vs the vector, judged columns vs f64).
 pub(crate) fn assert_s2_f64(
     key: &str,
     got: &Spectrum,

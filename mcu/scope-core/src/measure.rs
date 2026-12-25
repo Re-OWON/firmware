@@ -446,18 +446,28 @@ pub fn raw(v: Value) -> i64 {
 /// Statistics of one measurement type over the finished runs (None values are not counted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KindStats {
-    /// The value of the last finished run (None = that run had no value for this type).
-    pub cur: Option<i64>,
+    /// The value of the last finished run, valid with `cur_valid` (apart, so the row takes no eight
+    /// bytes more for the flag alone).
+    cur: i64,
     /// Of the `count` runs the mean is made of; `min` and `max` mean nothing while it is 0.
     sum: i64,
     min: i64,
     max: i64,
     /// Finished runs with a value, up to the one that would take `sum` out of range.
     pub count: u32,
+    cur_valid: bool,
 }
 
+const _: () = assert!(size_of::<KindStats>() == 40);
+
 impl KindStats {
-    const EMPTY: KindStats = KindStats { cur: None, sum: 0, min: 0, max: 0, count: 0 };
+    const EMPTY: KindStats =
+        KindStats { cur: 0, sum: 0, min: 0, max: 0, count: 0, cur_valid: false };
+
+    /// The value of the last finished run; None = that run had no value for this type.
+    pub fn cur(&self) -> Option<i64> {
+        self.cur_valid.then_some(self.cur)
+    }
 
     /// Smallest value; None before the first.
     pub fn min(&self) -> Option<i64> {
@@ -544,8 +554,9 @@ impl Stats {
     /// One finished run's values.
     pub fn push(&mut self, values: &[Option<Value>; Kind::COUNT]) {
         for (s, v) in self.kinds.iter_mut().zip(values) {
-            s.cur = v.map(raw);
-            if let Some(x) = s.cur {
+            s.cur_valid = v.is_some();
+            if let Some(x) = v.map(raw) {
+                s.cur = x;
                 if s.count == 0 {
                     s.min = x;
                     s.max = x;
@@ -662,7 +673,7 @@ mod tests {
             let l = l.finish().unwrap();
             let mut t =
                 crate::meas_stream::Timing::new(crate::meas_stream::Levels2::of(&l).unwrap());
-            t.add(&pops);
+            t.add(&crate::meas_stream::kept_codes(&pops));
             let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
             let (f, p) = (u.freq_milli_hz(RATE).unwrap(), u.period_ps(RATE).unwrap());
             assert!(f.abs_diff(f_hz * 1000) <= f_hz / 10, "{f_hz} Hz reads {f} mHz");
@@ -696,7 +707,7 @@ mod tests {
             let l = l.finish().unwrap();
             let mut t =
                 crate::meas_stream::Timing::new(crate::meas_stream::Levels2::of(&l).unwrap());
-            t.add(&pops);
+            t.add(&crate::meas_stream::kept_codes(&pops));
             let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
             (u.freq_milli_hz(RATE), u.period_ps(RATE))
         };
@@ -955,7 +966,7 @@ mod tests {
         let levels = lv.finish();
         let timing = levels.as_ref().and_then(Levels2::of).map(|l2| {
             let mut t = Timing::new(l2);
-            pops.chunks(64).for_each(|c| t.add(c));
+            pops.chunks(64).for_each(|c| t.add(&crate::meas_stream::kept_codes(c)));
             t.finish()
         });
         Update::of(levels, timing, run_mean, StatsRaw::default()).unwrap()
@@ -1142,13 +1153,13 @@ mod tests {
         }
         let f = s.kind(0);
         assert_eq!(
-            (f.cur, f.mean(), f.min(), f.max(), f.count),
+            (f.cur(), f.mean(), f.min(), f.max(), f.count),
             (Some(2000), Some(2000), Some(1000), Some(3000), 3),
             "None not counted"
         );
         let v = s.kind(6);
         assert_eq!(
-            (v.cur, v.mean(), v.min(), v.max(), v.count),
+            (v.cur(), v.mean(), v.min(), v.max(), v.count),
             (None, Some(0), Some(-5), Some(10), 3),
             "sum 1 / 3 = 0, last run None"
         );
@@ -1162,7 +1173,7 @@ mod tests {
         let mean = n.kind(6).mean();
         n.push(&vals(None, Some(i64::MAX)));
         assert_eq!((n.kind(6).mean(), n.kind(6).count), (mean, 3), "a sum past i64 is not counted");
-        assert_eq!((n.kind(6).cur, n.kind(6).max()), (Some(i64::MAX), Some(i64::MAX)));
+        assert_eq!((n.kind(6).cur(), n.kind(6).max()), (Some(i64::MAX), Some(i64::MAX)));
     }
 
     #[test]
@@ -1174,7 +1185,7 @@ mod tests {
         assert!(!s.track(&setup, Source::CH1, 0));
         assert_eq!(s.kind(0).count, 1, "same setup + source keeps");
         assert!(s.track(&setup, Source::CH2, 0), "Source change resets");
-        assert_eq!((s.kind(0).count, s.kind(0).cur), (0, None));
+        assert_eq!((s.kind(0).count, s.kind(0).cur()), (0, None));
         s.push(&vals(Some(5), None));
         assert!(s.track(&setup, Source::Math, 3), "Math source resets");
         s.push(&vals(Some(5), None));

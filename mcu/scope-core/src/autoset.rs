@@ -631,7 +631,7 @@ mod tests {
         let l = l.finish().unwrap();
         let t = Levels2::of(&l).map(|lv| {
             let mut t = Timing::new(lv);
-            t.add(&pops);
+            t.add(&crate::meas_stream::kept_codes(&pops));
             t.finish()
         });
         let events = if 2.0 * amp >= 16.0 {

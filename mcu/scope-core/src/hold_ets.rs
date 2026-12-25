@@ -1102,7 +1102,7 @@ mod tests {
                     lv.add(&pops);
                     let l2 = Levels2::of(&lv.finish().unwrap()).unwrap();
                     let mut ts = Timing::new(l2);
-                    ts.add(&pops);
+                    ts.add(&crate::meas_stream::kept_codes(&pops));
                     let single = ts.finish().rise.mean().unwrap() as f64 / 256.0;
                     let mut pts = Vec::new();
                     h.ets_points(0, |v| pts.push(v as u8));

@@ -38,6 +38,12 @@ pub fn code(pop: u16) -> i8 {
     pop as u8 as i8
 }
 
+/// The codes of `pops` as the held record keeps them (what `Timing` reads).
+#[cfg(test)]
+pub(crate) fn kept_codes(pops: &[u16]) -> std::vec::Vec<u8> {
+    pops.iter().map(|&p| p as u8).collect()
+}
+
 /// A record sample as Timing reads it: FIFO pops (u16) or the kept read-0 codes (u8) of the
 /// one-read measure replay, without a u8 -> u16 stage copy.
 pub trait Sample: Copy {
@@ -80,8 +86,8 @@ pub struct LevelResult {
     pub tone: Option<crate::tone::Bin>,
 }
 
-/// The derived format, `tone` only when there is one: the recorded level vectors (d7f_vectors, the
-/// golden hash) stay the text of a tone-less read.
+/// The derived format, `tone` only when there is one: the recorded result hashes (the golden
+/// hash of meas_stream.rs, the run logs of fpgamap) stay those of a tone-less read.
 impl core::fmt::Debug for LevelResult {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let mut d = f.debug_struct("LevelResult");
