@@ -5,7 +5,7 @@
 //! `TARGET_DIV` divisions (a clipped one goes 2 ranges up and is measured again), with the mean at
 //! the screen centre. The trigger goes to the mean of the channel with edges, else the tallest.
 //! The timebase shows at least `MIN_PERIODS` periods; without a period the search goes slower.
-//! Done when a pass changes nothing or after `MAX_PASSES`.
+//! Done when a pass changes nothing or after `MAX_PASSES` (without a period then `TB_DEFAULT`).
 
 use crate::acq::Sweep;
 use crate::acq::{Slope, TIMEBASES, tb_ns};
@@ -180,28 +180,44 @@ impl Autoset {
         // Timebase from the source's period (only once its range is final: a clipped/re-ranged pass measures again).
         if !again {
             if let Some(cm) = m[src].filter(|_| s.ch[src].on) {
-                // `moves` = the timebase is fitted or still searching: a changed one measures again
-                let (tb, moves) = match cm.period_ps {
-                    Some(p) => (fit_tb(p), true),
-                    None if self.pass == 1
-                        && cm.level.flat()
-                        && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&s.tb) =>
-                    {
-                        self.resume_tb = s.tb;
-                        (TB_FAST, true)
-                    }
-                    // Seen on the device: a flat record is no evidence of DC below the search end (a 200 Hz
-                    // square at 10 us/div shows one level), so flat and edge-less records both search slower.
-                    None if s.tb + 3 <= TB_NO_EDGE_MAX => {
-                        (s.tb.max(core::mem::take(&mut self.resume_tb)) + 3, true)
-                    }
-                    None => (TB_DEFAULT, false),
-                };
+                let (tb, moves) = self.next_tb(s.tb, &cm);
                 again = moves && tb != s.tb;
                 n.tb = tb;
             }
         }
-        if again && self.pass < MAX_PASSES { Step::Again(n) } else { Step::Done(n) }
+        if again {
+            if self.pass < MAX_PASSES {
+                return Step::Again(n);
+            }
+            // no pass left: a search stands at a timebase that shows nothing
+            if m[src].is_some_and(|cm| cm.period_ps.is_none()) {
+                n.tb = TB_DEFAULT;
+            }
+        }
+        Step::Done(n)
+    }
+
+    /// The timebase after a pass at `tb` that measured the source as `cm`; true = it is fitted or
+    /// still searching: a changed one measures again.
+    #[inline(always)]
+    fn next_tb(&mut self, tb: u8, cm: &ChMeas) -> (u8, bool) {
+        match cm.period_ps {
+            Some(p) => (fit_tb(p), true),
+            None if self.pass == 1
+                && cm.level.flat()
+                && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&tb) =>
+            {
+                self.resume_tb = tb;
+                (TB_FAST, true)
+            }
+            // Seen on the device: a flat record is no evidence of DC below the search end (a 200 Hz
+            // square at 10 us/div shows one level), so flat and edge-less records both search
+            // slower.
+            None if tb + 3 <= TB_NO_EDGE_MAX => {
+                (tb.max(core::mem::take(&mut self.resume_tb)) + 3, true)
+            }
+            None => (TB_DEFAULT, false),
+        }
     }
 }
 
@@ -699,6 +715,24 @@ mod tests {
                 n.tb
             );
         }
+    }
+
+    /// Five clipped passes from the smallest range and the fit leave the search no passes to reach
+    /// its end: the timebase is then the one of no period, not where the search stood.
+    #[test]
+    fn passes_used_up_without_a_period_end_at_the_default_timebase() {
+        let mut a = Autoset::new();
+        let mut s = Setup::default();
+        s.ch[1].on = false;
+        (s.ch[0].range, s.tb) = (RANGE_MIN, 0);
+        let end = loop {
+            let m = ChMeas { period_ps: None, ..adc_view(&s, 0, 40_000_000, 0) };
+            match a.step(&s, [Some(m), None]) {
+                Step::Again(n) => s = n,
+                Step::Done(n) => break n,
+            }
+        };
+        assert_eq!((a.pass, end.tb), (MAX_PASSES, TB_DEFAULT));
     }
 
     #[test]

@@ -281,7 +281,7 @@ pub(crate) fn init_acq(
         acq.acquire.set_stored_phase(saver.saved.phase);
         // the generator opens with the saved shape, frequency, levels and load (output off, modulation Off as before)
         if let Some(g) = &saver.saved.gen {
-            acq.app.restore_gen(g);
+            acq.app.restore_gen(g, acq.acquire.gen_cal().as_ref());
         }
         // the menu the user sees wins over a setup saved before the menu drove it (seen: Normal shown 'Auto'), and the
         // horizontal position / trigger level are clamped to the choices' record (put_choices + clamp_ranges, as before)

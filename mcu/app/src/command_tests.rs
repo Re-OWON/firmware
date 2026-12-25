@@ -2418,6 +2418,33 @@ mod scope_key;
 mod scpi_garbage;
 
 /// Every part of the stored state (user Setup, menu choices, generator) marks its change once.
+/// The levels saved with a calibration that reaches beyond the built-in limit come back whole.
+#[test]
+fn saved_generator_levels_are_restored_within_the_calibration() {
+    let band = |lo_mv, lo_gain, hi_mv| fpgamap::gen::Band {
+        word: 1,
+        lo_mv,
+        lo_gain,
+        hi_mv,
+        hi_gain: 40_000,
+    };
+    let (low, top) = (band(20, 1000, 500), band(501, 3000, 8000));
+    let cal = fpgamap::gen::GenCal {
+        bands: [low, top, low, low, low],
+        n_bands: 2,
+        flat_mode: 1,
+        flat: [0; 7],
+        line: [-1000, 8000, 1000, 5000],
+    };
+    let mut set = fpgamap::gen_settings::GenSettings::new();
+    set.set_cal(&cal);
+    set.set_high_z(true);
+    set.set(fpgamap::gen_settings::Field::Ampl, 7000);
+    let mut app = App::new(Setup::default(), UserSettings::new());
+    assert!(app.restore_gen(&set.saved_bytes(), Some(&cal)));
+    assert_eq!(app.gen_settings().get(fpgamap::gen_settings::Field::Ampl), 7000);
+}
+
 #[test]
 fn a_changed_part_of_the_stored_state_is_marked_once() {
     let mut app = App::new(Setup::default(), UserSettings::new());
@@ -2428,6 +2455,6 @@ fn a_changed_part_of_the_stored_state_is_marked_once() {
     app.advance_file_number();
     assert!(app.take_saved_change());
     let saved = app.gen_settings().saved_bytes();
-    assert!(app.restore_gen(&saved) && app.take_saved_change());
+    assert!(app.restore_gen(&saved, None) && app.take_saved_change());
     assert!(!app.take_saved_change());
 }

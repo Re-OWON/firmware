@@ -27,9 +27,11 @@ pub const TYPE_COUNT: usize = 27;
 pub const FILE_FIRST: u8 = 16;
 /// The Type value of the first serial test frame (UART).
 pub const BITS_FIRST: u8 = 24;
-/// The `decode_patterns::PATTERNS` index each serial test frame Type plays (UART = uart_4b, LIN good, CAN good; the
-/// bad-checksum patterns 2 and 4 stay console-only `GEN BITS<p>`).
-pub const BITS_PATTERN: [u8; 3] = [0, 1, 3];
+/// The `decode_patterns::PATTERNS` index each serial test frame Type plays: UART, LIN, CAN, then
+/// past the list's end (`TYPE_COUNT`; only the console's `GEN BITS<p>` sets them, a step leaves
+/// them) LIN with a bad checksum and CAN with a bad CRC.
+pub const BITS_PATTERN: [u8; 5] = [0, 1, 3, 2, 4];
+const _: () = assert!(BITS_PATTERN.len() == decode_patterns::PATTERNS.len());
 
 /// The Type value of the serial test frame that plays pattern `p`, if it has one.
 fn bits_type(p: u8) -> Option<u8> {
@@ -43,12 +45,12 @@ enum TypeEntry {
     Builtin(Arb),
     /// The file slot ARB<n>, n in 1..=8.
     File(u8),
-    /// A serial test frame: index into `BITS_PATTERN` (UART, LIN, CAN).
+    /// A serial test frame: index into `BITS_PATTERN`.
     Frame(usize),
 }
 
 impl TypeEntry {
-    /// The entry of a Type value; None at TYPE_COUNT and above.
+    /// The entry of a Type value; None past the frames.
     fn from_u8(v: u8) -> Option<TypeEntry> {
         match v {
             0..FILE_FIRST => Arb::ALL.get(usize::from(v)).map(|&a| TypeEntry::Builtin(a)),
@@ -61,11 +63,11 @@ impl TypeEntry {
     }
 }
 
-/// The Type list entry `v` (0..TYPE_COUNT): the built-in waveform name, ARB<n> or the frame name;
-/// a value past the list reads as built-in 0.
+/// The Type list entry `v` (0..TYPE_COUNT, or an unlisted frame): the built-in waveform name,
+/// ARB<n> or the frame name; a value past the list reads as built-in 0.
 pub fn type_name(v: u8) -> &'static str {
     const FILES: [&str; 8] = ["ARB1", "ARB2", "ARB3", "ARB4", "ARB5", "ARB6", "ARB7", "ARB8"];
-    const FRAMES: [&str; 3] = ["UART", "LIN", "CAN"];
+    const FRAMES: [&str; BITS_PATTERN.len()] = ["UART", "LIN", "CAN", "LIN bad", "CAN bad"];
     match TypeEntry::from_u8(v) {
         Some(TypeEntry::File(n)) => FILES[usize::from(n - 1)],
         Some(TypeEntry::Frame(i)) => FRAMES[i],
@@ -138,7 +140,7 @@ pub const GEN_SAVED_LEN: usize = 41;
 /// The saved form of a `GenSettings` (`saved_bytes` / `restore`).
 pub type GenSaved = [u8; GEN_SAVED_LEN];
 /// Largest level magnitude a saved form may hold (mV): a larger one is not a record this code wrote.
-const SAVED_LEVEL_MAX: i32 = 100_000;
+const SAVED_LEVEL_MAX: u32 = 100_000;
 
 /// Generator settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,8 +162,6 @@ pub struct GenSettings {
     arb: u8,
     ohm: u16,
     high_z: bool,
-    /// The largest open-circuit amplitude (mV), far below 65 V.
-    max_oc_mv: u16,
     /// The record the limit comes from (`set_cal`): its flatness lowers the limit at high frequencies (`GenCal::max_mv_at`).
     cal: Option<FlatLimit>,
     /// The output is on (Run/Stop, SCPI :OUTPut).
@@ -197,7 +197,6 @@ impl GenSettings {
             arb: 0,
             ohm: 50,
             high_z: false,
-            max_oc_mv: DEFAULT_MAX_OC_MV as u16,
             cal: None,
             on: false,
             modulation: GenMod::new(),
@@ -311,16 +310,7 @@ impl GenSettings {
             Shape::Square { .. } => Kind::Square,
             Shape::Ramp { .. } => Kind::Ramp,
             Shape::Pulse { .. } => Kind::Pulse,
-            Shape::Arb(_) | Shape::File(_) => Kind::Arb,
-            // the serial test frames are Types of the Arb kind; the other patterns (bad checksum / CRC) are console-only:
-            // the screen keeps a sine, the console sets the table itself
-            Shape::Bits(p) => {
-                if bits_type(p).is_some() {
-                    Kind::Arb
-                } else {
-                    Kind::Sine
-                }
-            }
+            Shape::Arb(_) | Shape::File(_) | Shape::Bits(_) => Kind::Arb,
             Shape::Dc => Kind::Dc,
         });
         self.set(Field::Freq, g.f_uhz as i64);
@@ -369,11 +359,10 @@ impl GenSettings {
     /// Sweep fc..f2; FM fc +/- deviation), because the output amplitude is one constant for the whole mode. Evaluated at
     /// the ends and the flatness knots inside the range (`FlatLimit::max_mv_in`).
     pub fn max_oc_mv(&self) -> u32 {
-        let own = u32::from(self.max_oc_mv);
-        let mv = self.cal.map_or(own, |c| {
+        let mv = self.cal.map_or(DEFAULT_MAX_OC_MV, |c| {
             let (lo, hi) =
                 crate::gen_mod::mod_reach(self.f_uhz, self.shape().max_uhz(), &self.modulation);
-            own.min(c.max_mv_in(lo, hi))
+            c.max_mv_in(lo, hi)
         });
         mv.max(2 * AMPL_MIN_MV as u32)
     }
@@ -387,7 +376,6 @@ impl GenSettings {
     /// `set_cal` from the small value (copying the limit between settings).
     pub fn set_limit(&mut self, cal: FlatLimit) {
         self.cal = Some(cal);
-        self.max_oc_mv = cal.max_mv().clamp(2 * AMPL_MIN_MV as u32, u32::from(u16::MAX)) as u16;
         self.reclamp_levels();
     }
 
@@ -638,8 +626,8 @@ impl GenSettings {
         };
         let (hi, lo) = (i32_at(18), i32_at(22));
         if b[40] > 1
-            || hi.abs() > SAVED_LEVEL_MAX
-            || lo.abs() > SAVED_LEVEL_MAX
+            || hi.unsigned_abs() > SAVED_LEVEL_MAX
+            || lo.unsigned_abs() > SAVED_LEVEL_MAX
             || hi - lo < AMPL_MIN_MV
         {
             return false;
@@ -862,8 +850,8 @@ mod tests {
     }
 
     /// The serial test frame Types: selecting one sets the pattern's table_hz (100 Hz / 100 Hz / 1 kHz), the frequency stays
-    /// editable; `take` maps the listed `Shape::Bits` patterns to the Type (the bad-checksum ones stay a sine) and keeps
-    /// the console's frequency.
+    /// editable; `take` maps every `Shape::Bits` pattern to its Type (the bad-checksum ones past
+    /// the list) and keeps the console's frequency.
     #[test]
     fn serial_frame_types_and_take() {
         for (v, hz) in [(24, 100u64), (25, 100), (26, 1000)] {
@@ -886,9 +874,9 @@ mod tests {
                     "pattern {p}"
                 ),
                 None => assert_eq!(
-                    (s.kind, s.shape()),
-                    (Kind::Sine, Shape::Sine),
-                    "pattern {p} stays console-only"
+                    (s.kind, s.shape(), type_name(s.arb())),
+                    (Kind::Arb, Shape::Bits(p), if p == 2 { "LIN bad" } else { "CAN bad" }),
+                    "pattern {p} plays and shows, outside the Type list"
                 ),
             }
         }
@@ -1244,6 +1232,9 @@ mod tests {
             assert!(!r.restore(&b));
             assert_eq!(r, GenSettings::new());
         }
+        let mut b = g.saved_bytes();
+        b[22..26].copy_from_slice(&i32::MIN.to_le_bytes());
+        assert!(!GenSettings::new().restore(&b), "a low level without a magnitude in i32");
         // out-of-limit levels are clamped like a key edit (default 5 Vpp open circuit, 50 ohm: +-1.25 V at the load)
         let mut b = g.saved_bytes();
         b[18..22].copy_from_slice(&9000i32.to_le_bytes());

@@ -351,26 +351,19 @@ impl SelfCal {
         (u32::from(done) * 100 / u32::from(total)) as u8
     }
 
-    /// Time (ms) a step waits after applying `setup()`, by step kind. / - First step at an end
-    //point (the setup changed: end point, range): the first fresh record of an edge-less /   input
-    //comes only after the FPGA auto timeout, then the autoset settle updates: AUTO_TIMEOUT_MS + /
-    //SETTLE_UPDATE_MS (650 ms; the records after the first are ready within the 400 ms of
-    //`autoset::settle_ms`, /   so the old + 400 ms of `fresh_ms` waited ~300 ms too long). After an
-    //attenuator relay switch the analog /   level settles first: RELAY_SETTLE_MS on top. / -
-    //Iteration step (a correction moved the offset DAC, same setup otherwise): `autoset::settle_ms`
-    //alone (400 /   ms, no AUTO_TIMEOUT_MS). No trigger edge can restart the FPGA auto timeout
-    //there: the level sits /   TRIG_AWAY_PX = 40 px on the far side of the centre, 115 px from the
-    //trace at +-POS_SPAN = 75 px (trigger /   hysteresis edge), and a correction moves the trace <=
-    //CORR_MAX_CODES = 12.5 px, so the records /   keep coming at the running Auto cadence and the
-    //first update after the DAC write is a fresh one. Waiting /   the Auto timeout on every
-    //iteration step would cost 550 ms for nothing (evidence: a unit run, selfcal.log). / - Halves
-    //steps: the first position of a channel changes channel and timebase = a first step. Every
-    //later one moves /   the offset DAC by 5 px and nothing else (test
-    //`only_the_offset_moves_between_halves_positions`): the trigger level /   stays at
-    //HALF_TRIG_CODE, which no level reaches, so the forced records keep coming as in an iteration
-    //step. /   Shown by a unit run of the sweep with that wait: one update of the record before
-    //(sum words, mean = the level) /   among the 8 averaged ones would have moved the difference by
-    //up to 17 codes; all are within 0 to -4 codes.
+    /// Time (ms) a step waits after applying `setup()`, by step kind.
+    /// - First step at an end point (end point or range changed): the first fresh record of an
+    ///   edge-less input comes only after the FPGA auto timeout, then a measure update:
+    ///   `autoset::FIRST_UPDATE_MS`; the records after it come within `autoset::settle_ms`. After
+    ///   an attenuator relay switch the analog level settles first: `RELAY_SETTLE_MS` on top.
+    /// - Iteration step (a correction moved the offset DAC, same setup otherwise):
+    ///   `autoset::settle_ms` alone. No trigger edge can restart the FPGA auto timeout there: the
+    ///   level sits `TRIG_AWAY_PX` on the far side of the centre from a trace at +-`POS_SPAN`, and
+    ///   a correction moves the trace by at most `CORR_MAX_CODES`, so forced records keep coming.
+    /// - Halves steps: the first position of a channel changes channel and timebase = a first step.
+    ///   Every later one moves the offset DAC alone (test
+    ///   `only_the_offset_moves_between_halves_positions`) and no level reaches `HALF_TRIG_CODE`:
+    ///   an iteration step.
     pub fn settle_ms(&self) -> u32 {
         let records = crate::autoset::settle_ms(&self.setup());
         if !self.first_at_point() {
@@ -398,9 +391,15 @@ impl SelfCal {
 
     /// This step switches the attenuator relay (fe::RANGE_BITS atten, register 0x2A): the first step of end point 0
     /// of a range whose relay state differs from the range before (in the run 8 -> 9), and the first step of the
-    /// run (RANGE_MIN: the user's setup before it, unknown here, may have had the relay on). Derived from the
-    /// iteration state, no own field (SelfCal's layout sets main's frame, see Reading).
+    /// run (RANGE_MIN: the user's setup before it, unknown here, may have had the relay on), so
+    /// also of a probe.
+    /// Derived from the iteration state, no own field (SelfCal's layout sets main's frame, see
+    /// Reading).
     fn relay_switched(&self) -> bool {
+        #[cfg(any(test, feature = "debug-cmds"))]
+        if self.is_probe() {
+            return self.first_at_point();
+        }
         let atten = |r: u8| crate::fe::RANGE_BITS[r as usize].atten;
         self.first_at_point()
             && self.point == Point::Lo
@@ -884,6 +883,13 @@ mod tests {
         let mut done = SelfCal { range: 9, ..SelfCal::new() };
         done.finish(0, 0);
         assert_eq!(done.settle_ms(), 400);
+        // a probe starts from the user's range, which may have had the relay the other way
+        for ch in 0..2 {
+            let mut probe = SelfCal::probe(&ZERO, ch, HALF_RANGE);
+            assert_eq!(probe.settle_ms(), 3650, "ch {ch}: a probe's first step");
+            probe.iter = [1, 0];
+            assert_eq!(probe.settle_ms(), 400, "ch {ch}: its next step");
+        }
     }
 
     /// The relay settle wait: on the first step of the run and of range 9 end point 0 (relay 0 -> 1), on no other step.
