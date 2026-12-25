@@ -1,7 +1,7 @@
 //! What one run reads: the take-list entry kinds, the lanes, the FFT and decode takes, the run
 //! `Config` and the measure renewal pick of an FFT run.
 
-use super::Window;
+use super::{Purpose, Window};
 
 /// What one take-list entry does with the held record: a read of the FIFO, or work on the codes
 /// that a read left in the arena.
@@ -26,6 +26,36 @@ impl Read {
     }
 }
 
+/// Whom one take-list entry reads for: the purpose of its steps, with the measure of the Math
+/// stream apart from the one of the channels, because a run may do both, one after the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ReadFor {
+    Display,
+    Decode,
+    MeasureMath,
+    MeasureChannels,
+    Fft,
+}
+
+impl ReadFor {
+    pub(super) const fn purpose(self) -> Purpose {
+        match self {
+            ReadFor::Display => Purpose::Display,
+            ReadFor::Decode => Purpose::Decode,
+            ReadFor::MeasureMath | ReadFor::MeasureChannels => Purpose::Measure,
+            ReadFor::Fft => Purpose::Fft,
+        }
+    }
+
+    /// The measure `lane` belongs to.
+    pub(super) const fn measure(lane: Lane) -> ReadFor {
+        match lane {
+            Lane::Math => ReadFor::MeasureMath,
+            Lane::Ch1 | Lane::Ch2 | Lane::DecodePairs => ReadFor::MeasureChannels,
+        }
+    }
+}
+
 /// What a read takes from the FIFO words, each of which holds one point of both channels (in a
 /// SINGLE record two points of the one channel).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,10 +77,23 @@ impl Lane {
         if ch2 { Lane::Ch2 } else { Lane::Ch1 }
     }
 
-    /// The per-lane slot (measure state and result, kept codes, `Plan::ram_lanes`): the channel's,
-    /// and slot 0 for the Math stream, because a run that measures it measures no channel
-    /// (`Plan::measured`). The decode pairs have no state in a slot; their 0 is not used.
+    /// The lanes with a measure result, at their `slot`.
+    pub(super) const MEASURED: [Lane; 3] = [Lane::Ch1, Lane::Ch2, Lane::Math];
+
+    /// The slot of the lane's measure result: CH1 0, CH2 1, Math 2. The decode pairs have no
+    /// result; their 0 is not used.
     pub const fn slot(self) -> usize {
+        match self {
+            Lane::Ch1 | Lane::DecodePairs => 0,
+            Lane::Ch2 => 1,
+            Lane::Math => 2,
+        }
+    }
+
+    /// The working state a lane is measured in (stream state and arena half of the kept codes): the
+    /// channel's, and that of CH1 for the Math stream, whose measure ends before the one of the
+    /// channels begins (`Plan::takes`). The decode pairs have no such state; their 0 is not used.
+    pub const fn half(self) -> usize {
         match self {
             Lane::Ch2 => 1,
             Lane::Ch1 | Lane::Math | Lane::DecodePairs => 0,
@@ -222,7 +265,8 @@ pub struct Config {
     pub depth: u32,
     pub ch_on: [bool; 2],
     pub measure: bool,
-    /// Measure the Math stream (`Lane::Math`, both channels on) instead of the channels.
+    /// The measure source is the Math stream (`Lane::Math`, both channels on), not the channels.
+    /// With `meas_age` the channels that are on are measured too, every MEAS_RENEW_MS.
     pub measure_math: bool,
     pub fft: Option<FftTake>,
     /// Deferred FFT compute: the last FFT read's compute steps (`deferred_read`) run after this
@@ -240,24 +284,25 @@ pub struct Config {
     pub decode: Option<DecodeTake>,
     /// Age (ms) of the published measure result per lane slot (`Lane::slot`; u32::MAX = none for
     /// this setup): a run with an FFT take (16K: Timing + levels were 36 of
-    /// 116 ms/run; 8K likewise) measures only the slot `renew_slot` picks, the other keeps its
-    /// published values (fw take-run done: carry). None = no thinning (every measured lane, as
-    /// no-FFT runs always do).
-    pub meas_age: Option<[u32; 2]>,
+    /// 116 ms/run; 8K likewise) measures only the slot `renew_slot` picks, and a run without one
+    /// measures the channels beside a Math source only when one of them is MEAS_RENEW_MS old. The
+    /// others keep their published values (fw take-run done: carry). None = no thinning: every lane
+    /// of the measure source and no other.
+    pub meas_age: Option<[u32; 3]>,
 }
 
-/// FFT-run measure thinning (16K and 8K): a lane's published measure result is renewed once it is
-/// this old (unit check: both lanes' values renewed inside 1 s; an FFT run without a due lane takes
-/// no measure read).
+/// A thinned lane's published measure result is renewed once it is this old: any lane in runs with
+/// an FFT take, 16K and 8K (unit check: both channels' values renewed inside 1 s; a run without a
+/// due lane takes no measure read), and the channels beside a Math source.
 pub const MEAS_RENEW_MS: u32 = 500;
 
 /// The one lane slot an FFT run measures: of the slots in `measured`, the oldest whose result is >=
-/// MEAS_RENEW_MS old (`age` u32::MAX = no published result); a tie takes the lower slot. The
+/// MEAS_RENEW_MS old (`age` u32::MAX = no published result); a tie takes Math, then CH1. The
 /// renewed slot's age drops to 0, so the lanes take turns. None = no slot due (no measure take this
 /// run).
-pub fn renew_slot(measured: [bool; 2], age: [u32; 2]) -> Option<u8> {
+pub fn renew_slot(measured: [bool; 3], age: [u32; 3]) -> Option<u8> {
     let mut pick: Option<usize> = None;
-    for s in 0..2 {
+    for s in [Lane::Math, Lane::Ch1, Lane::Ch2].map(Lane::slot) {
         if measured[s] && age[s] >= MEAS_RENEW_MS && pick.is_none_or(|p| age[s] > age[p]) {
             pick = Some(s);
         }
