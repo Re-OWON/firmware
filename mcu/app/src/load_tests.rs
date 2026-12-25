@@ -14,7 +14,7 @@ use ui::refs::RefMenuWrite;
 
 /// The menu values of the shortest record of the current format version: up to the last digit of
 /// the 11-bit serial value, without the wider value and the decode options.
-const FEWEST: usize = Setting::TriggerDataLo as usize + 1;
+const FEWEST: usize = Setting::TriggerDigit0 as usize + 1;
 
 fn with_values(mut u: UserSettings, values: &[(Setting, u8)]) -> UserSettings {
     values.iter().for_each(|&(s, v)| u.set(s, v));
@@ -44,9 +44,9 @@ fn serial_menu() -> UserSettings {
     u.set_decode(with_protocol(u.decode(), Protocol::Can));
     let values = [
         (Setting::TriggerType, TrigKind::Serial as u8),
-        (Setting::TriggerDataHi, 1),
-        (Setting::TriggerDataMid, 2),
-        (Setting::TriggerDataLo, 3),
+        (Setting::TriggerDigit2, 1),
+        (Setting::TriggerDigit1, 2),
+        (Setting::TriggerDigit0, 3),
     ];
     with_values(u, &values)
 }

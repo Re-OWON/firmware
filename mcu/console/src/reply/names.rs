@@ -37,8 +37,8 @@ name_fn!(setting_name, Setting: Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth, 
             Ch2Bandwidth, Acquisition, RecordLength, XyMode, Refresh, Counter, MeasureOn, MeasureSource, MeasureType,
             CursorType, CursorActive, TriggerSource, TriggerCoupling, TriggerMode, TriggerSlope, SaveSlot, RefSource,
             RefSlot, RefDisplay, FileKind, FileNumber, FileSource, Brightness, BacklightTime, MenuTime, LogInterval,
-            ShutdownTime, AutoDim, TriggerType, TriggerCondition, TriggerTime, TriggerBand, TriggerHoldoff, TriggerDataHi,
-            TriggerDataMid, TriggerDataLo, AcqLowPass, TriggerIdExt, TriggerDigit3, TriggerDigit4, TriggerDigit5, TriggerDigit6,
+            ShutdownTime, AutoDim, TriggerType, TriggerCondition, TriggerTime, TriggerBand, TriggerHoldoff, TriggerDigit2,
+            TriggerDigit1, TriggerDigit0, AcqLowPass, TriggerIdExt, TriggerDigit3, TriggerDigit4, TriggerDigit5, TriggerDigit6,
             TriggerDigit7, TriggerDataOn, TriggerByteHi, TriggerByteLo, TriggerRw,
             DecodeLo, DecodeHi);
 

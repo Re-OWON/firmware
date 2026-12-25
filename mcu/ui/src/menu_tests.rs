@@ -284,9 +284,9 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
         TriggerTime,
         TriggerBand,
         TriggerHoldoff,
-        TriggerDataHi,
-        TriggerDataMid,
-        TriggerDataLo, // UserSettings::setup (trig_qual)
+        TriggerDigit2,
+        TriggerDigit1,
+        TriggerDigit0, // UserSettings::setup (trig_qual)
         TriggerIdExt,
         TriggerDigit3,
         TriggerDigit4,
@@ -2506,7 +2506,7 @@ fn trigger_serial_page_value_and_refusals() {
     proto(&mut m, Protocol::Can);
     assert_eq!(label(&m), "1/2", "CAN Std Data Off");
     for (s, v) in
-        [(Setting::TriggerDataHi, 1), (Setting::TriggerDataMid, 0), (Setting::TriggerDataLo, 0xA)]
+        [(Setting::TriggerDigit2, 1), (Setting::TriggerDigit1, 0), (Setting::TriggerDigit0, 0xA)]
     {
         m.set(s, v);
     }

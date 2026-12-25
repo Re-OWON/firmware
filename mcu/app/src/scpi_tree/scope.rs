@@ -328,9 +328,9 @@ fn serial_data_top(i: &Remote) -> i32 {
 const SERIAL_NIBBLES: [Setting; 8] = {
     use Setting::*;
     [
-        TriggerDataLo,
-        TriggerDataMid,
-        TriggerDataHi,
+        TriggerDigit0,
+        TriggerDigit1,
+        TriggerDigit2,
         TriggerDigit3,
         TriggerDigit4,
         TriggerDigit5,
