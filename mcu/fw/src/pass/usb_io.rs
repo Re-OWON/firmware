@@ -128,6 +128,21 @@ pub(crate) fn pass_drive_step(
     );
     disk.bus_state(state);
     let mut callback_ran = false;
+    // The Err is dropped on purpose: nothing is lost, no command is left without its status.
+    // - The callback (`Disk::handle`) answers every command with pass / fail (Ok), except a WRITE
+    //   that waits for the next OUT packet: Usb(WouldBlock) (drivers msc.rs `write_phase`).
+    //   `poll_command` skips its transport poll then and calls the callback again on the next pass,
+    //   as the command has no status yet (`has_status`). The other Err of `write_phase` is
+    //   `read_data`'s, only InvalidState (bbb.rs `read_data`; tests
+    //   `host_expects_no_data_device_wants_to_receive` and
+    //   `host_expects_data_in_device_wants_to_receive`), which is caught before: the PC gets the
+    //   failed status (SENSE_WRITE_ERROR).
+    // - The Err of the transport poll (WouldBlock of a busy IN / empty OUT endpoint,
+    //   IoBufferOverflow of a full buffer, Short / FullPacketExpected of data not yet staged)
+    //   leaves the state as it was: the next `device.poll` (`Scsi::poll` drops it the same way) or
+    //   pass retries.
+    // - A bad CBW is no Err: the transport stalls both endpoints (`handle_cbw_invalid`) and the
+    //   host's reset recovery ends it; a bus reset drops the command (`abort` below).
     let _ = scsi.poll_command(|command| {
         callback_ran = true;
         disk.handle(command, flash, port_a, kick)
