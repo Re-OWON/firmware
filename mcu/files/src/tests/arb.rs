@@ -95,7 +95,7 @@ fn put(d: &mut Ram, name: &str, bytes: &[u8]) {
     for (c, chunk) in bytes.chunks(fat::SECTOR).enumerate() {
         let mut b = [0u8; fat::SECTOR];
         b[..chunk.len()].copy_from_slice(chunk);
-        v.write_cluster(d, name, &e, c as u32, &b).unwrap();
+        v.write_block_at(d, name, &e, c as u32, &b).unwrap();
     }
     assert_eq!(file(d, name).unwrap(), bytes);
 }

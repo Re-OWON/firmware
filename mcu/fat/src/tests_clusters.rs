@@ -36,7 +36,7 @@ fn write_all<D: Disk<Error = ()>>(m: &mut D, v: &Volume, path: &str, e: &Entry, 
     for (i, part) in data.chunks(SECTOR).enumerate() {
         let mut block = [0u8; SECTOR];
         block[..part.len()].copy_from_slice(part);
-        v.write_cluster(m, path, e, i as u32, &block).unwrap();
+        v.write_block_at(m, path, e, i as u32, &block).unwrap();
     }
 }
 
@@ -72,7 +72,10 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
         assert_eq!(read_all(&mut m, &v, TABLE_PATH), TABLE);
         assert_eq!(mtype(&name, &m.d[vol..], TABLE_PATH), TABLE);
         let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
-        assert_eq!(v.write_cluster(&mut m, TABLE_PATH, &t, 0, &[0; SECTOR]), Err(Error::Protected));
+        assert_eq!(
+            v.write_block_at(&mut m, TABLE_PATH, &t, 0, &[0; SECTOR]),
+            Err(Error::Protected)
+        );
         assert_eq!(v.remove(&mut m, &mut buf, TABLE_PATH), Err(Error::Protected));
         write_all(&mut Unlocked(&mut m), &v, TABLE_PATH, &t, TABLE);
 

@@ -156,7 +156,7 @@ fn put_file(c: &mut Chip, v: &Volume, name: &str, data: &[u8]) {
     for (i, part) in data.chunks(SECTOR).enumerate() {
         buf.fill(0);
         buf[..part.len()].copy_from_slice(part);
-        v.write_cluster(c, name, &e, i as u32, &buf).unwrap();
+        v.write_block_at(c, name, &e, i as u32, &buf).unwrap();
     }
 }
 
@@ -539,7 +539,7 @@ fn erases_per_save() {
         let v = Volume::mount(&mut c).unwrap();
         let (e, old) = v.replace_len(&mut c, &mut buf, OLD.0, 5 * SECTOR as u32).unwrap();
         for i in 0..5 {
-            v.write_cluster(&mut c, OLD.0, &e, i, &[i as u8; SECTOR]).unwrap();
+            v.write_block_at(&mut c, OLD.0, &e, i, &[i as u8; SECTOR]).unwrap();
         }
         v.free_chain(&mut c, &mut buf, old).unwrap();
         c.erased.len()

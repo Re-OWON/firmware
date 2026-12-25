@@ -1,6 +1,6 @@
 //! Minimal FAT12 file layer for the SPI0 user drive `1:` (the 8 MB serial flash the scope exports
 //! as a USB disk); `no_std`, no allocation. Main types: `Volume` (mount, lookup, read, create,
-//! replace, remove, in-place cluster rewrite), `Disk` (the sector read/write trait; the fw
+//! replace, remove, in-place block rewrite), `Disk` (the sector read/write trait; the fw
 //! implements it on the SPI0 flash as `Drive` in fw/src/drive.rs), `Entry`. Users: crate `settings`
 //! and the fw screenshot / CSV export (the `files` crate). Host tests (cwd `mcu/`): `cargo test -p
 //! fat --target x86_64-unknown-linux-gnu` (need `mkfs.fat` / `fsck.fat` from dosfstools and `mcopy`
@@ -24,7 +24,7 @@
 // entry in the first FAT sector (<= 2728 clusters, covers the whole 8 MB chip); anything else =
 // Error::Unsupported (no write ever touches an unsupported volume).
 // Callers read and write files in blocks of one sector, whatever the cluster size: the `index` of
-// `write_cluster` and `write_block`, the counts of `create`, `create_log` and `largest_free_run`
+// `write_block_at` and `write_block`, the counts of `create`, `create_log` and `largest_free_run`
 // are such blocks.
 //
 // Write order for power loss: FAT chain first, then cluster contents (mkdir), then the directory
@@ -39,7 +39,7 @@
 //   partition or another start may use them): no journal. A cut in the FAT write can lose every
 //   file longer than one cluster and all free space, a cut in a directory write the 128 entries of
 //   that sector.
-// - Data cluster (`write_cluster`, `write_block`, `append`): no journal, that cluster of that file
+// - Data cluster (`write_block_at`, `write_block`, `append`): no journal, that cluster of that file
 //   is lost (crate `settings` keeps two).
 // - Sectors the PC writes over USB mass storage: no journal, as on any USB stick.
 // `recover` ends the interrupted write only on a sector that is still broken. If the PC wrote the
@@ -63,6 +63,8 @@ mod write;
 pub use journal::recover;
 pub use table_guard::{TABLE_BYTES, TableGuard, Verdict};
 
+/// Bytes of a drive sector, the one unit callers read and write a file in (its "blocks"). A cluster
+/// is `Volume::cluster_sectors` of them and matters to the chain only.
 pub const SECTOR: usize = 4096;
 pub type Sector = [u8; SECTOR];
 

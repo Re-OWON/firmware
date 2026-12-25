@@ -49,7 +49,7 @@ fn damage(d: &mut MemDisk, at: usize) {
     let mut b = [0; SECTOR];
     v.read(d, &e, (at - at % SECTOR) as u32, &mut b).unwrap();
     b[at % SECTOR] ^= 0x10;
-    v.write_cluster(d, CALIB, &e, (at / SECTOR) as u32, &b).unwrap();
+    v.write_block_at(d, CALIB, &e, (at / SECTOR) as u32, &b).unwrap();
 }
 
 #[test]

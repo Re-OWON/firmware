@@ -33,7 +33,7 @@ fn usable(e: &Entry, len: u32) -> bool {
 }
 
 /// Mount the drive and open `file` (path = DIR/name); with `create` (boot, before USB starts, or
-/// with the drive lent) make DIR and the file when absent: `len` bytes, every cluster filled as
+/// with the drive lent) make DIR and the file when absent: `len` bytes, every sector filled as
 /// it says.
 pub(crate) fn open<D: Disk>(
     disk: &mut D,

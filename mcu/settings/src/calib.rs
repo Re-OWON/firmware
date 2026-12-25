@@ -58,7 +58,7 @@ pub fn keep<D: Disk>(
         if state != State::Damaged || !write {
             return Ok(state);
         }
-        // The cluster with the header last: the data behind a new header is whole.
+        // The sector with the header last: the data behind a new header is whole.
         for index in (0..FILE_LEN.div_ceil(SECTOR as u32)).rev() {
             let at = index as usize * SECTOR;
             buf.fill(0);

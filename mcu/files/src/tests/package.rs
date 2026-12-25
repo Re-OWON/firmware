@@ -73,7 +73,7 @@ fn put(d: &mut Ram, name: &str, bytes: &[u8]) {
     let e = v.create_len(d, &mut s, "", name, bytes.len() as u32).unwrap();
     let mut block: Sector = [0u8; fat::SECTOR];
     block[..bytes.len()].copy_from_slice(bytes);
-    v.write_cluster(d, name, &e, 0, &block).unwrap();
+    v.write_block_at(d, name, &e, 0, &block).unwrap();
 }
 
 fn drive_with(files: &[(&str, Vec<u8>)]) -> Ram {

@@ -376,7 +376,7 @@ impl Volume {
     /// `check_file` passes; else Error::Changed and nothing is written. The bootloader's one: any
     /// other code here changes its image, which must stay reproducible byte for byte. The app uses
     /// `write_block`.
-    pub fn write_cluster<D: Disk>(
+    pub fn write_block_at<D: Disk>(
         &self,
         disk: &mut D,
         path: &str,
@@ -396,7 +396,7 @@ impl Volume {
         Ok(())
     }
 
-    /// `write_cluster` for a caller that knows the file by its entry: `e` is in the directory
+    /// `write_block_at` for a caller that knows the file by its entry: `e` is in the directory
     /// `parent` ("" = root) under `e.name`. The check gives the block's address, so the chain is
     /// walked once.
     pub fn write_block<D: Disk>(

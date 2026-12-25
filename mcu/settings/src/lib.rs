@@ -10,7 +10,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-// File = 2 clusters (copy A = cluster 0, copy B = cluster 1). Each copy is one whole record:
+// File = 2 sectors (`fat::SECTOR`; copy A = sector 0, copy B = sector 1). Each copy is one record:
 //   bytes     content
 //   0..4      magic "NSET"
 //   4..6      format version (LE)
@@ -35,7 +35,7 @@
 // loaded/saved one is not written again (flash wear).
 // The file is created only by `Store::open(.., create = true)`, which the firmware calls only at
 // boot before USB starts (the host owns the drive's metadata while it is mounted); afterwards only
-// in-place cluster rewrites, which fat re-checks against a host change (Error::Changed -> remount +
+// in-place sector rewrites, which fat re-checks against a host change (Error::Changed -> remount +
 // lookup + re-read both headers once, never a create).
 // The saved reference waveforms R1 to R4 (SYSTEM/NREF.BIN, same file rules) = module `nref`.
 // `upgrade_record` is here because the app (fw/src/status_page.rs) and the bootloader
@@ -276,7 +276,7 @@ pub enum SlotOp<const M: usize> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error<E> {
     Fat(fat::Error<E>),
-    /// NSETUP.BIN exists but is not a file of exactly 2 clusters (a host put it there): never written.
+    /// NSETUP.BIN exists but is not a file of exactly 2 sectors (a host put it there): never written.
     BadFile,
     /// What the caller asked to store is out of range (a state field, a slot index): nothing
     /// written.
@@ -506,7 +506,7 @@ fn widen_slots<const M: usize>(out: &mut Sector, old: usize, defaults: &[u8; M])
     }
 }
 
-/// One copy: the record, then 0xFF to the cluster end. A record that does not fit one cluster is a compile error.
+/// One copy: the record, then 0xFF to the sector end. A record that does not fit one sector is a compile error.
 /// `master` = `master_crc` of this unit: the self-cal block is bound to it. `defaults` = the menu values of a factory
 /// state: kept slots of a record stored with fewer menu values (see `widen_slots`) take them for the appended values.
 pub fn encode<const M: usize>(

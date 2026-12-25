@@ -99,10 +99,10 @@ fn create_and_rewrite_on_the_unit_drive() {
     // FAT first, then the entry (power-loss order).
     assert_eq!(m.writes, vec![v.fat, e.at - (e.at - v.base) % SECTOR as u32]);
     for (i, seed) in [(0u32, 1u8), (1, 2)] {
-        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, i, &pattern(seed)).unwrap();
+        v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, i, &pattern(seed)).unwrap();
     }
     assert_eq!(
-        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 2, &pattern(3)),
+        v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 2, &pattern(3)),
         Err(Error::OutOfRange)
     );
     let found = v.lookup(&mut m, "SYSTEM/NSETUP.BIN").unwrap().unwrap();
@@ -128,7 +128,7 @@ fn rewrite_refuses_a_changed_entry() {
     let saved = m.d[e.at as usize];
     m.d[e.at as usize] = 0xE5;
     assert_eq!(
-        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
+        v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
         Err(Error::Changed)
     );
     m.d[e.at as usize] = saved;
@@ -138,12 +138,12 @@ fn rewrite_refuses_a_changed_entry() {
     fat12_set(&mut fat, e.cluster, FAT12_EOC);
     m.d[v.fat as usize..v.fat as usize + SECTOR].copy_from_slice(&fat);
     assert_eq!(
-        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(1)),
+        v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(1)),
         Err(Error::Changed)
     );
     // The whole chain is checked: cluster 0 of a truncated file is refused too.
     assert_eq!(
-        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
+        v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
         Err(Error::Changed)
     );
     // Host links the file into a cycle (second cluster points back at the first).
@@ -151,15 +151,15 @@ fn rewrite_refuses_a_changed_entry() {
     fat12_set(&mut fat, e.cluster + 1, e.cluster);
     m.d[v.fat as usize..v.fat as usize + SECTOR].copy_from_slice(&fat);
     assert_eq!(
-        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
+        v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
         Err(Error::Changed)
     );
     // Another path that does not resolve to this entry.
     fat12_set(&mut fat, e.cluster + 1, FAT12_EOC);
     m.d[v.fat as usize..v.fat as usize + SECTOR].copy_from_slice(&fat);
-    assert_eq!(v.write_cluster(&mut m, "NSETUP.BIN", &e, 0, &pattern(1)), Err(Error::Changed));
+    assert_eq!(v.write_block_at(&mut m, "NSETUP.BIN", &e, 0, &pattern(1)), Err(Error::Changed));
     assert_eq!(m.writes.len(), n, "nothing written");
-    v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)).unwrap();
+    v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)).unwrap();
 }
 
 /// A host quick format (FAT + root zeroed, data clusters untouched) leaves the old SYSTEM directory
@@ -182,14 +182,14 @@ fn rewrite_refuses_after_a_quick_format() {
     m.read(e.at, &mut raw).unwrap();
     assert_eq!(Entry::parse(e.at, &raw), e);
     assert_eq!(
-        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
+        v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(1)),
         Err(Error::Changed)
     );
     // Reformat as a superfloppy (other volume): refused by the volume compare.
     let bs = m.d[v.base as usize..v.base as usize + 512].to_vec();
     m.d[..512].copy_from_slice(&bs);
     assert_eq!(
-        v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(1)),
+        v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(1)),
         Err(Error::Changed)
     );
     assert_eq!(m.writes.len(), n, "nothing written");
@@ -283,12 +283,12 @@ fn superfloppy_mkdir_create_fsck_clean() {
     assert!(d.is_dir());
     assert_eq!(v.mkdir(&mut m, &mut buf, "/", "system"), Err(Error::Exists));
     let e = v.create(&mut m, &mut buf, "SYSTEM", "NSETUP.BIN", 2).unwrap();
-    v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(9)).unwrap();
-    v.write_cluster(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(10)).unwrap();
+    v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 0, &pattern(9)).unwrap();
+    v.write_block_at(&mut m, "SYSTEM/NSETUP.BIN", &e, 1, &pattern(10)).unwrap();
     let f = v.create(&mut m, &mut buf, "", "SHOT1.BMP", 3).unwrap();
     assert_eq!(f.cluster, e.cluster + 2, "contiguous after NSETUP.BIN");
     for i in 0..3 {
-        v.write_cluster(&mut m, "SHOT1.BMP", &f, i, &pattern(20 + i as u8)).unwrap();
+        v.write_block_at(&mut m, "SHOT1.BMP", &f, i, &pattern(20 + i as u8)).unwrap();
     }
     fsck_clean("mkfs", &m.d);
     let got = mtype("mkfs", &m.d, "SYSTEM/NSETUP.BIN");
@@ -331,8 +331,8 @@ fn create_len_sizes_the_file_in_bytes_in_the_root() {
     let mut buf = [0u8; SECTOR];
     let e = v.create_len(&mut m, &mut buf, "", "image1.bmp", 153_666).unwrap();
     assert_eq!((&e.name, e.size), (b"IMAGE1  BMP", 153_666));
-    v.write_cluster(&mut m, "IMAGE1.BMP", &e, 37, &pattern(7)).unwrap();
-    assert_eq!(v.write_cluster(&mut m, "IMAGE1.BMP", &e, 38, &pattern(8)), Err(Error::OutOfRange));
+    v.write_block_at(&mut m, "IMAGE1.BMP", &e, 37, &pattern(7)).unwrap();
+    assert_eq!(v.write_block_at(&mut m, "IMAGE1.BMP", &e, 38, &pattern(8)), Err(Error::OutOfRange));
     let mut back = vec![0u8; 153_666 - 37 * SECTOR];
     assert_eq!(v.read(&mut m, &e, 37 * SECTOR as u32, &mut back).unwrap(), back.len());
     assert_eq!(&back[..], &pattern(7)[..back.len()]);
@@ -569,7 +569,7 @@ fn replace_len_without_room_for_a_k32_export_writes_nothing() {
     // the old export: 3 written clusters
     let (old, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
     for i in 0..3 {
-        v.write_cluster(&mut m, "WAVE1.CSV", &old, i, &pattern(40 + i as u8)).unwrap();
+        v.write_block_at(&mut m, "WAVE1.CSV", &old, i, &pattern(40 + i as u8)).unwrap();
     }
     let old_bytes = mtype("d8_old", &m.d[0x3F000..], "WAVE1.CSV");
     let refuse = |m: &mut Mem, what: &str| {
@@ -631,7 +631,7 @@ fn abort_with_refused_lend_leaves_no_file() {
     // an earlier export (3 clusters written)
     let (e0, _) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 10_000).unwrap();
     for i in 0..3 {
-        v.write_cluster(&mut m, "WAVE1.CSV", &e0, i, &pattern(60 + i as u8)).unwrap();
+        v.write_block_at(&mut m, "WAVE1.CSV", &e0, i, &pattern(60 + i as u8)).unwrap();
     }
     // (a) Free step: a new export of another size = new chain, the old chain not yet freed; record changes, refused
     let (e1, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
@@ -651,7 +651,7 @@ fn abort_with_refused_lend_leaves_no_file() {
     let (e2, old) = v.replace_len(&mut m, &mut buf, "WAVE1.CSV", 20_000).unwrap();
     assert_eq!(old, 0);
     for i in 0..2 {
-        v.write_cluster(&mut m, "WAVE1.CSV", &e2, i, &pattern(70 + i as u8)).unwrap();
+        v.write_block_at(&mut m, "WAVE1.CSV", &e2, i, &pattern(70 + i as u8)).unwrap();
     }
     let p = Partial { volume: v, entry: e2, old };
     assert_eq!(pass(&mut m, false, &p), None);
@@ -741,7 +741,7 @@ fn fsck_lost(name: &str, vol: &[u8], n: u32) {
 
 /// The fw save path replayed on the drive image with
 /// IMAGE1.BMP (153666 B) present. Call order as the `files` crate's CSV save: Step::Open = `replace_len`, Step::Free = `free_chain(old)`
-/// when old >= 2, Step::Write = `write_cluster` per cluster, abort = `Partial::remove` (Write: old = 0; Free: the old chain).
+/// when old >= 2, Step::Write = `write_block_at` per cluster, abort = `Partial::remove` (Write: old = 0; Free: the old chain).
 /// WAVE1.CSV sizes 398079, 804934, 193717, 231322 (each a different cluster count = new chain, old freed), then a WAVE2.CSV
 /// abort from the Write step and one from the Free step. fsck.fat clean after every step; at the end the free-cluster count
 /// = start - the clusters of the live files (IMAGE1.BMP + the last WAVE1.CSV).
@@ -756,7 +756,7 @@ fn replay_fw_save_path_fsck_clean() {
     if v.lookup(&mut m, "IMAGE1.BMP") == Ok(None) {
         let e = v.create_len(&mut m, &mut buf, "", "IMAGE1.BMP", 153_666).unwrap();
         for i in 0..cl(153_666) {
-            v.write_cluster(&mut m, "IMAGE1.BMP", &e, i, &pattern(i as u8)).unwrap();
+            v.write_block_at(&mut m, "IMAGE1.BMP", &e, i, &pattern(i as u8)).unwrap();
         }
     }
     let e = v.lookup(&mut m, "IMAGE1.BMP").unwrap().unwrap();
@@ -783,7 +783,7 @@ fn replay_fw_save_path_fsck_clean() {
             fsck_clean("d7_free", &m.d[0x3F000..]);
         }
         for i in 0..cl(len) {
-            v.write_cluster(
+            v.write_block_at(
                 &mut m,
                 "WAVE1.CSV",
                 &e,
@@ -807,7 +807,7 @@ fn replay_fw_save_path_fsck_clean() {
     let (e, old) = v.replace_len(&mut m, &mut buf, "WAVE2.CSV", 398_079).unwrap();
     assert_eq!(old, 0);
     for i in 0..5 {
-        v.write_cluster(&mut m, "WAVE2.CSV", &e, i, &pattern(90 + i as u8)).unwrap();
+        v.write_block_at(&mut m, "WAVE2.CSV", &e, i, &pattern(90 + i as u8)).unwrap();
     }
     fsck_clean("d7_w2_write_before", &m.d[0x3F000..]);
     Partial { volume: v, entry: e, old }.remove(&mut m, &mut buf, "WAVE2.CSV").unwrap();
@@ -817,7 +817,7 @@ fn replay_fw_save_path_fsck_clean() {
     // old chain not yet freed); Partial::remove frees old + new
     let (e, _) = v.replace_len(&mut m, &mut buf, "WAVE2.CSV", 231_322).unwrap();
     for i in 0..cl(231_322) {
-        v.write_cluster(&mut m, "WAVE2.CSV", &e, i, &pattern(120 + i as u8)).unwrap();
+        v.write_block_at(&mut m, "WAVE2.CSV", &e, i, &pattern(120 + i as u8)).unwrap();
     }
     fsck_clean("d7_w2_full", &m.d[0x3F000..]);
     let (e, old) = v.replace_len(&mut m, &mut buf, "WAVE2.CSV", 193_717).unwrap();

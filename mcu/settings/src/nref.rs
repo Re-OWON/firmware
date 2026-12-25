@@ -1,8 +1,8 @@
-//! Saved reference waveforms R1 to R4: SYSTEM/NREF.BIN on the user drive = 4 clusters, cluster n =
+//! Saved reference waveforms R1 to R4: SYSTEM/NREF.BIN on the user drive = 4 sectors, sector n =
 //! slot R(n+1), each one scope_core::refwave record (format there). No A/B copy: a torn slot fails
 //! its CRC and reads as empty. Same file rules as NSETUP.BIN (crate doc): created only by
-//! `RefStore::open(.., create = true)` at boot before USB starts (zero clusters = every slot
-//! empty); afterwards only in-place cluster rewrites, re-checked against a host change
+//! `RefStore::open(.., create = true)` at boot before USB starts (zero sectors = every slot
+//! empty); afterwards only in-place sector rewrites, re-checked against a host change
 //! (Error::Changed -> one remount + lookup, never a create).
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::refwave::{self, Info, SLOTS, Stale};
@@ -22,7 +22,7 @@ pub struct RefStore {
 
 impl RefStore {
     /// Mount the drive and open SYSTEM/NREF.BIN; with `create` (boot, before USB starts only) make SYSTEM and the file
-    /// when absent (every cluster zeroed = every slot empty). A file of another size or a directory = BadFile (never
+    /// when absent (every sector zeroed = every slot empty). A file of another size or a directory = BadFile (never
     /// written).
     pub fn open<D: Disk>(
         disk: &mut D,
@@ -47,7 +47,7 @@ impl RefStore {
 
     /// Write `record` (an encoded refwave record, refwave::encode) as slot `slot` (0 = R1); a slot
     /// at or past SLOTS is `Error::Invalid` (`load_slot` answers Ok(Err(Stale::Empty)): nothing
-    /// there to read): one in-place cluster rewrite; a host change -> find the file again once and
+    /// there to read): one in-place sector rewrite; a host change -> find the file again once and
     /// retry.
     pub fn save_slot<D: Disk>(
         &mut self,

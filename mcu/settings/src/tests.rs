@@ -410,7 +410,7 @@ fn host_replace_continues_from_the_highest_seq() {
     assert_ne!(e.cluster, old.cluster);
     for (i, (k, seq)) in [(5u8, 10u32), (6, 9)].into_iter().enumerate() {
         encode(&saved(k), &SlotOp::Keep, false, seq, &mut buf);
-        v.write_cluster(&mut m, PATH, &e, i as u32, &buf).unwrap();
+        v.write_block_at(&mut m, PATH, &e, i as u32, &buf).unwrap();
     }
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(7), &SlotOp::Keep), Ok(true));
     assert_eq!(st.seq(), 11);
