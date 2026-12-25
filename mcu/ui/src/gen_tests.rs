@@ -1306,6 +1306,21 @@ fn a_rounded_width_step_sets_no_limit_note() {
     assert!(!g.edge_refused(), "Down");
 }
 
+/// Period 900 ns: the shown width is cut to whole ns, so one step of 1 ns up from 501 permille
+/// (450.9 ns, shown 450) rounds back to 501; the key still moves the width.
+#[test]
+fn a_width_step_that_rounds_back_moves_one_permille() {
+    let mut g = width_rig();
+    g.set(Field::Period, 900);
+    g.set(Field::Duty, 501);
+    press(&mut g, Key::Right, 10);
+    assert_eq!(g.cursor(Field::Width), Some(-9));
+    assert_eq!(g.get(Field::Width), 450);
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.get(Field::Duty), 502);
+    assert!(!g.edge_refused(), "no limit is near");
+}
+
 #[test]
 fn a_width_step_at_the_duty_limit_sets_the_limit_note() {
     let mut g = width_rig();
