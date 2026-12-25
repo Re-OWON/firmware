@@ -145,6 +145,7 @@ mod tests {
     use crate::command_tests::Unit;
     use core::num::NonZeroU32;
     use scope_core::bode::step_of;
+    use scope_core::gen_settings::{GenSettings, Kind as GenKind, ModField, ModMode};
     use scope_core::meas_stream::SignalLevels;
     use scope_core::measure::StatsRaw;
     use scope_core::tone::Bin;
@@ -511,5 +512,115 @@ mod tests {
         assert!(!u.app.bode.active() && !u.app.settings.bode_running());
         assert!(u.app.gen.on);
         assert_eq!(u.app.gen.f_uhz(), 7_000_000_000);
+    }
+
+    /// Pulse 1 kHz, Rise and Fall 100 us, output on.
+    fn pulse_before() -> GenSettings {
+        let mut g = GenSettings::new();
+        g.set_kind(GenKind::Pulse);
+        g.set(Field::Freq, 1_000_000_000);
+        g.set(Field::Rise, 100_000);
+        g.set(Field::Fall, 100_000);
+        g.on = true;
+        assert_eq!(
+            (g.get(Field::Rise), g.get(Field::Fall)),
+            (100_000, 100_000),
+            "Rise and Fall in ns"
+        );
+        g
+    }
+
+    /// Burst of one cycle at 1 kHz with the shortest burst period the carrier allows.
+    fn burst_before() -> GenSettings {
+        let mut g = GenSettings::new();
+        g.set(Field::Freq, 1_000_000_000);
+        g.set_mod_mode(ModMode::Burst);
+        g.set_mod(ModField::Cycles, 1);
+        g.set_mod(ModField::Period, 1);
+        g.on = true;
+        assert_eq!(g.modulation().burst_period_us(), g.modulation().burst_min_us(1_000_000_000));
+        g
+    }
+
+    /// Go with `before` as the generator and the menu's Start / Stop option indices.
+    fn go_from(before: GenSettings, start: u8, stop: u8) -> Unit {
+        let mut u = go();
+        *u.app.gen = before;
+        u.app.settings.set_bode(0, start);
+        u.app.settings.set_bode(1, stop);
+        u
+    }
+
+    /// Ticks until the sweep is over (each point fed at the generator's frequency).
+    fn run_to_end(u: &mut Unit) {
+        tick(u, false);
+        for _ in 0..400 {
+            if !u.app.bode.active() {
+                return;
+            }
+            point(u);
+        }
+        panic!("the sweep does not end");
+    }
+
+    /// Three points done, then `end` (Stop, an error): the whole generator is as before Go.
+    fn midway_then(before: GenSettings, start: u8, stop: u8, end: impl FnOnce(&mut Unit)) {
+        let mut u = go_from(before, start, stop);
+        tick(&mut u, false);
+        for _ in 0..3 {
+            point(&mut u);
+        }
+        assert_ne!(u.app.gen.f_uhz(), before.f_uhz(), "the sweep is on its way");
+        end(&mut u);
+        assert!(!u.app.bode.active() && !u.app.settings.bode_running());
+        assert_eq!(*u.app.gen, before);
+    }
+
+    /// The sweep clamps Rise, Fall and the burst period with each frequency; none of it stays after the end, Stop or an
+    /// error (RECHECK-BODE item 1).
+    #[test]
+    fn the_whole_generator_is_as_before_go_after_the_end_stop_and_an_error() {
+        // Pulse 100 Hz .. 1 MHz
+        let before = pulse_before();
+        let mut u = go_from(before, 1, 3);
+        run_to_end(&mut u);
+        assert_eq!(*u.app.gen, before, "the end");
+        midway_then(before, 1, 3, |u| {
+            u.app.settings.set_bode_running(false);
+            tick(u, false);
+        });
+        midway_then(before, 1, 3, |u| {
+            u.engine.arb.refuse = Some(crate::command::GenError::NoCalibration);
+            point(u);
+        });
+        // a short burst period, Start 10 Hz (the period clamps up to 100 ms and more)
+        let before = burst_before();
+        let mut u = go_from(before, 0, 0);
+        run_to_end(&mut u);
+        assert_eq!(*u.app.gen, before, "burst: the end");
+        midway_then(before, 0, 0, |u| {
+            u.app.settings.set_bode_running(false);
+            tick(u, false);
+        });
+    }
+
+    /// What the settings saver records of the generator (`Saver::note`).
+    fn recorded_gen(app: &App) -> scope_core::gen_settings::GenSaved {
+        app.gen_settings().saved_bytes()
+    }
+
+    /// A settings record written mid-sweep holds the generator from before Go; so does the one after the end
+    /// (RECHECK-BODE item 2).
+    #[test]
+    fn a_record_written_during_a_sweep_holds_the_generator_from_before_go() {
+        let before = pulse_before();
+        let mut u = go_from(before, 1, 3);
+        tick(&mut u, false);
+        for _ in 0..3 {
+            point(&mut u);
+            assert_eq!(recorded_gen(&u.app), before.saved_bytes());
+        }
+        run_to_end(&mut u);
+        assert_eq!(recorded_gen(&u.app), before.saved_bytes());
     }
 }
