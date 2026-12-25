@@ -164,7 +164,9 @@ pub fn load_settings(
 impl App {
     /// The boot state: `settings` = the user's choices (loaded or default), `user` = the user Setup (loaded or default)
     /// with its menu-derived fields from `settings` (`put_choices`), nothing running, scope screen, no request.
-    #[inline(always)] // the App is built in the caller's place for it (fw pass::boot::new_app), not in a temporary
+    /// Inlined, the App is built in the caller's place for it (fw pass::boot::new_app), not in a
+    /// temporary.
+    #[inline(always)]
     pub fn new(mut user: Setup, settings: UserSettings) -> App {
         scope_core::user::put_choices(&mut user, &settings.acq_choices());
         let gen = GenSettings::new();

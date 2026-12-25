@@ -229,9 +229,9 @@ fn new_app<'a>(
     ref_io: &mut RefIo,
 ) -> &'a mut app::command::App {
     let settings = loaded_settings(saver, ref_io);
-    // SAFETY: `slot` is valid for writes and aligned (a `&mut`), and it is initialised by the write before the
-    // reference to the App is made. A write through the pointer: `MaybeUninit::write` takes the App
-    // by value, a temporary of its size in this frame.
+    // SAFETY: `slot` is valid for writes and aligned (a `&mut`); the write initialises it before
+    // the reference to the App is made. A write through the pointer: `MaybeUninit::write` takes the
+    // App by value, a temporary of its size in this frame.
     unsafe {
         slot.as_mut_ptr().write(app::command::App::new(saver.saved.current.setup, settings));
         slot.assume_init_mut()
