@@ -847,17 +847,20 @@ mod tests {
         *state % n
     }
 
-    /// Feeds `records` ratio-40 records whose placement residue comes from `residue(record, rng)`; returns the states.
+    /// Feeds `records` records of `ratio`, placement residue from `residue(record, rng)`; returns the
+    /// states.
     fn feed_residues(
+        ratio: u16,
         records: usize,
         mut residue: impl FnMut(usize, &mut u32) -> u16,
     ) -> (Hold, Vec<EtsState>) {
-        let x = ramp(24);
+        // spans the bins at every ratio, the code ramp inside an i8
+        let x = ramp((24 * 40 / usize::from(ratio)).min(120));
         let mut h = on();
         let mut rng = 0x2545_f491;
         let mut states = Vec::new();
         for i in 0..records {
-            feed(&mut h, &x, 40, 160 + residue(i, &mut rng));
+            feed(&mut h, &x, ratio, 160 + residue(i, &mut rng));
             states.push(h.ets_state());
         }
         (h, states)
@@ -870,7 +873,7 @@ mod tests {
     /// records.
     #[test]
     fn lockloss_starved_class_keeps_lock() {
-        let (h, states) = feed_residues(1100, |i, rng| {
+        let (h, states) = feed_residues(40, 1100, |i, rng| {
             if i % 272 == 271 {
                 7
             } else {
@@ -910,16 +913,27 @@ mod tests {
     /// residues, so every bin fills; it never locks and times out after ETS_AGE records.
     #[test]
     fn lockloss_one_residue_for_most_records_stays_unlocked() {
-        let (h, states) =
-            feed_residues(600, |i, rng| if i % 4 != 3 { 20 } else { rnd(rng, 40) as u16 });
-        assert!(
-            !states.contains(&EtsState::Lock),
-            "the fast-edge case locked: {:?}",
-            h.ets_report()
-        );
-        let t = states.iter().position(|&s| s == EtsState::Timeout).expect("no timeout");
-        assert_eq!(t + 1, ETS_AGE as usize, "timeout after ETS_AGE records without lock");
-        assert!(states[t + 1..].iter().all(|&s| s != EtsState::Lock));
+        for ratio in [5u16, 10, 20, 40] {
+            let (h, states) = feed_residues(ratio, 600, |i, rng| {
+                if i % 4 != 3 { 20 % ratio } else { rnd(rng, u32::from(ratio)) as u16 }
+            });
+            assert!(
+                !states.contains(&EtsState::Lock),
+                "ratio {ratio}: the fast-edge case locked: {:?}",
+                h.ets_report()
+            );
+            let t = states.iter().position(|&s| s == EtsState::Timeout).expect("no timeout");
+            assert_eq!(t + 1, ETS_AGE as usize, "ratio {ratio}: timeout after ETS_AGE records");
+            assert!(states[t + 1..].iter().all(|&s| s != EtsState::Lock));
+        }
+    }
+
+    /// An even spread at ratio 5 (every residue by turns) still locks: the half-of-the-records
+    /// limit only refuses the one-residue case.
+    #[test]
+    fn an_even_spread_at_ratio_5_locks() {
+        let (h, states) = feed_residues(5, 600, |i, _| (i % 5) as u16);
+        assert!(states.contains(&EtsState::Lock), "no lock: {:?}", h.ets_report());
     }
 
     /// A long balanced run, then an edge faster than one sample (one residue for 3 of every 4
@@ -928,7 +942,7 @@ mod tests {
     #[test]
     fn a_long_balanced_run_does_not_keep_the_lock_of_a_fast_edge() {
         const BALANCED: usize = 3000;
-        let (h, states) = feed_residues(BALANCED + 2 * ETS_AGE as usize, |i, rng| {
+        let (h, states) = feed_residues(40, BALANCED + 2 * ETS_AGE as usize, |i, rng| {
             if i >= BALANCED && i % 4 != 3 { 20 } else { rnd(rng, 40) as u16 }
         });
         assert_eq!(states[BALANCED - 1], EtsState::Lock);

@@ -45,12 +45,17 @@ fn bench() -> Bench {
     b
 }
 
-/// The job once it decoded `page`.
+/// The job once it decoded `page`, with the options of `bench`.
 fn job(page: u8) -> &'static DecodeJob {
+    job_of(page, DecodeItem::Decode.put(DEFAULT, 1))
+}
+
+/// The job once it decoded `page` of the record under `options`.
+fn job_of(page: u8, options: scope_core::decode::menu::DecodeOptions) -> &'static DecodeJob {
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
     let rec = uart_record(&bytes, 32768, DEC_RATE);
     let win = Window::new(WMode::Pass, 0, 8000);
-    let key = Key::new(2, DecodeItem::Decode.put(DEFAULT, 1), win, DEC_RATE).listing(Depth::K32);
+    let key = Key::new(2, options, win, DEC_RATE).listing(Depth::K32);
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
     if page > 0 {
@@ -239,4 +244,36 @@ fn a_page_not_held_waits_for_the_set_before_it() {
     });
     assert_eq!(sent, [rows(65, 70) + "\n"]);
     b.no_error();
+}
+
+/// The message after a decode set: the job still holds the list of the options before it until it
+/// took the new ones, and its rows are not answered meanwhile: the query waits for the job.
+#[test]
+fn a_list_of_the_options_before_the_last_set_is_never_answered() {
+    let after = DecodeItem::Format.put(DecodeItem::Decode.put(DEFAULT, 1), 1);
+    let mut b = bench();
+    b.app.settings.set_decode(after); // the set of the message before, applied
+    let mut waited = false;
+    let sent = parts(&mut b, ":DEC:DATA? 0", |b, need| {
+        assert_eq!(need, Need::Page { page: 0, table: Some(0) });
+        waited = true;
+        b.facts.decode = job_of(0, after); // the job took the options
+        true
+    });
+    assert!(waited, "the query answered at once: {:?}", sent.concat().get(..40));
+    let mut now = bench();
+    now.app.settings.set_decode(after);
+    now.facts.decode = job_of(0, after);
+    let expect = parts(&mut now, ":DEC:DATA? 0", |_, _| unreachable!("the job holds the list"));
+    assert_eq!(sent, expect);
+    b.no_error();
+}
+
+/// `:DECode:COUNt?` does not wait: the list of the old options is no answer either (-230).
+#[test]
+fn a_count_of_the_options_before_the_last_set_is_never_answered() {
+    let mut b = bench();
+    b.app.settings.set_decode(DecodeItem::Format.put(DecodeItem::Decode.put(DEFAULT, 1), 1));
+    let sent = parts(&mut b, ":DEC:COUN?", |_, _| unreachable!("COUNt? does not wait"));
+    assert_eq!((sent.concat().trim_end(), b.err().as_str()), ("", STALE));
 }
