@@ -5,9 +5,9 @@
 # stage (gain MULT18, gen_on, mid code before the first full upload), the DAC register in pin order and the switch of the
 # DAC clock pad.
 # Table playback only (docs/46 §4, §5): no wave-type register, no dwell holds, no test sawtooth.
-# One clock: core, 125 MHz, forwarded to the DAC by pads.py. Ports: settings = the native gen record (register window
-# 0x80-0x8F, docs/46 §4), wstream (table points, gen_jump, gen_slope), cmd (cmd_gen_restart, cmd_gen_apply, cmd_gen_burst), dac
-# (14-bit code) and dac_clk_on to the DAC pads in pads.py, pins (GenPins). Verification: fpga/verify/gen/.
+# One clock: core, 125 MHz, forwarded to the DAC by pads.py. Ports: settings = the native gen record (register window 0x80-0x8F
+# and the gen_ramp rows, docs/46 §4), wstream (table points, gen_jump, gen_slope), cmd (cmd_gen_restart, cmd_gen_apply,
+# cmd_gen_burst), dac (14-bit code) and dac_clk_on to the DAC pads in pads.py, pins (GenPins). Verification: fpga/verify/gen/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out

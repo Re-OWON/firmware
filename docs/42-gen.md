@@ -11,7 +11,8 @@ writes and the generator plays (Ramp, §5).
   from the pin table of docs/09 (out28 / out29 / out30).
 - **Rows** (docs/46 §4 names, addresses there): `gen_on`, `gen_output`, `gen_band_word`, `gen_band_ref`, `gen_phase_lo` /
   `gen_phase_mid` / `gen_phase_hi`, `gen_mode`, `gen_gain`, `gen_jump`, `gen_burst_count`, `gen_burst_period_lo` /
-  `gen_burst_period_hi`, `cmd_gen_restart`, `gen_data`, `gen_offset`, and the commands `cmd_gen_apply`, `cmd_gen_burst`.
+  `gen_burst_period_hi`, `cmd_gen_restart`, `gen_data`, `gen_offset`, the ramp's `gen_slope`,
+  `gen_ramp_clocks`, `gen_ramp_ticks`, `gen_ramp_last`, and the commands `cmd_gen_apply`, `cmd_gen_burst`.
   The settings of the block are the struct `GenSettings`.
 - Clock domain: `core` for the whole block and the core of docs/29 (no separate DAC domain); the pad layer forwards the clock
   to the DAC.

@@ -24,7 +24,8 @@ pixels (docs/39).
 | plane | 200 rows x 100 bits (`XY_PLANE` = 20000 bits), two of them in the compositor: this block writes the hidden one (core clock), the compositor reads the shown one (lcd clock) | - |
 
 The compositor places the plane in the box at screen columns 61 .. 260, rows 19 .. 218 and draws it in the dot colour instead
-of the live spans while the block's `xy` flag (`xy_on` as taken at the frame) is set (docs/39).
+of the live spans while the block's `xy` flag is set (docs/39). The flag rises at the first frame after `xy_on` = 1 that has a
+complete new picture (until then the live spans stay) and falls at the first frame after `xy_on` = 0.
 
 ## 2. New inside
 - State machine REST -> ASK -> WAIT -> CLEAR -> DRAW -> REST. ASK drops the request for one clock between two requests;
