@@ -13,7 +13,8 @@
 #   6 release ELF (mcu/target/thumbv7em-none-eabihf/release/hds307s-fw, FAIL when missing): no symbol of a memory.x cold-block
 #     pattern below HOT_END (toolchain/flash/flashmap.py), no hot-list symbol (pass_*, Shadow::poll, Sweep::step, usb, draw_screen, main, SIN_Q) above it
 #     (also every OBJECT symbol matched by a `.rodata.*` glob of that block lies at or above it; per-glob counts are
-#     printed, a glob matching no symbol is a NOTE line; a `.text.*` glob matching no symbol is a FAIL)
+#     printed, a glob matching no symbol is a NOTE line; a `.text.*` glob matching no symbol is a FAIL;
+#     the must-be-cold tables (FLAT_HZ, POW2_Q16): each in the ELF and at or above HOT_END)
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MCU=$ROOT/mcu
@@ -120,6 +121,12 @@ else
     NR == FNR { re[++n] = $0; next }
     { a = hex($1); for (i = 1; i <= n; i++) if ($2 ~ re[i]) { c[i]++; if (a < Z) print "cold rodata symbol below " H ": " $1 " " substr($2, 1, 110) " (" re[i] ")"; break } }
     END { for (i = 1; i <= n; i++) print (c[i] ? "info" : "note") " .rodata glob " re[i] ": " c[i] + 0 " symbols" > "/dev/stderr" }' $T/cold_ro.re $T/objs >> $V 2> $T/ro.info
+  # tables that stay cold whatever the globs say (a rename would move one with only a NOTE)
+  awk -v Z=$HOT_END -v H=$HOT_HEX -v TABLES='FLAT_HZ POW2_Q16' "$HEX"'
+    BEGIN { n = split(TABLES, t, " ") }
+    { for (i = 1; i <= n; i++) if ($2 ~ (length(t[i]) t[i] "$")) {
+        c[i]++; if (hex($1) < Z) print "must-be-cold table below " H ": " $1 " " $2 } }
+    END { for (i = 1; i <= n; i++) if (!c[i]) print "must-be-cold table not in the ELF: " t[i] }' $T/objs >> $V
   awk -v Z=$HOT_END -v H=$HOT_HEX -v USB_COLD='10usb_device6device.*(14get_descriptor|11control_out)|10usb_device12control_pipe|10usb_device10descriptor|10usb_device3bus.*(5alloc|8alloc_ep)|8UsbClass.*(29get_configuration_descriptors|10control_in|11control_out)' "$HEX"'
     # USB enumeration / control-request code is cold by design (memory.x cold block): exempt below (USB_COLD)
     ($3 ~ /^_RNv/ && $3 ~ /3app.*pass_|4pass.*pass_/) || $3 ~ /^_RINvNtNtCs[0-9A-Za-z]*_10hds307s_fw4pass[0-9]+[a-z_]+[0-9]+pass_/ || $3 ~ /6Shadow4poll|5Sweep4step|10usb_device|cortex_m_rt_main|11draw_screen|10scope_core7fft_mcu5SIN_Q$/ { h++; if (hex($1) >= Z && $3 !~ USB_COLD) print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) }
