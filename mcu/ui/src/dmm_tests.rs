@@ -366,7 +366,8 @@ fn keys_without_a_dmm_function_keep_the_note_and_the_range_goal() {
 }
 
 /// An F key without a target (F3 in Ohm, Cont, Diode and Cap) changes nothing: the hold, the shown
-/// reading, the note and the SCPI range goal stay; an F key with a target still clears the hold and the note.
+/// reading, the note and the SCPI range goal stay; an F key with a target still clears the hold and
+/// the note.
 #[test]
 fn an_f_key_without_a_target_changes_nothing() {
     // Ohm, Cont, Diode (b7 bits as `dmm::decode`) and Cap
