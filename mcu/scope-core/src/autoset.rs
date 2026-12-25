@@ -104,8 +104,8 @@ struct HiddenFit {
     source_tb: u8,
 }
 
-/// Closer looks (`Look`) at one channel at most: one that shows a part of a slow signal is repeated,
-/// a signal in bursts could go on so until `MAX_PASSES`.
+/// Closer looks (`Look`) at one channel at most: one that shows a part of a slow signal is
+/// repeated, which a signal in bursts could ask for until `MAX_PASSES`.
 const MAX_LOOKS: u8 = 3;
 
 /// The closer look at a flat channel near GND: one pass at the range that would fit it as a signal
@@ -184,9 +184,9 @@ impl Autoset {
                 (n.ch[ch.index()], refit[ch.index()]) = self.fit_channel(s, ch, &cm);
             }
         }
-        // Trigger source: a channel with edges (a period) first, then one that needed no closer look
-        // (the hum of an open input does), then the taller signal in divisions at the new ranges; a
-        // tie keeps CH1.
+        // Trigger source: a channel with edges (a period) first, then one that needed no closer
+        // look (the hum of an open input does), then the taller signal in divisions at the new
+        // ranges; a tie keeps CH1.
         let rank = |c: usize| {
             m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
                 (
@@ -1103,7 +1103,7 @@ mod tests {
         small_signal_is_fitted(Input { noise_codes: 2, ..logic }, 10_000_000, 500_000);
     }
 
-    /// Noise has the same codes at every range: AUTO ends at the user's, also when noise is on both.
+    /// Noise has the same codes at every range: AUTO ends at the user's, on one or both channels.
     #[test]
     fn noise_keeps_the_users_range() {
         for r in RANGE_MIN..=RANGE_MAX {
