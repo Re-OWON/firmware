@@ -267,7 +267,7 @@ fn ref_info_lines() {
                         KEY_AREA.contains(x as i32, y as i32) && y as i32 >= REF_INFO_ROW,
                         "pixel {x},{y} outside the plot"
                     );
-                    magenta += u32::from(img.get(x, y) == ui::palette::MAGENTA);
+                    magenta += u32::from(img.get(x, y) == ui::carbon::MAGENTA);
                 }
             }
         }
@@ -297,9 +297,8 @@ fn ref_info_lines() {
     let (rows, _) = changed(&img);
     assert!(*rows.last().unwrap() < REF_INFO_ROW + REF_INFO_PITCH, "one line");
     // the empty-slot text is wider than any info line of one slot: "R2: No waveform saved" = 21 glyphs
-    let ink: std::vec::Vec<usize> = (0..WIDTH)
-        .filter(|&x| (0..HEIGHT).any(|y| img.get(x, y) == ui::palette::MAGENTA))
-        .collect();
+    let ink: std::vec::Vec<usize> =
+        (0..WIDTH).filter(|&x| (0..HEIGHT).any(|y| img.get(x, y) == ui::carbon::MAGENTA)).collect();
     let width = ink.last().unwrap() - ink.first().unwrap() + 1;
     // fresh look: FACE_S (proportional): the ink spans the pen advance less the last glyph's right bearing
     let (lo, hi) = {

@@ -5,7 +5,7 @@ use crate::draw::{Area, CELL_H};
 use crate::event_list::{ListView, PANEL, ROW0_TOP, ROWS, draw};
 use crate::menu::{Act, Event, Key};
 use crate::menu_harness::Menu;
-use crate::{Code, palette};
+use crate::{Code, carbon};
 use scope_core::decode_job::Page;
 use scope_core::decode_menu::{self, DecodeItem};
 use scope_core::decode_table::Cursor;
@@ -70,12 +70,12 @@ fn rows_selection_and_faults() {
     let edge = |r: usize| img.get((PANEL.x1 - 2) as usize, (row(r).y0 + 1) as usize);
     assert_eq!(edge(0), Code::WHITE, "selected row = white bar");
     for r in 1..ROWS {
-        assert_eq!(edge(r), palette::PANEL, "row {r} on the panel colour");
+        assert_eq!(edge(r), carbon::SURFACE, "row {r} on the panel colour");
     }
     assert!(count(&img, row(0), Code::BLACK) > 8, "dark text on the bar");
     assert!(count(&img, row(1), Code::WHITE) > 8, "white text, row 1");
-    assert_eq!(count(&img, row(1), palette::RED), 0, "row 1 has no fault");
-    assert!(count(&img, row(2), palette::RED) > 8, "framing fault in red");
+    assert_eq!(count(&img, row(1), carbon::RED), 0, "row 1 has no fault");
+    assert!(count(&img, row(2), carbon::RED) > 8, "framing fault in red");
     assert_eq!(count(&img, row(2), Code::WHITE), 0, "no white in the fault row");
     // row ROWS is not shown on this screen (entry 8 .. 11 are the next screen)
     assert_eq!(
@@ -93,8 +93,8 @@ fn selected_fault_and_the_second_screen() {
     let img = render(&view(Some(page(&es, 12)), 10));
     let edge = |r: usize| img.get((PANEL.x1 - 2) as usize, (row(r).y0 + 1) as usize);
     assert_eq!(edge(2), Code::WHITE, "entry 10 = row 2 of the screen from entry 8");
-    assert_eq!(edge(0), palette::PANEL);
-    assert!(count(&img, row(2), palette::RED) > 8, "parity fault, red on the bar");
+    assert_eq!(edge(0), carbon::SURFACE);
+    assert!(count(&img, row(2), carbon::RED) > 8, "parity fault, red on the bar");
     // entries 8 .. 11 fill rows 0 .. 3, rows 4.. are empty panel
     assert!(count(&img, row(3), Code::WHITE) > 8);
     assert_eq!(count(&img, row(4), Code::WHITE), 0, "no 13th entry");
@@ -105,14 +105,14 @@ fn selected_fault_and_the_second_screen() {
 fn decoding_and_empty_states() {
     let es = entries();
     let img = render(&view(None, 3));
-    assert!(count(&img, row(0), palette::ORANGE) > 8, "Decoding...");
+    assert!(count(&img, row(0), carbon::ORANGE) > 8, "Decoding...");
     assert_eq!(
         img.get((PANEL.x1 - 2) as usize, (row(3).y0 + 1) as usize),
-        palette::PANEL,
+        carbon::SURFACE,
         "no selection bar"
     );
     let img = render(&view(Some(page(&es[..0], 0)), 0));
-    assert!(count(&img, row(0), palette::LIGHT_GREY) > 8, "No frames decoded");
+    assert!(count(&img, row(0), carbon::SURFACE_HI) > 8, "No frames decoded");
     assert_eq!(count(&img, row(0), Code::WHITE), 0, "no bar");
 }
 
@@ -128,11 +128,11 @@ fn slow_timebase_says_why() {
     };
     assert!(!v(false).slow && v(true).slow);
     let (waiting, slow) = (render(&v(false)), render(&v(true)));
-    assert!(count(&slow, row(0), palette::ORANGE) > 8, "reason text");
+    assert!(count(&slow, row(0), carbon::ORANGE) > 8, "reason text");
     let r = row(0);
     let wide = |img: &crate::Image| {
         (0..320usize)
-            .filter(|&x| (r.y0..=r.y1).any(|y| img.get(x, y as usize) == palette::ORANGE))
+            .filter(|&x| (r.y0..=r.y1).any(|y| img.get(x, y as usize) == carbon::ORANGE))
             .count()
     };
     assert!(wide(&slow) > wide(&waiting), "Timebase too slow is wider than Decoding...");
@@ -230,7 +230,7 @@ fn table_only_over_a_held_record() {
     let (held_on, held_off) = (shot(&v_on, true), shot(&v_off, true));
     assert!(panel_px(&held_on) != panel_px(&held_off), "held draws the table");
     assert!(
-        count(&held_on, inner, palette::PANEL) > count(&run_on, inner, palette::PANEL) + 1000,
+        count(&held_on, inner, carbon::SURFACE) > count(&run_on, inner, carbon::SURFACE) + 1000,
         "the panel fill is drawn when held"
     );
     // not running (no acquisition setup): no held record, no table

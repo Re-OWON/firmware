@@ -3,7 +3,7 @@
 extern crate std;
 use crate::menu::*;
 use crate::menu_harness::{Menu, bar_view};
-use crate::{Code, palette, readouts};
+use crate::{Code, carbon, readouts};
 
 /// (count, held, finished, k, ts) with the capacity 16
 fn sg(count: u8, held: bool, finished: u8, k: u8, ts_clocks: u64) -> SegShown {
@@ -135,14 +135,14 @@ fn filling_and_held_render() {
     m.user.set_seg_choice(3);
     m.menu.set_inputs(m.menu.inputs().with_segments(sg(8, false, 2, 0, 0)));
     let filling = render(&m);
-    assert!(ink_in(&filling, readouts::SEG_ROWS, palette::GREEN) > 20, "Seg 3/8 drawn");
+    assert!(ink_in(&filling, readouts::SEG_ROWS, carbon::GREEN) > 20, "Seg 3/8 drawn");
     m.menu.set_inputs(m.menu.inputs().with_segments(sg(8, true, 8, 1, 125_000)));
     let held = render(&m);
-    assert!(ink_in(&held, readouts::SEG_ROWS, palette::GREEN) > 40, "k/N +t drawn");
+    assert!(ink_in(&held, readouts::SEG_ROWS, carbon::GREEN) > 40, "k/N +t drawn");
     assert!(filling.as_bytes() != held.as_bytes());
     m.menu.set_inputs(m.menu.inputs().with_segments(sg(1, false, 0, 0, 0)));
     let off = render(&m);
-    assert_eq!(ink_in(&off, readouts::SEG_ROWS, palette::GREEN), 0, "no segments, no readout");
+    assert_eq!(ink_in(&off, readouts::SEG_ROWS, carbon::GREEN), 0, "no segments, no readout");
     if let Ok(dir) = std::env::var("HDS_RENDER_DIR") {
         crate::tests::write_ppm(&filling, &std::format!("{dir}/seg_filling.ppm"));
         crate::tests::write_ppm(&held, &std::format!("{dir}/seg_held.ppm"));

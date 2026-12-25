@@ -10,7 +10,7 @@ use crate::band_work::BandWork;
 use crate::draw::{Area, KEY_AREA};
 pub use crate::quantity::{Quantity, QuantityBuf};
 use crate::quantity::{chrome_quantity, chrome3, look_eng4, timebase_quantity, timebase_text};
-use crate::{Frame, palette};
+use crate::{Frame, carbon};
 use embedded_graphics::prelude::*;
 use scope_core::channel::ChannelId;
 use scope_core::focus::Focus;
@@ -268,7 +268,7 @@ pub(crate) fn ref_info_through(
         }
         let mut t = crate::text::Text24::new();
         work.format(|| format(&mut t));
-        crate::draw::text_cell(f, t.as_str(), at.x, at.y, palette::MAGENTA, palette::PANEL);
+        crate::draw::text_cell(f, t.as_str(), at.x, at.y, carbon::MAGENTA, carbon::SURFACE);
     };
     for slot in 0..scope_core::refwave::SLOTS {
         if let Some(info) = refs.info(slot) {
@@ -795,7 +795,7 @@ mod low_battery_warn_tests {
         let mut red = Vec::new();
         for y in BODY.y0..=BODY.y1 {
             for x in BODY.x0..=BODY.x1 {
-                if img.get(x as usize, y as usize) == palette::RED {
+                if img.get(x as usize, y as usize) == carbon::RED {
                     red.push((x, y));
                 }
             }
@@ -875,7 +875,7 @@ mod low_battery_warn_tests {
             mark.iter().map(|&(x, y)| (x as i32, y as i32)).collect::<Vec<_>>()
         );
         let img = image(|f| draw(f, &v));
-        assert_ne!(img.get(304, 11), palette::RED);
+        assert_ne!(img.get(304, 11), carbon::RED);
     }
 
     #[test]

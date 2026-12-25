@@ -16,7 +16,7 @@ use crate::text::{Text24, Text32};
 /// The buffer of a label line (the title is up to 26 bytes: "FFT CH1+2 Hann 2.50kHz/div"; Text24 cut its "/div").
 type Line = Text32;
 use crate::band_work::BandWork;
-use crate::{Code, Frame, palette};
+use crate::{Code, Frame, carbon};
 use core::cell::Cell;
 use core::fmt::Write;
 use scope_core::fft::{self, Fft, Peak, PeakLevel, RunPeak, Window};
@@ -480,7 +480,7 @@ pub fn draw_math(
 }
 
 /// The Math label's ink = the lane-2 trace colour (palette register 10, 0xFBE4 at boot).
-pub const MATH_INK: Code = palette::ORANGE;
+pub const MATH_INK: Code = carbon::ORANGE;
 
 /// Draw the label (top right of the trace area) and the range (under the `M:` box); nothing with the FFT off.
 /// `range_top` = the first row of the range box (main_screen::left_stack: RANGE_TOP, or below the cursor readout box).
@@ -525,7 +525,7 @@ pub fn draw(
         rect(
             f,
             Area { x0: RANGE_X - 1, x1: RANGE_X + rw, y0: range_rows.0, y1: range_rows.1 },
-            palette::PANEL,
+            carbon::SURFACE,
         );
         text(f, r.as_str(), RANGE_X, range_top + RANGE_BASE_OFF, Code::WHITE);
     }
@@ -558,7 +558,7 @@ fn draw_table(
             .fold(text_width(title().as_str()), i32::max)
     });
     width.set(Some(w));
-    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, palette::PANEL);
+    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, carbon::SURFACE);
     let hit = |f: &Frame, line: i32| {
         f.rows_hit(ROW_TOP + CELL_H * line, ROW_TOP + CELL_H * (line + 1) - 1)
     };
@@ -1164,7 +1164,7 @@ mod tests {
 
     fn render(l: Option<&FftLabel>) -> std::boxed::Box<crate::Image> {
         crate::tests::image(|b| {
-            b.clear(palette::BACKGROUND);
+            b.clear(carbon::GROUND);
             rect(b, KEY_AREA, Code::KEY);
             draw(b, l, crate::main_screen::RANGE_TOP, &Cell::new(None), crate::band_work::Direct);
         })

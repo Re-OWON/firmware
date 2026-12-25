@@ -1,5 +1,5 @@
-//! The overlay's pixel code, the named palette roles (this module: the default set; `carbon`:
-//! the Carbon set; `look`: roles shared by the modules) and the code -> colour map.
+//! The overlay's pixel code, the named palette roles
+//! (`carbon`: the Carbon set; `look`: roles shared by the modules) and the code -> colour map.
 use embedded_graphics::pixelcolor::PixelColor;
 use embedded_graphics::pixelcolor::raw::RawU4;
 
@@ -32,20 +32,6 @@ impl Code {
 impl PixelColor for Code {
     type Raw = RawU4;
 }
-
-// Named palette codes of the default set (`DEFAULT_PALETTE`; meaning from use: CH1 = yellow,
-// CH2 = light blue): the consts of this module.
-pub const BACKGROUND: Code = Code::palette(0); // 0x3A0C dark blue-grey
-pub const PANEL: Code = Code::palette(1); // 0x10A3 near black
-pub const CH1: Code = Code::palette(2); // 0xFF20 yellow
-pub const CH2: Code = Code::palette(3); // 0x6E3E light blue
-pub const GREEN: Code = Code::palette(4); // 0x07E0
-pub const LIGHT_GREY: Code = Code::palette(5); // 0xCE9B
-pub const RED: Code = Code::palette(6); // 0xF8E0
-pub const GREY: Code = Code::palette(7); // 0x4A69
-pub const ORANGE: Code = Code::palette(10); // 0xFBE4
-pub const CYAN: Code = Code::palette(11); // 0x17DE
-pub const MAGENTA: Code = Code::palette(12); // 0xB9F7
 
 /// Named palette codes of the Carbon set (`CARBON_PALETTE`): the same codes as `palette`, with the
 /// Carbon colours.

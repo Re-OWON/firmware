@@ -8,7 +8,7 @@ use crate::menu::Key;
 use crate::note::*;
 use crate::selfcal_note::SelfCalNote;
 use crate::tests::image;
-use crate::{Code, Frame, HEIGHT, WIDTH, palette};
+use crate::{Code, Frame, HEIGHT, WIDTH, carbon};
 use scope_core::selfcal::Fail;
 use std::vec::Vec;
 
@@ -96,7 +96,7 @@ fn check(note: &Note, want: &str, tone: Tone) {
                     assert_eq!(c, crate::carbon::LINE, "{name}: {want} frame pixel {x},{y}");
                 } else {
                     assert!(
-                        c == palette::PANEL || c == ink,
+                        c == carbon::SURFACE || c == ink,
                         "{name}: {want} pixel {x},{y} = {c:?}"
                     );
                 }
@@ -109,7 +109,7 @@ fn check(note: &Note, want: &str, tone: Tone) {
 fn tone_ink(tone: Tone) -> Code {
     match tone {
         Tone::Info | Tone::Hint => Code::WHITE,
-        Tone::Error => palette::RED,
+        Tone::Error => carbon::RED,
     }
 }
 

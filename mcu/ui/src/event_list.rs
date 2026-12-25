@@ -16,7 +16,7 @@ use crate::band_work::BandWork;
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
 use crate::text::{Text24, Text32};
-use crate::{Code, Frame, palette};
+use crate::{Code, Frame, carbon};
 use scope_core::decode_job::Page;
 use scope_core::decode_list::{Fault, MAX_ENTRIES};
 use scope_core::decode_menu::{self, DecodeOptions};
@@ -110,8 +110,8 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
     if !f.rows_hit(PANEL.y0, PANEL.y1) {
         return;
     }
-    rect(f, PANEL, palette::PANEL);
-    outline(f, PANEL, palette::GREY);
+    rect(f, PANEL, carbon::SURFACE);
+    outline(f, PANEL, carbon::LINE);
     text(f, "Event list", X_NUM, TITLE_TOP + BASE, Code::WHITE);
     if let Some(p) = v.page {
         let t = work.format(|| position_text(v.cursor.sel, p.total));
@@ -120,27 +120,27 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
             t.as_str(),
             PANEL.x1 - 3 - text_width(t.as_str()),
             TITLE_TOP + BASE,
-            palette::LIGHT_GREY,
+            carbon::SURFACE_HI,
         );
     }
     for (x, h) in
         [(X_NUM, "#"), (X_TIME, "Time"), (X_TYPE, "Type"), (X_DATA, "Data"), (X_ERR, "Error")]
     {
-        text(f, h, x, HEAD_TOP + BASE, palette::LIGHT_GREY);
+        text(f, h, x, HEAD_TOP + BASE, carbon::SURFACE_HI);
     }
-    hline(f, PANEL.x0 + 1, PANEL.x1 - 1, ROW0_TOP - 1, palette::GREY);
+    hline(f, PANEL.x0 + 1, PANEL.x1 - 1, ROW0_TOP - 1, carbon::LINE);
     let Some(p) = v.page else {
         text(
             f,
             if v.slow { "Timebase too slow" } else { "Decoding..." },
             X_NUM,
             ROW0_TOP + BASE,
-            palette::ORANGE,
+            carbon::ORANGE,
         );
         return;
     };
     if p.total == 0 {
-        text(f, "No frames decoded", X_NUM, ROW0_TOP + BASE, palette::LIGHT_GREY);
+        text(f, "No frames decoded", X_NUM, ROW0_TOP + BASE, carbon::SURFACE_HI);
         return;
     }
     let top = v.cursor.top(ROWS);
@@ -162,7 +162,7 @@ pub fn draw(f: &mut Frame, v: &ListView<'_>, work: impl BandWork) {
             );
         }
         let ink = match (faulty, selected) {
-            (true, _) => palette::RED,
+            (true, _) => carbon::RED,
             (false, true) => Code::BLACK,
             (false, false) => Code::WHITE,
         };

@@ -83,9 +83,9 @@ fn set_get_neighbours_and_clipping() {
 fn new_frame_is_all_key_and_clear_fills() {
     let mut f = frame();
     assert!(f.as_bytes().iter().all(|&b| b == 0));
-    f.clear(palette::CH1);
+    f.clear(carbon::CH1);
     assert!(f.as_bytes().iter().all(|&b| b == 0x55));
-    assert_eq!(palette::CH1.value(), 5);
+    assert_eq!(carbon::CH1.value(), 5);
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn palette_codes_map_to_default_registers() {
     assert_eq!(code_rgb(Code::KEY, [1, 2, 3]), [1, 2, 3]);
     assert_eq!(code_rgb(Code::WHITE, [0; 3]), [255; 3]);
     assert_eq!(code_rgb(Code::BLACK, [9; 3]), [0; 3]);
-    assert_eq!(code_rgb(palette::CH1, [0; 3]), [255, 230, 0]);
+    assert_eq!(code_rgb(carbon::CH1, [0; 3]), [255, 230, 0]);
     assert_eq!(code_rgb(Code::new(15), [0; 3]), rgb565_to_888(0xB9F7));
     assert_eq!(rgb565_to_888(0xFFFF), [255; 3]);
 }
