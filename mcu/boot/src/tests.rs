@@ -357,6 +357,10 @@ fn refuses_a_newer_header_version_and_the_vendor_container() {
             Refused::Header(HeaderError::NewerVersion),
         );
     }
+    assert_refused(
+        edited(file(&image(9000, 2)), &[(8, 0)]),
+        Refused::Header(HeaderError::NotUpdateFile),
+    );
     // plain and with the byte code of the original firmware's packages
     let key = [0x94u8, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
     let app = image(9000, 2);
@@ -614,6 +618,24 @@ fn an_app_whose_length_and_crc_do_not_match_is_reflashed_from_the_file_without_t
     );
 }
 
+/// The edges of the vector check: the stack pointer at the RAM bounds and unaligned, the reset
+/// vector at the first and last address of the image.
+#[test]
+fn vector_check_refuses_at_the_edges_and_takes_the_edges() {
+    let (len, ok_reset) = (0x1000u32, (APP_BASE + 8) | 1);
+    let ok = |sp, reset| check_vectors(sp, reset, len);
+    assert_eq!(ok(RAM_END, ok_reset), Ok(()));
+    assert_eq!(ok(RAM_START + 4, ok_reset), Ok(()));
+    for sp in [RAM_START, RAM_END + 4, RAM_START + 6, RAM_END - 1] {
+        assert_eq!(ok(sp, ok_reset), Err(Refused::StackPointer), "{sp:#x}");
+    }
+    assert_eq!(ok(RAM_END, (APP_BASE + len - 2) | 1), Ok(()), "the last halfword of the image");
+    // no Thumb bit, inside the vector table, at the end of the image, past it
+    for reset in [APP_BASE + 8, APP_BASE + 7, APP_BASE + len + 1, APP_BASE + len + 9] {
+        assert_eq!(ok(RAM_END, reset), Err(Refused::ResetVector), "{reset:#x}");
+    }
+}
+
 #[test]
 fn no_spi0_write_by_the_bootloader() {
     // `Source` has no write; the one write the FAT layer knows is refused by the adapter
@@ -652,12 +674,15 @@ fn no_spi0_write_by_the_bootloader() {
 
 /// Every function the FAT layer offers that changes the drive, whatever its visibility or
 /// qualifier (`pub`, `pub(crate)`, `const`): the sector write of its `Disk` trait and each public
-/// function of fat/src/write.rs and fat/src/journal.rs (the files that write), and the sector
+/// function of fat/src/write.rs and fat/src/journal.rs (the files that write), the table file's
+/// chain writer of fat/src/table_guard.rs, and the sector
 /// write and the sector update of the drive's flash driver (its `program` is the application
 /// flash's name too).
 fn fat_write_functions() -> Vec<String> {
     let root = env!("CARGO_MANIFEST_DIR");
-    let mut names = vec![String::from("write_sector"), String::from("update_sector")];
+    // `own_table_chain` (fat/src/table_guard.rs) allocates and writes the table file's chain; the
+    // other functions of that file only read
+    let mut names = ["write_sector", "update_sector", "own_table_chain"].map(String::from).to_vec();
     for file in ["fat/src/write.rs", "fat/src/journal.rs"] {
         let text = std::fs::read_to_string(format!("{root}/../{file}")).unwrap();
         for line in text.lines().map(str::trim_start).filter(|l| l.starts_with("pub")) {

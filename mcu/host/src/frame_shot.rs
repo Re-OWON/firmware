@@ -89,10 +89,27 @@ mod tests {
     #[test]
     fn a_dump_with_valid_lanes_is_drawn() {
         let dir = Scratch::new("frame_shot_valid");
-        let (dump, png) = (dir.join("dump.txt"), dir.join("out.png"));
+        let (dump, png) = (dir.join("dump.txt"), dir.join("out_valid.png"));
         fs::write(&dump, dump_text(true)).unwrap();
         frame_render(&dump, &png).unwrap();
-        assert!(png.exists());
+        let mut dec = png::Decoder::new(std::io::BufReader::new(fs::File::open(&png).unwrap()))
+            .read_info()
+            .unwrap();
+        let mut data = vec![0; dec.output_buffer_size().unwrap()];
+        let info = dec.next_frame(&mut data).unwrap();
+        assert_eq!((info.width as usize, info.height as usize), (ui::WIDTH, ui::HEIGHT));
+        let code3 = ui::rgb565_to_888(fpgamap::glass::code_rgb565(3).unwrap());
+        for px in data.as_chunks::<3>().0.iter() {
+            assert_eq!(px, &code3, "every row code is 3");
+        }
+    }
+
+    #[test]
+    fn a_dump_saved_with_crlf_line_ends_is_drawn() {
+        let dir = Scratch::new("frame_shot_crlf");
+        let (dump, png) = (dir.join("dump.txt"), dir.join("out.png"));
+        fs::write(&dump, dump_text(true).replace('\n', "\r\n")).unwrap();
+        frame_render(&dump, &png).unwrap();
     }
 
     #[test]

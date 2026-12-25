@@ -314,6 +314,18 @@ fn a_write_past_the_end_of_the_drive_ends_with_an_error() {
     }
 }
 
+/// A write that ends exactly on the last block of the drive is taken.
+#[test]
+fn a_write_that_ends_on_the_last_block_of_the_drive_passes() {
+    for count in [1, 2, 25] {
+        let mut pc = Pc::new();
+        let lba = BLOCK_COUNT - count as u32;
+        let data = vec![0x5A; count * SECTOR_SIZE];
+        assert_eq!(pc.write(lba, &data), Some((PASSED, 0)), "{count} blocks at {lba}");
+        assert!(blocks(&drive_flash::host::image(), lba, count) == data);
+    }
+}
+
 #[test]
 fn a_write_refused_at_table_bin_ends_with_an_error_wherever_the_block_lies() {
     let (table, _) = tests::table_block(&crate::test_drive::drive());

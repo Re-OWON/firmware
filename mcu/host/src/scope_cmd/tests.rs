@@ -19,11 +19,6 @@ fn scope_render(
         .map_or(1, |s| super::scope_render(prefix, s, focus, sets).map_or(1, |()| 0))
 }
 
-/// The fw's `GEN MOD?` reply (console reply::device::gen_mod) read back reproduces the settings it
-/// printed in every
-/// mode (the drawn ones: mode + the active mode's values, burst manual / period), and the page
-/// drawn with it differs from the
-/// one without (modulation on the unit, power-up modulation in the host render = the gap).
 /// The `SET <name> <n>` operands of `--scope` reach the menu settings: the Trigger menu page 3 of
 /// the unit's power-up readback (Mode Edge: Cond and Time hidden)
 /// draws different pixels with `SET TriggerType 1` (Pulse: Cond + Time shown) and again with
@@ -529,7 +524,7 @@ fn scope_why_rate_draws_the_reason_after_the_decode_label() {
         pk - ln1 - ln2 - cf 0 -";
     let pic = |why: &str| scope_picture(&format!("why_{why}"), &[&reply(why), setup2]);
     let (rate, peak, off) = (pic("rate"), pic("peak"), pic("off"));
-    assert_eq!(rate.0, 0, "the reply with `why rate` is read");
+    assert_eq!((rate.0, peak.0, off.0), (0, 0, 0), "every reply is read");
     assert_ne!(rate.1, peak.1, "the text differs from `Sample mode only`");
     assert_ne!(rate.1, off.1, "a reason is drawn where `off` draws none");
 }

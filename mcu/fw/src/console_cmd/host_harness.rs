@@ -1477,8 +1477,11 @@ mod tests {
             h.line("SETUP ALL?").split_inclusive("\r\n").map(String::from).collect()
         };
         // `SETUP3` holds the run time in ms: the one word that moves without a state change
-        let changed =
-            |a: &str, b: &str| a.split(' ').zip(b.split(' ')).filter(|(a, b)| a != b).count();
+        let changed = |a: &str, b: &str| {
+            let (wa, wb) = (a.split(' '), b.split(' '));
+            let lone = wa.clone().count().abs_diff(wb.clone().count());
+            lone + wa.zip(wb).filter(|(a, b)| a != b).count()
+        };
         let closed = single(&mut h);
         let first = all(&mut h);
         h.line("KEY CH1");
@@ -1538,9 +1541,13 @@ mod tests {
         let head = "%DMM 1 1 Starting 1 1d 4 ";
         let tail =
             " 2 0 0 3b6 9 31 3e 9f c 1 20 0 aa 55 384 9 31 0 1 c 1 20 0 aa 55 320 2 55 a 2bc 0";
-        let (a, b) = (reply.strip_prefix(head), reply.trim_end().strip_suffix(tail));
-        // the ms of the line is the harness clock: not pinned
-        assert!(a.is_some() && b.is_some(), "{reply:?}");
+        // the ms of the line is the harness clock: its value is not pinned, it is one decimal word
+        let middle = reply
+            .trim_end()
+            .strip_prefix(head)
+            .and_then(|rest| rest.strip_suffix(tail))
+            .unwrap_or_else(|| panic!("{reply:?}"));
+        assert!(!middle.is_empty() && middle.bytes().all(|b| b.is_ascii_digit()), "{reply:?}");
     }
 
     /// The USBTMC interface's bulk endpoint, IN and OUT (the first class of `init_usb`).
