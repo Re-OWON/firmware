@@ -637,6 +637,32 @@ fn stats_shown_count_fits_and_keeps_the_value() {
     }
 }
 
+/// The key of 1.0000 of each unit is its size against the smallest unit of its family (1000 per
+/// step: kOhm 10^3 Ohm, nF 10^3 pF, mF 10^9 pF), and a unit of another family never shares a key.
+#[test]
+fn stats_key_of_each_unit_is_its_size_in_the_smallest_unit_of_its_family() {
+    let families = [
+        [(Unit::Ohm, 1), (Unit::KOhm, 1_000), (Unit::MOhm, 1_000_000)].as_slice(),
+        &[(Unit::MicroA, 1), (Unit::MilliA, 1_000), (Unit::A, 1_000_000)],
+        &[
+            (Unit::PicoF, 1),
+            (Unit::NanoF, 1_000),
+            (Unit::MicroF, 1_000_000),
+            (Unit::MilliF, 1_000_000_000),
+        ],
+        &[(Unit::MicroV, 1), (Unit::MilliV, 1_000), (Unit::V, 1_000_000)],
+    ];
+    let mut seen = std::vec::Vec::new();
+    for family in families {
+        let id = crate::stats::key_of(&sv(1, 4, family[0].0)).0;
+        assert!(!seen.contains(&id), "{family:?}");
+        seen.push(id);
+        for &(unit, key) in family {
+            assert_eq!(crate::stats::key_of(&sv(1, 4, unit)), (id, key), "{unit:?}");
+        }
+    }
+}
+
 const ALL_UNITS: [Unit; 13] = [
     Unit::Ohm,
     Unit::KOhm,

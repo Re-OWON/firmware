@@ -249,9 +249,19 @@ fn csv_save_reply_lines_recorded() {
 /// record: running or held (the record view says stopped), the finished record unread or none
 /// yet. The answer and the ms it took.
 fn save_at(label: &str, held: bool, unread: bool) -> (FileResult, u32) {
+    save_at_sweep(label, scope_core::acq::Sweep::Normal, held, unread)
+}
+
+/// `save_at` in the sweep `sweep` (Auto rolls from `ROLL_FROM_TB` on).
+fn save_at_sweep(
+    label: &str,
+    sweep: scope_core::acq::Sweep,
+    held: bool,
+    unread: bool,
+) -> (FileResult, u32) {
     let setup = Setup {
         tb: scope_core::acq::TB_LABEL.iter().position(|&l| l == label).unwrap() as u8,
-        sweep: scope_core::acq::Sweep::Normal,
+        sweep,
         ..Setup::default()
     };
     let acq = Setup::default().acq();
@@ -310,8 +320,25 @@ fn a_held_slow_record_is_saved_at_once() {
 fn a_running_fast_record_without_a_finished_one_still_waits_its_deadline_and_ends_no_data() {
     let tb = scope_core::acq::TB_LABEL.iter().position(|&l| l == "5.0ms").unwrap() as u8;
     let deadline = Setup { tb, ..Setup::default() }.acq().ready_deadline_ms();
+    assert_eq!(deadline, 3_000 + 80, "3 s and one 80 ms record");
     let (note, ms) = save_at("5.0ms", false, false);
     assert_eq!(note, FileResult::NoData);
     assert!((deadline..deadline + 500).contains(&ms), "{ms} ms of {deadline}");
     assert_eq!(save_at("5.0ms", false, true).0, FileResult::Saved);
+}
+
+#[test]
+fn a_held_slow_record_without_a_finished_one_ends_no_data_at_its_deadline() {
+    let (note, ms) = save_at("10s", true, false);
+    assert_eq!(note, FileResult::NoData, "after {ms} ms");
+    assert!(ms > scope_core::acq::READY_MAX_MS - 500, "{ms} ms");
+}
+
+/// A rolling record is not asked to stop first: with no finished record the save waits out the
+/// deadline like a fast record does.
+#[test]
+fn a_rolling_slow_record_without_a_finished_one_ends_no_data_at_its_deadline() {
+    let (note, ms) = save_at_sweep("10s", scope_core::acq::Sweep::Auto, false, false);
+    assert_eq!(note, FileResult::NoData, "after {ms} ms");
+    assert!(ms > scope_core::acq::READY_MAX_MS - 500, "{ms} ms");
 }

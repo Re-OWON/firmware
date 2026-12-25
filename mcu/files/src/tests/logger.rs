@@ -364,3 +364,30 @@ fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
     assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range\r\n0.000,,,\r\n");
     assert_eq!(end, Some((FileResult::Saved, t.len() as u32)));
 }
+
+/// One value of each type that a log row holds, as the number text of its header's unit.
+#[test]
+fn each_type_of_a_row_is_written_in_the_unit_of_its_header() {
+    let probe = Probe::X1;
+    for k in 0..SINGLE_KINDS {
+        let kind = Kind::ALL[k as usize];
+        let (value, unit, number) = match kind {
+            Kind::Freq => (Value::MilliHz(1_234_000), "Hz", "1234.000"),
+            Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth => {
+                (Value::Ps(1_234_000_000), "s", "0.001234000000")
+            }
+            _ => (Value::Uv(-1_234_000), "V", "-1.234000"),
+        };
+        let mut values = [None; Kind::COUNT];
+        values[k as usize] = Some(value);
+        let mask = 1u16 << k;
+        let head = header(LogSource::Scope { mask, ch: Source::CH1, probe }, 0);
+        assert!(
+            head.as_str().ends_with(&std::format!(" ({unit})\r\n")),
+            "{kind:?}: {:?}",
+            head.as_str()
+        );
+        let row = scope_row(5000, mask, Some(&values), probe, probe);
+        assert_eq!(row.as_str(), std::format!("5.000,{number}\r\n"), "{kind:?}");
+    }
+}

@@ -441,6 +441,13 @@ fn every_command_maps_to_its_action() {
             ),
             "source 3 = Math"
         );
+        assert!(
+            matches!(
+                line(&mut c, b"FFT 1 HANN 4 0 0 0 N 0 0 0 0 3853", end),
+                Action::Keys(KeyCmd::FftView(Fft { source: Source::Both { next_ch2: false }, .. }))
+            ),
+            "source 4 = CH1 and CH2"
+        );
         assert!(matches!(
             line(&mut c, b"FFT 1 RECT 1 0 0 0 M 0 1 0 0 0", end),
             Action::Keys(KeyCmd::FftView(Fft {
