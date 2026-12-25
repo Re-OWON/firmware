@@ -8,7 +8,7 @@
          list asks for, and no read of an empty FIFO (replay.py underrun; None = the event bit was set before: no judgement).
   ORDER  PEAK lists: every pair of a ZIP take is (max, min) (first >= second), pairs that straddle a wrap excluded;
          the raw PASS take 1 of centre_peak_zip: every element of both lanes = (min, max) of the ramp over its interval
-         (docs/47 section 2: minimum first) at one phase (take_fit), so a record without peak detection fails.
+         (docs/47 section 2: minimum first) at one phase (take_phases), so a record without peak detection fails.
   SCALE  the horizontal scale is the time base only: mean code step per sample (wrap steps excluded, so the lane gain
          cancels) of peak / deep / hpos = boot (same tb) within 3 % (PEAK pair = one interval's max and min).
   RATE   record (raw record window, no take compression): samples per ramp code = 2^sh / (SAMPLE_RELOAD + 1) within 1 %
@@ -16,9 +16,13 @@
   DEEP   deep32 / deep64 (tests.rs; not MONO / RATE / TRIG lists): the deep ring (ring_log2 0, docs/47 section 2) in DUAL,
          32768 samples per channel, and in SINGLE, 65536 samples of CH1 (reload 24: one sample per interval). Take 0 = display window
          over the record, take 1 = 2048 raw samples in its middle: every pair and every sample equals the ramp model at
-         one phase per take, the same in both lanes (take_fit); in take 0 consecutive wraps lie one ramp period / zip apart
+         one phase per take, the same in both lanes (take_phases); in take 0 consecutive wraps lie one ramp period / zip apart
          within 1 pair (>= 2 wraps). So a record made of two parts of the ring that do not join fails. The ring positions of a
          window are not the list's choice (an element is at idx modulo the ring), so no row names a position.
+         TRIGGER PHASE: the trigger sample t (trigger_index) starts at S = phase + t x I clocks
+         (I = reload + 1); the event E = ramp code << sh of trigger_phases on the group a table
+         (CH1; packed SINGLE records group a only): every fitting phase gives
+         (S - E) mod 256 << sh in 0..I-1 (docs/47 section 7.3), both takes, DUAL and packed SINGLE, no tolerance beyond that.
   MERGE  record_single (ramp bofs 64): a SINGLE take is one lane, CH1 merged (a, b, a, b per element). Pair phase per
          take: sample 0 = pair sample a (phase 0) or b (phase 1): the window starts at 2 x take_ref + lane + win_offset
          (docs/47 section 7.3), so either is legal and lane is in no register; the phase = the sign of the median
@@ -37,7 +41,7 @@
          128 ns after the last) has STOPPED [0]; the two held takes 2, 3 (3 ms apart): equal take_len and data, take_len >=
          take 1; resume() = stop release: take 4 < take 2 (a new roll record), take 5 > take 4; roll 0 written without an
          APPLY event: take 6 > take 5 (same record). Data: every (max, min) pair wholly inside the record (take_len back from
-         take_ref) equals the ramp model at one phase per take (take_fit), >= 5 such pairs in every take but 0 and 4 (a record
+         take_ref) equals the ramp model at one phase per take (take_phases), >= 5 such pairs in every take but 0 and 4 (a record
          just started). The phase of one take is not compared with the next one's.
   EXTENT every take outside roll (docs/47 sections 3, 4, docs/46 rows 0x16 / 0x18 / 0x1B; the APPLY rows as the last APPLY
          event before the take left them): take_triggered (0x5D [15]) = 1; elements after the trigger element,
@@ -138,7 +142,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # -I drops the script dir
 sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 from signs import s8, s16                                       # noqa: E402  (fpga/verify/signs.py)
-from truth_fit import ramp_fit, take_unit, zip_wraps            # noqa: E402
+from truth_fit import ramp_phases, take_unit, zip_wraps            # noqa: E402
 
 ROWS = []
 
@@ -284,7 +288,7 @@ def judge(dd):
                     nb = sum(1 for a, b in prs if a < b)
                     if nb:
                         bad.append("t%d l%d %d/%d min-first" % (k, li, nb, len(prs)))
-            fit = take_fit(d, 1) if raw and len(lv) == 2 else ("takes %d (want 2)" % len(lv) if raw else None, "")
+            fit = take_phases(d, 1)[:2] if raw and len(lv) == 2 else ("takes %d (want 2)" % len(lv) if raw else None, "")
             row("ORDER", name, not bad and not fit[0], "out-of-order pairs " + (", ".join(bad) if bad else "0")
                 + ("; t1 (min, max) of the ramp model: %s" % (fit[0] or fit[1]) if raw else ""))
         why = skip_reason("trig", name, d["stim"])
@@ -729,7 +733,7 @@ def roll_snapshot(d, k, r):
     if last - first < ROLL_PAIRS and k not in (0, 4):
         why.append("take %d: %d whole pairs in the record (want >= %d)" % (k, last - first, ROLL_PAIRS))
     elif last > first:
-        fault = take_fit(d, k, (first, last))[0]
+        fault = take_phases(d, k, (first, last))[0]
         why += ["take %d: %s" % (k, fault)] if fault else []
     return why
 
@@ -804,8 +808,8 @@ def fe_code(w, g, x):
     return max(-128, min(127, sc))                   # saturate
 
 
-def take_fit(d, k, part=None):
-    """ramp_fit (truth_fit.py) of take k of the pickle d: (fault or None, text); the format, the interval and the zip come from
+def take_phases(d, k, part=None):
+    """ramp_phases (truth_fit.py) of take k of the pickle d: (fault or None, text, phases); the format, the interval and the zip come from
     the rows of the list, the output codes from fe_code; part = the (first, end) units judged"""
     r, w, stim, take = take_rows(d["list"])[k], list_rows(d["list"]), d["stim"], d["takes"][k]
     fmt = "PEAK" if r[0x23] & 1 else "SINGLE" if r[0x22] & 1 else "DUAL"
@@ -816,7 +820,7 @@ def take_fit(d, k, part=None):
     why = unit if isinstance(unit, str) else "take format %s, rows say %s" % (take["fmt"], fmt) if take["fmt"] != fmt else \
         "Hi-res / low-pass has no model" if r[0x23] & 0xFE else "no front-end rows or a GND lane" if any(None in t for t in tables) \
         else None
-    return (why, "") if why else ramp_fit(lanes(take), tables, stim["sh"], unit, part)
+    return (why, "", []) if why else ramp_phases(lanes(take), tables, stim["sh"], unit, part)
 
 
 def deep_rows(name, d):
@@ -824,14 +828,29 @@ def deep_rows(name, d):
     if len(d["takes"]) != 2:
         row("DEEP", name, False, "takes %d (want 2)" % len(d["takes"]))
         return
-    r, fits = take_rows(d["list"])[0], [take_fit(d, k) for k in (0, 1)]
+    r, fits = take_rows(d["list"])[0], [take_phases(d, k) for k in (0, 1)]
     # the ramp period in pairs of take 0
     want = (256 << ramp_sh(d)) / ((reload_of(d["list"]) + 1) * (r[0x51] + 1))
     wraps = [zip_wraps(v) for v in lanes(d["takes"][0])]
     far = [[b - a for a, b in zip(ks, ks[1:])] for ks in wraps]
-    ok = not any(f for f, _ in fits) and all(g and all(abs(x - want) <= 1 for x in g) for g in far)
-    row("DEEP", name, ok, "%s; t0 wraps at pairs %s, distance want %.1f +-1" % (
-        "; ".join("t%d %s" % (k, f or text) for k, (f, text) in enumerate(fits)), wraps, want))
+    ok = not any(f for f, _, _ in fits) and all(g and all(abs(x - want) <= 1 for x in g) for g in far)
+    phase = [deep_trigger(d, k, fits[k][2]) for k in (0, 1)]
+    row("DEEP", name, ok and all(p[0] for p in phase), "%s; t0 wraps at pairs %s, distance want %.1f +-1; %s" % (
+        "; ".join("t%d %s" % (k, f or text) for k, (f, text, _) in enumerate(fits)), wraps, want,
+        "; ".join("t%d %s" % (k, p[1]) for k, p in enumerate(phase))))
+
+
+def deep_trigger(d, k, phases):
+    """(ok, text) TRIGGER PHASE (module doc) of take k of the deep pickle d at its fitting phases"""
+    r, w, sh = take_rows(d["list"])[k], list_rows(d["list"]), d["stim"]["sh"]
+    a = [fe_code(w, "a", u - 128) for u in range(256)]
+    ev = trigger_phases(a, s8(w.get(0x35, 0)), s8(w.get(0x36, 0)), w.get(0x32, 0) & 1)
+    clocks = (r[0x20] | (r[0x21] & 0x3FFF) << 16) + 1
+    if not phases or len(ev) != 1 or w.get(0x31, 0) & 1:
+        return False, "trigger phase: no rule (phases %d, events %s)" % (len(phases), ev)
+    got = [(p + trigger_index(r) * clocks - (ev[0] << sh)) % (256 << sh) for p in phases]
+    return all(g < clocks for g in got), "trigger sample %s clocks after the event (want 0..%d)" % (
+        sorted(set(got)), clocks - 1)
 
 
 def tq_window(w, sh, binv):

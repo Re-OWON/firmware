@@ -20,6 +20,7 @@ sys.path.insert(0, HERE)                                         # -I drops the 
 import truth                                                     # noqa: E402
 from truth import *                                              # noqa: E402,F401,F403  (the row helpers judged here)
 from truth_ramp import ramp_take                                 # noqa: E402
+from truth_deep_cases import deep_clock, deep_phase_cases        # noqa: E402
 
 TMP = [None]
 TABLE = []          # (row, input, ok): the good input passes every row, the damaged one fails its row
@@ -300,7 +301,7 @@ def deep_cases():
         half = 16384 if name == "deep32" else 32768              # samples of half the ring
 
         def case(splice=(None, None), edit=lambda v: v):
-            tk = [ramp_take(text, k, c, sp) for k, c, sp in ((0, 411445, splice[0]), (1, 236558, splice[1]))]
+            tk = [ramp_take(text, k, c, sp) for k, c, sp in ((0, deep_clock(text, 0, 14), splice[0]), (1, deep_clock(text, 1, 14), splice[1]))]
             return lists_case("deep", {name: (text, [tk[0], [edit(v) for v in tk[1]]], {})})[0]
         out.append(good("DEEP", name, case()))
         # top address bit of the ring stuck: the older half reads the samples half a ring later
@@ -933,7 +934,7 @@ def regmap_cases():
 def selftest(tmp):
     TMP[0] = tmp
     del TABLE[:]
-    ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), deep_cases(), seg_rows_cases(),
+    ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), deep_cases(), deep_phase_cases(lst, lists_case, good, only), seg_rows_cases(),
               lane_rows_cases(), tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
               noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases(),
               top_sha_cases()])
