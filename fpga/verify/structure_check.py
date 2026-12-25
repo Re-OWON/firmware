@@ -8,10 +8,18 @@ self-test. No rule has an exception list for a fault: a file that breaks a rule 
   2 an `elaborate` method has at most 150 lines (guidelines S8).
   3 every fpga/hds307s/*.py has a name in the first column of the module table of fpga/README.md, and every name there
     is a file.
-  4 `ClockDomain(` only in the files of CLOCK_DOMAIN_FILES (guidelines A5: product blocks run in the core clock).
+  4 a clock domain only in the files that hold it (guidelines A5: product blocks run in the core clock): `ClockDomain(` only
+    in CLOCK_DOMAIN_FILES; a USE of a domain other than the core one (CORE_DOMAINS `sync`, `core`; `comb` is no clock) only in
+    DOMAIN_USE_FILES, in every form of domain_uses(): `m.d.NAME`, `m.d[NAME]`, a keyword `domain=` / `i_domain=` /
+    `o_domain=` (...`_domain`), `ClockSignal(NAME)`, `ResetSignal(NAME)`, `DomainRenamer(NAME)` or a dict of names, and the
+    text of a domain the design defines (ClockDomain, DOMAIN_CLOCK) as an argument (`cross_flag(m, a, b, "lcd")`). A name that
+    is no text (`m.d[domain]`, `domain=dom`) counts as a domain that can be any. NOT seen: a domain behind a variable that is
+    passed positionally, an alias of `m.d`, `getattr(m.d, ...)`, a name built at run time.
   5 `Instance(` (a chip primitive) only in the files of INSTANCE_FILES (guidelines A3: through eg4.py, the chip top).
   6 a register address as a literal only in regmap_v3.py and rows_*.py: no comparison of an address (`addr`, `waddr`,
-    `rd_addr`, `r.addr` ...) with an integer, and no `Row(` call, outside them (guidelines A1, S2).
+    `rd_addr`, `r.addr` ...) with an integer, no `Row(` call, and no `with m.Switch(<address>):` that holds a `m.Case` with an
+    integer or a bit-pattern text, outside them (guidelines A1, S2). NOT seen: a Switch on an alias or an expression of
+    an address (`Cat`, a name that is no address name), a Case outside the `with` of its Switch.
   7 a synchroniser (FFSynchronizer, PulseSynchronizer, ResetSynchronizer, AsyncFFSynchronizer, any import of
     amaranth.lib.cdc) only in cdc.py (guidelines A5).
 Usage: python3 -I fpga/verify/structure_check.py [ROOT]       ROOT = the hds307s dir (default: this script's ../..)
@@ -27,7 +35,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ELABORATE_LIMIT = 150
 DESIGN = 'fpga/hds307s'
 # the files that hold the construct today (a new file in a list needs a reason in the commit)
+CORE_DOMAINS = ('sync', 'core')       # the core clock: `sync` in a block, `core` beside the core
 CLOCK_DOMAIN_FILES = ('chip.py', 'clocks.py', 'pads.py', 'testbank.py', 'top.py')
+# the files that USE a domain other than the core one, in the forms of domain_uses(), each
+# with its reason in the file: helpers with the domain as a parameter (cdc, eg4), the makers
+# of the domains and of their clock and reset signals (chip, top), the reset generator in
+# `ref` (clocks), the `ps`, `lcd` and `nwe` parts of the pads (pads), the write strobe that
+# clocks the reload trigger (multiboot), the lcd clock part (compose), the bench domains (testbank)
+DOMAIN_USE_FILES = ('cdc.py', 'chip.py', 'clocks.py', 'compose.py', 'eg4.py', 'multiboot.py', 'pads.py', 'testbank.py', 'top.py')
+# `domain="comb"` (a memory port read) and `m.d.comb` name no clock
+NO_CLOCK = ('comb',)
 INSTANCE_FILES = ('clocks.py', 'eg4.py', 'multiboot.py', 'pads.py')
 SYNCHRONISERS = ('FFSynchronizer', 'PulseSynchronizer', 'ResetSynchronizer', 'AsyncFFSynchronizer')
 ADDRESS_NAME = re.compile(r'^(r|w|rd|wr|reg|bus)?_?addr(ess)?$')
@@ -119,14 +136,93 @@ def integer_side(node):
     return isinstance(node, ast.Constant) and type(node.value) is int
 
 
+def case_literal(node):
+    """True for the pattern of a `Case` that is an integer or a bit-pattern text (or a tuple of them)."""
+    if isinstance(node, ast.Tuple):
+        return any(case_literal(e) for e in node.elts)
+    return isinstance(node, ast.Constant) and type(node.value) in (int, str)
+
+
 def address_literals(rel, tree):
     if own_name(rel) == 'regmap_v3.py' or own_name(rel).startswith('rows_'):
         return []
     out = [f'{rel}:{x.lineno}: register address as a literal: {ast.unparse(x)[:60]}' for x in ast.walk(tree)
            if isinstance(x, ast.Compare) and any(address_side(p) for p in [x.left] + x.comparators)
            and any(integer_side(p) for p in [x.left] + x.comparators)]
-    return out + [f'{rel}:{x.lineno}: a register row outside the rows files: {ast.unparse(x)[:50]}'
-                  for x in ast.walk(tree) if isinstance(x, ast.Call) and call_name(x) == 'Row']
+    out += [f'{rel}:{x.lineno}: a register row outside the rows files: {ast.unparse(x)[:50]}'
+            for x in ast.walk(tree) if isinstance(x, ast.Call) and call_name(x) == 'Row']
+    # `with m.Switch(waddr):` and a `m.Case(0x12)` inside it
+    for x in ast.walk(tree):
+        if isinstance(x, ast.With):
+            for item in x.items:
+                c = item.context_expr
+                if isinstance(c, ast.Call) and call_name(c) == 'Switch' and c.args and address_side(c.args[0]):
+                    out += [f'{rel}:{y.lineno}: address decoded by Switch / Case with a literal: {ast.unparse(y)[:50]}'
+                            for b in x.body for y in ast.walk(b)
+                            if isinstance(y, ast.Call) and call_name(y) == 'Case' and any(case_literal(a) for a in y.args)]
+    return out
+
+
+def const_text(node):
+    """The text of a string constant, else None."""
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def is_domain_table(node):
+    """`.d` of a module (`m.d`, `self.m.d`): the attribute that holds the statement lists of the domains."""
+    return isinstance(node, ast.Attribute) and node.attr == 'd'
+
+
+def known_domains(trees):
+    """The names of the domains the design defines: a text given to `ClockDomain(` and the keys of `DOMAIN_CLOCK`."""
+    names = set()
+    for tree in trees:
+        for x in ast.walk(tree):
+            if isinstance(x, ast.Call) and call_name(x) == 'ClockDomain' and x.args and const_text(x.args[0]):
+                names.add(const_text(x.args[0]))
+            if isinstance(x, ast.Assign) and isinstance(x.value, ast.Dict) and \
+               any(isinstance(t, ast.Name) and t.id == 'DOMAIN_CLOCK' for t in x.targets):
+                names |= {const_text(k) for k in x.value.keys if const_text(k)}
+    return names - set(CORE_DOMAINS)
+
+
+def domain_uses(tree, known):
+    """(line, form, domain) for every statement or argument of the design that names a clock domain other than the core
+    one (CORE_DOMAINS; `comb` is no domain). domain is None where the name is not a text (a variable: it can be any)."""
+    out = []
+
+    def add(node, form, name):
+        if name not in CORE_DOMAINS + NO_CLOCK:
+            out.append((node.lineno, form, name))
+
+    for x in ast.walk(tree):
+        if isinstance(x, ast.Attribute) and is_domain_table(x.value) and x.attr != 'comb':
+            add(x, 'm.d.NAME', x.attr)
+        elif isinstance(x, ast.Subscript) and is_domain_table(x.value):
+            add(x, 'm.d[NAME]', const_text(x.slice))
+        elif isinstance(x, ast.keyword) and x.arg and (x.arg == 'domain' or x.arg.endswith('_domain')):
+            add(x.value, x.arg + '=', const_text(x.value))
+        elif isinstance(x, ast.Call) and call_name(x) in ('ClockSignal', 'ResetSignal'):
+            arg = x.args[0] if x.args else next((k.value for k in x.keywords if k.arg == 'domain'), None)
+            if arg is not None:
+                add(x, call_name(x) + '(NAME)', const_text(arg))
+        elif isinstance(x, ast.Call) and call_name(x) == 'DomainRenamer':
+            arg = x.args[0] if x.args else next((k.value for k in x.keywords if k.arg == 'domains'), None)
+            names = [arg] if not isinstance(arg, ast.Dict) else [e for kv in zip(arg.keys, arg.values) for e in kv]
+            for e in names:
+                add(x, 'DomainRenamer', const_text(e))
+        elif isinstance(x, ast.Call) and call_name(x) != 'ClockDomain':
+            for a in x.args:
+                if const_text(a) in known:
+                    add(a, 'text of a domain as an argument', const_text(a))
+    return out
+
+
+def domain_use_messages(rel, tree, known):
+    if own_name(rel) in DOMAIN_USE_FILES:
+        return []
+    return [f'{rel}:{n}: a clock domain used outside its files: {form} {name if name else "(variable)"}'
+            for n, form, name in domain_uses(tree, known)]
 
 
 def synchronisers(rel, tree):
@@ -168,37 +264,77 @@ def readme_rows(root, files):
 
 def failures(root):
     """Messages of the failing rules on the tree ROOT, in rule order (empty = all pass)."""
+    return [m for r in rule_failures(root) for m in r]
+
+
+def rule_failures(root):
+    """The messages of each rule on the tree ROOT: a list of N_RULES lists."""
     rules = [[] for _ in range(N_RULES)]
     files = design_files(root)
+    texts = {rel: open(os.path.join(root, rel), encoding='utf-8').read() for rel in files}
+    trees = {rel: ast.parse(texts[rel], rel) for rel in files}
+    known = known_domains(trees.values())
     for rel in files:
-        text = open(os.path.join(root, rel), encoding='utf-8').read()
-        tree = ast.parse(text, rel)
+        text, tree = texts[rel], trees[rel]
         if 'amaranth' in text:
             rules[0] += star_between_signals(rel, tree)
         rules[1] += long_elaborate(rel, tree)
         rules[3] += calls_outside(rel, tree, ('ClockDomain',), CLOCK_DOMAIN_FILES, 'a clock domain outside its files')
+        rules[3] += domain_use_messages(rel, tree, known)
         rules[4] += calls_outside(rel, tree, ('Instance',), INSTANCE_FILES, 'a chip primitive outside its files')
         rules[5] += address_literals(rel, tree)
         rules[6] += synchronisers(rel, tree)
     rules[2] = readme_rows(root, files)
-    return [m for r in rules for m in r]
+    return rules
 
 
+# the forms that name the core clock or no clock, allowed in every file
+GOOD_CORE = ('from amaranth import *\nm.d.comb += y.eq(x)\nm.d.sync += y.eq(x)\nm.d["core"] += y.eq(x)\n'
+             'p = read_port(mem, "r", domain="comb")\nq = ClockSignal()\nr = DomainRenamer("core")(blk)\n'
+             's = DomainRenamer({"sync": "core"})(blk)\nwith m.Switch(self.sel):\n    with m.Case(1):\n        pass\n')
+# every form of a non-core domain, in a file of DOMAIN_USE_FILES
+GOOD_LCD = ('m.d.lcd += x.eq(1)\nm.d["lcd"] += x.eq(1)\np = read_port(mem, "r", domain="lcd")\nq = ClockSignal("lcd")\n'
+            'r = ResetSignal("lcd")\ns = DomainRenamer("lcd")(blk)\nt = DomainRenamer({"sync": "lcd"})(blk)\n'
+            'cross_flag(m, a, b, "lcd")\nm.d[domain] += x.eq(1)\nu = bridge(a, b, o_domain=domain)\n')
 GOOD_BLOCK = 'from amaranth import *\n\n\nclass A:\n    def elaborate(self, p):\n        return self.x * 3\n'
 # a tree that holds each construct only where it is allowed
 GOOD_TREE = {
     'fpga/hds307s/a.py': GOOD_BLOCK,
-    'fpga/hds307s/clocks.py': 'from amaranth import *\nm.domains += ClockDomain("ref")\n',
+    'fpga/hds307s/clocks.py': 'from amaranth import *\nm.domains += ClockDomain("ref")\nm.domains += ClockDomain("lcd")\nm.domains += ClockDomain("ps")\n',
     'fpga/hds307s/eg4.py': 'from amaranth import *\nx = Instance("LUT4")\n',
     'fpga/hds307s/cdc.py': 'from amaranth.lib.cdc import FFSynchronizer\nx = FFSynchronizer(a, b)\n',
+    'fpga/hds307s/core.py': GOOD_CORE,
+    'fpga/hds307s/compose.py': GOOD_LCD,
     'fpga/hds307s/rows_x.py': 'ROWS = [Row(0x10, "x", "W")]\nif r.addr == 0x10:\n    pass\n',
-    'fpga/README.md': '| module | function |\n|---|---|\n| `a.py`, `clocks.py` | x |\n| `eg4.py`, `cdc.py` | y |\n| `rows_x.py` | z |\n\ntext\n',
+    'fpga/README.md': ('| module | function |\n|---|---|\n| `a.py`, `clocks.py`, `core.py`, `compose.py` | x |\n'
+                       '| `eg4.py`, `cdc.py` | y |\n| `rows_x.py` | z |\n\ntext\n'),
 }
 
 
 def damaged(**changes):
     """GOOD_TREE with some files replaced (a text) or added."""
     return dict(GOOD_TREE, **changes)
+
+
+# damaged trees of the rules 4 and 6 that the first version passed: (rule, text added to the block)
+DOMAIN_CASES = {
+    'domain: m.d.NAME': (4, 'm.d.lcd += x.eq(1)\n'),
+    'domain: m.d[NAME]': (4, 'm.d["lcd"] += x.eq(1)\n'),
+    'domain: m.d[variable]': (4, 'm.d[domain] += x.eq(1)\n'),
+    'domain: domain= argument': (4, 'p = read_port(mem, "r", domain="lcd")\n'),
+    'domain: domain= variable': (4, 'p = read_port(mem, "r", domain=dom)\n'),
+    'domain: o_domain= argument': (4, 'x = bridge(a, b, o_domain="ps")\n'),
+    'domain: ClockSignal': (4, 'q = ClockSignal("ps")\n'),
+    'domain: ResetSignal': (4, 'q = ResetSignal("lcd")\n'),
+    'domain: DomainRenamer text': (4, 's = DomainRenamer("lcd")(blk)\n'),
+    'domain: DomainRenamer dict': (4, 's = DomainRenamer({"sync": "lcd"})(blk)\n'),
+    'domain: text of a domain as an argument': (4, 'cross_flag(m, a, b, "lcd")\n'),
+}
+SWITCH_CASES = {
+    'Switch on an address with an integer Case': (6, 'with m.Switch(waddr):\n    with m.Case(0x12):\n        pass\n'),
+    'Switch on an attribute address with a pattern Case': (6, 'with m.Switch(self.bus.rd_addr[0:8]):\n    with m.Case("0001----"):\n        pass\n'),
+}
+NEW_CASES = {**DOMAIN_CASES, **SWITCH_CASES}
 
 
 def selftest():
@@ -213,7 +349,7 @@ def selftest():
         'Instance outside its files': damaged(**{a: GOOD_BLOCK + 'x = Instance("EG_PHY_PLL")\n'}),
         'address compared with a literal': damaged(**{a: GOOD_BLOCK + 'm.d.comb += hit.eq(waddr == 0x12)\n'}),
         'row outside the rows files': damaged(**{a: GOOD_BLOCK + 'ROWS = [Row(0x10, "x", "W")]\n'}),
-        'synchroniser outside cdc.py': damaged(**{a: GOOD_BLOCK + 'x = FFSynchronizer(a, b, o_domain="ps")\n'}),
+        'synchroniser outside cdc.py': damaged(**{a: GOOD_BLOCK + 'x = FFSynchronizer(a, b, o_domain="sync")\n'}),
         'cdc import outside cdc.py': damaged(**{a: 'from amaranth.lib.cdc import PulseSynchronizer\n' + GOOD_BLOCK}),
     }
     # (what the message must say): a subfolder of fpga/hds307s is read;
@@ -223,6 +359,8 @@ def selftest():
            'Instance in a subfolder file named like an allowed one': ('eg4.py', 'x = Instance("LUT4")\n', 'chip primitive')}
     for name, (base, text, _) in sub.items():
         cases[name] = damaged(**{'fpga/hds307s/sub/' + base: text, 'fpga/README.md': GOOD_TREE['fpga/README.md'].replace('| `a.py`', '| `%s`, `a.py`' % base)})
+    cases.update({name: damaged(**{a: GOOD_BLOCK + text}) for name, (rule, text) in DOMAIN_CASES.items()})
+    cases.update({name: damaged(**{a: GOOD_BLOCK + text}) for name, (rule, text) in SWITCH_CASES.items()})
     n_ok = 0
     with tempfile.TemporaryDirectory() as d:
         for i, (name, files) in enumerate([('clean', GOOD_TREE)] + list(cases.items())):
@@ -232,6 +370,8 @@ def selftest():
                 open(os.path.join(tree, rel), 'w').write(text)
             msgs = failures(tree)
             good_run = (not msgs) if name == 'clean' else any(sub[name][2] in m for m in msgs) if name in sub else bool(msgs)
+            if name in NEW_CASES:                 # the rule it is made for, and no other
+                good_run = bool(rule_failures(tree)[NEW_CASES[name][0] - 1]) and sum(map(bool, rule_failures(tree))) == 1
             print(f'{"ok  " if good_run else "FAIL"} {name}: {msgs[0] if msgs else "no message"}')
             n_ok += good_run
     print(f'STRUCTURE SELFTEST {n_ok}/{1 + len(cases)}')
