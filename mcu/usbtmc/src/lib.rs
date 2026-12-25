@@ -143,9 +143,7 @@ enum BulkIn {
 /// request's TransferSize): data lengths 49..52 mod 64 (header + data + alignment = a packet
 /// multiple) are not split. A transfer whose total length is a multiple of 64 bytes is terminated
 /// by a zero-length packet (USBTMC 3.3; `in_packet` returns it after the last full packet,
-/// `in_sent` arms it). A transfer whose wire length would be a multiple of 4096 (data 4081..4084 B:
-/// one Linux URB, the driver does not read the ZLP behind it unless the data fills it exactly) is
-/// cut 4 bytes short and the tail follows in the next transfer (EOM once, on the last). A request
+/// `in_sent` arms it). Every transfer is shorter than one Linux URB (`new`). A request
 /// with nothing to answer (the message had no query) gets an empty EOM transfer and the glue queues
 /// -420, instead of a host timeout; behind a flushed part that was the whole response the empty EOM
 /// transfer is its end, without -420. A new message while a response is unread drops it (glue
@@ -217,7 +215,10 @@ impl<const IN: usize, const OUT: usize> Default for Tmc<IN, OUT> {
 }
 
 impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
+    /// A buffer that fills a Linux URB does not compile: the driver reads a transfer of exactly one
+    /// URB without the zero-length packet behind it, and that answers its next request with 0 bytes.
     pub const fn new() -> Self {
+        const { assert!(wire_len(OUT) < LINUX_URB) };
         Tmc { input: [0; IN], output: [0; OUT], state: State::new() }
     }
 
@@ -505,12 +506,7 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
         if left == 0 && !self.state.eom_owed {
             self.state.unterminated = true;
         }
-        let mut n = left.min(max);
-        if n > 0 && wire_len(n).is_multiple_of(LINUX_URB) {
-            // wire length = one Linux URB: the driver's first read ends on the full buffer and leaves our ZLP on the
-            // bus (a stale 0-byte answer to its next request); one aligned word less moves the tail to the next transfer
-            n = wire_len(n) - HEADER - 4;
-        }
+        let n = left.min(max);
         self.state.bulk_in = BulkIn::Transfer(Tx {
             tag,
             n,
@@ -711,7 +707,7 @@ fn abort_reply(buf: &mut [u8; CONTROL_REPLY_MAX], current_tag: Option<u8>, tag: 
 }
 
 /// Bulk-IN transfer length for `n` data bytes: header + data + alignment to 4.
-fn wire_len(n: usize) -> usize {
+const fn wire_len(n: usize) -> usize {
     (HEADER + n + 3) & !3
 }
 

@@ -820,20 +820,19 @@ fn linux_query<const I: usize, const O: usize>(
     }
 }
 
-/// Lengths 4079..4086: wire 4092 (4079, 4080), 4096 (4081..4084), 4100 (4085, 4086). Every reply arrives complete with
-/// EOM once, the driver never meets a stale ZLP, and the next query is answered by its first read (no resync).
-/// A reply whose wire length is 4096 left its ZLP on the bus for 4081..4083 (the driver reads it only after
-/// exactly 4084 data bytes): the old code failed there with "too small first packet: 0 B" on the next query.
+/// The longest replies a `Tmc` can hold: wire 4088 (4073..4076) and 4092 (4077..4080), one URB is 4096.
+/// Every reply arrives complete in one read with EOM once, the driver never meets a stale ZLP, and
+/// the next query is answered by its first read (no resync).
 #[test]
-fn linux_reads_around_one_4096_urb() {
-    for n in 4079..=4086 {
+fn linux_reads_up_to_one_4096_urb() {
+    for n in 4073..=4080 {
         for count in [4096u32, 20480] {
-            let mut t = Tmc::<128, 4200>::new();
+            let mut t = Tmc::<128, 4080>::new();
             let mut tag = 1u8;
-            let (data, _, eoms) = linux_query(&mut t, &mut tag, n, count)
+            let (data, reads, eoms) = linux_query(&mut t, &mut tag, n, count)
                 .unwrap_or_else(|e| panic!("n={n} count={count}: {e}"));
             assert_eq!(data, expected(n), "n={n} count={count}");
-            assert_eq!(eoms, 1, "n={n} count={count}: EOM once");
+            assert_eq!((reads, eoms), (1, 1), "n={n} count={count}: one transfer, EOM once");
             let mut buf = [0u8; PACKET];
             assert_eq!(
                 t.in_packet(&mut buf),
@@ -846,45 +845,6 @@ fn linux_reads_around_one_4096_urb() {
                 .unwrap_or_else(|e| panic!("n={n} count={count} next: {e}"));
             assert_eq!((data, reads, eoms), (expected(3), 1, 1), "n={n} count={count}: next query");
         }
-    }
-}
-
-/// No transfer of the device is exactly one Linux URB long (wire length a multiple of 4096): 4084 B + ZLP is read by
-/// the driver, 4081..4083 B + ZLP are not, so one rule cuts all of them.
-#[test]
-fn no_transfer_of_exactly_one_urb() {
-    for n in 4079..=4086 {
-        let mut t = Tmc::<128, 4200>::new();
-        send(&mut t, out_transfer(1, std::format!("Q{n}").as_bytes(), true));
-        execute_any(&mut t);
-        let (mut tag, mut data, mut sizes) = (1u8, Vec::new(), Vec::new());
-        loop {
-            tag += 1;
-            t.bulk_out(&request(tag, 4096));
-            let mut buf = [0u8; PACKET];
-            let mut wire = Vec::new();
-            loop {
-                let k = t.in_packet(&mut buf).unwrap();
-                t.in_sent();
-                wire.extend_from_slice(&buf[..k]);
-                if k < PACKET {
-                    break;
-                }
-            }
-            sizes.push(wire.len());
-            assert_ne!(
-                wire.len() % URB,
-                0,
-                "n={n}: one transfer of exactly {} wire bytes",
-                wire.len()
-            );
-            let len = u32::from_le_bytes([wire[4], wire[5], wire[6], wire[7]]) as usize;
-            data.extend_from_slice(&wire[HEADER..HEADER + len]);
-            if wire[8] & 1 != 0 {
-                break;
-            }
-        }
-        assert_eq!(data, expected(n), "n={n} sizes {sizes:?}");
     }
 }
 
