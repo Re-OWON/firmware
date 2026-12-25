@@ -45,7 +45,9 @@ pub(crate) fn pass_power(
             w.files.power_off_ms = Some(time.uptime.ms32());
         }
     }
-    hw.uptime.update(now);
+    // the clock is read again: a power-off flush kicked the watchdog, and each kick extended the
+    // uptime to a time newer than `now`; updating with `now` would add a whole wrap (35.8 s)
+    hw.uptime.update(hw.clock.now_cycles());
     let ms = hw.uptime.ms32();
     #[cfg(feature = "debug-cmds")]
     if w.ui.sleeptest.active() {
