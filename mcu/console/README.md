@@ -8,14 +8,14 @@ forms and replies are documented on the `Action` variants in `src/lib.rs`; the f
 | Build | Feature set | Grammar |
 |---|---|---|
 | rescue | `hds307s-fw --no-default-features` | rescue set only: ID? STAT? FLAG? BAT? UP? CRASH? ARM DISARM REBOOT FPGA? S1ID? S1CRC? S1E S1W RELOAD [A\|B] |
-| default image | `debug-cmds` (fw default) | rescue set + the debug set |
-| with the deep tail | `--features debug-deep` | every command |
+| default image | `debug-cmds` + `debug-deep` (fw default) | every command |
+| without the deep tail | `--no-default-features --features debug-cmds` | rescue set + the debug set |
 
-`debug-deep` (off in the unit image) holds every debug command that no host tool or script names (not toolchain/, not mcu/host/,
+`debug-deep` (on in the unit image) holds every debug command that no host tool or script names (not toolchain/, not mcu/host/,
 not the unit finish scripts). A word a script starts to name moves to `debug-cmds` (its row in parse/table.rs, its arm
 in fw console_cmd/; tests src/tests_words.rs, src/tests_deep.rs). Built without it a deep command answers an `ERR` line.
 
-Commands in debug-deep (`ERR` only in the default image):
+Commands in debug-deep (an `ERR` line without the feature):
 
 | Command | Domain | Note |
 |---|---|---|

@@ -95,11 +95,11 @@ pub(super) fn console_device(
         }
         #[cfg(feature = "debug-deep")]
         DeviceCmd::Backlight(duty) => {
-            out.say(reply::backlight(display::set_backlight(&mut hw.fpga, duty)))
+            out.say(reply::backlight(display::set_backlight(&mut hw.fpga, duty)));
         }
         #[cfg(feature = "debug-deep")]
         DeviceCmd::Keypad => {
-            out.say(reply::keys(hw.keys.word, hw.keys.code, hw.keys.presses, hw.keys.last_code))
+            out.say(reply::keys(hw.keys.word, hw.keys.code, hw.keys.presses, hw.keys.last_code));
         }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::BatteryForce(f) => {
@@ -128,9 +128,9 @@ pub(super) fn console_device(
 #[cfg(feature = "debug-deep")]
 fn gen_trigger_reply(out: &mut Line, fpga: &mut crate::Fpga, acq: &mut AcqState, ms: u32) {
     if acq.acquire.modulation_trigger(fpga, acq.app.gen_settings().modulation(), ms) {
-        out.say(console::reply_lit(console::lit!(b"GEN TRIG OK")))
+        out.say(console::reply_lit(console::lit!(b"GEN TRIG OK")));
     } else {
-        out.say(console::reply_lit(console::lit!(b"ERR GEN TRIG needs BURST MANUAL, output on")))
+        out.say(console::reply_lit(console::lit!(b"ERR GEN TRIG needs BURST MANUAL, output on")));
     }
 }
 

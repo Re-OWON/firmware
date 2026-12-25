@@ -84,7 +84,7 @@ fn selfcal_clear(
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
     }
-    out.say(console::reply::selfcal::cleared(files.saver.has_store()))
+    out.say(console::reply::selfcal::cleared(files.saver.has_store()));
 }
 
 /// `SCAL?` without a cell: the run or the last run, its end and steps.

@@ -60,7 +60,7 @@ pub(super) fn console_loop(
         LoopCmd::Sums => {
             let (rd, cons) = acq.shadow.meas_split_cycles();
             let per_ms = u64::from(clock::CYCLES_PER_MS);
-            out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms))
+            out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms));
         }
         #[cfg(feature = "debug-deep")]
         LoopCmd::Stages => out.say(reply::stages(&diag.stages.us_n(clock::CYCLES_PER_MS / 1000))),
@@ -92,7 +92,7 @@ pub(super) fn console_loop(
                 )
             };
             let [first, rewin] = acq.shadow.ready_cycles();
-            out.say(reply::ready(us(first), us(rewin)))
+            out.say(reply::ready(us(first), us(rewin)));
         }
         #[cfg(feature = "debug-deep")]
         LoopCmd::Ev => out.say(reply::events_rec(diag.events.record_done)),

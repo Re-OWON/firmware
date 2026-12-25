@@ -92,7 +92,9 @@ fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState)
     // all three writes land on dst[0] (fixed address), nothing beyond it.
     let r_dst = unsafe { hw.dma.write_fixed16(&[1, 2, 3], dst.as_mut_ptr()) };
     // SAFETY: the transfer has ended (write_fixed16 returned); plain RAM.
-    let dst_now = unsafe { [core::ptr::read_volatile(&dst[0]), core::ptr::read_volatile(&dst[1])] };
+    let dst_now = unsafe {
+        [core::ptr::read_volatile(&raw const dst[0]), core::ptr::read_volatile(&raw const dst[1])]
+    };
     let fixed_dst = dst_now == [3, CANARY];
     // (a DMA write does not pass the bus gate: only on this fw's image)
     let r_w = if ui.image.is_match() {
@@ -138,7 +140,7 @@ fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState)
         gray: gray_ok,
         kind: ui.image.kind(),
         row_92: ui.image.kind().map(|k| fpgamap::image::has_row(k, 0x92)),
-    }))
+    }));
 }
 
 // The loop of `XR` reloads no watchdog: its most reads stay below a tenth of the ~19 s, at 1 us a
