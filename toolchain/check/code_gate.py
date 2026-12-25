@@ -503,6 +503,11 @@ def check_style():
     if rev is None:
         print('INFO style: no git branch point (GATE_BASE, default master): not compared')
         return []
+    head = subprocess.run(['git', '-C', ROOT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(['git', '-C', ROOT, 'status', '--porcelain', '--', '.'], capture_output=True, text=True).stdout.strip()
+    if rev == head and not dirty:
+        return [f'the base {rev[:10]} is HEAD and nothing is uncommitted: each file would be compared with itself '
+                '(set GATE_BASE to the commit before the change; merge_gates.sh passes the HEAD of the last PASS log)']
     msgs, saved = [], dict(_TEXT)
     for rel in style_files():
         now = style_counts(rel)
