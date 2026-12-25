@@ -603,3 +603,46 @@ fn a_relative_band_follows_the_running_mean() {
         }
     }
 }
+
+#[test]
+fn an_ac_edge_level_follows_the_running_mean() {
+    use scope_core::acq::Slope;
+    let (mut bus, p) = (fpga(), port());
+    let set_mean = |a: &mut Acquire, bus: &mut Fpga, mean: i16| {
+        bus.answer(regs::addr::TRIG_MEAN_CH1, (mean << 8) as u16);
+        a.read_trig_means(bus);
+    };
+    // the words written since the last call, as (hi, lo)
+    let words = |bus: &mut Fpga, now: &mut [i16; 2]| {
+        for w in bus.take() {
+            match w.0 {
+                a if a == regs::addr::TRIG_HI_CH1 => now[0] = w.1 as i16,
+                a if a == regs::addr::TRIG_LO_CH1 => now[1] = w.1 as i16,
+                _ => {}
+            }
+        }
+    };
+    for (slope, level) in [Slope::Rising, Slope::Falling]
+        .into_iter()
+        .flat_map(|s| [-100, -60, 0, 60, 100].map(|l| (s, l)))
+    {
+        let s = Setup { trig_ac: true, trig_level_px: level, slope, ..Setup::default() };
+        let mut a = Acquire::new();
+        a.set_phase(&mut bus, 0);
+        // the start before the first mean is read (mean 0), then the mean moves
+        assert!(matches!(a.start(&mut bus, &p, &s), Outcome::Started));
+        let top = a.last_fe().unwrap().top_code();
+        let mut now = [0i16; 2];
+        words(&mut bus, &mut now);
+        for mean in (-100..=100).chain((-100..=100).rev()) {
+            set_mean(&mut a, &mut bus, mean);
+            a.follow_trig_mean(&mut bus, &s);
+            words(&mut bus, &mut now);
+            let what = (slope, level, mean, top, now);
+            assert!(now[0] + mean <= top && now[0] + mean >= -top, "hi {what:?}");
+            assert!(now[1] + mean <= top && now[1] + mean >= -top, "lo {what:?}");
+            // the set level is a user setting: the mean never writes it
+            assert_eq!(s.trig_level_px, level);
+        }
+    }
+}

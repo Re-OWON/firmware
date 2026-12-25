@@ -250,9 +250,10 @@ impl Trig {
 
     /// The upper and lower threshold for a source whose samples end at +- `top_code`
     /// (`Fe::top_code`) and whose running mean is `mean`, which the FPGA adds to a relative level:
-    /// the band stays inside the codes with the mean added (one wider than the codes is centred on
-    /// 0 and never met), and so does the threshold that arms the other types, with less hysteresis;
-    /// their level itself never moves.
+    /// the thresholds stay inside the codes with the mean added, whatever the type: a band moves
+    /// inwards (one wider than the codes is centred on 0 and never met), and the threshold that
+    /// arms the other types is clamped to the codes, with less hysteresis. The set level is not
+    /// changed by the mean (the clamp is on the placed words only).
     pub fn levels_within(&self, top_code: i16, mean: i16) -> [i16; 2] {
         let (mean, top) =
             if self.relative { (mean, top_code - MEAN_DEAD_BAND) } else { (0, top_code) };
@@ -267,6 +268,8 @@ impl Trig {
             let lo = lo.clamp(-128, 127 - w); // both words fit the 8-bit rows
             (lo + w, lo)
         } else {
+            // a relative level the mean carries past the codes is never met: hold it at the edge
+            let l = if self.relative { l.clamp(-top, top) } else { l };
             match self.slope {
                 Slope::Rising => (l - mean, (l - TRIG_HYST).max(l.min(-top)) - mean),
                 Slope::Falling => ((l + TRIG_HYST).min(l.max(top)) - mean, l - mean),

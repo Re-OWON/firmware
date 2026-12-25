@@ -810,8 +810,10 @@ mod tests {
                 .map(|r| i16::from(bus.written().or(r, 0) as i8) + ac);
             let what = (trim, level, slope, mean, top);
             assert!(hi <= top && lo >= -top, "{hi} {lo} {what:?}");
-            assert_eq!(if slope == Slope::Rising { hi } else { lo }, level, "{what:?}");
             let end = if mean.is_some() { top - MEAN_DEAD_BAND } else { top };
+            // a level + mean past the end is held at the end (an AC level of +- 100 at top 103)
+            let level = if mean.is_some() { level.clamp(-end, end) } else { level };
+            assert_eq!(if slope == Slope::Rising { hi } else { lo }, level, "{what:?}");
             let room = (end - if slope == Slope::Rising { -level } else { level }).max(0);
             assert_eq!(hi - lo, room.min(TRIG_HYST), "{what:?}");
         }
