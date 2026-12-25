@@ -59,6 +59,12 @@ impl Acc {
         self.n = self.n.saturating_add(1);
     }
 
+    /// The updates did not come: the step ends with no result on both channels (`result` = None).
+    pub fn give_up(&mut self) {
+        self.n = AVG_UPDATES;
+        self.missing = [true; 2];
+    }
+
     pub fn full(&self) -> bool {
         self.n >= AVG_UPDATES
     }
