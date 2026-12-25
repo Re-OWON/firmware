@@ -619,16 +619,23 @@ def host_triple():
     return next(l.split()[1] for l in out.splitlines() if l.startswith('host:'))
 
 
-def check_clippy():
-    """Any clippy warning fails: the host target of the workspace (tests included), the thumb target of fw and boot without
-    and with `--features rescue`, and mcu/host (its own workspace). The lint list is `[workspace.lints]` of mcu/Cargo.toml."""
+def clippy_runs():
+    """[(name, cwd, cargo args)] of check_clippy."""
     mcu = os.path.join(ROOT, 'mcu')
-    runs = [('host', mcu, ['--workspace', '--exclude', 'hds307s-fw', '--all-targets', '--target', host_triple()]),
+    host = ['--target', host_triple()]
+    return [('host', mcu, ['--workspace', '--exclude', 'hds307s-fw', '--all-targets'] + host),
+            ('fw tests', mcu, ['-p', 'hds307s-fw', '--tests'] + host),
             ('thumb', mcu, ['--workspace', '--exclude', 'fpga-model']),
             ('thumb rescue', mcu, ['--workspace', '--exclude', 'fpga-model', '--features', 'rescue']),
             ('mcu/host', os.path.join(mcu, 'host'), ['--all-targets'])]
+
+
+def check_clippy():
+    """Any clippy warning fails: the host target of the workspace (tests included), the test code of fw (its host
+    harness; the thumb build has none), the thumb target of fw and boot without and with `--features rescue`, and
+    mcu/host (its own workspace). The lint list is `[workspace.lints]` of mcu/Cargo.toml."""
     msgs = []
-    for name, cwd, args in runs:
+    for name, cwd, args in clippy_runs():
         msgs += [f'{name}: {m}' for m in cargo_findings(cwd, args)]
     return msgs
 

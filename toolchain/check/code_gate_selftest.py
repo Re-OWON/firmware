@@ -189,6 +189,8 @@ def selftest(cg):
     damaged = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.len() == 0')
     results.append(('clippy: clean sample crate', not cg.cargo_findings(sample, [])))
     results.append(('clippy: damaged sample crate (len_zero)', len(cg.cargo_findings(damaged, [])) == 1))
+    results.append(('clippy: the test code of hds307s-fw is one of the runs',
+                    any(a[:3] == ['-p', 'hds307s-fw', '--tests'] for _, _, a in cg.clippy_runs())))
     manifest = clippy_sample(tempfile.mkdtemp(prefix='code_gate_clippy_'), 'v.is_empty()')
     with open(os.path.join(manifest, 'Cargo.toml'), 'a') as f:
         f.write('gate_unknown_key = 1\n')
