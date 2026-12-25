@@ -41,22 +41,22 @@ pub(crate) fn hex(s: &[u8]) -> Option<u32> {
 /// The shared argument reader of the grammar: the words of an argument, split at each space. `strict` keeps empty
 /// words (two spaces = an empty word, which no number or name takes: `GEN`, `GEN MOD`, `SHADOWM?`); `loose` skips
 /// them. One non-generic reader for every multi-word argument (each `split` closure was its own iterator copy).
-#[cfg(feature = "debug-cmds")]
 #[derive(Clone)]
 pub(crate) struct Words<'a> {
     rest: Option<&'a [u8]>,
     skip_empty: bool,
 }
 
-#[cfg(feature = "debug-cmds")]
 impl<'a> Words<'a> {
     pub(crate) fn strict(s: &'a [u8]) -> Self {
         Words { rest: Some(s), skip_empty: false }
     }
+    #[cfg(feature = "debug-cmds")]
     pub(crate) fn loose(s: &'a [u8]) -> Self {
         Words { rest: Some(s), skip_empty: true }
     }
     /// The next word as a decimal number in `lo..=hi`.
+    #[cfg(feature = "debug-cmds")]
     pub(crate) fn num(&mut self, lo: u32, hi: u32) -> Option<u32> {
         dec(self.next()?).filter(|v| (lo..=hi).contains(v))
     }
@@ -65,12 +65,12 @@ impl<'a> Words<'a> {
         self.rest.take()
     }
     /// True when no word is left (the argument ends); it takes none.
+    #[cfg(feature = "debug-cmds")]
     pub(crate) fn end(&self) -> bool {
         self.clone().next().is_none()
     }
 }
 
-#[cfg(feature = "debug-cmds")]
 impl<'a> Iterator for Words<'a> {
     type Item = &'a [u8];
     fn next(&mut self) -> Option<&'a [u8]> {
@@ -88,10 +88,15 @@ impl<'a> Iterator for Words<'a> {
     }
 }
 
-/// Two hex numbers separated by one space.
-pub(crate) fn two_hex(s: &[u8]) -> Option<(u32, u32)> {
-    let i = s.iter().position(|&b| b == b' ')?;
-    Some((hex(&s[..i])?, hex(&s[i + 1..])?))
+/// `<addr> <len> [<expected CRC>]`: hex numbers separated by one space.
+pub(crate) fn crc_range(s: &[u8]) -> Option<(u32, u32, Option<u32>)> {
+    let mut words = Words::strict(s);
+    let (addr, len) = (hex(words.next()?)?, hex(words.next()?)?);
+    let expected = match words.tail() {
+        Some(crc) => Some(hex(crc)?),
+        None => None,
+    };
+    Some((addr, len, expected))
 }
 
 /// Largest `RISE` / `FALL` the console takes (ns); the screen clamps it to its own limit for the period.

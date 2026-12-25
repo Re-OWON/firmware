@@ -60,7 +60,7 @@ pub(super) fn console_probe(
         }
         // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-cmds"))]
-        ProbeCmd::DmaRead | ProbeCmd::RegRead(_) | ProbeCmd::RegWrite(..) => {}
+        ProbeCmd::DmaRead | ProbeCmd::RegRead(_) | ProbeCmd::RegWrite { .. } => {}
     }
 }
 

@@ -44,7 +44,9 @@ const RESCUE: &[Taken] = taken! {
     b"RELOAD" => Flash(FlashCmd::Reload(fpgamap::image::Target::A)),
     b"RELOAD A" => Flash(FlashCmd::Reload(fpgamap::image::Target::A)),
     b"RELOAD B" => Flash(FlashCmd::Reload(fpgamap::image::Target::B)),
-    b"S1CRC? 1F000 a0" => Flash(FlashCmd::Spi1Crc { addr: 0x1F000, len: 0xA0 }),
+    b"S1CRC? 1F000 a0" => Flash(FlashCmd::Spi1Crc { addr: 0x1F000, len: 0xA0, expected: None }),
+    b"S1CRC? 0 BEE79 6c3cb26c" =>
+        Flash(FlashCmd::Spi1Crc { addr: 0, len: 0xBEE79, expected: Some(0x6C3C_B26C) }),
     b"S1E 7ff000" => Flash(FlashCmd::Spi1Erase(0x7F_F000)),
     b"S1W 100 00ffA5" => Flash(FlashCmd::Spi1Write { addr: 0x100, .. }),
 };
@@ -218,7 +220,10 @@ const RESCUE_REFUSED: &[Refused] = &[
     (b"id?", b"ERR unknown command"),
     (b"ID? ", b"ERR unknown command"),
     (b"RELOAD C", b"ERR unknown command"),
-    (b"S1CRC? 100", b"ERR S1CRC? <hex addr> <hex len>"),
+    (b"S1CRC? 100", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]"),
+    (b"S1CRC? 0 100 ", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]"),
+    (b"S1CRC? 0 100 1 2", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]"),
+    (b"S1CRC? 0 100 123456789", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]"),
     (b"S1E xyz", b"ERR S1E <hex addr>"),
     (b"S1E ", b"ERR S1E <hex addr>"),
     (b"S1W 100", b"ERR S1W <hex addr> <2..256 hex digits>"),

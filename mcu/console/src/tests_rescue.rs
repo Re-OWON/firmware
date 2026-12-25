@@ -32,7 +32,7 @@ fn rescue_set_parses() {
     assert!(matches!(line(&mut c, b"S1ID?"), Action::Flash(FlashCmd::Spi1Id)));
     assert!(matches!(
         line(&mut c, b"S1CRC? 0 100"),
-        Action::Flash(FlashCmd::Spi1Crc { addr: 0, len: 0x100 })
+        Action::Flash(FlashCmd::Spi1Crc { addr: 0, len: 0x100, expected: None })
     ));
     assert!(matches!(line(&mut c, b"S1E 10000"), Action::Flash(FlashCmd::Spi1Erase(0x10000))));
     assert!(matches!(

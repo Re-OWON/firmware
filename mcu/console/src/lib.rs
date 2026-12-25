@@ -638,8 +638,9 @@ pub enum FlashCmd<'a> {
     SectorRead { sector: u16, page: u8 },
     /// `S1ID?`: JEDEC ID of the FPGA configuration flash (SPI1).
     Spi1Id,
-    /// `S1CRC? <addr> <len>` (hex): CRC-32 (zlib) of an SPI1 range (any address: read only).
-    Spi1Crc { addr: u32, len: u32 },
+    /// `S1CRC? <addr> <len> [<expected>]` (hex): CRC-32 (zlib) of an SPI1 range (any address: read
+    /// only). When the flash has the expected CRC it ends the slot-A write window (app::flashwin).
+    Spi1Crc { addr: u32, len: u32, expected: Option<u32> },
     /// `S1E <addr>` (hex): erase the 64 KiB SPI1 block (any but the jump record's,
     /// fpgamap::image::erase_ok).
     ///

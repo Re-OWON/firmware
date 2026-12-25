@@ -8,16 +8,15 @@
 //! - an erase of a 64 KiB block below SLOT_A_END opens the window and marks the block as erased
 //!   since the last close;
 //! - an `S1W` (program) refreshes the idle timer;
-//! - an `S1CRC?` whose range [address, address + len) covers every marked block closes the window
-//!   (a CRC over part of the marked blocks leaves it open: it is the end-of-write check of the
-//!   whole image the tool runs, not a per-block one), unless the image header of slot A is still
-//!   erased: then nothing starts there, whatever CRC the tool expected. The scope does not know
-//!   that CRC, so a wrong body under a good header closes the window too: the tool compares the CRC
-//!   and has to write again;
+//! - an `S1CRC?` that names the expected CRC closes the window when the flash has that CRC and the
+//!   range [address, address + len) covers every marked block: the end-of-write check of the whole
+//!   image. It stays open after another CRC (a wrong body under a good header), a CRC over part of
+//!   the marked blocks, a plain `S1CRC? <addr> <len>` (a probe), and while the image header of
+//!   slot A is still erased: then nothing starts there, whatever CRC the tool expected;
 //! - safety timeout: after TIMEOUT_MS without an S1E / S1W the power-off is allowed again (an
 //!   aborted tool run must not lock the power key forever). The window itself stays open: the
 //!   image is still incomplete (`incomplete`), so the automatic FPGA reload stays off until the
-//!   covering S1CRC?;
+//!   matching S1CRC?;
 //! - a slot A that an update left without an image (`image_missing`) opens the window without that timeout while the
 //!   running FPGA is the last image (`last_image_runs`): no tool is at work that could have died. It stays open until a
 //!   tool has repaired the slot, also across idle times of that tool. When the FPGA has nothing to lose the window opens
@@ -97,12 +96,20 @@ impl SlotAWindow {
         }
     }
 
-    /// An `S1CRC? <address> <len>` was answered: it closes the window when its range covers every erased block and
-    /// slot A has a header again. `header_erased` reads the flash; asked only when the rest holds.
+    /// An `S1CRC? <address> <len> [<expected>]` was answered with `found`: it closes the window
+    /// when that is the expected CRC, the range covers every erased block and slot A has a header
+    /// again. `header_erased` reads the flash; asked only when the rest holds.
     #[inline(never)]
-    pub fn crc(&mut self, address: u32, len: u32, header_erased: impl FnOnce() -> bool) {
+    pub fn crc(
+        &mut self,
+        address: u32,
+        len: u32,
+        found: u32,
+        expected: Option<u32>,
+        header_erased: impl FnOnce() -> bool,
+    ) {
         let end = u64::from(address) + u64::from(len);
-        let mut covered = self.erased != 0;
+        let mut covered = self.erased != 0 && expected == Some(found);
         for b in 0..BLOCKS {
             if self.erased & 1 << b != 0 {
                 let (lo, hi) = (u64::from(b * BLOCK), u64::from((b + 1) * BLOCK));
@@ -115,7 +122,7 @@ impl SlotAWindow {
         }
     }
 
-    /// True from the first S1E of slot A to the covering S1CRC?, however long that takes: the image at 0 must not be
+    /// True from the first S1E of slot A to the matching S1CRC?, however long that takes: the image at 0 must not be
     /// loaded.
     pub fn incomplete(&self) -> bool {
         self.erased != 0
@@ -162,6 +169,9 @@ impl SlotAWindow {
 mod tests {
     use super::*;
 
+    /// The CRC the flash has in these tests.
+    const FOUND: u32 = 0x6C3C_B26C;
+
     #[test]
     fn window_refuses_power_off_until_the_covering_crc() {
         let mut w = SlotAWindow::new();
@@ -176,18 +186,18 @@ mod tests {
         w.program(3_000);
         assert!(w.power_off_blocked(3_001));
         // a CRC over part of the erased blocks, or one that misses a block, leaves it open
-        w.crc(0, 0x01_0000, || false);
+        w.crc(0, 0x01_0000, FOUND, Some(FOUND), || false);
         assert!(w.power_off_blocked(4_000));
-        w.crc(0x01_0000, 0x10_0000, || false);
+        w.crc(0x01_0000, 0x10_0000, FOUND, Some(FOUND), || false);
         assert!(w.power_off_blocked(4_000));
         // the CRC over blocks 0..3 covers both: closed, power-off allowed again
-        w.crc(0, 0x03_0000, || false);
+        w.crc(0, 0x03_0000, FOUND, Some(FOUND), || false);
         assert!(!w.power_off_blocked(5_000));
         // a CRC outside any window changes nothing; the next S1E opens a new one
-        w.crc(0, 0x0C_0000, || false);
+        w.crc(0, 0x0C_0000, FOUND, Some(FOUND), || false);
         w.erase(0x0B_0000, 6_000);
         assert!(w.power_off_blocked(6_001));
-        w.crc(0, 0xB_0000 + 0x1_0000, || false);
+        w.crc(0, 0xB_0000 + 0x1_0000, FOUND, Some(FOUND), || false);
         assert!(!w.power_off_blocked(6_002));
     }
 
@@ -204,7 +214,7 @@ mod tests {
         assert!(!w.power_off_blocked(100 + 2 * TIMEOUT_MS));
         assert!(!w.power_off_blocked(100 + TIMEOUT_MS));
         assert!(w.incomplete());
-        w.crc(0, SLOT_A_END, || false);
+        w.crc(0, SLOT_A_END, FOUND, Some(FOUND), || false);
         assert!(!w.incomplete());
         w.erase(0x04_0000, u32::MAX - 5);
         assert!(w.power_off_blocked(10));
@@ -268,7 +278,7 @@ mod tests {
         w.program(3_000);
         assert!(w.power_off_blocked(3_000 + TIMEOUT_MS));
         // the whole repair of an image of 10 blocks closes it; the next window of the tool has its limit again
-        w.crc(0, 0x0A_0000, || false);
+        w.crc(0, 0x0A_0000, FOUND, Some(FOUND), || false);
         assert!(!w.power_off_blocked(3_000 + TIMEOUT_MS) && !w.incomplete());
         w.erase(0, 10_000);
         assert!(!w.power_off_blocked(10_000 + TIMEOUT_MS));
@@ -281,24 +291,44 @@ mod tests {
             let mut w = SlotAWindow::new();
             if missing {
                 w.image_missing(true);
-                w.crc(0, SLOT_A_END, || true);
+                w.crc(0, SLOT_A_END, FOUND, Some(FOUND), || true);
                 assert!(w.incomplete());
             }
             for block in 0..10 {
                 w.erase(block * BLOCK, 1_000);
             }
-            w.crc(0, 10 * BLOCK, || true);
+            w.crc(0, 10 * BLOCK, FOUND, Some(FOUND), || true);
             assert!(w.power_off_blocked(2_000) && w.incomplete());
             // the repair to its end: the header is there
             w.program(3_000);
-            w.crc(0, 10 * BLOCK, || false);
+            w.crc(0, 10 * BLOCK, FOUND, Some(FOUND), || false);
             assert!(!w.power_off_blocked(4_000) && !w.incomplete());
         }
         // without a window, or over a part of it, the flash is not read
         let mut w = SlotAWindow::new();
-        w.crc(0, SLOT_A_END, || unreachable!());
+        w.crc(0, SLOT_A_END, FOUND, Some(FOUND), || unreachable!());
         w.erase(BLOCK, 0);
-        w.crc(0, BLOCK, || unreachable!());
+        w.crc(0, BLOCK, FOUND, Some(FOUND), || unreachable!());
+    }
+
+    #[test]
+    fn only_the_expected_crc_closes_the_window() {
+        for missing in [false, true] {
+            let mut w = SlotAWindow::new();
+            if missing {
+                w.image_missing(true);
+            }
+            for block in 0..10 {
+                w.erase(block * BLOCK, 1_000);
+            }
+            // a wrong body under a good header, and a plain probe; the header is not even read
+            for expected in [Some(FOUND ^ 1), Some(0), None] {
+                w.crc(0, SLOT_A_END, FOUND, expected, || unreachable!());
+                assert!(w.power_off_blocked(2_000) && w.incomplete(), "{expected:?}");
+            }
+            w.crc(0, SLOT_A_END, FOUND, Some(FOUND), || false);
+            assert!(!w.power_off_blocked(2_000) && !w.incomplete());
+        }
     }
 
     #[test]
@@ -309,7 +339,7 @@ mod tests {
         assert_eq!(w.power_off(1_000, false, false), PowerOff::Refused); // auto power-off: nothing
         assert_eq!(w.power_off(1_000, true, true), PowerOff::Refused); // drive transfer running
         assert_eq!(w.power_off(2 * TIMEOUT_MS, true, false), PowerOff::Restart); // no idle limit
-        w.crc(0, SLOT_A_END, || false); // repaired
+        w.crc(0, SLOT_A_END, FOUND, Some(FOUND), || false); // repaired
         assert_eq!(w.power_off(3_000, true, false), PowerOff::Off);
     }
 
