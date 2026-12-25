@@ -438,7 +438,27 @@ pub(crate) fn selfcal_set_cell(
 
 #[cfg(test)]
 mod tests {
+    use super::no_start_reply;
     use crate::console_cmd::host_harness::{Harness, drive_with};
+    use app::selfcal::NoStart;
+
+    /// The refusal bytes of `SCAL HALF?` and `SCAL TRIM`, the texts of the code before 732c327905
+    /// (literals per command): `ERR <command> <why>` and the line end.
+    #[test]
+    fn no_start_refusals_keep_their_bytes() {
+        for (command, why, bytes) in [
+            ("SCAL HALF?:", NoStart::Busy, "ERR SCAL HALF?: Self-cal, probe or autoset running"),
+            ("SCAL HALF?:", NoStart::NoCal, "ERR SCAL HALF?: no cal"),
+            ("SCAL HALF?:", NoStart::NoAcq, "ERR SCAL HALF?: no acq"),
+            ("SCAL TRIM:", NoStart::Busy, "ERR SCAL TRIM: Self-cal, probe or autoset running"),
+            ("SCAL TRIM:", NoStart::NoCal, "ERR SCAL TRIM: no cal"),
+            ("SCAL TRIM:", NoStart::NoAcq, "ERR SCAL TRIM: no acq"),
+        ] {
+            let mut out = console::Line::new();
+            no_start_reply(&mut out, command, why);
+            assert_eq!(out.as_bytes(), std::format!("{bytes}\r\n").as_bytes(), "{command} {why:?}");
+        }
+    }
 
     /// FWA-61: `PHASE <p>` on an image that is not this map's refuses (before: it answered with
     /// the old phase, no error, and wrote nothing); on the scope image it answers as before.
