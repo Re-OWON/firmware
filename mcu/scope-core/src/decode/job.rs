@@ -562,13 +562,25 @@ impl DecodeJob {
     /// The held list for a remote reader (`:DECode:DATA?` / `:DECode:COUNt?`): `page` = the page
     /// asked (None = any, for the count). An event list key gives the job's done page when it is
     /// that page; a window key (the bus row's decode, <= MAX_ENTRIES entries) gives them as page 0
-    /// and no entries as any later page. None = not done, a live (RUN) key, no key, or another list
-    /// page (the fw then moves the table's page: `set_page` follows the next pass).
+    /// and no entries as any later page. A job finished without a list (flat record, refused
+    /// config) gives an empty page with total 0 for either key. None = not done, a live (RUN) key,
+    /// no key, or another list page (the fw then moves the table's page: `set_page` follows the
+    /// next pass).
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // cold: one SCPI query, never per pass
     pub fn remote_page(&self, page: Option<u8>) -> Option<Page<'_>> {
         let k = self.key.filter(|k| !k.live)?;
         let first = u16::from(page.unwrap_or(0)) * MAX_ENTRIES as u16;
+        if matches!(self.state, State::Done(Outcome::Flat | Outcome::Refused(_))) {
+            // finished for good without a list (a flat record, a refused config): nothing to read
+            return Some(Page {
+                first,
+                entries: &[],
+                total: 0,
+                rate_milli_sps: k.rate_milli_sps(),
+                offset: k.origin(),
+            });
+        }
         if k.list().is_some() {
             return self.page().filter(|p| page.is_none() || p.first == first);
         }
@@ -1083,7 +1095,12 @@ mod tests {
         assert!(j.run_take(Some(k), 0).is_some());
         assert!(j.remote_page(None).is_none(), "reading");
         let mut j = DecodeJob::new();
-        run(&mut j, Some(k.with_live(true)), &flat);
+        let live = k.with_live(true);
+        if let Some(t) = j.run_take(Some(live), 0) {
+            j.run_begin(0, t, 0);
+            j.feed(&flat[..t.len as usize]);
+            j.run_end(0, 0);
+        }
         assert!(j.remote_page(None).is_none(), "live key");
     }
 
