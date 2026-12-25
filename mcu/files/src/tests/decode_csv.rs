@@ -7,12 +7,13 @@ use fpgamap::acq::Depth;
 use fpgamap::decode_job::{DecodeJob, Key};
 use fpgamap::decode_list::MAX_ENTRIES;
 use fpgamap::decode_menu::{DEFAULT, DecodeItem};
-use fpgamap::decode_table;
 use fpgamap::window::{Mode, Window};
 use std::format;
 use std::string::ToString;
 
 const RATE: u32 = 1_000_000;
+/// The first line of the file, as a reader sees it.
+const HEADER_LINE: &str = "Index,Time(s),Type,Data,Error\r\n";
 
 fn lvl(b: bool) -> u16 {
     i16::from(if b { 50i8 } else { -50 }) as u16
@@ -104,13 +105,13 @@ fn export_lists_every_frame_of_a_64k_record() {
     assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
     assert!(io.idle() && io.percent().is_none());
     let f = file(&mut d, NAME).unwrap();
-    assert_eq!(f.len(), fpgamap::decode_table::CSV_HEADER.len() + frames * ROW);
+    assert_eq!(f.len(), HEADER_LINE.len() + frames * ROW);
     let text = std::str::from_utf8(&f).unwrap();
     let lines: Vec<&str> = text.split_inclusive("\r\n").collect();
     assert_eq!(lines.len(), 1 + frames);
     assert!(lines[1..].iter().all(|l| l.len() == ROW && l.ends_with("\r\n")), "fixed width, CRLF");
     super::no_blank_at_a_cell_end(lines[0]);
-    assert_eq!(lines[0], fpgamap::decode_table::CSV_HEADER);
+    assert_eq!(lines[0], HEADER_LINE);
     let mut last_ps = i64::MIN;
     for (i, l) in lines[1..].iter().enumerate() {
         let f: Vec<&str> = l.trim_end().split(',').collect();
@@ -266,7 +267,7 @@ fn a_list_past_the_last_page_is_saved_as_cut() {
         }
         feed(&mut j);
     };
-    let bytes = decode_table::CSV_HEADER.len() + usize::from(MAX_LISTED) * ROW;
+    let bytes = HEADER_LINE.len() + usize::from(MAX_LISTED) * ROW;
     assert_eq!(super::save_fields(&o), format!("DECODE.CSV List cut ms {ms} bytes {bytes}"));
     assert_eq!(file(&mut d, NAME).unwrap().len(), bytes);
 }

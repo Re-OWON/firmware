@@ -587,7 +587,7 @@ fn decode_held(i: &Remote) -> Result<(), Error> {
 }
 
 /// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..:
-/// one export row per entry, `decode_table::csv_row` (Index, Time(s) from the trigger, Type, Data
+/// one export row per entry, `decode_table::csv_entry` (Index, Time(s) from the trigger, Type, Data
 /// in the menu's Format, Error; CRLF ended, a row <= 57 B (5 + 21 + 5 + 10 + 10 digits and 6
 /// separators), a page <= 3.7 KB: a text reply, never a `#` block). The page the table shows
 /// (decode list on: the table's page) or the window's decode (list off: page 0, later pages empty)
@@ -638,7 +638,8 @@ pub(super) fn decode_data_query(
             format,
             trig,
             p.rate_milli_sps,
-        );
+        )
+        .and_then(|()| out.write_str("\r\n"));
         // the last byte stays free for the final LF; a resumed run writes at least one row (the
         // drained buffer takes it), so every run makes progress
         if (k > first || next.is_none()) && (written.is_err() || out.room() == 0) {
