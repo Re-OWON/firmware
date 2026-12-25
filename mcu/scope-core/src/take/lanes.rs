@@ -17,6 +17,9 @@ pub(super) enum Read {
     /// Fft, `Step::Compute` steps only): compute step 0 windows the arena in place, so the replay
     /// of its input codes runs first.
     LateCompute,
+    /// No sample of the decode window is written: one `Step::Pop` of no points (purpose Decode)
+    /// that begins and ends the decode without a take, so that it finishes with an empty list.
+    NothingWritten,
 }
 
 impl Read {

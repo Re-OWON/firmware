@@ -103,7 +103,8 @@ pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_wi
 ///     (tag DECODE_TAG) into the decode job through the take-run's `DecodeSink` (one lane, or the
 ///     pairs A[k], B[k] for I2C / SPI). Only when decode is on and its lane is on; the fw sends it
 ///     at most every decode::job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT
-///     take;
+///     take. A window without a written sample is not read: one Pop of 0 points ends the decode
+///     (`Read::NothingWritten`);
 ///  3. measure (streaming, no sample copy): the whole record in PASS (start 0, length = depth; deep
 ///     records too), lane A then lane B of the channels on; two reads of the held record
 ///     (meas_stream::Levels read 0 -> thresholds, read 1 timing; read 1 = Step::Replay of the
@@ -338,7 +339,7 @@ impl Plan {
     /// the valid part (roll / cut record) and, `live`, to LIVE_DECODE_MAX samples; None = no decode read (not
     /// configured, its lane off, or no valid sample in the window).
     fn decode_part(&self) -> Option<(u32, u32)> {
-        let d = self.cfg.decode.filter(|d| d.lane.on(self.cfg.ch_on))?;
+        let d = self.cfg.decode.filter(|_| self.decode_lane().is_some())?;
         let (lo, hi) = (self.valid_start(), self.valid_start() + self.valid());
         let start = d.first.max(lo);
         let mut end = d.first.saturating_add(d.len).min(hi);
@@ -346,6 +347,11 @@ impl Plan {
             end = end.min(start.saturating_add(LIVE_DECODE_MAX));
         }
         if end > start { Some((start, end - start)) } else { None }
+    }
+
+    /// The lane of the configured decode read, if it is on.
+    fn decode_lane(&self) -> Option<Lane> {
+        self.cfg.decode.map(|d| d.lane).filter(|lane| lane.on(self.cfg.ch_on))
     }
 
     /// The run's configured decode read (take::Config::decode; the job checks it is its key's).
@@ -518,7 +524,7 @@ impl Plan {
                 Read::First => self.levels_lane() != Some(l),
                 Read::Second => !replayed(l),
                 Read::Replay => replayed(l),
-                Read::LateCompute => false,
+                Read::LateCompute | Read::NothingWritten => false,
             };
             (reads && self.measured(l)).then_some(l)
         };
@@ -527,7 +533,7 @@ impl Plan {
             ReadFor::MeasureMath => [measured(Lane::Math), None],
             ReadFor::MeasureChannels => [Lane::Ch1, Lane::Ch2].map(measured),
             ReadFor::Display => [Lane::Ch1, Lane::Ch2].map(|l| l.on(self.cfg.ch_on).then_some(l)),
-            ReadFor::Decode => [self.decode_part().and(self.cfg.decode).map(|d| d.lane), None],
+            ReadFor::Decode => [self.decode_lane(), None],
         }
     }
 
@@ -557,8 +563,9 @@ impl Plan {
         if self.cfg.ch_on.iter().any(|&on| on) {
             push(ReadFor::Display, Read::First);
             // The decode read right after the display read (independent of Measure / FFT / Math)
-            if self.decode_part().is_some() {
-                push(ReadFor::Decode, Read::First);
+            if self.decode_lane().is_some() {
+                let written = self.decode_part().is_some();
+                push(ReadFor::Decode, if written { Read::First } else { Read::NothingWritten });
             }
         }
         let shared = self.levels_lane().map(ReadFor::measure);
@@ -637,6 +644,7 @@ impl Plan {
             Read::Second => 1,
             Read::Replay => return shape.chunks * shape.lane_count(), // RAM only, lane by lane: no Take, WaitReady, Release
             Read::LateCompute => return u32::from(FFT_COMPUTE_STEPS), // arena only
+            Read::NothingWritten => return 1,                         // the Pop of no points
         };
         // FFT read 0 of an fft_codes_lane plan: its compute steps are the LateCompute entry
         let late = read == Read::First && self.fft_codes_lane().is_some();
@@ -651,7 +659,8 @@ impl Plan {
     /// The step at the cursor. The first FIFO read (the display) takes the record, the others
     /// re-window it, the last releases it; the one replay entry is never first and may stand before a
     /// FIFO read (measure read 1 of the other lane, the FFT reads) or after the last one (then before
-    /// the late compute).
+    /// the late compute). A decode without a written sample stands where its read would, behind the
+    /// display.
     fn step(&self) -> Step {
         let Cursor { entry, at, steps, releases, .. } = self.cursor;
         let Some(&(user, read)) = self.take_list().get(usize::from(entry)) else {
@@ -669,6 +678,9 @@ impl Plan {
                 return Step::Replay { lane, first: first as u16, count };
             }
             Read::LateCompute => return Step::Compute { read: 0, step: ComputeStep::at(at) },
+            Read::NothingWritten => {
+                return Step::Pop { purpose, lanes: shape.lanes, first: 0, count: 0, read: 0 };
+            }
         };
         match at {
             0 => self.take_step(purpose, read, entry != 0),
@@ -2670,6 +2682,18 @@ mod tests {
         assert_eq!((p.decode_skip(), p.decode_len(), p.decodes()), (10000, LIVE_DECODE_MAX, true));
         // a window outside the written part: no decode read
         assert_eq!(take(c(decode_take(100, 1000, Ch1, false)), Some(part)), None);
+        // but one Pop of no points behind the display, which ends the decode
+        let mut p = Plan::new(c(decode_take(100, 1000, Ch1, false))).unwrap();
+        p.done();
+        part(&mut p);
+        let mut decode = Vec::new();
+        walk_plan(&mut p, |_, step| {
+            if matches!(step, Step::Pop { purpose: Purpose::Decode, .. }) {
+                decode.push(step);
+            }
+        });
+        let (lanes, purpose) = ([Some(Ch1), None], Purpose::Decode);
+        assert_eq!(decode, [Step::Pop { purpose, lanes, first: 0, count: 0, read: 0 }]);
         // pairs need both channels; one lane needs its own
         let one = |lane, ch_on| {
             Plan::new(Config {
