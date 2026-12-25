@@ -352,8 +352,8 @@ def reach(roots, edges, name):
 
 
 def hot_keys(e, seen):
-    """name -> (size, mnemonics) of the hot set `seen`; ALLOW functions (cold by design) and the outliner's
-    functions (named by number, compared inside their callers) are left out; the
+    """name -> (size, mnemonics, in slow flash) of the hot set `seen`; ALLOW functions (cold by
+    design) and the outliner's functions (named by number, compared inside their callers) are left out; the
     second function of a name gets `#2` and so on, in address order."""
     out, count = {}, {}
     for a in sorted(seen):
@@ -361,13 +361,15 @@ def hot_keys(e, seen):
         if any(re.search(r, n) for r in ALLOW) or n.startswith('OUTLINED_FUNCTION'):
             continue
         count[n] = count.get(n, 0) + 1
-        out[n if count[n] == 1 else '%s #%d' % (n, count[n])] = (e.sizes[a], tuple(e.mnem[a]))
+        out[n if count[n] == 1 else '%s #%d' % (n, count[n])] = (e.sizes[a], tuple(e.mnem[a]), a >= SLOW)
     return out
 
 
 def diff_hot(base, new):
-    """The lines that tell how the hot sets `base` and `new` (name -> (size, mnemonics)) differ: a function
-    that appears or disappears, one with another size, one with the same size and other mnemonics."""
+    """The lines that tell how the hot sets `base` and `new` (name -> (size, mnemonics, in slow flash))
+    differ: a function that appears or disappears, one with another size, one with the same size and
+    other mnemonics, one that moved over HOT_END (a line of its own: every call then waits for the
+    slow flash)."""
     lines = []
     for n in sorted(set(base) | set(new)):
         if n not in new:
@@ -381,6 +383,10 @@ def diff_hot(base, new):
             i = next((k for k, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
             lines.append('  MNEMONIC %s: same size %d B, from instruction %d `%s` -> `%s`'
                          % (n[:130], base[n][0], i, x[i] if i < len(x) else 'end', y[i] if i < len(y) else 'end'))
+        if n in base and n in new and base[n][2] != new[n][2]:
+            zone = ['slow flash (>= HOT_END)' if z else 'fast flash'
+                    for z in (base[n][2], new[n][2])]
+            lines.append('  ZONE     %s: %s -> %s' % (n[:130], *zone))
     return lines
 
 
@@ -405,8 +411,9 @@ def hot_set(e, lists=False):
 
 
 def same_hot(paths, lists):
-    """--same-hot BASE NEW: exit 1 when a function of the hot set (hot_set) differs between two ELFs in size or
-    mnemonic sequence, or is in one set only; each is named. Proves a size change leaves the speed path as it was."""
+    """--same-hot BASE NEW: exit 1 when a function of the hot set (hot_set) differs between two ELFs in size,
+    mnemonic sequence or zone (fast flash / at or above HOT_END), or is in one set only; each is named.
+    Proves a size change leaves the speed path as it was."""
     elfs = [Elf(p) for p in paths]
     sets = [hot_set(e, lists) for e in elfs]
     for _, rep in sets:
@@ -420,12 +427,12 @@ def same_hot(paths, lists):
 
 
 def same_hot_selftest():
-    """diff_hot on two small hot sets: one function per way to differ, and an equal one."""
-    base = {'f_same': (10, ('push', 'bl', 'pop')), 'f_size': (10, ('push', 'pop')), 'f_ops': (6, ('push', 'add', 'pop')),
-            'f_gone': (4, ('bx',))}
-    new = {'f_same': (10, ('push', 'bl', 'pop')), 'f_size': (12, ('push', 'nop', 'pop')), 'f_ops': (6, ('push', 'sub', 'pop')),
-           'f_new': (8, ('bx',))}
-    want = {'f_size': 'SIZE', 'f_ops': 'MNEMONIC', 'f_gone': 'GONE', 'f_new': 'APPEARS'}
+    """diff_hot on two small hot sets: one function per way to differ (size, mnemonics, zone, gone, new), and an equal one."""
+    base = {'f_same': (10, ('push', 'bl', 'pop'), False), 'f_size': (10, ('push', 'pop'), False),
+            'f_ops': (6, ('push', 'add', 'pop'), False), 'f_gone': (4, ('bx',), False), 'f_zone': (4, ('bx',), False)}
+    new = {'f_same': (10, ('push', 'bl', 'pop'), False), 'f_size': (12, ('push', 'nop', 'pop'), False),
+           'f_ops': (6, ('push', 'sub', 'pop'), False), 'f_new': (8, ('bx',), False), 'f_zone': (4, ('bx',), True)}
+    want = {'f_size': 'SIZE', 'f_ops': 'MNEMONIC', 'f_gone': 'GONE', 'f_new': 'APPEARS', 'f_zone': 'ZONE'}
     got = diff_hot(base, new)
     ok = [any(l.startswith('  ' + kind) and ' %s' % n in l for l in got) for n, kind in want.items()]
     good = sum(ok) + (len(got) == len(want)) + (diff_hot(base, base) == [])
@@ -459,18 +466,23 @@ def craft(main_body, leaf_at=0x8000300):
 
 VT_PAIR = ['movw\tr1, #29420\t@ 0x72ec', 'movw\tr2, #7\t@ 0x7', 'movt\tr1, #2048\t@ 0x800', 'ldr\tr3, [r1, #12]', 'blx\tr3']
 VT_POOL = ['ldr\tr1, [pc, #8]\t@ (8000110 <main+0x10>)', 'ldr\tr3, [r1, #12]', 'blx\tr3', 'bx\tlr', '.word\t0x080072ec']
+CALL_LEAF = ['bl\tLEAF <leaf>', 'bx\tlr']   # LEAF: the address of `leaf` (craft)
 
 
 def same_hot_elf_selftest():
     """Elf + hot_set + hot_keys + diff_hot on crafted ELF texts (craft): a vtable loaded by a movw / movt pair
     (another register between the two), one loaded from the literal pool, two pairs that make no vtable
-    address."""
+    address, and a leaf moved over HOT_END with the same body."""
     method = 0x8000200
     hot = lambda body, **kw: hot_set(Elf(None, craft(body, **kw)))[0]
     cases = [('vtable by movw / movt, a movw of another register between', method in hot(VT_PAIR), True),
              ('vtable by .word', method in hot(VT_POOL), True),
              ('movt of a register with no movw of its own', method in hot(['movt\tr1, #2048', 'movw\tr2, #29420', 'bx\tlr']), False),
              ('movw alone', method in hot(['movw\tr1, #29420\t@ 0x72ec', 'bx\tlr']), False)]
+    keys = lambda at: hot_keys(*(lambda e: (e, hot_set(e)[0]))(Elf(None, craft(CALL_LEAF, leaf_at=at))))
+    zone = diff_hot(keys(0x8000300), keys(SLOW + 0x100))
+    cases += [('leaf moved from fast flash over HOT_END: one ZONE line', [l[:8] for l in zone] == ['  ZONE  '] and 'leaf' in zone[0], True),
+              ('leaf at the same place: no line', diff_hot(keys(0x8000300), keys(0x8000300)), [])]
     for what, got, want in cases:
         print('%s  same-hot elf: %s' % ('ok  ' if got == want else 'FAIL', what))
     good = sum(got == want for _, got, want in cases)
