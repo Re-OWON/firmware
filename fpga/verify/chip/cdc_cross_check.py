@@ -271,7 +271,7 @@ def parse_module(t, i):
         elif x == "always":
             j = i + 1
             clk = None
-            if t[j + 2] == "posedge":
+            if t[j + 2] in ("posedge", "negedge"):       # either edge is a register of that clock net
                 clk = ident(t[j + 3])
             k = skip_paren(t, j + 1) if t[j + 1] == "(" else j + 2
             e = skip_stmt(t, k)
@@ -631,6 +631,8 @@ ROWU = "/u/stage0\tclk_b\tclk_a\t%s\ta row of the text cases\n"
 SELINST = "  \\hds307s_fpga.sel_sync  u (\n    .clk(clk_b),\n    .i(%s),\n    .stage1(w1)\n  );"
 TEXTS = [
     ("a register read in another clock (the sample every case below departs from)", "  always @(posedge clk_b)\n    rc <= rf;", "",
+     "crossing without a cdc.py cell and without a row: /rc"),
+    ("a register of the negative edge of another clock", "  always @(negedge clk_b)\n    rc <= rf;", "",
      "crossing without a cdc.py cell and without a row: /rc"),
     ("a register of the same clock passes", "  always @(posedge clk_b)\n    rc <= rd;\n  always @(posedge clk_b)\n    rd <= x;", "", None),
     ("unsigned compare, register on the left of <= in an assign", "  assign \\$n  = ra <= 4'h2;\n  always @(posedge clk_b)\n    rc <= \\$n ;", "",
