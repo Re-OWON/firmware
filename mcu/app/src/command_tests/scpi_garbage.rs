@@ -337,7 +337,8 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
             |_| ui::refs::RefMenuWrite { display: 0 },
             rng.u32(),
         );
-        reached.applied += 1;
+        // applied = the message's ops were taken from the queue (counted from the instrument, not here)
+        reached.applied += u32::from(!u.i.has_pending());
     }
     let mut user = *u.app.user;
     apply_menu(&mut user, &menu_choices(&u.app.settings, &u.engine), NO_MEANS);

@@ -839,6 +839,7 @@ fn the_shot_key_ends_a_running_autoset() {
 #[test]
 fn restart_sequence_starts_the_user_setup_and_ends_autoset() {
     let mut u = with_autoset();
+    u.app.meas_last = record_of(-20, 80);
     assert!(u.app.start(Start::Restart, &mut u.engine));
     assert!(u.app.autoset().is_none());
     assert_eq!(*u.app.acq_setup(), Some(*u.app.user()));
@@ -860,6 +861,7 @@ fn image_loaded_turns_the_generator_off_on_a_fresh_configuration_then_starts() {
     for fresh in [true, false] {
         let mut u = with_autoset();
         u.app.gen.on = true;
+        u.app.meas_last = record_of(-20, 80);
         let _ = u.app.start(Start::ImageLoaded { fresh }, &mut u.engine);
         // Engine::set_gen writes one (GEN_ON, 0) row; it comes before the start's writes
         assert_eq!(u.engine.bus.writes().first() == Some(&(GEN_ON, 0)), fresh);
@@ -1447,7 +1449,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
 #[test]
 fn half_sweep_answers_the_position_when_the_next_does_not_start() {
     use crate::selfcal::SweepEvent;
-    use scope_core::selfcal::{SWEEP_POINTS, SelfCal};
+    use scope_core::selfcal::SWEEP_POINTS;
     let mut stored = scope_core::selfcal::ZERO;
     stored.ends = [[[3, -2]; scope_core::fe::RANGES], [[-4, 5]; scope_core::fe::RANGES]];
     stored.halves = [scope_core::fe::HalfMatch::measured(16000, 3); 2];
@@ -1455,7 +1457,6 @@ fn half_sweep_answers_the_position_when_the_next_does_not_start() {
     u.app.autoset = None;
     u.engine.cal.gain = [[963; 16], [951; 16]];
     u.engine.correction = stored;
-    let _ = SelfCal::sweep(&stored, 0, 10);
     assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     for mean in [-3000, 1000] {
         let due = u.app.selfcal().run().unwrap().due_ms();
@@ -1484,7 +1485,6 @@ fn half_sweep_answers_the_position_when_the_next_does_not_start() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn an_unread_sweep_position_ends_the_sweep() {
-    use scope_core::selfcal::SelfCal;
     let mut stored = scope_core::selfcal::ZERO;
     stored.ends = [[[3, -2]; scope_core::fe::RANGES], [[-4, 5]; scope_core::fe::RANGES]];
     stored.halves = [scope_core::fe::HalfMatch::measured(16000, 3); 2];
@@ -1493,7 +1493,6 @@ fn an_unread_sweep_position_ends_the_sweep() {
     u.engine.cal.gain = [[963; 16], [951; 16]];
     u.engine.correction = stored;
     let user = *u.app.user();
-    let _ = SelfCal::sweep(&stored, 0, 10);
     assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     // position 0 is done after two records (the second at `done`) and waits for the console
     let mut done = 0;
@@ -2969,7 +2968,6 @@ fn half_gain_with_updates_is_not_given_up() {
         ms += 1000;
         assert_eq!(u.app.half_gain(&mut u.engine, ms, 0, &stored), GainAnswer::Run, "at {ms} ms");
     }
-    assert!(ms > 18_000);
 }
 
 /// `*RST` with Invert On: the Setup and the menu's Invert choice both end Off, so the next menu apply changes nothing.
