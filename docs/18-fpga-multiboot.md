@@ -50,7 +50,7 @@ the TD command line only:
 0x000000  the one FPGA image (verbatim .bin, bitstreams are position independent; stock size 0x0B5425)
 0x0C0000  end of slot A: the image must end below this
 0x0D0000  (TD "Dual Boot" jump record location: FF x8, CC 55 AA 33, C9 00 00 06, 03 <addr24>, CRC16; on the unit a record -> 0x100000 is still present, kept on purpose)
-0x100000  slot B, on-request A/B target only (to 0x200000 = chip end)
+0x100000  slot B, the failsafe image, on request only (to 0x200000 = chip end)
 ```
 
 The record format is TD's `merge_dualboot_bit` output (C); the SPI1 image checker (`check`) lists the
