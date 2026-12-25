@@ -114,7 +114,7 @@ single-threaded main loop); `State` also holds the console and the cross-pass ha
 |---|---|
 | `AcqState` | `app` (`app::command::App`: user + acquisition setup, screen mode, last measurements, AUTO passes, Trigger Center wait, DMM request, GEN screen state; the one copy, keys and SCPI both go through `App::apply`), the `Acquire` engine with the one read-out arbiter (`Acquire::readout`; its window codes stay in the `READOUT` buffer), calibration record, `TakeRunner` + its loop state, loop hold, Self-cal run, run FFT switches |
 | `UiState` | key repeater, `Menu`, cursors, timers, the band `Sweep`, DMM screen, About page, note line, progress bar, what the top bar last showed |
-| `UsbState` | USB device and its classes (USBTMC, CDC serial, mass storage), `Console`, SCPI engine + `Instrument`, CDC buffers and transmit queue, `ScreenWait`, pending reboot |
+| `UsbState` | the USB device (`UsbDevice`) with its classes (USBTMC, CDC serial, mass-storage `Scsi`) and the `Disk`, the SCPI session + `Instrument`, the 64 B CDC receive buffer with its feed position and length, the CDC transmit queue, `ScreenWait`, the host block-write count and the ms it last changed (`pass/state.rs` `UsbState`; the `Console` and the pending reboot are not in it) |
 | `FileState` | settings `Saver`, `RefIo`, the factory calibration copy (`CalibIo`), picture and CSV saves (`Exports`), the data log (`Logger`), the arbitrary-wave load (`ArbLoad`), the Shot key mark and the power-off time that stops file steps |
 | `PowerState` | battery reading and poll, low-battery cutoff, auto power-off, slot-A flash window |
 | `DiagState` | LOOP? pass statistics and take-run step times, FPGA event counters |
@@ -255,9 +255,9 @@ below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hd
 
 | resource | measured | limit | margin | command |
 |---|---|---|---|---|
-| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08038e70 | 0x08040000 less 4096 B | 29072 B | `sh toolchain/flash/stack_frames.sh` |
+| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08038e70 | 0x08040000 less 4096 B = 0x0803f000 | 24976 B | `sh toolchain/flash/stack_frames.sh` |
 | code above 0x08040000 (`__etext` less 0x08040000) | 40844 B | | | `sh toolchain/flash/stack_frames.sh` |
-| total flash, app and its initial data | ends at 0x0807ac44 | 0x0807d000 less 4096 B | 9148 B | `sh toolchain/flash/stack_frames.sh` |
+| total flash, app and its initial data | ends at 0x0807ac44 | 0x0807d000 less 4096 B = 0x0807c000 | 5052 B | `sh toolchain/flash/stack_frames.sh` |
 | static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49296 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e70) | 49972 B budget | 676 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
 | stack region (below the statics, 1024 B guard at its base) | 14960 B | at least 14272 B | 688 B | `sh toolchain/flash/stack_frames.sh` |
 | worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
@@ -292,7 +292,8 @@ bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output 
 - Architecture gate: `mcu/app/tests/mcu_arch.rs` runs the gate script (six checks: `main.rs` <= 800 lines, target crates only in `fw`, no
   `Bus` in the pure analysis files, no `.rs:<line>` comment reference, a reason on every fw `static`, the hot and cold
   symbols of the release ELF on their side); it runs with the host tests (`mcu/app/tests/mcu_arch.rs`).
-- Flash size: the app must fit 0x70800 B (the package tool asserts it); the hot section must end 4096 B below
+- Flash size: the app must fit APP_MAX = 0x76FF0 B (the FLASH LENGTH of `mcu/fw/memory.x`; `toolchain/package/package.py` asserts it, so the
+  app ends at 0x0807cff0 at the latest), and the gate (`stack_frames.sh` TOTAL-FLASH) wants its end 4096 B below the status page 0x0807d000; the hot section must end 4096 B below
   0x08040000 (an ASSERT of `mcu/fw/memory.x`: the image does not link).
 - Stack: no single frame > 1 KB (keeps an overflow close to the 1024 B MPU guard at the RAM base, `mcu/fw/src/stack_guard.rs`;
   `stack_frames.sh`, which also checks the stack total). The stack lies below the statics: an overflow never reaches them.
