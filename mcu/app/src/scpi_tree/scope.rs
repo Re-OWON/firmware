@@ -617,13 +617,14 @@ fn list_outdated(i: &Remote) -> bool {
             }))
 }
 
-/// The held list is of the options, the record and (list off) the window of now: a set of an
-/// earlier message is applied before the job took it, and the job's list is of the options and the
-/// window before it until then.
+/// The held list is of the options, the list key, the record and (list off) the window of now: a
+/// set of an earlier message is applied before the job took it, and the job's list is of the
+/// options and the window before it until then.
 fn list_of_now(i: &Remote) -> bool {
     let rec = i.shown_record();
     let now = i.app().acq_setup().as_ref().map(|s| (s, &rec));
-    i.facts().decode.lists_of(rec.gen, i.app().settings.decode(), now)
+    let set = &i.app().settings;
+    i.facts().decode.lists_of(rec.gen, set.decode(), set.decode_list(), now)
 }
 
 /// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..:

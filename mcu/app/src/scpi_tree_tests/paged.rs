@@ -53,10 +53,21 @@ fn job(page: u8) -> &'static DecodeJob {
 
 /// The job once it decoded `page` of the record under `options`.
 fn job_of(page: u8, options: scope_core::decode::menu::DecodeOptions) -> &'static DecodeJob {
+    job_kind(page, options, true)
+}
+
+/// The job once it decoded `page` of the record under `options`: of the event list (`list`) or of
+/// the display window.
+fn job_kind(
+    page: u8,
+    options: scope_core::decode::menu::DecodeOptions,
+    list: bool,
+) -> &'static DecodeJob {
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
     let rec = uart_record(&bytes, 32768, DEC_RATE);
     let win = Window::new(WMode::Pass, 0, 8000);
-    let key = Key::new(2, options, win, DEC_RATE).listing(Depth::K32);
+    let key = Key::new(2, options, win, DEC_RATE);
+    let key = if list { key.listing(Depth::K32) } else { key };
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
     if page > 0 {
@@ -129,14 +140,21 @@ fn a_paged_reply_keeps_its_bytes() {
 fn a_page_wait_moves_the_table_only_with_the_list_on() {
     let mut b = bench();
     b.app.settings.set_decode_list(false);
+    // no shown setup = no window to compare: the job's window key is the window of now
+    b.app.acq_setup = None;
     let mut needs = Vec::new();
-    let sent = parts(&mut b, ":DEC:DATA? 1", |b, need| {
+    let options = DecodeItem::Decode.put(DEFAULT, 1);
+    let sent = parts(&mut b, ":DEC:DATA? 0", |b, need| {
         needs.push(need);
-        b.facts.decode = job(1);
+        b.facts.decode = job_kind(0, options, false);
         true
     });
-    assert_eq!(needs, [Need::Page { page: 1, table: None }]);
-    assert_eq!(sent, [rows(65, 70) + "\n"]);
+    // the rows of 64 entries do not fit the buffer at once: the second wait is for room
+    assert_eq!(needs, [Need::Page { page: 0, table: None }, Need::Room]);
+    // the window's own rows (times from its origin, not those of the whole record)
+    let sent = sent.concat();
+    assert_eq!(sent.matches("\r\n").count(), 64);
+    assert!(sent.starts_with("1,") && sent.contains(",Data,20,\r\n2,") && sent.ends_with("\r\n\n"));
     b.no_error();
 }
 
