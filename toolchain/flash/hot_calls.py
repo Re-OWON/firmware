@@ -40,7 +40,7 @@ ALLOW = {
     # pass_draw's conditional callees (slow on purpose): each runs only on its own event, the per-pass part is a compare.
     r'acquire::scope_check': 'progress bar: the image check runs only when ProgressBar::due (a self-cal / file task shows a percent)',
     r'pass::screen::seg_sync': 'idle draw passes only; returns at once unless segments are in use or HOR page 3 shows (cold by design, memory.x)',
-    r'^ui::event_list::|decode_job::(Key>::listing_part|Page>::pages|DecodeJob>::page|DecodeJob>::set_page)\b': 'decode event list: the table draws only while Decode > List is On; view / drawn_key / page / set_page / listing_part are a few compares per pass or per decode start (memory.x cold block)',
+    r'^ui::event_list::|decode_job::(key::Key>::listing_part|Page>::pages|DecodeJob>::page|DecodeJob>::set_page)\b': 'decode event list: the table draws only while Decode > List is On; view / drawn_key / page / set_page / listing_part are a few compares per pass or per decode start (memory.x cold block)',
     # Crate + function name, any module path in between: a pure module move (B42 menu.rs -> menu/draw.rs) keeps matching.
     r'^ui::(\w+::)*(about::draw|fpga_image::draw|selfcal_panel)$': 'modal screens (About, FPGA image, self-cal panel): no trace / measure load while shown',
 }
