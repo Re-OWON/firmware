@@ -191,6 +191,7 @@ pub(crate) fn init_ui(
                 dmm_ui: dmm::Session::new(),
                 about: About { open: false, image: fpgamap::image::Loaded::NONE },
                 remote_use: false,
+                #[cfg(feature = "debug-cmds")]
                 sleeptest: app::sleeptest::SleepTest::new(),
                 redraw: ui::sweep::Redraw::default(),
                 gen_preview: ui::gen_screen::PreviewCache::EMPTY,

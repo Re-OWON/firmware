@@ -605,6 +605,7 @@ mod tests {
         let foreign_writes = |id: u16, rev: u16| {
             let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
             h.line("GEN SIN 100 2000 0");
+            #[cfg(feature = "debug-cmds")]
             assert!(h.s.ui.sleeptest.start(h.ms, 1));
             h.s.files.arb.render_start(&mut h.s.hw.fpga);
             let rows = &mut h.s.hw.fpga.ungated().0.rows;

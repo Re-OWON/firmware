@@ -76,6 +76,7 @@ pub(crate) fn reload_image(
     // before the restart
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
+    #[cfg(feature = "debug-cmds")]
     if ui.sleeptest.active() {
         crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
     }
