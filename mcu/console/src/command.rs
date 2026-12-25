@@ -110,8 +110,6 @@ pub enum LoopCmd {
     Ns,
     /// `LOOP SUMS?`: summed take-run time per step tag.
     Sums,
-    /// `LOOP STAGES?`: summed time and calls per stage of the pass (`app::diag::Stage`).
-    Stages,
     /// `LOOP SWEEP?`: the band sweeps of the screen.
     Sweep,
     /// `LOOP BANDS?`: the cost of each band at its last draw.

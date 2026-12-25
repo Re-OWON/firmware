@@ -138,16 +138,6 @@ pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> impl ReplyText + '_ {
     })
 }
 
-/// `%STAGES <us> <n> ...` (raw record; host text `STAGES <name> <us>/<n> ...`, names in the host decoder
-/// `STAGE_NAMES`): per main-loop pass stage (app::diag::Stage order) the summed us + calls since LOOP CLEAR.
-pub fn stages(us_n: &[(u32, u32)]) -> impl ReplyText + '_ {
-    rec("STAGES", move |r| {
-        for &(us, n) in us_n {
-            r.ws(&[us, n]);
-        }
-    })
-}
-
 /// `%SWEEP <maxsw> <slowest> <band> <band us> <text us> <calls> <glyphs> <deferred> <full> <wall>` (raw record; host text
 /// `SWEEP maxsw <us> slowest <us> band <index> <us> text <us> calls <n> glyphs <n> deferred <n> full <n> wall <us>`)
 /// (band = the slowest band since LOOP CLEAR; text = what `Frame::text` spent in that band;
@@ -350,17 +340,5 @@ mod tests {
         assert_eq!(text(sums(&[1500, 999, 2_000_000], 12, 34)), "%SUMS c 22 1 0 7d0\r\n");
         assert_eq!(text(sums(&[u64::MAX], u64::MAX, 1 << 32)), "%SUMS -1 -1 -1\r\n");
         text(sums(&[0x7fff_ffff * 1000; 20], 0x7fff_ffff, 0x7fff_ffff)); // the longest record fits
-    }
-
-    #[test]
-    fn stages_record() {
-        assert_eq!(
-            text(stages(&[(12, 3), (0, 0), (4096, u32::MAX)])),
-            "%STAGES c 3 0 0 1000 -1\r\n"
-        );
-        // worst case: 14 stages x 2 words of 9 chars (-80000000) = 289 B, inside the 320-byte line
-        let t = text(stages(&[(0x8000_0000, 0x8000_0000); 14]));
-        assert_eq!(t.len(), 7 + 14 * 2 * 10 + 2);
-        assert!(t.len() <= 320);
     }
 }

@@ -44,7 +44,6 @@ const HEADS: &[&str] = &[
     "LOOP EV?",
     "LOOP NS?",
     "LOOP READY?",
-    "LOOP STAGES?",
     "LOOP STEPS?",
     "LOOP SUMS?",
     "LOOP SWEEP?",

@@ -108,7 +108,6 @@ const LOOP_AND_SCREEN: &[Taken] = taken! {
     b"LOOP STEPS?" => Loop(LoopCmd::Steps),
     b"LOOP NS?" => Loop(LoopCmd::Ns),
     b"LOOP SUMS?" => Loop(LoopCmd::Sums),
-    b"LOOP STAGES?" => Loop(LoopCmd::Stages),
     b"LOOP SWEEP?" => Loop(LoopCmd::Sweep),
     b"LOOP BANDS?" => Loop(LoopCmd::Bands),
     b"LOOP EV?" => Loop(LoopCmd::Ev),

@@ -212,7 +212,6 @@ grammar! {
         LOOP_STEPS: exact(b"LOOP STEPS?") => Action::Loop(LoopCmd::Steps),
         LOOP_NS: exact(b"LOOP NS?") => Action::Loop(LoopCmd::Ns),
         LOOP_SUMS: exact(b"LOOP SUMS?") => Action::Loop(LoopCmd::Sums),
-        LOOP_STAGES: exact(b"LOOP STAGES?") => Action::Loop(LoopCmd::Stages),
         LOOP_SWEEP: exact(b"LOOP SWEEP?") => Action::Loop(LoopCmd::Sweep),
         LOOP_BANDS: exact(b"LOOP BANDS?") => Action::Loop(LoopCmd::Bands),
         LOOP_EV: exact(b"LOOP EV?") => Action::Loop(LoopCmd::Ev),
