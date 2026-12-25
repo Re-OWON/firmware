@@ -29,15 +29,34 @@ pub struct TimingResult {
 }
 
 impl TimingResult {
+    /// Time from the first to the last rising edge (1/256 steps) and the number of periods in it.
+    fn rise_span(&self) -> (u64, u64) {
+        ((self.last_rise - self.first_rise).max(0) as u64, u64::from(self.rising).saturating_sub(1))
+    }
+
+    /// Whole cycles are missing between the edges: below 2.3 steps per period (near two) some stay
+    /// inside the hysteresis band, so the count is too low and the widths are too long (a sine of
+    /// 2.08 steps read as 2.27). False with fewer than two rising edges: there is no period to
+    /// judge, and the width of a single pulse is right.
+    fn misses_cycles(&self) -> bool {
+        let (span, periods) = self.rise_span();
+        span * 10 < periods * 23 * SUB as u64
+    }
+
     /// Time from the first to the last rising edge (1/256 steps, > 0) and the number of periods in it (>= 1).
-    /// None below 2.3 steps per period: near two steps the cycles that stay inside the hysteresis band are missed and
-    /// the count is wrong (a sine of 2.08 steps read as 2.27).
+    /// None with fewer than two rising edges or with missed cycles.
     pub fn periods(&self) -> Option<(u64, u64)> {
-        let (span, periods) = (
-            (self.last_rise - self.first_rise).max(0) as u64,
-            u64::from(self.rising).saturating_sub(1),
-        );
-        (periods > 0 && span * 10 >= periods * 23 * SUB as u64).then_some((span, periods))
+        Some(self.rise_span()).filter(|&(_, periods)| periods > 0 && !self.misses_cycles())
+    }
+
+    /// The widths of the high parts; None with missed cycles.
+    pub fn high_widths(&self) -> Option<Sums> {
+        (!self.misses_cycles()).then_some(self.high)
+    }
+
+    /// The widths of the low parts; None with missed cycles.
+    pub fn low_widths(&self) -> Option<Sums> {
+        (!self.misses_cycles()).then_some(self.low)
     }
 
     /// Period in whole 1/256 steps (>= 2 rising edges).
@@ -46,9 +65,11 @@ impl TimingResult {
             .then(|| (self.last_rise - self.first_rise) / (i64::from(self.rising) - 1))
     }
 
-    /// Duty in 1/1000 from the mean high and low widths.
+    /// Duty in 1/1000 (0 ..= 1000) from the mean high and low widths; None with missed cycles and
+    /// for a width that is no time in a record (negative, or past u32).
     pub fn duty_permille(&self) -> Option<u32> {
-        let (h, l) = (self.high.mean()?, self.low.mean()?);
+        let mean = |widths: Sums| u32::try_from(widths.mean()?).ok().map(u64::from);
+        let (h, l) = (mean(self.high_widths()?)?, mean(self.low_widths()?)?);
         (h + l > 0).then(|| ((h * 1000 + (h + l) / 2) / (h + l)) as u32)
     }
 }
@@ -57,6 +78,8 @@ impl TimingResult {
 /// noise / slope, +-2..8 steps per period on the unit's 1250-step sine / ramp; FPGA within 1). The episode starts at the
 /// last sample on the far side of the fit band (mid -+ fit) and ends at the first sample beyond its near side (the edge is
 /// confirmed earlier at mid +- hyst and held pending until then).
+/// An edge of a cycle that turns back inside the fit band has no such episode of its own:
+/// `Timing::close` takes its interpolated mid crossing.
 #[derive(Clone, Copy, Debug, Default)]
 struct Fit {
     k0: i64,
@@ -450,10 +473,10 @@ impl Timing {
     fn sample(&mut self, lv: Thresholds, v: i16) {
         // a pending edge is timed when its fit episode ends: beyond the fit band, or the opposite edge confirmed
         if self.pending_ends::<true>(lv, v) {
-            self.close(true);
+            self.close(true, v);
         }
         if self.pending_ends::<false>(lv, v) {
-            self.close(false);
+            self.close(false, v);
         }
         // band episodes of the line fit (Fit): restart on the far side, collect inside the band
         // (both fits push the same in-band samples: one Acc push)
@@ -549,20 +572,27 @@ impl Timing {
         self.dirs[1 - i].start = None;
     }
 
-    /// Times the pending edge from its fit episode (fallback: the last mid crossing) and records it.
-    fn close(&mut self, rising: bool) {
+    /// Times the pending edge that ends at the sample `v` and records it: from its fit episode, or
+    /// at its last mid crossing when that episode also holds samples of another edge. It does when
+    /// the opposite edge ends it (the signal turned back inside the fit band), and when it began
+    /// before the edge recorded last (no far-side sample since). So no edge is recorded before the
+    /// one it follows, and no width is negative.
+    fn close(&mut self, rising: bool, v: i16) {
         let d = &mut self.dirs[usize::from(rising)];
         let (pend, ep) = (d.pend.take(), d.ep);
         let fit = ep.fit(&self.acc);
         if let Some(t) = pend {
-            // the crossing lies in [k0, k] x SUB (clamped): it fits i32
-            let t = fit.cross(self.lv.mid, rising, i64::from(self.k)).map_or(t, |t| t as i32);
-            self.edge(rising, t);
+            let own = !self.lv.toward(rising).opposite(toward(rising, v))
+                && self.last_edge.is_none_or(|(_, t0)| ep.k0 * SUB32 >= t0);
+            let line = if own { fit.cross(self.lv.mid, rising, i64::from(self.k)) } else { None };
+            // the line's crossing lies in [k0, k] x SUB (clamped): it fits i32
+            self.edge(rising, line.map_or(t, |t| t as i32));
         }
     }
 
     fn edge(&mut self, rising: bool, t: i32) {
         if let Some((was_rising, t0)) = self.last_edge {
+            debug_assert!(t >= t0, "an edge before the one it follows (see close)");
             if was_rising != rising {
                 if was_rising {
                     self.r.high.push(i64::from(t - t0));
@@ -584,8 +614,8 @@ impl Timing {
     /// Result so far; an edge still pending at the record end is timed from its partial fit episode.
     pub fn finish(mut self) -> TimingResult {
         // at most one edge is pending (an opposite confirm closes the other first)
-        self.close(true);
-        self.close(false);
+        self.close(true, self.prev);
+        self.close(false, self.prev);
         self.r
     }
 }
@@ -708,6 +738,106 @@ mod tests {
             let mut one = Timing::with_pairs(lv, true);
             one.add(&kept_codes(&pops));
             assert_eq!(one.finish(), t, "{depth}: chunk invariant");
+        }
+    }
+
+    /// The mean high and low width and the mean period (steps) of the generator `f` over n
+    /// samples, from its own crossings of `mid`; a crossing counts once `f` has passed
+    /// mid +- hyst (codes), as an edge does.
+    fn true_times(n: usize, mid: f64, hyst: f64, f: impl Fn(f64) -> f64) -> [f64; 3] {
+        const FINE: usize = 64;
+        let (mut high, mut cross) = (None, 0.0);
+        let mut edges: Vec<(bool, f64)> = Vec::new();
+        for i in 1..n * FINE {
+            let (t, u) = ((i - 1) as f64 / FINE as f64, i as f64 / FINE as f64);
+            let (a, b) = (f(t) - mid, f(u) - mid);
+            if (a < 0.0) != (b < 0.0) {
+                cross = t + a / (a - b) / FINE as f64;
+            }
+            if b.abs() >= hyst && high != Some(b > 0.0) {
+                if high.is_some() {
+                    edges.push((b > 0.0, cross));
+                }
+                high = Some(b > 0.0);
+            }
+        }
+        let width = |up: bool| {
+            let w: Vec<f64> =
+                edges.windows(2).filter(|w| w[0].0 == up).map(|w| w[1].1 - w[0].1).collect();
+            w.iter().sum::<f64>() / w.len() as f64
+        };
+        let rises: Vec<f64> = edges.iter().filter(|e| e.0).map(|e| e.1).collect();
+        [width(true), width(false), (rises[rises.len() - 1] - rises[0]) / (rises.len() - 1) as f64]
+    }
+
+    /// Widths, duty and period of `t` against `true_times`: widths within a step, the period
+    /// within 1 %.
+    fn check_times(name: &str, t: &TimingResult, [high, low, period]: [f64; 3]) {
+        let steps = |v: Option<i64>| v.unwrap() as f64 / SUB as f64;
+        let got = [steps(t.high.mean()), steps(t.low.mean()), steps(t.period())];
+        assert!(
+            (got[0] - high).abs() <= 1.0 && (got[1] - low).abs() <= 1.0,
+            "{name}: widths {got:?}, true {high} {low}"
+        );
+        assert!((got[2] - period).abs() <= 0.01 * period, "{name}: period {got:?}, true {period}");
+        let duty = t.duty_permille().unwrap();
+        let want = 1000.0 * high / (high + low);
+        assert!((f64::from(duty) - want).abs() <= 10.0, "{name}: duty {duty}, true {want}");
+    }
+
+    /// A burst that rings down: its last cycles pass mid +- hyst and stay inside mid +- fit.
+    fn ringing(t: f64) -> f64 {
+        100.0 * (-PI * t / 4000.0).exp() * (2.0 * PI * t / 100.0).sin()
+    }
+
+    /// The edges of cycles inside the fit band are timed, too, and no width is negative.
+    #[test]
+    fn ringing_burst_has_true_widths_duty_and_period() {
+        for sign in [1.0, -1.0] {
+            let f = |t: f64| sign * ringing(t);
+            let x: Vec<i8> = (0..4000).map(|n| f(f64::from(n)).round() as i8).collect();
+            let (l, t) = measure(&x);
+            let lv = Thresholds::of(&l).unwrap();
+            let truth = true_times(4000, f64::from(lv.mid) / 2.0, f64::from(lv.hyst) / 2.0, f);
+            check_times(&format!("sign {sign}"), &t.unwrap(), truth);
+        }
+    }
+
+    /// The same burst as a PEAK record (each pair = min and max of its two samples).
+    #[test]
+    fn ringing_burst_of_peak_pairs_has_true_widths_duty_and_period() {
+        let mut x: Vec<i8> = (0..4000).map(|n| ringing(f64::from(n)).round() as i8).collect();
+        x.as_chunks_mut::<2>().0.iter_mut().for_each(|p| p.sort_unstable());
+        let lv = Thresholds::of(&measure(&x).0).unwrap();
+        let mut t = Timing::with_pairs(lv, true);
+        t.add(&x.iter().map(|&c| c as u8).collect::<Vec<u8>>());
+        let truth = true_times(4000, f64::from(lv.mid) / 2.0, f64::from(lv.hyst) / 2.0, ringing);
+        check_times("pairs", &t.finish(), truth);
+    }
+
+    /// A pulse followed by a smaller bump that ends between mid + hyst (+10) and mid + fit (+25).
+    #[test]
+    fn pulse_with_a_small_bump_has_true_widths_duty_and_period() {
+        for (peak, sign) in [12.0, 20.0, 24.0].into_iter().flat_map(|p| [(p, 1.0), (p, -1.0)]) {
+            let f = |t: f64| {
+                let x = t % 1000.0;
+                let (pulse, bump) =
+                    (300.0 - 4.0 * (x - 250.0).abs(), peak - 2.0 * (x - 750.0).abs());
+                sign * pulse.max(bump).clamp(-100.0, 100.0)
+            };
+            let x: Vec<i8> = (0..8000).map(|n| f(f64::from(n)).round() as i8).collect();
+            let t = measure(&x).1.unwrap();
+            check_times(&format!("bump {peak} x {sign}"), &t, true_times(8000, 0.0, 10.0, f));
+        }
+    }
+
+    /// Sums that no record gives: no duty instead of a wrapped number.
+    #[test]
+    fn duty_of_impossible_sums_is_none() {
+        let sums = |mean: i64| Sums { sum: mean, count: 1 };
+        for (h, l) in [(-121, 200), (200, -121), (0, 0), (i64::MAX, 1), (1, i64::MIN)] {
+            let t = TimingResult { high: sums(h), low: sums(l), ..TimingResult::default() };
+            assert_eq!(t.duty_permille(), None, "{h} {l}");
         }
     }
 

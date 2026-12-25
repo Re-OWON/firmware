@@ -98,8 +98,9 @@ fn chunks(r: &mut Lcg, p: &[u16]) -> Vec<(usize, usize)> {
 /// The edges and times of the record `y` (codes x 2) at the levels `lv`, by their definition: an
 /// edge is a change between the states beyond mid + hyst and mid - hyst; its time is where the
 /// least-squares line through the band samples around it crosses mid, or the last crossing of mid
-/// when the band holds fewer than four samples or slopes the wrong way. Times in 1/256 sample,
-/// each division rounded toward 0.
+/// when the band holds fewer than four samples or slopes the wrong way, or when the signal turns
+/// back inside the band before or after the edge. Times in 1/256 sample, each division rounded
+/// toward 0.
 fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingResult {
     let (mid, hyst, fit) = (i64::from(lv.mid), i64::from(lv.hyst), i64::from(lv.fit));
     // the crossing of `level` on the step into sample i
@@ -113,13 +114,16 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
             entered.push((up, i));
         }
     }
-    let edge_time = |up: bool, at: usize| {
+    // `left` = the first sample of the state the edge leaves (None: the state the record starts in)
+    let edge_time = |left: Option<usize>, up: bool, at: usize| {
         let toward = |v: i64| if up { v - mid } else { mid - v };
         let far = (0..=at).rev().find(|&i| toward(y[i]) <= -fit);
         let end = (at + 1..y.len())
             .find(|&i| toward(y[i]) >= fit || toward(y[i]) <= -hyst)
             .unwrap_or(y.len());
         let k0 = far.unwrap_or(0);
+        let turned_before = left.is_some_and(|l| far.is_none_or(|k| k < l));
+        let turned_after = y.get(end).is_some_and(|&v| toward(v) <= -hyst);
         let band: Vec<(i128, i128)> = (k0..end)
             .filter(|&i| toward(y[i]).abs() < fit)
             .map(|i| ((i - k0) as i128, i128::from(y[i])))
@@ -127,7 +131,8 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
         let sum = |f: fn(&(i128, i128)) -> i128| band.iter().map(f).sum::<i128>();
         let (n, sx, sy) = (band.len() as i128, sum(|p| p.0), sum(|p| p.1));
         let (a, b) = (n * sum(|p| p.0 * p.0) - sx * sx, n * sum(|p| p.0 * p.1) - sx * sy);
-        if n >= 4 && a > 0 && b != 0 && (b > 0) == up {
+        let own = !turned_before && !turned_after;
+        if own && n >= 4 && a > 0 && b != 0 && (b > 0) == up {
             let rel = 256 * (sx * b + (n * i128::from(mid) - sy) * a) / (n * b);
             (k0 as i64 * 256 + rel as i64).clamp(k0 as i64 * 256, end as i64 * 256)
         } else {
@@ -135,8 +140,12 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
             cross(i.unwrap(), mid)
         }
     };
-    let edges: Vec<(bool, i64)> =
-        entered.iter().skip(1).map(|&(up, at)| (up, edge_time(up, at))).collect();
+    let edges: Vec<(bool, i64)> = (1..entered.len())
+        .map(|e| {
+            let (up, at) = entered[e];
+            (up, edge_time((e > 1).then(|| entered[e - 1].1), up, at))
+        })
+        .collect();
     let sums =
         |times: Vec<i64>| new_ms::Sums { sum: times.iter().sum(), count: times.len() as u32 };
     let widths = |high: bool| {
