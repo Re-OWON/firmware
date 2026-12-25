@@ -72,7 +72,7 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
         BatterySource { adc: &hw.battery, gpiob: &hw.gpiob, force: power.battery_force }.mv(),
     );
     match floor {
-        Err(low) => low_battery_reply(out, "S1E ", low),
+        Err(low) => low_battery_reply(out, "S1E", low),
         // recovery refused (`bus busy`) unless 0x49 == 1 x20 or the floating bus is quiet
         Ok(()) => {
             let r = hw.spi1.erase_block(
@@ -215,14 +215,14 @@ pub(crate) fn sread_reply(
     }
 }
 
-/// The console refusal of a flash write below the floor: `<prefix>ERR low battery <mV> mV < <floor>` or
-/// `<prefix>ERR battery unreadable`.
+/// The console refusal of a flash write below the floor: `[<command> ]ERR low battery <mV> mV < <floor>` or
+/// `[<command> ]ERR battery unreadable`.
 // Cold (console path): placed by the module pattern of fw/memory.x.
 #[inline(never)]
-pub(crate) fn low_battery_reply(out: &mut Line, prefix: &str, low: app::low_battery::Low) {
+pub(crate) fn low_battery_reply(out: &mut Line, command: &str, low: app::low_battery::Low) {
     use console::reply::flash::LowBattery;
     out.say(console::reply::flash::low_battery(
-        prefix,
+        command,
         match low {
             app::low_battery::Low::Below(mv) => {
                 LowBattery::Below { mv, floor_mv: app::low_battery::FLASH_MIN_READING_MV }

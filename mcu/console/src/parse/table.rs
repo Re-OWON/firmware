@@ -40,6 +40,23 @@ const fn rest(key: &'static [u8], err: &'static [u8]) -> Row {
 const fn number(key: &'static [u8], lo: u32, hi: u32, err: &'static [u8]) -> Row {
     Row { kind: NUMBER, key, err, lo, hi }
 }
+/// A `number` row whose action takes `n as u8`.
+#[cfg(feature = "debug-cmds")]
+const fn number_u8(key: &'static [u8], lo: u32, hi: u32, err: &'static [u8]) -> Row {
+    assert!(hi <= u8::MAX as u32, "the action would cut the number to 8 bits");
+    number(key, lo, hi, err)
+}
+/// A `number` row whose action takes `n as u16`.
+#[cfg(feature = "debug-cmds")]
+const fn number_u16(key: &'static [u8], lo: u32, hi: u32, err: &'static [u8]) -> Row {
+    assert!(hi <= u16::MAX as u32, "the action would cut the number to 16 bits");
+    number(key, lo, hi, err)
+}
+/// A `number` row that counts from 1; its action takes the index `n as u8 - 1`.
+#[cfg(feature = "debug-cmds")]
+const fn ordinal(key: &'static [u8], hi: u32, err: &'static [u8]) -> Row {
+    number_u8(key, 1, hi, err)
+}
 #[cfg(feature = "debug-cmds")]
 const fn words(key: &'static [u8], err: &'static [u8]) -> Row {
     Row { kind: WORDS, key, err, lo: 0, hi: 0 }
@@ -99,12 +116,12 @@ grammar! {
     DISARM: exact(b"DISARM") => Action::Device(DeviceCmd::Arm(false)),
     REBOOT: exact(b"REBOOT") => Action::Device(DeviceCmd::Reboot),
     // Device (debug set)
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     BAT_FORCE_OFF: exact(b"BAT FORCE OFF") => Action::Device(DeviceCmd::BatteryForce(None)),
     #[cfg(feature = "debug-cmds")]
     BAT_FORCE: number(b"BAT FORCE ", 1, 5000, b"ERR BAT FORCE <1..5000 mV>|OFF") =>
         Action::Device(DeviceCmd::BatteryForce(Some(n))),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     KEYS: exact(b"KEY?") => Action::Device(DeviceCmd::Keypad),
     #[cfg(feature = "debug-cmds")]
     HANG: exact(b"HANG") => Action::Device(DeviceCmd::Hang),
@@ -124,7 +141,7 @@ grammar! {
     GEN_Q: exact(b"GEN?") => Action::Device(DeviceCmd::GenQuery),
     #[cfg(feature = "debug-cmds")]
     GEN_MOD_Q: exact(b"GEN MOD?") => Action::Device(DeviceCmd::GenMod(None)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     GEN_TRIG: exact(b"GEN TRIG") => Action::Device(DeviceCmd::GenTrig),
     // `GEN MOD` alone or `GEN MOD <args>` (any other `GEN MOD..` goes on to `GEN `)
     #[cfg(feature = "debug-cmds")]
@@ -140,25 +157,25 @@ grammar! {
         b"ERR GEN OFF | GEN <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8> <Hz[.dddddd]> <mVpp> [<offset \
           mV> [<ohm>|HZ]] [SYM=<permille>] [DUTY=<permille> RISE=<ns> FALL=<ns>]",
     ) => Action::Device(DeviceCmd::Gen(Some(gen_args(arg)?))),
-    #[cfg(feature = "debug-deep")]
-    BL: number(b"BL ", 0, 1000, b"ERR duty 0..1000") =>
+    #[cfg(feature = "debug-cmds")]
+    BL: number_u16(b"BL ", 0, 1000, b"ERR duty 0..1000") =>
         Action::Device(DeviceCmd::Backlight(n as u16)),
     // The sleep-current test for an inline USB meter (app::sleeptest)
     #[cfg(feature = "debug-cmds")]
-    SLEEPTEST: number(b"SLEEPTEST ", 0, 600, b"ERR SLEEPTEST <delay s 0..600>") =>
+    SLEEPTEST: number_u16(b"SLEEPTEST ", 0, 600, b"ERR SLEEPTEST <delay s 0..600>") =>
         Action::Device(DeviceCmd::SleepTest(n as u16)),
     // Probe
     FPGA: exact(b"FPGA?") => Action::Probe(ProbeCmd::FpgaRead),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     DMA: exact(b"DMA?") => Action::Probe(ProbeCmd::DmaRead),
     #[cfg(feature = "debug-cmds")]
-    REG_Q: number(b"REG? ", 0, 255, b"ERR register 0..255") =>
+    REG_Q: number_u8(b"REG? ", 0, 255, b"ERR register 0..255") =>
         Action::Probe(ProbeCmd::RegRead(n as u8)),
     #[cfg(feature = "debug-cmds")]
     REG: rest(b"REG ", b"ERR REG <0..255> <0..65535>") => Action::Probe(reg_write(arg)?),
     // DSET takes 0 or 6..=10 (the action refuses 1..=5)
     #[cfg(feature = "debug-cmds")]
-    DSET: number(b"DSET ", 0, 10, b"ERR DSET <0|6..10>") =>
+    DSET: number_u8(b"DSET ", 0, 10, b"ERR DSET <0|6..10>") =>
         Action::Probe(ProbeCmd::WriteDset((n == 0 || n >= 6).then_some(n as u8)?)),
     #[cfg(feature = "debug-cmds")]
     XR: number(b"XR ", 1, crate::XR_MAX_READS, b"ERR XR <1..250000>") =>
@@ -166,23 +183,23 @@ grammar! {
     // Loop
     #[cfg(feature = "debug-cmds")]
     LOOP_STAT: exact(b"LOOP?") => Action::Loop(LoopCmd::Stat),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_BINS: exact(b"LOOP BINS?") => Action::Loop(LoopCmd::Bins),
     #[cfg(feature = "debug-cmds")]
     LOOP_STEPS: exact(b"LOOP STEPS?") => Action::Loop(LoopCmd::Steps),
     #[cfg(feature = "debug-cmds")]
     LOOP_NS: exact(b"LOOP NS?") => Action::Loop(LoopCmd::Ns),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_SUMS: exact(b"LOOP SUMS?") => Action::Loop(LoopCmd::Sums),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_STAGES: exact(b"LOOP STAGES?") => Action::Loop(LoopCmd::Stages),
     #[cfg(feature = "debug-cmds")]
     LOOP_SWEEP: exact(b"LOOP SWEEP?") => Action::Loop(LoopCmd::Sweep),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_BANDS: exact(b"LOOP BANDS?") => Action::Loop(LoopCmd::Bands),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_EV: exact(b"LOOP EV?") => Action::Loop(LoopCmd::Ev),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_READY: exact(b"LOOP READY?") => Action::Loop(LoopCmd::Ready),
     #[cfg(feature = "debug-cmds")]
     LOOP_CLEAR: exact(b"LOOP CLEAR") => Action::Loop(LoopCmd::Clear),
@@ -221,7 +238,7 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     XW: rest(b"XW ", b"ERR XW <dset 4..10> <frames 1..2> [<seed>] [N|D]") =>
         Action::Screen(ScreenCmd::BusWriteTest(bus_write_test(arg)?)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHOT_PACE: number(b"SHOT? ", 0, fpgamap::glass::shot_compare::MAX_PACE_US, b"ERR pace 0..10 us") =>
         Action::Screen(ScreenCmd::Shot(n)),
     // Scpi (`SCPI <msg>`: the message is `Console::scpi_message`)
@@ -237,7 +254,7 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     ACQ: exact(b"ACQ") => Action::Keys(KeyCmd::Acquire(None)),
     #[cfg(feature = "debug-cmds")]
-    ACQ_N: number(b"ACQ ", 0, 34, b"ERR timebase 0..34") =>
+    ACQ_N: number_u8(b"ACQ ", 0, 34, b"ERR timebase 0..34") =>
         Action::Keys(KeyCmd::Acquire(Some(n as u8))),
     #[cfg(feature = "debug-cmds")]
     MEAS: rest(b"MEAS? ", b"ERR channel 1..2") => Action::Keys(KeyCmd::Measure(channel(arg)?)),
@@ -262,10 +279,10 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     SLOT: exact(b"SLOT?") => Action::Keys(KeyCmd::SlotQuery),
     #[cfg(feature = "debug-cmds")]
-    SLOT_CLR: number(b"SLOT CLR ", 1, 8, b"ERR SLOT CLR 1..8") =>
+    SLOT_CLR: ordinal(b"SLOT CLR ", 8, b"ERR SLOT CLR 1..8") =>
         Action::Keys(KeyCmd::SlotClear(n as u8 - 1)),
     // Selfcal
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SCAL_CLEAR: exact(b"SCAL CLEAR") => Action::Selfcal(SelfcalCmd::Clear),
     #[cfg(feature = "debug-cmds")]
     SCAL_Q: exact(b"SCAL?") => Action::Selfcal(SelfcalCmd::Query(None)),
@@ -277,14 +294,14 @@ grammar! {
         b"SCAL SET ",
         b"ERR SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code -4096..4096>",
     ) => Action::Selfcal(selfcal_set(arg)?),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SCAL_HALF: rest(b"SCAL HALF? ", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]") =>
         Action::Selfcal(half_gain_probe(arg)?),
     #[cfg(feature = "debug-cmds")]
-    SCAL_GAIN: number(b"SCAL GAIN ", 1, 2, b"ERR SCAL GAIN <1|2>") =>
+    SCAL_GAIN: ordinal(b"SCAL GAIN ", 2, b"ERR SCAL GAIN <1|2>") =>
         Action::Selfcal(SelfcalCmd::HalfGain { ch: n as u8 - 1 }),
     #[cfg(feature = "debug-cmds")]
-    SCAL_TRIM: number(b"SCAL TRIM ", 1, 2, b"ERR SCAL TRIM <1|2>") =>
+    SCAL_TRIM: ordinal(b"SCAL TRIM ", 2, b"ERR SCAL TRIM <1|2>") =>
         Action::Selfcal(SelfcalCmd::HalfTrim { ch: n as u8 - 1 }),
     #[cfg(feature = "debug-cmds")]
     FE: exact(b"FE?") => Action::Selfcal(SelfcalCmd::FeQuery),
@@ -293,33 +310,33 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     PHASE_SCAN: exact(b"PHASE SCAN") => Action::Selfcal(SelfcalCmd::PhaseScan),
     #[cfg(feature = "debug-cmds")]
-    PHASE_LOG: number(b"PHASE LOG? ", 0, 21, b"ERR page 0..21") =>
+    PHASE_LOG: number_u8(b"PHASE LOG? ", 0, 21, b"ERR page 0..21") =>
         Action::Selfcal(SelfcalCmd::PhaseLog(n as u8)),
     #[cfg(feature = "debug-cmds")]
-    PHASE: number(b"PHASE ", 0, 63, b"ERR PHASE <0..63>|SCAN") =>
+    PHASE: number_u8(b"PHASE ", 0, 63, b"ERR PHASE <0..63>|SCAN") =>
         Action::Selfcal(SelfcalCmd::PhaseSet(n as u8)),
     // Shadow
     #[cfg(feature = "debug-cmds")]
     SHADOW: exact(b"SHADOW") => Action::Shadow(ShadowCmd::Start(None)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_DEFER: rest(b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>") => match arg {
         [b' ', d] => Action::Shadow(ShadowCmd::Defer(fpgamap::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
         _ => return None,
     },
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_SPREAD: number(
         b"SHADOW SPREAD ",
         crate::SHADOW_SPREAD_MIN_US, 99_999,
         b"ERR SHADOW SPREAD [3000..99999]",
     ) => Action::Shadow(ShadowCmd::Spread(n)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::Shadow(ShadowCmd::Chain(None)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_CHAIN_N: number(b"SHADOW CHAIN ", 0, 1, b"ERR SHADOW CHAIN [0|1]") =>
         Action::Shadow(ShadowCmd::Chain(Some(n == 1))),
     // SHADOW DEPTH takes 0, 8192 or 16384 (the action refuses the rest of the range)
     #[cfg(feature = "debug-cmds")]
-    SHADOW_DEPTH: number(b"SHADOW DEPTH ", 0, 16384, b"ERR SHADOW DEPTH <0|8192|16384>") => {
+    SHADOW_DEPTH: number_u16(b"SHADOW DEPTH ", 0, 16384, b"ERR SHADOW DEPTH <0|8192|16384>") => {
         Action::Shadow(ShadowCmd::Depth((n % 8192 == 0).then_some(n as u16)?))
     },
     #[cfg(feature = "debug-cmds")]
@@ -328,7 +345,7 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_1: exact(b"SHADOW LOOP 1") =>
         Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(None))),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_END: exact(b"SHADOW LOOP END") => Action::Shadow(ShadowCmd::LoopEnd),
     #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_Q: exact(b"SHADOW LOOP?") => Action::Shadow(ShadowCmd::LoopQuery),
@@ -336,9 +353,9 @@ grammar! {
     DECODE: exact(b"DECODE?") => Action::Shadow(ShadowCmd::DecodeQuery),
     #[cfg(feature = "debug-cmds")]
     MASK: exact(b"MASK?") => Action::Shadow(ShadowCmd::MaskQuery),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     ETS: exact(b"ETS?") => Action::Shadow(ShadowCmd::EtsQuery),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_FFT: rest(
         b"SHADOW LOOP FFT ",
         b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>",
@@ -377,16 +394,16 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     SHADOWF: exact(b"SHADOWF?") => Action::Pages(PageCmd::Spectrum(None)),
     #[cfg(feature = "debug-cmds")]
-    SHADOWF_N: number(b"SHADOWF? ", 0, 9, b"ERR page 0..9") =>
+    SHADOWF_N: number_u8(b"SHADOWF? ", 0, 9, b"ERR page 0..9") =>
         Action::Pages(PageCmd::Spectrum(Some(n as u8))),
     #[cfg(feature = "debug-cmds")]
-    SHADOWS: number(b"SHADOWS? ", 0, 29, b"ERR page 0..29") =>
+    SHADOWS: number_u8(b"SHADOWS? ", 0, 29, b"ERR page 0..29") =>
         Action::Pages(PageCmd::Spans(n as u8)),
     #[cfg(feature = "debug-cmds")]
-    SHADOWR: number(b"SHADOWR? ", 0, 127, b"ERR page 0..127") =>
+    SHADOWR: number_u8(b"SHADOWR? ", 0, 127, b"ERR page 0..127") =>
         Action::Pages(PageCmd::Raw(n as u8)),
     #[cfg(feature = "debug-cmds")]
-    SHADOWC: number(b"SHADOWC? ", 0, 29, b"ERR page 0..29") =>
+    SHADOWC: number_u8(b"SHADOWC? ", 0, 29, b"ERR page 0..29") =>
         Action::Pages(PageCmd::Seen(n as u8)),
 }
 
@@ -448,4 +465,31 @@ pub(crate) static GRAMMAR: [u8; packed_len(ROWS)] = pack(ROWS);
 #[cfg(test)]
 pub(crate) fn grammar_rows() -> impl Iterator<Item = (&'static [u8], bool, &'static [u8])> {
     ROWS.iter().map(|r| (r.key, r.kind == EXACT, r.err))
+}
+
+#[cfg(all(test, feature = "debug-cmds"))]
+mod tests {
+    use super::*;
+    extern crate std;
+    use std::string::String;
+    use std::vec::Vec;
+
+    /// A usage text is typed by hand, the range of its row may come from a constant.
+    #[test]
+    fn a_usage_text_names_the_limits_of_its_row_and_only_accepted_numbers() {
+        for r in ROWS.iter().filter(|r| r.kind == NUMBER) {
+            let (key, err) = (String::from_utf8_lossy(r.key), String::from_utf8_lossy(r.err));
+            let named: Vec<u32> =
+                err.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
+            if named.is_empty() {
+                assert_eq!(err, "ERR screen number", "{key:?} names no limit");
+                continue;
+            }
+            assert!(named.contains(&r.lo) && named.contains(&r.hi), "{err}: {}..{}", r.lo, r.hi);
+            for n in named {
+                let taken = parse_line(std::format!("{key}{n}").as_bytes());
+                assert!(!matches!(taken, Action::Reply(_)), "{err}: {n} is refused");
+            }
+        }
+    }
 }

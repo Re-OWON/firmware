@@ -18,7 +18,6 @@ pub(super) fn console_selfcal(
 ) {
     let Pass { ms, .. } = t;
     match cmd {
-        #[cfg(feature = "debug-deep")]
         SelfcalCmd::Clear => selfcal_clear(out, hw, acq, ui, files, ms),
         SelfcalCmd::Query(None) => selfcal_query(out, acq, ui, files),
         SelfcalCmd::Query(Some((ch, end))) => {
@@ -41,11 +40,9 @@ pub(super) fn console_selfcal(
                 selfcal_set_cell(out, cell, code, acq, &mut hw.fpga); // a running acquisition restarts: a running autoset ends
             }
         }
-        #[cfg(feature = "debug-deep")]
         SelfcalCmd::HalfSweep { ch, range } => half_sweep_reply(out, hw, acq, ms, ch, range),
         SelfcalCmd::HalfGain { ch } => half_gain_reply(out, hw, acq, files, ms, ch),
         SelfcalCmd::HalfTrim { ch } => half_trim_reply(out, hw, acq, files, ms, ch),
-        #[cfg(feature = "debug-deep")]
         SelfcalCmd::HalfProbe { ch, range } => half_probe_reply(out, hw, acq, ms, ch, range),
         SelfcalCmd::FeQuery => {
             out.say(console::reply::selfcal::fe(acq.acquire.engine.last_fe()));
@@ -59,14 +56,10 @@ pub(super) fn console_selfcal(
             phase_reply(out, &acq.acquire);
         }
         SelfcalCmd::PhaseScan => phase_scan_reply(out, hw, acq, ui, files),
-        // no parser of this build makes these (console/Cargo.toml)
-        #[cfg(not(feature = "debug-deep"))]
-        SelfcalCmd::Clear | SelfcalCmd::HalfSweep { .. } | SelfcalCmd::HalfProbe { .. } => {}
     }
 }
 
 /// `SCAL CLEAR`: back to the factory master.
-#[cfg(feature = "debug-deep")]
 fn selfcal_clear(
     out: &mut Line,
     hw: &mut Hw,
@@ -84,7 +77,7 @@ fn selfcal_clear(
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
     }
-    out.say(console::reply::selfcal::cleared(files.saver.has_store()))
+    out.say(console::reply::selfcal::cleared(files.saver.has_store()));
 }
 
 /// `SCAL?` without a cell: the run or the last run, its end and steps.
@@ -142,7 +135,6 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
 }
 
 /// `SCAL HALF? <ch> <range>` sweep: the answer of the half sweep.
-#[cfg(feature = "debug-deep")]
 fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch: u8, range: u8) {
     use app::selfcal::{SweepAnswer, SweepEvent};
     let in_force = acq.acquire.correction();
@@ -169,7 +161,6 @@ fn half_sweep_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch
 }
 
 /// Why `SCAL HALF?` (sweep or probe) answers `ERR` instead of a run.
-#[cfg(feature = "debug-deep")]
 enum HalfRefusal {
     Busy,
     NoCal,
@@ -177,7 +168,6 @@ enum HalfRefusal {
 }
 
 /// The one place of the `ERR SCAL HALF?: ..` texts, shared by the sweep and the probe.
-#[cfg(feature = "debug-deep")]
 fn half_refusal(out: &mut Line, why: HalfRefusal) {
     out.say(reply_lit(match why {
         HalfRefusal::Busy => lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running"),
@@ -266,7 +256,6 @@ fn half_trim_reply(
 }
 
 /// `SCAL HALF? <ch> <range>` probe: the answer of the half probe.
-#[cfg(feature = "debug-deep")]
 fn half_probe_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32, ch: u8, range: u8) {
     use app::selfcal::HalfAnswer;
     let in_force = acq.acquire.correction();

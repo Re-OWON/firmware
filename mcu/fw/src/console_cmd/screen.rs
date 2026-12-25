@@ -11,7 +11,7 @@ use crate::pass::state::{
 use crate::pass::usb_io::pass_drive_step;
 use crate::{Hw, acquire, clock, shot_compare};
 use console::reply::screen as reply;
-use console::{Action, Line, ReadBack, Refusal, ScreenCmd, lit, reply_lit};
+use console::{Line, ReadBack, Refusal, ScreenCmd, lit, reply_lit};
 use files::shot::ShotIo;
 use fpgamap::glass::lines::CutDump;
 use fpgamap::glass::readback::Waiter;
@@ -61,7 +61,7 @@ pub(super) fn console_screen(
         // with FRAME? (same inputs; the main loop's fast-flash code stays small).
         a @ (ScreenCmd::Frame | ScreenCmd::Screenshot(_)) => {
             // FRAME? / SCREENSHOT hold the pass; SCREENSHOT FLASH's request pass draws a full sweep
-            pending.loop_exempt = true; // console::holds_pass (a literal here: 48 B less fast flash)
+            pending.loop_exempt = true; // the handler holds its pass
             let target = if let ScreenCmd::Screenshot(t) = a { Some(t) } else { None };
             let state = FrameState {
                 view: screen_view!(ui, acq, power, files),
@@ -139,7 +139,7 @@ fn shot_compare(
 ) {
     let Answer { out, pending } = answer;
     // the compare holds the pass for a whole read-back: LOOP? exempt
-    pending.loop_exempt |= console::holds_pass(&Action::Screen(ScreenCmd::Shot(pace_us)));
+    pending.loop_exempt = true; // the compare holds its pass (0.7 to 0.9 s)
     // A key in the same pass (or the same CDC packet) requested a redraw, or a sweep is half
     // done: finish it first, so the compare never sees the old LCD content.
     finish_running_sweep(hw, acq, ui, power, files);

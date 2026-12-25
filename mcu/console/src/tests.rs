@@ -1,12 +1,9 @@
 //! Host tests: cargo test -p console --target x86_64-unknown-linux-gnu
 extern crate std;
 use super::*;
-#[cfg(feature = "debug-deep")]
 use fpgamap::take::DeferMode;
-#[cfg(feature = "debug-cmds")]
 use fpgamap::take::{FftSize, FftSource, FftTake};
 use scope_core::fft::{Mode, Source, Unit, Window};
-#[cfg(feature = "debug-cmds")]
 use scope_core::selfcal::Cell;
 use std::vec::Vec;
 
@@ -54,14 +51,6 @@ fn reset_cause_names() {
     assert_eq!(cause(0xFFFF_FFFF), "por+pin+sw+fwdgt+wwdgt+lp");
 }
 
-/// The deep tail parses (console/Cargo.toml debug-deep); off = a build without it, where tests_deep.rs checks the refusals.
-const DEEP: bool = cfg!(feature = "debug-deep");
-
-/// A line of the deep tail (the forms these tests send).
-fn deep(cmd: &[u8]) -> bool {
-    cmd.starts_with(b"SHOT? ") && cmd.len() > 6
-}
-
 /// Feed one line (terminated by `end`) and return the action of its terminator; bytes before it must return None.
 fn line(c: &mut Console, text: &[u8], end: u8) -> Action {
     for &b in text {
@@ -96,16 +85,13 @@ fn every_command_maps_to_its_action() {
             line(&mut c, b"BAT FORCE 3100", end),
             Action::Device(DeviceCmd::BatteryForce(Some(3100)))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"BAT FORCE OFF", end),
             Action::Device(DeviceCmd::BatteryForce(None))
         ));
         assert!(matches!(line(&mut c, b"BAT FORCE 0", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"BAT FORCE 9000", end), Action::Reply(_)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"KEY?", end), Action::Device(DeviceCmd::Keypad)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"DMA?", end), Action::Probe(ProbeCmd::DmaRead)));
         assert!(matches!(line(&mut c, b"UP?", end), Action::Device(DeviceCmd::Uptime)));
         // HANG (cleanup2): exactly the bare word; no argument form, no query form (a typo never starts a hang)
@@ -117,7 +103,6 @@ fn every_command_maps_to_its_action() {
             );
         }
         assert!(matches!(line(&mut c, b"LOOP?", end), Action::Loop(LoopCmd::Stat)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"LOOP BINS?", end), Action::Loop(LoopCmd::Bins)));
         assert!(matches!(line(&mut c, b"LOOP STEPS?", end), Action::Loop(LoopCmd::Steps)));
         assert!(matches!(line(&mut c, b"LOOP NS?", end), Action::Loop(LoopCmd::Ns)));
@@ -189,23 +174,17 @@ fn every_command_maps_to_its_action() {
                 core::str::from_utf8(bad)
             );
         }
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"LOOP SUMS?", end), Action::Loop(LoopCmd::Sums)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"LOOP STAGES?", end), Action::Loop(LoopCmd::Stages)));
         assert!(matches!(line(&mut c, b"LOOP SWEEP?", end), Action::Loop(LoopCmd::Sweep)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"LOOP BANDS?", end), Action::Loop(LoopCmd::Bands)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"LOOP EV?", end), Action::Loop(LoopCmd::Ev)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"LOOP READY?", end), Action::Loop(LoopCmd::Ready)));
         assert!(matches!(line(&mut c, b"LOOP CLEAR", end), Action::Loop(LoopCmd::Clear)));
         assert!(matches!(line(&mut c, b"ARM", end), Action::Device(DeviceCmd::Arm(true))));
         assert!(matches!(line(&mut c, b"DISARM", end), Action::Device(DeviceCmd::Arm(false))));
         assert!(matches!(line(&mut c, b"REBOOT", end), Action::Device(DeviceCmd::Reboot)));
         assert!(matches!(line(&mut c, b"SHOT?", end), Action::Screen(ScreenCmd::Shot(0))));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"SHOT? 10", end), Action::Screen(ScreenCmd::Shot(10))));
         assert!(matches!(line(&mut c, b"FRAME?", end), Action::Screen(ScreenCmd::Frame)));
         assert!(matches!(
@@ -220,12 +199,10 @@ fn every_command_maps_to_its_action() {
             line(&mut c, b"PIX? 76784", end),
             Action::Screen(ScreenCmd::Pixels(76784))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"BL 1000", end),
             Action::Device(DeviceCmd::Backlight(1000))
         ));
-        #[cfg(feature = "debug-cmds")]
         {
             assert!(matches!(
                 line(&mut c, b"SLEEPTEST 15", end),
@@ -239,7 +216,6 @@ fn every_command_maps_to_its_action() {
             assert!(!matches!(line(&mut c, b"SLEEPTEST x", end), Action::Device(_)));
         }
         assert!(matches!(line(&mut c, b"ACQ", end), Action::Keys(KeyCmd::Acquire(None))));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"SCAL CLEAR", end), Action::Selfcal(SelfcalCmd::Clear)));
         assert!(matches!(line(&mut c, b"SCAL?", end), Action::Selfcal(SelfcalCmd::Query(None))));
         assert!(matches!(
@@ -250,7 +226,6 @@ fn every_command_maps_to_its_action() {
             line(&mut c, b"SCAL? 2 hi", end),
             Action::Selfcal(SelfcalCmd::Query(Some((1, Cell::Hi))))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SCAL HALF? 1 10", end),
             Action::Selfcal(SelfcalCmd::HalfProbe { ch: 0, range: 10 })
@@ -281,17 +256,14 @@ fn every_command_maps_to_its_action() {
         {
             assert!(!matches!(line(&mut c, bad, end), Action::Selfcal(_)));
         }
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SCAL HALF? 2 4", end),
             Action::Selfcal(SelfcalCmd::HalfProbe { ch: 1, range: 4 })
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SCAL HALF? 2 10 SWEEP", end),
             Action::Selfcal(SelfcalCmd::HalfSweep { ch: 1, range: 10 })
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SCAL HALF? 1 4 sweep", end),
             Action::Selfcal(SelfcalCmd::HalfSweep { ch: 0, range: 4 })
@@ -474,52 +446,40 @@ fn every_command_maps_to_its_action() {
             Action::Shadow(ShadowCmd::Depth(0))
         ));
         assert!(matches!(line(&mut c, b"SHADOW DEPTH 8000", end), Action::Reply(_)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 0", end),
             Action::Shadow(ShadowCmd::Defer(DeferMode::Off))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 1", end),
             Action::Shadow(ShadowCmd::Defer(DeferMode::Wanted))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 2", end),
             Action::Shadow(ShadowCmd::Defer(DeferMode::Overdue))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"SHADOW DEFER 3", end), Action::Reply(_)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW SPREAD 3000", end),
             Action::Shadow(ShadowCmd::Spread(3000))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW SPREAD 12000", end),
             Action::Shadow(ShadowCmd::Spread(12000))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW CHAIN", end),
             Action::Shadow(ShadowCmd::Chain(None))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW CHAIN 0", end),
             Action::Shadow(ShadowCmd::Chain(Some(false)))
         ));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW CHAIN 1", end),
             Action::Shadow(ShadowCmd::Chain(Some(true)))
         ));
-        for bad in [&b"SHADOW CHAIN 2"[..], b"SHADOW CHAIN x", b"SHADOW CHAIN "]
-            .into_iter()
-            .filter(|_| DEEP)
-        {
+        for bad in [&b"SHADOW CHAIN 2"[..], b"SHADOW CHAIN x", b"SHADOW CHAIN "].into_iter() {
             assert!(
                 matches!(line(&mut c, bad, end), Action::Reply(_)),
                 "{}",
@@ -533,7 +493,6 @@ fn every_command_maps_to_its_action() {
             b"SHADOW SPREAD ",
         ]
         .into_iter()
-        .filter(|_| DEEP)
         {
             assert!(
                 matches!(line(&mut c, bad, end), Action::Reply(_)),
@@ -576,15 +535,12 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"SHADOW LOOP?", end), Action::Shadow(ShadowCmd::LoopQuery)));
         assert!(matches!(line(&mut c, b"DECODE?", end), Action::Shadow(ShadowCmd::DecodeQuery)));
         assert!(matches!(line(&mut c, b"MASK?", end), Action::Shadow(ShadowCmd::MaskQuery)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"ETS?", end), Action::Shadow(ShadowCmd::EtsQuery)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP END", end),
             Action::Shadow(ShadowCmd::LoopEnd)
         ));
         assert!(matches!(line(&mut c, b"SHADOW LOOP ENDX", end), Action::Reply(_)));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP FFT 8 1 FLAT", end),
             Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(Some(FftRequest {
@@ -837,7 +793,6 @@ fn every_command_maps_to_its_action() {
             _ => None,
         };
         assert_eq!(m(b"GEN MOD?", &mut c), Some(None));
-        #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"GEN TRIG", end), Action::Device(DeviceCmd::GenTrig)));
         assert_eq!(m(b"GEN MOD OFF", &mut c), Some(Some(GenModCmd::Off)));
         assert_eq!(
@@ -1011,7 +966,6 @@ fn numeric_arguments_are_range_checked() {
     );
     let over = std::format!("SCREEN {screens}");
     assert_eq!(reply_text(line(&mut c, over.as_bytes(), b'\n')), b"ERR screen number\r\n");
-    #[cfg(feature = "debug-deep")]
     assert_eq!(reply_text(line(&mut c, b"SHOT? 11", b'\n')), b"ERR pace 0..10 us\r\n");
     assert_eq!(reply_text(line(&mut c, b"FRAME? x", b'\n')), b"ERR FRAME? takes no argument\r\n");
     assert_eq!(reply_text(line(&mut c, b"FRAME?1", b'\n')), b"ERR FRAME? takes no argument\r\n");
@@ -1024,34 +978,27 @@ fn numeric_arguments_are_range_checked() {
         );
     }
     assert_eq!(reply_text(line(&mut c, b"PIX? 76785", b'\n')), b"ERR pixel 0..76784\r\n");
-    #[cfg(feature = "debug-deep")]
     assert_eq!(reply_text(line(&mut c, b"BL 1001", b'\n')), b"ERR duty 0..1000\r\n");
-    #[cfg(feature = "debug-deep")]
     assert_eq!(reply_text(line(&mut c, b"BL x", b'\n')), b"ERR duty 0..1000\r\n");
     assert_eq!(reply_text(line(&mut c, b"KEY F5", b'\n')), b"ERR key name\r\n");
-    #[cfg(feature = "debug-deep")]
     assert_eq!(reply_text(line(&mut c, b"BL 99999999999", b'\n')), b"ERR duty 0..1000\r\n");
     // the one checked number parser: a value past u32 or a bound the old length cap implied is refused by its caller
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967295", b'\n')), b"ERR pixel 0..76784\r\n");
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967296", b'\n')), b"ERR pixel 0..76784\r\n");
-    #[cfg(feature = "debug-deep")]
     assert_eq!(
         reply_text(line(&mut c, b"SHADOW SPREAD 100000", b'\n')),
         b"ERR SHADOW SPREAD [3000..99999]\r\n"
     );
-    #[cfg(feature = "debug-deep")]
     assert_eq!(reply_text(line(&mut c, b"SHADOW CHAIN 2", b'\n')), b"ERR SHADOW CHAIN [0|1]\r\n");
     assert_eq!(reply_text(line(&mut c, b"GENZ -4097", b'\n')), b"ERR GENZ <-4096..4096>\r\n");
     assert!(matches!(
         line(&mut c, b"GENZ -4096", b'\n'),
         Action::Device(DeviceCmd::GenTrim(-4096))
     ));
-    #[cfg(feature = "debug-deep")]
     assert!(matches!(
         line(&mut c, b"SHADOW DEFER 2", b'\n'),
         Action::Shadow(ShadowCmd::Defer(DeferMode::Overdue))
     ));
-    #[cfg(feature = "debug-deep")]
     assert_eq!(reply_text(line(&mut c, b"SHADOW DEFER 3", b'\n')), b"ERR SHADOW DEFER <0|1|2>\r\n");
     assert!(matches!(line(&mut c, b"SHADOWM? 2", b'\n'), Action::Shadow(ShadowCmd::Meas(1))));
     assert!(matches!(
@@ -1224,9 +1171,6 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
         (b"FRAME?", b"ERR FRAME? busy\r\n"),
         (b"SCREEN 1", b"ERR SCREEN busy\r\n"),
     ] {
-        if !DEEP && deep(cmd) {
-            continue;
-        }
         assert_eq!(
             dispatch(&mut c, cmd, &save, &bus).as_deref(),
             Some(busy),
@@ -1243,26 +1187,6 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     assert!(!save.active());
     assert_eq!(dispatch(&mut c, b"SCREENSHOT", &save, &bus), None);
     assert_eq!(strobes(&bus), 1);
-}
-
-/// `LOOP CLEAR`, `SCREENSHOT FLASH`, `SHOT?`, `LOOP?` gave max 917701 (measured on a unit): the save's
-/// passes were exempt (ex 82, exmax 88960), the SHOT? compare pass was not. Every read-back test command holds its pass.
-#[test]
-fn loop_exempt_covers_every_readback_test_command() {
-    let mut c = Console::new();
-    for cmd in [&b"SHOT?"[..], b"SHOT? 5", b"FRAME?", b"SCREENSHOT", b"SCREENSHOT FLASH"]
-        .into_iter()
-        .filter(|c| DEEP || !deep(c))
-    {
-        assert!(
-            holds_pass(&line(&mut c, cmd, b'\n')),
-            "{:?} not LOOP? exempt",
-            core::str::from_utf8(cmd)
-        );
-    }
-    for cmd in [&b"LOOP?"[..], b"LOOP CLEAR", b"PIX? 100", b"UP?"] {
-        assert!(!holds_pass(&line(&mut c, cmd, b'\n')), "{:?} exempt", core::str::from_utf8(cmd));
-    }
 }
 
 #[test]
@@ -1301,7 +1225,6 @@ fn dset_xr_args() {
     for bare in [&b"DSET"[..], b"XR"] {
         assert_eq!(reply_text(line(&mut c, bare, b'\n')), b"ERR unknown command\r\n");
     }
-    assert!(holds_pass(&Action::Probe(ProbeCmd::BusReadTest(5))));
     let mut x = Line::new();
     assert!(
         write!(
@@ -1432,7 +1355,7 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
     for held in HOLDERS {
         let ro = ReadOut::new();
         let _holding = ro.claim(held).unwrap();
-        for (text, busy) in cmds.into_iter().filter(|(t, _)| DEEP || !deep(t)) {
+        for (text, busy) in cmds.into_iter() {
             let a = line(&mut c, text, b'\n');
             let Action::Screen(cmd) = a else { panic!("{text:?} is no screen command") };
             match readback_claim(&cmd, &ro) {

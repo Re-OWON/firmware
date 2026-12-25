@@ -181,7 +181,7 @@ pub fn dmm<'a>(d: &'a DmmLink, raw: &'a [(u32, &'a [u8])]) -> impl ReplyText + '
 }
 
 /// `DMMUI hold <0|1> note "<text>"`: the DMM screen's hold flag and note line (dmm Session hold / note; empty = no note). A `"` or `\` in the note is
-/// written as `\"` / `\\`, so the host parser finds the closing quote.
+/// written as `\"` / `\\`, so the host parser finds the closing quote; a control character as `?`.
 pub fn dmm_ui(hold: bool, note: &str) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = write!(out, "DMMUI hold {} note \"", u32::from(hold));
@@ -189,7 +189,8 @@ pub fn dmm_ui(hold: bool, note: &str) -> impl ReplyText + '_ {
             if c == '"' || c == '\\' {
                 let _ = out.write_char('\\');
             }
-            let _ = out.write_char(c);
+            // a control character would split the line: the rule of `raw::Rec::text`
+            let _ = out.write_char(if c.is_ascii_control() { '?' } else { c });
         }
         let _ = out.write_char('"');
     })
@@ -473,6 +474,7 @@ mod tests {
             text(dmm_ui(true, "Range not reached")),
             "DMMUI hold 1 note \"Range not reached\"\r\n"
         );
+        assert_eq!(text(dmm_ui(false, "a\r\nb\x7f")), "DMMUI hold 0 note \"a??b?\"\r\n");
         // a quote and a backslash in the note are escaped (host parser train2_unit dmm_ui_state unescapes)
         assert_eq!(text(dmm_ui(true, "a\"b\\c")), "DMMUI hold 1 note \"a\\\"b\\\\c\"\r\n");
         // round trip: the host parser's rule (a backslash takes the next char literally, an unescaped quote ends the note)

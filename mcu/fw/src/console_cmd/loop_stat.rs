@@ -1,6 +1,5 @@
 //! Console domain handler: main-loop pass statistics (LOOP*) (cold: memory.x slow block by module pattern).
 //! The reply text is `console::reply::loop_stat` (plain values in, text pinned by the host tests there).
-#[cfg(feature = "debug-deep")]
 use crate::clock;
 use crate::pass::state::{AcqState, DiagState, UiState};
 use crate::{dma, stack_guard, usb};
@@ -56,15 +55,12 @@ pub(super) fn console_loop(
         LoopCmd::Stat => loop_status_reply(out, ui, diag),
         LoopCmd::Steps => out.say(reply::numbers("STEPS", &diag.steps.step_max_us)),
         LoopCmd::Ns => out.say(reply::numbers("NS", &diag.steps.step_n)),
-        #[cfg(feature = "debug-deep")]
         LoopCmd::Sums => {
             let (rd, cons) = acq.shadow.meas_split_cycles();
             let per_ms = u64::from(clock::CYCLES_PER_MS);
-            out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms))
+            out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms));
         }
-        #[cfg(feature = "debug-deep")]
         LoopCmd::Stages => out.say(reply::stages(&diag.stages.us_n(clock::CYCLES_PER_MS / 1000))),
-        #[cfg(feature = "debug-deep")]
         LoopCmd::Bins => out.say(reply::numbers("BINS", &diag.loop_stat.bins)),
         LoopCmd::Sweep => {
             let t = ui.sweep.stats().max_band_text;
@@ -81,7 +77,6 @@ pub(super) fn console_loop(
                 ),
             ));
         }
-        #[cfg(feature = "debug-deep")]
         LoopCmd::Ready => {
             // cycles -> us (CYCLES_PER_MS / 1000 cycles per us)
             let us = |k: fpgamap::shadow::ReadyKind| {
@@ -92,11 +87,9 @@ pub(super) fn console_loop(
                 )
             };
             let [first, rewin] = acq.shadow.ready_cycles();
-            out.say(reply::ready(us(first), us(rewin)))
+            out.say(reply::ready(us(first), us(rewin)));
         }
-        #[cfg(feature = "debug-deep")]
         LoopCmd::Ev => out.say(reply::events_rec(diag.events.record_done)),
-        #[cfg(feature = "debug-deep")]
         LoopCmd::Bands => out.say(reply::numbers("BANDS", ui.sweep.band_us())),
         LoopCmd::Clear => {
             diag.clear_statistics();
@@ -106,14 +99,6 @@ pub(super) fn console_loop(
             ui.sweep.clear_deferred();
             acq.shadow.clear_step_times();
             out.say(console::reply_lit(console::lit!(b"LOOP CLEARED")));
-        }
-        // no parser of this build makes these (console/Cargo.toml)
-        #[cfg(not(feature = "debug-deep"))]
-        LoopCmd::Sums
-        | LoopCmd::Stages
-        | LoopCmd::Bins
-        | LoopCmd::Ready
-        | LoopCmd::Ev
-        | LoopCmd::Bands => {}
+        } // no parser of this build makes these (console/Cargo.toml)
     }
 }

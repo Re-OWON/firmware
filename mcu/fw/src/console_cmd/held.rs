@@ -50,8 +50,7 @@ pub(super) fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
 }
 
 /// `ETS?`: the Hold's ETS facts (scope-core hold_ets.rs `Hold::ets_report`).
-#[cfg(feature = "debug-deep")]
 pub(super) fn ets_query_reply(out: &mut Line, acq: &mut AcqState) {
     let r = acq.shadow.hold().ets_report();
-    out.say(reply::ets_status(r.state.name(), r.filled, r.total, r.fed, r.rejected, &r.hist))
+    out.say(reply::ets_status(r.state.name(), r.filled, r.total, r.fed, r.rejected, &r.hist));
 }

@@ -354,7 +354,7 @@ pub(crate) struct DiagState {
     /// shadow step times per step tag (LOOP? slowest step + tag, LOOP STEPS / NS / SUMS)
     pub(crate) steps: app::diag::StepStats,
     /// cycle sums + calls per main-loop pass stage (main.rs `main_pass`; LOOP STAGES?, reset by LOOP CLEAR)
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     pub(crate) stages: app::diag::StageStats,
     pub(crate) max_pass_sh_us: u32,
     /// Sweep time (`UiState::pass_sw_us`) of the slowest pass (latched next to `max_pass_sh_us`: LOOP SWEEP?
@@ -382,10 +382,7 @@ impl DiagState {
     pub(crate) fn clear_statistics(&mut self) {
         self.loop_stat = console::loop_stat::LoopStat::new();
         self.steps = app::diag::StepStats::new();
-        #[cfg(feature = "debug-deep")]
-        {
-            self.stages = app::diag::StageStats::new();
-        }
+        self.stages = app::diag::StageStats::new();
         (self.max_pass_sh_us, self.max_pass_sw_us, self.max_sw_us) = (0, 0, 0);
     }
 }

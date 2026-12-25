@@ -461,7 +461,7 @@ pub(crate) fn selfcal_query(s: &[u8]) -> Option<(u8, scope_core::selfcal::Cell)>
 }
 
 /// `SCAL HALF?` arguments `<1|2> <range> [SWEEP]`.
-#[cfg(feature = "debug-deep")]
+#[cfg(feature = "debug-cmds")]
 pub(crate) fn half_gain_probe(s: &[u8]) -> Option<SelfcalCmd> {
     use scope_core::fe::{RANGE_MAX, RANGE_MIN};
     let mut w = Words::strict(s);

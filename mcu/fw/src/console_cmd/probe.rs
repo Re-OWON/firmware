@@ -3,12 +3,12 @@ use crate::Hw;
 use crate::console_cmd::dset;
 use crate::pass::state::{Pending, UiState, UsbState};
 use console::reply::bus as reply;
-use console::{Action, Line, ProbeCmd};
+use console::{Line, ProbeCmd};
 use fpgamap::Bus as _;
 
 /// Console lines of the bus probes: FPGA image state, DMA paths, register read / write.
 #[inline(never)]
-#[cfg_attr(not(feature = "debug-deep"), expect(unused_variables, reason = "only DMA? uses usb"))]
+#[cfg_attr(not(feature = "debug-cmds"), expect(unused_variables, reason = "only DMA? uses usb"))]
 pub(super) fn console_probe(
     out: &mut Line,
     cmd: ProbeCmd,
@@ -31,7 +31,7 @@ pub(super) fn console_probe(
                 image_kind,
             ));
         }
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         ProbeCmd::DmaRead => dma_read_reply(out, hw, ui, usb),
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::RegRead(reg) => out.say(reply::reg(reg, hw.fpga.read_raw(reg))),
@@ -53,21 +53,19 @@ pub(super) fn console_probe(
             out.say(reply::dset(d, ctl, wt));
         }
         // Row busread: n CPU reads alternating 0xBE / 0x06 (a test command: loop-exempt pass)
-        a @ ProbeCmd::BusReadTest(n) => {
-            pending.loop_exempt |= console::holds_pass(&Action::Probe(a));
+        ProbeCmd::BusReadTest(n) => {
+            pending.loop_exempt = true;
             let timing = hw.fpga.ungated().write_timing();
             bus_read_test(out, hw.clock, &mut hw.fpga, timing, n);
         }
         // no parser of this build makes these (console/Cargo.toml)
-        #[cfg(not(feature = "debug-deep"))]
-        ProbeCmd::DmaRead => {}
         #[cfg(not(feature = "debug-cmds"))]
-        ProbeCmd::RegRead(_) | ProbeCmd::RegWrite(..) => {}
+        ProbeCmd::DmaRead | ProbeCmd::RegRead(_) | ProbeCmd::RegWrite(..) => {}
     }
 }
 
 /// `DMA?`: 64 DMA reads of the design-up register against the CPU reads, with the sector buffer lent by the drive.
-#[cfg(feature = "debug-deep")]
+#[cfg(feature = "debug-cmds")]
 #[inline(never)]
 fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState) {
     // 64 DMA reads of the design-up register 0x49 between two
@@ -92,7 +90,9 @@ fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState)
     // all three writes land on dst[0] (fixed address), nothing beyond it.
     let r_dst = unsafe { hw.dma.write_fixed16(&[1, 2, 3], dst.as_mut_ptr()) };
     // SAFETY: the transfer has ended (write_fixed16 returned); plain RAM.
-    let dst_now = unsafe { [core::ptr::read_volatile(&dst[0]), core::ptr::read_volatile(&dst[1])] };
+    let dst_now = unsafe {
+        [core::ptr::read_volatile(&raw const dst[0]), core::ptr::read_volatile(&raw const dst[1])]
+    };
     let fixed_dst = dst_now == [3, CANARY];
     // (a DMA write does not pass the bus gate: only on this fw's image)
     let r_w = if ui.image.is_match() {
@@ -138,7 +138,7 @@ fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState)
         gray: gray_ok,
         kind: ui.image.kind(),
         row_92: ui.image.kind().map(|k| fpgamap::image::has_row(k, 0x92)),
-    }))
+    }));
 }
 
 // The loop of `XR` reloads no watchdog: its most reads stay below a tenth of the ~19 s, at 1 us a

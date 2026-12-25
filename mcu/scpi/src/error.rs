@@ -31,6 +31,8 @@ errors! {
     COMMAND_HEADER = -110 "Command header error";
     UNDEFINED_HEADER = -113 "Undefined header";
     NUMERIC_DATA = -120 "Numeric data error";
+    INVALID_SUFFIX = -131 "Invalid suffix";
+    SUFFIX_NOT_ALLOWED = -138 "Suffix not allowed";
     STRING_DATA = -150 "String data error";
     INVALID_BLOCK_DATA = -161 "Invalid block data";
     EXECUTION = -200 "Execution error";

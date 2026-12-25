@@ -171,7 +171,7 @@ impl Store {
             // A value that the newest valid record stored as none (console SCAL CLEAR) does not
             // come back from the block of an older copy; a block that is torn or missing there (a
             // power cut during the write) still does. Without a valid record (another VERSION,
-            // damage) the newest copy with the block wins as before.
+            // damage) the newest copy with the block wins.
             let seq = self.seq;
             let keep = |s: u32, k: usize| !(found && gone[k] && newer(seq, s));
             (o.selfcal, o.selfcal_on) = (None, None);

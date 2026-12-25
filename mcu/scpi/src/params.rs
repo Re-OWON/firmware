@@ -251,14 +251,14 @@ impl<'a> Params<'a> {
         self.next_param().ok_or(Error::MISSING_PARAMETER)
     }
 
-    /// Required plain numeric item: a suffix is -224 (no suffix error class in the queue table), nothing is taken
+    /// Required plain numeric item: a suffix is -138, nothing is taken
     /// from it (`LOAD 1k` is not 1 ohm); -104 for another type. Items with a unit use `number_unit` or `scaled`.
     pub fn number(&mut self) -> Result<Dec, Error> {
         self.number_unit("")
     }
 
     /// Required numeric item that takes the one unit `unit` without a multiplier (`%`, `DIV`; case-insensitive,
-    /// whitespace before it allowed) or no suffix; any other suffix = -224. `""` = no unit (`number`).
+    /// whitespace before it allowed) or no suffix; any other suffix = -131. `""` = no unit (`number`).
     pub fn number_unit(&mut self, unit: &str) -> Result<Dec, Error> {
         match self.required()? {
             Param::Number { value, suffix }
@@ -266,7 +266,8 @@ impl<'a> Params<'a> {
             {
                 Ok(value)
             }
-            Param::Number { .. } => Err(Error::ILLEGAL_PARAMETER_VALUE),
+            Param::Number { .. } if unit.is_empty() => Err(Error::SUFFIX_NOT_ALLOWED),
+            Param::Number { .. } => Err(Error::INVALID_SUFFIX),
             _ => Err(Error::DATA_TYPE),
         }
     }
@@ -274,8 +275,7 @@ impl<'a> Params<'a> {
     /// Required numeric item in one of `units` (e.g. `&["V"]`, `&["S"]`, `&["HZ"]`), the suffix's multiplier applied
     /// (IEEE 488.2 7.7.3, case-insensitive: EX PE T G MA K M U N P F A; "MHZ" / "MOHM" = mega; a bare "A" / "MA" is an
     /// ampere, refused unless `units` has it). No suffix = the base
-    /// unit; a multiplier without a unit is allowed (`1m`); another unit = -131 is folded into -224 (no suffix error
-    /// class in the queue table). -104 for another type.
+    /// unit; a multiplier without a unit is allowed (`1m`); another unit = -131. -104 for another type.
     pub fn scaled(&mut self, units: &[&str]) -> Result<Dec, Error> {
         let (value, suffix) = match self.required()? {
             Param::Number { value, suffix } => (value, suffix),
@@ -298,7 +298,7 @@ impl<'a> Params<'a> {
             && !units.is_empty()
             && (prefix.eq_ignore_ascii_case("A") || prefix.eq_ignore_ascii_case("MA"))
         {
-            return Err(Error::ILLEGAL_PARAMETER_VALUE);
+            return Err(Error::INVALID_SUFFIX);
         }
         // power-of-ten exponent of each multiplier
         const MULT: [(&str, i8); 12] = [
@@ -323,7 +323,7 @@ impl<'a> Params<'a> {
             MULT.iter()
                 .find(|(p, _)| prefix.eq_ignore_ascii_case(p))
                 .map(|m| m.1)
-                .ok_or(Error::ILLEGAL_PARAMETER_VALUE)?
+                .ok_or(Error::INVALID_SUFFIX)?
         };
         Ok(Dec { exp: value.exp.saturating_add(i32::from(shift)), ..value })
     }
@@ -358,17 +358,13 @@ impl<'a> Params<'a> {
     }
 
     /// Required boolean (SCPI-99 7.3): ON / OFF or a number without suffix (non-zero after rounding = true).
-    #[expect(
-        clippy::match_same_arms,
-        reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
-    )]
     pub fn boolean(&mut self) -> Result<bool, Error> {
         match self.required()? {
             Param::Mnemonic(m) if m.eq_ignore_ascii_case("ON") => Ok(true),
             Param::Mnemonic(m) if m.eq_ignore_ascii_case("OFF") => Ok(false),
             Param::Mnemonic(_) => Err(Error::ILLEGAL_PARAMETER_VALUE),
             Param::Number { value, suffix: "" } => Ok(value.ratio(Scale::ONE, 1) != 0),
-            Param::Number { .. } => Err(Error::ILLEGAL_PARAMETER_VALUE),
+            Param::Number { .. } => Err(Error::SUFFIX_NOT_ALLOWED),
             _ => Err(Error::DATA_TYPE),
         }
     }

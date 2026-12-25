@@ -29,9 +29,7 @@
 //! loop_stat.rs (the main-loop time histogram);
 //! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the
 //! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
-//! line is `ERR unknown command` (the command types stay; no parser makes them). Feature debug-deep
-//! (default on; implies debug-cmds; list and rule: console/Cargo.toml): words no host tool or
-//! script names.
+//! line is `ERR unknown command` (the command types stay; no parser makes them).
 
 use scope_core::fft::Fft;
 use scope_core::fft::FftRequest;
@@ -64,7 +62,7 @@ pub mod reply;
 
 use args::*;
 pub use args::{BusWriteTest, GenModCmd, XW_MAX_FRAMES, XwMode};
-pub use gate::{ReadBack, Refusal, holds_pass};
+pub use gate::{ReadBack, Refusal};
 use parse::*;
 
 /// The workspace version (mcu/Cargo.toml): the `ID?` reply, the `*IDN?` version field, About.
@@ -923,8 +921,6 @@ pub const XR_MAX_READS: u32 = 250_000;
 
 #[cfg(all(test, feature = "debug-cmds"))]
 mod tests;
-#[cfg(all(test, feature = "debug-cmds", not(feature = "debug-deep")))]
-mod tests_deep;
 #[cfg(test)]
 mod tests_garbage;
 #[cfg(all(test, not(feature = "debug-cmds")))]
