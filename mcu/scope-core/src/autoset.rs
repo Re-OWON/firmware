@@ -186,8 +186,8 @@ impl Levels {
         }
     }
 
-    /// These levels and those of the record `new`; of two levels the one that is further out by more
-    /// than the offset of its range.
+    /// These levels and those of the record `new`; of two levels the one that is further
+    /// out by more than the offset of its range.
     fn with(mut self, new: Levels) -> Levels {
         if new.lo_uv() + offset_uv(new.lo_range) < self.lo_uv() + offset_uv(self.lo_range) {
             (self.lo_centi_code, self.lo_range) = (new.lo_centi_code, new.lo_range);
@@ -309,6 +309,23 @@ impl Autoset {
         fresh_ms(s).saturating_add(if uneven { UNEVEN_MS } else { 0 })
     }
 
+    /// The source is final in `n`: true = the other channel `ch` needs another pass, at the
+    /// timebase `own_tb` that shows its signal or, `beside_signal`, a longer time after this one.
+    fn last_look(
+        &mut self,
+        ch: ChannelId,
+        own_tb: Option<u8>,
+        beside_signal: bool,
+        n: &mut Setup,
+    ) -> bool {
+        let Some(own_tb) = own_tb else {
+            return beside_signal && self.uneven_look(ch, &mut n.ch[ch.index()]);
+        };
+        self.hidden_fit = Some(HiddenFit { ch, source_tb: n.tb });
+        n.tb = own_tb;
+        true
+    }
+
     /// Once per AUTO, before it ends: true = channel `ch`, final as `fitted`, stayed at one level
     /// off GND, and gets a look that waits longer. It has the smallest range measured at, where
     /// the level on the other side of GND is the most codes away.
@@ -416,14 +433,11 @@ impl Autoset {
             }
         } else if self.pass < MAX_PASSES {
             let ch = n.trig_source.other();
-            let hidden = m[ch.index()].filter(|_| s.ch[ch.index()].on && !self.fitted[ch.index()]);
-            let own_tb = hidden.and_then(|cm| cm.hidden_until(s.tb));
-            if let Some(own_tb) = own_tb.or(slow[ch.index()].then_some(TB_SLOW)) {
-                self.hidden_fit = Some(HiddenFit { ch, source_tb: n.tb });
-                n.tb = own_tb;
-                return Step::Again(n);
-            }
-            if periodic[n.trig_source.index()] && self.uneven_look(ch, &mut n.ch[ch.index()]) {
+            let own_tb = m[ch.index()].filter(|_| s.ch[ch.index()].on).and_then(|cm| {
+                let hidden = cm.hidden_until(s.tb).filter(|_| !self.fitted[ch.index()]);
+                hidden.or(slow[ch.index()].then_some(TB_SLOW))
+            });
+            if self.last_look(ch, own_tb, periodic[n.trig_source.index()], &mut n) {
                 return Step::Again(n);
             }
         }
@@ -1516,8 +1530,8 @@ mod tests {
         assert!(done, "Done by MAX_PASSES");
     }
 
-    /// Beside a small fast signal (5 codes at 1 V/div) and a normal one, a sine of `codes` and `hz`,
-    /// slower than the counter measures, ends whole on the screen and at least 1 division tall
+    /// Beside a small fast signal (5 codes at 1 V/div) and a normal one, a sine of `codes` and
+    /// `hz`, slower than the counter measures, ends whole on the screen and at least 1 division tall
     /// after `most_ms` or less. In 1 of 20 starts at most, every pass meets it near one level, as
     /// it would a rail.
     fn slow_signal_is_fitted_beside_a_fast_one(hz: f64, codes: f64, noise: [u8; 3], most_ms: u32) {
@@ -1553,8 +1567,8 @@ mod tests {
     }
 
     /// The passes at even distances meet it at one level, the longer one at another. It can clip in
-    /// two passes at `TB_SLOW` before the one that fits it. Without noise of 4 codes, which can read
-    /// as a period (then `MAX_PASSES` ends AUTO).
+    /// two passes at `TB_SLOW` before the one that fits it. Without noise of 4 codes, which can
+    /// read as a period (then `MAX_PASSES` ends AUTO).
     #[test]
     fn a_signal_with_a_period_of_one_pass_is_fitted_beside_a_fast_one() {
         for (hz, codes) in [(1.1, 14.0), (1.0526, 14.0), (1.0526, 190.0), (1.0, 30.0), (1.0, 80.0)]
