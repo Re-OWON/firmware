@@ -74,9 +74,9 @@ impl GenMod {
     /// Modulation period in DAC clocks (Sweep, AM, FM; the others have none).
     pub(super) fn period_clocks(&self) -> u64 {
         match self.mode {
-            ModMode::Sweep => u64::from(self.sweep_ms) * (DAC_HZ / 1000),
+            ModMode::Sweep => u64::from(self.sweep_ms.get()) * (DAC_HZ / 1000),
             _ => {
-                let rate = u64::from(self.rate_dhz);
+                let rate = u64::from(self.rate_dhz.get());
                 (DAC_HZ * 10 + rate / 2) / rate
             }
         }

@@ -916,10 +916,10 @@ fn sweep_rows() {
     assert_eq!((l.as_str(), v.as_str()), ("Stop", "10.000kHz"));
     // Digit edit: the cursor at 1 kHz, Up +1 kHz; Left moves to the 10 kHz digit.
     g.key(Key::Up);
-    assert_eq!(g.modulation().f2_hz(), 11_000);
+    assert_eq!(g.modulation().stop_hz(), 11_000);
     g.key(Key::Left);
     g.key(Key::Down);
-    assert_eq!(g.modulation().f2_hz(), 1_000);
+    assert_eq!(g.modulation().stop_hz(), 1_000);
     // F2: Time (1 ms .. 100 s).
     assert_eq!(g.key(Key::F2), GenEvent::Redraw);
     assert_eq!(vw(&g).alternate(), Some("Stop"));
@@ -954,7 +954,7 @@ fn sweep_rows() {
     g.s.set_mod(ModField::Stop, 29_999_999);
     press(&mut g, Key::Left, 7);
     press(&mut g, Key::Up, 3);
-    assert_eq!(g.modulation().f2_hz(), 30_000_000);
+    assert_eq!(g.modulation().stop_hz(), 30_000_000);
 }
 
 #[test]
@@ -1005,24 +1005,24 @@ fn fm_rows() {
     assert_eq!(lim, 999);
     // the mode starts with the deviation the output has (not the 10 kHz of power-up): Up at the
     // limit does not move it
-    assert_eq!(g.modulation().f2_hz(), lim);
+    assert_eq!(g.modulation().dev_hz(), lim);
     g.key(Key::Up);
-    assert_eq!(g.modulation().f2_hz(), lim);
+    assert_eq!(g.modulation().dev_hz(), lim);
     press(&mut g, Key::Right, 3);
     g.key(Key::Down);
-    assert_eq!(g.modulation().f2_hz(), 998);
+    assert_eq!(g.modulation().dev_hz(), 998);
     // A 10 MHz carrier allows more: limit = min(fc, max - fc) = 10 MHz at most.
     g.s.set(Field::Freq, 10_000_000_000_000); // uHz
     g.key(Key::Up);
-    assert_eq!(g.modulation().f2_hz(), 999);
+    assert_eq!(g.modulation().dev_hz(), 999);
     press(&mut g, Key::Left, 3);
     press(&mut g, Key::Up, 12);
-    assert_eq!(g.modulation().f2_hz(), 12_999);
+    assert_eq!(g.modulation().dev_hz(), 12_999);
     let lim = scope_core::gen_settings::GenMod::dev_limit_hz(g.f_uhz(), g.shape().max_uhz());
     assert_eq!(lim, 9_999_999); // fc - 0.1 Hz resolution
     press(&mut g, Key::Left, 4);
     press(&mut g, Key::Up, 5);
-    assert_eq!(g.modulation().f2_hz(), lim);
+    assert_eq!(g.modulation().dev_hz(), lim);
     // Rate as in AM.
     g.key(Key::F2);
     assert_eq!(rowv(&g, sel), ("Rate".into(), "1.0Hz".into()));

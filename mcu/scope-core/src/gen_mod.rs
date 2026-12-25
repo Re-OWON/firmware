@@ -69,6 +69,33 @@ pub const BURST_US_MAX: u32 = (u32::MAX as u64 / (DAC_HZ / 1_000_000)) as u32;
 /// Highest sweep stop / FM deviation frequency (Hz): the sine maximum.
 pub const F2_HZ_MAX: u32 = 30_000_000;
 
+/// A value below 2^24 in 3 bytes without alignment: the screen copies and the SCPI queue hold the
+/// modulation several times.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct U24([u8; 3]);
+
+impl U24 {
+    const MAX: u32 = 0xFF_FFFF;
+
+    /// `v` cut to `MAX`.
+    const fn new(v: u32) -> U24 {
+        let [a, b, c, _] = if v > U24::MAX { U24::MAX } else { v }.to_le_bytes();
+        U24([a, b, c])
+    }
+    const fn get(self) -> u32 {
+        let [a, b, c] = self.0;
+        u32::from_le_bytes([a, b, c, 0])
+    }
+}
+
+impl core::fmt::Debug for U24 {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.get().fmt(f)
+    }
+}
+
+const _: () = assert!(RATE_DHZ_MAX <= U24::MAX && SWEEP_MS_MAX <= U24::MAX);
+
 /// Modulation settings (24 B, volatile like the other generator settings: RAM only, in no settings file).
 /// Every field is written only by its clamping setter (`mod_step` / `burst_regs` clamp no more).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,13 +108,15 @@ pub struct GenMod {
     /// Burst cycles per burst.
     count: u16,
     /// AM / FM modulating rate, 0.1 Hz steps (10 = 1.0 Hz).
-    rate_dhz: u32,
+    rate_dhz: U24,
     /// Sweep time in ms (the sweep engine input, `mod_step`).
-    sweep_ms: u32,
+    sweep_ms: U24,
     /// Burst period in us (the FPGA burst period register, `burst_regs`).
     burst_us: u32,
-    /// Sweep stop frequency, or the FM peak deviation (Hz).
-    f2_hz: u32,
+    /// Sweep stop frequency (Hz).
+    stop_hz: u32,
+    /// FM peak deviation (Hz).
+    dev_hz: u32,
 }
 
 /// Highest noise level (gen_mode [5:3]).
@@ -101,10 +130,11 @@ impl GenMod {
             flags: 0,
             depth: 500,
             count: 1,
-            rate_dhz: 10,
-            sweep_ms: 1000,
+            rate_dhz: U24::new(10),
+            sweep_ms: U24::new(1000),
             burst_us: 1_000_000,
-            f2_hz: 10_000,
+            stop_hz: 10_000,
+            dev_hz: 10_000,
         }
     }
     pub fn mode(&self) -> ModMode {
@@ -121,8 +151,11 @@ impl GenMod {
     pub fn count(&self) -> u16 {
         self.count
     }
-    pub fn f2_hz(&self) -> u32 {
-        self.f2_hz
+    pub fn stop_hz(&self) -> u32 {
+        self.stop_hz
+    }
+    pub fn dev_hz(&self) -> u32 {
+        self.dev_hz
     }
     /// Generator noise level 0..=`NOISE_MAX` (0 = off; gen_mode noise_lvl), kept in `flags` bits 2..=4 (no new field in
     /// the settings). Rides on every gen_mode write (`burst_regs`, `fpgamap::gen::mod_hw`), any modulation mode;
@@ -152,10 +185,10 @@ impl GenMod {
         self.depth = permille.min(u32::from(DEPTH_MAX)) as u16;
     }
     pub fn rate_dhz(&self) -> u32 {
-        self.rate_dhz
+        self.rate_dhz.get()
     }
     pub fn set_rate_dhz(&mut self, dhz: u32) {
-        self.rate_dhz = dhz.clamp(RATE_DHZ_MIN, RATE_DHZ_MAX);
+        self.rate_dhz = U24::new(dhz.clamp(RATE_DHZ_MIN, RATE_DHZ_MAX));
     }
 
     /// Cuts the count to what the carrier `f_uhz` allows, then lifts the period to the new minimum.
@@ -163,15 +196,19 @@ impl GenMod {
     pub fn fit_to_carrier(&mut self, f_uhz: u64) {
         self.set_count(u32::from(self.count), f_uhz);
     }
-    /// Sweep stop frequency / FM deviation, 1 Hz ..= 30 MHz (mod_step clamps again to the carrier's range).
-    pub fn set_f2_hz(&mut self, hz: u32) {
-        self.f2_hz = hz.clamp(1, F2_HZ_MAX);
+    /// Sweep stop frequency, 1 Hz ..= 30 MHz (`mod_step` clamps again to the shape's range).
+    pub fn set_stop_hz(&mut self, hz: u32) {
+        self.stop_hz = hz.clamp(1, F2_HZ_MAX);
+    }
+    /// FM peak deviation, 1 Hz ..= 30 MHz (`mod_step` clamps again to the carrier's range).
+    pub fn set_dev_hz(&mut self, hz: u32) {
+        self.dev_hz = hz.clamp(1, F2_HZ_MAX);
     }
     pub fn sweep_time_ms(&self) -> u32 {
-        self.sweep_ms
+        self.sweep_ms.get()
     }
     pub fn set_sweep_time_ms(&mut self, ms: u32) {
-        self.sweep_ms = ms.clamp(SWEEP_MS_MIN, SWEEP_MS_MAX);
+        self.sweep_ms = U24::new(ms.clamp(SWEEP_MS_MIN, SWEEP_MS_MAX));
     }
     pub fn burst_period_us(&self) -> u32 {
         self.burst_us
@@ -233,10 +270,11 @@ impl GenMod {
     /// Field value in its unit.
     pub fn get(&self, f: ModField) -> i64 {
         i64::from(match f {
-            ModField::Stop | ModField::Dev => self.f2_hz,
-            ModField::Time => self.sweep_ms,
+            ModField::Stop => self.stop_hz,
+            ModField::Dev => self.dev_hz,
+            ModField::Time => self.sweep_ms.get(),
             ModField::Depth => u32::from(self.depth),
-            ModField::Rate => self.rate_dhz,
+            ModField::Rate => self.rate_dhz.get(),
             ModField::Cycles => u32::from(self.count),
             ModField::Period => self.burst_us,
         })
@@ -248,7 +286,8 @@ impl GenMod {
         // no field reaches below 0 or past 32 bits
         let v = v.clamp(0, i64::from(u32::MAX)) as u32;
         match f {
-            ModField::Stop | ModField::Dev => self.set_f2_hz(v),
+            ModField::Stop => self.set_stop_hz(v),
+            ModField::Dev => self.set_dev_hz(v),
             ModField::Time => self.set_sweep_time_ms(v),
             ModField::Depth => self.set_depth(v),
             ModField::Rate => self.set_rate_dhz(v),
@@ -259,9 +298,9 @@ impl GenMod {
     }
 }
 
-/// Sweep stop frequency (uHz) of a setting: `m.f2_hz` kept inside the shape's range.
+/// Sweep stop frequency (uHz) of a setting: `m.stop_hz` kept inside the shape's range.
 fn sweep_stop(m: &GenMod, max_uhz: u64) -> u64 {
-    (u64::from(m.f2_hz) * 1_000_000).clamp(MIN_UHZ, max_uhz)
+    (u64::from(m.stop_hz) * 1_000_000).clamp(MIN_UHZ, max_uhz)
 }
 
 /// FM peak deviation (uHz) at the carrier fc (inside the shape's range): `dev_hz` kept inside that range around fc.
@@ -336,7 +375,8 @@ mod tests {
 
     /// The step `t_ms` after the start of a period, with the amplitude of its own settings.
     fn one_step(cal: &GenCal, g: &Gen, m: &GenMod, t_ms: u32) -> ModStep {
-        let period_ms = if m.mode == ModMode::Sweep { m.sweep_ms } else { 10_000 / m.rate_dhz };
+        let period_ms =
+            if m.mode == ModMode::Sweep { m.sweep_ms.get() } else { 10_000 / m.rate_dhz.get() };
         let frac = (u64::from(t_ms) << FRAC_BITS) / u64::from(period_ms);
         mod_step(cal, g, m, mod_amplitude(cal, g, m), frac as u32)
     }
@@ -401,7 +441,7 @@ mod tests {
         m.set_rate_dhz(5_000_000);
         assert_eq!(m.rate_dhz(), 200_000);
         m.set_sweep_time_ms(0);
-        assert_eq!((m.sweep_time_ms(), m.sweep_ms), (1, 1));
+        assert_eq!((m.sweep_time_ms(), m.sweep_ms.get()), (1, 1));
         m.set_sweep_time_ms(10_000_000);
         assert_eq!(m.sweep_time_ms(), 100_000);
         m.set_count(0, 10_000_000_000);
@@ -414,10 +454,13 @@ mod tests {
         assert_eq!(m.depth, 0);
         m.set_depth(5000);
         assert_eq!(m.depth, 1000);
-        m.set_f2_hz(0);
-        assert_eq!(m.f2_hz, 1);
+        m.set_stop_hz(0);
+        m.set_dev_hz(0);
+        assert_eq!((m.stop_hz, m.dev_hz), (1, 1));
         m.set(ModField::Stop, 1 << 40, MIN_UHZ);
-        assert_eq!(m.f2_hz, 30_000_000);
+        assert_eq!((m.stop_hz, m.dev_hz), (30_000_000, 1));
+        m.set(ModField::Dev, 1 << 40, MIN_UHZ);
+        assert_eq!(m.dev_hz, 30_000_000);
         // burst period: at least N cycles + 1 clock (10 kHz: 100 us per cycle, +1 clock rounds up to 301 us)
         m.set_count(3, 10_000_000_000);
         m.set_burst_period_us(1, 10_000_000_000);
@@ -458,7 +501,7 @@ mod tests {
     fn sweep(f2_hz: u32, ms: u32, log: bool) -> GenMod {
         let mut m = GenMod::new();
         m.mode = ModMode::Sweep;
-        m.f2_hz = f2_hz;
+        m.stop_hz = f2_hz;
         m.set_sweep_time_ms(ms);
         m.set_log(log);
         m
@@ -667,7 +710,7 @@ mod tests {
     fn fm(dev_hz: u32, rate_dhz: u16) -> GenMod {
         let mut m = GenMod::new();
         m.mode = ModMode::Fm;
-        m.set_f2_hz(dev_hz);
+        m.set_dev_hz(dev_hz);
         m.set_rate_dhz(u32::from(rate_dhz));
         m
     }

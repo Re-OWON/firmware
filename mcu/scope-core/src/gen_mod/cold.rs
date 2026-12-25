@@ -16,10 +16,10 @@ pub(super) fn log2_q16(f: u64) -> i64 {
 }
 
 /// Phase step and gain of the modulation at the position `frac` of its period (0 ..= 1 <<
-/// `FRAC_BITS`). Off and Burst return the carrier values of `regs`. Sweep: g.f_uhz -> m.f2_hz
+/// `FRAC_BITS`). Off and Burst return the carrier values of `regs`. Sweep: g.f_uhz -> m.stop_hz
 /// (linear or log), gain from the flatness line at the instantaneous frequency. AM: gain =
 /// carrier x (1 + d s) / (1 + d), the peak is the set amplitude. FM: phase = carrier + deviation
-/// x s (m.f2_hz = deviation, kept inside the shape's range). `amp_mv` = `mod_amplitude` of the
+/// x s (m.dev_hz, kept inside the shape's range). `amp_mv` = `mod_amplitude` of the
 /// same settings.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -50,7 +50,7 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, amp_mv: NonZeroU16, frac: u32
         }
         ModMode::Fm => {
             let s = mod_wave(frac);
-            let dev = fm_deviation(m.f2_hz, fc, max);
+            let dev = fm_deviation(m.dev_hz, fc, max);
             let p = phase_step(fc) as i64 + phase_step(dev) as i64 * s / S_ONE;
             let p = p.clamp(phase_step(MIN_UHZ) as i64, phase_step(max) as i64);
             let f = (fc as i64 + dev as i64 * s / S_ONE) as u64;
@@ -77,7 +77,7 @@ pub fn mod_reach(fc_uhz: u64, max_uhz: u64, m: &GenMod) -> (u64, u64) {
             (fc.min(f2), fc.max(f2))
         }
         ModMode::Fm => {
-            let dev = fm_deviation(m.f2_hz, fc, max_uhz);
+            let dev = fm_deviation(m.dev_hz, fc, max_uhz);
             (fc - dev, fc + dev)
         }
         ModMode::Off | ModMode::Burst | ModMode::Am => (fc, fc),

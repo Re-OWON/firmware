@@ -457,7 +457,7 @@ fn generator_setters() -> Vec<Setter> {
             g.set_mod(ModField::Rate, dhz);
         }),
         gen_setter!(":FUNCtion:FM:DEViation", HZ, 0, 9e18, 30_000_000, |g, hz| {
-            g.set_mod(ModField::Stop, hz);
+            g.set_mod(ModField::Dev, hz);
         }),
         gen_setter!(":FUNCtion:FM:FREQuency", HZ, 1, 9e18, 1_000_000, |g, dhz| {
             g.set_mod(ModField::Rate, dhz);

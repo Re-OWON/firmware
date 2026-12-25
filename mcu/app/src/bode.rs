@@ -6,7 +6,7 @@
 //! the generator cannot play ends with the reason in the note line; while a file load runs the
 //! sweep waits. The fw plots the returned points into the Trend ring (hold::Hold::trend_push) and
 //! keeps the measure Trend from pushing while the plot owns the lane (`bode_plot`).
-use crate::command::{App, Command, Ports};
+use crate::command::{App, Ports};
 use scope_core::bode::{Point, Step};
 use scope_core::gen_settings::{Field, GenSettings};
 use scope_core::measure::{self, Kind, Value};
@@ -124,10 +124,11 @@ impl App {
     /// What a settings record holds of the generator: while a sweep runs the values from before Go,
     /// not the sweep's points.
     pub fn saved_gen_bytes(&self) -> scope_core::gen_settings::GenSaved {
-        match self.bode.gen_before() {
-            Some(before) => self.gen.saved_bytes_with(before),
-            None => self.gen.saved_bytes(),
+        let mut gen = *self.gen;
+        if self.bode.active() {
+            self.bode.give_back(&mut gen);
         }
+        gen.saved_bytes()
     }
 
     /// The generator back to the settings from before Go (the user's changes during the sweep stay,
@@ -144,7 +145,6 @@ impl App {
 
     /// The generator at `f_uhz` (output on with `on`, else as it is); false = refused (a file load runs, write failed).
     fn bode_gen<P: Ports>(&mut self, ports: &mut P, f_uhz: u64, on: bool) -> bool {
-        self.bode.adopt_user_changes(&self.gen);
         let mut next = *self.gen;
         next.set(Field::Freq, f_uhz as i64);
         next.on |= on;
@@ -153,7 +153,8 @@ impl App {
 
     /// The generator becomes `next`; false = refused.
     fn bode_write<P: Ports>(&mut self, ports: &mut P, next: GenSettings) -> bool {
-        let written = self.apply(Command::Gen(next), ports).is_ok();
+        let before = *self.gen;
+        let written = self.gen_put(ports, &before, next).is_ok();
         // a refused write leaves its settings: still the sweep's
         self.bode.wrote(&self.gen);
         written
@@ -164,7 +165,7 @@ impl App {
 mod tests {
     extern crate std;
     use super::*;
-    use crate::command::FftView;
+    use crate::command::{Command, FftView};
     use crate::command_tests::Unit;
     use core::num::NonZeroU32;
     use scope_core::bode::step_of;
@@ -681,6 +682,33 @@ mod tests {
         assert_eq!(*u.app.gen, want);
     }
 
+    /// A sweep from 100 Hz cuts the FM Deviation of a 100 kHz carrier: the end and Stop give it
+    /// back; one the user sets during the sweep stays.
+    #[test]
+    fn the_deviation_is_back_after_the_sweep_unless_the_user_set_it() {
+        let mut before = GenSettings::new();
+        before.set(Field::Freq, 100_000_000_000);
+        before.set_mod_mode(ModMode::Fm);
+        before.set_mod(ModField::Dev, 5_000);
+        before.on = true;
+        let mut u = go_from(before, 1, 1); // 100 Hz .. 10 kHz
+        tick(&mut u, false);
+        assert_eq!(u.app.gen.modulation().get(ModField::Dev), 99, "the first point cuts it");
+        run_to_end(&mut u);
+        assert_eq!(*u.app.gen, before, "the end");
+        midway_then(before, 1, 1, |u| {
+            u.app.settings.set_bode_running(false);
+            tick(u, false);
+        });
+        let mut u = go_from(before, 1, 1);
+        tick(&mut u, false);
+        u.scpi(":FUNCtion:FM:DEViation 50");
+        run_to_end(&mut u);
+        let mut want = before;
+        want.set_mod(ModField::Dev, 50);
+        assert_eq!(*u.app.gen, want, "the user's");
+    }
+
     /// What the settings saver records of the generator (`Saver::note`).
     fn recorded_gen(app: &App) -> scope_core::gen_settings::GenSaved {
         app.saved_gen_bytes()
@@ -766,6 +794,64 @@ mod tests {
             let mut want = before;
             want.set(Field::Freq, 3_000_000_000);
             assert_eq!(*u.app.gen, want, "scpi {by_scpi}");
+        }
+    }
+
+    /// Go with `before` from 100 Hz to 1 MHz, the messages of the user above 100 kHz (each one an
+    /// edit, with points between them), then Stop.
+    fn swept_with_edits(before: GenSettings, edits: &[&str]) -> GenSettings {
+        let mut u = go_from(before, 1, 3);
+        run_above_100_khz(&mut u);
+        for edit in edits {
+            let shown = *u.app.gen;
+            u.scpi(edit);
+            assert_ne!(*u.app.gen, shown, "{edit}");
+            point(&mut u);
+        }
+        assert!(u.app.bode.active(), "the sweep goes on");
+        u.app.settings.set_bode_running(false);
+        tick(&mut u, false);
+        *u.app.gen
+    }
+
+    /// A Duty the user sets during the sweep cuts both edges at the point, a Rise the Fall: only
+    /// the value set is the user's, the cut ones come back as far as the carrier allows.
+    #[test]
+    fn a_value_cut_by_an_edit_during_the_sweep_comes_back() {
+        let before = pulse_before(); // 1 kHz, Rise = Fall = 100 us
+        let mut want = before;
+        want.set(Field::Duty, 100);
+        assert_eq!(swept_with_edits(before, &[":FUNC:DTYC 100"]), want, "Duty 10 %");
+        assert_eq!((want.get(Field::Rise), want.get(Field::Fall)), (100_000, 100_000));
+        let edits = [":FUNC:DTYC 100", ":FUNC:DTYC 500"];
+        assert_eq!(swept_with_edits(before, &edits), before, "there and back");
+        // the Rise takes the room of the Fall at the point (4 us of 5 us)
+        let mut want = before;
+        want.set(Field::Rise, 1_000);
+        let edits = [":FUNC:DTYC 200", ":FUNC:RIS 0.000001", ":FUNC:DTYC 500"];
+        assert_eq!(swept_with_edits(before, &edits), want, "Rise 1 us");
+    }
+
+    /// Duty 30 % leaves both edges 600 us at 1 kHz: a Rise the user sets during the sweep fits
+    /// alone, not with the edge from before Go. That one gives way, as in an edit without a sweep.
+    #[test]
+    fn an_edge_set_during_the_sweep_is_not_cut_in_favour_of_the_other() {
+        for (edit, set, other) in [
+            (":FUNC:RIS 0.0004", Field::Rise, Field::Fall),
+            (":FUNC:FAL 0.0004", Field::Fall, Field::Rise),
+        ] {
+            let mut before = pulse_before();
+            before.set(Field::Duty, 300);
+            before.set(set, 0);
+            before.set(other, 450_000);
+            let mut u = go_from(before, 1, 3);
+            tick(&mut u, false);
+            u.scpi(edit); // at 100 Hz both fit
+            assert_eq!((u.app.gen.get(set), u.app.gen.get(other)), (400_000, 450_000));
+            point(&mut u);
+            u.app.settings.set_bode_running(false);
+            tick(&mut u, false);
+            assert_eq!((u.app.gen.get(set), u.app.gen.get(other)), (400_000, 200_000), "{edit}");
         }
     }
 

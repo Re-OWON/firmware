@@ -1842,13 +1842,13 @@ fn gen_file_revert_gives_the_modulation_back() {
             g.set_mod_mode(ModMode::Fm);
             g.set_mod(ModField::Dev, 1_000_000);
         });
-        assert_eq!(u.app.gen_settings().modulation().f2_hz(), 1_000_000);
+        assert_eq!(u.app.gen_settings().modulation().dev_hz(), 1_000_000);
         gen_select_file(&mut u);
-        assert_eq!(u.app.gen_settings().modulation().f2_hz(), 1, "cut to the file limit");
+        assert_eq!(u.app.gen_settings().modulation().dev_hz(), 1, "cut to the file limit");
         assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
         let s = u.app.gen_settings();
         assert_eq!(
-            (s.f_uhz(), s.modulation().f2_hz()),
+            (s.f_uhz(), s.modulation().dev_hz()),
             (20_000_000_000_000, 1_000_000),
             "FM, on = {on}"
         );
@@ -1859,11 +1859,11 @@ fn gen_file_revert_gives_the_modulation_back() {
             g.set_mod(ModField::Stop, 20_000_000);
         });
         gen_select_file(&mut u);
-        assert_eq!(u.app.gen_settings().modulation().f2_hz(), 5_000_000);
+        assert_eq!(u.app.gen_settings().modulation().stop_hz(), 5_000_000);
         assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
         let s = u.app.gen_settings();
         assert_eq!(
-            (s.f_uhz(), s.modulation().f2_hz()),
+            (s.f_uhz(), s.modulation().stop_hz()),
             (1_000_000_000_000, 20_000_000),
             "Sweep, on = {on}"
         );
@@ -1893,7 +1893,7 @@ fn gen_file_revert_keeps_what_the_user_set_since() {
     assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine).err(), None);
     revert(&mut u);
     let s = u.app.gen_settings();
-    assert_eq!((s.f_uhz(), s.modulation().f2_hz()), (2_000_000_000_000, 1_000_000));
+    assert_eq!((s.f_uhz(), s.modulation().dev_hz()), (2_000_000_000_000, 1_000_000));
     // a frequency and a deviation set: both stay (at the file limit's carrier the deviation has
     // no room)
     let mut u = Unit::boot();
@@ -1904,7 +1904,7 @@ fn gen_file_revert_keeps_what_the_user_set_since() {
     assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine).err(), None);
     revert(&mut u);
     let s = u.app.gen_settings();
-    assert_eq!((s.f_uhz(), s.modulation().f2_hz()), (4_000_000_000_000, 3000));
+    assert_eq!((s.f_uhz(), s.modulation().dev_hz()), (4_000_000_000_000, 3000));
     // a mode set: the f2 stays what the screen shows
     let mut u = Unit::boot();
     fm(&mut u);
@@ -1913,7 +1913,7 @@ fn gen_file_revert_keeps_what_the_user_set_since() {
     assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine).err(), None);
     revert(&mut u);
     let s = u.app.gen_settings();
-    assert_eq!((s.modulation().mode(), s.modulation().f2_hz()), (ModMode::Am, 1));
+    assert_eq!((s.modulation().mode(), s.modulation().dev_hz()), (ModMode::Am, 1));
 }
 
 /// The failed entry onto the Arb kind (F1 from a shape whose Type value still holds a file slot) leaves that shape with

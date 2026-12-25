@@ -96,18 +96,16 @@ pub enum Step {
     Point { point: Point, next: Option<u64> },
 }
 
-/// The sweep state (in the app's state; 24 B).
+/// The sweep state (in the app's state).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sweep {
     start_hz: u32,
     stop_hz: u32,
-    /// The generator values a frequency step clamps, as at Go: what the end, Stop and an error give
-    /// back (`give_back`).
-    before: FreqDependent,
-    /// The same as the sweep left them with its last write (`wrote`): another frequency is the
-    /// user's (`moved`), another value is a change the user made during the sweep (`give_back`
-    /// keeps it).
-    written: FreqDependent,
+    /// What the end, Stop and an error give back (`give_back`): the generator values a frequency
+    /// step cuts, as at Go, with the user's edits since (`edited`).
+    kept: FreqDependent,
+    /// The frequency of the sweep's last write (`wrote`): another one is the user's (`moved`).
+    written_uhz: u64,
     n: u16,
     i: u16,
     /// Fresh updates since the point's step (all) / with both bins at the point's tone.
@@ -129,8 +127,8 @@ impl Sweep {
         Sweep {
             start_hz: 0,
             stop_hz: 0,
-            before: FreqDependent::new(),
-            written: FreqDependent::new(),
+            kept: FreqDependent::new(),
+            written_uhz: 0,
             n: 0,
             i: 0,
             seen: 0,
@@ -154,8 +152,8 @@ impl Sweep {
         *self = Sweep {
             start_hz,
             stop_hz,
-            before: gen,
-            written: gen,
+            kept: gen,
+            written_uhz: gen.f_uhz,
             n,
             i: 0,
             seen: 0,
@@ -189,37 +187,32 @@ impl Sweep {
     /// The generator `gen` as the sweep's write left it (the settings keep it, a refused write
     /// too).
     pub fn wrote(&mut self, gen: &GenSettings) {
-        self.written = gen.freq_dependent();
+        self.written_uhz = gen.f_uhz();
     }
 
     /// A running sweep whose generator frequency `f_uhz` is not the one it wrote (the user's).
     pub fn moved(&self, f_uhz: u64) -> bool {
-        self.active && f_uhz != self.written.f_uhz
+        self.active && f_uhz != self.written_uhz
     }
 
-    /// The generator frequency at Go.
+    /// The generator frequency the end gives back: the one at Go, or the user's since.
     pub fn restore_uhz(&self) -> u64 {
-        self.before.f_uhz
+        self.kept.f_uhz
     }
 
-    /// The generator values from before Go while the sweep runs (None = no sweep): a settings record holds
-    /// these, not the sweep's points.
-    pub fn gen_before(&self) -> Option<&FreqDependent> {
-        self.active.then_some(&self.before)
+    /// The user changed the generator from `before` to `now`: what the edit set is given back at
+    /// the end of a running sweep. Not for the sweep's own writes.
+    pub fn edited(&mut self, before: &GenSettings, now: &GenSettings) {
+        if self.active {
+            now.keep_edit(&mut self.kept, &before.freq_dependent());
+        }
     }
 
-    /// Before a step: a value the user changed since the last write is the one to give back at the
-    /// end.
-    pub fn adopt_user_changes(&mut self, gen: &GenSettings) {
-        self.before.adopt_changes(&self.written, &gen.freq_dependent());
-    }
-
-    /// The end of the sweep: `gen` (the settings, output state as it is) gets back what the sweep's
-    /// frequency steps clamped (Rise, Fall, levels, burst count and period) and the frequency. A
-    /// value the user changed during the sweep stays, the frequency too; what is given back is
-    /// clamped to the frequency that results.
+    /// `gen` (the settings, output state as it is) gets the frequency and the values back that the
+    /// sweep's steps cut: as at Go, or as the user set them since, cut to the frequency that
+    /// results.
     pub fn give_back(&self, gen: &mut GenSettings) {
-        gen.give_back_freq_dependent(&self.before, &self.written);
+        gen.give_back(&self.kept);
     }
 
     /// The current point's frequency (uHz).

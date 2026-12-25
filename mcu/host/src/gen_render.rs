@@ -207,7 +207,7 @@ mod tests {
         for (mode, set) in [
             (ModMode::Off, (|_: &mut GenMod| ()) as fn(&mut GenMod)),
             (ModMode::Sweep, |m| {
-                m.set_f2_hz(5000);
+                m.set_stop_hz(5000);
                 m.set_sweep_time_ms(2500);
                 m.set_log(true);
             }),
@@ -216,7 +216,7 @@ mod tests {
                 m.set_rate_dhz(25);
             }),
             (ModMode::Fm, |m| {
-                m.set_f2_hz(500); // inside the deviation limit of the power-up 1 kHz carrier
+                m.set_dev_hz(500); // inside the deviation limit of the power-up 1 kHz carrier
                 m.set_rate_dhz(40);
             }),
             (ModMode::Burst, |m| {
@@ -243,9 +243,9 @@ mod tests {
             assert_eq!((a.mode(), a.log(), a.manual()), (b.mode(), b.log(), b.manual()), "{text}");
             let shown = |g: &GenMod| match g.mode() {
                 ModMode::Off => [0; 3],
-                ModMode::Sweep => [g.f2_hz(), g.sweep_time_ms(), 0],
+                ModMode::Sweep => [g.stop_hz(), g.sweep_time_ms(), 0],
                 ModMode::Am => [u32::from(g.depth()), g.rate_dhz(), 0],
-                ModMode::Fm => [g.f2_hz(), g.rate_dhz(), 0],
+                ModMode::Fm => [g.dev_hz(), g.rate_dhz(), 0],
                 ModMode::Burst => {
                     [u32::from(g.count()), if g.manual() { 0 } else { g.burst_period_us() }, 0]
                 }

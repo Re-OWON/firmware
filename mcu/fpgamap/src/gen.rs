@@ -893,7 +893,8 @@ mod tests {
         [ModMode::Sweep, ModMode::Am, ModMode::Fm].map(|mode| {
             let mut m = GenMod::new();
             m.set_mode(mode);
-            m.set_f2_hz(5_000);
+            m.set_stop_hz(5_000);
+            m.set_dev_hz(5_000);
             m
         })
     }
@@ -1274,7 +1275,7 @@ mod tests {
         m.set_count(4, g.f_uhz);
         assert_eq!(edit(&mut run, &mut b, &g, &m), (1, 1), "count");
         m.set_mode(ModMode::Sweep);
-        m.set_f2_hz(50_000);
+        m.set_stop_hz(50_000);
         edit(&mut run, &mut b, &g, &m);
         passes_until_on(&mut run, &mut b, &g, &m);
         // while Sweep runs no edit restarts the phase: a new amplitude, a new noise level, a table upload

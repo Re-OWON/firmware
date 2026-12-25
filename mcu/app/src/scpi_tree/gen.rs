@@ -286,7 +286,7 @@ static GEN_SWEEP: [Node<Instrument>; 3] = [
             g.set_mod(ModField::Stop, hz_param(call)?);
             Ok(())
         },
-        |g, out| sci(out, i64::from(g.modulation().f2_hz()), 0, 6)
+        |g, out| sci(out, i64::from(g.modulation().stop_hz()), 0, 6)
     ),
     mod_node!(
         "TIME",
@@ -339,7 +339,7 @@ static GEN_FM: [Node<Instrument>; 2] = [
             g.set_mod(ModField::Dev, hz_param(call)?);
             Ok(())
         },
-        |g, out| sci(out, i64::from(g.modulation().f2_hz()), 0, 6)
+        |g, out| sci(out, i64::from(g.modulation().dev_hz()), 0, 6)
     ),
     mod_node!(
         "FREQuency",
