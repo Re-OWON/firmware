@@ -121,8 +121,8 @@ pub fn want(
     }
     // RUN has a key too (live: the take runs' paced decode reads, no take of its own)
     let live = !held(setup);
-    let rate = (a.derive().rate_milli_sps() / 1000).min(u64::from(u32::MAX)) as u32;
-    Ok(Key::new(rec.gen, options, setup::display_window(setup, rec), rate).with_live(live))
+    let key = Key::new(rec.gen, options, setup::display_window(setup, rec), 0);
+    Ok(key.with_rate_milli_sps(a.derive().rate_milli_sps()).with_live(live))
 }
 
 /// The decoder state of one decode, by protocol (one at a time; the list is the job's).
@@ -156,7 +156,8 @@ impl Decoder {
             Protocol::Uart => {
                 Decoder::Uart(Uart::new(decode::menu::config(o, sample_rate), th[0])?)
             }
-            Protocol::I2c => Decoder::I2c(I2c::new(o, sample_rate, th)?),
+            // I2C reads no rate (the record's SCL is the clock): a rate under 1 S/s still decodes
+            Protocol::I2c => Decoder::I2c(I2c::new(o, sample_rate.max(1), th)?),
             Protocol::Spi => Decoder::Spi(Spi::new(o, th)),
             Protocol::Can => Decoder::Can(Can::new(o, sample_rate, th[0])?),
             Protocol::Lin => Decoder::Lin(Lin::new(o, sample_rate, th[0])?),
@@ -473,7 +474,7 @@ impl DecodeJob {
         // taken, not copied: a read that is aborted leaves no thresholds for the next one
         let th = self.thresholds.take();
         (self.range, self.at) = ([Range::new(); 2], 0);
-        match th.map(|th| Decoder::new(k.options.get(), k.sample_rate, th)) {
+        match th.map(|th| Decoder::new(k.options.get(), k.sample_rate(), th)) {
             Some(Ok(d)) => {
                 (self.dec, self.state) = (d, State::Decoding);
                 if k.starts_inside(skip) {
@@ -579,7 +580,7 @@ impl DecodeJob {
             first,
             entries,
             total: self.list.entries().len() as u16,
-            rate_milli_sps: u64::from(k.sample_rate) * 1000,
+            rate_milli_sps: k.rate_milli_sps(),
             offset: k.origin(),
         })
     }
@@ -1007,7 +1008,7 @@ mod tests {
                 (sm.tb, sm.depth) = (tb, depth);
                 let k = want(on(), false, Some(&sm), &rec, |_| true).expect("held key");
                 let exact = sm.acq().derive().rate_milli_sps();
-                assert_eq!(u64::from(k.sample_rate) * 1000, exact, "tb {tb} {depth:?}");
+                assert_eq!(k.rate_milli_sps(), exact, "tb {tb} {depth:?}");
             }
         }
     }
@@ -1200,7 +1201,9 @@ mod tests {
                 a
             },
         ];
-        let Ok(mut d) = Decoder::new(k.options.get(), k.sample_rate, th) else { return Vec::new() };
+        let Ok(mut d) = Decoder::new(k.options.get(), k.sample_rate(), th) else {
+            return Vec::new();
+        };
         let mut list = EntryList::new();
         list.set_floor(k.preroll());
         match &one {
