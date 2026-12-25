@@ -344,14 +344,15 @@ impl UserSettings {
     }
 
     /// The probe the readout applies to the Source's levels: the channel's menu probe; factor 1 for
-    /// Math (its unit is at the probe tip already, `math_unit`), in A when both channels have a current
-    /// probe (the Math label's rule).
+    /// Math (its unit is at the probe tip already, `math_unit`), in A when both channels have a
+    /// current probe (the Math label's rule).
     pub fn measure_probe(&self) -> Probe {
         match self.measure_source() {
             measure::Source::Math => {
                 let both_amp =
                     self.get(Setting::Ch1Probe).min(self.get(Setting::Ch2Probe)) >= PROBE_AMP_FIRST;
-                Probe::of_option(if both_amp { PROBE_FACTOR.len() as u8 - 1 } else { 0 }) // A: 1000 mV/A, factor 1
+                // 1000 mV/A: factor 1, unit A
+                Probe::of_option(if both_amp { PROBE_FACTOR.len() as u8 - 1 } else { 0 })
             }
             measure::Source::Channel(ch) => self.probe(ch.index()),
         }
@@ -716,7 +717,7 @@ mod probe_tests {
         assert_eq!(u.probe(1).factor(), 1);
     }
 
-    /// MATH-AMPERE: Math of two current-probe channels is in amperes (its micro-unit count is at the probe tip
+    /// Math of two current-probe channels is in amperes (its micro-unit count is at the probe tip
     /// already), so the readout's probe for a Math source carries the unit A with factor 1.
     #[test]
     fn math_of_current_probes_reads_in_amperes() {
