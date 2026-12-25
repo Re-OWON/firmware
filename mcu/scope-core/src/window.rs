@@ -148,7 +148,7 @@ impl Window {
     /// Row 0x50: first sample of the window minus the sample at which the FPGA counts 0 (`zero`: `Acq::zero`,
     /// `TakenRecord::zero`), in two's complement. The FPGA adds modulo the ring, at most 65536 samples.
     pub fn offset(&self, zero: i32) -> u16 {
-        (self.win_start - zero) as u16
+        (self.first() - zero) as u16
     }
 
     /// Row 0x52: FIFO words of the window. In DUAL and PEAK a word holds one point of each channel, in SINGLE
@@ -272,7 +272,7 @@ impl Window {
         let Mode::Interp(ratio) = self.mode else { return (0, 0) };
         let n = i32::from(self.win_len);
         let point_at = |sample: i32| {
-            (sample - self.win_start + i32::from(crate::trig_align::SPARE)) * i32::from(ratio)
+            (sample - self.first() + i32::from(crate::trig_align::SPARE)) * i32::from(ratio)
                 - i32::from(skip)
         };
         let head = point_at(written.lo as i32).clamp(0, n);
