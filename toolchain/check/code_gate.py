@@ -548,7 +548,8 @@ def branch_point():
 def renamed_paths(rev):
     """{new path: old path} (relative to ROOT) of the files git sees as moved between `rev` and the working tree.
     The working tree is read through a copy of the index (git add -A on the copy), so a moved file that is not
-    committed yet counts too and nothing of the real index changes."""
+    committed yet counts too and nothing of the real index changes. Similarity from 30 % (a rename that rewords
+    most of a small file, fw/src/shadow.rs -> take_run.rs, is 43 %)."""
     r = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--git-path', 'index'], capture_output=True, text=True)
     if r.returncode != 0:
         return {}
@@ -560,7 +561,7 @@ def renamed_paths(rev):
             shutil.copyfile(index, tmp)
         env = dict(os.environ, GIT_INDEX_FILE=tmp)
         subprocess.run(['git', '-C', ROOT, 'add', '-A', '--', '.'], capture_output=True, env=env)
-        out = subprocess.run(['git', '-C', ROOT, 'diff', '--cached', '-M', '--name-status', '-z', '--relative', rev, '--', '.'],
+        out = subprocess.run(['git', '-C', ROOT, 'diff', '--cached', '-M30%', '--name-status', '-z', '--relative', rev, '--', '.'],
                              capture_output=True, text=True, errors='replace', env=env).stdout
     finally:
         os.unlink(tmp)
