@@ -506,38 +506,55 @@ fn widen_slots<const M: usize>(out: &mut Sector, old: usize, defaults: &[u8; M])
     }
 }
 
-/// One copy: the record, then 0xFF to the sector end. A record that does not fit one sector is a compile error.
-/// `master` = `master_crc` of this unit: the self-cal block is bound to it. `defaults` = the menu values of a factory
-/// state: kept slots of a record stored with fewer menu values (see `widen_slots`) take them for the appended values.
+/// Where the slots S1..S8 of an encoded copy come from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slots {
+    /// None is taken over: every slot empty before the `SlotOp`.
+    Empty,
+    /// The buffer holds the newest valid copy: its slot bitmap and slot area stay.
+    Kept,
+}
+
+/// What a copy is written with beside its content.
+#[derive(Clone, Copy, Debug)]
+pub struct Context<'a, const M: usize> {
+    pub seq: u32,
+    /// `master_crc` of this unit: the self-cal block is bound to it.
+    pub master: u32,
+    /// The menu values of a factory state: kept slots of a record stored with fewer menu values
+    /// (see `widen_slots`) take them for the appended values.
+    pub defaults: &'a [u8; M],
+}
+
+/// One copy: the record, then 0xFF to the sector end. A record that does not fit one sector is a
+/// compile error.
 pub fn encode<const M: usize>(
     s: &Saved<M>,
     op: &SlotOp<M>,
-    keep_slots: bool,
-    seq: u32,
-    master: u32,
-    defaults: &[u8; M],
+    from: Slots,
+    ctx: Context<M>,
     out: &mut Sector,
 ) {
     const { assert!(record_len(M) + 4 <= CAL_AT && M <= u16::MAX as usize) }
     let n = record_len(M);
     let l = state_len(M);
     let slots = HEADER + l..HEADER + (1 + SLOTS) * l;
-    if keep_slots && stored_m(out) < M {
-        widen_slots(out, stored_m(out), defaults);
+    let kept = from == Slots::Kept;
+    if kept && stored_m(out) < M {
+        widen_slots(out, stored_m(out), ctx.defaults);
     }
-    // keep_slots: `out` holds the newest valid copy (Store::save read it): its bitmap out[12] + slot area stay.
-    let mut bits = if keep_slots { out[12] } else { 0 };
-    if !keep_slots || matches!(op, SlotOp::ClearAll) {
+    let mut bits = if kept { out[12] } else { 0 };
+    if !kept || matches!(op, SlotOp::ClearAll) {
         bits = 0;
         out[slots.clone()].fill(0);
     }
     out[..slots.start].fill(0xFF);
     out[slots.end..].fill(0xFF);
-    blocks::put_all(s, master, out);
+    blocks::put_all(s, ctx.master, out);
     out[0..4].copy_from_slice(&MAGIC);
     out[4..6].copy_from_slice(&VERSION.to_le_bytes());
     out[6..8].copy_from_slice(&(M as u16).to_le_bytes());
-    out[8..12].copy_from_slice(&seq.to_le_bytes());
+    out[8..12].copy_from_slice(&ctx.seq.to_le_bytes());
     put_state(&s.current, &mut out[HEADER..HEADER + l]);
     if let SlotOp::Put(i, st) = op {
         bits |= 1 << i;

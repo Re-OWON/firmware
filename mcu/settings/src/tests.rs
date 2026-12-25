@@ -40,14 +40,8 @@ const MASTER: u32 = 0x4D41_5354;
 const DEF_V: u8 = 0xDE;
 const DEF: [u8; M] = [DEF_V; M];
 
-fn encode<const N: usize>(
-    s: &Saved<N>,
-    op: &SlotOp<N>,
-    keep_slots: bool,
-    seq: u32,
-    out: &mut Sector,
-) {
-    super::encode(s, op, keep_slots, seq, MASTER, &[DEF_V; N], out);
+fn encode<const N: usize>(s: &Saved<N>, op: &SlotOp<N>, from: Slots, seq: u32, out: &mut Sector) {
+    super::encode(s, op, from, Context { seq, master: MASTER, defaults: &[DEF_V; N] }, out);
 }
 
 fn decode<const N: usize>(b: &Sector) -> Option<(u32, Saved<N>)> {
@@ -179,7 +173,7 @@ fn codec_round_trip_and_rejects() {
     let mut b = [0u8; SECTOR];
     for k in [0u8, 5, 200] {
         let s = saved(k);
-        encode(&s, &SlotOp::Keep, false, 0xFFFF_FFF0u32.wrapping_add(u32::from(k)), &mut b);
+        encode(&s, &SlotOp::Keep, Slots::Empty, 0xFFFF_FFF0u32.wrapping_add(u32::from(k)), &mut b);
         assert_eq!(decode::<M>(&b), Some((0xFFFF_FFF0u32.wrapping_add(u32::from(k)), s)));
         assert!(crate::tests_blocks::no_value(&b, record_len(M) + 4));
     }
@@ -192,7 +186,7 @@ fn codec_round_trip_and_rejects() {
         phase: None,
         gen: None,
     };
-    encode(&d, &SlotOp::Keep, false, 1, &mut b);
+    encode(&d, &SlotOp::Keep, Slots::Empty, 1, &mut b);
     assert_eq!(decode::<M>(&b), Some((1, d)));
     // Other M: more menu values than the record holds loads (the rest = defaults), fewer is rejected; erased, torn,
     // one flipped bit, out-of-range field with a valid CRC.
@@ -228,7 +222,7 @@ fn codec_round_trip_and_rejects() {
     // Position past the span.
     let mut s = d;
     s.current.setup.ch[0].pos = POS_SPAN + 1;
-    encode(&s, &SlotOp::Keep, false, 2, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 2, &mut b);
     assert_eq!(decode::<M>(&b), None);
 }
 
@@ -347,7 +341,7 @@ fn measures_mask_keeps_the_pair_type_bits() {
     for mask in [1u16 << 14, 0x7003, 0x4000 | 0x1000 | 0x0007, 0x8000, 0x8001] {
         let mut s = saved(1);
         s.current.measures = mask;
-        encode(&s, &SlotOp::Keep, false, 7, &mut b);
+        encode(&s, &SlotOp::Keep, Slots::Empty, 7, &mut b);
         assert_eq!(decode::<M>(&b).map(|(_, d)| d.current.measures), Some(mask));
     }
 }
@@ -409,7 +403,7 @@ fn host_replace_continues_from_the_highest_seq() {
     let e = v.create(&mut m, &mut buf, DIR, FILE.name, COPIES).unwrap();
     assert_ne!(e.cluster, old.cluster);
     for (i, (k, seq)) in [(5u8, 10u32), (6, 9)].into_iter().enumerate() {
-        encode(&saved(k), &SlotOp::Keep, false, seq, &mut buf);
+        encode(&saved(k), &SlotOp::Keep, Slots::Empty, seq, &mut buf);
         v.write_block_at(&mut m, PATH, &e, i as u32, &buf).unwrap();
     }
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(7), &SlotOp::Keep), Ok(true));
@@ -477,7 +471,7 @@ fn selfcal_block_survives_version_change_and_factory() {
     assert_eq!((l.current, l.selfcal), (state(3), s2.selfcal));
     // A torn block is ignored (no calibration rather than a wrong one).
     let mut b = [0xFFu8; SECTOR];
-    encode(&l, &SlotOp::Keep, false, 9, &mut b);
+    encode(&l, &SlotOp::Keep, Slots::Empty, 9, &mut b);
     assert_eq!(get_cal(&b), s2.selfcal);
     b[CAL2_AT + 10] ^= 1;
     assert_eq!(get_cal(&b), None);
@@ -535,7 +529,7 @@ fn old_selfcal_block_loads_without_bw_cell() {
     let mut s = saved(1);
     s.selfcal = Some(c);
     let mut b = [0xFFu8; SECTOR];
-    encode(&s, &SlotOp::Keep, false, 9, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 9, &mut b);
     assert_eq!(get_cal(&b), Some(c));
     let ends_only = scope_core::selfcal::Correction { bw_on: scope_core::selfcal::ZERO.bw_on, ..c };
     // the copy before the bandwidth cell: no SCBW block (the encoder's 0xFF fill)
@@ -566,7 +560,7 @@ fn old_selfcal_block_loads_without_adc_halves() {
     let mut s = saved(1);
     s.selfcal = Some(c);
     let mut b = [0xFFu8; SECTOR];
-    encode(&s, &SlotOp::Keep, false, 9, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 9, &mut b);
     assert_eq!(get_cal(&b), Some(c));
     let mut old = b;
     old[AD_AT..].fill(0xFF);
@@ -624,7 +618,13 @@ fn selfcal_is_bound_to_its_master() {
     let mut s = saved(1);
     s.selfcal = Some(c);
     let mut b = [0xFFu8; SECTOR];
-    super::encode(&s, &SlotOp::Keep, false, 9, master, &DEF, &mut b);
+    super::encode(
+        &s,
+        &SlotOp::Keep,
+        Slots::Empty,
+        Context { seq: 9, master, defaults: &DEF },
+        &mut b,
+    );
     // the same master: the correction with its BW cells
     assert_eq!(super::get_cal(&b, master), Some(c));
     assert_eq!(super::decode::<M>(&b, master, &DEF), Some((9, s)));
@@ -641,7 +641,13 @@ fn selfcal_is_bound_to_its_master() {
     assert_eq!(super::get_cal(&torn_master, master), None);
     // an old format 1 block (what a file written before holds at CAL_AT, no SCA2 block): no correction
     let mut old = [0xFFu8; SECTOR];
-    super::encode(&saved(1), &SlotOp::Keep, false, 9, master, &DEF, &mut old);
+    super::encode(
+        &saved(1),
+        &SlotOp::Keep,
+        Slots::Empty,
+        Context { seq: 9, master, defaults: &DEF },
+        &mut old,
+    );
     old[CAL_AT..CAL_AT + 4].copy_from_slice(&ENDS_V1.magic);
     for v in old[CAL_AT + 4..CAL_AT + 4 + CAL_PAYLOAD].as_chunks_mut::<2>().0 {
         v.copy_from_slice(&7i16.to_le_bytes());
@@ -725,7 +731,7 @@ fn gen_zero_block_saved_loaded_and_kept() {
     Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!((out.gen_zero, out.selfcal), (Some(-15), s.selfcal));
     let mut b = [0u8; SECTOR];
-    encode(&s, &SlotOp::Keep, false, 7, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 7, &mut b);
     assert_eq!(get_gz(&b), Some(-15));
     b[GZ_AT + 4] ^= 1;
     assert_eq!((get_gz(&b), get_cal(&b)), (None, s.selfcal));
@@ -770,7 +776,7 @@ fn cap_phase_block_saved_loaded_and_kept() {
     Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_eq!((out.phase, out.gen_zero), (Some(p), Some(7)));
     let mut b = [0u8; SECTOR];
-    encode(&s, &SlotOp::Keep, false, 7, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 7, &mut b);
     assert_eq!(get_ph(&b), Some(p));
     b[PH_AT + 6] ^= 1;
     assert_eq!((get_ph(&b), get_gz(&b)), (None, Some(7)));
@@ -786,7 +792,7 @@ fn stored_phase_of_the_period_or_more_is_absent() {
         let mut s = saved(1);
         s.phase = Some(CapPhase { key: KEY, phase });
         let mut b = [0u8; SECTOR];
-        encode(&s, &SlotOp::Keep, false, 7, &mut b);
+        encode(&s, &SlotOp::Keep, Slots::Empty, 7, &mut b);
         assert_eq!(get_ph(&b).is_some(), want, "phase {phase}");
     }
 }
@@ -900,7 +906,7 @@ fn slots_live_on_the_drive() {
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(1), &SlotOp::Put(7, state(12))), Ok(true));
     // The lent buffer holds a stale record with other slots (e.g. a sector the host read): it must not leak in.
     let mut stale = [0u8; SECTOR];
-    encode(&saved(5), &SlotOp::Put(3, state(13)), false, 1, &mut stale);
+    encode(&saved(5), &SlotOp::Put(3, state(13)), Slots::Empty, 1, &mut stale);
     buf = stale;
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &saved(2), &SlotOp::Keep), Ok(true));
     for (i, want) in [(0, Some(state(11))), (3, None), (7, Some(state(12))), (1, None)] {
@@ -1199,7 +1205,7 @@ fn record_with_fewer_menu_values_loads_and_the_next_save_widens_it() {
     assert_eq!(old.current, state(1));
     // a stored count below the first VERSION 6 count: rejected even with a valid CRC
     let mut b = [0xFFu8; SECTOR];
-    encode(&saved(1), &SlotOp::Keep, false, 1, &mut b);
+    encode(&saved(1), &SlotOp::Keep, Slots::Empty, 1, &mut b);
     b[6..8].copy_from_slice(&(MENU_MIN as u16 - 1).to_le_bytes());
     let n = record_len(MENU_MIN - 1);
     let crc = crc32(0, &b[..n]);
@@ -1216,7 +1222,7 @@ fn v5_record_loads_as_defaults_and_keeps_the_selfcal_block() {
     c[0][0][0] = -12;
     s.selfcal = Some(c);
     let mut b = [0xFFu8; SECTOR];
-    encode(&s, &SlotOp::Keep, false, 7, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 7, &mut b);
     assert_eq!(check::<M>(&b), Some(7));
     b[4..6].copy_from_slice(&5u16.to_le_bytes());
     let n = record_len(M);
@@ -1283,7 +1289,13 @@ fn checked_in_v6_record_round_trips_through_the_user_settings() {
         record.current.menu = load(&menu);
         assert_eq!(record.current.menu, menu, "{word:#06x}");
         let mut out = [0u8; SECTOR];
-        super::encode(&record, &SlotOp::Keep, false, 8, MASTER, &defaults, &mut out);
+        super::encode(
+            &record,
+            &SlotOp::Keep,
+            Slots::Empty,
+            Context { seq: 8, master: MASTER, defaults: &defaults },
+            &mut out,
+        );
         let (_, again) = super::decode::<SETTINGS>(&out, MASTER, &defaults).unwrap();
         assert_eq!(load(&again.current.menu), menu, "{word:#06x} after save and load");
     }
@@ -1295,8 +1307,8 @@ fn record_without_generator_block_loads_with_slots() {
     let mut s = saved(3);
     s.gen_zero = Some(-12);
     let mut b = [0u8; SECTOR];
-    encode(&s, &SlotOp::Put(0, state(1)), false, 6, &mut b);
-    encode(&s, &SlotOp::Put(2, state(5)), true, 7, &mut b);
+    encode(&s, &SlotOp::Put(0, state(1)), Slots::Empty, 6, &mut b);
+    encode(&s, &SlotOp::Put(2, state(5)), Slots::Kept, 7, &mut b);
     record_without_generator_loads(b);
 }
 
@@ -1314,7 +1326,7 @@ fn record_without_generator_loads(b: Sector) {
     let mut with = saved(3);
     (with.gen_zero, with.gen) = (Some(-12), Some(gen_square()));
     let mut n = b;
-    encode(&with, &SlotOp::Keep, true, 8, &mut n);
+    encode(&with, &SlotOp::Keep, Slots::Kept, 8, &mut n);
     assert_eq!(
         (decode::<M>(&n), slots(&n)),
         (Some((8, with)), [Some(state(1)), None, Some(state(5))])
@@ -1322,7 +1334,7 @@ fn record_without_generator_loads(b: Sector) {
     // VERSION unchanged: every byte before the block equals the save without it (what a build without the block
     // validates and loads), the block region alone differs
     let mut old = b;
-    encode(&want, &SlotOp::Keep, true, 8, &mut old);
+    encode(&want, &SlotOp::Keep, Slots::Kept, 8, &mut old);
     assert_eq!((old[..GN_AT] == n[..GN_AT], u16::from_le_bytes([n[4], n[5]])), (true, 6));
     assert!(
         crate::tests_blocks::no_value(&old, GN_AT)
@@ -1335,7 +1347,7 @@ fn gen_block_round_trip_torn_and_content() {
     let mut b = [0u8; SECTOR];
     let mut s = saved(4);
     s.gen = Some(gen_square());
-    encode(&s, &SlotOp::Keep, false, 3, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 3, &mut b);
     assert_eq!(decode::<M>(&b), Some((3, s)));
     let mut torn = b;
     torn[GN_AT + 9] ^= 1;
@@ -1348,7 +1360,7 @@ fn gen_block_round_trip_torn_and_content() {
     let mut g = gen_square();
     g[3] ^= 1;
     let mut b2 = [0u8; SECTOR];
-    encode(&Saved { gen: Some(g), ..s }, &SlotOp::Keep, false, 3, &mut b2);
+    encode(&Saved { gen: Some(g), ..s }, &SlotOp::Keep, Slots::Empty, 3, &mut b2);
     assert_ne!(content_crc(&b2, record_len(M)), content_crc(&b, record_len(M)));
 }
 
@@ -1389,7 +1401,7 @@ fn centre_cells_and_cal_on_are_stored() {
     (s.selfcal, s.selfcal_on) = (Some(c), Some(ON));
     let coded = |s: &Saved<M>| {
         let mut b = [0xFFu8; SECTOR];
-        encode(s, &SlotOp::Keep, false, 9, &mut b);
+        encode(s, &SlotOp::Keep, Slots::Empty, 9, &mut b);
         b
     };
     let read = |b: &Sector| {
@@ -1457,7 +1469,7 @@ fn half_gain_block_saved_loaded_and_kept() {
     let mut s = saved(1);
     (s.selfcal, s.selfcal_on) = (Some(scope_core::selfcal::ZERO), Some(ON));
     let mut b = [0xFFu8; SECTOR];
-    encode(&s, &SlotOp::Keep, false, 7, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 7, &mut b);
     assert!(
         crate::tests_blocks::no_value(&b, HG_AT),
         "not measured = no block, only the mark that says so"
@@ -1484,7 +1496,7 @@ fn half_gain_block_saved_loaded_and_kept() {
     assert_eq!(out.half_gain, [16_094, 16_063]);
 
     (s.selfcal, s.selfcal_on) = (Some(scope_core::selfcal::ZERO), Some(ON));
-    encode(&s, &SlotOp::Keep, false, 7, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 7, &mut b);
     assert_eq!(decode::<M>(&b).unwrap().1, s);
     b[HG_AT + 5] ^= 1;
     assert_eq!(decode::<M>(&b).unwrap().1, Saved { half_gain: [0; 2], ..s });
@@ -1561,7 +1573,7 @@ fn revision_1_applies_and_asks_for_selfcal() {
     let mut s = saved(1);
     (s.selfcal, s.selfcal_on) = (Some(c), Some(CalOn { rev: 1, ..ON }));
     let mut b = [0xFFu8; SECTOR];
-    encode(&s, &SlotOp::Keep, false, 7, &mut b);
+    encode(&s, &SlotOp::Keep, Slots::Empty, 7, &mut b);
     let l = decode::<M>(&b).unwrap().1;
     assert_eq!((l.selfcal, l.half_gain), (Some(c), [0; 2]));
     let check = selfcal_check(true, l.selfcal_on, ON);
@@ -1603,7 +1615,7 @@ fn invert_is_stored_per_channel_in_the_state_and_in_a_slot() {
         (now.current.setup.ch[0].invert, now.current.setup.ch[1].invert) = (ch0, ch1);
         (slot.setup.ch[0].invert, slot.setup.ch[1].invert) = (ch1, ch0);
         let mut b = [0u8; SECTOR];
-        encode(&now, &SlotOp::Put(0, slot), false, 1, &mut b);
+        encode(&now, &SlotOp::Put(0, slot), Slots::Empty, 1, &mut b);
         assert_eq!(decode::<M>(&b).map(|(_, d)| d.current), Some(now.current));
         assert_eq!(decode_slot::<M>(&b, &DEF, 0), Some(slot));
     }
@@ -1630,7 +1642,7 @@ fn a_record_written_before_invert_was_stored_loads_with_invert_off() {
         1, 0, 0, 0, 0, 0, 0, 0, // trigger AC, edge, no qualifier
     ];
     let mut b = [0u8; SECTOR];
-    encode(&saved(1), &SlotOp::Put(0, state(2)), false, 1, &mut b);
+    encode(&saved(1), &SlotOp::Put(0, state(2)), Slots::Empty, 1, &mut b);
     for place in [HEADER, HEADER + state_len(M)] {
         b[place..place + SETUP_LEN].copy_from_slice(&OLD);
     }

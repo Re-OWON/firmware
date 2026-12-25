@@ -793,7 +793,7 @@ fn autoset_step_waits_for_settle_time_and_updates_and_ends_when_nothing_is_measu
 /// `put_choices` + `clamp_ranges` (the old boot's `menu_apply`).
 #[test]
 fn saved_record_loads_into_user_settings() {
-    use settings::{Saved, SlotOp, State, decode, encode};
+    use settings::{Context, Saved, SlotOp, Slots, State, decode, encode};
     use ui::menu::{LENGTH_64K, SETTINGS, Setting, load_values};
 
     // a record whose menu differs from the power-on one in several rows, and a Setup far from its menu fields
@@ -812,7 +812,13 @@ fn saved_record_loads_into_user_settings() {
         phase: None,
     };
     let mut sector = [0u8; fat::SECTOR];
-    encode(&saved, &SlotOp::Keep, false, 5, 0, &menu, &mut sector);
+    encode(
+        &saved,
+        &SlotOp::Keep,
+        Slots::Empty,
+        Context { seq: 5, master: 0, defaults: &menu },
+        &mut sector,
+    );
     let (seq, back) = decode::<SETTINGS>(&sector, 0, &menu).unwrap();
     assert_eq!(seq, 5);
     assert_eq!(back, saved, "the record round-trips with the unchanged layout");
@@ -857,7 +863,7 @@ fn saved_record_loads_into_user_settings() {
 
 /// The saved state after a restart: the record written and read, then the boot's `load_settings` and `App::new`.
 fn restarted(st: crate::command::SavedState) -> App {
-    use settings::{Saved, SlotOp, decode, encode};
+    use settings::{Context, Saved, SlotOp, Slots, decode, encode};
     use ui::menu::SETTINGS;
     let saved = Saved::<SETTINGS> {
         current: st,
@@ -870,7 +876,13 @@ fn restarted(st: crate::command::SavedState) -> App {
     };
     let defaults = UserSettings::new().values();
     let mut sector = [0u8; fat::SECTOR];
-    encode(&saved, &SlotOp::Keep, false, 1, 0, &defaults, &mut sector);
+    encode(
+        &saved,
+        &SlotOp::Keep,
+        Slots::Empty,
+        Context { seq: 1, master: 0, defaults: &defaults },
+        &mut sector,
+    );
     let (_, back) = decode::<SETTINGS>(&sector, 0, &defaults).unwrap();
     let mut u = UserSettings::new();
     crate::command::load_settings(&mut u, &back.current, |_| ui::refs::RefMenuWrite { display: 0 });
@@ -906,7 +918,7 @@ fn can_id_trigger_survives_a_restart() {
 #[test]
 fn record_without_decode_options_loads_unchanged() {
     use fpgamap::decode_menu::{DEFAULT, Protocol, with_protocol};
-    use settings::{Saved, SlotOp, State, decode, encode};
+    use settings::{Context, Saved, SlotOp, Slots, State, decode, encode};
     use ui::menu::{SETTINGS, Setting, appended_values, saved_form};
     const OLD: usize = Setting::DecodeLo as usize;
     let mut menu: [u8; OLD] = UserSettings::new().values()[..OLD].try_into().unwrap();
@@ -923,7 +935,13 @@ fn record_without_decode_options_loads_unchanged() {
         phase: None,
     };
     let mut sector = [0u8; fat::SECTOR];
-    encode(&old, &SlotOp::Keep, false, 1, 0, &menu, &mut sector);
+    encode(
+        &old,
+        &SlotOp::Keep,
+        Slots::Empty,
+        Context { seq: 1, master: 0, defaults: &menu },
+        &mut sector,
+    );
     let (_, back) =
         decode::<SETTINGS>(&sector, 0, &appended_values()).expect("an old record is valid");
     assert_eq!(back.current.menu[..OLD], menu);
