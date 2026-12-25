@@ -359,10 +359,10 @@ SECTIONS
    scope_core::decode_text::entry_text_s7::<scope_core::text::Text<24: usize>>
    scope_core::decode_text::label_s7::<scope_core::text::Text<24: usize>>
    ui::about::draw
-   ui::event_list::draw
+   ui::event_list::draw::<ui::band_work::Direct>
    ui::event_list::drawn_key
    ui::event_list::view
-   ui::fft_label::draw_table
+   ui::fft_label::draw_table::<ui::band_work::Direct>
    ui::fpga_image::draw
    ui::menu::draw::selfcal_panel
    ui::screen::draw_dmm
