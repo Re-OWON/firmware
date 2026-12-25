@@ -378,6 +378,7 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         mask: _,        // Drawn::mask
         meas_values: _, // Drawn::meas
         meas_stats: _,  // Drawn::stats, trend (the change stamps)
+        bode_plot: _,   // Drawn::trend_labels
         power: _,       // Drawn::power
         triggered: _,   // Drawn::triggered
         trig_means: _,  // Drawn::trig_mean
@@ -970,6 +971,44 @@ fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     assert_eq!(
         screen::dirty(&t0, &drawn(&view(&o, Page::Scope, Overlay::None))),
         rows_of(&o) | rows(measure_view::TREND_ROWS)
+    );
+}
+
+/// RECHECK-BODE-LABELS: while the Bode plot owns the Trend lane no "Mx:" / "Mn:" label is drawn (the frame equals the one
+/// with Trend off), they come back with the measure Trend, and the change of the owner redraws their rows.
+#[test]
+fn bode_plot_owning_the_trend_lane_draws_no_trend_labels() {
+    let mut o = own();
+    o.menu.user.set_measures(0b1);
+    let vals =
+        [Some(scope_core::measure::Value::MilliHz(1_000_000)); scope_core::measure::Kind::COUNT];
+    o.stats.push(&vals);
+    o.stats.latch_shown();
+    let frame = |o: &Own, bode_plot: bool| {
+        let v = Screen { bode_plot, ..view(o, Page::Scope, Overlay::None) };
+        render(|f| screen::draw(f, &v, false))
+    };
+    let trend_off = frame(&o, false);
+    o.menu.user.set_trend(true);
+    let labels = frame(&o, false);
+    assert!(labels.as_bytes() != trend_off.as_bytes(), "the measure Trend draws its labels");
+    assert!(
+        frame(&o, true).as_bytes() == trend_off.as_bytes(),
+        "the Bode plot owns the lane: no Trend label pixels"
+    );
+    let drawn_of = |o: &Own, bode_plot: bool| {
+        drawn(&Screen { bode_plot, ..view(o, Page::Scope, Overlay::None) })
+    };
+    let (own_by_measure, own_by_bode) = (drawn_of(&o, false), drawn_of(&o, true));
+    let trend_rows = rows(measure_view::TREND_ROWS);
+    assert_eq!(screen::dirty(&own_by_measure, &own_by_bode), trend_rows, "labels go");
+    assert_eq!(screen::dirty(&own_by_bode, &own_by_measure), trend_rows, "labels come back");
+    o.stats.push(&vals);
+    o.stats.latch_shown();
+    assert_eq!(
+        screen::dirty(&own_by_bode, &drawn_of(&o, true)),
+        0,
+        "a statistics change under the Bode plot marks no Trend row"
     );
 }
 

@@ -172,6 +172,8 @@ pub struct Screen<'a> {
     pub meas_values: &'a MeasShown,
     /// The statistics of the Source's 12 kinds (Show = Stats).
     pub meas_stats: &'a scope_core::measure::Stats,
+    /// The Bode plot owns the Trend lane (`App::bode_plot`): the measure Trend's "Mx:" / "Mn:" labels stay off.
+    pub bode_plot: bool,
     pub power: main_screen::PowerInput,
     pub triggered: bool,
     pub trig_means: [i32; 2],
@@ -394,7 +396,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
                 3 => measure_view::draw_all(frame, &view, meas_bottom(menu), work),
                 _ => measure_view::draw(frame, &view, meas_bottom(menu), work),
             }
-            if user.trend() {
+            if trend_labels_shown(user, v.bode_plot) {
                 measure_view::draw_trend_labels(
                     frame,
                     user.measures(),
@@ -434,6 +436,11 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
 }
 
 /// The frequency counter is on (menu Counter item: 0 = Off, 1 = On).
+/// The measure Trend's labels are drawn: Trend is on and the Bode plot does not own the lane.
+pub(crate) fn trend_labels_shown(user: &menu::UserSettings, bode_plot: bool) -> bool {
+    user.trend() && !bode_plot
+}
+
 pub(crate) fn counter_on(user: &menu::UserSettings) -> bool {
     user.get(menu::Setting::Counter) == 1
 }

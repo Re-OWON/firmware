@@ -110,6 +110,7 @@ macro_rules! screen_view {
                 mask: $ui.readout.mask(),
                 meas_values: $ui.readout.meas(),
                 meas_stats: $ui.readout.stats(),
+                bode_plot: $acq.app.bode_plot(),
                 power: $power.input,
                 triggered: $acq.acquire.engine.triggered(),
                 trig_means: $acq.acquire.engine.trig_means(),
