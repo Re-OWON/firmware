@@ -338,7 +338,7 @@ pub(crate) fn init_diag(
                 // SUMS?, us); the slowest step overall + its tag (LOOP?)
                 steps: app::diag::StepStats::new(),
                 // per main_pass stage since LOOP CLEAR: cycles + calls (LOOP STAGES?)
-                #[cfg(feature = "debug-deep")]
+                #[cfg(feature = "debug-cmds")]
                 stages: app::diag::StageStats::new(),
                 max_pass_sh_us: 0,
                 max_pass_sw_us: 0,

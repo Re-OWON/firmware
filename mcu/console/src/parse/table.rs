@@ -99,12 +99,12 @@ grammar! {
     DISARM: exact(b"DISARM") => Action::Device(DeviceCmd::Arm(false)),
     REBOOT: exact(b"REBOOT") => Action::Device(DeviceCmd::Reboot),
     // Device (debug set)
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     BAT_FORCE_OFF: exact(b"BAT FORCE OFF") => Action::Device(DeviceCmd::BatteryForce(None)),
     #[cfg(feature = "debug-cmds")]
     BAT_FORCE: number(b"BAT FORCE ", 1, 5000, b"ERR BAT FORCE <1..5000 mV>|OFF") =>
         Action::Device(DeviceCmd::BatteryForce(Some(n))),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     KEYS: exact(b"KEY?") => Action::Device(DeviceCmd::Keypad),
     #[cfg(feature = "debug-cmds")]
     HANG: exact(b"HANG") => Action::Device(DeviceCmd::Hang),
@@ -124,7 +124,7 @@ grammar! {
     GEN_Q: exact(b"GEN?") => Action::Device(DeviceCmd::GenQuery),
     #[cfg(feature = "debug-cmds")]
     GEN_MOD_Q: exact(b"GEN MOD?") => Action::Device(DeviceCmd::GenMod(None)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     GEN_TRIG: exact(b"GEN TRIG") => Action::Device(DeviceCmd::GenTrig),
     // `GEN MOD` alone or `GEN MOD <args>` (any other `GEN MOD..` goes on to `GEN `)
     #[cfg(feature = "debug-cmds")]
@@ -140,7 +140,7 @@ grammar! {
         b"ERR GEN OFF | GEN <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8> <Hz[.dddddd]> <mVpp> [<offset \
           mV> [<ohm>|HZ]] [SYM=<permille>] [DUTY=<permille> RISE=<ns> FALL=<ns>]",
     ) => Action::Device(DeviceCmd::Gen(Some(gen_args(arg)?))),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     BL: number(b"BL ", 0, 1000, b"ERR duty 0..1000") =>
         Action::Device(DeviceCmd::Backlight(n as u16)),
     // The sleep-current test for an inline USB meter (app::sleeptest)
@@ -149,7 +149,7 @@ grammar! {
         Action::Device(DeviceCmd::SleepTest(n as u16)),
     // Probe
     FPGA: exact(b"FPGA?") => Action::Probe(ProbeCmd::FpgaRead),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     DMA: exact(b"DMA?") => Action::Probe(ProbeCmd::DmaRead),
     #[cfg(feature = "debug-cmds")]
     REG_Q: number(b"REG? ", 0, 255, b"ERR register 0..255") =>
@@ -166,23 +166,23 @@ grammar! {
     // Loop
     #[cfg(feature = "debug-cmds")]
     LOOP_STAT: exact(b"LOOP?") => Action::Loop(LoopCmd::Stat),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_BINS: exact(b"LOOP BINS?") => Action::Loop(LoopCmd::Bins),
     #[cfg(feature = "debug-cmds")]
     LOOP_STEPS: exact(b"LOOP STEPS?") => Action::Loop(LoopCmd::Steps),
     #[cfg(feature = "debug-cmds")]
     LOOP_NS: exact(b"LOOP NS?") => Action::Loop(LoopCmd::Ns),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_SUMS: exact(b"LOOP SUMS?") => Action::Loop(LoopCmd::Sums),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_STAGES: exact(b"LOOP STAGES?") => Action::Loop(LoopCmd::Stages),
     #[cfg(feature = "debug-cmds")]
     LOOP_SWEEP: exact(b"LOOP SWEEP?") => Action::Loop(LoopCmd::Sweep),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_BANDS: exact(b"LOOP BANDS?") => Action::Loop(LoopCmd::Bands),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_EV: exact(b"LOOP EV?") => Action::Loop(LoopCmd::Ev),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     LOOP_READY: exact(b"LOOP READY?") => Action::Loop(LoopCmd::Ready),
     #[cfg(feature = "debug-cmds")]
     LOOP_CLEAR: exact(b"LOOP CLEAR") => Action::Loop(LoopCmd::Clear),
@@ -221,7 +221,7 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     XW: rest(b"XW ", b"ERR XW <dset 4..10> <frames 1..2> [<seed>] [N|D]") =>
         Action::Screen(ScreenCmd::BusWriteTest(bus_write_test(arg)?)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHOT_PACE: number(b"SHOT? ", 0, fpgamap::glass::shot_compare::MAX_PACE_US, b"ERR pace 0..10 us") =>
         Action::Screen(ScreenCmd::Shot(n)),
     // Scpi (`SCPI <msg>`: the message is `Console::scpi_message`)
@@ -265,7 +265,7 @@ grammar! {
     SLOT_CLR: number(b"SLOT CLR ", 1, 8, b"ERR SLOT CLR 1..8") =>
         Action::Keys(KeyCmd::SlotClear(n as u8 - 1)),
     // Selfcal
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SCAL_CLEAR: exact(b"SCAL CLEAR") => Action::Selfcal(SelfcalCmd::Clear),
     #[cfg(feature = "debug-cmds")]
     SCAL_Q: exact(b"SCAL?") => Action::Selfcal(SelfcalCmd::Query(None)),
@@ -277,7 +277,7 @@ grammar! {
         b"SCAL SET ",
         b"ERR SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code -4096..4096>",
     ) => Action::Selfcal(selfcal_set(arg)?),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SCAL_HALF: rest(b"SCAL HALF? ", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]") =>
         Action::Selfcal(half_gain_probe(arg)?),
     #[cfg(feature = "debug-cmds")]
@@ -301,20 +301,20 @@ grammar! {
     // Shadow
     #[cfg(feature = "debug-cmds")]
     SHADOW: exact(b"SHADOW") => Action::Shadow(ShadowCmd::Start(None)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_DEFER: rest(b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>") => match arg {
         [b' ', d] => Action::Shadow(ShadowCmd::Defer(fpgamap::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
         _ => return None,
     },
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_SPREAD: number(
         b"SHADOW SPREAD ",
         crate::SHADOW_SPREAD_MIN_US, 99_999,
         b"ERR SHADOW SPREAD [3000..99999]",
     ) => Action::Shadow(ShadowCmd::Spread(n)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::Shadow(ShadowCmd::Chain(None)),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_CHAIN_N: number(b"SHADOW CHAIN ", 0, 1, b"ERR SHADOW CHAIN [0|1]") =>
         Action::Shadow(ShadowCmd::Chain(Some(n == 1))),
     // SHADOW DEPTH takes 0, 8192 or 16384 (the action refuses the rest of the range)
@@ -328,7 +328,7 @@ grammar! {
     #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_1: exact(b"SHADOW LOOP 1") =>
         Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(None))),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_END: exact(b"SHADOW LOOP END") => Action::Shadow(ShadowCmd::LoopEnd),
     #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_Q: exact(b"SHADOW LOOP?") => Action::Shadow(ShadowCmd::LoopQuery),
@@ -336,9 +336,9 @@ grammar! {
     DECODE: exact(b"DECODE?") => Action::Shadow(ShadowCmd::DecodeQuery),
     #[cfg(feature = "debug-cmds")]
     MASK: exact(b"MASK?") => Action::Shadow(ShadowCmd::MaskQuery),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     ETS: exact(b"ETS?") => Action::Shadow(ShadowCmd::EtsQuery),
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     SHADOW_LOOP_FFT: rest(
         b"SHADOW LOOP FFT ",
         b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>",

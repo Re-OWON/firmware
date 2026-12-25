@@ -1,7 +1,7 @@
 //! Console domain handler: device: ARM / REBOOT, status page, DMM link, uptime, the no-kick HANG, generator trim, backlight, keypad, battery (cold: memory.x slow block by module pattern).
 //! The reply text is `console::reply::device` (plain values in, text pinned by the host tests there).
 use crate::console_cmd::flash::low_battery_reply;
-#[cfg(feature = "debug-deep")]
+#[cfg(feature = "debug-cmds")]
 use crate::display;
 use crate::pass::battery::BatterySource;
 use crate::pass::menu_effects::set_update_flag;
@@ -55,13 +55,7 @@ pub(super) fn console_device(
             out.say(reply::dmm_ui(ui.dmm_ui.hold(), note));
         }
         #[cfg(feature = "debug-cmds")]
-        DeviceCmd::DmmPwr(on) => {
-            if hw.dmm.raw_power(on, &mut hw.fpga) {
-                out.say(console::reply_lit(console::lit!(b"DMMPWR OK")));
-            } else {
-                out.say(console::reply_lit(console::lit!(b"ERR DMMPWR link closed")));
-            }
-        }
+        DeviceCmd::DmmPwr(on) => dmm_power_reply(out, hw, on),
         DeviceCmd::Crash => crash_reply(out),
         DeviceCmd::Uptime => {
             out.say(reply::uptime(hw.uptime.ms(), hw.reset_flags, crate::fault::debugger_seen()));
@@ -81,7 +75,7 @@ pub(super) fn console_device(
         }
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::GenMod(cmd) => console_gen_mod(out, &mut hw.fpga, acq, &mut ui.redraw, cmd),
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         DeviceCmd::GenTrig => gen_trigger_reply(out, &mut hw.fpga, acq, ms),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::SleepTest(delay_s) => {
@@ -93,11 +87,11 @@ pub(super) fn console_device(
                 )));
             }
         }
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         DeviceCmd::Backlight(duty) => {
             out.say(reply::backlight(display::set_backlight(&mut hw.fpga, duty)));
         }
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         DeviceCmd::Keypad => {
             out.say(reply::keys(hw.keys.word, hw.keys.code, hw.keys.presses, hw.keys.last_code));
         }
@@ -108,10 +102,11 @@ pub(super) fn console_device(
         }
         DeviceCmd::Battery => battery_reply(out, hw),
         // no parser of this build makes these (console/Cargo.toml)
-        #[cfg(not(feature = "debug-deep"))]
-        DeviceCmd::GenTrig | DeviceCmd::Backlight(_) | DeviceCmd::Keypad => {}
         #[cfg(not(feature = "debug-cmds"))]
-        DeviceCmd::DmmRead
+        DeviceCmd::GenTrig
+        | DeviceCmd::Backlight(_)
+        | DeviceCmd::Keypad
+        | DeviceCmd::DmmRead
         | DeviceCmd::DmmUi
         | DeviceCmd::DmmPwr(_)
         | DeviceCmd::Hang
@@ -124,8 +119,18 @@ pub(super) fn console_device(
     }
 }
 
+/// `DMMPWR <0|1>`: the DMM supply switched directly, refused while the link to its chip is closed.
+#[cfg(feature = "debug-cmds")]
+fn dmm_power_reply(out: &mut Line, hw: &mut Hw, on: bool) {
+    if hw.dmm.raw_power(on, &mut hw.fpga) {
+        out.say(console::reply_lit(console::lit!(b"DMMPWR OK")));
+    } else {
+        out.say(console::reply_lit(console::lit!(b"ERR DMMPWR link closed")));
+    }
+}
+
 /// `GEN TRIG`: one manual burst start.
-#[cfg(feature = "debug-deep")]
+#[cfg(feature = "debug-cmds")]
 fn gen_trigger_reply(out: &mut Line, fpga: &mut crate::Fpga, acq: &mut AcqState, ms: u32) {
     if acq.acquire.modulation_trigger(fpga, acq.app.gen_settings().modulation(), ms) {
         out.say(console::reply_lit(console::lit!(b"GEN TRIG OK")));

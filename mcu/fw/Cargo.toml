@@ -33,13 +33,10 @@ scpi = { path = "../scpi" }
 usbtmc = { path = "../usbtmc" }
 
 [features]
-default = ["debug-cmds", "debug-deep"]  # the unit image has every debug command
+default = ["debug-cmds"]  # the unit image has every debug command
 # The console debug commands (the rule and the kept rescue set: console/Cargo.toml debug-cmds). Default on = the unit's
 # command set; `--no-default-features` builds the image without them.
 debug-cmds = ["console/debug-cmds", "app/debug-cmds", "fpgamap/debug-cmds", "ui/debug-cmds"]
-# The deep tail of the debug set: the words no host tool or script names (list and rule: console/Cargo.toml debug-deep). On by default;
-# `--no-default-features --features debug-cmds` builds an image without it. Implies debug-cmds.
-debug-deep = ["debug-cmds", "console/debug-deep", "app/debug-deep", "fpgamap/debug-deep"]
 
 # FWHOST: host test harness only (console_cmd/host_harness.rs; never in the fw image)
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]

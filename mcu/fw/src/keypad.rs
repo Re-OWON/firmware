@@ -43,10 +43,10 @@ pub struct Keypad {
     pub word: u16,
     /// Key code of the debounced word (app::keyscan::decode), None = unknown pattern.
     pub code: Option<u8>,
-    /// Accepted transitions idle -> key (only for the console `KEY?` reply, `debug-deep`).
-    #[cfg(feature = "debug-deep")]
+    /// Accepted transitions idle -> key (only for the console `KEY?` reply, `debug-cmds`).
+    #[cfg(feature = "debug-cmds")]
     pub presses: u32,
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     pub last_code: u8,
 }
 
@@ -67,9 +67,9 @@ impl Keypad {
             debounce: app::keyscan::Debounce::new(IDLE_WORD),
             word: IDLE_WORD,
             code: Some(0),
-            #[cfg(feature = "debug-deep")]
+            #[cfg(feature = "debug-cmds")]
             presses: 0,
-            #[cfg(feature = "debug-deep")]
+            #[cfg(feature = "debug-cmds")]
             last_code: 0,
         }
     }
@@ -198,7 +198,7 @@ impl Keypad {
         self.code = app::keyscan::decode(word);
         if was_idle {
             if let Some(code) = self.code.filter(|&c| c != 0) {
-                #[cfg(feature = "debug-deep")]
+                #[cfg(feature = "debug-cmds")]
                 {
                     self.presses += 1;
                     self.last_code = code;

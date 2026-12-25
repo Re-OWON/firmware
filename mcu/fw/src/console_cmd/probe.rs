@@ -8,7 +8,7 @@ use fpgamap::Bus as _;
 
 /// Console lines of the bus probes: FPGA image state, DMA paths, register read / write.
 #[inline(never)]
-#[cfg_attr(not(feature = "debug-deep"), expect(unused_variables, reason = "only DMA? uses usb"))]
+#[cfg_attr(not(feature = "debug-cmds"), expect(unused_variables, reason = "only DMA? uses usb"))]
 pub(super) fn console_probe(
     out: &mut Line,
     cmd: ProbeCmd,
@@ -31,7 +31,7 @@ pub(super) fn console_probe(
                 image_kind,
             ));
         }
-        #[cfg(feature = "debug-deep")]
+        #[cfg(feature = "debug-cmds")]
         ProbeCmd::DmaRead => dma_read_reply(out, hw, ui, usb),
         #[cfg(feature = "debug-cmds")]
         ProbeCmd::RegRead(reg) => out.say(reply::reg(reg, hw.fpga.read_raw(reg))),
@@ -59,15 +59,13 @@ pub(super) fn console_probe(
             bus_read_test(out, hw.clock, &mut hw.fpga, timing, n);
         }
         // no parser of this build makes these (console/Cargo.toml)
-        #[cfg(not(feature = "debug-deep"))]
-        ProbeCmd::DmaRead => {}
         #[cfg(not(feature = "debug-cmds"))]
-        ProbeCmd::RegRead(_) | ProbeCmd::RegWrite(..) => {}
+        ProbeCmd::DmaRead | ProbeCmd::RegRead(_) | ProbeCmd::RegWrite(..) => {}
     }
 }
 
 /// `DMA?`: 64 DMA reads of the design-up register against the CPU reads, with the sector buffer lent by the drive.
-#[cfg(feature = "debug-deep")]
+#[cfg(feature = "debug-cmds")]
 #[inline(never)]
 fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState) {
     // 64 DMA reads of the design-up register 0x49 between two

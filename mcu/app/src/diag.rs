@@ -20,7 +20,7 @@ pub struct StepStats {
     pub max_tag: StepTag,
     pub step_max_us: [u32; STEP_TAGS],
     pub step_n: [u32; STEP_TAGS],
-    #[cfg(any(test, feature = "debug-deep"))]
+    #[cfg(any(test, feature = "debug-cmds"))]
     pub step_sum_us: [u64; STEP_TAGS], // u64: a u32 sum of tag 9 tops out after ~71 min, the mean would drift low
 }
 
@@ -31,7 +31,7 @@ impl StepStats {
             max_tag: StepTag::Idle,
             step_max_us: [0; STEP_TAGS],
             step_n: [0; STEP_TAGS],
-            #[cfg(any(test, feature = "debug-deep"))]
+            #[cfg(any(test, feature = "debug-cmds"))]
             step_sum_us: [0; STEP_TAGS],
         }
     }
@@ -44,7 +44,7 @@ impl StepStats {
         }
         let t = tag as usize;
         self.step_n[t] = self.step_n[t].wrapping_add(1);
-        #[cfg(any(test, feature = "debug-deep"))]
+        #[cfg(any(test, feature = "debug-cmds"))]
         {
             self.step_sum_us[t] = self.step_sum_us[t].saturating_add(u64::from(us));
         }

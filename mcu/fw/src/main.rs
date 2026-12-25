@@ -504,11 +504,11 @@ pub(crate) fn main_pass(s: &mut State) {
     let w = &mut work;
     // LOOP STAGES?: one cycle-counter read per stage boundary, each stage's span summed per stage
     // (app::diag::StageStats); a stage built out of the host harness keeps 0
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     let mut lap = hw.clock.now_cycles();
     macro_rules! lap {
         ($stage:ident) => {
-            #[cfg(feature = "debug-deep")]
+            #[cfg(feature = "debug-cmds")]
             diag.stages.lap(app::diag::Stage::$stage, &mut lap, hw.clock.now_cycles())
         };
     }

@@ -8,7 +8,7 @@ use Action::{Device, Flash, Probe};
 use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
 #[cfg(feature = "debug-cmds")]
 use fpgamap::gen::{Gen, Load, Shape};
-#[cfg(feature = "debug-deep")]
+#[cfg(feature = "debug-cmds")]
 use fpgamap::take::DeferMode;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::take::{FftSize, FftSource, FftTake};
@@ -51,11 +51,9 @@ const RESCUE: &[Taken] = taken! {
 
 #[cfg(feature = "debug-cmds")]
 const DEVICE_AND_PROBE: &[Taken] = taken! {
-    #[cfg(feature = "debug-deep")]
     b"BAT FORCE OFF" => Device(DeviceCmd::BatteryForce(None)),
     b"BAT FORCE 1" => Device(DeviceCmd::BatteryForce(Some(1))),
     b"BAT FORCE 5000" => Device(DeviceCmd::BatteryForce(Some(5000))),
-    #[cfg(feature = "debug-deep")]
     b"KEY?" => Device(DeviceCmd::Keypad),
     b"HANG" => Device(DeviceCmd::Hang),
     b"DMM?" => Device(DeviceCmd::DmmRead),
@@ -67,7 +65,6 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     b"GEN OFF" => Device(DeviceCmd::Gen(None)),
     b"GEN?" => Device(DeviceCmd::GenQuery),
     b"GEN MOD?" => Device(DeviceCmd::GenMod(None)),
-    #[cfg(feature = "debug-deep")]
     b"GEN TRIG" => Device(DeviceCmd::GenTrig),
     b"GEN MOD OFF" => Device(DeviceCmd::GenMod(Some(GenModCmd::Off))),
     b"GEN MOD SWEEP 5000 200 LOG" => Device(DeviceCmd::GenMod(Some(GenModCmd::Sweep {
@@ -89,10 +86,8 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
         shape: Shape::Pulse { duty: 250, rise_ns: 10, fall_ns: 20 },
         f_uhz: 1_000_000_000, ampl_mv: 2000, offset_mv: 0, load: Load::Ohm(50),
     }))),
-    #[cfg(feature = "debug-deep")]
     b"BL 1000" => Device(DeviceCmd::Backlight(1000)),
     b"SLEEPTEST 600" => Device(DeviceCmd::SleepTest(600)),
-    #[cfg(feature = "debug-deep")]
     b"DMA?" => Probe(ProbeCmd::DmaRead),
     b"REG? 255" => Probe(ProbeCmd::RegRead(255)),
     b"REG 255 65535" => Probe(ProbeCmd::RegWrite(255, 65535)),
@@ -105,20 +100,14 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
 #[cfg(feature = "debug-cmds")]
 const LOOP_AND_SCREEN: &[Taken] = taken! {
     b"LOOP?" => Loop(LoopCmd::Stat),
-    #[cfg(feature = "debug-deep")]
     b"LOOP BINS?" => Loop(LoopCmd::Bins),
     b"LOOP STEPS?" => Loop(LoopCmd::Steps),
     b"LOOP NS?" => Loop(LoopCmd::Ns),
-    #[cfg(feature = "debug-deep")]
     b"LOOP SUMS?" => Loop(LoopCmd::Sums),
-    #[cfg(feature = "debug-deep")]
     b"LOOP STAGES?" => Loop(LoopCmd::Stages),
     b"LOOP SWEEP?" => Loop(LoopCmd::Sweep),
-    #[cfg(feature = "debug-deep")]
     b"LOOP BANDS?" => Loop(LoopCmd::Bands),
-    #[cfg(feature = "debug-deep")]
     b"LOOP EV?" => Loop(LoopCmd::Ev),
-    #[cfg(feature = "debug-deep")]
     b"LOOP READY?" => Loop(LoopCmd::Ready),
     b"LOOP CLEAR" => Loop(LoopCmd::Clear),
     b"XE" => Screen(ScreenCmd::PushFault),
@@ -137,7 +126,6 @@ const LOOP_AND_SCREEN: &[Taken] = taken! {
     b"XW 4 2 99 N" => Screen(ScreenCmd::BusWriteTest(BusWriteTest {
         dset: 4, frames: 2, seed: 99, mode: XwMode::Neighbours,
     })),
-    #[cfg(feature = "debug-deep")]
     b"SHOT? 10" => Screen(ScreenCmd::Shot(10)),
     b"SCPI *IDN?" => Scpi,
 };
@@ -164,16 +152,13 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"SLOT?" => Keys(KeyCmd::SlotQuery),
     b"SLOT CLR 1" => Keys(KeyCmd::SlotClear(0)),
     b"SLOT CLR 8" => Keys(KeyCmd::SlotClear(7)),
-    #[cfg(feature = "debug-deep")]
     b"SCAL CLEAR" => Selfcal(SelfcalCmd::Clear),
     b"SCAL?" => Selfcal(SelfcalCmd::Query(None)),
     b"SCAL? 2 mi" => Selfcal(SelfcalCmd::Query(Some((1, scope_core::selfcal::Cell::Mid)))),
     b"SCAL SET 2 15 LO -4096" => Selfcal(SelfcalCmd::Set {
         ch: 1, range: 15, end: scope_core::selfcal::Cell::Lo, code: -4096,
     }),
-    #[cfg(feature = "debug-deep")]
     b"SCAL HALF? 1 4" => Selfcal(SelfcalCmd::HalfProbe { ch: 0, range: 4 }),
-    #[cfg(feature = "debug-deep")]
     b"SCAL HALF? 2 13 sweep" => Selfcal(SelfcalCmd::HalfSweep { ch: 1, range: 13 }),
     b"SCAL GAIN 1" => Selfcal(SelfcalCmd::HalfGain { ch: 0 }),
     b"SCAL TRIM 2" => Selfcal(SelfcalCmd::HalfTrim { ch: 1 }),
@@ -187,31 +172,22 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
 #[cfg(feature = "debug-cmds")]
 const SHADOW_AND_RECORD: &[Taken] = taken! {
     b"SHADOW" => Shadow(ShadowCmd::Start(None)),
-    #[cfg(feature = "debug-deep")]
     b"SHADOW DEFER 2" => Shadow(ShadowCmd::Defer(DeferMode::Overdue)),
-    #[cfg(feature = "debug-deep")]
     b"SHADOW SPREAD 3000" => Shadow(ShadowCmd::Spread(3000)),
-    #[cfg(feature = "debug-deep")]
     b"SHADOW SPREAD 99999" => Shadow(ShadowCmd::Spread(99_999)),
-    #[cfg(feature = "debug-deep")]
     b"SHADOW CHAIN" => Shadow(ShadowCmd::Chain(None)),
-    #[cfg(feature = "debug-deep")]
     b"SHADOW CHAIN 0" => Shadow(ShadowCmd::Chain(Some(false))),
-    #[cfg(feature = "debug-deep")]
     b"SHADOW CHAIN 1" => Shadow(ShadowCmd::Chain(Some(true))),
     b"SHADOW DEPTH 0" => Shadow(ShadowCmd::Depth(0)),
     b"SHADOW DEPTH 8192" => Shadow(ShadowCmd::Depth(8192)),
     b"SHADOW DEPTH 16384" => Shadow(ShadowCmd::Depth(16384)),
     b"SHADOW LOOP 0" => Shadow(ShadowCmd::Loop(ShadowLoop::Off)),
     b"SHADOW LOOP 1" => Shadow(ShadowCmd::Loop(ShadowLoop::On(None))),
-    #[cfg(feature = "debug-deep")]
     b"SHADOW LOOP END" => Shadow(ShadowCmd::LoopEnd),
     b"SHADOW LOOP?" => Shadow(ShadowCmd::LoopQuery),
     b"DECODE?" => Shadow(ShadowCmd::DecodeQuery),
     b"MASK?" => Shadow(ShadowCmd::MaskQuery),
-    #[cfg(feature = "debug-deep")]
     b"ETS?" => Shadow(ShadowCmd::EtsQuery),
-    #[cfg(feature = "debug-deep")]
     b"SHADOW LOOP FFT 8 1 HANN" => Shadow(ShadowCmd::Loop(ShadowLoop::On(Some(FftRequest {
         take: FftTake { size: FftSize::K8, source: FftSource::Ch1 }, window: Window::Hann, raw: false,
     })))),
@@ -319,10 +295,6 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"SHADOWS? 30", b"ERR page 0..29"),
     (b"SHADOWR? 128", b"ERR page 0..127"),
     (b"SHADOWC? 30", b"ERR page 0..29"),
-];
-
-#[cfg(feature = "debug-deep")]
-const DEEP_REFUSED: &[Refused] = &[
     (b"BL 1001", b"ERR duty 0..1000"),
     (b"SHOT? 11", b"ERR pace 0..10 us"),
     (b"SCAL HALF? 1 3", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]"),
@@ -349,8 +321,6 @@ const REFUSED: &[&[Refused]] = &[
     RESCUE_REFUSED,
     #[cfg(feature = "debug-cmds")]
     DEBUG_REFUSED,
-    #[cfg(feature = "debug-deep")]
-    DEEP_REFUSED,
 ];
 
 /// The words whose action is the reply itself.

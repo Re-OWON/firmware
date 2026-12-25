@@ -132,7 +132,7 @@ impl Dma {
     }
 
     /// `buffer.len()` halfwords from FPGA register `reg` (fixed address) into `buffer` (incrementing); the bus is held for the transfer.
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     pub fn read_register(
         &mut self,
         _bus: &mut crate::Fpga,
@@ -144,7 +144,7 @@ impl Dma {
     }
 
     /// `buffer` (incrementing) into FPGA register `reg`; the bus is held for the transfer.
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     pub fn write_register(
         &mut self,
         _bus: &mut crate::Fpga,
@@ -176,7 +176,7 @@ impl Dma {
     /// `buffer` staying there: a RAM halfword that nothing else uses meanwhile, or a device register that accepts them.
     /// Any other address (live RAM, the stack, peripheral state) is overwritten by the transfer. The transfer has ended
     /// when this returns.
-    #[cfg(feature = "debug-deep")]
+    #[cfg(feature = "debug-cmds")]
     pub unsafe fn write_fixed16(
         &mut self,
         buffer: &[u16],
