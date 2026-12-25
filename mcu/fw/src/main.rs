@@ -286,7 +286,6 @@ pub(crate) struct State<'a> {
 impl State<'_> {
     /// The drivers, the owners a key, menu, file or power step works on, and the two owners
     /// beside them.
-    #[inline(always)] // part of main's loop body (main frame gate of the stack-frame check)
     pub(crate) fn split(&mut self) -> (&mut Hw, Work<'_>, &mut PowerState, &mut DiagState) {
         let work = Work {
             acq: self.acq,
@@ -428,7 +427,6 @@ fn without_clock(
 /// buffers handed to `boot::init_*`, the saved settings and SYSTEM/NREF.BIN opened on the drive, the FPGA image read
 /// (caps, menus) and the first acquisition started; the main screen requested. FWHOST: the host harness
 /// (console_cmd/host_harness.rs `Harness::boot`) boots through this function on its host doubles.
-#[inline(always)] // main's boot code, inlined into main (main frame gate of the stack-frame check)
 pub(crate) fn boot<'a>(
     hw: &'a mut Hw,
     slots: &'static mut Owners,
@@ -498,7 +496,6 @@ pub(crate) fn boot<'a>(
 /// uses (disjoint borrows of `s`'s fields); `pending` carries the cross-pass hand-offs (state.rs
 /// `Pending`). FWHOST: the host harness (console_cmd/host_harness.rs `Harness::pass`) runs this function
 /// with every pass.
-#[inline(always)] // main's loop body, inlined into main (main frame gate of the stack-frame check)
 pub(crate) fn main_pass(s: &mut State) {
     let (hw, mut work, power, diag) = s.split();
     let w = &mut work;
