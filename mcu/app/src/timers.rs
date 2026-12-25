@@ -169,6 +169,31 @@ impl Timers {
         KeyDone { used, relit: self.light() }
     }
 
+    /// A key event while a sleep-current test may run: `aborts_test` = this press just aborted it (the caller ended the
+    /// test). The aborting press does not act.
+    pub fn key_during_test(&mut self, now_ms: u32, repeat: u16, aborts_test: bool) -> KeyDone {
+        if aborts_test {
+            return KeyDone { used: KeyUse::Swallow, relit: false };
+        }
+        self.key(now_ms, repeat)
+    }
+
+    /// The fw's periodic poll while a sleep-current test may run (`test`): the lamp stays lit at the menu Brightness,
+    /// the test counts as activity and the backlight time and Auto dim do not apply; `chosen` = the user's limits.
+    /// Returns the due and whether the lamp was relit (the caller writes the duty of `lamp`).
+    pub fn poll_during_test(
+        &mut self,
+        now_ms: u32,
+        active: bool,
+        chosen: Limits,
+        on_battery: bool,
+        test: bool,
+    ) -> (Due, bool) {
+        let limits = if test { chosen.lit() } else { chosen };
+        let relit = test && self.light();
+        (self.poll(now_ms, active || test, limits, on_battery), relit)
+    }
+
     /// Remote use at `now_ms` (restarts the shutdown count only; the backlight follows the keys).
     pub(crate) fn activity(&mut self, now_ms: u32) {
         self.last_activity_ms = now_ms;
@@ -237,6 +262,8 @@ impl Timers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sleeptest::SleepTest;
+    use std::vec::Vec;
     use ui::about::turned_on;
     use ui::text::Text24;
 
@@ -515,5 +542,79 @@ mod tests {
                 Due::Nothing
             );
         }
+    }
+
+    /// The fw's two sleep-current test paths (`fw/src/pass/timers.rs`): the main-loop poll with the test running,
+    /// and a key (aborts the test when one runs: `SleepTest::abort`, then `key_during_test`).
+    fn poll_every_2s(
+        t: &mut Timers,
+        test: &SleepTest,
+        from_ms: u32,
+        to_ms: u32,
+        chosen: Limits,
+    ) -> Vec<Due> {
+        (from_ms..=to_ms)
+            .step_by(2_000)
+            .map(|ms| {
+                let (due, relit) = t.poll_during_test(ms, false, chosen, true, test.active());
+                assert!(!relit || ms == from_ms, "lit all along");
+                due
+            })
+            .collect()
+    }
+
+    fn key_acts(t: &mut Timers, test: &mut SleepTest, ms: u32, repeat: u16) -> bool {
+        let aborts = test.active();
+        if aborts {
+            test.abort();
+        }
+        t.key_during_test(ms, repeat, aborts).used == KeyUse::Act
+    }
+
+    #[test]
+    fn backlight_time_counts_from_the_key_that_aborts_the_sleeptest() {
+        let (mut t, mut test) = (Timers::new(0), SleepTest::new());
+        let chosen = at(0, UNLIMITED, 0);
+        assert!(test.start(0, 0));
+        assert!(poll_every_2s(&mut t, &test, 0, 40_000, chosen).iter().all(|d| *d == Due::Nothing));
+        assert!(!key_acts(&mut t, &mut test, 40_000, 0));
+        assert_eq!(poll_every_2s(&mut t, &test, 42_000, 42_000, chosen), [Due::Nothing]);
+        assert_eq!(t.lamp(), Lamp::Lit);
+        let due = poll_every_2s(&mut t, &test, 44_000, 68_000, chosen);
+        assert!(due.iter().all(|d| *d == Due::Nothing), "lit 30 s after the key");
+        assert_eq!(t.poll(70_000, false, chosen, true), Due::BacklightOff);
+    }
+
+    #[test]
+    fn backlight_time_counts_from_the_end_of_the_sleeptest() {
+        let (mut t, mut test) = (Timers::new(0), SleepTest::new());
+        let chosen = at(0, UNLIMITED, 0);
+        assert!(test.start(0, 0));
+        poll_every_2s(&mut t, &test, 0, 40_000, chosen);
+        test.abort(); // the end of the run (the last state done, or the image restart)
+        let due = poll_every_2s(&mut t, &test, 42_000, 68_000, chosen);
+        assert!(due.iter().all(|d| *d == Due::Nothing), "lit 30 s after the end: {due:?}");
+        assert_eq!(t.poll(70_000, false, chosen, true), Due::BacklightOff);
+    }
+
+    #[test]
+    fn auto_dim_counts_from_the_end_of_the_sleeptest_with_backlight_unlimited() {
+        let (mut t, mut test) = (Timers::new(0), SleepTest::new());
+        let chosen = at(UNLIMITED, UNLIMITED, 1);
+        assert!(test.start(0, 0));
+        poll_every_2s(&mut t, &test, 0, 40_000, chosen);
+        test.abort();
+        let due = poll_every_2s(&mut t, &test, 42_000, 52_000, chosen);
+        assert!(due.iter().all(|d| *d == Due::Nothing), "no dim 2 s after the end: {due:?}");
+        assert_eq!(t.poll(60_000, false, chosen, true), Due::Dim, "15 s after the end");
+    }
+
+    #[test]
+    fn the_repeats_of_the_key_that_aborts_the_sleeptest_are_swallowed() {
+        let (mut t, mut test) = (Timers::new(0), SleepTest::new());
+        assert!(test.start(0, 0));
+        assert!(!key_acts(&mut t, &mut test, 1_000, 0), "the aborting press");
+        assert!(!key_acts(&mut t, &mut test, 1_500, 1), "its auto-repeat");
+        assert!(key_acts(&mut t, &mut test, 3_000, 0), "the next press acts");
     }
 }
