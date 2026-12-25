@@ -9,8 +9,8 @@ toolchain/local.env
 *.bba
 *.bin
 *.BIN
-*.upp
-*.hex
+*.[uU][pP][pP]
+*.[hH][eE][xX]
 *.hex.*
 decrypted*
 eagle_macro.v
