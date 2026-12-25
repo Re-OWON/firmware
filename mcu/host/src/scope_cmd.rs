@@ -130,8 +130,8 @@ fn no_panels() -> Panels {
     Panels { about: None, image: None, note: ui::note::Note::new() }
 }
 
-/// The menu of the `SETUP3?` detail: `Menu::from_path_code` replays the keys that open the path,
-/// then the armed confirm prompt ("Again?") and the item-box note of the last act.
+/// The menu of the `SETUP3?` detail: `Menu::from_path_code` replays the keys that open the path
+/// (an open list stays in `held`: the highlighted entry is not in the reply), then the armed confirm prompt ("Again?") and the item-box note of the last act.
 fn replay_menu(
     d: &Ui3,
     user: &ui::menu::UserSettings,
@@ -144,7 +144,9 @@ fn replay_menu(
         match ui::menu::Menu::from_path_code(d.path, user, fft_opts, held.list) {
             Some(m) if m.is_open() => {
                 menu = m;
-                (held.menu, held.list) = (false, false);
+                // the open list is drawn with its highlight on entry 0: SETUP3 carries no highlight
+                // (`Menu::path_code`), so a list stays in `held` (its detail is missing)
+                held.menu = false;
             }
             _ => {}
         }

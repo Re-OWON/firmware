@@ -529,3 +529,25 @@ fn scope_why_rate_draws_the_reason_after_the_decode_label() {
     assert_ne!(rate.1, peak.1, "the text differs from `Sample mode only`");
     assert_ne!(rate.1, off.1, "a reason is drawn where `off` draws none");
 }
+
+/// A list open on a replayed menu: the picture shows the list with its highlight on entry 0, the
+/// unit's highlight is not in the reply, so `held` keeps `list` (and drops `menu`, which is drawn).
+#[test]
+fn an_open_list_stays_held_after_the_menu_replay() {
+    // the path code of the Trigger menu as the unit sends it
+    let user = ui::menu::UserSettings::new();
+    let mut open = ui::menu::Menu::new();
+    open.key(&mut user.clone(), ui::screen::fft_items(None), ui::menu::Key::Trigger, 0);
+    let mp = open.path_code(&user).map(|c| c.to_string()).join(" ");
+    let d = setup3_of_reply(&format!(
+        "SETUP3 mp {mp} on 0 up 0 sg 1 1 0 0 0 0 ab - im - nt - ar - bx -"
+    ))
+    .unwrap();
+    let mut held = Held { menu: true, list: true, ..Held::default() };
+    let menu = replay_menu(&d, &user, None, &mut held);
+    assert!(menu.is_open());
+    assert_eq!(held, Held { list: true, ..Held::default() });
+    let mut held = Held { menu: true, ..Held::default() };
+    replay_menu(&d, &user, None, &mut held);
+    assert!(held.is_empty());
+}
