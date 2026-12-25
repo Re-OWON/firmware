@@ -31,8 +31,9 @@ ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::scr
 # A root whose function is inlined into another one has no symbol of its own: the pattern then
 # names the function that holds its body, and that one must match instead. The holder is checked,
 # not walked itself (it may sit in slow flash): its direct callees are roots, so a slow call
-# added to the inlined body is found. draw_screen is one call, ui::screen::draw (a root too); its body is the
-# closure of console_cmd's frame_command (the closures of finish_sweep and pass_draw call it).
+# added to the inlined body is found. draw_screen is one call, ui::screen::draw (a root too);
+# its body is the closure of console_cmd's frame_command (the closures of finish_sweep and
+# pass_draw call it).
 INLINED_INTO = {
     r'pass::screen::draw_screen$': r'console_cmd::screen::frame_command::<.*>::\{closure#0\}$',
 }
@@ -182,11 +183,12 @@ def roots_selftest():
     so a lone unmatched pattern passed; here each unmatched pattern is one FAIL line, an inlined one
     is judged by its holder."""
     holder = 'console_cmd::screen::frame_command::<G>::{closure#0}'
-    starts = {0x100: 'ui::screen::draw', 0x200: 'pass::screen::pass_draw', 0x300: holder, 0x400: 'ui::slow_callee'}
+    starts = {0x100: 'ui::screen::draw', 0x200: 'pass::screen::pass_draw', 0x300: holder,
+              0x400: 'ui::slow_callee'}
     name = lambda a: starts[a]
     ds = r'pass::screen::draw_screen$'
     inlined = INLINED_INTO
-    callees = {0x300: {0x400}}   # the holder calls one function: a slow call added to the inlined body
+    callees = {0x300: {0x400}}   # a slow call added to the inlined body
     cases = [
         ('all matched', (r'ui::screen::draw$', r'pass::screen::pass_draw$'), {}, 2, 0),
         ('one unmatched of two', (r'ui::screen::draw$', r'pass::screen::gone$'), {}, 1, 1),

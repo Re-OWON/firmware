@@ -15,17 +15,17 @@ cd "$(dirname "$0")/../.." || exit 1   # the directory that holds mcu/ and toolc
 eval "$(python3 -I toolchain/flash/flashmap.py --sh)" || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }   # decimal FLASH_END APP_BASE STATUS_PAGE HOT_END ..
 ELF=${ELF:-$PWD/mcu/target/thumbv7em-none-eabihf/release/hds307s-fw}
 # stale-ELF guard: a failed build leaves the old ELF; refuse it when any mcu source/manifest, the linker wrapper
-# or the cargo config that names it, or an input of the generated regs (the file list of gen_regs.py inputs(),
+# or the cargo config that names it, or an input of the generated regs (inputs() of mcu/regs,
 # the one home of that list) is newer (no argument only).
-if [ -z "$1" ]; then
-  REGS_NEWER=$(python3 -I -c 'import os, sys
+REGS_NEWER=
+[ -n "$1" ] || REGS_NEWER=$(python3 -I -c 'import os, sys
 sys.path.insert(0, "mcu/regs")
 import gen_regs
-print("\n".join(p for p in gen_regs.inputs() if os.path.getmtime(p) > os.path.getmtime(sys.argv[1])))' "$ELF") \
-    || { echo "FAIL gen_regs.py inputs() (the register-map input list)"; exit 2; }
-  if [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" -o -name config.toml \) -newer "$ELF" -print -quit; find toolchain/flash/link_cold.py -newer "$ELF"; echo "$REGS_NEWER")" ]; then
-    echo "FAIL stale ELF: mcu sources newer than $ELF (fw build failed? PATH needs ~/.cargo/bin first: Fedora /usr/bin/cargo has no thumb target)"; exit 2; fi
-fi
+elf = os.path.getmtime(sys.argv[1])
+print("\n".join(p for p in gen_regs.inputs() if os.path.getmtime(p) > elf))' "$ELF") \
+  || { echo "FAIL regs input list (inputs() in mcu/regs)"; exit 2; }
+if [ -z "$1" ] && [ -n "$(find mcu -name target -type d -prune -o \( -name "*.rs" -o -name Cargo.toml -o -name Cargo.lock -o -name "*.x" -o -name config.toml \) -newer "$ELF" -print -quit; find toolchain/flash/link_cold.py -newer "$ELF"; echo "$REGS_NEWER")" ]; then
+  echo "FAIL stale ELF: mcu sources newer than $ELF (fw build failed? PATH needs ~/.cargo/bin first: Fedora /usr/bin/cargo has no thumb target)"; exit 2; fi
 LIMIT=1024
 ALLOWED='__cortex_m_rt_main'
 MAINMAX=2048
