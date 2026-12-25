@@ -2581,6 +2581,59 @@ fn trigger_serial_page_value_and_refusals() {
     assert_eq!(m.values()[Setting::TriggerType as usize], 0, "channel 2 off: refused");
 }
 
+/// The Digit rows of the serial trigger show the ID the trigger matches, for each value the menu
+/// lets the user set.
+#[test]
+fn the_shown_serial_trigger_digits_are_the_id_the_trigger_matches() {
+    use Setting::{TriggerDigit0, TriggerDigit1, TriggerDigit2, TriggerType};
+    use scope_core::decode::menu::{Protocol, with_protocol};
+    use scope_core::serial_rows::serial_rows;
+    let mut wrong = std::vec::Vec::new();
+    for (p, digits) in [
+        (Protocol::Can, 3),
+        (Protocol::I2c, 2),
+        (Protocol::Lin, 2),
+        (Protocol::Uart, 2),
+        (Protocol::Spi, 2),
+    ] {
+        let mut m = Menu::new();
+        m.set(TriggerType, 6);
+        m.user.set_decode(with_protocol(m.user.decode(), p));
+        let differ: std::vec::Vec<(u32, u32)> = (0..1u32 << (4 * digits))
+            .filter_map(|n| {
+                for (k, s) in [TriggerDigit0, TriggerDigit1, TriggerDigit2]
+                    .into_iter()
+                    .enumerate()
+                    .take(digits)
+                {
+                    m.set(s, (n >> (4 * k) & 15) as u8);
+                }
+                let v = m.values();
+                let shown = u32::from(v[TriggerDigit0 as usize])
+                    | u32::from(v[TriggerDigit1 as usize]) << 4
+                    | if digits == 3 { u32::from(v[TriggerDigit2 as usize]) << 8 } else { 0 };
+                let c = m.user.choices();
+                assert_eq!(c.trig_qual.kind, scope_core::acq::TrigKind::Serial, "{p:?}");
+                let id = c.trig_qual.serial_value().id;
+                // LIN has 6 ID bits: the ID whose frame the trigger programs
+                let rows = |id: u32| serial_rows(m.user.decode(), id as u16);
+                let matched = match p {
+                    Protocol::Lin => (0..64).find(|&n| rows(n) == rows(id)).unwrap(),
+                    _ => id,
+                };
+                (shown != matched).then_some((shown, matched))
+            })
+            .collect();
+        if let Some(&(shown, matched)) = differ.first() {
+            wrong.push(std::format!(
+                "{p:?}: {shown:X} shown, {matched:X} matched, {} IDs",
+                differ.len()
+            ));
+        }
+    }
+    assert_eq!(wrong, [""; 0]);
+}
+
 /// A protocol press in Mode Serial changes the trigger's Setup, so its event makes the app apply the menu (also when the
 /// new protocol cannot run and Mode falls back to Edge); in another mode it is a redraw only.
 #[test]

@@ -565,21 +565,22 @@ impl DecodeJob {
         self.key.map(|k| (k.gen, k.options))
     }
 
-    /// The list is of record generation `gen` decoded under `options` (those in force now): the job
-    /// takes new options only at its next take run, so until then its list is of the options
-    /// before.
+    /// The list is of record generation `gen` decoded under `options` and of the kind `list` (the
+    /// event list on or off) in force now: the job takes new options and a changed Decode List
+    /// key only at its next take run, so until then its list is of the options and kind before.
     /// With `now` (the shown setup and record) a window key (event list off) is also of the
     /// display window and rate of `now`: the job takes a changed window at its next take run too.
     pub fn lists_of(
         &self,
         gen: u32,
         options: DecodeOptions,
+        list: bool,
         now: Option<(&Setup, &RecordView)>,
     ) -> bool {
         self.list_id() == Some((gen, Key::pack_options(options)))
             && self.key.is_some_and(|k| {
-                k.list().is_some()
-                    || now.is_none_or(|(s, r)| k.window_part() == window_part_of(s, r))
+                k.list().is_some() == list
+                    && (list || now.is_none_or(|(s, r)| k.window_part() == window_part_of(s, r)))
             })
     }
 
