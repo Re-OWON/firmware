@@ -451,14 +451,6 @@ pub(super) fn meas_query(
     Ok(())
 }
 
-/// The keyword "GAIN" is cut from a 5-byte static: LLVM puts a 4-byte literal into the merged .rodata.cst4, which the linker
-/// script places in the fast-flash hot zone (+8 B hot end); a named static of app::scpi_tree goes to the cold block.
-static GAIN_KW: [u8; 5] = *b"GAIN\0";
-const GAIN: &str = match core::str::from_utf8(GAIN_KW.split_at(4).0) {
-    Ok(k) => k,
-    Err(_) => "",
-};
-
 macro_rules! meas_nodes {
     ($c:expr) => {
         [
@@ -474,7 +466,7 @@ macro_rules! meas_nodes {
             item!("PWIDth", TreeItem::Measure($c, Kind::PosWidth)),
             item!("NWIDth", TreeItem::Measure($c, Kind::NegWidth)),
             item!("RMS", TreeItem::Measure($c, Kind::Rms)),
-            item!(GAIN, TreeItem::Measure($c, Kind::Gain)),
+            item!("GAIN", TreeItem::Measure($c, Kind::Gain)),
             item!("PHASe", TreeItem::Measure($c, Kind::Phase)),
             item!("DELay", TreeItem::Measure($c, Kind::Delay)),
             item!("PDUTy", TreeItem::Measure($c, Kind::Duty)),
