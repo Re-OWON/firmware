@@ -2,7 +2,6 @@
 
 use crate::buffer::Buffer;
 use crate::transport::{CommandStatus, Transport, TransportError};
-use core::assert_matches;
 use core::borrow::BorrowMut;
 use core::cmp::min;
 use usb_device::UsbError;
@@ -177,14 +176,14 @@ where
     /// Panics if called during any but a Data Transfer state. Usually, this means an error in
     /// subclass implementation.
     pub fn set_status(&mut self, status: CommandStatus, data_processed: u32) {
-        assert_matches!(
+        assert!(matches!(
             self.state,
             State::DataTransferToHost
                 | State::DataTransferFromHost
                 | State::DataTransferNoData
                 | State::DataTransferStatusAwait
-                | State::DataTransferFromHostStatusAwait,
-        );
+                | State::DataTransferFromHostStatusAwait
+        ));
         let data_residue = self.cbw.data_transfer_len.saturating_sub(data_processed);
         self.cs = Some(StatusAndResidue { status, data_residue });
     }
@@ -360,7 +359,7 @@ where
 
     /// The device expects to read CBW bytes
     fn handle_read_cbw(&mut self) -> BulkOnlyTransportResult<()> {
-        assert_matches!(self.state, State::CommandTransfer);
+        assert!(matches!(self.state, State::CommandTransfer));
 
         let bytes_read = self.read_packet()?;
 
@@ -391,7 +390,7 @@ where
 
     /// The device has read an invalid CBW - wait for reset
     fn handle_cbw_invalid(&mut self) -> BulkOnlyTransportResult<()> {
-        assert_matches!(self.state, State::CommandTransferInvalid);
+        assert!(matches!(self.state, State::CommandTransferInvalid));
 
         // Spec. 6.6.1
         self.in_ep.stall();
@@ -401,7 +400,7 @@ where
     }
 
     fn handle_data_transfer_no_data(&mut self) -> BulkOnlyTransportResult<()> {
-        assert_matches!(self.state, State::DataTransferNoData);
+        assert!(matches!(self.state, State::DataTransferNoData));
 
         self.enter_state_data_transfer_status_await();
         self.handle_data_transfer_status_await()
@@ -409,7 +408,7 @@ where
 
     /// Actively try to send more bytes if possible
     fn handle_data_transfer_to_host(&mut self) -> BulkOnlyTransportResult<()> {
-        assert_matches!(self.state, State::DataTransferToHost);
+        assert!(matches!(self.state, State::DataTransferToHost));
         self.assert_buffer_len_not_exceeding();
 
         // data is all sent. wait for the status
@@ -443,7 +442,7 @@ where
 
     /// The device attempts to send the CSW
     fn handle_status_transfer(&mut self) -> BulkOnlyTransportResult<()> {
-        assert_matches!(self.state, State::StatusTransfer);
+        assert!(matches!(self.state, State::StatusTransfer));
 
         // has CSW been sent off?
         if self.buf.available_read() == 0 {
@@ -458,10 +457,10 @@ where
 
     /// Just wait for the user to set the status
     fn handle_data_transfer_status_await(&mut self) -> BulkOnlyTransportResult<()> {
-        assert_matches!(
+        assert!(matches!(
             self.state,
             State::DataTransferStatusAwait | State::DataTransferFromHostStatusAwait
-        );
+        ));
 
         if self.has_status() {
             self.enter_state_status_transfer();
@@ -473,7 +472,7 @@ where
 
     /// Send off what's left
     fn handle_data_transfer_to_host_ending(&mut self) -> BulkOnlyTransportResult<()> {
-        assert_matches!(self.state, State::DataTransferToHostEnding);
+        assert!(matches!(self.state, State::DataTransferToHostEnding));
         self.assert_buffer_len_not_exceeding();
 
         let has_to_send = min(self.left_to_transfer as usize, self.packet_size());
@@ -500,7 +499,7 @@ where
 
     /// Actively keep reading bytes if there is no status set
     fn handle_data_transfer_from_host(&mut self) -> BulkOnlyTransportResult<()> {
-        assert_matches!(self.state, State::DataTransferFromHost);
+        assert!(matches!(self.state, State::DataTransferFromHost));
 
         // data is all read. wait for the status
         if self.left_to_transfer == 0 {
@@ -521,7 +520,7 @@ where
     }
 
     fn handle_data_transfer_from_host_ending(&mut self) -> BulkOnlyTransportResult<()> {
-        assert_matches!(self.state, State::DataTransferFromHostEnding);
+        assert!(matches!(self.state, State::DataTransferFromHostEnding));
 
         // keep reading up to the data_residue
         if self.left_to_transfer > 0 {
@@ -575,7 +574,7 @@ where
     }
 
     fn start_data_transfer(&mut self, cbw: CommandBlockWrapper) -> BulkOnlyTransportResult<()> {
-        assert_matches!(self.state, State::CommandTransfer);
+        assert!(matches!(self.state, State::CommandTransfer));
 
         self.cbw = cbw;
         self.left_to_transfer = cbw.data_transfer_len;
@@ -775,6 +774,7 @@ impl CommandBlockWrapper {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::assert_matches;
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
     use usb_device::UsbDirection;
