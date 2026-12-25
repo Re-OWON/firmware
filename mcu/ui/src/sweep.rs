@@ -486,6 +486,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.stats.last_push_error = Some(e);
         self.next = None;
         self.pending = ALL_BANDS;
+        // the retry is a sweep of its own: its wall starts at its first pass, not the failed one's
+        self.wall_start = None;
         // the retry runs beside the shadow loop: a persistent push fault never holds the
         // acquisition
         if self.page_sweep == PageSweep::Running {
@@ -1268,6 +1270,32 @@ mod tests {
         sweep.finish(&mut front, &mut draw, io!(), || 0);
         assert!(sweep.idle());
         assert_eq!(sweep.deferred, 0);
+    }
+
+    /// A failed push ends its sweep and the wall time with it: the retry's `last_wall_us` is the
+    /// retry's own, not the time since the failed sweep began. (Was: `wall_start` stayed set, the
+    /// figure spanned both.)
+    #[test]
+    fn a_failed_push_starts_the_wall_over() {
+        let (mut front, mut back) = (Frame::new(), Frame::new());
+        let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
+        let clock = Cell::new(0u32);
+        let mut drawn = Vec::new();
+        let mut draw = draw_fn(&clock, &mut drawn);
+        let mut sink = Sink::default();
+        sweep.pending = ALL_BANDS;
+        sweep.fail_next_push();
+        macro_rules! io {
+            () => {
+                SweepIo { sink: &mut sink, clock: &|| clock.get(), backlight: 3 }
+            };
+        }
+        sweep.step(&mut front, &mut draw, io!(), None);
+        assert_eq!(sweep.stats.push_errors, 1);
+        clock.set(clock.get() + 1_000_000);
+        sweep.step(&mut front, &mut draw, io!(), None);
+        assert!(sweep.idle());
+        assert_eq!(sweep.stats.last_wall_us, BANDS as u32 * 100, "100 us of drawing per band");
     }
 
     /// Run one full sweep (every band) at `budget_us`, band `b` costing `cost(b)` us (1 tick/us); returns per pass
