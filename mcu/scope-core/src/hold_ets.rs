@@ -5,18 +5,20 @@
 //! Over records of an asynchronous signal the residue skip mod ratio takes every value, so the columns between the
 //! samples of one record are filled by the samples of other records.
 //!
-//! Storage: the Hold buffer's words (hold.rs, Hold mode Normal while ETS is chosen: the words are unused then), one
-//! bin per column (2 columns when ratio > ETS_WIDE_RATIO), word = {mean i16 in 1/64 code, fed-record stamp u16}.
-//! First hit = the sample, later hits mean += (v - mean) / 4; a bin unhit for ETS_AGE fed records is empty.
-//! Lock = coverage (no run of more than ETS_MAX_GAP adjacent trigger-lane bins is empty) and the residue histogram
-//! without excess (no entry above 4x its share + 2 records; a lock is taken with no entry above half of the
-//! records + 2 and kept up to 5/8 of them + 6 (`ets_locked`): an edge faster than one sample gives one residue for most records and
-//! the rest scattered, so its bins can fill without a phase, and a wrong trace must never be drawn; a starved entry
-//! is coverage's case); it is halved every ETS_AGE fed records. Locked = both channel lanes drawn from
-//! the bin means, an empty bin linearly between its nearest filled
-//! neighbours (through the caller's ColumnSpans); else the real-time trace (pixel-identical to Sample).
-//! Clears: a setup change, the bin ratio changing, RUN after STOP, a running frame ETS did not read (Math, XY,
-//! Single), ETS_AGE records without lock (= timeout, "ETS?"). STOP freezes the bins and keeps the shown state.
+//! Storage: the Hold buffer's words (hold.rs, Hold mode Normal while ETS is chosen: the words are
+//! unused then), one bin per column (2 columns when ratio > ETS_WIDE_RATIO), word = {mean i16 in
+//! 1/64 code, fed-record stamp u16}. First hit = the sample, later hits mean += (v - mean) / 4; a
+//! bin unhit for ETS_AGE fed records is empty. Lock = coverage (no run of more than ETS_MAX_GAP
+//! adjacent trigger-lane bins is empty) and the residue histogram without excess (no entry above 4x
+//! its share + 2 records; a lock is taken with no entry above half of the records + 2 and kept up
+//! to 5/8 of them + 6 (`ets_locked`): an edge faster than one sample gives one residue for most
+//! records and the rest scattered, so its bins can fill without a phase, and a wrong trace must
+//! never be drawn; a starved entry is coverage's case); it is halved every ETS_AGE fed records.
+//! Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest
+//! filled neighbours (through the caller's ColumnSpans); else the real-time trace (pixel-identical
+//! to Sample). Clears: a setup change, the bin ratio changing, RUN after STOP, a running frame ETS
+//! did not read (Math, XY, Single), ETS_AGE records without lock (= timeout, "ETS?"). STOP freezes
+//! the bins and keeps the shown state.
 
 use super::{Hold, SPAN_COLS};
 use crate::setup::Setup;
@@ -31,8 +33,8 @@ pub const ETS_AGE: u16 = 256;
 pub const ETS_MIN_STEP: i16 = 8;
 /// Longest run of adjacent empty bins a locked lane may have (worst interpolation gap).
 pub const ETS_MAX_GAP: usize = 3;
-/// Records the histogram holds before it can tell two equally frequent residues from one for most records: below
-/// it a lock is taken only on an even spread (`ets_locked`).
+/// Records the histogram holds before it can tell two equally frequent residues from one for most
+/// records: below it a lock is taken only on an even spread (`ets_locked`).
 const ETS_JUDGE_MIN: u32 = 24;
 /// Residue histogram entries.
 pub const ETS_HIST: usize = 20;
@@ -293,20 +295,22 @@ impl Hold {
         });
     }
 
-    /// No run of more than ETS_MAX_GAP empty trigger-lane bins and no histogram entry above 4x its share of the fed
-    /// records + 2 records. At a small ratio (ratio < 8: 4x the share is half of the records or more) also a limit on
-    /// the share of one residue, which differs by the state and by the records in the histogram: with ETS_JUDGE_MIN
-    /// records or more an unlocked lane takes the lock with no entry above half of the records + 2, and a locked one
-    /// keeps it up to 5/8 of them + 6; with fewer, the lock is taken only on an even spread (no entry above a fifth
-    /// of the records + 0.4: one residue per class at ratio 5) and kept up to half + 2. One residue for most
-    /// records (3 of 4 and a scatter: 80 %) is the fast-edge case, no phase: it is not taken, and a lock from an
-    /// earlier signal is lost when that residue passes 5/8 + 6. Two equally frequent residues (a period of n + 1/2
-    /// samples) hold half of the records each, give or take the counting noise: 1.8 % of the records at the weights
-    /// the histogram reaches while it ages (256 to 512 records, halved every ETS_AGE), much more at the first
-    /// records. They are locked once the records are enough and even, and the margin of the kept limit (12.5 % + 6
-    /// records, over 3 standard deviations from 40 records on and 7 at 256) holds the lock; the limits are far from
-    /// the 80 % of the fast edge. Only an excess is judged: a starved class is not, its bins age out and coverage
-    /// judges them (`lockloss_starved_class_keeps_lock`).
+    /// No run of more than ETS_MAX_GAP empty trigger-lane bins and no histogram entry above 4x its
+    /// share of the fed records + 2 records. At a small ratio (ratio < 8: 4x the share is half of
+    /// the records or more) also a limit on the share of one residue, which differs by the state
+    /// and by the records in the histogram: with ETS_JUDGE_MIN records or more an unlocked lane
+    /// takes the lock with no entry above half of the records + 2, and a locked one keeps it up to
+    /// 5/8 of them + 6; with fewer, the lock is taken only on an even spread (no entry above a
+    /// fifth of the records + 0.4: one residue per class at ratio 5) and kept up to half + 2. One
+    /// residue for most records (3 of 4 and a scatter: 80 %) is the fast-edge case, no phase: it is
+    /// not taken, and a lock from an earlier signal is lost when that residue passes 5/8 + 6. Two
+    /// equally frequent residues (a period of n + 1/2 samples) hold half of the records each, give
+    /// or take the counting noise: 1.8 % of the records at the weights the histogram reaches while
+    /// it ages (256 to 512 records, halved every ETS_AGE), much more at the first records. They are
+    /// locked once the records are enough and even, and the margin of the kept limit (12.5 % + 6
+    /// records, over 3 standard deviations from 40 records on and 7 at 256) holds the lock; the
+    /// limits are far from the 80 % of the fast edge. Only an excess is judged: a starved class is
+    /// not, its bins age out and coverage judges them (`lockloss_starved_class_keeps_lock`).
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_locked(&self, lane: usize) -> bool {
         let ratio = u32::from(self.ets.ratio);
@@ -324,8 +328,9 @@ impl Hold {
         let kept = self.ets.state == EtsState::Lock;
         (0..ETS_HIST).all(|h| {
             let entry = u32::from(self.ets.hist[h]);
-            // 4x the share (+ 2 records); at a small ratio (one residue = 1/ratio of the records, 4x it is 80 %
-            // at ratio 5) also the limit on one residue (the doc above: take / keep, before / after ETS_JUDGE_MIN)
+            // 4x the share (+ 2 records); at a small ratio (one residue = 1/ratio of the records,
+            // 4x it is 80 % at ratio 5) also the limit on one residue (the doc above: take / keep,
+            // before / after ETS_JUDGE_MIN)
             let one_residue = match (total < ETS_JUDGE_MIN, kept) {
                 (true, false) => entry * 5 <= total + 2,
                 (false, true) => entry * 8 <= total * 5 + 48,
@@ -1049,9 +1054,9 @@ mod tests {
         }
     }
 
-    /// The same at ratio 5 and 6 after 3000 balanced records, for every seed: the kept limit is wider than half of
-    /// the records, so the lock is lost later than the 257 records the half limit took (480 to 540 measured), still
-    /// within 3 x ETS_AGE.
+    /// The same at ratio 5 and 6 after 3000 balanced records, for every seed: the kept limit is
+    /// wider than half of the records, so the lock is lost later than the 257 records the half
+    /// limit took (480 to 540 measured), still within 3 x ETS_AGE.
     #[test]
     fn a_long_balanced_run_does_not_keep_the_lock_of_a_fast_edge_at_ratios_5_and_6() {
         const BALANCED: usize = 3000;
