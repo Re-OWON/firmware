@@ -50,7 +50,7 @@ pub const fn v2(code: i8) -> i16 {
     code as i16 * 2
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LevelResult {
     pub n: u32,
     pub min: i8,
@@ -63,24 +63,6 @@ pub struct LevelResult {
     pub sq: u64,
     /// The generator-tone bin of this read (tone.rs; None = no tone or too few periods).
     pub tone: Option<crate::tone::Bin>,
-}
-
-/// The derived format, `tone` only when there is one: the recorded result hashes (the golden
-/// hash of meas_stream.rs, the run logs of fpgamap) stay those of a tone-less read.
-impl core::fmt::Debug for LevelResult {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let mut d = f.debug_struct("LevelResult");
-        d.field("n", &self.n)
-            .field("min", &self.min)
-            .field("max", &self.max)
-            .field("top", &self.top)
-            .field("base", &self.base);
-        d.field("sum", &self.sum).field("sq", &self.sq);
-        if let Some(t) = &self.tone {
-            d.field("tone", t);
-        }
-        d.finish()
-    }
 }
 
 impl LevelResult {
