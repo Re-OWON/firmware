@@ -49,7 +49,7 @@ workaround that cannot be avoided is marked `WORKAROUND: <what it hides>` and na
 R1 `[gate]` No `#[allow]`: an exception is `#[expect(<lint>, reason = "...")]` at the smallest
 item. `--full`: `cargo fmt --check` is clean and `cargo clippy` gives no warning (the lints named in
 `mcu/Cargo.toml`, repeated in `mcu/host/Cargo.toml`; host target, thumb target of fw and boot with and without
-`--features rescue`, mcu/host).
+`--features rescue`, mcu/host); the fw also compiles without a warning with `--no-default-features`.
 
 R2 `[gate]` Hardware crates (`gd32f3*`, `cortex_m*`) only in `fw`, in `drivers` and in the chip
 modules of `boot`; everything else gets `&mut impl Bus` or a port. Front-ends (keys, SCPI, console) produce

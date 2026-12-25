@@ -87,6 +87,7 @@ fn queue_reply_marks_a_dropped_reply_once() {
 
 /// A console query that waits for its record is answered from its own line, the rest of the
 /// message too; the line typed behind it runs after it.
+#[cfg(feature = "debug-cmds")]
 #[test]
 fn a_waiting_query_resumes_with_the_rest_of_its_message() {
     let mut h = Harness::boot(drive_with(&[]));

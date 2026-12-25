@@ -988,6 +988,7 @@ mod tests {
 
     /// The first start of a loaded image was refused: the start that a key, a recall or an SCPI
     /// message tries again shows the page before its scan, and the live screen comes back.
+    #[cfg(feature = "debug-cmds")]
     #[test]
     fn fwhost_a_start_after_a_refused_one_shows_the_page_before_its_scan() {
         use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
