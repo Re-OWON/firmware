@@ -200,7 +200,8 @@ impl ReadoutShown {
         fresh: bool,
     ) {
         let src = s.measure_source();
-        self.stats.track(setup, src);
+        // the values of another Math choice are no statistics of this one
+        self.stats.track(setup, src, if src == Source::Math { s.math_packed() } else { 0 });
         let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
         let probe = [0, 1].map(|c| s.probe(c));
