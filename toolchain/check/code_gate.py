@@ -34,8 +34,12 @@ SEED_EXEMPT = [
     ('allow', 'mcu/usbd/tests/model/mod.rs', 'shared test helper: each test uses its part'),
 ]
 # #[path] that leave their crate outside test code: (file, resolved target); fat builds the CRC of
-# scope-core (one source for both)
-LISTED_PATHS = {('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs')}
+# scope-core (one source for both). The two testdata rows are test code the check cannot see as
+# such: the parent declares the file `#[cfg(test)] mod` (app/src/lib.rs `command_tests`, fw
+# console_cmd/mod.rs `host_harness`); other production code that pulls in mcu/testdata fails
+LISTED_PATHS = {('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs'),
+                ('mcu/app/src/command_tests/scpi_garbage.rs', 'mcu/testdata/garbage.rs'),
+                ('mcu/fw/src/console_cmd/host_harness.rs', 'mcu/testdata/arb_staircase.csv')}
 # the source directories of the bootloader image and the only files its code may read at build time
 # (the crates the bootloader links: fat, settings, usbd, usbmsc, drivers)
 BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/drivers/src', 'mcu/fat/src', 'mcu/settings/src', 'mcu/usbd/src', 'mcu/usbmsc/src']
@@ -407,7 +411,8 @@ def check_paths():
             crate = '/'.join(rel.split('/')[:2]) + '/'
             target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1) or m.group(2)))
             near = attributes_of(text, m)
-            if target.startswith(crate) or 'cfg(test)' in near or any(a <= m.start() <= b for a, b in regions) or is_test_file(target):
+            in_test = any(a <= m.start() <= b for a, b in regions)
+            if target.startswith(crate) or 'cfg(test)' in near or in_test:
                 continue
             if (rel, target) not in LISTED_PATHS:
                 msgs.append(f'{rel}: {"#[path]" if m.group(1) else "include!"} leaves its crate outside test code: {target}')
@@ -439,7 +444,7 @@ def check_inputs():
             m = re.search(r'#\[path\s*=\s*"([^"]+)"', code)
             if m:
                 target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1)))
-                if (rel, target) not in LISTED_PATHS and 'cfg(test)' not in lines[number - 2] and not is_test_file(target):
+                if (rel, target) not in LISTED_PATHS and 'cfg(test)' not in lines[number - 2]:
                     msgs.append(f'{rel}:{number}: module outside its crate')
     return msgs
 
