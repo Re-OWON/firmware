@@ -8,8 +8,8 @@ use core::fmt::Write as _;
 use dmm::Reading;
 use dmm::text::{range_text, unit_text, value_text};
 use scope_core::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
-use scope_core::text::rounded;
-use scope_core::user::Probe;
+use scope_core::text::{Text24, rounded};
+use scope_core::user::{Probe, SHOWN_MAX, SINGLE_KINDS};
 
 mod cold;
 pub use cold::recover;
@@ -20,8 +20,24 @@ mod hot;
 pub const INTERVALS: [(&str, u32); 3] = [("1 s", 1_000), ("10 s", 10_000), ("60 s", 60_000)];
 /// The log file of File no. 1..8 (Save > File > Type Log csv).
 pub const LOG_FILE_NAMES: [&str; 8] = numbered_names!("LOG", "CSV");
-/// Longest row (bytes): the header of the 6 longest type names and 6 values of 15 characters with the time field fit inside.
-pub const ROW_MAX: usize = 128;
+/// Longest elapsed time (bytes): "4294967.295".
+const ELAPSED_MAX: usize = 11;
+/// The values a column has room for, in the counts of `Value`: any time to 11 days, any level to
+/// 100 GV. One beyond them cannot be measured and is written as no value.
+const COUNTS: core::ops::Range<i64> = 1 - 10i64.pow(17)..10i64.pow(18);
+/// Longest text of a value in `COUNTS` (bytes): 18 digits and the point, or a sign less one digit.
+const VALUE_MAX: usize = 19;
+const LINE_END: &str = "\r\n";
+/// Longest scope row of `types` columns (bytes).
+const fn scope_row_max(types: usize) -> usize {
+    ELAPSED_MAX + types * (1 + VALUE_MAX) + LINE_END.len()
+}
+/// Longest DMM row (bytes): three texts of the DMM screen.
+const DMM_ROW_MAX: usize = ELAPSED_MAX + 3 * (1 + size_of::<Text24>()) + LINE_END.len();
+/// Longest row (bytes): the `SINGLE_KINDS` types of Show = All. Every header is shorter.
+pub const ROW_MAX: usize = scope_row_max(SINGLE_KINDS);
+const _: () = assert!(SHOWN_MAX as usize <= SINGLE_KINDS && DMM_ROW_MAX <= ROW_MAX);
+const _: () = assert!(ROW_MAX <= PENDING, "the writer refuses a row longer than its buffer");
 /// Flush at least this often while rows wait (ms); also when the pending buffer cannot take one more row.
 pub const FLUSH_MS: u32 = 10_000;
 
@@ -77,10 +93,11 @@ impl Default for Row {
 }
 
 impl core::fmt::Write for Row {
+    /// All of `s`, or an error and nothing of it.
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let n = s.len().min(ROW_MAX - self.len);
-        self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
-        self.len += n;
+        let room = self.buf[self.len..].get_mut(..s.len()).ok_or(core::fmt::Error)?;
+        room.copy_from_slice(s.as_bytes());
+        self.len += s.len();
         Ok(())
     }
 }
@@ -107,22 +124,25 @@ pub fn header(src: LogSource, interval: usize) -> Row {
             let _ = r.write_str(",Reading,Unit,Range");
         }
     }
-    let _ = r.write_str("\r\n");
+    let _ = r.write_str(LINE_END);
     r
 }
 
-/// `v` as a plain number in the header's unit (`type_unit`), so a spreadsheet reads it.
+/// `v` as a plain number in the header's unit (`type_unit`), so a spreadsheet reads it; nothing for
+/// one beyond `COUNTS`.
 fn number(r: &mut Row, v: Value, probe: Probe) {
     let (n, scale, decimals) = match v {
-        Value::MilliHz(f) => (f as i64, 3, 3),
-        Value::Ps(p) => (p as i64, 12, 12),
+        Value::MilliHz(f) => (i64::try_from(f).unwrap_or(i64::MAX), 3, 3),
+        Value::Ps(p) => (i64::try_from(p).unwrap_or(i64::MAX), 12, 12),
         Value::SignedPs(p) => (p, 12, 12),
         Value::Uv(u) => (u.saturating_mul(i64::from(probe.factor())), 6, 6),
         Value::MilliDb(m) => (m, 3, 2),
         Value::MilliDeg(m) => (m, 3, 1),
         Value::Permille(m) => (m, 1, 1),
     };
-    let _ = rounded(r, n, scale, decimals);
+    if COUNTS.contains(&n) {
+        let _ = rounded(r, n, scale, decimals);
+    }
 }
 
 /// One scope row at `elapsed_ms`: the values of the types of `mask` (`values` None = no values of the logged channel
@@ -145,7 +165,7 @@ pub fn scope_row(
             }
         }
     }
-    let _ = r.write_str("\r\n");
+    let _ = r.write_str(LINE_END);
     r
 }
 
@@ -163,7 +183,7 @@ pub fn dmm_row(elapsed_ms: u32, reading: Option<&Reading>) -> Row {
     } else {
         let _ = r.write_str(",,");
     }
-    let _ = r.write_str("\r\n");
+    let _ = r.write_str(LINE_END);
     r
 }
 
@@ -216,6 +236,14 @@ impl Logger {
 
     pub fn source(&self) -> LogSource {
         self.src
+    }
+
+    /// Longest row of this log (bytes).
+    fn row_max(&self) -> usize {
+        match self.src {
+            LogSource::Scope { mask, .. } => scope_row_max(mask.count_ones() as usize),
+            LogSource::Dmm => DMM_ROW_MAX,
+        }
     }
 
     pub fn written(&self) -> u32 {

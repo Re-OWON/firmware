@@ -104,7 +104,8 @@ fn scope_row_of_a_current_probe_is_in_amperes() {
     );
 }
 
-/// Every set of at most 12 types (Show = All lists 12), each probe and interval, values up to the ends of their types.
+/// Every set of at most 12 types (Show = All lists 12), each probe and interval, values up to the
+/// ends of their types.
 #[test]
 fn every_header_and_row_has_all_its_columns_and_a_line_end() {
     let whole = |row: &Row, mask: u16| {
@@ -141,7 +142,10 @@ fn every_header_and_row_has_all_its_columns_and_a_line_end() {
             for interval in 0..INTERVALS.len() {
                 whole(&header(LogSource::Scope { mask, ch: Source::CH1, probe }, interval), mask);
             }
-            for v in &values {
+            for (n, v) in values.iter().enumerate() {
+                let row = scope_row(u32::MAX, mask, Some(v), probe, probe);
+                // the first two sets can be measured
+                assert!(n > 1 || !row.as_str().contains(",,"), "{:?}", row.as_str());
                 whole(&scope_row(u32::MAX, mask, Some(v), probe, probe), mask);
             }
         }
@@ -221,6 +225,39 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
         )
     );
     assert!(!l.active());
+}
+
+/// Show = All at 1 s: the header and the first row do not fit in the pending buffer together.
+#[test]
+fn a_log_of_all_single_types_has_every_row_whole() {
+    let mask = (1u16 << SINGLE_KINDS) - 1;
+    let v = Kind::ALL.map(|k| {
+        Some(match k {
+            Kind::Freq => Value::MilliHz(1_000_000),
+            Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth => {
+                Value::Ps(1_000_000_000)
+            }
+            _ => Value::Uv(-1_000_000),
+        })
+    });
+    let mut d = ram();
+    let mut l = Logger::new();
+    l.start("LOG1.CSV", 0, LogSource::Scope { mask, ch: Source::CH1, probe: Probe::X1 }, 0)
+        .unwrap();
+    for ms in (0..20_000).step_by(20) {
+        if l.due(ms) {
+            l.push_row(&scope_row(l.elapsed_ms(ms), mask, Some(&v), Probe::X1, Probe::X1), ms);
+        }
+        assert_eq!(l.poll(&mut d, ms), None);
+    }
+    assert!(matches!(l.finish(&mut d, 20_000), Some((FileResult::Saved, _))));
+    let t = text(file(&mut d, "LOG1.CSV").unwrap());
+    let rows: Vec<&str> = t.split_terminator("\r\n").collect();
+    assert!(t.ends_with("\r\n") && rows.len() == 1 + 20, "{} lines", rows.len());
+    for (n, row) in rows.iter().enumerate() {
+        assert_eq!(row.matches(',').count(), SINGLE_KINDS, "{row}");
+        assert!(n < 2 || row.starts_with(&std::format!("{}.000,1000.000,0.001", n - 1)), "{row}");
+    }
 }
 
 #[test]

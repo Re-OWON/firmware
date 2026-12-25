@@ -310,7 +310,8 @@ mod tests {
     use super::cold::key_press;
     use crate::console_cmd::host_harness::{Harness, drive_with};
 
-    /// A Stop, or a mode change, before the log's file is made (the PC's transfer holds the drive for some passes).
+    /// A Stop, or a mode change, before the log's file is made (the PC's transfer holds the drive
+    /// for some passes).
     #[test]
     fn a_log_stopped_before_its_file_exists_is_told_and_the_menu_offers_start() {
         use app::scpi_tree::Mode;

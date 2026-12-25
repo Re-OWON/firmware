@@ -501,7 +501,8 @@ fn the_start_leaves_other_files_under_a_log_name_alone() {
     }
 }
 
-/// Rows cut to 128 bytes have no line end, and neither has their header; the text of such a log stays.
+/// Rows cut to 128 bytes have no line end, and neither has their header; the text of such a log
+/// stays.
 #[test]
 fn a_log_without_line_ends_keeps_its_text_at_the_next_start() {
     let single = (1u16 << scope_core::user::SINGLE_KINDS) - 1;
@@ -511,7 +512,7 @@ fn a_log_without_line_ends_keeps_its_text_at_the_next_start() {
     let long = format!("1.000{}\r\n", ",0.000500000000".repeat(12));
     let short = format!("2.000{}\r\n", ",".repeat(12));
     assert!(head.len() > 128 && long.len() > 128 && single.count_ones() == 12);
-    // the rows after the header: none, long ones, a short one with its line end before a long one, one cut by the power loss
+    // the rows after the header: long ones, short ones with a line end, one cut by the power loss
     for (rows, torn) in [
         ("", 0),
         ("l", 0),
