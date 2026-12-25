@@ -273,15 +273,18 @@ pub(crate) fn log_note(ui: &mut UiState, dmm: bool, act: ui::menu::Act, note: dm
 /// Save > File F4 (Start / Stop), and the Save key in DMM mode (Start while none runs, Stop while one runs): the act
 /// does what it says. Stop ends a running log (its end note comes from `pass_files`), Start starts a log into
 /// LOG<File no.>.CSV at the Interval; an existing file is kept ("Exists": the log never overwrites). A Start while a log
-/// runs and a Stop while none runs (a stale menu item) change nothing and only resync the menu's running flag.
+/// runs and a Stop while none runs (a stale menu item) change nothing and only resync the menu's running flag. A Start
+/// while the old log is still stopping (its file not cut yet) starts none, says "Stopping" and leaves the running flag
+/// as it is; a log whose end was told and whose file cut waits (`State::Cutting`) is not active: Start asks the writer,
+/// which refuses it (Busy).
 #[inline(never)]
 fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32, a: ui::menu::Act) {
     use app::scpi_tree::Mode;
     use files::logger::{LOG_FILE_NAMES, LogSource};
     let mode = acq.app.mode();
-    let running = files.log.active();
+    let (active, running) = (files.log.active(), files.log.logging());
     let note = if a == ui::menu::Act::LogStop {
-        if running {
+        if active {
             files.log.stop();
             dmm::Note::Stopping
         } else {
@@ -291,6 +294,8 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
     } else if running {
         acq.app.set_log_running(true);
         dmm::Note::Logging
+    } else if active {
+        dmm::Note::Stopping
     } else {
         let u = acq.app.settings();
         let src = match mode {
@@ -375,6 +380,42 @@ mod tests {
         let by_stop = end_note(false);
         assert!(by_stop.is_some());
         assert_eq!(end_note(true), by_stop, "the same end note as a Stop gives");
+    }
+
+    /// A Start while the old log is still stopping starts no log and does not tell one runs: its end
+    /// would clear the flag again and the rows would not be recorded.
+    #[test]
+    fn a_start_while_the_old_log_stops_starts_none_and_says_stopping() {
+        use ui::menu::Act;
+        for created in [false, true] {
+            let mut h = Harness::boot(drive_with(&[]));
+            let ms = h.ms;
+            let (_, w, ..) = h.s.split();
+            super::log_act(w.acq, w.ui, w.files, ms, Act::LogStart);
+            if created {
+                h.passes(40);
+            }
+            let (_, w, ..) = h.s.split();
+            super::log_act(w.acq, w.ui, w.files, ms, Act::LogStop);
+            super::log_act(w.acq, w.ui, w.files, ms, Act::LogStart);
+            assert_eq!(w.ui.menu.note(Act::LogStart), Some("Stopping"), "created {created}");
+            assert!(!w.files.log.logging(), "created {created}");
+            h.passes(4);
+            assert!(h.s.files.log.idle() && !h.s.acq.app.settings().log_running(), "created {created}");
+        }
+    }
+
+    /// A Start in a running log changes nothing and keeps the flag set.
+    #[test]
+    fn a_start_in_a_running_log_says_logging() {
+        use ui::menu::Act;
+        let mut h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        let (_, w, ..) = h.s.split();
+        super::log_act(w.acq, w.ui, w.files, ms, Act::LogStart);
+        super::log_act(w.acq, w.ui, w.files, ms, Act::LogStart);
+        assert_eq!(w.ui.menu.note(Act::LogStart), Some("Logging"));
+        assert!(w.acq.app.settings().log_running() && w.files.log.logging());
     }
 
     /// A press in the pass of a queued menu action (a console KEY in the pass of a panel
