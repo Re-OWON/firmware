@@ -203,21 +203,23 @@ def wrapped(n, at):
 def merge_rows():
     """MERGE: merged CH1 stream a = ramp, b = ramp + 64 (cosim bofs), 2 samples per element, gain 0.94 (record_single
     pickles: codes -119..118); phase 1 = the window starts on pair sample b; one lane per take (SINGLE)"""
-    def case(phases, off=False, two_lanes=False):
+    def case(phases, off=False, two_lanes=False, lost_b=False):
         takes = []
         for ph in phases:
-            x = [int(0.94 * ((((s + ph) >> 1) + (64 if (s + ph) & 1 else 0)) % 256)) - 120 for s in range(4000)]
+            x = [int(0.94 * ((((s + ph) >> 1) + (64 if (s + ph) & 1 and not lost_b else 0)) % 256)) - 120 for s in range(4000)]
             if off:      # one element's pair broken (b - a 10 codes off)
                 x[201] += 10
             takes.append(dict(lanes=[x, x] if two_lanes else [x], fmt="SINGLE"))
-        return merge_judge(dict(stim=dict(sh=3, bofs=64), takes=takes))
+        return merge_judge(dict(stim=dict(sh=3, bofs=64), takes=takes, list=lst("record_single")))
     ok = case([0, 1])[0] and case([1, 0])[0] and case([0, 1])[1].count("phase 1") == 1
     TABLE.append(("MERGE", "good phases 0 / 1 and 1 / 0", ok))
     bad = not case([1, 1], off=True)[0]
     TABLE.append(("MERGE", "damaged element pair 10 codes off", bad))
     bad2 = not case([0, 1], two_lanes=True)[0]
     TABLE.append(("MERGE", "damaged two lanes", bad2))
-    return ok and bad and bad2
+    bad3 = not case([0, 1], lost_b=True)[0]
+    TABLE.append(("MERGE", "damaged group b lost (every element = a: b - a median 0)", bad3))
+    return ok and bad and bad2 and bad3
 
 
 def roll_rows():

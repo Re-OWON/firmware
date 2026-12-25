@@ -224,6 +224,12 @@ def merge_judge(d):
     """MERGE (module doc) of one record_single* pickle: (ok, detail)"""
     bofs = d["stim"].get("bofs", 0)
     bad, good = [], []
+    w = list_rows(d["list"])
+    # the b - a of one ramp code through the front end (fe_code): the median of the pairs inside a ramp period must equal it
+    # (+-3 codes: gain / clamp rounding), a lost group b (every element = a) reads 0
+    model = [None if None in (fe_code(w, "a", u - 128), fe_code(w, "b", u - 128 + bofs)) else
+             fe_code(w, "b", u - 128 + bofs) - fe_code(w, "a", u - 128) for u in range(256) if -128 <= u - 128 + bofs <= 127]
+    expect = statistics.median(model) if model and None not in model else None
     for k, tl in enumerate(lanes(t) for t in d["takes"]):
         ph = merge_phase(tl[0])
         v = tl[0][ph:]
@@ -234,8 +240,8 @@ def merge_judge(d):
         groups = [g for g in ([x for x in ab if abs(x) <= half], [x for x in ab if abs(x) > half]) if g]
         med = statistics.median(groups[0]) if groups else 0
         nb = sum(1 for g, m in [(g, statistics.median(g)) for g in groups] for x in g if abs(x - m) > 2)
-        if len(tl) != 1 or nb or not bofs:
-            bad.append("t%d lanes %d (want 1), phase %d, b-a median %s, off %d" % (k, len(tl), ph, med, nb))
+        if len(tl) != 1 or nb or not bofs or (expect is not None and abs(med - expect) > 3):
+            bad.append("t%d lanes %d (want 1), phase %d, b-a median %s (want %s +-3), off %d" % (k, len(tl), ph, med, expect, nb))
         good.append("t%d phase %d b-a median %s" % (k, ph, med))
     return not bad, "; ".join(bad) if bad else "one lane = a,b merged: " + ", ".join(good)
 
