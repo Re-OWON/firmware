@@ -271,11 +271,14 @@ mod tests {
 
     #[test]
     fn shot_text_and_worst_case() {
+        // a different count per field: two fields swapped in the record show
         let mut c = compare(5);
+        (c.mismatched, c.key, c.shift_prev, c.shift_next) = (6, 7, 8, 9);
         c.first = None;
-        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 1 5 5 0 0 0 0 0\r\n");
+        assert_eq!(text(shot(&c)), "%SHOT 5 6 7 1 8 9 0 0 0 0 0\r\n");
+        c.complete = true;
         c.first = Some(Mismatch { x: 3, y: 4, got: 0xf800, expected: 0x07e0 });
-        assert_eq!(text(shot(&c)), "%SHOT 5 5 5 1 5 5 1 3 4 f800 7e0\r\n");
+        assert_eq!(text(shot(&c)), "%SHOT 5 6 7 0 8 9 1 3 4 f800 7e0\r\n");
         text(shot(&compare(u32::MAX)));
     }
 
@@ -300,6 +303,12 @@ mod tests {
             text(xw(&r)),
             "%XW 8 1234 abcd 3 e100 0 0 0 0 0 63 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
         );
+        // a different count per field
+        (r.bad_frames, r.mismatched, r.timeouts, r.shift_prev, r.shift_next) = (1, 2, 3, 4, 5);
+        assert_eq!(
+            text(xw(&r)),
+            "%XW 8 1234 abcd 3 e100 1 2 3 4 5 63 0 0 0 0 0 0 0 0 0 0 0 0 0 0\r\n"
+        );
         r.dma = Some((
             2,
             XwPairs { count: 10, zero: 1, q_min: 5, q_max: 6, ticks_min: 7, ticks_max: 8 },
@@ -308,7 +317,7 @@ mod tests {
             Some(XwFirst { frame: 1, at: Mismatch { x: 2, y: 3, got: 0xaaaa, expected: 0xbbbb } });
         assert_eq!(
             text(xw(&r)),
-            "%XW 8 1234 abcd 3 e100 0 0 0 0 0 63 1 2 a 1 5 6 7 8 1 1 2 3 aaaa bbbb\r\n"
+            "%XW 8 1234 abcd 3 e100 1 2 3 4 5 63 1 2 a 1 5 6 7 8 1 1 2 3 aaaa bbbb\r\n"
         );
         let w = XwReport {
             dset: 15,
