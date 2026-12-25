@@ -469,10 +469,10 @@ fn ref_zeroed_and_erased_clusters_read_no_waveform_saved() {
     assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 - R2 - R3 - R4 -");
 }
 
-/// The ShownWrite tests (of ref_shown::RefShown with the bus methods): the shown state's FPGA
+/// The shown_write tests (of ref_shown::RefShown with the bus functions): the shown state's FPGA
 /// writes.
 mod shown_write {
-    use crate::refs::ShownWrite;
+    use crate::refs::shown_write as write;
     use fpga_model::RegFile;
     use fpgamap::ref_shown::{Band, Missing, RefShown};
     use fpgamap::refwave::Info;
@@ -484,16 +484,16 @@ mod shown_write {
     fn image_load_clears_the_mask_once() {
         let mut bus = RegFile::default();
         let mut r = RefShown::new();
-        r.show(&mut bus, 0, INFO, [0x8080u16; 300]);
-        r.show(&mut bus, 3, INFO, [0x8080u16; 300]);
+        write::show(&mut r, &mut bus, 0, INFO, [0x8080u16; 300]);
+        write::show(&mut r, &mut bus, 3, INFO, [0x8080u16; 300]);
         r.not_shown(2, Missing::Empty);
         assert_eq!(r.mask(), 0b1001);
         let mut bus = RegFile::default();
-        r.image_loaded(Some(&mut bus));
+        write::image_loaded(&mut r, Some(&mut bus));
         assert_eq!(bus.writes(), [(fpgamap::regs::addr::REF_SHOW, 0)]);
         assert_eq!(r, RefShown::new());
-        r.show(&mut bus, 1, INFO, [0u16; 0]);
-        r.image_loaded(None::<&mut RegFile>);
+        write::show(&mut r, &mut bus, 1, INFO, [0u16; 0]);
+        write::image_loaded(&mut r, None::<&mut RegFile>);
         assert_eq!(r, RefShown::new());
     }
 
@@ -502,12 +502,12 @@ mod shown_write {
     fn show_hide_missing() {
         let mut bus = RegFile::default();
         let mut r = RefShown::new();
-        r.show(&mut bus, 2, INFO, [0x8080u16; 300]);
+        write::show(&mut r, &mut bus, 2, INFO, [0x8080u16; 300]);
         assert_eq!((r.mask(), r.info(2), r.info(1)), (0b0100, Some(INFO), None));
         r.not_shown(1, Missing::Empty);
         assert_eq!((r.mask(), r.missing()), (0b0100, Some((1, Missing::Empty))));
         let before = bus.writes().len();
-        r.hide(&mut bus, 2);
+        write::hide(&mut r, &mut bus, 2);
         assert_eq!(
             &bus.writes()[before..],
             [(fpgamap::regs::addr::REF_SHOW, 0)],
@@ -523,7 +523,7 @@ mod shown_write {
         let words = || (0..300u16).map(|c| 0x8000 + c);
         let mut bus = RegFile::default();
         let mut r = RefShown::new();
-        r.band_show(&mut bus, words());
+        write::band_show(&mut r, &mut bus, words());
         assert_eq!(r.band(), Band::On);
         assert_eq!(r.mask(), 0, "the user's mask is untouched");
         let w = bus.writes();
@@ -534,33 +534,33 @@ mod shown_write {
             "R4 shown for the band"
         );
         // R1 shown meanwhile: the FPGA mask keeps bit 3
-        r.show(&mut bus, 0, INFO, words());
+        write::show(&mut r, &mut bus, 0, INFO, words());
         assert_eq!(r.mask(), 0b0001);
         assert_eq!(bus.writes().last().copied(), Some((fpgamap::regs::addr::REF_SHOW, 0b1001)));
         let before = bus.writes().len();
-        assert!(r.band_end(&mut bus), "R4 was not shown: done");
+        assert!(write::band_end(&mut r, &mut bus), "R4 was not shown: done");
         assert_eq!(&bus.writes()[before..], [(fpgamap::regs::addr::REF_SHOW, 0b0001)]);
         assert_eq!(r.band(), Band::None);
         // R4 shown before: the end asks for a reload, mask / info of R4 kept
         let mut r = RefShown::new();
-        r.show(&mut bus, 3, INFO, words());
-        r.band_show(&mut bus, words());
+        write::show(&mut r, &mut bus, 3, INFO, words());
+        write::band_show(&mut r, &mut bus, words());
         assert_eq!((r.mask(), r.info(3)), (0b1000, Some(INFO)));
-        assert!(!r.band_end(&mut bus), "R4 shown before: reload");
+        assert!(!write::band_end(&mut r, &mut bus), "R4 shown before: reload");
         assert_eq!(bus.writes().last().copied(), Some((fpgamap::regs::addr::REF_SHOW, 0)));
         // the reload waits: a write of another slot leaves R4 hidden, a new band can be drawn
         assert_eq!((r.band(), r.mask()), (Band::Reload, 0b1000));
-        r.show(&mut bus, 0, INFO, words());
+        write::show(&mut r, &mut bus, 0, INFO, words());
         assert_eq!(bus.writes().last().copied(), Some((fpgamap::regs::addr::REF_SHOW, 0b0001)));
-        assert!(!r.band_end(&mut bus) && !r.band().settled());
-        r.hide(&mut bus, 3);
+        assert!(!write::band_end(&mut r, &mut bus) && !r.band().settled());
+        write::hide(&mut r, &mut bus, 3);
         assert_eq!((r.band(), r.mask()), (Band::None, 0b0001), "Display Off ends the reload");
         // the user's R4 replaces the band: the end does nothing more
         let mut r = RefShown::new();
-        r.band_show(&mut bus, words());
-        r.show(&mut bus, 3, INFO, words());
+        write::band_show(&mut r, &mut bus, words());
+        write::show(&mut r, &mut bus, 3, INFO, words());
         assert_eq!(r.band(), Band::Replaced);
-        assert!(r.band_end(&mut bus));
+        assert!(write::band_end(&mut r, &mut bus));
         assert_eq!(r.mask(), 0b1000);
     }
 }

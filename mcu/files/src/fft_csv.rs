@@ -177,7 +177,7 @@ fn checksum(traces: &[Trace; 2], h: &Head) -> u32 {
 fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usize {
     let mut l = Line::new(SHORT_ROW);
     let lanes = &h.lane[..h.lanes as usize];
-    let _ = (|| -> fmt::Result {
+    let fits = (|| -> fmt::Result {
         if r == 0 {
             l.write_str("Hz")?;
             for (k, c) in h.channel[..lanes.len()].iter().enumerate() {
@@ -211,6 +211,8 @@ fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usi
         }
         Ok(())
     })();
+    // a row that does not fit is cut by `finish` (CRLF kept); no spectrum has such a value
+    debug_assert!(fits.is_ok(), "FFT row does not fit");
     l.finish(if HEADS.contains(&r) { Pad::None } else { Pad::Left }, out)
 }
 

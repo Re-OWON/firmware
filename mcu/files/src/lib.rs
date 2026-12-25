@@ -21,6 +21,7 @@
 //! No path to `ui`: what a file shares with the screen is in `scope-core` (`file_result`, `ref_shown`,
 //! `measure::TYPE_NAMES`, `decode_table::csv_entry`) and in `dmm::text`.
 #![no_std]
+#![forbid(unsafe_code)]
 
 /// The file names of File no. 1..8 of one kind: `numbered_names!("WAVE", "CSV")` = ["WAVE1.CSV", ..., "WAVE8.CSV"].
 macro_rules! numbered_names {
@@ -449,7 +450,11 @@ impl FileSave {
             Err(false) => return Pass::Pending,
             Err(true) => return self.ended(FileResult::Busy, 0),
         };
-        drive.medium_changed();
+        // the host's view is dropped only when the drive may have changed: a volume that does not
+        // mount, an Exists and a Full leave it as found (tests/csv.rs, tests/csv_record.rs)
+        if !matches!(r, Err(FileResult::NotUsable | FileResult::Exists | FileResult::Full)) {
+            drive.medium_changed();
+        }
         match r {
             Ok((volume, entry, old)) => {
                 self.step = if old >= 2 {

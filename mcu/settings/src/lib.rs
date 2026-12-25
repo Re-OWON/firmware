@@ -69,7 +69,7 @@ pub use store::{Found, Store};
 
 pub const DIR: &str = "SYSTEM";
 pub const PATH: &str = "SYSTEM/NSETUP.BIN";
-const NAME: &str = "NSETUP.BIN";
+const FILE: fixed_file::Fixed = fixed_file::Fixed { path: PATH, name: "NSETUP.BIN" };
 /// Copies A and B.
 const COPIES: u32 = 2;
 /// Saved setups S1..S8 (manual 'Save Settings').

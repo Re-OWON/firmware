@@ -594,7 +594,11 @@ impl ArbLoad {
         let entry = Entry { cluster: e.cluster, size: self.size, ..e };
         let offset = u32::from(self.at) * crate::SECTOR;
         let n = if offset < self.size {
-            v.read(d, &entry, offset, &mut sector[..]).map_err(|_| FileResult::BadFile)?
+            // below the size a read gives >= 1 byte (fat::Volume::read), else `last` never comes
+            match v.read(d, &entry, offset, &mut sector[..]) {
+                Ok(n) if n > 0 => n,
+                _ => return Err(FileResult::BadFile),
+            }
         } else {
             0
         };

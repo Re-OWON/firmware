@@ -33,7 +33,7 @@ impl Default for BodeCsvIo {
 /// right-aligned in 8 digits with 3 decimals, the gain in 9 bytes: `   -0.500`, ` -120.250`; empty for GAP.
 fn point_line(out: &mut [u8; MAX_ROW], milli: u64, mdb: Option<i32>) -> usize {
     let mut l = Line::new(SHORT_ROW);
-    let _ = (|| {
+    let fits = (|| {
         rounded(&mut l, milli as i64, 3, 3)?;
         l.align_right(0, 12);
         l.write_str(",")?;
@@ -43,6 +43,8 @@ fn point_line(out: &mut [u8; MAX_ROW], milli: u64, mdb: Option<i32>) -> usize {
         }
         Ok::<(), core::fmt::Error>(())
     })();
+    // a row that does not fit is cut by `finish` (CRLF kept); no sweep point has such a value
+    debug_assert!(fits.is_ok(), "Bode row does not fit");
     l.finish(Pad::Right, out)
 }
 

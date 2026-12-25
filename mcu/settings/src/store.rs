@@ -3,7 +3,7 @@
 
 use crate::blocks::{self, get_cal, get_cal_on, get_gz, get_hg, get_ph};
 use crate::{
-    COPIES, CalOn, CapPhase, DIR, Error, MAGIC, NAME, PATH, Saved, SlotOp, State, VERSION, check,
+    COPIES, CalOn, CapPhase, DIR, Error, FILE, MAGIC, PATH, Saved, SlotOp, State, VERSION, check,
     decode_slot, decode_valid, encode, fixed_file, record_len, stored_m,
 };
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
@@ -104,8 +104,7 @@ impl Store {
         let (vol, entry) = fixed_file::open(
             disk,
             buf,
-            PATH,
-            NAME,
+            &FILE,
             COPIES * SECTOR as u32,
             fixed_file::Create::zeros(create),
         )?;

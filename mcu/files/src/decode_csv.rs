@@ -135,8 +135,9 @@ impl Source for Text<'_> {
             } else if let Some(e) = page.and_then(|p| p.entries.get(r - 1 - p.first as usize)) {
                 entry_line(dst, (r - 1) as u16, e, head)
             } else {
-                dst.fill(b' '); // not reachable: `poll` lends only with the page of the cluster loaded
-                ROW
+                // not reachable (`poll` lends only with the page loaded): a blank row, CRLF ended
+                debug_assert!(false, "a row of a page that is not loaded");
+                Line::new(ROW).finish(Pad::Left, dst)
             }
         };
         let n = self.layout().fill(out, cluster, line);

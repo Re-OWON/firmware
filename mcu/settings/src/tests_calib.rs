@@ -348,8 +348,7 @@ fn second_failure_is_returned_once() {
         fixed_file::open(
             &mut by_hand,
             &mut buf,
-            CALIB,
-            "CALIB.BIN",
+            &fixed_file::Fixed { path: CALIB, name: "CALIB.BIN" },
             10252,
             fixed_file::Create::Zeros
         )

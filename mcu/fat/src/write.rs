@@ -78,7 +78,9 @@ impl Volume {
     }
 
     /// Create file `name` of `blocks` x 4096 bytes in contiguous clusters in directory `parent`
-    /// (the contents are whatever the clusters held: write every block after this).
+    /// (the contents are whatever the clusters held: write every block after this). `blocks` = 0,
+    /// or a length that does not fit 32 bits, is OutOfRange, nothing written (the firmware calls
+    /// `create_len`).
     pub fn create<D: Disk>(
         &self,
         disk: &mut D,
@@ -87,7 +89,8 @@ impl Volume {
         name: &str,
         blocks: u32,
     ) -> Result<Entry, Error<D::Error>> {
-        self.create_len(disk, buf, parent, name, blocks * SECTOR as u32)
+        let len = blocks.checked_mul(SECTOR as u32).ok_or(Error::OutOfRange)?;
+        self.create_len(disk, buf, parent, name, len)
     }
 
     /// As `create`, with the file size `len` bytes (whole clusters; bytes past `len` are not part
@@ -113,7 +116,8 @@ impl Volume {
         Ok(e)
     }
 
-    /// Open file `name` in the root for an in-place rewrite of exactly `len` bytes, creating it
+    /// Open file `name` (a name in the root, never a path: BadName) for an in-place rewrite of
+    /// exactly `len` bytes, creating it
     /// when missing (`lookup` answers Ok(None) for a missing name). An existing entry is reused
     /// only as a plain file (no directory, read-only, hidden, system or volume bit) of exactly
     /// `len` bytes; another plain file under the name = Exists, any other entry =
@@ -126,13 +130,13 @@ impl Volume {
         name: &str,
         len: u32,
     ) -> Result<(Entry, bool), Error<D::Error>> {
-        match self.lookup(disk, name) {
-            Ok(Some(e)) if e.is_plain() && e.size == len => Ok((e, false)),
-            Ok(Some(e)) if e.is_plain() => Err(Error::Exists),
-            Ok(Some(_)) => Err(Error::NotAPlainFile),
-            // missing (an empty name = BadName)
-            Ok(None) => self.create_len(disk, buf, "", name, len).map(|e| (e, true)),
-            Err(e) => Err(e),
+        // a path ("DIR/F") or an empty name is no root name
+        let n = name83(name).ok_or(Error::BadName)?;
+        match self.find_in(disk, Dir::Root, &n)? {
+            Some(e) if e.is_plain() && e.size == len => Ok((e, false)),
+            Some(e) if e.is_plain() => Err(Error::Exists),
+            Some(_) => Err(Error::NotAPlainFile),
+            None => self.create_len(disk, buf, "", name, len).map(|e| (e, true)),
         }
     }
 

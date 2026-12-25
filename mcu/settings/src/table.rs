@@ -7,13 +7,13 @@
 //! Broken or shared FAT chain: the file first moves, bytes included, to a new cluster; no cluster
 //! of the old chain is written or freed, it may be another file's (`Volume::own_table_chain`).
 use super::calib::{LEN, sound};
-use super::fixed_file::{self, Create};
+use super::fixed_file::{self, Create, Fixed};
 use super::{DIR, Error};
 use fat::{Disk, SECTOR, Sector, TABLE_BYTES, Volume};
 use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
 
 pub const PATH: &str = "SYSTEM/TABLE.BIN";
-const NAME: &str = "TABLE.BIN";
+const FILE: Fixed = Fixed { path: PATH, name: "TABLE.BIN" };
 const CAL_END: usize = MASTER_SHIFT + MASTER_LEN;
 /// Place of the check value.
 const CHECK: usize = TABLE_BYTES as usize - 4;
@@ -63,8 +63,7 @@ pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: b
         match fixed_file::open(
             disk,
             buf,
-            PATH,
-            NAME,
+            &FILE,
             TABLE_BYTES,
             if write { Create::Ones } else { Create::No },
         ) {
