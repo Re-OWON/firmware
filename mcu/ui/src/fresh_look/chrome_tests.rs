@@ -743,7 +743,7 @@ fn near_zero_markers_stack_both_tabs() {
     ];
     let ident = [carbon::CH1, carbon::CH2];
     for (a, b) in cases {
-        for tag2 in ["2"] {
+        for tag2 in ["2", "M"] {
             let v = zero_pair_view(a, b, tag2, [true, true]);
             let img = image(|f| draw(f, &v));
             let none = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, false])));
@@ -798,7 +798,7 @@ fn near_zero_markers_stack_both_tabs() {
 fn distant_zero_markers_unchanged() {
     use crate::main_screen::draw;
     for (a, b) in [(100, 111), (111, 100), (100, 112), (60, 160)] {
-        for tag2 in ["2"] {
+        for tag2 in ["2", "M"] {
             let both = image(|f| draw(f, &zero_pair_view(a, b, tag2, [true, true])));
             let one = image(|f| draw(f, &zero_pair_view(a, b, tag2, [true, false])));
             let two = image(|f| draw(f, &zero_pair_view(a, b, tag2, [false, true])));

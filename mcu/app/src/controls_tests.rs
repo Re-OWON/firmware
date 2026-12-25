@@ -229,7 +229,7 @@ fn pending_trigger_centre_waits_for_a_slow_timebase_record() {
 fn centre_wait_is_one_second_plus_two_records_capped() {
     let at = |label: &str, sweep| Setup { tb: tb_of(label), sweep, ..Setup::default() };
     let one = at("1.0ms", Sweep::Normal);
-    assert_eq!(CentreWait::wait_ms(&one), 1000 + 2 * one.acq().record_ms() as u32); // 1032: the 16 ms record counts
+    assert_eq!(CentreWait::wait_ms(&one), 1032); // 1000 + 2 x the 16 ms record counts
     assert_eq!(CentreWait::wait_ms(&at("1.0us", Sweep::Normal)), 1000);
     assert!(
         CentreWait::wait_ms(&at("20ms", Sweep::Auto)) <= 1700,

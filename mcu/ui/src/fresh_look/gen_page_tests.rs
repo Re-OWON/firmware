@@ -269,7 +269,7 @@ fn six_rows_with_the_underline_at_cursor_k() {
             assert!(!ul(x - 1) && !ul(x + w), "row {i} {s:?} k {k}: one glyph wide");
             g.key(Key::Left);
         }
-        assert!(!seen.is_empty() || i == 5, "row {i} has a cursor");
+        assert!(!seen.is_empty(), "row {i} has a cursor");
         g.key(Key::F4);
     }
 }

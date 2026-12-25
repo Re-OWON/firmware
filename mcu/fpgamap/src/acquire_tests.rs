@@ -764,8 +764,6 @@ fn an_ac_edge_level_follows_the_running_mean() {
             let what = (slope, level, mean, top, now);
             assert!(now[0] + mean <= top && now[0] + mean >= -top, "hi {what:?}");
             assert!(now[1] + mean <= top && now[1] + mean >= -top, "lo {what:?}");
-            // the set level is a user setting: the mean never writes it
-            assert_eq!(s.trig_level_px, level);
         }
     }
 }

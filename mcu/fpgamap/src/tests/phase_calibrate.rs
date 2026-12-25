@@ -271,6 +271,21 @@ fn phase_calibrate_trace_names_the_failing_stage() {
     assert!(t.budget_out && t.no_ready && t.attempts == 1);
 }
 
+/// The budget ends inside the phase loop: the attempt is voided at that phase and no second
+/// attempt runs on the empty budget (READY never failed: no_ready stays false).
+#[test]
+fn phase_calibrate_budget_out_in_the_phase_loop_voids_without_a_second_attempt() {
+    let mut e = eye(0, 0);
+    e.ready_after = 1;
+    let mut t = phase::Trace::default();
+    let budget = phase::SETTLED_RUN + 3;
+    assert_eq!(
+        calibrate_traced(&mut e, &mut test_claim(Scan), 10, budget, &mut || {}, &mut t),
+        phase::Scan::Unsettled
+    );
+    assert!(t.budget_out && !t.no_ready && t.attempts == 1 && t.void_phase.is_some(), "{t:?}");
+}
+
 #[test]
 fn phase_calibrate_low_duty_lane_is_judged_over_records() {
     // device: CH2 at GND shows 7..80 negative samples of 512 per record (14..160 of 1024 by the old

@@ -169,8 +169,9 @@ fn seg_choice_shares_its_byte_without_side_effects() {
     assert_eq!((u.show(), u.seg_choice()), (3, 4));
     u.set_show(2);
     assert_eq!((u.show(), u.seg_choice()), (2, 4));
+    u.set_seg_choice(2);
     u.set_seg_choice(9);
-    assert_eq!(u.seg_choice(), 4, "clamped");
+    assert_eq!(u.seg_choice(), 4, "clamped (from 2, so a refused 9 is seen)");
 }
 
 /// The packed segment state (7 bytes) keeps every field at its limits: 16 finished, k 15, a 40-bit time, held.

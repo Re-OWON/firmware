@@ -145,10 +145,12 @@ impl ConsoleHold {
         ConsoleHold { key: 0, until_ms: 0, served: false }
     }
 
-    /// Hold `key` from `now_ms` for `ms` (1..=CONSOLE_HOLD_MAX_MS, else refused with false).
+    /// Hold `key` from `now_ms` for `ms` (1..=CONSOLE_HOLD_MAX_MS), else refused with false; also
+    /// refused while an earlier hold has not ended (the repeater would see a key change with no
+    /// release between and block).
     pub fn start(&mut self, key: Key, ms: u32, now_ms: u32) -> bool {
         let Some(i) = Key::ALL.iter().position(|k| *k == key) else { return false };
-        if ms == 0 || ms > CONSOLE_HOLD_MAX_MS {
+        if ms == 0 || ms > CONSOLE_HOLD_MAX_MS || self.key != 0 {
             return false;
         }
         self.until_ms = now_ms.wrapping_add(ms);
@@ -346,5 +348,16 @@ mod tests {
         assert!(!h.start(Key::Up, 10_001, 0));
         assert_eq!(h.held(Held::Idle, 5), Held::Idle);
         assert!(h.start(Key::Up, 10_000, 0));
+    }
+
+    #[test]
+    fn a_second_hold_is_refused_until_the_first_has_ended() {
+        let (mut r, mut h) = (Repeater::new(), ConsoleHold::new());
+        assert!(h.start(Key::F1, 1000, 0));
+        assert!(!h.start(Key::F2, 100, 10), "F2 would block the repeater: no release between");
+        r.update(h.held(Held::Idle, 3), 3);
+        assert!(!h.start(Key::F2, 100, 20));
+        assert_eq!(h.held(Held::Idle, 1000), Held::Idle);
+        assert!(h.start(Key::F2, 100, 1003), "the first hold has ended");
     }
 }

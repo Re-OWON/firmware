@@ -51,7 +51,7 @@ pub fn apply_ops<P: Ports>(
         // every op ends a running autoset, also one started earlier in this message
         let setup = p.ops()[k..].contains(&Op::User);
         app.autoset_end_remote(ports, setup || op == Op::RunStop(true));
-        if matches!(op, Op::Menu | Op::User) && !setup_change_sent {
+        if matches!(op, Op::Menu | Op::User | Op::Autoset) && !setup_change_sent {
             setup_change_sent = true;
             app.centre.clear();
         }

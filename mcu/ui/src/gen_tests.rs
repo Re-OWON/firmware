@@ -539,7 +539,7 @@ fn console_gen_clamps_to_the_screen_limits() {
     assert!(g.on);
     assert_eq!(g.ui.note(), "");
     assert_eq!(i64::from(g.gen().ampl_mv), g.get(Field::Ampl));
-    assert!(g.gen().ampl_mv < 20_000 && g.gen().ampl_mv >= 2_000);
+    assert_eq!(g.gen().ampl_mv, 2500, "the 50 ohm limit");
 }
 
 #[test]
@@ -775,6 +775,21 @@ fn type_list_file_slots_and_top_bar() {
     // the console takes a file slot: the Type row follows
     g.take(Some(&Gen { shape: Shape::File(8), ..Gen::default() }));
     assert_eq!((g.kind, g.arb(), g.file_slot()), (Kind::Arb, 23, Some(8)));
+}
+
+/// The failed last file slot, then Up: the step past the end wraps to the first entry, which is the
+/// shown one, so it goes on to the second (before, the key did nothing).
+#[test]
+fn type_step_that_wraps_onto_the_shown_value_goes_on() {
+    let mut g = Rig::new();
+    for _ in 0..4 {
+        g.key(Key::F1);
+    }
+    g.select(Row::Type);
+    assert_eq!(g.arb(), 0);
+    g.ui.type_failed(scope_core::gen_settings::TYPE_COUNT as u8 - 1);
+    g.key(Key::Up);
+    assert_eq!(g.arb(), 1);
 }
 
 // ---- the Mod row, the per-mode rows and the 6-row scroll window ----

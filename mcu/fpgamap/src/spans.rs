@@ -1274,7 +1274,9 @@ mod lane2_tests {
         let samples =
             scope_core::window::Samples::within(start + i32::from(lead) / 2, depth as i32, depth);
         let part = Partial::Cut { samples, triggered: true };
-        let mut bus = fifo(false, |_, _| 40);
+        // the unwritten lead holds another code: filtered, it would start the trace off 20
+        let stale = usize::from(lead) / 2;
+        let mut bus = fifo(false, move |_, k| if k < stale { -90 } else { 40 });
         let y = ChanY::default();
         let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
         display_math(

@@ -205,9 +205,9 @@ impl GenUi {
     /// Down = built-in 15, not ARB1 again).
     /// A step up from a console-only frame (past the list's end) wraps to the first entry.
     fn type_target(&self, s: &GenSettings, sign: i64) -> i64 {
-        let t = i64::from(self.type_base(s)) + sign;
-        let t = if t == i64::from(s.arb()) { t + sign } else { t };
-        if t >= TYPE_COUNT as i64 { 0 } else { t }
+        let wrap = |t: i64| if t >= TYPE_COUNT as i64 { 0 } else { t };
+        let t = wrap(i64::from(self.type_base(s)) + sign);
+        if t == i64::from(s.arb()) { wrap(t + sign) } else { t }
     }
 
     /// What the GEN page draws from this state (console `GENUI?` reply, uirender --gen `GENUI=`): the

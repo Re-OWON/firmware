@@ -277,6 +277,7 @@ impl GenCal {
         let line = [i(OFS_LINE), i(OFS_LINE + 4), i(OFS_LINE + 8), i(OFS_LINE + 12)];
         // The offset line's band refs (line[1], line[3]) are PWM high counts of the period `BAND_PWM_PERIOD`.
         if line[2] == line[0]
+            || u(OFS_FLAT_MODE) > 1
             || [line[1], line[3]].iter().any(|y| !(0..i32::from(BAND_PWM_PERIOD)).contains(y))
         {
             return None;
@@ -916,6 +917,7 @@ pub(crate) mod tests {
             ("band 1 gain flat", OFS_POINTS + 8 + 6, 5440),
             ("band 0 ends at the end of band 1", OFS_POINTS + 4, 5000),
             ("band 1 starts at the start of band 0", OFS_POINTS + 8, 20),
+            ("flat_mode 2 (neither 0 nor 1)", OFS_FLAT_MODE, 2),
         ] {
             let mut t = TABLE.to_vec();
             set(&mut t, ofs, v);

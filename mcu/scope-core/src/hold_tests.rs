@@ -560,6 +560,10 @@ fn a_user_setting_restarts_the_hold() {
 fn trend_scaled_units() {
     assert_eq!(trend_scaled(Kind::Freq, 1_000_000_000_000), 1_000_000_000); // 1 GHz
     assert_eq!(trend_scaled(Kind::Period, 1_500), 2); // 1.5 ns
+    // Delay rounds like the unsigned times, half away from zero
+    for (raw, ns) in [(1_999, 2), (-1_999, -2), (1_500, 2), (-1_500, -2), (499, 0), (-499, 0)] {
+        assert_eq!(trend_scaled(Kind::Delay, raw), ns, "{raw}");
+    }
     assert_eq!(trend_scaled(Kind::Mean, -2_500_000), -2_500_000); // -2.5 V
     assert_eq!(trend_scaled(Kind::Amp, i64::MAX), i32::MAX);
     assert_eq!(trend_scaled(Kind::PosWidth, 5_000_000_000_000_000), i32::MAX);
