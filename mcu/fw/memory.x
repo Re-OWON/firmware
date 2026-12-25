@@ -216,11 +216,11 @@ SECTIONS
     /* the arms of the four new protocols that the hot decode code would inline (flash-margin win-back of the M10 merge):
        decode_job Decoder::new_s7 (the decoder set-up; a run read of the selected protocol), decode_text label_s7 (bus-row label)
        and entry_text_s7 (box text of the 1-Wire / NEC entry kinds), each `#[inline(never)]`, called from the hot fn only while one of
-       the four is selected / shown; and the named page statics of their Decode / Setup menus (ui::menu::defs S7_DEC_*), read only
+       the four is selected / shown; and the named page statics of their Decode / Setup menus (ui::menu::defs COLD_DECODE_*), read only
        while such a menu is open. The five older protocols stay hot. */
     *(.text.*_10scope_core10decode_job*7Decoder6new_s7* .text.*_10scope_core11decode_text8label_s7*
       .text.*_10scope_core11decode_text13entry_text_s7*);
-    *(.rodata.*2ui4menu4defs*S7_DEC_*);
+    *(.rodata.*2ui4menu4defs*COLD_DECODE_*);
     /* The Baud name table (16 &str, 8 of them for LIN) of the Decode / Setup menus, read only while such a menu is open */
     *(.rodata.*2ui4menu4defs*DEC_BAUD_NAMES*);
     /* the decode event list (M2), each part runs only while Decode > List is On or on its own key: the table (ui::event_list,
