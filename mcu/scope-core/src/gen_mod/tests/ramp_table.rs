@@ -144,7 +144,7 @@ fn the_timing_is_playable_and_meets_the_period() {
         let error = check(period);
         let part = match rate_dhz {
             ..=20_000 => 2500,
-            ..=100_000 => 1400,
+            20_001..=100_000 => 1400,
             _ => 440,
         };
         assert!(error * part <= period, "{rate_dhz} dHz: {error} of {period}");

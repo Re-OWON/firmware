@@ -18,7 +18,9 @@ pub(crate) fn pass_files(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if !files_idle(w) {
         files_body(hw, w, ms);
     }
-    w.acq.acquire.arb_link().set_running(w.files.arb.loading()); // the mirror the GEN edits read (settings-only edits wait for a file load, not a built-in render)
+    // the mirror for the GEN edits (settings-only edits wait for a file load, not a built-in
+    // render) and the modulation
+    w.acq.acquire.arb_link().set_feed(w.files.arb.table_feed());
     note_expire(&mut w.ui.note, ms); // a timed note line goes after its 3 s / 5 s
 }
 

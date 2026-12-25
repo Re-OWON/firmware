@@ -337,9 +337,10 @@ pub fn burst_max_count(f_uhz: u64) -> u16 {
     lo
 }
 
-/// gen_mode bits: burst on, manual trigger.
+/// gen_mode bits: burst on, manual trigger, the ramp plays its slope table.
 pub const GEN_MODE_BURST: u16 = regs::gen_mode::pack(1, 0, 0, 0);
 pub const GEN_MODE_MANUAL: u16 = regs::gen_mode::pack(0, 1, 0, 0);
+pub const GEN_MODE_RAMP: u16 = regs::gen_mode::pack(0, 0, 0, 1);
 
 /// One modulation step: the phase step (GEN_PHASE value) and the gain word to write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
