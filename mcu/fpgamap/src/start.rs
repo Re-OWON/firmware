@@ -104,10 +104,16 @@ pub fn screen_readout<B: Bus>(
     );
 }
 
-/// Write `setup` (calibrated by `cal`) and start the acquisition.
+/// `start_at_mean` for a setup without a relative trigger level, or with no mean read yet.
+pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
+    start_at_mean(bus, cal, setup, 0)
+}
+
+/// Write `setup` (calibrated by `cal`) and start the acquisition; `trig_mean` = the running mean of
+/// the trigger source (codes), which places a relative trigger band.
 /// Returns the front-end words it wrote (console `FE?`).
 #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
+pub fn start_at_mean<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup, trig_mean: i16) -> fe::Fe {
     // No generator writes: the generator owns its output, a restart (V/div, AUTO, Self-cal step) keeps it.
     // The fw switches it off (gen::off: power-up = output on) once per fresh configuration
     // (boot, RELOAD) before the first start.
@@ -117,7 +123,7 @@ pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
     acq.regs.write(bus);
     // A finished sequence is held on its newest segment (the one the fill showed last)
     bus.set(regs::SEG_SEL, newest_segment(acq.segments()));
-    setup.trig().regs_within(written.top_code()).write(bus);
+    setup.trig().regs_within(written.top_code(), trig_mean).write(bus);
     // No window: every take writes its own (window::write).
     render(setup).write(bus);
     // Roll (acq::ROLL_FROM_TB): the recorder fills continuously and never waits for a trigger
