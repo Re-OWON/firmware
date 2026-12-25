@@ -96,7 +96,7 @@ def wrong_trees(tree):
         ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
         ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
     ]
-    results += input_trees(tree)
+    results += input_trees(tree) + lint_trees(tree)
     return results
 
 
@@ -109,6 +109,18 @@ def input_trees(tree):
         text = open(os.path.join(tree, rel)).read() + '\nstatic GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n'
         out.append((f'inputs: include_bytes! in {rel}', wrong_tree(tree, 'inputs', {rel: text}) == 1))
     return out
+
+
+def lint_trees(tree):
+    """allow: lints switched off in a Cargo.toml or a cargo config, a crate that does not take the workspace lints."""
+    read = lambda rel: open(os.path.join(tree, rel)).read()      # noqa: E731
+    wrong = [('a workspace lint table with dead_code = "allow"',
+              {'mcu/Cargo.toml': read('mcu/Cargo.toml') + '\n[workspace.lints.rust]\ndead_code = "allow"\n'}),
+             ('a crate without [lints] workspace = true',
+              {'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml').replace('[lints]\nworkspace = true', '')}),
+             ('cap-lints in .cargo/config.toml',
+              {'mcu/.cargo/config.toml': read('mcu/.cargo/config.toml') + '\n[env]\nRUSTFLAGS = "--cap-lints allow"\n'})]
+    return [(f'allow: {what}', wrong_tree(tree, 'allow', edits) == 1) for what, edits in wrong]
 
 
 def selftest(cg):

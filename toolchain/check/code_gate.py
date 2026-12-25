@@ -432,6 +432,25 @@ def check_allow():
         n = len(re.findall(r'#!?\[[^\]]*?\ballow\s*\(', mask_rust(text_of(rel))))
         if n and rel not in exempt and n > listed.get(rel, 0):
             msgs.append(f'{rel}: {n} `allow(` attribute(s), listed {listed.get(rel, 0)}: use `#[expect(.., reason = "..")]`')
+    return msgs + lint_switches()
+
+
+def lint_switches():
+    """Lints switched off outside an attribute: `"allow"` in a lints table (only too_many_arguments, held by sizes.tsv), a crate
+    without `[lints] workspace = true` (or, as its own workspace, a lints table), `cap-lints` or `-A` in a cargo config."""
+    msgs = []
+    for rel in rel_files(['mcu'], ('.toml',)):
+        doc = tomllib.loads(text_of(rel))
+        tables = [doc.get('lints', {}), doc.get('workspace', {}).get('lints', {})]
+        for tool in [t for table in tables for t in table.values() if isinstance(t, dict)]:
+            msgs += [f'{rel}: lint {name} = allow (an exception is #[expect(.., reason)] at the item)'
+                     for name, level in sorted(tool.items())
+                     if (level == 'allow' or (isinstance(level, dict) and level.get('level') == 'allow')) and name != 'too_many_arguments']
+        if 'package' in doc and rel.endswith('Cargo.toml') and doc.get('lints', {}).get('workspace') is not True \
+                and not ('workspace' in doc and doc.get('lints')):
+            msgs.append(f'{rel}: no `[lints] workspace = true`: the lint list of mcu/Cargo.toml does not reach this crate')
+        if rel.endswith('config.toml') and re.search(r'cap-lints|"-A|--allow|-Awarnings', text_of(rel)):
+            msgs.append(f'{rel}: cap-lints / -A / --allow in a cargo config switches lints off for the whole build')
     return msgs
 
 
