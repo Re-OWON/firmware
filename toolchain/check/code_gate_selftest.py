@@ -161,7 +161,7 @@ def mcu_gate_trees(tree):
              got.returncode == 1 and 'VERDICT mcu FAIL' in got.stdout and 'GATE_BASE' in got.stdout + got.stderr)]
 
 
-# the hot list of mcu_arch.sh check 6: (name, nm pattern of the lifted / removed symbols)
+# the hot list of check 6 of the arch gate: (name, nm pattern of the lifted / removed symbols)
 HOT_NAMES = [('TakeRunner::poll', '10TakeRunner4poll'), ('Sweep::step', '5Sweep(4step|N.*E4step)'), ('usb_device', '10usb_device'),
              ('main', 'cortex_m_rt_main'), ('SIN_Q', '10scope_core7fft_mcu5SIN_Q$'), ('pass_draw (draw_screen inlined)', '4pass6screen9pass_draw$'),
              ('pass_*', '3app.*pass_|4pass.*pass_')]

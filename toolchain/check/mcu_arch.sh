@@ -99,7 +99,7 @@ report 5 "static in fw without a reason line" $V
 # Generic pass fns (_RINv) count when the fn's OWN path (anchored at the symbol start) is fw::pass::<mod>::pass_*.
 # The pass_* alternatives match non-generic symbols only (_RNv): a generic cold fn whose type arguments name a
 # pass closure (files::refs mask_band_show::<..pass_files..>) was a false hot hit.
-# SYMS6=<file in `nm` output format> replaces the nm of the text symbols (the hot-list samples of code_gate_selftest.py).
+# SYMS6=<file in `nm` format> replaces the nm of the text symbols (selftest samples).
 # ELF6 / MEMX6 override the files (negative test: ELF6=<elf> MEMX6=<memory.x copy with a wrong pattern>).
 : > $V
 ELF=${ELF6:-$MCU/target/thumbv7em-none-eabihf/release/hds307s-fw}
@@ -138,21 +138,26 @@ else
     END { for (i = 1; i <= n; i++) if (!c[i]) print "must-be-cold table not in the ELF: " t[i] }' $T/objs >> $V
   awk -v Z=$HOT_END -v H=$HOT_HEX -v USB_COLD='10usb_device6device.*(14get_descriptor|11control_out)|10usb_device12control_pipe|10usb_device10descriptor|10usb_device3bus.*(5alloc|8alloc_ep)|8UsbClass.*(29get_configuration_descriptors|10control_in|11control_out)' "$HEX"'
     # USB enumeration / control-request code is cold by design (memory.x cold block): exempt below (USB_COLD)
-    # RECHECK-GATE-HOLES 1: every name of the hot list is counted alone, 0 matches = FAIL (a rename, or a generic type
-    # whose symbol the pattern no longer fits, would otherwise leave the name unchecked). A name that is inlined (draw_screen)
-    # is not on the list: its code is in pass_draw, which has its own row.
-    function pass(s) { return (s ~ /^_RNv/ && s ~ /3app.*pass_|4pass.*pass_/) || s ~ /^_RINvNtNtCs[0-9A-Za-z]*_10hds307s_fw4pass[0-9]+[a-z_]+[0-9]+pass_/ }
+    # Every name of the hot list is counted alone, 0 matches = FAIL (a rename, or a generic type
+    # whose symbol the pattern misses, would leave the name unchecked). An inlined name
+    # (draw_screen) is not on the list: its code is in pass_draw, which has its own row.
+    function pass(s) {
+      return (s ~ /^_RNv/ && s ~ /3app.*pass_|4pass.*pass_/) ||
+             s ~ /^_RINvNtNtCs[0-9A-Za-z]*_10hds307s_fw4pass[0-9]+[a-z_]+[0-9]+pass_/ }
     BEGIN {
       name[1] = "pass_*"; name[2] = "TakeRunner::poll"; re[2] = "10TakeRunner4poll"
-      name[3] = "Sweep::step"; re[3] = "5Sweep(4step|N.*E4step)"   # generic Sweep<.., E>::step: ..5sweepINt.._5SweepNt..E4stepINt..
+      # generic Sweep<.., E>::step: ..5sweepINt.._5SweepNt..E4stepINt..
+      name[3] = "Sweep::step"; re[3] = "5Sweep(4step|N.*E4step)"
       name[4] = "usb_device"; re[4] = "10usb_device"
       name[5] = "main"; re[5] = "cortex_m_rt_main"
       name[6] = "fft SIN_Q"; re[6] = "10scope_core7fft_mcu5SIN_Q$"
       name[7] = "pass_draw (the code of draw_screen)"; re[7] = "4pass6screen9pass_draw$"
       n = 7 }
     { for (i = 1; i <= n; i++) if (i == 1 ? pass($3) : $3 ~ re[i]) { h[i]++
-        if (hex($1) >= Z && $3 !~ USB_COLD) print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) } }
-    END { for (i = 1; i <= n; i++) if (!h[i]) print "hot list: no symbol matches " name[i] (re[i] == "" ? "" : " (" re[i] ")") " (stack_frames.sh has its own pattern list)" }' $T/syms >> $V
+        if (hex($1) >= Z && $3 !~ USB_COLD)
+          print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) } }
+    END { for (i = 1; i <= n; i++) if (!h[i])
+            print "hot list: no symbol matches " name[i] (re[i] == "" ? "" : " (" re[i] ")") }' $T/syms >> $V
 fi
 if [ "$NO_ELF" = 1 ]; then
   echo "CHECK 6 placement on the release ELF: SKIP (--no-elf; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"
