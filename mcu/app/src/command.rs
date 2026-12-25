@@ -134,6 +134,8 @@ pub struct App {
     pub(crate) gen_ui: GenUi,
     /// The (kind, Type) pair (`GenSettings::type_pair`) before the last change of either (`type_fallback`).
     pub(crate) arb_prev: scope_core::gen_settings::TypePair,
+    /// The frequency and sweep stop / FM deviation before that change (`TypeCut`).
+    pub(crate) arb_cut: generator::TypeCut,
     /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console): only then does a failed
     /// file selection steer the next Type key (`GenUi::type_failed`).
     pub(crate) arb_by_key: bool,
@@ -178,6 +180,7 @@ impl App {
             gen: Tracked::new(GenSettings::new()),
             gen_ui: GenUi::new(),
             arb_prev: GenSettings::new().type_pair(),
+            arb_cut: generator::TypeCut::new(&GenSettings::new(), &GenSettings::new()),
             arb_by_key: false,
             selfcal: crate::selfcal::SelfCalState::Idle,
             bode: scope_core::bode::Sweep::new(),

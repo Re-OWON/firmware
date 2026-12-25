@@ -2,7 +2,8 @@
 //! its write to the engine and the screen note of a refused write.
 use super::{App, GenError, Ports};
 use scope_core::gen::{Gen, GenRegs};
-use scope_core::gen_settings::{GenSettings, LoadGate, load_gate, type_fallback};
+use scope_core::gen_mod::{ModField, ModMode};
+use scope_core::gen_settings::{Field, GenSettings, LoadGate, load_gate, type_fallback};
 use ui::gen_screen::{GenNote, GenUi};
 use ui::menu::Key;
 
@@ -45,6 +46,45 @@ pub(crate) fn gen_result(
     };
     g.set_note(note);
     Some(error)
+}
+
+/// The carrier frequency and the sweep stop / FM deviation (`f2_hz`) of the settings before a Type
+/// change, and the settings' own after it: a failed file selection puts the first back (the
+/// shape's limit cut them) unless the user changed one since.
+#[derive(Clone, Copy)]
+pub(crate) struct TypeCut {
+    before: (u64, u32),
+    after: (u64, u32, ModMode),
+}
+
+impl TypeCut {
+    pub(crate) fn new(before: &GenSettings, now: &GenSettings) -> Self {
+        let (b, n) = (before.modulation(), now.modulation());
+        Self { before: (before.f_uhz(), b.f2_hz()), after: (now.f_uhz(), n.f2_hz(), n.mode()) }
+    }
+
+    /// Which of the frequency and the f2 (with its mode) `s` still holds as the Type change left
+    /// them: the user set neither since.
+    fn kept(&self, s: &GenSettings) -> (bool, bool) {
+        let m = s.modulation();
+        let (f, f2, mode) = self.after;
+        (s.f_uhz() == f, m.f2_hz() == f2 && m.mode() == mode)
+    }
+
+    /// The frequency and / or the f2 of `before` into `s` (clamped to its shape), as `kept` says.
+    fn give_back(&self, s: &mut GenSettings, (freq, f2): (bool, bool)) {
+        if freq {
+            s.set(Field::Freq, self.before.0 as i64);
+        }
+        let field = match s.modulation().mode() {
+            ModMode::Sweep => ModField::Stop,
+            ModMode::Fm => ModField::Dev,
+            _ => return,
+        };
+        if f2 {
+            s.set_mod(field, i64::from(self.before.1));
+        }
+    }
 }
 
 impl App {
@@ -146,7 +186,8 @@ impl App {
         true
     }
 
-    /// `Command::GenArbRevert`: the Type goes back to the one before the failed file selection.
+    /// `Command::GenArbRevert`: the Type goes back to the one before the failed file selection,
+    /// with the frequency and the sweep stop / FM deviation the selection cut (`TypeCut`).
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a failed file selection
     pub(super) fn gen_type_revert(&mut self) {
         let failed = self.gen.type_pair();
@@ -159,28 +200,20 @@ impl App {
         // next
         // F1's landing on Arb (the same failure again); without it that F1 lands on built-in 0
         let to = type_fallback(self.arb_prev, failed).forget_hidden_type();
+        let kept = self.arb_cut.kept(&self.gen);
         self.gen.set_type_pair(to);
+        self.arb_cut.give_back(&mut self.gen, kept);
         self.arb_prev = to; // a second failure lands on built-in 0
+        self.arb_cut = TypeCut::new(&self.gen, &self.gen);
         self.gen_ui.clamp_sel(&self.gen);
     }
 
-    /// After a failed file selection: the frequency that the file limit cut comes back from the
-    /// generator's live setting (`live`: what plays), because the user did not ask for the limit.
-    /// Only when the shown frequency is exactly the file limit and the live one is above it.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: a failed file selection
-    pub fn gen_revert_frequency(&mut self, live: &Gen) {
-        use scope_core::gen::Shape;
-        let cut_to = Shape::File(1).max_uhz();
-        if self.gen.f_uhz() == cut_to && live.f_uhz > cut_to {
-            self.gen.set(scope_core::gen_settings::Field::Freq, live.f_uhz as i64);
-        }
-    }
-
-    /// The (kind, Type) the last change left (a file selection that fails goes back to it);
-    /// `by_key` = a generator key made the change.
+    /// The (kind, Type) the last change left (a file selection that fails goes back to it), with
+    /// what it cut; `by_key` = a generator key made the change.
     fn note_type(&mut self, before: &GenSettings, by_key: bool) {
         if before.type_pair() != self.gen.type_pair() {
             self.arb_prev = before.type_pair();
+            self.arb_cut = TypeCut::new(before, &self.gen);
             self.arb_by_key = by_key;
         }
     }
