@@ -293,7 +293,7 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
-        power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
+        power: PowerInput { battery_bars: Some(2), external: false, low_battery_off: false },
     }
 }
 

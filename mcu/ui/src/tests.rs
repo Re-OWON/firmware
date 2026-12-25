@@ -281,7 +281,7 @@ fn live_zero_level_and_offset_follow_the_look() {
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
-        power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
+        power: PowerInput { battery_bars: Some(2), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
     let (level, delay) = (q("0.00", "V"), "0.000s");
@@ -360,7 +360,7 @@ fn live_view_follows_the_setup() {
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
         power: crate::main_screen::PowerInput {
-            battery_mv: Some(3800),
+            battery_bars: Some(2),
             external: false,
             low_battery_off: false,
         },
@@ -510,10 +510,59 @@ fn power_slot_changes_stay_in_the_top_bar() {
 
 #[test]
 fn battery_bars_follow_the_cell_voltage() {
-    use crate::main_screen::battery_bars;
+    use crate::main_screen::battery_bars_next;
     let got: Vec<u8> = [3000, 3499, 3500, 3699, 3700, 3849, 3850, 3999, 4000, 4320]
         .iter()
-        .map(|&mv| battery_bars(mv))
+        .map(|&mv| battery_bars_next(None, mv))
         .collect();
     assert_eq!(got, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+}
+
+/// Readings at a threshold do not toggle a bar: a bar is added 50 mV above its threshold and
+/// removed below it.
+#[test]
+fn battery_bars_do_not_flicker_at_a_threshold() {
+    use crate::main_screen::battery_bars_next;
+    // 3690 / 3710 mV around the 3.70 V threshold: one bar count (the old plain thresholds gave 1,
+    // 2, 1, 2)
+    let mut prev = None;
+    let mut got = [0u8; 4];
+    for (g, mv) in got.iter_mut().zip([3690, 3710, 3690, 3710]) {
+        *g = battery_bars_next(prev, mv);
+        prev = Some(*g);
+    }
+    assert_eq!(got, [1, 1, 1, 1]);
+    // up: the bar is added at threshold + 50 mV, down: removed below the threshold
+    for (t, bars) in [(3500u32, 0u8), (3700, 1), (3850, 2), (4000, 3)] {
+        assert_eq!(battery_bars_next(Some(bars), t + 49), bars, "{t}: not yet added");
+        assert_eq!(battery_bars_next(Some(bars), t + 50), bars + 1, "{t}: added");
+        assert_eq!(battery_bars_next(Some(bars + 1), t), bars + 1, "{t}: kept at the threshold");
+        assert_eq!(battery_bars_next(Some(bars + 1), t - 1), bars, "{t}: removed below it");
+    }
+    // a jump over several levels follows the reading
+    assert_eq!(battery_bars_next(Some(0), 4300), 4);
+    assert_eq!(battery_bars_next(Some(4), 3000), 0);
+}
+
+/// A failed reading keeps the bars for `BAR_HOLD_POLLS` polls, then the symbol is dimmed (None).
+#[test]
+fn a_failed_battery_reading_keeps_the_bars_for_three_polls() {
+    use crate::main_screen::{BAR_HOLD_POLLS, battery_bars_poll};
+    let (mut misses, mut shown) = (0u8, None);
+    shown = battery_bars_poll(shown, &mut misses, Some(3800));
+    assert_eq!(shown, Some(2));
+    for poll in 1..=BAR_HOLD_POLLS {
+        shown = battery_bars_poll(shown, &mut misses, None);
+        assert_eq!(shown, Some(2), "failed poll {poll}");
+    }
+    shown = battery_bars_poll(shown, &mut misses, None);
+    assert_eq!(shown, None, "the {}th failed poll in a row", BAR_HOLD_POLLS + 1);
+    // a reading in between restarts the count; after a gap the plain thresholds apply again
+    shown = battery_bars_poll(shown, &mut misses, Some(3710));
+    assert_eq!((shown, misses), (Some(2), 0));
+    shown = battery_bars_poll(shown, &mut misses, None);
+    shown = battery_bars_poll(shown, &mut misses, Some(3710));
+    assert_eq!((shown, misses), (Some(2), 0));
+    // none yet: stays dimmed
+    assert_eq!(battery_bars_poll(None, &mut 0, None), None);
 }

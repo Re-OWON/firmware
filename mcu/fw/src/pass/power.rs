@@ -92,7 +92,11 @@ fn battery_poll(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, ms: u32) 
     }
     // a shown change redraws the top bar: ui::screen::dirty
     power.input = PowerInput {
-        battery_mv: reading.map(|(mv, _)| mv),
+        battery_bars: ui::main_screen::battery_bars_poll(
+            power.input.battery_bars,
+            &mut power.bar_misses,
+            reading.map(|(mv, _)| mv),
+        ),
         external: reading.is_some_and(|(_, external)| external),
         low_battery_off: power.low_battery_off_at.is_some(),
     };

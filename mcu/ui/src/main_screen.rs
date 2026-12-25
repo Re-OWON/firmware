@@ -335,8 +335,10 @@ pub struct LiveChannel {
 /// Power state for the status slot (fw: adc::Reading, refreshed every POWER_POLL_MS).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PowerInput {
-    /// Battery voltage in mV; None = no reading (ADC error / none yet): no bars.
-    pub battery_mv: Option<u32>,
+    /// Battery charge 0..=4 bars (`battery_bars_poll`: hysteresis, a failed reading keeps them for
+    /// `BAR_HOLD_POLLS`
+    /// polls); None = no reading (ADC error / none yet): dimmed.
+    pub battery_bars: Option<u8>,
     /// PB0 low = external (USB/charger) power: USB plug + charging bolt.
     /// HYPOTHESIS: PB0 = charger STAT or nPG, so the bolt does not mean 'not full';
     /// PB0 read on a full battery proves it.
@@ -363,18 +365,49 @@ impl PowerShown {
     pub fn of(p: PowerInput) -> Self {
         PowerShown {
             external: p.external,
-            battery_bars: p.battery_mv.map(battery_bars),
+            battery_bars: p.battery_bars,
             low_battery_off: p.low_battery_off,
-            low_battery_warn: crate::power_floor::measurement_warning(p.battery_mv, p.external),
+            low_battery_warn: !p.external && p.battery_bars == Some(0),
         }
     }
 }
 
-/// Battery bars 0..=4 from the cell voltage (own thresholds, Li-ion under load: 3.50 / 3.70 / 3.85 / 4.00 V; 0 bars =
-/// below 3.50 V, near the 3.4 V flash / save minimum). On external power the reading is the charger-held cell
-/// (measured: ~4.3 V on USB; TODO(8.1-PSEL): check with a meter), so the bars show full while plugged in.
-pub fn battery_bars(mv: u32) -> u8 {
-    [3500, 3700, 3850, 4000].iter().filter(|&&t| mv >= t).count() as u8
+/// Battery-bar thresholds in mV (Li-ion under load): a bar is shown from its threshold, 0 bars =
+/// below the first,
+/// near the 3.4 V flash / save minimum. On external power the reading is the charger-held cell
+/// (measured: ~4.3 V on
+/// USB; TODO(8.1-PSEL): check with a meter), so the bars show full while plugged in.
+const BAR_MV: [u32; 4] = [3500, 3700, 3850, 4000];
+/// A bar that is not shown yet is added only this far above its threshold (hysteresis: a reading at
+/// the edge does not flicker).
+const BAR_ADD_MV: u32 = 50;
+/// A failed reading keeps the last bars for this many polls (6 s at `POWER_POLL_MS`), then the
+/// symbol is dimmed.
+pub const BAR_HOLD_POLLS: u8 = 3;
+
+/// Battery bars 0..=4 from the cell voltage `mv` and the bars shown before (`prev`): a shown bar
+/// stays down to its
+/// threshold (3.50 / 3.70 / 3.85 / 4.00 V), a new bar is added at threshold + 50 mV; no `prev`: the
+/// plain thresholds.
+pub fn battery_bars_next(prev: Option<u8>, mv: u32) -> u8 {
+    let shown = prev.map(usize::from);
+    let plain = BAR_MV
+        .iter()
+        .enumerate()
+        .filter(|&(i, &t)| mv >= t + shown.map_or(0, |p| if i < p { 0 } else { BAR_ADD_MV }));
+    plain.count() as u8
+}
+
+/// One battery poll: the bars to show from the reading `mv` (None = it failed) and the bars shown
+/// now (`prev`).
+/// `misses` counts the failed readings in a row.
+pub fn battery_bars_poll(prev: Option<u8>, misses: &mut u8, mv: Option<u32>) -> Option<u8> {
+    let Some(mv) = mv else {
+        *misses = misses.saturating_add(1);
+        return if *misses <= BAR_HOLD_POLLS { prev } else { None };
+    };
+    *misses = 0;
+    Some(battery_bars_next(prev, mv))
 }
 
 /// The record and its displayed window in samples; the trigger sits at half the record
@@ -726,8 +759,10 @@ mod low_battery_warn_tests {
         live(&inp, text, TextBlocks::ALL)
     }
 
+    /// The shown power state of a cell voltage (first reading: the plain thresholds).
     fn on_battery(mv: Option<u32>) -> PowerInput {
-        PowerInput { battery_mv: mv, external: false, low_battery_off: false }
+        let bars = mv.map(|mv| battery_bars_next(None, mv));
+        PowerInput { battery_bars: bars, external: false, low_battery_off: false }
     }
 
     /// Pixels of the battery body interior that are red.
@@ -843,10 +878,22 @@ mod low_battery_warn_tests {
 
     #[test]
     fn warning_mark_never_overlaps_a_bar() {
-        // the '!' only shows where no bar is drawn, and the fw top-bar redraw key (bars, external, note) changes
-        // exactly when the warning does
+        // the '!' only shows where no bar is drawn (0 bars), and the fw top-bar redraw key (bars,
+        // external, note)
+        // changes exactly when the warning does; below the first threshold no bar is shown,
+        // whatever was shown before
         for mv in 0..=5000 {
-            assert_eq!(mv < MEASUREMENT_WARN_MV, battery_bars(mv) == 0, "{mv} mV");
+            for prev in [None, Some(0), Some(1), Some(2), Some(3), Some(4)] {
+                let bars = battery_bars_next(prev, mv);
+                if mv < MEASUREMENT_WARN_MV {
+                    assert_eq!(bars, 0, "{mv} mV, shown {prev:?}");
+                }
+                assert_eq!(
+                    PowerShown::of(PowerInput { battery_bars: Some(bars), ..on_battery(None) })
+                        .low_battery_warn,
+                    bars == 0
+                );
+            }
         }
     }
 }

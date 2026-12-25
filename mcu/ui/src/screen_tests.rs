@@ -286,7 +286,7 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
 fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
     let m = crate::menu_harness::Menu::default();
     let s = Setup::default();
-    let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
+    let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
     let run = screen::live_input(&m, &m.user, &s, RUN, p, [7, 9]);
     assert!(run.running && run.status != main_screen::Status::Stop);
     let stop = screen::live_input(&m, &m.user, &s, RunMarks { held: true, ..RUN }, p, [7, 9]);
@@ -314,7 +314,7 @@ fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
     s.ch[0].pos = 25;
     s.ch[1].pos = 0;
     s.trig_source = ChannelId::Ch1;
-    let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
+    let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
     let i2c = dm::with_protocol(dm::DEFAULT, Protocol::I2c);
     s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
     s.trig_decode = dm::PackedOptions::new(i2c);
@@ -446,23 +446,21 @@ fn dirty_measure_values_mark_the_readout_rows() {
 fn dirty_power_symbol_marks_the_top_bar_only_on_a_shown_change() {
     let o = own();
     let v = view(&o, Page::Scope, Overlay::None);
-    let mv = |mv: u32| Screen {
-        power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
+    let bars = |b: u8| Screen {
+        power: main_screen::PowerInput { battery_bars: Some(b), ..v.power },
         ..v.clone()
     };
-    assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
-    assert_eq!(main_screen::battery_bars(3900), main_screen::battery_bars(3901));
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&mv(3901))), 0);
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&bars(0))), rows(screen::TOP_BAR_ROWS));
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&bars(3))), 0);
     let ext = Screen { power: main_screen::PowerInput { external: true, ..v.power }, ..v.clone() };
     assert_eq!(screen::dirty(&drawn(&v), &drawn(&ext)), rows(screen::TOP_BAR_ROWS));
-    // The low-battery warning is part of the shown state (its threshold may differ from a bar threshold)
-    let w = crate::power_floor::MEASUREMENT_WARN_MV;
+    // The low-battery warning is part of the shown state (the '!' is shown with 0 bars on the
+    // battery)
     assert_ne!(
-        main_screen::PowerShown::of(mv(w - 1).power),
-        main_screen::PowerShown::of(mv(w).power)
+        main_screen::PowerShown::of(bars(1).power),
+        main_screen::PowerShown::of(bars(0).power)
     );
-    assert_eq!(screen::dirty(&drawn(&mv(w)), &drawn(&mv(w - 1))), rows(screen::TOP_BAR_ROWS));
+    assert_eq!(screen::dirty(&drawn(&bars(1)), &drawn(&bars(0))), rows(screen::TOP_BAR_ROWS));
 }
 
 #[test]
@@ -531,16 +529,15 @@ fn dirty_dmm_page_marks_only_the_menu_bar_and_the_power_symbol() {
     o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
     let v = view(&o, Page::Dmm, Overlay::None);
     assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
-    // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
-    let mv = |mv: u32| Screen {
-        power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
+    // a shown power change (3 bars -> 0 bars): the top bar rows alone
+    let bars = |b: u8| Screen {
+        power: main_screen::PowerInput { battery_bars: Some(b), ..v.power },
         ..v.clone()
     };
-    assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
-    assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
+    assert_eq!(screen::dirty(&drawn(&bars(3)), &drawn(&bars(0))), rows(screen::TOP_BAR_ROWS));
     // both at once: the union
     assert_eq!(
-        screen::dirty(&a, &drawn(&mv(3300))),
+        screen::dirty(&a, &drawn(&bars(0))),
         rows(screen::MENU_ROWS) | rows(screen::TOP_BAR_ROWS)
     );
 }
@@ -555,16 +552,15 @@ fn dirty_gen_page_marks_only_the_menu_bar_and_the_power_symbol() {
     o.menu.menu.set_inputs(o.menu.menu.inputs().with_upgrade(menu::UpgradeState::Armed));
     let v = view(&o, Page::Gen, Overlay::None);
     assert_eq!(screen::dirty(&a, &drawn(&v)), rows(screen::MENU_ROWS));
-    // a shown power change (3900 mV -> 3300 mV bars): the top bar rows alone
-    let mv = |mv: u32| Screen {
-        power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
+    // a shown power change (3 bars -> 0 bars): the top bar rows alone
+    let bars = |b: u8| Screen {
+        power: main_screen::PowerInput { battery_bars: Some(b), ..v.power },
         ..v.clone()
     };
-    assert_ne!(main_screen::battery_bars(3900), main_screen::battery_bars(3300));
-    assert_eq!(screen::dirty(&drawn(&mv(3900)), &drawn(&mv(3300))), rows(screen::TOP_BAR_ROWS));
+    assert_eq!(screen::dirty(&drawn(&bars(3)), &drawn(&bars(0))), rows(screen::TOP_BAR_ROWS));
     // both at once: the union
     assert_eq!(
-        screen::dirty(&a, &drawn(&mv(3300))),
+        screen::dirty(&a, &drawn(&bars(0))),
         rows(screen::MENU_ROWS) | rows(screen::TOP_BAR_ROWS)
     );
 }
@@ -1501,7 +1497,7 @@ fn overlay_menu_draws_over_the_dmm_and_gen_soft_key_rows_and_marks_the_page() {
 fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
-    let p = main_screen::PowerInput { battery_mv: None, external: true, low_battery_off: false };
+    let p = main_screen::PowerInput { battery_bars: None, external: true, low_battery_off: false };
     m.user.set_math(1);
     let three = screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]);
     let unit = screen::math_label(&m.user, &s, false);
@@ -1755,11 +1751,11 @@ fn band_count_status_only_scope() {
     counts[3] = screen::dirty(&drawn(&v), &drawn(&Screen { running: !v.running, ..v.clone() }))
         .count_ones();
     // battery bars / USB power
-    let mv = |mv: u32| Screen {
-        power: main_screen::PowerInput { battery_mv: Some(mv), ..v.power },
+    let bars = |b: u8| Screen {
+        power: main_screen::PowerInput { battery_bars: Some(b), ..v.power },
         ..v.clone()
     };
-    counts[4] = screen::dirty(&drawn(&v), &drawn(&mv(3300))).count_ones();
+    counts[4] = screen::dirty(&drawn(&v), &drawn(&bars(0))).count_ones();
     counts[5] = screen::dirty(
         &drawn(&v),
         &drawn(&Screen {
@@ -2046,7 +2042,7 @@ fn memo_ignores_the_turn_of_a_two_channel_view() {
 fn live_input_ets_state() {
     use fpgamap::hold::EtsState;
     use main_screen::PowerInput;
-    let p = PowerInput { battery_mv: Some(3900), external: false, low_battery_off: false };
+    let p = PowerInput { battery_bars: Some(3), external: false, low_battery_off: false };
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
     assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Off);

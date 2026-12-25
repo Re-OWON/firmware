@@ -74,7 +74,7 @@ impl Fixture {
             meas_values: &self.meas,
             meas_stats: &self.stats,
             power: main_screen::PowerInput {
-                battery_mv: Some(3900),
+                battery_bars: Some(3),
                 external: false,
                 low_battery_off: false,
             },
@@ -114,7 +114,7 @@ pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
-        power: PowerInput { battery_mv: Some(3800), external: false, low_battery_off: false },
+        power: PowerInput { battery_bars: Some(2), external: false, low_battery_off: false },
     };
     let mut t = LiveText::new();
     draw(f, &live(&inp, &mut t, TextBlocks::ALL));

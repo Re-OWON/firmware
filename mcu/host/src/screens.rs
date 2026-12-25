@@ -123,7 +123,7 @@ pub(crate) fn fresh_check(dir: &Path) -> Result<i32, String> {
             h_pos_ps: 0,
             tb_ps: 500_000_000,
             record: ui::main_screen::RecordWindow { samples: 8000, first: 0, shown: 8000 },
-            power: PowerInput { battery_mv: Some(3800), external: true, low_battery_off: false },
+            power: PowerInput { battery_bars: Some(2), external: true, low_battery_off: false },
         };
         let mut text = LiveText::new();
         let rows = live(&inp, &mut text, TextBlocks::ALL);
