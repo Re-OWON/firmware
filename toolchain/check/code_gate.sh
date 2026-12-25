@@ -17,6 +17,8 @@
 #              a README row per module, ClockDomain / Instance / synchroniser /
 #              register address only where allowed
 #   arch       mcu_arch with --no-elf (check 6 reads the release ELF and runs after the fw build)
+#   manual     manual_cover: every label of mcu/ui/src is in work/manual/v3-additions.md
+#              (or an INTERNAL entry of the tool)
 # Options:
 #   --full          the default run, then fmt (`cargo fmt --check`), clippy (any warning fails):
 #                   workspace host target with tests, thumb target of fw and boot with and without

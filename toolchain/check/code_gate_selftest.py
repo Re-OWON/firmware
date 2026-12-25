@@ -8,6 +8,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SMALL_RS = 'mcu/dmm/src/lib.rs'
+# the copy has no work/ dir: the repo's manual
+MANUAL = os.path.join(HERE, '..', '..', '..', 'work', 'manual', 'v3-additions.md')
 CODING_FIXTURE = 'Fixture of the page: `mcu/dmm/src/lib.rs`, `toolchain/check/code_gate.sh`.\n'
 # (check, text appended to a file, file or None = SMALL_RS): each breaks that check and no other one
 PROBES = [
@@ -23,6 +25,8 @@ PROBES = [
     ('style', '// ' + 'x' * 120 + '\n', None),
     ('structure', 'def gate_probe(a, b):\n    return a * b\n', 'AMARANTH'),
     ('arch', 'use cortex_m::interrupt;\n', None),
+    # a label that is not in the manual
+    ('manual', 'const GATE_PROBE: &str = "Zzyzx gate label";\n', 'mcu/ui/src/softkeys.rs'),
 ]
 
 
@@ -83,7 +87,7 @@ def clippy_sample(dest, expr):
 
 
 def run(tree, *args, base='HEAD~1'):
-    env = dict(os.environ, CODE_GATE_ROOT=tree, GATE_BASE=base)
+    env = dict(os.environ, CODE_GATE_ROOT=tree, GATE_BASE=base, MANUAL_COVER_MANUAL=MANUAL)
     return subprocess.run(['python3', '-I', os.path.join(HERE, 'code_gate.py'), *args], capture_output=True, text=True, env=env)
 
 
