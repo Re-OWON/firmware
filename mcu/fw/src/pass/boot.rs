@@ -210,32 +210,24 @@ pub(crate) fn init_ui(
     }
 }
 
-/// The user's choices from the saved settings (loaded or default): option values clamped to the menu ranges, Reference >
-/// Display = runtime (8.x-REF Off at boot, not the saved value), the chosen measures.
-#[inline(never)]
-fn loaded_settings(saver: &settings_io::Saver, ref_io: &mut RefIo) -> ui::menu::UserSettings {
-    let mut u = ui::menu::UserSettings::new();
-    app::command::load_settings(&mut u, &saver.saved.current, |u| ref_io.sync_menu(u));
-    u
-}
-
-/// Writes the App (saved setup, loaded choices) into `slot`; the settings value and the App
-/// temporary live in this frame, not in `init_acq`'s (the frame limit of the stack-frame budget
-/// check).
+/// Writes the App of the defaults into `slot` (`App::fresh`, inlined: built in the slot's place),
+/// then loads the saved setup and choices into it there (`App::load_boot`): no copy of the choices
+/// or the Setup lives in this frame (the frame limit of the stack-frame budget check).
 #[inline(never)]
 fn new_app<'a>(
     slot: &'a mut MaybeUninit<app::command::App>,
     saver: &settings_io::Saver,
     ref_io: &mut RefIo,
 ) -> &'a mut app::command::App {
-    let settings = loaded_settings(saver, ref_io);
     // SAFETY: `slot` is valid for writes and aligned (a `&mut`); the write initialises it before
     // the reference to the App is made. A write through the pointer: `MaybeUninit::write` takes the
-    // App by value, a temporary of its size in this frame.
-    unsafe {
-        slot.as_mut_ptr().write(app::command::App::new(saver.saved.current.setup, settings));
+    // App by value, a temporary of its size in this frame (measured 12-25: 1288 B more).
+    let app = unsafe {
+        slot.as_mut_ptr().write(app::command::App::fresh());
         slot.assume_init_mut()
-    }
+    };
+    app.load_boot(&saver.saved.current, |u| ref_io.sync_menu(u));
+    app
 }
 
 /// Applies the menu choices to the App's setup (menu_apply); the choices record lives in this frame, not in `init_acq`'s.

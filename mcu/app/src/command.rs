@@ -164,15 +164,28 @@ pub fn load_settings(
 impl App {
     /// The boot state: `settings` = the user's choices (loaded or default), `user` = the user Setup (loaded or default)
     /// with its menu-derived fields from `settings` (`put_choices`), nothing running, scope screen, no request.
-    /// Inlined, the App is built in the caller's place for it (fw pass::boot::new_app), not in a
-    /// temporary.
+    /// The fw starts with `fresh` and `load_boot` instead (the same App, built in its place).
+    pub fn new(user: Setup, settings: UserSettings) -> App {
+        let mut app = Self::fresh();
+        *app.settings = settings;
+        *app.user = user;
+        app.derive_user();
+        app
+    }
+
+    /// The App of the defaults, the first half of the fw's start (`load_boot` is the second). Inlined,
+    /// the fw builds it in its slot (pass::boot::new_app). Each value is built in its field, no
+    /// copy of it lives beside the App.
     #[inline(always)]
-    pub fn new(mut user: Setup, settings: UserSettings) -> App {
-        scope_core::user::put_choices(&mut user, &settings.acq_choices());
-        let gen = GenSettings::new();
+    pub fn fresh() -> App {
+        // The generator defaults are built twice: the first value is gone before the App is written.
+        let (arb_prev, arb_cut) = {
+            let gen = GenSettings::new();
+            (gen.type_pair(), generator::TypeCut::new(&gen, &gen))
+        };
         App {
-            settings: Tracked::new(settings),
-            user: Tracked::new(user),
+            settings: Tracked::new(UserSettings::new()),
+            user: Tracked::new(Setup::default()),
             acq_setup: None,
             meas_last: [None; 2],
             autoset: None,
@@ -180,15 +193,33 @@ impl App {
             mode: Mode::Osc,
             dmm_request: None,
             start_note: None,
-            armed_sweep: user.sweep,
-            gen: Tracked::new(gen),
+            armed_sweep: scope_core::acq::Sweep::Auto,
+            gen: Tracked::new(GenSettings::new()),
             gen_ui: GenUi::new(),
-            arb_prev: gen.type_pair(),
-            arb_cut: generator::TypeCut::new(&gen, &gen),
+            arb_prev,
+            arb_cut,
             arb_by_key: false,
             selfcal: crate::selfcal::SelfCalState::Idle,
             bode: scope_core::bode::Sweep::new(),
         }
+    }
+
+    /// What follows from the choices and the user Setup after either was replaced: the Setup's
+    /// menu-derived fields (`put_choices`) and the armed sweep (the Setup's).
+    fn derive_user(&mut self) {
+        scope_core::user::put_choices(&mut self.user, &self.settings.acq_choices());
+        self.armed_sweep = self.user.sweep;
+    }
+
+    /// The start's second half, on the App of `fresh`: the saved choices load into it in place
+    /// (`load_settings`) and the user Setup is the saved one. The App is the one `new(st.setup,
+    /// choices)` builds from choices loaded apart; no copy of the choices or the Setup lives in the
+    /// boot's frame.
+    #[inline(never)]
+    pub fn load_boot(&mut self, st: &SavedState, sync: impl FnOnce(&UserSettings) -> RefMenuWrite) {
+        load_settings(&mut self.settings, st, sync);
+        *self.user = st.setup;
+        self.derive_user();
     }
 
     /// The state the saver records: the user Setup, the menu choices and the chosen measures.

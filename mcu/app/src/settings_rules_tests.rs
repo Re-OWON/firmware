@@ -327,9 +327,8 @@ fn invert_is_back_after_a_power_off() {
     u.app.user.ch[0].invert = true;
     let stored = u.app.saved_state();
 
-    let mut choices = UserSettings::new();
-    crate::command::load_settings(&mut choices, &stored, |_| RefMenuWrite { display: 0 });
-    let app = crate::command::App::new(stored.setup, choices);
+    let mut app = crate::command::App::fresh(); // the fw's start
+    app.load_boot(&stored, |_| RefMenuWrite { display: 0 });
     assert_eq!(app.user.ch.map(|c| c.invert), [true, false]);
     assert_eq!([0, 1].map(|c| app.settings.invert(c)), [1, 0]);
 }
