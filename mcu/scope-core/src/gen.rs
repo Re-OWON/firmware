@@ -358,13 +358,30 @@ impl Default for Load {
 }
 
 impl Load {
+    /// The resistance the divider is worked out for.
+    fn ohms(r: u16) -> u32 {
+        u32::from(r.clamp(1, 10_000))
+    }
+
     /// Open-circuit value for a value at the load (V_oc = V_load (R + 50) / R).
     pub fn open_circuit(self, v: i64) -> i64 {
         match self {
             Load::HighZ => v,
             Load::Ohm(r) => {
-                let r = i64::from(r.clamp(1, 10_000));
+                let r = i64::from(Load::ohms(r));
                 div_round(v * (r + i64::from(SOURCE_OHM)), r)
+            }
+        }
+    }
+
+    /// The other direction, for a limit `oc_mv` of at most 65535 mV (the product fits 32 bits):
+    /// the largest whole value at the load whose `open_circuit` value is inside it (rounded down).
+    pub fn at_load_max(self, oc_mv: u32) -> u32 {
+        match self {
+            Load::HighZ => oc_mv,
+            Load::Ohm(r) => {
+                let r = Load::ohms(r);
+                oc_mv * r / (r + SOURCE_OHM)
             }
         }
     }
@@ -750,7 +767,8 @@ pub fn same_table(a: &Gen, b: &Gen) -> bool {
 
 /// Open-circuit amplitude (mV) of the setting as `regs` uses it (the carrier only; `gen_mod::mod_step` for a running mode).
 fn amp_oc(cal: &GenCal, g: &Gen) -> u32 {
-    g.load.open_circuit(i64::from(g.ampl_mv)).clamp(1, i64::from(cal.max_mv_at(g.f_uhz))) as u32
+    g.load.open_circuit(i64::from(g.ampl_mv)).clamp(1, i64::from(cal.max_mv_at(g.f_clamped())))
+        as u32
 }
 
 /// Columns of the GEN screen's file preview: one period of the preview area (half its 300 px).
@@ -860,6 +878,20 @@ pub(crate) mod tests {
     /// An erased or damaged record is refused, by `parse` and by `parse_master`: all 0xFF, all 0x00,
     /// a band gain word of 0 or 0xFFFF, the offset line outside the PWM period; the made-up record
     /// parses.
+    #[test]
+    fn largest_level_at_the_load_stays_inside_the_open_circuit_limit() {
+        for ohm in [1, 50, 75, 600, 10_000] {
+            for oc in [1, 999, 5000, 5001, u32::from(u16::MAX)] {
+                let (load, oc) = (Load::Ohm(ohm), i64::from(oc));
+                let v = i64::from(load.at_load_max(oc as u32));
+                // exact bounds in volts at the load times (R + 50): v fits, v + 1 does not
+                let (r, sum) = (i64::from(ohm), i64::from(ohm) + 50);
+                assert!(load.open_circuit(v) <= oc && v * sum <= oc * r && (v + 1) * sum > oc * r);
+            }
+        }
+        assert_eq!(Load::HighZ.at_load_max(4999), 4999);
+    }
+
     #[test]
     fn damaged_record_is_refused() {
         let set = |t: &mut [u8], at: usize, v: u16| t[at..at + 2].copy_from_slice(&v.to_le_bytes());
@@ -1096,6 +1128,9 @@ pub(crate) mod tests {
         };
         assert_eq!(amp_oc(&c, &g), c.max_mv_at(f(30)));
         assert_eq!(amp_oc(&c, &Gen { f_uhz: 1_000_000_000, ..g }), 5000);
+        // A ramp stops at 1 MHz: one asked at 30 MHz has the amplitude 1 MHz allows.
+        let ramp = Gen { shape: Shape::Ramp { symmetry: 500 }, ..g };
+        assert_eq!(regs(&c, &ramp), regs(&c, &Gen { f_uhz: f(1), ..ramp }));
     }
 
     #[recorded("testdata/TABLE.BIN")]

@@ -211,7 +211,7 @@ impl GenSettings {
             f_uhz: self.f_uhz,
             ampl_mv: self.ampl() as u32,
             offset_mv: self.get(Field::Offset) as i32,
-            load: if self.high_z { Load::HighZ } else { Load::Ohm(self.ohm) },
+            load: self.load(),
         }
     }
     pub fn shape(&self) -> Shape {
@@ -386,14 +386,8 @@ impl GenSettings {
 
     /// Half the largest amplitude at the load (mV).
     pub fn peak_mv(&self) -> i32 {
-        let oc = self.max_oc_mv();
-        let at_load = if self.high_z {
-            oc
-        } else {
-            // max_oc_mv is at most a u16, OHM_MAX 10 000: the product fits 32 bits
-            oc * u32::from(self.ohm) / (u32::from(self.ohm) + gen::SOURCE_OHM)
-        };
-        (at_load / 2) as i32
+        // max_oc_mv is at most a u16
+        (self.load().at_load_max(self.max_oc_mv()) / 2) as i32
     }
     /// Clamp the levels to +-`peak_mv` (it moves with the modulation's reach too: `set_mod`).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
@@ -443,6 +437,10 @@ impl GenSettings {
     /// The largest offset magnitude (mV) the amplitude leaves (peak - amplitude / 2, half a mV rounded down as `get` shows it).
     pub fn offset_room(&self) -> u32 {
         (self.peak_mv() - (self.ampl() + 1) / 2).max(0) as u32
+    }
+    /// The load the levels are set for.
+    fn load(&self) -> Load {
+        if self.high_z { Load::HighZ } else { Load::Ohm(self.ohm) }
     }
     /// The load in Ohm (None = High Z).
     pub fn load_ohm(&self) -> Option<u16> {
@@ -514,8 +512,7 @@ impl GenSettings {
     /// the top band).
     #[inline(always)]
     pub fn noise_uvpp(&self, k: u8) -> u32 {
-        let load = if self.high_z { Load::HighZ } else { Load::Ohm(self.ohm) };
-        gen::noise_uvpp(self.cal.as_ref(), load, i64::from(self.ampl()), k)
+        gen::noise_uvpp(self.cal.as_ref(), self.load(), i64::from(self.ampl()), k)
     }
 
     /// Set the modulation mode (Mod row keys, SCPI `:MODulation:TYPE`, console `GEN MOD`): the mode only (the sweep time and
