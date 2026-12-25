@@ -22,7 +22,7 @@
 #   COSIM_ENV          NAME=value words exported for the whole build, an empty value is exported empty   (field 9)
 #   COSIM_MAKE         NAME=value words on the make command line of the model, where `=` lines of verilated.mk (AR, LINK) beat the environment   (field 10)
 # Tools: a form that needs clang++ / ld.lld (CXX or -fuse-ld=lld) or yosys (CS_GATED) stops with a message naming the missing one.
-# clang++ and ld.lld are looked for in `nix-shell -p clang lld` when not on PATH (the job environment of gf.sh has none); yosys is not
+# clang++ and ld.lld are looked for in `nix-shell -p clang lld` when not on PATH (a job on the build farm has no such environment); yosys is not
 # (YOSYS names another binary).
 # Switch: +define+CS_EXTCLK in COSIM_VL_FLAGS = the clocks come from the C harness instead of delays in cosim_top.v; then
 # --timing becomes --no-timing and the harness gets -DCS_EXTCLK. Both land in the key, so the two forms never share a model.
@@ -30,7 +30,7 @@
 # vl_groups.json; needs yosys). No inner names of the design in it: probe builds (VL_EXTRA with PROBE0, WRLOG ..) use the plain form.
 # Switch: +define+CS_ONEEVAL (needs CS_EXTCLK) = one eval per rising clock edge, no eval at a falling edge (cosim_top.v, cosim_c.cpp).
 VL=${VL:-verilator}
-# every nix stdenv shell (the job shell of gf.sh too) exports CXX=g++: that is the plain default compiler, not a choice
+# every nix stdenv shell (the job shell of the build farm too) exports CXX=g++: that is the plain default compiler, not a choice
 [ "${CXX:-}" != g++ ] || unset CXX
 if [ -n "${COSIM_PLAIN:-}" ]; then COSIM_FORM=plain
 elif [ -n "${VL_EXTRA:-}" ]; then COSIM_FORM=plain
@@ -55,7 +55,7 @@ if [ "$COSIM_FORM" != plain ] || [ -n "${COSIM_VL_FLAGS:-}${OPT_FAST:-}${OPT_SLO
     _p=$(nix-shell -p clang lld --run 'for t in clang++ ld.lld; do dirname "$(command -v $t)"; done' 2> /dev/null | paste -sd:) && PATH=$PATH:$_p
   fi
   for _t in $_tools; do cosim_need $_t "model form $COSIM_FORM, nix-shell -p clang lld has it" || { return 1 2> /dev/null || exit 1; }; done
-  case " ${COSIM_VL_FLAGS:-} " in *" +define+CS_GATED "*) cosim_need "${YOSYS:-yosys}" "CS_GATED builds the activity-gated top (vl_flat.py); on gf.sh jobs it is there" || { return 1 2> /dev/null || exit 1; } ;; esac
+  case " ${COSIM_VL_FLAGS:-} " in *" +define+CS_GATED "*) cosim_need "${YOSYS:-yosys}" "CS_GATED builds the activity-gated top (vl_flat.py); on the build farm it is there" || { return 1 2> /dev/null || exit 1; } ;; esac
 fi
 TIMING=--timing EXTCLK_DEF=
 case " ${COSIM_VL_FLAGS:-} " in *" +define+CS_EXTCLK "*) TIMING=--no-timing EXTCLK_DEF=" -DCS_EXTCLK" ;; esac

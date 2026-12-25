@@ -3,7 +3,7 @@
 # is the header. Binary = snap/<bin> of the nextpnr fork tree, not published (lineage <bin>.src must name <tar>), chip database =
 # snap/<dbn>. Each fork = its predecessor + the change in the note column; only forks still in use are listed (the default, forks a
 # package stamp under fpga/build/pkg names, forks an open or WATCH row or a script names); the removed rows are in
-# process/archive/forks_2026-12-24.tsv, recorded runs on them are judged from their logs, not re-run.
+# the authors' archive, recorded runs on them are judged from their logs, not re-run.
 # pkg=1: the packaging script s7pkg may package a run of this fork; hold=1: it also needs the hold check P14M2 (docs/GLOSSARY.md);
 # column 7 (TOKEN): a recorded adoption review of TOKEN is needed before an image (a fork change is reviewed first).
 # heap_up=1: upstream HeAP flags (no timeout flag unless PNR_HEAP_DIV); gsac=1: uarch heapcfg default gsac (no -o heapcfg);

@@ -46,7 +46,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `boot` | own bootloader: app check, update from `1:/REOWON.UPP`, USB rescue (feature `rescue`, off by default: without it the image has no USB rescue). Image with the rescue: `cargo build --profile boot -p hds307s-boot --features rescue` | `fat`, `settings`, `usbd`, `usbmsc` (as the app), `drivers` | yes (logic) | host tests |
 | `fpga-model` | host-only model of the FPGA register file: one bus double for all host tests | `regs` | no | host tests; never part of the firmware |
 | `settings` | saved settings `SYSTEM/NSETUP.BIN` on the user drive (two clusters A/B; the calibration file `TABLE.BIN` is never written) | `fat`, `scope-core` | yes | host tests on the drive dump |
-| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release -- --help` lists its options; `--fresh-check` compares the product screens with saved pictures); its `.cargo/config.toml` fixes the target `x86_64-unknown-linux-gnu` (a PC of another architecture changes it) | `ui`, `png` | no | runs on a PC |
+| `host` (`uirender`, own workspace) | renders `ui` frames to PNG (`cd mcu/host && cargo run --release -- --help` lists its options; `--fresh-check` compares the product screens with saved pictures); its `.cargo/config.toml` fixes the target `x86_64-unknown-linux-gnu` (a PC of another architecture changes it) | `ui`, `png`, `recorded` (dev) | no | runs on a PC |
 
 Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
 values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
@@ -169,7 +169,7 @@ The bootloader `boot` builds in the published tree too: its reset stub is `boot/
 `mcu/` is read. Checked: `cargo build --profile boot -p hds307s-boot --features rescue` on a copy of `mcu/` and `fpga/` with only the
 published `toolchain/flash` files (`link_cold.py`, `flashmap.py`, `hot_calls.py`) gave the same image as the authors' tree.
 
-Left out in the published tree: 28 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
+Left out in the published tree: 32 tests of the first command and 1 more of the third, listed as `ignored, needs FILE, not
 published`. Their files are recordings of the authors' instrument, vendor data or large outputs, and they carry
 `#[recorded("FILE")]` (`testdata/recorded`). In the authors' tree they run and fail when a file is missing. The checks that
 follow the instrument's calibration record run in both trees on a made-up record as well. (Two more tests of the first command and one of the second, long

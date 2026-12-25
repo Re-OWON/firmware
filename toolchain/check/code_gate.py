@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The machine part of the coding guidelines (checks of D3, D4, D5, D7), host only, no build. Called by code_gate.sh, which
+"""The machine part of the coding guidelines, host only, no build. Called by code_gate.sh, which
 holds the usage text. Reads ROOT = the hds307s dir (env CODE_GATE_ROOT, default: this script's ../..); the tables
 sizes.tsv and crate_edges.tsv lie next to this script in ROOT/toolchain/check/.
 Text checks, not a parser of the language: the counters mask comments, strings and character literals, then match braces,
@@ -436,7 +436,7 @@ def check_inputs():
     and no build script in drivers (it could bring in bytes this check does not see)."""
     msgs = []
     if os.path.exists(os.path.join(ROOT, 'mcu', 'drivers', 'build.rs')):
-        msgs.append('mcu/drivers/build.rs: a build script could bring in bytes this check does not see')
+        msgs.append('build.rs of mcu/drivers: a build script could bring in bytes this check does not see')
     for rel in rel_files(BOOT_INPUT_DIRS, ('.rs', '.S')):
         if is_test_file(rel):
             continue                                    # host tests are not in the image
@@ -461,7 +461,7 @@ def check_inputs():
 
 
 def check_allow():
-    """`allow(` in an attribute: the exempt test files and the listed counts only (D11 turns the listed ones into `expect`)."""
+    """`allow(` in an attribute: the exempt test files and the listed counts only (the listed ones are to become `expect`)."""
     rows = read_rows('sizes.tsv')
     exempt = {r[1] for r in rows if r[0] == 'exempt' and r[2] == 'allow'}
     listed = {r[1]: int(r[3]) for r in rows if r[0] == 'allow'}
@@ -499,7 +499,7 @@ def check_coding():
     msgs = []
     for tok in sorted(set(re.findall(r'`([^`\s]+)`', open(path, encoding='utf-8').read()))):
         p = tok.split('::')[0].rstrip('.,;:')
-        looks_like_path = re.match(r'^(?:mcu|fpga|toolchain|docs|process|work|\.claude)/|\.(?:rs|py|sh|md|toml|tsv|txt)$', p)
+        looks_like_path = re.match(r'^(?:mcu|fpga|toolchain|docs|process|work)/|\.(?:rs|py|sh|md|toml|tsv|txt)$', p)
         if '/' in p and not re.search(r'[*<>{}$|]|NN', p) and looks_like_path:
             if not os.path.exists(os.path.join(ROOT, p)):
                 msgs.append(f'CODING.md names {p}: no such path')
@@ -568,7 +568,7 @@ def renamed_paths(rev):
     """{new path: old path} (relative to ROOT) of the files git sees as moved between `rev` and the working tree.
     The working tree is read through a copy of the index (git add -A on the copy), so a moved file that is not
     committed yet counts too and nothing of the real index changes. Similarity from 30 % (a rename that rewords
-    most of a small file, fw/src/shadow.rs -> take_run.rs, is 43 %)."""
+    most of a small file is 43 %)."""
     r = subprocess.run(['git', '-C', ROOT, 'rev-parse', '--git-path', 'index'], capture_output=True, text=True)
     if r.returncode != 0:
         return {}
@@ -603,7 +603,7 @@ def on_first_parent_line(head):
 
 
 def check_style():
-    """The comment-style classes (lint.py --style) per file: no file ends with more hits than at the branch point."""
+    """The comment-style classes (the --style option of the publish lint) per file: no file ends with more hits than at the branch point."""
     rev, prefix = branch_point()
     if rev is None:
         print('INFO style: no git branch point (GATE_BASE, default master): not compared')
@@ -620,8 +620,7 @@ def check_style():
         # files differ from the base), so a dirty tree is no way around the hint
         why = ': the commits are not compared, only the uncommitted files' if dirty \
             else ' and nothing is uncommitted: each file would be compared with itself'
-        return [f'the base {rev[:10]} is HEAD{why} (set GATE_BASE to the commit before the change; '
-                'merge_gates.sh passes the HEAD of the last PASS log)']
+        return [f'the base {rev[:10]} is HEAD{why} (set GATE_BASE to the commit before the change)']
     msgs, saved, moved = [], dict(_TEXT), renamed_paths(rev)
     for rel in style_files():
         now = style_counts(rel)

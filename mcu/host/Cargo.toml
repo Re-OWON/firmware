@@ -17,6 +17,9 @@ fpgamap = { path = "../fpgamap" }
 dump-collect = { path = "../dump-collect" }
 embedded-graphics = "0.8.2"
 
+[dev-dependencies]
+recorded = { path = "../testdata/recorded" }   # tests that need files which are not published
+
 # The same lint names and levels as mcu/Cargo.toml [workspace.lints.clippy] (this crate is its own workspace, so no `workspace = true`).
 [lints.clippy]
 absurd_extreme_comparisons = "deny"

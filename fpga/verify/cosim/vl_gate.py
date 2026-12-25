@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Activity-gated copy of the emitted top for the Verilated cosim model (speed only; the product RTL stays as it is).
 Usage: vl_gate.py FLAT.json COSIM_TOP.v OUT.v [--groups GROUPS.json] [--trace]
-FLAT.json = the flat word-level netlist of `top` (vl_flat.py). GROUPS.json = lists of item names, made by toolchain/verilator/gate/part.py from
-a change trace of real runs; a name that no longer exists is ignored, an item that is not listed goes to group 0. OUT.v = a module `top` with the same ports.
+FLAT.json = the flat word-level netlist of `top` (vl_flat.py). GROUPS.json = lists of item names, made by a script of the authors' toolchain (not published)
+from a change trace of real runs; a name that no longer exists is ignored, an item that is not listed goes to group 0.
+OUT.v = a module `top` with the same ports.
 
 Verilator runs the whole clocked code on every edge, although most registers of this design hold for thousands of clocks. Here the
 registers and memory write ports are split into groups. A group is evaluated at a core clock only when something it reads (a register, a

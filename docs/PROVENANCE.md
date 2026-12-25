@@ -43,7 +43,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | power-off order: battery monitor, save the settings, release the power hold | `app/src/low_battery.rs` |
 | battery level of the measurement warning, 3.5 V | `ui/src/main_screen.rs`, `BAR_MV[0]` |
 | key matrix pins, scan phases and bits; 21 scan words (idle, 18 keys, 2 chords); idle word 3ff | `fw/src/keypad.rs`, header; `app/src/keyscan.rs`, `KEY_TABLE`; `console/README.md`, `KEY?` |
-| flash chips: their id codes, SPI pins, speeds and pin states | `drivers/src/spi_flash.rs` and `fw/src/spi1_flash.rs`, headers and `CTL1_PB12_15_SPI` |
+| flash chips: their id codes, SPI pins, speeds and pin states | `drivers/src/drive_flash.rs`, `drivers/src/nor.rs` and `fw/src/config_flash.rs`, headers |
 | USB: clock divider, polarity of the D+ pull-up on PB1, packet memory layout | `fw/src/usb.rs`, header and `USBD` |
 | FPGA balls, IO standards and clock input. Statements that were not measured are marked HYPOTHESIS there | `docs/09-fpga-pinout.md`, `fpga/hds307s/pins.py` |
 
@@ -57,7 +57,7 @@ Paths are below `mcu/` unless they start with `fpga/` or `docs/`.
 | 25 pixels per division; codes of the input coupling | `scope-core/src/fe.rs`, `PX_PER_DIV`, `Coupling::code` |
 | rules for the offset line, ADC trim, clamp and gain difference | `scope-core/src/fe.rs`, `front_end` |
 | calibration record: field layout, place in flash | `scope-core/src/fe.rs`, `OFS_*`, `MASTER_ADDR`, `MASTER_LEN`, `MASTER_SHIFT` |
-| the flash page around it: status record first, calibration record 0x800 above it | `fpgamap/tests/unit_vectors.rs`, the unpublished `work/testdata/calib_master.bin` |
+| the flash page around it: status record first, calibration record 0x800 above it | `fpgamap/tests/unit_vectors.rs`, the unpublished master record of the calibration |
 | power-on settings | `scope-core/src/user.rs`, `UserSettings::new` |
 | trigger wait state in the FPGA status, and the Auto / Normal / Single labels made from it | `fpgamap/src/acquire.rs`; `ui/src/main_screen.rs`, `triggered` |
 | bad zones and clean windows of the ADC capture phase, period 64. Measured on the board with our own scan; the registers are ours | `fpgamap/src/phase.rs`, `PERIOD` and header |

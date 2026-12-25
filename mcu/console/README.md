@@ -15,7 +15,7 @@ A reply is a text line or a raw record, `%<TAG> <token> <token> ...`; both end w
 | string | the bytes; a name without a space |
 | text | its length in bytes as a word, then a space and the bytes; may hold spaces |
 
-`toolchain/unit/rawrec.py` turns a record into its text line; `mcu/host/src/raw_record.rs` does it for the host render.
+A script of the authors' toolchain (not published) turns a record into its text line; `mcu/host/src/raw_record.rs` does it for the host render.
 
 A value that is not there is never told by a number that a present value could have:
 
@@ -165,7 +165,7 @@ answers stopped before this one. The line is told once per loss; a terminal that
 `S1E` of slot A the app refuses the power-off (at most 10 idle minutes for a tool that stopped) and does not reload the FPGA
 by itself. It ends that only when the third number is the CRC the flash has, the range covers every block erased since, and
 slot A has its image header (`mcu/app/src/flashwin.rs`). Without the third number the command only reads. An app that does not
-know it answers `ERR S1CRC? <hex addr> <hex len>`: `toolchain/flash/bundle_flash.py` then asks again with two numbers.
+know it answers `ERR S1CRC? <hex addr> <hex len>`: the flash script of the authors' toolchain then asks again with two numbers.
 
 ## A terminal that opens
 

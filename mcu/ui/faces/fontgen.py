@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Font tables of the device: the glyph text files of this directory -> `src/face_tables.rs`.
 
-Regenerate (the one place of the recipe), from the repository root:
-    python3 -I hds307s/mcu/ui/faces/fontgen.py
+Regenerate (the one place of the recipe), from the hds307s directory:
+    python3 -I mcu/ui/faces/fontgen.py
 The faces are read from this directory alone and the file is written beside `face.rs`; `--faces` and
 `--out` name other places. Two runs give a byte-identical file.
 

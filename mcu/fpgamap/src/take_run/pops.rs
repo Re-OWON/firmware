@@ -100,7 +100,7 @@ pub(super) fn finish_state(state: &mut MeasState, lane: Lane, math: &mut Option<
 
 /// Pops staged per meas_stream::add call (chunk-invariant, meas_stream test chunk_invariant).
 pub const STAGE: usize = 64;
-/// Pops per DMA piece (two on the stack = 512 B; toolchain/flash/stack_frames limit 1 KB per
+/// Pops per DMA piece (two on the stack = 512 B; the stack-frame check, limit 1 KB per
 /// frame).
 pub(super) const DMA_STAGE: usize = 128;
 

@@ -29,20 +29,26 @@ const SIGPIPE: i32 = 13;
 fn closed_stdout_is_a_sigpipe_death_in_every_printing_option() {
     let scope = tmp_prefix("scope");
     let gen = tmp_prefix("gen");
-    let fresh = tmp_prefix("fresh");
-    std::fs::create_dir_all(&fresh).unwrap();
     let rec = "%SETUP2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0";
     let setup = "%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3";
-    for args in [
-        vec!["--rects"],
-        vec!["--scope", &scope, setup, rec],
-        vec!["--gen", &gen],
-        vec!["--fresh-check", &fresh],
-    ] {
-        let (code, sig) = run_closed(&args);
-        assert!(
-            sig == Some(SIGPIPE) && code.is_none(),
-            "{args:?}: exit code {code:?}, signal {sig:?} (want the SIGPIPE death, 141 in a shell)"
-        );
+    for args in [vec!["--rects"], vec!["--scope", &scope, setup, rec], vec!["--gen", &gen]] {
+        assert_sigpipe_death(&args);
     }
+}
+
+/// `--fresh-check` compares with pictures of `ref/fresh_check`, which are not published.
+#[recorded::recorded("host/ref/fresh_check/")]
+#[test]
+fn closed_stdout_is_a_sigpipe_death_in_fresh_check() {
+    let fresh = tmp_prefix("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    assert_sigpipe_death(&["--fresh-check", &fresh]);
+}
+
+fn assert_sigpipe_death(args: &[&str]) {
+    let (code, sig) = run_closed(args);
+    assert!(
+        sig == Some(SIGPIPE) && code.is_none(),
+        "{args:?}: exit code {code:?}, signal {sig:?} (want SIGPIPE, 141 in a shell)"
+    );
 }

@@ -14,7 +14,7 @@ Provenance: the three faces are own drawings, hand-drawn in the `.txt` files fro
 
 ## How to regenerate
 
-Edit a glyph in `H1_S.txt` / `H1_M.txt` / `H1_XL.txt`, then from the repository root run `python3 -I hds307s/mcu/ui/faces/fontgen.py` (`--faces` and `--out` name other places). Two runs give a byte-identical `face_tables.rs`. The ui tests check the tables: `tables_equal_the_glyph_text_files` compares the statics to the `.txt` files, and `face_clean` asserts zero touching over all 100 x 100 ordered pairs of the charset for S and M, and zero touching with at least 4 empty columns on every shared row over all ordered pairs of the 14 inked XL glyphs.
+Edit a glyph in `H1_S.txt` / `H1_M.txt` / `H1_XL.txt`, then from the hds307s directory run `python3 -I mcu/ui/faces/fontgen.py` (`--faces` and `--out` name other places). Two runs give a byte-identical `face_tables.rs`. The ui tests check the tables: `tables_equal_the_glyph_text_files` compares the statics to the `.txt` files, and `face_clean` asserts zero touching over all 100 x 100 ordered pairs of the charset for S and M, and zero touching with at least 4 empty columns on every shared row over all ordered pairs of the 14 inked XL glyphs.
 
 ## Glyph format
 

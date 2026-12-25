@@ -27,7 +27,7 @@ sp = rust_const('mcu/fw/src/status_page.rs', 'STATUS_PAGE')
 assert sp == flashmap.STATUS_PAGE, f'status_page.rs STATUS_PAGE {sp:#x} != flashmap.STATUS_PAGE {flashmap.STATUS_PAGE:#x} (memory.x FLASH end)'
 assert flashmap.rust_lit(sp) == '0x0807_D000'
 
-# CAL-LOCK D3/D4/D5: the start of the calibration pages has three spellings, tied here; and swd_writable never lets an SWD write reach them.
+# the start of the calibration pages has three spellings, tied here; and swd_writable never lets an SWD write reach them.
 layout_rs = open(os.path.join(ROOT, 'mcu/boot/src/layout.rs')).read()
 m = re.search(r'^pub const CALIBRATION: Range<u32> = (0x[0-9A-Fa-f_]+)\.\.(0x[0-9A-Fa-f_]+);', layout_rs, re.M)
 assert m, 'mcu/boot/src/layout.rs: no `pub const CALIBRATION: Range<u32> = 0x..0x..;`'
