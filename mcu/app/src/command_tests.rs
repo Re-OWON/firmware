@@ -3189,3 +3189,31 @@ fn acquire_sequence_makes_its_segments_and_invert_the_menu_choices() {
     u.app.menu_apply(&u.engine, NO_MEANS);
     assert!(u.app.user().ch[0].invert, "the choice followed the Setup");
 }
+
+/// One SCPI message the way the fw runs it: parsed, then its ops applied.
+fn scpi_applied(u: &mut Unit, msg: &[u8]) -> crate::scpi_link::Applied {
+    let facts = u.sync();
+    let mut out = Sink::new();
+    let run = u
+        .scpi
+        .execute(Transport::Usbtmc, &mut Remote::new(&mut u.i, &u.app, &facts), msg, &mut out)
+        .unwrap();
+    assert_eq!(run, Run::Complete);
+    crate::scpi_link::apply_ops(
+        &mut u.app,
+        &mut u.engine,
+        &mut u.i,
+        |_| ui::refs::RefMenuWrite { display: 1 },
+        1000,
+    )
+}
+
+/// `:Selfcorrec;:MODe DMM` in one message: the tree takes the Self-cal in scope mode, the mode leaves it before the fw
+/// starts it, which the tree refuses in DMM mode (-221) in the other order.
+#[test]
+fn a_selfcal_asked_before_a_mode_change_of_the_message_is_not_started() {
+    let mut u = Unit::boot();
+    assert!(scpi_applied(&mut u, b":Selfcorrec").selfcal, "scope mode: started");
+    assert!(!scpi_applied(&mut u, b":Selfcorrec;:MODe DMM").selfcal);
+    assert_eq!(u.app.mode(), Mode::Dmm);
+}
