@@ -333,7 +333,7 @@ pub fn boot_full_with_time() -> (UiList, u32, usize) {
     // main.rs boot: boot_ready_wait (0x49), load_image (Loaded::read: 0x49, 0xBE, 0x04, 0x06,
     // 0x05), ref_io.image_loaded
     // (scope_image = the same five reads, then refwave::clear), GenOff (scope_check reads,
-    // gen::stop + gen::off),
+    // gen::off),
     // engine.start (Loaded::read once more)
     let image_reads = |s: &Sess| {
         for r in [FPGA_READY, IMAGE_ID, MAP_REV, BUILD, IMAGE_KIND] {
@@ -345,7 +345,6 @@ pub fn boot_full_with_time() -> (UiList, u32, usize) {
     image_reads(&s);
     crate::refwave::clear(&mut s.bus);
     image_reads(&s);
-    crate::gen::stop(&mut s.bus);
     crate::gen::off(&mut s.bus, &cal.gen_off);
     image_reads(&s);
     start(&mut s.bus, &cal, &setup);
