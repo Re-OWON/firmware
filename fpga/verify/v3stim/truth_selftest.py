@@ -625,6 +625,7 @@ def gen_rows_cases():
     d("manual: burst untriggered", case("row_gen_manual", [dict(mb[0], starts=[300]), mb[1], mb[2]]))
     d("manual: two commands, one burst", case("row_gen_manual", mb,
                                               text_fix=lambda t: t.replace("W a9 0001\n", "W a9 0001\n" * 2, 1)))
+    d("manual: only block 0 (no burst command in the list)", case("row_gen_manual", mb[:1], text_fix=lambda t: t[:t.index("W a9 0001")]))
     return all(out) and all(dmg)
 
 

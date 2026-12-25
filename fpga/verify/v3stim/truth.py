@@ -1522,7 +1522,7 @@ def gen_rows(name, d):
             "trailing %d, unknown %d" % (g["mode"], g["count"], g["period"], g["p_ns"], fmt(bl),
                                           [round(x) for x in sp], lead, trail, unknown))
     elif name == "row_gen_manual":
-        det, ok = [], gs[0]["mode"] & 3 == 3
+        det, ok = [], gs[0]["mode"] & 3 == 3 and len(gs) >= 2        # block 0 idle alone never sees a manual burst
         for k, g in enumerate(gs):
             bl, lead, trail, unknown = gen_bursts(g, start_idle=True)
             if k == 0:
