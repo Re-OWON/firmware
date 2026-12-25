@@ -682,7 +682,7 @@ mod tests {
 
     /// Close to half the sample rate whole cycles stay inside the hysteresis band and are not counted (60 MHz at
     /// 125 MSa/s gave 55.0 MHz), and above it the signal folds back: no value instead of a wrong one,
-    /// for the widths and the duty between the same edges, too.
+    /// for the widths, the duty and the times of the edges between the same edges, too.
     #[test]
     fn frequency_near_half_the_sample_rate_is_not_shown() {
         const RATE: u64 = 125_000_000_000; // 125 MSa/s in mSa/s
@@ -699,10 +699,13 @@ mod tests {
             t.add(&crate::meas_stream::kept_codes(&pops));
             let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
             [Kind::Freq, Kind::Period, Kind::PosWidth, Kind::NegWidth, Kind::Duty]
+                .into_iter()
+                .chain([Kind::Rise, Kind::Fall])
                 .map(|k| value_scaled(&u, RATE, 0, None, k))
+                .collect::<Vec<_>>()
         };
         for f_hz in [59_000_000, 60_000_000, 61_000_000, 65_000_000, 70_000_000] {
-            assert_eq!(read(f_hz), [None; 5], "{f_hz} Hz");
+            assert_eq!(read(f_hz), [None; 7], "{f_hz} Hz");
         }
         let below = read(54_000_000);
         assert!(below.iter().all(Option::is_some), "below the limit: {below:?}");
