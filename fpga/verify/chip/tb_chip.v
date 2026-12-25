@@ -460,6 +460,55 @@ module tb;
     chk(deep_wrong1 == 0, "32K record: a CH1 sample is not the code at the pins");
     chk(deep_wrong2 == 0, "32K record: a CH2 sample is not the code at the pins");
   end endtask
+
+  // ---- Packed SINGLE (one channel, interleave on, slow rate, no peak): the record holds group a of the converter pair only,
+  // and so must the trigger (docs/32 section 1, docs/47). CH1 pins = group a, CH2 pins = group b. Both ramp up one code every
+  // PK_STEP clocks, group b one code above group a, so group b reaches the +16 level one code step (PK_STEP clocks = 8
+  // intervals) before group a. The trigger sample must be the interval where group a reaches it: in the window of PK_WIN
+  // samples that begin PK_TRIG samples before it, the sample at PK_TRIG is the first one at the level (16) and the one before
+  // it reads 15. The element = two intervals (docs/47 section 7.3): word w holds the samples 2w (low byte) and 2w + 1.
+  localparam PK_STEP = 32, PK_WIN = 64, PK_TRIG = 32, PK_PRE = 64, PK_POST = 64;
+  reg pk_run = 0;
+  integer pk_n = 0, pk_first, pk_wrong;
+  reg [7:0] pk_s [0:PK_WIN - 1];
+  always @(posedge adc_clk0) if (pk_run) begin
+    adc_ch1 = 8'hC0 + pk_n / PK_STEP;                    // -64 up
+    adc_ch2 = 8'hC1 + pk_n / PK_STEP;
+    pk_n = pk_n + 1;
+  end
+  task packed_rows; integer j; begin
+    wr(`R_CH_ENABLE, 16'h0001); wr(`R_INTERLEAVE, 16'h0001); wr(`R_PEAK, 16'h0000);
+    wr(`R_SAMPLE_RELOAD_LO, 16'h0003); wr(`R_SAMPLE_RELOAD_HI, 16'h0000);       // an interval of 4 clocks
+    wr(`R_SEQUENCE, 16'h0000); wr(`R_RING_LOG2, RING_LOG2); wr(`R_PRE, PK_PRE); wr(`R_POST, PK_POST);
+    wr(`R_TRIG_HI_CH1, 16'h0010); wr(`R_TRIG_LO_CH1, 16'hFFF0);
+    wr(`R_TRIG_LEVEL_MODE, 16'h0000); wr(`R_TRIG_SOURCE, 16'h0000); wr(`R_TRIG_SLOPE, 16'h0000); wr(`R_TRIG_SWEEP, 16'h0002);
+    wr(`R_TRIG_TYPE, 16'h0000);
+    wr(`R_ZIP_M1, 16'h0000); wr(`R_WIN_OFFSET, -PK_TRIG); wr(`R_WIN_WORDS, PK_WIN / 2);
+    pk_n = 0; pk_run = 1;
+    wr(`R_ROLL, 16'h0000); wr(`R_STOP_REQ, 16'h0000); wr(`R_RUN, 16'h0001); record_start;
+    record_wait(80);
+    pk_run = 0;
+    chk(q[1:0] === 2'b11, "packed SINGLE: no finished record without a force (status [0] stopped, [1] record there)");
+    record_take;
+    chk(q[4] === 1'b1, "packed SINGLE: the taken record is not ready (status [4])");
+    fifo_read(PK_WIN / 2);
+    rd(`R_TAKE_REF, q); chk(q[15] === 1'b1, "packed SINGLE: the record is not triggered");
+    wr(`R_CMD_RELEASE, 16'h0001);
+    pk_first = -1;
+    for (j = 0; j < PK_WIN; j = j + 1) begin
+      pk_s[j] = j[0] ? adc_read[ADC_WORDS + j / 2] : adc_read[j / 2];
+      if (pk_first < 0 && pk_s[j] >= 8'h10 && pk_s[j] < 8'h80) pk_first = j;
+    end
+    pk_wrong = 0;
+    for (j = 1; j < PK_WIN; j = j + 1) if (pk_s[j] < pk_s[j - 1] || pk_s[j] > pk_s[j - 1] + 1) pk_wrong = pk_wrong + 1;
+    $display("INFO packed SINGLE: sample %0d of the window reads %0d, the one before it %0d, first sample at the level is %0d, %0d jumps",
+             PK_TRIG, pk_s[PK_TRIG], pk_s[PK_TRIG - 1], pk_first, pk_wrong);
+    chk(pk_wrong == 0, "packed SINGLE: the samples are not the ramp of group a");
+    chk(pk_s[PK_TRIG] === 8'h10 && pk_s[PK_TRIG - 1] === 8'h0F,
+        "packed SINGLE: the trigger sample is not where group a reaches the level");
+    wr(`R_CH_ENABLE, 16'h0003); wr(`R_INTERLEAVE, 16'h0000);
+    wr(`R_SAMPLE_RELOAD_LO, 16'h0000); wr(`R_SAMPLE_RELOAD_HI, 16'h0000);
+  end endtask
 `endif
 `ifndef NETLIST
 `include "tb_reset.vh"
@@ -1015,7 +1064,7 @@ module tb;
 `else
     lcd_colours;
 `ifdef SIGNAL_PATH
-    adc_rows; trig_rows; deep_rows;
+    adc_rows; trig_rows; deep_rows; packed_rows;
 `endif
 `ifdef NETLIST
     picture_wait;                                    // no wait for a frame start on this path
