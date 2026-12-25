@@ -101,7 +101,11 @@ pub(super) fn menu_act_run(
             app::save_guard::SaveRefusal::HostWriting => Message::UsbHostWriting,
         };
         ui.note.show(ms, message);
-    } else if a == ui::menu::Act::SelfCal {
+        // a refused act does nothing else: `setting_act` and `list_act` below also run acts that
+        // write the drive without an arm in the chain
+        return;
+    }
+    if a == ui::menu::Act::SelfCal {
         // Self-cal (HDS300 manual 'Automatic Correction', inputs idle): from no correction, step
         // by step. a running autoset ends; inputs idle: the own generator output (test wire loop)
         // off too; the run replaces the last end (no stale end text while running).
