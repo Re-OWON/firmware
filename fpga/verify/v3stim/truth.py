@@ -1298,13 +1298,14 @@ def gen_levels(pts):
 def gen_block(pts, b, raw):
     """one S block -> dict: runs [(level index | None, first sample, samples)], level count m, cycle P (ns), dwell (ns)
     per level, settings; expected codes = the table levels through gen_stage with the applied rows. None = not judgeable: also
-    with noise on (gen_mode [4:2], docs/46 row 0x87), which moves every code"""
+    with noise on (gen_mode [4:2], docs/46 row 0x87), which moves every code, or with the ramp on (gen_mode [5]: the step and
+    the gain move at every tick)"""
     lv = gen_levels(pts)
     r = b["rows"]
     gain, off = r.get(0x88, 0), r.get(0x8F, 0) & 0x3FFF
     off = off - 0x4000 if off & 0x2000 else off                         # gen_offset 14-bit signed (regmap_v3.py 0x8F)
     step = r.get(0x84, 0) | r.get(0x85, 0) << 16 | (r.get(0x86, 0) & 0xFF) << 32
-    if lv is None or not step or not r.get(0x80, 0) & 1 or r.get(0x87, 0) >> 2 & 7:
+    if lv is None or not step or not r.get(0x80, 0) & 1 or r.get(0x87, 0) >> 2 & 15:
         return None
     codes = [gen_stage(v, gain, off) for v, _ in lv]
     if len(set(codes)) != len(codes):

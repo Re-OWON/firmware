@@ -15,11 +15,11 @@
 #              never ends
 # Idle count (ASYNC): steps T/2 + i T clocks after the last change of the data line, saturates
 #   at 15. A settings write counts as such a change: rest seen under the old settings opens no frame.
-# SPI pause: an interval of more than 4 clock periods between two selected edges, or one that
-#   saturates the interval counter (8.4 ms). The clock period is measured: the latest interval that
-#   was no pause, or the latest one when the interval before it was a pause too (a clock that became
-#   slower). After a settings write no edge ends a pause until one interval is in. A clock slower
-#   than the counter reaches (119 Hz) restarts at every edge and never completes a frame.
+# SPI pause: more than 4 clock periods between two selected edges, or more than 2^20 clocks (8.4 ms)
+#   since the last one or the settings write. The period is measured between edges: the latest
+#   interval that was no pause, or the latest one when the one before it was a pause too (a clock
+#   that became slower). Until one is in, the 8.4 ms count alone. A clock slower than 119 Hz
+#   restarts at every edge and never completes a frame.
 # Limits, kept by the firmware (serial_rows.rs): T >= MIN_PERIOD for ASYNC; I2C and SPI use neither
 # T nor K; 2 <= N <= 64; the mask is 0 above bit N - 1; N even for UART_PAIR.
 # Timing: two samples are at least 2 clocks apart (I2C, SPI: one clock edge of a polarity per 2 beats), so the compare of
@@ -122,22 +122,24 @@ class SerialTrigger(wiring.Component):
                      idle_ok.eq(is_async & Mux(line_changed, idle_min == 0, idle_count >= idle_min))]
 
         # ---- SPI: the pause between two selected clock edges -----------------------------------
-        interval = Signal(self.INTERVAL_BITS + 1)       # clocks since the last edge; holds at its top bit
+        interval = Signal(self.INTERVAL_BITS + 1)       # clocks since the last edge or stop; holds at its top bit
         clock_period = Signal(self.INTERVAL_BITS + 1)
         pause = Signal()                     # the edge of `open_edge` ends a pause
         after_pause = Signal()               # the interval before the running one was a pause
-        edge_seen, interval_seen = Signal(name="edge_seen"), Signal(name="interval_seen")   # since the last stop
+        edge_seen = Signal()                 # since the last stop
+        period_known = Signal()              # `clock_period` is an interval between two edges since then
         # two edges are at least 2 clocks apart: the period is in before the next compare.
         # At the compare `interval` is one short of the full interval: >= here is > of the interval
         shorter = (interval[self.PAUSE_SHIFT:] - clock_period)[-1]
         m.d.sync += [interval.eq(interval + ~interval[-1]),
-                     pause.eq(is_spi & interval_seen & (interval[-1] | ~shorter))]
+                     pause.eq(is_spi & (interval[-1] | (period_known & ~shorter)))]
         with m.If(open_edge):
-            m.d.sync += [interval.eq(1), after_pause.eq(pause), edge_seen.eq(1), interval_seen.eq(edge_seen)]
+            m.d.sync += [interval.eq(1), after_pause.eq(pause), edge_seen.eq(1)]
             with m.If(~pause | after_pause):
-                m.d.sync += clock_period.eq(interval)
+                m.d.sync += [clock_period.eq(interval), period_known.eq(edge_seen)]
         with m.If(abort):
-            m.d.sync += [edge_seen.eq(0), interval_seen.eq(0)]
+            # the restart beat, the last one here, counts as an edge that gives no period
+            m.d.sync += [interval.eq(0), edge_seen.eq(0), period_known.eq(0)]
 
         # ---- frame --------------------------------------------------------------------------------------------------
         running = Signal()                   # samples are taken

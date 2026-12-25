@@ -1,4 +1,4 @@
-# Register rows: generator window 0x80-0x8F, commands 0xA8 / 0xA9.
+# Register rows: generator window 0x80-0x8F, commands 0xA8 / 0xA9, ramp 0xAA-0xAC and 0xAE.
 # Assembled with the other row files by regmap_v3.py (the one table; Row notes: regtypes.py).
 from hds307s.regtypes import Row, Follows, setting, stream, command
 
@@ -32,7 +32,8 @@ ROWS = [
              "of each new 32-bit word of one 65-bit LFSR summed, centred and shifted right by 7 - k (a bell, sigma 148 x 2^(k-7) "
              "codes, no saturation of its own; the DAC code clamps at 0 / 16383)). Burst: idle holds the phase at 0 (table point 0), a start plays gen_burst_count full cycles, "
              "then phase 0 and idle; a start while running is ignored; the apply command returns to idle "
-             "(`fpga/hds307s/gen_core.py` Timebase)")),
+             "(`fpga/hds307s/gen_core.py` Timebase). [5] ramp: 1 = phase step and gain follow the slope table "
+             "(gen_slope), 0 = they stay at gen_phase and gen_gain")),
     Row(0x88, "gen_gain", "W",
         sinks=(setting("gen", "gen_gain"),),
         doc=("gain: unsigned 16 bit, 65536 = 1.0 (gen_gain); gen_offset: signed 14 bit, in DAC codes. Output code = "
@@ -55,7 +56,7 @@ ROWS = [
         doc=Follows(0x8B)),
     Row(0x8D, "cmd_gen_restart", "S",
         sinks=(command("gen"),),
-        doc=("table restart: the next gen_data word is point 0")),
+        doc=("table restart: the next gen_data word is point 0, the next gen_slope word is word 0 of segment 0")),
     Row(0x8E, "gen_data", "T", 14,
         sinks=(stream("gen"),),
         doc=("point code 0..16383 at the point address, then address + 1 (wraps at 1024). The generator only "
@@ -66,11 +67,29 @@ ROWS = [
         doc=Follows(0x88)),
     Row(0xA8, "cmd_gen_apply", "S",
         sinks=(command("gen"),),
-        doc=("generator apply: gen_on, phase step, mode, gain, offset, burst count and period take effect together in "
-             "one DAC clock; the burst gate goes idle. Word bit 0: 1 = the phase restarts, 0 = it runs on. The MCU writes the rows "
+        doc=("generator apply: gen_on, phase step, mode, gain, offset, burst count and period and the gen_ramp rows take "
+             "effect together in one DAC clock; the burst gate goes idle, the ramp starts at segment 0. "
+             "Word bit 0: 1 = the phase restarts, 0 = it runs on. The MCU writes the rows "
              "first, then this command (gen_output and the band PWM rows act at once, without it)")),
     Row(0xA9, "cmd_gen_burst", "S",
         sinks=(command("gen"),),
         doc=("burst trigger: starts one burst with gen_mode [1:0] = 3; ignored while a burst runs and in every other "
              "mode")),
+    Row(0xAA, "gen_slope", "T", 16,
+        sinks=(stream("gen"),),
+        doc=("slope table of the ramp: 4 words per segment, up to 128 segments, address + 1 after each word: step slope [15:0], "
+             "step slope [31:16], gain slope [7:0] in the high and step slope [39:32] in the low byte, gain slope [23:8]. "
+             "Step slope = signed, 1/256 of a gen_phase unit per tick; gain slope = signed, 1/4096 of a gen_gain unit per "
+             "tick. Written only while the applied ramp bit is 0")),
+    Row(0xAB, "gen_ramp_clocks", "W",
+        sinks=(setting("gen", "gen_ramp_clocks"),),
+        doc=("ramp: DAC clocks per tick - 1, 7..65535. At a tick phase step and gain change in one clock by the slopes of the "
+             "segment. One pass of the table = clocks per tick x ticks per segment x segments; then phase step and gain are "
+             "gen_phase and gen_gain again and the table starts over, the phase runs on")),
+    Row(0xAC, "gen_ramp_ticks", "W",
+        sinks=(setting("gen", "gen_ramp_ticks"),),
+        doc=("ramp: ticks per segment - 1")),
+    Row(0xAE, "gen_ramp_last", "W",
+        sinks=(setting("gen", "gen_ramp_last"),),
+        doc=("ramp: number of the last segment (segments - 1)")),
 ]
