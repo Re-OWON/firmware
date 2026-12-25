@@ -589,9 +589,13 @@ def check_style():
         return []
     head = subprocess.run(['git', '-C', ROOT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(['git', '-C', ROOT, 'status', '--porcelain', '--', '.'], capture_output=True, text=True).stdout.strip()
-    if rev == head and not dirty:
-        return [f'the base {rev[:10]} is HEAD and nothing is uncommitted: each file would be compared with itself '
-                '(set GATE_BASE to the commit before the change; merge_gates.sh passes the HEAD of the last PASS log)']
+    if rev == head:
+        # with a dirty tree the commits of the branch go uncompared too (only the uncommitted
+        # files differ from the base), so a dirty tree is no way around the hint
+        why = ': the commits are not compared, only the uncommitted files' if dirty \
+            else ' and nothing is uncommitted: each file would be compared with itself'
+        return [f'the base {rev[:10]} is HEAD{why} (set GATE_BASE to the commit before the change; '
+                'merge_gates.sh passes the HEAD of the last PASS log)']
     msgs, saved, moved = [], dict(_TEXT), renamed_paths(rev)
     for rel in style_files():
         now = style_counts(rel)
