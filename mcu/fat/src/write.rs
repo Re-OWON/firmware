@@ -404,7 +404,8 @@ impl Volume {
     /// (`Entry::is_plain`, else NotAPlainFile) whose well-formed chain already has the clusters
     /// for `len`
     /// bytes keeps entry + chain, only the size changes (one directory-sector write). Otherwise a
-    /// new contiguous chain is allocated FIRST (NoSpace = the old file stays untouched), then the
+    /// new contiguous chain is allocated FIRST (NoSpace = the old file stays untouched), of no
+    /// cluster of the old chain even where the FAT has one free (`alloc_beside`), then the
     /// entry is pointed at it; so a changed cluster count needs the old AND the new clusters free
     /// at once (the old ones are freed only after the entry points at the new chain); the old
     /// chain is NOT freed here: the returned `old` (first cluster, 0 = none) goes to
@@ -433,7 +434,7 @@ impl Volume {
             self.put_entry(disk, buf, &e)?;
             return Ok((e, 0));
         }
-        let first = self.alloc(disk, buf, need)?;
+        let first = self.alloc_beside(disk, buf, need, old.cluster)?;
         let e = Entry { cluster: first, size: len, ..old };
         self.put_entry(disk, buf, &e)?;
         Ok((e, old.cluster))

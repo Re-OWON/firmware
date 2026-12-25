@@ -800,3 +800,5 @@ fn log_file_helpers() {
 
 #[path = "tests_clusters.rs"]
 pub(crate) mod clusters;
+#[path = "tests_free_start.rs"]
+mod free_start;
