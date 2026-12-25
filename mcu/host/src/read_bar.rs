@@ -106,7 +106,10 @@ pub fn parse(text: &str) -> Result<Rows, String> {
         else {
             continue;
         };
-        if y >= H || hex.len() != W {
+        if y >= H {
+            return Err(format!("F row {y}: no such row, the screen has rows 0 to {}", H - 1));
+        }
+        if hex.len() != W {
             return Err(format!("F row {y}: {} hex digits, want {W}", hex.len()));
         }
         for (x, c) in hex.chars().enumerate() {
@@ -605,5 +608,10 @@ mod tests {
             .collect();
         assert_eq!(parse(&dump).unwrap(), r);
         assert!(parse(&dump.replace("F 230 ", "X 230 ")).is_err());
+        // a row number past the screen is named as that, not as a wrong digit count
+        let e = parse(&format!("F {H} {}\r\n", "0".repeat(W))).unwrap_err();
+        assert!(e.contains("no such row") && !e.contains("hex digits"), "{e}");
+        let e = parse("F 239 00\r\n").unwrap_err();
+        assert!(e.contains("2 hex digits, want 320"), "{e}");
     }
 }
