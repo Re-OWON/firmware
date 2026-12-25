@@ -348,6 +348,12 @@ pub enum XwMode {
 /// 2 s HEARTBEAT stall limit.
 pub const XW_MAX_FRAMES: u32 = 2;
 
+/// Lowest EXMC write data setup in HCLK that `DSET` and `XW` take: the bus write test runs the
+/// setting it names.
+pub const WRITE_DSET_MIN: u8 = 6;
+/// Highest write data setup in HCLK that `DSET` and `XW` take (the write timing of the boot init).
+pub const WRITE_DSET_MAX: u8 = 10;
+
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn bus_write_test(s: &[u8]) -> Option<BusWriteTest> {
     let mut it = Words::loose(s);
@@ -366,7 +372,10 @@ pub(crate) fn bus_write_test(s: &[u8]) -> Option<BusWriteTest> {
         }
     }
     let seed = seed.unwrap_or(1);
-    if !it.end() || !(4..=10).contains(&dset) || !(1..=XW_MAX_FRAMES).contains(&frames) {
+    if !it.end()
+        || !(u32::from(WRITE_DSET_MIN)..=u32::from(WRITE_DSET_MAX)).contains(&dset)
+        || !(1..=XW_MAX_FRAMES).contains(&frames)
+    {
         return None;
     }
     Some(BusWriteTest { dset: dset as u8, frames: frames as u8, seed, mode })

@@ -26,7 +26,7 @@ fn a_command_that_holds_its_pass_is_no_loop_sample() {
     // XW holds its pass for its frames: the harness cannot run them (raw bus and DMA writes), so
     // the refusal of a foreign image (same arm, the flag is set before the handler) stands for it
     h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::IMAGE_ID.addr(), 0x53C3);
-    let (reply, exempt) = exempt_passes(&mut h, "XW 4 1");
+    let (reply, exempt) = exempt_passes(&mut h, "XW 6 1");
     assert!(reply.starts_with("ERR XW"), "{reply:?}");
     assert_eq!(exempt, 1, "XW: its one pass");
 }

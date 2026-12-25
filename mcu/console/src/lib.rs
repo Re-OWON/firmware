@@ -34,7 +34,9 @@ pub mod loop_stat;
 mod parse;
 pub mod reply;
 
-pub use args::{BusWriteTest, GenModCmd, S1wData, XW_MAX_FRAMES, XwMode};
+pub use args::{
+    BusWriteTest, GenModCmd, S1wData, WRITE_DSET_MAX, WRITE_DSET_MIN, XW_MAX_FRAMES, XwMode,
+};
 pub use command::*;
 pub use gate::{ReadBack, Refusal};
 pub use line::*;
