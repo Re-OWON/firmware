@@ -484,7 +484,9 @@ pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
     let period = (clocks - 1) as u32; // the register holds period - 1 (a burst starts every value + 1 clocks)
     let n = u16::from(m.noise());
     let mode = match m.mode {
-        ModMode::Off | ModMode::Sweep | ModMode::Am | ModMode::Fm => regs::gen_mode::pack(0, 0, n, 0),
+        ModMode::Off | ModMode::Sweep | ModMode::Am | ModMode::Fm => {
+            regs::gen_mode::pack(0, 0, n, 0)
+        }
         ModMode::Burst => regs::gen_mode::pack(1, u16::from(m.manual()), n, 0),
     };
     BurstRegs { mode, count, period }

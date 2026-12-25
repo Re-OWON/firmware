@@ -90,10 +90,11 @@ class Gen(wiring.Component):
         # the switch gen_on
         load, trigger = Signal(name="settings_load"), Signal(name="gate_trigger")
         m.d.sync += [load.eq(self.cmd.cmd_gen_apply), trigger.eq(self.cmd.cmd_gen_burst)]
-        # one `If(load)` for every setting: the ramp takes its step and gain rows by `taking`, in the same clock
+        # one `If(load)` for every setting; the ramp takes its step and gain rows with `taking`
         live, taking = {}, Signal(name="settings_taking")
         for name in APPLIED_SETTINGS:
-            live[name] = Signal.like(getattr(st, name), name="live_" + name, reset_less=name != "gen_on")
+            row = getattr(st, name)
+            live[name] = Signal.like(row, name="live_" + name, reset_less=name != "gen_on")
             if name != "gen_on":
                 holds(live[name])
         with m.If(load):
