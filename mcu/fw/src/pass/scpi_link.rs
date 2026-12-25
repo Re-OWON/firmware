@@ -124,7 +124,7 @@ pub(crate) fn apply_ops(
     // Manual burst triggers, after the message's generator op: one gen_mode[3] flip each (Burst + manual, output
     // on; the tree checked the mode, an output off here starts nothing)
     for _ in 0..done.gen_trigs {
-        acq.acquire.modulation_trigger(&mut *fpga, acq.app.gen_settings().modulation(), ms);
+        acq.acquire.modulation_trigger(&mut *fpga, acq.app.gen_settings().modulation());
     }
     if done.selfcal {
         // a key act of this pass is not overwritten; the remote start then reports -200.

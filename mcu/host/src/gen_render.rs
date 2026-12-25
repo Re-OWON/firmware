@@ -237,8 +237,8 @@ mod tests {
             let shown = |g: &GenMod| match g.mode() {
                 ModMode::Off => [0; 3],
                 ModMode::Sweep => [g.f2_hz(), g.sweep_time_ms(), 0],
-                ModMode::Am => [u32::from(g.depth()), u32::from(g.rate_dhz()), 0],
-                ModMode::Fm => [g.f2_hz(), u32::from(g.rate_dhz()), 0],
+                ModMode::Am => [u32::from(g.depth()), g.rate_dhz(), 0],
+                ModMode::Fm => [g.f2_hz(), g.rate_dhz(), 0],
                 ModMode::Burst => {
                     [u32::from(g.count()), if g.manual() { 0 } else { g.burst_period_us() }, 0]
                 }

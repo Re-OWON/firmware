@@ -2,7 +2,8 @@
 
 Specifies the generator block around the core of docs/29-generator-design: settings and their apply command,
 table upload events, phase restart, the burst gate, output stage (gain, offset, on /
-mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on top of it (§5).
+mid code), band PWMs and the output relay pin. Sweep, AM and FM are a slope table that the MCU
+writes and the generator plays (Ramp, §5).
 
 - **Code:** `fpga/hds307s/gen.py` (block) + `fpga/hds307s/gen_core.py` (core).
 - **Verification:** `fpga/verify/gen/verify.sh`.
@@ -43,7 +44,7 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
   rows and sends no apply when a setting changes none of them. So a new output offset (it moves the band reference PWM
   only) disturbs neither the waveform nor a running burst. A new amplitude, frequency or waveform restarts the phase. A new
   noise level in plain playback is one write of gen_mode and one apply without a restart. While sweep, AM or FM runs, no
-  apply restarts the phase.
+  apply restarts the phase; every edit then ends the ramp and starts it over.
 - **Burst command** `cmd_gen_burst` is a pulse of one core clock, like the apply (§3).
 - Upload events: cmd_gen_restart, gen_data and gen_jump are pulses of one core clock; the data word stands until the next
   write. All of this block runs on one clock, `core`.
@@ -110,45 +111,47 @@ and across a phase hi-word boundary plays every clock with the old or the new st
 lists the damages; each must FAIL. `fpga/verify/gen/arith_check.py` proves the interpolation arithmetic, the period of the
 noise sequence and the rms per noise level.
 
-## 5. MCU modulation on top (sweep, slow AM, FM)
-Not FPGA logic. The MCU rewrites the phase step and / or the gain from its own clock while the generator runs;
-its applies do not restart the phase; pure integer maths in `mcu/scope-core/src/gen_mod.rs` (`mod_step`, `mod_pos`, `burst_regs`, `burst_min_clocks`, `GenMod`
-with `dev_limit_hz`, 20 B; re-exported as `fpgamap::gen::*`, the bus writes `modulate` / `mod_hw` / `mod_trigger` stay in
-`mcu/fpgamap/src/gen.rs`); `GenMod` is a field of `GenSettings` in `mcu/scope-core/src/gen_settings.rs` (volatile like all
-generator settings, not part of the saved record).
-- **Time based.** There is no 1 kHz tick: time is the DWT counter polled once per pass. The step is a pure function of the
-  position `(now_ms - t0_ms) mod T` (wrap-safe on u32 ms), never of a step count. One update per pass at the most;
-  a step equal to the rows is not written (the first one after a sync always is).
+## 5. Modulation: what the MCU computes (sweep, AM, FM, burst)
+The generator plays sweep, AM and FM by itself (Ramp); the MCU writes the slope table once per edit. Pure integer maths in
+`mcu/scope-core/src/gen_mod.rs` (`mod_step`, `burst_regs`, `burst_min_clocks`, `GenMod` with `dev_limit_hz`) and
+`mcu/scope-core/src/gen_mod/ramp.rs` (`RampTable`, `RampTiming`), re-exported as `fpgamap::gen::*`; the bus writes (`ModRun`, `mod_hw`,
+`mod_trigger`) are in `mcu/fpgamap/src/gen.rs`. `GenMod` is a field of `GenSettings` in `mcu/scope-core/src/gen_settings.rs` (volatile
+like all generator settings, not part of the saved record).
+- **Slope table.** One modulation period is cut into 64 to 128 segments; `mod_step` gives phase step and gain at each segment
+  end, as a pure function of the position in the period. The rounding error of a segment goes into the next slope, so each
+  end is within 0.1 % of the span. `RampTiming` picks segments, ticks and clocks for the period closest to the setting.
+- **Upload** (`ModRun`, one part per pass): the rows of the mode with the ramp bit 0; the start values, the time rows and
+  `cmd_gen_restart`; 4 segments (16 words) per pass; the ramp bit with an apply. That is at most 35 passes, in which the output plays
+  the start values. A running ramp needs no bus access.
+- **One write address reset.** `cmd_gen_restart` clears the write address of the waveform table and of the slope table. The slope
+  table therefore waits while a waveform table is written (`TableFeed`) and then starts over.
+- **Edits.** A retune and the end of a waveform upload write the carrier gain. The slopes belong to the start gain of their
+  table (AM starts below the carrier), so both clear the ramp bit with the same apply.
 - **Sweep:** Lin or Log between the carrier frequency (start) and the stop frequency (1 Hz..30 MHz, clamped to the
-  shape's range); sweep time >= 100 ms (up to 100 s). Log uses a 2^x table of 16 segments (17 points, `POW2_Q16`) with linear interpolation (error
-  < 0.1 %). The gain follows the flatness line at the instantaneous frequency. The sweep restarts at t0 and repeats.
-- **AM (slow):** gain = carrier gain x (1 + d x s) / (1 + d), s = sine of the modulating wave, d = depth 0..100 % (0.1 %
+  shape's range); sweep time 1 ms to 100 s. Log uses a 2^x table of 16 segments (17 points, `POW2_Q16`) with linear interpolation (error
+  < 0.1 %). The gain follows the flatness line at the instantaneous frequency. The sweep repeats.
+- **AM:** gain = carrier gain x (1 + d x s) / (1 + d), s = sine of the modulating wave, d = depth 0..100 % (0.1 %
   steps). Peak-preserving: the maximum is the set amplitude, so the output band (relay) never changes. Modulating
-  rate 0.1..10.0 Hz.
+  rate 0.1 Hz..20 kHz.
 - **FM:** phase step = carrier + deviation x s, deviation limited so fc +- dev stays inside the shape's range
-  (`GenMod::dev_limit_hz`); gain follows the flatness line. Modulating rate 0.1..10.0 Hz.
+  (`GenMod::dev_limit_hz`); gain follows the flatness line. Modulating rate 0.1 Hz..20 kHz.
 - **Burst:** `burst_regs` computes count, period (us -> DAC clocks) and the gen_mode word: Burst = [0] (+ [1] manual),
   a manual trigger = `cmd_gen_burst`; every other mode = 0 plus the noise level. A burst starts at phase 0; Sweep /
   AM / FM apply without a restart.
-- Limits are the pass rate: modulating frequency <= 10 Hz, sweep time >= 100 ms; the UI / SCPI clamp and say so. The
-  firmware runner is `ModRun` (`mcu/fpgamap/src/gen.rs`, a field of `Generator` in `mcu/fw/src/acquire/generator.rs`; `gen::modulate`: GEN_GAIN and / or the phase commit, then the apply command;
-  `Generator::live` untouched; skipped when Off / output off / arb load running);
-  the ui / SCPI / console (docs in the UX design "GEN Mod") set `GenMod`.
+- `ModRun` is a field of `Generator` in `mcu/fw/src/acquire/generator.rs`. The ui, SCPI and the console set `GenMod`.
 
 ## 6. Known risks
 - The MCU sends no apply for an unchanged setting (§2): writing the same frequency again does not restart the phase.
 - **Raw console writes:** the firmware (`Applied`) does not see a generator row written over the raw console. The row takes
   effect with the next `cmd_gen_apply`, and the firmware sends none for a setting that it believes unchanged.
-- **Passes stall:** save, MSC and arb-load passes are exempt from the pass-time targets. A running sweep / AM / FM stalls
-  in them and resyncs afterwards, because the position is computed from elapsed time (a stall skips part of the sweep,
-  it does not shift it). Update rate in between is the pass rate (about 0.3-1 kHz typical, 100 Hz at p99).
+- **Passes stall** (save, MSC, file load): a running ramp goes on; only the upload of a new slope table waits.
 - **AM gain resolution:** the gain word is 16 bit; at small amplitudes (low band, small gain) the modulated gain has few
   steps and the envelope looks stepped. Near gain 0xFFFF the result clips at 0xFFFF (peak = set amplitude is the upper
   limit); the output stage saturates at 0 / 16383.
 - **Burst edges:** the output filter rings at the edges of a square or pulse burst. Physical, not a defect; the edge
   itself is expected to be at most one carrier sample step (not yet measured).
 - **Sweep measurement smear:** a measured frequency (`:MEASurement`, record of many periods) during a sweep is smeared
-  over the record; the generator frequency is only as exact as the position at the last write.
+  over the record.
 - **Timing:** the 40-bit phase add with the carry-out into `zero` is the critical path on this clock (docs/29 §3);
   the seed / slack result is main's chip run, not recorded here. If it ever misses, the fallback is clearing one clock
   late (one extra sample at the burst end), documented then.

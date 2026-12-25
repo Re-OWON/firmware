@@ -13,7 +13,7 @@
 use crate::{FileResult, Lend, LendDeadline, NotLent};
 use fat::{Entry, Sector, Volume};
 use fpgamap::Bus;
-use fpgamap::gen::{Applied, Upload};
+use fpgamap::gen::{Applied, TableFeed, Upload};
 use scope_core::gen::{FULL, Gen, GenCal, GenRegs, TABLE_LEN, TablePreview};
 
 /// The file of slot 1..8.
@@ -485,7 +485,16 @@ impl ArbLoad {
 
     /// A file load runs (`active` without the render): what settings-only GEN edits wait for (`Link::running`).
     pub fn loading(&self) -> bool {
-        self.step != Step::Idle && self.step != Step::Render
+        self.table_feed() == TableFeed::File
+    }
+
+    /// What this job writes to the waveform table (`Link::feed` mirrors it).
+    pub fn table_feed(&self) -> TableFeed {
+        match self.step {
+            Step::Idle => TableFeed::Idle,
+            Step::Render => TableFeed::BuiltIn,
+            _ => TableFeed::File,
+        }
     }
 
     /// Begin a built-in table (`gen::Upload` over passes): output stopped as `Upload::start`, the position 0.
@@ -674,12 +683,13 @@ impl ArbLoad {
 }
 
 /// What a generator write (made by a key, SCPI or console handler: they have no drive) hands to the
-/// main-loop pass (which has it): what the generator table shall get, and the mirror of `ArbLoad::loading` the handlers
-/// read (`running`, for the Busy refusal).
+/// main-loop pass (which has it): what the generator table shall get, and the mirror of
+/// `ArbLoad::table_feed` for the handlers (`running`: the Busy refusal) and the modulation (its
+/// slope table waits for the waveform table).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Link {
     want: Want,
-    running: bool,
+    feed: TableFeed,
 }
 
 /// The generator write the pass has not taken yet (the last one of the pass counts). `stale`: see `Take::stale`.
@@ -724,7 +734,7 @@ pub struct Take {
 
 impl Link {
     pub const fn new() -> Link {
-        Link { want: Want::Nothing, running: false }
+        Link { want: Want::Nothing, feed: TableFeed::Idle }
     }
     /// A Gen for file slot `slot` (1..=8) was asked for: nothing is rendered, the pass loads it.
     pub fn request(&mut self, slot: u8) {
@@ -746,12 +756,15 @@ impl Link {
     pub fn render(&mut self) {
         self.want = Want::Render;
     }
-    /// A load runs (the mirror the pass refreshes every pass).
+    /// A file load runs (from the mirror the pass refreshes every pass).
     pub fn running(&self) -> bool {
-        self.running
+        self.feed == TableFeed::File
     }
-    pub fn set_running(&mut self, on: bool) {
-        self.running = on;
+    pub fn feed(&self) -> TableFeed {
+        self.feed
+    }
+    pub fn set_feed(&mut self, feed: TableFeed) {
+        self.feed = feed;
     }
     /// A request or a supersede mark waits for `take` (the pass has nothing to do while this is false).
     pub fn pending(&self) -> bool {
