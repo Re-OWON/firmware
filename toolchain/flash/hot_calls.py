@@ -227,7 +227,7 @@ class Elf:
     """A release ELF read through nm and objdump. starts: address -> symbol of every function; sizes: address ->
     bytes (nm -S); dem: symbol -> demangled name without hash; calls: address -> direct callee addresses;
     mnem: address -> mnemonic sequence of the body (operands left out: addresses and registers differ between
-    builds); indirect: address -> number of `blx rN` / `bx rN` sites; taken: address -> functions whose address
+    builds; the call of an OUTLINED_FUNCTION carries that function's mnemonics, since its number is not stable); indirect: address -> number of `blx rN` / `bx rN` sites; taken: address -> functions whose address
     is a literal-pool word of the body (a function pointer or a vtable entry loaded there); vectors: the
     exception and interrupt handlers of the vector table (entered by hardware, called by no function)."""
 
@@ -241,7 +241,7 @@ class Elf:
                 self.sizes[int(p[0], 16) & ~1] = int(p[1], 16) if len(p) == 4 else 0
         self.dem = {k: strip_hash(v) for k, v in demangle_all(sorted(set(self.starts.values()))).items()}
         dis = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', elf], capture_output=True, text=True, check=True).stdout
-        self.calls, self.mnem, self.indirect, self.taken, self.pool = {}, {}, {}, {}, {}
+        self.calls, self.mnem, self.indirect, self.taken, self.pool, self.outlined_at = {}, {}, {}, {}, {}, {}
         cur, fn_re = None, re.compile(r'^([0-9a-f]{8}) <(.+)>:$')
         for line in dis.splitlines():
             m = fn_re.match(line)
@@ -263,10 +263,15 @@ class Elf:
             t = call_target(line)
             if t is not None and t in self.starts and t != cur:
                 self.calls[cur].add(t)
+                if self.starts[t].startswith('OUTLINED_FUNCTION'):
+                    self.outlined_at.setdefault(cur, []).append((len(self.mnem[cur]) - 1, t))
             self.indirect[cur] += bool(INDIRECT_RE.search(line))
             w = POOL_RE.search(line)
             if w:
                 self.pool.setdefault(cur, set()).add(int(w.group(1), 16))
+        for a, sites in self.outlined_at.items():
+            for i, t in sites:
+                self.mnem[a][i] += '[%s]' % ' '.join(self.mnem[t])
         self.vectors = self.vector_table(elf)
         self.words = self.read_words(elf, '.rodata_fast')
         for a, pool in self.pool.items():
@@ -327,12 +332,13 @@ def reach(roots, edges, name):
 
 
 def hot_keys(e, seen):
-    """name -> (size, mnemonics) of the hot set `seen`; ALLOW functions (cold by design) are left out; the
+    """name -> (size, mnemonics) of the hot set `seen`; ALLOW functions (cold by design) and the outliner's
+    functions (named by number, compared inside their callers) are left out; the
     second function of a name gets `#2` and so on, in address order."""
     out, count = {}, {}
     for a in sorted(seen):
         n = e.name(a)
-        if any(re.search(r, n) for r in ALLOW):
+        if any(re.search(r, n) for r in ALLOW) or n.startswith('OUTLINED_FUNCTION'):
             continue
         count[n] = count.get(n, 0) + 1
         out[n if count[n] == 1 else '%s #%d' % (n, count[n])] = (e.sizes[a], tuple(e.mnem[a]))
