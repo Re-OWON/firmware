@@ -2,7 +2,9 @@
 # Code gate: the machine part of the coding guidelines. Text checks, host only, no build.
 # Usage: code_gate [--full | --only CHECK | --write-sizes | --write-edges |
 #        --selftest | -h]
-# Exit 0 = pass, 1 = a check failed, 2 = unknown argument. The checks of the default run:
+# Exit 0 = pass, 1 = a check failed, 2 = unknown argument. In the published tree a check whose tool or data is
+# not published (manual, style without a base) prints `CHECK name: NOT RUN (why)`: not passed, not failed.
+# The checks of the default run:
 #   sizes      function over 100 lines or 7 parameters, file over 800 lines, script line over
 #              160 columns: not above its row in sizes.tsv plus the slack; Rust and Python
 #   edges      every path dependency between mcu/ crates is a row of crate_edges.tsv

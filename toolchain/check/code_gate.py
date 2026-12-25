@@ -70,6 +70,15 @@ class GateError(Exception):
     """A check cannot read what it checks (a missing folder): the check fails, it does not pass on nothing."""
 
 
+class NotRun(Exception):
+    """A check whose tool or data is not published: one line, neither passed nor failed."""
+
+
+def published():
+    """True in the published tree: the authors' tree has toolchain/publish/paths.txt, the published one not."""
+    return not os.path.exists(os.path.join(ROOT, 'toolchain', 'publish', 'paths.txt'))
+
+
 def rel_files(tops, exts):
     """ROOT-relative paths below the TOPS with one of EXTS, sorted; build, vendor, data and ignored files left out.
     A TOP that is no folder raises GateError."""
@@ -606,6 +615,8 @@ def check_style():
     """The comment-style classes (the --style option of the publish lint) per file: no file ends with more hits than at the branch point."""
     rev, prefix = branch_point()
     if rev is None:
+        if published():
+            raise NotRun('no git branch point (GATE_BASE, default master): nothing to compare with')
         print('INFO style: no git branch point (GATE_BASE, default master): not compared')
         return []
     head = subprocess.run(['git', '-C', ROOT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
@@ -615,6 +626,8 @@ def check_style():
     # its uncommitted changes against HEAD; master with commits is told from it by the branch name,
     # a branch that is merged already (its tip is not on master's first-parent line) by its place
     own_work = dirty and 'GATE_BASE' not in os.environ and branch and branch != DEFAULT_BASE and on_first_parent_line(head)
+    if rev == head and not own_work and published() and not dirty:
+        raise NotRun('the base is HEAD and nothing is uncommitted: nothing to compare (set GATE_BASE to the commit before a change)')
     if rev == head and not own_work:
         # with a dirty tree the commits of the branch go uncompared too (only the uncommitted
         # files differ from the base), so a dirty tree is no way around the hint
@@ -646,9 +659,19 @@ def check_arch():
     return [] if r.returncode == 0 else [l for l in r.stdout.splitlines() if 'FAIL' in l or l.startswith('    ')][:8] or [r.stdout + r.stderr]
 
 
+def manual_missing():
+    """Why the manual check cannot run in the published tree (manual_cover.py and the manual are the authors'), else None."""
+    manual = os.environ.get('MANUAL_COVER_MANUAL') or os.path.join(ROOT, '..', 'work', 'manual', 'v3-additions.md')
+    have = os.path.exists(os.path.join(HERE, 'manual_cover.py')) and os.path.exists(manual)
+    return None if have or not published() else 'manual_cover.py and the manual of the authors are not published'
+
+
 def check_manual():
     """toolchain/check/manual_cover.py: every label of the UI sources is a word of the manual addendum (env MANUAL_COVER_MANUAL
-    names another manual file; the self-test copy has none of its own)."""
+    names another manual file; the self-test copy has none of its own). Not run in the published tree (it has neither)."""
+    why = manual_missing()
+    if why:
+        raise NotRun(why)
     r = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'manual_cover.py'), ROOT], capture_output=True, text=True)
     lines = [l for l in r.stdout.splitlines() if l.startswith(('MISSING', 'STALE-INTERNAL', 'HEADING-ID', 'PENDING-MISMATCH'))]
     return lines or ([] if r.returncode == 0 else [r.stdout + r.stderr])
@@ -731,6 +754,9 @@ def run(names):
             msgs = (CHECKS | FULL_CHECKS)[name]()
         except GateError as e:
             msgs = [str(e)]
+        except NotRun as e:
+            print(f'CHECK {name}: NOT RUN ({e})')
+            continue
         print(f'CHECK {name}: ' + ('PASS' if not msgs else f'FAIL ({len(msgs)})'))
         for m in msgs[:10]:
             print('    ' + m)

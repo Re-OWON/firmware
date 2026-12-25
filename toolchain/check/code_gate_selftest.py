@@ -414,7 +414,12 @@ def selftest_in(cg, top):
     copy_tree(tree, cg)
     amaranth = next(f for f in cg.rel_files(['fpga/hds307s'], ('.py',)) if 'amaranth' in open(os.path.join(tree, f)).read())
     results = [('clean copy', run(tree).returncode == 0), ('unknown argument', run(tree, '--bogus').returncode == 2)]
+    skipped = 0
     for check, text, rel in PROBES:
+        if check == 'manual' and cg.manual_missing():
+            print(f'NOT RUN manual: damaged {rel}: {cg.manual_missing()}')
+            skipped += 1
+            continue
         rel = amaranth if rel == 'AMARANTH' else rel or SMALL_RS
         path = os.path.join(tree, rel)
         before = open(path).read()
@@ -439,5 +444,5 @@ def selftest_in(cg, top):
     for name, ok in results:
         print(f'{"ok  " if ok else "FAIL"} {name}')
     good = sum(ok for _, ok in results)
-    print(f'SELFTEST {good}/{len(results)}')
+    print(f'SELFTEST {good}/{len(results)}' + (f', {skipped} not run (files of the authors\' tree)' if skipped else ''))
     return 0 if good == len(results) else 1
