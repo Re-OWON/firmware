@@ -619,7 +619,7 @@ mod tests {
             (&[("REOWON.UPP", b"short")], refused),
             (&[("REOWON.UPP", &[0x55; 5000])], refused),
             // the header is good, the app of the file is not the one that runs
-            (&[("REOWON.UPP", include_bytes!("../../../testdata/update_file.bin"))], refused),
+            (&[("REOWON.UPP", include_bytes!("../../../testdata/update_file.vec"))], refused),
         ];
         let told =
             |h: &Harness| h.s.ui.note.text().filter(|t| t.contains("pdate")).map(String::from);
