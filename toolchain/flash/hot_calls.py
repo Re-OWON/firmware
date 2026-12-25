@@ -216,7 +216,8 @@ KNOWN = ('--list', '--reachable', '--inline', '--memx', '--write', '--names', '-
 # An indirect call: `blx rN` / `bx rN` (not `bx lr`, the return).
 INDIRECT_RE = re.compile(r'\t(?:blx|bx)\s+(?!lr\b)(?:r\d+|ip|sl|fp)\b')
 POOL_RE = re.compile(r'\t\.word\t0x([0-9a-f]{8})\s*$')
-# `movw r1, #29420` / `movt r1, #2048` (with a condition: movweq, movtpl): the two halves of an address; objdump prints the decimal.
+# `movw r1, #29420` / `movt r1, #2048` (with a condition: movweq, movtpl): the two halves of an
+# address; objdump prints the decimal.
 MOVHALF_RE = re.compile(r'\tmov([wt])' + CONDITION + r'\s+(\w+), #(\d+)')
 
 
@@ -231,17 +232,17 @@ class Elf:
     mnem: address -> mnemonic sequence of the body (operands left out: addresses and registers differ between
     builds; the call of an OUTLINED_FUNCTION carries that function's mnemonics, since its number is not stable);
     indirect: address -> number of `blx rN` / `bx rN` sites; taken: address -> functions whose address
-    is a literal-pool word of the body or an address built by a `movw` / `movt` pair (a function pointer or a
-    vtable loaded there); vectors: the exception and interrupt handlers of the vector table (entered by
-    hardware, called by no function). `texts` (the self-test) = (nm, objdump -d, {section: objdump -s})
-    texts instead of the tools' output for `elf`."""
+    is a literal-pool word of the body or an address built by a `movw` / `movt` pair (a function
+    pointer or a vtable loaded there); vectors: the exception and interrupt handlers of the vector
+    table (entered by hardware, called by no function). `texts` (the self-test) = (nm, objdump -d,
+    {section: objdump -s}) texts instead of the tools' output for `elf`."""
 
     def __init__(self, elf, texts=None):
         self.starts, self.sizes = {}, {}
         if texts is None:
-            nm = subprocess.run(['arm-none-eabi-nm', '-S', elf], capture_output=True, text=True, check=True).stdout
-            dis = subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', elf], capture_output=True, text=True,
-                                 check=True).stdout
+            run = lambda *c: subprocess.run(c, capture_output=True, text=True, check=True).stdout
+            nm = run('arm-none-eabi-nm', '-S', elf)
+            dis = run('arm-none-eabi-objdump', '-d', '--no-show-raw-insn', elf)
             dumps = {s: self.section_dump(elf, s) for s in ('.vector_table', '.rodata_fast')}
         else:
             nm, dis, dumps = texts
@@ -283,8 +284,9 @@ class Elf:
             h = MOVHALF_RE.search(line)
             if h and h.group(1) == 'w':
                 low.setdefault(h.group(2), set()).add(int(h.group(3)))
-            elif h:   # the movt completes the address of the movw before it, other registers may sit between
-                self.pool.setdefault(cur, set()).update(int(h.group(3)) << 16 | v for v in low.pop(h.group(2), ()))
+            elif h:   # the movt completes the movw of its register; other registers may sit between
+                halves = low.pop(h.group(2), ())
+                self.pool.setdefault(cur, set()).update(int(h.group(3)) << 16 | v for v in halves)
         for a, sites in self.outlined_at.items():
             for i, t in sites:
                 self.mnem[a][i] += '[%s]' % ' '.join(self.mnem[t])
@@ -296,7 +298,8 @@ class Elf:
 
     @staticmethod
     def section_dump(elf, section):
-        return subprocess.run(['arm-none-eabi-objdump', '-s', '-j', section, elf], capture_output=True, text=True).stdout
+        cmd = ['arm-none-eabi-objdump', '-s', '-j', section, elf]
+        return subprocess.run(cmd, capture_output=True, text=True).stdout
 
     @staticmethod
     def read_words(dump):
@@ -353,23 +356,24 @@ def reach(roots, edges, name):
 
 def hot_keys(e, seen):
     """name -> (size, mnemonics, in slow flash) of the hot set `seen`; ALLOW functions (cold by
-    design) and the outliner's functions (named by number, compared inside their callers) are left out; the
-    second function of a name gets `#2` and so on, in address order."""
+    design) and the outliner's functions (named by number, compared inside their callers) are left
+    out; the second function of a name gets `#2` and so on, in address order."""
     out, count = {}, {}
     for a in sorted(seen):
         n = e.name(a)
         if any(re.search(r, n) for r in ALLOW) or n.startswith('OUTLINED_FUNCTION'):
             continue
         count[n] = count.get(n, 0) + 1
-        out[n if count[n] == 1 else '%s #%d' % (n, count[n])] = (e.sizes[a], tuple(e.mnem[a]), a >= SLOW)
+        key = n if count[n] == 1 else '%s #%d' % (n, count[n])
+        out[key] = (e.sizes[a], tuple(e.mnem[a]), a >= SLOW)
     return out
 
 
 def diff_hot(base, new):
-    """The lines that tell how the hot sets `base` and `new` (name -> (size, mnemonics, in slow flash))
-    differ: a function that appears or disappears, one with another size, one with the same size and
-    other mnemonics, one that moved over HOT_END (a line of its own: every call then waits for the
-    slow flash)."""
+    """The lines that tell how the hot sets `base` and `new` (name -> (size, mnemonics, in slow
+    flash)) differ: a function that appears or disappears, one with another size, one with the same
+    size and other mnemonics, one that moved over HOT_END (a line of its own: every call then waits
+    for the slow flash)."""
     lines = []
     for n in sorted(set(base) | set(new)):
         if n not in new:
@@ -392,9 +396,9 @@ def diff_hot(base, new):
 
 def hot_set(e, lists=False):
     """(seen, report): the hot set of one ELF. Roots: INLINE_ROOTS, `main` and every vector table handler;
-    edges: direct calls and the functions whose address a body loads (literal-pool word or `movw` / `movt` pair:
-    a function pointer, or the methods of a vtable in .rodata_fast). Not found: see the `blx rN` count and
-    Elf.pointee."""
+    edges: direct calls and the functions whose address a body loads (literal-pool word or `movw` /
+    `movt` pair: a function pointer, or the methods of a vtable in .rodata_fast). Not found: see
+    the `blx rN` count and Elf.pointee."""
     roots, fails = find_roots(INLINE_ROOTS, e.name, e.starts, calls=e.calls)
     main = [a for a in e.starts if e.starts[a] == 'main']
     pointer = lambda a: e.calls.get(a, set()) | e.taken.get(a, set())
@@ -411,8 +415,9 @@ def hot_set(e, lists=False):
 
 
 def same_hot(paths, lists):
-    """--same-hot BASE NEW: exit 1 when a function of the hot set (hot_set) differs between two ELFs in size,
-    mnemonic sequence or zone (fast flash / at or above HOT_END), or is in one set only; each is named.
+    """--same-hot BASE NEW: exit 1 when a function of the hot set (hot_set) differs between two ELFs
+    in size, mnemonic sequence or zone (fast flash / at or above HOT_END), or is in one set only;
+    each is named.
     Proves a size change leaves the speed path as it was."""
     elfs = [Elf(p) for p in paths]
     sets = [hot_set(e, lists) for e in elfs]
@@ -427,12 +432,17 @@ def same_hot(paths, lists):
 
 
 def same_hot_selftest():
-    """diff_hot on two small hot sets: one function per way to differ (size, mnemonics, zone, gone, new), and an equal one."""
+    """diff_hot on two small hot sets: one function per way to differ (size, mnemonics, zone, gone,
+    new), and an equal one."""
     base = {'f_same': (10, ('push', 'bl', 'pop'), False), 'f_size': (10, ('push', 'pop'), False),
-            'f_ops': (6, ('push', 'add', 'pop'), False), 'f_gone': (4, ('bx',), False), 'f_zone': (4, ('bx',), False)}
-    new = {'f_same': (10, ('push', 'bl', 'pop'), False), 'f_size': (12, ('push', 'nop', 'pop'), False),
-           'f_ops': (6, ('push', 'sub', 'pop'), False), 'f_new': (8, ('bx',), False), 'f_zone': (4, ('bx',), True)}
-    want = {'f_size': 'SIZE', 'f_ops': 'MNEMONIC', 'f_gone': 'GONE', 'f_new': 'APPEARS', 'f_zone': 'ZONE'}
+            'f_ops': (6, ('push', 'add', 'pop'), False), 'f_gone': (4, ('bx',), False),
+            'f_zone': (4, ('bx',), False)}
+    new = {'f_same': (10, ('push', 'bl', 'pop'), False),
+           'f_size': (12, ('push', 'nop', 'pop'), False),
+           'f_ops': (6, ('push', 'sub', 'pop'), False), 'f_new': (8, ('bx',), False),
+           'f_zone': (4, ('bx',), True)}
+    want = {'f_size': 'SIZE', 'f_ops': 'MNEMONIC', 'f_gone': 'GONE', 'f_new': 'APPEARS',
+            'f_zone': 'ZONE'}
     got = diff_hot(base, new)
     ok = [any(l.startswith('  ' + kind) and ' %s' % n in l for l in got) for n, kind in want.items()]
     good = sum(ok) + (len(got) == len(want)) + (diff_hot(base, base) == [])
@@ -443,46 +453,64 @@ def same_hot_selftest():
 
 
 def craft(main_body, leaf_at=0x8000300):
-    """(nm, objdump -d, {section: objdump -s}) texts of a tiny firmware for Elf(texts=): `main` with the
-    given body lines, the method `vt_method` of a vtable at 0x80072ec in .rodata_fast, and `leaf` at
-    `leaf_at`. Formats are the tools' own: nm -S and objdump -d lines of the release ELF of 2e12ade56d
-    (TakeRunner::poll: `8010af8: movw r1, #29420 @ 0x72ec`, `8010b02: movt r1, #2048 @ 0x800`), the
-    vtable words `0, size, align, fn` of its `.rodata_fast` line 80072f0 (`04000000 04000000 85540108`)."""
-    fns = [(0x8000100, 'main', main_body), (0x8000200, 'vt_method', ['bx\tlr']), (leaf_at, 'leaf', ['bx\tlr'])]
+    """(nm, objdump -d, {section: objdump -s}) texts of a tiny firmware for Elf(texts=): `main` with
+    the given body lines, the method `vt_method` of a vtable at 80072ec in .rodata_fast, and
+    `leaf` at `leaf_at`. Formats are the tools' own: nm -S and objdump -d lines of the release ELF
+    of 2e12ade56d (TakeRunner::poll: `8010af8: movw r1, #29420 @ 0x72ec`, `8010b02: movt r1, #2048
+    @ 0x800`), the vtable words `0, size, align, fn` of its `.rodata_fast` line 80072f0
+    (`04000000 04000000 85540108`)."""
+    ret = ['bx\tlr']
+    fns = [(0x8000100, 'main', main_body), (0x8000200, 'vt_method', ret), (leaf_at, 'leaf', ret)]
     nm, dis = [], []
     for base, name, body in fns:
         nm.append('%08x %08x T %s' % (base, 4 * len(body), name))
         dis.append('%08x <%s>:' % (base, name))
-        dis += [' %x:\t%s' % (base + 4 * i, ins.replace('LEAF', '%x' % leaf_at)) for i, ins in enumerate(body)]
+        for i, ins in enumerate(body):
+            dis.append(' %x:\t%s' % (base + 4 * i, ins.replace('LEAF', '%x' % leaf_at)))
+
     def dump(section, base, words):
-        out = ['', 'x.elf:     file format elf32-littlearm', '', 'Contents of section %s:' % section]
+        head = ['', 'x.elf:     file format elf32-littlearm', '',
+                'Contents of section %s:' % section]
         for i in range(0, len(words), 4):
-            out.append(' %x %s  ....' % (base + 4 * i, ' '.join(w.to_bytes(4, 'little').hex() for w in words[i:i + 4])))
-        return '\n'.join(out)
+            row = ' '.join(w.to_bytes(4, 'little').hex() for w in words[i:i + 4])
+            head.append(' %x %s  ....' % (base + 4 * i, row))
+        return '\n'.join(head)
+    rodata = [0x2d63b7b5, 0xe4fbde17, 0xf7b9d39c, 0, 4, 4, 0x8000201, 0]
     return ('\n'.join(nm), '\n'.join(dis),
             {'.vector_table': dump('.vector_table', 0x8000000, [0x20002000, 0, 0, 0]),
-             '.rodata_fast': dump('.rodata_fast', 0x80072e0, [0x2d63b7b5, 0xe4fbde17, 0xf7b9d39c, 0, 4, 4, 0x8000201, 0])})
+             '.rodata_fast': dump('.rodata_fast', 0x80072e0, rodata)})
 
 
-VT_PAIR = ['movw\tr1, #29420\t@ 0x72ec', 'movw\tr2, #7\t@ 0x7', 'movt\tr1, #2048\t@ 0x800', 'ldr\tr3, [r1, #12]', 'blx\tr3']
-VT_POOL = ['ldr\tr1, [pc, #8]\t@ (8000110 <main+0x10>)', 'ldr\tr3, [r1, #12]', 'blx\tr3', 'bx\tlr', '.word\t0x080072ec']
-CALL_LEAF = ['bl\tLEAF <leaf>', 'bx\tlr']   # LEAF: the address of `leaf` (craft)
+# main bodies for craft: the vtable at 80072ec by a movw / movt pair (a movw of r2 between), by a
+# literal-pool word, and a call of `leaf` (LEAF = its address).
+VT_PAIR = ['movw\tr1, #29420\t@ 0x72ec', 'movw\tr2, #7\t@ 0x7', 'movt\tr1, #2048\t@ 0x800',
+           'ldr\tr3, [r1, #12]', 'blx\tr3']
+VT_POOL = ['ldr\tr1, [pc, #8]\t@ (8000110 <main+0x10>)', 'ldr\tr3, [r1, #12]', 'blx\tr3', 'bx\tlr',
+           '.word\t0x080072ec']
+CALL_LEAF = ['bl\tLEAF <leaf>', 'bx\tlr']
 
 
 def same_hot_elf_selftest():
-    """Elf + hot_set + hot_keys + diff_hot on crafted ELF texts (craft): a vtable loaded by a movw / movt pair
-    (another register between the two), one loaded from the literal pool, two pairs that make no vtable
-    address, and a leaf moved over HOT_END with the same body."""
+    """Elf + hot_set + hot_keys + diff_hot on crafted ELF texts (craft): a vtable loaded by a movw /
+    movt pair (another register between the two), one loaded from the literal pool, two pairs that
+    make no vtable address, and a leaf moved over HOT_END with the same body."""
     method = 0x8000200
-    hot = lambda body, **kw: hot_set(Elf(None, craft(body, **kw)))[0]
-    cases = [('vtable by movw / movt, a movw of another register between', method in hot(VT_PAIR), True),
-             ('vtable by .word', method in hot(VT_POOL), True),
-             ('movt of a register with no movw of its own', method in hot(['movt\tr1, #2048', 'movw\tr2, #29420', 'bx\tlr']), False),
-             ('movw alone', method in hot(['movw\tr1, #29420\t@ 0x72ec', 'bx\tlr']), False)]
-    keys = lambda at: hot_keys(*(lambda e: (e, hot_set(e)[0]))(Elf(None, craft(CALL_LEAF, leaf_at=at))))
+    hot = lambda body: hot_set(Elf(None, craft(body)))[0]
+
+    def keys(at):
+        e = Elf(None, craft(CALL_LEAF, leaf_at=at))
+        return hot_keys(e, hot_set(e)[0])
+    no_movw = ['movt\tr1, #2048', 'movw\tr2, #29420', 'bx\tlr']
+    movw_only = ['movw\tr1, #29420\t@ 0x72ec', 'bx\tlr']
     zone = diff_hot(keys(0x8000300), keys(SLOW + 0x100))
-    cases += [('leaf moved from fast flash over HOT_END: one ZONE line', [l[:8] for l in zone] == ['  ZONE  '] and 'leaf' in zone[0], True),
-              ('leaf at the same place: no line', diff_hot(keys(0x8000300), keys(0x8000300)), [])]
+    cases = [('vtable by movw / movt, a movw of another register between',
+              method in hot(VT_PAIR), True),
+             ('vtable by .word', method in hot(VT_POOL), True),
+             ('movt of a register with no movw of its own', method in hot(no_movw), False),
+             ('movw alone', method in hot(movw_only), False),
+             ('leaf moved from fast flash over HOT_END: one ZONE line',
+              len(zone) == 1 and zone[0].startswith('  ZONE ') and ' leaf:' in zone[0], True),
+             ('leaf at the same place: no line', diff_hot(keys(0x8000300), keys(0x8000300)), [])]
     for what, got, want in cases:
         print('%s  same-hot elf: %s' % ('ok  ' if got == want else 'FAIL', what))
     good = sum(got == want for _, got, want in cases)
@@ -492,7 +520,8 @@ def same_hot_elf_selftest():
 
 def main():
     if sys.argv[1:] == ['--selftest']:
-        return names_selftest() | calls_selftest() | roots_selftest() | same_hot_selftest() | same_hot_elf_selftest()
+        return (names_selftest() | calls_selftest() | roots_selftest() | same_hot_selftest()
+                | same_hot_elf_selftest())
     bad = dead_names(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'mcu'),
                      list(ROOTS) + list(INLINE_ROOTS) + list(MUST_INLINE))
     for b in bad:
