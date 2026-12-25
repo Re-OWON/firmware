@@ -167,6 +167,10 @@ const MEAN_CODES: i64 = 2;
 /// Peak-to-peak from where on the FPGA counter gives the period of anything faster than a slow
 /// signal, such as the hum of an open input: a record this tall without one is a part of it.
 const COUNTED_CODES: i32 = 16;
+/// Below this peak-to-peak a record may show only a part of a slower signal, and the noise on it
+/// (up to `COUNTED_CODES`) as a period: one far shorter than the counter's is noise. In a taller
+/// record it is that of a signal in bursts, which the counter averages over the gaps.
+const NOISY_CODES: u8 = 2 * COUNTED_CODES as u8;
 /// The levels move when they are this far apart (codes of the smaller range of the two) beyond
 /// `MEAN_CODES` on both sides: at one range that is `COUNTED_CODES`, and no period was counted.
 const MOVE_CODES: i64 = COUNTED_CODES as i64 - 2 * MEAN_CODES;
@@ -403,13 +407,13 @@ impl Autoset {
                 (n.ch[c], refit[c]) = self.fit_channel(s, ch, &cm);
             }
         }
-        // Trigger source: a channel with edges (a period) first, then one that needed no closer
-        // look (the hum of an open input does), then the taller signal in divisions at the new
-        // ranges; a tie keeps CH1.
+        // Trigger source: a channel with edges first, before all one with a period that is not that
+        // of noise, then one that needed no closer look (the hum of an open input does), then the
+        // taller signal in divisions at the new ranges; a tie keeps CH1.
         let rank = |c: usize| {
             m[c].filter(|cm| s.ch[c].on && (cm.hidden || !cm.level.flat())).map(|cm| {
                 (
-                    cm.period_ps.is_some(),
+                    u8::from(periodic[c]) + u8::from(cm.period_ps.is_some()),
                     self.look[c].taken == 0,
                     u64::from(cm.level.p2p) * old_vdiv(c) / u64::from(vdiv_uv(n.ch[c].range)),
                 )
@@ -689,15 +693,17 @@ pub fn fresh_ms(s: &Setup) -> u32 {
     settle_ms(s).saturating_add(AUTO_TIMEOUT_MS as u32)
 }
 
-/// The autoset input of one channel from its latest measure results at Setup `s`. The FPGA counter sees every full-rate
-/// sample whatever the timebase, and sampling too slowly only ever makes a period longer: a record without a period, or
-/// with one over twice the counter's, hides the signal.
+/// The autoset input of one channel from its latest measure results at Setup `s`. The FPGA counter
+/// sees every full-rate sample whatever the timebase, and sampling too slowly only ever makes a
+/// period longer: a record without a period, with one over twice the counter's, or with one of
+/// noise (`NOISY_CODES`) hides the signal.
 pub fn ch_meas(u: &crate::measure::Update, s: &Setup, ch: usize) -> ChMeas {
     let l = &u.levels;
     let record = u.period_ps(s.acq().derive().rate_milli_sps());
     let counter =
         crate::measure::counter_milli_hz(&u.stats).and_then(|f| PS_PER_KILOSECOND.checked_div(f));
-    let hidden = counter.is_some_and(|c| record.is_none_or(|r| r > 2 * c));
+    let noisy = l.pkpk() < NOISY_CODES;
+    let hidden = counter.is_some_and(|c| record.is_none_or(|r| r > 2 * c || noisy && r < c / 2));
     ChMeas {
         level: LevelSample {
             mean_milli_code: u.mean_gnd_milli_code(s, ChannelId::of(ch == 1)),
@@ -1099,8 +1105,10 @@ mod tests {
     struct Input {
         hz: f64,
         vpp_uv: f64,
-        /// A square between GND and `vpp_uv`, else a sine around GND.
+        /// Pulses between GND and `vpp_uv`, else a sine around GND.
         logic: bool,
+        /// Part of the period a pulse is high.
+        duty: f64,
         /// Peak-to-peak noise in codes, the same at every range.
         noise_codes: u8,
         /// Offset error in codes, above GND at every second range and below it at the others.
@@ -1114,7 +1122,8 @@ mod tests {
     impl Input {
         fn sine(hz: f64, vpp_uv: f64) -> Input {
             let (noise_codes, offset_codes, dc_uv) = (0, 0.0, 0.0);
-            Input { hz, vpp_uv, logic: false, noise_codes, offset_codes, phase: 0.05, dc_uv }
+            let (logic, duty, phase) = (false, 0.5, 0.05);
+            Input { hz, vpp_uv, logic, duty, noise_codes, offset_codes, phase, dc_uv }
         }
 
         fn noise(noise_codes: u8) -> Input {
@@ -1144,9 +1153,10 @@ mod tests {
                 let n = u32::from(self.noise_codes);
                 f64::from(random % (n + 1)) - f64::from(n / 2)
             };
+            let low = (core::f64::consts::PI * self.duty).cos();
             let mut code = |n: u32| {
                 let sine = (core::f64::consts::TAU * (step * f64::from(n) + self.phase)).sin();
-                let wave = if self.logic { 1.0 + sine.signum() } else { sine };
+                let wave = if self.logic { 1.0 + (sine - low).signum() } else { sine };
                 (amp * wave + gnd + noise()).round().clamp(-120.0, 119.0)
             };
             let pops: std::vec::Vec<u16> =
@@ -1765,5 +1775,83 @@ mod tests {
         };
         assert!(a.pass <= MAX_PASSES && slow_passes >= 1, "{} passes, {slow_passes} slow", a.pass);
         assert_eq!((end.ch[1].range, end.tb), (RANGE_MAX, fit_tb(1_000_000)));
+    }
+
+    /// A 1 kHz sine of 5 codes on CH1 and 80 codes of 1.05 Hz with 4 codes of noise on CH2, which
+    /// is all that a record at a fast timebase shows of it.
+    #[test]
+    fn noise_on_a_slow_signal_does_not_become_the_source() {
+        let fast = Input::sine(1e3, 20e3);
+        for (tb, phase) in [(16, 0.405), (16, 0.905), (9, 0.405), (9, 0.905)] {
+            let slow = Input { phase, noise_codes: 4, ..Input::sine(1.0526, 320e3) };
+            let (n, passes, ms) = auto_with(&user_at(100_000, tb, [true, true]), [fast, slow]);
+            let at = std::format!("tb {tb} phase {phase}: {passes} passes {ms} ms {n:?}");
+            assert_eq!((n.trig_source, n.tb), (ChannelId::Ch1, fit_tb(1_000_000_000)), "{at}");
+            assert_eq!(n.ch[1].range, fit_range(320_000, 0), "{at}");
+            assert!(passes < MAX_PASSES, "{at}");
+        }
+    }
+
+    /// The counter sees the slow signal; the records at the user's timebase show its noise.
+    #[test]
+    fn noise_does_not_hide_the_period_of_a_counted_signal() {
+        for (hz, uv, tb) in [(1.9, 2e6, 9), (1.9, 2e6, 16), (7.0, 240e3, 9), (50.0, 2e6, 9)] {
+            let input = Input { noise_codes: 4, ..Input::sine(hz, uv) };
+            let (n, passes, ms) = auto_with(&user_at(1_000_000, tb, [true, false]), [input; 2]);
+            let at = std::format!("{hz} Hz {uv} uV tb {tb}: {passes} passes {ms} ms {n:?}");
+            assert_eq!(n.tb, fit_tb((1e12 / hz) as u64), "{at}");
+            assert!(passes <= 5, "{at}");
+        }
+    }
+
+    #[test]
+    fn a_real_period_is_not_taken_for_noise() {
+        let user = user_at(10_000, 16, [true, false]);
+        let pulse = Input { logic: true, duty: 0.1, ..Input::sine(1e3, 40e3) };
+        for (name, input) in [
+            ("8 codes", Input::sine(1e3, 3_200.0)),
+            ("slow", Input::sine(1.9, 40e3)),
+            ("noisy", Input { noise_codes: 4, ..Input::sine(1e3, 40e3) }),
+            ("low and noisy", Input { noise_codes: 4, ..Input::sine(1e3, 9_600.0) }),
+            ("pulse", pulse),
+            ("low pulse", Input { vpp_uv: 9_600.0, noise_codes: 2, ..pulse }),
+        ] {
+            let period = 1e12 / input.hz;
+            let s = Setup { tb: fit_tb(period as u64), ..user };
+            let read = input.meas(&s, 0).period_ps.map(|p| p as f64 / period);
+            assert!(read.is_some_and(|r| (0.98..1.02).contains(&r)), "{name}: {read:?} periods");
+            let (n, passes, _) = auto_with(&user, [input; 2]);
+            assert_eq!(n.tb, fit_tb(period as u64), "{name}: {passes} passes");
+        }
+    }
+
+    /// Ten cycles of 1 kHz in 100 ms: the counter gives their mean rate, a tall record the period.
+    #[test]
+    fn a_tall_burst_keeps_the_period_of_its_cycles() {
+        use crate::meas_stream::{SignalLevels, TimingResult};
+        let s = Setup::default();
+        let step_ps = 1_000_000_000_000_000 / s.acq().derive().rate_milli_sps();
+        let last_rise = (9 * 1_000_000_000 / step_ps * 256) as i64;
+        let update = |top: i8| crate::measure::Update {
+            levels: SignalLevels {
+                n: 600,
+                min: -top,
+                max: top,
+                top,
+                base: -top,
+                sum: 0,
+                sq: 0,
+                tone: None,
+            },
+            timing: Some(TimingResult { rising: 10, last_rise, ..TimingResult::default() }),
+            run_mean: None,
+            stats: crate::measure::StatsRaw { events: 10, ticks: 12_500_000 },
+        };
+        let tall = ch_meas(&update(50), &s, 0);
+        assert!(
+            !tall.hidden && tall.period_ps.is_some_and(|p| p.abs_diff(1_000_000_000) < 1_000_000)
+        );
+        let low = ch_meas(&update(10), &s, 0);
+        assert_eq!((low.hidden, low.period_ps), (true, Some(10_000_000_000)));
     }
 }
