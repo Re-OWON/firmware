@@ -38,7 +38,11 @@ pub(super) fn usb_resume_read(
     let fpga = &mut hw.fpga;
     let met = match usb.instrument.suspended {
         Suspended::Waiting { need: Need::Page { page, .. }, .. } => {
-            Some(acq.decode.remote_page(Some(page)).is_some())
+            // the page of the options and the record of now: the job holds the list of the options
+            // before a set until its next take run (`DecodeJob::lists_of`)
+            let options = acq.app.settings().decode();
+            let gen = acq.acquire.engine.record().gen;
+            Some(acq.decode.lists_of(gen, options) && acq.decode.remote_page(Some(page)).is_some())
         }
         Suspended::Waiting { need: Need::Room { .. }, .. } => {
             Some(if usb.scpi.owner() == Some(scpi::Transport::Cdc) {

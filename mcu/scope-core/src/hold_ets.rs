@@ -9,9 +9,11 @@
 //! bin per column (2 columns when ratio > ETS_WIDE_RATIO), word = {mean i16 in 1/64 code, fed-record stamp u16}.
 //! First hit = the sample, later hits mean += (v - mean) / 4; a bin unhit for ETS_AGE fed records is empty.
 //! Lock = coverage (no run of more than ETS_MAX_GAP adjacent trigger-lane bins is empty) and the residue histogram
-//! without excess (no entry above 4x its share + 2 records: an edge faster than one sample gives one residue for most
-//! records and the rest scattered, so its bins can fill without a phase, and a wrong trace must never be drawn; a starved
-//! entry is coverage's case); it is halved every ETS_AGE fed records. Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest filled
+//! without excess (no entry above 4x its share + 2 records, nor above half of the records + 2: an
+//! edge faster than one sample gives one residue for most records and the rest scattered, so its
+//! bins can fill without a phase, and a wrong trace must never be drawn; a starved entry is
+//! coverage's case); it is halved every ETS_AGE fed records. Locked = both channel lanes drawn from
+//! the bin means, an empty bin linearly between its nearest filled
 //! neighbours (through the caller's ColumnSpans); else the real-time trace (pixel-identical to Sample).
 //! Clears: a setup change, the bin ratio changing, RUN after STOP, a running frame ETS did not read (Math, XY,
 //! Single), ETS_AGE records without lock (= timeout, "ETS?"). STOP freezes the bins and keeps the shown state.
@@ -289,7 +291,8 @@ impl Hold {
     }
 
     /// No run of more than ETS_MAX_GAP empty trigger-lane bins and no histogram entry above 4x its share of the fed
-    /// records + 2 records (the counting noise of the first records). Only an excess is judged: it is the fast-edge
+    /// records, nor above half of them, + 2 records (the counting noise of the first
+    /// records). Only an excess is judged: it is the fast-edge
     /// case (one residue for most records: no phase). A starved class is not: its bins age out and coverage judges
     /// them (`lockloss_starved_class_keeps_lock`).
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
@@ -307,7 +310,10 @@ impl Hold {
         }
         let total: u32 = self.ets.hist.iter().map(|&h| u32::from(h)).sum();
         (0..ETS_HIST).all(|h| {
-            u32::from(self.ets.hist[h]) * ratio <= 4 * total * hist_share(h, ratio) + 2 * ratio
+            let entry = u32::from(self.ets.hist[h]);
+            // 4x the share, and at a small ratio (one residue = 1/ratio of the records, 4x it
+            // is 80 % at ratio 5) never more than half the records either; both + 2 records
+            entry * ratio <= 4 * total * hist_share(h, ratio) + 2 * ratio && entry * 2 <= total + 4
         })
     }
 
@@ -847,17 +853,20 @@ mod tests {
         *state % n
     }
 
-    /// Feeds `records` ratio-40 records whose placement residue comes from `residue(record, rng)`; returns the states.
+    /// Feeds `records` records of `ratio`, placement residue from `residue(record, rng)`; returns the
+    /// states.
     fn feed_residues(
+        ratio: u16,
         records: usize,
         mut residue: impl FnMut(usize, &mut u32) -> u16,
     ) -> (Hold, Vec<EtsState>) {
-        let x = ramp(24);
+        // spans the bins at every ratio, the code ramp inside an i8
+        let x = ramp((24 * 40 / usize::from(ratio)).min(120));
         let mut h = on();
         let mut rng = 0x2545_f491;
         let mut states = Vec::new();
         for i in 0..records {
-            feed(&mut h, &x, 40, 160 + residue(i, &mut rng));
+            feed(&mut h, &x, ratio, 160 + residue(i, &mut rng));
             states.push(h.ets_state());
         }
         (h, states)
@@ -870,7 +879,7 @@ mod tests {
     /// records.
     #[test]
     fn lockloss_starved_class_keeps_lock() {
-        let (h, states) = feed_residues(1100, |i, rng| {
+        let (h, states) = feed_residues(40, 1100, |i, rng| {
             if i % 272 == 271 {
                 7
             } else {
@@ -910,16 +919,39 @@ mod tests {
     /// residues, so every bin fills; it never locks and times out after ETS_AGE records.
     #[test]
     fn lockloss_one_residue_for_most_records_stays_unlocked() {
+        for ratio in [10u16, 20, 40] {
+            let (h, states) = feed_residues(ratio, 600, |i, rng| {
+                if i % 4 != 3 { 20 % ratio } else { rnd(rng, u32::from(ratio)) as u16 }
+            });
+            assert!(
+                !states.contains(&EtsState::Lock),
+                "ratio {ratio}: the fast-edge case locked: {:?}",
+                h.ets_report()
+            );
+            let t = states.iter().position(|&s| s == EtsState::Timeout).expect("no timeout");
+            assert_eq!(t + 1, ETS_AGE as usize, "ratio {ratio}: timeout after ETS_AGE records");
+            assert!(states[t + 1..].iter().all(|&s| s != EtsState::Lock));
+        }
+    }
+
+    /// The same at ratio 5, where 4x the share is 80 % of the records: it locks only in the first
+    /// records after a (re)start, while the 2 records of counting noise decide (a few of the 600
+    /// records),
+    /// never once the one residue holds most of 30 or more.
+    #[test]
+    fn lockloss_one_residue_for_most_records_stays_unlocked_at_ratio_5() {
         let (h, states) =
-            feed_residues(600, |i, rng| if i % 4 != 3 { 20 } else { rnd(rng, 40) as u16 });
-        assert!(
-            !states.contains(&EtsState::Lock),
-            "the fast-edge case locked: {:?}",
-            h.ets_report()
-        );
-        let t = states.iter().position(|&s| s == EtsState::Timeout).expect("no timeout");
-        assert_eq!(t + 1, ETS_AGE as usize, "timeout after ETS_AGE records without lock");
-        assert!(states[t + 1..].iter().all(|&s| s != EtsState::Lock));
+            feed_residues(5, 600, |i, rng| if i % 4 != 3 { 0 } else { rnd(rng, 5) as u16 });
+        let locked = states.iter().filter(|&&s| s == EtsState::Lock).count();
+        assert!(locked <= 12, "the fast-edge case locked {locked} times: {:?}", h.ets_report());
+    }
+
+    /// An even spread at ratio 5 (every residue by turns) still locks: the half-of-the-records
+    /// limit only refuses the one-residue case.
+    #[test]
+    fn an_even_spread_at_ratio_5_locks() {
+        let (h, states) = feed_residues(5, 600, |i, _| (i % 5) as u16);
+        assert!(states.contains(&EtsState::Lock), "no lock: {:?}", h.ets_report());
     }
 
     /// A long balanced run, then an edge faster than one sample (one residue for 3 of every 4
@@ -928,7 +960,7 @@ mod tests {
     #[test]
     fn a_long_balanced_run_does_not_keep_the_lock_of_a_fast_edge() {
         const BALANCED: usize = 3000;
-        let (h, states) = feed_residues(BALANCED + 2 * ETS_AGE as usize, |i, rng| {
+        let (h, states) = feed_residues(40, BALANCED + 2 * ETS_AGE as usize, |i, rng| {
             if i >= BALANCED && i % 4 != 3 { 20 } else { rnd(rng, 40) as u16 }
         });
         assert_eq!(states[BALANCED - 1], EtsState::Lock);

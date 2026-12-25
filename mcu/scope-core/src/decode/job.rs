@@ -559,6 +559,13 @@ impl DecodeJob {
         self.key.map(|k| (k.gen, k.options))
     }
 
+    /// The list is of record generation `gen` decoded under `options` (those in force now): the job
+    /// takes new options only at its next take run, so until then its list is of the options
+    /// before.
+    pub fn lists_of(&self, gen: u32, options: DecodeOptions) -> bool {
+        self.list_id() == Some((gen, Key::pack_options(options)))
+    }
+
     /// The held list for a remote reader (`:DECode:DATA?` / `:DECode:COUNt?`): `page` = the page
     /// asked (None = any, for the count). An event list key gives the job's done page when it is
     /// that page; a window key (the bus row's decode, <= MAX_ENTRIES entries) gives them as page 0

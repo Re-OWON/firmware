@@ -609,6 +609,12 @@ fn list_outdated(i: &Remote) -> bool {
         || segment.is_some_and(|s| s != Op::Segment(i.facts().seg.index))
 }
 
+/// The held list is of the options and the record of now: a set of an earlier message is applied
+/// before the job took it, and the job's list is of the options before it until then.
+fn list_of_now(i: &Remote) -> bool {
+    i.facts().decode.lists_of(i.facts().record_gen, i.app().settings.decode())
+}
+
 /// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..:
 /// one export row per entry, `decode::table::csv_entry` (Index, Time(s) from the trigger, Type,
 /// Data in the menu's Format, Error; CRLF ended, a row <= 57 B (5 + 21 + 5 + 10 + 10 digits and 6
@@ -640,7 +646,8 @@ pub(super) fn decode_data_query(
     if reply == Suspended::Late {
         return Err(Error::DATA_STALE.into());
     }
-    let Some(p) = i.facts().decode.remote_page(Some(page)) else {
+    let held = i.facts().decode.remote_page(Some(page));
+    let Some(p) = held.filter(|_| list_outdated(i) || list_of_now(i)) else {
         if matches!(reply, Suspended::Continue(_)) {
             return Err(Error::DATA_STALE.into());
         }
@@ -691,7 +698,8 @@ fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
     if list_outdated(i) {
         return Err(Error::SETTINGS_CONFLICT);
     }
-    let p = i.facts().decode.remote_page(None).ok_or(Error::DATA_STALE)?;
+    let held = i.facts().decode.remote_page(None).filter(|_| list_of_now(i));
+    let p = held.ok_or(Error::DATA_STALE)?;
     write!(out, "{}", u32::from(p.total))?;
     Ok(())
 }

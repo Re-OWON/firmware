@@ -73,6 +73,7 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
                 setup.map_or((0, 0, 0), |s| engine.segment_view(fpga, &s));
             instrument::SegFacts { count, index, time_clocks }
         },
+        record_gen: engine.record().gen,
         decode: &*acq.decode,
     }
 }

@@ -56,11 +56,17 @@ pub struct Key {
 }
 
 impl Key {
+    /// The options as a key holds them: the Format item only shows the entries, it decodes none
+    /// of them.
+    pub fn pack_options(options: DecodeOptions) -> PackedOptions {
+        PackedOptions::new(DecodeItem::Format.put(options, 0))
+    }
+
     /// A key at `sample_rate` samples/s (whole; `with_rate_milli_sps` for the exact rate).
     pub fn new(gen: u32, options: DecodeOptions, win: Window, sample_rate: u32) -> Key {
         Key {
             gen,
-            options: PackedOptions::new(DecodeItem::Format.put(options, 0)),
+            options: Key::pack_options(options),
             reads: Reads::Window(win),
             rate_quarter_sps: sample_rate.saturating_mul(4),
             live: false,
