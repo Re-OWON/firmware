@@ -682,7 +682,7 @@ mod tests {
 
     /// Close to half the sample rate whole cycles stay inside the hysteresis band and are not counted (60 MHz at
     /// 125 MSa/s gave 55.0 MHz), and above it the signal folds back: no value instead of a wrong one,
-    /// for the widths and the duty between the same edges, too.
+    /// for the widths, the duty and the times of the edges between the same edges, too.
     #[test]
     fn frequency_near_half_the_sample_rate_is_not_shown() {
         const RATE: u64 = 125_000_000_000; // 125 MSa/s in mSa/s
@@ -699,10 +699,13 @@ mod tests {
             t.add(&crate::meas_stream::kept_codes(&pops));
             let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
             [Kind::Freq, Kind::Period, Kind::PosWidth, Kind::NegWidth, Kind::Duty]
+                .into_iter()
+                .chain([Kind::Rise, Kind::Fall])
                 .map(|k| value_scaled(&u, RATE, 0, None, k))
+                .collect::<Vec<_>>()
         };
         for f_hz in [59_000_000, 60_000_000, 61_000_000, 65_000_000, 70_000_000] {
-            assert_eq!(read(f_hz), [None; 5], "{f_hz} Hz");
+            assert_eq!(read(f_hz), [None; 7], "{f_hz} Hz");
         }
         let below = read(54_000_000);
         assert!(below.iter().all(Option::is_some), "below the limit: {below:?}");
@@ -1075,9 +1078,10 @@ mod tests {
     }
 
     /// A periodic input that did not change always reads the running mean +- its margin, whatever
-    /// its
-    /// period, duty and phase to the samples, in a Sample and in a PEAK record. A PEAK record of
-    /// three periods or more does so without a period, too, and so does its RMS.
+    /// its period, duty and phase to the samples, in a Sample and in a PEAK record. A PEAK record
+    /// of three periods or more does so without a period, too, and so does its RMS. A pulse of
+    /// 0.45 step in 4.9 (period 98, duty 10) read -95.5 codes for -98.05 in a record without
+    /// pairs: the samples that hit it leave holes of 2.7 read periods.
     #[test]
     fn mean_of_an_unchanged_periodic_input_is_always_bounded() {
         const FINE: usize = 20;
@@ -1096,9 +1100,7 @@ mod tests {
             // time in 1/FINE of a sample
             let at = |t: usize| if (t + phase) % period < high { 119i8 } else { -120 };
             let mean = -120_000 + (239_000 * high / period) as i32;
-            // periods that only a PEAK record has to bound: its pairs miss some of their cycles
-            let peak_only = [98, 110, 120, 123].contains(&period);
-            for pairs in [false, true].into_iter().skip(usize::from(peak_only)) {
+            for pairs in [false, true] {
                 let codes: Vec<i8> = if pairs {
                     let pair = |k: usize| {
                         let cell = || (0..2 * FINE).map(|t| at(k * 2 * FINE + t));

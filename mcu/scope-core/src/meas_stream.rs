@@ -63,14 +63,15 @@ impl TimingResult {
         (!self.misses_cycles()).then_some(self.low)
     }
 
-    /// The 10 % to 90 % times of the rising edges; None where the pairs tell of missed cycles.
+    /// The 10 % to 90 % times of the rising edges; None with missed cycles (the pairs tell of
+    /// them, or without pairs the edges are closer than 2.3 steps).
     pub fn rise_times(&self) -> Option<Sums> {
-        self.missed.is_none().then_some(self.rise)
+        (!self.misses_cycles()).then_some(self.rise)
     }
 
-    /// The 90 % to 10 % times of the falling edges; None where the pairs tell of missed cycles.
+    /// The 90 % to 10 % times of the falling edges; None with missed cycles, as `rise_times`.
     pub fn fall_times(&self) -> Option<Sums> {
-        self.missed.is_none().then_some(self.fall)
+        (!self.misses_cycles()).then_some(self.fall)
     }
 
     /// Period in whole 1/256 steps (>= 2 rising edges).
