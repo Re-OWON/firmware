@@ -275,7 +275,9 @@ impl GenUi {
         l.r[usize::from(self.st.sel).min(usize::from(l.n) - 1)]
     }
     pub fn field_of(&self, s: &GenSettings, r: Row) -> Option<Field> {
-        let alt = self.st.alt & alt_mask(r) != 0;
+        // DC has no Low level (its amplitude is a pseudo value): its Offset row never shows the alternate, whatever
+        // F2 chose in a shape that has one (`alt` survives F1).
+        let alt = self.st.alt & alt_mask(r) != 0 && !(s.kind == Kind::Dc && r == Row::Offset);
         match (r, alt) {
             (Row::Freq, false) => Some(Field::Freq),
             (Row::Freq, true) => Some(Field::Period),
@@ -552,6 +554,8 @@ impl GenUi {
             }
             Key::F2 => match field {
                 None | Some(Field::Symmetry) => GenEvent::Ignored,
+                // DC: the Offset has no alternate (`field_of`)
+                Some(Field::Offset) if s.kind == Kind::Dc => GenEvent::Ignored,
                 Some(Field::Type) => {
                     s.set(Field::Type, self.type_target(s, 1));
                     GenEvent::Changed
