@@ -723,14 +723,69 @@ mod tests {
         for c in 0..2 {
             user.ch[c].on = sig[c].0 > 0.0;
         }
+        let (n, passes, _) = auto_from(&user, sig);
+        (n, passes)
+    }
+
+    /// AUTO on sines (Hz, uVpp per channel) from the user's setup: the final Setup, the passes and
+    /// the ms they wait for their measures.
+    fn auto_from(user: &Setup, sig: [(f64, f64); 2]) -> (Setup, u8, u32) {
         let mut a = Autoset::new();
-        let mut s = Autoset::begin(&user);
+        let mut s = Autoset::begin(user);
+        let mut ms = 0;
         loop {
+            ms += fresh_ms(&s);
             let m = [0, 1].map(|c| s.ch[c].on.then(|| sine_meas(&s, c, sig[c].0, sig[c].1)));
             match a.step(&s, m) {
                 Step::Again(n) => s = n,
-                Step::Done(n) => return (n, a.pass),
+                Step::Done(n) => return (n, a.pass, ms),
             }
+        }
+    }
+
+    /// Range index of a V/div in uV.
+    fn range_of(uv: u32) -> u8 {
+        VDIV_UV.iter().position(|&v| v == uv).expect("a V/div of the table") as u8
+    }
+
+    /// AUTO on two 2 Vpp sines around GND, both channels on at `vdiv` (uV) and off centre, from
+    /// timebase `tb`: both end at 500 mV/div and centred, with the timebase and the trigger of
+    /// channel `src`.
+    fn both_channels_fitted(hz: [f64; 2], vdiv: [u32; 2], tb: u8, src: ChannelId) {
+        let mut user = Setup { tb, ..Setup::default() };
+        for c in 0..2 {
+            user.ch[c].on = true;
+            user.ch[c].range = range_of(vdiv[c]);
+            user.ch[c].pos = 40;
+        }
+        let (n, passes, ms) = auto_from(&user, hz.map(|f| (f, 2e6)));
+        let at =
+            std::format!("{hz:?} Hz at {vdiv:?} uV/div, tb {tb}: {passes} passes {ms} ms {n:?}");
+        std::println!("{at}");
+        assert_eq!([n.ch[0].range, n.ch[1].range], [range_of(500_000); 2], "range: {at}");
+        assert!(n.ch.iter().all(|c| c.pos.abs() <= 5), "position: {at}");
+        let period = (1e12 / hz[src.index()]) as u64;
+        assert_eq!((n.tb, n.trig_source), (fit_tb(period), src), "{at}");
+        assert!(n.trig_level_px.abs() <= 5 && passes < MAX_PASSES, "{at}");
+    }
+
+    #[test]
+    fn fast_ch1_and_slow_ch2_are_both_fitted() {
+        both_channels_fitted([1e6, 100.0], [2_000_000; 2], 9, ChannelId::Ch1);
+    }
+
+    #[test]
+    fn slow_ch1_and_fast_ch2_are_both_fitted() {
+        both_channels_fitted([100.0, 1e6], [2_000_000; 2], 9, ChannelId::Ch2);
+    }
+
+    /// 2 Vpp at 200 mV/div reaches the rails: the short records show a part of the slow signal
+    /// that does not clip, the whole of it does. At 50 mV/div the short records clip too.
+    #[test]
+    fn a_slow_channel_that_clips_is_fitted() {
+        for v in [200_000, 50_000] {
+            both_channels_fitted([1e6, 100.0], [2_000_000, v], 9, ChannelId::Ch1);
+            both_channels_fitted([100.0, 1e6], [v, 2_000_000], 9, ChannelId::Ch2);
         }
     }
 
