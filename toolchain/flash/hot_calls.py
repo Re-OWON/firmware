@@ -2,7 +2,7 @@
 """Hot-path slow-flash check.
 
 Walks the call graph of the release ELF from the per-band roots (`ui::screen::draw`,
-`ui::Sweep::step`) and the fw per-pass helpers (`pass::screen::draw_screen`, `sweep_track`) and
+`ui::Sweep::step`) and the fw per-pass helpers (`pass::screen::hot::draw_screen`, `sweep_track`) and
 lists every reachable function at or above HOT_END (flashmap.py: GD32F303 slow flash,
 mcu/fw/memory.x). A hot function in slow flash costs every band of every pass (examples:
 Frame::text, Rectangle::intersection). FAIL on any such callee not in ALLOW. Edges (pointer_edges,
@@ -34,16 +34,15 @@ from flashmap import HOT_END as SLOW  # noqa: E402
 # The fw per-pass screen helpers called from pass_draw (slow on purpose): draw_screen (-> overlay inputs) and sweep_track
 # (-> Sweep::track), and pass_draw itself (slow on purpose): its per-pass callees held_refresh, TakeRunner::fft_peak (screen_view!)
 # and Dma::run (every band push) sit in the memory.x hot line; its conditional callees scope_check and seg_sync are in ALLOW.
-ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::draw_screen$',
+ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::hot::draw_screen$',
          r'pass::screen::hot::sweep_track$', r'pass::screen::pass_draw$')
 # A root whose function is inlined into another one has no symbol of its own: the pattern then
-# names the function that holds its body, and that one must match instead. The holder is checked,
-# not walked itself (it may sit in slow flash): its direct callees are roots, so a slow call
-# added to the inlined body is found. draw_screen is one call, ui::screen::draw (a root too);
-# its body is the closure of console_cmd's frame_command (the closures of finish_sweep and
-# pass_draw call it).
+# names the function that holds its body, and that one must match instead. The holder's direct
+# callees are roots, so a slow call added to the inlined body is found. draw_screen only makes the
+# closure that every band calls through a pointer; that closure is one call, ui::screen::draw (a
+# root too).
 INLINED_INTO = {
-    r'pass::screen::draw_screen$': r'console_cmd::screen::frame_command::<.*>::\{closure#0\}$',
+    r'pass::screen::hot::draw_screen$': r'pass::screen::hot::draw_screen::\{closure#0\}$',
 }
 # Slow callees allowed on the hot path, each with its reason (panic paths never return to a band).
 ALLOW = {
@@ -57,7 +56,6 @@ ALLOW = {
     r'ui::screen::cold::fft_table$|scope_core::fft_peaks::': 'FFT peak table: built only with the Peaks item On, once per FFT screen update (cold by design, memory.x)',
     r'ui::screen::cold::fft_label_table$|fft_label::cold::draw_table': 'FFT peak table label / drawing: entered only when fft_table built a table (Peaks item On; cold by design, memory.x)',
     r'scope_core::decode::text::cold::(label_s7|entry_text_s7)::': 'bus row of DMX512 / 1-Wire / NEC / Modbus: label and box text of the four protocols, entered only while one is selected (cold by design, memory.x)',
-    r'console_cmd::screen::frame_command::<.*closure#0': 'draw call of the console command FRAME, never of a pass',
     # pass_draw's conditional callees (slow on purpose): each runs only on its own event, the per-pass part is a compare.
     r'acquire::scope_check': 'progress bar: the image check runs only when ProgressBar::due (a self-cal / file task shows a percent)',
     r'pass::screen::seg_sync': 'idle draw passes only; returns at once unless segments are in use or HOR page 3 shows (cold by design, memory.x)',
@@ -191,11 +189,11 @@ def roots_selftest():
     """find_roots on a symbol table of three functions: the old walks took any one matching pattern,
     so a lone unmatched pattern passed; here each unmatched pattern is one FAIL line, an inlined one
     is judged by its holder."""
-    holder = 'console_cmd::screen::frame_command::<G>::{closure#0}'
+    holder = 'pass::screen::hot::draw_screen::{closure#0}'
     starts = {0x100: 'ui::screen::draw', 0x200: 'pass::screen::pass_draw', 0x300: holder,
               0x400: 'ui::slow_callee'}
     name = lambda a: starts[a]
-    ds = r'pass::screen::draw_screen$'
+    ds = r'pass::screen::hot::draw_screen$'
     inlined = INLINED_INTO
     callees = {0x300: {0x400}}   # a slow call added to the inlined body
     cases = [
@@ -567,7 +565,10 @@ def same_hot_elf_selftest():
              ('plain walk: a method in slow flash behind a vtable is reached',
               method_slow(e2, root), True),
              ('plain walk by direct calls only (the old edges) does not reach it',
-              method_slow(e2, root, direct=True), False)]
+              method_slow(e2, root, direct=True), False),
+             ('--inline: a must-inline helper behind a vtable is one line with its caller',
+              [l.split(' (')[1] for l in out_of_line(e2, root, {'^vt_method$': 'test'})[1]],
+              ['test) <- main'])]
     for what, got, want in cases:
         print('%s  same-hot elf: %s' % ('ok  ' if got == want else 'FAIL', what))
     good = sum(got == want for _, got, want in cases)
@@ -592,7 +593,7 @@ def main():
     e = Elf(sys.argv[1])
     starts, dem, calls = e.starts, e.dem, e.calls
     if '--inline' in sys.argv:
-        return inline_check(starts, dem, calls)
+        return inline_check(e)
     roots, fails = find_roots(ROOTS, lambda a: dem.get(starts[a], starts[a]), starts, calls=calls)
     for f in fails:
         print(f)
@@ -662,25 +663,34 @@ def memx_list(path, names, write):
     return 1
 
 
-def inline_check(starts, dem, calls):
+def out_of_line(e, roots, must):
+    """(seen, lines): the functions of the plain walk from `roots`, one line with the callers per
+    function that a pattern of `must` names."""
+    seen, _ = walk_plain(e, roots)
+    edges = pointer_edges(e)
+    lines = []
+    for a in sorted(seen):
+        why = next((w for r, w in must.items() if re.search(r, e.name(a))), None)
+        if why:
+            callers = sorted({e.name(c)[:70] for c in seen if a in edges(c)})
+            lines.append('  CALL 0x%08x %s%s (%s) <- %s' % (
+                a, e.name(a)[:80], ' [slow flash]' if a >= SLOW else '', why, ' | '.join(callers)))
+    return seen, lines
+
+
+def inline_check(e):
     """--inline: MUST_INLINE functions reachable (out of line) from INLINE_ROOTS, each with its callers."""
-    name = lambda a: dem.get(starts[a], starts[a])
-    roots, fails = find_roots(INLINE_ROOTS, name, starts, calls=calls)
+    roots, fails = find_roots(INLINE_ROOTS, e.name, e.starts, calls=e.calls)
     for f in fails:
         print(f)
     if fails:
         return 1
-    seen, _ = reach(roots, lambda a: calls.get(a, ()), name)
-    bad = 0
-    for a in sorted(seen):
-        why = next((w for r, w in MUST_INLINE.items() if re.search(r, name(a))), None)
-        if why:
-            bad += 1
-            callers = sorted({name(c)[:70] for c in seen if a in calls.get(c, ())})
-            print('  CALL 0x%08x %s%s (%s) <- %s' % (a, name(a)[:80], ' [slow flash]' if a >= SLOW else '', why, ' | '.join(callers)))
+    seen, lines = out_of_line(e, roots, MUST_INLINE)
+    for l in lines:
+        print(l)
     print('%s hot-path inline: %d reachable from %d root(s), %d must-inline helper(s) called out of line'
-          % ('FAIL' if bad else 'PASS', len(seen), len(roots), bad))
-    return 1 if bad else 0
+          % ('FAIL' if lines else 'PASS', len(seen), len(roots), len(lines)))
+    return 1 if lines else 0
 
 
 if __name__ == '__main__':

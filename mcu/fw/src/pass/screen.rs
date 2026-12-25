@@ -11,7 +11,7 @@ mod cold;
 pub(crate) use cold::show_busy_page;
 
 mod hot;
-pub(crate) use hot::{held_refresh, sweep_track};
+pub(crate) use hot::{draw_screen, held_refresh, sweep_track};
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
 /// starts only if the pass time so far plus that band's own estimate (its last measured time; a band not measured
@@ -228,15 +228,10 @@ pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<
         Some(&mut |sweep| sweep_track(sweep, &s.view, held)),
         g.redraw,
         g.frame,
-        &mut |f| draw_screen(f, &s.view, held),
+        &mut draw_screen(&s.view, held),
         BandHw { fpga: g.fpga, dma: g.dma, clock: g.clock },
         s.view.lamp.duty(s.view.screen.user),
     )
-}
-
-/// The whole screen into `frame` (one band of the sweep).
-pub(crate) fn draw_screen(frame: &mut ui::Frame, v: &ScreenView<'_>, held: bool) {
-    ui::screen::draw(frame, &v.screen, held);
 }
 
 /// The segmented record into the menu (`MenuInputs::segments`: the "Seg k/N" readout, HOR page 3), on the draw
@@ -422,7 +417,7 @@ pub(crate) fn pass_draw(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, diag:
             &mut ui.sweep,
             &mut redraw,
             ui.frame,
-            &mut |f| draw_screen(f, &view, ui.held_drawn),
+            &mut draw_screen(&view, ui.held_drawn),
             BandHw { fpga, dma, clock },
             bl,
             clock.us_since(diag.loop_prev),

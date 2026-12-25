@@ -18,3 +18,13 @@ pub(crate) fn held_refresh(ui: &mut UiState, acq: &AcqState, fpga: &mut impl fpg
 pub(crate) fn sweep_track(sweep: &mut Sweep, v: &ScreenView<'_>, held: bool) {
     sweep.track(&v.screen, held);
 }
+
+/// The draw call of a sweep or dump: the whole screen into a frame (one band of it). The closure is
+/// made here, not at each caller: every band calls it through a pointer, and a closure lies in the
+/// flash zone of the module that made it.
+pub(crate) fn draw_screen<'a>(
+    v: &'a ScreenView<'a>,
+    held: bool,
+) -> impl FnMut(&mut ui::Frame) + 'a {
+    move |frame| ui::screen::draw(frame, &v.screen, held)
+}

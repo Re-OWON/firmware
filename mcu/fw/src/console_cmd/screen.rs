@@ -147,7 +147,7 @@ fn shot_compare(
     finish_running_sweep(hw, acq, ui, power, files);
     let mut link = held_usb!(usb, hw);
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
-    let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
+    let mut draw = draw_screen(&view, held);
     let r =
         shot_compare::capture_compare(&mut hw.fpga, ui.frame, &mut draw, &mut link, pace_us, None);
     out.say(console::reply::screen::shot(&r));
@@ -165,7 +165,7 @@ pub(super) fn finish_running_sweep(
     let bl = ui.timers.lamp().duty(acq.app.settings());
     held_refresh(ui, acq, &mut hw.fpga);
     let (view, held) = (screen_view!(ui, acq, power, files), ui.held_drawn);
-    let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
+    let mut draw = draw_screen(&view, held);
     sweep_finish(
         &mut ui.sweep,
         &mut ui.redraw,
@@ -361,7 +361,7 @@ pub(crate) fn frame_command(
     finish_sweep(&mut glass, s);
     let Glass { frame, redraw, held_drawn, .. } = glass;
     let held = *held_drawn;
-    let mut draw = |f: &mut ui::Frame| draw_screen(f, &s.view, held);
+    let mut draw = draw_screen(&s.view, held);
     let end = fpgamap::glass::frame_dump::End {
         rows: 0, // filled by frame_dump
         sum: 0,  // filled by frame_dump

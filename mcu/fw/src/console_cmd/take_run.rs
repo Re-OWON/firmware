@@ -242,7 +242,7 @@ fn take_run_compare_reply(
     } else {
         words.and_then(|words| files.ref_io.ref_words_into_arena(mask, words, &mut drive))
     };
-    let mut draw = |f: &mut ui::Frame| draw_screen(f, &view, held);
+    let mut draw = draw_screen(&view, held);
     // The extents share the arena with the REF words: none while it is owned (SHADOWC? '-')
     let tc = match seen {
         Some(seen) => fpgamap::glass::trace_compare::TraceCompare::with_seen(own, seen),
