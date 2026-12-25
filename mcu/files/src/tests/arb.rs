@@ -698,8 +698,15 @@ fn load_leaves_the_preview_table() {
         let i = (c * TABLE_LEN).div_ceil(PREVIEW_COLS);
         assert_eq!(u16::from(job.preview().col(c)), s[i] >> 6, "column {c} = sample {i}");
     }
+    // a built-in render that is superseded keeps the file preview (the GEN screen draws the built-in from
+    // its setting; the next file request loads the file again)
+    job.render_start(&mut b);
     job.abort();
-    assert_eq!(job.preview().slot(), 0, "aborted: no table");
+    assert_eq!(job.preview().slot(), 3, "a render aborted: the preview stays");
+    let mut job2 = ArbLoad::new();
+    assert_eq!(job2.start(&mut d, 3, false), Start::Started);
+    job2.abort();
+    assert_eq!(job2.preview().slot(), 0, "aborted: no table");
     // the file gone in pass 2: failed, no table
     let (mut d, mut b) = (ram(), Bus::default());
     let vals: Vec<i64> = (0..8192).map(|i| i % 1000).collect();
