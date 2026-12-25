@@ -177,20 +177,7 @@ pub fn scope_key_note(note: &mut Note, key: Key, ms: u32) {
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
-    use ui::gen_screen::FreqLimit;
-    let message = if let Some((max_mv, ohm)) = g.limit_refused(s) {
-        Message::GenLimit { max_mv, ohm }
-    } else if let Some(max_mv) = g.offset_limit_refused(s) {
-        Message::GenOffsetLimit { max_mv }
-    } else if let Some(limit) = g.freq_limit_refused(s) {
-        match limit {
-            FreqLimit::Max(max_uhz) => Message::GenFreqMax { max_uhz, shape: s.kind.name() },
-            FreqLimit::Min => Message::GenFreqMin,
-        }
-    } else if g.edge_refused() {
-        Message::GenEdge
-    } else {
-        return;
-    };
-    note.show(ms, message);
+    if let Some(message) = g.limit_message(s) {
+        note.show(ms, message);
+    }
 }

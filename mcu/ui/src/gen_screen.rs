@@ -399,6 +399,28 @@ impl GenUi {
         }
     }
 
+    /// The note a GEN step the limit cut short raises (the one rule of the fw key path and of the
+    /// host's GEN pictures): amplitude past the load limit, offset past the level limit,
+    /// frequency / period past the shape's top or the lowest frequency, a step that did not move.
+    /// At most one applies.
+    pub fn limit_message<'a>(&self, s: &'a GenSettings) -> Option<crate::note::Message<'a>> {
+        use crate::note::Message;
+        Some(if let Some((max_mv, ohm)) = self.limit_refused(s) {
+            Message::GenLimit { max_mv, ohm }
+        } else if let Some(max_mv) = self.offset_limit_refused(s) {
+            Message::GenOffsetLimit { max_mv }
+        } else if let Some(limit) = self.freq_limit_refused(s) {
+            match limit {
+                FreqLimit::Max(max_uhz) => Message::GenFreqMax { max_uhz, shape: s.kind.name() },
+                FreqLimit::Min => Message::GenFreqMin,
+            }
+        } else if self.edge_refused() {
+            Message::GenEdge
+        } else {
+            return None;
+        })
+    }
+
     pub fn key(&mut self, s: &mut GenSettings, key: Key) -> GenEvent {
         self.st.note = GenNote::None;
         self.refused = Clip::None;
