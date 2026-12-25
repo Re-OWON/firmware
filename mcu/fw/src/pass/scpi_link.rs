@@ -4,7 +4,6 @@ use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, UiState, UsbState};
 use app::scpi_tree::Status;
 use core::cell::LazyCell;
-use ui::note::Message;
 
 /// The start of a message or of its resumed run (scpi_apply follows each run, so no op is pending
 /// here): the DMM screen state goes into the Instrument, and the run's `Remote` gets the fw-only facts,
@@ -126,8 +125,8 @@ pub(crate) fn scpi_apply(
             failed = failed.or(Some(scpi::Error::EXECUTION));
         }
     }
-    if done.stop_note {
-        ui.note.show(ms, Message::AppliesAtRun);
+    if let Some(message) = done.start_note {
+        ui.note.show(ms, message);
     }
     if done.dmm {
         // A plan replaces a queued one, as a DMM key does.

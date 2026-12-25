@@ -158,7 +158,7 @@ impl App {
         ms: u32,
     ) -> AfterMenu {
         let KeyResult { event, redraw: menu_redraw } = result;
-        self.stop_note = false;
+        self.start_note = None;
         let focus = focus(menu, &self.settings);
         let ignored = event == Event::Ignored;
         let chord = chord_of_key(press.key).filter(|_| ignored).map(|k| controls::chord(focus, k));
@@ -173,8 +173,8 @@ impl App {
         let (did, autoset_ended) = self.run_key(ports, &k, changed);
         let redraw =
             menu_redraw || moved || fft_moved || changed || did != KeyDid::Nothing || autoset_ended;
-        if self.take_stop_note() {
-            note.show(ms, Message::AppliesAtRun);
+        if let Some(message) = self.take_start_note() {
+            note.show(ms, message);
         }
         AfterMenu { redraw, did }
     }
@@ -272,9 +272,9 @@ impl App {
     #[inline(always)] // one caller, whose key path fw/memory.x puts in slow flash
     fn run_key<P: Ports>(&mut self, ports: &mut P, k: &ScopeKey, changed: bool) -> (KeyDid, bool) {
         let ignored = k.event == Event::Ignored;
-        if k.press.key == Key::Auto && ignored && self.acq_setup.is_some() {
-            let _ = self.apply(Command::Autoset { ms: k.ms }, ports);
-            return (KeyDid::Autoset, false);
+        if k.press.key == Key::Auto && ignored {
+            let begun = self.apply(Command::Autoset { ms: k.ms }, ports).is_ok();
+            return (if begun { KeyDid::Autoset } else { KeyDid::Nothing }, false);
         }
         let ended = self.autoset_end_key(ports, changed);
         let toggled = k.press.key == Key::RunStop

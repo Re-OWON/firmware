@@ -548,7 +548,8 @@ fn system_nodes() {
     assert!(b.facts.stopped);
     assert_eq!(b.take_changes(), change::RUN);
     assert_eq!(b.run(":RUNNing?"), "STOP");
-    // AUToseton / Selfcorrec only in scope mode (-221), RUN/STOP / both only with an acquisition (-241)
+    // AUToseton / Selfcorrec only in scope mode (-221), STOP / Selfcorrec only with an acquisition (-241);
+    // RUN / AUToseton try the start again
     b.run(":AUToseton");
     assert!(b.err().starts_with("-221,"));
     b.run(":Selfcorrec");
@@ -559,7 +560,11 @@ fn system_nodes() {
     b.run(":Selfcorrec");
     assert_eq!(b.take_changes(), change::SELFCAL);
     b.app.acq_setup = None;
-    for set in [":RUNN RUN", ":AUToseton", ":Selfcorrec"] {
+    for (set, tried) in [(":RUNN RUN", change::RUN), (":AUToseton", change::AUTOSET)] {
+        b.run(set);
+        assert_eq!(b.take_changes(), tried, "{set}");
+    }
+    for set in [":RUNN STOP", ":Selfcorrec"] {
         b.run(set);
         assert!(b.err().starts_with("-241,"), "{set}");
     }

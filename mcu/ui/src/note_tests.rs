@@ -119,7 +119,7 @@ fn tone_ink(tone: Tone) -> Code {
 #[test]
 fn tone_table_every_put_site() {
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Message, Tone, Option<u32>); 44] = [
+    let table: [(&str, Message, Tone, Option<u32>); 45] = [
         ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", Message::SettingRecalled(0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", Message::SettingEmpty(0), Tone::Hint, Some(ERROR_MS)),
@@ -161,6 +161,7 @@ fn tone_table_every_put_site() {
         ("USB host writing - retry", Message::UsbHostWriting, Tone::Error, Some(ERROR_MS)),
         ("Self-cal needed", Message::SelfCalNeeded, Tone::Hint, Some(ERROR_MS)),
         ("Calibration record bad - no trace", Message::CalibrationBad, Tone::Error, UNTIL_KEY),
+        ("FPGA image does not answer - no trace", Message::FpgaImageBad, Tone::Error, UNTIL_KEY),
         ("Done", Message::SelfCal(SelfCalNote::Done), Tone::Info, UNTIL_KEY),
         (
             "Inputs not idle - disconnect them",
