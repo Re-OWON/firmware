@@ -1899,7 +1899,7 @@ fn function_builtin_arb_keeps_the_frequency_after_a_serial_type() {
     b.no_error();
 }
 
-/// GEN-BURST-PER0: a period that rounds to 0 us or is negative is out of range, the burst stays periodic.
+/// A period that rounds to 0 us or is negative is out of range, the burst stays periodic.
 #[test]
 fn gen_burst_period_rounding_to_zero_or_negative_is_refused() {
     let mut b = Bench::new();

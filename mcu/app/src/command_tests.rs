@@ -1997,7 +1997,7 @@ fn gen_file_revert_keeps_an_exact_period() {
     assert_eq!(u.app.gen_settings().period_ns(), 3_000_000_000, "3 s, not 3.000003 s");
 }
 
-/// GEN-REVERT-EDGES: a frequency a SCPI message set to exactly the file limit (5 MHz) is the user's, not a cut: the
+/// A frequency a SCPI message set to exactly the file limit (5 MHz) is the user's, not a cut: the
 /// failed selection keeps it (the 20 MHz before does not come back), whichever the order in the message.
 #[test]
 fn gen_file_revert_keeps_a_frequency_set_at_the_file_limit() {
