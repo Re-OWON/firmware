@@ -1743,7 +1743,7 @@ mod tests {
         assert_eq!(g.period_ns, div_round_u(gen::NS_X_UHZ, g.f_uhz()));
     }
 
-    /// A shape selected at a point above its limit cuts the point, not the frequency from before Go.
+    /// A shape selected at a point above its limit cuts the point, not the frequency given back.
     #[test]
     fn a_shape_selected_above_its_limit_keeps_the_frequency_from_before_go() {
         let mut g = GenSettings::new(); // Sine 1 kHz
