@@ -401,7 +401,7 @@ fn dump_take(
         let ch = lane.index();
         let mut st = TakeStats::new();
         let mut i = 0u32;
-        drain_points(bus, setup.place().single, points as usize, |lanes| {
+        drain_points(bus, setup.place().single(), points as usize, |lanes| {
             let at = i;
             i += 1;
             if let Some(first) = first {
@@ -449,7 +449,7 @@ fn retake_record(
     let depth = acq.depth.samples(); // samples, not the 0x1A word (64K = word 0, deep-depth)
     let mut out = RecordTakes { depth, reps, max_us: 0, lanes: [None; 2] };
     let mut result = Ok(());
-    let single = setup.place().single;
+    let single = setup.place().single();
     for r in 0..reps {
         let t0 = clock.now_cycles();
         if let Err(e) = take_ready(bus, setup, &take::record_window(depth), clock, kick, claim) {

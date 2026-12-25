@@ -92,7 +92,7 @@ fn draw_style(
     display_lanes(
         &mut b,
         &DisplayRead { win, acq, part, vectors },
-        at.single,
+        at.single(),
         window::take_pops(win),
         ChannelLanes { on, out: &mut out, y: [ChanY::default(); 2] },
         align,
@@ -1049,7 +1049,7 @@ fn screen_readout_uses_only_samples_of_the_record() {
                 window::screen_points_cut(
                     &mut bus,
                     ch,
-                    at.single,
+                    at.single(),
                     &b.win,
                     part.samples(&b.acq),
                     window::SCREEN_POINTS,
@@ -1057,7 +1057,7 @@ fn screen_readout_uses_only_samples_of_the_record() {
                     tail,
                     |c| got.push(c),
                 );
-                let code = if at.single { b.codes[0] } else { b.codes[ch] };
+                let code = if at.single() { b.codes[0] } else { b.codes[ch] };
                 assert_eq!(got.len(), window::SCREEN_POINTS - skip - tail);
                 // two points per column; a whole record always gives its 600 points
                 if matches!(part, Partial::Cut { .. }) {
@@ -1289,7 +1289,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 display_lanes(
                     &mut b,
                     &DisplayRead { win: &win, acq: &a, part, vectors: true },
-                    at.single,
+                    at.single(),
                     window::take_pops(&win),
                     ChannelLanes { on: [true; 2], out: &mut out, y: [ChanY::default(); 2] },
                     &mut align,

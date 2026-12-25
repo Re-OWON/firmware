@@ -157,9 +157,9 @@ impl Window {
     }
 
     /// Row 0x52: FIFO words of the window. In DUAL and PEAK a word holds one point of each channel, in SINGLE
-    /// (`single`) two points of the one channel.
-    pub fn words(&self, single: bool) -> u16 {
-        if single { self.win_len.div_ceil(2) } else { self.win_len }
+    /// two points of the one channel.
+    pub fn words(&self, fmt: Fmt) -> u16 {
+        if fmt == Fmt::Single { self.win_len.div_ceil(2) } else { self.win_len }
     }
 
     /// Window with the trigger `h_pos_ps` right of the screen centre (negative = left), clamped to `h_range_ps`.
@@ -500,19 +500,24 @@ impl TakenRecord {
 pub struct Place {
     /// The trigger sample; the end of the record for a roll and for a record without a trigger (`Acq::zero`).
     pub zero: i32,
-    /// SINGLE record: a FIFO word holds two points of the one channel, else one point of each channel.
-    pub single: bool,
+    /// SINGLE: a FIFO word holds two points of the one channel, else one point of each channel.
+    pub fmt: Fmt,
 }
 
 impl Place {
     /// `from_end`: a roll record, or a record without a trigger.
     pub fn of(acq: &Acq, from_end: bool) -> Place {
-        Place { zero: acq.zero(from_end), single: acq.derive().regs.single() }
+        Place { zero: acq.zero(from_end), fmt: Fmt::of(acq) }
+    }
+
+    /// The record is SINGLE: one channel, two samples per FIFO word.
+    pub fn single(&self) -> bool {
+        self.fmt == Fmt::Single
     }
 
     /// Rows 0x51 (ratio - 1), 0x50 (first sample) and 0x52 (FIFO words) of the window `win`.
     pub fn rows(&self, win: &Window) -> [u16; 3] {
-        [win.ratios().0 - 1, win.offset(self.zero), win.words(self.single)]
+        [win.ratios().0 - 1, win.offset(self.zero), win.words(self.fmt)]
     }
 }
 
@@ -571,6 +576,25 @@ mod tests {
     }
 
     /// The window spans S samples within half a point, fits the FIFO and the record, mode follows F.
+    /// A `Place` holds `Fmt::of`, and only SINGLE halves the FIFO words (the old bool was `regs.single()`:
+    /// interleave and not PEAK).
+    #[test]
+    fn place_holds_the_record_format_and_words_follow_it() {
+        let win = Window::new(Mode::Pass, 0, 301);
+        assert_eq!(
+            (win.words(Fmt::Dual), win.words(Fmt::Single), win.words(Fmt::Peak)),
+            (301, 151, 301)
+        );
+        let mut seen = [false; 3];
+        for a in all_acq().chain(all_acq().map(|a| Acq { mode: AcqMode::Peak, ..a })) {
+            let at = Place::of(&a, false);
+            assert_eq!(at.fmt, Fmt::of(&a));
+            assert_eq!(at.single(), a.derive().regs.single());
+            seen[at.fmt as usize] = true;
+        }
+        assert_eq!(seen, [true; 3], "every record format is covered");
+    }
+
     #[test]
     fn window_spans_the_screen() {
         for a in all_acq() {

@@ -27,7 +27,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         b.writes().iter().map(|(r, x)| format!("W {r:02x} {x:04x}")).collect()
     };
     // the FIFO words of the window `win` of a record of `s`; its rows; its rows and the take
-    let words = |s: &Setup, win: &Window| win.words(s.place().single);
+    let words = |s: &Setup, win: &Window| win.words(s.place().fmt);
     let rows = |s: &Setup, win: &Window| -> Vec<String> {
         let mut b = Rec::default();
         window::write(&mut b, win, s.place());

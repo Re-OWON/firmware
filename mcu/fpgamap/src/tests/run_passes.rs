@@ -111,7 +111,9 @@ fn whole_run(tb: u8, single: bool, words: u32) {
                     continue;
                 }
             }
-            Step::Pop { count, .. } => window::pop_points(&mut f, s.place().single, count, |_| ()),
+            Step::Pop { count, .. } => {
+                window::pop_points(&mut f, s.place().single(), count, |_| ());
+            }
             st @ Step::Take { .. } => {
                 take::write_step(st, &mut f, s.place(), &mut claim);
                 reads += 1;
@@ -128,7 +130,7 @@ fn whole_run(tb: u8, single: bool, words: u32) {
     assert_eq!(p.current(), Step::Done);
     let count = |r: u8| f.writes_to(r);
     assert!(reads >= 2, "display + measure reads");
-    assert_eq!((s.place().single, f.pops), (single, words));
+    assert_eq!((s.place().single(), f.pops), (single, words));
     assert_eq!(
         (
             count(crate::regs::addr::CMD_TAKE),

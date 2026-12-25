@@ -4,7 +4,7 @@ use crate::Bus;
 use crate::acquire::RecordView;
 use crate::start::{Setup, same_record, screen_part, screen_readout, screen_take};
 use crate::take::Partial;
-use crate::window::Place;
+use crate::window::{Fmt, Place};
 
 /// The screen read-out of a suspended CHn? query, one step per main-loop pass (as csv's Wait). The
 /// caller owns the
@@ -34,7 +34,7 @@ struct Taken {
 
 impl<'r> ScreenWait<'r> {
     pub const fn new() -> Self {
-        ScreenWait { taken: None, at: Place { zero: 0, single: false }, claim: None }
+        ScreenWait { taken: None, at: Place { zero: 0, fmt: Fmt::Dual }, claim: None }
     }
 
     /// Takes the record of the shown acquisition through its display window's take window (unit

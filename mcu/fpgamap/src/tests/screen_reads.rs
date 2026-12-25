@@ -221,7 +221,7 @@ fn screen_read_step_at_the_centre_everywhere() {
                 window::screen_points_cut(
                     &mut f,
                     0,
-                    at.single,
+                    at.single(),
                     &display,
                     window::Samples::whole(depth.samples()),
                     window::SCREEN_POINTS,

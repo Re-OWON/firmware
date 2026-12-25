@@ -90,7 +90,7 @@ pub fn screen_readout<B: Bus>(
 ) {
     let (skip, tail) = screen_cut(setup, rec, part);
     begin(crate::window::SCREEN_POINTS - skip - tail);
-    let (single, record) = (setup.place().single, part.samples(&setup.acq()));
+    let (single, record) = (setup.place().single(), part.samples(&setup.acq()));
     crate::window::screen_points_cut(
         bus,
         ch,
@@ -736,7 +736,7 @@ mod tests {
         let readout = |setup: &Setup, rec: &RecordView, take_len: u16, stale: &[bool]| {
             let mut bus = RegFile::with(RollRecord {
                 stale_point: stale.to_vec(),
-                single: setup.place().single,
+                single: setup.place().single(),
                 pops: 0,
             });
             let (announced, mut codes) = (core::cell::Cell::new(None), std::vec::Vec::new());

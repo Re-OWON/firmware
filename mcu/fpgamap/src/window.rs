@@ -247,14 +247,14 @@ mod tests {
         let mut b = RegFile::default();
         // The record contract: zip_m1 = ratio - 1, win_offset = first sample - trigger sample,
         // win_words = FIFO words
-        write(&mut b, &Window::new(Mode::Zip(10), 1997, 600), Place { zero: 2000, single: false });
+        write(&mut b, &Window::new(Mode::Zip(10), 1997, 600), Place { zero: 2000, fmt: Fmt::Dual });
         assert_eq!(
             b.writes(),
             vec![(addr::ZIP_M1, 9), (addr::WIN_OFFSET, 0xFFFD), (addr::WIN_WORDS, 600)]
         );
         // SINGLE: two points in a word
         let mut b = RegFile::default();
-        write(&mut b, &Window::new(Mode::Pass, 2005, 301), Place { zero: 2000, single: true });
+        write(&mut b, &Window::new(Mode::Pass, 2005, 301), Place { zero: 2000, fmt: Fmt::Single });
         assert_eq!(
             b.writes(),
             vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, 5), (addr::WIN_WORDS, 151)]
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn screen_take_writes_its_own_window_once() {
         use regs::status::{DONE_ANY, STOPPED};
-        let at = Place { zero: 2000, single: false };
+        let at = Place { zero: 2000, fmt: Fmt::Dual };
         let interp = Window::new(Mode::Interp(4), 2010, 600);
         let rows = |offset, words| {
             vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, offset), (addr::WIN_WORDS, words)]

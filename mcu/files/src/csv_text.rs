@@ -559,7 +559,7 @@ impl RecordExport {
         if self.phase != Phase::Write || !self.claimed {
             return 0;
         }
-        let (single, ch, second) = (self.at.single, self.ch, &mut self.second);
+        let (single, ch, second) = (self.at.single(), self.ch, &mut self.second);
         let mut codes = core::iter::from_fn(|| {
             if second.is_some() {
                 return second.take();
