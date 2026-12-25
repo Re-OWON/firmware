@@ -331,6 +331,52 @@ fn trend_restart_range_and_gating() {
     assert!(!drawn(&h), "no range: nothing drawn");
 }
 
+fn trend_drawn(h: &Hold) -> bool {
+    let mut lane = [EMPTY; SPAN_COLS];
+    h.draw_trend(&mut lane);
+    lane.iter().any(|s| *s != EMPTY)
+}
+
+#[test]
+fn a_chosen_kind_without_points_shows_an_empty_lane() {
+    let mut tr = settings(1, 0, 0);
+    tr.set_trend(true);
+    let mut h = trend_hold();
+    h.trend_push(5, 100, false);
+    // Freq has a min / max of earlier runs, but no value in the last one
+    let freq = freq_stats(&[Some(Value::MilliHz(2_000_000)), None]);
+    assert!(freq.kind(Kind::Freq.index()).min().is_some());
+    assert!(freq.kind(Kind::Freq.index()).cur().is_none());
+    trend(&mut h, &freq, &tr, true);
+    assert!(!trend_drawn(&h), "the points of kind 5 are not drawn on the scale of Freq");
+}
+
+#[test]
+fn a_statistics_reset_empties_the_ring_whatever_is_chosen() {
+    let mut tr = settings(1, 0, 0);
+    tr.set_trend(true);
+    let mut none = settings(0, 0, 0);
+    none.set_trend(true);
+    let mut h = trend_hold();
+    let mut stats = freq_stats(&[Some(Value::MilliHz(1_000_000)), Some(Value::MilliHz(2_000_000))]);
+    trend(&mut h, &stats, &tr, true);
+    assert_eq!(h.trend_points().count(), 1);
+    trend(&mut h, &stats, &none, true);
+    // Setup / Source change: reset while no kind is chosen, two runs before a kind is chosen again
+    stats.clear();
+    for hz in [3_000_000, 4_000_000] {
+        let mut all = [None; Kind::COUNT];
+        all[Kind::Freq.index()] = Some(Value::MilliHz(hz));
+        stats.push(&all);
+    }
+    trend(&mut h, &stats, &tr, true);
+    assert_eq!(
+        h.trend_points().collect::<std::vec::Vec<_>>(),
+        [4000],
+        "the points of the old statistics are gone"
+    );
+}
+
 #[test]
 fn counter_reads_trigger_source_every_500_ms_while_on() {
     let ml = [update(10, 3), update(10, 7)];
