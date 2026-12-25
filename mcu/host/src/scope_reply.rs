@@ -9,6 +9,7 @@ use fpgamap::channel::ChannelId;
 use fpgamap::decode_job::Idle;
 use fpgamap::fe::Coupling;
 use fpgamap::fft::{Fft, Peak, RunPeak, Size, Source as FftSource, Window};
+use fpgamap::refwave::SLOTS;
 use fpgamap::start::{AcqMode, Setup};
 use std::str::FromStr;
 use ui::menu::{Act, SegShown, Setting, UpgradeState, UserSettings};
@@ -152,6 +153,15 @@ impl<'a> Words<'a> {
     fn num<T: FromStr>(&mut self) -> Result<T, BadWord> {
         self.next()?.parse().map_err(|_| BadWord { field: "", value: 0 })
     }
+    /// A two-word flag: `yes` = true, `no` = false, any other word is refused (a typing error
+    /// such as `True` must not read as the other state).
+    fn flag(&mut self, yes: &str, no: &str) -> Result<bool, BadWord> {
+        match self.next()? {
+            w if w == yes => Ok(true),
+            w if w == no => Ok(false),
+            _ => Err(BadWord { field: "", value: 0 }),
+        }
+    }
     /// The value the next word names, by the `from_name` table of its type.
     fn named<T>(&mut self, from_name: fn(&str) -> Option<T>) -> Result<T, BadWord> {
         let name = self.next()?.trim_matches(self.quotes);
@@ -272,6 +282,10 @@ impl ScopeState {
         if let Some(f) = &r.fft {
             self.fft = Some(fft_of(f).ok_or("fft")?);
         }
+        // a slot the unit has not wraps into another slot in `reported`: refuse it here
+        if r.missing.is_some_and(|(slot, _)| usize::from(slot) >= SLOTS) {
+            return Err("miss".to_string());
+        }
         // the unit's shown state (no REF words are drawn here)
         self.refs = RefShown::reported(r.refs, r.missing);
         self.mask = r.mask;
@@ -340,8 +354,8 @@ impl ScopeState {
     fn menu_value(&mut self, key: &str, v: &mut Words) -> Result<bool, BadWord> {
         let user = &mut self.user;
         match key {
-            "running" => self.running = v.next()? == "true",
-            "tac" => user.set(Setting::TriggerCoupling, u8::from(v.next()? == "1")),
+            "running" => self.running = v.flag("true", "false")?,
+            "tac" => user.set(Setting::TriggerCoupling, u8::from(v.flag("1", "0")?)),
             "math" => user.set_math(v.num()?),
             "probe1" | "probe2" => {
                 let option = match v.next()? {
@@ -373,14 +387,14 @@ impl ScopeState {
             "show" => user.set_show(v.num()?),
             "meas" => user.set_measures(v.num()?),
             "msrc" => user.set(Setting::MeasureSource, v.num()?),
-            "cnt" => user.set(Setting::Counter, u8::from(v.next()? == "1")),
+            "cnt" => user.set(Setting::Counter, u8::from(v.flag("1", "0")?)),
             "cur" => {
                 user.set(Setting::CursorType, v.num()?);
                 user.set(Setting::CursorActive, v.num()?);
                 let (rows, cols) = ([v.num()?, v.num()?], [v.num()?, v.num()?]);
                 self.cursors = ui::cursor::Cursors { rows, cols };
             }
-            "trend" => user.set_trend(v.next()? == "1"),
+            "trend" => user.set_trend(v.flag("1", "0")?),
             "seg" => user.set_seg_choice(v.num()?),
             _ => return Ok(false),
         }
@@ -400,7 +414,7 @@ fn setup_value(s: &mut Setup, key: &str, v: &mut Words) -> Result<bool, BadWord>
         "lv" => s.trig_level_px = v.num()?,
         "ch1" | "ch2" => {
             let c = &mut s.ch[usize::from(key == "ch2")];
-            c.on = v.next()? == "on";
+            c.on = v.flag("on", "off")?;
             let mut after = |mark: char| v.next().map(|w| w.strip_prefix(mark).unwrap_or(""));
             let bad = BadWord { field: "", value: 0 };
             let (Ok(range), Ok(pos)) = (after('r')?.parse(), after('p')?.parse()) else {
@@ -411,7 +425,7 @@ fn setup_value(s: &mut Setup, key: &str, v: &mut Words) -> Result<bool, BadWord>
         "depth" => s.depth = v.named(Depth::from_name)?,
         "hpos" => s.h_pos_ps = v.num()?,
         "slope" => s.slope = v.named(Slope::from_name)?,
-        "xy" => s.xy = v.next()? == "1",
+        "xy" => s.xy = v.flag("1", "0")?,
         "mode" => s.mode = v.named(AcqMode::from_name)?,
         "cpl1" | "cpl2" => {
             s.ch[usize::from(key == "cpl2")].coupling = v.named(Coupling::from_name)?;
