@@ -148,7 +148,7 @@ pub fn set(o: SetOutcome) -> impl ReplyText {
 
 /// `%SCALHALF <kind> <ch> <range> ...` of a halves probe (ch, range as asked, ch 0-based): kind 0 = `run` (`None`), kind 1 =
 /// measured: `<centre> <gain> <trim>` (signed; other - own half in milli-codes), kind 2 = failed: `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range,
-/// 4 NoConverge); host text `SCAL HALF ch <ch+1> range <r> run` | `.. centre <mc> gain <n> trim <n>` | `.. fail <reason>`.
+/// 4 NoConverge, 5 NoMaster, 6 NoAcq); host text `SCAL HALF ch <ch+1> range <r> run` | `.. centre <mc> gain <n> trim <n>` | `.. fail <reason>`.
 pub fn half(
     ch: ChannelId,
     range: u8,
@@ -171,7 +171,7 @@ pub fn half(
 /// `%SCALTRIM <kind> <ch> ...` of `SCAL TRIM` (ch 0-based): kind 0 = `run`, kind 1 = measured and stored `<trim> <was> <in force>
 /// <has store>` (offset trim in codes, the one in force before it, as `SCAL? <ch> AD`; in force 0 = no Self-cal with a match of
 /// the halves is stored, so nothing was), kind 2 = failed `<reason>` (as `half`: 0 NoData, 1 Signal, 2 Clipped, 3 Range = more
-/// than the Self-cal's limit, 4 NoConverge), nothing stored. Host text `SCAL TRIM ch <ch+1> run` | `.. trim <n> was <n> stored,
+/// than the Self-cal's limit, 4 NoConverge, 5 NoMaster, 6 NoAcq), nothing stored. Host text `SCAL TRIM ch <ch+1> run` | `.. trim <n> was <n> stored,
 /// in force` | `.. trim <n> was <n> not stored, no Self-cal` (+ ` (no store)` when no settings store exists) | `.. fail <reason>`.
 pub fn trim(
     ch: ChannelId,
@@ -527,6 +527,11 @@ mod tests {
         let h = HalfReading { centre_mc: 2370, gain: 16675, trim: -2 };
         assert_eq!(text(half(ChannelId::Ch2, 13, Some(Ok(h)))), "%SCALHALF 1 1 d 942 4123 -2\r\n");
         assert_eq!(text(half(ChannelId::Ch2, 9, Some(Err(Fail::Range)))), "%SCALHALF 2 1 9 3\r\n");
+        assert_eq!(
+            text(half(ChannelId::Ch2, 9, Some(Err(Fail::NoMaster)))),
+            "%SCALHALF 2 1 9 5\r\n"
+        );
+        assert_eq!(text(half(ChannelId::Ch2, 9, Some(Err(Fail::NoAcq)))), "%SCALHALF 2 1 9 6\r\n");
         use scope_core::half_gain::{GainFail, HalfGain};
         assert_eq!(text(gain(ChannelId::Ch1, Gain::Run)), "%SCALGAIN 0 0\r\n");
         let h = HalfGain { gain: 16094, ratio_e5: 101_800, amp_mc: 66_000 };

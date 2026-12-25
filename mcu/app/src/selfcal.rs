@@ -604,13 +604,13 @@ impl App {
         }
         r.last_m = r.acc.result();
         let out = match ports.cal_master() {
-            None => Err(Fail::NoData),
+            None => Err(Fail::NoMaster),
             Some(master) => match r.model.probe_step(&master, r.last_m) {
                 Probe::Again => {
                     if self.selfcal_apply(ports, ms) {
                         return;
                     }
-                    Err(Fail::NoData)
+                    Err(Fail::NoAcq)
                 }
                 Probe::Done(h) => Ok(h),
                 Probe::Failed(f) => Err(f),

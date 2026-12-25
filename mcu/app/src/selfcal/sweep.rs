@@ -36,7 +36,7 @@ impl App {
                 // (`sweep_step`), the console's next call goes on or ends the sweep
                 if !self.selfcal_apply(ports, ms) {
                     if let Some(r) = self.selfcal.step_mut() {
-                        r.sweep_done = r.model.sweep_fail(Fail::NoData);
+                        r.sweep_done = r.model.sweep_fail(Fail::NoAcq);
                         r.due_ms = ms.wrapping_add(SWEEP_READ_MS);
                     }
                 }
@@ -76,7 +76,7 @@ impl App {
         }
         r.last_m = r.acc.result();
         let step = match ports.cal_master() {
-            None => r.model.sweep_fail(Fail::NoData),
+            None => r.model.sweep_fail(Fail::NoMaster),
             Some(master) => r.model.sweep_step(&master, r.last_m),
         };
         r.sweep_done = step;
@@ -87,7 +87,7 @@ impl App {
         // no acquisition: the position fails, the console's next call goes on or ends the sweep
         if !self.selfcal_apply(ports, ms) {
             if let Some(r) = self.selfcal.step_mut() {
-                r.sweep_done = r.model.sweep_fail(Fail::NoData);
+                r.sweep_done = r.model.sweep_fail(Fail::NoAcq);
                 r.due_ms = ms.wrapping_add(SWEEP_READ_MS);
             }
         }

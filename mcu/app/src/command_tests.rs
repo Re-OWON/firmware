@@ -1419,7 +1419,11 @@ fn half_sweep_answers_the_position_when_the_next_does_not_start() {
     // the rest of the sweep: each position that cannot be measured is answered, then it ends
     for _ in 1..SWEEP_POINTS {
         let ev = u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored);
-        assert!(matches!(ev, SweepAnswer::Event(_)), "{ev:?}");
+        // APP-150: the reason is "the acquisition did not start" (6), not "no data" (0)
+        assert!(
+            matches!(ev, SweepAnswer::Event(SweepEvent::Failed(_, fpgamap::selfcal::Fail::NoAcq))),
+            "{ev:?}"
+        );
     }
     assert!(u.app.selfcal().run().is_none());
 }
@@ -1456,6 +1460,30 @@ fn an_unread_sweep_position_ends_the_sweep() {
     assert!(u.app.selfcal().run().is_none(), "the host did not come: the sweep still runs");
     assert!(!u.app.selfcal().active());
     assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored, Some(user)));
+}
+
+/// APP-150: the master record gone in the middle of a probe is reason 5 (NoMaster), not 0 (NoData).
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn half_probe_without_master_answers_no_master() {
+    use crate::selfcal::HalfAnswer;
+    use fpgamap::fe::HalfMatch;
+    use fpgamap::selfcal::Fail;
+    let mut stored = fpgamap::selfcal::ZERO;
+    stored.halves = [HalfMatch::measured(16000, -3), HalfMatch::measured(16500, -3)];
+    let mut u = with_autoset();
+    u.app.autoset = None;
+    u.engine.cal.gain = [[963; 16], [951; 16]];
+    u.engine.correction = stored;
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, 10, &stored), HalfAnswer::Run);
+    u.engine.master = false;
+    let due = u.app.selfcal().run().unwrap().due_ms();
+    probe_feed(&mut u, 1000);
+    assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+    let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, 1, 10, &stored) else {
+        panic!("no result")
+    };
+    assert_eq!(h.trim(), Err(Fail::NoMaster));
 }
 
 #[cfg(feature = "debug-cmds")]

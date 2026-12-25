@@ -83,6 +83,33 @@ impl Acc {
     }
 }
 
+/// Why a step or a run failed; the number is the reason in the console records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fail {
+    /// A channel had no measure result.
+    NoData = 0,
+    /// A signal on an input (p2p above autoset::FLAT_CODES): the inputs must be idle.
+    Signal = 1,
+    /// The level reached the ADC rails.
+    Clipped = 2,
+    /// The correction left +-half of the range's DAC span.
+    Range = 3,
+    /// Not within the tolerance after MAX_ITER iterations.
+    NoConverge = 4,
+    /// The master calibration record is gone (a halves probe or sweep step; the Self-cal itself
+    /// stops with `SelfCalNote::NoCalibration`).
+    NoMaster = 5,
+    /// The acquisition of the next position did not start (a halves probe or sweep step).
+    NoAcq = 6,
+}
+
+impl Fail {
+    /// The reason number in the console records (the host decoder reads it): never renumbered.
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+}
+
 /// One step of a run (console SCAL?): both channels' means and corrections before / after the step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trace {

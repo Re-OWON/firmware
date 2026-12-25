@@ -30,7 +30,7 @@ use halves::sat32;
 #[cfg(test)]
 use halves::{HALF_WEIGHTS, half_weight};
 pub use halves::{HalfReading, Probe, SweepPoint, SweepStep};
-pub use measure::{Acc, Sample, Trace};
+pub use measure::{Acc, Fail, Sample, Trace};
 
 /// Revision of the arithmetic a stored correction was measured with: how `corrected` and `fe::front_end` turn the cells
 /// into register words, and how a point is judged. Raised with every change that moves the trace of a stored
@@ -215,27 +215,6 @@ pub const MAX_ITER: u8 = 5;
 pub const TRACE_LEN: usize = 8;
 /// Trigger level distance from the trace during a step (pixels; 1.6 div).
 const TRIG_AWAY_PX: i32 = 40;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fail {
-    /// A channel had no measure result.
-    NoData = 0,
-    /// A signal on an input (p2p above autoset::FLAT_CODES): the inputs must be idle.
-    Signal = 1,
-    /// The level reached the ADC rails.
-    Clipped = 2,
-    /// The correction left +-half of the range's DAC span.
-    Range = 3,
-    /// Not within the tolerance after MAX_ITER iterations.
-    NoConverge = 4,
-}
-
-impl Fail {
-    /// The reason number in the console records (the host decoder reads it): never renumbered.
-    pub const fn wire_code(self) -> u8 {
-        self as u8
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
