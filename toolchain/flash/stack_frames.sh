@@ -9,6 +9,9 @@
 # header has the whole hot / cold placement rule. Flash map constants (APP_BASE, STATUS_PAGE, HOT_END, FLASH_END):
 # toolchain/flash/flashmap.py (memory.x FLASH line and _fast_flash_end + chip facts), the one source of every address in this script.
 # Prints the fast-flash margin (its limit is an ASSERT of memory.x: an image over it does not link) and the 10 largest fast-region symbols.
+# Memory functions (memmove, memcpy, memset, memclr, memcmp, bcmp and their __aeabi forms) must not
+# reach themselves by calls or tail jumps: the compiler turns a copy loop inside one into a call
+# of itself and the image hangs at the first use.
 # Usage: sh toolchain/flash/stack_frames.sh [ELF]   (default mcu/target/thumbv7em-none-eabihf/release/hds307s-fw)
 [ -n "$1" ] && ELF=$(realpath "$1")
 cd "$(dirname "$0")/../.." || exit 1   # the directory that holds mcu/ and toolchain/ (relative paths below)
@@ -73,6 +76,8 @@ arm-none-eabi-nm "$ELF" | awk -v min=$STACKMIN '$3=="_stack_end"{e=strtonum("0x"
         printf "%s stack: guard base _stack_end 0x%08x + %d B, _stack_start 0x%08x, stack total %d B (limit >= %d B, margin %d B)\n", (ok ? "PASS" : "FAIL"), e, g, t, tot, min, tot - min; exit (ok ? 0 : 1) }' || rc=1
 # Hot path: no slow-flash callee reachable from screen::draw / Sweep::step outside the allow-list
 python3 toolchain/flash/hot_calls.py "$ELF" --memx mcu/fw/memory.x || rc=1   # + HOT-ALLOWLIST: the memory.x allow-list block must equal the walk
+# Memory functions: none reaches itself
+python3 -I toolchain/flash/mem_self_call.py "$ELF" || rc=1
 # Per-sample / per-pass helpers (MUST_INLINE) called out of line on the hot path
 python3 toolchain/flash/hot_calls.py "$ELF" --inline || rc=1
 # MCU arch gate incl. check 6 (placement on this fresh release ELF; the host test skips check 6)
