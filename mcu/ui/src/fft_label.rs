@@ -265,13 +265,14 @@ impl FftLabel {
         }
     }
 
-    /// The trace the peak table reads: CH1's, CH2's only in a CH1+CH2 view with CH1 off or without a run.
+    /// The trace the peak table reads: CH1's, CH2's only in a CH1+CH2 view with CH1 off or without
+    /// a run and CH2 on (the title never names a channel that is off).
     pub fn table_lane(
         f: &Fft,
         ch_on: [bool; 2],
         traces: &[scope_core::fft_view::Trace; 2],
     ) -> usize {
-        usize::from(f.source.is_both() && !(ch_on[0] && traces[0].is_valid()))
+        usize::from(f.source.is_both() && ch_on[1] && !(ch_on[0] && traces[0].is_valid()))
     }
 
     /// The peak table `table` of lane `lane` (`table_lane`): `Block::FftPeaks`; the title names
@@ -770,6 +771,19 @@ mod tests {
         }
     }
 
+    /// The peak table's channel is one that is on: CH1+CH2 with CH1 on, CH2 off and no run yet
+    /// reads CH1, not CH2.
+    #[test]
+    fn table_lane_never_names_a_channel_that_is_off() {
+        use scope_core::fft_view::Trace;
+        let f = Fft { on: true, source: fft::Source::Both { next_ch2: false }, ..Fft::default() };
+        let no_run = [Trace::new(), Trace::new()];
+        assert_eq!(FftLabel::table_lane(&f, [true, false], &no_run), 0, "CH2 is off");
+        assert_eq!(FftLabel::table_lane(&f, [false, true], &no_run), 1, "CH1 is off");
+        assert_eq!(FftLabel::table_lane(&f, [true, true], &no_run), 1, "CH1 has no run");
+        assert_eq!(FftLabel::table_lane(&f, [false, false], &no_run), 0, "no channel on");
+    }
+
     /// Every text of the label fits its buffer (`Line`): source x window x timebase x depth x unit, with extreme peaks and
     /// the peak table; the longest text still sits inside the screen (drawn panel left of the trace-area right edge).
     #[test]
@@ -829,8 +843,9 @@ mod tests {
                             for l in
                                 [top, top.with_table(0, fft_peaks::build(&traces[0], &f, rate))]
                             {
-                                let mut lines: [Line; 10] = [Line::new(); 10];
-                                l.line1(&mut lines[0]).unwrap_or_else(|_| {
+                                // the drawing's buffers: title `Line`, the rows below `Text24`
+                                let (mut title, mut lines) = (Line::new(), [Text24::new(); 10]);
+                                l.line1(&mut title).unwrap_or_else(|_| {
                                     panic!("line1 {source:?} {window:?} tb {tb}")
                                 });
                                 if !matches!(l.body, Body::Table(..)) {
@@ -850,14 +865,10 @@ mod tests {
                                     }
                                 }
                                 // a cut title would end in a partial unit: "/div" is always the end
-                                assert!(
-                                    lines[0].as_str().ends_with("/div"),
-                                    "{:?}",
-                                    lines[0].as_str()
-                                );
-                                longest = longest.max(
-                                    lines.iter().map(|t| text_width(t.as_str())).max().unwrap(),
-                                );
+                                assert!(title.as_str().ends_with("/div"), "{:?}", title.as_str());
+                                let rows = lines.iter().map(|t| text_width(t.as_str()));
+                                longest = longest.max(rows.max().unwrap());
+                                longest = longest.max(text_width(title.as_str()));
                                 n += 1;
                             }
                         }
