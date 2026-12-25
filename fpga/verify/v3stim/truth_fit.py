@@ -59,13 +59,20 @@ class Model:
 
 
 def ramp_fit(lanes, tables, sh, unit, part=None):
-    """(fault or None, text): the units part = (first, end) of every lane (default all) equal the model at one common phase =
-    the clock of the ramp at the first beat of the first unit judged. A fault names the first sample at which no phase is
-    left: got, and want at a phase that fits everything before it."""
+    """(fault or None, text) of ramp_phases"""
+    return ramp_phases(lanes, tables, sh, unit, part)[:2]
+
+
+def ramp_phases(lanes, tables, sh, unit, part=None):
+    """(fault or None, text, phases): the units part = (first, end) of every lane (default all)
+    equal the model at one common phase = the clock of the ramp at the first beat of the first
+    unit judged; phases = every phase that fits (modulo the ramp period). A fault names the
+    first sample at which no phase is left: got, and want at a phase that fits everything
+    before it."""
     first, end = part or (0, len(lanes[0]) // unit.size)
     if len(lanes) != len(tables) or not 0 <= first < end or any(len(v) < end * unit.size for v in lanes):
         return "no fit: %d lanes (want %d), units %d..%d of %s samples" % (
-            len(lanes), len(tables), first, end, [len(v) for v in lanes]), ""
+            len(lanes), len(tables), first, end, [len(v) for v in lanes]), "", []
     models, phases = [Model(t, sh, unit) for t in tables], None
     for g in range(first, end):
         for li, (v, m) in enumerate(zip(lanes, models)):
@@ -73,12 +80,14 @@ def ramp_fit(lanes, tables, sh, unit, part=None):
             got = tuple(v[at:at + unit.size])
             left = [p for p in (m.starts(got) if phases is None else phases) if m.at(p + ahead) == got]
             if not left:
-                want = "no unit of the ramp" if phases is None else "%s at phase %d" % (m.at(phases[len(phases) // 2] + ahead),
-                                                                                       phases[len(phases) // 2])
-                return "lane %d sample %d: got %s, want %s" % (li, at, got, want), ""
+                mid = phases[len(phases) // 2] if phases else None
+                want = "no unit of the ramp" if phases is None else \
+                    "%s at phase %d" % (m.at(mid + ahead), mid)
+                return "lane %d sample %d: got %s, want %s" % (li, at, got, want), "", []
             phases = left
-    return None, "%d %s at ramp clock %d%s" % (end - first, "samples" if unit.size == 1 else "pairs", phases[0],
-                                               "" if len(phases) == 1 else " (%d phases fit)" % len(phases))
+    return None, "%d %s at ramp clock %d%s" % (
+        end - first, "samples" if unit.size == 1 else "pairs", phases[0],
+        "" if len(phases) == 1 else " (%d phases fit)" % len(phases)), phases
 
 
 def zip_wraps(v):
