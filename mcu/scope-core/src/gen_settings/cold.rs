@@ -343,10 +343,11 @@ impl GenSettings {
                 if ampl > AMPL_MIN_MV { ampl.min(i32::from(u16::MAX)) as u16 } else { 0 };
             self.collapse_to_dc_levels();
         } else {
-            self.reclamp_levels(); // the amplitude limit depends on the frequency
-            if kept.dc_ampl != 0 {
-                self.set(Field::Ampl, i64::from(kept.dc_ampl)); // Go in DC, left during the sweep
-            }
+            // The amplitude limit depends on the frequency: the amplitude of Go (in DC the one
+            // held) takes what the peak leaves around the centre kept, as `set` Ampl does, then
+            // a centre beyond the peak is cut.
+            self.set(Field::Ampl, i64::from(kept.go_ampl()));
+            self.reclamp_levels();
         }
     }
 }

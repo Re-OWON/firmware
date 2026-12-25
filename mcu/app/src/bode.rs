@@ -768,6 +768,40 @@ mod tests {
         }
     }
 
+    /// DC selected during the sweep (Go in Sine 4000 mV, or in DC with 4000 mV held), the Offset
+    /// set in it, Sine selected again: the generator shows 1000 mV around 2000 mV, a record
+    /// written then and the generator after the end hold the same (not 2500 mV around 1250 mV).
+    #[test]
+    fn a_sweep_left_to_sine_keeps_the_offset_and_the_record_agrees() {
+        for go_in_dc in [false, true] {
+            let mut before = GenSettings::new();
+            before.set_high_z(true);
+            before.set(Field::Ampl, 4000);
+            if go_in_dc {
+                before.set_kind(GenKind::Dc);
+            }
+            before.on = true;
+            let mut u = go_from(before, 1, 1);
+            tick(&mut u, false);
+            if !go_in_dc {
+                user_gens(&mut u, |g| g.set_kind(GenKind::Dc));
+            }
+            user_gens(&mut u, |g| {
+                g.set(Field::Offset, 2000);
+            });
+            user_gens(&mut u, |g| g.set_kind(GenKind::Sine));
+            let recorded = recorded_gen(&u.app);
+            run_to_end(&mut u);
+            let got = (u.app.gen.kind, u.app.gen.get(Field::Ampl), u.app.gen.get(Field::Offset));
+            assert_eq!(got, (GenKind::Sine, 1000, 2000), "dc {go_in_dc}");
+            assert_eq!(recorded_gen(&u.app), recorded, "the record after the end, dc {go_in_dc}");
+            let mut h = GenSettings::new();
+            h.set_high_z(true);
+            assert!(h.restore(&recorded));
+            assert_eq!((h.get(Field::Ampl), h.get(Field::Offset)), (1000, 2000), "restored");
+        }
+    }
+
     /// Go in DC with 1000 mV held before it, Sine selected during the sweep: the end gives 1000 mV.
     #[test]
     fn a_sweep_left_to_sine_from_dc_gives_the_amplitude_held() {
