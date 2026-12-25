@@ -1,5 +1,7 @@
 //! A halt (STALL) and the packet buffers are kept apart: reading or writing does not end a halt,
 //! and the end of a halt does not give a buffer with an unread packet back to the host.
+//! The host chooses the endpoint of SET_FEATURE / CLEAR_FEATURE(ENDPOINT_HALT): a number or
+//! direction without a buffer reaches no register.
 
 mod model;
 
@@ -7,6 +9,8 @@ use model::fw::{Bus, DEVICE_DESCRIPTOR_LENGTH, Fw, GET_DEVICE_DESCRIPTOR, PASS_U
 use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
 use usb_device::UsbError;
 use usb_device::endpoint::{EndpointIn, EndpointOut};
+use usbd::Hardware;
+use usbd::registers::CONTROL;
 
 const VERIFIED_HARDWARE: Variant = Variant {
     setup: SetupWhileRxPending::AcceptUnflagged,
@@ -96,4 +100,51 @@ fn endpoint_zero_answers_the_request_after_a_refused_one() {
     assert_eq!(fw.host_setup(GET_DEVICE_DESCRIPTOR), Handshake::Ack);
     let data = fw.finish_control_in(GET_DEVICE_DESCRIPTOR, true, DEVICE_DESCRIPTOR_LENGTH);
     assert!(model::fw::is_device_descriptor(&data), "{data:?}");
+}
+
+/// Endpoint registers 1 to 7 and the control register (endpoint 0 changes with every request).
+fn registers_beyond_endpoint_zero(fw: &Fw) -> Vec<u16> {
+    let mut registers: Vec<u16> = (1..8).map(|ep| fw.model().endpoint_register(ep)).collect();
+    registers.push(fw.model().read_register(CONTROL));
+    registers
+}
+
+/// GET_STATUS(endpoint): bit 0 = halted.
+fn endpoint_status(fw: &mut Fw, index: u8) -> Option<Vec<u8>> {
+    let request = [0x82, 0x00, 0, 0, index, 0, 2, 0];
+    let acked = fw.host_setup(request) == Handshake::Ack;
+    fw.finish_control_in(request, acked, 2)
+}
+
+/// 5 and 15: no class uses them; 0x85: the IN direction of 5.
+#[test]
+fn a_halt_request_for_an_endpoint_nobody_allocated_changes_no_register() {
+    for index in [0x05u8, 0x85, 0x0f, 0x8f] {
+        let Endpoints { mut fw, out, .. } = boot();
+        let before = registers_beyond_endpoint_zero(&fw);
+        for feature in [0x03u8, 0x01] {
+            let request = [0x02, feature, 0, 0, index, 0, 0, 0];
+            assert!(fw.control_no_data(&mut [], request), "{request:?}");
+            assert_eq!(registers_beyond_endpoint_zero(&fw), before, "{request:?}");
+        }
+        assert_eq!(endpoint_status(&mut fw, index), Some(vec![0, 0]), "{index:#x} is not halted");
+        assert_eq!(fw.host_out(out.address().index(), &[1; 8]), Handshake::Ack, "{index:#x}");
+    }
+}
+
+/// Endpoint 1 has an OUT buffer only: the IN direction of the number is no endpoint.
+#[test]
+fn a_halt_request_for_a_direction_without_a_buffer_changes_no_register() {
+    let (peripheral, bus) = allocator(VERIFIED_HARDWARE);
+    let out = bus.bulk::<usb_device::endpoint::Out>(64);
+    let mut fw = Fw::build(peripheral, bus);
+    fw.bus_reset();
+    let before = registers_beyond_endpoint_zero(&fw);
+    for feature in [0x03u8, 0x01] {
+        let request = [0x02, feature, 0, 0, 0x81, 0, 0, 0];
+        assert!(fw.control_no_data(&mut [], request), "{request:?}");
+        assert_eq!(registers_beyond_endpoint_zero(&fw), before, "{request:?}");
+    }
+    assert_eq!(endpoint_status(&mut fw, 0x81), Some(vec![0, 0]));
+    assert_eq!(fw.host_out(out.address().index(), &[1; 8]), Handshake::Ack);
 }

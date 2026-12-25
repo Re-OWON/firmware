@@ -74,6 +74,12 @@ impl<H: Hardware> UsbBus<H> {
         &self.peripheral.hardware
     }
 
+    /// The packet buffer of `ep_addr`'s direction, `None` for an endpoint nobody allocated.
+    fn buffer(&self, ep_addr: EndpointAddress) -> Option<Buffer> {
+        let ep = self.endpoints.get(ep_addr.index())?;
+        if ep_addr.is_in() { ep.in_buffer } else { ep.out_buffer }
+    }
+
     fn epr(&self, index: usize) -> u16 {
         self.hw().read_register(endpoint_register(index))
     }
@@ -345,9 +351,7 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
 
     fn write(&self, ep_addr: EndpointAddress, buf: &[u8]) -> Result<usize> {
         let index = ep_addr.index();
-        let Some(buffer) =
-            self.endpoints.get(index).and_then(|ep| ep.in_buffer).filter(|_| ep_addr.is_in())
-        else {
+        let Some(buffer) = self.buffer(ep_addr) else {
             return Err(UsbError::InvalidEndpoint);
         };
         if buf.len() > buffer.capacity {
@@ -373,9 +377,7 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
 
     fn read(&self, ep_addr: EndpointAddress, buf: &mut [u8]) -> Result<usize> {
         let index = ep_addr.index();
-        let Some(buffer) =
-            self.endpoints.get(index).and_then(|ep| ep.out_buffer).filter(|_| ep_addr.is_out())
-        else {
+        let Some(buffer) = self.buffer(ep_addr) else {
             return Err(UsbError::InvalidEndpoint);
         };
         if index == 0 {
@@ -385,9 +387,11 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         }
     }
 
+    /// A halt request for an endpoint number or direction without a buffer (the host chooses
+    /// the number) changes no register.
     fn set_stalled(&self, ep_addr: EndpointAddress, stalled: bool) {
         self.peripheral.update(|latches| {
-            if self.is_stalled(ep_addr) == stalled {
+            if self.buffer(ep_addr).is_none() || self.is_stalled(ep_addr) == stalled {
                 return;
             }
             let index = ep_addr.index();
@@ -405,6 +409,9 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
     }
 
     fn is_stalled(&self, ep_addr: EndpointAddress) -> bool {
+        if self.buffer(ep_addr).is_none() {
+            return false;
+        }
         let epr = self.epr(ep_addr.index());
         let status = match ep_addr.direction() {
             UsbDirection::In => status_tx(epr),
