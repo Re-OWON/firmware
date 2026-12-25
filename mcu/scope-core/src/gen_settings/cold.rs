@@ -97,7 +97,7 @@ impl GenSettings {
         self.reclamp_f2();
     }
 
-    /// The largest `f2_hz` that the output reaches in the field's reading at the present shape and
+    /// The largest Stop / Deviation that the output reaches at the present shape and
     /// carrier: the deviation keeps fc - dev and fc + dev inside the shape's range, the sweep stops
     /// at the shape's top frequency.
     pub(super) fn f2_limit_hz(&self, f: ModField) -> u32 {
@@ -108,18 +108,18 @@ impl GenSettings {
         }
     }
 
-    /// Invariant: `f2_hz` is the value of the output. In Sweep (Stop) and FM (Deviation) it is cut
-    /// to `f2_limit_hz`, so the screen and SCPI show what the output does; in a mode without it
-    /// the value is kept for the mode that has it (it is cut when the mode starts). Called by every
-    /// way to a new mode, shape, carrier or value.
+    /// Invariant: in Sweep the Stop and in FM the Deviation is the value of the output, cut to its
+    /// own `f2_limit_hz`, so the screen and SCPI show what the output does. A mode leaves the value
+    /// it does not have alone (that one is cut when its mode starts). Called by every way to a new
+    /// mode, shape, carrier or value.
     pub(super) fn reclamp_f2(&mut self) {
         let field = match self.modulation.mode() {
             ModMode::Sweep => ModField::Stop,
             ModMode::Fm => ModField::Dev,
             _ => return,
         };
-        let capped = self.modulation.f2_hz().min(self.f2_limit_hz(field));
-        self.modulation.set_f2_hz(capped);
+        let capped = self.modulation.get(field).min(i64::from(self.f2_limit_hz(field)));
+        self.modulation.set(field, capped, self.f_uhz);
     }
 
     /// Set a field (clamped to the shape's / load's limits; dependent values follow). False when

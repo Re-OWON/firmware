@@ -934,7 +934,7 @@ mod tests {
 
     #[test]
     fn gen_mod_size_and_default() {
-        assert_eq!(core::mem::size_of::<GenMod>(), 24);
+        assert_eq!(core::mem::size_of::<GenMod>(), 28);
         assert_eq!(GenSettings::new().modulation.mode(), ModMode::Off);
         assert_eq!(GenSettings::new().modulation, GenMod::default());
         // modulation settings do not change what the load gate sees
@@ -1114,7 +1114,7 @@ mod tests {
         s.set(Field::Ampl, 5000);
         assert_eq!(s.gen().ampl_mv, 5000);
         // the mode switch to a sweep ending at 40 MHz (clamped to 30 MHz) re-clamps the level, GEN? reads it back
-        s.modulation.set_f2_hz(40_000_000);
+        s.modulation.set_stop_hz(40_000_000);
         s.set_mod_mode(ModMode::Sweep);
         assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m30, held));
         assert_eq!(i64::from(s.ampl_max()), i64::from(held));
@@ -1124,24 +1124,24 @@ mod tests {
         s.set(Field::Ampl, 5000);
         assert_eq!(s.gen().ampl_mv, 5000);
         // a stop below the flat knots keeps 5000; raising it through the settings call re-clamps
-        s.modulation.set_f2_hz(10_000_000);
+        s.modulation.set_stop_hz(10_000_000);
         s.set_mod_mode(ModMode::Sweep);
         assert_eq!(s.gen().ampl_mv, 5000);
-        s.modulation.set_f2_hz(30_000_000);
+        s.modulation.set_stop_hz(30_000_000);
         s.reclamp_levels();
         assert_eq!(s.gen().ampl_mv, held);
         // FM at 29 MHz, deviation 2 MHz (cut to the 1 MHz room): 28..30 MHz
         s.set_mod_mode(ModMode::Off);
         s.set(Field::Freq, 29_000_000_000_000);
         s.set(Field::Ampl, 5000);
-        s.modulation.set_f2_hz(2_000_000);
+        s.modulation.set_stop_hz(2_000_000);
         s.set_mod_mode(ModMode::Fm);
         assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m30, held));
         // FM at 10 MHz keeps 5000
         s.set_mod_mode(ModMode::Off);
         s.set(Field::Freq, 10_000_000_000_000);
         s.set(Field::Ampl, 5000);
-        s.modulation.set_f2_hz(1_000_000);
+        s.modulation.set_dev_hz(1_000_000);
         s.set_mod_mode(ModMode::Fm);
         assert_eq!(s.gen().ampl_mv, 5000);
     }
@@ -1342,18 +1342,18 @@ mod tests {
         let mut s = GenSettings::new();
         s.set_mod_mode(ModMode::Fm);
         let lim = GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
-        assert_eq!((s.modulation().f2_hz(), lim), (999, 999));
+        assert_eq!((s.modulation().dev_hz(), lim), (999, 999));
         // a set above the limit and a lower carrier cut it as well
         s.set(Field::Freq, 10_000_000_000_000);
         s.set_mod(ModField::Dev, 30_000_000);
         let lim = GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
-        assert_eq!(s.modulation().f2_hz(), lim);
+        assert_eq!(s.modulation().dev_hz(), lim);
         s.set(Field::Freq, 2_000_000_000);
-        assert_eq!(s.modulation().f2_hz(), 1999);
+        assert_eq!(s.modulation().dev_hz(), 1999);
         s.set(Field::Period, 10_000); // 100 kHz carrier: the deviation 1999 fits and stays
-        assert_eq!(s.modulation().f2_hz(), 1999);
+        assert_eq!(s.modulation().dev_hz(), 1999);
         s.set(Field::Period, 1_000_000); // 1 kHz
-        assert_eq!(s.modulation().f2_hz(), 999);
+        assert_eq!(s.modulation().dev_hz(), 999);
     }
 
     /// A sweep stops at the shape's top frequency: a Stop above it is cut at the set, at the step
@@ -1364,17 +1364,17 @@ mod tests {
         s.set_kind(Kind::Ramp);
         s.set_mod_mode(ModMode::Sweep);
         assert!(s.step_mod(ModField::Stop, 30_000_000));
-        assert_eq!(s.modulation().f2_hz(), 1_000_000);
+        assert_eq!(s.modulation().stop_hz(), 1_000_000);
         assert!(!s.step_mod(ModField::Stop, 1), "at the limit the step reports not changed");
         s.set_mod(ModField::Stop, 30_000_000);
-        assert_eq!(s.modulation().f2_hz(), 1_000_000);
+        assert_eq!(s.modulation().stop_hz(), 1_000_000);
         let mut s = GenSettings::new();
         s.set_mod_mode(ModMode::Sweep);
         s.set_mod(ModField::Stop, 30_000_000);
-        let stop = s.modulation().f2_hz();
+        let stop = s.modulation().stop_hz();
         assert_eq!(u64::from(stop), s.shape().max_uhz().min(30_000_000_000_000) / 1_000_000);
         s.set_kind(Kind::Ramp);
-        assert_eq!(s.modulation().f2_hz(), 1_000_000);
+        assert_eq!(s.modulation().stop_hz(), 1_000_000);
     }
 
     /// In a mode without the value (Off, AM, Burst) nothing is cut; the mode that has it cuts.
@@ -1382,11 +1382,39 @@ mod tests {
     fn a_mode_without_a_stop_or_deviation_keeps_the_value() {
         let mut s = GenSettings::new();
         s.set_mod(ModField::Dev, 30_000_000);
-        assert_eq!(s.modulation().f2_hz(), 30_000_000);
+        assert_eq!(s.modulation().dev_hz(), 30_000_000);
         s.set_mod_mode(ModMode::Am);
-        assert_eq!(s.modulation().f2_hz(), 30_000_000);
+        assert_eq!(s.modulation().dev_hz(), 30_000_000);
         s.set_mod_mode(ModMode::Fm);
-        assert_eq!(s.modulation().f2_hz(), 999);
+        assert_eq!(s.modulation().dev_hz(), 999);
+    }
+
+    /// The Mod row stepped from Sweep through every other mode back to Sweep: FM cuts its own
+    /// Deviation, the Stop is the one set.
+    #[test]
+    fn the_stop_survives_a_pass_through_fm() {
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Sweep);
+        s.set_mod(ModField::Stop, 1_000_000);
+        for (mode, dev) in [
+            (ModMode::Am, 10_000),
+            (ModMode::Fm, 999),
+            (ModMode::Burst, 999),
+            (ModMode::Off, 999),
+            (ModMode::Sweep, 999),
+        ] {
+            s.set_mod_mode(mode);
+            let m = s.modulation();
+            assert_eq!((m.get(ModField::Stop), m.get(ModField::Dev)), (1_000_000, dev), "{mode:?}");
+        }
+        let (lo, hi) =
+            crate::gen_mod::mod_reach(s.f_uhz(), s.shape().max_uhz(), s.modulation());
+        assert_eq!((lo, hi), (1_000_000_000, 1_000_000_000_000), "the output sweeps to the Stop");
+        // the Deviation is as safe from the Sweep mode's limit
+        s.set(Field::Freq, 10_000_000_000_000);
+        s.set_mod(ModField::Dev, 2_000_000);
+        s.set_kind(Kind::Ramp); // 1 MHz at most
+        assert_eq!(s.modulation().get(ModField::Dev), 2_000_000);
     }
 
     /// The carrier before the deviation: the deviation set is the deviation kept. A deviation set
@@ -1397,14 +1425,14 @@ mod tests {
         s.set_mod_mode(ModMode::Fm);
         s.set(Field::Freq, 1_000_000_000_000); // 1 MHz
         s.set_mod(ModField::Dev, 50_000);
-        assert_eq!(s.modulation().f2_hz(), 50_000);
+        assert_eq!(s.modulation().dev_hz(), 50_000);
         // a whole modulation taken (console `GEN MOD`) is cut as well
         let mut m = *s.modulation();
         m.set_mode(ModMode::Fm);
-        m.set_f2_hz(30_000_000);
+        m.set_dev_hz(30_000_000);
         s.set(Field::Freq, 1_000_000_000);
         s.set_modulation(m);
-        assert_eq!(s.modulation().f2_hz(), 999);
+        assert_eq!(s.modulation().dev_hz(), 999);
     }
 
     /// Samples of the output table at or above the middle: the pulse width the output has.

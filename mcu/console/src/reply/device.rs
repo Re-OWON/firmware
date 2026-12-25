@@ -87,9 +87,9 @@ pub fn gen_mod(m: &scope_core::gen_settings::GenMod) -> impl ReplyText + '_ {
         r.ws(&words![m.mode().wire_code()]);
         match m.mode() {
             ModMode::Off => {}
-            ModMode::Sweep => r.ws(&words![m.f2_hz(), m.sweep_time_ms(), m.log()]),
+            ModMode::Sweep => r.ws(&words![m.stop_hz(), m.sweep_time_ms(), m.log()]),
             ModMode::Am => r.ws(&words![m.depth(), m.rate_dhz()]),
-            ModMode::Fm => r.ws(&words![m.f2_hz(), m.rate_dhz()]),
+            ModMode::Fm => r.ws(&words![m.dev_hz(), m.rate_dhz()]),
             ModMode::Burst => {
                 r.ws(&words![m.count(), m.burst_period_us(), m.manual()]);
             }
@@ -651,7 +651,7 @@ mod tests {
         let mut w = GenMod::new();
         w.set_depth(u32::MAX);
         w.set_count(u32::MAX, u64::MAX);
-        w.set_f2_hz(u32::MAX);
+        w.set_dev_hz(u32::MAX);
         w.set_rate_dhz(u32::MAX);
         w.set_sweep_time_ms(u32::MAX);
         w.set_burst_period_us(u32::MAX, 0);

@@ -1757,7 +1757,7 @@ fn gen_mod_nodes_round_trip() {
     b.run(":FUNC:SWE:SPAC LOG");
     assert_eq!(b.run(":FUNC:SWE:STOP?;TIME?;SPAC?"), "2.500000e+03;2.500000e+00;LOG");
     assert_eq!(
-        (b.app.gen.modulation().f2_hz(), b.app.gen.modulation().sweep_time_ms()),
+        (b.app.gen.modulation().stop_hz(), b.app.gen.modulation().sweep_time_ms()),
         (2500, 2500)
     );
     b.run(":FUNC:SWE:SPAC LINear");

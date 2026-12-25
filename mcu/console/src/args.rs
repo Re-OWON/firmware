@@ -157,7 +157,7 @@ impl GenModCmd {
             GenModCmd::Off => m.set_mode(ModMode::Off),
             GenModCmd::Sweep { stop_hz, time_ms, log } => {
                 m.set_mode(ModMode::Sweep);
-                m.set_f2_hz(stop_hz);
+                m.set_stop_hz(stop_hz);
                 m.set_sweep_time_ms(time_ms);
                 m.set_log(log);
             }
@@ -168,7 +168,7 @@ impl GenModCmd {
             }
             GenModCmd::Fm { dev_hz, rate_dhz } => {
                 m.set_mode(ModMode::Fm);
-                m.set_f2_hz(dev_hz);
+                m.set_dev_hz(dev_hz);
                 m.set_rate_dhz(rate_dhz);
             }
             GenModCmd::Burst { cycles, period_us } => {

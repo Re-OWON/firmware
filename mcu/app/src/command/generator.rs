@@ -57,10 +57,15 @@ pub(crate) struct TypeCut {
     after: (u64, u32, ModMode),
 }
 
+/// The deviation in FM, else the sweep stop.
+fn f2_hz(m: &scope_core::gen_mod::GenMod) -> u32 {
+    if m.mode() == ModMode::Fm { m.dev_hz() } else { m.stop_hz() }
+}
+
 impl TypeCut {
     pub(crate) fn new(before: &GenSettings, now: &GenSettings) -> Self {
         let (b, n) = (before.modulation(), now.modulation());
-        Self { before: (before.f_uhz(), b.f2_hz()), after: (now.f_uhz(), n.f2_hz(), n.mode()) }
+        Self { before: (before.f_uhz(), f2_hz(b)), after: (now.f_uhz(), f2_hz(n), n.mode()) }
     }
 
     /// Which of the frequency and the f2 (with its mode) `s` still holds as the Type change left
@@ -68,7 +73,7 @@ impl TypeCut {
     fn kept(&self, s: &GenSettings) -> (bool, bool) {
         let m = s.modulation();
         let (f, f2, mode) = self.after;
-        (s.f_uhz() == f, m.f2_hz() == f2 && m.mode() == mode)
+        (s.f_uhz() == f, f2_hz(m) == f2 && m.mode() == mode)
     }
 
     /// The frequency and / or the f2 of `before` into `s` (clamped to its shape), as `kept` says.
