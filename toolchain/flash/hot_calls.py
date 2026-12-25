@@ -45,7 +45,7 @@ ALLOW = {
     r'pass::screen::seg_sync': 'idle draw passes only; returns at once unless segments are in use or HOR page 3 shows (cold by design, memory.x)',
     r'^ui::event_list::|decode::job::(key::Key>::listing_part|Page>::pages|DecodeJob>::page|DecodeJob>::set_page)\b': 'decode event list: the table draws only while Decode > List is On; view / drawn_key / page / set_page / listing_part are a few compares per pass or per decode start (memory.x cold block)',
     # Crate + function name, any module path in between: a pure module move (B42 menu.rs -> menu/draw.rs) keeps matching.
-    r'^ui::(\w+::)*((about|fpga_image)::cold::draw|cold::selfcal_panel)$': 'modal screens (About, FPGA image, self-cal panel): no trace / measure load while shown',
+    r'^ui::(\w+::)*((about|fpga_image)::cold::draw|cold::(selfcal_panel|panel_draw))$': 'modal screens (About, FPGA image, self-cal and confirm panel): drawn only while shown',
 }
 
 
