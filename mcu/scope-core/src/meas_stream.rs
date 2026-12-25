@@ -327,8 +327,8 @@ impl PairEdges {
 }
 
 /// The high parts longer than 1 / `NOISE_WIDTH` of the longest one so far, and the times of their
-/// rising edges. Noise larger than hyst crosses mid several times at a slow edge: the parts between these
-/// crossings are short, the one of each cycle is long.
+/// rising edges. Noise larger than hyst crosses mid several times at a slow edge: the parts between
+/// these crossings are short, the one of each cycle is long.
 #[derive(Clone, Copy, Debug, Default)]
 struct LongHighs {
     longest: i32,
