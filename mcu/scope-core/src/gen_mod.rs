@@ -496,6 +496,7 @@ mod tests {
     use crate::gen::tests::cal;
     use crate::gen::{Load, band_gain, regs};
     use recorded::recorded;
+    mod ramp_table;
 
     fn amp_oc_mod(cal: &GenCal, g: &Gen, m: &GenMod) -> u32 {
         u32::from(mod_amplitude(cal, g, m).get())

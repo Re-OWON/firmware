@@ -242,6 +242,84 @@ module tb_gen;
     end
   endtask
 
+  // ---- model of the ramp (docs/42, section Ramp) and of the wave behind it: the rows and the slope table in, one complete add
+  // per tick, the code of every clock out. Plain playback only, offset 0, no noise, table `pat` / `jflag`
+  reg [15:0] rm_word [0:511]; integer rm_wi;
+  reg rm_load = 0, rm_clear = 0, rm_zero = 0, rm_on = 0, rm_first = 0, rm_chk = 0;
+  reg [47:0] rm_step = 0; reg [27:0] rm_gain = 0;             // 8 and 12 fraction bits
+  reg [39:0] rm_phase = 0, rm_step0 = 0; reg [15:0] rm_gain0 = 0, rm_clocks = 0, rm_left = 0, rm_ticks = 0, rm_tick = 0;
+  reg [6:0] rm_last = 0, rm_seg = 0;
+  reg [12:0] rm_idx [1:13]; reg [15:0] rm_g [1:5]; integer rm_k;   // the code comes 13 clocks after its index, 5 after its gain
+  wire [12:0] rm_index = rm_zero ? 13'd0 : rm_phase[39:27];
+  wire [15:0] rm_w0 = rm_word[{rm_seg, 2'd0}], rm_w1 = rm_word[{rm_seg, 2'd1}], rm_w2 = rm_word[{rm_seg, 2'd2}], rm_w3 = rm_word[{rm_seg, 2'd3}];
+  wire [47:0] rm_step_to = rm_step + {{8{rm_w2[7]}}, rm_w2[7:0], rm_w1, rm_w0};
+  wire [27:0] rm_gain_to = rm_gain + {{4{rm_w3[15]}}, rm_w3, rm_w2[15:8]};
+  wire rm_wrap = rm_tick == rm_ticks && rm_seg == rm_last;
+  integer rm_moves = 0, rm_wraps = 0;                          // ticks and table ends since the last apply
+  always @(posedge clk) begin
+    rm_load <= cmd[`C_CMD_GEN_APPLY]; rm_clear <= rm_load && wd[0]; rm_zero <= rm_clear; rm_first <= 0;
+    rm_phase <= rm_zero ? 40'd0 : rm_phase + rm_step[47:8];
+    if (rm_load) begin
+      rm_step <= {`F_GEN_PHASE, 8'd0}; rm_gain <= {`F_GEN_GAIN, 12'd0}; rm_step0 <= `F_GEN_PHASE; rm_gain0 <= `F_GEN_GAIN;
+      rm_clocks <= `F_GEN_RAMP_CLOCKS; rm_left <= `F_GEN_RAMP_CLOCKS; rm_ticks <= `F_GEN_RAMP_TICKS; rm_last <= `F_GEN_RAMP_LAST;
+      rm_on <= (`F_GEN_MODE >> 5) & 1; rm_tick <= 0; rm_seg <= 0; rm_moves <= 0; rm_wraps <= 0;
+    end else if (rm_on && rm_left != 0) rm_left <= rm_left - 1;
+    else if (rm_on) begin
+      rm_left <= rm_clocks; rm_moves <= rm_moves + 1; rm_wraps <= rm_wraps + rm_wrap;
+      rm_step <= rm_wrap ? {rm_step0, 8'd0} : rm_step_to; rm_gain <= rm_wrap ? {rm_gain0, 12'd0} : rm_gain_to;
+      rm_tick <= rm_tick == rm_ticks ? 16'd0 : rm_tick + 1; rm_first <= rm_tick == rm_ticks;
+      if (rm_tick == rm_ticks) rm_seg <= rm_wrap ? 7'd0 : rm_seg + 1;
+    end
+    rm_idx[1] <= rm_index; for (rm_k = 2; rm_k <= 13; rm_k = rm_k + 1) rm_idx[rm_k] <= rm_idx[rm_k - 1];
+    rm_g[1] <= rm_gain[27:12]; for (rm_k = 2; rm_k <= 5; rm_k = rm_k + 1) rm_g[rm_k] <= rm_g[rm_k - 1];
+  end
+  function [13:0] rm_code(input [12:0] a, input [15:0] g);
+    integer t; begin
+      t = wave_of(pat[a[12:3]], pat[(a[12:3] + 1) % 1024], {jflag[(a[12:3] + 1) % 1024], 3'd7}, a[2:0]);
+      t = (t - 8192) * $signed({1'b0, g}); rm_code = (t >>> 16) + 8192; end
+  endfunction
+  // every clock: rm_cerr = codes that are not the model's; rm_verr = clocks in which the block's step or gain is not the
+  // model's; rm_pair = clocks with a (step, gain) other than the two of the pair rows
+  integer rm_cerr = 0, rm_verr = 0, rm_pair = 0; reg [55:0] rm_pa = 0, rm_pb = 0;
+  always @(negedge clk) if (rm_chk) begin
+    if (code != rm_code(rm_idx[13], rm_g[5])) begin
+      if (rm_cerr < 3) $display("INFO ramp code %0d exp %0d, segment %0d tick %0d", code, rm_code(rm_idx[13], rm_g[5]), rm_seg, rm_tick);
+      rm_cerr = rm_cerr + 1; end
+    if (dut.ramp.step != rm_step[47:8] || dut.ramp.gain != rm_gain[27:12]) begin
+      if (rm_verr < 3) $display("INFO ramp step %h gain %h exp %h %h, segment %0d tick %0d", dut.ramp.step, dut.ramp.gain,
+                                rm_step[47:8], rm_gain[27:12], rm_seg, rm_tick);
+      rm_verr = rm_verr + 1; end
+    rm_pair = rm_pair + ({dut.ramp.step, dut.ramp.gain} != rm_pa && {dut.ramp.step, dut.ramp.gain} != rm_pb);
+  end
+  task ramp_slope(input integer seg, input [39:0] step_slope, input [23:0] gain_slope);   // into the model's table
+    begin rm_word[4 * seg] = step_slope[15:0]; rm_word[4 * seg + 1] = step_slope[31:16];
+      rm_word[4 * seg + 2] = {gain_slope[7:0], step_slope[39:32]}; rm_word[4 * seg + 3] = gain_slope[23:8]; end
+  endtask
+  task ramp_load(input integer segments);                      // the ramp must be off: the block's table = the model's
+    begin restart; for (rm_wi = 0; rm_wi < 4 * segments; rm_wi = rm_wi + 1) send(`WS_GEN_SLOPE, rm_word[rm_wi]); end
+  endtask
+  task ramp_rows(input [39:0] step, input [15:0] gain, input integer clocks, input integer ticks, input integer segments);
+    begin `F_GEN_PHASE = step; `F_GEN_GAIN = gain; `F_GEN_RAMP_CLOCKS = clocks - 1; `F_GEN_RAMP_TICKS = ticks - 1;
+      `F_GEN_RAMP_LAST = segments - 1; `F_GEN_MODE = 6'h20; end
+  endtask
+  task ramp_random(input integer segments);
+    for (rm_wi = 0; rm_wi < 4 * segments; rm_wi = rm_wi + 1) begin
+      repeat (7) lfsr = lfsr[0] ? (lfsr >> 1) ^ 16'hB400 : lfsr >> 1; rm_word[rm_wi] = lfsr; end
+  endtask
+  task ramp_watch(input on); begin @(posedge clk); rm_chk <= on; if (on) begin rm_cerr = 0; rm_verr = 0; rm_pair = 0; end @(posedge clk); end endtask
+  // mod_step's tables: file mcu/testdata/gen_ramp.txt
+  integer rf, rf_n, rf_seg, rf_segs, rf_ticks, rf_case, rf_serr, rf_gerr, rf_seen; reg [7:0] rf_c; reg [8*200-1:0] rf_line;
+  reg [39:0] rf_a, rf_b, rf_d, rf_e, rf_f, rf_g, rf_step0, rf_span; reg [15:0] rf_gain0, rf_gspan;
+  reg [39:0] rf_step [0:127]; reg [15:0] rf_gain [0:127];
+  integer rf_sd, rf_gd; reg [39:0] rf_abs;
+  // the block at the end of segment k (its first clock of segment k + 1) against mod_step at that time: step within 0.1 % of
+  // the span, gain within 0.1 % of its span and one unit
+  always @(negedge clk) if (rm_chk && rm_first && rm_seg != 0) begin
+    rf_abs = dut.ramp.step > rf_step[rm_seg - 1] ? dut.ramp.step - rf_step[rm_seg - 1] : rf_step[rm_seg - 1] - dut.ramp.step;
+    rf_gd = dut.ramp.gain > rf_gain[rm_seg - 1] ? dut.ramp.gain - rf_gain[rm_seg - 1] : rf_gain[rm_seg - 1] - dut.ramp.gain;
+    rf_seen = rf_seen + 1; rf_serr = rf_serr + (rf_abs > rf_span / 1000); rf_gerr = rf_gerr + (rf_gd * 1000 > rf_gspan + 1000);
+  end
+
   initial begin #40_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 
   initial begin
@@ -558,6 +636,64 @@ module tb_gen;
     -> fire_ev; burst_run(3, 2, 400, 3000, -1);
     check("noise level 0 after noise: manual burst of 3 cycles exact, then point 0", berr, 0);
     `F_GEN_MODE = 4'h0; settle;
+
+    // ---- ramp (docs/42, section Ramp), on the table of the burst rows. The model follows the phase from an apply with the restart bit
+    // on; the later applies are without it: the phase runs on
+    `F_GEN_BURST_COUNT = 1; ramp_random(128); ramp_load(128);
+    ramp_rows(40'h00_F812_3456, 16'h8000, 8, 1, 128); `F_GEN_MODE = 6'h00; settle; restart_bit = 0; ramp_watch(1);
+    repeat (3000) @(posedge clk); -> apply_ev; repeat (3000) @(posedge clk);
+    check("ramp off: slope table loaded, step and gain stay", rm_verr == 0 && rm_cerr == 0 && rm_moves == 0, 1);
+    // two values in turn, 20 clocks each: the step across the phase hi word, both ways, and the gain in the same clock
+    ramp_watch(0); ramp_slope(0, 40'h10_0000_0000, 24'h7FF000); ramp_slope(1, 40'h0, 24'h0); ramp_load(2);
+    ramp_rows(40'h00_F800_0000, 16'h8000, 20, 1, 2); settle;
+    rm_pa = {40'h00_F800_0000, 16'h8000}; rm_pb = {40'h01_0800_0000, 16'h87FF}; ramp_watch(1); repeat (4000) @(posedge clk);
+    check("ramp: step and gain change together, no third pair of values, across the hi word", rm_pair == 0 && rm_moves > 190, 1);
+    check("ramp: every clock plays the old or the new step and gain", rm_cerr, 0);
+    ramp_watch(0); `F_GEN_MODE = 6'h00; settle;
+    // random slopes: every carry between the words, the shortest tick (8 clocks), several table ends
+    ramp_random(5); ramp_load(5); ramp_rows(40'h01_2345_6789, 16'hC123, 8, 3, 5); settle; ramp_watch(1);
+    n = 0; for (i = 0; i < 4000; i = i + 1) begin
+      @(negedge clk); n = n + (rm_first && rm_seg == 0 && (dut.ramp.step != 40'h01_2345_6789 || dut.ramp.gain != 16'hC123)); end
+    check("ramp wrap: step = gen_phase, gain = gen_gain", n == 0 && rm_wraps > 30, 1);
+    check("ramp wrap: every clock exact, the phase runs on", rm_cerr + rm_verr, 0);
+    // an apply in every clock of a tick and in the last tick of the table: the first segment again, with the new rows
+    n = 0; for (kk = 0; kk < 130; kk = kk + 1) begin
+      ramp_rows(40'h01_2345_6789 + kk * 65537, 16'hC123 - kk, 8, 3, 5); -> apply_ev; repeat (120 + 16 + kk) @(posedge clk);
+      n = n + (rm_moves < 10); end
+    check("ramp: an apply starts it over with the new values", rm_cerr + rm_verr + n, 0);
+    ramp_rows(40'h00_4567_89AB, 16'hFFFF, 8, 3, 5); `F_GEN_MODE = 6'h00; -> apply_ev; repeat (3000) @(posedge clk);
+    check("ramp: an apply with the ramp bit 0 stops it at the applied values", rm_cerr + rm_verr == 0 && rm_moves == 0
+          && dut.ramp.step == 40'h00_4567_89AB && dut.ramp.gain == 16'hFFFF, 1);
+    ramp_watch(0); ramp_random(128); ramp_load(128); ramp_rows(40'h02_0000_0001, 16'h9000, 13, 2, 128); settle; ramp_watch(1);
+    repeat (8000) @(posedge clk);
+    check("ramp: 128 segments, 13 clocks per tick: every clock exact", rm_cerr + rm_verr == 0 && rm_wraps > 1, 1);
+    ramp_watch(0); `F_GEN_MODE = 6'h00; settle;
+    if (!quick) begin
+      rf = $fopen("mcu/testdata/gen_ramp.txt", "r"); rf_case = 0; rf_c = "#";
+      if (rf != 0) begin
+        while (rf_c == "#") begin rf_n = $fgetc(rf); rf_c = rf_n; if (rf_c == "#") rf_n = $fgets(rf_line, rf); end
+        while (rf_c == "C") begin
+          rf_n = $fscanf(rf, " %h %h %h %h %h %h\n", rf_a, rf_b, rf_d, rf_e, rf_f, rf_g); rf_segs = rf_a; rf_ticks = rf_b;
+          rf_step0 = rf_d; rf_gain0 = rf_e; rf_span = rf_f; rf_gspan = rf_g; rf_case = rf_case + 1;
+          for (rf_seg = 0; rf_seg < rf_segs; rf_seg = rf_seg + 1) begin
+            rf_n = $fscanf(rf, "S %h %h %h %h %h %h\n", rf_a, rf_b, rf_d, rf_e, rf_f, rf_g);
+            rm_word[4 * rf_seg] = rf_a; rm_word[4 * rf_seg + 1] = rf_b; rm_word[4 * rf_seg + 2] = rf_d; rm_word[4 * rf_seg + 3] = rf_e;
+            rf_step[rf_seg] = rf_f; rf_gain[rf_seg] = rf_g;
+          end
+          ramp_load(rf_segs); ramp_rows(rf_step0, rf_gain0, 8, rf_ticks, rf_segs); -> apply_ev; repeat (4) @(posedge clk);
+          rf_seen = 0; rf_serr = 0; rf_gerr = 0; ramp_watch(1); repeat (8 * rf_ticks * rf_segs + 100) @(posedge clk);
+          $sformat(win_label, "ramp table %0d of mod_step: step within 0.1 %% of the span at each segment end", rf_case);
+          check(win_label, rf_serr == 0 && rf_seen == rf_segs - 1, 1);
+          $sformat(win_label, "ramp table %0d of mod_step: gain within 0.1 %% of the span and 1 unit at each segment end", rf_case);
+          check(win_label, rf_gerr == 0 && rf_seen == rf_segs - 1, 1);
+          $sformat(win_label, "ramp table %0d of mod_step: every clock exact", rf_case); check(win_label, rm_cerr + rm_verr, 0);
+          ramp_watch(0); `F_GEN_MODE = 6'h00; settle; rf_n = $fgetc(rf); rf_c = rf_n;
+        end
+        $fclose(rf);
+      end
+      check("ramp tables of mod_step read: Sweep Lin, Log up, Log down, AM, FM", rf_case, 5);
+    end
+    restart_bit = 1;
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end
