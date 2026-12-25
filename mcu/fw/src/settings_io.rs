@@ -114,6 +114,18 @@ impl LoadError {
     }
 }
 
+/// How a slot change (`Saver::slot_op`) ended, as far as the user is told. A failed one is dropped:
+/// S1..S8 stay as they are on the drive.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SlotEnd {
+    /// Save Setting: this slot (0-based) is on the drive.
+    Saved(usize),
+    /// The change of one slot failed.
+    NotSaved,
+    /// Factory Setting did not erase S1..S8.
+    NotErased,
+}
+
 pub struct Saver {
     store: Option<settings::Store>,
     /// The content as it should be on the drive (current state, self-cal, gen zero, generator state; S1..S8 live on the drive only).
@@ -124,15 +136,15 @@ pub struct Saver {
     stale: bool,
     /// ms of the last change not yet written.
     dirty_at: Option<u32>,
-    /// A flash error on the last write: the change stays pending but is retried only once at
-    /// power-off/reboot, or after the next change.
+    /// A flash error on the last write: the change of `saved` waits and is retried only once at
+    /// power-off/reboot, or after the next change (a slot change is dropped, `SlotEnd`).
     hold: bool,
     /// ms of the last debounced write (MIN_INTERVAL_MS).
     written_at: Option<u32>,
     /// msc::Disk::blocks_written as last seen: a host write restarts the debounce.
     host_blocks: u32,
-    /// How the last Save Setting (slot, written) ended in `poll`, until the pass takes it (`take_put_end`).
-    put_end: Option<(usize, bool)>,
+    /// How the last slot change ended in `poll`, until the pass takes it (`take_slot_end`).
+    slot_end: Option<SlotEnd>,
     pub opened: Opened,
     pub writes: u32,
     pub errors: u32,
@@ -151,7 +163,7 @@ impl Saver {
             hold: false,
             written_at: None,
             host_blocks: 0,
-            put_end: None,
+            slot_end: None,
             opened: Opened::NoStore,
             writes: 0,
             errors: 0,
@@ -226,8 +238,8 @@ impl Saver {
     }
 
     /// Save Setting (Put) / console SLOT CLR (Clear) / Factory Setting (ClearAll): the slot change rides the next save, written without the
-    /// debounce. false = refused: no drive, or an earlier slot change it would lose is not written yet (USB busy or a
-    /// flash error); the user retries.
+    /// debounce. false = refused: no drive, or an earlier slot change it would lose is not written yet (USB
+    /// busy); the user retries.
     pub fn slot_op(&mut self, op: SlotOp, ms: u32) -> bool {
         let replaces = match (self.pending, op) {
             (SlotOp::Keep, _) | (_, SlotOp::ClearAll) => true,
@@ -245,10 +257,9 @@ impl Saver {
         true
     }
 
-    /// The end of a Save Setting since the last call: (slot, true = on the drive, false = the write failed and the
-    /// setting is not on the drive); None = no Save Setting ended.
-    pub fn take_put_end(&mut self) -> Option<(usize, bool)> {
-        self.put_end.take()
+    /// The end of a slot change since the last call; None = nothing to tell.
+    pub fn take_slot_end(&mut self) -> Option<SlotEnd> {
+        self.slot_end.take()
     }
 
     /// Recall Setting: slot i from the drive (a slot change not written yet wins). Err = why not (`LoadError::note`).

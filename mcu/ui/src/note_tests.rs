@@ -119,10 +119,11 @@ fn tone_ink(tone: Tone) -> Code {
 #[test]
 fn tone_table_every_put_site() {
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Message, Tone, Option<u32>); 46] = [
+    let table: [(&str, Message, Tone, Option<u32>); 47] = [
         ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", Message::SettingRecalled(0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", Message::SettingEmpty(0), Tone::Hint, Some(ERROR_MS)),
+        ("Write error - S1-S8 not erased", Message::SettingsNotErased, Tone::Error, Some(ERROR_MS)),
         (
             "Drive not usable",
             Message::File(FileResult::NotUsable, "WAVE3.CSV"),
