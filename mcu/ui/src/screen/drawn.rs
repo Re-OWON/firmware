@@ -63,6 +63,8 @@ pub struct Drawn {
     /// / max labels); one field for both (the user settings, equal when it is compared, say which
     /// of them applies).
     stamp: u32,
+    /// The measure Trend's labels are drawn (Trend on, the Bode plot not owning the lane).
+    trend_labels: bool,
     /// The top bar's power symbol as shown (bars, USB, low-battery off and warn), so any shown
     /// change marks the bar.
     power: main_screen::PowerShown,
@@ -205,6 +207,7 @@ impl Drawn {
             mask: v.mask,
             meas: v.meas_values.of(src).map(meas_key),
             stamp: v.meas_stats.shown_stamp(),
+            trend_labels: super::trend_labels_shown(user, v.bode_plot),
             power: main_screen::PowerShown::of(v.power),
             triggered: v.triggered,
             ets: v.ets,
@@ -317,7 +320,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         m |= rows(readouts::COUNTER_ROWS);
     }
     let stamp_new = old.stamp != new.stamp;
-    if stamp_new && new.user.trend() {
+    if (stamp_new && new.trend_labels) || old.trend_labels != new.trend_labels {
         m |= rows(measure_view::TREND_ROWS);
     }
     if old.meas != new.meas || (stamp_new && new.user.show() == 2) {

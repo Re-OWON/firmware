@@ -360,8 +360,8 @@ fn selfcal_text(end: SelfCalNote) -> &'static str {
         SelfCalNote::Failed(Fail::Range) => slow_str!("Offset out of range"),
         SelfCalNote::Failed(Fail::NoConverge) => slow_str!("Self-cal did not converge"),
         SelfCalNote::Failed(Fail::NoData | Fail::NoMaster | Fail::NoAcq)
-        | SelfCalNote::NoCalibration
         | SelfCalNote::NoAcquisition => slow_str!("No acquisition - retry"),
+        SelfCalNote::NoCalibration => slow_str!("No factory calibration record"),
         SelfCalNote::Cancelled => slow_str!("Self-cal cancelled"),
         SelfCalNote::Unsaved => slow_str!("Done - not saved, lost at power-off"),
         SelfCalNote::Running => "",

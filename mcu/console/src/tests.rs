@@ -692,11 +692,11 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"REF", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"PHASE SCAN", end), Action::Selfcal(SelfcalCmd::PhaseScan)));
         assert!(matches!(
-            line(&mut c, b"PHASE LOG? 21", end),
-            Action::Selfcal(SelfcalCmd::PhaseLog(21))
+            line(&mut c, b"PHASE LOG? 3", end),
+            Action::Selfcal(SelfcalCmd::PhaseLog(3))
         ));
         assert!(!matches!(
-            line(&mut c, b"PHASE LOG? 22", end),
+            line(&mut c, b"PHASE LOG? 4", end),
             Action::Selfcal(SelfcalCmd::PhaseLog(_))
         ));
         // PHASE DEFER is gone (an error reply now)
@@ -1365,6 +1365,18 @@ fn screenshot_flash_refused_request_replies_the_gate_busy_line() {
     let ro = scope_core::readout::ReadOut::new();
     let _save = ro.claim(scope_core::readout::Holder::Shot).unwrap();
     assert_eq!(flash.admit(&matching_image(), &ro).err(), Some(Refusal::Busy(flash)));
+}
+
+/// A screenshot of a glass that a failed band push left part old (`SweepEnd::Cut`) is refused with
+/// a line that says so, not the busy line: nothing is busy.
+#[test]
+fn screenshot_of_a_cut_glass_replies_that_the_screen_is_not_complete() {
+    for target in [ShotTarget::Usb, ShotTarget::Flash] {
+        assert_eq!(
+            reply_text(Refusal::GlassCut(ReadBack::Screenshot(target))),
+            b"ERR SCREENSHOT screen not complete, retry\r\n"
+        );
+    }
 }
 
 /// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a missing or unknown image kind, no

@@ -23,6 +23,9 @@ pub enum ReadBack {
 pub enum Refusal {
     /// A holder of the read-out refuses it: `ERR <command> busy`.
     Busy(ReadBack),
+    /// A band push failed while the screen was drawn for the read-back, so the glass is part new,
+    /// part old: `ERR <command> screen not complete, retry`.
+    GlassCut(ReadBack),
     /// The FPGA image is not this app's; `read` = its id and map_rev: `ERR <command> needs the fpga image ..`.
     WrongImage { command: ReadBack, read: fpgamap::image::ImageId },
 }
@@ -32,6 +35,9 @@ impl ReplyText for Refusal {
         match self {
             Refusal::Busy(command) => {
                 let _ = write!(out, "ERR {} busy\r\n", command.word());
+            }
+            Refusal::GlassCut(command) => {
+                let _ = write!(out, "ERR {} screen not complete, retry\r\n", command.word());
             }
             Refusal::WrongImage { command, read } => out.say(crate::reply::screen::wrong_image(
                 command.word(),
