@@ -28,7 +28,7 @@ fn setup(ch1: bool, ch2: bool) -> Setup {
     s
 }
 fn math_take(n: u32) -> RunMeas {
-    RunMeas { levels: Some(levels(n)), timing: None, run_mean: None, math: true }
+    RunMeas { levels: Some(levels(n)), timing: None, run_mean: None }
 }
 /// Settings: Show On, the measures mask, the Source (0 / 1 = channels, 2 = Math with the Math item on).
 fn settings(mask: u16, source: u8, math: u8) -> UserSettings {

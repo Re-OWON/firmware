@@ -198,10 +198,12 @@ impl ReadoutShown {
         let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
         let probe = [0, 1].map(|c| s.probe(c));
-        // Gain / Phase / Delay: CH2 against CH1 whatever the Source
-        let value = |kind: Kind| match kind.is_pair() {
-            true => measure::pair_value(meas_last, setup, probe, kind),
-            false => measure::source_value(src, u.as_ref(), setup, unit, kind),
+        // Gain / Phase / Delay: CH2 against CH1 whichever channel is the Source; a Math source has
+        // none (its statistics count the measurements of the Math stream)
+        let value = |kind: Kind| match (kind.is_pair(), src) {
+            (true, Source::Math) => None,
+            (true, Source::Channel(_)) => measure::pair_value(meas_last, setup, probe, kind),
+            (false, _) => measure::source_value(src, u.as_ref(), setup, unit, kind),
         };
         let fresh_values = fresh.then(|| Kind::ALL.map(value));
         if let Some(values) = &fresh_values {

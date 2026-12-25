@@ -1013,7 +1013,7 @@ fn k16_loop_time_model_measure_thinning() {
             defer_compute: false,
             arena_busy: false,
             decode: None,
-            meas_age: age,
+            meas_age: age.map(|[ch1, ch2]| [ch1, ch2, u32::MAX]),
         };
         let p = Plan::new(c).unwrap();
         let lanes = [p.measured(Lane::Ch1), p.measured(Lane::Ch2)];
@@ -1087,7 +1087,7 @@ fn k16_loop_time_model_record_period() {
             defer_compute: defer,
             arena_busy: false,
             decode: None,
-            meas_age: Some(age),
+            meas_age: Some([age[0], age[1], u32::MAX]),
         };
         let mut p = Plan::new(c).unwrap();
         let lanes = [p.measured(Lane::Ch1), p.measured(Lane::Ch2)];

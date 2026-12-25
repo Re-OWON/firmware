@@ -133,9 +133,9 @@ fn pass_measure_update(
     fpgamap::stats_regs::snap_stats(&mut *fpga);
     for ch in 0..2 {
         let stats = hold.filter(ch, fpgamap::stats_regs::read_stats(&mut *fpga, ch));
-        // a Math run measured the Math stream: no channel result (its readout:
-        // app::readout_view::readout)
-        let take = latest.as_ref().filter(|l| !l.is_math()).map(|l| &l.ch[ch]);
+        // the channels' values with a Math source too: the trigger centre, SCPI and the counter
+        // read them (the readout of Math itself: app::readout_view::readout)
+        let take = latest.as_ref().map(|l| &l.ch[ch]);
         acq.app.set_meas(
             ch,
             take.filter(|_| setup.ch[ch].on).and_then(|t| {
@@ -143,10 +143,11 @@ fn pass_measure_update(
             }),
         );
     }
-    // autoset passes and self-cal steps count new measurements only (one per finished run;
-    // LatestMeas::seq stays put for a K16 measure-thinned run that only carried the published lane
-    // values: no new measurement)
-    let fresh = latest.is_some_and(|l| acq.meas_seq != Some(l.seq));
+    // autoset passes, self-cal steps and the statistics count new measurements of the measure
+    // source only (LatestMeas::seq stays put for a run that only carried its published values); a
+    // run started under the other source counts for nobody
+    let math = acq.app.runs_measure_math();
+    let fresh = latest.is_some_and(|l| acq.meas_seq != Some(l.seq) && l.math_source == math);
     acq.meas_seq = latest.map(|l| l.seq).or(acq.meas_seq);
     fresh
 }
