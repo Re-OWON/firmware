@@ -1278,6 +1278,50 @@ fn a_modulation_step_cut_short_at_the_limit_sets_the_edge_note() {
     assert!(!g.edge_refused(), "a step that fits clears it");
 }
 
+/// A pulse width at 2.5 kHz (period 400 us, duty 500 permille) on the 1 us digit: the width is whole permille, so
+/// a step is rounded (503 permille = 201.2 us) and sets no limit note; a step the duty limit cuts does.
+fn width_rig() -> Rig {
+    let mut g = Rig::new();
+    for _ in 0..3 {
+        g.key(Key::F1);
+    }
+    g.select(Row::Width);
+    g.set(Field::Freq, 2_500_000_000);
+    g.set(Field::Duty, 500);
+    press(&mut g, Key::Right, 10);
+    assert_eq!(g.cursor(Field::Width), Some(-6));
+    g
+}
+
+#[test]
+fn a_rounded_width_step_sets_no_limit_note() {
+    let mut g = width_rig();
+    assert_eq!(g.get(Field::Width), 200_000);
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.get(Field::Duty), 503, "201 us rounds to 503 permille");
+    assert!(!g.edge_refused(), "Up");
+    assert_eq!(g.key(Key::Down), GenEvent::Changed);
+    assert_eq!(g.get(Field::Duty), 501, "200.2 us rounds to 501 permille");
+    assert!(!g.edge_refused(), "Down");
+}
+
+#[test]
+fn a_width_step_at_the_duty_limit_sets_the_limit_note() {
+    let mut g = width_rig();
+    g.set(Field::Duty, 999);
+    assert_eq!(g.key(Key::Up), GenEvent::Redraw);
+    assert_eq!(g.get(Field::Duty), 999);
+    assert!(g.edge_refused(), "999 permille, Up");
+    g.set(Field::Duty, 1);
+    assert_eq!(g.key(Key::Down), GenEvent::Redraw);
+    assert!(g.edge_refused(), "1 permille, Down");
+    // a step the limit cuts short moves and still shows the note
+    g.set(Field::Duty, 998);
+    assert_eq!(g.key(Key::Up), GenEvent::Changed);
+    assert_eq!(g.get(Field::Duty), 999);
+    assert!(g.edge_refused(), "998 -> 999 permille cut");
+}
+
 /// UIA-30: an Up / Down that does not move at a limit sets the edge note on the modulation rows,
 /// High, Low and the smallest Amplitude; a step that moves sets none.
 #[test]
