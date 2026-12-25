@@ -504,8 +504,9 @@ pub fn calibrate<B: Bus>(
     for _ in 0..ATTEMPTS {
         trace.attempts += 1;
         last = attempt(bus, polls, wait, trace);
-        // retry only a voided scan: a settle timeout (or no READY) would repeat
-        if last != Scan::Unsettled || trace.void_phase.is_none() {
+        // retry only a voided scan with polls left: a settle timeout (or no READY) would repeat,
+        // and an attempt on an empty budget would overwrite the trace of the voided one
+        if last != Scan::Unsettled || trace.void_phase.is_none() || trace.budget_out {
             break;
         }
     }
