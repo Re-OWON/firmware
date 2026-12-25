@@ -164,8 +164,10 @@ pub fn load_settings(
 impl App {
     /// The boot state: `settings` = the user's choices (loaded or default), `user` = the user Setup (loaded or default)
     /// with its menu-derived fields from `settings` (`put_choices`), nothing running, scope screen, no request.
+    #[inline(always)] // the App is built in the caller's place for it (fw pass::boot::new_app), not in a temporary
     pub fn new(mut user: Setup, settings: UserSettings) -> App {
         scope_core::user::put_choices(&mut user, &settings.acq_choices());
+        let gen = GenSettings::new();
         App {
             settings: Tracked::new(settings),
             user: Tracked::new(user),
@@ -177,10 +179,10 @@ impl App {
             dmm_request: None,
             start_note: None,
             armed_sweep: user.sweep,
-            gen: Tracked::new(GenSettings::new()),
+            gen: Tracked::new(gen),
             gen_ui: GenUi::new(),
-            arb_prev: GenSettings::new().type_pair(),
-            arb_cut: generator::TypeCut::new(&GenSettings::new(), &GenSettings::new()),
+            arb_prev: gen.type_pair(),
+            arb_cut: generator::TypeCut::new(&gen, &gen),
             arb_by_key: false,
             selfcal: crate::selfcal::SelfCalState::Idle,
             bode: scope_core::bode::Sweep::new(),
