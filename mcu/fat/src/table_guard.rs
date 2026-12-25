@@ -68,8 +68,10 @@ pub struct TableGuard {
 impl TableGuard {
     /// Looks the file up. A guard is stale once the app itself creates the file or formats the
     /// drive. None = nothing is protected: no volume, no file of `TABLE_BYTES`, its entry not in
-    /// the first cluster of `SYSTEM`, or the file starts at a cluster of `SYSTEM` (no table is
-    /// there, and a guard would refuse the PC's repair of the entry). A FAT that marks `SYSTEM`
+    /// the first cluster of `SYSTEM`, a start of the file that is no data cluster of the volume (0,
+    /// 1, an end mark or a number past the last cluster: no table is there, and the end mark of
+    /// every new file of the PC would look like a link to it), or the file starts at a cluster of
+    /// `SYSTEM` (no table is there, and a guard would refuse the PC's repair of the entry). A FAT that marks `SYSTEM`
     /// free is no reason: the PC takes the cluster for a new file then, and `check` refuses the
     /// bytes of that file.
     #[inline(never)] // its buffers must not lie on the caller's stack
@@ -79,7 +81,7 @@ impl TableGuard {
         let dir = volume.lookup(disk, "SYSTEM").ok()??;
         let file = volume.lookup(disk, "SYSTEM/TABLE.BIN").ok()??;
         let first = file.at.wrapping_sub(volume.cluster_addr(dir.cluster)) < volume.cluster_bytes();
-        let whole = file.size == TABLE_BYTES && file.cluster >= 2;
+        let whole = file.size == TABLE_BYTES && volume.valid_cluster(file.cluster);
         if !first || !whole || volume.chain_holds(disk, dir.cluster, [file.cluster; 2]) {
             return None;
         }
