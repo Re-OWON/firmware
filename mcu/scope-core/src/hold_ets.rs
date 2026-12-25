@@ -1050,9 +1050,15 @@ mod tests {
     #[test]
     fn one_residue_for_three_of_four_records_stays_unlocked_at_ratio_7() {
         for seed in seeds() {
-            let (h, states) = feed_residues_of(seed, 7, 600, |i, rng| {
-                if i % 4 != 3 { 0 } else { rnd(rng, 7) as u16 }
-            });
+            let (h, states) =
+                feed_residues_of(
+                    seed,
+                    7,
+                    600,
+                    |i, rng| {
+                        if i % 4 != 3 { 0 } else { rnd(rng, 7) as u16 }
+                    },
+                );
             let locked = states.iter().filter(|&&s| s == EtsState::Lock).count();
             assert!(locked <= 12, "seed {seed}: locked {locked} times: {:?}", h.ets_report());
         }
@@ -1122,9 +1128,10 @@ mod tests {
     fn a_long_balanced_run_does_not_keep_the_lock_of_a_fast_edge_at_ratio_7() {
         const BALANCED: usize = 3000;
         for seed in seeds() {
-            let (h, states) = feed_residues_of(seed, 7, BALANCED + 3 * ETS_AGE as usize, |i, rng| {
-                if i >= BALANCED && i % 4 != 3 { 0 } else { rnd(rng, 7) as u16 }
-            });
+            let (h, states) =
+                feed_residues_of(seed, 7, BALANCED + 3 * ETS_AGE as usize, |i, rng| {
+                    if i >= BALANCED && i % 4 != 3 { 0 } else { rnd(rng, 7) as u16 }
+                });
             assert_eq!(states[BALANCED - 1], EtsState::Lock);
             let lost = states[BALANCED..].iter().position(|&s| s != EtsState::Lock);
             let lost = lost.unwrap_or_else(|| panic!("seed {seed}: {:?}", h.ets_report()));
