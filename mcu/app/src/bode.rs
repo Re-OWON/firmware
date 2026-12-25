@@ -8,7 +8,7 @@
 //! keeps the measure Trend from pushing while the plot owns the lane (`bode_plot`).
 use crate::command::{App, Command, Ports};
 use scope_core::bode::{Point, Step};
-use scope_core::gen_settings::Field;
+use scope_core::gen_settings::{Field, GenSettings};
 use scope_core::measure::{self, Kind, Value};
 use ui::note::{BodeRefused, Message, Note};
 
@@ -116,23 +116,37 @@ impl App {
             return;
         }
         let moved = self.bode.moved(self.gen.f_uhz());
-        if let Some(f) = self.bode.stop().filter(|_| !moved) {
-            if self.gen.on {
-                self.bode_gen(ports, f, false);
-            } else {
-                self.gen.set(Field::Freq, f as i64);
-            }
+        if self.bode.stop() && !moved {
+            self.bode_restore_gen(ports);
+        }
+    }
+
+    /// The generator back to the settings from before Go (the user's changes during the sweep stay,
+    /// `Sweep::give_back`); the output state as it is.
+    pub(super) fn bode_restore_gen<P: Ports>(&mut self, ports: &mut P) {
+        let mut end = *self.gen;
+        self.bode.give_back(&mut end);
+        if self.gen.on {
+            self.bode_write(ports, end);
+        } else {
+            *self.gen = end;
         }
     }
 
     /// The generator at `f_uhz` (output on with `on`, else as it is); false = refused (a file load runs, write failed).
     fn bode_gen<P: Ports>(&mut self, ports: &mut P, f_uhz: u64, on: bool) -> bool {
+        self.bode.adopt_user_changes(&self.gen);
         let mut next = *self.gen;
         next.set(Field::Freq, f_uhz as i64);
         next.on |= on;
+        self.bode_write(ports, next)
+    }
+
+    /// The generator becomes `next`; false = refused.
+    fn bode_write<P: Ports>(&mut self, ports: &mut P, next: GenSettings) -> bool {
         let written = self.apply(Command::Gen(next), ports).is_ok();
-        // a refused write leaves its frequency in the settings: still the sweep's
-        self.bode.wrote(self.gen.f_uhz());
+        // a refused write leaves its settings: still the sweep's
+        self.bode.wrote(&self.gen);
         written
     }
 }
@@ -573,11 +587,14 @@ mod tests {
         assert_ne!(u.app.gen.f_uhz(), before.f_uhz(), "the sweep is on its way");
         end(&mut u);
         assert!(!u.app.bode.active() && !u.app.settings.bode_running());
-        assert_eq!(*u.app.gen, before);
+        // a refused write turns the output off (`App::apply`); nothing else differs
+        let mut after = *u.app.gen;
+        after.on = before.on;
+        assert_eq!(after, before);
     }
 
-    /// The sweep clamps Rise, Fall and the burst period with each frequency; none of it stays after the end, Stop or an
-    /// error (RECHECK-BODE item 1).
+    /// The sweep clamps Rise, Fall and the burst period with each frequency; none of it stays after
+    /// the end, Stop or an error.
     #[test]
     fn the_whole_generator_is_as_before_go_after_the_end_stop_and_an_error() {
         // Pulse 100 Hz .. 1 MHz
@@ -604,13 +621,36 @@ mod tests {
         });
     }
 
+    /// A generator value the user changes during the sweep stays after it (the same as before the
+    /// fix); the rest is as before Go.
+    #[test]
+    fn a_value_the_user_changes_during_the_sweep_stays_after_it() {
+        let before = pulse_before();
+        let mut u = go_from(before, 1, 3);
+        tick(&mut u, false);
+        for _ in 0..3 {
+            point(&mut u);
+        }
+        let mut next = *u.app.gen;
+        next.set(Field::Rise, 20_000);
+        assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine), Ok(true));
+        for _ in 0..3 {
+            point(&mut u);
+        }
+        u.app.settings.set_bode_running(false);
+        tick(&mut u, false);
+        let mut want = before;
+        want.set(Field::Rise, 20_000);
+        assert_eq!(*u.app.gen, want);
+    }
+
     /// What the settings saver records of the generator (`Saver::note`).
     fn recorded_gen(app: &App) -> scope_core::gen_settings::GenSaved {
         app.gen_settings().saved_bytes()
     }
 
-    /// A settings record written mid-sweep holds the generator from before Go; so does the one after the end
-    /// (RECHECK-BODE item 2).
+    /// A settings record written mid-sweep holds the generator from before Go; so does the one
+    /// after the end.
     #[test]
     fn a_record_written_during_a_sweep_holds_the_generator_from_before_go() {
         let before = pulse_before();

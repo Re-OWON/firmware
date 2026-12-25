@@ -11,6 +11,8 @@
 //! The ring holds the gains as measured; the plot (hold::Hold::draw_trend) shows those outside PLOT_MDB at its edge,
 //! BODE.CSV (files::bode_csv) writes them all.
 
+use crate::gen_settings::{FreqDependent, GenSettings};
+
 /// The Start options (Hz; the menu's Start item).
 pub const START_HZ: [u32; 5] = [10, 100, 1_000, 10_000, 100_000];
 /// The Stop options (Hz; the last = the generator's sine limit).
@@ -99,10 +101,13 @@ pub enum Step {
 pub struct Sweep {
     start_hz: u32,
     stop_hz: u32,
-    /// The generator frequency at Go (restored at the end / Stop).
-    restore_uhz: u64,
-    /// The generator frequency the sweep wrote last (`wrote`): another one is the user's.
-    written_uhz: u64,
+    /// The generator values a frequency step clamps, as at Go: what the end, Stop and an error give
+    /// back (`give_back`).
+    before: FreqDependent,
+    /// The same as the sweep left them with its last write (`wrote`): another frequency is the
+    /// user's (`moved`), another value is a change the user made during the sweep (`give_back`
+    /// keeps it).
+    written: FreqDependent,
     n: u16,
     i: u16,
     /// Fresh updates since the point's step (all) / with both bins at the point's tone.
@@ -124,8 +129,8 @@ impl Sweep {
         Sweep {
             start_hz: 0,
             stop_hz: 0,
-            restore_uhz: 0,
-            written_uhz: 0,
+            before: FreqDependent::new(),
+            written: FreqDependent::new(),
             n: 0,
             i: 0,
             seen: 0,
@@ -135,15 +140,22 @@ impl Sweep {
         }
     }
 
-    /// Go over `range` (Start, Stop in Hz: `range`) with the menu's Points option and the generator's frequency now: the
-    /// first point's frequency (uHz).
-    pub fn start(&mut self, (start_hz, stop_hz): (u32, u32), points: u8, gen_uhz: u64) -> u64 {
+    /// Go over `range` (Start, Stop in Hz: `range`) with the menu's Points option and the generator
+    /// now (`&GenSettings`; a frequency alone in uHz leaves the rest of it out): the first point's
+    /// frequency (uHz).
+    pub fn start(
+        &mut self,
+        (start_hz, stop_hz): (u32, u32),
+        points: u8,
+        gen: impl Into<FreqDependent>,
+    ) -> u64 {
+        let gen = gen.into();
         let n = POINTS[usize::from(points).min(POINTS.len() - 1)];
         *self = Sweep {
             start_hz,
             stop_hz,
-            restore_uhz: gen_uhz,
-            written_uhz: gen_uhz,
+            before: gen,
+            written: gen,
             n,
             i: 0,
             seen: 0,
@@ -169,26 +181,38 @@ impl Sweep {
         self.plot = false;
     }
 
-    /// Ends a running sweep early (Stop): the frequency to restore (None = not running).
-    pub fn stop(&mut self) -> Option<u64> {
-        let was = self.active;
-        self.active = false;
-        was.then_some(self.restore_uhz)
+    /// Ends a running sweep early (Stop): false = it was not running.
+    pub fn stop(&mut self) -> bool {
+        core::mem::replace(&mut self.active, false)
     }
 
-    /// The generator now runs at `f_uhz` (the sweep wrote it, as the settings keep it).
-    pub fn wrote(&mut self, f_uhz: u64) {
-        self.written_uhz = f_uhz;
+    /// The generator `gen` as the sweep's write left it (the settings keep it, a refused write
+    /// too).
+    pub fn wrote(&mut self, gen: &GenSettings) {
+        self.written = gen.freq_dependent();
     }
 
     /// A running sweep whose generator frequency `f_uhz` is not the one it wrote (the user's).
     pub fn moved(&self, f_uhz: u64) -> bool {
-        self.active && f_uhz != self.written_uhz
+        self.active && f_uhz != self.written.f_uhz
     }
 
     /// The generator frequency at Go.
     pub fn restore_uhz(&self) -> u64 {
-        self.restore_uhz
+        self.before.f_uhz
+    }
+
+    /// Before a step: a value the user changed since the last write is the one to give back at the
+    /// end.
+    pub fn adopt_user_changes(&mut self, gen: &GenSettings) {
+        self.before.adopt_changes(&self.written, &gen.freq_dependent());
+    }
+
+    /// The end of the sweep: `gen` (the settings, output state as it is) gets back what the sweep's
+    /// frequency steps clamped (Rise, Fall, levels, burst count and period) and the frequency. A
+    /// value the user changed during the sweep stays.
+    pub fn give_back(&self, gen: &mut GenSettings) {
+        gen.give_back_freq_dependent(&self.before, &self.written);
     }
 
     /// The current point's frequency (uHz).
@@ -346,6 +370,6 @@ mod tests {
         assert_eq!(s.progress(), (300, 300));
         assert!(s.plot(), "the plot stays");
         assert_eq!(s.restore_uhz(), 7_000_000);
-        assert_eq!(s.stop(), None, "not running");
+        assert!(!s.stop(), "not running");
     }
 }
