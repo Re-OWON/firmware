@@ -344,10 +344,15 @@ impl UserSettings {
     }
 
     /// The probe the readout applies to the Source's levels: the channel's menu probe; factor 1 for
-    /// Math (its unit is at the probe tip already, `math_unit`).
+    /// Math (its unit is at the probe tip already, `math_unit`), in A when both channels have a current
+    /// probe (the Math label's rule).
     pub fn measure_probe(&self) -> Probe {
         match self.measure_source() {
-            measure::Source::Math => Probe::X1,
+            measure::Source::Math => {
+                let both_amp =
+                    self.get(Setting::Ch1Probe).min(self.get(Setting::Ch2Probe)) >= PROBE_AMP_FIRST;
+                Probe::of_option(if both_amp { PROBE_FACTOR.len() as u8 - 1 } else { 0 }) // A: 1000 mV/A, factor 1
+            }
             measure::Source::Channel(ch) => self.probe(ch.index()),
         }
     }
@@ -709,6 +714,23 @@ mod probe_tests {
         }
         u.values[Setting::Ch2Probe as usize] = 200; // a corrupt record value reads as the last option
         assert_eq!(u.probe(1).factor(), 1);
+    }
+
+    /// MATH-AMPERE: Math of two current-probe channels is in amperes (its micro-unit count is at the probe tip
+    /// already), so the readout's probe for a Math source carries the unit A with factor 1.
+    #[test]
+    fn math_of_current_probes_reads_in_amperes() {
+        let mut u = UserSettings::new();
+        u.set(Setting::MeasureSource, MEASURE_SOURCE_MATH);
+        u.set_math(1);
+        assert_eq!(u.measure_probe().unit().text(), "V", "voltage probes");
+        for ch in [Setting::Ch1Probe, Setting::Ch2Probe] {
+            u.set(ch, 2);
+        }
+        let p = u.measure_probe();
+        assert_eq!((p.factor(), p.unit().text()), (1, "A"), "both channels current probes");
+        u.set(Setting::Ch2Probe, 0);
+        assert_eq!(u.measure_probe().unit().text(), "V", "mixed: the label's rule (both)");
     }
 }
 
