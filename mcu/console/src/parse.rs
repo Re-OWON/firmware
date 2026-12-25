@@ -37,7 +37,7 @@ pub(crate) fn parse_line(line: &[u8]) -> Action {
                 at += 5;
             }
         }
-        let Some(rest) = line.strip_prefix(key) else { continue };
+        let Some(rest) = behind(line, key) else { continue };
         let arg = match (kind, rest) {
             (REST | NUMBER, _) | (_, []) => rest,
             (WORDS, [b' ', words @ ..]) => words,

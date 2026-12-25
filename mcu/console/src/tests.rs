@@ -838,7 +838,6 @@ fn every_command_maps_to_its_action() {
             &b"GEN MOD"[..],
             b"GEN MOD ",
             b"GEN MOD ON",
-            b"GEN MOD off",
             b"GEN MOD OFF 1",
             b"GEN MOD?x",
             b"GEN MOD SWEEP",
@@ -864,7 +863,6 @@ fn every_command_maps_to_its_action() {
             b"GEN MOD BURST 3",
             b"GEN MOD BURST 3 0",
             b"GEN MOD BURST 3 34359739",
-            b"GEN MOD BURST 3 manual",
             b"GEN MOD BURST 3 MANUAL 1",
             b"GEN TRIG 1",
         ] {
