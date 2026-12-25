@@ -115,6 +115,41 @@ fn average_tracks_f64_recursion() {
     assert!(mean <= 1.0 / 64.0, "mean {mean}");
 }
 
+/// Average, an FFT trace on lane 1 whose spectrum comes after the Done of its record: lane 1 takes
+/// one step per spectrum, as lane 0 per record; a run that shows the trace again adds no step.
+#[test]
+fn average_takes_one_step_per_spectrum() {
+    let mut h = hold(HoldMode::Average);
+    let fft = |ms| Feed { lane1: LaneOwner::Fft, fft: 9, ..running(ms) };
+    let done = |h: &mut Hold, l0: i32, l1: i32, ms| {
+        h.apply(&mut frame_of(|lane, _| row([l0, l1][lane])), fft(ms));
+    };
+    h.new_spectrum();
+    done(&mut h, -60, -60, 0);
+    for k in 1..=40u32 {
+        let y = if k % 3 == 0 { -40 } else { 60 };
+        // this run shows the last trace, then its own spectrum is computed and drawn
+        let last = if k == 1 {
+            -60
+        } else if (k - 1) % 3 == 0 {
+            -40
+        } else {
+            60
+        };
+        done(&mut h, y, last, k);
+        h.new_spectrum();
+        h.redraw_lane1(&mut [row(y); SPAN_COLS], 9);
+        assert_eq!(h.lane1[5], h.lane0[5], "spectrum {k}: {:?}", h.column(1, 5));
+    }
+    let (kept, lane0) = (h.lane1[5], h.lane0[5]);
+    done(&mut h, 99, 99, 41);
+    assert_eq!(h.lane1[5], kept, "no spectrum: no step");
+    assert_ne!(h.lane0[5], lane0, "lane 0 has a new record");
+    h.new_spectrum();
+    done(&mut h, 99, 99, 42);
+    assert_ne!(h.lane1[5], kept, "the spectrum of a run that was active at its publish");
+}
+
 /// +-3 rows (= codes at 1 V/div) of record-to-record noise on a 1-sample-per-column trace: the band the column
 /// covers over 16 successive shown records falls >= 3x after 64 records of Average.
 #[test]
