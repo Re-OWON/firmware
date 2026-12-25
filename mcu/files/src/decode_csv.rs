@@ -88,7 +88,9 @@ fn header_line(out: &mut [u8; MAX_ROW]) -> usize {
 /// left-padded with spaces. A row longer than `ROW` (no real entry: the longest is ~57 bytes) is cut and CRLF ended.
 fn entry_line(out: &mut [u8; MAX_ROW], number: u16, e: &Entry, h: &Head) -> usize {
     let mut l = Line::new(ROW);
-    if fpgamap::decode_table::csv_entry(
+    // a row cut at ROW has no CRLF to take off; `finish` ends every line, so the CRLF of
+    // `csv_row` goes
+    let _ = fpgamap::decode_table::csv_entry(
         &mut l,
         number,
         e,
@@ -96,11 +98,8 @@ fn entry_line(out: &mut [u8; MAX_ROW], number: u16, e: &Entry, h: &Head) -> usiz
         h.format,
         h.trig_sample,
         h.rate_milli_sps,
-    )
-    .is_ok()
-    {
-        l.n -= 2; // the CRLF of the row text: `finish` adds it after the spaces
-    }
+    );
+    l.trim_crlf();
     l.finish(Pad::Left, out)
 }
 

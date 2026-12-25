@@ -346,3 +346,21 @@ fn the_blocks_load_without_a_valid_record() {
         assert_eq!(open(&mut drive(&old, &new).0).2, want);
     }
 }
+
+/// A value that the newest valid record stored as none (console SCAL CLEAR, a generator zero never
+/// set) stays none after a restart: the block of the older copy does not come back. A torn block
+/// in the newest copy (`a_block_lost_in_the_newest_copy`) still falls back to the older one.
+#[test]
+fn a_cleared_value_does_not_come_back_from_the_older_copy() {
+    let cleared = Saved { gen: full(2).gen, ..Saved { current: full(2).current, ..none() } };
+    for (a, b) in
+        [(copy_of(&full(1), 1), copy_of(&cleared, 2)), (copy_of(&cleared, 2), copy_of(&full(1), 1))]
+    {
+        let (st, found, got) = open(&mut drive(&a, &b).0);
+        assert_eq!((found, st.seq(), got), (Found::Loaded, 2, cleared));
+    }
+    // one value cleared, the others kept
+    let part = Saved { gen_zero: None, ..full(2) };
+    let (st, _, got) = open(&mut drive(&copy_of(&full(1), 1), &copy_of(&part, 2)).0);
+    assert_eq!((st.seq(), got), (2, part));
+}

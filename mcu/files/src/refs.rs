@@ -126,7 +126,7 @@ pub fn compare_have(
     refs: &Result<[Option<&[u16; COLS]>; SLOTS], &'static str>,
 ) -> Result<u8, &'static str> {
     refs.as_ref()
-        .map(|r| (0..SLOTS).filter(|&n| r[n].is_some()).fold(0u8, |m, n| m | 1 << n))
+        .map(|r| r.iter().enumerate().fold(0u8, |m, (n, w)| m | u8::from(w.is_some()) << n))
         .map_err(|e| *e)
 }
 

@@ -1598,3 +1598,18 @@ fn a_setup_with_a_trigger_source_past_ch2_is_refused() {
         assert_eq!(source(&b), loaded, "stored {stored}");
     }
 }
+
+/// A slot index past S8 is refused before any byte is encoded or written (STORE-95).
+#[test]
+fn a_slot_index_past_s8_is_invalid_and_writes_nothing() {
+    let mut m = drive();
+    let mut buf = [0u8; SECTOR];
+    let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
+    let st1 = saved(1);
+    let n = m.writes.len();
+    for op in [SlotOp::Put(SLOTS, st1.current), SlotOp::Clear(SLOTS), SlotOp::Clear(usize::MAX)] {
+        assert_eq!(st.save(&mut m, &mut buf, &DEF, &st1, &op), Err(Error::Invalid));
+    }
+    assert_eq!(m.writes.len(), n);
+    assert_eq!(st.save(&mut m, &mut buf, &DEF, &st1, &SlotOp::Clear(SLOTS - 1)), Ok(true));
+}

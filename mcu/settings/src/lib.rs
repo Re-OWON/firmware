@@ -140,7 +140,9 @@ pub fn selfcal_check(stored: bool, on: Option<CalOn>, now: CalOn) -> CalCheck {
 /// The identity of a unit's calibration master for the self-cal block: CRC-32 over its offset DAC tables, dac_lo then
 /// dac_hi, channel 1 then 2, 16 ranges each, u16 LE (the order of `fe::Cal`).
 pub fn master_crc(cal: &scope_core::fe::Cal) -> u32 {
-    let mut bytes = [0u8; 2 * 16 * 2 * 2];
+    /// Two tables (dac_lo, dac_hi) x 2 channels x 16 ranges x 2 bytes.
+    const TABLE_BYTES: usize = 2 * 2 * 16 * 2;
+    let mut bytes = [0u8; TABLE_BYTES];
     let cells = cal.dac_lo.iter().chain(cal.dac_hi.iter()).flatten();
     for (i, v) in cells.enumerate() {
         bytes[2 * i..2 * i + 2].copy_from_slice(&v.to_le_bytes());
@@ -191,6 +193,19 @@ pub struct Saved<const M: usize> {
 }
 
 impl<const M: usize> Saved<M> {
+    /// `current` and no stored value of the hardware or the generator (every block none).
+    pub const fn new(current: State<M>) -> Self {
+        Saved {
+            current,
+            selfcal: None,
+            selfcal_on: None,
+            gen_zero: None,
+            half_gain: [0; 2],
+            phase: None,
+            gen: None,
+        }
+    }
+
     /// Factory reset: Default Setting; S1..S8 are cleared by the save (SlotOp::ClearAll); the self-cal result stays
     /// (it belongs to the hardware).
     pub fn factory(&mut self, defaults: State<M>) {
@@ -255,7 +270,7 @@ fn put_half_gain(c: &mut Correction, ch: usize, gain: i16) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotOp<const M: usize> {
     Keep,
-    /// Save Setting: slot i = the state.
+    /// Save Setting: slot i = the state (i < SLOTS; `Store::save` answers Invalid for more).
     Put(usize, State<M>),
     /// Console `SLOT CLR n`: slot i empty, the other slots stay.
     Clear(usize),
@@ -475,13 +490,13 @@ fn get_state<const M: usize>(b: &[u8], defaults: &[u8; M]) -> Option<State<M>> {
 
 /// `out` holds a valid copy stored with fewer menu values (`old`): lay S1..S8 out at the stride of M, last slot first
 /// (the new stride is larger, so no slot is overwritten before it moved); every slot's appended values take
-/// `defaults` (an empty slot too: its bitmap bit keeps `check` from reading it). One flat loop over the new slot area,
-/// last byte first (a `copy_within` per slot would add its slice panic paths for the one small copy).
+/// `defaults` (an empty slot too: its bitmap bit keeps `check` from reading it).
 fn widen_slots<const M: usize>(out: &mut Sector, old: usize, defaults: &[u8; M]) {
     let (lo, l) = (state_len(old), state_len(M));
-    for d in (HEADER + l..HEADER + (1 + SLOTS) * l).rev() {
-        let (slot, k) = ((d - HEADER) / l, (d - HEADER) % l);
-        out[d] = if k < lo { out[HEADER + slot * lo + k] } else { defaults[old + k - lo] };
+    for slot in (1..=SLOTS).rev() {
+        let (from, to) = (HEADER + slot * lo, HEADER + slot * l);
+        out.copy_within(from..from + lo, to);
+        out[to + lo..to + l].copy_from_slice(&defaults[old..]);
     }
 }
 
@@ -593,15 +608,7 @@ pub fn decode<const M: usize>(
     master: u32,
     defaults: &[u8; M],
 ) -> Option<(u32, Saved<M>)> {
-    let mut out = Saved {
-        current: State { setup: Setup::default(), menu: [0; M], measures: 0 },
-        selfcal: None,
-        selfcal_on: None,
-        gen_zero: None,
-        half_gain: [0; 2],
-        phase: None,
-        gen: None,
-    };
+    let mut out = Saved::new(State { setup: Setup::default(), menu: [0; M], measures: 0 });
     decode_into(b, master, defaults, &mut out).map(|seq| (seq, out))
 }
 

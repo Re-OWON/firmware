@@ -242,9 +242,11 @@ impl Volume {
     /// for `len`
     /// bytes keeps entry + chain, only the size changes (one directory-sector write). Otherwise a
     /// new contiguous chain is allocated FIRST (NoSpace = the old file stays untouched), then the
-    /// entry is pointed at it; the old chain is NOT freed here: the returned `old` (first cluster,
-    /// 0 = none) goes to `free_chain` in a later step (metadata work split over main-loop passes; a
-    /// lost `old` = lost clusters, fsck). Returns (entry, old).
+    /// entry is pointed at it; so a changed cluster count needs the old AND the new clusters free
+    /// at once (the old ones are freed only after the entry points at the new chain); the old
+    /// chain is NOT freed here: the returned `old` (first cluster, 0 = none) goes to
+    /// `free_chain` in a later step (metadata work split over main-loop passes; a lost `old` =
+    /// lost clusters, fsck). Returns (entry, old).
     pub fn replace_len<D: Disk>(
         &self,
         disk: &mut D,

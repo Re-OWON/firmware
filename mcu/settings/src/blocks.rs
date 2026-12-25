@@ -42,6 +42,12 @@ impl Block {
         crc32(0, &copy[self.at..self.crc_at()])
     }
 
+    /// The block's magic is still the erased 0xFF: the record was written without the block
+    /// (`put_all` of a value that is none), which is not a torn block (its magic stays).
+    pub(crate) fn is_erased(&self, copy: &Sector) -> bool {
+        copy[self.at..self.at + 4] == [0xFF; 4]
+    }
+
     /// The payload of a sound block; None = absent, torn or of another magic.
     fn get<'a>(&self, copy: &'a Sector) -> Option<&'a [u8]> {
         (copy[self.at..self.at + 4] == self.magic
