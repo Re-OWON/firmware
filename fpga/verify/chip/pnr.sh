@@ -214,6 +214,7 @@ for S in $SEEDS; do
   # damage case: pad_table_check.py --selftest
   # (no tee /dev/stderr: it reopens a redirected log file with O_TRUNC)
   PT=$(python3 fpga/verify/chip/pad_table_check.py $R/decoded.json 2>&1); echo "$PT" | tail -4
+  echo "$PT" > $R/pad_table.txt   # records s7pkg.sh copies (pkg_records.sh)
   echo "$PT" | grep -q '^PAD_TABLE_CHECK PASS' || { echo "PNR FAILED (pad electrical terms != own pad table: pad_table_check.py)"; rc=1; }
   # paths of the MCU bus pads within the bus budget (flow_seed.sh, docs/41 section 2)
   grep '^BUS_IO' $O/s7pnr_s$S.run
@@ -223,6 +224,7 @@ for S in $SEEDS; do
   # unknown PROPERTY silently), and the INIT_xx / INITP_xx start content of every block RAM equals the memory blocks
   # dumped from fpga.bin ($R/dump/bram); damage cases: net_terms_check.py --selftest
   NT=$(python3 fpga/verify/chip/net_terms_check.py $R 2>&1); echo "$NT" | grep "^FAIL" | head -6; echo "$NT" | tail -8
+  echo "$NT" > $R/net_terms.txt   # NET_TERMS_CHECK + BRAMINIT lines
   echo "$NT" | grep -q '^NET_TERMS_CHECK PASS' || { echo "PNR FAILED (cell parameters != decoded terms or unused inputs tied to 0: net_terms_check.py)"; rc=1; }
   # DRC (prjeagle.drc) PASS without R5c (IO register unclocked) / R7 / R9 / R11 (clock routing rules)
   grep -q "^\[drc\] PASS" $R/drc.txt || { echo "PNR FAILED (drc not PASS: $R/drc.txt)"; rc=1; }
@@ -263,7 +265,8 @@ for S in $SEEDS; do
     for T_ in $CORE $PS $LCD; do XS="$XS --cross $CIN=$T_"; SPECS="$SPECS $CIN=$T_:sync"; done
   fi
   ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds_thru.v $R/dec.sdf --clock $CORE=125 $XS ) > $R/cross.txt 2>&1
-  python3 fpga/verify/chip/cross_bound.py $R/cross.txt $R/hds.v $SPECS || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
+  python3 fpga/verify/chip/cross_bound.py $R/cross.txt $R/hds.v $SPECS > $R/cross_bound.txt 2>&1; cat $R/cross_bound.txt
+  grep -q "^CROSS_BOUND PASS" $R/cross_bound.txt || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
   # PASS only when every check ran; a seed with NOT RUN lines is PARTIAL (package and flash tools accept PASS only)
   if [ $rc = 0 ]; then
     if [ -s $R/not_run.txt ]; then { echo PARTIAL; cat $R/not_run.txt; } > $R/pnr_verdict.txt; echo "PNR PARTIAL s$S: $(grep -c '^NOT RUN' $R/not_run.txt) checks NOT RUN (pnr_verdict.txt)"
