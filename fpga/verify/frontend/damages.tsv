@@ -62,3 +62,9 @@ lowpass.py	2 * MAX_LENGTH	MAX_LENGTH	lowpass	filter
 
 # REC_D one too large (the bench takes it from the damaged package): the element no longer matches its raw beats
 frontend.py	REC_D = 1  	REC_D = 2  	short	raw.idx
+# packed SINGLE: the raw stream does not tell that group b is not recorded
+frontend.py	self.raw.beat.packed.eq(packed)	self.raw.beat.packed.eq(0)	short	raw.packed
+# packed SINGLE: the raw stream names the other interval of the pair
+frontend.py	self.raw.beat.second.eq(packed & pair_second)	self.raw.beat.second.eq(packed & ~pair_second)	short	raw.second
+# the second interval of a pair is reported for one element after packed SINGLE ends
+frontend.py	self.raw.beat.second.eq(packed & pair_second)	self.raw.beat.second.eq(pair_second)	short	raw.second
