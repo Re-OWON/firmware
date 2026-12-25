@@ -6,7 +6,7 @@
 //! the CH1+CH2 turn). Every other method is the real menu's (Deref).
 extern crate std;
 use crate::menu::{
-    self, Event, Item, Key, MenuDef, PATH_END, SETTINGS, Setting, TOP, UserSettings, shown_page_for,
+    self, Event, Item, Key, PATH_END, SETTINGS, Setting, TOP, UserSettings, shown_page_for,
 };
 use fpgamap::fft::{Fft, MenuOptions};
 use std::format;
@@ -162,41 +162,45 @@ pub(crate) fn every_menu_page(user: &UserSettings) -> Vec<(String, Menu)> {
     fn walk(
         code: [u8; 6],
         level: usize,
-        def: &'static MenuDef,
         from: &str,
         user: &UserSettings,
         out: &mut Vec<(String, Menu)>,
     ) {
-        for page in 0..def.pages.len() as u8 {
+        // The Decode item opens the menu of the chosen protocol, not `def` (the UART one): the page
+        // count and the sub-menus are the opened menu's own, so page 0 is opened first to learn it.
+        let mut first = code;
+        first[2 * level + 1] = 0;
+        let probe = Menu { user: *user, ..Menu::new() };
+        let Some(real) = menu::Menu::from_path_code(first, user, probe.options(), false)
+            .and_then(|m| m.current().map(|(d, _)| d))
+        else {
+            return;
+        };
+        for page in 0..real.pages.len() as u8 {
             let mut c = code;
             c[2 * level + 1] = page;
             let mut m = Menu { user: *user, ..Menu::new() };
-            // The Decode item opens the menu of the chosen protocol; its sub-menus are not under
-            // the Off menu.
             let Some(open) = menu::Menu::from_path_code(c, &m.user, m.options(), false) else {
                 continue;
             };
             m.menu = open;
-            // The name of the menu the path code opens: the Decode item's Setup is the one of the
-            // protocol in use (`def` is the UART one).
-            let name = m.menu.current().map_or(def.name, |(d, _)| d.name);
-            let label = format!("{from}{name}/p{page}");
+            let label = format!("{from}{}/p{page}", real.name);
             out.push((label.clone(), m));
             if level + 1 >= 3 {
                 continue;
             }
-            for (slot, item) in shown_page_for(def, page, user).iter().enumerate() {
-                if let Item::Sub { menu, .. } = *item {
+            for (slot, item) in shown_page_for(real, page, user).iter().enumerate() {
+                if let Item::Sub { .. } = *item {
                     let mut d = c;
                     d[2 * level + 2] = slot as u8;
-                    walk(d, level + 1, menu, &format!("{label}>"), user, out);
+                    walk(d, level + 1, &format!("{label}>"), user, out);
                 }
             }
         }
     }
     let mut pages = Vec::new();
-    for (i, (_, def)) in TOP.iter().enumerate() {
-        walk([i as u8 + 1, 0, PATH_END, 0, PATH_END, 0], 0, def, "", user, &mut pages);
+    for i in 0..TOP.len() {
+        walk([i as u8 + 1, 0, PATH_END, 0, PATH_END, 0], 0, "", user, &mut pages);
     }
     pages
 }
