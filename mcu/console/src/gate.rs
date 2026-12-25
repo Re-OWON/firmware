@@ -34,7 +34,7 @@ impl ReplyText for Refusal {
             }
             Refusal::WrongImage { command, read } => out.say(crate::reply::screen::wrong_image(
                 command.word(),
-                fpgamap::image::EXPECTED.into(),
+                fpgamap::image::EXPECTED,
                 read,
             )),
         }

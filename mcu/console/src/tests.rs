@@ -1230,7 +1230,7 @@ fn dispatch(
 
 /// The state of an FPGA that runs this app's image.
 fn matching_image() -> fpgamap::image::Loaded {
-    let fpgamap::image::ImageId { id, map_rev: rev } = fpgamap::image::EXPECTED.into();
+    let fpgamap::image::ImageId { id, map_rev: rev } = fpgamap::image::EXPECTED;
     let kind = Some(fpgamap::regs::image_kind::PRODUCT);
     fpgamap::image::Loaded::judge(1, id, Some((rev, 0)), kind)
 }
@@ -1370,7 +1370,7 @@ fn screenshot_flash_refused_request_replies_the_gate_busy_line() {
 #[test]
 fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     use fpgamap::{
-        image::{EXPECTED, Loaded},
+        image::{EXPECTED, ImageId, Loaded},
         regs::image_kind,
     };
     let mut c = Console::new();
@@ -1383,7 +1383,7 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
         let ro = scope_core::readout::ReadOut::new();
         ReadBack::of(cmd).unwrap().admit(image, &ro).err()
     };
-    let (id, rev) = EXPECTED;
+    let ImageId { id, map_rev: rev } = EXPECTED;
     let ok = image(1, id, rev, Some(image_kind::PRODUCT));
     let wrong = [
         (

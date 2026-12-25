@@ -432,7 +432,7 @@ mod fresh_view_tests {
             ready: 1,
             id: 0x5307,
             map_rev: 0,
-            expect: (0x53C4, 0x0200),
+            expect: fpgamap::image::ImageId { id: 0x53C4, map_rev: 0x0200 },
             kind: None,
         };
         let img = crate::tests::image(|f| crate::fpga_image::draw(f, &n));

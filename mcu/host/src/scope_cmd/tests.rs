@@ -255,7 +255,7 @@ fn setup3_reply_is_parsed() {
     assert_eq!(d.about, Some(("12345".into(), "product".into(), 0x1234, Some((1, 2)), 65_000)));
     assert_eq!(
         d.image.map(|n| (n.missing, n.ready, n.id, n.map_rev, n.expect, n.kind)),
-        Some((false, 1, 0x55, 3, (0x1234, 4), None))
+        Some((false, 1, 0x55, 3, fpgamap::image::ImageId { id: 0x1234, map_rev: 4 }, None))
     );
     let k = setup3_of_reply(
         "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im 0 1 21444 \
@@ -264,7 +264,7 @@ fn setup3_reply_is_parsed() {
     .unwrap();
     assert_eq!(
         k.image.map(|n| (n.id, n.map_rev, n.expect, n.kind)),
-        Some((21444, 256, (21444, 256), Some(4)))
+        Some((21444, 256, fpgamap::image::ImageId { id: 21444, map_rev: 256 }, Some(4)))
     );
     let unread = setup3_of_reply(
         "SETUP3 mp 0 0 255 0 255 0 on 0 up 0 sg 1 1 0 0 0 0 ab - im 1 0 0 \

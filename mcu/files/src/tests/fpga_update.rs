@@ -7,7 +7,7 @@ use crate::fpga_update::{ConfigFlash, Step, TRIES, Update, WriteError};
 use crate::package::{FILE_NAME, Finish, finish_update};
 use fat::{Sector, Volume};
 use fpgamap::image::{
-    BLOCK, EXPECTED, HEADER_BYTES, SLOT_B, SPI1_SIZE, erase_ok, is_own_image, program_ok,
+    BLOCK, EXPECTED, HEADER_BYTES, ImageId, SLOT_B, SPI1_SIZE, erase_ok, is_own_image, program_ok,
 };
 use scope_core::crc::crc32;
 use settings::update_file::{HEADER, MAGIC, VERSION};
@@ -35,7 +35,7 @@ fn new_image() -> Vec<u8> {
     image(LEN, 1, true)
 }
 
-fn package(image: &[u8], ids: (u16, u16)) -> Vec<u8> {
+fn package(image: &[u8], ids: ImageId) -> Vec<u8> {
     let mut p = MAGIC.to_vec();
     p.extend(VERSION.to_le_bytes());
     p.extend([7; 20]);
@@ -43,8 +43,8 @@ fn package(image: &[u8], ids: (u16, u16)) -> Vec<u8> {
     {
         p.extend(word.to_le_bytes());
     }
-    p.extend(ids.0.to_le_bytes());
-    p.extend(ids.1.to_le_bytes());
+    p.extend(ids.id.to_le_bytes());
+    p.extend(ids.map_rev.to_le_bytes());
     p.extend(crc32(0, &p).to_le_bytes());
     assert_eq!(p.len(), HEADER);
     p.extend(APP);
@@ -207,7 +207,10 @@ fn an_equal_image_is_not_written_and_the_file_goes() {
 #[test]
 fn the_image_of_another_app_is_refused() {
     let old = image(LEN, 9, false);
-    for ids in [(EXPECTED.0 ^ 1, EXPECTED.1), (EXPECTED.0, EXPECTED.1 + 1)] {
+    for ids in [
+        ImageId { id: EXPECTED.id ^ 1, ..EXPECTED },
+        ImageId { map_rev: EXPECTED.map_rev + 1, ..EXPECTED },
+    ] {
         refused(
             &mut drive_with(&package(&new_image(), ids)),
             &mut Nor::holding(&old, &old),
@@ -411,7 +414,7 @@ fn a_slot_a_left_open_is_reported_at_every_start() {
         ("damaged", drive_with(&damaged), true, Finish::Ours(Update::Damaged)),
         (
             "map of another app",
-            drive_with(&package(&new, (EXPECTED.0, EXPECTED.1 + 1))),
+            drive_with(&package(&new, ImageId { map_rev: EXPECTED.map_rev + 1, ..EXPECTED })),
             true,
             Finish::Ours(Update::WrongImage),
         ),

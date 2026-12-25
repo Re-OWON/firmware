@@ -132,19 +132,14 @@ impl ImageState {
 /// (acquisition, generator) run only on the image whose register map this fw was built from,
 /// interface v3 image ID (0xBE) AND the map revision (0x04) of the generated table (`regs`), so a
 /// later v3 revision with moved rows is refused too.
-pub const EXPECTED: (u16, u16) = (crate::regs::IMAGE_ID_V3, crate::regs::MAP_REV_V3);
+pub const EXPECTED: ImageId =
+    ImageId { id: crate::regs::IMAGE_ID_V3, map_rev: crate::regs::MAP_REV_V3 };
 
 /// An image as the texts show it: the interface ID (0xBE) and the map revision (0x04).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageId {
     pub id: u16,
     pub map_rev: u16,
-}
-
-impl From<(u16, u16)> for ImageId {
-    fn from((id, map_rev): (u16, u16)) -> Self {
-        ImageId { id, map_rev }
-    }
 }
 
 /// What the loaded image reports, the one reader and judge of the image identity: 0x49 ready, 0xBE id,
@@ -179,7 +174,8 @@ impl Loaded {
         let ready_word = ready_word(bus);
         let id = bus.read_row(IMAGE_ID);
         let v3 = (id == IMAGE_ID_V3).then(|| (bus.read_row(MAP_REV), bus.read_row(BUILD)));
-        let ours = ready_word == 1 && v3.is_some_and(|(map_rev, _)| (id, map_rev) == EXPECTED);
+        let ours =
+            ready_word == 1 && v3.is_some_and(|(map_rev, _)| ImageId { id, map_rev } == EXPECTED);
         Loaded::judge(ready_word, id, v3, ours.then(|| bus.read_row(IMAGE_KIND)))
     }
 
@@ -197,7 +193,7 @@ impl Loaded {
             _ if ready_word != 1 => ImageState::Missing,
             // the kinds of regs::image_kind (0, what an absent row reads, is none)
             (Some((map_rev, _)), Some(PRODUCT | DEBUG | UNIT))
-                if id == EXPECTED.0 && map_rev == EXPECTED.1 =>
+                if id == EXPECTED.id && map_rev == EXPECTED.map_rev =>
             {
                 ImageState::Match
             }
@@ -593,7 +589,7 @@ mod tests {
         let l = |ready, id, map_rev| {
             Loaded::judge(ready, id, Some((map_rev, 0)), Some(crate::regs::image_kind::PRODUCT))
         };
-        assert_eq!(EXPECTED, (IMAGE_ID_V3, MAP_REV_V3));
+        assert_eq!(EXPECTED, ImageId { id: IMAGE_ID_V3, map_rev: MAP_REV_V3 });
         assert_eq!(l(1, IMAGE_ID_V3, MAP_REV_V3).state(), ImageState::Match);
         assert!(l(1, IMAGE_ID_V3, MAP_REV_V3).is_match());
         assert_eq!(
