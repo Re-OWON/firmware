@@ -51,14 +51,15 @@ You need `STOCKBL.BIN` (step 6), the vendor's own update file `Scope.upp` from O
    `SYSTEM/CALIB.BIN` in any case: it is a copy of this scope's factory calibration. The original firmware formats the
    drive when it starts for the first time.
 2. Connect the charger. Copy to the scope's drive: `STOCKBL.BIN`, the vendor's `Scope.upp`, and `RESTORE.UPP` **renamed to
-   `REOWON.UPP`**. Keep a second copy of all three on the PC.
+   `REOWON.UPP`**. Keep a second copy of all three on the PC. The release has a file named `Scope.upp` too: do not take
+   that one, the way back refuses it. The vendor's file is about 1.2 MB, ours is much smaller.
 3. System key, System, Upgrade, confirm, switch off and on.
 4. Wait with the screen dark. The scope writes the original bootloader back and restarts. The original bootloader then
    installs the vendor's file (original firmware and FPGA image) and the scope starts with an
    empty drive.
 
 The Re:OWON firmware is replaced by the restore program first; only then are `STOCKBL.BIN` and the vendor file checked. When
-one of them is missing or damaged, the bootloader stays as it is, but the scope has no firmware: see "Way back, the rescue
+one of them is missing, damaged or the wrong one, the bootloader stays as it is, but the scope has no firmware: see "Way back, the rescue
 drive appears" below. When the original bootloader refuses the vendor's file (wrong model, damaged), that file is deleted
 from the drive like every update file. The screen stays dark and there is no menu: connect USB, copy the vendor's `Scope.upp`
 to the drive that appears and wait 3 seconds. The scope restarts and tries again.
@@ -83,7 +84,8 @@ installer's own area was changed. Hold the power key to switch the scope off.
 - **FPGA page ends with an error note** (the firmware runs, the FPGA image is not written): leave the charger in and switch
   on again. The firmware tries again with the file that is still on the drive. If the battery was low it writes only when it
   is above 3.4 V.
-- **Way back, the rescue drive appears.** `STOCKBL.BIN` or the vendor's `Scope.upp` is missing or damaged. Copy the right
+- **Way back, the rescue drive appears.** `STOCKBL.BIN` or the vendor's `Scope.upp` is missing or damaged, or the `Scope.upp`
+  on the drive is the one of the Re:OWON release. Copy the right
   files to the drive and wait 3 seconds. Without them, copy the firmware's own `REOWON.UPP` (the one of the install) to the
   drive instead: the scope goes back to Re:OWON.
 

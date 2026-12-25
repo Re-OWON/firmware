@@ -89,6 +89,30 @@ impl Pc {
         self.fw.model().host_bus_reset();
         self.fw.interrupt();
         self.pass();
+        self.configure();
+    }
+
+    /// The cable comes back: the bus reset of the new attach also wakes the suspended chip. The
+    /// driver reports the wake-up first and the reset in the next poll, also when one interrupt
+    /// entry (`together`) has latched both.
+    fn attach_after_suspend(&mut self, together: bool) {
+        self.fw.model().host_resume();
+        if together {
+            self.fw.model().host_bus_reset();
+        }
+        self.fw.interrupt();
+        self.pass();
+        assert!(self.fw.state() == UsbDeviceState::Configured, "the wake-up alone");
+        if !together {
+            self.fw.model().host_bus_reset();
+            self.fw.interrupt();
+        }
+        self.pass();
+        assert!(self.fw.state() == UsbDeviceState::Default, "the bus reset");
+        self.configure();
+    }
+
+    fn configure(&mut self) {
         self.fw.model().host_set_configuration();
         let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [&mut self.drive];
         assert!(self.fw.control_no_data(classes, SET_CONFIGURATION));
@@ -766,6 +790,32 @@ fn a_replug_ends_the_stale_mount() {
     pc.disk.firmware_saves_metadata();
     pc.bus_reset();
     assert_eq!(pc.write(1000, &[0x5A; SECTOR_SIZE]), Some((PASSED, 0)));
+}
+
+#[test]
+fn a_replug_that_wakes_the_bus_before_its_reset_ends_the_stale_mount() {
+    for together in [true, false] {
+        let mut pc = Pc::new();
+        pc.read_block(0x40);
+        pc.suspend();
+        pc.disk.firmware_saves_metadata();
+        pc.attach_after_suspend(together);
+        let written = pc.write(1000, &[0x5A; SECTOR_SIZE]);
+        assert_eq!(written, Some((PASSED, 0)), "one interrupt entry: {together}");
+    }
+}
+
+/// The PC slept and went on with its mount; a bus reset later is its error handling.
+#[test]
+fn a_bus_reset_after_a_resumed_sleep_keeps_the_mount_stale() {
+    let mut pc = Pc::new();
+    pc.read_block(0x40);
+    pc.suspend();
+    pc.disk.firmware_saves_metadata();
+    pc.resume();
+    pc.pass();
+    pc.bus_reset();
+    pc.refused(1000, &[0x5A; SECTOR_SIZE], SECTOR_SIZE, STALE);
 }
 
 /// A bus reset without a suspend is the PC's error handling: it keeps its mount.
