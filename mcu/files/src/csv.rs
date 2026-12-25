@@ -131,7 +131,6 @@ struct TextSource<'a, B> {
 }
 
 impl<B: Bus> Source for TextSource<'_, B> {
-    #[cfg_attr(target_os = "none", optimize(size))] // cold path: size over speed
     fn len(&mut self) -> u32 {
         // whole record: an upper bound, the file is cut to `written` at its end
         self.text.record().map_or_else(|| self.csv.len(), |rec| rec.max_len(self.csv))
@@ -139,7 +138,6 @@ impl<B: Bus> Source for TextSource<'_, B> {
     fn written(&self) -> Option<u32> {
         self.text.record().and_then(|rec| rec.written())
     }
-    #[cfg_attr(target_os = "none", optimize(size))] // cold path: size over speed
     fn fill(&mut self, _cluster: u32, out: &mut Sector) -> usize {
         // the skeleton asks for every cluster once, in file order; whole record: <= 1000 pops
         match self.text {

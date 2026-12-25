@@ -32,7 +32,7 @@ fn phase_scan_reads_its_own_window() {
         b.set(regs::ZIP_M1, 0);
         let readout = ReadOut::new();
         let mut claim = readout.claim(Holder::Scan).unwrap();
-        let got = phase::measure(&mut b, &mut claim, &ScanWindow::of(&scan), 5, || {});
+        let got = phase::measure(&mut b, &mut claim, &ScanWindow::of(&scan), 5, &mut || {});
         assert_eq!(
             got,
             Some(phase::Record { lane_glitches: [0, 1], negative: [256, 1] }),
