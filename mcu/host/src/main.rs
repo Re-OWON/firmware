@@ -129,7 +129,7 @@ const OPTIONS: [Opt; 15] = [
     // the Mod rows), as the raw record the fw sends (`GENMOD=%GENMOD 1 2710 3e8 0`) or its text (`GENMOD=GEN MOD SWEEP stop 10000 time 1000 LIN`);
     // put it after the GEN= (the burst period is judged against the carrier).
     // `NOTE=<NOTE? reply>` = the note line the unit shows (the GEN limit notes "Max 2.500 Vpp at 50 Ohm".., the scope key note; `GENUI?` does
-    // not carry them); drawn over the page as the fw does (red: the reply has no tone, the notes on the GEN page are refusals); `NOTE - -` = none.
+    // not carry them); drawn over the page as the fw does (white hint: the reply has no tone, the notes on the GEN page are refusals); `NOTE - -` = none.
     Opt {
         flag: "--gen",
         help: "the GEN screen after keys and console GEN commands: <out_prefix>.png and .565",
@@ -189,7 +189,7 @@ const OPTIONS: [Opt; 15] = [
         run: |_| fresh_ref().map(|()| 0),
     },
     // (30h review): the ui crate's layout rects / rows / columns as one JSON object on stdout
-    // (`{"look": ..., "rects": {"module.item": [numbers]}}`), read by the unit checkers fresh_unit / d37_rows / uic_unit.
+    // (`{"rects": {"module.item": [numbers]}}`), read by the unit checkers fresh_unit / d37_rows / uic_unit.
     Opt {
         flag: "--rects",
         help: "the layout rects of the ui crate as one JSON object on stdout",
