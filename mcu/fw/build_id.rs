@@ -12,8 +12,8 @@ pub fn build_id(head: Option<&str>, status: Option<&str>) -> String {
     }
 }
 
-/// The id of an image built without the `debug-cmds` feature (`--no-default-features`) names it: `<id>.nodebug`. The id of the
-/// default feature set (the unit image) is unchanged.
+/// The id of an image built without the `debug-cmds` feature (`--no-default-features`) names it:
+/// `<id>.nodebug`. The id of the default feature set (the unit image) is unchanged.
 pub fn with_features(id: String, debug_cmds: bool) -> String {
     if debug_cmds { id } else { format!("{id}.nodebug") }
 }
