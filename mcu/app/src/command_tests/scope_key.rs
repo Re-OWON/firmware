@@ -433,7 +433,7 @@ fn stop_during_an_autoset_holds_the_pass_and_run_takes_the_user_setup() {
     }
 }
 
-/// AUTO on a signal runs and ends with an edge trigger and no holdoff (RECHECK-AUTO-TRIG: the user
+/// AUTO on a signal runs and ends with an edge trigger and no holdoff (the user
 /// manual says AUTO "ensures a stable display of any waveform"): the passes, the Setup it leaves,
 /// the menu values SCPI reads. The time and band of the other types stay for the next pick.
 #[test]
@@ -447,7 +447,7 @@ fn autoset_runs_and_ends_with_an_edge_trigger_and_no_holdoff() {
         u.app.settings.set(Setting::TriggerTime, 9);
         u.app.settings.set(Setting::TriggerBand, 2);
         u.app.settings.set(Setting::TriggerHoldoff, 4);
-        let choices = crate::controls::menu_choices(&u.app.settings, &mut u.engine);
+        let choices = crate::controls::menu_choices(&u.app.settings, &u.engine);
         scope_core::user::put_choices(&mut u.app.user, &choices);
         assert_eq!(
             (u.app.user.trig_qual.kind, u.app.user.trig_qual.holdoff),

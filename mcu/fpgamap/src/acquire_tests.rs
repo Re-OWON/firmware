@@ -482,7 +482,7 @@ fn run_in_a_shot_stop_writes_no_run_and_the_release_resumes_once() {
     assert_eq!((a.run_state(), a.record().gen), (RunState::Running, g + 2));
 }
 
-/// A screenshot save with a RUN/STOP and a pan inside it (RECHECK-SHOT-SPLIT 1a): the recorder
+/// A screenshot save with a RUN/STOP and a pan inside it: the recorder
 /// is stopped and its record is the one of the start, so `record().split` is that record's split
 /// until a resume arms the new record shape; the shape of the new split is written before that arm.
 #[test]
@@ -500,9 +500,15 @@ fn a_shot_stop_keeps_the_split_of_the_held_record_until_the_arm() {
     a.shot_hold(&mut bus, Some(&taken));
     assert!(a.run_stop(&mut bus, &taken));
     assert_eq!(a.run_state(), RunState::Stopped { shot: true });
+    bus.take();
     assert!(!a.run_stop(&mut bus, &centred), "the key resumes");
     assert_eq!(a.run_state(), RunState::ShotHold);
     assert_eq!(a.record().split, split, "no arm yet: the FPGA holds the old record");
+    assert_eq!(
+        bus.take(),
+        writes(|b| centred.acq().derive().regs.write(b)),
+        "PRE / POST of the new split, no arm"
+    );
     assert!(a.run_stop(&mut bus, &centred));
     assert_eq!(a.record().split, split, "stopped again, still no arm");
     a.shot_release(&mut bus);
@@ -513,16 +519,13 @@ fn a_shot_stop_keeps_the_split_of_the_held_record_until_the_arm() {
     assert_eq!(i32::from(a.record().split), centred.acq().split);
     assert_eq!(
         bus.take(),
-        writes(|b| {
-            centred.acq().derive().regs.write(b);
-            crate::start::resume(b);
-        }),
-        "PRE / POST of the new split, then the arm"
+        writes(crate::start::resume),
+        "the shape was written before: the arm alone"
     );
 }
 
 /// The release of a screenshot after the RUN/STOP pan resume arms the record shape the key
-/// prepared: the new split and the arm come together (RECHECK-SHOT-SPLIT 1a).
+/// prepared: the new split and the arm come together.
 #[test]
 fn the_shot_release_arms_the_shape_the_key_prepared_and_the_split_follows() {
     use crate::WriteRegs;
@@ -546,8 +549,36 @@ fn the_shot_release_arms_the_shape_the_key_prepared_and_the_split_follows() {
     assert_eq!(i32::from(a.record().split), centred.acq().split);
 }
 
+/// The registers hold the shape a screenshot RUN/STOP wrote: a pan back to the split of the held
+/// record before the next resume writes the shape of that split again (no stale shape armed).
+#[test]
+fn a_resume_after_a_shot_pan_back_rewrites_the_shape_of_the_held_split() {
+    use crate::WriteRegs;
+    let (mut a, mut bus, p) = (Acquire::new(), fpga(), port());
+    let div = scope_core::acq::tb_ns(14) as i64 * 1000;
+    let taken = Setup { tb: 14, h_pos_ps: 5 * div, ..Setup::default() };
+    let centred = Setup { h_pos_ps: 0, ..taken };
+    a.set_phase(&mut bus, 0);
+    assert!(matches!(a.start(&mut bus, &p, &taken), Outcome::Started));
+    a.shot_hold(&mut bus, Some(&taken));
+    assert!(a.run_stop(&mut bus, &taken));
+    assert!(!a.run_stop(&mut bus, &centred));
+    assert!(a.run_stop(&mut bus, &centred));
+    a.shot_release(&mut bus);
+    bus.take();
+    assert!(!a.run_stop(&mut bus, &taken));
+    assert_eq!(i32::from(a.record().split), taken.acq().split);
+    assert_eq!(
+        bus.take(),
+        writes(|b| {
+            taken.acq().derive().regs.write(b);
+            crate::start::resume(b);
+        })
+    );
+}
+
 /// A segmented sequence held, a segment picked, then RUN/STOP inside a screenshot save writes no
-/// SEG_SEL: the segment named is the one picked and shown (RECHECK-SHOT-SPLIT 1b).
+/// SEG_SEL: the segment named is the one picked and shown.
 #[test]
 fn a_shot_resume_key_keeps_the_picked_segment() {
     let p = port();
