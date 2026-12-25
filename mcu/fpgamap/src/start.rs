@@ -258,9 +258,7 @@ pub fn pan(shown: &Setup, user: &mut Setup, held: bool, rec: &RecordView) -> Opt
         let (lo, hi) = Window::pan_range_ps(&acq);
         user.h_pos_ps = user.h_pos_ps.clamp(lo, hi);
     }
-    let next =
-        Setup { rec_split: (user.acq().split != acq.split).then_some(acq.split).into(), ..*user };
-    Some(next)
+    Some(user.holding_split(acq.split))
 }
 
 #[cfg(test)]
@@ -652,7 +650,7 @@ mod tests {
         let shown = pan(&user0, &mut user, true, &RecordView::STOPPED).expect("held record: pan");
         assert_eq!(user.h_pos_ps, div, "h_pos clamps to the held record's range (+1 div)");
         assert_eq!(Window::pan_range_ps(&rec), (div, 5 * div));
-        assert_eq!((shown.rec_split.get(), shown.h_pos_ps), (Some(750), div));
+        assert_eq!((shown.rec_split, shown.h_pos_ps), (Some(750), div));
         assert_eq!(
             shown.acq().derive().trig_sample,
             rec.derive().trig_sample,

@@ -574,7 +574,11 @@ const fn split_bounds_of(n: u32, dom: u32) -> (i32, i32) {
 const _: () = {
     let mut i = 0;
     while i < Depth::ALL.len() {
-        assert!(Depth::ALL[i].samples() <= 65536 && Depth::ALL[i].samples() % 4 == 0);
+        let n = Depth::ALL[i].samples();
+        assert!(n <= 65536 && n % 4 == 0);
+        // `Setup::rec_split` holds a split as i16
+        let (min, max) = split_bounds_of(n, 1);
+        assert!(min >= i16::MIN as i32 && max <= i16::MAX as i32);
         i += 1;
     }
 };
