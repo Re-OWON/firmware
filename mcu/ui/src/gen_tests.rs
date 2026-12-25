@@ -361,6 +361,27 @@ fn arb_type() {
     );
 }
 
+/// The console-only frames (`GEN BITS` pattern 2 / 4 = Type 27 / 28, past the list's end): a
+/// Next / Up step from either lands on the first entry (AmpALT), not on entry 1 or 2.
+#[test]
+fn type_step_up_from_the_console_only_frames_lands_on_the_first_entry() {
+    for (pattern, at) in [(2u8, 27u8), (4, 28)] {
+        for key in [Key::F2, Key::Up] {
+            let mut g = Rig::new();
+            for _ in 0..4 {
+                g.key(Key::F1);
+            }
+            g.select(Row::Type);
+            let a = console_gen(Shape::Bits(pattern), 1000, 1000, 0, Load::HighZ);
+            g.take(Some(&a));
+            assert_eq!(g.arb(), at, "the console frame keeps its Type value");
+            g.select(Row::Type);
+            g.key(key);
+            assert_eq!(g.arb(), 0, "Type {at} + {key:?}");
+        }
+    }
+}
+
 #[test]
 fn pulse_rows() {
     let mut g = Rig::new();
