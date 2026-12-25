@@ -592,12 +592,21 @@ pub(super) static SYSTEM: [Node<Instrument>; 2] = [
 
 // ---- decode list ----
 
-/// The decode state a list query needs: stopped and the decode on, else -221 (RUN decodes only the last live window).
+/// The decode state a list query needs, with this message's sets: stopped and the decode on, else
+/// -221 (RUN decodes
+/// only the last live window).
 fn decode_held(i: &Remote) -> Result<(), Error> {
-    if !i.stopped() || !scope_core::decode::menu::is_on(i.app().settings.decode()) {
+    if !i.stopped() || !scope_core::decode::menu::is_on(i.decode_opts()) {
         return Err(Error::SETTINGS_CONFLICT);
     }
     Ok(())
+}
+
+/// A set of this message makes the held list old: other decode options, or another segment.
+fn list_outdated(i: &Remote) -> bool {
+    let segment = i.pending.last(Op::Segment(0));
+    i.decode_opts() != i.app().settings.decode()
+        || segment.is_some_and(|s| s != Op::Segment(i.facts().seg.index))
 }
 
 /// `:DECode:DATA? page` (0..255) = the decode list of the stopped record, entries 64 x page + 1 ..:
@@ -607,7 +616,11 @@ fn decode_held(i: &Remote) -> Result<(), Error> {
 /// (decode list on: the table's page) or the window's decode (list off: page 0, later pages empty)
 /// is answered at once; another list page moves the table to it and suspends the message like a
 /// CHn? (`Need::Page`: the fw resumes it once the held record re-decoded; -230 when the fw's
-/// deadline passes first). -221 while running or with the decode off, -222 past page 255.
+/// deadline passes first). -221 while running or with the decode off, -222 past page 255. -221 also
+/// for a held page
+/// that a set of this message makes old: the job holds it until its next take run, so the fw's wait
+/// for the page would
+/// end at once with the old rows.
 /// A page larger than the transport's reply buffer (fw USBTMC OUTPUT_SIZE / CDC TxQueue, 1024 B)
 /// streams: a row that does not fit (the message's final LF kept free) suspends the query at that
 /// row (`Need::Room`), the fw sends the partial reply (USBTMC: transfers without
@@ -635,6 +648,9 @@ pub(super) fn decode_data_query(
         i.suspended = Suspended::Asked(Need::Page { page, list });
         return Err(Stop::Suspended);
     };
+    if list_outdated(i) {
+        return Err(Error::SETTINGS_CONFLICT.into());
+    }
     let next = match reply {
         Suspended::Continue(Need::Room { row }) => Some(usize::from(row)),
         _ => None,
@@ -668,10 +684,13 @@ pub(super) fn decode_data_query(
 }
 
 /// `:DECode:COUNt?` = the entries of the whole stopped record (the list's count, whichever page shows); -230 while the
-/// held record is decoding.
+/// held record is decoding, -221 after a set of this message that makes the list old.
 fn decode_count_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     decode_held(i)?;
+    if list_outdated(i) {
+        return Err(Error::SETTINGS_CONFLICT);
+    }
     let p = i.facts().decode.remote_page(None).ok_or(Error::DATA_STALE)?;
     write!(out, "{}", u32::from(p.total))?;
     Ok(())

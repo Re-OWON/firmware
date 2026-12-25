@@ -14,6 +14,7 @@ pub mod stats;
 pub mod text;
 pub use session::{
     GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, Note, RangeGoal, SWITCH_SETTLE_FRAMES, Session,
+    SetKeys,
 };
 pub use stats::Stats;
 
@@ -575,6 +576,17 @@ impl Plan {
         }
         self.push(s);
     }
+    /// The steps of `next` behind these; None = no room for them.
+    fn then(mut self, next: &Plan) -> Option<Plan> {
+        let gap = !matches!(self.steps().last(), None | Some(Step::WaitMs(_)));
+        if self.steps().len() + usize::from(gap) + next.steps().len() > PLAN_MAX {
+            return None;
+        }
+        for (k, &s) in next.steps().iter().enumerate() {
+            if k == 0 { self.act(s) } else { self.push(s) }
+        }
+        Some(self)
+    }
     fn key(k: ChipKey) -> Self {
         let mut p = Plan::new();
         p.act(k.step());
@@ -616,6 +628,26 @@ impl State {
 pub struct Target {
     pub func: Func,
     pub low: bool,
+}
+
+impl Target {
+    /// The chip state `plan_to(cur, self)` ends in; the low current input stays the one it is on.
+    pub fn reached_from(self, cur: Option<State>) -> State {
+        let group = self.func.group();
+        let stays = cur.filter(|c| c.group() == group && c.input.is_low() == self.low);
+        let input = stays.map_or(
+            match (group, self.low) {
+                (Group::Volt, false) => Input::V,
+                (Group::Volt, true) => Input::MilliV,
+                (Group::Curr, false) => Input::A,
+                (Group::Curr, true) => Input::MilliA,
+                (Group::Res, _) => Input::Res,
+                (Group::Cap, _) => Input::Cap,
+            },
+            |c| c.input,
+        );
+        State { func: self.func, input }
+    }
 }
 
 /// Steps from `cur` (None = unknown, e.g. right after start) to `t` (C5, C6): a pattern only when the input path

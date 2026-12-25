@@ -199,3 +199,44 @@ fn a_paged_reply_that_cannot_go_on_answers_its_error() {
         b.no_error();
     }
 }
+
+/// A set of the same message that makes the held list old: neither its rows nor its count are
+/// answered. A set that changes nothing keeps them.
+#[test]
+fn a_list_query_after_a_set_never_answers_the_list_before_it() {
+    let bench = || {
+        let mut b = bench();
+        b.facts.seg = crate::scpi_tree::SegFacts { count: 3, index: 0, time_clocks: 0 };
+        b
+    };
+    for set in [":DEC:TYPE I2C", ":DEC:BAUD 19200", ":DEC:TYPE OFF", ":ACQ:SEGM:IND 2"] {
+        for query in [":DEC:DATA? 0", ":DEC:COUN?"] {
+            let mut b = bench();
+            let sent = parts(&mut b, &format!("{set};{query}"), |_, _| true).concat();
+            assert_eq!((sent.trim_end(), b.err().as_str()), ("", CONFLICT), "{set};{query}");
+        }
+    }
+    for set in [":DEC:TYPE UART", ":DEC:BAUD 9600", ":ACQ:SEGM:IND 0"] {
+        let mut b = bench();
+        let sent = parts(&mut b, &format!("{set};:DEC:COUN?;DATA? 0"), |_, _| true).concat();
+        assert_eq!(sent, format!("70;{}\n", rows(1, 64)), "{set}");
+        b.no_error();
+    }
+}
+
+/// A page the job does not hold waits for the settings the message set, also when they switch the
+/// decode on.
+#[test]
+fn a_page_not_held_waits_for_the_set_before_it() {
+    let mut b = bench();
+    b.app.settings.set_decode(DEFAULT);
+    b.facts.decode = leak(DecodeJob::new());
+    let sent = parts(&mut b, ":DEC:TYPE UART;DATA? 1", |b, need| {
+        assert_eq!(need, Need::Page { page: 1, table: Some(1) });
+        b.fold();
+        b.facts.decode = job(1);
+        true
+    });
+    assert_eq!(sent, [rows(65, 70) + "\n"]);
+    b.no_error();
+}
