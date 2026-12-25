@@ -25,7 +25,10 @@
 //! starts empty (no band: Mask takes it from the next running frame that feeds lane 1 and tests it
 //! from the frame after; a held record shows its own lane 1);
 //! another trace on lane 1 (CH2 <-> FFT, an FFT config that draws it another way, or an FFT of
-//! another Math choice) restarts lane 1 alone the same way;
+//! another Math choice) restarts lane 1 alone (empty, `own_lane1`) in Average / Envelope /
+//! Persist; Mask keeps lane 1's band: a band taken while the FFT view drew lane 1 is replaced
+//! the way Trend's is (the first running Ch2 / Math frame gives it, the next is tested), a
+//! Ch2 / Math band stays, lane 1 untested while another owner draws it;
 //! with Acquisition ETS on, a Trend switch in either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal, `take_mask_off` = the menu's "Mask off"); a RUN
 //! after STOP keeps the band and the counts. Frozen on a held record: a STOP-held record (and a Single record
 //! already fed, a stepped segment) only shows the state, it never updates it (Mask: never counted,
@@ -646,11 +649,15 @@ impl Hold {
     /// a Single record already fed, a stepped segment) is shown against the band, never counted and
     /// never asks for a stop; a running frame is tested: lane 0 always, lane 1 while it is owned by
     /// Ch2 or Math and by the owner the band was taken from (not while Trend owns lane 1: its half
-    /// is the ring). Fail = any drawn column span outside its band column (an empty band column =
-    /// any drawn span fails); undrawn columns are ignored. After Trend left lane 1 (`mask_lane1` =
-    /// Trend) the next running frame that feeds lane 1 as Ch2 / Math gives its band (widened like
-    /// the first frame; lane 0 is tested and counted on it), lane 1 is tested from the frame after
-    /// it.
+    /// is the ring; not while the FFT view draws it: no band is taken from or tested against a
+    /// spectrum). Fail = any drawn column span outside its band column (an empty band column =
+    /// any drawn span fails); undrawn columns are ignored. A band whose lane 1 came from the FFT
+    /// view or from Trend (`mask_lane1` = Fft / Trend: Trend left lane 1, or the band was taken
+    /// while the FFT view drew it) is replaced: the next running frame that feeds lane 1 as
+    /// Ch2 / Math gives the band (widened like the first frame; lane 0 is tested and counted on
+    /// it), lane 1 is tested from the frame after it. A Ch2 or Math band is kept while another
+    /// owner draws lane 1 and is tested again when its owner returns; Ch2 <-> Math tests nothing
+    /// until the owner of the band is back.
     fn mask_apply(&mut self, frame: &Frame, feed: Feed) {
         if self.tags.fresh {
             self.adopt(feed.setup);
@@ -680,11 +687,11 @@ impl Hold {
         let lane1 = !self.trend_owner() && lane1_owner;
         let fail =
             lane_fails(&self.lane0, &frame[0]) || (lane1 && lane_fails(&self.lane1, &frame[1]));
-        if self.tags.mask_lane1 == LaneOwner::Trend
+        if matches!(self.tags.mask_lane1, LaneOwner::Trend | LaneOwner::Fft)
             && !self.trend_owner()
             && matches!(feed.lane1, LaneOwner::Ch2 | LaneOwner::Math)
         {
-            // Trend left lane 1: this frame gives its band, the next frame is tested against it
+            // Trend or the FFT view left lane 1: this frame gives its band, the next is tested
             take_band(&mut self.lane1, &frame[1]);
             self.tags.mask_lane1 = feed.lane1;
         }
