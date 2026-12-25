@@ -125,7 +125,7 @@ fn fft_unit_vector_16k_rows() {
                 as i8
         })
         .collect();
-    assert_eq!(rows::size_of(&codes), fpgamap::take::FftSize::K16);
+    assert_eq!(rows::size_of(&codes), scope_core::take::FftSize::K16);
     let hex: String = codes.iter().map(|&c| format!("{:02x}", c as u8)).collect();
     let mut text = format!("EXPECT same\nCODES {hex}\n");
     let mut owns = String::new();
@@ -178,7 +178,7 @@ fn spans_close(
                 if s[c].0 >= 99 {
                     return Err(format!("marker {mh:?} vs {mo:?}, tick clamped at 99"));
                 }
-                s[c].0 -= fpgamap::fft_view::MARK_ROWS;
+                s[c].0 -= scope_core::fft_view::MARK_ROWS;
             }
         }
     }
@@ -210,7 +210,7 @@ fn pops_of(hex: &str) -> Vec<u16> {
 /// The fw's own measure of a record (shadow.rs Purpose::Measure: Levels pass, then Timing on Levels2::of) in the
 /// SHADOWM? own-field format (fw console_cmd/shadow.rs, without `fpga ..`).
 fn own_measure(pops: &[u16]) -> String {
-    use fpgamap::meas_stream::{Levels, Levels2, Timing};
+    use scope_core::meas_stream::{Levels, Levels2, Timing};
     let mut lv = Levels::default();
     pops.chunks(64).for_each(|c| lv.add(c));
     let levels = lv.finish();
@@ -239,9 +239,9 @@ fn own_measure(pops: &[u16]) -> String {
 }
 
 /// The fw's own display spans of one lane (shadow.rs Purpose::Display: ColumnSpans over the display pops).
-fn own_spans(pops: &[u16], lane: usize, mode: fpgamap::window::Mode) -> String {
-    use fpgamap::spans::{ColumnSpans, EMPTY, SPAN_COLS, Style};
-    use fpgamap::window::{COLS, Render};
+fn own_spans(pops: &[u16], lane: usize, mode: scope_core::window::Mode) -> String {
+    use scope_core::spans::{ColumnSpans, EMPTY, SPAN_COLS, Style};
+    use scope_core::window::{COLS, Render};
     let mut out = [EMPTY; SPAN_COLS];
     let r = Render::default();
     let mut cs = ColumnSpans::new(
@@ -266,7 +266,7 @@ fn own_spans(pops: &[u16], lane: usize, mode: fpgamap::window::Mode) -> String {
 #[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
 fn gen_unit_vectors() {
-    use fpgamap::window::Mode;
+    use scope_core::window::Mode;
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -309,12 +309,12 @@ fn gen_unit_vectors() {
     }
 }
 
-/// Live measure: the measurements the scope shows (fpgamap::measure::Update::of + value, the fw main.rs path) from the
-/// device records of the generator loop (`gen_*.txt` R = the measure input of each held record, 4K, both lanes),
-/// judged against the generator truth with the rules of the generator loop script (F / D): period within 1
-/// sample of fs / f (>= 3 rising edges and fs / f >= 4 samples), frequency within the same step, duty (the generator
-/// runs 50 % on every shape) within 10 permille (fs / f >= 50 samples and both widths seen). fs =
-/// AcqDerived::rate_milli_sps
+/// Live measure: the measurements the scope shows (scope_core::measure::Update::of + value, the fw
+/// main.rs path) from the device records of the generator loop (`gen_*.txt` R = the measure input
+/// of each held record, 4K, both lanes), judged against the generator truth with the rules of the
+/// generator loop script (F / D): period within 1 sample of fs / f (>= 3 rising edges and fs / f >=
+/// 4 samples), frequency within the same step, duty (the generator runs 50 % on every shape) within
+/// 10 permille (fs / f >= 50 samples and both widths seen). fs = AcqDerived::rate_milli_sps
 /// of the row's timebase with both channels on (the same setup). Rows OFF / SMALL are not F / D rows there either.
 #[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
@@ -323,8 +323,8 @@ fn gen_unit_vectors() {
     reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
 )]
 fn gen_measure_vs_truth() {
-    use fpgamap::meas_stream::{Levels, Levels2, Timing};
-    use fpgamap::measure::{self, Kind, StatsRaw, Update, Value};
+    use scope_core::meas_stream::{Levels, Levels2, Timing};
+    use scope_core::measure::{self, Kind, StatsRaw, Update, Value};
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
@@ -352,8 +352,8 @@ fn gen_measure_vs_truth() {
                 continue;
             }
             let label = if tb == "2us" { "2.0us" } else { tb };
-            let mut setup = fpgamap::start::Setup::default();
-            setup.tb = fpgamap::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8;
+            let mut setup = scope_core::start::Setup::default();
+            setup.tb = scope_core::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8;
             let rate = setup.acq().derive().rate_milli_sps();
             let pops = pops_of(rest);
             let mut lv = Levels::default();
@@ -374,13 +374,14 @@ fn gen_measure_vs_truth() {
             if rising >= 3 && samples_per_period >= 4.0 {
                 judged_f += 1;
                 let true_ps = 1e12 / f_hz as f64;
-                match measure::value(&u, &setup, fpgamap::channel::ChannelId::Ch1, Kind::Period) {
+                match measure::value(&u, &setup, scope_core::channel::ChannelId::Ch1, Kind::Period)
+                {
                     Some(Value::Ps(p)) if (p as f64 - true_ps).abs() <= step_ps => {}
                     v => fails.push(format!("{name} T {v:?} truth {true_ps} ps step {step_ps}")),
                 }
                 // f within the frequency change of a 1-step period error
                 let tol_mhz = 1000.0 * (f_hz as f64 - 1e12 / (true_ps + step_ps));
-                match measure::value(&u, &setup, fpgamap::channel::ChannelId::Ch1, Kind::Freq) {
+                match measure::value(&u, &setup, scope_core::channel::ChannelId::Ch1, Kind::Freq) {
                     Some(Value::MilliHz(m))
                         if (m as f64 - 1000.0 * f_hz as f64).abs() <= tol_mhz => {}
                     v => fails.push(format!("{name} f {v:?} truth {f_hz} Hz")),

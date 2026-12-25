@@ -3,8 +3,8 @@
 use super::*;
 use crate::shot::ShotIo;
 use fpgamap::glass::shot::{FILE_BYTES, Shot};
-use fpgamap::readout::Holder;
 use fpgamap::regs::addr::{SHOT_ADDR_HI, SHOT_ADDR_LO, SHOT_FIFO, SHOT_READY, SHOT_STROBE};
+use scope_core::readout::Holder;
 
 /// How the 0x64 ready of the glass read-back answers (protocol: fpgamap::glass::readback::read_window).
 #[derive(Clone, Copy, PartialEq)]

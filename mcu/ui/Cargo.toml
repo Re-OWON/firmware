@@ -7,6 +7,7 @@ description = "HDS307S UI: screens, menus, drawn into the 320x240 4 bpp overlay 
 
 [dependencies]
 dmm = { path = "../dmm" }
+scope-core = { path = "../scope-core" }
 fpgamap = { path = "../fpgamap" }
 embedded-graphics = "0.8.2"
 

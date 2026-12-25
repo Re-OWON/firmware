@@ -1,5 +1,5 @@
 //! The bus sequences of `scope_core::fe` (the model and the pure parts are there; re-exported here).
-pub use scope_core::fe::*;
+use scope_core::fe::*;
 
 use crate::Bus;
 use crate::regs::{self, Setting};
@@ -62,7 +62,7 @@ mod tests {
     fn scan_offsets_are_the_written_offsets_at_scan_range() {
         // centring trims from the DAC row start() writes; span at SCAN_RANGE
         let cal = Cal::parse(TABLE).unwrap();
-        let mut user = crate::start::Setup::default();
+        let mut user = scope_core::start::Setup::default();
         user.ch[0].range = 5;
         user.ch[1].pos = 40;
         let scan = crate::phase::scan_setup(&user);

@@ -96,7 +96,7 @@ fn boot_note_order_self_cal_then_settings_then_calibration_record() {
     let shown = |h: &mut Harness, opened: Opened, selfcal: bool, master_bad: bool| {
         h.s.ui.note.clear();
         h.s.files.saver.opened = opened;
-        h.s.files.saver.saved.selfcal = selfcal.then_some(fpgamap::selfcal::ZERO);
+        h.s.files.saver.saved.selfcal = selfcal.then_some(scope_core::selfcal::ZERO);
         h.s.files.saver.saved.selfcal_on = None;
         let _ = master_bad;
         crate::pass::selfcal::boot_notes(&mut *h.s.ui, &mut *h.s.acq, &*h.s.files, 0);
@@ -120,7 +120,7 @@ fn a_stored_self_cal_asks_for_no_new_one_at_the_next_boot() {
     let h = Harness::boot_bare(drive_with(&[]));
     assert!(h.s.ui.image.is_match());
     let (ui, saver, ms) = (&mut *h.s.ui, &mut h.s.files.saver, h.ms);
-    crate::pass::selfcal::store_correction(saver, &ui.image, fpgamap::selfcal::ZERO, ms);
+    crate::pass::selfcal::store_correction(saver, &ui.image, scope_core::selfcal::ZERO, ms);
     ui.note.clear();
     crate::pass::selfcal::selfcal_boot_note(ui, &saver.saved, ms);
     assert_eq!(ui.note.text(), None);
@@ -236,7 +236,7 @@ fn table_note_comes_after_selfcal_needed_and_before_the_settings_note() {
         h.s.ui.note.clear();
         h.s.files.calib.table = table;
         h.s.files.saver.opened = opened;
-        h.s.files.saver.saved.selfcal = selfcal.then_some(fpgamap::selfcal::ZERO);
+        h.s.files.saver.saved.selfcal = selfcal.then_some(scope_core::selfcal::ZERO);
         h.s.files.saver.saved.selfcal_on = None;
         crate::pass::selfcal::boot_notes(&mut *h.s.ui, &mut *h.s.acq, &*h.s.files, 0);
         (h.s.ui.note.text().map(String::from), h.s.ui.note.tone())

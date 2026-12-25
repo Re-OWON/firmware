@@ -1,10 +1,10 @@
 //! Measure > Decode > page 2 Export: the decode event list of the held record as DECODE.CSV in the drive root
-//! (fpgamap::decode_table::CSV_HEADER, then one `csv_entry` per entry; CRLF ended here).
+//! (scope_core::decode_table::CSV_HEADER, then one `csv_entry` per entry; CRLF ended here).
 //!
-//! The list is paged by re-decode (fpgamap::decode_job::DecodeJob::set_page: one job page of MAX_ENTRIES entries at a
-//! time, 0 B of list storage), so the export writes page by page and never holds more than the page the job has. Every
-//! entry line is exactly `ROW` bytes (the entry number is left-padded with spaces, which a reader's
-//! number parse
+//! The list is paged by re-decode (scope_core::decode_job::DecodeJob::set_page: one job page of
+//! MAX_ENTRIES entries at a time, 0 B of list storage), so the export writes page by page and never
+//! holds more than the page the job has. Every entry line is exactly `ROW` bytes (the entry number
+//! is left-padded with spaces, which a reader's number parse
 //! trims, so the Error column keeps its empty = no fault), the header line is its text only: the
 //! file length is known before the
 //! first cluster (FileSave::open asks `Source::len` once) without a counting pass over every page, and the clusters
@@ -26,11 +26,11 @@ use crate::export::{Export, Layout, Line, LineMaker, MAX_ROW, Pad, step};
 use crate::{FileResult, Lend, Outcome, SECTOR, Source};
 use core::fmt::Write;
 use fat::Sector;
-use fpgamap::decode_job::DecodeJob;
-use fpgamap::decode_list::{Entry, MAX_ENTRIES};
-use fpgamap::decode_menu::{self, DecodeOptions, Format, PackedOptions};
-use fpgamap::decode_table::{self, PAGES};
-use fpgamap::start::Setup;
+use scope_core::decode_job::DecodeJob;
+use scope_core::decode_list::{Entry, MAX_ENTRIES};
+use scope_core::decode_menu::{self, DecodeOptions, Format, PackedOptions};
+use scope_core::decode_table::{self, PAGES};
+use scope_core::start::Setup;
 
 /// The export file (one name: the list of the shown record).
 pub const NAME: &str = "DECODE.CSV";

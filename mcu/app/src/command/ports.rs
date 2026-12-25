@@ -2,10 +2,10 @@
 //! shadow loop's FFT view, as traits the fw implements over its bus.
 use crate::acquisition::StartRefused;
 use crate::controls::Means;
-use fpgamap::acq::Depth;
-use fpgamap::fft::Fft;
-use fpgamap::gen::Gen;
-use fpgamap::start::Setup;
+use scope_core::acq::Depth;
+use scope_core::fft::Fft;
+use scope_core::gen::Gen;
+use scope_core::start::Setup;
 
 /// Why a generator write was refused (nothing was written).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,19 +67,19 @@ pub trait Ports: FftView {
     /// segmented, `k` not finished).
     fn select_segment(&mut self, shown: &Setup, k: u8) -> bool;
     /// The generator calibration's open-circuit limit (None = no calibration).
-    fn gen_cal(&self) -> Option<fpgamap::gen::GenCal>;
+    fn gen_cal(&self) -> Option<scope_core::gen::GenCal>;
     /// Generator output: Some = configure and switch on, None = off. Ok carries the written
     /// registers (None = off); Err = the reason (`gen_result`).
-    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<fpgamap::gen::GenRegs>, GenError>;
+    fn set_gen(&mut self, g: Option<&Gen>) -> Result<Option<scope_core::gen::GenRegs>, GenError>;
     /// Generator output on the same table: new frequency / level only.
     fn retune_gen(&mut self, g: &Gen) -> Result<(), GenError>;
     /// An arbitrary-wave file load runs (fw: files::arb `Link::running`). `GenSettings` edits that
-    /// only write settings are refused meanwhile (`fpgamap::gen_settings::load_gate`).
+    /// only write settings are refused meanwhile (`scope_core::gen_settings::load_gate`).
     fn arb_loading(&self) -> bool {
         false
     }
     /// The calibration master record (None = it does not parse): the Self-cal model's reference.
-    fn cal_master(&self) -> Option<fpgamap::fe::Cal>;
+    fn cal_master(&self) -> Option<scope_core::fe::Cal>;
     /// The code both ADC halves reach under the last start's front-end words (`Fe::top_code`;
     /// fw: `Acquire::last_fe`), the autoset's clip limit. None = no start yet (and the host
     /// fakes): CLIP_CODE.
@@ -87,5 +87,5 @@ pub trait Ports: FftView {
         None
     }
     /// The Self-cal correction in force (the next start applies it on top of the master).
-    fn set_correction(&mut self, c: &fpgamap::selfcal::Correction);
+    fn set_correction(&mut self, c: &scope_core::selfcal::Correction);
 }

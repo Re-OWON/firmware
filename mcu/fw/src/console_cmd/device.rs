@@ -362,7 +362,7 @@ pub(crate) fn console_gen(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
     redraw: &mut ui::sweep::Redraw,
-    g: Option<fpgamap::gen::Gen>,
+    g: Option<scope_core::gen::Gen>,
 ) {
     let (app, mut ports) = acq.app_view(&mut *fpga);
     // the screen takes the setting (limits = the record's), the generator gets what the screen holds

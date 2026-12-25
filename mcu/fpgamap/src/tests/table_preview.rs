@@ -4,7 +4,7 @@
 /// shifted right by 6), the slot only once done, and clear drops both.
 #[test]
 fn table_preview_keeps_columns_and_slot() {
-    use crate::gen::{FULL, PREVIEW_COLS, TABLE_LEN, TablePreview};
+    use scope_core::gen::{FULL, PREVIEW_COLS, TABLE_LEN, TablePreview};
     let mut t = TablePreview::new();
     assert_eq!(t.slot(), 0);
     for i in 0..TABLE_LEN {

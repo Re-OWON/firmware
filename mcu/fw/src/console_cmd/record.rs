@@ -7,10 +7,11 @@ use crate::uptime::Uptime;
 use console::reply::record as reply;
 use console::{Line, RecordCmd};
 use fpgamap::Bus;
-use fpgamap::channel::ChannelId;
-use fpgamap::start::Setup;
 use fpgamap::take;
-use fpgamap::window::{self, Window};
+use fpgamap::window;
+use scope_core::channel::ChannelId;
+use scope_core::start::Setup;
+use scope_core::window::Window;
 
 /// Console lines of the held record: re-takes (RTAKE?) and dumps (RDUMP?: header, record and display pages).
 #[inline(never)]
@@ -34,8 +35,8 @@ pub(super) fn console_record(
 pub(super) fn console_claim(
     fpga: &mut crate::Fpga,
     acq: &mut AcqState,
-) -> Result<fpgamap::readout::Claim<'static>, fpgamap::readout::Holder> {
-    acq.acquire.readout().claim_preempting(fpgamap::readout::Holder::Console, |_| {
+) -> Result<scope_core::readout::Claim<'static>, scope_core::readout::Holder> {
+    acq.acquire.readout().claim_preempting(scope_core::readout::Holder::Console, |_| {
         acq.shadow.abort(&mut *fpga);
         acq.shadow_loop.preempted();
     })
@@ -48,7 +49,7 @@ fn held_record(
     label: &'static str,
     fpga: &mut crate::Fpga,
     acq: &mut AcqState,
-) -> Option<fpgamap::readout::Claim<'static>> {
+) -> Option<scope_core::readout::Claim<'static>> {
     let held = acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(fpga, s));
     let claim = match console_claim(fpga, acq) {
         Ok(c) => c,
@@ -146,12 +147,12 @@ fn record_dump(
                     match written_take(&mut hw.fpga, s, hw.clock, &mut kick, &mut claim) {
                         Err(e) => out.say(reply::err("RDUMP", &e)),
                         Ok(part) => {
-                            let (window::Samples { lo, hi }, kind) = (
+                            let (scope_core::window::Samples { lo, hi }, kind) = (
                                 part.samples(&s.acq()),
                                 match part {
-                                    take::Partial::Whole => "whole",
-                                    take::Partial::Cut { .. } => "cut",
-                                    take::Partial::Roll { .. } => "roll",
+                                    scope_core::start::Partial::Whole => "whole",
+                                    scope_core::start::Partial::Cut { .. } => "cut",
+                                    scope_core::start::Partial::Roll { .. } => "roll",
                                 },
                             );
                             out.say(reply::dump_written(&reply::DumpWritten {
@@ -197,12 +198,12 @@ fn record_dump(
 #[inline(never)]
 fn rdump_header(
     fpga: &mut crate::Fpga,
-    s: &fpgamap::start::Setup,
+    s: &scope_core::start::Setup,
     lane: ChannelId,
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
     rec: crate::acquire::RecordView,
-    claim: &mut fpgamap::readout::Claim<'_>,
+    claim: &mut scope_core::readout::Claim<'_>,
 ) -> Result<reply::DumpHeader<'static>, &'static str> {
     match (
         dump_take(fpga, s, lane, false, None, clock, kick, rec, &mut *claim),
@@ -210,9 +211,9 @@ fn rdump_header(
     ) {
         (Ok(r), Ok(d)) => {
             let (mode, k) = match d.shown.mode {
-                fpgamap::window::Mode::Pass => ("pass", 1),
-                fpgamap::window::Mode::Zip(z) => ("zip", z),
-                fpgamap::window::Mode::Interp(i) => ("interp", i),
+                scope_core::window::Mode::Pass => ("pass", 1),
+                scope_core::window::Mode::Zip(z) => ("zip", z),
+                scope_core::window::Mode::Interp(i) => ("interp", i),
             };
             Ok(reply::DumpHeader {
                 lane,
@@ -241,13 +242,13 @@ fn written_take(
     setup: &Setup,
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
-    claim: &mut fpgamap::readout::Claim<'_>,
-) -> Result<take::Partial, &'static str> {
+    claim: &mut scope_core::readout::Claim<'_>,
+) -> Result<scope_core::start::Partial, &'static str> {
     let bus = &mut *fpga;
     let result = take_ready(
         bus,
         setup,
-        &take::record_window(setup.acq().depth.samples()),
+        &scope_core::take::record_window(setup.acq().depth.samples()),
         clock,
         kick,
         claim,
@@ -266,8 +267,8 @@ fn take_ready(
     win: &Window,
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
-    claim: &mut fpgamap::readout::Claim<'_>,
-) -> Result<take::Partial, &'static str> {
+    claim: &mut scope_core::readout::Claim<'_>,
+) -> Result<scope_core::start::Partial, &'static str> {
     let (acq, roll) = (setup.acq(), setup.roll());
     let mut at = setup.place();
     window::write(bus, win, at);
@@ -289,7 +290,7 @@ fn wait_ready(
     kick: &mut dyn FnMut(),
     waited: &Uptime,
     deadline_ms: u32,
-    claim: &fpgamap::readout::Claim<'_>,
+    claim: &scope_core::readout::Claim<'_>,
 ) -> Result<(), &'static str> {
     while !window::ready(bus, claim) {
         kick();
@@ -336,8 +337,8 @@ impl TakeStats {
 
     pub(super) fn add(&mut self, pops: &[u16]) {
         for &p in pops {
-            let c = fpgamap::meas_stream::code(p);
-            self.crc = fpgamap::crc::crc32(self.crc, &[c as u8]);
+            let c = scope_core::meas_stream::code(p);
+            self.crc = scope_core::crc::crc32(self.crc, &[c as u8]);
             self.min = self.min.min(c);
             self.max = self.max.max(c);
             if let Some(l) = self.last {
@@ -375,21 +376,21 @@ fn dump_take(
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
     rec: RecordView,
-    claim: &mut fpgamap::readout::Claim<'_>,
+    claim: &mut scope_core::readout::Claim<'_>,
 ) -> Result<RecordDump, &'static str> {
     let bus = &mut *fpga;
     let acq = setup.acq();
-    let shown = fpgamap::start::display_window(setup, &rec);
+    let shown = scope_core::start::display_window(setup, &rec);
     let depth = acq.depth.samples();
     let page_start = page.map(|p| u32::from(p) * console::DUMP_PAGE as u32);
     // The points to drain: the depth, not the window row, which holds at most 0xFFFF (one short of a 64K record);
     // `first` = the place of the page in them.
     let (win, points, first) = match page_start {
         _ if display => (shown, u32::from(shown.win_len), page_start),
-        None => (take::record_window(depth), depth, None),
+        None => (scope_core::take::record_window(depth), depth, None),
         Some(start) => {
             let n = depth.saturating_sub(start).min(console::DUMP_PAGE as u32);
-            (take::part_window(start, n), n, Some(0))
+            (scope_core::take::part_window(start, n), n, Some(0))
         }
     };
     let mut out = RecordDump { depth, shown, n: 0, crc: 0, page: [0; console::DUMP_PAGE], got: 0 };
@@ -431,10 +432,11 @@ pub(super) struct RecordTakes {
     pub(super) lanes: [Option<(TakeStats, u8)>; 2],
 }
 
-/// Test rows 1 to 3: `reps` plain takes of the whole held record (take::record_window(depth)), the
-/// lanes in `lanes` drained in one pass (a FIFO word holds both channels; every take writes its
-/// own window, so no display window is written back). Blocking (a test command, the caller marks
-/// the pass exempt); the caller checks held / no shadow / no other read-out.
+/// Test rows 1 to 3: `reps` plain takes of the whole held record
+/// (scope_core::take::record_window(depth)), the lanes in `lanes` drained in one pass (a FIFO word
+/// holds both channels; every take writes its own window, so no display window is written back).
+/// Blocking (a test command, the caller marks the pass exempt); the caller checks held / no shadow
+/// / no other read-out.
 fn retake_record(
     fpga: &mut impl Bus,
     setup: &Setup,
@@ -442,7 +444,7 @@ fn retake_record(
     reps: u8,
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
-    claim: &mut fpgamap::readout::Claim<'_>,
+    claim: &mut scope_core::readout::Claim<'_>,
 ) -> Result<RecordTakes, &'static str> {
     let bus = &mut *fpga;
     let acq = setup.acq();
@@ -452,7 +454,9 @@ fn retake_record(
     let single = setup.place().single();
     for r in 0..reps {
         let t0 = clock.now_cycles();
-        if let Err(e) = take_ready(bus, setup, &take::record_window(depth), clock, kick, claim) {
+        if let Err(e) =
+            take_ready(bus, setup, &scope_core::take::record_window(depth), clock, kick, claim)
+        {
             result = Err(e);
             window::release(bus, claim);
             break;
@@ -500,7 +504,7 @@ mod tests {
         let bytes: std::vec::Vec<u8> = codes.iter().map(|&c| c as u8).collect();
         assert_eq!(
             (t.n, t.crc, t.min, t.max, t.jumps),
-            (512, fpgamap::crc::crc32(0, &bytes), -128, 127, 1)
+            (512, scope_core::crc::crc32(0, &bytes), -128, 127, 1)
         );
         let mut bad = pops.clone();
         bad[300] = 0x0040;
@@ -515,11 +519,11 @@ mod tests {
     #[test]
     fn a_record_page_pops_only_its_codes() {
         use fpga_model::{Fmt, Record, RegFile, Take};
-        use fpgamap::readout::{Holder, ReadOut};
         use fpgamap::regs::{addr, status};
+        use scope_core::readout::{Holder, ReadOut};
         use std::vec::Vec;
         const PAGE: usize = console::DUMP_PAGE;
-        let setup = Setup { depth: fpgamap::acq::Depth::S8K, ..Setup::default() };
+        let setup = Setup { depth: scope_core::acq::Depth::S8K, ..Setup::default() };
         let lanes = [3, 7].map(|step| -> Vec<i8> {
             (0..8192).map(|k| ((k * step + k / 256) % 251) as u8 as i8).collect()
         });
@@ -547,7 +551,7 @@ mod tests {
         };
         for (lane, codes) in lanes.iter().enumerate() {
             let crc = |part: &[i8]| {
-                fpgamap::crc::crc32(0, &part.iter().map(|&c| c as u8).collect::<Vec<_>>())
+                scope_core::crc::crc32(0, &part.iter().map(|&c| c as u8).collect::<Vec<_>>())
             };
             let (header, _) = dump(lane, None);
             assert_eq!((header.n, header.crc), (8192, crc(codes)));

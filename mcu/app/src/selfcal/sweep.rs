@@ -3,7 +3,7 @@
 use super::{NoStart, SWEEP_READ_MS, SelfCalState, SweepEvent};
 use crate::command::{App, Ports};
 use crate::timers::reached;
-use fpgamap::selfcal::{Correction, Fail, SWEEP_POINTS, SelfCal, SweepStep};
+use scope_core::selfcal::{Correction, Fail, SWEEP_POINTS, SelfCal, SweepStep};
 
 impl App {
     /// Console `SCAL HALF? <ch> <range> SWEEP` (ch 0-based): the same call returns `Ok(None)` until

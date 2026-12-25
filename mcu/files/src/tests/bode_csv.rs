@@ -3,8 +3,8 @@
 use super::*;
 use crate::bode_csv::{BodeCsvIo, NAME};
 use crate::export::SHORT_ROW;
-use fpgamap::bode::{self, Step, Sweep, TREND_KIND};
-use fpgamap::hold::Hold;
+use scope_core::bode::{self, Step, Sweep, TREND_KIND};
+use scope_core::hold::Hold;
 
 const HEADER_ROW: usize = "Frequency_Hz,Gain_dB\r\n".len();
 const RATE_MILLI: u64 = 1_000_000_000;
@@ -124,7 +124,7 @@ Frequency_Hz,Gain_dB\r
 ";
     assert_eq!(std::str::from_utf8(&file(&mut d, NAME).unwrap()).unwrap(), want);
     // the plot: 6 columns a point, the rows of the gains clamped to the plot's range
-    let mut lane = [fpgamap::spans::Span { top: 0, bottom: 0 }; fpgamap::spans::SPAN_COLS];
+    let mut lane = [scope_core::spans::Span { top: 0, bottom: 0 }; scope_core::spans::SPAN_COLS];
     hold.draw_trend(&mut lane);
     let first = lane.len() - 6 * gains.len();
     let rows: Vec<i8> = (0..gains.len()).map(|k| lane[first + 6 * k + 1].top).collect();

@@ -189,7 +189,7 @@ mod tests {
     use crate::loop_stat::BINS;
     use crate::reply::text;
     use fpgamap::events::BY_NONE;
-    use fpgamap::readout::Holder;
+    use scope_core::readout::Holder;
 
     /// Every count beyond its print limit.
     const FULL: EventCounts = EventCounts {

@@ -6,8 +6,8 @@ use crate::controls::{
     fft_math_guard, focus, source_extremes,
 };
 use core::fmt;
-use fpgamap::fft::Fft;
-use fpgamap::focus::Focus;
+use scope_core::fft::Fft;
+use scope_core::focus::Focus;
 use ui::menu::{Act, Event, Key, KeyResult, Menu};
 use ui::note::{Message, Note};
 

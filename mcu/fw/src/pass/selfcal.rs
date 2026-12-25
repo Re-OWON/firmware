@@ -38,7 +38,7 @@ pub(crate) fn selfcal_cancel(
     bus: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
     ui: &mut UiState,
-    stored: &Option<fpgamap::selfcal::Correction>,
+    stored: &Option<scope_core::selfcal::Correction>,
     cause: CancelCause,
 ) -> bool {
     let key = matches!(cause, CancelCause::Key { .. });
@@ -71,7 +71,7 @@ pub(crate) fn selfcal_cancel(
 pub(crate) fn selfcal_end(
     ui: &mut UiState,
     end: SelfCalNote,
-    stored: &Option<fpgamap::selfcal::Correction>,
+    stored: &Option<scope_core::selfcal::Correction>,
     acq: &mut AcqState,
     hw: &mut Hw,
 ) {
@@ -97,7 +97,7 @@ pub(crate) fn measured_on(image: &fpgamap::image::Loaded) -> Option<settings::Ca
 pub(crate) fn store_correction(
     saver: &mut crate::settings_io::Saver,
     image: &fpgamap::image::Loaded,
-    correction: fpgamap::selfcal::Correction,
+    correction: scope_core::selfcal::Correction,
     ms: u32,
 ) {
     saver.update(ms, |s| s.set_selfcal(correction, measured_on(image)));

@@ -2,8 +2,8 @@
 //! screenshot hold. Reference sequences are the `start::*` / `phase::apply` writes on the same model bus.
 extern crate std;
 use super::*;
-use crate::readout::Holder;
 use fpga_model::{Answers, RegFile};
+use scope_core::readout::Holder;
 use std::vec::Vec;
 
 use crate::test_record::TABLE;
@@ -85,10 +85,10 @@ fn writes(f: impl FnOnce(&mut Fpga)) -> Vec<(u8, u16)> {
     bus.writes()
 }
 
-/// A setup a screenshot stops (start::shot_stops: not roll, not deep).
+/// A setup a screenshot stops (scope_core::start::shot_stops: not roll, not deep).
 fn shot_setup() -> Setup {
     let s = Setup::default();
-    assert!(crate::start::shot_stops(&s), "default setup: a screenshot stops it");
+    assert!(scope_core::start::shot_stops(&s), "default setup: a screenshot stops it");
     s
 }
 
@@ -128,7 +128,7 @@ fn acquire_start_refuses_a_foreign_image_and_no_cal() {
     ));
     bus.answer(regs::addr::IMAGE_ID, regs::IMAGE_ID_V3);
     // an erased master record (flash 0xFF) is what the fw port gives: None, so no start and no trace, and no panic
-    p.cal = crate::fe::Cal::parse_master(&[0xFF; crate::fe::MASTER_LEN]);
+    p.cal = scope_core::fe::Cal::parse_master(&[0xFF; scope_core::fe::MASTER_LEN]);
     assert!(p.cal.is_none());
     assert!(matches!(a.start(&mut bus, &p, &Setup::default()), Outcome::NoCal));
     assert_eq!((bus.writes().len(), a.record().gen, a.loaded_key()), (0, 2, None));
@@ -178,7 +178,7 @@ fn acquire_run_stop_stops_and_resumes() {
         (RunState::Running, RecordView { stopped: false, gen: 3, gain: a.ets_gain() })
     );
     // a finished Single (status stopped) is held: the key resumes it
-    let mut single = Setup { sweep: crate::acq::Sweep::Single, ..setup };
+    let mut single = Setup { sweep: scope_core::acq::Sweep::Single, ..setup };
     bus.answer(regs::addr::STATUS, regs::status::STOPPED);
     assert!(!a.run_stop(&mut bus, &mut single));
     assert_eq!(a.run_state(), RunState::Running);
@@ -293,8 +293,8 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     let p = port();
     let (mut a, mut bus) = (Acquire::new(), fpga());
     let mut setup = Setup {
-        sweep: crate::acq::Sweep::Normal,
-        seg_lp: crate::start::SegLp::of_segments(3),
+        sweep: scope_core::acq::Sweep::Normal,
+        seg_lp: scope_core::start::SegLp::of_segments(3),
         ..Setup::default()
     };
     assert_eq!(setup.acq().derive().segments(), 8);
@@ -305,7 +305,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
         start.contains(&(regs::addr::SEQUENCE, 1)) && start.contains(&(regs::addr::SEG_SEL, 7)),
         "{start:?}"
     );
-    let mut claim = crate::readout::test_claim(Holder::Console);
+    let mut claim = scope_core::readout::test_claim(Holder::Console);
     // filling: STATUS stopped = 0, three segments finished
     bus.answer(regs::addr::SEG_COUNT, 3);
     let gen = a.record().gen;
@@ -332,7 +332,7 @@ fn acquire_select_segment_is_seg_sel_release_take() {
     assert!(!a.select_segment(&mut bus, &setup, 8, &mut claim));
     assert!(!a.select_segment(
         &mut bus,
-        &Setup { seg_lp: crate::start::SegLp::OFF, ..setup },
+        &Setup { seg_lp: scope_core::start::SegLp::OFF, ..setup },
         0,
         &mut claim
     ));
@@ -402,8 +402,8 @@ fn segment_view_follows_the_pick_and_the_generation() {
     let p = port();
     let (mut a, mut bus) = (Acquire::new(), fpga());
     let mut setup = Setup {
-        sweep: crate::acq::Sweep::Normal,
-        seg_lp: crate::start::SegLp::of_segments(2),
+        sweep: scope_core::acq::Sweep::Normal,
+        seg_lp: scope_core::start::SegLp::of_segments(2),
         ..Setup::default()
     };
     assert_eq!(setup.acq().derive().segments(), 4);
@@ -411,7 +411,7 @@ fn segment_view_follows_the_pick_and_the_generation() {
     assert!(matches!(a.start(&mut bus, &p, &setup), Outcome::Started));
     bus.answer(regs::addr::SEG_TIME_LO, 1000);
     assert_eq!(
-        a.segment_view(&mut bus, &Setup { seg_lp: crate::start::SegLp::OFF, ..setup }),
+        a.segment_view(&mut bus, &Setup { seg_lp: scope_core::start::SegLp::OFF, ..setup }),
         (0, 0, 0),
         "not segmented"
     );
@@ -422,7 +422,7 @@ fn segment_view_follows_the_pick_and_the_generation() {
     bus.answer(regs::addr::SEG_COUNT, 4);
     bus.answer(regs::addr::STATUS, regs::status::STOPPED);
     assert_eq!(a.segment_view(&mut bus, &setup), (4, 3, 1000), "finished: the newest");
-    let mut claim = crate::readout::test_claim(Holder::Console);
+    let mut claim = scope_core::readout::test_claim(Holder::Console);
     assert!(a.select_segment(&mut bus, &setup, 1, &mut claim));
     assert_eq!(a.segment_view(&mut bus, &setup).1, 1, "the picked segment");
     assert!(a.select_segment(&mut bus, &setup, 2, &mut claim));
@@ -440,14 +440,14 @@ fn segment_view_follows_the_pick_and_the_generation() {
 #[test]
 fn shot_release_in_a_segmented_run_selects_the_newest_segment() {
     let setup = Setup {
-        sweep: crate::acq::Sweep::Normal,
-        seg_lp: crate::start::SegLp::of_segments(4),
+        sweep: scope_core::acq::Sweep::Normal,
+        seg_lp: scope_core::start::SegLp::of_segments(4),
         ..Setup::default()
     };
     // 8 on this default record (4K SINGLE gives 16: same path)
     let newest = setup.acq().derive().segments() as u16 - 1;
     assert!(newest >= 7);
-    assert!(crate::start::shot_stops(&setup));
+    assert!(scope_core::start::shot_stops(&setup));
     let (mut a, mut bus) = (Acquire::new(), fpga());
     bus.answer(regs::addr::SEG_COUNT, 5);
     a.shot_hold(&mut bus, Some(&setup));
@@ -490,7 +490,7 @@ fn run_in_a_shot_stop_writes_no_run_and_the_release_resumes_once() {
 /// follows the mean while the scope runs, by a write only past the dead band.
 #[test]
 fn a_relative_band_follows_the_running_mean() {
-    use crate::acq::{MEAN_DEAD_BAND, TrigKind, TrigQual, band_codes};
+    use scope_core::acq::{MEAN_DEAD_BAND, TrigKind, TrigQual, band_codes};
     let (mut bus, p) = (fpga(), port());
     let setup = |level: i32, band: u8| Setup {
         trig_ac: true,
@@ -557,7 +557,7 @@ fn a_relative_band_follows_the_running_mean() {
     assert_eq!(level_writes(&mut bus), [92, -8]);
     // a finished Single holds its record: nothing is written
     set_mean(&mut a, &mut bus, 50);
-    let single = Setup { sweep: crate::acq::Sweep::Single, ..shown };
+    let single = Setup { sweep: scope_core::acq::Sweep::Single, ..shown };
     bus.answer(regs::addr::STATUS, regs::status::STOPPED);
     a.follow_trig_mean(&mut bus, &single);
     assert_eq!(level_writes(&mut bus), []);

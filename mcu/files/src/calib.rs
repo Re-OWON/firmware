@@ -2,7 +2,7 @@
 //! damaged, and the answer of the console query `CALIB?`. A failure shows nothing on the screen.
 //! With it the state of the other file that holds the calibration, the original firmware's SYSTEM/TABLE.BIN (settings::table).
 use crate::Lend;
-use fpgamap::ref_shown::Missing;
+use scope_core::ref_shown::Missing;
 use settings::calib::{LEN, State, keep, sound};
 use settings::{Error, table};
 

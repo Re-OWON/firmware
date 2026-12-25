@@ -3,14 +3,15 @@
 //! (`RunState`) with the screenshot hold, the record generation (`RecordView`), the trigger readings. Generic over `Bus`; the fw parts of a start
 //! (the internal-flash calibration record, the stored phase of the settings, the read-out arbiter static, the watchdog kick, the DWT scan time base) come through `StartPort`. The fw's
 //! `acquire::Acquire` = this engine + its port (generator trim and live setting, self-cal correction, stored phase).
-use crate::acq::{MEAN_DEAD_BAND, write_levels};
-use crate::fe::{Cal, Fe};
+use crate::acq::write_levels;
 use crate::phase::{self, Choice, ScanHost};
-use crate::readout::{Holder, ReadOut};
-use crate::start::Setup;
 use crate::{Bus, image, regs};
+use scope_core::acq::MEAN_DEAD_BAND;
 pub use scope_core::acquire::RecordView;
+use scope_core::fe::{Cal, Fe};
 use scope_core::phase::{CapPhase, PhaseKey, Stored};
+use scope_core::readout::{Holder, ReadOut};
+use scope_core::start::Setup;
 
 /// RUN/STOP state of the started acquisition with the screenshot hold (Save -> Image stops a running recorder for the
 /// read-back; `shot_release` resumes it). Every `start` -> `Running`.
@@ -289,8 +290,8 @@ impl Acquire {
     /// horizontal position change from the shown setup `shown` to `user` only moves the readout
     /// window over the kept record, which keeps its pre/post split (user h_pos clamps to the
     /// record's own range; `start::pan`); Some(the new shown setup) = done that way (no restart,
-    /// the record stays). A running roll ignores h_pos (start::display_window: the window stays
-    /// at the record end, no restart). None = running: the caller restarts.
+    /// the record stays). A running roll ignores h_pos (scope_core::start::display_window: the
+    /// window stays at the record end, no restart). None = running: the caller restarts.
     /// HYPOTHESIS: the read-out re-renders the held record at the new window; pan after STOP shows.
     pub fn pan<B: Bus>(&self, bus: &mut B, shown: &Setup, user: &mut Setup) -> Option<Setup> {
         let held = self.held(bus, shown);
@@ -316,7 +317,7 @@ impl Acquire {
         bus: &mut B,
         setup: &Setup,
         k: u8,
-        claim: &mut crate::readout::Claim<'_>,
+        claim: &mut scope_core::readout::Claim<'_>,
     ) -> bool {
         if setup.acq().derive().segments() <= 1
             || !self.held(&mut *bus, setup)
@@ -395,15 +396,16 @@ impl Acquire {
     /// the read-back, so the file shows the record on screen at the key press. The user's RUN/STOP
     /// state (top bar) is not touched. The stop is the RUN/STOP one (`start::stop`): the record in
     /// flight is abandoned and the last finished record read back. Roll and deep mode (one store)
-    /// are not stopped (start::shot_stops, a stop request would cut the deep record in flight); the
-    /// held screen uploads keep the picture and the record runs on. The stop (and the release's
-    /// resume) bumps the record generation like RUN/STOP, so a shadow run in flight aborts ("record
-    /// changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM end the read-out in the FPGA: READY
-    /// 0, the FIFO empty, the claim dropped, so CMD_REWINDOW is ignored and only a new take
-    /// delivers samples again.
+    /// are not stopped (scope_core::start::shot_stops, a stop request would cut the deep record in
+    /// flight); the held screen uploads keep the picture and the record runs on. The stop (and the
+    /// release's resume) bumps the record generation like RUN/STOP, so a shadow run in flight
+    /// aborts ("record changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM end the read-out in
+    /// the FPGA: READY 0, the FIFO empty, the claim dropped, so CMD_REWINDOW is ignored and only a
+    /// new take delivers samples again.
     pub fn shot_hold<B: Bus>(&mut self, bus: &mut B, setup: Option<&Setup>) {
         if let Some(s) = setup {
-            if !(self.run.stopped() || self.held(&mut *bus, s)) && crate::start::shot_stops(s) {
+            if !(self.run.stopped() || self.held(&mut *bus, s)) && scope_core::start::shot_stops(s)
+            {
                 crate::start::stop(&mut *bus, s);
                 self.shot_segments = s.acq().derive().segments() as u8;
                 self.run = RunState::ShotHold;

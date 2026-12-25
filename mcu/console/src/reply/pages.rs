@@ -43,7 +43,8 @@ pub fn raw(gen: u32, page: u8, codes: &[i8]) -> impl ReplyText + '_ {
     })
 }
 
-/// The FFT view part of the `SHADOWF` summary (fpgamap::fft::Fft of the run + the marker column).
+/// The FFT view part of the `SHADOWF` summary (scope_core::fft::Fft of the run + the marker
+/// column).
 pub struct FftView {
     pub start_bin: u16,
     pub zoom: u8,
@@ -63,7 +64,7 @@ pub struct FftSummary {
     pub n: usize,
     /// 1-based source channel.
     pub src: u8,
-    pub window: fpgamap::fft::Window,
+    pub window: scope_core::fft::Window,
     pub peak_bin: u16,
     pub peak_code: i16,
     pub kept: bool,
@@ -148,7 +149,7 @@ mod tests {
             gen: 9,
             n: 8192,
             src: 2,
-            window: fpgamap::fft::Window::Hann,
+            window: scope_core::fft::Window::Hann,
             peak_bin: 100,
             peak_code: -64,
             kept: false,

@@ -17,11 +17,11 @@ use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, CELL_H, hline, outline, rect, text, text_width};
 use crate::text::{Text24, Text32};
 use crate::{Code, Frame, palette};
-use fpgamap::decode_job::Page;
-use fpgamap::decode_list::{Fault, MAX_ENTRIES};
-use fpgamap::decode_menu::{self, DecodeOptions};
-use fpgamap::decode_table::{self, Cursor};
-use fpgamap::decode_text;
+use scope_core::decode_job::Page;
+use scope_core::decode_list::{Fault, MAX_ENTRIES};
+use scope_core::decode_menu::{self, DecodeOptions};
+use scope_core::decode_table::{self, Cursor};
+use scope_core::decode_text;
 
 /// Entry rows per screen (divides MAX_ENTRIES: one screen = one job page's slice).
 pub const ROWS: usize = 8;

@@ -7,9 +7,9 @@ use std::string::String;
 use crate::command::{Command, FftView, Start};
 use crate::command_tests::Unit;
 use crate::controls::NO_MEANS;
-use fpgamap::acq::{Depth, TrigKind};
-use fpgamap::decode_menu::DecodeItem;
-use fpgamap::fft::{Fft, Source};
+use scope_core::acq::{Depth, TrigKind};
+use scope_core::decode_menu::DecodeItem;
+use scope_core::fft::{Fft, Source};
 use ui::menu::{Key, Setting, UserSettings};
 use ui::refs::RefMenuWrite;
 
@@ -288,7 +288,7 @@ fn recall_takes_the_stored_invert_and_ends_segments_off() {
         let stored = if default {
             let fresh = UserSettings::new();
             crate::command::SavedState {
-                setup: fpgamap::start::Setup::default(),
+                setup: scope_core::start::Setup::default(),
                 menu: fresh.values(),
                 measures: fresh.measures(),
             }
@@ -395,13 +395,14 @@ fn rst_keeps_the_display_choice_of_its_own_message() {
 /// window moves by whole samples, so the marker stands on the trace's trigger point.
 #[test]
 fn a_horizontal_offset_lands_on_a_whole_sample() {
-    for tb in 0..fpgamap::acq::TIMEBASES as u8 {
+    for tb in 0..scope_core::acq::TIMEBASES as u8 {
         for div in ["0", "0.5", "1", "-1.3", "2.99", "1e9"] {
             let mut u = Unit::boot();
             u.app.user.tb = tb;
             u.scpi(&format!(":HORizontal:OFFSet {div}"));
             let sample = u.app.user.acq().derive().sample_ps() as i64;
-            let asked = div.parse::<f64>().unwrap() * fpgamap::acq::tb_ns(tb.into()) as f64 * 1e3;
+            let asked =
+                div.parse::<f64>().unwrap() * scope_core::acq::tb_ns(tb.into()) as f64 * 1e3;
             let ps = u.app.user.h_pos_ps;
             assert_eq!(ps % sample, 0, "timebase {tb}, {div} div: {ps} ps at {sample} ps");
             if asked < 1e12 {

@@ -499,8 +499,8 @@ mod tests {
         assert!(b.slots.iter().all(|s| s.unexplained == 0), "{b:?}");
         assert_eq!(b.page(), None);
         // A time option with the micro "μ" of the menu face; Edge = Holdoff alone on page 4
-        let t200us = (0..fpgamap::acq::TRIG_TIMES)
-            .position(|i| fpgamap::acq::trig_time_ns(i) == 200_000)
+        let t200us = (0..scope_core::acq::TRIG_TIMES)
+            .position(|i| scope_core::acq::trig_time_ns(i) == 200_000)
             .unwrap();
         let holdoff_200us = |u: &mut UserSettings| u.set(Setting::TriggerHoldoff, t200us as u8 + 1); // index 0 = Off, then every Time option
         let b = read(&menu_rows_set(&[Key::Trigger, Key::F4, Key::F4, Key::F4], holdoff_200us));

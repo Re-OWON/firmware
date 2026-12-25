@@ -1,10 +1,10 @@
 //! Host tests of the key policy (app/src/controls.rs; a child module of it, so the private helpers are in reach).
 
 use super::*;
-use fpgamap::acq::Sweep;
-use fpgamap::acq::{AcqMode, Depth, Slope};
-use fpgamap::fe::Coupling;
-use fpgamap::take::FftSize;
+use scope_core::acq::Sweep;
+use scope_core::acq::{AcqMode, Depth, Slope};
+use scope_core::fe::Coupling;
+use scope_core::take::FftSize;
 use std::{vec, vec::Vec};
 
 fn menu_of(s: &Setup) -> AcqChoices {
@@ -79,9 +79,9 @@ fn fft_view_record_is_never_deep() {
     assert!(n > 0);
     assert_eq!(
         (
-            fpgamap::take::fft_take_size(1024),
-            fpgamap::take::fft_take_size(8192),
-            fpgamap::take::fft_take_size(16384)
+            scope_core::take::fft_take_size(1024),
+            scope_core::take::fft_take_size(8192),
+            scope_core::take::fft_take_size(16384)
         ),
         (FftSize::K8, FftSize::K8, FftSize::K16)
     );
@@ -99,8 +99,11 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
     assert!(trig_centre(&mut s, -101, -50, NO_MEANS));
     assert_eq!(s.trig_level_px, -76 - 25);
     // AC: from the running mean of the source (CH2 here)
-    let mut s =
-        Setup { trig_source: fpgamap::channel::ChannelId::Ch2, trig_ac: true, ..Setup::default() };
+    let mut s = Setup {
+        trig_source: scope_core::channel::ChannelId::Ch2,
+        trig_ac: true,
+        ..Setup::default()
+    };
     assert!(trig_centre(&mut s, -20, 40, [0, 4]));
     assert_eq!(s.trig_level_px, 10 - 4);
     // the clamp keeps the level on screen
@@ -199,7 +202,7 @@ fn a_cleared_chord_gives_no_note_3_s_later() {
 }
 
 fn tb_of(label: &str) -> u8 {
-    fpgamap::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8
+    scope_core::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8
 }
 
 /// Normal at 100 ms/div (a record takes >= 1.3 s): the chord does not give up at 1000 ms, the first record
@@ -239,7 +242,7 @@ fn centre_wait_is_one_second_plus_two_records_capped() {
         "{}",
         CentreWait::wait_ms(&s)
     );
-    assert_eq!(CentreWait::wait_ms(&at("1000s", Sweep::Normal)), fpgamap::acq::READY_MAX_MS);
+    assert_eq!(CentreWait::wait_ms(&at("1000s", Sweep::Normal)), scope_core::acq::READY_MAX_MS);
 }
 
 #[test]
@@ -332,8 +335,8 @@ fn held_key_acceleration_and_pos_centre() {
 /// Auto / Normal / Single alike; the same values again = no restart.
 #[test]
 fn trigger_type_change_restarts() {
-    use fpgamap::acq::{TrigKind, TrigQual};
-    use fpgamap::user::{Setting, UserSettings};
+    use scope_core::acq::{TrigKind, TrigQual};
+    use scope_core::user::{Setting, UserSettings};
     for sweep in [Sweep::Auto, Sweep::Normal, Sweep::Single] {
         let mut s = Setup { sweep, ..Setup::default() };
         let mut u = UserSettings::new();
@@ -375,7 +378,7 @@ fn trigger_type_change_restarts() {
         let r = s.trig().regs();
         assert_eq!(
             (r.kind, r.time, r.holdoff),
-            (5, fpgamap::acq::time_clocks(7), fpgamap::acq::time_clocks(8))
+            (5, scope_core::acq::time_clocks(7), scope_core::acq::time_clocks(8))
         );
     }
 }
@@ -395,7 +398,7 @@ fn menu_choices_reach_the_setup() {
     m.menu.coupling[0] = Coupling::Ac;
     m.menu.bw_limit[1] = true;
     m.menu.depth = Depth::K8;
-    m.menu.trig_source = fpgamap::channel::ChannelId::Ch2;
+    m.menu.trig_source = scope_core::channel::ChannelId::Ch2;
     m.menu.slope = Slope::Falling;
     assert!(apply_menu(&mut s, &m, NO_MEANS));
     assert_eq!(menu_of(&s), m);
@@ -638,7 +641,7 @@ fn ac_trigger_level_counts_from_the_running_mean() {
     assert!(apply_menu(&mut d, &m, [50, 0]));
     assert_eq!(50 + d.trig_level_px, LEVEL_SPAN_PX);
     assert_eq!(level_ref(&d, [50, -7]), 50);
-    d.trig_source = fpgamap::channel::ChannelId::Ch2;
+    d.trig_source = scope_core::channel::ChannelId::Ch2;
     assert_eq!(level_ref(&d, [50, -7]), -7);
 }
 
@@ -646,12 +649,12 @@ fn ac_trigger_level_counts_from_the_running_mean() {
 /// engine's lane (I2C: CH2 by default), not the edge Source item.
 #[test]
 fn serial_level_reference_is_the_engine_lane() {
-    use fpgamap::acq::{TrigKind, TrigQual};
-    use fpgamap::decode_menu::{self as dm, Protocol};
+    use scope_core::acq::{TrigKind, TrigQual};
+    use scope_core::decode_menu::{self as dm, Protocol};
     let mut s = Setup::default();
     s.ch[0].pos = 25;
     s.ch[1].pos = -10;
-    s.trig_source = fpgamap::channel::ChannelId::Ch1;
+    s.trig_source = scope_core::channel::ChannelId::Ch1;
     s.trig_qual = TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE };
     s.trig_decode = dm::PackedOptions::new(dm::with_protocol(dm::DEFAULT, Protocol::I2c));
     assert_eq!(level_ref(&s, [50, -7]), -10, "DC: the data lane's position");
@@ -659,7 +662,7 @@ fn serial_level_reference_is_the_engine_lane() {
     assert_eq!(level_ref(&s, [50, -7]), -7, "AC: the data lane's mean");
     let mut meas = [None, None];
     let ext = |lo: i8, hi: i8| {
-        let l = fpgamap::meas_stream::LevelResult {
+        let l = scope_core::meas_stream::LevelResult {
             n: 100,
             min: lo,
             max: hi,
@@ -669,11 +672,11 @@ fn serial_level_reference_is_the_engine_lane() {
             sq: 0,
             tone: None,
         };
-        fpgamap::measure::Update::of(
+        scope_core::measure::Update::of(
             Some(l),
             None,
             None,
-            fpgamap::measure::StatsRaw { events: 0, ticks: 0 },
+            scope_core::measure::StatsRaw { events: 0, ticks: 0 },
         )
     };
     meas[0] = ext(1, 2);
@@ -691,7 +694,7 @@ fn serial_level_reference_is_the_engine_lane() {
 )]
 fn trigger_level_stays_on_screen() {
     let mut s = Setup::default();
-    s.trig_source = fpgamap::channel::ChannelId::Ch2;
+    s.trig_source = scope_core::channel::ChannelId::Ch2;
     s.ch[1].pos = 50;
     assert!(arrow(&mut s, Focus::Trigger, Arrow::Up, NO_MEANS, 0));
     assert_eq!(s.trig_level_px, STEP_PX);
@@ -711,11 +714,11 @@ fn trigger_level_stays_on_screen() {
 fn chord_routing() {
     assert_eq!(
         chord(Focus::Channel(ChannelId::Ch2), ChordKey::UpDown),
-        Chord::PosCentre(fpgamap::channel::ChannelId::Ch2)
+        Chord::PosCentre(scope_core::channel::ChannelId::Ch2)
     );
     assert_eq!(
         chord(Focus::Channel(ChannelId::Ch1), ChordKey::UpDown),
-        Chord::PosCentre(fpgamap::channel::ChannelId::Ch1)
+        Chord::PosCentre(scope_core::channel::ChannelId::Ch1)
     );
     for f in [
         Focus::Channel(ChannelId::Ch1),
@@ -937,7 +940,13 @@ fn arrow_in_cursor_and_fft_focus_changes_nothing() {
 
 fn fft_zoomed() -> Fft {
     // N = 8192: B = 4096 bins, zoom 2 = span 1024, pan range start 0..=3072, step span / 48 = 21 bins
-    Fft { zoom: 2, size: fpgamap::fft::Size::K8, start_bin: 1000, ref_code: 2500, ..Fft::default() }
+    Fft {
+        zoom: 2,
+        size: scope_core::fft::Size::K8,
+        start_bin: 1000,
+        ref_code: 2500,
+        ..Fft::default()
+    }
 }
 
 #[test]
@@ -987,14 +996,14 @@ fn fft_left_pans_the_start_frequency_down_while_zoomed() {
     let mut whole = Fft { zoom: 0, start_bin: 0, ..f };
     assert!(!fft_arrow(&mut whole, Arrow::Left, 0), "zoom x1: no pan");
     // N = 1024: the zoom cannot narrow the span below B, so no pan at any zoom
-    let mut small = Fft { size: fpgamap::fft::Size::K1, zoom: 3, start_bin: 0, ..f };
+    let mut small = Fft { size: scope_core::fft::Size::K1, zoom: 3, start_bin: 0, ..f };
     assert!(!fft_arrow(&mut small, Arrow::Right, 0));
 }
 
 /// At 16K the bins are B = 8192, so zoom x8 pans to start 7168 (no 12-bit start mask).
 #[test]
 fn fft_pan_at_16k_zoom_x8_reaches_start_7168() {
-    let mut f = Fft { size: fpgamap::fft::Size::K16, zoom: 3, start_bin: 0, ..Fft::default() };
+    let mut f = Fft { size: scope_core::fft::Size::K16, zoom: 3, start_bin: 0, ..Fft::default() };
     assert_eq!(fft::span_bins(&f), 1024);
     for _ in 0..2000 {
         fft_arrow(&mut f, Arrow::Right, 10);
@@ -1018,13 +1027,13 @@ fn fft_16k_view_gives_depth_s16k_and_sample_mode() {
         }
     }
     for (size, depth) in
-        [(fpgamap::fft::Size::K16, Depth::S16K), (fpgamap::fft::Size::K8, Depth::S8K)]
+        [(scope_core::fft::Size::K16, Depth::S16K), (scope_core::fft::Size::K8, Depth::S8K)]
     {
         let view = View(Some(Fft { on: true, size, ..Fft::default() }));
-        let mut c = menu_choices(&fpgamap::user::UserSettings::new(), &view);
+        let mut c = menu_choices(&scope_core::user::UserSettings::new(), &view);
         c.menu.mode = AcqMode::Peak;
         let mut s = Setup::default();
-        fpgamap::user::put_choices(&mut s, &c);
+        scope_core::user::put_choices(&mut s, &c);
         assert_eq!((s.depth, s.mode), (depth, AcqMode::Sample), "{size:?}");
     }
 }
@@ -1043,17 +1052,17 @@ fn fft_up_down_chord_sets_the_reference_level_to_default() {
 /// floor draw on different rows after the chord.
 #[test]
 fn fft_up_down_chord_in_linear_leaves_a_trace() {
-    use fpgamap::fft::Window as Win;
-    use fpgamap::fft_view::row;
+    use scope_core::fft::Window as Win;
+    use scope_core::fft_view::row;
     for win in [Win::Rect, Win::Hann, Win::FlatTop] {
-        let mut f =
-            Fft { on: true, window: win, ..Fft::default() }.with_unit(fpgamap::fft::Unit::Linear);
+        let mut f = Fft { on: true, window: win, ..Fft::default() }
+            .with_unit(scope_core::fft::Unit::Linear);
         assert!(fft_arrow(&mut f, Arrow::Up, 0));
         assert!(fft_ref_to_default(&mut f));
         assert_eq!(f.ref_code, f.default_ref(), "{win:?}");
         assert_eq!(
             f.ref_code,
-            Fft { window: win, ..Fft::default() }.with_unit(fpgamap::fft::Unit::Linear).ref_code,
+            Fft { window: win, ..Fft::default() }.with_unit(scope_core::fft::Unit::Linear).ref_code,
             "{win:?}: the with_unit default"
         );
         assert!(f.ref_code > 0, "{win:?}: not the dB 0");

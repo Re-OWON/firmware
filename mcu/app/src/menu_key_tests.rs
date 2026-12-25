@@ -1,7 +1,7 @@
 //! Host tests of the key policy on the menu model (moved from ui/src/menu_tests.rs with app::controls):
 //! menu choices -> apply_menu, the stored focus -> arrow.
 extern crate std;
-use fpgamap::fft::{Fft, MenuOptions};
+use scope_core::fft::{Fft, MenuOptions};
 use ui::menu::*;
 
 /// The menu with its two owners' values, as the instrument runs it: the user's choices (app::command::App::settings)
@@ -53,7 +53,7 @@ impl Menu {
         load_values(&mut self.user, values);
     }
 
-    fn focus(&self) -> fpgamap::focus::Focus {
+    fn focus(&self) -> scope_core::focus::Focus {
         self.menu.focus(&self.user)
     }
 }
@@ -63,11 +63,11 @@ impl Menu {
 #[test]
 fn second_channel_at_64k_stores_32k() {
     use crate::controls::{NO_MEANS, apply_menu};
-    use fpgamap::acq::Depth;
+    use scope_core::acq::Depth;
     let mut m = Menu::new();
     m.set(Setting::Ch2Switch, 1);
     m.set(Setting::RecordLength, LENGTH_64K);
-    let mut s = fpgamap::start::Setup::default();
+    let mut s = scope_core::start::Setup::default();
     assert!(apply_menu(&mut s, &m.user.acq_choices(), NO_MEANS));
     assert_eq!(s.depth, Depth::K64);
     let mut depths = std::vec::Vec::new();
@@ -94,9 +94,9 @@ fn second_channel_at_64k_stores_32k() {
 #[test]
 fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
     use crate::controls::{NO_MEANS, arrow};
-    use fpgamap::focus::Arrow;
+    use scope_core::focus::Arrow;
     let mut m = Menu::new();
-    let mut s = fpgamap::start::Setup::default();
+    let mut s = scope_core::start::Setup::default();
     m.key(Key::Trigger, 0);
     m.key(Key::Return, 10);
     assert!(!m.is_open());
@@ -111,7 +111,7 @@ fn trig_key_return_up_changes_the_trigger_level_and_not_the_channel_position() {
 #[test]
 fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it() {
     use crate::controls::{NO_MEANS, arrow};
-    use fpgamap::focus::{Arrow, Focus};
+    use scope_core::focus::{Arrow, Focus};
     let mut m = Menu::new();
     m.key(Key::Trigger, 0);
     m.key(Key::Measure, 10);
@@ -122,7 +122,7 @@ fn focus_cursor_then_set_values_type_none_gives_the_focus_before_and_up_moves_it
     v[Setting::CursorType as usize] = 0;
     m.set_values(&v);
     assert_eq!(m.focus(), Focus::Trigger, "Type None: the focus before");
-    let mut s = fpgamap::start::Setup::default();
+    let mut s = scope_core::start::Setup::default();
     let level = s.trig_level_px;
     assert!(arrow(&mut s, m.focus(), Arrow::Up, NO_MEANS, 0));
     assert_ne!(s.trig_level_px, level, "Up moved the trigger level");

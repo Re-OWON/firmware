@@ -25,11 +25,11 @@
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::{self, Write};
-use fpgamap::fft::{self, Fft, Source, Unit};
-use fpgamap::fft_mcu::COLUMNS;
-use fpgamap::fft_peaks::{self, PeakTable};
-use fpgamap::fft_view::Trace;
-use fpgamap::text::rounded;
+use scope_core::fft::{self, Fft, Source, Unit};
+use scope_core::fft_mcu::COLUMNS;
+use scope_core::fft_peaks::{self, PeakTable};
+use scope_core::fft_view::Trace;
+use scope_core::text::rounded;
 
 /// The export file.
 pub const NAME: &str = "FFT.CSV";
@@ -172,7 +172,7 @@ fn checksum(traces: &[Trace; 2], h: &Head) -> u32 {
 }
 
 /// Line `r` of the file: `SHORT_ROW` bytes, a header line (`HEADS`) its text only (`fixed` =
-/// fpgamap::text::rounded: mHz as Hz
+/// scope_core::text::rounded: mHz as Hz
 /// with 3 decimals, tenths of a dB with 1).
 fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usize {
     let mut l = Line::new(SHORT_ROW);

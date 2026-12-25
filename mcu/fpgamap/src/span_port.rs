@@ -21,7 +21,7 @@
 //! (fpgamap tests; ui tests through the `span-port-model` feature, which brings fpga-model in as an
 //! optional dependency; the fw enables neither).
 use crate::regs;
-use crate::spans::{EMPTY_WORD, SPAN_COLS, Span};
+use scope_core::spans::{EMPTY_WORD, SPAN_COLS, Span};
 
 use fpga_model::{Behaviour, RegFile, Written};
 

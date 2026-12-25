@@ -185,10 +185,10 @@ pub enum Event {
     /// A Measure > FFT item was pressed: its next option goes into the FFT view config (the owner, shadow::set_fft_view;
     /// app::controls::fft_item_store) and the menu choices apply. A one-byte payload, as `Set` (a wide `Event` makes every
     /// compare in the fw main loop larger: fast-flash margin).
-    Fft(fpgamap::fft::MenuItem),
+    Fft(scope_core::fft::MenuItem),
     /// Up in the peek list of a Measure > FFT item with more than two options: its previous option
     /// (`MenuItem::prev_option`) into the FFT view config, as `Fft` otherwise (one byte, `Event` keeps its size).
-    FftBack(fpgamap::fft::MenuItem),
+    FftBack(scope_core::fft::MenuItem),
     Do(Act),
 }
 
@@ -210,8 +210,8 @@ impl From<Event> for KeyResult {
 /// The packed field an `Item::Field` edits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Field {
-    Fft(fpgamap::fft::MenuItem),
-    Decode(fpgamap::decode_menu::DecodeItem),
+    Fft(scope_core::fft::MenuItem),
+    Decode(scope_core::decode_menu::DecodeItem),
     /// Measure > Auto > Show: Off / On / Stats / All (`UserSettings::show`, not saved beyond MeasureOn).
     Show,
     /// CH1 / CH2 page 2 Math: Off / A+B / A-B / AxB / LPF1 / LPF2 (`UserSettings::math`, not saved): the Math trace owns
@@ -221,7 +221,7 @@ pub enum Field {
     /// the sample rate (chan_math::CUTOFF_OPTIONS); applies while Math is LPF1 / LPF2.
     MathCutoff,
     /// CH1 / CH2 page 2 Invert: Off / On of the channel (`UserSettings::invert`): negated ADC
-    /// gain in the front end (fpgamap::fe::front_end), the zero marker stays.
+    /// gain in the front end (scope_core::fe::front_end), the zero marker stays.
     Invert(ChannelId),
     /// HOR page 2 Hold: Normal / Average / Envelope / Persist (`UserSettings::hold`, not saved): the display
     /// hold of the span frames (fpgamap::shadow::Shadow::set_hold).
@@ -237,7 +237,7 @@ pub enum Field {
     /// Measure > Auto > Trend: Off / On (`UserSettings::trend`, not saved): the first chosen type's trend owns
     /// span lane 1 (fpgamap::shadow::Shadow::set_trend), switching Math / the FFT view off.
     Trend,
-    /// Measure > Bode Start, Stop, Points (`UserSettings::bode`, not saved; fpgamap::bode).
+    /// Measure > Bode Start, Stop, Points (`UserSettings::bode`, not saved; scope_core::bode).
     Bode(BodeItem),
     /// Measure > Decode page 2 List: Off / On (`UserSettings::decode_list`, not saved): the event list table.
     DecodeList,
@@ -363,28 +363,28 @@ const OFF_ON: &[&str] = &["Off", "On"];
 const CH_SRC: &[&str] = &["CH1", "CH2"];
 /// The FFT view's options after a press of `item` (`back`: its peek Up step).
 pub(crate) fn fft_after(
-    fft: fpgamap::fft::MenuOptions,
-    item: fpgamap::fft::MenuItem,
+    fft: scope_core::fft::MenuOptions,
+    item: scope_core::fft::MenuItem,
     math_on: bool,
     back: bool,
-) -> fpgamap::fft::MenuOptions {
+) -> scope_core::fft::MenuOptions {
     let o = item.get(fft);
     item.put(fft, if back { item.prev_option(o, math_on) } else { item.next_option(o, math_on) })
 }
 
 /// The FFT view's Source is the Math stream (the Math option is its op: FFT and Math stay on together).
-pub(super) fn fft_of_math(fft: fpgamap::fft::MenuOptions) -> bool {
-    fpgamap::fft::MenuItem::Source.get(fft) == fpgamap::fft::Source::MATH_OPTION
+pub(super) fn fft_of_math(fft: scope_core::fft::MenuOptions) -> bool {
+    scope_core::fft::MenuItem::Source.get(fft) == scope_core::fft::Source::MATH_OPTION
 }
 
 /// The FFT view shows CH1+CH2.
-pub(super) fn fft_of_both(fft: fpgamap::fft::MenuOptions) -> bool {
-    fpgamap::fft::MenuItem::Source.get(fft) == fpgamap::fft::Source::BOTH_OPTION
+pub(super) fn fft_of_both(fft: scope_core::fft::MenuOptions) -> bool {
+    scope_core::fft::MenuItem::Source.get(fft) == scope_core::fft::Source::BOTH_OPTION
 }
 
 /// The FFT view is on.
-pub(super) fn fft_on(fft: fpgamap::fft::MenuOptions) -> bool {
-    fpgamap::fft::MenuItem::OnOff.get(fft) == 1
+pub(super) fn fft_on(fft: scope_core::fft::MenuOptions) -> bool {
+    scope_core::fft::MenuItem::OnOff.get(fft) == 1
 }
 
 /// Measure / FFT Source: the channels and the Math stream (chan_math, needs the Math item on).
@@ -450,7 +450,7 @@ macro_rules! channel {
                     Item::Field {
                         title: "Math",
                         item: Field::Math,
-                        options: fpgamap::chan_math::MATH_OPTIONS,
+                        options: scope_core::chan_math::MATH_OPTIONS,
                     },
                     Item::Field {
                         title: "Invert",
@@ -464,7 +464,7 @@ macro_rules! channel {
                     Item::Field {
                         title: "LPF cutoff",
                         item: Field::MathCutoff,
-                        options: fpgamap::chan_math::CUTOFF_OPTIONS,
+                        options: scope_core::chan_math::CUTOFF_OPTIONS,
                     },
                     Item::Empty,
                     Item::Empty,
@@ -510,7 +510,11 @@ pub static HOR: MenuDef = MenuDef {
             Item::Action { title: "Hor", label: "Center", act: Act::HorCenter, confirm: false },
             Item::Choice { title: "Counter", setting: Setting::Counter, options: OFF_ON },
             // F3 = the only empty HOR 2/2 slot
-            Item::Field { title: "Hold", item: Field::Hold, options: &fpgamap::hold::HOLD_OPTIONS },
+            Item::Field {
+                title: "Hold",
+                item: Field::Hold,
+                options: &scope_core::hold::HOLD_OPTIONS,
+            },
             Item::Next,
         ],
         // Segmented memory
@@ -635,7 +639,7 @@ static COLD_DECODE_MODBUS_PAGES: [[Item; 4]; 2] =
     decode_menu_pages!("Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_MODBUS });
 static DECODE_MODBUS: MenuDef =
     MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &COLD_DECODE_MODBUS_PAGES };
-/// The Decode menus by protocol (`fpgamap::decode_menu::Protocol` discriminant).
+/// The Decode menus by protocol (`scope_core::decode_menu::Protocol` discriminant).
 pub static DECODE_MENUS: [&MenuDef; 9] = [
     &MEASURE_DECODE,
     &DECODE_I2C,
@@ -674,11 +678,11 @@ pub(crate) static DECODE_OFF: MenuDef = MenuDef {
 
 /// The Decode menu for options `o`: `DECODE_OFF` while the on bit is clear (also for an old saved off + LIN value), else the
 /// menu of the protocol in use.
-pub fn decode_def(o: fpgamap::decode_menu::DecodeOptions) -> &'static MenuDef {
-    if fpgamap::decode_menu::DecodeItem::Decode.get(o) == 0 {
+pub fn decode_def(o: scope_core::decode_menu::DecodeOptions) -> &'static MenuDef {
+    if scope_core::decode_menu::DecodeItem::Decode.get(o) == 0 {
         &DECODE_OFF
     } else {
-        DECODE_MENUS[fpgamap::decode_menu::protocol(o) as usize]
+        DECODE_MENUS[scope_core::decode_menu::protocol(o) as usize]
     }
 }
 
@@ -797,17 +801,17 @@ pub static MEASURE_FFT: MenuDef = MenuDef {
         [
             Item::Field {
                 title: "FFT",
-                item: Field::Fft(fpgamap::fft::MenuItem::OnOff),
+                item: Field::Fft(scope_core::fft::MenuItem::OnOff),
                 options: OFF_ON,
             },
             Item::Field {
                 title: "Source",
-                item: Field::Fft(fpgamap::fft::MenuItem::Source),
+                item: Field::Fft(scope_core::fft::MenuItem::Source),
                 options: FFT_SRC,
             },
             Item::Field {
                 title: "Window",
-                item: Field::Fft(fpgamap::fft::MenuItem::Window),
+                item: Field::Fft(scope_core::fft::MenuItem::Window),
                 options: &["Hann", "Rect", "Flat top"],
             },
             Item::Next,
@@ -815,17 +819,17 @@ pub static MEASURE_FFT: MenuDef = MenuDef {
         [
             Item::Field {
                 title: "Mode",
-                item: Field::Fft(fpgamap::fft::MenuItem::Mode),
+                item: Field::Fft(scope_core::fft::MenuItem::Mode),
                 options: &["Normal", "Average", "Max hold"],
             },
             Item::Field {
                 title: "Zoom",
-                item: Field::Fft(fpgamap::fft::MenuItem::Zoom),
+                item: Field::Fft(scope_core::fft::MenuItem::Zoom),
                 options: &["x1", "x2", "x4", "x8"],
             },
             Item::Field {
                 title: "Unit",
-                item: Field::Fft(fpgamap::fft::MenuItem::Unit),
+                item: Field::Fft(scope_core::fft::MenuItem::Unit),
                 options: &["dB", "Linear", "dBV"],
             },
             Item::Next,
@@ -833,7 +837,7 @@ pub static MEASURE_FFT: MenuDef = MenuDef {
         [
             Item::Field {
                 title: "Peaks",
-                item: Field::Fft(fpgamap::fft::MenuItem::Peaks),
+                item: Field::Fft(scope_core::fft::MenuItem::Peaks),
                 options: OFF_ON,
             },
             Item::Action { title: "Export", label: "CSV", act: Act::FftExport, confirm: false },
@@ -843,8 +847,9 @@ pub static MEASURE_FFT: MenuDef = MenuDef {
     ],
 };
 
-/// Measure > Bode (fpgamap::bode): log sweep Start .. Stop in Points steps of the own generator, the gain
-/// CH2 / CH1 at each step in the Trend lane (+20 dB top .. -60 dB bottom, 10 dB / div). Page 1 Start / Stop / Points, page 2 F1 Go / Stop, F2 Export (BODE.CSV).
+/// Measure > Bode (scope_core::bode): log sweep Start .. Stop in Points steps of the own generator,
+/// the gain CH2 / CH1 at each step in the Trend lane (+20 dB top .. -60 dB bottom, 10 dB / div).
+/// Page 1 Start / Stop / Points, page 2 F1 Go / Stop, F2 Export (BODE.CSV).
 pub static BODE: MenuDef = MenuDef {
     id: MenuId::Bode,
     name: "Bode",
@@ -877,12 +882,12 @@ pub static BODE: MenuDef = MenuDef {
     ],
 };
 
-/// The Start / Stop options (fpgamap::bode::START_HZ / STOP_HZ): no gap.
+/// The Start / Stop options (scope_core::bode::START_HZ / STOP_HZ): no gap.
 const BODE_START_TEXT: [&str; 5] = ["10Hz", "100Hz", "1kHz", "10kHz", "100kHz"];
 const BODE_STOP_TEXT: [&str; 6] = ["1kHz", "10kHz", "100kHz", "1MHz", "10MHz", "25MHz"];
 const _: () = assert!(
-    BODE_START_TEXT.len() == fpgamap::bode::START_HZ.len()
-        && BODE_STOP_TEXT.len() == fpgamap::bode::STOP_HZ.len()
+    BODE_START_TEXT.len() == scope_core::bode::START_HZ.len()
+        && BODE_STOP_TEXT.len() == scope_core::bode::STOP_HZ.len()
 );
 pub const BODE_GO: Item = Item::Action { title: "Go", label: "", act: Act::BodeGo, confirm: false };
 pub const BODE_STOP: Item =
@@ -1417,12 +1422,12 @@ pub const LOG_STOP: Item =
 /// takes its place, or Empty (hidden). The one place of these rules; an item without a rule is
 /// always shown (the fw acts on each of them, test `no_menu_item_whose_setting_has_no_fw_reader`).
 fn shown_item(item: &Item, u: &UserSettings) -> Item {
-    use fpgamap::decode_menu::Protocol as P;
-    let protocol = || fpgamap::decode_menu::protocol(u.decode());
+    use scope_core::decode_menu::Protocol as P;
+    let protocol = || scope_core::decode_menu::protocol(u.decode());
     let shown = match *item {
         // Hold = Mask: On fail in place of Hor Center (the page has no free slot).
         Item::Action { act: Act::HorCenter, .. }
-            if fpgamap::hold::HoldMode::of(u.hold()) == fpgamap::hold::HoldMode::Mask =>
+            if scope_core::hold::HoldMode::of(u.hold()) == scope_core::hold::HoldMode::Mask =>
         {
             return HOR_ON_FAIL;
         }

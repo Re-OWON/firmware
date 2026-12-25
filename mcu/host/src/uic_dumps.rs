@@ -23,7 +23,7 @@ pub fn menu_after(
     keys: &[Key],
     set: impl FnOnce(&mut UserSettings),
 ) -> (Menu, UserSettings, Event) {
-    let fft = fpgamap::fft::Fft::default().menu_options();
+    let fft = scope_core::fft::Fft::default().menu_options();
     let (mut m, mut u) = (Menu::new(), UserSettings::new());
     set(&mut u);
     let mut last = Event::Ignored;
@@ -104,7 +104,7 @@ pub fn build() -> Vec<Scene> {
     let mut v = vec![Scene::product("about", &s, false).indexed(names(&keys), "")];
     // cursor_time_us: Measure > Cursor (F2) > Type (F1) three times = Time; the timebase is a knob / SCPI setting, not a menu key
     let mut fx_us = Fixture::default();
-    assert_eq!(fpgamap::acq::TB_LABEL[13], "100us");
+    assert_eq!(scope_core::acq::TB_LABEL[13], "100us");
     fx_us.shown.tb = 13;
     let keys = [Measure, F2, F1, F1, F1];
     assert_eq!(menu_after(&keys, |_| ()).1.get(Setting::CursorType), 3, "Type Time");
@@ -142,7 +142,7 @@ pub fn build() -> Vec<Scene> {
     }
     // measure_mean_readout: Down x6 to Mean, F3 ticks it, Return closes the list (the menu stays); a value of -50 mV at the BNC (10X probe: -500.0mV) in the fixture
     let mut fx_mean = Fixture::default();
-    fx_mean.meas.values[6] = Some(fpgamap::measure::Value::Uv(-50_000));
+    fx_mean.meas.values[6] = Some(scope_core::measure::Value::Uv(-50_000));
     let keys = [Measure, F1, F3, Down, Down, Down, Down, Down, Down, F3, Return];
     let (m, u, _) = menu_after(&keys, |_| ());
     assert!(!m.list_open() && u.measures() == 1 << 6, "only Mean ticked, list closed");

@@ -2,11 +2,11 @@
 //! module's (`Ram`, `file`, `without`, `readout`).
 use super::*;
 use crate::refs::{RefIo, RefQuery, ShadowRun};
-use fpgamap::ref_shown::{Band, Missing, RefKey, RefSaved};
-use fpgamap::refwave::{self, COLS, Stale};
 use fpgamap::regs::addr::REF_SHOW;
-use fpgamap::spans::{SPAN_COLS, Span};
-use fpgamap::user::{Setting, UserSettings};
+use scope_core::ref_shown::{Band, Missing, RefKey, RefSaved};
+use scope_core::refwave::{COLS, Stale};
+use scope_core::spans::{SPAN_COLS, Span};
+use scope_core::user::{Setting, UserSettings};
 
 struct Run {
     setup: Setup,
@@ -451,8 +451,10 @@ fn ref_other_version_slot_reads_other_format_and_is_not_rewritten() {
     edit_slot(&mut d, 0, |b| {
         let v = u16::from_le_bytes([b[4], b[5]]) + 1;
         b[4..6].copy_from_slice(&v.to_le_bytes());
-        let crc = fpgamap::crc::crc32(0, &b[..refwave::RECORD_LEN - 4]);
-        b[refwave::RECORD_LEN - 4..refwave::RECORD_LEN].copy_from_slice(&crc.to_le_bytes()); // a valid CRC of the new version
+        let crc = scope_core::crc::crc32(0, &b[..scope_core::refwave::RECORD_LEN - 4]);
+        // a valid CRC of the new version
+        b[scope_core::refwave::RECORD_LEN - 4..scope_core::refwave::RECORD_LEN]
+            .copy_from_slice(&crc.to_le_bytes());
     });
     let (mut io, _, _) = display_on_names(&mut d, 0, Missing::OtherFormat, "Other format");
     assert_eq!(ref_fields(io.query(&mut d)), "mask 0 R1 format R2 - R3 - R4 -");
@@ -474,8 +476,8 @@ fn ref_zeroed_and_erased_clusters_read_no_waveform_saved() {
 mod shown_write {
     use crate::refs::shown_write as write;
     use fpga_model::RegFile;
-    use fpgamap::ref_shown::{Band, Missing, RefShown};
-    use fpgamap::refwave::Info;
+    use scope_core::ref_shown::{Band, Missing, RefShown};
+    use scope_core::refwave::Info;
 
     const INFO: Info = Info { source: 0, range: 9, tb: 15, probe: 1 };
 

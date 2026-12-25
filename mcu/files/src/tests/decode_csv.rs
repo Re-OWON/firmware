@@ -3,11 +3,11 @@
 //! generator wrote, the pages' seams (the carried line), refusals, and a record that changes during the export.
 use super::*;
 use crate::decode_csv::{DecodeCsvIo, NAME, ROW};
-use fpgamap::acq::Depth;
-use fpgamap::decode_job::{DecodeJob, Key};
-use fpgamap::decode_list::MAX_ENTRIES;
-use fpgamap::decode_menu::{DEFAULT, DecodeItem};
-use fpgamap::window::{Mode, Window};
+use scope_core::acq::Depth;
+use scope_core::decode_job::{DecodeJob, Key};
+use scope_core::decode_list::MAX_ENTRIES;
+use scope_core::decode_menu::{DEFAULT, DecodeItem};
+use scope_core::window::{Mode, Window};
 use std::format;
 use std::string::ToString;
 
@@ -39,7 +39,7 @@ fn uart_64k() -> (Vec<u16>, usize) {
     ((0..n).map(|i| lvl(*bits.get((i * BAUD / rate) as usize).unwrap_or(&true))).collect(), frames)
 }
 
-fn options() -> fpgamap::decode_menu::DecodeOptions {
+fn options() -> scope_core::decode_menu::DecodeOptions {
     DecodeItem::Baud.put(DecodeItem::Decode.put(DEFAULT, 1), 7)
 }
 

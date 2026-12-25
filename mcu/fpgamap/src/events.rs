@@ -5,8 +5,8 @@
 //! cleared with the rest so the register stays a rolling 'since the last pass' word; only bit 0 and
 //! the two error bits are counted. The clear writes back exactly the bits that were read: an event
 //! that sets a bit between the read and the write is kept for the next pass.
-use crate::readout::{HOLDERS, Holder, ReadOut};
 use crate::{Bus, regs};
+use scope_core::readout::{HOLDERS, Holder, ReadOut};
 
 /// Every defined event bit (record done .. stream overrun): the mask of the clear write.
 pub const DEFINED: u16 = regs::events::RECORD_DONE
@@ -109,8 +109,8 @@ impl EventCounts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::readout::Holder;
     use fpga_model::{Events, RegFile};
+    use scope_core::readout::Holder;
 
     /// Events register model of the register map: set by the block, a write of 1 clears the bit.
     fn model(events: u16) -> RegFile<Events> {

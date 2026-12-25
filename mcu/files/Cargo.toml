@@ -8,6 +8,7 @@ description = "The file saves of the HDS307S app: the drive lend (`Lend`: a fat:
 [dependencies]
 fat = { path = "../fat" }
 dmm = { path = "../dmm" }
+scope-core = { path = "../scope-core" }
 fpgamap = { path = "../fpgamap" }
 settings = { path = "../settings" }
 

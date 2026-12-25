@@ -1,10 +1,11 @@
 //! The suspended screen read-out of an SCPI `CHn?` query: `ScreenWait` takes the shown record and
 //! polls it once per main-loop pass; the codes land in the Screen claim's buffer.
 use crate::Bus;
-use crate::acquire::RecordView;
-use crate::start::{Setup, same_record, screen_part, screen_readout, screen_take};
-use crate::take::Partial;
-use crate::window::{Fmt, Place};
+use crate::start::{screen_part, screen_readout, screen_take};
+use scope_core::acquire::RecordView;
+use scope_core::start::Partial;
+use scope_core::start::{Setup, same_record};
+use scope_core::window::{Fmt, Place};
 
 /// The screen read-out of a suspended CHn? query, one step per main-loop pass (as csv's Wait). The
 /// caller owns the
@@ -17,7 +18,7 @@ pub struct ScreenWait<'r> {
     /// The Screen claim of the read-out arbiter (the window-code buffer), from the take to the
     /// abort or, after a Ready
     /// poll, to `reply_done` (the reply read its codes from the buffer).
-    claim: Option<crate::readout::Claim<'r>>,
+    claim: Option<scope_core::readout::Claim<'r>>,
 }
 
 /// The record a CHn? query took.
@@ -51,10 +52,12 @@ impl<'r> ScreenWait<'r> {
         rec: RecordView,
         ms: u32,
         ch: usize,
-        readout: &'r crate::readout::ReadOut,
+        readout: &'r scope_core::readout::ReadOut,
     ) {
         self.abort(bus);
-        if let (Some(s), Some(mut claim)) = (setup, readout.claim(crate::readout::Holder::Screen)) {
+        if let (Some(s), Some(mut claim)) =
+            (setup, readout.claim(scope_core::readout::Holder::Screen))
+        {
             if screen_take(bus, s, &rec, &mut claim) {
                 self.at = s.place();
                 self.taken = Some(Taken { setup: *s, gen: rec.gen, since_ms: ms, ch });
@@ -128,7 +131,7 @@ fn pop_codes<B: Bus>(
     rec: &RecordView,
     part: Partial,
     ch: usize,
-    claim: &mut crate::readout::Claim<'_>,
+    claim: &mut scope_core::readout::Claim<'_>,
 ) -> usize {
     let codes = claim.codes();
     let mut count = 0;

@@ -2,7 +2,7 @@
 use crate::render;
 use crate::scope_reply::{AboutNote, Held, ScopeState, Ui3, scope_state};
 use crate::screens::{path_err, write_565, write_png};
-use fpgamap::focus::Focus;
+use scope_core::focus::Focus;
 use std::path::Path;
 use ui::Image;
 use ui::main_screen::TEXT_SLOTS;
@@ -10,8 +10,8 @@ use ui::main_screen::TEXT_SLOTS;
 /// The console `FOCUS?` reply (console reply/keys.rs focus; names of fw pass/keys.rs focus_query).
 pub(crate) fn focus_of_reply(reply: &str) -> Result<Focus, String> {
     Ok(match reply.trim_end().strip_prefix("FOCUS ") {
-        Some("CH1") => Focus::Channel(fpgamap::channel::ChannelId::Ch1),
-        Some("CH2") => Focus::Channel(fpgamap::channel::ChannelId::Ch2),
+        Some("CH1") => Focus::Channel(scope_core::channel::ChannelId::Ch1),
+        Some("CH2") => Focus::Channel(scope_core::channel::ChannelId::Ch2),
         Some("HOR") => Focus::Horizontal,
         Some("TRIG") => Focus::Trigger,
         Some("CURSOR") => Focus::Cursor,
@@ -87,7 +87,7 @@ struct Panels {
 fn scope_render(
     prefix: &str,
     mut state: ScopeState,
-    focus: Option<fpgamap::focus::Focus>,
+    focus: Option<scope_core::focus::Focus>,
     sets: &[(ui::menu::Setting, u8)],
 ) -> Result<(), String> {
     // A `ui` flag of the `SETUP2?` reply that is up has its detail in the `SETUP3?` reply (the fw
@@ -135,7 +135,7 @@ fn no_panels() -> Panels {
 fn replay_menu(
     d: &Ui3,
     user: &ui::menu::UserSettings,
-    fft: Option<fpgamap::fft::Fft>,
+    fft: Option<scope_core::fft::Fft>,
     held: &mut Held,
 ) -> ui::menu::Menu {
     let mut menu = ui::menu::Menu::new();
@@ -213,7 +213,7 @@ fn replay_panels(d: &Ui3, held: &mut Held) -> Panels {
 fn draw_scope(
     state: &ScopeState,
     replay: &mut Replay,
-    focus: Option<fpgamap::focus::Focus>,
+    focus: Option<scope_core::focus::Focus>,
 ) -> Box<Image> {
     use ui::screen::{Overlay, Page, draw};
     if let Some(f) = focus {
@@ -239,7 +239,7 @@ fn draw_scope(
     let mut s = fx.screen(Page::Scope, menu, &state.user, overlay);
     s.note = &replay.panels.note;
     // as the fw's screen view (pass/screen.rs)
-    s.cursor_focus = menu.focus(&state.user) == fpgamap::focus::Focus::Cursor;
+    s.cursor_focus = menu.focus(&state.user) == scope_core::focus::Focus::Cursor;
     s.running = state.running;
     s.decode.idle = state.idle;
     s.fft.cfg = state.fft;
@@ -263,7 +263,7 @@ fn mask_boxes(state: &ScopeState, menu: &ui::menu::Menu) -> Vec<Rect> {
     let key = ui::draw::KEY_AREA;
     let (left, right) = (ui::measure_view::panel_cols(user.show()), (150, key.x1));
     let mut boxes: Vec<Rect> = Vec::new();
-    if fpgamap::decode_menu::is_on(user.decode()) {
+    if scope_core::decode_menu::is_on(user.decode()) {
         boxes.push((
             ui::decode_view::panel_end(user.decode(), state.idle) + 1,
             ui::cursor::COL_MAX,

@@ -146,7 +146,7 @@ fn chrome(
 ) -> Result<usize, core::fmt::Error> {
     use crate::text::{SiStyle, si_number};
     use core::fmt::Write;
-    use fpgamap::numfmt::Cut;
+    use scope_core::numfmt::Cut;
     const fn chrome(hi: i8) -> SiStyle {
         let cut = Cut { digits: 0, round: false, full_int: None, lo: -4, hi };
         SiStyle::new(cut, &crate::main_chrome::CHROME_PREFIX, crate::main_chrome::CHROME_ZERO)
@@ -182,8 +182,8 @@ pub(crate) fn timebase_quantity(q: &mut QuantityBuf, label: &str) -> core::fmt::
     timebase_text(&mut q.text, label)
 }
 
-/// The time/div label of the look: `label` (`fpgamap::acq::TB_LABEL`, "500us") with its micro "u"
-/// written as the look's micro (`main_chrome::CHROME_PREFIX`: "500μs"). Plain writes, no write!
+/// The time/div label of the look: `label` (`scope_core::acq::TB_LABEL`, "500us") with its micro
+/// "u" written as the look's micro (`main_chrome::CHROME_PREFIX`: "500μs"). Plain writes, no write!
 /// (core::fmt::write sits in slow flash).
 pub(crate) fn timebase_text<W: core::fmt::Write>(w: &mut W, label: &str) -> core::fmt::Result {
     let micro = crate::main_chrome::CHROME_PREFIX[2];

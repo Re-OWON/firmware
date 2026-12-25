@@ -2,8 +2,8 @@
 //! PNG writers.
 use crate::render;
 use crate::scene::{Group, Scene, scenes, scope_view};
-use fpgamap::channel::ChannelId;
-use fpgamap::focus::Focus;
+use scope_core::channel::ChannelId;
+use scope_core::focus::Focus;
 use std::{env, fs, io::BufReader, io::BufWriter, path::Path};
 use ui::{Code, HEIGHT, Image, WIDTH, code_rgb, code_rgb565};
 
@@ -106,9 +106,9 @@ pub(crate) fn fresh_check(dir: &Path) -> Result<i32, String> {
             pos_px,
         };
         let inp = LiveInput {
-            acq_mode: fpgamap::start::AcqMode::Sample,
+            acq_mode: scope_core::start::AcqMode::Sample,
             acq_lp: false,
-            ets: fpgamap::hold::EtsState::Off,
+            ets: scope_core::hold::EtsState::Off,
             running: true,
             status: ui::main_screen::Status::Trig,
             roll: false,
@@ -120,7 +120,7 @@ pub(crate) fn fresh_check(dir: &Path) -> Result<i32, String> {
             trig_level_px: FAR,
             trig_ac: false,
             trig_mean_px: 0,
-            focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+            focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
             h_pos_ps: 0,
             tb_ps: 500_000_000,
             record: ui::main_screen::RecordWindow { samples: 8000, first: 0, shown: 8000 },
@@ -128,8 +128,12 @@ pub(crate) fn fresh_check(dir: &Path) -> Result<i32, String> {
         };
         let mut text = LiveText::new();
         let rows = live(&inp, &mut text, TextBlocks::ALL);
-        let mut clamped =
-            scope_view(Pill::Trig, "Trig", Focus::Channel(fpgamap::channel::ChannelId::Ch1), true);
+        let mut clamped = scope_view(
+            Pill::Trig,
+            "Trig",
+            Focus::Channel(scope_core::channel::ChannelId::Ch1),
+            true,
+        );
         clamped.ch[0].zero_row = rows.ch[0].zero_row;
         clamped.ch[1].zero_row = rows.ch[1].zero_row;
         clamped.trig_level_row = rows.trig_level_row;

@@ -2,7 +2,7 @@
 
 use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, TreeItem, fixed, on_off, sci};
 use core::fmt::{self, Write};
-use fpgamap::gen_settings::{self, Field, GenSettings, Kind, ModField, ModMode};
+use scope_core::gen_settings::{self, Field, GenSettings, Kind, ModField, ModMode};
 use scpi::{Call, Error, Node, Param, Response, Scale};
 
 // ---- generator ----

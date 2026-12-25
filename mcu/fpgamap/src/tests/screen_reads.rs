@@ -9,16 +9,16 @@ fn screen_points_resample_the_record() {
     for (n, points) in [(1000, 600), (600, 600), (300, 600), (8, 600), (1, 3)] {
         let mut b = ramp(-100);
         let mut got = Vec::new();
-        let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+        let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Console);
         window::take(&mut b, &mut claim);
         assert!(window::ready(&mut b, &claim));
-        let win = window::Window::new(window::Mode::Pass, 0, n as u16);
+        let win = scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, n as u16);
         window::screen_points_cut(
             &mut b,
             1,
             false,
             &win,
-            window::Samples::whole(n as u32),
+            scope_core::window::Samples::whole(n as u32),
             points,
             0,
             0,
@@ -47,8 +47,8 @@ fn screen_points_resample_the_record() {
         &mut b,
         0,
         false,
-        &window::Window::new(window::Mode::Pass, 0, 4),
-        window::Samples::whole(4),
+        &scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, 4),
+        scope_core::window::Samples::whole(4),
         600,
         0,
         0,
@@ -59,7 +59,7 @@ fn screen_points_resample_the_record() {
     assert_eq!((got[150], got[599]), (1, 3));
     // READY comes on the 10th poll; release without pops
     let mut f = fifo(9, 1, 1);
-    let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+    let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Console);
     window::take(&mut f, &mut claim);
     assert_eq!((0..10).filter(|_| !window::ready(&mut f, &claim)).count(), 9);
     window::release(&mut f, &mut claim);
@@ -67,7 +67,7 @@ fn screen_points_resample_the_record() {
 }
 
 /// A stopped scope with one `step_record` of `acq`.
-fn step_fpga(acq: &acq::Acq) -> RegFile<Take> {
+fn step_fpga(acq: &scope_core::acq::Acq) -> RegFile<Take> {
     RegFile::with(Take::held(
         vec![step_record(acq)],
         regs::status::STOPPED | regs::status::DONE_ANY,
@@ -77,10 +77,10 @@ fn step_fpga(acq: &acq::Acq) -> RegFile<Take> {
 /// The screen read-out of channel `ch` of the step record of `setup`, as screen_wait::ScreenWait
 /// does it: the 600 codes, the
 /// FPGA model after it.
-fn screen_read(setup: &start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
+fn screen_read(setup: &scope_core::start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
     let run = acquire::RecordView::RUNNING;
     let mut f = step_fpga(&setup.acq());
-    let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+    let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Console);
     assert!(start::screen_take(&mut f, setup, &run, &mut claim));
     assert!(window::ready(&mut f, &claim));
     let part = start::screen_part(&mut f, setup, &run, &mut setup.place(), &mut claim)
@@ -92,7 +92,7 @@ fn screen_read(setup: &start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
         &run,
         part,
         ch,
-        |n| assert_eq!(n, window::SCREEN_POINTS),
+        |n| assert_eq!(n, scope_core::window::SCREEN_POINTS),
         |c| got.push(c),
     );
     window::release(&mut f, &mut claim);
@@ -104,12 +104,12 @@ fn screen_read(setup: &start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
 #[test]
 fn screen_wait_releases_its_take_once() {
     let (setup, run) = (setup_5ns(true), acquire::RecordView::RUNNING);
-    let readout = crate::readout::ReadOut::new();
+    let readout = scope_core::readout::ReadOut::new();
     let mut wait = crate::screen_wait::ScreenWait::new();
     let mut f = step_fpga(&setup.acq());
     wait.start(&mut f, Some(&setup), run, 0, 0, &readout);
     let codes = wait.poll(&mut f, Some(&setup), run, 1).flatten().map(<[i8]>::len);
-    assert_eq!(codes, Some(window::SCREEN_POINTS));
+    assert_eq!(codes, Some(scope_core::window::SCREEN_POINTS));
     assert_eq!((f.writes_to(CMD_RELEASE), f.ops().last()), (1, Some(&('w', CMD_RELEASE))));
     wait.reply_done();
     wait.start(&mut f, Some(&setup), run, 2, 0, &readout);
@@ -118,8 +118,9 @@ fn screen_wait_releases_its_take_once() {
     assert_eq!((f.writes_to(CMD_TAKE), f.writes_to(CMD_RELEASE)), (2, 2));
 }
 
-fn setup_5ns(ch2: bool) -> start::Setup {
-    let mut s = start::Setup { tb: 0, depth: acq::Depth::K4, ..Default::default() };
+fn setup_5ns(ch2: bool) -> scope_core::start::Setup {
+    let mut s =
+        scope_core::start::Setup { tb: 0, depth: scope_core::acq::Depth::K4, ..Default::default() };
     s.ch[0].on = true;
     s.ch[1].on = ch2;
     s
@@ -159,7 +160,8 @@ fn screen_read_interp_step_at_the_centre() {
 fn screen_read_interp_takes_the_source() {
     for (ch2, words) in [(false, 15u16), (true, 23)] {
         let s = setup_5ns(ch2);
-        let display = start::display_window(&s, &crate::acquire::RecordView::RUNNING);
+        let display =
+            scope_core::start::display_window(&s, &scope_core::acquire::RecordView::RUNNING);
         assert!(display.interp_source().is_some(), "5 ns/div is INTERP");
         let (_, f) = screen_read(&s, 0);
         assert_eq!(f.pops, u32::from(words), "ch2 {ch2}");
@@ -181,7 +183,7 @@ fn screen_read_interp_takes_the_source() {
             ]
         );
         // ZIP: the display window itself
-        let z = start::Setup { tb: 15, ..s };
+        let z = scope_core::start::Setup { tb: 15, ..s };
         let (_, f) = screen_read(&z, 0);
         let writes: Vec<u8> = f.writes().iter().map(|w| w.0).collect();
         assert_eq!(writes, [ZIP_M1, WIN_OFFSET, WIN_WORDS, CMD_TAKE, CMD_RELEASE]);
@@ -193,25 +195,26 @@ fn screen_read_interp_takes_the_source() {
 /// crosses within one sample (in points, at least 2) of screen point 300.
 #[test]
 fn screen_read_step_at_the_centre_everywhere() {
-    for tb in 0..acq::TIMEBASES as u8 {
-        for depth in acq::Depth::ALL {
+    for tb in 0..scope_core::acq::TIMEBASES as u8 {
+        for depth in scope_core::acq::Depth::ALL {
             for ch_on in [[true, true], [true, false], [false, true]] {
-                let a = acq::Acq {
+                let a = scope_core::acq::Acq {
                     tb,
                     depth,
                     ch_on,
-                    mode: acq::AcqMode::Sample,
+                    mode: scope_core::acq::AcqMode::Sample,
                     split: 0,
                     seg_choice: 0,
                     lp: 0,
                 };
-                let display = window::Window::of(&a);
-                let at = window::Place::of(&a, false);
+                let display = scope_core::window::Window::of(&a);
+                let at = scope_core::window::Place::of(&a, false);
                 let mut f = step_fpga(&a);
-                let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+                let mut claim =
+                    scope_core::readout::test_claim(scope_core::readout::Holder::Console);
                 assert!(window::screen_take(
                     &mut f,
-                    &window::take_window(&display),
+                    &scope_core::window::take_window(&display),
                     at,
                     false,
                     &mut claim
@@ -223,8 +226,8 @@ fn screen_read_step_at_the_centre_everywhere() {
                     0,
                     at.single(),
                     &display,
-                    window::Samples::whole(depth.samples()),
-                    window::SCREEN_POINTS,
+                    scope_core::window::Samples::whole(depth.samples()),
+                    scope_core::window::SCREEN_POINTS,
                     0,
                     0,
                     |c| codes.push(c),
@@ -251,22 +254,22 @@ fn screen_wait_ready_deadline_same_record() {
     let setup = setup_5ns(false);
     let (want, _) = screen_read(&setup, 0);
     let deadline = setup.acq().ready_deadline_ms();
-    let run = crate::acquire::RecordView::RUNNING;
-    let ro = crate::readout::ReadOut::new();
+    let run = scope_core::acquire::RecordView::RUNNING;
+    let ro = scope_core::readout::ReadOut::new();
     let fpga = || RegFile::with(Take::running());
     let mut f = fpga();
     let mut w = crate::screen_wait::ScreenWait::new();
     w.start(&mut f, Some(&setup), run, 1000, 0, &ro);
-    assert!(ro.is_held(crate::readout::Holder::Screen));
+    assert!(ro.is_held(scope_core::readout::Holder::Screen));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1001), None);
     f.finish(step_record(&setup.acq()));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1002), Some(Some(&want[..])));
-    assert!(ro.is_held(crate::readout::Holder::Screen));
+    assert!(ro.is_held(scope_core::readout::Holder::Screen));
     w.reply_done();
-    assert!(!ro.is_held(crate::readout::Holder::Screen));
+    assert!(!ro.is_held(scope_core::readout::Holder::Screen));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1003), Some(None));
     // the deadline, a new record generation, no shown acquisition: NoRecord, released
-    let regen = crate::acquire::RecordView { gen: 1, ..run };
+    let regen = scope_core::acquire::RecordView { gen: 1, ..run };
     for (now, rec, at) in
         [(Some(&setup), run, deadline - 1), (Some(&setup), regen, 0), (None, run, 0)]
     {
@@ -276,19 +279,19 @@ fn screen_wait_ready_deadline_same_record() {
             assert_eq!(w.poll(&mut f, now, rec, at), None);
         }
         assert_eq!(w.poll(&mut f, now, rec, at + 1), Some(None));
-        assert!(!ro.is_held(crate::readout::Holder::Screen));
+        assert!(!ro.is_held(scope_core::readout::Holder::Screen));
         assert_eq!(f.writes_to(CMD_RELEASE), 1);
     }
     // no setup, or the buffer held by another reader: nothing taken, NoRecord at once
     let mut f = fpga();
-    let csv = ro.claim(crate::readout::Holder::Csv).expect("the arbiter is free");
+    let csv = ro.claim(scope_core::readout::Holder::Csv).expect("the arbiter is free");
     w.start(&mut f, Some(&setup), run, 0, 0, &ro);
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1), Some(None));
     drop(csv);
     w.start(&mut f, None, run, 0, 0, &ro);
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1), Some(None));
     assert_eq!(f.writes_to(CMD_TAKE), 0);
-    assert!(!ro.is_held(crate::readout::Holder::Screen));
+    assert!(!ro.is_held(scope_core::readout::Holder::Screen));
 }
 
 /// The screenshot part of the compositor (`fpga/hds307s` module `compose`, `_screenshot`): a strobe

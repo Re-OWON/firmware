@@ -4,13 +4,13 @@
 //! `Formatter::debug_tuple_field*_finish` / `PadAdapter` / the `&dyn Debug` vtables for them .
 //! Every match is exhaustive (macro `name_fn!`): a new variant is a compile error here.
 use core::fmt::Write;
-use fpgamap::acq::{Depth, Slope, Sweep};
-use fpgamap::fe::Coupling;
-use fpgamap::fft::{MenuItem, Window};
-use fpgamap::start::AcqMode;
-use fpgamap::user::Setting;
-use fpgamap::window::Mode;
+use scope_core::acq::{Depth, Slope, Sweep};
+use scope_core::fe::Coupling;
+use scope_core::fft::{MenuItem, Window};
 use scope_core::ref_shown::Missing;
+use scope_core::start::AcqMode;
+use scope_core::user::Setting;
+use scope_core::window::Mode;
 use ui::menu::Event;
 
 /// `name_fn!(f, Enum: A, B, ..)` = `pub fn f(Enum) -> &'static str` with an exhaustive match returning each variant's own
@@ -42,7 +42,7 @@ name_fn!(setting_name, Setting: Ch1Switch, Ch1Coupling, Ch1Probe, Ch1Bandwidth, 
             TriggerDigit7, TriggerDataOn, TriggerByteHi, TriggerByteLo, TriggerRw,
             DecodeLo, DecodeHi);
 
-/// `Pass` / `Zip(<n>)` / `Interp(<n>)` (fpgamap::window::Mode).
+/// `Pass` / `Zip(<n>)` / `Interp(<n>)` (scope_core::window::Mode).
 pub fn write_window_mode(out: &mut impl Write, m: Mode) -> core::fmt::Result {
     match m {
         Mode::Pass => out.write_str("Pass"),

@@ -20,7 +20,7 @@
 use crate::partial::Partial;
 use crate::{FileResult, Lend, LendDeadline, Outcome, SaveTail};
 use fat::{Entry, Sector, Volume};
-use fpgamap::readout::{Claim, Holder, ReadOut};
+use scope_core::readout::{Claim, Holder, ReadOut};
 
 use fpgamap::Bus;
 use fpgamap::glass::readback::Waiter;

@@ -22,19 +22,20 @@
 //! read-out arbiter.
 use fat::Sector;
 
-use fpgamap::ref_shown::{BAND_SLOT, Band, Missing, RefKey, RefMenuWrite, RefSaved, RefShown};
-use fpgamap::refwave::{self, COLS, Info, SLOTS, Stale};
-use fpgamap::user::{Setting, UserSettings};
+use fpgamap::refwave;
+use scope_core::ref_shown::{BAND_SLOT, Band, Missing, RefKey, RefMenuWrite, RefSaved, RefShown};
+use scope_core::refwave::{COLS, Info, SLOTS, Stale};
+use scope_core::user::{Setting, UserSettings};
 use settings::Error;
 use settings::nref::RefStore;
 
 use crate::Lend;
 use fpgamap::Bus;
 use fpgamap::image::scope_image;
-use fpgamap::readout::{Claim, Holder, ReadOut};
 use fpgamap::shadow::Shadow;
-use fpgamap::spans::{EMPTY, SPAN_COLS, Span};
-use fpgamap::start::Setup;
+use scope_core::readout::{Claim, Holder, ReadOut};
+use scope_core::spans::{EMPTY, SPAN_COLS, Span};
+use scope_core::start::Setup;
 
 /// What `RefIo::key_event` hands back: the LOOP? exempt flag, the redraw request and the menu write of the re-sync (the caller applies it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,8 +137,8 @@ pub fn compare_have(
 pub struct RefQuery {
     /// The shown slots.
     pub mask: u8,
-    /// Per slot read: its header and the `refwave::words_crc` of its words, or why it holds none;
-    /// only the first `read` entries were read.
+    /// Per slot read: its header and the `scope_core::refwave::words_crc` of its words, or why it
+    /// holds none; only the first `read` entries were read.
     pub slots: [Result<(Info, u32), Stale>; SLOTS],
     pub read: usize,
     /// Why the read stopped at slot `read`, or why there is no store (`Missing::text`).
@@ -354,7 +355,13 @@ impl RefIo {
             _ if !scope_image(fpga) => Err(Missing::NoLayer),
             (Some(store), true) => {
                 match load_slot(store, drive, slot, |info, buf| {
-                    shown_write::show(shown, &mut *fpga, slot, info, refwave::words(buf));
+                    shown_write::show(
+                        shown,
+                        &mut *fpga,
+                        slot,
+                        info,
+                        scope_core::refwave::words(buf),
+                    );
                 }) {
                     Ok(Ok(())) => Ok(()),
                     Ok(Err(stale)) => Err(Missing::from(stale)),
@@ -483,7 +490,7 @@ impl RefIo {
         let slot = p.slot as usize;
         let written = drive
             .lend(|d, buf| {
-                if !refwave::encode(&info, trace, buf) {
+                if !scope_core::refwave::encode(&info, trace, buf) {
                     return Err(RefSaved::NoWave); // a span out of the plot rows: never write a record a load rejects
                 }
                 store.save_slot(d, buf, slot).map_err(|_| RefSaved::WriteError)
@@ -532,7 +539,7 @@ impl RefIo {
             arena.iter_mut().zip(refs.iter_mut()).enumerate().filter(|(s, _)| mask >> s & 1 != 0)
         {
             let found = load_slot(store, drive, slot, |_, buf| {
-                for (w, v) in words.iter_mut().zip(refwave::words(buf)) {
+                for (w, v) in words.iter_mut().zip(scope_core::refwave::words(buf)) {
                     *w = v;
                 }
             });
@@ -559,7 +566,9 @@ impl RefIo {
         match (self.store.as_mut(), drive.present()) {
             (Some(store), true) => {
                 for slot in 0..SLOTS {
-                    let r = load_slot(store, drive, slot, |i, buf| (i, refwave::words_crc(buf)));
+                    let r = load_slot(store, drive, slot, |i, buf| {
+                        (i, scope_core::refwave::words_crc(buf))
+                    });
                     match r.map_err(LoadFail::text) {
                         Ok(info) => {
                             q.slots[slot] = info;

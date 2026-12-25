@@ -3,7 +3,7 @@
 extern crate std;
 use crate::tests::image;
 use crate::*;
-use fpgamap::channel::ChannelId;
+use scope_core::channel::ChannelId;
 
 /// Roll review no trigger position markers in roll (look geometry: probe time triangle tip (col, 24), memory-bar tick tip row 6).
 #[test]
@@ -44,7 +44,7 @@ fn roll_hides_the_trigger_markers() {
 #[test]
 fn focus_fills_exactly_its_cell() {
     use crate::fixture::focus_demo;
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     // one body pixel without text per cell (x0 + 76, row 238) and the delay chip (227, 3)
     let probe = |f: Focus| {
         let img = image(|b| focus_demo(b, f));
@@ -52,11 +52,11 @@ fn focus_fills_exactly_its_cell() {
     };
     let g = carbon::GROUND;
     assert_eq!(
-        probe(Focus::Channel(fpgamap::channel::ChannelId::Ch1)),
+        probe(Focus::Channel(scope_core::channel::ChannelId::Ch1)),
         ([carbon::CH1, g, g, g], g)
     );
     assert_eq!(
-        probe(Focus::Channel(fpgamap::channel::ChannelId::Ch2)),
+        probe(Focus::Channel(scope_core::channel::ChannelId::Ch2)),
         ([g, carbon::CH2, g, g], g)
     );
     assert_eq!(probe(Focus::Fft), ([g, carbon::CH2, g, g], g));
@@ -71,7 +71,7 @@ fn focus_fills_exactly_its_cell() {
     // The focused CH cell keeps its tag in the identity colour on a GROUND box (cols x0+2..=x0+10,
     // rows y0+4..=y0+16, x0 = 1, y0 = 221), the value stays black; the tag ink of "1" / "2" / "M" is centred inside the
     // box with one blank box column each side (cols x0+3..=x0+9)
-    let img = image(|b| focus_demo(b, Focus::Channel(fpgamap::channel::ChannelId::Ch1)));
+    let img = image(|b| focus_demo(b, Focus::Channel(scope_core::channel::ChannelId::Ch1)));
     assert_eq!(img.get(1 + 2, 221 + 4), g, "tag box corner");
     let tag_ink = (1 + 2..=1 + 10)
         .flat_map(|x| (221 + 4..=221 + 16).map(move |y| (x, y)))
@@ -185,7 +185,7 @@ fn slot_fit_records_overflows() {
         let q = q.view();
         (String::from(q.number), String::from(q.unit))
     };
-    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
+    let vdivs: Vec<u64> = scope_core::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
     // scale: the probe-tip V/div (1X, 10X)
     for &v in &vdivs {
         for p in [1u64, 10] {
@@ -204,10 +204,10 @@ fn slot_fit_records_overflows() {
         }
     }
     // sample rate: every used rate divider (the interleave index at twice the clock rate)
-    for i in 0..fpgamap::acq::RATE_DIV.len() {
-        let div = u64::from(fpgamap::acq::RATE_DIV[i]);
+    for i in 0..scope_core::acq::RATE_DIV.len() {
+        let div = u64::from(scope_core::acq::RATE_DIV[i]);
         if div != 0 {
-            let per_clk = if i as u8 == fpgamap::acq::RATE_INTERLEAVE { 2 } else { 1 };
+            let per_clk = if i as u8 == scope_core::acq::RATE_INTERLEAVE { 2 } else { 1 };
             let mut t = Text24::new();
             let _ = chrome3(&mut t, (125_000_000_000 * per_clk / div) as i64, -3, "Sa/s");
             put(2, t.as_str(), "");
@@ -223,7 +223,7 @@ fn slot_fit_records_overflows() {
             }
         }
     }
-    for label in fpgamap::acq::TB_LABEL {
+    for label in scope_core::acq::TB_LABEL {
         // the label as `live` writes it (`timebase_text`: the look's micro)
         let mut q = crate::main_screen::QuantityBuf::new();
         let _ = crate::quantity::timebase_quantity(&mut q, label);
@@ -276,9 +276,9 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
         pos_px,
     };
     LiveInput {
-        acq_mode: fpgamap::start::AcqMode::Sample,
+        acq_mode: scope_core::start::AcqMode::Sample,
         acq_lp: false,
-        ets: fpgamap::hold::EtsState::Off,
+        ets: scope_core::hold::EtsState::Off,
         running: true,
         status: crate::main_screen::Status::Auto,
         roll: false,
@@ -290,7 +290,7 @@ fn marker_input(pos: [i32; 2], src: usize, level: i32) -> crate::main_screen::Li
         trig_level_px: level,
         trig_ac: false,
         trig_mean_px: 0,
-        focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+        focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
@@ -443,6 +443,7 @@ fn zero_marker_tag_ink_inside_the_tab() {
 )]
 fn fresh_chrome_unit_rule() {
     use crate::main_screen::{LiveText, MainView, Pill, TextBlocks, draw, live};
+    use scope_core::{chan_math::Unit, focus::Focus};
     let mut inp = marker_input([0, 0], 0, 25);
     inp.ch[0].vdiv_uv = 1_000_000;
     let mut t = LiveText::new();
@@ -485,20 +486,10 @@ fn fresh_chrome_unit_rule() {
     }
     // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2; two current probes read A^2.
     let mut m = crate::text::Text24::new();
-    crate::main_screen::math_scale_text(
-        &mut m,
-        fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000),
-        false,
-    )
-    .unwrap();
+    crate::main_screen::math_scale_text(&mut m, Unit::Uv2(10_000_000_000_000_000), false).unwrap();
     assert_eq!(m.as_str(), "10.0kV^2");
     let mut m = crate::text::Text24::new();
-    crate::main_screen::math_scale_text(
-        &mut m,
-        fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000),
-        true,
-    )
-    .unwrap();
+    crate::main_screen::math_scale_text(&mut m, Unit::Uv2(10_000_000_000_000_000), true).unwrap();
     assert_eq!(m.as_str(), "10.0kA^2");
     // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are the S face
     use crate::face::{self, T2};
@@ -507,7 +498,7 @@ fn fresh_chrome_unit_rule() {
     let level_room = LEVEL_SLOT.1 - LEVEL_SLOT.0 + 1;
     inp.ch[0].vdiv_uv = 1_000_000;
     (inp.trig_level_px, inp.rate_milli_sps, inp.h_pos_ps) = (10, 250_000_000, 0);
-    inp.focus = fpgamap::focus::Focus::Cursor; // no focused cell: the values are drawn in white on GROUND
+    inp.focus = Focus::Cursor; // no focused cell: the values are drawn in white on GROUND
     let v = live(&inp, &mut t, TextBlocks::ALL);
     // the formatter hands number and unit apart
     let (scale, timebase, level) = (v.ch[0].scale, v.timebase, v.trig_level);
@@ -653,7 +644,7 @@ fn trig_level_text_keeps_gap_to_coupling_icon() {
         7,
         "right margin like the channel cells (icon at x0+64)"
     );
-    let vdivs: Vec<u64> = fpgamap::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
+    let vdivs: Vec<u64> = scope_core::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
     let (mut min_gap, mut widest_split, mut whole_s_texts) = (i32::MAX, 0, 0);
     for &v in &vdivs {
         for p in [1i64, 10] {
@@ -829,14 +820,14 @@ fn distant_zero_markers_unchanged() {
 #[test]
 fn hor_cell_shows_the_acquisition_mode() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, draw};
-    use fpgamap::start::AcqMode;
+    use scope_core::start::AcqMode;
     let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
     assert_eq!(modes.map(acq_tag), ["Sa", "Pk", "HR"]);
     let (x0, y0) = (161usize, 221usize);
     let (lo, hi) = (x0 + 62, x0 + 75);
     for focused in [false, true] {
         let base = if focused {
-            MainView { focus: fpgamap::focus::Focus::Horizontal, ..REFERENCE_VIEW }
+            MainView { focus: scope_core::focus::Focus::Horizontal, ..REFERENCE_VIEW }
         } else {
             REFERENCE_VIEW
         };
@@ -880,7 +871,7 @@ fn hor_cell_shows_the_acquisition_mode() {
 #[test]
 fn hor_cell_shows_the_low_pass() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, acq_tag, draw};
-    use fpgamap::start::AcqMode;
+    use scope_core::start::AcqMode;
     let (x0, y0) = (161usize, 221usize);
     let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
     assert!(modes.iter().all(|&m| acq_tag(m).trim_end() == acq_tag(m)), "the tag is the mode only");
@@ -890,7 +881,7 @@ fn hor_cell_shows_the_low_pass() {
     icon.extend((x0 + 71..=x0 + 75).map(|x| (x, y0 + 16)));
     for focused in [false, true] {
         let base = if focused {
-            MainView { focus: fpgamap::focus::Focus::Horizontal, ..REFERENCE_VIEW }
+            MainView { focus: scope_core::focus::Focus::Horizontal, ..REFERENCE_VIEW }
         } else {
             REFERENCE_VIEW
         };
@@ -948,7 +939,7 @@ fn hor_cell_shows_the_low_pass() {
 #[test]
 fn live_view_takes_mode_and_low_pass() {
     use crate::main_screen::{LiveInput, LiveText, TextBlocks, live};
-    use fpgamap::start::AcqMode;
+    use scope_core::start::AcqMode;
     let mut t = LiveText::new();
     for (acq_mode, tag) in [(AcqMode::Sample, "Sa"), (AcqMode::Peak, "Pk"), (AcqMode::HiRes, "HR")]
     {
@@ -968,7 +959,7 @@ fn live_view_takes_mode_and_low_pass() {
 fn hor_cell_shows_the_ets_state() {
     use super::main_chrome::ets_tag;
     use crate::main_screen::{MainView, Quantity, REFERENCE_VIEW, draw};
-    use fpgamap::hold::EtsState;
+    use scope_core::hold::EtsState;
     let (x0, y0) = (161usize, 221usize);
     for tb in ["5ns", "10ns", "20ns", "50ns", "1.0ms"] {
         let (number, unit) = tb.split_at(tb.find(|c: char| c.is_ascii_alphabetic()).unwrap());
@@ -1027,10 +1018,13 @@ fn hor_cell_shows_the_ets_state() {
 #[test]
 fn focused_hor_cell_tells_the_ets_states_apart() {
     use crate::main_screen::{MainView, REFERENCE_VIEW, draw};
-    use fpgamap::hold::EtsState;
+    use scope_core::hold::EtsState;
     let states = [EtsState::Fill, EtsState::Lock, EtsState::Timeout].map(|ets| {
         image(|b| {
-            draw(b, &MainView { ets, focus: fpgamap::focus::Focus::Horizontal, ..REFERENCE_VIEW });
+            draw(
+                b,
+                &MainView { ets, focus: scope_core::focus::Focus::Horizontal, ..REFERENCE_VIEW },
+            );
         })
     });
     let differs = |a: &crate::Image, b: &crate::Image| {
@@ -1056,7 +1050,7 @@ fn live_chrome_uses_the_looks_kilo_glyph() {
     let mut m = crate::text::Text24::new();
     crate::main_screen::math_scale_text(
         &mut m,
-        fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000),
+        scope_core::chan_math::Unit::Uv2(10_000_000_000_000_000),
         false,
     )
     .unwrap();
@@ -1064,7 +1058,7 @@ fn live_chrome_uses_the_looks_kilo_glyph() {
     let mut m = crate::text::Text24::new();
     crate::main_screen::math_scale_text(
         &mut m,
-        fpgamap::chan_math::Unit::Uv2(10_000_000_000_000_000),
+        scope_core::chan_math::Unit::Uv2(10_000_000_000_000_000),
         true,
     )
     .unwrap();

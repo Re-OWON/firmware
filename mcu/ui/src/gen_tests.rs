@@ -4,7 +4,7 @@ use crate::Code;
 use crate::gen_screen::page;
 use crate::gen_screen::*;
 use crate::menu::Key;
-use fpgamap::gen::{Arb, Gen, Load, Shape};
+use scope_core::gen::{Arb, Gen, Load, Shape};
 
 // GEN page drawing tests.
 #[path = "fresh_look/gen_page_tests.rs"]
@@ -128,7 +128,7 @@ fn frequency_digits() {
 /// (Period: direction reversed); a step that fits and the other fields set none.
 #[test]
 fn frequency_limits_follow_the_shape_and_set_the_refused_limit() {
-    use fpgamap::gen::MIN_UHZ;
+    use scope_core::gen::MIN_UHZ;
     let mut g = Rig::new();
     assert_eq!(g.field(), Field::Freq);
     let max = g.gen().shape.max_uhz();
@@ -774,7 +774,7 @@ fn type_list_file_slots_and_top_bar() {
 
 // ---- the Mod row, the per-mode rows and the 6-row scroll window ----
 
-use fpgamap::gen_settings::{ModField, ModMode};
+use scope_core::gen_settings::{ModField, ModMode};
 
 fn vw(g: &Rig) -> GenView {
     view(&g.s, &g.ui)
@@ -991,7 +991,7 @@ fn fm_rows() {
     let sel = vw(&g).sel();
     assert_eq!(rowv(&g, sel).0, "Deviation");
     // Sine 1 kHz: the deviation stays below the carrier (999 Hz), `dev_limit_hz`.
-    let lim = fpgamap::gen_settings::GenMod::dev_limit_hz(g.f_uhz(), g.shape().max_uhz());
+    let lim = scope_core::gen_settings::GenMod::dev_limit_hz(g.f_uhz(), g.shape().max_uhz());
     assert_eq!(lim, 999);
     g.key(Key::Up);
     assert_eq!(g.modulation().f2_hz(), lim);
@@ -1005,7 +1005,7 @@ fn fm_rows() {
     press(&mut g, Key::Left, 3);
     press(&mut g, Key::Up, 12);
     assert_eq!(g.modulation().f2_hz(), 12_999);
-    let lim = fpgamap::gen_settings::GenMod::dev_limit_hz(g.f_uhz(), g.shape().max_uhz());
+    let lim = scope_core::gen_settings::GenMod::dev_limit_hz(g.f_uhz(), g.shape().max_uhz());
     assert_eq!(lim, 9_999_999); // fc - 0.1 Hz resolution
     press(&mut g, Key::Left, 4);
     press(&mut g, Key::Up, 5);
@@ -1034,11 +1034,12 @@ fn burst_rows_and_manual_at_the_lowest_period_step() {
     press(&mut g, Key::Up, 9);
     press(&mut g, Key::Up, 9);
     let f = g.f_uhz();
-    let top = fpgamap::gen::burst_max_count(f); // the most cycles of the carrier in BURST_US_MAX
+    // the most cycles of the carrier in BURST_US_MAX
+    let top = scope_core::gen_mod::burst_max_count(f);
     assert_eq!(g.modulation().count(), top);
     assert_eq!(rowv(&g, sel), ("Cycles".into(), "34359".into()));
     // More cycles pushed the period to the shortest for that many cycles.
-    assert!(g.modulation().burst_period_us() > fpgamap::gen_settings::BURST_US_MAX - 1_000_000);
+    assert!(g.modulation().burst_period_us() > scope_core::gen_settings::BURST_US_MAX - 1_000_000);
     g.s.set_mod(ModField::Cycles, 1);
     g.s.set_mod(ModField::Period, 1_000_000);
     // Period: the default 1 s; Down steps of 1 ms down to the shortest, then Manual.

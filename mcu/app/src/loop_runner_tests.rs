@@ -4,10 +4,10 @@ use crate::diag::{STEP_TAGS, StepStats};
 use crate::shadow_loop::{
     GAP_LONG_MS, LOOP_RETRY_MS, LoopAction, LoopInputs, LoopRunner, PassStart, RunEnd, step_again,
 };
-use fpgamap::fft::{FftRequest, Window};
 use fpgamap::shadow::StepTag;
-use fpgamap::shadow_args::ShadowLoop;
-use fpgamap::take::{ComputeStep, DeferMode, FftSize, FftSource, FftTake};
+use scope_core::fft::{FftRequest, Window};
+use scope_core::shadow_args::ShadowLoop;
+use scope_core::take::{ComputeStep, DeferMode, FftSize, FftSource, FftTake};
 
 const FFT: FftRequest =
     FftRequest::new(FftTake { size: FftSize::K8, source: FftSource::Ch1 }, Window::Hann);
@@ -832,11 +832,11 @@ fn take_at_start_fits() {
 mod console_shadow {
     use super::*;
     use crate::shadow_loop::RunEnd;
-    use fpgamap::acquire::RecordView;
-    use fpgamap::readout::{Holder, ReadOut};
     use fpgamap::shadow::{Outcome, RunReads, RunRecord, Shadow, ShadowBufs};
-    use fpgamap::start::Setup;
-    use fpgamap::take::ARENA_POINTS;
+    use scope_core::acquire::RecordView;
+    use scope_core::readout::{Holder, ReadOut};
+    use scope_core::start::Setup;
+    use scope_core::take::ARENA_POINTS;
     use std::boxed::Box;
     use std::vec::Vec;
 
@@ -845,7 +845,7 @@ mod console_shadow {
     /// A held record (STOP): CMD_TAKE claims it at once (fpga-model Take::held, as files tests `bus`): the ring of the
     /// S8K setup the tests run with, the trigger at its trigger sample.
     fn model() -> Model {
-        let acq = Setup { depth: fpgamap::acq::Depth::S8K, ..Setup::default() }.acq();
+        let acq = Setup { depth: scope_core::acq::Depth::S8K, ..Setup::default() }.acq();
         let n = acq.derive().regs.ring_log2();
         let lane = |l: usize| -> Vec<i8> {
             (0..fpga_model::Record::capacity(fpga_model::Fmt::Dual, n))
@@ -910,7 +910,7 @@ mod console_shadow {
 
     #[test]
     fn console_shadow_result_survives_the_loop() {
-        let s = Setup { depth: fpgamap::acq::Depth::S8K, ..Setup::default() };
+        let s = Setup { depth: scope_core::acq::Depth::S8K, ..Setup::default() };
         let (mut sh, ro) = shadow();
         let mut m = model();
         let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
@@ -988,7 +988,7 @@ fn console_result_pauses_the_loop_until_not_kept() {
 /// Before (meas_age None): 116 ms/run; after: one lane per run at most, each >= 500 ms old.
 #[test]
 fn k16_loop_time_model_measure_thinning() {
-    use fpgamap::take::{Config, FftSize, FftSource, FftTake, Lane, Plan, record_window};
+    use scope_core::take::{Config, FftSize, FftSource, FftTake, Lane, Plan, record_window};
     const BASE_US: u32 = 116_000 - 32_500 - 3_860;
     const TIMING_US: u32 = 16_250;
     const LEVELS_US: u32 = 3_860;
@@ -1059,7 +1059,7 @@ fn k16_loop_time_model_measure_thinning() {
 /// (take::Plan::deferred_read: read 1's 8 steps after the run) <= 48.0 ms/run.
 #[test]
 fn k16_loop_time_model_record_period() {
-    use fpgamap::take::{Config, FftSize, FftSource, FftTake, Lane, Plan, Step, record_window};
+    use scope_core::take::{Config, FftSize, FftSource, FftTake, Lane, Plan, Step, record_window};
     const P_US: u32 = 16_700;
     const STEP_US: u32 = 1_450 + 490;
     const PLAIN_US: u32 = 43_000;
@@ -1082,7 +1082,8 @@ fn k16_loop_time_model_record_period() {
         };
         let mut p = Plan::new(c).unwrap();
         let lanes = [p.measured(Lane::Ch1), p.measured(Lane::Ch2)];
-        let deferred = p.deferred_read().map_or(0, |_| u32::from(fpgamap::take::FFT_COMPUTE_STEPS));
+        let deferred =
+            p.deferred_read().map_or(0, |_| u32::from(scope_core::take::FFT_COMPUTE_STEPS));
         let mut inline = 0;
         while p.current() != Step::Done {
             inline += u32::from(matches!(p.current(), Step::Compute { .. }));

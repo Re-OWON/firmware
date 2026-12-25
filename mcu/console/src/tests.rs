@@ -1,12 +1,12 @@
 //! Host tests: cargo test -p console --target x86_64-unknown-linux-gnu
 extern crate std;
 use super::*;
-use fpgamap::take::DeferMode;
-use fpgamap::take::{FftSize, FftSource, FftTake};
 use scope_core::channel::ChannelId;
 use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 use scope_core::selfcal::Cell;
 use scope_core::shadow_args::ShadowLoop;
+use scope_core::take::DeferMode;
+use scope_core::take::{FftSize, FftSource, FftTake};
 use std::vec::Vec;
 
 fn cause(word: u32) -> std::string::String {
@@ -18,15 +18,15 @@ fn cause(word: u32) -> std::string::String {
 /// A `GEN` shape as one number per word (SIN 0, SQU 1, RAMP 2, PULS 3, ARB0.. 4.., BITS0.. 20..,
 /// FILE1.. 32..), then symmetry, duty, rise and fall, the default where the shape has none.
 /// The load of a `GEN` setting in ohm, 0 = High Z (the number the command line carries).
-fn load_ohm(g: &fpgamap::gen::Gen) -> u16 {
+fn load_ohm(g: &scope_core::gen::Gen) -> u16 {
     match g.load {
-        fpgamap::gen::Load::HighZ => 0,
-        fpgamap::gen::Load::Ohm(r) => r,
+        scope_core::gen::Load::HighZ => 0,
+        scope_core::gen::Load::Ohm(r) => r,
     }
 }
 
-fn shape_row(s: fpgamap::gen::Shape) -> (u8, u16, u16, u32, u32) {
-    use fpgamap::gen::{Arb, Shape};
+fn shape_row(s: scope_core::gen::Shape) -> (u8, u16, u16, u32, u32) {
+    use scope_core::gen::{Arb, Shape};
     match s {
         Shape::Sine => (0, 500, 500, 0, 0),
         Shape::Square { duty } => (1, 500, duty, 0, 0),
@@ -1216,8 +1216,8 @@ fn dispatch(
 ) -> Option<Vec<u8>> {
     let a = line(c, text, b'\n');
     let Action::Screen(cmd) = a else { panic!("{text:?} is no screen command") };
-    let ro = fpgamap::readout::ReadOut::new();
-    let _save = save.active().then(|| ro.claim(fpgamap::readout::Holder::Shot).unwrap());
+    let ro = scope_core::readout::ReadOut::new();
+    let _save = save.active().then(|| ro.claim(scope_core::readout::Holder::Shot).unwrap());
     let admitted = ReadBack::of(&cmd).unwrap().admit(&matching_image(), &ro);
     match admitted {
         Err(busy) => Some(reply_text(busy)),
@@ -1278,9 +1278,10 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
 
 #[test]
 fn fft_query_reply_prints_the_label_values() {
-    use fpgamap::fft::{Fft, Peak};
+    use scope_core::fft::{Fft, Peak};
     // 250 kSa/s (acq::Acq K4 tb 16 one channel), N 8192, zoom 2, peak bin 100 at -64 (one octave = -3.0 dB)
-    let f = Fft { on: true, zoom: 2, size: fpgamap::fft::Size::K8, ..Fft::default() }; // the console-only 8K view
+    // the console-only 8K view
+    let f = Fft { on: true, zoom: 2, size: scope_core::fft::Size::K8, ..Fft::default() };
     let l = ui::fft_label::FftLabel::new(&f, 250_000_000, Some(Peak { bin: 100, code: -64 }));
     let a = fft_query_reply(l.as_ref());
     assert_eq!(
@@ -1336,7 +1337,7 @@ fn dset_xr_args() {
 /// (console read-back only, no Shot claim) is not.
 #[test]
 fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
-    use fpgamap::readout::{Holder, ReadOut};
+    use scope_core::readout::{Holder, ReadOut};
     let ro = ReadOut::new();
     let usb = ReadBack::Screenshot(ShotTarget::Usb);
     let flash = ReadBack::Screenshot(ShotTarget::Flash);
@@ -1358,8 +1359,8 @@ fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
 fn screenshot_flash_refused_request_replies_the_gate_busy_line() {
     let flash = ReadBack::Screenshot(ShotTarget::Flash);
     assert_eq!(reply_text(Refusal::Busy(flash)), b"ERR SCREENSHOT busy\r\n");
-    let ro = fpgamap::readout::ReadOut::new();
-    let _save = ro.claim(fpgamap::readout::Holder::Shot).unwrap();
+    let ro = scope_core::readout::ReadOut::new();
+    let _save = ro.claim(scope_core::readout::Holder::Shot).unwrap();
     assert_eq!(flash.admit(&matching_image(), &ro).err(), Some(Refusal::Busy(flash)));
 }
 
@@ -1379,7 +1380,7 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
         _ => panic!("{text:?} is no screen command"),
     };
     let refusal = |cmd: &ScreenCmd, image: &Loaded| {
-        let ro = fpgamap::readout::ReadOut::new();
+        let ro = scope_core::readout::ReadOut::new();
         ReadBack::of(cmd).unwrap().admit(image, &ro).err()
     };
     let (id, rev) = EXPECTED;
@@ -1424,7 +1425,7 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
 /// from the table: a new refuser row is covered without a change here.
 #[test]
 fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
-    use fpgamap::readout::{HOLDERS, Holder, ReadOut, Rule, rule};
+    use scope_core::readout::{HOLDERS, Holder, ReadOut, Rule, rule};
     let mut c = Console::new();
     let cmds = [
         (&b"SHOT?"[..], &b"ERR SHOT? busy\r\n"[..]),
@@ -1435,7 +1436,7 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
     fn readback_claim<'a>(
         cmd: &ScreenCmd,
         ro: &'a ReadOut,
-    ) -> Result<Option<fpgamap::readout::Claim<'a>>, Refusal> {
+    ) -> Result<Option<scope_core::readout::Claim<'a>>, Refusal> {
         ReadBack::of(cmd).unwrap().admit(&matching_image(), ro)
     }
     let mut refusers = 0;

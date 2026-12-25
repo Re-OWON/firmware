@@ -28,7 +28,7 @@ fn files_idle(w: &mut Work<'_>) -> bool {
     let Work { acq, usb, files, .. } = w;
     let band = files.ref_io.shown().band();
     let hold = acq.shadow.hold();
-    let band_quiet = if hold.mode() == fpgamap::hold::HoldMode::Mask {
+    let band_quiet = if hold.mode() == scope_core::hold::HoldMode::Mask {
         band.settled() || hold.mask_ref_lane().is_none()
     } else {
         band == ui::refs::Band::None
@@ -144,19 +144,19 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 /// transfers on the drive; NREF.BIN is only read). Some = the Display write of the end.
 #[inline(never)]
 fn mask_band_step(
-    hold: &fpgamap::hold::Hold,
+    hold: &scope_core::hold::Hold,
     ref_io: &mut RefIo,
     u: &ui::menu::UserSettings,
     drive: &mut crate::drive::Drive,
     fpga: &mut crate::Fpga,
 ) -> Option<ui::refs::RefMenuWrite> {
     let band = ref_io.shown().band();
-    let in_mask = hold.mode() == fpgamap::hold::HoldMode::Mask;
+    let in_mask = hold.mode() == scope_core::hold::HoldMode::Mask;
     if in_mask && !band.settled() {
         if let Some(lane) = hold.mask_ref_lane() {
-            let words = (0..fpgamap::refwave::COLS).map(|c| {
+            let words = (0..scope_core::refwave::COLS).map(|c| {
                 hold.mask_band(lane, c)
-                    .map_or(fpgamap::refwave::EMPTY_RECORD_WORD, fpgamap::refwave::word)
+                    .map_or(scope_core::refwave::EMPTY_RECORD_WORD, scope_core::refwave::word)
             });
             ref_io.mask_band_show(fpga, words);
         }

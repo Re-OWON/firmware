@@ -4,15 +4,15 @@ use super::{file, ram};
 use crate::FileResult;
 use crate::logger::{FLUSH_MS, LogSource, Logger, dmm_row, header, scope_row};
 use dmm::{Func, Input, Reading, Unit};
-use fpgamap::measure::Source;
-use fpgamap::measure::Value;
-use fpgamap::user::Probe;
+use scope_core::measure::Source;
+use scope_core::measure::Value;
+use scope_core::user::Probe;
 use std::{string::String, vec::Vec};
 
 const TYPES_FREQ_VPP: u16 = 1 | 1 << 5; // Freq, Pk-pk
 
 /// Peak-to-peak header name of the active look (the spelling follows the look: workspace feature unification).
-const PKPK: &str = fpgamap::measure::TYPE_NAMES[5];
+const PKPK: &str = scope_core::measure::TYPE_NAMES[5];
 
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap()
@@ -53,7 +53,7 @@ fn header_names_the_interval_and_the_shown_types_with_units() {
 
 #[test]
 fn scope_row_is_elapsed_seconds_then_numbers_in_the_header_units() {
-    let mut v = [None; fpgamap::measure::Kind::COUNT];
+    let mut v = [None; scope_core::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(1_000_000));
     v[5] = Some(Value::Uv(2_000_000));
     assert_eq!(
@@ -70,7 +70,7 @@ fn scope_row_is_elapsed_seconds_then_numbers_in_the_header_units() {
 /// Every type once, small values kept: 2.5 us and 1 uV are numbers in s and V.
 #[test]
 fn scope_row_values_of_every_unit() {
-    let mut v = [None; fpgamap::measure::Kind::COUNT];
+    let mut v = [None; scope_core::measure::Kind::COUNT];
     v[1] = Some(Value::Ps(2_500_000));
     v[5] = Some(Value::Uv(1));
     v[12] = Some(Value::MilliDb(-6_020));
@@ -92,7 +92,7 @@ fn scope_row_of_a_current_probe_is_in_amperes() {
         header(LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, probe: amps }, 0).as_str(),
         std::format!("Elapsed s (interval 1 s),Freq (Hz),{PKPK} (A)\r\n")
     );
-    let mut v = [None; fpgamap::measure::Kind::COUNT];
+    let mut v = [None; scope_core::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(1_000));
     v[5] = Some(Value::Uv(2_500));
     assert_eq!(
@@ -108,7 +108,7 @@ fn scope_row_of_a_current_probe_is_in_amperes() {
 /// The longest header and row of 6 types keep their line end.
 #[test]
 fn six_types_fit_in_a_row() {
-    let slow = [Some(Value::SignedPs(-1_000_000_000_000_000)); fpgamap::measure::Kind::COUNT];
+    let slow = [Some(Value::SignedPs(-1_000_000_000_000_000)); scope_core::measure::Kind::COUNT];
     for skip in 0..11 {
         let mask = 0x3F << skip;
         assert!(
@@ -126,7 +126,7 @@ fn six_types_fit_in_a_row() {
 
 #[test]
 fn scope_row_with_no_value_has_an_empty_field() {
-    let mut v = [None; fpgamap::measure::Kind::COUNT];
+    let mut v = [None; scope_core::measure::Kind::COUNT];
     v[5] = Some(Value::Uv(2_000_000));
     assert_eq!(
         scope_row(1_000, TYPES_FREQ_VPP, Some(&v), Probe::X1, Probe::X1).as_str(),
@@ -171,7 +171,7 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     let mut l = Logger::new();
     let src = LogSource::Scope { mask: TYPES_FREQ_VPP, ch: Source::CH1, probe: Probe::X1 };
     l.start("LOG1.CSV", 0, src, 100).unwrap();
-    let mut v = [None; fpgamap::measure::Kind::COUNT];
+    let mut v = [None; scope_core::measure::Kind::COUNT];
     v[0] = Some(Value::MilliHz(50_000));
     let mut ms = 100;
     let mut rows = 0;

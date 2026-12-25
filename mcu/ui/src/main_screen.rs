@@ -12,8 +12,8 @@ pub use crate::quantity::{Quantity, QuantityBuf};
 use crate::quantity::{chrome_quantity, chrome3, look_eng4, timebase_quantity, timebase_text};
 use crate::{Frame, palette};
 use embedded_graphics::prelude::*;
-use fpgamap::channel::ChannelId;
-use fpgamap::focus::Focus;
+use scope_core::channel::ChannelId;
+use scope_core::focus::Focus;
 
 /// Where text and icons of our own design go: slot name and area. The host image compare (mcu/host)
 /// reads them.
@@ -32,7 +32,7 @@ pub const TEXT_SLOTS: [(&str, Area); 11] = [
 ];
 
 /// The channel coupling the box icon shows (the front-end setting itself; no second enum).
-pub use fpgamap::fe::Coupling;
+pub use scope_core::fe::Coupling;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ChannelView<'a> {
@@ -67,7 +67,7 @@ pub struct MainView<'a> {
     pub acq_lp: bool,
     /// Acquisition ETS state (hold_ets.rs): Off = no tag; else the HOR cell shows "ETS" in place of `acq_tag`, dim
     /// while the bins fill, solid when locked, "ETS?" after a timeout.
-    pub ets: fpgamap::hold::EtsState,
+    pub ets: scope_core::hold::EtsState,
     /// Record length text of the fresh top strip, e.g. "8K".
     pub record_len: &'a str,
     pub running: bool,
@@ -125,7 +125,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
     pill: Pill::Wait,
     acq_tag: "Sa",
     acq_lp: false,
-    ets: fpgamap::hold::EtsState::Off,
+    ets: scope_core::hold::EtsState::Off,
     record_len: "",
     running: true,
     timebase: Quantity { number: "1.0", unit: "ms" },
@@ -154,7 +154,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
             zero_row: 169,
         },
     ],
-    focus: Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+    focus: Focus::Channel(scope_core::channel::ChannelId::Ch1),
     sample_rate: "250KSa/s",
     trig_source: ChannelId::Ch1,
     trig_label: "CH1:DC",
@@ -208,7 +208,7 @@ pub fn left_stack(readout: Option<(i32, i32)>, fft: bool, ref_lines: usize) -> (
 
 /// Number of REF info lines `ref_info` draws: one per shown slot with info, plus the "missing" line.
 pub fn ref_info_lines(refs: &crate::refs::RefShown) -> usize {
-    (0..fpgamap::refwave::SLOTS).filter(|&s| refs.info(s).is_some()).count()
+    (0..scope_core::refwave::SLOTS).filter(|&s| refs.info(s).is_some()).count()
         + usize::from(refs.missing().is_some())
 }
 
@@ -218,10 +218,10 @@ pub fn ref_info_lines(refs: &crate::refs::RefShown) -> usize {
 pub fn ref_info_line(
     w: &mut crate::text::Text24,
     slot: usize,
-    info: &fpgamap::refwave::Info,
+    info: &scope_core::refwave::Info,
 ) -> core::fmt::Result {
-    let range = (info.range as usize).min(fpgamap::fe::VDIV_UV.len() - 1);
-    let probe = fpgamap::user::Probe::of_option(info.probe);
+    let range = (info.range as usize).min(scope_core::fe::VDIV_UV.len() - 1);
+    let probe = scope_core::user::Probe::of_option(info.probe);
     use crate::text::write_dec;
     use core::fmt::Write;
     w.write_char('R')?;
@@ -231,11 +231,11 @@ pub fn ref_info_line(
     w.write_char(' ')?;
     chrome3(
         w,
-        i64::from(fpgamap::fe::VDIV_UV[range]) * i64::from(probe.factor()),
+        i64::from(scope_core::fe::VDIV_UV[range]) * i64::from(probe.factor()),
         -6,
         probe.unit().text(),
     )?;
-    let tb = fpgamap::acq::TB_LABEL[(info.tb as usize).min(fpgamap::acq::TB_LABEL.len() - 1)];
+    let tb = scope_core::acq::TB_LABEL[(info.tb as usize).min(scope_core::acq::TB_LABEL.len() - 1)];
     w.write_char(' ')?;
     timebase_text(w, tb)
 }
@@ -270,7 +270,7 @@ pub(crate) fn ref_info_through(
         work.format(|| format(&mut t));
         crate::draw::text_cell(f, t.as_str(), at.x, at.y, palette::MAGENTA, palette::PANEL);
     };
-    for slot in 0..fpgamap::refwave::SLOTS {
+    for slot in 0..scope_core::refwave::SLOTS {
         if let Some(info) = refs.info(slot) {
             put(&mut |t| {
                 let _ = ref_info_line(t, slot, &info);
@@ -322,8 +322,8 @@ pub fn reference_view(t: &mut LiveText) -> MainView<'_> {
 }
 
 /// The HOR cell's tag of an acquisition mode.
-pub fn acq_tag(mode: fpgamap::start::AcqMode) -> &'static str {
-    use fpgamap::start::AcqMode;
+pub fn acq_tag(mode: scope_core::start::AcqMode) -> &'static str {
+    use scope_core::start::AcqMode;
     match mode {
         AcqMode::Sample => "Sa",
         AcqMode::Peak => "Pk",
@@ -438,18 +438,18 @@ pub struct RecordWindow {
 #[derive(Clone, Copy, Debug)]
 pub struct LiveInput {
     /// The Acquisition mode in effect (Setup.mode; the HOR cell's tag).
-    pub acq_mode: fpgamap::start::AcqMode,
+    pub acq_mode: scope_core::start::AcqMode,
     /// The acquisition low-pass is on (Setup.lp != 0; the HOR cell's " LP" after the tag).
     pub acq_lp: bool,
     /// Acquisition ETS state (`MainView::ets`).
-    pub ets: fpgamap::hold::EtsState,
+    pub ets: scope_core::hold::EtsState,
     /// The acquisition is started and not held by RUN/STOP (run marker).
     pub running: bool,
     /// The top-bar state (mode label and pill): `Status::of` of the sweep, the trigger and RUN/STOP.
     pub status: Status,
     /// Roll (scan) mode (fpgamap Acq::roll): the trigger position marker is not shown.
     pub roll: bool,
-    /// Timebase label, e.g. "1.0ms" (fpgamap::acq::TB_LABEL).
+    /// Timebase label, e.g. "1.0ms" (scope_core::acq::TB_LABEL).
     pub tb_label: &'static str,
     pub ch: [LiveChannel; 2],
     /// Sample rate per channel in mSa/s.
@@ -467,7 +467,7 @@ pub struct LiveInput {
     /// What the arrows act on (the stored focus): CH1/CH2 = that channel's box, HOR = `M:` + `T:`,
     /// TRIG = trigger box + `T:`, FFT = the CH2 box (the FFT scale box), CURSOR = none of these (the cursor readout box
     /// is ui::cursor's).
-    pub focus: fpgamap::focus::Focus,
+    pub focus: scope_core::focus::Focus,
     /// Horizontal position: trigger time right of the screen centre in ps (negative = left).
     pub h_pos_ps: i64,
     /// Timebase in ps per division.
@@ -517,12 +517,12 @@ fn amp_unit(amp: bool) -> &'static str {
 /// The SI prefix scales the whole squared unit (instrument convention): "10.0kV^2" = 10 k(V^2) = 1e4 V^2, not (kV)^2.
 pub fn math_scale_text(
     w: &mut crate::text::Text24,
-    u: fpgamap::chan_math::Unit,
+    u: scope_core::chan_math::Unit,
     amp: bool,
 ) -> core::fmt::Result {
     let (v, exp, unit) = match u {
-        fpgamap::chan_math::Unit::Uv(v) => (v as i64, -6, amp_unit(amp)),
-        fpgamap::chan_math::Unit::Uv2(v) => {
+        scope_core::chan_math::Unit::Uv(v) => (v as i64, -6, amp_unit(amp)),
+        scope_core::chan_math::Unit::Uv2(v) => {
             // up to 1e20 uV^2 (10 V/div x 1000 on both channels): past i64 the value counts in mV^2 (3 digits shown, the cut digits are below them)
             let unit = if amp { "A^2" } else { "V^2" };
             match i64::try_from(v) {
@@ -540,7 +540,7 @@ pub fn math_scale_text(
 /// 8000 of the menu. Also DEPMEM of the SCPI header (app::scpi_tree).
 pub fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw.
-    if len == fpgamap::acq::Depth::S8K.samples() {
+    if len == scope_core::acq::Depth::S8K.samples() {
         crate::text::write_dec(w, u64::from(len), 1)
     } else if len >= 1024 && len % 1024 == 0 {
         crate::text::write_dec(w, u64::from(len / 1024), 1)?;
@@ -760,9 +760,9 @@ mod low_battery_warn_tests {
             pos_px: 0,
         };
         let inp = LiveInput {
-            acq_mode: fpgamap::start::AcqMode::Sample,
+            acq_mode: scope_core::start::AcqMode::Sample,
             acq_lp: false,
-            ets: fpgamap::hold::EtsState::Off,
+            ets: scope_core::hold::EtsState::Off,
             running: true,
             status: Status::Auto,
             roll: false,
@@ -774,7 +774,7 @@ mod low_battery_warn_tests {
             trig_level_px: 0,
             trig_ac: false,
             trig_mean_px: 0,
-            focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+            focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
             h_pos_ps: 0,
             tb_ps: 1_000_000_000,
             record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
@@ -923,7 +923,7 @@ mod low_battery_warn_tests {
 }
 
 /// Acquisition state as the status bar shows it (model type, scope_core::instrument).
-pub use fpgamap::instrument::Status;
+pub use scope_core::instrument::Status;
 
 /// Statsband2 `trig_time_col` and the live texts equal the 128-bit versions before the review (the `eng` strings: numfmt_tests goldens).
 #[cfg(test)]

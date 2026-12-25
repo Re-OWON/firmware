@@ -10,7 +10,7 @@ use crate::draw::{Area, KEY_AREA, hline, outline, px, rect, vline};
 use crate::face::{self, T2};
 use crate::main_screen::{Coupling, MainView, Pill, PowerShown, Quantity};
 use crate::{Code, Frame};
-use fpgamap::focus::Focus;
+use scope_core::focus::Focus;
 
 /// The memory bar's record line: columns of the first and the last record sample (`main_screen` bar_col).
 pub const MEMORY_LINE: (i32, i32) = (122, 221);
@@ -353,8 +353,11 @@ const CH_TAG_BOX: (i32, i32) = (2, 10);
 
 /// The HOR cell's ETS tag and colour (`MainView::ets`; None = Off: the mode tag). The colour alone
 /// tells filling from locked, so a focused cell keeps two inks.
-pub(crate) fn ets_tag(st: fpgamap::hold::EtsState, focused: bool) -> Option<(&'static str, Code)> {
-    use fpgamap::hold::EtsState;
+pub(crate) fn ets_tag(
+    st: scope_core::hold::EtsState,
+    focused: bool,
+) -> Option<(&'static str, Code)> {
+    use scope_core::hold::EtsState;
     match st {
         EtsState::Off => None,
         EtsState::Fill => Some(("ETS", if focused { GREY1 } else { GREY2 })),

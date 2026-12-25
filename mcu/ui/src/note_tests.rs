@@ -9,7 +9,7 @@ use crate::note::*;
 use crate::selfcal_note::SelfCalNote;
 use crate::tests::image;
 use crate::{Code, Frame, HEIGHT, WIDTH, palette};
-use fpgamap::selfcal::Fail;
+use scope_core::selfcal::Fail;
 use std::vec::Vec;
 
 /// The screens the note draws over (it shows in every mode): scope reference, GEN, DMM.

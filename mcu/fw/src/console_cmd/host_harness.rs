@@ -157,8 +157,11 @@ fn host_owners() -> (&'static mut Owners, Buffers) {
         },
         frame: leak(ui::Frame::new()),
         frame_back: leak(ui::Frame::new()),
-        readout: leak(fpgamap::readout::ReadOut::new()),
-        shadow: shadow::Mem { arena: leak([[0i16; 2]; fpgamap::take::ARENA_POINTS]), bufs: slot() },
+        readout: leak(scope_core::readout::ReadOut::new()),
+        shadow: shadow::Mem {
+            arena: leak([[0i16; 2]; scope_core::take::ARENA_POINTS]),
+            bufs: slot(),
+        },
     };
     (slots, bufs)
 }
@@ -509,7 +512,7 @@ mod tests {
         let whole = image[FAT..FAT + fat::SECTOR].to_vec();
         image[0x2000 + SLOT as usize * fat::SECTOR..][..fat::SECTOR].copy_from_slice(&whole);
         let head = [(FAT as u32).to_le_bytes(), SLOT.to_le_bytes()].concat();
-        let crc = fpgamap::crc::crc32(fpgamap::crc::crc32(0, &head), &whole);
+        let crc = scope_core::crc::crc32(scope_core::crc::crc32(0, &head), &whole);
         image[RECORD..RECORD + 8].copy_from_slice(&head);
         image[RECORD + 8..RECORD + 12].copy_from_slice(&crc.to_le_bytes());
         image[FAT..FAT + fat::SECTOR].fill(0xFF);
@@ -1127,7 +1130,7 @@ mod tests {
                 crate::pass::keys::key_press(hw, &mut work, press, true, None, ms);
             }
             assert!(work.acq.app.centre().pending(), "it waits for the next record");
-            let levels = fpgamap::meas_stream::LevelResult {
+            let levels = scope_core::meas_stream::LevelResult {
                 n: 1000,
                 min: -20,
                 max: 80,
@@ -1138,7 +1141,8 @@ mod tests {
                 tone: None,
             };
             let stats = Default::default();
-            let record = fpgamap::measure::Update { levels, timing: None, run_mean: None, stats };
+            let record =
+                scope_core::measure::Update { levels, timing: None, run_mean: None, stats };
             work.acq.app.set_meas(0, Some(record));
             assert!(work.acq.acquire.engine.phase().state().is_none(), "no start so far");
             crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
@@ -1198,10 +1202,10 @@ mod tests {
 
     /// The decode job holds a done 64K UART record with an event list (its first entry selected).
     fn list_a_decoded_record(h: &mut Harness) {
-        use fpgamap::acq::Depth;
-        use fpgamap::decode_job::{DecodeJob, Key};
-        use fpgamap::decode_menu::{DEFAULT, DecodeItem};
-        use fpgamap::window::{Mode, Window};
+        use scope_core::acq::Depth;
+        use scope_core::decode_job::{DecodeJob, Key};
+        use scope_core::decode_menu::{DEFAULT, DecodeItem};
+        use scope_core::window::{Mode, Window};
         const RATE: u32 = 1_000_000;
         let lvl = |b: bool| i16::from(if b { 50i8 } else { -50 }) as u16;
         // 115200 baud 8N1, byte k = k back to back (as files/src/tests/decode_csv.rs uart_64k)
@@ -1364,7 +1368,7 @@ mod tests {
         let shot = crate::usb::host::resets_answered();
 
         let setup = *acq.app.acq_setup().as_ref().unwrap();
-        let win = fpgamap::window::Window::new(fpgamap::window::Mode::Pass, 0, 300);
+        let win = scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, 300);
         acq.shadow.set_outcome(crate::shadow::Outcome::Spans {
             setup,
             win,
@@ -1554,7 +1558,7 @@ mod tests {
     #[test]
     fn fwhost_s1crc_refuses_a_range_past_the_chip_end() {
         let mut h = Harness::boot(drive_with(&[]));
-        let zeros = fpgamap::crc::crc32(0, &[0; 256]);
+        let zeros = scope_core::crc::crc32(0, &[0; 256]);
         assert_eq!(h.line("S1CRC? 1FFF00 100").trim(), format!("%S1CRC {zeros:x}"));
         assert_eq!(h.line("S1CRC? 200000 0").trim(), "%S1CRC 0");
         assert_eq!(h.line("S1CRC? 1FFF00 101").trim(), "ERR end > 200000");
@@ -1568,7 +1572,7 @@ mod tests {
     #[test]
     fn fwhost_only_the_matching_crc_ends_the_slot_a_write() {
         let mut h = Harness::boot(drive_with(&[]));
-        let have = fpgamap::crc::crc32(0, &[0; 0x1_0000]);
+        let have = scope_core::crc::crc32(0, &[0; 0x1_0000]);
         let reply = format!("%S1CRC -{:x}", (have as i32).unsigned_abs()); // a word prints signed
         h.s.power.slot_a_window.erase(0, h.ms);
         for line in ["S1CRC? 0 10000".into(), format!("S1CRC? 0 10000 {:x}", have ^ 1)] {

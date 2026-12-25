@@ -284,7 +284,7 @@ grammar! {
         // Shadow
         SHADOW: exact(b"SHADOW") => Action::Shadow(ShadowCmd::Start(None)),
         SHADOW_DEFER: rest(b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>") => match arg {
-            [b' ', d] => Action::Shadow(ShadowCmd::Defer(fpgamap::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
+            [b' ', d] => Action::Shadow(ShadowCmd::Defer(scope_core::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
             _ => return None,
         },
         SHADOW_SPREAD: number(

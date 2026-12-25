@@ -118,11 +118,11 @@ fn scan_gate_truth_table() {
 #[test]
 fn decode_want_follows_the_real_loop_hold() {
     use crate::loophold::LoopHold;
-    use fpgamap::acq::Depth;
-    use fpgamap::acquire::RecordView;
-    use fpgamap::decode_job::{Idle, want};
-    use fpgamap::decode_menu::{DEFAULT, DecodeItem};
-    use fpgamap::start::Setup;
+    use scope_core::acq::Depth;
+    use scope_core::acquire::RecordView;
+    use scope_core::decode_job::{Idle, want};
+    use scope_core::decode_menu::{DEFAULT, DecodeItem};
+    use scope_core::start::Setup;
     let on = DecodeItem::Decode.put(DEFAULT, 1);
     let mut s = Setup { tb: 16, depth: Depth::K8, ..Setup::default() };
     s.ch[0].on = true;

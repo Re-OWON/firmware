@@ -11,9 +11,9 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
 use files::refs::RefIo;
-use fpgamap::readout::ReadOut;
 use fpgamap::shadow::StepTag;
-use fpgamap::take::DeferMode;
+use scope_core::readout::ReadOut;
+use scope_core::take::DeferMode;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
 use usbmsc::subclass::scsi::Scsi;
@@ -141,7 +141,7 @@ pub(crate) struct Work<'a> {
 /// Acquisition owner: the user's setup, the running acquisition, measurements, autoset, self-cal, shadow loop.
 pub(crate) struct AcqState {
     /// The decode job (fw shadow::DECODE); fed by the loop runs' decode reads (pass::shadow)
-    pub(crate) decode: &'static mut fpgamap::decode_job::DecodeJob,
+    pub(crate) decode: &'static mut scope_core::decode_job::DecodeJob,
     /// The application state (app::command::App): the user's setup (every acquisition start uses it, the saver
     /// records it), the setup of the running acquisition (None = not started: no read-out access), the last measurement
     /// per channel, the running AUTO key passes, the Trigger Center wait, the screen mode, the DMM link request, the
@@ -416,7 +416,7 @@ pub(crate) struct Owners {
     pub(crate) diag: MaybeUninit<DiagState>,
     /// The held-record decode job (written in place by `boot::init_decode`, so the static stays in.bss and
     /// no install temp lands on the boot stack); `AcqState::decode` borrows it (main loop only)
-    pub(crate) decode: MaybeUninit<fpgamap::decode_job::DecodeJob>,
+    pub(crate) decode: MaybeUninit<scope_core::decode_job::DecodeJob>,
     pub(crate) usb: MaybeUninit<UsbState>,
     pub(crate) console: MaybeUninit<Console>,
 }
@@ -456,7 +456,8 @@ static mut FRAME_BACK: ui::Frame = ui::Frame::new();
 /// O3/O4 arena (take::ARENA_BYTES = 16 KB): FFT points, kept read-0 codes, a RAW record or the REF words, as
 /// `arena_owner` says (main loop only).
 // static: buffer >= 1 KB: the 16 KB RAM arena
-static mut ARENA: [[i16; 2]; fpgamap::take::ARENA_POINTS] = [[0; 2]; fpgamap::take::ARENA_POINTS];
+static mut ARENA: [[i16; 2]; scope_core::take::ARENA_POINTS] =
+    [[0; 2]; scope_core::take::ARENA_POINTS];
 /// The run buffers of the Shadow (fpgamap::shadow::ShadowBufs: span frames, compare extents, measure states, FFT view
 /// trace); only the Shadow borrows them (main loop only).
 // static: buffer >= 1 KB: the shadow run buffers (8.3 KB; uninit = .bss, written in place by `shadow::new`)
@@ -564,13 +565,13 @@ pub(crate) struct AppPorts<'p, 'q, B: fpgamap::Bus> {
 }
 
 impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, '_, B> {
-    fn fft_view(&self) -> Option<fpgamap::fft::Fft> {
+    fn fft_view(&self) -> Option<scope_core::fft::Fft> {
         self.shadow.fft_view_cfg()
     }
-    fn set_fft_view(&mut self, view: &fpgamap::fft::Fft) {
+    fn set_fft_view(&mut self, view: &scope_core::fft::Fft) {
         self.shadow.set_fft_view(view);
     }
-    fn depth(&self) -> Option<fpgamap::acq::Depth> {
+    fn depth(&self) -> Option<scope_core::acq::Depth> {
         self.shadow.depth()
     }
 }
@@ -578,7 +579,7 @@ impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, '_, B> {
 impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     /// The one caller of the engine's start is App::start_shown (app/src/acquisition.rs).
     type Outcome = acquire::Outcome;
-    fn start(&mut self, setup: &fpgamap::start::Setup) -> acquire::Outcome {
+    fn start(&mut self, setup: &scope_core::start::Setup) -> acquire::Outcome {
         if self.scan_page.is_some() && self.ac.engine.phase().state().is_none() {
             self.ac.engine.pause_before_scan();
         }
@@ -602,9 +603,9 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     }
     fn pan(
         &mut self,
-        shown: &fpgamap::start::Setup,
-        user: &mut fpgamap::start::Setup,
-    ) -> Option<fpgamap::start::Setup> {
+        shown: &scope_core::start::Setup,
+        user: &mut scope_core::start::Setup,
+    ) -> Option<scope_core::start::Setup> {
         self.ac.engine.pan(&mut *self.bus, shown, user)
     }
     fn force(&mut self) {
@@ -613,48 +614,48 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     fn trig_means(&self) -> app::controls::Means {
         self.ac.engine.trig_means()
     }
-    fn held(&mut self, shown: &fpgamap::start::Setup) -> bool {
+    fn held(&mut self, shown: &scope_core::start::Setup) -> bool {
         self.ac.engine.held(&mut *self.bus, shown)
     }
-    fn run_stop(&mut self, shown: &mut fpgamap::start::Setup) {
+    fn run_stop(&mut self, shown: &mut scope_core::start::Setup) {
         self.ac.engine.run_stop(&mut *self.bus, shown);
     }
     /// A Console claim (it preempts the shadow loop's run, as RTAKE / RDUMP do; the record generation bump of
     /// the step would end that run anyway), then `Acquire::select_segment`.
     #[inline(never)] // rare: kept out of the frame and the fast flash of App::apply_inner
-    fn select_segment(&mut self, shown: &fpgamap::start::Setup, k: u8) -> bool {
+    fn select_segment(&mut self, shown: &scope_core::start::Setup, k: u8) -> bool {
         let (shadow, fpga) = (&mut *self.shadow, &mut *self.bus);
         match self
             .ac
             .readout()
-            .claim_preempting(fpgamap::readout::Holder::Console, |_| shadow.abort(&mut *fpga))
+            .claim_preempting(scope_core::readout::Holder::Console, |_| shadow.abort(&mut *fpga))
         {
             Ok(mut claim) => self.ac.engine.select_segment(fpga, shown, k, &mut claim),
             Err(_) => false,
         }
     }
-    fn gen_cal(&self) -> Option<fpgamap::gen::GenCal> {
+    fn gen_cal(&self) -> Option<scope_core::gen::GenCal> {
         self.ac.gen_cal()
     }
     fn set_gen(
         &mut self,
-        g: Option<&fpgamap::gen::Gen>,
-    ) -> Result<Option<fpgamap::gen::GenRegs>, app::command::GenError> {
+        g: Option<&scope_core::gen::Gen>,
+    ) -> Result<Option<scope_core::gen::GenRegs>, app::command::GenError> {
         self.ac.set_gen(&mut *self.bus, g)
     }
-    fn retune_gen(&mut self, g: &fpgamap::gen::Gen) -> Result<(), app::command::GenError> {
+    fn retune_gen(&mut self, g: &scope_core::gen::Gen) -> Result<(), app::command::GenError> {
         self.ac.retune_gen(&mut *self.bus, g).map(|_| ())
     }
     fn arb_loading(&self) -> bool {
         self.ac.arb_loading()
     }
-    fn cal_master(&self) -> Option<fpgamap::fe::Cal> {
+    fn cal_master(&self) -> Option<scope_core::fe::Cal> {
         self.ac.master()
     }
     fn top_code(&self) -> Option<i16> {
         self.ac.engine.last_fe().map(|fe| fe.top_code())
     }
-    fn set_correction(&mut self, c: &fpgamap::selfcal::Correction) {
+    fn set_correction(&mut self, c: &scope_core::selfcal::Correction) {
         self.ac.set_correction(c);
     }
 }

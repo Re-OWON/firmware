@@ -7,10 +7,10 @@ use crate::draw::Area;
 use crate::menu::{Event, Key};
 use crate::menu_harness::Menu; // the menu + its choices (the fw: Menu + App::settings)
 use crate::{Code, palette};
-use fpgamap::decode_job::Idle;
-use fpgamap::decode_menu::{self, DecodeItem};
-use fpgamap::decode_text;
-use fpgamap::decode_uart::{Entry, Fault};
+use scope_core::decode_job::Idle;
+use scope_core::decode_menu::{self, DecodeItem};
+use scope_core::decode_text;
+use scope_core::decode_uart::{Entry, Fault};
 
 /// 1 sample per column from sample 0 (column = COL_MIN + sample).
 const PX1: u32 = 256;
@@ -421,7 +421,7 @@ fn closed(mut m: Menu) -> Menu {
 #[test]
 fn per_protocol_menus_input_and_setup_items() {
     use crate::menu::Item;
-    use fpgamap::decode_menu::Protocol;
+    use scope_core::decode_menu::Protocol;
     let titles = |m: &Menu, i: usize| match m.current().unwrap().0.pages[0][i] {
         Item::Field { title, options, .. } => (title, options.to_vec()),
         Item::Sub { title, .. } => (title, std::vec![]),
@@ -508,7 +508,7 @@ fn per_protocol_menus_input_and_setup_items() {
 /// Bus-row label and entry texts per protocol (ink counts: the label's width, boxes' colours), faults red.
 #[test]
 fn render_per_protocol_label_and_entries() {
-    use fpgamap::decode_list::Kind;
+    use scope_core::decode_list::Kind;
     let e = |k, s, en, v, f| Entry::new(k, s, en, v, f);
     let (uart, i2c, spi, can, lin) = (
         closed(menu_for(1)),

@@ -87,9 +87,9 @@ fn init_tmc_state(slot: &'static mut MaybeUninit<tmc::State>) -> &'static mut tm
 /// The held-record decode job, written in place into its slot of the owners (its own frame: `DecodeJob` is up to 920 B).
 #[inline(never)]
 pub(crate) fn init_decode(
-    slot: &'static mut MaybeUninit<fpgamap::decode_job::DecodeJob>,
-) -> &'static mut fpgamap::decode_job::DecodeJob {
-    slot.write(fpgamap::decode_job::DecodeJob::new())
+    slot: &'static mut MaybeUninit<scope_core::decode_job::DecodeJob>,
+) -> &'static mut scope_core::decode_job::DecodeJob {
+    slot.write(scope_core::decode_job::DecodeJob::new())
 }
 
 /// The line editor of the CDC console, written in place into its slot of the owners.
@@ -243,10 +243,10 @@ fn apply_menu(acq: &mut AcqState) {
 #[inline(never)]
 pub(crate) fn init_acq(
     slot: &'static mut MaybeUninit<AcqState>,
-    decode: &'static mut fpgamap::decode_job::DecodeJob,
+    decode: &'static mut scope_core::decode_job::DecodeJob,
     saver: &settings_io::Saver,
     ref_io: &mut RefIo,
-    readout: &'static fpgamap::readout::ReadOut,
+    readout: &'static scope_core::readout::ReadOut,
     shadow_mem: shadow::Mem,
     clock: crate::clock::Clock,
 ) -> &'static mut AcqState {
@@ -265,7 +265,7 @@ pub(crate) fn init_acq(
                 // on by default: the loop's take of the newest record is the measurement path (interface v3 has no FPGA
                 // measure engine); console SHADOW LOOP 0 switches it off (no measurements then)
                 shadow_loop: app::shadow_loop::LoopRunner::new(
-                    fpgamap::shadow_args::ShadowLoop::On(None),
+                    scope_core::shadow_args::ShadowLoop::On(None),
                     0
                 ),
                 // The shadow loop starts no run on the DMM / GEN screen (a Self-cal lifts it)
@@ -280,7 +280,7 @@ pub(crate) fn init_acq(
             }
         );
         // the stored self-cal correction applies to every start (before the first one in main).
-        acq.acquire.set_correction(&saver.saved.selfcal.unwrap_or(fpgamap::selfcal::ZERO));
+        acq.acquire.set_correction(&saver.saved.selfcal.unwrap_or(scope_core::selfcal::ZERO));
         acq.acquire.load_gen_trim(saver.saved.gen_zero.unwrap_or(0)); // before the first gen write
         // the first start() checks the stored phase of its image instead of scanning
         acq.acquire.set_stored_phase(saver.saved.phase);

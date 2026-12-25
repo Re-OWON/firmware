@@ -10,18 +10,18 @@ use crate::{Hw, acquire, msc};
 use files::refs::RefIo;
 
 /// The shadow loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
-/// the take of an on FFT view (`FFT 1`, fpgamap::fft::view_take; None while the view's source
+/// the take of an on FFT view (`FFT 1`, scope_core::fft::view_take; None while the view's source
 /// channel is off); loop off = None. A run's start reads it anew: the run that ended in the same
-/// pass flipped the channel of a CH1+CH2 view (`fpgamap::fft::Source::Both`).
+/// pass flipped the channel of a CH1+CH2 view (`scope_core::fft::Source::Both`).
 #[inline(never)]
-pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<fpgamap::fft::FftRequest> {
+pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<scope_core::fft::FftRequest> {
     match acq.shadow_loop.mode() {
-        fpgamap::shadow_args::ShadowLoop::On(f) => f.or_else(|| {
+        scope_core::shadow_args::ShadowLoop::On(f) => f.or_else(|| {
             let setup = acq.app.acq_setup().as_ref();
             let on = setup.map_or([true; 2], |s| [s.ch[0].on, s.ch[1].on]);
-            fpgamap::fft::view_take(acq.shadow.fft_view_cfg(), on)
+            scope_core::fft::view_take(acq.shadow.fft_view_cfg(), on)
         }),
-        fpgamap::shadow_args::ShadowLoop::Off => None,
+        scope_core::shadow_args::ShadowLoop::Off => None,
     }
 }
 

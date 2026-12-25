@@ -2,9 +2,9 @@
 //! after it and the percent shown.
 use super::*;
 use crate::csv_text::Csv;
-use fpgamap::acq::{AcqMode, Depth};
 use fpgamap::regs::addr::CMD_RELEASE;
 use fpgamap::regs::status::{DONE_ANY, STOPPED};
+use scope_core::acq::{AcqMode, Depth};
 
 const HELD: RecordView = RecordView { stopped: true, gen: 0, gain: [1024; 2] };
 
@@ -189,8 +189,8 @@ fn peak_code(i: usize) -> i8 {
 #[test]
 fn a_peak_window_save_holds_min_and_max_of_every_pair() {
     let mut r = held("16K PEAK", Depth::S16K, 16, [true, true], AcqMode::Peak, 0, peak_code, None);
-    let win = fpgamap::window::take_window(&fpgamap::start::display_window(&r.setup, &HELD));
-    let fpgamap::window::Mode::Zip(ratio) = win.mode else { panic!("{win:?}") };
+    let win = scope_core::window::take_window(&scope_core::start::display_window(&r.setup, &HELD));
+    let scope_core::window::Mode::Zip(ratio) = win.mode else { panic!("{win:?}") };
     let (first, ratio) = (win.first() as usize, ratio as usize);
     let pairs = (0..win.win_len as usize / 2).map(|g| {
         let group = (first + g * ratio..first + (g + 1) * ratio).map(peak_code);

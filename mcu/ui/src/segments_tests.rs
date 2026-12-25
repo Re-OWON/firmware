@@ -208,9 +208,9 @@ fn segment_state_round_trips_at_the_field_limits() {
 #[test]
 fn seg_plan_counts_and_capacity() {
     use crate::menu::{SegPlan, seg_plan};
-    use fpgamap::start::Setup;
-    let off = Setup { seg_lp: fpgamap::start::SegLp::OFF, ..Setup::default() };
-    let on = Setup { seg_lp: fpgamap::start::SegLp::of_segments(2), ..Setup::default() };
+    use scope_core::start::Setup;
+    let off = Setup { seg_lp: scope_core::start::SegLp::OFF, ..Setup::default() };
+    let on = Setup { seg_lp: scope_core::start::SegLp::of_segments(2), ..Setup::default() };
     // not segmented, page 3 not shown, nothing shown before: no work
     let m = Menu::new();
     assert_eq!(seg_plan(&m.menu, &off, None), None);

@@ -6,8 +6,8 @@ use crate::softkeys::{BOX_CHARS, MENU_Y0, box_cols};
 // the menu with its two owners (choices, FFT options) in one value: the test calls stay as they were
 use crate::menu_harness::{Menu, bar_view};
 use crate::{Code, palette};
-use fpgamap::channel::ChannelId;
-use fpgamap::fft::MenuItem;
+use scope_core::channel::ChannelId;
+use scope_core::fft::MenuItem;
 
 pub(crate) fn titles(item: &Item) -> std::vec::Vec<&'static str> {
     match *item {
@@ -504,7 +504,7 @@ fn measure_f1_auto_f2_cursor() {
 }
 
 /// The FFT view the app's shadow view config holds (the harness keeps the whole view, never a rebuild from the options).
-fn view(m: &Menu) -> fpgamap::fft::Fft {
+fn view(m: &Menu) -> scope_core::fft::Fft {
     m.fft
 }
 
@@ -669,7 +669,7 @@ fn t9_six_types_take_eleven_presses() {
     let keys = [Measure, F1, F3, F3, F3, Down, Down, F3, F3, F3, F3];
     let mut m = Menu::new();
     press(&mut m, &keys);
-    use fpgamap::measure::Kind;
+    use scope_core::measure::Kind;
     let bit = |kind: Kind| 1u16 << kind.index();
     let want = bit(Kind::Freq)
         | bit(Kind::Period)
@@ -698,12 +698,12 @@ fn measure_f3_opens_the_fft_menu() {
 )]
 fn fft_menu_items_write_the_view_fields() {
     use Key::*;
-    use fpgamap::fft::{Fft, Mode, Window, view_take};
+    use scope_core::fft::{Fft, Mode, Window, view_take};
     let both = [true, true];
     // (keys after Measure, F3; the field check)
     let rows: [(&[Key], fn(&Fft) -> bool, MenuItem); 12] = [
         (&[F1], |f| f.on, MenuItem::OnOff),
-        (&[F1, F2], |f| f.on && f.source == fpgamap::fft::Source::Ch2, MenuItem::Source),
+        (&[F1, F2], |f| f.on && f.source == scope_core::fft::Source::Ch2, MenuItem::Source),
         (&[F1, F3], |f| f.window == Window::Rect, MenuItem::Window),
         (&[F1, F3, F3], |f| f.window == Window::FlatTop, MenuItem::Window),
         (&[F1, F4, F1], |f| f.mode == Mode::Average, MenuItem::Mode),
@@ -717,7 +717,7 @@ fn fft_menu_items_write_the_view_fields() {
         // three pages: the third F4 is back on page 1 (F2 = Source), the FFT is always the 16K take
         (
             &[F1, F4, F4, F4, F2],
-            |f| f.source == fpgamap::fft::Source::Ch2 && f.size == fpgamap::fft::Size::K16,
+            |f| f.source == scope_core::fft::Source::Ch2 && f.size == scope_core::fft::Size::K16,
             MenuItem::Source,
         ),
     ];
@@ -729,9 +729,13 @@ fn fft_menu_items_write_the_view_fields() {
         let take = view_take(Some(view(&m)), both).expect("FFT on: a take");
         let ch2 = matches!(
             view(&m).source,
-            fpgamap::fft::Source::Ch2 | fpgamap::fft::Source::Both { next_ch2: true }
+            scope_core::fft::Source::Ch2 | scope_core::fft::Source::Both { next_ch2: true }
         );
-        assert_eq!(take.take.size, fpgamap::take::FftSize::K16, "{keys:?}: the menu take is 16K");
+        assert_eq!(
+            take.take.size,
+            scope_core::take::FftSize::K16,
+            "{keys:?}: the menu take is 16K"
+        );
         assert_eq!(take.take.source.ch2(), ch2, "{keys:?}: the take follows the source");
         assert_eq!(take.window, view(&m).window, "{keys:?}: the take follows the window");
     }
@@ -745,16 +749,16 @@ fn fft_menu_items_write_the_view_fields() {
 #[test]
 fn fft_menu_shows_the_set_view() {
     let mut m = Menu::new();
-    m.store_view(&fpgamap::fft::Fft {
+    m.store_view(&scope_core::fft::Fft {
         on: true,
-        source: fpgamap::fft::Source::Ch2,
+        source: scope_core::fft::Source::Ch2,
         zoom: 2,
-        ..fpgamap::fft::Fft::DEFAULT
+        ..scope_core::fft::Fft::DEFAULT
     });
     press(&mut m, &[Key::Measure, Key::F3]);
     // F2 Source: CH2 -> CH1+CH2 (Math is off, skipped), zoom stays; the turn starts at CH2 (Source::with_option from CH2)
     press(&mut m, &[Key::F2]);
-    assert_eq!(view(&m).source, fpgamap::fft::Source::Both { next_ch2: true });
+    assert_eq!(view(&m).source, scope_core::fft::Source::Both { next_ch2: true });
     assert!(view(&m).zoom == 2 && view(&m).on);
 }
 
@@ -763,11 +767,11 @@ fn fft_menu_shows_the_set_view() {
 /// from the option indices).
 #[test]
 fn fft_menu_press_keeps_the_fields_the_menu_does_not_show() {
-    use fpgamap::fft::{Fft, Mode, Source};
+    use scope_core::fft::{Fft, Mode, Source};
     let held = Fft {
         on: true,
         source: Source::Both { next_ch2: true },
-        size: fpgamap::fft::Size::K2,
+        size: scope_core::fft::Size::K2,
         start_bin: 77,
         ref_code: 123,
         marker: true,
@@ -786,7 +790,7 @@ fn fft_menu_press_keeps_the_fields_the_menu_does_not_show() {
 #[test]
 fn fft_menu_sets_the_fft_focus() {
     use Key::*;
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     let mut m = Menu::new();
     press(&mut m, &[Trigger, Return]);
     assert_eq!(m.focus(), Focus::Trigger);
@@ -798,7 +802,7 @@ fn fft_menu_sets_the_fft_focus() {
     assert_eq!(m.focus(), Focus::Trigger, "FFT switched Off: the focus before");
     // FFT On from the console, then the menu opened
     let mut m = Menu::new();
-    m.store_view(&fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::DEFAULT });
+    m.store_view(&scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::DEFAULT });
     press(&mut m, &[Hor, Return]);
     assert_eq!(m.focus(), Focus::Horizontal);
     press(&mut m, &[Measure, F3]);
@@ -908,13 +912,13 @@ fn hor_length_cycles_to_32k() {
     m.key(Key::Hor, 0);
     assert_eq!(m.key(Key::F2, 10), Event::Set(Setting::RecordLength, 1));
     assert_eq!(m.key(Key::F2, 20), Event::Set(Setting::RecordLength, 2));
-    assert_eq!(m.user.choices().depth, fpgamap::acq::Depth::K32);
+    assert_eq!(m.user.choices().depth, scope_core::acq::Depth::K32);
     assert_eq!(
         m.key(Key::F2, 30),
         Event::Set(Setting::RecordLength, 0),
         "three presses return to 4K"
     );
-    assert_eq!(m.user.choices().depth, fpgamap::acq::Depth::K4);
+    assert_eq!(m.user.choices().depth, scope_core::acq::Depth::K4);
 }
 
 /// Deep-depth with exactly one channel on HOR "Length" cycles 4K, 8K, 32K, 64K; with two channels (the default)
@@ -930,7 +934,7 @@ fn hor_length_64k_only_with_one_channel() {
     m.key(Key::F2, 50);
     m.key(Key::F2, 60);
     assert_eq!(m.key(Key::F2, 70), Event::Set(Setting::RecordLength, LENGTH_64K));
-    assert_eq!(m.user.choices().depth, fpgamap::acq::Depth::K64);
+    assert_eq!(m.user.choices().depth, scope_core::acq::Depth::K64);
     let mut two = Menu::new();
     two.key(Key::Hor, 0);
     let seen: std::vec::Vec<Event> = (1..=4).map(|t| two.key(Key::F2, 10 * t)).collect();
@@ -942,7 +946,7 @@ fn hor_length_64k_only_with_one_channel() {
 fn acquisition_hires_choice_and_cycle() {
     let mut m = Menu::new();
     m.set(Setting::Acquisition, 2);
-    assert_eq!(m.user.choices().mode, fpgamap::acq::AcqMode::HiRes, "Acquisition 2 = HiRes");
+    assert_eq!(m.user.choices().mode, scope_core::acq::AcqMode::HiRes, "Acquisition 2 = HiRes");
     m.set(Setting::Acquisition, 0);
     m.key(Key::Hor, 0);
     // The 4th option ETS (hold::ACQ_ETS) follows HiRes
@@ -983,7 +987,7 @@ fn acquisition_peak_choice_and_64k_cap() {
     let mut s = Menu::new();
     s.set(Setting::Ch2Switch, 1);
     s.set(Setting::RecordLength, LENGTH_64K);
-    assert_eq!(s.user.choices().depth, fpgamap::acq::Depth::K64);
+    assert_eq!(s.user.choices().depth, scope_core::acq::Depth::K64);
     s.set(Setting::Acquisition, 1);
     assert_eq!(s.values()[Setting::RecordLength as usize], LENGTH_32K, "Peak at 64K stores 32K");
     s.set(Setting::Acquisition, 0);
@@ -1411,9 +1415,9 @@ fn act_has_fw_handler(a: Act) -> bool {
 
 /// The menu of `values` with the decode protocol `proto` (Mode Serial shows all three nibbles).
 /// The TRIG > Serial pages follow the protocol and the image (`serial_page`).
-fn menu_of(values: &[u8; SETTINGS], proto: fpgamap::decode_menu::Protocol) -> Menu {
+fn menu_of(values: &[u8; SETTINGS], proto: scope_core::decode_menu::Protocol) -> Menu {
     let mut m = Menu::new();
-    m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), proto));
+    m.user.set_decode(scope_core::decode_menu::with_protocol(m.user.decode(), proto));
     m.set_values(values);
     m
 }
@@ -1422,7 +1426,7 @@ fn menu_of(values: &[u8; SETTINGS], proto: fpgamap::decode_menu::Protocol) -> Me
 /// pages of the top menus and of their sub-menus, as the keys reach them.
 fn shown_items(
     values: &[u8; SETTINGS],
-    proto: fpgamap::decode_menu::Protocol,
+    proto: scope_core::decode_menu::Protocol,
 ) -> std::vec::Vec<(std::vec::Vec<Key>, usize, Item)> {
     use std::vec::Vec;
     let f = [Key::F1, Key::F2, Key::F3, Key::F4];
@@ -1468,7 +1472,7 @@ fn shown_items(
 fn every_shown_item_changes_a_console_readable_setting() {
     use std::vec::Vec;
     let f = [Key::F1, Key::F2, Key::F3, Key::F4];
-    use fpgamap::decode_menu::Protocol as Pr;
+    use scope_core::decode_menu::Protocol as Pr;
     let mut states: Vec<([u8; SETTINGS], Pr)> = Vec::new();
     for (cursor, file, trig) in
         [(0u8, 0u8, 0u8), (1, 0, 0), (0, 1, 0), (3, 1, 0), (0, 2, 0), (0, 0, 4), (0, 0, 6)]
@@ -1531,7 +1535,7 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     // The FFT view, not a Setting: the press changes the item's field
                     assert_ne!(
                         item.option_of(&view(&m)),
-                        item.option_of(&fpgamap::fft::Fft::DEFAULT),
+                        item.option_of(&scope_core::fft::Fft::DEFAULT),
                         "'{title}' changes nothing"
                     );
                     assert_eq!(ev, Event::Fft(item));
@@ -1848,7 +1852,7 @@ fn d2_file_number_item_shows_the_file_name_by_type() {
 
 #[test]
 fn focus_power_up_ch1_keys_set_it_and_menu_close_keeps_it() {
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     let mut m = Menu::new();
     assert_eq!(m.focus(), Focus::Channel(ChannelId::Ch1), "power-up CH1");
     m.key(Key::Hor, 0);
@@ -1888,7 +1892,7 @@ fn focus_power_up_ch1_keys_set_it_and_menu_close_keeps_it() {
 
 #[test]
 fn focus_cursor_rows_through_the_menu() {
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     let mut m = Menu::new();
     m.key(Key::Trigger, 0);
     m.key(Key::Measure, 10); // replaces the Trigger menu; the focus stays
@@ -1920,7 +1924,7 @@ fn focus_cursor_rows_through_the_menu() {
 
 #[test]
 fn focus_fft_switch_from_outside_the_menu() {
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     let mut m = Menu::new();
     m.key(Key::Hor, 0);
     m.fft_switched(true);
@@ -1932,7 +1936,7 @@ fn focus_fft_switch_from_outside_the_menu() {
 /// FFT on, Cursor Type on, FFT off, Type None: the focus is not FFT.
 #[test]
 fn focus_fft_on_cursor_type_on_fft_off_type_none_is_not_fft() {
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     let mut m = Menu::new();
     m.key(Key::Hor, 0);
     m.fft_switched(true);
@@ -1994,10 +1998,10 @@ fn ch1_f4_f2_sets_math_and_replies_reapply_not_a_channel_switch() {
     assert_eq!(m.current().unwrap().1, 1, "F4 on CH1 page 1 = page 2 (Bandwidth, Math, Invert)");
     assert_eq!(m.user.math(), 0);
     assert_eq!(m.key(Key::F2, 0), Event::Reapply);
-    assert_eq!(fpgamap::chan_math::MATH_OPTIONS[m.user.math() as usize], "A+B");
+    assert_eq!(scope_core::chan_math::MATH_OPTIONS[m.user.math() as usize], "A+B");
     assert_eq!(m.get(Setting::Ch1Switch), switch, "CH1 Switch is not what F2 acted on");
     assert_eq!(m.key(Key::F2, 0), Event::Reapply);
-    assert_eq!(fpgamap::chan_math::MATH_OPTIONS[m.user.math() as usize], "A-B");
+    assert_eq!(scope_core::chan_math::MATH_OPTIONS[m.user.math() as usize], "A-B");
 }
 
 #[test]
@@ -2009,8 +2013,8 @@ fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
     assert_eq!(m.current().unwrap().1, 1, "CH2 page 2");
     assert_eq!(m.key(Key::F3, 0), Event::Reapply, "re-apply");
     assert_eq!((m.user.invert(0), m.user.invert(1)), (0, 1));
-    let mut s = fpgamap::start::Setup::default();
-    fpgamap::user::put_choices(&mut s, &m.user.acq_choices());
+    let mut s = scope_core::start::Setup::default();
+    scope_core::user::put_choices(&mut s, &m.user.acq_choices());
     assert_eq!((s.ch[0].invert, s.ch[1].invert), (false, true));
     assert_eq!(m.values(), saved, "not in the saved record");
     m.key(Key::F3, 0);
@@ -2034,10 +2038,10 @@ fn hor_page2_hold_steps_the_mode() {
     for want in [1u8, 2, 3, 4, 0] {
         assert_eq!(m.key(Key::F3, 0), Event::Redraw);
         assert_eq!(m.user.hold(), want);
-        assert_eq!(fpgamap::hold::HoldMode::of(want) as u8, want);
+        assert_eq!(scope_core::hold::HoldMode::of(want) as u8, want);
     }
     m.key(Key::F3, 0);
-    assert_eq!(fpgamap::hold::HOLD_OPTIONS[m.user.hold() as usize], "Average");
+    assert_eq!(scope_core::hold::HOLD_OPTIONS[m.user.hold() as usize], "Average");
     assert_eq!(m.values(), saved, "not in the saved record");
 }
 
@@ -2045,30 +2049,30 @@ fn hor_page2_hold_steps_the_mode() {
 /// again after the view leaves CH1+CH2; turning CH1+CH2 on switches a Hold mode in force to Normal (noted).
 #[test]
 fn hold_refused_while_the_fft_shows_both_channels() {
-    use fpgamap::fft::MenuItem;
+    use scope_core::fft::MenuItem;
     let mut m = Menu::new();
     m.key(Key::Hor, 0);
     m.key(Key::F4, 0);
-    m.store_view(&fpgamap::fft::Fft {
+    m.store_view(&scope_core::fft::Fft {
         on: true,
-        source: fpgamap::fft::Source::Both { next_ch2: false },
-        ..fpgamap::fft::Fft::DEFAULT
+        source: scope_core::fft::Source::Both { next_ch2: false },
+        ..scope_core::fft::Fft::DEFAULT
     });
     assert_eq!(m.key(Key::F3, 0), Event::Redraw);
     assert_eq!(m.user.hold(), 0, "refused");
     assert_eq!(m.note(Act::Hold), Some("FFT CH1+2"));
-    m.store_view(&fpgamap::fft::Fft {
+    m.store_view(&scope_core::fft::Fft {
         on: true,
-        source: fpgamap::fft::Source::Ch2,
-        ..fpgamap::fft::Fft::DEFAULT
+        source: scope_core::fft::Source::Ch2,
+        ..scope_core::fft::Fft::DEFAULT
     });
     assert_eq!(m.key(Key::F3, 0), Event::Redraw);
     assert_eq!(m.user.hold(), 1, "FFT CH2 only: Hold steps");
     // FFT On with Source CH1+CH2 ends the Hold mode
-    m.store_view(&fpgamap::fft::Fft {
+    m.store_view(&scope_core::fft::Fft {
         on: false,
-        source: fpgamap::fft::Source::Both { next_ch2: false },
-        ..fpgamap::fft::Fft::DEFAULT
+        source: scope_core::fft::Source::Both { next_ch2: false },
+        ..scope_core::fft::Fft::DEFAULT
     });
     m.key(Key::Measure, 0);
     m.key(Key::F3, 0);
@@ -2079,7 +2083,7 @@ fn hold_refused_while_the_fft_shows_both_channels() {
 /// A Source step to CH1+CH2 that ends a Hold mode says so on the page it was made on.
 #[test]
 fn an_fft_source_step_that_ends_hold_is_noted_on_the_fft_page() {
-    use fpgamap::fft::{Fft, MenuItem, Source};
+    use scope_core::fft::{Fft, MenuItem, Source};
     let step = |hold| {
         let mut m = Menu::new();
         m.user.set_hold(hold);
@@ -2098,7 +2102,7 @@ fn an_fft_source_step_that_ends_hold_is_noted_on_the_fft_page() {
 /// neither.
 #[test]
 fn fft_source_leaving_math_switches_math_off() {
-    use fpgamap::fft::{Fft, MenuItem, Source};
+    use scope_core::fft::{Fft, MenuItem, Source};
     for on in [true, false] {
         let mut m = Menu::new();
         m.user.set_math(1);
@@ -2123,7 +2127,7 @@ fn fft_source_leaving_math_switches_math_off() {
 /// it shows on the On item of Measure > FFT and fits the box.
 #[test]
 fn fft_both_on_ends_math_and_hold_with_one_visible_note() {
-    use fpgamap::fft::{Fft, MenuItem, Source};
+    use scope_core::fft::{Fft, MenuItem, Source};
     let mut m = Menu::new();
     m.user.set_math(1);
     m.user.set_hold(1);
@@ -2150,7 +2154,7 @@ fn fft_both_on_ends_math_and_hold_with_one_visible_note() {
 /// Source CH2 -> Math while the view is on: the FFT shows the Math stream, so Math stays on.
 #[test]
 fn fft_source_entering_math_keeps_math_on() {
-    use fpgamap::fft::{Fft, MenuItem, Source};
+    use scope_core::fft::{Fft, MenuItem, Source};
     let mut m = Menu::new();
     m.user.set_math(1);
     m.store_view(&Fft { on: true, source: Source::Ch2, ..Fft::DEFAULT });
@@ -2185,11 +2189,11 @@ fn measure_auto_f4_trend_toggles_and_takes_lane1() {
 /// Lane 1 owners from the menu state (at most one of Trend / the FFT view / Math; the FFT view of the Math stream
 /// is the Math owner's view, so it counts with Math).
 fn lane1_owners(m: &Menu) -> (bool, bool, bool) {
-    let fft_on = fpgamap::fft::MenuItem::OnOff.get(m.options()) == 1;
+    let fft_on = scope_core::fft::MenuItem::OnOff.get(m.options()) == 1;
     (
         m.user.trend(),
         fft_on,
-        m.user.math() != 0 && !(fft_on && fpgamap::fft::MenuItem::Source.get(m.options()) == 2),
+        m.user.math() != 0 && !(fft_on && scope_core::fft::MenuItem::Source.get(m.options()) == 2),
     )
 }
 
@@ -2197,10 +2201,10 @@ fn lane1_owners(m: &Menu) -> (bool, bool, bool) {
 /// both: Math off AND the FFT view off (the early return after Math off left Trend and FFT both on).
 #[test]
 fn trend_on_from_fft_of_math_takes_lane1_from_both() {
-    use fpgamap::fft::{Fft, MenuItem};
+    use scope_core::fft::{Fft, MenuItem};
     let mut m = Menu::new();
     m.user.set_math(1);
-    m.store_view(&Fft { on: true, source: fpgamap::fft::Source::Math, ..Fft::DEFAULT });
+    m.store_view(&Fft { on: true, source: scope_core::fft::Source::Math, ..Fft::DEFAULT });
     assert_eq!(lane1_owners(&m), (false, true, false), "legal start: FFT of Math");
     m.key(Key::Measure, 0);
     m.key(Key::F1, 0); // Auto page: F4 = Trend
@@ -2216,7 +2220,7 @@ fn trend_on_from_fft_of_math_takes_lane1_from_both() {
 /// owner switch leaves exactly one owner.
 #[test]
 fn lane1_has_one_owner_on_every_path() {
-    use fpgamap::fft::{Fft, MenuItem};
+    use scope_core::fft::{Fft, MenuItem};
     let mut m = Menu::new();
     m.user.set_math(2);
     m.key(Key::Measure, 0);
@@ -2249,10 +2253,10 @@ fn lane1_has_one_owner_on_every_path() {
 /// Math needs the Math trace), the FFT stays on a channel; one owner.
 #[test]
 fn math_off_redirects_the_fft_math_source() {
-    use fpgamap::fft::{Fft, MenuItem};
+    use scope_core::fft::{Fft, MenuItem};
     let mut m = Menu::new();
     m.user.set_math(5); // LPF2, the last option: the next press = Off
-    m.store_view(&Fft { on: true, source: fpgamap::fft::Source::Math, ..Fft::DEFAULT });
+    m.store_view(&Fft { on: true, source: scope_core::fft::Source::Math, ..Fft::DEFAULT });
     m.key(Key::Ch1, 0);
     m.key(Key::F4, 0);
     m.key(Key::F2, 0);
@@ -2266,7 +2270,7 @@ fn math_off_redirects_the_fft_math_source() {
 /// through Math.
 #[test]
 fn fft_source_skips_math_while_math_is_off() {
-    use fpgamap::fft::MenuItem;
+    use scope_core::fft::MenuItem;
     let mut m = Menu::new();
     m.key(Key::Measure, 0);
     m.key(Key::F3, 0);
@@ -2303,7 +2307,7 @@ fn hor_page2_on_fail_shows_only_while_hold_is_mask() {
     for _ in 0..4 {
         m.key(Key::F3, 0);
     }
-    assert_eq!(fpgamap::hold::HOLD_OPTIONS[m.user.hold() as usize], "Mask");
+    assert_eq!(scope_core::hold::HOLD_OPTIONS[m.user.hold() as usize], "Mask");
     assert_eq!(titles(&m), ["On fail", "Counter", "Hold", "-"]);
     assert!(!m.user.on_fail_stop(), "Count at power-on");
     assert_eq!(m.key(Key::F1, 0), Event::Redraw);
@@ -2422,7 +2426,7 @@ fn trigger_page_label_counts_reachable_pages() {
 
 #[test]
 fn trigger_option_lists_follow_the_tables() {
-    use fpgamap::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, trig_time_ns};
+    use scope_core::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, trig_time_ns};
     let opts = |s: Setting| {
         let mut found = None;
         for item in TRIGGER.pages.iter().flatten() {
@@ -2434,7 +2438,7 @@ fn trigger_option_lists_follow_the_tables() {
         }
         found.unwrap()
     };
-    assert_eq!(opts(Setting::TriggerType).len(), fpgamap::acq::TrigKind::Serial as usize + 1);
+    assert_eq!(opts(Setting::TriggerType).len(), scope_core::acq::TrigKind::Serial as usize + 1);
     assert_eq!(opts(Setting::TriggerCondition).len(), 2);
     assert_eq!(opts(Setting::TriggerTime).len(), TRIG_TIMES);
     assert_eq!(opts(Setting::TriggerBand).len(), TRIG_BANDS);
@@ -2491,8 +2495,8 @@ fn trigger_option_lists_follow_the_tables() {
 /// in every other mode; the mode is refused (stored Edge) for I2C / SPI unless both channels are on.
 #[test]
 fn trigger_serial_page_value_and_refusals() {
-    use fpgamap::decode_menu::{Protocol, with_protocol};
-    use fpgamap::serial_rows::SerialValue;
+    use scope_core::decode_menu::{Protocol, with_protocol};
+    use scope_core::serial_rows::SerialValue;
     let label = |m: &Menu| page_label(&TRIG_SERIAL, 0, &m.user);
     let proto = |m: &mut Menu, p: Protocol| m.user.set_decode(with_protocol(m.user.decode(), p));
     let mut m = Menu::new();
@@ -2508,7 +2512,7 @@ fn trigger_serial_page_value_and_refusals() {
     let c = m.user.choices();
     assert_eq!(
         (c.trig_qual.kind, c.trig_qual.serial(), c.trig_decode.get()),
-        (fpgamap::acq::TrigKind::Serial, 0x10A, m.user.decode())
+        (scope_core::acq::TrigKind::Serial, 0x10A, m.user.decode())
     );
     for (s, v) in [
         (Setting::TriggerIdExt, 1),
@@ -2534,7 +2538,7 @@ fn trigger_serial_page_value_and_refusals() {
             id: 0x1234_510A,
             ext: true,
             data: Some(0x5A),
-            rw: fpgamap::acq::ReadWrite::Either
+            rw: scope_core::acq::ReadWrite::Either
         }
     );
     proto(&mut m, Protocol::I2c);
@@ -2543,7 +2547,12 @@ fn trigger_serial_page_value_and_refusals() {
     assert_eq!(shown_page_for(&TRIG_SERIAL, 0, &m.user)[1], TRIG_RW);
     assert_eq!(
         m.user.choices().trig_qual.serial_value(),
-        SerialValue { id: 0x0A, ext: false, data: Some(0x5A), rw: fpgamap::acq::ReadWrite::Read },
+        SerialValue {
+            id: 0x0A,
+            ext: false,
+            data: Some(0x5A),
+            rw: scope_core::acq::ReadWrite::Read
+        },
         "7-bit address"
     );
     proto(&mut m, Protocol::Can);
@@ -2611,7 +2620,7 @@ fn every_save_and_export_act_writes_the_drive() {
 /// refuse, and never stays on the entry it left.
 #[test]
 fn step_event_carries_the_stored_value() {
-    use fpgamap::decode_menu::{Protocol, with_protocol};
+    use scope_core::decode_menu::{Protocol, with_protocol};
     let steps: [(Setting, &[Key]); 5] = [
         (Setting::Ch1Switch, &[Key::Ch1, Key::F1]),
         (Setting::Ch2Switch, &[Key::Ch2, Key::F1]),
@@ -2651,14 +2660,14 @@ fn step_event_carries_the_stored_value() {
 /// Mode Serial that cannot run (I2C with one channel) is skipped by both step directions; the event names the stored value.
 #[test]
 fn mode_step_skips_a_refused_serial() {
-    use fpgamap::decode_menu::{Protocol, with_protocol};
+    use scope_core::decode_menu::{Protocol, with_protocol};
     let mut m = Menu::new();
     m.user.set_decode(with_protocol(m.user.decode(), Protocol::I2c));
     m.set(Setting::Ch2Switch, 1);
     m.key(Key::Trigger, 0);
     m.key(Key::F4, 1);
     m.key(Key::F4, 2);
-    let n = fpgamap::acq::TrigKind::Serial as u8;
+    let n = scope_core::acq::TrigKind::Serial as u8;
     for want in (1..n).chain([0]) {
         assert_eq!(m.key(Key::F1, 10), Event::Set(Setting::TriggerType, want));
         assert_eq!(m.values()[Setting::TriggerType as usize], want);
@@ -2675,7 +2684,7 @@ fn mode_step_skips_a_refused_serial() {
 /// Decode menu is the new protocol's.
 #[test]
 fn trigger_protocol_item_sets_the_decode_protocol_bits() {
-    use fpgamap::decode_menu::{DecodeItem, Protocol, is_on, protocol};
+    use scope_core::decode_menu::{DecodeItem, Protocol, is_on, protocol};
     let mut m = Menu::new();
     m.key(Key::Trigger, 0);
     let shown = |m: &Menu| shown_page_for(&TRIGGER, TRIG_SERIAL_PAGE, &m.user);
@@ -2695,7 +2704,7 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
         "{p4:?}"
     );
     for pr in Protocol::ALL {
-        m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), pr));
+        m.user.set_decode(scope_core::decode_menu::with_protocol(m.user.decode(), pr));
         assert_eq!(shown_page_for(&TRIG_SERIAL, 0, &m.user)[0], TRIG_PROTOCOL, "{pr:?}");
         for page in 0..TRIG_SERIAL.pages.len() as u8 {
             assert_eq!(shown_page_for(&TRIG_SERIAL, page, &m.user)[3], Item::Next, "{pr:?} {page}");
@@ -2723,7 +2732,7 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
     }
     m.key(Key::F1, 15);
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const TRIG_SERIAL), "F1 opens Serial");
-    m.user.set_decode(fpgamap::decode_menu::with_protocol(m.user.decode(), Protocol::Uart));
+    m.user.set_decode(scope_core::decode_menu::with_protocol(m.user.decode(), Protocol::Uart));
     // decode Off: the protocol changes, the on bit stays clear, the Decode menu is the Off one
     assert!(!is_on(m.user.decode()));
     for want in
@@ -2734,7 +2743,10 @@ fn trigger_protocol_item_sets_the_decode_protocol_bits() {
         assert!(!is_on(m.user.decode()), "Decode still Off");
         assert_eq!(DecodeItem::Decode.get(m.user.decode()), 0);
         assert!(
-            core::ptr::eq(decode_def(m.user.decode()), decode_def(fpgamap::decode_menu::DEFAULT)),
+            core::ptr::eq(
+                decode_def(m.user.decode()),
+                decode_def(scope_core::decode_menu::DEFAULT)
+            ),
             "Off menu"
         );
     }
@@ -2895,7 +2907,7 @@ fn path_code_round_trips_every_menu_path() {
     let mut seen = std::vec::Vec::new();
     // decode Off (default) and On (the on Decode menus have the Setup third level; Off has none)
     let mut u_on = u;
-    u_on.set_decode(fpgamap::decode_menu::DecodeItem::Decode.put(u.decode(), 1));
+    u_on.set_decode(scope_core::decode_menu::DecodeItem::Decode.put(u.decode(), 1));
     for u in [&u, &u_on] {
         // one `seen` per setting: the same path code draws differently with decode Off and On
         let mut seen_u = std::vec::Vec::new();
@@ -2967,7 +2979,7 @@ fn open_titles(m: &Menu) -> std::vec::Vec<&'static str> {
 /// in the options; the on menus show Input / Setup / Format.
 #[test]
 fn decode_off_menu_shows_the_decode_and_format_items_only() {
-    use fpgamap::decode_menu::{DecodeItem, Protocol, with_protocol};
+    use scope_core::decode_menu::{DecodeItem, Protocol, with_protocol};
     let mut m = Menu::new();
     assert_eq!(DecodeItem::Decode.get(m.user.decode()), 0, "default: Off");
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
@@ -2995,7 +3007,7 @@ fn decode_off_menu_shows_the_decode_and_format_items_only() {
 /// Decode and the protocol bits are untouched, and the format is still set after the decode goes On.
 #[test]
 fn decode_off_format_change_is_kept_after_on() {
-    use fpgamap::decode_menu::{DecodeItem, Format, Protocol, format};
+    use scope_core::decode_menu::{DecodeItem, Format, Protocol, format};
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(
@@ -3035,7 +3047,7 @@ fn decode_off_format_change_is_kept_after_on() {
 /// Setup stays at 8 (115200, then 1200).
 #[test]
 fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
-    use fpgamap::decode_menu::{DecodeItem, Protocol, baud, with_protocol};
+    use scope_core::decode_menu::{DecodeItem, Protocol, baud, with_protocol};
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1, Key::F1, Key::F3]);
     assert_eq!((protocol_of(&m), baud(m.user.decode())), (Protocol::Uart, 9600));
@@ -3076,15 +3088,15 @@ fn decode_setup_baud_steps_to_2m_for_uart_and_modbus_only() {
     assert_eq!(seen, [19200, 38400, 57600, 115200, 1200]);
 }
 
-fn protocol_of(m: &Menu) -> fpgamap::decode_menu::Protocol {
-    fpgamap::decode_menu::protocol(m.user.decode())
+fn protocol_of(m: &Menu) -> scope_core::decode_menu::Protocol {
+    scope_core::decode_menu::protocol(m.user.decode())
 }
 
 /// Off -> UART -> I2C ->... -> LIN -> Off by F1 presses, the menu follows each step; the round trip ends
 /// on the Off menu and one more press is UART again.
 #[test]
 fn decode_off_uart_off_round_trip_by_keys() {
-    use fpgamap::decode_menu::{DecodeItem, Protocol};
+    use scope_core::decode_menu::{DecodeItem, Protocol};
     let mut m = Menu::new();
     press(&mut m, &[Key::Measure, Key::F4, Key::F1]);
     assert_eq!(open_titles(&m), ["Decode", "Format"]);
@@ -3117,7 +3129,7 @@ fn decode_off_uart_off_round_trip_by_keys() {
 /// its cell has the focus); then a menu key opens its menu, another switches, the same closes, F4 turns the pages.
 #[test]
 fn keys_open_switch_close() {
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     let mut m = Menu::new();
     assert_eq!(m.key(Key::F3, 0), Event::Redraw, "closed: F3 = focus on the HOR cell");
     assert!(!m.is_open(), "no menu opens");
@@ -3148,7 +3160,7 @@ fn keys_open_switch_close() {
 /// is its TOP key (opens the menu, the same key closes it as the TOP key does).
 #[test]
 fn f_keys_focus_the_status_cells_with_no_menu() {
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     let mut m = Menu::new();
     assert_eq!(m.key(Key::F1, 0), Event::Redraw, "power-up focus CH1: F1 = the Ch1 key");
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const CH1));
@@ -3301,7 +3313,7 @@ fn cursor_type_f1_then_up_within_1500_ms_steps_the_type_after_1500_ms_moves_the_
         Event::Set(Setting::CursorType, 1),
         "within 1500 ms: Up steps the Type"
     );
-    assert_eq!(m.focus(), fpgamap::focus::Focus::Cursor, "CursorTypeSet kept");
+    assert_eq!(m.focus(), scope_core::focus::Focus::Cursor, "CursorTypeSet kept");
     assert_eq!(
         m.key(Key::Up, 200 + PEEK_MS),
         Event::Ignored,
@@ -3331,7 +3343,7 @@ fn field_after(
 ) -> (
     Event,
     UserSettings,
-    fpgamap::fft::MenuOptions,
+    scope_core::fft::MenuOptions,
     Option<(Act, &'static str)>,
     Option<(&'static str, u8)>,
     Option<(u8, u8, &'static [&'static str])>,
@@ -3358,9 +3370,9 @@ fn field_press_opens_the_peek_with_its_options() {
     let seg = SegShown { count: 1, max: 16, held: false, finished: 0, k: 0, ts_clocks: 0 };
     // (menu path, F key, event, slot, current, entries)
     let cases: [(&[Key], Key, Event, u8, u8, &[&str]); 7] = [
-        (&[Ch1, F4], F2, Event::Reapply, 1, 1, fpgamap::chan_math::MATH_OPTIONS),
+        (&[Ch1, F4], F2, Event::Reapply, 1, 1, scope_core::chan_math::MATH_OPTIONS),
         (&[Ch1, F4], F3, Event::Reapply, 2, 1, &["Off", "On"]),
-        (&[Hor, F4], F3, Event::Redraw, 2, 1, &fpgamap::hold::HOLD_OPTIONS),
+        (&[Hor, F4], F3, Event::Redraw, 2, 1, &scope_core::hold::HOLD_OPTIONS),
         (&[Hor, F4, F4], F1, Event::Do(Act::Segments), 0, 1, &SEGMENTS_OPTIONS),
         (
             &[Measure, F3],
@@ -3412,10 +3424,10 @@ fn field_press_opens_the_peek_with_its_options() {
     assert_eq!((m.peek_slot(), bar_view(&m).peek_shown()), (None, None));
     // a refused Hold (FFT of CH1+CH2) opens none
     let mut m = field_menu(&[Hor, F4]);
-    m.store_view(&fpgamap::fft::Fft {
+    m.store_view(&scope_core::fft::Fft {
         on: true,
-        source: fpgamap::fft::Source::Both { next_ch2: false },
-        ..fpgamap::fft::Fft::DEFAULT
+        source: scope_core::fft::Source::Both { next_ch2: false },
+        ..scope_core::fft::Fft::DEFAULT
     });
     assert_eq!(m.key(F3, 10), Event::Redraw);
     assert_eq!((m.user.hold(), m.note(Act::Hold), m.peek_slot()), (0, Some("FFT CH1+2"), None));
@@ -3463,7 +3475,7 @@ fn field_peek_down_equals_a_press() {
 #[test]
 fn field_peek_up_steps_back_with_the_forward_side_effects() {
     use Key::*;
-    use fpgamap::fft::{Fft, Source};
+    use scope_core::fft::{Fft, Source};
     // Math Up 2 -> 1: Reapply, no note; 1 -> Off with the FFT of Math: the "FFT CH1" note (the source goes to CH1)
     let mut m = field_menu(&[Ch1, F4]);
     m.user.set_math(1);
@@ -3476,14 +3488,14 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!(m.key(Up, 30), Event::Reapply);
     assert_eq!((m.user.math(), m.note(Act::Lane1)), (0, Some("FFT CH1")), "Up 1 -> Off");
     assert_eq!(MenuItem::Source.get(m.options()), 0, "fft_math_guard: Source CH1");
-    assert_eq!(bar_view(&m).peek_shown(), Some((1, 0, fpgamap::chan_math::MATH_OPTIONS)));
+    assert_eq!(bar_view(&m).peek_shown(), Some((1, 0, scope_core::chan_math::MATH_OPTIONS)));
     // Math Up Off -> the last option with Trend on: Trend off (noted), one step (no Off / A+B / A-B in between)
     m.store_view(&Fft::DEFAULT); // FFT off (with it on, Math on also presses it off: `Event::Fft(OnOff)`, as F2)
     m.user.set_trend(true);
     assert_eq!(m.key(Up, 40), Event::Reapply);
     assert_eq!(
         (m.user.math() as usize, m.user.trend(), m.note(Act::Lane1)),
-        (fpgamap::chan_math::MATH_OPTIONS.len() - 1, false, Some("Trend off"))
+        (scope_core::chan_math::MATH_OPTIONS.len() - 1, false, Some("Trend off"))
     );
     // FFT Source Up CH1 -> CH1+CH2 with a Hold mode on: Hold Normal plus the note; Up CH1+CH2 with Math off = CH2
     let mut m = field_menu(&[Measure, F3]);
@@ -3503,14 +3515,14 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     m.key(F1, 10);
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const MEASURE_DECODE));
     assert_eq!(m.key(Up, 20), Event::Redraw);
-    assert_eq!(fpgamap::decode_menu::DecodeItem::Decode.get(m.decode()), 0);
+    assert_eq!(scope_core::decode_menu::DecodeItem::Decode.get(m.decode()), 0);
     assert_eq!(m.current().unwrap().0.name, "Decode");
     assert_eq!(m.peek_slot(), Some(0));
     assert_eq!(bar_view(&m).peek_shown().map(|p| (p.0, p.1)), Some((0, 0)));
     assert_eq!(m.key(Up, 30), Event::Redraw, "Up Off -> last protocol");
     assert_eq!(
-        (fpgamap::decode_menu::DecodeItem::Decode.get(m.decode()) as usize, m.peek_slot()),
-        (fpgamap::decode_menu::Protocol::DECODE.len(), Some(0))
+        (scope_core::decode_menu::DecodeItem::Decode.get(m.decode()) as usize, m.peek_slot()),
+        (scope_core::decode_menu::Protocol::DECODE.len(), Some(0))
     );
     // Hold Up wraps Normal -> Mask in one step; Show Up Off -> All
     let mut m = field_menu(&[Hor, F4]);
@@ -3519,7 +3531,7 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     m.key(Up, 30);
     assert_eq!(
         (m.user.hold() as usize, m.peek_slot()),
-        (fpgamap::hold::HOLD_OPTIONS.len() - 1, Some(2))
+        (scope_core::hold::HOLD_OPTIONS.len() - 1, Some(2))
     );
     let mut m = field_menu(&[Measure, F1]);
     m.key(F1, 10);
@@ -3600,7 +3612,7 @@ fn event_size_unchanged_by_the_fft_back_step() {
 /// closes; key rows keep the stored "before"), and open no menu.
 #[test]
 fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     let cells = [
         (Key::F1, Key::Ch1, Focus::Channel(ChannelId::Ch1)),
         (Key::F2, Key::Ch2, Focus::Channel(ChannelId::Ch2)),
@@ -3668,7 +3680,7 @@ fn math_lpf_options_and_the_cutoff_item() {
         assert_eq!(m.key(Key::F2, 20), Event::Reapply);
         assert_eq!(m.user.math(), want);
     }
-    assert_eq!(fpgamap::chan_math::MATH_OPTIONS[m.user.math() as usize], "LPF2");
+    assert_eq!(scope_core::chan_math::MATH_OPTIONS[m.user.math() as usize], "LPF2");
     assert_eq!(m.user.math_packed(), 5);
     assert_eq!(m.key(Key::F4, 30), Event::Redraw, "page 3");
     for want in [1u8, 2, 3, 4, 0] {
@@ -3746,22 +3758,22 @@ fn hor_low_pass_choice_texts_cycle_and_caps() {
     let want = [1, 2, 3, 4, 0].map(|v| Event::Set(Setting::AcqLowPass, v));
     assert_eq!(seen, want);
     m.set(Setting::AcqLowPass, 3);
-    use fpgamap::focus::{AcqChoices, MenuChoices, RuntimeChoices};
+    use scope_core::focus::{AcqChoices, MenuChoices, RuntimeChoices};
     let c = m.user.choices();
     assert_eq!(c.lp, 3);
     // XY and the FFT view keep the filter (it sits before every view); the Setup carries it
-    let mut s = fpgamap::start::Setup::default();
+    let mut s = scope_core::start::Setup::default();
     let c = AcqChoices { menu: c, runtime: RuntimeChoices::default() };
-    fpgamap::user::put_choices(&mut s, &c);
+    scope_core::user::put_choices(&mut s, &c);
     assert_eq!(s.seg_lp.lp(), 3);
-    fpgamap::user::put_choices(
+    scope_core::user::put_choices(
         &mut s,
         &AcqChoices {
             menu: MenuChoices { xy: true, ..c.menu },
-            runtime: RuntimeChoices { fft: Some(fpgamap::take::FftSize::K8), ..c.runtime },
+            runtime: RuntimeChoices { fft: Some(scope_core::take::FftSize::K8), ..c.runtime },
         },
     );
-    assert_eq!((s.seg_lp.lp(), s.mode), (3, fpgamap::acq::AcqMode::Sample));
+    assert_eq!((s.seg_lp.lp(), s.mode), (3, scope_core::acq::AcqMode::Sample));
     assert_eq!(s.acq().derive().regs.lp, 3);
     // a saved record: its k loads, clamped to the options
     let mut n = Menu::new();
@@ -3817,8 +3829,9 @@ fn a_second_confirm_item_rearms() {
 #[test]
 fn type_popup_takes_the_keys() {
     let mut m = Menu::new();
-    m.user
-        .set_decode(fpgamap::decode_menu::DecodeItem::Decode.put(fpgamap::decode_menu::DEFAULT, 1));
+    m.user.set_decode(
+        scope_core::decode_menu::DecodeItem::Decode.put(scope_core::decode_menu::DEFAULT, 1),
+    );
     m.user.set_decode_list(true);
     assert_eq!(
         m.key(Key::Down, 0),
@@ -3847,7 +3860,7 @@ fn type_popup_takes_the_keys() {
 /// with the view off too.
 #[test]
 fn math_off_with_the_fft_view_off_and_source_math_notes_ch1() {
-    use fpgamap::fft::{Fft, Source};
+    use scope_core::fft::{Fft, Source};
     let mut m = Menu::new();
     m.user.set_math(5);
     m.store_view(&Fft { on: false, source: Source::Math, ..Fft::DEFAULT });
@@ -3861,7 +3874,7 @@ fn math_off_with_the_fft_view_off_and_source_math_notes_ch1() {
 /// Math off with the FFT on a channel gives no note; the FFT of Math gives "FFT CH1" (math_off_redirects_the_fft_math_source).
 #[test]
 fn math_off_with_an_fft_of_a_channel_notes_nothing() {
-    use fpgamap::fft::Fft;
+    use scope_core::fft::Fft;
     let mut m = Menu::new();
     m.user.set_math(5);
     m.store_view(&Fft { on: true, ..Fft::DEFAULT });
@@ -4037,7 +4050,7 @@ fn write_restore_renders_when_asked() {
 /// follows to the Input item and the Setup of the new protocol; Off gives the Off menu.
 #[test]
 fn console_protocol_change_reaches_the_open_decode_menu() {
-    use fpgamap::decode_menu::{Protocol, with_protocol};
+    use scope_core::decode_menu::{Protocol, with_protocol};
     let mut m = field_menu(&[Key::Measure, Key::F4, Key::F1]);
     m.key(Key::F1, 10); // Decode: UART
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const MEASURE_DECODE));

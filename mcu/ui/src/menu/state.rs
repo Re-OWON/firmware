@@ -1,7 +1,7 @@
 //! The `Menu` navigation state and its key handling.
 use super::item_note::ItemNote;
 use super::*;
-use fpgamap::chan_math::LaneOwner;
+use scope_core::chan_math::LaneOwner;
 
 /// The lane 1 note when FFT of CH1+CH2 ends Math (or Trend) and a Hold mode in one press; each is
 /// at most `softkeys::BOX_CHARS` glyphs.
@@ -73,7 +73,7 @@ pub struct Menu {
     channel: u8,
     /// What the arrows act on: set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows, unchanged by
     /// a menu close, the Mode key and any other key; power-up CH1; not saved in the settings.
-    focus: fpgamap::focus::FocusState,
+    focus: scope_core::focus::FocusState,
     /// The Type list popup (`Item::Checklist`) is open over its box.
     pub(super) list_open: bool,
     /// The highlighted entry of that popup (`MEASURE_LIST` index); it stays while the popup is closed.
@@ -100,8 +100,8 @@ pub const PEEK_MS: u32 = 1500;
 const HOLD_REFUSED: &str = "FFT CH1+2";
 
 /// The status cell over each F key (slot 0..=3): its top key, its menu and the focus it stands for.
-const CELLS: [(Key, &MenuDef, fpgamap::focus::Focus); 4] = {
-    use fpgamap::focus::Focus;
+const CELLS: [(Key, &MenuDef, scope_core::focus::Focus); 4] = {
+    use scope_core::focus::Focus;
     [
         (Key::Ch1, &CH1, Focus::Channel(ChannelId::Ch1)),
         (Key::Ch2, &CH2, Focus::Channel(ChannelId::Ch2)),
@@ -161,7 +161,7 @@ impl Menu {
             last_key_ms: 0,
             note: None,
             channel: 0,
-            focus: fpgamap::focus::FocusState::POWER_UP,
+            focus: scope_core::focus::FocusState::POWER_UP,
             list_open: false,
             type_at: 0,
             inputs: MenuInputs::POWER_UP,
@@ -187,9 +187,9 @@ impl Menu {
     ///
     /// CURSOR with Cursor Type None has no line to move (Type set to None by `set_values`: SCPI, a settings recall, Factory
     /// default): derived here, at read time, so every set path is covered, the arrows go to the focus before.
-    pub fn focus(&self, u: &UserSettings) -> fpgamap::focus::Focus {
+    pub fn focus(&self, u: &UserSettings) -> scope_core::focus::Focus {
         let f = self.focus.focus();
-        if f == fpgamap::focus::Focus::Cursor && !u.cursor_type_on() {
+        if f == scope_core::focus::Focus::Cursor && !u.cursor_type_on() {
             self.focus.before()
         } else {
             f
@@ -199,8 +199,8 @@ impl Menu {
     /// The focus a host render draws (uirender --scope with the console `FOCUS?` reply); the fw sets it only
     /// through keys and `fft_switched`.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn set_focus(&mut self, f: fpgamap::focus::Focus) {
-        self.focus = fpgamap::focus::FocusState::of(f);
+    pub fn set_focus(&mut self, f: scope_core::focus::Focus) {
+        self.focus = scope_core::focus::FocusState::of(f);
     }
 
     /// The highlighted entry of the Type list popup.
@@ -211,7 +211,7 @@ impl Menu {
 
     /// An FFT on/off from outside the menu (console FFT view, SCPI): the focus follows the On/Off.
     pub fn fft_switched(&mut self, on: bool) {
-        self.focus = self.focus.after(fpgamap::focus::FocusEvent::FftSwitched(on));
+        self.focus = self.focus.after(scope_core::focus::FocusEvent::FftSwitched(on));
     }
 
     /// The Type list popup is open (the draw and the fw redraw rules).
@@ -242,7 +242,7 @@ impl Menu {
     pub fn overlay_key(
         &mut self,
         u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         key: Key,
         now_ms: u32,
         gen_screen: bool,
@@ -295,7 +295,7 @@ impl Menu {
     pub fn from_path_code(
         code: [u8; 6],
         u: &UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         list: bool,
     ) -> Option<Menu> {
         let mut m = Menu::new();
@@ -404,7 +404,7 @@ impl Menu {
     pub fn key(
         &mut self,
         u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         key: Key,
         now_ms: u32,
     ) -> KeyResult {
@@ -506,7 +506,7 @@ impl Menu {
     fn field_step(
         &mut self,
         u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         item: Field,
         back: bool,
     ) -> Event {
@@ -524,7 +524,7 @@ impl Menu {
             }
             Field::Bode(i) => {
                 let i = i as usize;
-                u.set_bode(i, step(u.bode(i), fpgamap::bode::OPTION_COUNTS[i]));
+                u.set_bode(i, step(u.bode(i), scope_core::bode::OPTION_COUNTS[i]));
                 Event::Redraw
             }
             Field::DecodeList => {
@@ -533,13 +533,13 @@ impl Menu {
             }
             Field::Trend => self.trend_step(u, fft),
             Field::Math => {
-                let options = fpgamap::chan_math::MATH_OPTIONS.len() as u8;
+                let options = scope_core::chan_math::MATH_OPTIONS.len() as u8;
                 self.math_step(u, fft, step(u.math(), options))
             }
             Field::MathCutoff => {
                 u.set_math_cutoff(step(
                     u.math_cutoff(),
-                    fpgamap::chan_math::CUTOFF_OPTIONS.len() as u8,
+                    scope_core::chan_math::CUTOFF_OPTIONS.len() as u8,
                 ));
                 Event::Reapply // the shadow reads `math_packed()` again at its next start
             }
@@ -549,7 +549,7 @@ impl Menu {
                 Event::Reapply
             }
             Field::Hold => {
-                let options = fpgamap::hold::HOLD_OPTIONS.len() as u8;
+                let options = scope_core::hold::HOLD_OPTIONS.len() as u8;
                 self.hold_step(u, fft, step(u.hold(), options))
             }
             Field::OnFail => {
@@ -581,7 +581,7 @@ impl Menu {
     fn lane1_owner(
         &mut self,
         u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         owner: LaneOwner,
     ) -> bool {
         let taken = u.take_lane1(owner, fft);
@@ -601,7 +601,7 @@ impl Menu {
 
     /// The console set the FFT view to `fft`: it takes lane 1 as its On key does, and the focus
     /// follows its On / Off.
-    pub fn fft_view_set(&mut self, u: &mut UserSettings, fft: fpgamap::fft::MenuOptions) {
+    pub fn fft_view_set(&mut self, u: &mut UserSettings, fft: scope_core::fft::MenuOptions) {
         if fft_on(fft) {
             self.lane1_owner(u, fft, LaneOwner::Fft);
         }
@@ -610,16 +610,16 @@ impl Menu {
 
     /// A press on a Measure > FFT item: the next option of its field, reported as `Event::Fft(item)`; the owner of the FFT
     /// view config applies it (app::controls::fft_item_store: the same `Fft` field the console FFT command writes,
-    /// fpgamap::fft::MenuItem). Switching On / Off moves the focus. `back` (peek Up): the
+    /// scope_core::fft::MenuItem). Switching On / Off moves the focus. `back` (peek Up): the
     /// previous option, `Event::FftBack` (a two-option item toggles: `Event::Fft` as the press).
     #[inline(never)]
     fn fft_item_press(
         &mut self,
-        fft: fpgamap::fft::MenuOptions,
-        item: fpgamap::fft::MenuItem,
+        fft: scope_core::fft::MenuOptions,
+        item: scope_core::fft::MenuItem,
         back: bool,
     ) -> Event {
-        if item == fpgamap::fft::MenuItem::OnOff {
+        if item == scope_core::fft::MenuItem::OnOff {
             // The On / Off item has no Math skip: `math_on` does not matter.
             self.fft_switched(item.next_option(item.get(fft), true) == 1); // focus table: FFT On -> FFT, Off -> the focus before
         }
@@ -637,7 +637,7 @@ impl Menu {
 
     /// The menu key `def` was opened (not closed): the focus table rows CH1/2, HOR, Trig key.
     fn focus_key(&mut self, def: &'static MenuDef) {
-        use fpgamap::focus::FocusEvent;
+        use scope_core::focus::FocusEvent;
         let ev = match def.id {
             MenuId::Ch1 => FocusEvent::ChannelKey(ChannelId::Ch1),
             MenuId::Ch2 => FocusEvent::ChannelKey(ChannelId::Ch2),
@@ -707,7 +707,7 @@ mod tests {
         let one_field: [(&str, fn(&mut Menu)); 7] = [
             ("page", |m| m.path[0] = Some((&SYSTEM_DISPLAY, 0))),
             ("channel", |m| m.channel = 1),
-            ("focus", |m| m.set_focus(fpgamap::focus::Focus::Horizontal)),
+            ("focus", |m| m.set_focus(scope_core::focus::Focus::Horizontal)),
             ("list_open", |m| m.list_open = true),
             ("armed", |m| m.armed = Some(Armed::Confirm(0, 0))),
             ("note", |m| m.set_note(Act::Lane1, "x")),
@@ -803,7 +803,7 @@ mod tests {
                         .map(|k| (page + k) % n)
                         .find(|&p| page_reachable(def, p, &u))
                         .unwrap_or(*page);
-                    m.key(&mut u, fpgamap::fft::Fft::DEFAULT.menu_options(), Key::F4, 0);
+                    m.key(&mut u, scope_core::fft::Fft::DEFAULT.menu_options(), Key::F4, 0);
                     let got = m.current().map(|(d, p)| (d.name, p));
                     if got != Some((def.name, want)) {
                         bad.push(std::format!(

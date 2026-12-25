@@ -15,10 +15,10 @@
 
 use crate::SECTOR;
 use fat::{Cursor, Disk, Entry, Sector, Volume};
-use fpgamap::crc::crc32;
 use fpgamap::image::{
     BLOCK, EXPECTED, HEADER_BYTES, PAGE, SLOT_A_END, SLOT_B, header_erased, is_own_image,
 };
+use scope_core::crc::crc32;
 use settings::update_file::Header;
 
 /// Write attempts per slot.

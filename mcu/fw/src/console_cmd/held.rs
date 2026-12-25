@@ -18,9 +18,9 @@ pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState
     let (entries, _) = acq.decode.entries();
     let (live, age) = acq.decode.live_stats(ms);
     out.say(reply::decode_status(&reply::DecodeStatus {
-        on: fpgamap::decode_menu::is_on(o),
+        on: scope_core::decode_menu::is_on(o),
         held,
-        done: phase == fpgamap::decode_job::Phase::Done,
+        done: phase == scope_core::decode_job::Phase::Done,
         n: entries.len() as u32,
         state: phase.tag(),
         why: acq.decode.why(want.err()),
@@ -29,10 +29,11 @@ pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState
         takes: st.takes,
         live,
         age,
-        err: entries.iter().filter(|e| e.fault != fpgamap::decode_uart::Fault::None).count() as u32,
-        baud: fpgamap::decode_menu::bus_rate(o),
-        input: fpgamap::decode_menu::input_name(o),
-        proto: fpgamap::decode_menu::protocol(o),
+        err: entries.iter().filter(|e| e.fault != scope_core::decode_uart::Fault::None).count()
+            as u32,
+        baud: scope_core::decode_menu::bus_rate(o),
+        input: scope_core::decode_menu::input_name(o),
+        proto: scope_core::decode_menu::protocol(o),
         first: &entries[..entries.len().min(16)],
     }));
 }
@@ -42,7 +43,7 @@ pub(super) fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
     let counts = acq.shadow.hold().mask_counts();
     let u = acq.app.settings();
     out.say(reply::mask_status(
-        fpgamap::hold::HOLD_OPTIONS[u.hold() as usize],
+        scope_core::hold::HOLD_OPTIONS[u.hold() as usize],
         counts.tested,
         counts.failed,
         u.on_fail_stop(),

@@ -37,34 +37,34 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
         // a running self-cal or SCAL GAIN owns the acquisition (its own setups), so no record read-out then either; no
         // acquisition or a csv save between its take and pops = no read-out.
         screen_available: setup.is_some()
-            && !acq.acquire.readout().is_held(fpgamap::readout::Holder::Csv)
+            && !acq.acquire.readout().is_held(scope_core::readout::Holder::Csv)
             && !app.selfcal().active(),
         stopped,
-        status: Status::of(fpgamap::instrument::StatusFacts {
+        status: Status::of(scope_core::instrument::StatusFacts {
             stopped,
-            single: shown.sweep == fpgamap::acq::Sweep::Single,
-            auto_sweep: shown.sweep == fpgamap::acq::Sweep::Auto,
+            single: shown.sweep == scope_core::acq::Sweep::Single,
+            auto_sweep: shown.sweep == scope_core::acq::Sweep::Auto,
             triggered: engine.triggered(),
             roll: shown.acq().roll(shown.sweep, shown.xy),
         }),
         // HEAD DATALEN: the points the next CHn? returns (a running roll record: its written part; a cut
         // deep record: its written part; TAKE_LEN / TAKE_START / TAKE_REF of the last take, read only for those)
-        screen_len: fpgamap::window::SCREEN_POINTS
+        screen_len: scope_core::window::SCREEN_POINTS
             - if setup.is_some() {
                 let (rec, roll) = (engine.record(), shown.roll());
                 let part = if roll && rec.stopped {
-                    fpgamap::take::Partial::Whole
+                    scope_core::start::Partial::Whole
                 } else {
                     fpgamap::take::read_part(&mut *fpga, &shown.acq(), roll)
                 };
-                let (skip, tail) = fpgamap::start::screen_cut(&shown, &rec, part);
+                let (skip, tail) = scope_core::start::screen_cut(&shown, &rec, part);
                 skip + tail
             } else {
                 0
             },
         means: engine.trig_means(),
         fft_on: choices.runtime.fft.is_some(),
-        fft_size: choices.runtime.fft.unwrap_or(fpgamap::take::FftSize::K8),
+        fft_size: choices.runtime.fft.unwrap_or(scope_core::take::FftSize::K8),
         depth_override: acq.shadow.depth(),
         seg: {
             let (count, index, time_clocks) =

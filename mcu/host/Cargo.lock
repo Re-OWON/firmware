@@ -68,6 +68,7 @@ name = "dump-collect"
 version = "0.1.0"
 dependencies = [
  "fpgamap",
+ "scope-core",
 ]
 
 [[package]]
@@ -209,6 +210,7 @@ dependencies = [
  "dmm",
  "embedded-graphics",
  "fpgamap",
+ "scope-core",
 ]
 
 [[package]]
@@ -221,6 +223,7 @@ dependencies = [
  "embedded-graphics",
  "fpgamap",
  "png",
+ "scope-core",
  "ui",
 ]
 

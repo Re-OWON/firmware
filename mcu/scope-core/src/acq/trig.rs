@@ -312,7 +312,7 @@ pub struct TrigRegs {
     pub holdoff: u32,
     pub kind: u16,
     /// Serial value (`TrigQual::serial_word`) and decode options (`Setup::trig_decode`); the bus
-    /// write derives the rows (`fpgamap::serial_rows::trigger_rows`).
+    /// write derives the rows (`scope_core::serial_rows::trigger_rows`).
     pub serial: SerialWord,
     pub decode: PackedOptions,
 }

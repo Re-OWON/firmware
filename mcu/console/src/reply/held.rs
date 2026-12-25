@@ -48,10 +48,10 @@ pub struct DecodeStatus<'a> {
     /// `decode_menu::input_name`: CH1, CH2, or CH1+CH2 / CH2+CH1 (I2C / SPI).
     pub input: &'a str,
     /// The protocol: only a non-UART one adds `proto <name>` and kind tokens.
-    pub proto: fpgamap::decode_menu::Protocol,
+    pub proto: scope_core::decode_menu::Protocol,
     /// The first entries of the list (the reply shows <= 16 UART bytes, <= 8 tokens of another
     /// protocol).
-    pub first: &'a [fpgamap::decode_list::Entry],
+    pub first: &'a [scope_core::decode_list::Entry],
     /// The job's phase (`idle|range|decode|done`), why it has no key
     /// (`-|off|hold|nosetup|peak|inputoff|rate`).
     pub state: &'a str,
@@ -79,7 +79,7 @@ pub struct DecodeStatus<'a> {
 /// input is `CH1+CH2` / `CH2+CH1` (SCL / CLK first) for I2C / SPI, the baud 0 there; `n` and `err`
 /// count all entries / faulty ones.
 pub fn decode_status<'a>(s: &'a DecodeStatus<'a>) -> impl ReplyText + 'a {
-    use fpgamap::decode_menu::Protocol;
+    use scope_core::decode_menu::Protocol;
     raw::rec("DECODE", move |r| {
         r.ws(&words![s.on, s.held, s.done, s.n, s.err, s.baud]);
         r.tok(s.input);
@@ -97,7 +97,7 @@ pub fn decode_status<'a>(s: &'a DecodeStatus<'a>) -> impl ReplyText + 'a {
             for e in s.first.iter().take(8) {
                 r.ws(&[
                     u32::from(e.kind.wire_code())
-                        | u32::from(e.fault != fpgamap::decode_list::Fault::None) << 8,
+                        | u32::from(e.fault != scope_core::decode_list::Fault::None) << 8,
                     e.value,
                 ]);
             }
@@ -131,8 +131,8 @@ mod tests {
         assert_eq!(text(mask_status("Normal", 0, 0, false)), "%MASK Normal 0 0 0\r\n");
     }
 
-    use fpgamap::decode_list::{Entry, Fault, Kind};
-    use fpgamap::decode_menu::Protocol;
+    use scope_core::decode_list::{Entry, Fault, Kind};
+    use scope_core::decode_menu::Protocol;
 
     fn uart(bytes: &[u8]) -> std::vec::Vec<Entry> {
         bytes.iter().map(|&b| Entry::uart(0, 9, b, Fault::None)).collect()

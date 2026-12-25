@@ -10,7 +10,7 @@ use crate::pass::timers::key_acts;
 use crate::{Hw, acquire};
 use console::reply::keys as reply;
 use console::{KeyCmd, Line};
-use fpgamap::channel::ChannelId;
+use scope_core::channel::ChannelId;
 use ui::screen::{FftShown, LabelInputs, fft_label_of};
 
 /// Console lines of keys and acquisition control: KEY, KEY HOLD, ACQ, measurements, FFT, setup query.
@@ -53,7 +53,7 @@ pub(super) fn console_keys(
         KeyCmd::Measure(ch) => measure_reply(out, acq, ch),
         KeyCmd::FftQuery => fft_query_reply(out, acq),
         KeyCmd::Fft(on) => {
-            let view = fpgamap::fft::Fft { on, ..Default::default() };
+            let view = scope_core::fft::Fft { on, ..Default::default() };
             fft_view_apply(hw, ui, &files.saver.saved.selfcal, acq, &view);
             out.say(reply::fft(on));
         }
@@ -115,7 +115,7 @@ fn acquire_reply(
 fn measure_reply(out: &mut Line, acq: &AcqState, ch: ChannelId) {
     match (acq.app.acq_setup(), acq.app.meas_last()[ch.index()]) {
         (Some(setup), Some(u)) => out.say(reply::meas_report(|out| {
-            fpgamap::measure::report(out, ch, &u, setup, acq.app.settings().probe(ch.index()))
+            scope_core::measure::report(out, ch, &u, setup, acq.app.settings().probe(ch.index()))
         })),
         (Some(_), None) => out.say(reply::meas_channel_off()),
         (None, _) => out.say(reply::meas_no_acq()),

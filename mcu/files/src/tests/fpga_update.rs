@@ -6,10 +6,10 @@ use super::{Ram, file, fsck_clean, ram, without};
 use crate::fpga_update::{ConfigFlash, Step, TRIES, Update, WriteError};
 use crate::package::{FILE_NAME, Finish, finish_update};
 use fat::{Sector, Volume};
-use fpgamap::crc::crc32;
 use fpgamap::image::{
     BLOCK, EXPECTED, HEADER_BYTES, SLOT_B, SPI1_SIZE, erase_ok, is_own_image, program_ok,
 };
+use scope_core::crc::crc32;
 use settings::update_file::{HEADER, MAGIC, VERSION};
 
 /// Two blocks, the last page and the last sector not full.

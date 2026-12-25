@@ -4,6 +4,7 @@ app	dmm	dep
 app	fat	dev
 app	fpga-model	dev
 app	fpgamap	dep
+app	scope-core	dep
 app	scpi	dep
 app	scpi	dev
 app	settings	dep
@@ -27,11 +28,13 @@ drivers	fat	dep
 drivers	sessionguard	dep
 drivers	usbmsc	dep
 dump-collect	fpgamap	dep
+dump-collect	scope-core	dep
 files	dmm	dep
 files	fat	dep
 files	fpga-model	dev
 files	fpgamap	dep
 files	fpgamap	dev
+files	scope-core	dep
 files	settings	dep
 fpga-model	regs	dep
 fpga-model	testdata/recorded	dev
@@ -50,6 +53,7 @@ fw	fat	dep
 fw	files	dep
 fw	fpga-model	dev
 fw	fpgamap	dep
+fw	scope-core	dep
 fw	scpi	dep
 fw	sessionguard	dep
 fw	settings	dep
@@ -61,6 +65,7 @@ host	console	dep
 host	dmm	dep
 host	dump-collect	dep
 host	fpgamap	dep
+host	scope-core	dep
 host	ui	dep
 scope-core	regs	dep
 scope-core	testdata/recorded	dev
@@ -73,6 +78,7 @@ ui	dump-collect	dev
 ui	fpga-model	dev
 ui	fpgamap	dep
 ui	fpgamap	dev
+ui	scope-core	dep
 ui	testdata/recorded	dev
 ui	ui	dev
 usbd	usbmsc	dev
