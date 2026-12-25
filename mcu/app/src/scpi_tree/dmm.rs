@@ -263,8 +263,8 @@ fn dmm_range_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     if index.is_none() && !switched && !target.low {
         return press_auto(i);
     }
-    // the frames of an earlier set's switch settle first, too
-    let settling = switched || i.dmm.switching_to().is_some();
+    // the frames of an earlier set's switch or auto range press settle first, too
+    let settling = switched || i.dmm.sets_settling();
     if !switched {
         i.dmm.key_pressed();
     }

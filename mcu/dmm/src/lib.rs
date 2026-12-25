@@ -14,7 +14,6 @@ pub mod stats;
 pub mod text;
 pub use session::{
     GOAL_PRESSES, GOAL_SETTLE_FRAMES, Link, Meter, Note, RangeGoal, SWITCH_SETTLE_FRAMES, Session,
-    SetKeys,
 };
 pub use stats::Stats;
 

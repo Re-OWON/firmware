@@ -673,8 +673,8 @@ fn restart_after_reload_resumes_the_function_a_set_asked_for() {
     assert_eq!(d.resume.map(|r| (r.target.func, r.range)), Some((Func::Dcv, Some(2))));
 }
 
-/// The function a `:DMM` set asked for counts until the frames after its own keys: the RANGE presses
-/// of a range goal that follow do not renew it, so a switch the chip refused stops counting.
+/// The function a `:DMM` set asked for counts until the frames after its own keys: the RANGE
+/// presses of a range goal that follow do not renew it, so a refused switch stops counting.
 #[test]
 fn a_range_goal_does_not_renew_the_function_asked_for() {
     use crate::{Input, State};
