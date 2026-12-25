@@ -33,7 +33,7 @@ LIMIT=1024
 ALLOWED='__cortex_m_rt_main'
 MAINMAX=2048
 MARGIN=4096     # free flash below STATUS_PAGE
-STACKMIN=$((65280 - 49972 - 1024))  # = 14284: RAM 0xFF00 less the statics budget (mcu/README.md, 49972 B) less the 1024 B guard (RECHECK-M2 N7:9: was typed as 14272)
+STACKMIN=$((65280 - 49972 - 1024))  # RAM less statics budget (mcu/README.md) less guard
 arm-none-eabi-objdump -d -C --no-show-raw-insn "$ELF" | awk -v lim=$LIMIT -v ok="$ALLOWED" -v mmax=$MAINMAX '
   /^[0-9a-f]+ <.*>:$/ { fn = $0; next }
   /sub(\.w|w)?[ \t]+sp, (sp, )?#[0-9]+/ {
