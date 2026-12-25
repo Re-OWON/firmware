@@ -92,10 +92,10 @@ pub(crate) fn pass_timed(
 pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
     let Pass { now, ms } = t;
     if w.acq.app.centre().pending() {
-        trigger_centre_pending(w.acq, w.ui, &mut hw.fpga, ms);
+        trigger_centre_pending(w.acq, w.ui, hw, ms);
     }
     if w.acq.app.selfcal().active() || w.acq.app.autoset().is_some() {
-        tasks_steps(w.acq, w.ui, w.files, &mut hw.fpga, ms);
+        tasks_steps(w.acq, w.ui, w.files, hw, ms);
     }
     if let Some(scanned) = w.acq.acquire.engine.take_scan() {
         tasks_store_phase(w.acq, w.files, scanned, ms);
@@ -110,17 +110,17 @@ pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
 /// The Self-cal and autoset steps of `pass_tasks` (one of them runs). Not named pass_*: cold
 /// (mcu/fw/memory.x); check 6 of the architecture gate keeps every main-loop pass_* hot.
 #[inline(never)]
-fn tasks_steps(
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    files: &mut FileState,
-    fpga: &mut impl fpgamap::Bus,
-    ms: u32,
-) {
-    if let Some((note, done)) = {
-        let (app, mut ports) = acq.app_view(&mut *fpga);
-        app.selfcal_step(&mut ports, ms)
-    } {
+fn tasks_steps(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, hw: &mut Hw, ms: u32) {
+    let ended = {
+        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+        let ended = app.selfcal_step(&mut ports, ms);
+        if page.shown {
+            ui.redraw.request();
+        }
+        ended
+    };
+    if let Some((note, done)) = ended {
         // Ended: Done stores the correction (the saver writes it), a failure keeps the stored one.
         let mut end = note;
         if let (true, Some(l)) = (done, acq.app.selfcal().last()) {
@@ -130,19 +130,20 @@ fn tasks_steps(
             // (take_scan). Not under a read-out or a running screenshot (scan_gate: Some = the
             // stored phase is kept; the correction is stored and the note as without a scan); a Go
             // preempts the shadow run.
-            if scan_gate_now(app::scangate::ScanEntry::SelfCalDone, acq, fpga).is_none() {
-                scan_preempt(fpga, &mut acq.shadow, &mut acq.shadow_loop);
+            if scan_gate_now(app::scangate::ScanEntry::SelfCalDone, acq, &mut hw.fpga).is_none() {
+                scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
                 acq.acquire.engine.rescan_phase();
             }
             if !files.saver.has_store() {
                 end = ui::selfcal_note::SelfCalNote::Unsaved;
             }
         }
-        selfcal_end(ui, end, &files.saver.saved.selfcal, acq, fpga);
+        selfcal_end(ui, end, &files.saver.saved.selfcal, acq, hw);
         ui.redraw.request();
     }
     let stepped = {
-        let (app, mut ports) = acq.app_view(&mut *fpga);
+        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
         app.autoset_step(&mut ports, &mut ui.note, ms)
     };
     if stepped {
