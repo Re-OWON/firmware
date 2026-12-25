@@ -31,6 +31,7 @@
 #![no_std]
 
 mod bus;
+mod interface_endpoints;
 mod mmio;
 pub mod registers;
 
@@ -267,8 +268,8 @@ impl<H: Hardware> Peripheral<H> {
     }
 
     /// The data toggles `toggles` (`EP_TOGGLE_RX` and / or `EP_TOGGLE_TX`) of the endpoints `endpoints` back to DATA0
-    /// (USB 2.0 9.4.5, CLEAR_FEATURE(ENDPOINT_HALT), and 9.1.1.5, SET_CONFIGURATION; stm32-usbd does neither; called by the bus at
-    /// the SETUP read). Writing the current DTOG value as the toggle mask flips it to 0.
+    /// (USB 2.0 9.4.5, CLEAR_FEATURE(ENDPOINT_HALT), and 9.1.1.5, SET_CONFIGURATION and
+    /// SET_INTERFACE; stm32-usbd does none of them; called by the bus at the SETUP read). Writing the current DTOG value as the toggle mask flips it to 0.
     pub fn reset_data_toggles(&self, endpoints: core::ops::Range<usize>, toggles: u16) {
         critical_section::with(|_| {
             for index in endpoints.start..endpoints.end.min(ENDPOINT_COUNT) {

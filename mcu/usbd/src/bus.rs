@@ -2,12 +2,15 @@
 // Copyright (c) 2018 Matti Virkkunen. Full licence text: lib.rs.
 //! `usb_device::bus::UsbBus` for the GD32F303 USBD.
 
+use core::cell::Cell;
+
+use critical_section::Mutex;
 use usb_device::bus::{PollResult, UsbBusAllocator};
 use usb_device::endpoint::{EndpointAddress, EndpointType};
 use usb_device::{Result, UsbDirection, UsbError};
 
+use crate::interface_endpoints::InterfaceEndpoints;
 use crate::registers::*;
-
 use crate::{Hardware, Latches, PACKET_RAM_SIZE, Peripheral};
 
 /// One packet buffer in packet RAM (USB-local byte address, size in bytes).
@@ -30,6 +33,7 @@ pub struct UsbBus<H: 'static> {
     endpoints: [Endpoint; ENDPOINT_COUNT],
     /// next free packet RAM byte (the descriptor table takes the first 8 B per endpoint)
     next_free_packet_ram: usize,
+    interfaces: Mutex<Cell<InterfaceEndpoints>>,
 }
 
 /// COUNTx_RX buffer-size bits for an OUT buffer of at least `size` bytes: (rounded size, BL_SIZE/NUM_BLOCK bits).
@@ -62,6 +66,7 @@ impl<H: Hardware> UsbBus<H> {
             peripheral,
             endpoints: [Endpoint::default(); ENDPOINT_COUNT],
             next_free_packet_ram: ENDPOINT_COUNT * 8,
+            interfaces: Mutex::new(Cell::new(InterfaceEndpoints::new())),
         })
     }
 
@@ -143,14 +148,27 @@ impl<H: Hardware> UsbBus<H> {
             Ok(count)
         });
         if setup && matches!(result, Ok(8)) {
+            self.update_interfaces(|interfaces| interfaces.setup_received(&buf[..8]));
             self.reset_toggles_for_request(&buf[..8]);
         }
         result
     }
 
-    /// USB 2.0 9.4.5 / 9.1.1.5 toggle resets (usb-device does neither) at the SETUP read, before
+    fn update_interfaces<R>(&self, change: impl FnOnce(&mut InterfaceEndpoints) -> R) -> R {
+        critical_section::with(|cs| {
+            let cell = self.interfaces.borrow(cs);
+            let mut interfaces = cell.get();
+            let result = change(&mut interfaces);
+            cell.set(interfaces);
+            result
+        })
+    }
+
+    /// USB 2.0 9.4.5 / 9.1.1.5 toggle resets (usb-device does none) at the SETUP read, before
     /// any class sees the request: `02 01 00 00 ep ..` CLEAR_FEATURE(ENDPOINT_HALT) = DATA0 for
-    /// that direction of endpoint 1..; `00 09 ..` SET_CONFIGURATION = DATA0 for all but endpoint 0.
+    /// that direction of endpoint 1..; `00 09 ..` SET_CONFIGURATION = DATA0 for all but endpoint 0;
+    /// `01 0b 00 00 if 00 ..` SET_INTERFACE = DATA0 for the endpoints of that interface
+    /// (usb-device refuses every alternate setting but 0, so another one resets nothing).
     /// Not in `set_stalled` (storage unstalls after every command status).
     fn reset_toggles_for_request(&self, setup: &[u8]) {
         let (endpoints, toggles) = match *setup {
@@ -159,6 +177,13 @@ impl<H: Hardware> UsbBus<H> {
                 (ep..ep + 1, if a & 0x80 != 0 { EP_TOGGLE_TX } else { EP_TOGGLE_RX })
             }
             [0x00, 0x09, ..] => (1..ENDPOINT_COUNT, EP_TOGGLE_RX | EP_TOGGLE_TX),
+            [0x01, 0x0b, 0, 0, interface, 0, ..] => {
+                let toggles = self.update_interfaces(|interfaces| interfaces.toggles(interface));
+                for (index, toggles) in toggles.into_iter().enumerate().skip(1) {
+                    self.peripheral.reset_data_toggles(index..index + 1, toggles);
+                }
+                return;
+            }
             _ => return,
         };
         self.peripheral.reset_data_toggles(endpoints, toggles);
@@ -340,6 +365,9 @@ impl<H: Hardware> usb_device::bus::UsbBus for UsbBus<H> {
         self.copy_to_packet_ram(buffer.address, buf);
         self.hw().write_packet_ram(descriptor_count_tx(index), buf.len() as u16);
         self.set_status_tx(index, EndpointStatus::Valid);
+        if index == 0 {
+            self.update_interfaces(|interfaces| interfaces.control_packet_loaded(buf));
+        }
         Ok(buf.len())
     }
 

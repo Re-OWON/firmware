@@ -521,66 +521,101 @@ impl<D: Device> Scpi<D> {
         params: &Params,
         responses: &mut Response,
     ) -> Result<(), UnitError> {
-        let eq = |s: &str| name.eq_ignore_ascii_case(s);
-        let takes_value = !query && (eq("ESE") || eq("SRE"));
-        if !takes_value {
-            // No common command here takes parameters: reject before anything executes.
-            params.done()?;
+        let (.., command) = COMMON_COMMANDS
+            .iter()
+            .find(|(known, is_query, _)| *is_query == query && known.eq_ignore_ascii_case(name))
+            .ok_or(Error::UNDEFINED_HEADER)?;
+        let mut params = *params;
+        let mut mask = 0;
+        if matches!(command, CommonCommand::SetEse | CommonCommand::SetSre) {
+            mask = params.integer()?;
         }
-        if query {
-            let value: i32 = if eq("ESR") {
-                i32::from(core::mem::take(&mut self.esr))
-            } else if eq("ESE") {
-                i32::from(self.ese)
-            } else if eq("SRE") {
-                i32::from(self.sre)
-            } else if eq("STB") {
-                i32::from(self.status_byte(false))
-            } else if eq("OPC") {
-                1
-            } else if eq("TST") {
-                device.self_test()
-            } else if eq("IDN") {
+        // before anything executes
+        params.done()?;
+        let mask = u8::try_from(mask).map_err(|_| Error::DATA_OUT_OF_RANGE)?;
+        let value = match command {
+            CommonCommand::SetEse => {
+                self.ese = mask;
+                return Ok(());
+            }
+            CommonCommand::SetSre => {
+                // bit 6 (RQS) of the SRE is ignored (488.2 11.3.2.3)
+                self.sre = mask & !STB_RQS;
+                return Ok(());
+            }
+            CommonCommand::Reset => {
+                device.reset();
+                return Ok(());
+            }
+            CommonCommand::Trigger => return Ok(device.trigger()?),
+            CommonCommand::ClearStatus => {
+                self.errors.clear();
+                self.esr = 0;
+                return Ok(());
+            }
+            CommonCommand::SetComplete => {
+                self.esr |= ESR_OPC;
+                return Ok(());
+            }
+            // commands execute sequentially: nothing pending to wait for
+            CommonCommand::Wait => return Ok(()),
+            CommonCommand::Identify => {
                 responses.begin();
                 let r = device.identify(responses);
                 responses.end();
                 return r.map_err(|_| UnitError::Out);
-            } else {
-                return Err(Error::UNDEFINED_HEADER.into());
-            };
-            responses.begin();
-            let r = write!(responses, "{value}");
-            responses.end();
-            return r.map_err(|_| UnitError::Out);
-        }
-        if takes_value {
-            let mut params = *params;
-            let v = params.integer()?;
-            params.done()?;
-            let v = u8::try_from(v).map_err(|_| Error::DATA_OUT_OF_RANGE)?;
-            if eq("ESE") {
-                self.ese = v;
-            } else {
-                // bit 6 (RQS) of the SRE is ignored (488.2 11.3.2.3)
-                self.sre = v & !STB_RQS;
             }
-        } else if eq("RST") {
-            device.reset();
-        } else if eq("TRG") {
-            device.trigger()?;
-        } else if eq("CLS") {
-            self.errors.clear();
-            self.esr = 0;
-        } else if eq("OPC") {
-            self.esr |= ESR_OPC;
-        } else if eq("WAI") {
-            // Commands execute sequentially: nothing pending to wait for.
-        } else {
-            return Err(Error::UNDEFINED_HEADER.into());
-        }
-        Ok(())
+            CommonCommand::EventStatus => i32::from(core::mem::take(&mut self.esr)),
+            CommonCommand::Ese => i32::from(self.ese),
+            CommonCommand::Sre => i32::from(self.sre),
+            // an answer of this message in front of this one waits in the output queue
+            CommonCommand::StatusByte => i32::from(self.status_byte(responses.last_text)),
+            CommonCommand::Complete => 1,
+            CommonCommand::SelfTest => device.self_test(),
+        };
+        responses.begin();
+        let r = write!(responses, "{value}");
+        responses.end();
+        r.map_err(|_| UnitError::Out)
     }
 }
+
+/// The common commands (IEEE 488.2) of every device.
+#[derive(Clone, Copy)]
+enum CommonCommand {
+    SetEse,
+    SetSre,
+    Reset,
+    Trigger,
+    ClearStatus,
+    SetComplete,
+    Wait,
+    Identify,
+    EventStatus,
+    Ese,
+    Sre,
+    StatusByte,
+    Complete,
+    SelfTest,
+}
+
+/// Name behind the `*`, true for the query form.
+const COMMON_COMMANDS: [(&str, bool, CommonCommand); 14] = [
+    ("ESE", false, CommonCommand::SetEse),
+    ("SRE", false, CommonCommand::SetSre),
+    ("RST", false, CommonCommand::Reset),
+    ("TRG", false, CommonCommand::Trigger),
+    ("CLS", false, CommonCommand::ClearStatus),
+    ("OPC", false, CommonCommand::SetComplete),
+    ("WAI", false, CommonCommand::Wait),
+    ("IDN", true, CommonCommand::Identify),
+    ("ESR", true, CommonCommand::EventStatus),
+    ("ESE", true, CommonCommand::Ese),
+    ("SRE", true, CommonCommand::Sre),
+    ("STB", true, CommonCommand::StatusByte),
+    ("OPC", true, CommonCommand::Complete),
+    ("TST", true, CommonCommand::SelfTest),
+];
 
 /// What `execute` / `resume` did with the message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

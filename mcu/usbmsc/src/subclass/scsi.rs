@@ -36,6 +36,8 @@ const PREVENT_ALLOW_MEDIUM_REMOVAL: u8 = 0x1E;
 const READ_10: u8 = 0x28;
 const READ_CAPACITY_10: u8 = 0x25;
 const READ_CAPACITY_16: u8 = 0x9E;
+/// Service action (byte 1, bits 0..4) of opcode 0x9E that reads the capacity.
+const READ_CAPACITY_16_ACTION: u8 = 0x10;
 const WRITE_10: u8 = 0x2A;
 
 /* MMC */
@@ -131,9 +133,11 @@ fn parse_cb(cb: &[u8]) -> ScsiCommand {
             ScsiCommand::PreventAllowRemoval { prevent: (cb[4] & 1) != 0 }
         }
         (READ_CAPACITY_10, _) => ScsiCommand::ReadCapacity10,
-        (READ_CAPACITY_16, 14..) => ScsiCommand::ReadCapacity16 {
-            alloc_len: u32::from_be_bytes([cb[10], cb[11], cb[12], cb[13]]),
-        },
+        (READ_CAPACITY_16, 14..) if cb[1] & 0x1f == READ_CAPACITY_16_ACTION => {
+            ScsiCommand::ReadCapacity16 {
+                alloc_len: u32::from_be_bytes([cb[10], cb[11], cb[12], cb[13]]),
+            }
+        }
         (READ_10, 9..) => ScsiCommand::Read {
             lba: u32::from_be_bytes([cb[2], cb[3], cb[4], cb[5]]),
             len: u16::from_be_bytes([cb[7], cb[8]]),
@@ -318,5 +322,16 @@ mod tests {
             parse_cb(&[MODE_SENSE_6]),
             ScsiCommand::Unknown { cmd } if cmd == MODE_SENSE_6
         ));
+    }
+
+    /// Opcode 0x9E carries many commands; byte 1 says which.
+    #[test]
+    fn parse_cb_another_service_action_is_not_read_capacity() {
+        let mut cb = [0u8; 16];
+        cb[0] = READ_CAPACITY_16;
+        cb[1] = 0x12; // GET LBA STATUS
+        assert!(matches!(parse_cb(&cb), ScsiCommand::Unknown { cmd } if cmd == READ_CAPACITY_16));
+        cb[1] = 0x10;
+        assert!(matches!(parse_cb(&cb), ScsiCommand::ReadCapacity16 { .. }));
     }
 }
