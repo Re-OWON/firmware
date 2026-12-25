@@ -101,6 +101,8 @@ pub struct Sweep {
     stop_hz: u32,
     /// The generator frequency at Go (restored at the end / Stop).
     restore_uhz: u64,
+    /// The generator frequency the sweep wrote last (`wrote`): another one is the user's.
+    written_uhz: u64,
     n: u16,
     i: u16,
     /// Fresh updates since the point's step (all) / with both bins at the point's tone.
@@ -123,6 +125,7 @@ impl Sweep {
             start_hz: 0,
             stop_hz: 0,
             restore_uhz: 0,
+            written_uhz: 0,
             n: 0,
             i: 0,
             seen: 0,
@@ -140,6 +143,7 @@ impl Sweep {
             start_hz,
             stop_hz,
             restore_uhz: gen_uhz,
+            written_uhz: gen_uhz,
             n,
             i: 0,
             seen: 0,
@@ -170,6 +174,16 @@ impl Sweep {
         let was = self.active;
         self.active = false;
         was.then_some(self.restore_uhz)
+    }
+
+    /// The generator now runs at `f_uhz` (the sweep wrote it, as the settings keep it).
+    pub fn wrote(&mut self, f_uhz: u64) {
+        self.written_uhz = f_uhz;
+    }
+
+    /// A running sweep whose generator frequency `f_uhz` is not the one it wrote (the user's).
+    pub fn moved(&self, f_uhz: u64) -> bool {
+        self.active && f_uhz != self.written_uhz
     }
 
     /// The generator frequency at Go.

@@ -84,8 +84,13 @@ impl App {
         if !self.settings.trend() {
             self.bode.release();
         }
-        // Stop, Trend off, or the output went off (GEN screen, SCPI): the sweep ends here
-        if !go || !self.settings.trend() || (self.bode.active() && !self.gen.on) {
+        // Stop, Trend off, the output went off (GEN screen, SCPI) or the user set another
+        // frequency: the sweep ends here
+        if !go
+            || !self.settings.trend()
+            || (self.bode.active() && !self.gen.on)
+            || self.bode.moved(self.gen.f_uhz())
+        {
             self.bode_end(ports);
             return None;
         }
@@ -152,17 +157,19 @@ impl App {
         self.bode_end(ports);
     }
 
-    /// Ends a running sweep (Stop, output found off, a refused point, `App::idle_for_selfcal`,
-    /// `Start::ImageLoaded`): run bit cleared, the Go frequency back. Output off: the frequency
-    /// goes into the settings only (the next output-on writes it all); output on: through the
-    /// generator write, which a file load refuses: then the sweep stays and the first tick after
-    /// the load ends it. Never switches the output on.
+    /// Ends a running sweep (Stop, output found off, a refused point, a frequency the user set,
+    /// `App::idle_for_selfcal`, `Start::ImageLoaded`): run bit cleared, the Go frequency back (not
+    /// over the user's own). Output off: the frequency goes into the settings only (the next
+    /// output-on writes it all); output on: through the generator write, which a file load refuses:
+    /// then the sweep stays and the first tick after the load ends it. Never switches the output
+    /// on.
     pub(crate) fn bode_end<P: Ports>(&mut self, ports: &mut P) {
         self.settings.set_bode_running(false); // also a Go whose first tick has not run yet
         if self.gen.on && ports.arb_loading() {
             return;
         }
-        if let Some(f) = self.bode.stop() {
+        let moved = self.bode.moved(self.gen.f_uhz());
+        if let Some(f) = self.bode.stop().filter(|_| !moved) {
             if self.gen.on {
                 self.bode_gen(ports, f, false);
             } else {
@@ -176,7 +183,10 @@ impl App {
         let mut next = *self.gen;
         next.set(Field::Freq, f_uhz as i64);
         next.on |= on;
-        self.apply(Command::Gen(next), ports).is_ok()
+        let written = self.apply(Command::Gen(next), ports).is_ok();
+        // a refused write leaves its frequency in the settings: still the sweep's
+        self.bode.wrote(self.gen.f_uhz());
+        written
     }
 }
 
@@ -286,6 +296,38 @@ mod tests {
             assert!(u.app.bode.active() && u.app.settings.trend() && u.app.settings.math() == 0);
             assert_eq!(u.note.text(), None);
         }
+    }
+
+    /// A generator frequency the user sets mid-sweep (key, SCPI: `Command::Gen`) ends the sweep: no
+    /// gap point, and neither the next point nor the way back writes over it. Stop in the same pass
+    /// as the change keeps it too.
+    #[test]
+    fn a_frequency_the_user_sets_mid_sweep_ends_it_and_stays() {
+        let set_freq = |u: &mut Unit, f: i64| {
+            let mut next = *u.app.gen;
+            next.set(Field::Freq, f);
+            assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine), Ok(true));
+        };
+        let mut u = go();
+        tick(&mut u, false);
+        assert!(point(&mut u).is_some());
+        set_freq(&mut u, 3_000_000_000);
+        for _ in 0..3 {
+            assert_eq!(feed(&mut u, 3_000_000_000), None, "no point, no gap");
+        }
+        assert!(!u.app.bode.active() && !u.app.settings.bode_running(), "the sweep ended");
+        assert_eq!(u.app.gen.f_uhz(), 3_000_000_000, "the user's frequency stays");
+        let mut u = go();
+        tick(&mut u, false);
+        assert!(point(&mut u).is_some());
+        set_freq(&mut u, 3_000_000_000);
+        u.app.settings.set_bode_running(false);
+        tick(&mut u, false);
+        assert_eq!(
+            u.app.gen.f_uhz(),
+            3_000_000_000,
+            "Stop in the same pass: not the one before Go"
+        );
     }
 
     /// Stop while a file load runs: the generator refuses the way back until the load ends; then
