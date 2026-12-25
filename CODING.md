@@ -73,7 +73,8 @@ stack frame is above 1 KB, placement is by the `memory.x` patterns. Renaming a f
 `memory.x` names changes the pattern too.
 
 R7 A new external crate, workspace feature or `link_section`, or an edit under `vendor/`:
-only with the maintainer's yes.
+only with the maintainer's yes. Forwarding an existing feature (`debug-cmds`, `test-support`,
+`host-collect`) to another own crate needs none.
 
 ## Amaranth (`fpga/`)
 
