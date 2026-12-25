@@ -34,6 +34,8 @@ usbd = { path = "../usbd", default-features = false }
 usb-device = "0.3.3"
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
 critical-section = { version = "1", features = ["std"] }
+# tests_rescue_usb.rs: the drive handler of the rescue (`Disk::handle`) on the flash and port doubles
+drivers = { path = "../drivers", features = ["mass-storage", "test-support"] }
 
 [features]
 # Variant R: System key held at power-on (or no valid app) = USB mass storage of drive 1:. Without it = variant N.
