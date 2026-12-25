@@ -23,3 +23,27 @@ impl Fit {
         Some(crate::num::div_i128(rel, n * b.abs()) as i64)
     }
 }
+
+impl PairEdges {
+    /// The verdict on a record of `end` steps with the edges `r`. A part can be missing only when
+    /// it is shorter than 4 steps, and one that is found then reads 6 steps at most (three pairs).
+    /// So a part missed between long ones is a glitch or noise at a slow edge, and the edges are
+    /// those of the signal. When high and low parts are both that short, the parts found can be
+    /// long ones made of several: then a third of the pairs or more are crossed.
+    // Use: once per record.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub(super) fn missed(&self, r: &TimingResult, end: i32) -> Option<MissedCycles> {
+        let short = |widths: Sums| widths.mean().map(|w| w <= 6 * SUB);
+        let (high, low) = (short(r.high), short(r.low));
+        let short = high == Some(true) || low == Some(true) || high.is_none() && low.is_none();
+        let crossed = i32::from(self.crossed);
+        if !self.lost || !(short || crossed * 6 >= end) {
+            return None;
+        }
+        // four times the mean distance of the crossed pairs
+        let gap = 4 * end / crossed.max(1);
+        let throughout = self.first.max(end - self.last) <= gap;
+        Some(MissedCycles { crossed: self.crossed, throughout })
+    }
+}

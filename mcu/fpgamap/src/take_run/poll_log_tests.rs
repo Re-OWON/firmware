@@ -76,7 +76,7 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
         text.insert_str(done, ", math: false");
     }
     // the timing result's `pairs` flag (PEAK pair read) was not there
-    text = text.replace(", pairs: false", "").replace(", pairs: true", "");
+    text = text.replace(", missed: None", "");
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));
     for step in scope_core::take::ComputeStep::ALL {

@@ -26,9 +26,9 @@ pub struct TimingResult {
     pub low: Sums,
     pub rise: Sums,
     pub fall: Sums,
-    /// The record was read as PEAK pairs (`Timing::with_pairs`): every state lasts at least 2
-    /// steps.
-    pub pairs: bool,
+    /// The pairs of a PEAK record tell that cycles are missing between the edges
+    /// (`PairEdges::missed`); None in a record without pairs.
+    pub missed: Option<MissedCycles>,
 }
 
 impl TimingResult {
@@ -37,17 +37,14 @@ impl TimingResult {
         ((self.last_rise - self.first_rise).max(0) as u64, u64::from(self.rising).saturating_sub(1))
     }
 
-    /// Whole cycles are missing between the edges: below 2.3 steps per period (near two) some stay
-    /// inside the hysteresis band, so the count is too low and the widths are too long (a sine of
-    /// 2.08 steps read as 2.27). A PEAK pair record is read as (m, m) pairs, whose mid swing is
-    /// smaller than the levels of the same pairs: cycles are lost for true periods of 4.0 to 4.75
-    /// steps and read 4.9 to 6.07 (a sine of 4.16 steps read as 5.78; 4.8 steps and more read
-    /// right). A pair record therefore refuses a period below 6.2 steps. False with fewer than two
-    /// rising edges: there is no period to judge, and the width of a single pulse is right.
+    /// Whole cycles are missing between the edges, so the count is too low and the widths are too
+    /// long. The pairs of a PEAK record tell it (`missed`). Without pairs it is so below 2.3 steps
+    /// per period: near two some cycles stay inside the hysteresis band (a sine of 2.08 steps
+    /// reads 2.27). False with fewer than two rising edges in a record without pairs: there is no
+    /// period to judge, and the width of a single pulse is right.
     fn misses_cycles(&self) -> bool {
         let (span, periods) = self.rise_span();
-        let min_period_tenths = if self.pairs { 62 } else { 23 };
-        span * 10 < periods * min_period_tenths * SUB as u64
+        self.missed.is_some() || span * 10 < periods * 23 * SUB as u64
     }
 
     /// Time from the first to the last rising edge (1/256 steps, > 0) and the number of periods in it (>= 1).
@@ -64,6 +61,16 @@ impl TimingResult {
     /// The widths of the low parts; None with missed cycles.
     pub fn low_widths(&self) -> Option<Sums> {
         (!self.misses_cycles()).then_some(self.low)
+    }
+
+    /// The 10 % to 90 % times of the rising edges; None where the pairs tell of missed cycles.
+    pub fn rise_times(&self) -> Option<Sums> {
+        self.missed.is_none().then_some(self.rise)
+    }
+
+    /// The 90 % to 10 % times of the falling edges; None where the pairs tell of missed cycles.
+    pub fn fall_times(&self) -> Option<Sums> {
+        self.missed.is_none().then_some(self.fall)
     }
 
     /// Period in whole 1/256 steps (>= 2 rising edges).
@@ -245,6 +252,78 @@ fn toward(rising: bool, v: i16) -> i16 {
     if rising { v } else { -v }
 }
 
+/// A PEAK record in which cycles are missing between the edges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MissedCycles {
+    /// Pairs that hold a whole crossing (at most half the 65535 samples of a read).
+    pub crossed: u16,
+    /// They lie all over the record: the signal is one from its start to its end.
+    pub throughout: bool,
+}
+
+impl MissedCycles {
+    /// Upper bound of the period (steps) in a record of `n` steps: a period holds a crossed pair
+    /// or more, and two of its distances leave room for one whose crossings fall between pairs.
+    pub fn longest_period(self, n: u32) -> u32 {
+        2 * n / u32::from(self.crossed.max(1))
+    }
+}
+
+/// The crossings inside the pairs of a PEAK record. A pair that reaches both mid - hyst / 2 and
+/// mid + hyst / 2 (a crossed pair) holds at least one edge, while its middle m names one state at
+/// most. Half of hyst: in a signal of few codes the peak in a pair can stay below hyst. So from one
+/// uncrossed pair with a state to the next, the states of m change at least as often as
+/// there are crossed pairs, or a part of the signal is missing between the edges.
+#[derive(Clone, Copy, Debug, Default)]
+struct PairEdges {
+    /// The state of the last m beyond mid +- hyst (true = high).
+    high: Option<bool>,
+    /// Crossed pairs less changes of the state since the last uncrossed pair with a state.
+    open: u8,
+    lost: bool,
+    crossed: u16,
+    /// First and last crossed pair (its first step).
+    first: i32,
+    last: i32,
+}
+
+impl PairEdges {
+    /// The pair (`lo`, `hi`) with the middle `m` at step `k` (levels and codes x 2).
+    #[inline(always)]
+    fn add(&mut self, lv: Thresholds, k: i32, [lo, m, hi]: [i16; 3]) {
+        let (below, above) = (lv.mid - lv.hyst, lv.mid + lv.hyst);
+        let crossed = lo <= lv.mid - lv.hyst / 2 && hi >= lv.mid + lv.hyst / 2;
+        let state = if m >= above {
+            Some(true)
+        } else if m <= below {
+            Some(false)
+        } else {
+            None
+        };
+        if crossed {
+            if self.crossed == 0 {
+                self.first = k;
+            }
+            self.last = k;
+            self.crossed += 1;
+            self.open += 1;
+        }
+        if state.is_some() && state != self.high {
+            // the first state of the record: the edge before it has no counterpart
+            self.open = if self.high.is_some() { self.open.saturating_sub(1) } else { 0 };
+            self.high = state;
+        }
+        if self.open >= 2 {
+            self.lost = true;
+            self.open = 1;
+        }
+        if !crossed && state.is_some() {
+            self.lost |= self.open > 0;
+            self.open = 0;
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
     lv: Thresholds,
@@ -262,6 +341,7 @@ pub struct Timing {
     /// (`add_pairs`); `pair_min` = the pair's first code when a chunk ended inside a pair.
     pairs: bool,
     pair_min: Option<i16>,
+    pair_edges: PairEdges,
     /// `zone_thresholds(lv)`: the zone fast path of `add_samples`.
     th: [i16; 7],
 }
@@ -334,6 +414,7 @@ impl Timing {
             r: TimingResult::default(),
             pairs: false,
             pair_min: None,
+            pair_edges: PairEdges::default(),
             th: zone_thresholds(&lv),
         }
     }
@@ -378,18 +459,27 @@ impl Timing {
         reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
     )]
     fn add_pairs(&mut self, pops: &[u8]) {
-        let mid = |lo: i16, c: i16| ((lo + c) >> 1) as i8 as u8;
+        let lv = self.lv;
+        let read = |edges: &mut PairEdges, k: i32, lo: i16, hi: i16| {
+            let m = (lo + hi) >> 1;
+            edges.add(lv, k, [2 * lo, 2 * m, 2 * hi]);
+            m as i8 as u8
+        };
         let mut pops = pops;
         if let Some(lo) = self.pair_min {
             let Some((&p, rest)) = pops.split_first() else { return };
             self.pair_min = None;
-            self.add_samples(&[mid(lo, i16::from(p as i8)); 2]);
+            let m = read(&mut self.pair_edges, self.k, lo, i16::from(p as i8));
+            self.add_samples(&[m; 2]);
             pops = rest;
         }
         let mut stage = [0u8; PAIR_STAGE];
         for chunk in pops.chunks(PAIR_STAGE) {
+            let mut k = self.k;
             for (d, pair) in stage.as_chunks_mut::<2>().0.iter_mut().zip(chunk.chunks_exact(2)) {
-                let m = mid(i16::from(pair[0] as i8), i16::from(pair[1] as i8));
+                let (lo, hi) = (i16::from(pair[0] as i8), i16::from(pair[1] as i8));
+                let m = read(&mut self.pair_edges, k, lo, hi);
+                k += 2;
                 d[0] = m;
                 d[1] = m;
             }
@@ -623,7 +713,7 @@ impl Timing {
         // at most one edge is pending (an opposite confirm closes the other first)
         self.close(true, self.prev);
         self.close(false, self.prev);
-        self.r.pairs = self.pairs;
+        self.r.missed = self.pair_edges.missed(&self.r, self.k);
         self.r
     }
 }
@@ -749,46 +839,93 @@ mod tests {
         }
     }
 
-    /// A PEAK record of a sine of 4 to 9 steps (each pair = (min, max) over its 2 samples, read
-    /// as (m, m)): the period of every setting is shown within 3 % or not at all, and from 6.2
-    /// steps on it is shown. Periods of 4.0 to 4.75 steps read 4.9 to 6.07 without the pair guard
-    /// (4.16 read as 5.78).
+    /// The levels and the timing of a PEAK record of `n` samples of the generator `f` (code at a
+    /// time in steps): each pair = (min, max) over the time of its 2 samples.
+    fn peak_record(n: usize, f: impl Fn(f64) -> f64) -> (SignalLevels, TimingResult) {
+        const SUBS: usize = 16;
+        let pops: Vec<u16> = (0..n / 2)
+            .flat_map(|k| {
+                let (lo, hi) = (0..SUBS)
+                    .map(|j| f(2.0 * (k as f64 + j as f64 / SUBS as f64)))
+                    .fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
+                [lo, hi].map(|v| i16::from(v.round() as i8) as u16)
+            })
+            .collect();
+        let mut l = LevelHistogram::default();
+        pops.chunks(2048).for_each(|c| l.add(c));
+        let l = l.finish().unwrap();
+        let t = Thresholds::of(&l).map(|lv| {
+            let mut t = Timing::with_pairs(lv, true);
+            pops.chunks(63).for_each(|c| t.add(&kept_codes(c)));
+            t.finish()
+        });
+        (l, t.unwrap_or_default())
+    }
+
+    /// Periods from 2.0 to 40 steps, the fast ones close together.
+    fn peak_periods() -> impl Iterator<Item = f64> {
+        let fine = (0..120).map(|i| 2.0 + 0.1 * f64::from(i));
+        fine.chain((0..54).map(|i| 14.0 + 0.4833 * f64::from(i)))
+    }
+
+    const PEAK_PHASES: [f64; 4] = [0.0, 0.13, 0.5, 0.71];
+
+    /// The period `t` shows (steps).
+    fn shown(t: &TimingResult) -> Option<f64> {
+        t.periods().map(|(span, n)| span as f64 / n as f64 / SUB as f64)
+    }
+
+    /// The period of a PEAK record is shown within 3 % or not at all, from 2 steps per period on:
+    /// a sine, and squares and pulses that are high or low for 50, 30 and 10 % of it. With 4 steps
+    /// in each part (a sine: 6) it is always shown.
     #[test]
-    fn peak_sine_period_is_right_or_not_shown() {
-        for amp in [20.0, 60.0, 100.0] {
-            for ph in [0.0, 0.37, 0.71] {
-                for period in (0..100).map(|i| 4.0 + 0.05 * f64::from(i)) {
-                    let x: Vec<i8> = (0..N / 2)
-                        .flat_map(|k| {
-                            let at = |j: usize| {
-                                amp * (2.0 * PI * (ph + 2.0 * k as f64 + j as f64 / 8.0) / period)
-                                    .sin()
-                            };
-                            let (lo, hi) = (0..16)
-                                .map(at)
-                                .fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
-                            [lo.round() as i8, hi.round() as i8]
-                        })
-                        .collect();
-                    let pops: Vec<u16> = x.iter().map(|&c| i16::from(c) as u16).collect();
-                    let mut l = LevelHistogram::default();
-                    pops.chunks(2048).for_each(|c| l.add(c));
-                    let lv = Thresholds::of(&l.finish().unwrap()).unwrap();
-                    let mut t = Timing::with_pairs(lv, true);
-                    pops.chunks(64).for_each(|c| t.add(&kept_codes(c)));
-                    let t = t.finish();
-                    let shown = t.periods().map(|(span, n)| span as f64 / n as f64 / SUB as f64);
-                    let name = format!("amp {amp} phase {ph} period {period:.2}");
-                    if let Some(got) = shown {
-                        assert!((got - period).abs() <= 0.03 * period, "{name}: shown {got}");
-                    } else {
-                        assert!(period < 6.2, "{name}: not shown");
+    fn peak_period_is_right_or_not_shown() {
+        let (mut wrong, mut hidden) = (Vec::new(), Vec::new());
+        for (duty, amp) in
+            [0.0, 0.5, 0.3, 0.1, 0.7, 0.9].map(|d| [4.0, 20.0, 119.0].map(|a| (d, a))).concat()
+        {
+            for (period, ph) in peak_periods().flat_map(|p| PEAK_PHASES.map(|ph| (p, ph))) {
+                let t = peak_record(2000, |t| {
+                    let x = t / period + ph;
+                    match duty {
+                        0.0 => amp * (2.0 * PI * x).sin(),
+                        _ if x.fract() < duty => amp,
+                        _ => -amp - 1.0,
                     }
-                    if t.rising >= 2 {
-                        assert_eq!(t.high_widths().is_some(), shown.is_some(), "{name}: widths");
+                })
+                .1;
+                let name = format!("duty {duty} amp {amp} period {period:.2} phase {ph}");
+                let part = if duty == 0.0 { 0.5 } else { duty.min(1.0 - duty) } * period;
+                match shown(&t) {
+                    Some(got) if (got - period).abs() > 0.03 * period => {
+                        wrong.push(format!("{name}: shown {got:.2}"));
                     }
+                    None if part >= 4.0 && !(duty == 0.0 && part < 6.0) => hidden.push(name),
+                    _ => {}
                 }
             }
+        }
+        assert!(wrong.is_empty(), "{} wrong: {:?}", wrong.len(), &wrong[..wrong.len().min(12)]);
+        assert!(hidden.is_empty(), "not shown: {hidden:?}");
+    }
+
+    /// A part missed between long ones is no missed cycle: a square of 100 steps with a glitch in
+    /// a high part, and noise at the slow edges of a sine, keep the period and the edge times.
+    #[test]
+    fn peak_glitch_and_noise_keep_the_period_of_a_slow_signal() {
+        let glitch = |t: f64| {
+            if (t % 100.0 < 50.0) != (520.0..520.3).contains(&t) { 60.0 } else { -60.0 }
+        };
+        let noisy = |t: f64| {
+            20.0 * (2.0 * PI * t / 400.0).sin() + 3.0 * ((t * 8.0).round() * 12.9898).sin()
+        };
+        for (name, t, period) in [
+            ("glitch", peak_record(4000, glitch).1, 100.0),
+            ("noise", peak_record(4000, noisy).1, 400.0),
+        ] {
+            let got = shown(&t).unwrap_or_else(|| panic!("{name}: not shown"));
+            assert!((got - period).abs() <= 0.01 * period, "{name}: {got}");
+            assert!(t.high_widths().is_some() && t.rise_times().is_some(), "{name}: {t:?}");
         }
     }
 
@@ -1259,7 +1396,7 @@ mod tests {
                 t.add(&c[..0]);
                 t.add(c);
             }
-            assert_eq!(t.finish(), TimingResult { pairs: true, ..want }, "chunks of {size}");
+            assert_eq!(t.finish(), want, "chunks of {size}");
             assert_eq!(
                 t.pair_min,
                 Some(i16::from(pops[3000] as i8)),
@@ -1727,7 +1864,7 @@ mod tests {
 
     /// The Debug text of a `TimingResult` as recorded before its `pairs` field existed.
     fn without_pairs_field(text: String) -> String {
-        text.replace(", pairs: false", "").replace(", pairs: true", "")
+        text.replace(", missed: None", "")
     }
 
     /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048 and 333)

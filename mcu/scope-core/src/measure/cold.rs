@@ -37,7 +37,8 @@ pub fn pair_value(
 
 impl Update {
     /// Mean in milli-codes relative to the GND marker `pos` (px = codes): the take mean, bounded
-    /// by the running mean when the record has a period. The record is decimated from the same
+    /// by the running mean when the record has a period or a bound of it (`longest_period_ps`). The
+    /// record is decimated from the same
     /// clock as a phase-locked input (e.g. the own generator): a period of a whole number of
     /// samples puts the edges at one fixed phase in every record, so the exact take sum is off by
     /// (duty step) x pkpk (20 kHz square at 500 kSa/s: 13 / 12 samples, +4.8 codes, aliasing) and
@@ -52,6 +53,18 @@ impl Update {
         self.mean_milli_code_at(setup.acq().derive().rate_milli_sps(), setup.ch[ch.index()].pos)
     }
 
+    /// The period of the record, or an upper bound of it for a PEAK record with missed cycles all
+    /// over it (`MissedCycles::longest_period`); None = no edges that repeat.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub(super) fn longest_period_ps(&self, rate_milli_sps: u64) -> Option<u64> {
+        let missed = || self.timing?.missed.filter(|m| m.throughout);
+        self.period_ps(rate_milli_sps).or_else(|| {
+            let steps = missed()?.longest_period(self.levels.n);
+            sub_steps_ps(i64::from(steps) * SUB, rate_milli_sps)
+        })
+    }
+
     /// The record and the running mean can be of one stationary signal: then the bound may move
     /// the mean `take` of the record (milli-codes about `pos`) by `moved`. The running mean
     /// covers `RUN_MEAN_PS` before the take, a record may cover a burst in it, an input that went
@@ -59,10 +72,11 @@ impl Update {
     /// or not:
     /// - Its edges cover it: no more than two periods before the first or after the last rising
     ///   edge (a stationary signal has one there, and the part of an edge at the end of the
-    ///   record).
+    ///   record), or crossed pairs all over it (`MissedCycles::throughout`).
     /// - `moved` is not more than what the sampling of a periodic signal can do to the mean. Of
     ///   each period a sample time at each edge can count for the wrong level: pkpk x 1 step /
-    ///   period, in a PEAK record x 2, as an element there is two steps. And a record of `end`
+    ///   period, in a PEAK record x 2, as an element there is two steps; with missed cycles
+    ///   pkpk x 1 step for each crossed pair. And a record of `end`
     ///   that holds a partial period is off by a x b / pkpk x period / end at most (a = max -
     ///   mean, b = mean - min).
     ///
@@ -70,22 +84,30 @@ impl Update {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn run_mean_is_of_the_record(&self, take: i32, moved: i32, pos: i32) -> bool {
-        let Some((timing, (span, periods))) = self.timing.and_then(|t| Some((t, t.periods()?)))
-        else {
-            return false;
-        };
+        let Some(timing) = self.timing else { return false };
         let l = &self.levels;
-        let (period, end) = ((span / periods) as i64, i64::from(l.n.max(1)) * SUB);
-        if timing.first_rise.max(end - timing.last_rise) > 2 * period {
-            return false;
-        }
-        let pkpk = i64::from(l.pkpk().max(1)) * 1000;
+        let (n, pkpk) = (l.n.max(1), i64::from(l.pkpk().max(1)) * 1000);
+        let end = i64::from(n) * SUB;
+        let (period, edges) = match (timing.missed, timing.periods()) {
+            (Some(m), _) if m.throughout => {
+                let period = i64::from(m.longest_period(n)) * SUB;
+                (period, pkpk * i64::from(m.crossed) / i64::from(n))
+            }
+            (None, Some((span, periods))) => {
+                let period = (span / periods) as i64;
+                if timing.first_rise.max(end - timing.last_rise) > 2 * period {
+                    return false;
+                }
+                (period, pkpk * 2 * SUB / period)
+            }
+            _ => return false,
+        };
         // a x b / pkpk is at most pkpk / 4, so its product with a period of the record fits
         let sides = |mean: i32| {
             let mean = i64::from(mean + pos * 1000);
             (i64::from(l.max) * 1000 - mean).max(0) * (mean - i64::from(l.min) * 1000).max(0)
         };
         let partial = sides(take).max(sides(take + moved)) / pkpk * period / end;
-        i64::from(moved.abs()) <= pkpk * 2 * SUB / period + partial
+        i64::from(moved.abs()) <= edges + partial
     }
 }
