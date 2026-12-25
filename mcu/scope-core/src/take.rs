@@ -2378,6 +2378,7 @@ mod tests {
         assert!(!p.overdue());
         p.ran(u32::MAX, false);
         p.ran(u32::MAX, false);
+        p.ran(2, false); // wrapping_add would be back at 0 here
         assert!(p.overdue(), "saturating");
     }
 

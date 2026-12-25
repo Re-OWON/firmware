@@ -31,7 +31,7 @@
 //!   panned outside the window, a non-edge trigger type) = the nominal start, the window exactly as
 //!   without alignment.
 //! - Every lane is drawn with the trigger lane's skip (CH1 / CH2 keep their relative timing): the
-//!   take plan pops the trigger lane first (`take::Plan::set_display_first`).
+//!   take plan pops every lane in one pass, with the trigger lane's skip.
 //! - The FPGA needs no trigger-fraction register for the centred trigger; a trigger panned more
 //!   than SPARE samples outside the window is not aligned (its samples are not read): a
 //!   trigger-fraction register or an extra take would cover that case.

@@ -119,7 +119,7 @@ pub struct GenMod {
     dev_hz: u32,
 }
 
-/// Highest noise level (gen_mode [5:3]).
+/// Highest noise level (gen_mode [4:2]).
 pub const NOISE_MAX: u8 = 7;
 const NOISE_SHIFT: u32 = 2;
 

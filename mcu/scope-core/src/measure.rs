@@ -5,7 +5,7 @@
 //! period is 1 / `AcqDerived::rate_milli_sps`. Amplitudes are ADC codes (1 code = 1 screen pixel)
 //! relative
 //! to the screen centre; level values count from the channel's GND marker (`Setup::ch[c].pos`).
-//! The arithmetic is integer with rounding.
+//! The arithmetic is integer with rounding (`milli_code_to_uv` truncates toward zero, up to 1 uV).
 use crate::channel::ChannelId;
 use crate::meas_stream::{SUB, SignalLevels, Sums, TimingResult};
 use crate::user::Probe;
@@ -817,7 +817,7 @@ mod tests {
             stats: StatsRaw { events: 0x3FF_FFFF, ticks: 0x7FF_FFFF },
         };
         let mut worst = 0;
-        for tb in 0..35 {
+        for tb in 0..crate::acq::TIMEBASES as u8 {
             for range in [crate::fe::RANGE_MIN, crate::fe::RANGE_MAX] {
                 for pos in [-128, 127] {
                     let mut setup = crate::setup::Setup::default();
