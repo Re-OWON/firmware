@@ -27,6 +27,7 @@ PROBES = [
     ('arch', 'use cortex_m::interrupt;\n', None),
     # a label that is not in the manual
     ('manual', 'const GATE_PROBE: &str = "Zzyzx gate label";\n', 'mcu/ui/src/softkeys.rs'),
+    ('manual', 'const GATE_PROBE: &str = "Zzyzx gate/label";\n', 'mcu/ui/src/softkeys.rs'),
 ]
 
 
