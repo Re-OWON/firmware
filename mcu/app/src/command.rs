@@ -518,7 +518,7 @@ impl App {
                 let outcome = self.restart(ports, s);
                 if self.acq_setup.is_some() {
                     *self.user = s;
-                    self.settings.follow_setup(&s); // the next menu apply keeps its Segments and Invert
+                    self.settings.follow_setup(&s); // the next menu apply keeps them
                 }
                 outcome
             }
@@ -542,7 +542,7 @@ impl App {
         let before = self.mode;
         self.mode = next;
         if (next == Mode::Dmm) != (before == Mode::Dmm) {
-            // a request the service has not taken yet is undone by the opposite change (it never saw the link move)
+            // a request not taken yet is undone by the opposite change (the link never moved)
             self.dmm_request = match self.dmm_request {
                 Some(_) => None,
                 None => Some(if next == Mode::Dmm { DmmRequest::Enter } else { DmmRequest::Leave }),

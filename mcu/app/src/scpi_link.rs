@@ -96,7 +96,7 @@ pub fn apply_ops<P: Ports>(
             }
         }
     }
-    // the tree refuses a Self-cal outside scope mode: one asked before a `:MODe` of the same message is dropped
+    // no Self-cal outside scope mode (tree: -221): one asked before a `:MODe` goes
     done.selfcal &= app.mode() == Mode::Osc;
     i.clear_pending();
     done.start_note = app.take_start_note();

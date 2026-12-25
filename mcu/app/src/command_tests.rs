@@ -3160,8 +3160,8 @@ fn start_in_place_is_the_app_of_choices_loaded_apart() {
     }
 }
 
-/// Two mode changes before the fw's DMM service takes the request cancel: the link never moved (a Leave over an Enter
-/// would reach a link that was not entered; an Enter over a Leave one that was not left).
+/// Two mode changes before the fw's DMM service takes the request cancel: the link never moved
+/// (a Leave over an Enter would reach a link not entered; an Enter over a Leave one not left).
 #[test]
 fn two_mode_changes_before_the_dmm_service_cancel_its_request() {
     let mut u = Unit::boot();
@@ -3179,7 +3179,8 @@ fn two_mode_changes_before_the_dmm_service_cancel_its_request() {
     assert_eq!(u.app.take_dmm_request(), None, "Osc, DMM, Gen: the link never moved");
 }
 
-/// Console ACQ with a Setup that carries other Segments / Invert than the choices: the next menu apply keeps them.
+/// Console ACQ with a Setup that carries other Segments / Invert than the choices: the next menu
+/// apply keeps them.
 #[test]
 fn acquire_sequence_makes_its_segments_and_invert_the_menu_choices() {
     let mut u = Unit::boot();
@@ -3208,8 +3209,8 @@ fn scpi_applied(u: &mut Unit, msg: &[u8]) -> crate::scpi_link::Applied {
     )
 }
 
-/// `:Selfcorrec;:MODe DMM` in one message: the tree takes the Self-cal in scope mode, the mode leaves it before the fw
-/// starts it, which the tree refuses in DMM mode (-221) in the other order.
+/// `:Selfcorrec;:MODe DMM` in one message: the tree takes the Self-cal in scope mode, the mode
+/// leaves it before the fw starts it; the tree refuses a Self-cal in DMM mode (-221).
 #[test]
 fn a_selfcal_asked_before_a_mode_change_of_the_message_is_not_started() {
     let mut u = Unit::boot();
@@ -3218,8 +3219,8 @@ fn a_selfcal_asked_before_a_mode_change_of_the_message_is_not_started() {
     assert_eq!(u.app.mode(), Mode::Dmm);
 }
 
-/// A running frequency sweep: the halves probe is refused like the gain measurement (it would restart the acquisition
-/// with its own Setup and correction under the sweep).
+/// A running frequency sweep: the halves probe is refused like the gain measurement (it would
+/// restart the acquisition with its own Setup and correction under the sweep).
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn a_halves_probe_is_refused_while_a_frequency_sweep_runs() {
