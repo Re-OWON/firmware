@@ -8,7 +8,10 @@ use Action::{Device, Flash, Probe};
 use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
 #[cfg(feature = "debug-cmds")]
 use fpgamap::gen::{Gen, Load, Shape};
-use fpgamap::take::{DeferMode, FftSize, FftSource, FftTake};
+#[cfg(feature = "debug-deep")]
+use fpgamap::take::DeferMode;
+#[cfg(feature = "debug-cmds")]
+use fpgamap::take::{FftSize, FftSource, FftTake};
 #[cfg(feature = "debug-cmds")]
 use scope_core::fft::{Mode, Source, Unit, Window};
 

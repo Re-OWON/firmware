@@ -1,8 +1,10 @@
 //! Host tests: cargo test -p console --target x86_64-unknown-linux-gnu
 extern crate std;
 use super::*;
+#[cfg(feature = "debug-deep")]
+use fpgamap::take::DeferMode;
 #[cfg(feature = "debug-cmds")]
-use fpgamap::take::{DeferMode, FftSize, FftSource, FftTake};
+use fpgamap::take::{FftSize, FftSource, FftTake};
 use scope_core::fft::{Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::selfcal::Cell;
