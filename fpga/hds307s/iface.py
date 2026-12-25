@@ -36,6 +36,8 @@ RawBeat = data.StructLayout({
     "idx": IDX_BITS,                # index of the rec element that covers this beat (the one being formed)
     "lane": data.ArrayLayout(8, 2), # DUAL: CH1, CH2 / SINGLE: CH1 n, n+1
     "single": 1,
+    "packed": 1,                    # SINGLE with an element = two intervals of group a
+    "second": 1,                    # packed: beat in the second interval of its element
 })
 RawStream = wiring.Signature({"beat": Out(RawBeat)})   # valid every clock
 
@@ -44,7 +46,7 @@ TriggerPort = wiring.Signature({
     "arm": In(1),                   # level from the recorder
     "event": Out(1),                # 1-clock pulse, at most one per arm rise
     "idx": Out(IDX_BITS),
-    "lane": Out(1),                 # SINGLE: which sample of the pair crossed; 0 for a forced event
+    "lane": Out(1),                 # SINGLE: which sample of the pair; 0 for a forced event
 })
 # for the testbenches only, connected nowhere in the design (synthesis removes it)
 TriggerDebug = wiring.Signature({

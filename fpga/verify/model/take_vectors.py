@@ -351,6 +351,23 @@ def deep_stop(b):
     b.take()                                            # the next deep record took the only ring
 
 
+def deep_finished(b):
+    """docs/47 section 7, deep rows: a deep record that finishes holds its trigger element"""
+    b.start(ring_log2=0, pre=20, post=30)
+    b.feed(70)
+    b.take(-5, 8)                                       # triggered, ref = the trigger element
+    b.pop(8)
+
+
+def deep_cut_after_trigger(b):
+    """docs/47 section 7, deep rows: stopped after the trigger element, before all post elements"""
+    b.start(ring_log2=0, pre=20, post=200)
+    b.feed(40)                                          # the trigger element and part of the post
+    b.write(stop_req=1)
+    b.take(-5, 8)                                       # triggered, ref = trigger, shorter
+    b.pop(8)
+
+
 def rows(b):
     b.start(ring_log2=1, pre=20, post=30)
     b.take(-4, 3)
@@ -420,6 +437,7 @@ def walk(b):
 
 
 CASES = (fresh, arm, roll, sequence, last_ring, stopped_sequence, owned_ring, stop_after_the_trigger, single_sweep, deep_stop, rows, underrun)
+DEEP_CASES = (deep_finished, deep_cut_after_trigger)   # after the walks: other lines stay
 NAMES = {DUAL: "dual", SINGLE: "single", PEAK: "peak"}
 
 
@@ -431,6 +449,9 @@ def main(path):
             case(Bus(lines, f"{case.__name__} {NAMES[fmt]}", fmt))
     for k in range(60):
         walk(Bus(lines, f"walk {k}", k % 3))
+    for case in DEEP_CASES:
+        for fmt in (DUAL, SINGLE, PEAK):
+            case(Bus(lines, f"{case.__name__} {NAMES[fmt]}", fmt))
     with open(path, "w", encoding="utf-8") as file:
         file.write("\n".join(lines) + "\n")
     print(f"{path}: {sum(line.startswith('case') for line in lines)} cases, {len(lines)} lines")

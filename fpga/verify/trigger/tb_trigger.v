@@ -1,7 +1,7 @@
 // trigger block tb (docs/33 §4) on the tb build (emit_tb.py: tick 2^6, timeout 2^9, mean 2^8 clocks):
 // phase B = cycle model of the hysteresis edge + arm/event logic at relative levels (absolute levels: tb_trigger_ref.v),
 // phase C = auto tick/timeout properties, phase D = cmd_force, sweeps, trig_wait, source, phase E = qualified auto reset,
-// saturation, relative levels of the serial type, phase F = holdoff. One line per failure ("BAD ..."), counts at the end.
+// saturation, relative levels of the serial type, phase F = holdoff, phase G = packed SINGLE. One line per failure ("BAD ..."), counts at the end.
 // The tb drives the block's settings record (fields.vh from fpga/verify/native/mk_fields_vh.py trigger);
 // cfg(source, slope, sweep) = fields trig_source (0 CH1 / 1 CH2), trig_slope (1 falling), trig_sweep (0 auto).
 `timescale 1ns/1ps
@@ -11,7 +11,7 @@ module tb_trigger;
   parameter LONG = 1;   // 0: without the 2^20-clock holdoff row (damage runs; ~1M clocks)
   reg clk = 0, rst = 0, arm = 0;
   reg [`SETTINGS_W-1:0] settings = 0; reg [`CMD_W-1:0] cmd = 0;
-  reg [16:0] ridx = 0; reg [7:0] la = 0, lb = 0; reg single = 0;
+  reg [16:0] ridx = 0; reg [7:0] la = 0, lb = 0; reg single = 0, packed = 0, second = 0;
   wire ev, lane, forced; wire [16:0] tidx; wire [`STATUS_W-1:0] status;
   // status = read rows in v3 order: 0x0E (trig_wait at status [2], regmap_v3.STATUS trig_wait), 0x3D / 0x3E means
   wire [15:0] trig_wait = status[15:0] >> 2;
@@ -21,7 +21,7 @@ module tb_trigger;
   reg [`SETTINGS_W-1:0] settings_before = 0;
   always @(posedge clk) settings_before <= settings;
   wire restart = settings !== settings_before;
-  trigger dut(.clk(clk), .rst(rst), .raw__beat({single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .restart(restart),
+  trigger dut(.clk(clk), .rst(rst), .raw__beat({second, packed, single, lb, la, ridx}), .trig__arm(arm), .settings(settings), .restart(restart),
               .cmd(cmd), .timebase(tb_time), .trig__event(ev), .trig__idx(tidx), .trig__lane(lane), .debug__forced(forced),
               .status(status));
   always #4 clk = ~clk;
@@ -118,7 +118,32 @@ module tb_trigger;
     end
   endtask
 
-  integer seg, wave, slope, v, srcsel, evcount, delay, nforced, ev_t;
+  // packed SINGLE: elements of two intervals of 4 clocks, a ramp of one code per 32 clocks on group a, group b = the same
+  // plus ofs_b. The one event is that of the first group-a sample at the level; lane = the interval which holds it.
+  // `phase` moves the crossing through the 8 clocks of an element
+  integer v, pev, pev_ok, cross_t; reg cross_second;
+  task packed_ramp(input integer ofs_b, input integer fall, input integer phase);
+    begin
+      @(negedge clk); arm = 0; cfg(0, fall, 1); `F_TRIG_HI_CH1 = fall ? 12 : 0; `F_TRIG_LO_CH1 = fall ? 0 : -12;
+      pev = 0; pev_ok = 0; cross_t = -1;
+      for (t = 0; t < 800; t = t + 1) begin
+        @(negedge clk);
+        if (ev) begin
+          pev = pev + 1; pev_ok = t == cross_t + `REF_LATENCY && tidx === pidx && lane === cross_second && !forced;
+          if (!pev_ok) $display("BAD packed ofs_b %0d fall %0d phase %0d: event at %0d exp %0d, idx %0d exp %0d, lane %b exp %b",
+                                ofs_b, fall, phase, t, cross_t + `REF_LATENCY, tidx, pidx, lane, cross_second);
+        end
+        v = (t + phase) / 32 - 20; if (fall) v = -v;
+        la = v; lb = v + ofs_b; arm = t >= 64;
+        second = (t & 4) != 0; if ((t & 7) == 0) ridx = ridx + 1;
+        if (v == 0 && cross_t < 0) begin cross_t = t; pidx = ridx; cross_second = second; end
+      end
+      if (pev == 1 && pev_ok) ok = ok + 1;
+      else begin bad = bad + 1; $display("BAD packed ofs_b %0d fall %0d phase %0d: %0d events", ofs_b, fall, phase, pev); end
+    end
+  endtask
+
+  integer seg, wave, slope, srcsel, evcount, delay, nforced, ev_t;
   initial begin
     // ---- phase B: relative levels; period-16 signals with one -128 sample (state resync), constant means. Every
     // segment starts with 700 clocks without compare, in which model and trigger reach the same state --------
@@ -391,7 +416,20 @@ module tb_trigger;
         if (!ev || forced || T - ev_t !== 32'h100002) begin bad = bad + 1; $display("BAD after force gap %0d", T - ev_t); end else ok = ok + 1;
       end
     end
-    single = 0; arm = 0; `F_TRIG_HOLDOFF = 0; `F_TRIG_TYPE = 0;
+    arm = 0; `F_TRIG_HOLDOFF = 0; `F_TRIG_TYPE = 0;
+    // ---- phase G: packed SINGLE. Group b one code ahead of group a (it reaches the level 32 clocks earlier), then equal
+    // groups; each crossing in both intervals of an element ------------------------------------------------------
+    single = 1; packed = 1;
+    for (k = 0; k < 8; k = k + 1) packed_ramp(1, 0, k);
+    for (k = 0; k < 8; k = k + 1) packed_ramp(-1, 1, k);
+    for (k = 0; k < 8; k = k + 1) packed_ramp(0, 0, k);
+    // a forced event has lane 0 also in the second interval
+    @(negedge clk); arm = 0; second = 1; for (t = 0; t < 16; t = t + 1) beat(-100, -100);
+    arm = 1; beat(-100, -100); cmd[`C_CMD_FORCE] = 1; beat(-100, -100); cmd[`C_CMD_FORCE] = 0; evcount = 0; nforced = 0;
+    for (t = 0; t < 10; t = t + 1) begin beat(-100, -100); if (ev) begin evcount = evcount + 1; nforced = nforced + (forced && !lane); end end
+    if (evcount !== 1 || nforced !== 1) begin bad = bad + 1; $display("BAD packed force: %0d events, %0d forced with lane 0", evcount, nforced); end
+    else ok = ok + 1;
+    single = 0; packed = 0; second = 0; arm = 0;
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end

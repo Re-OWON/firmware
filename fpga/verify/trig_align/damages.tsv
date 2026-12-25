@@ -7,6 +7,10 @@ trigger.py	self.trig.idx.eq(idx)	self.trig.idx.eq(idx + 1)	main	first
 # the raw stream names the element before the one that holds the beat
 frontend.py	self.raw.beat.idx.eq(idx),	self.raw.beat.idx.eq(idx - 1),	main	rawidx
 # SINGLE: the trigger reports the other lane of the pair
-trigger.py	self.trig.lane.eq(real & lane)	self.trig.lane.eq(real & ~lane)	main	lane
+trigger.py	self.trig.lane.eq(real & (lane | second))	self.trig.lane.eq(real & ~(lane | second))	main	lane
+# packed SINGLE: the trigger sees group b, which is not recorded
+trigger.py	Mux(beat.single, ~beat.packed, source)	Mux(beat.single, 1, source)	main	latency
+# packed SINGLE: the raw stream names the other interval of the pair
+frontend.py	self.raw.beat.second.eq(packed & pair_second)	self.raw.beat.second.eq(packed & ~pair_second)	main	lane
 # the LATENCY constant grows by one without a stage
 trigger.py	LATENCY = 6 	LATENCY = 7 	main	latency

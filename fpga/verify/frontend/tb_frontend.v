@@ -8,7 +8,7 @@ module tb_frontend;
   reg clk = 0, rst = 0;
   reg [7:0] adc_a = 0, adc_b = 0;
   reg [`SETTINGS_W-1:0] settings = 0;
-  wire rec_valid; wire [50:0] rec_elem; wire [33:0] raw_beat;
+  wire rec_valid; wire [50:0] rec_elem; wire [35:0] raw_beat;
   frontend dut(.clk(clk), .rst(rst), .adc__a(adc_a), .adc__b(adc_b), .settings(settings),
                .rec__valid(rec_valid), .rec__elem(rec_elem), .raw__beat(raw_beat));
   always #4 clk = ~clk;
@@ -39,7 +39,7 @@ module tb_frontend;
   reg [7:0] ha [0:255], hb [0:255];
   // raw history deep enough for an element at interval 2^15 + 1 plus its 2^15 window (hi-res rows)
   localparam HM = 131071;
-  reg [7:0] ra [0:HM], rb [0:HM]; reg [16:0] ri [0:HM];
+  reg [7:0] ra [0:HM], rb [0:HM]; reg [16:0] ri [0:HM]; reg [1:0] rp [0:HM];   // rp = {second, packed}
   integer last_valid = -1, interval = 1, last_idx = -1;
   // packed SINGLE (docs/32): interleave, no PEAK, reload != 0 -> element = group a at two consecutive
   // interval ends (lane 0 = n, lane 1 = n + 1), one element per 2 intervals; n_packed counts checked packed elements
@@ -93,7 +93,9 @@ module tb_frontend;
     ha[cyc & 255] = adc_a; hb[cyc & 255] = adc_b;
   end
   always @(negedge clk) if (cyc > LAT + 2) begin
-    ra[cyc & HM] = raw_beat[24:17]; rb[cyc & HM] = raw_beat[32:25]; ri[cyc & HM] = raw_beat[16:0];
+    ra[cyc & HM] = raw_beat[24:17]; rb[cyc & HM] = raw_beat[32:25]; ri[cyc & HM] = raw_beat[16:0]; rp[cyc & HM] = raw_beat[35:34];
+    // also while a setting changes: no second interval outside packed SINGLE
+    if (raw_beat[35] && !raw_beat[34]) begin bad = bad + 1; $display("BAD raw.second cyc %0d without packed", cyc); end
     // arithmetic: the unfiltered raw lanes = model of the pad sample LAT clocks earlier
     ua[cyc & 255] = model(ha[(cyc - LAT) & 255], `F_ADC_OFS_A, sem_hi_a, sem_lo_a, `F_GAIN_A, ((`F_FE_CH1 & 3) == 2), `F_GND_POS_A);
     ub[cyc & 255] = model(hb[(cyc - LAT) & 255], `F_ADC_OFS_B, sem_hi_b, sem_lo_b, `F_GAIN_B, ((`F_FE_CH2 & 3) == 2), `F_GND_POS_B);
@@ -117,10 +119,15 @@ module tb_frontend;
         n_chk = n_chk + 1;
         if (cyc - last_valid !== span) begin
           bad = bad + 1; $display("BAD spacing cyc %0d %0d exp %0d (packed %0d)", cyc, cyc - last_valid, span, packed); end
-        // every raw beat of the element (the last `span` clocks) carries the element's idx
-        for (k = 1; k <= span; k = k + 1)
+        // every raw beat of the element (the last `span` clocks) carries the element's idx, packed and its interval
+        for (k = 1; k <= span; k = k + 1) begin
+          if (rp[(cyc - REC_D - k) & HM][0] !== packed) begin
+            bad = bad + 1; $display("BAD raw.packed cyc %0d beat -%0d exp %b", cyc, k, packed); end
+          if (rp[(cyc - REC_D - k) & HM][1] !== (packed && k <= interval)) begin
+            bad = bad + 1; $display("BAD raw.second cyc %0d beat -%0d exp %b", cyc, k, packed && k <= interval); end
           if (ri[(cyc - REC_D - k) & HM] !== rec_elem[16:0]) begin
             bad = bad + 1; $display("BAD raw.idx cyc %0d beat -%0d %0d rec %0d", cyc, k, ri[(cyc - REC_D - k)& HM], rec_elem[16:0]); end
+        end
         if (`F_PEAK & 1) begin
           mn_a = ra[(cyc - REC_D - 1)& HM]; mx_a = mn_a; mn_b = rb[(cyc - REC_D - 1)& HM]; mx_b = mn_b;
           for (k = 1; k <= interval; k = k + 1) begin

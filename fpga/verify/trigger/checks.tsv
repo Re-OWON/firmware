@@ -1,6 +1,6 @@
 # number of checks a full undamaged run makes (variant TAB number)
-block	168
-block_short	166
+block	193
+block_short	191
 ref	1273
 spi	43
 spi_short	23

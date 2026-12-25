@@ -1,6 +1,7 @@
 # Trigger (spec docs/33): finds the trigger event of the selected type in the raw sample stream and reports it to the
 # recorder, one event per rise of `arm`, with the element index of the beat that holds it (docs/31 section 2).
-# Stages, one register between each (a beat = the one or two samples of a clock; SINGLE has two, DUAL the same one twice):
+# Stages, one register between each (a beat = the one or two samples of a clock;
+# SINGLE has two, DUAL and packed SINGLE the same one twice):
 #   1 samples    the samples of the source channel
 #   2 zones      each sample against the thresholds: high, low, inside the inner band
 #   3 qualifier  the state after each sample and the event of the selected type
@@ -174,15 +175,17 @@ class Trigger(wiring.Component):
         return mean
 
     def _samples(self, m, source):
-        """stage 1: the source channel's samples in time order; the other channel (clock line of the serial types)"""
+        """stage 1: the source channel's samples in time order; the other channel (clock line of the serial types).
+        Packed SINGLE records group a only, so the trigger must not see group b there"""
         beat = self.raw.beat
         ch1, ch2 = beat.lane[0].as_signed(), beat.lane[1].as_signed()
-        chosen = Mux(source, ch2, ch1)
+        slot0_is_ch2 = ~beat.single & source
+        slot1_is_ch2 = Mux(beat.single, ~beat.packed, source)
         slot0 = Signal(signed(8), name="slot0")
         slot1 = Signal(signed(8), name="slot1")
         clock_sample = Signal(signed(8), name="clock_sample")
-        m.d.sync += [slot0.eq(Mux(beat.single, ch1, chosen)),
-                     slot1.eq(Mux(beat.single, ch2, chosen)),
+        m.d.sync += [slot0.eq(Mux(slot0_is_ch2, ch2, ch1)),
+                     slot1.eq(Mux(slot1_is_ch2, ch2, ch1)),
                      clock_sample.eq(Mux(source, ch1, ch2))]
         return (slot0, slot1), clock_sample
 
@@ -370,6 +373,9 @@ class Trigger(wiring.Component):
         arm_rise = self.trig.arm & ~armed_before
         fire = self.trig.arm & (~fired | arm_rise) & (real | force)
         idx = delay(m, self.raw.beat.idx, self.LATENCY - 1, "idx")
+        # packed SINGLE: both slots are equal, so `lane` is 0 and the interval of the beat names
+        # the sample of the pair
+        second = delay(m, self.raw.beat.second, self.LATENCY - 1, "second")
         m.d.sync += [armed_before.eq(self.trig.arm), self.trig.event.eq(fire),
                      fired.eq(fire | (fired & ~arm_rise)),
                      holdoff_count.eq(down_counter(holdoff_count, fire & real, self.settings.trig_holdoff)),
@@ -377,4 +383,4 @@ class Trigger(wiring.Component):
         with m.If(restart_beat):
             m.d.sync += holdoff_count.eq(1 << 32)
         with m.If(fire):
-            m.d.sync += [self.trig.idx.eq(idx), self.trig.lane.eq(real & lane), self.debug.forced.eq(~real)]
+            m.d.sync += [self.trig.idx.eq(idx), self.trig.lane.eq(real & (lane | second)), self.debug.forced.eq(~real)]
