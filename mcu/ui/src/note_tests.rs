@@ -119,7 +119,7 @@ fn tone_ink(tone: Tone) -> Code {
 #[test]
 fn tone_table_every_put_site() {
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Message, Tone, Option<u32>); 45] = [
+    let table: [(&str, Message, Tone, Option<u32>); 46] = [
         ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", Message::SettingRecalled(0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", Message::SettingEmpty(0), Tone::Hint, Some(ERROR_MS)),
@@ -156,6 +156,12 @@ fn tone_table_every_put_site() {
             Some(ERROR_MS),
         ),
         ("No file", Message::File(FileResult::NoFile, "ARB3.CSV"), Tone::Hint, Some(ERROR_MS)),
+        (
+            "Slow sweep: press Stop, then save",
+            Message::File(FileResult::StopFirst, "WAVE3.CSV"),
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
         (
             "ARB3.CSV: bad file",
             Message::File(FileResult::BadFile, "ARB3.CSV"),
@@ -421,6 +427,7 @@ fn file_result_words() {
         (FileResult::NoList, "No list"),
         (FileResult::ListCut, "List cut"),
         (FileResult::ChannelOff, "CH off"),
+        (FileResult::StopFirst, "Stop first"),
         (FileResult::LogFull, "Log full"),
         (FileResult::LogStopped, "Log stopped"),
         (FileResult::BadName, "Bad name"),
@@ -436,6 +443,18 @@ fn file_result_words() {
             x1 - x0 + 1
         );
     }
+}
+
+/// A slow running record asks for Stop before the save: a hint on the note line, inside the band
+/// and as wide as the widest note (266 px).
+#[test]
+fn stop_first_is_a_hint_on_the_note_line_inside_the_band() {
+    let mut n = Note::new();
+    assert!(n.show(0, Message::File(FileResult::StopFirst, "WAVE3.CSV")));
+    check(&n, "Slow sweep: press Stop, then save", Tone::Hint);
+    let area = n.area().unwrap();
+    assert!(area.x1 - area.x0 < 264 + 2, "{} px", area.x1 - area.x0 + 1);
+    assert!(area.x0 >= BAND.x0 && area.x1 <= BAND.x1, "{area:?}");
 }
 
 /// The export of a decode list longer than its pages reach: saved, and

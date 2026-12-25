@@ -237,7 +237,7 @@ impl Message<'_> {
             )
             | Message::SelfCal(SelfCalNote::Running) => return None,
             Message::SettingEmpty(_)
-            | Message::File(FileResult::NoFile | FileResult::ListCut, _)
+            | Message::File(FileResult::NoFile | FileResult::ListCut | FileResult::StopFirst, _)
             | Message::SelfCalNeeded
             | Message::GenLimit { .. }
             | Message::GenOffsetLimit { .. }

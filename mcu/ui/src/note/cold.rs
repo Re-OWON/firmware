@@ -12,6 +12,7 @@ impl Message<'_> {
             FileResult::Full => slow_str!("Drive full - not saved"),
             FileResult::Busy => slow_str!("Busy - retry"),
             FileResult::WriteError => slow_str!("Write error - not saved"),
+            FileResult::StopFirst => slow_str!("Slow sweep: press Stop, then save"),
             _ => result.word(),
         }
     }

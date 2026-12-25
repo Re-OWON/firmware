@@ -50,7 +50,8 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `text` in the words the recorded digests were taken over: the FFT view's unit as the two flags
 /// `linear` and `dbv`, a compute step as its number, the held split as `RecSplit(n)` with
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
-/// under their names of then, the copy with the flag `math`, never set in it.
+/// under their names of then, the copy with the flag `math`, never set in it, the timing result
+/// without its `pairs` flag.
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -74,6 +75,8 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
         done += at + text[done + at..].find(" }").expect("the end of the measure copy");
         text.insert_str(done, ", math: false");
     }
+    // the timing result's `pairs` flag (PEAK pair read) was not there
+    text = text.replace(", pairs: false", "").replace(", pairs: true", "");
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));
     for step in scope_core::take::ComputeStep::ALL {
