@@ -114,6 +114,9 @@ trigger.py	self.trig.event.eq(fire)	self.trig.event.eq(0)	product	trigger: a CH1
 # trigger: the force command does nothing
 trigger.py	self.cmd.cmd_force))]	0))]	product	trigger: one force did not end the record on a quiet input
 
+# trigger: packed SINGLE judges group b again (the second slot of a beat is group b), which crosses a code early
+trigger.py	slot1_is_ch2 = Mux(beat.single, ~beat.packed, source)	slot1_is_ch2 = Mux(beat.single, 1, source)	product	packed SINGLE: the trigger sample is not where group a reaches the level
+
 # LCD: two entries of the RGB pad order swapped (B0 and B1)
 pads.py	LCD_RGB = (3, 4, 8, 7, 14,	LCD_RGB = (4, 3, 8, 7, 14,	product	LCD pads: no run of the frame colour 4A69 in the board pad order
 
