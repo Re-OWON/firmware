@@ -368,7 +368,7 @@ pub struct PowerShown {
     pub battery_bars: Option<u8>,
     /// The battery body is filled red; has priority over `low_battery_warn`.
     pub low_battery_off: bool,
-    /// A red '!' in the battery icon below `power_floor::MEASUREMENT_WARN_MV` (measurements may be affected).
+    /// A red '!' in the battery icon at 0 bars, below the lowest bar level `BAR_MV[0]` (measurements may be affected).
     pub low_battery_warn: bool,
 }
 
@@ -738,13 +738,12 @@ pub(crate) fn live_through<'a>(
     }
 }
 
-/// The '!' in the battery icon below the 3.5 V level (`MEASUREMENT_WARN_MV`), and its priority
+/// The '!' in the battery icon below the 3.5 V level (`BAR_MV[0]`), and its priority
 /// below the power-off note.
 #[cfg(test)]
 mod low_battery_warn_tests {
     extern crate std;
     use super::*;
-    use crate::power_floor::MEASUREMENT_WARN_MV;
     use crate::tests::image;
     use crate::{HEIGHT, WIDTH};
     use std::vec::Vec;
@@ -822,7 +821,7 @@ mod low_battery_warn_tests {
     fn warning_shows_below_the_level_on_battery_only() {
         let mut text = LiveText::new();
         for (power, warn) in [
-            (on_battery(Some(MEASUREMENT_WARN_MV - 1)), true),
+            (on_battery(Some(BAR_MV[0] - 1)), true),
             (on_battery(Some(3499)), true),
             (on_battery(Some(3500)), false),
             (on_battery(Some(3800)), false),
@@ -910,7 +909,7 @@ mod low_battery_warn_tests {
         for mv in 0..=5000 {
             for prev in [None, Some(0), Some(1), Some(2), Some(3), Some(4)] {
                 let bars = battery_bars_next(prev, mv);
-                if mv < MEASUREMENT_WARN_MV {
+                if mv < BAR_MV[0] {
                     assert_eq!(bars, 0, "{mv} mV, shown {prev:?}");
                 }
                 assert_eq!(
