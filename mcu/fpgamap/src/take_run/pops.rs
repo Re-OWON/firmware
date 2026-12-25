@@ -393,6 +393,56 @@ mod tests {
         }
     }
 
+    /// The tone bin and the rate behind it do not depend on where the trigger sits in the record. For
+    /// every timebase, depth, mode, channel set and sweep: `record_acq` at any split and `Setup::acq`
+    /// at any h_pos derive the rate and the PEAK state of the centred record, and `tone_cfg` (one per
+    /// read 0) is the same at every h_pos.
+    #[test]
+    fn m11_tone_cfg_rate_and_peak_do_not_depend_on_the_split() {
+        use scope_core::acq::{AcqMode, Depth, Sweep, TIMEBASES};
+        let depths = [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
+        let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
+        let splits = [i16::MIN, -32767, -4097, -2, -1, 0, 1, 2, 4097, 32767, i16::MAX];
+        let h_pos = [i64::MIN / 4, -50_000_000_000, -1, 0, 1, 50_000_000_000, i64::MAX / 4];
+        let (mut cases, mut peaks) = (0, 0);
+        for tb in 0..TIMEBASES as u8 {
+            for depth in depths {
+                for mode in modes {
+                    for on in [[true, false], [false, true], [true, true]] {
+                        for sweep in [Sweep::Auto, Sweep::Single] {
+                            let mut s = Setup { tb, depth, mode, sweep, ..Setup::default() };
+                            s.ch[0].on = on[0];
+                            s.ch[1].on = on[1];
+                            let c = s.record_acq(0).derive();
+                            peaks += usize::from(c.peak_active());
+                            let tone = |s: &Setup| tone_cfg(NonZeroU64::new(1_000_000), Lane::Ch1, s, 4096);
+                            let t0 = tone(&s);
+                            for &split in &splits {
+                                let r = s.record_acq(split).derive();
+                                let at = format!("tb {tb} {depth:?} {mode:?} {on:?} {sweep:?} split {split}");
+                                assert_eq!(r.rate_milli_sps(), c.rate_milli_sps(), "rate, {at}");
+                                assert_eq!(r.peak_active(), c.peak_active(), "peak, {at}");
+                                cases += 1;
+                            }
+                            for &h in &h_pos {
+                                let mut g = s;
+                                g.h_pos_ps = h;
+                                let a = g.acq().derive();
+                                let at = format!("tb {tb} {depth:?} {mode:?} {on:?} {sweep:?} h_pos {h}");
+                                assert_eq!(a.rate_milli_sps(), c.rate_milli_sps(), "rate, {at}");
+                                assert_eq!(a.peak_active(), c.peak_active(), "peak, {at}");
+                                assert_eq!(tone(&g), t0, "tone_cfg, {at}");
+                                cases += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // the sweep covers PEAK records and not only Sample ones
+        assert!(peaks > 0 && cases > 10_000, "{peaks} PEAK settings in {cases} cases");
+    }
+
     /// The gain rows reach the ETS read only where the codes are of the gain stage's form; the acquisition low-pass,
     /// high resolution, a GND input and the interleaved SINGLE read give the identity 1024.
     #[test]
