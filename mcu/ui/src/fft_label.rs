@@ -24,6 +24,9 @@ use scope_core::fft_mcu::FLOOR_CODE;
 use scope_core::fft_peaks::{self, PeakTable};
 use scope_core::user::{Probe, ProbeUnit};
 
+mod cold;
+use cold::draw_table;
+
 /// Label rows and the right margin inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
 pub const ROW_BOTTOM: i32 = 56;
@@ -273,7 +276,7 @@ impl FftLabel {
 
     /// The peak table `table` of lane `lane` (`table_lane`): `Block::FftPeaks`; the title names
     /// that channel.
-    #[inline(never)] // cold block (memory.x), with the table drawing
+    #[inline(never)] // cold, with the table drawing
     pub fn set_table(&mut self, lane: usize, table: PeakTable) {
         let spectrum = match self.body {
             Body::Peak(Spectrum::Math, _) => Spectrum::Math,
@@ -529,48 +532,6 @@ pub fn draw(
             carbon::SURFACE,
         );
         text(f, r.as_str(), RANGE_X, range_top + RANGE_BASE_OFF, Code::WHITE);
-    }
-}
-
-/// The table block: the title, one row per peak, the THD line; right-aligned in one panel
-/// (`Block::FftPeaks`). The widest line sets the panel's width: the first band of a frame measures
-/// them all into `width` (None = not yet), every band formats only the lines it shows.
-#[inline(never)] // cold block (memory.x): only with the Peaks item On
-fn draw_table(
-    f: &mut Frame,
-    l: &FftLabel,
-    bottom: i32,
-    width: &Cell<Option<i32>>,
-    work: impl BandWork,
-) {
-    let title = || {
-        let mut t = Line::new();
-        let _ = work.format(|| l.line1(&mut t));
-        t
-    };
-    let row = |i: usize| {
-        let mut t = Text24::new();
-        let _ = work.body_line(|| l.body_line(i, &mut t));
-        t
-    };
-    let w = width.get().unwrap_or_else(|| {
-        (0..l.body_len())
-            .map(|i| text_width(row(i).as_str()))
-            .fold(text_width(title().as_str()), i32::max)
-    });
-    width.set(Some(w));
-    rect(f, Area { x0: RIGHT - w - 1, x1: RIGHT + 1, y0: ROW_TOP, y1: bottom }, carbon::SURFACE);
-    let hit = |f: &Frame, line: i32| {
-        f.rows_hit(ROW_TOP + CELL_H * line, ROW_TOP + CELL_H * (line + 1) - 1)
-    };
-    if hit(f, 0) {
-        slot_text(f, ("", title().as_str()), RIGHT - w, RIGHT, base(0), Code::WHITE);
-    }
-    for i in 0..l.body_len() {
-        let line = 1 + i as i32;
-        if hit(f, line) {
-            slot_text(f, ("", row(i).as_str()), RIGHT - w, RIGHT, base(line), Code::WHITE);
-        }
     }
 }
 

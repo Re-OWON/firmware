@@ -4,6 +4,10 @@
 use super::arena::{Plain, view_mut};
 use super::*;
 
+mod cold;
+pub(super) use cold::timing_state;
+use cold::tone_cfg;
+
 // SAFETY: bytes: any bits are valid, no padding.
 unsafe impl Plain for KeptCodes {}
 
@@ -15,7 +19,7 @@ pub(super) type KeptCodes = [u8; scope_core::take::MEASURE_MAX_POPS as usize];
 /// (measure::RUN_MEAN_PS) ends about now. A held record keeps the means of its first take for every later run of the
 /// same record generation (JUDGEMENT: that take follows the STOP press or the Single's end within a main-loop pass or
 /// two; the input mean of the held record is assumed unchanged in that time).
-/// Cold (once per run): own section, out of the fast-flash hot patterns (fw/memory.x; `poll` inlines into main).
+/// Use: once per run.
 #[inline(never)]
 pub(super) fn capture_run_means<B: Bus>(
     bus: &mut B,
@@ -64,18 +68,6 @@ pub(super) fn kept_codes<'r>(
     Some(view_mut::<KeptCodes>(half))
 }
 
-/// Timing of read 1 starts from the read-0 levels (none = flat record: no timing); a PEAK record (`setup`'s
-/// AcqDerived::peak_active) is timed by its pair mids (Timing::with_pairs).
-// Cold (once per measure read): own section, out of the fast-flash hot patterns (see fw/memory.x).
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub(super) fn timing_state(out: &RunMeas, setup: &Setup) -> MeasState {
-    match out.levels.as_ref().and_then(Thresholds::of) {
-        Some(l2) => MeasState::Timing(Timing::with_pairs(l2, setup.acq().derive().peak_active())),
-        None => MeasState::Idle,
-    }
-}
-
 /// The Levels of a lane's measure read 0 of `total` pops, before its first pop.
 #[cfg_attr(target_os = "none", optimize(size))] // once per read, not per sample
 pub(super) fn levels_state(
@@ -85,23 +77,6 @@ pub(super) fn levels_state(
     total: u32,
 ) -> MeasState {
     MeasState::LevelHistogram(LevelHistogram::with_tone(tone_cfg(tone_uhz, lane, setup, total)))
-}
-
-/// The tone bin of a channel lane's measure read 0 of `total` pops (None: no tone, the Math lane, a peak-detect
-/// record of min / max pairs, too few periods; tone::Cfg::of).
-#[inline(never)] // own section, slow zone (fw/memory.x names it)
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-fn tone_cfg(
-    f_uhz: Option<NonZeroU64>,
-    lane: Lane,
-    setup: &Setup,
-    total: u32,
-) -> Option<scope_core::tone::Cfg> {
-    let acq = setup.acq().derive();
-    if lane == Lane::Math || acq.peak_active() {
-        return None;
-    }
-    scope_core::tone::Cfg::of(f_uhz?.get(), acq.rate_milli_sps(), total)
 }
 
 /// End of a lane's read: its result into the lane's RunMeas.

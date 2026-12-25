@@ -7,6 +7,8 @@ use scope_core::start::Partial;
 use scope_core::start::{Setup, same_record};
 use scope_core::window::{Fmt, Place};
 
+mod cold;
+
 /// The screen read-out of a suspended CHn? query, one step per main-loop pass (as csv's Wait). The
 /// caller owns the
 /// read-out arbiter (`start` claims its Screen buffer; fw: the static of readout.rs).
@@ -98,15 +100,6 @@ impl<'r> ScreenWait<'r> {
         self.taken = None;
         let count = pop_codes(bus, &s, &rec, part, ch, claim);
         Some(Some(claim.view(count)))
-    }
-
-    /// Releases a taken record (the message was dropped by a device clear, the deadline passed,
-    /// the acquisition
-    /// changed).
-    pub fn abort<B: Bus>(&mut self, bus: &mut B) {
-        if let (Some(_), Some(mut claim)) = (self.taken.take(), self.claim.take()) {
-            crate::window::release(bus, &mut claim);
-        }
     }
 
     /// The reply of a Ready poll is written (or dropped with its message): the Screen claim and

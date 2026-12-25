@@ -1,6 +1,6 @@
 //! Measure readout decisions of the measure tick: Math-source gating, the statistics push on a fresh run, the
 //! MEAS_SHOW_MS latch, the chosen kinds, the Trend kind + range and the counter source. Plain inputs, no bus: the fw
-//! keeps the stats snap and the bus reads. Cold, own frames (fw memory.x T4).
+//! keeps the stats snap and the bus reads. Cold, own frames.
 use fpgamap::take_run::RunMeas;
 use scope_core::{
     fe::Channel,
@@ -10,6 +10,8 @@ use scope_core::{
 };
 use ui::menu::UserSettings;
 use ui::screen::{CounterShown, MeasShown};
+
+mod cold;
 
 /// Measurement readout refresh at most this often (readable digits; each refresh = one frame redraw + upload).
 pub const MEAS_SHOW_MS: u32 = 500;
@@ -47,29 +49,6 @@ pub struct CounterHold {
 impl CounterHold {
     pub const NEW: CounterHold =
         CounterHold { seen: [None; 2], since: [0; 2], hold_ms: [0; 2], period_ms: [0; 2] };
-
-    /// Each pass: a changed channel (re)starts its hold; a hold that is over ends.
-    #[inline(never)]
-    pub fn track(&mut self, setup: &Setup, s: &UserSettings, ms: u32) {
-        let interleave = setup.acq().derive().regs.interleave;
-        for ch in 0..2 {
-            let now = Some((
-                setup.ch[ch],
-                setup.bw_limit[ch],
-                u64::from(s.probe(ch).factor()),
-                interleave,
-            ));
-            if self.seen[ch] != now {
-                let period = self.period_ms[ch];
-                self.seen[ch] = now;
-                self.since[ch] = ms;
-                self.hold_ms[ch] =
-                    COUNTER_HOLD_MS + if period > COUNTER_TICK_MS { 3 * period } else { 0 };
-            } else if ms.wrapping_sub(self.since[ch]) >= self.hold_ms[ch] {
-                self.hold_ms[ch] = 0;
-            }
-        }
-    }
 
     pub fn held(&self, ch: usize) -> bool {
         self.hold_ms[ch] != 0

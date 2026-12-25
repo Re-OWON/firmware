@@ -249,7 +249,7 @@ pub fn ref_info(f: &mut Frame, refs: &crate::refs::RefShown, first_row: i32) {
 }
 
 /// `ref_info` with its texts formatted through `work`.
-// Cold (drawn only with a REF state): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
+// Use: drawn only with a REF state.
 #[inline(never)]
 pub(crate) fn ref_info_through(
     f: &mut Frame,

@@ -1,0 +1,46 @@
+//! The parts that run on an event (a key, a message, a file action, a set-up), never in every pass:
+//! `mcu/fw/memory.x` places each module of this name in the slow flash.
+use super::*;
+
+/// Encode the record of `info` + the words of `spans` (columns 0..COLS; missing columns = EMPTY)
+/// into `out` (the whole cluster). false = a field or a span is out of range: `out` is as it was.
+// Use: key / console path.
+#[inline(never)] // never a part of a hot caller
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
+    if !info.valid() || !spans.iter().take(COLS).all(|&s| word_ok(word(s))) {
+        return false;
+    }
+    out.fill(0xFF);
+    out[0..4].copy_from_slice(&MAGIC);
+    out[4..6].copy_from_slice(&VERSION.to_le_bytes());
+    (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) =
+        (info.source, info.range, info.tb, info.probe);
+    for c in 0..COLS {
+        let w = spans.get(c).map_or(EMPTY_RECORD_WORD, |&s| word(s));
+        out[WORDS_AT + 2 * c..WORDS_AT + 2 * c + 2].copy_from_slice(&w.to_le_bytes());
+    }
+    let crc = crc(&out[..CRC_AT]);
+    out[CRC_AT..RECORD_LEN].copy_from_slice(&crc.to_le_bytes());
+    true
+}
+
+/// `decode` with the reason: the magic tells a slot never saved from one that was saved and does
+/// not read.
+// Use: key / console path.
+#[inline(never)] // never a part of a hot caller
+#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {
+    if b[0..4] != MAGIC {
+        return Err(Stale::Empty);
+    }
+    if u16::from_le_bytes([b[4], b[5]]) != VERSION {
+        return Err(Stale::OtherFormat);
+    }
+    let info = Info { source: b[SOURCE_AT], range: b[RANGE_AT], tb: b[TB_AT], probe: b[PROBE_AT] };
+    let ok = u32::from_le_bytes([b[CRC_AT], b[CRC_AT + 1], b[CRC_AT + 2], b[CRC_AT + 3]])
+        == crc(&b[..CRC_AT])
+        && info.valid()
+        && words(b).all(word_ok);
+    if ok { Ok(info) } else { Err(Stale::Lost) }
+}

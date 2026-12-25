@@ -412,8 +412,7 @@ impl Acq {
 
     /// The PEAK conditions past the setting (`AcqDerived::peak_active`) at the rate index `i` (=
     /// `rate_index_of`, derived once by the caller).
-    // Cold (setting change / window write, a few calls per record): own section, out of the fast-flash hot patterns
-    // (see fw/memory.x).
+    // Use: setting change / window write, a few calls per record.
     #[inline(never)]
     fn peak_fits_at(&self, i: u8) -> bool {
         i != RATE_INTERLEAVE

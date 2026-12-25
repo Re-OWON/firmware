@@ -18,6 +18,10 @@ use scope_core::user::Probe;
 mod drawn;
 pub use drawn::{Drawn, FftMemo, dirty};
 
+mod cold;
+pub use cold::fft_table;
+use cold::{draw_dmm, draw_gen, fft_label_table};
+
 /// Which screen the pass shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
@@ -232,25 +236,6 @@ pub struct Decoded<'a> {
 impl Decoded<'_> {
     pub const NONE: Decoded<'static> =
         Decoded { entries: &[], per_px_q8: 256, stamp: 0, idle: None, page: None };
-}
-
-// Each widget view is built on its own frame, so screen::draw stays in the 1 KB stack frame
-// limit (fw stack-frame check)
-#[inline(never)] // own stack frame (fw stack-frame check)
-fn draw_dmm(frame: &mut Frame, v: &Screen<'_>) {
-    dmm_screen::draw(
-        frame,
-        &dmm_screen::view(v.dmm_ui).with_power(main_screen::PowerShown::of(v.power)),
-    );
-}
-
-#[inline(never)] // own stack frame (fw stack-frame check); cold flash (fw memory.x cold block)
-fn draw_gen(frame: &mut Frame, v: &Screen<'_>, work: impl BandWork) {
-    // Only the rows of this band are formatted
-    // the preview curve from the cache (no gen::Sampler::at in the band draw)
-    let view = gen_screen::view_in(v.gen, v.gen_ui, frame, v.menu.is_open())
-        .with_power(main_screen::PowerShown::of(v.power));
-    gen_screen::draw_cached(frame, &view, v.arb_table, v.gen_preview, work);
 }
 
 #[inline(never)] // own stack frame (fw stack-frame check)
@@ -587,36 +572,11 @@ fn probes(user: &menu::UserSettings) -> [Probe; 2] {
     [user.probe(0), user.probe(1)]
 }
 
-/// The label's peak table while the view's Peaks item is on: of the first shown spectrum's trace
-/// (CH1's, else CH2's of a CH1+CH2 view; `fft_label::FftLabel::table_lane`) at the shown setup's
-/// sample rate. Own frame (fw: built once per pass by `screen_view!`).
-#[inline(never)]
-pub fn fft_table(
-    shown: &Setup,
-    cfg: Option<scope_core::fft::Fft>,
-    traces: &[scope_core::fft_view::Trace; 2],
-) -> Option<LaneTable> {
-    let c = cfg.filter(|c| c.on && c.peaks)?;
-    let lane = fft_label::FftLabel::table_lane(&c, [shown.ch[0].on, shown.ch[1].on], traces);
-    let rate = shown.acq().derive().rate_milli_sps();
-    Some(LaneTable { lane, table: scope_core::fft_peaks::build(&traces[lane], &c, rate) })
-}
-
 /// The FFT label of a pass (label, range text and `FFT?`); None = FFT off. The plain one, or with the
 /// peak table when `fft_table` built one (the hot path never enters the cold `fft_label_table`).
 #[inline]
 pub fn fft_label_of(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     if i.table.is_some() { fft_label_table(i) } else { fft_label_plain(i) }
-}
-
-/// `fft_label_plain` with the peak table `fft_table` built.
-#[inline(never)] // cold block (memory.x): the caller's hot part is `fft_label_plain`
-fn fft_label_table(i: &LabelInputs) -> Option<fft_label::FftLabel> {
-    let mut l = fft_label_plain(i)?;
-    if let Some(t) = i.table {
-        l.set_table(t.lane, t.table);
-    }
-    Some(l)
 }
 
 /// What the run and trigger marks of the scope chrome come from.

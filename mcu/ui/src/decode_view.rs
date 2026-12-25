@@ -87,7 +87,7 @@ pub fn idle_text(idle: Option<Idle>) -> Option<&'static str> {
     }
 }
 
-// Cold (a decode is on): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+// Use: a decode is on.
 #[inline(never)]
 pub fn draw(f: &mut Frame, v: &DecodeView) {
     let Some(o) = v.options else { return };

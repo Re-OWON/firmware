@@ -23,6 +23,9 @@ use crate::fe::{RANGE_MAX, RANGE_MIN};
 
 use crate::spans::{Span, Y_BOTTOM, Y_TOP};
 
+mod cold;
+pub use cold::{classify, encode};
+
 /// REF slots R1..R4.
 pub const SLOTS: usize = 4;
 
@@ -111,29 +114,6 @@ fn crc(b: &[u8]) -> u32 {
     crate::crc::crc32(0, b)
 }
 
-/// Encode the record of `info` + the words of `spans` (columns 0..COLS; missing columns = EMPTY) into `out` (the
-/// whole cluster). false = a field or a span is out of range: `out` is as it was.
-// Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
-#[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
-    if !info.valid() || !spans.iter().take(COLS).all(|&s| word_ok(word(s))) {
-        return false;
-    }
-    out.fill(0xFF);
-    out[0..4].copy_from_slice(&MAGIC);
-    out[4..6].copy_from_slice(&VERSION.to_le_bytes());
-    (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) =
-        (info.source, info.range, info.tb, info.probe);
-    for c in 0..COLS {
-        let w = spans.get(c).map_or(EMPTY_RECORD_WORD, |&s| word(s));
-        out[WORDS_AT + 2 * c..WORDS_AT + 2 * c + 2].copy_from_slice(&w.to_le_bytes());
-    }
-    let crc = crc(&out[..CRC_AT]);
-    out[CRC_AT..RECORD_LEN].copy_from_slice(&crc.to_le_bytes());
-    true
-}
-
 /// Why a cluster is not a valid record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stale {
@@ -149,26 +129,6 @@ pub enum Stale {
 /// words stay in the cluster (`words`): no 600 B copy on the stack.
 pub fn decode(b: &[u8; CLUSTER]) -> Option<Info> {
     classify(b).ok()
-}
-
-/// `decode` with the reason: the magic tells a slot never saved from one that was saved and does
-/// not read.
-// Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
-#[inline(never)] // stays its own cold symbol (memory.x cold block), not a part of its caller
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {
-    if b[0..4] != MAGIC {
-        return Err(Stale::Empty);
-    }
-    if u16::from_le_bytes([b[4], b[5]]) != VERSION {
-        return Err(Stale::OtherFormat);
-    }
-    let info = Info { source: b[SOURCE_AT], range: b[RANGE_AT], tb: b[TB_AT], probe: b[PROBE_AT] };
-    let ok = u32::from_le_bytes([b[CRC_AT], b[CRC_AT + 1], b[CRC_AT + 2], b[CRC_AT + 3]])
-        == crc(&b[..CRC_AT])
-        && info.valid()
-        && words(b).all(word_ok);
-    if ok { Ok(info) } else { Err(Stale::Lost) }
 }
 
 /// The 300 column words of a record (valid after `decode`).

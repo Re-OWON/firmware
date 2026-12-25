@@ -9,6 +9,12 @@ use crate::pass::take_run::{scan_gate_now, scan_preempt};
 use crate::{Hw, acquire, msc};
 use files::refs::RefIo;
 
+mod cold;
+use cold::{tasks_reboot, tasks_store_phase};
+
+mod hot;
+use hot::tasks_steps;
+
 /// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
 /// the take of an on FFT view (`FFT 1`, scope_core::fft::view_take; None while the view's source
 /// channel is off); loop off = None. A run's start reads it anew: the run that ended in the same
@@ -28,7 +34,7 @@ pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<scope_core::fft::FftReques
 /// Edge of the take loop hold (app::loophold): it begins = the measurements of the last scope run
 /// are dropped (`meas_last` stays None while held: the measure tick reads no run); it ends = the
 /// first scope pass starts a run with the same setup at once and the stay is no gap between runs.
-// Cold (a mode change): own section, out of the fast-flash main loop.
+// Use: a mode change.
 #[inline(never)]
 pub(crate) fn loop_hold_edge(
     step: app::loophold::HoldStep,
@@ -105,74 +111,4 @@ pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
             tasks_reboot(hw, &mut w.usb.disk, w.files, w.pending.rescue_drive);
         }
     }
-}
-
-/// The Self-cal and autoset steps of `pass_tasks` (one of them runs). Not named pass_*: cold
-/// (mcu/fw/memory.x); check 6 of the architecture gate keeps every main-loop pass_* hot.
-#[inline(never)]
-fn tasks_steps(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, hw: &mut Hw, ms: u32) {
-    let ended = {
-        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-        let ended = app.selfcal_step(&mut ports, ms);
-        if page.shown {
-            ui.redraw.request();
-        }
-        ended
-    };
-    if let Some((note, done)) = ended {
-        // Ended: Done stores the correction (the saver writes it), a failure keeps the stored one.
-        let mut end = note;
-        if let (true, Some(l)) = (done, acq.app.selfcal().last()) {
-            store_correction(&mut files.saver, &ui.image, *l.model().current(), ms);
-            // the inputs are open (Self-cal instruction) and the offsets fresh: the restart in
-            // selfcal_end scans the capture phase; a clean result replaces the stored one
-            // (take_scan). Not under a read-out or a running screenshot (scan_gate: Some = the
-            // stored phase is kept; the correction is stored and the note as without a scan); a Go
-            // preempts the take run.
-            if scan_gate_now(app::scangate::ScanEntry::SelfCalDone, acq, &mut hw.fpga).is_none() {
-                scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
-                acq.acquire.engine.rescan_phase();
-            }
-            if !files.saver.has_store() {
-                end = ui::selfcal_note::SelfCalNote::Unsaved;
-            }
-        }
-        selfcal_end(ui, end, &files.saver.saved.selfcal, acq, hw);
-        ui.redraw.request();
-    }
-    let stepped = {
-        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-        app.autoset_step(&mut ports, &mut ui.note, ms)
-    };
-    if stepped {
-        ui.redraw.request();
-    }
-}
-
-/// A clean phase scan (boot without a stored phase, Self-cal, PHASE SCAN, a Glitch check) is stored
-/// for its configuration key (image id + build + image kind; debounced save; written only when
-/// changed).
-#[inline(never)]
-fn tasks_store_phase(
-    acq: &mut AcqState,
-    files: &mut FileState,
-    scanned: settings::CapPhase,
-    ms: u32,
-) {
-    let stored = Some(scanned);
-    if files.saver.saved.phase != stored {
-        files.saver.update(ms, |s| s.phase = stored);
-    }
-    acq.acquire.set_stored_phase(stored);
-}
-
-/// A due restart (console REBOOT, System > Unsafe drive): every file is ended before the reset
-/// (`FileState::flush_now`).
-#[inline(never)]
-fn tasks_reboot(hw: &Hw, disk: &mut msc::Disk<'static>, files: &mut FileState, rescue: bool) {
-    let mut kick = hw.time().kick();
-    files.flush_now(&mut hw.store().drive(&mut kick, disk));
-    crate::usb::reboot(&hw.gpiob, &mut kick, rescue);
 }

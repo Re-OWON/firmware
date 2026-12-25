@@ -10,6 +10,9 @@ use crate::channel::ChannelId;
 use crate::meas_stream::{SUB, SignalLevels, Sums, TimingResult};
 use crate::user::Probe;
 
+mod cold;
+pub use cold::pair_value;
+
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa
 /// (period_ps = PS_MILLI_SPS / rate_milli_sps).
 const PS_MILLI_SPS: u64 = 1_000_000_000_000_000;
@@ -109,20 +112,6 @@ impl Update {
         stats: StatsRaw,
     ) -> Option<Update> {
         levels.filter(|l| l.n > 0).map(|levels| Update { levels, timing, run_mean, stats })
-    }
-
-    /// Mean in milli-codes relative to the GND marker `pos` (px = codes): the take mean, bounded by the running mean
-    /// when the record has a period. The record is decimated from the same clock as a phase-locked input (e.g. the
-    /// own generator): a period of a whole number of samples puts the edges at one fixed phase in every record, so
-    /// the exact take sum is off by (duty step) x pkpk (20 kHz square at 500 kSa/s: 13 / 12 samples, +4.8 codes,
-    /// aliasing) and no averaging helps. The running mean sums every full-rate sample, so the
-    /// true mean lies in [rm, rm + 1) codes (rm = floor of the FPGA's 8.8 mean, also below 0; test run_mean_floor_matches_clamp_window),
-    /// widened by run_mean_margin_milli. No period (DC, no edges) or no running
-    /// mean = the take mean as is (no such bias without edges).
-    // Cold (once per measure tick and reader): own section, out of the fast-flash hot patterns (see fw/memory.x).
-    #[inline(never)]
-    pub fn mean_gnd_milli_code(&self, setup: &crate::start::Setup, ch: ChannelId) -> i32 {
-        self.mean_milli_code_at(setup.acq().derive().rate_milli_sps(), setup.ch[ch.index()].pos)
     }
 
     /// `mean_gnd_milli_code` for a ground `pos` and a sample rate (the Math stream has ground 0).
@@ -349,46 +338,13 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
     }
 }
 
-/// The value of a two-channel kind (`Kind::is_pair`) from both channels' updates of one record (their tone bins,
-/// tone.rs): Gain = CH2 / CH1 with each channel's V/div x `probe`, Phase, Delay at the bins' tone. None = a channel
-/// off or without a bin, or not a pair kind.
-// Cold (once per readout refresh): own section, see fw memory.x.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn pair_value(
-    meas: &[Option<Update>; 2],
-    setup: &crate::start::Setup,
-    probe: [Probe; 2],
-    k: Kind,
-) -> Option<Value> {
-    let bin = |c: usize| meas[c].filter(|_| setup.ch[c].on).and_then(|u| u.levels.tone);
-    let (a, b) = (bin(0), bin(1));
-    match k {
-        Kind::Gain => {
-            let scale = [0, 1].map(|c| {
-                u64::from(crate::fe::vdiv_uv(setup.ch[c].range)) * u64::from(probe[c].factor())
-            });
-            Some(Value::MilliDb(i64::from(crate::tone::gain_mdb(a, b, scale)?)))
-        }
-        Kind::Phase => Some(Value::MilliDeg(i64::from(crate::tone::phase_mdeg(a, b)?))),
-        Kind::Delay => {
-            // the tone back from the bin's phase step: f = step rate / 2^32 (uHz)
-            let (step, rate_uhz) =
-                (u64::from(a?.step.get()), setup.acq().derive().rate_milli_sps() * 1000);
-            let f_uhz = ((step * (rate_uhz >> 20)) >> 12) + ((step * (rate_uhz & 0xF_FFFF)) >> 32);
-            Some(Value::SignedPs(crate::tone::delay_ps(a, b, f_uhz)?))
-        }
-        _ => None,
-    }
-}
-
 /// Console report of one update (fw `MEAS? <1|2>`, one line <= 158 bytes): f = frequency mHz, T = period ps, d = duty
 /// permille, m / r = mean / RMS in uV at the probe tip (channel V/div x the factor of `probe`), lv = top /
 /// base, mm = record min / max (codes), pp = max - min (codes), n = rising edges, ev / tk = counter events / ticks,
 /// rm = the running mean captured with the take (codes, screen-centre relative), g = the GND marker (position, codes):
 /// m lies in [(rm - g) code - margin, (rm - g + 1) code + margin] when the record has a period.
 /// '-' = no value.
-// Cold (console MEAS? only): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
+// Use: console MEAS? only.
 pub fn report<W: core::fmt::Write>(
     w: &mut W,
     ch: ChannelId,

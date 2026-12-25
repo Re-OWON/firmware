@@ -11,8 +11,11 @@ use crate::decode::uart::Bits;
 use crate::text::write_dec;
 use core::fmt::Write;
 
+mod cold;
+use cold::{entry_text_s7, label_s7};
+
 /// Bus-row label "UART 9600 8N1": baud, data bits, parity letter N / E / O, one stop bit.
-// Cold (draw): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+// Use: draw.
 #[inline(never)]
 pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash.
@@ -34,23 +37,6 @@ pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
             write_dec(w, u64::from(baud(o)), 0)
         }
         Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus => label_s7(w, o),
-    }
-}
-
-/// The label of the four protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called from
-/// `label` only while one of them is selected.
-#[inline(never)]
-fn label_s7<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
-    match protocol(o) {
-        Protocol::Dmx => w.write_str("DMX512"),
-        Protocol::OneWire => w.write_str("1-Wire"),
-        Protocol::Nec => w.write_str("NEC IR"),
-        _ => {
-            w.write_str("Modbus ")?;
-            write_dec(w, u64::from(baud(o)), 0)?;
-            w.write_str(" 8")?;
-            w.write_char(['N', 'E', 'O'][o.parity as usize])
-        }
     }
 }
 
@@ -122,25 +108,6 @@ pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Resul
         }
         Kind::Reset | Kind::Device | Kind::Command | Kind::Repeat | Kind::Code => {
             entry_text_s7(w, e, f)
-        }
-    }
-}
-
-/// The box text of 1-Wire Reset, NEC and Modbus address (Device) and command, NEC Repeat and the
-/// DMX start code (Code): cold (memory.x), called from `entry_text` only for those
-/// kinds. Any other kind never reaches it.
-#[inline(never)]
-fn entry_text_s7<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Result {
-    match e.kind {
-        Kind::Reset => w.write_str(if e.value == 1 { "RST" } else { "RST?" }),
-        Kind::Device | Kind::Command => {
-            w.write_char(if e.kind == Kind::Device { 'A' } else { 'C' })?;
-            num(w, e.value, f, 2)
-        }
-        Kind::Repeat => w.write_str(e.kind.words().tag),
-        _ => {
-            w.write_str(e.kind.words().tag)?;
-            num(w, e.value, f, 2)
         }
     }
 }

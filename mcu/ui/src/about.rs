@@ -10,6 +10,9 @@ use crate::text::Text24;
 use crate::{Code, Frame};
 use core::fmt::Write as _;
 
+mod cold;
+pub use cold::draw;
+
 /// What the page shows (the fw reads the FPGA rows when the page opens).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct About<'a> {
@@ -57,35 +60,6 @@ pub fn lines(a: &About) -> [(&'static str, Text24); 5] {
 /// Left column: label width 10 chars (up to 8 of value); right column from this x: label 7 chars +
 /// up to 13 of value. Each value ends at its column's end: `RIGHT_X - 6` / `PANEL.x1 - 6`.
 pub(crate) const RIGHT_X: i32 = crate::menu::PANEL_TEXT_X + 6 * 18;
-
-// Cold (page open only): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
-#[inline(never)]
-pub fn draw(f: &mut Frame, a: &About) {
-    crate::menu::panel_frame(f, "About");
-    // Left: Model, Firmware, Turned on; right: Serial, FPGA, the interfaces ("USB: drive + SCPI").
-    let l = lines(a);
-    for (row, pair) in l.chunks(2).enumerate() {
-        let (left, right) = (&pair[0], pair.get(1));
-        let y = crate::menu::PANEL_LINE_Y[row];
-        let x = crate::menu::PANEL_TEXT_X;
-        text(f, left.0, x, y, crate::look::TEXT_DIM);
-        value_text(f, left.1.as_str(), x + 6 * 10, RIGHT_X - 6, y, Code::WHITE);
-        match right {
-            Some(r) => {
-                text(f, r.0, RIGHT_X, y, crate::look::TEXT_DIM);
-                value_text(f, r.1.as_str(), RIGHT_X + 6 * 7, PANEL.x1 - 6, y, Code::WHITE);
-            }
-            None => text(f, crate::menu::slow_str!("USB: drive + SCPI"), RIGHT_X, y, Code::WHITE),
-        }
-    }
-    text(
-        f,
-        "Any key: close",
-        crate::menu::PANEL_TEXT_X,
-        crate::menu::PANEL_KEY_Y,
-        crate::look::TEXT_DIM,
-    );
-}
 
 /// The manual's 'Turned on' format "00h:00m" (hours not capped at 99).
 pub fn turned_on<W: core::fmt::Write>(w: &mut W, uptime_ms: u64) -> core::fmt::Result {

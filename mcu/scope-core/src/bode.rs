@@ -53,7 +53,7 @@ pub fn range(start: u8, stop: u8) -> Option<(u32, u32)> {
 
 /// Frequency of point `i` of `n` (uHz): start x (stop / start)^(i / (n - 1)), as start x exp(t ln(stop / start)): the
 /// exp / log pair is shared with the GEN arb math, so the sweep pulls no powf (and with it no software sqrt) into the image.
-// Cold (once per sweep point): own symbol, see fw memory.x.
+// Use: once per sweep point.
 #[inline(never)]
 pub fn freq_uhz(start_hz: u32, stop_hz: u32, n: u16, i: u16) -> u64 {
     if n < 2 || i == 0 {

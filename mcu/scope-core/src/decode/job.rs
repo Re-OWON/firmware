@@ -34,6 +34,8 @@ use crate::start::{self, Setup};
 use crate::take::DecodeTake;
 use crate::window::{COLS, Mode, Window};
 
+mod cold;
+
 /// Window samples per plot column x 256 (the plot spans COLS columns of the window).
 pub fn per_px_q8(win: &Window) -> u32 {
     let n = u64::from(win.win_len);
@@ -161,22 +163,6 @@ impl Decoder {
             Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus => {
                 Decoder::new_s7(o, sample_rate, th[0])?
             }
-        })
-    }
-
-    /// The decoder of the four protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called
-    /// from `new` only while one of them is selected; `th` = the input lane's threshold.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn new_s7(o: DecodeOptions, sample_rate: u32, th: Threshold) -> Result<Decoder, CfgError> {
-        Ok(match decode::menu::protocol(o) {
-            Protocol::OneWire => Decoder::OneWire(OneWire::new(sample_rate, th)?),
-            Protocol::Nec => Decoder::Nec(Nec::new(sample_rate, th)?),
-            Protocol::Modbus => {
-                let c = decode::menu::config(o, sample_rate);
-                Decoder::Modbus(Modbus::new(c.baud, c.parity, sample_rate, th)?)
-            }
-            _ => Decoder::Dmx(Dmx::new(sample_rate, th)?),
         })
     }
 
@@ -565,46 +551,9 @@ impl DecodeJob {
         self.key.is_some_and(|k| k.list().is_some())
     }
 
-    /// Event list: show page `page` (entries page x MAX_ENTRIES ..). A different page of a done
-    /// list key re-decodes the record with the kept thresholds (the next run read); false = not now
-    /// (no list key, or a read in progress: ask again next pass). The fw asks each pass with the
-    /// table's page.
-    #[inline(never)]
-    pub fn set_page(&mut self, page: u8) -> bool {
-        if !self.lists() || self.state.reading() {
-            return false;
-        }
-        if self.list.page() != Some(page) {
-            self.list.clear_paged(Some(page));
-            if self.has_list() {
-                // the thresholds of the last read stay: the next read decodes at once
-                (self.state, self.at) = (State::Waiting { refused: None }, 0);
-                self.stamp = self.stamp.wrapping_add(1);
-            }
-        }
-        true
-    }
-
     /// What the entries of `page` come from: the record's generation and the decode options.
     pub fn list_id(&self) -> Option<(u32, PackedOptions)> {
         self.key.map(|k| (k.gen, k.options))
-    }
-
-    /// The event list's page when its decode is done: None while decoding, without a list key, or
-    /// with no list (a flat record or a refused config).
-    #[inline(never)]
-    pub fn page(&self) -> Option<Page<'_>> {
-        let k = self.key.filter(|k| k.list().is_some())?;
-        if !self.has_list() {
-            return None;
-        }
-        Some(Page {
-            first: self.list.first_number(),
-            entries: self.list.entries(),
-            total: self.list.seen(),
-            rate_milli_sps: u64::from(k.sample_rate) * 1000,
-            offset: k.origin(),
-        })
     }
 
     /// The held list for a remote reader (`:DECode:DATA?` / `:DECode:COUNt?`): `page` = the page

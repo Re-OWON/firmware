@@ -1,6 +1,7 @@
 //! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold: memory.x slow block by module pattern).
 use super::setup_query;
-use crate::pass::keys::{fft_view_apply, key_press};
+use crate::pass::keys::cold::key_press;
+use crate::pass::keys::fft_view_apply;
 use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{

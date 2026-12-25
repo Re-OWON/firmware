@@ -7,6 +7,10 @@ use app::take_loop::PASS_BUDGET_US;
 use fpgamap::take_run::{RunReads, RunRecord, StepTag};
 use scope_core::take::DeferMode;
 
+mod hot;
+pub(crate) use hot::decode_want;
+use hot::loop_start;
+
 /// What the take-run part of one pass works with.
 struct TakeRunPass<'a> {
     clock: clock::Clock,
@@ -200,39 +204,6 @@ fn upload_spans(p: &mut TakeRunPass<'_>) {
     }
 }
 
-/// The decode job's key now, or why there is none (the conditions live in `decode::job::want`,
-/// shared with `DECODE?`). The held check reads the bus only when every earlier condition holds.
-/// With Measure > Decode List on, a held key becomes the event list's whole-record key of the record's written part
-/// (decode::job::Key::listing_part; start::Partial::samples: a cut deep record or an unstopped roll
-/// record holds stale samples outside it, read as fpgamap start's display take does).
-pub(crate) fn decode_want(
-    fpga: &mut impl fpgamap::Bus,
-    acq: &AcqState,
-) -> Result<scope_core::decode::job::Key, scope_core::decode::job::Idle> {
-    let setup = acq.app.acq_setup();
-    let rec = acq.acquire.engine.record();
-    let key = scope_core::decode::job::want(
-        acq.app.settings().decode(),
-        acq.loop_hold.held(),
-        setup.as_ref(),
-        &rec,
-        |setup| acq.acquire.engine.held(&mut *fpga, setup),
-    )?;
-    match setup {
-        Some(s) if acq.app.settings().decode_list() && !key.live => {
-            let a = s.record_acq(rec.split);
-            let part = if s.roll() && rec.stopped {
-                scope_core::start::Partial::Whole
-            } else {
-                fpgamap::take::read_part(fpga, &a, s.roll())
-            };
-            let written = part.samples(&a);
-            Ok(key.listing_part(a.depth, (written.lo, written.hi)))
-        }
-        _ => Ok(key),
-    }
-}
-
 /// The take loop after the plan steps: count the run that just ended, start the next one
 /// (app::take_loop::LoopRunner decides, this maps its action to the take-run calls). `stepped` = a
 /// plan step ran in this pass. Own frame.
@@ -273,77 +244,6 @@ fn pass_loop_tick(p: &mut TakeRunPass<'_>, stepped: bool) {
     });
     if action == app::take_loop::LoopAction::Start {
         loop_start(p, want);
-    }
-}
-
-/// The start of the next take run (`pass_loop_tick` got a Start action): set the run's views,
-/// start it, chain its first take. Not named pass_*: once per run start, with its own row in
-/// mcu/fw/memory.x. Own frame.
-#[inline(never)]
-fn loop_start(
-    p: &mut TakeRunPass<'_>,
-    want: Result<scope_core::decode::job::Key, scope_core::decode::job::Idle>,
-) {
-    if p.acq.acquire.readout().refusing(scope_core::readout::Holder::TakeLoop).is_some() {
-        return;
-    }
-    let acq = &mut *p.acq;
-    // FFT pacing: the FFT take on every run (FFT rate = run rate; over a pending deferred compute the run's
-    // FFT pops wait for it: fpgamap::take_run FftWait); a run with the decode read keeps the last
-    // result when `start` can (same setup / take / window / view), else it carries the take too
-    // the Math trace (CH menu page 2) is on span lane 2 of this run when on
-    let u = acq.app.settings();
-    let math = scope_core::chan_math::OpChoice::of(u.math_packed());
-    acq.take_run.set_math(math, [u.probe(0).factor(), u.probe(1).factor()], u.measure_math());
-    // The HOR page 2 Hold mode of this run's finished frame (a change resets the held state)
-    acq.take_run.set_hold(scope_core::hold::HoldMode::of(u.hold()));
-    // Acquisition ETS (fpgamap hold_ets.rs): the bins live in the hold buffer (Hold is Normal then)
-    acq.take_run.set_ets(u.ets());
-    // Trend draws on span lane 2 (Measure > Auto > Trend); a switch resets lane 1's half of the
-    // hold buffer
-    acq.take_run.set_trend(u.trend());
-    // Gain / Phase / Delay and the Bode sweep: the measure reads bin the generator tone
-    // (scope_core::tone)
-    acq.take_run.set_tone(acq.app.tone_uhz(p.pair_asked));
-    // The run carries the job's decode read (run_take: held until Done, RUN paced; dropped on
-    // an FFT run by start)
-    let decode = acq.decode.run_take(want.ok(), p.ms);
-    let started = acq.take_run.start(
-        &mut *p.fpga,
-        RunRecord {
-            setup: acq.app.acq_setup().as_ref(),
-            held: true,
-            view: acq.acquire.engine.record(),
-        },
-        RunReads {
-            fft: loop_fft_take(acq),
-            // The FFT take goes on every run and `start` drops the decode read of a run that carries
-            // it: only a run that may keep the last FFT result gets its decode read done
-            may_keep: decode.is_some(),
-            defer: acq.take_run_tuning().defer_mode != DeferMode::Off,
-            decode,
-        },
-        p.ms,
-        scope_core::readout::Holder::TakeLoop,
-    );
-    // a frame still owed stays owed across this start (ping-pong spans); drops are counted at `finished`
-    acq.take_loop.uploaded(false, acq.take_run.take_span_drops());
-    acq.take_loop.started(p.ms, started);
-    // the new run's CMD_TAKE in this pass when it fits (app::take_loop::take_at_start). A run-mode
-    // take answers the first record DONE after it (the readout block marks the slot), so a take one
-    // pass later can miss a record and wait a whole record period.
-    let next = acq.take_run.step_tag();
-    p.note_time();
-    if app::take_loop::take_at_start(
-        started.is_ok(),
-        next,
-        p.diag.pass_sh_us,
-        PASS_BUDGET_US,
-        p.diag.step_costs.est_us(next),
-    ) {
-        let t0 = p.clock.now_cycles();
-        p.poll();
-        p.step_done(next, t0);
     }
 }
 

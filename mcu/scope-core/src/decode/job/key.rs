@@ -9,6 +9,8 @@ use crate::decode::{
 use crate::take::{DecodeTake, Lane};
 use crate::window::Window;
 
+mod cold;
+
 /// Live pre-roll bound, samples before the window read in RUN: 2 TIMING_CHUNK_POPS steps, counted
 /// in the LIVE_DECODE_MAX read (worst read time unchanged: a window over 7168 samples decodes 1024
 /// fewer of them; a shorter one reads up to 1024 more, ~1.2-2.6 ms per live read at 1.14-2.54 us
@@ -68,24 +70,6 @@ impl Key {
     #[inline(never)]
     pub fn listing(self, depth: Depth) -> Key {
         self.listing_part(depth, (0, depth.samples()))
-    }
-
-    /// The event list's key of the written samples `written` = [lo, hi) of a record of `depth`
-    /// samples (start::Partial::samples: a cut deep record or a roll record holds stale data
-    /// outside it, which would decode to garbage). `unwritten` saturates: a 64K record with nothing
-    /// written reads one sample, which lists nothing.
-    #[inline(never)]
-    pub fn listing_part(self, depth: Depth, written: (u32, u32)) -> Key {
-        if self.live {
-            return self;
-        }
-        let n = depth.samples();
-        let hi = written.1.min(n);
-        let lo = written.0.min(hi);
-        // lo = 65536 (the end of a 64K record: nothing to read) is held as 65535 with 1 unwritten
-        let first = lo.min(u32::from(u16::MAX));
-        let unwritten = (n - hi).max(lo - first).min(u32::from(u16::MAX)) as u16;
-        Key { reads: Reads::Record { depth, first: first as u16, unwritten }, ..self }
     }
 
     /// The depth of the record an event list key reads; None = a window's key.

@@ -99,7 +99,7 @@ impl OneWire {
 
     /// The next samples (FIFO pops, meas_stream::code) of the window, in order, any number per
     /// call.
-    #[cfg_attr(target_os = "none", optimize(size))] // flash-600: cold, slow zone
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline(never)]
     pub fn feed_pops(&mut self, list: &mut EntryList, pops: &[u16]) {
         for &p in pops {

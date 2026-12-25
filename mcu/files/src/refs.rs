@@ -237,7 +237,7 @@ impl RefIo {
     /// Boot only, before USB connects (may create SYSTEM/NREF.BIN), right after Saver::open with the same lent MSC
     /// block. No store: every Display On / Save / `REF?` names the cause (`Missing`): no flash, a drive that does not
     /// mount, no room to create the file, a file of another size. The drive and the file stay as found.
-    // Cold (boot only): placed by the cold block of fw memory.x (RefIo fns, symbol-specific).
+    // Use: boot only.
     #[inline(never)]
     pub fn open(&mut self, drive: &mut impl Lend, buf: &mut fat::Sector) {
         let opened = if drive.present() {

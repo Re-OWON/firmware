@@ -499,7 +499,7 @@ pub fn phase_step(f_uhz: u64) -> u64 {
 }
 
 /// Register values for a setting (frequency clamped to the shape's range, amplitude to the record's).
-// Cold (setting change / SCPI / test path): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (see fw/memory.x).
+// Cold (setting change / SCPI / test path): it lies in the slow flash, kept out of the fast-flash hot patterns (see fw/memory.x).
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn regs(cal: &GenCal, g: &Gen) -> GenRegs {
     let f = g.f_clamped();

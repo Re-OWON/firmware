@@ -1,6 +1,9 @@
 //! The text buffer and the digit writer every readout and export row formats through.
 use core::fmt::Write;
 
+mod cold;
+pub use cold::rounded;
+
 /// Fixed text buffer of `N` bytes for one readout line; a piece that does not fit is dropped whole
 /// (Err).
 #[derive(Clone, Copy)]
@@ -93,27 +96,6 @@ pub fn fixed<W: Write>(w: &mut W, neg: bool, a: u64, decimals: u32) -> core::fmt
     write_dec(w, a / p, 0)?;
     w.write_char('.')?;
     write_dec(w, a % p, decimals as usize)
-}
-
-/// `v` in units of 10^-`scale` with `dec` decimals (rounded half away from zero, no sign at 0, no
-/// point at 0 decimals). Every caller keeps `dec` <= `scale` <= 19: beyond it the divisor is wrong.
-/// The writer is `dyn`: one copy for all cold writers (CSV files, SCPI);
-/// placed by fw/memory.x in the slow region.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn rounded(w: &mut dyn Write, v: i64, scale: u32, dec: u32) -> core::fmt::Result {
-    let div = 10u64.pow(scale - dec);
-    let q = (v.unsigned_abs() + div / 2) / div;
-    let neg = v < 0 && q != 0;
-    let mut t = Text24::new(); // a sign, the 20 digits of a u64 and a point
-    if dec > 0 {
-        fixed(&mut t, neg, q, dec)?;
-    } else {
-        if neg {
-            t.write_char('-')?;
-        }
-        write_dec(&mut t, q, 0)?;
-    }
-    w.write_str(t.as_str())
 }
 
 #[cfg(test)]

@@ -23,6 +23,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod cold;
+
 /// The file names of File no. 1..8 of one kind: `numbered_names!("WAVE", "CSV")` = ["WAVE1.CSV", ..., "WAVE8.CSV"].
 macro_rules! numbered_names {
     ($stem:literal, $ext:literal) => {
@@ -388,22 +390,6 @@ impl FileSave {
     /// The outcome of this save ended at `ms` (`tail`: the kind's part of the SAVE line).
     pub fn outcome(&self, note: FileResult, ms: u32, tail: SaveTail) -> Outcome {
         Outcome::new(note, self.name, self.started_ms, ms, tail)
-    }
-
-    /// One file step a pass (Open / Free / Write / Close / Remove; Idle and Source: Pending).
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32, src: &mut dyn Source) -> Pass {
-        match self.step {
-            Step::Idle | Step::Source => Pass::Pending,
-            Step::Remove { file, note } => self.remove_step(drive, file, note),
-            Step::Open => self.open_step(drive, ms, src),
-            Step::Free { volume, entry, old } => self.free_step(drive, ms, volume, entry, old),
-            Step::Write { volume, entry, cluster } => {
-                self.write_step(drive, ms, volume, entry, cluster, src)
-            }
-            Step::Close { volume, entry, len } => self.close_step(drive, ms, volume, entry, len),
-        }
     }
 
     /// The partial file removed (one lend try a pass), then the outcome `note`.

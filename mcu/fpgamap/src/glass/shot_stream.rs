@@ -17,6 +17,8 @@ use crate::glass::lines::{END_MAX, HEX, Out, dec3};
 use crate::glass::readback::{SETTLE_MS, WINDOW_PIXELS, WINDOWS, Waiter, Window, read_window};
 use crate::glass::{HEIGHT, WIDTH};
 
+mod cold;
+
 /// Bytes the encoder collects before it calls the sink (one CDC packet).
 pub const CHUNK: usize = 64;
 /// Longest run of one pair.
@@ -73,35 +75,6 @@ impl Encoder {
     /// The sum of the P payload digits so far.
     pub fn sum(&self) -> u32 {
         self.sum
-    }
-
-    /// Hand the collected bytes to `sink`; false = the sink gave up.
-    pub fn flush(&mut self, sink: &mut dyn FnMut(&[u8]) -> bool) -> bool {
-        let n = core::mem::take(&mut self.len);
-        n == 0 || sink(&self.buf[..n])
-    }
-
-    /// `b` = CHUNK bytes at most.
-    fn put(&mut self, b: &[u8], sink: &mut dyn FnMut(&[u8]) -> bool) -> bool {
-        if self.len + b.len() > CHUNK && !self.flush(sink) {
-            return false;
-        }
-        self.buf[self.len..self.len + b.len()].copy_from_slice(b);
-        self.len += b.len();
-        true
-    }
-
-    /// The pending run as one pair.
-    fn pair(&mut self, sink: &mut dyn FnMut(&[u8]) -> bool) -> bool {
-        let v = u32::from(self.colour) << 8 | u32::from(self.run);
-        let mut d = [0u8; PAIR];
-        for (k, o) in d.iter_mut().enumerate() {
-            let nibble = v >> (4 * (PAIR - 1 - k)) & 15;
-            self.sum = self.sum.wrapping_add(nibble);
-            *o = HEX[nibble as usize];
-        }
-        self.run = 0;
-        self.put(&d, sink)
     }
 
     /// The next pixel (RGB565); false = the sink gave up.

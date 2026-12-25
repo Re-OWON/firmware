@@ -193,7 +193,7 @@ pub enum CellRefusal {
 /// The caller applies the result as the correction in force (RAM only); the stored correction is
 /// not an input and stays as it is, so the override is lost at power-off and by any Self-cal run,
 /// `SCAL CLEAR` or reboot.
-// Cold (console only): own section, out of the fast-flash hot patterns (fw/memory.x).
+// Use: console only.
 pub fn with_cell(
     master: &Cal,
     c: &Correction,

@@ -9,88 +9,11 @@ use fpgamap::image::{Reloaded, Target};
 use fpgamap::lock::{LockAction, read_lock_lost};
 use ui::note::Message;
 
-/// What follows the reload sequence: the image that answers is read, which sets the write gate of
-/// the bus, and the
-/// state that lives in the FPGA is written again. On an image that is not this fw's the bus drops
-/// every write but those of
-/// the image message (`fpgamap::image::Gated`), so nothing here and no job that was running needs
-/// its own check.
-#[inline(never)]
-pub(crate) fn after_reload(
-    hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    files: &mut FileState,
-    reloaded: fpgamap::image::Reloaded,
-) -> acquire::Outcome {
-    let ms = hw.uptime.ms32();
-    let Hw { fpga, dmm, .. } = &mut *hw;
-    let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
-    if fresh {
-        load_image(&mut ui.image, &mut ui.redraw, fpga); // image state once per image load
-        image_features(acq);
-        // fresh REF layer, generator off (a fresh configuration = output on): image_loaded_start
-        // below
-        // new configuration: power-up phase; the stored phase after its check
-        acq.acquire.engine.forget_phase();
-        // the chip lost its power with the image: an open DMM starts again with the function and
-        // range it had (the
-        // image is not this fw's: the gate drops the power write, the DMM stays as it is)
-        let restart = if dmm.is_open() && acquire::scope_image(fpga) {
-            ui.dmm_ui.restart_after_reload()
-        } else {
-            None
-        };
-        dmm.image_loaded(fpga, restart, ms);
-        // a running arbitrary-wave file load ends like an abort (the table restarts with the image)
-        crate::pass::files::arb_reload_end(fpga, acq, ui, files, ms);
-    } else if reloaded == fpgamap::image::Reloaded::Dead {
-        // missing (no image answers until a power cycle)
-        load_image(&mut ui.image, &mut ui.redraw, fpga);
-    }
-    // Every register may be at its power-up value: palette + overlay, then the acquisition (the
-    // same image after NoTrigger restarts as it was; nothing starts on a dead FPGA). The progress
-    // bar of a running file save is written again on the next pass.
-    ui.redraw.request();
-    ui.progress_bar = crate::display::ProgressBar::new();
-    image_loaded_start(hw, acq, ui, &mut files.ref_io, fresh)
-}
+pub(crate) mod cold;
+pub(crate) use cold::reload_image;
 
-/// The one reload of the running app: ends what runs on the loaded image, loads the image of
-/// `target` through its trigger
-/// (offset 0, or slot B), then `after_reload`. The caller asked `scan_gate_now` first and marks
-/// the pass exempt. At most
-/// fpgamap::image::RETURN_MS, with a watchdog kick every millisecond.
-#[inline(never)]
-pub(crate) fn reload_image(
-    hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    files: &mut FileState,
-    target: fpgamap::image::Target,
-) -> (fpgamap::image::Reloaded, acquire::Outcome) {
-    // the take run ends before acq_setup is replaced by the restart below (its restore needs
-    // the setup and the old image)
-    scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
-    // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
-    // before the restart
-    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
-    // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
-    #[cfg(feature = "debug-cmds")]
-    if ui.sleeptest.active() {
-        crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms32(), &mut hw.fpga, true);
-    }
-    // the last measure results and a running autoset go with the image (after_reload)
-    let reloaded = fpga_reload::reload(
-        &mut hw.fpga,
-        &hw.gpiob,
-        &mut hw.dma,
-        target,
-        &mut Time::new(hw.clock, &hw.uptime).kick(),
-    );
-    let outcome = after_reload(hw, acq, ui, files, reloaded);
-    (reloaded, outcome)
-}
+mod hot;
+pub(crate) use hot::{about_input, image_note};
 
 /// Restore the normal FPGA write timing (SNWTCFG0_WRITE); returns the read-back. For paths that
 /// only restore
@@ -101,7 +24,7 @@ pub(crate) fn restore_normal(bus: &mut impl fpgamap::Bus, dma: &mut crate::dma::
 
 /// BUNDLE (re)read the image just loaded (boot, RELOAD) with the one reader, `fpgamap::image::Loaded::read`
 /// (0x49, id, map_rev, build, and the image kind only on this fw's image), kept in `UiState::image` for the panel. The same read opens or closes the write gate of the bus (`fpgamap::image::Gated::load`).
-// Cold (boot / RELOAD): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+// Use: boot / RELOAD.
 #[inline(never)]
 pub(crate) fn load_image(
     image: &mut fpgamap::image::Loaded,
@@ -110,26 +33,6 @@ pub(crate) fn load_image(
 ) {
     *image = fpga.load();
     redraw.request(); // the panel follows the state
-}
-
-/// BUNDLE the "FPGA image mismatch / missing" panel of the last image load; None = the app's image (no panel).
-// Cold (screen draw): own section.
-#[inline(never)]
-pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_image::ImageNote> {
-    let missing = match image.state() {
-        fpgamap::image::ImageState::Match => return None,
-        fpgamap::image::ImageState::Mismatch => false,
-        fpgamap::image::ImageState::Missing => true,
-    };
-    let fpgamap::image::ImageId { id, map_rev } = image.id_rev();
-    Some(ui::fpga_image::ImageNote {
-        missing,
-        ready: image.ready_word(),
-        id,
-        map_rev,
-        expect: fpgamap::image::EXPECTED,
-        kind: image.kind(),
-    })
 }
 
 /// The panel over the page (`ui::screen::Screen::overlay`): the About page beats the image panel.
@@ -144,7 +47,7 @@ pub(crate) fn pass_overlay(
 }
 
 /// The panel of `pass_overlay` as the `SETUP2?` code: 0 none, 1 About, 2 image mismatch.
-// Cold (console): own section.
+// Use: console.
 #[inline(never)]
 pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 {
     ui::screen::overlay_choice(about.open, || image_note(image)).code()
@@ -157,7 +60,7 @@ pub(crate) const BOOT_READY_MS: u32 = 1500;
 
 /// BUNDLE power-on configures the one image at SPI1 offset 0; the app performs no switch. It only
 /// waits (bounded) for 0x49 = 1 while that configuration may still run.
-// Cold (boot only): own section, kept out of the fast-flash hot patterns (fw memory.x).
+// Use: boot only.
 #[inline(never)]
 pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut()) {
     let mut waited_ms = 0;
@@ -171,7 +74,7 @@ pub(crate) fn boot_ready_wait(fpga: &mut impl fpgamap::Bus, kick: &mut dyn FnMut
 /// A PLL of the FPGA lost its lock (0x4A; rule: fpgamap::lock): the image is loaded once more and every setting written
 /// again, as by the console RELOAD; a further loss only shows the note. main_pass calls it every lock::POLL_MS. The reload
 /// waits for a file save, and while slot A is being written: its image is not complete then.
-// Cold (2 polls per second): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+// Use: 2 polls per second.
 #[inline(never)]
 pub(crate) fn lock_poll(
     hw: &mut Hw,
@@ -203,14 +106,14 @@ pub(crate) fn lock_poll(
 }
 
 /// What a loaded image starts: the modulation rows are at their power-up value (the next pass syncs them).
-// Cold (image load): own section.
+// Use: image load.
 #[inline(never)]
 pub(crate) fn image_features(acq: &mut crate::pass::state::AcqState) {
     acq.acquire.fw.generator.modrun.image_loaded();
 }
 
 /// About page: open it; the FPGA rows are read now (0xBE image ID; interface v3: map_rev 0x04, build 0x06).
-// Cold (key path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+// Use: key path.
 #[inline(never)]
 pub(crate) fn about_open(
     fpga: &mut impl fpgamap::Bus,
@@ -222,24 +125,9 @@ pub(crate) fn about_open(
 }
 
 /// About page: close it (any key but Shot, `app::key_route::route_of`; the key does nothing else).
-// Cold (key path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+// Use: key path.
 #[inline(never)]
 pub(crate) fn about_close(about: &mut About, redraw: &mut ui::sweep::Redraw) {
     about.open = false;
     redraw.request();
-}
-
-/// About page values: read at its opening, with the current turned-on time (ui::screen::Overlay::About).
-// Cold (page open only): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
-#[inline(never)]
-pub(crate) fn about_input(about: &About, on_ms: u64) -> ui::about::About<'static> {
-    let image = &about.image;
-    ui::about::About {
-        model: "HDS307S",
-        serial: instrument::SERIAL,
-        firmware: console::VERSION,
-        image_id: image.id(),
-        v3: image.v3(),
-        on_ms,
-    }
 }

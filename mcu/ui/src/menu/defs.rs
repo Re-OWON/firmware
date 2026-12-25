@@ -576,6 +576,10 @@ macro_rules! decode_menu_pages {
     };
 }
 
+mod cold;
+pub use cold::load_values;
+use cold::{DEC_BAUD_NAMES, DECODE_INPUT_PAGES, DECODE_MODBUS_PAGES, DECODE_MODBUS_SETUP_PAGES};
+
 macro_rules! decode_menu {
     ($id:ident, $input:expr, $input_options:expr, $setup_item:expr) => {
         MenuDef {
@@ -626,21 +630,16 @@ static DECODE_CAN: MenuDef =
     decode_menu!(DecodeCan, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_CAN });
 static DECODE_LIN: MenuDef =
     decode_menu!(DecodeLin, "Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_LIN });
-// The page statics of the four newer protocols' menus are named `COLD_DECODE_*`: fw/memory.x
-// places them in the cold block by that name (`.rodata.*2ui4menu4defs*COLD_DECODE_*`); a rename
-// changes the pattern too.
-// DMX, 1-Wire and NEC: the same pages, nothing to set up (one static).
-static COLD_DECODE_INPUT_PAGES: [[Item; 4]; 2] = decode_menu_pages!("Input", CH_SRC, Item::Empty);
+
 static DECODE_DMX: MenuDef =
-    MenuDef { id: MenuId::DecodeDmx, name: "Decode", pages: &COLD_DECODE_INPUT_PAGES };
+    MenuDef { id: MenuId::DecodeDmx, name: "Decode", pages: &DECODE_INPUT_PAGES };
 static DECODE_ONEWIRE: MenuDef =
-    MenuDef { id: MenuId::DecodeOnewire, name: "Decode", pages: &COLD_DECODE_INPUT_PAGES };
+    MenuDef { id: MenuId::DecodeOnewire, name: "Decode", pages: &DECODE_INPUT_PAGES };
 static DECODE_NEC: MenuDef =
-    MenuDef { id: MenuId::DecodeNec, name: "Decode", pages: &COLD_DECODE_INPUT_PAGES };
-static COLD_DECODE_MODBUS_PAGES: [[Item; 4]; 2] =
-    decode_menu_pages!("Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_MODBUS });
+    MenuDef { id: MenuId::DecodeNec, name: "Decode", pages: &DECODE_INPUT_PAGES };
+
 static DECODE_MODBUS: MenuDef =
-    MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &COLD_DECODE_MODBUS_PAGES };
+    MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &DECODE_MODBUS_PAGES };
 /// The Decode menus by protocol (`scope_core::decode::menu::Protocol` discriminant).
 pub static DECODE_MENUS: [&MenuDef; 9] = [
     &MEASURE_DECODE,
@@ -757,32 +756,14 @@ static DECODE_SETUP_LIN: MenuDef = MenuDef {
     ]],
 };
 
-/// Modbus RTU: the UART's baud and parity (8 data bits fixed).
-static COLD_DECODE_MODBUS_SETUP_PAGES: [[Item; 4]; 1] = [[
-    Item::Field { title: "Baud", item: Field::Decode(DecodeItem::Baud), options: &DEC_BAUD_NAMES },
-    Item::Field {
-        title: "Parity",
-        item: Field::Decode(DecodeItem::Parity),
-        options: &["None", "Even", "Odd"],
-    },
-    Item::Empty,
-    Item::Empty,
-]];
 static DECODE_SETUP_MODBUS: MenuDef = MenuDef {
     id: MenuId::DecodeSetupModbus,
     name: "Modbus setup",
-    pages: &COLD_DECODE_MODBUS_SETUP_PAGES,
+    pages: &DECODE_MODBUS_SETUP_PAGES,
 };
 
 /// LIN: the first 8 of the list (bit 14 is the SPI order there).
 static DEC_BAUD_NAMES_LIN: &[&str] = DEC_BAUD_NAMES.split_at(8).0;
-/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode::menu::BAUDS`). A named static (not a
-/// const) so the names are one read-only table that fw/memory.x places cold (`DEC_BAUD_NAMES*`; the
-/// strings follow in the cold link order): read only while a Decode menu is open.
-static DEC_BAUD_NAMES: [&str; 16] = [
-    "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", "250000",
-    "460800", "500000", "921600", "1000000", "1500000", "2000000",
-];
 
 pub static MEASURE_AUTO: MenuDef = MenuDef {
     id: MenuId::MeasureAuto,
@@ -1389,12 +1370,6 @@ static VALUE_MAX: [u8; SETTINGS] = {
 /// the `RETIRED` maximum; u8::MAX for the decode word, which only the record holds.
 pub fn value_max() -> [u8; SETTINGS] {
     VALUE_MAX
-}
-
-/// Replace all option values of `u` (loaded or recalled settings), each clamped to its menu item's range (a record from
-/// another build never leaves an index past the options); the open menu path stays.
-pub fn load_values(u: &mut UserSettings, values: &[u8; SETTINGS]) {
-    u.set_values(values, &value_max());
 }
 
 /// After a Shot-key image save: File no. advances by one, 8 wraps to 1, so quick shots do not overwrite each other.

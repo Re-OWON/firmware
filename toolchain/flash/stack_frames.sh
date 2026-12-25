@@ -48,7 +48,7 @@ arm-none-eabi-objdump -h "$ELF" | awk -v mg=$MARGIN -v base=$APP_BASE -v fend=$F
   END { ok = (e > 0 && e + mg <= sp); printf "%s total-flash end 0x%08x (limit 0x%08x, margin %d B >= %d), .data %d B\n", (ok ? "PASS" : "FAIL"), e, sp, sp - e, mg, d; exit (ok ? 0 : 1) }' || rc=1
 # Hot symbols must be fast too (a linker glob that stops matching shrinks the section silently); the two
 # methods may be inlined (absent = ok); SIN_Q, main, Frame::text and the poll pattern must match.
-arm-none-eabi-nm "$ELF" | awk -v hot=$HOT_END '/10scope_core7fft_mcu5SIN_Q$|cortex_m_rt_main$|10TakeRunner4poll|5start11same_record|4pops17capture_run_means|5Sweep4step|5Frame4text$|10draw_stats$|4pass6screen11sweep_track$/ { n++; if (strtonum("0x"$1) >= hot) { bad++; print "SLOW", $3 } }
+arm-none-eabi-nm "$ELF" | awk -v hot=$HOT_END '/10scope_core7fft_mcu5SIN_Q$|cortex_m_rt_main$|10TakeRunner4poll|5start11same_record|4pops17capture_run_means|5Sweep4step|5Frame4text$|10draw_stats$|4pass6screen3hot11sweep_track$/ { n++; if (strtonum("0x"$1) >= hot) { bad++; print "SLOW", $3 } }
   /10scope_core7fft_mcu5SIN_Q$/ { s=1 } /cortex_m_rt_main$/ { m=1 } /5Frame4text$/ { t=1 }
   /10TakeRunner4poll/ { p=1 }
   END { ok = (!bad && s && m && t && p); print (ok ? "PASS" : "FAIL"), "hot symbols fast:", n + 0, "checked"; if (!p) print "FAIL no symbol matches the poll pattern 10TakeRunner4poll (a renamed poll type needs the pattern changed here and in mcu_arch.sh)"; exit (ok ? 0 : 1) }' || rc=1

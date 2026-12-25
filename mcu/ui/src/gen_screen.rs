@@ -255,7 +255,7 @@ impl GenUi {
     /// and the output on (`Some`) / off (`None`: the settings stay). Clamped to the screen's limits like a key (the limits
     /// of the loaded calibration, `GenSettings::set_cal`); `s.gen()` is what then goes to the
     /// generator (one source of truth).
-    // Cold (console only): placed by fw/memory.x in the slow region, kept out of the fast-flash hot patterns (fw/memory.x).
+    // Cold (console only): it lies in the slow flash, kept out of the fast-flash hot patterns (fw/memory.x).
     #[inline(never)]
     pub fn take(&mut self, s: &mut GenSettings, g: Option<&Gen>) {
         self.st.note = GenNote::None;

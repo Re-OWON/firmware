@@ -8,6 +8,8 @@ use crate::channel::ChannelId;
 use crate::fe::Coupling;
 use crate::take::FftSize;
 
+mod cold;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arrow {
     Up,
@@ -127,46 +129,6 @@ impl FocusState {
     /// FFT is off: a stored "FFT before CURSOR" would bring the focus back to a stale FFT (CH1 instead).
     const fn forget_fft_before(self) -> FocusState {
         if self.before_code() == Self::FFT { Self::pack(self.now_code(), 0) } else { self }
-    }
-
-    /// The focus after `event`. A key row keeps the stored "before".
-    // Cold (one call per key press that opens a menu): out of the fast-flash hot patterns.
-    #[inline(never)]
-    pub const fn after(self, event: FocusEvent) -> FocusState {
-        let before = self.before_code();
-        match event {
-            FocusEvent::ChannelKey(c) => Self::pack(Self::code(Focus::Channel(c)), before),
-            FocusEvent::HorKey => Self::pack(Self::code(Focus::Horizontal), before),
-            FocusEvent::TrigKey => Self::pack(Self::code(Focus::Trigger), before),
-            FocusEvent::CursorMenuOpened { type_on } => {
-                if type_on {
-                    self.enter(Self::CURSOR)
-                } else {
-                    self
-                }
-            }
-            FocusEvent::CursorTypeSet { type_on } => {
-                if type_on {
-                    self.enter(Self::CURSOR)
-                } else {
-                    self.leave(Self::CURSOR)
-                }
-            }
-            FocusEvent::FftMenuOpened { fft_on } => {
-                if fft_on {
-                    self.enter(Self::FFT)
-                } else {
-                    self
-                }
-            }
-            FocusEvent::FftSwitched(on) => {
-                if on {
-                    self.enter(Self::FFT)
-                } else {
-                    self.leave(Self::FFT).forget_fft_before()
-                }
-            }
-        }
     }
 }
 

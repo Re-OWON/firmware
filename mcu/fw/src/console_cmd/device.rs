@@ -386,7 +386,7 @@ pub(crate) fn console_gen(
 
 /// Console `ARM` / `DISARM`. arming is refused below the flash floor (also when unreadable), nothing written;
 /// DISARM is never refused (it only makes the next boot safer). `battery` = the floor reading's source (read for ARM only).
-// Cold (console path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+// Use: console path.
 #[inline(never)]
 pub(crate) fn console_arm(
     out: &mut Line,

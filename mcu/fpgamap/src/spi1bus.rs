@@ -79,7 +79,7 @@ impl BusStats {
     }
 
     /// Quiet verdict: sampled >= QUIET_MS, PB12 high on every sample, no PB13 edge.
-    // Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (fw memory.x).
+    // Use: console S1E / S1W only.
     #[inline(never)]
     pub fn quiet(&self) -> bool {
         let cs = self.pin(Pin::Cs);
@@ -119,7 +119,7 @@ impl fmt::Display for BusStats {
 /// Sample the levels for `ms` milliseconds. `now` = a free-running u32 tick counter (wraps; `ticks_per_ms` ticks per
 /// ms), `levels` = the level word (`Pin::level`), `kick` is called about once per ms (watchdog). At
 /// least one sample is taken; the run ends at the first sample at or after `ms`.
-// Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (fw memory.x).
+// Use: console S1E / S1W only.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn sample(
@@ -206,7 +206,7 @@ impl fmt::Display for Busy {
 
 /// May an erase/program start? `read_ready` reads reg 0x49 once per call; `sample_quiet` samples the bus for
 /// QUIET_MS (called only when 0x49 was not 1 READY_READS times in a row).
-// Cold (console S1E / S1W only): own section, out of the fast-flash hot zone (fw memory.x).
+// Use: console S1E / S1W only.
 #[inline(never)]
 pub fn write_gate(
     mut read_ready: impl FnMut() -> u16,

@@ -169,7 +169,7 @@ fn labelled(label: &str, v: Option<Value>, probe: Probe) -> LabelBuf {
 
 /// The raw statistics number of type `k` (scope_core::measure::raw) as its `Value`. Every `Kind` is
 /// named: a kind added to `Kind::ALL` stops the build here (no volts by default).
-// Cold (Stats panel only): own section, see fw memory.x.
+// Use: Stats panel only.
 #[inline(never)]
 fn as_value(k: usize, x: i64) -> Value {
     let Some(kind) = Kind::ALL.get(k) else {
@@ -189,7 +189,7 @@ fn as_value(k: usize, x: i64) -> Value {
 }
 
 /// A Stats-panel cell, e.g. "avg:1.000kHz" (`x` None = "-").
-// Cold (Stats panel only).
+// Use: Stats panel only.
 #[inline(never)]
 fn stat_text(label: &str, k: usize, x: Option<i64>, probe: Probe) -> LabelBuf {
     labelled(label, x.map(|x| as_value(k, x)), probe)
@@ -227,7 +227,7 @@ pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
 
 /// The Trend lane's labels (top right of the trace area, where the FFT label sits: the two never show together):
 /// line 1 "Mx:<max>", line 2 "Mn:<min>" of the first chosen type `k`, in the lane-1 colour (CH2's). None = no statistics.
-// Cold (Trend only): own section, see fw memory.x.
+// Use: Trend only.
 #[inline(never)]
 pub fn trend_labels(
     k: usize,
@@ -244,7 +244,7 @@ pub const TREND_ROWS: (i32, i32) = (TREND_TOP, TREND_TOP + 2 * LINE_H - 1);
 const TREND_TOP: i32 = 33;
 
 /// Draws the Trend labels of the first chosen type of `mask` (nothing for mask 0 or no statistics).
-// Cold (Trend only).
+// Use: Trend only.
 #[inline(never)]
 pub fn draw_trend_labels(
     f: &mut Frame,
@@ -289,7 +289,7 @@ pub(crate) const ALL_COL2: i32 = 100;
 
 /// The Stats panel (Show = Stats): per chosen type of the Source, line 1 "<label>:<current> n:<count>", line 2
 /// "avg:<mean> min:<min> max:<max>" over the finished runs since the last reset; ending at row `bottom`.
-// Cold (Show = Stats only): own section, kept out of the fast-flash hot patterns (fw memory.x).
+// Use: Show = Stats only.
 #[inline(never)]
 pub fn draw_stats(
     f: &mut Frame,
@@ -339,7 +339,7 @@ pub fn draw_stats(
 
 /// The All panel (Show = All): the 12 kinds of the Source, two columns of six, ending at row `bottom`; the values are
 /// those of `v.values` (fetch mask 0xFFF).
-// Cold (Show = All only): own section (fw memory.x).
+// Use: Show = All only.
 #[inline(never)]
 pub fn draw_all(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
     let code = source_colour(v.ch);

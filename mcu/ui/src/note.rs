@@ -19,6 +19,8 @@ use crate::{Code, Frame, WIDTH, carbon};
 use core::fmt::{self, Write};
 use scope_core::selfcal::Fail;
 
+mod cold;
+
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
 /// area, covers the trigger-time marker while shown (`INFO_MS` / `ERROR_MS`). Rows 20..=34 = the LINE frame
 /// rows 20 and 34 around the FACE_S glyph rows 22..=32 (one PANEL row of air on each side).
@@ -349,21 +351,6 @@ fn file_text(f: &mut fmt::Formatter, result: FileResult, name: &str) -> fmt::Res
     [before, name, after].into_iter().try_for_each(|part| f.write_str(part))
 }
 
-impl Message<'_> {
-    /// The text of a file result that names no file: the scope screens' note line and the DMM
-    /// screen's note line show it (the other results keep their `word`). Inside `Message` for the
-    /// cold pattern of `fw/memory.x`.
-    #[inline(never)]
-    pub(crate) fn nameless_file_text(result: FileResult) -> &'static str {
-        match result {
-            FileResult::Full => slow_str!("Drive full - not saved"),
-            FileResult::Busy => slow_str!("Busy - retry"),
-            FileResult::WriteError => slow_str!("Write error - not saved"),
-            _ => result.word(),
-        }
-    }
-}
-
 fn selfcal_text(end: SelfCalNote) -> &'static str {
     match end {
         SelfCalNote::Done => slow_str!("Self-cal done"),
@@ -452,22 +439,6 @@ impl Note {
         if self.shown { self.tag } else { "" }
     }
 
-    #[inline(never)]
-    fn put(
-        &mut self,
-        now_ms: u32,
-        tone: Tone,
-        span: Span,
-        tag: &'static str,
-        args: fmt::Arguments,
-    ) {
-        self.len = 0;
-        // an overlong text keeps the characters that fit in MAX_CHARS bytes
-        let _ = fmt::write(self, args);
-        (self.shown, self.tone, self.span, self.since_ms, self.tag) =
-            (true, tone, span, now_ms, tag);
-    }
-
     /// Any key: the note goes. True = a note was shown (the band needs a redraw).
     pub fn clear(&mut self) -> bool {
         core::mem::replace(&mut self.shown, false)
@@ -481,17 +452,6 @@ impl Note {
             (Span::Timed, Tone::Hint | Tone::Error) => ERROR_MS,
         };
         self.shown && now_ms.wrapping_sub(self.since_ms) >= limit && self.clear()
-    }
-
-    /// Show the message in place of the note shown now. False = there is no text for it, the shown note stays.
-    #[inline(never)]
-    pub fn show(&mut self, now_ms: u32, message: Message) -> bool {
-        if let Message::ScopeKey(key) = message {
-            debug_assert!(scope_key_refused(key), "{key:?} is no scope key");
-        }
-        let Some((tone, span)) = message.tone() else { return false };
-        self.put(now_ms, tone, span, message.tag(), format_args!("{message}"));
-        true
     }
 
     /// A line of text from another module (white, until the next key).

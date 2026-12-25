@@ -6,6 +6,12 @@ use crate::{Hw, acquire, clock, display, dma, msc, take_run};
 use files::shot::ShotIo;
 use scope_core::readout::ReadOut;
 
+mod cold;
+pub(crate) use cold::show_busy_page;
+
+mod hot;
+pub(crate) use hot::{held_refresh, sweep_track};
+
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
 /// starts only if the pass time so far plus that band's own estimate (its last measured time; a band not measured
 /// yet: the slowest band of this sweep) is <= this budget; at least one band per pass, so a band slower than the
@@ -194,16 +200,6 @@ fn held_now(
     setup.is_some_and(|s| engine.held(fpga, s))
 }
 
-/// The drawn frame's held flag, read again from the FPGA while no band sweep runs (a running sweep keeps the flag its
-/// bands began with); true when it was refreshed.
-pub(crate) fn held_refresh(ui: &mut UiState, acq: &AcqState, fpga: &mut impl fpgamap::Bus) -> bool {
-    let idle = ui.sweep.idle();
-    if idle {
-        ui.held_drawn = held_now(&acq.acquire.engine, acq.app.acq_setup().as_ref(), fpga);
-    }
-    idle
-}
-
 /// A running / requested band sweep finished now with this pass's state (FRAME? and both screenshot targets).
 #[inline(never)]
 pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<'_>) {
@@ -231,8 +227,7 @@ pub(crate) fn draw_screen(frame: &mut ui::Frame, v: &ScreenView<'_>, held: bool)
 /// `Acquire::segment_view_held`, as remote_facts's `Acquire::segment_view`) only for a started segmented shown setup; the
 /// capacity (`SegShown::max`, the user Setup at the largest choice) only while HOR page 3 shows (the Segments item
 /// clamps and wraps at it). Nothing segmented and page 3 not shown: no work. A change redraws (ui::screen::dirty).
-// Cold (idle draw passes; returns at once unless segments are in use): own section, kept out of the fast-flash hot
-// patterns (fw memory.x T4).
+// Use: idle draw passes; returns at once unless segments are in use.
 #[inline(never)]
 pub(crate) fn seg_sync(
     menu: &mut ui::menu::Menu,
@@ -286,12 +281,6 @@ impl<B: fpgamap::Bus> ui::sweep::BandSink for BandPush<'_, B> {
     fn bus_fault(&mut self) -> Result<(), dma::DmaError> {
         self.dma.fault_probe()
     }
-}
-
-/// Mark the bands whose drawing changed since the last call (ui::sweep::Sweep::track over the pass's screen values).
-#[inline(never)] // its own stack frame (two Drawn)
-pub(crate) fn sweep_track(sweep: &mut Sweep, v: &ScreenView<'_>, held: bool) {
-    sweep.track(&v.screen, held);
 }
 
 /// The hardware a sweep call works with: the pass's bus and DMA (the `BandPush` sink) and the cycle clock.
@@ -370,34 +359,6 @@ impl<'a> ScanPage<'a> {
     ) -> Self {
         ScanPage { sweep, frame, dma, clock, shown: false }
     }
-
-    #[inline(never)]
-    pub(crate) fn show(&mut self, fpga: &mut impl fpgamap::Bus) {
-        let io = BandHw { fpga, dma: self.dma, clock: self.clock };
-        show_busy_page(self.sweep, self.frame, io, ui::update_page::Page::CapturePhase);
-        self.shown = true;
-    }
-}
-
-/// `page` on the whole glass now, for work that holds the main loop. The caller requests the live
-/// screen after it.
-#[inline(never)]
-pub(crate) fn show_busy_page(
-    sweep: &mut Sweep,
-    frame: &mut ui::Frame,
-    io: BandHw<'_, impl fpgamap::Bus>,
-    page: ui::update_page::Page,
-) {
-    let mut redraw = ui::sweep::Redraw::default();
-    redraw.request();
-    sweep_finish(
-        sweep,
-        &mut redraw,
-        frame,
-        &mut |f| ui::update_page::draw(f, page),
-        io,
-        display::BACKLIGHT_MAX / 2,
-    );
 }
 
 /// The draw pass, the last of a main-loop pass: the progress bar of a running task, then the bands

@@ -30,8 +30,7 @@ pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
     t
 }
 
-// Cold (only with Counter on, one line): own section, kept out of the fast-flash hot patterns (fw
-// memory.x T4).
+// Use: only with Counter on, one line.
 #[inline(never)]
 pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>, work: impl BandWork) {
     if !f.rows_hit(COUNTER_ROWS.0, COUNTER_ROWS.1) {
@@ -63,8 +62,7 @@ pub fn mask_line(failed: u32, tested: u32) -> Text32 {
     t
 }
 
-// Cold (only while Hold = Mask, one line): own section, kept out of the fast-flash hot patterns
-// (fw memory.x T4).
+// Use: only while Hold = Mask, one line.
 #[inline(never)]
 pub fn draw_mask(f: &mut Frame, failed: u32, tested: u32, work: impl BandWork) {
     if !f.rows_hit(COUNTER_ROWS.0, COUNTER_ROWS.1) {
@@ -130,7 +128,7 @@ fn seg_line_through(s: crate::menu::SegShown, work: impl BandWork) -> Option<Tex
 /// The segment readout's row: the line below the counter's (`COUNTER_ROWS`).
 pub const SEG_ROWS: (i32, i32) = (COUNTER_ROWS.0 + LINE_H, COUNTER_ROWS.1 + LINE_H);
 
-// Cold (only with segments on, one line): own section like `draw_mask`.
+// Use: only with segments on, one line.
 #[inline(never)]
 pub fn draw_seg(f: &mut Frame, s: crate::menu::SegShown, work: impl BandWork) {
     if !f.rows_hit(SEG_ROWS.0, SEG_ROWS.1) {

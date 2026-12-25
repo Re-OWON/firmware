@@ -158,8 +158,7 @@ fn draw_random_codes(f: &mut ui::Frame, seed: u32, n: u8) {
 /// Per frame, random overlay codes (xorshift32 per (seed, frame, band), so the compare re-renders
 /// the same pixels) uploaded at `t.dset`, then read back by shot_compare::capture_compare at
 /// the normal write timing; ends on the normal timing.
-// Cold (setting change / SCPI / test path): own section, kept out of the fast-flash hot patterns
-// (see fw/memory.x).
+// Use: setting change / SCPI / test path.
 pub(crate) fn bus_write_test(
     mut time: Time<'_>,
     fpga: &mut impl fpgamap::Bus,

@@ -19,6 +19,8 @@ pub use scope_core::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
 use scope_core::selfcal::{HalfReading, Probe, SweepPoint, SweepStep};
 use ui::selfcal_note::SelfCalNote;
 
+mod cold;
+
 #[cfg(feature = "debug-cmds")]
 mod sweep;
 
@@ -367,25 +369,6 @@ impl App {
     fn update_wait_ms(s: &scope_core::start::Setup, n: u32) -> u32 {
         let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
         (period * 2 * u64::from(n)).min(u64::from(u32::MAX)) as u32
-    }
-
-    /// Start the model's current step (its correction in force); false when the acquisition does
-    /// not
-    /// start. In place (moving the run by value cost a 2660 B frame); own frame (stack-frame budget
-    /// check).
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn selfcal_apply<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
-        let Some(r) = self.selfcal.step_mut() else {
-            return false;
-        };
-        let s = r.model.setup();
-        ports.set_correction(r.model.current());
-        r.due_ms = ms.wrapping_add(r.model.settle_ms());
-        r.give_up_ms = r.due_ms.wrapping_add(Self::update_wait_ms(&s, u32::from(AVG_UPDATES)));
-        r.acc = Acc::default();
-        let _ = self.start(Start::SelfCalStep(s), ports);
-        self.acq_setup.is_some()
     }
 
     /// A fresh measure update: counts toward the running step once its settle time is over (the first update after a

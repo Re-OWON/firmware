@@ -4,6 +4,9 @@ use scope_core::window::*;
 use crate::{Bus, regs};
 use scope_core::readout::Claim;
 
+mod cold;
+pub use cold::{screen_points_cut, screen_take};
+
 // `take`, `ready`, `release` and `rewindow` do not read their claim. It is the proof that the
 // caller holds the read-out, whose one take in the FPGA they act on.
 
@@ -145,71 +148,6 @@ pub fn window_points<B: Bus>(
             pop_source(bus, single, win, record, count, |v| sh.push(v, &mut f));
         }
     }
-}
-
-/// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`;
-/// `single` = the record format, `Place`; `record` = the samples of the record,
-/// `scope_core::start::Partial::samples`) as `points` screen points; the caller releases the
-/// take. The window's win_len points
-/// (`window_points`: INTERP = the MCU interpolation of the PASS source take, as the display draws
-/// it) map to the `points` nearest-left: point k = window point k * win_len / points (a ZIP
-/// window's (max, min) pairs stay in order).
-/// The first `skip` points (`Window::screen_skip`: a running roll record's stale part) and the last
-/// `tail` points (a cut deep record's points after its written part, `Window::screen_cut`) are
-/// popped but not emitted: `emit` gets exactly `points - skip - tail` codes (skip + tail <=
-/// points).
-/// A code is a screen pixel (25 per division, 0 = the centre, the trace position included; as
-/// csv.rs), i.e. one signed byte.
-// Cold (SCPI read-out only): own section, kept out of the fast-flash hot patterns (see
-// fw/memory.x).
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn screen_points_cut<B: Bus>(
-    bus: &mut B,
-    ch: usize,
-    single: bool,
-    display: &Window,
-    record: Samples,
-    points: usize,
-    skip: usize,
-    tail: usize,
-    mut emit: impl FnMut(i8),
-) {
-    let n = (display.win_len as usize).clamp(1, WIN_MAX as usize);
-    let end = points.saturating_sub(tail);
-    let (mut j, mut k) = (0usize, 0usize);
-    window_points(bus, single, display, record, take_pops(display), |lanes| {
-        // window point j emits the screen points that map to it
-        while k < points && k * n / points == j {
-            if k >= skip && k < end {
-                emit(lanes[ch & 1]);
-            }
-            k += 1;
-        }
-        j += 1;
-    });
-    // a short take (cannot happen with take_pops) still answers `points` codes
-    while k < points {
-        if k >= skip && k < end {
-            emit(0);
-        }
-        k += 1;
-    }
-}
-
-/// Screen read-out take of the window `win` (`take_window` of the display window), placed `at`; `roll` as `take_record`.
-/// False = no take (no record held).
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn screen_take<B: Bus>(
-    bus: &mut B,
-    win: &Window,
-    at: Place,
-    roll: bool,
-    claim: &mut Claim<'_>,
-) -> bool {
-    write(bus, win, at);
-    take_record(bus, roll, claim)
 }
 
 /// The window rows for `win` placed `at`. The FPGA copies them at CMD_TAKE and CMD_REWINDOW and at no other time, so

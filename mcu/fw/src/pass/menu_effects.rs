@@ -39,7 +39,7 @@ pub(crate) struct MenuEffects<'a, 'b, B: fpgamap::Bus> {
 /// outline other key-path code into core / fpgamap symbols, which memory.x places in the fast-flash
 /// hot region
 /// (measured: -2.8 KB margin with the call inlined); here it stays out of `menu_key`.
-// Cold (key path): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+// Use: key path.
 #[inline(never)]
 pub(crate) fn menu_effects(
     menu: &mut ui::menu::Menu,

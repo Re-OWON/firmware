@@ -100,7 +100,7 @@ impl TakeRunner<'_> {
     /// The buffers of the SHADOW? compare of record `gen`. While the arena is free the extents are
     /// marked as that generation's (`start` invalidates them); while it is owned no extents are
     /// kept (SHADOWC? answers '-').
-    #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
+    #[inline(never)] // never a part of a hot caller
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn compare_bufs(&mut self, gen: u32) -> CompareBufs<'_> {
         let owner = self.res.arena_owner(self.active());

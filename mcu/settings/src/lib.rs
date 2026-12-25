@@ -67,6 +67,10 @@ use scope_core::selfcal::Correction;
 use scope_core::start::Setup;
 pub use store::{Found, Store};
 
+mod cold;
+pub use cold::check;
+use cold::{get_state, put_state};
+
 pub const DIR: &str = "SYSTEM";
 pub const PATH: &str = "SYSTEM/NSETUP.BIN";
 const FILE: fixed_file::Fixed = fixed_file::Fixed { path: PATH, name: "NSETUP.BIN" };
@@ -473,27 +477,6 @@ pub const fn record_len(m: usize) -> usize {
     HEADER + (1 + SLOTS) * state_len(m)
 }
 
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-fn put_state<const M: usize>(s: &State<M>, out: &mut [u8]) {
-    let mut sb = [0u8; SETUP_LEN];
-    encode_setup(&s.setup, &mut sb);
-    out[..SETUP_LEN].copy_from_slice(&sb);
-    out[SETUP_LEN..SETUP_LEN + MEAS_LEN].copy_from_slice(&s.measures.to_le_bytes());
-    let m0 = SETUP_LEN + MEAS_LEN;
-    out[m0..m0 + M].copy_from_slice(&s.menu);
-}
-
-/// One stored state `b` (its length says the stored menu value count, at most M); the menu values past it = `defaults`.
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-fn get_state<const M: usize>(b: &[u8], defaults: &[u8; M]) -> Option<State<M>> {
-    let setup = decode_setup(b[..SETUP_LEN].try_into().unwrap())?;
-    let measures = u16::from_le_bytes([b[SETUP_LEN], b[SETUP_LEN + 1]]);
-    let mut menu = *defaults;
-    let m = b.len() - SETUP_LEN - MEAS_LEN;
-    menu[..m].copy_from_slice(&b[SETUP_LEN + MEAS_LEN..]);
-    Some(State { setup, menu, measures })
-}
-
 /// `out` holds a valid copy stored with fewer menu values (`old`): lay S1..S8 out at the stride of M, last slot first
 /// (the new stride is larger, so no slot is overwritten before it moved); every slot's appended values take
 /// `defaults` (an empty slot too: its bitmap bit keeps `check` from reading it).
@@ -567,36 +550,6 @@ pub fn encode<const M: usize>(
     out[12] = bits;
     let crc = crc32(0, &out[..n]);
     out[n..n + 4].copy_from_slice(&crc.to_le_bytes());
-}
-
-/// seq of a valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, and `decode_setup` accepts
-/// the setup bytes of the current state and of the used slots); None for anything else (erased,
-/// torn, other version, more menu values than M). Menu values and measures are not judged: their
-/// readers clamp them.
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
-pub fn check<const M: usize>(b: &Sector) -> Option<u32> {
-    if b[0..4] != MAGIC {
-        return None;
-    }
-    let m = stored_m(b);
-    if u16::from_le_bytes([b[4], b[5]]) != VERSION || !(MENU_MIN..=M).contains(&m) {
-        return None;
-    }
-    let n = record_len(m);
-    if n + 4 > CAL_AT || u32::from_le_bytes(b[n..n + 4].try_into().unwrap()) != crc32(0, &b[..n]) {
-        return None;
-    }
-    let l = state_len(m);
-    for i in 0..1 + SLOTS {
-        let used = i == 0 || b[12] & (1 << (i - 1)) != 0;
-        if used
-            && decode_setup(b[HEADER + i * l..HEADER + i * l + SETUP_LEN].try_into().unwrap())
-                .is_none()
-        {
-            return None;
-        }
-    }
-    Some(u32::from_le_bytes(b[8..12].try_into().unwrap()))
 }
 
 /// Decode a copy into `out` (written only when the copy is valid, see `check`); returns its seq. In place: the fw

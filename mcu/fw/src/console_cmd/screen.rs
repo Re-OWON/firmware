@@ -225,7 +225,7 @@ impl<'a> FramePump<'a> {
 /// set here). Nothing else of the main loop runs in between. A stall ends it with Err(row) (row =
 /// the F row in flight, 0 = while the queued replies drain, 240 = during the S / end lines): the
 /// caller replies `FRAME abort <row>` (cut_reply).
-// Cold (console only): own section, out of the fast-flash main loop.
+// Use: console only.
 #[inline(never)]
 pub(crate) fn frame_dump(
     frame: &mut ui::Frame,

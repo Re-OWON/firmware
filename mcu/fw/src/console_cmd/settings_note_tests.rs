@@ -203,7 +203,7 @@ fn run_restore(h: &mut Harness) {
     use crate::pass::state::{Store, Time};
     let ms = h.ms;
     let s = &mut h.s;
-    crate::pass::keys::restore_act(
+    crate::pass::keys::cold::restore_act(
         Time::new(s.hw.clock, &s.hw.uptime),
         Store::new(&s.hw.flash, &s.hw.port_a),
         s.acq,

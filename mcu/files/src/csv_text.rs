@@ -155,8 +155,7 @@ impl Csv<'_> {
     }
 
     /// Row `i` of code `code` with `dec` decimals (`decimals`): 'index,volts' CRLF.
-    // Cold (CSV save only): placed by fw/memory.x in the slow region, kept out of the fast-flash
-    // hot patterns (fw/memory.x).
+    // Use: CSV save only.
     #[inline(never)]
     fn row(&self, w: &mut dyn Write, i: u32, code: i8, dec: u32) -> fmt::Result {
         write!(w, "{i},")?;
@@ -240,8 +239,7 @@ impl WindowRows {
     /// complete or whole record = (0, 0)). An INTERP window's CSV holds its raw samples
     /// (`window_rows`: n PASS points from its first sample), so its cut mask is the one of that
     /// PASS window.
-    // Cold (once per CSV save): placed by fw/memory.x in the slow region, kept out of the
-    // fast-flash hot patterns (fw/memory.x).
+    // Use: once per CSV save.
     #[inline(never)]
     pub fn mask(
         &self,

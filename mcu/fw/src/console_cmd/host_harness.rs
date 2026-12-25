@@ -588,7 +588,7 @@ mod tests {
         drive_flash::host::load(drive_with(&[])); // the PC deleted SYSTEM/NSETUP.BIN
         let s = &mut h.s;
         let (hw, mut work, ..) = s.split();
-        crate::pass::keys::setting_act(hw, &mut work, h.ms, ui::menu::Act::SaveSetting);
+        crate::pass::keys::cold::setting_act(hw, &mut work, h.ms, ui::menu::Act::SaveSetting);
         let mut seen = std::vec::Vec::new();
         seen.extend(s.ui.note.text().map(String::from));
         for _ in 0..100 {
@@ -642,7 +642,7 @@ mod tests {
         let writes = h.s.files.saver.writes;
         let s = &mut h.s;
         let (hw, mut work, ..) = s.split();
-        crate::pass::keys::setting_act(hw, &mut work, h.ms, ui::menu::Act::SaveSetting);
+        crate::pass::keys::cold::setting_act(hw, &mut work, h.ms, ui::menu::Act::SaveSetting);
         assert_eq!(s.ui.note.text(), None, "nothing is saved yet");
         assert_eq!(s.ui.menu.note(ui::menu::Act::SaveSetting), Some("Saving"));
         h.passes(20);
@@ -670,7 +670,7 @@ mod tests {
             rows.answer(MAP_REV.addr(), rev);
             h.s.hw.fpga.ungated().0.clear_log();
             let s = &mut h.s;
-            crate::pass::image::after_reload(
+            crate::pass::image::cold::after_reload(
                 s.hw,
                 s.acq,
                 s.ui,
@@ -743,7 +743,7 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         start_file_load(&mut h);
         let s = &mut h.s;
-        crate::pass::image::after_reload(
+        crate::pass::image::cold::after_reload(
             s.hw,
             s.acq,
             s.ui,
@@ -764,7 +764,7 @@ mod tests {
         h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         h.line("GEN SIN 100 2000 0");
         let s = &mut h.s;
-        crate::pass::image::after_reload(
+        crate::pass::image::cold::after_reload(
             s.hw,
             s.acq,
             s.ui,
@@ -791,7 +791,7 @@ mod tests {
         let was = h.line("GEN?");
         h.s.hw.fpga.ungated().0.clear_log();
         let s = &mut h.s;
-        crate::pass::image::after_reload(
+        crate::pass::image::cold::after_reload(
             s.hw,
             s.acq,
             s.ui,
@@ -890,7 +890,7 @@ mod tests {
                 rows.answer(MAP_REV.addr(), 12);
             }
             let s = &mut h.s;
-            crate::pass::image::after_reload(
+            crate::pass::image::cold::after_reload(
                 s.hw,
                 s.acq,
                 s.ui,
@@ -1001,7 +1001,7 @@ mod tests {
                 &mut acq.take_run,
                 &mut acq.take_loop,
             );
-            crate::pass::image::after_reload(s.hw, acq, s.ui, s.files, reloaded);
+            crate::pass::image::cold::after_reload(s.hw, acq, s.ui, s.files, reloaded);
             assert_eq!(page(&mut h), shown, "fresh {fresh}, stored {}", stored.is_some());
             assert!(h.s.acq.app.acq_setup().is_some(), "the acquisition runs after the page");
         }
@@ -1017,7 +1017,7 @@ mod tests {
         const WORDS: usize = BAND_WORDS * BANDS;
         let recall = |h: &mut Harness| {
             let (hw, mut work, ..) = h.s.split();
-            crate::pass::keys::setting_act(hw, &mut work, 1, ui::menu::Act::DefaultSetting);
+            crate::pass::keys::cold::setting_act(hw, &mut work, 1, ui::menu::Act::DefaultSetting);
         };
         type Retry<'a> = (&'a str, &'a dyn Fn(&mut Harness));
         let retries: [Retry; 3] = [
@@ -1036,7 +1036,7 @@ mod tests {
                 &mut acq.take_run,
                 &mut acq.take_loop,
             );
-            crate::pass::image::after_reload(
+            crate::pass::image::cold::after_reload(
                 s.hw,
                 acq,
                 s.ui,
@@ -1108,7 +1108,7 @@ mod tests {
             let ms = h.ms;
             let (hw, mut work, ..) = h.s.split();
             let press = app::keyrep::Press { key: ui::menu::Key::Mode, repeat: 0 };
-            crate::pass::keys::key_press(hw, &mut work, press, true, None, ms);
+            crate::pass::keys::cold::key_press(hw, &mut work, press, true, None, ms);
         });
         assert!(h.s.acq.app.autoset().is_none(), "the key ended it");
     }
@@ -1136,7 +1136,7 @@ mod tests {
             work.acq.app.clear_meas();
             for key in [ui::menu::Key::Trigger, ui::menu::Key::UpDown] {
                 let press = app::keyrep::Press { key, repeat: 0 };
-                crate::pass::keys::key_press(hw, &mut work, press, true, None, ms);
+                crate::pass::keys::cold::key_press(hw, &mut work, press, true, None, ms);
             }
             assert!(work.acq.app.centre().pending(), "it waits for the next record");
             let levels = scope_core::meas_stream::SignalLevels {
@@ -1252,7 +1252,7 @@ mod tests {
             list_a_decoded_record(h);
             let ms = h.ms;
             let (hw, mut work, ..) = h.s.split();
-            crate::pass::keys::list_act(hw, &mut work, ms, ui::menu::Act::ListJump);
+            crate::pass::keys::cold::list_act(hw, &mut work, ms, ui::menu::Act::ListJump);
         });
     }
 

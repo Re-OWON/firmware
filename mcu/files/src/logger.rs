@@ -11,6 +11,11 @@ use scope_core::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
 use scope_core::text::rounded;
 use scope_core::user::Probe;
 
+mod cold;
+pub use cold::recover;
+
+mod hot;
+
 /// Row interval choices (Save > File > Interval option index): option text, interval in ms.
 pub const INTERVALS: [(&str, u32); 3] = [("1 s", 1_000), ("10 s", 10_000), ("60 s", 60_000)];
 /// The log file of File no. 1..8 (Save > File > Type Log csv).
@@ -276,54 +281,6 @@ impl Logger {
     /// transfer, waiting would not help).
     pub fn finish<D: Lend>(&mut self, drive: &mut D, ms: u32) -> Option<(FileResult, u32)> {
         if self.stop() { self.poll(drive, ms) } else { None }
-    }
-
-    /// One pass: a writer step only when it has work (file to create, stop to finish, or the flush policy: rows
-    /// waiting and `FLUSH_MS` since the last flush / the buffer near full). Some(note, bytes) when the log ended.
-    pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32) -> Option<(FileResult, u32)> {
-        if self.writer.idle() {
-            return None;
-        }
-        let pending = self.writer.pending_len();
-        let flush = pending > 0
-            && (pending + ROW_MAX > PENDING || ms.wrapping_sub(self.last_flush_ms) >= FLUSH_MS);
-        if self.writer.in_state(State::Logging) && !flush {
-            return None;
-        }
-        match self.writer.poll(drive, ms) {
-            LogPass::End { note, written } => {
-                let note =
-                    if self.full && note == FileResult::Saved { FileResult::LogFull } else { note };
-                self.full = false;
-                return Some((note, written));
-            }
-            LogPass::Started { .. } | LogPass::Pending => {}
-        }
-        if self.writer.pending_len() == 0 {
-            self.last_flush_ms = ms;
-        }
-        None
-    }
-}
-
-/// At start, after `fat::recover`: a log that a power cut (or a PC's change of the drive) left at
-/// its full length is
-/// cut after its last whole row. Known by its name, a length of whole blocks and the header; its
-/// end is the first
-/// 0xFF (`log` header). A file without one, and one the drive cannot change, stays as it is.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // once at boot
-pub fn recover<D: fat::Disk>(disk: &mut D, buf: &mut fat::Sector) {
-    let Ok(volume) = fat::Volume::mount(disk) else { return };
-    for name in &LOG_FILE_NAMES {
-        let Ok(Some(entry)) = volume.lookup(disk, name) else { continue };
-        if !entry.is_plain() || !entry.size.is_multiple_of(SECTOR) {
-            continue;
-        }
-        if let Some(end) = rows_end(disk, buf, &volume, &entry) {
-            // an error: the next start tries again
-            let _ = volume.shrink_file(disk, buf, "", &entry, end);
-        }
     }
 }
 

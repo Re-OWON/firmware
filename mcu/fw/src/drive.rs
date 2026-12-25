@@ -12,6 +12,9 @@ use files::Lend as _;
 /// Why `lend` did not run the closure (files::NotLent).
 pub use files::NotLent;
 
+mod cold;
+pub use cold::{restore_table, table_guard_session};
+
 /// Why a file access failed at the drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DriveError {
@@ -86,52 +89,6 @@ impl<'a, 'b> Drive<'a, 'b> {
     pub fn blocks_written(&self) -> u32 {
         self.msc.as_deref().map_or(0, |m| m.blocks_written())
     }
-}
-
-/// The guard of SYSTEM/TABLE.BIN against the PC's writes (msc::Disk). SYSTEM/TABLE.BIN and the data
-/// start are looked up before the next command after a bus that was not Configured (`configured`
-/// false: the drive attaches anew), after the PC closed the disk (ALLOW) and once at boot, before
-/// the pull-up (`Disk::new` starts due). No file = no guard. The latch of a refusal is not cleared
-/// here: a bus reset is not the end of the PC's session (msc::Disk::stopped).
-/// The app's own saves go through `Drive::write_sector`, never through the guard.
-#[inline(never)] // cold; the guard's buffers must not lie on the caller's frame
-pub fn table_guard_session(
-    configured: bool,
-    flash: Option<&SpiFlash>,
-    port: &PortA,
-    kick: &mut dyn FnMut(),
-    disk: &mut msc::Disk<'_>,
-) {
-    if !configured {
-        disk.unplugged();
-    } else if disk.replug_due() {
-        disk.arm_table_guard(fat::TableGuard::find(&mut Drive::boot(flash, port, kick)));
-        // the data start of the volume the host now sees (BPB): below it a firmware write is metadata (stale-mount rule)
-        disk.set_data_start(
-            fat::Volume::mount(&mut Drive::boot(flash, port, kick)).map_or(u32::MAX, |v| v.data),
-        );
-    }
-}
-
-/// Writes SYSTEM/TABLE.BIN if it is missing or differs (`settings::table::keep`) and reports the changed drive to
-/// the PC. Returns what the drive then holds; an error = the drive was not free, nothing done.
-/// The guard is looked up and armed again before the next command of the PC. A refusal latch stays set (it ends with the
-/// PC's session: ALLOW or a replug), the new guard takes effect after it.
-#[inline(never)] // cold; the drive walk must not lie on the caller's frame
-pub fn restore_table(
-    flash: Option<&SpiFlash>,
-    port: &PortA,
-    kick: &mut dyn FnMut(),
-    disk: &mut msc::Disk<'_>,
-    calibration: &[u8; settings::calib::LEN],
-) -> Result<settings::table::State, NotLent> {
-    let state = Drive::new(flash, port, kick, disk).lend(|d, buf| {
-        d.table_open = true; // the drive ends with this statement
-        settings::table::keep(d, buf, calibration, true)
-    });
-    disk.medium_changed();
-    disk.unplugged();
-    state
 }
 
 /// The host-tested file saves (files crate) see the Drive through files::Lend.

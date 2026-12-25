@@ -27,6 +27,8 @@ pub use ports::{FftView, GenError, Ports};
 pub use scope_key::{AfterMenu, KeyDid, KeyReply};
 use tracked::Tracked;
 
+mod cold;
+
 /// The DMM link follows a mode change: the fw's DMM service consumes the request.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum DmmRequest {
@@ -270,24 +272,6 @@ impl App {
     /// `sync_menu` return it): Reference > Display = what is shown.
     pub fn apply_ref_menu(&mut self, w: RefMenuWrite) {
         w.apply(&mut self.settings);
-    }
-
-    /// Event list jump: the horizontal position that puts record sample `sample` of the shown record in the
-    /// screen centre, clamped like every horizontal move (a held record pans, a running one restarts). false = nothing
-    /// started.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
-    pub fn list_jump<P: Ports>(&mut self, ports: &mut P, sample: u32) -> bool {
-        let Some(shown) = self.acq_setup else { return false };
-        let acq = shown.record_acq(ports.record_split()).derive();
-        self.user.h_pos_ps = scope_core::decode::table::centre_h_pos_ps(
-            sample,
-            acq.trig_sample,
-            acq.rate_milli_sps(),
-        );
-        controls::clamp_ranges(&mut self.user, ports.trig_means());
-        self.restart_with(ports);
-        true
     }
 
     /// The user Setup (menu / SCPI / recall).

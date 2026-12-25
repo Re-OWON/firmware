@@ -24,6 +24,8 @@ pub const RANGES: usize = (RANGE_MAX - RANGE_MIN + 1) as usize;
 /// RANGE_MIN..=RANGE_MAX are ranges of the device.
 pub const RANGE_INDICES: usize = 16;
 
+mod cold;
+
 /// The index of `range` in a table of RANGES entries (first entry = RANGE_MIN); past the end of the
 /// table for an index that is no range.
 pub const fn range_slot(range: usize) -> usize {
@@ -343,13 +345,6 @@ impl Cal {
     /// Parse a TABLE.BIN-layout record; None if it is too short or a word the front end uses is unusable (`usable`).
     pub fn parse(rec: &[u8]) -> Option<Cal> {
         Cal::parse_shifted(rec, 0)
-    }
-
-    /// Parse the internal-flash master record (MASTER_ADDR, MASTER_LEN bytes); None as `parse`: an erased or damaged
-    /// record is refused (the start then does not run, `Outcome::NoCal`).
-    #[cfg_attr(target_os = "none", optimize(size))] // flash-600: boot only
-    pub fn parse_master(rec: &[u8]) -> Option<Cal> {
-        Cal::parse_shifted(rec, MASTER_SHIFT)
     }
 
     fn parse_shifted(rec: &[u8], shift: usize) -> Option<Cal> {

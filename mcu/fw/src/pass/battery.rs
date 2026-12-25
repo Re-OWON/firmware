@@ -21,7 +21,7 @@ impl BatterySource<'_> {
         Self { force, ..self }
     }
     /// (mV, external power); None = no ADC reading and no force.
-    // Cold (2 s poll, key and console paths): own section, kept out of the fast-flash hot patterns (fw memory.x T4).
+    // Use: 2 s poll, key and console paths.
     #[inline(never)]
     pub(crate) fn reading(self) -> Option<(u32, bool)> {
         match self.adc.as_ref().map(|adc| adc.read(self.gpiob)) {

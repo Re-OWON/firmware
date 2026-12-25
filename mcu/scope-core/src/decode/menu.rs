@@ -5,6 +5,8 @@
 //! protocol; `DecodeItem::Input` is the lane order instead of the channel for a two-lane protocol.
 use crate::decode::uart::{Bits, Config, Parity};
 
+mod cold;
+
 /// The Measure > Decode options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecodeOptions {
@@ -276,29 +278,6 @@ impl DecodeItem {
             DecodeItem::SpiOrder => o.spi_order as u8,
             DecodeItem::Protocol => o.protocol.trigger_index(),
         }
-    }
-
-    /// `o` with this item's option set to `v` (clamped to the last option).
-    pub const fn put(self, mut o: DecodeOptions, v: u8) -> DecodeOptions {
-        let v = if v < self.options_in(o) { v } else { self.options_in(o) - 1 };
-        match self {
-            DecodeItem::Decode => {
-                o.on = v != 0;
-                if o.on {
-                    o = with_protocol(o, Protocol::DECODE[v as usize - 1]);
-                }
-            }
-            DecodeItem::Input if o.protocol.two_lanes() => o.lanes_swapped = v == 1,
-            DecodeItem::Input => o.input_ch2 = v == 1,
-            DecodeItem::Baud => o.baud = v,
-            DecodeItem::Bits => o.bits = Bits::of(v),
-            DecodeItem::Parity => o.parity = Parity::of(v),
-            DecodeItem::Format => o.format = Format::of(v),
-            DecodeItem::SpiEdge => o.spi_edge = SpiEdge::of(v),
-            DecodeItem::SpiOrder => o.spi_order = SpiOrder::of(v),
-            DecodeItem::Protocol => o = with_protocol(o, Protocol::ALL[v as usize]),
-        }
-        o
     }
 }
 
