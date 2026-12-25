@@ -16,8 +16,8 @@ use crate::focus::{AcqChoices, MenuChoices, RuntimeChoices};
 use crate::hold::HoldMode;
 use crate::measure;
 use crate::serial_rows::ReadWrite;
-use crate::spans::LaneOwner;
 use crate::setup::Setup;
+use crate::spans::LaneOwner;
 
 mod cold;
 

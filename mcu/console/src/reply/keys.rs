@@ -11,8 +11,8 @@ use scope_core::fft::{Peak, RunPeak};
 use scope_core::hold::MaskCounts;
 use scope_core::ref_shown::Missing;
 use scope_core::refwave::Info;
-use scope_core::slow_str;
 use scope_core::setup::Setup;
+use scope_core::slow_str;
 use ui::menu::{Event, SegShown, UpgradeResult};
 
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
