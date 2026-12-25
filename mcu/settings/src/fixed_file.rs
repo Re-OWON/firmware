@@ -79,3 +79,22 @@ pub(crate) fn refind<D: Disk>(
     }
     Ok(e)
 }
+
+/// `open` for the files that hold the user's data (NSETUP.BIN, NREF.BIN). `create` as in `open`;
+/// when it finds no room to mend a chain, the file is opened as it is: its data stays readable, and
+/// a write into it is refused while the chain is shared (`refind`, `Volume::owns_chain`).
+pub(crate) fn open_readable<D: Disk>(
+    disk: &mut D,
+    buf: &mut Sector,
+    file: &Fixed,
+    len: u32,
+    create: bool,
+) -> Result<(Volume, Entry), Error<D::Error>> {
+    match open(disk, buf, file, len, Create::zeros(create)) {
+        Err(Error::Fat(fat::Error::NoSpace)) => match open(disk, buf, file, len, Create::No) {
+            Err(Error::Fat(fat::Error::NotFound)) => Err(Error::Fat(fat::Error::NoSpace)),
+            as_is => as_is,
+        },
+        opened => opened,
+    }
+}

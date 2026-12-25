@@ -1,7 +1,7 @@
 //! Which trigger a load puts in force. A stored state holds the trigger twice: as menu values and
 //! in the setup bytes. On every load path the menu values decide; the trigger level, the timebase
 //! and the positions are in the setup bytes only and come from there.
-use crate::command::{App, SavedState, load_settings};
+use crate::command::{App, SavedState};
 use crate::command_tests::Unit;
 use crate::settings_rules_tests::recall;
 use fat::SECTOR;
@@ -88,9 +88,9 @@ fn stored<const M: usize>(st: State<M>) -> [u8; SECTOR] {
 /// The start of the scope on the record `b`.
 fn booted(b: &[u8; SECTOR]) -> App {
     let (_, saved) = decode::<SETTINGS>(b, 0, &appended_values()).expect("a valid record");
-    let mut u = UserSettings::new();
-    load_settings(&mut u, &saved.current, |_| RefMenuWrite { display: 0 });
-    App::new(saved.current.setup, u)
+    let mut app = App::fresh(); // the fw's start (pass::boot new_app)
+    app.load_boot(&saved.current, |_| RefMenuWrite { display: 0 });
+    app
 }
 
 /// The recall of slot `slot` of the record `b` on a running scope.

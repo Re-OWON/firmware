@@ -1004,7 +1004,8 @@ fn saved_record_loads_into_user_settings() {
     );
 }
 
-/// The saved state after a restart: the record written and read, then the boot's `load_settings` and `App::new`.
+/// The saved state after a restart: the record written and read, then the fw's start
+/// (`App::fresh`, `App::load_boot`).
 fn restarted(st: crate::command::SavedState) -> App {
     use settings::{Context, Saved, SlotOp, Slots, decode, encode};
     use ui::menu::SETTINGS;
@@ -1027,9 +1028,10 @@ fn restarted(st: crate::command::SavedState) -> App {
         &mut sector,
     );
     let (_, back) = decode::<SETTINGS>(&sector, 0, &defaults).unwrap();
-    let mut u = UserSettings::new();
-    crate::command::load_settings(&mut u, &back.current, |_| ui::refs::RefMenuWrite { display: 0 });
-    App::new(back.current.setup, u)
+    // the fw's start (pass::boot new_app)
+    let mut app = App::fresh();
+    app.load_boot(&back.current, |_| ui::refs::RefMenuWrite { display: 0 });
+    app
 }
 
 /// A saved serial trigger comes back with its protocol: CAN ID 0x123 stays CAN ID 0x123.
@@ -1804,10 +1806,19 @@ fn gen_sine_with(
 
 /// Select ARB1 (a file Type) from SCPI: `Command::Gen` with the file Type.
 fn gen_select_file(u: &mut Unit) {
+    gen_select_file_with(u, |_| {});
+}
+
+/// `gen_select_file` with more sets in the same message (one SCPI message = one `Command::Gen`).
+fn gen_select_file_with(
+    u: &mut Unit,
+    more: impl FnOnce(&mut scope_core::gen_settings::GenSettings),
+) {
     use scope_core::gen_settings::{Field, Kind};
     let mut next = *u.app.gen_settings();
     next.set_kind(Kind::Arb);
     next.set(Field::Type, 16);
+    more(&mut next);
     assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine).err(), None);
     assert_eq!(u.app.gen_settings().file_slot(), Some(1));
 }
@@ -1914,6 +1925,76 @@ fn gen_file_revert_keeps_what_the_user_set_since() {
     revert(&mut u);
     let s = u.app.gen_settings();
     assert_eq!((s.modulation().mode(), s.modulation().dev_hz()), (ModMode::Am, 1));
+}
+
+/// What a message sets together with the file Type stays after the failure (`:FUNCtion
+/// FILE1;:FUNCtion:FREQuency 2000`): the frequency of the user, not the one before.
+#[test]
+fn gen_file_revert_keeps_what_the_same_message_set() {
+    use scope_core::gen_settings::Field;
+    let mut u = Unit::boot();
+    gen_select_file_with(&mut u, |g| {
+        g.set(Field::Freq, 2_000_000_000);
+    });
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+    assert_eq!(u.app.gen_settings().f_uhz(), 2_000_000_000, "2000 Hz, not the 1000 Hz before");
+    // above the file limit (5 MHz): the message left the limit, that stays
+    let mut u = Unit::boot();
+    gen_select_file_with(&mut u, |g| {
+        g.set(Field::Freq, 20_000_000_000_000);
+    });
+    assert_eq!(u.app.gen_settings().f_uhz(), 5_000_000_000_000);
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+    assert_eq!(u.app.gen_settings().f_uhz(), 5_000_000_000_000);
+}
+
+/// Each field gets only its own value back: the Stop never lands in the Deviation (FM selected
+/// with the file) nor the Deviation in the Stop (Sweep); one set in the message stays.
+#[test]
+fn gen_file_revert_gives_each_f2_field_its_own_value() {
+    use scope_core::gen_mod::{ModField, ModMode};
+    let two_mhz = |g: &mut scope_core::gen_settings::GenSettings| {
+        g.set_mod_mode(ModMode::Sweep);
+        g.set_mod(ModField::Stop, 1_000_000);
+        g.set_mod(ModField::Dev, 5000);
+        g.set_mod_mode(ModMode::Off);
+    };
+    for (mode, field) in [(ModMode::Fm, ModField::Stop), (ModMode::Sweep, ModField::Dev)] {
+        let mut u = Unit::boot();
+        gen_sine_with(&mut u, 2_000_000, false, two_mhz);
+        let m = *u.app.gen_settings().modulation();
+        assert_eq!((m.stop_hz(), m.dev_hz()), (1_000_000, 5000));
+        gen_select_file_with(&mut u, |g| g.set_mod_mode(mode));
+        assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+        let s = u.app.gen_settings();
+        let m = s.modulation();
+        assert_eq!((m.mode(), m.stop_hz(), m.dev_hz()), (mode, 1_000_000, 5000), "{field:?}");
+        assert_eq!(s.f_uhz(), 2_000_000_000_000);
+    }
+    // a Deviation set in the same message stays
+    let mut u = Unit::boot();
+    gen_sine_with(&mut u, 2_000_000, false, two_mhz);
+    gen_select_file_with(&mut u, |g| {
+        g.set_mod_mode(ModMode::Fm);
+        g.set_mod(ModField::Dev, 7000);
+    });
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+    let m = *u.app.gen_settings().modulation();
+    assert_eq!((m.stop_hz(), m.dev_hz()), (1_000_000, 7000));
+}
+
+/// A selection that cut nothing gives nothing back: an exact period stays exact.
+#[test]
+fn gen_file_revert_keeps_an_exact_period() {
+    use scope_core::gen_settings::Field;
+    let mut u = Unit::boot();
+    let mut next = *u.app.gen_settings();
+    next.set(Field::Period, 3_000_000_000);
+    assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine).err(), None);
+    assert_eq!(u.app.gen_settings().period_ns(), 3_000_000_000);
+    gen_select_file(&mut u);
+    assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+    assert_eq!(u.app.gen_settings().period_ns(), 3_000_000_000, "3 s, not 3.000003 s");
 }
 
 /// The failed entry onto the Arb kind (F1 from a shape whose Type value still holds a file slot) leaves that shape with
@@ -2972,4 +3053,65 @@ fn a_changed_part_of_the_stored_state_is_marked_once() {
     let saved = app.gen_settings().saved_bytes();
     assert!(app.restore_gen(&saved, None) && app.take_saved_change());
     assert!(!app.take_saved_change());
+}
+
+/// The fw start builds the App of the defaults in its slot and loads the saved record into it
+/// (`App::fresh`, `App::load_boot`; fw pass::boot new_app). It is the App the old start built:
+/// the choices loaded apart (`load_settings`), then `App::new(setup, choices)`.
+/// A record that differs from the defaults in the Setup (time base, trigger level), the choices
+/// (trigger mode, probe, Ch2 switch) and the measures; the defaults record. It fails when
+/// `load_boot` skips the load of the choices, the Setup, the menu-derived Setup fields (`put_choices`) or the armed sweep.
+#[test]
+fn start_in_place_is_the_app_of_choices_loaded_apart() {
+    use scope_core::acq::Sweep;
+    use ui::menu::Setting;
+
+    let plain = crate::command::SavedState {
+        setup: Setup::default(),
+        menu: UserSettings::new().values(),
+        measures: UserSettings::new().measures(),
+    };
+    let mut changed = plain;
+    changed.setup.sweep = Sweep::Normal;
+    // Single (scope-core user/values.rs MODE_SINGLE)
+    changed.menu[Setting::TriggerMode as usize] = 2;
+    changed.setup.tb = 9;
+    changed.setup.trig_level_px = -17;
+    changed.menu[Setting::Ch1Probe as usize] = 1;
+    changed.menu[Setting::Ch2Switch as usize] = 1;
+    changed.measures = 0b1_0101;
+    assert_ne!(changed.setup, plain.setup);
+    for st in [plain, changed] {
+        let sync = |_: &UserSettings| ui::refs::RefMenuWrite { display: 0 };
+        let mut choices = UserSettings::new();
+        load_settings(&mut choices, &st, sync);
+        // what the old start made of them: the Setup with its menu-derived fields, its sweep armed
+        let mut want_user = st.setup;
+        scope_core::user::put_choices(&mut want_user, &choices.acq_choices());
+        let apart = App::new(st.setup, choices);
+        assert_eq!((*apart.user, apart.armed_sweep), (want_user, want_user.sweep));
+
+        let mut app = App::fresh();
+        app.load_boot(&st, sync);
+
+        assert_eq!(*app.settings, *apart.settings, "choices");
+        assert_eq!(*app.user, *apart.user, "user Setup");
+        assert_eq!(app.armed_sweep, apart.armed_sweep, "armed sweep");
+        assert_eq!(app.saved_state(), apart.saved_state(), "the record it would save");
+        assert_eq!((*app.user, app.armed_sweep), (want_user, want_user.sweep), "from the choices");
+        assert_eq!(*app.settings, choices, "the choices loaded apart");
+        assert_eq!(*app.gen, *apart.gen, "generator settings");
+        assert_eq!(
+            (app.acq_setup, app.meas_last, app.mode),
+            (apart.acq_setup, apart.meas_last, apart.mode)
+        );
+        assert_eq!(app.arb_prev, apart.arb_prev);
+        assert_eq!(app.centre, apart.centre);
+        let (mut app, mut apart) = (app, apart);
+        assert_eq!(
+            (app.take_saved_change(), apart.take_saved_change()),
+            (true, true),
+            "both start as a change to save"
+        );
+    }
 }

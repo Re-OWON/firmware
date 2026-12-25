@@ -29,13 +29,8 @@ impl RefStore {
         buf: &mut Sector,
         create: bool,
     ) -> Result<RefStore, Error<D::Error>> {
-        let (vol, entry) = fixed_file::open(
-            disk,
-            buf,
-            &FILE,
-            (SLOTS * SECTOR) as u32,
-            fixed_file::Create::zeros(create),
-        )?;
+        let (vol, entry) =
+            fixed_file::open_readable(disk, buf, &FILE, (SLOTS * SECTOR) as u32, create)?;
         Ok(RefStore { vol, entry })
     }
 
@@ -54,7 +49,9 @@ impl RefStore {
 
     /// Before the record of `save_slot` is made (`buf` is then its place, so no scratch is left
     /// for the check there): the file is found again when the host changed the drive; a chain
-    /// that another file shares = BadFile, nothing written.
+    /// that another file shares = BadFile, nothing written. The chain is checked on every call: the
+    /// host can share it by changing the other file's entry only, and `load_slot` stores the
+    /// entry of a drive it found changed without that check.
     pub fn settle<D: Disk>(
         &mut self,
         disk: &mut D,
@@ -62,7 +59,13 @@ impl RefStore {
     ) -> Result<(), Error<D::Error>> {
         match self.vol.check_entry(disk, DIR, &self.entry) {
             Err(fat::Error::Changed) => self.refind(disk, buf, true),
-            r => Ok(r?),
+            r => {
+                r?;
+                match self.vol.owns_chain(disk, buf, &self.entry)? {
+                    true => Ok(()),
+                    false => Err(Error::BadFile),
+                }
+            }
         }
     }
 

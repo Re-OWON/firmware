@@ -135,6 +135,8 @@ pub struct FreqDependent {
     count: u16,
     burst_us: u32,
     dev_hz: u32,
+    /// The amplitude (mV) held before DC while the shape is DC (`pre_dc_ampl`), else 0.
+    dc_ampl: u16,
     /// The edge the user set last while the sweep ran: the other one gives way to it.
     edge_set: Option<Edge>,
 }
@@ -158,6 +160,7 @@ impl FreqDependent {
             count: 0,
             burst_us: 0,
             dev_hz: 0,
+            dc_ampl: 0,
             edge_set: None,
         }
     }
@@ -317,12 +320,17 @@ impl GenSettings {
             if !was_dc {
                 self.pre_dc_ampl = held;
             }
-            let o = self.get(Field::Offset);
             self.modulation.set_mode(ModMode::Off);
             self.modulation.set_noise(0);
-            (self.hi_mv, self.lo_mv) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
-            self.set(Field::Offset, o);
+            self.collapse_to_dc_levels();
         }
+    }
+
+    /// The levels DC has: the minimum amplitude around the offset.
+    pub(crate) fn collapse_to_dc_levels(&mut self) {
+        let o = self.get(Field::Offset);
+        (self.hi_mv, self.lo_mv) = (AMPL_MIN_MV / 2, -AMPL_MIN_MV / 2);
+        self.set(Field::Offset, o);
     }
 
     /// Take a setting made elsewhere (console `GEN`): shape, frequency, levels and load, clamped to the limits of the
@@ -608,6 +616,7 @@ impl GenSettings {
             count: self.modulation.count(),
             burst_us: self.modulation.burst_period_us(),
             dev_hz: self.modulation.dev_hz(),
+            dc_ampl: if self.kind == Kind::Dc { self.pre_dc_ampl } else { 0 },
             edge_set: None,
         }
     }
@@ -1716,6 +1725,88 @@ mod tests {
         user(g);
         g.keep_edit(&mut kept, &point);
         g.give_back(&kept);
+    }
+
+    /// A record whose flatness lowers the limit at 30 MHz (3022 mV open circuit; 5000 mV at 1 Hz).
+    fn low_at_30_mhz() -> GenCal {
+        let c = GenCal::parse(TABLE).unwrap();
+        let c = GenCal { flat: [0, 0, 0, 0, 0, 0, 10_000], ..c };
+        assert_eq!((c.max_mv_at(30_000_000_000_000), c.max_mv_at(1_000_000_000)), (3022, 5000));
+        c
+    }
+
+    /// One user edit while a sweep runs: `kept` takes what it set (`Sweep::edited`).
+    fn user_edit(
+        g: &mut GenSettings,
+        kept: &mut FreqDependent,
+        edit: impl FnOnce(&mut GenSettings),
+    ) {
+        let before = *g;
+        edit(g);
+        g.keep_edit(kept, &before.freq_dependent());
+    }
+
+    /// An amplitude and an offset set together at a point whose limit is lower than the one at
+    /// Go: both come back as set (not the amplitude of the point's limit with the new High).
+    #[test]
+    fn give_back_keeps_an_amplitude_and_an_offset_set_at_a_lower_limit() {
+        let mut g = GenSettings::new();
+        g.set_cal(&low_at_30_mhz());
+        g.set_high_z(true);
+        g.set(Field::Ampl, 5000);
+        let mut kept = g.freq_dependent();
+        g.set(Field::Freq, 30_000_000_000_000);
+        assert_eq!(g.get(Field::Ampl), 3022, "the point's limit cut the amplitude");
+        user_edit(&mut g, &mut kept, |g| {
+            g.set(Field::Ampl, 2000);
+            g.set(Field::Offset, -500);
+        });
+        g.give_back(&kept);
+        assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (2000, -500));
+        // the other order: the Offset has no room at the point's amplitude (3022 mV of 3022), the
+        // set changes nothing, the amplitude set after it is the whole edit
+        let mut g = GenSettings::new();
+        g.set_cal(&low_at_30_mhz());
+        g.set_high_z(true);
+        g.set(Field::Ampl, 5000);
+        let mut kept = g.freq_dependent();
+        g.set(Field::Freq, 30_000_000_000_000);
+        user_edit(&mut g, &mut kept, |g| {
+            g.set(Field::Offset, -500);
+            g.set(Field::Ampl, 2000);
+        });
+        g.give_back(&kept);
+        assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (2000, 0));
+    }
+
+    /// The shape stepped through DC and back during a sweep whose point cut the amplitude: the
+    /// amplitude from before Go comes back (DC holds the cut one, `pre_dc_ampl`).
+    #[test]
+    fn give_back_keeps_the_amplitude_of_go_after_dc_and_back() {
+        let mut g = GenSettings::new();
+        g.set_cal(&low_at_30_mhz());
+        g.set_high_z(true);
+        g.set(Field::Ampl, 5000);
+        let mut kept = g.freq_dependent();
+        g.set(Field::Freq, 30_000_000_000_000);
+        user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Dc));
+        user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Sine));
+        g.give_back(&kept);
+        assert_eq!(g.get(Field::Ampl), 5000);
+        // an Offset set in DC stays, with the amplitude of Go
+        let mut g = GenSettings::new();
+        g.set_cal(&low_at_30_mhz());
+        g.set_high_z(true);
+        g.set(Field::Ampl, 4000);
+        let mut kept = g.freq_dependent();
+        g.set(Field::Freq, 30_000_000_000_000);
+        user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Dc));
+        user_edit(&mut g, &mut kept, |g| {
+            g.set(Field::Offset, 300);
+        });
+        user_edit(&mut g, &mut kept, |g| g.set_kind(Kind::Sine));
+        g.give_back(&kept);
+        assert_eq!((g.get(Field::Ampl), g.get(Field::Offset)), (4000, 300));
     }
 
     /// An edge the user set at the sweep's low frequency is cut to the period given back.
