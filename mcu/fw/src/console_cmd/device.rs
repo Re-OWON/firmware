@@ -162,7 +162,6 @@ fn stat_line(out: &mut Line, hw: &Hw, disk: &msc::Disk, files: &FileState) {
             save_errors: files.saver.errors,
             table_refused: disk.table_refused,
             pc_writes_stopped: disk.pc_writes_stopped(),
-            session: disk.mount.session(),
             stale: disk.mount.stale(),
             stale_refused: disk.mount.refused,
             table: files.calib.table.name(),
