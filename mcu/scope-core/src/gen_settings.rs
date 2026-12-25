@@ -934,7 +934,7 @@ mod tests {
 
     #[test]
     fn gen_mod_size_and_default() {
-        assert_eq!(core::mem::size_of::<GenMod>(), 28);
+        assert_eq!(core::mem::size_of::<GenMod>(), 24);
         assert_eq!(GenSettings::new().modulation.mode(), ModMode::Off);
         assert_eq!(GenSettings::new().modulation, GenMod::default());
         // modulation settings do not change what the load gate sees
