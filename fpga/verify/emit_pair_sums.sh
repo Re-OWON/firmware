@@ -2,7 +2,7 @@
 # Emitted-RTL identity of two image commits, product variant, one host + venv.
 # Input: DIR/{a,b}/{fpga,toolchain} = `git archive <commit> fpga toolchain/amaranth_pin.txt` trees (archived in the project directory,
 # copied to the host that runs this script), and a file COMMIT in a and in b. Without DIR the script makes a fresh directory under
-# $TMPDIR (default /tmp), prints its path and stops: fill it, then run again with it. Emits every target of hds307s.emit (11 blocks, resample, top, chip) in each
+# $TMPDIR, prints its path and stops: fill it, then run again with it. Emits every target of hds307s.emit (11 blocks, resample, top, chip) in each
 # tree with the pinned Amaranth fork (its text does not depend on the hash seed) and prints one 'SAME|DIFF <file>' line per target, then EMIT_PAIR DONE.
 #   bash fpga/verify/emit_pair_sums.sh [DIR]     (cwd = the project directory)
 set -e

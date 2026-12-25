@@ -195,7 +195,7 @@ def main():
     with open(out, "wb") as fh:
         pickle.dump(dict(list=text, list_sha=sha, top_sha=top_sha(), stim=stim, lib=cosim_new.lib_stamp("s7top"), takes=takes,
                          reads=reads, samples=samples, lcd=lcd, polls=polls, pops=pops), fh)
-    # simulated time and Verilator eval calls of the whole list (the bench script of the authors' toolchain: sim_ns, evals); the line after it stays the conservation line
+    # simulated time and Verilator eval calls of the whole list (the authors' bench script: sim_ns, evals); the line after it stays the conservation line
     print("sim %.0f ns, %d evals" % (f.now(), f.lib.cs_evals()))
     print("replayed %d/%d writes, popped %d/%d samples, sampled %d/%d dac, list sha %s" % (wrote, want_w, popped, want_p,
                                                                                        sampled, want_s, sha))
