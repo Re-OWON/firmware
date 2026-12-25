@@ -1212,6 +1212,79 @@ mod tests {
         assert_eq!(s.get(Field::Rise), 500);
     }
 
+    /// The deviation of an FM (or the stop of a sweep) the screen and SCPI show is the one the
+    /// output has: FM on at the power-up settings (Sine 1 kHz) shows 999 Hz, not the 10 kHz that
+    /// the carrier cannot hold.
+    #[test]
+    fn fm_deviation_is_cut_to_the_carrier_when_the_mode_starts() {
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Fm);
+        let lim = GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
+        assert_eq!((s.modulation().f2_hz(), lim), (999, 999));
+        // a set above the limit and a lower carrier cut it as well
+        s.set(Field::Freq, 10_000_000_000_000);
+        s.set_mod(ModField::Dev, 30_000_000);
+        let lim = GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
+        assert_eq!(s.modulation().f2_hz(), lim);
+        s.set(Field::Freq, 2_000_000_000);
+        assert_eq!(s.modulation().f2_hz(), 1999);
+        s.set(Field::Period, 10_000); // 100 kHz carrier: the deviation 1999 fits and stays
+        assert_eq!(s.modulation().f2_hz(), 1999);
+        s.set(Field::Period, 1_000_000); // 1 kHz
+        assert_eq!(s.modulation().f2_hz(), 999);
+    }
+
+    /// A sweep stops at the shape's top frequency: a Stop above it is cut at the set, at the step
+    /// and when the shape changes with the Stop kept.
+    #[test]
+    fn sweep_stop_is_cut_to_the_shape() {
+        let mut s = GenSettings::new();
+        s.set_kind(Kind::Ramp);
+        s.set_mod_mode(ModMode::Sweep);
+        assert!(s.step_mod(ModField::Stop, 30_000_000));
+        assert_eq!(s.modulation().f2_hz(), 1_000_000);
+        assert!(!s.step_mod(ModField::Stop, 1), "at the limit the step reports not changed");
+        s.set_mod(ModField::Stop, 30_000_000);
+        assert_eq!(s.modulation().f2_hz(), 1_000_000);
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Sweep);
+        s.set_mod(ModField::Stop, 30_000_000);
+        let stop = s.modulation().f2_hz();
+        assert_eq!(u64::from(stop), s.shape().max_uhz().min(30_000_000_000_000) / 1_000_000);
+        s.set_kind(Kind::Ramp);
+        assert_eq!(s.modulation().f2_hz(), 1_000_000);
+    }
+
+    /// In a mode without the value (Off, AM, Burst) nothing is cut; the mode that has it cuts.
+    #[test]
+    fn a_mode_without_a_stop_or_deviation_keeps_the_value() {
+        let mut s = GenSettings::new();
+        s.set_mod(ModField::Dev, 30_000_000);
+        assert_eq!(s.modulation().f2_hz(), 30_000_000);
+        s.set_mod_mode(ModMode::Am);
+        assert_eq!(s.modulation().f2_hz(), 30_000_000);
+        s.set_mod_mode(ModMode::Fm);
+        assert_eq!(s.modulation().f2_hz(), 999);
+    }
+
+    /// The carrier before the deviation: the deviation set is the deviation kept. A deviation set
+    /// before a higher carrier is cut by the carrier it met (the order of the message decides).
+    #[test]
+    fn deviation_set_after_the_carrier_is_kept() {
+        let mut s = GenSettings::new();
+        s.set_mod_mode(ModMode::Fm);
+        s.set(Field::Freq, 1_000_000_000_000); // 1 MHz
+        s.set_mod(ModField::Dev, 50_000);
+        assert_eq!(s.modulation().f2_hz(), 50_000);
+        // a whole modulation taken (console `GEN MOD`) is cut as well
+        let mut m = *s.modulation();
+        m.set_mode(ModMode::Fm);
+        m.set_f2_hz(30_000_000);
+        s.set(Field::Freq, 1_000_000_000);
+        s.set_modulation(m);
+        assert_eq!(s.modulation().f2_hz(), 999);
+    }
+
     /// Samples of the output table at or above the middle: the pulse width the output has.
     fn pulse_samples_high(s: &GenSettings) -> i64 {
         let sampler = gen::Sampler::new(s.shape(), s.f_uhz());
