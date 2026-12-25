@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[,CRATE]] | --crates ELF | --selftest
+"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[,CRATE]] | --crates ELF | --inlined ELF [--top N] | --selftest
+
+--inlined ELF: from the DWARF of a release ELF (llvm-dwarfdump --debug-info), the functions inlined into two or more
+different cold callers, largest total first. Cold = the inlined code lies at or above HOT_END (the .text_fmt_slow zone).
+Columns: total bytes of all cold copies (exclusive of nested inlines), copies (cold sites), cold callers, bytes of the largest
+copy, the callee. total = bytes x copies; the ceiling of outlining the callee is total - largest - 4 B x copies
+(one body kept, a `bl` per site). Callers are the concrete functions holding the copy, nested inlines count for the callee only.
 
 --crates ELF: the flash bytes of one ELF per crate (symbol sizes, fast / slow / total), largest first, and the sum.
 
@@ -144,6 +150,129 @@ def nm_symbols(elf):
     return parse_nm(txt, flashmap.HOT_END, flashmap.FLASH_BASE, flashmap.FLASH_END)
 
 
+INL_DIE = re.compile(r'^0x[0-9a-f]+:(\s+)DW_TAG_(\w+)')
+INL_RANGE = re.compile(r'^\s*\[0x([0-9a-f]+), 0x([0-9a-f]+)\)')
+NAME_RANK = {'DW_AT_name': 1, 'DW_AT_specification': 2, 'DW_AT_linkage_name': 3, 'DW_AT_abstract_origin': 4}
+INL_ATTR = re.compile(r'^\s+(DW_AT_\w+)\t\((.*)$')
+
+
+def inlined_sites(lines, hot_end):
+    """`llvm-dwarfdump --debug-info` text -> [(callee, caller, bytes)]: one row per inlined_subroutine whose code starts at or
+    above hot_end. Names are the (mangled) names llvm-dwarfdump prints after an abstract_origin / linkage name. bytes = the ranges
+    of the inline minus the ranges of the inlines directly inside it. caller = the enclosing concrete subprogram."""
+    stack, out, cur = [], [], None   # stack entries: dict(depth, tag, name, rng, kids)
+    attr = None
+
+    def close(d):
+        if d['tag'] != 'inlined_subroutine' or not d['rng']:
+            return
+        own = sum(b - a for a, b in d['rng'])
+        inl = next((e for e in reversed(d['up']) if e['tag'] == 'inlined_subroutine'), None)
+        if inl:
+            inl['kids'] += own
+        sub = next((e for e in reversed(d['up']) if e['tag'] == 'subprogram'), None)
+        if sub and d['rng'][0][0] >= hot_end and own - d['kids'] > 0:
+            out.append((d['name'], sub['name'], own - d['kids']))
+
+    for line in lines:
+        m = INL_DIE.match(line)
+        if m:
+            depth = len(m.group(1))
+            while stack and stack[-1]['depth'] >= depth:
+                close(stack.pop())
+            cur = {'depth': depth, 'tag': m.group(2), 'name': '?', 'rng': [], 'kids': 0, 'up': list(stack), 'lo': None, 'rank': 0}
+            stack.append(cur)
+            attr = None
+            continue
+        if cur is None:
+            continue
+        a = INL_ATTR.match(line)
+        if a:
+            attr = a.group(1)
+            val = a.group(2)
+            q = re.search(r'"([^"]*)"', val)
+            if q and attr in NAME_RANK and NAME_RANK[attr] > cur['rank']:
+                cur['name'], cur['rank'] = q.group(1), NAME_RANK[attr]
+            elif attr == 'DW_AT_low_pc':
+                cur['lo'] = int(val.split(')')[0], 16)
+            elif attr == 'DW_AT_high_pc' and cur['lo'] is not None:
+                hi = int(val.split(')')[0], 16)
+                cur['rng'].append((cur['lo'], hi if hi > cur['lo'] else cur['lo'] + hi))
+            continue
+        r = INL_RANGE.match(line)
+        if r and attr == 'DW_AT_ranges':
+            cur['rng'].append((int(r.group(1), 16), int(r.group(2), 16)))
+    while stack:
+        close(stack.pop())
+    return out
+
+
+def demangle(names):
+    """{mangled: demangled} through arm-none-eabi-c++filt (the -C of nm)."""
+    names = sorted(set(names))
+    if not names:
+        return {}
+    txt = subprocess.run(['arm-none-eabi-c++filt'], input='\n'.join(names) + '\n', check=True, capture_output=True, text=True).stdout
+    return dict(zip(names, (re.sub(r'\[[0-9a-f]{16}\]', '', n) for n in txt.splitlines())))
+
+
+def inlined_table(sites, top):
+    """[(callee, caller, bytes)] -> lines of the --inlined report (callees with >= 2 different cold callers)."""
+    dm = demangle([x[0] for x in sites] + [x[1] for x in sites])
+    by = {}
+    for callee, caller, size in sites:
+        by.setdefault(dm[callee], []).append((dm[caller], size))
+    rows = []
+    for callee, v in by.items():
+        callers = {c for c, _ in v}
+        if len(callers) < 2:
+            continue
+        total, big = sum(s for _, s in v), max(s for _, s in v)
+        rows.append((total, len(v), len(callers), big, total - big - 4 * len(v), callee))
+    rows.sort(key=lambda r: (-r[0], r[5]))
+    lines = ['%7s %6s %7s %7s %8s  %s' % ('total', 'copies', 'callers', 'largest', 'ceiling', 'callee (cold copies only, bytes)')]
+    lines += ['%7d %6d %7d %7d %8d  %s' % (r[:5] + (r[5][:150],)) for r in rows[:top]]
+    return lines
+
+
+def dwarf_lines(elf):
+    p = subprocess.Popen(['llvm-dwarfdump', '--debug-info', elf], stdout=subprocess.PIPE, text=True, errors='replace')
+    yield from p.stdout
+    if p.wait():
+        sys.exit('llvm-dwarfdump failed on ' + elf)
+
+
+def inlined_selftest():
+    """A small ELF built here: three cold functions inline `big` (a loop with a store that stays one body), one inlines `once`;
+    GCC DWARF, linked at 0x08050000 (above HOT_END). Known content: big is inlined into f1 f2 f3 (3 callers), once into f1 only."""
+    import tempfile
+    d = tempfile.mkdtemp(prefix='size_diff_inl.')
+    src = os.path.join(d, 't.c')
+    with open(src, 'w') as f:
+        f.write('volatile int g;\n'
+                'static inline __attribute__((always_inline)) void big(int n) { for (int i = 0; i < n; i++) { g = g * 3 + i; g ^= n; } }\n'
+                'static inline __attribute__((always_inline)) void once(int n) { g = n; g += 7; g *= 5; }\n'
+                '__attribute__((noinline)) void f1(int n) { big(n); once(n); }\n'
+                '__attribute__((noinline)) void f2(int n) { big(n + 1); }\n'
+                '__attribute__((noinline)) void f3(int n) { big(n + 2); }\n'
+                'void _start(void) { f1(1); f2(2); f3(3); }\n')
+    elf = os.path.join(d, 't.elf')
+    subprocess.run(['arm-none-eabi-gcc', '-mcpu=cortex-m4', '-mthumb', '-O2', '-g', '-nostdlib', '-nostartfiles', '-Wl,-Ttext=0x08050000',
+                    '-o', elf, src], check=True, capture_output=True, text=True)
+    sites = inlined_sites(dwarf_lines(elf), flashmap.HOT_END)
+    dm = demangle([s[0] for s in sites] + [s[1] for s in sites])
+    cal = {}
+    for callee, caller, size in sites:
+        assert size > 0
+        cal.setdefault(dm[callee], set()).add(dm[caller])
+    assert cal == {'big': {'f1', 'f2', 'f3'}, 'once': {'f1'}}, cal
+    lines = inlined_table(sites, 10)
+    assert len(lines) == 2 and lines[1].split()[1:3] == ['3', '3'] and lines[1].split()[-1] == 'big', lines
+    # hot_end above the code: nothing is cold
+    hi = inlined_sites(dwarf_lines(elf), 0x08060000)
+    assert hi == [], hi
+
+
 def selftest():
     # Fake nm text models the real `arm-none-eabi-nm -C -S --defined-only hds307s-fw` format (a release ELF of master), e.g.
     # `080445ee 0000047a t settings::fixed_file::open::<hds307s_fw::drive::Drive>`, `20006e9a 00004000 b hds307s_fw::pass::state::ARENA`
@@ -200,6 +329,7 @@ def selftest():
     assert el[0].split()[2] == '+1448' and el[1].split()[2] == '-4224', el
     sh = r[r.index('3 largest symbol shrinks (bytes, zone, symbol):') + 1].split()
     assert sh[:2] == ['-1146', 'fast'], sh   # settings::fixed_file::open moved out of fast (zone move)
+    inlined_selftest()
     print('selftest ok')
 
 
@@ -226,6 +356,8 @@ def main(argv):
         i = argv.index('--expect-change')
         expect = [c for c in argv[i + 1].split(',') if c]
         del argv[i:i + 2]
+    if argv[1:2] == ['--inlined'] and len(argv) == 3:
+        return print('\n'.join(inlined_table(inlined_sites(dwarf_lines(argv[2]), flashmap.HOT_END), top)))
     if argv[1:2] == ['--crates'] and len(argv) == 3:
         return crate_table(nm_symbols(argv[2]))
     if len(argv) != 3 or argv[1].startswith('-'):
