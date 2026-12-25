@@ -28,8 +28,8 @@
 //! after STOP keeps the band and the counts. Frozen on a held record: a STOP-held record (and a Single record
 //! already fed) only shows the state, it never updates it (Mask: never counted).
 
-use crate::chan_math::LaneOwner;
 use crate::measure::Kind;
+use crate::spans::LaneOwner;
 use crate::start::Setup;
 
 #[path = "hold_ets.rs"]

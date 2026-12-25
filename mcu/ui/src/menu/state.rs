@@ -1,7 +1,7 @@
 //! The `Menu` navigation state and its key handling.
 use super::item_note::ItemNote;
 use super::*;
-use scope_core::chan_math::LaneOwner;
+use scope_core::spans::LaneOwner;
 
 /// The lane 1 note when FFT of CH1+CH2 ends Math (or Trend) and a Hold mode in one press; each is
 /// at most `softkeys::BOX_CHARS` glyphs.

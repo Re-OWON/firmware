@@ -59,7 +59,7 @@ acts! {
     /// A press on the Upgrade item while armed (= console DISARM; no confirm: the safe direction).
     UpgradeDisarm,
     /// No action, the key of the lane-1 owner note ("FFT off" on the Math item, "Math off" on the FFT
-    /// item): choosing one owner of span lane 1 switches the previous one off (chan_math::LaneOwner).
+    /// item): choosing one owner of span lane 1 switches the previous one off (spans::LaneOwner).
     Lane1,
     /// Save > File with Type Log csv: F4 starts the data log (the file LOG<n>.CSV).
     LogStart,

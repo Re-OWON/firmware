@@ -639,8 +639,8 @@ mod tests {
     /// frame (each shows the newest finished segment), as a running acquisition.
     #[test]
     fn persist_over_stepped_segments() {
-        use crate::chan_math::LaneOwner;
         use crate::hold::{Feed, Hold, HoldMode};
+        use crate::spans::LaneOwner;
         use crate::spans::{EMPTY, SPAN_COLS, Span};
         let s = Setup { sweep: Sweep::Normal, seg_lp: SegLp::of_segments(3), ..Setup::default() };
         assert_eq!(s.acq().derive().segments(), 8);

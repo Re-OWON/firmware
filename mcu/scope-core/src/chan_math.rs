@@ -486,10 +486,6 @@ pub fn ch_on_with_math(ch_on: [bool; 2], math_on: bool) -> [bool; 2] {
     if math_on { [true, true] } else { ch_on }
 }
 
-// LaneOwner (the span lane 1 owner policy) lives with the spans; the old path stays for the importers
-// (hold.rs, start.rs, fpgamap::shadow, ui::menu::state).
-pub use crate::spans::LaneOwner;
-
 /// The Math menu options (CH menu page 2, `Item::Field`, not saved): index 0 = Off, else `op_of(index)`.
 pub const MATH_OPTIONS: &[&str] = &["Off", "A+B", "A-B", "AxB", "LPF1", "LPF2"];
 
