@@ -501,6 +501,30 @@ fn the_start_leaves_other_files_under_a_log_name_alone() {
     }
 }
 
+/// A log at its full length whose clusters another file shares: the start cuts the log's length
+/// and frees none of the other file's clusters.
+#[test]
+fn the_start_cut_of_a_log_that_shares_clusters_frees_none_of_the_other_file() {
+    let text = header(LogSource::Dmm, 0);
+    let mut d = rec();
+    let v = Volume::mount(&mut d.ram).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    let other = v.create_filled(&mut d.ram, &mut s, "", "OTHER.BIN", 3 * fat::SECTOR as u32, b'o');
+    let other = other.unwrap();
+    let log = v.create(&mut d.ram, &mut s, "", "LOG1.CSV", 3).unwrap();
+    v.free_chain(&mut d.ram, &mut s, log.cluster).unwrap();
+    d.ram.d[log.at as usize + 26..][..2].copy_from_slice(&other.cluster.to_le_bytes());
+    let mut first = [0xFF; fat::SECTOR];
+    first[..text.bytes().len()].copy_from_slice(text.bytes());
+    v.write_block(&mut d.ram, "", &other, 0, &first).unwrap();
+    let before = super::file(&mut d.ram, "OTHER.BIN");
+    crate::logger::recover(&mut d, &mut s);
+    let cut = v.lookup(&mut d.ram, "LOG1.CSV").unwrap().unwrap();
+    assert_eq!(cut.size as usize, text.bytes().len(), "the log is cut");
+    assert_eq!(v.check_entry(&mut d.ram, "", &other), Ok(()), "clusters of the other file");
+    assert!(super::file(&mut d.ram, "OTHER.BIN") == before, "bytes of the other file");
+}
+
 /// Rows cut to 128 bytes have no line end, and neither has their header; the text of such a log
 /// stays.
 #[test]

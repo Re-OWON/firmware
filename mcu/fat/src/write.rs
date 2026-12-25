@@ -265,11 +265,32 @@ impl Volume {
         // a path ("DIR/F") or an empty name is no root name
         let n = name83(name).ok_or(Error::BadName)?;
         match self.find_in(disk, Dir::Root, &n)? {
-            Some(e) if e.is_plain() && e.size == len => Ok((e, false)),
+            Some(e) if e.is_plain() && e.size == len => self.own_or_moved(disk, buf, e),
             Some(e) if e.is_plain() => Err(Error::Exists),
             Some(_) => Err(Error::NotAPlainFile),
             None => self.create_len(disk, buf, "", name, len).map(|e| (e, true)),
         }
+    }
+
+    /// `open_len` of a file of the right size: as it is when no other file has a part of its chain
+    /// (`owns_chain`), else on a new chain like `replace_len` (created = true; NoSpace = nothing
+    /// written); the old chain is never freed.
+    fn own_or_moved<D: Disk>(
+        &self,
+        disk: &mut D,
+        buf: &mut Sector,
+        e: Entry,
+    ) -> Result<(Entry, bool), Error<D::Error>> {
+        if self.owns_chain(disk, buf, &e)? {
+            return Ok((e, false));
+        }
+        if self.locked(disk, e.cluster) {
+            return Err(Error::Protected);
+        }
+        let first = self.alloc_beside(disk, buf, self.clusters_for(e.size), e.cluster)?;
+        let e = Entry { cluster: first, ..e };
+        self.put_entry(disk, buf, &e)?;
+        Ok((e, true))
     }
 
     /// Delete file `e` of directory `parent` ("" = root), only while the drive still has it
@@ -280,7 +301,8 @@ impl Volume {
     /// A name that crosses a directory sector takes two sector writes; a cut between them is
     /// accepted, no data is lost: the file stays whole under its short name (what callers look up),
     /// at most one long-name fragment in front of it, and a retry deletes it (tests_lfn_cut.rs).
-    /// The reverse order would lose the entry and the clusters.
+    /// The reverse order would lose the entry and the clusters. A chain that another file shares
+    /// (`owns_chain`) is not freed: the entry goes, the clusters stay.
     pub fn remove<D: Disk>(
         &self,
         disk: &mut D,
@@ -295,6 +317,8 @@ impl Volume {
         if self.locked(disk, e.cluster) {
             return Err(Error::Protected);
         }
+        // a chain that another file shares stays as it is (its entry goes, like `mend_chain`)
+        let own = self.owns_chain(disk, buf, &e)?;
         // Walk back over this file's long-name entries: the root is one contiguous area, a
         // directory ends at its cluster.
         let mut first = e.at;
@@ -318,7 +342,7 @@ impl Volume {
             }
             self.write_meta(disk, sector, buf)?;
         }
-        self.free_chain(disk, buf, e.cluster)
+        if own { self.free_chain(disk, buf, e.cluster) } else { Ok(()) }
     }
 
     /// The entry of file `e` as directory `parent` ("" = root) has it now, if it is still the file
@@ -703,7 +727,8 @@ impl Volume {
     /// `len` 0 = an empty file without clusters), then one FAT write ending the chain after the
     /// clusters for `len` bytes and freeing the rest. A cut between the two writes leaves a chain
     /// longer than the entry's size (fsck truncates it: lost clusters only), never an entry past
-    /// its chain or pointing at free clusters. Returns the new entry.
+    /// its chain or pointing at free clusters. A chain that another file shares (`owns_chain`) is
+    /// not written: only the size changes. Returns the new entry.
     pub fn shrink_file<D: Disk>(
         &self,
         disk: &mut D,
@@ -717,11 +742,13 @@ impl Volume {
         }
         self.checked_block(disk, parent, e, 0, Purpose::Change)?;
         let (keep, have) = (self.clusters_for(len), self.clusters_for(e.size));
+        // a chain that another file shares keeps its links: only the size changes
+        let own = keep >= have || self.owns_chain(disk, buf, e)?;
         let new = Entry { size: len, cluster: if keep == 0 { 0 } else { e.cluster }, ..*e };
         if new != *e {
             self.put_entry(disk, buf, &new)?;
         }
-        if keep < have {
+        if keep < have && own {
             disk.read(self.fat, buf)?;
             // the check walked this chain: `have` valid clusters ending in an end-of-chain mark
             let mut c = e.cluster;
