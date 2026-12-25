@@ -357,6 +357,10 @@ fn refuses_a_newer_header_version_and_the_vendor_container() {
             Refused::Header(HeaderError::NewerVersion),
         );
     }
+    assert_refused(
+        edited(file(&image(9000, 2)), &[(8, 0)]),
+        Refused::Header(HeaderError::NotUpdateFile),
+    );
     // plain and with the byte code of the original firmware's packages
     let key = [0x94u8, 0x94, 0x90, 0xA1, 0x91, 0x89, 0x91, 0x92];
     let app = image(9000, 2);
