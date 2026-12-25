@@ -480,7 +480,8 @@ pub enum SelfcalCmd {
     /// was used after its check, unless a forced scan; mismatch = stored for another key, scanned; none = none stored,
     /// or an id-only block of the earlier layout, scanned).
     PhaseQuery,
-    /// `PHASE <0..63>`: apply that capture phase until the next configuration (unit diagnosis).
+    /// `PHASE <0..63>`: apply that capture phase until the next configuration (unit diagnosis);
+    /// on another image `ERR PHASE no scope image`.
     PhaseSet(u8),
     /// `PHASE SCAN`: scan the capture phase again (a clean result replaces the stored phase),
     /// then restart the acquisition with the user setup.
@@ -786,11 +787,13 @@ pub struct Console {
     overflow: bool,
     /// Length of the last complete line (its bytes stay in `line` until the next byte arrives).
     last_len: usize,
+    /// The terminal was open at the last `link` call (DTR of the CDC port).
+    open: bool,
 }
 
 impl Console {
     pub fn new() -> Self {
-        Console { line: [0; LINE_MAX], len: 0, overflow: false, last_len: 0 }
+        Console { line: [0; LINE_MAX], len: 0, overflow: false, last_len: 0, open: false }
     }
 
     /// Feed one received byte; a complete line returns the action.
@@ -925,6 +928,7 @@ pub enum ShotTarget {
 /// 4 commands for 10^6 reads).
 pub const XR_MAX_READS: u32 = 250_000;
 
+mod link;
 #[cfg(all(test, feature = "debug-cmds"))]
 mod tests;
 #[cfg(test)]

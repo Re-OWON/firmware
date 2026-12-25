@@ -1,5 +1,6 @@
 //! Console domain handler: the setup queries `SETUP?`, `SETUP2?`, `SETUP3?`, `SETUP ALL?` (cold:
 //! memory.x slow block by module pattern). Their `KeyCmd` words are parsed with the key domain.
+use super::queue_reply;
 use crate::cdc_tx::TxQueue;
 use crate::pass::image::{about_input, image_note};
 use crate::pass::state::{AcqState, FileState, UiState};
@@ -21,7 +22,7 @@ pub(super) fn setup_query(
     files: &FileState,
 ) {
     let mut queue_line = |out: &mut Line| {
-        let _ = tx.push(out.as_bytes());
+        queue_reply(tx, out.as_bytes());
         *out = Line::new();
     };
     if matches!(part, SetupPart::User | SetupPart::All) {

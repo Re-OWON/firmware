@@ -8,6 +8,9 @@ pub struct TxQueue {
     bytes: [u8; Self::CAP],
     len: usize,
     sent: usize,
+    /// A console reply line did not fit and was dropped: the next one is led by the mark line
+    /// (`console_cmd::reply_queue`).
+    pub(crate) lost: bool,
 }
 
 impl TxQueue {
@@ -15,7 +18,7 @@ impl TxQueue {
     pub const CAP: usize = 1024;
 
     pub const fn new() -> Self {
-        TxQueue { bytes: [0; Self::CAP], len: 0, sent: 0 }
+        TxQueue { bytes: [0; Self::CAP], len: 0, sent: 0, lost: false }
     }
 
     /// Bytes waiting (the mark for `truncate`; compaction in `push` keeps it valid).
@@ -26,6 +29,13 @@ impl TxQueue {
     /// Bytes `push` takes now (`push` compacts the sent part away).
     pub fn room(&self) -> usize {
         self.bytes.len() - self.pending_len()
+    }
+
+    /// Drops the waiting bytes (a terminal opens: the replies of the one before are not its).
+    pub fn clear(&mut self) {
+        self.len = 0;
+        self.sent = 0;
+        self.lost = false;
     }
 
     /// Back to `pending` waiting bytes: removes a failed SCPI response queued after the mark.
@@ -145,5 +155,17 @@ mod tests {
         assert!(r.write_bytes(&[0; 1024]).is_err());
         r.overflowed();
         assert_eq!(q.pending(), b"older\n");
+    }
+
+    /// CMD-34: a terminal that opens drops the replies the one before did not read.
+    #[test]
+    fn tx_queue_clear_drops_the_unread_replies() {
+        let mut q = TxQueue::new();
+        q.push(&[1; 900]).unwrap();
+        q.consumed(100);
+        q.clear();
+        assert!(q.pending().is_empty());
+        assert_eq!(q.room(), TxQueue::CAP);
+        q.push(&[2; 1024]).unwrap();
     }
 }

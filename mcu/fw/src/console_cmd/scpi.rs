@@ -1,4 +1,5 @@
 //! Console domain handler: console SCPI lines (cold: memory.x slow block by module pattern).
+use super::queue_reply;
 use crate::pass::scpi_link::{remote_facts, scpi_after};
 use crate::pass::state::{AcqState, FileState, Pass, UiState, UsbState};
 use crate::{Hw, instrument};
@@ -16,7 +17,7 @@ pub(super) fn console_scpi(
     // a USBTMC message is suspended (screen read): the engine has one owner
     // (the console's own suspended line stops the feed, console_dispatch: a busy session here is USBTMC's)
     if usb.scpi.busy() {
-        let _ = usb.cdc_tx.push(console::lit!(b"ERR SCPI busy (USBTMC read in progress)\r\n"));
+        queue_reply(usb.cdc_tx, console::lit!(b"ERR SCPI busy (USBTMC read in progress)\r\n"));
         return;
     }
     {

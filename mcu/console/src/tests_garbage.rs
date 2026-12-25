@@ -227,3 +227,29 @@ fn garbage_lines() {
     }
     assert!(!matches!(c.feed(b'\n'), Action::None));
 }
+
+/// CMD-34: a terminal closed in mid-line leaves half a line; the next terminal that opens (DTR
+/// rises) must not continue it. Without `link` the new line `ID?` read as `ID?ID?` (an unknown
+/// word).
+#[test]
+fn a_terminal_that_opens_drops_the_half_line_of_the_one_before() {
+    let mut c = Console::new();
+    assert!(c.link(true), "the first open is an edge");
+    for b in *b"ID?" {
+        c.feed(b);
+    }
+    assert!(!c.link(true), "an open terminal is no edge");
+    assert!(!c.link(false));
+    assert!(c.link(true), "closed, then open again");
+    for b in *b"ID?" {
+        c.feed(b);
+    }
+    let Action::Reply(r) = c.feed(b'\n') else { panic!("a reply") };
+    assert!(r.as_bytes().starts_with(b"ID Re:OWON HDS307S "));
+    let mut whole = Console::new();
+    for b in *b"ID?ID?" {
+        whole.feed(b);
+    }
+    let Action::Reply(r) = whole.feed(b'\n') else { panic!("a reply") };
+    assert!(!r.as_bytes().starts_with(b"ID Re:OWON"), "the joined line is refused");
+}
