@@ -240,7 +240,8 @@ fn power_cut_in_the_repair() {
     cut_everywhere(d.d, 40);
 }
 
-/// What every later boot pays for a valid copy: the file once and about 1.2 KB of boot sector, directory and FAT.
+/// What every later boot pays for a valid copy: the file once, the FAT sector and about 1.4 KB of boot sector and
+/// directories.
 #[test]
 fn boot_reads_a_valid_copy_once() {
     let mut d = drive();
@@ -248,7 +249,7 @@ fn boot_reads_a_valid_copy_once() {
     let mut c = Chip { d: d.d, ops: 0, read: (0, 0), cut: None, dead: false };
     assert_eq!(boot(&mut c, &area()), Ok(State::Equal));
     assert!(
-        c.ops == 0 && c.read.0 < 12_000 && c.read.1 < 30,
+        c.ops == 0 && c.read.0 < 16_000 && c.read.1 < 30,
         "{} operations, read {:?}",
         c.ops,
         c.read
@@ -332,31 +333,21 @@ impl Disk for EndMarks {
     }
 }
 
-/// A second failure after the new file is made: the error is returned after one remove and one create; no other file changes.
+/// The chain reads as broken after it was mended too: the error is returned after one repair; no other file changes.
 #[test]
 fn second_failure_is_returned_once() {
     let (mut d, a, mut buf) = (drive(), area(), [0; SECTOR]);
     boot(&mut d, &a).unwrap();
     let others = file(&mut d, "SYSTEM/TABLE.BIN");
     d.writes.clear();
-    // the same two steps by hand: the log of one remove and one create
+    // the one repair by hand
     let mut by_hand = EndMarks(d.copy_image());
-    by_hand.0.d.copy_from_slice(&d.d);
     let v = Volume::mount(&mut by_hand).unwrap();
-    fat::test_support::remove_path(&v, &mut by_hand, &mut buf, CALIB).unwrap();
-    assert!(
-        fixed_file::open(
-            &mut by_hand,
-            &mut buf,
-            &fixed_file::Fixed { path: CALIB, name: "CALIB.BIN" },
-            10252,
-            fixed_file::Create::Zeros
-        )
-        .is_err()
-    );
+    let copy = v.lookup(&mut by_hand, CALIB).unwrap().unwrap();
+    v.mend_chain(&mut by_hand, &mut buf, copy).unwrap();
     let mut e = EndMarks(d);
     assert_eq!(boot(&mut e, &a), Err(Error::Fat(fat::Error::Changed)));
-    assert_eq!(e.0.writes, by_hand.0.writes, "one remove, one create, no third write");
+    assert_eq!(e.0.writes, by_hand.0.writes, "one repair, no further write");
     assert_eq!(file(&mut e.0, "SYSTEM/TABLE.BIN"), others);
 }
 
@@ -373,10 +364,10 @@ fn garble(d: &mut MemDisk, v: &Volume, c: u16) {
     d.d[v.data as usize + (usize::from(c) - 2) * SECTOR + 9] ^= 0x10;
 }
 
-/// A chain that shares clusters with a file of the user: nothing on the drive is written, freed or
-/// removed, wherever the chains meet and wherever the entry of the other file is.
+/// A chain that shares clusters with a file of the user: the copy moves to clusters of its own and
+/// is whole; the file of the user keeps its bytes, wherever the chains meet and wherever its entry is.
 #[test]
-fn chain_shared_with_another_file_is_left_alone() {
+fn chain_shared_with_another_file_is_left_to_it() {
     let a = area();
     for dir in ["", DIR, "SYSTEM/SUB", "SYSTEM/SUB/DEEP"] {
         // from this cluster of the copy to this one of the user's file: 2 to 6 clusters in all
@@ -393,18 +384,27 @@ fn chain_shared_with_another_file_is_left_alone() {
             let copy = v.lookup(&mut d, CALIB).unwrap().unwrap();
             link(&mut d, &v, copy.cluster + own, user.cluster + other);
             garble(&mut d, &v, copy.cluster);
-            let (image, writes) = (d.d.clone(), d.writes.len());
+            let path = format!("{dir}/USER.BIN");
+            let (before, links) = (file(&mut d, &path), links_from(&d, &v, user.cluster));
             let what = format!("{dir}: {own} -> {other}");
-            assert_eq!(boot(&mut d, &a), Ok(State::Damaged), "{what}");
-            assert_eq!(d.writes.len(), writes, "{what}");
-            assert!(d.d == image, "{what}");
+            assert_eq!(query(&mut d, &a), Ok(State::Damaged), "{what}");
+            assert_eq!(boot(&mut d, &a), Ok(State::Equal), "{what}");
+            assert_eq!(file(&mut d, CALIB).unwrap()[12..], a, "{what}");
+            assert!(file(&mut d, &path) == before, "{what}");
+            assert_eq!(links_from(&d, &v, user.cluster), links, "{what}");
         }
     }
 }
 
-/// The other direction: the user's file leads into the copy, or its entry starts there.
+/// The FAT links of the three clusters from `c` on.
+fn links_from(d: &MemDisk, v: &Volume, c: u16) -> [u16; 3] {
+    [0, 1, 2].map(|i| fat_entry(&d.d, v.fat, c + i))
+}
+
+/// The other direction: the user's file leads into the copy, or its entry starts there. The
+/// clusters stay as they are for the user's file.
 #[test]
-fn copy_used_by_another_file_is_left_alone() {
+fn copy_used_by_another_file_moves_away() {
     let a = area();
     for (by_entry, at) in [false, true].into_iter().flat_map(|b| [(b, 0), (b, 1), (b, 2)]) {
         let (mut d, mut buf) = (drive(), [0; SECTOR]);
@@ -419,9 +419,14 @@ fn copy_used_by_another_file_is_left_alone() {
             link(&mut d, &v, user.cluster, shared);
         }
         garble(&mut d, &v, copy.cluster);
-        let image = d.d.clone();
-        assert_eq!(boot(&mut d, &a), Ok(State::Damaged), "entry {by_entry}, cluster {at}");
-        assert!(d.d == image, "entry {by_entry}, cluster {at}");
+        let clusters = v.data as usize + (usize::from(copy.cluster) - 2) * SECTOR;
+        let (links, bytes) =
+            (links_from(&d, &v, copy.cluster), d.d[clusters..][..3 * SECTOR].to_vec());
+        let what = format!("entry {by_entry}, cluster {at}");
+        assert_eq!(boot(&mut d, &a), Ok(State::Equal), "{what}");
+        assert_eq!(links_from(&d, &v, copy.cluster), links, "{what}");
+        assert!(d.d[clusters..][..3 * SECTOR] == bytes, "{what}");
+        assert_eq!(file(&mut d, CALIB).unwrap()[12..], a, "{what}");
     }
 }
 

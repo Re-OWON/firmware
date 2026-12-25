@@ -1,12 +1,12 @@
 //! The fixed-size files under SYSTEM/ (NSETUP.BIN, NREF.BIN, CALIB.BIN, TABLE.BIN): one open
-//! (mount, find, create at boot) and one refind (the host changed the drive), shared by `Store`,
+//! (mount, find, create or mend at boot) and one refind (the host changed the drive), shared by `Store`,
 //! `nref::RefStore`, `calib::keep` and `table::keep`.
 
 use super::{DIR, Error};
-use fat::{Disk, Entry, SECTOR, Sector, Volume};
+use fat::{Disk, Entry, Sector, Volume};
 
-/// What `open` does with an absent file: nothing, or make it and fill it. The value is the fill
-/// byte.
+/// What `open` may write: nothing, or an absent file (made and filled) and a cluster chain that is
+/// broken or shared (mended). The value is the fill byte of a new file.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub(crate) enum Create {
@@ -34,7 +34,9 @@ fn usable(e: &Entry, len: u32) -> bool {
 
 /// Mount the drive and open `file` (path = DIR/name); with `create` (boot, before USB starts, or
 /// with the drive lent) make DIR and the file when absent: `len` bytes, every sector filled as
-/// it says.
+/// it says before the file has its name, so a power cut never leaves one with older bytes. A file
+/// whose cluster chain is broken or shared with another file then gets a whole one of its own, with
+/// the sectors that can still be read (`Volume::mend_chain`).
 pub(crate) fn open<D: Disk>(
     disk: &mut D,
     buf: &mut Sector,
@@ -44,25 +46,17 @@ pub(crate) fn open<D: Disk>(
 ) -> Result<(Volume, Entry), Error<D::Error>> {
     let vol = Volume::mount(disk)?;
     let entry = match vol.lookup(disk, file.path)? {
-        Some(e) => e,
+        Some(e) if !usable(&e, len) => return Err(Error::BadFile),
+        Some(e) if create == Create::No => e,
+        Some(e) => vol.mend_chain(disk, buf, e)?,
+        None if create == Create::No => return Err(Error::Fat(fat::Error::NotFound)),
         None => {
-            if create == Create::No {
-                return Err(Error::Fat(fat::Error::NotFound));
-            }
             if vol.lookup(disk, DIR)?.is_none() {
                 vol.mkdir(disk, buf, "", DIR)?;
             }
-            let e = vol.create_len(disk, buf, DIR, file.name, len)?;
-            buf.fill(create as u8);
-            for i in 0..len.div_ceil(SECTOR as u32) {
-                vol.write_block(disk, DIR, &e, i, buf)?;
-            }
-            e
+            vol.create_filled(disk, buf, DIR, file.name, len, create as u8)?
         }
     };
-    if !usable(&entry, len) {
-        return Err(Error::BadFile);
-    }
     Ok((vol, entry))
 }
 
