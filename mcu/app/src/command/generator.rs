@@ -57,7 +57,8 @@ pub(crate) fn gen_result(
 pub(crate) struct TypeCut {
     before: (u64, u32),
     after: (u64, u32, ModMode),
-    /// The message set the frequency itself: whatever it holds, no cut (a value set to the file limit looks like one).
+    /// The message set the frequency itself: whatever it holds, no cut (a value set to the file
+    /// limit looks like one).
     freq_set: bool,
 }
 

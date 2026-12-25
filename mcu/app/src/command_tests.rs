@@ -1998,7 +1998,8 @@ fn gen_file_revert_keeps_an_exact_period() {
 }
 
 /// A frequency a SCPI message set to exactly the file limit (5 MHz) is the user's, not a cut: the
-/// failed selection keeps it (the 20 MHz before does not come back), whichever the order in the message.
+/// failed selection keeps it (the 20 MHz before does not come back), whichever the order in the
+/// message.
 #[test]
 fn gen_file_revert_keeps_a_frequency_set_at_the_file_limit() {
     for msg in [&b":FUNC:FREQ 5E6;:FUNC FILE1"[..], b":FUNC FILE1;:FUNC:FREQ 5E6"] {

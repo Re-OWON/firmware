@@ -83,7 +83,8 @@ pub struct Pending {
     settings: UserSettings,
     user: Setup,
     gen: GenSettings,
-    /// This message set the generator frequency or period itself (`TypeCut`: not a cut of the file limit).
+    /// This message set the generator frequency or period itself (`TypeCut`: not a cut of the file
+    /// limit).
     pub(super) freq_set: bool,
 }
 

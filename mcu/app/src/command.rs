@@ -139,7 +139,8 @@ pub struct App {
     /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console): only then does a failed
     /// file selection steer the next Type key (`GenUi::type_failed`).
     pub(crate) arb_by_key: bool,
-    /// The SCPI message of the `Command::Gen` being applied set the frequency or period itself (`TypeCut`).
+    /// The SCPI message of the `Command::Gen` being applied set the frequency or period itself
+    /// (`TypeCut`).
     pub(crate) gen_freq_set: bool,
     /// The Self-cal run / its last end (crate::selfcal).
     pub(crate) selfcal: crate::selfcal::SelfCalState,
