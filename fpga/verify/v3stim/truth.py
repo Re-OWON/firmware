@@ -284,6 +284,8 @@ def judge(dd):
                     n = falls(v[0::2], span(v) / 2) + falls(v[1::2], span(v) / 2)
                     if n:
                         bad.append("t%d l%d %d" % (k, li, n))
+                    elif name == "zip" and span(v) == 0:      # zip steps several ramp codes a sample: a flat lane has no ramp
+                        bad.append("t%d l%d flat" % (k, li))
             row("MONO", name, not bad, "falls " + (", ".join(bad) if bad else "0"))
         if peak:
             bad = []

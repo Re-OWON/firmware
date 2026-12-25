@@ -167,6 +167,8 @@ def generic_rows():
     bad = ramp(0.6, 600, 10)
     bad[300] = bad[300] - 5
     out.append(damaged("MONO", "falling step", base(deep=[[bad] * 2] * 2)))
+    out.append(good("MONO", "zip ramp of 4.9 codes a sample", one("zip", [[ramp(4.9, 600, 10)] * 2] * 2)))
+    out.append(damaged("MONO", "zip lane flat", one("zip", [[[7] * 600, ramp(4.9, 600, 10)]] * 2)))
     swp = ramp(0.6, 600, 10)
     a, b = swp[100], swp[101]
     swp[100], swp[101] = b - 1, a                   # min-first pair
