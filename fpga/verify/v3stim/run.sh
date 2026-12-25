@@ -13,8 +13,8 @@ D=fpga/verify/v3stim/v3
 if [ -n "${GF_PREFLIGHT:-}" ]; then
   mkdir -p fpga/build/top; (cd fpga && "${AMARANTH_PY:?set AMARANTH_PY to the Python that has Amaranth}" -m hds307s.emit top $PWD/../fpga/build/top)
   python3 fpga/verify/cosim/vl_tie.py fpga/build/top/top.v fpga/build/top/top_vl.v
-  python3 -m py_compile fpga/verify/v3stim/replay.py fpga/verify/v3stim/truth.py fpga/verify/v3stim/truth_selftest.py \
-    fpga/verify/cosim/vl_tie.py
+  python3 -m py_compile fpga/verify/v3stim/replay.py fpga/verify/v3stim/truth.py fpga/verify/v3stim/truth_fit.py fpga/verify/v3stim/truth_ramp.py \
+    fpga/verify/v3stim/truth_selftest.py fpga/verify/cosim/vl_tie.py
   ls $D/*.lst > /dev/null
   echo "VERDICT v3stim PREFLIGHT lists=$(ls $D/*.lst | wc -l)"; exit 0
 fi
