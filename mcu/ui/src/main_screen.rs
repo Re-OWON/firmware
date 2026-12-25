@@ -493,9 +493,13 @@ pub fn math_scale_text(
 
 /// Record length text: a multiple of 1024 in binary K ("64K" = 65536 samples, the Length menu and :ACQuire:DEPMem names),
 /// else whole thousands truncated ("8K" = 8000 samples), below 1000 the count (65536 showed "65K").
+/// The 8192 samples of `Depth::S8K` (console `SHADOW DEPTH`) are written in full: "8K" is the
+/// 8000 of the menu.
 fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw.
-    if len >= 1024 && len % 1024 == 0 {
+    if len == fpgamap::acq::Depth::S8K.samples() {
+        crate::text::write_dec(w, u64::from(len), 1)
+    } else if len >= 1024 && len % 1024 == 0 {
         crate::text::write_dec(w, u64::from(len / 1024), 1)?;
         w.write_char('K')
     } else if len >= 1000 {
@@ -938,7 +942,8 @@ mod record_len_tests {
     fn binary_depths_match_the_length_menu() {
         // Depth label: the screen once showed "65k" next to 250MSa/s at 64K
         assert_eq!(t(4096), "4K");
-        assert_eq!(t(8192), "8K");
+        // the 8192 of the console depth is not the menu's "8K" (8000)
+        assert_eq!(t(8192), "8192");
         assert_eq!(t(32768), "32K");
         assert_eq!(t(65536), "64K");
         assert_eq!(t(8000), "8K");
