@@ -335,6 +335,15 @@ fn stats_off_collects_nothing_and_on_tracks_min_max_avg() {
     assert_eq!(crate::stats::at_exp(20000, 3), (false, 2000));
 }
 
+/// APP-181: a frame while the link is Off (no entry, or left) changes nothing and queues no press.
+#[test]
+fn a_frame_while_the_link_is_off_does_nothing() {
+    let mut d = Session::new();
+    d.stats.toggle();
+    assert_eq!(d.frame(&dcv(1000, false)), None);
+    assert_eq!((d.link(), d.frames(), d.stats.n, d.shown()), (Link::Off, 0, 0, None));
+}
+
 #[test]
 fn stats_reset_key_and_quantity_change_restart() {
     let mut d = running();
