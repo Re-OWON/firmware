@@ -2,14 +2,16 @@
 //! `PLANS` holds the recorded sequences as a CRC per kind, so a change of the plan's types that moves one write or one
 //! pop fails here. A wanted change of the read-out changes the table with it.
 use fpga_model::RegFile;
-use fpgamap::acq::{Acq, Depth};
-use fpgamap::crc::crc32;
-use fpgamap::readout::{Holder, ReadOut};
-use fpgamap::start::Setup;
-use fpgamap::take::{
-    Config, DecodeTake, FftSize, FftSource, FftTake, Lane, Partial, Plan, Step, write_step,
+use fpgamap::take::write_step;
+use scope_core::acq::{Acq, Depth};
+use scope_core::crc::crc32;
+use scope_core::readout::{Holder, ReadOut};
+use scope_core::start::Setup;
+use scope_core::window::{Mode, Place, Samples, Window};
+use scope_core::{
+    start::Partial,
+    take::{Config, DecodeTake, FftSize, FftSource, FftTake, Lane, Plan, Step},
 };
-use fpgamap::window::{Mode, Place, Samples, Window};
 
 /// The channels a pop step takes from each FIFO word: bit 0 = CH1, bit 1 = CH2.
 fn channels(lanes: [Option<Lane>; 2]) -> u8 {

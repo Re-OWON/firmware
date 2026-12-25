@@ -6,12 +6,12 @@ use super::names::write_event;
 use super::raw::{self, words};
 use crate::{Line, ReplyText};
 use core::fmt::{self, Write};
-use fpgamap::fft::{Peak, RunPeak};
-use fpgamap::hold::MaskCounts;
-use fpgamap::refwave::Info;
-use fpgamap::start::Setup;
+use scope_core::fft::{Peak, RunPeak};
+use scope_core::hold::MaskCounts;
 use scope_core::ref_shown::Missing;
+use scope_core::refwave::Info;
 use scope_core::slow_str;
+use scope_core::start::Setup;
 use ui::menu::{Event, SegShown, UpgradeResult};
 
 /// `KEY <name> Cancel(SelfCal)`: the key cancelled a running Self-cal.
@@ -178,7 +178,7 @@ pub fn acq(o: AcqOutcome) -> impl ReplyText {
     })
 }
 
-/// `MEAS? ..` with the report text `report` writes (fpgamap::measure::report: no line end).
+/// `MEAS? ..` with the report text `report` writes (scope_core::measure::report: no line end).
 pub fn meas_report<'a>(report: impl FnOnce(&mut Line) -> fmt::Result + 'a) -> impl ReplyText + 'a {
     line(move |out| {
         let _ = report(out);
@@ -473,9 +473,9 @@ mod tests {
     use super::*;
     use crate::LINE_CAP;
     use crate::reply::text;
-    use fpgamap::acq::{Depth, Slope, Sweep};
-    use fpgamap::fe::{Channel, Coupling};
-    use fpgamap::start::AcqMode;
+    use scope_core::acq::{Depth, Slope, Sweep};
+    use scope_core::fe::{Channel, Coupling};
+    use scope_core::start::AcqMode;
     extern crate alloc;
     use alloc::format;
 
@@ -496,7 +496,12 @@ mod tests {
         assert_eq!(text(key_hold("UP", u32::MAX, false)), "KEY UP HOLD 4294967295 refused\r\n");
         assert_eq!(text(key("F1", Event::Ignored, "", KeyNote::Wake)), "KEY F1 Ignored Wake\r\n");
         assert_eq!(
-            text(key("F1", Event::Set(fpgamap::user::Setting::Ch1Coupling, 2), "", KeyNote::None)),
+            text(key(
+                "F1",
+                Event::Set(scope_core::user::Setting::Ch1Coupling, 2),
+                "",
+                KeyNote::None
+            )),
             "KEY F1 Set(Ch1Coupling, 2)\r\n"
         );
         assert_eq!(
@@ -568,7 +573,7 @@ mod tests {
         );
         // every number at its widest: 3 + 3 + 3 digits, 14 x "-128" with commas, 4 x "ff"
         let numbers = "GENUI sel 255 alt 255 sc 255 dg ".len()
-            + fpgamap::gen_settings::FIELDS * "-128,".len()
+            + scope_core::gen_settings::FIELDS * "-128,".len()
             - 1
             + " md ff,ff,ff,ff nt ".len();
         let note_room = LINE_CAP - numbers - "\r\n".len();
@@ -577,7 +582,7 @@ mod tests {
                 sel: 255,
                 alt: 255,
                 scroll: 255,
-                digit: [i8::MIN; fpgamap::gen_settings::FIELDS],
+                digit: [i8::MIN; scope_core::gen_settings::FIELDS],
                 mdig: [255; 4],
                 note,
             };
@@ -616,7 +621,7 @@ mod tests {
         let user = Setup {
             tb: 15,
             sweep: Sweep::Auto,
-            trig_source: fpgamap::channel::ChannelId::Ch1,
+            trig_source: scope_core::channel::ChannelId::Ch1,
             trig_level_px: -33,
             ch: [chan(true, Coupling::Ac, 9, -12), chan(false, Coupling::Dc, 0, 0)],
             depth: Depth::K8,
@@ -650,7 +655,7 @@ mod tests {
         let worst = Setup {
             tb: u8::MAX,
             sweep: Sweep::Normal,
-            trig_source: fpgamap::channel::ChannelId::Ch2,
+            trig_source: scope_core::channel::ChannelId::Ch2,
             trig_level_px: i32::MIN,
             ch: [chan(true, Coupling::Gnd, u8::MAX, i32::MIN); 2],
             depth: Depth::S16K,

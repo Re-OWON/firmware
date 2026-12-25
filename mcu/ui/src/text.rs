@@ -1,12 +1,12 @@
 //! The text buffer and the digit writer every readout formats through.
 use core::fmt::Write;
-use fpgamap::numfmt::Cut;
-pub use fpgamap::text::{Text, Text24, Text32, fixed, write_dec};
+use scope_core::numfmt::Cut;
+pub use scope_core::text::{Text, Text24, Text32, fixed, write_dec};
 
 /// Style of an `si` text: the engine's cut, the prefix table (index = group + 4, p .. G) and the zero text.
 #[derive(Clone, Copy)]
 pub struct SiStyle {
-    cut: fpgamap::numfmt::Cut,
+    cut: scope_core::numfmt::Cut,
     prefix: &'static [&'static str; 8],
     /// What a value of 0 prints.
     zero: ZeroStyle,
@@ -51,7 +51,7 @@ pub const PREFIX_READOUT: [&str; 8] =
 /// prefix and the unit.
 /// Returns the prefix that goes between the number and the unit ("" when the value has none);
 /// digits by
-/// `fpgamap::numfmt::si_split`.
+/// `scope_core::numfmt::si_split`.
 pub fn si_number<W: Write>(
     w: &mut W,
     v: i64,
@@ -62,7 +62,7 @@ pub fn si_number<W: Write>(
         w.write_char('0')?;
         return Ok("");
     }
-    let n = fpgamap::numfmt::si_split(v, base_exp, s.cut);
+    let n = scope_core::numfmt::si_split(v, base_exp, s.cut);
     if n.decimals == 0 {
         if n.neg {
             w.write_char('-')?;

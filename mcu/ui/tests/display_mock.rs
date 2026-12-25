@@ -198,13 +198,15 @@ fn run_shot(
 #[test]
 fn composed_picture_with_ref() {
     use fpgamap::glass::compose::{Layers, NO_REFS, REF_COLOUR};
-    use fpgamap::refwave;
-    use fpgamap::spans::{SPAN_COLS, Span};
-    let mut spans = [[fpgamap::spans::EMPTY; SPAN_COLS]; 2];
-    let mut r1 = [refwave::EMPTY_RECORD_WORD; refwave::COLS];
+    use scope_core::spans::{SPAN_COLS, Span};
+    let mut spans = [[scope_core::spans::EMPTY; SPAN_COLS]; 2];
+    let mut r1 = [scope_core::refwave::EMPTY_RECORD_WORD; scope_core::refwave::COLS];
     for c in 0..300 {
         spans[0][c] = Span { top: (c % 90) as i8, bottom: (c % 90) as i8 - 3 };
-        r1[c] = refwave::word(Span { top: (c % 120) as i8 - 40, bottom: (c % 120) as i8 - 60 });
+        r1[c] = scope_core::refwave::word(Span {
+            top: (c % 120) as i8 - 40,
+            bottom: (c % 120) as i8 - 60,
+        });
     }
     let with = Layers { spans: &spans, refs: [Some(&r1), None, None, None], lane2: None };
     let without = Layers { spans: &spans, refs: NO_REFS, lane2: None };
@@ -231,7 +233,7 @@ fn composed_picture_with_ref() {
 /// never on the top bar; nothing drawn with no REF state.
 #[test]
 fn ref_info_lines() {
-    use fpgamap::refwave::Info;
+    use scope_core::refwave::Info;
     use ui::draw::KEY_AREA;
     use ui::main_screen::{REF_INFO_PITCH, REF_INFO_ROW, ref_info, ref_info_line};
     use ui::refs::{Missing, RefShown};
@@ -416,9 +418,9 @@ fn progress_word_layout_matches_compose() {
 fn selfcal_bar(
     p2p: u8,
     cancel_after: Option<u32>,
-) -> (Vec<u8>, Option<fpgamap::selfcal::Progress>) {
-    use fpgamap::selfcal::{Progress, Sample, SelfCal};
-    let master = fpgamap::fe::Cal::parse(test_record::TABLE).unwrap();
+) -> (Vec<u8>, Option<scope_core::selfcal::Progress>) {
+    use scope_core::selfcal::{Progress, Sample, SelfCal};
+    let master = scope_core::fe::Cal::parse(test_record::TABLE).unwrap();
     let m = mock(&Image::new());
     let mut bar = ProgressBar::new();
     let mut run = Some(SelfCal::new());
@@ -454,12 +456,15 @@ fn selfcal_bar(
 #[test]
 fn progress_selfcal_done_failed_cancelled() {
     let (done, end) = selfcal_bar(2, None);
-    assert!(matches!(end, Some(fpgamap::selfcal::Progress::Done(_))), "{end:?}");
+    assert!(matches!(end, Some(scope_core::selfcal::Progress::Done(_))), "{end:?}");
     assert_eq!(done.first(), Some(&0));
     assert!(*done.last().unwrap() >= 90, "{done:?}");
     let (failed, end) = selfcal_bar(40, None);
     assert!(
-        matches!(end, Some(fpgamap::selfcal::Progress::Failed(fpgamap::selfcal::Fail::Signal, _))),
+        matches!(
+            end,
+            Some(scope_core::selfcal::Progress::Failed(scope_core::selfcal::Fail::Signal, _))
+        ),
         "{end:?}"
     );
     assert_eq!(failed, [0]);

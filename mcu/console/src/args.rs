@@ -151,8 +151,8 @@ pub enum GenModCmd {
 impl GenModCmd {
     /// The settings change a `GEN MOD <mode> ..` makes (the GenMod setters' clamps, as an SCPI set does): the one mapping of the fw
     /// `console_gen_mod` and the uirender `GENMOD=` read-back. `f_uhz` = the carrier (the burst period's lower limit).
-    pub fn apply(self, m: &mut fpgamap::gen_settings::GenMod, f_uhz: u64) {
-        use fpgamap::gen_settings::ModMode;
+    pub fn apply(self, m: &mut scope_core::gen_settings::GenMod, f_uhz: u64) {
+        use scope_core::gen_settings::ModMode;
         match self {
             GenModCmd::Off => m.set_mode(ModMode::Off),
             GenModCmd::Sweep { stop_hz, time_ms, log } => {
@@ -185,7 +185,7 @@ impl GenModCmd {
 
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
-    use fpgamap::gen_settings as gs;
+    use scope_core::gen_settings as gs;
     let mut a = Words::strict(s);
     let rate = |a: &mut Words| {
         a.num(u32::from(gs::RATE_DHZ_MIN), u32::from(gs::RATE_DHZ_MAX)).map(|r| r as u16)
@@ -229,8 +229,8 @@ pub(crate) fn gen_mod_cmd(s: &[u8]) -> Option<GenModCmd> {
 /// (`scope_core::decode_patterns::PATTERNS`; not in the usage text); frequency in micro-Hz
 /// (`<Hz>` takes up to 6 decimals, 1 Hz..30 MHz); amplitude / offset at the load, `HZ` = High Z.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn gen_args(s: &[u8]) -> Option<fpgamap::gen::Gen> {
-    use fpgamap::gen::{Gen, Load, Shape};
+pub(crate) fn gen_args(s: &[u8]) -> Option<scope_core::gen::Gen> {
+    use scope_core::gen::{Gen, Load, Shape};
     let mut a = Words::strict(s);
     let mut shape = match a.next()? {
         l if same(l, lit!(b"SIN")) => Shape::Sine,
@@ -291,8 +291,8 @@ pub(crate) fn gen_args(s: &[u8]) -> Option<fpgamap::gen::Gen> {
 
 /// `ARB<0..15>`, `FILE<1..8>` or `BITS<p>`.
 #[cfg(feature = "debug-cmds")]
-fn numbered_shape(w: &[u8]) -> Option<fpgamap::gen::Shape> {
-    use fpgamap::gen::{Arb, Shape};
+fn numbered_shape(w: &[u8]) -> Option<scope_core::gen::Shape> {
+    use scope_core::gen::{Arb, Shape};
     let (name, n) = w.split_at(w.iter().position(u8::is_ascii_digit)?);
     let n = dec(n)?;
     if same(name, lit!(b"ARB")) {
@@ -692,7 +692,7 @@ mod word_tests {
 #[cfg(feature = "debug-cmds")]
 mod gen_tests {
     use super::gen_args;
-    use fpgamap::gen::{Arb, Gen, Load, Shape};
+    use scope_core::gen::{Arb, Gen, Load, Shape};
 
     fn args(line: &[u8]) -> Gen {
         gen_args(line).unwrap()

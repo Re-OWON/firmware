@@ -6,7 +6,7 @@ use crate::{Code, Frame, HEIGHT, WIDTH};
 use dump_collect::frame::*;
 use fpgamap::glass::frame_dump::*;
 use fpgamap::glass::lines::CutDump;
-use fpgamap::spans::{EMPTY, SPAN_COLS, Span};
+use scope_core::spans::{EMPTY, SPAN_COLS, Span};
 use std::string::String;
 use std::vec::Vec;
 

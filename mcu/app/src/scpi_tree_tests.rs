@@ -8,8 +8,8 @@ use crate::command::App;
 use crate::scpi_tree::{
     Facts, Instrument, Mode, Need, Op, Remote, ScreenRead, SegFacts, Suspended,
 };
-use fpgamap::acq::Depth;
-use fpgamap::start::Setup;
+use scope_core::acq::Depth;
+use scope_core::start::Setup;
 use scpi::test_support::Sink;
 use scpi::{Run, Transport};
 use ui::gen_screen::{Field, Kind};
@@ -115,7 +115,7 @@ fn channel_nodes() {
     assert_eq!(b.run(":CH2:OFFS?"), "-3.00");
     b.run(":CH2:DISP OFF;COUP AC;BAND ON");
     assert!(!b.app.user.ch[1].on);
-    assert_eq!(b.app.user.ch[1].coupling, fpgamap::fe::Coupling::Ac);
+    assert_eq!(b.app.user.ch[1].coupling, scope_core::fe::Coupling::Ac);
     assert!(b.app.user.bw_limit[1]);
     assert_eq!(b.run(":CH2:DISP?;COUP?;BAND?"), "OFF;AC;ON");
     b.run(":CH2:DISP 1");
@@ -179,7 +179,7 @@ fn trigger_nodes() {
     assert_eq!(b.run(":TRIG:SINGle:EDGe?;:TRIG:SOUR?;SWE?;COUP?"), "FALL;CH2;SINGle;AC");
     assert_eq!(b.app.user.trig_source as u8, 1);
     assert!(b.app.user.trig_ac);
-    assert_eq!(b.app.user.sweep, fpgamap::acq::Sweep::Single);
+    assert_eq!(b.app.user.sweep, scope_core::acq::Sweep::Single);
     b.run(":TRIG:SOUR CH1;COUP DC");
     assert_eq!(b.run(":TRIG:EDG:LEV?"), "0.00V");
     // 1 V/div: 0.5 V = 12.5 px -> 13 px = 0.52 V.
@@ -215,9 +215,9 @@ fn measurement_nodes() {
     reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
 )]
 fn measurement_items_answer_in_si_units() {
-    use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
-    use fpgamap::measure::{StatsRaw, Update};
-    use fpgamap::tone::Bin;
+    use scope_core::meas_stream::{LevelResult, Sums, TimingResult};
+    use scope_core::measure::{StatsRaw, Update};
+    use scope_core::tone::Bin;
     let mut b = Bench::new();
     let mut setup = b.app.acq_setup.unwrap();
     for c in 0..2 {
@@ -227,7 +227,7 @@ fn measurement_items_answer_in_si_units() {
     }
     b.app.acq_setup = Some(setup);
     let rate = setup.acq().derive().rate_milli_sps() as f64 / 1000.0; // Sa/s
-    let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(
+    let step = core::num::NonZeroU32::new(scope_core::bode::step_of(
         10_000_000_000,
         setup.acq().derive().rate_milli_sps(),
     ))
@@ -310,15 +310,15 @@ fn measurement_items_answer_in_si_units() {
 /// read like the other items; no bin / no timing = 9.91e37.
 #[test]
 fn measurement_pair_and_duty_nodes() {
-    use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
-    use fpgamap::measure::{StatsRaw, Update};
-    use fpgamap::tone::Bin;
+    use scope_core::meas_stream::{LevelResult, Sums, TimingResult};
+    use scope_core::measure::{StatsRaw, Update};
+    use scope_core::tone::Bin;
     let mut b = Bench::new();
     let mut setup = b.app.acq_setup.unwrap();
     setup.ch[0].on = true;
     setup.ch[1].on = true;
     b.app.acq_setup = Some(setup);
-    let step = core::num::NonZeroU32::new(fpgamap::bode::step_of(
+    let step = core::num::NonZeroU32::new(scope_core::bode::step_of(
         10_000_000_000,
         setup.acq().derive().rate_milli_sps(),
     ))
@@ -418,7 +418,7 @@ fn function_serial_frames() {
         );
         assert_eq!(
             (b.app.gen.gen().shape, b.app.gen.f_uhz()),
-            (fpgamap::gen::Shape::Bits(p), hz * 1_000_000)
+            (scope_core::gen::Shape::Bits(p), hz * 1_000_000)
         );
         assert_eq!(b.run(":FUNCtion?"), name);
     }
@@ -589,7 +589,7 @@ fn reset_keeps_system_settings() {
     b.take_changes();
     b.run("*RST");
     assert_eq!(b.run(":DISP:BRIG?"), "30%");
-    assert_eq!(*b.app.user, fpgamap::start::Setup::default());
+    assert_eq!(*b.app.user, scope_core::start::Setup::default());
     assert_eq!(b.app.gen.kind, Kind::Sine);
     assert_eq!(b.app.mode, Mode::Osc);
     assert!(!b.facts.stopped);
@@ -922,7 +922,7 @@ fn shape(json: &str) -> Vec<(String, char)> {
 #[test]
 fn timebase_labels_follow_tb_ns() {
     use crate::scpi_tree::fmt_test::eng_sig;
-    use fpgamap::acq::{TB_LABEL, TIMEBASES, tb_ns};
+    use scope_core::acq::{TB_LABEL, TIMEBASES, tb_ns};
     assert_eq!(TB_LABEL.len(), TIMEBASES);
     for (tb, label) in TB_LABEL.iter().enumerate() {
         let mut want = String::new();
@@ -941,7 +941,7 @@ fn timebase_labels_follow_tb_ns() {
 /// (`timebase_labels_follow_tb_ns`), so the literals here pin the three ends of the table.
 #[test]
 fn head_json_timebase_is_the_reference_label() {
-    use fpgamap::acq::{TB_LABEL, TIMEBASES};
+    use scope_core::acq::{TB_LABEL, TIMEBASES};
     let mut b = Bench::new();
     let mut head_label = |tb: usize| {
         b.take_changes();
@@ -1091,7 +1091,7 @@ fn head_record_and_channel_fields_are_of_the_shown_acquisition() {
     assert_eq!(fields(&b.head()), "HRES 32K ON AC ON DC");
     // every record length, the ones of the FFT view and the console too, as the top bar writes it
     for (depth, word) in
-        fpgamap::acq::Depth::ALL.into_iter().zip(["4K", "8K", "8192", "16K", "32K", "64K"])
+        scope_core::acq::Depth::ALL.into_iter().zip(["4K", "8K", "8192", "16K", "32K", "64K"])
     {
         b.app.acq_setup = Some(Setup { depth, ..shown.unwrap() });
         assert_eq!(fields(&b.head()), std::format!("HRES {word} ON AC ON DC"));
@@ -1102,9 +1102,9 @@ fn head_record_and_channel_fields_are_of_the_shown_acquisition() {
 /// channel; RUNSTATUS = the run state word of every state.
 #[test]
 fn head_json_reports_the_measured_frequency_and_the_run_state() {
-    use fpgamap::instrument::Status;
-    use fpgamap::meas_stream::{LevelResult, Sums, TimingResult};
-    use fpgamap::measure::{StatsRaw, Update};
+    use scope_core::instrument::Status;
+    use scope_core::meas_stream::{LevelResult, Sums, TimingResult};
+    use scope_core::measure::{StatsRaw, Update};
     let mut b = Bench::new();
     let mut setup = b.app.acq_setup.unwrap();
     for ch in &mut setup.ch {
@@ -1166,7 +1166,7 @@ fn probe_tip_convention() {
 
 /// Fake read-out: codes -50.. (wrapping).
 fn ramp_codes(ch: usize) -> Vec<i8> {
-    (0..fpgamap::window::SCREEN_POINTS).map(|k| (k as i32 - 50 + ch as i32 * 7) as i8).collect()
+    (0..scope_core::window::SCREEN_POINTS).map(|k| (k as i32 - 50 + ch as i32 * 7) as i8).collect()
 }
 
 /// Fake read-out of a running roll record with 150 written points (the last 150 of the ramp) / none.
@@ -1241,7 +1241,7 @@ fn screen_record_roll_partial() {
     (b.fake, b.fake_codes) = (ScreenRead::Ready(&[]), roll_empty_codes);
     assert_eq!(b.bytes(":DATa:WAVe:SCReen:CH2?"), [0u8, 0, 0, 0]);
     b.no_error();
-    b.facts.screen_len = fpgamap::window::SCREEN_POINTS;
+    b.facts.screen_len = scope_core::window::SCREEN_POINTS;
     assert!(b.head().contains(r#""FULLSCREEN":600,"SLOWMOVE":-1,"DATALEN":600,"#));
 }
 
@@ -1302,7 +1302,7 @@ fn head_rate_text_keeps_slow_fractions() {
 fn trigger_status_answers_scan_in_roll() {
     let mut b = Bench::new();
     for (stopped, word) in [(false, "SCAN"), (true, "STOP")] {
-        b.facts.status = crate::scpi_tree::Status::of(fpgamap::instrument::StatusFacts {
+        b.facts.status = crate::scpi_tree::Status::of(scope_core::instrument::StatusFacts {
             stopped,
             auto_sweep: true,
             roll: true,
@@ -1366,11 +1366,11 @@ fn acquire_mode_hres_set_query() {
     b.run(":ACQ:MOD HRES");
     b.no_error();
     assert_eq!(b.run(":ACQ:MOD?"), "HRES");
-    assert_eq!(b.app.user.mode, fpgamap::start::AcqMode::HiRes);
+    assert_eq!(b.app.user.mode, scope_core::start::AcqMode::HiRes);
     assert!(
         !b.app.user.mode.is_peak()
             && !b.app.user.acq().derive().peak_active()
-            && b.app.user.acq().derive().regs.mode == fpgamap::start::AcqMode::HiRes
+            && b.app.user.acq().derive().regs.mode == scope_core::start::AcqMode::HiRes
     );
     assert!(b.head().contains(r#""TYPE":"HRES""#), "{}", b.head());
     b.run(":CH2:DISPlay OFF;:HORizontal:SCALe 1ms;:ACQuire:DEPMem 64K");
@@ -1390,7 +1390,7 @@ fn acquire_mode_ets_set_query() {
     b.no_error();
     assert_eq!(b.run(":ACQ:MOD?"), "ETS");
     assert!(b.app.settings.ets());
-    assert_eq!(b.app.user.mode, fpgamap::start::AcqMode::Sample, "ETS runs the bus as Sample");
+    assert_eq!(b.app.user.mode, scope_core::start::AcqMode::Sample, "ETS runs the bus as Sample");
     b.app.settings.set_hold(1);
     assert_eq!(b.run(":ACQ:MOD?"), "SAMPle");
     b.run(":ACQ:MOD SAMP");
@@ -1557,13 +1557,13 @@ fn serial_trigger_nodes_round_trip() {
         (0xA, 7)
     );
     assert_eq!(b.app.user().trig_qual.serial(), 167);
-    assert_eq!(b.app.user().trig_qual.kind, fpgamap::acq::TrigKind::Serial);
+    assert_eq!(b.app.user().trig_qual.kind, scope_core::acq::TrigKind::Serial);
     b.no_error();
     // UART: a byte; 256 is out of range
     b.run(":TRIG:SER:DATA 256");
     assert_eq!(b.err(), "-222,\"Data out of range\"");
     // I2C: the 7-bit address 0..127 (the saved address byte reads as its low 7 bits)
-    use fpgamap::decode_menu::{Protocol, with_protocol};
+    use scope_core::decode_menu::{Protocol, with_protocol};
     let set_proto = |b: &mut Bench, p: Protocol| {
         let decode = with_protocol(b.app.settings.decode(), p);
         b.app.settings.set_decode(decode);
@@ -1661,7 +1661,7 @@ fn serial_trigger_data_range_per_protocol() {
 /// The decode protocol of the same message counts for the serial trigger: its range, its lanes and the Setup.
 #[test]
 fn serial_trigger_follows_the_staged_protocol() {
-    use fpgamap::acq::TrigKind;
+    use scope_core::acq::TrigKind;
     let mut b = Bench::new();
     b.run(":TRIG:TYPE SER");
     b.run(":DEC:TYPE CAN;:TRIG:SER:DATA 2047");
@@ -1711,7 +1711,7 @@ fn serial_trigger_follows_the_staged_protocol() {
 /// An I2C serial trigger needs both channels: `:CH2:DISPlay OFF` ends Mode Serial as Edge in the menu, the query and the Setup.
 #[test]
 fn channel_off_ends_an_i2c_serial_trigger_as_edge() {
-    use fpgamap::acq::TrigKind;
+    use scope_core::acq::TrigKind;
     for ch in ["CH1", "CH2"] {
         let mut b = Bench::new();
         b.run(":DEC:TYPE I2C;:TRIG:TYPE SER");
@@ -1727,7 +1727,7 @@ fn channel_off_ends_an_i2c_serial_trigger_as_edge() {
 
 #[test]
 fn gen_mod_nodes_round_trip() {
-    use fpgamap::gen_settings::ModMode;
+    use scope_core::gen_settings::ModMode;
     let mut b = Bench::new();
     assert_eq!(b.run(":FUNC:MOD?"), "OFF");
     for (set, q, mode) in [
@@ -1899,7 +1899,7 @@ fn gen_mod_burst_and_trigger() {
 
 #[test]
 fn gen_mod_off_and_reset() {
-    use fpgamap::gen_settings::ModMode;
+    use scope_core::gen_settings::ModMode;
     let mut b = Bench::new();
     b.run(":FUNC:MOD AM;:FUNC:AM:DEPT 20");
     // Off and *RST work, queries answer the settings
@@ -2072,7 +2072,7 @@ mod menu_write_probe {
     use super::*;
     use crate::command::FftView;
     use crate::controls::{apply_menu, menu_choices};
-    use fpgamap::fft::Fft;
+    use scope_core::fft::Fft;
 
     /// The shadow's view as the key path reads it (`FftView`): the view config and the depth override.
     struct View(Option<Fft>, Option<Depth>);
@@ -2104,7 +2104,7 @@ mod menu_write_probe {
         let mut b = Bench::new();
         let fft = Fft { on: true, ..Default::default() };
         b.facts.fft_on = true;
-        b.facts.fft_size = fpgamap::take::fft_take_size(fft.points());
+        b.facts.fft_size = scope_core::take::fft_take_size(fft.points());
         let (key, scpi) = both(&mut b, &View(Some(fft), None));
         assert_eq!(scpi, key);
     }
@@ -2115,7 +2115,7 @@ mod menu_write_probe {
         let mut b = Bench::new();
         let fft = Fft { on: true, ..Default::default() };
         b.facts.fft_on = true;
-        b.facts.fft_size = fpgamap::take::fft_take_size(fft.points());
+        b.facts.fft_size = scope_core::take::fft_take_size(fft.points());
         b.run(":CH1:SCAL 1;*RST");
         b.no_error();
         let reset = *b.app.user;
@@ -2168,7 +2168,11 @@ fn uart_record(bytes: &[u8], n: usize, rate: u32) -> Vec<u16> {
 }
 
 /// The job after the held runs of `key` over `rec` (the fw's run reads: Range, then decode; one read after a page change).
-fn decoded(job: &mut fpgamap::decode_job::DecodeJob, key: fpgamap::decode_job::Key, rec: &[u16]) {
+fn decoded(
+    job: &mut scope_core::decode_job::DecodeJob,
+    key: scope_core::decode_job::Key,
+    rec: &[u16],
+) {
     while let Some(t) = job.run_take(Some(key), 0) {
         job.run_begin(0, t, 0);
         for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
@@ -2178,15 +2182,15 @@ fn decoded(job: &mut fpgamap::decode_job::DecodeJob, key: fpgamap::decode_job::K
     }
 }
 
-fn leak(j: fpgamap::decode_job::DecodeJob) -> &'static fpgamap::decode_job::DecodeJob {
+fn leak(j: scope_core::decode_job::DecodeJob) -> &'static scope_core::decode_job::DecodeJob {
     std::boxed::Box::leak(std::boxed::Box::new(j))
 }
 
 #[test]
 fn decode_data_pages_the_held_list_as_export_rows() {
-    use fpgamap::decode_job::{DecodeJob, Key};
-    use fpgamap::decode_menu::{DEFAULT, DecodeItem};
-    use fpgamap::window::{Mode as WMode, Window};
+    use scope_core::decode_job::{DecodeJob, Key};
+    use scope_core::decode_menu::{DEFAULT, DecodeItem};
+    use scope_core::window::{Mode as WMode, Window};
     let on = DecodeItem::Decode.put(DEFAULT, 1);
     let win = Window::new(WMode::Pass, 0, 8000);
     let mut b = Bench::new();
@@ -2230,7 +2234,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     // list on: 70 frames = pages of 64 and 6 entries; another page is -230 + the table moves, then the page answers
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
     let rec = uart_record(&bytes, 32768, DEC_RATE);
-    let key = Key::new(2, on, win, DEC_RATE).listing(fpgamap::acq::Depth::K32);
+    let key = Key::new(2, on, win, DEC_RATE).listing(scope_core::acq::Depth::K32);
     b.app.settings.set_decode_list(true);
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
@@ -2292,7 +2296,7 @@ fn stream_page(b: &mut Bench, msg: &str, cap: usize) -> (String, u32) {
 #[test]
 fn a_dropped_decode_wait_does_not_reach_the_next_message() {
     let old = Suspended::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
-    let on = fpgamap::decode_menu::DecodeItem::Decode.put(fpgamap::decode_menu::DEFAULT, 1);
+    let on = scope_core::decode_menu::DecodeItem::Decode.put(scope_core::decode_menu::DEFAULT, 1);
     let new = Suspended::Asked(Need::Page { page: 1, list: false });
     let record = Suspended::Asked(Need::Record { ch: 1 });
     for (msg, wait) in [(":DATa:WAVe:SCReen:CH2?", record), (":DEC:DATA? 1", new)] {
@@ -2315,16 +2319,16 @@ fn a_dropped_decode_wait_does_not_reach_the_next_message() {
 /// chunks of <= 1024 B (the partial reply leaves while the query is suspended, `Need::Room`), each page <= 4080 B.
 #[test]
 fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
-    use fpgamap::decode_job::{DecodeJob, Key};
-    use fpgamap::decode_menu::{DEFAULT, DecodeItem};
-    use fpgamap::window::{Mode as WMode, Window};
+    use scope_core::decode_job::{DecodeJob, Key};
+    use scope_core::decode_menu::{DEFAULT, DecodeItem};
+    use scope_core::window::{Mode as WMode, Window};
     const RATE: u32 = 50_000;
     const CAP: usize = 1024;
     let bytes: Vec<u8> = (0..261).map(|k| [0x55, 0xA7, 0x3C, 0xE1][k % 4]).collect();
     let rec = uart_record(&bytes, 32768, RATE);
     let on = DecodeItem::Decode.put(DEFAULT, 1);
     let win = Window::new(WMode::Pass, 0, 8000);
-    let key = Key::new(3, on, win, RATE).listing(fpgamap::acq::Depth::K32);
+    let key = Key::new(3, on, win, RATE).listing(scope_core::acq::Depth::K32);
     let mut b = Bench::new();
     b.app.settings.set_decode(on);
     b.app.settings.set_decode_list(true);
@@ -2407,14 +2411,14 @@ fn decode_data_pages_stream_through_the_1024_byte_reply_buffer() {
 /// a non-Arb shape never plays the Type, so the stale file / bits Type must not drop the shape at restore.
 #[test]
 fn gen_saved_shape_after_bits_type() {
-    use fpgamap::gen::{Gen, Shape};
+    use scope_core::gen::{Gen, Shape};
     let mut b = Bench::new();
     let bits = Gen { shape: Shape::Bits(0), f_uhz: 100_000_000, ..Gen::default() };
     assert!(b.app.gen_console(&mut b.ports, Some(bits)).is_ok());
     let sine = Gen { shape: Shape::Sine, f_uhz: 10_000_000_000, ..Gen::default() };
     assert!(b.app.gen_console(&mut b.ports, Some(sine)).is_ok());
     assert!(
-        b.app.gen.get(Field::Type) >= i64::from(fpgamap::gen_settings::FILE_FIRST),
+        b.app.gen.get(Field::Type) >= i64::from(scope_core::gen_settings::FILE_FIRST),
         "the bits Type stays under the Sine"
     );
     b.run(":FUNCtion SQUare;:FUNCtion:FREQuency 12345;:FUNCtion:AMPLitude 1.5");
@@ -2447,7 +2451,7 @@ fn gen_saved_shape_after_bits_type() {
 /// word), and the three queries read it back, in the message itself (the staged word) and after it (the App's).
 #[test]
 fn decode_set_type_baud_input_roundtrip() {
-    use fpgamap::decode_menu::{self as dm, DecodeItem};
+    use scope_core::decode_menu::{self as dm, DecodeItem};
     let mut b = Bench::new();
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
     assert_eq!(b.run(":DEC:TYPE UART;BAUD 115200;INP CH2;TYPE?;BAUD?;INP?"), "UART;115200;CH2");
@@ -2590,7 +2594,7 @@ fn reset_restores_decode_options() {
     b.take_changes();
     b.i.suspended = Suspended::Asked(Need::Room { row: 5 });
     b.run("*RST");
-    assert_eq!(b.app.settings.decode(), fpgamap::decode_menu::DEFAULT);
+    assert_eq!(b.app.settings.decode(), scope_core::decode_menu::DEFAULT);
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
     assert_eq!(b.i.suspended, Suspended::Idle);
     // already default: a *RST stages no decode op

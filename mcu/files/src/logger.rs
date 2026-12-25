@@ -7,9 +7,9 @@ use crate::{FileResult, Lend, SECTOR};
 use core::fmt::Write as _;
 use dmm::Reading;
 use dmm::text::{range_text, unit_text, value_text};
-use fpgamap::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
-use fpgamap::text::rounded;
-use fpgamap::user::Probe;
+use scope_core::measure::{Kind, Source, TYPE_NAMES, Value, chosen};
+use scope_core::text::rounded;
+use scope_core::user::Probe;
 
 /// Row interval choices (Save > File > Interval option index): option text, interval in ms.
 pub const INTERVALS: [(&str, u32); 3] = [("1 s", 1_000), ("10 s", 10_000), ("60 s", 60_000)];
@@ -126,7 +126,7 @@ fn number(r: &mut Row, v: Value, probe: Probe) {
 pub fn scope_row(
     elapsed_ms: u32,
     mask: u16,
-    values: Option<&[Option<Value>; fpgamap::measure::Kind::COUNT]>,
+    values: Option<&[Option<Value>; scope_core::measure::Kind::COUNT]>,
     start_probe: Probe,
     probe: Probe,
 ) -> Row {

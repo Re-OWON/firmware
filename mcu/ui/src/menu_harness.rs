@@ -8,7 +8,7 @@ extern crate std;
 use crate::menu::{
     self, Event, Item, Key, PATH_END, SETTINGS, Setting, TOP, UserSettings, shown_page_for,
 };
-use fpgamap::fft::{Fft, MenuOptions};
+use scope_core::fft::{Fft, MenuOptions};
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -86,7 +86,7 @@ impl Menu {
         self.menu.tick(&self.user, now_ms)
     }
 
-    pub(crate) fn focus(&self) -> fpgamap::focus::Focus {
+    pub(crate) fn focus(&self) -> scope_core::focus::Focus {
         self.menu.focus(&self.user)
     }
 
@@ -128,7 +128,7 @@ impl Menu {
         menu::advance_file_number(&mut self.user);
     }
 
-    pub(crate) fn decode(&self) -> fpgamap::decode_menu::DecodeOptions {
+    pub(crate) fn decode(&self) -> scope_core::decode_menu::DecodeOptions {
         self.user.decode()
     }
 

@@ -4,8 +4,8 @@
 //! constructors of `Scene` take one each, `scenes` is the table every writer and the
 //! `--fresh-check` read.
 use crate::{render, uic_dumps};
-use fpgamap::channel::ChannelId;
-use fpgamap::focus::Focus;
+use scope_core::channel::ChannelId;
+use scope_core::focus::Focus;
 use ui::main_screen::{MainView, Pill};
 use ui::screen::Screen;
 use ui::{Frame, Image};
@@ -106,7 +106,7 @@ pub(crate) fn scope_view(
         pill,
         acq_tag: "Sa",
         acq_lp: false,
-        ets: fpgamap::hold::EtsState::Off,
+        ets: scope_core::hold::EtsState::Off,
         record_len: "8K",
         running: pill != ui::main_screen::Pill::Stop,
         // the look's time/div label and zero T offset (fresh_look main_chrome::CHROME_PREFIX,
@@ -203,9 +203,9 @@ fn fresh() -> Vec<Scene> {
 fn hor_tag() -> Vec<Scene> {
     use ui::main_screen::acq_tag;
     let modes = [
-        (fpgamap::start::AcqMode::Sample, "Sa"),
-        (fpgamap::start::AcqMode::Peak, "Pk"),
-        (fpgamap::start::AcqMode::HiRes, "HR"),
+        (scope_core::start::AcqMode::Sample, "Sa"),
+        (scope_core::start::AcqMode::Peak, "Pk"),
+        (scope_core::start::AcqMode::HiRes, "HR"),
     ];
     let mut out = Vec::new();
     for (ch2, chs) in [(true, "dual"), (false, "single")] {
@@ -240,10 +240,10 @@ fn product() -> Vec<Scene> {
     use ui::screen::{Overlay, Page};
     let mut fx = ui::fixture::Fixture::default();
     // CH1 values for the Show = On / Stats / All panels (the panels of the other entries are Off)
-    use fpgamap::measure::Kind;
-    use fpgamap::measure::Value::{MilliHz, Ps, Uv};
+    use scope_core::measure::Kind;
+    use scope_core::measure::Value::{MilliHz, Ps, Uv};
     let run = |d: i64| {
-        let mut a = [None; fpgamap::measure::Kind::COUNT];
+        let mut a = [None; scope_core::measure::Kind::COUNT];
         a[Kind::Freq.index()] = Some(MilliHz((1_000_000 + 1000 * d) as u64));
         a[Kind::Period.index()] = Some(Ps((1_000_000_000 - 1000 * d) as u64));
         a[Kind::Amp.index()] = Some(Uv(2_000_000 + 1000 * d));
@@ -303,7 +303,7 @@ fn product() -> Vec<Scene> {
 #[cfg(test)]
 mod tests {
     use super::{Group, scenes, scope_view};
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     use ui::main_screen::Pill;
 
     /// A writer names its files by scene name: no group may list a name twice or be empty.

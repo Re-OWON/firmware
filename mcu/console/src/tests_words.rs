@@ -7,17 +7,17 @@ use Action::{Device, Flash, Probe};
 #[cfg(feature = "debug-cmds")]
 use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
 #[cfg(feature = "debug-cmds")]
-use fpgamap::gen::{Gen, Load, Shape};
-#[cfg(feature = "debug-cmds")]
-use fpgamap::take::DeferMode;
-#[cfg(feature = "debug-cmds")]
-use fpgamap::take::{FftSize, FftSource, FftTake};
-#[cfg(feature = "debug-cmds")]
 use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
 use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
+use scope_core::gen::{Gen, Load, Shape};
+#[cfg(feature = "debug-cmds")]
 use scope_core::shadow_args::ShadowLoop;
+#[cfg(feature = "debug-cmds")]
+use scope_core::take::DeferMode;
+#[cfg(feature = "debug-cmds")]
+use scope_core::take::{FftSize, FftSource, FftTake};
 
 /// A line and the check of its action.
 type Taken = (&'static [u8], fn(&Action<'_>) -> bool);

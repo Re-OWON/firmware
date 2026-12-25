@@ -220,17 +220,17 @@ mod fresh_view_tests {
     #[test]
     fn measure_on_stats_all_numbers_end_at_their_slot() {
         use crate::measure_view::{self as mv, MeasureView};
-        use fpgamap::measure::Value;
-        let mut vals = [Some(Value::Uv(1_234_567)); fpgamap::measure::Kind::COUNT];
+        use scope_core::measure::Value;
+        let mut vals = [Some(Value::Uv(1_234_567)); scope_core::measure::Kind::COUNT];
         vals[0] = Some(Value::MilliHz(1_000_000));
         vals[3] = None;
-        let mut st = fpgamap::measure::Stats::new();
+        let mut st = scope_core::measure::Stats::new();
         st.push(&vals);
         let v = MeasureView {
             mask: 1 << 0 | 1 << 3 | 1 << 5,
-            ch: fpgamap::measure::Source::CH2,
+            ch: scope_core::measure::Source::CH2,
             values: Some(&vals),
-            probe: fpgamap::user::Probe::X1,
+            probe: scope_core::user::Probe::X1,
         };
         let x0 = KEY_AREA.x0 + 3;
         // On: three lines ending at row 200
@@ -340,20 +340,20 @@ mod fresh_view_tests {
     #[test]
     fn fft_label_lines_end_at_the_right_margin() {
         use crate::fft_label::{self, FftLabel};
-        let rate = fpgamap::acq::Acq {
+        let rate = scope_core::acq::Acq {
             tb: 16,
-            depth: fpgamap::acq::Depth::K4,
+            depth: scope_core::acq::Depth::K4,
             ch_on: [true, false],
-            mode: fpgamap::acq::AcqMode::Sample,
+            mode: scope_core::acq::AcqMode::Sample,
             split: 0,
             seg_choice: 0,
             lp: 0,
         }
         .derive()
         .rate_milli_sps();
-        let fft = fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() };
+        let fft = scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() };
         let l =
-            FftLabel::new(&fft, rate, Some(fpgamap::fft::Peak { bin: 100, code: -64 })).unwrap();
+            FftLabel::new(&fft, rate, Some(scope_core::fft::Peak { bin: 100, code: -64 })).unwrap();
         let img =
             crate::tests::image(|f| fft_label::draw(f, Some(&l), 60, &Default::default(), Direct));
         let right = KEY_AREA.x1 - 3;

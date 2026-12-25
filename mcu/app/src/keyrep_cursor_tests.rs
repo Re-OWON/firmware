@@ -24,7 +24,7 @@ fn eight_div_of_travel_on_a_held_key_takes_at_most_3_s() {
     // The voltage lines span the 199 rows inside the frame (the whole 8 div screen); time lines have 12 div.
     for (kind, key, from, px) in [
         (Kind::Time, Key::Right, COL_MIN, 8 * PX_PER_DIV),
-        (Kind::Volt(fpgamap::channel::ChannelId::Ch1), Key::Down, ROW_MIN, ROW_MAX - ROW_MIN),
+        (Kind::Volt(scope_core::channel::ChannelId::Ch1), Key::Down, ROW_MIN, ROW_MAX - ROW_MIN),
     ] {
         let mut c = Cursors::default();
         c.cols[0] = from;
@@ -49,7 +49,7 @@ fn one_press_is_one_pixel() {
         let p = r.update(Held::Key(Key::Down), t).unwrap();
         assert_eq!(p.repeat, 0);
         assert!(c.key_repeat(
-            Kind::Volt(fpgamap::channel::ChannelId::Ch1),
+            Kind::Volt(scope_core::channel::ChannelId::Ch1),
             ui::cursor::Active::A,
             p.key,
             p.repeat
@@ -74,7 +74,7 @@ fn release_resets_the_rate() {
             c.key_repeat(Kind::Time, ui::cursor::Active::A, p.key, p.repeat);
         }
     }
-    assert!(fpgamap::focus::step_mult(last) == 25);
+    assert!(scope_core::focus::step_mult(last) == 25);
     assert_eq!(r.update(Held::Idle, 2500), None);
     // the next press moves 1 px, the first repeats (500 ms later) again 1 px each
     let before = c.cols[0];

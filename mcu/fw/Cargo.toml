@@ -10,6 +10,7 @@ dmm = { path = "../dmm" }
 drivers = { path = "../drivers", features = ["table-guard"] }   # the chip drivers shared with the own bootloader
 fat = { path = "../fat" }
 files = { path = "../files" }   # the file-save step machines (CSV), host-tested
+scope-core = { path = "../scope-core" }
 fpgamap = { path = "../fpgamap" }
 app = { path = "../app" }   # the application layer (crate mcu/app)
 settings = { path = "../settings" }

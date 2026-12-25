@@ -6,10 +6,10 @@ use crate::event_list::{ListView, PANEL, ROW0_TOP, ROWS, draw};
 use crate::menu::{Act, Event, Key};
 use crate::menu_harness::Menu;
 use crate::{Code, palette};
-use fpgamap::decode_job::Page;
-use fpgamap::decode_menu::{self, DecodeItem};
-use fpgamap::decode_table::Cursor;
-use fpgamap::decode_uart::{Entry, Fault};
+use scope_core::decode_job::Page;
+use scope_core::decode_menu::{self, DecodeItem};
+use scope_core::decode_table::Cursor;
+use scope_core::decode_uart::{Entry, Fault};
 
 const RATE: u32 = 1_000_000;
 
@@ -188,7 +188,7 @@ fn arrows_move_the_table_with_list_on() {
     // the cursor itself is the owner's (fw list_act): the menu keeps what it is given
     m.menu.set_inputs(m.menu.inputs().with_list_cursor(Cursor { sel: 300 }));
     assert_eq!(m.menu.list_cursor().sel, 300);
-    assert_eq!(m.menu.list_cursor().page() as usize, 300 / fpgamap::decode_list::MAX_ENTRIES);
+    assert_eq!(m.menu.list_cursor().page() as usize, 300 / scope_core::decode_list::MAX_ENTRIES);
 }
 
 /// The table needs a held record (manual v3-additions "Only STOP"): Decode List On with a done page, the scope screen in

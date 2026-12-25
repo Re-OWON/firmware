@@ -8,7 +8,7 @@
 //! - Shutdown time (10 / 30 / 60 min / Unlimited, default Unlimited): power-off that long after the
 //!   last activity: a key press or remote use (SCPI / console, mass-storage transfer, Self-cal).
 
-use fpgamap::user::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED, SHUTDOWN_UNLIMITED};
+use scope_core::user::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED, SHUTDOWN_UNLIMITED};
 use ui::menu::{Setting, UserSettings};
 
 /// Backlight-time options in ms (index = `Setting::BacklightTime`; None = Unlimited).

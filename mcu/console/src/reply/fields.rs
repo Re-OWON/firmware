@@ -8,10 +8,10 @@
 //! `inline(always)`: positions fold to constants only then, else the reply costs flash.
 use super::raw;
 use crate::ReplyText;
-use fpgamap::fft::{Peak, RunPeak};
-use fpgamap::hold::MaskCounts;
-use fpgamap::refwave::Info;
+use scope_core::fft::{Peak, RunPeak};
+use scope_core::hold::MaskCounts;
 use scope_core::ref_shown::Missing;
+use scope_core::refwave::Info;
 
 /// A value of the table: what it takes in the record, and both directions.
 pub trait Fields<'a>: Sized {

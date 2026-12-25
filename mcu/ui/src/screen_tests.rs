@@ -7,11 +7,11 @@ use crate::fixture::run_peak;
 use crate::screen::{self, FftShown, LabelInputs, LaneTable, Overlay, Page, RunMarks, Screen};
 use crate::*;
 use core::cell::Cell;
-use fpgamap::channel::ChannelId;
-use fpgamap::fft::Peak;
-use fpgamap::measure::Source;
-use fpgamap::start::Setup;
-use fpgamap::user::Probe;
+use scope_core::channel::ChannelId;
+use scope_core::fft::Peak;
+use scope_core::measure::Source;
+use scope_core::start::Setup;
+use scope_core::user::Probe;
 extern crate std;
 use std::boxed::Box;
 
@@ -42,7 +42,7 @@ fn own() -> Own {
 
 /// Every kind of `source` at `milli_hz`.
 fn meas_all(source: Source, milli_hz: u64) -> screen::MeasShown {
-    let value = Some(fpgamap::measure::Value::MilliHz(milli_hz));
+    let value = Some(scope_core::measure::Value::MilliHz(milli_hz));
     screen::MeasShown { source, values: [value; _], ..screen::MeasShown::NEW }
 }
 
@@ -71,7 +71,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     let math_label = screen::math_label(user, shown, v.fft.is_on());
     fft_label::draw_math(
         frame,
-        fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
+        scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
         math_label,
         user.probe(0).amp() && user.probe(1).amp(),
         Direct,
@@ -251,7 +251,7 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
     }
     let m = crate::menu_harness::Menu::default();
     let px = i64::from(cursor::PX_PER_DIV);
-    for tb in 0..fpgamap::acq::TB_LABEL.len() {
+    for tb in 0..scope_core::acq::TB_LABEL.len() {
         let mut s = Setup::default();
         s.tb = tb as _;
         let tb_ps = screen::cursor_scale(&m.user, &s).tb_ps as i64;
@@ -310,8 +310,8 @@ fn live_input_marks_run_and_stop_and_takes_the_trigger_mean_of_the_source() {
 /// lane CH2) although the edge Source item says CH1; the lane swap bit moves it to CH1; Edge keeps the Source item.
 #[test]
 fn live_input_names_the_serial_engine_lane_for_the_trigger_level() {
-    use fpgamap::acq::{TrigKind, TrigQual};
-    use fpgamap::decode_menu::{self as dm, Protocol};
+    use scope_core::acq::{TrigKind, TrigQual};
+    use scope_core::decode_menu::{self as dm, Protocol};
     let m = crate::menu_harness::Menu::default();
     let mut s = Setup::default();
     s.ch[0].pos = 25;
@@ -649,8 +649,8 @@ fn status_contexts() -> std::vec::Vec<(&'static str, Own)> {
 }
 
 fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
-    use fpgamap::fft::Fft;
-    use fpgamap::refwave::Info;
+    use scope_core::fft::Fft;
+    use scope_core::refwave::Info;
     match name {
         "cursors + FFT + REF" => {
             let mut refs = refs::RefShown::new();
@@ -803,12 +803,12 @@ fn decode_on(o: &mut Own) {
     {
         o.menu.key(k, 1000 * (i as u32 + 1));
     }
-    assert!(fpgamap::decode_menu::is_on(o.menu.decode()) && !o.menu.is_open());
+    assert!(scope_core::decode_menu::is_on(o.menu.decode()) && !o.menu.is_open());
 }
 
 #[test]
 fn held_decode_entries_draw_boxes_at_their_span_columns() {
-    use fpgamap::decode_uart::{Entry, Fault};
+    use scope_core::decode_uart::{Entry, Fault};
     let mut o = own();
     decode_on(&mut o);
     // both right of the label panel ("UART 9600 8N1" to COL_MIN + 79, drawn over any box under it)
@@ -843,7 +843,7 @@ fn dirty_decode_list_marks_the_bus_row() {
     let mut o = own();
     decode_on(&mut o);
     let v = view(&o, Page::Scope, Overlay::None);
-    let es = [fpgamap::decode_uart::Entry::uart(0, 40, 1, fpgamap::decode_uart::Fault::None)];
+    let es = [scope_core::decode_uart::Entry::uart(0, 40, 1, scope_core::decode_uart::Fault::None)];
     let w = Screen {
         decode: screen::Decoded { entries: &es, per_px_q8: 256, stamp: 3, idle: None, page: None },
         ..v.clone()
@@ -856,7 +856,7 @@ fn dirty_decode_list_marks_the_bus_row() {
 
 #[test]
 fn dirty_decode_idle_reason_marks_the_bus_row() {
-    use fpgamap::decode_job::Idle;
+    use scope_core::decode_job::Idle;
     let mut o = own();
     decode_on(&mut o);
     // RUN has a key (no idle reason)
@@ -884,7 +884,7 @@ fn math_measure_source_follows_the_math_item() {
     let s = Setup::default();
     m.user.set(menu::Setting::Ch1Probe, 1); // 10X on CH1: the Math unit carries it, the readout applies none
     m.user.set(menu::Setting::MeasureSource, 2);
-    assert_eq!(m.user.measure_source(), fpgamap::measure::Source::Math);
+    assert_eq!(m.user.measure_source(), scope_core::measure::Source::Math);
     assert!(
         !m.user.measure_math() && m.user.math_unit(&s).is_none(),
         "Math item Off: nothing measured"
@@ -895,13 +895,13 @@ fn math_measure_source_follows_the_math_item() {
     let tip = |c| screen::tip_vdiv_uv(&m.user, &s, c);
     assert_eq!(
         m.user.math_unit(&s),
-        Some(fpgamap::chan_math::Unit::Uv(tip(0).max(tip(1)))),
+        Some(scope_core::chan_math::Unit::Uv(tip(0).max(tip(1)))),
         "coarser tip V/div"
     );
     m.user.set(menu::Setting::MeasureSource, 0);
     assert_eq!(
         (m.user.measure_source(), m.user.measure_probe()),
-        (fpgamap::measure::Source::CH1, Probe::X10),
+        (scope_core::measure::Source::CH1, Probe::X10),
         "CH1 keeps its own probe factor"
     );
     // the readout of the Math source does not show the values stored for CH1 (source index 0)
@@ -933,7 +933,8 @@ fn dirty_stats_rows_follow_the_latched_stamp_not_each_push() {
     let rows_of =
         |o: &Own| rows(measure_view::rows_lines(screen::meas_bottom(&o.menu.menu), 2 * 3));
     let before = drawn(&view(&o, Page::Scope, Overlay::None));
-    let vals = [Some(fpgamap::measure::Value::MilliHz(1_000_000)); fpgamap::measure::Kind::COUNT];
+    let vals =
+        [Some(scope_core::measure::Value::MilliHz(1_000_000)); scope_core::measure::Kind::COUNT];
     for _ in 0..5 {
         o.stats.push(&vals);
         assert_eq!(
@@ -979,7 +980,8 @@ fn dirty_stats_marks_only_the_shown_lines() {
     o.menu.user.set_measures(0b1); // one type
     let bottom = screen::meas_bottom(&o.menu.menu);
     assert_eq!(bottom, 218, "menu closed: the panel ends above the trace area bottom");
-    let vals = [Some(fpgamap::measure::Value::MilliHz(1_000_000)); fpgamap::measure::Kind::COUNT];
+    let vals =
+        [Some(scope_core::measure::Value::MilliHz(1_000_000)); scope_core::measure::Kind::COUNT];
     let before = drawn(&view(&o, Page::Scope, Overlay::None));
     o.stats.push(&vals);
     o.stats.latch_shown();
@@ -1129,7 +1131,7 @@ fn label_of(shown: &Setup, fft: &FftShown) -> Option<fft_label::FftLabel> {
 /// channel shows), beside a voltage channel in dBV; the console reply names the unit of each.
 #[test]
 fn current_probe_fft_levels_read_dba() {
-    use fpgamap::fft::{Fft, Unit};
+    use scope_core::fft::{Fft, Unit};
     let mut shown = Setup::default();
     shown.ch[0].on = true;
     shown.ch[1].on = true;
@@ -1139,7 +1141,7 @@ fn current_probe_fft_levels_read_dba() {
     let cfg = Fft {
         on: true,
         unit: Unit::DbV,
-        source: fpgamap::fft::Source::Both { next_ch2: false },
+        source: scope_core::fft::Source::Both { next_ch2: false },
         ..Fft::default()
     };
     let fft = FftShown { cfg: Some(cfg), lanes: [peak; 2], ..FftShown::default() };
@@ -1161,7 +1163,7 @@ fn current_probe_fft_levels_read_dba() {
 
 fn view_with<'a>(
     o: &'a Own,
-    fft_cfg: Option<fpgamap::fft::Fft>,
+    fft_cfg: Option<scope_core::fft::Fft>,
     refs: refs::RefShown,
 ) -> Screen<'a> {
     Screen {
@@ -1173,7 +1175,7 @@ fn view_with<'a>(
 
 #[test]
 fn bands_without_text_rows_format_no_values() {
-    use fpgamap::fft::Fft;
+    use scope_core::fft::Fft;
     let o = own();
     check_formats_only_text_bands("plain", &view(&o, Page::Scope, Overlay::None));
     let mut volt = own();
@@ -1183,13 +1185,13 @@ fn bands_without_text_rows_format_no_values() {
     time.menu.set(menu::Setting::CursorType, 3);
     let fft = Some(Fft { on: true, ..Fft::default() });
     let mut refs = refs::RefShown::new();
-    refs.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+    refs.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
     check_formats_only_text_bands("fft + time cursors + refs", &view_with(&time, fft, refs));
     // Each one-line readout on its own (the widgets that once formatted in all bands)
     let mut counter = own();
     counter.menu.user.set(menu::Setting::Counter, 1);
     check_formats_only_text_bands("counter", &view(&counter, Page::Scope, Overlay::None));
-    let counts = fpgamap::hold::MaskCounts { tested: 120, failed: 3 };
+    let counts = scope_core::hold::MaskCounts { tested: 120, failed: 3 };
     check_formats_only_text_bands(
         "mask",
         &Screen { mask: Some(counts), ..view(&o, Page::Scope, Overlay::None) },
@@ -1211,10 +1213,10 @@ fn bands_without_text_rows_format_no_values() {
 /// `screen::left_tops` gives (the same call the screen draw makes); the box is its `readout_area` (top left).
 #[test]
 fn readout_box_range_text_and_ref_lines_share_no_pixel() {
-    let fft = fpgamap::fft::Fft { on: true, ..Default::default() };
+    let fft = scope_core::fft::Fft { on: true, ..Default::default() };
     let mut two = refs::RefShown::new();
-    two.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
-    two.set_shown(2, fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
+    two.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+    two.set_shown(2, scope_core::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
     let mut missing = refs::RefShown::new();
     missing.not_shown(1, refs::Missing::Empty);
     let blank = render(|_| {});
@@ -1227,7 +1229,7 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
     let mut checked = 0;
     for (ctype, kind) in [
         (0, cursor::Kind::None),
-        (1, cursor::Kind::Volt(fpgamap::channel::ChannelId::Ch1)),
+        (1, cursor::Kind::Volt(scope_core::channel::ChannelId::Ch1)),
         (3, cursor::Kind::Time),
     ] {
         // voltage line pairs: default (upper / lower), both at the top, around the middle, both at the bottom
@@ -1327,8 +1329,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
         Math,
     }
     let mut two = refs::RefShown::new();
-    two.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
-    two.set_shown(2, fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
+    two.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+    two.set_shown(2, scope_core::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
     let blank = render(|_| {});
     let ink = |img: &Image| -> std::collections::BTreeSet<(usize, usize)> {
         (0..HEIGHT)
@@ -1350,9 +1352,9 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 o.menu.user.set_math(1);
             }
             // A CH1+CH2 view with both channels on and a run of each lane shows both spectra (three lines)
-            let mut fft = fpgamap::fft::Fft { on: true, ..Default::default() };
+            let mut fft = scope_core::fft::Fft { on: true, ..Default::default() };
             if case == Label::FftBoth {
-                fft.source = fpgamap::fft::Source::Both { next_ch2: false };
+                fft.source = scope_core::fft::Source::Both { next_ch2: false };
             }
             let lanes = [(100, -64), (200, -128)]
                 .map(|(bin, code)| (case == Label::FftBoth).then_some(Peak { bin, code }));
@@ -1391,7 +1393,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                     fft_label::draw(f, label.as_ref(), range_top, &Default::default(), Direct);
                     fft_label::draw_math(
                         f,
-                        fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
+                        scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
                         math,
                         user.probe(0).amp() && user.probe(1).amp(),
                         Direct,
@@ -1587,7 +1589,7 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     reason = "the test appends the cases one by one, each with its own helper call; a vec! literal would lose that"
 )]
 fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
-    use fpgamap::gen::{self, Arb, Gen, Shape};
+    use scope_core::gen::{Arb, Gen, Shape};
     let with = |shape: Shape, f_uhz: u64| {
         let mut o = own();
         let Own { fx, .. } = &mut o;
@@ -1610,8 +1612,10 @@ fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
     out.push(("pulse_scrolled", p));
     out.push(("arb_builtin", with(Shape::Arb(Arb::ALL[2]), 1_000_000_000)));
     let mut loaded = with(Shape::File(3), 1_000_000_000);
-    for i in 0..gen::TABLE_LEN {
-        loaded.arb_table.sample(i, gen::sample(Shape::Ramp { symmetry: 700 }, 1_000_000_000, i));
+    for i in 0..scope_core::gen::TABLE_LEN {
+        loaded
+            .arb_table
+            .sample(i, scope_core::gen::sample(Shape::Ramp { symmetry: 700 }, 1_000_000_000, i));
     }
     loaded.arb_table.done(3);
     out.push(("arb_loaded", loaded));
@@ -1625,9 +1629,10 @@ fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
     out
 }
 
-/// A band outside the preview box (rows 22..=101) takes 0 preview samples (gen::Sampler::at / table columns,
-/// counted); a band inside (the fixture's cache is empty) fills one period (`gen::PREVIEW_COLS`), a loaded file ARB
-/// reads the box's 300 table columns, a file ARB without its table none (the note).
+/// A band outside the preview box (rows 22..=101) takes 0 preview samples
+/// (scope_core::gen::Sampler::at / table columns, counted); a band inside (the fixture's cache is
+/// empty) fills one period (`scope_core::gen::PREVIEW_COLS`), a loaded file ARB reads the box's 300
+/// table columns, a file ARB without its table none (the note).
 #[test]
 fn gen_bands_outside_the_preview_take_no_samples() {
     use crate::gen_screen::PREVIEW;
@@ -1657,7 +1662,7 @@ fn gen_bands_outside_the_preview_take_no_samples() {
             } else {
                 inside += 1;
                 let w = (PREVIEW.x1 - PREVIEW.x0 + 1) as u32;
-                let fill = fpgamap::gen::PREVIEW_COLS as u32;
+                let fill = scope_core::gen::PREVIEW_COLS as u32;
                 assert_eq!(
                     n,
                     if name == "arb_not_loaded" {
@@ -1685,13 +1690,13 @@ fn gen_bands_outside_the_preview_take_no_samples() {
 /// sweep), the bands of the GEN page draw the curve the cache holds (a sentinel written into it
 /// shows in every column: the band draw does not sample again) and the page renders as the gold; an
 /// unchanged setting refills nothing (a sentinel in the cache survives `update`), a change of the
-/// table (shape, or a Pulse's frequency) refills it with at most 150 (`gen::PREVIEW_COLS`: every
-/// column of the sentinel is replaced), a change that keeps the table (a Sine's frequency) with
-/// none; a file ARB takes none (its table preview is drawn).
+/// table (shape, or a Pulse's frequency) refills it with at most 150
+/// (`scope_core::gen::PREVIEW_COLS`: every column of the sentinel is replaced), a change that keeps
+/// the table (a Sine's frequency) with none; a file ARB takes none (its table preview is drawn).
 #[test]
 fn gen_preview_cache_takes_no_sample_per_band() {
     use crate::gen_screen::page;
-    use fpgamap::gen::{Gen, PREVIEW_COLS, Shape};
+    use scope_core::gen::{Gen, PREVIEW_COLS, Shape};
     /// Above every row offset (`page::PREVIEW_H` = 60).
     const SENT: u8 = u8::MAX;
     const _: () = assert!((page::PREVIEW_H as u8) < SENT);
@@ -1876,7 +1881,7 @@ fn band_count_status_only_scope() {
 /// of range = the mode's live page.
 #[test]
 fn page_test_screen_beats_mode() {
-    use fpgamap::instrument::Mode;
+    use scope_core::instrument::Mode;
     let n = crate::screens::ALL.len();
     for mode in [Mode::Osc, Mode::Dmm, Mode::Gen] {
         let live = match mode {
@@ -1964,7 +1969,7 @@ fn dirty_dmm_stats_change_marks_the_dmm_page() {
 
 #[test]
 fn dirty_fft_peak_table_change_marks_every_band() {
-    use fpgamap::{fft::Fft, fft_peaks, fft_view::Trace};
+    use scope_core::{fft::Fft, fft_peaks, fft_view::Trace};
     let o = own();
     let cfg = Fft { on: true, peaks: true, ..Default::default() };
     let rate =
@@ -1974,14 +1979,14 @@ fn dirty_fft_peak_table_change_marks_every_band() {
             .derive()
             .rate_milli_sps();
     let table = |line: usize| {
-        let mut cols = [0i16; fpgamap::fft_mcu::COLUMNS];
+        let mut cols = [0i16; scope_core::fft_mcu::COLUMNS];
         cols[line] = 3000;
         let mut t = Trace::new();
         t.update(
             &cols,
-            fpgamap::fft::Mode::Normal,
+            scope_core::fft::Mode::Normal,
             0,
-            fpgamap::fft::Peak { bin: 0, code: fpgamap::fft_mcu::FLOOR_CODE },
+            scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE },
         );
         Some(LaneTable { lane: 0, table: fft_peaks::build(&t, &cfg, rate) })
     };
@@ -2004,7 +2009,7 @@ fn dirty_fft_peak_table_change_marks_every_band() {
 /// call), gives the `Drawn::of` result, and rebuilds it when an input changes (the peak's shown value, the view config).
 #[test]
 fn update_memoizes_the_fft_label_key() {
-    use fpgamap::fft::{Fft, Unit};
+    use scope_core::fft::{Fft, Unit};
     let o = own();
     let cfg = Fft { on: true, ..Default::default() };
     let at = |cfg, peak| Screen {
@@ -2041,7 +2046,7 @@ fn update_memoizes_the_fft_label_key() {
 /// does not read (a channel's position, the trigger source) keeps it.
 #[test]
 fn memo_compares_the_setup_fields_the_label_reads() {
-    use fpgamap::fft::{Fft, Unit};
+    use scope_core::fft::{Fft, Unit};
     let o = own();
     let cfg = Fft { on: true, unit: Unit::DbV, ..Default::default() };
     let base = Setup::default();
@@ -2095,7 +2100,7 @@ fn counter_shows_only_the_running_trigger_source() {
 /// peak, which the label shows, does.
 #[test]
 fn memo_ignores_the_turn_of_a_two_channel_view() {
-    use fpgamap::fft::{Fft, Source};
+    use scope_core::fft::{Fft, Source};
     let o = own();
     let at = |next_ch2, lanes| Screen {
         fft: FftShown {
@@ -2119,13 +2124,13 @@ fn memo_ignores_the_turn_of_a_two_channel_view() {
 /// (Screen::ets), then the shadow's state; a state change redraws (dirty, all bands).
 #[test]
 fn live_input_ets_state() {
-    use fpgamap::hold::EtsState;
     use main_screen::PowerInput;
+    use scope_core::hold::EtsState;
     let p = PowerInput { battery_bars: Some(3), external: false, low_battery_off: false };
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
     assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Off);
-    m.user.set(menu::Setting::Acquisition, fpgamap::hold::ACQ_ETS);
+    m.user.set(menu::Setting::Acquisition, scope_core::hold::ACQ_ETS);
     assert!(m.user.ets());
     assert_eq!(screen::live_input(&m, &m.user, &s, RUN, p, [0, 0]).ets, EtsState::Fill);
     let o = own();

@@ -138,7 +138,7 @@ fn invented_scroll_marks() {
 fn invented_no_table_note() {
     let mut g = Rig::new();
     g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
-    let none = fpgamap::gen::TablePreview::new();
+    let none = scope_core::gen::TablePreview::new();
     let f = crate::tests::image(|b| draw_with(b, &view(&g.s, &g.ui), &none));
     assert!(
         count(&f, (PREVIEW.x0, PREVIEW.x1 + 1), (PREVIEW.y0, PREVIEW.y1 + 1), GREY2) > 30,
@@ -166,7 +166,7 @@ fn page_is_opaque() {
 /// periods), and the note "No table loaded" while the table holds another slot or none.
 #[test]
 fn file_preview_draws_the_loaded_table_or_a_note() {
-    use fpgamap::gen::{FULL, TABLE_LEN, TablePreview};
+    use scope_core::gen::{FULL, TABLE_LEN, TablePreview};
     let mut g = Rig::new();
     g.take(Some(&Gen { shape: Shape::File(3), ..Gen::default() }));
     let v = view(&g.s, &g.ui);
@@ -293,7 +293,7 @@ fn band_draw_equals_full_draw() {
     let p = PowerShown { external: true, battery_bars: Some(2), ..PowerShown::default() };
     let mut cache = PreviewCache::EMPTY;
     cache.update(&g.s);
-    let table = fpgamap::gen::TablePreview::new();
+    let table = scope_core::gen::TablePreview::new();
     let full = crate::tests::image(|b| draw(b, &view(&g.s, &g.ui).with_power(p)));
     for b in 0..crate::BANDS {
         let mut f = Box::new(crate::Frame::new());
@@ -485,24 +485,30 @@ impl FitM {
         }
     }
     /// The setter of a key step (Dev capped by the carrier).
-    fn set(m: ModField, s: &mut fpgamap::gen_settings::GenSettings, v: i64) {
-        let lim = fpgamap::gen_settings::GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
+    fn set(m: ModField, s: &mut scope_core::gen_settings::GenSettings, v: i64) {
+        let lim = scope_core::gen_settings::GenMod::dev_limit_hz(s.f_uhz(), s.shape().max_uhz());
         s.set_mod(m, if m == ModField::Dev { v.min(i64::from(lim)) } else { v });
     }
 }
 
 /// The limit of a record without flatness: the amplitude limit `oc` (mV) at every frequency, the top
 /// band's noise scale that of the sample record (369 uV per code) as far as the gain word holds it.
-fn flat_limit(oc: u32) -> fpgamap::gen::FlatLimit {
-    let top = fpgamap::gen::Band {
+fn flat_limit(oc: u32) -> scope_core::gen::FlatLimit {
+    let top = scope_core::gen::Band {
         word: 0,
         lo_mv: 501,
         lo_gain: 0,
         hi_mv: oc as u16,
         hi_gain: (4000 * oc / 369).min(0xFFFF) as u16,
     };
-    fpgamap::gen::GenCal { bands: [top; 5], n_bands: 2, flat_mode: 1, flat: [0; 7], line: [0; 4] }
-        .flat_limit()
+    scope_core::gen::GenCal {
+        bands: [top; 5],
+        n_bands: 2,
+        flat_mode: 1,
+        flat: [0; 7],
+        line: [0; 4],
+    }
+    .flat_limit()
 }
 
 /// Asserts 0 overflows (the printed list stays for `--nocapture`): the widest text each GEN slot can show, against its room (label x 16..119, value
@@ -517,7 +523,7 @@ fn flat_limit(oc: u32) -> fpgamap::gen::FlatLimit {
 )]
 fn slot_fit_list() {
     use crate::face::T2;
-    use fpgamap::gen_settings::{TYPE_COUNT, type_name};
+    use scope_core::gen_settings::{TYPE_COUNT, type_name};
     let t0 = std::time::Instant::now();
     let mut sl = FitSlots::new(&[
         ("gen label x16..119", T2.s, 104),
@@ -774,7 +780,7 @@ fn slot_fit_list() {
 fn open_menu_draws_no_gen_row_under_the_tab() {
     use crate::fixture::Fixture;
     use crate::screen::{self, Overlay, Page};
-    use fpgamap::gen_settings::ModMode;
+    use scope_core::gen_settings::ModMode;
     let from = row_rows(page::MENU_ROWS).0;
     assert_eq!(page::MENU_ROWS, 4, "fresh look: rows 0..3 end at row 171, row 4 would reach 188");
     for kind in Kind::ALL {

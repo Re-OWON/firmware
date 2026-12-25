@@ -1,21 +1,22 @@
-//! The Self-cal run (HDS300 manual 'Automatic Correction', inputs idle): the run state over the fpgamap::selfcal model,
-//! its judge and the correction each step puts in force, driven by the fw like the autoset (`App::selfcal_begin`, then
-//! `App::selfcal_measured` per fresh measure update and `App::selfcal_step` per pass). The fw keeps the hardware side
-//! (`Ports::cal_master`, `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
+//! The Self-cal run (HDS300 manual 'Automatic Correction', inputs idle): the run state over the
+//! scope_core::selfcal model, its judge and the correction each step puts in force, driven by the
+//! fw like the autoset (`App::selfcal_begin`, then `App::selfcal_measured` per fresh measure update
+//! and `App::selfcal_step` per pass). The fw keeps the hardware side (`Ports::cal_master`,
+//! `Ports::set_correction`), the stored correction (settings file) and the notes. Was fw
 //! pass/selfcal.rs.
 use crate::command::{App, Ports, Start};
 use crate::timers::reached;
-use fpgamap::autoset::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
+use scope_core::autoset::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
 #[cfg(feature = "debug-cmds")]
-use fpgamap::gen::Gen;
+use scope_core::gen::Gen;
 #[cfg(feature = "debug-cmds")]
-use fpgamap::gen_settings::Kind;
+use scope_core::gen_settings::Kind;
 #[cfg(feature = "debug-cmds")]
-use fpgamap::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
-use fpgamap::selfcal::{AVG_UPDATES, Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
-pub use fpgamap::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
+use scope_core::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
+use scope_core::selfcal::{AVG_UPDATES, Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
+pub use scope_core::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
 #[cfg(feature = "debug-cmds")]
-use fpgamap::selfcal::{HalfReading, Probe, SweepPoint, SweepStep};
+use scope_core::selfcal::{HalfReading, Probe, SweepPoint, SweepStep};
 use ui::selfcal_note::SelfCalNote;
 
 #[cfg(feature = "debug-cmds")]
@@ -363,7 +364,7 @@ impl App {
     /// edge-less input come every AUTO_TIMEOUT_MS, of a slow timebase every record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn update_wait_ms(s: &fpgamap::start::Setup, n: u32) -> u32 {
+    fn update_wait_ms(s: &scope_core::start::Setup, n: u32) -> u32 {
         let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
         (period * 2 * u64::from(n)).min(u64::from(u32::MAX)) as u32
     }
@@ -601,11 +602,11 @@ impl App {
 
     #[cfg(feature = "debug-cmds")]
     /// Console `SCAL GAIN <ch>` (ch 0-based): the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
-    /// channel (`fpgamap::half_gain`). The first call starts it, the same call returns `Run` until it ends, then the result
-    /// once. The generator is checked and never changed: anything but that sine is refused. It ends with `in_force` and the
-    /// user's acquisition back; a key or a console restart cancels it (`selfcal_cancel`); a kind
-    /// of record whose updates do not come within 2 x AVG_UPDATES periods ends it as
-    /// `GainFail::NoSignal`. Storing is the caller's.
+    /// channel (`scope_core::half_gain`). The first call starts it, the same call returns `Run`
+    /// until it ends, then the result once. The generator is checked and never changed: anything
+    /// but that sine is refused. It ends with `in_force` and the user's acquisition back; a key or
+    /// a console restart cancels it (`selfcal_cancel`); a kind of record whose updates do not come
+    /// within 2 x AVG_UPDATES periods ends it as `GainFail::NoSignal`. Storing is the caller's.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn half_gain<P: Ports>(
@@ -643,7 +644,7 @@ impl App {
             gen,
         });
         // the first record waits for the Auto timeout like the first step of a Self-cal point
-        if self.gain_apply(ports, ms, fpgamap::autoset::FIRST_UPDATE_MS) {
+        if self.gain_apply(ports, ms, scope_core::autoset::FIRST_UPDATE_MS) {
             return GainAnswer::Run;
         }
         self.selfcal = SelfCalState::Idle;
@@ -659,7 +660,7 @@ impl App {
             Err(GainAnswer::GenOff)
         } else if g.kind != Kind::Sine {
             Err(GainAnswer::GenNotSine)
-        } else if g.modulation().mode() != fpgamap::gen_settings::ModMode::Off {
+        } else if g.modulation().mode() != scope_core::gen_settings::ModMode::Off {
             Err(GainAnswer::GenModulated)
         } else if g.f_uhz() != TONE_UHZ {
             Err(GainAnswer::GenFreq)
@@ -710,7 +711,7 @@ impl App {
                 GainStep::More => return,
                 GainStep::Next => {
                     g.step = GainStep::More;
-                    let wait = fpgamap::autoset::settle_ms(&g.run.setup());
+                    let wait = scope_core::autoset::settle_ms(&g.run.setup());
                     if self.gain_apply(ports, ms, wait) {
                         return;
                     }

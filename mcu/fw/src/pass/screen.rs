@@ -4,7 +4,7 @@ use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
 use crate::{Hw, acquire, clock, display, dma, msc, shadow};
 use files::shot::ShotIo;
-use fpgamap::readout::ReadOut;
+use scope_core::readout::ReadOut;
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
 /// starts only if the pass time so far plus that band's own estimate (its last measured time; a band not measured
@@ -63,7 +63,7 @@ pub(crate) struct ScreenView<'a> {
 
 impl<'a> ScreenView<'a> {
     /// The running acquisition's setup (None = nothing started).
-    pub(crate) fn setup(&self) -> Option<&'a fpgamap::start::Setup> {
+    pub(crate) fn setup(&self) -> Option<&'a scope_core::start::Setup> {
         self.screen.running.then_some(self.screen.shown)
     }
 }
@@ -89,7 +89,7 @@ macro_rules! screen_view {
                 shown,
                 running: running.is_some(),
                 cursor_focus: $crate::pass::keys::focus(&$ui.menu, settings)
-                    == fpgamap::focus::Focus::Cursor,
+                    == scope_core::focus::Focus::Cursor,
                 gen: $acq.app.gen_settings(),
                 gen_ui: $acq.app.gen_ui(),
                 arb_table: $files.arb.preview(),
@@ -172,7 +172,7 @@ pub(crate) fn shot_hold_scope(
     ac: &mut acquire::Acquire,
     fpga: &mut impl fpgamap::Bus,
     mode: Mode,
-    setup: Option<&fpgamap::start::Setup>,
+    setup: Option<&scope_core::start::Setup>,
 ) {
     if mode == Mode::Osc {
         ac.engine.shot_hold(fpga, setup);
@@ -183,7 +183,7 @@ pub(crate) fn shot_hold_scope(
 #[inline(always)] // every idle draw pass: no call from the hot block into slow flash
 fn held_now(
     engine: &fpgamap::acquire::Acquire,
-    setup: Option<&fpgamap::start::Setup>,
+    setup: Option<&scope_core::start::Setup>,
     fpga: &mut impl fpgamap::Bus,
 ) -> bool {
     setup.is_some_and(|s| engine.held(fpga, s))

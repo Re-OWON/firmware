@@ -17,7 +17,7 @@ use crate::menu::slow_str;
 use crate::selfcal_note::SelfCalNote;
 use crate::{Code, Frame, WIDTH, palette};
 use core::fmt::{self, Write};
-use fpgamap::selfcal::Fail;
+use scope_core::selfcal::Fail;
 
 /// The note band (the rows of the note box around the 12-row `draw::text` cell, baseline `BASELINE`): inside the trace
 /// area, covers the trigger-time marker while shown (`INFO_MS` / `ERROR_MS`). Rows 20..=34 = the LINE frame
@@ -82,7 +82,7 @@ pub enum SettingsFallback {
     NoStore,
 }
 
-pub use fpgamap::file_result::FileResult;
+pub use scope_core::file_result::FileResult;
 
 /// How the update file ended at this start: its FPGA part, or the whole file when the bootloader did not take it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

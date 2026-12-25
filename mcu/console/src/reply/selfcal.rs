@@ -459,7 +459,8 @@ mod tests {
             text(query(None, "Fail sig", true, Some(&fail), (30, 30), [rec_step].iter())),
             "%SCAL 3e 0 1e001e 8 Fail sig 1010004 5 4 -12609 4fe03 -1253c 5fd02 4 -12609 -1253c 0 0 0 0\r\n"
         );
-        // the trace holds 8 steps (fpgamap::selfcal::TRACE_LEN): a run in flight with 8 converging steps fits LINE_CAP
+        // the trace holds 8 steps (scope_core::selfcal::TRACE_LEN): a run in flight with 8
+        // converging steps fits LINE_CAP
         let real = |r| Trace {
             range: r,
             point: Point::Hi,

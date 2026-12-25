@@ -12,6 +12,7 @@ png = "0.18.1"
 dmm = { path = "../dmm" }
 console = { path = "../console" }
 ui = { path = "../ui", features = ["test-support"] }
+scope-core = { path = "../scope-core" }
 fpgamap = { path = "../fpgamap" }
 dump-collect = { path = "../dump-collect" }
 embedded-graphics = "0.8.2"

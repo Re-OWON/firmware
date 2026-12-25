@@ -59,7 +59,7 @@ fn a_running_log_is_cut_to_its_rows() {
             .start(
                 "LOG1.CSV",
                 0,
-                LogSource::Scope { mask: 1, ch: fpgamap::measure::Source::CH1, probe },
+                LogSource::Scope { mask: 1, ch: scope_core::measure::Source::CH1, probe },
                 ms,
             )
             .unwrap();
@@ -115,7 +115,7 @@ fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
     let mut h = Harness::boot(drive_with(&[]));
     let ms = h.ms;
     let probe = h.s.acq.app.settings().measure_probe();
-    let source = LogSource::Scope { mask: 1, ch: fpgamap::measure::Source::CH1, probe };
+    let source = LogSource::Scope { mask: 1, ch: scope_core::measure::Source::CH1, probe };
     h.s.files.log.start("LOG1.CSV", 0, source, ms).unwrap();
     h.passes(1);
     assert!(h.s.files.exports.shot.request(0, h.s.acq.acquire.readout()));

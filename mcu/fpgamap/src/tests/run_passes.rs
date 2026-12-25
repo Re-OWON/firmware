@@ -7,16 +7,17 @@ use super::*;
 /// start / resume).
 #[test]
 fn roll_display_passes_never_arm() {
-    use crate::start::{Setup, display_window};
-    use crate::take::{self, Config, Plan, Step};
-    let roll = Setup { tb: crate::acq::ROLL_FROM_TB, ..Setup::default() };
+    use crate::take;
+    use scope_core::start::{Setup, display_window};
+    use scope_core::take::{Config, Plan, Step};
+    let roll = Setup { tb: scope_core::acq::ROLL_FROM_TB, ..Setup::default() };
     let acq = roll.acq();
     assert!(roll.roll());
     let mut bus = Rec::default();
     let mut takes = 0;
     for _ in 0..5 {
         let cfg = Config {
-            display: display_window(&roll, &crate::acquire::RecordView::RUNNING),
+            display: display_window(&roll, &scope_core::acquire::RecordView::RUNNING),
             depth: acq.depth.samples(),
             ch_on: acq.ch_on,
             measure: true,
@@ -38,7 +39,7 @@ fn roll_display_passes_never_arm() {
                 s,
                 &mut bus,
                 roll.place(),
-                &mut crate::readout::test_claim(crate::readout::Holder::Console),
+                &mut scope_core::readout::test_claim(scope_core::readout::Holder::Console),
             );
             p.done();
         }
@@ -69,20 +70,21 @@ fn one_record_feeds_the_whole_run() {
     // FIFO word per point.
     // 5 ns/div is SINGLE, two points in a word: the 30 points of the INTERP source,
     // `screen_read_interp_takes_the_source`.
-    whole_run(start::Setup::default().tb, false, 600 + 4000);
+    whole_run(scope_core::start::Setup::default().tb, false, 600 + 4000);
     whole_run(0, true, (30 + 4000) / 2);
 }
 
 fn whole_run(tb: u8, single: bool, words: u32) {
-    use crate::start::{Setup, display_window};
-    use crate::take::{self, Config, Plan, Step};
-    let mut s = Setup { tb, depth: acq::Depth::K4, ..Setup::default() };
+    use crate::take;
+    use scope_core::start::{Setup, display_window};
+    use scope_core::take::{Config, Plan, Step};
+    let mut s = Setup { tb, depth: scope_core::acq::Depth::K4, ..Setup::default() };
     s.ch[0].on = false;
     s.ch[1].on = true;
     let a = s.acq();
     assert!(!s.roll() && a.ch_on == [false, true], "{a:?}");
     let cfg = Config {
-        display: display_window(&s, &crate::acquire::RecordView::RUNNING),
+        display: display_window(&s, &scope_core::acquire::RecordView::RUNNING),
         depth: a.depth.samples(),
         ch_on: a.ch_on,
         measure: true,
@@ -97,7 +99,7 @@ fn whole_run(tb: u8, single: bool, words: u32) {
     // the FPGA host take in run mode: CMD_TAKE gets READY only once a record finishes after it
     let mut f = RegFile::with(Take::running());
     let (mut steps, mut polls, mut reads) = (0, 0, 0);
-    let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+    let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Console);
     while p.current() != Step::Done && steps < 10_000 {
         match p.current() {
             Step::WaitReady => {
@@ -149,14 +151,16 @@ fn whole_run(tb: u8, single: bool, words: u32) {
 /// failure; a deadline at a re-window's READY (a claimed record) is a failure in every sweep.
 #[test]
 fn normal_wait_without_trigger_is_waiting() {
-    use crate::start::{Setup, display_window};
-    use crate::take::{self, Config, Plan, Step};
-    let mut s = Setup { depth: acq::Depth::K4, sweep: Sweep::Normal, ..Setup::default() };
+    use crate::take;
+    use scope_core::start::{Setup, display_window};
+    use scope_core::take::{Config, Plan, Step};
+    let mut s =
+        Setup { depth: scope_core::acq::Depth::K4, sweep: Sweep::Normal, ..Setup::default() };
     s.ch[0].on = true;
     s.ch[1].on = true;
     let a = s.acq();
     let cfg = Config {
-        display: display_window(&s, &crate::acquire::RecordView::RUNNING),
+        display: display_window(&s, &scope_core::acquire::RecordView::RUNNING),
         depth: a.depth.samples(),
         ch_on: a.ch_on,
         measure: true,
@@ -171,7 +175,7 @@ fn normal_wait_without_trigger_is_waiting() {
     let mut p = Plan::new(cfg).unwrap();
     let mut f = RegFile::with(Take::running());
     assert!(!p.ready_timeout_waits(Sweep::Normal), "Take step");
-    let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+    let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Console);
     take::write_step(p.current(), &mut f, s.place(), &mut claim);
     p.done();
     assert_eq!(p.current(), Step::WaitReady);
@@ -186,8 +190,8 @@ fn normal_wait_without_trigger_is_waiting() {
     assert!(!p.ready_timeout_waits(Sweep::Normal), "aborted: Release next");
     // every plan shape: 'waits' exactly at the WaitReady right after CMD_TAKE (test in take.rs);
     // later ones follow a re-window of the claimed record: a deadline there fails, Normal too
-    use crate::take::{FftSize, FftTake};
-    use crate::window::{Mode, Window};
+    use scope_core::take::{FftSize, FftTake};
+    use scope_core::window::{Mode, Window};
     let interp = Window::new(Mode::Interp(10), 2000 - 8 - 1, 300);
     let mut plans = 0;
     for display in [cfg.display, interp] {
@@ -203,8 +207,10 @@ fn normal_wait_without_trigger_is_waiting() {
                 ([true, false], false, true, true, false),
                 ([true, true], true, false, true, false),
             ] {
-                let fft =
-                    fft.map(|size| FftTake { size, source: crate::take::FftSource::channel(src2) });
+                let fft = fft.map(|size| FftTake {
+                    size,
+                    source: scope_core::take::FftSource::channel(src2),
+                });
                 let c = Config {
                     display,
                     depth,

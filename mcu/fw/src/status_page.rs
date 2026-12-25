@@ -16,7 +16,7 @@ pub use settings::upgrade_record::{PAGE_BYTES, PAGE_WORDS};
 /// MASTER_ADDR = the start of the calibration pages, tied to mcu/boot layout.rs CALIBRATION and
 /// the flash map table in toolchain/flash (flashmap) by the flash map test); no write of this
 /// module can reach them.
-const _: () = assert!(STATUS_PAGE as usize + PAGE_BYTES <= fpgamap::fe::MASTER_ADDR as usize);
+const _: () = assert!(STATUS_PAGE as usize + PAGE_BYTES <= scope_core::fe::MASTER_ADDR as usize);
 pub use settings::upgrade_record::Flag;
 use settings::upgrade_record::Plan;
 

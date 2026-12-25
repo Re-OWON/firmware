@@ -20,7 +20,7 @@ fn console_line<R>(line: &str, then: impl FnOnce(console::Action) -> R) -> R {
 /// / `RISE=` / `FALL=`, same
 /// ranges and refusals) and its `console::args::gen_args` result (the one the fw console_gen uses).
 /// `Ok(None)` = `GEN OFF`.
-fn gen_of_args(args: &str) -> Result<Option<fpgamap::gen::Gen>, String> {
+fn gen_of_args(args: &str) -> Result<Option<scope_core::gen::Gen>, String> {
     use console::{Action, DeviceCmd};
     console_line(&format!("GEN {}", args.replace(',', " ")), |action| match action {
         Action::Device(DeviceCmd::Gen(g)) => Ok(g),
@@ -55,7 +55,7 @@ fn genui_of_reply(reply: &str) -> Result<ui::gen_screen::GenUiState, String> {
         return Err(bad("field names"));
     }
     let num = |t: &str, what: &str| t.parse::<u8>().map_err(|_| bad(what));
-    let mut digit = [0i8; fpgamap::gen_settings::FIELDS];
+    let mut digit = [0i8; scope_core::gen_settings::FIELDS];
     let ds: Vec<&str> = dg.split(',').collect();
     if ds.len() != digit.len() {
         return Err(bad("dg count"));
@@ -135,7 +135,7 @@ fn apply_genmod(s: &mut ui::gen_screen::GenSettings, cmd: console::GenModCmd) {
     if let console::GenModCmd::Burst { period_us: Some(us), .. } = cmd {
         // the lower limit at the highest carrier (MAX_UHZ) is at or below the unit's own one, so
         // the held value passes unchanged
-        m.set_burst_period_us(us, fpgamap::gen::MAX_UHZ);
+        m.set_burst_period_us(us, scope_core::gen::MAX_UHZ);
     }
     s.set_modulation(m);
 }
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn genmod_reply_round_trips_and_draws() {
-        use fpgamap::gen_settings::{GenMod, ModMode};
+        use scope_core::gen_settings::{GenMod, ModMode};
         let reply = |m: &GenMod| {
             let mut l = console::Line::new();
             l.say(console::reply::device::gen_mod(m));
@@ -349,10 +349,10 @@ mod tests {
         assert_eq!(genui_of_reply(&reply(&st)).unwrap(), st);
         assert!(genui_of_reply("GENUI sel 3").is_err());
         assert!(genui_of_reply("FOCUS CH1").is_err());
-        use fpgamap::focus::Focus;
+        use scope_core::focus::Focus;
         for (n, f) in [
-            ("CH1", Focus::Channel(fpgamap::channel::ChannelId::Ch1)),
-            ("CH2", Focus::Channel(fpgamap::channel::ChannelId::Ch2)),
+            ("CH1", Focus::Channel(scope_core::channel::ChannelId::Ch1)),
+            ("CH2", Focus::Channel(scope_core::channel::ChannelId::Ch2)),
             ("HOR", Focus::Horizontal),
             ("TRIG", Focus::Trigger),
             ("CURSOR", Focus::Cursor),
@@ -383,7 +383,7 @@ mod tests {
     /// defaults and the refusals.
     #[test]
     fn gen_console_args_are_the_console_parser() {
-        use fpgamap::gen::{Arb, Gen, Load, Shape};
+        use scope_core::gen::{Arb, Gen, Load, Shape};
         let g = |a: &str| gen_of_args(a).unwrap().unwrap();
         let base =
             |shape, f_uhz, ampl_mv, offset_mv, load| Gen { shape, f_uhz, ampl_mv, offset_mv, load };

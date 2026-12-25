@@ -3,9 +3,9 @@
 use super::*;
 use crate::export::SHORT_ROW;
 use crate::fft_csv::{FftCsvIo, NAME, Scale};
-use fpgamap::fft::{Fft, Source as FftSource, Unit};
-use fpgamap::fft_mcu::COLUMNS;
-use fpgamap::fft_view::Trace;
+use scope_core::fft::{Fft, Source as FftSource, Unit};
+use scope_core::fft_mcu::COLUMNS;
+use scope_core::fft_view::Trace;
 use std::println;
 use std::string::{String, ToString};
 
@@ -24,15 +24,15 @@ fn view() -> Fft {
 fn trace(f: &Fft, base: i16, at: usize, top: i16) -> Trace {
     let mut cols = [base; COLUMNS];
     cols[at] = top;
-    let (start, stop) = fpgamap::fft::range_milli_hz(f, RATE_MILLI);
-    let mhz = fpgamap::fft_peaks::centre(at as u16, start, stop);
+    let (start, stop) = scope_core::fft::range_milli_hz(f, RATE_MILLI);
+    let mhz = scope_core::fft_peaks::centre(at as u16, start, stop);
     let bin = (mhz * u64::from(f.points()) / RATE_MILLI) as u16;
     let mut t = Trace::new();
     t.update(
         &cols,
         f.mode,
         f.avg_k,
-        fpgamap::fft::Peak { bin, code: top - fpgamap::fft::ZERO_DBFS_CODE as i16 },
+        scope_core::fft::Peak { bin, code: top - scope_core::fft::ZERO_DBFS_CODE as i16 },
     );
     t
 }
@@ -164,7 +164,7 @@ fn a_changed_trace_ends_the_export() {
 #[test]
 fn an_equal_change_of_two_columns_ends_the_export() {
     let f = view();
-    let floor = fpgamap::fft::Peak { bin: 0, code: fpgamap::fft_mcu::FLOOR_CODE };
+    let floor = scope_core::fft::Peak { bin: 0, code: scope_core::fft_mcu::FLOOR_CODE };
     let flat = |changed: &[usize]| {
         let mut cols = [292i16; COLUMNS];
         changed.iter().for_each(|&c| cols[c] = 300);

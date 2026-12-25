@@ -104,8 +104,8 @@ fn menu_page_cases(user: &crate::menu::UserSettings, prefix: &str, only: &str) -
 
 fn scope_cases() -> Vec<Case> {
     use crate::note::{Note, Tone};
-    use fpgamap::acq::{AcqMode, Slope, Sweep};
-    use fpgamap::fe::Coupling;
+    use scope_core::acq::{AcqMode, Slope, Sweep};
+    use scope_core::fe::Coupling;
     let mut out = Vec::new();
     out.push(Case::new("scope default"));
     let mut c = Case::new("scope CH1 only");
@@ -136,7 +136,7 @@ fn scope_cases() -> Vec<Case> {
     let mut c = Case::new("scope normal sweep, falling, source CH2");
     c.fx.shown.sweep = Sweep::Normal;
     c.fx.shown.slope = Slope::Falling;
-    c.fx.shown.trig_source = fpgamap::channel::ChannelId::Ch2;
+    c.fx.shown.trig_source = scope_core::channel::ChannelId::Ch2;
     out.push(c);
     let mut c = Case::new("scope peak detect, slow timebase");
     c.fx.shown.mode = AcqMode::Peak;
@@ -163,7 +163,7 @@ fn scope_cases() -> Vec<Case> {
     let mut c = Case::new("scope FFT");
     c.edit = |v| Screen {
         fft: FftShown {
-            cfg: Some(fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() }),
+            cfg: Some(scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() }),
             peak: run_peak(1000, 100),
             ..FftShown::default()
         },
@@ -174,7 +174,7 @@ fn scope_cases() -> Vec<Case> {
     c.menu.set(Setting::CursorType, 3);
     c.edit = |v| Screen {
         fft: FftShown {
-            cfg: Some(fpgamap::fft::Fft { on: true, ..fpgamap::fft::Fft::default() }),
+            cfg: Some(scope_core::fft::Fft { on: true, ..scope_core::fft::Fft::default() }),
             peak: run_peak(1000, 100),
             ..FftShown::default()
         },
@@ -197,7 +197,7 @@ fn scope_cases() -> Vec<Case> {
     let mut c = Case::new("scope REF A");
     c.edit = |v| {
         let mut refs = crate::refs::RefShown::new();
-        refs.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+        refs.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
         Screen { refs, ..v }
     };
     out.push(c);
@@ -331,13 +331,13 @@ fn popup_cases() -> Vec<Case> {
         || menu_after(&[Key::Measure, Key::F4, Key::F1, Key::F1, Key::Return, Key::Return]);
     let mut c = Case::new("decode UART on, empty bus row");
     c.menu = decode_on();
-    assert!(fpgamap::decode_menu::is_on(c.menu.decode()) && !c.menu.is_open());
+    assert!(scope_core::decode_menu::is_on(c.menu.decode()) && !c.menu.is_open());
     out.push(c);
     let mut c = Case::new("decode UART held with entries");
     c.menu = decode_on();
     c.held = true;
     c.edit = |v| {
-        use fpgamap::decode_uart::{Entry, Fault};
+        use scope_core::decode_uart::{Entry, Fault};
         static ENTRIES: [Entry; 2] =
             [Entry::uart(400, 800, 0x41, Fault::None), Entry::uart(900, 1100, 0x42, Fault::Parity)];
         Screen {
@@ -430,8 +430,8 @@ fn dmm_cases() -> Vec<Case> {
     reason = "the test appends the golden cases one by one, each with its own check in between; a vec! literal would lose that"
 )]
 fn gen_cases() -> Vec<Case> {
-    use fpgamap::gen::{self, Arb, Gen, Shape};
-    use fpgamap::gen_settings::{Kind, ModMode};
+    use scope_core::gen::{Arb, Gen, Shape};
+    use scope_core::gen_settings::{Kind, ModMode};
     fn case(name: &str, shape: Shape, f_uhz: u64) -> Case {
         let mut c = Case::new(format!("generator {name}"));
         c.page = Page::Gen;
@@ -476,8 +476,9 @@ fn gen_cases() -> Vec<Case> {
     }
     out.push(case("ARB built-in", Shape::Arb(Arb::ALL[2]), 1_000_000_000));
     let mut c = case("ARB file loaded", Shape::File(3), 1_000_000_000);
-    for i in 0..gen::TABLE_LEN {
-        c.fx.arb_table.sample(i, gen::sample(Shape::Ramp { symmetry: 700 }, 1_000_000_000, i));
+    for i in 0..scope_core::gen::TABLE_LEN {
+        c.fx.arb_table
+            .sample(i, scope_core::gen::sample(Shape::Ramp { symmetry: 700 }, 1_000_000_000, i));
     }
     c.fx.arb_table.done(3);
     out.push(c);
@@ -507,10 +508,11 @@ fn corpus() -> Vec<Case> {
     out.extend(dmm_cases());
     out.extend(gen_cases());
     out.extend(menu_page_cases(&crate::menu::UserSettings::new(), "menu ", ""));
-    for p in fpgamap::decode_menu::Protocol::DECODE {
+    for p in scope_core::decode_menu::Protocol::DECODE {
         let mut u = crate::menu::UserSettings::new();
-        let on = fpgamap::decode_menu::DecodeOptions { on: true, ..fpgamap::decode_menu::DEFAULT };
-        u.set_decode(fpgamap::decode_menu::with_protocol(on, p));
+        let on =
+            scope_core::decode_menu::DecodeOptions { on: true, ..scope_core::decode_menu::DEFAULT };
+        u.set_decode(scope_core::decode_menu::with_protocol(on, p));
         out.extend(menu_page_cases(&u, &format!("menu decode {} ", p.name()), ">Decode"));
     }
     out

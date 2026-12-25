@@ -43,7 +43,7 @@ fn tray_b_open_close_changes_bands_23_to_29() {
     m.key(Key::Trigger, 0);
     m.key(Key::Return, 10);
     assert!(
-        !m.menu.is_open() && m.menu.focus(&m.user) == fpgamap::focus::Focus::Trigger,
+        !m.menu.is_open() && m.menu.focus(&m.user) == scope_core::focus::Focus::Trigger,
         "closed, TRIG focus kept"
     );
     let closed_drawn =

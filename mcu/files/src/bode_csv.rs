@@ -13,9 +13,9 @@
 use crate::export::{Export, Layout, Line, MAX_ROW, Pad, Rows, SHORT_ROW, step};
 use crate::{FileResult, Lend, Outcome};
 use core::fmt::Write;
-use fpgamap::bode::{GAP, Sweep};
-use fpgamap::hold::Hold;
-use fpgamap::text::rounded;
+use scope_core::bode::{GAP, Sweep};
+use scope_core::hold::Hold;
+use scope_core::text::rounded;
 
 pub const NAME: &str = "BODE.CSV";
 const HEADER: &str = "Frequency_Hz,Gain_dB";

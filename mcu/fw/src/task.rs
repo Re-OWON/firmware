@@ -5,7 +5,7 @@
 use crate::msc;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::FileState;
-use fpgamap::readout::{Holder, ReadOut};
+use scope_core::readout::{Holder, ReadOut};
 
 /// Query side of a task. Defaults: idle, no bar, not exempt.
 pub(crate) trait Task {

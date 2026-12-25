@@ -15,7 +15,8 @@ use crate::glass::{
     shot_stream,
 };
 use crate::regs::addr;
-use crate::spans::{EMPTY, FrameUpload, SPAN_COLS, Span};
+use crate::spans::FrameUpload;
+use scope_core::spans::{EMPTY, SPAN_COLS, Span};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -276,10 +277,11 @@ pub fn lists() -> Vec<UiList> {
 /// the truth script adds them (docs/38-render.md
 /// section 1) from the list's own rows.
 fn xy() -> UiList {
-    use crate::start::{Setup, start};
-    let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap();
-    let setup = (0..crate::acq::TIMEBASES as u8)
-        .map(|tb| Setup { tb, xy: true, depth: crate::acq::Depth::K4, ..Setup::default() })
+    use crate::start::start;
+    use scope_core::start::Setup;
+    let cal = scope_core::fe::Cal::parse(crate::test_record::TABLE).unwrap();
+    let setup = (0..scope_core::acq::TIMEBASES as u8)
+        .map(|tb| Setup { tb, xy: true, depth: scope_core::acq::Depth::K4, ..Setup::default() })
         .find(|s| {
             !s.acq().derive().regs.interleave
                 && (150..=2048).contains(&s.acq().derive().regs.sample_div)
@@ -322,10 +324,12 @@ const NEXT_TAKE_READY_US: u32 = 73;
 /// (the list, simulated ms the ops add up to, the number of takes)
 pub fn boot_full_with_time() -> (UiList, u32, usize) {
     use crate::regs::{BUILD, FPGA_READY, IMAGE_ID, IMAGE_KIND, MAP_REV};
-    use crate::start::{Setup, start};
-    use crate::window::{self, Window};
+    use crate::start::start;
+    use crate::window;
+    use scope_core::start::Setup;
+    use scope_core::window::Window;
     // the host drive's record (D2 compares with its boot)
-    let cal = crate::fe::Cal::parse(crate::test_record::TABLE).unwrap();
+    let cal = scope_core::fe::Cal::parse(crate::test_record::TABLE).unwrap();
     let setup = Setup::default();
     let mut s = Sess::new();
     let mut us: u64 = 0;
@@ -349,7 +353,7 @@ pub fn boot_full_with_time() -> (UiList, u32, usize) {
     image_reads(&s);
     start(&mut s.bus, &cal, &setup);
     crate::phase::apply(&mut s.bus, BOOT_PHASE);
-    let disp = window::take_window(&Window::at(&setup.acq(), setup.h_pos_ps));
+    let disp = scope_core::window::take_window(&Window::at(&setup.acq(), setup.h_pos_ps));
     let take = |s: &mut Sess| {
         window::write(&mut s.bus, &disp, setup.place());
         s.op(format!("T {}", disp.words(setup.place().fmt)));

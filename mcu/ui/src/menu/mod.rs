@@ -10,19 +10,19 @@
 use crate::draw::{Area, rect, text};
 use crate::softkeys::box_cols;
 use crate::{Code, Frame, palette};
-use fpgamap::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, trig_time_ns};
-use fpgamap::bode::BodeItem;
-use fpgamap::channel::ChannelId;
-use fpgamap::decode_menu::DecodeItem;
+use scope_core::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, trig_time_ns};
+use scope_core::bode::BodeItem;
+use scope_core::channel::ChannelId;
+use scope_core::decode_menu::DecodeItem;
 
 /// The saved option values and their rules are model items (scope_core::user, R3); their old paths stay.
-pub use fpgamap::user::{
+pub use scope_core::user::{
     FileKind, LENGTH_32K, LENGTH_64K, SETTINGS, Setting, UserSettings, appended_values,
     coerce_length, length_64k_allowed, saved_form,
 };
 
 /// Front-panel keys (defined in the model layer, scope_core::key; the old path ui::menu::Key stays).
-pub use fpgamap::key::Key;
+pub use scope_core::key::Key;
 
 mod defs;
 mod draw;

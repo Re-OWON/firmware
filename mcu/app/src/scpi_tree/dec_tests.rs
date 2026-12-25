@@ -8,11 +8,11 @@
 use super::*;
 use crate::command::App;
 use crate::controls;
-use fpgamap::acq::{TIMEBASES, tb_ns};
-use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use fpgamap::gen_settings::{Field, GenSettings, ModField};
-use fpgamap::start::Setup;
-use fpgamap::user;
+use scope_core::acq::{TIMEBASES, tb_ns};
+use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use scope_core::gen_settings::{Field, GenSettings, ModField};
+use scope_core::start::Setup;
+use scope_core::user;
 use scpi::test_support::Sink;
 use scpi::{Dec, Params, Run, Scale, Scpi, Transport};
 use std::collections::BTreeMap;

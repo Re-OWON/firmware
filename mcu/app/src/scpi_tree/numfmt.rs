@@ -2,15 +2,16 @@
 
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
-use fpgamap::num::div_round;
+use scope_core::num::div_round;
 use scpi::{Dec, Error, cmp_pow10};
 
 // ---- number formats (integer arithmetic: no float formatting code in the fw) ----
 
-/// C '%.{d}e' of v x 10^exp10, rounded half up. Digits by `fpgamap::numfmt::si_split` with no group
-/// limit (groups of 3 up to 10^±381): the digits of `q`, the exponent is that of the leading digit.
+/// C '%.{d}e' of v x 10^exp10, rounded half up. Digits by `scope_core::numfmt::si_split` with no
+/// group limit (groups of 3 up to 10^±381): the digits of `q`, the exponent is that of the leading
+/// digit.
 pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Result {
-    let cut = fpgamap::numfmt::Cut {
+    let cut = scope_core::numfmt::Cut {
         digits: (d + 1) as u8,
         round: true,
         full_int: None,
@@ -20,7 +21,7 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
     let (neg, q, e) = if v == 0 {
         (false, 0, 0)
     } else {
-        let n = fpgamap::numfmt::si_split(v, exp10, cut);
+        let n = scope_core::numfmt::si_split(v, exp10, cut);
         // `q` has d + 1 digits, or more integer digits as zeros: cut those off
         let (mut q, mut digits) = (n.q, 0u32);
         while q > 0 {
@@ -30,14 +31,14 @@ pub(crate) fn sci(out: &mut dyn Write, v: i64, exp10: i32, d: u32) -> fmt::Resul
         let int_digits = digits as i32 - n.decimals as i32;
         (n.neg, n.q / 10u64.pow(digits.saturating_sub(d + 1)), 3 * n.group + int_digits - 1)
     };
-    fpgamap::text::rounded(out, if neg { -(q as i64) } else { q as i64 }, d, d)?;
+    scope_core::text::rounded(out, if neg { -(q as i64) } else { q as i64 }, d, d)?;
     write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.unsigned_abs())
 }
 
 /// C '%.{d}f' of num / den (den > 0; a result that rounds to 0 prints unsigned).
 pub(crate) fn fixed(out: &mut dyn Write, num: i64, den: i64, d: u32) -> fmt::Result {
     // the one fixed-point text of the fw's cold writers (a result that rounds to 0 prints unsigned there too)
-    fpgamap::text::rounded(out, div_round(num.saturating_mul(10i64.pow(d)), den), d, d)
+    scope_core::text::rounded(out, div_round(num.saturating_mul(10i64.pow(d)), den), d, d)
 }
 
 /// 3 significant digits + SI prefix + unit (trigger level: '12.3mV').
@@ -46,8 +47,8 @@ pub(crate) fn eng3(out: &mut dyn Write, v: i64, exp10: i32, unit: &str) -> fmt::
 }
 
 /// `keep` (2 or 3) significant digits (rounded half up) + SI prefix + unit; `none` stands for the
-/// empty prefix (HEAD JSON '1.00 V'). Digits by the shared engine `fpgamap::numfmt::si_split` (the
-/// screen labels use it too).
+/// empty prefix (HEAD JSON '1.00 V'). Digits by the shared engine `scope_core::numfmt::si_split`
+/// (the screen labels use it too).
 pub(crate) fn eng_sig(
     out: &mut dyn Write,
     v: i64,
@@ -60,10 +61,10 @@ pub(crate) fn eng_sig(
         return write!(out, "0.{:0w$}{}", 0, unit, w = (keep - 1) as usize);
     }
     let cut =
-        fpgamap::numfmt::Cut { digits: keep as u8, round: true, full_int: None, lo: -5, hi: 3 };
-    let n = fpgamap::numfmt::si_split(v, exp10, cut);
+        scope_core::numfmt::Cut { digits: keep as u8, round: true, full_int: None, lo: -5, hi: 3 };
+    let n = scope_core::numfmt::si_split(v, exp10, cut);
     let prefix = ["f", "p", "n", "u", "m", none, "k", "M", "G"][(n.group + 5) as usize];
-    fpgamap::text::rounded(
+    scope_core::text::rounded(
         out,
         if n.neg { -(n.q as i64) } else { n.q as i64 },
         n.decimals,

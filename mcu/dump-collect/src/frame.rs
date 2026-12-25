@@ -6,7 +6,7 @@ use crate::{Tally, abort_words, end_words, hex_value, parse_dec3, parse_num, tri
 use alloc::{vec, vec::Vec};
 use fpgamap::glass::frame_dump::{End, ROW_MAX, SPAN_LINE_COLS, SPAN_LINES, SPAN_MAX};
 use fpgamap::glass::{HEIGHT, WIDTH};
-use fpgamap::spans::{EMPTY, SPAN_COLS, Span};
+use scope_core::spans::{EMPTY, SPAN_COLS, Span};
 
 /// Decode an `F` line (CR / LF optional) into the codes of its row; returns y, None = not a
 /// well-formed F line.

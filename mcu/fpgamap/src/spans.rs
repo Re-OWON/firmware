@@ -1,12 +1,12 @@
 //! The bus sequences of `scope_core::spans` (the model and the pure parts are there; re-exported here).
-pub use scope_core::spans::*;
+use scope_core::spans::*;
 
 mod math;
 pub use math::{MathLanes, MathResume, display_math};
 
-use crate::trig_align::{self, Align};
-use crate::window::ChanY;
 use core::ptr::addr_of_mut;
+use scope_core::trig_align::{self, Align};
+use scope_core::window::ChanY;
 
 use crate::{Bus, regs};
 
@@ -319,10 +319,10 @@ impl FrameUpload {
 /// trace style.
 #[derive(Clone, Copy)]
 pub struct DisplayRead<'a> {
-    pub win: &'a crate::window::Window,
-    pub acq: &'a crate::acq::Acq,
+    pub win: &'a scope_core::window::Window,
+    pub acq: &'a scope_core::acq::Acq,
     /// The written part of the record.
-    pub part: crate::take::Partial,
+    pub part: scope_core::start::Partial,
     /// Trace style Vectors, else Join (`Style::of`).
     pub vectors: bool,
 }
@@ -336,8 +336,8 @@ pub struct ChannelLanes<'a> {
 }
 
 /// The shown lanes of one display read (fw shadow display pops) into `lanes`, from one pass over
-/// `count` points per lane of `win` (`single` = the record format, window::Place; the points as
-/// window::window_points gives them: PASS / ZIP as read, INTERP through the 8-tap MCU
+/// `count` points per lane of `win` (`single` = the record format, scope_core::window::Place; the
+/// points as window::window_points gives them: PASS / ZIP as read, INTERP through the 8-tap MCU
 /// interpolation, as the screen read-out). `part` = the written part of the record
 /// (`Partial::mask`): the window points before the written part of a roll record, and before and
 /// after the written part of a deep record cut by a stop request, stay empty. Sub-sample trigger
@@ -357,7 +357,7 @@ pub fn display_lanes<B: crate::Bus>(
     count: u16,
     lanes: ChannelLanes,
     align: &mut Align,
-    mut ets: Option<(&mut crate::hold::Hold, crate::hold::EtsRun)>,
+    mut ets: Option<(&mut scope_core::hold::Hold, scope_core::hold::EtsRun)>,
 ) {
     let DisplayRead { win, acq, part, vectors } = *read;
     let ChannelLanes { on, out, y } = lanes;
@@ -402,14 +402,14 @@ pub fn display_lanes<B: crate::Bus>(
         let mut cs = ColumnSpans::new(&mut out[lane], y[lane], style, n, mask);
         // the ETS hook (one non-inlined call, `ets_lane`); Sample and ETS share this one read
         let from_bins = match ets.as_mut() {
-            Some((hold, run)) if u32::from(n) == crate::window::COLS => {
+            Some((hold, run)) if u32::from(n) == scope_core::window::COLS => {
                 let aligned = AlignedLane { lane, trigger: l == src, edge, x, fed, ratio, phase };
                 ets_lane(&mut cs, read, &aligned, hold, run)
             }
             _ => false,
         };
         if !from_bins {
-            let mut sh = crate::interp::Shift::<1>::with_skip(ratio, n, phase.skip);
+            let mut sh = scope_core::interp::Shift::<1>::with_skip(ratio, n, phase.skip);
             for &v in x {
                 sh.push([v], |[v]| cs.push(v));
             }
@@ -424,8 +424,8 @@ pub fn display_lanes<B: crate::Bus>(
 fn read_source<B: crate::Bus>(
     bus: &mut B,
     single: bool,
-    win: &crate::window::Window,
-    record: crate::window::Samples,
+    win: &scope_core::window::Window,
+    record: scope_core::window::Samples,
     count: u16,
     buf: &mut [[i8; trig_align::SRC_MAX]; 2],
 ) {
@@ -449,7 +449,7 @@ struct AlignedLane<'a> {
     fed: (usize, usize),
     /// Drawn points per source point.
     ratio: u16,
-    phase: crate::hold::EtsPhase,
+    phase: scope_core::hold::EtsPhase,
 }
 
 /// The Acquisition ETS part of one aligned lane read (`display_lanes`, scope_core hold_ets.rs): the
@@ -466,13 +466,13 @@ fn ets_lane(
     cs: &mut ColumnSpans<'_>,
     read: &DisplayRead,
     aligned: &AlignedLane,
-    hold: &mut crate::hold::Hold,
-    run: &crate::hold::EtsRun,
+    hold: &mut scope_core::hold::Hold,
+    run: &scope_core::hold::EtsRun,
 ) -> bool {
     let DisplayRead { win, acq, vectors, .. } = *read;
     let AlignedLane { lane, trigger, edge, x, fed: (from, to), ratio, phase } = *aligned;
     let gain = run.gain[lane];
-    let src = crate::hold::EtsSrc { x: &x[..to], from };
+    let src = scope_core::hold::EtsSrc { x: &x[..to], from };
     let drawn = if trigger {
         let placed = match edge {
             Some(edge) => {
@@ -495,7 +495,7 @@ fn ets_lane(
 /// trig_align::SRC_MAX); None = the nominal read (`window::window_points`). The ratio is 2 or more:
 /// `Window::of` interpolates only where the screen holds fewer samples than columns.
 #[inline(always)]
-fn aligned_ratio(win: &crate::window::Window, count: u16) -> Option<u16> {
+fn aligned_ratio(win: &scope_core::window::Window, count: u16) -> Option<u16> {
     match win.interp_source() {
         Some((src, ratio)) if count == src.win_len && count as usize <= trig_align::SRC_MAX => {
             Some(ratio)
@@ -513,7 +513,7 @@ fn lane_phase(
     ratio: u16,
     edge: Option<trig_align::Edge>,
     skip: &mut Option<u16>,
-) -> crate::hold::EtsPhase {
+) -> scope_core::hold::EtsPhase {
     match edge {
         Some(e) => {
             let (win, acq, vectors) = (read.win, read.acq, read.vectors);
@@ -524,7 +524,7 @@ fn lane_phase(
         }
         None => {
             let skip = skip.unwrap_or_else(|| trig_align::nominal_skip(read.win, ratio));
-            crate::hold::EtsPhase { skip, place: skip, ok: false }
+            scope_core::hold::EtsPhase { skip, place: skip, ok: false }
         }
     }
 }
@@ -969,11 +969,11 @@ mod tests {
 #[cfg(test)]
 mod lane2_tests {
     use super::*;
-    use crate::acq::{Acq, AcqMode, Depth};
     use crate::span_port::SpanPort;
-    use crate::take::Partial;
-    use crate::window::Window;
     use fpga_model::{RegFile, Words};
+    use scope_core::acq::{Acq, AcqMode, Depth};
+    use scope_core::start::Partial;
+    use scope_core::window::Window;
     use std::vec::Vec;
 
     /// The record FIFO of a window whose point k is `point(channel, k)`, no record behind it. The
@@ -1003,7 +1003,7 @@ mod lane2_tests {
         align: &mut Align,
     ) -> [[Span; SPAN_COLS]; 2] {
         let mut out = [[EMPTY; SPAN_COLS]; 2];
-        let count = crate::window::take_pops(win);
+        let count = scope_core::window::take_pops(win);
         display_lanes(
             bus,
             &DisplayRead { win, acq, part: Partial::Whole, vectors },
@@ -1268,10 +1268,10 @@ mod lane2_tests {
         use scope_core::chan_math::Op;
         let (acq, win, math, count, lead) = interp_math(Op::Lpf1, 20);
         assert!(lead >= 8, "lead {lead}");
-        let start = crate::window::take_window(&win).first() - i32::from(lead);
+        let start = scope_core::window::take_window(&win).first() - i32::from(lead);
         let depth = acq.depth.samples();
         let samples =
-            crate::window::Samples::within(start + i32::from(lead) / 2, depth as i32, depth);
+            scope_core::window::Samples::within(start + i32::from(lead) / 2, depth as i32, depth);
         let part = Partial::Cut { samples, triggered: true };
         let mut bus = fifo(false, |_, _| 40);
         let y = ChanY::default();
@@ -1303,7 +1303,7 @@ mod lane2_tests {
     /// extent) and this measure's (the drawn extent) cut the staircase of ratio > 16 at different
     /// steps.
     fn edge_sits_at_the_trigger_column(edge: impl Fn(f64) -> i32) {
-        use crate::acq::TIMEBASES;
+        use scope_core::acq::TIMEBASES;
         const PHASES: usize = 24;
         let level = trig_align::Edge { level: 0, falling: false };
         let (mut settings, mut bad) = (0, Vec::new());
@@ -1470,7 +1470,7 @@ mod lane2_tests {
     ) -> [Span; SPAN_COLS] {
         let n = i32::from(win.win_len);
         let row: Vec<i8> = (0..points).map(|i| point(i).clamp(-100, 99) as i8).collect();
-        let zip = matches!(win.mode, crate::window::Mode::Zip(_));
+        let zip = matches!(win.mode, scope_core::window::Mode::Zip(_));
         core::array::from_fn(|col| {
             let mut own = (0..n).filter(|i| i * SPAN_COLS as i32 / n == col as i32);
             let Some(first) = own.next() else { return EMPTY };
@@ -1515,7 +1515,7 @@ mod lane2_tests {
         [a, b]: [&dyn Fn(i32) -> i32; 2],
         code: &dyn Fn(i32, i32) -> i32,
     ) -> [Span; SPAN_COLS] {
-        use crate::window::Mode;
+        use scope_core::window::Mode;
         let points = i32::from(count);
         match win.mode {
             Mode::Interp(r) => point_spans(win, i32::from(win.win_len), vectors, |i| {
@@ -1535,8 +1535,8 @@ mod lane2_tests {
     /// also with a position and a scale on CH2, whose trace is the one of its own ChanY.
     #[test]
     fn display_math_draws_both_lanes_and_their_sum() {
-        use crate::window::Mode;
         use scope_core::chan_math::{Lane, Math, Op};
+        use scope_core::window::Mode;
         let (a, b) = (|k: i32| k * 7 % 160 - 80, |k: i32| 60 - k * 3 % 120);
         let read = || fifo(false, move |ch, k| if ch == 0 { a(k as i32) } else { b(k as i32) });
         let (y1, y2) = (ChanY::default(), ChanY { off: 3, scale: 900, pos: -20 });
@@ -1554,7 +1554,7 @@ mod lane2_tests {
             seg_choice: 0,
             lp: 0,
         };
-        let pass_tb = (0..crate::acq::TIMEBASES as u8)
+        let pass_tb = (0..scope_core::acq::TIMEBASES as u8)
             .find(|&tb| Window::of(&acq_of(tb)).mode == Mode::Pass)
             .unwrap();
         let mut modes = [0; 3];
@@ -1566,7 +1566,7 @@ mod lane2_tests {
                 Mode::Zip(_) => 1,
                 Mode::Interp(_) => 2,
             }] += 1;
-            let count = crate::window::take_pops(&win);
+            let count = scope_core::window::take_pops(&win);
             for vectors in [true, false] {
                 let what = std::format!("tb {tb} vectors {vectors}");
                 let plain = lanes(&mut read(), &acq, &win, [y1; 2], vectors, &mut Align::default());
@@ -1613,10 +1613,11 @@ mod lane2_tests {
     /// display window's samples; ZIP = a PASS window of its span), so the read's lead hides the filter's start.
     #[test]
     fn lpf_math_lane_ripple_is_the_single_pole_gain() {
-        use crate::acq::TIMEBASES;
-        use crate::window::{self, Mode, Place, take_window};
+        use crate::window;
         use fpga_model::{Fmt, Record, Take};
+        use scope_core::acq::TIMEBASES;
         use scope_core::chan_math::{CUTOFF_SHIFTS, Lane, Math, Op, display_read};
+        use scope_core::window::{Mode, Place, take_window};
         let acq_of = |tb: u8| Acq {
             tb,
             depth: Depth::K4,
@@ -1650,7 +1651,7 @@ mod lane2_tests {
                 regs::status::STOPPED | regs::status::DONE_ANY,
             ));
             window::write(&mut b, read, Place::of(acq, false));
-            let mut claim = crate::readout::test_claim(crate::readout::Holder::Shadow);
+            let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Shadow);
             window::take(&mut b, &mut claim);
             assert!(window::ready(&mut b, &claim));
             b
@@ -1733,7 +1734,7 @@ mod lane2_tests {
                     &mut rb,
                     false,
                     &rw,
-                    window::Samples::whole(acq.depth.samples()),
+                    scope_core::window::Samples::whole(acq.depth.samples()),
                     src.win_len,
                     |[c, _]| cs.push(c),
                 );
@@ -1778,7 +1779,7 @@ mod lane2_tests {
             ),
         ];
         let (mut zip, mut pass) = (0, 0);
-        for tb in 0..crate::acq::TIMEBASES as u8 {
+        for tb in 0..scope_core::acq::TIMEBASES as u8 {
             let acq = Acq {
                 tb,
                 depth: Depth::K4,
@@ -1793,12 +1794,12 @@ mod lane2_tests {
                 continue;
             }
             match win.mode {
-                crate::window::Mode::Zip(_) => zip += 1,
+                scope_core::window::Mode::Zip(_) => zip += 1,
                 _ => pass += 1,
             }
             let full = win.win_len;
             // ZIP windows pop whole (max, min) pairs: even counts only (PairStream::lane_a's PEAK chunk rule)
-            let odd_ok = !matches!(win.mode, crate::window::Mode::Zip(_));
+            let odd_ok = !matches!(win.mode, scope_core::window::Mode::Zip(_));
             for count in [full, full - 1, 1, 2, 33, 34, 62, 64, 66, 96, 97]
                 .into_iter()
                 .filter(|c| odd_ok || c % 2 == 0)

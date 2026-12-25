@@ -4,8 +4,11 @@ use super::*;
 
 /// A Type ARB<n> preview whose file table is not loaded (`table` holds another slot or none): the
 /// page draws its note.
-pub(super) fn table_missing(shape: gen::Shape, table: &gen::TablePreview) -> bool {
-    matches!(shape, gen::Shape::File(n) if table.slot() != n)
+pub(super) fn table_missing(
+    shape: scope_core::gen::Shape,
+    table: &scope_core::gen::TablePreview,
+) -> bool {
+    matches!(shape, scope_core::gen::Shape::File(n) if table.slot() != n)
 }
 
 /// The preview curve, two periods over the `PREVIEW` columns: `put(f, px, lo, hi)` draws column
@@ -14,9 +17,9 @@ pub(super) fn table_missing(shape: gen::Shape, table: &gen::TablePreview) -> boo
 /// page's `CURVE_BOTTOM`. The caller checks the band and the note.
 pub(super) fn curve(
     f: &mut Frame,
-    shape: gen::Shape,
+    shape: scope_core::gen::Shape,
     f_uhz: u64,
-    table: &gen::TablePreview,
+    table: &scope_core::gen::TablePreview,
     cache: &PreviewCache,
     work: impl BandWork,
     mut put: impl FnMut(&mut Frame, i32, i32, i32),
@@ -24,7 +27,7 @@ pub(super) fn curve(
     let a = PREVIEW;
     let h = page::PREVIEW_H;
     let w = (a.x1 - a.x0 + 1) as usize;
-    let file = matches!(shape, gen::Shape::File(_));
+    let file = matches!(shape, scope_core::gen::Shape::File(_));
     // The cached period of this setting; else (no or another setting cached: `draw`, a band draw
     // before `update`) this draw fills its own, so a curve is sampled only by `PreviewCache::fill`
     let mut own;
@@ -42,7 +45,7 @@ pub(super) fn curve(
         let off = match vals {
             // column x of the second period = column x - PREVIEW_COLS (`PreviewCache::fill`; it
             // holds the offset itself)
-            Some(c) => i64::from(c[x % gen::PREVIEW_COLS]),
+            Some(c) => i64::from(c[x % scope_core::gen::PREVIEW_COLS]),
             None => {
                 // two periods over the area; a file table keeps PREVIEW_COLS columns of one period
                 // (w = 2 x PREVIEW_COLS, `col` wraps the second period)
@@ -58,15 +61,15 @@ pub(super) fn curve(
 }
 
 // the preview's two periods are PREVIEW_COLS columns each (`PreviewCache` holds one period)
-const _: () = assert!((PREVIEW.x1 - PREVIEW.x0 + 1) as usize == 2 * gen::PREVIEW_COLS);
+const _: () = assert!((PREVIEW.x1 - PREVIEW.x0 + 1) as usize == 2 * scope_core::gen::PREVIEW_COLS);
 
-/// One period of the GEN preview curve (`gen::PREVIEW_COLS` table samples, column c = sample c x
-/// TABLE_LEN / PREVIEW_COLS = the sample `preview` takes for columns c and c + PREVIEW_COLS) of the
-/// setting `key`. Held as the drawn row offset (sample x PREVIEW_H / FULL, < 256), one byte per
-/// column, not the 12-bit sample: the y `preview` draws from it is the same, the fw static
-/// (UiState) 150 B smaller. The fw keeps one (UiState::gen_preview) and calls `update` each pass
-/// before the band draw: it samples only when the shown setting plays another table
-/// (`gen::same_table`), so the bands of an unchanged setting take no sample.
+/// One period of the GEN preview curve (`scope_core::gen::PREVIEW_COLS` table samples, column c =
+/// sample c x TABLE_LEN / PREVIEW_COLS = the sample `preview` takes for columns c and c +
+/// PREVIEW_COLS) of the setting `key`. Held as the drawn row offset (sample x PREVIEW_H / FULL, <
+/// 256), one byte per column, not the 12-bit sample: the y `preview` draws from it is the same, the
+/// fw static (UiState) 150 B smaller. The fw keeps one (UiState::gen_preview) and calls `update`
+/// each pass before the band draw: it samples only when the shown setting plays another table
+/// (`scope_core::gen::same_table`), so the bands of an unchanged setting take no sample.
 #[derive(Clone, Copy)]
 pub struct PreviewCache {
     /// The setting the values are of (shape + frequency; the other fields do not change the table);
@@ -74,7 +77,7 @@ pub struct PreviewCache {
     key: Option<Gen>,
     /// The row offsets (`row_off`) of one period; the tests write a sentinel into it to see a
     /// refill.
-    pub(crate) vals: [u8; gen::PREVIEW_COLS],
+    pub(crate) vals: [u8; scope_core::gen::PREVIEW_COLS],
 }
 
 /// The preview's curve height in rows (the page's `PREVIEW_H`); the row offset of a sample fits a
@@ -83,13 +86,15 @@ const PREVIEW_H: i64 = page::PREVIEW_H;
 const _: () = assert!(PREVIEW_H >= 0 && PREVIEW_H <= u8::MAX as i64);
 
 /// The row offset (above the curve's bottom row) of the table sample `s`, as `preview` draws a
-/// sampled column (`gen::Sampler::at` gives 0..=FULL, so the offset is <= PREVIEW_H and fits).
+/// sampled column (`scope_core::gen::Sampler::at` gives 0..=FULL, so the offset is <= PREVIEW_H and
+/// fits).
 fn row_off(s: u16) -> u8 {
-    u8::try_from(i64::from(s) * PREVIEW_H / i64::from(gen::FULL)).unwrap_or(u8::MAX)
+    u8::try_from(i64::from(s) * PREVIEW_H / i64::from(scope_core::gen::FULL)).unwrap_or(u8::MAX)
 }
 
 impl PreviewCache {
-    pub const EMPTY: PreviewCache = PreviewCache { key: None, vals: [0; gen::PREVIEW_COLS] };
+    pub const EMPTY: PreviewCache =
+        PreviewCache { key: None, vals: [0; scope_core::gen::PREVIEW_COLS] };
 
     /// Hold the curve of the setting `s` shows: refilled (PREVIEW_COLS `Sampler::at`) only when the
     /// cached setting plays another table; a file ARB is drawn from its loaded table
@@ -101,25 +106,31 @@ impl PreviewCache {
     /// The period of (shape, f_uhz), sampled unless held (a file ARB: none, not read).
     fn fill(
         &mut self,
-        shape: gen::Shape,
+        shape: scope_core::gen::Shape,
         f_uhz: u64,
         work: impl BandWork,
-    ) -> &[u8; gen::PREVIEW_COLS] {
-        if matches!(shape, gen::Shape::File(_)) || self.get(shape, f_uhz).is_some() {
+    ) -> &[u8; scope_core::gen::PREVIEW_COLS] {
+        if matches!(shape, scope_core::gen::Shape::File(_)) || self.get(shape, f_uhz).is_some() {
             return &self.vals;
         }
-        let sampler = gen::Sampler::new(shape, f_uhz);
+        let sampler = scope_core::gen::Sampler::new(shape, f_uhz);
         for (c, v) in self.vals.iter_mut().enumerate() {
-            *v = row_off(work.sample(|| sampler.at(c * gen::TABLE_LEN / gen::PREVIEW_COLS)));
+            *v = row_off(work.sample(|| {
+                sampler.at(c * scope_core::gen::TABLE_LEN / scope_core::gen::PREVIEW_COLS)
+            }));
         }
         self.key = Some(Gen { shape, f_uhz, ..Gen::default() });
         &self.vals
     }
 
     /// The cached period when it is the table of (shape, f_uhz).
-    fn get(&self, shape: gen::Shape, f_uhz: u64) -> Option<&[u8; gen::PREVIEW_COLS]> {
+    fn get(
+        &self,
+        shape: scope_core::gen::Shape,
+        f_uhz: u64,
+    ) -> Option<&[u8; scope_core::gen::PREVIEW_COLS]> {
         let want = Gen { shape, f_uhz, ..Gen::default() };
-        self.key.filter(|k| gen::same_table(k, &want)).map(|_| &self.vals)
+        self.key.filter(|k| scope_core::gen::same_table(k, &want)).map(|_| &self.vals)
     }
 }
 
@@ -138,11 +149,11 @@ mod preview_tests {
     /// curve is not one column late.
     #[test]
     fn file_preview_pixel_column_reads_its_own_table_column() {
-        let mut t = gen::TablePreview::new();
-        for i in 0..gen::TABLE_LEN {
+        let mut t = scope_core::gen::TablePreview::new();
+        for i in 0..scope_core::gen::TABLE_LEN {
             // the column the sample belongs to, scrambled so a neighbouring column reads another
             // height
-            let c = i * gen::PREVIEW_COLS / gen::TABLE_LEN;
+            let c = i * scope_core::gen::PREVIEW_COLS / scope_core::gen::TABLE_LEN;
             t.sample(i, ((c * 7 % 256) as u16) << 6);
         }
         t.done(1);
@@ -151,7 +162,7 @@ mod preview_tests {
             spans.clear();
             curve(
                 f,
-                gen::Shape::File(1),
+                scope_core::gen::Shape::File(1),
                 1_000_000_000,
                 &t,
                 &PreviewCache::EMPTY,
@@ -159,7 +170,7 @@ mod preview_tests {
                 |_, px, lo, hi| spans.push((px, lo, hi)),
             );
         });
-        assert_eq!(spans.len(), 2 * gen::PREVIEW_COLS);
+        assert_eq!(spans.len(), 2 * scope_core::gen::PREVIEW_COLS);
         for &(px, lo, hi) in &spans {
             let x = (px - PREVIEW.x0) as usize;
             let y = page::CURVE_BOTTOM - (i64::from(t.col(x)) * page::PREVIEW_H / 255) as i32;

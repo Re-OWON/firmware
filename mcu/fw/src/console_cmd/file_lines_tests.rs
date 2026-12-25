@@ -3,8 +3,8 @@
 use super::file_lines::{FileReply, file_reply};
 use files::refs::RefQuery;
 use files::{FileResult, Outcome, SaveTail};
-use fpgamap::refwave::Info;
-use fpgamap::refwave::Stale;
+use scope_core::refwave::Info;
+use scope_core::refwave::Stale;
 
 fn text(r: impl console::ReplyText) -> String {
     let mut line = console::Line::new();
@@ -66,7 +66,7 @@ fn refs(
     filled: &[(usize, Result<(Info, u32), Stale>)],
     err: Option<&'static str>,
 ) -> String {
-    let mut slots = [Err(Stale::Empty); fpgamap::refwave::SLOTS];
+    let mut slots = [Err(Stale::Empty); scope_core::refwave::SLOTS];
     for (i, s) in filled {
         slots[*i] = *s;
     }

@@ -6,7 +6,7 @@ use settings::calib::LEN;
 /// The master part of the made-up calibration record, zeros behind it.
 fn area() -> [u8; LEN] {
     let (mut a, master) =
-        ([0; LEN], &crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT..]);
+        ([0; LEN], &crate::test_drive::record::TABLE[scope_core::fe::MASTER_SHIFT..]);
     a[..master.len()].copy_from_slice(master);
     a
 }

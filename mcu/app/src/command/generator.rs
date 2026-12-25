@@ -1,8 +1,8 @@
 //! The generator commands of `App`: the settings change that a key, SCPI or the console asked for,
 //! its write to the engine and the screen note of a refused write.
 use super::{App, GenError, Ports};
-use fpgamap::gen::{Gen, GenRegs};
-use fpgamap::gen_settings::{GenSettings, LoadGate, load_gate, type_fallback};
+use scope_core::gen::{Gen, GenRegs};
+use scope_core::gen_settings::{GenSettings, LoadGate, load_gate, type_fallback};
 use ui::gen_screen::{GenNote, GenUi};
 use ui::menu::Key;
 
@@ -16,7 +16,7 @@ fn gen_write<P: Ports>(
     now: &GenSettings,
 ) -> Result<(), GenError> {
     let g = now.gen();
-    let same = fpgamap::gen::same_table(&before.gen(), &g);
+    let same = scope_core::gen::same_table(&before.gen(), &g);
     if now.on {
         if before.on && same { ports.retune_gen(&g) } else { ports.set_gen(Some(&g)).map(|_| ()) }
     } else if before.on {

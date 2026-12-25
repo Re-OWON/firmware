@@ -3,16 +3,16 @@
 //! holds one sample of each channel, in SINGLE two samples of the one channel, with zip the (max,
 //! min) pair of a group; the window counts from the trigger sample.
 use fpga_model::{Fmt, Record, RegFile, Request, Take};
-use fpgamap::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep, TIMEBASES};
-use fpgamap::chan_math::{Lane, Math, Op, display_read};
-use fpgamap::readout::{Holder, ReadOut};
 use fpgamap::regs::{self, Bus, addr};
-use fpgamap::spans::{
-    ChannelLanes, DisplayRead, EMPTY, MathLanes, SPAN_COLS, Span, display_lanes, display_math,
-};
-use fpgamap::take::Partial;
-use fpgamap::trig_align::{Align, Edge};
-use fpgamap::window::{self, ChanY, Mode, Place, Window};
+use fpgamap::spans::{ChannelLanes, DisplayRead, MathLanes, display_lanes, display_math};
+use fpgamap::window;
+use scope_core::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep, TIMEBASES};
+use scope_core::chan_math::{Lane, Math, Op, display_read};
+use scope_core::readout::{Holder, ReadOut};
+use scope_core::spans::{EMPTY, SPAN_COLS, Span};
+use scope_core::start::Partial;
+use scope_core::trig_align::{Align, Edge};
+use scope_core::window::{ChanY, Mode, Place, Window};
 
 type Lanes = [[Span; SPAN_COLS]; 2];
 
@@ -64,7 +64,7 @@ fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Pla
     let readout = ReadOut::new();
     let mut claim = readout.claim(Holder::Shadow).unwrap();
     let mut at = Place::of(acq, roll);
-    let source = window::take_window(win);
+    let source = scope_core::window::take_window(win);
     window::write(&mut b, &source, at);
     window::take(&mut b, &mut claim);
     let part = (0..3)
@@ -93,7 +93,7 @@ fn draw_style(
         &mut b,
         &DisplayRead { win, acq, part, vectors },
         at.single(),
-        window::take_pops(win),
+        scope_core::window::take_pops(win),
         ChannelLanes { on, out: &mut out, y: [ChanY::default(); 2] },
         align,
         None,
@@ -1041,7 +1041,7 @@ fn screen_readout_uses_only_samples_of_the_record() {
                     taken(&b.acq, false, Take::held(vec![b.record.clone()], HELD), &b.win);
                 let (skip, tail) = match part {
                     Partial::Cut { samples, .. } => {
-                        b.win.screen_cut(samples, window::SCREEN_POINTS)
+                        b.win.screen_cut(samples, scope_core::window::SCREEN_POINTS)
                     }
                     _ => (0, 0),
                 };
@@ -1052,18 +1052,18 @@ fn screen_readout_uses_only_samples_of_the_record() {
                     at.single(),
                     &b.win,
                     part.samples(&b.acq),
-                    window::SCREEN_POINTS,
+                    scope_core::window::SCREEN_POINTS,
                     skip,
                     tail,
                     |c| got.push(c),
                 );
                 let code = if at.single() { b.codes[0] } else { b.codes[ch] };
-                assert_eq!(got.len(), window::SCREEN_POINTS - skip - tail);
+                assert_eq!(got.len(), scope_core::window::SCREEN_POINTS - skip - tail);
                 // two points per column; a whole record always gives its 600 points
                 if matches!(part, Partial::Cut { .. }) {
                     let (from, to) = b.columns();
                     assert_eq!(
-                        (skip, window::SCREEN_POINTS - tail),
+                        (skip, scope_core::window::SCREEN_POINTS - tail),
                         (2 * from, 2 * to),
                         "{on:?}, {}",
                         b.what
@@ -1222,8 +1222,8 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
 /// (s - 3) * ratio - place, bin = column / width), and a record that covers a part of the screen never locks. Records
 /// that end `after` samples after the trigger and / or begin `before` samples before it, many phases of the edge.
 fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
-    use fpgamap::hold::{EtsRun, EtsState, Hold};
-    let setup = &fpgamap::start::Setup::default();
+    use scope_core::hold::{EtsRun, EtsState, Hold};
+    let setup = &scope_core::start::Setup::default();
     let run = EtsRun { setup, stopped: false, eligible: true, gain: [1024; 2] };
     let (mut bad, mut cases, mut partial_bins) = (Vec::new(), 0, 0);
     let deep = (0..TIMEBASES as u8)
@@ -1231,13 +1231,13 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
         .filter(|a| a.derive().deep())
         .filter(|a| {
             let win = Window::of(a);
-            matches!(win.interp_source(), Some((src, r)) if r >= fpgamap::hold::ETS_MIN_RATIO && src.win_len as usize <= fpgamap::trig_align::SRC_MAX)
-                && u32::from(win.win_len) == window::COLS
+            matches!(win.interp_source(), Some((src, r)) if r >= scope_core::hold::ETS_MIN_RATIO && src.win_len as usize <= scope_core::trig_align::SRC_MAX)
+                && u32::from(win.win_len) == scope_core::window::COLS
         });
     for a in deep {
         let (t, win) = (a.derive().trig_sample, Window::of(&a));
         let (src, ratio) = win.interp_source().unwrap();
-        let width = if ratio > fpgamap::hold::ETS_WIDE_RATIO { 2 } else { 1 };
+        let width = if ratio > scope_core::hold::ETS_WIDE_RATIO { 2 } else { 1 };
         // (samples before the trigger, after it)
         for &(before, after) in cases_of_record {
             for eighth in -12..=8i32 {
@@ -1257,19 +1257,19 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                     "ratio {ratio}, record {before} before / {after} after the trigger, crossing {eighth}/8"
                 );
                 let (mut b, at, part) = taken(&a, false, Take::held(vec![record], HELD), &win);
-                let window::Samples { lo, hi } = part.samples(&a);
+                let scope_core::window::Samples { lo, hi } = part.samples(&a);
                 assert_eq!(
                     (lo as i32, hi as i32),
                     (t - before, t + after),
                     "{what}: the samples of the record"
                 );
                 // the source as the record gives it, then the phase the display places it with
-                let first = window::take_window(&win).first();
+                let first = scope_core::window::take_window(&win).first();
                 let x: Vec<i8> = (0..i32::from(src.win_len))
                     .map(|k| code((first + k).clamp(t - before, t + after - 1)))
                     .collect();
                 let edge = Edge { level: 0, falling: false };
-                let take = fpgamap::trig_align::Take {
+                let take = scope_core::trig_align::Take {
                     x: &x,
                     win: &win,
                     acq: &a,
@@ -1277,8 +1277,8 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                     edge,
                     vectors: true,
                 };
-                let phase = fpgamap::trig_align::with_place(
-                    fpgamap::trig_align::phase_of(&take),
+                let phase = scope_core::trig_align::with_place(
+                    scope_core::trig_align::phase_of(&take),
                     &take,
                     1024,
                 );
@@ -1290,7 +1290,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                     &mut b,
                     &DisplayRead { win: &win, acq: &a, part, vectors: true },
                     at.single(),
-                    window::take_pops(&win),
+                    scope_core::window::take_pops(&win),
                     ChannelLanes { on: [true; 2], out: &mut out, y: [ChanY::default(); 2] },
                     &mut align,
                     Some((&mut hold, run)),

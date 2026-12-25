@@ -7,8 +7,8 @@ use crate::main_screen::{
 };
 use crate::screen::{Decoded, Overlay, Page, Screen};
 use crate::{Frame, cursor, gen_screen, main_screen, menu, note, refs};
-use fpgamap::channel::ChannelId;
-use fpgamap::start::Setup;
+use scope_core::channel::ChannelId;
+use scope_core::start::Setup;
 
 /// The owned state of a screen except the menu and the user's settings (each caller varies those per picture).
 pub struct Fixture {
@@ -16,12 +16,12 @@ pub struct Fixture {
     pub shown: Setup,
     pub gen: gen_screen::GenSettings,
     pub gen_ui: gen_screen::GenUi,
-    pub arb_table: fpgamap::gen::TablePreview,
+    pub arb_table: scope_core::gen::TablePreview,
     /// Empty unless a caller fills it (`gen_preview.update(&gen)`); empty = the bands sample the curve.
     pub gen_preview: gen_screen::PreviewCache,
     pub dmm_ui: dmm::Session,
     pub meas: crate::screen::MeasShown,
-    pub stats: fpgamap::measure::Stats,
+    pub stats: scope_core::measure::Stats,
     pub note: note::Note,
 }
 
@@ -32,19 +32,19 @@ impl Default for Fixture {
             shown: Setup::default(),
             gen: gen_screen::GenSettings::default(),
             gen_ui: gen_screen::GenUi::default(),
-            arb_table: fpgamap::gen::TablePreview::new(),
+            arb_table: scope_core::gen::TablePreview::new(),
             gen_preview: gen_screen::PreviewCache::EMPTY,
             dmm_ui: dmm::Session::default(),
             meas: crate::screen::MeasShown::NEW,
-            stats: fpgamap::measure::Stats::new(),
+            stats: scope_core::measure::Stats::new(),
             note: note::Note::default(),
         }
     }
 }
 
 /// The peak (`bin`, dBFS `code`) of a finished run of the shown view.
-pub fn run_peak(bin: u16, code: i16) -> Option<fpgamap::fft::RunPeak> {
-    Some(fpgamap::fft::RunPeak { peak: fpgamap::fft::Peak { bin, code }, of_view: true })
+pub fn run_peak(bin: u16, code: i16) -> Option<scope_core::fft::RunPeak> {
+    Some(scope_core::fft::RunPeak { peak: scope_core::fft::Peak { bin, code }, of_view: true })
 }
 
 impl Fixture {
@@ -81,7 +81,7 @@ impl Fixture {
             },
             triggered: true,
             trig_means: [0, 0],
-            ets: fpgamap::hold::EtsState::Off,
+            ets: scope_core::hold::EtsState::Off,
             fft: crate::screen::FftShown::default(),
             refs: refs::RefShown::default(),
             overlay,
@@ -93,13 +93,13 @@ impl Fixture {
 
 /// The main screen with the arrow focus `focus`: CH2 at +2 div, trigger level +1 div, 500 us/div;
 /// the demo scene of `uirender --focus`.
-pub fn focus_demo(f: &mut Frame, focus: fpgamap::focus::Focus) {
+pub fn focus_demo(f: &mut Frame, focus: scope_core::focus::Focus) {
     let ch =
         LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
     let inp = LiveInput {
-        acq_mode: fpgamap::start::AcqMode::Sample,
+        acq_mode: scope_core::start::AcqMode::Sample,
         acq_lp: false,
-        ets: fpgamap::hold::EtsState::Off,
+        ets: scope_core::hold::EtsState::Off,
         running: true,
         status: Status::Auto,
         roll: false,

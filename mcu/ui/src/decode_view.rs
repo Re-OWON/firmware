@@ -26,10 +26,10 @@ use crate::draw::{Area, hline, rect, text, text_width};
 use crate::menu::Menu;
 use crate::text::Text24;
 use crate::{Code, Frame, palette};
-use fpgamap::decode_job::Idle;
-use fpgamap::decode_menu::{self, DecodeOptions};
-use fpgamap::decode_text;
-use fpgamap::decode_uart::{Entry, Fault};
+use scope_core::decode_job::Idle;
+use scope_core::decode_menu::{self, DecodeOptions};
+use scope_core::decode_text;
+use scope_core::decode_uart::{Entry, Fault};
 
 /// The bus row (14 rows).
 pub const ROW_TOP: i32 = 179;

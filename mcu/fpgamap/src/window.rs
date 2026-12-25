@@ -1,8 +1,8 @@
 //! The bus sequences of `scope_core::window` (the model and the pure parts are there; re-exported here).
-pub use scope_core::window::*;
+use scope_core::window::*;
 
-use crate::readout::Claim;
 use crate::{Bus, regs};
+use scope_core::readout::Claim;
 
 // `take`, `ready`, `release` and `rewindow` do not read their claim. It is the proof that the
 // caller holds the read-out, whose one take in the FPGA they act on.
@@ -39,8 +39,8 @@ pub fn release<B: Bus>(bus: &mut B, _claim: &mut Claim<'_>) {
 
 /// Re-window (the register map 0x5B): the claimed record of the host take again, through the window
 /// rows as now written (READY drops, then rises with the new window); no new take, so a run-mode
-/// reader reads one record per claim (take::Plan). Without a claim the FPGA does nothing (READY
-/// never comes).
+/// reader reads one record per claim (scope_core::take::Plan). Without a claim the FPGA does
+/// nothing (READY never comes).
 pub fn rewindow<B: Bus>(bus: &mut B, _claim: &mut Claim<'_>) {
     bus.strobe_word(regs::CMD_REWINDOW, 1);
 }
@@ -66,9 +66,10 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
     }
 }
 
-/// The pops [from, to) of the `count` source pops of `win` that are samples of the `record` (`take::Partial::samples`);
-/// the others are held copies (`pop_source`). Without a sample of the record in the source all pops (as read, none shown).
-/// Also the bound of the ETS bins' feed (`spans::display_lanes`): a held copy fills no bin.
+/// The pops [from, to) of the `count` source pops of `win` that are samples of the `record`
+/// (`scope_core::start::Partial::samples`); the others are held copies (`pop_source`). Without a
+/// sample of the record in the source all pops (as read, none shown). Also the bound of the ETS
+/// bins' feed (`spans::display_lanes`): a held copy fills no bin.
 #[inline(always)]
 pub fn record_pops(win: &Window, record: Samples, count: u16) -> (i32, i32) {
     let (first, count_i) = (take_window(win).first(), i32::from(count));
@@ -78,12 +79,14 @@ pub fn record_pops(win: &Window, record: Samples, count: u16) -> (i32, i32) {
 }
 
 /// `pop_points` of the PASS source of the INTERP window `win`, with the samples `record` of its record
-/// (`take::Partial::samples`): the points before the first sample of the record take the value of that one, those after
-/// its last sample the value of the last. The ring holds an old record there, and the 8 taps of an interpolated point,
-/// the search for the crossing and the ETS bins reach up to 7 samples past the window, so also a whole record with its
-/// window at the end of the pan range has such points. A held value and not no point: the points next to the border are
-/// between samples of the record and are to be drawn; the masks (`take::Partial::mask`, `Window::screen_cut`) leave out
-/// the points outside the record. Without any sample of the record in the source the points come as read (none is shown).
+/// (`scope_core::start::Partial::samples`): the points before the first sample of the record take
+/// the value of that one, those after its last sample the value of the last. The ring holds an old
+/// record there, and the 8 taps of an interpolated point, the search for the crossing and the ETS
+/// bins reach up to 7 samples past the window, so also a whole record with its window at the end of
+/// the pan range has such points. A held value and not no point: the points next to the border are
+/// between samples of the record and are to be drawn; the masks
+/// (`scope_core::start::Partial::mask`, `Window::screen_cut`) leave out the points outside the
+/// record. Without any sample of the record in the source the points come as read (none is shown).
 /// The one place of this rule: the display (spans) and the screen read-out (`window_points`).
 #[inline(always)]
 pub fn pop_source<B: Bus>(
@@ -117,10 +120,11 @@ pub fn pop_source<B: Bus>(
 
 /// The points of both lanes (`pop_points`) of window `win` from `count` pops per lane of a READY take of
 /// `take_window(win)`, in order: PASS / ZIP = as read (ZIP: the (max, min) pairs), INTERP = the 8-tap MCU
-/// interpolation of the PASS source (`pop_source` with the samples `record` of the record, `take::Partial::samples`;
-/// `interp::Shift`; the first win_len outputs after the nominal skip). With count =
-/// take_pops(win) exactly win_len points. One implementation for the display (spans) and the screen read-out
-/// (`screen_points_cut`); inlined into each caller (its own section: the display's hot, the screen's cold).
+/// interpolation of the PASS source (`pop_source` with the samples `record` of the record,
+/// `scope_core::start::Partial::samples`; `interp::Shift`; the first win_len outputs after the
+/// nominal skip). With count = take_pops(win) exactly win_len points. One implementation for the
+/// display (spans) and the screen read-out (`screen_points_cut`); inlined into each caller (its own
+/// section: the display's hot, the screen's cold).
 #[inline(always)]
 pub fn window_points<B: Bus>(
     bus: &mut B,
@@ -133,10 +137,10 @@ pub fn window_points<B: Bus>(
     match win.interp_source() {
         None => pop_points(bus, single, count, f),
         Some((_, ratio)) => {
-            let mut sh = crate::interp::Shift::<2>::with_skip(
+            let mut sh = scope_core::interp::Shift::<2>::with_skip(
                 ratio,
                 win.win_len,
-                crate::trig_align::nominal_skip(win, ratio),
+                scope_core::trig_align::nominal_skip(win, ratio),
             );
             pop_source(bus, single, win, record, count, |v| sh.push(v, &mut f));
         }
@@ -145,7 +149,7 @@ pub fn window_points<B: Bus>(
 
 /// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`;
 /// `single` = the record format, `Place`; `record` = the samples of the record,
-/// `take::Partial::samples`) as `points` screen points; the caller releases the
+/// `scope_core::start::Partial::samples`) as `points` screen points; the caller releases the
 /// take. The window's win_len points
 /// (`window_points`: INTERP = the MCU interpolation of the PASS source take, as the display draws
 /// it) map to the `points` nearest-left: point k = window point k * win_len / points (a ZIP
@@ -260,7 +264,7 @@ mod tests {
             vec![(addr::ZIP_M1, 0), (addr::WIN_OFFSET, 5), (addr::WIN_WORDS, 151)]
         );
         // record takes read from the record start: measure / FFT / T1 read the record from its first element
-        assert_eq!(crate::take::record_window(4000).first(), 0);
+        assert_eq!(scope_core::take::record_window(4000).first(), 0);
         let mut b = RegFile::default();
         Render::default().write(&mut b);
         // XY block rows: ch1 off/scale/pos, ch2, XY_ON last.
@@ -295,7 +299,8 @@ mod tests {
         ] {
             for (status, takes) in [(STOPPED, false), (STOPPED | DONE_ANY, true)] {
                 let mut b = RegFile::with(Status::ready(status));
-                let mut claim = crate::readout::test_claim(crate::readout::Holder::Console);
+                let mut claim =
+                    scope_core::readout::test_claim(scope_core::readout::Holder::Console);
                 assert_eq!(
                     screen_take(&mut b, &take_window(&display), at, false, &mut claim),
                     takes
@@ -325,7 +330,7 @@ mod tests {
                 take_record(
                     &mut b,
                     scan,
-                    &mut crate::readout::test_claim(crate::readout::Holder::Console)
+                    &mut scope_core::readout::test_claim(scope_core::readout::Holder::Console)
                 ),
                 took,
                 "{what}"

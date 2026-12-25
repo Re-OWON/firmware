@@ -259,8 +259,8 @@ fn allow_and_a_replug_end_the_latch_and_the_next_session_writes() {
 /// restore writes it).
 fn calibration() -> [u8; settings::calib::LEN] {
     let mut a = [0x5A; settings::calib::LEN];
-    let master =
-        &crate::test_drive::record::TABLE[fpgamap::fe::MASTER_SHIFT..][..fpgamap::fe::MASTER_LEN];
+    let master = &crate::test_drive::record::TABLE[scope_core::fe::MASTER_SHIFT..]
+        [..scope_core::fe::MASTER_LEN];
     a[..master.len()].copy_from_slice(master);
     a
 }

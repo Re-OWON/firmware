@@ -230,8 +230,8 @@ impl<'a> FramePump<'a> {
 pub(crate) fn frame_dump(
     frame: &mut ui::Frame,
     draw: &mut dyn FnMut(&mut ui::Frame),
-    spans: &[[fpgamap::spans::Span; fpgamap::spans::SPAN_COLS]; 2],
-    lane2: &[fpgamap::spans::Span; fpgamap::spans::SPAN_COLS],
+    spans: &[[scope_core::spans::Span; scope_core::spans::SPAN_COLS]; 2],
+    lane2: &[scope_core::spans::Span; scope_core::spans::SPAN_COLS],
     end: fpgamap::glass::frame_dump::End,
     cdc_tx: &mut crate::cdc_tx::TxQueue,
     usb: HeldUsb<'_>,
@@ -479,10 +479,10 @@ pub(crate) fn focus_query(
     menu: &ui::menu::Menu,
     settings: &ui::menu::UserSettings,
 ) {
-    use fpgamap::focus::Focus;
+    use scope_core::focus::Focus;
     let name = match menu.focus(settings) {
-        Focus::Channel(fpgamap::channel::ChannelId::Ch1) => "CH1",
-        Focus::Channel(fpgamap::channel::ChannelId::Ch2) => "CH2",
+        Focus::Channel(scope_core::channel::ChannelId::Ch1) => "CH1",
+        Focus::Channel(scope_core::channel::ChannelId::Ch2) => "CH2",
         Focus::Horizontal => "HOR",
         Focus::Trigger => "TRIG",
         Focus::Cursor => "CURSOR",

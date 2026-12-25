@@ -9,11 +9,11 @@ use crate::{
     main_screen, measure_view, menu, note, readouts, refs, screens,
 };
 use core::cell::Cell;
-use fpgamap::fft::{Peak, RunPeak, Unit};
-use fpgamap::hold::MaskCounts;
-use fpgamap::measure::{Kind, Source, Value};
-use fpgamap::start::Setup;
-use fpgamap::user::Probe;
+use scope_core::fft::{Peak, RunPeak, Unit};
+use scope_core::hold::MaskCounts;
+use scope_core::measure::{Kind, Source, Value};
+use scope_core::start::Setup;
+use scope_core::user::Probe;
 
 mod drawn;
 pub use drawn::{Drawn, FftMemo, dirty};
@@ -71,8 +71,8 @@ impl<A> Overlay<A> {
 /// THE page rule (fw `pass::screen::screen_view!` and the note reader `pass::notes::shown_note`): a `SCREEN n` test
 /// screen in range (index into `screens::ALL`) beats the mode's page; none or out of range = the mode's live page.
 #[inline(never)] // one body for every `screen_view!`
-pub fn page(test_screen: Option<usize>, mode: fpgamap::instrument::Mode) -> Page {
-    use fpgamap::instrument::Mode;
+pub fn page(test_screen: Option<usize>, mode: scope_core::instrument::Mode) -> Page {
+    use scope_core::instrument::Mode;
     match test_screen.filter(|&n| n < screens::ALL.len()) {
         Some(n) => Page::Test(n),
         None => match mode {
@@ -153,7 +153,7 @@ pub struct Screen<'a> {
     pub gen: &'a gen_screen::GenSettings,
     pub gen_ui: &'a gen_screen::GenUi,
     /// The loaded file table of the GEN preview (fw: files::arb::ArbLoad::preview).
-    pub arb_table: &'a fpgamap::gen::TablePreview,
+    pub arb_table: &'a scope_core::gen::TablePreview,
     /// The preview curve of the shown setting, filled before the band draw (fw: UiState::gen_preview,
     /// `PreviewCache::update` each pass); a cache of another setting is not read (the band draw then fills its own).
     pub gen_preview: &'a gen_screen::PreviewCache,
@@ -165,19 +165,20 @@ pub struct Screen<'a> {
     /// The measurement values (drawn while they are of the Source).
     pub meas_values: &'a MeasShown,
     /// The statistics of the Source's 12 kinds (Show = Stats).
-    pub meas_stats: &'a fpgamap::measure::Stats,
+    pub meas_stats: &'a scope_core::measure::Stats,
     pub power: main_screen::PowerInput,
     pub triggered: bool,
     pub trig_means: [i32; 2],
     /// The Acquisition ETS state of the shadow's Hold (Shadow::ets_state; Off while Sample / Peak / HiRes).
-    pub ets: fpgamap::hold::EtsState,
+    pub ets: scope_core::hold::EtsState,
     pub fft: FftShown,
     pub refs: refs::RefShown,
     pub overlay: Overlay<about::About<'a>>,
     /// The note line, drawn last in every page.
     pub note: &'a note::Note,
     /// The held record's decoded bytes of the shown window, their window samples per plot column x 256
-    /// (fpgamap::decode_job::DecodeJob::entries) and the job's change stamp (the bus row's redraw).
+    /// (scope_core::decode_job::DecodeJob::entries) and the job's change stamp (the bus row's
+    /// redraw).
     pub decode: Decoded<'a>,
 }
 
@@ -185,7 +186,7 @@ pub struct Screen<'a> {
 #[derive(Clone, Default)]
 pub struct FftShown {
     /// None = the FFT was never set.
-    pub cfg: Option<fpgamap::fft::Fft>,
+    pub cfg: Option<scope_core::fft::Fft>,
     /// The peak of the last finished run.
     pub peak: Option<RunPeak>,
     /// The peak of each CH1+CH2 view trace (Shadow::fft_lane_peaks).
@@ -209,20 +210,20 @@ impl FftShown {
 pub struct LaneTable {
     /// The trace's index (`fft_label::FftLabel::table_lane`).
     pub lane: usize,
-    pub table: fpgamap::fft_peaks::PeakTable,
+    pub table: scope_core::fft_peaks::PeakTable,
 }
 
 /// The decode list the bus row draws (`NONE` = no list: RUN, decode Off, a decode not finished).
 #[derive(Clone, Copy, Debug)]
 pub struct Decoded<'a> {
-    pub entries: &'a [fpgamap::decode_uart::Entry],
+    pub entries: &'a [scope_core::decode_uart::Entry],
     /// Entry indices count from the window's first sample (span first = 0).
     pub per_px_q8: u32,
     pub stamp: u32,
     /// Why the job has no key (the last decode pass; None = it has one): the bus row's reason text.
-    pub idle: Option<fpgamap::decode_job::Idle>,
+    pub idle: Option<scope_core::decode_job::Idle>,
     /// The event list's page (DecodeJob::page; None = no list key or decoding): the table (event_list).
-    pub page: Option<fpgamap::decode_job::Page<'a>>,
+    pub page: Option<scope_core::decode_job::Page<'a>>,
 }
 
 impl Decoded<'_> {
@@ -270,7 +271,7 @@ fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>>
         held,
         v.menu.list_cursor(),
         v.decode.page,
-        v.decode.idle == Some(fpgamap::decode_job::Idle::Rate),
+        v.decode.idle == Some(scope_core::decode_job::Idle::Rate),
         trig_sample,
     )
 }
@@ -281,7 +282,7 @@ fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>>
 fn decode_len_key(v: &Screen<'_>, held: bool) -> usize {
     // the entry count takes the low 8 bits of the key
     const _: () =
-        assert!(fpgamap::decode_list::MAX_ENTRIES < 256, "the key keeps the count in 8 bits");
+        assert!(scope_core::decode_list::MAX_ENTRIES < 256, "the key keeps the count in 8 bits");
     let list = event_list::drawn_key(&list_view(v, held))
         .map_or(0, |(sel, done)| ((sel as usize + 1) << 1) | usize::from(done.is_some()));
     v.decode.entries.len() | (list << 8)
@@ -325,7 +326,7 @@ fn scope_live<'a>(
     let run = RunMarks { started: v.running, held, triggered: v.triggered };
     let mut inp = live_input(v.menu, v.user, v.shown, run, v.power, v.trig_means);
     // ETS chosen: the shadow's state (Off = not yet started: filling)
-    if inp.ets != fpgamap::hold::EtsState::Off && v.ets != fpgamap::hold::EtsState::Off {
+    if inp.ets != scope_core::hold::EtsState::Off && v.ets != scope_core::hold::EtsState::Off {
         inp.ets = v.ets;
     }
     main_screen::live_through(&inp, text, blocks, work)
@@ -368,7 +369,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             let math_label = math_label(user, shown, v.fft.is_on());
             fft_label::draw_math(
                 frame,
-                fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
+                scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
                 math_label,
                 user.probe(0).amp() && user.probe(1).amp(),
                 work,
@@ -482,7 +483,7 @@ pub fn math_label(
     user: &menu::UserSettings,
     shown: &Setup,
     fft_on: bool,
-) -> Option<fpgamap::chan_math::Unit> {
+) -> Option<scope_core::chan_math::Unit> {
     if fft_on { None } else { user.math_unit(shown) }
 }
 
@@ -492,11 +493,11 @@ pub fn math_label(
 pub struct LabelInputs {
     /// The view config; a CH1+CH2 source always with the same turn (the turn changes with every take
     /// and is not shown).
-    view: fpgamap::fft::Fft,
+    view: scope_core::fft::Fft,
     /// What the sample rate follows from (`rate_milli_sps`), as the shown setup holds it: the rate
     /// itself is built only when the label is.
     tb: u8,
-    depth: fpgamap::acq::Depth,
+    depth: scope_core::acq::Depth,
     ch_on: [bool; 2],
     /// The channels' ranges and probes: the dBV level offset.
     range: [u8; 2],
@@ -513,7 +514,7 @@ impl LabelInputs {
     /// The label's inputs at the shown setup and probes; None = the FFT was never set: no
     /// label.
     pub fn new(shown: &Setup, probe: [Probe; 2], fft: &FftShown) -> Option<LabelInputs> {
-        use fpgamap::fft::Source;
+        use scope_core::fft::Source;
         let mut view = fft.cfg?;
         if view.source.is_both() {
             view.source = Source::Both { next_ch2: false };
@@ -539,11 +540,11 @@ impl LabelInputs {
     /// The sample rate of the shown setup (`AcqDerived::rate_index`: the time base, the depth and
     /// the channels on; the other fields do not enter it).
     fn rate_milli_sps(&self) -> u64 {
-        fpgamap::acq::Acq {
+        scope_core::acq::Acq {
             tb: self.tb,
             depth: self.depth,
             ch_on: self.ch_on,
-            mode: fpgamap::acq::AcqMode::Sample,
+            mode: scope_core::acq::AcqMode::Sample,
             split: 0,
             seg_choice: 0,
             lp: 0,
@@ -586,13 +587,13 @@ fn probes(user: &menu::UserSettings) -> [Probe; 2] {
 #[inline(never)]
 pub fn fft_table(
     shown: &Setup,
-    cfg: Option<fpgamap::fft::Fft>,
-    traces: &[fpgamap::fft_view::Trace; 2],
+    cfg: Option<scope_core::fft::Fft>,
+    traces: &[scope_core::fft_view::Trace; 2],
 ) -> Option<LaneTable> {
     let c = cfg.filter(|c| c.on && c.peaks)?;
     let lane = fft_label::FftLabel::table_lane(&c, [shown.ch[0].on, shown.ch[1].on], traces);
     let rate = shown.acq().derive().rate_milli_sps();
-    Some(LaneTable { lane, table: fpgamap::fft_peaks::build(&traces[lane], &c, rate) })
+    Some(LaneTable { lane, table: scope_core::fft_peaks::build(&traces[lane], &c, rate) })
 }
 
 /// The FFT label of a pass (label, range text and `FFT?`); None = FFT off. The plain one, or with the
@@ -634,7 +635,7 @@ pub fn live_input(
     use main_screen::LiveChannel;
     let acq = s.acq();
     let roll = acq.roll(s.sweep, s.xy);
-    let win = fpgamap::window::Window::at(&acq, s.h_pos_ps);
+    let win = scope_core::window::Window::at(&acq, s.h_pos_ps);
     let channel = |c: usize| LiveChannel {
         on: s.ch[c].on,
         coupling: s.ch[c].coupling,
@@ -645,21 +646,25 @@ pub fn live_input(
     main_screen::LiveInput {
         acq_mode: s.mode,
         acq_lp: s.seg_lp.lp() != 0,
-        ets: if user.ets() { fpgamap::hold::EtsState::Fill } else { fpgamap::hold::EtsState::Off },
+        ets: if user.ets() {
+            scope_core::hold::EtsState::Fill
+        } else {
+            scope_core::hold::EtsState::Off
+        },
         running: run.started && !run.held,
-        status: crate::main_screen::Status::of(fpgamap::instrument::StatusFacts {
+        status: crate::main_screen::Status::of(scope_core::instrument::StatusFacts {
             stopped: run.started && run.held,
-            single: s.sweep == fpgamap::acq::Sweep::Single,
-            auto_sweep: s.sweep == fpgamap::acq::Sweep::Auto,
+            single: s.sweep == scope_core::acq::Sweep::Single,
+            auto_sweep: s.sweep == scope_core::acq::Sweep::Auto,
             triggered: run.triggered,
             roll,
         }),
         roll,
-        tb_label: fpgamap::acq::TB_LABEL[tb_index(s)],
+        tb_label: scope_core::acq::TB_LABEL[tb_index(s)],
         ch: [channel(0), channel(1)],
         rate_milli_sps: acq.derive().rate_milli_sps(),
         trig_source: s.trig_channel(),
-        rising: s.slope == fpgamap::acq::Slope::Rising,
+        rising: s.slope == scope_core::acq::Slope::Rising,
         trig_level_px: s.trig_level_px,
         trig_ac: trig_ac(user),
         trig_mean_px: trig_means[s.trig_channel().index()],
@@ -678,23 +683,23 @@ pub fn live_input(
 /// The timebase index of the shown setup, clamped to the table (one rule for the chrome label, the chrome scale and the
 /// cursor readouts).
 fn tb_index(s: &Setup) -> usize {
-    (s.tb as usize).min(fpgamap::acq::TB_LABEL.len() - 1)
+    (s.tb as usize).min(scope_core::acq::TB_LABEL.len() - 1)
 }
 
 /// Picoseconds per division of the shown setup's timebase.
 fn tb_ps(s: &Setup) -> u64 {
-    fpgamap::acq::tb_ns(tb_index(s)) * 1000
+    scope_core::acq::tb_ns(tb_index(s)) * 1000
 }
 
 /// Volts/div of channel `c` at the probe tip in uV: VDIV_UV is at the BNC, x the menu PROBE factor (1X / 10X;
 /// as the csv does it in csv_io).
 pub fn tip_vdiv_uv(user: &menu::UserSettings, s: &Setup, c: usize) -> u64 {
-    let r = (s.ch[c].range as usize).min(fpgamap::fe::VDIV_UV.len() - 1);
-    u64::from(fpgamap::fe::VDIV_UV[r]) * u64::from(user.probe(c).factor())
+    let r = (s.ch[c].range as usize).min(scope_core::fe::VDIV_UV.len() - 1);
+    u64::from(scope_core::fe::VDIV_UV[r]) * u64::from(user.probe(c).factor())
 }
 
 /// The Measure > FFT items' options of the FFT view config (no view yet = the power-up view's).
-pub fn fft_items(cfg: Option<fpgamap::fft::Fft>) -> fpgamap::fft::MenuOptions {
+pub fn fft_items(cfg: Option<scope_core::fft::Fft>) -> scope_core::fft::MenuOptions {
     cfg.unwrap_or_default().menu_options()
 }
 

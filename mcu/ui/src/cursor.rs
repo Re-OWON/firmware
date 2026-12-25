@@ -15,7 +15,7 @@ use core::fmt::Write;
 use embedded_graphics::mono_font::{MonoTextStyleBuilder, ascii::FONT_5X8};
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::{Baseline, Text};
-use fpgamap::channel::ChannelId;
+use scope_core::channel::ChannelId;
 
 /// Screen pixels per division (the FPGA grid, crate::draw::KEY_AREA = 12 x 8 divisions + frame lines).
 pub const PX_PER_DIV: i32 = 25;
@@ -111,8 +111,9 @@ impl Default for Cursors {
 impl Cursors {
     /// An arrow key the menu ignored, for the press (`repeat` 0) or an auto-repeat of a held key (true = a line moved,
     /// redraw): one press = one pixel, a held key steps
-    /// `fpgamap::focus::step_mult(repeat)` pixels (8 div held take about 2.5 s). A step that would leave the range
-    /// stops at the range end (AB: at the end of the first line to arrive, the distance kept).
+    /// `scope_core::focus::step_mult(repeat)` pixels (8 div held take about 2.5 s). A step that
+    /// would leave the range stops at the range end (AB: at the end of the first line to arrive,
+    /// the distance kept).
     pub fn key_repeat(&mut self, kind: Kind, active: Active, key: Key, repeat: u16) -> bool {
         let (pos, lo, hi, dir) = match (kind, key) {
             (Kind::Volt(_), Key::Up) => (&mut self.rows, ROW_MIN, ROW_MAX, -1),
@@ -128,7 +129,7 @@ impl Cursors {
             .map(|&i| if dir < 0 { pos[i] - lo } else { hi - pos[i] })
             .min()
             .unwrap_or(0);
-        let step = fpgamap::focus::step_mult(repeat).min(room);
+        let step = scope_core::focus::step_mult(repeat).min(room);
         if step <= 0 {
             return false;
         }

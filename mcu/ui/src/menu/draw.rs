@@ -90,7 +90,7 @@ pub struct MenuView {
 }
 
 /// The menu bar's view of the menu `m` with the settings `u` and the FFT menu options `fft`.
-pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuView {
+pub fn view(m: &Menu, u: &UserSettings, fft: scope_core::fft::MenuOptions) -> MenuView {
     let Some((def, page)) = m.current() else { return MenuView { open: None } };
     let ch = match def.id {
         MenuId::Ch1 => Some(0),
@@ -118,7 +118,7 @@ pub fn view(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions) -> MenuV
 struct Shown<'a> {
     m: &'a Menu,
     u: &'a UserSettings,
-    fft: fpgamap::fft::MenuOptions,
+    fft: scope_core::fft::MenuOptions,
     def: &'a MenuDef,
     page: (u8, u8),
 }
@@ -219,7 +219,7 @@ fn choice_entries(
 }
 
 /// The option index the Field `item` shows.
-fn field_value(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions, item: Field) -> u8 {
+fn field_value(m: &Menu, u: &UserSettings, fft: scope_core::fft::MenuOptions, item: Field) -> u8 {
     match item {
         Field::Fft(i) => i.get(fft),
         Field::Decode(i) => i.get(u.decode()),
@@ -241,7 +241,7 @@ fn field_value(m: &Menu, u: &UserSettings, fft: fpgamap::fft::MenuOptions, item:
 /// note on Hold.
 fn field_note(m: &Menu, item: Field) -> Option<&'static str> {
     match item {
-        Field::Math | Field::Trend | Field::Fft(fpgamap::fft::MenuItem::OnOff) => {
+        Field::Math | Field::Trend | Field::Fft(scope_core::fft::MenuItem::OnOff) => {
             m.note(Act::Lane1)
         }
         Field::Hold => m.note(Act::Hold),
@@ -323,7 +323,7 @@ pub(crate) fn panel_frame(f: &mut Frame, title: &str) {
     text(f, title, PANEL_TEXT_X, PANEL_TITLE_Y, palette::GREEN);
 }
 
-pub(crate) use fpgamap::slow_str;
+pub(crate) use scope_core::slow_str;
 
 /// The armed key of the open page asks: title, consequence lines and "Fn: confirm   Return: cancel".
 // Cold (a prompt is up): own section, kept out of the fast-flash hot patterns (fw memory.x T4).

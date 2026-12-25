@@ -9,7 +9,7 @@ impl Menu {
     pub(super) fn slot_press(
         &mut self,
         u: &mut UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         at: (&'static MenuDef, u8),
         slot: u8,
         now_ms: u32,
@@ -118,7 +118,7 @@ impl Menu {
     fn open_sub(
         &mut self,
         u: &UserSettings,
-        fft: fpgamap::fft::MenuOptions,
+        fft: scope_core::fft::MenuOptions,
         menu: &'static MenuDef,
     ) -> Event {
         let l = self.level();
@@ -128,12 +128,14 @@ impl Menu {
         }
         if menu.id == MenuId::Cursor {
             let type_on = u.cursor_type_on();
-            self.focus = self.focus.after(fpgamap::focus::FocusEvent::CursorMenuOpened { type_on });
+            self.focus =
+                self.focus.after(scope_core::focus::FocusEvent::CursorMenuOpened { type_on });
         }
         if menu.id == MenuId::MeasureFft {
             // Measure > FFT opened while FFT is On -> focus FFT
-            self.focus =
-                self.focus.after(fpgamap::focus::FocusEvent::FftMenuOpened { fft_on: fft_on(fft) });
+            self.focus = self
+                .focus
+                .after(scope_core::focus::FocusEvent::FftMenuOpened { fft_on: fft_on(fft) });
         }
         Event::Redraw
     }

@@ -27,7 +27,7 @@ pub struct GenView {
     /// Output state (top bar): on, off, or off with the note why it went off.
     pub(super) out: Output,
     /// Preview shape and frequency.
-    pub(super) shape: gen::Shape,
+    pub(super) shape: scope_core::gen::Shape,
     pub(super) f_uhz: u64,
     /// The visible window of the rows (`window`), `n_rows` of them, `sel` relative to its top.
     pub(super) rows: [RowView; MAX_ROWS],

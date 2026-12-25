@@ -75,7 +75,7 @@ fn wait_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) -> Option<usize> {
     match usb.instrument.suspended.start(ms) {
         Some(Need::Record { ch }) => return Some(ch),
         Some(Need::Page { page, list: true }) => {
-            let list_cursor = fpgamap::decode_table::Cursor::first_of(page);
+            let list_cursor = scope_core::decode_table::Cursor::first_of(page);
             ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(list_cursor));
         }
         Some(Need::Room { .. }) if usb.scpi.owner() == Some(scpi::Transport::Usbtmc) => {
@@ -223,7 +223,7 @@ fn usb_resume_read(
 mod tests {
     use super::screen_start;
     use crate::console_cmd::host_harness::{Harness, drive_with};
-    use fpgamap::readout::Holder;
+    use scope_core::readout::Holder;
 
     /// FWA-112: the screen read-out of a CHn? that follows a `:DECode:DATA?` in one message (the
     /// resume path of `usb_resume_read`) starts while a shadow run holds the read-out.

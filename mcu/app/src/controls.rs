@@ -13,15 +13,15 @@
 //! larger :HORizontal:OFFSet?); a press moves 5 px (0.2 div).
 use crate::command::FftView;
 use crate::timers::reached;
-use fpgamap::acq::{TIMEBASES, tb_ns};
-use fpgamap::channel::ChannelId;
-use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
-use fpgamap::fft::{self, Fft, MenuItem, MenuOptions};
-use fpgamap::focus::*;
-use fpgamap::measure::Update;
-use fpgamap::num::{div_round, div_round_i128};
-use fpgamap::start::Setup;
-use fpgamap::window::{COLS, DIVS, Window, shift_samples};
+use scope_core::acq::{TIMEBASES, tb_ns};
+use scope_core::channel::ChannelId;
+use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
+use scope_core::fft::{self, Fft, MenuItem, MenuOptions};
+use scope_core::focus::*;
+use scope_core::measure::Update;
+use scope_core::num::{div_round, div_round_i128};
+use scope_core::start::Setup;
+use scope_core::window::{COLS, DIVS, Window, shift_samples};
 use ui::menu::{Key, Menu, UserSettings};
 
 /// Pixels per press of a position / level key (0.2 div; see the module text).
@@ -46,7 +46,7 @@ pub fn level_ref(s: &Setup, means: Means) -> i32 {
 /// the FFT size (`fft_depth`); the menu's depth comes back when the view is off.
 pub fn apply_menu(s: &mut Setup, choices: &AcqChoices, means: Means) -> bool {
     let was = *s;
-    fpgamap::user::put_choices(s, choices);
+    scope_core::user::put_choices(s, choices);
     clamp_ranges(s, means);
     *s != was
 }
@@ -120,7 +120,7 @@ impl CentreWait {
     /// itself; a record is ~13.1 div x timebase), at most `READY_MAX_MS`. A flat 1000 ms gave
     /// "No signal" before the first record at 100 ms/div and slower.
     fn wait_ms(s: &Setup) -> u32 {
-        (1000 + 2 * s.acq().record_ms()).min(u64::from(fpgamap::acq::READY_MAX_MS)) as u32
+        (1000 + 2 * s.acq().record_ms()).min(u64::from(scope_core::acq::READY_MAX_MS)) as u32
     }
 
     /// Ends the wait without a note: a key, or a remote stop or setup change (the record it waited
@@ -360,7 +360,7 @@ pub fn chord_of_key(key: Key) -> Option<ChordKey> {
 /// record depth = the FFT size (apply_menu), so the record is never deep.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> AcqChoices {
-    let fft = view.fft_view().filter(|f| f.on).map(|f| fpgamap::take::fft_take_size(f.points()));
+    let fft = view.fft_view().filter(|f| f.on).map(|f| scope_core::take::fft_take_size(f.points()));
     choices_under(settings, view.depth(), fft)
 }
 
@@ -369,8 +369,8 @@ pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> A
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn choices_under(
     settings: &UserSettings,
-    depth: Option<fpgamap::acq::Depth>,
-    fft: Option<fpgamap::take::FftSize>,
+    depth: Option<scope_core::acq::Depth>,
+    fft: Option<scope_core::take::FftSize>,
 ) -> AcqChoices {
     let mut c = settings.acq_choices();
     if let Some(d) = depth {

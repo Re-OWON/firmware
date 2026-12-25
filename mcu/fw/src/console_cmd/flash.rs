@@ -210,7 +210,7 @@ pub(crate) fn sread_reply(
                     sector,
                     page,
                     data,
-                    crc: fpgamap::crc::crc32(0, data),
+                    crc: scope_core::crc::crc32(0, data),
                 }));
             })
         }) {

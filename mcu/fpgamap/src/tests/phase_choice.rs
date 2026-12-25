@@ -3,11 +3,13 @@
 //! kicks in the waits, the scan log, and the register writes against the pre-move fw sequence.
 use super::{Eye, eye};
 use crate::acquire::{Acquire, Outcome, StartPort};
-use crate::fe::Cal;
-use crate::phase::{self, Check, Choice, ScanEnv, Stored};
-use crate::readout::{Holder::Scan, test_claim};
-use crate::start::{self, Setup};
+use crate::phase::{self, Check, Choice, ScanEnv};
+use crate::start;
+use scope_core::fe::Cal;
+use scope_core::phase::Stored;
 use scope_core::phase::{CapPhase, PhaseKey};
+use scope_core::readout::{Holder::Scan, test_claim};
+use scope_core::start::Setup;
 use std::cell::{Cell, RefCell};
 
 use crate::test_record::TABLE;
@@ -361,7 +363,7 @@ impl crate::Bus for Scope {
 /// The port of a start whose settings hold no phase.
 struct Unscanned {
     host: Host,
-    readout: crate::readout::ReadOut,
+    readout: scope_core::readout::ReadOut,
 }
 impl StartPort for Unscanned {
     fn cal(&self, _bw_limit: [bool; 2]) -> Option<Cal> {
@@ -370,7 +372,7 @@ impl StartPort for Unscanned {
     fn stored(&self, _key: PhaseKey) -> Stored {
         Stored::NoneStored
     }
-    fn readout(&self) -> &crate::readout::ReadOut {
+    fn readout(&self) -> &scope_core::readout::ReadOut {
         &self.readout
     }
     fn host(&self) -> &dyn phase::ScanHost {
@@ -382,7 +384,7 @@ impl StartPort for Unscanned {
 /// was scanned on.
 #[test]
 fn a_clean_scan_of_a_start_is_taken_once_with_its_configuration() {
-    let port = Unscanned { host: Host::default(), readout: crate::readout::ReadOut::new() };
+    let port = Unscanned { host: Host::default(), readout: scope_core::readout::ReadOut::new() };
     let (mut a, mut bus) = (Acquire::new(), Scope(eye(0, 0)));
     assert!(matches!(a.start(&mut bus, &port, &Setup::default()), Outcome::Started));
     let key = PhaseKey {

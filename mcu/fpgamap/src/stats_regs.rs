@@ -2,8 +2,8 @@
 //! `Bus`: snap, read the events / ticks pair of a channel. Split from `measure` so that module
 //! (pure measurement math) names no bus.
 use crate::Bus;
-use crate::measure::{COUNTER_CLOCK_HZ, StatsRaw};
 use crate::regs;
+use scope_core::measure::{COUNTER_CLOCK_HZ, StatsRaw};
 
 // Interface v3 stats rows of one channel (the register map, 0xF2-0xF5 CH1, 0xF6-0xF9 CH2): the
 // counter pair (events, ticks), each a generated `ReadWide<2>` (regs::EVENTS_CH / TICKS_CH, low row

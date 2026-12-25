@@ -10,7 +10,7 @@
 //! 0.01 V per code.
 
 use core::fmt::{self, Write};
-use fpgamap::text::rounded;
+use scope_core::text::rounded;
 
 /// Header labels in file order (CSV layout kept compatible with the original firmware).
 pub const LABELS: [&str; 9] = [
@@ -219,8 +219,8 @@ impl WindowRows {
     /// An INTERP display window `win` as the raw samples its CSV holds: `n` PASS points from its
     /// first sample (the v3 FPGA has no INTERP read-out); any other window is itself. The one
     /// place the CSV window is built: `take_window` and `mask` both start from it.
-    fn raw_window(&self, win: &fpgamap::window::Window) -> fpgamap::window::Window {
-        use fpgamap::window::{Mode, Window};
+    fn raw_window(&self, win: &scope_core::window::Window) -> scope_core::window::Window {
+        use scope_core::window::{Mode, Window};
         match win.mode {
             Mode::Interp(_) => Window::new(Mode::Pass, win.first(), self.n as u16),
             _ => *win,
@@ -229,7 +229,7 @@ impl WindowRows {
 
     /// The window this CSV take is written with for display window `win`: itself, an INTERP
     /// window as its raw samples (`raw_window`).
-    pub fn take_window(&self, win: &fpgamap::window::Window) -> fpgamap::window::Window {
+    pub fn take_window(&self, win: &scope_core::window::Window) -> scope_core::window::Window {
         self.raw_window(win)
     }
 
@@ -245,21 +245,21 @@ impl WindowRows {
     #[inline(never)]
     pub fn mask(
         &self,
-        acq: &fpgamap::acq::Acq,
-        win: &fpgamap::window::Window,
-        part: fpgamap::take::Partial,
+        acq: &scope_core::acq::Acq,
+        win: &scope_core::window::Window,
+        part: scope_core::start::Partial,
     ) -> (u32, u32) {
         // a roll record's cut mask is that of the display window itself (`Window::roll_miss`)
         let read = match part {
-            fpgamap::take::Partial::Roll { .. } => *win,
+            scope_core::start::Partial::Roll { .. } => *win,
             _ => self.raw_window(win),
         };
         part.mask(acq, &read)
     }
 }
 
-pub fn window_rows(acq: &fpgamap::acq::Acq) -> WindowRows {
-    use fpgamap::window::{DIVS, Mode, WIN_MAX, Window};
+pub fn window_rows(acq: &scope_core::acq::Acq) -> WindowRows {
+    use scope_core::window::{DIVS, Mode, WIN_MAX, Window};
     let win = Window::of(acq);
     if let Mode::Interp(_) = win.mode {
         let n = (win.span() as usize).clamp(1, WIN_MAX as usize);
@@ -273,13 +273,13 @@ pub fn window_rows(acq: &fpgamap::acq::Acq) -> WindowRows {
         (true, false) => n / 2,
         (false, false) => n,
     };
-    let span_ps = u64::from(DIVS) * fpgamap::acq::tb_ns(acq.tb_index()) * 1000;
+    let span_ps = u64::from(DIVS) * scope_core::acq::tb_ns(acq.tb_index()) * 1000;
     WindowRows { n, zip, peak, rows, interval_ps: span_ps / rows as u64 }
 }
 
 /// Most FIFO pops (= samples) of one main-loop pass of a whole-record export (`RecordExport::fill`
 /// of one cluster), as many as the window path pops in its one pass.
-pub const PASS_SAMPLES: u32 = fpgamap::window::WIN_MAX as u32;
+pub const PASS_SAMPLES: u32 = scope_core::window::WIN_MAX as u32;
 /// Longest row text: a 5-digit index (rows <= 65536), ',', a signed fixed-point i64 (<= 21
 /// characters), CRLF.
 pub const ROW_MAX: usize = 32;
@@ -391,11 +391,11 @@ pub struct RecordExport {
     ch: usize,
     /// Where the FPGA places the windows of this export (`Place`; changed by a record without a
     /// trigger).
-    at: fpgamap::window::Place,
+    at: scope_core::window::Place,
     /// SINGLE: the second sample of the last word popped, not read yet.
     second: Option<i8>,
     roll: bool,
-    acq: fpgamap::acq::Acq,
+    acq: scope_core::acq::Acq,
     /// The file text (from the first READY).
     text: RowCursor,
     phase: Phase,
@@ -414,13 +414,13 @@ enum Phase {
 
 /// The time of one row of a whole-record export: one sample (1 / rate; a PEAK pair = two samples,
 /// two rows), so rows x interval = the record time.
-pub fn record_interval_ps(acq: &fpgamap::acq::Acq) -> u64 {
+pub fn record_interval_ps(acq: &scope_core::acq::Acq) -> u64 {
     sample_ps(acq)
 }
 
 /// One sample interval in ps: FS (ps x milli-samples/s per sample) / rate; 1e15 fits u64 whole.
-fn sample_ps(acq: &fpgamap::acq::Acq) -> u64 {
-    fpgamap::window::FS as u64 / acq.derive().rate_milli_sps().max(1)
+fn sample_ps(acq: &scope_core::acq::Acq) -> u64 {
+    scope_core::window::FS as u64 / acq.derive().rate_milli_sps().max(1)
 }
 
 /// The written samples [lo, hi) of a taken record: `part` = its written part at READY
@@ -428,8 +428,8 @@ fn sample_ps(acq: &fpgamap::acq::Acq) -> u64 {
 /// deep record cut by a stop request = `window::cut_samples` clamped to the record, the rules of
 /// take::Plan::set_partial; every other record = all of it). PEAK: whole pairs
 /// (record sample 0 starts a (min, max) pair).
-pub fn record_part(acq: &fpgamap::acq::Acq, part: fpgamap::take::Partial) -> (u32, u32) {
-    let fpgamap::window::Samples { lo, hi } = part.samples(acq);
+pub fn record_part(acq: &scope_core::acq::Acq, part: scope_core::start::Partial) -> (u32, u32) {
+    let scope_core::window::Samples { lo, hi } = part.samples(acq);
     if acq.derive().peak_active() {
         let hi = hi & !1;
         (lo.next_multiple_of(2).min(hi), hi)
@@ -442,10 +442,10 @@ impl RecordExport {
     /// Export of the held record of `acq` (`roll` = Acq::roll of the setup), source channel `ch`.
     /// The header is the caller's `Csv` (passed to `ready` / `max_len` / `fill`, the same each
     /// time: `samples` empty, `interval_ps` = `record_interval_ps`, `ch` = this `ch`).
-    pub fn new(acq: &fpgamap::acq::Acq, roll: bool, ch: usize) -> RecordExport {
+    pub fn new(acq: &scope_core::acq::Acq, roll: bool, ch: usize) -> RecordExport {
         RecordExport {
             ch: ch & 1,
-            at: fpgamap::window::Place::of(acq, roll),
+            at: scope_core::window::Place::of(acq, roll),
             second: None,
             roll,
             acq: *acq,
@@ -471,11 +471,11 @@ impl RecordExport {
     pub fn take<B: fpgamap::Bus>(
         &mut self,
         bus: &mut B,
-        claim: &mut fpgamap::readout::Claim<'_>,
+        claim: &mut scope_core::readout::Claim<'_>,
     ) -> bool {
         fpgamap::window::write(
             bus,
-            &fpgamap::take::record_window(self.acq.depth.samples()),
+            &scope_core::take::record_window(self.acq.depth.samples()),
             self.at,
         );
         self.claimed = fpgamap::window::take_record(bus, self.roll, claim);
@@ -491,7 +491,7 @@ impl RecordExport {
         &mut self,
         bus: &mut B,
         csv: &Csv,
-        claim: &mut fpgamap::readout::Claim<'_>,
+        claim: &mut scope_core::readout::Claim<'_>,
     ) -> bool {
         if self.phase == Phase::Write {
             return true;
@@ -500,7 +500,7 @@ impl RecordExport {
             return false;
         }
         if self.phase == Phase::Taken {
-            let window = fpgamap::take::record_window(self.acq.depth.samples());
+            let window = scope_core::take::record_window(self.acq.depth.samples());
             let Some(part) =
                 fpgamap::take::placed_part(bus, &self.acq, self.roll, &window, &mut self.at, claim)
             else {
@@ -511,7 +511,7 @@ impl RecordExport {
             self.text = RowCursor::start(csv, rows);
             // no row: no read at all (the file = the header)
             if lo > 0 && rows > 0 {
-                fpgamap::window::write(bus, &fpgamap::take::part_window(lo, hi - lo), self.at);
+                fpgamap::window::write(bus, &scope_core::take::part_window(lo, hi - lo), self.at);
                 fpgamap::window::rewindow(bus, claim);
                 self.phase = Phase::Rewound;
                 return false;
@@ -577,7 +577,11 @@ impl RecordExport {
     /// End of the export on every exit: CMD_RELEASE once (while claimed). Every take writes its own
     /// window, so there is none to write back.
     #[inline(never)]
-    pub fn end<B: fpgamap::Bus>(&mut self, bus: &mut B, claim: &mut fpgamap::readout::Claim<'_>) {
+    pub fn end<B: fpgamap::Bus>(
+        &mut self,
+        bus: &mut B,
+        claim: &mut scope_core::readout::Claim<'_>,
+    ) {
         if self.claimed {
             fpgamap::window::release(bus, claim);
             self.claimed = false;
@@ -591,18 +595,18 @@ mod tests {
     use super::*;
     use crate::{SAVE_DEADLINE_MS, save_overdue};
     use fpga_model::{Fmt, Record};
-    use fpgamap::acq::AcqMode;
-    use fpgamap::take::Partial;
+    use scope_core::acq::AcqMode;
+    use scope_core::start::Partial;
     use std::string::String;
 
-    fn leaked_claim() -> fpgamap::readout::Claim<'static> {
-        use fpgamap::readout::{Holder, ReadOut};
+    fn leaked_claim() -> scope_core::readout::Claim<'static> {
+        use scope_core::readout::{Holder, ReadOut};
         std::boxed::Box::leak(std::boxed::Box::new(ReadOut::new())).claim(Holder::Console).unwrap()
     }
 
     /// The part of a record that a stop cut after its trigger: written in the samples [lo, hi).
     fn cut_part((lo, hi): (i32, i32)) -> Partial {
-        let samples = fpgamap::window::Samples::within(lo, hi, i32::MAX as u32);
+        let samples = scope_core::window::Samples::within(lo, hi, i32::MAX as u32);
         Partial::Cut { samples, triggered: true }
     }
 
@@ -637,7 +641,7 @@ mod tests {
     #[test]
     fn a_full_display_window_is_10497_bytes() {
         let samples: std::vec::Vec<i8> =
-            (0..fpgamap::window::WIN_MAX).map(|i| (i % 200) as i8).collect();
+            (0..scope_core::window::WIN_MAX).map(|i| (i % 200) as i8).collect();
         let pkpk_uv = Some(1_000_000);
         let csv = Csv { pkpk_uv, mean_uv: Some(0), interval_ps: 10_000, ..base(&samples) };
         assert_eq!(csv.len(), 10_497);
@@ -780,12 +784,12 @@ mod tests {
     /// tail, full = every row; Zip pairs are dropped whole.
     #[test]
     fn roll_record_exports_written_rows_only() {
-        use fpgamap::acq::{Acq, Depth};
-        use fpgamap::window::Window;
+        use scope_core::acq::{Acq, Depth};
+        use scope_core::window::Window;
         let mut seen_partial = false;
         for (tb, depth) in [
-            (fpgamap::acq::ROLL_FROM_TB, Depth::K32),
-            (fpgamap::acq::TIMEBASES as u8 - 1, Depth::K32),
+            (scope_core::acq::ROLL_FROM_TB, Depth::K32),
+            (scope_core::acq::TIMEBASES as u8 - 1, Depth::K32),
         ] {
             let a = Acq {
                 tb,
@@ -796,7 +800,7 @@ mod tests {
                 seg_choice: 0,
                 lp: 0,
             };
-            assert!(a.roll(fpgamap::acq::Sweep::Auto, false));
+            assert!(a.roll(scope_core::acq::Sweep::Auto, false));
             let (wr, win) = (window_rows(&a), Window::roll(&a));
             for take_len in [0u16, 1, 100, 20_000, 32_768] {
                 let miss = win.roll_miss(&a, take_len);
@@ -846,7 +850,7 @@ mod tests {
     /// `cut_mask`.
     #[test]
     fn cut_zip_record_exports_whole_bins_only() {
-        use fpgamap::window::zip_cut_cases;
+        use scope_core::window::zip_cut_cases;
         let mut cases = 0;
         for c in zip_cut_cases::all() {
             let wr = window_rows(&c.acq);
@@ -885,10 +889,10 @@ mod tests {
     /// register read, no row masked. K32 SINGLE fills its slot: one sample less than the record.
     #[test]
     fn cut_deep_record_exports_written_rows_only() {
-        use fpgamap::acq::{Acq, Depth};
-        use fpgamap::window::{Mode, Window};
+        use scope_core::acq::{Acq, Depth};
+        use scope_core::window::{Mode, Window};
         let (mut cases, mut partial, mut interp) = (0, 0, 0);
-        for tb in 0..fpgamap::acq::TIMEBASES as u8 {
+        for tb in 0..scope_core::acq::TIMEBASES as u8 {
             let k32 = Acq {
                 tb,
                 depth: Depth::K32,
@@ -937,7 +941,7 @@ mod tests {
                     interp += u32::from(matches!(win.mode, Mode::Interp(_)));
                     for short in [0u16, post / 2, post] {
                         for len in [cap, cap / 2, 1000, 1, 0] {
-                            let written = fpgamap::window::written_until(&a, len, short);
+                            let written = scope_core::window::written_until(&a, len, short);
                             let (lo, hi) = (i64::from(written.0), i64::from(written.1));
                             let stale = |j: i64| s0(j) < lo || s1(j) > hi;
                             let row_stale = |r: usize| {
@@ -982,7 +986,7 @@ mod tests {
         );
         // Records smaller than a slot
         let single = |depth| {
-            (0..fpgamap::acq::TIMEBASES as u8)
+            (0..scope_core::acq::TIMEBASES as u8)
                 .map(|tb| Acq {
                     tb,
                     depth,
@@ -1029,12 +1033,16 @@ mod tests {
         }
         // 16384 elements round the ring, the trigger element 8192 of them: the trigger is sample
         // 16384 or 16385 and at least 16384 samples are before it, 16383 from it on
-        let full =
-            fpgamap::window::TakenRecord { len: 16384, start: 0, reference: 8192, triggered: true };
+        let full = scope_core::window::TakenRecord {
+            len: 16384,
+            start: 0,
+            reference: 8192,
+            triggered: true,
+        };
         assert_eq!(Partial::of(&single(Depth::K32), false, || full), cut_part((0, 32767)));
         // a roll record keeps its roll mask (head only, from take_len)
         let r = Acq {
-            tb: fpgamap::acq::ROLL_FROM_TB,
+            tb: scope_core::acq::ROLL_FROM_TB,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1051,10 +1059,10 @@ mod tests {
     /// (one channel).
     #[test]
     fn k32_zip_window_rows() {
-        use fpgamap::acq::{Acq, Depth};
-        use fpgamap::window::{Mode, Window};
+        use scope_core::acq::{Acq, Depth};
+        use scope_core::window::{Mode, Window};
         let mut seen = 0;
-        for tb in 0..fpgamap::acq::TIMEBASES as u8 {
+        for tb in 0..scope_core::acq::TIMEBASES as u8 {
             for (depth, ch_on) in [
                 (Depth::K32, [true, true]),
                 (Depth::K32, [true, false]),
@@ -1081,8 +1089,8 @@ mod tests {
     /// the 12-division span).
     #[test]
     fn interp_window_rows_are_samples() {
-        use fpgamap::acq::{Acq, Depth, tb_ns};
-        use fpgamap::window::{DIVS, Mode, Window};
+        use scope_core::acq::{Acq, Depth, tb_ns};
+        use scope_core::window::{DIVS, Mode, Window};
         let a = Acq {
             tb: 0,
             depth: Depth::K4,
@@ -1095,7 +1103,7 @@ mod tests {
         let r = window_rows(&a);
         assert_eq!((r.n, r.rows, r.zip, r.interval_ps), (15, 15, false, 4000), "{r:?}");
         let mut seen = 0;
-        for tb in 0..fpgamap::acq::TIMEBASES as u8 {
+        for tb in 0..scope_core::acq::TIMEBASES as u8 {
             for depth in Depth::ALL {
                 for ch_on in [[true, true], [true, false], [false, true]] {
                     let a = Acq {
@@ -1137,7 +1145,7 @@ mod tests {
     /// The elements [lo, hi) of the record `acq` with the samples `ch`, written across the end of
     /// its ring; lane 0 of the element `pre` triggered if `triggered`. SINGLE: the samples `ch[0]`.
     fn record(
-        acq: &fpgamap::acq::Acq,
+        acq: &scope_core::acq::Acq,
         ch: [&[i8]; 2],
         (lo, hi): (usize, usize),
         triggered: bool,
@@ -1173,13 +1181,13 @@ mod tests {
 
     fn save(
         bus: &mut RecBus,
-        acq: &fpgamap::acq::Acq,
+        acq: &scope_core::acq::Acq,
         roll: bool,
         csv: Csv<'static>,
         stop_after: Option<u32>,
     ) -> Saved {
-        use fpgamap::window::Window;
-        fpgamap::window::write(bus, &Window::of(acq), fpgamap::window::Place::of(acq, roll));
+        use scope_core::window::Window;
+        fpgamap::window::write(bus, &Window::of(acq), scope_core::window::Place::of(acq, roll));
         fpgamap::Bus::set(bus, fpgamap::regs::ROLL, u16::from(roll));
         let csv = Csv { interval_ps: record_interval_ps(acq), samples: &[], ..csv };
         let (mut r, mut claim) = (RecordExport::new(acq, roll, csv.ch), leaked_claim());
@@ -1220,7 +1228,7 @@ mod tests {
     /// the rows once, two rows in a SINGLE word; one CMD_TAKE, one CMD_RELEASE, no CMD_REWINDOW.
     #[test]
     fn record_export_is_the_csv_text_of_the_record() {
-        use fpgamap::acq::{Acq, Depth};
+        use scope_core::acq::{Acq, Depth};
         let k32 = Acq {
             tb: 10,
             depth: Depth::K32,
@@ -1263,7 +1271,7 @@ mod tests {
             let ps = record_interval_ps(&acq);
             assert_eq!(
                 u128::from(ps) * u128::from(acq.derive().rate_milli_sps()),
-                fpgamap::window::FS as u128,
+                scope_core::window::FS as u128,
                 "{acq:?}: exact 1 / rate"
             );
             let mut line = String::from(interval);
@@ -1299,7 +1307,7 @@ mod tests {
     /// samples, no stale row.
     #[test]
     fn record_export_cut_and_roll_rows_are_the_written_samples() {
-        use fpgamap::acq::{Acq, Depth};
+        use scope_core::acq::{Acq, Depth};
         let cut = Acq {
             tb: 10,
             depth: Depth::K32,
@@ -1310,7 +1318,7 @@ mod tests {
             lp: 0,
         };
         let roll = Acq {
-            tb: fpgamap::acq::ROLL_FROM_TB,
+            tb: scope_core::acq::ROLL_FROM_TB,
             depth: Depth::K32,
             ch_on: [true, true],
             mode: AcqMode::Sample,
@@ -1321,7 +1329,7 @@ mod tests {
         assert!(
             cut.derive().deep()
                 && !cut.derive().peak_active()
-                && roll.roll(fpgamap::acq::Sweep::Auto, false)
+                && roll.roll(scope_core::acq::Sweep::Auto, false)
         );
         // (acq, roll, triggered, written [lo, hi)): DUAL, an element is a sample; the trigger is
         // sample 16384. Without a trigger the record ends where its last element is.
@@ -1370,7 +1378,7 @@ mod tests {
     /// depth, rows x 'Time interval' = the record time; a cut PEAK record keeps whole pairs.
     #[test]
     fn record_export_peak_rows_are_min_and_max() {
-        use fpgamap::acq::{Acq, Depth};
+        use scope_core::acq::{Acq, Depth};
         let a = Acq {
             tb: 16,
             depth: Depth::K32,
@@ -1397,8 +1405,8 @@ mod tests {
         let want = text(&Csv { interval_ps: record_interval_ps(&a), ..base(&rec) });
         assert!(s.file == want.as_bytes());
         assert_eq!(bus.pops as usize, depth, "one pop a row");
-        let record_ps =
-            depth as u128 * fpgamap::window::FS as u128 / u128::from(a.derive().rate_milli_sps());
+        let record_ps = depth as u128 * scope_core::window::FS as u128
+            / u128::from(a.derive().rate_milli_sps());
         assert_eq!(
             u128::from(s.rows) * u128::from(record_interval_ps(&a)),
             record_ps,
@@ -1422,7 +1430,7 @@ mod tests {
     /// save ends with one CMD_RELEASE and no further pop.
     #[test]
     fn record_export_abort_releases_once_and_pops_no_more() {
-        use fpgamap::acq::{Acq, Depth};
+        use scope_core::acq::{Acq, Depth};
         let a = Acq {
             tb: 10,
             depth: Depth::K32,
@@ -1445,7 +1453,7 @@ mod tests {
     /// two rows. A pass stays <= PASS_SAMPLES, also at K64.
     #[test]
     fn record_fill_pops_per_cluster() {
-        use fpgamap::acq::{Acq, Depth};
+        use scope_core::acq::{Acq, Depth};
         let peak = Acq {
             tb: 16,
             depth: Depth::K32,
@@ -1487,7 +1495,7 @@ mod tests {
     /// longer than it has to be.
     #[test]
     fn max_len_is_the_text_of_the_longest_code_in_every_row() {
-        use fpgamap::acq::{Acq, Depth};
+        use scope_core::acq::{Acq, Depth};
         let k32 = Acq {
             tb: 10,
             depth: Depth::K32,
@@ -1534,7 +1542,7 @@ mod tests {
         assert!(!save_overdue(start, start.wrapping_add(SAVE_DEADLINE_MS - 1)));
         assert!(save_overdue(start, start.wrapping_add(SAVE_DEADLINE_MS)));
         assert!(save_overdue(start, start.wrapping_add(SAVE_DEADLINE_MS + 60_000)));
-        let rows = fpgamap::acq::Depth::K64.samples();
+        let rows = scope_core::acq::Depth::K64.samples();
         let write = (4096 + rows * ROW_MAX as u32).div_ceil(4096);
         let passes = write + 5;
         let ms_a_pass = SAVE_DEADLINE_MS / passes;

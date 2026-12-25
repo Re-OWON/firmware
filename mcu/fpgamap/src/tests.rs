@@ -11,11 +11,11 @@
 //! - `run_passes`, `screen_reads`, `table_preview`: run loop passes, SCPI screen points and the
 //!   screen wait, the generator table preview.
 use super::*;
-use crate::acq::Sweep;
-use crate::fe::FrontEnd;
-use crate::readout::{Holder::Scan, test_claim};
 use regs::addr::*;
 use regs::{SAMPLE_RELOAD, W_SLICES, WIDE_ROWS};
+use scope_core::acq::Sweep;
+use scope_core::fe::FrontEnd;
+use scope_core::readout::{Holder::Scan, test_claim};
 
 use fpga_model::{
     Answers, Behaviour, Fmt, Otherwise, Record, RegFile, Status, Take, Words, Written,
@@ -75,7 +75,7 @@ fn scan_window() -> (phase::ScanWindow, [(u8, u16); 3]) {
     let mut rows = Rec::default();
     window::write(
         &mut rows,
-        &start::display_window(&scan, &acquire::RecordView::RUNNING),
+        &scope_core::start::display_window(&scan, &acquire::RecordView::RUNNING),
         scan.place(),
     );
     (phase::ScanWindow::of(&scan), rows.writes().try_into().expect("a window is three rows"))
@@ -209,7 +209,7 @@ impl Behaviour for EyeScene {
 /// `phase::calibrate` over the scan setup's window with `polls` per record, no budget limit.
 fn calibrate_short<B: Bus>(
     bus: &mut B,
-    claim: &mut crate::readout::Claim,
+    claim: &mut scope_core::readout::Claim,
     polls: u32,
     wait: &mut dyn FnMut(),
 ) -> phase::Scan {
@@ -219,7 +219,7 @@ fn calibrate_short<B: Bus>(
 /// `calibrate_short` with a total poll budget, filling `trace`.
 fn calibrate_traced<B: Bus>(
     bus: &mut B,
-    claim: &mut crate::readout::Claim,
+    claim: &mut scope_core::readout::Claim,
     polls: u32,
     budget: u32,
     wait: &mut dyn FnMut(),
@@ -234,7 +234,7 @@ fn calibrate_traced<B: Bus>(
 /// across the end of its ring. Code -50 before the trigger sample, +50 from it; CH2 of a DUAL
 /// record the opposite. No other byte of the ring is written (`Record::FILL`, above 0): a window
 /// that begins before the record shows a rising edge there.
-fn step_record(acq: &acq::Acq) -> Record {
+fn step_record(acq: &scope_core::acq::Acq) -> Record {
     let regs = acq.derive().regs;
     let fmt = if regs.single() { Fmt::Single } else { Fmt::Dual };
     let trigger = regs.pre as usize * fmt.per_elem();

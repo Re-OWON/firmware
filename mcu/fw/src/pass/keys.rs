@@ -144,9 +144,9 @@ pub(crate) use app::controls::focus;
 pub(crate) fn fft_view_apply(
     fpga: &mut impl fpgamap::Bus,
     ui: &mut UiState,
-    stored: &Option<fpgamap::selfcal::Correction>,
+    stored: &Option<scope_core::selfcal::Correction>,
     acq: &mut AcqState,
-    view: &fpgamap::fft::Fft,
+    view: &scope_core::fft::Fft,
 ) {
     let changed = {
         let (app, mut ports) = acq.app_view(&mut *fpga);
@@ -396,7 +396,7 @@ fn file_act(
     // a file save (its request pass draws a full sweep) = in the LOOP? exception set 'save'
     pending.loop_exempt = true;
     let image = shot_key || acq.app.settings().file_kind() == ui::menu::FileKind::Image;
-    if image && acq.acquire.readout().refusing(fpgamap::readout::Holder::Shot).is_some() {
+    if image && acq.acquire.readout().refusing(scope_core::readout::Holder::Shot).is_some() {
         // a save already runs: it owns the read-back and the flash write
         ui.menu.set_note(a, "Busy");
         ui.redraw.request();
@@ -428,8 +428,8 @@ fn file_act(
         let ch = acq.app.settings().get(ui::menu::Setting::FileSource) as usize & 1;
         let number = acq.app.settings().get(ui::menu::Setting::FileNumber);
         let probe = acq.app.settings().probe(ch);
-        if acq.acquire.readout().refusing(fpgamap::readout::Holder::Csv)
-            == Some(fpgamap::readout::Holder::Screen)
+        if acq.acquire.readout().refusing(scope_core::readout::Holder::Csv)
+            == Some(scope_core::readout::Holder::Screen)
         {
             // SCPI read-out: a CHn? query holds the read-out path (at most the take's Acq::ready_deadline_ms)
             ui.menu.set_note(a, "Busy");
@@ -470,7 +470,7 @@ fn fft_export(
 ) {
     let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
     let (rate, ch_on) = (shown.acq().derive().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
-    use fpgamap::user::ProbeUnit;
+    use scope_core::user::ProbeUnit;
     let scale = [0, 1].map(|c| {
         let probe = acq.app.settings().probe(c);
         files::fft_csv::Scale {
@@ -494,7 +494,7 @@ fn fft_export(
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
 fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
-    use fpgamap::decode_table::Move;
+    use scope_core::decode_table::Move;
     use ui::menu::Act;
     let Work { acq, ui, usb, files, .. } = w;
     if a == Act::DecodeExport {

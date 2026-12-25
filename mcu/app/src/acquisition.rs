@@ -2,7 +2,7 @@
 //! (`Ports::start`, fw acquire::Acquire) and the start / restart paths the keys, SCPI, the console, autoset and self-cal
 //! share. The engine's start is called from `start_shown` only; everything else restarts through it.
 use crate::command::{App, Ports};
-use fpgamap::start::Setup;
+use scope_core::start::Setup;
 use ui::note::{Message, Note};
 
 /// Why the engine started nothing (`Ports::refused`).
@@ -161,13 +161,13 @@ mod tests {
     }
     /// The other ports are not reached by these tests (restart / pan only).
     impl crate::command::FftView for EngineModel {
-        fn fft_view(&self) -> Option<fpgamap::fft::Fft> {
+        fn fft_view(&self) -> Option<scope_core::fft::Fft> {
             unimplemented!()
         }
-        fn set_fft_view(&mut self, _view: &fpgamap::fft::Fft) {
+        fn set_fft_view(&mut self, _view: &scope_core::fft::Fft) {
             unimplemented!()
         }
-        fn depth(&self) -> Option<fpgamap::acq::Depth> {
+        fn depth(&self) -> Option<scope_core::acq::Depth> {
             unimplemented!()
         }
     }
@@ -199,22 +199,25 @@ mod tests {
         fn select_segment(&mut self, _shown: &Setup, _k: u8) -> bool {
             unimplemented!()
         }
-        fn gen_cal(&self) -> Option<fpgamap::gen::GenCal> {
+        fn gen_cal(&self) -> Option<scope_core::gen::GenCal> {
             unimplemented!()
         }
         fn set_gen(
             &mut self,
-            _g: Option<&fpgamap::gen::Gen>,
-        ) -> Result<Option<fpgamap::gen::GenRegs>, crate::command::GenError> {
+            _g: Option<&scope_core::gen::Gen>,
+        ) -> Result<Option<scope_core::gen::GenRegs>, crate::command::GenError> {
             unimplemented!()
         }
-        fn retune_gen(&mut self, _g: &fpgamap::gen::Gen) -> Result<(), crate::command::GenError> {
+        fn retune_gen(
+            &mut self,
+            _g: &scope_core::gen::Gen,
+        ) -> Result<(), crate::command::GenError> {
             unimplemented!()
         }
-        fn cal_master(&self) -> Option<fpgamap::fe::Cal> {
+        fn cal_master(&self) -> Option<scope_core::fe::Cal> {
             unimplemented!()
         }
-        fn set_correction(&mut self, _c: &fpgamap::selfcal::Correction) {
+        fn set_correction(&mut self, _c: &scope_core::selfcal::Correction) {
             unimplemented!()
         }
     }
@@ -280,7 +283,7 @@ mod tests {
 
     #[test]
     fn restart_with_a_sweep_difference_restarts_a_held_record() {
-        use fpgamap::acq::Sweep;
+        use scope_core::acq::Sweep;
         let shown = Setup { sweep: Sweep::Single, ..Setup::default() };
         let mut ac = EngineModel { start_ok: true, held: true, starts: 0, bus: RegFile::default() };
         let mut app = App::new(shown, UserSettings::new());

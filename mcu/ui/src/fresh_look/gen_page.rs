@@ -13,7 +13,6 @@ use crate::face::{self, T2};
 use crate::main_chrome::{TOP_STRIP_END, pill, power_icons, split_fits};
 use crate::tray::{self, Item};
 use crate::{Code, Frame};
-use fpgamap::gen;
 
 /// Preview box (two periods of the table).
 pub const PREVIEW: Area = Area { x0: 10, x1: 309, y0: 24, y1: 96 };
@@ -95,7 +94,7 @@ pub(crate) fn value_split(text: &str) -> (&str, &str) {
 pub fn draw_cached(
     f: &mut Frame,
     v: &GenView,
-    table: &gen::TablePreview,
+    table: &scope_core::gen::TablePreview,
     cache: &PreviewCache,
     work: impl BandWork,
 ) {
@@ -173,9 +172,9 @@ pub(crate) const TRAY_NEXT_ROW: &str = "Next";
 
 fn preview(
     f: &mut Frame,
-    shape: gen::Shape,
+    shape: scope_core::gen::Shape,
     f_uhz: u64,
-    table: &gen::TablePreview,
+    table: &scope_core::gen::TablePreview,
     cache: &PreviewCache,
     work: impl BandWork,
 ) {

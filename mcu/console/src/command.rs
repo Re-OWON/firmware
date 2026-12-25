@@ -73,7 +73,7 @@ pub enum DeviceCmd {
     /// `GENZ <counts>`: generator zero trim, stored.
     GenTrim(i16),
     /// `GEN <shape> ..` / `GEN OFF` (None): the generator, through the state of the GEN screen.
-    Gen(Option<fpgamap::gen::Gen>),
+    Gen(Option<scope_core::gen::Gen>),
     /// `GEN?`: the generator state the GEN screen holds.
     GenQuery,
     /// `GEN MOD ..` sets the instrument's modulation setting, `GEN MOD?` (None) reads it.
@@ -243,7 +243,7 @@ pub enum ShadowCmd {
     /// `ETS?`: the state of the ETS acquisition.
     EtsQuery,
     /// `SHADOW DEFER <0|1|2>`: when the FFT compute steps run.
-    Defer(fpgamap::take::DeferMode),
+    Defer(scope_core::take::DeferMode),
     /// `SHADOW SPREAD <us>`: run time between two deferred FFT compute steps.
     Spread(u32),
     /// `SHADOW CHAIN [0|1]`: a second FFT compute step in a pass that has room; None reads it.

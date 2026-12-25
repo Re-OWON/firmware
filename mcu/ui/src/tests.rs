@@ -5,8 +5,8 @@ use crate::main_screen::TextBlocks;
 use embedded_graphics::mono_font::{MonoTextStyle, ascii::FONT_7X14};
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle};
 use embedded_graphics::text::Text;
-use fpgamap::channel::ChannelId;
-use fpgamap::instrument::StatusFacts;
+use scope_core::channel::ChannelId;
+use scope_core::instrument::StatusFacts;
 use std::boxed::Box;
 use std::vec::Vec;
 
@@ -265,9 +265,9 @@ fn live_zero_level_and_offset_follow_the_look() {
     let ch =
         LiveChannel { on: true, coupling: Coupling::Dc, vdiv_uv: 1_000_000, amp: false, pos_px: 0 };
     let inp = LiveInput {
-        acq_mode: fpgamap::start::AcqMode::Sample,
+        acq_mode: scope_core::start::AcqMode::Sample,
         acq_lp: false,
-        ets: fpgamap::hold::EtsState::Off,
+        ets: scope_core::hold::EtsState::Off,
         running: true,
         status: crate::main_screen::Status::Auto,
         roll: false,
@@ -279,7 +279,7 @@ fn live_zero_level_and_offset_follow_the_look() {
         trig_level_px: 0,
         trig_ac: false,
         trig_mean_px: 0,
-        focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+        focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
@@ -305,7 +305,7 @@ fn live_zero_level_and_offset_follow_the_look() {
 fn math_scale_text_uv2_up_to_1e20() {
     use crate::main_screen::math_scale_text;
     use crate::quantity::chrome3;
-    use fpgamap::chan_math::Unit;
+    use scope_core::chan_math::Unit;
     let text = |u: Unit, amp: bool| {
         let mut s = crate::text::Text24::new();
         math_scale_text(&mut s, u, amp).unwrap();
@@ -343,9 +343,9 @@ fn live_view_follows_the_setup() {
         pos_px: 0,
     };
     let mut inp = LiveInput {
-        acq_mode: fpgamap::start::AcqMode::Sample,
+        acq_mode: scope_core::start::AcqMode::Sample,
         acq_lp: false,
-        ets: fpgamap::hold::EtsState::Off,
+        ets: scope_core::hold::EtsState::Off,
         running: true,
         status: crate::main_screen::Status::Auto,
         roll: false,
@@ -357,7 +357,7 @@ fn live_view_follows_the_setup() {
         trig_level_px: 25,
         trig_ac: false,
         trig_mean_px: 0,
-        focus: fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch1),
+        focus: scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch1),
         h_pos_ps: 0,
         tb_ps: 500_000_000,
         record: crate::main_screen::RecordWindow { samples: 4000, first: 499, shown: 3000 },
@@ -435,7 +435,7 @@ fn live_view_follows_the_setup() {
     inp.status = Status::Ready; // Normal sweep, no edges
     inp.trig_ac = true;
     inp.trig_mean_px = 10; // AC: the level marker counts from CH2's running mean, not its position
-    inp.focus = fpgamap::focus::Focus::Channel(fpgamap::channel::ChannelId::Ch2);
+    inp.focus = scope_core::focus::Focus::Channel(scope_core::channel::ChannelId::Ch2);
     inp.ch[0].pos_px = 500; // off-screen: clamped inside the trace area
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert_eq!(v.ch[0].zero_row, crate::cursor::ROW_MIN + crate::main_chrome::ZERO_MARKER_HALF);
