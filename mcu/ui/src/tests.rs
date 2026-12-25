@@ -563,6 +563,7 @@ fn battery_bars_do_not_flicker_at_a_threshold() {
 #[test]
 fn a_failed_battery_reading_keeps_the_bars_for_three_polls() {
     use crate::main_screen::{BAR_HOLD_POLLS, battery_bars_poll};
+    assert_eq!(BAR_HOLD_POLLS, 3, "three polls");
     let (mut misses, mut shown) = (0u8, None);
     shown = battery_bars_poll(shown, &mut misses, Some(3800));
     assert_eq!(shown, Some(2));

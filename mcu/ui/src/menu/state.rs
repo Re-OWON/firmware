@@ -265,7 +265,12 @@ impl Menu {
             {
                 self.key(u, fft, key, now_ms)
             }
-            _ => Event::Ignored.into(),
+            // any other key cancels a confirm prompt and is handed back (as on the scope screen)
+            // (a peek list stays: Up / Down are swallowed, not steps)
+            _ => KeyResult {
+                event: Event::Ignored,
+                redraw: self.confirm_slot().is_some() && self.disarm(),
+            },
         }
     }
 

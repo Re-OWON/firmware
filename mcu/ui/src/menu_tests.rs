@@ -1809,6 +1809,21 @@ fn the_unsafe_drive_item_needs_the_second_press() {
     assert!(!Act::Unsafe.writes_drive());
 }
 
+/// On the DMM / GEN screens any other key cancels the confirm prompt too (as on the scope screen)
+/// and is handed back; before, the prompt stayed up and the same F key later confirmed it.
+#[test]
+fn overlay_other_key_cancels_the_confirm_prompt() {
+    for other in [Key::Up, Key::Auto, Key::RunStop] {
+        let mut m = Menu::new();
+        m.overlay_key(Key::System, 0, false);
+        m.overlay_key(Key::F2, 10, false);
+        assert_eq!(m.overlay_key(Key::F4, 20, false), Event::Redraw, "the first press asks");
+        assert!(m.confirm_slot().is_some());
+        assert_eq!(m.overlay_key(other, 30, false), Event::Ignored, "{other:?} is handed back");
+        assert_eq!(m.confirm_slot(), None, "{other:?} cancels the prompt");
+    }
+}
+
 /// The Trigger Auto/Normal/Single item is titled "Type".
 #[test]
 fn d2_trigger_mode_item_is_titled_type() {
