@@ -335,6 +335,9 @@ struct LongHighs {
     count: u32,
     first: i32,
     last: i32,
+    /// The high time of the record up to `first` and up to `last`, short parts included.
+    high_to_first: i32,
+    high_to_last: i32,
 }
 
 /// See `LongHighs`. With 4 a noisy square of a few codes loses right periods: single samples that
@@ -342,9 +345,10 @@ struct LongHighs {
 const NOISE_WIDTH: i32 = 6;
 
 impl LongHighs {
-    /// The high part of `width` that begins at `rise` (1/256 steps); once per falling edge.
+    /// The high part of `width` that begins at `rise`, after the time `high` of all high parts
+    /// before it (1/256 steps); once per falling edge.
     #[inline(always)]
-    fn add(&mut self, rise: i32, width: i32) {
+    fn add(&mut self, rise: i32, width: i32, high: i32) {
         if width > self.longest * NOISE_WIDTH {
             // all parts before it were short ones
             self.count = 0;
@@ -353,8 +357,10 @@ impl LongHighs {
         if width * NOISE_WIDTH > self.longest {
             if self.count == 0 {
                 self.first = rise;
+                self.high_to_first = high;
             }
             self.last = rise;
+            self.high_to_last = high;
             self.count += 1;
         }
     }
@@ -724,7 +730,7 @@ impl Timing {
             debug_assert!(t >= t0, "an edge before the one it follows (see close)");
             if was_rising != rising {
                 if was_rising {
-                    self.long_highs.add(t0, t - t0);
+                    self.long_highs.add(t0, t - t0, self.r.high.sum as i32);
                     self.r.high.push(i64::from(t - t0));
                 } else {
                     self.r.low.push(i64::from(t - t0));
@@ -746,8 +752,9 @@ impl Timing {
         // at most one edge is pending (an opposite confirm closes the other first)
         self.close(true, self.prev);
         self.close(false, self.prev);
-        self.long_highs.replace_noise_edges(self.lv.hyst, &mut self.r);
+        // judged by the widths of all parts, those of noise too
         self.r.missed = self.pair_edges.missed(&self.r, self.k);
+        self.long_highs.replace_noise_edges(self.lv.hyst, &mut self.r);
         self.r
     }
 }
@@ -999,6 +1006,42 @@ mod tests {
     #[test]
     fn noisy_sine_of_peak_pairs_shows_its_period() {
         let missed = noisy_sines_missed(|f| peak_record(4000, f).1);
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// The same sines whose mean high or low width is not half the period, within 2 % of the
+    /// period, or whose duty is not 50 % within 2 %.
+    fn noisy_sine_widths_missed(time: impl Fn(&dyn Fn(f64) -> f64) -> TimingResult) -> Vec<String> {
+        let mut missed = Vec::new();
+        for period in [40.0, 60.0, 100.0, 170.0, 300.0, 520.0, 900.0] {
+            let sine = |t: f64| (20.0 * (2.0 * PI * t / period).sin()).round();
+            let t = time(&|t| sine(t) + noise_of_4_codes(t as usize));
+            let part = |widths: Option<Sums>| {
+                widths.and_then(|w| w.mean()).map_or(0.0, |w| w as f64 / SUB as f64 / period)
+            };
+            let duty = t.duty_permille().map_or(0.0, |d| f64::from(d) / 1000.0);
+            let got = [part(t.high_widths()), part(t.low_widths()), duty];
+            if got.iter().any(|x| (x - 0.5).abs() > 0.02) {
+                missed.push(format!("period {period}: high, low, duty {got:.3?}"));
+            }
+        }
+        missed
+    }
+
+    /// The parts that noise makes at the slow edges do not shorten the widths.
+    #[test]
+    fn noisy_sine_shows_its_widths_and_duty() {
+        let missed = noisy_sine_widths_missed(|f| {
+            let x: Vec<i8> = (0..4000).map(|n| f(f64::from(n)) as i8).collect();
+            measure(&x).1.unwrap()
+        });
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// The same sines as PEAK records.
+    #[test]
+    fn noisy_sine_of_peak_pairs_shows_its_widths_and_duty() {
+        let missed = noisy_sine_widths_missed(|f| peak_record(4000, f).1);
         assert!(missed.is_empty(), "{missed:?}");
     }
 
