@@ -176,6 +176,7 @@ impl Timers {
             // the Backlight time and Auto dim count from this key; its auto-repeats do not act (as after a waking press)
             self.last_key_ms = now_ms;
             self.last_activity_ms = now_ms;
+            self.waking_hold = true;
             return KeyDone { used: KeyUse::Swallow, relit: self.light() };
         }
         self.key(now_ms, repeat)
