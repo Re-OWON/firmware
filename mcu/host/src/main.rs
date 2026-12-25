@@ -45,6 +45,9 @@ struct Opt {
     help: &'static str,
     operands: &'static str,
     required: usize,
+    /// True = operands past `required` are the option's own list (`...` in `operands`); false = a surplus
+    /// operand is a usage error before the run starts (a run must never ignore an operand it was given).
+    tail: bool,
     run: fn(&[String]) -> Result<i32, String>,
 }
 
@@ -56,6 +59,7 @@ macro_rules! dir_opt {
             help: $help,
             operands: "<out_dir>",
             required: 1,
+            tail: false,
             run: |a| $f(Path::new(&a[0])).map(|()| 0),
         }
     };
@@ -86,6 +90,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the picture of a FRAME? dump",
         operands: "<dump.txt> <out.png>",
         required: 2,
+        tail: false,
         run: |a| frame_render(Path::new(&a[0]), Path::new(&a[1])).map(|()| 0),
     },
     Opt {
@@ -93,6 +98,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the four bar slots of a FRAME? dump as one JSON line",
         operands: "<dump.txt>",
         required: 1,
+        tail: false,
         run: |a| read_bar::run(Path::new(&a[0])).map(|()| 0),
     },
     dir_opt!(
@@ -110,6 +116,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the picture of a SCREENSHOT dump",
         operands: "<dump.txt> <out.png>",
         required: 2,
+        tail: false,
         run: |a| shot_render(Path::new(&a[0]), Path::new(&a[1])).map(|()| 0),
     },
     // GEN screen check: uirender --gen <out_prefix> [KEY | GEN=<args>]... -> the GEN screen after the keys / console
@@ -128,6 +135,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the GEN screen after keys and console GEN commands: <out_prefix>.png and .565",
         operands: "<out_prefix> [KEY | GEN=<args> | GENUI=<GENUI? reply> | GENMOD=<GEN MOD? record or text> | NOTE=<NOTE? reply>]...",
         required: 1,
+        tail: true,
         run: |a| gen_render(&a[0], &a[1..]).map(|()| 0),
     },
     // Scope page check: uirender --scope <out_prefix> <SETUP? reply>... -> the scope page (menu closed, no overlay) from the
@@ -145,6 +153,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the scope page from SETUP? / SETUP2? / SETUP3? replies: <out_prefix>.png and .565",
         operands: "<out_prefix> <SETUP? reply>... [FOCUS <name>] [SET <name> <n>]... (one argument per reply: a text reply as the PC tools rebuild it (`SETUP tb ..`, a note's double space survives) or the raw record as the fw sends it (`%SETUP ..`, `%SETUP2 ..`, `%SETUP3 ..`); words are joined by single spaces)",
         required: 2,
+        tail: true,
         run: |a| scope_run(a).map(|()| 0),
     },
     // DMM screen check: uirender --dmm <out_prefix> <hex byte>... [/ <hex byte>...]... -> the DMM screen after the raw
@@ -156,6 +165,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the DMM screen after raw frame payloads: <out_prefix>.png",
         operands: "<out_prefix> <hex byte>... [/ <hex byte>...]... [HOLD] [NOTE=<text>]",
         required: 1,
+        tail: true,
         run: |a| dmm_render(&a[0], &a[1..]).map(|()| 0),
     },
     // The product screens of the `Group::Fresh` scenes (scene.rs)
@@ -166,6 +176,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the product screens against the saved reference pictures, exit 0 = all equal",
         operands: "<out_dir>",
         required: 1,
+        tail: false,
         run: |a| fresh_check(Path::new(&a[0])),
     },
     // Regenerate the `--fresh-check` reference pictures from today's product render (a deliberate look change).
@@ -174,6 +185,7 @@ const OPTIONS: [Opt; 15] = [
         help: "save today's product screens as the --fresh-check reference pictures",
         operands: "",
         required: 0,
+        tail: false,
         run: |_| fresh_ref().map(|()| 0),
     },
     // (30h review): the ui crate's layout rects / rows / columns as one JSON object on stdout
@@ -183,6 +195,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the layout rects of the ui crate as one JSON object on stdout",
         operands: "",
         required: 0,
+        tail: false,
         run: |_| {
             rects_json();
             Ok(0)
@@ -195,6 +208,7 @@ const OPTIONS: [Opt; 15] = [
         help: "the four tray cells of a spec drawn by ui::tray, as an F-row dump on stdout",
         operands: "<spec.txt>",
         required: 1,
+        tail: false,
         run: |a| model_bar(Path::new(&a[0])).map(|()| 0),
     },
 ];
@@ -273,7 +287,7 @@ fn main() {
     }
     if let Some(opt) = args.get(1).and_then(|a| OPTIONS.iter().find(|o| o.flag == a)) {
         let operands = &args[2..];
-        if operands.len() < opt.required {
+        if operands.len() < opt.required || (!opt.tail && operands.len() > opt.required) {
             eprintln!("usage: uirender {} {}", opt.flag, opt.operands);
             exit(2);
         }
