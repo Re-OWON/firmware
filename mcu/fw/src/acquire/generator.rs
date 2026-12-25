@@ -398,4 +398,77 @@ mod tests {
         };
         assert_eq!(id_reads(true), id_reads(false), "image ID reads of the pass");
     }
+
+    /// The last word the pass wrote to `addr` since the log was cleared.
+    fn last_write(h: &mut crate::console_cmd::host_harness::Harness, addr: u8) -> Option<u16> {
+        h.s.hw.fpga.ungated().0.writes().iter().rfind(|w| w.0 == addr).map(|w| w.1)
+    }
+
+    /// Sine 20 MHz runs, then one write selects a missing file (the Type goes back, nothing was
+    /// replayed because the table never changed) with `edit` applied to the same message: the
+    /// settings the screen shows are the ones the generator plays, in the live setting and in the
+    /// last frequency and gain words, and the table is not uploaded again.
+    fn file_revert_plays_the_shown_settings(
+        first: impl Fn(&mut GenSettings),
+        edit: impl Fn(&mut GenSettings),
+    ) -> scope_core::gen::Gen {
+        use fpgamap::regs::addr::{
+            CMD_GEN_RESTART, GEN_GAIN, GEN_PHASE_HI, GEN_PHASE_LO, GEN_PHASE_MID,
+        };
+        let mut h = crate::console_cmd::host_harness::Harness::boot(
+            crate::console_cmd::host_harness::drive_with(&[]),
+        );
+        let mut s = GenSettings::new();
+        s.on = true;
+        s.set(Field::Freq, 20_000_000_000_000);
+        first(&mut s);
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
+        h.passes((scope_core::gen::POINTS / gen::RENDER_POINTS + 60) as u32);
+        h.s.hw.fpga.ungated().0.clear_log();
+        s.set_kind(Kind::Arb);
+        s.set(Field::Type, 16); // ARB1: no such file
+        edit(&mut s);
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
+        h.passes(20);
+        let shown = h.s.acq.app.gen_settings().gen();
+        assert_eq!(shown.shape, scope_core::gen::Shape::Sine, "the Type went back");
+        assert_eq!(h.s.acq.acquire.gen_live(), Some(shown), "live setting");
+        let cal = h.s.acq.acquire.gen_cal().unwrap();
+        let r = scope_core::gen::regs(&cal, &shown);
+        let phase = [GEN_PHASE_LO, GEN_PHASE_MID, GEN_PHASE_HI]
+            .map(|a| u64::from(last_write(&mut h, a).unwrap()));
+        assert_eq!(phase[0] | phase[1] << 16 | phase[2] << 32, r.phase, "frequency word");
+        assert_eq!(last_write(&mut h, GEN_GAIN), Some(r.gain), "gain word");
+        assert_eq!(last_write(&mut h, CMD_GEN_RESTART), None, "no new table");
+        shown
+    }
+
+    #[test]
+    fn file_revert_brings_the_frequency_back() {
+        let shown = file_revert_plays_the_shown_settings(|_| {}, |_| {});
+        assert_eq!(shown.f_uhz, 20_000_000_000_000, "the 5 MHz cut of the file limit is undone");
+    }
+
+    #[test]
+    fn file_revert_plays_the_amplitude_of_the_same_message() {
+        let shown = file_revert_plays_the_shown_settings(
+            |_| {},
+            |s| {
+                s.set(Field::Ampl, 2000);
+            },
+        );
+        assert_eq!(shown.ampl_mv, 2000);
+    }
+
+    #[test]
+    fn file_revert_with_the_modulation_off_in_the_same_message_leaves_the_start_gain() {
+        use scope_core::gen_mod::ModMode;
+        let shown = file_revert_plays_the_shown_settings(
+            |s| s.set_mod_mode(ModMode::Am),
+            |s| s.set_mod_mode(ModMode::Off),
+        );
+        assert_eq!(shown.shape, scope_core::gen::Shape::Sine);
+    }
 }
