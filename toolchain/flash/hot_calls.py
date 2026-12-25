@@ -326,20 +326,23 @@ class Elf:
         """The functions a pool word `w` can call: itself when it is a function address (thumb bit set), or
         the entries of the table in .rodata_fast it points at (a vtable: drop fn, size, align,
         methods; read to the first word that is none of function address, 0 or <= 64, to the end
-        of its symbol, or to the end of the section: no cap on the length). Most vtables have no
+        of its symbol, or to the end of the section: no cap on the length). In a table that reads
+        as a vtable (vtable_header) the size and align words may have any value (a type larger
+        than 64 bytes); a table of another shape ends at its first word > 64 that is no function
+        address, and what is behind that word is not followed. Most vtables have no
         sized symbol: one of those ends at the header of the next vtable (next_vtable). A table
         whose symbol has a size and which the first such word ends before its end, with a function
         address behind it, is recorded in `cut` (table address -> (name, function words left)):
         its later methods are not followed."""
         if w & 1 and (w & ~1) in self.starts:
             return {w & ~1}
-        out, a = set(), w
+        out, a, shaped = set(), w, self.vtable_header(w)
         size, name = self.objects.get(w, (0, ''))
         while a in self.words and not (a >= w + size if size else self.next_vtable(w, a)):
             v = self.words[a]
             if v & 1 and (v & ~1) in self.starts:
                 out.add(v & ~1)
-            elif v > 64:
+            elif v > 64 and not (shaped and a in (w + 4, w + 8)):
                 break
             a += 4
         left = sum(1 for x in range(a + 4, w + size, 4) if self.words.get(x, 0) & 1
@@ -353,11 +356,11 @@ class Elf:
         return bool(v & 1) and (v & ~1) in self.starts
 
     def vtable_header(self, a):
-        """Do the words at `a` read as the start of a vtable: drop fn or 0, size <= 64, align 1 to 8,
-        and a method?"""
+        """Do the words at `a` read as the start of a vtable: drop fn or 0, a size of any value, align a
+        power of two, and a method?"""
         drop, size, align = (self.words.get(a + 4 * i) for i in range(3))
-        return ((drop == 0 or self.is_fn(a)) and size is not None and size <= 64
-                and align in (1, 2, 4, 8) and self.is_fn(a + 12))
+        return ((drop == 0 or self.is_fn(a)) and size is not None
+                and bool(align) and align & (align - 1) == 0 and self.is_fn(a + 12))
 
     def next_vtable(self, w, a):
         """Is `a` the header of another vtable behind the vtable at `w`? A table of another shape
@@ -577,6 +580,10 @@ def same_hot_elf_selftest():
               (method in two(0), method in two(leaf), 0x8000300 in two(0)), (False, False, True)),
              ('a table of function and number pairs is read to its end',
               method in hot_set(Elf(None, craft(VT_PAIR, table=pairs)))[0], True),
+             ('vtable of a type of 0x90 bytes (size word 0x90, align 8): its method is followed',
+              method in hot_set(Elf(None, craft(VT_PAIR, table=[0, 0x90, 8, method | 1, 0])))[0], True),
+             ('a table of another shape (align 3) ends at its size word as before',
+              method in hot_set(Elf(None, craft(VT_PAIR, table=[0, 0x90, 3, method | 1, 0])))[0], False),
              ('a table with a sized symbol ends there',
               method in hot_set(Elf(None, craft(VT_PAIR, table=past, objects=sized)))[0], False),
              ('vtable by movw / movt, a movw of another register between',
