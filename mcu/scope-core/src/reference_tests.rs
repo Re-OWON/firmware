@@ -226,6 +226,12 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
     let (n, sum) = (gaps.len() as i128, gaps.iter().sum::<i128>());
     let variance_n2 = n * gaps.iter().map(|g| g * g).sum::<i128>() - sum * sum;
     let noise = hyst < 16 && 4 * u64::from(rise.count) < 3 * rises.len() as u64;
+    // the mean of these widths is at most 20/19 of the shortest part of the record
+    let alike = |up: bool, widths: new_ms::Sums| {
+        let parts = edges.windows(2).filter(|w| w[0].0 == up && w[1].0 != up);
+        let shortest = parts.map(|w| w[1].1 - w[0].1).min();
+        shortest.is_none_or(|s| 19 * widths.sum <= 20 * s * i64::from(widths.count))
+    };
     new_ms::TimingResult {
         rising: rises.len() as u32,
         first_rise: rises.first().copied().unwrap_or(0),
@@ -234,7 +240,10 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
         low,
         rise,
         fall: slopes(false),
-        no_period: (noise && 15 * variance_n2 > sum * sum).then_some(new_ms::NoPeriod::Uneven),
+        no_period: (noise && 15 * variance_n2 > sum * sum).then_some(new_ms::NoPeriod::Uneven {
+            high_alike: alike(true, high),
+            low_alike: alike(false, low),
+        }),
     }
 }
 

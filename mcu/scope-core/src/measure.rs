@@ -336,8 +336,11 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
         Kind::Rms => level(i64::from(u.rms_milli_code_at(rate, pos))),
         Kind::Rise => Some(Value::Ps(interval_ps(u.timing?.rise_times()?, rate)?)),
         Kind::Fall => Some(Value::Ps(interval_ps(u.timing?.fall_times()?, rate)?)),
-        Kind::PosWidth => Some(Value::Ps(interval_ps(u.timing?.high_widths()?, rate)?)),
-        Kind::NegWidth => Some(Value::Ps(interval_ps(u.timing?.low_widths()?, rate)?)),
+        Kind::PosWidth | Kind::NegWidth => {
+            let t = u.timing?;
+            let widths = if k == Kind::PosWidth { t.high_widths() } else { t.low_widths() };
+            Some(Value::Ps(interval_ps(widths?, rate)?))
+        }
         Kind::Duty => Some(Value::Permille(i64::from(u.duty_permille()?))),
         Kind::Gain | Kind::Phase | Kind::Delay => None,
     }

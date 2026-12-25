@@ -38,6 +38,13 @@ const EVEN_VARIANCE: u64 = 15;
 /// rounding of the middles the edges of a signal are more even.
 const EVEN_VARIANCE_HALF_CODES: u64 = 36;
 
+/// Widths are alike when their mean is at most 20 / 19 of the shortest one: noise makes short parts
+/// at the edges, and a part that holds missed cycles raises the mean. A larger ratio lets widths
+/// with missed cycles in them pass. The products stay below 2^24 x 20: they fit i32.
+fn alike(widths: Sums, shortest: i32) -> bool {
+    widths.sum as i32 * 19 <= shortest * widths.count as i32 * 20
+}
+
 impl LongHighs {
     /// Counts the rising edges of the long high parts only, when `r` holds edges made by noise:
     /// there are short high parts, and they do not swing from 10 % to 90 % as those of a pulse
@@ -79,12 +86,16 @@ impl LongHighs {
         // n x squares = span^2 x (1 + relative variance). The edges of a pulse train or of data
         // are uneven too, but they swing from 10 % to 90 %
         let (span, n) = r.rise_span();
+        let square = span * span;
         let even = if half_codes { EVEN_VARIANCE_HALF_CODES } else { EVEN_VARIANCE };
         if r.no_period.is_none()
             && u64::from(r.rise.count) * 4 < u64::from(r.rising) * 3
-            && squares / 16 * n * even > span * span / 16 * (even + 1)
+            && n * squares - square > square / even
         {
-            r.no_period = Some(NoPeriod::Uneven);
+            r.no_period = Some(NoPeriod::Uneven {
+                high_alike: alike(r.high, self.shortest[1]),
+                low_alike: alike(r.low, self.shortest[0]),
+            });
         }
     }
 }
@@ -133,6 +144,14 @@ impl Timing {
         t.pair_mid = PairMid { offset, shift: u8::from(!half_codes) };
         t.record_lv = record_lv;
         Some(t)
+    }
+}
+
+impl MissedCycles {
+    /// Upper bound of the period (steps) in a record of `n` steps: a period holds a crossed pair
+    /// or more, and two of its distances leave room for one whose crossings fall between pairs.
+    pub fn longest_period(self, n: u32) -> u32 {
+        2 * n / u32::from(self.crossed.max(1))
     }
 }
 
