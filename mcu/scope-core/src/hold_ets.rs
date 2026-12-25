@@ -954,6 +954,33 @@ mod tests {
         assert!(states.contains(&EtsState::Lock), "no lock: {:?}", h.ets_report());
     }
 
+    /// The records after the first lock whose trace is not drawn from the bins, and the number of
+    /// changes between the two traces.
+    fn unlocked_after_lock(states: &[EtsState]) -> (usize, usize) {
+        let first = states.iter().position(|&s| s == EtsState::Lock).expect("no lock at all");
+        let after = &states[first..];
+        let lost = after.iter().filter(|&&s| s != EtsState::Lock).count();
+        (lost, after.windows(2).filter(|w| w[0] != w[1]).count())
+    }
+
+    /// A period of (n + 1/2) samples at ratio 5 gives two residues, each for half of the records at
+    /// random; they cover the bins (gap <= 3), so the trace stays the one of the bins.
+    #[test]
+    fn two_equally_frequent_phases_at_ratio_5_keep_the_lock() {
+        let (h, states) = feed_residues(5, 600, |_, rng| if rnd(rng, 2) == 0 { 0 } else { 2 });
+        let (lost, changes) = unlocked_after_lock(&states);
+        assert_eq!((lost, changes), (0, 0), "records unlocked, changes: {:?}", h.ets_report());
+    }
+
+    /// An asynchronous source at ratio 5: its residue jitters over all five at random. Once locked
+    /// it stays locked.
+    #[test]
+    fn a_source_that_jitters_over_all_phases_at_ratio_5_keeps_the_lock() {
+        let (h, states) = feed_residues(5, 600, |_, rng| rnd(rng, 5) as u16);
+        let (lost, changes) = unlocked_after_lock(&states);
+        assert_eq!((lost, changes), (0, 0), "records unlocked, changes: {:?}", h.ets_report());
+    }
+
     /// A long balanced run, then an edge faster than one sample (one residue for 3 of every 4
     /// records): the lock is gone before ETS_AGE records of the new signal, and ETS times out. The
     /// records before weigh no more than about 2 x ETS_AGE.
