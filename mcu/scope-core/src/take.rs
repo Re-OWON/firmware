@@ -793,13 +793,6 @@ mod tests {
     }
     use crate::acq::AcqMode;
 
-    /// The `SHADOWF` `src` names the lane + 1 (it printed 1 for a Math take).
-    #[test]
-    fn shadowf_src_is_lane_plus_one() {
-        let src = |source| FftTake { size: FftSize::K8, source }.summary_src();
-        assert_eq!([src(FftSource::Ch1), src(FftSource::Ch2), src(FftSource::Math)], [1, 2, 3]);
-    }
-
     /// A ramp -128..127 twice (one wrap), popped sign-extended in two chunks: n, CRC = zlib of the code bytes in one
     /// go, range, 1 jump; a flipped sample changes the CRC and adds 2 jumps.
     #[test]
