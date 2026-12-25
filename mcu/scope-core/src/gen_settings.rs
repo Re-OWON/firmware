@@ -1134,7 +1134,7 @@ mod tests {
         s.set_mod_mode(ModMode::Off);
         s.set(Field::Freq, 29_000_000_000_000);
         s.set(Field::Ampl, 5000);
-        s.modulation.set_stop_hz(2_000_000);
+        s.modulation.set_dev_hz(2_000_000);
         s.set_mod_mode(ModMode::Fm);
         assert_eq!((s.max_oc_mv(), s.gen().ampl_mv), (m30, held));
         // FM at 10 MHz keeps 5000
@@ -1407,8 +1407,7 @@ mod tests {
             let m = s.modulation();
             assert_eq!((m.get(ModField::Stop), m.get(ModField::Dev)), (1_000_000, dev), "{mode:?}");
         }
-        let (lo, hi) =
-            crate::gen_mod::mod_reach(s.f_uhz(), s.shape().max_uhz(), s.modulation());
+        let (lo, hi) = crate::gen_mod::mod_reach(s.f_uhz(), s.shape().max_uhz(), s.modulation());
         assert_eq!((lo, hi), (1_000_000_000, 1_000_000_000_000), "the output sweeps to the Stop");
         // the Deviation is as safe from the Sweep mode's limit
         s.set(Field::Freq, 10_000_000_000_000);
