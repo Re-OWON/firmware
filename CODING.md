@@ -68,9 +68,10 @@ type or the name (`_ms`, `_uv`, `_millihz`, `_px`, `_bytes`).
 R5 Logic that needs no hardware lives outside `fw` and has host tests. A fix brings a test that
 failed before it; a test is named after the behaviour it proves.
 
-R6 Flash and stack are part of the change (`--full`): the hot block ends below its limit, no
-stack frame is above 1 KB, placement is by the `memory.x` patterns. Renaming a function that
-`memory.x` names changes the pattern too.
+R6 Flash and stack are part of the change (`--full`): the hot block ends 4096 B below its limit
+(the link checks it), no stack frame is above 1 KB, placement is by the `memory.x` patterns, which
+name modules: a function that runs only on an event goes into a submodule `cold`. Renaming a module
+that `memory.x` names changes the pattern too.
 
 R7 A new external crate, workspace feature or `link_section`, or an edit under `vendor/`:
 only with the maintainer's yes. Forwarding an existing feature (`debug-cmds`, `test-support`)

@@ -94,14 +94,10 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    returns a `ReplyText`, not written yet. `console_dispatch` owns the one `Line`; the fw handlers get it by reference,
    write a builder's reply into it (`Line::say`) and format nothing themselves.
 8. No `<file>.rs:<line>` reference in a comment (script check 4).
-9. Placement by the `memory.x` module pattern, not by attribute: no `link_section` in `fpgamap`, `ui`, `scope-core`, `console`,
-   `scpi`, `fw/src/pass`, `fw/src/console_cmd` (script check 6; see "Hot / cold flash placement"). `memory.x` has no `.text.slow.*`
-   input any more: the cold block names modules (`scpi_tree`, `console_cmd`, `core::fmt`, ...), symbol-specific fns of hot
-   modules (the former `.text.slow.<name>` fns of ui / fpgamap / scope-core, `app::controls` key policy) and the generic
-   instances `Scpi::run`, `CsvIo::end_early` / `remove_pass`. Kept attributes, counted
-   by `grep link_section` over the sources (11 sites): `files/src/refs.rs` (`.text.slow.*`, 10, placement by tail order)
-   and `fw/src/fault.rs` (`.preserved.FAULT_RECORD`, 1, data). Check 6 reads the release ELF
-   (FAIL when missing): no symbol of a cold-block pattern below 0x08040000, no hot-list symbol (pass_*, `TakeRunner::poll`,
+9. Placement by the module patterns of `memory.x`, never by a function name and never by a `link_section` attribute: a
+   function on the other side than its module moves into a submodule `cold` or `hot` (see "Hot / cold flash placement").
+   The one `link_section` places data: `.preserved.FAULT_RECORD` in `fw/src/fault.rs`. Script check 6 reads the release ELF
+   (FAIL when missing): no symbol of a cold-list pattern below 0x08040000, no hot-list symbol (pass_*, `TakeRunner::poll`,
    `Sweep::step`, usb, `draw_screen`, main, SIN_Q) above it.
 
 The task layer: `TakeRunner`, `Sweep`, `CsvIo`, `ShotIo`, `Saver`, `RefIo`, `ScreenWait` are structs with a `poll` / `step`;
@@ -133,16 +129,21 @@ domains, one handler per domain in `fw/src/console_cmd/`), `pass_usb_service` (U
 
 ## Hot / cold flash placement (`fw/memory.x`)
 
-The GD32F303 runs zero-wait only below 0x08040000. `memory.x` places code by module name pattern (rule 9), not by
-attribute: the hot zone (`.rodata_fast`: read-only tables, `fpgamap`, `scope-core`, `regs`, `app::controls`, `ui`, `core`, `libm`, drawing,
-`TakeRunner::poll`, `Sweep::step`, the USB device poll, `main`, `draw_screen`, every `pass_*`, the USBD interrupt) must end below
-0x08040000 with >= 4096 B margin. The cold list goes after `.text`, above that address: `core::fmt`, `app::scpi_tree`,
-`ui::gen_screen`, `ui::dmm_screen`, `fpgamap::gen` + `scope_core::gen`, `files::csv_text`, `console_cmd` (all handlers), `console::reply`,
-`app::scpi_link`, the cold `app::controls` functions and the SCPI run (`scpi_run`).
-A new cold module gets its pattern in the cold block of `memory.x`. The link fails when the margin is below 4096 B (an ASSERT of
-`memory.x`). `toolchain/flash/stack_frames.sh` prints the margin and fails when a hot symbol (`SIN_Q`, `main`, `TakeRunner::poll`, `Sweep::step`) lies above the limit, a checked cold symbol
-(`scpi_tree`, `Console::feed`, `gen_screen`, `dmm_screen`, `files::csv_text`, `core::fmt`) lies below it, a frame is > 1 KB
-(`main` <= 2 KB).
+The GD32F303 runs zero-wait only below 0x08040000. `memory.x` places code by module name (rule 9); its header has the rule:
+
+- Fast block (`.rodata_fast`), right behind the vector table: read-only tables, every module named `hot`, and whole modules that
+  run in every pass (`fpgamap`, `scope_core`, `regs`, `ui`, `app::controls`, drawing, the USB stack, the passes of `fw`).
+- Cold list (`.text_fmt_slow`), behind all other code: every module named `cold`, and whole modules that run on an event
+  (`core::fmt`, `scpi`, `app::scpi_tree`, `console_cmd`, `console::reply`, the generator and multimeter pages, files, stored
+  settings). It comes first in the script and wins over the fast block.
+- Names that no module holds stay named: the compiler's helpers (`__aeabi*`, `mem*`, ..), the interrupt entries (`USBD_*`) and the
+  name rule `pass_*` of the pass modules.
+
+A function that runs on an event goes into the submodule `cold` of its module and needs no new pattern; a new module that is
+cold as a whole gets one line in the cold list. The link fails when the fast block ends less than 4096 B below 0x08040000 (an
+ASSERT of `memory.x`). `toolchain/flash/stack_frames.sh` prints that margin and fails when a hot symbol (`SIN_Q`, `main`,
+`TakeRunner::poll`, `Sweep::step`) lies above the limit, a symbol of the cold list lies below it (script check 6), per-band
+draw code calls slow code that the allow-list of `memory.x` does not name, or a frame is > 1 KB (`main` <= 2 KB).
 
 ## How the firmware talks to the FPGA
 
@@ -247,8 +248,8 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
 ## Rules the code enforces
 
 - Architecture gate: `mcu/app/tests/mcu_arch.rs` runs the gate script (six checks: `main.rs` <= 800 lines, target crates only in `fw`, no
-  `Bus` in the pure analysis files, no `.rs:<line>` comment reference, a reason on every fw `static`, no `link_section` where
-  `memory.x` has a pattern); it runs with the host tests (`mcu/app/tests/mcu_arch.rs`).
+  `Bus` in the pure analysis files, no `.rs:<line>` comment reference, a reason on every fw `static`, the hot and cold
+  symbols of the release ELF on their side); it runs with the host tests (`mcu/app/tests/mcu_arch.rs`).
 - Flash size: the app must fit 0x70800 B (the package tool asserts it); the hot section must end 4096 B below
   0x08040000 (an ASSERT of `mcu/fw/memory.x`: the image does not link).
 - Stack: no single frame > 1 KB (keeps an overflow close to the 1024 B MPU guard at the RAM base, `mcu/fw/src/stack_guard.rs`;
