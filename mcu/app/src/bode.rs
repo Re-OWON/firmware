@@ -681,6 +681,33 @@ mod tests {
         assert_eq!(*u.app.gen, want);
     }
 
+    /// A sweep from 100 Hz cuts the FM Deviation of a 100 kHz carrier: the end and Stop give it
+    /// back; one the user sets during the sweep stays.
+    #[test]
+    fn the_deviation_is_back_after_the_sweep_unless_the_user_set_it() {
+        let mut before = GenSettings::new();
+        before.set(Field::Freq, 100_000_000_000);
+        before.set_mod_mode(ModMode::Fm);
+        before.set_mod(ModField::Dev, 5_000);
+        before.on = true;
+        let mut u = go_from(before, 1, 1); // 100 Hz .. 10 kHz
+        tick(&mut u, false);
+        assert_eq!(u.app.gen.modulation().get(ModField::Dev), 99, "the first point cuts it");
+        run_to_end(&mut u);
+        assert_eq!(*u.app.gen, before, "the end");
+        midway_then(before, 1, 1, |u| {
+            u.app.settings.set_bode_running(false);
+            tick(u, false);
+        });
+        let mut u = go_from(before, 1, 1);
+        tick(&mut u, false);
+        u.scpi(":FUNCtion:FM:DEViation 50");
+        run_to_end(&mut u);
+        let mut want = before;
+        want.set_mod(ModField::Dev, 50);
+        assert_eq!(*u.app.gen, want, "the user's");
+    }
+
     /// What the settings saver records of the generator (`Saver::note`).
     fn recorded_gen(app: &App) -> scope_core::gen_settings::GenSaved {
         app.saved_gen_bytes()

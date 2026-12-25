@@ -122,8 +122,8 @@ pub type GenSaved = [u8; GEN_SAVED_LEN];
 const SAVED_LEVEL_MAX: u32 = 100_000;
 
 /// The generator values a frequency change clamps (`GenSettings::set` Freq): the frequency with its
-/// period, the levels, Rise, Fall and the burst count and period. A sweep that steps the frequency
-/// keeps them from before Go.
+/// period, the levels, Rise, Fall, the burst count and period and the FM Deviation (the sweep Stop
+/// follows the shape alone). A sweep that steps the frequency keeps them from before Go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FreqDependent {
     pub f_uhz: u64,
@@ -134,6 +134,7 @@ pub struct FreqDependent {
     fall_ns: u32,
     count: u16,
     burst_us: u32,
+    dev_hz: u32,
 }
 
 impl FreqDependent {
@@ -147,6 +148,7 @@ impl FreqDependent {
             fall_ns: 0,
             count: 0,
             burst_us: 0,
+            dev_hz: 0,
         }
     }
 
@@ -165,6 +167,9 @@ impl FreqDependent {
         }
         if (now.count, now.burst_us) != (written.count, written.burst_us) {
             (self.count, self.burst_us) = (now.count, now.burst_us);
+        }
+        if now.dev_hz != written.dev_hz {
+            self.dev_hz = now.dev_hz;
         }
     }
 }
@@ -618,6 +623,7 @@ impl GenSettings {
             fall_ns: self.fall_ns,
             count: self.modulation.count(),
             burst_us: self.modulation.burst_period_us(),
+            dev_hz: self.modulation.dev_hz(),
         }
     }
 
@@ -648,6 +654,9 @@ impl GenSettings {
             // the count first: a longer burst needs the longer period it allows
             self.modulation.set(ModField::Cycles, i64::from(before.count), self.f_uhz);
             self.modulation.set(ModField::Period, i64::from(before.burst_us), self.f_uhz);
+        }
+        if now.dev_hz == written.dev_hz {
+            self.modulation.set_dev_hz(before.dev_hz);
         }
         self.reclamp_edges();
         self.reclamp_burst_period(); // a count the user set stays, cut to the carrier
