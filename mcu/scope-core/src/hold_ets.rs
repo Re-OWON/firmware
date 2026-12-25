@@ -301,11 +301,11 @@ impl Hold {
     /// No run of more than ETS_MAX_GAP empty trigger-lane bins and no histogram entry above 4x its
     /// share of the fed records + 2 records. At a small ratio (ratio < 8: 4x the share is half of
     /// the records or more; the windows give 5 (ETS from ETS_MIN_RATIO), 10, 20 and 40 only, test
-    /// `interp_ratios_have_no_8`) also a limit on the share of one residue, which differs by the state
-    /// and by the records in the histogram: with ETS_JUDGE_MIN records or more an unlocked lane
-    /// takes the lock with no entry above half of the records + 2, and a locked one keeps it up to
-    /// 5/8 of them + 6; with fewer, the lock is taken only on an even spread (no entry above a
-    /// fifth of the records + 0.4: one residue per class at ratio 5) and kept up to half + 2. One
+    /// `interp_ratios_have_no_8`) also a limit on the share of one residue, which differs by the
+    /// state and by the records in the histogram: with ETS_JUDGE_MIN records or more an unlocked
+    /// lane takes the lock with no entry above half of the records + 2, and a locked one keeps it
+    /// up to 5/8 of them + 6; with fewer, the lock is taken only on an even spread (no entry above
+    /// a fifth of the records + 0.4: one residue per class at ratio 5) and kept up to half + 2. One
     /// residue for most records (3 of 4 and a scatter: 80 %) is the fast-edge case, no phase: it is
     /// not taken, and a lock from an earlier signal is lost when that residue passes 5/8 + 6. Two
     /// equally frequent residues (a period of n + 1/2 samples) hold half of the records each, give
@@ -318,8 +318,8 @@ impl Hold {
     /// ratio 7 (4x the share is 4/7 of the records + 2, under the noise of two equal phases: 231 of
     /// 1000 seeds lost the lock) a kept lock also holds a residue entry up to the kept limit above,
     /// the take limit (half + 2) is the one above: no 4x share rule decides there. No window has
-    /// ratio 7 or 8 (a ratio of 8 would flicker with two equal phases): this rule is reached by
-    /// the tests that feed ratio 7, not by a setting.
+    /// ratio 7 or 8 (a ratio of 8 would flicker with two equal phases): this rule is reached by the
+    /// tests that feed ratio 7, not by a setting.
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_locked(&self, lane: usize) -> bool {
         let ratio = u32::from(self.ets.ratio);
