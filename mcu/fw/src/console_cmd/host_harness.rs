@@ -337,6 +337,7 @@ impl Harness {
             | Action::Reply(_)
             | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_))
             | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
+            | Action::Device(DeviceCmd::DmmRead)
             | Action::Screen(
                 ScreenCmd::NoteQuery
                 | ScreenCmd::GenUiQuery
@@ -1500,6 +1501,38 @@ mod tests {
         assert_eq!(h.s.ui.dmm_ui.link(), dmm::Link::Off);
         h.passes(LEAVE_PASSES);
         assert!(!h.s.hw.dmm.is_open(), "the leave plan has ended");
+    }
+
+    /// The `%DMM` record the harness's `DMM?` reply writes: link Starting after the Mode key, four
+    /// kept frames, newest first: two 9-byte meter frames, a short one, an empty one. The PC
+    /// decoder's selftest pins the same line.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_dmm_query_record() {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.line("KEY MODE");
+        let d = &mut h.s.hw.dmm.diag;
+        // slot i holds frame number i (keep_raw: slot = frames % RAW_KEEP)
+        let frames: [(&[u8], u32); 4] = [
+            (&[], 700),
+            (&[0x55, 0x0a], 800),
+            (&[0x31, 0x00, 0x01, 0x0c, 0x01, 0x20, 0x00, 0xaa, 0x55], 900),
+            (&[0x31, 0x3e, 0x9f, 0x0c, 0x01, 0x20, 0x00, 0xaa, 0x55], 950),
+        ];
+        for (i, (p, ms)) in frames.into_iter().enumerate() {
+            d.raw[i][..p.len()].copy_from_slice(p);
+            d.raw_len[i] = p.len() as u8;
+            d.raw_ms[i] = ms;
+        }
+        d.frames = 4;
+        d.bytes = 29;
+        let reply = h.line("DMM?");
+        let head = "%DMM 1 1 Starting 1 1d 4 ";
+        let tail =
+            " 2 0 0 3b6 9 31 3e 9f c 1 20 0 aa 55 384 9 31 0 1 c 1 20 0 aa 55 320 2 55 a 2bc 0";
+        let (a, b) = (reply.strip_prefix(head), reply.trim_end().strip_suffix(tail));
+        // the ms of the line is the harness clock: not pinned
+        assert!(a.is_some() && b.is_some(), "{reply:?}");
     }
 
     /// The USBTMC interface's bulk endpoint, IN and OUT (the first class of `init_usb`).
