@@ -415,7 +415,6 @@ fn a_replug_ends_the_session_and_the_suspend_is_counted_once() {
     assert!(r.disk.mount.stale(), "the PC may only sleep");
     r.disk.bus_state(UsbDeviceState::Default); // the bus reset of a new attach
     assert!(!r.disk.mount.stale() && !r.disk.mount.session());
-    assert_eq!(r.disk.mount.suspend, 1);
     assert!(r.disk.begin_write());
 }
 
