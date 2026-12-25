@@ -2885,10 +2885,7 @@ fn system_overlay_opens_acts_and_closes() {
         assert_eq!(m.overlay_key(Key::System, 10, gen_screen), Event::Redraw);
         assert!(overlay_is(&m, &SYSTEM));
         assert_eq!(m.overlay_key(Key::F1, 20, gen_screen), Event::Redraw, "F1 = Display submenu");
-        assert!(
-            overlay_is(&m, &SYSTEM_DISPLAY)
-                || matches!(m.current(), Some((d, _)) if core::ptr::eq(d, &raw const SYSTEM_DISPLAY))
-        );
+        assert!(overlay_is(&m, &SYSTEM_DISPLAY), "the Display submenu, page 1");
         let before = m.user.get(Setting::Brightness);
         assert!(
             matches!(m.overlay_key(Key::F1, 30, gen_screen), Event::Set(Setting::Brightness, _)),
@@ -3317,13 +3314,17 @@ fn peek_opens_steps_and_expires() {
     // FileNumber has a peek (entries = the file names)
     let mut m = Menu::new();
     m.key(Key::Save, 0);
-    let page = shown_page_for(m.current().unwrap().0, 0, &m.user);
-    if let Some(slot) =
-        page.iter().position(|i| matches!(i, Item::Choice { setting: Setting::FileNumber, .. }))
-    {
-        m.key([Key::F1, Key::F2, Key::F3, Key::F4][slot], 10);
-        assert_eq!(m.peek_slot(), Some(slot as u8));
-    }
+    m.key(Key::F3, 5); // File
+    let page = shown_page_for(&SAVE_FILE, 0, &m.user);
+    let slot = page
+        .iter()
+        .position(|i| matches!(i, Item::Choice { setting: Setting::FileNumber, .. }))
+        .expect("the File page shows the File no. item");
+    assert!(overlay_is(&m, &SAVE_FILE), "the File page is open");
+    assert!(matches!(m.key([Key::F1, Key::F2, Key::F3, Key::F4][slot], 10), Event::Set(..)));
+    assert_eq!(m.peek_slot(), Some(slot as u8));
+    let (_, _, entries) = bar_view(&m).peek_shown().expect("the peek list");
+    assert_eq!(entries.len(), 8, "the eight file numbers");
 }
 
 /// Step 4: the peek closes on close(), a TOP key, Return (going up one level in the same press), Next, a
@@ -3842,9 +3843,10 @@ fn measure_bode_menu_items_go_and_stop_swap() {
 
 /// HOR page 3 F3 Low-pass (Setting AcqLowPass): Off, then k 1..4 in the F key's cycle; the option texts follow the channel
 /// count (both on = DUAL corners, else SINGLE); choices().lp = the value and the Setup keeps it in XY and the FFT view;
-/// without the image's acq_lp caps bit every k > 0 is skipped and a stored k becomes Off; saved with the others.
+/// every k is allowed (no image capability gates it); a stored k loads clamped to the options; saved with the
+/// others.
 #[test]
-fn hor_low_pass_choice_texts_cycle_and_caps() {
+fn hor_low_pass_choice_texts_and_cycle() {
     let words = |m: &Menu| match shown_page_for(&HOR, 2, &m.user)[2] {
         Item::Choice { title, setting: Setting::AcqLowPass, options } => (title, options),
         other => panic!("HOR 3/3 F3 is not the Low-pass item: {other:?}"),
@@ -4019,22 +4021,22 @@ fn restore_item_is_in_system_page_2_only_while_the_table_flag_is_set() {
 }
 
 #[test]
-fn restore_item_asks_twice_and_the_page_scan_follows_the_flag() {
+fn restore_item_asks_twice_and_is_an_empty_slot_without_the_flag() {
     let mut m = Menu::new();
     m.user.set_table_restore(true);
     m.key(Key::System, 0);
     m.key(Key::F4, 10); // Next: page 2
     assert_eq!(m.key(Key::F3, 20), Event::Redraw, "the first press only asks");
-    assert_ne!(
+    assert_eq!(
         m.key(Key::F3, 30),
-        Event::Do(Act::Restore),
-        "a second press inside the 0.4 s does not confirm"
+        Event::Ignored,
+        "a second press inside the 0.4 s is a bounce: handed back, the prompt stays"
     );
     assert_eq!(m.key(Key::F3, 30 + CONFIRM_MIN_MS), Event::Do(Act::Restore));
     // the flag off (the state is Equal): F3 is an empty slot again
     m.user.set_table_restore(false);
     assert_eq!(m.key(Key::F3, 1000), Event::Ignored);
-    // page count of System: both pages are reachable with and without the item
+    // the item does not change the page count of System: both pages are reachable without it
     for on in [false, true] {
         let mut u = UserSettings::new();
         u.set_table_restore(on);
