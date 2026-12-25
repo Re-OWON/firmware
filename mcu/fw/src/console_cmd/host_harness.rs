@@ -15,7 +15,7 @@ use crate::{
     Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
     spi1_flash, uptime, usb,
 };
-use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ProbeCmd, ScreenCmd};
+use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ProbeCmd, ScreenCmd, SelfcalCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
 use std::{boxed::Box, format, string::String, vec::Vec};
@@ -274,6 +274,25 @@ impl Harness {
         }
     }
 
+    /// The PC opens (DTR set) or closes the terminal on the CDC port (SET_CONTROL_LINE_STATE); a
+    /// bus reset clears DTR too. The passes that follow are the ones of a control transfer.
+    pub(crate) fn terminal(&mut self, open: bool) {
+        assert_eq!(usb::host::set_control_lines(u8::from(open)), Handshake::Ack);
+        let mut left = CONTROL_PASSES_MAX;
+        while self.s.usb.serial.dtr() != open {
+            assert_ne!(left, 0, "harness: the terminal state did not change");
+            left -= 1;
+            self.pass();
+            let _ = usb::host::receive(0);
+        }
+    }
+
+    /// The PC types `text` without a line end (a terminal closed in mid-line).
+    pub(crate) fn type_half_line(&mut self, text: &str) {
+        assert_eq!(usb::host::send(CDC_ENDPOINT, text.as_bytes()), Handshake::Ack);
+        self.passes(PASSES_PER_LINE);
+    }
+
     /// `n` harness passes without a console line.
     pub(crate) fn passes(&mut self, n: u32) {
         for _ in 0..n {
@@ -320,9 +339,10 @@ impl Harness {
             )
             | Action::Probe(ProbeCmd::BusReadTest(_))
             | Action::Flash(FlashCmd::Spi1Crc { .. })
+            | Action::Selfcal(SelfcalCmd::PhaseSet(_))
             | Action::Scpi => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? SCPI)"
+                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCPI)"
             ),
         }
     }

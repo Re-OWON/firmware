@@ -39,6 +39,8 @@ mod held;
 pub(crate) mod host_harness;
 #[cfg(feature = "debug-cmds")]
 mod keys;
+#[cfg(test)]
+mod link_tests;
 #[cfg(all(test, feature = "debug-cmds"))]
 mod loop_exempt_tests;
 #[cfg(feature = "debug-cmds")]
@@ -55,6 +57,7 @@ mod pages;
 mod probe;
 #[cfg(feature = "debug-cmds")]
 mod record;
+mod reply_queue;
 #[cfg(test)]
 mod save_cut_tests;
 #[cfg(feature = "debug-cmds")]
@@ -69,6 +72,7 @@ mod settings_note_tests;
 mod setup_query;
 #[cfg(feature = "debug-cmds")]
 mod shadow;
+use reply_queue::queue_reply;
 use {device::console_device, flash::console_flash, probe::console_probe};
 #[cfg(feature = "debug-cmds")]
 use {
@@ -108,7 +112,7 @@ fn frame_hold_serve(
             files,
             power,
         );
-        let _ = usb.cdc_tx.push(out.as_bytes());
+        queue_reply(usb.cdc_tx, out.as_bytes());
     }
 }
 
@@ -133,6 +137,11 @@ pub(crate) fn console_dispatch(
     device::hang_due(hw, usb, files, pending, t);
     #[cfg(feature = "debug-cmds")]
     frame_hold_serve(hw, acq, ui, usb, files, power, pending, t);
+    // CMD-34: a terminal that opens starts clean (no half line, no reply of the one before);
+    // a bus reset clears DTR
+    if usb.console.link(usb.serial.dtr()) {
+        usb.cdc_tx.clear();
+    }
     while usb.cdc_pos < usb.cdc_len && usb.scpi.owner() != Some(::scpi::Transport::Cdc) {
         // one match over the command domain: one handler per domain, nothing passes on to a later handler
         let byte = usb.buffer[usb.cdc_pos];
@@ -196,7 +205,7 @@ pub(crate) fn console_dispatch(
             | Action::Pages(_)
             | Action::Scpi => {}
         }
-        let _ = usb.cdc_tx.push(out.as_bytes());
+        queue_reply(usb.cdc_tx, out.as_bytes());
     }
 }
 
@@ -228,7 +237,7 @@ pub(crate) fn file_reply(out: &mut Line, r: FileReply<'_>) {
 pub(crate) fn push_save_line(tx: &mut crate::cdc_tx::TxQueue, o: &files::Outcome) {
     let mut out = Line::new();
     file_reply(&mut out, FileReply::Save(o));
-    let _ = tx.push(out.as_bytes());
+    queue_reply(tx, out.as_bytes());
 }
 
 #[cfg(test)]

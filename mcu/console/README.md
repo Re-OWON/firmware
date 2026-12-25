@@ -28,6 +28,18 @@ A value that is not there is never told by a number that a present value could h
 The doc of the function in `src/reply/` that writes a tag shows which of the two it is: `0 | 1 <words>` and `[ .. ]` are left
 out, `<set> <words>` stays in place.
 
+## A reply that was lost
+
+The CDC transmit queue holds 1024 bytes (`fw/src/cdc_tx.rs`). A console reply line that does not fit is dropped whole. The
+next reply that fits is led by the text line `ERR reply lost`: the host that sent many lines without reading knows its
+answers stopped before this one. The line is told once per loss; a terminal that opens (below) starts without it.
+
+## A terminal that opens
+
+When the host sets DTR on the CDC port (`Console::link`, called by `console_dispatch` once per pass) the half line a closed
+terminal left is dropped and the replies still queued are dropped: the first line of a new terminal gets its own answer
+only. A bus reset clears DTR, so the next open is again a start. A host that never sets DTR sees no change.
+
 ## Builds (features, Cargo.toml)
 
 | Build | Feature set | Grammar |

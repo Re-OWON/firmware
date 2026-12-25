@@ -1,5 +1,6 @@
 //! Console domain handler: device: ARM / REBOOT, status page, DMM link, uptime, the no-kick HANG, generator trim, backlight, keypad, battery (cold: memory.x slow block by module pattern).
 //! The reply text is `console::reply::device` (plain values in, text pinned by the host tests there).
+use super::queue_reply;
 use crate::console_cmd::flash::low_battery_reply;
 #[cfg(feature = "debug-cmds")]
 use crate::display;
@@ -338,7 +339,7 @@ pub(super) fn hang_due(
             out.say(reply::hang_survived());
         }
     }
-    let _ = usb.cdc_tx.push(out.as_bytes());
+    queue_reply(usb.cdc_tx, out.as_bytes());
 }
 
 /// The `DMM?` link word: the `dmm::session::Link` variant name (no `derive(Debug)` text).

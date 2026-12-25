@@ -1,0 +1,67 @@
+//! CMD-34: what a terminal that opens on the CDC port (DTR set) gets (FWHOST harness: the fw's
+//! own passes).
+use super::host_harness::{Harness, drive_with};
+use super::queue_reply;
+use crate::cdc_tx::TxQueue;
+
+/// A terminal closed in mid-line, then a new terminal sends a new line: the reply holds only that
+/// line's answer (before: `ID?` + `ID?` was one line, "ERR unknown command").
+#[test]
+fn a_terminal_closed_in_mid_line_leaves_no_half_line_for_the_next() {
+    let mut h = Harness::boot(drive_with(&[]));
+    h.terminal(true);
+    h.type_half_line("ID?");
+    h.terminal(false);
+    h.terminal(true);
+    let reply = h.line("ID?");
+    assert!(reply.starts_with("ID Re:OWON HDS307S "), "{reply:?}");
+    assert_eq!(reply.matches("\r\n").count(), 1, "{reply:?}");
+}
+
+/// Replies the closed terminal did not read are not the next terminal's.
+#[test]
+fn a_terminal_that_opens_gets_no_reply_of_the_one_before() {
+    let mut h = Harness::boot(drive_with(&[]));
+    h.terminal(true);
+    h.terminal(false);
+    assert!(h.s.usb.cdc_tx.push(b"OLD\r\n").is_ok());
+    h.terminal(true);
+    let reply = h.line("ID?");
+    assert!(!reply.contains("OLD"), "{reply:?}");
+    assert!(reply.starts_with("ID Re:OWON HDS307S "), "{reply:?}");
+}
+
+/// FWA-39: a reply that finds the queue full is dropped (before: without a trace); the next reply
+/// is led by the mark.
+#[test]
+fn a_dropped_reply_leaves_a_mark_the_host_reads() {
+    let mut h = Harness::boot(drive_with(&[]));
+    assert!(h.s.usb.cdc_tx.push(&[b'.'; 1000]).is_ok());
+    let first = h.line("ID?");
+    assert_eq!(first, ".".repeat(1000), "the reply of the full queue is dropped");
+    let second = h.line("ID?");
+    assert!(second.starts_with("ERR reply lost\r\nID Re:OWON HDS307S "), "{second:?}");
+}
+
+/// FWA-39: the queue's own rule: a reply that does not fit is dropped whole; the next one that fits
+/// is led by the mark, once; a terminal that opens starts without it.
+#[test]
+fn queue_reply_marks_a_dropped_reply_once() {
+    let mut q = TxQueue::new();
+    queue_reply(&mut q, &[b'a'; 1000]);
+    queue_reply(&mut q, &[b'b'; 100]); // no room: dropped
+    assert_eq!(q.pending().len(), 1000);
+    queue_reply(&mut q, b""); // no reply: no mark, no loss
+    q.consumed(1000);
+    queue_reply(&mut q, b"next\r\n");
+    assert_eq!(q.pending(), b"ERR reply lost\r\nnext\r\n");
+    q.consumed(q.pending().len());
+    queue_reply(&mut q, b"again\r\n");
+    assert_eq!(q.pending(), b"again\r\n");
+    q.clear();
+    queue_reply(&mut q, &[b'a'; 1020]);
+    queue_reply(&mut q, &[b'b'; 100]);
+    q.clear();
+    queue_reply(&mut q, b"x");
+    assert_eq!(q.pending(), b"x");
+}
