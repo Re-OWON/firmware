@@ -5,6 +5,7 @@ use crate::bode_csv::{BodeCsvIo, NAME};
 use crate::export::SHORT_ROW;
 use scope_core::bode::{self, Step, Sweep, TREND_KIND};
 use scope_core::hold::Hold;
+use std::string::String;
 
 const HEADER_ROW: usize = "Frequency_Hz,Gain_dB\r\n".len();
 const RATE_MILLI: u64 = 1_000_000_000;
@@ -129,6 +130,43 @@ Frequency_Hz,Gain_dB\r
     let first = lane.len() - 6 * gains.len();
     let rows: Vec<i8> = (0..gains.len()).map(|k| lane[first + 6 * k + 1].top).collect();
     assert_eq!(rows, [-90, -90, -90, 90, 90, -90]);
+}
+
+/// The longest rows: eight digits of Hz (up to the highest frequency of a sweep) and the largest
+/// gains of both signs the ring can hold. No digit of them is cut.
+#[test]
+fn the_longest_frequency_and_gain_of_either_sign_are_written_whole() {
+    const RATE: u64 = 250_000_000_000;
+    const GAINS: [(i32, &str); 2] = [(-i32::MAX, "-2147483.647"), (i32::MAX, "2147483.647")];
+    let mut hold = Box::new(Hold::new());
+    hold.set_trend_owner(true);
+    let mut sw = Sweep::new();
+    sw.start((10_000_000, bode::MAX_HZ), 0, 0); // 50 points
+    let mut want = String::from("Frequency_Hz,Gain_dB\r\n");
+    let mut longest = 0;
+    for k in 0..50 {
+        let (gain, text) = GAINS[(k + 1) % 2];
+        let milli = sw.point_uhz() / 1000;
+        let row = std::format!("{}.{:03},{text}", milli / 1000, milli % 1000);
+        longest = longest.max(row.len());
+        want += &std::format!("{row:<30}\r\n");
+        let steps = [Some(bode::step_of(sw.point_uhz(), RATE)); 2];
+        let point = (0..bode::GIVE_UP).find_map(|_| match sw.measured(steps, RATE, Some(gain)) {
+            Step::Point { point, .. } => Some(point),
+            Step::Wait => None,
+        });
+        let point = point.expect("a point");
+        for c in 0..point.cols {
+            hold.trend_push(TREND_KIND, point.value, point.first && c == 0);
+        }
+    }
+    assert!(want.ends_with("\r\n25000000.000,-2147483.647     \r\n"), "{want}");
+    assert_eq!(longest, 25, "of the 30 bytes before CRLF");
+    let (mut d, mut io) = (ram(), BodeCsvIo::new());
+    without(&mut d, NAME);
+    assert!(io.request(&sw, &hold, 0).is_none());
+    assert_eq!(export(&mut io, &mut d, &sw, &hold, 1).note, FileResult::Saved);
+    assert_eq!(String::from_utf8(file(&mut d, NAME).unwrap()).unwrap(), want);
 }
 
 /// A stopped sweep exports the points it has; 300 points = 301 lines (several clusters); no sweep / a running one /
