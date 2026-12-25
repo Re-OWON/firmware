@@ -255,10 +255,15 @@ for S in $SEEDS; do
   # hold at the registers clocked by the write strobe, and the bound of the held-bus crossings (cdc.py handover_words)
   python3 fpga/verify/chip/nwe_hold.py $R/hds.v $R/dec.sdf > $R/nwe_hold.txt || { echo "PNR FAILED (nwe_hold.py: $R/nwe_hold.txt)"; rc=1; }
   tail -2 $R/nwe_hold.txt
-  X=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); v = open(sys.argv[2]).read(); print(*[next((n for n in d[k] if "(%s)" % n in v), "none") for k in ("cap125", "lcd_pix", "pll0ref")])' $R/sta_domains.json $R/hds.v)
-  read -r CORE LCD PS <<< "$X"
-  ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds.v $R/dec.sdf --clock $CORE=125 --cross $CORE=$LCD --cross $CORE=$PS ) > $R/cross.txt 2>&1
-  python3 fpga/verify/chip/cross_bound.py $R/cross.txt $CORE=$LCD:154 $CORE=$PS:8 || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
+  X=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); v = open(sys.argv[2]).read(); print(*[next((n for n in d.get(k, []) if "(%s)" % n in v), "none") for k in ("cap125", "lcd_pix", "pll0ref", "clk_in")])' $R/sta_domains.json $R/hds.v)
+  read -r CORE LCD PS CIN <<< "$X"
+  # timed: core to lcd / ps (held words, pulses); synchronizer first stage: lcd to core, and the oscillator clock (when the image has it) to every other clock
+  XS="--cross $CORE=$LCD --cross $CORE=$PS --cross $LCD=$CORE"; SPECS="$CORE=$LCD:154 $CORE=$PS:8 $LCD=$CORE:sync"
+  if [ "$CIN" != none ]; then
+    for T_ in $CORE $PS $LCD; do XS="$XS --cross $CIN=$T_"; SPECS="$SPECS $CIN=$T_:sync"; done
+  fi
+  ( . toolchain/prjeagle_env.sh && python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $R/hds_thru.v $R/dec.sdf --clock $CORE=125 $XS ) > $R/cross.txt 2>&1
+  python3 fpga/verify/chip/cross_bound.py $R/cross.txt $R/hds.v $SPECS || { echo "PNR FAILED (cross_bound.py: $R/cross.txt)"; rc=1; }
   # PASS only when every check ran; a seed with NOT RUN lines is PARTIAL (package and flash tools accept PASS only)
   if [ $rc = 0 ]; then
     if [ -s $R/not_run.txt ]; then { echo PARTIAL; cat $R/not_run.txt; } > $R/pnr_verdict.txt; echo "PNR PARTIAL s$S: $(grep -c '^NOT RUN' $R/not_run.txt) checks NOT RUN (pnr_verdict.txt)"
