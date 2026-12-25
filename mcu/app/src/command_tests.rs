@@ -2646,6 +2646,47 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     );
 }
 
+/// A gain measurement whose measure updates stop ends like a Self-cal step without data, not
+/// never: as no signal, with the correction in force before it and the user's acquisition back.
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn half_gain_without_any_update_ends_as_no_signal() {
+    use crate::selfcal::{GainAnswer, GainStop};
+    use fpgamap::half_gain::GainFail;
+    let (mut u, stored) = gain_unit();
+    assert_eq!(u.app.half_gain(&mut u.engine, 0, 0, &stored), GainAnswer::Run);
+    assert!(u.engine.correction != stored);
+    assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None, "still inside the wait");
+    assert_eq!(u.app.half_gain(&mut u.engine, 1000, 0, &stored), GainAnswer::Run);
+    // the wait is bounded by the update period of the step: 600 s are far over it
+    assert_eq!(u.app.selfcal_step(&mut u.engine, 600_000), None);
+    assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored, Some(*u.app.user())));
+    assert!(!u.app.selfcal().active());
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 600_001, 0, &stored),
+        GainAnswer::Done(Err(GainStop::Signal(GainFail::NoSignal)))
+    );
+}
+
+/// The bound is per kind of record and starts again with the next kind, so a run that gets its
+/// updates is not cut: 18 updates 1 s apart (over the bound of the first kind, 8 x 2 x 650 ms)
+/// are still a running measurement.
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn half_gain_with_updates_is_not_given_up() {
+    use crate::selfcal::GainAnswer;
+    let (mut u, stored) = gain_unit();
+    assert_eq!(u.app.half_gain(&mut u.engine, 0, 0, &stored), GainAnswer::Run);
+    let mut ms = 650;
+    for _ in 0..18 {
+        gain_feed(&mut u, 0, 66.0, ms);
+        assert_eq!(u.app.selfcal_step(&mut u.engine, ms), None);
+        ms += 1000;
+        assert_eq!(u.app.half_gain(&mut u.engine, ms, 0, &stored), GainAnswer::Run, "at {ms} ms");
+    }
+    assert!(ms > 18_000);
+}
+
 /// `*RST` with Invert On: the Setup and the menu's Invert choice both end Off, so the next menu apply changes nothing.
 #[test]
 fn reset_clears_invert_in_the_menu_choices() {

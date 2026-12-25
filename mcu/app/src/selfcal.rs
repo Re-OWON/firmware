@@ -118,6 +118,8 @@ pub struct GainMeas {
     run: GainRun,
     /// The ms from which measure updates count.
     due_ms: u32,
+    /// The ms at which a kind of record without all its updates ends the run as no signal.
+    give_up_ms: u32,
     /// What the last update gave; until the next pass has acted on it no further update counts.
     step: GainStep,
     /// The correction in force before it.
@@ -357,6 +359,15 @@ impl App {
         false
     }
 
+    /// The ms to wait for `n` measure updates of a setup, 2 periods each: the updates of an
+    /// edge-less input come every AUTO_TIMEOUT_MS, of a slow timebase every record.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn update_wait_ms(s: &fpgamap::start::Setup, n: u32) -> u32 {
+        let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
+        (period * 2 * u64::from(n)).min(u64::from(u32::MAX)) as u32
+    }
+
     /// Start the model's current step (its correction in force); false when the acquisition does
     /// not
     /// start. In place (moving the run by value cost a 2660 B frame); own frame (stack-frame budget
@@ -370,10 +381,7 @@ impl App {
         let s = r.model.setup();
         ports.set_correction(r.model.current());
         r.due_ms = ms.wrapping_add(r.model.settle_ms());
-        // the updates of an edge-less input come every AUTO_TIMEOUT_MS, of a slow timebase every record
-        let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
-        let wait = (period * 2 * u64::from(AVG_UPDATES)).min(u64::from(u32::MAX));
-        r.give_up_ms = r.due_ms.wrapping_add(wait as u32);
+        r.give_up_ms = r.due_ms.wrapping_add(Self::update_wait_ms(&s, u32::from(AVG_UPDATES)));
         r.acc = Acc::default();
         let _ = self.start(Start::SelfCalStep(s), ports);
         self.acq_setup.is_some()
@@ -595,7 +603,9 @@ impl App {
     /// Console `SCAL GAIN <ch>` (ch 0-based): the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
     /// channel (`fpgamap::half_gain`). The first call starts it, the same call returns `Run` until it ends, then the result
     /// once. The generator is checked and never changed: anything but that sine is refused. It ends with `in_force` and the
-    /// user's acquisition back; a key or a console restart cancels it (`selfcal_cancel`). Storing is the caller's.
+    /// user's acquisition back; a key or a console restart cancels it (`selfcal_cancel`); a kind
+    /// of record whose updates do not come within 2 x AVG_UPDATES periods ends it as
+    /// `GainFail::NoSignal`. Storing is the caller's.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn half_gain<P: Ports>(
@@ -627,6 +637,7 @@ impl App {
         self.selfcal = SelfCalState::Gain(GainMeas {
             run: GainRun::new(ch),
             due_ms: 0,
+            give_up_ms: 0,
             step: GainStep::More,
             back: *in_force,
             gen,
@@ -671,6 +682,8 @@ impl App {
         c.halves = [g.run.halves(); 2];
         ports.set_correction(&c);
         g.due_ms = ms.wrapping_add(wait);
+        // a kind has as many records as a Self-cal step has updates (8): the same bound
+        g.give_up_ms = g.due_ms.wrapping_add(Self::update_wait_ms(&setup, u32::from(AVG_UPDATES)));
         let _ = self.start(Start::SelfCalStep(setup), ports);
         self.acq_setup.is_some()
     }
@@ -684,7 +697,12 @@ impl App {
         let SelfCalState::Gain(g) = &mut self.selfcal else {
             return;
         };
-        let (ch, back, step) = (g.run.channel(), g.back, g.step);
+        let (ch, back) = (g.run.channel(), g.back);
+        // no update for the bound: no tone seen, as an update without a result
+        let step = match g.step {
+            GainStep::More if reached(ms, g.give_up_ms) => GainStep::Failed(GainFail::NoSignal),
+            step => step,
+        };
         let out = if source != Ok(g.gen) {
             Err(GainStop::GenChanged)
         } else {
