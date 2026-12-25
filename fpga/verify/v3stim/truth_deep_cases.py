@@ -19,7 +19,8 @@ def deep_clock(text, k, off):
 
 def deep_phase_cases(lst, lists_case, good, only):
     """DEEP trigger phase: the edges 0 and I-1 pass; one clock before, one clock after, one sample (+-I) off in either take, and
-    the recorded deep64 offsets (-2048 = one ramp code, group b crossing; -2000) fail the DEEP row alone"""
+    the recorded deep64 offsets (-2048 = one ramp code, group b crossing; -2000) fail the DEEP row alone; a list with relative
+    levels (W 34 0001) fails the DEEP row alone with "no rule", as the acq rows refuse it"""
     out = []
     for name in ("deep32", "deep64"):
         text = lst(name)
@@ -33,4 +34,9 @@ def deep_phase_cases(lst, lists_case, good, only):
                               ("one sample early (-25)", 12, -13), ("one sample late in take 1", 12, 37),
                               ("-2048 and -2000 (as recorded in deep64)", -2048, -2000)):
             out.append(only("DEEP", name + " trigger sample " + label, case(o0, o1)))
+        rel = text.replace("W 34 0000", "W 34 0001")
+        assert rel != text
+        tk = [ramp_take(rel, k, deep_clock(text, k, 0), None) for k in (0, 1)]
+        res, text_out = lists_case("deep", {name: (rel, tk, {})})
+        out.append(only("DEEP", name + " relative levels (W 34 0001): no rule", res) and "trigger phase: no rule" in text_out)
     return all(out)
