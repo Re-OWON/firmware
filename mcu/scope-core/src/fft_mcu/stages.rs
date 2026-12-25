@@ -386,34 +386,19 @@ pub(super) fn column_store(arena: &mut [[i16; 2]; M], g: &[[i32; 2]; GROUP], j: 
 
 /// The largest |component| of the scratch.
 pub(super) fn column_peak(g: &[[i32; 2]; GROUP]) -> i32 {
-    g.iter().fold(0u32, |a, z| a.max(z[0].unsigned_abs()).max(z[1].unsigned_abs())) as i32
+    // eight components per step: the loop control and the running maximum spread over four points
+    g.as_flattened().as_chunks::<8>().0.iter().fold(0, |a: u32, c| {
+        let m = a.max(c[0].unsigned_abs()).max(c[1].unsigned_abs()).max(c[2].unsigned_abs());
+        let m = m.max(c[3].unsigned_abs()).max(c[4].unsigned_abs()).max(c[5].unsigned_abs());
+        m.max(c[6].unsigned_abs()).max(c[7].unsigned_abs())
+    }) as i32
 }
 
-/// The largest |component| - (component < 0) of the scratch (one instruction per component instead
-/// of an absolute value): the peak or the peak - 1.
-fn column_peak_floor(g: &[[i32; 2]; GROUP]) -> i32 {
-    // eight components per step (the loop control and the running max spread over four points)
-    let floor = |v: i32| v ^ (v >> 31);
-    g.as_flattened().as_chunks::<8>().0.iter().fold(0, |a, c| {
-        let m = a.max(floor(c[0])).max(floor(c[1])).max(floor(c[2])).max(floor(c[3]));
-        m.max(floor(c[4])).max(floor(c[5])).max(floor(c[6])).max(floor(c[7]))
-    })
-}
-
-/// The fewest right shifts k that bring `peak` (the largest |component|) within i16::MAX after the
+/// The fewest right shifts k that bring every component of the scratch within i16::MAX after the
 /// rounding of `shr`.
-pub(super) fn fewest_shifts(peak: i32) -> u32 {
-    let mut k = 0;
-    while shr(peak, k) > i32::from(i16::MAX) {
-        k += 1;
-    }
-    k
-}
-
-/// `fewest_shifts` of the scratch's largest |component|, which `column_peak_floor` brackets (peak =
-/// floor or floor + 1): the exact scan only when the two candidates need different shifts.
 pub(super) fn column_shifts(g: &[[i32; 2]; GROUP]) -> u32 {
-    let floor = column_peak_floor(g);
-    let k = fewest_shifts(floor);
-    if shr(floor + 1, k) > i32::from(i16::MAX) { fewest_shifts(column_peak(g)) } else { k }
+    let peak = column_peak(g);
+    // the shift to 15 bits, and one more where the rounding carries back to 2^15
+    let k = (u32::BITS - 15).saturating_sub(peak.leading_zeros());
+    k + u32::from(shr(peak, k) > i32::from(i16::MAX))
 }
