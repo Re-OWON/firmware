@@ -331,11 +331,12 @@ impl Session {
     }
 
     /// The queued plan (not taken); read by the host tests of dmm and app.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn queued(&self) -> Option<Plan> {
         self.plan
     }
 
-    /// Drop the queued plan (`*RST` in the SCPI copy).
+    /// Drop the queued plan (`*RST` in the SCPI copy, where a `:DMM` set of the message queued it).
     pub fn drop_plan(&mut self) {
         self.plan = None;
     }

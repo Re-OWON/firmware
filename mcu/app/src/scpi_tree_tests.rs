@@ -34,6 +34,21 @@ fn forms_collide(nodes: &[scpi::Node<Instrument>], path: &str, found: &mut Vec<S
     }
 }
 
+/// APP-119: a value beyond the f64 range is no error: it picks the end of the table.
+#[test]
+fn a_scale_beyond_the_f64_range_picks_the_end_of_the_table() {
+    let mut b = Bench::new();
+    b.run(":HORizontal:SCALe 1e3");
+    let top = b.run(":HORizontal:SCALe?");
+    b.run("*ESR?"); // reads and clears the power-on bit
+    b.run(":HORizontal:SCALe 1e-9");
+    let bottom = b.run(":HORizontal:SCALe?");
+    b.run(":HORizontal:SCALe 1e400");
+    assert_eq!((b.run(":HORizontal:SCALe?"), b.run("*ESR?")), (top, "0".into()));
+    b.run(":HORizontal:SCALe 1e-400");
+    assert_eq!(b.run(":HORizontal:SCALe?"), bottom);
+}
+
 #[test]
 fn sibling_keywords_have_unique_forms() {
     let mut found = Vec::new();
