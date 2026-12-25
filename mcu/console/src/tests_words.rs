@@ -16,7 +16,7 @@ use fpgamap::take::{FftSize, FftSource, FftTake};
 use scope_core::fft::{Mode, Source, Unit, Window};
 
 /// A line and the check of its action.
-type Taken = (&'static [u8], fn(&Action) -> bool);
+type Taken = (&'static [u8], fn(&Action<'_>) -> bool);
 /// A line and its whole reply without the line end.
 type Refused = (&'static [u8], &'static [u8]);
 
@@ -26,7 +26,7 @@ macro_rules! taken {
     };
 }
 
-fn parse(text: &[u8]) -> Action {
+fn parse(text: &[u8]) -> Action<'_> {
     parse_line(text)
 }
 
@@ -46,7 +46,7 @@ const RESCUE: &[Taken] = taken! {
     b"RELOAD B" => Flash(FlashCmd::Reload(fpgamap::image::Target::B)),
     b"S1CRC? 1F000 a0" => Flash(FlashCmd::Spi1Crc { addr: 0x1F000, len: 0xA0 }),
     b"S1E 7ff000" => Flash(FlashCmd::Spi1Erase(0x7F_F000)),
-    b"S1W 100 00ffA5" => Flash(FlashCmd::Spi1Write(0x100)),
+    b"S1W 100 00ffA5" => Flash(FlashCmd::Spi1Write { addr: 0x100, .. }),
 };
 
 #[cfg(feature = "debug-cmds")]
@@ -127,7 +127,7 @@ const LOOP_AND_SCREEN: &[Taken] = taken! {
         dset: 4, frames: 2, seed: 99, mode: XwMode::Neighbours,
     })),
     b"SHOT? 10" => Screen(ScreenCmd::Shot(10)),
-    b"SCPI *IDN?" => Scpi,
+    b"SCPI *IDN?" => Scpi(b"*IDN?"),
 };
 
 #[cfg(feature = "debug-cmds")]

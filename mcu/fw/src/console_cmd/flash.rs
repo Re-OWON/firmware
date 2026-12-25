@@ -3,15 +3,15 @@ use crate::console_cmd::probe::image_loaded;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::reload_image;
 use crate::pass::shadow::scan_gate_now;
-use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState, UsbState, Work};
+use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState, Work};
 use crate::{Hw, acquire, gpio, msc, nor, spi_flash, spi1_flash};
-use console::{FlashCmd, Line};
+use console::{FlashCmd, Line, S1wData};
 
 /// Console lines of the flash chips and the FPGA image: SREAD?, SPI1 id / CRC / bus / erase / write, RELOAD.
 #[inline(never)]
 pub(super) fn console_flash(
     out: &mut Line,
-    cmd: FlashCmd,
+    cmd: FlashCmd<'_>,
     hw: &mut Hw,
     w: &mut Work<'_>,
     power: &mut PowerState,
@@ -41,9 +41,9 @@ pub(super) fn console_flash(
             pending.loop_exempt = true;
             spi1_erase_reply(out, hw, power, address);
         }
-        FlashCmd::Spi1Write(address) => {
+        FlashCmd::Spi1Write { addr: address, data } => {
             pending.loop_exempt = true;
-            spi1_write_reply(out, hw, usb, power, address);
+            spi1_write_reply(out, hw, power, address, data);
         }
         FlashCmd::Reload(target) => {
             pending.loop_exempt = true;
@@ -93,7 +93,7 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
     }
 }
 
-/// `S1W <address>`: one page line of the image write.
+/// `S1W <address> <data>`: one page line of the image write.
 /// No battery check here on purpose: the flash tool erases every block of the image first (the
 /// image is already invalid then), so a refusal in the middle of programming would only guarantee
 /// a broken image, and one unaveraged reading near the floor would fail runs at random. The floor
@@ -101,18 +101,16 @@ fn spi1_erase_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address
 fn spi1_write_reply(
     out: &mut Line,
     hw: &mut Hw,
-    usb: &mut UsbState,
     power: &mut PowerState,
     address: u32,
+    data: S1wData<'_>,
 ) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
-    let mut data = [0u8; console::S1W_MAX];
-    let n = usb.console.payload(&mut data);
     // recovery the same bus gate as S1E, per page line
     let r = hw.spi1.program(
         &hw.gpiob,
         address,
-        &data[..n],
+        data.decode(&mut [0; console::S1W_MAX]),
         &mut || fpgamap::image::ready_word(&mut hw.fpga),
         &mut kick,
     );

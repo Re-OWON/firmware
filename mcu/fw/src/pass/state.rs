@@ -270,14 +270,13 @@ pub(crate) struct UiState {
 /// The mass-storage class of `UsbState`.
 pub(crate) type ScsiT = Scsi<usbmsc::transport::bbb::BulkOnly<'static, UsbBusT, &'static mut [u8]>>;
 
-/// USB owner: device + classes, CDC console feed, SCPI engine, mass-storage disk, pending reboot.
+/// USB owner: device + classes, CDC bytes, SCPI engine, mass-storage disk, pending reboot.
 pub(crate) struct UsbState {
     pub(crate) usbtmc: tmc::TmcClass<'static, UsbBusT>,
     pub(crate) serial: SerialPort<'static, UsbBusT, [u8; CDC_STORE], [u8; CDC_STORE]>,
     pub(crate) scsi: ScsiT,
     pub(crate) device: UsbDevice<'static, UsbBusT>,
     pub(crate) disk: msc::Disk<'static>,
-    pub(crate) console: Console,
     /// the SCPI engine shared by USBTMC and the console, with the owner of a suspended message
     pub(crate) scpi: scpi::ScpiSession<instrument::Instrument>,
     pub(crate) instrument: instrument::Instrument,
@@ -417,15 +416,17 @@ pub(crate) struct Owners {
     /// no install temp lands on the boot stack); `AcqState::decode` borrows it (main loop only)
     pub(crate) decode: MaybeUninit<fpgamap::decode_job::DecodeJob>,
     pub(crate) usb: MaybeUninit<UsbState>,
+    pub(crate) console: MaybeUninit<Console>,
 }
 
 const _: () = assert!(size_of::<Owners>() >= 1024);
 
-// static: buffer >= 1 KB (the six owners + the decode job, asserted above)
+// static: buffer >= 1 KB (the owners + the decode job, asserted above)
 static mut OWNERS: Owners = Owners {
     acq: MaybeUninit::uninit(),
     ui: MaybeUninit::uninit(),
     usb: MaybeUninit::uninit(),
+    console: MaybeUninit::uninit(),
     files: MaybeUninit::uninit(),
     power: MaybeUninit::uninit(),
     diag: MaybeUninit::uninit(),

@@ -121,85 +121,79 @@ fn frame_hold_serve(
 #[inline(never)]
 pub(crate) fn console_dispatch(
     hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    usb: &mut UsbState,
-    files: &mut FileState,
+    w: &mut Work<'_>,
     power: &mut PowerState,
     diag: &mut DiagState,
-    pending: &mut Pending,
+    console: &mut console::Console,
     t: Pass,
 ) {
     // A held FRAME? is served at the first pass that sees the shown frame complete (the shadow pass ran after
     // the last console pass, so this is right after a run's upload), or when its wait ran out (answered with lanes 0).
     // HANG (cleanup2): a hang accepted in an earlier pass spins here, its acceptance reply already sent.
     #[cfg(feature = "debug-cmds")]
-    device::hang_due(hw, usb, files, pending, t);
+    device::hang_due(hw, w.usb, w.files, w.pending, t);
     #[cfg(feature = "debug-cmds")]
-    frame_hold_serve(hw, acq, ui, usb, files, power, pending, t);
+    frame_hold_serve(hw, w.acq, w.ui, w.usb, w.files, power, w.pending, t);
     // a terminal that opens starts clean: no half line and no reply of the one before;
     // a bus reset clears DTR
-    if usb.console.link(usb.serial.dtr()) {
-        usb.cdc_tx.clear();
+    if console.link(w.usb.serial.dtr()) {
+        w.usb.cdc_tx.clear();
         // its waiting query goes too, with the lines typed behind it (nothing is read from the port
         // during the wait); `pass_usb_service` and `pass_usb_resume` end the wait itself
-        if usb.scpi.owner() == Some(::scpi::Transport::Cdc) {
-            usb.scpi.device_clear(::scpi::Transport::Cdc);
-            usb.cdc_pos = usb.cdc_len;
+        if w.usb.scpi.owner() == Some(::scpi::Transport::Cdc) {
+            w.usb.scpi.device_clear(::scpi::Transport::Cdc);
+            w.usb.cdc_pos = w.usb.cdc_len;
         }
     }
-    while usb.cdc_pos < usb.cdc_len && usb.scpi.owner() != Some(::scpi::Transport::Cdc) {
+    while w.usb.cdc_pos < w.usb.cdc_len && w.usb.scpi.owner() != Some(::scpi::Transport::Cdc) {
         // one match over the command domain: one handler per domain, nothing passes on to a later handler
-        let byte = usb.buffer[usb.cdc_pos];
-        usb.cdc_pos += 1;
-        ui.remote_use = true; // timers: console use = activity
+        let byte = w.usb.buffer[w.usb.cdc_pos];
+        w.usb.cdc_pos += 1;
+        w.ui.remote_use = true; // timers: console use = activity
         let mut out = Line::new(); // the one reply line, written by the handler of the command
-        let a = Answer { out: &mut out, pending };
-        match usb.console.feed(byte) {
+        match console.feed(byte) {
             Action::None => {}
-            Action::Reply(r) => a.out.say(r),
+            Action::Reply(r) => out.say(r),
             Action::Device(c) => {
-                let mut w = Work { acq, ui, usb, files, pending: a.pending };
-                console_device(a.out, c, hw, &mut w, power, t);
+                console_device(&mut out, c, hw, w, power, t);
             }
-            Action::Probe(c) => console_probe(a.out, c, hw, ui, usb, a.pending),
+            Action::Probe(c) => console_probe(&mut out, c, hw, w.ui, w.usb, w.pending),
             #[cfg(feature = "debug-cmds")]
-            Action::Loop(c) => console_loop(a.out, c, acq, ui, diag),
+            Action::Loop(c) => console_loop(&mut out, c, w.acq, w.ui, diag),
             #[cfg(feature = "debug-cmds")]
             Action::Screen(ScreenCmd::Frame) => {
-                match a.pending.frame_hold.request(t.ms, acq.shadow.shown_all_valid()) {
+                match w.pending.frame_hold.request(t.ms, w.acq.shadow.shown_all_valid()) {
                     FrameHoldStep::Serve => {
-                        console_screen(a, ScreenCmd::Frame, hw, acq, ui, usb, files, power);
+                        let a = Answer { out: &mut out, pending: w.pending };
+                        console_screen(a, ScreenCmd::Frame, hw, w.acq, w.ui, w.usb, w.files, power);
                     }
                     FrameHoldStep::Idle => {} // held: other lines go on, the dump follows (step above)
                 }
             }
             #[cfg(feature = "debug-cmds")]
             Action::Screen(c) => {
-                console_screen(a, c, hw, acq, ui, usb, files, power);
+                let a = Answer { out: &mut out, pending: w.pending };
+                console_screen(a, c, hw, w.acq, w.ui, w.usb, w.files, power);
             }
             #[cfg(feature = "debug-cmds")]
             Action::Keys(c) => {
-                let mut w = Work { acq, ui, usb, files, pending: a.pending };
-                console_keys(a.out, c, hw, &mut w, power, t);
+                console_keys(&mut out, c, hw, w, power, t);
             }
             #[cfg(feature = "debug-cmds")]
-            Action::Selfcal(c) => console_selfcal(a.out, c, hw, acq, ui, files, t),
+            Action::Selfcal(c) => console_selfcal(&mut out, c, hw, w.acq, w.ui, w.files, t),
             #[cfg(feature = "debug-cmds")]
             Action::Shadow(c) => {
-                let mut w = Work { acq, ui, usb, files, pending: a.pending };
-                console_shadow(a.out, c, hw, &mut w, power, t);
+                console_shadow(&mut out, c, hw, w, power, t);
             }
             #[cfg(feature = "debug-cmds")]
-            Action::Record(c) => console_record(a.out, c, hw, acq, a.pending),
+            Action::Record(c) => console_record(&mut out, c, hw, w.acq, w.pending),
             #[cfg(feature = "debug-cmds")]
-            Action::Pages(c) => console_pages(a.out, c, acq),
+            Action::Pages(c) => console_pages(&mut out, c, w.acq),
             Action::Flash(c) => {
-                let mut w = Work { acq, ui, usb, files, pending: a.pending };
-                console_flash(a.out, c, hw, &mut w, power);
+                console_flash(&mut out, c, hw, w, power);
             }
             #[cfg(feature = "debug-cmds")]
-            Action::Scpi => console_scpi(hw, acq, ui, usb, files, t),
+            Action::Scpi(message) => console_scpi(hw, w.acq, w.ui, w.usb, w.files, message, t),
             // no parser of this build makes these (console/Cargo.toml)
             #[cfg(not(feature = "debug-cmds"))]
             Action::Loop(_)
@@ -209,9 +203,9 @@ pub(crate) fn console_dispatch(
             | Action::Shadow(_)
             | Action::Record(_)
             | Action::Pages(_)
-            | Action::Scpi => {}
+            | Action::Scpi(_) => {}
         }
-        queue_reply(usb.cdc_tx, out.as_bytes());
+        queue_reply(w.usb.cdc_tx, out.as_bytes());
     }
 }
 

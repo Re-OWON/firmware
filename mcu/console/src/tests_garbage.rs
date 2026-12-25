@@ -216,10 +216,11 @@ fn garbage_lines() {
         if let Action::Reply(r) = &a {
             assert!(r.as_bytes().len() <= LINE_CAP, "reply line {} bytes", r.as_bytes().len());
         }
-        let mut payload = [0u8; S1W_MAX];
-        let n = c.payload(&mut payload);
-        assert!(n <= S1W_MAX);
-        let _ = c.scpi_message();
+        if let Action::Flash(FlashCmd::Spi1Write { data, .. }) = &a {
+            assert!((1..=S1W_MAX).contains(&data.decode(&mut [0; S1W_MAX]).len()));
+        }
+        let message = if let Action::Scpi(m) = a { Some(m.to_vec()) } else { None };
+        assert_eq!(c.waiting_message(), message.as_deref());
     });
     // still parsing a good line afterwards
     for b in *b"ID?" {

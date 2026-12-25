@@ -691,7 +691,7 @@ mod tests {
     fn a_press_does_not_replace_a_queued_menu_action() {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
-        let (hw, mut w, _, _) = h.s.split();
+        let (hw, mut w, ..) = h.s.split();
         w.ui.act = Some(ui::menu::Act::SelfCal);
         let press = app::keyrep::Press { key: ui::menu::Key::Save, repeat: 0 };
         let (event, _, _, _) = key_press(hw, &mut w, press, true, None, ms);

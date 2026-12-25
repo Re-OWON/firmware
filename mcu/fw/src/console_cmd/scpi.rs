@@ -12,6 +12,7 @@ pub(super) fn console_scpi(
     ui: &mut UiState,
     usb: &mut UsbState,
     files: &mut FileState,
+    message: &[u8],
     t: Pass,
 ) {
     // a USBTMC message is suspended (screen read): the engine has one owner
@@ -27,7 +28,7 @@ pub(super) fn console_scpi(
         usb.scpi.execute(
             scpi::Transport::Cdc,
             &mut instrument::Remote::new(&mut usb.instrument, &acq.app, &facts),
-            usb.console.scpi_message(),
+            message,
             &mut usb.cdc_tx.scpi_reply(),
         );
     }

@@ -12,6 +12,7 @@ impl Console {
         if opened {
             self.len = 0;
             self.overflow = false;
+            self.message = None;
         }
         opened
     }

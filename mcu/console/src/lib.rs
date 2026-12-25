@@ -47,8 +47,7 @@ pub mod loop_stat;
 mod parse;
 pub mod reply;
 
-use args::*;
-pub use args::{BusWriteTest, GenModCmd, XW_MAX_FRAMES, XwMode};
+pub use args::{BusWriteTest, GenModCmd, S1wData, XW_MAX_FRAMES, XwMode};
 pub use gate::{ReadBack, Refusal};
 use parse::*;
 
@@ -68,11 +67,9 @@ const LINE_MAX: usize = 288;
 /// Largest S1W payload (bytes per line, inside one 256-byte page).
 pub const S1W_MAX: usize = 128;
 
-const SCPI_PREFIX: &[u8] = b"SCPI ";
-
 /// One parsed console line: nothing, a finished reply, or a command of one domain (the fw main loop has ONE match over
 /// the domain, one handler per domain: fw console_cmd/).
-pub enum Action {
+pub enum Action<'a> {
     None,
     /// `ID?` -> `ID Re:OWON HDS307S <version>`
     Reply(Reply<'static>),
@@ -95,11 +92,11 @@ pub enum Action {
     /// Span / seen / raw / FFT pages of the shown shadow run (fw console_cmd/pages.rs).
     Pages(PageCmd),
     /// Flash chips and the FPGA image: SREAD?, SPI1, RELOAD (fw console_cmd/flash.rs).
-    Flash(FlashCmd),
-    /// `SCPI <m>` -> program message <m> (`Console::scpi_message()`) through the SCPI engine (fw console_cmd/scpi.rs,
+    Flash(FlashCmd<'a>),
+    /// `SCPI <m>` -> program message <m> through the SCPI engine (fw console_cmd/scpi.rs,
     ///     instrument.rs, shared with USBTMC); the reply is the SCPI response message ('\n' terminated), nothing when
     ///     <m> has no query (errors: `SCPI :SYST:ERR?`)
-    Scpi,
+    Scpi(&'a [u8]),
 }
 
 /// Device, power and generator commands (fw console_cmd/device.rs).
@@ -631,7 +628,7 @@ pub enum PageCmd {
 }
 
 /// Flash chips and the FPGA image: SREAD?, SPI1, RELOAD (fw console_cmd/flash.rs).
-pub enum FlashCmd {
+pub enum FlashCmd<'a> {
     /// `SREAD? <sector 0..2047> <page 0..31>` -> `SREAD s <sector> p <page> n 128 <256 hex> crc <8
     /// hex>` (read only:
     ///     128 B of the SPI0 flash = the USB drive, bytes sector * 4096 + page * 128 ..; crc =
@@ -653,9 +650,8 @@ pub enum FlashCmd {
     ///     unless reg 0x49 == 1 for 20 reads or a 50 ms sample is quiet (PB12 high, no PB13 edge) (recovery review
     /// Fpgamap::spi1bus)
     Spi1Erase(u32),
-    /// `S1W <addr> <hex bytes>`: program 1..S1W_MAX bytes inside one page (slot A or slot B, fpgamap::image::program_ok);
-    /// data = `Console::payload()`.
-    Spi1Write(u32),
+    /// `S1W <addr> <hex bytes>`: program 1..S1W_MAX bytes inside one page (slot A or slot B, fpgamap::image::program_ok).
+    Spi1Write { addr: u32, data: S1wData<'a> },
     /// `RELOAD` / `RELOAD A`: reload the FPGA through the loaded image's trigger (the
     /// bundle image: offset 0); `RELOAD B`: the slot B key (the failsafe copy of our image,
     /// docs/18-fpga-multiboot.md). BUNDLE: see the
@@ -785,19 +781,20 @@ pub struct Console {
     line: [u8; LINE_MAX],
     len: usize,
     overflow: bool,
-    /// Length of the last complete line (its bytes stay in `line` until the next byte arrives).
-    last_len: usize,
+    /// The program message in `line` when the last byte ended a `SCPI <m>` line.
+    message: Option<core::ops::Range<usize>>,
     /// The terminal was open at the last `link` call (DTR of the CDC port).
     open: bool,
 }
 
 impl Console {
     pub fn new() -> Self {
-        Console { line: [0; LINE_MAX], len: 0, overflow: false, last_len: 0, open: false }
+        Console { line: [0; LINE_MAX], len: 0, overflow: false, message: None, open: false }
     }
 
     /// Feed one received byte; a complete line returns the action.
-    pub fn feed(&mut self, byte: u8) -> Action {
+    pub fn feed(&mut self, byte: u8) -> Action<'_> {
+        self.message = None;
         if byte != b'\r' && byte != b'\n' {
             if self.len < LINE_MAX {
                 self.line[self.len] = byte;
@@ -808,7 +805,6 @@ impl Console {
             return Action::None;
         }
         let len = core::mem::replace(&mut self.len, 0);
-        self.last_len = len;
         if core::mem::replace(&mut self.overflow, false) {
             return err_line_too_long();
         }
@@ -816,28 +812,17 @@ impl Console {
         if line.is_empty() {
             return Action::None;
         }
-        parse_line(line)
-    }
-    /// The data bytes of the last `S1W` line (validated by the parser), decoded into `out`; returns the byte count.
-    pub fn payload(&self, out: &mut [u8; S1W_MAX]) -> usize {
-        let line = &self.line[..self.last_len];
-        let Some(i) = line.get(4..).and_then(|r| r.iter().position(|&b| b == b' ')) else {
-            return 0;
-        };
-        let digits = &line[4 + i + 1..];
-        let n = (digits.len() / 2).min(out.len());
-        for (k, o) in out[..n].iter_mut().enumerate() {
-            let (Some(hi), Some(lo)) = (nibble(digits[2 * k]), nibble(digits[2 * k + 1])) else {
-                return k;
-            };
-            *o = hi << 4 | lo;
+        let action = parse_line(line);
+        if let Action::Scpi(message) = &action {
+            self.message = Some(len - message.len()..len);
         }
-        n
+        action
     }
 
-    /// The program message of the `Action::Scpi` line just returned by `feed`.
-    pub fn scpi_message(&self) -> &[u8] {
-        &self.line[SCPI_PREFIX.len().min(self.last_len)..self.last_len]
+    /// The program message of the `Action::Scpi` line, for a query that waits after `feed`
+    /// returned: None as soon as another byte is fed or a terminal opens.
+    pub fn waiting_message(&self) -> Option<&[u8]> {
+        self.message.clone().map(|m| &self.line[m])
     }
 }
 

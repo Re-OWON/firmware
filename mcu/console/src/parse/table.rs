@@ -108,11 +108,11 @@ macro_rules! grammar {
             not(feature = "debug-cmds"),
             expect(unused_variables, reason = "the rescue set has no NUMBER row")
         )]
-        pub(super) fn action(
+        pub(super) fn action<'a>(
             row: RowName,
-            $arg: &[u8],
+            $arg: &'a [u8],
             $n: u32,
-            out: &mut Action,
+            out: &mut Action<'a>,
         ) -> Option<()> {
             *out = match row {
                 $(RowName::$rescue => $rescue_action,)*
@@ -228,8 +228,8 @@ grammar! {
             Action::Screen(ScreenCmd::BusWriteTest(bus_write_test(arg)?)),
         SHOT_PACE: number(b"SHOT? ", 0, fpgamap::glass::shot_compare::MAX_PACE_US, b"ERR pace 0..10 us") =>
             Action::Screen(ScreenCmd::Shot(n)),
-        // Scpi (`SCPI <msg>`: the message is `Console::scpi_message`)
-        SCPI: rest(b"SCPI ", b"") => Action::Scpi,
+        // Scpi
+        SCPI: rest(b"SCPI ", b"") => Action::Scpi(arg),
         // Keys
         KEY: rest(b"KEY ", b"ERR HOLD <1..10000 ms>") => match key_press(arg) {
             Ok(cmd) => Action::Keys(cmd),
@@ -468,7 +468,8 @@ mod tests {
             }
             assert!(named.contains(&r.lo) && named.contains(&r.hi), "{err}: {}..{}", r.lo, r.hi);
             for n in named {
-                let taken = parse_line(std::format!("{key}{n}").as_bytes());
+                let line = std::format!("{key}{n}");
+                let taken = parse_line(line.as_bytes());
                 assert!(!matches!(taken, Action::Reply(_)), "{err}: {n} is refused");
             }
         }

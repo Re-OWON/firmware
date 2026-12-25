@@ -52,14 +52,14 @@ fn reset_cause_names() {
 }
 
 /// Feed one line (terminated by `end`) and return the action of its terminator; bytes before it must return None.
-fn line(c: &mut Console, text: &[u8], end: u8) -> Action {
+fn line<'c>(c: &'c mut Console, text: &[u8], end: u8) -> Action<'c> {
     for &b in text {
         assert!(matches!(c.feed(b), Action::None), "byte before the end returned an action");
     }
     c.feed(end)
 }
 
-impl ReplyText for Action {
+impl ReplyText for Action<'_> {
     fn write(self, out: &mut Line) {
         match self {
             Action::Reply(l) => out.say(l),
@@ -1087,8 +1087,24 @@ fn unknown_and_overlong_lines_are_refused_and_the_next_line_parses() {
 #[test]
 fn scpi_line_carries_its_message() {
     let mut c = Console::new();
-    assert!(matches!(line(&mut c, b"SCPI *IDN?", b'\n'), Action::Scpi));
-    assert_eq!(c.scpi_message(), b"*IDN?");
+    assert!(matches!(line(&mut c, b"SCPI *IDN?", b'\n'), Action::Scpi(b"*IDN?")));
+}
+
+#[test]
+fn a_waiting_scpi_message_ends_with_the_next_byte_line_or_terminal() {
+    let mut c = Console::new();
+    assert_eq!(c.waiting_message(), None);
+    line(&mut c, b"SCPI *IDN?", b'\r');
+    assert_eq!(c.waiting_message(), Some(&b"*IDN?"[..]));
+    c.feed(b'S');
+    assert_eq!(c.waiting_message(), None);
+    line(&mut c, b"CPI :A?", b'\n');
+    assert_eq!(c.waiting_message(), Some(&b":A?"[..]));
+    c.feed(b'\n');
+    assert_eq!(c.waiting_message(), None);
+    line(&mut c, b"SCPI :B?", b'\n');
+    assert!(c.link(true));
+    assert_eq!(c.waiting_message(), None);
 }
 
 trait ReplyStart {
@@ -1099,7 +1115,7 @@ trait ReplyStart {
     fn is_reply_starting(self, prefix: &[u8]) -> bool;
 }
 
-impl ReplyStart for Action {
+impl ReplyStart for Action<'_> {
     fn is_reply_starting(self, prefix: &[u8]) -> bool {
         matches!(self, Action::Reply(l) if l.as_bytes().starts_with(prefix))
     }
@@ -1113,16 +1129,17 @@ fn s1w_payload_decodes_a_half_page_and_refuses_more() {
     for b in &want {
         text.extend_from_slice(std::format!("{b:02X}").as_bytes());
     }
-    assert!(matches!(line(&mut c, &text, b'\n'), Action::Flash(FlashCmd::Spi1Write(0x1000FF))));
-    let mut out = [0u8; S1W_MAX];
-    assert_eq!(c.payload(&mut out), S1W_MAX);
-    assert_eq!(out.to_vec(), want);
+    let written = |a: Action<'_>| match a {
+        Action::Flash(FlashCmd::Spi1Write { addr, data }) => {
+            (addr, data.decode(&mut [0; S1W_MAX]).to_vec())
+        }
+        _ => panic!("not an S1W"),
+    };
+    assert_eq!(written(line(&mut c, &text, b'\n')), (0x1000FF, want));
     // One byte more than S1W_MAX: refused, not truncated.
     text.extend_from_slice(b"00");
     assert!(line(&mut c, &text, b'\n').is_reply_starting(b"ERR S1W"));
-    assert!(matches!(line(&mut c, b"S1W 10 a5", b'\r'), Action::Flash(FlashCmd::Spi1Write(0x10))));
-    assert_eq!(c.payload(&mut out), 1);
-    assert_eq!(out[0], 0xA5);
+    assert_eq!(written(line(&mut c, b"S1W 10 a5", b'\r')), (0x10, std::vec![0xA5]));
 }
 
 #[test]
