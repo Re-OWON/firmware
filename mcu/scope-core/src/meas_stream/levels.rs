@@ -236,7 +236,13 @@ impl Thresholds {
     /// opposite edge confirmed).
     #[inline(always)]
     pub(super) fn ends_fit(&self, x: i16) -> bool {
-        x >= self.mid + self.fit || x <= self.mid - self.hyst
+        x >= self.mid + self.fit || self.opposite(x)
+    }
+
+    /// In a direction's frame: `x` confirms the opposite edge.
+    #[inline(always)]
+    pub(super) fn opposite(&self, x: i16) -> bool {
+        x <= self.mid - self.hyst
     }
 
     /// In a direction's frame: `x` is on the far side of the fit band (that edge's episode

@@ -46,9 +46,11 @@ impl TimingResult {
             .then(|| (self.last_rise - self.first_rise) / (i64::from(self.rising) - 1))
     }
 
-    /// Duty in 1/1000 from the mean high and low widths.
+    /// Duty in 1/1000 (0 ..= 1000) from the mean high and low widths; None for a width that is no
+    /// time in a record (negative, or past u32).
     pub fn duty_permille(&self) -> Option<u32> {
-        let (h, l) = (self.high.mean()?, self.low.mean()?);
+        let width = |s: Sums| s.mean().and_then(|m| u32::try_from(m).ok()).map(u64::from);
+        let (h, l) = (width(self.high)?, width(self.low)?);
         (h + l > 0).then(|| ((h * 1000 + (h + l) / 2) / (h + l)) as u32)
     }
 }
@@ -57,6 +59,8 @@ impl TimingResult {
 /// noise / slope, +-2..8 steps per period on the unit's 1250-step sine / ramp; FPGA within 1). The episode starts at the
 /// last sample on the far side of the fit band (mid -+ fit) and ends at the first sample beyond its near side (the edge is
 /// confirmed earlier at mid +- hyst and held pending until then).
+/// An edge of a cycle that turns back inside the fit band has no such episode of its own:
+/// `Timing::close` takes its interpolated mid crossing.
 #[derive(Clone, Copy, Debug, Default)]
 struct Fit {
     k0: i64,
@@ -450,10 +454,10 @@ impl Timing {
     fn sample(&mut self, lv: Thresholds, v: i16) {
         // a pending edge is timed when its fit episode ends: beyond the fit band, or the opposite edge confirmed
         if self.pending_ends::<true>(lv, v) {
-            self.close(true);
+            self.close(true, v);
         }
         if self.pending_ends::<false>(lv, v) {
-            self.close(false);
+            self.close(false, v);
         }
         // band episodes of the line fit (Fit): restart on the far side, collect inside the band
         // (both fits push the same in-band samples: one Acc push)
@@ -549,20 +553,27 @@ impl Timing {
         self.dirs[1 - i].start = None;
     }
 
-    /// Times the pending edge from its fit episode (fallback: the last mid crossing) and records it.
-    fn close(&mut self, rising: bool) {
+    /// Times the pending edge that ends at the sample `v` and records it: from its fit episode, or
+    /// at its last mid crossing when that episode also holds samples of another edge. It does when
+    /// the opposite edge ends it (the signal turned back inside the fit band), and when it began
+    /// before the edge recorded last (no far-side sample since). So no edge is recorded before the
+    /// one it follows, and no width is negative.
+    fn close(&mut self, rising: bool, v: i16) {
         let d = &mut self.dirs[usize::from(rising)];
         let (pend, ep) = (d.pend.take(), d.ep);
         let fit = ep.fit(&self.acc);
         if let Some(t) = pend {
-            // the crossing lies in [k0, k] x SUB (clamped): it fits i32
-            let t = fit.cross(self.lv.mid, rising, i64::from(self.k)).map_or(t, |t| t as i32);
-            self.edge(rising, t);
+            let own = !self.lv.toward(rising).opposite(toward(rising, v))
+                && self.last_edge.is_none_or(|(_, t0)| ep.k0 * SUB32 >= t0);
+            let line = if own { fit.cross(self.lv.mid, rising, i64::from(self.k)) } else { None };
+            // the line's crossing lies in [k0, k] x SUB (clamped): it fits i32
+            self.edge(rising, line.map_or(t, |t| t as i32));
         }
     }
 
     fn edge(&mut self, rising: bool, t: i32) {
         if let Some((was_rising, t0)) = self.last_edge {
+            debug_assert!(t >= t0, "an edge before the one it follows (see close)");
             if was_rising != rising {
                 if was_rising {
                     self.r.high.push(i64::from(t - t0));
@@ -584,8 +595,8 @@ impl Timing {
     /// Result so far; an edge still pending at the record end is timed from its partial fit episode.
     pub fn finish(mut self) -> TimingResult {
         // at most one edge is pending (an opposite confirm closes the other first)
-        self.close(true);
-        self.close(false);
+        self.close(true, self.prev);
+        self.close(false, self.prev);
         self.r
     }
 }
