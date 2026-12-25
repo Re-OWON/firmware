@@ -7,20 +7,36 @@ use scope_core::decode_level::Range;
 use scope_core::decode_uart::{Bits, Config, EntryList, Parity, Uart};
 use std::io::{Read, Write};
 
-fn main() {
-    let a: Vec<String> = std::env::args().collect();
+const USAGE: &str = "usage: uart_dec BAUD BITS(7|8) PARITY(none|even|odd) SAMPLE_RATE < codes.bin";
+
+/// The line settings of the command line `a` (program name first); a word that is none of the
+/// listed ones is an error, never another setting.
+fn config_of(a: &[String]) -> Result<(u32, Bits, Parity, u32), String> {
     if a.len() != 5 {
-        eprintln!("usage: uart_dec BAUD BITS(7|8) PARITY(none|even|odd) SAMPLE_RATE < codes.bin");
-        std::process::exit(2);
+        return Err(USAGE.into());
     }
-    let baud: u32 = a[1].parse().expect("baud");
-    let bits = if a[2] == "7" { Bits::Seven } else { Bits::Eight };
+    let baud = a[1].parse().map_err(|_| format!("bad BAUD {:?}: {USAGE}", a[1]))?;
+    let bits = match a[2].as_str() {
+        "7" => Bits::Seven,
+        "8" => Bits::Eight,
+        w => return Err(format!("bad BITS {w:?}: {USAGE}")),
+    };
     let parity = match a[3].as_str() {
+        "none" => Parity::None,
         "even" => Parity::Even,
         "odd" => Parity::Odd,
-        _ => Parity::None,
+        w => return Err(format!("bad PARITY {w:?}: {USAGE}")),
     };
-    let rate: u32 = a[4].parse().expect("sample rate");
+    let rate = a[4].parse().map_err(|_| format!("bad SAMPLE_RATE {:?}: {USAGE}", a[4]))?;
+    Ok((baud, bits, parity, rate))
+}
+
+fn main() {
+    let a: Vec<String> = std::env::args().collect();
+    let (baud, bits, parity, rate) = config_of(&a).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(2);
+    });
     let mut rec = Vec::new();
     std::io::stdin().read_to_end(&mut rec).expect("stdin");
     let mut r = Range::new();
@@ -36,5 +52,34 @@ fn main() {
             writeln!(out, "{} {} {} {:?}", e.start, e.end(), e.value, e.fault).unwrap();
         }
         list.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        ["uart_dec"].iter().chain(words).map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn a_word_that_is_not_listed_is_an_error_not_another_setting() {
+        let (baud, bits, parity, rate) = config_of(&args(&["9600", "7", "odd", "76800"])).unwrap();
+        assert_eq!((baud, rate), (9600, 76800));
+        assert!(matches!((bits, parity), (Bits::Seven, Parity::Odd)));
+        assert!(matches!(
+            config_of(&args(&["9600", "8", "none", "1"])),
+            Ok((_, Bits::Eight, Parity::None, _))
+        ));
+        for bad in [
+            ["9600", "9", "none", "1"],
+            ["9600", "8", "evn", "1"],
+            ["9600", "8", "None", "1"],
+            ["x", "8", "none", "1"],
+            ["9600", "8", "none", "x"],
+        ] {
+            assert!(config_of(&args(&bad)).is_err(), "{bad:?}");
+        }
     }
 }
