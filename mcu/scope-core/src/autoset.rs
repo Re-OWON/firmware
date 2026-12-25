@@ -12,6 +12,7 @@ use crate::acq::{Slope, TIMEBASES, TrigQual, tb_ns};
 use crate::channel::ChannelId;
 use crate::fe::{Channel, POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use crate::setup::Setup;
+use core::num::NonZeroU8;
 
 /// Signal height target in divisions (8 on screen: room for the trigger marker and the readouts).
 pub const TARGET_DIV: u64 = 5;
@@ -134,20 +135,19 @@ struct Look {
     from: Option<u8>,
 }
 
-/// The levels a channel showed in records without a period, in uV from GND. A signal slower than
+/// The levels a channel showed in records without a period, from GND. A signal slower than
 /// the FPGA counter measures is flat in a short record, but at another level in the next one; an
 /// open or a grounded input and a rail stay where they are. Not told from a rail: a signal with a
 /// period as long as a pass (about 1 s), which every pass meets at the same level.
 #[derive(Clone, Copy, Debug)]
 struct Levels {
-    /// Lowest and highest level.
-    lo_uv: i32,
-    hi_uv: i32,
-    /// Highest lower bound and lowest upper bound of the means, each known to `MEAN_CODES`.
-    floor_uv: i32,
-    ceil_uv: i32,
-    /// One code at the smallest range measured at.
-    code_uv: i32,
+    /// Lowest and highest level in 1/100 codes, each of the range it was measured at.
+    lo_centi_code: i16,
+    hi_centi_code: i16,
+    lo_range: u8,
+    hi_range: u8,
+    /// The smallest range measured at.
+    min_range: NonZeroU8,
 }
 
 /// How far (codes) the mean of a constant level may be off, each range with its own offset: beyond
@@ -155,41 +155,61 @@ struct Levels {
 /// like a slow signal, which costs AUTO a pass at `TB_SLOW`.
 /// HYPOTHESIS: an open input stays within this at every range; its means read at each range after
 /// a self-cal would prove it.
-const MEAN_CODES: i32 = 2;
+const MEAN_CODES: i64 = 2;
 /// Peak-to-peak from where on the FPGA counter gives the period of anything faster than a slow
-/// signal, such as the hum of an open input.
+/// signal, such as the hum of an open input: a record this tall without one is a part of it.
 const COUNTED_CODES: i32 = 16;
-/// The means move when their bounds are this far apart (codes of the smallest range): the means
-/// themselves are then `COUNTED_CODES` apart, and no period was counted.
-const MOVE_CODES: i32 = COUNTED_CODES - 2 * MEAN_CODES;
+/// The levels move when they are this far apart (codes of the smallest range) beyond `MEAN_CODES`
+/// on both sides: at one range that is `COUNTED_CODES`, and no period was counted.
+const MOVE_CODES: i64 = COUNTED_CODES as i64 - 2 * MEAN_CODES;
 
 impl Levels {
-    /// `seen` and the record `cm` measured at `vdiv` (uV).
-    fn with(seen: Option<Levels>, cm: &ChMeas, vdiv: u32) -> Levels {
-        // 25 codes per division: even 1000 codes at the largest range are below 2^31 uV
-        let code_uv = vdiv as i32 / PX_PER_DIV;
-        let mean_uv = (i64::from(cm.level.mean_milli_code) * i64::from(code_uv) / 1000) as i32;
-        let half_uv = if cm.level.flat() { 0 } else { i32::from(cm.level.p2p) * code_uv / 2 };
-        let off_uv = MEAN_CODES * code_uv;
-        let new = Levels {
-            lo_uv: mean_uv - half_uv,
-            hi_uv: mean_uv + half_uv,
-            floor_uv: mean_uv - off_uv,
-            ceil_uv: mean_uv + off_uv,
-            code_uv,
+    /// The levels of the record `cm` measured at `range`.
+    fn of(cm: &ChMeas, range: u8) -> Levels {
+        let centi_code = |milli_code: i32| {
+            (milli_code / 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
         };
-        seen.map_or(new, |l| Levels {
-            lo_uv: l.lo_uv.min(new.lo_uv),
-            hi_uv: l.hi_uv.max(new.hi_uv),
-            floor_uv: l.floor_uv.max(new.floor_uv),
-            ceil_uv: l.ceil_uv.min(new.ceil_uv),
-            code_uv: l.code_uv.min(code_uv),
-        })
+        let mean = cm.level.mean_milli_code;
+        let p2p = i32::from(cm.level.p2p);
+        let half = if p2p < COUNTED_CODES { 0 } else { p2p * 1000 / 2 };
+        Levels {
+            lo_centi_code: centi_code(mean - half),
+            hi_centi_code: centi_code(mean + half),
+            lo_range: range,
+            hi_range: range,
+            min_range: NonZeroU8::new(range).unwrap_or(NonZeroU8::MIN),
+        }
+    }
+
+    /// These levels and those of the record `new`.
+    fn with(mut self, new: Levels) -> Levels {
+        if new.lo_uv() < self.lo_uv() {
+            (self.lo_centi_code, self.lo_range) = (new.lo_centi_code, new.lo_range);
+        }
+        if new.hi_uv() > self.hi_uv() {
+            (self.hi_centi_code, self.hi_range) = (new.hi_centi_code, new.hi_range);
+        }
+        self.min_range = self.min_range.min(new.min_range);
+        self
+    }
+
+    fn lo_uv(&self) -> i64 {
+        i64::from(self.lo_centi_code) * code_uv(self.lo_range) / 100
+    }
+
+    fn hi_uv(&self) -> i64 {
+        i64::from(self.hi_centi_code) * code_uv(self.hi_range) / 100
     }
 
     fn move_apart(&self) -> bool {
-        self.floor_uv - self.ceil_uv >= MOVE_CODES * self.code_uv
+        let off_uv = MEAN_CODES * (code_uv(self.lo_range) + code_uv(self.hi_range));
+        self.hi_uv() - self.lo_uv() - off_uv >= MOVE_CODES * code_uv(self.min_range.get())
     }
+}
+
+/// One code at `range` in uV.
+fn code_uv(range: u8) -> i64 {
+    i64::from(vdiv_uv(range)) / i64::from(PX_PER_DIV)
 }
 
 /// What a channel's new range asks of the next pass.
@@ -385,7 +405,8 @@ impl Autoset {
     /// Adds the levels of `cm`, channel `ch` at Setup `s`; true = they move from record to record.
     fn levels_move(&mut self, s: &Setup, ch: ChannelId, cm: &ChMeas) -> bool {
         let seen = &mut self.levels[ch.index()];
-        seen.insert(Levels::with(*seen, cm, vdiv_uv(s.ch[ch.index()].range))).move_apart()
+        let new = Levels::of(cm, s.ch[ch.index()].range.clamp(RANGE_MIN, RANGE_MAX));
+        seen.insert(seen.map_or(new, |l| l.with(new))).move_apart()
     }
 
     /// Channel `ch` with the range and position for all levels a slow signal showed, `cm` at Setup
@@ -394,15 +415,16 @@ impl Autoset {
         let mut n = s.ch[ch.index()];
         let Some(l) = self.levels[ch.index()] else { return (n, Refit::Settled) };
         let range = n.range.clamp(RANGE_MIN, RANGE_MAX);
-        let mid_uv = l.lo_uv.midpoint(l.hi_uv);
-        n.range = fit_range(u64::from(l.hi_uv.abs_diff(l.lo_uv)), u64::from(mid_uv.unsigned_abs()));
+        let (lo_uv, hi_uv) = (l.lo_uv(), l.hi_uv());
+        let mid_uv = lo_uv.midpoint(hi_uv);
+        n.range = fit_range(hi_uv.abs_diff(lo_uv), mid_uv.unsigned_abs());
         let mut refit = Refit::Settled;
         if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
             n.range = n.range.max(range + 2).min(RANGE_MAX);
             refit = Refit::Range;
         }
-        let px = mid_uv / (vdiv_uv(n.range) as i32 / PX_PER_DIV);
-        n.pos = (-px).clamp(-POS_SPAN, POS_SPAN);
+        let span = i64::from(POS_SPAN);
+        n.pos = (-mid_uv / code_uv(n.range)).clamp(-span, span) as i32;
         (n, refit)
     }
 
