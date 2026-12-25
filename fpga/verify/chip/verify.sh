@@ -70,6 +70,8 @@ for image in product test; do python3 -I $V/cdc_cross_check.py $O/good_$image/$B
 AMARANTH_PY=$PY python3 -I $V/cdc_cross_check.py --selftest || PINS=FAIL
 # the build script on its own: ff_init() of flow_build.sh (its real text, stub checker) under set -e: PASS without a note line goes on, FAIL stops
 bash $V/flow_build_test.sh || PINS=FAIL
+# cross_bound.py: a pair that needs a path (sync+) fails on an analysis text without it
+python3 -I $V/cross_bound_test.py || PINS=FAIL
 simok "$SOK" "$SBAD" && simok "$TOK" "$TBAD" && simok "$UOK" "$UBAD" && [ "$DMG_OK" = 1 ] && [ $PINS = PASS ] && R=PASS || R=FAIL
 # budget of the EG4X20 per image: 64 BRAM9K, 16 BRAM32K, 32 MULT18, 19600 LUT4 and 19600 flip-flops (docs/31 §8); no LUT at all = no usable synthesis (unless the tree
 # has no synthesis tools: synth=not-run, all counts 0)

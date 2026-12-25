@@ -133,7 +133,8 @@ def integer_side(node):
     """True for an integer literal, or a set / list / tuple that holds one."""
     if isinstance(node, (ast.Set, ast.List, ast.Tuple)):
         return any(integer_side(e) for e in node.elts)
-    if isinstance(node, ast.Call) and call_name(node) == 'Const' and node.args:     # `waddr == Const(0x12)`
+    # `waddr == Const(0x12)`
+    if isinstance(node, ast.Call) and call_name(node) == 'Const' and node.args:
         return integer_side(node.args[0])
     return isinstance(node, ast.Constant) and type(node.value) is int
 
@@ -344,7 +345,7 @@ ADDRESS_CASES = {
     'address compared with Const(literal)': (6, 'm.d.comb += hit.eq(waddr == Const(0x12))\n'),
 }
 NEW_CASES = {**DOMAIN_CASES, **SWITCH_CASES, **ADDRESS_CASES}
-# the rule (1 .. N_RULES) of each damaged tree of the first version: only that rule may report it (see selftest)
+# the rule (1 .. N_RULES) of each first-version damaged tree: only it may report it (selftest)
 FIRST_CASE_RULES = {
     'star between signals': 1, 'star between names with a leading underscore': 1, 'long elaborate': 2,
     'file without a README row': 3, 'README row without a file': 3, 'ClockDomain outside its files': 4,
