@@ -846,7 +846,7 @@ def deep_trigger(d, k, phases):
     a = [fe_code(w, "a", u - 128) for u in range(256)]
     ev = trigger_phases(a, s8(w.get(0x35, 0)), s8(w.get(0x36, 0)), w.get(0x32, 0) & 1)
     clocks = (r[0x20] | (r[0x21] & 0x3FFF) << 16) + 1
-    if not phases or len(ev) != 1 or w.get(0x31, 0) & 1:
+    if not phases or len(ev) != 1 or w.get(0x31, 0) & 1 or w.get(0x34, 0) & 1:
         return False, "trigger phase: no rule (phases %d, events %s)" % (len(phases), ev)
     got = [(p + trigger_index(r) * clocks - (ev[0] << sh)) % (256 << sh) for p in phases]
     return all(g < clocks for g in got), "trigger sample %s clocks after the event (want 0..%d)" % (
