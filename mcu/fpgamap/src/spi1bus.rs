@@ -50,9 +50,8 @@ pub const READY_READS: u32 = crate::image::STABLE;
 /// Shortest quiet sample that clears a write when 0x49 is not 1.
 pub const QUIET_MS: u32 = 50;
 
-/// One pin over a sample run. (Debug only in tests: a derived Debug landed in the fast-flash zone of the fw.)
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-#[cfg_attr(test, derive(Debug))]
+/// One pin over a sample run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PinStats {
     /// Level at the first / last sample.
     pub first: bool,
@@ -62,8 +61,7 @@ pub struct PinStats {
 }
 
 /// The result of one sample run.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-#[cfg_attr(test, derive(Debug))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BusStats {
     /// In the order of `Pin` (`pin`).
     pub pins: [PinStats; 3],
@@ -184,9 +182,8 @@ pub enum Clear {
     Quiet,
 }
 
-/// A refused write: how far the 0x49 check got and the sample that was not quiet. Debug = the Display text (the fw
-/// error enums print with `{:?}`).
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// A refused write: how far the 0x49 check got and the sample that was not quiet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Busy {
     /// 0x49 == 1 reads before the first other value.
     pub ready_reads: u32,
@@ -204,13 +201,6 @@ impl fmt::Display for Busy {
             "bus busy 49 {:04x} ready {}/{} {}",
             self.ready_word, self.ready_reads, READY_READS, self.bus
         )
-    }
-}
-
-impl fmt::Debug for Busy {
-    #[inline(never)]
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, f)
     }
 }
 

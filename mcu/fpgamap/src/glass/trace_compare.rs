@@ -9,8 +9,8 @@
 //! REF > graticule > black. Only pixels where the overlay is key are judged (the caller feeds
 //! exactly those).
 //!
-//! Per judged pixel: expected = CH1 colour inside the CH1 span, else CH2 colour inside the CH2
-//! span, else "no trace colour". A mismatch is `near` when its row is within 1 of an edge (top /
+//! Per judged pixel: expected = the channel whose colour the composed picture (`compose`) shows there,
+//! else "no trace colour". A mismatch is `near` when its row is within 1 of an edge (top /
 //! bottom) of a drawn span of either channel in that column (the interpolated tolerance), else
 //! `far`.
 //!
@@ -21,15 +21,8 @@
 
 use crate::spans::{SPAN_COLS, Span};
 
-use crate::glass::{CODE_CH1, CODE_CH2, Mismatch, code_rgb565};
-
-// One plot geometry, compose's (the drawn rows are the judged rows)
-use crate::glass::compose::span_hit as inside;
-pub const PLOT_COL0: usize = crate::glass::compose::PLOT_COL0;
-pub const PLOT_COLS: usize = crate::glass::compose::PLOT_COLS;
-pub const CENTRE_ROW: i32 = crate::glass::compose::CENTRE_ROW as i32;
-pub const FIRST_ROW: usize = crate::glass::compose::PLOT_ROWS.0;
-pub const LAST_ROW: usize = crate::glass::compose::PLOT_ROWS.1;
+use crate::glass::Mismatch;
+use crate::glass::compose::{CH_COLOURS, Layers, channel_of, plot_point};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TraceResult {
@@ -62,7 +55,6 @@ pub struct TraceCompare<'a> {
     refs: [Option<&'a [u16; crate::refwave::COLS]>; crate::refwave::SLOTS],
     /// The shown span lane 2 (None = the image has none, or it is not held whole): palette 10 in the composed count.
     lane2: Option<&'a [Span; SPAN_COLS]>,
-    colour: [u16; 2],
     seen: Option<&'a mut [[Span; SPAN_COLS]; 2]>,
     pub r: TraceResult,
 }
@@ -73,12 +65,10 @@ fn near_edge(s: &Span, y: i32) -> bool {
 
 impl<'a> TraceCompare<'a> {
     pub fn new(spans: &'a [[Span; SPAN_COLS]; 2]) -> Self {
-        let colour = [code_rgb565(CODE_CH1).unwrap_or(0), code_rgb565(CODE_CH2).unwrap_or(0)];
         TraceCompare {
             spans,
             refs: crate::glass::compose::NO_REFS,
             lane2: None,
-            colour,
             seen: None,
             r: TraceResult::default(),
         }
@@ -109,41 +99,22 @@ impl<'a> TraceCompare<'a> {
         TraceCompare { seen: Some(seen), ..Self::new(spans) }
     }
 
-    /// One read-back pixel at screen (x, y) where the overlay is key; the span counts ignore pixels outside the plot
-    /// area, the composed counts take every pixel.
+    /// One read-back pixel at screen (x, y) where the overlay is key, against the composed picture. Every pixel goes
+    /// into the composed counts, one inside the plot area also into the span counts.
     pub fn pixel(&mut self, x: usize, y: usize, got: u16) {
-        let want =
-            crate::glass::compose::Layers { spans: self.spans, refs: self.refs, lane2: self.lane2 }
-                .under(x, y);
-        if got == want {
-            self.r.composed[0] += 1;
-        } else {
-            self.r.composed[1] += 1;
-            if self.r.composed_first.is_none() {
-                self.r.composed_first =
-                    Some(Mismatch { x: x as u16, y: y as u16, got, expected: want });
-            }
+        let want = Layers { spans: self.spans, refs: self.refs, lane2: self.lane2 }.under(x, y);
+        let mismatch = Mismatch { x: x as u16, y: y as u16, got, expected: want };
+        self.r.composed[usize::from(got != want)] += 1;
+        if got != want {
+            self.r.composed_first.get_or_insert(mismatch);
         }
-        if !(PLOT_COL0..PLOT_COL0 + PLOT_COLS).contains(&x) || !(FIRST_ROW..=LAST_ROW).contains(&y)
-        {
-            return;
-        }
-        let c = x - PLOT_COL0;
-        let row_y = CENTRE_ROW - y as i32;
-        let [s1, s2] = [&self.spans[0][c], &self.spans[1][c]];
-        let expected = if inside(s1, row_y) {
-            Some(0)
-        } else if inside(s2, row_y) {
-            Some(1)
-        } else {
-            None
-        };
-        let seen = self.colour.iter().position(|&k| k == got);
-        if let (Some(ch), Some(obs)) = (seen, self.seen.as_deref_mut()) {
-            let o = &mut obs[ch][c];
-            // row_y is -100 ..= 100 (FIRST_ROW ..= LAST_ROW), fits i8; EMPTY top -128 / bottom 127 = first pixel sets both
-            o.top = o.top.max(row_y as i8);
-            o.bottom = o.bottom.min(row_y as i8);
+        let Some((c, trace_y)) = plot_point(x, y) else { return };
+        let (expected, seen) = (channel_of(want), channel_of(got));
+        if let (Some(ch), Some(extents)) = (seen, self.seen.as_deref_mut()) {
+            let extent = &mut extents[ch][c];
+            // a trace row fits i8 (-100 ..= 100); EMPTY = top -128 / bottom 127: the first pixel sets both
+            extent.top = extent.top.max(trace_y as i8);
+            extent.bottom = extent.bottom.min(trace_y as i8);
         }
         if expected == seen {
             self.r.matched += 1;
@@ -155,19 +126,21 @@ impl<'a> TraceCompare<'a> {
         if let Some(ch) = seen {
             self.r.extra[ch] += 1;
         }
-        if near_edge(s1, row_y) || near_edge(s2, row_y) {
+        if self.spans.iter().any(|lane| near_edge(&lane[c], trace_y)) {
             self.r.near += 1;
         } else {
             self.r.far += 1;
         }
-        let exp = expected.map_or(0, |ch| self.colour[ch]);
-        self.r.first.get_or_insert(Mismatch { x: x as u16, y: y as u16, got, expected: exp });
+        let expected = expected.map_or(0, |ch| CH_COLOURS[ch]);
+        self.r.first.get_or_insert(Mismatch { expected, ..mismatch });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::glass::compose::{CENTRE_ROW, PLOT_COL0, PLOT_COLS, span_hit};
+    use crate::glass::{CODE_CH1, CODE_CH2, code_rgb565};
     use crate::spans::EMPTY;
 
     const C1: u16 = 0xFF20;
@@ -187,10 +160,10 @@ mod tests {
     /// Composite as the compose layers would draw `s` (CH1 over CH2, else grid/black).
     fn composite(s: &[[Span; SPAN_COLS]; 2], x: usize, y: usize) -> u16 {
         let c = x.wrapping_sub(PLOT_COL0);
-        let ry = CENTRE_ROW - y as i32;
-        if c < PLOT_COLS && inside(&s[0][c], ry) {
+        let ry = CENTRE_ROW as i32 - y as i32;
+        if c < PLOT_COLS && span_hit(&s[0][c], ry) {
             C1
-        } else if c < PLOT_COLS && inside(&s[1][c], ry) {
+        } else if c < PLOT_COLS && span_hit(&s[1][c], ry) {
             C2
         } else if x % 25 == 0 {
             GRID
@@ -298,11 +271,7 @@ mod tests {
     #[test]
     fn composed_whole_screen() {
         let s = spans();
-        let l = crate::glass::compose::Layers {
-            spans: &s,
-            refs: crate::glass::compose::NO_REFS,
-            lane2: None,
-        };
+        let l = Layers { spans: &s, refs: crate::glass::compose::NO_REFS, lane2: None };
         let mut t = TraceCompare::new(&s);
         for y in 0..crate::glass::HEIGHT {
             for x in 0..crate::glass::WIDTH {
@@ -335,7 +304,7 @@ mod tests {
             *w = refwave::word(Span { top: (c % 60) as i8 - 30, bottom: (c % 60) as i8 - 40 });
         }
         let refs = [None, None, Some(&r), None];
-        let l = crate::glass::compose::Layers { spans: &s, refs, lane2: None };
+        let l = Layers { spans: &s, refs, lane2: None };
         let mut with = TraceCompare::new(&s).with_refs(refs);
         let mut without = TraceCompare::new(&s);
         let mut ref_px = 0;
@@ -362,7 +331,7 @@ mod tests {
         for l in l2.iter_mut().take(50) {
             *l = Span { top: -40, bottom: -50 };
         }
-        let (x, y) = (PLOT_COL0 + 10, (CENTRE_ROW + 45) as usize); // below both CH spans' bottoms (-20)
+        let (x, y) = (PLOT_COL0 + 10, CENTRE_ROW + 45); // below both CH spans' bottoms (-20)
         let p10 = crate::glass::DEFAULT_PALETTE[10];
         let mut with = TraceCompare::new(&s).with_lane2(Some(&l2));
         let mut without = TraceCompare::new(&s);

@@ -42,7 +42,7 @@ const CENTRE_COL: usize = 160;
 pub(crate) const CENTRE_ROW: usize = 119; // row 119 = trace y 0, +y up
 pub(crate) const PLOT_COL0: usize = 11;
 pub(crate) const PLOT_COLS: usize = 300;
-pub(crate) const PLOT_ROWS: (usize, usize) = (19, 219);
+const PLOT_ROWS: (usize, usize) = (19, 219);
 
 /// `v` lies in the inclusive bounds `b`.
 fn within(v: usize, b: (usize, usize)) -> bool {
@@ -82,6 +82,28 @@ pub(crate) fn graticule(x: usize, y: usize) -> Option<u16> {
 /// The REF layer colour, fixed in the FPGA like the frame colour (`COLOURS`).
 pub const REF_COLOUR: u16 = 0xB9F7;
 
+/// The live span colours of CH1 and CH2 (palette registers 2 and 3).
+pub(crate) const CH_COLOURS: [u16; 2] = [UI_PALETTE[2], UI_PALETTE[3]];
+/// The colour of span lane 2 (palette register 10).
+const LANE2_COLOUR: u16 = UI_PALETTE[10];
+
+// `channel_of` reads the channel off a colour: no other layer under the key shows a channel's
+const _: () = {
+    let [ch1, ch2] = CH_COLOURS;
+    assert!(ch1 != ch2);
+    let others = [LANE2_COLOUR, REF_COLOUR, FRAME_COLOUR, UI_PALETTE[13], BLACK];
+    let mut i = 0;
+    while i < others.len() {
+        assert!(others[i] != ch1 && others[i] != ch2);
+        i += 1;
+    }
+};
+
+/// The channel (0 = CH1) whose live span shows `colour`, None = another layer.
+pub(crate) fn channel_of(colour: u16) -> Option<usize> {
+    CH_COLOURS.iter().position(|&c| c == colour)
+}
+
 /// The FPGA layers under the overlay key, as the fw set them.
 pub struct Layers<'a> {
     /// The live spans per channel and plot column (fw/shadow Shadow::spans(); EMPTY = not drawn).
@@ -96,6 +118,13 @@ pub struct Layers<'a> {
 /// No REF slot shown.
 pub const NO_REFS: [Option<&'static [u16; refwave::COLS]>; SLOTS] = [None; SLOTS];
 
+/// The plot column and trace row (+y up, 0 = the centre row) of screen pixel (x, y), None = outside
+/// the plot.
+pub(crate) fn plot_point(x: usize, y: usize) -> Option<(usize, i32)> {
+    (within(x, (PLOT_COL0, PLOT_COL0 + PLOT_COLS - 1)) && within(y, PLOT_ROWS))
+        .then(|| (x - PLOT_COL0, CENTRE_ROW as i32 - y as i32))
+}
+
 pub(crate) fn span_hit(s: &Span, trace_y: i32) -> bool {
     i32::from(s.bottom) <= trace_y && trace_y <= i32::from(s.top)
 }
@@ -103,16 +132,15 @@ pub(crate) fn span_hit(s: &Span, trace_y: i32) -> bool {
 impl Layers<'_> {
     /// The colour under the key at screen pixel (x, y).
     pub fn under(&self, x: usize, y: usize) -> u16 {
-        if within(x, (PLOT_COL0, PLOT_COL0 + PLOT_COLS - 1)) && within(y, PLOT_ROWS) {
-            let (c, trace_y) = (x - PLOT_COL0, CENTRE_ROW as i32 - y as i32);
+        if let Some((c, trace_y)) = plot_point(x, y) {
             if span_hit(&self.spans[0][c], trace_y) {
-                return UI_PALETTE[2];
+                return CH_COLOURS[0];
             }
             if span_hit(&self.spans[1][c], trace_y) {
-                return UI_PALETTE[3];
+                return CH_COLOURS[1];
             }
             if self.lane2.is_some_and(|l| span_hit(&l[c], trace_y)) {
-                return UI_PALETTE[10];
+                return LANE2_COLOUR;
             }
             if self.refs.iter().flatten().any(|w| refwave::word_hit(w[c], trace_y)) {
                 return REF_COLOUR;

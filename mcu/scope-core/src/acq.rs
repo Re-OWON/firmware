@@ -670,6 +670,40 @@ impl AcqRegs {
 mod trig;
 pub use trig::*;
 
+/// TRIG_SWEEP values; `Auto` forces a record when no trigger edge comes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// u8 (was u16): keeps start::Setup at 56 B with the serial word in TrigQual; the register value is `as u16`.
+#[repr(u8)]
+pub enum Sweep {
+    Auto = 0,
+    Normal = 1,
+    Single = 2,
+}
+
+impl Sweep {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
+    /// Every value, in declaration order (the host tools' name table).
+    pub const ALL: [Sweep; 3] = [Sweep::Auto, Sweep::Normal, Sweep::Single];
+
+    /// The variant name: the word of the `SETUP?` text and of `rawrec` records.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Sweep::Auto => "Auto",
+            Sweep::Normal => "Normal",
+            Sweep::Single => "Single",
+        }
+    }
+
+    /// The value named `name` (the inverse of `name`).
+    pub fn from_name(name: &str) -> Option<Sweep> {
+        Sweep::ALL.iter().copied().find(|v| v.name() == name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1341,39 +1375,5 @@ mod k3_tests {
         }
         // every fw rate fits the 32-bit row (acq.rs: div <= 250e6)
         assert!(RATE_DIV.iter().all(|&d| (2 * u64::from(d.max(1)) - 1) < 1 << 30));
-    }
-}
-
-/// TRIG_SWEEP values; `Auto` forces a record when no trigger edge comes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-// u8 (was u16): keeps start::Setup at 56 B with the serial word in TrigQual; the register value is `as u16`.
-#[repr(u8)]
-pub enum Sweep {
-    Auto = 0,
-    Normal = 1,
-    Single = 2,
-}
-
-impl Sweep {
-    /// The number of the value in the console records (a new variant gets the next free one).
-    pub const fn wire_code(self) -> u8 {
-        self as u8
-    }
-
-    /// Every value, in declaration order (the host tools' name table).
-    pub const ALL: [Sweep; 3] = [Sweep::Auto, Sweep::Normal, Sweep::Single];
-
-    /// The variant name: the word of the `SETUP?` text and of `rawrec` records.
-    pub const fn name(self) -> &'static str {
-        match self {
-            Sweep::Auto => "Auto",
-            Sweep::Normal => "Normal",
-            Sweep::Single => "Single",
-        }
-    }
-
-    /// The value named `name` (the inverse of `name`).
-    pub fn from_name(name: &str) -> Option<Sweep> {
-        Sweep::ALL.iter().copied().find(|v| v.name() == name)
     }
 }
