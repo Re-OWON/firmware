@@ -3,7 +3,9 @@ use crate::pass::dmm::dmm_service;
 use crate::pass::image::about_close;
 use crate::pass::menu_effects::{MenuEffects, menu_effects};
 use crate::pass::notes::{file_result_note, shot_mark};
-use crate::pass::screen::{FrameState, Glass, screen_view, screenshot_flash, task_percent};
+use crate::pass::screen::{
+    BandHw, FrameState, Glass, ScanPage, screen_view, screenshot_flash, task_percent,
+};
 use crate::pass::selfcal::{CancelCause, selfcal_cancel, selfcal_end, table_state_set};
 use crate::pass::state::{
     AcqState, FileState, Io, Mode, Pass, PowerState, Store, Time, UiState, UsbState, Work,
@@ -35,7 +37,7 @@ fn menu_key(
     ms: u32,
 ) -> (ui::menu::Event, KeyNote, app::command::KeyDid) {
     let Work { acq, ui, usb, .. } = w;
-    let Io { fpga, time, battery, .. } = hw.io();
+    let Io { fpga, dma, time, battery, .. } = hw.io();
     let mut kick_hw = time.kick();
     let kick: &mut dyn FnMut() = &mut kick_hw;
     // app::key_route `App::key` (host-tested): the note line, the Shot / About / Mode / DMM / GEN routes, the menu step
@@ -85,7 +87,8 @@ fn menu_key(
         return (event, note, NOT_DID);
     }
     // the rest of a scope-mode key: app::command::App::key_after_menu (host-tested)
-    let (app, mut ports) = acq.app_view(&mut *fpga);
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, time.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
     let after = app.key_after_menu(
         &mut ports,
         &mut ui.menu,
@@ -95,7 +98,7 @@ fn menu_key(
         result,
         ms,
     );
-    if after.redraw {
+    if after.redraw || page.shown {
         ui.redraw.request();
     }
     (event, note, after.did)
@@ -103,16 +106,18 @@ fn menu_key(
 
 /// A recalled setting: its menu choices, and the Setup they give as the user Setup
 /// (`App::load_state`, `Command::Recall`); a running acquisition cancels a running Self-cal, the
-/// acquisition restarts; a refused start shows its note over the recall's. Own frame (the Setup copies; stack-frame budget check: pass_menu_act <= 1024 B).
+/// acquisition restarts; a refused start shows its note over the recall's. The caller requests the
+/// live screen. Own frame (the Setup copies; stack-frame budget check: pass_menu_act <= 1024 B).
 #[inline(never)]
 fn recall_setup(
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &mut FileState,
     st: &settings_io::State,
-    fpga: &mut impl fpgamap::Bus,
+    io: BandHw<'_, impl fpgamap::Bus>,
     ms: u32,
 ) {
+    let BandHw { fpga, dma, clock } = io;
     let means = acq.acquire.engine.trig_means();
     // Reference > Display = what is shown, not the recalled value
     let user = acq.app.load_state(st, |u| files.ref_io.sync_menu(u), &acq.shadow, means);
@@ -120,7 +125,8 @@ fn recall_setup(
         // before the restart
         selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     }
-    let (app, mut ports) = acq.app_view(&mut *fpga);
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, clock);
+    let (app, mut ports) = acq.app_view_paged(fpga, &mut page);
     let _ = app.apply(app::command::Command::Recall(user), &mut ports);
     app.show_start_note(&mut ui.note, ms);
 }
@@ -549,7 +555,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
         return;
     }
     let Work { acq, ui, usb, files, .. } = w;
-    let Io { fpga, time, store, .. } = hw.io();
+    let Io { fpga, dma, time, store, .. } = hw.io();
     let mut kick = time.kick();
     let slot_setting = ui::menu::Setting::SaveSlot as usize;
     let slot =
@@ -605,7 +611,8 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
         if a == ui::menu::Act::CallSetting {
             ui.note.show(ms, Message::SettingRecalled(slot));
         }
-        recall_setup(acq, ui, files, &st, fpga, ms);
+        let io = BandHw { fpga, dma, clock: time.clock };
+        recall_setup(acq, ui, files, &st, io, ms);
         ui.redraw.request();
     }
 }

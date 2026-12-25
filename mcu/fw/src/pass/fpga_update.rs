@@ -41,7 +41,7 @@ impl Board<'_> {
             dma: &mut *self.dma,
             clock: self.clock,
         };
-        crate::pass::screen::show_busy_page(self.ui, io, page);
+        crate::pass::screen::show_busy_page(&mut self.ui.sweep, self.ui.frame, io, page);
         (self.kick)();
     }
 

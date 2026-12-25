@@ -3,7 +3,7 @@
 //! Field visibility: `pub(in crate::pass)` = only the pass functions and boot's `init_*` use it; `pub(crate)` = the
 //! console handlers (console_cmd/), `main` or a driver module use it too.
 use crate::pass::battery::BatterySource;
-use crate::pass::screen::Sweep;
+use crate::pass::screen::{ScanPage, Sweep};
 use crate::{acquire, display, gpio, instrument, msc, settings_io, shadow, spi_flash, tmc, uptime};
 use app::acquisition::StartRefused;
 use console::Console;
@@ -92,6 +92,7 @@ impl<'a> Store<'a> {
 /// of `Hw` (`Hw::io`).
 pub(crate) struct Io<'a> {
     pub(crate) fpga: &'a mut crate::Fpga,
+    pub(crate) dma: &'a mut crate::dma::Dma,
     pub(crate) time: Time<'a>,
     pub(crate) store: Store<'a>,
     /// not forced (`BatterySource::forced`)
@@ -104,6 +105,7 @@ impl crate::Hw {
     pub(crate) fn io(&mut self) -> Io<'_> {
         Io {
             fpga: &mut self.fpga,
+            dma: &mut self.dma,
             time: Time::new(self.clock, &self.uptime),
             store: Store::new(&self.flash, &self.port_a),
             battery: BatterySource { adc: &self.battery, gpiob: &self.gpiob, force: None },
@@ -551,13 +553,16 @@ pub(crate) struct Pass {
 
 /// The engine ports of the application layer (app::command::Ports): the acquisition engine and the shadow loop's
 /// FFT view, borrowed from AcqState for one command.
-pub(crate) struct AppPorts<'p, B: fpgamap::Bus> {
+pub(crate) struct AppPorts<'p, 'q, B: fpgamap::Bus> {
     pub(crate) ac: &'p mut acquire::Acquire,
     pub(crate) shadow: &'p mut shadow::Shadow,
     pub(crate) bus: &'p mut B,
+    /// The page a start shows before a scan; None = the scan runs without it (a start of a running
+    /// acquisition, the console).
+    pub(crate) scan_page: Option<&'p mut ScanPage<'q>>,
 }
 
-impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, B> {
+impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, '_, B> {
     fn fft_view(&self) -> Option<fpgamap::fft::Fft> {
         self.shadow.fft_view_cfg()
     }
@@ -569,11 +574,22 @@ impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, B> {
     }
 }
 
-impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, B> {
+impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     /// The one caller of the engine's start is App::start_shown (app/src/acquisition.rs).
     type Outcome = acquire::Outcome;
     fn start(&mut self, setup: &fpgamap::start::Setup) -> acquire::Outcome {
-        self.ac.start(&mut *self.bus, setup)
+        if self.scan_page.is_some() && self.ac.engine.phase().state().is_none() {
+            self.ac.engine.pause_before_scan();
+        }
+        loop {
+            let outcome = self.ac.start(&mut *self.bus, setup);
+            match &mut self.scan_page {
+                Some(page) if matches!(outcome, acquire::Outcome::ScanDue) => {
+                    page.show(&mut *self.bus);
+                }
+                _ => return outcome,
+            }
+        }
     }
     fn refused(outcome: &acquire::Outcome) -> Option<StartRefused> {
         match outcome {
@@ -645,7 +661,19 @@ impl AcqState {
     pub(crate) fn app_view<'p, B: fpgamap::Bus>(
         &'p mut self,
         bus: &'p mut B,
-    ) -> (&'p mut app::command::App, AppPorts<'p, B>) {
-        (&mut self.app, AppPorts { ac: &mut self.acquire, shadow: &mut self.shadow, bus })
+    ) -> (&'p mut app::command::App, AppPorts<'p, 'static, B>) {
+        let (ac, shadow) = (&mut self.acquire, &mut self.shadow);
+        (&mut self.app, AppPorts { ac, shadow, bus, scan_page: None })
+    }
+
+    /// `app_view` for a command that can start the first acquisition of a loaded image (after a
+    /// refused start too): its start shows `page` before a scan.
+    pub(crate) fn app_view_paged<'p, 'q, B: fpgamap::Bus>(
+        &'p mut self,
+        bus: &'p mut B,
+        page: &'p mut ScanPage<'q>,
+    ) -> (&'p mut app::command::App, AppPorts<'p, 'q, B>) {
+        let (ac, shadow) = (&mut self.acquire, &mut self.shadow);
+        (&mut self.app, AppPorts { ac, shadow, bus, scan_page: Some(page) })
     }
 }

@@ -18,13 +18,14 @@ pub(crate) fn pass_usb_poll(usb: &mut UsbState) {
 
 #[inline(never)]
 pub(crate) fn pass_usb_service(
-    fpga: &mut impl fpgamap::Bus,
+    hw: &mut Hw,
     acq: &mut AcqState,
     ui: &mut UiState,
     usb: &mut UsbState,
     files: &mut FileState,
     ms: u32,
 ) {
+    let fpga = &mut hw.fpga;
     usb.usbtmc.service(&mut usb.scpi, |scpi, message, out| {
         let facts = remote_facts(&mut usb.instrument, ui, acq, fpga);
         scpi.execute(
@@ -34,7 +35,8 @@ pub(crate) fn pass_usb_service(
             out,
         )
     });
-    scpi_after(usb, ui, acq, files, ms, fpga);
+    scpi_after(usb, ui, acq, files, ms, hw);
+    let fpga = &mut hw.fpga;
     // a CHn? query suspended its message; the changes before it are applied (above), so the record is
     // taken from the acquisition they started. READY is polled once per pass; then the owner resumes the message.
     if let Some(ch) = wait_start(usb, ui, ms) {
@@ -89,7 +91,7 @@ fn wait_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) -> Option<usize> {
 pub(crate) fn pass_usb_resume(hw: &mut Hw, w: &mut Work, ms: u32) {
     let Work { acq, ui, usb, files, .. } = w;
     if usb.scpi.busy() {
-        usb_resume_read(&mut hw.fpga, acq, ui, usb, files, ms);
+        usb_resume_read(hw, acq, ui, usb, files, ms);
     } else {
         usb.screen_wait.abort(&mut hw.fpga); // the message was dropped (device clear)
     }
@@ -140,13 +142,14 @@ pub(crate) fn pass_drive_step(
 /// (mcu/fw/memory.x); check 6 of the architecture gate keeps every main-loop pass_* hot.
 #[inline(never)]
 fn usb_resume_read(
-    fpga: &mut impl fpgamap::Bus,
+    hw: &mut Hw,
     acq: &mut AcqState,
     ui: &mut UiState,
     usb: &mut UsbState,
     files: &mut FileState,
     ms: u32,
 ) {
+    let fpga = &mut hw.fpga;
     let met = match usb.instrument.suspended {
         Suspended::Waiting { need: Need::Page { page, .. }, .. } => {
             Some(acq.decode.remote_page(Some(page)).is_some())
@@ -189,7 +192,8 @@ fn usb_resume_read(
             });
         }
         usb.screen_wait.reply_done(); // the reply read the codes: the Screen claim's buffer is free
-        scpi_after(usb, ui, acq, files, ms, fpga);
+        scpi_after(usb, ui, acq, files, ms, hw);
+        let fpga = &mut hw.fpga;
         if let Some(ch) = wait_start(usb, ui, ms) {
             screen_start(fpga, acq, usb, ms, ch); // the next CHn? of the same message
         }

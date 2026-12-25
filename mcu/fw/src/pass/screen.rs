@@ -345,20 +345,50 @@ pub(crate) fn sweep_finish(
     );
 }
 
+/// What a start needs to put the page of the capture phase on the glass before a scan, which holds
+/// the main loop for seconds (`AppPorts::start`).
+pub(crate) struct ScanPage<'a> {
+    sweep: &'a mut Sweep,
+    frame: &'a mut ui::Frame,
+    dma: &'a mut dma::Dma,
+    clock: Clock,
+    /// `ui.redraw.request` is due: the page is on the glass.
+    pub(crate) shown: bool,
+}
+
+impl<'a> ScanPage<'a> {
+    pub(crate) fn new(
+        sweep: &'a mut Sweep,
+        frame: &'a mut ui::Frame,
+        dma: &'a mut dma::Dma,
+        clock: Clock,
+    ) -> Self {
+        ScanPage { sweep, frame, dma, clock, shown: false }
+    }
+
+    #[inline(never)]
+    pub(crate) fn show(&mut self, fpga: &mut impl fpgamap::Bus) {
+        let io = BandHw { fpga, dma: self.dma, clock: self.clock };
+        show_busy_page(self.sweep, self.frame, io, ui::update_page::Page::CapturePhase);
+        self.shown = true;
+    }
+}
+
 /// `page` on the whole glass now, for work that holds the main loop. The caller requests the live
 /// screen after it.
 #[inline(never)]
 pub(crate) fn show_busy_page(
-    ui: &mut UiState,
+    sweep: &mut Sweep,
+    frame: &mut ui::Frame,
     io: BandHw<'_, impl fpgamap::Bus>,
     page: ui::update_page::Page,
 ) {
     let mut redraw = ui::sweep::Redraw::default();
     redraw.request();
     sweep_finish(
-        &mut ui.sweep,
+        sweep,
         &mut redraw,
-        ui.frame,
+        frame,
         &mut |f| ui::update_page::draw(f, page),
         io,
         display::BACKLIGHT_MAX / 2,

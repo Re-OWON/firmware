@@ -1,5 +1,7 @@
 //! SCPI link: `remote_facts` / `scpi_apply` around each SCPI message (cold, slow flash by memory.x).
+use crate::Hw;
 use crate::instrument::{self, Facts};
+use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{AcqState, FileState, UiState, UsbState};
 use app::scpi_tree::Status;
@@ -79,9 +81,9 @@ pub(crate) fn scpi_after(
     acq: &mut AcqState,
     files: &mut FileState,
     ms: u32,
-    fpga: &mut impl fpgamap::Bus,
+    hw: &mut Hw,
 ) {
-    if let Some(e) = scpi_apply(&mut usb.instrument, ui, acq, files, ms, fpga) {
+    if let Some(e) = scpi_apply(&mut usb.instrument, ui, acq, files, ms, hw) {
         usb.scpi.push_error(e);
     }
 }
@@ -95,16 +97,18 @@ pub(crate) fn scpi_apply(
     acq: &mut AcqState,
     files: &mut FileState,
     ms: u32,
-    fpga: &mut impl fpgamap::Bus,
+    hw: &mut Hw,
 ) -> Option<scpi::Error> {
     if !i.has_pending() {
         return None;
     }
+    let Hw { fpga, dma, clock, .. } = hw;
     selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Key);
     let mode_before = acq.app.mode();
     // autoset end, Mode, Trigger Center wait, menu values, Setup, generator, Run/Stop, Autoset (host-tested)
     let done = {
-        let (app, mut ports) = acq.app_view(&mut *fpga);
+        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, *clock);
+        let (app, mut ports) = acq.app_view_paged(&mut *fpga, &mut page);
         // 8.x-REF Display = what is shown
         app::scpi_link::scpi_apply(app, &mut ports, i, |u| files.ref_io.sync_menu(u), ms)
     };
