@@ -460,14 +460,19 @@ fn fft_export(
 ) {
     let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
     let (rate, ch_on) = (shown.acq().derive().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
-    let off = [0, 1].map(|c| {
-        ui::fft_label::level_offset_tenths(shown.ch[c].range, acq.app.settings().probe(c))
+    use fpgamap::user::ProbeUnit;
+    let scale = [0, 1].map(|c| {
+        let probe = acq.app.settings().probe(c);
+        files::fft_csv::Scale {
+            off_tenths: ui::fft_label::level_offset_tenths(shown.ch[c].range, probe),
+            unit: if probe.unit() == ProbeUnit::A { "dBA" } else { "dBV" },
+        }
     });
     let o = files.exports.fft_csv.request(
         acq.shadow.fft_view_cfg(),
         rate,
         ch_on,
-        off,
+        scale,
         acq.shadow.fft_traces(),
         ms,
     );

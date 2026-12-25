@@ -166,18 +166,24 @@ fn labelled(label: &str, v: Option<Value>, probe: Probe) -> LabelBuf {
     t
 }
 
-/// The raw statistics number of type `k` (fpgamap::measure::raw) as its `Value`.
+/// The raw statistics number of type `k` (fpgamap::measure::raw) as its `Value`. Every `Kind` is
+/// named: a kind added to `Kind::ALL` stops the build here (no volts by default).
 // Cold (Stats panel only): own section, see fw memory.x.
 #[inline(never)]
 fn as_value(k: usize, x: i64) -> Value {
-    match k {
-        0 => Value::MilliHz(x.max(0) as u64),
-        1 | 8..=11 => Value::Ps(x.max(0) as u64),
-        12 => Value::MilliDb(x),
-        13 => Value::MilliDeg(x),
-        14 => Value::SignedPs(x),
-        15 => Value::Permille(x),
-        _ => Value::Uv(x),
+    let Some(kind) = Kind::ALL.get(k) else {
+        return Value::Uv(x);
+    };
+    match kind {
+        Kind::Freq => Value::MilliHz(x.max(0) as u64),
+        Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth => {
+            Value::Ps(x.max(0) as u64)
+        }
+        Kind::Gain => Value::MilliDb(x),
+        Kind::Phase => Value::MilliDeg(x),
+        Kind::Delay => Value::SignedPs(x),
+        Kind::Duty => Value::Permille(x),
+        Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => Value::Uv(x),
     }
 }
 

@@ -147,18 +147,14 @@ fn chrome(
     use crate::text::{SiStyle, si_number};
     use core::fmt::Write;
     use fpgamap::numfmt::Cut;
-    let cut =
-        Cut { digits, round: false, full_int: None, lo: -4, hi: if unit == "s" { 0 } else { 3 } };
-    let prefix = si_number(
-        w,
-        v,
-        base_exp,
-        &SiStyle {
-            cut,
-            prefix: &crate::main_chrome::CHROME_PREFIX,
-            zero: crate::main_chrome::CHROME_ZERO,
-        },
-    )?;
+    const fn chrome(hi: i8) -> SiStyle {
+        let cut = Cut { digits: 0, round: false, full_int: None, lo: -4, hi };
+        SiStyle::new(cut, &crate::main_chrome::CHROME_PREFIX, crate::main_chrome::CHROME_ZERO)
+    }
+    const SECONDS: SiStyle = chrome(0);
+    const OTHER: SiStyle = chrome(3);
+    let style = if unit == "s" { SECONDS } else { OTHER };
+    let prefix = si_number(w, v, base_exp, &style.with_digits(digits))?;
     let number_len = w.as_str().len();
     w.write_str(prefix)?;
     w.write_str(unit)?;

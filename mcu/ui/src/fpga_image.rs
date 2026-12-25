@@ -5,7 +5,7 @@
 //! console `FPGA?` line is the reader then.
 
 use crate::draw::{Area, hline, rect, text, vline};
-use crate::text::Text24;
+use crate::text::{Text24, Text32};
 use crate::{Code, Frame, palette};
 use core::fmt::Write as _;
 
@@ -37,9 +37,10 @@ pub(crate) fn rev_text(rev: u16) -> Text24 {
     t
 }
 
-/// Title and the three body lines.
-pub fn lines(n: &ImageNote) -> [Text24; 4] {
-    let mut out = [Text24::new(), Text24::new(), Text24::new(), Text24::new()];
+/// Title and the three body lines (32 bytes: the read line with a three-digit minor revision and
+/// the kind is 28).
+pub fn lines(n: &ImageNote) -> [Text32; 4] {
+    let mut out = [Text32::new(), Text32::new(), Text32::new(), Text32::new()];
     let _ = out[0].write_str(if n.missing { "FPGA image missing" } else { "FPGA image mismatch" });
     let _ = if n.missing {
         write!(out[1], "Read  none (49={:04X})", n.ready)
@@ -122,6 +123,9 @@ mod tests {
             ]
         );
         assert_eq!(shown(&ImageNote { kind: Some(0), ..kind })[1], "Read  53C4 2.0 kind 0000");
+        // a minor revision of two digits keeps the kind on the line (UIB-58: 24 bytes cut it off)
+        let wide = ImageNote { id: 0x53C4, map_rev: 0x0A10, expect: (0x53C4, 0x0A10), ..kind };
+        assert_eq!(shown(&wide)[1], "Read  53C4 10.16 kind 0004");
         // another id or revision: the kind (when read) is not shown
         assert_eq!(shown(&ImageNote { map_rev: 0x0003, ..kind })[1], "Read  53C4 0.3");
     }
@@ -133,9 +137,11 @@ mod tests {
     )]
     fn panel_stays_inside_its_area_and_the_text_fits() {
         let kind = ImageNote { id: 0x53C4, map_rev: 0x0200, kind: Some(0xFFFF), ..MISMATCH };
+        let wide = ImageNote { map_rev: 0xFFFF, expect: (0x53C4, 0xFFFF), ..kind };
         for n in [
             MISMATCH,
             kind,
+            wide,
             ImageNote {
                 missing: true,
                 ready: 0xFFFF,

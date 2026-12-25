@@ -397,27 +397,14 @@ impl<'b, E: Copy> Sweep<'b, E> {
             // after the push has started: the band's time, the sweep's continuation, the next band drawn into `other`
             let overlap = || {
                 let now = clock();
-                let band_us = now.wrapping_sub(t0) / per_us; // draw + wait for the previous push
-                if band_us > self.stats.max_band_us {
-                    (self.stats.max_band_us, self.stats.max_band) = (band_us, b as u8);
-                    self.stats.max_band_text = cur.text_stats();
-                }
-                self.sweep_band_us = self.sweep_band_us.max(band_us);
-                // >= 1: a measured band never reads as 'not measured'
-                self.page_band_us[usize::from(self.page)][b] =
-                    band_us.clamp(1, u32::from(u16::MAX)) as u16;
+                // draw + wait for the previous push
+                let band_us = now.wrapping_sub(t0) / per_us;
+                let measured = &mut self.page_band_us[usize::from(self.page)];
+                record(&mut self.stats, &mut self.sweep_band_us, &mut measured[b], b, band_us, cur);
                 self.done += 1;
                 self.next = next_band(self.mask, b + 1);
-                // a further band only if it is expected to end within the budget (its cost = its own last measured
-                // time; not measured yet: the slowest band of this sweep)
-                let estimate =
-                    estimate_us(&self.page_band_us[usize::from(self.page)], self.next, || {
-                        self.sweep_band_us
-                    });
-                go = self.next.is_some()
-                    && budget_us.is_none_or(|us| {
-                        (now.wrapping_sub(start) / per_us).saturating_add(estimate) <= us
-                    });
+                let elapsed_us = now.wrapping_sub(start) / per_us;
+                go = next_fits(measured, self.next, self.sweep_band_us, elapsed_us, budget_us);
                 if let (true, Some(nb)) = (go, self.next) {
                     t0 = clock();
                     other.begin(nb);
@@ -486,6 +473,8 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.stats.last_push_error = Some(e);
         self.next = None;
         self.pending = ALL_BANDS;
+        // the retry is a sweep of its own: its wall starts at its first pass, not the failed one's
+        self.wall_start = None;
         // the retry runs beside the shadow loop: a persistent push fault never holds the
         // acquisition
         if self.page_sweep == PageSweep::Running {
@@ -523,6 +512,9 @@ impl<'b, E: Copy> Sweep<'b, E> {
         mut requested: impl FnMut() -> BandMask,
     ) {
         let SweepIo { sink, clock, backlight } = io;
+        // a deferral run (`step_in_pass`) ends here: the sweep is drawn now, the next
+        // one starts its load window over
+        self.deferred = 0;
         loop {
             if self.next.is_none() {
                 // the request mask is polled (and taken) here, as step() would at the sweep start
@@ -576,6 +568,42 @@ impl Redraw {
 
 /// Cost of `band` in us: its last measured time in `band_us`, else `unmeasured` (a band never
 /// measured, or no band).
+/// Band `b` is up after `band_us` (its draw and the wait for the push before it): the slowest
+/// band's stats, the sweep's slowest band, and the band's own time `measured` (>= 1: a measured
+/// band never reads as 'not measured'). `cur` = the frame the band was drawn into (the text work of
+/// the slowest band).
+#[inline(always)]
+fn record<E>(
+    stats: &mut SweepStats<E>,
+    sweep_band_us: &mut u32,
+    measured: &mut u16,
+    b: usize,
+    band_us: u32,
+    cur: &Frame,
+) {
+    if band_us > stats.max_band_us {
+        (stats.max_band_us, stats.max_band) = (band_us, b as u8);
+        stats.max_band_text = cur.text_stats();
+    }
+    *sweep_band_us = (*sweep_band_us).max(band_us);
+    *measured = band_us.clamp(1, u32::from(u16::MAX)) as u16;
+}
+
+/// A further band only if there is one and it is expected to end within the budget: `elapsed_us`
+/// of this pass plus its cost (its own last measured time in `band_us`; not measured yet:
+/// `sweep_band_us`, the slowest of this sweep) is <= `budget_us` (None = no limit).
+#[inline(always)]
+fn next_fits(
+    band_us: &[u16; BANDS],
+    next: Option<usize>,
+    sweep_band_us: u32,
+    elapsed_us: u32,
+    budget_us: Option<u32>,
+) -> bool {
+    let estimate = estimate_us(band_us, next, || sweep_band_us);
+    next.is_some() && budget_us.is_none_or(|us| elapsed_us.saturating_add(estimate) <= us)
+}
+
 fn estimate_us(
     band_us: &[u16; BANDS],
     band: Option<usize>,
@@ -1237,6 +1265,60 @@ mod tests {
         );
         assert_eq!((sweep.stats.push_errors, polls), (u16::MAX, 1));
         assert!(sink.pushes.is_empty());
+    }
+
+    /// A failed push ends its sweep and the wall time with it: the retry's `last_wall_us` is the
+    /// retry's own, not the time since the failed sweep began. (Was: `wall_start` stayed set, the
+    /// figure spanned both.)
+    #[test]
+    fn a_failed_push_starts_the_wall_over() {
+        let (mut front, mut back) = (Frame::new(), Frame::new());
+        let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
+        let clock = Cell::new(0u32);
+        let mut drawn = Vec::new();
+        let mut draw = draw_fn(&clock, &mut drawn);
+        let mut sink = Sink::default();
+        sweep.pending = ALL_BANDS;
+        sweep.fail_next_push();
+        macro_rules! io {
+            () => {
+                SweepIo { sink: &mut sink, clock: &|| clock.get(), backlight: 3 }
+            };
+        }
+        sweep.step(&mut front, &mut draw, io!(), None);
+        assert_eq!(sweep.stats.push_errors, 1);
+        clock.set(clock.get() + 1_000_000);
+        sweep.step(&mut front, &mut draw, io!(), None);
+        assert!(sweep.idle());
+        assert_eq!(sweep.stats.last_wall_us, BANDS as u32 * 100, "100 us of drawing per band");
+    }
+
+    /// `finish` runs the sweep that a deferral run waited for: the run's count goes, so the next
+    /// sweep's load window starts over. (Was: `deferred` stayed 1 and the window kept the passes of
+    /// the sweep before.)
+    #[test]
+    fn finish_ends_a_deferral_run() {
+        let (mut front, mut back) = (Frame::new(), Frame::new());
+        let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
+        let clock = Cell::new(0u32);
+        let mut drawn = Vec::new();
+        let mut draw = draw_fn(&clock, &mut drawn);
+        let mut sink = Sink::default();
+        let small = PassLimit { sweep_us: 150, ..LIMIT };
+        let wide = PassLimit { target_us: u32::MAX, sweep_us: u32::MAX, max_deferred: 0 };
+        macro_rules! io {
+            () => {
+                SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 7 }
+            };
+        }
+        // a first sweep measures the bands; a light pass starts the next (one band), a heavy defers
+        sweep.step_in_pass(&mut front, &mut draw, io!(), || ALL_BANDS, 0, wide);
+        sweep.step_in_pass(&mut front, &mut draw, io!(), || ALL_BANDS, 500, small);
+        sweep.step_in_pass(&mut front, &mut draw, io!(), || 0, 4450, small);
+        assert_eq!(sweep.deferred, 1);
+        sweep.finish(&mut front, &mut draw, io!(), || 0);
+        assert!(sweep.idle());
+        assert_eq!(sweep.deferred, 0);
     }
 
     /// Run one full sweep (every band) at `budget_us`, band `b` costing `cost(b)` us (1 tick/us); returns per pass

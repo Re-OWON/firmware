@@ -210,3 +210,23 @@ fn each_field_steps_through_its_options_and_wraps_at_both_ends() {
     }
     assert!(fields.len() >= 25, "{} fields: {fields:?}", fields.len());
 }
+
+/// Each menu is walked over all of its own pages: the Decode item opens the Setup of the protocol
+/// in use, whose page count is not the UART one. (Was: the UART page count for every protocol.)
+#[test]
+fn every_page_of_the_menu_a_path_opens_is_walked() {
+    for user in users() {
+        let mut seen: Vec<(std::string::String, usize, usize)> = Vec::new();
+        for (name, m) in every_menu_page(&user) {
+            let (def, _) = m.menu.current().expect("an open menu");
+            let menu = name.rsplit_once("/p").map(|(a, _)| std::string::String::from(a)).unwrap();
+            match seen.iter_mut().find(|(n, _, _)| *n == menu) {
+                Some(e) => e.2 += 1,
+                None => seen.push((menu, def.pages.len(), 1)),
+            }
+        }
+        for (menu, pages, walked) in seen {
+            assert_eq!(walked, pages, "{menu}: pages walked / pages of the menu");
+        }
+    }
+}

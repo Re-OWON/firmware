@@ -2,12 +2,15 @@
 //! 16K points), the file against the columns and the peak table, a CH1+CH2 view, refusals and a trace that changes.
 use super::*;
 use crate::export::SHORT_ROW;
-use crate::fft_csv::{FftCsvIo, NAME};
+use crate::fft_csv::{FftCsvIo, NAME, Scale};
 use fpgamap::fft::{Fft, Source as FftSource, Unit};
 use fpgamap::fft_mcu::COLUMNS;
 use fpgamap::fft_view::Trace;
 use std::println;
 use std::string::{String, ToString};
+
+/// No offset, volt probes: the dBFS exports ignore the scale.
+const NONE: [Scale; 2] = [Scale { off_tenths: 0, unit: "dBV" }; 2];
 
 /// 1 MS/s.
 const RATE_MILLI: u64 = 1_000_000_000;
@@ -57,7 +60,7 @@ fn export_writes_the_columns_and_the_peak_table() {
     let traces = [trace(&f, 292, 100, 1792), Trace::new()];
     let (mut d, mut io) = (ram(), FftCsvIo::new());
     without(&mut d, NAME);
-    assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 5).is_none());
+    assert!(io.request(Some(f), RATE_MILLI, [true, false], NONE, &traces, 5).is_none());
     assert_eq!(io.percent(), Some(0));
     let o = run(&mut io, &mut d, &traces);
     assert_eq!((o.note, o.name), (FileResult::Saved, NAME));
@@ -112,40 +115,33 @@ fn both_lanes_and_refusals() {
     let traces = [trace(&f, 292, 100, 1792), trace(&f, 192, 200, 1592)];
     let (mut d, mut io) = (ram(), FftCsvIo::new());
     without(&mut d, NAME);
-    assert!(io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &traces, 0).is_none());
-    let busy = io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &traces, 1).unwrap();
+    assert!(io.request(Some(f), RATE_MILLI, [true, true], NONE, &traces, 0).is_none());
+    let busy = io.request(Some(f), RATE_MILLI, [true, true], NONE, &traces, 1).unwrap();
     assert_eq!((busy.note, busy.name), (FileResult::Busy, NAME));
     assert_eq!(run(&mut io, &mut d, &traces).note, FileResult::Saved);
     let l = lines(&mut d);
     assert_eq!(l[0].trim(), "Hz,CH1 dBFS,CH2 dBFS");
     assert_eq!(l[1 + 200].trim().split(',').count(), 3);
     assert_eq!(
-        io.request(None, RATE_MILLI, [true, true], [0, 0], &traces, 0).unwrap().note,
+        io.request(None, RATE_MILLI, [true, true], NONE, &traces, 0).unwrap().note,
         FileResult::NoData
     );
     assert_eq!(
-        io.request(Some(Fft { on: false, ..f }), RATE_MILLI, [true, true], [0, 0], &traces, 0)
+        io.request(Some(Fft { on: false, ..f }), RATE_MILLI, [true, true], NONE, &traces, 0)
             .unwrap()
             .note,
         FileResult::NoData
     );
     assert_eq!(
-        io.request(Some(f), RATE_MILLI, [true, true], [0, 0], &[Trace::new(), Trace::new()], 0)
+        io.request(Some(f), RATE_MILLI, [true, true], NONE, &[Trace::new(), Trace::new()], 0)
             .unwrap()
             .note,
         FileResult::NoData
     );
     assert_eq!(
-        io.request(
-            Some(view()),
-            RATE_MILLI,
-            [true, false],
-            [0, 0],
-            &[Trace::new(), Trace::new()],
-            0
-        )
-        .unwrap()
-        .note,
+        io.request(Some(view()), RATE_MILLI, [true, false], NONE, &[Trace::new(), Trace::new()], 0)
+            .unwrap()
+            .note,
         FileResult::NoData
     );
 }
@@ -158,7 +154,7 @@ fn a_changed_trace_ends_the_export() {
     let other = [trace(&f, 292, 101, 1792), Trace::new()];
     let (mut d, mut io) = (ram(), FftCsvIo::new());
     without(&mut d, NAME);
-    assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 0).is_none());
+    assert!(io.request(Some(f), RATE_MILLI, [true, false], NONE, &traces, 0).is_none());
     assert!(io.poll(&mut d, &traces, 1).is_none());
     assert_eq!(run(&mut io, &mut d, &other).note, FileResult::NoData);
     assert!(file(&mut d, NAME).is_none(), "the partial file is removed");
@@ -179,7 +175,7 @@ fn an_equal_change_of_two_columns_ends_the_export() {
     let traces = flat(&[]);
     let (mut d, mut io) = (ram(), FftCsvIo::new());
     without(&mut d, NAME);
-    assert!(io.request(Some(f), RATE_MILLI, [true, false], [0, 0], &traces, 0).is_none());
+    assert!(io.request(Some(f), RATE_MILLI, [true, false], NONE, &traces, 0).is_none());
     assert!(io.poll(&mut d, &traces, 1).is_none());
     assert_eq!(run(&mut io, &mut d, &flat(&[200, 232])).note, FileResult::NoData);
 }
@@ -188,17 +184,19 @@ fn an_equal_change_of_two_columns_ends_the_export() {
 /// offset (CH1+CH2: each lane its own); the Math source stays dBFS.
 #[test]
 fn dbv_unit_writes_dbv_levels() {
+    const OFF: [Scale; 2] =
+        [Scale { off_tenths: 112, unit: "dBV" }, Scale { off_tenths: 52, unit: "dBV" }];
     let both = Fft { source: FftSource::Both { next_ch2: false }, ..view() };
     let traces = [trace(&both, 292, 100, 1792), trace(&both, 192, 200, 1592)];
-    let export = |f: Fft, off: [i32; 2], ch_on: [bool; 2]| {
+    let export = |f: Fft, off: [Scale; 2], ch_on: [bool; 2]| {
         let (mut d, mut io) = (ram(), FftCsvIo::new());
         without(&mut d, NAME);
         assert!(io.request(Some(f), RATE_MILLI, ch_on, off, &traces, 0).is_none());
         assert_eq!(run(&mut io, &mut d, &traces).note, FileResult::Saved);
         lines(&mut d)
     };
-    let fs = export(both, [112, 52], [true, true]);
-    let v = export(Fft { unit: Unit::DbV, ..both }, [112, 52], [true, true]);
+    let fs = export(both, OFF, [true, true]);
+    let v = export(Fft { unit: Unit::DbV, ..both }, OFF, [true, true]);
     assert_eq!(fs.len(), v.len());
     assert_eq!(fs[0].trim(), "Hz,CH1 dBFS,CH2 dBFS");
     assert_eq!(v[0].trim(), "Hz,CH1 dBV,CH2 dBV");
@@ -222,10 +220,36 @@ fn dbv_unit_writes_dbv_levels() {
         (fs[COLUMNS + 2].trim().split(',').collect(), v[COLUMNS + 2].trim().split(',').collect());
     assert!((num(pv[2]) - num(pa[2]) - 11.2).abs() < 0.11, "the peak row is the first lane's");
     // Math has no volt scale: dBFS
-    let m = export(
-        Fft { unit: Unit::DbV, source: FftSource::Math, ..view() },
-        [112, 52],
-        [true, false],
-    );
+    let m = export(Fft { unit: Unit::DbV, source: FftSource::Math, ..view() }, OFF, [true, false]);
     assert_eq!(m[0].trim(), "Hz,Math dBFS");
+}
+
+/// A current probe: the header names dBA for that channel (the label's rule), the number keeps
+/// the probe factor. (Was: dBV for every channel.)
+#[test]
+fn dbv_unit_names_dba_for_a_current_probe() {
+    let both = Fft { source: FftSource::Both { next_ch2: false }, unit: Unit::DbV, ..view() };
+    let traces = [trace(&both, 292, 100, 1792), trace(&both, 192, 200, 1592)];
+    let export = |scale: [Scale; 2]| {
+        let (mut d, mut io) = (ram(), FftCsvIo::new());
+        without(&mut d, NAME);
+        assert!(io.request(Some(both), RATE_MILLI, [true, true], scale, &traces, 0).is_none());
+        assert_eq!(run(&mut io, &mut d, &traces).note, FileResult::Saved);
+        lines(&mut d)
+    };
+    let amps = Scale { off_tenths: 1112, unit: "dBA" };
+    let volts = Scale { off_tenths: 52, unit: "dBV" };
+    let a = export([amps, volts]);
+    assert_eq!(a[0].trim(), "Hz,CH1 dBA,CH2 dBV");
+    assert_eq!(a[COLUMNS + 1].trim(), "Peak,Hz,dBA");
+    let b = export([volts, amps]);
+    assert_eq!(b[0].trim(), "Hz,CH1 dBV,CH2 dBA");
+    assert_eq!(b[COLUMNS + 1].trim(), "Peak,Hz,dBV");
+    let v = export([Scale { unit: "dBV", ..amps }, volts]);
+    let rest = |l: &[String]| [&l[1..=COLUMNS], &l[COLUMNS + 2..]].concat();
+    assert_eq!(
+        rest(&a),
+        rest(&v),
+        "the probe factor stays in the number, the unit only in the headers"
+    );
 }

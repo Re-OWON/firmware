@@ -278,6 +278,9 @@ fn list_view<'a>(v: &Screen<'a>, held: bool) -> Option<event_list::ListView<'a>>
 /// with the table shown its selection + 1 and whether its page is done (the job's stamp covers the page's content); 0 = no
 /// table (RUN <-> STOP changes the key: the panel bands redraw). `held` = `draw`'s run-and-held state.
 fn decode_len_key(v: &Screen<'_>, held: bool) -> usize {
+    // the entry count takes the low 8 bits of the key
+    const _: () =
+        assert!(fpgamap::decode_list::MAX_ENTRIES < 256, "the key keeps the count in 8 bits");
     let list = event_list::drawn_key(&list_view(v, held))
         .map_or(0, |(sel, done)| ((sel as usize + 1) << 1) | usize::from(done.is_some()));
     v.decode.entries.len() | (list << 8)

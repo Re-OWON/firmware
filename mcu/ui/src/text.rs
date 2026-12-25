@@ -6,10 +6,25 @@ pub use fpgamap::text::{Text, Text24, Text32, fixed, write_dec};
 /// Style of an `si` text: the engine's cut, the prefix table (index = group + 4, p .. G) and the zero text.
 #[derive(Clone, Copy)]
 pub struct SiStyle {
-    pub cut: fpgamap::numfmt::Cut,
-    pub prefix: &'static [&'static str; 8],
+    cut: fpgamap::numfmt::Cut,
+    prefix: &'static [&'static str; 8],
     /// What a value of 0 prints.
-    pub zero: ZeroStyle,
+    zero: ZeroStyle,
+}
+
+impl SiStyle {
+    /// The style of `cut` (its groups `lo..=hi` must lie within the table: p = -4 .. G = 3),
+    /// `prefix` and `zero`. Made in a `const`: the build refuses a cut outside the table, no
+    /// check runs.
+    pub const fn new(cut: Cut, prefix: &'static [&'static str; 8], zero: ZeroStyle) -> SiStyle {
+        assert!(cut.lo >= -4 && cut.hi <= 3, "an SI cut outside the prefix table p..G");
+        SiStyle { cut, prefix, zero }
+    }
+
+    /// The style with `digits` significant digits (the groups stay those the build checked).
+    pub const fn with_digits(self, digits: u8) -> SiStyle {
+        SiStyle { cut: Cut { digits, ..self.cut }, ..self }
+    }
 }
 
 /// The text of a zero value of an `si` text.
@@ -84,11 +99,11 @@ pub fn eng<W: Write>(w: &mut W, v: i64, base_exp: i32, unit: &str) -> core::fmt:
 }
 
 /// The cursor / measure readout style of `eng`: the look's micro.
-const ENG: SiStyle = SiStyle {
-    cut: Cut { digits: 4, round: false, full_int: Some(3), lo: -4, hi: 3 },
-    prefix: &PREFIX_READOUT,
-    zero: ZeroStyle::Bare,
-};
+const ENG: SiStyle = SiStyle::new(
+    Cut { digits: 4, round: false, full_int: Some(3), lo: -4, hi: 3 },
+    &PREFIX_READOUT,
+    ZeroStyle::Bare,
+);
 
 /// Test-only count of the `si` format calls (cursor `eng`, main_screen `chrome3`/`look_eng4`, fft_label `freq`, `seg_time`) on this thread:
 /// Shows a band that hits no text row formats nothing.
@@ -105,5 +120,26 @@ pub(crate) mod eng_count {
     }
     pub fn get() -> usize {
         CALLS.with(|c| c.get())
+    }
+}
+
+#[cfg(test)]
+mod si_style_tests {
+    use super::*;
+
+    /// A cut that reaches past the prefix table is refused when the style is made, not when a
+    /// value is drawn.
+    /// (Was: `si_number` indexed the table with `group + 4` and panicked in the draw.)
+    #[test]
+    #[should_panic(expected = "outside the prefix table")]
+    fn a_cut_past_the_prefix_table_is_refused() {
+        let cut = Cut { digits: 4, round: false, full_int: None, lo: -4, hi: 4 };
+        let _ = SiStyle::new(cut, &PREFIX_LOWER, ZeroStyle::Bare);
+    }
+
+    #[test]
+    fn the_whole_table_is_allowed() {
+        let cut = Cut { digits: 4, round: false, full_int: None, lo: -4, hi: 3 };
+        let _ = SiStyle::new(cut, &PREFIX_LOWER, ZeroStyle::Bare);
     }
 }
