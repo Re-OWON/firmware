@@ -8,12 +8,28 @@
 //! engine is not part of this model) are not modelled. Every `clock` = one posedge: all next values
 //! from the register values before it and the inputs of that clock.
 
+use core::num::NonZeroU32;
+
 /// Clocks from a raw beat to its event (Trigger.LATENCY): the event after the posedge of clock `b + LATENCY - 1` names
 /// beat `b`.
 pub const LATENCY: u32 = 6;
 /// The restart beat, the first one judged by the new settings alone, enters this many clocks after a settings write
 /// (Trigger.SETTLE). It and the beats after the write before it are no event and start no time.
 pub const SETTLE: u32 = 2;
+
+/// What the two samples of a beat are (docs/32-frontend.md, section Contract).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum BeatFormat {
+    /// Both slots = the source lane.
+    #[default]
+    Dual,
+    /// SINGLE at 250 MSa/s: slot 0 = lane a, slot 1 = lane b.
+    Single,
+    /// SINGLE at a divider: the record holds lane a at the ends of two intervals per element, so both
+    /// slots = lane a and the event's `lane` = the interval of its beat. The first element starts
+    /// with beat 0.
+    Packed { interval_clocks: NonZeroU32 },
+}
 
 /// The trigger rows the model reads (a test maps `TrigRegs` onto them): 0x3F type [2:0] + condition [3], 0x39/0x3A time
 /// and 0x3B/0x3C holdoff in 8 ns clocks, 0x31 source, 0x32 slope, thresholds 0x35..0x38 per channel, and the beat format.
@@ -32,8 +48,7 @@ pub struct TrigSettings {
     /// Thresholds [CH1, CH2] in signed ADC codes.
     pub hi: [i8; 2],
     pub lo: [i8; 2],
-    /// SINGLE beat (slot 0 = lane a, slot 1 = lane b), else DUAL (both slots = the source lane).
-    pub single: bool,
+    pub format: BeatFormat,
 }
 
 impl TrigSettings {
@@ -42,7 +57,8 @@ impl TrigSettings {
         u16::from(self.kind & 7) | u16::from(self.shorter) << 3
     }
 
-    /// From the row words the firmware writes (`rows`) and the beat format.
+    /// From the row words the firmware writes (`rows`) and the beat format: `single` = SINGLE at
+    /// 250 MSa/s, else DUAL.
     pub fn from_rows(rows: TrigRows, single: bool) -> Self {
         let TrigRows { type_word, time, holdoff, source, slope, hi, lo } = rows;
         TrigSettings {
@@ -54,7 +70,7 @@ impl TrigSettings {
             falling: slope & 1 == 1,
             hi: hi.map(|v| v as u8 as i8),
             lo: lo.map(|v| v as u8 as i8),
-            single,
+            format: if single { BeatFormat::Single } else { BeatFormat::Dual },
         }
     }
 }
@@ -72,7 +88,8 @@ pub struct TrigRows {
     pub lo: [u16; 2],
 }
 
-/// A trigger event (the recorder port after the posedge): beat idx, lane (SINGLE slot 1), forced.
+/// A trigger event (the recorder port after the posedge): beat idx, lane (SINGLE: slot 1; packed
+/// SINGLE: the second interval of the element), forced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrigEvent {
     pub idx: u32,
@@ -179,6 +196,7 @@ pub struct TrigModel {
     force: bool,
     holdoff_cnt: u64,
     idx_d: [u32; 5],
+    second_d: [bool; 5],
     armed_before: bool,
     fired: bool,
     consumed: bool,
@@ -230,6 +248,7 @@ impl TrigModel {
             force: false,
             holdoff_cnt: TOP,
             idx_d: [0; 5],
+            second_d: [false; 5],
             armed_before: false,
             fired: false,
             consumed: false,
@@ -274,9 +293,19 @@ impl TrigModel {
         self.thr_in_lo = sat8(i16::from(r.sum_lo) + RUNT_DEPTH);
         self.thr_in_hi = sat8(i16::from(r.sum_hi) - RUNT_DEPTH);
 
-        // stage 1: the two samples of the source channel (DUAL: the same one twice)
-        let chosen = if s.source & 1 == 1 { lb } else { la };
-        self.slot = [if s.single { la } else { chosen }, if s.single { lb } else { chosen }];
+        // stage 1: the two samples of the source channel (DUAL and packed SINGLE: the same one twice)
+        self.slot = match s.format {
+            BeatFormat::Dual => [if s.source & 1 == 1 { lb } else { la }; 2],
+            BeatFormat::Single => [la, lb],
+            BeatFormat::Packed { .. } => [la; 2],
+        };
+        let second = match s.format {
+            BeatFormat::Packed { interval_clocks } => {
+                self.t / u64::from(interval_clocks.get()) % 2 == 1
+            }
+            BeatFormat::Dual | BeatFormat::Single => false,
+        };
+        self.second_d = [second, r.second_d[0], r.second_d[1], r.second_d[2], r.second_d[3]];
         self.idx_d = [
             (self.t & ((1 << IDX_BITS) - 1)) as u32,
             r.idx_d[0],
@@ -376,7 +405,7 @@ impl TrigModel {
         self.consumed = d.timeout && fire && real;
         if fire {
             self.idx = r.idx_d[4];
-            self.lane = real && r.merged_lane;
+            self.lane = real && (r.merged_lane || r.second_d[4]);
             self.forced = !real;
         }
         self.t += 1;
@@ -422,7 +451,7 @@ mod tests {
                         falling: w[7] == 1,
                         hi: [w[8] as i8, w[10] as i8],
                         lo: [w[9] as i8, w[11] as i8],
-                        single: w[12] == 1,
+                        format: if w[12] == 1 { BeatFormat::Single } else { BeatFormat::Dual },
                     };
                     vectors += 1;
                     v_at = clock;
@@ -533,6 +562,31 @@ mod tests {
         assert_eq!(runt_events(false, 127, 124, &pulses(100, 126)), 0, "inner 127 (saturated)");
         assert_eq!(runt_events(true, -125, -128, &pulses(-100, -127)), 0, "inner -128 (saturated)");
         assert!(runt_events(false, 127, 120, &pulses(100, 124)) >= 4, "inner 124");
+    }
+
+    /// Packed SINGLE: a ramp of one code per 32 clocks on lane a crosses the level at every clock of an
+    /// 8-clock element; lane b is one code ahead. The event is that of lane a and its lane is the
+    /// interval of the crossing beat; at 250 MSa/s the same stream fires at the lane b crossing.
+    #[test]
+    fn packed_single_triggers_on_the_recorded_group() {
+        let interval_clocks = NonZeroU32::new(4).unwrap();
+        for phase in 0..8u32 {
+            let event = |format| {
+                let s = TrigSettings { hi: [0; 2], lo: [-12; 2], format, ..Default::default() };
+                let mut m = TrigModel::new();
+                (0..800u32).find_map(|t| {
+                    let a = ((t + phase) / 32) as i8 - 20;
+                    m.clock(&s, a, a + 1, t >= 64, false, t == 0).map(|e| (e.idx, e.lane))
+                })
+            };
+            let crossing = 20 * 32 - phase;
+            assert_eq!(
+                event(BeatFormat::Packed { interval_clocks }),
+                Some((crossing, crossing / 4 % 2 == 1)),
+                "phase {phase}"
+            );
+            assert_eq!(event(BeatFormat::Single), Some((crossing - 32, true)), "phase {phase}");
+        }
     }
 
     /// The row words map onto the settings (type word, sign of the 8-bit thresholds).
