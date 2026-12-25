@@ -526,7 +526,7 @@ impl Plan {
 
     fn pops_per_lane(&self, purpose: Purpose) -> u32 {
         match purpose {
-            // MCU interpolation: an INTERP display = its PASS source samples (the MCU interpolates them)
+            // as `window::take_pops`: the points of the window the take writes
             Purpose::Display => u32::from(self.display_take().win_len),
             Purpose::Measure => self.measure_pops(),
             Purpose::Fft => self.fft().map_or(0, |f| u32::from(f.size.n())),

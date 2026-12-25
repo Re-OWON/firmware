@@ -15,7 +15,9 @@ pub const COLS: u32 = 300;
 /// Horizontal divisions on screen.
 pub const DIVS: u32 = 12;
 
-/// Read-out FIFO limit of one window (`ready` rises at min(win_words, 1000) words).
+/// Most points of a display window (`Window::of`) and of its take (`take_window`): the size of a
+/// code buffer. The read-out FIFO is `ready` at this many words or at the window's end; a longer
+/// window streams on.
 pub const WIN_MAX: u16 = 1000;
 
 /// Q10 display gain 1.0.
@@ -524,9 +526,10 @@ pub fn take_window(display: &Window) -> Window {
     display.interp_source().map_or(*display, |(source, _)| source)
 }
 
-/// FIFO pops of a READY take of `take_window(win)`: its win_len (INTERP: the source's), at most WIN_MAX.
+/// FIFO pops per lane of a take of `take_window(win)`: a take gives the `win_len` points of the
+/// window it writes, here at most `WIN_MAX`.
 pub fn take_pops(win: &Window) -> u16 {
-    take_window(win).win_len.clamp(1, WIN_MAX)
+    take_window(win).win_len
 }
 
 #[cfg(test)]
@@ -582,6 +585,7 @@ mod tests {
             }
             assert!(zip == 1 || interp == 1);
             assert!(w.win_len >= COLS as u16 && w.win_len <= WIN_MAX, "{a:?} {w:?}");
+            assert!((1..=WIN_MAX).contains(&take_pops(&w)), "{a:?} {w:?}");
             let per_point =
                 s / f64::from(w.win_len) * if let Mode::Zip(_) = w.mode { 2.0 } else { 1.0 };
             assert!(
