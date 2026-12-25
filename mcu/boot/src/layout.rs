@@ -35,27 +35,36 @@ pub const RAM_END: u32 = 0x2001_0000;
 /// First RAM byte that survives a reset for the app (mcu/fw/memory.x PRESERVED); link.x keeps the bootloader below it.
 pub const PRESERVED: u32 = 0x2000_FF00;
 
+/// The one owner of the word check: the start of a word (a page start is one).
+/// `Chip::program` writes the word at the address it gets, so the three `*writable` ranges and
+/// `readable` all refuse any other address.
+const fn word_start(address: u32) -> bool {
+    address.is_multiple_of(4)
+}
+
 /// A whole word of the internal flash: what `Chip::word` may read.
 pub const fn readable(address: u32) -> bool {
-    address.is_multiple_of(4) && address >= FLASH_BASE && address < CALIBRATION.end
+    word_start(address) && address >= FLASH_BASE && address < CALIBRATION.end
 }
 
 /// The pages the bootloader may erase or program: the app region and the status page, nothing else.
 pub const fn writable(address: u32) -> bool {
-    address >= APP_BASE && address < STATUS_PAGE + PAGE
+    word_start(address) && address >= APP_BASE && address < STATUS_PAGE + PAGE
 }
 
 /// The pages the installer may erase or program: the bootloader below the app, and the status page.
 pub const fn installer_writable(address: u32) -> bool {
-    (address >= FLASH_BASE && address < APP_BASE)
-        || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
+    word_start(address)
+        && ((address >= FLASH_BASE && address < APP_BASE)
+            || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE))
 }
 
 /// The pages the restorer may erase or program: those of the original bootloader, all below its own
 /// code, and the status page.
 pub const fn restorer_writable(address: u32) -> bool {
-    (address >= FLASH_BASE && address < ORIGINAL_BOOTLOADER_END)
-        || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE)
+    word_start(address)
+        && ((address >= FLASH_BASE && address < ORIGINAL_BOOTLOADER_END)
+            || (address >= STATUS_PAGE && address < STATUS_PAGE + PAGE))
 }
 
 // Compile-time proof: no page start and no last word of the calibration range is writable by the

@@ -665,6 +665,31 @@ fn no_erase_outside_the_app_region_and_the_status_page() {
     }
 }
 
+/// FWB-113: the hardware side programs the word at the address it is given, so an address that is
+/// not a word start is refused like an address outside the range, by all three range functions
+/// (the bootloader, the installer, the restorer). The addresses are the edges of each range,
+/// shifted by 1 to 3 bytes.
+#[test]
+fn an_unaligned_flash_address_is_refused_like_one_outside_the_range() {
+    type Edges = (fn(u32) -> bool, &'static [u32]);
+    let ranges: [Edges; 3] = [
+        (writable, &[APP_BASE, 0x0807_CFFC, 0x0807_D000, 0x0807_D7FC]),
+        (installer_writable, &[FLASH, APP_BASE - 4, STATUS_PAGE, STATUS_PAGE + PAGE - 4]),
+        (
+            restorer_writable,
+            &[FLASH, ORIGINAL_BOOTLOADER_END - 4, STATUS_PAGE, STATUS_PAGE + PAGE - 4],
+        ),
+    ];
+    for (allowed, words) in ranges {
+        for &word in words {
+            assert!(allowed(word), "the aligned word {word:#x} stays writable");
+            for shift in 1..4 {
+                assert!(!allowed(word + shift), "{:#x} is not a word start", word + shift);
+            }
+        }
+    }
+}
+
 /// Static check of the image's memory map and sources; the run itself is the emulator's.
 /// HYPOTHESIS: the image behaves as this check shows; the emulator run would show it wrong.
 #[test]

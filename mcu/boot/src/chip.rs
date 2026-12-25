@@ -69,7 +69,8 @@ impl Chip for Hardware {
         self.unlock();
         let fmc = Fmc(&self.fmc);
         fmc.begin_program();
-        // SAFETY: an aligned word inside the range checked above, FMC in program mode.
+        // SAFETY: a word start inside the range, both checked by `writable` above, FMC in
+        // program mode.
         unsafe { fmc.program(address, word) };
         self.finish()
     }
