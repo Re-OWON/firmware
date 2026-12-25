@@ -375,6 +375,22 @@ mod tests {
         assert_ne!(h.s.ui.note.text(), Some("ARB1.CSV: no file"));
     }
 
+    /// An image that is not this map's: the revert of the file selection writes nothing to the
+    /// generator rows.
+    #[test]
+    fn file_revert_on_another_image_writes_no_generator_row() {
+        use fpgamap::regs::{
+            IMAGE_ID,
+            addr::{GEN_GAIN, GEN_PHASE_LO},
+        };
+        let mut h = arb1_requested();
+        h.s.hw.fpga.ungated().0.rows.answer(IMAGE_ID.addr(), 0x53C3);
+        h.s.hw.fpga.ungated().0.clear_log();
+        h.passes(200);
+        assert_eq!(h.s.acq.app.gen_ui().note(), "Not clean image");
+        assert_eq!((last_write(&mut h, GEN_GAIN), last_write(&mut h, GEN_PHASE_LO)), (None, None));
+    }
+
     /// A request that goes stale (two Type changes before one pass) and finds an image that is not
     /// this map's: the revert does not replay the settings (`arb_revert` replay = true calls
     /// `set_gen`, which reads the image ID once more), so the pass reads the image ID as often as
@@ -412,6 +428,7 @@ mod tests {
     fn file_revert_plays_the_shown_settings(
         first: impl Fn(&mut GenSettings),
         edit: impl Fn(&mut GenSettings),
+        new_table: bool,
     ) -> scope_core::gen::Gen {
         use fpgamap::regs::addr::{
             CMD_GEN_RESTART, GEN_GAIN, GEN_PHASE_HI, GEN_PHASE_LO, GEN_PHASE_MID,
@@ -432,9 +449,10 @@ mod tests {
         edit(&mut s);
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
         assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
-        h.passes(20);
+        h.passes(
+            if new_table { scope_core::gen::POINTS / gen::RENDER_POINTS + 60 } else { 20 } as u32
+        );
         let shown = h.s.acq.app.gen_settings().gen();
-        assert_eq!(shown.shape, scope_core::gen::Shape::Sine, "the Type went back");
         assert_eq!(h.s.acq.acquire.gen_live(), Some(shown), "live setting");
         let cal = h.s.acq.acquire.gen_cal().unwrap();
         let r = scope_core::gen::regs(&cal, &shown);
@@ -442,13 +460,14 @@ mod tests {
             .map(|a| u64::from(last_write(&mut h, a).unwrap()));
         assert_eq!(phase[0] | phase[1] << 16 | phase[2] << 32, r.phase, "frequency word");
         assert_eq!(last_write(&mut h, GEN_GAIN), Some(r.gain), "gain word");
-        assert_eq!(last_write(&mut h, CMD_GEN_RESTART), None, "no new table");
+        let uploaded = last_write(&mut h, CMD_GEN_RESTART).is_some();
+        assert_eq!(uploaded, new_table, "table upload");
         shown
     }
 
     #[test]
     fn file_revert_brings_the_frequency_back() {
-        let shown = file_revert_plays_the_shown_settings(|_| {}, |_| {});
+        let shown = file_revert_plays_the_shown_settings(|_| {}, |_| {}, false);
         assert_eq!(shown.f_uhz, 20_000_000_000_000, "the 5 MHz cut of the file limit is undone");
     }
 
@@ -459,6 +478,7 @@ mod tests {
             |s| {
                 s.set(Field::Ampl, 2000);
             },
+            false,
         );
         assert_eq!(shown.ampl_mv, 2000);
     }
@@ -469,7 +489,23 @@ mod tests {
         let shown = file_revert_plays_the_shown_settings(
             |s| s.set_mod_mode(ModMode::Am),
             |s| s.set_mod_mode(ModMode::Off),
+            false,
         );
         assert_eq!(shown.shape, scope_core::gen::Shape::Sine);
+    }
+
+    #[test]
+    fn file_revert_with_another_table_in_the_same_message_uploads_it() {
+        let shown = file_revert_plays_the_shown_settings(
+            |s| s.set_kind(Kind::Pulse),
+            |s| {
+                s.set(Field::Duty, 300);
+            },
+            true,
+        );
+        assert!(
+            matches!(shown.shape, scope_core::gen::Shape::Pulse { duty: 300, .. }),
+            "{shown:?}"
+        );
     }
 }

@@ -83,7 +83,7 @@ pub(crate) fn arb_reload_end(
         return;
     }
     files.arb.abort();
-    arb_revert(acq, fpga, ui, true);
+    arb_revert(acq, fpga, ui, cold::RevertWrite::Replay);
     file_result_note(ui, ms, files::FileResult::BadFile, files.arb.name());
     ui.redraw.request();
 }
