@@ -84,7 +84,7 @@ fn init_tmc_state(slot: &'static mut MaybeUninit<tmc::State>) -> &'static mut tm
     slot.write(tmc::State::new())
 }
 
-/// The held-record decode job, written in place into its slot of the owners (its own frame: `DecodeJob` is up to 900 B).
+/// The held-record decode job, written in place into its slot of the owners (its own frame: `DecodeJob` is up to 920 B).
 #[inline(never)]
 pub(crate) fn init_decode(
     slot: &'static mut MaybeUninit<fpgamap::decode_job::DecodeJob>,
