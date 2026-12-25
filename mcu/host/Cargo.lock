@@ -186,6 +186,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "recorded"
+version = "0.1.0"
+
+[[package]]
 name = "regs"
 version = "0.1.0"
 
@@ -223,6 +227,7 @@ dependencies = [
  "embedded-graphics",
  "fpgamap",
  "png",
+ "recorded",
  "scope-core",
  "ui",
 ]

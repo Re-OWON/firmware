@@ -157,8 +157,8 @@ fn recorded_table() -> std::vec::Vec<u8> {
 
 /// What the original firmware writes when it finds no TABLE.BIN (its test case "A file missing",
 /// its code run on the unit's drive image): this unit's calibration area gives the same bytes, with SYSTEM or without it.
-#[test]
 #[recorded("../../work/main/table_bin_emu/table_A.bin")]
+#[test]
 fn missing_gives_the_file_the_original_firmware_makes() {
     let table = recorded_table();
     assert_eq!(table.len(), SIZE);
@@ -248,8 +248,8 @@ fn every_difference_ends_equal() {
 
 /// The record of an instrument: it is not written while it is right, and made again it holds the
 /// same calibration.
-#[test]
 #[recorded("testdata/TABLE.BIN")]
+#[test]
 fn the_record_of_an_instrument_is_written_back_equal() {
     let table = crate::test_drive::record::device_table();
     let flash = unit_area(&table);
