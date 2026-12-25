@@ -102,6 +102,7 @@ const STARTUP_POLLS: u32 = 0x1_0000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClockError {
     CrystalDidNotStart,
+    /// Or its lock flag stayed set after the PLL was switched off.
     PllDidNotLock,
     HighDriverNotReady,
     Irc8mDidNotStart,
@@ -140,6 +141,10 @@ pub fn setup_120mhz(rcu: &pac::RCU, pmu: &pac::PMU) -> Result<(), ClockError> {
     // SAFETY: AHB_DIV1 = 0b0000 is a constant of this file and fits the 4-bit AHBPSC field.
     rcu.cfg0.modify(|_, w| unsafe { w.ahbpsc().bits(AHB_DIV1) });
     rcu.ctl.modify(|_, w| w.pllen().clear_bit());
+    // Until the flag of the old lock is gone, the lock wait below would take it for the new one.
+    if !wait_until(|| rcu.ctl.read().pllstb().bit_is_clear()) {
+        return Err(ClockError::PllDidNotLock);
+    }
 
     rcu.ctl.modify(|_, w| w.hxtalen().set_bit());
     if !wait_until(|| rcu.ctl.read().hxtalstb().bit_is_set()) {
