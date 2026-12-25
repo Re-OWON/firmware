@@ -111,8 +111,10 @@ def dead_names(mcu, patterns):
     return bad
 
 
-# A call or tail call to the start of a function, with a condition (blne, beq.w) or without; `<name+0x..>` = a branch inside one.
-CALL_RE = re.compile(r'\t(?:bl|b)(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?(?:\.[wn])?\s+([0-9a-f]+) <[^>+]+>')
+# A call or tail call to the start of a function, with a condition (blne, beq.w) or without;
+# `<name+0x..>` = a branch inside one.
+CONDITION = r'(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)?'
+CALL_RE = re.compile(r'\t(?:bl|b)' + CONDITION + r'(?:\.[wn])?\s+([0-9a-f]+) <[^>+]+>')
 
 
 def call_target(line):
