@@ -77,7 +77,7 @@ pub const RANGE_BITS: [RangeBits; 15] = [
 ];
 
 /// Input coupling; `from_setting` takes the value of the channel setting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Coupling {
     /// setting 0: DC, the power-up default.
     Dc,
@@ -124,7 +124,7 @@ impl Coupling {
 }
 
 /// One channel's user settings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Channel {
     pub on: bool,
     pub coupling: Coupling,

@@ -1230,7 +1230,8 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
 /// that end `after` samples after the trigger and / or begin `before` samples before it, many phases of the edge.
 fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
     use fpgamap::hold::{EtsRun, EtsState, Hold};
-    let run = EtsRun { key: 7, stopped: false, eligible: true, gain: [1024; 2] };
+    let setup = &fpgamap::start::Setup::default();
+    let run = EtsRun { setup, stopped: false, eligible: true, gain: [1024; 2] };
     let (mut bad, mut cases, mut partial_bins) = (Vec::new(), 0, 0);
     let deep = (0..TIMEBASES as u8)
         .map(|tb| Acq { tb, depth: Depth::K32, ch_on: [true; 2], mode: AcqMode::Sample, split: 0, seg_choice: 0, lp: 0 })

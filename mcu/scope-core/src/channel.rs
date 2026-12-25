@@ -1,7 +1,7 @@
 //! The name of one of the two input channels.
 
 /// An input channel. As a number (register row, settings byte, array index) CH1 = 0 and CH2 = 1.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ChannelId {
     #[default]

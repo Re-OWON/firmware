@@ -4,7 +4,7 @@
 use super::{PackedOptions, Sweep, TRIG_HYST, one_two_five};
 use crate::channel::ChannelId;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slope {
     Rising,
     Falling,
@@ -46,7 +46,7 @@ pub struct Trig {
 }
 
 /// Trigger type (FPGA row 0x3F bits [2:0]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum TrigKind {
     #[default]
@@ -91,7 +91,7 @@ impl TrigKind {
 /// The trigger qualifier as the user sets it (Setting TriggerType.. TriggerHoldoff; all 0 = edge,
 /// today's trigger). Indices are kept as set; the register words clamp them (`time_clocks`,
 /// `holdoff_clocks`, `band_codes`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct TrigQual {
     pub kind: TrigKind,
     /// Condition of pulse width / slope: false = longer than the time, true = shorter (row 0x3F
@@ -111,7 +111,7 @@ pub struct TrigQual {
 /// The serial trigger value of `TrigQual` at align 1 (AcqState holds seven copies of Setup, so a
 /// wider field type would grow it). A change of it in Mode Serial changes the Setup = a restart
 /// that rewrites the rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct SerialWord {
     /// u32 little endian: bits 0..29 the ID / first byte (`SerialValue::id`), 29 ext, 30..32 R/W
     /// (`ReadWrite` as a number).

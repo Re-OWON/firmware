@@ -109,7 +109,7 @@ pub const RATE_INTERLEAVE: u8 = 2;
 /// Trigger hysteresis in ADC codes.
 pub const TRIG_HYST: i16 = 12;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth {
     K4,
     K8,
@@ -236,7 +236,7 @@ pub struct AcqRegs {
 
 /// The Acquisition setting (menu Acquisition: Sample, Peak, HiRes; `start::Setup::mode`, `Acq::mode`, `AcqRegs::mode`):
 /// one field, so Peak and HiRes never come together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcqMode {
     Sample,
     Peak,
@@ -1279,7 +1279,7 @@ mod k3_tests {
 }
 
 /// TRIG_SWEEP values; `Auto` forces a record when no trigger edge comes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // u8 (was u16): keeps start::Setup at 56 B with the serial word in TrigQual; the register value is `as u16`.
 #[repr(u8)]
 pub enum Sweep {
