@@ -513,3 +513,93 @@ fn a_held_record_keeps_its_split_over_a_pan_until_run() {
         })
     );
 }
+
+/// AC trigger coupling: the FPGA adds the running mean to both thresholds. A band at the edge of
+/// the screen stays inside the codes the samples reach at every mean and keeps its width; it
+/// follows the mean while the scope runs, by a write only past the dead band.
+#[test]
+fn a_relative_band_follows_the_running_mean() {
+    use scope_core::acq::{MEAN_DEAD_BAND, TrigKind, TrigQual, band_codes};
+    let (mut bus, p) = (fpga(), port());
+    let setup = |level: i32, band: u8| Setup {
+        trig_ac: true,
+        trig_level_px: level,
+        trig_qual: TrigQual { kind: TrigKind::Window, band, ..TrigQual::EDGE },
+        ..Setup::default()
+    };
+    let set_mean = |a: &mut Acquire, bus: &mut Fpga, mean: i16| {
+        bus.answer(regs::addr::TRIG_MEAN_CH1, (mean << 8) as u16);
+        a.read_trig_means(bus);
+    };
+    let level_writes = |bus: &mut Fpga| -> Vec<i16> {
+        let rows = [regs::addr::TRIG_HI_CH1, regs::addr::TRIG_LO_CH1];
+        bus.take().iter().filter(|w| rows.contains(&w.0)).map(|w| w.1 as i16).collect()
+    };
+    for (mean, screen, band) in (-100..=100)
+        .flat_map(|m| [-100, -50, 0, 50, 100].map(|l| (m, l)))
+        .flat_map(|(m, l)| [0, 1, 2, 3].map(|b| (m, l, b)))
+    {
+        let s = setup(screen - i32::from(mean), band);
+        let mut a = Acquire::new();
+        a.set_phase(&mut bus, 0);
+        // the start before the first mean is read, then the mean
+        assert!(matches!(a.start(&mut bus, &p, &s), Outcome::Started));
+        let top = a.last_fe().unwrap().top_code();
+        let mut rows = level_writes(&mut bus);
+        set_mean(&mut a, &mut bus, mean);
+        a.follow_trig_mean(&mut bus, &s);
+        let moved = level_writes(&mut bus);
+        if !moved.is_empty() {
+            rows = moved;
+        }
+        // the next start places the band for the mean at once
+        assert!(matches!(a.start(&mut bus, &p, &s), Outcome::Started));
+        for r in [rows, level_writes(&mut bus)] {
+            let what = (mean, screen, band, top, &r);
+            assert_eq!(r[0] - r[1], band_codes(band), "width {what:?}");
+            assert!(r[0] + mean <= top && r[1] + mean >= -top, "{what:?}");
+        }
+    }
+
+    // level 50 at mean 0, band 4 div: no clamp; the mean moves the band's top past the codes
+    let s = setup(50, 3);
+    let mut a = Acquire::new();
+    a.set_phase(&mut bus, 0);
+    assert!(matches!(a.start(&mut bus, &p, &s), Outcome::Started));
+    assert_eq!(level_writes(&mut bus), [100, 0]);
+    set_mean(&mut a, &mut bus, 50);
+    a.follow_trig_mean(&mut bus, &s);
+    assert_eq!(level_writes(&mut bus), [62, -38]);
+    for mean in [50 - MEAN_DEAD_BAND, 50 + MEAN_DEAD_BAND] {
+        set_mean(&mut a, &mut bus, mean);
+        a.follow_trig_mean(&mut bus, &s);
+        assert_eq!(level_writes(&mut bus), [], "inside the dead band");
+    }
+    // stopped: nothing is written; running again: the band follows
+    let mut shown = s;
+    set_mean(&mut a, &mut bus, 20);
+    assert!(a.run_stop(&mut bus, &mut shown));
+    a.follow_trig_mean(&mut bus, &shown);
+    assert_eq!(level_writes(&mut bus), []);
+    assert!(!a.run_stop(&mut bus, &mut shown));
+    a.follow_trig_mean(&mut bus, &shown);
+    assert_eq!(level_writes(&mut bus), [92, -8]);
+    // a finished Single holds its record: nothing is written
+    set_mean(&mut a, &mut bus, 50);
+    let single = Setup { sweep: scope_core::acq::Sweep::Single, ..shown };
+    bus.answer(regs::addr::STATUS, regs::status::STOPPED);
+    a.follow_trig_mean(&mut bus, &single);
+    assert_eq!(level_writes(&mut bus), []);
+    bus.answer(regs::addr::STATUS, 0);
+
+    // a band clear of the ends, and an absolute one, are never written again
+    for s in [setup(0, 1), Setup { trig_ac: false, ..setup(100, 3) }] {
+        assert!(matches!(a.start(&mut bus, &p, &s), Outcome::Started));
+        bus.take();
+        for mean in [-80, 80] {
+            set_mean(&mut a, &mut bus, mean);
+            a.follow_trig_mean(&mut bus, &s);
+            assert_eq!(bus.take(), [], "mean {mean}");
+        }
+    }
+}

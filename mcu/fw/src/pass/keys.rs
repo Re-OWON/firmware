@@ -142,22 +142,27 @@ pub(crate) use app::controls::focus;
 /// running self-cal ends first, as SHADOW DEPTH); a restart ends a running autoset.
 #[inline(never)]
 pub(crate) fn fft_view_apply(
-    fpga: &mut impl fpgamap::Bus,
+    hw: &mut Hw,
     ui: &mut UiState,
     stored: &Option<scope_core::selfcal::Correction>,
     acq: &mut AcqState,
     view: &scope_core::fft::Fft,
 ) {
-    let changed = {
-        let (app, mut ports) = acq.app_view(&mut *fpga);
-        app.console_fft_view(&mut ports, &mut ui.menu, view)
-    };
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+    let changed = app.console_fft_view(&mut ports, &mut ui.menu, view);
+    let mut shown = page.shown;
     if changed {
-        selfcal_cancel(fpga, acq, ui, stored, CancelCause::Restart);
-        let (app, mut ports) = acq.app_view(&mut *fpga);
+        selfcal_cancel(&mut hw.fpga, acq, ui, stored, CancelCause::Restart);
+        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
         app.restart_with(&mut ports);
         // the console FFT path ends a running autoset (no second restart: the change already restarted)
         app.autoset_end_remote(&mut ports, true);
+        shown |= page.shown;
+    }
+    if shown {
+        ui.redraw.request();
     }
 }
 
@@ -247,7 +252,8 @@ fn keys_press_run(
     ms: u32,
 ) {
     // a key during a Self-cal run only cancels it (consumed).
-    if selfcal_cancel(&mut hw.fpga, w.acq, w.ui, &w.files.saver.saved.selfcal, CancelCause::Key) {
+    let cause = CancelCause::Key { dma: &mut hw.dma, clock: hw.clock };
+    if selfcal_cancel(&mut hw.fpga, w.acq, w.ui, &w.files.saver.saved.selfcal, cause) {
         return;
     }
     let exempt = key_press(hw, w, press, true, battery_force, ms).2;
@@ -346,7 +352,7 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
         file_act(hw, w, power, ms, shot_key, a);
     }
     setting_act(hw, w, ms, a);
-    list_act(&mut hw.fpga, w, ms, a);
+    list_act(hw, w, ms, a);
 }
 
 /// System page 2 Restore (confirmed): SYSTEM/TABLE.BIN written again from this scope's calibration (`drive::restore_table`
@@ -493,7 +499,7 @@ fn fft_export(
 /// Decode event list acts of `menu_act_run` (Act::List*, Act::DecodeExport): the arrows move the table cursor within the done page's total,
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
-fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
+pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
     use scope_core::decode::table::Move;
     use ui::menu::Act;
     let Work { acq, ui, usb, files, .. } = w;
@@ -535,8 +541,10 @@ fn list_act(fpga: &mut impl fpgamap::Bus, w: &mut Work<'_>, ms: u32, a: ui::menu
             ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(cursor.moved(step, total)));
         }
         (None, Some(sample)) => {
-            let (app, mut ports) = acq.app_view(&mut *fpga);
-            let _ = app.list_jump(&mut ports, sample);
+            // a running record restarts: the page of a capture phase scan first
+            let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+            let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+            let _ = app.list_jump(&mut ports, sample); // the redraw below shows the live screen
         }
         (None, None) => {}
     }

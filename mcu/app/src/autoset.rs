@@ -67,6 +67,9 @@ impl App {
             self.show_start_note(note, ms);
             return true;
         }
+        if let Some(top) = ports.top_code() {
+            r.model.set_top_code(top);
+        }
         let (next, done) = match r.model.step(&setup, m) {
             scope_core::autoset::Step::Again(n) => (n, false),
             scope_core::autoset::Step::Done(n) => (n, true),

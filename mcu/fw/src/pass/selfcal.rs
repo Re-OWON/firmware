@@ -23,10 +23,10 @@ impl crate::task::Task for SelfCalState {
 }
 
 /// What ends a running Self-cal through `selfcal_cancel`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CancelCause {
-    /// Any key (panel or console KEY): the key is consumed, the note line is cleared first.
-    Key,
+pub(crate) enum CancelCause<'a> {
+    /// Any key (panel or console KEY): the key is consumed, the note line is cleared first. The
+    /// restart of the user's acquisition shows the page of a capture phase scan (`ScanPage`).
+    Key { dma: &'a mut crate::dma::Dma, clock: crate::clock::Clock },
     /// A console / recall restart: the caller restarts the acquisition itself.
     Restart,
 }
@@ -41,17 +41,25 @@ pub(crate) fn selfcal_cancel(
     stored: &Option<scope_core::selfcal::Correction>,
     cause: CancelCause,
 ) -> bool {
-    if cause == CancelCause::Key {
+    let key = matches!(cause, CancelCause::Key { .. });
+    if key {
         ui.note.clear();
     }
-    let (app, mut ports) = acq.app_view(&mut *bus);
     let cancelled = match cause {
-        CancelCause::Key => app.selfcal_key_cancel(&mut ports, stored),
-        CancelCause::Restart => app.selfcal_cancel(&mut ports, stored),
+        CancelCause::Key { dma, clock } => {
+            let mut page = ScanPage::new(&mut ui.sweep, ui.frame, dma, clock);
+            let (app, mut ports) = acq.app_view_paged(&mut *bus, &mut page);
+            // a shown page is a cancel: the live screen is requested below
+            app.selfcal_key_cancel(&mut ports, stored)
+        }
+        CancelCause::Restart => {
+            let (app, mut ports) = acq.app_view(&mut *bus);
+            app.selfcal_cancel(&mut ports, stored)
+        }
     };
     if cancelled {
         selfcal_note(ui, SelfCalNote::Cancelled);
-        if cause == CancelCause::Key {
+        if key {
             ui.redraw.request();
         }
     }

@@ -105,7 +105,8 @@ pub(crate) fn apply_ops(
         return None;
     }
     let Hw { fpga, dma, clock, .. } = hw;
-    selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Key);
+    let cause = CancelCause::Key { dma: &mut *dma, clock: *clock };
+    selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, cause);
     let mode_before = acq.app.mode();
     let limits_before = Limits::chosen(acq.app.settings());
     // autoset end, Mode, Trigger Center wait, menu values, Setup, generator, Run/Stop, Autoset (host-tested)

@@ -324,7 +324,9 @@ impl Harness {
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
     /// keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
-    /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs `console_scpi`; a
+    /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs
+    /// `console_scpi`, the starts of keys.rs ACQ / FFT, shadow.rs SHADOW DEPTH and selfcal.rs SCAL
+    /// CLEAR / HALF? / GAIN / TRIM, PHASE SCAN; a
     /// line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
@@ -344,7 +346,18 @@ impl Harness {
             | Action::Probe(ProbeCmd::BusReadTest(_))
             | Action::Screen(ScreenCmd::BusWriteTest(_))
             | Action::Flash(FlashCmd::Spi1Crc { .. })
-            | Action::Selfcal(SelfcalCmd::PhaseSet(_) | SelfcalCmd::Set { .. })
+            | Action::Selfcal(
+                SelfcalCmd::PhaseSet(_)
+                | SelfcalCmd::Set { .. }
+                | SelfcalCmd::Clear
+                | SelfcalCmd::PhaseScan
+                | SelfcalCmd::HalfSweep { .. }
+                | SelfcalCmd::HalfGain { .. }
+                | SelfcalCmd::HalfTrim { .. }
+                | SelfcalCmd::HalfProbe { .. },
+            )
+            | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::Fft(_) | KeyCmd::FftView(_))
+            | Action::Shadow(console::ShadowCmd::Depth(_))
             | Action::Scpi(_) => {}
             _ => panic!(
                 "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCAL SET SCPI)"
@@ -1152,6 +1165,160 @@ mod tests {
             crate::pass::acq::pass_tasks(hw, &mut work, crate::pass::state::Pass { now: 0, ms });
             assert!(!h.s.acq.app.selfcal().active(), "the run ended");
         });
+    }
+
+    /// A running Self-cal, started on a boot with no stored capture phase.
+    fn with_selfcal() -> Harness {
+        let h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        h
+    }
+
+    #[test]
+    fn fwhost_a_key_that_cancels_a_selfcal_shows_the_page_before_a_scan() {
+        // the console path (KEY) and the panel path (a held key, pass_keys)
+        for way in ["console key", "held key"] {
+            let mut h = with_selfcal();
+            assert_page_before_scan(&mut h, way, &|h| {
+                if way == "console key" {
+                    h.line("KEY F1");
+                } else {
+                    let (ms, hold) = (h.ms, &mut h.s.ui.console_hold);
+                    assert!(hold.start(ui::menu::Key::F1, 50, ms), "the key is held");
+                }
+                h.passes(3);
+                assert!(!h.s.acq.app.selfcal().active(), "{way}: the key ended the run");
+            });
+        }
+    }
+
+    #[test]
+    fn fwhost_a_scpi_message_that_cancels_a_selfcal_shows_the_page_before_a_scan() {
+        let mut h = with_selfcal();
+        assert_page_before_scan(&mut h, "SCPI", &|h| {
+            h.line("SCPI :TRIGger:SWEep NORMal");
+            assert!(!h.s.acq.app.selfcal().active(), "the message ended the run");
+        });
+    }
+
+    /// The decode job holds a done 64K UART record with an event list (its first entry selected).
+    fn list_a_decoded_record(h: &mut Harness) {
+        use scope_core::acq::Depth;
+        use scope_core::decode::job::{DecodeJob, Key};
+        use scope_core::decode::menu::{DEFAULT, DecodeItem};
+        use scope_core::window::{Mode, Window};
+        const RATE: u32 = 1_000_000;
+        let lvl = |b: bool| i16::from(if b { 50i8 } else { -50 }) as u16;
+        // 115200 baud 8N1, byte k = k back to back (as files/src/tests/decode_csv.rs uart_64k)
+        let mut bits = vec![true; 20];
+        for k in 0u8..200 {
+            bits.push(false);
+            bits.extend((0..8).map(|i| (k >> i) & 1 == 1));
+            bits.extend([true, true]);
+        }
+        let rec: Vec<u16> = (0..65_536u64)
+            .map(|i| lvl(*bits.get((i * 115_200 / 1_000_000) as usize).unwrap_or(&true)))
+            .collect();
+        let options = DecodeItem::Baud.put(DecodeItem::Decode.put(DEFAULT, 1), 7);
+        let key =
+            Key::new(5, options, Window::new(Mode::Pass, 1000, 300), RATE).listing(Depth::K64);
+        let mut j = DecodeJob::new();
+        while let Some(t) = j.run_take(Some(key), 0) {
+            j.run_begin(0, t, 0);
+            for p in rec[t.first as usize..(t.first + t.len) as usize].chunks(64) {
+                j.feed(p);
+            }
+            j.run_end(0, 0);
+        }
+        assert!(j.page().is_some_and(|p| !p.entries.is_empty()), "a listed page");
+        *h.s.acq.decode = j;
+    }
+
+    #[test]
+    fn fwhost_the_event_list_jump_shows_the_page_before_a_scan() {
+        let mut h = Harness::boot(drive_with(&[]));
+        assert_page_before_scan(&mut h, "list jump", &|h| {
+            list_a_decoded_record(h);
+            let ms = h.ms;
+            let (hw, mut work, ..) = h.s.split();
+            crate::pass::keys::list_act(hw, &mut work, ms, ui::menu::Act::ListJump);
+        });
+    }
+
+    /// One console command that restarts the running acquisition: its page is on the glass
+    /// before the scan.
+    #[cfg(feature = "debug-cmds")]
+    fn console_start_shows_the_page(cmd: &str) {
+        let mut h = Harness::boot(drive_with(&[]));
+        if cmd.starts_with("SCAL GAIN") {
+            assert!(h.line("GEN SIN 1003000 2000 0").starts_with("GEN"), "the generator is on");
+        }
+        assert_page_before_scan(&mut h, cmd, &|h| {
+            let reply = h.line(cmd);
+            assert!(!reply.starts_with("ERR"), "{cmd}: {reply}");
+        });
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_acq_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("ACQ");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_fft_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("FFT 1");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_shadow_depth_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SHADOW DEPTH 8192");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_clear_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL CLEAR");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_phase_scan_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("PHASE SCAN");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_gain_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL GAIN 1");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_trim_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL TRIM 1");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_half_probe_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL HALF? 1 4");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_half_sweep_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL HALF? 1 4 sweep");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_set_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL SET 1 9 MI 5");
     }
 
     /// The generator output is off after every image load; the note says so when it was on.

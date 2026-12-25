@@ -48,6 +48,7 @@ pub(crate) fn pass_measure(
     acq.meas_at = ms;
     let fresh = pass_measure_update(fpga, acq, ui.readout.counter_hold(), &setup);
     acq.acquire.engine.read_trig_means(fpga);
+    acq.acquire.engine.follow_trig_mean(fpga, &setup);
     // a Single that finished turns the top bar to 'Stop' without a key (poll on the measure tick);
     // Trig / Ready / Auto follow the FPGA trigger state the same way.
     let held = acq.acquire.engine.held(fpga, &setup);

@@ -657,6 +657,9 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     fn cal_master(&self) -> Option<scope_core::fe::Cal> {
         self.ac.master()
     }
+    fn top_code(&self) -> Option<i16> {
+        self.ac.engine.last_fe().map(|fe| fe.top_code())
+    }
     fn set_correction(&mut self, c: &scope_core::selfcal::Correction) {
         self.ac.set_correction(c);
     }

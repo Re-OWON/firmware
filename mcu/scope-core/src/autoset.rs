@@ -52,7 +52,12 @@ pub struct LevelSample {
 impl LevelSample {
     /// A level at or beyond CLIP_CODE on either side.
     pub fn clipped(&self) -> bool {
-        self.top >= CLIP_CODE || self.base <= -CLIP_CODE
+        self.clipped_at(CLIP_CODE)
+    }
+
+    /// A level at or beyond `limit` on either side.
+    pub fn clipped_at(&self, limit: i8) -> bool {
+        self.top >= limit || self.base <= -limit
     }
 
     /// No signal: p2p below FLAT_CODES.
@@ -86,11 +91,20 @@ pub struct Autoset {
     pass: u8,
     /// Timebase of the first pass while the second one looks at TB_FAST; 0 = no such look.
     resume_tb: u8,
+    /// Clip limit of the running pass (`set_top_code`); None = CLIP_CODE.
+    clip: Option<i8>,
 }
 
 impl Autoset {
     pub fn new() -> Autoset {
         Autoset::default()
+    }
+
+    /// The code the front end's ADC halves reach (`Fe::top_code` of the pass's start): the clip
+    /// limit becomes 2 codes below it, at most CLIP_CODE. A one-channel record with the halves
+    /// trim ends below the rail CLIP_CODE assumes.
+    pub fn set_top_code(&mut self, top: i16) {
+        self.clip = Some((top - 2).clamp(0, i16::from(CLIP_CODE)) as i8);
     }
 
     /// The Setup the first pass measures with: the user's channels and ranges, Auto sweep (records without a trigger).
@@ -113,7 +127,7 @@ impl Autoset {
         for c in 0..2 {
             let Some(cm) = m[c].filter(|_| s.ch[c].on) else { continue };
             let range = s.ch[c].range.clamp(RANGE_MIN, RANGE_MAX);
-            if cm.level.clipped() && range < RANGE_MAX {
+            if cm.level.clipped_at(self.clip.unwrap_or(CLIP_CODE)) && range < RANGE_MAX {
                 n.ch[c].range = (range + 2).min(RANGE_MAX);
                 n.ch[c].pos = 0;
                 again = true;
@@ -330,9 +344,20 @@ mod tests {
     /// A clipping ADC view of a sine of `vpp_uv` around `dc_uv` at Setup `s` channel 0 (measure levels saturate at the
     /// rails measured on the device +119 / -120).
     fn adc_view(s: &Setup, dc_uv: i64, vpp_uv: i64, period_ps: u64) -> ChMeas {
+        adc_view_rails(s, dc_uv, vpp_uv, period_ps, (-120, 119))
+    }
+
+    /// `adc_view` with the measure levels saturating at `rails` (low, high).
+    fn adc_view_rails(
+        s: &Setup,
+        dc_uv: i64,
+        vpp_uv: i64,
+        period_ps: u64,
+        rails: (i64, i64),
+    ) -> ChMeas {
         let vdiv = i64::from(VDIV_UV[s.ch[0].range as usize]);
         let pos = i64::from(s.ch[0].pos);
-        let raw = |uv: i64| (uv * i64::from(PX_PER_DIV) / vdiv + pos).clamp(-120, 119);
+        let raw = |uv: i64| (uv * i64::from(PX_PER_DIV) / vdiv + pos).clamp(rails.0, rails.1);
         let (top, base) = (raw(dc_uv + vpp_uv / 2), raw(dc_uv - vpp_uv / 2));
         let mean_raw = (top + base) / 2;
         ChMeas {
@@ -385,6 +410,54 @@ mod tests {
             );
             assert_eq!(n.tb, fit_tb(1_000_000_000), "dc {} passes {} {:?}", dc, passes, n.ch[0]);
         }
+    }
+
+    /// One channel on with the halves trim: the measure levels end at +-115 (`Fe::top_code`),
+    /// below CLIP_CODE. A 100 codes p2p on 140 codes of DC peaks at 190: seen as top 115 it was
+    /// no clip, the pass ended with the top flattened at the rail (trace top 115, off screen);
+    /// the clip limit from the top code steps the range up.
+    #[test]
+    fn a_peak_beyond_a_low_rail_is_clipped_by_the_top_code() {
+        {
+            let mut u = Setup::default();
+            u.ch[1].on = false;
+            u.tb = fit_tb(1_000_000_000);
+            let mut s = Autoset::begin(&u);
+            let code_uv = i64::from(VDIV_UV[s.ch[0].range as usize]) / i64::from(PX_PER_DIV);
+            let (dc, vpp) = (140 * code_uv, 100 * code_uv);
+            let mut a = Autoset::new();
+            a.set_top_code(115);
+            let mut done = None;
+            for _ in 0..MAX_PASSES {
+                let m = adc_view_rails(&s, dc, vpp, 1_000_000_000, (-115, 115));
+                match a.step(&s, [Some(m), None]) {
+                    Step::Again(n) => s = n,
+                    Step::Done(n) => {
+                        done = Some(n);
+                        break;
+                    }
+                }
+            }
+            let v = adc_view_rails(&done.expect("bounded"), dc, vpp, 1_000_000_000, (-115, 115));
+            let on_screen =
+                v.level.top <= 4 * PX_PER_DIV as i8 && v.level.base >= -4 * PX_PER_DIV as i8;
+            assert!(on_screen && v.level.top < 113, "{v:?}");
+        }
+    }
+
+    #[test]
+    fn clip_limit_from_the_top_code() {
+        let at = |top: i16| {
+            let mut a = Autoset::new();
+            a.set_top_code(top);
+            a.clip
+        };
+        assert_eq!(
+            [at(115), at(119), at(124), at(127)],
+            [Some(113), Some(117), Some(117), Some(117)]
+        );
+        let l = LevelSample { mean_milli_code: 0, p2p: 0, top: 113, base: 113 };
+        assert!(l.clipped_at(113) && !l.clipped());
     }
 
     #[test]
