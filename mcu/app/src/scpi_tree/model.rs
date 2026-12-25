@@ -558,7 +558,12 @@ impl<'v> Remote<'v> {
         self.pending.push(op)
     }
 
+    /// Stage the generator settings `g`; settings equal to the ones in force stage nothing (as
+    /// `set_user`: a polling script's repeated setter must not make the fw rebuild the waveform).
     pub(super) fn set_gen(&mut self, g: GenSettings) -> Result<(), Error> {
+        if g == self.gen() {
+            return Ok(());
+        }
         self.pending.stage_gen(&g)
     }
 

@@ -168,10 +168,18 @@ pub(super) fn channel_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 
 const MOD_MODES: &[&str] = &["OFF", "SWEep", "AM", "FM", "BURSt"];
 const SPACINGS: &[&str] = &["LINear", "LOGarithmic"];
+// One word table per vocabulary: the set takes the words, the query answers their short forms.
+const _: () = assert!(MOD_MODES.len() == ModMode::ALL.len());
+
+/// The short form of a keyword word: its leading upper-case run ("SWEep" -> "SWE").
+fn short_form(word: &str) -> &str {
+    let n = word.bytes().take_while(u8::is_ascii_uppercase).count();
+    &word[..n]
+}
 
 fn modulation_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    out.write_str(["OFF", "SWE", "AM", "FM", "BURS"][i.gen().modulation().mode() as usize])?;
+    out.write_str(short_form(MOD_MODES[i.gen().modulation().mode() as usize]))?;
     Ok(())
 }
 
@@ -298,7 +306,7 @@ static GEN_SWEEP: [Node<Instrument>; 3] = [
         }),
         Some(|i: &mut Remote, call: &mut Call, out: &mut Response| {
             call.params.done()?;
-            out.write_str(if i.gen().modulation().log() { "LOG" } else { "LIN" })?;
+            out.write_str(short_form(SPACINGS[usize::from(i.gen().modulation().log())]))?;
             Ok(())
         })
     ),
