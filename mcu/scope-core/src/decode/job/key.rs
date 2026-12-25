@@ -48,7 +48,7 @@ pub struct Key {
     /// Record sample rate in quarter samples/s, exact: every acquisition rate is a multiple of
     /// 0.25 S/s (`AcqDerived::rate_milli_sps`, 0.25 S/s up to 250 MS/s = 1e9 quarters; test
     /// `held_key_rate_is_the_exact_acquisition_rate`); a u64 in milli-S/s would grow the job.
-    rate_quarter_sps: u32,
+    pub rate_quarter_sps: u32,
     /// The record runs (RUN): each decode read is a run's, at most take::LIVE_DECODE_MAX samples,
     /// and the thresholds carry over to the next record of the same key-without-gen
     /// (`same_but_gen`).
