@@ -326,7 +326,18 @@ def check_sizes():
     listed = {(r[0], r[1], r[2]): int(r[3]) for r in rows if r[0] != 'exempt'}
     exempt = {(r[2], r[1]) for r in rows if r[0] == 'exempt'}
     msgs = []
-    for (kind, rel, name), n in sorted(measure().items()):
+    got = measure()
+    for (kind, rel, name), top in sorted(listed.items()):
+        # a row only goes down: its item is gone or back under the general limit (remove the row), or
+        # smaller than listed (lower the row); --write-sizes writes the measured values
+        if (kind, rel) in exempt:
+            continue
+        n = got.get((kind, rel, name))
+        if n is None:
+            msgs.append(f'{rel}: {kind} row {name} ({top}): the item is gone or not over the limit any more, remove the row')
+        elif top > n:
+            msgs.append(f'{rel}: {kind} row {name} lists {top}, measured {n}: lower the row')
+    for (kind, rel, name), n in sorted(got.items()):
         if (kind, rel) in exempt:
             continue
         top = listed.get((kind, rel, name))
