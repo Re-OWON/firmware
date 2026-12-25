@@ -58,7 +58,7 @@ impl<'a> MathTraces<'a> {
         let style = Style::of(read.vectors, read.win.mode);
         // one mask for all: the same record indices
         let mask = read.part.mask(read.acq, drawn);
-        let points = u32::from(drawn.win_len);
+        let points = drawn.win_len;
         let pos = |i: usize| kept.map(|p| p[i]);
         let [ch1, ch2] = lanes.channels;
         MathTraces {
@@ -95,14 +95,13 @@ fn math_trace(
     out: &mut [Span; SPAN_COLS],
     y: ChanY,
     style: Style,
-    points: u32,
-    (miss, tail): (u32, u32),
+    points: u16,
+    mask: (u32, u32),
     kept: Option<ColumnPos>,
 ) -> ColumnSpans<'_> {
-    let x1 = crate::window::COLS as u16 - 1;
     match kept {
-        Some(pos) => ColumnSpans::kept(out, y, style, 0, x1, points, miss).tail(tail).at(pos),
-        None => ColumnSpans::new(out, y, style, 0, x1, points, miss).tail(tail),
+        Some(pos) => ColumnSpans::kept(out, y, style, points, mask, pos),
+        None => ColumnSpans::new(out, y, style, points, mask),
     }
 }
 

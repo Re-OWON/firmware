@@ -362,15 +362,12 @@ pub fn display_lanes<B: crate::Bus>(
     let DisplayRead { win, acq, part, vectors } = *read;
     let ChannelLanes { on, out, y } = lanes;
     let n = win.win_len;
-    let x1 = crate::window::COLS as u16 - 1;
     let style = Style::of(vectors, win.mode);
     let Some(ratio) = aligned_ratio(win, count) else {
-        let (miss, tail) = part.mask(acq, win);
+        let mask = part.mask(acq, win);
         let [o0, o1] = out;
-        let mut ca =
-            on[0].then(|| ColumnSpans::new(o0, y[0], style, 0, x1, u32::from(n), miss).tail(tail));
-        let mut cb =
-            on[1].then(|| ColumnSpans::new(o1, y[1], style, 0, x1, u32::from(n), miss).tail(tail));
+        let mut ca = on[0].then(|| ColumnSpans::new(o0, y[0], style, n, mask));
+        let mut cb = on[1].then(|| ColumnSpans::new(o1, y[1], style, n, mask));
         crate::window::window_points(bus, single, win, part.samples(acq), count, |[a, b]| {
             if let Some(c) = ca.as_mut() {
                 c.push(a);
@@ -401,9 +398,8 @@ pub fn display_lanes<B: crate::Bus>(
         let x = &buf[lane][..count as usize];
         let phase = lane_phase(x, read, ratio, edge, &mut align.skip);
         // the columns outside the record move with the trace
-        let (miss, tail) = part.mask_at(acq, win, phase.skip);
-        let mut cs =
-            ColumnSpans::new(&mut out[lane], y[lane], style, 0, x1, u32::from(n), miss).tail(tail);
+        let mask = part.mask_at(acq, win, phase.skip);
+        let mut cs = ColumnSpans::new(&mut out[lane], y[lane], style, n, mask);
         // the ETS hook (one non-inlined call, `ets_lane`); Sample and ETS share this one read
         let from_bins = match ets.as_mut() {
             Some((hold, run)) if u32::from(n) == crate::window::COLS => {
@@ -1735,15 +1731,8 @@ mod lane2_tests {
                 let src = take_window(&rw);
                 let mut rb = taken(&acq, &r, &src);
                 let mut want = [EMPTY; SPAN_COLS];
-                let mut cs = ColumnSpans::new(
-                    &mut want,
-                    y,
-                    Style::of(true, win.mode),
-                    0,
-                    299,
-                    u32::from(rw.win_len),
-                    0,
-                );
+                let mut cs =
+                    ColumnSpans::new(&mut want, y, Style::of(true, win.mode), rw.win_len, (0, 0));
                 window::window_points(
                     &mut rb,
                     false,
