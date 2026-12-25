@@ -7,7 +7,7 @@
 //! The harness keeps no pass order of its own: a harness pass = one `main_pass` at the next fw time step.
 //! Console lines in, reply lines out (`Harness::line`): the PC sends the line's packets to the CDC port and
 //! reads its IN endpoint after every pass. A line of a domain whose handler reaches a driver without host double
-//! panics before it runs (no silent skip). Routed: KEY, GEN / GEN OFF, GEN?, GENUI?, NOTE?, console `SCPI <message>`.
+//! panics before it runs (no silent skip). Routed: the lines of `Harness::routed`.
 //! Test `fwhost_stdio` (ignored) = the harness as a stdin / stdout console for the unit's ETS / generator script (`--host`).
 use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
 use crate::usbd_model::Handshake;
@@ -15,7 +15,7 @@ use crate::{
     Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
     spi1_flash, uptime, usb,
 };
-use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ScreenCmd};
+use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ProbeCmd, ScreenCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
 use std::{boxed::Box, format, string::String, vec::Vec};
@@ -70,10 +70,10 @@ impl fpgamap::Bus for HostFpga {
 }
 
 impl HostFpga {
-    /// fpga_bus.rs `FpgaBus::write_timing` (the EXMC timing registers): only console PROBE lines read it, and those are
-    /// not routed in the harness (`Harness::routed`).
+    /// fpga_bus.rs `FpgaBus::write_timing` (the EXMC timing registers), which the host does not have:
+    /// `XR` copies them into its reply and nothing depends on them.
     pub(crate) fn write_timing(&self) -> (u32, u32) {
-        unreachable!("harness: EXMC timing has no host double (PROBE lines are not routed)")
+        (0, 0)
     }
 }
 
@@ -292,7 +292,8 @@ impl Harness {
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
     /// keys.rs `console_keys` KeyCmd::Press, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
-    /// NoteQuery / GenUiQuery / CalibQuery, scpi.rs `console_scpi`; a line the editor answers itself).
+    /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs `console_scpi`; a
+    /// line the editor answers itself).
     fn routed(&mut self, text: &str) {
         let mut action = Action::None;
         for &b in text.as_bytes().iter().chain(b"\n") {
@@ -304,12 +305,16 @@ impl Harness {
             | Action::Keys(KeyCmd::Press(_))
             | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
             | Action::Screen(
-                ScreenCmd::NoteQuery | ScreenCmd::GenUiQuery | ScreenCmd::CalibQuery,
+                ScreenCmd::NoteQuery
+                | ScreenCmd::GenUiQuery
+                | ScreenCmd::CalibQuery
+                | ScreenCmd::Shot(_),
             )
+            | Action::Probe(ProbeCmd::BusReadTest(_))
             | Action::Flash(FlashCmd::Spi1Crc(..))
             | Action::Scpi => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY GEN GEN? GENUI? NOTE? CALIB? S1CRC? SCPI)"
+                "harness: line {text:?} not routed (KEY GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? SCPI)"
             ),
         }
     }

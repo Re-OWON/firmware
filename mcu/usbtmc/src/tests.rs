@@ -253,6 +253,25 @@ fn alignment_bytes_may_be_missing() {
     assert_eq!(t.message(), Some(&b"Q3"[..]));
 }
 
+/// Every message length around one and two packets, with its alignment bytes and without them: the
+/// message is complete with the packet of its last data byte and the next header is read as one.
+#[test]
+fn alignment_bytes_never_reach_the_next_packet() {
+    let msg = expected(120);
+    for n in 0..=msg.len() {
+        for aligned in [true, false] {
+            let mut wire: Vec<u8> = out_transfer(1, &msg[..n], true).concat();
+            if !aligned {
+                wire.truncate(HEADER + n);
+            }
+            let mut t = T::new();
+            send(&mut t, packets(&wire));
+            assert_eq!(t.message(), Some(&msg[..n]), "n={n} aligned={aligned}");
+            assert_eq!(t.bulk_out(&request(2, 4096)), OutResult::Ok, "n={n} aligned={aligned}");
+        }
+    }
+}
+
 #[test]
 fn protocol_errors_stall() {
     let mut t = T::new();
@@ -667,6 +686,43 @@ fn clear_drops_suspended_message() {
     assert!(t.can_receive());
 }
 
+/// A USB reset in every phase of a message leaves nothing of it: no packet, no error, no unread
+/// response, and the next query is answered by its own reply.
+#[test]
+fn usb_reset_forgets_the_message() {
+    let started = |phase: usize| {
+        let mut t = T::new();
+        let long = std::vec![b'x'; 100];
+        if phase == 0 {
+            assert_eq!(t.bulk_out(&out_transfer(1, &long, true)[0]), OutResult::Ok);
+            return t;
+        }
+        send(&mut t, out_transfer(1, b"Q200", true));
+        if phase == 2 {
+            execute(&mut t);
+        }
+        if phase >= 3 {
+            t.respond(|_, sink| held(sink.write(&expected(200))));
+            t.flush();
+        }
+        t.bulk_out(&request(2, 4096));
+        if phase == 4 {
+            assert_eq!(t.in_packet(&mut [0; PACKET]), Some(PACKET));
+            t.in_sent();
+        }
+        t
+    };
+    for phase in 0..5 {
+        let mut t = started(phase);
+        t.reset();
+        assert_eq!(t.in_packet(&mut [0; PACKET]), None, "phase {phase}");
+        assert!(t.can_receive() && t.drained() && !t.message_available(), "phase {phase}");
+        assert!(!t.take_cleared() && !t.take_overrun() && !t.take_unterminated());
+        assert!(!t.resume(|_, _| panic!("nothing executes")), "phase {phase}");
+        assert_eq!(query(&mut t, 5, b"Q3", 4096), expected(3), "phase {phase}");
+    }
+}
+
 // ---- reply lengths at the 1024 B output buffer and at the Linux driver's 4096 B bulk-IN URB ----
 
 /// Linux usbtmc.c USBTMC_BUFSIZE (line 41): every bulk-IN URB is 4096 B and completes when full or on a short packet.
@@ -764,20 +820,19 @@ fn linux_query<const I: usize, const O: usize>(
     }
 }
 
-/// Lengths 4079..4086: wire 4092 (4079, 4080), 4096 (4081..4084), 4100 (4085, 4086). Every reply arrives complete with
-/// EOM once, the driver never meets a stale ZLP, and the next query is answered by its first read (no resync).
-/// A reply whose wire length is 4096 left its ZLP on the bus for 4081..4083 (the driver reads it only after
-/// exactly 4084 data bytes): the old code failed there with "too small first packet: 0 B" on the next query.
+/// The longest replies a `Tmc` can hold: wire 4088 (4073..4076) and 4092 (4077..4080), one URB is 4096.
+/// Every reply arrives complete in one read with EOM once, the driver never meets a stale ZLP, and
+/// the next query is answered by its first read (no resync).
 #[test]
-fn linux_reads_around_one_4096_urb() {
-    for n in 4079..=4086 {
+fn linux_reads_up_to_one_4096_urb() {
+    for n in 4073..=4080 {
         for count in [4096u32, 20480] {
-            let mut t = Tmc::<128, 4200>::new();
+            let mut t = Tmc::<128, 4080>::new();
             let mut tag = 1u8;
-            let (data, _, eoms) = linux_query(&mut t, &mut tag, n, count)
+            let (data, reads, eoms) = linux_query(&mut t, &mut tag, n, count)
                 .unwrap_or_else(|e| panic!("n={n} count={count}: {e}"));
             assert_eq!(data, expected(n), "n={n} count={count}");
-            assert_eq!(eoms, 1, "n={n} count={count}: EOM once");
+            assert_eq!((reads, eoms), (1, 1), "n={n} count={count}: one transfer, EOM once");
             let mut buf = [0u8; PACKET];
             assert_eq!(
                 t.in_packet(&mut buf),
@@ -790,45 +845,6 @@ fn linux_reads_around_one_4096_urb() {
                 .unwrap_or_else(|e| panic!("n={n} count={count} next: {e}"));
             assert_eq!((data, reads, eoms), (expected(3), 1, 1), "n={n} count={count}: next query");
         }
-    }
-}
-
-/// No transfer of the device is exactly one Linux URB long (wire length a multiple of 4096): 4084 B + ZLP is read by
-/// the driver, 4081..4083 B + ZLP are not, so one rule cuts all of them.
-#[test]
-fn no_transfer_of_exactly_one_urb() {
-    for n in 4079..=4086 {
-        let mut t = Tmc::<128, 4200>::new();
-        send(&mut t, out_transfer(1, std::format!("Q{n}").as_bytes(), true));
-        execute_any(&mut t);
-        let (mut tag, mut data, mut sizes) = (1u8, Vec::new(), Vec::new());
-        loop {
-            tag += 1;
-            t.bulk_out(&request(tag, 4096));
-            let mut buf = [0u8; PACKET];
-            let mut wire = Vec::new();
-            loop {
-                let k = t.in_packet(&mut buf).unwrap();
-                t.in_sent();
-                wire.extend_from_slice(&buf[..k]);
-                if k < PACKET {
-                    break;
-                }
-            }
-            sizes.push(wire.len());
-            assert_ne!(
-                wire.len() % URB,
-                0,
-                "n={n}: one transfer of exactly {} wire bytes",
-                wire.len()
-            );
-            let len = u32::from_le_bytes([wire[4], wire[5], wire[6], wire[7]]) as usize;
-            data.extend_from_slice(&wire[HEADER..HEADER + len]);
-            if wire[8] & 1 != 0 {
-                break;
-            }
-        }
-        assert_eq!(data, expected(n), "n={n} sizes {sizes:?}");
     }
 }
 
@@ -931,6 +947,40 @@ fn flushed_response_streams_past_the_output_buffer() {
     }));
     let (d, eom) = linux_read(&mut t, 4, 4096).unwrap();
     assert_eq!((d, eom), (b"\n".to_vec(), true));
+}
+
+/// A flushed response that ends with no further byte: the host read all of it in transfers without
+/// EOM, so its next request gets the empty EOM transfer, which is no error. The request after that
+/// has nothing to answer (-420).
+#[test]
+fn an_empty_end_of_a_flushed_response_is_no_error() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q", true));
+    t.respond(|_, sink| held(sink.write(&expected(300))));
+    t.flush();
+    let (data, eom) = linux_read(&mut t, 2, 4096).unwrap();
+    assert_eq!((data, eom), (expected(300), false));
+    assert!(t.resume(|_, _| MessageRun::Complete));
+    assert_eq!(linux_read(&mut t, 3, 4096).unwrap(), (Vec::new(), true));
+    assert!(!t.take_unterminated(), "the end of a response");
+    assert_eq!(linux_read(&mut t, 4, 4096).unwrap(), (Vec::new(), true));
+    assert!(t.take_unterminated(), "nothing was asked");
+}
+
+/// The end owed for a flushed response is dropped with it: a new message without a query answers
+/// its request with -420.
+#[test]
+fn an_owed_end_does_not_outlive_its_message() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q", true));
+    t.respond(|_, sink| held(sink.write(&expected(300))));
+    t.flush();
+    assert!(!linux_read(&mut t, 2, 4096).unwrap().1);
+    assert!(t.resume(|_, _| MessageRun::Complete));
+    send(&mut t, out_transfer(3, b"X", true));
+    execute(&mut t);
+    assert_eq!(linux_read(&mut t, 4, 4096).unwrap(), (Vec::new(), true));
+    assert!(t.take_unterminated());
 }
 
 /// The fw glue around the state machine, one main-loop pass in the fw's order (mcu/fw: pass/usb_io.rs
