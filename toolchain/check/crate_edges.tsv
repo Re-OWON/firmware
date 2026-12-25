@@ -11,6 +11,7 @@ app	settings	dep
 app	ui	dep
 app	ui	dev
 boot	drivers	dep
+boot	drivers	dev
 boot	fat	dep
 boot	fat	dev
 boot	settings	dep
