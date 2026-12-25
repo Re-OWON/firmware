@@ -54,7 +54,11 @@ pub(super) fn loop_start(
     // the take too the Math trace (CH menu page 2) is on span lane 2 of this run when on
     let u = acq.app.settings();
     let math = scope_core::chan_math::OpChoice::of(u.math_packed());
-    acq.take_run.set_math(math, [u.probe(0).factor(), u.probe(1).factor()], u.measure_math());
+    acq.take_run.set_math(
+        math,
+        [u.probe(0).factor(), u.probe(1).factor()],
+        acq.app.runs_measure_math(),
+    );
     // The HOR page 2 Hold mode of this run's finished frame (a change resets the held state)
     acq.take_run.set_hold(scope_core::hold::HoldMode::of(u.hold()));
     // Acquisition ETS (fpgamap hold_ets.rs): the bins live in the hold buffer (Hold is Normal then)
