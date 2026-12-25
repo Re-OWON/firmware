@@ -75,6 +75,24 @@ mid code), band PWMs and the output relay pin. Sweep, AM and FM are MCU work on 
 - Timing (docs/29 §3): the carry-out feeds one LUT level into the `zero` register and the burst counter's clock enable;
   there is no reset mux behind the adder.
 
+## Ramp (gen_mode bit 5)
+
+`Ramp` in `fpga/hds307s/gen_core.py` moves the phase step and the gain by a slope table, without the MCU. Rows: `docs/46-register-map.md`,
+0x87 bit 5, 0xAA to 0xAC, 0xAE.
+
+- Table: up to 128 segments of 4 words (`gen_slope`), address 0 after `cmd_gen_restart`. The words are step slope [15:0], [31:16],
+  {gain slope [7:0], step slope [39:32]}, gain slope [23:8]. Both slopes are signed and per tick: 1/256 of a `gen_phase` unit, 1/4096 of a
+  gain unit. The table is written with the applied ramp bit 0.
+- Time: one tick = `gen_ramp_clocks` + 1 DAC clocks (at least 8), one segment = `gen_ramp_ticks` + 1 ticks, `gen_ramp_last` = number of the
+  last segment. All three load with the apply command.
+- At a tick the step and the gain change in the same clock. The tick that ends the last segment gives `gen_phase` and `gen_gain` again, so
+  no rounding error stays; the phase runs on.
+- An apply starts the table over with the new values, or with the ramp bit 0 holds them. The sums do not saturate: the
+  table keeps the step and the gain in range.
+
+Rows of `tb_gen.v`: "ramp off", "ramp", "ramp wrap", "ramp table" (tables of `mod_step`, `mcu/testdata/gen_ramp.txt`), every DAC code against
+a model of the ramp.
+
 ## 4. Verification: `fpga/verify/gen/verify.sh`
 Block testbench `fpga/verify/gen/tb_gen.v` on the emitted `gen` (settings as the native record): power-up mid code, table
 upload through the write stream (constant table -> constant code), the 1024-point upload with gen_jump, gain / gen_on

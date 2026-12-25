@@ -1,5 +1,6 @@
-//! Slope tables of the generator's ramp (`Ramp` in fpga/hds307s/gen_core.py) from `mod_step`: one table per kind of
-//! modulation, written to testdata/gen_ramp.txt, which `fpga/verify/gen/tb_gen.v` plays and compares.
+//! Slope tables of the generator's ramp (`Ramp` in the FPGA) from `mod_step`: one table per kind
+//! of modulation, written to testdata/gen_ramp.txt; the FPGA test bench of the generator plays and
+//! compares them.
 use super::*;
 use std::string::String;
 
@@ -8,7 +9,8 @@ const STEP_FRACTION: u32 = 8;
 const GAIN_FRACTION: u32 = 12;
 const SEGMENTS_MAX: u32 = 128;
 
-/// One modulation period cut into `segments` of a whole number of ms; `end` = the value the last one leads to.
+/// One modulation period cut into `segments` of a whole number of ms; `end` = the value the last
+/// one leads to.
 struct Case {
     g: Gen,
     m: GenMod,
@@ -32,8 +34,8 @@ fn case(g: Gen, m: GenMod) -> Case {
     Case { g, m, period_ms, segments, end }
 }
 
-/// The value with fraction bits and the slope that brings it to `target` in `ticks` ticks. The rounding error of a segment is in
-/// `value` and so in the next slope.
+/// The slope that brings `value` (with fraction bits) to `target` in `ticks` ticks. The rounding
+/// error of a segment stays in `value` and so goes into the next slope.
 fn slope(value: &mut i64, target: i64, fraction: u32, ticks: i64) -> i64 {
     let slope = (2 * ((target << fraction) - *value) + ticks).div_euclid(2 * ticks);
     *value += slope * ticks;
@@ -55,7 +57,8 @@ impl Case {
         ends.clone().max().unwrap() - ends.min().unwrap()
     }
 
-    /// The four words and the target of each segment. Every segment end is within 0.1 % of the span (the gain: and one unit).
+    /// The four words and the target of each segment. Every segment end is within 0.1 % of the span
+    /// (the gain: and one unit).
     fn table(&self, ticks: u32) -> Vec<([u16; 4], ModStep)> {
         let start = self.at(0);
         let (mut step, mut gain) =

@@ -83,3 +83,21 @@ gen.py	Out(14, init=MID_SCALE_PINS)	Out(14)	quick	DAC code before the first DAC 
 
 # the output is connected until the core clock runs
 iface.py	"gen_off": Out(1, init=1)	"gen_off": Out(1)	quick	gen_off pin before the first clock
+
+# the ramp's gain one clock behind its step
+gen_core.py	self.gain.eq(shadow_gain[self.GAIN_FRACTION:])]	self.gain.eq(delayed(m, shadow_gain[self.GAIN_FRACTION:], 8, "sync", name="late_gain"))]	quick	ramp: step and gain change together
+
+# the step taken from the shadow while its words are added
+gen_core.py	with m.Elif(commit):\n            m.d.sync += [self.step	with m.Elif(self.on):\n            m.d.sync += [self.step	quick	ramp: step and gain change together
+
+# no reload at the end of the slope table
+gen_core.py	reload.eq(fresh | (beat[5] & wrap))	reload.eq(fresh)	quick	ramp wrap: step = gen_phase
+
+# no carry between the words of the step
+gen_core.py	& (beat[2] | beat[3]))	& beat[2])	quick	ramp wrap: every clock exact
+
+# an apply leaves the running segment
+gen_core.py	with m.If(self.load | (commit & wrap)):	with m.If(commit & wrap):	quick	ramp: an apply starts it over
+
+# the ramp ignores its mode bit
+gen_core.py	(prescaler == 1) & self.on & ~self.load	(prescaler == 1) & ~self.load	quick	ramp off: slope table loaded
