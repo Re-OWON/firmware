@@ -2143,3 +2143,24 @@ fn live_input_ets_state() {
         ALL_BANDS
     );
 }
+
+/// the same counts in another unit redraw the DMM page (the change key holds each value's unit).
+/// The display is held on 1.000 Ohm, so the reading on show is the same in both sessions: only the
+/// statistics differ.
+#[test]
+fn dirty_dmm_stats_unit_change_alone_marks_the_dmm_page() {
+    let after = |unit_bit: u8| {
+        let frame = |b7: u8| [0xB2, 0x03, 0xE8, 0x10, 0x01, 0x20, b7];
+        let mut o = own();
+        o.dmm_ui.set_link(dmm::Link::Running);
+        o.dmm_ui.stats_toggle();
+        let _ = o.dmm_ui.frame(&frame(0x10)); // 1.000 Ohm (b7 bit 4), exp 3
+        o.dmm_ui.set_hold(true);
+        o.dmm_ui.stats_reset();
+        let _ = o.dmm_ui.frame(&frame(unit_bit));
+        drawn(&view(&o, Page::Dmm, Overlay::None))
+    };
+    let (ohm, kohm) = (after(0x10), after(0x11)); // b7 bit 0: kOhm, the same count and decimals
+    assert_eq!(screen::dirty(&ohm, &after(0x10)), 0, "same values, same bands");
+    assert_eq!(screen::dirty(&ohm, &kohm), crate::ALL_BANDS);
+}

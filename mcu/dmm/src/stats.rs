@@ -2,9 +2,10 @@
 //! frames since the start (Return key), restarted by the reset key (Down) and by a change of
 //! what is measured (function, input, unit family, REL). The values are kept as signed counts
 //! at 4 decimals (`KEY_EXP`) of the smallest unit of their family (Ohm; uV / uA; pF), so a step
-//! of the auto range between the units of one family (Ohm -> kOhm) keeps them; `values` gives
+//! of the auto range between the units of one family (Ohm -> kOhm) keeps them; `shown` gives
 //! them back in the unit of the latest non-overloaded reading (`unit`, `exp`: the unit and the
-//! decimals the values are shown in; an overload frame never changes them). i64 per extreme and
+//! decimals the values are shown in; an overload frame never changes them), or in the next larger
+//! unit of the family where the count would not fit the display (`shown`). i64 per extreme and
 //! for the sum, so the struct stays small (`Session` is Copy and the SCPI message copies it).
 
 use crate::{Func, Input, Reading, Unit};
@@ -33,7 +34,7 @@ pub struct Stats {
     max: i64,
     sum: i64,
     sig: Option<Sig>,
-    /// Unit of the latest joined reading: `values` gives the keys in it.
+    /// Unit of the latest joined reading: `shown` gives the values in it where they fit.
     unit: Unit,
     /// Decimals (1..=4) of the latest joined reading: the values are shown with them.
     exp: u8,
@@ -93,36 +94,87 @@ impl Stats {
         self.n = self.n.saturating_add(1);
     }
 
-    /// The unit `values` are in (that of the latest joined reading).
+    /// The unit `shown` prefers (that of the latest joined reading).
     pub fn unit(&self) -> Unit {
         self.unit
     }
 
-    /// The decimals the values are shown with (those of the latest joined reading).
+    /// The decimals `shown` prefers (those of the latest joined reading).
     pub fn exp(&self) -> u8 {
         self.exp
     }
 
-    /// (min, max, average) as signed keys at `KEY_EXP` decimals in `unit()`; None before the
-    /// first joined reading.
-    pub fn values(&self) -> Option<(i32, i32, i32)> {
+    /// (min, max, average) as they are shown, each in the unit of the latest reading when it fits
+    /// the display width (`MAX_COUNT`), else in the next larger unit of the family that fits; None
+    /// before the first joined reading. Never a cut count: see `show_key`.
+    pub fn shown(&self) -> Option<[StatValue; 3]> {
         if self.n == 0 {
             return None;
         }
-        let div = factor(family(self.unit).1);
-        Some((
-            scaled(self.min, div),
-            scaled(self.max, div),
-            scaled(self.sum, u64::from(self.n) * div),
-        ))
+        let n = u64::from(self.n);
+        let avg = (self.sum.unsigned_abs() + n / 2) / n;
+        let avg = i64::try_from(avg).unwrap_or(i64::MAX);
+        let avg = if self.sum < 0 { -avg } else { avg };
+        Some([self.min, self.max, avg].map(|k| show_key(k, self.unit, self.exp)))
     }
 }
 
-/// `k / div` rounded half away from zero, clamped to an i32.
-fn scaled(k: i64, div: u64) -> i32 {
-    let q = (k.unsigned_abs() + div / 2) / div;
-    let q = i32::try_from(q).unwrap_or(i32::MAX);
-    if k < 0 { -q } else { q }
+/// One shown value: `count` with `exp` decimals in `unit`, negative or not. At most `MAX_COUNT`,
+/// so the text is as wide as the widest reading ("-6.5535 MΩ").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatValue {
+    pub count: u32,
+    pub negative: bool,
+    pub exp: u8,
+    pub unit: Unit,
+}
+
+/// The widest count a shown value has (5 digits: a reading's count is at most 65535).
+pub const MAX_COUNT: u32 = 99_999;
+
+/// The key `k` (at `KEY_EXP` decimals of the smallest unit of the family of `latest`) as a shown
+/// value. In the unit of the latest reading with its decimals `exp` when the count fits
+/// `MAX_COUNT`. Otherwise in the next larger unit of the family: 3 decimals, or 2 when the value is
+/// 100 or more of that unit; a value of 1000 or more goes on to the next unit. In the largest unit
+/// of the family the decimals fall (to 1) until the count fits.
+fn show_key(k: i64, latest: Unit, exp: u8) -> StatValue {
+    let (fam, p0) = family(latest);
+    let exp = exp.clamp(1, KEY_EXP);
+    let a = k.unsigned_abs();
+    let mut p = p0;
+    loop {
+        let unit = unit_at(fam, p).unwrap_or(latest);
+        let top = unit_at(fam, p + 1).is_none();
+        let (first, last) = match (p == p0, top) {
+            (true, false) => (exp, exp),
+            (true, true) => (exp, 1),
+            (false, false) => (3, 2),
+            (false, true) => (3, 1),
+        };
+        for d in (last..=first).rev() {
+            let div = factor(p) * 10u64.pow(u32::from(KEY_EXP - d));
+            let c = (a + div / 2) / div;
+            if c <= u64::from(MAX_COUNT) {
+                return StatValue { count: c as u32, negative: k < 0, exp: d, unit };
+            }
+        }
+        if top {
+            return StatValue { count: MAX_COUNT, negative: k < 0, exp: 1, unit };
+        }
+        p += 1;
+    }
+}
+
+/// The unit of family `fam` at power `p` of 1000 over its smallest unit; None above the largest.
+fn unit_at(fam: u8, p: u8) -> Option<Unit> {
+    let units: &[Unit] = match fam {
+        1 => &[Unit::Ohm, Unit::KOhm, Unit::MOhm],
+        2 => &[Unit::MicroA, Unit::MilliA, Unit::A],
+        3 => &[Unit::PicoF, Unit::NanoF, Unit::MicroF, Unit::MilliF],
+        4 => &[Unit::MicroV, Unit::MilliV, Unit::V],
+        _ => &[Unit::None],
+    };
+    units.get(usize::from(p)).copied()
 }
 
 /// (family, power of 1000 of the unit against the smallest unit of its family).
@@ -145,6 +197,14 @@ const fn family(u: Unit) -> (u8, u8) {
     }
 }
 
+/// The key (at `KEY_EXP` decimals of the smallest unit of its family) of a shown value, for tests.
+#[cfg(test)]
+pub(crate) fn key_of(v: &StatValue) -> (u8, i64) {
+    let (fam, p) = family(v.unit);
+    let k = i64::from(v.count) * 10i64.pow(u32::from(KEY_EXP - v.exp)) * factor(p) as i64;
+    (fam, if v.negative { -k } else { k })
+}
+
 /// 1000 to the power of `p` (a unit's factor against the smallest of its family).
 fn factor(p: u8) -> u64 {
     let mut f = 1;
@@ -160,11 +220,4 @@ fn key(r: &Reading) -> i64 {
     let k = i64::from(i32::from(r.count) * 10i32.pow(u32::from(KEY_EXP - r.exp.clamp(1, KEY_EXP))))
         * factor(family(r.unit).1) as i64;
     if r.negative { -k } else { k }
-}
-
-/// A key as (negative, count) at `exp` decimals, rounded half away from zero (the shown reading's decimals).
-pub fn at_exp(k: i32, exp: u8) -> (bool, u32) {
-    let p = 10u32.pow(u32::from(KEY_EXP - exp.clamp(1, KEY_EXP)));
-    let a = k.unsigned_abs();
-    (k < 0, (a + p / 2) / p)
 }

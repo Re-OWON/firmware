@@ -8,9 +8,9 @@
 use crate::main_screen::PowerShown;
 use crate::menu::Key;
 use crate::text::Text24;
-use core::fmt::Write;
-pub use dmm::text::{range_text, unit_text, value_text};
-use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session, Unit};
+use dmm::stats::StatValue;
+pub use dmm::text::{range_text, stat_text, unit_text, value_text};
+use dmm::{Func, Group, Input, Meter, Note, Plan, Reading, Session};
 
 // The page drawing: a child module, so its symbols stay under `dmm_screen::` (fw memory.x cold block).
 #[path = "fresh_look/dmm_page.rs"]
@@ -163,7 +163,7 @@ pub struct DmmView {
     rel: bool,
     /// Min / Max / Average (None = the statistics are off, Some(None) = no reading yet): the view keeps the
     /// values only (the whole `Stats` would grow every screen frame of the firmware).
-    stats: Option<Option<StatsShown>>,
+    stats: Option<Option<[StatValue; 3]>>,
     note: Option<Note>,
     boxes: [(&'static str, &'static str, bool); 4],
     /// The top bar's power symbol .
@@ -177,17 +177,10 @@ impl DmmView {
     }
 }
 
-/// The statistics values as `Stats::values` gives them, with the unit and the decimals they are in.
-#[derive(Clone, Copy, PartialEq)]
-struct StatsShown {
-    values: (i32, i32, i32),
-    unit: Unit,
-    exp: u8,
-}
-
-/// The statistics of `d` as the view keeps them (None before the first reading).
-fn stats_shown(s: &dmm::Stats) -> Option<StatsShown> {
-    Some(StatsShown { values: s.values()?, unit: s.unit(), exp: s.exp() })
+/// The statistics of `d` as the view keeps them (None before the first reading), each value with
+/// its own unit.
+fn stats_shown(s: &dmm::Stats) -> Option<[StatValue; 3]> {
+    s.shown()
 }
 
 /// The DMM screen's view of the session `d`.
@@ -205,32 +198,12 @@ pub fn view(d: &Session) -> DmmView {
 }
 
 /// The Min / Max / Average texts of the view (None: the statistics are off): "Min 1.234 V" in the
-/// unit and with the decimals the values were measured in (`Stats::unit`, `Stats::exp`: an
-/// overload frame or a frame without a function changes neither); "Min ----" before the first
-/// reading.
+/// unit of the latest reading and with its decimals where the value fits, else in the next larger
+/// unit that fits ("Max 1.000 MΩ"; `Stats::shown`); "Min ----" before the first reading.
 pub fn stats_texts(d: &DmmView) -> Option<[Text24; 3]> {
     let v = d.stats?;
-    let (exp, unit) = v.map_or((dmm::stats::KEY_EXP, Unit::None), |v| (v.exp, v.unit));
-    let one = |label: &str, k: Option<i32>| {
-        let mut t = Text24::new();
-        let _ = t.write_str(label);
-        match k {
-            Some(k) => {
-                let (neg, a) = dmm::stats::at_exp(k, exp);
-                let _ = crate::text::fixed(&mut t, neg, u64::from(a), u32::from(exp));
-                if unit != Unit::None {
-                    let _ = t.write_char(' ');
-                    let _ = t.write_str(unit.text());
-                }
-            }
-            None => {
-                let _ = t.write_str("----");
-            }
-        }
-        t
-    };
-    let k = |i: usize| v.map(|v| [v.values.0, v.values.1, v.values.2][i]);
-    Some([one("Min ", k(0)), one("Max ", k(1)), one("Avg ", k(2))])
+    let line = |i: usize, label: &str| stat_text(label, v.as_ref().map(|v| &v[i]));
+    Some([line(0, "Min "), line(1, "Max "), line(2, "Avg ")])
 }
 
 /// Soft-key boxes (title, label, highlighted) for the chip state.

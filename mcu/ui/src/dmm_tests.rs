@@ -472,7 +472,7 @@ fn stats_lines(frames: &[[u8; 7]]) -> [std::string::String; 3] {
     stats_texts(&view(&d)).unwrap().each_ref().map(|t| t.as_str().into())
 }
 
-/// RECHECK-DMM-RANGE: 1.000 MOhm, then 100.0 Ohm (same function, input and family: no restart). The maximum
+/// 1.000 MOhm, then 100.0 Ohm (same function, input and family: no restart). The maximum
 /// is 1 MOhm, never the cut `214748.4`; the unit of the latest reading holds where the value fits.
 #[test]
 fn stats_ohm_range_4_then_range_0_shows_the_maximum_in_the_larger_unit() {
@@ -509,4 +509,32 @@ fn stats_negative_extreme_is_not_cut() {
         pl(3, 1, 100, 0x02, 0x01, 0x20, 0),   // 10.0 mV
     ]);
     assert_eq!(lines, ["Min -1000.0 V", "Max 10.0 mV", "Avg -500.00 V"]);
+}
+
+/// the widest statistics text (label, sign, 5 digits of one kind, decimals, widest unit)
+/// fits the buffer and its column on the screen, every unit and every decimal count.
+#[test]
+fn stats_texts_fit_their_column() {
+    use dmm::Unit::*;
+    use dmm::stats::{MAX_COUNT, StatValue};
+    let [x0, x1, x2] = page::STATS_AT.0;
+    let room = [x1 - x0, x2 - x1, 320 - x2];
+    let units =
+        [Ohm, KOhm, MOhm, MicroA, MilliA, A, PicoF, NanoF, MicroF, MilliF, MicroV, MilliV, V];
+    let mut widest = 0;
+    for unit in units {
+        for exp in 1..=4 {
+            for digit in 0..=9u32 {
+                let count = (digit * 11111).min(MAX_COUNT);
+                let v = StatValue { count, negative: true, exp, unit };
+                for (label, room) in ["Min ", "Max ", "Avg "].into_iter().zip(room) {
+                    let t = dmm::text::stat_text(label, Some(&v));
+                    let w = crate::face::FACE_S.width(t.as_str());
+                    assert!(w <= room, "{:?} is {w} px in {room}", t.as_str());
+                    widest = widest.max(w);
+                }
+            }
+        }
+    }
+    assert!(widest > 60, "the measure works: {widest}");
 }
