@@ -13,9 +13,14 @@ Model of the text (the Verilog of `python -m hds307s.emit chip`, hierarchical, o
  - the data input of a state element is every net read in its always block (conditions, address and enable too) or on a pin
    of the primitive, followed through assigns, always @* blocks and ports back to state elements (signal granularity: a
    vector counts as one signal); inout nets are pads and carry no domain;
- - a crossing = a state element with an input from a state element of another domain. Allowed without a row: its module is a
-   synchroniser cell (all its regs are named stage<N>: the library FFSynchronizer that cdc.py builds). Every other crossing
-   needs a row of the table: sink net (path/name), source domains, reason. A row that matches no crossing fails (stale).
+ - an assignment target is `name`, `name[..]` or a concatenation `{ a, b }` left of `=` / `<=` outside any bracket; a `<=` right
+   of an assignment is the unsigned compare (both operands are read); a target of any other form fails the check with the tokens;
+ - a crossing = a state element with an input from a state element of another domain. Allowed without a row: the first flip-flop
+   of a synchroniser cell (all regs of its module are named stage<N>: the library FFSynchronizer that cdc.py builds) that takes
+   exactly one bit, copied through plain assigns / port connections of one bit nets from one register of the other domain. Every
+   other crossing, a cell with a bus or logic on its input included, needs a row of the table: sink net (path/name), source
+   domains, reason. A row that matches no crossing fails (stale);
+ - a pin of a primitive that PRIMS does not list is an input (clock enable, reset, ...): a net of another domain on it is a crossing.
 Not judged: the unit image (its timing test bank crosses the domains on purpose), the clock pins
 themselves, the async inputs of the PLL / MBOOT, pins of the board (no domain)."""
 import collections
@@ -28,11 +33,12 @@ import tempfile
 TOKEN = re.compile(r"\\\S+|[A-Za-z_][\w$]*|\d+'s?[hHbBdDoO][0-9a-fA-FxXzZ_?]+|\d+|<=|>=|==|!=|&&|\|\||<<|>>|[^\s]")
 KEYWORDS = {"if", "else", "begin", "end", "case", "casez", "casex", "endcase", "default", "posedge", "negedge", "or", "always",
             "assign", "wire", "reg", "input", "output", "inout", "signed", "initial", "full_case", "parallel_case"}
-# primitive: pin -> ("in"|"out"), clock pin chosen by clock_pin()
+# primitive: pin -> ("in"|"out"); a pin that is not listed (clock enable, reset, ...) is an input,
+# so a net of another domain on it is a crossing
 PRIMS = {
     "DFF": {"D": "in", "Q": "out"},
-    "EG_LOGIC_ODDR": {"d0": "in", "d1": "in", "q": "out"},
-    "EG_LOGIC_IDDR": {"d": "in", "q0": "out", "q1": "out"},
+    "EG_LOGIC_ODDR": {"d0": "in", "d1": "in", "q": "out", "rst": "in"},
+    "EG_LOGIC_IDDR": {"d": "in", "q0": "out", "q1": "out", "rst": "in"},
     "EG_PHY_MULT18": {"a": "in", "b": "in", "p": "out"},
     # BRAM32K: every pin other than clka/clkb is an output when it starts with do, else an input
     "EG_PHY_BRAM32K": None,
@@ -92,19 +98,54 @@ def skip_paren(t, i):
             return i
 
 
+class Unparsed(Exception):
+    """a statement whose assignment target has a form this parser does not know"""
+
+
+def open_of(t, k):
+    """index of the bracket that the closing bracket t[k] closes"""
+    d = 0
+    while True:
+        d += (t[k] in (")", "]", "}")) - (t[k] in ("(", "[", "{"))
+        if d == 0:
+            return k
+        k -= 1
+
+
+def target_names(t, s, k):
+    """names written by the assignment whose operator is t[k] in the statement that starts at t[s]: `name`, `name[..]` (any
+    number of selects) or a concatenation `{ a, b[..], {..} }` (names outside any select); anything else raises Unparsed"""
+    p = k - 1
+    while p >= s and t[p] == "]":
+        p = open_of(t, p) - 1
+    if p >= s and is_id(t[p]):
+        return [ident(t[p])]
+    if p >= s and t[p] == "}":
+        names, depth = [], 0
+        for x in t[open_of(t, p) + 1:p]:
+            depth += (x in ("(", "[")) - (x in (")", "]"))
+            if depth == 0 and is_id(x):
+                names.append(ident(x))
+        if names:
+            return names
+    raise Unparsed("no known assignment target before `%s`: %s" % (t[k], " ".join(t[max(s, k - 10):k + 6])))
+
+
 def block_info(t, s, e):
-    """(targets, reads) of the statement tokens t[s:e]: a target is the name left of an assignment outside any bracket"""
-    targets, reads, depth, last = set(), [], 0, None
+    """(targets, reads) of the statement tokens t[s:e]: the targets of an assignment (`=` or `<=` outside any bracket and not
+    already right of an assignment of the statement: there `<=` is the unsigned compare); reads = every other name"""
+    targets, reads, depth, rhs = set(), [], 0, False
     for k in range(s, e):
         x = t[k]
-        if x in "([{":
+        if x in ("(", "[", "{"):
             depth += 1
-        elif x in ")]}":
+        elif x in (")", "]", "}"):
             depth -= 1
-        elif depth == 0 and x in ("<=", "=") and last:
-            targets.add(last)
-        if depth == 0 and is_id(x):
-            last = ident(x)
+        elif depth == 0 and x == ";":
+            rhs = False
+        elif depth == 0 and not rhs and x in ("<=", "="):
+            targets.update(target_names(t, s, k))
+            rhs = True
         if is_id(x):
             reads.append(ident(x))
     return targets, [r for r in reads if r not in targets and "verilog_backend" not in r]
@@ -115,7 +156,10 @@ def parse_decls(t, i, mod):
     i += 1
     if t[i] == "signed":
         i += 1
+    width = 1
     if t[i] == "[":
+        hi, lo = t[i + 1], t[i + 3]
+        width = int(hi) - int(lo) + 1 if hi.isdigit() and lo.isdigit() and t[i + 2] == ":" else None
         while t[i] != "]":
             i += 1
         i += 1
@@ -129,7 +173,7 @@ def parse_decls(t, i, mod):
             continue
         i += 1
     for n in names:
-        d = mod["decl"].setdefault(n, {"dir": None, "reg": False})
+        d = mod["decl"].setdefault(n, {"dir": None, "reg": False, "width": width})
         if kind in ("input", "output", "inout"):
             d["dir"] = kind
         if kind == "reg":
@@ -214,7 +258,7 @@ class Flat:
         self.mods = mods
         self.dep = collections.defaultdict(set)
         self.alias, self.clock, self.sinks, self.pad = {}, {}, [], set()
-        self.cells = set()   # sink nets that sit in a synchroniser cell
+        self.width = {}      # net -> bit width (None = not a plain number range)
         self.state = {}      # state net -> clock net
         self.walk(top, "")
 
@@ -223,6 +267,7 @@ class Flat:
         q = lambda n: path + "/" + n
         cell = bool(m["seq"]) and all(re.fullmatch(r"stage\d+", n) for _, tg, _ in m["seq"] for n in tg)
         for n, d in m["decl"].items():
+            self.width[q(n)] = d["width"]
             if d["dir"] == "inout":
                 self.pad.add(q(n))
         for targets, reads, plain in m["assigns"]:
@@ -272,12 +317,12 @@ class Flat:
         clks = {p: q(ids[0]) for p, (ids, _) in conns.items() if p.lower().startswith("clk") and ids}
         ins = collections.defaultdict(list)
         for port, (ids, _) in conns.items():
-            if port.lower().startswith("clk") or port.lower() == "rst":
+            if port.lower().startswith("clk"):
                 continue
             if spec is None:
                 direction, key = ("out" if port.startswith("do") else "in"), "clk" + port[-1]
             else:
-                direction, key = spec.get(port), "clk"
+                direction, key = spec.get(port, "in"), "clk"
             clk = clks.get(key) or clks.get("clk") or clks.get("CLK")
             if direction == "out":
                 for x in ids:
@@ -288,16 +333,30 @@ class Flat:
             self.sinks.append((ipath, clk, reads, False))
 
 
+def chain(flat, n):
+    """the nets from n along plain copies (assign / port connection of one name) to the net that is not a copy"""
+    nets = [n]
+    while nets[-1] in flat.alias and flat.alias[nets[-1]] not in nets:
+        nets.append(flat.alias[nets[-1]])
+    return nets
+
+
 def root(flat, n):
-    seen = set()
-    while n in flat.alias and n not in seen:
-        seen.add(n)
-        n = flat.alias[n]
-    return n
+    return chain(flat, n)[-1]
+
+
+def one_bit_register(flat, reads, foreign):
+    """True when a flip-flop that reads `reads` takes one bit, copied as it is from one register (`foreign`) of another domain"""
+    if len(reads) != 1 or len(foreign) != 1:
+        return False
+    nets = chain(flat, reads[0])
+    return nets[-1] == foreign[0] and all(flat.width.get(n) == 1 for n in nets)
 
 
 def judge(flat):
-    """list of (sink, sink domain, [source states with another domain], in_cell)"""
+    """list of (sink, sink domain, [source states with another domain], kind): kind = "cell" for the first flip-flop of a
+    synchroniser cell that takes one bit straight from a register, "wide" for a flip-flop of a synchroniser cell with any
+    other input, "" for the rest"""
     mask = {}
 
     def domain_of(s):
@@ -326,7 +385,7 @@ def judge(flat):
             src |= {r} if r in flat.state else reach(r)
         foreign = sorted(s for s in src if domain_of(s) not in (None, dom) and s != sink)
         if foreign:
-            result.append((sink, dom, foreign, cell))
+            result.append((sink, dom, foreign, ("cell" if one_bit_register(flat, reads, foreign) else "wide") if cell else ""))
     return result
 
 
@@ -346,20 +405,26 @@ def load_table(path):
 
 
 def check(chip, table, out=print):
-    flat = Flat(parse(chip), "hds307s_fpga")
+    try:
+        flat = Flat(parse(chip), "hds307s_fpga")
+    except Unparsed as ex:
+        out("FAIL cannot parse %s: %s" % (chip, ex))
+        out("CDC_CROSS FAIL cannot parse")
+        return False
     found = judge(flat)
     rows, used, bad, cells = load_table(table), set(), [], 0
-    for sink, dom, foreign, cell in found:
+    for sink, dom, foreign, kind in found:
         srcdoms = ",".join(sorted({short(root(flat, flat.state[s])) for s in foreign}))
         hit = [r for r in rows if r[0] == sink.lstrip("/") or r[0] == sink]
-        if cell:
+        if kind == "cell":
             cells += 1
         elif hit:
             used.add(hit[0][0])
             if hit[0][1] != short(dom) or hit[0][2] != srcdoms:
                 bad.append("domains changed: %s %s <- %s, row says %s <- %s" % (sink, short(dom), srcdoms, hit[0][1], hit[0][2]))
         else:
-            bad.append("crossing without a cdc.py cell and without a row: %s (%s) <- %s e.g. %s" % (sink, short(dom), srcdoms, foreign[0]))
+            bad.append("%s: %s (%s) <- %s e.g. %s" % ("synchroniser cell without one bit straight from a register of the other domain, needs a row"
+                                                     if kind else "crossing without a cdc.py cell and without a row", sink, short(dom), srcdoms, foreign[0]))
     for r in rows:
         if r[0] not in used:
             bad.append("stale row (no such crossing any more): %s" % r[0])
@@ -378,11 +443,13 @@ DAMAGES = [   # (name, file, old, new, expected text of the failure)
      "m.d.lcd += hpos.eq(Mux(line_end, 0, hpos + 1) ^ (self.settings.shot_start <= 2))", "without a cdc.py cell and without a row: /u_core/compose/hpos"),
 ]
 
-# Texts of small chips in the form of the emit (chip.v: clocked blocks `always @(posedge clk)`, `assign \$n  = a <= 2'h2;` as in
-# the compose lcd statements, a synchroniser module as `ps_load_sync.ff_sync`, a primitive as `EG_LOGIC_ODDR ... dacq_d0`, a DFF as
-# `DFF ... \compose_released$225`). clk_a and clk_b are pins without a driver = two clock domains; the table is empty, so
-# every crossing that is not a synchroniser cell of one bit must be reported. (name, text between the declarations and endmodule,
-# modules after the top, expected text of a failure or None = the chip passes)
+# Texts of small chips in the form of the emit (chip.v: clocked blocks `always @(posedge clk)`,
+# `assign \$n  = a <= 2'h2;` as in the compose lcd statements, a synchroniser module as
+# `ps_load_sync.ff_sync`, a primitive as `EG_LOGIC_ODDR ... dacq_d0`, a DFF as `DFF ...
+# \compose_released$225`). clk_a and clk_b are pins without a driver = two clock domains; the table
+# is empty, so every crossing that is not a synchroniser cell of one bit must be reported. TEXTS
+# rows: (name, text between the declarations and endmodule, modules after the top, expected text of
+# a failure or None = the chip passes)
 TOP = """module \\hds307s_fpga (clk_a, clk_b, x);
   input clk_a;
   wire clk_a;
