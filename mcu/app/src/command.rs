@@ -45,7 +45,7 @@ pub enum Command<'a> {
     /// (`App::restart_with`, which a key that changed the user Setup in place calls).
     SetUser(Setup),
     /// SCPI Measure > Decode options (`Op::Decode`): as the menu's Decode fields, the fw reads them when it draws / decodes.
-    SetDecode(scope_core::decode_menu::DecodeOptions),
+    SetDecode(scope_core::decode::menu::DecodeOptions),
     /// Scope / DMM / GEN screen (Mode key, `:MODe`).
     Mode(Mode),
     /// SCPI menu values (`Op::Menu`, `Menu::values` order): the user's choices become these (`ui::menu::load_values`).
@@ -280,7 +280,7 @@ impl App {
     pub fn list_jump<P: Ports>(&mut self, ports: &mut P, sample: u32) -> bool {
         let Some(shown) = self.acq_setup else { return false };
         let acq = shown.acq().derive();
-        self.user.h_pos_ps = scope_core::decode_table::centre_h_pos_ps(
+        self.user.h_pos_ps = scope_core::decode::table::centre_h_pos_ps(
             sample,
             acq.trig_sample,
             acq.rate_milli_sps(),

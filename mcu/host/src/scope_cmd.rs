@@ -263,7 +263,7 @@ fn mask_boxes(state: &ScopeState, menu: &ui::menu::Menu) -> Vec<Rect> {
     let key = ui::draw::KEY_AREA;
     let (left, right) = (ui::measure_view::panel_cols(user.show()), (150, key.x1));
     let mut boxes: Vec<Rect> = Vec::new();
-    if scope_core::decode_menu::is_on(user.decode()) {
+    if scope_core::decode::menu::is_on(user.decode()) {
         boxes.push((
             ui::decode_view::panel_end(user.decode(), state.idle) + 1,
             ui::cursor::COL_MAX,

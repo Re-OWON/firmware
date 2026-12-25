@@ -500,7 +500,7 @@ fn fft_export(
 /// the jump puts the selected frame in the screen centre (App::list_jump). Its own frame; no done page = the key is ignored.
 #[inline(never)]
 pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act) {
-    use scope_core::decode_table::Move;
+    use scope_core::decode::table::Move;
     use ui::menu::Act;
     let Work { acq, ui, usb, files, .. } = w;
     if a == Act::DecodeExport {

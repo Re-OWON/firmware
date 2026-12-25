@@ -94,7 +94,7 @@ fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
         // idle reason
         overlay: reply::SetupOverlay {
             decode: st.stored_decode().0,
-            decode_why: scope_core::decode_job::Idle::word(acq.decode.idle()),
+            decode_why: scope_core::decode::job::Idle::word(acq.decode.idle()),
             show: st.show(),
             measures: st.measures(),
             measure_source: st.measure_source().index(),

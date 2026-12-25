@@ -2,9 +2,10 @@
 //!
 //! One row of 14 pixel rows (`ROW_TOP..=ROW_BOTTOM` = 179..192) across the trace area: the protocol label ("UART 9600
 //! 8N1", "I2C", "SPI Rise MSB", "CAN 125k", "LIN 9600") at the row's left end, then per decoded entry one box with angled
-//! (chamfered) ends over its time span, in MAGENTA; the entry as text inside (`decode_text::entry_text`: "41" / "A" / "65"
-//! per the Format item, "S" / "P" / "50W" / "100" / "BRK" ... by kind) when the box is wide enough, else only the box; an
-//! entry with any fault (parity, framing, NAK, stuff, CRC ...) is drawn red (box and text).
+//! (chamfered) ends over its time span, in MAGENTA; the entry as text inside
+//! (`decode::text::entry_text`: "41" / "A" / "65" per the Format item, "S" / "P" / "50W" / "100" /
+//! "BRK" ... by kind) when the box is wide enough, else only the box; an entry with any fault
+//! (parity, framing, NAK, stuff, CRC ...) is drawn red (box and text).
 //!
 //! Label over the data: the held decode covers the whole window, so a box can start
 //! anywhere, the left edge included. The label (and the idle reason after it) is drawn last on its own panel: the band
@@ -18,18 +19,18 @@
 //! row at 179..192 would overlap the list popup (TODO_later); the decision here: closed menu only.
 //!
 //! Which decoded bytes and where: `Entry` start / end are sample indices of the shown window, 0 = its first sample at the
-//! first plot column (scope-core decode_job: the decode read starts at the window's first sample, the decoder counts from
-//! 0, `run_end` shifts by take::Plan::decode_skip back to window samples); the caller passes the window's samples per
-//! plot column (x 256, decode_job::per_px_q8), so the same draw serves any window of the record.
+//! first plot column (scope-core decode::job: the decode read starts at the window's first sample,
+//! the decoder counts from 0, `run_end` shifts by take::Plan::decode_skip back to window samples);
+//! the caller passes the window's samples per plot column (x 256, decode::job::per_px_q8), so the
+//! same draw serves any window of the record.
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, hline, rect, text, text_width};
 use crate::menu::Menu;
 use crate::text::Text24;
 use crate::{Code, Frame, carbon};
-use scope_core::decode_job::Idle;
-use scope_core::decode_menu::{self, DecodeOptions};
-use scope_core::decode_text;
-use scope_core::decode_uart::{Entry, Fault};
+use scope_core::decode::job::Idle;
+use scope_core::decode::uart::{Entry, Fault};
+use scope_core::decode::{self, menu::DecodeOptions};
 
 /// The bus row (14 rows).
 pub const ROW_TOP: i32 = 179;
@@ -67,7 +68,7 @@ pub fn view<'a>(
 ) -> DecodeView<'a> {
     let o = u.decode();
     DecodeView {
-        options: (decode_menu::is_on(o) && !m.is_open()).then_some(o),
+        options: (decode::menu::is_on(o) && !m.is_open()).then_some(o),
         entries,
         idle,
         per_px_q8,
@@ -105,7 +106,7 @@ pub fn panel_end(o: DecodeOptions, idle: Option<Idle>) -> i32 {
 /// The protocol label of the options `o`.
 fn label_text(o: DecodeOptions) -> Text24 {
     let mut label = Text24::new();
-    let _ = decode_text::label(&mut label, o);
+    let _ = decode::text::label(&mut label, o);
     label
 }
 
@@ -126,7 +127,7 @@ fn draw_row(
 ) {
     let label = label_text(o);
     let panel_end = label_end(label.as_str(), reason);
-    let fmt = decode_menu::format(o);
+    let fmt = decode::menu::format(o);
     for e in entries {
         let (x0, x1) = (col(e.start, per_px_q8), col(e.end(), per_px_q8));
         if x0 > COL_MAX {
@@ -143,7 +144,7 @@ fn draw_row(
             continue;
         }
         let mut t = Text24::new();
-        let _ = decode_text::entry_text(&mut t, e, fmt);
+        let _ = decode::text::entry_text(&mut t, e, fmt);
         let w = text_width(t.as_str());
         if x1 - v0 + 1 >= w + 6 {
             text(

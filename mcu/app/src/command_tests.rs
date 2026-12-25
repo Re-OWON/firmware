@@ -1024,7 +1024,7 @@ fn restarted(st: crate::command::SavedState) -> App {
 /// A saved serial trigger comes back with its protocol: CAN ID 0x123 stays CAN ID 0x123.
 #[test]
 fn can_id_trigger_survives_a_restart() {
-    use scope_core::decode_menu::{Protocol, protocol, with_protocol};
+    use scope_core::decode::menu::{Protocol, protocol, with_protocol};
     use ui::menu::Setting;
     let mut u = UserSettings::new();
     u.set_decode(with_protocol(u.decode(), Protocol::Can));
@@ -1049,7 +1049,7 @@ fn can_id_trigger_survives_a_restart() {
 /// (the power-on ones at the boot, the current ones at the recall of such a slot).
 #[test]
 fn record_without_decode_options_loads_unchanged() {
-    use scope_core::decode_menu::{DEFAULT, Protocol, with_protocol};
+    use scope_core::decode::menu::{DEFAULT, Protocol, with_protocol};
     use settings::{Context, Saved, SlotOp, Slots, State, decode, encode};
     use ui::menu::{SETTINGS, Setting, appended_values, saved_form};
     const OLD: usize = Setting::DecodeLo as usize;

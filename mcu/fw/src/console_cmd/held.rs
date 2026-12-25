@@ -18,9 +18,9 @@ pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState
     let (entries, _) = acq.decode.entries();
     let (live, age) = acq.decode.live_stats(ms);
     out.say(reply::decode_status(&reply::DecodeStatus {
-        on: scope_core::decode_menu::is_on(o),
+        on: scope_core::decode::menu::is_on(o),
         held,
-        done: phase == scope_core::decode_job::Phase::Done,
+        done: phase == scope_core::decode::job::Phase::Done,
         n: entries.len() as u32,
         state: phase.tag(),
         why: acq.decode.why(want.err()),
@@ -29,11 +29,11 @@ pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState
         takes: st.takes,
         live,
         age,
-        err: entries.iter().filter(|e| e.fault != scope_core::decode_uart::Fault::None).count()
+        err: entries.iter().filter(|e| e.fault != scope_core::decode::uart::Fault::None).count()
             as u32,
-        baud: scope_core::decode_menu::bus_rate(o),
-        input: scope_core::decode_menu::input_name(o),
-        proto: scope_core::decode_menu::protocol(o),
+        baud: scope_core::decode::menu::bus_rate(o),
+        input: scope_core::decode::menu::input_name(o),
+        proto: scope_core::decode::menu::protocol(o),
         first: &entries[..entries.len().min(16)],
     }));
 }

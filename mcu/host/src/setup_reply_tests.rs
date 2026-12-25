@@ -87,7 +87,7 @@ const ALL_OF_SETUP: &str = "SETUP tb 15 running true sweep Auto trig 1 lv -33 ch
 #[test]
 fn every_name_of_the_setup_text_is_read() {
     use scope_core::acq::{Depth, Slope, Sweep};
-    use scope_core::decode_job::Idle;
+    use scope_core::decode::job::Idle;
     use scope_core::{fe::Coupling, start::AcqMode};
     let with = |from: &str, to: &str| {
         assert!(ALL_OF_SETUP.contains(from), "{from}");
@@ -118,11 +118,11 @@ fn every_name_of_the_setup_text_is_read() {
 }
 
 /// The decode job's idle reason `Idle::Rate` (the timebase is too slow for the bus rate) is a
-/// word the firmware sends in `SETUP?` (scope-core decode_job.rs `Idle::word`): the reply is read,
+/// word the firmware sends in `SETUP?` (scope-core decode/job.rs `Idle::word`): the reply is read,
 /// not refused.
 #[test]
 fn why_rate_of_the_setup_text_is_read() {
-    use scope_core::decode_job::Idle;
+    use scope_core::decode::job::Idle;
     let text = format!("{} {TEXT2}", ALL_OF_SETUP.replace("why peak", "why rate"));
     assert_eq!(setup_of_reply(&text).unwrap().idle, Some(Idle::Rate));
 }

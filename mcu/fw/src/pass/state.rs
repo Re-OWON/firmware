@@ -143,7 +143,7 @@ pub(crate) struct Work<'a> {
 /// Acquisition owner: the user's setup, the running acquisition, measurements, autoset, self-cal, shadow loop.
 pub(crate) struct AcqState {
     /// The decode job (fw shadow::DECODE); fed by the loop runs' decode reads (pass::shadow)
-    pub(crate) decode: &'static mut scope_core::decode_job::DecodeJob,
+    pub(crate) decode: &'static mut scope_core::decode::job::DecodeJob,
     /// The application state (app::command::App): the user's setup (every acquisition start uses it, the saver
     /// records it), the setup of the running acquisition (None = not started: no read-out access), the last measurement
     /// per channel, the running AUTO key passes, the Trigger Center wait, the screen mode, the DMM link request, the
@@ -418,7 +418,7 @@ pub(crate) struct Owners {
     pub(crate) diag: MaybeUninit<DiagState>,
     /// The held-record decode job (written in place by `boot::init_decode`, so the static stays in.bss and
     /// no install temp lands on the boot stack); `AcqState::decode` borrows it (main loop only)
-    pub(crate) decode: MaybeUninit<scope_core::decode_job::DecodeJob>,
+    pub(crate) decode: MaybeUninit<scope_core::decode::job::DecodeJob>,
     pub(crate) usb: MaybeUninit<UsbState>,
     pub(crate) console: MaybeUninit<Console>,
 }

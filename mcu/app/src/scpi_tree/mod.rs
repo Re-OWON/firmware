@@ -52,7 +52,8 @@ const FUNCTIONS: &[&str] = &[
     "X2",
     // The file slots (Type ARB1..ARB8 = ARB1.CSV.. ARB8.CSV in the drive's root)
     "FILE1", "FILE2", "FILE3", "FILE4", "FILE5", "FILE6", "FILE7", "FILE8",
-    // The serial test frames (Type UART, LIN, CAN = 24..26: decode_patterns uart_4b, LIN good, CAN good)
+    // The serial test frames (Type UART, LIN, CAN = 24..26: decode::patterns uart_4b, LIN good, CAN
+    // good)
     "UART", "LIN", "CAN",
     // Kind::Dc, after the Types (its Kind::ALL index is 5, which the Type numbers use)
     "DC",

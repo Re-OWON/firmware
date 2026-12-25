@@ -5,7 +5,7 @@
 //! `RATE_DIV` gives the exact divider of the 125 MHz sample clock.
 //! The trigger thresholds are the level and, `TRIG_HYST` before it, the re-arm level. They saturate
 //! to the signed 8-bit range of the ADC: a wrapped one would trigger at the wrong level.
-use crate::decode_menu::PackedOptions;
+use crate::decode::menu::PackedOptions;
 
 /// Number of timebase steps.
 pub const TIMEBASES: usize = 35;

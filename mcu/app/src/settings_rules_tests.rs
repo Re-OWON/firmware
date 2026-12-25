@@ -8,7 +8,7 @@ use crate::command::{Command, FftView, Start};
 use crate::command_tests::Unit;
 use crate::controls::NO_MEANS;
 use scope_core::acq::{Depth, TrigKind};
-use scope_core::decode_menu::DecodeItem;
+use scope_core::decode::menu::DecodeItem;
 use scope_core::fft::{Fft, Source};
 use ui::menu::{Key, Setting, UserSettings};
 use ui::refs::RefMenuWrite;

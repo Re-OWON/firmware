@@ -389,7 +389,7 @@ mod tests {
             relative: false,
             level: 0,
             qual: TrigQual::EDGE,
-            decode: scope_core::decode_menu::PackedOptions::ZERO,
+            decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
         .regs()
         .write(&mut bus);
@@ -427,7 +427,7 @@ mod tests {
             relative: false,
             level: 0,
             qual,
-            decode: scope_core::decode_menu::PackedOptions::ZERO,
+            decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
         .regs()
         .write(&mut bus);
@@ -441,7 +441,7 @@ mod tests {
     /// bit period replace the edge ones; I2C also writes the other channel's thresholds.
     #[test]
     fn serial_rows_are_written_before_the_type() {
-        use scope_core::decode_menu::{self as dm, Protocol};
+        use scope_core::decode::menu::{self as dm, Protocol};
         use scope_core::serial_rows::serial_rows;
         // A recording bus instead of the RegFile: the order of every write counts.
         #[derive(Default)]
@@ -466,7 +466,7 @@ mod tests {
             relative: false,
             level: 0,
             qual,
-            decode: scope_core::decode_menu::PackedOptions::new(uart),
+            decode: scope_core::decode::menu::PackedOptions::new(uart),
         }
         .regs()
         .write(&mut bus);
@@ -492,7 +492,7 @@ mod tests {
             relative: false,
             level: 0,
             qual,
-            decode: scope_core::decode_menu::PackedOptions::new(i2c),
+            decode: scope_core::decode::menu::PackedOptions::new(i2c),
         }
         .regs()
         .write(&mut bus);
@@ -511,7 +511,7 @@ mod tests {
             relative: false,
             level: 0,
             qual: TrigQual::EDGE,
-            decode: scope_core::decode_menu::PackedOptions::ZERO,
+            decode: scope_core::decode::menu::PackedOptions::ZERO,
         }
         .regs()
         .write(&mut bus);
@@ -537,7 +537,7 @@ mod tests {
     /// A CAN standard ID writes the CAN framing (0x48 [14:13] = 1).
     #[test]
     fn can_writes_the_can_framing() {
-        use scope_core::decode_menu::{self as dm, Protocol};
+        use scope_core::decode::menu::{self as dm, Protocol};
         #[derive(Default)]
         struct Rec(std::vec::Vec<(u8, u16)>);
         impl regs::Bus for Rec {
@@ -559,7 +559,7 @@ mod tests {
             relative: false,
             level: 0,
             qual,
-            decode: scope_core::decode_menu::PackedOptions::new(can),
+            decode: scope_core::decode::menu::PackedOptions::new(can),
         }
         .regs()
         .write(&mut bus);
@@ -590,7 +590,7 @@ mod tests {
                 relative: false,
                 level: 0,
                 qual,
-                decode: scope_core::decode_menu::PackedOptions::ZERO,
+                decode: scope_core::decode::menu::PackedOptions::ZERO,
             }
             .regs()
             .write(&mut bus);

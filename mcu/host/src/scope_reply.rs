@@ -6,7 +6,7 @@ use console::reply::fields::{BadWord, Fields, Rows, Source, of_record};
 use console::reply::keys::{ImagePanel, Setup2, Setup3};
 use scope_core::acq::{Depth, Slope, Sweep};
 use scope_core::channel::ChannelId;
-use scope_core::decode_job::Idle;
+use scope_core::decode::job::Idle;
 use scope_core::fe::Coupling;
 use scope_core::fft::{Fft, Peak, RunPeak, Size, Source as FftSource, Window};
 use scope_core::refwave::SLOTS;
@@ -367,11 +367,11 @@ impl ScopeState {
                 user.set(c, option);
             }
             "dec" => {
-                user.set_decode(scope_core::decode_menu::DecodeOptions::unpack(v.num()?));
+                user.set_decode(scope_core::decode::menu::DecodeOptions::unpack(v.num()?));
             }
             "why" => {
                 let word = v.next()?;
-                // every `Idle` the firmware names in `SETUP?` (decode_job.rs `Idle::word`)
+                // every `Idle` the firmware names in `SETUP?` (decode/job.rs `Idle::word`)
                 let reasons = [
                     Idle::Off,
                     Idle::LoopHold,

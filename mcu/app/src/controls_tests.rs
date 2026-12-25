@@ -650,7 +650,7 @@ fn ac_trigger_level_counts_from_the_running_mean() {
 #[test]
 fn serial_level_reference_is_the_engine_lane() {
     use scope_core::acq::{TrigKind, TrigQual};
-    use scope_core::decode_menu::{self as dm, Protocol};
+    use scope_core::decode::menu::{self as dm, Protocol};
     let mut s = Setup::default();
     s.ch[0].pos = 25;
     s.ch[1].pos = -10;

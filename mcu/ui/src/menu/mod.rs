@@ -13,7 +13,7 @@ use crate::{Code, Frame, carbon};
 use scope_core::acq::{TRIG_BANDS, TRIG_HOLDOFFS, TRIG_TIMES, TrigKind, trig_time_ns};
 use scope_core::bode::BodeItem;
 use scope_core::channel::ChannelId;
-use scope_core::decode_menu::DecodeItem;
+use scope_core::decode::menu::DecodeItem;
 
 /// The saved option values and their rules are model items (scope_core::user, R3); their old paths stay.
 pub use scope_core::user::{

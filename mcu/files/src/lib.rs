@@ -19,7 +19,7 @@
 //! - `refs::RefIo`: Save -> Reference (SYSTEM/NREF.BIN slots, settings::nref) and its Display On / REF? reads.
 //!
 //! No path to `ui`: what a file shares with the screen is in `scope-core` (`file_result`, `ref_shown`,
-//! `measure::TYPE_NAMES`, `decode_table::csv_entry`) and in `dmm::text`.
+//! `measure::TYPE_NAMES`, `decode::table::csv_entry`) and in `dmm::text`.
 #![no_std]
 #![forbid(unsafe_code)]
 

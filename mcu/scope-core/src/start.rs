@@ -9,7 +9,7 @@ pub use crate::acq::AcqMode;
 use crate::acq::{self, Acq, Depth, Slope, Trig, TrigKind, TrigQual};
 use crate::channel::ChannelId;
 
-use crate::decode_menu::PackedOptions;
+use crate::decode::menu::PackedOptions;
 use crate::fe::{Channel, Coupling};
 
 use crate::window::{Render, Samples, TakenRecord, Window};
@@ -447,7 +447,7 @@ pub fn same_record(setup: &Setup, gen: u32, now: Option<&Setup>, now_gen: u32) -
 mod tests {
     use super::*;
     use crate::acq::SerialValue;
-    use crate::decode_menu::{self as dm, DecodeItem, Protocol};
+    use crate::decode::menu::{self as dm, DecodeItem, Protocol};
 
     /// CH1 pos 25, CH2 pos 0, Source CH1, level 12 px, trigger type Serial with decode options `o`.
     fn serial_setup(o: dm::DecodeOptions) -> Setup {

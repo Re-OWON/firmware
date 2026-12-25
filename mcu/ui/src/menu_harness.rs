@@ -128,7 +128,7 @@ impl Menu {
         menu::advance_file_number(&mut self.user);
     }
 
-    pub(crate) fn decode(&self) -> scope_core::decode_menu::DecodeOptions {
+    pub(crate) fn decode(&self) -> scope_core::decode::menu::DecodeOptions {
         self.user.decode()
     }
 

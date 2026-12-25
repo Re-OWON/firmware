@@ -1206,8 +1206,8 @@ mod tests {
     /// The decode job holds a done 64K UART record with an event list (its first entry selected).
     fn list_a_decoded_record(h: &mut Harness) {
         use scope_core::acq::Depth;
-        use scope_core::decode_job::{DecodeJob, Key};
-        use scope_core::decode_menu::{DEFAULT, DecodeItem};
+        use scope_core::decode::job::{DecodeJob, Key};
+        use scope_core::decode::menu::{DEFAULT, DecodeItem};
         use scope_core::window::{Mode, Window};
         const RATE: u32 = 1_000_000;
         let lvl = |b: bool| i16::from(if b { 50i8 } else { -50 }) as u16;

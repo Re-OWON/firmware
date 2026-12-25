@@ -81,7 +81,8 @@ acts! {
     BodeStop,
     /// The decode event list (Measure > Decode page 2 List On) takes the arrows: Up / Down one row, Left / Right one
     /// page (64 rows), Left + Right jumps the window to the selected frame (its first sample in the screen centre).
-    /// The fw moves `Menu::list_cursor` within the job's entry count (decode_table::Cursor::moved).
+    /// The fw moves `Menu::list_cursor` within the job's entry count
+    /// (decode::table::Cursor::moved).
     ListUp,
     ListDown,
     ListPageUp,
@@ -211,7 +212,7 @@ impl From<Event> for KeyResult {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Field {
     Fft(scope_core::fft::MenuItem),
-    Decode(scope_core::decode_menu::DecodeItem),
+    Decode(scope_core::decode::menu::DecodeItem),
     /// Measure > Auto > Show: Off / On / Stats / All (`UserSettings::show`, not saved beyond MeasureOn).
     Show,
     /// CH1 / CH2 page 2 Math: Off / A+B / A-B / AxB / LPF1 / LPF2 (`UserSettings::math`, not saved): the Math trace owns
@@ -639,7 +640,7 @@ static COLD_DECODE_MODBUS_PAGES: [[Item; 4]; 2] =
     decode_menu_pages!("Input", CH_SRC, Item::Sub { title: "Setup", menu: &DECODE_SETUP_MODBUS });
 static DECODE_MODBUS: MenuDef =
     MenuDef { id: MenuId::DecodeModbus, name: "Decode", pages: &COLD_DECODE_MODBUS_PAGES };
-/// The Decode menus by protocol (`scope_core::decode_menu::Protocol` discriminant).
+/// The Decode menus by protocol (`scope_core::decode::menu::Protocol` discriminant).
 pub static DECODE_MENUS: [&MenuDef; 9] = [
     &MEASURE_DECODE,
     &DECODE_I2C,
@@ -678,11 +679,11 @@ pub(crate) static DECODE_OFF: MenuDef = MenuDef {
 
 /// The Decode menu for options `o`: `DECODE_OFF` while the on bit is clear (also for an old saved off + LIN value), else the
 /// menu of the protocol in use.
-pub fn decode_def(o: scope_core::decode_menu::DecodeOptions) -> &'static MenuDef {
-    if scope_core::decode_menu::DecodeItem::Decode.get(o) == 0 {
+pub fn decode_def(o: scope_core::decode::menu::DecodeOptions) -> &'static MenuDef {
+    if scope_core::decode::menu::DecodeItem::Decode.get(o) == 0 {
         &DECODE_OFF
     } else {
-        DECODE_MENUS[scope_core::decode_menu::protocol(o) as usize]
+        DECODE_MENUS[scope_core::decode::menu::protocol(o) as usize]
     }
 }
 
@@ -774,7 +775,7 @@ static DECODE_SETUP_MODBUS: MenuDef = MenuDef {
 
 /// LIN: the first 8 of the list (bit 14 is the SPI order there).
 static DEC_BAUD_NAMES_LIN: &[&str] = DEC_BAUD_NAMES.split_at(8).0;
-/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode_menu::BAUDS`). A named static (not a
+/// UART / Modbus: the LIN list, then 230400 .. 2M (`decode::menu::BAUDS`). A named static (not a
 /// const) so the names are one read-only table that fw/memory.x places cold (`DEC_BAUD_NAMES*`; the
 /// strings follow in the cold link order): read only while a Decode menu is open.
 static DEC_BAUD_NAMES: [&str; 16] = [
@@ -1422,8 +1423,8 @@ pub const LOG_STOP: Item =
 /// takes its place, or Empty (hidden). The one place of these rules; an item without a rule is
 /// always shown (the fw acts on each of them, test `no_menu_item_whose_setting_has_no_fw_reader`).
 fn shown_item(item: &Item, u: &UserSettings) -> Item {
-    use scope_core::decode_menu::Protocol as P;
-    let protocol = || scope_core::decode_menu::protocol(u.decode());
+    use scope_core::decode::menu::Protocol as P;
+    let protocol = || scope_core::decode::menu::protocol(u.decode());
     let shown = match *item {
         // Hold = Mask: On fail in place of Hor Center (the page has no free slot).
         Item::Action { act: Act::HorCenter, .. }

@@ -801,7 +801,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // >= 3 table cycles (no record done), then the row_cmd_force sequence (take, force, STATUS,
     // pops) proves the record ran and shows the frames it saw. Headers: '# ser uart period T frame
     // F want b1 [b2]', '# ser stim m1 m2 ..' (messages of the table, bytes joined by '+').
-    use scope_core::decode_menu::{self as dm, DecodeItem};
+    use scope_core::decode::menu::{self as dm, DecodeItem};
     use scope_core::serial_rows::{SerialValue, bit_period, serial_rows, trigger_rows};
     let uart = DecodeItem::Baud.put(dm::with_protocol(dm::DEFAULT, dm::Protocol::Uart), 7);
     assert_eq!(dm::baud(uart), 115_200);
@@ -1318,13 +1318,13 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
 fn serial_trigger(
     s: scope_core::start::Setup,
     v: scope_core::acq::SerialValue,
-    opts: scope_core::decode_menu::DecodeOptions,
+    opts: scope_core::decode::menu::DecodeOptions,
 ) -> scope_core::start::Setup {
     use scope_core::acq::{TrigKind, TrigQual};
     scope_core::start::Setup {
         sweep: Sweep::Normal,
         trig_qual: TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }.with_serial_value(v),
-        trig_decode: scope_core::decode_menu::PackedOptions::new(opts),
+        trig_decode: scope_core::decode::menu::PackedOptions::new(opts),
         ..s
     }
 }
