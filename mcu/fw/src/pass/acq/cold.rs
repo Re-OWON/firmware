@@ -29,6 +29,7 @@ pub(super) fn tasks_reboot(
     rescue: bool,
 ) {
     let mut kick = hw.time().kick();
-    files.flush_now(&mut hw.store().drive(&mut kick, disk));
+    // the reset follows: no end of a log to tell
+    let _ = files.flush_now(&mut hw.store().drive(&mut kick, disk));
     crate::usb::reboot(&hw.gpiob, &mut kick, rescue);
 }

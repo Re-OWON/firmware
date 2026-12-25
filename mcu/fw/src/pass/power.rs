@@ -35,7 +35,11 @@ pub(crate) fn pass_power(
     if low_battery_due || verdict != app::flashwin::PowerOff::Refused {
         // the log, a running save and the settings are ended before the power drops
         let Io { time, store, .. } = hw.io();
-        w.files.flush_now(&mut store.drive(&mut time.kick(), &mut w.usb.disk));
+        let log_end = w.files.flush_now(&mut store.drive(&mut time.kick(), &mut w.usb.disk));
+        // the unit can stay on (USB supply): the end of the log is told (the menu offers Start)
+        if let Some((note, source)) = log_end {
+            crate::pass::files::log_end(w.acq, w.ui, source, note, time.uptime.ms32());
+        }
         if verdict == app::flashwin::PowerOff::Restart && !low_battery_due {
             // slot A without an image: the power key restarts the update step (`pass::fpga_update::finish`)
             w.pending.reboot_at = Some(now);
