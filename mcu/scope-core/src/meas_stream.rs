@@ -1009,6 +1009,42 @@ mod tests {
         assert!(missed.is_empty(), "{missed:?}");
     }
 
+    /// The same sines whose mean high or low width is not half the period, within 2 % of the
+    /// period, or whose duty is not 50 % within 2 %.
+    fn noisy_sine_widths_missed(time: impl Fn(&dyn Fn(f64) -> f64) -> TimingResult) -> Vec<String> {
+        let mut missed = Vec::new();
+        for period in [40.0, 60.0, 100.0, 170.0, 300.0, 520.0, 900.0] {
+            let sine = |t: f64| (20.0 * (2.0 * PI * t / period).sin()).round();
+            let t = time(&|t| sine(t) + noise_of_4_codes(t as usize));
+            let part = |widths: Option<Sums>| {
+                widths.and_then(|w| w.mean()).map_or(0.0, |w| w as f64 / SUB as f64 / period)
+            };
+            let duty = t.duty_permille().map_or(0.0, |d| f64::from(d) / 1000.0);
+            let got = [part(t.high_widths()), part(t.low_widths()), duty];
+            if got.iter().any(|x| (x - 0.5).abs() > 0.02) {
+                missed.push(format!("period {period}: high, low, duty {got:.3?}"));
+            }
+        }
+        missed
+    }
+
+    /// The parts that noise makes at the slow edges do not shorten the widths.
+    #[test]
+    fn noisy_sine_shows_its_widths_and_duty() {
+        let missed = noisy_sine_widths_missed(|f| {
+            let x: Vec<i8> = (0..4000).map(|n| f(f64::from(n)) as i8).collect();
+            measure(&x).1.unwrap()
+        });
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// The same sines as PEAK records.
+    #[test]
+    fn noisy_sine_of_peak_pairs_shows_its_widths_and_duty() {
+        let missed = noisy_sine_widths_missed(|f| peak_record(4000, f).1);
+        assert!(missed.is_empty(), "{missed:?}");
+    }
+
     /// The short pulses of a pulse train swing from 10 % to 90 %: they are edges of the signal, not
     /// of noise, however long the other pulses are.
     #[test]
