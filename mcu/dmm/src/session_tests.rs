@@ -672,3 +672,25 @@ fn restart_after_reload_resumes_the_function_a_set_asked_for() {
     let _ = d.restart_after_reload().unwrap();
     assert_eq!(d.resume.map(|r| (r.target.func, r.range)), Some((Func::Dcv, Some(2))));
 }
+
+/// The function a `:DMM` set asked for counts until the frames after its own keys: the RANGE presses
+/// of a range goal that follow do not renew it, so a switch the chip refused stops counting.
+#[test]
+fn a_range_goal_does_not_renew_the_function_asked_for() {
+    use crate::{Input, State};
+    let ohm = State { func: Func::Ohm, input: Input::Res };
+    let mut d = running();
+    d.frame(&dcv(1234, false));
+    assert!(d.queue_set(crate::mode_plan(), Some(ohm)));
+    assert!(d.next_plan(false).is_some(), "the switch keys run");
+    assert!(d.next_plan(false).is_none(), "the link is idle again: the keys are sent");
+    d.set_range_goal(Some(RangeGoal { index: 3, presses: GOAL_PRESSES, wait: 0 }));
+    let mut presses = 0;
+    for _ in 0..=SWITCH_SETTLE_FRAMES {
+        // the chip refused the switch: the frames still show DC V
+        d.frame_in(&dcv(1234, false));
+        presses += usize::from(d.next_plan(false).is_some());
+    }
+    assert_eq!(presses, 2, "range presses went out while the frames settled");
+    assert_eq!(d.switching_to(), None);
+}
