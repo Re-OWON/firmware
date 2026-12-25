@@ -200,7 +200,7 @@ def structure_trees(tree):
 
 
 def selftest(cg):
-    with tempfile.TemporaryDirectory(prefix='code_gate_') as top:     # removed at the end, on PASS and on FAIL
+    with tempfile.TemporaryDirectory(prefix='code_gate_') as top:
         return selftest_in(cg, top)
 
 
