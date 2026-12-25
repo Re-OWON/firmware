@@ -253,8 +253,7 @@ impl RefIo {
     /// Boot only, before USB connects (may create SYSTEM/NREF.BIN), right after Saver::open with the same lent MSC
     /// block. No store: every Display On / Save / `REF?` names the cause (`Missing`): no flash, a drive that does not
     /// mount, no room to create the file, a file of another size. The drive and the file stay as found.
-    // Cold (boot only): own section, kept out of the fast-flash hot patterns (fw memory.x).
-    #[unsafe(link_section = ".text.slow.ref_open")]
+    // Cold (boot only): placed by the cold block of fw memory.x (RefIo fns, symbol-specific).
     #[inline(never)]
     pub fn open(&mut self, drive: &mut impl Lend, buf: &mut fat::Sector) {
         let opened = if drive.present() {
@@ -284,16 +283,14 @@ impl RefIo {
 
     /// Reference > Display = the mask bit of Reference > Target: after a Target change, after every menu value replace
     /// (recall, Default, Factory, SCPI) and at boot; a "No waveform saved" line of another slot ends here.
-    #[unsafe(link_section = ".text.slow.ref_sync_menu")]
-    #[inline(never)]
     /// Returns the Display write (the caller applies it: `App::apply_ref_menu`).
+    #[inline(never)]
     pub fn sync_menu(&mut self, u: &UserSettings) -> RefMenuWrite {
         self.shown.sync_menu(u)
     }
 
     /// The menu bar closed by the menu time (main loop, Menu::tick): the "No waveform saved" line ends with it (block
     /// review; a key that leaves the Reference menu goes through `RefIo::key_event`).
-    #[unsafe(link_section = ".text.slow.ref_menu_closed")]
     #[inline(never)]
     pub fn menu_closed(&mut self) {
         self.shown.menu_seen(false); // the caller redraws (the bar closed)
@@ -301,9 +298,8 @@ impl RefIo {
 
     /// After every FPGA image load (RELOAD) and at boot: nothing shown, ref_show = 0 written once (only on
     /// this map's image: another image has no REF registers there), a pending Save dropped, the menu re-synced.
-    #[unsafe(link_section = ".text.slow.ref_image_loaded")]
-    #[inline(never)]
     /// Returns the Display write (the caller applies it).
+    #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn image_loaded(&mut self, fpga: &mut impl Bus, u: &UserSettings) -> RefMenuWrite {
         self.save = None;
@@ -316,7 +312,6 @@ impl RefIo {
     /// The result says whether the drive or the FPGA REF layer was accessed (LOOP? exempt pass),
     /// whether the screen changed, and carries the Display write of the re-sync (the caller applies
     /// it).
-    #[unsafe(link_section = ".text.slow.ref_key_event")]
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn key_event(
@@ -352,7 +347,6 @@ impl RefIo {
     /// Display On of `slot` (also the end of a Save): load the slot from NREF.BIN into the lent block, upload
     /// its words from there (refwave::upload) and set its mask bit; nothing found -> the bit stays 0 and the info
     /// line says why.
-    #[unsafe(link_section = ".text.slow.ref_show_slot")]
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn show_slot(&mut self, slot: usize, drive: &mut impl Lend, fpga: &mut impl Bus) {
@@ -440,7 +434,6 @@ impl RefIo {
 
     /// Save -> Reference pressed (the low-battery and host-writing guards passed, main.rs): the save of the Target
     /// slot waits for `poll_save`. false = refused (the read-out is taken), nothing waits.
-    #[unsafe(link_section = ".text.slow.ref_request_save")]
     #[inline(never)]
     #[must_use]
     pub fn request_save(&mut self, u: &UserSettings, ms: u32, readout: &'static ReadOut) -> bool {
@@ -465,7 +458,6 @@ impl RefIo {
     /// the Display On path of that slot.
     /// Returns how the save ended (None = still waiting or none pending; Some: the caller redraws),
     /// with the Display write when the saved slot was shown (the caller applies it).
-    #[unsafe(link_section = ".text.slow.ref_poll_save")]
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn poll_save(
@@ -541,7 +533,6 @@ impl RefIo {
     /// `words` (Shadow::compare_bufs; no run starts while they live; the SHADOW? compare). Err when
     /// the arena is not free (Shadow::ref_arena) or the drive cannot be read. A slot whose record
     /// does not decode any more stays None (the compare then shows the difference).
-    #[unsafe(link_section = ".text.slow.ref_words_into_arena")]
     #[inline(never)]
     pub fn ref_words_into_arena<'a>(
         &mut self,
@@ -576,7 +567,6 @@ impl RefIo {
     /// `REF?`: the shown mask, then per slot empty or its NREF.BIN header with the CRC-32 of the 300 words in
     /// the file, up to the first failure. The fw formats `REF mask <hex> [ R<n> - | R<n> format | R<n> lost | R<n> CH<s>
     /// range <r> tb <t> probe <p> crc <hex>]... [ ERR <why>]` from it.
-    #[unsafe(link_section = ".text.slow.ref_query")]
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn query(&mut self, drive: &mut impl Lend) -> RefQuery {
