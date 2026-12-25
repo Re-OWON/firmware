@@ -16,7 +16,7 @@ DAC register in pin order, fpga/verify/cosim/cosim_top.v probe1 default; truth.p
 `A loop` / `A ramp` = the ADC source from here on (RawFpga.adc_source, cosim_top.v adc_loop): loop = both ADC inputs
 play the DAC ((code >> 6) - 128, two's complement, the generator output looped back: a serial frame from the generator table reaches the
 trigger), ramp = the cosim ramp (the power-up source; a list without A ops replays as before).
-The pickle keeps the list text + sha, the lib stamp, every take's streams and take_len, the R reads and the S blocks
+The pickle keeps the list text + sha, the sha of the replayed top (top_sha), the lib stamp, every take's streams and take_len, the R reads and the S blocks
 (`samples`: per S op gap_ns, raw probe1 words, ns since the last write at its first sample, writes before it). Last
 line (conservation):
 'replayed n/n writes, popped m/m samples, sampled k/k dac, list sha S', preceded by 'sim <ns> ns, <evals> evals'.
@@ -74,6 +74,17 @@ def split_words(words, fmt):
 # power-up; READY bound above the auto timeout.
 RAMP = dict(on=1, sh=11, bofs=0, binv=0)
 READY_MAX_NS = 1.5e9
+
+
+def top_sha():
+    """sha256[:16] of the top the lib was built from (run.sh SHA: fpga/build/top/top.v, cwd = the tree root; V3STIM_TOP
+    names another file), None when the file is not there"""
+    path = os.environ.get("V3STIM_TOP", os.path.join("fpga", "build", "top", "top.v"))
+    try:
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()[:16]
+    except OSError:
+        return None
 
 
 def main():
@@ -182,7 +193,7 @@ def main():
         else:
             raise SystemExit("unknown op %r" % (o,))
     with open(out, "wb") as fh:
-        pickle.dump(dict(list=text, list_sha=sha, stim=stim, lib=cosim_new.lib_stamp("s7top"), takes=takes,
+        pickle.dump(dict(list=text, list_sha=sha, top_sha=top_sha(), stim=stim, lib=cosim_new.lib_stamp("s7top"), takes=takes,
                          reads=reads, samples=samples, lcd=lcd, polls=polls, pops=pops), fh)
     # simulated time and Verilator eval calls of the whole list (toolchain/verilator/bench.sh: sim_ns, evals); the line after it stays the conservation line
     print("sim %.0f ns, %d evals" % (f.now(), f.lib.cs_evals()))

@@ -91,7 +91,8 @@
          to both ADC inputs; Normal, CH1, serial type; ser_uart = fw start() one-byte rows, ser_uart2 = two-byte rows
          with the UART pair framing): SERHIT the take completes and its trigger sample lies (T >> 1) + (F - 1) T clocks (docs/33 §2.2 async grid,
          restarted at the last segment's start edge) after the start edge of a frame (message) decoded from the take as the
-         header's want bytes, within T / 4; SERMISS (table without the want message): STATUS done_any 0 after >= 3 table
+         header's want bytes (ser_uart2: the two bytes any gap apart), within T / 4;
+         SERMISS (table without the want message): STATUS done_any 0 after >= 3 table
          cycles, 1 after the force, and the forced take decodes the near-miss frames; rules in ser_rows.
   GEN rows row_gen_* (tests.rs: gen::Upload of a clean-jump staircase, gen::mod_hw, gen::mod_trigger;
          replay.py 'S' DAC samples decoded with gen.py PIN_OF_BIT): GENTABLE (row_gen_table), GENBURST (row_gen_burst),
@@ -118,12 +119,15 @@
   GENNOISE row_gen_noise (staircase + noise level 6): docs/46 row 0x87 [4:2] noise on the docs/42 section 1 output stage; rules in
          noise_rows.
   SERBUS ser_can / ser_i2c / ser_spi (tests.rs bus: frames in a generator table, 'A loop'): the take's own waveform decoded
-         by docs/33 section 2.2 (mode, N, K, framing, T from the list's rows) has the wanted message end at the trigger sample; rules in
-         bus_rows.
+         by docs/33 section 2.2 (mode, N, K, framing, T from the list's rows) has the wanted message end at the trigger sample;
+         SPI pause = more than 4 clock periods or more than 2^20 clocks (8.4 ms; the window start
+         counts as the last edge, a shorter rest before the first edge is undecidable: that edge
+         opens no frame); rules in bus_rows.
   XYDOTS ui_xy (XY view, '# ramp bofs 64'): the dots of docs/38 section 1 computed from the list's rows, drawn over the
          expected frame file (which holds no dots) where the overlay is the colour key; UIFRAME then compares the whole picture.
          Rules in xy_dots.
-Prints one line per row 'ROW <name> <list> PASS|FAIL <detail>'. Last line: VERDICT v3stim-truth PASS|FAIL rows=p/n.
+Prints one line per row 'ROW <name> <list> PASS|FAIL <detail>'. Last line: VERDICT v3stim-truth PASS|FAIL rows=p/n
+top=<sha of the replayed top, 'unknown' for a pickle without it (REPLAY-SHA)>.
 Self-test: python3 -I truth.py --selftest = truth_selftest.py (synthetic pickles per row family; cases listed there).
 Usage: python3 -I fpga/verify/v3stim/truth.py [V3_DIR]"""
 import os
@@ -351,7 +355,9 @@ def judge(dd):
         lane_row(load)
         lane_seq_row(load)
     p = sum(ROWS)
-    print("VERDICT v3stim-truth %s rows=%d/%d" % ("PASS" if ROWS and p == len(ROWS) else "FAIL", p, len(ROWS)))
+    tops = sorted({d.get("top_sha") or "unknown" for d in load.values()})    # replayed top(s)
+    print("VERDICT v3stim-truth %s rows=%d/%d top=%s" % (
+        "PASS" if ROWS and p == len(ROWS) else "FAIL", p, len(ROWS), ",".join(tops) or "unknown"))
     return p == len(ROWS)
 
 
@@ -1424,7 +1430,10 @@ def gen_rows(name, d):
       GENTABLE  every sample is a table level through the docs/42 §1 output stage (gain 0x88, offset 0x8F, levels =
                 the uploaded points, distinct point 0), consecutive levels follow the table order (level j -> j + 1, the
                 last -> point 0), every level seen, every inner run lasts its points x P / 1024 within one sample gap
-                + 1 DAC clock (P = 2^40 / phase step DAC clocks); sample count = the S op's n.
+                + 1 DAC clock (P = 2^40 / phase step DAC clocks), and the point-0 run starts after
+                the first run lie k x P apart over the whole block within one sample gap (total period,
+                2 % off fails);
+                sample count = the S op's n.
     row_gen_burst (+ gen::mod_hw Burst: count N 0x8A, period - 1 0x8B/0x8C DAC clocks, gen_mode 0x87 [1:0] = 1, then the apply
     command 0xA8, docs/42 §2; 'D 2', 'S 2600 8'):
       GENBURST  docs/42 §3: the block starts idle (gate on: no plain playback left), >= 2 complete bursts, each exactly N full cycles in table order from point 0 back to the idle point-0
@@ -1462,10 +1471,18 @@ def gen_rows(name, d):
         order = unknown == 0 and all(y == (x + 1) % g["m"] for x, y in zip(seq, seq[1:]))
         dw = [(j, n * gap, g["dwell"][j]) for j, _, n in runs[1:-1] if j is not None]
         dwell_ok = all(abs(t - want) <= gap + DAC_NS for _, t, want in dw)
-        ok = order and dwell_ok and set(seq) == set(range(g["m"]))
-        row("GENTABLE", name, ok, "%d samples, %d unknown codes, level sequence %s, inner dwell ns %s (want %s)" %
+        # total period: the starts of the point-0 runs after the first run (the first is cut)
+        # lie k x P apart (each start is known to one sample gap, so the span to within one gap):
+        # the n cycles are judged against n x P, not only each dwell
+        st = [i for j, i, _ in runs[1:] if j == 0]
+        span = (st[-1] - st[0]) * gap if len(st) >= 2 else 0
+        want_span = (len(st) - 1) * g["p_ns"]
+        total_ok = len(st) >= 2 and abs(span - want_span) <= gap
+        ok = order and dwell_ok and total_ok and set(seq) == set(range(g["m"]))
+        row("GENTABLE", name, ok, "%d samples, %d unknown codes, level sequence %s, "
+            "inner dwell ns %s (want %s), %d cycles span %.0f ns (want %.0f)" %
             (len(sm[0]["raw"]), unknown, seq[:20], sorted({round(t) for _, t, _ in dw}),
-             sorted({round(x) for x in g["dwell"]})))
+             sorted({round(x) for x in g["dwell"]}), max(len(st) - 1, 0), span, want_span))
     elif name == "row_gen_burst":
         g = gs[0]
         bl, lead, trail, unknown = gen_bursts(g, start_idle=True)
@@ -1570,8 +1587,9 @@ def ser_rows(name, d):
     k = min(range(len(fr)), key=lambda j: abs(t0 - (fr[j][0] + off))) if fr else None
     dev = None if k is None else t0 - (fr[k][0] + off)
     msg = None if k is None or k < len(want) - 1 else got[k - len(want) + 1:k + 1]
-    near = k is not None and all(fr[j][0] - fr[j - 1][0] <= (f + 3) * t * spc for j in range(k - len(want) + 2, k + 1))
-    ok = clean and k is not None and abs(dev) <= tol and msg == want and near
+    # UART pair: after a byte the frame waits without a time limit for the next start edge, so the
+    # bytes of the message may lie any gap apart (a message of one byte is one frame)
+    ok = clean and k is not None and abs(dev) <= tol and msg == want
     row("SERHIT", name, ok, "trigger sample %d: message %s ends %s samples before it (frame start %s + %.1f), deviation %s "
         "(tol %.1f samples = T / 4, T %d clocks, %.4f samples per clock); take frames %s" %
         (t0, None if msg is None else "+".join("--" if b is None else "%02x" % b for b in msg),
@@ -1638,18 +1656,25 @@ def can_frames(data, n, bit, active):
     return out
 
 
-def clocked_frames(data, clock, n, mode, falling):
-    """docs/33 section 2.2 modes 1 (I2C) and 2 (SPI): [(sample index of the n-th clock edge, data states at the n edges)]. I2C: a frame
-    starts (again) where the data falls while the clock stays 1, samples at the rising clock edges. SPI: the first clock edge of the
-    polarity after a pause is sample 0, also inside a frame: more than 4 clock periods from edge to edge. The
-    period is the latest interval that was no pause, or the one after a pause that was a pause too"""
+def clocked_frames(data, clock, n, mode, falling, rest=None):
+    """I2C (mode 1) and SPI (mode 2) frames: [(sample index of the n-th clock edge, data states at
+    the n edges)]. I2C: a frame starts (again) where the data falls while the clock stays 1,
+    samples at the rising clock edges. SPI: the first clock edge of the polarity after a pause is
+    sample 0, also inside a frame. A pause = more than 4 clock periods from edge to edge (the
+    period is the latest interval that was no pause, or the one after a pause that was a pause
+    too; unknown until two edges are in the window) or more than `rest` samples (2^20 clocks =
+    8.4 ms) since the last edge. The window start counts as the last edge before the first one:
+    a rest of more than `rest` from it is a pause for certain, a shorter one is undecidable (the
+    design may or may not have a pause there) and the first edge then opens no frame"""
     out, bits, last, period, paused = [], None, None, None, False
     for i in range(1, len(data)):
         if mode == 1 and data[i - 1] and not data[i] and clock[i - 1] and clock[i]:
             bits = []
         if clock[i] != clock[i - 1]:
             if clock[i] != falling:
-                pause = period is not None and i - last > 4 * period
+                since = i - (0 if last is None else last)
+                pause = (period is not None and last is not None and since > 4 * period) \
+                    or (rest is not None and since > rest)
                 if last is not None and (not pause or paused):
                     period = i - last
                 last, paused = i, pause
@@ -1702,7 +1727,7 @@ def bus_rows(name, d):
         fr = [(x + 0.5, b) for x, b in can_frames(data, n, t * spc, active)]
         tol = t / 4 * spc
     else:
-        fr = clocked_frames(data, clock, n, mode, cfg >> 8 & 1)
+        fr = clocked_frames(data, clock, n, mode, cfg >> 8 & 1, SPI_REST_CLOCKS * spc)
         tol = 2
     pattern, mask = (sum(w.get(r + k, 0) << 16 * k for k in range(4)) for r in (0x40, 0x44))
     msgs = [bus_message(bus, b, active) for _, b in fr]
@@ -1777,6 +1802,8 @@ def acq_rows(name, d):
     row(tag, name, ok, "; ".join(det) or "takes %d (want 2)" % len(tk))
 
 
+SPI_REST_CLOCKS = 1 << 20                   # an SPI clock rest above 2^20 clocks is a pause
+NOISE_LAGS = 8                              # correlation distances judged (1 to 8 DAC clocks)
 NOISE_PEAK, NOISE_SIGMA = 510, 148        # docs/46 row 0x87: level k = +-510 x 2^(k-7) codes, sigma 148 x 2^(k-7)
 
 
@@ -1786,7 +1813,8 @@ def noise_rows(name, d):
     table order, all of them occur, every inner run lasts its dwell within one sample. Residual to that level (docs/46 row 0x87):
     |r| <= 510 x 2^(k-7) + 1, rms = 148 x 2^(k-7) within 10 %, |mean| <= 4 sigma / sqrt n + 1; a new word every DAC clock
     (docs/46 row 0x87 'each new 32-bit word of one 65-bit LFSR', one word per core clock: gen_core.py Noise docstring; core clock = DAC
-    clock: docs/42 Clock domain), and with it |correlation of neighbouring samples| <= 4 / sqrt n (a word held 2 clocks = 0.5)."""
+    clock: docs/42 Clock domain), and with it |correlation at every distance of 1 to 8 samples| <= 4 / sqrt n (a word held 2
+    clocks = 0.5 at 1, noise repeating every 4 clocks +a +a -a -a = -1 at 2)."""
     pts, blocks = gen_list(d["list"])
     sm, lv = d.get("samples", []), gen_levels(pts)
     r = blocks[0]["rows"] if blocks else {}
@@ -1814,13 +1842,15 @@ def noise_rows(name, d):
             if abs(starts[i + 1] - starts[i] - dwell[seq[i]]) > 1]
     mean = sum(res) / n
     rms = (sum((x - mean) ** 2 for x in res) / n) ** 0.5
-    corr = sum((a - mean) * (b - mean) for a, b in zip(res, res[1:])) / n / rms ** 2 if rms else 1.0
+    corrs = [sum((a - mean) * (b - mean) for a, b in zip(res, res[lag:])) / n / rms ** 2 if rms else 1.0
+             for lag in range(1, NOISE_LAGS + 1)]
+    corr = max(corrs, key=abs)
     top = max(map(abs, res))
     ok = order and not slow and top <= peak + 1 and abs(rms / sigma - 1) <= 0.1 and abs(mean) <= 4 * sigma / n ** 0.5 + 1 \
         and abs(corr) <= 4 / n ** 0.5
     row("GENNOISE", name, ok, "level %d, %d samples, %d runs in table order %s, wrong dwells %s; noise max %.0f (<= %.0f), rms %.1f "
-        "(want %.1f +-10 %%), mean %.2f, neighbour correlation %.3f (<= %.3f)" %
-        (k, n, len(seq), order, slow[:4], top, peak + 1, rms, sigma, mean, corr, 4 / n ** 0.5))
+        "(want %.1f +-10 %%), mean %.2f, worst correlation %.3f at distance %d (<= %.3f)" %
+        (k, n, len(seq), order, slow[:4], top, peak + 1, rms, sigma, mean, corr, corrs.index(corr) + 1, 4 / n ** 0.5))
 
 
 def centre_family(name, d, load):

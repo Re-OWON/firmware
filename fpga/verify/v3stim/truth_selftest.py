@@ -551,7 +551,7 @@ def gen_rows_cases():
     """GEN* rows: synthetic DAC streams of the checked-in lists from the docs/42 model: plain playback = table point (phase >>
     30) of the staircase (clean jumps: a segment plays its lower point, gen_core.py weight 0 at jump position 7) through
     gen_stage; burst gate = phase held at 0 outside [start, start + N x P) (docs/42 section 3)"""
-    def case(name, blocks, pts_fix=None, n_cut=0, gain_fix=None, text_fix=None):
+    def case(name, blocks, pts_fix=None, n_cut=0, gain_fix=None, text_fix=None, step_fix=None):
         text = lst(name)
         text = text_fix(text) if text_fix else text
         pts, bl = gen_list(text)
@@ -562,6 +562,7 @@ def gen_rows_cases():
             r = b["rows"]
             step = r[0x84] | r[0x85] << 16 | (r[0x86] & 0xFF) << 32
             gain = r[0x88] if gain_fix is None else gain_fix
+            step = step_fix(step) if step_fix else step
             per, ncyc = (1 << 40) // step, spec.get("ncyc", r.get(0x8A, 0))
             raw = []
             for i in range(b["n"] - (n_cut if not sm else 0)):
@@ -596,6 +597,8 @@ def gen_rows_cases():
     d("table: gain not applied", case("row_gen_table", tb, gain_fix=0xFFFF))
     d("table: played backwards", case("row_gen_table", [dict(phase0=0x1234567890, dir=-1)]))
     d("table: one level 64 codes off", case("row_gen_table", tb, pts_fix=lambda k, v: v + 64 if 384 <= k < 512 else v))
+    dmg.append(only("GENTABLE", "table: frequency 2 % high (every dwell within 2 clocks)",
+                    case("row_gen_table", tb, step_fix=lambda st: st * 102 // 100)))
     d("table: mid code (never on)", case("row_gen_table", [dict(mid=1)]))
     # row_gen_burst: the block starts 2 us = 250 clocks after the gen_mode write (idle), starts one period (625 clocks) apart
     bb = dict(starts=[375, 1000, 1625, 2250])
@@ -685,7 +688,7 @@ def ser_rows_cases():
     """SERHIT / SERMISS: the UART frames of the lists (ser_uart: one byte a7 after a6, 27; ser_uart2: the two bytes a7, 5a),
     period 1085 clocks per bit, 8N1; hit: the message ends where the trigger sample lies (the last frame's start + (T / 2 +
     9 T) x samples per clock before it); miss: the forced take shows the stimulus bytes, never the wanted message"""
-    def hit(name, msgs, shift=0, last_bytes=None):
+    def hit(name, msgs, shift=0, last_bytes=None, pause=0):
         text = lst(name)
         w = list_rows(text)
         h = ser_headers(text)
@@ -697,9 +700,9 @@ def ser_rows_cases():
         # frames back to back (11 cells apart) inside a message, 30 cells between messages, from the last backwards
         pos, k = [], len(flat) - 1
         for m in reversed(msgs):
-            for b in reversed(m):
+            for i, b in reversed(list(enumerate(m))):
                 pos.append((e, b if not last_bytes or k else last_bytes))
-                e -= round(11 * tb)
+                e -= round((11 + (pause if i == 1 else 0)) * tb)
                 k -= 1
             e -= round(19 * tb)
         n = 4000
@@ -716,6 +719,10 @@ def ser_rows_cases():
         return lists_case("ser", {name: (text, [[lane, [100] * 4000]], dict(reads=rd))})[0]
     out = [good("SERHIT", "ser_uart message a7 at the trigger", hit("ser_uart", [[0xA6], [0x27], [0xA7]])),
            good("SERHIT", "ser_uart2 message a7 5a at the trigger", hit("ser_uart2", [[0xA6, 0x5A], [0xA7, 0x5A]])),
+           good("SERHIT", "ser_uart2 message a7 5a with 40 idle cells between the bytes (docs/33: no time limit)",
+                hit("ser_uart2", [[0xA6, 0x5A], [0xA7, 0x5A]], pause=40)),
+           damaged("SERHIT", "ser_uart2 a7 11 with 40 idle cells between the bytes",
+                   hit("ser_uart2", [[0xA6, 0x5A], [0xA7, 0x11]], pause=40)),
            damaged("SERHIT", "ser_uart last byte 27, not a7", hit("ser_uart", [[0xA6], [0x27]])),
            damaged("SERHIT", "ser_uart 12 samples late", hit("ser_uart", [[0xA6], [0x27], [0xA7]], shift=12)),
            damaged("SERHIT", "ser_uart2 message a7 11 (5a missing)", hit("ser_uart2", [[0xA6, 0x5A], [0xA7, 0x11]]))]
@@ -775,7 +782,7 @@ def noise_rows_cases():
     (7 - level) (docs/46 row 0x87)"""
     import random
 
-    def case(level=6, hold=1, level_fix=None, cut=0):
+    def case(level=6, hold=1, level_fix=None, cut=0, repeat4=False):
         text = lst("row_gen_noise")
         pts, bl = gen_list(text)
         r, rnd = bl[0]["rows"], random.Random(5)
@@ -785,6 +792,8 @@ def noise_rows_cases():
             if i % hold == 0:
                 noise = (sum(rnd.randrange(256) for _ in range(4)) - 510) >> (7 - level) if level else 0
             v = pts[(i + 5) * step % (1 << 40) >> 30]
+            if repeat4:                                # +a +a -a -a, a = the level's sigma
+                noise = (148 << level >> 7) * (1, 1, -1, -1)[i % 4]
             raw.append(gen_raw(gen_stage(level_fix(v) if level_fix else v, r[0x88], 0) + noise))
         dd = new_dir("noise")
         write_pkl(dd, "row_gen_noise", text, [], stim={}, samples=[dict(gap_ns=8.0, raw=raw)])
@@ -793,7 +802,8 @@ def noise_rows_cases():
                 damaged("GENNOISE", "level 5", case(level=5)), damaged("GENNOISE", "level 7", case(level=7)),
                 damaged("GENNOISE", "a word held for 2 clocks", case(hold=2)),
                 damaged("GENNOISE", "one level 200 codes off", case(level_fix=lambda v: v + 200 if v == 0x1388 else v)),
-                damaged("GENNOISE", "one DAC sample missing", case(cut=1))])
+                damaged("GENNOISE", "one DAC sample missing", case(cut=1)),
+                only("GENNOISE", "noise +a +a -a -a (lag 1 right)", case(repeat4=True))])
 
 
 def bus_rows_cases():
@@ -840,7 +850,28 @@ def bus_rows_cases():
         out.append(damaged("SERBUS", name + " pattern bit 1 wrong", case(name, text_fix=lambda t: "\n".join(
             "W 40 %04x" % (int(x.split()[2], 16) ^ 2) if x.startswith("W 40 ") else x for x in t.splitlines()))))
         out.append(damaged("SERBUS", name + " flat line", case(name, flat=True)))
-    return all(out)
+    return all(out + spi_rest_cases())
+
+
+def spi_rest_cases():
+    """SERBUS ser_spi, the 8.4 ms rest rule: reload 1023 = 1024 clocks a sample, 2^20 clocks = 1024 samples;
+    the table is the word a7 (8 edges `period` samples apart, the 8th at the trigger sample), lanes by hand"""
+    def case(pre_edges, first, period, trig=2000, byte=0xA7):
+        text = lst("ser_spi").replace("W 20 0009", "W 20 03ff").replace("# ser stim a6 27 a7", "# ser stim a7")
+        for old, new in (("W 16 07d0", trig), ("W 18 07cf", 3999 - trig), ("W 50 f830", -trig & 0xFFFF)):
+            text = text.replace(old, old[:5] + "%04x" % new)
+        clk, dat = [-100] * 4000, [-100] * 4000
+        edges = list(pre_edges) + [first + k * period for k in range(8)]
+        for e, b in zip(edges, [0] * len(pre_edges) + [(byte >> (7 - k)) & 1 for k in range(8)]):
+            clk[e:e + 4], dat[e - 3:e + 5] = [100] * 4, [100 if b else -100] * 8
+        assert edges[-1] == trig, (edges[-1], trig)
+        return lists_case("spi_rest", {"ser_spi": (text, [[clk, dat]], {})})[0]
+    return [good("SERBUS", "ser_spi window starts in the 8.4 ms rest, then the word", case([], 1944, 8)),
+            good("SERBUS", "ser_spi 8.4 ms rest between the first and the second edge", case([100], 1944, 8)),
+            good("SERBUS", "ser_spi period > 2^18 clocks, rest 8.4 ms < 4 periods",
+                 case([100, 360], 1392, 260, trig=3212)),
+            damaged("SERBUS", "ser_spi window starts 7.4 ms before the word: undecidable",
+                    case([], 900, 8, trig=956))]
 
 
 def xy_rows_cases():
@@ -876,6 +907,20 @@ def xy_rows_cases():
     return all(out)
 
 
+def top_sha_cases():
+    """REPLAY-SHA: the VERDICT line names the pickles' top; none stored = unknown, still judged"""
+    def case(**extra):
+        res, out = lists_case("sha", {"boot": (lst("boot"), [[ramp(0.6, 600, 10)] * 2] * 2, extra)})
+        return res, out.splitlines()[-1]
+    res, line = case(top_sha="0123456789abcdef")
+    res_none, line_none = case()
+    ok = [line.endswith(" top=0123456789abcdef"),
+          line_none.endswith(" top=unknown") and len(res_none) == len(res) > 0]
+    TABLE.extend([("REPLAY-SHA", "good top_sha in the VERDICT line", ok[0]),
+                  ("REPLAY-SHA", "damaged pickle without top_sha: unknown, judged", ok[1])])
+    return all(ok)
+
+
 def regmap_cases():
     # REG_ROWS literals vs regmap_v3: the checked-in table matches; one renamed row is reported
     ok = regmap_check() == []
@@ -890,7 +935,8 @@ def selftest(tmp):
     del TABLE[:]
     ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), deep_cases(), seg_rows_cases(),
               lane_rows_cases(), tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
-              noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases()])
+              noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases(),
+              top_sha_cases()])
     for r, label, o in TABLE:
         print("CASE %-9s %-5s %s" % (r, "ok" if o else "WRONG", label))
     bad = [(r, label) for r, label, o in TABLE if not o]
