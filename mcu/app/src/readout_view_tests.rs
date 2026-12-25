@@ -431,7 +431,7 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
     assert_eq!(tick(&s, &user, slow, t + 1400), (Some(5000), [Some(5000); 2]));
 }
 
-/// Two channel updates whose tones give Gain / Phase / Delay (the tone as in `measure::pair_value_from_two_updates`).
+/// Two channel updates whose tones give Gain / Phase / Delay (as in `pair_value_from_two_updates`).
 fn tone_pair() -> [Option<Update>; 2] {
     let rate = Setup::default().acq().derive().rate_milli_sps();
     let step = core::num::NonZeroU32::new(scope_core::bode::step_of(1_000_000_000, rate)).unwrap();

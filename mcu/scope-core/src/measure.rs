@@ -496,10 +496,10 @@ impl Stats {
         self.shown_stamp = self.stamp; // a reset shows at once
     }
 
-    /// Follow the shown measurement: a Setup, Source, Math or probe choice (`math`: `UserSettings::math_packed`
-    /// while the Source is Math, else 0) different from the last call resets; true = reset. Any probe change resets:
-    /// Gain and the Math levels contain the probe factors, and with a channel as Source a probe change is rare
-    /// and the other channel's factor does not matter to its values, so the simple rule costs nothing worth keeping.
+    /// Follow the shown measurement: a Setup, Source, Math or probe choice (`math`:
+    /// `UserSettings::math_packed` while the Source is Math, else 0) different from the last call
+    /// resets; true = reset. Any probe change resets: Gain and the Math levels contain the probe
+    /// factors, and a probe change is rare, so the simple rule costs nothing worth keeping.
     pub fn track(
         &mut self,
         setup: &crate::setup::Setup,

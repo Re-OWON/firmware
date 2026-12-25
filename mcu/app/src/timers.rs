@@ -148,7 +148,8 @@ impl Timers {
         self.lamp
     }
 
-    /// Lit without a key (the sleep-current test, a Backlight time change by SCPI); true = it was not, the caller writes the duty.
+    /// Lit without a key (the sleep-current test, a Backlight time change by SCPI);
+    /// true = it was not, the caller writes the duty.
     pub fn light(&mut self) -> bool {
         core::mem::replace(&mut self.lamp, Lamp::Lit) != Lamp::Lit
     }
@@ -169,11 +170,12 @@ impl Timers {
         KeyDone { used, relit: self.light() }
     }
 
-    /// A key event while a sleep-current test may run: `aborts_test` = this press just aborted it (the caller ended the
-    /// test). The aborting press does not act.
+    /// A key event while a sleep-current test may run: `aborts_test` = this press just
+    /// aborted it (the caller ended the test). The aborting press does not act.
     pub fn key_during_test(&mut self, now_ms: u32, repeat: u16, aborts_test: bool) -> KeyDone {
         if aborts_test {
-            // the Backlight time and Auto dim count from this key; its auto-repeats do not act (as after a waking press)
+            // the Backlight time and Auto dim count from this key; its auto-repeats do not act
+            // (as after a waking press)
             self.last_key_ms = now_ms;
             self.last_activity_ms = now_ms;
             self.waking_hold = true;
@@ -182,8 +184,9 @@ impl Timers {
         self.key(now_ms, repeat)
     }
 
-    /// The fw's periodic poll while a sleep-current test may run (`test`): the lamp stays lit at the menu Brightness,
-    /// the test counts as activity and the backlight time and Auto dim do not apply; `chosen` = the user's limits.
+    /// The fw's periodic poll while a sleep-current test may run (`test`): the lamp stays
+    /// lit at the menu Brightness, the test counts as activity and the backlight time and Auto dim
+    /// do not apply; `chosen` = the user's limits.
     /// Returns the due and whether the lamp was relit (the caller writes the duty of `lamp`).
     pub fn poll_during_test(
         &mut self,
@@ -194,7 +197,8 @@ impl Timers {
         test: bool,
     ) -> (Due, bool) {
         let limits = if test { chosen.lit() } else { chosen };
-        // the test counts as a key at every poll: the Backlight time and Auto dim count from the end of the test
+        // the test counts as a key at every poll: the Backlight time and Auto dim count from
+        // the end of the test
         // (at most one poll interval late)
         if test {
             self.last_key_ms = now_ms;
@@ -553,8 +557,9 @@ mod tests {
         }
     }
 
-    /// The fw's two sleep-current test paths (`fw/src/pass/timers.rs`): the main-loop poll with the test running,
-    /// and a key (aborts the test when one runs: `SleepTest::abort`, then `key_during_test`).
+    /// The fw's two sleep-current test paths (`fw/src/pass/timers.rs`): the main-loop poll with the
+    /// test running, and a key (aborts the test when one runs: `SleepTest::abort`, then
+    /// `key_during_test`).
     fn poll_every_2s(
         t: &mut Timers,
         test: &SleepTest,
