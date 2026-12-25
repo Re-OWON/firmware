@@ -1,0 +1,22 @@
+# Crossings of the emitted chip that are not made by a synchroniser cell of cdc.py (checked by cdc_cross_check.py).
+# sink net (path in the emitted chip)\tdomain of the sink\tdomains of the sources\treason. Every row must match a crossing, else the check fails.
+# _<N>_ = the output register of a synchronous read port of a memory; its number is the emit order (renumbered rows = a change to judge again).
+/u_clocks/ps_target	ps_clk	clk_cap125_ps	data beside the event of pulse_to (cdc.py): written before the ps_load_sync pulse, not written again before the pulse is used (WRITE_GAP_MIN > PULSE_CLOCKS)
+/u_core/compose/hw_lcd_0	clk_lcd_pix	clk_cap125_ps	held bus of handover_words (cdc.py hw_hold): changes only in the clock of req, read in lcd after req crossed two flip-flops; cross_bound.py bounds the path to 2 lcd periods
+/u_core/compose/shotbuf0	clk_lcd_pix	clk_cap125_ps	shot start row `start` (compose.py capture comment): loaded in the clock of the request toggle, used only under req_lcd != ack, stable for two lcd periods; cross_bound.py bound
+/u_core/compose/shotbuf1	clk_lcd_pix	clk_cap125_ps	same as shotbuf0 (second bank, same write enable and start)
+/u_core/compose/capturing	clk_lcd_pix	clk_cap125_ps	shot start row `start` (see shotbuf0): compared with the pixel counter only under req_lcd != ack
+/u_core/compose/count	clk_lcd_pix	clk_cap125_ps	shot start row `start` (see shotbuf0): written under capture, which begins after req_lcd != ack
+/u_core/compose/shot_ack	clk_lcd_pix	clk_cap125_ps	shot start row `start` (see shotbuf0): ack is set from req_lcd (synchronised); `start` only gates the write
+/u_core/compose/_5_	clk_cap125_ps	clk_lcd_pix	read port (core clock) of shotbuf0, write port lcd: compose.py shot buffer: 'write lcd, read core'
+/u_core/compose/_6_	clk_cap125_ps	clk_lcd_pix	read port (core clock) of shotbuf1, as _5_
+/u_core/compose/_0_	clk_lcd_pix	clk_cap125_ps	read port (lcd clock) of the picture memory overlay, write port core: 'memories: write port core, read port lcd' (compose.py elaborate, docs/31 s8)
+/u_core/compose/_1_	clk_lcd_pix	clk_cap125_ps	read port (lcd clock) of the picture memory ref0, write port core: 'memories: write port core, read port lcd' (compose.py elaborate, docs/31 s8)
+/u_core/compose/_2_	clk_lcd_pix	clk_cap125_ps	read port (lcd clock) of the picture memory ref1, write port core: 'memories: write port core, read port lcd' (compose.py elaborate, docs/31 s8)
+/u_core/compose/_3_	clk_lcd_pix	clk_cap125_ps	read port (lcd clock) of the picture memory ref2, write port core: 'memories: write port core, read port lcd' (compose.py elaborate, docs/31 s8)
+/u_core/compose/_4_	clk_lcd_pix	clk_cap125_ps	read port (lcd clock) of the picture memory ref3, write port core: 'memories: write port core, read port lcd' (compose.py elaborate, docs/31 s8)
+/u_core/compose/_7_	clk_lcd_pix	clk_cap125_ps	read port (lcd clock) of the picture memory span0, write port core: 'memories: write port core, read port lcd' (compose.py elaborate, docs/31 s8)
+/u_core/compose/_8_	clk_lcd_pix	clk_cap125_ps	read port (lcd clock) of the picture memory span1, write port core: 'memories: write port core, read port lcd' (compose.py elaborate, docs/31 s8)
+/u_core/compose/_9_	clk_lcd_pix	clk_cap125_ps	read port (lcd clock) of the picture memory span2, write port core: 'memories: write port core, read port lcd' (compose.py elaborate, docs/31 s8)
+/u_core/compose/_10_	clk_lcd_pix	clk_cap125_ps	read port (lcd clock) of the picture memory xy_bits, write port core: 'memories: write port core, read port lcd' (compose.py elaborate, docs/31 s8)
+/u_core/compose/lcd__rgb	clk_lcd_pix	clk_cap125_ps	colour table `colours` (lut_ram, write port core, read lcd): same rule as the picture memories
