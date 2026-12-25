@@ -483,17 +483,10 @@ impl<'b> Disk<'b> {
 
     /// The opcodes the drive accepts without action; every other one fails.
     #[inline(always)] // one caller
-    fn no_op<B: UsbBus>(
-        &mut self,
-        #[cfg_attr(not(feature = "table-guard"), expect(unused_mut, reason = "read by VERIFY"))]
-        mut cmd: ScsiCmd<'_, '_, B>,
-        opcode: u8,
-    ) -> CmdResult {
+    fn no_op<B: UsbBus>(&mut self, cmd: ScsiCmd<'_, '_, B>, opcode: u8) -> CmdResult {
         match opcode {
-            // BYTCHK: the host sends data to compare with the drive, which the scope does not
-            // do. The transport takes a read only while such data is announced.
-            #[cfg(feature = "table-guard")]
-            OP_VERIFY_10 if cmd.read_data(&mut []).is_ok() => self.fail(cmd, SENSE_INVALID_FIELD),
+            // BYTCHK: the host sends data to compare with the drive, which the drive does not do.
+            OP_VERIFY_10 if cmd.takes_host_data() => self.fail(cmd, SENSE_INVALID_FIELD),
             OP_START_STOP_UNIT | OP_VERIFY_10 | OP_SYNCHRONIZE_CACHE_10 => self.pass(cmd, 0),
             _ => self.fail(cmd, SENSE_INVALID_OPCODE),
         }

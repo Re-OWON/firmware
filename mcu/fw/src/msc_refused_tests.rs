@@ -725,15 +725,17 @@ fn a_write_with_less_usb_data_than_its_blocks_ends_with_an_error() {
 /// without a look. Without data it passes.
 #[test]
 fn a_verify_with_data_to_compare_is_refused_and_one_without_passes() {
-    let mut pc = Pc::new();
-    let before = spi_flash::host::image();
-    assert!(pc.block(&[0x2F, 0x02, 0, 0, 0, 40, 0, 0, 1, 0], SECTOR_SIZE, false));
-    assert!(pc.send_all(&[0xA5; SECTOR_SIZE]));
-    assert_eq!(pc.status(), Some((FAILED, SECTOR_SIZE as u32)));
-    assert_eq!(pc.sense(), INVALID_FIELD);
-    assert!(pc.block(&[0x2F, 0, 0, 0, 0, 40, 0, 0, 1, 0], 0, false));
-    assert_eq!(pc.status(), Some((PASSED, 0)));
-    assert!(spi_flash::host::image() == before, "flash untouched");
+    for rescue in [false, true] {
+        let mut pc = Pc::build(rescue);
+        let before = spi_flash::host::image();
+        assert!(pc.block(&[0x2F, 0x02, 0, 0, 0, 40, 0, 0, 1, 0], SECTOR_SIZE, false));
+        assert!(pc.send_all(&[0xA5; SECTOR_SIZE]));
+        assert_eq!(pc.status(), Some((FAILED, SECTOR_SIZE as u32)), "rescue {rescue}");
+        assert_eq!(pc.sense(), INVALID_FIELD, "rescue {rescue}");
+        assert!(pc.block(&[0x2F, 0, 0, 0, 0, 40, 0, 0, 1, 0], 0, false));
+        assert_eq!(pc.status(), Some((PASSED, 0)), "rescue {rescue}");
+        assert!(spi_flash::host::image() == before, "flash untouched");
+    }
 }
 
 /// The PC sleeps with the drive mounted: its view of the FAT outlives a resume, so a file the scope

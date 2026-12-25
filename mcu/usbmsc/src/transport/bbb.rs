@@ -209,10 +209,7 @@ where
     ///
     /// [BulkOnlyError::InvalidState]: crate::transport::bbb::BulkOnlyError::InvalidState
     pub fn read_data(&mut self, dst: &mut [u8]) -> BulkOnlyTransportResult<usize> {
-        if !matches!(
-            self.state,
-            State::DataTransferFromHost | State::DataTransferFromHostStatusAwait
-        ) {
+        if !self.takes_host_data() {
             return Err(TransportError::Error(BulkOnlyError::InvalidState));
         }
 
@@ -225,6 +222,11 @@ where
                 Ok::<usize, core::convert::Infallible>(size)
             })
             .unwrap_or(0))
+    }
+
+    /// Whether the host announced data for this command (OUT Data Transfer state).
+    pub fn takes_host_data(&self) -> bool {
+        matches!(self.state, State::DataTransferFromHost | State::DataTransferFromHostStatusAwait)
     }
 
     /// Whether the host has sent all data it announced for this OUT command. Bytes may still wait

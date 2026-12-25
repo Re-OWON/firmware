@@ -51,6 +51,11 @@ impl<'a, 'alloc, Bus: UsbBus + 'alloc, Buf: BorrowMut<[u8]>>
         self.class.transport.read_data(dst)
     }
 
+    /// [crate::transport::bbb::BulkOnly::takes_host_data]
+    pub fn takes_host_data(&self) -> bool {
+        self.class.transport.takes_host_data()
+    }
+
     /// [crate::transport::bbb::BulkOnly::host_data_complete]
     pub fn host_data_complete(&self) -> bool {
         self.class.transport.host_data_complete()
