@@ -83,14 +83,19 @@ impl<T: BorrowMut<[u8]>> Buffer<T> {
         self.wpos = 0;
     }
 
+    /// The unread bytes move to the front, in steps no longer than the gap before them: each step
+    /// is a copy between separate ranges. `copy_within` would link `memmove`, 1.4 KB in the
+    /// bootloader, which has no other use for it.
     fn shift(&mut self) {
-        if self.rpos != self.wpos {
-            self.inner.borrow_mut().copy_within(self.rpos..self.wpos, 0);
-            self.wpos -= self.rpos;
-            self.rpos = 0;
-        } else {
-            self.clear();
+        let (gap, unread) = (self.rpos, self.available_read());
+        self.clear();
+        while gap != 0 && self.wpos < unread {
+            let count = min(gap, unread - self.wpos);
+            let (front, back) = self.inner.borrow_mut()[self.wpos..].split_at_mut(gap);
+            front[..count].copy_from_slice(&back[..count]);
+            self.wpos += count;
         }
+        self.wpos = unread;
     }
 }
 
@@ -136,6 +141,22 @@ mod tests {
             Ok::<usize, ()>(unread.len())
         });
         assert_eq!(unread, Ok(6));
+    }
+
+    #[test]
+    fn a_shift_by_less_than_the_unread_bytes_keeps_them() {
+        for read in 0..=DATA.len() {
+            let mut buf = Buffer::new([0u8; 10]);
+            assert_eq!(10, buf.write(&DATA));
+            assert_eq!(Ok::<usize, ()>(read), buf.read(|_| Ok(read)));
+            assert_eq!(read, buf.write(&[0xEE; 10]), "the bytes read are free again");
+            let unread = buf.read(|unread| {
+                assert_eq!(unread[..10 - read], DATA[read..]);
+                assert!(unread[10 - read..].iter().all(|byte| *byte == 0xEE));
+                Ok::<usize, ()>(unread.len())
+            });
+            assert_eq!(unread, Ok(10));
+        }
     }
 
     #[test]
