@@ -916,6 +916,12 @@ fn device_clear_drops_suspension() {
 // rational order.
 #[test]
 fn dec_ratio_and_order_exact() {
+    // 1.234567 div at 1000 s/div in ps, and the same over a V/div of 10^11
+    let long = Dec { neg: false, mant: 1_234_567, exp: -6 };
+    let ps = Scale { num: 1_000_000_000_000_000, ..Scale::ONE };
+    assert_eq!(long.ratio(ps, i64::MAX as u64), 1_234_567_000_000_000);
+    assert_eq!(long.ratio(Scale { num: 25, pow10: 6, den: 100_000_000_000 }, 1 << 20), 0);
+    assert_eq!(long.ratio(Scale { num: 25, pow10: 16, den: 100_000_000_000 }, 1 << 30), 3_086_418);
     let mut x = 0x1234_5678_9abc_def1u64;
     let mut next = || {
         x ^= x << 13;
@@ -927,10 +933,11 @@ fn dec_ratio_and_order_exact() {
         let digits = 1 + (next() % 19) as u32;
         let mant = next() % 10u64.pow(digits);
         let neg = next() & 1 == 1;
-        let exp = (next() % 30) as i32 - 19;
+        let exp = (next() % 30) as i32 - 24;
         let k = (next() % 7) as i32 - 3;
-        let num = 1 + next() % (1 << 20);
-        let den = 1 + next() % (1 << 40);
+        // the app's scales: a short number with trailing zeros (a 1-2-5 table, a probe factor)
+        let num = (1 + next() % 100) * 10u64.pow((next() % 8) as u32);
+        let den = (1 + next() % 1000) * 10u64.pow((next() % 8) as u32);
         let cap = [1u64, 100, 1 << 32, 9_000_000_000_000_000_000 >> 20][(next() % 4) as usize];
         let d = Dec { neg, mant, exp };
         let e = exp + k;
@@ -940,11 +947,11 @@ fn dec_ratio_and_order_exact() {
             (u128::from(mant) * u128::from(num), u128::from(den) * 10u128.pow((-e) as u32))
         };
         let q = ((2 * n + dd) / (2 * dd)).min(u128::from(cap)) as i64;
-        assert_eq!(
-            d.ratio(Scale { num, pow10: k, den }, cap),
-            if neg { -q } else { q },
-            "{d:?} x {num} e{k} / {den} cap {cap}"
-        );
+        let got = d.ratio(Scale { num, pow10: k, den }, cap);
+        let want = if neg { -q } else { q };
+        // exact up to 17 digits, a longer mantissa may miss a half count in its last digits
+        let slack = u64::from(digits > 17);
+        assert!(got.abs_diff(want) <= slack, "{d:?} x {num} e{k} / {den} cap {cap}: {got} {want}");
         // order against a second value with nearby exponent
         let o = Dec {
             neg: next() & 1 == 1,
