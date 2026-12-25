@@ -110,8 +110,6 @@ fn no_file_is_made_after_the_power_off() {
 }
 
 /// Each save has its own state: a data log, a picture and a settings save run in the same passes.
-/// The log and the settings end well; the picture ends too, without a file: the host FPGA has no
-/// pixels to read back.
 #[test]
 fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
     let mut h = Harness::boot(drive_with(&[]));
@@ -128,6 +126,10 @@ fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
     h.passes(20_000 / super::host_harness::PASS_MS);
     assert!(h.s.files.log.active() && !h.s.files.exports.shot.active());
     assert_eq!(h.s.files.saver.writes, writes + 1);
+    let picture = file("IMAGE1.BMP").expect("the picture is on the drive");
+    assert_eq!(picture.len(), fpgamap::glass::shot::FILE_BYTES as usize);
+    let color = super::host_harness::GLASS_COLOR.to_le_bytes();
+    assert!(picture.starts_with(b"BM") && picture.ends_with(&color));
     end(&mut h, End::PowerOff);
     assert!(file("LOG1.CSV").unwrap().starts_with(b"Elapsed s"));
 }

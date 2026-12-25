@@ -85,11 +85,15 @@ fn slot<T>() -> &'static mut MaybeUninit<T> {
     Box::leak(Box::new(MaybeUninit::uninit()))
 }
 
+/// Every pixel the glass read-back gives (RGB565).
+pub(crate) const GLASS_COLOR: u16 = 0x1234;
+
 /// The FPGA of the harness: a ready v3 image of this fw's map of kind product (fpgamap image.rs `Loaded::read`);
-/// every other read answers 0 (fpga-model `()`: no record, no status bit).
+/// its glass read-back gives a picture of `GLASS_COLOR`; every other read answers 0 (fpga-model
+/// `()`: no record, no status bit).
 pub(crate) fn fpga() -> crate::Fpga {
     use fpgamap::regs::{
-        BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV, MAP_REV_V3,
+        BUILD, FPGA_READY, IMAGE_ID, IMAGE_ID_V3, IMAGE_KIND, MAP_REV, MAP_REV_V3, SHOT_READY,
     };
     crate::Fpga::new(HostFpga(
         RegFile::with(Answers::new(&[
@@ -98,6 +102,8 @@ pub(crate) fn fpga() -> crate::Fpga {
             (MAP_REV.addr(), MAP_REV_V3),
             (BUILD.addr(), 0x1221),
             (IMAGE_KIND.addr(), fpgamap::regs::image_kind::PRODUCT),
+            (SHOT_READY.addr(), 1),
+            (fpgamap::regs::addr::SHOT_FIFO, GLASS_COLOR),
         ])),
         Load::default(),
     ))
