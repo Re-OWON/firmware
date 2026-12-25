@@ -401,16 +401,15 @@ impl Volume {
 
     /// Replace root file `name` by a file of `len` bytes whose content the caller then writes
     /// cluster by cluster (used by the CSV export). Missing name = create. An existing plain file
-    /// (`Entry::is_plain`, else NotAPlainFile) whose well-formed chain already has the clusters
-    /// for `len`
-    /// bytes keeps entry + chain, only the size changes (one directory-sector write). Otherwise a
-    /// new contiguous chain is allocated FIRST (NoSpace = the old file stays untouched), of no
-    /// cluster of the old chain even where the FAT has one free (`alloc_beside`), then the
-    /// entry is pointed at it; so a changed cluster count needs the old AND the new clusters free
-    /// at once (the old ones are freed only after the entry points at the new chain); the old
-    /// chain is NOT freed here: the returned `old` (first cluster, 0 = none) goes to
-    /// `free_chain` in a later step (metadata work split over main-loop passes; a lost `old` =
-    /// lost clusters, fsck). Returns (entry, old).
+    /// (`Entry::is_plain`, else NotAPlainFile) whose well-formed chain already has the clusters for
+    /// `len` bytes and is its own (`owns_chain`) keeps entry + chain, only the size changes (one
+    /// directory-sector write). Otherwise a new contiguous chain is allocated FIRST (NoSpace = the
+    /// old file stays untouched), of no cluster of the old chain even where the FAT has one free
+    /// (`alloc_beside`), then the entry is pointed at it; so this needs the old AND the new
+    /// clusters at once. The old chain is NOT freed here: the returned `old` (first cluster, 0 =
+    /// none) goes to `free_chain` in a later step (metadata work split over main-loop passes; a
+    /// lost `old` = lost clusters, fsck). A chain that another file shares is left as it is and
+    /// never returned. Returns (entry, old).
     pub fn replace_len<D: Disk>(
         &self,
         disk: &mut D,
@@ -428,8 +427,9 @@ impl Volume {
         if self.locked(disk, old.cluster) {
             return Err(Error::Protected);
         }
+        let own = self.owns_chain(disk, buf, &old)?;
         let need = self.clusters_for(len);
-        if need > 0 && self.chain_len(disk, &old)? == Some(need) {
+        if own && need > 0 && self.chain_len(disk, &old)? == Some(need) {
             let e = Entry { size: len, ..old };
             self.put_entry(disk, buf, &e)?;
             return Ok((e, 0));
@@ -437,7 +437,7 @@ impl Volume {
         let first = self.alloc_beside(disk, buf, need, old.cluster)?;
         let e = Entry { cluster: first, size: len, ..old };
         self.put_entry(disk, buf, &e)?;
-        Ok((e, old.cluster))
+        Ok((e, if own { old.cluster } else { 0 }))
     }
 
     /// Create directory `name` in `parent` (one cluster: '.', '..', rest empty).

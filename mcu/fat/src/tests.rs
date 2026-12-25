@@ -802,3 +802,5 @@ fn log_file_helpers() {
 pub(crate) mod clusters;
 #[path = "tests_free_start.rs"]
 mod free_start;
+#[path = "tests_shared_chain.rs"]
+mod shared_chain;

@@ -39,6 +39,7 @@ mod refs;
 mod save;
 mod save_cut;
 mod save_reads;
+mod shared_chain;
 mod shot;
 
 /// RAM drive: the image bytes (fat tests.rs `Mem`) plus the MSC lend as drive.rs `Drive::lend` answers it: no flash
