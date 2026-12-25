@@ -498,7 +498,8 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
             i64::from((pos(c) + POS_SPAN) * span + mid),
             i64::from(2 * POS_SPAN),
         ) as i32;
-        fe.offset[c] = wrap_i16(step + lo) as u16;
+        // A centre term next to an end point at a limit of the PWM would leave its range
+        fe.offset[c] = (step + lo).clamp(0, i32::from(OFFSET_DAC_MAX)) as u16;
         // Both groups follow the single active channel; otherwise each group its own channel.
         let src = solo.unwrap_or(c);
         fe.coupling_code[c] = ch[src].coupling.code();
@@ -719,6 +720,24 @@ mod tests {
         cal.dac_hi[0][10] = 4;
         let at = |pos| front_end(&cal, &[Channel { pos, ..ch[0] }, ch[1]]).offset[0];
         assert_eq!((at(-30), at(-20), at(-16), at(0)), (1, 1, 2, 2));
+    }
+
+    /// The centre term cannot take the offset word out of the PWM's range: next to an end point at
+    /// 0 or at the largest count the word stays at that limit.
+    #[test]
+    fn offset_word_stays_inside_the_pwm_range() {
+        let mut cal = Cal::parse(TABLE).unwrap();
+        let on = Channel { on: true, coupling: Coupling::Dc, range: 10, pos: 0, invert: false };
+        let slot = range_slot(10);
+        for (lo, hi, mid) in [(0, 200, i8::MIN), (OFFSET_DAC_MAX, OFFSET_DAC_MAX - 200, i8::MAX)] {
+            (cal.dac_lo[0][10], cal.dac_hi[0][10], cal.mid[0][slot]) = (lo, hi, mid);
+            for pos in -POS_SPAN..=POS_SPAN {
+                let word = front_end(&cal, &[Channel { pos, ..on }, on]).offset[0];
+                assert!(word <= OFFSET_DAC_MAX, "ends {lo} {hi} centre {mid} pos {pos}: {word}");
+            }
+            let at = |pos| front_end(&cal, &[Channel { pos, ..on }, on]).offset[0];
+            assert_eq!((at(-POS_SPAN), at(0), at(POS_SPAN)), (lo, lo, hi), "held at the limit");
+        }
     }
 
     /// The instrument's two copies of its record agree.
