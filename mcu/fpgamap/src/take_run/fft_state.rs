@@ -417,11 +417,13 @@ impl ViewState {
     /// publish in `TakeRunner::compute_step`): a changed trace setting or a pending restart
     /// (consumed) restarts both traces, then the trace of `f`'s take gets its columns and peak, and
     /// the live CH1+CH2 config turns to the other channel: the next take is that one's.
+    /// A result of a view that differs from the live one in a restart key (the user turned the
+    /// view during its run) keeps the restart: the next run takes an FFT of the live view.
     pub(super) fn update(&mut self, traces: &mut [Trace; 2], cfg: &fft::Fft, f: &FftState) {
         if self.restart || self.last.is_none_or(|l| fft_view::restarts(&l, cfg)) {
             traces.iter_mut().for_each(Trace::restart);
         }
-        self.restart = false;
+        self.restart &= self.cfg.is_some_and(|live| fft_view::restarts(&live, cfg));
         let trace = &mut traces[view_index(cfg, &f.asked.take)];
         trace.update(f.run.cols(), cfg.mode, cfg.avg_k, f.run.peak_dbfs());
         self.last = Some(*cfg);
