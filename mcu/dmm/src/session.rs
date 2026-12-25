@@ -93,6 +93,9 @@ pub struct Session {
     /// The function and range the user had set before the chip lost its power (`restart_after_reload`): applied by the
     /// first measuring frame of the new start.
     resume: Option<Resume>,
+    /// Range-0 frames to skip after an automatic RANGE press was handed out (`frame`): the frames
+    /// that arrive while the press runs show the old range and must not queue a second press.
+    kick_wait: u8,
 }
 
 /// What `restart_after_reload` keeps across the new start: the target function / input and the manual range (None = auto).
@@ -149,6 +152,7 @@ impl Session {
             leaving: false,
             stats: Stats::new(),
             resume: None,
+            kick_wait: 0,
         }
     }
 
@@ -292,6 +296,7 @@ impl Session {
         self.link = Link::Starting;
         (self.last, self.note, self.frames) = (None, None, 0);
         (self.range_goal, self.plan, self.leaving) = (None, None, false);
+        self.kick_wait = 0;
         self.resume = resume;
         let plan = crate::mode_plan();
         Some(plan)
@@ -413,8 +418,14 @@ impl Session {
             return self.resume_step(&r);
         }
         if r.range_kick() {
+            if self.kick_wait > 0 {
+                self.kick_wait -= 1;
+                return None;
+            }
+            self.kick_wait = SWITCH_SETTLE_FRAMES;
             return Some(crate::kick_plan());
         }
+        self.kick_wait = 0;
         self.goal_step(&r)
     }
 

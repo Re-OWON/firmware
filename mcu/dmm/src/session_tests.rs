@@ -492,3 +492,24 @@ fn restart_after_reload_keeps_hold_stats_and_survives_a_second_reload() {
     let p = d.frame(&start).expect("plan to the kept input after two reloads");
     assert!(p.steps().contains(&crate::Step::Pattern(crate::Pattern::MilliV)), "{:?}", p.steps());
 }
+
+/// APP-180: the frames that arrive while the automatic RANGE press runs (still range 0) do not
+/// queue a second press; the press is retried after `SWITCH_SETTLE_FRAMES` frames, and a frame off
+/// range 0 clears the wait.
+#[test]
+fn range_kick_is_not_repeated_while_the_press_settles() {
+    let low0 = pl(1, 0, 5, 0x03, 0x02, 0, 0);
+    let low1 = pl(1, 1, 5, 0x03, 0x02, 0, 0);
+    let mut d = running();
+    assert_eq!(d.frame(&low0), Some(crate::kick_plan()));
+    for _ in 0..SWITCH_SETTLE_FRAMES {
+        assert_eq!(d.frame(&low0), None, "press in flight");
+    }
+    assert_eq!(d.frame(&low0), Some(crate::kick_plan()), "retry once the settle time is over");
+    assert_eq!(d.frame(&low1), None);
+    assert_eq!(
+        d.frame(&low0),
+        Some(crate::kick_plan()),
+        "range left and entered again: new press at once"
+    );
+}
