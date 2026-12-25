@@ -116,8 +116,8 @@ pub(crate) const DELAY_END: i32 = 283;
 
 /// First row of the trigger-time marker (a downward triangle of 5 rows).
 const TIME_MARKER_Y: i32 = 20;
-/// The last row of the top bar (the plot frame is row 19): `top_strip` draws nothing below.
-const TOP_STRIP_END: i32 = 18;
+/// The last row of the top bar (the plot frame is row 19): `top_strip` and the DMM / GEN head lines draw nothing below.
+pub(crate) const TOP_STRIP_END: i32 = 18;
 
 /// Top strip rows 0..=18.
 fn top_strip(f: &mut Frame, v: &MainView) {

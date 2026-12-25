@@ -9,7 +9,7 @@ use super::{GenView, MAX_ROWS, Output, PreviewCache, curve, table_missing};
 use crate::carbon::{GREEN, GREY2, GROUND, LINE, RED, SURFACE, SURFACE_HI};
 use crate::draw::{Area, hline, rect, vline};
 use crate::face::{self, T2};
-use crate::main_chrome::{pill, power_icons, split_fits};
+use crate::main_chrome::{TOP_STRIP_END, pill, power_icons, split_fits};
 use crate::tray::{self, Item};
 use crate::{Code, Frame};
 use fpgamap::gen;
@@ -93,18 +93,20 @@ pub(crate) fn value_split(text: &str) -> (&str, &str) {
 /// The whole page with the preview curve from `cache` when it holds the shown setting.
 pub fn draw_cached(f: &mut Frame, v: &GenView, table: &gen::TablePreview, cache: &PreviewCache) {
     f.clear(GROUND);
-    pill(f, 2, 41, Code::WHITE, "GEN", Code::BLACK);
-    let (x0, x1) = OUT_PILL;
-    match v.out {
-        Output::On => pill(f, x0, x1, GREEN, "OUT ON", Code::BLACK),
-        Output::Off => pill(f, x0, x1, SURFACE, "OUT OFF", GREY2),
-        Output::Note(note) => {
-            pill(f, x0, x1, RED, "OUT OFF", Code::WHITE);
-            face::text_r(f, T2.s, note, NOTE_END.0, NOTE_END.1, RED);
+    if f.rows_hit(0, TOP_STRIP_END) {
+        pill(f, 2, 41, Code::WHITE, "GEN", Code::BLACK);
+        let (x0, x1) = OUT_PILL;
+        match v.out {
+            Output::On => pill(f, x0, x1, GREEN, "OUT ON", Code::BLACK),
+            Output::Off => pill(f, x0, x1, SURFACE, "OUT OFF", GREY2),
+            Output::Note(note) => {
+                pill(f, x0, x1, RED, "OUT OFF", Code::WHITE);
+                face::text_r(f, T2.s, note, NOTE_END.0, NOTE_END.1, RED);
+            }
         }
+        face::text(f, T2.m, v.title.as_str(), TITLE_AT.0, TITLE_AT.1, Code::WHITE);
+        power_icons(f, &v.power);
     }
-    face::text(f, T2.m, v.title.as_str(), TITLE_AT.0, TITLE_AT.1, Code::WHITE);
-    power_icons(f, &v.power);
     preview(f, v.shape, v.f_uhz, table, cache);
     for (i, row) in v.rows[..usize::from(v.n_rows)].iter().enumerate() {
         // A row outside the band is skipped (`view_in` left it unformatted)

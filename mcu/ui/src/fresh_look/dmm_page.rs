@@ -12,7 +12,7 @@ use super::{DmmView, func_name, note_text, range_text, unit_text, value_text};
 use crate::carbon::{CH1, GREY2, GROUND, LINE, RED};
 use crate::draw::{Area, hline, rect};
 use crate::face::{self, T2};
-use crate::main_chrome::{pill, power_icons};
+use crate::main_chrome::{TOP_STRIP_END, pill, power_icons};
 use crate::tray::{self, Item};
 use crate::{Code, Frame};
 use dmm::{Meter, Note};
@@ -71,8 +71,10 @@ fn chip(f: &mut Frame, (x0, x1): (i32, i32), c: Code, s: &str, ink: Code) {
 
 pub fn draw(f: &mut Frame, d: &DmmView) {
     f.clear(GROUND);
-    pill(f, 2, 41, Code::WHITE, "DMM", Code::BLACK);
-    power_icons(f, &d.power);
+    if f.rows_hit(0, TOP_STRIP_END) {
+        pill(f, 2, 41, Code::WHITE, "DMM", Code::BLACK);
+        power_icons(f, &d.power);
+    }
     let v = d.variant;
     let shows_value = matches!(d.meter, Meter::Measuring(_));
     match d.meter {
