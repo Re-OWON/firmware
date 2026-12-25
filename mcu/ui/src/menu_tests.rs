@@ -328,7 +328,6 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
             }
         }
     });
-    shown.push(Setting::LogInterval); // shown by `shown_page_for` (Type Log csv), not a static page item
     shown.push(Setting::TriggerRw); // shown by `serial_page` (I2C, in ID's slot), not a static page item
     for s in &shown {
         assert!(reviewed.contains(s), "{s:?} is shown but not in the reviewed reader list");
