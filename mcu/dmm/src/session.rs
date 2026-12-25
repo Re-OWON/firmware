@@ -73,8 +73,9 @@ pub struct Session {
     /// Local display hold: the shown reading stays `shown` while set.
     hold: bool,
     shown: Option<Reading>,
-    /// The latest frame that measured (the page without a value names its function, `Session::last_function`). Reset by
-    /// `enter` only; `leave` keeps it. Not read by `state()`, the plans or the soft keys.
+    /// The latest frame that measured (the page without a value names its function,
+    /// `Session::last_function`). Reset by `enter` only (`restart_after_reload` keeps it); `leave`
+    /// keeps it. Not read by `state()`, the plans or the soft keys.
     last_measuring: Option<Reading>,
     variant: Variant,
     /// One-line note (refused key, link error); cleared by the next key.
@@ -92,6 +93,9 @@ pub struct Session {
     /// The function and range the user had set before the chip lost its power (`restart_after_reload`): applied by the
     /// first measuring frame of the new start.
     resume: Option<Resume>,
+    /// Range-0 frames to skip after an automatic RANGE press was handed out (`frame`): the frames
+    /// that arrive while the press runs show the old range and must not queue a second press.
+    kick_wait: u8,
 }
 
 /// What `restart_after_reload` keeps across the new start: the target function / input and the manual range (None = auto).
@@ -148,6 +152,7 @@ impl Session {
             leaving: false,
             stats: Stats::new(),
             resume: None,
+            kick_wait: 0,
         }
     }
 
@@ -284,8 +289,16 @@ impl Session {
             let range = range.or_else(|| (!r.auto).then(|| r.range_index(self.variant)));
             Some(Resume { target: Target { func: s.func, low: s.input.is_low() }, range })
         });
-        let plan = self.enter();
+        // what the user set on this side stays (`enter` less): the hold with its reading, the
+        // statistics, the last measuring frame (a second reload before the first frame of the new
+        // start still finds the function and range)
+        self.shown = self.shown.filter(|_| self.hold);
+        self.link = Link::Starting;
+        (self.last, self.note, self.frames) = (None, None, 0);
+        (self.range_goal, self.plan, self.leaving) = (None, None, false);
+        self.kick_wait = 0;
         self.resume = resume;
+        let plan = crate::mode_plan();
         Some(plan)
     }
 
@@ -405,8 +418,14 @@ impl Session {
             return self.resume_step(&r);
         }
         if r.range_kick() {
+            if self.kick_wait > 0 {
+                self.kick_wait -= 1;
+                return None;
+            }
+            self.kick_wait = SWITCH_SETTLE_FRAMES;
             return Some(crate::kick_plan());
         }
+        self.kick_wait = 0;
         self.goal_step(&r)
     }
 

@@ -1,20 +1,24 @@
-//! DMM Min / Max / Average hold (own feature): the extremes and the mean of the measuring frames since the
-//! start (Return key), restarted by the reset key (Down) and by a change of what is measured (function, input, unit,
-//! REL). The values are kept as signed counts at 4 decimals (`KEY_EXP`), one i32 per extreme and an i64 sum, so the
-//! struct stays small (`Session` is Copy and the SCPI message copies it).
+//! DMM Min / Max / Average hold (own feature): the extremes and the mean of the measuring
+//! frames since the start (Return key), restarted by the reset key (Down) and by a change of
+//! what is measured (function, input, unit family, REL). The values are kept as signed counts
+//! at 4 decimals (`KEY_EXP`) of the smallest unit of their family (Ohm; uV / uA; pF), so a step
+//! of the auto range between the units of one family (Ohm -> kOhm) keeps them; `values` gives
+//! them back in the unit of the latest reading. i64 per extreme and for the sum, so the struct
+//! stays small (`Session` is Copy and the SCPI message copies it).
 
 use crate::{Func, Input, Reading, Unit, Variant};
 
 /// Decimals of the stored keys: the frame's `exp` is 1..=4, so every count scales up by a power of ten.
 pub const KEY_EXP: u8 = 4;
 
-/// What the stored values belong to: a change restarts the statistics (different quantity or unit scale).
-/// A range step inside one unit does not (the key scale takes care), nor does the automatic range.
+/// What the stored values belong to: a change restarts the statistics (different quantity or
+/// unit family). A range step inside one unit does not (the key scale takes care), nor does a
+/// step to another unit of the family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Sig {
     func: Option<Func>,
     input: Option<Input>,
-    unit: Unit,
+    family: u8,
     rel: bool,
 }
 
@@ -24,10 +28,12 @@ pub struct Stats {
     pub on: bool,
     /// Readings since the (re)start.
     pub n: u32,
-    min: i32,
-    max: i32,
+    min: i64,
+    max: i64,
     sum: i64,
     sig: Option<Sig>,
+    /// Unit of the latest reading: `values` gives the keys in it.
+    unit: Unit,
 }
 
 impl Default for Stats {
@@ -38,7 +44,7 @@ impl Default for Stats {
 
 impl Stats {
     pub const fn new() -> Self {
-        Stats { on: false, n: 0, min: 0, max: 0, sum: 0, sig: None }
+        Stats { on: false, n: 0, min: 0, max: 0, sum: 0, sig: None, unit: Unit::None }
     }
 
     /// Return key: off -> on (fresh), on -> off (values dropped).
@@ -56,11 +62,12 @@ impl Stats {
         if !self.on || !r.measuring() || r.overload(v) {
             return;
         }
-        let sig = Some(Sig { func: r.func, input: r.input, unit: r.unit, rel: r.rel });
+        let sig = Some(Sig { func: r.func, input: r.input, family: family(r.unit).0, rel: r.rel });
         if self.sig != sig {
             self.reset();
             self.sig = sig;
         }
+        self.unit = r.unit;
         let k = key(r);
         if self.n == 0 {
             self.min = k;
@@ -69,25 +76,66 @@ impl Stats {
             self.min = self.min.min(k);
             self.max = self.max.max(k);
         }
-        self.sum += i64::from(k);
+        self.sum = self.sum.saturating_add(k);
         self.n = self.n.saturating_add(1);
     }
 
-    /// (min, max, average) as signed keys at `KEY_EXP` decimals; None before the first reading.
+    /// (min, max, average) as signed keys at `KEY_EXP` decimals in the unit of the latest
+    /// reading; None before the first reading.
     pub fn values(&self) -> Option<(i32, i32, i32)> {
         if self.n == 0 {
             return None;
         }
-        let n = i64::from(self.n);
-        let half = n / 2;
-        let avg = if self.sum >= 0 { (self.sum + half) / n } else { (self.sum - half) / n };
-        Some((self.min, self.max, avg as i32))
+        let div = factor(family(self.unit).1);
+        Some((
+            scaled(self.min, div),
+            scaled(self.max, div),
+            scaled(self.sum, u64::from(self.n) * div),
+        ))
     }
 }
 
-/// The reading as a signed count at `KEY_EXP` decimals (count <= 65535 times 10^3 at most: fits an i32).
-fn key(r: &Reading) -> i32 {
-    let k = i32::from(r.count) * 10i32.pow(u32::from(KEY_EXP - r.exp.clamp(1, KEY_EXP)));
+/// `k / div` rounded half away from zero, clamped to an i32.
+fn scaled(k: i64, div: u64) -> i32 {
+    let q = (k.unsigned_abs() + div / 2) / div;
+    let q = i32::try_from(q).unwrap_or(i32::MAX);
+    if k < 0 { -q } else { q }
+}
+
+/// (family, power of 1000 of the unit against the smallest unit of its family).
+const fn family(u: Unit) -> (u8, u8) {
+    match u {
+        Unit::None => (0, 0),
+        Unit::Ohm => (1, 0),
+        Unit::KOhm => (1, 1),
+        Unit::MOhm => (1, 2),
+        Unit::MicroA => (2, 0),
+        Unit::MilliA => (2, 1),
+        Unit::A => (2, 2),
+        Unit::PicoF => (3, 0),
+        Unit::NanoF => (3, 1),
+        Unit::MicroF => (3, 2),
+        Unit::MilliF => (3, 3),
+        Unit::MicroV => (4, 0),
+        Unit::MilliV => (4, 1),
+        Unit::V => (4, 2),
+    }
+}
+
+/// 1000 to the power of `p` (a unit's factor against the smallest of its family).
+fn factor(p: u8) -> u64 {
+    let mut f = 1;
+    for _ in 0..p {
+        f *= 1000;
+    }
+    f
+}
+
+/// The reading as a signed count at `KEY_EXP` decimals of the smallest unit of its family
+/// (count <= 65535 times 10^3 times 10^9 at most: fits an i64).
+fn key(r: &Reading) -> i64 {
+    let k = i64::from(i32::from(r.count) * 10i32.pow(u32::from(KEY_EXP - r.exp.clamp(1, KEY_EXP))))
+        * factor(family(r.unit).1) as i64;
     if r.negative { -k } else { k }
 }
 
