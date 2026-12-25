@@ -52,16 +52,14 @@ pub(super) fn console_keys(
             fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &cfg);
             out.say(reply::fft_view());
         }
-        // The rest of the overlay `SETUP?` has no room for (the host render of `uirender --scope` takes both replies)
-        KeyCmd::Setup2Query => setup_query::setup2_reply(out, acq, ui, files),
-        // The detail of the held states `SETUP2?` flags (the host render of `uirender --scope` draws them from it)
-        KeyCmd::Setup3Query => setup_query::held_detail(out, ui, acq),
         KeyCmd::SlotQuery => slot_query(out, hw, usb, files),
         KeyCmd::SlotClear(i) => {
             let ok = files.saver.slot_op(crate::settings_io::SlotOp::Clear(i as usize), ms);
             out.say(reply::slot_clear(i, ok));
         }
-        KeyCmd::SetupQuery => setup_query::setup_reply(out, acq, ui),
+        KeyCmd::SetupQuery(part) => {
+            setup_query::setup_query(out, usb.cdc_tx, part, acq, ui, files);
+        }
     }
 }
 

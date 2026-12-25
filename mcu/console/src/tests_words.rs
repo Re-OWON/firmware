@@ -146,9 +146,10 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
         mode: Mode::Average, avg_k: 7, unit: Unit::Db, marker: true, ref_code: 3000, gain: 131_071,
         ..
     })),
-    b"SETUP?" => Keys(KeyCmd::SetupQuery),
-    b"SETUP2?" => Keys(KeyCmd::Setup2Query),
-    b"SETUP3?" => Keys(KeyCmd::Setup3Query),
+    b"SETUP?" => Keys(KeyCmd::SetupQuery(SetupPart::User)),
+    b"SETUP2?" => Keys(KeyCmd::SetupQuery(SetupPart::Overlay)),
+    b"SETUP3?" => Keys(KeyCmd::SetupQuery(SetupPart::Held)),
+    b"SETUP ALL?" => Keys(KeyCmd::SetupQuery(SetupPart::All)),
     b"SLOT?" => Keys(KeyCmd::SlotQuery),
     b"SLOT CLR 1" => Keys(KeyCmd::SlotClear(0)),
     b"SLOT CLR 8" => Keys(KeyCmd::SlotClear(7)),

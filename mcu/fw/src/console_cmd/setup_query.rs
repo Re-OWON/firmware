@@ -1,12 +1,48 @@
-//! Console domain handler: the setup queries `SETUP?`, `SETUP2?`, `SETUP3?` (cold: memory.x slow
-//! block by module pattern). Their `KeyCmd` words are parsed with the key domain.
+//! Console domain handler: the setup queries `SETUP?`, `SETUP2?`, `SETUP3?`, `SETUP ALL?` (cold:
+//! memory.x slow block by module pattern). Their `KeyCmd` words are parsed with the key domain.
+use crate::cdc_tx::TxQueue;
 use crate::pass::image::{about_input, image_note};
 use crate::pass::state::{AcqState, FileState, UiState};
-use console::Line;
 use console::reply::keys as reply;
+use console::{LINE_CAP, Line, SetupPart};
+
+// The three lines of `SETUP ALL?` fit the empty queue at their longest.
+const _: () = assert!(3 * LINE_CAP <= TxQueue::CAP);
+
+/// Answers a setup query. `All` queues the first two lines itself; the caller queues `out`, as for
+/// every command. One handler run = one pass: nothing changes between the three.
+#[inline(never)]
+pub(super) fn setup_query(
+    out: &mut Line,
+    tx: &mut TxQueue,
+    part: SetupPart,
+    acq: &AcqState,
+    ui: &UiState,
+    files: &FileState,
+) {
+    let mut queue_line = |out: &mut Line| {
+        let _ = tx.push(out.as_bytes());
+        *out = Line::new();
+    };
+    if matches!(part, SetupPart::User | SetupPart::All) {
+        setup_reply(out, acq, ui);
+        if part == SetupPart::User {
+            return;
+        }
+        queue_line(out);
+    }
+    if part != SetupPart::Held {
+        setup2_reply(out, acq, ui, files);
+        if part == SetupPart::Overlay {
+            return;
+        }
+        queue_line(out);
+    }
+    held_detail(out, ui, acq);
+}
 
 /// `SETUP2?`: the rest of the overlay `SETUP?` has no room for.
-pub(super) fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState) {
+fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState) {
     let st = acq.app.settings();
     let shown = files.ref_io.shown();
     let missing = shown.missing();
@@ -43,7 +79,7 @@ pub(super) fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: 
 }
 
 /// `SETUP?`: the user setup, its overlay inputs and whether the shown record matches it.
-pub(super) fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
+fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     let u = &acq.app.user();
     let st = acq.app.settings();
     // the chrome's remaining inputs: `ui::screen::live_input` reads depth, h_pos, slope,
@@ -85,7 +121,7 @@ pub(super) fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
 }
 
 /// Console `SETUP3?`: the detail of the held states `SETUP2?` flags.
-pub(super) fn held_detail(out: &mut Line, ui: &UiState, acq: &AcqState) {
+fn held_detail(out: &mut Line, ui: &UiState, acq: &AcqState) {
     let overlay = crate::pass::image::overlay_code(&ui.about, &ui.image);
     let about = (overlay == 1).then(|| about_input(&ui.about, ui.menu.on_ms()));
     let image = image_note(&ui.image).filter(|_| overlay == 2);

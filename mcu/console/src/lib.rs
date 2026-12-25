@@ -402,17 +402,26 @@ pub enum KeyCmd {
     /// 0..131071>`: FFT view on with these settings (every fpgamap::fft::Fft field; the FFT view
     /// tests).
     FftView(Fft),
-    /// `SETUP?`: the user setup and whether it is the running one: tb, per channel on/range/pos, trigger source/level,
-    /// sweep (checks autoset on the device).
-    SetupQuery,
-    /// `SETUP2?`: the rest of the scope page's overlay state (FFT view, REF slots, Mask, Invert / Hold / Refresh).
-    Setup2Query,
-    /// `SETUP3?`: the detail of the held states `SETUP2?` flags (open menu path, segment readout, About / image panel, note line).
-    Setup3Query,
+    /// `SETUP?` | `SETUP2?` | `SETUP3?` -> that record; `SETUP ALL?` -> the three lines of one pass.
+    SetupQuery(SetupPart),
     /// `SLOT?`: which of S1..S8 hold a saved setting, read-only (`reply::keys::slot_query`).
     SlotQuery,
     /// `SLOT CLR <1..8>`: that slot empty (0-based here), the others stay; never reached by a key.
     SlotClear(u8),
+}
+
+/// What a setup query answers. The three records together are the state one page is drawn from: only
+/// `All` gives them of the same pass, between two single queries the state may change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupPart {
+    /// `SETUP?` -> `%SETUP ..`: the user setup and whether it is the running one.
+    User,
+    /// `SETUP2?` -> `%SETUP2 ..`: the rest of the overlay state (FFT view, REF slots, Mask, Hold).
+    Overlay,
+    /// `SETUP3?` -> `%SETUP3 ..`: the detail of the held states (menu path, panels, note line).
+    Held,
+    /// `SETUP ALL?` -> the lines of `User`, `Overlay`, `Held` in this order.
+    All,
 }
 
 /// One cell of one channel (`SCAL? <ch> <cell>`).
