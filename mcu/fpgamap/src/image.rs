@@ -2,8 +2,8 @@
 //! configuration flash (SPI1) layout the app writes (`erase_ok`, `program_ok`) and the reload
 //! trigger (`reload`). Bundle: one FPGA image + one app, always together. SPI1 layout: slot A = the
 //! one image at offset 0, configured by power-on (the FPGA multiboot notes: power-on always loads
-//! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) is kept as an
-//! on-request target only (A/B tests later, default stays A): console `RELOAD B`. No jump record of
+//! offset 0); the app performs no image switch at boot. Slot B (SLOT_B..SLOT_B_END) holds the
+//! failsafe image, reached on request only (the app never falls back to it by itself): console `RELOAD B`. No jump record of
 //! ours: the app never programs the block 0x0D0000; a unit that got one from other firmware still
 //! carries it. Reload (the FPGA multiboot notes; own source fpga/hds307s/multiboot
 //! MultibootTrigger + EG_LOGIC_MBOOT): 0xBE = key, 1 ms, 0xBE = 0 (rebootn is a low pulse: the
@@ -14,7 +14,8 @@
 use crate::Bus;
 
 pub use crate::regs::{BLOCK, PAGE, SLOT_A_END, SPI1_SIZE};
-/// First byte of slot B (on-request A/B target only, never loaded at boot) = the offset the image's slot B key reloads
+/// First byte of slot B (the failsafe image, on request only, never loaded at boot) = the offset
+/// the image's slot B key reloads
 /// (regmap_v3.RELOAD_SLOTS, generated as regs::RELOAD_SLOT_B).
 pub const SLOT_B: u32 = crate::regs::RELOAD_SLOT_B;
 /// End of slot B (exclusive) = the chip end.

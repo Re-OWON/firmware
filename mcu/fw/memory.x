@@ -296,6 +296,9 @@ SECTIONS
        DMMUI? cost the hot zone 24 B. Parsing runs once per received console line, never per pass.
        The fixed-text replies too (`reply_lit(lit!(..))` in console::reply::* and fw console_cmd). */
     *(.rodata.*_7console5parse* .rodata.*_7console4args* .rodata.*_7console5reply* .rodata.*11console_cmd*);
+    /* the two literals of `<Reply as ReplyText>::write` (console crate root, lib.rs: the ID? text and the line end): their symbol
+       `_RNv..ReplyText5write3LIT` names no console module, so the globs above miss it (it sat at 0x08007532 in the hot zone, 19 B) */
+    *(.rodata.*9ReplyText5write3LIT*);
     /* the SCPI engine's message run (scpi crate Scpi<I>::run, generic over the instrument: the instance is emitted in the fw crate) */
     *(.text.*_4scpi*4Scpi*3run*);
     . = ALIGN(8);
