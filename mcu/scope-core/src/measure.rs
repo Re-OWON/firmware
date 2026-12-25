@@ -348,7 +348,8 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
 /// base, mm = record min / max (codes), pp = max - min (codes), n = rising edges, ev / tk = counter events / ticks,
 /// rm = the running mean captured with the take (codes, screen-centre relative), g = the GND marker (position, codes):
 /// m lies in [(rm - g) code - margin, (rm - g + 1) code + margin] when the record has a period
-/// and rm is of the same signal (`Update::run_mean_is_of_the_record`).
+/// (or PEAK pairs that tell of missed cycles, `Update::longest_period_ps`) and rm is
+/// of the same signal (`Update::run_mean_is_of_the_record`).
 /// '-' = no value.
 // Use: console MEAS? only.
 pub fn report<W: core::fmt::Write>(
