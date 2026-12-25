@@ -135,7 +135,12 @@ fn tone_table_every_put_site() {
             Tone::Info,
             Some(INFO_MS),
         ),
-        ("Full", Message::File(FileResult::Full, "WAVE3.CSV"), Tone::Error, Some(ERROR_MS)),
+        (
+            "Drive full - not saved",
+            Message::File(FileResult::Full, "WAVE3.CSV"),
+            Tone::Error,
+            Some(ERROR_MS),
+        ),
         ("No drive", Message::File(FileResult::NoDrive, "WAVE3.CSV"), Tone::Error, Some(ERROR_MS)),
         ("Busy - retry", Message::File(FileResult::Busy, "WAVE3.CSV"), Tone::Error, Some(ERROR_MS)),
         (
@@ -162,7 +167,7 @@ fn tone_table_every_put_site() {
         ("Self-cal needed", Message::SelfCalNeeded, Tone::Hint, Some(ERROR_MS)),
         ("Calibration record bad - no trace", Message::CalibrationBad, Tone::Error, UNTIL_KEY),
         ("FPGA image does not answer - no trace", Message::FpgaImageBad, Tone::Error, UNTIL_KEY),
-        ("Done", Message::SelfCal(SelfCalNote::Done), Tone::Info, UNTIL_KEY),
+        ("Self-cal done", Message::SelfCal(SelfCalNote::Done), Tone::Info, UNTIL_KEY),
         (
             "Inputs not idle - disconnect them",
             Message::SelfCal(SelfCalNote::Failed(Fail::Signal)),
@@ -182,7 +187,7 @@ fn tone_table_every_put_site() {
             UNTIL_KEY,
         ),
         (
-            "Did not converge",
+            "Self-cal did not converge",
             Message::SelfCal(SelfCalNote::Failed(Fail::NoConverge)),
             Tone::Error,
             UNTIL_KEY,
@@ -193,7 +198,7 @@ fn tone_table_every_put_site() {
             Tone::Error,
             UNTIL_KEY,
         ),
-        ("Cancelled", Message::SelfCal(SelfCalNote::Cancelled), Tone::Info, UNTIL_KEY),
+        ("Self-cal cancelled", Message::SelfCal(SelfCalNote::Cancelled), Tone::Info, UNTIL_KEY),
         (
             "FPGA clock fault: restarted",
             Message::FpgaRestarted { generator_was_on: false },
@@ -377,7 +382,7 @@ fn stopped_applies_at_run_hint() {
 fn file_full_and_no_drive() {
     let mut n = Note::new();
     assert!(n.show(0, Message::File(FileResult::Full, "WAVE3.CSV")));
-    check(&n, "Full", Tone::Error);
+    check(&n, "Drive full - not saved", Tone::Error);
     assert!(n.show(0, Message::File(FileResult::NoDrive, "WAVE3.CSV")));
     check(&n, "No drive", Tone::Error);
 }
@@ -506,7 +511,7 @@ fn gen_edge() {
 fn selfcal_done() {
     let mut n = Note::new();
     assert!(n.show(0, Message::SelfCal(SelfCalNote::Done)));
-    check(&n, "Done", Tone::Info);
+    check(&n, "Self-cal done", Tone::Info);
     assert_eq!(n.tag(), "Done");
 }
 
@@ -540,7 +545,7 @@ fn selfcal_offset_out_of_range() {
 fn selfcal_did_not_converge() {
     let mut n = Note::new();
     assert!(n.show(0, Message::SelfCal(SelfCalNote::Failed(Fail::NoConverge))));
-    check(&n, "Did not converge", Tone::Error);
+    check(&n, "Self-cal did not converge", Tone::Error);
 }
 
 #[test]
@@ -558,7 +563,7 @@ fn selfcal_no_acquisition_retry() {
 fn selfcal_cancelled() {
     let mut n = Note::new();
     assert!(n.show(0, Message::SelfCal(SelfCalNote::Cancelled)));
-    check(&n, "Cancelled", Tone::Info);
+    check(&n, "Self-cal cancelled", Tone::Info);
     assert!(!n.show(0, Message::SelfCal(SelfCalNote::Running)), "state words are not results");
 }
 
@@ -700,4 +705,28 @@ fn boot_notes_last_call_is_on_the_screen() {
     n.show(0, Message::SelfCalNeeded);
     n.show(0, Message::Settings(SettingsFallback::NoDrive));
     assert_eq!((n.text(), n.tag()), (Some("No drive - settings are not kept"), "NoDrive"));
+}
+
+/// UIB-84 (design review D8): the four result texts of the note, each within MAX_CHARS;
+/// the console tag and the file word that host scripts read stay the short ones.
+#[test]
+fn uib84_result_texts() {
+    let rows = [
+        (Message::SelfCal(SelfCalNote::Done), "Self-cal done", "Done"),
+        (Message::SelfCal(SelfCalNote::Cancelled), "Self-cal cancelled", "Cancel"),
+        (
+            Message::SelfCal(SelfCalNote::Failed(Fail::NoConverge)),
+            "Self-cal did not converge",
+            "Fail conv",
+        ),
+        (Message::File(FileResult::Full, "WAVE3.CSV"), "Drive full - not saved", ""),
+    ];
+    for (message, text, tag) in rows {
+        let mut n = Note::new();
+        assert!(n.show(0, message));
+        assert_eq!(n.text(), Some(text));
+        assert!(text.len() <= MAX_CHARS, "{text}");
+        assert_eq!(n.tag(), tag);
+    }
+    assert_eq!(FileResult::Full.word(), "Full");
 }
