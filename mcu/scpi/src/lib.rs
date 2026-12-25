@@ -276,7 +276,8 @@ impl Response<'_> {
     }
 
     fn end(&mut self) {
-        // A response that wrote nothing still counts as a (empty) text response unless it is raw.
+        // A text response that wrote nothing, a failed query's too, keeps its empty place: a
+        // program that splits the reply at ';' gives each answer to its own query.
         self.separator_due = false;
         self.last_text = !self.raw;
     }

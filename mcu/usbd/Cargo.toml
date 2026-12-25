@@ -6,6 +6,10 @@ publish = false
 license = "MIT"
 description = "GD32F303 USBD bus driver for usb-device, derived from stm32-usbd 0.8.0 (MIT). Register and packet-RAM access behind the `Hardware` trait (`ChipHardware` on the chip, a model in the host tests). Host tests: cargo test -p usbd --target x86_64-unknown-linux-gnu"
 
+[features]
+default = ["debug-cmds"]   # the host tests; hds307s-fw forwards its own feature, the bootloader has no console
+debug-cmds = []   # the EP0 counters of the console command LOOP?
+
 [dependencies]
 critical-section = "1"
 usb-device = "0.3.3"

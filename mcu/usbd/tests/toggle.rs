@@ -11,7 +11,7 @@ use model::{Handshake, SetupBlockedWhen, SetupWhileRxPending, Variant};
 use usb_device::UsbError;
 use usb_device::class::UsbClass;
 use usb_device::endpoint::{EndpointIn, EndpointOut};
-use usbd::registers::{EP_TOGGLE_TX, endpoint_register, epr_unchanged};
+use usbd::registers::{CONTROL, EP_TOGGLE_RX, EP_TOGGLE_TX, endpoint_register, epr_unchanged};
 use usbd::{Hardware, ToggleReset};
 
 const VARIANT: Variant = Variant {
@@ -171,4 +171,17 @@ fn endpoint_zero_keeps_its_toggle() {
         assert!(fw.control_no_data(&mut [&mut toggles, &mut class], request), "{request:?}");
         assert_eq!(fw.model().device_toggles(0), before, "{request:?}");
     }
+}
+
+/// Behind the 8 endpoint registers lies the control register, at the place of index 16.
+#[test]
+fn an_endpoint_that_does_not_exist_reaches_no_register() {
+    let (fw, ..) = boot();
+    let transmit_valid = 0x30;
+    fw.model().write_register(CONTROL, transmit_valid);
+    let control = fw.model().read_register(CONTROL);
+    assert_eq!(control & transmit_valid, transmit_valid, "the model keeps the bits");
+    assert!(!fw.peripheral().in_packet_waiting(16.into()));
+    fw.peripheral().reset_data_toggles(16..17, EP_TOGGLE_RX | EP_TOGGLE_TX);
+    assert_eq!(fw.model().read_register(CONTROL), control);
 }

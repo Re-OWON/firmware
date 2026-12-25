@@ -17,7 +17,7 @@ ui = { path = "../ui" }
 cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 cortex-m-rt = { version = "0.7", features = ["paint-stack"] }   # stack high-water mark (console LOOP?)
 gd32f3 = { version = "=0.1.0-alpha.1", features = ["gd32f303", "rt"] }
-usbd = { path = "../usbd" }   # own GD32F303 USBD bus driver (from stm32-usbd 0.8.0)
+usbd = { path = "../usbd", default-features = false }   # own GD32F303 USBD bus driver (from stm32-usbd 0.8.0)
 # control-buffer-256: the configuration descriptor (CDC+IAD, MSC, USBTMC) exceeds the default 128 B control buffer;
 # an overflow there is not stalled by usb-device 0.3.3 (accept_in returns early) = host -110 timeouts.
 usb-device = { version = "0.3.3", features = ["control-buffer-256"] }
@@ -36,7 +36,7 @@ usbtmc = { path = "../usbtmc" }
 default = ["debug-cmds"]  # the unit image has every debug command
 # The console debug commands (the rule and the kept rescue set: console/Cargo.toml debug-cmds). Default on = the unit's
 # command set; `--no-default-features` builds the image without them.
-debug-cmds = ["console/debug-cmds", "app/debug-cmds", "fpgamap/debug-cmds", "ui/debug-cmds"]
+debug-cmds = ["console/debug-cmds", "app/debug-cmds", "fpgamap/debug-cmds", "ui/debug-cmds", "usbd/debug-cmds"]
 
 # FWHOST: host test harness only (console_cmd/host_harness.rs; never in the fw image)
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]

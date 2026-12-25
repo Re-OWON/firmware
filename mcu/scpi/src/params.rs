@@ -35,23 +35,6 @@ pub fn cmp_pow10(mut a: u128, e: i32, mut b: u128) -> Ordering {
     a.cmp(&b)
 }
 
-/// `n / d` rounded half up (d > 0, n < 2^127): binary long division (no u128 division routine in the fw).
-fn div_round(n: u128, d: u128) -> u128 {
-    let (mut q, mut r) = (0u128, 0u128);
-    let mut i = 128 - n.leading_zeros();
-    while i > 0 {
-        i -= 1;
-        // r < d and r <= the prefix of n taken so far: no overflow
-        r = r << 1 | (n >> i) & 1;
-        q <<= 1;
-        if r >= d {
-            r -= d;
-            q |= 1;
-        }
-    }
-    q + u128::from(r >= d - r)
-}
-
 impl Ord for Dec {
     #[inline]
     fn cmp(&self, o: &Dec) -> Ordering {
@@ -74,7 +57,8 @@ impl PartialEq for Dec {
 
 impl Eq for Dec {}
 
-/// What a parameter is multiplied by to give counts: `num x 10^pow10 / den` (num < 2^63).
+/// What a parameter is multiplied by to give counts: `num x 10^pow10 / den`. Without their trailing
+/// zeros num and den are the short numbers of a 1-2-5 table and a probe factor (`Dec::ratio`).
 #[derive(Debug, Clone, Copy)]
 pub struct Scale {
     pub num: u64,
@@ -124,33 +108,48 @@ impl Dec {
     }
 
     /// `self x scale` rounded half away from zero (488.2 7.7.2.4), saturated to +-`cap`
-    /// (cap <= i64::MAX, cap x den < 2^64).
+    /// (cap <= i64::MAX). With num and den taken without their trailing zeros: exact while
+    /// mant x num < 2^64 (up to 17 digits for num <= 100; beyond that the last digits of mant are
+    /// dropped); cap x den <= 2^64, else the result saturates too early.
     pub fn ratio(self, scale: Scale, cap: u64) -> i64 {
-        let mut n = u128::from(self.mant) * u128::from(scale.num); // < 2^127
-        let mut d = u128::from(scale.den.max(1));
-        let e = self.exp.saturating_add(scale.pow10);
-        let mut steps = e.unsigned_abs();
-        // 10^e goes into n (e > 0) or d (e < 0); stop once the result is known to be the cap (n >= cap x d) or 0.
-        while steps > 0 && n != 0 {
-            if e > 0 {
-                if n >= u128::from(cap) * d {
-                    break;
-                }
-                n *= 10; // n < cap x den < 2^64 before
-            } else {
-                // d > n with a further /10 to come: quotient < 0.1 -> 0; d x 10 past 2^128 > 2n -> 0
-                match d.checked_mul(10) {
-                    Some(v) if d <= n => d = v,
-                    _ => n = 0,
-                }
-            }
-            steps -= 1;
+        let mut e = self.exp.saturating_add(scale.pow10);
+        let mut num = scale.num;
+        while num != 0 && num.is_multiple_of(10) {
+            num /= 10;
+            e = e.saturating_add(1);
         }
-        let q = if u128::from(cap).checked_mul(d).is_some_and(|lim| n >= lim) {
-            cap
-        } else {
-            div_round(n, d) as u64
+        let mut mant = self.mant;
+        let mut n = loop {
+            if let Some(product) = mant.checked_mul(num) {
+                break product;
+            }
+            mant /= 10;
+            e = e.saturating_add(1);
         };
+        // 10^e goes into d or n, whichever has room; n = 0 ends an exponent of any size
+        let mut d = scale.den.max(1);
+        while e < 0 && n != 0 {
+            match d.checked_mul(10) {
+                Some(v) => d = v,
+                // d x 10 is even, so no half count lies between n / 10 and its integer part
+                None => n /= 10,
+            }
+            e += 1;
+        }
+        while e > 0 && n != 0 {
+            if d.is_multiple_of(10) {
+                d /= 10;
+            } else if let Some(v) = n.checked_mul(10) {
+                n = v;
+            } else {
+                // n x 10 / d is above 2^64 / d: past the cap
+                (n, d) = (cap, 1);
+                break;
+            }
+            e -= 1;
+        }
+        let rest = n % d;
+        let q = (n / d + u64::from(rest >= d - rest)).min(cap);
         if self.neg { -(q as i64) } else { q as i64 }
     }
 

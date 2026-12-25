@@ -88,6 +88,7 @@ pub(crate) struct Latches {
 }
 
 /// EP0 traffic counters of the interrupt entry since boot (console `LOOP?`).
+#[cfg(feature = "debug-cmds")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ep0Counters {
     /// status ZLPs acknowledged and re-armed in the interrupt entry
@@ -104,6 +105,7 @@ pub struct Ep0Counters {
 pub struct Peripheral<H> {
     hardware: H,
     latches: Mutex<Cell<Latches>>,
+    #[cfg(feature = "debug-cmds")]
     ep0_counters: Mutex<Cell<Ep0Counters>>,
 }
 
@@ -127,6 +129,7 @@ impl<H: Hardware> Peripheral<H> {
                 suspend: false,
                 wakeup: false,
             })),
+            #[cfg(feature = "debug-cmds")]
             ep0_counters: Mutex::new(Cell::new(Ep0Counters {
                 zlp_acks: 0,
                 setups: 0,
@@ -147,6 +150,7 @@ impl<H: Hardware> Peripheral<H> {
         &self.hardware
     }
 
+    #[cfg(feature = "debug-cmds")]
     pub fn ep0_counters(&self) -> Ep0Counters {
         critical_section::with(|cs| self.ep0_counters.borrow(cs).get())
     }
@@ -222,6 +226,7 @@ impl<H: Hardware> Peripheral<H> {
                 latches.ep0_zlp_rearmed = false;
                 latches.setup_received = true;
                 latches.out_received |= 1;
+                #[cfg(feature = "debug-cmds")]
                 self.count(|counters| &mut counters.setups);
             } else {
                 let count = hw.read_packet_ram(descriptor_count_rx(0)) & COUNT_RX_RECEIVED;
@@ -231,11 +236,13 @@ impl<H: Hardware> Peripheral<H> {
                     hw.write_register(register, epr_set_status_rx(epr, EndpointStatus::Valid));
                     latches.ep0_zlp_rearmed = true;
                     latches.out_received |= 1;
+                    #[cfg(feature = "debug-cmds")]
                     self.count(|counters| &mut counters.zlp_acks);
                 } else if count != 0 {
                     // data-stage packet: waits for read() (STAT_RX stays NAK)
                     latches.ep0_zlp_rearmed = false;
                     latches.out_received |= 1;
+                    #[cfg(feature = "debug-cmds")]
                     self.count(|counters| &mut counters.out_without_setup);
                 }
                 // (a ZLP while a SETUP latch waits cannot arrive: STAT_RX is NAK after the SETUP until read(); if it
@@ -250,6 +257,7 @@ impl<H: Hardware> Peripheral<H> {
     }
 
     /// One more of the EP0 events `which`; the counter wraps.
+    #[cfg(feature = "debug-cmds")]
     fn count(&self, which: impl FnOnce(&mut Ep0Counters) -> &mut u32) {
         critical_section::with(|cs| {
             let cell = self.ep0_counters.borrow(cs);
@@ -265,7 +273,7 @@ impl<H: Hardware> Peripheral<H> {
     /// [`ToggleReset`]). Writing the current DTOG value as the toggle mask flips it to 0.
     pub fn reset_data_toggles(&self, endpoints: core::ops::Range<usize>, toggles: u16) {
         critical_section::with(|_| {
-            for index in endpoints {
+            for index in endpoints.start..endpoints.end.min(ENDPOINT_COUNT) {
                 let offset = endpoint_register(index);
                 let epr = self.hardware.read_register(offset);
                 self.hardware.write_register(offset, epr_unchanged(epr) | (epr & toggles));
@@ -277,7 +285,7 @@ impl<H: Hardware> Peripheral<H> {
     /// peripheral sets NAK when the host ACKs it).
     pub fn in_packet_waiting(&self, ep: usb_device::endpoint::EndpointAddress) -> bool {
         // one register read: atomic by itself
-        let epr = self.hardware.read_register(endpoint_register(ep.index()));
-        status_tx(epr) == EndpointStatus::Valid
+        let status = |index| status_tx(self.hardware.read_register(endpoint_register(index)));
+        ep.index() < ENDPOINT_COUNT && status(ep.index()) == EndpointStatus::Valid
     }
 }
