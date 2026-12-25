@@ -291,9 +291,9 @@ pub static FACE_M: PFont = PFont {
 };
 
 mod cold {
-    use super::*;
+    use super::Glyph;
 
-    static FACE_XL_BITS: [u8; 1892] = [
+    pub static FACE_XL_BITS: [u8; 1892] = [
         255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
         255, 255, 255, 128, 15, 255, 255, 3, 255, 255, 252, 127, 255, 255, 231, 255, 255, 254, 255,
         255, 255, 255, 255, 255, 255, 254, 0, 7, 255, 224, 0, 127, 254, 0, 7, 255, 224, 0, 127,
@@ -383,7 +383,7 @@ mod cold {
         0, 127, 254, 0, 1, 255, 248, 0, 7, 255, 224, 0, 31, 255, 128, 0, 127, 255, 255, 255, 255,
         255, 255, 255, 247, 255, 255, 255, 159, 255, 255, 254, 63, 255, 255, 240, 63, 255, 255, 0,
     ];
-    static FACE_XL_GLYPHS: [Glyph; 13] = [
+    pub static FACE_XL_GLYPHS: [Glyph; 13] = [
         // code points 0x2d..=0x39; adv 0 = absent
         Glyph { adv: 34, dx: 7, dy: -26, w: 20, h: 6, off: 0 },
         Glyph { adv: 15, dx: 4, dy: -7, w: 7, h: 7, off: 15 },
@@ -399,17 +399,17 @@ mod cold {
         Glyph { adv: 34, dx: 3, dy: -46, w: 28, h: 46, off: 1259 },
         Glyph { adv: 34, dx: 3, dy: -46, w: 28, h: 46, off: 1420 },
     ];
-    static FACE_XL_EXTRAS: [(u16, Glyph); 3] = [
-        (32, Glyph { adv: 34, dx: 0, dy: 0, w: 0, h: 0, off: 0 }),
-        (76, Glyph { adv: 30, dx: 3, dy: -46, w: 24, h: 46, off: 1581 }),
-        (79, Glyph { adv: 36, dx: 3, dy: -46, w: 30, h: 46, off: 1719 }),
-    ];
-    pub static FACE_XL: PFont = PFont {
-        cap: 46,
-        first: 45,
-        glyphs: &FACE_XL_GLYPHS,
-        extras: &FACE_XL_EXTRAS,
-        bits: &FACE_XL_BITS,
-    };
 }
-pub use cold::FACE_XL;
+use cold::{FACE_XL_BITS, FACE_XL_GLYPHS};
+static FACE_XL_EXTRAS: [(u16, Glyph); 3] = [
+    (32, Glyph { adv: 34, dx: 0, dy: 0, w: 0, h: 0, off: 0 }),
+    (76, Glyph { adv: 30, dx: 3, dy: -46, w: 24, h: 46, off: 1581 }),
+    (79, Glyph { adv: 36, dx: 3, dy: -46, w: 30, h: 46, off: 1719 }),
+];
+pub static FACE_XL: PFont = PFont {
+    cap: 46,
+    first: 45,
+    glyphs: &FACE_XL_GLYPHS,
+    extras: &FACE_XL_EXTRAS,
+    bits: &FACE_XL_BITS,
+};

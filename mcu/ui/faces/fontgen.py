@@ -136,11 +136,17 @@ def face_tables(name, glyphs, charset, lo, hi):
     dense = [rec.get(c, ABSENT) for c in range(lo, hi + 1)]
     extras = [(c, rec[c]) for c in codes if not lo <= c <= hi]
     cap = -rec[ord('H') if ord('H') in rec else ord('0')][2]
-    out = [f'static {name}_BITS: [u8; {len(bits)}] = {bits!r};',
-           f'static {name}_GLYPHS: [Glyph; {len(dense)}] = ['
-           f'   // code points {lo:#04x}..={hi:#04x}; adv 0 = absent']
+    cold = name in COLD
+    vis = 'pub ' if cold else ''
+    out = ['mod cold {', 'use super::Glyph;', ''] if cold else []
+    out += [f'{vis}static {name}_BITS: [u8; {len(bits)}] = {bits!r};',
+            f'{vis}static {name}_GLYPHS: [Glyph; {len(dense)}] = ['
+            f'   // code points {lo:#04x}..={hi:#04x}; adv 0 = absent']
     out += [f'    {rust_glyph(g)},' for g in dense]
-    out += ['];', f'static {name}_EXTRAS: [(u16, Glyph); {len(extras)}] = [']
+    out += ['];']
+    if cold:
+        out += ['}', f'use cold::{{{name}_BITS, {name}_GLYPHS}};']
+    out += [f'static {name}_EXTRAS: [(u16, Glyph); {len(extras)}] = [']
     out += [f'    ({c}, {rust_glyph(g)}),' for c, g in extras]
     out += ['];',
             f'pub static {name}: PFont = PFont {{ cap: {cap}, first: {lo}, glyphs: &{name}_GLYPHS,'
@@ -151,7 +157,8 @@ def face_tables(name, glyphs, charset, lo, hi):
     return out
 
 
-# Faces that only a page outside the scope screen draws (XL: the DMM page), never a pass of the trace.
+# Faces whose large tables (glyphs, bits) lie in a module `cold`, the slow flash (mcu/fw/memory.x): only
+# a page outside the scope screen draws them (XL: the DMM page), never a pass of the trace.
 COLD = ('FACE_XL',)
 
 HEADER = [
@@ -174,10 +181,7 @@ def main():
     args = ap.parse_args()
     rs = list(HEADER)
     for name, txt, charset, (lo, hi) in FACES:
-        lines = face_tables(name, parse_txt(os.path.join(args.faces, txt)), charset, lo, hi)
-        if name in COLD:   # a module `cold` lies in the slow flash (mcu/fw/memory.x)
-            lines = ['mod cold {', 'use super::*;', ''] + lines[:-1] + ['}', f'pub use cold::{name};', '']
-        rs += lines
+        rs += face_tables(name, parse_txt(os.path.join(args.faces, txt)), charset, lo, hi)
     with open(args.out, 'w', encoding='utf-8') as f:
         f.write('\n'.join(rs))
 
