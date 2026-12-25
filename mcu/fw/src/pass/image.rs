@@ -23,7 +23,7 @@ pub(crate) fn after_reload(
     files: &mut FileState,
     reloaded: fpgamap::image::Reloaded,
 ) -> acquire::Outcome {
-    let ms = hw.uptime.ms() as u32;
+    let ms = hw.uptime.ms32();
     let Hw { fpga, dmm, .. } = &mut *hw;
     let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
     if fresh {
@@ -77,7 +77,7 @@ pub(crate) fn reload_image(
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
     if ui.sleeptest.active() {
-        crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
+        crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms32(), &mut hw.fpga, true);
     }
     // the last measure results and a running autoset go with the image (after_reload)
     let reloaded = fpga_reload::reload(
