@@ -602,7 +602,7 @@ mod tests {
             ImageState::Mismatch,
             "newer map_rev"
         );
-        assert_eq!(l(1, 0x5307, 0).state(), ImageState::Mismatch, "stock golden");
+        assert_eq!(l(1, 0x5307, 0).state(), ImageState::Mismatch, "original golden");
         assert_eq!(l(1, 0x53C2, 0).state(), ImageState::Mismatch, "older layout");
         assert!(!l(1, 0x5307, 0).is_match());
         for ready in [0u16, 2, 0xFFFF] {
@@ -683,11 +683,11 @@ mod tests {
             (ImageState::Mismatch, Some((MAP_REV_V3 + 1, 0x1a2b)), None)
         );
         assert_eq!(read_rows(&other_rev), [FPGA_READY, IMAGE_ID, MAP_REV, BUILD]);
-        let mut stock = regs_of(1, 0x5307, 7, 1);
-        let got = Loaded::read(&mut stock);
+        let mut original = regs_of(1, 0x5307, 7, 1);
+        let got = Loaded::read(&mut original);
         assert_eq!(got, Loaded::judge(1, 0x5307, None, None));
         assert_eq!(
-            (got.state(), read_rows(&stock)),
+            (got.state(), read_rows(&original)),
             (ImageState::Mismatch, [FPGA_READY, IMAGE_ID].to_vec())
         );
         // no image answers (0x49 != 1) on this app's id: Missing, no kind read

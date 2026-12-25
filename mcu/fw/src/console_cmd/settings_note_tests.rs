@@ -192,7 +192,7 @@ fn boot_saves_the_calibration_once() {
     assert_eq!(drive_flash::host::image()[at..at + 12288], image[at..at + 12288]);
 }
 
-// ---- SYSTEM/TABLE.BIN: the boot note, the System menu item and its action (FILE-ACCESS D6) ----
+// ---- SYSTEM/TABLE.BIN: the boot note, the System menu item and its action ----
 
 fn table_note(h: &Harness) -> Option<String> {
     h.s.ui.note.text().map(String::from)

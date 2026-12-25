@@ -105,7 +105,7 @@ fn replug_arms_the_guard_again_and_the_session_end_clears_the_latch() {
     bad[7] ^= 1;
     assert!(r.pc_write(data, &bad).is_some());
     assert!(r.disk.pc_writes_stopped());
-    // the bus leaves Configured, comes back: drive::table_guard_session finds the guard again; the latch stays (FR-LATCH)
+    // the bus leaves Configured, comes back: drive::table_guard_session finds the guard again; the latch stays
     r.disk.unplugged();
     assert!(r.disk.replug_due());
     r.arm(image.clone());
@@ -209,7 +209,7 @@ fn session_looks_up_the_guard_only_after_the_bus_left_configured_and_keeps_the_l
     assert!(r.pc_write(data, &bad).is_some(), "the guard was found again");
 }
 
-/// FR-LATCH: a refusal, then a bus reset (not Configured, then Configured) in the middle of the PC's writes: the next write
+/// The latch: a refusal, then a bus reset (not Configured, then Configured) in the middle of the PC's writes: the next write
 /// (the directory block of a file whose FAT block was refused) is still refused.
 #[test]
 fn refusal_bus_reset_configured_next_write_is_still_refused() {
@@ -226,7 +226,7 @@ fn refusal_bus_reset_configured_next_write_is_still_refused() {
     assert!(r.flash() == image, "flash untouched");
 }
 
-/// FR-LATCH: ALLOW (prevent = 0) and a replug end the PC's session: the next session writes normally again.
+/// The latch: ALLOW (prevent = 0) and a replug end the PC's session: the next session writes normally again.
 #[test]
 fn allow_and_a_replug_end_the_latch_and_the_next_session_writes() {
     let image = crate::test_drive::drive();
@@ -326,7 +326,7 @@ fn restore_table_keeps_the_latch_set_by_a_refusal() {
     assert!(!r.disk.pc_writes_stopped());
 }
 
-// ---- MSC-STALE-FAT: the stale-mount rule on the Disk and on the Drive that reports the firmware's metadata writes ----
+// ---- The stale-mount rule on the Disk and on the Drive that reports the firmware's metadata writes ----
 
 /// The scope's own save as `files` does it: a file created in the root through `Drive::lend` (FAT + root directory + journal).
 fn fw_save(r: &mut Rig, name: &str) {

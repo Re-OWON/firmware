@@ -1312,7 +1312,7 @@ fn menu_time_choice_changes_the_close_time() {
     assert!(m.tick(100_000 + 5_000), "closes at 5 s");
 }
 
-/// System > System page 1 starts with Shutdown; the retired Language slot reads as the log interval.
+/// System > System page 1 starts with Shutdown; the slot that was Language reads as the log interval.
 #[test]
 fn visible_if_language_item_is_gone() {
     let mut m = Menu::new();
@@ -3888,7 +3888,7 @@ fn math_off_with_an_fft_of_a_channel_notes_nothing() {
     assert_eq!(m.note(Act::Lane1), None);
 }
 
-// ---- System page 2 Restore (SYSTEM/TABLE.BIN), FILE-ACCESS D6 ----
+// ---- System page 2 Restore (SYSTEM/TABLE.BIN) ----
 
 /// The F3 item of System page 2 as shown with the table flag `restorable`.
 fn system_page2_f3(restorable: bool) -> Item {

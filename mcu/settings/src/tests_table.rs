@@ -155,7 +155,7 @@ fn recorded_table() -> std::vec::Vec<u8> {
     std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-/// What the original firmware writes when it finds no TABLE.BIN (work/main/table_bin_emu/cases.py, case "A file missing",
+/// What the original firmware writes when it finds no TABLE.BIN (its test case "A file missing",
 /// its code run on the unit's drive image): this unit's calibration area gives the same bytes, with SYSTEM or without it.
 #[test]
 #[recorded("../../work/main/table_bin_emu/table_A.bin")]

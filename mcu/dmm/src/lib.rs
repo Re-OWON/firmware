@@ -179,7 +179,7 @@ pub enum Input {
 
 impl Input {
     /// The low input of voltage / current (pattern 1 / 3). RANGE is refused on mV and mA (one range
-    /// only, docs/29-dmm.md C7), not on uA: see `range_plan`, pinned in `tests.rs`.
+    /// only), not on uA: see `range_plan`, pinned in `tests.rs`.
     pub const fn is_low(self) -> bool {
         matches!(self, Input::MilliV | Input::MilliA | Input::MicroA)
     }
