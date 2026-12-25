@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[,CRATE]] | --selftest
+"""size_diff.py BASE_ELF NEW_ELF [--top N] [--expect-change CRATE[,CRATE]] | --crates ELF | --selftest
+
+--crates ELF: the flash bytes of one ELF per crate (symbol sizes, fast / slow / total), largest first, and the sum.
 
 --expect-change CRATE[:BYTES]: a size trial names the crate(s) it changed; exit 3 REFUSE when a
 named crate's changed bytes (sum of |symbol delta|) are below BYTES, default 1 % of the crate's BASE bytes (example: a trial
@@ -201,6 +203,16 @@ def selftest():
     print('selftest ok')
 
 
+def crate_table(symbols):
+    """Print the flash bytes per crate of one ELF (symbols = nm_symbols), largest first, then the sum."""
+    rows = per_crate(symbols)
+    print('fast + slow = total, crate (symbol bytes; the sections also hold padding and unnamed data)')
+    for name, r in sorted(rows.items(), key=lambda kv: -(kv[1]['fast'] + kv[1]['slow'])):
+        print('%8d + %8d = %8d  %s' % (r['fast'], r['slow'], r['fast'] + r['slow'], name))
+    fast, slow = sum(r['fast'] for r in rows.values()), sum(r['slow'] for r in rows.values())
+    print('%8d + %8d = %8d  (sum)' % (fast, slow, fast + slow))
+
+
 def main(argv):
     if argv[1:] == ['--selftest']:
         return selftest()
@@ -214,6 +226,8 @@ def main(argv):
         i = argv.index('--expect-change')
         expect = [c for c in argv[i + 1].split(',') if c]
         del argv[i:i + 2]
+    if argv[1:2] == ['--crates'] and len(argv) == 3:
+        return crate_table(nm_symbols(argv[2]))
     if len(argv) != 3 or argv[1].startswith('-'):
         sys.exit(__doc__)
     print('\n'.join(end_lines(sections(argv[1]), sections(argv[2]))))

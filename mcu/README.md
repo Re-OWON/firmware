@@ -247,6 +247,46 @@ settings)` == the row's `FE?` words. Nothing in this tree runs code of the origi
   "R<n>: No waveform saved"); Off = one ref_show write. Every slot is Off at boot and after every FPGA image load; the
   MCU keeps no REF word copy (the file is the copy, `mcu/files/src/refs.rs`).
 
+## Resources of the firmware image
+
+The release image `hds307s-fw` at commit `9481d1cb1e` (the build the merge gates measured; the flash end, `.data` and stack lines
+below are the gate output). `ELF` = `mcu/target/thumbv7em-none-eabihf/release/hds307s-fw`, built with
+`cargo build --release -p hds307s-fw`; the commands run from the directory that holds `mcu/` and `toolchain/`.
+
+| resource | measured | limit | margin | command |
+|---|---|---|---|---|
+| fast flash (zero wait, below 0x08040000) | hot section ends at 0x08038e70 | 0x08040000 less 4096 B | 29072 B | `sh toolchain/flash/stack_frames.sh` |
+| code above 0x08040000 (`__etext` less 0x08040000) | 40844 B | | | `sh toolchain/flash/stack_frames.sh` |
+| total flash, app and its initial data | ends at 0x0807ac44 | 0x0807d000 less 4096 B | 9148 B | `sh toolchain/flash/stack_frames.sh` |
+| static RAM (`.data` 28 B, `.bss`, `.preserved`) | 49296 B (RAM end 0x2000ff00 less `_stack_start` 0x20003e70) | 49972 B budget | 676 B | `arm-none-eabi-size -A ELF`, `arm-none-eabi-nm ELF` for `_stack_start` |
+| stack region (below the statics, 1024 B guard at its base) | 14960 B | at least 14272 B | 688 B | `sh toolchain/flash/stack_frames.sh` |
+| worst single stack frame | `main`, 1144 B | 2048 B for `main`, 1 KB for any other | 904 B | `sh toolchain/flash/stack_frames.sh` |
+| loop time per pass | measured on the scope at the next flash | | | console `LOOP?` |
+
+The worst stack is held by the frame limits and the stack total above; no tool adds up the deepest call chain, so the deepest
+use of the stack is not a measured number. Flash per crate, in bytes of symbols (`python3 toolchain/flash/size_diff.py --crates ELF`;
+fast = below 0x08040000, slow = above; the sections also hold padding and unnamed data, so the sum is below the section sizes):
+
+| crate | fast | slow | total |
+|---|---|---|---|
+| `hds307s_fw` | 29544 | 81188 | 110732 |
+| `scope_core` | 64108 | 25684 | 89792 |
+| `ui` | 42512 | 20451 | 62963 |
+| `fpgamap` | 32972 | 12714 | 45686 |
+| `app` | 9836 | 29624 | 39460 |
+| `files` | 4318 | 12610 | 16928 |
+| `console` | 214 | 12673 | 12887 |
+| `fat` | 7237 | 2894 | 10131 |
+| `settings` | 3966 | 4733 | 8699 |
+| `scpi` | 0 | 7692 | 7692 |
+| `core` (the Rust library) | 4110 | 1718 | 5828 |
+| `usb_device` | 5020 | 0 | 5020 |
+| all other symbols (`(local)`, `compiler_builtins`, drivers, `dmm`, USB classes, `libm`, ...) | | | 30729 |
+| sum of all symbols | 220089 | 226458 | 446547 |
+
+The bootloader (`hds307s-boot`) has the flash region 0x08000000 to 0x08005800 (0x5800 B, `boot/link.x`); its size is taken from the
+bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output above.
+
 ## Rules the code enforces
 
 - Architecture gate: `mcu/app/tests/mcu_arch.rs` runs the gate script (six checks: `main.rs` <= 800 lines, target crates only in `fw`, no
