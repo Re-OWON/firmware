@@ -123,6 +123,7 @@ impl Log {
     fn run(&mut self, m: &mut Model, case: Case, change: Option<(usize, Setup, RecordView)>) {
         let Log { sh, text } = self;
         m.clear_log();
+        let published = std::format!("{:?}", sh.res.latest_meas);
         let record = RunRecord { setup: Some(case.s), held: true, view: case.rec };
         let carries = sh.start(&mut *m, record, case.reads, 100, Holder::TakeLoop);
         write!(text, "{carries:?}:").unwrap();
@@ -154,7 +155,11 @@ impl Log {
         push_steps(text, last, times);
         match sh.outcome {
             Outcome::Spans { gen, .. } => write!(text, " spans {gen}").unwrap(),
-            o => write!(text, " {o:?}").unwrap(),
+            o => {
+                let now = std::format!("{:?}", sh.res.latest_meas);
+                assert_eq!(now, published, "{o:?} publishes measure results");
+                write!(text, " {o:?}").unwrap();
+            }
         }
         let decode = (&spy.begun, spy.ends, &spy.ones, &spy.pairs);
         write!(text, "\n  pops {} bursts {}", m.pops, m.bursts).unwrap();
