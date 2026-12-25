@@ -90,9 +90,23 @@ pub fn log_entry(p: u8, r: &Record) -> u32 {
         | u32::from(r.negative[1] & 0x7FF) << 18
 }
 
-/// (phase, glitches > 0, negative lane a, lane b) of a `log_entry`.
-pub fn log_fields(e: u32) -> (u8, bool, u16, u16) {
-    ((e & 0x3F) as u8, e & 0x40 != 0, (e >> 7 & 0x7FF) as u16, (e >> 18 & 0x7FF) as u16)
+/// One record of the scan log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LogRecord {
+    pub phase: u8,
+    /// The record had glitches.
+    pub glitch: bool,
+    /// Negative samples of lanes a / b.
+    pub negative: [u16; 2],
+}
+
+/// The record of a `log_entry`.
+pub fn log_fields(e: u32) -> LogRecord {
+    LogRecord {
+        phase: (e & 0x3F) as u8,
+        glitch: e & 0x40 != 0,
+        negative: [(e >> 7 & 0x7FF) as u16, (e >> 18 & 0x7FF) as u16],
+    }
 }
 
 /// The capture phase of the loaded configuration: chosen, how, the stored-phase use and check, and
@@ -179,18 +193,9 @@ impl Choice {
         self.checked
     }
 
-    /// (attempts, settle records, no READY, budget out, void phase, scan ms) of the last scan; None before one ran.
-    pub fn trace(&self) -> Option<(u8, u32, bool, bool, Option<u8>, u32)> {
-        self.last_scan.as_ref().map(|LastScan { trace: t, duration_ms }| {
-            (t.attempts, t.settle_records, t.no_ready, t.budget_out, t.void_phase, *duration_ms)
-        })
-    }
-
-    /// (trim milli-codes lane a, lane b, centring steps, the centring's own budget ran out) of the last scan.
-    pub fn trim(&self) -> (i32, i32, u8, bool) {
-        self.last_scan.as_ref().map_or((0, 0, 0, false), |LastScan { trace: t, .. }| {
-            (t.trim_milli[0], t.trim_milli[1], t.centre_steps, t.centre_budget_out)
-        })
+    /// The last scan or check and how long it took (ms); None before one ran.
+    pub fn trace(&self) -> Option<(Trace, u32)> {
+        self.last_scan.as_ref().map(|l| (l.trace, l.duration_ms))
     }
 
     /// Records the last scan logged (all handed to ScanHost::log in order).

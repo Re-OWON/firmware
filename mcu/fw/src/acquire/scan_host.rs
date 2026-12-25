@@ -49,8 +49,8 @@ impl phase::ScanHost for ClockScanHost {
 
 #[cfg(feature = "debug-cmds")]
 impl Acquire {
-    /// Record `n` of the last scan (0 = first): (phase, glitches > 0, negative lane a, lane b, ms); None if not kept.
-    pub fn phase_log(&self, n: u32) -> Option<(u8, bool, u16, u16, u32)> {
+    /// Record `n` of the last scan (0 = first) and its ms since the scan start; None if not kept.
+    pub fn phase_log(&self, n: u32) -> Option<(phase::LogRecord, u32)> {
         let count = self.engine.phase().log_count();
         if n >= count || count - n > PHASE_LOG_LEN as u32 {
             return None;
@@ -63,7 +63,6 @@ impl Acquire {
                 u32::from((*core::ptr::addr_of!(PHASE_LOG_MS))[i]),
             )
         };
-        let (p, g, a, b) = phase::log_fields(e);
-        Some((p, g, a, b, ms))
+        Some((phase::log_fields(e), ms))
     }
 }
