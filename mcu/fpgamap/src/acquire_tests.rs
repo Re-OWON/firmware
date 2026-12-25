@@ -646,3 +646,102 @@ fn an_ac_edge_level_follows_the_running_mean() {
         }
     }
 }
+
+const THRESHOLD_ROWS: [[u8; 2]; 2] = [
+    [regs::addr::TRIG_HI_CH1, regs::addr::TRIG_LO_CH1],
+    [regs::addr::TRIG_HI_CH2, regs::addr::TRIG_LO_CH2],
+];
+
+/// The threshold words `[channel][hi, lo]` after the writes `w` over the state `at`.
+fn threshold_words(w: Vec<(u8, u16)>, mut at: [[i16; 2]; 2]) -> [[i16; 2]; 2] {
+    for (row, v) in w {
+        for (ch, rows) in THRESHOLD_ROWS.iter().enumerate() {
+            for (k, a) in rows.iter().enumerate() {
+                if *a == row {
+                    at[ch][k] = v as i16;
+                }
+            }
+        }
+    }
+    at
+}
+
+type DecodeCase = (&'static str, bool, scope_core::decode::menu::DecodeOptions);
+
+/// Serial decode setups: the name, whether the type is async (no clock lane), the options. I2C and
+/// SPI with both lane orders, UART on both inputs.
+fn serial_decode_cases() -> [DecodeCase; 6] {
+    use scope_core::decode::menu::{self as dm, DecodeOptions, Protocol};
+    let lanes = |p, swapped| dm::with_lanes_swapped(dm::with_protocol(dm::DEFAULT, p), swapped);
+    let uart =
+        |ch2| dm::with_protocol(DecodeOptions { input_ch2: ch2, ..dm::DEFAULT }, Protocol::Uart);
+    [
+        ("I2C", false, lanes(Protocol::I2c, false)),
+        ("I2C swapped", false, lanes(Protocol::I2c, true)),
+        ("SPI", false, lanes(Protocol::Spi, false)),
+        ("SPI swapped", false, lanes(Protocol::Spi, true)),
+        ("UART CH1", true, uart(false)),
+        ("UART CH2", true, uart(true)),
+    ]
+}
+
+/// The rows of both lanes after a mean move are the rows a new start with that mean writes. The
+/// FPGA adds the mean of each channel to its own words (the `_thresholds` of the fpga trigger,
+/// `mean["b"]` for the clock lane `~source`) and the start writes the one word pair to the clock
+/// lane of I2C / SPI (`TrigRegs::write`), so a move that writes only the data lane leaves the
+/// clock lane at the old words. Async types have no clock lane: the other channel's rows stay as
+/// the start left them.
+#[test]
+fn a_serial_ac_mean_move_writes_both_lanes_like_a_new_start() {
+    use scope_core::acq::{TrigKind, TrigQual};
+    use scope_core::decode::menu::PackedOptions;
+    use scope_core::serial_rows::{SerialValue, source_ch2};
+    let mut moved = 0;
+    for (name, async_type, opts) in serial_decode_cases() {
+        let data_ch2 = source_ch2(opts);
+        let (data, clock) = (usize::from(data_ch2), usize::from(!data_ch2));
+        let mean_row = [regs::addr::TRIG_MEAN_CH1, regs::addr::TRIG_MEAN_CH2][data];
+        for level in [-100, -60, 0, 60, 100] {
+            let s = Setup {
+                trig_ac: true,
+                trig_level_px: level,
+                trig_qual: TrigQual { kind: TrigKind::Serial, ..TrigQual::EDGE }
+                    .with_serial_value(SerialValue::default()),
+                trig_decode: PackedOptions::new(opts),
+                ..Setup::default()
+            };
+            let p = port();
+            // a start with the data lane's mean `m`: the model, its bus and the words it wrote
+            let start_at = |m: i16| {
+                let mut bus = fpga();
+                bus.answer(mean_row, (m << 8) as u16);
+                let mut a = Acquire::new();
+                a.set_phase(&mut bus, 0);
+                a.read_trig_means(&mut bus);
+                assert!(matches!(a.start(&mut bus, &p, &s), Outcome::Started));
+                let rows = threshold_words(bus.take(), [[0; 2]; 2]);
+                (a, bus, rows)
+            };
+            for (m0, m1) in [(0, 60), (0, -60), (0, 100), (0, -100), (60, -60), (-100, 100)] {
+                let (mut a, mut bus, before) = start_at(m0);
+                bus.answer(mean_row, (m1 << 8) as u16);
+                a.read_trig_means(&mut bus);
+                a.follow_trig_mean(&mut bus, &s);
+                let after = threshold_words(bus.take(), before);
+                let fresh = start_at(m1).2;
+                let what = (name, level, m0, m1, before, after, fresh);
+                if after[data] != before[data] {
+                    moved += 1;
+                    assert_eq!(after[data], fresh[data], "data lane {what:?}");
+                    assert!(async_type || after == fresh, "both lanes {what:?}");
+                }
+                if async_type {
+                    assert_eq!(after[clock], before[clock], "other channel stays {what:?}");
+                } else {
+                    assert_eq!(after[clock], after[data], "clock lane = data lane {what:?}");
+                }
+            }
+        }
+    }
+    assert!(moved > 20, "the cases move the thresholds: {moved}");
+}
