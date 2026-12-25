@@ -40,8 +40,6 @@ const OFS_LINE: usize = 0x690;
 const MAX_BANDS: usize = 5;
 /// Flatness knots in Hz, ascending; in the record the correction at 30 MHz stands first
 /// (`GenCal::parse`).
-/// A `static`, not a `const`: fw/memory.x puts it into the cold zone by its section name, and the
-/// data of a `const` has none.
 static FLAT_HZ: [u32; 7] =
     [1_000_000, 5_000_000, 10_000_000, 15_000_000, 20_000_000, 25_000_000, 30_000_000];
 

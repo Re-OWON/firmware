@@ -370,7 +370,6 @@ const S_ONE: i64 = 8191;
 const FRAC_BITS: u32 = 24;
 
 /// 2^(k/16) in Q16, k = 0..=16.
-/// `static` for the same reason as `gen` FLAT_HZ (cold-zone placement by the scope_core7gen_mod8POW2_Q16 rodata glob).
 static POW2_Q16: [u32; 17] = [
     65536, 68438, 71468, 74632, 77936, 81386, 84990, 88752, 92682, 96785, 101070, 105545, 110218,
     115098, 120194, 125515, 131072,
