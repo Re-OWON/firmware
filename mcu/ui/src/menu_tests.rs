@@ -1809,8 +1809,8 @@ fn the_unsafe_drive_item_needs_the_second_press() {
     assert!(!Act::Unsafe.writes_drive());
 }
 
-/// On the DMM / GEN screens any other key cancels the confirm prompt too (as on the scope screen) and is handed
-/// back; before, the prompt stayed up and a later press of the same F key confirmed it.
+/// On the DMM / GEN screens any other key cancels the confirm prompt too (as on the scope screen)
+/// and is handed back; before, the prompt stayed up and the same F key later confirmed it.
 #[test]
 fn overlay_other_key_cancels_the_confirm_prompt() {
     for other in [Key::Up, Key::Auto, Key::RunStop] {

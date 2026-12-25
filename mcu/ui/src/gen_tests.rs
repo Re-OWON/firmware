@@ -777,8 +777,8 @@ fn type_list_file_slots_and_top_bar() {
     assert_eq!((g.kind, g.arb(), g.file_slot()), (Kind::Arb, 23, Some(8)));
 }
 
-/// The failed last file slot, then Up: the step past the end wraps to the first entry, which is the shown one, so it
-/// goes on to the second (before, the key did nothing).
+/// The failed last file slot, then Up: the step past the end wraps to the first entry, which is the
+/// shown one, so it goes on to the second (before, the key did nothing).
 #[test]
 fn type_step_that_wraps_onto_the_shown_value_goes_on() {
     let mut g = Rig::new();
