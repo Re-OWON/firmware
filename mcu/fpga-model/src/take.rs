@@ -339,7 +339,9 @@ impl Take {
         self.sequence = sequence;
     }
 
-    /// Copy the window rows (sections 7.1, 7.2); win_words 0 is not allowed (7.3).
+    /// Copy the window rows (sections 7.1, 7.2); win_words 0 is not allowed (7.3). A take with no
+    /// WIN_WORDS write uses 1, the reset value of the record model (record_model.py `win_words`) that
+    /// take_vectors.txt was generated from; the FPGA field has no init (readout.py `win_words`, so 0).
     fn copy_rows(&mut self, written: &Written) {
         let w = Window {
             offset: written.or(addr::WIN_OFFSET, 0) as i16,
@@ -692,12 +694,13 @@ mod contract {
         let rec = |lane| Record::new(Fmt::Single, 4, 0, [&data, &[]], Some((2037, lane)));
         for lane in [0u8, 1] {
             let mut b = taken(vec![rec(lane)], -4074, 2048, 0);
-            let first = pops(&mut b, 1)[0];
-            assert_eq!(
-                first,
-                w(lane as i8, lane as i8 + 1),
-                "lane {lane}: window sample 0 is record sample {lane}"
-            );
+            let got = pops(&mut b, 2048);
+            let sample = |j: usize| data[(j + usize::from(lane)) % 4096] as i8;
+            for (k, &word) in got.iter().enumerate() {
+                assert_eq!(word, w(sample(2 * k), sample(2 * k + 1)), "lane {lane}: word {k}");
+            }
+            // the trigger, record sample 2 * 2037 + lane, is window sample 4074
+            assert_eq!(got[2037] & 0xff, u16::from(data[2 * 2037 + usize::from(lane)] as u8));
         }
     }
 
@@ -764,8 +767,8 @@ mod contract {
         );
     }
 
-    /// 7.1: release, arm and run/hold end the take: ready 0, a pop fails; a take then waits for the
-    /// next record.
+    /// 7.1: release, arm and run/hold end the take: ready 0, a pop fails (the record's values stay
+    /// readable).
     #[test]
     fn commands_end_the_take() {
         for end in [regs::CMD_RELEASE, regs::CMD_ARM, regs::CMD_RUN_HOLD] {
@@ -774,6 +777,9 @@ mod contract {
             b.strobe(end);
             assert_eq!(b.read_row(regs::STATUS), 0);
             assert_eq!(b.read_row(regs::TAKE_LEN), 1, "the record's values stay after the end");
+            let pop =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.pop(regs::RECORD_FIFO)));
+            assert!(pop.is_err(), "a pop after command {end:?} must fail");
         }
     }
 
@@ -1033,11 +1039,7 @@ mod replay {
     #[test]
     fn the_take_model_reads_what_the_record_model_reads() {
         let (cases, bad) = replay(include_str!("../../testdata/take_vectors.txt"));
-        assert!(
-            cases > 0 && bad.is_empty(),
-            "{} of {cases} cases differ:\n{}",
-            bad.len(),
-            bad.join("\n")
-        );
+        assert_eq!(cases, 100, "cases in take_vectors.txt (the generator's list)");
+        assert!(bad.is_empty(), "{} of {cases} cases differ:\n{}", bad.len(), bad.join("\n"));
     }
 }
