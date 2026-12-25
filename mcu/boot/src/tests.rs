@@ -624,10 +624,57 @@ fn no_spi0_write_by_the_bootloader() {
     assert!(
         fat::test_support::remove_path(&volume, &mut disk, &mut [0; SECTOR], "REOWON.UPP").is_err()
     );
-    // outside the rescue (where the USB host writes through msc.rs) no source names a sector write
-    for (name, text) in sources().iter().filter(|(name, _)| !name.ends_with("lib.rs")) {
-        assert!(!text.contains("write_sector"), "{name}");
+    // no source writes the drive through the FAT layer: no call of any write function of the fat crate
+    // (the listed files belong to the installer or define an adapter)
+    const WRITES_THE_DRIVE: &[(&str, &str)] = &[
+        ("lib.rs", "defines the adapter whose `write_sector` refuses"),
+        ("installer.rs", "the installer's drive adapter, the one that writes the backup file"),
+        ("install.rs", "the installer's backup file of the original bootloader goes on the drive"),
+        ("original_backup.rs", "the writer of that backup file"),
+    ];
+    let names = fat_write_functions();
+    assert!(names.contains(&String::from("write_sector")) && names.len() > 10, "{names:?}");
+    let all = sources();
+    for (listed, _) in WRITES_THE_DRIVE {
+        assert!(
+            all.iter().any(|(name, _)| name == listed),
+            "{listed} is no source: drop its exception"
+        );
     }
+    for (name, text) in
+        all.iter().filter(|(name, _)| WRITES_THE_DRIVE.iter().all(|(l, _)| l != name))
+    {
+        for function in &names {
+            assert!(!calls(text, function), "{name} calls {function}");
+        }
+    }
+}
+
+/// Every function the FAT layer offers that changes the drive: the sector write of its `Disk`
+/// trait and each `pub fn` of fat/src/write.rs and fat/src/journal.rs (the files that write).
+fn fat_write_functions() -> Vec<String> {
+    let root = env!("CARGO_MANIFEST_DIR");
+    let mut names = vec![String::from("write_sector")];
+    for file in ["write.rs", "journal.rs"] {
+        let text = std::fs::read_to_string(format!("{root}/../fat/src/{file}")).unwrap();
+        for line in text.lines().map(str::trim_start) {
+            if let Some(rest) = line.strip_prefix("pub fn ") {
+                names.push(
+                    rest.split(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap().into(),
+                );
+            }
+        }
+    }
+    names
+}
+
+/// `text` calls or names the function `name` (a whole identifier followed by a call or a path).
+fn calls(text: &str, name: &str) -> bool {
+    text.match_indices(name).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + name.len()..].chars().next();
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '_') && matches!(after, Some('(' | ':'))
+    })
 }
 
 #[test]
@@ -854,31 +901,42 @@ fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
 
 // ------------------------------------------------------------------------------------------ supporting tests
 
-/// Source lines without comments: the crate's own files (tests apart) and the app drivers the image includes, except
-/// the mass-storage side, which exists to write the drive for the USB host.
+/// Files of src/ that `sources()` leaves out, each with its reason. Every other *.rs file is read.
+const NOT_IMAGE_SOURCES: &[(&str, &str)] = &[
+    ("tests.rs", "test code, not in an image"),
+    ("tests_garbage.rs", "test code, not in an image"),
+    ("tests_install.rs", "test code, not in an image"),
+    ("tests_rescue_usb.rs", "test code, not in an image"),
+    ("tests_restore.rs", "test code, not in an image"),
+];
+
+/// Source lines without comments: every *.rs file of src/ except `NOT_IMAGE_SOURCES`.
 fn sources() -> Vec<(String, String)> {
-    let own = [
-        "chip.rs",
-        "crc.rs",
-        "layout.rs",
-        "lib.rs",
-        "package.rs",
-        "run.rs",
-        "start.rs",
-        "update.rs",
-        "rescue.rs",
-        "main.rs",
-    ];
     let root = env!("CARGO_MANIFEST_DIR");
-    own.iter()
+    let mut names: Vec<String> = std::fs::read_dir(format!("{root}/src"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".rs"))
+        .collect();
+    names.sort();
+    for (name, _) in NOT_IMAGE_SOURCES {
+        assert!(names.contains(&String::from(*name)), "{name} is not in src/: drop its exception");
+    }
+    for name in &names {
+        let test = name.starts_with("tests");
+        let listed = NOT_IMAGE_SOURCES.iter().any(|(listed, _)| listed == name);
+        assert_eq!(
+            test, listed,
+            "{name}: a test file is listed in NOT_IMAGE_SOURCES, nothing else is"
+        );
+    }
+    names
+        .into_iter()
+        .filter(|name| !NOT_IMAGE_SOURCES.iter().any(|(listed, _)| listed == name))
         .map(|name| {
             let text = std::fs::read_to_string(format!("{root}/src/{name}")).unwrap();
-            (
-                String::from(*name),
-                text.lines()
-                    .map(|line| format!("{}\n", line.split("//").next().unwrap()))
-                    .collect(),
-            )
+            let code = text.lines().map(|line| format!("{}\n", line.split("//").next().unwrap()));
+            (name, code.collect())
         })
         .collect()
 }
@@ -1061,6 +1119,41 @@ fn rescue_flashes_the_package_the_host_brings() {
     broken[3000] ^= 1;
     let broken = Drive::new(drive(&[("REOWON.UPP", broken)]));
     assert!(!rescue_flashes(&mut model, &empty, &broken));
+}
+
+/// The drive with the entry of REOWON.UPP changed by `edit`: the file is where it was, same bytes.
+fn entry_edited(drive: &Drive, edit: impl FnOnce(&mut [u8])) -> Drive {
+    let mut disk = MemDisk::new(drive.data.to_vec());
+    let root = Volume::mount(&mut disk).unwrap().root as usize;
+    let at = (root..).step_by(32).find(|&at| disk.d[at..at + 11] == *b"REOWON  UPP").unwrap();
+    edit(&mut disk.d[at..at + 32]);
+    Drive::new(disk.d)
+}
+
+#[test]
+fn rescue_flashes_a_copy_that_only_has_another_write_time() {
+    let mut model = unit(&image(9000, 1));
+    let left = with_package(&image(7000, 2));
+    // the same slot, the same first cluster, the same bytes: the host wrote the file once more
+    let again =
+        entry_edited(&left, |entry| entry[22..26].copy_from_slice(&[0x21, 0x43, 0x65, 0x57]));
+    assert!(rescue_flashes(&mut model, &left, &again));
+    // the creation time of a copy that keeps the write time (a PC copy does)
+    let created =
+        entry_edited(&left, |entry| entry[14..18].copy_from_slice(&[0x21, 0x43, 0x65, 0x57]));
+    assert!(rescue_flashes(&mut model, &left, &created));
+}
+
+#[test]
+fn rescue_leaves_a_package_alone_that_nobody_touched() {
+    let mut model = unit(&image(9000, 1));
+    let left = with_package(&image(7000, 2));
+    assert!(!rescue_flashes(&mut model, &left, &mounted(&left)));
+    // a host that only reads the file sets the day of the last access
+    let read = entry_edited(&left, |entry| entry[18..20].copy_from_slice(&[0x21, 0x57]));
+    assert!(!rescue_flashes(&mut model, &left, &read));
+    // the entry written back as it was
+    assert!(!rescue_flashes(&mut model, &left, &entry_edited(&left, |_| {})));
 }
 
 #[test]

@@ -3,13 +3,14 @@
 //! poll of the last data packet. The PC of the test sends nothing more after its data: a class
 //! is polled only on a bus event (`UsbDevice::poll`), so a status that waits for the next poll
 //! is never sent and the PC hangs until its command timeout.
+use drivers::drive_flash::{self, SECTOR_SIZE, SpiFlash};
+use drivers::gpio::{self, PortA};
+use drivers::msc::Disk;
+use drivers::{clock, drive_flash::CAPACITY};
 use std::{format, vec, vec::Vec};
-use usb_device::UsbError;
 use usb_device::class::UsbClass;
-use usbmsc::subclass::Command;
-use usbmsc::subclass::scsi::{Scsi, ScsiCommand};
-use usbmsc::transport::TransportError;
-use usbmsc::transport::bbb::{BulkOnly, BulkOnlyError};
+use usbmsc::subclass::scsi::Scsi;
+use usbmsc::transport::bbb::BulkOnly;
 
 #[path = "../../usbd/tests/model/mod.rs"]
 mod model;
@@ -38,8 +39,10 @@ struct Pc {
     fw: Fw,
     drive: Drive,
     tag: u32,
-    /// The drive moves the data of a WRITE and a READ instead of refusing the WRITE.
-    moves_data: bool,
+    /// The handler the rescue shares with the app: `drivers::msc::Disk` on the flash double.
+    disk: Disk<'static>,
+    flash: SpiFlash,
+    port: PortA,
 }
 
 impl Pc {
@@ -48,7 +51,16 @@ impl Pc {
         let (peripheral, bus) = allocator(VARIANT);
         let buffer: &'static mut [u8] = Box::leak(vec![0u8; 512].into_boxed_slice());
         let drive = Scsi::new(bus, PACKET as u16, 0, buffer).unwrap();
-        let mut pc = Pc { fw: Fw::build(peripheral, bus), drive, tag: 0, moves_data: false };
+        drive_flash::host::load(vec![0xFF; CAPACITY as usize]);
+        let block: &'static mut [u8; SECTOR_SIZE] = Box::leak(Box::new([0; SECTOR_SIZE]));
+        let mut pc = Pc {
+            fw: Fw::build(peripheral, bus),
+            drive,
+            tag: 0,
+            disk: Disk::new(block),
+            flash: drive_flash::host::flash(clock::host::clock()),
+            port: gpio::host_port_a(),
+        };
         pc.fw.bus_reset();
         pc.fw.model().host_set_configuration();
         let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [&mut pc.drive];
@@ -56,23 +68,14 @@ impl Pc {
         pc
     }
 
-    /// One pass of the rescue loop: `UsbDevice::poll`, then the command of the class. A WRITE is
-    /// refused, any other command passes (the refusal is `command.fail(bytes moved)`, as in the
-    /// drive of the rescue: drivers/src/msc.rs `Disk::handle`).
+    /// One pass of the rescue loop (boot/src/rescue.rs `run`): `UsbDevice::poll`, then the command
+    /// of the class, handled by the code that ships.
     fn pass(&mut self) {
         self.fw.pass_with(&mut [&mut self.drive], PASS_US);
-        let moves_data = self.moves_data;
-        let _ = self.drive.poll_command(|command| {
-            if moves_data {
-                return move_data(command);
-            }
-            if matches!(command.kind, ScsiCommand::Write { .. }) {
-                command.fail(0);
-            } else {
-                command.pass(0);
-            }
-            Ok(())
-        });
+        self.disk.attached();
+        let (disk, flash, port) = (&mut self.disk, &self.flash, &self.port);
+        let _ =
+            self.drive.poll_command(|command| disk.handle(command, Some(flash), port, &mut || {}));
     }
 
     fn send(&mut self, packet: &[u8]) -> bool {
@@ -131,41 +134,13 @@ impl Pc {
     }
 }
 
-/// The end of a command whose blocks are more than the PC's USB data, as in drivers/src/msc.rs
-/// `write_phase` and `read_phase`: the drive moves what it can and fails when nothing is left.
-fn move_data(
-    mut command: Command<'_, ScsiCommand, Drive>,
-) -> Result<(), TransportError<BulkOnlyError>> {
-    let mut block = [0; BLOCK];
-    match command.kind {
-        ScsiCommand::Write { .. } => {
-            if command.read_data(&mut block)? == 0 && command.host_data_complete() {
-                command.fail(0);
-                return Ok(());
-            }
-            Err(TransportError::Usb(UsbError::WouldBlock))
-        }
-        ScsiCommand::Read { .. } => {
-            if command.write_data(&block).is_err() {
-                command.fail(0);
-            }
-            Ok(())
-        }
-        _ => {
-            command.pass(0);
-            Ok(())
-        }
-    }
-}
-
 #[test]
 fn a_write_with_less_usb_data_than_its_blocks_ends_with_an_error() {
     for length in [PACKET, 100, BLOCK - 1, BLOCK] {
         let mut pc = Pc::new();
-        pc.moves_data = true;
         assert!(pc.command(&[0x2A, 0, 0, 0, 0, 0x41, 0, 0, 2, 0], length, false));
         assert!(vec![0x5A; length].chunks(PACKET).all(|packet| pc.send(packet)));
-        assert_eq!(pc.status(), Some((FAILED, length as u32)), "{length} bytes announced");
+        assert_eq!(pc.status(), Some((FAILED, 0)), "{length} bytes announced");
         assert!(pc.command(&[0; 6], 0, false));
         assert_eq!(pc.status(), Some((PASSED, 0)), "{length} bytes: the next command");
     }
@@ -177,13 +152,14 @@ fn a_read_whose_usb_data_does_not_fit_ends_with_an_error() {
     for (length, direction_in) in [(BLOCK, true), (100, true), (0, true), (BLOCK, false)] {
         let what = format!("{length} bytes announced, to the PC: {direction_in}");
         let mut pc = Pc::new();
-        pc.moves_data = true;
         assert!(pc.command(&[0x28, 0, 0, 0, 0, 0x41, 0, 0, 2, 0], length, direction_in));
         for packet in vec![0; length].chunks(PACKET) {
             let moved = if direction_in { pc.receive().is_some() } else { pc.send(packet) };
             assert!(moved, "{what}: data");
         }
-        assert_eq!(pc.status(), Some((FAILED, length as u32)), "{what}");
+        // residue = announced bytes not moved: none to the PC, all of them against the direction
+        let residue = if direction_in { 0 } else { length as u32 };
+        assert_eq!(pc.status(), Some((FAILED, residue)), "{what}");
         assert!(pc.command(&[0; 6], 0, false));
         assert_eq!(pc.status(), Some((PASSED, 0)), "{what}: the next command");
     }
@@ -193,10 +169,11 @@ fn a_read_whose_usb_data_does_not_fit_ends_with_an_error() {
 fn a_refused_write_sends_its_status_in_the_poll_of_the_last_data_packet() {
     for blocks in [1, 2] {
         let mut pc = Pc::new();
+        drive_flash::host::wear_out();
         pc.write(0x41, &vec![0x5A; blocks * BLOCK]);
         assert_eq!(
             pc.status(),
-            Some((FAILED, (blocks * BLOCK) as u32)),
+            Some((FAILED, 0)),
             "write of {blocks} blocks: the PC waits for the status of the refused write"
         );
     }
@@ -205,8 +182,9 @@ fn a_refused_write_sends_its_status_in_the_poll_of_the_last_data_packet() {
 #[test]
 fn the_command_after_a_refused_write_passes() {
     let mut pc = Pc::new();
+    drive_flash::host::wear_out();
     pc.write(0x41, &[0x5A; BLOCK]);
-    assert_eq!(pc.status(), Some((FAILED, BLOCK as u32)));
+    assert_eq!(pc.status(), Some((FAILED, 0)));
     assert!(pc.command(&[0; 6], 0, false));
     assert_eq!(pc.status(), Some((PASSED, 0)));
 }
