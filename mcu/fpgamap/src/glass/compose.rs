@@ -209,6 +209,24 @@ mod tests {
         assert_eq!(l.pixel(2, 35, 119), 0x0000);
     }
 
+    /// CH2 over lane 2 over REF: where all three hit, CH2; where lane 2 and REF hit, lane 2;
+    /// REF alone above them. Swapping lane 2 with either neighbour changes one of the rows.
+    #[test]
+    fn lane2_is_under_ch2_and_over_ref() {
+        let mut s = none();
+        s[1][24] = Span { top: 5, bottom: 3 }; // CH2 at trace rows 3..=5 (x 35, y 114..=116)
+        let mut lane2 = [EMPTY; SPAN_COLS];
+        lane2[24] = Span { top: 8, bottom: 3 }; // trace rows 3..=8
+        let mut r = [scope_core::refwave::EMPTY_RECORD_WORD; scope_core::refwave::COLS];
+        r[24] = scope_core::refwave::word(Span { top: 12, bottom: 3 }); // trace rows 3..=12
+        let l = Layers { spans: &s, refs: [None, Some(&r), None, None], lane2: Some(&lane2) };
+        assert_eq!(l.under(35, 119 - 4), UI_PALETTE[3], "CH2 over lane 2 and REF");
+        assert_eq!(l.under(35, 119 - 7), UI_PALETTE[10], "lane 2 over REF, CH2 ended at row 5");
+        assert_eq!(l.under(35, 119 - 11), 0xB9F7, "REF alone above lane 2 (rows 9..=12)");
+        let without = Layers { spans: &s, refs: [None, Some(&r), None, None], lane2: None };
+        assert_eq!(without.under(35, 119 - 7), 0xB9F7, "no lane 2: REF shows at that row");
+    }
+
     #[test]
     fn plot_bounds() {
         let mut s = none();
