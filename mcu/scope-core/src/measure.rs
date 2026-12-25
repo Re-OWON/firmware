@@ -463,7 +463,7 @@ pub struct Stats {
     /// The `stamp` the panel redraw follows: latched by `latch_shown` (a 500 ms tick) and by `clear`, so 100 ms pushes
     /// do not redraw the Stats rows each time.
     shown_stamp: u32,
-    key: Option<(crate::setup::Setup, Source, u8)>,
+    key: Option<(crate::setup::Setup, Source, u8, [Probe; 2])>,
 }
 
 impl Stats {
@@ -496,10 +496,18 @@ impl Stats {
         self.shown_stamp = self.stamp; // a reset shows at once
     }
 
-    /// Follow the shown measurement: a Setup, Source or Math choice (`math`: `UserSettings::math_packed`
-    /// while the Source is Math, else 0) different from the last call resets; true = reset.
-    pub fn track(&mut self, setup: &crate::setup::Setup, source: Source, math: u8) -> bool {
-        let key = Some((*setup, source, math));
+    /// Follow the shown measurement: a Setup, Source, Math or probe choice (`math`: `UserSettings::math_packed`
+    /// while the Source is Math, else 0) different from the last call resets; true = reset. Any probe change resets:
+    /// Gain and the Math levels contain the probe factors, and with a channel as Source a probe change is rare
+    /// and the other channel's factor does not matter to its values, so the simple rule costs nothing worth keeping.
+    pub fn track(
+        &mut self,
+        setup: &crate::setup::Setup,
+        source: Source,
+        math: u8,
+        probe: [Probe; 2],
+    ) -> bool {
+        let key = Some((*setup, source, math, probe));
         if self.key == key {
             return false;
         }
@@ -1137,21 +1145,24 @@ mod tests {
     fn stats_reset_rows() {
         let mut s = Stats::new();
         let setup = crate::setup::Setup::default();
-        assert!(s.track(&setup, Source::CH1, 0), "first call = new key");
+        assert!(s.track(&setup, Source::CH1, 0, [Probe::X1; 2]), "first call = new key");
         s.push(&vals(Some(5), None));
-        assert!(!s.track(&setup, Source::CH1, 0));
+        assert!(!s.track(&setup, Source::CH1, 0, [Probe::X1; 2]));
         assert_eq!(s.kind(0).count, 1, "same setup + source keeps");
-        assert!(s.track(&setup, Source::CH2, 0), "Source change resets");
+        assert!(s.track(&setup, Source::CH2, 0, [Probe::X1; 2]), "Source change resets");
         assert_eq!((s.kind(0).count, s.kind(0).cur()), (0, None));
         s.push(&vals(Some(5), None));
-        assert!(s.track(&setup, Source::Math, 3), "Math source resets");
+        assert!(s.track(&setup, Source::Math, 3, [Probe::X1; 2]), "Math source resets");
         s.push(&vals(Some(5), None));
-        assert!(!s.track(&setup, Source::Math, 3));
-        assert!(s.track(&setup, Source::Math, 4), "another Math choice resets");
+        assert!(!s.track(&setup, Source::Math, 3, [Probe::X1; 2]));
+        assert!(s.track(&setup, Source::Math, 4, [Probe::X1; 2]), "another Math choice resets");
         assert_eq!(s.kind(0).count, 0);
         let mut other = setup;
         other.trig_source = other.trig_source.other();
-        assert!(s.track(&other, Source::CH2, 0), "Setup change resets");
+        assert!(s.track(&other, Source::CH2, 0, [Probe::X1; 2]), "Setup change resets");
+        s.push(&vals(Some(5), None));
+        assert!(s.track(&other, Source::CH2, 0, [Probe::X1, Probe::X10]), "a probe change resets");
+        assert_eq!(s.kind(0).count, 0);
         assert_eq!(s.kind(0).count, 0);
         let st = s.stamp();
         s.push(&vals(Some(7), None));
