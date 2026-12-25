@@ -292,7 +292,7 @@ bootloader build (`arm-none-eabi-size -A <boot ELF>`), not from the gate output 
 - Architecture gate: `mcu/app/tests/mcu_arch.rs` runs the gate script (six checks: `main.rs` <= 800 lines, target crates only in `fw`, no
   `Bus` in the pure analysis files, no `.rs:<line>` comment reference, a reason on every fw `static`, the hot and cold
   symbols of the release ELF on their side); it runs with the host tests (`mcu/app/tests/mcu_arch.rs`).
-- Flash size: the app must fit APP_MAX = 0x76FF0 B (the FLASH LENGTH of `mcu/fw/memory.x`; `toolchain/package/package.py` asserts it, so the
+- Flash size: the app must fit APP_MAX = 0x76FF0 B (the FLASH LENGTH of `mcu/fw/memory.x`; the authors' packaging script asserts it, so the
   app ends at 0x0807cff0 at the latest), and the gate (`stack_frames.sh` TOTAL-FLASH) wants its end 4096 B below the status page 0x0807d000; the hot section must end 4096 B below
   0x08040000 (an ASSERT of `mcu/fw/memory.x`: the image does not link).
 - Stack: no single frame > 1 KB (keeps an overflow close to the 1024 B MPU guard at the RAM base, `mcu/fw/src/stack_guard.rs`;
