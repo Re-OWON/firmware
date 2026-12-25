@@ -23,7 +23,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script dir from sys.path
 from flashmap import HOT_END as SLOW  # noqa: E402
