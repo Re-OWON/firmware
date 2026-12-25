@@ -9,6 +9,8 @@ Two kinds of pair, one spec each:
                          input mi of a slice, its data net is the output q of a register, and every load of the capture
                          register's output is the mi pin of a register on the capture clock (the second stage). A pair
                          without a path passes (the clock name has to occur in the netlist, else FAIL).
+  LAUNCH=CAPTURE:sync+   as sync, but a pair without a path = FAIL: for a pair the design always has (LCD=CORE: the
+                         request flags of cdc.py cross_flag), so a cut or empty analysis text is no PASS.
 Not judged here: the route between the flip-flops of one synchronizer. Both have the receiving clock, so it is a path
 inside that clock and must arrive within one period of it: the clock constraints made from clock_table.py, which cover
 every clock, and the setup result of the static timing analysis of the same routed design (sta.tsv there).
@@ -59,12 +61,14 @@ def main(path, netlist_path, specs):
     text = open(netlist_path).read()
     cells = read_netlist(text)
     netlist = (cells,) + synchronizer_loads(cells)
-    worst, over, limit, sync = {}, [], {}, set()
+    worst, over, limit, sync, needed = {}, [], {}, set(), set()
     for spec in specs:
         pair, bound = spec.rsplit(":", 1)
         key = tuple(pair.split("=", 1))
-        if bound == "sync":
+        if bound in ("sync", "sync+"):
             sync.add(key)
+            if bound == "sync+":
+                needed.add(key)
         else:
             limit[key] = 2 * float(bound)
         for net in key:
@@ -96,6 +100,8 @@ def main(path, netlist_path, specs):
     for pair in sorted(sync):
         print("%s -> %s: %d paths, each ends in the first stage of a synchronizer"
               % (*pair, count[pair]))
+        if pair in needed and not count[pair]:
+            over.append("FAIL %s -> %s: no path in %s" % (*pair, path))
     print("\n".join(over + ["CROSS_BOUND %s" % ("FAIL" if over or not (limit or sync) else "PASS")]))
     return 1 if over or not (limit or sync) else 0
 

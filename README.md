@@ -56,4 +56,4 @@ The MCU: `cd mcu && cargo build --release -p hds307s-fw`, see `mcu/README.md`.
 `scripts/check-no-vendor.sh --staged` checks the index, `scripts/check-no-vendor.sh <revisions>` a range (`HEAD` = the
 whole history), `--selftest` the guard itself. As a pre-push hook:
 
-    printf '#!/bin/bash\nexec "$(git rev-parse --show-toplevel)/scripts/check-no-vendor.sh" HEAD\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push
+    printf '#!/bin/bash\nexec "$(git rev-parse --show-toplevel)/scripts/check-no-vendor.sh" --pre-push "$1"\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push

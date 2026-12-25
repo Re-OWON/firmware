@@ -143,6 +143,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 from signs import s8, s16                                       # noqa: E402  (fpga/verify/signs.py)
 from truth_fit import ramp_phases, take_unit, zip_wraps            # noqa: E402
+from truth_text import (lane_unit, list_regs, merge_phase, rewindow_offset,   # noqa: E402
+                        seg_headers, seg_reads, seg_wrap_pos, span)
 
 ROWS = []
 
@@ -164,10 +166,6 @@ def words_judge(take):
     if got != want:
         return "%s take of %d words: samples per lane %s, want %s" % (take["fmt"], take["n"], got, want)
     return "a FIFO read got no valid word" if take["underrun"] else None
-
-
-def span(v):
-    return max(v) - min(v)
 
 
 def falls(seq, half):
@@ -212,18 +210,17 @@ def rates(take, reload):
     return got
 
 
-def merge_phase(v):
-    """MERGE pair phase of one SINGLE lane (module doc): 0 = sample 0 is pair sample a, 1 = it is pair sample b.
-    The non-wrapping sample pairs read b - a = +bofs x gain at phase 0 and a(next) - b = -bofs x gain at phase 1."""
-    half = span(v) / 2
-    d = [y - x for x, y in zip(v[0::2], v[1::2]) if abs(y - x) <= half]
-    return 0 if not d or statistics.median(d) > 0 else 1
-
-
 def merge_judge(d):
     """MERGE (module doc) of one record_single* pickle: (ok, detail)"""
     bofs = d["stim"].get("bofs", 0)
     bad, good = [], []
+    w = list_rows(d["list"])
+    # the b - a of one ramp code through the front end (fe_code): the median of the pairs inside a
+    # ramp period must equal it (+-3 codes: gain / clamp rounding); a lost group b (all = a) reads 0
+    pairs = [(fe_code(w, "a", u - 128), fe_code(w, "b", u - 128 + bofs))
+             for u in range(256) if -128 <= u - 128 + bofs <= 127]
+    model = [None if None in p else p[1] - p[0] for p in pairs]
+    expect = statistics.median(model) if model and None not in model else None
     for k, tl in enumerate(lanes(t) for t in d["takes"]):
         ph = merge_phase(tl[0])
         v = tl[0][ph:]
@@ -234,8 +231,9 @@ def merge_judge(d):
         groups = [g for g in ([x for x in ab if abs(x) <= half], [x for x in ab if abs(x) > half]) if g]
         med = statistics.median(groups[0]) if groups else 0
         nb = sum(1 for g, m in [(g, statistics.median(g)) for g in groups] for x in g if abs(x - m) > 2)
-        if len(tl) != 1 or nb or not bofs:
-            bad.append("t%d lanes %d (want 1), phase %d, b-a median %s, off %d" % (k, len(tl), ph, med, nb))
+        if len(tl) != 1 or nb or not bofs or (expect is not None and abs(med - expect) > 3):
+            bad.append("t%d lanes %d (want 1), phase %d, b-a median %s (want %s +-3), off %d"
+                       % (k, len(tl), ph, med, expect, nb))
         good.append("t%d phase %d b-a median %s" % (k, ph, med))
     return not bad, "; ".join(bad) if bad else "one lane = a,b merged: " + ", ".join(good)
 
@@ -253,10 +251,11 @@ def judge(dd):
                 load[f[:-4]] = pickle.load(fh)
     for a, want, got in regmap_check():
         row("REGMAP", "regmap_v3", False, "literal 0x%02X judged as %s, regmap_v3 row %s" % (a, want, got))
+    tops = sorted({d.get("top_sha") or "unknown" for d in load.values()})    # replayed top(s)
+    for name in [n for n, d in load.items() if any(t is None for t in d["takes"])]:
+        row("TAKES", name, False, "BAD take in pickle")    # no row below reads a list without takes
+        del load[name]
     for name, d in load.items():
-        if any(t is None for t in d["takes"]):
-            row("TAKES", name, False, "BAD take in pickle")
-            continue
         if d["takes"]:
             bad = ["t%d: %s" % (k, w) for k, w in enumerate(words_judge(t) for t in d["takes"]) if w]
             row("WORDS", name, not bad, "; ".join(bad) or "%d takes, %d words" % (len(d["takes"]), sum(t["n"] for t in d["takes"])))
@@ -277,6 +276,8 @@ def judge(dd):
                     n = falls(v[0::2], span(v) / 2) + falls(v[1::2], span(v) / 2)
                     if n:
                         bad.append("t%d l%d %d" % (k, li, n))
+                    elif name == "zip" and span(v) == 0:      # zip steps ramp codes: no flat lane
+                        bad.append("t%d l%d flat" % (k, li))
             row("MONO", name, not bad, "falls " + (", ".join(bad) if bad else "0"))
         if peak:
             bad = []
@@ -350,7 +351,7 @@ def judge(dd):
             ok = ok and all(abs(g / want - 1) <= 0.01 for g in got)
             det.append("take %d %s want %.3f" % (i + 1, ", ".join("%.3f" % g for g in got), want))
         row("APPLY", "k2_noarm", ok, "; ".join(det) or "takes %d != 3" % len(d["takes"]))
-    if "roll" in load and all(t is not None for t in load["roll"]["takes"]):
+    if "roll" in load:
         roll_row(load["roll"])
     for prefix, fn in FAMILIES:                   # the per-list families, in table order; lists of a family by name
         for name in sorted(n for n in load if n.startswith(prefix)):
@@ -359,10 +360,9 @@ def judge(dd):
         lane_row(load)
         lane_seq_row(load)
     p = sum(ROWS)
-    tops = sorted({d.get("top_sha") or "unknown" for d in load.values()})    # replayed top(s)
     print("VERDICT v3stim-truth %s rows=%d/%d top=%s" % (
         "PASS" if ROWS and p == len(ROWS) else "FAIL", p, len(ROWS), ",".join(tops) or "unknown"))
-    return p == len(ROWS)
+    return bool(ROWS) and p == len(ROWS)
 
 
 def centre_headers(text):
@@ -455,11 +455,6 @@ def wrap_column(v, h):
     return None
 
 
-def lane_unit(v):
-    """one output code of a lane: the smallest nonzero step between neighbouring samples"""
-    return min((abs(b - a) for a, b in zip(v, v[1:]) if a != b), default=1)
-
-
 LANE_LISTS = (("lane_single_s0", 0), ("lane_single_s1", 1))   # (list, ramp bofs) = pair sample 0 / 1
 
 
@@ -490,16 +485,6 @@ def lane_row(load):
     # every edge at its own take's -win_offset (one common index alone would pass a window shifted in all 4)
     ok = bool(pos) and all(x is not None and x[0] == x[1] for x in pos)
     row("LANE", "lane_single", ok, "edge index per take: " + "; ".join(det))
-
-
-def list_regs(text):
-    """the list's register writes 'W <reg> <value>' (hex), last write wins"""
-    w = {}
-    for ln in text.splitlines():
-        p = ln.split()
-        if len(p) == 3 and p[0] == "W":
-            w[int(p[1], 16)] = int(p[2], 16)
-    return w
 
 
 def lane_model(w, near, bofs, n):
@@ -590,41 +575,6 @@ SEG_PERIOD = 1 << 19          # default ramp period in core clocks (cosim_top.v 
 TAKE_READY = 0x10             # STATUS 0x0E bit 4 take_ready (replay.py ADDR ready)
 
 
-def seg_headers(text):
-    """tests.rs seg_* list headers: '# seg segments N sels k ..', '# seg rewindow off O len L'"""
-    h = {}
-    for ln in text.splitlines():
-        p = ln.split()
-        if p[:3] == ["#", "seg", "segments"]:
-            h["segments"], h["sels"] = int(p[3]), [int(x) for x in p[5:]]
-        elif p[:3] == ["#", "seg", "rewindow"]:
-            h["rw_off"], h["rw_len"] = int(p[4]), int(p[6])
-    return h
-
-
-def seg_reads(d):
-    """the list's R ops in order, each pickle read with the SEG_SEL (W 53) written last before it"""
-    out, sel = [], None
-    rd = iter(d.get("reads", []))
-    for ln in d["list"].splitlines():
-        p = ln.split()
-        if p[:2] == ["W", "53"]:
-            sel = int(p[2], 16)
-        elif p[:1] == ["R"]:
-            r = next(rd, None)
-            if r is not None:
-                out.append(dict(r, sel=sel))
-    return out
-
-
-def seg_wrap_pos(v, peak=False):
-    """trigger sample of a PASS take lane (window index): the sample after the single drop below -half span (TRIGPOS)"""
-    w = [i for i in range(len(v) - 1) if v[i + 1] - v[i] < -span(v) / 2]
-    if peak and len(w) == 2 and w[1] - w[0] <= 2:
-        w = w[:1]
-    return w[0] + 1 if len(w) == 1 else None
-
-
 def seg_rows(name, d):
     """segment lists (tests.rs v3stim_scenarios seg_*: K4, falling, Normal, PASS centre list + Segments):
     CENTRE / TRIGPOS of the two fill takes (centre_rows; run-mode takes answer the next or the unread finished segment);
@@ -696,17 +646,6 @@ def seg_rows(name, d):
         row("SEGREWIN", name, ok, "STATUS %s; win_offset moved by %d; %d re-window words %s the last hold take from sample %d on"
             % (["0x%04x" % x for x in st], moved, len(words),
                "equal" if pops == want else "differ from (%s vs %s)" % (pops, want), o))
-
-
-def rewindow_offset(text):
-    """row 0x50 at the last write of cmd_rewindow 0x5B"""
-    now = at = 0
-    for p in (ln.split() for ln in text.splitlines()):
-        if p[:2] == ["W", "50"]:
-            now = int(p[2], 16)
-        elif p[:2] == ["W", "5b"]:
-            at = now
-    return at
 
 
 STOP_READ_NS = 128            # 16 core clocks: the STATUS read after stop()'s RUN 0 write must see STOPPED
@@ -1181,6 +1120,13 @@ def ui_rows(name, d, load=None):
     words popped from the 0x63 shot FIFO (replay.py 'N') are the 76800 pixels of the LCD-pin frame of the same list."""
     frames = []
     dots = xy_rows(name, d) if name == "ui_xy" else ()
+    files = 0                                   # expected frame files <list>_0, _1, .. of the list
+    while os.path.exists(os.path.join(EXP_DIR, "%s_%d.rgb565" % (name, files))):
+        files += 1
+    if files != len(d.get("lcd", [])):          # a list that lost its L op judges no frame
+        ROWS.append(False)
+        print("UIFRAME %s - FAIL captures %d, expected frame files %d"
+              % (name, len(d.get("lcd", [])), files))
     for n, c in enumerate(d.get("lcd", [])):
         got = lcd_frame(c["words"])
         frames.append(got)
@@ -1329,6 +1275,8 @@ def none_rows(name, d):
             got.append("ch%d events %d ticks %d" % (ch + 1, events, ticks))
         row("STATS", name, ok, "%s (want events %d or %d, ticks = events x %d +- %d)" %
             (", ".join(got), want - 1, want, per, tol))
+    else:
+        row("ROWLIST", name, False, "no rule")      # a row_* list without a rule: no silent PASS
 
 
 # gen_rows (interface, not a run): fpga/hds307s/gen.py PIN_OF_BIT (DAC pin carrying code bit k), docs/46 rows 0x8D
@@ -1514,7 +1462,7 @@ def gen_rows(name, d):
             "trailing %d, unknown %d" % (g["mode"], g["count"], g["period"], g["p_ns"], fmt(bl),
                                           [round(x) for x in sp], lead, trail, unknown))
     elif name == "row_gen_manual":
-        det, ok = [], gs[0]["mode"] & 3 == 3
+        det, ok = [], gs[0]["mode"] & 3 == 3 and len(gs) >= 2       # block 0 idle: no manual burst
         for k, g in enumerate(gs):
             bl, lead, trail, unknown = gen_bursts(g, start_idle=True)
             if k == 0:
@@ -1746,7 +1694,8 @@ def bus_rows(name, d):
         fr = [(x + 0.5, b) for x, b in can_frames(data, n, t * spc, active)]
         tol = t / 4 * spc
     else:
-        fr = clocked_frames(data, clock, n, mode, cfg >> 8 & 1, SPI_REST_CLOCKS * spc)
+        falling = cfg >> 8 & 1 if mode == 2 else 0      # docs/46-register-map.md 0x48 [8]: SPI edge
+        fr = clocked_frames(data, clock, n, mode, falling, SPI_REST_CLOCKS * spc)
         tol = 2
     pattern, mask = (sum(w.get(r + k, 0) << 16 * k for k in range(4)) for r in (0x40, 0x44))
     msgs = [bus_message(bus, b, active) for _, b in fr]
@@ -1873,8 +1822,7 @@ def noise_rows(name, d):
 
 
 def centre_family(name, d, load):
-    if all(t is not None for t in d["takes"]):
-        centre_rows(name, d, load.get("centre_dual_zip"))
+    centre_rows(name, d, load.get("centre_dual_zip"))
 
 
 def row_family(name, d, load):
@@ -1941,6 +1889,7 @@ REG_ROWS = {
     0x50: "win_offset", 0x51: "zip_m1", 0x52: "win_words", 0x58: "cmd_take", 0x5A: "take_len", 0x5B: "cmd_rewindow",
     0x5C: "take_start", 0x5D: "take_ref", 0x5E: "record_fifo", 0x63: "shot_fifo", 0x80: "gen_on", 0x84: "gen_phase_lo",
     0x85: "gen_phase_mid", 0x86: "gen_phase_hi", 0x87: "gen_mode", 0x88: "gen_gain", 0x8A: "gen_burst_count",
+    0x8D: "cmd_gen_restart", 0xA8: "cmd_gen_apply", 0xA9: "cmd_gen_burst",
     0x8B: "gen_burst_period_lo", 0x8C: "gen_burst_period_hi", 0x8E: "gen_data", 0x8F: "gen_offset",
     0xA0: "ch_enable", 0xA1: "fe_ch1", 0xA2: "fe_ch2", 0xD0: "xy_on", 0xD1: "xy_off_ch1", 0xD2: "xy_scale_ch1", 0xD3: "xy_pos_ch1",
     0xD4: "xy_off_ch2", 0xD5: "xy_scale_ch2", 0xD6: "xy_pos_ch2",
