@@ -1218,7 +1218,7 @@ fn probe_feed(u: &mut Unit, mean_mc: i32) {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_probe_stores_nothing_and_restores_the_setup() {
-    use crate::selfcal::HalfAnswer;
+    use crate::selfcal::NoStart;
     use fpgamap::fe::HalfMatch;
     let mut stored = fpgamap::selfcal::ZERO;
     stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
@@ -1233,7 +1233,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             u.engine.correction = stored;
             let user = *u.app.user();
             let probe = fpgamap::selfcal::SelfCal::probe(&stored, ch, range);
-            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), HalfAnswer::Run);
+            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), Ok(None));
             assert_eq!(*u.app.acq_setup(), Some(probe.setup()));
             let mut probing = stored;
             probing.halves = [HalfMatch::Probe; 2];
@@ -1242,10 +1242,10 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
                 "the stored cells in force, the halves as in the run"
             );
             // the same arguments again = still running; others, a Self-cal start key or a restart = refused / cancelled
-            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), HalfAnswer::Run);
+            assert_eq!(u.app.half_probe(&mut u.engine, 100, ch, range, &stored), Ok(None));
             assert_eq!(
                 u.app.half_probe(&mut u.engine, 100, 1 - ch, range, &stored),
-                HalfAnswer::Busy
+                Err(NoStart::Busy)
             );
             for spot in 0..i32::from(fpgamap::selfcal::HALF_SPOTS) {
                 assert!(u.app.selfcal().run().is_some(), "position {spot} follows");
@@ -1266,8 +1266,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             );
             assert_eq!(*u.app.acq_setup(), Some(user));
             assert_eq!(*u.app.user(), user);
-            let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, ch, range, &stored)
-            else {
+            let Ok(Some(h)) = u.app.half_probe(&mut u.engine, 200, ch, range, &stored) else {
                 panic!("no result")
             };
             assert_eq!((h.ch, h.range), (ch, range));
@@ -1279,7 +1278,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
             );
             assert!(u.app.selfcal().run().is_none(), "a result is answered without a new run");
             // the first answer consumed it: the same query measures again and never repeats the old result
-            assert_eq!(u.app.half_probe(&mut u.engine, 300, ch, range, &stored), HalfAnswer::Run);
+            assert_eq!(u.app.half_probe(&mut u.engine, 300, ch, range, &stored), Ok(None));
             assert!(u.app.selfcal().run().is_some());
         }
     }
@@ -1290,7 +1289,7 @@ fn half_probe_stores_nothing_and_restores_the_setup() {
 /// from planted halves whose stored trim is -3), a reading beyond the Self-cal's limit or a failed sweep gives none.
 #[test]
 fn half_trim_is_the_probe_at_the_selfcal_range() {
-    use crate::selfcal::{HALF_RANGE, HalfAnswer};
+    use crate::selfcal::HALF_RANGE;
     use fpgamap::fe::HalfMatch;
     use fpgamap::selfcal::Fail;
     let mut stored = fpgamap::selfcal::ZERO;
@@ -1300,15 +1299,14 @@ fn half_trim_is_the_probe_at_the_selfcal_range() {
         u.app.autoset = None;
         u.engine.cal.gain = [[963; 16], [951; 16]];
         u.engine.correction = stored;
-        assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, HALF_RANGE, &stored), HalfAnswer::Run);
+        assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, HALF_RANGE, &stored), Ok(None));
         for _ in 0..fpgamap::selfcal::HALF_SPOTS {
             let due = u.app.selfcal().run().unwrap().due_ms();
             probe_feed(&mut u, -centre_mc / 2); // (own - other) / 2 = -centre / 2
             assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
         }
         assert_eq!(u.engine.correction, stored, "nothing stored by the probe itself");
-        let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, 1, HALF_RANGE, &stored)
-        else {
+        let Ok(Some(h)) = u.app.half_probe(&mut u.engine, 200, 1, HALF_RANGE, &stored) else {
             panic!("no result")
         };
         assert_eq!(h.trim(), want);
@@ -1318,7 +1316,7 @@ fn half_trim_is_the_probe_at_the_selfcal_range() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
-    use crate::selfcal::{SweepAnswer, SweepEvent};
+    use crate::selfcal::{NoStart, SweepEvent};
     use fpgamap::fe::HalfMatch;
     use fpgamap::selfcal::{SWEEP_POINTS, SelfCal};
     let mut stored = fpgamap::selfcal::ZERO;
@@ -1333,21 +1331,21 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
         u.engine.correction = stored;
         let user = *u.app.user();
         let sweep = SelfCal::sweep(&stored, ch, 10);
-        assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), SweepAnswer::Run);
+        assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), Ok(None));
         assert_eq!(*u.app.acq_setup(), Some(sweep.setup()));
         // the plain probe and other arguments are refused while it runs
         assert_eq!(
             u.app.half_probe(&mut u.engine, 100, ch, 10, &stored),
-            crate::selfcal::HalfAnswer::Busy
+            Err(crate::selfcal::NoStart::Busy)
         );
-        assert_eq!(u.app.half_sweep(&mut u.engine, 100, 1 - ch, 10, &stored), SweepAnswer::Busy);
+        assert_eq!(u.app.half_sweep(&mut u.engine, 100, 1 - ch, 10, &stored), Err(NoStart::Busy));
         for idx in 0..SWEEP_POINTS {
             // probe words first (mean D = -3000), then the sum words (mean S = 1000): own = -2000, other = 4000
             assert_eq!(u.engine.correction.halves, [HalfMatch::Probe; 2], "idx {idx}");
             for mean in [-3000, 1000] {
                 assert_eq!(
                     u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored),
-                    SweepAnswer::Run,
+                    Ok(None),
                     "no position before its records"
                 );
                 let due = u.app.selfcal().run().unwrap().due_ms();
@@ -1364,10 +1362,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
             let (even, odd) = if ch == 0 { (-2000, 4000) } else { (4000, -2000) };
             let want =
                 SweepEvent::Point(fpgamap::selfcal::SweepPoint { idx, even_mc: even, odd_mc: odd });
-            assert_eq!(
-                u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored),
-                SweepAnswer::Event(want)
-            );
+            assert_eq!(u.app.half_sweep(&mut u.engine, 100, ch, 10, &stored), Ok(Some(want)));
         }
         // ended with the last position: nothing stored, the correction in force and the user's acquisition back
         assert_eq!(
@@ -1385,7 +1380,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
     let mut u = with_autoset();
     u.app.autoset = None;
     u.engine.correction = stored;
-    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), SweepAnswer::Run);
+    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
     assert_eq!((u.engine.correction, u.app.selfcal().run().is_none()), (stored, true));
 }
@@ -1395,7 +1390,7 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_sweep_answers_the_position_when_the_next_does_not_start() {
-    use crate::selfcal::{SweepAnswer, SweepEvent};
+    use crate::selfcal::SweepEvent;
     use fpgamap::selfcal::{SWEEP_POINTS, SelfCal};
     let mut stored = fpgamap::selfcal::ZERO;
     stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
@@ -1405,7 +1400,7 @@ fn half_sweep_answers_the_position_when_the_next_does_not_start() {
     u.engine.cal.gain = [[963; 16], [951; 16]];
     u.engine.correction = stored;
     let _ = SelfCal::sweep(&stored, 0, 10);
-    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), SweepAnswer::Run);
+    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     for mean in [-3000, 1000] {
         let due = u.app.selfcal().run().unwrap().due_ms();
         probe_feed(&mut u, mean);
@@ -1415,13 +1410,13 @@ fn half_sweep_answers_the_position_when_the_next_does_not_start() {
     assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None);
     u.engine.master = false; // acquire.rs start_gate: the next start is refused
     let first = u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored);
-    assert!(matches!(first, SweepAnswer::Event(SweepEvent::Point(p)) if p.idx == 0), "{first:?}");
+    assert!(matches!(first, Ok(Some(SweepEvent::Point(p))) if p.idx == 0), "{first:?}");
     // the rest of the sweep: each position that cannot be measured is answered, then it ends
     for _ in 1..SWEEP_POINTS {
         let ev = u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored);
         // APP-150: the reason is "the acquisition did not start" (6), not "no data" (0)
         assert!(
-            matches!(ev, SweepAnswer::Event(SweepEvent::Failed(_, fpgamap::selfcal::Fail::NoAcq))),
+            matches!(ev, Ok(Some(SweepEvent::Failed(_, fpgamap::selfcal::Fail::NoAcq)))),
             "{ev:?}"
         );
     }
@@ -1433,7 +1428,6 @@ fn half_sweep_answers_the_position_when_the_next_does_not_start() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn an_unread_sweep_position_ends_the_sweep() {
-    use crate::selfcal::SweepAnswer;
     use fpgamap::selfcal::SelfCal;
     let mut stored = fpgamap::selfcal::ZERO;
     stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
@@ -1444,7 +1438,7 @@ fn an_unread_sweep_position_ends_the_sweep() {
     u.engine.correction = stored;
     let user = *u.app.user();
     let _ = SelfCal::sweep(&stored, 0, 10);
-    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), SweepAnswer::Run);
+    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     // position 0 is done after two records (the second at `done`) and waits for the console
     let mut done = 0;
     for mean in [-3000, 1000] {
@@ -1466,7 +1460,6 @@ fn an_unread_sweep_position_ends_the_sweep() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_probe_without_master_answers_no_master() {
-    use crate::selfcal::HalfAnswer;
     use fpgamap::fe::HalfMatch;
     use fpgamap::selfcal::Fail;
     let mut stored = fpgamap::selfcal::ZERO;
@@ -1475,12 +1468,12 @@ fn half_probe_without_master_answers_no_master() {
     u.app.autoset = None;
     u.engine.cal.gain = [[963; 16], [951; 16]];
     u.engine.correction = stored;
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, 10, &stored), HalfAnswer::Run);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 1, 10, &stored), Ok(None));
     u.engine.master = false;
     let due = u.app.selfcal().run().unwrap().due_ms();
     probe_feed(&mut u, 1000);
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
-    let HalfAnswer::Done(h) = u.app.half_probe(&mut u.engine, 200, 1, 10, &stored) else {
+    let Ok(Some(h)) = u.app.half_probe(&mut u.engine, 200, 1, 10, &stored) else {
         panic!("no result")
     };
     assert_eq!(h.trim(), Err(Fail::NoMaster));
@@ -1489,7 +1482,7 @@ fn half_probe_without_master_answers_no_master() {
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_probe_cancel_and_busy() {
-    use crate::selfcal::HalfAnswer;
+    use crate::selfcal::NoStart;
     let mut stored = fpgamap::selfcal::ZERO;
     stored.ends = [[[7, 1]; fpgamap::fe::RANGES]; 2];
     stored.halves = [fpgamap::fe::HalfMatch::measured(16100, 1); 2];
@@ -1497,7 +1490,7 @@ fn half_probe_cancel_and_busy() {
     let mut u = with_autoset();
     u.app.autoset = None;
     u.engine.correction = stored;
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Run);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
     assert_eq!(
         (u.engine.correction, u.app.selfcal().run().is_none(), u.app.selfcal().last().is_none()),
@@ -1506,16 +1499,16 @@ fn half_probe_cancel_and_busy() {
     assert_eq!(*u.app.acq_setup(), Some(*u.app.user()));
     assert!(matches!(u.app.selfcal(), crate::selfcal::SelfCalState::Idle));
     // a console restart
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Run);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), Ok(None));
     assert!(u.app.selfcal_cancel(&mut u.engine, &None));
     assert_eq!(u.engine.correction, stored);
     // a Self-cal run refuses a probe
     let (mut u, _) = selfcal_running();
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Busy);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), Err(NoStart::Busy));
     // a running autoset refuses it
     let mut u = with_autoset();
     assert!(u.app.autoset().is_some());
-    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), HalfAnswer::Busy);
+    assert_eq!(u.app.half_probe(&mut u.engine, 100, 0, 10, &stored), Err(NoStart::Busy));
 }
 
 #[test]
@@ -2503,11 +2496,11 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         assert_eq!(u.app.half_gain(&mut u.engine, 1001, 1 - ch, &stored), GainAnswer::Busy);
         assert_eq!(
             u.app.half_probe(&mut u.engine, 1001, ch, 10, &stored),
-            crate::selfcal::HalfAnswer::Busy
+            Err(crate::selfcal::NoStart::Busy)
         );
         assert_eq!(
             u.app.half_sweep(&mut u.engine, 1001, ch, 10, &stored),
-            crate::selfcal::SweepAnswer::Busy
+            Err(crate::selfcal::NoStart::Busy)
         );
         gain_run(&mut u, ch, k, &stored, 1000);
         assert_eq!(

@@ -3,6 +3,7 @@ use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pass, UiState};
 use crate::{Hw, acquire};
+use app::selfcal::NoStart;
 use console::{Line, SelfcalCmd, lit, reply_lit};
 use fpgamap::channel::ChannelId;
 
@@ -132,44 +133,37 @@ fn half_sweep_reply(
     ch: ChannelId,
     range: u8,
 ) {
-    use app::selfcal::{SweepAnswer, SweepEvent};
+    use app::selfcal::SweepEvent;
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         app.half_sweep(&mut ports, ms, ch.index() as u8, range, &in_force)
     };
     match answer {
-        SweepAnswer::Run => out.say(console::reply::selfcal::sweep(ch, range, None)),
-        SweepAnswer::Event(SweepEvent::Point(p)) => {
+        Ok(None) => out.say(console::reply::selfcal::sweep(ch, range, None)),
+        Ok(Some(SweepEvent::Point(p))) => {
             out.say(console::reply::selfcal::sweep(
                 ch,
                 range,
                 Some(Ok((p.idx, p.even_mc, p.odd_mc))),
             ));
         }
-        SweepAnswer::Event(SweepEvent::Failed(i, f)) => {
+        Ok(Some(SweepEvent::Failed(i, f))) => {
             out.say(console::reply::selfcal::sweep(ch, range, Some(Err((i, f)))));
         }
-        SweepAnswer::Busy => half_refusal(out, HalfRefusal::Busy),
-        SweepAnswer::NoCal => half_refusal(out, HalfRefusal::NoCal),
-        SweepAnswer::NoAcq => half_refusal(out, HalfRefusal::NoAcq),
+        Err(why) => no_start_reply(out, "SCAL HALF?:", why),
     }
 }
 
-/// Why `SCAL HALF?` (sweep or probe) answers `ERR` instead of a run.
-enum HalfRefusal {
-    Busy,
-    NoCal,
-    NoAcq,
-}
-
-/// The one place of the `ERR SCAL HALF?: ..` texts, shared by the sweep and the probe.
-fn half_refusal(out: &mut Line, why: HalfRefusal) {
-    out.say(reply_lit(match why {
-        HalfRefusal::Busy => lit!(b"ERR SCAL HALF?: Self-cal, probe or autoset running"),
-        HalfRefusal::NoCal => lit!(b"ERR SCAL HALF?: no cal"),
-        HalfRefusal::NoAcq => lit!(b"ERR SCAL HALF?: no acq"),
-    }));
+/// The one place of the `ERR SCAL HALF?: ..` and `ERR SCAL TRIM: ..` refusals (`command` with its
+/// colon).
+fn no_start_reply(out: &mut Line, command: &str, why: NoStart) {
+    let text = match why {
+        NoStart::Busy => "Self-cal, probe or autoset running",
+        NoStart::NoCal => "no cal",
+        NoStart::NoAcq => "no acq",
+    };
+    out.say(console::reply::record::err(command, &text));
 }
 
 /// `SCAL GAIN`: the half-gain run and its stored result.
@@ -231,23 +225,19 @@ fn half_trim_reply(
     ms: u32,
     ch: ChannelId,
 ) {
-    use app::selfcal::{HALF_RANGE, HalfAnswer};
+    use app::selfcal::HALF_RANGE;
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         app.half_probe(&mut ports, ms, ch.index() as u8, HALF_RANGE, &in_force)
     };
     match answer {
-        HalfAnswer::Run => out.say(console::reply::selfcal::trim(ch, None)),
-        HalfAnswer::Done(h) => out.say(console::reply::selfcal::trim(
+        Ok(None) => out.say(console::reply::selfcal::trim(ch, None)),
+        Ok(Some(h)) => out.say(console::reply::selfcal::trim(
             ch,
             Some(h.trim().map(|t| store_trim(hw, acq, files, ms, ch, t))),
         )),
-        HalfAnswer::Busy => {
-            out.say(reply_lit(lit!(b"ERR SCAL TRIM: Self-cal, probe or autoset running")));
-        }
-        HalfAnswer::NoCal => out.say(reply_lit(lit!(b"ERR SCAL TRIM: no cal"))),
-        HalfAnswer::NoAcq => out.say(reply_lit(lit!(b"ERR SCAL TRIM: no acq"))),
+        Err(why) => no_start_reply(out, "SCAL TRIM:", why),
     }
 }
 
@@ -260,18 +250,15 @@ fn half_probe_reply(
     ch: ChannelId,
     range: u8,
 ) {
-    use app::selfcal::HalfAnswer;
     let in_force = acq.acquire.correction();
     let answer = {
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         app.half_probe(&mut ports, ms, ch.index() as u8, range, &in_force)
     };
     match answer {
-        HalfAnswer::Run => out.say(console::reply::selfcal::half(ch, range, None)),
-        HalfAnswer::Done(h) => out.say(console::reply::selfcal::half(ch, range, Some(h.out))),
-        HalfAnswer::Busy => half_refusal(out, HalfRefusal::Busy),
-        HalfAnswer::NoCal => half_refusal(out, HalfRefusal::NoCal),
-        HalfAnswer::NoAcq => half_refusal(out, HalfRefusal::NoAcq),
+        Ok(None) => out.say(console::reply::selfcal::half(ch, range, None)),
+        Ok(Some(h)) => out.say(console::reply::selfcal::half(ch, range, Some(h.out))),
+        Err(why) => no_start_reply(out, "SCAL HALF?:", why),
     }
 }
 

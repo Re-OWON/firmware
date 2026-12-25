@@ -79,23 +79,14 @@ impl SweepEvent {
 }
 
 #[cfg(feature = "debug-cmds")]
-/// Why a probe or a sweep did not start.
-enum NoStart {
-    Busy,
-    NoCal,
-    NoAcq,
-}
-
-#[cfg(feature = "debug-cmds")]
-/// The answer to `App::half_sweep`.
+/// Why `App::half_probe` or `App::half_sweep` is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SweepAnswer {
-    /// The sweep of these arguments runs, its next position is not ready.
-    Run,
-    /// The next position (the last one, idx SWEEP_POINTS - 1, ends the sweep).
-    Event(SweepEvent),
+pub enum NoStart {
+    /// A Self-cal, another probe or sweep, a gain measurement or an autoset runs.
     Busy,
+    /// No master calibration record.
     NoCal,
+    /// The acquisition did not start.
     NoAcq,
 }
 
@@ -119,22 +110,6 @@ impl HalfResult {
         }
         Ok(r.trim as i16)
     }
-}
-
-#[cfg(feature = "debug-cmds")]
-/// The answer to `App::half_probe`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HalfAnswer {
-    /// The probe of these arguments runs (started now or earlier).
-    Run,
-    /// Its result.
-    Done(HalfResult),
-    /// A Self-cal, another probe or an autoset runs.
-    Busy,
-    /// No master calibration record.
-    NoCal,
-    /// The acquisition did not start.
-    NoAcq,
 }
 
 #[cfg(feature = "debug-cmds")]
@@ -521,7 +496,7 @@ impl App {
     }
 
     #[cfg(feature = "debug-cmds")]
-    /// Console `SCAL HALF? <ch> <range>` (ch 0-based): a run of the same arguments answers `Run`, a finished one its
+    /// Console `SCAL HALF? <ch> <range>` (ch 0-based): a run of the same arguments answers `Ok(None)`, a finished one its
     /// result once, else (no Self-cal, probe or autoset running) the probe starts on the correction in force `in_force`: the
     /// halves step of that channel at that range (HALF_SPOTS positions), nothing stored. It ends with `in_force` and the user's
     /// acquisition back (`half_step`); a key or a console restart cancels it like a Self-cal (`selfcal_cancel`).
@@ -534,26 +509,21 @@ impl App {
         ch: u8,
         range: u8,
         in_force: &Correction,
-    ) -> HalfAnswer {
+    ) -> Result<Option<HalfResult>, NoStart> {
         if let Some(r) = self.selfcal.run() {
             return if r.probe_of() == Some((ch, range)) && !r.model.is_sweep() {
-                HalfAnswer::Run
+                Ok(None)
             } else {
-                HalfAnswer::Busy
+                Err(NoStart::Busy)
             };
         }
         if let SelfCalState::Half(h) = self.selfcal {
             if (h.ch, h.range) == (ch, range) {
                 self.selfcal = SelfCalState::Idle; // answered once: the next query measures again
-                return HalfAnswer::Done(h);
+                return Ok(Some(h));
             }
         }
-        match self.probe_start(ports, ms, SelfCal::probe, (ch, range), in_force) {
-            Ok(()) => HalfAnswer::Run,
-            Err(NoStart::Busy) => HalfAnswer::Busy,
-            Err(NoStart::NoCal) => HalfAnswer::NoCal,
-            Err(NoStart::NoAcq) => HalfAnswer::NoAcq,
-        }
+        self.probe_start(ports, ms, SelfCal::probe, (ch, range), in_force).map(|()| None)
     }
 
     #[cfg(feature = "debug-cmds")]

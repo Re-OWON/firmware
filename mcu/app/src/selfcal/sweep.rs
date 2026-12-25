@@ -1,14 +1,14 @@
 //! The halves sweep of the console `SCAL HALF? .. SWEEP` (debug-deep images only): the position
 //! steps over the Self-cal run of the parent module.
-use super::{NoStart, SWEEP_READ_MS, SelfCalState, SweepAnswer, SweepEvent};
+use super::{NoStart, SWEEP_READ_MS, SelfCalState, SweepEvent};
 use crate::command::{App, Ports};
 use crate::timers::reached;
 use fpgamap::selfcal::{Correction, Fail, SWEEP_POINTS, SelfCal, SweepStep};
 
 impl App {
-    /// Console `SCAL HALF? <ch> <range> SWEEP` (ch 0-based): the same call returns `Run` until the
-    /// next position is measured, then that position once (its index, the means of the even and of
-    /// the odd samples or the failure); the following position is measured after that reply. So
+    /// Console `SCAL HALF? <ch> <range> SWEEP` (ch 0-based): the same call returns `Ok(None)` until
+    /// the next position is measured, then that position once (its index, the means of the even and
+    /// of the odd samples or the failure); the following position is measured after that reply. So
     /// nothing is kept beyond one position, and the sweep waits for the console. It ends after the
     /// position SWEEP_POINTS - 1 with `in_force` and the user's acquisition back, or at a key /
     /// console restart (`selfcal_cancel`). Nothing is stored; refused while a Self-cal, probe or
@@ -22,14 +22,14 @@ impl App {
         ch: u8,
         range: u8,
         in_force: &Correction,
-    ) -> SweepAnswer {
+    ) -> Result<Option<SweepEvent>, NoStart> {
         if let Some(r) = self.selfcal.run_mut() {
             if !r.model.is_sweep() || r.probe_of() != Some((ch, range)) {
-                return SweepAnswer::Busy;
+                return Err(NoStart::Busy);
             }
             let Some(ev) = SweepEvent::of(core::mem::replace(&mut r.sweep_done, SweepStep::Again))
             else {
-                return SweepAnswer::Run;
+                return Ok(None);
             };
             if ev.idx() + 1 < SWEEP_POINTS {
                 // the position is answered; no acquisition for the next one: it ends as a failure
@@ -40,19 +40,14 @@ impl App {
                         r.due_ms = ms.wrapping_add(SWEEP_READ_MS);
                     }
                 }
-                return SweepAnswer::Event(ev);
+                return Ok(Some(ev));
             }
             let back = self.selfcal.back();
             self.selfcal = SelfCalState::Idle;
             self.probe_end(ports, back);
-            return SweepAnswer::Event(ev);
+            return Ok(Some(ev));
         }
-        match self.probe_start(ports, ms, SelfCal::sweep, (ch, range), in_force) {
-            Ok(()) => SweepAnswer::Run,
-            Err(NoStart::Busy) => SweepAnswer::Busy,
-            Err(NoStart::NoCal) => SweepAnswer::NoCal,
-            Err(NoStart::NoAcq) => SweepAnswer::NoAcq,
-        }
+        self.probe_start(ports, ms, SelfCal::sweep, (ch, range), in_force).map(|()| None)
     }
 
     /// A sweep's step on the averaged samples: the next record of the position, or the position's
