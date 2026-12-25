@@ -1,6 +1,7 @@
 //! Console domain handler: keys, acquisition start, measure, FFT view, setup / phase queries (cold: memory.x slow block by module pattern).
 use super::setup_query;
 use crate::pass::keys::{fft_view_apply, key_press};
+use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::state::{
     AcqState, FileState, Pass, PowerState, Store, Time, UiState, UsbState, Work,
@@ -53,11 +54,11 @@ pub(super) fn console_keys(
         KeyCmd::FftQuery => fft_query_reply(out, acq),
         KeyCmd::Fft(on) => {
             let view = fpgamap::fft::Fft { on, ..Default::default() };
-            fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &view);
+            fft_view_apply(hw, ui, &files.saver.saved.selfcal, acq, &view);
             out.say(reply::fft(on));
         }
         KeyCmd::FftView(cfg) => {
-            fft_view_apply(&mut hw.fpga, ui, &files.saver.saved.selfcal, acq, &cfg);
+            fft_view_apply(hw, ui, &files.saver.saved.selfcal, acq, &cfg);
             out.say(reply::fft_view());
         }
         KeyCmd::SlotQuery => slot_query(out, hw, usb, files),
@@ -90,8 +91,12 @@ fn acquire_reply(
     // before the restart
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // the user Setup when it started; a running autoset ends
-    let (app, mut ports) = acq.app_view(&mut hw.fpga);
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
     let outcome = app.start(app::command::Start::Acquire(setup), &mut ports);
+    if page.shown {
+        ui.redraw.request();
+    }
     match outcome {
         acquire::Outcome::Started => {
             out.say(reply::acq(reply::AcqOutcome::Started { tb: setup.tb }));

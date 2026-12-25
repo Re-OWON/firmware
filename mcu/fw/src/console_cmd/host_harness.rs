@@ -319,7 +319,9 @@ impl Harness {
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
     /// keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
-    /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs `console_scpi`; a
+    /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs
+    /// `console_scpi`, the starts of keys.rs ACQ / FFT, shadow.rs SHADOW DEPTH and selfcal.rs SCAL
+    /// CLEAR / HALF? / GAIN / TRIM, PHASE SCAN; a
     /// line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
@@ -339,7 +341,18 @@ impl Harness {
             | Action::Probe(ProbeCmd::BusReadTest(_))
             | Action::Screen(ScreenCmd::BusWriteTest(_))
             | Action::Flash(FlashCmd::Spi1Crc { .. })
-            | Action::Selfcal(SelfcalCmd::PhaseSet(_) | SelfcalCmd::Set { .. })
+            | Action::Selfcal(
+                SelfcalCmd::PhaseSet(_)
+                | SelfcalCmd::Set { .. }
+                | SelfcalCmd::Clear
+                | SelfcalCmd::PhaseScan
+                | SelfcalCmd::HalfSweep { .. }
+                | SelfcalCmd::HalfGain { .. }
+                | SelfcalCmd::HalfTrim { .. }
+                | SelfcalCmd::HalfProbe { .. },
+            )
+            | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::Fft(_) | KeyCmd::FftView(_))
+            | Action::Shadow(console::ShadowCmd::Depth(_))
             | Action::Scpi(_) => {}
             _ => panic!(
                 "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCAL SET SCPI)"
@@ -1225,6 +1238,80 @@ mod tests {
             let (hw, mut work, ..) = h.s.split();
             crate::pass::keys::list_act(hw, &mut work, ms, ui::menu::Act::ListJump);
         });
+    }
+
+    /// One console command that restarts the running acquisition: its page is on the glass
+    /// before the scan.
+    #[cfg(feature = "debug-cmds")]
+    fn console_start_shows_the_page(cmd: &str) {
+        let mut h = Harness::boot(drive_with(&[]));
+        if cmd.starts_with("SCAL GAIN") {
+            assert!(h.line("GEN SIN 1003000 2000 0").starts_with("GEN"), "the generator is on");
+        }
+        assert_page_before_scan(&mut h, cmd, &|h| {
+            let reply = h.line(cmd);
+            assert!(!reply.starts_with("ERR"), "{cmd}: {reply}");
+        });
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_acq_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("ACQ");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_fft_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("FFT 1");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_shadow_depth_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SHADOW DEPTH 8192");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_clear_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL CLEAR");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_phase_scan_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("PHASE SCAN");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_gain_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL GAIN 1");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_trim_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL TRIM 1");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_half_probe_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL HALF? 1 4");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_half_sweep_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL HALF? 1 4 sweep");
+    }
+
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_console_scal_set_shows_the_page_before_a_scan() {
+        console_start_shows_the_page("SCAL SET 1 9 MI 5");
     }
 
     /// The generator output is off after every image load; the note says so when it was on.

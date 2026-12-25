@@ -1,4 +1,5 @@
 //! Console domain handler: Self-cal and generator calibration (cold: memory.x slow block by module pattern).
+use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pass, UiState};
@@ -39,13 +40,13 @@ pub(super) fn console_selfcal(
             if acq.app.selfcal().active() {
                 out.say(console::reply::selfcal::set(console::reply::selfcal::SetOutcome::Running));
             } else {
-                selfcal_set_cell(out, cell, code, acq, &mut hw.fpga); // a running acquisition restarts: a running autoset ends
+                selfcal_set_cell(out, cell, code, acq, ui, hw); // a running acquisition restarts: a running autoset ends
             }
         }
-        SelfcalCmd::HalfSweep { ch, range } => half_sweep_reply(out, hw, acq, ms, ch, range),
-        SelfcalCmd::HalfGain { ch } => half_gain_reply(out, hw, acq, files, ms, ch),
-        SelfcalCmd::HalfTrim { ch } => half_trim_reply(out, hw, acq, files, ms, ch),
-        SelfcalCmd::HalfProbe { ch, range } => half_probe_reply(out, hw, acq, ms, ch, range),
+        SelfcalCmd::HalfSweep { ch, range } => half_sweep_reply(out, hw, acq, ui, ms, ch, range),
+        SelfcalCmd::HalfGain { ch } => half_gain_reply(out, hw, acq, ui, files, ms, ch),
+        SelfcalCmd::HalfTrim { ch } => half_trim_reply(out, hw, acq, ui, files, ms, ch),
+        SelfcalCmd::HalfProbe { ch, range } => half_probe_reply(out, hw, acq, ui, ms, ch, range),
         SelfcalCmd::FeQuery => {
             out.say(console::reply::selfcal::fe(acq.acquire.engine.last_fe()));
         }
@@ -79,8 +80,12 @@ fn selfcal_clear(
     files.saver.update(ms, |s| (s.selfcal, s.selfcal_on) = (None, None));
     acq.acquire.set_correction(&fpgamap::selfcal::ZERO);
     if acq.app.acq_setup().is_some() {
-        let (app, mut ports) = acq.app_view(&mut hw.fpga);
+        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
         let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
+        if page.shown {
+            ui.redraw.request();
+        }
     }
     out.say(console::reply::selfcal::cleared(files.saver.has_store()));
 }
@@ -129,16 +134,19 @@ fn half_sweep_reply(
     out: &mut Line,
     hw: &mut Hw,
     acq: &mut AcqState,
+    ui: &mut UiState,
     ms: u32,
     ch: ChannelId,
     range: u8,
 ) {
     use app::selfcal::SweepEvent;
     let in_force = acq.acquire.correction();
-    let answer = {
-        let (app, mut ports) = acq.app_view(&mut hw.fpga);
-        app.half_sweep(&mut ports, ms, ch.index() as u8, range, &in_force)
-    };
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+    let answer = app.half_sweep(&mut ports, ms, ch.index() as u8, range, &in_force);
+    if page.shown {
+        ui.redraw.request();
+    }
     match answer {
         Ok(None) => out.say(console::reply::selfcal::sweep(ch, range, None)),
         Ok(Some(SweepEvent::Point(p))) => {
@@ -171,6 +179,7 @@ fn half_gain_reply(
     out: &mut Line,
     hw: &mut Hw,
     acq: &mut AcqState,
+    ui: &mut UiState,
     files: &mut FileState,
     ms: u32,
     ch: ChannelId,
@@ -178,10 +187,12 @@ fn half_gain_reply(
     use app::selfcal::{GainAnswer, GainStop};
     use console::reply::selfcal::{Gain, gain};
     let in_force = acq.acquire.correction();
-    let answer = {
-        let (app, mut ports) = acq.app_view(&mut hw.fpga);
-        app.half_gain(&mut ports, ms, ch.index() as u8, &in_force)
-    };
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+    let answer = app.half_gain(&mut ports, ms, ch.index() as u8, &in_force);
+    if page.shown {
+        ui.redraw.request();
+    }
     match answer {
         GainAnswer::Run => out.say(gain(ch, Gain::Run)),
         GainAnswer::Done(Ok(h)) => {
@@ -191,8 +202,12 @@ fn half_gain_reply(
             if let (true, Some(c)) = (in_force, &files.saver.saved.selfcal) {
                 acq.acquire.set_correction(c);
                 if acq.app.acq_setup().is_some() {
-                    let (app, mut ports) = acq.app_view(&mut hw.fpga);
+                    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+                    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
                     let _ = app.start(app::command::Start::Restart, &mut ports);
+                    if page.shown {
+                        ui.redraw.request();
+                    }
                 }
             }
             out.say(gain(ch, Gain::Done { h, in_force, has_store: files.saver.has_store() }));
@@ -221,21 +236,24 @@ fn half_trim_reply(
     out: &mut Line,
     hw: &mut Hw,
     acq: &mut AcqState,
+    ui: &mut UiState,
     files: &mut FileState,
     ms: u32,
     ch: ChannelId,
 ) {
     use app::selfcal::HALF_RANGE;
     let in_force = acq.acquire.correction();
-    let answer = {
-        let (app, mut ports) = acq.app_view(&mut hw.fpga);
-        app.half_probe(&mut ports, ms, ch.index() as u8, HALF_RANGE, &in_force)
-    };
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+    let answer = app.half_probe(&mut ports, ms, ch.index() as u8, HALF_RANGE, &in_force);
+    if page.shown {
+        ui.redraw.request();
+    }
     match answer {
         Ok(None) => out.say(console::reply::selfcal::trim(ch, None)),
         Ok(Some(h)) => out.say(console::reply::selfcal::trim(
             ch,
-            Some(h.trim().map(|t| store_trim(hw, acq, files, ms, ch, t))),
+            Some(h.trim().map(|t| store_trim(hw, acq, ui, files, ms, ch, t))),
         )),
         Err(why) => no_start_reply(out, "SCAL TRIM:", why),
     }
@@ -246,15 +264,18 @@ fn half_probe_reply(
     out: &mut Line,
     hw: &mut Hw,
     acq: &mut AcqState,
+    ui: &mut UiState,
     ms: u32,
     ch: ChannelId,
     range: u8,
 ) {
     let in_force = acq.acquire.correction();
-    let answer = {
-        let (app, mut ports) = acq.app_view(&mut hw.fpga);
-        app.half_probe(&mut ports, ms, ch.index() as u8, range, &in_force)
-    };
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+    let answer = app.half_probe(&mut ports, ms, ch.index() as u8, range, &in_force);
+    if page.shown {
+        ui.redraw.request();
+    }
     match answer {
         Ok(None) => out.say(console::reply::selfcal::half(ch, range, None)),
         Ok(Some(h)) => out.say(console::reply::selfcal::half(ch, range, Some(h.out))),
@@ -278,8 +299,12 @@ fn phase_scan_reply(
         acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scan)
         // before the restart
         selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
-        let (app, mut ports) = acq.app_view(&mut hw.fpga);
+        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
         let outcome = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
+        if page.shown {
+            ui.redraw.request();
+        }
         match outcome {
             acquire::Outcome::Started => phase_reply(out, &acq.acquire),
             // ScanDue: never here, a start pauses only with its page (AppPorts::start)
@@ -299,6 +324,7 @@ fn phase_scan_reply(
 fn store_trim(
     hw: &mut Hw,
     acq: &mut AcqState,
+    ui: &mut UiState,
     files: &mut FileState,
     ms: u32,
     ch: ChannelId,
@@ -310,8 +336,12 @@ fn store_trim(
     if let (true, Some(c)) = (stored, &files.saver.saved.selfcal) {
         acq.acquire.set_correction(c);
         if acq.app.acq_setup().is_some() {
-            let (app, mut ports) = acq.app_view(&mut hw.fpga);
+            let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+            let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
             let _ = app.start(app::command::Start::Restart, &mut ports);
+            if page.shown {
+                ui.redraw.request();
+            }
         }
     }
     (trim, was, stored, files.saver.has_store())
@@ -391,7 +421,8 @@ pub(crate) fn selfcal_set_cell(
     cell: fpgamap::selfcal::CellAt,
     code: i16,
     acq: &mut AcqState,
-    fpga: &mut impl fpgamap::Bus,
+    ui: &mut UiState,
+    hw: &mut Hw,
 ) {
     let ac = &mut acq.acquire;
     use console::reply::selfcal::{SetOutcome, set};
@@ -406,12 +437,15 @@ pub(crate) fn selfcal_set_cell(
             let was = in_force.cell(cell.ch.index(), cell.range as usize, cell.cell);
             ac.set_correction(&c);
             if acq.app.acq_setup().is_some() {
-                let (app, mut ports) = acq.app_view(&mut *fpga);
+                let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+                let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
                 // a running autoset ends too. FWA-58: a refused restart (NoCal: the master is
                 // there; ScanDue: never, as at PHASE) leaves the cell in RAM: the reply says so
-                if let acquire::Outcome::NotClean { id, map_rev } =
-                    app.start(app::command::Start::Restart, &mut ports)
-                {
+                let started = app.start(app::command::Start::Restart, &mut ports);
+                if page.shown {
+                    ui.redraw.request();
+                }
+                if let acquire::Outcome::NotClean { id, map_rev } = started {
                     return out.say(set(SetOutcome::NotClean { id, map_rev }));
                 }
             }

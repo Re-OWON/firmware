@@ -142,22 +142,27 @@ pub(crate) use app::controls::focus;
 /// running self-cal ends first, as SHADOW DEPTH); a restart ends a running autoset.
 #[inline(never)]
 pub(crate) fn fft_view_apply(
-    fpga: &mut impl fpgamap::Bus,
+    hw: &mut Hw,
     ui: &mut UiState,
     stored: &Option<fpgamap::selfcal::Correction>,
     acq: &mut AcqState,
     view: &fpgamap::fft::Fft,
 ) {
-    let changed = {
-        let (app, mut ports) = acq.app_view(&mut *fpga);
-        app.console_fft_view(&mut ports, &mut ui.menu, view)
-    };
+    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
+    let changed = app.console_fft_view(&mut ports, &mut ui.menu, view);
+    let mut shown = page.shown;
     if changed {
-        selfcal_cancel(fpga, acq, ui, stored, CancelCause::Restart);
-        let (app, mut ports) = acq.app_view(&mut *fpga);
+        selfcal_cancel(&mut hw.fpga, acq, ui, stored, CancelCause::Restart);
+        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
+        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
         app.restart_with(&mut ports);
         // the console FFT path ends a running autoset (no second restart: the change already restarted)
         app.autoset_end_remote(&mut ports, true);
+        shown |= page.shown;
+    }
+    if shown {
+        ui.redraw.request();
     }
 }
 
