@@ -743,7 +743,7 @@ mod tests {
         a.pass = 1;
         assert_eq!(a.next_tb(TB_DEFAULT, &sine(0, 0, None)), (TB_FAST, true));
         a.pass = 2;
-        assert_eq!(a.next_tb(TB_FAST, &sine(60, 0, Some(1_000_000))).1, true);
+        assert!(a.next_tb(TB_FAST, &sine(60, 0, Some(1_000_000))).1);
         assert_eq!(a.next_tb(8, &sine(60, 0, None)), (11, true));
     }
 
