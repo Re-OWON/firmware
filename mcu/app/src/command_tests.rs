@@ -2402,7 +2402,7 @@ fn reset_clears_invert_in_the_menu_choices() {
     );
 }
 
-/// A recall of a stored Setup (Invert is not in the record: Off) with Invert On: the menu choice ends Off with the Setup.
+/// A recall of a stored Setup with Invert Off while Invert is On: the menu choice ends Off with the Setup.
 #[test]
 fn recall_clears_invert_in_the_menu_choices() {
     let mut u = Unit::boot();

@@ -137,7 +137,7 @@ pub struct Channel {
     pub range: u8,
     /// Vertical position in screen pixels, -POS_SPAN..=POS_SPAN (clamped).
     pub pos: i32,
-    /// CH page 2 Invert On (runtime only, not in the settings record): `front_end` negates the channel's ADC
+    /// CH page 2 Invert On (stored with the Setup): `front_end` negates the channel's ADC
     /// group gain(s) and mirrors its offset DAC / ADC trim / clamp words to -pos, so every consumer of the FPGA
     /// samples (trigger, record, measure, FFT, CSV) sees the inverted trace and the zero marker row (pos) stays.
     pub invert: bool,

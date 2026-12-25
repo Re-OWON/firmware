@@ -125,21 +125,10 @@ const SAVE_WAIT_MS: u32 = 1000;
 pub fn compare_have(
     refs: &Result<[Option<&[u16; COLS]>; SLOTS], &'static str>,
 ) -> Result<u8, &'static str> {
-    refs.as_ref()
-        .map(|r| r.iter().enumerate().fold(0u8, |m, (n, w)| m | u8::from(w.is_some()) << n))
-        .map_err(|e| *e)
-}
-
-/// One slot of `REF?`: its NREF.BIN header.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SlotInfo {
-    /// 0 = CH1, 1 = CH2.
-    pub source: u8,
-    pub range: u8,
-    pub tb: u8,
-    pub probe: u8,
-    /// `refwave::words_crc` of the slot's words.
-    pub crc: u32,
+    match refs {
+        Ok(r) => Ok(r.iter().enumerate().fold(0, |m, (n, w)| m | u8::from(w.is_some()) << n)),
+        Err(why) => Err(why),
+    }
 }
 
 /// The data of a `REF?` reply; the fw formats the line (fw `file_reply`).
@@ -147,8 +136,9 @@ pub struct SlotInfo {
 pub struct RefQuery {
     /// The shown slots.
     pub mask: u8,
-    /// Per slot read: its header, or why it holds none; only the first `read` entries were read.
-    pub slots: [Result<SlotInfo, Stale>; SLOTS],
+    /// Per slot read: its header and the `refwave::words_crc` of its words, or why it holds none;
+    /// only the first `read` entries were read.
+    pub slots: [Result<(Info, u32), Stale>; SLOTS],
     pub read: usize,
     /// Why the read stopped at slot `read`, or why there is no store (`Missing::text`).
     pub err: Option<&'static str>,
@@ -156,7 +146,7 @@ pub struct RefQuery {
 
 impl RefQuery {
     /// The slots read before the first failure.
-    pub fn read_slots(&self) -> &[Result<SlotInfo, Stale>] {
+    pub fn read_slots(&self) -> &[Result<(Info, u32), Stale>] {
         &self.slots[..self.read]
     }
 }
@@ -523,21 +513,17 @@ impl RefIo {
 
     /// The shown slots' words (mask bit n = R(n+1)) read from NREF.BIN into the shadow arena (4 x
     /// 600 B), as the refs of fpgamap::glass::compose::Layers, borrowed from the shadow arena
-    /// `words` (Shadow::compare_bufs; no run starts while they live; the SHADOW? compare). Err when
-    /// the arena is not free (Shadow::ref_arena) or the drive cannot be read. A slot whose record
-    /// does not decode any more stays None (the compare then shows the difference).
+    /// (Shadow::compare_bufs; no run starts while they live; the SHADOW? compare). Err when the
+    /// drive cannot be read. A slot whose record does not decode any more stays None (the compare
+    /// then shows the difference).
     #[inline(never)]
     pub fn ref_words_into_arena<'a>(
         &mut self,
         mask: u8,
-        words: Result<&'a mut fpgamap::shadow::RefWords, &'static str>,
+        arena: &'a mut fpgamap::shadow::RefWords,
         drive: &mut impl Lend,
     ) -> Result<[Option<&'a [u16; COLS]>; SLOTS], &'static str> {
         let mut refs = [None; SLOTS];
-        if mask == 0 {
-            return Ok(refs);
-        }
-        let arena = words?;
         let unavailable = self.unavailable();
         let (Some(store), true) = (self.store.as_mut(), drive.present()) else {
             return Err(unavailable.text());
@@ -573,13 +559,7 @@ impl RefIo {
         match (self.store.as_mut(), drive.present()) {
             (Some(store), true) => {
                 for slot in 0..SLOTS {
-                    let r = load_slot(store, drive, slot, |i, buf| SlotInfo {
-                        source: i.source,
-                        range: i.range,
-                        tb: i.tb,
-                        probe: i.probe,
-                        crc: refwave::words_crc(buf),
-                    });
+                    let r = load_slot(store, drive, slot, |i, buf| (i, refwave::words_crc(buf)));
                     match r.map_err(LoadFail::text) {
                         Ok(info) => {
                             q.slots[slot] = info;
