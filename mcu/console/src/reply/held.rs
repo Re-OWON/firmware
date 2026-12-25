@@ -1,5 +1,5 @@
 //! Status replies of the jobs on the held record: `MASK?`, `ETS?` and `DECODE?`, as raw records.
-use super::raw;
+use super::raw::{self, words};
 use crate::ReplyText;
 
 /// `MASK?` as the record `%MASK <mode> <tested> <failed> <onfail stop 1 / count 0>`: `MASK mode
@@ -8,7 +8,7 @@ use crate::ReplyText;
 pub fn mask_status(mode: &str, tested: u32, failed: u32, stop: bool) -> impl ReplyText + '_ {
     raw::rec("MASK", move |r| {
         r.tok(mode);
-        r.ws(&[tested, failed, u32::from(stop)]);
+        r.ws(&words![tested, failed, stop]);
     })
 }
 
@@ -27,9 +27,9 @@ pub fn ets_status<'a>(
 ) -> impl ReplyText + 'a {
     raw::rec("ETS", move |r| {
         r.tok(state);
-        r.ws(&[u32::from(filled), u32::from(total), fed, rejected]);
+        r.ws(&words![filled, total, fed, rejected]);
         for &h in hist {
-            r.w(u32::from(h));
+            r.w(h);
         }
     })
 }
@@ -81,17 +81,17 @@ pub struct DecodeStatus<'a> {
 pub fn decode_status<'a>(s: &'a DecodeStatus<'a>) -> impl ReplyText + 'a {
     use fpgamap::decode_menu::Protocol;
     raw::rec("DECODE", move |r| {
-        r.ws(&[u32::from(s.on), u32::from(s.held), u32::from(s.done), s.n, s.err, s.baud]);
+        r.ws(&words![s.on, s.held, s.done, s.n, s.err, s.baud]);
         r.tok(s.input);
         r.tok(s.proto.name());
         r.tok(s.state);
         r.tok(s.why);
-        r.ws(&[s.fed, s.span, s.takes, s.live, u32::from(s.age.is_some()), s.age.unwrap_or(0)]);
+        r.ws(&words![s.fed, s.span, s.takes, s.live, s.age.is_some(), s.age.unwrap_or(0)]);
         // the entries: a UART byte = one word, another protocol's entry = (kind | fault flag << 8,
         // value)
         if s.proto == Protocol::Uart {
             for e in s.first.iter().take(16) {
-                r.w(u32::from(e.byte()));
+                r.w(e.byte());
             }
         } else {
             for e in s.first.iter().take(8) {
