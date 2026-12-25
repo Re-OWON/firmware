@@ -427,7 +427,7 @@ fn host_replace_continues_from_the_highest_seq() {
     m.read(sec, &mut s).unwrap();
     s[(old.at - sec) as usize] = 0xE5;
     m.write_sector(sec, &s).unwrap();
-    let e = v.create(&mut m, &mut buf, DIR, NAME, COPIES).unwrap();
+    let e = v.create(&mut m, &mut buf, DIR, FILE.name, COPIES).unwrap();
     assert_ne!(e.cluster, old.cluster);
     for (i, (k, seq)) in [(5u8, 10u32), (6, 9)].into_iter().enumerate() {
         encode(&saved(k), &SlotOp::Keep, false, seq, &mut buf);

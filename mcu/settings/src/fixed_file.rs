@@ -21,24 +21,29 @@ impl Create {
     }
 }
 
+/// One fixed file: its path and its name in DIR (the last part of the path), kept as one pair.
+pub(crate) struct Fixed {
+    pub path: &'static str,
+    pub name: &'static str,
+}
+
 /// A plain file of exactly `len` bytes (a directory or another size = BadFile, never written).
 fn usable(e: &Entry, len: u32) -> bool {
     !e.is_dir() && e.size == len
 }
 
-/// Mount the drive and open `path` (= DIR/`name`); with `create` (boot, before USB starts, or
+/// Mount the drive and open `file` (path = DIR/name); with `create` (boot, before USB starts, or
 /// with the drive lent) make DIR and the file when absent: `len` bytes, every cluster filled as
 /// it says.
 pub(crate) fn open<D: Disk>(
     disk: &mut D,
     buf: &mut Sector,
-    path: &str,
-    name: &str,
+    file: &Fixed,
     len: u32,
     create: Create,
 ) -> Result<(Volume, Entry), Error<D::Error>> {
     let vol = Volume::mount(disk)?;
-    let entry = match vol.lookup(disk, path)? {
+    let entry = match vol.lookup(disk, file.path)? {
         Some(e) => e,
         None => {
             if create == Create::No {
@@ -47,7 +52,7 @@ pub(crate) fn open<D: Disk>(
             if vol.lookup(disk, DIR)?.is_none() {
                 vol.mkdir(disk, buf, "", DIR)?;
             }
-            let e = vol.create_len(disk, buf, DIR, name, len)?;
+            let e = vol.create_len(disk, buf, DIR, file.name, len)?;
             buf.fill(create as u8);
             for i in 0..len.div_ceil(SECTOR as u32) {
                 vol.write_block(disk, DIR, &e, i, buf)?;

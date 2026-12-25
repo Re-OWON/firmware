@@ -9,7 +9,7 @@ use scope_core::refwave::{self, Info, SLOTS, Stale};
 
 use crate::{DIR, Error, fixed_file};
 
-const NAME: &str = "NREF.BIN";
+const FILE: fixed_file::Fixed = fixed_file::Fixed { path: PATH, name: "NREF.BIN" };
 pub const PATH: &str = "SYSTEM/NREF.BIN";
 const _: () = assert!(refwave::CLUSTER == SECTOR);
 
@@ -32,8 +32,7 @@ impl RefStore {
         let (vol, entry) = fixed_file::open(
             disk,
             buf,
-            PATH,
-            NAME,
+            &FILE,
             (SLOTS * SECTOR) as u32,
             fixed_file::Create::zeros(create),
         )?;

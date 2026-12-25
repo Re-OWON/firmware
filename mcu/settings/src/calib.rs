@@ -9,7 +9,7 @@ use fat::{Disk, Entry, SECTOR, Sector, Volume};
 use scope_core::fe::{Cal, MASTER_LEN};
 
 pub const PATH: &str = "SYSTEM/CALIB.BIN";
-const NAME: &str = "CALIB.BIN";
+const FILE: fixed_file::Fixed = fixed_file::Fixed { path: PATH, name: "CALIB.BIN" };
 /// Bytes the copy holds: the calibration area, the last 10 KiB of the internal flash.
 pub const LEN: usize = 10240;
 const HEAD: usize = 12;
@@ -46,17 +46,11 @@ pub fn keep<D: Disk>(
     let write = write && sound(flash);
     let mut anew = false;
     'again: loop {
-        let (vol, entry) = match fixed_file::open(
-            disk,
-            buf,
-            PATH,
-            NAME,
-            FILE_LEN,
-            fixed_file::Create::zeros(write),
-        ) {
-            Err(Error::Fat(fat::Error::NotFound)) => return Ok(State::Absent),
-            opened => opened?,
-        };
+        let (vol, entry) =
+            match fixed_file::open(disk, buf, &FILE, FILE_LEN, fixed_file::Create::zeros(write)) {
+                Err(Error::Fat(fat::Error::NotFound)) => return Ok(State::Absent),
+                opened => opened?,
+            };
         let state = match compare(&vol, disk, buf, &entry, flash) {
             Err(fat::Error::Disk(e)) => return Err(Error::Fat(fat::Error::Disk(e))),
             compared => compared.unwrap_or(State::Damaged),
