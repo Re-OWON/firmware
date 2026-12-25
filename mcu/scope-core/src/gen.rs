@@ -106,11 +106,10 @@ pub struct FlatLimit {
     top: Band,
     flat_mode: u16,
     flat: [i16; 7],
-    /// Band 0: last amplitude (mVpp) and open-circuit uV per DAC code (`Band::uv_per_code`; the top
-    /// band's is `top`'s): what the GEN screen's Noise row converts the noise codes with
-    /// (`GenSettings::noise_uvpp`). A band between the two takes the top one's scale.
-    low_hi_mv: u16,
-    uv_code0: u16,
+    /// Per band: last amplitude (mVpp) << 16 | open-circuit uV per DAC code (`Band::uv_per_code`):
+    /// what the GEN screen's Noise row converts the noise codes with (`GenSettings::noise_uvpp`).
+    /// The entries past the record's bands repeat the top band's.
+    band_uv: [u32; MAX_BANDS],
 }
 
 /// Open-circuit uV per DAC code of the two bands when no record is loaded (the sample record's band 0 / top band).
@@ -166,7 +165,8 @@ impl FlatLimit {
     /// Open-circuit uV per DAC code of the band an open-circuit amplitude `oc_mv` is put out on
     /// (the rule of `GenCal::band`).
     pub fn uv_code_for(&self, oc_mv: u32) -> u16 {
-        if oc_mv > u32::from(self.low_hi_mv) { self.top.uv_per_code() } else { self.uv_code0 }
+        let b = self.band_uv.iter().find(|&&b| oc_mv <= b >> 16);
+        *b.unwrap_or(&self.band_uv[MAX_BANDS - 1]) as u16
     }
 
     /// Largest open-circuit amplitude (mVpp) the record's bands cover (`GenCal::max_mv`).
@@ -316,8 +316,10 @@ impl GenCal {
             top: self.bands[self.n_bands - 1],
             flat_mode: self.flat_mode,
             flat: self.flat,
-            low_hi_mv: self.bands[0].hi_mv,
-            uv_code0: self.bands[0].uv_per_code(),
+            band_uv: core::array::from_fn(|k| {
+                let b = &self.bands[k.min(self.n_bands - 1)];
+                u32::from(b.hi_mv) << 16 | u32::from(b.uv_per_code())
+            }),
         }
     }
 
@@ -946,6 +948,28 @@ pub(crate) mod tests {
         for n in 1..=2 {
             c.n_bands = n;
             for a in [10, 200, 201, 209, 210, 5000] {
+                let want = c.bands[c.band(a)].uv_per_code();
+                assert_eq!(c.flat_limit().uv_code_for(a), want, "{n} bands, {a} mV");
+            }
+        }
+    }
+
+    /// SCB-64: a record with 3 to 5 bands (`parse_shifted` takes them): every band keeps its own
+    /// scale in the label.
+    #[test]
+    fn the_noise_scale_follows_every_band_of_a_longer_record() {
+        let band = |lo_mv, hi_mv, hi_gain| Band { word: 1, lo_mv, lo_gain: 100, hi_mv, hi_gain };
+        let mut c = cal();
+        c.bands = [
+            band(20, 200, 40_000),
+            band(201, 500, 41_000),
+            band(501, 1500, 42_000),
+            band(1501, 3000, 43_000),
+            band(3001, 5000, 44_000),
+        ];
+        for n in 3..=MAX_BANDS {
+            c.n_bands = n;
+            for a in [10, 200, 201, 500, 501, 1500, 1501, 3000, 3001, 5000, 6000] {
                 let want = c.bands[c.band(a)].uv_per_code();
                 assert_eq!(c.flat_limit().uv_code_for(a), want, "{n} bands, {a} mV");
             }
