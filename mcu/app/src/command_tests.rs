@@ -1004,7 +1004,8 @@ fn saved_record_loads_into_user_settings() {
     );
 }
 
-/// The saved state after a restart: the record written and read, then the boot's `load_settings` and `App::new`.
+/// The saved state after a restart: the record written and read, then the fw's start
+/// (`App::fresh`, `App::load_boot`).
 fn restarted(st: crate::command::SavedState) -> App {
     use settings::{Context, Saved, SlotOp, Slots, decode, encode};
     use ui::menu::SETTINGS;
@@ -1027,9 +1028,10 @@ fn restarted(st: crate::command::SavedState) -> App {
         &mut sector,
     );
     let (_, back) = decode::<SETTINGS>(&sector, 0, &defaults).unwrap();
-    let mut u = UserSettings::new();
-    crate::command::load_settings(&mut u, &back.current, |_| ui::refs::RefMenuWrite { display: 0 });
-    App::new(back.current.setup, u)
+    // the fw's start (pass::boot new_app)
+    let mut app = App::fresh();
+    app.load_boot(&back.current, |_| ui::refs::RefMenuWrite { display: 0 });
+    app
 }
 
 /// A saved serial trigger comes back with its protocol: CAN ID 0x123 stays CAN ID 0x123.
@@ -2972,4 +2974,65 @@ fn a_changed_part_of_the_stored_state_is_marked_once() {
     let saved = app.gen_settings().saved_bytes();
     assert!(app.restore_gen(&saved, None) && app.take_saved_change());
     assert!(!app.take_saved_change());
+}
+
+/// The fw start builds the App of the defaults in its slot and loads the saved record into it
+/// (`App::fresh`, `App::load_boot`; fw pass::boot new_app). It is the App the old start built:
+/// the choices loaded apart (`load_settings`), then `App::new(setup, choices)`.
+/// A record that differs from the defaults in the Setup (time base, trigger level), the choices
+/// (trigger mode, probe, Ch2 switch) and the measures; the defaults record. It fails when
+/// `load_boot` skips the load of the choices, the Setup, the menu-derived Setup fields (`put_choices`) or the armed sweep.
+#[test]
+fn start_in_place_is_the_app_of_choices_loaded_apart() {
+    use scope_core::acq::Sweep;
+    use ui::menu::Setting;
+
+    let plain = crate::command::SavedState {
+        setup: Setup::default(),
+        menu: UserSettings::new().values(),
+        measures: UserSettings::new().measures(),
+    };
+    let mut changed = plain;
+    changed.setup.sweep = Sweep::Normal;
+    // Single (scope-core user/values.rs MODE_SINGLE)
+    changed.menu[Setting::TriggerMode as usize] = 2;
+    changed.setup.tb = 9;
+    changed.setup.trig_level_px = -17;
+    changed.menu[Setting::Ch1Probe as usize] = 1;
+    changed.menu[Setting::Ch2Switch as usize] = 1;
+    changed.measures = 0b1_0101;
+    assert_ne!(changed.setup, plain.setup);
+    for st in [plain, changed] {
+        let sync = |_: &UserSettings| ui::refs::RefMenuWrite { display: 0 };
+        let mut choices = UserSettings::new();
+        load_settings(&mut choices, &st, sync);
+        // what the old start made of them: the Setup with its menu-derived fields, its sweep armed
+        let mut want_user = st.setup;
+        scope_core::user::put_choices(&mut want_user, &choices.acq_choices());
+        let apart = App::new(st.setup, choices);
+        assert_eq!((*apart.user, apart.armed_sweep), (want_user, want_user.sweep));
+
+        let mut app = App::fresh();
+        app.load_boot(&st, sync);
+
+        assert_eq!(*app.settings, *apart.settings, "choices");
+        assert_eq!(*app.user, *apart.user, "user Setup");
+        assert_eq!(app.armed_sweep, apart.armed_sweep, "armed sweep");
+        assert_eq!(app.saved_state(), apart.saved_state(), "the record it would save");
+        assert_eq!((*app.user, app.armed_sweep), (want_user, want_user.sweep), "from the choices");
+        assert_eq!(*app.settings, choices, "the choices loaded apart");
+        assert_eq!(*app.gen, *apart.gen, "generator settings");
+        assert_eq!(
+            (app.acq_setup, app.meas_last, app.mode),
+            (apart.acq_setup, apart.meas_last, apart.mode)
+        );
+        assert_eq!(app.arb_prev, apart.arb_prev);
+        assert_eq!(app.centre, apart.centre);
+        let (mut app, mut apart) = (app, apart);
+        assert_eq!(
+            (app.take_saved_change(), apart.take_saved_change()),
+            (true, true),
+            "both start as a change to save"
+        );
+    }
 }
