@@ -31,6 +31,25 @@ fn a_terminal_that_opens_gets_no_reply_of_the_one_before() {
     assert!(reply.starts_with("ID Re:OWON HDS307S "), "{reply:?}");
 }
 
+/// A query whose reply waits for a record belongs to the terminal that asked: closed and opened
+/// again, the port gives the next terminal neither that reply nor the lines typed behind the query,
+/// and the engine takes the next query.
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn a_terminal_that_opens_gets_no_late_reply_of_a_waiting_query() {
+    let mut h = Harness::boot(drive_with(&[]));
+    h.terminal(true);
+    h.type_half_line("SCPI :DATA:WAVE:SCREEN:CH1?\nNOTE?\n");
+    assert_eq!(h.s.usb.scpi.owner(), Some(scpi::Transport::Cdc), "the query waits");
+    h.terminal(false);
+    h.terminal(true);
+    let reply = h.line("ID?");
+    assert!(reply.starts_with("ID Re:OWON HDS307S "), "{reply:?}");
+    assert_eq!(reply.matches("\r\n").count(), 1, "{reply:?}");
+    assert_eq!(h.s.usb.instrument.suspended, app::scpi_tree::Suspended::Idle);
+    assert!(h.line("SCPI *IDN?").contains("HDS307S"));
+}
+
 /// FWA-39: a reply that finds the queue full is dropped (before: without a trace); the next reply
 /// is led by the mark.
 #[test]

@@ -137,10 +137,16 @@ pub(crate) fn console_dispatch(
     device::hang_due(hw, usb, files, pending, t);
     #[cfg(feature = "debug-cmds")]
     frame_hold_serve(hw, acq, ui, usb, files, power, pending, t);
-    // CMD-34: a terminal that opens starts clean (no half line, no reply of the one before);
+    // a terminal that opens starts clean: no half line and no reply of the one before;
     // a bus reset clears DTR
     if usb.console.link(usb.serial.dtr()) {
         usb.cdc_tx.clear();
+        // its waiting query goes too, with the lines typed behind it (nothing is read from the port
+        // during the wait); `pass_usb_service` and `pass_usb_resume` end the wait itself
+        if usb.scpi.owner() == Some(::scpi::Transport::Cdc) {
+            usb.scpi.device_clear(::scpi::Transport::Cdc);
+            usb.cdc_pos = usb.cdc_len;
+        }
     }
     while usb.cdc_pos < usb.cdc_len && usb.scpi.owner() != Some(::scpi::Transport::Cdc) {
         // one match over the command domain: one handler per domain, nothing passes on to a later handler
