@@ -327,10 +327,14 @@ pub fn has_row(kind: u16, reg: u8) -> bool {
         .is_none_or(|r| r.1.checked_shr(kind.into()).unwrap_or(0) & 1 != 0)
 }
 
-/// A 64 KiB block erase at `addr`: any block of the chip (slot A included: the bundle writes the one image at 0;
-/// the jump-record block 0x0D0000 is erased, never written).
+/// The block of the dual-boot jump record: with it the FPGA loads slot B when slot A does not
+/// configure. `program_ok` never writes it, so an erase would lose that fallback for good.
+const JUMP_RECORD_BLOCK: u32 = 0x0D_0000;
+
+/// A 64 KiB block erase at `addr`: any block of the chip (slot A included: the bundle writes the
+/// one image at 0) but the one of the jump record.
 pub const fn erase_ok(addr: u32) -> bool {
-    addr.is_multiple_of(BLOCK) && addr < SPI1_SIZE
+    addr.is_multiple_of(BLOCK) && addr < SPI1_SIZE && addr != JUMP_RECORD_BLOCK
 }
 
 /// `len` bytes from `addr` lie in [lo, hi) and inside one page.
@@ -396,12 +400,12 @@ mod tests {
 
     /// BUNDLE every 64 KiB block of the chip erases (slot A at 0 included), nothing past the chip end or unaligned.
     #[test]
-    fn erase_any_block_of_spi1() {
+    fn erase_any_block_of_spi1_but_the_jump_record() {
         for a in (0..SPI1_SIZE).step_by(BLOCK as usize) {
-            assert!(erase_ok(a), "erase {a:#x}");
+            assert_eq!(erase_ok(a), a != 0x0D_0000, "erase {a:#x}");
         }
         assert!(
-            erase_ok(0) && erase_ok(0x0D_0000) && erase_ok(SLOT_B) && erase_ok(SPI1_SIZE - BLOCK)
+            erase_ok(0) && erase_ok(0x0C_0000) && erase_ok(SLOT_B) && erase_ok(SPI1_SIZE - BLOCK)
         );
         assert!(!erase_ok(SPI1_SIZE));
         assert_eq!(

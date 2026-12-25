@@ -169,8 +169,11 @@ impl Acquire {
                 Ok(Some(regs))
             }
             None => {
-                gen::stop(&mut bus); // the output stops even without a master record
-                gen::off(&mut bus, &self.master().ok_or(GenError::NoCalibration)?.gen_off);
+                let Some(master) = self.master() else {
+                    gen::stop(&mut bus); // the output stops even without a master record
+                    return Err(GenError::NoCalibration);
+                };
+                gen::off(&mut bus, &master.gen_off);
                 Ok(None)
             }
         }

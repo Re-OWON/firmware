@@ -185,17 +185,21 @@ impl Dma {
         self.run(register as u32, buffer.as_ptr() as u32, buffer.len(), true)
     }
 
-    /// Sends `bytes` as little-endian halfwords (incrementing, 16-bit reads) to the fixed address `register` and runs
+    /// Sends `bytes` as little-endian halfwords (incrementing, 16-bit reads) to the overlay data
+    /// register and runs
     /// `during` (which may poll `transfer_ended` and gets the bus the burst holds for its duration) while the DMA reads them, then waits for the end (bounded). `bytes` is
     /// borrowed until the transfer has ended, so `during` cannot write it.
     /// `during` does not run when the start fails (odd length / address, empty, a failed earlier transfer).
+    /// The burst goes round the write gate of the bus (`fpgamap::image::Gated`): the one register it
+    /// can write is a row the gate lets pass on any image.
     pub fn push_while<B: fpgamap::Bus, R>(
         &mut self,
         bus: &mut B,
         bytes: &[u8],
-        register: u8,
         during: impl FnOnce(&Dma, &mut B) -> R,
     ) -> Result<R, DmaError> {
+        const REGISTER: u8 = fpgamap::glass::display::OVERLAY_DATA_ADDR;
+        const { assert!(fpgamap::image::written_on_any_image(REGISTER)) };
         if !bytes.as_ptr().cast::<u16>().is_aligned() {
             return Err(DmaError::Alignment);
         }
@@ -203,14 +207,14 @@ impl Dma {
             return Err(DmaError::Length);
         }
         self.start(
-            FpgaBus::address(register) as u32,
+            FpgaBus::address(REGISTER) as u32,
             bytes.as_ptr() as u32,
             bytes.len() / 2,
             true,
         )?;
         #[cfg(test)]
         self.host_transfer(true, |i| {
-            bus.write_raw(register, u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]));
+            bus.write_raw(REGISTER, u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]));
         });
         let result = during(self, bus);
         self.wait()?;
@@ -353,7 +357,7 @@ mod tests {
         #[repr(align(2))]
         struct Band([u8; 4]);
         let band = Band([0x34, 0x12, 0x78, 0x56]);
-        let ended = dma.push_while(&mut bus, &band.0, OVERLAY_DATA_ADDR, |d, _| d.transfer_ended());
+        let ended = dma.push_while(&mut bus, &band.0, |d, _| d.transfer_ended());
         assert_eq!(ended, Ok(true));
         assert_eq!(bus.writes(), [(OVERLAY_DATA_ADDR, 0x1234), (OVERLAY_DATA_ADDR, 0x5678)]);
         assert!(!dma.dma.ch0ctl.read().chen().bit_is_set(), "the channel is off after the end");
@@ -390,7 +394,7 @@ mod tests {
             (&band[..1], DmaError::Length),
             (&band[1..3], DmaError::Alignment),
         ] {
-            let pushed = dma.push_while(&mut bus, bytes, OVERLAY_DATA_ADDR, |_, _| ());
+            let pushed = dma.push_while(&mut bus, bytes, |_, _| ());
             assert_eq!(pushed, Err(error));
         }
         assert!(bus.log().is_empty());

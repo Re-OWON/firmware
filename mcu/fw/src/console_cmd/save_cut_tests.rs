@@ -108,3 +108,26 @@ fn no_file_is_made_after_the_power_off() {
     h.passes(2_000 / super::host_harness::PASS_MS);
     assert!(!h.s.files.exports.shot.active(), "the save ends");
 }
+
+/// Each save has its own state: a data log, a picture and a settings save run in the same passes.
+/// The log and the settings end well; the picture ends too, without a file: the host FPGA has no
+/// pixels to read back.
+#[test]
+fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
+    let mut h = Harness::boot(drive_with(&[]));
+    let ms = h.ms;
+    let probe = h.s.acq.app.settings().measure_probe();
+    let source = LogSource::Scope { mask: 1, ch: fpgamap::measure::Source::CH1, probe };
+    h.s.files.log.start("LOG1.CSV", 0, source, ms).unwrap();
+    h.passes(1);
+    assert!(h.s.files.exports.shot.request(0, h.s.acq.acquire.readout()));
+    h.passes(1);
+    let writes = h.s.files.saver.writes;
+    h.s.files.saver.update(ms, |saved| saved.half_gain[0] ^= 1);
+    assert_eq!((h.s.files.log.active(), h.s.files.exports.shot.active()), (true, true));
+    h.passes(20_000 / super::host_harness::PASS_MS);
+    assert!(h.s.files.log.active() && !h.s.files.exports.shot.active());
+    assert_eq!(h.s.files.saver.writes, writes + 1);
+    end(&mut h, End::PowerOff);
+    assert!(file("LOG1.CSV").unwrap().starts_with(b"Elapsed s"));
+}

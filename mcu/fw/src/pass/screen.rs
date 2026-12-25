@@ -273,12 +273,7 @@ impl<B: fpgamap::Bus> ui::sweep::BandSink for BandPush<'_, B> {
         during: impl FnOnce(),
     ) -> Result<(), dma::DmaError> {
         display::begin_band(&mut *self.fpga, band);
-        self.dma.push_while(
-            &mut *self.fpga,
-            bytes,
-            fpgamap::glass::display::OVERLAY_DATA_ADDR,
-            |_, _| during(),
-        )
+        self.dma.push_while(&mut *self.fpga, bytes, |_, _| during())
     }
 
     /// Bus error test (console XE): a DMA read of a reserved address instead of the band push.

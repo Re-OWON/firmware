@@ -54,6 +54,9 @@ fn a_save_cut_at_any_step_leaves_no_partial_file() {
         let before = d.writes;
         save.cut(&mut d);
         most = most.max(d.writes - before);
+        let cut = d.writes;
+        save.cut(&mut d); // the power key still held in the next pass
+        assert_eq!(d.writes, cut, "step {steps}: a second cut writes nothing");
         fsck_clean("cut save", &d);
         match file(&mut d, "WAVE1.CSV") {
             Some(b) if steps == 0 => assert_eq!(b, [b'o'; 3 * SECTOR as usize]),

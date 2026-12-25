@@ -107,7 +107,8 @@ pub fn dump_written<'a>(w: &'a DumpWritten<'a>) -> impl ReplyText + 'a {
     })
 }
 
-/// `RDUMP L<lane> R|D p <p> n <n> crc <crc> <codes as 2 hex digits each>` (lane 0-based, `display` = D).
+/// `RDUMP L<lane> R|D p <p> n <n> crc <crc of the n codes> <codes as 2 hex digits each>` (lane 0-based,
+/// `display` = D).
 pub fn dump_page(
     lane: u8,
     display: bool,
