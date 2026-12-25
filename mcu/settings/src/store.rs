@@ -106,7 +106,7 @@ impl Store {
             buf,
             &FILE,
             COPIES * SECTOR as u32,
-            fixed_file::Create::zeros(create),
+            fixed_file::Create::zeros_or_as_is(create),
         )?;
         let mut store = Store::unread(vol, entry, master);
         let found = store.scan(disk, buf, Some(out))?;
@@ -295,6 +295,11 @@ impl Store {
             }
             r => {
                 r?;
+                // The host can share the chain by changing the other file's entry only, and a
+                // `load_slot` before stored an entry that was not checked for it.
+                if write && !self.vol.owns_chain(disk, buf, &self.entry)? {
+                    return Err(Error::BadFile);
+                }
                 false
             }
         };
