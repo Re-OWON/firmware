@@ -396,9 +396,13 @@ impl ArbLoad {
     }
 
     /// The load ends without playing (Ready but no calibration record): idle; the caller restores the previous shape.
+    /// A built-in render that ends so keeps the file preview (`render_start`).
     pub fn abort(&mut self) {
+        let render = self.step == Step::Render;
         self.step = Step::Idle;
-        self.preview.clear();
+        if !render {
+            self.preview.clear();
+        }
     }
 }
 
