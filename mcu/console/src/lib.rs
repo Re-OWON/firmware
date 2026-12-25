@@ -595,7 +595,8 @@ pub enum RecordCmd {
     /// shadow's display pops); R/D <p> = codes 128p..128p+127 of that take.
     ///
     /// `RDUMP? <1|2> H` -> `RDUMP H L<ch> depth <d> mode <pass|zip N|interp N> start <s> len <n> crcR <hex> crcD
-    ///     <hex>`; RDUMP? <1|2> R|D <p> -> `RDUMP R|D <p> <hex, 2 digits per code, <= 128 codes>` (held record, a re-
+    ///     <hex>`; RDUMP? <1|2> R|D <p> -> `RDUMP L<ch> R|D p <p> n <codes> crc <CRC-32 of these codes>
+    ///     <hex, 2 digits per code, <= 128 codes>` (held record, a re-
     ///     take per query: R = full depth from the record start, D = the display window; vectors for host tests);
     ///     `RDUMP? <1|2> W` -> `RDUMP L<ch> W lo <lo> hi <hi> part <whole|cut|roll>` (the
     ///     record take's written samples [lo, hi) of 0..depth, `start::Partial::samples`; a deep record cut by a stop

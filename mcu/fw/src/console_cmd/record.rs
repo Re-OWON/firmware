@@ -120,7 +120,7 @@ fn record_dump(
 ) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     // host test vectors from the held record (a re-take per query; re-takes are identical);
-    // the host joins the pages, CRC == the H reply (conservation)
+    // the host joins the pages, the CRC of all == the H reply (conservation)
     let Some(mut claim) = held_record(out, "RDUMP", &mut hw.fpga, acq) else {
         return;
     };
@@ -348,7 +348,8 @@ impl TakeStats {
     }
 }
 
-/// One `RDUMP?` take (host test vectors): `n` codes of one lane, their CRC (TakeStats), the requested page.
+/// One `RDUMP?` take (host test vectors): `n` codes of one lane and their CRC (TakeStats); with a
+/// page those of the page alone.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct RecordDump {
     /// Record depth (acq regs) and the display window (Window::at), for the `H` reply.
@@ -362,7 +363,8 @@ pub(super) struct RecordDump {
 
 /// A take of the held record on one lane: `display` = the display window (Window::at, the shadow's display pops),
 /// else the record window (full depth from the record start). Keeps codes
-/// DUMP_PAGE * page.. of it (`page` None: the count and CRC only, the header's).
+/// DUMP_PAGE * page.. of it (`page` None: the count and CRC only, the header's); a page of the
+/// record is a take of that page alone, past the end none.
 fn dump_take(
     fpga: &mut impl Bus,
     setup: &Setup,
@@ -377,26 +379,36 @@ fn dump_take(
     let bus = &mut *fpga;
     let acq = setup.acq();
     let shown = fpgamap::start::display_window(setup, &rec);
-    let win = if display { shown } else { take::record_window(acq.depth.samples()) };
-    // The points to drain: the depth, not the window row, which holds at most 0xFFFF (one short of a 64K record).
-    let points = if display { shown.win_len as usize } else { acq.depth.samples() as usize };
-    let result = take_ready(bus, setup, &win, clock, kick, claim);
-    let mut out = RecordDump {
-        depth: acq.depth.samples(),
-        shown,
-        n: 0,
-        crc: 0,
-        page: [0; console::DUMP_PAGE],
-        got: 0,
+    let depth = acq.depth.samples();
+    let page_start = page.map(|p| u32::from(p) * console::DUMP_PAGE as u32);
+    // The points to drain: the depth, not the window row, which holds at most 0xFFFF (one short of a 64K record);
+    // `first` = the place of the page in them.
+    let (win, points, first) = match page_start {
+        _ if display => (shown, u32::from(shown.win_len), page_start),
+        None => (take::record_window(depth), depth, None),
+        Some(start) => {
+            let n = depth.saturating_sub(start).min(console::DUMP_PAGE as u32);
+            (take::part_window(start, n), n, Some(0))
+        }
     };
+    let mut out = RecordDump { depth, shown, n: 0, crc: 0, page: [0; console::DUMP_PAGE], got: 0 };
+    if points == 0 {
+        return Ok(out);
+    }
+    let result = take_ready(bus, setup, &win, clock, kick, claim);
     if result.is_ok() {
-        let first = page.map(|p| usize::from(p) * console::DUMP_PAGE);
         let ch = lane as usize & 1;
         let mut st = TakeStats::new();
-        drain_points(bus, setup.place().single, points, |lanes| {
-            let i = st.n as usize;
-            if let Some(first) = first.filter(|f| (*f..*f + console::DUMP_PAGE).contains(&i)) {
-                out.page[i - first] = lanes[ch];
+        let mut i = 0u32;
+        drain_points(bus, setup.place().single, points as usize, |lanes| {
+            let at = i;
+            i += 1;
+            if let Some(first) = first {
+                let Some(slot) = at.checked_sub(first).and_then(|k| out.page.get_mut(k as usize))
+                else {
+                    return;
+                };
+                *slot = lanes[ch];
                 out.got += 1;
             }
             st.add(&[u16::from(lanes[ch] as u8)]);
@@ -495,5 +507,55 @@ mod tests {
         u.add(&bad);
         assert_ne!(u.crc, t.crc);
         assert_eq!(u.jumps, 3);
+    }
+
+    /// A record page is a take of its own codes, with their count and CRC; the pages join to the
+    /// record of the header, and a page past the end is empty.
+    #[test]
+    fn a_record_page_pops_only_its_codes() {
+        use fpga_model::{Fmt, Record, RegFile, Take};
+        use fpgamap::readout::{Holder, ReadOut};
+        use fpgamap::regs::{addr, status};
+        use std::vec::Vec;
+        const PAGE: usize = console::DUMP_PAGE;
+        let setup = Setup { depth: fpgamap::acq::Depth::S8K, ..Setup::default() };
+        let lanes = [3, 7].map(|step| -> Vec<i8> {
+            (0..8192).map(|k| ((k * step + k / 256) % 251) as u8 as i8).collect()
+        });
+        let readout = ReadOut::new();
+        let mut claim = readout.claim(Holder::Console).unwrap();
+        let record = Record::new(Fmt::Dual, 0, 5000, [&lanes[0], &lanes[1]], Some((4096, 0)));
+        let held = Take::held(std::vec![record], status::STOPPED | status::DONE_ANY);
+        let mut bus = RegFile::with(held);
+        let mut dump = |lane: usize, page| {
+            bus.clear_log();
+            let clock = crate::clock::host::clock();
+            let view = RecordView::RUNNING;
+            let d = dump_take(
+                &mut bus,
+                &setup,
+                lane as u8,
+                false,
+                page,
+                clock,
+                &mut || {},
+                view,
+                &mut claim,
+            );
+            (d.unwrap(), bus.reads_of(addr::RECORD_FIFO))
+        };
+        for (lane, codes) in lanes.iter().enumerate() {
+            let crc = |part: &[i8]| {
+                fpgamap::crc::crc32(0, &part.iter().map(|&c| c as u8).collect::<Vec<_>>())
+            };
+            let (header, _) = dump(lane, None);
+            assert_eq!((header.n, header.crc), (8192, crc(codes)));
+            for (p, want) in codes.chunks(PAGE).enumerate() {
+                let (d, pops) = dump(lane, Some(p as u16));
+                assert_eq!((&d.page[..d.got], d.crc, pops), (want, crc(want), PAGE), "page {p}");
+            }
+            let (past, pops) = dump(lane, Some(64));
+            assert_eq!((past.got, past.crc, pops), (0, 0, 0));
+        }
     }
 }
