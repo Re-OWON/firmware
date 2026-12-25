@@ -43,7 +43,8 @@ YCMD="read_verilog -lib $EG4_SHARE/eg4_cells_bb.v; read_verilog -lib $EG4_SHARE/
 SC=toolchain/nextpnr_eg4/synth_cache.py; SCK=; FFI=toolchain/check/const_reg_check.py
 ff_init() {
   python3 $FFI --init $EMIT $W/synth.json > $W/ff_init.log || { cat $W/ff_init.log; exit 1; }
-  grep '^note:' $W/ff_init.log; tail -1 $W/ff_init.log
+  grep '^note:' $W/ff_init.log || true   # no note line = rc 1: not a failure of the check (set -e)
+  tail -1 $W/ff_init.log
 }
 if [ -n "${SYNTH_CACHE:-}" ] && SCK=$(python3 $SC key $W $YOSYS "$YCMD" $NL $W/synth.ys $T/eg4_legalize.py $FFI $EG4_SHARE/eg4_*.v $EG4_SHARE/eg4_*.txt $EG4_SHARE/arith_map.v); then
   mkdir -p $SYNTH_CACHE; exec 7> $SYNTH_CACHE/.lock_$SCK; flock 7
