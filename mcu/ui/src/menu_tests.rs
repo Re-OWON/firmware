@@ -346,7 +346,11 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
 fn retired_settings_keep_their_slots_and_clamp() {
     let mut m = Menu::new();
     m.set_values(&[255; SETTINGS]);
-    for (s, top) in RETIRED {
+    // the old option counts as literals: Refresh = High / Low; MeasureType = the 16 types of the popup
+    let old_top = [(Setting::Refresh, 1u8), (Setting::MeasureType, 15)];
+    assert_eq!(RETIRED.len(), old_top.len());
+    for (s, top) in old_top {
+        assert!(RETIRED.contains(&(s, top)), "{s:?}");
         assert_eq!(m.values()[s as usize], top);
     }
 }
@@ -1135,9 +1139,10 @@ fn third_upgrade_press_within_the_confirm_window_leaves_it_armed() {
     assert_eq!(press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS - 1), (Event::Ignored, None));
     assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 0, true), "still armed, one write");
     assert_eq!(m.upgrade(), UpgradeState::Armed);
-    // the window runs from the arming press: a press after it disarms
+    // the window runs from the arming press, not from the ignored bounce (11 ms before): a press
+    // after it disarms
     assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F3, t + 2 * CONFIRM_MIN_MS - 1),
+        press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS + 10),
         (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
     );
 }
@@ -1506,6 +1511,7 @@ fn every_shown_item_changes_a_console_readable_setting() {
             }
             t += 1000;
             let before = m.values();
+            let user_before = m.user;
             let ev = m.key(f[slot], t);
             match item {
                 Item::Choice { setting, options, title } => {
@@ -1547,6 +1553,18 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     // Off -> On sets MeasureOn
                     assert_eq!(ev, Event::Set(Setting::MeasureOn, 1));
                     shown.push(Setting::MeasureOn);
+                    checked += 1;
+                }
+                // Segment / Segments act on the held record (their own tests): the answer only
+                Item::Field { item: Field::Segment, .. } => {}
+                Item::Field { item: Field::Segments, .. } => {
+                    assert_eq!(ev, Event::Do(Act::Segments));
+                }
+                Item::Field { title, item, .. } => {
+                    // every other packed field (Decode, Math, Hold, Invert, ...) changes the user
+                    // settings by its press and answers something
+                    assert_ne!(ev, Event::Ignored, "'{title}' {item:?} answers nothing");
+                    assert_ne!(m.user, user_before, "'{title}' {item:?} changes nothing");
                     checked += 1;
                 }
                 Item::Action { act, .. } => {
@@ -1681,9 +1699,17 @@ fn confirm_panel_other_key_cancels_and_acts() {
         // another soft key cancels and then acts as that key
         let mut m = armed();
         // (page 2 of System: F1 = Factory arms its own prompt, F3 is empty)
+        // System page 1: F1 opens Display; page 2 with the table differing: F3 = Restore asks its
+        // own prompt
+        m.user.set_table_restore(true);
         let other = if name == "Self-cal" { Key::F3 } else { Key::F1 };
-        assert_ne!(m.key(other, 1_000), Event::Do(Act::DefaultSetting), "{name}");
-        assert!(!panel_shown(&m), "{name}: another F key closes the panel");
+        assert_eq!(m.key(other, 1_000), Event::Redraw, "{name}");
+        if name == "Self-cal" {
+            assert_eq!(m.confirm_slot(), Some(2), "{name}: Restore is armed");
+        } else {
+            assert!(overlay_is(&m, &SYSTEM_DISPLAY), "{name}: F1 opens Display");
+            assert!(!panel_shown(&m), "{name}: another F key closes the panel");
+        }
     }
     // a top key opens its menu (it cancels, then acts)
     let mut m = armed_default();
@@ -1798,15 +1824,17 @@ fn d2_system_system_is_one_page_without_next() {
 #[test]
 fn the_unsafe_drive_item_needs_the_second_press() {
     let mut m = Menu::new();
-    m.key(Key::System, 0);
-    m.key(Key::F2, 10);
-    assert_eq!(m.key(Key::F4, 20), Event::Redraw, "the first press only asks");
+    let mut fx = CountingFx::new(Ok(()));
+    press_fx(&mut m, &mut fx, Key::System, 0);
+    press_fx(&mut m, &mut fx, Key::F2, 10);
+    assert_eq!(press_fx(&mut m, &mut fx, Key::F4, 20), (Event::Redraw, None), "the first press asks");
     assert_eq!(
-        m.key(Key::F4, 20 + CONFIRM_MIN_MS),
-        Event::Do(Act::Unsafe),
+        press_fx(&mut m, &mut fx, Key::F4, 20 + CONFIRM_MIN_MS),
+        (Event::Do(Act::Unsafe), None),
         "the second press carries it out"
     );
-    assert!(!Act::Unsafe.writes_drive());
+    // the menu step writes no flag and opens no page itself: the fw does the restart
+    assert_eq!((fx.arm_calls, fx.disarm_calls, fx.about_calls, fx.flag), (0, 0, 0, false));
 }
 
 /// On the DMM / GEN screens any other key cancels the confirm prompt too (as on the scope screen)
@@ -2001,9 +2029,6 @@ fn type_list_popup_draws_checks() {
     assert_eq!(at(165, row0 + 24 + 2 + 3), ink, "Amp: square frame in the entry ink");
 }
 
-/// CH page 2 F3 = Invert Off / On per channel (runtime only): each press toggles that channel's bit and
-/// re-applies the menu (a no-change Set); the user Setup's channel takes it (put_choices -> fe::front_end); the saved
-/// values do not change.
 /// CH1, F4 (page 2), F2 sets Math = A+B and the reply says so (Reapply), not "Set(Ch1Switch, 0)"
 /// (that read as CH1 switched; Ch1Switch 0 = On); Switch is untouched, a second F2 goes to the next Math option.
 #[test]
@@ -2021,6 +2046,9 @@ fn ch1_f4_f2_sets_math_and_replies_reapply_not_a_channel_switch() {
     assert_eq!(scope_core::chan_math::MATH_OPTIONS[m.user.math() as usize], "A-B");
 }
 
+/// CH page 2 F3 = Invert Off / On per channel (runtime only): each press toggles that channel's bit and
+/// re-applies the menu (a no-change Set); the user Setup's channel takes it (`put_choices` sets
+/// `Setup.ch[i].invert`, which the front end reads); the saved values do not change.
 #[test]
 fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
     let mut m = Menu::new();
@@ -2053,10 +2081,13 @@ fn hor_page2_hold_steps_the_mode() {
     m.key(Key::F4, 0);
     assert_eq!(m.current().unwrap().1, 1, "HOR page 2");
     assert_eq!(m.user.hold(), 0, "Normal at power-on");
+    let names = ["Normal", "Average", "Envelope", "Persist", "Mask"];
     for want in [1u8, 2, 3, 4, 0] {
         assert_eq!(m.key(Key::F3, 0), Event::Redraw);
         assert_eq!(m.user.hold(), want);
-        assert_eq!(scope_core::hold::HoldMode::of(want) as u8, want);
+        // the slot's own list and the option it shows
+        let (_, shown, entries) = bar_view(&m).peek_shown().expect("the peek list");
+        assert_eq!((shown, entries[shown as usize]), (want, names[want as usize]));
     }
     m.key(Key::F3, 0);
     assert_eq!(scope_core::hold::HOLD_OPTIONS[m.user.hold() as usize], "Average");
