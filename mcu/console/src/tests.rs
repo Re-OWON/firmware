@@ -588,9 +588,9 @@ fn every_command_maps_to_its_action() {
             line(&mut c, b"SHADOW LOOP?", end),
             Action::TakeRun(TakeRunCmd::LoopQuery)
         ));
-        assert!(matches!(line(&mut c, b"DECODE?", end), Action::TakeRun(TakeRunCmd::DecodeQuery)));
-        assert!(matches!(line(&mut c, b"MASK?", end), Action::TakeRun(TakeRunCmd::MaskQuery)));
-        assert!(matches!(line(&mut c, b"ETS?", end), Action::TakeRun(TakeRunCmd::EtsQuery)));
+        assert!(matches!(line(&mut c, b"DECODE?", end), Action::Held(HeldCmd::Decode)));
+        assert!(matches!(line(&mut c, b"MASK?", end), Action::Held(HeldCmd::Mask)));
+        assert!(matches!(line(&mut c, b"ETS?", end), Action::Held(HeldCmd::Ets)));
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP END", end),
             Action::TakeRun(TakeRunCmd::LoopEnd)

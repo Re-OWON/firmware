@@ -305,9 +305,9 @@ grammar! {
             Action::TakeRun(TakeRunCmd::Loop(TakeLoop::On(None))),
         SHADOW_LOOP_END: exact(b"SHADOW LOOP END") => Action::TakeRun(TakeRunCmd::LoopEnd),
         SHADOW_LOOP_Q: exact(b"SHADOW LOOP?") => Action::TakeRun(TakeRunCmd::LoopQuery),
-        DECODE: exact(b"DECODE?") => Action::TakeRun(TakeRunCmd::DecodeQuery),
-        MASK: exact(b"MASK?") => Action::TakeRun(TakeRunCmd::MaskQuery),
-        ETS: exact(b"ETS?") => Action::TakeRun(TakeRunCmd::EtsQuery),
+        DECODE: exact(b"DECODE?") => Action::Held(HeldCmd::Decode),
+        MASK: exact(b"MASK?") => Action::Held(HeldCmd::Mask),
+        ETS: exact(b"ETS?") => Action::Held(HeldCmd::Ets),
         SHADOW_LOOP_FFT: rest(
             b"SHADOW LOOP FFT ",
             b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>",

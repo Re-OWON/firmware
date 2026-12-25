@@ -1,13 +1,22 @@
 //! Console domain handler: the Hold / decode query lines `DECODE?`, `MASK?`, `ETS?` (cold: memory.x
-//! slow block by module pattern). Their `TakeRunCmd` words are parsed with the take-run domain; the
-//! reply texts are `console::reply::held`.
+//! slow block by module pattern). The reply texts are `console::reply::held`.
 use crate::Hw;
 use crate::pass::state::AcqState;
-use console::Line;
 use console::reply::held as reply;
+use console::{HeldCmd, Line};
+
+/// The held-record queries; each reply is built in its own function.
+#[inline(never)]
+pub(super) fn console_held(out: &mut Line, cmd: HeldCmd, hw: &mut Hw, acq: &mut AcqState, ms: u32) {
+    match cmd {
+        HeldCmd::Decode => decode_query_reply(out, hw, acq, ms),
+        HeldCmd::Mask => mask_query_reply(out, acq),
+        HeldCmd::Ets => ets_query_reply(out, acq),
+    }
+}
 
 /// `DECODE?`: the decode job state and its first entries.
-pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32) {
+fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32) {
     // The job's list (empty until done); first = <= 16 entries (UART bytes / kind tokens)
     let o = acq.app.settings().decode();
     let want = crate::pass::take_run::decode_want(&mut hw.fpga, acq);
@@ -39,7 +48,7 @@ pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState
 }
 
 /// `MASK?`: the menu's Hold mode (as the fw reads it at every take-run start) and the mask counts.
-pub(super) fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
+fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
     let counts = acq.take_run.hold().mask_counts();
     let u = acq.app.settings();
     out.say(reply::mask_status(
@@ -51,7 +60,7 @@ pub(super) fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
 }
 
 /// `ETS?`: the Hold's ETS facts (scope-core hold_ets.rs `Hold::ets_report`).
-pub(super) fn ets_query_reply(out: &mut Line, acq: &mut AcqState) {
+fn ets_query_reply(out: &mut Line, acq: &mut AcqState) {
     let r = acq.take_run.hold().ets_report();
     out.say(reply::ets_status(r.state.name(), r.filled, r.total, r.fed, r.rejected, &r.hist));
 }
