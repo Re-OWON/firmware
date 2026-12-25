@@ -273,7 +273,8 @@ pub enum NoPeriod {
     /// Cycles are missing between them (`PairEdges::missed`).
     Missed(MissedCycles),
     /// They are uneven (`LongHighs::judge_edges`). Noise adds to both widths: the duty holds. A
-    /// signal at times too small for hyst loses cycles in one part: the other widths are alike.
+    /// signal at times too small for hyst loses cycles in one part: the other widths are alike, and
+    /// when the high or the low widths alone hold such parts, these are dropped: no width, no duty.
     Uneven { high_alike: bool, low_alike: bool },
 }
 
@@ -1216,6 +1217,42 @@ mod tests {
             measure(&x).1.unwrap()
         });
         assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// Sines modulated in amplitude: the duties in 1/1000 that `time` shows wrong by 2.5 % or
+    /// more, and the number of the right ones in records without a period.
+    fn modulated_sine_duties(
+        time: impl Fn(&dyn Fn(f64) -> f64) -> TimingResult,
+    ) -> (Vec<String>, usize) {
+        let (mut wrong, mut right) = (Vec::new(), 0);
+        for (modulation, codes) in [(0.5, 4.0), (0.8, 4.0), (0.8, 8.0)] {
+            for period in [80.0, 97.0, 115.0, 126.0, 139.0, 167.0, 390.0] {
+                let depth = |t: f64| 1.0 + modulation * (2.0 * PI * t / 1500.0).sin();
+                let size = codes / (1.0 + modulation);
+                let t = time(&|t| (size * depth(t) * (2.0 * PI * t / period).sin()).round());
+                match t.duty_permille() {
+                    Some(476..=524) => right += usize::from(shown(&t).is_none()),
+                    Some(d) => wrong.push(format!("{modulation} {codes} {period}: {d}")),
+                    None => {}
+                }
+            }
+        }
+        (wrong, right)
+    }
+
+    #[test]
+    fn modulated_sine_that_loses_cycles_in_one_width_shows_no_duty() {
+        let (wrong, right) = modulated_sine_duties(|f| {
+            let x: Vec<i8> = (0..4000).map(|n| f(f64::from(n)) as i8).collect();
+            measure(&x).1.unwrap()
+        });
+        assert!(wrong.is_empty() && right > 0, "wrong {wrong:?}, right {right}");
+    }
+
+    #[test]
+    fn modulated_sine_of_peak_pairs_that_loses_cycles_in_one_width_shows_no_duty() {
+        let (wrong, right) = modulated_sine_duties(|f| peak_record(4000, f).1);
+        assert!(wrong.is_empty() && right > 0, "wrong {wrong:?}, right {right}");
     }
 
     #[test]
