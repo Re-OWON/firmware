@@ -409,6 +409,54 @@ fn a_second_entry_at_the_cluster_of_the_table_leaves_it_to_that_file() {
     }
 }
 
+/// The same with the second entry in a folder of a folder, and with a folder that starts there.
+#[test]
+fn a_deep_second_entry_at_the_cluster_of_the_table_is_found() {
+    let mut buf = [0; SECTOR];
+    for folder in [false, true] {
+        let mut m = Mem::new(crate::test_drive::drive());
+        let v = Volume::mount(&mut m).unwrap();
+        v.mkdir(&mut m, &mut buf, "SYSTEM", "SUB").unwrap();
+        v.mkdir(&mut m, &mut buf, "SYSTEM/SUB", "DEEP").unwrap();
+        let deep = "SYSTEM/SUB/DEEP";
+        let twin = if folder {
+            v.mkdir(&mut m, &mut buf, deep, "TWIN").unwrap()
+        } else {
+            v.create_len(&mut m, &mut buf, deep, "TWIN.BIN", 9).unwrap()
+        };
+        let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+        assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf));
+        assert_eq!(v.lookup(&mut m, TABLE_PATH).unwrap(), Some(t), "no second entry yet");
+        m.d[twin.at as usize + 26..][..2].copy_from_slice(&t.cluster.to_le_bytes());
+        assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf));
+        let now = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+        assert!(now.cluster != t.cluster, "folder {folder}");
+    }
+}
+
+/// Damage that has nothing to do with the table is no sharing: a link of the value 1, and what
+/// stands behind the end of a folder. The table keeps its cluster at every start.
+#[test]
+fn damage_elsewhere_leaves_the_table_where_it_is() {
+    let mut buf = [0; SECTOR];
+    let mut m = Mem::new(crate::test_drive::drive());
+    let v = Volume::mount(&mut m).unwrap();
+    let t = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+    let user = v.create_len(&mut m, &mut buf, "", "USER.BIN", 9).unwrap();
+    fat12_set(&mut m.d[v.fat as usize..], user.cluster, 1);
+    let sub = v.mkdir(&mut m, &mut buf, "SYSTEM", "SUB").unwrap();
+    let behind = v.cluster_addr(sub.cluster) as usize + 3 * ENTRY;
+    let stale = Entry { size: 9, ..t }.encode();
+    m.d[behind..][..ENTRY].copy_from_slice(&stale);
+    let image = m.d.clone();
+    assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf));
+    assert!(m.d == image);
+    // in front of the end it counts
+    m.d[behind - ENTRY..][..ENTRY].copy_from_slice(&stale);
+    assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf));
+    assert!(v.lookup(&mut m, TABLE_PATH).unwrap().unwrap().cluster != t.cluster);
+}
+
 /// The drive of `Mem` whose reads of one entry slot fail.
 struct Unreadable<'a>(&'a mut Mem, u32);
 

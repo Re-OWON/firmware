@@ -2,7 +2,7 @@
 //! Layout, little endian: magic "CALB", length of the data (u32), CRC-32 of the data, then the data = the internal flash
 //! from `fe::MASTER_ADDR` to its end, unchanged.
 //! `keep` writes the file at boot when it is absent or damaged; with a broken cluster chain the file is removed and made
-//! anew, once. The data comes from the calibration area, never from the damaged file. A valid copy is never written again, also when the flash
+//! anew, once. A damaged file that shares a cluster with another file stays as it is. The data comes from the calibration area, never from the damaged file. A valid copy is never written again, also when the flash
 //! now holds other bytes: that is the case the copy exists for. Nothing here writes the internal flash.
 use super::{DIR, Error, crc32, fixed_file};
 use fat::{Disk, Entry, SECTOR, Sector, Volume};
@@ -25,7 +25,8 @@ pub enum State {
     Equal,
     /// A valid copy of other bytes.
     Differs,
-    /// Wrong magic, length or CRC, or a broken cluster chain.
+    /// Wrong magic, length or CRC, or a broken cluster chain. After a `keep` that may write: the
+    /// chain shares a cluster with another file, and nothing was written.
     Damaged,
 }
 
@@ -35,7 +36,7 @@ pub fn sound(flash: &[u8; LEN]) -> bool {
 }
 
 /// The state of the file against the calibration area `flash`. With `write` (boot, before USB starts only), an absent or
-/// damaged copy is written first if `flash` is `sound`. An entry of another size or a directory = BadFile, never written.
+/// damaged copy is written first if `flash` is `sound` and the file's clusters are its own alone. An entry of another size or a directory = BadFile, never written.
 #[cfg_attr(target_os = "none", optimize(size))] // cold: boot and one console query
 pub fn keep<D: Disk>(
     disk: &mut D,
@@ -55,7 +56,7 @@ pub fn keep<D: Disk>(
             Err(fat::Error::Disk(e)) => return Err(Error::Fat(fat::Error::Disk(e))),
             compared => compared.unwrap_or(State::Damaged),
         };
-        if state != State::Damaged || !write {
+        if state != State::Damaged || !write || !vol.owns_chain(disk, buf, &entry)? {
             return Ok(state);
         }
         // The sector with the header last: the data behind a new header is whole.

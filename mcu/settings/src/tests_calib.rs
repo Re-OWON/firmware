@@ -359,3 +359,88 @@ fn second_failure_is_returned_once() {
     assert_eq!(e.0.writes, by_hand.0.writes, "one remove, one create, no third write");
     assert_eq!(file(&mut e.0, "SYSTEM/TABLE.BIN"), others);
 }
+
+/// Set the link of cluster `c` in every FAT copy.
+fn link(d: &mut MemDisk, v: &Volume, c: u16, next: u16) {
+    for copy in 0..u32::from(v.fats) {
+        let fat = v.fat + copy * (v.root - v.fat) / u32::from(v.fats);
+        set_fat_entry(&mut d.d, fat, c, next);
+    }
+}
+
+/// Flip one bit of the header of the copy, in its first cluster `c`.
+fn garble(d: &mut MemDisk, v: &Volume, c: u16) {
+    d.d[v.data as usize + (usize::from(c) - 2) * SECTOR + 9] ^= 0x10;
+}
+
+/// A chain that shares clusters with a file of the user: nothing on the drive is written, freed or
+/// removed, wherever the chains meet and wherever the entry of the other file is.
+#[test]
+fn chain_shared_with_another_file_is_left_alone() {
+    let a = area();
+    for dir in ["", DIR, "SYSTEM/SUB", "SYSTEM/SUB/DEEP"] {
+        // from this cluster of the copy to this one of the user's file: 2 to 6 clusters in all
+        for (own, other) in [0, 1, 2].into_iter().flat_map(|o| [(o, 0), (o, 1), (o, 2)]) {
+            let (mut d, mut buf) = (drive(), [0; SECTOR]);
+            boot(&mut d, &a).unwrap();
+            let v = Volume::mount(&mut d).unwrap();
+            v.mkdir(&mut d, &mut buf, DIR, "SUB").unwrap();
+            v.mkdir(&mut d, &mut buf, "SYSTEM/SUB", "DEEP").unwrap();
+            let user = v.create(&mut d, &mut buf, dir, "USER.BIN", 3).unwrap();
+            for i in 0..3 {
+                v.write_block(&mut d, dir, &user, i, &[0xA0 + i as u8; SECTOR]).unwrap();
+            }
+            let copy = v.lookup(&mut d, CALIB).unwrap().unwrap();
+            link(&mut d, &v, copy.cluster + own, user.cluster + other);
+            garble(&mut d, &v, copy.cluster);
+            let (image, writes) = (d.d.clone(), d.writes.len());
+            let what = format!("{dir}: {own} -> {other}");
+            assert_eq!(boot(&mut d, &a), Ok(State::Damaged), "{what}");
+            assert_eq!(d.writes.len(), writes, "{what}");
+            assert!(d.d == image, "{what}");
+        }
+    }
+}
+
+/// The other direction: the user's file leads into the copy, or its entry starts there.
+#[test]
+fn copy_used_by_another_file_is_left_alone() {
+    let a = area();
+    for (by_entry, at) in [false, true].into_iter().flat_map(|b| [(b, 0), (b, 1), (b, 2)]) {
+        let (mut d, mut buf) = (drive(), [0; SECTOR]);
+        boot(&mut d, &a).unwrap();
+        let v = Volume::mount(&mut d).unwrap();
+        let user = v.create(&mut d, &mut buf, "", "USER.BIN", 1).unwrap();
+        let copy = v.lookup(&mut d, CALIB).unwrap().unwrap();
+        let shared = copy.cluster + at;
+        if by_entry {
+            d.d[user.at as usize + 26..][..2].copy_from_slice(&shared.to_le_bytes());
+        } else {
+            link(&mut d, &v, user.cluster, shared);
+        }
+        garble(&mut d, &v, copy.cluster);
+        let image = d.d.clone();
+        assert_eq!(boot(&mut d, &a), Ok(State::Damaged), "entry {by_entry}, cluster {at}");
+        assert!(d.d == image, "entry {by_entry}, cluster {at}");
+    }
+}
+
+/// A chain that runs in a circle through its own clusters, or that starts at no cluster, is nobody
+/// else's: the file is made anew.
+#[test]
+fn circular_chain_of_its_own_is_made_anew() {
+    let a = area();
+    for to in [Some(0), Some(1), Some(2), None] {
+        let mut d = drive();
+        boot(&mut d, &a).unwrap();
+        let v = Volume::mount(&mut d).unwrap();
+        let copy = v.lookup(&mut d, CALIB).unwrap().unwrap();
+        garble(&mut d, &v, copy.cluster);
+        match to {
+            Some(to) => link(&mut d, &v, copy.cluster + 2, copy.cluster + to),
+            None => d.d[copy.at as usize + 26..][..2].fill(0xFF),
+        }
+        assert_eq!(boot(&mut d, &a), Ok(State::Equal), "to {to:?}");
+        assert_eq!(file(&mut d, CALIB).unwrap()[12..], a, "to {to:?}");
+    }
+}

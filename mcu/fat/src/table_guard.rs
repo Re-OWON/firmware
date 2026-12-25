@@ -37,7 +37,7 @@
 //! Not guarded: the second entry a move of the file into another directory leaves on the same
 //! cluster. Every entry of the FAT lies in the first block of each copy (`Volume::mount`).
 use crate::journal::whole;
-use crate::{ATTR_DIR, ATTR_LFN, ATTR_VOLUME, Dir, Disk, ENTRY, Entry, Error, FAT12_EOC};
+use crate::{ATTR_DIR, ATTR_VOLUME, Dir, Disk, ENTRY, Entry, Error, FAT12_EOC};
 use crate::{FAT12_EOC_MIN, FREE, SECTOR};
 use crate::{Sector, Volume, fat12_get, fat12_set, is_boot_sector};
 
@@ -185,6 +185,15 @@ impl TableGuard {
 /// Path of the file that the firmware's own writes must not change.
 const TABLE_PATH: &str = "SYSTEM/TABLE.BIN";
 
+/// Marks of `Volume::owns_chain` in its copy of the FAT: nothing known of the cluster.
+const UNSEEN: u16 = 0;
+/// A cluster of the chain in question.
+const HELD: u16 = 1;
+/// The first cluster of a folder that is to be searched.
+const FOLDER: u16 = 2;
+/// The first cluster of a folder that was searched.
+const SEARCHED: u16 = 3;
+
 impl Volume {
     /// The cluster of `SYSTEM/TABLE.BIN` and the last one of the directory `SYSTEM` (0 = none). A
     /// chain that runs into the directory at any cluster holds the last one too.
@@ -232,38 +241,19 @@ impl Volume {
     /// holds a cluster of the directory `SYSTEM`): a new cluster with a copy of its first block (no
     /// such block: any bytes), then the entry leads there. The old chain stays as it is: nobody can
     /// tell which of its clusters are another file's. A sound chain, or no file = no write. False =
-    /// refused or failed: the entry is as before. A second entry that starts at the file's cluster
-    /// (`twin_in`) counts as sharing; one that the search does not reach stays unseen.
+    /// refused or failed: the entry is as before. `owns_chain` tells what counts as sharing.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn own_table_chain<D: Disk>(&self, disk: &mut D, buf: &mut Sector) -> bool {
         let e = match self.lookup(disk, TABLE_PATH) {
             Ok(Some(e)) if !e.is_dir() => e,
             other => return other.is_ok(),
         };
-        let Ok([_, dir]) = self.kept_clusters(disk) else { return false };
-        if !disk.table_open() || disk.read(self.fat, buf).is_err() {
+        if !disk.table_open() {
             return false;
         }
-        // In `buf` the clusters of the chain get the value 1, which is no link: a cycle ends too.
-        let (mut c, mut len) = (e.cluster, 0);
-        while self.valid_cluster(c) {
-            let next = fat12_get(buf, c);
-            fat12_set(buf, c, 1);
-            c = next;
-            len += 1;
-        }
-        let mut sound = len == self.clusters_for(e.size)
-            && (len == 0 || c >= FAT12_EOC_MIN)
-            && !self.chain_holds(disk, e.cluster, [dir; 2]);
-        for c in 2..self.clusters as u16 + 2 {
-            let next = fat12_get(buf, c);
-            sound &= !self.valid_cluster(next) || fat12_get(buf, next) != 1;
-        }
-        match self.twin_in(disk, Dir::Root, &e, true) {
-            Ok(twin) => sound &= !twin,
-            Err(_) => return false,
-        }
-        if sound {
+        let Ok(len) = self.chain_len(disk, &e) else { return false };
+        let Ok(own) = self.owns_chain(disk, buf, &e) else { return false };
+        if own && len == Some(self.clusters_for(e.size)) {
             return true;
         }
         let Ok(cluster) = self.alloc(disk, buf, 1) else { return false };
@@ -273,32 +263,87 @@ impl Volume {
             && self.put_entry(disk, buf, &Entry { cluster, ..e }).is_ok()
     }
 
-    /// True = another entry starts at the first cluster of `file`: a file of the root, or a file or
-    /// folder in a folder of the root (`folders`: the folders of `dir` are searched too). No FAT
-    /// link shows it. Unseen: an entry in a folder of a folder, a long name's entry (its cluster
-    /// field is 0) and a deleted one. Err = a read failed.
+    /// True = every cluster that the chain of `file` reaches belongs to `file` alone: no link of
+    /// another chain leads to one, and no other file or folder of the drive starts at one. The
+    /// chain itself may be broken or run in a circle. A deleted entry, a part of a long name and
+    /// what stands behind the end of a folder count as nothing. Err = a read failed, nobody can
+    /// tell. `buf` is used up.
     #[inline(never)] // one copy for its callers
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn twin_in<D: Disk>(
+    pub fn owns_chain<D: Disk>(
         &self,
         disk: &mut D,
-        dir: Dir,
+        buf: &mut Sector,
         file: &Entry,
-        folders: bool,
+    ) -> Result<bool, Error<D::Error>> {
+        disk.read(self.fat, buf)?;
+        let clusters = 2..self.clusters as u16 + 2;
+        // In `buf` a mark takes the place of each link. No sound link has the value of `HELD`; one
+        // of a damaged FAT must not look like the mark.
+        for c in clusters.clone() {
+            if fat12_get(buf, c) == HELD {
+                fat12_set(buf, c, UNSEEN);
+            }
+        }
+        // A circle ends at the first mark.
+        let mut c = file.cluster;
+        while self.valid_cluster(c) {
+            let next = fat12_get(buf, c);
+            fat12_set(buf, c, HELD);
+            c = next;
+        }
+        for c in clusters.clone() {
+            let next = fat12_get(buf, c);
+            if self.valid_cluster(next) && fat12_get(buf, next) == HELD {
+                return Ok(false);
+            }
+            if next != HELD {
+                fat12_set(buf, c, UNSEEN);
+            }
+        }
+        // Each folder once, from a list in the marks: the depth of the folders costs no stack.
+        let mut dir = Dir::Root;
+        loop {
+            if self.starts_in_held(disk, buf, dir, file.at)? {
+                return Ok(false);
+            }
+            let Some(c) = clusters.clone().find(|&c| fat12_get(buf, c) == FOLDER) else {
+                return Ok(true);
+            };
+            fat12_set(buf, c, SEARCHED);
+            dir = Dir::Cluster(c);
+        }
+    }
+
+    /// True = an entry of `dir`, other than the one at `but`, starts at a cluster marked `HELD` in
+    /// `marks`. The folders of `dir` that have no mark yet get `FOLDER`.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn starts_in_held<D: Disk>(
+        &self,
+        disk: &mut D,
+        marks: &mut Sector,
+        dir: Dir,
+        but: u32,
     ) -> Result<bool, Error<D::Error>> {
         let found = self.walk_dir(disk, dir, |disk, at| {
             let mut raw = [0; ENTRY];
             disk.read(at, &mut raw)?;
-            let cluster = u16::from_le_bytes([raw[26], raw[27]]);
-            let kind = raw[11];
-            let listed = raw[0] != FREE && kind != ATTR_LFN && kind & ATTR_VOLUME == 0;
-            let live = listed && self.valid_cluster(cluster);
-            let twin = live && at != file.at && cluster == file.cluster;
-            let folder = live && folders && kind & ATTR_DIR != 0;
-            Ok((twin || folder && self.twin_in(disk, Dir::Cluster(cluster), file, false)?)
-                .then_some(at))
+            if raw[0] == 0 {
+                return Ok(Some(false)); // the end of the folder
+            }
+            let e = Entry::parse(at, &raw);
+            // the volume bit is set in every part of a long name too
+            let live = raw[0] != FREE && e.attr & ATTR_VOLUME == 0 && self.valid_cluster(e.cluster);
+            if !live || at == but {
+                return Ok(None);
+            }
+            let mark = fat12_get(marks, e.cluster);
+            if mark == UNSEEN && e.is_dir() {
+                fat12_set(marks, e.cluster, FOLDER);
+            }
+            Ok((mark == HELD).then_some(true))
         })?;
-        Ok(found.is_some())
+        Ok(found == Some(true))
     }
 
     /// True = refuse: a change of the chain that starts at `first` (an entry's first cluster) would

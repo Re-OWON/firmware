@@ -276,7 +276,11 @@ impl Volume {
     /// Number of clusters in the chain of `e` when it is a well-formed chain (valid clusters,
     /// end-of-chain mark within the volume's cluster count), else None. A file without clusters =
     /// Some(0).
-    fn chain_len<D: Disk>(&self, disk: &mut D, e: &Entry) -> Result<Option<u32>, Error<D::Error>> {
+    pub(crate) fn chain_len<D: Disk>(
+        &self,
+        disk: &mut D,
+        e: &Entry,
+    ) -> Result<Option<u32>, Error<D::Error>> {
         if e.cluster == 0 {
             return Ok(Some(0));
         }
