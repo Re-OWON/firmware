@@ -21,7 +21,7 @@ cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
 drivers = { path = "../drivers" }   # the same chip drivers as the app
 # no "rt" feature: own vector table, link script and start-up (build.rs, src/start.rs)
 gd32f3 = { version = "=0.1.0-alpha.1", default-features = false, features = ["gd32f303"] }
-usbd = { path = "../usbd", optional = true }
+usbd = { path = "../usbd", default-features = false, optional = true }
 usb-device = { version = "0.3.3", optional = true }
 # same crate as the app (usbmsc): handles the Bulk-Only Mass Storage Reset, so the host recovers a stalled drive
 # without a port reset, and sends the status of a refused WRITE with its last data packet
@@ -30,7 +30,7 @@ usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"], optional = true }
 [dev-dependencies]
 fat = { path = "../fat", features = ["test-support"] }
 # tests_rescue_usb.rs: the rescue's drive class on the register model of usbd (usbd/tests/model)
-usbd = { path = "../usbd" }
+usbd = { path = "../usbd", default-features = false }
 usb-device = "0.3.3"
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
 critical-section = { version = "1", features = ["std"] }
