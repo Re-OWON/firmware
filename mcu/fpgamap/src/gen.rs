@@ -431,7 +431,9 @@ impl ModRun {
     }
 
     /// One manual burst start (`mod_trigger`): only with the output on and Burst with the manual
-    /// start; a pending sync runs first. false = nothing written.
+    /// start; a pending sync runs first. false = nothing written, also while a table is fed (a file
+    /// or a built-in one: the output is off, no burst comes out, and the end of the upload would
+    /// end a burst gate that runs).
     #[inline(never)]
     pub fn trigger<B: Bus>(
         &mut self,
@@ -440,7 +442,7 @@ impl ModRun {
         feed: TableFeed,
         m: &GenMod,
     ) -> bool {
-        if feed == TableFeed::File {
+        if feed != TableFeed::Idle {
             return false;
         }
         if self.dirty {

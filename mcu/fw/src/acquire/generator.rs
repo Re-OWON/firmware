@@ -237,7 +237,8 @@ impl Acquire {
         modrun.pass(fpga, live.as_ref(), || gen_cal(*trim), arb.feed(), m);
     }
 
-    /// A manual burst trigger; false = nothing started (Burst + manual not running, output off).
+    /// A manual burst trigger; false = nothing started (Burst + manual not running, output off, or
+    /// a table being written: a file load or a built-in render).
     pub(crate) fn modulation_trigger(
         &mut self,
         fpga: &mut impl fpgamap::Bus,
