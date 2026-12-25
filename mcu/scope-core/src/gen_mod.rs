@@ -298,7 +298,7 @@ pub fn mod_reach(fc_uhz: u64, max_uhz: u64, m: &GenMod) -> (u64, u64) {
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn mod_amplitude(cal: &GenCal, g: &Gen, m: &GenMod) -> NonZeroU16 {
     let (lo, hi) = mod_reach(g.f_uhz, g.shape.max_uhz(), m);
-    let limit = cal.flat_limit().max_mv_in(lo, hi).min(cal.max_mv_at(g.f_uhz));
+    let limit = cal.flat_limit().max_mv_in(lo, hi); // the range holds the carrier
     let mv = g.load.open_circuit(i64::from(g.ampl_mv)).min(i64::from(limit));
     // the limit is at most the record's, a u16
     NonZeroU16::new(mv.max(1) as u16).unwrap_or(NonZeroU16::MIN)
@@ -748,6 +748,10 @@ mod tests {
             let f30 = c.flat_corr(hz(30));
             assert!(band_gain(&c.bands[c.band(5000)], c.flat_mode, f30, 5000) > 0xFFFF);
         }
+        // a ramp stops at 1 MHz: a carrier asked at 30 MHz has the amplitude 1 MHz allows
+        let ramp = Gen { shape: Shape::Ramp { symmetry: 500 }, f_uhz: hz(30), ..g };
+        let am = GenMod { mode: ModMode::Am, ..GenMod::new() };
+        assert_eq!(amp_oc_mod(&c, &ramp, &am), amp_oc_mod(&c, &Gen { f_uhz: hz(1), ..ramp }, &am));
         // sweep 1 kHz -> 10 MHz keeps 5000
         let m = sweep(10_000_000, 1000, false);
         assert_eq!(amp_oc_mod(&c, &g, &m), 5000);

@@ -1,0 +1,335 @@
+//! The streaming measure (meas_stream.rs) and the MCU FFT (fft_mcu.rs) against plain references
+//! worked out over the whole record at once: `timing_by_definition` for the edges, the f64
+//! spectrum of fft_ref.rs for the FFT. The records are random walks, noisy squares with samples on
+//! the level thresholds, sines, flat input, noise and impulses, cut into the firmware's 64-pop
+//! pieces or into random ones.
+use crate::fft::Window;
+use crate::take::FftSize;
+use crate::{fft_mcu as new_fft, meas_stream as new_ms};
+
+struct Lcg(u64);
+impl Lcg {
+    fn next(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.0 >> 33) as u32
+    }
+    fn below(&mut self, n: u32) -> u32 {
+        self.next() % n
+    }
+    fn code(&mut self, lo: i32, hi: i32) -> i8 {
+        (lo + self.below((hi - lo + 1) as u32) as i32) as i8
+    }
+}
+
+/// Record shapes: random walk, noisy square (two levels + rare samples on and next to the
+/// mid/threshold codes), sine, flat, uniform noise, impulses.
+fn record(r: &mut Lcg, n: usize) -> Vec<i8> {
+    match r.below(6) {
+        0 => {
+            let mut v = i32::from(r.code(-100, 100));
+            (0..n)
+                .map(|_| {
+                    v = (v + r.below(7) as i32 - 3).clamp(-128, 127);
+                    v as i8
+                })
+                .collect()
+        }
+        1 => {
+            let lo = i32::from(r.code(-128, 0));
+            let hi = (lo + 2 + r.below(200) as i32).min(127);
+            let p = 4 + r.below(600) as usize;
+            let d = 1 + r.below(p as u32 - 1) as usize;
+            (0..n)
+                .map(|i| {
+                    let base = if i % p < d { hi } else { lo };
+                    // rare samples on every code between the levels: each threshold (hi90/lo10/mid
+                    // +-fit/hyst) gets hit, also right before / after a plateau sample (the
+                    // fast-path entry and exit compares)
+                    let v = match r.below(24) {
+                        0 => (lo + hi) / 2 + r.below(5) as i32 - 2,
+                        1 => base + r.below(3) as i32 - 1,
+                        2 | 3 => lo + r.below((hi - lo + 1) as u32) as i32,
+                        _ => base,
+                    };
+                    v.clamp(-128, 127) as i8
+                })
+                .collect()
+        }
+        2 => {
+            let a = 1.0 + f64::from(r.below(127));
+            let p = 3.0 + f64::from(r.below(3000)) / 7.0;
+            let o = f64::from(r.below(21)) - 10.0;
+            (0..n)
+                .map(|i| {
+                    (a * libm::sin(2.0 * core::f64::consts::PI * i as f64 / p) + o)
+                        .round()
+                        .clamp(-128.0, 127.0) as i8
+                })
+                .collect()
+        }
+        3 => vec![r.code(-128, 127); n],
+        4 => {
+            let (lo, hi) = (i32::from(r.code(-128, 0)), i32::from(r.code(0, 127)));
+            (0..n).map(|_| r.code(lo, hi)).collect()
+        }
+        _ => {
+            let b = r.code(-50, 50);
+            (0..n).map(|_| if r.below(400) == 0 { r.code(-128, 127) } else { b }).collect()
+        }
+    }
+}
+
+fn pops(x: &[i8]) -> Vec<u16> {
+    x.iter().map(|&c| i16::from(c) as u16).collect()
+}
+
+fn chunks(r: &mut Lcg, p: &[u16]) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    let fixed = r.below(2) == 0;
+    while i < p.len() {
+        let n = if fixed { 64 } else { 1 + r.below(300) as usize }.min(p.len() - i);
+        out.push((i, n));
+        i += n;
+    }
+    out
+}
+
+/// The edges and times of the record `y` (codes x 2) at the levels `lv`, by their definition: an
+/// edge is a change between the states beyond mid + hyst and mid - hyst; its time is where the
+/// least-squares line through the band samples around it crosses mid, or the last crossing of mid
+/// when the band holds fewer than four samples or slopes the wrong way. Times in 1/256 sample,
+/// each division rounded toward 0.
+fn timing_by_definition(y: &[i64], lv: &new_ms::Levels2) -> new_ms::TimingResult {
+    let (mid, hyst, fit) = (i64::from(lv.mid), i64::from(lv.hyst), i64::from(lv.fit));
+    // the crossing of `level` on the step into sample i
+    let cross =
+        |i: usize, level: i64| (i as i64 - 1) * 256 + (level - y[i - 1]) * 256 / (y[i] - y[i - 1]);
+    // (state entered, its first sample); the state the record starts in is no edge
+    let mut entered: Vec<(bool, usize)> = Vec::new();
+    for (i, &v) in y.iter().enumerate() {
+        let up = v >= mid + hyst;
+        if (up || v <= mid - hyst) && entered.last().is_none_or(|&(was, _)| was != up) {
+            entered.push((up, i));
+        }
+    }
+    let edge_time = |up: bool, at: usize| {
+        let toward = |v: i64| if up { v - mid } else { mid - v };
+        let far = (0..=at).rev().find(|&i| toward(y[i]) <= -fit);
+        let end = (at + 1..y.len())
+            .find(|&i| toward(y[i]) >= fit || toward(y[i]) <= -hyst)
+            .unwrap_or(y.len());
+        let k0 = far.unwrap_or(0);
+        let band: Vec<(i128, i128)> = (k0..end)
+            .filter(|&i| toward(y[i]).abs() < fit)
+            .map(|i| ((i - k0) as i128, i128::from(y[i])))
+            .collect();
+        let sum = |f: fn(&(i128, i128)) -> i128| band.iter().map(f).sum::<i128>();
+        let (n, sx, sy) = (band.len() as i128, sum(|p| p.0), sum(|p| p.1));
+        let (a, b) = (n * sum(|p| p.0 * p.0) - sx * sx, n * sum(|p| p.0 * p.1) - sx * sy);
+        if n >= 4 && a > 0 && b != 0 && (b > 0) == up {
+            let rel = 256 * (sx * b + (n * i128::from(mid) - sy) * a) / (n * b);
+            (k0 as i64 * 256 + rel as i64).clamp(k0 as i64 * 256, end as i64 * 256)
+        } else {
+            let i = (1..=at).rev().find(|&i| toward(y[i - 1]) < 0 && toward(y[i]) >= 0);
+            cross(i.unwrap(), mid)
+        }
+    };
+    let edges: Vec<(bool, i64)> =
+        entered.iter().skip(1).map(|&(up, at)| (up, edge_time(up, at))).collect();
+    let sums =
+        |times: Vec<i64>| new_ms::Sums { sum: times.iter().sum(), count: times.len() as u32 };
+    let widths = |high: bool| {
+        sums(edges.windows(2).filter(|w| w[0].0 == high).map(|w| w[1].1 - w[0].1).collect())
+    };
+    // from the last crossing of the start level to that of the end level, both within one state
+    let slopes = |up: bool| {
+        let (from, to) = if up { (lv.lo10, lv.hi90) } else { (lv.hi90, lv.lo10) };
+        let crosses = |i: usize, level: i16| {
+            let (a, x, l) = (y[i - 1], y[i], i64::from(level));
+            if up { a < l && x >= l } else { a > l && x <= l }
+        };
+        let mut used = 0; // no crossing up to here starts a slope any more
+        let mut times = Vec::new();
+        for i in (1..y.len()).filter(|&i| crosses(i, to)) {
+            let opposite = entered.iter().rev().find(|&&(s, at)| s != up && at < i);
+            let after = opposite.map_or(0, |&(_, at)| at).max(used);
+            if let Some(start) = (after + 1..=i).rev().find(|&j| crosses(j, from)) {
+                times.push(cross(i, i64::from(to)) - cross(start, i64::from(from)));
+                used = i;
+            }
+        }
+        sums(times)
+    };
+    let rises: Vec<i64> = edges.iter().filter(|e| e.0).map(|e| e.1).collect();
+    new_ms::TimingResult {
+        rising: rises.len() as u32,
+        first_rise: rises.first().copied().unwrap_or(0),
+        last_rise: rises.last().copied().unwrap_or(0),
+        high: widths(true),
+        low: widths(false),
+        rise: slopes(true),
+        fall: slopes(false),
+    }
+}
+
+/// 600 records in random pieces: every number of `Levels` and `Timing` is the one its definition
+/// gives.
+#[test]
+fn measure_equals_its_definition() {
+    let mut r = Lcg(1601);
+    let (mut timed, mut flat) = (0, 0);
+    for case in 0..600 {
+        let n = [8191usize, 4000, 1000, 2, 1][(case % 5) as usize];
+        let x = record(&mut r, n);
+        let p = pops(&x);
+        let cs = chunks(&mut r, &p);
+        let mut levels = new_ms::Levels::default();
+        cs.iter().for_each(|&(i, k)| levels.add(&p[i..i + k]));
+        let l = levels.finish().unwrap();
+        let wide = || x.iter().map(|&c| i64::from(c));
+        assert_eq!(
+            (l.n as usize, l.min, l.max),
+            (n, *x.iter().min().unwrap(), *x.iter().max().unwrap())
+        );
+        assert_eq!(
+            (l.sum, l.sq),
+            (wide().sum(), wide().map(|c| (c * c) as u64).sum()),
+            "case {case}"
+        );
+        // top and base: the extreme or the most frequent code of their half, or one level for both
+        let count = |c: i8| x.iter().filter(|&&v| v == c).count();
+        let half = (i32::from(l.min) + i32::from(l.max)).div_euclid(2);
+        let most = |upper: Option<bool>, level: i8| {
+            let part = |c: &i8| upper.is_none_or(|u| (i32::from(*c) > half) == u);
+            part(&level) && (l.min..=l.max).filter(part).all(|c| count(c) <= count(level))
+        };
+        if l.top == l.base {
+            assert!(most(None, l.top), "case {case}: {l:?}");
+        } else {
+            assert!(l.top == l.max || most(Some(true), l.top), "case {case}: {l:?}");
+            assert!(l.base == l.min || most(Some(false), l.base), "case {case}: {l:?}");
+        }
+        let Some(lv) = new_ms::Levels2::of(&l) else {
+            flat += 1;
+            continue;
+        };
+        let mut t = new_ms::Timing::new(lv);
+        cs.iter().for_each(|&(i, k)| t.add(&new_ms::kept_codes(&p[i..i + k])));
+        let (got, y) = (t.finish(), wide().map(|c| 2 * c).collect::<Vec<_>>());
+        assert_eq!(got, timing_by_definition(&y, &lv), "case {case} {n} {l:?}");
+        timed += usize::from(got.rising >= 2);
+    }
+    assert!(timed >= 150 && flat >= 50, "{timed} timed, {flat} flat");
+}
+
+/// Reference columns below this level (dBFS) are the rounding floor of noiseless synthetic
+/// records; the ADC floor of real records is -82..-90 dBFS.
+const FFT_VISIBLE_DB: f64 = -100.0;
+/// Largest amplitude error of a spectrum column vs the f64 reference (dBFS), 8K and 16K. Measured
+/// over the 48 cases: -102.0 and -94.0 dBFS.
+const FFT_ERR_DBFS: [f64; 2] = [-100.0, -93.0];
+
+fn fft_new(
+    size: FftSize,
+    win: Window,
+    p: &[u16],
+    cs: &[(usize, usize)],
+    start: u16,
+    zoom: u8,
+) -> new_fft::Spectrum {
+    let mut rn = new_fft::Run::view(size, win, new_fft::Fold { start, zoom });
+    let mut an = Box::new([[0i16; 2]; new_fft::M]);
+    for read in 0..size.reads() {
+        for &(i, k) in cs {
+            rn.load(read, i, &p[i..i + k], &mut an);
+        }
+        for step in crate::take::ComputeStep::ALL {
+            rn.compute(read, step, &mut an);
+        }
+    }
+    new_fft::tests::dbfs(rn.spectrum())
+}
+
+/// One of the 48 FFT cases: the record, its pop chunks and the fold.
+struct FftCase {
+    size: FftSize,
+    win: Window,
+    x: Vec<i8>,
+    p: Vec<u16>,
+    cs: Vec<(usize, usize)>,
+    start: u16,
+    zoom: u8,
+}
+
+/// The 48 FFT cases of both spectrum tests (one seed, so they judge the same records).
+fn fft_cases() -> Vec<FftCase> {
+    let mut r = Lcg(16011);
+    (0..48)
+        .map(|case| {
+            let size = if case % 3 == 2 { FftSize::K16 } else { FftSize::K8 };
+            let win = [Window::Rect, Window::Hann, Window::FlatTop][(case / 3 % 3) as usize];
+            let x = record(&mut r, size.n() as usize);
+            let p = pops(&x);
+            let cs = chunks(&mut r, &p);
+            let (start, zoom) = (r.below(4096) as u16, r.below(4) as u8);
+            FftCase { size, win, x, p, cs, start, zoom }
+        })
+        .collect()
+}
+
+/// Every column of 48 spectra (random records, pop chunks, folds) against the f64 reference: the
+/// amplitude error, beyond the half code a column is rounded by, stays below FFT_ERR_DBFS. An
+/// amplitude limit judges strong, weak and empty columns alike: a wrong strong column and a line
+/// that is not in the record both fail.
+#[test]
+fn fft_columns_match_f64() {
+    use crate::fft_ref::{DB_PER_CODE, bin_db, fold};
+    let amp = |db: f64| 10f64.powf(db / 20.0);
+    for (case, FftCase { size, win, x, p, cs, start, zoom }) in fft_cases().into_iter().enumerate()
+    {
+        let sn = fft_new(size, win, &p, &cs, start, zoom);
+        let want = fold(&bin_db(&x, win), start as usize, u32::from(zoom));
+        assert_eq!(sn.cols.len(), want.len());
+        let k = usize::from(size == FftSize::K16);
+        for (c, (&g, &w)) in sn.cols.iter().zip(&want).enumerate() {
+            let got = f64::from(g) * DB_PER_CODE;
+            let (lo, hi) = (amp(w - DB_PER_CODE / 2.0), amp(w + DB_PER_CODE / 2.0));
+            let err = 20.0 * (amp(got) - hi).max(lo - amp(got)).max(1e-12).log10();
+            assert!(
+                err <= FFT_ERR_DBFS[k],
+                "case {case} {size:?} {win:?} column {c}: {got:.1} vs {w:.1} dBFS, error {err:.1} dBFS"
+            );
+        }
+    }
+}
+
+/// The peak of the 8K and 16K spectra of the same cases: the strongest f64 bin in view and outside
+/// the DC lobe, or one within `S2_CODES` of it, and its level within `S2_CODES`. A record with
+/// nothing in view has no peak to judge.
+#[test]
+fn fft_peak_matches_f64() {
+    use crate::fft_mcu::tests::S2_CODES;
+    use crate::fft_ref::{DB_PER_CODE, bin_db};
+    let mut judged = 0;
+    for (case, FftCase { size, win, x, p, cs, start, zoom }) in fft_cases().into_iter().enumerate()
+    {
+        let got = fft_new(size, win, &p, &cs, start, zoom);
+        let bins = bin_db(&x, win);
+        let (start, log2_span) = new_fft::Fold { start, zoom }.span(bins.len().ilog2());
+        let first = start.max(new_fft::dc_bins(win, 0));
+        let end = (start + (1 << log2_span)).min(bins.len());
+        let strongest = bins[first..end].iter().copied().fold(f64::MIN, f64::max);
+        if strongest < FFT_VISIBLE_DB {
+            continue;
+        }
+        let limit = f64::from(S2_CODES) * DB_PER_CODE;
+        let at_peak = bins[usize::from(got.peak_bin)];
+        let level = f64::from(got.peak_code) * DB_PER_CODE;
+        assert!((first..end).contains(&usize::from(got.peak_bin)), "case {case}: peak out of view");
+        assert!(strongest - at_peak <= limit, "case {case}: {at_peak} dBFS, not {strongest}");
+        assert!((level - strongest).abs() <= limit, "case {case}: {level} dBFS, not {strongest}");
+        judged += 1;
+    }
+    assert!(judged >= 30, "{judged} judged");
+}

@@ -515,9 +515,9 @@ fn pair_pf_within_lsbs_of_exact() {
     assert_eq!(pair_pf([0, 0], [0, 0], Twiddle::below_half(2 * 77)), (0, 0));
 }
 
-/// The word form of the Rect window = (x << 7) as i16 per sample, for every i16 and an odd tail.
+/// The Rect window = (x << 7) as i16 per sample, for every i16 and an odd tail.
 #[test]
-fn rect_window_words_equal_samples() {
+fn rect_window_equals_samples() {
     let mut x: Vec<i16> = (i16::MIN..=i16::MAX).chain([-256, 255, 1, -1, 300]).collect();
     let want: Vec<i16> = x.iter().map(|&v| (i32::from(v) << 7) as i16).collect();
     assert_eq!(apply_window_rect(&mut x), 32768 * want.len() as i64);
@@ -589,8 +589,13 @@ fn column_equals_generic() {
     }
 }
 
-/// The bracketed shift search == the exact peak's: random scratches whose peak sits on the rounding thresholds
-/// 65535 x 2^(k-1) (negative and positive components, the bracket's ambiguous case) and at every bit length.
+/// The fewest right shifts k that bring `peak` within i16::MAX, one by one.
+fn fewest_shifts(peak: i32) -> u32 {
+    (0..).find(|&k| shr(peak, k) <= i32::from(i16::MAX)).unwrap()
+}
+
+/// The shift worked out in one step == the search: random scratches whose peak sits on the rounding
+/// thresholds 65535 x 2^(k-1) (either sign) and at every bit length.
 #[test]
 fn column_shifts_equal_exact() {
     let mut next = rng(0x1357_9bdf_2468_ace0);
@@ -627,6 +632,28 @@ fn log2_accuracy() {
         let want = (p as f64).log2() * 65536.0;
         assert!((f64::from(log2_q16(p)) - want).abs() <= 2.0, "p {p}");
     }
+}
+
+/// Read 0 of a 16K take loaded twice gives the spectrum of one load (its window weights count once).
+#[test]
+fn read_0_loaded_again_keeps_the_level() {
+    let pops = pops_of(&noise(16384, 91, 100));
+    let spectrum = |loads: usize| {
+        let mut arena = Box::new([[0i16; 2]; M]);
+        let mut run = Run::view(FftSize::K16, Window::Hann, Fold::default());
+        for read in 0..FftSize::K16.reads() {
+            for _ in 0..if read == 0 { loads } else { 1 } {
+                for (i, chunk) in pops.chunks(64).enumerate() {
+                    run.load(read, i * 64, chunk, &mut arena);
+                }
+            }
+            for step in ComputeStep::ALL {
+                run.compute(read, step, &mut arena);
+            }
+        }
+        run.spectrum()
+    };
+    assert_eq!(spectrum(2), spectrum(1));
 }
 
 /// A sine on a bin centre (amplitude 127 = -0.07 dBFS), all sizes and windows: peak bin exact, peak level and
@@ -1776,8 +1803,8 @@ fn s2_f64_tol(f: f64) -> i32 {
 /// arithmetic the vectors recorded): the peak bin and code as the recorded vector line `want` (S2_CODES); every
 /// column whose reference is at or above `visible_db` within s2_f64_tol of it (S2 + the arithmetic floor) or no
 /// farther from it than the recorded arithmetic (the 16K read 1 bins kept its arithmetic: its columns may sit where
-/// the recorded ones did, e.g. FlatTop -78 dBFS 1 dB low in d7f case 35); a column below `visible_db` stays below it or no higher than the recorded arithmetic's own floor (+ S2_CODES). Returns the
-/// largest code deviation (peak code vs the vector, judged columns vs f64).
+/// the recorded ones did); a column below `visible_db` stays below it or no higher than the recorded
+/// arithmetic's own floor (+ S2_CODES). Returns the largest code deviation (peak code vs the vector, judged columns vs f64).
 pub(crate) fn assert_s2_f64(
     key: &str,
     got: &Spectrum,

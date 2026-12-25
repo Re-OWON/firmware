@@ -213,7 +213,7 @@ fn own_measure(pops: &[u16]) -> String {
     let levels = lv.finish();
     let timing = levels.as_ref().and_then(Levels2::of).map(|l2| {
         let mut t = Timing::new(l2);
-        pops.chunks(64).for_each(|c| t.add(c));
+        pops.chunks(64).for_each(|c| t.add(&c.iter().map(|&p| p as u8).collect::<Vec<_>>()));
         t.finish()
     });
     let mut out = match &levels {
@@ -360,7 +360,8 @@ fn gen_measure_vs_truth() {
             let levels = lv.finish();
             let timing = levels.as_ref().and_then(Levels2::of).map(|l2| {
                 let mut t = Timing::new(l2);
-                pops.chunks(64).for_each(|c| t.add(c));
+                pops.chunks(64)
+                    .for_each(|c| t.add(&c.iter().map(|&p| p as u8).collect::<Vec<_>>()));
                 t.finish()
             });
             let u =

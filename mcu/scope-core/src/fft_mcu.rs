@@ -198,7 +198,7 @@ use window::{apply_window_flattop, apply_window_hann, apply_window_rect, dif4_ad
 #[cfg(test)]
 use bins::{PF_MANT, pf_enc};
 #[cfg(test)]
-use stages::{FUSED, column_load, column_peak, fewest_shifts, fused_stages, q31, shr64};
+use stages::{FUSED, column_load, column_peak, fused_stages, q31, shr64};
 #[cfg(test)]
 use window::{
     FLATTOP_BLOCK, FLATTOP_Q16, cos_first_half, flattop_weight, flattop_weights, window_in_place,
@@ -308,6 +308,9 @@ impl Run {
             }
             // read 0: the folded record of the even bins (`fold2_add`), its weights = the 16K sum_w
             FftSize::K16 if read == 0 => {
+                if first == 0 {
+                    self.sum_w = 0; // the read starts over: its weights count once
+                }
                 self.sum_w += fold2_add(first, pops, arena.as_flattened_mut(), self.win);
             }
             FftSize::K16 => {

@@ -282,7 +282,7 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
     let kind = chosen.trailing_zeros() as usize;
     let k = stats.kind(kind);
     let scaled = Kind::ALL[kind.min(Kind::COUNT - 1)];
-    if let (true, Some(cur)) = (fresh, k.cur) {
+    if let (true, Some(cur)) = (fresh, k.cur()) {
         hold.trend_push(kind as u8, trend_scaled(scaled, cur), k.count == 1);
     }
     hold.set_trend_range(

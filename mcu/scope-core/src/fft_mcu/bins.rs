@@ -37,10 +37,8 @@ pub(super) fn pf_log2_parts(e: u32) -> (u32, u32) {
 #[inline(always)]
 pub(super) fn pf_enc_point(z: [i32; 2]) -> u32 {
     let below = |v: i32| (v ^ (v >> 31)) as u32;
-    let sh = (below(z[0]) | below(z[1])).leading_zeros() - 1;
-    // SAFETY: below(v) < 2^31 for every i32, so the count of leading zeros is 1..=32 and sh is
-    // 0..=31 (tells the compiler that the shifts need no masking).
-    unsafe { core::hint::assert_unchecked(sh < 32) };
+    // below(v) < 2^31; x2 + 1 is never 0, so the compiler knows sh <= 31 and masks no shift
+    let sh = ((below(z[0]) | below(z[1])) << 1 | 1).leading_zeros();
     let (a, b) = (i64::from(z[0] << sh), i64::from(z[1] << sh));
     let hi = (((a * a) as u64).wrapping_add((b * b) as u64) >> 32) as u32;
     if hi == 0 {

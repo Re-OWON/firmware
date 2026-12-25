@@ -306,7 +306,7 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
             slot_cell(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
         };
         if hit1 {
-            put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
+            put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur(), v.probe));
             let mut c = LabelBuf::new();
             let _ = c.label("n:").and_then(|()| write_dec(c.value(), u64::from(s.count), 1));
             put(1, 0, c);
@@ -449,7 +449,7 @@ mod tests {
                 let x = x0 + STAT_COLS[col];
                 slot_cell(f, t.parts(), x, x + STAT_SLOT_W, y + row * LINE_H, code, palette::PANEL);
             };
-            put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur, v.probe));
+            put(0, 0, stat_text(LABELS[k.min(LABELS.len() - 1)], k, s.cur(), v.probe));
             let mut c = LabelBuf::new();
             let _ = c.label("n:").and_then(|()| write_dec(c.value(), u64::from(s.count), 1));
             put(1, 0, c);

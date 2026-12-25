@@ -119,7 +119,7 @@ fn stats_push_only_on_fresh_with_all_kinds() {
     assert_eq!(sh.stats.kind(Kind::Max.index()).count, 1);
     sh.readout(&st, &[None, None], None, &s, 0, true);
     let k = sh.stats.kind(Kind::Max.index());
-    assert_eq!((k.count, k.cur), (1, None), "no value: cur cleared, not counted");
+    assert_eq!((k.count, k.cur()), (1, None), "no value: cur cleared, not counted");
     sh.readout(&settings(MAX, 1, 0), &ml, None, &s, 0, true);
     assert_eq!(sh.stats.kind(Kind::Max.index()).count, 0, "a Source change resets the statistics");
 }

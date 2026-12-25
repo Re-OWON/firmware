@@ -55,34 +55,19 @@ pub(super) fn window_in_place(
     i64::from(w0 + wh + pairs(lo, hi))
 }
 
-/// `window_in_place` with the Rect weight 32768: shr(32768 x, 8) = 128 x exactly, for every sample.
-/// Two samples per 32-bit word, four words per step: the low 16 bits of x << 7 are the sample's
-/// bits 8..0 at 15..7, so both halves of the word take one mask and one shift (bit for bit the
-/// per-sample form; test rect_window_words_equal_samples).
+/// `window_in_place` with the Rect weight 32768: shr(32768 x, 8) = 128 x exactly, for every sample
+/// (test rect_window_equals_samples).
 #[inline(always)]
 pub(super) fn apply_window_rect(x: &mut [i16]) -> i64 {
-    let n = x.len();
-    let (blocks, rest) = x.as_chunks_mut::<8>();
-    for b in blocks {
-        let word = b.as_mut_ptr().cast::<u32>();
-        let scale = |i: usize| {
-            // SAFETY: `b` is 16 bytes of plain integers, word i < 4 of them read and written as one
-            // unaligned u32 (the same mask and shift on either half: no byte order in it). A safe
-            // form from the two halves is compiled back to halfword loads and stores (cycle proxy:
-            // 10 instead of 6 cycles per sample pair).
-            unsafe {
-                word.add(i).write_unaligned((word.add(i).read_unaligned() & 0x01ff_01ff) << 7);
-            }
-        };
-        scale(0);
-        scale(1);
-        scale(2);
-        scale(3);
+    // four samples per step: less loop control
+    let (blocks, rest) = x.as_chunks_mut::<4>();
+    for [a, b, c, d] in blocks {
+        (*a, *b, *c, *d) = (*a << 7, *b << 7, *c << 7, *d << 7);
     }
     for v in rest {
-        *v = (i32::from(*v) << 7) as i16;
+        *v <<= 7;
     }
-    32768 * n as i64
+    32768 * x.len() as i64
 }
 
 /// `window_in_place` with the Hann weights w[n] = (32768 - cos(2 pi n / N)) >> 1; N = x.len() a

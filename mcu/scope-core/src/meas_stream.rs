@@ -204,10 +204,11 @@ impl Fit {
             return None;
         }
         let s = i128::from(SUB);
-        let rel = (s * i128::from(self.sx) * b
-            + s * (n * i128::from(level) - i128::from(self.sy)) * a)
-            / (n * b);
-        Some(rel as i64)
+        let rel =
+            s * i128::from(self.sx) * b + s * (n * i128::from(level) - i128::from(self.sy)) * a;
+        // the divisor's sign goes to the dividend: rounded toward 0 either way
+        let rel = if b < 0 { -rel } else { rel };
+        Some(crate::num::div_i128(rel, n * b.abs()) as i64)
     }
 }
 
@@ -303,7 +304,7 @@ fn zone_bounds(th: &[i16; 7], a: i16) -> (i16, i16) {
 /// Samples at the start of `rest` inside the zone lo ..= lo + span (`add_samples` far-zone run: no fit sums). A
 /// function of its own: inlined into `add_samples` the scan kept its pointer on the stack (8 instructions per sample).
 #[inline(never)]
-fn run_len<T: Sample>(rest: &[T], lo: i32, span: u32) -> usize {
+fn run_len(rest: &[u8], lo: i32, span: u32) -> usize {
     rest.iter().position(|&p| (i32::from(p.v2()) - lo) as u32 > span).unwrap_or(rest.len())
 }
 
@@ -342,7 +343,7 @@ impl Timing {
         (self.k - 1) * SUB32 + i32::from(level - a) * SUB32 / i32::from(b - a)
     }
 
-    pub fn add<T: Sample>(&mut self, pops: &[T]) {
+    pub fn add(&mut self, pops: &[u8]) {
         if self.pairs {
             self.add_pairs(pops);
         } else {
@@ -363,7 +364,7 @@ impl Timing {
         clippy::chunks_exact_to_as_chunks,
         reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
     )]
-    fn add_pairs<T: Sample>(&mut self, pops: &[T]) {
+    fn add_pairs(&mut self, pops: &[u8]) {
         let mid = |lo: i16, c: i16| ((lo + c) >> 1) as i8 as u8;
         let mut pops = pops;
         if let Some(lo) = self.pair_min {
@@ -387,7 +388,7 @@ impl Timing {
     }
 
     #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
-    fn add_samples<T: Sample>(&mut self, pops: &[T]) {
+    fn add_samples(&mut self, pops: &[u8]) {
         // Zone fast path (replaces an earlier beyond-every-threshold skip, which a sine left
         // for ~59 % of its samples): a sample in the same zone as the previous one (`zone_bounds`: strictly between the
         // same two thresholds, or equal to the same one) meeting no pending close changes no crossing, close or hysteresis
@@ -411,7 +412,7 @@ impl Timing {
                 // i16 bounds took 12 instructions per sample at opt-level "s")
                 let rest = &pops[i..];
                 let (lo32, span) = (i32::from(lo), (i32::from(hi) - i32::from(lo)) as u32);
-                let out = |p: T| (i32::from(p.v2()) - lo32) as u32 > span;
+                let out = |p: u8| (i32::from(p.v2()) - lo32) as u32 > span;
                 let m = if push {
                     // inside the band both fits get the same samples: run-local sums, added once (Acc::push_run);
                     // |v| <= 256 and m < 2^16 (take.rs MEASURE_MAX_POPS is a u16) keep sv in i32;
@@ -620,7 +621,7 @@ mod tests {
         let t = Levels2::of(&lr).map(|lv| {
             let mut t = Timing::new(lv);
             for c in pops.chunks(2048) {
-                t.add(c);
+                t.add(&kept_codes(c));
             }
             t.finish()
         });
@@ -688,7 +689,7 @@ mod tests {
             let periods = depth as f64 / period;
             // the cause: plain samples
             let mut plain = Timing::new(lv);
-            pops.chunks(64).for_each(|c| plain.add(c));
+            pops.chunks(64).for_each(|c| plain.add(&kept_codes(c)));
             let p = plain.finish();
             assert!(
                 f64::from(p.rising) > 1.6 * periods,
@@ -705,7 +706,7 @@ mod tests {
                 t.finish()
             } else {
                 let mut t = Timing::with_pairs(lv, true);
-                pops.chunks(333).for_each(|c| t.add(c));
+                pops.chunks(333).for_each(|c| t.add(&kept_codes(c)));
                 t.finish()
             };
             let got = t.period().unwrap() as f64 / SUB as f64;
@@ -719,7 +720,7 @@ mod tests {
             assert!((d - duty).abs() <= 0.01, "{depth}: duty {d} vs {duty}");
             // chunking free: one add = many
             let mut one = Timing::with_pairs(lv, true);
-            one.add(&pops);
+            one.add(&kept_codes(&pops));
             assert_eq!(one.finish(), t, "{depth}: chunk invariant");
         }
     }
@@ -842,11 +843,11 @@ mod tests {
         let (l, t) = measure(&x);
         let lv = Levels2::of(&l).unwrap();
         let mut one = Timing::new(lv);
-        one.add(&pops);
+        one.add(&kept_codes(&pops));
         assert_eq!(one.finish(), t.unwrap());
         let mut odd = Timing::new(lv);
         for c in pops.chunks(7) {
-            odd.add(c);
+            odd.add(&kept_codes(c));
         }
         assert_eq!(odd.finish(), t.unwrap());
     }
@@ -1258,7 +1259,7 @@ mod tests {
             }
             let mut fast = Timing::new(lv);
             for c in pops.chunks(1 + (n * 37) % 600) {
-                fast.add(c);
+                fast.add(&kept_codes(c));
             }
             assert_eq!(format!("{fast:?}"), format!("{slow:?}"), "record {n}");
             assert_eq!(fast.finish(), slow.finish(), "record {n}");
@@ -1587,7 +1588,7 @@ mod tests {
             };
             for chunk in [2048usize, 333] {
                 let mut t = Timing::with_pairs(lv, *pairs);
-                pops.chunks(chunk).for_each(|c| t.add(c));
+                pops.chunks(chunk).for_each(|c| t.add(&kept_codes(c)));
                 got.push(format!("{:?}", t.finish()));
             }
         }
@@ -1659,7 +1660,7 @@ mod tests {
                 let lr = l.finish();
                 let t = lr.as_ref().and_then(Levels2::of).map(|lv| {
                     let mut t = Timing::new(lv);
-                    pops.chunks(chunk).for_each(|c| t.add(c));
+                    pops.chunks(chunk).for_each(|c| t.add(&kept_codes(c)));
                     t.finish()
                 });
                 timed += t.map_or(0, |t| usize::from(t.rising >= 2));
