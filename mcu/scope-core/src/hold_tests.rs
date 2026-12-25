@@ -296,7 +296,8 @@ fn trend_owns_lane1_half() {
 }
 
 /// Trend leaving lane 1 in Mask keeps lane 0's band and the counts: the next frame is tested, not adopted. Lane 1
-/// has no band (the ring overwrote its words): not tested, `mask_band(1, ..)` None, until a new band is taken.
+/// has no band (the ring overwrote its words) until the next running frame takes it: that frame is
+/// not tested on lane 1, the frame after it is.
 #[test]
 fn trend_off_in_mask_keeps_lane0_band() {
     let (on, off) = (row(0), row(60));
@@ -308,11 +309,13 @@ fn trend_off_in_mask_keeps_lane0_band() {
     assert_eq!(counts(&h), (1, 0));
     assert_eq!(h.mask_band(0, 150), Some(span(5, -5)));
     assert_eq!(h.mask_band(1, 0), None);
-    // the next frame is tested against the old band: lane 0 fails outside it, lane 1 is not tested
+    // the next frame is tested on lane 0 (fails outside the band) and gives lane 1's band
     assert!(test_frame(&mut h, cols(&[(150, row(40))], on), running(20)));
-    assert!(!test_frame(&mut h, cols(&[(150, row(0))], off), running(30)));
-    assert_eq!(counts(&h), (3, 1));
-    assert_eq!(h.mask_band(1, 0), None);
+    assert_eq!(counts(&h), (2, 1));
+    assert_eq!(h.mask_band(1, 0), Some(span(5, -5)));
+    // the frame after it is tested on lane 1 as well
+    assert!(test_frame(&mut h, cols(&[(150, row(0))], off), running(30)));
+    assert_eq!(counts(&h), (3, 2));
     // a new band (Mask entered again) takes lane 1 as well
     h.set_mode(HoldMode::Normal);
     h.set_mode(HoldMode::Mask);
@@ -330,6 +333,42 @@ fn trend_cycle_in_mask_does_not_test_empty_lane1() {
     h.set_trend_owner(true);
     h.set_trend_owner(false);
     assert!(!test_frame(&mut h, cols(&[], off), running(10)));
+}
+
+/// Trend on, off in Mask: the next running frame gives lane 1's band (the same widening as the first
+/// frame, not failing); a frame inside it passes, a frame outside it fails. Lane 0's band and the
+/// counts stay.
+#[test]
+fn trend_off_in_mask_takes_lane1_band_again() {
+    let (on, inside, outside) = (row(0), row(3), row(60));
+    let mut h = mask_from(cols(&[(150, row(0))], on), LaneOwner::Ch2);
+    h.set_trend_owner(true);
+    h.set_trend_owner(false);
+    assert_eq!(h.mask_band(1, 0), None);
+    assert!(!test_frame(&mut h, cols(&[(150, row(0))], on), running(10)));
+    assert_eq!(h.mask_band(1, 0), Some(span(5, -5)));
+    assert_eq!(h.mask_band(0, 150), Some(span(5, -5)));
+    assert_eq!(counts(&h), (1, 0));
+    assert!(!test_frame(&mut h, cols(&[(150, row(0))], inside), running(20)));
+    assert!(test_frame(&mut h, cols(&[(150, row(0))], outside), running(30)));
+    assert_eq!(counts(&h), (3, 1));
+}
+
+/// A stepped segment of a held record (each step another generation) is shown against the band,
+/// never counted and never asks for a stop.
+#[test]
+fn stepped_frames_in_mask_are_not_counted() {
+    let mut h = mask_from(cols(&[(150, row(0))], row(0)), LaneOwner::Ch2);
+    h.set_on_fail_stop(true);
+    for gen in [5, 6, 5, 6] {
+        let feed = Feed { gen, stepped: true, ..running(10) };
+        assert!(!test_frame(&mut h, cols(&[(150, row(40))], row(0)), feed));
+        assert_eq!(counts(&h), (0, 0));
+        assert!(!h.take_stop());
+    }
+    // a running frame counts again
+    assert!(test_frame(&mut h, cols(&[(150, row(40))], row(0)), running(20)));
+    assert_eq!(counts(&h), (1, 1));
 }
 
 /// Trend leaving Average / Envelope / Persist keeps lane 0's held state; lane 1 starts empty (its own mode's empty

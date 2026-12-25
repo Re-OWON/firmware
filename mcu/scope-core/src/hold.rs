@@ -22,12 +22,14 @@
 //!
 //! Reset rules: a mode change, a Setup change (`Hold::adopt`) and the first running record after a RUN/STOP stop
 //! (RUN after STOP). Trend leaving lane 1 is no reset: lane 0's state, the Mask band and the counts stay, lane 1
-//! starts empty (no band: Mask does not test it until the band is taken again; a held record shows its own lane 1);
+//! starts empty (no band: Mask takes it from the next running frame that feeds lane 1 and tests it
+//! from the frame after; a held record shows its own lane 1);
 //! another trace on lane 1 (CH2 <-> FFT, an FFT config that draws it another way, or an FFT of
 //! another Math choice) restarts lane 1 alone the same way;
 //! with Acquisition ETS on, a Trend switch in either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal, `take_mask_off` = the menu's "Mask off"); a RUN
 //! after STOP keeps the band and the counts. Frozen on a held record: a STOP-held record (and a Single record
-//! already fed) only shows the state, it never updates it (Mask: never counted).
+//! already fed, a stepped segment) only shows the state, it never updates it (Mask: never counted,
+//! never asks for a stop).
 
 use crate::measure::Kind;
 use crate::setup::Setup;
@@ -639,24 +641,23 @@ impl Hold {
         self.show_lane(1, lane);
     }
 
-    /// Mask over a finished frame (shown unchanged). No band yet: the frame becomes the band (not counted, its
-    /// setup key adopted). Else a Setup change leaves Mask; a held record (STOP-held, a Single record already fed)
-    /// is not counted; a running frame is tested: lane 0 always, lane 1 while it is owned by Ch2 or Math and by the
-    /// owner the band was taken from (not while Trend owns lane 1: its half is the ring). Fail = any drawn column span
-    /// outside its band column (an empty band column = any drawn span fails); undrawn columns are ignored.
+    /// Mask over a finished frame (shown unchanged). No band yet: the frame becomes the band (not
+    /// counted, its setup key adopted). Else a Setup change leaves Mask; a held record (STOP-held,
+    /// a Single record already fed, a stepped segment) is shown against the band, never counted and
+    /// never asks for a stop; a running frame is tested: lane 0 always, lane 1 while it is owned by
+    /// Ch2 or Math and by the owner the band was taken from (not while Trend owns lane 1: its half
+    /// is the ring). Fail = any drawn column span outside its band column (an empty band column =
+    /// any drawn span fails); undrawn columns are ignored. After Trend left lane 1 (`mask_lane1` =
+    /// Trend) the next running frame that feeds lane 1 as Ch2 / Math gives its band (widened like
+    /// the first frame; lane 0 is tested and counted on it), lane 1 is tested from the frame after
+    /// it.
     fn mask_apply(&mut self, frame: &Frame, feed: Feed) {
         if self.tags.fresh {
             self.adopt(feed.setup);
             self.tags.stopped_seen = feed.stopped;
             (self.tags.fresh, self.tags.fed_gen, self.tags.mask_lane1) =
                 (false, feed.gen, feed.lane1);
-            let span_word = |s: &Span| gens_pack(*s, EMPTY);
-            self.for_hold_lanes(|lane, words| {
-                for (w, s) in words.iter_mut().zip(frame[lane].iter()) {
-                    *w = span_word(s);
-                }
-                widen(words);
-            });
+            self.for_hold_lanes(|lane, words| take_band(words, &frame[lane]));
             return;
         }
         if self.adopt(feed.setup) {
@@ -665,7 +666,7 @@ impl Hold {
             self.reset();
             return;
         }
-        let held = feed.stopped || (feed.single && feed.gen == self.tags.fed_gen);
+        let held = feed.stopped || feed.stepped || (feed.single && feed.gen == self.tags.fed_gen);
         self.tags.stopped_seen = feed.stopped;
         if held {
             return;
@@ -679,6 +680,14 @@ impl Hold {
         let lane1 = !self.trend_owner() && lane1_owner;
         let fail =
             lane_fails(&self.lane0, &frame[0]) || (lane1 && lane_fails(&self.lane1, &frame[1]));
+        if self.tags.mask_lane1 == LaneOwner::Trend
+            && !self.trend_owner()
+            && matches!(feed.lane1, LaneOwner::Ch2 | LaneOwner::Math)
+        {
+            // Trend left lane 1: this frame gives its band, the next frame is tested against it
+            take_band(&mut self.lane1, &frame[1]);
+            self.tags.mask_lane1 = feed.lane1;
+        }
         self.tags.mask_tested = self.tags.mask_tested.wrapping_add(1);
         self.tags.mask_failed = self.tags.mask_failed.wrapping_add(u32::from(fail));
         if fail && self.tags.stop_on_fail {
@@ -755,6 +764,14 @@ fn view(mode: HoldMode, w: u32) -> Span {
         }
         _ => gens_word(w).0,
     }
+}
+
+/// The Mask band of one lane: its frame's spans in the newer half, widened (`widen`).
+fn take_band(words: &mut [u32; SPAN_COLS], lane: &[Span; SPAN_COLS]) {
+    for (w, s) in words.iter_mut().zip(lane.iter()) {
+        *w = gens_pack(*s, EMPTY);
+    }
+    widen(words);
 }
 
 /// A drawn span of `lane` outside its band column (`widen` words).
