@@ -20,9 +20,11 @@ pub(crate) fn pass_power(
     (hw.time().kick())();
     let now = hw.clock.now_cycles();
     loop_pass_top(w, diag, now);
-    let low_battery_due = power
-        .low_battery_off_at
-        .is_some_and(|due_ms| app::timers::reached(hw.uptime.ms32(), due_ms));
+    // once: a power-off that came after the due time ended it (the unit may stay supplied by USB)
+    let low_battery_due = power.low_battery_off_at.is_some_and(|due_ms| {
+        app::timers::reached(hw.uptime.ms32(), due_ms)
+            && !w.files.power_off_ms.is_some_and(|at| app::timers::reached(at, due_ms))
+    });
     let key = hw.power_key.poll(&hw.port_a, now);
     // the window is only asked when a power-off is due (cold path); the low-battery power-off is never refused
     let verdict = if key | power.auto_off_due {
@@ -108,4 +110,22 @@ fn battery_poll(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, ms: u32) 
         reading.is_some_and(|(_, external)| !external),
         &mut hw.fpga,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::console_cmd::host_harness::{Harness, drive_with};
+
+    /// FWA-94: a low-battery power-off that does not cut the power (USB supply) runs once: the
+    /// following passes do not flush again (which would drop a running drive transfer) and the
+    /// file steps resume after `POWER_OFF_MS`.
+    #[test]
+    fn a_low_battery_power_off_runs_once() {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.s.power.low_battery_off_at = Some(h.ms);
+        h.passes(1);
+        let first = h.s.files.power_off_ms.expect("the power-off ran");
+        h.passes(5);
+        assert_eq!(h.s.files.power_off_ms, Some(first), "the power-off ran again");
+    }
 }
