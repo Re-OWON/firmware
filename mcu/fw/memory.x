@@ -325,8 +325,9 @@ SECTIONS
     *(.text.*4pass6screen11sweep_track* .text.*4pass5image10image_note* .text.*4pass5image11about_input*);
     /* pass_draw's per-pass callees: held_refresh (every pass) and Dma::wait (the end of every band push; Shadow::fft_peak,
        every pass via screen_view!, left the cold fpgamap::shadow list above; ~0.3 KB together). Its conditional callees scope_check (progress bar due) and seg_sync
-       (idle passes, early return) stay slow (hot_calls.py ALLOW). */
-    *(.text.*4pass6screen12held_refresh* .text.*3dmaNtB*_3Dma4wait);
+       (idle passes, early return) stay slow (hot_calls.py ALLOW). Dma::run and its read / write_fixed16 are out of line
+       since the console commands call them as well: every band push goes through them. */
+    *(.text.*4pass6screen12held_refresh* .text.*3dmaNtB*_3Dma4wait .text.*3dmaNtB*_3Dma3run .text.*3dmaNtB*_3Dma*_fixed16);
     /* per-pass / per-take fns that ran from
        the unlisted .text above 0x08040000: Saver::poll, ReadoutShown::readout (+ closures), readout_view counter / trend,
        pass decode_want / loop_start (shadow), timers_poll, bode_tick (not bode_tick_cold) / mask_tick (measure), tasks_steps (acq),
