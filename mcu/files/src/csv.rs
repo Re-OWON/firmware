@@ -11,6 +11,7 @@ use crate::csv_text::{Csv, RecordExport, RowCursor};
 use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source};
 use fat::Sector;
 use fpgamap::Bus;
+use scope_core::acq::READY_BASE_MS;
 use scope_core::channel::ChannelId;
 use scope_core::measure;
 use scope_core::readout::{Claim, Holder, ReadOut};
@@ -31,7 +32,9 @@ const NAMES: [&str; 8] = numbered_names!("WAVE", "CSV");
 // s). The slowest non-roll AUTO timebase is 20 ms/div (a record of ~13 div x timebase, well below
 // the 3 s); Normal / Single (non-roll at every timebase) wait for a trigger event and then for the
 // rest of one record, so a save at a slow timebase waits up to one record time; a roll record
-// (AUTO, from 50 ms/div) is READY at once (it reads the filling record).
+// (AUTO, from 50 ms/div) is READY at once (it reads the filling record). A running record whose
+// time is over the cap (`Acq::record_exceeds_ready_cap`) waits READY_BASE_MS only and ends
+// StopFirst.
 
 /// What one press of Save saves (`CsvIo::request`).
 pub struct Wanted<'a> {
@@ -68,6 +71,10 @@ struct Taken {
     window: scope_core::window::Window,
     /// `window` is a roll window.
     roll: bool,
+    /// The record is running (not held, not roll) and one record takes longer than the READY
+    /// cap: the save waits `READY_BASE_MS` only (a record not yet read comes at once) and ends
+    /// `StopFirst` when none does.
+    stop_first: bool,
     /// Where the window of the take was placed (window::Place); `placed_part` places it again when
     /// the record has no trigger.
     at: scope_core::window::Place,
@@ -238,6 +245,7 @@ impl CsvIo {
             rows,
             window: scope_core::setup::display_window(setup, rec),
             roll,
+            stop_first: false,
             at: setup.place(rec),
             head: 0,
             tail: 0,
@@ -275,6 +283,7 @@ impl CsvIo {
         let held =
             rec.stopped || fpgamap::start::held(rec, setup, fpga.read_row(fpgamap::regs::STATUS));
         let deep = matches!(acq.depth, scope_core::acq::Depth::K32 | scope_core::acq::Depth::K64);
+        taken.stop_first = !held && !roll && acq.record_exceeds_ready_cap();
         self.text = Text::Window(RowCursor::EMPTY);
         if deep && held {
             self.text = Text::Record(RecordExport::new(&acq, roll, ch));
@@ -412,7 +421,8 @@ impl CsvIo {
             return Some(self.finish(fpga, FileResult::NoData, ms, 0)); // no take, no rows
         };
         let acq = taken.setup.record_acq(rec.split);
-        let in_time = ms.wrapping_sub(taken.ms) < acq.ready_deadline_ms();
+        let deadline = if taken.stop_first { READY_BASE_MS } else { acq.ready_deadline_ms() };
+        let in_time = ms.wrapping_sub(taken.ms) < deadline;
         if let Some(record) = self.text.record_mut() {
             // whole record: READY of the take, then of the window on its written part
             // (`RecordExport::ready`)
@@ -434,7 +444,8 @@ impl CsvIo {
                 return None;
             }
             fpgamap::window::release(&mut *fpga, &mut taken.claim);
-            return Some(self.finish(fpga, FileResult::NoData, ms, 0));
+            let note = if taken.stop_first { FileResult::StopFirst } else { FileResult::NoData };
+            return Some(self.finish(fpga, note, ms, 0));
         }
         // roll / cut deep record: the window points before and after the written part
         // (take::placed_part: TAKE_LEN, TAKE_START, valid from READY, read before the release); a

@@ -244,3 +244,74 @@ fn csv_save_reply_lines_recorded() {
     let (o, _) = run(&mut io, &mut b, &mut d, &setup, 1010, 10, |_, _| {});
     assert_eq!(save_fields(&o), "WAVE1.CSV No drive ms 20 bytes 0");
 }
+
+/// One Save CSV at `label` per div in Normal sweep on a model that holds the default setup's
+/// record: running or held (the record view says stopped), the finished record unread or none
+/// yet. The answer and the ms it took.
+fn save_at(label: &str, held: bool, unread: bool) -> (FileResult, u32) {
+    let setup = Setup {
+        tb: scope_core::acq::TB_LABEL.iter().position(|&l| l == label).unwrap() as u8,
+        sweep: scope_core::acq::Sweep::Normal,
+        ..Setup::default()
+    };
+    let acq = Setup::default().acq();
+    let record = fpga_model::Record::new(
+        fpga_model::Fmt::Dual,
+        acq.derive().regs.ring_log2(),
+        0,
+        [&codes(), &codes()],
+        Some((acq.derive().trig_sample as usize, 0)),
+    );
+    let mut take = fpga_model::Take::running();
+    if unread {
+        take.finish(record);
+    }
+    let mut b = fpga_model::RegFile::with(take);
+    let rec = RecordView { stopped: held, ..REC };
+    let (mut d, mut io) = (ram(), CsvIo::new());
+    assert!(io.request(&mut b, readout(), &wanted(2, 0, Some(&setup)), &rec, 0).is_none());
+    for ms in (0..).step_by(100).take(10_000) {
+        if let Some(o) = io.poll(&mut b, ms, &mut d, Some(&setup), &rec) {
+            return (o.note, ms);
+        }
+    }
+    panic!("the save never answered");
+}
+
+/// A running record whose time is over the READY cap (10 s/div Normal: 160 s): a save waits
+/// `READY_BASE_MS` for a finished record and ends StopFirst when none comes, instead of waiting
+/// out the cap and ending NoData.
+#[test]
+fn a_running_slow_record_without_a_finished_one_ends_stop_first_after_the_base() {
+    let (note, ms) = save_at("10s", false, false);
+    assert_eq!(note, FileResult::StopFirst, "after {ms} ms");
+    assert!(
+        (scope_core::acq::READY_BASE_MS..scope_core::acq::READY_BASE_MS + 500).contains(&ms),
+        "{ms} ms"
+    );
+}
+
+#[test]
+fn a_running_slow_record_with_a_finished_one_is_saved_at_once() {
+    let (note, ms) = save_at("10s", false, true);
+    assert_eq!(note, FileResult::Saved);
+    assert!(ms < scope_core::acq::READY_BASE_MS, "{ms} ms");
+}
+
+#[test]
+fn a_held_slow_record_is_saved_at_once() {
+    let (note, ms) = save_at("10s", true, true);
+    assert_eq!(note, FileResult::Saved);
+    assert!(ms < scope_core::acq::READY_BASE_MS, "{ms} ms");
+}
+
+/// Below the cap the wait stays 3 s + one record time and the end stays NoData (5 ms/div).
+#[test]
+fn a_running_fast_record_without_a_finished_one_still_waits_its_deadline_and_ends_no_data() {
+    let tb = scope_core::acq::TB_LABEL.iter().position(|&l| l == "5.0ms").unwrap() as u8;
+    let deadline = Setup { tb, ..Setup::default() }.acq().ready_deadline_ms();
+    let (note, ms) = save_at("5.0ms", false, false);
+    assert_eq!(note, FileResult::NoData);
+    assert!((deadline..deadline + 500).contains(&ms), "{ms} ms of {deadline}");
+    assert_eq!(save_at("5.0ms", false, true).0, FileResult::Saved);
+}

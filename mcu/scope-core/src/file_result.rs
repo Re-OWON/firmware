@@ -31,6 +31,8 @@ pub enum FileResult {
     /// more.
     ListCut,
     ChannelOff,
+    /// A running record is too slow to wait for: press Stop, then save.
+    StopFirst,
     /// The log ended because its file ran full (its rows are saved).
     LogFull,
     /// The log ended on a failed write: the file stays as it is.
@@ -56,6 +58,7 @@ impl FileResult {
             FileResult::NoList => crate::slow_str!("No list"),
             FileResult::ListCut => crate::slow_str!("List cut"),
             FileResult::ChannelOff => crate::slow_str!("CH off"),
+            FileResult::StopFirst => crate::slow_str!("Stop first"),
             FileResult::LogFull => crate::slow_str!("Log full"),
             FileResult::LogStopped => crate::slow_str!("Log stopped"),
             FileResult::BadName => crate::slow_str!("Bad name"),

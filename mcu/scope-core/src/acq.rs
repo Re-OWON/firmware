@@ -391,6 +391,12 @@ impl Acq {
         (u64::from(READY_BASE_MS) + self.record_ms()).min(u64::from(READY_MAX_MS)) as u32
     }
 
+    /// One record takes longer than the READY deadline can hold: `READY_BASE_MS` plus the record
+    /// time is above `READY_MAX_MS` (10 s/div and slower in Normal / Single).
+    pub fn record_exceeds_ready_cap(&self) -> bool {
+        u64::from(READY_BASE_MS) + self.record_ms() > u64::from(READY_MAX_MS)
+    }
+
     pub fn tb_index(&self) -> usize {
         (self.tb as usize).min(TIMEBASES - 1)
     }
@@ -806,6 +812,27 @@ mod tests {
             lp: 0,
         };
         assert_eq!(slow.ready_deadline_ms(), READY_MAX_MS);
+    }
+
+    /// The record time is over the READY cap exactly when the deadline is cut at `READY_MAX_MS`.
+    #[test]
+    fn record_exceeds_ready_cap_where_the_deadline_is_cut() {
+        let (mut over, mut within) = (0, 0);
+        for a in all_acq() {
+            let uncut = u64::from(READY_BASE_MS) + a.record_ms();
+            assert_eq!(a.record_exceeds_ready_cap(), uncut > u64::from(READY_MAX_MS), "{a:?}");
+            assert_eq!(
+                u64::from(a.ready_deadline_ms()) == uncut,
+                !a.record_exceeds_ready_cap(),
+                "{a:?}"
+            );
+            if a.record_exceeds_ready_cap() {
+                over += 1;
+            } else {
+                within += 1;
+            }
+        }
+        assert!(over > 0 && within > 0, "both sides are met: {over} {within}");
     }
 
     /// Roll_filled = domain x take_len capped at the depth (0xFFFF saturates).

@@ -20,6 +20,7 @@ fn note_of_text(text: &str) -> Result<dmm::Note, String> {
         F::NoList,
         F::ListCut,
         F::ChannelOff,
+        F::StopFirst,
         F::LogFull,
         F::LogStopped,
         F::BadName,
@@ -113,6 +114,7 @@ mod tests {
             F::NoList,
             F::ListCut,
             F::ChannelOff,
+            F::StopFirst,
             F::LogFull,
             F::LogStopped,
             F::BadName,
@@ -132,6 +134,7 @@ mod tests {
                 | F::NoList
                 | F::ListCut
                 | F::ChannelOff
+                | F::StopFirst
                 | F::LogFull
                 | F::LogStopped
                 | F::BadName => {}
