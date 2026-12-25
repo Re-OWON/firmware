@@ -36,6 +36,8 @@ RawBeat = data.StructLayout({
     "idx": IDX_BITS,                # index of the rec element that covers this beat (the one being formed)
     "lane": data.ArrayLayout(8, 2), # DUAL: CH1, CH2 / SINGLE: CH1 n, n+1
     "single": 1,
+    "packed": 1,                    # SINGLE with an element = two intervals of group a
+    "second": 1,                    # packed: beat in the second interval of its element
 })
 RawStream = wiring.Signature({"beat": Out(RawBeat)})   # valid every clock
 

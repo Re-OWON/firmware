@@ -8,7 +8,7 @@ module tb_frontend;
   reg clk = 0, rst = 0;
   reg [7:0] adc_a = 0, adc_b = 0;
   reg [`SETTINGS_W-1:0] settings = 0;
-  wire rec_valid; wire [50:0] rec_elem; wire [33:0] raw_beat;
+  wire rec_valid; wire [50:0] rec_elem; wire [35:0] raw_beat;
   frontend dut(.clk(clk), .rst(rst), .adc__a(adc_a), .adc__b(adc_b), .settings(settings),
                .rec__valid(rec_valid), .rec__elem(rec_elem), .raw__beat(raw_beat));
   always #4 clk = ~clk;
