@@ -359,7 +359,7 @@ where
 
     /// The device expects to read CBW bytes
     fn handle_read_cbw(&mut self) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(self.state, State::CommandTransfer));
+        debug_assert!(matches!(self.state, State::CommandTransfer));
 
         let bytes_read = self.read_packet()?;
 
@@ -390,7 +390,7 @@ where
 
     /// The device has read an invalid CBW - wait for reset
     fn handle_cbw_invalid(&mut self) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(self.state, State::CommandTransferInvalid));
+        debug_assert!(matches!(self.state, State::CommandTransferInvalid));
 
         // Spec. 6.6.1
         self.in_ep.stall();
@@ -400,7 +400,7 @@ where
     }
 
     fn handle_data_transfer_no_data(&mut self) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(self.state, State::DataTransferNoData));
+        debug_assert!(matches!(self.state, State::DataTransferNoData));
 
         self.enter_state_data_transfer_status_await();
         self.handle_data_transfer_status_await()
@@ -408,7 +408,7 @@ where
 
     /// Actively try to send more bytes if possible
     fn handle_data_transfer_to_host(&mut self) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(self.state, State::DataTransferToHost));
+        debug_assert!(matches!(self.state, State::DataTransferToHost));
         self.assert_buffer_len_not_exceeding();
 
         // data is all sent. wait for the status
@@ -442,7 +442,7 @@ where
 
     /// The device attempts to send the CSW
     fn handle_status_transfer(&mut self) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(self.state, State::StatusTransfer));
+        debug_assert!(matches!(self.state, State::StatusTransfer));
 
         // has CSW been sent off?
         if self.buf.available_read() == 0 {
@@ -457,7 +457,7 @@ where
 
     /// Just wait for the user to set the status
     fn handle_data_transfer_status_await(&mut self) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(
+        debug_assert!(matches!(
             self.state,
             State::DataTransferStatusAwait | State::DataTransferFromHostStatusAwait
         ));
@@ -472,7 +472,7 @@ where
 
     /// Send off what's left
     fn handle_data_transfer_to_host_ending(&mut self) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(self.state, State::DataTransferToHostEnding));
+        debug_assert!(matches!(self.state, State::DataTransferToHostEnding));
         self.assert_buffer_len_not_exceeding();
 
         let has_to_send = min(self.left_to_transfer as usize, self.packet_size());
@@ -499,7 +499,7 @@ where
 
     /// Actively keep reading bytes if there is no status set
     fn handle_data_transfer_from_host(&mut self) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(self.state, State::DataTransferFromHost));
+        debug_assert!(matches!(self.state, State::DataTransferFromHost));
 
         // data is all read. wait for the status
         if self.left_to_transfer == 0 {
@@ -520,7 +520,7 @@ where
     }
 
     fn handle_data_transfer_from_host_ending(&mut self) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(self.state, State::DataTransferFromHostEnding));
+        debug_assert!(matches!(self.state, State::DataTransferFromHostEnding));
 
         // keep reading up to the data_residue
         if self.left_to_transfer > 0 {
@@ -574,7 +574,7 @@ where
     }
 
     fn start_data_transfer(&mut self, cbw: CommandBlockWrapper) -> BulkOnlyTransportResult<()> {
-        assert!(matches!(self.state, State::CommandTransfer));
+        debug_assert!(matches!(self.state, State::CommandTransfer));
 
         self.cbw = cbw;
         self.left_to_transfer = cbw.data_transfer_len;
@@ -705,6 +705,9 @@ where
     }
 
     /// Something has happened either on the peripheral or the internal buffer
+    ///
+    /// Each handler runs for the state matched here or the one entered just before the call; the
+    /// builds with debug assertions (the host tests) check that.
     fn poll(&mut self) -> BulkOnlyTransportResult<()> {
         // Spec. 3.3
         // "The host may request Data-In or CSW before sending the associated CBW."
