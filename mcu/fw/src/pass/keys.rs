@@ -310,6 +310,32 @@ mod tests {
     use super::cold::key_press;
     use crate::console_cmd::host_harness::{Harness, drive_with};
 
+    /// A Stop, or a mode change, before the log's file is made (the PC's transfer holds the drive
+    /// for some passes).
+    #[test]
+    fn a_log_stopped_before_its_file_exists_is_told_and_the_menu_offers_start() {
+        use app::scpi_tree::Mode;
+        use ui::menu::Act;
+        for by_key in [true, false] {
+            let mut h = Harness::boot(drive_with(&[]));
+            let ms = h.ms;
+            let (hw, w, ..) = h.s.split();
+            super::log_act(w.acq, w.ui, w.files, ms, Act::LogStart);
+            assert!(w.acq.app.settings().log_running() && w.files.log.active());
+            if by_key {
+                super::log_act(w.acq, w.ui, w.files, ms, Act::LogStop);
+            } else {
+                let (app, mut ports) = w.acq.app_view(&mut hw.fpga);
+                app.mode_key(&mut ports);
+                assert_eq!(app.mode(), Mode::Dmm);
+            }
+            h.passes(2);
+            assert!(!h.s.acq.app.settings().log_running(), "by key {by_key}");
+            assert!(h.s.files.log.idle());
+            assert_eq!(h.s.ui.menu.note(Act::LogStart), Some("Log stopped"), "by key {by_key}");
+        }
+    }
+
     /// A press in the pass of a queued menu action (a console KEY in the pass of a panel
     /// key) is not taken: it must not replace the action in the slot, nor move the menu.
     #[test]

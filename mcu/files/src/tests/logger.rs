@@ -2,11 +2,10 @@
 extern crate std;
 use super::{file, ram};
 use crate::FileResult;
-use crate::logger::{FLUSH_MS, LogSource, Logger, dmm_row, header, scope_row};
+use crate::logger::{FLUSH_MS, INTERVALS, LogSource, Logger, Row, dmm_row, header, scope_row};
 use dmm::{Func, Input, Reading, Unit};
-use scope_core::measure::Source;
-use scope_core::measure::Value;
-use scope_core::user::Probe;
+use scope_core::measure::{Kind, Source, Value};
+use scope_core::user::{Probe, SINGLE_KINDS};
 use std::{string::String, vec::Vec};
 
 const TYPES_FREQ_VPP: u16 = 1 | 1 << 5; // Freq, Pk-pk
@@ -105,22 +104,51 @@ fn scope_row_of_a_current_probe_is_in_amperes() {
     );
 }
 
-/// The longest header and row of 6 types keep their line end.
+/// Every set of at most 12 types (Show = All lists 12), each probe and interval, values up to the
+/// ends of their types.
 #[test]
-fn six_types_fit_in_a_row() {
-    let slow = [Some(Value::SignedPs(-1_000_000_000_000_000)); scope_core::measure::Kind::COUNT];
-    for skip in 0..11 {
-        let mask = 0x3F << skip;
-        assert!(
-            header(LogSource::Scope { mask, ch: Source::CH1, probe: Probe::X1 }, 2)
-                .as_str()
-                .ends_with(")\r\n")
-        );
-        assert!(
-            scope_row(u32::MAX, mask, Some(&slow), Probe::X1, Probe::X1)
-                .as_str()
-                .ends_with("0\r\n")
-        );
+fn every_header_and_row_has_all_its_columns_and_a_line_end() {
+    let whole = |row: &Row, mask: u16| {
+        let t = row.as_str();
+        let columns = t.matches(',').count() as u32;
+        assert!(t.ends_with("\r\n") && columns == mask.count_ones(), "{mask:#06x}: {t:?}");
+    };
+    let times = [1_000_000_000, 262_144_000_000_000_000, i64::MAX as u64, u64::MAX];
+    let values =
+        [(times[0], -1), (times[1], -400_000_000_000), (times[2], i64::MAX), (times[3], i64::MIN)]
+            .map(|(ps, signed)| {
+                Kind::ALL.map(|k| {
+                    Some(match k {
+                        Kind::Freq => Value::MilliHz(ps),
+                        Kind::Period
+                        | Kind::Rise
+                        | Kind::Fall
+                        | Kind::PosWidth
+                        | Kind::NegWidth => Value::Ps(ps),
+                        Kind::Delay => Value::SignedPs(signed),
+                        Kind::Gain => Value::MilliDb(signed),
+                        Kind::Phase => Value::MilliDeg(signed),
+                        Kind::Duty => Value::Permille(signed),
+                        _ => Value::Uv(signed),
+                    })
+                })
+            });
+    let probes = [0, 1, 2, 3, 4, 5, 6, 7].map(Probe::of_option);
+    let single = (1u16 << SINGLE_KINDS) - 1;
+    for mask in (0..=u16::MAX).filter(|m| m.count_ones() <= single.count_ones()) {
+        // every set for the header and one probe, the longest and the shown ones for all
+        let probes = if mask == single { &probes[..] } else { &probes[1..2] };
+        for &probe in probes {
+            for interval in 0..INTERVALS.len() {
+                whole(&header(LogSource::Scope { mask, ch: Source::CH1, probe }, interval), mask);
+            }
+            for (n, v) in values.iter().enumerate() {
+                let row = scope_row(u32::MAX, mask, Some(v), probe, probe);
+                // the first two sets can be measured
+                assert!(n > 1 || !row.as_str().contains(",,"), "{:?}", row.as_str());
+                whole(&scope_row(u32::MAX, mask, Some(v), probe, probe), mask);
+            }
+        }
     }
 }
 
@@ -199,6 +227,39 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
     assert!(!l.active());
 }
 
+/// Show = All at 1 s: the header and the first row do not fit in the pending buffer together.
+#[test]
+fn a_log_of_all_single_types_has_every_row_whole() {
+    let mask = (1u16 << SINGLE_KINDS) - 1;
+    let v = Kind::ALL.map(|k| {
+        Some(match k {
+            Kind::Freq => Value::MilliHz(1_000_000),
+            Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth => {
+                Value::Ps(1_000_000_000)
+            }
+            _ => Value::Uv(-1_000_000),
+        })
+    });
+    let mut d = ram();
+    let mut l = Logger::new();
+    l.start("LOG1.CSV", 0, LogSource::Scope { mask, ch: Source::CH1, probe: Probe::X1 }, 0)
+        .unwrap();
+    for ms in (0..20_000).step_by(20) {
+        if l.due(ms) {
+            l.push_row(&scope_row(l.elapsed_ms(ms), mask, Some(&v), Probe::X1, Probe::X1), ms);
+        }
+        assert_eq!(l.poll(&mut d, ms), None);
+    }
+    assert!(matches!(l.finish(&mut d, 20_000), Some((FileResult::Saved, _))));
+    let t = text(file(&mut d, "LOG1.CSV").unwrap());
+    let rows: Vec<&str> = t.split_terminator("\r\n").collect();
+    assert!(t.ends_with("\r\n") && rows.len() == 1 + 20, "{} lines", rows.len());
+    for (n, row) in rows.iter().enumerate() {
+        assert_eq!(row.matches(',').count(), SINGLE_KINDS, "{row}");
+        assert!(n < 2 || row.starts_with(&std::format!("{}.000,1000.000,0.001", n - 1)), "{row}");
+    }
+}
+
 #[test]
 fn flush_happens_once_per_flush_period_not_every_pass() {
     let mut d = ram();
@@ -274,16 +335,21 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
     assert_eq!(l.finish(&mut d, 0), None, "no log: nothing to do");
 }
 
-/// A stop before the file is created (Starting): nothing ran, no file, no row due; a new start logs again, and a
-/// stopping log takes no rows.
+/// A stop before the file is created (Starting): the next poll tells the end, also while the drive
+/// is refused; no file, no row due; a new start logs again, and a stopping log takes no rows.
 #[test]
 fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
     let mut d = ram();
     let mut l = Logger::new();
     l.start("LOG6.CSV", 0, LogSource::Dmm, 0).unwrap();
     assert!(l.logging() && l.due(0), "Starting takes rows");
-    assert!(!l.stop(), "no file yet: nothing ran");
-    assert!(!l.active() && !l.logging() && !l.due(0));
+    d.refuse = true;
+    assert_eq!(l.poll(&mut d, 0), None);
+    assert!(l.stop());
+    assert!(l.active() && !l.logging() && !l.due(0));
+    assert_eq!(l.poll(&mut d, 0), Some((FileResult::LogStopped, 0)));
+    assert!(l.idle() && !l.active());
+    d.refuse = false;
     assert_eq!(l.poll(&mut d, 0), None);
     assert!(file(&mut d, "LOG6.CSV").is_none());
     l.start("LOG6.CSV", 0, LogSource::Dmm, 1_000).unwrap();
