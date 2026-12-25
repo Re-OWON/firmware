@@ -34,6 +34,14 @@ The CDC transmit queue holds 1024 bytes (`fw/src/cdc_tx.rs`). A console reply li
 next reply that fits is led by the text line `ERR reply lost`: the host that sent many lines without reading knows its
 answers stopped before this one. The line is told once per loss; a terminal that opens (below) starts without it.
 
+## The CRC that ends a slot-A write
+
+`S1CRC? <addr> <len> [<crc>]` (hex) answers the CRC-32 of the SPI1 range, with or without the third number. From the first
+`S1E` of slot A the app refuses the power-off (at most 10 idle minutes for a tool that stopped) and does not reload the FPGA
+by itself. It ends that only when the third number is the CRC the flash has, the range covers every block erased since, and
+slot A has its image header (`mcu/app/src/flashwin.rs`). Without the third number the command only reads. An app that does not
+know it answers `ERR S1CRC? <hex addr> <hex len>`: `toolchain/flash/bundle_flash.py` then asks again with two numbers.
+
 ## A terminal that opens
 
 When the host sets DTR on the CDC port (`Console::link`, called by `console_dispatch` once per pass) the half line a closed

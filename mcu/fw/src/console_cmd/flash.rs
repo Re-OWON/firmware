@@ -28,14 +28,14 @@ pub(super) fn console_flash(
             out.say(console::reply_lit(console::lit!(b"ERR len > 400000")));
         }
         // a range that ends past the chip would read wrapped or erased bytes: refused, no CRC
-        FlashCmd::Spi1Crc { addr: address, len }
+        FlashCmd::Spi1Crc { addr: address, len, .. }
             if address.checked_add(len).is_none_or(|end| end > fpgamap::image::SPI1_SIZE) =>
         {
             out.say(console::reply_lit(console::lit!(b"ERR end > 200000")));
         }
-        FlashCmd::Spi1Crc { addr: address, len } => {
+        FlashCmd::Spi1Crc { addr: address, len, expected } => {
             pending.loop_exempt = true; // FWA-31: the chunked read holds its pass (as S1E)
-            spi1_crc_reply(out, hw, power, address, len);
+            spi1_crc_reply(out, hw, power, (address, len), expected);
         }
         FlashCmd::Spi1Erase(address) => {
             pending.loop_exempt = true;
@@ -55,12 +55,18 @@ pub(super) fn console_flash(
     }
 }
 
-/// `S1C <address> <len>`: CRC32 of a SPI1 range; the covering CRC closes the recovery slot-A window.
-fn spi1_crc_reply(out: &mut Line, hw: &mut Hw, power: &mut PowerState, address: u32, len: u32) {
+/// `S1CRC? <address> <len> [<expected>]`: CRC32 of a SPI1 range; a covering one that is as expected
+/// closes the slot-A window.
+fn spi1_crc_reply(
+    out: &mut Line,
+    hw: &mut Hw,
+    power: &mut PowerState,
+    (address, len): (u32, u32),
+    expected: Option<u32>,
+) {
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let crc = hw.spi1.read_crc32(&hw.gpiob, address, len, &mut kick);
-    // recovery the covering CRC closes the slot-A window when the slot has its header
-    power.slot_a_window.crc(address, len, || {
+    power.slot_a_window.crc(address, len, crc, expected, || {
         let mut head = [0; fpgamap::image::HEADER_BYTES];
         hw.spi1.read(&hw.gpiob, 0, &mut head);
         fpgamap::image::header_erased(&head)

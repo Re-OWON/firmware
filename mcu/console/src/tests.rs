@@ -947,7 +947,7 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"SLOT", end), Action::Reply(_)), "SLOT retired");
         assert!(matches!(
             line(&mut c, b"S1CRC? 100000 B5425", end),
-            Action::Flash(FlashCmd::Spi1Crc { addr: 0x100000, len: 0xB5425 })
+            Action::Flash(FlashCmd::Spi1Crc { addr: 0x100000, len: 0xB5425, expected: None })
         ));
         assert!(matches!(line(&mut c, b"S1CRC? 100000", end), Action::Reply(_)));
         assert!(matches!(

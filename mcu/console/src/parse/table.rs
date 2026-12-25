@@ -143,9 +143,9 @@ grammar! {
         RELOAD: exact(b"RELOAD") => Action::Flash(FlashCmd::Reload(Target::A)),
         RELOAD_A: exact(b"RELOAD A") => Action::Flash(FlashCmd::Reload(Target::A)),
         RELOAD_B: exact(b"RELOAD B") => Action::Flash(FlashCmd::Reload(Target::B)),
-        S1CRC: rest(b"S1CRC? ", b"ERR S1CRC? <hex addr> <hex len>") => {
-            let (addr, len) = two_hex(arg)?;
-            Action::Flash(FlashCmd::Spi1Crc { addr, len })
+        S1CRC: rest(b"S1CRC? ", b"ERR S1CRC? <hex addr> <hex len> [<hex crc>]") => {
+            let (addr, len, expected) = crc_range(arg)?;
+            Action::Flash(FlashCmd::Spi1Crc { addr, len, expected })
         },
         S1E: rest(b"S1E ", b"ERR S1E <hex addr>") => Action::Flash(FlashCmd::Spi1Erase(hex(arg)?)),
         S1W: rest(b"S1W ", b"ERR S1W <hex addr> <2..256 hex digits>") => Action::Flash(s1w(arg)?),

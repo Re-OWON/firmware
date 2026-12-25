@@ -1064,7 +1064,7 @@ mod tests {
         h.s.power.slot_a_window.erase(0, h.ms.wrapping_sub(app::flashwin::TIMEOUT_MS));
         assert!(!h.s.power.slot_a_window.power_off_blocked(h.ms));
         assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
-        h.s.power.slot_a_window.crc(0, fpgamap::image::SLOT_A_END, || false);
+        h.s.power.slot_a_window.crc(0, fpgamap::image::SLOT_A_END, 7, Some(7), || false);
         assert_eq!(second(&mut h).1, 1);
     }
 
@@ -1288,6 +1288,24 @@ mod tests {
         assert_eq!(h.line("S1CRC? 200000 1").trim(), "ERR end > 200000");
         assert_eq!(h.line("S1CRC? FFFFFFFF 2").trim(), "ERR end > 200000");
         assert_eq!(h.line("S1CRC? 0 400001").trim(), "ERR len > 400000", "the old refusal");
+    }
+
+    /// The slot-A window: only an `S1CRC?` with the CRC the slot really has closes it. A wrong
+    /// body under a good header gives another CRC than expected; the plain probe expects none.
+    #[test]
+    fn fwhost_only_the_matching_crc_ends_the_slot_a_write() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let have = fpgamap::crc::crc32(0, &[0; 0x1_0000]);
+        let reply = format!("%S1CRC -{:x}", (have as i32).unsigned_abs()); // a word prints signed
+        h.s.power.slot_a_window.erase(0, h.ms);
+        for line in ["S1CRC? 0 10000".into(), format!("S1CRC? 0 10000 {:x}", have ^ 1)] {
+            assert_eq!(h.line(&line).trim(), reply, "{line}");
+            assert!(h.s.power.slot_a_window.incomplete(), "{line}");
+            assert!(h.s.power.slot_a_window.power_off_blocked(h.ms), "{line}");
+        }
+        assert_eq!(h.line(&format!("S1CRC? 0 10000 {have:x}")).trim(), reply);
+        assert!(!h.s.power.slot_a_window.incomplete());
+        assert!(!h.s.power.slot_a_window.power_off_blocked(h.ms));
     }
 
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of

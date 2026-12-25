@@ -59,12 +59,13 @@ bitstreams and any jump record in an SPI1 dump (this development unit has one). 
 console; app dead -> SWD; no image configures -> FPGA JTAG at CO6, if present (JTAG interrupts a running configuration, DS300 2.9.8), else the flash clip: with no configured image the
 FPGA may drive the SPI1 bus (a RELOAD of an erased target left reg 0x49 != 1 and SPI1 reads unreliable), and the MCU
 has no PROGRAMN/INIT/DONE pin. Avoided by tool order, never by recovery: write B -> `RELOAD B` trial -> write A while the
-trial runs; no RELOAD, power key or auto power-off between the first slot-A S1E and its `S1CRC?`; no
+trial runs; no RELOAD, power key or auto power-off between the first slot-A S1E and its `S1CRC?`
+that names the expected CRC and finds it (`mcu/app/src/flashwin.rs`: after another CRC the power-off stays refused); no
 S1E/S1W while reg 0x49 != 1. Power-on always loads offset 0.
 
 Erase and program guards (`image.rs` `erase_ok` / `program_ok`): erase = any 64 KiB block in SPI1 but the jump record's (0x0D0000), program = one page
 inside slot A [0, 0x0C0000) or slot B [0x100000, 0x200000); S1E keeps the battery gate. Identical = crc32 + length
-(`S1CRC? <addr> <len>`): the bundle flash tool skips the image write when it already matches (flash write cycles).
+(`S1CRC? <addr> <len> [<expected crc>]`): the bundle flash tool skips the image write when it already matches (flash write cycles).
 
 ## Reload
 
