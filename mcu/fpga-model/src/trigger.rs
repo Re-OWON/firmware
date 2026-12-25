@@ -566,7 +566,8 @@ mod tests {
 
     /// Packed SINGLE: a ramp of one code per 32 clocks on lane a crosses the level at every clock
     /// of an 8-clock element; lane b is one code ahead. The event is that of lane a and its lane is
-    /// the interval of the crossing beat; at 250 MSa/s the same stream fires at the lane b crossing.
+    /// the interval of the crossing beat. At 250 MSa/s the same stream fires at the crossing of
+    /// lane b.
     #[test]
     fn packed_single_triggers_on_the_recorded_group() {
         let interval_clocks = NonZeroU32::new(4).unwrap();
