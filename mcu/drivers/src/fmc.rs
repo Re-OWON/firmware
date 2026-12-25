@@ -6,9 +6,9 @@
 
 use gd32f3::gd32f303 as pac;
 
-/// 500 ms, above the page erase and word program maxima.
-/// HYPOTHESIS: the page erase maximum is about 100 ms; the data sheet figure would prove it.
-pub const BUSY_TIMEOUT_CYCLES: u32 = crate::clock::SYSCLK_HZ / 2;
+/// 1 s, above the longest page erase (800 ms, GD32F303xx data sheet Rev 2.0, table 4-22; a word
+/// program is shorter). 15 s on the 8 MHz of a failed crystal, still inside the 19 s watchdog.
+pub const BUSY_TIMEOUT_CYCLES: u32 = crate::clock::SYSCLK_HZ;
 const UNLOCK: [u32; 2] = [0x4567_0123, 0xCDEF_89AB];
 
 pub struct Fmc<'a>(pub &'a pac::fmc::RegisterBlock);
