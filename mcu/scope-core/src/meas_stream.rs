@@ -26,6 +26,9 @@ pub struct TimingResult {
     pub low: Sums,
     pub rise: Sums,
     pub fall: Sums,
+    /// The record was read as PEAK pairs (`Timing::with_pairs`): every state lasts at least 2
+    /// steps.
+    pub pairs: bool,
 }
 
 impl TimingResult {
@@ -36,11 +39,15 @@ impl TimingResult {
 
     /// Whole cycles are missing between the edges: below 2.3 steps per period (near two) some stay
     /// inside the hysteresis band, so the count is too low and the widths are too long (a sine of
-    /// 2.08 steps read as 2.27). False with fewer than two rising edges: there is no period to
-    /// judge, and the width of a single pulse is right.
+    /// 2.08 steps read as 2.27). A PEAK pair record is read as (m, m) pairs, whose mid swing is
+    /// smaller than the levels of the same pairs: cycles are lost for true periods of 4.0 to 4.75
+    /// steps and read 4.9 to 6.07 (a sine of 4.16 steps read as 5.78; 4.8 steps and more read
+    /// right). A pair record therefore refuses a period below 6.2 steps. False with fewer than two
+    /// rising edges: there is no period to judge, and the width of a single pulse is right.
     fn misses_cycles(&self) -> bool {
         let (span, periods) = self.rise_span();
-        span * 10 < periods * 23 * SUB as u64
+        let min_period_tenths = if self.pairs { 62 } else { 23 };
+        span * 10 < periods * min_period_tenths * SUB as u64
     }
 
     /// Time from the first to the last rising edge (1/256 steps, > 0) and the number of periods in it (>= 1).
@@ -616,6 +623,7 @@ impl Timing {
         // at most one edge is pending (an opposite confirm closes the other first)
         self.close(true, self.prev);
         self.close(false, self.prev);
+        self.r.pairs = self.pairs;
         self.r
     }
 }
@@ -738,6 +746,49 @@ mod tests {
             let mut one = Timing::with_pairs(lv, true);
             one.add(&kept_codes(&pops));
             assert_eq!(one.finish(), t, "{depth}: chunk invariant");
+        }
+    }
+
+    /// A PEAK record of a sine of 4 to 9 steps (each pair = (min, max) over its 2 samples, read
+    /// as (m, m)): the period of every setting is shown within 3 % or not at all, and from 6.2
+    /// steps on it is shown. Periods of 4.0 to 4.75 steps read 4.9 to 6.07 without the pair guard
+    /// (4.16 read as 5.78).
+    #[test]
+    fn peak_sine_period_is_right_or_not_shown() {
+        for amp in [20.0, 60.0, 100.0] {
+            for ph in [0.0, 0.37, 0.71] {
+                for period in (0..100).map(|i| 4.0 + 0.05 * f64::from(i)) {
+                    let x: Vec<i8> = (0..N / 2)
+                        .flat_map(|k| {
+                            let at = |j: usize| {
+                                amp * (2.0 * PI * (ph + 2.0 * k as f64 + j as f64 / 8.0) / period)
+                                    .sin()
+                            };
+                            let (lo, hi) = (0..16)
+                                .map(at)
+                                .fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
+                            [lo.round() as i8, hi.round() as i8]
+                        })
+                        .collect();
+                    let pops: Vec<u16> = x.iter().map(|&c| i16::from(c) as u16).collect();
+                    let mut l = LevelHistogram::default();
+                    pops.chunks(2048).for_each(|c| l.add(c));
+                    let lv = Thresholds::of(&l.finish().unwrap()).unwrap();
+                    let mut t = Timing::with_pairs(lv, true);
+                    pops.chunks(64).for_each(|c| t.add(&kept_codes(c)));
+                    let t = t.finish();
+                    let shown = t.periods().map(|(span, n)| span as f64 / n as f64 / SUB as f64);
+                    let name = format!("amp {amp} phase {ph} period {period:.2}");
+                    if let Some(got) = shown {
+                        assert!((got - period).abs() <= 0.03 * period, "{name}: shown {got}");
+                    } else {
+                        assert!(period < 6.2, "{name}: not shown");
+                    }
+                    if t.rising >= 2 {
+                        assert_eq!(t.high_widths().is_some(), shown.is_some(), "{name}: widths");
+                    }
+                }
+            }
         }
     }
 
@@ -1208,7 +1259,7 @@ mod tests {
                 t.add(&c[..0]);
                 t.add(c);
             }
-            assert_eq!(t.finish(), want, "chunks of {size}");
+            assert_eq!(t.finish(), TimingResult { pairs: true, ..want }, "chunks of {size}");
             assert_eq!(
                 t.pair_min,
                 Some(i16::from(pops[3000] as i8)),
@@ -1674,6 +1725,11 @@ mod tests {
         );
     }
 
+    /// The Debug text of a `TimingResult` as recorded before its `pairs` field existed.
+    fn without_pairs_field(text: String) -> String {
+        text.replace(", pairs: false", "").replace(", pairs: true", "")
+    }
+
     /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048 and 333)
     /// equals the Debug text recorded on the Option<i64>-field Timing (the guard for a Timing state representation change).
     #[test]
@@ -1706,7 +1762,7 @@ mod tests {
             for chunk in [2048usize, 333] {
                 let mut t = Timing::with_pairs(lv, *pairs);
                 pops.chunks(chunk).for_each(|c| t.add(&kept_codes(c)));
-                got.push(format!("{:?}", t.finish()));
+                got.push(without_pairs_field(format!("{:?}", t.finish())));
             }
         }
         const EXPECT: [&str; 18] = [
@@ -1782,7 +1838,8 @@ mod tests {
                 });
                 timed += t.map_or(0, |t| usize::from(t.rising >= 2));
                 // GOLDEN was taken while `SignalLevels` was named `LevelResult`
-                let text = format!("{lr:?}{t:?}").replace("SignalLevels", "LevelResult");
+                let text = without_pairs_field(format!("{lr:?}{t:?}"))
+                    .replace("SignalLevels", "LevelResult");
                 for b in text.bytes() {
                     h = (h ^ u64::from(b)).wrapping_mul(0x100000001b3);
                 }

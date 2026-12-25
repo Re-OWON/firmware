@@ -768,6 +768,7 @@ mod tests {
             low: Sums { sum: 1, count: n },
             rise: wide,
             fall: wide,
+            pairs: false,
         };
         let u = Update {
             levels: l,
@@ -835,6 +836,7 @@ mod tests {
             low: st(60, 4),
             rise: st(2, 4),
             fall: st(2, 4),
+            pairs: false,
         };
         let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[1].range as usize]);
@@ -911,6 +913,7 @@ mod tests {
             low: st(60, 4),
             rise: st(2, 4),
             fall: st(2, 4),
+            pairs: false,
         };
         let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
         let vdiv = 2_000_000u64; // the unit: 2 V per math division (Add / Sub at the probe tip)

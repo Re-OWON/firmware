@@ -254,6 +254,7 @@ fn measurement_items_answer_in_si_units() {
         low: sums(27),
         rise: sums(4),
         fall: sums(6),
+        pairs: false,
     };
     let upd = |levels| {
         Some(Update { levels, timing: Some(t), run_mean: None, stats: StatsRaw::default() })
@@ -378,6 +379,7 @@ fn measurement_pair_and_duty_nodes() {
         low: sums(75),
         rise: sums(1),
         fall: sums(1),
+        pairs: false,
     };
     b.app.meas_last = [upd(16384, 0, Some(t)), None];
     assert!((num(&mut b, ":MEAS:CH1:PDUTy?") - 25.0).abs() <= 1.0);
@@ -1125,6 +1127,7 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
         low: sums(27),
         rise: sums(4),
         fall: sums(6),
+        pairs: false,
     };
     let upd = |timing| Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() });
     // CH1 has a period, CH2 none (no edges): 0.000
