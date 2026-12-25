@@ -7,18 +7,18 @@
   WORDS  every list with takes: per take 2 lanes of n samples (DUAL, PEAK) or 1 lane of 2 n (SINGLE), n = the words the
          list asks for, and no read of an empty FIFO (replay.py underrun; None = the event bit was set before: no judgement).
   ORDER  PEAK lists: every pair of a ZIP take is (max, min) (first >= second), pairs that straddle a wrap excluded;
-         the raw PASS take 1 of centre_peak_zip is the record's PEAK element order (min, max) (docs/47 section 2:
-         minimum first): first <= second.
+         the raw PASS take 1 of centre_peak_zip: every element of both lanes = (min, max) of the ramp over its interval
+         (docs/47 section 2: minimum first) at one phase (take_fit), so a record without peak detection fails.
   SCALE  the horizontal scale is the time base only: mean code step per sample (wrap steps excluded, so the lane gain
          cancels) of peak / deep / hpos = boot (same tb) within 3 % (PEAK pair = one interval's max and min).
   RATE   record (raw record window, no take compression): samples per ramp code = 2^sh / (SAMPLE_RELOAD + 1) within 1 %
          (an output code held k ramp codes by the gain < 1 counts as k = round(run / median run); first/last run excluded).
-  DEEP32 deep32 (tests.rs): the deep ring (ring_log2 0, docs/47 section 2) in DUAL, 32768 samples per channel; MONO on both
-         takes, no TRIG (take 0 = display window over the record, take 1 = 2048 raw samples in its middle); RATE on take 1
-         as the record row. The ring positions of a window are not the list's choice (an element is at idx modulo the
-         ring), so no row names a position.
-  DEEP64 deep64 (tests.rs): the deep ring in SINGLE, 65536 samples of CH1 at 1 ms/div (reload 24: every sample one
-         interval sample); as DEEP32.
+  DEEP   deep32 / deep64 (tests.rs; not MONO / RATE / TRIG lists): the deep ring (ring_log2 0, docs/47 section 2) in DUAL,
+         32768 samples per channel, and in SINGLE, 65536 samples of CH1 (reload 24: one sample per interval). Take 0 = display window
+         over the record, take 1 = 2048 raw samples in its middle: every pair and every sample equals the ramp model at
+         one phase per take, the same in both lanes (take_fit); in take 0 consecutive wraps lie one ramp period / zip apart
+         within 1 pair (>= 2 wraps). So a record made of two parts of the ring that do not join fails. The ring positions of a
+         window are not the list's choice (an element is at idx modulo the ring), so no row names a position.
   MERGE  record_single (ramp bofs 64): a SINGLE take is one lane, CH1 merged (a, b, a, b per element). Pair phase per
          take: sample 0 = pair sample a (phase 0) or b (phase 1): the window starts at 2 x take_ref + lane + win_offset
          (docs/47 section 7.3), so either is legal and lane is in no register; the phase = the sign of the median
@@ -36,8 +36,9 @@
          takes 0 -> 1: take_len grows; the STATUS read right after stop()'s writes stop_req 1, run 0 (<= 16 clocks =
          128 ns after the last) has STOPPED [0]; the two held takes 2, 3 (3 ms apart): equal take_len and data, take_len >=
          take 1; resume() = stop release: take 4 < take 2 (a new roll record), take 5 > take 4; roll 0 written without an
-         APPLY event: take 6 > take 5 (same record). Data, only for takes with zip_m1 0: the samples of the window that lie
-         in the record (take_len back from take_ref) follow the ramp (as MONO), and there are >= 8 of them; WEAK: a zip take's samples are not judged.
+         APPLY event: take 6 > take 5 (same record). Data: every (max, min) pair wholly inside the record (take_len back from
+         take_ref) equals the ramp model at one phase per take (take_fit), >= 5 such pairs in every take but 0 and 4 (a record
+         just started). The phase of one take is not compared with the next one's.
   EXTENT every take outside roll (docs/47 sections 3, 4, docs/46 rows 0x16 / 0x18 / 0x1B; the APPLY rows as the last APPLY
          event before the take left them): take_triggered (0x5D [15]) = 1; elements after the trigger element,
          take_len - 1 - (take_ref - take_start) modulo the ring, = post exactly; elements before it >= pre, or the ring
@@ -126,7 +127,9 @@ import statistics
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))   # -I drops the script dir
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))
 from signs import s8, s16                                       # noqa: E402  (fpga/verify/signs.py)
+from truth_fit import ramp_fit, take_unit, zip_wraps            # noqa: E402
 
 ROWS = []
 
@@ -264,15 +267,17 @@ def judge(dd):
             row("MONO", name, not bad, "falls " + (", ".join(bad) if bad else "0"))
         if peak:
             bad = []
-            for k, tl in enumerate(lv):
-                raw = name.startswith("centre_") and k == 1      # raw PASS take: the element order (min, max)
+            raw = name.startswith("centre_")      # take 1 = raw PASS take: every element against the ramp model
+            for k, tl in enumerate(lv[:1] if raw else lv):
                 for li, v in enumerate(tl):
                     half = span(v) / 2
                     prs = [(a, b) for a, b in zip(v[0::2], v[1::2]) if abs(a - b) <= half]
-                    nb = sum(1 for a, b in prs if (a > b if raw else a < b))
+                    nb = sum(1 for a, b in prs if a < b)
                     if nb:
-                        bad.append("t%d l%d %d/%d %s" % (k, li, nb, len(prs), "max-first" if raw else "min-first"))
-            row("ORDER", name, not bad, "out-of-order pairs " + (", ".join(bad) if bad else "0"))
+                        bad.append("t%d l%d %d/%d min-first" % (k, li, nb, len(prs)))
+            fit = take_fit(d, 1) if raw and len(lv) == 2 else ("takes %d (want 2)" % len(lv) if raw else None, "")
+            row("ORDER", name, not bad and not fit[0], "out-of-order pairs " + (", ".join(bad) if bad else "0")
+                + ("; t1 (min, max) of the ramp model: %s" % (fit[0] or fit[1]) if raw else ""))
         why = skip_reason("trig", name, d["stim"])
         if why:
             if why.startswith("INFO "):
@@ -312,13 +317,6 @@ def judge(dd):
         got = rates(d["takes"][0], reload_of(d["list"]))
         row("RATE", name, all(abs(g / want - 1) <= 0.01 for g in got),
             "samples/ramp code %s want %.3f" % (", ".join("%.3f" % g for g in got), want))
-    for dname in ("deep32", "deep64"):            # take 1 = raw samples of the deep ring (docs/47 section 2)
-        if dname in load and len(load[dname]["takes"]) == 2:
-            d = load[dname]
-            want = (1 << ramp_sh(d)) / (reload_of(d["list"]) + 1)
-            got = rates(d["takes"][1], reload_of(d["list"]))
-            row("RATE", dname, all(abs(g / want - 1) <= 0.01 for g in got),
-                "raw take of the deep ring: samples/ramp code %s want %.3f" % (", ".join("%.3f" % g for g in got), want))
     # APPLY row (docs/46 §4 row 0x10): APPLY writes without ARM keep the running records old (take 2), the
     # next ARM applies (take 3)
     if "k2_noarm" in load:
@@ -434,11 +432,8 @@ def wrap_column(v, h):
     """column (0..300) of the ramp wrap in a display take lane, None = no wrap (CENTRE row rules, module doc)"""
     half, n = span(v) / 2, len(v)
     if h["mode"] == "zip":
-        pairs = [(max(a, b), min(a, b)) for a, b in zip(v[0::2], v[1::2])]
-        for k, (mx, mn) in enumerate(pairs):
-            if mx - mn > half or (k and mn < pairs[k - 1][0] - half):
-                return k * 300 / (n / 2)
-        return None
+        wraps = zip_wraps(v)
+        return wraps[0] * 300 / (n / 2) if wraps else None
     for i in range(1, n):
         if v[i] - v[i - 1] < -half:
             return i * 300 / n if h["mode"] == "pass" else (i - 3 - INTERP_SPARE) * h["ratio"] * 300 / h["win_len"]
@@ -703,8 +698,12 @@ def rewindow_offset(text):
 STOP_READ_NS = 128            # 16 core clocks: the STATUS read after stop()'s RUN 0 write must see STOPPED
 
 
-def roll_snapshot(k, take, r):
-    """faults of roll take k, made with the rows r, against the LIVE snapshot rules (ROLL, module doc)"""
+ROLL_PAIRS = 5                # whole (max, min) pairs in the record of every roll take but the two just started (0, 4)
+
+
+def roll_snapshot(d, k, r):
+    """faults of take k of the roll pickle d, made with the rows r, against the LIVE snapshot rules (ROLL, module doc)"""
+    take = d["takes"][k]
     ring = ring_elements(r[0x1B], take["fmt"])
     why = []
     if not r[0x13] & 1:
@@ -713,14 +712,15 @@ def roll_snapshot(k, take, r):
             or (take["take_start"] + take["take_len"] - take["take_ref"]) % ring:
         why.append("take %d: start %d + len %d, ref %d of ring %d, triggered %d" % (
             k, take["take_start"], take["take_len"], take["take_ref"], ring, take["triggered"]))
-    if r[0x51] == 0:
-        end = trigger_index(r)                    # window index of take_ref = one past the newest sample
-        begin = max(0, end - take["take_len"] * (2 if take["fmt"] == "SINGLE" else 1))
-        for li, v in enumerate(lanes(take)):
-            part = v[begin:max(0, end)]
-            if len(part) < 8 or falls(part, span(part) / 2):
-                why.append("take %d l%d: %d samples of the record, %d falls" % (
-                    k, li, len(part), falls(part, span(part) / 2) if part else 0))
+    group = r[0x51] + 1                           # window samples per pair; the pairs start at window sample 0
+    end = trigger_index(r)                        # window index of take_ref = one past the newest sample
+    begin = max(0, end - take["take_len"] * (2 if take["fmt"] == "SINGLE" else 1))
+    first, last = -(-begin // group), end // group            # the pairs wholly inside the record
+    if last - first < ROLL_PAIRS and k not in (0, 4):
+        why.append("take %d: %d whole pairs in the record (want >= %d)" % (k, last - first, ROLL_PAIRS))
+    elif last > first:
+        fault = take_fit(d, k, (first, last))[0]
+        why += ["take %d: %s" % (k, fault)] if fault else []
     return why
 
 
@@ -729,8 +729,8 @@ def roll_row(d):
     if len(t) != 7:
         row("ROLL", "roll", False, "takes %d != 7" % len(t))
         return
-    for k, (x, r) in enumerate(zip(t, take_rows(d["list"]))):
-        why += roll_snapshot(k, x, r)
+    for k, r in enumerate(take_rows(d["list"])):
+        why += roll_snapshot(d, k, r)
     n = [x["take_len"] for x in t]
     slow = [k for k, x in enumerate(t) if x["t_ready_ns"] >= 1e6]
     if slow:
@@ -792,6 +792,35 @@ def fe_code(w, g, x):
         c = s8(x + s8(w.get(0x24 + i, 0)))           # offset_sum[0:8]
     sc = (c * sx(w.get(0x2C + i, 0), 12) + 512) >> 10    # product / 1024, rounded to the nearest code
     return max(-128, min(127, sc))                   # saturate
+
+
+def take_fit(d, k, part=None):
+    """ramp_fit (truth_fit.py) of take k of the pickle d: (fault or None, text); the format, the interval and the zip come from
+    the rows of the list, the output codes from fe_code; part = the (first, end) units judged"""
+    r, w, stim, take = take_rows(d["list"])[k], list_rows(d["list"]), d["stim"], d["takes"][k]
+    fmt = "PEAK" if r[0x23] & 1 else "SINGLE" if r[0x22] & 1 else "DUAL"
+    unit = take_unit((r[0x20] | (r[0x21] & 0x3FFF) << 16) + 1, fmt, r[0x51])
+    a = [fe_code(w, "a", u - 128) for u in range(256)]
+    b = [fe_code(w, "b", 127 - u if stim.get("binv", 0) else s8(u - 128 + stim.get("bofs", 0))) for u in range(256)]
+    tables = [a] if fmt == "SINGLE" else [a, b]   # packed SINGLE: group a only (docs/32 section 1)
+    why = unit if isinstance(unit, str) else "take format %s, rows say %s" % (take["fmt"], fmt) if take["fmt"] != fmt else \
+        "Hi-res / low-pass has no model" if r[0x23] & 0xFE else "no front-end rows or a GND lane" if any(None in t for t in tables) \
+        else None
+    return (why, "") if why else ramp_fit(lanes(take), tables, stim["sh"], unit, part)
+
+
+def deep_rows(name, d):
+    """DEEP (module doc) of deep32 / deep64"""
+    if len(d["takes"]) != 2:
+        row("DEEP", name, False, "takes %d (want 2)" % len(d["takes"]))
+        return
+    r, fits = take_rows(d["list"])[0], [take_fit(d, k) for k in (0, 1)]
+    want = (256 << ramp_sh(d)) / ((reload_of(d["list"]) + 1) * (r[0x51] + 1))        # ramp period in pairs of take 0
+    wraps = [zip_wraps(v) for v in lanes(d["takes"][0])]
+    far = [[b - a for a, b in zip(ks, ks[1:])] for ks in wraps]
+    ok = not any(f for f, _ in fits) and all(g and all(abs(x - want) <= 1 for x in g) for g in far)
+    row("DEEP", name, ok, "%s; t0 wraps at pairs %s, distance want %.1f +-1" % (
+        "; ".join("t%d %s" % (k, f or text) for k, (f, text) in enumerate(fits)), wraps, want))
 
 
 def tq_window(w, sh, binv):
@@ -1769,6 +1798,8 @@ def row_family(name, d, load):
 FAMILIES = (
     ("centre_", centre_family),                               # CENTRE / CENTREPEAK / TRIGPOS (centre_rows)
     ("seg_", lambda name, d, load: seg_rows(name, d)),        # SEGPOS / SEGTIME / SEGREWIN ...
+    ("deep32", lambda name, d, load: deep_rows(name, d)),     # DEEP
+    ("deep64", lambda name, d, load: deep_rows(name, d)),
     ("trig_", lambda name, d, load: tq_rows(name, d)),        # TQPOS / TQHOLD
     ("acq_", lambda name, d, load: acq_rows(name, d)),        # HIRES / LOWPASS
     ("row_", row_family),                                     # row_gen_* GEN rows, row_span3 SPAN, others none_rows
@@ -1785,8 +1816,7 @@ OWN_ONLY = ("trig_", "acq_", "row_", "lane_", "ui_", "ser_", "boot_full")
 JUDGE_SKIPS = (
     ("generic", "name", ("roll",), "own rows only (ROLL)"),
     ("generic", "prefix", OWN_ONLY, "own rows only (FAMILIES, LANE / LANESEQ)"),
-    ("trig", "name", ("deep32", "deep64"), "take 0 = display window, take 1 = raw record window: no TRIG pair "
-                                           "(TRIGPOS / CENTRE / SEG* rows)"),
+    ("generic", "name", ("deep32", "deep64"), "own row only (DEEP: both takes against the ramp model)"),
     ("trig", "prefix", ("centre_", "seg_"), "take 0 = display window, take 1 = raw record window: no TRIG pair "
                                             "(TRIGPOS / CENTRE / SEG* rows)"),
     # merged CH1 = a, b, a, b of two ramps bofs codes apart -> over ~1/4 of each ramp period one of a/b is below the

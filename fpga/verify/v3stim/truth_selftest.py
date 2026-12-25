@@ -3,7 +3,7 @@
 v3/<name>.lst (what the replay ran) with made-up takes: the take maker derives take_start / take_ref / take_len / fmt /
 zip_m1 / triggered from the list's own rows by the contract of docs/47 section 7 (take_rows of truth.py: pre + trigger +
 post in the ring of the format), the lanes are synthetic cosim ramps. Cases: WORDS (lane one short, underrun), EXTENT
-(post + 1, pre - 1, triggered 0), MONO, ORDER, TRIG, SCALE, RATE, APPLY, MERGE, ROLL, TRIGPOS / CENTRE, SEG*, LANE / LANESEQ,
+(post + 1, pre - 1, triggered 0), MONO, ORDER, TRIG, SCALE, RATE, APPLY, MERGE, ROLL, TRIGPOS / CENTRE, DEEP, SEG*, LANE / LANESEQ,
 TQPOS / TQHOLD, the row_* lists (TAKESHORT ...), GEN*, SPAN, UIFRAME / UISHOT, SERHIT / SERMISS,
 HIRES / LOWPASS, GENNOISE, SERBUS, XYDOTS, REGMAP. Last line:
 SELFTEST PASS|FAIL [(row, input, ok) ...]; the table of every case above it.
@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)                                         # -I drops the script dir from sys.path
 import truth                                                     # noqa: E402
 from truth import *                                              # noqa: E402,F401,F403  (the row helpers judged here)
+from truth_ramp import ramp_take                                 # noqa: E402
 
 TMP = [None]
 TABLE = []          # (row, input, ok): the good input passes every row, the damaged one fails its row
@@ -107,6 +108,13 @@ def damaged(row_name, label, res):
     """damaged input: the row row_name has a FAIL"""
     ok = any(r == row_name and not o for r, _, o in res)
     TABLE.append((row_name, "damaged " + label, ok))
+    return ok
+
+
+def only(row_name, label, res):
+    """damaged input that no other row reports: row_name has a FAIL and every other row passes"""
+    ok = {r for r, _, o in res if not o} == {row_name}
+    TABLE.append((row_name, "damaged (this row only) " + label, ok))
     return ok
 
 
@@ -205,39 +213,36 @@ def merge_rows():
 def roll_rows():
     """ROLL (roll.lst: 7 takes of the live record, triggered 0, take_ref = the position after the newest element)"""
     text = lst("roll")
-    rd = [[1, 2], [3, 4], [5, 6], [5, 6], [7, 8], [9, 9], [1, 1]]
+    rd = [ramp_take(text, 0, c) for c in (0, 100000, 200000, 200000, 300000, 400000, 500000)]
+    lens = [1, 51, 52, 52, 1, 51, 67]
 
-    def case(lens, status=0x11, ref_off=None):
+    def case(lens, status=0x11, ref_off=None, data=rd):
         over = lambda i, r: dict(triggered=0, take_start=0, take_len=lens[i],
                                  take_ref=lens[i] + (1 if ref_off == i else 0))
         rds = [dict(reg=0x0E, value=status, after_write_ns=100, after_takes=2)]
-        return lists_case("roll", {"roll": (text, [[v, v] for v in rd], dict(over=over, reads=rds))})[0]
-    out = [good("ROLL", "growing, held, stop, resume", case([20, 40, 45, 45, 3, 18, 33]))]
-    out.append(damaged("ROLL", "take_ref one off (start + len != ref)", case([20, 40, 45, 45, 3, 18, 33], ref_off=3)))
-    out.append(damaged("ROLL", "held take still growing", case([20, 40, 45, 60, 3, 18, 33])))
-    out.append(damaged("ROLL", "not STOPPED after stop", case([20, 40, 45, 45, 3, 18, 33], status=0x10)))
-    out.append(damaged("ROLL", "SCAN 0 restarted the record", case([20, 40, 45, 45, 3, 18, 2])))
+        return lists_case("roll", {"roll": (text, data, dict(over=over, reads=rds))})[0]
+    out = [good("ROLL", "growing, held, stop, resume", case(lens))]
+    out.append(damaged("ROLL", "take_ref one off (start + len != ref)", case(lens, ref_off=3)))
+    out.append(damaged("ROLL", "held take still growing", case([1, 51, 52, 60, 1, 51, 67])))
+    out.append(damaged("ROLL", "not STOPPED after stop", case(lens, status=0x10)))
+    out.append(damaged("ROLL", "SCAN 0 restarted the record", case([1, 51, 52, 52, 1, 60, 50])))
+    # D1: the read-out answers with nothing but 0. One pair of the record wrong; the same pair outside it is stale ring
+    out.append(only("ROLL", "every sample of every take 0", case(lens, data=[[[0] * 600] * 2] * 7)))
+    out.append(only("ROLL", "newest pair of take 6 one code off", case(lens, data=rd[:6] + [[v[:-1] + [v[-1] + 1] for v in rd[6]]])))
+    out.append(good("ROLL", "stale ring before the record", case(lens, data=[[[7] * 588 + v[588:] for v in ln] for ln in rd])))
+    out.append(only("ROLL", "take 5 with 4 whole pairs", case([1, 51, 52, 52, 1, 49, 67])))
     return all(out)
 
 
 def centre_rows_cases():
     """TRIGPOS / CENTRE of the centre_* lists: the wrap sits at the trigger element of take 1 (window sample = trigger
     index from row 0x50), take 0 shows it in column 150 of 300"""
-    def pk(zip_wrap_pair, wrap_sample):
-        # centre_peak_zip: take 0 = 300 ZIP (max, min) pairs (ratio 10) of a rising ramp with the wrap in pair
-        # `zip_wrap_pair`; take 1 = 500 raw PEAK (min, max) pairs of 1000 samples with the wrap inside the pair at
-        # sample `wrap_sample` (that pair = (bottom, top))
-        def code(k, at):
-            return 100 + k // 50 if k < at else -120 + (k - at) // 50
-        z = []
-        for p in range(300):
-            vals = [code(x, 10 * zip_wrap_pair) for x in range(10 * p, 10 * p + 10)]
-            z += [max(vals), min(vals)]
-        r = []
-        for p in range(500):
-            a, b = code(2 * p, wrap_sample + 1), code(2 * p + 1, wrap_sample + 1)
-            r += [min(a, b), max(a, b)] if 2 * p != wrap_sample else [-120, 127]
-        return [[z] * 2, [r] * 2]
+    def pk(late=0):
+        # centre_peak_zip: take 0 = 300 ZIP (max, min) pairs (ratio 10) of a rising ramp with the wrap in pair 150; take 1 =
+        # the ramp's own PEAK elements, its wrap 100 clocks into the element at window sample 500 + late
+        code = lambda k: 100 + k // 50 if k < 1500 else -120 + (k - 1500) // 50
+        z = [x for p in range(300) for x in (code(10 * p + 9), code(10 * p))]
+        return [[z] * 2, ramp_take(lst("centre_peak_zip"), 1, (1 << 19) - 100 - (500 + late) // 2 * 500)]
 
     def case(name, lbt, extra=()):
         specs = {name: (lst(name), lbt, {})}
@@ -250,9 +255,16 @@ def centre_rows_cases():
     out.append(damaged("TRIGPOS", "dual pass, trigger 5 samples late", case("centre_dual_pass", [[wrapped(300, 150)] * 2, [wrapped(1000, 505)] * 2])))
     out.append(damaged("CENTRE", "dual pass, no wrap in take 0", case("centre_dual_pass", [[wrapped(300, None)] * 2, [wrapped(1000, 500)] * 2])))
     out.append(damaged("TRIGPOS", "dual pass, no wrap in take 1", case("centre_dual_pass", [[wrapped(300, 150)] * 2, [wrapped(1000, None)] * 2])))
-    out.append(good("CENTRE", "peak zip, pair 150 / sample 500", case("centre_peak_zip", pk(150, 500))))
-    out.append(good("TRIGPOS", "peak zip, wrap pair at 500", case("centre_peak_zip", pk(150, 500))))
-    out.append(damaged("TRIGPOS", "peak zip, trigger 4 samples late", case("centre_peak_zip", pk(150, 504))))
+    out.append(good("CENTRE", "peak zip, pair 150 / sample 500", case("centre_peak_zip", pk())))
+    out.append(good("TRIGPOS", "peak zip, wrap pair at 500", case("centre_peak_zip", pk())))
+    out.append(damaged("TRIGPOS", "peak zip, trigger 4 samples late", case("centre_peak_zip", pk(4))))
+    # D2: no peak detection: the front end stores one sample of the interval twice; then the element order turned round
+    z, r = pk()
+    out.append(good("ORDER", "peak zip, take 1 = (min, max) of every interval", case("centre_peak_zip", pk())))
+    out.append(only("ORDER", "peak zip, both samples of every pair equal", case("centre_peak_zip", [
+        z, [[x for a in v[0::2] for x in (a, a)] for v in r]])))
+    out.append(damaged("ORDER", "peak zip, take 1 max first", case("centre_peak_zip", [
+        z, [[x for a, b in zip(v[0::2], v[1::2]) for x in (b, a)] for v in r]])))
     # hpos: trigger near the window's edges, take 1 starts 993 samples before the trigger / at it
     zref = [[wrapped(600, 300)] * 2, [wrapped(1000, 500)] * 2]
     rise = [(-120 + k // 50) for k in range(1000)]
@@ -264,6 +276,27 @@ def centre_rows_cases():
                                           "centre_dual_zip": (lst("centre_dual_zip"), zref, {})})[0]
     out.append(good("TRIGPOS", "hpos max, no wrap, floor = the zip floor", mx(rise)))
     out.append(damaged("TRIGPOS", "hpos max, a wrap inside the take", mx(wrapped(1000, 300))))
+    return all(out)
+
+
+def deep_cases():
+    """DEEP (deep32 DUAL, deep64 SINGLE: 25 clocks per sample, take 0 zipped, take 1 raw)"""
+    out = []
+    for name in ("deep32", "deep64"):
+        text = lst(name)
+        half = 16384 if name == "deep32" else 32768              # samples of half the ring
+
+        def case(splice=(None, None), edit=lambda v: v):
+            tk = [ramp_take(text, k, c, sp) for k, c, sp in ((0, 411445, splice[0]), (1, 236558, splice[1]))]
+            return lists_case("deep", {name: (text, [tk[0], [edit(v) for v in tk[1]]], {})})[0]
+        out.append(good("DEEP", name, case()))
+        # D3: the top address bit of the ring stuck: the older half of the window reads the samples half a ring later
+        mid = [trigger_index(r) for r in take_rows(text)]
+        out.append(only("DEEP", name + " older half from half a ring later", case([(m, half * 25) for m in mid])))
+        out.append(only("DEEP", name + " the same in take 0 alone", case([(mid[0], half * 25), None])))
+        out.append(only("DEEP", name + " the same in take 1 alone", case([None, (mid[1], half * 25)])))
+        out.append(only("DEEP", name + " one sample dropped in take 1", case(edit=lambda v: v[:900] + v[901:] + v[-1:])))
+        out.append(only("DEEP", name + " take 1 constant", case(edit=lambda v: [v[0]] * len(v))))
     return all(out)
 
 
@@ -815,8 +848,8 @@ def regmap_cases():
 def selftest(tmp):
     TMP[0] = tmp
     del TABLE[:]
-    ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), seg_rows_cases(), lane_rows_cases(),
-              tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
+    ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), deep_cases(), seg_rows_cases(),
+              lane_rows_cases(), tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
               noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases()])
     for r, label, o in TABLE:
         print("CASE %-9s %-5s %s" % (r, "ok" if o else "WRONG", label))

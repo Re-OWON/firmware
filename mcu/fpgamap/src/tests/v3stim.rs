@@ -106,7 +106,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     rl.extend([&roll_take[..], from_ref(&start_gap), &roll_take].concat());
     rl.extend([format!("W {:02x} 0000", crate::regs::addr::ROLL), gap.clone()]);
     rl.extend_from_slice(&roll_take);
-    // deep-depth (truth DEEP32 RATE + MONO): K32 dual (one ring, the whole store), one display
+    // deep-depth (truth.py row DEEP): K32 dual (one ring, the whole store), one display
     // take, then one raw record take of 2048 pops centred on element 16384 (a continuous ramp
     // across it, rate per the reload; the record centre = the trigger element)
     let k32 = Setup { depth: Depth::K32, ..base };
@@ -117,7 +117,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     for want in ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 50 fc00", "T 2048"] {
         assert!(d32.iter().any(|l| l == want), "K32 list: {want}");
     }
-    // deep-depth (truth DEEP64 RATE + MONO): K64 = CH1 only at 1 ms/div = 5 MSa/s packed SINGLE
+    // deep-depth (truth.py row DEEP): K64 = CH1 only at 1 ms/div = 5 MSa/s packed SINGLE
     // (reload 24) over the whole store; one display take, then one raw record take of 2048 samples
     // centred on sample 32768 (element 16384) = the record centre = the trigger element; two
     // samples in a FIFO word
