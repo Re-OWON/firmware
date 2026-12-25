@@ -96,7 +96,19 @@ def wrong_trees(tree):
         ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
         ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
     ]
+    results += input_trees(tree)
     return results
+
+
+def input_trees(tree):
+    """inputs: an included binary in a subfolder of drivers/src, and in a crate the bootloader links."""
+    out = []
+    for rel in ('mcu/drivers/src/msc/mount.rs', 'mcu/fat/src/write.rs', 'mcu/usbmsc/src/transport/bbb.rs'):
+        if not os.path.exists(os.path.join(tree, rel)):
+            continue
+        text = open(os.path.join(tree, rel)).read() + '\nstatic GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n'
+        out.append((f'inputs: include_bytes! in {rel}', wrong_tree(tree, 'inputs', {rel: text}) == 1))
+    return out
 
 
 def selftest(cg):

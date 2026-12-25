@@ -35,7 +35,8 @@ SEED_EXEMPT = [
 # scope-core (one source for both)
 LISTED_PATHS = {('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs')}
 # the source directories of the bootloader image and the only files its code may read at build time
-BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/drivers/src']
+# (the crates the bootloader links: fat, settings, usbd, usbmsc, drivers)
+BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/drivers/src', 'mcu/fat/src', 'mcu/settings/src', 'mcu/usbd/src', 'mcu/usbmsc/src']
 BOOT_INPUTS = ['include_str!("reset_stub.S")', '(env!("OUT_DIR"), "/payload.rs")', '(env!("OUT_DIR"), "/app_region.rs")']
 # the classes of the comment-style count of the publish lint, with `docs/NN` read as the rule says:
 # docs/NN-<name>.md is a document name, a bare docs/NN is not
@@ -392,24 +393,31 @@ def check_paths():
 
 
 def check_inputs():
-    """The bootloader image reads project source only: in mcu/boot/src (tests apart) and mcu/drivers/src no
+    """The bootloader image reads project source only: in the crates it links (BOOT_INPUT_DIRS, tests apart) no
     `include_bytes!`, `.incbin`, `.include` or `#[path`, `include_str!` / `include!` only of the three listed inputs,
     and no build script in drivers (it could bring in bytes this check does not see)."""
     msgs = []
     if os.path.exists(os.path.join(ROOT, 'mcu', 'drivers', 'build.rs')):
         msgs.append('mcu/drivers/build.rs: a build script could bring in bytes this check does not see')
-    for top in BOOT_INPUT_DIRS:
-        for name in sorted(os.listdir(os.path.join(ROOT, top))):
-            rel = f'{top}/{name}'
-            if name.startswith('tests') or not os.path.isfile(os.path.join(ROOT, rel)):
-                continue                                # host tests are not in the image
-            for number, line in enumerate(text_of(rel).split('\n'), 1):
-                code = line.split('//')[0]
-                if 'include_bytes!' in code or '.incbin' in code or '.include' in code:
-                    msgs.append(f'{rel}:{number}: binary input')
-                if ('include_str!' in code or 'include!' in code) and not any(ok in code for ok in BOOT_INPUTS):
-                    msgs.append(f'{rel}:{number}: input not on the list')
-                if '#[path' in code:
+    for rel in rel_files(BOOT_INPUT_DIRS, ('.rs', '.S')):
+        if is_test_file(rel):
+            continue                                    # host tests are not in the image
+        regions = test_regions(rel) if rel.endswith('.rs') else []
+        lines = text_of(rel).split('\n')
+        start = 0
+        for number, line in enumerate(lines, 1):
+            here, start = start, start + len(line) + 1
+            code = line.split('//')[0]
+            if any(a <= here <= b for a, b in regions):
+                continue
+            if 'include_bytes!' in code or '.incbin' in code or '.include' in code:
+                msgs.append(f'{rel}:{number}: binary input')
+            if ('include_str!' in code or 'include!' in code) and not any(ok in code for ok in BOOT_INPUTS):
+                msgs.append(f'{rel}:{number}: input not on the list')
+            m = re.search(r'#\[path\s*=\s*"([^"]+)"', code)
+            if m:
+                target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1)))
+                if (rel, target) not in LISTED_PATHS and 'cfg(test)' not in lines[number - 2] and not is_test_file(target):
                     msgs.append(f'{rel}:{number}: module outside its crate')
     return msgs
 
