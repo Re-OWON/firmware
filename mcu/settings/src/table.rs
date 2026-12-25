@@ -87,7 +87,11 @@ pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: b
             }
             // Another size: made anew in the next round. A directory is not removed.
             Err(Error::BadFile) if write => {
-                if Volume::mount(disk).is_ok_and(|vol| vol.remove(disk, buf, PATH).is_ok()) {
+                let removed = Volume::mount(disk).and_then(|vol| match vol.lookup(disk, PATH)? {
+                    Some(entry) => vol.remove(disk, buf, DIR, &entry),
+                    None => Err(fat::Error::NotFound),
+                });
+                if removed.is_ok() {
                     continue;
                 }
             }

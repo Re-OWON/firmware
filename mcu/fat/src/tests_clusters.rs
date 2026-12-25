@@ -76,7 +76,10 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
             v.write_block_at(&mut m, TABLE_PATH, &t, 0, &[0; SECTOR]),
             Err(Error::Protected)
         );
-        assert_eq!(v.remove(&mut m, &mut buf, TABLE_PATH), Err(Error::Protected));
+        assert_eq!(
+            crate::test_support::remove_path(&v, &mut m, &mut buf, TABLE_PATH),
+            Err(Error::Protected)
+        );
         write_all(&mut Unlocked(&mut m), &v, TABLE_PATH, &t, TABLE);
 
         let empty = free_runs(&mut m, &v);
@@ -101,8 +104,8 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
         fsck_clean(&name, &m.d[vol..]);
 
         // a file of the PC with a long name, in clusters that need not follow each other
-        v.remove(&mut m, &mut buf, "F1.BIN").unwrap();
-        v.remove(&mut m, &mut buf, "F3.BIN").unwrap();
+        crate::test_support::remove_path(&v, &mut m, &mut buf, "F1.BIN").unwrap();
+        crate::test_support::remove_path(&v, &mut m, &mut buf, "F3.BIN").unwrap();
         let data = content(77, 5 * cluster + 9);
         let (img, src) = (tmp(&name, &m.d[vol..]), tmp(&format!("{name}_src"), &data));
         let out = Command::new("mcopy")
@@ -141,7 +144,7 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
         fsck_clean(&name, &m.d[vol..]);
 
         for file in ["F0.BIN", "F2.BIN", "F4.BIN", "F5.BIN", "AFILEO~1.TXT", "LOG.CSV"] {
-            v.remove(&mut m, &mut buf, file).unwrap();
+            crate::test_support::remove_path(&v, &mut m, &mut buf, file).unwrap();
         }
         assert_eq!(free_runs(&mut m, &v), empty, "every cluster is free again");
 
@@ -157,7 +160,7 @@ fn works(name: &str, sectors: usize, args: &[&str]) {
         let last = format!("SYSTEM/N{}", files - 1);
         assert_eq!(mtype(&name, &m.d[vol..], &last).len(), 1);
         fsck_clean(&name, &m.d[vol..]);
-        v.remove(&mut m, &mut buf, &last).unwrap();
+        crate::test_support::remove_path(&v, &mut m, &mut buf, &last).unwrap();
         assert_eq!(v.lookup(&mut m, &last), Ok(None));
         assert_eq!(read_all(&mut m, &v, TABLE_PATH), TABLE);
         fsck_clean(&name, &m.d[vol..]);

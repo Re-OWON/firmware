@@ -337,7 +337,7 @@ fn seal(mut plain: Vec<u8>) -> Vec<u8> {
 pub(crate) fn copy(unit: &Unit, name: &str, bytes: &[u8]) {
     let mut disk = fat::test_support::MemDisk::new(unit.0.borrow().drive.clone());
     let volume = Volume::mount(&mut disk).unwrap();
-    let _ = volume.remove(&mut disk, &mut [0; SECTOR], name);
+    let _ = fat::test_support::remove_path(&volume, &mut disk, &mut [0; SECTOR], name);
     let file =
         volume.create_len(&mut disk, &mut [0; SECTOR], "", name, bytes.len() as u32).unwrap();
     let at = volume.data as usize + (file.cluster as usize - 2) * SECTOR;

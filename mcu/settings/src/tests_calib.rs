@@ -343,7 +343,7 @@ fn second_failure_is_returned_once() {
     let mut by_hand = EndMarks(d.copy_image());
     by_hand.0.d.copy_from_slice(&d.d);
     let v = Volume::mount(&mut by_hand).unwrap();
-    v.remove(&mut by_hand, &mut buf, CALIB).unwrap();
+    fat::test_support::remove_path(&v, &mut by_hand, &mut buf, CALIB).unwrap();
     assert!(
         fixed_file::open(
             &mut by_hand,

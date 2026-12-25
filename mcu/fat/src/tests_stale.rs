@@ -177,7 +177,7 @@ fn what_the_pc_wrote_after_a_refused_write_stays() {
         ("replace", "OLD.CSV", |c, v, b| {
             v.replace_len(c, b, "OLD.CSV", 5 * SECTOR as u32).map(drop)
         }),
-        ("remove", "OLD.CSV", |c, v, b| v.remove(c, b, "OLD.CSV")),
+        ("remove", "OLD.CSV", |c, v, b| crate::test_support::remove_path(v, c, b, "OLD.CSV")),
     ];
     let mut buf = [0u8; SECTOR];
     let start = start(crate::test_drive::drive(), 0);

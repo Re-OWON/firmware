@@ -195,7 +195,7 @@ fn host_changes_mid_save(passes: usize, host: impl FnOnce(&mut Ram, u16)) {
 fn host_file(d: &mut Ram, name: &str, len: u32, fill: u8) {
     let v = Volume::mount(d).unwrap();
     let mut s = [0u8; fat::SECTOR];
-    let _ = v.remove(d, &mut s, name);
+    without(d, name);
     let e = v.create_len(d, &mut s, "", name, len).unwrap();
     for c in 0..len.div_ceil(SECTOR) {
         v.write_block_at(d, name, &e, c, &[fill; fat::SECTOR]).unwrap();

@@ -9,7 +9,7 @@
 //! file of new and old blocks has no header. After a power cut the drive holds: before the first
 //! write the older picture; from then on to the last block a file no viewer opens; within the last
 //! block the new picture, at worst without its lowest rows. A save that ends early removes a file
-//! it wrote to in the first granted lend (`fat::Partial::remove`: a file the host put under the
+//! it wrote to in the first granted lend (`Partial::remove`: a file the host put under the
 //! name meanwhile stays), after the outcome note; one it did not write to yet stays.
 
 // A failed new file would be full size over stale clusters, hence the removal. The SPI0 flash is
@@ -17,6 +17,7 @@
 // the drive (`Lend`) and the FPGA bus (host tests tests/shot.rs); fw shot_io.rs passes
 // drive::Drive, FpgaBus and the read-out arbiter.
 
+use crate::partial::Partial;
 use crate::{FileResult, Lend, LendDeadline, Outcome, SaveTail};
 use fat::{Entry, Sector, Volume};
 use fpgamap::readout::{Claim, Holder, ReadOut};
@@ -92,7 +93,7 @@ impl ShotIo {
     /// The picture file while it is not whole: a new one from its creation to its last cluster (or
     /// its removal), an
     /// older one of that name from the first cluster written over it.
-    pub(crate) fn unfinished(&self) -> Option<(fat::Partial, &'static str)> {
+    pub(crate) fn unfinished(&self) -> Option<Partial> {
         let o = match &self.phase {
             Phase::Open(o)
                 if (u32::from(!o.created)..FILE_CLUSTERS)
@@ -103,13 +104,13 @@ impl ShotIo {
             Phase::Remove(o) => o,
             _ => return None,
         };
-        Some((fat::Partial { volume: o.volume, entry: o.entry, old: 0 }, o.name))
+        Some(Partial { volume: o.volume, entry: o.entry, old: 0 })
     }
 
     /// `FileSave::cut` of the screenshot: the power drops or the scope restarts.
     pub fn cut(&self, drive: &mut impl Lend) {
-        if let Some((file, name)) = self.unfinished() {
-            crate::remove_unfinished(drive, &file, name);
+        if let Some(file) = self.unfinished() {
+            crate::remove_unfinished(drive, &file);
         }
     }
 
@@ -243,8 +244,7 @@ impl ShotIo {
     fn remove(&mut self, o: Open, drive: &mut impl Lend) {
         if drive.present() {
             let lent = drive.lend(|d, sector: &mut Sector| {
-                let _ = fat::Partial { volume: o.volume, entry: o.entry, old: 0 }
-                    .remove(d, sector, o.name); // an error: FAT consistent (lost clusters at worst, fsck)
+                let _ = Partial { volume: o.volume, entry: o.entry, old: 0 }.remove(d, sector); // an error: FAT consistent (lost clusters at worst, fsck)
             });
             if lent.is_err() {
                 return;

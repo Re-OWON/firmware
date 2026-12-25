@@ -2,7 +2,7 @@
 //! by fsck.fat -n (dosfstools) after start, after each flush, after stop, and after a cut at every write step (the
 //! drive's write sequence recorded, the image rebuilt from each prefix of it); the file read back with mtools.
 extern crate std;
-use super::{Ram, ram};
+use super::{Ram, delete, ram};
 use crate::log::{LOG_BLOCKS, LogPass, LogWriter, PENDING, Push};
 use crate::logger::{LogSource, header};
 use crate::{FileResult, LEND_DEADLINE_MS, Lend, NotLent, SECTOR};
@@ -313,9 +313,7 @@ fn log_takes_the_largest_free_run_and_ends_full() {
     let mut d = rec();
     let files = fill(&mut d.ram, 10);
     assert!(files > 5);
-    let v = Volume::mount(&mut d.ram).unwrap();
-    let mut s = [0u8; fat::SECTOR];
-    v.remove(&mut d.ram, &mut s, "FILL3.BIN").unwrap(); // the only free run: 10 clusters
+    delete(&mut d.ram, "FILL3.BIN"); // the only free run: 10 clusters
     let mut w = LogWriter::new();
     assert_eq!(start(&mut w, &mut d), 10 * SECTOR);
     let mut log = vec![];
@@ -342,9 +340,7 @@ fn log_host_change_ends_log_stopped() {
     assert!(push(&mut w, &mut d, 0, &mut log));
     pending(&mut w, &mut d, 0);
     // the host deletes the file over USB
-    let v = Volume::mount(&mut d.ram).unwrap();
-    let mut s = [0u8; fat::SECTOR];
-    v.remove(&mut d.ram, &mut s, "LOG1.CSV").unwrap();
+    delete(&mut d.ram, "LOG1.CSV");
     let before = d.ram.d.clone();
     assert!(push(&mut w, &mut d, 1, &mut log));
     assert_eq!(
@@ -431,7 +427,7 @@ fn used_rec(programs: bool) -> Rec {
     for k in 0..e.size / SECTOR {
         v.write_block(&mut d.ram, "", &e, k, &[b'o'; fat::SECTOR]).unwrap();
     }
-    v.remove(&mut d.ram, &mut s, "OLD.TXT").unwrap();
+    delete(&mut d.ram, "OLD.TXT");
     d.programs = programs;
     d
 }

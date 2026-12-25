@@ -34,6 +34,7 @@ mod garbage_arb;
 mod log;
 mod logger;
 mod package;
+mod partial;
 mod refs;
 mod save;
 mod save_cut;
@@ -127,9 +128,16 @@ fn file(d: &mut Ram, name: &str) -> Option<Vec<u8>> {
 
 /// The name removed from the image, so a test starts without it.
 fn without(d: &mut Ram, name: &str) {
+    if file(d, name).is_some() {
+        delete(d, name);
+    }
+}
+
+/// The host deletes the root file `name`.
+fn delete(d: &mut Ram, name: &str) {
     let v = Volume::mount(d).unwrap();
-    let mut s = [0u8; fat::SECTOR];
-    let _ = v.remove(d, &mut s, name);
+    let e = v.lookup(d, name).unwrap().unwrap();
+    v.remove(d, &mut [0; fat::SECTOR], "", &e).unwrap();
     assert!(file(d, name).is_none());
 }
 
@@ -231,12 +239,16 @@ static TMP: AtomicU32 = AtomicU32::new(0);
 
 /// fsck.fat -n of the volume inside the drive image.
 fn fsck_clean(what: &str, d: &Ram) {
+    fsck_image(what, &d.d[VOL..]);
+}
+
+fn fsck_image(what: &str, volume: &[u8]) {
     let p = std::env::temp_dir().join(std::format!(
         "files_gaps_{}_{}.img",
         std::process::id(),
         TMP.fetch_add(1, Ordering::Relaxed)
     ));
-    std::fs::write(&p, &d.d[VOL..]).unwrap();
+    std::fs::write(&p, volume).unwrap();
     let out =
         Command::new("fsck.fat").arg("-n").arg(&p).output().expect("fsck.fat (dosfstools) missing");
     std::fs::remove_file(&p).unwrap();

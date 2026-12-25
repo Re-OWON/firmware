@@ -215,7 +215,7 @@ fn shot_failed_over_an_older_picture_removes_it_once_written_to() {
     }
 }
 
-/// C28-6: a file the USB host put under the name while the removal waited stays (fat::Partial::remove compares the
+/// C28-6: a file the USB host put under the name while the removal waited stays (Partial::remove compares the
 /// entry).
 #[test]
 fn shot_failed_new_file_removal_keeps_a_file_the_host_put_there() {
@@ -229,7 +229,7 @@ fn shot_failed_new_file_removal_keeps_a_file_the_host_put_there() {
     d.grants = None;
     let v = Volume::mount(&mut d).unwrap();
     let mut s = [0u8; fat::SECTOR];
-    v.remove(&mut d, &mut s, "IMAGE4.BMP").unwrap();
+    delete(&mut d, "IMAGE4.BMP");
     v.create_len(&mut d, &mut s, "", "IMAGE4.BMP", 100).unwrap();
     settle(&mut io, &mut b, &mut d);
     assert_eq!(file(&mut d, "IMAGE4.BMP").expect("the host's file stays").len(), 100);

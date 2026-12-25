@@ -52,7 +52,7 @@ pub fn finish_update<L: Lend>(
         let done = fpga_update::update(d, &volume, &file, &header, sector, flash);
         if matches!(done, Update::Equal | Update::Written) {
             // a file that stays is found equal and deleted at the next start
-            deleted = volume.remove(d, sector, FILE_NAME).is_ok();
+            deleted = volume.remove(d, sector, "", &file).is_ok();
         }
         Finish::Ours(done)
     });
