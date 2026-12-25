@@ -425,7 +425,8 @@ impl Fft {
     /// `self` at size `size` with the start bin rescaled (x N' / N) so the shown start frequency stays (within one bin).
     pub const fn with_points(mut self, size: Size) -> Fft {
         let (from, to) = (self.size.points(), size.points());
-        self.start_bin = (self.start_bin as u32 * to / from) as u16;
+        let start = self.start_bin as u32 * to / from;
+        self.start_bin = if start > u16::MAX as u32 { u16::MAX } else { start as u16 };
         self.size = size;
         self
     }
@@ -742,6 +743,11 @@ mod tests {
         let k16 = MenuItem::OnOff.with_option(f, 1);
         assert_eq!((k16.on, k16.size, k16.start_bin), (true, Size::K16, 3000));
         assert_eq!(range_milli_hz(&k16, r).0, range_milli_hz(&f, r).0);
+        // a start the console took above N / 2 (0..8191 for every size) must not wrap at x16
+        let k1 = Fft { size: Size::K1, zoom: 2, start_bin: 4096, ..Fft::default() };
+        let k16 = k1.with_points(Size::K16);
+        assert_eq!(shown_start_bin(&k16), shown_start_bin(&Fft { start_bin: u16::MAX, ..k16 }));
+        assert!(shown_start_bin(&k16) > 0);
         let k4 = Fft { size: Size::K4, start_bin: 100, ..Fft::default() };
         assert_eq!(
             (

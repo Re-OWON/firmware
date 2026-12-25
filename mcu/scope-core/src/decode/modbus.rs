@@ -206,7 +206,7 @@ impl Modbus {
     /// List held byte `k` (`Held`: 0 = the older one, 1 = the last) as it came.
     #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
     fn list_held(&self, list: &mut EntryList, k: usize) {
-        let kind = match self.n + k as u8 - 2 {
+        let kind = match self.n.saturating_add(k as u8) - 2 {
             0 => Kind::Device,
             1 => Kind::Command,
             _ => Kind::Data,
@@ -525,6 +525,17 @@ mod tests {
         d.feed_pops(&mut l, &p);
         d.finish(&mut l);
         (l.entries().to_vec(), l.seen())
+    }
+
+    /// 260 body bytes, no silence before the record ends: `n` saturates at 255 and `finish` lists
+    /// the held pair (a u8 sum of 255 + 1 overflowed: panic with overflow checks).
+    #[test]
+    fn body_longer_than_255_without_silence_lists_its_held_pair() {
+        let body: Vec<u8> = (0..260).map(|i| i as u8).collect();
+        let mut bits = vec![true; 50];
+        frame(&mut bits, &body, 0);
+        let (e, seen) = paged(&bits, 0);
+        assert!(seen > 64 && e.len() <= 64);
     }
 
     #[test]

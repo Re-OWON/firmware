@@ -830,8 +830,8 @@ pub fn trend_scaled(kind: Kind, raw: i64) -> i32 {
         Freq | Period | Rise | Fall | PosWidth | NegWidth => {
             (raw.saturating_add(500) / 1000).max(0)
         }
-        // ps -> ns, signed
-        Delay => raw / 1000,
+        // ps -> ns, signed, rounded half away from zero
+        Delay => raw.saturating_add(if raw < 0 { -500 } else { 500 }) / 1000,
         _ => raw,
     };
     crate::num::sat_i32(v)

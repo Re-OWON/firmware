@@ -614,7 +614,10 @@ impl Autoset {
     #[inline(always)]
     fn next_tb(&mut self, tb: u8, cm: &ChMeas) -> (u8, bool) {
         match cm.period_ps {
-            Some(p) => (fit_tb(p), true),
+            Some(p) => {
+                self.resume_tb = 0; // a period ends the flat look's way back
+                (fit_tb(p), true)
+            }
             None if self.pass == 1
                 && cm.level.flat()
                 && (TB_UNDERSAMPLED..=TB_DEFAULT).contains(&tb) =>
@@ -731,6 +734,18 @@ mod tests {
     extern crate std;
     use super::*;
     use crate::fe::VDIV_UV;
+
+    /// The way back of the flat look (`resume_tb`) ends with a pass that finds a period: a later
+    /// pass without one searches on from its own timebase, not from the flat pass's.
+    #[test]
+    fn a_period_ends_the_resume_of_the_flat_look() {
+        let mut a = Autoset::new();
+        a.pass = 1;
+        assert_eq!(a.next_tb(TB_DEFAULT, &sine(0, 0, None)), (TB_FAST, true));
+        a.pass = 2;
+        assert!(a.next_tb(TB_FAST, &sine(60, 0, Some(1_000_000))).1);
+        assert_eq!(a.next_tb(8, &sine(60, 0, None)), (11, true));
+    }
 
     fn sine(p2p: u8, mean_mc: i32, period_ps: Option<u64>) -> ChMeas {
         let half = (p2p / 2) as i8;

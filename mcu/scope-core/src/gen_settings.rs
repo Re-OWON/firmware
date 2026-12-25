@@ -561,6 +561,9 @@ impl GenSettings {
 
     /// Take a whole modulation (console `GEN MOD`); the levels as in `set_mod`.
     pub fn set_modulation(&mut self, m: GenMod) {
+        if self.kind == Kind::Dc {
+            return; // as set_mod_mode: DC has no modulation
+        }
         self.modulation = m;
         self.reclamp_f2();
     }
@@ -1235,6 +1238,11 @@ mod tests {
         s.set_mod_mode(ModMode::Fm);
         s.set_noise(5);
         assert_eq!((s.modulation.mode(), s.noise()), (ModMode::Off, 0));
+        // the console's whole-modulation take refuses it too
+        let mut m = *s.modulation();
+        m.set_mode(ModMode::Fm);
+        s.set_modulation(m);
+        assert_eq!(s.modulation.mode(), ModMode::Off);
         // modulation / noise set before DC go Off with the kind; they can be set again after leaving it
         let mut m = GenSettings::new();
         m.set_mod_mode(ModMode::Fm);
