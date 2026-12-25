@@ -98,6 +98,22 @@ def run(tree, *args, base='HEAD~1'):
     return subprocess.run(['python3', '-I', os.path.join(HERE, 'code_gate.py'), *args], capture_output=True, text=True, env=env)
 
 
+def merged_branch(repo, name, rel, text):
+    """On branch `name` (made from master at HEAD) commit `text` appended to `rel`, merge it into
+    master with --no-ff (the way main merges), check `name` out again: its tip is merged but not
+    on the first-parent line of master."""
+    git = ['git', '-C', repo, '-c', 'user.name=gate', '-c', 'user.email=gate@example.invalid']
+    subprocess.run(git + ['checkout', '-q', '-b', name], check=True)
+    subprocess.run(git + ['branch', '-f', 'master', 'HEAD'], check=True)
+    with open(os.path.join(repo, rel), 'a') as f:
+        f.write(text)
+    subprocess.run(git + ['add', '--', rel], check=True)
+    subprocess.run(git + ['commit', '-q', '-m', 'merged change'], check=True)
+    subprocess.run(git + ['checkout', '-q', 'master'], check=True)
+    subprocess.run(git + ['merge', '-q', '--no-ff', '-m', 'merge', name], check=True)
+    subprocess.run(git + ['checkout', '-q', name], check=True)
+
+
 def wrong_trees(tree):
     """The wrong trees of the 12-25 gate re-read (work/main/handback_1225_gate-reread.txt): exit 1."""
     small = open(os.path.join(tree, SMALL_RS)).read()
@@ -161,7 +177,8 @@ def sizes_row_trees(tree):
 
 
 def mcu_gate_trees(tree, top):
-    """mcu_gate.sh with BASE = HEAD is a FAIL with the GATE_BASE hint, never SKIP: on a clean tree and with one untracked file;
+    """mcu_gate.sh with BASE = HEAD (as argument) is a FAIL with the GATE_BASE hint, never SKIP:
+    on a clean tree and with one untracked file;
     a GATE_ROOT that is no git tree is a FAIL that says so."""
     clean = tempfile.mkdtemp(prefix='code_gate_clean_', dir=top)
     subprocess.run(['git', 'clone', '-q', tree, clean], check=True)
@@ -179,6 +196,20 @@ def mcu_gate_trees(tree, top):
     out.append(('mcu_gate: BASE = HEAD, one untracked file: FAIL with the GATE_BASE hint', rc == 1 and 'VERDICT mcu FAIL' in text and 'GATE_BASE' in text))
     rc, text = gate(export, 'HEAD')
     out.append(('mcu_gate: GATE_ROOT is no git tree: FAIL that says so', rc == 1 and 'no git tree' in text))
+    # no BASE argument, no GATE_BASE: a new branch (HEAD = master, on its first-parent line) with an
+    # uncommitted file that does not touch the register map is judged on that file = SKIP; the same
+    # state on a branch merged into master already is refused
+    git = ['git', '-C', clean, '-c', 'user.name=gate', '-c', 'user.email=gate@example.invalid']
+    subprocess.run(git + ['checkout', '-q', '-b', 'gate_new'], check=True)
+    subprocess.run(git + ['branch', '-f', 'master', 'HEAD'], check=True)
+    rc, text = gate(clean)
+    out.append(('mcu_gate: new branch, no BASE, one untracked file: SKIP', rc == 0 and 'VERDICT mcu SKIP' in text))
+    rc, text = gate(clean, 'master')
+    out.append(('mcu_gate: new branch, BASE argument given: refused as BASE = HEAD', rc == 1 and 'GATE_BASE' in text))
+    merged_branch(clean, 'gate_merged', SMALL_RS, '// merged\n')
+    rc, text = gate(clean)
+    out.append(('mcu_gate: merged branch, no BASE, one untracked file: FAIL with the GATE_BASE hint',
+                rc == 1 and 'VERDICT mcu FAIL' in text and 'GATE_BASE' in text))
     return out
 
 
@@ -241,7 +272,8 @@ def hot_list_trees(top):
 
 def branch_style_trees(tree):
     """check_style on a branch with no commit of its own (GATE_BASE not set, `master` at HEAD): the uncommitted files are judged,
-    good = exit 0, a wide comment line = that file named. On master itself it stays refused."""
+    good = exit 0, a wide comment line = that file named. On master itself and on a branch merged
+    into master already it stays refused."""
     git = ['git', '-C', tree, '-c', 'user.name=gate', '-c', 'user.email=gate@example.invalid']
     first = subprocess.run(git + ['symbolic-ref', '--short', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
     new = os.path.join(tree, 'mcu/dmm/src/gate_branch.rs')
@@ -254,9 +286,23 @@ def branch_style_trees(tree):
         got = run(tree, '--only', 'style', base=None)
         out.append((f'style: branch without own commit, uncommitted file: {what}',
                     got.returncode == rc and ('gate_branch.rs' in got.stdout + got.stderr) == named))
+    bad = os.path.join(tree, 'mcu/dmm/src/gate_branch_bad.rs')
+    open(bad, 'w').write('fn gate_branch_bad() {}\n// ' + 'x' * 120 + '\n')
+    open(new, 'w').write('fn gate_branch() {}\n')
+    got = run(tree, '--only', 'style', base=None)
+    out.append(('style: branch without own commit, one good and one bad uncommitted file: only the bad one is named',
+                got.returncode == 1 and 'gate_branch_bad.rs' in got.stdout + got.stderr and 'gate_branch.rs' not in got.stdout + got.stderr))
+    os.rename(bad, bad + '.off')
     subprocess.run(git + ['checkout', '-q', 'master'], check=True)
     out.append(('style: master at HEAD, no GATE_BASE, uncommitted good file: refused', run(tree, '--only', 'style', base=None).returncode == 1))
     os.rename(new, new + '.off')
+    # a branch merged into master with --no-ff, a fault in its commit, one good untracked file:
+    # refused (not the good file alone); in a clone, so that master of the tree under test stays put
+    clone = tempfile.mkdtemp(prefix='code_gate_merged_', dir=os.path.dirname(tree))
+    subprocess.run(['git', 'clone', '-q', tree, clone], check=True)
+    merged_branch(clone, 'gate_merged', SMALL_RS, '// ' + 'x' * 120 + '\n')
+    open(os.path.join(clone, 'mcu/dmm/src/gate_branch.rs'), 'w').write('fn gate_branch() {}\n')
+    out.append(('style: merged branch with a fault, no GATE_BASE, one good untracked file: refused', run(clone, '--only', 'style', base=None).returncode == 1))
     subprocess.run(git + ['checkout', '-q', first], check=True)
     return out
 

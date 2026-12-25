@@ -595,6 +595,13 @@ def renamed_paths(rev):
     return moved
 
 
+def on_first_parent_line(head):
+    """True if `head` is on the first-parent line of master: the commit a new branch is made
+    from is; the tip of a branch merged with --no-ff is not (the second parent of the merge)."""
+    r = subprocess.run(['git', '-C', ROOT, 'rev-list', '--first-parent', DEFAULT_BASE], capture_output=True, text=True)
+    return r.returncode == 0 and head in r.stdout.split()
+
+
 def check_style():
     """The comment-style classes (lint.py --style) per file: no file ends with more hits than at the branch point."""
     rev, prefix = branch_point()
@@ -605,8 +612,9 @@ def check_style():
     dirty = subprocess.run(['git', '-C', ROOT, 'status', '--porcelain', '--', '.'], capture_output=True, text=True).stdout.strip()
     branch = subprocess.run(['git', '-C', ROOT, 'symbolic-ref', '--short', '-q', 'HEAD'], capture_output=True, text=True).stdout.strip()
     # a branch with no commit of its own yet (the gate runs before the first commit) is judged on
-    # its uncommitted changes against HEAD; master with commits is told from it by the branch name
-    own_work = dirty and 'GATE_BASE' not in os.environ and branch and branch != DEFAULT_BASE
+    # its uncommitted changes against HEAD; master with commits is told from it by the branch name,
+    # a branch that is merged already (its tip is not on master's first-parent line) by its place
+    own_work = dirty and 'GATE_BASE' not in os.environ and branch and branch != DEFAULT_BASE and on_first_parent_line(head)
     if rev == head and not own_work:
         # with a dirty tree the commits of the branch go uncompared too (only the uncommitted
         # files differ from the base), so a dirty tree is no way around the hint
