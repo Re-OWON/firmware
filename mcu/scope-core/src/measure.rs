@@ -802,7 +802,7 @@ mod tests {
             low: Sums { sum: 1, count: n },
             rise: wide,
             fall: wide,
-            missed: None,
+            no_period: None,
         };
         let u = Update {
             levels: l,
@@ -870,7 +870,7 @@ mod tests {
             low: st(60, 4),
             rise: st(2, 4),
             fall: st(2, 4),
-            missed: None,
+            no_period: None,
         };
         let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[1].range as usize]);
@@ -947,7 +947,7 @@ mod tests {
             low: st(60, 4),
             rise: st(2, 4),
             fall: st(2, 4),
-            missed: None,
+            no_period: None,
         };
         let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
         let vdiv = 2_000_000u64; // the unit: 2 V per math division (Add / Sub at the probe tip)
@@ -1044,7 +1044,7 @@ mod tests {
             codes[2 * at + 1] = top;
             let u = record_update(&codes, true, Some(rm));
             assert_as_taken(&u, &format!("pulse {top} at {at} over running mean {rm}"));
-            let missed = u.timing.and_then(|t| t.missed);
+            let missed = u.timing.and_then(|t| t.missed());
             assert!(missed.is_none_or(|m| !m.throughout), "{missed:?}");
         }
     }

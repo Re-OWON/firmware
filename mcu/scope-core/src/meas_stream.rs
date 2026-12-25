@@ -26,9 +26,8 @@ pub struct TimingResult {
     pub low: Sums,
     pub rise: Sums,
     pub fall: Sums,
-    /// The pairs of a PEAK record tell that cycles are missing between the edges
-    /// (`PairEdges::missed`); None in a record without pairs.
-    pub missed: Option<MissedCycles>,
+    /// The edges tell that their mean distance is no period; None = nothing speaks against it.
+    pub no_period: Option<NoPeriod>,
 }
 
 impl TimingResult {
@@ -37,30 +36,44 @@ impl TimingResult {
         ((self.last_rise - self.first_rise).max(0) as u64, u64::from(self.rising).saturating_sub(1))
     }
 
+    /// What the pairs of a PEAK record tell of missed cycles.
+    pub fn missed(&self) -> Option<MissedCycles> {
+        match self.no_period {
+            Some(NoPeriod::Missed(missed)) => Some(missed),
+            _ => None,
+        }
+    }
+
     /// Whole cycles are missing between the edges, so the count is too low and the widths are too
     /// long. The pairs of a PEAK record tell it (`missed`). Without pairs it is so below 2.3 steps
     /// per period: near two some cycles stay inside the hysteresis band (a sine of 2.08 steps
     /// reads 2.27). False with fewer than two rising edges in a record without pairs: there is no
     /// period to judge, and the width of a single pulse is right.
+    #[inline(never)]
     fn misses_cycles(&self) -> bool {
         let (span, periods) = self.rise_span();
-        self.missed.is_some() || span * 10 < periods * 23 * SUB as u64
+        self.missed().is_some() || span * 10 < periods * 23 * SUB as u64
     }
 
-    /// Time from the first to the last rising edge (1/256 steps, > 0) and the number of periods in it (>= 1).
-    /// None with fewer than two rising edges or with missed cycles.
+    /// Time from the first to the last rising edge (1/256 steps, > 0) and the periods in it (>= 1).
+    /// None with fewer than two rising edges, with missed or with uneven cycles.
     pub fn periods(&self) -> Option<(u64, u64)> {
-        Some(self.rise_span()).filter(|&(_, periods)| periods > 0 && !self.misses_cycles())
+        Some(self.rise_span()).filter(|&(_, periods)| periods > 0 && self.has_widths())
     }
 
-    /// The widths of the high parts; None with missed cycles.
+    /// The mean widths are those of the signal: no missed and no uneven cycles.
+    fn has_widths(&self) -> bool {
+        self.no_period.is_none() && !self.misses_cycles()
+    }
+
+    /// The widths of the high parts; None with missed or uneven cycles.
     pub fn high_widths(&self) -> Option<Sums> {
-        (!self.misses_cycles()).then_some(self.high)
+        self.has_widths().then_some(self.high)
     }
 
-    /// The widths of the low parts; None with missed cycles.
+    /// The widths of the low parts; None with missed or uneven cycles.
     pub fn low_widths(&self) -> Option<Sums> {
-        (!self.misses_cycles()).then_some(self.low)
+        self.has_widths().then_some(self.low)
     }
 
     /// The 10 % to 90 % times of the rising edges; None with missed cycles (the pairs tell of
@@ -84,8 +97,8 @@ impl TimingResult {
     /// for a width that is no time in a record (negative, or past u32).
     pub fn duty_permille(&self) -> Option<u32> {
         let mean = |widths: Sums| u32::try_from(widths.mean()?).ok().map(u64::from);
-        let (h, l) = (mean(self.high_widths()?)?, mean(self.low_widths()?)?);
-        (h + l > 0).then(|| ((h * 1000 + (h + l) / 2) / (h + l)) as u32)
+        let (h, l) = (mean(self.high)?, mean(self.low)?);
+        (h + l > 0 && !self.misses_cycles()).then(|| ((h * 1000 + (h + l) / 2) / (h + l)) as u32)
     }
 }
 
@@ -253,6 +266,15 @@ fn toward(rising: bool, v: i16) -> i16 {
     if rising { v } else { -v }
 }
 
+/// Why the edges of a record give no period.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPeriod {
+    /// Cycles are missing between them (`PairEdges::missed`).
+    Missed(MissedCycles),
+    /// Noise makes them uneven (`LongHighs::judge_edges`). The duty holds: it adds to both widths.
+    Uneven,
+}
+
 /// A PEAK record in which cycles are missing between the edges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MissedCycles {
@@ -335,6 +357,8 @@ struct LongHighs {
     count: u32,
     first: i32,
     last: i32,
+    /// Sum of the squares of the times between these edges.
+    squares: u64,
     /// The high time of the record up to `first` and up to `last`, short parts included.
     high_to_first: i32,
     high_to_last: i32,
@@ -343,6 +367,13 @@ struct LongHighs {
 /// See `LongHighs`. With 4 a noisy square of a few codes loses right periods: single samples that
 /// noise takes to the other side split its high parts into halves and quarters.
 const NOISE_WIDTH: i32 = 6;
+
+/// The square of a time in a record (< 2^24): the squares of all times between its edges add up to
+/// less than 2^48.
+#[inline(always)]
+fn square(t: i32) -> u64 {
+    (i64::from(t) * i64::from(t)) as u64
+}
 
 impl LongHighs {
     /// The high part of `width` that begins at `rise`, after the time `high` of all high parts
@@ -358,6 +389,9 @@ impl LongHighs {
             if self.count == 0 {
                 self.first = rise;
                 self.high_to_first = high;
+                self.squares = 0;
+            } else {
+                self.squares += square(rise - self.last);
             }
             self.last = rise;
             self.high_to_last = high;
@@ -385,6 +419,8 @@ pub struct Timing {
     pair_min: Option<i16>,
     pair_edges: PairEdges,
     long_highs: LongHighs,
+    /// Sum of the squares of the times between the rising edges, all of them.
+    squares: u64,
     /// `zone_thresholds(lv)`: the zone fast path of `add_samples`.
     th: [i16; 7],
 }
@@ -459,6 +495,7 @@ impl Timing {
             pair_min: None,
             pair_edges: PairEdges::default(),
             long_highs: LongHighs::default(),
+            squares: 0,
             th: zone_thresholds(&lv),
         }
     }
@@ -740,6 +777,8 @@ impl Timing {
         if rising {
             if self.r.rising == 0 {
                 self.r.first_rise = i64::from(t);
+            } else {
+                self.squares += square(t - self.r.last_rise as i32);
             }
             self.r.last_rise = i64::from(t);
             self.r.rising += 1;
@@ -753,8 +792,8 @@ impl Timing {
         self.close(true, self.prev);
         self.close(false, self.prev);
         // judged by the widths of all parts, those of noise too
-        self.r.missed = self.pair_edges.missed(&self.r, self.k);
-        self.long_highs.replace_noise_edges(self.lv.hyst, &mut self.r);
+        self.r.no_period = self.pair_edges.missed(&self.r, self.k).map(NoPeriod::Missed);
+        self.long_highs.judge_edges(self.lv.hyst, self.squares, &mut self.r);
         self.r
     }
 }
@@ -1043,6 +1082,56 @@ mod tests {
     fn noisy_sine_of_peak_pairs_shows_its_widths_and_duty() {
         let missed = noisy_sine_widths_missed(|f| peak_record(4000, f).1);
         assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// Sines of `amp` codes, with that noise, that show a wrong period or a width without one. From
+    /// 100 steps per period on: noise cuts a faster one into fewer parts, a wrong mean can pass.
+    fn drowned_sines_shown(
+        amp: f64,
+        time: impl Fn(&dyn Fn(f64) -> f64) -> TimingResult,
+    ) -> Vec<String> {
+        let mut wrong = Vec::new();
+        for period in [100.0, 170.0, 300.0, 520.0, 900.0] {
+            let sine = |t: f64| (amp * (2.0 * PI * t / period).sin()).round();
+            let t = time(&|t| sine(t) + noise_of_4_codes(t as usize));
+            let widths = t.high_widths().is_some() || t.low_widths().is_some();
+            match shown(&t) {
+                Some(got) if (got - period).abs() > 0.02 * period => {
+                    wrong.push(format!("period {period}: {got:.1}"));
+                }
+                None if widths => wrong.push(format!("period {period}: only widths")),
+                _ => {}
+            }
+        }
+        wrong
+    }
+
+    /// Noise as large as the sine makes edges at any time: no period and no width is shown.
+    #[test]
+    fn sine_as_small_as_its_noise_shows_no_wrong_period() {
+        let wrong = drowned_sines_shown(4.0, |f| {
+            let x: Vec<i8> = (0..4000).map(|n| f(f64::from(n)) as i8).collect();
+            measure(&x).1.unwrap()
+        });
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// The same as PEAK records, whose pairs halve the noise: a sine of 3 codes.
+    #[test]
+    fn sine_of_peak_pairs_as_small_as_its_noise_shows_no_wrong_period() {
+        let wrong = drowned_sines_shown(3.0, |f| peak_record(4000, f).1);
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// The bits of a data line are uneven, but its edges swing from 10 % to 90 %: with noise too,
+    /// it keeps its mean period and its widths.
+    #[test]
+    fn noisy_data_line_keeps_its_mean_period() {
+        let bit = |i: u32| i.wrapping_mul(0x9e37_79b9) >> 31 == 1;
+        let x: Vec<i8> =
+            (0..N).map(|n| if bit(n as u32 / 25) { 10 } else { -10 } + noise(n)).collect();
+        let t = measure(&x).1.unwrap();
+        assert!(shown(&t).is_some() && t.high_widths().is_some(), "{t:?}");
     }
 
     /// The short pulses of a pulse train swing from 10 % to 90 %: they are edges of the signal, not
@@ -1992,7 +2081,7 @@ mod tests {
 
     /// The Debug text of a `TimingResult` as recorded before its `pairs` field existed.
     fn without_pairs_field(text: String) -> String {
-        text.replace(", missed: None", "")
+        text.replace(", no_period: None", "")
     }
 
     /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048 and 333)

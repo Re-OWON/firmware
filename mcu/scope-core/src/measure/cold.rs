@@ -58,7 +58,7 @@ impl Update {
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
     pub(super) fn longest_period_ps(&self, rate_milli_sps: u64) -> Option<u64> {
-        let missed = || self.timing?.missed.filter(|m| m.throughout);
+        let missed = || self.timing?.missed().filter(|m| m.throughout);
         self.period_ps(rate_milli_sps).or_else(|| {
             let steps = missed()?.longest_period(self.levels.n);
             sub_steps_ps(i64::from(steps) * SUB, rate_milli_sps)
@@ -90,7 +90,7 @@ impl Update {
         let l = &self.levels;
         let (n, pkpk) = (l.n.max(1), i64::from(l.pkpk().max(1)) * 1000);
         let end = i64::from(n) * SUB;
-        let (period, edges) = match (timing.missed, timing.periods()) {
+        let (period, edges) = match (timing.missed(), timing.periods()) {
             (Some(m), _) if m.throughout => {
                 let period = i64::from(m.longest_period(n)) * SUB;
                 (period, pkpk * i64::from(m.crossed) / i64::from(n))

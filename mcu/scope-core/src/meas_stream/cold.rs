@@ -30,6 +30,11 @@ const NOISE_HYST: i16 = 16;
 /// long part is one with missed edges, and the short ones are right.
 const NOISE_LONGEST: i32 = 12 * SUB32;
 
+/// Times between edges with a relative variance above 1 / 15 (a deviation of 26 % of their mean)
+/// are those of noise, or of cycles that noise hides. Below, a square of 2.3 steps per period
+/// passes, whose edges are 2 or 3 steps apart.
+const EVEN_VARIANCE: u64 = 15;
+
 impl LongHighs {
     /// Counts the rising edges of the long high parts only, when `r` holds edges made by noise:
     /// there are short high parts, and they do not swing from 10 % to 90 % as those of a pulse
@@ -37,16 +42,21 @@ impl LongHighs {
     /// The widths are then the high and the low time per period between the first and the last of
     /// these edges: at a slow edge noise makes as much high time as low time. A long part longer
     /// than that period holds missed edges; the widths stay those of all parts.
+    /// Then judges the times between the edges that count, `squares` = the sum of the squares of
+    /// those between all edges: `NoPeriod::Uneven`.
     // Use: once per record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
-    pub(super) fn replace_noise_edges(&self, hyst: i16, r: &mut TimingResult) {
-        if hyst < NOISE_HYST
-            && self.longest >= NOISE_LONGEST
+    pub(super) fn judge_edges(&self, hyst: i16, mut squares: u64, r: &mut TimingResult) {
+        if hyst >= NOISE_HYST {
+            return;
+        }
+        if self.longest >= NOISE_LONGEST
             && self.count >= 2
             && r.high.count > self.count
             && r.rise.count <= self.count + 1
         {
+            squares = self.squares;
             r.rising = self.count;
             r.first_rise = i64::from(self.first);
             r.last_rise = i64::from(self.last);
@@ -56,6 +66,15 @@ impl LongHighs {
                 r.high = Sums { sum: i64::from(high), count };
                 r.low = Sums { sum: i64::from(span - high), count };
             }
+        }
+        // n x squares = span^2 x (1 + relative variance). The edges of a pulse train or of data
+        // are uneven too, but they swing from 10 % to 90 %
+        let (span, n) = r.rise_span();
+        if r.no_period.is_none()
+            && u64::from(r.rise.count) * 4 < u64::from(r.rising) * 3
+            && squares / 16 * n * EVEN_VARIANCE > span * span / 16 * (EVEN_VARIANCE + 1)
+        {
+            r.no_period = Some(NoPeriod::Uneven);
         }
     }
 }

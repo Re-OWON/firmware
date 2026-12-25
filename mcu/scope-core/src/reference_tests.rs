@@ -220,6 +220,12 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
     };
     let rise = slopes(true);
     let (rises, high, low) = counted_edges(&edges, hyst, rise.count as usize);
+    // Below a hyst of 8 codes, and when fewer than 3/4 of these edges swing from 10 % to 90 %,
+    // noise made the times between them uneven: their variance is above 1/15 of their mean squared.
+    let gaps: Vec<i128> = rises.windows(2).map(|w| i128::from(w[1] - w[0])).collect();
+    let (n, sum) = (gaps.len() as i128, gaps.iter().sum::<i128>());
+    let variance_n2 = n * gaps.iter().map(|g| g * g).sum::<i128>() - sum * sum;
+    let noise = hyst < 16 && 4 * u64::from(rise.count) < 3 * rises.len() as u64;
     new_ms::TimingResult {
         rising: rises.len() as u32,
         first_rise: rises.first().copied().unwrap_or(0),
@@ -228,7 +234,7 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
         low,
         rise,
         fall: slopes(false),
-        missed: None,
+        no_period: (noise && 15 * variance_n2 > sum * sum).then_some(new_ms::NoPeriod::Uneven),
     }
 }
 
