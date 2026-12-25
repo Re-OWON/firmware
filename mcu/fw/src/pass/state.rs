@@ -161,7 +161,7 @@ pub(crate) struct AcqState {
     pub(crate) take_loop: app::take_loop::LoopRunner,
     /// The take loop starts no run on the DMM / GEN screen (a Self-cal lifts it)
     pub(in crate::pass) loop_hold: app::loophold::LoopHold,
-    /// `TakeRunTuning::defer_spread_us`, set by the console (`SHADOW SPREAD <us>`)
+    /// `TakeRunTuning::defer_spread_us`, fixed at boot
     #[cfg(feature = "debug-cmds")]
     pub(crate) defer_spread_us: u32,
     /// `TakeRunTuning::defer_mode`, set by the console (`SHADOW DEFER 0|1|2`)

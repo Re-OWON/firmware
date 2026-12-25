@@ -90,7 +90,6 @@ const HEADS: &[&str] = &[
     "SHADOW LOOP?",
     "SHADOWM?",
     "SHADOWR?",
-    "SHADOW SPREAD",
     "SHADOW CHAIN",
     "SHOT?",
     "SLEEPTEST",

@@ -523,14 +523,6 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(line(&mut c, b"SHADOW DEFER 3", end), Action::Reply(_)));
         assert!(matches!(
-            line(&mut c, b"SHADOW SPREAD 3000", end),
-            Action::TakeRun(TakeRunCmd::Spread(3000))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW SPREAD 12000", end),
-            Action::TakeRun(TakeRunCmd::Spread(12000))
-        ));
-        assert!(matches!(
             line(&mut c, b"SHADOW CHAIN", end),
             Action::TakeRun(TakeRunCmd::Chain(None))
         ));
@@ -543,20 +535,6 @@ fn every_command_maps_to_its_action() {
             Action::TakeRun(TakeRunCmd::Chain(Some(true)))
         ));
         for bad in [&b"SHADOW CHAIN 2"[..], b"SHADOW CHAIN x", b"SHADOW CHAIN "].into_iter() {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{}",
-                core::str::from_utf8(bad).unwrap()
-            );
-        }
-        for bad in [
-            &b"SHADOW SPREAD 2999"[..],
-            b"SHADOW SPREAD 100000",
-            b"SHADOW SPREAD x",
-            b"SHADOW SPREAD ",
-        ]
-        .into_iter()
-        {
             assert!(
                 matches!(line(&mut c, bad, end), Action::Reply(_)),
                 "{}",
@@ -1013,7 +991,7 @@ fn every_command_maps_to_its_action() {
     assert!(matches!(line(&mut c, b"DMM?", b'\r'), Action::Device(DeviceCmd::DmmRead)));
     assert!(matches!(line(&mut c, b"DMMUI?", b'\r'), Action::Device(DeviceCmd::DmmUi)));
     assert!(!matches!(line(&mut c, b"DMMUI", b'\r'), Action::Device(DeviceCmd::DmmUi)));
-    // DMMTX, DMMPAT, S1BUS? and the query form of SHADOW SPREAD had no user and are gone: unknown in every build
+    // DMMTX, DMMPAT, S1BUS? and SHADOW SPREAD (the set and the query form) had no user and are gone: unknown in every build
     for gone in [
         &b"DMMTX cc"[..],
         b"DMMTX 5",
@@ -1023,6 +1001,7 @@ fn every_command_maps_to_its_action() {
         b"S1BUS? 500",
         b"S1BUS?",
         b"SHADOW SPREAD",
+        b"SHADOW SPREAD 3000",
     ] {
         assert_eq!(
             reply_text(line(&mut c, gone, b'\r')),
@@ -1066,10 +1045,6 @@ fn numeric_arguments_are_range_checked() {
     // the one checked number parser: a value past u32 or a bound the old length cap implied is refused by its caller
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967295", b'\n')), b"ERR pixel 0..76784\r\n");
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967296", b'\n')), b"ERR pixel 0..76784\r\n");
-    assert_eq!(
-        reply_text(line(&mut c, b"SHADOW SPREAD 100000", b'\n')),
-        b"ERR SHADOW SPREAD [3000..99999]\r\n"
-    );
     assert_eq!(reply_text(line(&mut c, b"SHADOW CHAIN 2", b'\n')), b"ERR SHADOW CHAIN [0|1]\r\n");
     assert_eq!(reply_text(line(&mut c, b"GENZ -4097", b'\n')), b"ERR GENZ <-4096..4096>\r\n");
     assert!(matches!(

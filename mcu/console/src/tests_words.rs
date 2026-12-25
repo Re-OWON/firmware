@@ -179,8 +179,6 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
 const TAKE_RUN_AND_RECORD: &[Taken] = taken! {
     b"SHADOW" => TakeRun(TakeRunCmd::Start(None)),
     b"SHADOW DEFER 2" => TakeRun(TakeRunCmd::Defer(DeferMode::Overdue)),
-    b"SHADOW SPREAD 3000" => TakeRun(TakeRunCmd::Spread(3000)),
-    b"SHADOW SPREAD 99999" => TakeRun(TakeRunCmd::Spread(99_999)),
     b"SHADOW CHAIN" => TakeRun(TakeRunCmd::Chain(None)),
     b"SHADOW CHAIN 0" => TakeRun(TakeRunCmd::Chain(Some(false))),
     b"SHADOW CHAIN 1" => TakeRun(TakeRunCmd::Chain(Some(true))),
@@ -310,7 +308,6 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"SCAL HALF? 1 4 SWEEP 1", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]"),
     (b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>"),
     (b"SHADOW DEFER 3", b"ERR SHADOW DEFER <0|1|2>"),
-    (b"SHADOW SPREAD 2999", b"ERR SHADOW SPREAD [3000..99999]"),
     (b"SHADOW CHAIN 2", b"ERR SHADOW CHAIN [0|1]"),
     (b"SHADOW LOOP FFT 8 1 HANN RAW", b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>"),
 ];

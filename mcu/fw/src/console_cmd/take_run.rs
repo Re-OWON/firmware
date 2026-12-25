@@ -51,10 +51,6 @@ pub(super) fn console_take_run(
             acq.take_run_defer = mode;
             take_run_setting_reply(out, "DEFER", u32::from(mode.wire_code()));
         }
-        TakeRunCmd::Spread(us) => {
-            acq.defer_spread_us = us;
-            take_run_setting_reply(out, "SPREAD", acq.defer_spread_us);
-        }
         TakeRunCmd::Chain(on) => {
             if let Some(on) = on {
                 acq.compute_chain = on;

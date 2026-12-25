@@ -295,11 +295,6 @@ grammar! {
             [b' ', d] => Action::TakeRun(TakeRunCmd::Defer(scope_core::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
             _ => return None,
         },
-        SHADOW_SPREAD: number(
-            b"SHADOW SPREAD ",
-            crate::TAKE_RUN_SPREAD_MIN_US, 99_999,
-            b"ERR SHADOW SPREAD [3000..99999]",
-        ) => Action::TakeRun(TakeRunCmd::Spread(n)),
         SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::TakeRun(TakeRunCmd::Chain(None)),
         SHADOW_CHAIN_N: number(b"SHADOW CHAIN ", 0, 1, b"ERR SHADOW CHAIN [0|1]") =>
             Action::TakeRun(TakeRunCmd::Chain(Some(n == 1))),
