@@ -648,6 +648,15 @@ fn path_set_on_handler_error() {
     assert_eq!(t.errors(), [-108]);
 }
 
+/// A program that splits the reply at ';' must not take the second answer for the first query's.
+#[test]
+fn a_failed_query_keeps_its_empty_place_in_the_reply() {
+    let mut t = T::new();
+    t.d.scale = 7.0;
+    assert_eq!(t.run(":MEAS:FREQ? CH3;:CH1:SCAL?"), ";7\n");
+    assert_eq!(t.errors(), [-224]);
+}
+
 /// Binary replies (length prefix + samples) go out byte-exact, without ';' / '\n'.
 #[test]
 fn raw_binary_response() {
