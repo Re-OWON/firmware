@@ -420,6 +420,31 @@ fn a_replug_ends_the_session_and_the_suspend_is_counted_once() {
     assert!(r.disk.begin_write());
 }
 
+/// The bus driver reports the wake-up one poll before the reset: only a reset right after the
+/// wake-up belongs to the Suspend.
+#[test]
+fn a_reset_ends_the_session_only_right_after_the_wake_up() {
+    use UsbDeviceState::{Configured, Default, Suspend};
+    let cases: [(&[UsbDeviceState], bool); 5] = [
+        (&[Suspend, Configured, Default], true),
+        (&[Suspend, Configured, Suspend, Configured, Default], true),
+        (&[Suspend, Configured], false),
+        (&[Suspend, Configured, Configured, Default], false),
+        (&[Configured, Default], false),
+    ];
+    for (n, (states, ends)) in cases.into_iter().enumerate() {
+        let mut r = Rig::new(crate::test_drive::drive());
+        r.disk.begin_read();
+        fw_save(&mut r, "WAVE3.CSV");
+        for &state in states {
+            assert!(r.disk.mount.stale(), "case {n}: before the last state");
+            r.disk.bus_state(state);
+        }
+        assert_eq!(r.disk.mount.stale(), !ends, "case {n}");
+        assert_eq!(r.disk.begin_write(), ends, "case {n}");
+    }
+}
+
 /// The PC gives the drive a partition table and moves the volume up while the cable stays in: after
 /// its ALLOW the data start is the new one and TABLE.BIN is found and guarded there.
 #[test]
