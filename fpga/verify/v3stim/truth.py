@@ -253,10 +253,11 @@ def judge(dd):
                 load[f[:-4]] = pickle.load(fh)
     for a, want, got in regmap_check():
         row("REGMAP", "regmap_v3", False, "literal 0x%02X judged as %s, regmap_v3 row %s" % (a, want, got))
+    tops = sorted({d.get("top_sha") or "unknown" for d in load.values()})    # replayed top(s)
+    for name in [n for n, d in load.items() if any(t is None for t in d["takes"])]:
+        row("TAKES", name, False, "BAD take in pickle")      # no row below reads a list without its takes
+        del load[name]
     for name, d in load.items():
-        if any(t is None for t in d["takes"]):
-            row("TAKES", name, False, "BAD take in pickle")
-            continue
         if d["takes"]:
             bad = ["t%d: %s" % (k, w) for k, w in enumerate(words_judge(t) for t in d["takes"]) if w]
             row("WORDS", name, not bad, "; ".join(bad) or "%d takes, %d words" % (len(d["takes"]), sum(t["n"] for t in d["takes"])))
@@ -350,7 +351,7 @@ def judge(dd):
             ok = ok and all(abs(g / want - 1) <= 0.01 for g in got)
             det.append("take %d %s want %.3f" % (i + 1, ", ".join("%.3f" % g for g in got), want))
         row("APPLY", "k2_noarm", ok, "; ".join(det) or "takes %d != 3" % len(d["takes"]))
-    if "roll" in load and all(t is not None for t in load["roll"]["takes"]):
+    if "roll" in load:
         roll_row(load["roll"])
     for prefix, fn in FAMILIES:                   # the per-list families, in table order; lists of a family by name
         for name in sorted(n for n in load if n.startswith(prefix)):
@@ -359,10 +360,9 @@ def judge(dd):
         lane_row(load)
         lane_seq_row(load)
     p = sum(ROWS)
-    tops = sorted({d.get("top_sha") or "unknown" for d in load.values()})    # replayed top(s)
     print("VERDICT v3stim-truth %s rows=%d/%d top=%s" % (
         "PASS" if ROWS and p == len(ROWS) else "FAIL", p, len(ROWS), ",".join(tops) or "unknown"))
-    return p == len(ROWS)
+    return bool(ROWS) and p == len(ROWS)
 
 
 def centre_headers(text):
@@ -1746,7 +1746,8 @@ def bus_rows(name, d):
         fr = [(x + 0.5, b) for x, b in can_frames(data, n, t * spc, active)]
         tol = t / 4 * spc
     else:
-        fr = clocked_frames(data, clock, n, mode, cfg >> 8 & 1, SPI_REST_CLOCKS * spc)
+        falling = cfg >> 8 & 1 if mode == 2 else 0       # docs/46 row 0x48 [8] is the SPI clock edge; I2C samples at rising edges
+        fr = clocked_frames(data, clock, n, mode, falling, SPI_REST_CLOCKS * spc)
         tol = 2
     pattern, mask = (sum(w.get(r + k, 0) << 16 * k for k in range(4)) for r in (0x40, 0x44))
     msgs = [bus_message(bus, b, active) for _, b in fr]
@@ -1873,8 +1874,7 @@ def noise_rows(name, d):
 
 
 def centre_family(name, d, load):
-    if all(t is not None for t in d["takes"]):
-        centre_rows(name, d, load.get("centre_dual_zip"))
+    centre_rows(name, d, load.get("centre_dual_zip"))
 
 
 def row_family(name, d, load):
@@ -1941,6 +1941,7 @@ REG_ROWS = {
     0x50: "win_offset", 0x51: "zip_m1", 0x52: "win_words", 0x58: "cmd_take", 0x5A: "take_len", 0x5B: "cmd_rewindow",
     0x5C: "take_start", 0x5D: "take_ref", 0x5E: "record_fifo", 0x63: "shot_fifo", 0x80: "gen_on", 0x84: "gen_phase_lo",
     0x85: "gen_phase_mid", 0x86: "gen_phase_hi", 0x87: "gen_mode", 0x88: "gen_gain", 0x8A: "gen_burst_count",
+    0x8D: "cmd_gen_restart", 0xA8: "cmd_gen_apply", 0xA9: "cmd_gen_burst",
     0x8B: "gen_burst_period_lo", 0x8C: "gen_burst_period_hi", 0x8E: "gen_data", 0x8F: "gen_offset",
     0xA0: "ch_enable", 0xA1: "fe_ch1", 0xA2: "fe_ch2", 0xD0: "xy_on", 0xD1: "xy_off_ch1", 0xD2: "xy_scale_ch1", 0xD3: "xy_pos_ch1",
     0xD4: "xy_off_ch2", 0xD5: "xy_scale_ch2", 0xD6: "xy_pos_ch2",

@@ -21,6 +21,7 @@ import truth                                                     # noqa: E402
 from truth import *                                              # noqa: E402,F401,F403  (the row helpers judged here)
 from truth_ramp import ramp_take                                 # noqa: E402
 from truth_deep_cases import deep_clock, deep_phase_cases        # noqa: E402
+from truth_guard_cases import empty_dir_case, literal_cases, none_take_cases   # noqa: E402
 
 TMP = [None]
 TABLE = []          # (row, input, ok): the good input passes every row, the damaged one fails its row
@@ -845,6 +846,8 @@ def bus_rows_cases():
         ln = [[fe_code(w, g, (c >> 6) - 128) for c in code] for g in "ab"]
         return lists_case("bus", {name: (text, [ln], {})})[0]
     out = []
+    out.append(good("SERBUS", "ser_i2c with ser_cfg [8] set (the SPI clock edge: I2C samples at rising edges)", case(
+        "ser_i2c", text_fix=lambda t: t.replace("W 48 0050", "W 48 0150"))))
     for name in ("ser_can", "ser_i2c", "ser_spi"):
         out.append(good("SERBUS", name + " wanted message at the trigger", case(name)))
         out.append(damaged("SERBUS", name + " trigger 5 samples late", case(name, move=5)))
@@ -930,7 +933,7 @@ def regmap_cases():
     TABLE.append(("REGMAP", "good checked-in table", ok))
     bad = regmap_check({0x20: "sample_reload_hi", 0x21: "sample_reload_hi"}) == [(0x20, "sample_reload_hi", "sample_reload_lo")]
     TABLE.append(("REGMAP", "damaged renamed row", bad))
-    return ok and bad
+    return ok and bad and literal_cases(TABLE)
 
 
 def selftest(tmp):
@@ -939,7 +942,7 @@ def selftest(tmp):
     ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), deep_cases(), deep_phase_cases(lst, lists_case, good, only), seg_rows_cases(),
               lane_rows_cases(), tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
               noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases(),
-              top_sha_cases()])
+              top_sha_cases(), none_take_cases(lst, write_pkl, new_dir, TABLE), empty_dir_case(new_dir, TABLE)])
     for r, label, o in TABLE:
         print("CASE %-9s %-5s %s" % (r, "ok" if o else "WRONG", label))
     bad = [(r, label) for r, label, o in TABLE if not o]

@@ -1,0 +1,72 @@
+"""Self-test cases of the guards of truth.py judge() (split out of truth_selftest.py): a list whose replay gave no take, a
+directory without a pickle, and the register literals of truth.py against REG_ROWS. The helpers of truth_selftest.py are passed
+in (that module may run as __main__)."""
+import ast
+import contextlib
+import io
+import os
+
+import truth
+
+
+def none_take_cases(lst, write_pkl, new_dir, table):
+    """every checked-in list as a pickle whose takes are all None (the replay saw no READY): judge() prints a TAKES FAIL row
+    and its VERDICT FAIL line, and no row raises (a raise = no VERDICT line, the rows after it lost)"""
+    names = sorted(f[:-4] for f in os.listdir(os.path.join(os.path.dirname(os.path.abspath(truth.__file__)), "v3"))
+                   if f.endswith(".lst"))
+    bad = []
+    for name in names:
+        text = lst(name)
+        takes = [None] * len(truth.take_rows(text))
+        if not takes:                                # row_* lists read registers only: no take to lose
+            continue
+        dd = new_dir("none")
+        write_pkl(dd, name, text, takes)
+        truth.ROWS.clear()
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                verdict = truth.judge(dd)
+        except (TypeError, KeyError, IndexError, ValueError) as e:
+            bad.append("%s raised %s" % (name, type(e).__name__))
+            continue
+        rows = [ln.split()[1:4] for ln in buf.getvalue().splitlines() if ln.startswith("ROW ")]
+        if verdict or ["TAKES", name, "FAIL"] not in rows or " FAIL rows=" not in buf.getvalue().splitlines()[-1]:
+            bad.append("%s: TAKES FAIL row / VERDICT FAIL missing" % name)
+    table.append(("TAKES", "damaged every list with None takes: a FAIL row, no raise (%s)" % (bad[:3] or "%d lists" % len(names)),
+                  not bad and len(names) > 0))
+    return not bad and len(names) > 0
+
+
+def empty_dir_case(new_dir, table):
+    """a directory without a pickle: judge() returns False (the VERDICT line says FAIL rows=0/0)"""
+    truth.ROWS.clear()
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        verdict = truth.judge(new_dir("empty"))
+    ok = verdict is False and " FAIL rows=0/0" in out.getvalue()
+    table.append(("VERDICT", "damaged directory without a pickle: FAIL, exit 1", ok))
+    return ok
+
+
+def literal_cases(table):
+    """REG_ROWS names every register literal of truth.py: an index of the row dicts r / w / rows / now / applied, an argument
+    of .get() and the right side of `r == ...` (the gen_list loop), as the module comment promises"""
+    with open(truth.__file__) as fh:
+        tree = ast.parse(fh.read())
+    lits = {}
+
+    def add(node):
+        if isinstance(node, ast.Constant) and type(node.value) is int and node.value >= 0x10:
+            lits.setdefault(node.value, node.lineno)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and node.args:
+            add(node.args[0])
+        elif isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) \
+                and node.value.id in ("r", "w", "rows", "now", "applied"):
+            add(node.slice)
+        elif isinstance(node, ast.Compare) and isinstance(node.left, ast.Name) and node.left.id == "r":
+            add(node.comparators[0])
+    missing = sorted((hex(a), line) for a, line in lits.items() if a not in truth.REG_ROWS)
+    ok = not missing and len(lits) > 20
+    table.append(("REGMAP", "good every register literal of truth.py is a REG_ROWS key (%s)" % (missing or len(lits)), ok))
+    return ok
