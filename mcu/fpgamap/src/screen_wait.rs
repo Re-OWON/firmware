@@ -82,18 +82,19 @@ impl<'r> ScreenWait<'r> {
         };
         let same = same_record(&s, gen, setup, rec.gen);
         // a taken record comes with its claim (`start`)
-        let claim = self.claim.as_mut().filter(|_| same);
-        if let Some(claim) = claim.filter(|c| crate::window::ready(bus, c)) {
-            let part = screen_part(bus, &s, &rec, &mut self.at, claim)?;
-            self.taken = None;
-            let count = pop_codes(bus, &s, &rec, part, ch, claim);
-            return Some(Some(claim.view(count)));
-        }
-        if !same || ms.wrapping_sub(since) >= s.acq().ready_deadline_ms() {
+        let ready = same && self.claim.as_ref().is_some_and(|c| crate::window::ready(bus, c));
+        if !ready {
+            if same && ms.wrapping_sub(since) < s.acq().ready_deadline_ms() {
+                return None;
+            }
             self.abort(bus);
             return Some(None);
         }
-        None
+        let claim = self.claim.as_mut()?;
+        let part = screen_part(bus, &s, &rec, &mut self.at, claim)?;
+        self.taken = None;
+        let count = pop_codes(bus, &s, &rec, part, ch, claim);
+        Some(Some(claim.view(count)))
     }
 
     /// Releases a taken record (the message was dropped by a device clear, the deadline passed,
