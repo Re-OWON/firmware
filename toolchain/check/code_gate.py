@@ -34,8 +34,12 @@ SEED_EXEMPT = [
     ('allow', 'mcu/usbd/tests/model/mod.rs', 'shared test helper: each test uses its part'),
 ]
 # #[path] that leave their crate outside test code: (file, resolved target); fat builds the CRC of
-# scope-core (one source for both)
-LISTED_PATHS = {('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs')}
+# scope-core (one source for both). The two testdata rows are test code the check cannot see as
+# such: the parent declares the file `#[cfg(test)] mod` (app/src/lib.rs `command_tests`, fw
+# console_cmd/mod.rs `host_harness`); other production code that pulls in mcu/testdata fails
+LISTED_PATHS = {('mcu/fat/src/lib.rs', 'mcu/scope-core/src/crc.rs'),
+                ('mcu/app/src/command_tests/scpi_garbage.rs', 'mcu/testdata/garbage.rs'),
+                ('mcu/fw/src/console_cmd/host_harness.rs', 'mcu/testdata/arb_staircase.csv')}
 # the source directories of the bootloader image and the only files its code may read at build time
 # (the crates the bootloader links: fat, settings, usbd, usbmsc, drivers)
 BOOT_INPUT_DIRS = ['mcu/boot/src', 'mcu/drivers/src', 'mcu/fat/src', 'mcu/settings/src', 'mcu/usbd/src', 'mcu/usbmsc/src']
@@ -322,7 +326,18 @@ def check_sizes():
     listed = {(r[0], r[1], r[2]): int(r[3]) for r in rows if r[0] != 'exempt'}
     exempt = {(r[2], r[1]) for r in rows if r[0] == 'exempt'}
     msgs = []
-    for (kind, rel, name), n in sorted(measure().items()):
+    got = measure()
+    for (kind, rel, name), top in sorted(listed.items()):
+        # a row only goes down: its item is gone or back under the general limit (remove the
+        # row), or smaller than listed (lower the row); --write-sizes writes the measured values
+        if (kind, rel) in exempt:
+            continue
+        n = got.get((kind, rel, name))
+        if n is None:
+            msgs.append(f'{rel}: {kind} row {name} ({top}): the item is gone or not over the limit any more, remove the row')
+        elif top > n:
+            msgs.append(f'{rel}: {kind} row {name} lists {top}, measured {n}: lower the row')
+    for (kind, rel, name), n in sorted(got.items()):
         if (kind, rel) in exempt:
             continue
         top = listed.get((kind, rel, name))
@@ -407,7 +422,8 @@ def check_paths():
             crate = '/'.join(rel.split('/')[:2]) + '/'
             target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1) or m.group(2)))
             near = attributes_of(text, m)
-            if target.startswith(crate) or 'cfg(test)' in near or any(a <= m.start() <= b for a, b in regions) or is_test_file(target):
+            in_test = any(a <= m.start() <= b for a, b in regions)
+            if target.startswith(crate) or 'cfg(test)' in near or in_test:
                 continue
             if (rel, target) not in LISTED_PATHS:
                 msgs.append(f'{rel}: {"#[path]" if m.group(1) else "include!"} leaves its crate outside test code: {target}')
@@ -439,7 +455,7 @@ def check_inputs():
             m = re.search(r'#\[path\s*=\s*"([^"]+)"', code)
             if m:
                 target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1)))
-                if (rel, target) not in LISTED_PATHS and 'cfg(test)' not in lines[number - 2] and not is_test_file(target):
+                if (rel, target) not in LISTED_PATHS and 'cfg(test)' not in lines[number - 2]:
                     msgs.append(f'{rel}:{number}: module outside its crate')
     return msgs
 
@@ -471,7 +487,7 @@ def lint_switches():
         if 'package' in doc and rel.endswith('Cargo.toml') and doc.get('lints', {}).get('workspace') is not True \
                 and not ('workspace' in doc and doc.get('lints')):
             msgs.append(f'{rel}: no `[lints] workspace = true`: the lint list of mcu/Cargo.toml does not reach this crate')
-        if rel.endswith('config.toml') and re.search(r'cap-lints|"-A|--allow|-Awarnings', text_of(rel)):
+        if rel.endswith('config.toml') and re.search(r'cap-lints|(?:"|\s)-A|--allow|-Awarnings', text_of(rel)):
             msgs.append(f'{rel}: cap-lints / -A / --allow in a cargo config switches lints off for the whole build')
     return msgs
 
@@ -584,9 +600,13 @@ def check_style():
         return []
     head = subprocess.run(['git', '-C', ROOT, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(['git', '-C', ROOT, 'status', '--porcelain', '--', '.'], capture_output=True, text=True).stdout.strip()
-    if rev == head and not dirty:
-        return [f'the base {rev[:10]} is HEAD and nothing is uncommitted: each file would be compared with itself '
-                '(set GATE_BASE to the commit before the change; merge_gates.sh passes the HEAD of the last PASS log)']
+    if rev == head:
+        # with a dirty tree the commits of the branch go uncompared too (only the uncommitted
+        # files differ from the base), so a dirty tree is no way around the hint
+        why = ': the commits are not compared, only the uncommitted files' if dirty \
+            else ' and nothing is uncommitted: each file would be compared with itself'
+        return [f'the base {rev[:10]} is HEAD{why} (set GATE_BASE to the commit before the change; '
+                'merge_gates.sh passes the HEAD of the last PASS log)']
     msgs, saved, moved = [], dict(_TEXT), renamed_paths(rev)
     for rel in style_files():
         now = style_counts(rel)

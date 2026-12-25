@@ -11,7 +11,7 @@
 #   5 every `static` item in fw carries a one-line reason: ISR-shared | debugger-read | buffer >= 1 KB | taken-flag | static-lifetime (a value a `&'static` borrow needs),
 #     in a comment on the same line or in the comment / attribute block directly above it
 #   6 release ELF (mcu/target/thumbv7em-none-eabihf/release/hds307s-fw, FAIL when missing): no symbol of a memory.x cold-block
-#     pattern below HOT_END (toolchain/flash/flashmap.py), no hot-list symbol (pass_*, TakeRunner::poll, Sweep::step, usb, draw_screen, main, SIN_Q) above it
+#     pattern below HOT_END (toolchain/flash/flashmap.py), no hot-list symbol (pass_*, TakeRunner::poll, Sweep::step, usb, pass_draw, main, SIN_Q; each name counted alone, 0 symbols = FAIL) above it
 #     (also every OBJECT symbol matched by a `.rodata.*` glob of that block lies at or above it; per-glob counts are
 #     printed, a glob matching no symbol is a NOTE line; a `.text.*` glob matching no symbol is a FAIL;
 #     the must-be-cold tables (FLAT_HZ, POW2_Q16, GRAMMAR, every console `lit!` static LIT):
@@ -95,11 +95,12 @@ report 5 "static in fw without a reason line" $V
 
 # 6: placement on the release ELF: a symbol matched by a cold-block module pattern of mcu/fw/memory.x
 # (statements of the .text_fmt_slow output section) lies at or above HOT_END, a hot-list symbol (main loop pass_*,
-# TakeRunner::poll, Sweep::step, usb_device, draw_screen, main, fft SIN_Q) lies below it. A missing ELF is a FAIL, never a pass.
+# TakeRunner::poll, Sweep::step, usb_device, pass_draw (holds draw_screen), main, fft SIN_Q) lies below it. A missing ELF is a FAIL, never a pass.
 # MCU_ARCH_HOST_TEST=1 (set by mcu/app/tests/mcu_arch.rs) skips it, visibly; stack_frames.sh runs this script after the fw build.
 # Generic pass fns (_RINv) count when the fn's OWN path (anchored at the symbol start) is fw::pass::<mod>::pass_*.
 # The pass_* alternatives match non-generic symbols only (_RNv): a generic cold fn whose type arguments name a
 # pass closure (files::refs mask_band_show::<..pass_files..>) was a false hot hit.
+# SYMS6=<file in `nm` format> replaces the nm of the text symbols (selftest samples).
 # ELF6 / MEMX6 override the files (negative test: ELF6=<elf> MEMX6=<memory.x copy with a wrong pattern>).
 : > $V
 ELF=${ELF6:-$MCU/target/thumbv7em-none-eabihf/release/hds307s-fw}
@@ -113,7 +114,7 @@ else
   awk '/^[ \t]*\.text_fmt_slow/ { on = 1 } on && /^[ \t]*} > FLASH/ { exit } on' "$MEMX" | sed -e 's|/\*.*\*/||' | grep -v '^[ \t]*/\*' \
     | grep -oE '\.text\.\*([A-Za-z0-9_*]|\[[^]]*\])+' | sed -e 's|^\.text\.||' -e 's|\*|.*|g' | sort -u > $T/cold.re
   [ -s $T/cold.re ] || echo "no cold pattern found in ${MEMX#$ROOT/} (.text_fmt_slow block)" > $V
-  arm-none-eabi-nm "$ELF" | awk '$2 ~ /^[tT]$/ && $3 !~ /^\./ && $3 !~ /1B$/' > $T/syms   # not local labels, not the read-only statics inside fns (`<fn>1B`, in .rodata)
+  { if [ -n "${SYMS6:-}" ]; then cat "$SYMS6"; else arm-none-eabi-nm "$ELF"; fi; } | awk '$2 ~ /^[tT]$/ && $3 !~ /^\./ && $3 !~ /1B$/' > $T/syms   # not local labels, not the read-only statics inside fns (`<fn>1B`, in .rodata)
   awk -v Z=$HOT_END -v H=$HOT_HEX "$HEX"'
     NR == FNR { re[++n] = $0; next }
     { a = hex($1); m = 0; for (i = 1; i <= n; i++) if ($3 ~ re[i]) { c[i]++; if (!m++ && a < Z) print "cold symbol below " H ": " $1 " " substr($3, 1, 110) " (" re[i] ")" } }
@@ -138,10 +139,26 @@ else
     END { for (i = 1; i <= n; i++) if (!c[i]) print "must-be-cold table not in the ELF: " t[i] }' $T/objs >> $V
   awk -v Z=$HOT_END -v H=$HOT_HEX -v USB_COLD='10usb_device6device.*(14get_descriptor|11control_out)|10usb_device12control_pipe|10usb_device10descriptor|10usb_device3bus.*(5alloc|8alloc_ep)|8UsbClass.*(29get_configuration_descriptors|10control_in|11control_out)' "$HEX"'
     # USB enumeration / control-request code is cold by design (memory.x cold block): exempt below (USB_COLD)
-    ($3 ~ /^_RNv/ && $3 ~ /3app.*pass_|4pass.*pass_/) || $3 ~ /^_RINvNtNtCs[0-9A-Za-z]*_10hds307s_fw4pass[0-9]+[a-z_]+[0-9]+pass_/ || $3 ~ /10TakeRunner4poll|5Sweep4step|10usb_device|cortex_m_rt_main|11draw_screen|10scope_core7fft_mcu5SIN_Q$/ { h++; if (hex($1) >= Z && $3 !~ USB_COLD) print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) }
-    $3 ~ /10TakeRunner4poll/ { poll++ }
-    END { if (h < 10) print "hot list found only " h " symbols (expected >= 10)"
-      if (!poll) print "hot list: no symbol matches the poll pattern 10TakeRunner4poll (also in stack_frames.sh)" }' $T/syms >> $V
+    # Every name of the hot list is counted alone, 0 matches = FAIL (a rename, or a generic type
+    # whose symbol the pattern misses, would leave the name unchecked). An inlined name
+    # (draw_screen) is not on the list: its code is in pass_draw, which has its own row.
+    function pass(s) {
+      return (s ~ /^_RNv/ && s ~ /3app.*pass_|4pass.*pass_/) ||
+             s ~ /^_RINvNtNtCs[0-9A-Za-z]*_10hds307s_fw4pass[0-9]+[a-z_]+[0-9]+pass_/ }
+    BEGIN {
+      name[1] = "pass_*"; name[2] = "TakeRunner::poll"; re[2] = "10TakeRunner4poll"
+      # generic Sweep<.., E>::step: ..5sweepINt.._5SweepNt..E4stepINt..
+      name[3] = "Sweep::step"; re[3] = "5Sweep(4step|N.*E4step)"
+      name[4] = "usb_device"; re[4] = "10usb_device"
+      name[5] = "main"; re[5] = "cortex_m_rt_main"
+      name[6] = "fft SIN_Q"; re[6] = "10scope_core7fft_mcu5SIN_Q$"
+      name[7] = "pass_draw (the code of draw_screen)"; re[7] = "4pass6screen9pass_draw$"
+      n = 7 }
+    { for (i = 1; i <= n; i++) if (i == 1 ? pass($3) : $3 ~ re[i]) { h[i]++
+        if (hex($1) >= Z && $3 !~ USB_COLD)
+          print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) } }
+    END { for (i = 1; i <= n; i++) if (!h[i])
+            print "hot list: no symbol matches " name[i] (re[i] == "" ? "" : " (" re[i] ")") }' $T/syms >> $V
 fi
 if [ "$NO_ELF" = 1 ]; then
   echo "CHECK 6 placement on the release ELF: SKIP (--no-elf; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"
