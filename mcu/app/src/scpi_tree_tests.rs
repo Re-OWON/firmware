@@ -47,7 +47,7 @@ fn a_scale_beyond_the_f64_range_picks_the_end_of_the_table() {
     b.run(":HORizontal:SCALe 1e400");
     assert_eq!((b.run(":HORizontal:SCALe?"), b.run("*ESR?")), (top, "0".into()));
     b.run(":HORizontal:SCALe 1e-400");
-    assert_eq!(b.run(":HORizontal:SCALe?"), bottom);
+    assert_eq!((b.run(":HORizontal:SCALe?"), b.run("*ESR?")), (bottom, "0".into()));
 }
 
 #[test]
@@ -473,6 +473,7 @@ fn generator_nodes() {
     assert_eq!(b.run(":FUNC:LOAD?"), "50");
     b.run(":FUNC:LOAD INF");
     assert_eq!(b.run(":FUNC:LOAD?"), "INF");
+    assert!(b.app.gen.high_z());
     b.run(":CHAN ON");
     assert!(b.app.gen.on);
     assert_eq!(b.run(":CHANnel?"), "ON");
@@ -870,6 +871,7 @@ fn dmm_rel_is_refused_on_ac() {
     let mut b = dmm_bench(acv);
     b.run(":DMM:REL ON");
     assert!(b.err().starts_with("-221"), "REL refused on AC");
+    assert!(b.i.dmm.queued().is_none(), "no REL key queued");
 }
 
 #[test]
@@ -1095,6 +1097,7 @@ fn head_record_and_channel_fields_are_of_the_shown_acquisition() {
     b.app.acq_setup = shown;
     assert_eq!(fields(&b.head()), "HRES 32K ON AC ON DC");
     // every record length, the ones of the FFT view and the console too, as the top bar writes it
+    assert_eq!(scope_core::acq::Depth::ALL.len(), 6, "a new depth needs its word below");
     for (depth, word) in
         scope_core::acq::Depth::ALL.into_iter().zip(["4K", "8K", "8192", "16K", "32K", "64K"])
     {

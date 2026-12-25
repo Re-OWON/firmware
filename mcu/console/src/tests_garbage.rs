@@ -226,7 +226,8 @@ fn garbage_lines() {
     for b in *b"ID?" {
         c.feed(b);
     }
-    assert!(!matches!(c.feed(b'\n'), Action::None));
+    let Action::Reply(l) = c.feed(b'\n') else { panic!("ID? is answered") };
+    assert!(l.as_bytes().starts_with(b"ID Re:OWON HDS307S "), "a clean line after the random run");
 }
 
 /// CMD-34: a terminal closed in mid-line leaves half a line; the next terminal that opens (DTR
