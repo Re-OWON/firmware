@@ -271,7 +271,7 @@ def parse_module(t, i):
         elif x == "always":
             j = i + 1
             clk = None
-            if t[j + 2] in ("posedge", "negedge"):       # either edge is a register of that clock net
+            if t[j + 2] in ("posedge", "negedge"):       # either edge: a register of that clock
                 clk = ident(t[j + 3])
             k = skip_paren(t, j + 1) if t[j + 1] == "(" else j + 2
             e = skip_stmt(t, k)
