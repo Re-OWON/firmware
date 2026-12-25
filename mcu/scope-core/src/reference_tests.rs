@@ -179,7 +179,7 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds) -> new_ms::TimingRes
         low: widths(false),
         rise: slopes(true),
         fall: slopes(false),
-        pairs: false,
+        missed: None,
     }
 }
 

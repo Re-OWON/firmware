@@ -126,7 +126,8 @@ impl Update {
     #[inline(never)]
     fn mean_parts(&self, rate_milli_sps: u64, pos: i32) -> (i32, i32) {
         let take = self.levels.mean_milli(pos);
-        let (Some(rm), Some(period)) = (self.run_mean, self.period_ps(rate_milli_sps)) else {
+        let (Some(rm), Some(period)) = (self.run_mean, self.longest_period_ps(rate_milli_sps))
+        else {
             return (take, 0);
         };
         let margin = run_mean_margin_milli(self.levels.pkpk(), period);
@@ -333,8 +334,8 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
         Kind::PkPk => codes(i64::from(l.pkpk())),
         Kind::Mean => level(i64::from(u.mean_milli_code_at(rate, pos))),
         Kind::Rms => level(i64::from(u.rms_milli_code_at(rate, pos))),
-        Kind::Rise => Some(Value::Ps(interval_ps(u.timing?.rise, rate)?)),
-        Kind::Fall => Some(Value::Ps(interval_ps(u.timing?.fall, rate)?)),
+        Kind::Rise => Some(Value::Ps(interval_ps(u.timing?.rise_times()?, rate)?)),
+        Kind::Fall => Some(Value::Ps(interval_ps(u.timing?.fall_times()?, rate)?)),
         Kind::PosWidth => Some(Value::Ps(interval_ps(u.timing?.high_widths()?, rate)?)),
         Kind::NegWidth => Some(Value::Ps(interval_ps(u.timing?.low_widths()?, rate)?)),
         Kind::Duty => Some(Value::Permille(i64::from(u.duty_permille()?))),
@@ -708,6 +709,35 @@ mod tests {
         assert!(f.abs_diff(54_000_000_000) <= 5_400_000, "54 MHz reads {f} mHz");
     }
 
+    /// A PEAK record whose pairs tell of missed cycles shows no time of its edges: a sine of 3.2
+    /// steps per period, whose pair middles change with a period of 16.
+    #[test]
+    fn times_of_a_peak_record_with_missed_cycles_are_not_shown() {
+        const RATE: u64 = 500_000_000;
+        let read = |period: f64| {
+            let at = |t: f64| (60.0 * (core::f64::consts::TAU * t / period).sin()).round() as i8;
+            let codes: Vec<i8> = (0..2000)
+                .flat_map(|k| {
+                    let cell = || (0..16).map(|j| at(2.0 * f64::from(k) + f64::from(j) / 8.0));
+                    [cell().min().unwrap(), cell().max().unwrap()]
+                })
+                .collect();
+            let u = record_update(&codes, true, None);
+            [
+                Kind::Freq,
+                Kind::Period,
+                Kind::PosWidth,
+                Kind::NegWidth,
+                Kind::Duty,
+                Kind::Rise,
+                Kind::Fall,
+            ]
+            .map(|k| value_scaled(&u, RATE, 0, None, k))
+        };
+        assert_eq!(read(3.2), [None; 7]);
+        assert!(read(25.3).iter().all(Option::is_some), "{:?}", read(25.3));
+    }
+
     /// One rising edge gives no period; the width of that pulse is complete and stays.
     #[test]
     fn a_single_pulse_keeps_its_width() {
@@ -768,7 +798,7 @@ mod tests {
             low: Sums { sum: 1, count: n },
             rise: wide,
             fall: wide,
-            pairs: false,
+            missed: None,
         };
         let u = Update {
             levels: l,
@@ -836,7 +866,7 @@ mod tests {
             low: st(60, 4),
             rise: st(2, 4),
             fall: st(2, 4),
-            pairs: false,
+            missed: None,
         };
         let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
         let vdiv = i64::from(crate::fe::VDIV_UV[s.ch[1].range as usize]);
@@ -913,7 +943,7 @@ mod tests {
             low: st(60, 4),
             rise: st(2, 4),
             fall: st(2, 4),
-            pairs: false,
+            missed: None,
         };
         let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
         let vdiv = 2_000_000u64; // the unit: 2 V per math division (Add / Sub at the probe tip)
@@ -1045,16 +1075,18 @@ mod tests {
 
     /// A periodic input that did not change always reads the running mean +- its margin, whatever
     /// its
-    /// period, duty and phase to the samples, in a Sample and in a PEAK record.
+    /// period, duty and phase to the samples, in a Sample and in a PEAK record. A PEAK record of
+    /// three periods or more does so without a period, too, and so does its RMS.
     #[test]
     fn mean_of_an_unchanged_periodic_input_is_always_bounded() {
         const FINE: usize = 20;
         let (rate, len) = (500_000_000u64, 2000usize);
-        let mut moved = 0;
-        for (period, duty, phase) in [47, 50, 61, 100, 250, 333, 1000, 4870, 20_000, 39_000]
-            .into_iter()
-            .flat_map(|p| [5, 10, 33, 50, 75, 90, 95].map(|d| (p, d)))
-            .flat_map(|(p, d)| [0, 3, 7, 10, 13, 17].map(|k| (p, d, k * p / 20)))
+        let (mut moved, mut unread) = (0, 0);
+        for (period, duty, phase) in
+            [47, 50, 61, 98, 100, 110, 120, 123, 250, 333, 1000, 4870, 20_000, 39_000]
+                .into_iter()
+                .flat_map(|p| [5, 10, 33, 50, 65, 75, 90, 95].map(|d| (p, d)))
+                .flat_map(|(p, d)| [0, 3, 7, 10, 13, 17].map(|k| (p, d, k * p / 20)))
         {
             let high = period * duty / 100;
             if high.min(period - high) == 0 {
@@ -1063,7 +1095,9 @@ mod tests {
             // time in 1/FINE of a sample
             let at = |t: usize| if (t + phase) % period < high { 119i8 } else { -120 };
             let mean = -120_000 + (239_000 * high / period) as i32;
-            for pairs in [false, true] {
+            // periods that only a PEAK record has to bound: its pairs miss some of their cycles
+            let peak_only = [98, 110, 120, 123].contains(&period);
+            for pairs in [false, true].into_iter().skip(usize::from(peak_only)) {
                 let codes: Vec<i8> = if pairs {
                     let pair = |k: usize| {
                         let cell = || (0..2 * FINE).map(|t| at(k * 2 * FINE + t));
@@ -1074,17 +1108,29 @@ mod tests {
                     (0..len).map(|k| at(k * FINE)).collect()
                 };
                 let u = record_update(&codes, pairs, Some(fpga_run_mean(mean)));
-                let Some(period_ps) = u.period_ps(rate) else { continue };
+                let name = format!("period {period} duty {duty} phase {phase} pairs {pairs}");
                 let shown = u.mean_milli_code_at(rate, 0);
-                let margin = run_mean_margin_milli(239, period_ps);
+                // no period to bound with: less than three in the record, or none read in samples
+                if u.period_ps(rate).is_none() && !(pairs && 3 * period <= len * FINE) {
+                    assert_as_taken(&u, &name);
+                    continue;
+                }
+                let margin = run_mean_margin_milli(239, (period * 2_000_000 / FINE) as u64);
                 assert!(
-                    (shown - mean).abs() <= 1000 + 2 * margin,
-                    "period {period} duty {duty} phase {phase} pairs {pairs}: {shown}, input {mean}"
+                    (shown - mean).abs() <= 1000 + 2 * margin + 10,
+                    "{name}: {shown}, input {mean}"
                 );
+                // about the base the mean square of two levels is 239 x mean
+                let (rms, base_mean) =
+                    (u.rms_milli_code_at(rate, -120), u.mean_milli_code_at(rate, -120));
+                let want = libm::sqrt(239_000.0 * f64::from(base_mean)) as u32;
+                assert!(rms.abs_diff(want) <= 10, "{name}: RMS {rms}, of the mean {want}");
+                unread += usize::from(u.period_ps(rate).is_none());
                 moved += usize::from(shown != u.levels.mean_milli(0));
             }
         }
         assert!(moved > 100, "{moved} records with a wrong sum");
+        assert!(unread > 100, "{unread} PEAK records without a period");
     }
 
     /// Mean and RMS name one signal: of a 10 % pulse on the ground, 2.5 samples of 25 high, a
