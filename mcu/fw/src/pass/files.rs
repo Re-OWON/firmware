@@ -283,6 +283,11 @@ fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             file_result_note(ui, ms, FileResult::Busy, files.arb.name());
             ui.redraw.request();
         }
+        Start::NoGenerator => {
+            arb_revert(acq, &mut hw.fpga, table_lost);
+            let id = fpgamap::image::Loaded::read(&mut hw.fpga).id();
+            render_failed(acq, &mut hw.fpga, ui, app::command::GenError::OtherImage { id });
+        }
     }
 }
 
@@ -329,8 +334,9 @@ pub(crate) fn arb_reload_end(
 
 /// Entry point (Gen > Type ARB<n>, called by `arb_requests`): load ARB<slot>.CSV (slot 1..8) into the generator table. Started = the
 /// load runs (`arb_step`; the output is off from its first table write to its end); Busy = a load
-/// already runs; Missing = no such file (or no drive /
-/// not this map's image): nothing happens, no note (the caller shows "No file").
+/// already runs; Missing = no such file (or no drive): nothing happens, no note (the caller shows
+/// "No file");
+/// NoGenerator = not this map's image (the caller shows "Not clean image").
 #[inline(never)]
 fn arb_start(
     io: Io<'_>,
@@ -344,7 +350,7 @@ fn arb_start(
     }
     let Io { fpga, time, store, .. } = io;
     if !crate::acquire::scope_image(fpga) {
-        return files::arb::Start::Missing; // no generator registers on this image
+        return files::arb::Start::NoGenerator;
     }
     let mut kick = time.kick();
     let mut drive = store.drive(&mut kick, &mut usb.disk);
@@ -352,14 +358,14 @@ fn arb_start(
 }
 
 /// One pass of a running arbitrary-wave file load (one cluster). Ready = the table plays with the current GEN
-/// settings (the output state before the selection is kept: off stays off); every failure ("Bad file",
-/// "Busy", no master record) = the selection goes back (`arb_revert`: the previous shape with its
-/// output state; a load
-/// that failed before its first table write never stopped it) and the note (as the file saves:
-/// `file_result_note`).
+/// settings (the output state before the selection is kept: off stays off); every failure = the
+/// selection goes back (`arb_revert`: the previous shape with its output state; a load that failed
+/// before its first table write never stopped it) and the note: the file's ("Bad file", "Busy", as
+/// the file saves: `file_result_note`) or, when the generator refuses the end (no calibration
+/// record, not this map's image), the GEN screen's (`render_failed`).
 #[inline(never)]
 fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
-    use files::{FileResult, arb::ArbPass};
+    use files::arb::ArbPass;
     let Work { acq, ui, usb, files, .. } = w;
     let Io { fpga, time, store, .. } = hw.io();
     let mut kick = time.kick();
@@ -369,15 +375,22 @@ fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         ArbPass::Ready => {
             let g = acq.app.gen_settings().gen();
             let on = acq.app.gen_settings().on;
-            if acq.acquire.arb_finish(fpga, &mut files.arb, &g, on).is_ok() {
-                if !on {
-                    let _ = acq.acquire.set_gen(fpga, None); // the table stays loaded, the gen-off levels as before the selection
+            match acq.acquire.arb_finish(fpga, &mut files.arb, &g, on) {
+                Ok(_) => {
+                    if !on {
+                        // the table stays loaded, the gen-off levels as before the selection
+                        let _ = acq.acquire.set_gen(fpga, None);
+                    }
+                    ui.redraw.request();
                 }
-                ui.redraw.request();
-                return;
+                Err(why) => {
+                    // no calibration record / not this map's image: the generator's reason
+                    files.arb.abort();
+                    arb_revert(acq, fpga, files.arb.table_lost());
+                    render_failed(acq, fpga, ui, why);
+                }
             }
-            files.arb.abort();
-            FileResult::BadFile
+            return;
         }
         ArbPass::Failed(note) => note,
     };

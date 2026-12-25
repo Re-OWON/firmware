@@ -131,12 +131,14 @@ impl App {
             // the Type changed since the failed file selection's revert
             self.gen_ui.type_from_end();
         }
+        let ui_before = self.gen_ui;
         let result = match self.gen_ui.key(&mut self.gen, key) {
             GenEvent::Ignored => return false,
             GenEvent::Redraw => Ok(()),
             GenEvent::Changed | GenEvent::Output(_) => {
                 if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
-                    *self.gen = before; // a file load runs: nothing written, the note says so
+                    // a file load runs: nothing written, the screen as before, the note says so
+                    (*self.gen, self.gen_ui) = (before, ui_before);
                     self.gen_ui.set_note(GenNote::Busy);
                     return true;
                 }

@@ -76,7 +76,7 @@ pub(crate) fn pass_measure(
         readout_view::trend(acq.shadow.hold(), ui.readout.stats(), settings, fresh);
     }
     ui.readout.refresh_counter(settings, &setup, meas_last, ms);
-    bode_tick(fpga, acq, ui, fresh);
+    bode_tick(fpga, acq, ui, ms, fresh);
     if fresh {
         acq.app.autoset_measured();
         // only updates after the settle time count (the first one after a restart = old level).
@@ -87,11 +87,17 @@ pub(crate) fn pass_measure(
 /// The Bode sweep's measure tick (app::bode_tick): a finished point fills its columns of the Trend
 /// ring at the fixed plot range; the end clears the run bit (the menu's F4 reads Go again: redraw).
 #[inline(never)]
-fn bode_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState, fresh: bool) {
+fn bode_tick(
+    fpga: &mut impl fpgamap::Bus,
+    acq: &mut AcqState,
+    ui: &mut UiState,
+    ms: u32,
+    fresh: bool,
+) {
     let running = acq.app.settings().bode_running();
     let point = {
         let (app, mut ports) = acq.app_view(&mut *fpga);
-        app.bode_tick(&mut ports, fresh)
+        app.bode_tick(&mut ports, &mut ui.note, ms, fresh)
     };
     if let Some(p) = point {
         let hold = acq.shadow.hold();

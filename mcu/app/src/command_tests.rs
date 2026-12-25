@@ -43,19 +43,19 @@ pub(crate) struct Engine {
     /// the correction in force (fw Acquire::set_correction: stored for the next start)
     correction: fpgamap::selfcal::Correction,
     /// the file-load side
-    arb: ArbModel,
+    pub(crate) arb: ArbModel,
     /// the logging bus the port writes to (fw: AppPorts' `&FpgaBus`)
     pub(crate) bus: RegFile,
 }
 /// The fw's file-load mirror (files::arb `Link::running`) and the generator writes the engine saw (fw
 /// Acquire::set_gen / retune_gen: a file slot is only requested there, never rendered).
 #[derive(Default)]
-struct ArbModel {
-    loading: bool,
-    sets: Vec<Option<Gen>>,
+pub(crate) struct ArbModel {
+    pub(crate) loading: bool,
+    pub(crate) sets: Vec<Option<Gen>>,
     retunes: usize,
-    /// `set_gen` answers this refusal
-    refuse: Option<GenError>,
+    /// `set_gen` and `retune_gen` answer this refusal (fw Acquire: `scope_check`, `gen_cal`)
+    pub(crate) refuse: Option<GenError>,
 }
 impl Engine {
     /// An Engine with no FFT view yet (the shape the FFT view tests and the SCPI bench use).
@@ -145,6 +145,9 @@ impl Ports for Engine {
     }
     fn retune_gen(&mut self, _g: &Gen) -> Result<(), GenError> {
         self.arb.retunes += 1;
+        if let Some(why) = self.arb.refuse {
+            return Err(why);
+        }
         self.bus.write_raw(GEN_ON, 1);
         Ok(())
     }
@@ -1741,6 +1744,35 @@ fn gen_edits_while_a_file_load_runs() {
     u.engine.arb.loading = false;
     assert_eq!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine), Ok(true));
     assert_ne!(u.app.gen_ui().note(), "Busy");
+}
+
+/// APP-48: Up on the Mod row while a file load runs is refused with "Busy"; the screen keeps its
+/// alternate field (the Mod key would have cleared it) and its row: only the note differs.
+#[test]
+fn refused_mod_key_keeps_the_screens_alternate_field() {
+    use fpgamap::gen_settings::ModMode;
+    use ui::gen_screen::Row;
+    let mut u = Unit::boot();
+    u.app.gen.set_mod_mode(ModMode::Am);
+    while u.app.gen_ui().row(u.app.gen_settings()) != Row::Depth {
+        assert_eq!(u.app.apply(Command::GenKey(Key::F4), &mut u.engine), Ok(true));
+    }
+    // Depth: the alternate field, then back to the Mod row
+    assert_eq!(u.app.apply(Command::GenKey(Key::F2), &mut u.engine), Ok(true));
+    assert_eq!(u.app.apply(Command::GenKey(Key::F3), &mut u.engine), Ok(true));
+    assert_eq!(u.app.gen_ui().row(u.app.gen_settings()), Row::Mod);
+    let (settings, ui) = (*u.app.gen_settings(), u.app.gen_ui().state());
+    assert_ne!(ui.alt, 0, "the test needs an alternate field to lose");
+    u.engine.arb.loading = true;
+    assert_eq!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine), Ok(true));
+    assert_eq!(*u.app.gen_settings(), settings, "the mode is as before");
+    let after = u.app.gen_ui().state();
+    assert_eq!(after.note, ui::gen_screen::GenNote::Busy);
+    assert_eq!(
+        ui::gen_screen::GenUiState { note: ui.note, ..after },
+        ui,
+        "nothing of the screen but the note changed"
+    );
 }
 
 /// The segments choice through SCPI restarts the acquisition with the Segments Setup (the count written),

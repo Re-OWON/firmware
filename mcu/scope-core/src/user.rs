@@ -585,6 +585,13 @@ impl UserSettings {
         self.bode[item.min(2)]
     }
 
+    /// Start and Stop (Hz) of the Bode sweep; None = Stop not above Start: Go is refused.
+    #[inline(never)] // a menu press, a sweep's tick
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn bode_range(&self) -> Option<(u32, u32)> {
+        crate::bode::range(self.bode[0], self.bode[1])
+    }
+
     /// Sets Bode item `item` to option `v` (clamped to the item's option count).
     pub fn set_bode(&mut self, item: usize, v: u8) {
         let i = item.min(2);

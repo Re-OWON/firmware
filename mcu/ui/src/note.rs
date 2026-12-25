@@ -105,6 +105,15 @@ pub enum FpgaUpdate {
     Refused,
 }
 
+/// Why the frequency sweep (Measure > Bode) did not start or ended early.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BodeRefused {
+    /// Stop is not above Start.
+    Range,
+    /// The generator write failed; the GEN screen shows the same text.
+    Generator(crate::gen_screen::GenNote),
+}
+
 impl SettingsFallback {
     /// The console tag (`NOTE?`) and the text.
     fn line(self) -> (&'static str, &'static str) {
@@ -199,6 +208,8 @@ pub enum Message<'a> {
     /// A PLL lost its lock again, or the reload did not start: nothing more is tried.
     FpgaClockFault,
     FpgaUpdate(FpgaUpdate),
+    /// Measure > Bode did not start, or ended before its last point.
+    Bode(BodeRefused),
     UpgradeArmed,
 }
 
@@ -231,10 +242,12 @@ impl Message<'_> {
             | Message::GenFreqMin
             | Message::ScopeKey(_)
             | Message::NoSignal
+            | Message::Bode(BodeRefused::Range)
             | Message::AppliesAtRun => (Tone::Hint, Span::Timed),
             Message::File(..)
             | Message::BatteryLow
             | Message::UsbHostWriting
+            | Message::Bode(BodeRefused::Generator(_))
             | Message::TableRestored(false) => (Tone::Error, Span::Timed),
             Message::SelfCal(SelfCalNote::Done | SelfCalNote::Cancelled)
             | Message::FpgaUpdate(FpgaUpdate::Written) => (Tone::Info, Span::UntilKey),
@@ -304,6 +317,8 @@ impl fmt::Display for Message<'_> {
             Message::AppliesAtRun => slow_str!("Stopped: applies at Run"),
             Message::FpgaClockFault => slow_str!("FPGA clock fault: switch off and on"),
             Message::FpgaUpdate(end) => end.text(),
+            Message::Bode(BodeRefused::Range) => slow_str!("Bode: Stop must be above Start"),
+            Message::Bode(BodeRefused::Generator(why)) => why.text(),
             Message::UpgradeArmed => UPGRADE_ARMED,
         };
         f.write_str(fixed)

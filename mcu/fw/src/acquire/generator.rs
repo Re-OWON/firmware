@@ -20,10 +20,21 @@ fn master_bytes() -> &'static [u8] {
     #[cfg(not(test))]
     return unsafe { core::slice::from_raw_parts(MASTER_ADDR as *const u8, MASTER_LEN) };
     // FWHOST host test double (console_cmd/host_harness.rs): the master part of the made-up record testdata/record.rs.
+    // A test can take the record away (`NO_MASTER`: a missing or damaged record reads as zeros).
     #[cfg(test)]
-    return &crate::test_drive::record::TABLE
-        [fpgamap::fe::MASTER_SHIFT..fpgamap::fe::MASTER_SHIFT + MASTER_LEN];
+    return if NO_MASTER.with(Cell::get) {
+        &[0; MASTER_LEN]
+    } else {
+        &crate::test_drive::record::TABLE
+            [fpgamap::fe::MASTER_SHIFT..fpgamap::fe::MASTER_SHIFT + MASTER_LEN]
+    };
 }
+
+#[cfg(test)]
+use core::cell::Cell;
+#[cfg(test)]
+// the test switch of `master_bytes`, one per test thread
+std::thread_local!(static NO_MASTER: core::cell::Cell<bool> = const { Cell::new(false) });
 
 /// The whole identity and calibration area of the internal flash, for its copy on the drive (`files::calib`).
 pub fn calibration() -> &'static [u8; CALIB_LEN] {
@@ -143,13 +154,17 @@ impl Acquire {
             self.fw.generator.arb.request(g.shape.file_slot().unwrap_or(1));
             return Ok(Some(regs));
         }
+        // the calibration first: without it nothing changes (the live setting stays the output's)
+        let regs = match g {
+            Some(g) => Some(gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g)),
+            None => None,
+        };
         self.fw.generator.arb.output_off(); // a running load or render ends (the pass aborts it)
         self.fw.generator.live = g.copied();
-        match g {
+        match regs {
             // A built-in table is fed over the next passes (`arb_requests`: `ArbLoad::render_start`,
             // `render_poll` slices, then `arb_finish` = the end of `gen::apply`), not written in one blocking call
-            Some(g) => {
-                let regs = gen::regs(&self.gen_cal().ok_or(GenError::NoCalibration)?, g);
+            Some(regs) => {
                 self.fw.generator.arb.render();
                 Ok(Some(regs))
             }
@@ -170,13 +185,14 @@ impl Acquire {
         self.fw.generator.modrun.dirty(); // a modulation edit arrives as a retune (app gen_write)
         let mut bus = fpga;
         scope_check(&mut bus)?;
+        // the calibration first: without it the live setting stays the output's
+        let cal = self.gen_cal().ok_or(GenError::NoCalibration)?;
         // a retune is the same table (`same_table`): the live shape stays (the console's Bits pattern plays under a
         // screen state holding a sine; a built-in table render in progress feeds the live shape)
         self.fw.generator.live = Some(match self.fw.generator.live {
             Some(live) => gen::Gen { shape: live.shape, ..*g },
             None => *g,
         });
-        let cal = self.gen_cal().ok_or(GenError::NoCalibration)?;
         Ok(gen::retune(&mut bus, &cal, g, &mut self.fw.generator.modrun.applied))
     }
 
@@ -248,5 +264,70 @@ impl Acquire {
     /// The correction in force (the stored one, the running Self-cal's step, or a console `SCAL SET` override).
     pub fn correction(&self) -> Correction {
         self.fw.correction
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::console_cmd::host_harness::fpga;
+    use fpgamap::gen_settings::{Field, GenSettings, Kind};
+
+    /// FWB-54: a missing calibration record refuses the write; the live setting stays the output's.
+    #[test]
+    fn missing_calibration_leaves_the_live_setting() {
+        let mut ac = Acquire::new(
+            crate::clock::host::clock(),
+            Box::leak(Box::new(fpgamap::readout::ReadOut::new())),
+        );
+        let mut bus = fpga();
+        let mut s = GenSettings::new();
+        let first = s.gen();
+        assert!(ac.set_gen(&mut bus, Some(&first)).is_ok());
+        assert_eq!(ac.fw.generator.live, Some(first));
+        NO_MASTER.with(|m| m.set(true));
+        s.set(Field::Freq, 2_000_000_000);
+        let second = s.gen();
+        assert_eq!(ac.set_gen(&mut bus, Some(&second)).err(), Some(GenError::NoCalibration));
+        assert_eq!(ac.fw.generator.live, Some(first), "set_gen");
+        assert_eq!(ac.retune_gen(&mut bus, &second).err(), Some(GenError::NoCalibration));
+        assert_eq!(ac.fw.generator.live, Some(first), "retune_gen");
+    }
+
+    const ARB1: &[u8] = include_bytes!("../../../testdata/arb_staircase.csv");
+
+    /// A good ARB1.CSV on the drive and ARB1 requested from the generator (the passes load it).
+    fn arb1_requested() -> crate::console_cmd::host_harness::Harness {
+        use crate::console_cmd::host_harness::{Harness, drive_with};
+        let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
+        let mut s = GenSettings::new();
+        s.kind = Kind::Arb;
+        s.set(Field::Type, 16); // ARB1
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
+        h
+    }
+
+    /// FWA-82: a file load whose last step the generator refuses (no calibration record) shows
+    /// "No gen cal" on the GEN screen, not the file's "bad file".
+    #[test]
+    fn file_load_refused_for_the_calibration_shows_no_gen_cal() {
+        let mut h = arb1_requested();
+        NO_MASTER.with(|m| m.set(true));
+        h.passes(200);
+        assert_eq!(h.s.acq.app.gen_ui().note(), "No gen cal", "{:?}", h.s.ui.note.text());
+        assert_ne!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"));
+    }
+
+    /// FWA-82: an existing file on an image that is not this map's: "Not clean image", not
+    /// "No file".
+    #[test]
+    fn file_request_on_another_image_shows_not_clean_image() {
+        use fpgamap::regs::IMAGE_ID;
+        let mut h = arb1_requested();
+        h.s.hw.fpga.ungated().0.rows.answer(IMAGE_ID.addr(), 0x53C3);
+        h.passes(200);
+        assert_eq!(h.s.acq.app.gen_ui().note(), "Not clean image", "{:?}", h.s.ui.note.text());
+        assert_ne!(h.s.ui.note.text(), Some("ARB1.CSV: no file"));
     }
 }
