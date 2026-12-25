@@ -1,8 +1,9 @@
 //! Host tests of the real `file_reply` mapping. The expected lines are the exact reply text the
 //! host sees.
 use super::file_lines::{FileReply, file_reply};
-use files::refs::{RefQuery, SlotInfo};
+use files::refs::RefQuery;
 use files::{FileResult, Outcome, SaveTail};
+use fpgamap::refwave::Info;
 use fpgamap::refwave::Stale;
 
 fn text(r: impl console::ReplyText) -> String {
@@ -55,14 +56,14 @@ fn save_screenshot_lines() {
     );
 }
 
-fn info(source: u8, range: u8, tb: u8, probe: u8, crc: u32) -> Result<SlotInfo, Stale> {
-    Ok(SlotInfo { source, range, tb, probe, crc })
+fn info(source: u8, range: u8, tb: u8, probe: u8, crc: u32) -> Result<(Info, u32), Stale> {
+    Ok((Info { source, range, tb, probe }, crc))
 }
 
 fn refs(
     mask: u8,
     read: usize,
-    filled: &[(usize, Result<SlotInfo, Stale>)],
+    filled: &[(usize, Result<(Info, u32), Stale>)],
     err: Option<&'static str>,
 ) -> String {
     let mut slots = [Err(Stale::Empty); fpgamap::refwave::SLOTS];
@@ -92,7 +93,7 @@ fn ref_one_saved_slot_shows_source_range_tb_probe_crc() {
 
 #[test]
 fn ref_all_slots_saved() {
-    let all: [(usize, Result<SlotInfo, Stale>); 4] = [
+    let all: [(usize, Result<(Info, u32), Stale>); 4] = [
         (0, info(0, 1, 2, 0, 0x11)),
         (1, info(1, 3, 4, 1, 0x22)),
         (2, info(0, 5, 6, 2, 0xdeadbeef)),

@@ -30,12 +30,12 @@ pub(super) fn file_reply(r: FileReply<'_>) -> impl console::ReplyText + '_ {
             let mut slots = [Slot::Empty; fpgamap::refwave::SLOTS];
             for (slot, s) in slots.iter_mut().zip(q.read_slots()) {
                 *slot = match s {
-                    Ok(i) => Slot::Saved(SlotFields {
+                    Ok((i, crc)) => Slot::Saved(SlotFields {
                         source: i.source,
                         range: i.range,
                         tb: i.tb,
                         probe: i.probe,
-                        crc: i.crc,
+                        crc: *crc,
                     }),
                     Err(Stale::Empty) => Slot::Empty,
                     Err(Stale::OtherFormat) => Slot::Format,

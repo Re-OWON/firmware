@@ -233,7 +233,7 @@ fn ref_fields(q: RefQuery) -> std::string::String {
     let mut s = std::format!("mask {:x}", q.mask);
     for (n, slot) in q.read_slots().iter().enumerate() {
         match slot {
-            Ok(i) => {
+            Ok((i, crc)) => {
                 s += &std::format!(
                     " R{} CH{} range {} tb {} probe {} crc {:08x}",
                     n + 1,
@@ -241,7 +241,7 @@ fn ref_fields(q: RefQuery) -> std::string::String {
                     i.range,
                     i.tb,
                     i.probe,
-                    i.crc
+                    crc
                 );
             }
             Err(Stale::Empty) => s += &std::format!(" R{} -", n + 1),

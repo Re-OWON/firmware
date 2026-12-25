@@ -202,7 +202,7 @@ fn ref_io(d: &mut Ram) -> RefIo {
 /// The words of `slot` read back from NREF.BIN by a RefIo opened afresh (None: empty slot).
 pub(super) fn slot_words(d: &mut Ram, slot: usize) -> Option<Vec<u16>> {
     let mut words: fpgamap::shadow::RefWords = [[0u16; COLS]; SLOTS];
-    let refs = ref_io(d).ref_words_into_arena(1 << slot, Ok(&mut words), d).unwrap();
+    let refs = ref_io(d).ref_words_into_arena(1 << slot, &mut words, d).unwrap();
     refs[slot].map(|w| w.to_vec())
 }
 
@@ -295,7 +295,7 @@ fn ref_save_keeps_the_source_and_probe_of_the_press() {
     let end =
         io.poll_save(&run_of(&setup), Some(&setup), &u, 5, &mut d, &mut f).expect("the save ended");
     assert_eq!(end.note, RefSaved::Shown);
-    let saved = io.query(&mut d).slots[0].expect("a record");
+    let (saved, _) = io.query(&mut d).slots[0].expect("a record");
     assert_eq!((saved.source, saved.probe), (0, 1));
 }
 
@@ -311,7 +311,7 @@ fn ref_save_takes_the_shown_trace_with_its_own_setup() {
     assert!(io.request_save(&u, 0, readout()));
     let end = io.poll_save(&run_of(&shown), Some(&running), &u, 5, &mut d, &mut f);
     assert_eq!(end.expect("the save ended").note, RefSaved::Shown);
-    let saved = io.query(&mut d).slots[0].expect("a record");
+    let (saved, _) = io.query(&mut d).slots[0].expect("a record");
     assert_eq!((saved.tb, saved.range), (shown.tb, shown.ch[0].range));
 }
 
