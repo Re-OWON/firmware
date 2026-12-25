@@ -1058,6 +1058,51 @@ fn head_trigger_is_of_the_shown_acquisition() {
     }
 }
 
+/// TYPE, DEPMEM, DISPLAY and COUPLING of HEAD are the shown acquisition's, as its sample rate is.
+#[test]
+fn head_record_and_channel_fields_are_of_the_shown_acquisition() {
+    let fields = |h: &str| {
+        let after = |from: &str, key: &str| {
+            let rest = &h[h.find(from).unwrap()..];
+            let value = &rest[rest.find(key).unwrap() + key.len()..];
+            String::from(&value[..value.find('"').unwrap()])
+        };
+        [("SAMPLE", "TYPE"), ("SAMPLE", "DEPMEM")]
+            .into_iter()
+            .chain(["CH1", "CH2"].into_iter().flat_map(|c| [(c, "DISPLAY"), (c, "COUPLING")]))
+            .map(|(from, key)| after(from, &std::format!("\"{key}\":\"")))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let mut b = Bench::new();
+    b.run(":ACQuire:MODe HRES;:ACQuire:DEPMem 32K;:CH1:COUPling AC");
+    b.no_error();
+    let shown = b.app.acq_setup;
+    assert_eq!(fields(&b.head()), "HRES 32K ON AC ON DC");
+    b.run(":ACQuire:MODe PEAK;:ACQuire:DEPMem 8K;:CH1:COUPling GND;:CH2:DISPlay OFF");
+    b.no_error();
+    assert_eq!(fields(&b.head()), "PEAK 8K ON GND OFF DC");
+    // held, or an autoset pass: the user's setup is another one
+    b.app.acq_setup = shown;
+    assert_eq!(fields(&b.head()), "HRES 32K ON AC ON DC");
+    // but a set of the same message is of the next acquisition
+    let same = b.bytes(":CH1:OFFSet 1;:DATa:WAVe:SCReen:HEAD?");
+    assert_eq!(fields(&String::from_utf8_lossy(&same)), "PEAK 8K ON GND OFF DC");
+    // the ETS picture is built from Sample records
+    b.run(":ACQuire:MODe ETS");
+    b.no_error();
+    assert_eq!(fields(&b.head()), "ETS 8K ON GND OFF DC");
+    b.app.acq_setup = shown;
+    assert_eq!(fields(&b.head()), "HRES 32K ON AC ON DC");
+    // every record length, the ones of the FFT view and the console too, as the top bar writes it
+    for (depth, word) in
+        fpgamap::acq::Depth::ALL.into_iter().zip(["4K", "8K", "8192", "16K", "32K", "64K"])
+    {
+        b.app.acq_setup = Some(Setup { depth, ..shown.unwrap() });
+        assert_eq!(fields(&b.head()), std::format!("HRES {word} ON AC ON DC"));
+    }
+}
+
 /// HEAD FREQUENCE = the channel's measured frequency in Hz with 3 decimals (0.000 = no value), per
 /// channel; RUNSTATUS = the run state word of every state.
 #[test]

@@ -143,13 +143,6 @@ impl Pending {
         self.ops().iter().rev().find(|o| o.same_kind(&op)).copied()
     }
 
-    /// A Setup (another sweep starts a held record anew) or an autoset is queued after the last
-    /// Run/Stop, so `Remote::stopped` may not hold when it is applied.
-    pub(super) fn may_start(&self) -> bool {
-        let mut since = self.ops().iter().rev().take_while(|o| !matches!(o, Op::RunStop(_)));
-        since.any(|o| matches!(o, Op::User | Op::Autoset))
-    }
-
     /// Empty (after the fw applied the ops).
     pub fn clear(&mut self) {
         self.len = 0;
@@ -246,7 +239,7 @@ pub struct Facts<'a> {
     /// A record read-out can start (an acquisition runs, no csv save holds it, no self-cal owns
     /// it): the first CHn? of an executed message asks (`ScreenRead::Unchecked`).
     pub screen_available: bool,
-    /// Run/Stop held (fw: the shown acquisition is held); a pending Run/Stop overlays it (`Remote::stopped`).
+    /// Run/Stop held (fw: the shown acquisition is held); the message's ops overlay it (`Remote::stopped`).
     pub stopped: bool,
     /// The top bar's acquisition state (fw main_screen, the shown setup).
     pub status: Status,
@@ -554,12 +547,24 @@ impl<'v> Remote<'v> {
         }
     }
 
-    /// Run/Stop held: this message's pending Run/Stop, else the fw fact.
+    /// Run/Stop held once this message's ops are applied: the fw fact, then what each op makes of
+    /// it. An autoset runs; a user Setup with another sweep than at the last start or STOP starts a
+    /// held record anew (`App::restart_with`), every other one keeps the hold.
     pub fn stopped(&self) -> bool {
-        match self.pending.last(Op::RunStop(false)) {
-            Some(Op::RunStop(stop)) => stop,
-            _ => self.facts().stopped,
+        let mut user = self.app.user().sweep;
+        let (mut held, mut armed) = (self.facts().stopped, self.app.armed_sweep);
+        for op in self.pending.ops() {
+            match *op {
+                Op::RunStop(stop) => (held, armed) = (stop, user),
+                Op::Autoset => held = false,
+                Op::User => {
+                    user = self.pending.user.sweep;
+                    held &= user == armed;
+                }
+                _ => {}
+            }
         }
+        held
     }
 
     pub(super) fn push(&mut self, op: Op) -> Result<(), Error> {

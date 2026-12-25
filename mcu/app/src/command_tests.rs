@@ -99,8 +99,10 @@ impl Ports for Engine {
     fn refused(outcome: &bool) -> Option<StartRefused> {
         (!outcome).then_some(StartRefused::Calibration)
     }
-    fn pan(&mut self, __shown: &Setup, _user: &mut Setup) -> Option<Setup> {
-        None // running record: the caller restarts (fw Acquire::pan)
+    /// As fpgamap::acquire::Acquire::pan: a held record pans, a running one restarts (None). The
+    /// window registers and the clamp of `user` are not modelled.
+    fn pan(&mut self, shown: &Setup, user: &mut Setup) -> Option<Setup> {
+        self.stopped.then_some(Setup { h_pos_ps: user.h_pos_ps, ..*shown })
     }
     fn force(&mut self) {
         fpgamap::start::force(&mut self.bus);
@@ -511,6 +513,55 @@ fn stop_in_the_message_of_a_restart_holds() {
     let msg = format!(":CH1:SCAL 5{}", ";:RUNN STOP".repeat(20));
     u.scpi(&msg);
     assert_eq!(u.scpi(":RUNN?;:SYST:ERR?"), "STOP;0,\"No error\"");
+}
+
+/// `:RUNNing?` answers what the changes ahead of it in the message lead to: the same as in a
+/// message of its own, and the same as the next message reads.
+#[test]
+fn running_query_behind_a_change_answers_as_a_message_of_its_own() {
+    let states: [(&str, bool); 3] = [(":TRIG:SWE SING", true), (":RUNN STOP", true), ("", false)];
+    let changes = [
+        ":TRIG:SWE AUTO",
+        ":TRIG:SWE NORM",
+        ":TRIG:SWE SING",
+        ":TRIG:SWE AUTO;:TRIG:SWE SING",
+        ":TRIG:SWE NORM;:TRIG:SWE AUTO",
+        ":AUT",
+        ":CH1:SCAL 5",
+        ":HOR:OFFS 1",
+        ":RUNN STOP;:TRIG:SWE NORM",
+        ":CH1:SCAL 5;:RUNN STOP;:TRIG:SWE NORM",
+        ":TRIG:SWE NORM;:RUNN STOP",
+        ":TRIG:SWE NORM;:RUNN STOP;:CH1:SCAL 5",
+        ":AUT;:RUNN STOP",
+        ":AUT;:RUNN STOP;:TRIG:SWE NORM",
+        ":AUT;:RUNN RUN",
+        ":AUT;:CH1:SCAL 5",
+        "*RST",
+    ];
+    let mut wrong = Vec::new();
+    for (state, held) in states {
+        for change in changes {
+            let unit = || {
+                let mut u = Unit::boot();
+                u.scpi(state);
+                u.engine.stopped = held;
+                u
+            };
+            let (mut one, mut parts) = (unit(), unit());
+            let answer = one.scpi(&format!("{change};:RUNN?"));
+            for part in change.split(';') {
+                parts.scpi(part);
+            }
+            let (next, own) = (one.scpi(":RUNN?"), parts.scpi(":RUNN?"));
+            if answer != next || answer != own {
+                wrong.push(format!("{state} | {change}: {answer}, then {next}, in parts {own}"));
+            }
+            let result = |u: &Unit| (u.app.autoset.is_some(), *u.app.user);
+            assert_eq!(result(&one), result(&parts), "{state} | {change}");
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// STOP, then Single chosen (menu or SCPI) arms.

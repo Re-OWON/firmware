@@ -292,15 +292,15 @@ fn sweep_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Er
     i.menu_query(Setting::TriggerMode, SWEEP, call, out)
 }
 
-/// The sweep of the Trigger menu. Another sweep starts by its new Setup; SINGle where Single is the
-/// choice already arms a held record's sequence again.
+/// The sweep of the Trigger menu, the arm command: another sweep than the one before it starts a
+/// held record anew, SINGle always.
 fn sweep_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    const MODE: usize = Setting::TriggerMode as usize;
-    const SINGLE: u8 = Sweep::Single as u8;
-    // the App's choice too: AUTO and SINGle in one message end as no change of it
-    let again = i.menu()[MODE] == SINGLE || i.app().settings.values_ref()[MODE] == SINGLE;
+    let (held, was) = (i.stopped(), i.user().sweep);
     i.menu_set(Setting::TriggerMode, SWEEP, None, call)?;
-    if again && i.menu()[MODE] == SINGLE && i.stopped() {
+    // The new Setup starts it. Where it does not (one Setup is applied for all sweeps of the
+    // message: back to the held one, or behind a STOP), a RUN does.
+    let now = i.user().sweep;
+    if i.stopped() && (!held || now != was || now == Sweep::Single) {
         i.push(Op::RunStop(false))?;
     }
     Ok(())
@@ -537,8 +537,7 @@ pub(super) fn running_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
         scope_action_allowed(i, false)?;
     }
     // RUN after a refused start tries it again: the apply answers -241 when it is refused again.
-    // STOP on a held record too when the message may start it anew before (a no-op if it does not)
-    if stop != i.stopped() || !i.acquisition() || (stop && i.pending.may_start()) {
+    if stop != i.stopped() || !i.acquisition() {
         i.push(Op::RunStop(stop))?;
     }
     Ok(())
