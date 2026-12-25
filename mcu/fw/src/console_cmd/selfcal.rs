@@ -472,4 +472,24 @@ mod tests {
         h.s.hw.fpga.ungated().0.rows.answer(fpgamap::regs::IMAGE_ID.addr(), 0x53C3);
         assert_eq!(h.line("SCAL SET 1 7 HI -31"), "%SCALSET 6 53c3 0\r\n");
     }
+
+    /// FWA-35: with the backlight dark a console `KEY` only wakes it (as a panel key does): it does not cancel
+    /// a running Self-cal; the next key (lit) cancels, as on the panel path.
+    #[test]
+    fn console_key_on_a_dark_backlight_does_not_cancel_the_selfcal() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+        assert!(app.selfcal_begin(&mut ports, ms), "a Self-cal run starts");
+        let limits =
+            app::timers::Limits { backlight: 0, shutdown: 3, dim: fpgamap::user::AUTO_DIM_OFF };
+        h.s.ui.timers.poll(ms + 31_000, false, limits, false);
+        assert_eq!(h.s.ui.timers.lamp(), app::timers::Lamp::Dark);
+        let dark = h.line("KEY F1");
+        assert!(h.s.acq.app.selfcal().active(), "a dark backlight: the key only woke it: {dark:?}");
+        assert!(!dark.contains("cancel"), "{dark:?}");
+        let lit = h.line("KEY F1");
+        assert!(!h.s.acq.app.selfcal().active(), "a lit backlight: the key cancels: {lit:?}");
+        assert_eq!(lit, "KEY F1 Cancel(SelfCal)\r\n");
+    }
 }
