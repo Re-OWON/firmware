@@ -72,6 +72,7 @@ pub struct Info {
 }
 
 impl Info {
+    #[inline(always)] // a part of its two cold callers, not a symbol in the fast flash
     fn valid(&self) -> bool {
         self.source <= 1
             && (RANGE_MIN..=RANGE_MAX).contains(&self.range)
@@ -153,6 +154,7 @@ pub fn decode(b: &[u8; CLUSTER]) -> Option<Info> {
 /// `decode` with the reason: the magic tells a slot never saved from one that was saved and does
 /// not read.
 // Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
+#[inline(never)] // stays its own cold symbol (memory.x cold block), not a part of its caller
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {
     if b[0..4] != MAGIC {
