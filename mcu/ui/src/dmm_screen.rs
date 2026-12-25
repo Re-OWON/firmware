@@ -56,7 +56,6 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
     {
         return DmmEvent::Ignored;
     }
-    d.key_pressed(); // clears the note line and ends an SCPI range goal
     let cur = d.state();
     let fkey = match key {
         Key::F1 => Some(1),
@@ -66,13 +65,14 @@ pub fn key(d: &mut Session, key: Key) -> DmmEvent {
         _ => None,
     };
     if let Some(n) = fkey {
+        // An F key without a target (F3 outside voltage / current) changes nothing: hold, note and range goal stay.
+        let Some(t) = dmm::fkey_target(n, cur) else { return DmmEvent::Redraw };
+        d.key_pressed(); // clears the note line and ends an SCPI range goal
         // F keys clear the local hold and send no byte 1; REL is the chip's (frame b7 bit 6).
         d.set_hold(false);
-        return match dmm::fkey_target(n, cur) {
-            Some(t) => DmmEvent::Run(dmm::plan_to(cur, t)),
-            None => DmmEvent::Redraw,
-        };
+        return DmmEvent::Run(dmm::plan_to(cur, t));
     }
+    d.key_pressed(); // clears the note line and ends an SCPI range goal
     match key {
         Key::Measure => run_or(d, dmm::range_plan(cur), Note::NoRangeSteps),
         Key::Auto => DmmEvent::Run(dmm::auto_plan()),
