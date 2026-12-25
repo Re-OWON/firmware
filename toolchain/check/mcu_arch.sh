@@ -138,7 +138,7 @@ else
         c[i]++; if (hex($1) < Z) print "must-be-cold table below " H ": " $1 " " $2 } }
     END { for (i = 1; i <= n; i++) if (!c[i]) print "must-be-cold table not in the ELF: " t[i] }' $T/objs >> $V
   awk -v Z=$HOT_END -v H=$HOT_HEX -v USB_COLD='10usb_device6device.*(14get_descriptor|11control_out)|10usb_device12control_pipe|10usb_device10descriptor|10usb_device3bus.*(5alloc|8alloc_ep)|8UsbClass.*(29get_configuration_descriptors|10control_in|11control_out)' "$HEX"'
-    # USB enumeration / control-request code is cold by design (memory.x cold block): exempt below (USB_COLD)
+    # USB enumeration / control-request code is cold by design (memory.x cold block): USB_COLD, not counted
     # Every name of the hot list is counted alone, 0 matches = FAIL (a rename, or a generic type
     # whose symbol the pattern misses, would leave the name unchecked). An inlined name
     # (draw_screen) is not on the list: its code is in pass_draw, which has its own row.
@@ -154,8 +154,10 @@ else
       name[6] = "fft SIN_Q"; re[6] = "10scope_core7fft_mcu5SIN_Q$"
       name[7] = "pass_draw (the code of draw_screen)"; re[7] = "4pass6screen9pass_draw$"
       n = 7 }
-    { for (i = 1; i <= n; i++) if (i == 1 ? pass($3) : $3 ~ re[i]) { h[i]++
-        if (hex($1) >= Z && $3 !~ USB_COLD)
+    { for (i = 1; i <= n; i++) if (i == 1 ? pass($3) : $3 ~ re[i]) {
+        if ($3 ~ USB_COLD) continue     # cold by design: no hot symbol, no stand-in for the name
+        h[i]++
+        if (hex($1) >= Z)
           print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) } }
     END { for (i = 1; i <= n; i++) if (!h[i])
             print "hot list: no symbol matches " name[i] (re[i] == "" ? "" : " (" re[i] ")") }' $T/syms >> $V

@@ -619,6 +619,9 @@ mod tests_found;
 mod tests_replaced;
 
 #[cfg(test)]
+mod tests_shared;
+
+#[cfg(test)]
 mod tests_table;
 
 #[cfg(test)]

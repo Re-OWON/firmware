@@ -41,10 +41,11 @@ pub(super) fn usb_resume_read(
             // the page of the options and the record of now: the job holds the list of the options
             // before a set until its next take run (`DecodeJob::lists_of`)
             let options = acq.app.settings().decode();
+            let list = acq.app.settings().decode_list();
             let rec = acq.acquire.engine.record();
             let now = acq.app.acq_setup().as_ref().map(|s| (s, &rec));
             Some(
-                acq.decode.lists_of(rec.gen, options, now)
+                acq.decode.lists_of(rec.gen, options, list, now)
                     && acq.decode.remote_page(Some(page)).is_some(),
             )
         }

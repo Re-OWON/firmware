@@ -273,3 +273,47 @@ fn shot_save_reply_lines_recorded() {
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 100);
     assert_eq!(save_fields(&o), "IMAGE3.BMP Busy ms 3300");
 }
+
+/// A drive on which `name` and OTHER.BIN, both of the BMP size, lead to one chain (damaged).
+fn shared_image(name: &str) -> Ram {
+    let mut d = ram();
+    let v = Volume::mount(&mut d).unwrap();
+    let mut s = [0u8; fat::SECTOR];
+    without(&mut d, name);
+    let other = v.create_filled(&mut d, &mut s, "", "OTHER.BIN", FILE_BYTES, b'o').unwrap();
+    let e = v.create_len(&mut d, &mut s, "", name, FILE_BYTES).unwrap();
+    v.free_chain(&mut d, &mut s, e.cluster).unwrap();
+    d.d[e.at as usize + 26..][..2].copy_from_slice(&other.cluster.to_le_bytes());
+    d
+}
+
+/// The other file as it was: its bytes and its clusters.
+fn other_file_stays(d: &mut Ram, what: &str) {
+    let v = Volume::mount(d).unwrap();
+    let e = v.lookup(d, "OTHER.BIN").unwrap().unwrap();
+    assert_eq!(v.check_entry(d, "", &e), Ok(()), "{what}: clusters of the other file");
+    assert!(file(d, "OTHER.BIN").unwrap() == vec![b'o'; FILE_BYTES as usize], "{what}: bytes");
+}
+
+/// A screenshot over a BMP whose clusters another file shares: the picture goes to a new chain.
+#[test]
+fn shot_over_a_bmp_with_shared_clusters_leaves_the_other_file() {
+    let (mut d, mut io) = (shared_image("IMAGE2.BMP"), ShotIo::new());
+    assert!(io.request(1, readout()));
+    let note = run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 0, 10).0.note;
+    assert_eq!(note, FileResult::Saved);
+    assert!(file(&mut d, "IMAGE2.BMP").unwrap() == bmp());
+    other_file_stays(&mut d, "saved");
+}
+
+/// A failed one removes its own file and frees none of the other file's clusters.
+#[test]
+fn a_failed_shot_over_a_bmp_with_shared_clusters_frees_none_of_the_other_file() {
+    let (mut d, mut io) = (shared_image("IMAGE2.BMP"), ShotIo::new());
+    let mut b = glass(Ready::DeadAfter(3));
+    assert!(io.request(1, readout()));
+    assert_eq!(run_shot(&mut io, &mut b, &mut d, 0, 10).0.note, FileResult::WriteError);
+    settle(&mut io, &mut b, &mut d);
+    assert!(file(&mut d, "IMAGE2.BMP").is_none());
+    other_file_stays(&mut d, "failed");
+}

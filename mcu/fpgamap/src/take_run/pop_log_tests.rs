@@ -68,18 +68,21 @@ fn every_math_option_repeats_the_recorded_pops() {
     assert_eq!(text.lines().count(), RECORDED.lines().count(), "\n{text}");
 }
 
-/// The timing result of each measured channel says whether its record was read as PEAK pairs.
+/// The timing of each measured channel is that of its record read as pairs in PEAK mode and as
+/// plain samples in Sample mode; the other reading gives another result.
 #[test]
 fn a_peak_record_is_timed_as_pairs_and_a_sample_record_is_not() {
     let dual = Setup { trig_source: scope_core::channel::ChannelId::Ch2, ..setup() };
     for (mode, pairs) in [(AcqMode::Sample, false), (AcqMode::Peak, true)] {
         let s = Setup { mode, ..dual };
-        let mut log = Log::new();
-        log.run(&mut pairs_model(&s), Case::of(&s, RunReads::default()), None);
+        let (mut log, mut m) = (Log::new(), pairs_model(&s));
+        log.run(&mut m, Case::of(&s, RunReads::default()), None);
         assert!(log.text.contains(" spans 7"), "the run failed: {}", log.text);
         for slot in 0..2 {
+            let pops = lane_pops(&m, slot, s.acq().depth.samples() as usize);
             let timing = log.sh.meas(slot).timing;
-            assert_eq!(timing.map(|t| t.pairs), Some(pairs), "{mode:?} channel {slot}");
+            assert_eq!(timing, Some(direct_timing(&pops, pairs)), "{mode:?} channel {slot}");
+            assert_ne!(timing, Some(direct_timing(&pops, !pairs)), "{mode:?} channel {slot}");
         }
     }
 }

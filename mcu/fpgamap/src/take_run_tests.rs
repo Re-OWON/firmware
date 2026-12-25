@@ -3373,6 +3373,88 @@ fn leaving_the_ch1_ch2_fft_view_draws_no_old_ets_trace() {
     assert!(unlocked > 0, "a locked frame at once would be the old bins");
 }
 
+/// The bus of a stopped scope with a whole SINGLE record of the setup `s`: the one channel that is
+/// on has the samples `x`.
+fn single_model(s: &Setup, x: &[i8]) -> Model {
+    let d = s.acq().derive();
+    assert!(d.regs.single(), "one channel, 250 MS/s");
+    let n = s.acq().depth.samples() as usize;
+    let trigger = (d.trig_sample as usize / 2, (d.trig_sample & 1) as u8);
+    let record = fpga_model::Record::new(
+        fpga_model::Fmt::Single,
+        d.regs.ring_log2(),
+        START,
+        [&x[..n], &[]],
+        Some(trigger),
+    );
+    let status = regs::status::STOPPED | regs::status::DONE_ANY;
+    fpga_model::RegFile::with(fpga_model::Take::held(vec![record], status))
+}
+
+/// ETS locked with only the trigger lane on, then a set turns it off and the other lane on (one
+/// message or recall): the other lane shows its own record as Sample does, not the bins.
+#[test]
+fn swapping_the_shown_channel_under_an_ets_lock_draws_the_other_lanes_record() {
+    use scope_core::hold::{ETS_MIN_RATIO, EtsState};
+    let live = |gen: u32| RecordView { stopped: false, gen, gain: [1024; 2], split: 0 };
+    let with = |s: Setup, on: [bool; 2]| {
+        let mut s = s;
+        (s.ch[0].on, s.ch[1].on) = (on[0], on[1]);
+        s
+    };
+    let tb = (0..scope_core::acq::TIMEBASES as u8)
+        .find(|&tb| {
+            let one = Setup { tb, ..with(setup(), [true, false]) };
+            scope_core::setup::display_window(&one, &live(0))
+                .interp_source()
+                .is_some_and(|(_, r)| r >= ETS_MIN_RATIO)
+        })
+        .expect("an INTERP timebase");
+    let ch1 = Setup {
+        tb,
+        trig_source: scope_core::channel::ChannelId::Ch1,
+        ..with(setup(), [true, false])
+    };
+    let ch2 = with(ch1, [false, true]);
+    let ti = f64::from(ch1.acq().derive().trig_sample);
+    let sine = |frac: f64| -> [Vec<i8>; 2] {
+        [60.0, 40.0].map(|amplitude| {
+            let at = |k: i32| 2.0 * core::f64::consts::PI * (f64::from(k) - (ti - frac)) / 9.7;
+            (0..65536).map(|k| (amplitude * libm::sin(at(k))).round() as i8).collect()
+        })
+    };
+    let once = |sh: &mut TakeRunner, s: &Setup, lanes: &[Vec<i8>; 2], gen: u32| {
+        let mut m = single_model(s, &lanes[usize::from(s.ch[1].on)]);
+        let record = RunRecord { setup: Some(s), held: true, view: live(gen) };
+        sh.start(&mut m, record, RunReads::default(), 0, Holder::TakeRun).unwrap();
+        while sh.active() {
+            sh.poll(&mut m, Some(s), 0, live(gen), &mut DecodeSpy::default());
+        }
+        assert!(matches!(sh.outcome, Outcome::Spans { .. }), "{:?}", sh.outcome);
+        *sh.spans()
+    };
+    let new = || TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
+    let (mut sample, mut ets) = (new(), new());
+    ets.set_ets(true);
+    let mut gen = 0;
+    while ets.hold().ets_state() != EtsState::Lock {
+        gen += 1;
+        assert!(gen < 200, "no lock: {:?}", ets.hold().ets_report());
+        let frac = f64::from(gen) * 0.618_034 % 1.0;
+        once(&mut ets, &ch1, &sine(frac), gen);
+    }
+    let mut wrong = Vec::new();
+    for k in 1..=3 {
+        let lanes = sine(0.25);
+        let plain = once(&mut sample, &ch2, &lanes, gen + k);
+        let shown = once(&mut ets, &ch2, &lanes, gen + k);
+        if shown != plain {
+            wrong.push(k);
+        }
+    }
+    assert_eq!(wrong, [0u32; 0], "frames with only CH2 on that do not show CH2's record");
+}
+
 /// One loop run of the FFT take on `rec` (record `k` of `overlap_record`), paced as the fw loop
 /// paces it (`may_keep`, `defer`); returns what `start` answered after the run reached Done.
 fn old_record_run(

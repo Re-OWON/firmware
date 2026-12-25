@@ -40,15 +40,36 @@ impl RefStore {
     }
 
     /// Mount again and find the file (the host changed the drive over USB); never creates it.
-    fn refind<D: Disk>(&mut self, disk: &mut D) -> Result<(), Error<D::Error>> {
-        self.entry = fixed_file::refind(&mut self.vol, disk, PATH, (SLOTS * SECTOR) as u32)?;
+    /// `write`: a chain that another file shares is BadFile (`fixed_file::refind`).
+    fn refind<D: Disk>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+        write: bool,
+    ) -> Result<(), Error<D::Error>> {
+        let len = (SLOTS * SECTOR) as u32;
+        self.entry = fixed_file::refind(&mut self.vol, disk, buf, PATH, len, write)?;
         Ok(())
+    }
+
+    /// Before the record of `save_slot` is made (`buf` is then its place, so no scratch is left
+    /// for the check there): the file is found again when the host changed the drive; a chain
+    /// that another file shares = BadFile, nothing written.
+    pub fn settle<D: Disk>(
+        &mut self,
+        disk: &mut D,
+        buf: &mut Sector,
+    ) -> Result<(), Error<D::Error>> {
+        match self.vol.check_entry(disk, DIR, &self.entry) {
+            Err(fat::Error::Changed) => self.refind(disk, buf, true),
+            r => Ok(r?),
+        }
     }
 
     /// Write `record` (an encoded refwave record, refwave::encode) as slot `slot` (0 = R1); a slot
     /// at or past SLOTS is `Error::Invalid` (`load_slot` answers Ok(Err(Stale::Empty)): nothing
-    /// there to read): one in-place sector rewrite; a host change -> find the file again once and
-    /// retry.
+    /// there to read): one in-place sector rewrite. After a host change (Err(Changed)) `settle`
+    /// finds the file again; the caller calls it before it makes the record.
     pub fn save_slot<D: Disk>(
         &mut self,
         disk: &mut D,
@@ -58,14 +79,7 @@ impl RefStore {
         if slot >= SLOTS {
             return Err(Error::Invalid);
         }
-        match self.vol.write_block(disk, DIR, &self.entry, slot as u32, record) {
-            Err(fat::Error::Changed) => {
-                self.refind(disk)?;
-                self.vol.write_block(disk, DIR, &self.entry, slot as u32, record)?;
-                Ok(())
-            }
-            r => Ok(r?),
-        }
+        Ok(self.vol.write_block(disk, DIR, &self.entry, slot as u32, record)?)
     }
 
     /// Read slot `slot` into `buf` and classify it: Ok(info) = a valid record (its words in `buf`, refwave::words),
@@ -80,7 +94,7 @@ impl RefStore {
             return Ok(Err(Stale::Empty));
         }
         match self.vol.check_entry(disk, DIR, &self.entry) {
-            Err(fat::Error::Changed) => self.refind(disk)?,
+            Err(fat::Error::Changed) => self.refind(disk, buf, false)?,
             r => r?,
         }
         self.vol.read(disk, &self.entry, (slot * SECTOR) as u32, buf)?;

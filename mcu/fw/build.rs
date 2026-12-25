@@ -18,8 +18,8 @@ fn main() {
     println!("cargo:rustc-link-search={}", out.display());
     println!("cargo:rerun-if-changed=memory.x");
 
-    // App build id: `*IDN?` version field = `<VERSION>+<commit>[.dirty]`, so two app builds differ
-    // (s3_exit --table same-image check). Dirty = an uncommitted change in SOURCES. Every file there
+    // App build id: `*IDN?` version field = `<VERSION>+<commit>[.dirty][.nodebug]`, so two app
+    // builds differ (s3_exit --table same-image check). Dirty = an uncommitted change in SOURCES. Every file there
     // is watched, so an edit that cargo builds in also renews the id; HEAD moves (reflog) and index
     // writes are watched below. A listed file that is deleted runs this script on every build.
     let sources = |args: &[&str]| git(&[args, &["--"], &SOURCES].concat());
@@ -31,6 +31,9 @@ fn main() {
     // without the optional lock: a refreshed index would run this script again at the next build
     let status = sources(&["--no-optional-locks", "status", "--porcelain"]);
     let id = build_id::build_id(head.as_deref(), status.as_deref());
+    // The feature set: the default one (the unit image) keeps the id; an image without `debug-cmds`
+    // is told apart.
+    let id = build_id::with_features(id, env::var_os("CARGO_FEATURE_DEBUG_CMDS").is_some());
     // Optional tag (set by the bootloader install test): two builds of one commit report different
     // ids.
     // Unset or empty = no change.

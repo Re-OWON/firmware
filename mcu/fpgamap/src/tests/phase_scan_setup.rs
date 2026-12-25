@@ -77,3 +77,67 @@ fn phase_scan_setup_ignores_every_user_field_but_the_bandwidth_limit() {
     user.bw_limit = [true, false];
     assert_eq!(phase::scan_setup(&user).bw_limit, [true, false]);
 }
+
+/// Every DAC code the centring writes stays a code of the offset DAC, for the extreme legal
+/// calibration rows at SCAN_RANGE: both orders of the end points down to a span of 1, the Self-cal
+/// correction (`selfcal::corrected`) of each end, the 20 MHz cell and the centre at its limit in
+/// either sign, the longest trim (CENTRE_STEPS steps of CENTRE_STEP_MILLI, no direction change)
+/// either way. With the correction, the 20 MHz cell and the centre cell all at their top limit
+/// the centre stays at least 0.26 spans of the end points below the DAC's largest code; the trim
+/// of 4 trace codes moves it 0.027 spans. So the clamp of `Offsets::trimmed` to the u16 is never
+/// reached and no word leaves the DAC.
+#[test]
+fn centre_trim_stays_within_the_offset_dac() {
+    use scope_core::channel::ChannelId;
+    use scope_core::fe::{Cal, POS_SPAN, front_end};
+    use scope_core::selfcal::{Cell, CellAt, ZERO, corr_limit_codes, corrected, with_cell};
+    let r = usize::from(phase::SCAN_RANGE);
+    let mut scan = phase::scan_setup(&scope_core::setup::Setup::default());
+    scan.bw_limit = [true; 2];
+    // the largest word the front end writes: an end point far past the DAC period at the top
+    // position (`front_end` clamps to the period)
+    let mut past = Cal::parse(crate::test_record::TABLE).unwrap();
+    past.dac_hi = [[u16::MAX; 16]; 2];
+    let mut top = scan.ch;
+    top.iter_mut().for_each(|c| c.pos = POS_SPAN);
+    let dac_max = u32::from(front_end(&past, &top).offset[0]);
+    let ends = [0u16, 1, 100, 15000, 29800, 29900, 29990, 29995, 29998, 29999, 30000];
+    let longest = (phase::CENTRE_STEPS as i32) * phase::CENTRE_STEP_MILLI;
+    let (mut worst, mut cases) = (0u32, 0);
+    for lo in ends {
+        for hi in ends.into_iter().filter(|&hi| hi != lo) {
+            let mut master = Cal::parse(crate::test_record::TABLE).unwrap();
+            for c in 0..2 {
+                master.dac_lo[c][r] = lo;
+                master.dac_hi[c][r] = hi;
+            }
+            let span = i32::from(hi) - i32::from(lo);
+            for signs in 0..16u32 {
+                let mut corr = ZERO;
+                for (bit, cell) in [Cell::Lo, Cell::Hi, Cell::Bw, Cell::Mid].into_iter().enumerate()
+                {
+                    let mut limit = corr_limit_codes(span);
+                    if cell == Cell::Mid {
+                        limit = limit.min(i64::from(i8::MAX));
+                    }
+                    let code = if signs >> bit & 1 == 1 { -limit } else { limit } as i16;
+                    for ch in [ChannelId::Ch1, ChannelId::Ch2] {
+                        let at = CellAt { ch, range: r as u8, cell };
+                        corr = with_cell(&master, &corr, at, code).unwrap();
+                    }
+                }
+                for cal in [master.clone(), corrected(&master, &corr, [true; 2])] {
+                    let ofs = phase::scan_offsets(&cal, &scan);
+                    for c in 0..2 {
+                        for trim in [-longest, 0, longest] {
+                            worst = worst.max(u32::from(ofs.trimmed(c, trim)));
+                            cases += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(cases > 10_000);
+    assert!(worst <= dac_max, "a trimmed offset {worst} above the DAC's largest code {dac_max}");
+}

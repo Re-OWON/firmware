@@ -212,8 +212,12 @@ mod values;
 pub use options::{AUTO_DIM_OFF, BACKLIGHT_UNLIMITED, FileKind, SHUTDOWN_UNLIMITED};
 pub use values::{
     LENGTH_32K, LENGTH_64K, coerce_length, length_64k_allowed, put_choices, saved_form,
+    serial_data_top,
 };
-use values::{OPTION_ON, SWITCH_ON, choices, coerce_serial, serial_trigger_ok, serial_value};
+use values::{
+    OPTION_ON, SWITCH_ON, choices, coerce_serial, coerce_serial_digits, serial_trigger_ok,
+    serial_value,
+};
 
 /// The Measure Source option index of the Math stream (menu options CH1, CH2, Math).
 pub const MEASURE_SOURCE_MATH: u8 = 2;
@@ -384,6 +388,7 @@ impl UserSettings {
         let math = self.math() != 0;
         coerce_length(&mut self.values, math);
         coerce_serial(self);
+        coerce_serial_digits(self);
     }
 
     /// All values (index = Setting as usize): the saved-settings record.
