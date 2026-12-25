@@ -100,8 +100,11 @@ impl Repeater {
                     return None;
                 }
                 let repeat = repeat.saturating_add(1);
+                // a pass a whole period late (a stall) owes no missed repeats: the pace restarts here
+                let late = now_ms.wrapping_sub(next_ms) >= REPEAT_PERIOD_MS;
+                let from = if late { now_ms } else { next_ms };
                 self.state =
-                    State::Down { key: k, next_ms: next_ms.wrapping_add(REPEAT_PERIOD_MS), repeat };
+                    State::Down { key: k, next_ms: from.wrapping_add(REPEAT_PERIOD_MS), repeat };
                 Some(Press { key: k, repeat })
             }
             State::Down { key, .. } if !is_chord(key) && is_chord(k) => {
@@ -193,11 +196,22 @@ mod tests {
         // polls every 3 ms: the first poll at or past 500, 600, 700, ...
         assert_eq!(times, vec![0, 501, 600, 702, 801, 900]);
         assert_eq!(ev.iter().map(|e| e.1.repeat).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5]);
-        // A slow loop (one pass per 250 ms) does not lose the pace (next_ms advances by the period, one event per call).
+    }
+
+    /// APP-72: a stall with an arrow held gives one repeat, not the missed ones in the next passes
+    /// (that would jump the value, from repeat 16 on x25): the next is due one period later.
+    #[test]
+    fn a_stall_gives_one_repeat_then_the_pace_goes_on() {
         let mut r = Repeater::new();
         assert!(r.update(Held::Key(Key::Up), 0).is_some());
         assert_eq!(r.update(Held::Key(Key::Up), 750).map(|p| p.repeat), Some(1));
-        assert_eq!(r.update(Held::Key(Key::Up), 751).map(|p| p.repeat), Some(2));
+        assert_eq!(r.update(Held::Key(Key::Up), 751), None);
+        assert_eq!(r.update(Held::Key(Key::Up), 849), None);
+        assert_eq!(r.update(Held::Key(Key::Up), 850).map(|p| p.repeat), Some(2));
+        // on time (a pass 1 ms late) the pace keeps its grid: due 950, taken at 951, next due 1050
+        assert_eq!(r.update(Held::Key(Key::Up), 951).map(|p| p.repeat), Some(3));
+        assert_eq!(r.update(Held::Key(Key::Up), 1049), None);
+        assert_eq!(r.update(Held::Key(Key::Up), 1050).map(|p| p.repeat), Some(4));
     }
 
     #[test]
