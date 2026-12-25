@@ -106,7 +106,18 @@ fn shot_writes_the_fpgamap_bmp() {
     let (o, _) = run_shot(&mut io, &mut b, &mut d, 0, 10);
     assert_eq!((o.note, o.name), (FileResult::Saved, "IMAGE2.BMP"));
     let f = file(&mut d, "IMAGE2.BMP").unwrap();
-    assert_eq!(&f[..2], b"BM");
+    // the header as bytes, independent of Shot::fill: 320 x 240, bottom-up, 16 bit, 565 masks
+    let header: [u8; 66] = [
+        b'B', b'M', 0x42, 0x58, 0x02, 0, 0, 0, 0, 0, 0x42, 0, 0,
+        0, // file 153666 B, pixels at 66
+        0x28, 0, 0, 0, 0x40, 0x01, 0, 0, 0xF0, 0, 0, 0, 1, 0, 0x10,
+        0, // 40 B info, 320, 240, 1 plane, 16 bit
+        3, 0, 0, 0, 0, 0x58, 0x02, 0, 0x13, 0x0B, 0, 0, 0x13, 0x0B, 0,
+        0, // BITFIELDS, 153600 B, 72 dpi
+        0, 0, 0, 0, 0, 0, 0, 0, // no palette
+        0x00, 0xF8, 0, 0, 0xE0, 0x07, 0, 0, 0x1F, 0, 0, 0, // red, green, blue masks
+    ];
+    assert_eq!(&f[..66], &header[..]);
     assert!(f == bmp(), "the file = Shot::fill of the read-back");
     assert!(d.changed >= 2, "UNIT ATTENTION on create and at the end");
     // a second shot rewrites the file in place

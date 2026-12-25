@@ -206,9 +206,14 @@ fn shot_failed_over_an_older_picture_removes_it_once_written_to() {
     for grants in [1, 0] {
         d.grants = Some(grants); // the open; nothing
         assert!(io.request(1, ro));
-        let (o, _) = run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 500, 100);
+        let (o, _) = run_shot(&mut io, &mut glass(Ready::Normal), &mut d, 50_000, 100);
         assert_eq!(o.note, FileResult::Busy);
-        assert!(o.ms >= LEND_DEADLINE_MS, "the wait counts: {} ms", o.ms);
+        // the clock starts late: an outcome that kept the absolute ms would be far above the wait
+        assert!(
+            (LEND_DEADLINE_MS..LEND_DEADLINE_MS + 1_000).contains(&o.ms),
+            "the wait counts: {} ms",
+            o.ms
+        );
         assert!(io.idle(), "nothing to remove");
         d.grants = None;
         assert!(file(&mut d, "IMAGE2.BMP").unwrap() == bmp(), "the older picture whole");

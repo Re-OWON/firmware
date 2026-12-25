@@ -397,4 +397,7 @@ fn a_power_cut_before_the_blocks_keeps_the_values_of_the_older_copy() {
         (want.gen_zero, want.half_gain, want.phase)
     );
     assert_eq!(got.current, now);
+    // the generator state comes only from the record that loads: its block is erased, so none
+    // (not full(1).gen)
+    assert_eq!(got.gen, None);
 }

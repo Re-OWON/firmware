@@ -390,6 +390,18 @@ fn a_power_cut_costs_lost_clusters_only() {
 #[test]
 fn a_power_cut_around_the_log_erase() {
     for free in 1..=3 {
+        // START_WRITES is the real count: `free` records are left, and with one left an operation
+        // erases the log
+        let mut c = start(crate::test_drive::drive(), 256 - START_WRITES - free);
+        let used = c.sector(0x1000).chunks(16).filter(|r| r[..4] != [0xFF; 4]).count();
+        assert_eq!(used, 256 - free, "records used before the operation");
+        let v = Volume::mount(&mut c).unwrap();
+        v.create_len(&mut c, &mut [0u8; SECTOR], "", "NEW.CSV", 9000).unwrap();
+        assert_eq!(
+            c.erased.contains(&0x1000),
+            free < 3,
+            "free {free}: the log erase is inside the operation"
+        );
         all_operations(crate::test_drive::drive(), 256 - START_WRITES - free);
     }
 }
@@ -471,10 +483,11 @@ fn other_layouts_are_written_directly() {
                 c.journal = journal;
                 boot(&mut c);
                 let v = Volume::mount(&mut c).unwrap();
+                let before = c.image();
                 op(&mut c, &v, &mut buf).unwrap();
-                (c.image() == image, c.ops, c.erased.clone(), c.image())
+                (c.image() != before, c.ops, c.erased.clone(), c.image())
             });
-            assert!(with == without && !with.0, "{layout}: {name}");
+            assert!(with == without && with.0, "{layout}: {name}: the operation wrote");
         }
     }
 }
@@ -518,14 +531,18 @@ fn boot_repeats_an_open_record_only() {
     image[77] ^= 1;
     c.changed.insert(slot, Rc::new(image));
     assert_eq!((recover(&mut c, &mut buf), c.ops), (Ok(false), 0), "another image");
-    // valid checksum, address of the partition table
+    // valid checksum (seeded as recover does), address of the partition table
     let mut c = open.clone();
     let mut log = log;
     log[last..last + 4].fill(0);
-    let crc = crc::crc32(crc::crc32(0, &log[last..last + 8]), &c.sector(slot));
+    // the seed of a record for a sector other than the FAT is the FAT's crc (journal.rs fat_crc)
+    let seed = crc::crc32(0, &c.sector(v.fat));
+    let crc = crc::crc32(crc::crc32(seed, &log[last..last + 8]), &c.sector(slot));
     log[last + 8..last + 12].copy_from_slice(&crc.to_le_bytes());
     c.changed.insert(0x1000, Rc::new(log));
-    assert_eq!((recover(&mut c, &mut buf), c.ops), (Ok(false), 0), "target outside the volume");
+    // judged and closed (its done word, one program), the target itself never written
+    assert_eq!((recover(&mut c, &mut buf), c.ops), (Ok(true), 1), "target outside the volume");
+    assert_eq!(c.sector(0), open.sector(0), "the sector at the target address");
 }
 
 /// The wear of the journal: one more sector erase per metadata write, one for the log every 256.

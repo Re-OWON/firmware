@@ -441,9 +441,13 @@ fn selfcal_block_survives_version_change_and_factory() {
     let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
     assert_eq!(l.unwrap().selfcal, s2.selfcal);
     // Factory reset keeps the calibration.
+    // (the caller saves the defaults with the block it holds: the store writes both)
     let mut f = s2;
     f.current = state(0);
-    assert_eq!((f.selfcal, f.current), (s2.selfcal, state(0)));
+    assert!(st.save(&mut m, &mut buf, &DEF, &f, &SlotOp::Keep).unwrap());
+    let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
+    let l = l.unwrap();
+    assert_eq!((l.selfcal, l.current), (s2.selfcal, state(0)));
     // Another settings VERSION in both copies: settings load as the caller's defaults, the calibration stays and the
     // seq continues from the highest header (the next save is the newest).
     let n = m.writes.len();
@@ -462,11 +466,11 @@ fn selfcal_block_survives_version_change_and_factory() {
     let (mut st3, found) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     assert_ne!(found, Found::Loaded);
     assert_eq!((out.current, out.selfcal), (state(99), s2.selfcal));
-    assert_eq!(st3.seq(), 3);
+    assert_eq!(st3.seq(), 4);
     out.current = state(3);
     assert!(st3.save(&mut m, &mut buf, &DEF, &out, &SlotOp::Keep).unwrap());
     let (st4, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
-    assert_eq!(st4.seq(), 4);
+    assert_eq!(st4.seq(), 5);
     let l = l.unwrap();
     assert_eq!((l.current, l.selfcal), (state(3), s2.selfcal));
     // A torn block is ignored (no calibration rather than a wrong one).
@@ -714,7 +718,10 @@ fn gen_zero_block_saved_loaded_and_kept() {
     assert_eq!(l.unwrap().gen_zero, Some(-15));
     let mut f = s;
     f.current = state(0);
-    assert_eq!(f.gen_zero, Some(-15));
+    assert!(st.save(&mut m, &mut buf, &DEF, &f, &SlotOp::Keep).unwrap());
+    let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
+    let l = l.unwrap();
+    assert_eq!((l.gen_zero, l.current), (Some(-15), state(0)));
     let n = m.writes.len();
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
@@ -759,7 +766,10 @@ fn cap_phase_block_saved_loaded_and_kept() {
     assert_eq!(l.unwrap().phase, Some(p));
     let mut f = s;
     f.current = state(0);
-    assert_eq!(f.phase, Some(p));
+    assert!(st.save(&mut m, &mut buf, &DEF, &f, &SlotOp::Keep).unwrap());
+    let (_, l) = open_(&mut m.copy_image(), &mut buf, false).unwrap();
+    let l = l.unwrap();
+    assert_eq!((l.phase, l.current), (Some(p), state(0)));
     let n = m.writes.len();
     for a in [m.writes[n - 1], m.writes[n - 2]] {
         m.d[a as usize + 4] = 0x7F;
@@ -987,6 +997,10 @@ fn slots_survive_a_host_rewrite_of_the_newest_copy() {
             break;
         }
     }
+    assert!(
+        decode::<M>(&probe).is_some_and(|(_, s)| s.current == state(2)),
+        "the newest copy was found"
+    );
     let pos = m.d.windows(SECTOR).position(|w| w == &probe[..]).unwrap();
     m.d[pos + HEADER] ^= 0xFF;
     // Slot 5 was only in the corrupted copy; slot 4 is in the older one, which wins now.
@@ -1378,9 +1392,9 @@ fn gen_change_alone_arms_no_save() {
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut s = saved(1);
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
-    let image = m.d.clone();
+    // no save is armed (the caller saves only when `take` says so; `take` has no drive), so
+    // the drive stays as saved; a save of that state would write the generator block
     assert!(!s.take(state(1), gen_square()));
-    assert_eq!(m.d, image, "nothing written");
     assert!(s.take(state(2), gen_square()));
     assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
     let (_, back) = open_(&mut m, &mut buf, false).unwrap();

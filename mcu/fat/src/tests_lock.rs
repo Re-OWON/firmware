@@ -105,7 +105,8 @@ fn unlocked_disk_changes_the_file() {
     assert_eq!(&m.d[v.cluster_addr(t.cluster) as usize..][..SECTOR], &data());
     crate::test_support::remove_path(&v, &mut Unlocked(&mut m), &mut buf, "LINK.BIN").unwrap();
     assert_eq!(v.lookup(&mut m, "LINK.BIN"), Ok(None));
-    assert_eq!(l.cluster, t.cluster);
+    // the link is gone, the file keeps its chain (read again, not the copy from before the removal)
+    assert_eq!(v.lookup(&mut m, TABLE_PATH).unwrap().unwrap().cluster, l.cluster);
 }
 
 /// Without the file where the lock looks for it, the same calls are normal.
@@ -361,6 +362,11 @@ fn leaves_the_directory(behind: bool) {
         // Another number of clusters than the size needs moves the file again, never back.
         assert!(v.own_table_chain(&mut Unlocked(&mut m), &mut buf), "{what}");
         assert!(size > SECTOR as u32 || m.writes.len() == writes, "{what}: written again");
+        // whatever it does, the file is not back in the directory's chain and keeps its size
+        let again = v.lookup(&mut m, TABLE_PATH).unwrap().unwrap();
+        assert!(!chain.contains(&again.cluster), "{what}: back in the directory");
+        assert_eq!(again.size, t.size, "{what}");
+        assert!(v.fat_next(&mut m, again.cluster).unwrap() >= FAT12_EOC_MIN, "{what}");
     }
 }
 
