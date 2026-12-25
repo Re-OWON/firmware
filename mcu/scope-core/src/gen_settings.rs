@@ -1176,6 +1176,105 @@ mod tests {
         assert_eq!(s.get(Field::Rise), 500);
     }
 
+    /// Samples of the output table at or above the middle: the pulse width the output has.
+    fn pulse_samples_high(s: &GenSettings) -> i64 {
+        let sampler = gen::Sampler::new(s.shape(), s.f_uhz());
+        (0..gen::TABLE_LEN).filter(|&i| sampler.at(i) >= gen::MID).count() as i64
+    }
+
+    /// Pulse 1 kHz, Duty 10 %: the table has 819 (+-1) samples at or above the middle.
+    fn pulse_1khz(duty: i64) -> GenSettings {
+        let mut s = GenSettings::new();
+        s.set_kind(Kind::Pulse);
+        s.set(Field::Freq, 1_000_000_000);
+        s.set(Field::Duty, duty);
+        s
+    }
+
+    /// The output keeps the Duty the screen shows: a Rise that does not fit beside the width is cut
+    /// at the setting (RECHECK-PULSE-WIDTH: it gave 25 % for 10 %).
+    #[test]
+    fn pulse_rise_wider_than_the_duty_allows_is_cut() {
+        let mut s = pulse_1khz(100);
+        s.set(Field::Rise, 500_000);
+        assert_eq!(s.get(Field::Rise), 200_000, "2 x width");
+        assert!((pulse_samples_high(&s) - 819).abs() <= 1, "{}", pulse_samples_high(&s));
+    }
+
+    /// The mirror case: Duty 90 %, the Fall is limited by the low part of the period.
+    #[test]
+    fn pulse_fall_wider_than_the_low_part_allows_is_cut() {
+        let mut s = pulse_1khz(900);
+        s.set(Field::Fall, 500_000);
+        assert_eq!(s.get(Field::Fall), 200_000, "2 x (period - width)");
+        assert!((pulse_samples_high(&s) - 7372).abs() <= 1, "{}", pulse_samples_high(&s));
+    }
+
+    /// The edge set last keeps its value, the other one gives way (a SCPI message or a recall sets
+    /// Duty, Rise and Fall in a row; with the final values fitting, the last edge set must not be
+    /// held back by the value the other one had before).
+    #[test]
+    fn pulse_edge_set_last_keeps_its_value() {
+        let mut s = pulse_1khz(100);
+        s.set(Field::Rise, 150_000);
+        s.set(Field::Fall, 150_000);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (50_000, 150_000));
+        // Duty 90 -> 10 %, then the edges: the result is the values set
+        let mut s = pulse_1khz(900);
+        s.set(Field::Fall, 200_000);
+        s.set(Field::Duty, 100);
+        s.set(Field::Rise, 150_000);
+        s.set(Field::Fall, 50_000);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (150_000, 50_000));
+    }
+
+    /// A recall sets the Duty and then the edges of the record: the edges of the state before do not
+    /// hold them back.
+    #[test]
+    fn pulse_restore_keeps_the_recorded_edges() {
+        let mut rec = pulse_1khz(100);
+        rec.set(Field::Rise, 150_000);
+        rec.set(Field::Fall, 50_000);
+        let mut s = pulse_1khz(900);
+        s.set(Field::Fall, 200_000);
+        assert!(s.restore(&rec.saved_bytes()));
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (150_000, 50_000));
+        assert_eq!(s.get(Field::Duty), 100);
+    }
+
+    /// A Duty change that leaves no room for the edges cuts both, in their proportion; the width
+    /// on the output stays the Duty.
+    #[test]
+    fn pulse_duty_change_cuts_the_edges_to_the_new_room() {
+        let mut s = pulse_1khz(500);
+        s.set(Field::Rise, 300_000);
+        s.set(Field::Fall, 100_000);
+        s.set(Field::Duty, 100);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (150_000, 50_000));
+        assert!((pulse_samples_high(&s) - 819).abs() <= 1, "{}", pulse_samples_high(&s));
+        let mut s = pulse_1khz(500);
+        s.set(Field::Rise, 300_000);
+        s.set(Field::Width, 100_000);
+        assert_eq!(s.get(Field::Rise), 200_000, "Width cuts like Duty");
+        // Duty 30 -> 90 %: the low part is 100 us, room 200 us for 400 us of edges
+        let mut s = pulse_1khz(300);
+        s.set(Field::Rise, 200_000);
+        s.set(Field::Fall, 200_000);
+        s.set(Field::Duty, 900);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (100_000, 100_000));
+    }
+
+    /// Edges that fit at the new Duty stay as they are.
+    #[test]
+    fn pulse_duty_change_keeps_edges_that_fit() {
+        let mut s = pulse_1khz(500);
+        s.set(Field::Rise, 200_000);
+        s.set(Field::Fall, 200_000);
+        s.set(Field::Duty, 300);
+        assert_eq!((s.get(Field::Rise), s.get(Field::Fall)), (200_000, 200_000));
+        assert!((pulse_samples_high(&s) - 2457).abs() <= 1, "{}", pulse_samples_high(&s));
+    }
+
     /// Arb with a serial test frame: the bit rate follows whenever the kind becomes Arb, not only when the Type is set.
     #[test]
     fn serial_type_bit_rate_returns_with_the_arb_kind() {
