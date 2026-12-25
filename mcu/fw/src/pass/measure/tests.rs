@@ -133,7 +133,7 @@ fn no_signal(ms: u32) -> ui::note::Note {
     n
 }
 
-/// The gain measurement of the ADC halves (console `SCAL GAIN`) with Measure Source Math and Math on:
+/// The gain measurement of the ADC halves (console `SCAL GAIN`) with Measure Source Math, Math on:
 /// its setup shows one channel alone, so its runs measure the channels and every run counts as a
 /// new measurement (the Math stream of a setup without both channels renews nothing: only the
 /// first run counted and the measurement ended as no signal).
