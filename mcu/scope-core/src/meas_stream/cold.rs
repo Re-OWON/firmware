@@ -41,9 +41,11 @@ impl PairEdges {
         if !self.lost || !(short || crossed * 6 >= end) {
             return None;
         }
-        // four times the mean distance of the crossed pairs
+        // four times the mean distance of the crossed pairs; with 4 or fewer that is the whole
+        // record, which every first / last fits (one short pulse in a record at rest), so they
+        // prove nothing about the record
         let gap = 4 * end / crossed.max(1);
-        let throughout = self.first.max(end - self.last) <= gap;
+        let throughout = gap < end && self.first.max(end - self.last) <= gap;
         Some(MissedCycles { crossed: self.crossed, throughout })
     }
 }

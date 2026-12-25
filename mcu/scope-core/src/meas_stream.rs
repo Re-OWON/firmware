@@ -258,7 +258,8 @@ fn toward(rising: bool, v: i16) -> i16 {
 pub struct MissedCycles {
     /// Pairs that hold a whole crossing (at most half the 65535 samples of a read).
     pub crossed: u16,
-    /// They lie all over the record: the signal is one from its start to its end.
+    /// They lie all over the record: the signal is one from its start to its end (5 pairs or more:
+    /// with fewer, any place of them fits and they prove nothing about the record).
     pub throughout: bool,
 }
 
