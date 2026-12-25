@@ -1,11 +1,11 @@
 //! The :DATa:WAVe:SCReen nodes: the screen data frames and the header JSON.
 use super::{
-    ACQ_TYPE, CH_SRC, COUPLING, DEPMEM, Instrument, Need, ON_OFF, PROBE, Remote, SLOPE, SWEEP,
-    ScreenRead, Suspended, TRIG_COUPLING, TRIG_TYPE, TreeItem, eng_sig, fixed, level_text,
-    status_word, vocab_word,
+    ACQ_TYPE, CH_SRC, COUPLING, Instrument, Need, OFF_ON, PROBE, Remote, SLOPE, SWEEP, ScreenRead,
+    Suspended, TRIG_COUPLING, TRIG_TYPE, TreeItem, eng_sig, fixed, level_text, status_word,
+    vocab_word,
 };
 use core::fmt::{self, Write};
-use fpgamap::acq::{TB_LABEL, TrigKind, tb_ns};
+use fpgamap::acq::{AcqChoice, AcqMode, TB_LABEL, TrigKind, tb_ns};
 use fpgamap::channel::ChannelId;
 use fpgamap::fe::PX_PER_DIV;
 use fpgamap::measure::{self, Value};
@@ -13,6 +13,7 @@ use fpgamap::num::div_round;
 use fpgamap::user;
 use fpgamap::window::SCREEN_POINTS;
 use scpi::{Call, Error, Node, Response, Stop};
+use ui::main_screen::record_len;
 use ui::menu::Setting;
 
 // ---- waveform data (:DATa:WAVe:SCReen*) ----
@@ -45,16 +46,16 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
 /// (`TB_LABEL`: '1.0ms', '10us', '1000s'); CHn SCALE at the tip, 3 digits, ' ' for no prefix ('1.00
 /// V', '20.0mV'); OFFSET / HOFFSET in pixels (25 per division); FREQUENCE Hz '%.3f' (0 = no value);
 /// FULLSCREEN 600 always, DATALEN = 600 too except a running roll record (`Instrument::screen_len`:
-/// its written points); SLOWMOVE -1; Trig Level as :TRIGger:EDGe:LEVel? ('0.00V'), Type
-/// 'Edge' or the :TRIGger:TYPE? word of another type. IDN / MODEL =
-/// the strings of the original firmware ('owon_v1.2', the update tag 'HDS272SE_1') because tools
-/// key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
+/// its written points); DEPMEM = the record length as the top bar writes it; SLOWMOVE -1; Trig
+/// Level as :TRIGger:EDGe:LEVel? ('0.00V'), Type 'Edge' or the :TRIGger:TYPE? word of another type.
+/// IDN / MODEL = the strings of the original firmware ('owon_v1.2', the update tag 'HDS272SE_1')
+/// because tools key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
 pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     let menu = i.menu();
-    let word = |s: Setting, vocab: &[&'static str]| vocab_word(menu, s, vocab);
     let shown = &i.meas_setup();
-    // one setup for the whole header = the shown acquisition (the one CHn? / FREQUENCE describe, also during an
-    // autoset), or the user's when a set of this message is pending (the next acquisition starts with it).
+    // one setup for the whole header = the shown acquisition (the one CHn? / FREQUENCE describe,
+    // also during an autoset), or the user's when a set of this message is pending (the next
+    // acquisition starts with it)
     let setup = i.pending_user().unwrap_or(shown);
     let tb_ns_now = tb_ns(setup.tb as usize) as i64;
     w.write_str("{\"TIMEBASE\":{\"SCALE\":\"")?;
@@ -71,25 +72,23 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
         len = i.screen_len()
     )?;
     rate_text(w, setup.acq().derive().rate_milli_sps())?;
-    write!(
-        w,
-        "\",\"TYPE\":\"{}\",\"DEPMEM\":\"{}\"}},\"CHANNEL\":[",
-        word(Setting::Acquisition, ACQ_TYPE),
-        word(Setting::RecordLength, DEPMEM)
-    )?;
-    let per_ch = [
-        (Setting::Ch1Switch, Setting::Ch1Coupling, Setting::Ch1Probe),
-        (Setting::Ch2Switch, Setting::Ch2Coupling, Setting::Ch2Probe),
-    ];
-    for (c, &(on, coupling, probe)) in per_ch.iter().enumerate() {
+    let kind = match setup.mode {
+        // Acquisition ETS builds its picture from Sample records
+        AcqMode::Sample if i.settings().ets() => AcqChoice::Ets as usize,
+        mode => mode as usize,
+    };
+    write!(w, "\",\"TYPE\":\"{}\",\"DEPMEM\":\"", ACQ_TYPE[kind])?;
+    record_len(&mut &mut *w, setup.depth.samples())?;
+    w.write_str("\"},\"CHANNEL\":[")?;
+    for (c, probe) in [Setting::Ch1Probe, Setting::Ch2Probe].into_iter().enumerate() {
         write!(
             w,
             "{}{{\"NAME\":\"CH{}\",\"DISPLAY\":\"{}\",\"COUPLING\":\"{}\",\"PROBE\":\"{}\",\"SCALE\":\"",
             if c == 0 { "" } else { "," },
             c + 1,
-            word(on, ON_OFF),
-            word(coupling, COUPLING),
-            word(probe, PROBE)
+            OFF_ON[usize::from(setup.ch[c].on)],
+            COUPLING[setup.ch[c].coupling as usize],
+            vocab_word(menu, probe, PROBE)
         )?;
         eng_sig(
             w,

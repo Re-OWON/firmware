@@ -492,8 +492,8 @@ pub fn math_scale_text(
 /// Record length text: a multiple of 1024 in binary K ("64K" = 65536 samples, the Length menu and :ACQuire:DEPMem names),
 /// else whole thousands truncated ("8K" = 8000 samples), below 1000 the count (65536 showed "65K").
 /// The 8192 samples of `Depth::S8K` (console `SHADOW DEPTH`) are written in full: "8K" is the
-/// 8000 of the menu.
-fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
+/// 8000 of the menu. Also DEPMEM of the SCPI header (app::scpi_tree).
+pub fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw.
     if len == fpgamap::acq::Depth::S8K.samples() {
         crate::text::write_dec(w, u64::from(len), 1)
