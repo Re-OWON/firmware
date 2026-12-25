@@ -14,9 +14,16 @@ use crate::fpga_bus::FpgaBus;
 
 /// Largest transfer (CNT is 16 bit).
 pub const MAX_HALFWORDS: usize = 0xFFFF;
-/// Polling bound: ~ 16 x the slowest case (65535 EXMC halfword reads at the measured 23 HCLK = 192 ns each =
-/// 12.6 ms; one poll >= 8 cycles: 3M polls >= 200 ms).
+/// Polling bound: 200 ms at least, the longest transfer takes 12.6 ms.
 const WAIT_LOOPS: u32 = 3_000_000;
+/// HCLK cycles of one poll in `wait`, at least.
+const POLL_CYCLES: u64 = 8;
+/// HCLK cycles of one halfword over the EXMC bus: a read, the slower direction, measured (192 ns).
+const HALFWORD_CYCLES: u64 = 23;
+const _: () = assert!(
+    WAIT_LOOPS as u64 * POLL_CYCLES >= 10 * MAX_HALFWORDS as u64 * HALFWORD_CYCLES,
+    "a poll bound below ten times the longest transfer"
+);
 /// CHxCTL PWIDTH / MWIDTH = 0b01: 16 bit.
 const WIDTH_16: u8 = 0b01;
 /// INTF bit 1: channel 0 has transferred all halfwords.
@@ -27,6 +34,8 @@ const FTFIF0: u32 = 1 << 1;
 pub enum DmaError {
     /// Empty or longer than MAX_HALFWORDS.
     Length,
+    /// The buffer does not start at a halfword.
+    Alignment,
     /// Bus error flag (ERRIF0) set.
     Bus,
     /// No FTFIF0 within WAIT_LOOPS.
@@ -187,7 +196,10 @@ impl Dma {
         register: u8,
         during: impl FnOnce(&Dma, &mut B) -> R,
     ) -> Result<R, DmaError> {
-        if bytes.as_ptr() as usize % 2 != 0 || bytes.len() % 2 != 0 {
+        if !bytes.as_ptr().cast::<u16>().is_aligned() {
+            return Err(DmaError::Alignment);
+        }
+        if bytes.len() % 2 != 0 {
             return Err(DmaError::Length);
         }
         self.start(
@@ -367,12 +379,19 @@ mod tests {
     }
 
     #[test]
-    fn a_transfer_of_no_or_odd_bytes_does_not_start() {
+    fn a_transfer_of_no_or_odd_bytes_or_from_an_odd_address_does_not_start() {
         let (mut dma, _) = Dma::host();
         let mut bus = RegFile::with(Answers::new(&[]));
-        for bytes in [&[][..], &[1][..]] {
+        #[repr(align(2))]
+        struct Band([u8; 4]);
+        let Band(band) = &Band([0; 4]);
+        for (bytes, error) in [
+            (&band[..0], DmaError::Length),
+            (&band[..1], DmaError::Length),
+            (&band[1..3], DmaError::Alignment),
+        ] {
             let pushed = dma.push_while(&mut bus, bytes, OVERLAY_DATA_ADDR, |_, _| ());
-            assert_eq!(pushed, Err(DmaError::Length));
+            assert_eq!(pushed, Err(error));
         }
         assert!(bus.log().is_empty());
     }

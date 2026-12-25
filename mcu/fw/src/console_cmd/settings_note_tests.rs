@@ -113,6 +113,22 @@ fn boot_note_order_self_cal_then_settings_then_calibration_record() {
     assert_ne!(only_selfcal.as_deref(), both.as_deref());
 }
 
+/// The correction is stored with the image on the screen, whatever the acquisition knows of it, so
+/// the next boot asks for no new Self-cal.
+#[test]
+fn a_stored_self_cal_asks_for_no_new_one_at_the_next_boot() {
+    let h = Harness::boot_bare(drive_with(&[]));
+    assert!(h.s.ui.image.is_match());
+    let (ui, saver, ms) = (&mut *h.s.ui, &mut h.s.files.saver, h.ms);
+    crate::pass::selfcal::store_correction(saver, &ui.image, fpgamap::selfcal::ZERO, ms);
+    ui.note.clear();
+    crate::pass::selfcal::selfcal_boot_note(ui, &saver.saved, ms);
+    assert_eq!(ui.note.text(), None);
+    saver.saved.selfcal_on = None;
+    crate::pass::selfcal::selfcal_boot_note(ui, &saver.saved, ms);
+    assert!(ui.note.text().is_some(), "a correction without its image");
+}
+
 /// No flash on the board and a foreign NSETUP.BIN: no store, nothing armed, the matching notes.
 #[test]
 fn no_flash_and_foreign_file_are_no_store() {

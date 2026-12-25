@@ -189,11 +189,12 @@ impl Acquire {
         let cal = self.gen_cal().ok_or(GenError::NoCalibration)?;
         // a retune is the same table (`same_table`): the live shape stays (the console's Bits pattern plays under a
         // screen state holding a sine; a built-in table render in progress feeds the live shape)
-        self.fw.generator.live = Some(match self.fw.generator.live {
+        let live = match self.fw.generator.live {
             Some(live) => gen::Gen { shape: live.shape, ..*g },
             None => *g,
-        });
-        Ok(gen::retune(&mut bus, &cal, g, &mut self.fw.generator.modrun.applied))
+        };
+        self.fw.generator.live = Some(live);
+        Ok(gen::retune(&mut bus, &cal, &live, &mut self.fw.generator.modrun.applied))
     }
 
     /// An arbitrary-wave file load is ready (files::arb `ArbPass::Ready`): point 0, the settings of `g` and the
@@ -299,7 +300,7 @@ mod tests {
     /// A good ARB1.CSV on the drive and ARB1 requested from the generator (the passes load it).
     fn arb1_requested() -> crate::console_cmd::host_harness::Harness {
         use crate::console_cmd::host_harness::{Harness, drive_with};
-        let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
+        let h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         let mut s = GenSettings::new();
         s.kind = Kind::Arb;
         s.set(Field::Type, 16); // ARB1

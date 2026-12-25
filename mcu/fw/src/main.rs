@@ -330,17 +330,9 @@ fn main() -> ! {
     clock.start_counter(&mut cp);
     let mut power_key = power_key::PowerKey::new();
 
-    // USB needs the 120 MHz PLL (USBD clock = PLL / 2.5). On a clock error the stub keeps running on IRC8M
-    // (power held, watchdog kicked) without USB; the screen stays dark and nothing is reported.
-    // On IRC8M the key hold time stretches 15x (~25 s); acceptable for this fallback.
+    // USB needs the 120 MHz PLL (USBD clock = PLL / 2.5).
     if clock::setup_120mhz(&dp.RCU, &dp.PMU).is_err() {
-        loop {
-            HEARTBEAT.fetch_add(1, Ordering::Relaxed);
-            clock.kick();
-            if power_key.poll(&port_a, clock.now_cycles()) {
-                port_a.release_power_hold();
-            }
-        }
+        without_clock(clock, &port_a, &mut power_key)
     }
 
     // FPGA bus (EXMC) and battery ADC: read-only bring-up (phase 1); neither can block USB.
@@ -407,6 +399,28 @@ fn main() -> ! {
     usb::pull_up_connect(&s.hw.gpiob);
     loop {
         main_pass(&mut s);
+    }
+}
+
+/// The clock set-up failed: the app stays here on the 8 MHz of IRC8M, with a dark screen, no USB
+/// and nothing reported. The unit switches itself off after a minute (no battery check runs here),
+/// or by the power key, whose hold time is 15 times as long (~25 s).
+#[cfg(not(test))]
+#[inline(never)]
+fn without_clock(
+    clock: clock::Clock,
+    port_a: &gpio::PortA,
+    power_key: &mut power_key::PowerKey,
+) -> ! {
+    const DARK_CYCLES: u32 = 60 * 8_000_000;
+    let since = clock.now_cycles();
+    loop {
+        HEARTBEAT.fetch_add(1, Ordering::Relaxed);
+        clock.kick();
+        let now = clock.now_cycles();
+        if power_key.poll(port_a, now) || now.wrapping_sub(since) >= DARK_CYCLES {
+            port_a.release_power_hold();
+        }
     }
 }
 

@@ -3,7 +3,7 @@
 //! Self-cal, autoset, scanned phase, restart).
 use crate::pass::keys::trigger_centre_pending;
 use crate::pass::screen::{BandHw, show_busy_page};
-use crate::pass::selfcal::selfcal_end;
+use crate::pass::selfcal::{selfcal_end, store_correction};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Mode, Pass, UiState, Work};
 use crate::{Hw, acquire, msc};
@@ -133,8 +133,7 @@ fn tasks_steps(
         // Ended: Done stores the correction (the saver writes it), a failure keeps the stored one.
         let mut end = note;
         if let (true, Some(l)) = (done, acq.app.selfcal().last()) {
-            let on = acq.acquire.phase_key().map(|(k, _)| settings::CalOn::now(k.image, k.build));
-            files.saver.update(ms, |s| s.set_selfcal(*l.model().current(), on));
+            store_correction(&mut files.saver, &ui.image, *l.model().current(), ms);
             // the inputs are open (Self-cal instruction) and the offsets fresh: the restart in
             // selfcal_end scans the capture phase; a clean result replaces the stored one
             // (take_scan). Not under a read-out or a running screenshot (scan_gate: Some = the

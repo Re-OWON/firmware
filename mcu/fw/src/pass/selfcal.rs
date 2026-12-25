@@ -70,20 +70,33 @@ pub(crate) fn selfcal_end(
     selfcal_note(ui, end);
 }
 
+/// The image and arithmetic a correction measured now belongs to: stored with it and compared at
+/// boot. None: not the image of this fw.
+pub(crate) fn measured_on(image: &fpgamap::image::Loaded) -> Option<settings::CalOn> {
+    match image.v3() {
+        Some((_, build)) if image.is_match() => Some(settings::CalOn::now(image.id(), build)),
+        _ => None,
+    }
+}
+
+/// Store the correction of a Self-cal that ended well (the saver writes it).
+pub(crate) fn store_correction(
+    saver: &mut crate::settings_io::Saver,
+    image: &fpgamap::image::Loaded,
+    correction: fpgamap::selfcal::Correction,
+    ms: u32,
+) {
+    saver.update(ms, |s| s.set_selfcal(correction, measured_on(image)));
+}
+
 /// Boot, once: the note "Self-cal needed" when the stored correction was measured on another FPGA build or fw arithmetic
 /// (`settings::selfcal_check`; it stays in force). No note without this fw's image (its own panel shows).
 #[inline(never)]
 pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Saved, ms: u32) {
-    let (true, Some((_, build))) = (ui.image.is_match(), ui.image.v3()) else {
+    let Some(now) = measured_on(&ui.image) else {
         return;
     };
-    if settings::selfcal_check(
-        saved.selfcal.is_some(),
-        saved.selfcal_on,
-        settings::CalOn::now(ui.image.id(), build),
-    )
-    .note()
-    {
+    if settings::selfcal_check(saved.selfcal.is_some(), saved.selfcal_on, now).note() {
         ui.note.show(ms, Message::SelfCalNeeded);
     }
 }

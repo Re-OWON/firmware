@@ -46,8 +46,9 @@ pub(super) fn console_flash(
             pending.loop_exempt = true;
             reload_reply(out, hw, acq, ui, files, slot_b);
         }
+        // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-cmds"))]
-        _ => {} // the debug set (debug-cmds): never parsed in this build (console/Cargo.toml)
+        FlashCmd::SectorRead { .. } => {}
     }
 }
 

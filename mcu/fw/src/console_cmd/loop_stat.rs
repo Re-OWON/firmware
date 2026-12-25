@@ -28,6 +28,7 @@ fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
         last_push_error: match ui.sweep.stats().last_push_error {
             None => "none",
             Some(dma::DmaError::Length) => "length",
+            Some(dma::DmaError::Alignment) => "alignment",
             Some(dma::DmaError::Bus) => "bus",
             Some(dma::DmaError::Timeout) => "timeout",
         },
@@ -106,7 +107,13 @@ pub(super) fn console_loop(
             acq.shadow.clear_step_times();
             out.say(console::reply_lit(console::lit!(b"LOOP CLEARED")));
         }
+        // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-deep"))]
-        _ => {} // the deep tail (console/Cargo.toml debug-deep): never parsed in this build
+        LoopCmd::Sums
+        | LoopCmd::Stages
+        | LoopCmd::Bins
+        | LoopCmd::Ready
+        | LoopCmd::Ev
+        | LoopCmd::Bands => {}
     }
 }

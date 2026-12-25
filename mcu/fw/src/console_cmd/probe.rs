@@ -8,7 +8,7 @@ use fpgamap::Bus as _;
 
 /// Console lines of the bus probes: FPGA image state, DMA paths, register read / write.
 #[inline(never)]
-#[cfg_attr(not(feature = "debug-deep"), allow(unused_variables))] // usb: only DMA? (debug-deep) lends the sector buffer
+#[cfg_attr(not(feature = "debug-deep"), expect(unused_variables, reason = "only DMA? uses usb"))]
 pub(super) fn console_probe(
     out: &mut Line,
     cmd: ProbeCmd,
@@ -58,8 +58,11 @@ pub(super) fn console_probe(
             let timing = hw.fpga.ungated().write_timing();
             bus_read_test(out, hw.clock, &mut hw.fpga, timing, n);
         }
+        // no parser of this build makes these (console/Cargo.toml)
         #[cfg(not(feature = "debug-deep"))]
-        _ => {} // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
+        ProbeCmd::DmaRead => {}
+        #[cfg(not(feature = "debug-cmds"))]
+        ProbeCmd::RegRead(_) | ProbeCmd::RegWrite(..) => {}
     }
 }
 
@@ -137,6 +140,10 @@ fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState)
         row_92: ui.image.kind().map(|k| fpgamap::image::has_row(k, 0x92)),
     }))
 }
+
+// The loop of `XR` reloads no watchdog: its most reads stay below a tenth of the ~19 s, at 1 us a
+// read (measured: 0.15 us).
+const _: () = assert!(console::XR_MAX_READS <= 1_900_000, "XR longer than a tenth of the watchdog");
 
 /// `XR <n>`: n CPU reads alternating the image ID 0xBE and the build 0x06 at the bus timing set now;
 /// expected = each register's first read; reply `XR n <n> wrong <w> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt>
