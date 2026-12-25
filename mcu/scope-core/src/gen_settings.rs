@@ -623,10 +623,18 @@ impl GenSettings {
 
     /// The end of a sweep (`bode::Sweep::give_back`): the frequency and the values its steps
     /// clamped go back to `before` (as at Go), each unless it differs from `written` (the sweep's
-    /// last write): then the user changed it, and it stays.
+    /// last write): then the user changed it, and it stays. What results is clamped as a
+    /// frequency write clamps (`set` Freq): the shape's limit (the user may have changed the shape
+    /// during the sweep), the edges, the burst, F2 and the levels.
     pub fn give_back_freq_dependent(&mut self, before: &FreqDependent, written: &FreqDependent) {
         let now = self.freq_dependent();
-        (self.f_uhz, self.period_ns) = (before.f_uhz, before.period_ns);
+        if now.f_uhz == written.f_uhz {
+            if before.f_uhz > self.shape().max_uhz() {
+                self.set(Field::Freq, before.f_uhz as i64);
+            } else {
+                (self.f_uhz, self.period_ns) = (before.f_uhz, before.period_ns);
+            }
+        }
         if now.rise_ns == written.rise_ns {
             self.rise_ns = before.rise_ns;
         }
@@ -641,6 +649,9 @@ impl GenSettings {
             self.modulation.set(ModField::Cycles, i64::from(before.count), self.f_uhz);
             self.modulation.set(ModField::Period, i64::from(before.burst_us), self.f_uhz);
         }
+        self.reclamp_edges();
+        self.reclamp_burst_period(); // a count the user set stays, cut to the carrier
+        self.reclamp_f2();
         self.reclamp_levels(); // the amplitude limit depends on the frequency
     }
 
@@ -1717,5 +1728,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The end of a sweep as the bode sweep runs it: `g` at Go, one write of `point_uhz`, then
+    /// `user` changes (after the last write), then the give-back.
+    fn sweep_then_user(g: &mut GenSettings, point_uhz: i64, user: impl FnOnce(&mut GenSettings)) {
+        let before = g.freq_dependent();
+        g.set(Field::Freq, point_uhz);
+        let written = g.freq_dependent();
+        user(g);
+        g.give_back_freq_dependent(&before, &written);
+    }
+
+    /// An edge the user set at the sweep's low frequency is cut to the period given back.
+    #[test]
+    fn give_back_cuts_an_edge_of_the_user_to_the_period_given_back() {
+        let mut g = GenSettings::new();
+        g.set_kind(Kind::Pulse);
+        g.set(Field::Freq, 1_000_000_000_000); // 1 MHz
+        sweep_then_user(&mut g, 10_000_000, |g| {
+            g.set(Field::Rise, 1_000_000); // 1 ms at 10 Hz
+            assert_eq!(g.get(Field::Rise), 1_000_000);
+        });
+        assert_eq!(g.f_uhz(), 1_000_000_000_000);
+        assert!(u64::from(g.rise_ns) <= g.period_ns / 2, "Rise {} ns", g.rise_ns);
+    }
+
+    /// A shape the user selects during the sweep cuts the frequency given back to its limit.
+    #[test]
+    fn give_back_cuts_the_frequency_to_the_shape_the_user_selected() {
+        let mut g = GenSettings::new();
+        g.set(Field::Freq, 20_000_000_000_000); // Sine 20 MHz
+        sweep_then_user(&mut g, 10_000_000, |g| g.set_kind(Kind::Ramp));
+        assert_eq!(g.kind, Kind::Ramp);
+        assert!(g.f_uhz() <= g.shape().max_uhz(), "{} uHz on a Ramp", g.f_uhz());
+        assert_eq!(g.period_ns, div_round_u(gen::NS_X_UHZ, g.f_uhz()));
+    }
+
+    /// A burst count the user set at a sweep point stays, cut to the carrier given back.
+    #[test]
+    fn give_back_cuts_a_burst_count_of_the_user_to_the_carrier_given_back() {
+        let mut g = GenSettings::new();
+        g.set(Field::Freq, 1_000_000); // 1 Hz
+        g.set_mod_mode(ModMode::Burst);
+        let mut user_count = 0;
+        sweep_then_user(&mut g, 10_000_000_000, |g| {
+            g.set_mod(ModField::Cycles, 65_535);
+            user_count = g.modulation.count();
+        });
+        let mut fitted = g.modulation;
+        fitted.fit_to_carrier(g.f_uhz());
+        assert!(user_count > fitted.count(), "the user's count does not fit 1 Hz");
+        assert_eq!(g.modulation.count(), fitted.count());
+        assert_eq!(g.modulation.burst_period_us(), fitted.burst_period_us());
     }
 }
