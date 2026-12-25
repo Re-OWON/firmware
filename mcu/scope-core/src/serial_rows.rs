@@ -39,8 +39,10 @@
 //! - SPI: one 8 bit word on the data lane at the clock edge of the SPI Edge item, in the SPI Order
 //!   item's order. Mode 2, no period, no K. Start = the first such edge after a pause, also inside a
 //!   word. The engine measures the clock itself: a pause is longer than 4 clock periods, the
-//!   decoder's rule (`decode::spi`), or longer than 8.4 ms. Words with shorter pauses between them
-//!   are one burst: only its first word can trigger. A clock below about 120 Hz never triggers.
+//!   decoder's rule (`decode::spi`), or longer than 8.4 ms. After a settings write the 8.4 ms count
+//!   from the write, and alone until two edges have shown the period. Words with shorter pauses
+//!   between them are one burst: only its first word can trigger. A clock below about 120 Hz never
+//!   triggers.
 //! - DMX, Modbus, 1-Wire, NEC: the UART byte rows; `data` / `ext` / `rw` are ignored there and for LIN / SPI.
 //!
 //! `source_ch2` is the channel the trigger source is set to: the decode input for the one-lane protocols, the DATA lane

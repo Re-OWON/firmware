@@ -124,10 +124,14 @@ Modes (ser_cfg [7:6]):
   8 ns clocks (16 .. 2^20 - 1). The tolerance is the host's: N x |period rounding error| < 0.25 bit (decode_patterns).
 - 1 I2C: start = data falls while the clock channel is high (this clock and the one before; a repeated START restarts the
   frame); samples at the clock's rising edges. DUAL beats only (data = one channel, clock = the other).
-- 2 SPI: start = the first clock edge of the selected polarity with no frame running and the idle rule on the clock; that
-  edge is sample 0, the next N - 1 edges of that polarity follow. DUAL only.
-Idle rule: the idle count steps on the line's sample grid, (T >> 1) + i x T clocks after its last
-change (data in modes 0 / 1, clock in mode 2) and saturates at 15; a start needs count >= K, i.e. the line unchanged for
+- 2 SPI: start = the first clock edge of the selected polarity after a pause of the clock, also inside a frame; that edge
+  is sample 0, the next N - 1 edges of that polarity follow. DUAL only. K and T are not used.
+Pause of the SPI clock: more than 4 clock periods from one selected edge to the next, or more than 2^20 clocks (8.4 ms)
+since the last selected edge or the restart beat of a settings write. The period is measured between two selected edges
+after the write; until then only the 8.4 ms count. So the first word after a settings write or a start triggers if the
+clock rested for 8.4 ms since the write; a write in the middle of a word opens no frame in that word.
+Idle rule (mode 0): the idle count steps on the line's sample grid, (T >> 1) + i x T clocks after its last
+change of the data line and saturates at 15; a start needs count >= K, i.e. the line unchanged for
 more than (T >> 1) + (K - 1) T clocks = K bit cells seen at their centres = >= K - 0.5 bit periods (not K: UART with K = 1
 and back-to-back bytes has its next start bit edge exactly one bit after the last stop-bit change at +-2 % baud error).
 A write to any trigger row counts as such a change at the first beat of the new settings, so rest before the write
@@ -175,7 +179,8 @@ The clock of the hit does not depend on mode, framing or N. I2C and SPI take one
 the fastest the hysteresis state can show.
 
 What a match does not say: LIN compares the ID byte only, so an equal data byte of the frame matches too; the LIN break
-is the pulse-width type (section 2.1). SPI compares the first word after a pause of the clock (more than 4 measured clock periods, or 8.4 ms). CAN compares the ID and the
+is the pulse-width type (section 2.1). SPI compares the first word after a pause of the clock (more than 4 measured clock periods, or
+8.4 ms since its last edge or a settings write). CAN compares the ID and the
 first data byte. The I2C / SPI clock channel uses the level rows of its own channel (the one that is not the source).
 Verification: type-6 vectors in `ref_model.py` / `tb_trigger_ref.v` (§4); the engine is not ported to the MCU model.
 

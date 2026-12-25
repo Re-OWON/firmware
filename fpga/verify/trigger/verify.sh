@@ -4,7 +4,8 @@
 #   block_short  the same without its holdoff row of 2^20 clocks (damages)
 #   ref          tb_trigger_ref.v: replays the vectors of ref_model.py, a cycle model of every trigger type
 #   spi          tb_trigger_spi.v: replays mcu/testdata/trigger_spi.txt, SPI words at clock periods of 16 clocks to 1 ms with
-#                the hits that the firmware's decoder gives (mcu/scope-core/src/serial_rows/spi_pause.rs)
+#                the hits that the firmware's decoder gives (mcu/scope-core/src/serial_rows/spi_pause.rs), and the first
+#                word after a settings write. spi_file.py compares the same hits with the pause rule of ref_model.py
 #   spi_short    the same up to a period of 1 us (damages)
 # ref_model.py needs mcu/testdata/trigger_serial.txt. It also regenerates the vector file (12 MB, not published) that
 # the firmware's host test replays: a difference fails the run.
@@ -18,6 +19,7 @@ B=trigger; O=fpga/build/verify_$B; V=fpga/verify/$B; mkdir -p $O/full $O/ref
 # fields.vh: offsets of the settings record fields that the testbenches drive
 (cd fpga && $PY -m hds307s.emit $B "$ABS/$O/full" && $PY verify/native/mk_fields_vh.py $B > "$ABS/$O/full/fields.vh")
 python3 -I $V/ref_model.py $O/ref $O/trigger_vectors.txt
+python3 -I $V/spi_file.py
 R=PASS; TXT=mcu/testdata/trigger_vectors.txt
 # the stored copy (12 MB) is not in the published tree: there the output of ref_model.py is only made, not compared
 if [ -f $TXT ]; then cmp $TXT $O/trigger_vectors.txt || { echo "BAD $TXT differs from the output of ref_model.py"; R=FAIL; }

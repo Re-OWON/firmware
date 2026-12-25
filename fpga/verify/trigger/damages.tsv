@@ -156,5 +156,13 @@ trigser.py	~pause | after_pause	~pause	ref	ref type 6
 trigser.py	Mux(at_last & ~pause, byte_last, Mux(pause, n_last, left) - 1)	Mux(at_last, byte_last, left - 1)	spi_short	SPI hit missing
 # serial, SPI: the first edge after a pause can end the frame that the pause cut
 trigser.py	 & at_last & ~pause	 & at_last	ref	ref type 6
-# serial, SPI: the first interval after a settings write is judged by the period before the write
-trigser.py	interval_seen.eq(edge_seen)	interval_seen.eq(1)	ref	ref type 6
+# serial, SPI: the interval from a settings write to the first edge is taken as the clock period
+trigser.py	period_known.eq(edge_seen)	period_known.eq(1)	ref	ref type 6
+# serial, SPI: a single edge between a settings write and a rest counts as a measured period
+trigser.py	edge_seen.eq(1)]	edge_seen.eq(1), period_known.eq(edge_seen)]	spi_short	SPI hit missing: vector 14
+# serial, SPI: a rest of 8.4 ms counts only after the first interval: the first word is lost
+trigser.py	(interval[-1] | (period_known & ~shorter))	period_known & (interval[-1] | ~shorter)	spi_short	SPI hit missing: vector 9
+# serial, SPI: the rest of the clock before a settings write counts
+trigser.py	[interval.eq(0), edge_seen.eq(0)	[edge_seen.eq(0)	spi_short	SPI unexpected hit: vector 10
+# serial, SPI: the rest after a settings write counts one clock too long
+trigser.py	[interval.eq(0), edge_seen.eq(0)	[interval.eq(1), edge_seen.eq(0)	spi_short	SPI unexpected hit: vector 11

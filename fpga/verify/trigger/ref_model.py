@@ -242,20 +242,20 @@ class Model:
 
 class SpiPause:
     """SPI: is a selected clock edge the first one after a pause? No counters, docs/33
-    section 2.2. stop() = a settings write, edge(b) = a selected edge at beat b"""
+    section 2.2. stop(b) = a settings write with the restart beat b, edge(b) = an edge at beat b"""
 
-    def __init__(self):
-        self.stop()
+    def __init__(self, b=0):
+        self.stop(b)
 
-    def stop(self):
-        self.last, self.period, self.was_pause = None, None, False
+    def stop(self, b):
+        self.last, self.edge_seen, self.period, self.was_pause = b, False, None, False
 
     def edge(self, b):
-        interval = None if self.last is None else b - self.last
-        pause = self.period is not None and (interval > SPI_PAUSE * self.period or interval > SPI_LONGEST)
-        if interval is not None and (not pause or self.was_pause):
+        interval = b - self.last
+        pause = interval > SPI_LONGEST or bool(self.period and interval > SPI_PAUSE * self.period)
+        if self.edge_seen and (not pause or self.was_pause):   # not the time from a write
             self.period = interval
-        self.last, self.was_pause = b, pause
+        self.last, self.edge_seen, self.was_pause = b, True, pause
         return pause
 
 
@@ -291,8 +291,8 @@ class SerModel:
         c_edge = c_chg and (cl ^ spi_fall)
         fresh = not self.aborted                   # a change of the line at the restart beat can come from the write
         self.b += 1
-        if abort:
-            self.spi.stop()
+        if abort or not fresh:
+            self.spi.stop(self.b)
         # after a pause also inside a frame, which is dropped
         spi_start = bool(mode == 2 and fresh and not abort and c_edge and self.spi.edge(self.b))
         busy, dq, cq = self.busy and not spi_start, self.dq, self.cq
@@ -1335,7 +1335,7 @@ def ser_scan(s, clocks):
                 found.append((at[-1], match([value(r) for r in at])))
     elif mode == 2:
         # the clock edges of one polarity; the first after a pause of the clock is sample 0
-        takes, pause = edges(clock, 1 - spi_falling), SpiPause()
+        takes, pause = edges(clock, 1 - spi_falling), SpiPause(SETTLE)
         firsts = [i for i, b in enumerate(takes) if pause.edge(b)]
         for i, following in zip(firsts, firsts[1:] + [len(takes)]):
             if i + N <= following:                              # else cut by the next pause or the end of the row
