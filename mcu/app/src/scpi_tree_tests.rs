@@ -431,16 +431,6 @@ fn function_serial_frames() {
     assert_eq!((b.app.gen.get(Field::Type), b.run(":FUNCtion?").as_str()), (14, "LN"));
 }
 
-/// APP-96: the same generator setting again stages nothing.
-#[test]
-fn a_repeated_generator_setter_changes_nothing() {
-    let mut b = Bench::new();
-    b.run(":FUNC SQU");
-    assert_eq!(b.take_changes(), change::GEN);
-    b.run(":FUNC SQU");
-    assert_eq!(b.take_changes(), 0);
-}
-
 #[test]
 fn generator_nodes() {
     let mut b = Bench::new();

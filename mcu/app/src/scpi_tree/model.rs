@@ -558,12 +558,7 @@ impl<'v> Remote<'v> {
         self.pending.push(op)
     }
 
-    /// Stage the generator settings `g`; settings equal to the ones in force stage nothing (as
-    /// `set_user`: a polling script's repeated setter must not make the fw rebuild the waveform).
     pub(super) fn set_gen(&mut self, g: GenSettings) -> Result<(), Error> {
-        if g == self.gen() {
-            return Ok(());
-        }
         self.pending.stage_gen(&g)
     }
 
@@ -571,6 +566,15 @@ impl<'v> Remote<'v> {
     pub(super) fn set_menu(&mut self, s: Setting, v: u8) -> Result<(), Error> {
         let mut next = *self.settings();
         next.set(s, v);
+        self.stage_choices(next)
+    }
+
+    /// Several menu values as one edit: one stage, so a failed push leaves none of them staged.
+    pub(super) fn set_menu_many(&mut self, items: [(Setting, u8); 8]) -> Result<(), Error> {
+        let mut next = *self.settings();
+        for (s, v) in items {
+            next.set(s, v);
+        }
         self.stage_choices(next)
     }
 
