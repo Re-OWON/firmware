@@ -7,11 +7,30 @@ pub fn sat_i32(v: i64) -> i32 {
     v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
+// Run-time divisions of the generator maths, counted per test thread by `div_hit` at each
+// division of `phase_step`, `mod_step`, `RampTiming::of` and the slopes (tests only).
+#[cfg(test)]
+std::thread_local!(static DIVISIONS: core::cell::Cell<u32> = const { core::cell::Cell::new(0) });
+
+/// `n` more divisions executed.
+#[cfg(test)]
+pub(crate) fn div_hit(n: u32) {
+    DIVISIONS.with(|c| c.set(c.get() + n));
+}
+
+/// Divisions counted on this thread since the last call.
+#[cfg(test)]
+pub(crate) fn div_take() -> u32 {
+    DIVISIONS.with(|c| c.replace(0))
+}
+
 /// `n / d` rounded half away from zero, any sign of `d` (`d` != 0).
 /// Inlined: the callers (self-cal, the generator maths) are cold and an out-of-line copy would be placed by the
 /// default section rule, not with them.
 #[inline(always)]
 pub fn div_round(n: i64, d: i64) -> i64 {
+    #[cfg(test)]
+    div_hit(1);
     let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
     if n >= 0 { (n + d / 2) / d } else { -((-n + d / 2) / d) }
 }

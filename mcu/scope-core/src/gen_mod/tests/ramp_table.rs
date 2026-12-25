@@ -186,3 +186,84 @@ fn the_slope_tables_of_the_testbench_are_current() {
         );
     }
 }
+
+// Divisions of one pass of the slope table, counted where `phase_step`, `mod_step`,
+// `RampTiming::of` and the slopes divide (`crate::num::div_hit`): `of` divides about 2000 times
+// (each of up to 65 segment counts tries 32 tick counts), so the pass that builds the table is
+// the longest.
+/// `RampTiming::of` with `period_clocks`: 65 segment counts, 2 divisions each, 32 tick counts.
+const OF_DIVISIONS_MAX: u32 = 65 * (2 + 32) + 1;
+/// `RampTable::new` without the timing: the amplitude limit and the start values.
+const NEW_REST_DIVISIONS_MAX: u32 = 60;
+/// One `segment`: `mod_step` at its end, two slopes, the position.
+const SEGMENT_DIVISIONS_MAX: u32 = 25;
+
+fn divisions<T>(f: impl FnOnce() -> T) -> (T, u32) {
+    crate::num::div_take();
+    let v = f();
+    (v, crate::num::div_take())
+}
+
+/// Worst case of `RampTiming::of` over every sweep time (1 ms ..= 100 s) and every rate (0.1 Hz
+/// ..= 20 kHz) the settings allow.
+#[test]
+fn the_timing_divides_at_most_a_fixed_number_of_times() {
+    let mut worst = 0;
+    for ms in SWEEP_MS_MIN..=SWEEP_MS_MAX {
+        let mut m = GenMod::new();
+        m.mode = ModMode::Sweep;
+        m.set_sweep_time_ms(ms);
+        worst = worst.max(divisions(|| RampTiming::of(m.period_clocks())).1);
+    }
+    for rate_dhz in RATE_DHZ_MIN..=RATE_DHZ_MAX {
+        let mut m = GenMod::new();
+        m.mode = ModMode::Am;
+        m.set_rate_dhz(rate_dhz);
+        let (_, n) = divisions(|| RampTiming::of(m.period_clocks()));
+        assert!(n <= OF_DIVISIONS_MAX, "{rate_dhz} dHz: {n}");
+        worst = worst.max(n);
+    }
+    std::println!("RampTiming::of: {worst} divisions at most (bound {OF_DIVISIONS_MAX})");
+    assert!(worst <= OF_DIVISIONS_MAX && worst > OF_DIVISIONS_MAX / 2, "{worst}");
+}
+
+/// The pass that starts a table (`RampTable::new`) and the pass that builds a segment, worst case
+/// over Sweep (linear, log, up, down), AM and FM, both gain rules of the record, low, middle and
+/// top carriers and amplitudes.
+#[test]
+fn a_table_pass_and_a_segment_pass_divide_at_most_a_fixed_number_of_times() {
+    let (mut new_worst, mut segment_worst) = (0, 0);
+    for flat_mode in [0, 1] {
+        let c = GenCal { flat_mode, ..cal() };
+        for f_hz in [1, 50, 1000, 100_000, 1_000_000, 10_000_000, 30_000_000] {
+            for ampl_mv in [1, 100, 600, 1000, 3000, 10_000, 20_000] {
+                let g = Gen { ampl_mv, ..mg(f_hz) };
+                let mods = [
+                    sweep(1, 1000, false),
+                    sweep(30_000_000, 1000, false),
+                    sweep(1, 1000, true),
+                    sweep(30_000_000, 1000, true),
+                    am(1000, 1),
+                    am(1000, 20_000),
+                    fm(1, 1),
+                    fm(30_000_000, 20_000),
+                ];
+                for m in mods {
+                    let (mut t, n) = divisions(|| RampTable::new(&c, &g, &m));
+                    let n = n - divisions(|| RampTiming::of(m.period_clocks())).1;
+                    assert!(n <= NEW_REST_DIVISIONS_MAX, "{m:?} {g:?}: {n}");
+                    new_worst = new_worst.max(n);
+                    while let (Some(_), n) = divisions(|| t.segment(&c, &g, &m)) {
+                        assert!(n <= SEGMENT_DIVISIONS_MAX, "{m:?} {g:?}: {n}");
+                        segment_worst = segment_worst.max(n);
+                    }
+                }
+            }
+        }
+    }
+    std::println!(
+        "RampTable::new without the timing {new_worst} (bound {NEW_REST_DIVISIONS_MAX}), \
+         segment {segment_worst} (bound {SEGMENT_DIVISIONS_MAX})"
+    );
+    assert!(new_worst > 10 && segment_worst > 5, "{new_worst} {segment_worst}");
+}

@@ -6,6 +6,8 @@ use super::*;
 /// 16-segment table.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(super) fn log2_q16(f: u64) -> i64 {
+    #[cfg(test)]
+    crate::num::div_hit(1);
     let f = f.max(1);
     let int = 63 - f.leading_zeros();
     let mant = if int >= 16 { f >> (int - 16) } else { f << (16 - int) } as u32;
@@ -44,6 +46,8 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, amp_mv: NonZeroU16, frac: u32
         ModMode::Am => {
             let s = mod_wave(frac);
             let d = i64::from(m.depth.min(DEPTH_MAX));
+            #[cfg(test)]
+            crate::num::div_hit(1);
             let den = (1000 + d) * S_ONE;
             let num = i64::from(carrier.gain) * (1000 * S_ONE + d * s);
             ModStep { phase: carrier.phase, gain: ((num + den / 2) / den).clamp(0, 0xFFFF) as u16 }
@@ -51,6 +55,8 @@ pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, amp_mv: NonZeroU16, frac: u32
         ModMode::Fm => {
             let s = mod_wave(frac);
             let dev = fm_deviation(m.dev_hz, fc, max);
+            #[cfg(test)]
+            crate::num::div_hit(2);
             let p = phase_step(fc) as i64 + phase_step(dev) as i64 * s / S_ONE;
             let p = p.clamp(phase_step(MIN_UHZ) as i64, phase_step(max) as i64);
             let f = (fc as i64 + dev as i64 * s / S_ONE) as u64;
