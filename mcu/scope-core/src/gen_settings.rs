@@ -121,6 +121,73 @@ pub type GenSaved = [u8; GEN_SAVED_LEN];
 /// Largest level magnitude a saved form may hold (mV): a larger one is not a record this code wrote.
 const SAVED_LEVEL_MAX: u32 = 100_000;
 
+/// The generator values a frequency change clamps (`GenSettings::set` Freq): the frequency with its
+/// period, the levels, Rise, Fall and the burst count and period. A sweep that steps the frequency
+/// keeps them from before Go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FreqDependent {
+    pub f_uhz: u64,
+    period_ns: u64,
+    hi_mv: i32,
+    lo_mv: i32,
+    rise_ns: u32,
+    fall_ns: u32,
+    count: u16,
+    burst_us: u32,
+}
+
+impl FreqDependent {
+    pub const fn new() -> FreqDependent {
+        FreqDependent {
+            f_uhz: 0,
+            period_ns: 0,
+            hi_mv: 0,
+            lo_mv: 0,
+            rise_ns: 0,
+            fall_ns: 0,
+            count: 0,
+            burst_us: 0,
+        }
+    }
+
+    /// A step of a sweep (`bode::Sweep::adopt_user_changes`): what the user changed since `written`
+    /// (the sweep's last write) becomes the value `self` (the one from before Go) holds for the
+    /// end.
+    pub fn adopt_changes(&mut self, written: &FreqDependent, now: &FreqDependent) {
+        if now.rise_ns != written.rise_ns {
+            self.rise_ns = now.rise_ns;
+        }
+        if now.fall_ns != written.fall_ns {
+            self.fall_ns = now.fall_ns;
+        }
+        if (now.hi_mv, now.lo_mv) != (written.hi_mv, written.lo_mv) {
+            (self.hi_mv, self.lo_mv) = (now.hi_mv, now.lo_mv);
+        }
+        if (now.count, now.burst_us) != (written.count, written.burst_us) {
+            (self.count, self.burst_us) = (now.count, now.burst_us);
+        }
+    }
+}
+
+impl From<u64> for FreqDependent {
+    /// The frequency alone (uHz), the rest empty.
+    fn from(f_uhz: u64) -> Self {
+        FreqDependent { f_uhz, ..FreqDependent::new() }
+    }
+}
+
+impl From<&GenSettings> for FreqDependent {
+    fn from(g: &GenSettings) -> Self {
+        g.freq_dependent()
+    }
+}
+
+impl Default for FreqDependent {
+    fn default() -> Self {
+        FreqDependent::new()
+    }
+}
+
 /// Generator settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenSettings {
@@ -504,21 +571,65 @@ impl GenSettings {
         changed
     }
 
+    /// The values a frequency change clamps (`set` Freq).
+    pub fn freq_dependent(&self) -> FreqDependent {
+        FreqDependent {
+            f_uhz: self.f_uhz,
+            period_ns: self.period_ns,
+            hi_mv: self.hi_mv,
+            lo_mv: self.lo_mv,
+            rise_ns: self.rise_ns,
+            fall_ns: self.fall_ns,
+            count: self.modulation.count(),
+            burst_us: self.modulation.burst_period_us(),
+        }
+    }
+
+    /// The end of a sweep (`bode::Sweep::give_back`): the frequency and the values its steps
+    /// clamped go back to `before` (as at Go), each unless it differs from `written` (the sweep's
+    /// last write): then the user changed it, and it stays.
+    pub fn give_back_freq_dependent(&mut self, before: &FreqDependent, written: &FreqDependent) {
+        let now = self.freq_dependent();
+        (self.f_uhz, self.period_ns) = (before.f_uhz, before.period_ns);
+        if now.rise_ns == written.rise_ns {
+            self.rise_ns = before.rise_ns;
+        }
+        if now.fall_ns == written.fall_ns {
+            self.fall_ns = before.fall_ns;
+        }
+        if (now.hi_mv, now.lo_mv) == (written.hi_mv, written.lo_mv) {
+            (self.hi_mv, self.lo_mv) = (before.hi_mv, before.lo_mv);
+        }
+        if (now.count, now.burst_us) == (written.count, written.burst_us) {
+            // the count first: a longer burst needs the longer period it allows
+            self.modulation.set(ModField::Cycles, i64::from(before.count), self.f_uhz);
+            self.modulation.set(ModField::Period, i64::from(before.burst_us), self.f_uhz);
+        }
+        self.reclamp_levels(); // the amplitude limit depends on the frequency
+    }
+
     /// The saved form (layout: `GEN_SAVED_LEN`). The shape is the `Kind::ALL` index, so a later kind (an index this
     /// build does not know) restores as the power-up shape instead of rejecting the block.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: per pass in the saver's note, never per sample
     pub fn saved_bytes(&self) -> GenSaved {
+        self.saved_bytes_with(&self.freq_dependent())
+    }
+
+    /// The saved form with the frequency-dependent values of `k` instead of the own (a record
+    /// written while a sweep steps the frequency holds those from before Go).
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: the saver's note, never per sample
+    pub fn saved_bytes_with(&self, k: &FreqDependent) -> GenSaved {
         let mut b = [0u8; GEN_SAVED_LEN];
         b[0] = self.kind.index();
         b[1] = self.arb;
-        b[2..10].copy_from_slice(&self.f_uhz.to_le_bytes());
-        b[10..18].copy_from_slice(&self.period_ns.to_le_bytes());
-        b[18..22].copy_from_slice(&self.hi_mv.to_le_bytes());
-        b[22..26].copy_from_slice(&self.lo_mv.to_le_bytes());
+        b[2..10].copy_from_slice(&k.f_uhz.to_le_bytes());
+        b[10..18].copy_from_slice(&k.period_ns.to_le_bytes());
+        b[18..22].copy_from_slice(&k.hi_mv.to_le_bytes());
+        b[22..26].copy_from_slice(&k.lo_mv.to_le_bytes());
         b[26..28].copy_from_slice(&self.symmetry.to_le_bytes());
         b[28..30].copy_from_slice(&self.duty.to_le_bytes());
-        b[30..34].copy_from_slice(&self.rise_ns.to_le_bytes());
-        b[34..38].copy_from_slice(&self.fall_ns.to_le_bytes());
+        b[30..34].copy_from_slice(&k.rise_ns.to_le_bytes());
+        b[34..38].copy_from_slice(&k.fall_ns.to_le_bytes());
         b[38..40].copy_from_slice(&self.ohm.to_le_bytes());
         b[40] = u8::from(self.high_z);
         b

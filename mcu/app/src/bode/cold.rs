@@ -38,9 +38,7 @@ impl App {
             return None;
         }
         let (point, next) = match range.filter(|_| !self.bode.active()) {
-            Some(range) => {
-                (None, Some(self.bode.start(range, self.settings.bode(2), self.gen.f_uhz())))
-            }
+            Some(range) => (None, Some(self.bode.start(range, self.settings.bode(2), &*self.gen))),
             None => match self.bode_measured(fresh)? {
                 Step::Wait => return None,
                 Step::Point { point, next } => (Some(point), next),
@@ -49,8 +47,7 @@ impl App {
         match next {
             Some(f) => self.bode_point(ports, note, ms, f, point.is_none()),
             None => {
-                let f = self.bode.restore_uhz();
-                self.bode_gen(ports, f, false); // the output is on (checked above) and stays so
+                self.bode_restore_gen(ports); // the output is on (checked above) and stays so
                 self.settings.set_bode_running(false);
             }
         }
