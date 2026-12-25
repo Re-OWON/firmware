@@ -63,10 +63,10 @@ const SHAPES: usize = 4;
 /// A node for one menu setting: query = its vocabulary word, set = a word; `menu_flag!` = a boolean for ON/OFF.
 macro_rules! menu_node {
     ($kw:expr, $s:ident, $vocab:expr, $children:expr) => {
-        Node { keyword: $kw, item: TreeItem::Menu(Setting::$s, None, $vocab), children: $children }
+        parent!($kw, TreeItem::Menu(Setting::$s, None, $vocab), $children)
     };
     ($kw:expr, $s:ident, $vocab:expr) => {
-        menu_node!($kw, $s, $vocab, &[])
+        item!($kw, TreeItem::Menu(Setting::$s, None, $vocab))
     };
 }
 
@@ -81,31 +81,34 @@ macro_rules! menu_flag {
     };
 }
 
-/// A leaf whose handlers get a value: the `TreeItem` says which.
+/// A leaf: the `TreeItem` says what it does.
 macro_rules! item {
     ($kw:expr, $item:expr) => {
-        Node { keyword: $kw, item: $item, children: &[] }
+        Node { keyword: $kw, item: $item }
+    };
+}
+
+/// A node that does something itself and has children.
+macro_rules! parent {
+    ($kw:expr, $own:expr, $children:expr) => {
+        item!($kw, TreeItem::Parent(&$crate::scpi_tree::Parent { own: $own, children: $children }))
     };
 }
 
 /// A node with a set and a query of its own.
 macro_rules! node {
     ($kw:expr, $set:expr, $query:expr) => {
-        node!($kw, $set, $query, &[])
+        item!($kw, TreeItem::Own(scpi::Handlers { set: $set, query: $query }))
     };
     ($kw:expr, $set:expr, $query:expr, $children:expr) => {
-        Node {
-            keyword: $kw,
-            item: TreeItem::Own(scpi::Handlers { set: $set, query: $query }),
-            children: $children,
-        }
+        parent!($kw, TreeItem::Own(scpi::Handlers { set: $set, query: $query }), $children)
     };
 }
 
 /// A pure branch node: no set, no query, only children.
 macro_rules! branch {
     ($kw:expr, $children:expr) => {
-        node!($kw, None, None, $children)
+        item!($kw, TreeItem::Branch($children))
     };
 }
 
@@ -131,6 +134,10 @@ pub use suspended::{Need, Suspended};
 /// A channel is its index. The shared handlers are `inline(never)`: inlined into the engine's run,
 /// their stack frames would lie under every other handler too.
 pub enum TreeItem {
+    /// Only children: no form of its own.
+    Branch(&'static [Node<Instrument>]),
+    /// Something of its own and children.
+    Parent(&'static Parent),
     /// The node's own handlers.
     Own(Handlers<Instrument>),
     /// A menu setting by its vocabulary; an option index = a boolean, the option that is ON.
@@ -153,9 +160,39 @@ pub enum TreeItem {
     DmmGroup(Group),
 }
 
-impl Item<Instrument> for TreeItem {
-    fn has(&self, query: bool) -> bool {
+/// A node with children that also does something itself: held behind a reference, so that these few
+/// nodes do not widen the item of every leaf.
+pub struct Parent {
+    /// Neither a `Branch` nor a `Parent`.
+    own: TreeItem,
+    children: &'static [Node<Instrument>],
+}
+
+/// An item is at most three words: every node of the tree holds one.
+const _: () = assert!(size_of::<TreeItem>() <= 3 * size_of::<usize>());
+
+impl TreeItem {
+    /// What the node does itself, without its children.
+    fn own(&self) -> &TreeItem {
         match self {
+            TreeItem::Parent(parent) => &parent.own,
+            _ => self,
+        }
+    }
+}
+
+impl Item<Instrument> for TreeItem {
+    fn children(&self) -> &'static [Node<Instrument>] {
+        match self {
+            TreeItem::Branch(children) => children,
+            TreeItem::Parent(parent) => parent.children,
+            _ => &[],
+        }
+    }
+
+    fn has(&self, query: bool) -> bool {
+        match self.own() {
+            TreeItem::Branch(_) | TreeItem::Parent(_) => false,
             TreeItem::Own(own) => own.has(query),
             TreeItem::Measure(..) | TreeItem::Screen(_) | TreeItem::DecodeData => query,
             _ => true,
@@ -163,7 +200,7 @@ impl Item<Instrument> for TreeItem {
     }
 
     fn set(&self, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-        match *self {
+        match *self.own() {
             TreeItem::Own(ref own) => own.set(i, call),
             TreeItem::Menu(s, on_option, vocab) => i.menu_set(s, vocab, on_option, call),
             TreeItem::Gen(field) => gen_set(field, i, call),
@@ -172,14 +209,17 @@ impl Item<Instrument> for TreeItem {
             TreeItem::Offset(c) => offset_set(c, i, call),
             TreeItem::ProbeUnit(c) => probe_unit_set(c, i, call),
             TreeItem::DmmGroup(group) => dmm_conf_group_set(group, i, call),
-            TreeItem::Measure(..) | TreeItem::Screen(_) | TreeItem::DecodeData => {
-                Err(Error::UNDEFINED_HEADER)
-            }
+            TreeItem::Branch(_)
+            | TreeItem::Parent(_)
+            | TreeItem::Measure(..)
+            | TreeItem::Screen(_)
+            | TreeItem::DecodeData => Err(Error::UNDEFINED_HEADER),
         }
     }
 
     fn query(&self, i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Stop> {
-        let answered = match *self {
+        let answered = match *self.own() {
+            TreeItem::Branch(_) | TreeItem::Parent(_) => Err(Error::UNDEFINED_HEADER),
             TreeItem::Own(ref own) => return own.query(i, call, out),
             // these two may suspend the message
             TreeItem::Screen(c) => return screen_query(c, i, call, out),
@@ -233,7 +273,7 @@ pub static TREE: [Node<Instrument>; 19] = [
     branch!("TRIGger", &TRIGGER),
     branch!("MEASurement", &MEASUREMENT),
     node!("FUNCtion", Some(function_s), Some(function_q), &FUNCTION),
-    node!("CHANnel", Some(channel_s), Some(channel_q), &[]),
+    node!("CHANnel", Some(channel_s), Some(channel_q)),
     node!("DMM", Some(dmm_conf_s), Some(dmm_conf_q), &DMM_NODES),
     node!("MODe", Some(mode_s), Some(mode_q)),
     // All upper case: no short form that `MODe` also has (APP-104).
@@ -288,11 +328,11 @@ mod vocab_tests {
     fn every_menu_node_vocabulary_is_within_the_menu_options() {
         fn walk(nodes: &[Node<Instrument>], max: &[u8], seen: &mut usize) {
             for n in nodes {
-                if let TreeItem::Menu(s, _, vocab) = n.item {
+                if let TreeItem::Menu(s, _, vocab) = *n.item.own() {
                     *seen += 1;
                     assert!(vocab.len() <= max[s as usize] as usize + 1, "{} {s:?}", n.keyword);
                 }
-                walk(n.children, max, seen);
+                walk(n.item.children(), max, seen);
             }
         }
         let max = ui::menu::value_max();

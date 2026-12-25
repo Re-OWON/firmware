@@ -3,7 +3,7 @@
 //! Never a panic; a message ends within a bounded number of resumes; the ops it queued apply.
 use super::*;
 use crate::scpi_tree::{Need, ScreenRead};
-use scpi::Node;
+use scpi::{Item, Node};
 
 #[path = "../../../testdata/garbage.rs"]
 mod garbage;
@@ -17,7 +17,7 @@ fn paths(
     for n in nodes {
         prefix.push(n.keyword);
         out.push(prefix.clone());
-        paths(n.children, prefix, out);
+        paths(n.item.children(), prefix, out);
         prefix.pop();
     }
 }

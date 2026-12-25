@@ -19,7 +19,7 @@ use crate::decode::{
 };
 
 #[path = "../../../testdata/garbage.rs"]
-mod garbage;
+pub(crate) mod garbage;
 
 const RATES: &[u32] = &[
     0,

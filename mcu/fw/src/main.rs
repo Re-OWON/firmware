@@ -117,6 +117,7 @@ mod instrument;
     )
 )]
 mod keypad;
+mod memmove;
 #[cfg(test)]
 mod msc_refused_tests;
 #[cfg(test)]

@@ -29,27 +29,37 @@ impl Device for Dev {
 }
 
 enum DevItem {
+    Branch(&'static [Node<Dev>]),
+    Parent(Handlers<Dev>, &'static [Node<Dev>]),
     Own(Handlers<Dev>),
     /// `SLOW?`, the query that suspends.
     Slow,
 }
 
 impl Item<Dev> for DevItem {
+    fn children(&self) -> &'static [Node<Dev>] {
+        match self {
+            DevItem::Branch(children) | DevItem::Parent(_, children) => children,
+            DevItem::Own(_) | DevItem::Slow => &[],
+        }
+    }
     fn has(&self, query: bool) -> bool {
         match self {
-            DevItem::Own(own) => own.has(query),
+            DevItem::Branch(_) => false,
+            DevItem::Own(own) | DevItem::Parent(own, _) => own.has(query),
             DevItem::Slow => query,
         }
     }
     fn set(&self, d: &mut Dev, c: &mut Call) -> Result<(), Error> {
         match self {
-            DevItem::Own(own) => own.set(d, c),
-            DevItem::Slow => Err(Error::UNDEFINED_HEADER),
+            DevItem::Own(own) | DevItem::Parent(own, _) => own.set(d, c),
+            DevItem::Branch(_) | DevItem::Slow => Err(Error::UNDEFINED_HEADER),
         }
     }
     fn query(&self, d: &mut Dev, c: &mut Call, out: &mut Response) -> Result<(), Stop> {
         match self {
-            DevItem::Own(own) => own.query(d, c, out),
+            DevItem::Branch(_) => Err(Error::UNDEFINED_HEADER.into()),
+            DevItem::Own(own) | DevItem::Parent(own, _) => own.query(d, c, out),
             DevItem::Slow => get_slow(d, out),
         }
     }
@@ -143,103 +153,43 @@ static CH1: [Node<Dev>; 2] = [
     Node {
         keyword: "SCALe",
         item: DevItem::Own(Handlers { set: Some(set_scale), query: Some(get_scale) }),
-        children: &[],
     },
     Node {
         keyword: "DISPlay",
         item: DevItem::Own(Handlers { set: Some(set_disp), query: Some(get_disp) }),
-        children: &[],
     },
 ];
 static ERR: [Node<Dev>; 1] = [Node {
     keyword: "NEXT",
     item: DevItem::Own(Handlers { set: None, query: Some(system_error_next::<Dev>) }),
-    children: &[],
 }];
 static SYST: [Node<Dev>; 1] = [Node {
     keyword: "ERRor",
-    item: DevItem::Own(Handlers { set: None, query: Some(system_error_next::<Dev>) }),
-    children: &ERR,
+    item: DevItem::Parent(Handlers { set: None, query: Some(system_error_next::<Dev>) }, &ERR),
 }];
 static DATA: [Node<Dev>; 8] = [
-    Node {
-        keyword: "NUMBer",
-        item: DevItem::Own(Handlers { set: Some(set_number), query: None }),
-        children: &[],
-    },
-    Node {
-        keyword: "PCT",
-        item: DevItem::Own(Handlers { set: Some(set_pct), query: None }),
-        children: &[],
-    },
-    Node {
-        keyword: "OHM",
-        item: DevItem::Own(Handlers { set: Some(set_ohm), query: None }),
-        children: &[],
-    },
-    Node { keyword: "SLOW", item: DevItem::Slow, children: &[] },
-    Node {
-        keyword: "UPLoad",
-        item: DevItem::Own(Handlers { set: Some(set_upload), query: None }),
-        children: &[],
-    },
-    Node {
-        keyword: "COUNt",
-        item: DevItem::Own(Handlers { set: Some(set_count), query: None }),
-        children: &[],
-    },
-    Node {
-        keyword: "DEPMem",
-        item: DevItem::Own(Handlers { set: Some(set_depmem), query: None }),
-        children: &[],
-    },
-    Node {
-        keyword: "WAVE",
-        item: DevItem::Own(Handlers { set: None, query: Some(get_wave) }),
-        children: &[],
-    },
+    Node { keyword: "NUMBer", item: DevItem::Own(Handlers { set: Some(set_number), query: None }) },
+    Node { keyword: "PCT", item: DevItem::Own(Handlers { set: Some(set_pct), query: None }) },
+    Node { keyword: "OHM", item: DevItem::Own(Handlers { set: Some(set_ohm), query: None }) },
+    Node { keyword: "SLOW", item: DevItem::Slow },
+    Node { keyword: "UPLoad", item: DevItem::Own(Handlers { set: Some(set_upload), query: None }) },
+    Node { keyword: "COUNt", item: DevItem::Own(Handlers { set: Some(set_count), query: None }) },
+    Node { keyword: "DEPMem", item: DevItem::Own(Handlers { set: Some(set_depmem), query: None }) },
+    Node { keyword: "WAVE", item: DevItem::Own(Handlers { set: None, query: Some(get_wave) }) },
 ];
 static MEAS: [Node<Dev>; 1] = [Node {
     keyword: "FREQuency",
     item: DevItem::Own(Handlers { set: None, query: Some(get_freq) }),
-    children: &[],
 }];
-static DISP: [Node<Dev>; 1] = [Node {
-    keyword: "TEXT",
-    item: DevItem::Own(Handlers { set: Some(set_text), query: None }),
-    children: &[],
-}];
+static DISP: [Node<Dev>; 1] =
+    [Node { keyword: "TEXT", item: DevItem::Own(Handlers { set: Some(set_text), query: None }) }];
 static TREE: [Node<Dev>; 6] = [
-    Node {
-        keyword: "CH1",
-        item: DevItem::Own(Handlers { set: None, query: None }),
-        children: &CH1,
-    },
-    Node {
-        keyword: "SYSTem",
-        item: DevItem::Own(Handlers { set: None, query: None }),
-        children: &SYST,
-    },
-    Node {
-        keyword: "DATA",
-        item: DevItem::Own(Handlers { set: None, query: None }),
-        children: &DATA,
-    },
-    Node {
-        keyword: "MEASurement",
-        item: DevItem::Own(Handlers { set: None, query: None }),
-        children: &MEAS,
-    },
-    Node {
-        keyword: "DISPlay",
-        item: DevItem::Own(Handlers { set: None, query: None }),
-        children: &DISP,
-    },
-    Node {
-        keyword: "ROOTonly",
-        item: DevItem::Own(Handlers { set: None, query: None }),
-        children: &[],
-    },
+    Node { keyword: "CH1", item: DevItem::Branch(&CH1) },
+    Node { keyword: "SYSTem", item: DevItem::Branch(&SYST) },
+    Node { keyword: "DATA", item: DevItem::Branch(&DATA) },
+    Node { keyword: "MEASurement", item: DevItem::Branch(&MEAS) },
+    Node { keyword: "DISPlay", item: DevItem::Branch(&DISP) },
+    Node { keyword: "ROOTonly", item: DevItem::Own(Handlers { set: None, query: None }) },
 ];
 
 struct T {

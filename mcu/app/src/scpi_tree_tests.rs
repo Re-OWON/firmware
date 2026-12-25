@@ -11,7 +11,7 @@ use crate::scpi_tree::{
 use scope_core::acq::Depth;
 use scope_core::setup::Setup;
 use scpi::test_support::Sink;
-use scpi::{Run, Transport};
+use scpi::{Item, Run, Transport};
 use ui::gen_screen::{Field, Kind};
 use ui::menu::Setting;
 
@@ -31,7 +31,7 @@ fn forms_collide(nodes: &[scpi::Node<Instrument>], path: &str, found: &mut Vec<S
                 found.push(format!("{path}: {} / {}", a.keyword, b.keyword));
             }
         }
-        forms_collide(a.children, &format!("{path}:{}", a.keyword), found);
+        forms_collide(a.item.children(), &format!("{path}:{}", a.keyword), found);
     }
 }
 

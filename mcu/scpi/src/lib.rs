@@ -95,12 +95,15 @@ pub fn system_error_next<D: Device>(
 pub struct Node<D: Device> {
     pub keyword: &'static str,
     pub item: D::Item,
-    pub children: &'static [Node<D>],
 }
 
 /// What a node does: the forms it has and their handlers. A device whose nodes differ only in a
 /// value (a channel, a setting) keeps that value here and gives those nodes one handler.
 pub trait Item<D: Device>: Sync {
+    /// The keywords below this node; a node may have them beside forms of its own.
+    fn children(&self) -> &'static [Node<D>] {
+        &[]
+    }
     /// The node has this form; a header in a form its node does not have is undefined (-113).
     fn has(&self, query: bool) -> bool;
     /// Runs the command form, as a `SetFn`; called only if the node has it.
@@ -110,7 +113,7 @@ pub trait Item<D: Device>: Sync {
     fn query(&self, run: &mut D::Run<'_>, call: &mut Call, out: &mut Response) -> Result<(), Stop>;
 }
 
-/// A node with handlers of its own; neither = a branch.
+/// The handlers of one node.
 pub struct Handlers<D: Device> {
     pub set: Option<SetFn<D>>,
     pub query: Option<QueryFn<D>>,
@@ -494,7 +497,7 @@ impl<D: Device> Scpi<D> {
                 .find(|n| keyword_matches(n.keyword, keyword))
                 .ok_or(Error::UNDEFINED_HEADER)?;
             parent_list = list;
-            list = found.children;
+            list = found.item.children();
             node = Some(found);
         }
         let node = node.ok_or(Error::UNDEFINED_HEADER)?;
