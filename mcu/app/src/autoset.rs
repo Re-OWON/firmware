@@ -74,7 +74,7 @@ impl App {
             scope_core::autoset::Step::Again(n) => (n, false),
             scope_core::autoset::Step::Done(n) => (n, true),
         };
-        r.due_ms = ms.wrapping_add(scope_core::autoset::fresh_ms(&next));
+        r.due_ms = ms.wrapping_add(r.model.pass_ms(&next));
         r.updates = 0;
         self.restart(ports, next);
         let refused = self.acq_setup.is_none();
