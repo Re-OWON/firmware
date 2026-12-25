@@ -448,8 +448,41 @@ fn the_packed_grammar_reads_back_every_row() {
     assert_eq!(rows().map(|(name, _)| name as usize).last(), Some(ROWS.len() - 1));
 }
 
+/// The command forms of the table in mcu/console/README.md (the code spans of its first column).
+#[cfg(test)]
+fn readme_commands() -> impl Iterator<Item = &'static str> {
+    let mut sections = include_str!("../../README.md").split("\n## ");
+    let table = sections.find(|s| s.starts_with("Commands and replies")).expect("its section");
+    let first = table.lines().filter_map(|l| l.strip_prefix("| `")?.split("` | ").next());
+    first.flat_map(|cell| cell.split("`, `"))
+}
+
+#[cfg(test)]
+#[test]
+fn every_grammar_row_is_in_the_readme_table() {
+    for r in ROWS {
+        let key = core::str::from_utf8(r.key).expect("a key is ASCII").trim_end();
+        assert!(readme_commands().any(|c| c.starts_with(key)), "{key} is not in the table");
+    }
+}
+
 #[cfg(all(test, feature = "debug-cmds"))]
 mod tests {
+    #[test]
+    fn every_command_of_the_readme_table_has_a_grammar_row() {
+        assert!(readme_commands().count() > 80);
+        for c in readme_commands() {
+            let takes = |r: &&Row| match r.kind {
+                Kind::Exact => c.as_bytes() == r.key,
+                _ => c.as_bytes().starts_with(r.key),
+            };
+            // rows that only refuse a wrong argument
+            let any_form = |r: &Row| [&b"SCREENSHOT"[..], b"FRAME?"].contains(&r.key);
+            let row = ROWS.iter().filter(|r| r.kind == Kind::Exact || !any_form(r)).find(takes);
+            assert!(row.is_some(), "no row takes {c}");
+        }
+    }
+
     use super::*;
     extern crate std;
     use std::string::String;

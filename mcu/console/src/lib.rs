@@ -1,21 +1,11 @@
 #![no_std]
-//! Debug / rescue console on the CDC ACM (USB serial) port: one ASCII command per line (CR or LF),
-//! one reply line each. This crate only parses commands into `Action`s and formats reply lines
-//! (`Line`); the fw performs the actions: `console_dispatch` (fw/src/console_cmd/mod.rs, one match
-//! over the `Action` domain, one handler per domain; the reply text is built here). Host tests (cwd
-//! `mcu/`): `cargo test -p console --target x86_64-unknown-linux-gnu`. "Shadow" below = the MCU's
-//! own analysis of a record (trace spans, measurements, FFT; interface v3 has no FPGA trace render,
-//! measure engine or FFT; fpgamap/src/shadow/ and fpgamap/src/take.rs hold it). Grammar: every
-//! command is documented once, on its variant of `Action` / the domain enums below (argument forms,
-//! reply formats, refusals); `ID?` has no variant (`Action::Reply`). All commands are listed in the
-//! keyword table parse/table.rs, one row per form; the fw handler of a domain is
-//! fw/src/console_cmd/<domain>.rs.
-//! Modules: parse.rs (the grammar interpreter `parse_line`) and parse/table.rs (one row per command
-//! form), args.rs (number and argument parsing), gate.rs (busy / hold rules),
-//! loop_stat.rs (the main-loop time histogram);
-//! `Console` and the command types stay here. Feature debug-cmds (default on; the rule and the
-//! rescue set every build keeps: console/Cargo.toml): off = only the rescue set parses, every other
-//! line is `ERR unknown command` (the command types stay; no parser makes them).
+//! Debug / rescue console on the CDC ACM (USB serial) port: one ASCII command per line (CR or LF).
+//! This crate only parses commands into `Action`s and formats reply lines (`Line`); the fw performs
+//! them (`console_dispatch`, mcu/fw/src/console_cmd/mod.rs). Every command with its reply is one row
+//! of the table in mcu/console/README.md, its grammar one row of mcu/console/src/parse/table.rs.
+//! "Shadow" = the MCU's own analysis of a record (trace spans, measurements, FFT:
+//! mcu/fpgamap/src/shadow/, mcu/fpgamap/src/take.rs). Without the feature `debug-cmds`
+//! (mcu/console/Cargo.toml) only the rescue set parses.
 
 use scope_core::channel::ChannelId;
 use scope_core::fft::Fft;
@@ -67,357 +57,185 @@ const LINE_MAX: usize = 288;
 /// Largest S1W payload (bytes per line, inside one 256-byte page).
 pub const S1W_MAX: usize = 128;
 
-/// One parsed console line: nothing, a finished reply, or a command of one domain (the fw main loop has ONE match over
-/// the domain, one handler per domain: fw console_cmd/).
+/// One parsed console line: nothing, a finished reply, or a command of one domain.
+/// The fw has one handler per domain, `fw/src/console_cmd/<domain>.rs`.
 pub enum Action<'a> {
     None,
-    /// `ID?` -> `ID Re:OWON HDS307S <version>`
+    /// A reply the parser gives itself: `ID?` and every refused line.
     Reply(Reply<'static>),
-    /// Device, power and generator commands (fw console_cmd/device.rs).
+    /// Device, power and generator (`device.rs`).
     Device(DeviceCmd),
-    /// Bus probes: FPGA image state, DMA paths, register read / write, DSET, XR (fw console_cmd/probe.rs).
+    /// FPGA image state, DMA path, register access and bus timing (`probe.rs`).
     Probe(ProbeCmd),
-    /// Main-loop pass statistics, LOOP? family (fw console_cmd/loop_stat.rs).
+    /// Main-loop time statistics (`loop_stat.rs`).
     Loop(LoopCmd),
-    /// Screen: test screens, screenshots, read-back compares, bus write test, note / focus / REF queries (fw console_cmd/screen.rs).
+    /// Test screens, screen dumps, read-back compares and screen state (`screen.rs`).
     Screen(ScreenCmd),
-    /// Keys and acquisition control: KEY, ACQ, measurements, FFT, setup query (fw console_cmd/keys.rs).
+    /// Keys, acquisition start, measurements, FFT view and setup queries (`keys.rs`).
     Keys(KeyCmd),
-    /// Self-calibration and phase (fw console_cmd/selfcal.rs).
+    /// Self-calibration, front end and capture phase (`selfcal.rs`).
     Selfcal(SelfcalCmd),
-    /// Shadow acquisition and its loop (fw console_cmd/shadow.rs).
+    /// Shadow runs, their loop and the held-record jobs (`shadow.rs`).
     Shadow(ShadowCmd),
-    /// Held-record re-takes and dumps (fw console_cmd/record.rs).
+    /// Takes and dumps of the held record (`record.rs`).
     Record(RecordCmd),
-    /// Span / seen / raw / FFT pages of the shown shadow run (fw console_cmd/pages.rs).
+    /// Result pages of the last shadow run (`pages.rs`).
     Pages(PageCmd),
-    /// Flash chips and the FPGA image: SREAD?, SPI1, RELOAD (fw console_cmd/flash.rs).
+    /// Flash chips and FPGA reload (`flash.rs`).
     Flash(FlashCmd<'a>),
-    /// `SCPI <m>` -> program message <m> through the SCPI engine (fw console_cmd/scpi.rs,
-    ///     instrument.rs, shared with USBTMC); the reply is the SCPI response message ('\n' terminated), nothing when
-    ///     <m> has no query (errors: `SCPI :SYST:ERR?`)
+    /// `SCPI <message>`: a program message for the SCPI engine that USBTMC uses too (`scpi.rs`).
     Scpi(&'a [u8]),
 }
 
-/// Device, power and generator commands (fw console_cmd/device.rs).
+/// Device, power and generator commands.
 pub enum DeviceCmd {
-    /// `ARM` -> `ARMED` | `ERR low battery <mV> mV < 3500` | `ERR battery unreadable` | `ERR ...`: updata_flag = 1
-    ///     (the bootloader flashes 1:/REOWON.UPP at the next boot); refused below
-    ///     app::low_battery::FLASH_MIN_READING_MV (reading with `BAT FORCE` applied; nothing written)
-    /// `DISARM` -> `DISARMED` | `ERR ...` (never refused on the battery)
+    /// `ARM` (true) / `DISARM` (false): sets / clears the update flag of the bootloader.
     Arm(bool),
-    /// `FLAG?`: main replies with the status page words (flash read stays out of the parser).
-    ///
-    /// `FLAG?` -> `FLAG <word 2> CRC <word 0> GATE <word 3>`
+    /// `FLAG?`: the status page words.
     Flag,
-    /// `STAT?` -> `STAT written <n> skipped <n> errors <n> spi <jedec hex>|err-id-<hex>|err-init set .. seq .. w .. e .. ..`
-    ///     (mass storage blocks since start; SPI0 flash init result; settings store, table and session fields:
-    ///     the whole line in reply/device.rs `stat`)
+    /// `STAT?`: mass storage counts, SPI flash state and settings store.
     Stat,
-    /// `REBOOT` -> `REBOOTING`, USB detach, system reset (the patched bootloader keeps the power on; the bootloader
-    ///     runs)
+    /// `REBOOT`: USB detach, then a system reset.
     Reboot,
-    /// `BAT?` -> `BAT mV <n> raw <n> vref <n> (<min>..<max>) vdda <n> ext <0|1>` | `BAT err ...` (adc.rs; ext 1 =
-    ///     external power)
+    /// `BAT?`: the battery reading.
     Battery,
-    /// `BAT FORCE <mV>` / `BAT FORCE OFF` (low-battery test): RAM-only battery reading that replaces the ADC in the
-    /// status slot and the low-battery decision (None = the ADC again).
+    /// `BAT FORCE <mV>|OFF`: a battery reading in RAM in place of the ADC; None = the ADC again.
     BatteryForce(Option<u32>),
-    /// `KEY?` -> `KEY word <hex> code <n|?> presses <n> last <n>` (keypad.rs; word 3ff = idle)
+    /// `KEY?`: the keypad word and the press counter.
     Keypad,
-    /// `UP?` -> `UP ms <n> reset <cause>` (uptime.rs: ms since the app start, DWT extended to 64 bit; recovery
-    ///     cause = the RCU_RSTSCK flags read once at the start of main, before the hardware flags are cleared
-    ///     (RSTFC), as `+`-joined names in the order por (power-on / brown-out), pin (NRST), sw, fwdgt, wwdgt, lp,
-    ///     e.g. `UP ms 402417 reset pin+fwdgt`; `-` = no flag set (the bootloader may have cleared them before the
-    ///     app). The kept boot cause is reported on every `UP?` (it does not turn into `-` after the first read; the
-    ///     flags in hardware are cleared at boot, so the next reset shows only its own cause). The prefix `UP ms <n>`
-    ///     is unchanged; host parsers must not anchor at the line end (resetcause.rs). Then ` dbg <0|1>`:
-    ///     1 = a debugger is attached (DHCSR C_DEBUGEN) or was used since power-on (DBGMCU_CR FWDGT_HOLD, reset only at
-    ///     power-on), read live (fw fault.rs `debugger_seen`); `HANG` runs only at `dbg 0`. E.g. `UP ms 812 reset fwdgt dbg 0`
+    /// `UP?`: time since the start, reset cause, debugger seen.
     Uptime,
-    /// `CRASH?` -> the last crash record of this power-on, read without erasing it:
-    ///     `CRASH panic <hex>..` (up to 5 calls, innermost first),
-    ///     `CRASH <HFLT|IRQ?> [irq <n>] pc <hex> lr <hex> cfsr <hex>` (`irq` only for `IRQ?`),
-    ///     `CRASH none` = no valid record.
-    ///     The record lives in preserved RAM: it survives a reset and is lost at power-off.
-    ///     Resolve a panic with the release ELF of the build that `ID?` names:
-    ///     `arm-none-eabi-addr2line -ifCpe hds307s-fw <hex>..`; the first function outside `core`
-    ///     panicked. The `core` name is no proof of the kind (equal functions are merged: a division
-    ///     by zero reads `panic_already_borrowed`); line `?` = several panics of that function share
-    ///     one call. `0xfffffff6` or `0xffffffe6` = an interrupt came in there.
+    /// `CRASH?`: the last crash record, not erased by the read.
     Crash,
-    /// `HANG` (debug set; watchdog test) -> `HANG no kick <HANG_MS> ms` |
-    ///     `ERR HANG debugger attached (C_DEBUGEN)` | `ERR HANG debugger used since power-on (FWDGT_HOLD)` |
-    ///     `ERR mass storage transfer in progress`. Accepted: ~50 ms later (the reply goes out first) the main loop
-    ///     writes a pending settings save, then spins `HANG_MS` without a watchdog reload (DWT cycle-counted; an
-    ///     iteration cap ends the spin should the counter stop). FWDGT running (~19 s) = its reset comes first: the
-    ///     patched bootloader re-raises the power hold, the app boots, `UP?` names `fwdgt`. The bound passed = FWDGT
-    ///     not running: the loop resumes and sends `HANG SURVIVED`. Refused while a debugger is attached or was used
-    ///     since power-on (a held FWDGT never fires: the hang would only stall the unit; fw fault.rs crash rule); both
-    ///     are checked again when the spin starts (refusal line then, no spin). Never more than `HANG_MS` without the
-    ///     power key: the key works again after the reset or after the bound.
+    /// `HANG`: the main loop spins `HANG_MS` without a watchdog kick.
     Hang,
-    /// `DMM?`: multimeter link state + the last raw frames.
+    /// `DMM?`: multimeter link state and the last raw frames.
     DmmRead,
-    /// `DMMUI?`: the DMM screen's local view state, hold flag and note line (`DMMUI hold <0|1> note "<text>"`).
+    /// `DMMUI?`: hold flag and note line of the DMM screen.
     DmmUi,
-    /// `DMMPWR <0|1>`: DMM power line (FPGA aux register bit 0).
+    /// `DMMPWR <0|1>`: the multimeter's power line.
     DmmPwr(bool),
-    /// `BL <duty>`: backlight PWM duty 0..1000 (FPGA register 0xAD).
-    ///
-    /// `BL <d>` -> `BL <d>`
+    /// `BL <duty>`: backlight duty, 0..=1000.
     Backlight(u16),
-    /// `SLEEPTEST <delay s 0..600>`: after the delay six 60 s states alone (awake, ADC sleep, awake, DAC sleep, awake, both:
-    /// FPGA row 0xB9 = 0, 1, 0, 2, 0, 3) for an inline USB meter; a key aborts (app::sleeptest).
-    ///
-    /// `SLEEPTEST <s>` -> `SLEEPTEST <s>`, or `ERR SLEEPTEST needs this firmware's FPGA image, none running` / `ERR SLEEPTEST running`
+    /// `SLEEPTEST <delay s>`: the sleep states one after the other, for a current meter.
     SleepTest(u16),
-    /// `GENZ <counts>`: generator zero trim (signed counts on the 0x56 band ref, gen off and the gen-on offset line), applied
-    /// at once and stored in NSETUP.BIN (the regress wire loop keeps the generator on CH1/CH2).
+    /// `GENZ <counts>`: generator zero trim, stored.
     GenTrim(i16),
-    /// Generator on with a setting (None = off): a test stimulus written to the FPGA generator only. The instrument's
-    /// generator setting (GEN menu, SCPI :FUNCtion*, saved setup) stays as it was, so :FUNCtion? answers the menu setting,
-    /// and the next menu/SCPI generator change drives the output again.
+    /// `GEN <shape> ..` / `GEN OFF` (None): the generator, through the state of the GEN screen.
     Gen(Option<fpgamap::gen::Gen>),
-    /// `GEN?`: the generator state as the GEN screen holds it (what the last GEN, menu key or SCPI set; the fw answers
-    /// `reply::device::gen_query`): `GEN shape <SIN|SQU|RAMP|PULS|ARB0..15|FILE1..8|BITS0..4> out <on|off> hz <Hz> mvpp <mV> offset <mV>
-    /// load <ohm|HZ>` plus the shape parameters the screen holds: ` sym <permille>` (RAMP) or ` duty <permille> rise <ns> fall <ns>`
-    /// (PULS). `<Hz>` is exact: whole Hz, or with 1..6 decimals (trailing zeros left out). The values are the ones
-    /// `GEN <shape> <Hz> <mVpp> <offset> <ohm|HZ> [SYM=<permille>] [DUTY=<permille> RISE=<ns> FALL=<ns>]` takes (the parameters
-    /// only for their own shape), so a reader sets the state back with them and `GEN?` then answers the same text.
-    /// `BITS<p>` is reported as `shape BITS<p>` (decode test pattern p; the Types UART / LIN / CAN are BITS0 / BITS1 /
-    /// BITS3). The square duty is fixed at 50 % on the screen (no parameter).
+    /// `GEN?`: the generator state the GEN screen holds.
     GenQuery,
-    /// `GEN MOD?` (None) / `GEN MOD OFF|SWEEP|AM|FM|BURST ...` (Some): the instrument's generator modulation setting
-    /// (as SCPI:FUNCtion:MODulation, unlike `Gen` it is the instrument setting; the fw answers
-    /// `reply::device::gen_mod`).
+    /// `GEN MOD ..` sets the instrument's modulation setting, `GEN MOD?` (None) reads it.
     GenMod(Option<GenModCmd>),
-    /// `GEN TRIG`: one manual burst trigger (as `*TRG`; Burst mode with the manual start only).
+    /// `GEN TRIG`: one manual burst trigger, as `*TRG`.
     GenTrig,
 }
 
-/// Bus probes: FPGA image state, DMA paths, register read / write, DSET, XR (fw console_cmd/probe.rs).
+/// FPGA image state, DMA path, register access and bus timing.
 pub enum ProbeCmd {
-    /// `FPGA?` -> `FPGA 49 <hex> id <hex4> map_rev <n> build <hex4|-> expect <hex4> <n> <match|mismatch|missing> image_kind
-    ///     <hex|->` (BUNDLE 0x49 'design up', the loaded image's 0xBE id, map_rev 0x04 and build 0x06 (v3 id
-    ///     only, else map_rev 0 / build -), the (id, map_rev) this app expects and the image state: match = scope
-    ///     functions run; mismatch / missing (0x49 != 1) = refused, console + mass storage + S1* + ARM alive; the
-    ///     image kind read at the image load)
+    /// `FPGA?`: the loaded image against the one this app expects.
     FpgaRead,
-    /// `DMA?` -> `DMA 49 n 64 ones <n> first <hex> ... gray <0|1> image_kind <hex|-> row92 <1|0|->` | `DMA err ...` (dma.rs: 64 DMA reads of FPGA register 0x49)
+    /// `DMA?`: register reads and copies through the DMA paths.
     DmaRead,
-    /// `DSET <0|6..10>`: EXMC write data setup now (table row `dset`): 6..10 = that setting,
-    /// 0 = the boot init value again (10: 00005091/00000914); reply `DSET <d> bus <SNCTL0>/<SNWTCFG0>` (read back).
-    ///
-    /// `DSET <0|6..10>` -> `DSET <d> bus <SNCTL0>/<SNWTCFG0>`
+    /// `DSET <0|6..10>`: EXMC write data setup in HCLK; 0 = the value of the boot init.
     WriteDset(u8),
-    /// `XR <n>` (1..=XR_MAX_READS): bus read test, n CPU reads alternating 0xBE / 0x06 (table row
-    /// `busread`)
-    /// at the bus timing set now; reply `XR n <n> wrong <w> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt> [first <i> <got>]`
-    /// (expected = the first read of each register).
-    ///
-    /// `XR <n>` -> `XR n <n> wrong <w> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt> [first <i> <got>]`
+    /// `XR <n>`: bus read test, n reads that alternate two registers (`XR_MAX_READS`).
     BusReadTest(u32),
-    /// `REG? <r>`: one FPGA register read (decimal r; FIFO/stream registers pop on read).
+    /// `REG? <r>`: one FPGA register read; a FIFO register pops.
     RegRead(u8),
-    /// `REG <r> <v>`: one FPGA register write (decimal r and v).
+    /// `REG <r> <v>`: one FPGA register write.
     RegWrite { register: u8, value: u16 },
 }
 
-/// Main-loop pass statistics, LOOP? family (fw console_cmd/loop_stat.rs).
+/// Main-loop time statistics.
 pub enum LoopCmd {
-    /// `LOOP?` / `LOOP CLEAR`
-    ///
-    /// `LOOP?` -> `LOOP n <n> p99 <us|open> max <us> ex <n> exmax <us> stack free <bytes> of <bytes>` ( app diag.rs:
-    ///     main-loop pass times since the start / LOOP CLEAR; ex = passes with save, self-cal, SPI1 erase/write or
-    ///     FPGA reload, not binned; stack free = never-written bytes above the MPU guard; ... `ep0 zlp <n> setup <n>
-    ///     out <n>` = USBD interrupt EP0 counters since boot: status ZLPs acked in the interrupt, SETUPs, OUT packets
-    ///     without the SETUP flag and count != 0; usbd Ep0Counters; `over5ms <n>` = passes of 5000 us or more since
-    ///     the start / LOOP CLEAR (LoopStat::over5ms; the loop-time gate is over5ms / n <= 1 %);
-    ///     `ev <u>/<o>` = FPGA events 0x0F error bits counted since boot (LOOP CLEAR keeps them): <u> FIFO underrun, <o> stream overrun; each
-    ///     up to 99999; fpgamap::events, v3 image only; then ` by <h>:<n> ...` = the underrun sightings by read-out
-    ///     holder at the poll (scr csv shot ref shd shl con scan dec, none = nobody held; nonzero only, `by -` = none
-    ///     seen; each up to 99; holders that coexist each count))
+    /// `LOOP?`: pass times, stack reserve, sweep and FPGA event counts.
     Stat,
-    /// `LOOP BINS?` -> `BINS <12 x n>` (pass counts below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms, rest;
-    ///     a line of its own, split from LOOP? to stay within LINE_CAP)
+    /// `LOOP BINS?`: the pass-time histogram.
     Bins,
-    /// `LOOP STEPS?`: slowest shadow poll per step tag (shadow.rs step_tag), for the per-pass time budget
-    ///
-    /// `LOOP STEPS?` -> `STEPS <20 x us>` (slowest shadow poll per step tag, fw shadow.rs step_tag; 18 = deferred FFT
-    ///     compute, 19 = trace span upload); LOOP NS? -> `NS <20 x n>` (passes per tag since LOOP CLEAR; split from
-    ///     LOOP STEPS?, whose worst case 451 B exceeds LINE_CAP)
+    /// `LOOP STEPS?`: the slowest shadow poll per step tag.
     Steps,
-    /// `LOOP NS?`: shadow passes per step tag since LOOP CLEAR (split from LOOP STEPS?: 20 + 20 u32 = 451 B > LINE_CAP)
+    /// `LOOP NS?`: shadow passes per step tag.
     Ns,
-    /// `LOOP SUMS?` -> `SUMS <20 x ms> | rd <ms> cons <ms>` (shadow step time summed per step tag since LOOP CLEAR;
-    ///     rd / cons = Measure pops: FIFO read time vs Levels/Timing consumer time; split from LOOP STEPS? for the
-    ///     LINE_CAP)
+    /// `LOOP SUMS?`: summed shadow time per step tag.
     Sums,
-    /// `LOOP STAGES?` -> `STAGES <name> <us>/<n> ...` (host text; raw record `%STAGES <us> <n>` per stage): the main-loop
-    ///     pass split by stage (fw main.rs `main_pass`, app::diag::Stage order: power keys timed meas events tasks upoll
-    ///     cons usvc shadow ures menu files draw), summed us (capped at u32::MAX) + calls since LOOP CLEAR; worst
-    ///     case 14 x 2 x 8 hex digits = 261 B < LINE_CAP
+    /// `LOOP STAGES?`: summed time and calls per stage of the pass (`app::diag::Stage`).
     Stages,
-    /// `LOOP SWEEP?` -> `SWEEP maxsw <us> slowest <us> band <i> <us> text <us> calls <n> glyphs <n> deferred <n> full <n> wall <us>`
-    ///     (deferred = total passes that waited with a band pending, all bands and sweeps (the cap of 8 in a row is per
-    ///     band: up to 30 x 8 a sweep), full = sweeps completed with all 30 bands, wall = first
-    ///     pending pass to the end of the last such sweep, all three since LOOP CLEAR; text / calls /
-    ///     glyphs = the drawn `Frame::text` work of the slowest band,; maxsw = sweep time of the slowest
-    ///     pass, the one LOOP? 'max' and 'maxsh' describe; slowest = the slowest sweep time of any pass; both since
-    ///     LOOP CLEAR, which also resets LOOP? 'band max'; split from LOOP?: at its line cap)
+    /// `LOOP SWEEP?`: the band sweeps of the screen.
     Sweep,
-    /// `LOOP BANDS?`: the cost of each of the 30 bands in the last sweep that drew it (LOOP SWEEP? names only the slowest)
-    ///
-    /// `LOOP BANDS?` -> `BANDS <30 x us>` (band 0 first; per band the draw time + the wait for the previous push of its
-    ///     last drawn pass, ui Sweep::band_us of the shown page, clamped to 1..65535; 0 = not drawn yet since boot or
-    ///     since the page was shown; a band the last sweep did not redraw keeps its older cost; LOOP CLEAR does not reset it)
+    /// `LOOP BANDS?`: the cost of each band at its last draw.
     Bands,
-    /// `LOOP EV?`: the record-done sightings of the events register poll
-    ///
-    /// `LOOP EV?` -> `EV rec <n>` (n = passes since boot that read events bit 0 'record done' set, u32 wrapping;
-    ///     the main-loop poll clears that bit within one pass, so the host judges 'a record finished' by n rising
-    ///     between two reads, never by bit 0 of `REG? 15`; LOOP CLEAR keeps it; own query: the `LOOP?` line is full)
+    /// `LOOP EV?`: passes that saw the 'record done' event.
     Ev,
-    /// `LOOP READY?`: the READY wait of the shadow run takes, the run's first take apart from its re-windows
-    ///
-    /// `LOOP READY?` -> `READY first us <sum> n <n> max <us> rewin us <sum> n <n> max <us>` (per take kind: the summed wait
-    ///     in us from the take write (CMD_TAKE = first, CMD_REWINDOW = later takes of the same run) to the READY seen,
-    ///     the number of waits and the longest; a timed-out wait is not counted; mean = sum / n; LOOP CLEAR resets them)
+    /// `LOOP READY?`: the READY waits of the shadow takes.
     Ready,
-    /// `LOOP CLEAR` -> `LOOP CLEARED` (histogram only; the stack high-water stays: the paint is set once at reset)
+    /// `LOOP CLEAR`: starts the statistics again.
     Clear,
 }
 
-/// Screen: test screens, screenshots, read-back compares, bus write test, note / focus / REF queries (fw console_cmd/screen.rs).
+/// Test screens, screen dumps, read-back compares and screen state.
 pub enum ScreenCmd {
-    /// `XE` (bus test: the error path recovers): the next band push reads a reserved address (DMA bus error).
+    /// `XE`: the next band push reads a reserved address (test of the DMA error path).
     PushFault,
-    /// `SCREEN <n>`: draw test screen n of `ui::screens::ALL`, write the palette, upload the frame.
-    ///
-    /// `SCREEN <n>` -> `SCREEN <n> <name> words <19200> us <upload time>`
+    /// `SCREEN <n>`: draws test screen n of `ui::screens::ALL`.
     TestScreen(usize),
-    /// `FRAME?`: the whole screen (overlay codes of all rows, the trace spans, progress + REF mask) as fpgamap::glass::frame_dump
-    /// lines, written by one handler invocation.
-    ///
-    /// `FRAME?` -> the whole screen as lines (fpgamap::glass::frame_dump): 240 x `F <y> <320 hex codes>`, 12 x `S
-    ///     <ch> <col0> <50 spans>`, then `FRAME end rows 240 sum <hex> progress <n|-> refs <mask hex> lanes <0|1>` |
-    ///     `FRAME abort <row>` (host took no bytes 500 ms / 3 s summed); one handler pass (band sweep finished
-    ///     first), no read-back, no flash; host: mcu/host `uirender --frame`, the unit-shot script; S
-    ///     lines = the last trace frame written to the span port (XY and no setup = EMPTY; at most one LCD frame
-    ///     ahead of the glass while a swap is pending); S lines are the span port content; visible only under key
-    ///     pixels (not on DMM/GEN/test screens)
+    /// `FRAME?`: the drawn screen as lines, without a read-back.
     Frame,
-    /// `SCREENSHOT [FLASH]`: Screenshot(target usb|flash) of the FPGA read-back (usb = console stream, flash = BMP file).
-    ///
-    /// `SCREENSHOT [FLASH]` -> Screenshot(target usb|flash) of the FPGA read-back of the glass (regs 0x60..0x65,
-    ///     fpgamap::glass::readback), like SHOT? /
-    ///     PIX?; both targets `ERR SCREENSHOT busy` for FLASH while Shot is refused (a Shot save or a CSV save runs),
-    ///     for USB only while a Shot save runs (`ReadBack::admit`): SCREENSHOT = usb: 240 x
-    ///     `P <y> <pairs cccc rr: RGB565 colour + run 01..ff>`, then `SHOT end rows 240 sum <hex>` | `SHOT abort
-    ///     <row> host|ready|stale` (host took no bytes 500 ms / 3 s summed | 0x64 never ready | a window's ready 0
-    ///     not seen); one handler pass (band sweep finished first, screen frozen), no flash write
-    ///     (fpgamap::glass::shot_stream; host: mcu/host `uirender --shot`, the unit-shot script `--shot`); SCREENSHOT
-    ///     FLASH = flash: the Save > File > Image path (IMAGE<File no.>.BMP, fpgamap::glass::shot) -> `SCREENSHOT
-    ///     flash IMAGE<n>.BMP`, later the `SAVE ...` line of the finished save; on the scope screen a running
-    ///     recorder is stopped for the read-back (acquire::shot_hold, both targets: one record over all windows) and
-    ///     resumed at the end; the DMM and GEN screens leave it running
+    /// `SCREENSHOT [FLASH]`: the read-back of the glass, to the console or into a file.
     Screenshot(ShotTarget),
-    /// `SHOT? [pace]`: capture the LCD composite (0x60..0x65) and compare it with the overlay frame;
-    /// pace = extra microseconds between two 0x63 reads (read-pace diagnosis).
-    ///
-    /// `SHOT? [us] (us <= 10)` -> `SHOT match <n> mismatch <n> key <n> timeouts <n> prev <n> next <n>
-    ///     [first x y got exp]` (display.rs: LCD read-back of regs 0x60..0x65, every non-key overlay
-    ///     pixel vs its code's RGB565; key pixels = FPGA layers, not judged; us = wait between two 0x63 reads;
-    ///     prev/next = mismatches equal to the left/right neighbour's colour); `ERR SHOT? busy` while a flash screenshot save or a CSV save
-    ///     holds the read-out (`ReadBack::admit`)
+    /// `SHOT? [<us>]`: compares the glass with the drawn frame; us = wait between two reads.
     Shot(u32),
-    /// `XW <dset> <frames> [<seed>] [N|D]` (bus write timing test; D = DMA push, see XwMode):
-    /// `frames` random overlay frames (codes 0..15) uploaded at the write data setup `dset` HCLK
-    /// (EXMC extended mode: reads keep the SNTCFG0 word, in mode A), each read back by the SHOT?
-    /// compare at the normal write timing of the boot init; N = every overlay word followed by a
-    /// write to an unmapped single-bit neighbour of 0x01. `ERR XW busy` while a flash screenshot or
-    /// CSV save holds the read-out (`ReadBack::admit`).
+    /// `XW <dset> <frames> [<seed>] [N|D]`: bus write test over random overlay frames.
     BusWriteTest(BusWriteTest),
-    /// `PIX? <p>`: 16 raw 0x63 words from pixel p (row-major) of a fresh capture (read-back diagnosis).
-    ///
-    /// `PIX? <p>` -> `PIX <p> <16 x hex RGB565>` (raw read-back words from pixel p, same capture sequence; ` timeout`
-    ///     if 0x64 stayed 0); `ERR PIX? busy` while a flash screenshot or CSV save holds the read-out
-    ///     (`ReadBack::admit`)
+    /// `PIX? <p>`: 16 read-back words from pixel p, row by row.
     Pixels(u32),
-    /// `NOTE?`: the note line, read-only: `NOTE <tag or -> <text or ->` (tag = `ui::note::Note::tag`, text = `text`); the note the page now up draws (the shared line, the DMM session note or the GEN output note of that page, `-` tag; fw `pass::notes::shown_note`).
+    /// `NOTE?`: the note line of the page that is up.
     NoteQuery,
-    /// `FOCUS?`: what the arrows act on: `FOCUS CH1|CH2|HOR|TRIG|CURSOR|FFT`, read-only.
+    /// `FOCUS?`: what the arrow keys act on.
     FocusQuery,
-    /// `GENUI?`: the GEN page's own state (selected row, alternate fields, window, digit cursors, output note), read-only:
-    /// `GENUI sel <n> alt <n> sc <n> dg <d,..> md <hh,hh,hh,hh> nt <note|->` (reply::keys::gen_ui). a host render
-    /// (uirender --gen `GENUI=`) draws the page the unit shows.
+    /// `GENUI?`: the GEN page's own state, for the host render.
     GenUiQuery,
-    /// `REF?`: the reference waveform state (shown mask + the stored slots of NREF.BIN), 8.x-REF.
-    ///
-    /// `REF?` -> `REF mask <hex> R1 <slot> R2 <slot> R3 <slot> R4 <slot>`, slot = `-` (empty) or `CH<s> range <r> tb
-    ///     <t> probe <p> crc <hex>` (8.x-REF the shown mask the fw wrote to ref_show, per slot what NREF.BIN
-    ///     holds: source, V/div index, time/div index, probe option, CRC-32 of the 300 words); on a failure the line
-    ///     ends ` ERR <why>` after the slots read so far: `REF mask <hex> [R<n> <slot>]... ERR <why>`, why = `no
-    ///     drive` (no store) / `drive busy` / `read error` / `line` (reply full). No REF write command: the keys go
-    ///     through KEY.
+    /// `REF?`: the shown REF waveforms and the stored slots.
     RefQuery,
-    /// `CALIB?` -> `CALIB no copy|copy equal|copy differs|copy damaged[: <why>]` or `CALIB ERR: <why>`: SYSTEM/CALIB.BIN,
-    ///     the copy of the factory calibration, read against the internal flash (files::calib); read-only.
+    /// `CALIB?`: the factory calibration's copy on the drive against the internal flash.
     CalibQuery,
 }
 
-/// Keys and acquisition control: KEY, ACQ, measurements, FFT, setup query (fw console_cmd/keys.rs).
+/// Keys, acquisition start, measurements, FFT view and setup queries.
 pub enum KeyCmd {
-    /// `KEY <name>`: one menu key press (`scope_core::key::Key::name`).
-    ///
-    /// `KEY <name>` -> `KEY <name> <event>` (ui::menu: one press of F1..F4, RETURN, CH1, ... by name, as a physical
-    ///     key; the main screen + menu bar are redrawn on any event but `Ignored`, and after a key the app handled itself: `KEY RUNSTOP` -> `KEY RUNSTOP RunStop` (the run / stop toggle),
-    ///     `KEY AUTO` -> `KEY AUTO Autoset` (autoset started); a key still replying `Ignored` (arrows, chords: they act on the focus) may redraw too; `KEY SHOT` = the Shot key: the
-    ///     Save > File > Image save on every screen (scope, DMM, GEN, About open), reply `KEY SHOT Do(SaveImage)`,
-    ///     then `SCREENSHOT flash IMAGE<n>.BMP` and the `SAVE ...` end line)
+    /// `KEY <name>`: one press of a panel key.
     Press(scope_core::key::Key),
-    /// `KEY <name> HOLD <ms>`: the key held for ms (1..=10000) through the keyrep path of a physical key.
-    ///
-    /// `KEY <name> HOLD <ms> (1..10000)` -> `KEY <name> HOLD <ms> started|refused` (keys handler, fw
-    ///     console_cmd/keys.rs) | `ERR HOLD <1..10000 ms>` (the key held for <ms>: the held-key repeat and step rule
-    ///     of app keyrep.rs / fpgamap focus.rs step_mult, as a physical held key)
+    /// `KEY <name> HOLD <ms>`: a panel key held for ms, with the repeats of a held key.
     Hold(scope_core::key::Key, u32),
-    /// `ACQ [tb]`: start the acquisition with the default setup (timebase index tb, default 15 = 500 us/div); only on
-    /// the clean-map FPGA image.
+    /// `ACQ [<tb>]`: starts the acquisition; None = the timebase of the setup.
     Acquire(Option<u8>),
-    /// `MEAS? <1|2>`: the channel's last measurement (the MCU take of the newest record + the FPGA counter,
-    /// fpgamap::measure::report).
+    /// `MEAS? <1|2>`: the channel's last measurement.
     Measure(ChannelId),
-    /// `FFT <0|1>`: MCU FFT view off / on with the default settings (fpgamap::fft::Fft, CH1, Hann, N 8192, 20 dB/div).
+    /// `FFT <0|1>`: FFT view off / on with the default settings.
     Fft(bool),
-    /// `FFT?`: main replies with `fft_query_reply` of the current FFT settings, sample rate and peak.
+    /// `FFT?`: scale, range and peak of the FFT view.
     FftQuery,
-    /// `FFT 1 <RECT|HANN|FLAT> <src 1|2|3=Math|4=CH1+CH2> <size code 0..3 = 8192 >> code, 4 = 16K>
-    /// <zoom
-    /// 0..3> <start 0..8191> <N|A|M> <avg k 0..7> <linear 0|1> <marker 0|1> <ref 0..4095> <gain
-    /// 0..131071>`: FFT view on with these settings (every fpgamap::fft::Fft field; the FFT view
-    /// tests).
+    /// `FFT 1 <window> <source> ..`: FFT view on with these settings.
     FftView(Fft),
-    /// `SETUP?` | `SETUP2?` | `SETUP3?` -> that record; `SETUP ALL?` -> the three lines of one pass.
+    /// `SETUP?`, `SETUP2?`, `SETUP3?`, `SETUP ALL?`: the state one page is drawn from.
     SetupQuery(SetupPart),
-    /// `SLOT?`: which of S1..S8 hold a saved setting, read-only (`reply::keys::slot_query`).
+    /// `SLOT?`: which of S1..S8 hold a saved setting.
     SlotQuery,
-    /// `SLOT CLR <1..8>`: that slot empty (0-based here), the others stay; never reached by a key.
+    /// `SLOT CLR <1..8>`: empties that slot (0-based here).
     SlotClear(u8),
 }
 
-/// What a setup query answers. The three records together are the state one page is drawn from: only
-/// `All` gives them of the same pass, between two single queries the state may change.
+/// What a setup query answers. Only `All` gives the three records of the same pass: between two
+/// single queries the state may change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupPart {
-    /// `SETUP?` -> `%SETUP ..`: the user setup and whether it is the running one.
+    /// `SETUP?`: the user setup and whether it is the running one.
     User,
-    /// `SETUP2?` -> `%SETUP2 ..`: the rest of the overlay state (FFT view, REF slots, Mask, Hold).
+    /// `SETUP2?`: the rest of the overlay state (FFT view, REF slots, Mask, Hold).
     Overlay,
-    /// `SETUP3?` -> `%SETUP3 ..`: the detail of the held states (menu path, panels, note line).
+    /// `SETUP3?`: the detail of the held states (menu path, panels, note line).
     Held,
-    /// `SETUP ALL?` -> the lines of `User`, `Overlay`, `Held` in this order.
+    /// `SETUP ALL?`: `User`, `Overlay`, `Held` in this order.
     All,
 }
 
@@ -428,251 +246,100 @@ pub struct CellQuery {
     pub cell: scope_core::selfcal::Cell,
 }
 
-/// Self-calibration and phase (fw console_cmd/selfcal.rs).
+/// Self-calibration, front end and capture phase.
 pub enum SelfcalCmd {
-    /// `SCAL CLEAR`: drop the stored Self-cal correction (back to the factory master).
+    /// `SCAL CLEAR`: drops the stored correction.
     Clear,
-    /// `SCAL?`: Self-cal state (run step / idle, menu note, last end with its step and measures, stored or not,
-    /// then `busy=<0|1> prog=<done>/<total>`: busy 1 while a run is in flight, prog its steps done of 90; idle = the last run's);
-    /// `SCAL? <1|2> <LO|HI|BW|AD|MI>`: that channel's correction in force, 16 ranges at that end or the 20 MHz limit cell
-    /// (BW: added to both ends while the limit is on; DAC codes); AD: `<gain> <trim> 0 ..` = the other ADC half in
-    /// one-channel mode, gain in 1/16384 of the own word (0 = not measured) and offset trim in codes.
+    /// `SCAL?`: the state of the run; `SCAL? <ch> <cell>`: that cell over the ranges.
     Query(Option<CellQuery>),
-    /// `SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code>`: that cell of the correction in force set to `code` (DAC codes,
-    /// signed), RAM only: never stored, lost at power-off, reboot, a Self-cal run or `SCAL CLEAR` (the mean per code at one end point). The fw refuses it during a run, outside the Self-cal ranges and beyond
-    /// the run's own correction limit (fpgamap::selfcal::with_cell).
+    /// `SCAL SET <ch> <range> <cell> <code>`: one cell of the correction in force, in RAM only.
     Set { ch: ChannelId, range: u8, end: scope_core::selfcal::Cell, code: i16 },
-    /// `SCAL HALF? <1|2> <range 4..13>`: measure-only probe of the ADC halves of that channel at that range
-    /// (the halves step of a Self-cal run, selfcal::SelfCal::probe), nothing stored. The first call starts it, a
-    /// call with the same arguments returns `run` until it ends, then the result (reply::selfcal::half). Refused
-    /// while a Self-cal, another probe or an autoset runs.
+    /// `SCAL HALF? <ch> <range>`: measures the ADC halves, stores nothing.
     HalfProbe { ch: ChannelId, range: u8 },
-    /// `SCAL HALF? <1|2> <range 4..13> SWEEP`: the halves at SWEEP_POINTS trace positions, nothing stored
-    /// (selfcal::SelfCal::sweep). The first call starts it; a call with the same arguments returns `run` until the next
-    /// position is measured, then that position once (reply::selfcal::sweep), the next one is measured after that reply:
-    /// one position per line (29 positions of two values would not fit a line). The reply of the last position ends it.
+    /// `SCAL HALF? <ch> <range> SWEEP`: the ADC halves at every sweep position, stores nothing.
     HalfSweep { ch: ChannelId, range: u8 },
-    /// `SCAL GAIN <1|2>`: the gain ratio of the ADC halves from the unit's own generator on that channel
-    /// (sine 1.003 MHz, output on; it is checked, never changed). The first call starts it, the same call returns `run`
-    /// until it ends, then the result (reply::selfcal::gain); a measured one is stored with that reply and kept across
-    /// Self-cal runs. Refused while a Self-cal, a probe, an autoset or a frequency sweep runs.
+    /// `SCAL GAIN <ch>`: the gain ratio of the ADC halves from the own generator, stored.
     HalfGain { ch: ChannelId },
-    /// `SCAL TRIM <1|2>`: the offset trim of the ADC halves of that channel from the Self-cal's own sweep at its
-    /// range (`SCAL HALF? <ch> 10`, polled the same way: `run` until it ends, then the result once, reply::selfcal::trim); a
-    /// measured one within the Self-cal's limit is stored with that reply and in force at once; the gain of the halves, the
-    /// other channel and every cell stay. Needs a stored Self-cal; refused as `SCAL HALF?`.
+    /// `SCAL TRIM <ch>`: the offset trim of the ADC halves, stored.
     HalfTrim { ch: ChannelId },
-    /// `FE?` -> `FE cpl=<c1>,<c2> atten=<>,<> gcode=<>,<> ofs=<>,<> gain=<A>,<B> adc_ofs=<A>,<B> clamp_hi=<A>,<B>
-    ///     clamp_lo=<A>,<B> gnd=<A>,<B>` (decimal; the Fe words of the last front_end() write, the
-    ///     start, from fw state, no FPGA read; per channel cpl = coupling_code, atten, gcode = gain_code, ofs =
-    ///     offset; per ADC group A / B gain, adc_ofs, clamp_hi, clamp_lo, gnd = gnd_pos) | `FE ERR no write yet` (no
-    ///     start since boot); the unit front-end script stores it per take in
-    ///     `fpgamap/tests/vectors/fe_*.txt`, host test `fe_unit_vectors` (fpgamap/tests/unit_vectors.rs) re-computes
-    ///     it
+    /// `FE?`: the words of the last front-end write.
     FeQuery,
-    /// `PHASE?`: ADC capture phase of the loaded FPGA configuration and how it was chosen, plus the last
-    /// scan's trace: attempts, settle records, noready, void phase, scan ms. `PHASE <p> <how> [check <c>]
-    /// [key <id>/<build>/<kind> stored match|mismatch|none] [att ...]`: the key (hex, regs 0xBE / 0x06 / 0x05) of the
-    /// configuration the phase was chosen on and the stored phase at that choice (match = the stored phase of this key
-    /// was used after its check, unless a forced scan; mismatch = stored for another key, scanned; none = none stored,
-    /// or an id-only block of the earlier layout, scanned).
+    /// `PHASE?`: the capture phase, how it was chosen and the last scan.
     PhaseQuery,
-    /// `PHASE <0..63>`: apply that capture phase until the next configuration (unit diagnosis);
-    /// on another image `ERR PHASE no scope image`.
+    /// `PHASE <0..63>`: this capture phase until the next FPGA configuration.
     PhaseSet(u8),
-    /// `PHASE SCAN`: scan the capture phase again (a clean result replaces the stored phase),
-    /// then restart the acquisition with the user setup.
-    ///
-    /// `PHASE SCAN` -> the `PHASE?` line after a new capture-phase scan and an acquisition restart with the user
-    ///     setup | `ERR PHASE SCAN read-out busy` (a CSV save runs; an SCPI CHn? screen wait never meets a console
-    ///     line: the CDC feed waits while an SCPI message is suspended, so the line runs after the read) | `ERR PHASE
-    ///     SCAN busy` (a flash screenshot save runs) | `ERR PHASE SCAN held` (RUN/STOP stopped or a finished Single:
-    ///     the restart would lose the held record; RUN first); a refusal changes nothing. The scan aborts a running
-    ///     shadow run first (not counted failed, no retry delay)
+    /// `PHASE SCAN`: scans the capture phase again, then restarts the acquisition.
     PhaseScan,
-    /// `PHASE LOG? <page>` (debug-cmds): the last scan's records, 12 per page (phase, negative samples per lane, ms), oldest first
-    /// (per-lane data).
+    /// `PHASE LOG? <page>`: the records of the last scan.
     #[cfg(feature = "debug-cmds")]
     PhaseLog(u8),
 }
 
-/// Shadow acquisition and its loop (fw console_cmd/shadow.rs).
+/// Shadow runs, their loop and the held-record jobs.
 pub enum ShadowCmd {
-    /// `SHADOW [FFT ..]`: start a shadow run on the held record (fw shadow.rs), with the FFT shadow when given.
-    ///
-    /// `SHADOW [FFT <8|16> <1|2> <RECT|HANN|FLAT> [RAW]]` -> `SHADOW started` | `ERR SHADOW <why>` (own spans +
-    ///     measure of the held record, one plan step per pass; FFT = also the MCU FFT shadow: N 8K/16K, source
-    ///     CH1/CH2, window; RAW = the FFT take without the compute steps: the record's codes stay for SHADOWR?, no
-    ///     spectrum; with SHADOW LOOP on (the boot default) the loop starts its next run in the pass this one ends,
-    ///     so SHADOW? answers that run (`running`): a tool sends SHADOW LOOP 0 first; SHADOWM? keeps the newest
-    ///     result)
+    /// `SHADOW [FFT ..]`: one shadow run on the held record, with the FFT when given.
     Start(Option<FftRequest>),
-    /// `SHADOW LOOP <0|1>` / `SHADOW LOOP FFT ..`: back-to-back shadow runs, RUN or held.
-    ///
-    /// `SHADOW LOOP <0|1> | SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>` -> `SHADOW LOOP on|off` (the main loop
-    ///     restarts the shadow run (spans + measure [+ FFT]) whenever one ends, RUN or held; on (no FFT) from boot:
-    ///     its measure results are the MEAS? / screen measurements (off = none); no new run starts while the DMM or
-    ///     GEN screen is shown unless a Self-cal runs (app loophold.rs); LOOP? limits + `SHADOW LOOP?` =
-    ///     `SHADOW LOOP on|off runs <ok> failed <n> ms <since on> rate10 <ok runs per 10 s> last <why|-> sweep us
-    ///     <us> fft <ok runs with the FFT take> gapmax <ms> gap60 <n> up <n> drop <n> owed <0|1> waiting <n>`; up /
-    ///     drop = trace frames uploaded to the compositor's span port / dropped (every finished run
-    ///     of the loop or of console SHADOW; while a swap is pending a frame is dropped only when a newer run starts
-    ///     first or the acquisition setup is gone; otherwise retried each pass), owed 1 = a finished frame not
-    ///     uploaded yet; waiting = loop runs whose take got no record within the READY deadline in Normal sweep (no
-    ///     trigger event: not counted in `failed`, `last` unchanged); results of a RUN-mode run are
-    ///     not compared (no held record))
+    /// `SHADOW LOOP <0|1>` / `SHADOW LOOP FFT ..`: runs back to back.
     Loop(ShadowLoop),
-    /// `SHADOW LOOP END`: no new loop run; the run in flight finishes (not aborted), then the loop is off.
-    ///
-    /// `SHADOW LOOP END` -> `SHADOW LOOP end`
+    /// `SHADOW LOOP END`: the loop is off when the run in flight has finished.
     LoopEnd,
-    /// `SHADOW LOOP?`: loop counters (runs ok / failed, ms since on, runs per 10 s, last failure, sweep us).
+    /// `SHADOW LOOP?`: the counters of the loop.
     LoopQuery,
-    /// `DECODE?` -> `DECODE on|off held <0|1> done <0|1> n <entries> err <entries with a parity / framing fault> baud
-    ///     <b> input CH1|CH2 first <hex bytes of the first <= 16 entries, 2 digits each, '-' if none>` (the held-record UART decode job, its reads on the shadow runs; held = the shown
-    ///     record is held (STOP / finished Single), done = the job finished the shown window; n / err / first = its
-    ///     list (<= 64 entries), 0 / '-' until done)
+    /// `DECODE?`: the decode job.
     DecodeQuery,
-    /// `MASK?`: the Hold mode, the Mask pass/fail counts and On fail.
+    /// `MASK?`: the Hold mode and the Mask counts.
     MaskQuery,
-    /// `ETS?`: the Acquisition ETS state, filled bins / total, fed and rejected records, the residue histogram
-    /// (`reply::held::ets_status`).
+    /// `ETS?`: the state of the ETS acquisition.
     EtsQuery,
-    /// `SHADOW DEFER <0|1|2>`: A/B switch of the FFT compute scheduling: 0 = no defer, 1 = defer + a compute step every
-    /// pass while the pacer wants the next FFT, 2 = defer + every pass only when overdue (default); deferred: the next
-    /// run starts over the pending compute, its FFT pops wait for it.
-    ///
-    /// `SHADOW DEFER <0|1|2>` -> `SHADOW DEFER <0|1|2>`
+    /// `SHADOW DEFER <0|1|2>`: when the FFT compute steps run.
     Defer(fpgamap::take::DeferMode),
-    /// `SHADOW SPREAD <us>` -> `SHADOW SPREAD <us>` (run-step time between two deferred FFT compute steps, default
-    ///     4500; the value 3000..=99999 sets it; a bare `SHADOW SPREAD` is an unknown command)
+    /// `SHADOW SPREAD <us>`: run time between two deferred FFT compute steps.
     Spread(u32),
-    /// `SHADOW CHAIN [0|1]` -> `SHADOW CHAIN <0|1>` (A/B switch: 1 = a plan FFT compute step chains one
-    ///     further one in its pass when it fits, app::shadow_loop::compute_again, default; 0 = one per pass; without
-    ///     a value it reads it)
+    /// `SHADOW CHAIN [0|1]`: a second FFT compute step in a pass that has room; None reads it.
     Chain(Option<bool>),
-    /// `SHADOW DEPTH <0|8192|16384>`: shadow record depth override (0 = the menu's depth), the
-    /// acquisition restarts with it (fw shadow::set_depth, menu_choices).
-    ///
-    /// `SHADOW DEPTH <0|8192|16384>` -> `SHADOW DEPTH <samples> started <0|1>` (record depth
-    /// override for the FFT
-    ///     and record-take tests, 0 = the menu's; restarts the acquisition;
-    ///     results below belong to one record generation)
+    /// `SHADOW DEPTH <0|8192|16384>`: the record depth in samples; 0 = the menu's.
     Depth(u16),
-    /// `SHADOW?`: state of the last shadow run; finished = composite read-back vs own spans (fpgamap::glass::trace_compare).
-    ///
-    /// `SHADOW?` -> `SHADOW idle|running|stale|waiting|failed <why>` or `SHADOW gen <g> <mode> start <n> len <n>
-    ///     match <n> missing <ch1> <ch2> extra <ch1> <ch2> near <n> far <n> overlay <mismatch> timeouts <n> [first x
-    ///     y got exp]`
+    /// `SHADOW?`: the last run; a finished one is compared with the glass.
     Query,
-    /// `SHADOWM? <1|2>`: measure results of the last run, raw numbers (fw shadow.rs).
-    ///
-    /// `SHADOWM? <1|2>` -> `SHADOWM <ch> gen <g> n <n> min <c> max <c> top <c> base <c> sum <s> sq <s> edges <n>
-    ///     <first> <last> high|low|rt|ft <sum> <count>` (times in 1/256 steps; `-` = no result; `SHADOWM <ch> -` = no
-    ///     finished run of this record; the newest finished run, also while a loop run is Running: RUN = a new record
-    ///     per loop run, held = the same record)
+    /// `SHADOWM? <ch>`: the raw measure results of the newest finished run.
     Meas(ChannelId),
-    /// `SHADOWM? <1|2> stats <0|1>` -> `SHADOWM <ch> stats <p> <k>:<cur>/<mean>/<min>/<max>/<n>...` (the
-    ///     statistics over the finished runs of the Auto measure Source, per chosen type k = 0..11 in menu order,
-    ///     three types per page p; cur / mean / min / max in uV at the BNC, ps or mHz, `-` = none yet, n = runs
-    ///     counted; `SHADOWM <ch> stats <p> -` = no chosen type on this page, or <ch> is not the Source)
+    /// `SHADOWM? <ch> stats <0|1>`: the statistics of the chosen measure types, one page.
     MeasStats { ch: ChannelId, page: u8 },
 }
 
-/// Held-record re-takes and dumps (fw console_cmd/record.rs).
+/// Takes and dumps of the held record.
 pub enum RecordCmd {
-    /// `RTAKE? <1|2|12> <reps>`: plain record takes for the take tests (fw shadow::record_takes):
-    /// lanes A/B, 1..=4 takes.
-    ///
-    /// `RTAKE? <1|2|12> <reps 1..4>` -> `RTAKE depth <d> reps <r> us <longest take> [L<ch> n <n>
-    /// crc <hex> same <k>
-    ///     min <c> max <c> jumps <j>]...` (plain takes of the whole held record, lanes drained in
-    ///     turn; same = takes with take 0's CRC + count; blocking, loop-exempt) | `ERR RTAKE <why>`
+    /// `RTAKE? <1|2|12> <reps>`: plain takes of the whole record from the lanes (A, B).
     Takes { lanes: [bool; 2], reps: u8 },
-    /// `RDUMP? <1|2> H | R <p> | D <p>` (vectors for host tests): a re-take of the held record per query. H = depth,
-    /// display window, CRC of the record take (R, full depth from the record start) and of the display take (D, the
-    /// shadow's display pops); R/D <p> = codes 128p..128p+127 of that take.
-    ///
-    /// `RDUMP? <1|2> H` -> `RDUMP H L<ch> depth <d> mode <pass|zip N|interp N> start <s> len <n> crcR <hex> crcD
-    ///     <hex>`; RDUMP? <1|2> R|D <p> -> `RDUMP L<ch> R|D p <p> n <codes> crc <CRC-32 of these codes>
-    ///     <hex, 2 digits per code, <= 128 codes>` (held record, a re-
-    ///     take per query: R = full depth from the record start, D = the display window; vectors for host tests);
-    ///     `RDUMP? <1|2> W` -> `RDUMP L<ch> W lo <lo> hi <hi> part <whole|cut|roll>` (the
-    ///     record take's written samples [lo, hi) of 0..depth, `start::Partial::samples`; a deep record cut by a stop
-    ///     request holds stale store bytes outside them)
+    /// `RDUMP? <1|2> H|W|R <p>|D <p>`: what one new take of the record gives.
     Dump { lane: ChannelId, what: Dump },
 }
 
-/// Span / seen / raw / FFT pages of the shown shadow run (fw console_cmd/pages.rs).
+/// Result pages of the last shadow run.
 pub enum PageCmd {
-    /// `SHADOWF? [p]` -> `SHADOWF -` (no finished FFT run of this record; the summary is the newest
-    /// finished FFT run,
-    ///     also while a loop run is Running) or `SHADOWF gen <g> n <N> src <ch> win <w> peak <bin>
-    ///     <code> view start <s> zoom <z> mode <m> k <k> lin <l> ref <r> gain <g> fstart <clamped
-    ///     start> marker <col|-> | view -`; with p (0..=9; of the shown finished run only):
-    ///     `SHADOWF <p> <30 column codes 30p..30p+29>`; codes in power-code units (1 code = 1/64
-    ///     octave of power); with a view, SHADOWS? CH2 = the FFT trace spans
+    /// `SHADOWF? [<p>]`: the FFT summary, or one page of its columns.
     Spectrum(Option<u8>),
-    /// `SHADOWR? <p>` -> `SHADOWR -` (no finished RAW run of this record) or `SHADOWR gen <g> <p> <hex>` (FFT input
-    ///     codes 128p..128p+127 of the last RAW run, p 0..=63 (8K) / 0..=127 (16K), two hex digits per i8 code; input
-    ///     of the host f64 reference)
+    /// `SHADOWR? <p>`: the FFT input codes of the last RAW run.
     Raw(u8),
-    /// `SHADOWS? <p>` -> `SHADOWS -` (no finished run of this record) or `SHADOWS gen <g> <p> <t1>/<b1>,<t2>/<b2>
-    ///     ...` (own spans of plot columns 10p..10p+9, p 0..=29, code rows, -128/127 = undrawn; diagnosis of the
-    ///     second lane)
+    /// `SHADOWS? <p>`: the trace spans the MCU computed.
     Spans(u8),
-    /// `SHADOWC? <p>` -> `SHADOWC -` (no SHADOW? compare of this record yet) or `SHADOWC gen <g> <p>
-    ///     <t1>/<b1>,<t2>/<b2> ...` (composite extents seen by the last SHADOW? compare, same columns + format as
-    ///     SHADOWS?; diagnosis)
+    /// `SHADOWC? <p>`: the trace spans the last `SHADOW?` read from the glass.
     Seen(u8),
 }
 
-/// Flash chips and the FPGA image: SREAD?, SPI1, RELOAD (fw console_cmd/flash.rs).
+/// Flash chips and FPGA reload.
 pub enum FlashCmd<'a> {
-    /// `SREAD? <sector 0..2047> <page 0..31>` -> `SREAD s <sector> p <page> n 128 <256 hex> crc <8
-    /// hex>` (read only:
-    ///     128 B of the SPI0 flash = the USB drive, bytes sector * 4096 + page * 128 ..; crc =
-    ///     CRC-32 (zlib) of those 128 B, at the END so a cut line fails it; `ERR SREAD ..` while a
-    ///     drive transfer runs or the drive is off; host d9_deep copies the partition with it: MBR
-    ///     sector 0 first)
+    /// `SREAD? <sector> <page>`: `SREAD_PAGE` bytes of the USB drive's flash.
     SectorRead { sector: u16, page: u8 },
-    /// `S1ID?`: JEDEC ID of the FPGA configuration flash (SPI1).
+    /// `S1ID?`: JEDEC id of the FPGA configuration flash (SPI1).
     Spi1Id,
-    /// `S1CRC? <addr> <len> [<expected>]` (hex): CRC-32 (zlib) of an SPI1 range (any address: read
-    /// only). When the flash has the expected CRC it ends the slot-A write window (app::flashwin).
+    /// `S1CRC? <addr> <len> [<crc>]`: CRC-32 of an SPI1 range (`app::flashwin`).
     Spi1Crc { addr: u32, len: u32, expected: Option<u32> },
-    /// `S1E <addr>` (hex): erase the 64 KiB SPI1 block (any but the jump record's,
-    /// fpgamap::image::erase_ok).
-    ///
-    /// `S1E <addr>` -> `S1E ok` | `S1E ERR low battery <mV> mV < 3500` | `S1E ERR battery unreadable` (no SPI1
-    ///     access) | `S1E ERR <flash error>` (`Refused` at the jump record's block); S1W has no battery
-    ///     check (the image write is gated at its erases; pages in slot A [0, 0C0000) or slot B [100000, 200000)
-    ///     only); both refuse before any SPI1 access with `S1E|S1W ERR bus busy 49 <hex4> ready <k>/20 <bus stats>`
-    ///     unless reg 0x49 == 1 for 20 reads or a 50 ms sample is quiet (PB12 high, no PB13 edge) (recovery review
-    /// Fpgamap::spi1bus)
+    /// `S1E <addr>`: erases one 64 KiB block of SPI1.
     Spi1Erase(u32),
-    /// `S1W <addr> <hex bytes>`: program 1..S1W_MAX bytes inside one page (slot A or slot B, fpgamap::image::program_ok).
+    /// `S1W <addr> <hex bytes>`: programs up to `S1W_MAX` bytes inside one page of SPI1.
     Spi1Write { addr: u32, data: S1wData<'a> },
-    /// `RELOAD` / `RELOAD A`: reload the FPGA through the loaded image's trigger (the
-    /// bundle image: offset 0); `RELOAD B`: the slot B key (the failsafe copy of our image,
-    /// docs/18-fpga-multiboot.md). BUNDLE: see the
-    /// FPGA multiboot notes in docs/.
-    ///
-    /// `RELOAD [A|B]` -> `RELOAD <A|B> id <hex4> map_rev <n> build <hex4|-> expect <hex4> <n>
-    ///     <match|mismatch|missing> ACQ started|refused|ERR calibration record` | `RELOAD failed no
-    ///     trigger` (the loaded image ignored the key: nothing reloaded) | `RELOAD failed no image
-    ///     answers` (FPGA dead until a power cycle; console, mass storage and S1* stay) | `ERR
-    ///     RELOAD read-out busy` | `ERR RELOAD busy` (as above; a refusal writes no register).
-    ///     BUNDLE RELOAD = the loaded image's own trigger (the bundle image reloads offset 0);
-    ///     RELOAD B = the slot B key (the failsafe copy; an image that ignores
-    ///     it -> `RELOAD failed no trigger`). Bounded: the reply comes within
-    ///     fpgamap::image::RETURN_MS (4 s). RELOAD
-    ///     under STOP runs: the FPGA reload ends the held record and the acquisition restarts
-    ///     running. Aborts a shadow run first. Gate table (app/src/scangate.rs `scan_gate`;
-    ///     fw/src/pass/shadow.rs `scan_gate_now`; reasons in the order read-out, shot, held; the
-    ///     shadow loop is no input): PHASE SCAN refuses on screen_wait|csv, shot, held; RELOAD on
-    ///     screen_wait|csv, shot; the Self-cal Done rescan skips on screen_wait|csv|shot
-    ///     (correction stored, stored phase kept) and goes over a held record
+    /// `RELOAD [A|B]`: the FPGA loads its image again, from slot A or slot B.
     Reload(fpgamap::image::Target),
 }
 

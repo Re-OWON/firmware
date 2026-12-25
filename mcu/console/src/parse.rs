@@ -1,7 +1,7 @@
 //! The console grammar interpreter: `parse_line` walks the rows of parse/table.rs, reads a numeric
 //! argument itself and gives the row's action. A new command is one row there; an argument that
-//! needs a parser has it in args.rs. The command forms and replies are documented on the `Action`
-//! variants in lib.rs.
+//! needs a parser has it in args.rs. The commands and replies are the table in
+//! mcu/console/README.md.
 
 use super::args::*;
 use super::*;
