@@ -28,6 +28,14 @@ from flashmap import HOT_END as SLOW  # noqa: E402
 # and Dma::run (every band push) sit in the memory.x hot line; its conditional callees scope_check and seg_sync are in ALLOW.
 ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::draw_screen$',
          r'pass::screen::hot::sweep_track$', r'pass::screen::pass_draw$')
+# A root whose function is inlined into another one has no symbol of its own: the pattern then
+# names the function that holds its body, and that one must match instead. The holder is checked,
+# not walked (it may sit in slow flash): the callees of the inlined body are walked through the
+# roots that body calls. draw_screen is one call, ui::screen::draw (a root too); its body is the
+# closure of console_cmd's frame_command (the closures of finish_sweep and pass_draw call it).
+INLINED_INTO = {
+    r'pass::screen::draw_screen$': r'console_cmd::screen::frame_command::<.*>::\{closure#0\}$',
+}
 # Slow callees allowed on the hot path, each with its reason (panic paths never return to a band).
 ALLOW = {
     r'core::panicking::': 'panic path',
@@ -71,6 +79,25 @@ def demangle_all(names):
 
 def strip_hash(n):
     return re.sub(r'\[[0-9a-f]+\]', '', n)
+
+
+def find_roots(patterns, name_of, starts, inlined=INLINED_INTO):
+    """([root addresses], [FAIL lines]): every pattern of `patterns` must match a symbol of `starts`
+    (address -> symbol), by name_of(address); a pattern in `inlined` with none needs a symbol for the
+    function that holds its body instead (checked, not walked). A pattern with no symbol, at all or
+    in the holder, is a FAIL line of its own: its callees would go unchecked."""
+    roots, fails = [], []
+    for pat in patterns:
+        hit = [a for a in starts if re.search(pat, name_of(a))]
+        if not hit and pat in inlined:
+            if not any(re.search(inlined[pat], name_of(a)) for a in starts):
+                fails.append('FAIL hot-path root %s: no symbol, and its holder %s matches none'
+                             % (pat, inlined[pat]))
+        elif not hit:
+            fails.append('FAIL hot-path root %s: no symbol (renamed, or inlined: name the function '
+                         'that holds its body in INLINED_INTO)' % pat)
+        roots += hit
+    return sorted(set(roots)), fails
 
 
 def pattern_fns(pat):
@@ -147,9 +174,37 @@ def names_selftest():
     return 0 if good == len(cases) else 1
 
 
+def roots_selftest():
+    """find_roots on a symbol table of three functions: the old walks took any one matching pattern,
+    so a lone unmatched pattern passed; here each unmatched pattern is one FAIL line, an inlined one
+    is judged by its holder."""
+    holder = 'console_cmd::screen::frame_command::<G>::{closure#0}'
+    starts = {0x100: 'ui::screen::draw', 0x200: 'pass::screen::pass_draw', 0x300: holder}
+    name = lambda a: starts[a]
+    ds = r'pass::screen::draw_screen$'
+    inlined = INLINED_INTO
+    cases = [
+        ('all matched', (r'ui::screen::draw$', r'pass::screen::pass_draw$'), {}, 2, 0),
+        ('one unmatched of two', (r'ui::screen::draw$', r'pass::screen::gone$'), {}, 1, 1),
+        ('two unmatched', (r'a::b$', r'c::d$'), {}, 0, 2),
+        ('inlined, holder matches (not a root)', (ds,), inlined, 0, 0),
+        ('inlined, holder renamed', (ds,), {ds: r'no::holder$'}, 0, 1),
+        ('inlined, no mark', (ds,), {}, 0, 1),
+    ]
+    good = 0
+    for what, pats, mark, n_roots, n_fail in cases:
+        roots, fails = find_roots(pats, name, starts, mark)
+        ok = (len(roots), len(fails)) == (n_roots, n_fail)
+        good += ok
+        print('%s  roots: %s -> %d root(s), %d FAIL line(s)'
+              % ('ok  ' if ok else 'FAIL', what, len(roots), len(fails)))
+    print('SELFTEST hot_calls roots %d/%d' % (good, len(cases)))
+    return 0 if good == len(cases) else 1
+
+
 def main():
     if sys.argv[1:] == ['--selftest']:
-        return names_selftest() | calls_selftest()
+        return names_selftest() | calls_selftest() | roots_selftest()
     bad = dead_names(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'mcu'),
                      list(ROOTS) + list(INLINE_ROOTS) + list(MUST_INLINE))
     for b in bad:
@@ -180,9 +235,10 @@ def main():
                 calls[cur].add(t)
     if '--inline' in sys.argv:
         return inline_check(starts, dem, calls)
-    roots = [a for a, n in starts.items() if any(re.search(r, dem.get(n, n)) for r in ROOTS)]
-    if not roots:
-        print('FAIL hot-path calls: no root found (%s)' % ', '.join(ROOTS))
+    roots, fails = find_roots(ROOTS, lambda a: dem.get(starts[a], starts[a]), starts)
+    for f in fails:
+        print(f)
+    if fails:
         return 1
     seen, via, todo = set(roots), {}, list(roots)
     while todo:
@@ -256,9 +312,10 @@ def memx_list(path, names, write):
 def inline_check(starts, dem, calls):
     """--inline: MUST_INLINE functions reachable (out of line) from INLINE_ROOTS, each with its callers."""
     name = lambda a: dem.get(starts[a], starts[a])
-    roots = [a for a in starts if any(re.search(r, name(a)) for r in INLINE_ROOTS)]
-    if not roots:
-        print('FAIL hot-path inline: no root found')
+    roots, fails = find_roots(INLINE_ROOTS, name, starts)
+    for f in fails:
+        print(f)
+    if fails:
         return 1
     seen, todo = set(roots), list(roots)
     while todo:
