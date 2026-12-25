@@ -45,8 +45,8 @@ struct Opt {
     help: &'static str,
     operands: &'static str,
     required: usize,
-    /// True = operands past `required` are the option's own list (`...` in `operands`); false = a surplus
-    /// operand is a usage error before the run starts (a run must never ignore an operand it was given).
+    /// True = operands past `required` are the option's own list (`...` in `operands`); false = a
+    /// surplus operand is a usage error before the run starts (no operand is ignored).
     tail: bool,
     run: fn(&[String]) -> Result<i32, String>,
 }

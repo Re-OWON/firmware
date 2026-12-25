@@ -340,8 +340,8 @@ impl Take {
     }
 
     /// Copy the window rows (sections 7.1, 7.2); win_words 0 is not allowed (7.3). A take with no
-    /// WIN_WORDS write uses 1, the reset value of the record model (record_model.py `win_words`) that
-    /// take_vectors.txt was generated from; the FPGA field has no init (readout.py `win_words`, so 0).
+    /// WIN_WORDS write uses 1, the reset value of the record model that take_vectors.txt was
+    /// generated from; the FPGA field has no init (so 0).
     fn copy_rows(&mut self, written: &Written) {
         let w = Window {
             offset: written.or(addr::WIN_OFFSET, 0) as i16,
@@ -695,7 +695,7 @@ mod contract {
         for lane in [0u8, 1] {
             let mut b = taken(vec![rec(lane)], -4074, 2048, 0);
             let got = pops(&mut b, 2048);
-            let sample = |j: usize| data[(j + usize::from(lane)) % 4096] as i8;
+            let sample = |j: usize| data[(j + usize::from(lane)) % 4096];
             for (k, &word) in got.iter().enumerate() {
                 assert_eq!(word, w(sample(2 * k), sample(2 * k + 1)), "lane {lane}: word {k}");
             }

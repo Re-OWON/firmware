@@ -551,7 +551,8 @@ mod tests {
         assert!(b.slots.iter().take(2).all(|s| s.unexplained == 0), "{b:?}");
     }
 
-    /// A Sub cell (a title and the chevron) reads as the title with ">" as its value, and the chevron
+    /// A Sub cell (a title and the chevron) reads as the title with ">" as its value, and the
+    /// chevron
     /// ink is not taken for part of the title.
     #[test]
     fn sub_cell_reads_back_with_its_chevron() {

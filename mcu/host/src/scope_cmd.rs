@@ -131,7 +131,8 @@ fn no_panels() -> Panels {
 }
 
 /// The menu of the `SETUP3?` detail: `Menu::from_path_code` replays the keys that open the path
-/// (an open list stays in `held`: the highlighted entry is not in the reply), then the armed confirm prompt ("Again?") and the item-box note of the last act.
+/// (an open list stays in `held`: the highlighted entry is not in the reply), then the armed
+/// confirm prompt ("Again?") and the item-box note of the last act.
 fn replay_menu(
     d: &Ui3,
     user: &ui::menu::UserSettings,

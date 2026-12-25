@@ -216,7 +216,7 @@ mod tests {
                 m.set_rate_dhz(25);
             }),
             (ModMode::Fm, |m| {
-                m.set_f2_hz(900); // below the deviation limit at the 1 kHz carrier (RECHECK-MOD-LIMIT)
+                m.set_f2_hz(900); // below the deviation limit at the 1 kHz carrier
                 m.set_rate_dhz(40);
             }),
             (ModMode::Burst, |m| {

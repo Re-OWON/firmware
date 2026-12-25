@@ -36,7 +36,7 @@ pub(crate) fn fresh_ref() -> Result<(), String> {
         enc.set_palette(
             (0..16u8).flat_map(|c| code_rgb(Code::new(c), [24, 24, 24])).collect::<Vec<u8>>(),
         );
-        // finish: the IEND chunk and the last buffer are written here, not in a Drop that drops the error
+        // finish writes the IEND chunk and the last buffer; a Drop would drop the error
         let mut writer = enc.write_header().map_err(path_err(&p))?;
         writer.write_image_data(&data).map_err(path_err(&p))?;
         writer.finish().map_err(path_err(&p))?;
@@ -211,7 +211,7 @@ pub(crate) fn png_rgb(
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header()?;
     writer.write_image_data(data)?;
-    // finish: the IEND chunk and the last buffer are written here, not in a Drop that drops the error
+    // finish writes the IEND chunk and the last buffer; a Drop would drop the error
     writer.finish()?;
     Ok(())
 }
