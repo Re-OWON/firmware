@@ -1225,6 +1225,41 @@ fn dc_shows_offset_and_load_only() {
     assert_eq!(g.ui.row(&g.s), Row::Offset);
 }
 
+/// RECHECK-GEN-DC-LOW: DC has no Low level: with the Offset row on its F2 choice in Sine (`alt` survives F1) the DC
+/// row is still the Offset (name, value, Up / Down move it) and F2 neither offers nor makes a change to Low; back in
+/// Sine the choice is as it was.
+#[test]
+fn dc_offset_row_stays_the_offset_whatever_f2_chose_in_sine() {
+    let mut g = Rig::new();
+    g.select(Row::Offset);
+    g.key(Key::F2);
+    assert_eq!(g.field(), Field::Low, "Sine: F2 on the Offset row offers Low");
+    g.ui.set_kind(&mut g.s, Kind::Dc);
+    g.select(Row::Offset);
+    assert_eq!(g.field(), Field::Offset, "DC: the Offset row is the Offset");
+    let at = rowv(&g, 0);
+    assert_eq!(at, ("Offset".into(), "0.000V".into()));
+    assert_eq!(g.key(Key::Up), GenEvent::Changed, "Up moves the DC level");
+    assert_ne!(rowv(&g, 0).1, at.1);
+    assert_eq!(g.limit_refused(), None);
+    assert_eq!(g.key(Key::F2), GenEvent::Ignored, "DC: F2 offers no Low");
+    assert_eq!(g.field(), Field::Offset);
+    assert_eq!(rowv(&g, 0).0, "Offset");
+    g.ui.set_kind(&mut g.s, Kind::Sine);
+    g.select(Row::Offset);
+    assert_eq!(g.field(), Field::Low, "Sine: the choice made there is as it was");
+}
+
+/// DC: F2 on the Offset row (alt never set in DC) leaves `alt` as it was and the row the Offset.
+#[test]
+fn dc_f2_on_the_offset_row_does_nothing() {
+    let mut g = Rig::new();
+    g.ui.set_kind(&mut g.s, Kind::Dc);
+    assert_eq!(g.key(Key::F2), GenEvent::Ignored);
+    assert_eq!(g.field(), Field::Offset);
+    assert_eq!(g.ui.state().alt, 0);
+}
+
 /// UIA-30: an Up / Down that does not move at a limit sets the edge note on the modulation rows,
 /// High, Low and the smallest Amplitude; a step that moves sets none.
 #[test]
