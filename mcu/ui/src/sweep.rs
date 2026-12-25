@@ -523,6 +523,9 @@ impl<'b, E: Copy> Sweep<'b, E> {
         mut requested: impl FnMut() -> BandMask,
     ) {
         let SweepIo { sink, clock, backlight } = io;
+        // a deferral run (`step_in_pass`) ends here: the sweep is drawn now, the next
+        // one starts its load window over
+        self.deferred = 0;
         loop {
             if self.next.is_none() {
                 // the request mask is polled (and taken) here, as step() would at the sweep start
@@ -1237,6 +1240,34 @@ mod tests {
         );
         assert_eq!((sweep.stats.push_errors, polls), (u16::MAX, 1));
         assert!(sink.pushes.is_empty());
+    }
+
+    /// `finish` runs the sweep that a deferral run waited for: the run's count goes, so the next
+    /// sweep's load window starts over. (Was: `deferred` stayed 1 and the window kept the passes of
+    /// the sweep before.)
+    #[test]
+    fn finish_ends_a_deferral_run() {
+        let (mut front, mut back) = (Frame::new(), Frame::new());
+        let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
+        let clock = Cell::new(0u32);
+        let mut drawn = Vec::new();
+        let mut draw = draw_fn(&clock, &mut drawn);
+        let mut sink = Sink::default();
+        let small = PassLimit { sweep_us: 150, ..LIMIT };
+        let wide = PassLimit { target_us: u32::MAX, sweep_us: u32::MAX, max_deferred: 0 };
+        macro_rules! io {
+            () => {
+                SweepIo { sink: &mut sink, clock: || clock.get(), backlight: 7 }
+            };
+        }
+        // a first sweep measures the bands; a light pass starts the next (one band), a heavy defers
+        sweep.step_in_pass(&mut front, &mut draw, io!(), || ALL_BANDS, 0, wide);
+        sweep.step_in_pass(&mut front, &mut draw, io!(), || ALL_BANDS, 500, small);
+        sweep.step_in_pass(&mut front, &mut draw, io!(), || 0, 4450, small);
+        assert_eq!(sweep.deferred, 1);
+        sweep.finish(&mut front, &mut draw, io!(), || 0);
+        assert!(sweep.idle());
+        assert_eq!(sweep.deferred, 0);
     }
 
     /// Run one full sweep (every band) at `budget_us`, band `b` costing `cost(b)` us (1 tick/us); returns per pass
