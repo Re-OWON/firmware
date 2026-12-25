@@ -65,6 +65,7 @@ impl GenView {
 }
 
 /// The generator screen's view of the settings `s` and the screen state `g` (every row formatted).
+#[cfg(any(test, feature = "test-support"))] // host and test renderers only
 pub fn view(s: &GenSettings, g: &GenUi) -> GenView {
     view_rows(s, g, MAX_ROWS, |_| true)
 }

@@ -39,7 +39,10 @@ use rows::{
     rows, secondary, spec, window,
 };
 use view::MAX_ROWS;
-pub use view::{GenView, Output, view, view_in};
+pub use view::{GenView, Output, view_in};
+// host and test renderers only; the firmware draws `view_in` + `draw_cached`
+#[cfg(any(test, feature = "test-support"))]
+pub use view::view;
 
 /// The frequency limit a Freq / Period step ran into (`GenUi::freq_limit_refused`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -602,12 +605,14 @@ impl GenUi {
 }
 
 /// The whole generator screen (opaque: no FPGA trace layer shows through); no file table loaded.
+#[cfg(any(test, feature = "test-support"))] // host and test renderers only
 pub fn draw(f: &mut Frame, v: &GenView) {
     draw_with(f, v, &gen::TablePreview::new());
 }
 
 /// `draw` with the file table `table`: a Type ARB<n> preview draws the table when it holds slot n,
 /// else the note "No table loaded". No preview cache: `curve` fills its own (`draw_cached` with an empty cache).
+#[cfg(any(test, feature = "test-support"))] // host and test renderers only
 pub fn draw_with(f: &mut Frame, v: &GenView, table: &gen::TablePreview) {
     draw_cached(f, v, table, &PreviewCache::EMPTY);
 }
