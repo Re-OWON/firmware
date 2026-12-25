@@ -102,7 +102,107 @@ def wrong_trees(tree):
         ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
     ]
     results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree) + pattern_trees(tree) + moved_trees(tree)
+    results += testdata_trees(tree) + dirty_style_trees(tree) + sizes_row_trees(tree) + mcu_gate_trees(tree) + hot_list_trees()
     return results
+
+
+def testdata_trees(tree):
+    """RECHECK-GATE-HOLES 2: production code of a crate pulls a file of mcu/testdata in; test code may."""
+    prod = ('mcu/boot/src/chip.rs', '#[path = "../../testdata/drive.rs"]\nmod gate_drive;\n')
+    test = ('mcu/boot/src/chip.rs', '#[cfg(test)]\n#[path = "../../testdata/drive.rs"]\nmod gate_drive;\n')
+    ui = ('mcu/ui/src/lib.rs', 'static GATE_PROBE: &[u8] = include_bytes!("../../testdata/drive.rs");\n')
+    out = []
+    for label, (rel, add) in (('#[path] in the bootloader', prod), ('include_bytes! in ui', ui)):
+        text = open(os.path.join(tree, rel)).read() + '\n' + add
+        for check in ('paths', 'inputs'):
+            if check == 'inputs' and rel.startswith('mcu/ui'):
+                continue                                # ui is not linked into the bootloader image
+            out.append((f'{check}: production code, {label}, target in mcu/testdata', wrong_tree(tree, check, {rel: text}) == 1))
+    rel, add = test
+    text = open(os.path.join(tree, rel)).read() + '\n' + add
+    out += [(f'{check}: #[cfg(test)] #[path] to mcu/testdata is allowed', wrong_tree(tree, check, {rel: text}) == 0) for check in ('paths', 'inputs')]
+    return out
+
+
+def dirty_style_trees(tree):
+    """RECHECK-GATE-HOLES 3: base = HEAD, a fault committed, one untracked file: not a pass without the hint."""
+    small = open(os.path.join(tree, SMALL_RS)).read()
+    git_commit(tree, 'fault before the dirty file')
+    open(os.path.join(tree, SMALL_RS), 'w').write(small + '// ' + 'x' * 120 + '\n')
+    git_commit(tree, 'fault')
+    dirty = os.path.join(tree, 'mcu/dmm/src/gate_dirty.rs')
+    open(dirty, 'w').write('fn gate_dirty() {}\n')
+    got = run(tree, '--only', 'style', base='HEAD')
+    os.rename(dirty, dirty + '.off')
+    open(os.path.join(tree, SMALL_RS), 'w').write(small)
+    git_commit(tree, 'back')
+    return [('style: base is HEAD, fault committed, tree dirty', got.returncode == 1)]
+
+
+def sizes_row_trees(tree):
+    """RECHECK-GATE-HOLES 4: a sizes.tsv row above the measured value, or of an item that is gone, fails."""
+    rel = 'toolchain/check/sizes.tsv'
+    text = open(os.path.join(tree, rel)).read()
+    rows = text.split('\n')
+    i = next(n for n, r in enumerate(rows) if r.startswith('params\t'))
+    kind, path, item, number = rows[i].split('\t')[:4]
+    high = rows[:i] + [f'{kind}\t{path}\t{item}\t{int(number) + 1}'] + rows[i + 1:]
+    gone = text.rstrip('\n') + '\nfnlines\tmcu/dmm/src/lib.rs\tgate_no_such_fn\t120\n'
+    return [('sizes: row one above the measured value', wrong_tree(tree, 'sizes', {rel: '\n'.join(high)}) == 1),
+            ('sizes: row of an item that is gone', wrong_tree(tree, 'sizes', {rel: gone}) == 1)]
+
+
+def mcu_gate_trees(tree):
+    """RECHECK-GATE-HOLES 5: mcu_gate.sh with BASE = HEAD on a clean tree is a FAIL with the GATE_BASE hint, never SKIP."""
+    clean = tempfile.mkdtemp(prefix='code_gate_clean_')
+    subprocess.run(['git', 'clone', '-q', tree, clean], check=True)
+    got = subprocess.run(['bash', os.path.join(HERE, 'mcu_gate.sh'), 'HEAD'], capture_output=True, text=True, env=dict(os.environ, GATE_ROOT=clean))
+    return [('mcu_gate: BASE = HEAD, clean tree: FAIL with the GATE_BASE hint',
+             got.returncode == 1 and 'VERDICT mcu FAIL' in got.stdout and 'GATE_BASE' in got.stdout + got.stderr)]
+
+
+# the hot list of mcu_arch.sh check 6: (name, nm pattern of the lifted / removed symbols)
+HOT_NAMES = [('TakeRunner::poll', '10TakeRunner4poll'), ('Sweep::step', '5Sweep(4step|N.*E4step)'), ('usb_device', '10usb_device'),
+             ('main', 'cortex_m_rt_main'), ('SIN_Q', '10scope_core7fft_mcu5SIN_Q$'), ('pass_draw (draw_screen inlined)', '4pass6screen9pass_draw$'),
+             ('pass_*', '3app.*pass_|4pass.*pass_')]
+
+
+def release_elf():
+    """The release ELF of this tree, else of the main checkout (read only); None when there is none."""
+    sub = 'mcu/target/thumbv7em-none-eabihf/release/hds307s-fw'
+    common = subprocess.run(['git', '-C', HERE, 'rev-parse', '--git-common-dir'], capture_output=True, text=True).stdout.strip()
+    for base in (os.path.join(HERE, '..', '..'), os.path.join(os.path.abspath(os.path.join(HERE, common)), '..', 'hds307s')):
+        if os.path.exists(os.path.join(base, sub)):
+            return os.path.normpath(os.path.join(base, sub))
+    return None
+
+
+def hot_list_trees():
+    """RECHECK-GATE-HOLES 1: mcu_arch.sh check 6 on the nm list of the release ELF with each hot-list name lifted above
+    HOT_END or removed (ELF6 + SYMS6): exit 1; the list as it is: exit 0."""
+    import re
+    elf = release_elf()
+    if elf is None:
+        print('SKIP hot list samples: no release ELF (build fw, or read the one of the main checkout)')
+        return []
+    nm = subprocess.run(['arm-none-eabi-nm', elf], capture_output=True, text=True).stdout.split('\n')
+    work = tempfile.mkdtemp(prefix='code_gate_nm_')
+
+    def run6(lines):
+        path = os.path.join(work, 'syms.txt')
+        open(path, 'w').write('\n'.join(lines) + '\n')
+        env = dict(os.environ, ELF6=elf, SYMS6=path)
+        return subprocess.run(['bash', os.path.join(HERE, 'mcu_arch.sh')], capture_output=True, text=True, env=env).returncode
+
+    def hit(line, pattern):
+        f = line.split()
+        return len(f) == 3 and f[1] in ('t', 'T') and re.search(pattern, f[2]) is not None
+    out = [('arch: check 6 on the list as it is', run6(nm) == 0)]
+    for name, pattern in HOT_NAMES:
+        lifted = ['0806f000 ' + l.split(' ', 1)[1] if hit(l, pattern) else l for l in nm]
+        out.append((f'arch: check 6, {name} lifted above HOT_END', run6(lifted) == 1))
+        out.append((f'arch: check 6, no symbol of {name}', run6([l for l in nm if not hit(l, pattern)]) == 1))
+    return out
 
 
 def moved_trees(tree):
