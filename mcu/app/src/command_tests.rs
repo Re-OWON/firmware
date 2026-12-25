@@ -485,6 +485,34 @@ fn sweep_single_arms_a_finished_single_again() {
     assert_eq!(u.scpi(":RUNN?"), "STOP", "only SINGle arms");
 }
 
+/// A STOP after a change that starts a held record anew holds it again, as two messages do.
+#[test]
+fn stop_in_the_message_of_a_restart_holds() {
+    for change in [":TRIG:SWE AUTO", ":TRIG:SWE NORM", ":RUNN STOP;:TRIG:SWE AUTO", ":AUT"] {
+        let finished = || {
+            let mut u = Unit::boot();
+            u.scpi(":TRIG:SWE SING");
+            u.engine.stopped = true; // the Single finished: held
+            u
+        };
+        let (mut one, mut two) = (finished(), finished());
+        one.scpi(&format!("{change};:RUNN STOP"));
+        two.scpi(change);
+        assert_eq!(two.scpi(":RUNN?"), "RUN", "{change}: starts");
+        two.scpi(":RUNN STOP");
+        assert_eq!(two.scpi(":RUNN?"), "STOP", "{change}: two messages");
+        assert_eq!(one.scpi(":RUNN?"), "STOP", "{change}: one message");
+        assert_eq!(one.scpi(":TRIG:SWE?"), two.scpi(":TRIG:SWE?"), "{change}");
+        assert_eq!(one.app.acq_setup, two.app.acq_setup, "{change}");
+    }
+    // a change that keeps the hold: the STOP does not toggle it, and its repeats queue nothing
+    let mut u = Unit::boot();
+    u.scpi(":RUNN STOP");
+    let msg = format!(":CH1:SCAL 5{}", ";:RUNN STOP".repeat(20));
+    u.scpi(&msg);
+    assert_eq!(u.scpi(":RUNN?;:SYST:ERR?"), "STOP;0,\"No error\"");
+}
+
 /// STOP, then Single chosen (menu or SCPI) arms.
 #[test]
 fn stop_then_sweep_single_arms() {

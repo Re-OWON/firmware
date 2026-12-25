@@ -533,8 +533,9 @@ pub(super) fn running_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     if stop {
         scope_action_allowed(i, false)?;
     }
-    // RUN after a refused start tries it again: the apply answers -241 when it is refused again
-    if stop != i.stopped() || !i.acquisition() {
+    // RUN after a refused start tries it again: the apply answers -241 when it is refused again.
+    // STOP on a held record too when the message may start it anew before (a no-op if it does not)
+    if stop != i.stopped() || !i.acquisition() || (stop && i.pending.may_start()) {
         i.push(Op::RunStop(stop))?;
     }
     Ok(())
