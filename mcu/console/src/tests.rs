@@ -692,13 +692,15 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"REF", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"PHASE SCAN", end), Action::Selfcal(SelfcalCmd::PhaseScan)));
         assert!(matches!(
-            line(&mut c, b"PHASE LOG? 21", end),
-            Action::Selfcal(SelfcalCmd::PhaseLog(21))
+            line(&mut c, b"PHASE LOG? 3", end),
+            Action::Selfcal(SelfcalCmd::PhaseLog(3))
         ));
+        // the log has PHASE_LOG_PAGES pages (42 records, 12 per page): the next page is an error, named by its limit
         assert!(!matches!(
-            line(&mut c, b"PHASE LOG? 22", end),
+            line(&mut c, b"PHASE LOG? 4", end),
             Action::Selfcal(SelfcalCmd::PhaseLog(_))
         ));
+        assert_eq!(PHASE_LOG_PAGES, 4);
         // PHASE DEFER is gone (an error reply now)
         assert!(matches!(line(&mut c, b"PHASE DEFER 8000", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"PHASE 0", end), Action::Selfcal(SelfcalCmd::PhaseSet(0))));

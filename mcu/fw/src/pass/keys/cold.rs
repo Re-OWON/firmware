@@ -112,19 +112,12 @@ pub(super) fn menu_act_run(
         let started = {
             let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
             let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-            app.selfcal_begin(&mut ports, ms)
+            app.selfcal_start(&mut ports, ms)
         };
-        if started {
-            ui.menu.set_selfcal_running();
-        } else {
+        match started {
+            Ok(()) => ui.menu.set_selfcal_running(),
             // the first step did not start -> the stored correction back in RAM (not ZERO)
-            selfcal_end(
-                ui,
-                ui::selfcal_note::SelfCalNote::NoAcquisition,
-                &files.saver.saved.selfcal,
-                acq,
-                hw,
-            );
+            Err(note) => selfcal_end(ui, note, &files.saver.saved.selfcal, acq, hw),
         }
         ui.redraw.request();
     } else if a == ui::menu::Act::Unsafe {

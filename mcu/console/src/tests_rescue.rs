@@ -35,10 +35,12 @@ fn rescue_set_parses() {
         Action::Flash(FlashCmd::Spi1Crc { addr: 0, len: 0x100, expected: None })
     ));
     assert!(matches!(line(&mut c, b"S1E 10000"), Action::Flash(FlashCmd::Spi1Erase(0x10000))));
-    assert!(matches!(
-        line(&mut c, b"S1W 0 00ff"),
-        Action::Flash(FlashCmd::Spi1Write { addr: 0, .. })
-    ));
+    // S1W: the address and every data byte reach the command (hex, 2 digits per byte)
+    let Action::Flash(FlashCmd::Spi1Write { addr, data }) = line(&mut c, b"S1W 10 00ff7a") else {
+        panic!("S1W is not a flash write");
+    };
+    let mut out = [0u8; S1W_MAX];
+    assert_eq!((addr, data.decode(&mut out)), (0x10, &[0x00, 0xff, 0x7a][..]));
     assert!(matches!(
         line(&mut c, b"RELOAD"),
         Action::Flash(FlashCmd::Reload(fpgamap::image::Target::A))

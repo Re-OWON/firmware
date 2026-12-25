@@ -1195,6 +1195,20 @@ fn selfcal_begin_without_master_starts_nothing() {
     assert!(u.app.selfcal().run().is_none());
 }
 
+/// A start without the factory record ends NoCalibration (its note does not ask for a retry), a start whose first
+/// step does not start NoAcquisition.
+#[test]
+fn selfcal_start_without_master_says_no_calibration() {
+    let mut u = with_autoset();
+    u.engine.master = false;
+    assert_eq!(
+        u.app.selfcal_start(&mut u.engine, 100),
+        Err(ui::selfcal_note::SelfCalNote::NoCalibration)
+    );
+    u.engine.master = true;
+    assert_eq!(u.app.selfcal_start(&mut u.engine, 100), Ok(()));
+}
+
 #[test]
 fn selfcal_without_master_ends_no_cal() {
     let (mut u, due) = selfcal_running();

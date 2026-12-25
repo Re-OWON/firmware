@@ -578,8 +578,6 @@ impl Redraw {
     }
 }
 
-/// Cost of `band` in us: its last measured time in `band_us`, else `unmeasured` (a band never
-/// measured, or no band).
 /// Band `b` is up after `band_us` (its draw and the wait for the push before it): the slowest
 /// band's stats, the sweep's slowest band, and the band's own time `measured` (>= 1: a measured
 /// band never reads as 'not measured'). `cur` = the frame the band was drawn into (the text work of
@@ -616,6 +614,8 @@ fn next_fits(
     next.is_some() && budget_us.is_none_or(|us| elapsed_us.saturating_add(estimate) <= us)
 }
 
+/// Cost of `band` in us: its last measured time in `band_us`, else `unmeasured` (a band never
+/// measured, or no band).
 fn estimate_us(
     band_us: &[u16; BANDS],
     band: Option<usize>,

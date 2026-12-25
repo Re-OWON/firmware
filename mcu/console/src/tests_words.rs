@@ -172,7 +172,7 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"FE?" => Selfcal(SelfcalCmd::FeQuery),
     b"PHASE?" => Selfcal(SelfcalCmd::PhaseQuery),
     b"PHASE SCAN" => Selfcal(SelfcalCmd::PhaseScan),
-    b"PHASE LOG? 21" => Selfcal(SelfcalCmd::PhaseLog(21)),
+    b"PHASE LOG? 3" => Selfcal(SelfcalCmd::PhaseLog(3)),
     b"PHASE 63" => Selfcal(SelfcalCmd::PhaseSet(63)),
 };
 
@@ -280,7 +280,7 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"MEAS? 3", b"ERR channel 1..2"),
     (
         b"FFT 1 HANN",
-        b"ERR FFT 1 <RECT|HANN|FLAT> <1|2|3> <ss> <zoom> <start> <N|A|M> <k> <lin> <mark> <ref> \
+        b"ERR FFT 1 <RECT|HANN|FLAT> <1|2|3|4> <ss> <zoom> <start> <N|A|M> <k> <lin> <mark> <ref> \
 <gain>",
     ),
     (b"SLOT CLR 0", b"ERR SLOT CLR 1..8"),
@@ -289,7 +289,7 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"SCAL SET 1 9 AD 1", b"ERR SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code -4096..4096>"),
     (b"SCAL GAIN 3", b"ERR SCAL GAIN <1|2>"),
     (b"SCAL TRIM 0", b"ERR SCAL TRIM <1|2>"),
-    (b"PHASE LOG? 22", b"ERR page 0..21"),
+    (b"PHASE LOG? 4", b"ERR page 0..3"),
     (b"PHASE 64", b"ERR PHASE <0..63>|SCAN"),
     (b"SHADOW DEPTH 4096", b"ERR SHADOW DEPTH <0|8192|16384>"),
     (b"SHADOW DEPTH 24576", b"ERR SHADOW DEPTH <0|8192|16384>"),

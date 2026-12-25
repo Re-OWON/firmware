@@ -386,9 +386,15 @@ pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
 /// `PLOG <page> n <records> from <first>: <phase>[g]:<neg a>/<neg b>@<ms> ...` (12 per page: <= 20 B each in LINE_CAP 336, oldest kept first; g =
 /// glitches; negative samples of 512 per lane).
 pub(crate) fn phase_log_reply(out: &mut Line, ac: &acquire::Acquire, page: u8) {
+    const PAGE: u32 = console::PHASE_LOG_PAGE_RECORDS as u32;
+    // the console's `PHASE LOG? <page>` limit is these pages of this log
+    const _: () = assert!(
+        acquire::PHASE_LOG_LEN.div_ceil(console::PHASE_LOG_PAGE_RECORDS)
+            == console::PHASE_LOG_PAGES as usize
+    );
     let count = ac.engine.phase().log_count();
-    let first = count.saturating_sub(acquire::PHASE_LOG_LEN as u32) + 12 * u32::from(page);
-    let entries = (first..(first + 12).min(count)).filter_map(|n| ac.phase_log(n));
+    let first = count.saturating_sub(acquire::PHASE_LOG_LEN as u32) + PAGE * u32::from(page);
+    let entries = (first..(first + PAGE).min(count)).filter_map(|n| ac.phase_log(n));
     out.say(console::reply::selfcal::plog(page, count, first, entries));
 }
 

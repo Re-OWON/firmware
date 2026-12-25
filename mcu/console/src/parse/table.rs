@@ -249,7 +249,7 @@ grammar! {
         FFT_1: exact(b"FFT 1") => Action::Keys(KeyCmd::Fft(true)),
         FFT_VIEW: rest(
             b"FFT 1 ",
-            b"ERR FFT 1 <RECT|HANN|FLAT> <1|2|3> <ss> <zoom> <start> <N|A|M> <k> <lin> <mark> <ref> \
+            b"ERR FFT 1 <RECT|HANN|FLAT> <1|2|3|4> <ss> <zoom> <start> <N|A|M> <k> <lin> <mark> <ref> \
               <gain>",
         ) => Action::Keys(KeyCmd::FftView(fft_view(arg)?)),
         SETUP: exact(b"SETUP?") => Action::Keys(KeyCmd::SetupQuery(SetupPart::User)),
@@ -277,7 +277,7 @@ grammar! {
         FE: exact(b"FE?") => Action::Selfcal(SelfcalCmd::FeQuery),
         PHASE_Q: exact(b"PHASE?") => Action::Selfcal(SelfcalCmd::PhaseQuery),
         PHASE_SCAN: exact(b"PHASE SCAN") => Action::Selfcal(SelfcalCmd::PhaseScan),
-        PHASE_LOG: number_u8(b"PHASE LOG? ", 0, 21, b"ERR page 0..21") =>
+        PHASE_LOG: number_u8(b"PHASE LOG? ", 0, PHASE_LOG_PAGES as u32 - 1, b"ERR page 0..3") =>
             Action::Selfcal(SelfcalCmd::PhaseLog(n as u8)),
         PHASE: number_u8(b"PHASE ", 0, 63, b"ERR PHASE <0..63>|SCAN") =>
             Action::Selfcal(SelfcalCmd::PhaseSet(n as u8)),
@@ -466,7 +466,9 @@ fn readme_commands() -> impl Iterator<Item = &'static str> {
 fn every_grammar_row_is_in_the_readme_table() {
     for r in ROWS {
         let key = core::str::from_utf8(r.key).expect("a key is ASCII").trim_end();
-        assert!(readme_commands().any(|c| c.starts_with(key)), "{key} is not in the table");
+        // an exact row is a whole form of the table, a row with arguments the start of one
+        let listed = |c: &str| if r.kind == Kind::Exact { c == key } else { c.starts_with(key) };
+        assert!(readme_commands().any(listed), "{key} is not in the table");
     }
 }
 
@@ -478,7 +480,11 @@ mod tests {
         for c in readme_commands() {
             let takes = |r: &&Row| match r.kind {
                 Kind::Exact => c.as_bytes() == r.key,
-                _ => c.as_bytes().starts_with(r.key),
+                // an argument row does not take a word of its own that has an exact row (`GEN TRIG`)
+                _ => c
+                    .as_bytes()
+                    .strip_prefix(r.key)
+                    .is_some_and(|arg| !arg.first().is_some_and(u8::is_ascii_uppercase)),
             };
             // rows that only refuse a wrong argument
             let any_form = |r: &Row| [&b"SCREENSHOT"[..], b"FRAME?"].contains(&r.key);
