@@ -157,9 +157,6 @@ pub struct Feed<'a> {
     pub fft: u32,
 }
 
-const STOP_ON_FAIL: u8 = 1;
-const STOP_WANTED: u8 = 2;
-
 /// What lane 1's 300 words are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Lane1Words {
@@ -202,10 +199,11 @@ struct Tags {
     mask_failed: u32,
     /// A Setup change left Mask; set until `take_mask_off` (the menu's Hold still says Mask until then)
     mask_off: bool,
-    /// On fail = Stop (the menu's choice, `set_on_fail_stop`) and the first failing frame asked for the stop
-    /// (`take_stop` clears it; no further frame is tested meanwhile)
-    /// (one byte: the Hold size budget, 2 bools = +4 B) bit 0 = On fail Stop, bit 1 = the stop is wanted
-    stop: u8,
+    /// On fail = Stop (the menu's choice, `set_on_fail_stop`)
+    stop_on_fail: bool,
+    /// The first failing frame under On fail = Stop asked for the RUN/STOP stop; no further frame is
+    /// tested until `take_stop` clears it
+    stop_wanted: bool,
     /// `Feed::lane1` of the last fed frame (the owner of an Envelope union's lane 1); `Trend` = lane 1 holds nothing
     /// (Trend left it or another trace took it, no frame fed since: a held record shows its own lane 1)
     lane1_fed: LaneOwner,
@@ -237,7 +235,8 @@ impl Tags {
             mask_tested: 0,
             mask_failed: 0,
             mask_off: false,
-            stop: 0,
+            stop_on_fail: false,
+            stop_wanted: false,
             lane1_fed: LaneOwner::Ch2,
             fft_fed: 0,
             spectrum_new: false,
@@ -320,7 +319,7 @@ impl Hold {
         self.tags.mode = mode;
         if mode == HoldMode::Mask {
             (self.tags.mask_tested, self.tags.mask_failed) = (0, 0);
-            self.tags.stop &= !STOP_WANTED;
+            self.tags.stop_wanted = false;
             if from_envelope {
                 self.tags.frozen = false;
                 self.tags.mask_lane1 = self.tags.lane1_fed;
@@ -339,14 +338,12 @@ impl Hold {
 
     /// On fail = Stop (every shadow start / measure tick from the menu).
     pub fn set_on_fail_stop(&mut self, stop: bool) {
-        self.tags.stop = (self.tags.stop & !STOP_ON_FAIL) | if stop { STOP_ON_FAIL } else { 0 };
+        self.tags.stop_on_fail = stop;
     }
 
     /// The first failing frame under On fail = Stop asked for the RUN/STOP stop: true once.
     pub fn take_stop(&mut self) -> bool {
-        let wanted = self.tags.stop & STOP_WANTED != 0;
-        self.tags.stop &= !STOP_WANTED;
-        wanted
+        core::mem::take(&mut self.tags.stop_wanted)
     }
 
     /// The lane whose Mask band is drawn as the REF R4 trace: lane 0 (CH1) when it has a band column, else
@@ -647,7 +644,7 @@ impl Hold {
         if held {
             return;
         }
-        if self.tags.stop & STOP_WANTED != 0 {
+        if self.tags.stop_wanted {
             return; // the stop is on its way: the first failing record stays the last tested
         }
         self.tags.fed_gen = feed.gen;
@@ -658,8 +655,8 @@ impl Hold {
             lane_fails(&self.lane0, &frame[0]) || (lane1 && lane_fails(&self.lane1, &frame[1]));
         self.tags.mask_tested = self.tags.mask_tested.wrapping_add(1);
         self.tags.mask_failed = self.tags.mask_failed.wrapping_add(u32::from(fail));
-        if fail && self.tags.stop & STOP_ON_FAIL != 0 {
-            self.tags.stop |= STOP_WANTED;
+        if fail && self.tags.stop_on_fail {
+            self.tags.stop_wanted = true;
         }
     }
 
