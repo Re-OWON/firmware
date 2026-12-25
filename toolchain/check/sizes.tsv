@@ -108,7 +108,7 @@ wide	fpga/verify/v3stim/truth_selftest.py	-	1
 wide	mcu/regs/gen_regs.py	-	3
 wide	toolchain/check/mcu_arch.sh	-	10
 wide	toolchain/flash/flashmap_test.py	-	6
-wide	toolchain/flash/hot_calls.py	-	9
+wide	toolchain/flash/hot_calls.py	-	8
 wide	toolchain/flash/link_cold.py	-	1
 wide	toolchain/flash/stack_frames.sh	-	9
 allow	mcu/scope-core/src/hold.rs	-	1
