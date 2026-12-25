@@ -213,11 +213,12 @@ fn held_now(
     setup.is_some_and(|s| engine.held(fpga, s))
 }
 
-/// A running / requested band sweep finished now with this pass's state (FRAME? and both screenshot targets);
-/// only the screenshots read the glass back, so only they look at the result. The held flag is read now and the
-/// screen values are tracked once (`Sweep::finish_tracking`): the bands a running sweep drew before this call are
-/// drawn again with the new values, so the glass is one state; the flag may change under a running sweep because the
-/// tracking sees it (`held_drawn` stays what the glass shows afterwards, for the next pass's tracking).
+/// A running / requested band sweep finished now with this pass's state (FRAME? and both
+/// screenshot targets); only the screenshots read the glass back, so only they look at the result.
+/// The held flag is read now and the screen values are tracked once (`Sweep::finish_tracking`):
+/// the bands a running sweep drew before this call are drawn again with the new values, so the
+/// glass is one state. The flag may change under a running sweep because the tracking sees it;
+/// `held_drawn` stays what the glass shows afterwards, for the next pass's tracking.
 #[inline(never)]
 pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<'_>) -> SweepEnd {
     let held = held_now(&g.ac.engine, s.view.setup(), g.fpga);
@@ -332,9 +333,9 @@ pub(crate) fn sweep_step(
     );
 }
 
-/// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold; ui::sweep::Sweep::finish: a
-/// push error ends the call, the main loop retries on its next pass). No tracking: the bands are drawn from the
-/// values the closure shows now.
+/// Finish a running sweep and run a requested one now (SCREEN, SHOT?, the save hold;
+/// ui::sweep::Sweep::finish: a push error ends the call, the main loop retries on its next pass).
+/// No tracking: the bands are drawn from the values the closure shows now.
 pub(crate) fn sweep_finish(
     sweep: &mut Sweep,
     redraw: &mut ui::sweep::Redraw,
@@ -346,7 +347,7 @@ pub(crate) fn sweep_finish(
     finish_with(sweep, None, redraw, frame, draw, io, backlight)
 }
 
-/// `sweep_finish` with the tracking of the screen values (`Sweep::finish_tracking`) when `track` is given.
+/// `sweep_finish`, tracking the screen values (`Sweep::finish_tracking`) when `track` is given.
 fn finish_with(
     sweep: &mut Sweep,
     track: Option<&mut dyn FnMut(&mut Sweep)>,
