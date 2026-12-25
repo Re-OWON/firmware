@@ -45,6 +45,9 @@ pub struct Drawn {
     cursor_focus: bool,
     gen: gen_screen::GenSettings,
     gen_ui: gen_screen::GenUi,
+    /// The file slot of the loaded GEN table (`TablePreview::slot`; 0 while a load runs: its start
+    /// clears the preview, so a reload of the same slot differs from the table before it).
+    arb_slot: u8,
     /// The DMM session without its statistics (`dmm_stats`).
     dmm_ui: dmm::Session,
     /// Change key of the DMM Min / Max / Average statistics (`dmm_stats_key`).
@@ -66,8 +69,8 @@ pub struct Drawn {
     ets: fpgamap::hold::EtsState,
     /// The AC trigger reference (None = DC trigger: the marker follows the channel position).
     trig_mean: Option<i32>,
-    /// Change key of the FFT label with its peak table (`FftLabel::key`; None = no label).
-    fft: Option<u64>,
+    /// Change count of the FFT label with its peak table (`FftMemo::key`; None = no label).
+    fft: Option<u32>,
     /// The decode job's change stamp (Decoded::stamp) and the list length (the bus row's bands)
     decode: (u32, usize, Option<&'static str>),
     refs: refs::RefShown,
@@ -115,17 +118,19 @@ fn str_key(h: u64, s: &str) -> u64 {
     key_mix(s.bytes().fold(h, |h, b| key_mix(h, u64::from(b))), 0x100)
 }
 
-/// The last pass's label inputs and the key they gave, kept beside the kept `Drawn`
+/// The last pass's label inputs and the change count they gave, kept beside the kept `Drawn`
 /// (`Drawn::update`): building the label (soft u64 divisions, ui is opt-level z) took ~40 % of an
 /// update's instructions in an FFT view at 100 us/div (unit measurement), while the inputs repeat
-/// pass after pass. Equal inputs give the same key, so the key is taken from here; a changed input
-/// rebuilds it. FFT off or never set = no label = key None, nothing kept.
+/// pass after pass. The key is a counter, not a hash of the label: equal inputs keep the count, any
+/// changed input counts one up (a redraw of an unchanged text at worst), so two successive passes
+/// with different inputs never share a key. Keys of two memos do not compare. FFT off or never set
+/// = no label = key None, nothing kept.
 pub struct FftMemo(Option<MemoState>);
 
 /// What `FftMemo` keeps once a label was built.
 struct MemoState {
     inputs: LabelInputs,
-    key: u64,
+    key: u32,
 }
 
 impl FftMemo {
@@ -135,18 +140,18 @@ impl FftMemo {
         FftMemo(None)
     }
 
-    /// The FFT label's change key of this pass (None = no label; the whole label is built for it),
-    /// from the memo when this pass's label inputs equal the last pass's. The one place the key is
-    /// built.
+    /// The FFT label's change key of this pass (None = no label; it is built to tell), from the
+    /// memo when this pass's label inputs equal the last pass's. The one place the key is made.
     // its own stack frame (fw stack-frame check): beside `Drawn::build`, not under
     // `Drawn::update`'s new Drawn
     #[inline(never)]
-    fn key(&mut self, v: &Screen<'_>) -> Option<u64> {
+    fn key(&mut self, v: &Screen<'_>) -> Option<u32> {
         let inputs = LabelInputs::of(v)?;
         if let Some(m) = self.0.as_ref().filter(|m| m.inputs == inputs) {
             return Some(m.key);
         }
-        let key = fft_label_of(&inputs)?.key();
+        fft_label_of(&inputs)?;
+        let key = self.0.as_ref().map_or(1, |m| m.key.wrapping_add(1));
         self.0 = Some(MemoState { inputs, key });
         Some(key)
     }
@@ -173,7 +178,7 @@ impl Drawn {
 
     /// `of` with the FFT label's change key given (`FftMemo::key`).
     #[inline(never)] // its own stack frame (fw stack-frame check)
-    fn build(v: &Screen<'_>, held: bool, fft: Option<u64>) -> Drawn {
+    fn build(v: &Screen<'_>, held: bool, fft: Option<u32>) -> Drawn {
         let (menu, user) = (v.menu, v.user);
         let src = user.measure_source();
         Drawn {
@@ -188,6 +193,7 @@ impl Drawn {
             cursor_focus: v.cursor_focus,
             gen: *v.gen,
             gen_ui: *v.gen_ui,
+            arb_slot: v.arb_table.slot(),
             dmm_ui: v.dmm_ui.without_stats(),
             dmm_stats: dmm_stats_key(v.dmm_ui.stats()),
             counter: super::counter_on(user).then_some(v.counter_freq),
@@ -210,9 +216,9 @@ impl Drawn {
         }
     }
 
-    /// The FFT label's change key (None = no label); for the tests.
+    /// The FFT label's change count (None = no label); for the tests.
     #[cfg(test)]
-    pub(crate) fn fft_key(&self) -> Option<u64> {
+    pub(crate) fn fft_key(&self) -> Option<u32> {
         self.fft
     }
 
@@ -264,7 +270,7 @@ pub fn dirty(old: &Drawn, new: &Drawn) -> crate::BandMask {
         let page_changed = if new.page == Page::Dmm {
             old.dmm_ui != new.dmm_ui || old.dmm_stats != new.dmm_stats
         } else {
-            old.gen != new.gen || old.gen_ui != new.gen_ui
+            old.gen != new.gen || old.gen_ui != new.gen_ui || old.arb_slot != new.arb_slot
         };
         let overlay_user = (old.menu.is_open() || new.menu.is_open()) && old.user != new.user;
         return if page_changed || overlay_user { ALL_BANDS } else { m };

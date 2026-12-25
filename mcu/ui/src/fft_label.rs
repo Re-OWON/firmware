@@ -17,7 +17,6 @@ type Line = Text32;
 use crate::{Code, Frame, palette};
 use core::cell::Cell;
 use core::fmt::Write;
-use core::hash::{Hash, Hasher};
 use fpgamap::fft::{self, Fft, Peak, PeakLevel, RunPeak, Window};
 use fpgamap::fft_mcu::FLOOR_CODE;
 use fpgamap::fft_peaks::{self, PeakTable};
@@ -88,7 +87,7 @@ pub fn last_row(fft: Option<&FftLabel>, math: bool) -> Option<i32> {
 }
 
 /// The spectrum a label with one spectrum names in its title.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spectrum {
     Ch1,
     Ch2,
@@ -107,7 +106,7 @@ impl Spectrum {
 
 /// The lines below the title, with the spectrum they belong to. A peak None = no bin above the
 /// floor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Body {
     /// One `Pk` line.
     Peak(Spectrum, Option<PeakLevel>),
@@ -124,13 +123,6 @@ pub enum Body {
 pub struct LevelScale {
     off_tenths: i32,
     unit: ProbeUnit,
-}
-
-impl Hash for LevelScale {
-    // one hasher step: `FftLabel::key` runs in every pass
-    fn hash<H: Hasher>(&self, h: &mut H) {
-        h.write_u64(u64::from(self.off_tenths as u32) << 32 | self.unit as u64);
-    }
 }
 
 impl LevelScale {
@@ -150,7 +142,7 @@ fn unit_text(scale: Option<&LevelScale>) -> &'static str {
 }
 
 /// What the labels show, derived from the FFT settings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FftLabel {
     pub window: Window,
     /// Frequencies in mHz (fpgamap::fft).
@@ -161,34 +153,6 @@ pub struct FftLabel {
     /// The Unit is dBV (`set_dbv`): the scale of each channel, applied to the levels of `body` at
     /// display. None = the levels show as dBFS.
     pub dbv: Option<[LevelScale; 2]>,
-}
-
-/// The hasher of `FftLabel::key`: every step is a bijection of the state, so labels that differ in
-/// one field never collide.
-struct KeyHasher(u64);
-
-impl Hasher for KeyHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for part in bytes.chunks(4) {
-            let mut word = [0; 4];
-            word[..part.len()].copy_from_slice(part);
-            self.write_u64(u64::from(u32::from_le_bytes(word)));
-        }
-    }
-
-    // a 64 x 32 bit multiply; the rotate is a register swap
-    fn write_u64(&mut self, x: u64) {
-        self.0 = (self.0 ^ x).wrapping_mul(0x9E37_79B1).rotate_left(32);
-    }
-
-    // enum discriminants and array lengths
-    fn write_usize(&mut self, x: usize) {
-        self.write_u64(x as u64);
-    }
 }
 
 /// The label's peak of the last finished shadow FFT run (fpgamap::shadow::Shadow::fft_peak: the run's
@@ -311,14 +275,6 @@ impl FftLabel {
             Body::Both(_) => Spectrum::Ch1,
         };
         self.body = Body::Table(spectrum, table);
-    }
-
-    /// A change key of everything the label shows (the screen's `Drawn` keeps this instead of the
-    /// label): equal labels give equal keys, different ones differ except for a 2^-64 hash collision.
-    pub fn key(&self) -> u64 {
-        let mut h = KeyHasher(0);
-        self.hash(&mut h);
-        h.finish()
     }
 
     /// The scale of channel `c`'s levels; None = dBFS.
@@ -1116,27 +1072,6 @@ mod tests {
             let l = lab(tb, depth, zoom, 0, FLOOR_CODE);
             assert_eq!(s(|t| l.line1(t)), want, "tb {tb} {depth:?} zoom {zoom}");
         }
-    }
-
-    #[test]
-    fn key_follows_what_the_label_shows() {
-        let rate = 250_000_000;
-        let f = Fft { on: true, ..Fft::default() };
-        let a = FftLabel::new(&f, rate, pk(100, -64)).unwrap();
-        assert_eq!(a.key(), FftLabel::new(&f, rate, pk(100, -64)).unwrap().key());
-        assert_ne!(a.key(), FftLabel::new(&f, rate, pk(101, -64)).unwrap().key()); // peak bin
-        assert_ne!(a.key(), FftLabel::new(&f, rate, pk(100, -65)).unwrap().key()); // peak level
-        assert_ne!(
-            a.key(),
-            FftLabel::new(&Fft { window: Window::Rect, ..f }, rate, pk(100, -64)).unwrap().key()
-        );
-        assert_ne!(
-            a.key(),
-            FftLabel::new(&Fft { source: fft::Source::Ch2, ..f }, rate, pk(100, -64))
-                .unwrap()
-                .key()
-        );
-        assert_ne!(a.key(), a.with_table(0, PeakTable::default()).key());
     }
 
     #[test]
