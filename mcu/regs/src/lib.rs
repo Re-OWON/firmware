@@ -260,6 +260,7 @@ impl<const N: usize> ReadWide<N> {
 /// One 16-bit register access on the FPGA bus. An implementation gives the raw access (`write_raw` / `read_raw`);
 /// a program uses the typed method of the row's kind (`set`, `strobe`, `read_row`, `pop`, ...). Raw access by
 /// address is for the console (`R` / `W` by number) and the bus implementations / models only.
+/// A new method is forwarded in `impl Bus for &mut T` too.
 pub trait Bus {
     fn write_raw(&mut self, reg: u8, value: u16);
     fn read_raw(&mut self, reg: u8) -> u16;
@@ -347,7 +348,9 @@ fn read_rows<B: Bus + ?Sized>(bus: &mut B, rows: &[u8]) -> u64 {
     value
 }
 
-/// A borrowed bus is a bus (generic helpers that take a `B: Bus` by value get `&mut bus`).
+/// A borrowed bus is a bus (generic helpers that take a `B: Bus` by value get `&mut bus`). Every
+/// method of the trait is forwarded: a provided method that is missing here would run its default
+/// and pass by the override of the borrowed bus (test `a_borrowed_bus_keeps_every_override`).
 impl<T: Bus> Bus for &mut T {
     fn write_raw(&mut self, reg: u8, value: u16) {
         (**self).write_raw(reg, value);
@@ -356,8 +359,56 @@ impl<T: Bus> Bus for &mut T {
         (**self).read_raw(reg)
     }
     #[inline(always)]
+    fn set(&mut self, row: Setting, value: u16) {
+        (**self).set(row, value);
+    }
+    #[inline(always)]
+    fn strobe(&mut self, row: Strobe) {
+        (**self).strobe(row);
+    }
+    #[inline(always)]
+    fn strobe_word(&mut self, row: Strobe, word: u16) {
+        (**self).strobe_word(row, word);
+    }
+    #[inline(always)]
+    fn read_row(&mut self, row: ReadRow) -> u16 {
+        (**self).read_row(row)
+    }
+    #[inline(always)]
+    fn read_signed(&mut self, row: ReadRow) -> i32 {
+        (**self).read_signed(row)
+    }
+    #[inline(always)]
+    fn pop(&mut self, row: Fifo) -> u16 {
+        (**self).pop(row)
+    }
+    #[inline(always)]
+    fn read_events(&mut self, row: Events) -> u16 {
+        (**self).read_events(row)
+    }
+    #[inline(always)]
+    fn clear_events(&mut self, row: Events, bits: u16) {
+        (**self).clear_events(row, bits);
+    }
+    #[inline(always)]
+    fn set_ptr(&mut self, row: Pointer, value: u16) {
+        (**self).set_ptr(row, value);
+    }
+    #[inline(always)]
+    fn push(&mut self, row: Stream, value: u16) {
+        (**self).push(row, value);
+    }
+    #[inline(always)]
     fn push_all(&mut self, row: Stream, words: impl Iterator<Item = u16>) {
         (**self).push_all(row, words);
+    }
+    #[inline(always)]
+    fn write_reload(&mut self, key: u16) {
+        (**self).write_reload(key);
+    }
+    #[inline(always)]
+    fn read_wide<const N: usize>(&mut self, row: ReadWide<N>) -> u64 {
+        (**self).read_wide(row)
     }
 }
 
@@ -391,6 +442,106 @@ mod tests {
             self.0.push(('r', reg, 0xFFFF));
             0xFFFF
         }
+    }
+
+    /// A bus that overrides every method of `Bus` and logs which one ran.
+    struct Named(Vec<&'static str>);
+    impl Bus for Named {
+        fn write_raw(&mut self, _: u8, _: u16) {
+            self.0.push("write_raw");
+        }
+        fn read_raw(&mut self, _: u8) -> u16 {
+            self.0.push("read_raw");
+            0
+        }
+        fn set(&mut self, _: Setting, _: u16) {
+            self.0.push("set");
+        }
+        fn strobe(&mut self, _: Strobe) {
+            self.0.push("strobe");
+        }
+        fn strobe_word(&mut self, _: Strobe, _: u16) {
+            self.0.push("strobe_word");
+        }
+        fn read_row(&mut self, _: ReadRow) -> u16 {
+            self.0.push("read_row");
+            0
+        }
+        fn read_signed(&mut self, _: ReadRow) -> i32 {
+            self.0.push("read_signed");
+            0
+        }
+        fn pop(&mut self, _: Fifo) -> u16 {
+            self.0.push("pop");
+            0
+        }
+        fn read_events(&mut self, _: Events) -> u16 {
+            self.0.push("read_events");
+            0
+        }
+        fn clear_events(&mut self, _: Events, _: u16) {
+            self.0.push("clear_events");
+        }
+        fn set_ptr(&mut self, _: Pointer, _: u16) {
+            self.0.push("set_ptr");
+        }
+        fn push(&mut self, _: Stream, _: u16) {
+            self.0.push("push");
+        }
+        fn write_reload(&mut self, _: u16) {
+            self.0.push("write_reload");
+        }
+        fn push_all(&mut self, _: Stream, _: impl Iterator<Item = u16>) {
+            self.0.push("push_all");
+        }
+        fn read_wide<const N: usize>(&mut self, _: ReadWide<N>) -> u64 {
+            self.0.push("read_wide");
+            0
+        }
+    }
+
+    /// Every method of a bus called through `impl Bus for &mut T`.
+    fn call_every_method(mut bus: impl Bus) {
+        bus.write_raw(addr::STATUS, 0);
+        bus.read_raw(addr::STATUS);
+        bus.set(FE_CH1, 0);
+        bus.strobe(CMD_ARM);
+        bus.strobe_word(CMD_ARM, 1);
+        bus.read_row(STATUS);
+        bus.read_signed(STATUS);
+        bus.pop(RECORD_FIFO);
+        bus.read_events(EVENTS);
+        bus.clear_events(EVENTS, 0);
+        bus.set_ptr(SPAN_PTR, 0);
+        bus.push(SPAN_DATA, 0);
+        bus.push_all(SPAN_DATA, core::iter::empty());
+        bus.write_reload(0);
+        bus.read_wide(SEG_TIME);
+    }
+
+    /// The overrides of a bus are the ones that run when it is lent as `&mut bus`.
+    #[test]
+    fn a_borrowed_bus_keeps_every_override() {
+        let mut lent = Named(Vec::new());
+        call_every_method(&mut lent);
+        let every = [
+            "write_raw",
+            "read_raw",
+            "set",
+            "strobe",
+            "strobe_word",
+            "read_row",
+            "read_signed",
+            "pop",
+            "read_events",
+            "clear_events",
+            "set_ptr",
+            "push",
+            "push_all",
+            "write_reload",
+            "read_wide",
+        ];
+        assert_eq!(lent.0, every);
     }
 
     /// Each kind's method makes the raw accesses of its rows: a wide value low word first, a ReadWide low row first + mask.
