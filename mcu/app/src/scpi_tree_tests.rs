@@ -1024,6 +1024,40 @@ fn head_json_has_the_reference_shape() {
     );
 }
 
+/// The whole Trig object of HEAD is the shown acquisition's, as SCALE is; Type names every type.
+#[test]
+fn head_trigger_is_of_the_shown_acquisition() {
+    let trig = |h: &str| String::from(&h[h.find(r#""Trig""#).unwrap()..]);
+    let mut b = Bench::new();
+    b.run(":CH1:PROBe 1X;:CH1:SCALe 1;:TRIGger:EDGe:LEVel 2");
+    b.no_error();
+    let set = trig(&b.head());
+    assert!(set.contains(r#""Type":"Edge","Items":{"Channel":"CH1","Level":"2.00V""#), "{set}");
+    let shown = b.app.acq_setup;
+    b.run(":CH1:SCALe 5;:CH2:SCALe 5;:TRIGger:SOURce CH2;:TRIGger:EDGe FALL");
+    b.run(":TRIGger:COUPling AC;:TRIGger:TYPE PULSe;:TRIGger:SWEep NORMal");
+    b.no_error();
+    let next = concat!(
+        r#""Type":"PULSe","Items":{"Channel":"CH2","Level":"10.0V","#,
+        r#""Edge":"FALL","Coupling":"AC","Sweep":"NORMal""#
+    );
+    assert!(trig(&b.head()).contains(next));
+    // held, or an autoset pass: the user's setup is another one
+    b.app.acq_setup = shown;
+    assert_eq!(trig(&b.head()), set);
+    // but a set of the same message is of the next acquisition
+    let same = b.bytes(":CH1:OFFSet 1;:DATa:WAVe:SCReen:HEAD?");
+    assert!(trig(&String::from_utf8_lossy(&same)).contains(next));
+    for word in ["PULSe", "TIMeout", "RUNT", "SLOPe", "WINDow", "EDGE"] {
+        b.run(&std::format!(":TRIGger:TYPE {word}"));
+        b.no_error();
+        assert_eq!(b.run(":TRIGger:TYPE?"), word);
+        let want = if word == "EDGE" { "Edge" } else { word };
+        let h = b.head();
+        assert!(h.contains(&std::format!(r#""Type":"{want}","Items""#)), "{want} in {h}");
+    }
+}
+
 /// HEAD FREQUENCE = the channel's measured frequency in Hz with 3 decimals (0.000 = no value), per
 /// channel; RUNSTATUS = the run state word of every state.
 #[test]

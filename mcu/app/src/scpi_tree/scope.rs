@@ -11,6 +11,7 @@ use fpgamap::acq::{Sweep, TIMEBASES, tb_ns};
 use fpgamap::channel::ChannelId;
 use fpgamap::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use fpgamap::measure::{self, Kind, Value};
+use fpgamap::start::Setup;
 use fpgamap::user;
 use scpi::{Call, Dec, Error, Node, Response, Scale, Stop, system_error_next};
 use ui::menu::{SETTINGS, Setting};
@@ -262,19 +263,19 @@ fn trig_status_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
     Ok(())
 }
 
-/// Level above the source's GND marker (DC) or running mean (AC) at the probe tip.
-pub(super) fn level_text(i: &Remote, out: &mut dyn Write) -> fmt::Result {
-    let c = i.user().trig_channel();
-    let uv = i.tip_vdiv_uv(c) as i64;
+/// The level of `setup` above its source's GND marker (DC) or running mean (AC) at the probe tip.
+pub(super) fn level_text(i: &Remote, setup: &Setup, out: &mut dyn Write) -> fmt::Result {
+    let c = setup.trig_channel();
+    let uv = i.tip_vdiv_uv_of(setup, c) as i64;
     // px x uV/div / PX_PER_DIV = px x uV x (100 / PX_PER_DIV) x 10^-2 (PX_PER_DIV divides 100).
     const PER_PX: i64 = 100 / PX_PER_DIV as i64;
     const _: () = assert!(100 % PX_PER_DIV as i64 == 0);
-    eng3(out, i64::from(i.user().trig_level_px) * uv * PER_PX, -8, tip_unit(i, c))
+    eng3(out, i64::from(setup.trig_level_px) * uv * PER_PX, -8, tip_unit(i, c))
 }
 
 fn level_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
-    level_text(i, out)?;
+    level_text(i, i.user(), out)?;
     Ok(())
 }
 
@@ -305,7 +306,9 @@ fn sweep_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     Ok(())
 }
 
-const TRIG_TYPE: &[&str] = &["EDGE", "PULSe", "TIMeout", "RUNT", "SLOPe", "WINDow", "SERial"];
+/// `TrigKind` order.
+pub(super) const TRIG_TYPE: &[&str] =
+    &["EDGE", "PULSe", "TIMeout", "RUNT", "SLOPe", "WINDow", "SERial"];
 
 /// The top of `:TRIGger:SERial:DATA` of the decode protocol: CAN ID 0x7FF (Std) / 0x1FFFFFFF (Ext), LIN ID 63,
 /// I2C 7-bit address 127, UART / SPI 255.
@@ -533,8 +536,9 @@ pub(super) fn running_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     if stop {
         scope_action_allowed(i, false)?;
     }
-    // RUN after a refused start tries it again: the apply answers -241 when it is refused again
-    if stop != i.stopped() || !i.acquisition() {
+    // RUN after a refused start tries it again: the apply answers -241 when it is refused again.
+    // STOP on a held record too when the message may start it anew before (a no-op if it does not)
+    if stop != i.stopped() || !i.acquisition() || (stop && i.pending.may_start()) {
         i.push(Op::RunStop(stop))?;
     }
     Ok(())

@@ -1,11 +1,11 @@
 //! The :DATa:WAVe:SCReen nodes: the screen data frames and the header JSON.
 use super::{
     ACQ_TYPE, CH_SRC, COUPLING, DEPMEM, Instrument, Need, ON_OFF, PROBE, Remote, SLOPE, SWEEP,
-    ScreenRead, Suspended, TRIG_COUPLING, TreeItem, eng_sig, fixed, level_text, status_word,
-    vocab_word,
+    ScreenRead, Suspended, TRIG_COUPLING, TRIG_TYPE, TreeItem, eng_sig, fixed, level_text,
+    status_word, vocab_word,
 };
 use core::fmt::{self, Write};
-use fpgamap::acq::{TB_LABEL, tb_ns};
+use fpgamap::acq::{TB_LABEL, TrigKind, tb_ns};
 use fpgamap::channel::ChannelId;
 use fpgamap::fe::PX_PER_DIV;
 use fpgamap::measure::{self, Value};
@@ -45,7 +45,8 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
 /// (`TB_LABEL`: '1.0ms', '10us', '1000s'); CHn SCALE at the tip, 3 digits, ' ' for no prefix ('1.00
 /// V', '20.0mV'); OFFSET / HOFFSET in pixels (25 per division); FREQUENCE Hz '%.3f' (0 = no value);
 /// FULLSCREEN 600 always, DATALEN = 600 too except a running roll record (`Instrument::screen_len`:
-/// its written points); SLOWMOVE -1; Trig Level as :TRIGger:EDGe:LEVel? ('0.00V'). IDN / MODEL =
+/// its written points); SLOWMOVE -1; Trig Level as :TRIGger:EDGe:LEVel? ('0.00V'), Type
+/// 'Edge' or the :TRIGger:TYPE? word of another type. IDN / MODEL =
 /// the strings of the original firmware ('owon_v1.2', the update tag 'HDS272SE_1') because tools
 /// key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
 pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
@@ -115,18 +116,22 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
         "],\"DATATYPE\":\"SCREEN\",\"RUNSTATUS\":\"{}\",\"IDN\":\"owon_v1.2\",\"MODEL\":\"HDS272SE_1\",",
         status_word(i.facts().status)
     )?;
+    let kind = match setup.trig_qual.kind {
+        TrigKind::Edge => "Edge",           // the word of the original firmware
+        other => TRIG_TYPE[other as usize], // one word per kind
+    };
     write!(
         w,
-        "\"Trig\":{{\"Mode\":\"SINGle\",\"Type\":\"Edge\",\"Items\":{{\"Channel\":\"{}\",\"Level\":\"",
-        word(Setting::TriggerSource, CH_SRC)
+        "\"Trig\":{{\"Mode\":\"SINGle\",\"Type\":\"{kind}\",\"Items\":{{\"Channel\":\"{}\",\"Level\":\"",
+        CH_SRC[setup.trig_channel()]
     )?;
-    level_text(i, w)?;
+    level_text(i, setup, w)?;
     write!(
         w,
         "\",\"Edge\":\"{}\",\"Coupling\":\"{}\",\"Sweep\":\"{}\"}}}}}}",
-        word(Setting::TriggerSlope, SLOPE),
-        word(Setting::TriggerCoupling, TRIG_COUPLING),
-        word(Setting::TriggerMode, SWEEP)
+        SLOPE[setup.slope as usize],
+        TRIG_COUPLING[usize::from(setup.trig_ac)],
+        SWEEP[setup.sweep as usize]
     )
 }
 

@@ -143,6 +143,13 @@ impl Pending {
         self.ops().iter().rev().find(|o| o.same_kind(&op)).copied()
     }
 
+    /// A Setup (another sweep starts a held record anew) or an autoset is queued after the last
+    /// Run/Stop, so `Remote::stopped` may not hold when it is applied.
+    pub(super) fn may_start(&self) -> bool {
+        let mut since = self.ops().iter().rev().take_while(|o| !matches!(o, Op::RunStop(_)));
+        since.any(|o| matches!(o, Op::User | Op::Autoset))
+    }
+
     /// Empty (after the fw applied the ops).
     pub fn clear(&mut self) {
         self.len = 0;
