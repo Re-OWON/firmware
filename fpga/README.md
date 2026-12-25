@@ -113,7 +113,7 @@ stepper, `testbank.py` the clocks it counts.
 | `chip.py`, `clocks.py`, `clock_table.py`, `pads.py`, `multiboot.py`, `pins.py` | chip top `hds307s_fpga`: pins, PLLs, clock buffers, pad registers, image ID, ready and lock-lost rows, reload trigger, PLL0 start and phase stepper | docs/43, docs/09 | `fpga/verify/chip/` |
 | `testbank.py` | unit test bank (on-device self-tests read over the bus) | docs/44 | `fpga/verify/chip/` |
 | `regmap_v3.py` | the register table (below) | docs/46 | its `check()` (`python3 -I fpga/hds307s/regmap_v3.py`), facade |
-| `eg4.py` | EG4 helpers: `carry_split` (sum in two registered stages), `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `keep_reg` | - | - |
+| `eg4.py` | EG4 helpers: `down_counter`, `pwm`, `block_ram`, `bram32k_x8_outreg`, `lut_ram`, `read_port` / `write_port` (memory ports whose nets carry a given name), `mult18`, `keep_reg` | - | - |
 | `cdc.py` | clock-domain crossing helpers: toggle hand-over of a 16-bit word (`handover_words`), one-clock event to another domain (`pulse_to`), a level to another domain (`cross_flag`), register chain (`delayed`); every synchroniser is made here | docs/31 §6 | (blocks that cross domains) |
 | `noreset.py` | the registers that have no reset, each named in its class (the chip testbench is built from them) | docs/43 | `fpga/verify/chip/mk_held_vh.py` |
 | `flash_map.py` | the SPI1 configuration flash map and the reload slots, the one source (`regmap_v3.py` re-exports it; the MCU constants and `multiboot.py` take them from there) | docs/18 | `mcu/regs` tests, `regmap_v3.py` `check()` |

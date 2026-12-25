@@ -3,7 +3,6 @@
 # (file +50, function +10 lines, parameters +0, lines over 160 columns +0, `allow(` attributes +0) and nothing else; an
 # item over the limit that is not listed fails. Columns: kind, path, item, number, reason (exempt rows only).
 kind	path	item	number	reason
-params	fpga/hds307s/eg4.py	carry_split	8
 params	fpga/verify/chip/pll_post.py	silicon_cmp	14
 params	fpga/verify/model/readers.py	record	8
 params	fpga/verify/model/record_model.py	step	9
