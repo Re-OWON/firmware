@@ -21,7 +21,7 @@ import truth                                                     # noqa: E402
 from truth import *                                              # noqa: E402,F401,F403  (the row helpers judged here)
 from truth_ramp import ramp_take                                 # noqa: E402
 from truth_deep_cases import deep_clock, deep_phase_cases        # noqa: E402
-from truth_guard_cases import empty_dir_case, literal_cases, none_take_cases   # noqa: E402
+from truth_guard_cases import empty_dir_case, hand_code_cases, literal_cases, none_take_cases   # noqa: E402
 
 TMP = [None]
 TABLE = []          # (row, input, ok): the good input passes every row, the damaged one fails its row
@@ -103,14 +103,6 @@ def good(row_name, label, res, rows=None):
     """good input: the row is present, and no row at all failed"""
     ok = any(r == row_name for r, _, _ in res) and all(o for _, _, o in res)
     TABLE.append((row_name, "good " + label, ok))
-    return ok
-
-
-def only(row_name, label, res):
-    """damaged input that fails its own row alone: row_name has a FAIL and no other row failed"""
-    ok = (any(r == row_name and not o for r, _, o in res)
-          and all(o for r, _, o in res if r != row_name))
-    TABLE.append((row_name, "damaged " + label, ok))
     return ok
 
 
@@ -958,7 +950,8 @@ def selftest(tmp):
     ok = all([generic_rows(), merge_rows(), roll_rows(), centre_rows_cases(), deep_cases(), deep_phase_cases(lst, lists_case, good, only), seg_rows_cases(),
               lane_rows_cases(), tq_rows_cases(), none_rows_cases(), gen_rows_cases(), span_ui_rows_cases(), ser_rows_cases(), acq_rows_cases(),
               noise_rows_cases(), bus_rows_cases(), xy_rows_cases(), regmap_cases(),
-              top_sha_cases(), none_take_cases(lst, write_pkl, new_dir, TABLE), empty_dir_case(new_dir, TABLE)])
+              top_sha_cases(), none_take_cases(lst, write_pkl, new_dir, TABLE), empty_dir_case(new_dir, TABLE),
+              hand_code_cases(lst, TABLE)])
     for r, label, o in TABLE:
         print("CASE %-9s %-5s %s" % (r, "ok" if o else "WRONG", label))
     bad = [(r, label) for r, label, o in TABLE if not o]

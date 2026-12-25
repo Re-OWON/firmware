@@ -70,3 +70,18 @@ def literal_cases(table):
     ok = not missing and len(lits) > 20
     table.append(("REGMAP", "good every register literal of truth.py is a REG_ROWS key (%s)" % (missing or len(lits)), ok))
     return ok
+
+
+def hand_code_cases(lst, table):
+    """fe_code and take_rows against numbers worked out by hand from the rows of deep32.lst (gain a 0x3C3 = 963 / 1024, b 0x3BB =
+    955 / 1024, over threshold 127, under threshold -127, clamp values +127 / -127, offset 0, rounded to the nearest, floor on
+    a negative sum): ramp_take builds its takes from the same functions, so only fixed numbers can tell their fault"""
+    text = lst("deep32")
+    w = truth.list_rows(text)
+    by_hand = {"a": {-128: -119, -1: -1, 0: 0, 100: 94, 127: 119}, "b": {-128: -118, -1: -1, 0: 0, 100: 93, 127: 118}}
+    wrong = [(g, x, truth.fe_code(w, g, x), c) for g, cs in by_hand.items() for x, c in cs.items() if truth.fe_code(w, g, x) != c]
+    r = truth.take_rows(text)
+    rows = [(r[0][0x20], r[0][0x51], r[0][0x52], r[1][0x51], r[1][0x52]), len(r)]
+    ok = not wrong and rows == [(0x18, 0x63, 0x258, 0, 0x800), 2]
+    table.append(("FECODE", "good front-end codes and take rows equal the hand-worked numbers %s" % (wrong or rows), ok))
+    return ok
