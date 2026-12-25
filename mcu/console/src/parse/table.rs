@@ -248,9 +248,10 @@ grammar! {
             b"ERR FFT 1 <RECT|HANN|FLAT> <1|2|3> <ss> <zoom> <start> <N|A|M> <k> <lin> <mark> <ref> \
               <gain>",
         ) => Action::Keys(KeyCmd::FftView(fft_view(arg)?)),
-        SETUP: exact(b"SETUP?") => Action::Keys(KeyCmd::SetupQuery),
-        SETUP2: exact(b"SETUP2?") => Action::Keys(KeyCmd::Setup2Query),
-        SETUP3: exact(b"SETUP3?") => Action::Keys(KeyCmd::Setup3Query),
+        SETUP: exact(b"SETUP?") => Action::Keys(KeyCmd::SetupQuery(SetupPart::User)),
+        SETUP2: exact(b"SETUP2?") => Action::Keys(KeyCmd::SetupQuery(SetupPart::Overlay)),
+        SETUP3: exact(b"SETUP3?") => Action::Keys(KeyCmd::SetupQuery(SetupPart::Held)),
+        SETUP_ALL: exact(b"SETUP ALL?") => Action::Keys(KeyCmd::SetupQuery(SetupPart::All)),
         SLOT: exact(b"SLOT?") => Action::Keys(KeyCmd::SlotQuery),
         SLOT_CLR: ordinal(b"SLOT CLR ", 8, b"ERR SLOT CLR 1..8") =>
             Action::Keys(KeyCmd::SlotClear(n as u8 - 1)),

@@ -658,9 +658,14 @@ fn every_command_maps_to_its_action() {
             );
         }
         assert!(matches!(line(&mut c, b"FE?", end), Action::Selfcal(SelfcalCmd::FeQuery)));
-        assert!(matches!(line(&mut c, b"SETUP?", end), Action::Keys(KeyCmd::SetupQuery)));
-        assert!(matches!(line(&mut c, b"SETUP2?", end), Action::Keys(KeyCmd::Setup2Query)));
-        assert!(matches!(line(&mut c, b"SETUP3?", end), Action::Keys(KeyCmd::Setup3Query)));
+        for (word, part) in [
+            (&b"SETUP?"[..], SetupPart::User),
+            (b"SETUP2?", SetupPart::Overlay),
+            (b"SETUP3?", SetupPart::Held),
+        ] {
+            let action = line(&mut c, word, end);
+            assert!(matches!(action, Action::Keys(KeyCmd::SetupQuery(p)) if p == part));
+        }
         assert!(matches!(line(&mut c, b"SLOT?", end), Action::Keys(KeyCmd::SlotQuery)));
         assert!(matches!(line(&mut c, b"SLOT CLR 8", end), Action::Keys(KeyCmd::SlotClear(7))));
         for bad in [&b"SLOT CLR 0"[..], b"SLOT CLR 9", b"SLOT CLR", b"SLOT CLR x"] {

@@ -5,14 +5,17 @@
 /// wait here until usbd-serial takes them, so a reply longer than its 128 B buffer (SCPI responses)
 /// is not cut. Full = the reply is dropped whole (SCPI: the partial output is removed).
 pub struct TxQueue {
-    bytes: [u8; 1024],
+    bytes: [u8; Self::CAP],
     len: usize,
     sent: usize,
 }
 
 impl TxQueue {
+    /// Bytes the empty queue takes.
+    pub const CAP: usize = 1024;
+
     pub const fn new() -> Self {
-        TxQueue { bytes: [0; 1024], len: 0, sent: 0 }
+        TxQueue { bytes: [0; Self::CAP], len: 0, sent: 0 }
     }
 
     /// Bytes waiting (the mark for `truncate`; compaction in `push` keeps it valid).

@@ -299,7 +299,7 @@ impl Harness {
     }
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
-    /// keys.rs `console_keys` KeyCmd::Press, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
+    /// keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
     /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs `console_scpi`; a
     /// line the editor answers itself).
     fn routed(&mut self, text: &str) {
@@ -310,7 +310,7 @@ impl Harness {
         match action {
             Action::None
             | Action::Reply(_)
-            | Action::Keys(KeyCmd::Press(_))
+            | Action::Keys(KeyCmd::Press(_) | KeyCmd::SetupQuery(_))
             | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
             | Action::Screen(
                 ScreenCmd::NoteQuery
@@ -322,7 +322,7 @@ impl Harness {
             | Action::Flash(FlashCmd::Spi1Crc { .. })
             | Action::Scpi => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? SCPI)"
+                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? SCPI)"
             ),
         }
     }
@@ -1157,6 +1157,35 @@ mod tests {
             h.passes(PASSES_PER_LINE);
             let words = h.s.hw.fpga.ungated().0.writes_to(overlay);
             assert_eq!(words != 0, changes, "levels {levels:04X}: {words} words");
+        }
+    }
+
+    /// A menu that opens between two single setup queries leaves two records of different states;
+    /// `SETUP ALL?` gives the three records of one state, each as its own query gives it.
+    #[cfg(feature = "debug-cmds")]
+    #[test]
+    fn fwhost_setup_all_answers_three_records_of_one_state() {
+        let mut h = Harness::boot(drive_with(&[]));
+        h.passes(100);
+        let single = |h: &mut Harness| ["SETUP?", "SETUP2?", "SETUP3?"].map(|q| h.line(q));
+        let all = |h: &mut Harness| -> Vec<String> {
+            h.line("SETUP ALL?").split_inclusive("\r\n").map(String::from).collect()
+        };
+        // `SETUP3` holds the run time in ms: the one word that moves without a state change
+        let changed =
+            |a: &str, b: &str| a.split(' ').zip(b.split(' ')).filter(|(a, b)| a != b).count();
+        let closed = single(&mut h);
+        let first = all(&mut h);
+        h.line("KEY CH1");
+        let open = single(&mut h);
+        let second = all(&mut h);
+        assert_ne!(closed[1], open[1], "the menu flag of SETUP2? did not change");
+        assert!(changed(&closed[2], &open[2]) > 1, "the menu path of SETUP3? did not change");
+        for (one, three) in [(&closed, &first), (&open, &second)] {
+            assert_eq!(three.len(), 3, "{three:?}");
+            assert_eq!(three[..2], one[..2]);
+            assert!(three[2].starts_with("%SETUP3 "), "{three:?}");
+            assert!(changed(&three[2], &one[2]) <= 1, "{} / {}", three[2], one[2]);
         }
     }
 
