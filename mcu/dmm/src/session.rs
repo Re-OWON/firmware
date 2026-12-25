@@ -131,8 +131,9 @@ type FlagAsk = SetAsk<bool>;
 enum FlagKeys {
     Queued,
     OnLink,
-    /// Sent at this count of `Session::frames`.
-    Sent(u32),
+    /// Sent: the frames left until the chip shows them (`SWITCH_SETTLE_FRAMES` at first, counted
+    /// down by each received frame).
+    Sent(u8),
 }
 
 impl<T> SetAsk<T> {
@@ -140,20 +141,35 @@ impl<T> SetAsk<T> {
         Some(SetAsk { to, keys: FlagKeys::Queued })
     }
 
+    fn counts(&self) -> bool {
+        self.keys != FlagKeys::Sent(0)
+    }
+}
+
+impl FlagKeys {
     /// The idle link takes the waiting plan (`starts`) or finds none.
-    fn link_idle(&mut self, starts: bool, frames: u32) {
-        self.keys = match self.keys {
+    fn link_idle(&mut self, starts: bool) {
+        *self = match *self {
             FlagKeys::Queued if starts => FlagKeys::OnLink,
-            FlagKeys::OnLink => FlagKeys::Sent(frames),
+            FlagKeys::OnLink => FlagKeys::Sent(SWITCH_SETTLE_FRAMES),
             keys => keys,
         };
     }
 
-    fn counts(&self, frames: u32) -> bool {
-        match self.keys {
-            FlagKeys::Sent(at) => frames.wrapping_sub(at) < u32::from(SWITCH_SETTLE_FRAMES),
-            FlagKeys::Queued | FlagKeys::OnLink => true,
+    /// A frame arrived.
+    fn frame_in(&mut self) {
+        if let FlagKeys::Sent(left) = self {
+            *left = left.saturating_sub(1);
         }
+    }
+}
+
+impl Asked {
+    /// The keys of the function and input, REL and auto range asks that are set.
+    fn keys(&mut self) -> impl Iterator<Item = &mut FlagKeys> {
+        let state = self.state.as_mut().map(|s| &mut s.keys);
+        let flags = [&mut self.rel, &mut self.auto].map(|f| f.as_mut().map(|f| &mut f.keys));
+        [state].into_iter().chain(flags).flatten()
     }
 }
 
@@ -260,6 +276,9 @@ impl Session {
     /// Frames received, set directly.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_frames(&mut self, frames: u32) {
+        for _ in 0..frames.wrapping_sub(self.frames).min(u32::from(u8::MAX)) {
+            self.asked.iter_mut().flat_map(Asked::keys).for_each(FlagKeys::frame_in);
+        }
         self.frames = frames;
     }
 
@@ -334,14 +353,13 @@ impl Session {
     }
 
     fn asked_state(&self) -> Option<SetAsk<State>> {
-        self.asked?.state.filter(|s| s.counts(self.frames))
+        self.asked?.state.filter(|s| s.counts())
     }
 
     /// The frames may still show the state from before the keys of the sets: a function switch or
     /// an auto range key waits or has just been sent.
     pub fn sets_settling(&self) -> bool {
-        self.asked_state().is_some()
-            || self.asked.and_then(|a| a.auto).is_some_and(|a| a.counts(self.frames))
+        self.asked_state().is_some() || self.asked.and_then(|a| a.auto).is_some_and(|a| a.counts())
     }
 
     /// The chip's function and input once the keys on their way took effect: a `:DMM` set starts
@@ -362,7 +380,7 @@ impl Session {
     }
 
     fn flag_after_sets(&self, ask: Option<FlagAsk>, shown: bool) -> bool {
-        ask.filter(|a| a.counts(self.frames)).map_or(shown, |a| a.to)
+        ask.filter(|a| a.counts()).map_or(shown, |a| a.to)
     }
 
     /// The keys queued last (`queue_set`) switch REL to `on`.
@@ -508,12 +526,8 @@ impl Session {
         let plan = self.plan.take();
         if let Some(a) = &mut self.asked {
             a.sending = plan.is_some();
-            for ask in [&mut a.rel, &mut a.auto].into_iter().flatten() {
-                ask.link_idle(a.sending, self.frames);
-            }
-            if let Some(ask) = &mut a.state {
-                ask.link_idle(a.sending, self.frames);
-            }
+            let starts = a.sending;
+            a.keys().for_each(|keys| keys.link_idle(starts));
         }
         plan
     }
@@ -557,6 +571,7 @@ impl Session {
         }
         let r = crate::decode(payload)?;
         self.frames = self.frames.wrapping_add(1);
+        self.asked.iter_mut().flat_map(Asked::keys).for_each(FlagKeys::frame_in);
         self.link = Link::Running;
         if matches!(self.note, Some(Note::StartFailed)) {
             self.note = None;
