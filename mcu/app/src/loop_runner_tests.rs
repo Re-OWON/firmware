@@ -897,7 +897,7 @@ mod console_shadow {
             ms,
             stepped,
             active: sh.active(),
-            end: RunEnd::of(&sh.outcome),
+            end: RunEnd::of(sh.outcome()),
             fft_take_on: false,
             held: false,
             console_kept,
@@ -943,7 +943,7 @@ mod console_shadow {
         let mut seen = Vec::new();
         for ms in 2001..4001 {
             pass(&mut sh, ro, &mut l, &mut m, &s, REC, ms);
-            seen.push(sh.outcome);
+            seen.push(*sh.outcome());
         }
         let last = *seen.last().unwrap();
         assert!(
