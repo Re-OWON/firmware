@@ -20,11 +20,7 @@ use crate::user::{ACQ_LP_MAX, SEG_CHOICE_MAX};
 use crate::acq::Sweep;
 
 /// Instrument state as the user sets it (the subset the first trace needs).
-#[derive(Clone, Copy, Debug, Eq, Hash)]
-#[expect(
-    clippy::derived_hash_with_manual_eq,
-    reason = "Hash is derived over all fields; the manual PartialEq (kept out of line, see its doc) compares the same fields, destructured so a new field does not compile until it is compared"
-)]
+#[derive(Clone, Copy, Debug, Eq)]
 pub struct Setup {
     pub ch: [Channel; 2],
     pub bw_limit: [bool; 2],
@@ -110,7 +106,7 @@ impl PartialEq for Setup {
 
 /// `Setup::rec_split`: an optional split in 4 bytes (i32::MIN = none; Option<i32> takes 8,
 /// which the 56 B budget does not hold).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecSplit(i32);
 
 impl RecSplit {
@@ -168,7 +164,7 @@ impl Default for Setup {
 
 /// Two small acquisition choices of `Setup` in one byte (`AcqState` and `Drawn` hold seven copies
 /// of a Setup): the Segments choice in the low three bits, the low-pass above them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegLp(u8);
 
 impl SegLp {
@@ -680,7 +676,7 @@ mod tests {
     #[test]
     fn persist_over_stepped_segments() {
         use crate::chan_math::LaneOwner;
-        use crate::hold::{Feed, Hold, HoldMode, setup_key};
+        use crate::hold::{Feed, Hold, HoldMode};
         use crate::spans::{EMPTY, SPAN_COLS, Span};
         let s = Setup { sweep: Sweep::Normal, seg_lp: SegLp::of_segments(3), ..Setup::default() };
         assert_eq!(s.acq().derive().segments(), 8);
@@ -690,7 +686,7 @@ mod tests {
             let mut fr = [[EMPTY; SPAN_COLS]; 2];
             fr[0] = [Span { top: y, bottom: y }; SPAN_COLS];
             let feed = Feed {
-                key: setup_key(&s),
+                setup: &s,
                 gen,
                 stopped,
                 single: fed_once(&s, held),

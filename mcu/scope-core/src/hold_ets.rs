@@ -13,10 +13,11 @@
 //! records and the rest scattered, so its bins can fill without a phase, and a wrong trace must never be drawn; a starved
 //! entry is coverage's case). Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest filled
 //! neighbours (through the caller's ColumnSpans); else the real-time trace (pixel-identical to Sample).
-//! Clears: a setup_key change, the bin ratio changing, RUN after STOP, ETS_AGE records without lock (= timeout,
+//! Clears: a setup change, the bin ratio changing, RUN after STOP, ETS_AGE records without lock (= timeout,
 //! "ETS?"). STOP freezes the bins and keeps the shown state.
 
 use super::{Hold, SPAN_COLS};
+use crate::start::Setup;
 
 /// Lowest INTERP ratio ETS feeds (below it the real-time trace is close to the samples).
 pub const ETS_MIN_RATIO: u16 = 5;
@@ -51,9 +52,9 @@ impl EtsState {
 
 /// One record's facts for the trigger lane's read (`Hold::ets_read`).
 #[derive(Clone, Copy, Debug)]
-pub struct EtsRun {
-    /// `setup_key` of the record's setup
-    pub key: u32,
+pub struct EtsRun<'a> {
+    /// the setup of the record
+    pub setup: &'a Setup,
     /// RUN/STOP stopped (RecordView::stopped): the bins are frozen, the shown state kept
     pub stopped: bool,
     /// the setup may feed: edge trigger, not Single, not segmented, not 64K, no XY, the display read not paired (Math)
@@ -284,7 +285,7 @@ impl Hold {
         src: EtsSrc<'_>,
         ratio: u16,
         gain: i16,
-        (run, phase): (EtsRun, EtsPhase),
+        (run, phase): (EtsRun<'_>, EtsPhase),
     ) -> bool {
         if self.ets.state == EtsState::Off {
             return false;
@@ -293,11 +294,11 @@ impl Hold {
         if !run.eligible || ratio < ETS_MIN_RATIO || src.x.len() < 8 || self.words(lane).is_none() {
             return false;
         }
-        if run.key != self.tags.key
+        if self.adopt(run.setup)
             || ratio != u16::from(self.ets.ratio)
             || lane as u8 != self.ets.lane
         {
-            (self.tags.key, self.ets.ratio, self.ets.lane) = (run.key, ratio as u8, lane as u8);
+            (self.ets.ratio, self.ets.lane) = (ratio as u8, lane as u8);
             self.ets_clear(EtsState::Fill);
         }
         if run.stopped {
@@ -437,7 +438,11 @@ mod tests {
     extern crate std;
     use std::vec::Vec;
 
-    const RUN: EtsRun = EtsRun { key: 1, stopped: false, eligible: true, gain: [1024; 2] };
+    /// A running record that feeds the bins; one setup per number (its trigger level).
+    fn run_of(level: i32) -> EtsRun<'static> {
+        let setup = Box::leak(Box::new(Setup { trig_level_px: level, ..Setup::default() }));
+        EtsRun { setup, stopped: false, eligible: true, gain: [1024; 2] }
+    }
 
     fn on() -> Hold {
         let mut h = Hold::new();
@@ -491,7 +496,7 @@ mod tests {
             EtsSrc { x, from: 0 },
             ratio,
             1024,
-            (RUN, EtsPhase { skip, place: skip, ok: true }),
+            (run_of(1), EtsPhase { skip, place: skip, ok: true }),
         )
     }
 
@@ -569,15 +574,15 @@ mod tests {
         feed(&mut h, &x, ratio, 5);
         let before = words(&h);
         let cases: [(&str, EtsRun, u16, bool); 4] = [
-            ("stopped", EtsRun { stopped: true, ..RUN }, ratio, true),
+            ("stopped", EtsRun { stopped: true, ..run_of(1) }, ratio, true),
             (
                 "not eligible (Single / not edge / segmented / 64K / XY)",
-                EtsRun { eligible: false, ..RUN },
+                EtsRun { eligible: false, ..run_of(1) },
                 ratio,
                 true,
             ),
-            ("ratio < 5", RUN, 4, true),
-            ("no phase", RUN, ratio, false),
+            ("ratio < 5", run_of(1), 4, true),
+            ("no phase", run_of(1), ratio, false),
         ];
         for (what, run, r, ok) in cases {
             let mut g = on();
@@ -606,7 +611,7 @@ mod tests {
         assert_eq!(h.lane1, l1, "once per trigger-lane read");
     }
 
-    /// Fill -> Lock when every bin is filled with balanced residues; a setup_key change and RUN after STOP
+    /// Fill -> Lock when every bin is filled with balanced residues; a setup change and RUN after STOP
     /// clear the bins; 256 records without lock = Timeout with clear bins; STOP keeps the shown state.
     #[test]
     fn d6_clear_rules_and_states() {
@@ -629,14 +634,14 @@ mod tests {
             EtsSrc { x: &x, from: 0 },
             ratio,
             1024,
-            (EtsRun { stopped: true, ..RUN }, EtsPhase { skip: 3, place: 3, ok: true })
+            (EtsRun { stopped: true, ..run_of(1) }, EtsPhase { skip: 3, place: 3, ok: true })
         ));
         assert_eq!(words(&h), w);
         // RUN after STOP: cleared
         feed(&mut h, &x, ratio, 40);
         assert_eq!(h.ets_state(), EtsState::Fill);
         assert!(h.ets_report().filled < 300);
-        // a setup_key change: cleared
+        // a setup change: cleared
         for k in 0..ratio {
             feed(&mut h, &x, ratio, 40 + k);
         }
@@ -646,7 +651,7 @@ mod tests {
             EtsSrc { x: &x, from: 0 },
             ratio,
             1024,
-            (EtsRun { key: 2, ..RUN }, EtsPhase { skip: 40, place: 40, ok: false }),
+            (run_of(2), EtsPhase { skip: 40, place: 40, ok: false }),
         );
         assert_eq!((h.ets_state(), h.ets_report().filled), (EtsState::Fill, 0));
         // 256 records without lock (one residue only): Timeout, bins clear
@@ -665,7 +670,7 @@ mod tests {
                 EtsSrc { x: &x, from: 0 },
                 ratio,
                 1024,
-                (RUN, EtsPhase { skip: 40, place: 40, ok: false }),
+                (run_of(1), EtsPhase { skip: 40, place: 40, ok: false }),
             );
         }
         assert_eq!(
@@ -681,7 +686,7 @@ mod tests {
             EtsSrc { x: &x, from: 0 },
             ratio,
             1024,
-            (RUN, EtsPhase { skip: 40, place: 40, ok: false }),
+            (run_of(1), EtsPhase { skip: 40, place: 40, ok: false }),
         );
         assert_eq!((g.ets_state(), g.ets_report().filled), (EtsState::Timeout, 0));
         // off: the hold words are Normal's again
@@ -692,7 +697,7 @@ mod tests {
             EtsSrc { x: &x, from: 0 },
             ratio,
             1024,
-            (RUN, EtsPhase { skip: 40, place: 40, ok: true })
+            (run_of(1), EtsPhase { skip: 40, place: 40, ok: true })
         ));
     }
 
@@ -710,7 +715,7 @@ mod tests {
             EtsSrc { x: &x, from: 0 },
             40,
             1024,
-            (RUN, EtsPhase { skip: 80, place: 80, ok: false }),
+            (run_of(1), EtsPhase { skip: 80, place: 80, ok: false }),
         );
         let r = h.ets_report();
         assert_eq!((r.state, r.total, r.fed, r.rejected), (EtsState::Fill, 150, 4, 1));
@@ -950,7 +955,7 @@ mod tests {
                         }
                     }
                     let fed = h.ets.fed;
-                    let lk = h.ets_read(0, EtsSrc { x, from: 0 }, ratio, 1024, (RUN, q));
+                    let lk = h.ets_read(0, EtsSrc { x, from: 0 }, ratio, 1024, (run_of(1), q));
                     if h.ets.state == EtsState::Timeout {
                         hits.fill(0);
                     }

@@ -19,16 +19,18 @@
 //! word is only ever read in the view it was written in; switching the lane-1 owner to or from Trend refills lane 1's
 //! half in place (`set_trend_owner`: no 1200 B temporary).
 //!
-//! Reset rules: a mode change, a Setup change (`setup_key`) and the first running record after a RUN/STOP stop
+//! Reset rules: a mode change, a Setup change (`Hold::adopt`) and the first running record after a RUN/STOP stop
 //! (RUN after STOP). Trend leaving lane 1 is no reset: lane 0's state, the Mask band and the counts stay, lane 1
 //! starts empty (no band: Mask does not test it until the band is taken again; a held record shows its own lane 1);
-//! another trace on lane 1 (CH2 <-> FFT, or an FFT config that draws it another way) restarts lane 1 alone the same way;
+//! another trace on lane 1 (CH2 <-> FFT, an FFT config that draws it another way, or an FFT of
+//! another Math choice) restarts lane 1 alone the same way;
 //! with Acquisition ETS on, a Trend switch in either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal, `take_mask_off` = the menu's "Mask off"); a RUN
 //! after STOP keeps the band and the counts. Frozen on a held record: a STOP-held record (and a Single record
 //! already fed) only shows the state, it never updates it (Mask: never counted).
 
 use crate::chan_math::LaneOwner;
 use crate::measure::Kind;
+use crate::start::Setup;
 
 #[path = "hold_ets.rs"]
 mod ets;
@@ -135,9 +137,9 @@ const NO_RANGE: (i32, i32) = (1, 0);
 
 /// One finished frame's record facts for `Hold::apply`.
 #[derive(Clone, Copy, Debug)]
-pub struct Feed {
-    /// `setup_key` of the frame's setup
-    pub key: u32,
+pub struct Feed<'a> {
+    /// the setup of the frame's record
+    pub setup: &'a Setup,
     /// record generation (fw acquire::record_gen)
     pub gen: u32,
     /// RUN/STOP stopped (RecordView::stopped)
@@ -185,8 +187,8 @@ struct Tags {
     stopped_seen: bool,
     /// the last `apply` only showed the state (held record): a lane-1 redraw does not feed either
     frozen: bool,
-    /// `setup_key` of the fed frames
-    key: u32,
+    /// the setup of the fed frames without its held split (`Hold::adopt`); None = no frame yet
+    setup: Option<Setup>,
     /// record generation of the last fed frame (Single: fed once)
     fed_gen: u32,
     /// Persist: start of the newer generation (a multiple of PERSIST_GEN_MS after the first fed frame)
@@ -223,7 +225,7 @@ impl Tags {
             fresh: true,
             stopped_seen: false,
             frozen: false,
-            key: 0,
+            setup: None,
             fed_gen: 0,
             gen_start_ms: 0,
             last_ms: 0,
@@ -498,8 +500,7 @@ impl Hold {
             self.mask_apply(frame, feed);
             return;
         }
-        if feed.key != self.tags.key {
-            self.tags.key = feed.key;
+        if self.adopt(feed.setup) {
             self.reset();
         }
         if feed.stopped {
@@ -540,6 +541,23 @@ impl Hold {
         }
     }
 
+    /// `setup` is the setup of the held state from now on; returns whether it is another one. The
+    /// held split does not count: STOP sets it, the user does not.
+    #[cfg_attr(target_os = "none", optimize(size))] // once per finished frame / ETS record
+    #[inline(never)] // three callers
+    fn adopt(&mut self, setup: &Setup) -> bool {
+        let setup = Some(setup.without_rec_split());
+        let another = setup != self.tags.setup;
+        self.tags.setup = setup;
+        another
+    }
+
+    /// The signal of the FFT trace changed under the same view (another Math choice): the next FFT
+    /// frame is another trace than the held one (`own_lane1`). A lane 1 of CH2 or Trend goes on.
+    pub fn new_fft_signal(&mut self) {
+        self.tags.fft_fed = 0;
+    }
+
     /// Lane 1 is drawn as another trace than the held one (another owner, or the FFT trace drawn another way): its
     /// state starts empty, also while frozen (a held record then shows its own lane 1). Lane 0 keeps its state; the Trend
     /// ring is not the hold's.
@@ -571,7 +589,7 @@ impl Hold {
     /// outside its band column (an empty band column = any drawn span fails); undrawn columns are ignored.
     fn mask_apply(&mut self, frame: &Frame, feed: Feed) {
         if self.tags.fresh {
-            self.tags.key = feed.key;
+            self.adopt(feed.setup);
             self.tags.stopped_seen = feed.stopped;
             (self.tags.fresh, self.tags.fed_gen, self.tags.mask_lane1) =
                 (false, feed.gen, feed.lane1);
@@ -584,7 +602,7 @@ impl Hold {
             });
             return;
         }
-        if feed.key != self.tags.key {
+        if self.adopt(feed.setup) {
             self.tags.mode = HoldMode::Normal;
             self.tags.mask_off = true;
             self.reset();
@@ -740,55 +758,6 @@ fn feed_lane(mode: HoldMode, words: &mut [u32; SPAN_COLS], lane: &[Span; SPAN_CO
             }
         };
     }
-}
-
-/// A fingerprint of `s` for the Setup-change reset: FNV-1a over its derived `Hash` with `rec_split`
-/// cleared (STOP sets the held split, which is not a user change); an integer (a field, an enum
-/// discriminant, a length) is one FNV step of its value as a word (u64: two), not one per byte (a
-/// step per byte of each discriminant's 4 bytes grows the code). Each step is a bijection of the
-/// state, so a change of one field always changes the key. No formatting code (the memory.x cold
-/// list keeps core::fmt out of fast flash).
-/// HYPOTHESIS: no 32-bit collision between two successive setups; a Setup change that misses its
-/// reset shows it wrong.
-#[cfg_attr(target_os = "none", optimize(size))] // once per finished frame / ETS record; size over speed
-pub fn setup_key(s: &crate::start::Setup) -> u32 {
-    use core::hash::{Hash, Hasher};
-    struct Fnv(u32);
-    impl Fnv {
-        fn word(&mut self, v: u32) {
-            self.0 = (self.0 ^ v).wrapping_mul(0x0100_0193);
-        }
-    }
-    impl Hasher for Fnv {
-        fn write(&mut self, bytes: &[u8]) {
-            for &b in bytes {
-                self.word(u32::from(b));
-            }
-        }
-        fn write_u8(&mut self, i: u8) {
-            self.word(u32::from(i));
-        }
-        fn write_u16(&mut self, i: u16) {
-            self.word(u32::from(i));
-        }
-        fn write_u32(&mut self, i: u32) {
-            self.word(i);
-        }
-        fn write_u64(&mut self, i: u64) {
-            self.word(i as u32);
-            self.word((i >> 32) as u32);
-        }
-        // discriminants (isize) and lengths: < 2^32 (the host's upper half is not hashed)
-        fn write_usize(&mut self, i: usize) {
-            self.word(i as u32);
-        }
-        fn finish(&self) -> u64 {
-            u64::from(self.0)
-        }
-    }
-    let mut h = Fnv(0x811C_9DC5);
-    s.without_rec_split().hash(&mut h);
-    h.0
 }
 
 #[cfg(test)]

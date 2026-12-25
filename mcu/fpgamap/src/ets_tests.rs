@@ -8,11 +8,14 @@ use super::lane2_tests::fifo;
 use super::*;
 use crate::acq::{Acq, AcqMode, Depth, TIMEBASES};
 use crate::hold::{EtsRun, EtsState, Hold};
+use crate::start::Setup;
 use crate::take::Partial;
 use crate::window::Window;
 use std::vec::Vec;
 
-const RUN: EtsRun = EtsRun { key: 7, stopped: false, eligible: true, gain: [1024; 2] };
+fn run_of(setup: &Setup) -> EtsRun<'_> {
+    EtsRun { setup, stopped: false, eligible: true, gain: [1024; 2] }
+}
 const EDGE: trig_align::Edge = trig_align::Edge { level: 0, falling: false };
 const BOTH: [bool; 2] = [true, true];
 
@@ -159,7 +162,7 @@ fn feed(
     for i in 0..records {
         let rec = Rec { acq, win, sig, frac: frac(i) };
         let (sample, skip_s, log_s) = rec.read(None);
-        let (ets, skip_e, log_e) = rec.read(Some((&mut hold, RUN)));
+        let (ets, skip_e, log_e) = rec.read(Some((&mut hold, run_of(&Setup::default()))));
         assert_eq!(skip_e, skip_s, "record {i}: same skip");
         assert!(log_e == log_s, "record {i}: the ETS read's bus log equals Sample's");
         let st = hold.ets_state();
@@ -241,7 +244,7 @@ fn d10a_locked_50mhz_sine_at_125msas_within_2_codes_lanczos_not() {
     let (mut worst_rt, mut worst_ets) = (0.0f64, 0.0f64);
     for i in 0..1200 {
         let rec = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() };
-        let (_, skip, _) = rec.read(Some((&mut hold, RUN)));
+        let (_, skip, _) = rec.read(Some((&mut hold, run_of(&Setup::default()))));
         let place = f64::from(skip) / f64::from(ratio) + 3.0 - rec.t0();
         // the real-time frame against its own record (phase-0 outputs = the samples: the placement convention)
         let rt = rec.realtime(0, skip);
@@ -313,7 +316,7 @@ fn lock_by_coverage() {
             let mut hold = ets_on();
             for _ in 0..40 {
                 let rec = Rec { acq: &acq, win: &win, sig: &sine, frac: rng.next() };
-                rec.read(Some((&mut hold, RUN)));
+                rec.read(Some((&mut hold, run_of(&Setup::default()))));
                 if hold.ets_state() == EtsState::Lock {
                     locked += 1;
                     assert!(hold.ets_report().fed <= 40);
@@ -336,7 +339,7 @@ fn lock_by_coverage() {
         let mut first = None;
         for i in 0..400 {
             let rec = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() };
-            rec.read(Some((&mut hold, RUN)));
+            rec.read(Some((&mut hold, run_of(&Setup::default()))));
             if hold.ets_state() == EtsState::Lock {
                 first = Some(i);
                 break;
@@ -418,7 +421,7 @@ fn lockloss_f5ets_sine_residue_classes_uniform_phase() {
         let mut hold = ets_on();
         for i in 0..4000 {
             let rec = Rec { acq: &acq, win: &win, sig: &sig, frac: rng.next() };
-            rec.read(Some((&mut hold, RUN)));
+            rec.read(Some((&mut hold, run_of(&Setup::default()))));
             let r = hold.ets_report();
             if i % 200 == 199 {
                 for (a, b) in hist.iter_mut().zip(r.hist) {
@@ -485,7 +488,8 @@ fn f5ets_residual_comes_from_the_gain_rounding() {
     let cycles = 27_067_795.582388 / 125e6;
     // `read` = the gain row the read-out is told (`EtsRun::gain`; 1024 = identity, the stored codes read as they are)
     let residual = |gain: i32, half: i32, read: i16| {
-        let run = EtsRun { gain: [read; 2], ..RUN };
+        let setup = Setup::default();
+        let run = EtsRun { gain: [read; 2], ..run_of(&setup) };
         let amp = 25.5 * 1024.0 / f64::from(gain);
         let sig = move |u: f64| {
             let adc =
