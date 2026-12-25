@@ -3,7 +3,7 @@
 use super::{App, Command, Ports};
 use crate::controls::{
     self, Chord, Means, RemoteEvent, arrow_of, chord_of_key, fft_item_store, fft_key,
-    fft_math_guard, focus, source_extremes, trigger_center,
+    fft_math_guard, focus, source_extremes,
 };
 use core::fmt;
 use fpgamap::fft::Fft;
@@ -82,10 +82,10 @@ impl App {
         }
     }
 
-    /// The Up+Down chord in the Trigger focus: the level to the middle of the source's record now;
-    /// none yet while the acquisition runs (the single Up / Down just before restarted it) = centre
-    /// on the next record (`CentreWait::pending`); source off / nothing running = red "No signal"
-    /// on the note line.
+    /// Trigger Center, the menu item and the Up+Down chord in the Trigger focus alike: the level to
+    /// the middle of the source's record now; none yet while the acquisition runs (a level step
+    /// before the chord, or a setting before the item, restarted it) = centre on the next record
+    /// (`CentreWait::pending`); source off / nothing running = red "No signal" on the note line.
     pub(crate) fn trigger_centre_chord<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -131,6 +131,7 @@ impl App {
         match tick {
             CentreTick::Centred(true) => {
                 self.restart_with(ports);
+                self.show_start_note(note, ms);
                 restarted = true;
             }
             CentreTick::NoSignal => {
@@ -173,9 +174,7 @@ impl App {
         let (did, autoset_ended) = self.run_key(ports, &k, changed);
         let redraw =
             menu_redraw || moved || fft_moved || changed || did != KeyDid::Nothing || autoset_ended;
-        if let Some(message) = self.take_start_note() {
-            note.show(ms, message);
-        }
+        self.show_start_note(note, ms);
         AfterMenu { redraw, did }
     }
 
@@ -230,10 +229,7 @@ impl App {
                 }
                 false
             }
-            Event::Do(Act::TriggerCenter) => {
-                let shown = self.acq_setup.unwrap_or(*self.user);
-                trigger_center(&mut self.user, &shown, menu, &self.meas_last, means)
-            }
+            Event::Do(Act::TriggerCenter) => self.trigger_centre_chord(ports, note, k.ms),
             // one forced trigger of the running acquisition (manual: mainly Normal / Single)
             Event::Do(Act::Force) => {
                 let _ = self.apply(Command::Force, ports);
@@ -265,9 +261,9 @@ impl App {
         }
     }
 
-    /// AUTO starts the autoset passes; any other key ends a running autoset (`autoset_end_key`),
-    /// and
-    /// RUN/STOP then holds or resumes a started acquisition. Both act only when the menu ignored
+    /// AUTO starts the autoset passes; any other key ends a running autoset (`autoset_end_key`).
+    /// RUN/STOP holds or resumes a started acquisition; during an autoset it holds the record of
+    /// the pass (`run_stop_shown`). Both act only when the menu ignored
     /// them. Returns what the key did and whether the end of an autoset restarted the acquisition.
     #[inline(always)] // one caller, whose key path fw/memory.x puts in slow flash
     fn run_key<P: Ports>(&mut self, ports: &mut P, k: &ScopeKey, changed: bool) -> (KeyDid, bool) {
@@ -276,11 +272,12 @@ impl App {
             let begun = self.apply(Command::Autoset { ms: k.ms }, ports).is_ok();
             return (if begun { KeyDid::Autoset } else { KeyDid::Nothing }, false);
         }
-        let ended = self.autoset_end_key(ports, changed);
-        let toggled = k.press.key == Key::RunStop
-            && ignored
-            && self.apply(Command::RunStopToggle, ports) == Ok(true);
-        (if toggled { KeyDid::RunStop } else { KeyDid::Nothing }, ended)
+        if k.press.key == Key::RunStop && ignored {
+            self.autoset = None;
+            let toggled = self.apply(Command::RunStopToggle, ports) == Ok(true);
+            return (if toggled { KeyDid::RunStop } else { KeyDid::Nothing }, false);
+        }
+        (KeyDid::Nothing, self.autoset_end_key(ports, changed))
     }
 
     /// The console's FFT view (FFT / FFT view: `fft_view_store`) applied as a menu change: the menu

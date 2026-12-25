@@ -152,7 +152,7 @@ fn tasks_steps(
     }
     let stepped = {
         let (app, mut ports) = acq.app_view(&mut *fpga);
-        app.autoset_step(&mut ports, ms)
+        app.autoset_step(&mut ports, &mut ui.note, ms)
     };
     if stepped {
         ui.redraw.request();

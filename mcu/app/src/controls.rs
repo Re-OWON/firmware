@@ -22,7 +22,7 @@ use fpgamap::measure::Update;
 use fpgamap::num::{div_i128, div_round_i128};
 use fpgamap::start::Setup;
 use fpgamap::window::{COLS, DIVS, FS, Window};
-use ui::menu::{Act, Key, Menu, UserSettings};
+use ui::menu::{Key, Menu, UserSettings};
 
 /// Pixels per press of a position / level key (0.2 div; see the module text).
 pub const STEP_PX: i32 = 5;
@@ -483,25 +483,6 @@ pub fn source_extremes(
         div_round_i128(i128::from(i32::from(e) - from) * a, b) as i32 + level_ref(user, means)
     };
     Some((row(u.min), row(u.max)))
-}
-
-/// Trigger Center (menu item and the Up+Down chord in the Trigger focus): the level to the middle of the trigger source's
-/// last record extremes (the take's min / max); "No signal" note when the source is off or nothing was acquired.
-#[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
-pub fn trigger_center(
-    user: &mut Setup,
-    shown: &Setup,
-    menu: &mut Menu,
-    meas_last: &[Option<Update>; 2],
-    means: Means,
-) -> bool {
-    match source_extremes(user, shown, meas_last, means) {
-        Some((min, max)) => trig_centre(user, min, max, means),
-        None => {
-            menu.set_note(Act::TriggerCenter, "No signal");
-            false
-        }
-    }
 }
 
 #[cfg(test)]

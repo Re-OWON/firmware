@@ -122,9 +122,7 @@ fn recall_setup(
     }
     let (app, mut ports) = acq.app_view(&mut *fpga);
     let _ = app.apply(app::command::Command::Recall(user), &mut ports);
-    if let Some(message) = app.take_start_note() {
-        ui.note.show(ms, message);
-    }
+    app.show_start_note(&mut ui.note, ms);
 }
 
 pub(crate) use app::controls::focus;

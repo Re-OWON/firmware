@@ -4,6 +4,7 @@
 use crate::command::{App, Ports};
 use crate::controls::menu_choices;
 use crate::timers::reached;
+use ui::note::Note;
 
 /// A running AUTO key autoset: the model and the ms its pass reads the settled measure results.
 pub struct AutosetRun {
@@ -41,9 +42,11 @@ impl App {
     /// fresh measure updates): the latest measure results into the model, restart with its next
     /// Setup; the final one becomes the user Setup and its trigger choices go into the settings
     /// (`UserSettings::set_trigger`), from which the Setup's menu fields are derived again
-    /// (`put_choices`). Nothing measured (no channel on) = back to the user Setup.
-    /// true = it restarted (redraw).
-    pub fn autoset_step<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
+    /// (`put_choices`). Nothing measured (no channel on) = back to the user Setup. A refused start
+    /// ends the run with its reason on the note line and leaves the user Setup and the settings as
+    /// they were.
+    /// true = it restarted or ended (redraw).
+    pub fn autoset_step<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
         let (Some(r), Some(setup)) = (self.autoset.as_mut(), self.acq_setup) else {
             self.autoset = None;
             return false;
@@ -61,6 +64,7 @@ impl App {
             // nothing measured (no channel on): end without touching the user's setup.
             self.autoset = None;
             self.restart_user(ports);
+            self.show_start_note(note, ms);
             return true;
         }
         let (next, done) = match r.model.step(&setup, m) {
@@ -70,13 +74,16 @@ impl App {
         r.due_ms = ms.wrapping_add(fpgamap::autoset::fresh_ms(&next));
         r.updates = 0;
         self.restart(ports, next);
-        if done || self.acq_setup.is_none() {
+        let refused = self.acq_setup.is_none();
+        if done || refused {
             self.autoset = None;
-            if done {
-                self.settings.set_trigger(next.trig_source, next.slope, next.sweep, next.trig_ac);
-                *self.user = next;
-                fpgamap::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));
-            }
+        }
+        if refused {
+            self.show_start_note(note, ms);
+        } else if done {
+            self.settings.set_trigger(next.trig_source, next.slope, next.sweep, next.trig_ac);
+            *self.user = next;
+            fpgamap::user::put_choices(&mut self.user, &menu_choices(&self.settings, ports));
         }
         true
     }
