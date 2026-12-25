@@ -368,3 +368,25 @@ fn a_refused_command_stages_nothing() {
     assert!(u.scpi(":SYSTem:ERRor?").starts_with("-223,"));
     assert!(u.app.settings.acq_on()[1] && u.app.user.ch[1].on);
 }
+
+/// `*RST` behind a queue without room: the whole reset, also of what the message itself changed.
+#[test]
+fn rst_behind_a_full_queue_resets_everything() {
+    let mut u = Unit::boot();
+    let fresh = (*u.app.user, u.app.gen.f_uhz(), u.app.settings.values());
+    u.scpi(":CH1:COUPling AC;:CH1:SCALe 5;:FUNCtion:FREQuency 12345;:RUNNing STOP;:MODe DMM");
+    assert_ne!((*u.app.user, u.app.gen.f_uhz()), (fresh.0, fresh.1));
+    let fill = [":RUNNing RUN;:RUNNing STOP"; crate::scpi_tree::PENDING / 2].join(";");
+    u.scpi(&format!("{fill};*RST"));
+    assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"));
+    assert_eq!((*u.app.user, u.app.gen.f_uhz(), u.app.settings.values()), fresh);
+    assert_eq!((u.scpi(":MODe?").as_str(), u.scpi(":RUNNing?").as_str()), ("OSC", "RUN"));
+}
+
+/// The kept display preference a message sets ahead of its `*RST` stays set; its other changes go.
+#[test]
+fn rst_keeps_the_display_choice_of_its_own_message() {
+    let mut u = Unit::boot();
+    u.scpi(":DISPlay:BACKlighttime 60;:CH1:COUPling AC;:RUNNing STOP;*RST");
+    assert_eq!(u.scpi(":DISPlay:BACKlighttime?;:CH1:COUPling?;:RUNNing?"), "60s;DC;RUN");
+}
