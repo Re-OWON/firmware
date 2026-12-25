@@ -114,7 +114,7 @@ impl App {
             (*self.gen, self.gen_ui) = (before, ui_before);
             return Err(scpi::Error::SETTINGS_CONFLICT);
         }
-        self.note_type(&before, false);
+        self.gen_edited(&before, false);
         Ok(())
     }
 
@@ -146,16 +146,29 @@ impl App {
         next: GenSettings,
     ) -> Result<(), scpi::Error> {
         let before = *self.gen;
-        if load_gate(ports.arb_loading(), &before, &next) == LoadGate::Refuse {
+        let result = self.gen_put(ports, &before, next);
+        self.gen_edited(&before, false);
+        result
+    }
+
+    /// The settings `before` become `next` and the generator follows (`gen_change`, a step of the
+    /// Bode sweep: no edit of the user).
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: a remote command, a sweep point
+    pub(crate) fn gen_put<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        before: &GenSettings,
+        next: GenSettings,
+    ) -> Result<(), scpi::Error> {
+        if load_gate(ports.arb_loading(), before, &next) == LoadGate::Refuse {
             // a file load runs: settings-only writes wait
             return Err(scpi::Error::SETTINGS_CONFLICT);
         }
         *self.gen = next;
         // a changed mode / sweep stop / FM deviation moves the amplitude limit
         self.gen.reclamp_levels();
-        self.note_type(&before, false);
         self.gen_ui.clamp_sel(&self.gen);
-        let result = gen_write(ports, &before, &self.gen);
+        let result = gen_write(ports, before, &self.gen);
         match gen_result(&mut self.gen, &mut self.gen_ui, result) {
             Some(e) => Err(e),
             None => Ok(()),
@@ -183,7 +196,7 @@ impl App {
                     self.gen_ui.set_note(GenNote::Busy);
                     return true;
                 }
-                self.note_type(&before, true);
+                self.gen_edited(&before, true);
                 gen_write(ports, &before, &self.gen)
             }
         };
@@ -214,8 +227,10 @@ impl App {
     }
 
     /// The (kind, Type) the last change left (a file selection that fails goes back to it), with
-    /// what it cut; `by_key` = a generator key made the change.
-    fn note_type(&mut self, before: &GenSettings, by_key: bool) {
+    /// what it cut; `by_key` = a generator key made the change. A running Bode sweep keeps what the
+    /// edit set.
+    fn gen_edited(&mut self, before: &GenSettings, by_key: bool) {
+        self.bode.edited(before, &self.gen);
         if before.type_pair() != self.gen.type_pair() {
             self.arb_prev = before.type_pair();
             self.arb_cut = TypeCut::new(before, &self.gen);

@@ -195,11 +195,11 @@ impl GenSettings {
             }
             Field::Rise => {
                 self.rise_ns = v.clamp(0, self.edge_max_ns()) as u32;
-                self.reclamp_other_edge(true);
+                self.fall_ns = self.beside_edge(self.rise_ns, self.fall_ns);
             }
             Field::Fall => {
                 self.fall_ns = v.clamp(0, self.edge_max_ns()) as u32;
-                self.reclamp_other_edge(false);
+                self.rise_ns = self.beside_edge(self.fall_ns, self.rise_ns);
             }
             Field::Type => {
                 self.arb = v.rem_euclid(TYPE_COUNT as i64) as u8;
@@ -212,5 +212,118 @@ impl GenSettings {
             Field::HighZ => {}
         }
         true
+    }
+
+    /// The user turned the settings with the values `point` into these while a sweep steps the
+    /// frequency: a value the edit set goes into `kept`, what the end of the sweep gives back
+    /// (`give_back`). A value that only follows the edit (a new Duty cuts the edges, an edge the
+    /// other one, a new shape the frequency) leaves `kept` alone: it is what the limits of these
+    /// settings make of `point`. `kept` is not cut here, a later edit may make the room again.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn keep_edit(&self, kept: &mut FreqDependent, point: &FreqDependent) {
+        if self.f_uhz != point.f_uhz.min(self.shape().max_uhz()) {
+            (kept.f_uhz, kept.period_ns) = (self.f_uhz, self.period_ns);
+        }
+        let now = &self.modulation;
+        let mut follow = *self;
+
+        follow.set_mod(ModField::Dev, i64::from(point.dev_hz));
+        if now.dev_hz() != follow.modulation.dev_hz() {
+            kept.dev_hz = now.dev_hz();
+        }
+        // the count first: a longer burst lifts the period
+        follow.set_mod(ModField::Cycles, i64::from(point.count));
+        follow.set_mod(ModField::Period, i64::from(point.burst_us));
+        if now.count() != follow.modulation.count() {
+            kept.count = now.count();
+            follow.set_mod(ModField::Cycles, i64::from(now.count()));
+        }
+        if now.burst_period_us() != follow.modulation.burst_period_us() {
+            kept.burst_us = now.burst_period_us();
+        }
+
+        (follow.rise_ns, follow.fall_ns) = (point.rise_ns, point.fall_ns);
+        follow.reclamp_edges();
+        let (rise, fall) = (follow.rise_ns, follow.fall_ns);
+        let rise_set = self.rise_ns != rise && self.rise_ns != self.beside_edge(self.fall_ns, rise);
+        let fall_set = self.fall_ns != fall && self.fall_ns != self.beside_edge(self.rise_ns, fall);
+        if rise_set {
+            kept.rise_ns = self.rise_ns;
+        }
+        if fall_set {
+            kept.fall_ns = self.fall_ns;
+        }
+        kept.edge_set = match (rise_set, fall_set) {
+            (true, false) => Some(Edge::Rise),
+            (false, true) => Some(Edge::Fall),
+            (true, true) => None,
+            (false, false) => kept.edge_set,
+        };
+
+        follow.modulation = self.modulation; // the amplitude limit is that of the mode now
+        (follow.hi_mv, follow.lo_mv) = (point.hi_mv, point.lo_mv);
+        follow.reclamp_levels();
+        self.keep_levels(kept, follow);
+    }
+
+    /// The levels of `keep_edit`: `follow` holds what the limits make of the point's. A new Offset
+    /// keeps the amplitude of `kept`, a new amplitude its centre, a new High or Low the other
+    /// level.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    fn keep_levels(&self, kept: &mut FreqDependent, mut follow: GenSettings) {
+        if (self.hi_mv, self.lo_mv) == (follow.hi_mv, follow.lo_mv) {
+            return;
+        }
+        let (ampl, centre) = (kept.hi_mv - kept.lo_mv, kept.hi_mv + kept.lo_mv);
+        let (hi, lo) = (follow.hi_mv, follow.lo_mv);
+        let (ampl, centre) = if self.ampl() == follow.ampl() {
+            (ampl, self.centre())
+        } else if follow.set(Field::Ampl, i64::from(self.ampl()))
+            && (self.hi_mv, self.lo_mv) == (follow.hi_mv, follow.lo_mv)
+        {
+            (self.ampl(), centre)
+        } else {
+            if self.hi_mv != hi {
+                kept.hi_mv = self.hi_mv;
+            }
+            if self.lo_mv != lo {
+                kept.lo_mv = self.lo_mv;
+            }
+            return;
+        };
+        let hi = (Self::centre_for(centre, ampl) + ampl) / 2;
+        (kept.hi_mv, kept.lo_mv) = (hi, hi - ampl);
+    }
+
+    /// The end of a sweep: the frequency and the values its steps cut become those of `kept`, cut
+    /// to what the shape and the carrier allow now (`set` Freq). The edge the user set stays, the
+    /// other one gives way.
+    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
+    pub fn give_back(&mut self, kept: &FreqDependent) {
+        (self.f_uhz, self.period_ns) = (kept.f_uhz, kept.period_ns);
+        if self.f_uhz > self.shape().max_uhz() {
+            self.set(Field::Freq, self.f_uhz as i64);
+        }
+        let (rise, fall) = (i64::from(kept.rise_ns), i64::from(kept.fall_ns));
+        match kept.edge_set {
+            None => {
+                (self.rise_ns, self.fall_ns) = (kept.rise_ns, kept.fall_ns);
+                self.reclamp_edges();
+            }
+            Some(Edge::Rise) => {
+                self.set(Field::Fall, fall);
+                self.set(Field::Rise, rise);
+            }
+            Some(Edge::Fall) => {
+                self.set(Field::Rise, rise);
+                self.set(Field::Fall, fall);
+            }
+        }
+        // the count first: a longer burst needs the longer period it allows
+        self.set_mod(ModField::Cycles, i64::from(kept.count));
+        self.set_mod(ModField::Period, i64::from(kept.burst_us));
+        self.set_mod(ModField::Dev, i64::from(kept.dev_hz));
+        (self.hi_mv, self.lo_mv) = (kept.hi_mv, kept.lo_mv);
+        self.reclamp_levels(); // the amplitude limit depends on the frequency
     }
 }

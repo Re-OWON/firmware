@@ -135,6 +135,15 @@ pub struct FreqDependent {
     count: u16,
     burst_us: u32,
     dev_hz: u32,
+    /// The edge the user set last while the sweep ran: the other one gives way to it.
+    edge_set: Option<Edge>,
+}
+
+/// An edge of the pulse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Edge {
+    Rise,
+    Fall,
 }
 
 impl FreqDependent {
@@ -149,27 +158,7 @@ impl FreqDependent {
             count: 0,
             burst_us: 0,
             dev_hz: 0,
-        }
-    }
-
-    /// A step of a sweep (`bode::Sweep::adopt_user_changes`): what the user changed since `written`
-    /// (the sweep's last write) becomes the value `self` (the one from before Go) holds for the
-    /// end.
-    pub fn adopt_changes(&mut self, written: &FreqDependent, now: &FreqDependent) {
-        if now.rise_ns != written.rise_ns {
-            self.rise_ns = now.rise_ns;
-        }
-        if now.fall_ns != written.fall_ns {
-            self.fall_ns = now.fall_ns;
-        }
-        if (now.hi_mv, now.lo_mv) != (written.hi_mv, written.lo_mv) {
-            (self.hi_mv, self.lo_mv) = (now.hi_mv, now.lo_mv);
-        }
-        if (now.count, now.burst_us) != (written.count, written.burst_us) {
-            (self.count, self.burst_us) = (now.count, now.burst_us);
-        }
-        if now.dev_hz != written.dev_hz {
-            self.dev_hz = now.dev_hz;
+            edge_set: None,
         }
     }
 }
@@ -505,17 +494,12 @@ impl GenSettings {
         (self.rise_ns, self.fall_ns) = (share(rise), share(fall));
     }
 
-    /// An edge was set: the other one gives way to what the room leaves it (the edge set last is
-    /// the one the caller meant, so a SCPI message or a recall that sets Duty, Rise, Fall in any
-    /// order ends on its values when they fit).
-    fn reclamp_other_edge(&mut self, set_rise: bool) {
-        let room = self.edge_room_ns();
-        let (set, other) = if set_rise {
-            (self.rise_ns, &mut self.fall_ns)
-        } else {
-            (self.fall_ns, &mut self.rise_ns)
-        };
-        *other = (*other).min(room.saturating_sub(u64::from(set)).min(u64::from(u32::MAX)) as u32);
+    /// What an edge of `edge_ns` leaves of the other one, `other_ns` (the edge set last is the one
+    /// the caller meant, so a SCPI message or a recall that sets Duty, Rise, Fall in any order ends
+    /// on its values when they fit).
+    fn beside_edge(&self, edge_ns: u32, other_ns: u32) -> u32 {
+        let left = self.edge_room_ns().saturating_sub(u64::from(edge_ns));
+        u64::from(other_ns).min(left) as u32
     }
 
     /// Invariant: the burst count fits the carrier (`burst_max_count`) and the burst period is >= its carrier-derived
@@ -624,68 +608,25 @@ impl GenSettings {
             count: self.modulation.count(),
             burst_us: self.modulation.burst_period_us(),
             dev_hz: self.modulation.dev_hz(),
+            edge_set: None,
         }
-    }
-
-    /// The end of a sweep (`bode::Sweep::give_back`): the frequency and the values its steps
-    /// clamped go back to `before` (as at Go), each unless it differs from `written` (the sweep's
-    /// last write): then the user changed it, and it stays. What results is clamped as a
-    /// frequency write clamps (`set` Freq): the shape's limit (the user may have changed the shape
-    /// during the sweep), the edges, the burst, F2 and the levels.
-    pub fn give_back_freq_dependent(&mut self, before: &FreqDependent, written: &FreqDependent) {
-        let now = self.freq_dependent();
-        if now.f_uhz == written.f_uhz {
-            if before.f_uhz > self.shape().max_uhz() {
-                self.set(Field::Freq, before.f_uhz as i64);
-            } else {
-                (self.f_uhz, self.period_ns) = (before.f_uhz, before.period_ns);
-            }
-        }
-        if now.rise_ns == written.rise_ns {
-            self.rise_ns = before.rise_ns;
-        }
-        if now.fall_ns == written.fall_ns {
-            self.fall_ns = before.fall_ns;
-        }
-        if (now.hi_mv, now.lo_mv) == (written.hi_mv, written.lo_mv) {
-            (self.hi_mv, self.lo_mv) = (before.hi_mv, before.lo_mv);
-        }
-        if (now.count, now.burst_us) == (written.count, written.burst_us) {
-            // the count first: a longer burst needs the longer period it allows
-            self.modulation.set(ModField::Cycles, i64::from(before.count), self.f_uhz);
-            self.modulation.set(ModField::Period, i64::from(before.burst_us), self.f_uhz);
-        }
-        if now.dev_hz == written.dev_hz {
-            self.modulation.set_dev_hz(before.dev_hz);
-        }
-        self.reclamp_edges();
-        self.reclamp_burst_period(); // a count the user set stays, cut to the carrier
-        self.reclamp_f2();
-        self.reclamp_levels(); // the amplitude limit depends on the frequency
     }
 
     /// The saved form (layout: `GEN_SAVED_LEN`). The shape is the `Kind::ALL` index, so a later kind (an index this
     /// build does not know) restores as the power-up shape instead of rejecting the block.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: per pass in the saver's note, never per sample
     pub fn saved_bytes(&self) -> GenSaved {
-        self.saved_bytes_with(&self.freq_dependent())
-    }
-
-    /// The saved form with the frequency-dependent values of `k` instead of the own (a record
-    /// written while a sweep steps the frequency holds those from before Go).
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: the saver's note, never per sample
-    pub fn saved_bytes_with(&self, k: &FreqDependent) -> GenSaved {
         let mut b = [0u8; GEN_SAVED_LEN];
         b[0] = self.kind.index();
         b[1] = self.arb;
-        b[2..10].copy_from_slice(&k.f_uhz.to_le_bytes());
-        b[10..18].copy_from_slice(&k.period_ns.to_le_bytes());
-        b[18..22].copy_from_slice(&k.hi_mv.to_le_bytes());
-        b[22..26].copy_from_slice(&k.lo_mv.to_le_bytes());
+        b[2..10].copy_from_slice(&self.f_uhz.to_le_bytes());
+        b[10..18].copy_from_slice(&self.period_ns.to_le_bytes());
+        b[18..22].copy_from_slice(&self.hi_mv.to_le_bytes());
+        b[22..26].copy_from_slice(&self.lo_mv.to_le_bytes());
         b[26..28].copy_from_slice(&self.symmetry.to_le_bytes());
         b[28..30].copy_from_slice(&self.duty.to_le_bytes());
-        b[30..34].copy_from_slice(&k.rise_ns.to_le_bytes());
-        b[34..38].copy_from_slice(&k.fall_ns.to_le_bytes());
+        b[30..34].copy_from_slice(&self.rise_ns.to_le_bytes());
+        b[34..38].copy_from_slice(&self.fall_ns.to_le_bytes());
         b[38..40].copy_from_slice(&self.ohm.to_le_bytes());
         b[40] = u8::from(self.high_z);
         b
@@ -1769,11 +1710,12 @@ mod tests {
     /// The end of a sweep as the bode sweep runs it: `g` at Go, one write of `point_uhz`, then
     /// `user` changes (after the last write), then the give-back.
     fn sweep_then_user(g: &mut GenSettings, point_uhz: i64, user: impl FnOnce(&mut GenSettings)) {
-        let before = g.freq_dependent();
+        let mut kept = g.freq_dependent();
         g.set(Field::Freq, point_uhz);
-        let written = g.freq_dependent();
+        let point = g.freq_dependent();
         user(g);
-        g.give_back_freq_dependent(&before, &written);
+        g.keep_edit(&mut kept, &point);
+        g.give_back(&kept);
     }
 
     /// An edge the user set at the sweep's low frequency is cut to the period given back.
@@ -1799,6 +1741,48 @@ mod tests {
         assert_eq!(g.kind, Kind::Ramp);
         assert!(g.f_uhz() <= g.shape().max_uhz(), "{} uHz on a Ramp", g.f_uhz());
         assert_eq!(g.period_ns, div_round_u(gen::NS_X_UHZ, g.f_uhz()));
+    }
+
+    /// A shape selected at a point above its limit cuts the point, not the frequency from before Go.
+    #[test]
+    fn a_shape_selected_above_its_limit_keeps_the_frequency_from_before_go() {
+        let mut g = GenSettings::new(); // Sine 1 kHz
+        sweep_then_user(&mut g, 20_000_000_000_000, |g| g.set_kind(Kind::Ramp));
+        assert_eq!((g.kind, g.f_uhz(), g.period_ns()), (Kind::Ramp, 1_000_000_000, 1_000_000));
+    }
+
+    /// The point cut High from 1200 to 1000 mV (Low -800 mV): an edit of one level value keeps the
+    /// others from before Go.
+    #[test]
+    fn an_edit_of_one_level_gives_back_the_others() {
+        for (field, v, want) in [
+            (Field::Ampl, 500, (450, -50)),    // Offset 200
+            (Field::Ampl, 1799, (1100, -699)), // one mV less: only Low moves at the point
+            (Field::Offset, 0, (1000, -1000)), // Ampl 2000
+            (Field::High, 900, (900, -800)),
+            (Field::Low, -700, (1200, -700)),
+        ] {
+            let mut g = GenSettings::new();
+            (g.hi_mv, g.lo_mv) = (1200, -800);
+            let mut kept = g.freq_dependent();
+            g.hi_mv = 1000;
+            let point = g.freq_dependent();
+            assert!(g.set(field, v));
+            g.keep_edit(&mut kept, &point);
+            g.give_back(&kept);
+            assert_eq!((g.hi_mv, g.lo_mv), want, "{field:?}");
+        }
+    }
+
+    /// More Cycles set at a low point lift the burst period there: after the sweep the count is the
+    /// user's and the period the one from before Go.
+    #[test]
+    fn a_burst_period_lifted_by_the_cycles_comes_back() {
+        let mut g = GenSettings::new(); // 1 kHz
+        g.set_mod_mode(ModMode::Burst);
+        g.set_mod(ModField::Period, 50_000);
+        sweep_then_user(&mut g, 10_000_000, |g| g.set_mod(ModField::Cycles, 5));
+        assert_eq!((g.modulation.count(), g.modulation.burst_period_us()), (5, 50_000));
     }
 
     /// A burst count the user set at a sweep point stays, cut to the carrier given back.
