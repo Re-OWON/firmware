@@ -33,7 +33,7 @@ ALLOW = {
     r'core::panic::': 'panic path',
     r'core::cell::panic_already': 'panic path',
     r'rust_begin_unwind': 'panic path',
-    r'ui::screen::draw_(dmm|gen)$|dmm_screen::|gen_screen::|(^|<)dmm::|(fpgamap|scope_core)::gen(_mod)?::': 'DMM / GEN mode screens: cold by design (memory.x cold block), no scope trace load',
+    r'ui::screen::draw_(dmm|gen)(::<|$)|dmm_screen::|gen_screen::|(^|<)dmm::|(fpgamap|scope_core)::gen(_mod)?::': 'DMM / GEN mode screens: cold by design (memory.x cold block), no scope trace load',
     r'ui::screen::fft_table$|scope_core::fft_peaks::': 'FFT peak table: built only with the Peaks item On, once per FFT screen update (cold by design, memory.x)',
     r'ui::screen::fft_label_table$|fft_label::(FftLabel::(with_table|table_row|thd_line)|draw_table|table_row|thd_text)': 'FFT peak table label / drawing: entered only when fft_table built a table (Peaks item On; cold by design, memory.x)',
     r'scope_core::decode_text::(label_s7|entry_text_s7)::': 'bus row of DMX512 / 1-Wire / NEC / Modbus: label and box text of the four protocols, entered only while one is selected (cold by design, memory.x)',

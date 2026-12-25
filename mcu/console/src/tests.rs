@@ -1368,19 +1368,19 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     let wrong = [
         (
             image(1, id, rev, Some(4)),
-            "ERR SHOT? needs the fpga image 53c4 map_rev 768, read 53c4 map_rev 768\r\n",
+            "ERR SHOT? needs the fpga image 53c4 map_rev 1024, read 53c4 map_rev 1024\r\n",
         ),
         (
             image(1, id, rev, None),
-            "ERR SHOT? needs the fpga image 53c4 map_rev 768, read 53c4 map_rev 768\r\n",
+            "ERR SHOT? needs the fpga image 53c4 map_rev 1024, read 53c4 map_rev 1024\r\n",
         ),
         (
             image(1, 0x53c3, 0, None),
-            "ERR SHOT? needs the fpga image 53c4 map_rev 768, read 53c3 map_rev 0\r\n",
+            "ERR SHOT? needs the fpga image 53c4 map_rev 1024, read 53c3 map_rev 0\r\n",
         ),
         (
             image(0, 0xffff, 0, None),
-            "ERR SHOT? needs the fpga image 53c4 map_rev 768, read ffff map_rev 0\r\n",
+            "ERR SHOT? needs the fpga image 53c4 map_rev 1024, read ffff map_rev 0\r\n",
         ),
     ];
     for (word, text) in

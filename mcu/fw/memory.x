@@ -358,7 +358,7 @@ SECTIONS
    <dmm::stats::Stats>::values
    <scope_core::decode_job::DecodeJob>::page
    <scope_core::fft_peaks::PeakTable>::row
-   <ui::gen_screen::preview::PreviewCache>::fill
+   <ui::gen_screen::preview::PreviewCache>::fill::<ui::band_work::Direct>
    scope_core::decode_text::entry_text_s7::<scope_core::text::Text<24: usize>>
    scope_core::decode_text::label_s7::<scope_core::text::Text<24: usize>>
    ui::about::draw
@@ -369,7 +369,7 @@ SECTIONS
    ui::fpga_image::draw
    ui::menu::draw::selfcal_panel
    ui::screen::draw_dmm
-   ui::screen::draw_gen
+   ui::screen::draw_gen::<ui::band_work::Direct>
    ui::screen::fft_label_table
    ui::screen::fft_table
 HOT-ALLOWLIST-END */
