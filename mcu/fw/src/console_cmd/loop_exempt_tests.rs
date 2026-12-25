@@ -14,8 +14,7 @@ fn a_command_that_holds_its_pass_is_no_loop_sample() {
     let mut h = Harness::boot(crate::test_drive::drive());
     let (_, exempt) = exempt_passes(&mut h, "NOTE?");
     assert_eq!(exempt, 0, "a query answered at once is a sample");
-    let xr = cfg!(feature = "debug-cmds").then_some(("XR 1000", "%XR"));
-    for (line, record) in [("SHOT?", "%SHOT")].into_iter().chain(xr) {
+    for (line, record) in [("XR 1000", "%XR"), ("SHOT?", "%SHOT")] {
         let (reply, exempt) = exempt_passes(&mut h, line);
         assert!(reply.contains(record), "{line}: {reply:?}");
         assert_eq!(exempt, 1, "{line}: its one pass");
