@@ -758,6 +758,17 @@ fn step_mean_past_u32_sum() {
     assert_eq!(s.mean_us(9), ((u64::from(u32::MAX) + 1_000) / 4_000_001) as u32);
 }
 
+/// APP-62: after 2^32 steps of one kind the count stops with its sum (the mean stays)
+#[test]
+fn step_count_stops_at_u32_max_with_its_sum() {
+    let mut s = StepStats::new();
+    s.step_sum_us[9] = 1_000_000;
+    s.step_n[9] = u32::MAX;
+    s.record(StepTag::Timing, 700);
+    assert_eq!((s.step_n[9], s.step_sum_us[9]), (u32::MAX, 1_000_000));
+    assert_eq!(s.step_max_us[9], 700, "the maximum still follows");
+}
+
 /// run-rate: the busy part of an idle 500 us/div 4K AUTO run (READY.. Done, step means of LOOP SUMS? / NS?
 /// of a unit log: tag 3 53, 4 810, 2 115, 8 511, 5 40, 9 459, 6 40, 7 35 us; plan
 /// take::Plan: WaitReady, 2 display pops, re-window Take + WaitReady, 4 measure read 0 pops, Release, 16 replays,

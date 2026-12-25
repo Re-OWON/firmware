@@ -1370,6 +1370,40 @@ fn half_sweep_polls_one_position_at_a_time_and_stores_nothing() {
     assert_eq!((u.engine.correction, u.app.selfcal().run().is_none()), (stored, true));
 }
 
+/// APP-152: the position the console reads is answered even when the next one does not start (the
+/// next position then ends as a failure, the sweep goes on to its end).
+#[cfg(feature = "debug-cmds")]
+#[test]
+fn half_sweep_answers_the_position_when_the_next_does_not_start() {
+    use crate::selfcal::{SweepAnswer, SweepEvent};
+    use fpgamap::selfcal::{SWEEP_POINTS, SelfCal};
+    let mut stored = fpgamap::selfcal::ZERO;
+    stored.ends = [[[3, -2]; fpgamap::fe::RANGES], [[-4, 5]; fpgamap::fe::RANGES]];
+    stored.halves = [fpgamap::fe::HalfMatch::measured(16000, 3); 2];
+    let mut u = with_autoset();
+    u.app.autoset = None;
+    u.engine.cal.gain = [[963; 16], [951; 16]];
+    u.engine.correction = stored;
+    let _ = SelfCal::sweep(&stored, 0, 10);
+    assert_eq!(u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored), SweepAnswer::Run);
+    for mean in [-3000, 1000] {
+        let due = u.app.selfcal().run().unwrap().due_ms();
+        probe_feed(&mut u, mean);
+        assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
+    }
+    probe_feed(&mut u, 5000);
+    assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None);
+    u.engine.master = false; // acquire.rs start_gate: the next start is refused
+    let first = u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored);
+    assert!(matches!(first, SweepAnswer::Event(SweepEvent::Point(p)) if p.idx == 0), "{first:?}");
+    // the rest of the sweep: each position that cannot be measured is answered, then it ends
+    for _ in 1..SWEEP_POINTS {
+        let ev = u.app.half_sweep(&mut u.engine, 100, 0, 10, &stored);
+        assert!(matches!(ev, SweepAnswer::Event(_)), "{ev:?}");
+    }
+    assert!(u.app.selfcal().run().is_none());
+}
+
 #[cfg(feature = "debug-cmds")]
 #[test]
 fn half_probe_cancel_and_busy() {

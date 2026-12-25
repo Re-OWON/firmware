@@ -51,3 +51,16 @@ fn second_request_waits_behind_the_first_and_gets_its_own_wait() {
     assert_eq!(h.step(6 + T, false), Serve);
     assert!(!h.waiting());
 }
+
+/// APP-68: the 9th FRAME? that waits at the same time is answered, not lost: it is served at once.
+#[test]
+fn a_request_beyond_the_eighth_is_served_at_once() {
+    let mut h = FrameHold::new();
+    for _ in 0..8 {
+        assert_eq!(h.request(0, false), Idle);
+    }
+    assert_eq!(h.request(1, false), Serve);
+    // the eight held ones are still all answered
+    let served = (0..9 * T).filter(|i| h.step(T + i, false) == Serve).count();
+    assert_eq!(served, 8);
+}

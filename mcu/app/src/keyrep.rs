@@ -100,8 +100,11 @@ impl Repeater {
                     return None;
                 }
                 let repeat = repeat.saturating_add(1);
+                // a pass a whole period late (a stall) owes no missed repeats: the pace restarts here
+                let late = now_ms.wrapping_sub(next_ms) >= REPEAT_PERIOD_MS;
+                let from = if late { now_ms } else { next_ms };
                 self.state =
-                    State::Down { key: k, next_ms: next_ms.wrapping_add(REPEAT_PERIOD_MS), repeat };
+                    State::Down { key: k, next_ms: from.wrapping_add(REPEAT_PERIOD_MS), repeat };
                 Some(Press { key: k, repeat })
             }
             State::Down { key, .. } if !is_chord(key) && is_chord(k) => {
@@ -127,6 +130,8 @@ pub struct ConsoleHold {
     /// Index into `Key::ALL` + 1; 0 = not active.
     key: u8,
     until_ms: u32,
+    /// `held` gave the key once (a hold shorter than a pass still gives one press).
+    served: bool,
 }
 
 impl Default for ConsoleHold {
@@ -137,7 +142,7 @@ impl Default for ConsoleHold {
 
 impl ConsoleHold {
     pub const fn new() -> ConsoleHold {
-        ConsoleHold { key: 0, until_ms: 0 }
+        ConsoleHold { key: 0, until_ms: 0, served: false }
     }
 
     /// Hold `key` from `now_ms` for `ms` (1..=CONSOLE_HOLD_MAX_MS, else refused with false).
@@ -148,6 +153,7 @@ impl ConsoleHold {
         }
         self.until_ms = now_ms.wrapping_add(ms);
         self.key = i as u8 + 1;
+        self.served = false;
         true
     }
 
@@ -157,10 +163,11 @@ impl ConsoleHold {
         if k == 0 {
             return scanned;
         }
-        if reached(now_ms, self.until_ms) {
+        if self.served && reached(now_ms, self.until_ms) {
             self.key = 0;
             Held::Idle
         } else {
+            self.served = true;
             Held::Key(Key::ALL[k as usize - 1])
         }
     }
@@ -193,11 +200,22 @@ mod tests {
         // polls every 3 ms: the first poll at or past 500, 600, 700, ...
         assert_eq!(times, vec![0, 501, 600, 702, 801, 900]);
         assert_eq!(ev.iter().map(|e| e.1.repeat).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4, 5]);
-        // A slow loop (one pass per 250 ms) does not lose the pace (next_ms advances by the period, one event per call).
+    }
+
+    /// APP-72: a stall with an arrow held gives one repeat, not the missed ones in the next passes
+    /// (that would jump the value, from repeat 16 on x25): the next is due one period later.
+    #[test]
+    fn a_stall_gives_one_repeat_then_the_pace_goes_on() {
         let mut r = Repeater::new();
         assert!(r.update(Held::Key(Key::Up), 0).is_some());
         assert_eq!(r.update(Held::Key(Key::Up), 750).map(|p| p.repeat), Some(1));
-        assert_eq!(r.update(Held::Key(Key::Up), 751).map(|p| p.repeat), Some(2));
+        assert_eq!(r.update(Held::Key(Key::Up), 751), None);
+        assert_eq!(r.update(Held::Key(Key::Up), 849), None);
+        assert_eq!(r.update(Held::Key(Key::Up), 850).map(|p| p.repeat), Some(2));
+        // on time (a pass 1 ms late) the pace keeps its grid: due 950, taken at 951, next due 1050
+        assert_eq!(r.update(Held::Key(Key::Up), 951).map(|p| p.repeat), Some(3));
+        assert_eq!(r.update(Held::Key(Key::Up), 1049), None);
+        assert_eq!(r.update(Held::Key(Key::Up), 1050).map(|p| p.repeat), Some(4));
     }
 
     #[test]
@@ -307,6 +325,18 @@ mod tests {
         assert_eq!(h.held(Held::Key(Key::F1), 1103), Held::Key(Key::F1), "scan again");
         assert_eq!(r.update(Held::Idle, 1100), None);
         assert!(r.update(Held::Key(Key::Left), 1200).is_some());
+    }
+
+    /// APP-74: a hold shorter than one pass still gives its press (the reply says yes).
+    #[test]
+    fn a_hold_shorter_than_a_pass_gives_one_press() {
+        let mut hold = ConsoleHold::new();
+        let mut r = Repeater::new();
+        assert!(hold.start(Key::F1, 1, 0));
+        let first = r.update(hold.held(Held::Idle, 10), 10);
+        assert_eq!(first, Some(Press { key: Key::F1, repeat: 0 }));
+        assert_eq!(hold.held(Held::Idle, 20), Held::Idle);
+        assert_eq!(r.update(Held::Idle, 20), None);
     }
 
     #[test]

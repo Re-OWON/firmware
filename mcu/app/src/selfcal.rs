@@ -741,17 +741,20 @@ impl App {
             else {
                 return SweepAnswer::Run;
             };
-            if ev.idx() + 1 < SWEEP_POINTS && self.selfcal_apply(ports, ms) {
+            if ev.idx() + 1 < SWEEP_POINTS {
+                // the position is answered; no acquisition for the next one: it ends as a failure
+                // (`sweep_step`), the console's next call goes on or ends the sweep
+                if !self.selfcal_apply(ports, ms) {
+                    if let Some(r) = self.selfcal.step_mut() {
+                        r.sweep_done = r.model.sweep_fail(Fail::NoData);
+                    }
+                }
                 return SweepAnswer::Event(ev);
             }
             let back = self.selfcal.back();
             self.selfcal = SelfCalState::Idle;
             self.probe_end(ports, back);
-            return if ev.idx() + 1 < SWEEP_POINTS {
-                SweepAnswer::NoAcq
-            } else {
-                SweepAnswer::Event(ev)
-            };
+            return SweepAnswer::Event(ev);
         }
         match self.probe_start(ports, ms, SelfCal::sweep, (ch, range), in_force) {
             Ok(()) => SweepAnswer::Run,

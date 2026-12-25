@@ -186,7 +186,8 @@ pub(crate) fn key_press(
     battery_force: Option<u32>,
     ms: u32,
 ) -> (ui::menu::Event, KeyNote, bool, app::command::KeyDid) {
-    let (event, note, did) = if acts {
+    // a press in the pass of a queued menu action (the slot empties later in the pass) only wakes
+    let (event, note, did) = if acts && w.ui.act.is_none() {
         menu_key(hw, w, press, battery_force, ms)
     } else {
         (ui::menu::Event::Ignored, KeyNote::Wake, NOT_DID)
@@ -677,4 +678,24 @@ fn log_act(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, ms: u32,
     };
     log_note(ui, mode == Mode::Dmm, a, note);
     ui.redraw.request();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::key_press;
+    use crate::console_cmd::host_harness::{Harness, drive_with};
+
+    /// FWA-85: a press in the pass of a queued menu action (a console KEY in the pass of a panel
+    /// key) is not taken: it must not replace the action in the slot, nor move the menu.
+    #[test]
+    fn a_press_does_not_replace_a_queued_menu_action() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let ms = h.ms;
+        let (hw, mut w, _, _) = h.s.split();
+        w.ui.act = Some(ui::menu::Act::SelfCal);
+        let press = app::keyrep::Press { key: ui::menu::Key::Save, repeat: 0 };
+        let (event, _, _, _) = key_press(hw, &mut w, press, true, None, ms);
+        assert_eq!(event, ui::menu::Event::Ignored);
+        assert_eq!(w.ui.act, Some(ui::menu::Act::SelfCal));
+    }
 }
