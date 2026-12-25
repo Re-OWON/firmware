@@ -80,7 +80,7 @@ fn time(w: &mut dyn Write, ps: u64) -> fmt::Result {
     scaled(w, ps, &[(3, "nS"), (6, "uS"), (9, "mS")], &(12, "S"))
 }
 
-/// Frequency with a unit: below 1 Hz whole mHz with 4 significant digits as the screen shows them ("4.000mHz",
+/// Frequency with a unit: below 1 Hz whole mHz with the screen's 4 significant digits ("4.000mHz",
 /// "14.00mHz", "999.0mHz"); from 1 Hz up 2 decimals in Hz / KHz / MHz (0 = "0.00Hz").
 fn freq(w: &mut dyn Write, milli_hz: u64) -> fmt::Result {
     if (1..1000).contains(&milli_hz) {
@@ -718,7 +718,7 @@ mod tests {
         assert!(!t.contains("V/A"), "{t}");
     }
 
-    /// Below 1 Hz the frequency is written in mHz with the digits of the screen; 0 and 1 Hz up as before.
+    /// Below 1 Hz in mHz with the digits of the screen; 0 and 1 Hz up as before.
     #[test]
     fn slow_frequencies_are_written_in_millihertz() {
         let text = |milli_hz| {

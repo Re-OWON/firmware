@@ -235,8 +235,9 @@ fn arb_number_forms_lines_and_fields() {
     assert_eq!(mem_samples(b"1.5e300\n-2.5e-300\n").unwrap(), reference(&[1, 0]));
 }
 
-/// A line that holds a `;` is a `;`-separated one: `,` and `.` are both the decimal point, the last numeric field counts;
-/// a line without `;` reads as before. Whole text and every chunk cut (the `;` may come after a `,`) give the same values.
+/// A line that holds a `;` is a `;`-separated one: `,` and `.` are both the decimal point, the last
+/// numeric field counts; a line without `;` reads as before. Every chunk cut (the `;` may
+/// come after a `,`) gives the same values.
 #[test]
 fn arb_semicolon_lines_use_the_decimal_comma() {
     let values = |text: &[u8], cut: usize| {

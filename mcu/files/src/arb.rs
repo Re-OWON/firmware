@@ -6,9 +6,11 @@
 //! Text: one value per line; decimal, optional sign, fraction, exponent (`-1.5`, `+.5`, `2e-3`, `7.`); text after the
 //! number in a field is ignored (the volts unit of crate::csv_text rows: `0,-1.23V`). A line whose first field does not
 //! start with a number is skipped (headers, blank lines); of several comma-separated fields the last one that starts
-//! with a number counts. A line that holds a `;` is read as a `;`-separated one instead (a German spreadsheet's `0;0,5`):
-//! the fields end at `;` only, `,` and `.` are both the decimal point, and again the last field that starts with a number
-//! counts; a line without `;` is read as above. A UTF-8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last line may lack its end. 2..=65536 values.
+//! with a number counts. A line that holds a `;` is read as a `;`-separated one instead (a German
+//! spreadsheet's `0;0,5`): fields end at `;` only, `,` and `.` are both the decimal point, the last
+//! field that starts with a number counts; a line without `;` is read as above.
+//! A UTF-8 byte order mark (EF BB BF) at the file start is ignored. CR LF and LF lines; the last
+//! line may lack its end. 2..=65536 values.
 //! Mapping: virtual sample i (0..TABLE_LEN) = value floor(i x N / TABLE_LEN), scaled min -> 0, max -> 16383 (floor).
 //! Values keep 9 significant digits (more are cut); the scaling works in fixed point with 14 digits relative to the
 //! larger of |min| and |max| (exact for every file whose values need fewer digits).
@@ -279,9 +281,10 @@ impl Fields {
     }
 }
 
-/// Byte-by-byte line parser (state kept across clusters). Two readings of every line run side by side: `comma` takes the
-/// bytes as they are, `semi` the line as a `;`-separated one (`;` ends a field, `,` is a decimal point). The line's
-/// value is the `semi` one when the line holds a `;`, else the `comma` one.
+/// Byte-by-byte line parser (state kept across clusters). Two readings of every line run side by
+/// side: `comma` takes the bytes as they are, `semi` reads a `;`-separated line (`;` ends a field,
+/// `,` is a decimal point). The line's value is the `semi` one when the line holds a `;`, else the
+/// `comma` one.
 #[derive(Clone, Copy, Debug)]
 pub struct Parser {
     comma: Fields,
