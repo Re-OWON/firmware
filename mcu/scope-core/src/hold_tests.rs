@@ -354,8 +354,9 @@ fn trend_off_in_mask_takes_lane1_band_again() {
     assert_eq!(counts(&h), (3, 1));
 }
 
-/// A band taken while the FFT view owns lane 1 is replaced like one from Trend: the first running Ch2 frame
-/// gives lane 1's band (lane 0 is tested and counted on it), the next one is tested and asks for the stop.
+/// A band taken while the FFT view owns lane 1 is replaced like one from Trend: the first
+/// running Ch2 frame gives lane 1's band (lane 0 is tested and counted on it), the next one is
+/// tested and asks for the stop.
 #[test]
 fn fft_band_in_mask_takes_lane1_band_from_ch2() {
     let (on, inside, outside) = (row(0), row(3), row(60));

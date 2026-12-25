@@ -25,10 +25,10 @@
 //! starts empty (no band: Mask takes it from the next running frame that feeds lane 1 and tests it
 //! from the frame after; a held record shows its own lane 1);
 //! another trace on lane 1 (CH2 <-> FFT, an FFT config that draws it another way, or an FFT of
-//! another Math choice) restarts lane 1 alone (empty, `own_lane1`) in Average / Envelope / Persist; Mask
-//! keeps lane 1's band: a band taken while the FFT view drew lane 1 is replaced the way Trend's is (the
-//! first running Ch2 / Math frame gives it, the next is tested), a Ch2 / Math band stays, lane 1 untested
-//! while another owner draws it;
+//! another Math choice) restarts lane 1 alone (empty, `own_lane1`) in Average / Envelope /
+//! Persist; Mask keeps lane 1's band: a band taken while the FFT view drew lane 1 is replaced
+//! the way Trend's is (the first running Ch2 / Math frame gives it, the next is tested), a
+//! Ch2 / Math band stays, lane 1 untested while another owner draws it;
 //! with Acquisition ETS on, a Trend switch in either direction restarts the bins. Mask: a Setup change leaves Mask (mode Normal, `take_mask_off` = the menu's "Mask off"); a RUN
 //! after STOP keeps the band and the counts. Frozen on a held record: a STOP-held record (and a Single record
 //! already fed, a stepped segment) only shows the state, it never updates it (Mask: never counted,
@@ -691,7 +691,7 @@ impl Hold {
             && !self.trend_owner()
             && matches!(feed.lane1, LaneOwner::Ch2 | LaneOwner::Math)
         {
-            // Trend or the FFT view left lane 1: this frame gives its band, the next frame is tested against it
+            // Trend or the FFT view left lane 1: this frame gives its band, the next is tested
             take_band(&mut self.lane1, &frame[1]);
             self.tags.mask_lane1 = feed.lane1;
         }
