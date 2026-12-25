@@ -9,6 +9,12 @@ pub trait BandWork: Copy {
     fn format<T>(self, make: impl FnOnce() -> T) -> T {
         make()
     }
+
+    /// `make` formats one body line of the FFT label (counts as a `format` too).
+    #[inline(always)]
+    fn body_line<T>(self, make: impl FnOnce() -> T) -> T {
+        self.format(make)
+    }
 }
 
 /// Every step runs as it is.
