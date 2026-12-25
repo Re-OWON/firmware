@@ -16,7 +16,8 @@ use std::vec::Vec;
 /// Rounds of each garbage test.
 pub const ROUNDS: u32 = 2000;
 
-/// The LCG of the old usbtmc `garbage_bulk_out` (glibc constants); its low bits repeat early, so the draws use the high ones.
+/// The LCG of the old usbtmc `garbage_bulk_out` (glibc constants); its low bits repeat early, so
+/// the draws use the high ones.
 pub struct Lcg(u32);
 
 impl Lcg {
@@ -33,8 +34,8 @@ impl Lcg {
     pub fn u16(&mut self) -> u16 {
         (self.u32() >> 16) as u16
     }
-    /// 0..n (n > 0), from the high bits: bit k of this generator repeats after 2^(k + 1) steps, so a remainder by a
-    /// power of two would repeat after a few hundred draws.
+    /// 0..n (n > 0), from the high bits: bit k of this generator repeats after 2^(k + 1) steps, so
+    /// a remainder by a power of two would repeat after a few hundred draws.
     pub fn below(&mut self, n: u32) -> u32 {
         ((u64::from(self.u32()) * u64::from(n)) >> 32) as u32
     }

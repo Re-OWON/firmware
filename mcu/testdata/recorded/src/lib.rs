@@ -40,16 +40,16 @@ mod tests {
     use std::collections::HashSet;
     use std::path::Path;
 
-    /// A moved list of published files would turn every recorded test into an ignored one. The project log is not
-    /// published either: the two are present together or missing together.
+    /// A moved list of published files would turn every recorded test into an ignored one. The
+    /// project log is not published either: the two are present together or missing together.
     #[test]
     fn the_authors_tree_is_told_by_its_list_of_published_files() {
         let log = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../process/VLOG.md");
         assert_eq!(Path::new(AUTHORS_TREE).exists(), Path::new(log).exists());
     }
 
-    /// Two thousand rounds that only toss coins see two thousand different rows of tosses, and `below` reaches both
-    /// ends of a range wider than 24 bits.
+    /// Two thousand rounds that only toss coins see two thousand different rows of tosses, and
+    /// `below` reaches both ends of a range wider than 24 bits.
     #[test]
     fn garbage_rounds_differ() {
         let tosses = |round| {
