@@ -263,7 +263,7 @@ SECTIONS
     *(.text.*_2ui4menu*14fft_item_press* .text.*_2ui4menu*8list_key* .text.*_2ui4menu*13selfcal_panel* .text.*_2ui4menu*10panel_draw*
       .text.*_2ui4menu*4Menu3key* .text.*_2ui4menu*11load_values* .text.*_2ui4menu*10field_step*);   /* fast-flash margin: Menu::key (one key press), load_values (recall / boot / SCPI apply); also Menu::field_step (one value step, called from Menu::key paths only) */
     /* ui::note */
-    *(.text.*_10scope_core11file_result*10FileResult4word* .text.*_2ui4note*4show* .text.*_2ui4note*3put* .text.*_2ui4note*7Message* .text.*_2ui4note*5Milli* .text.*_2ui4note*9file_text* .text.*_2ui4note*12selfcal_text* .rodata.*_2ui4note*);
+    *(.text.*_10scope_core11file_result*10FileResult4word* .text.*_2ui4note*4show* .text.*_2ui4note*3put* .text.*_2ui4note*7Message* .text.*_2ui4note*5Milli* .rodata.*_2ui4note*);
     /* scope_core::decode_text */
     /* decode_text label: hot (decode_view::draw per band) */
     /* scope_core::refwave */
