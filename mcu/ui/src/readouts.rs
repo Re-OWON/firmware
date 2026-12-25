@@ -86,14 +86,9 @@ pub fn seg_of(sel: u8, count: u8) -> Text24 {
 pub fn seg_time<W: core::fmt::Write>(w: &mut W, ns: u64) -> core::fmt::Result {
     use crate::text::{PREFIX_READOUT, SiStyle, si};
     use fpgamap::numfmt::Cut;
-    let cut = Cut { digits: 4, round: false, full_int: Some(4), lo: -2, hi: 0 };
-    si(
-        w,
-        ns.min(i64::MAX as u64) as i64,
-        -9,
-        "s",
-        &SiStyle { cut, prefix: &PREFIX_READOUT, zero: crate::text::ZeroStyle::Engine },
-    )
+    const CUT: Cut = Cut { digits: 4, round: false, full_int: Some(4), lo: -2, hi: 0 };
+    const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_READOUT, crate::text::ZeroStyle::Engine);
+    si(w, ns.min(i64::MAX as u64) as i64, -9, "s", &STYLE)
 }
 
 /// The segment readout: "Seg k/N" while the sequence fills (k = the segment being captured,

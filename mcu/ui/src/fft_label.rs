@@ -478,14 +478,9 @@ fn pk_line<W: Write>(
 fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
     use crate::text::{PREFIX_LOWER, SiStyle, si};
     use fpgamap::numfmt::Cut;
-    let cut = Cut { digits: digits as u8, round: false, full_int: Some(3), lo: -1, hi: 2 };
-    si(
-        w,
-        v.min(i64::MAX as u64) as i64,
-        -3,
-        "Hz",
-        &SiStyle { cut, prefix: &PREFIX_LOWER, zero: crate::text::ZeroStyle::Bare },
-    )
+    const CUT: Cut = Cut { digits: 0, round: false, full_int: Some(3), lo: -1, hi: 2 };
+    const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
+    si(w, v.min(i64::MAX as u64) as i64, -3, "Hz", &STYLE.with_digits(digits as u8))
 }
 
 /// mHz as "<Hz>.<3 decimals>".
