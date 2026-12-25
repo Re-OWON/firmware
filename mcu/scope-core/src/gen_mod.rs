@@ -1,5 +1,5 @@
 //! Generator modulation: the settings (`GenMod`, `ModMode`, their limits) and their pure integer maths: sweep / AM / FM steps
-//! from the time position (`mod_step`), the frequencies a mode reaches (`mod_reach`, the amplitude limit of `gen_settings`),
+//! from the position in the period (`mod_step`), their slope table for the FPGA (`ramp`), the frequencies a mode reaches (`mod_reach`, the amplitude limit of `gen_settings`),
 //! the burst register values (`burst_regs`). Their bus writes are `fpgamap::gen`; the carrier model (record, tables) is `gen`.
 
 use core::num::NonZeroU16;
@@ -8,7 +8,10 @@ use crate::gen::{
     DAC_HZ, Gen, GenCal, MAX_UHZ, MID, MIN_UHZ, PHASE_BITS, Shape, TABLE_LEN, phase_step, sample,
 };
 
-/// Modulation mode of the generator (MCU-side sweep / AM / FM, FPGA-side burst).
+mod ramp;
+pub use ramp::{RampTable, RampTiming};
+
+/// Modulation mode of the generator (sweep / AM / FM = the FPGA's ramp, burst = its burst gate).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ModMode {
@@ -25,7 +28,7 @@ impl ModMode {
         self as u8
     }
 
-    /// The firmware moves the gain or the phase step while the generator runs (Sweep, AM, FM).
+    /// The gain or the phase step moves while the generator runs (Sweep, AM, FM).
     pub fn stepped(self) -> bool {
         matches!(self, ModMode::Sweep | ModMode::Am | ModMode::Fm)
     }
@@ -48,20 +51,21 @@ const MOD_LOG: u8 = 1;
 /// `GenMod::flags` bit 1: burst is started by hand (`*TRG`), not by the period timer.
 const MOD_MANUAL: u8 = 2;
 
-/// Modulating frequency limits for AM / FM in 0.1 Hz (0.1 Hz .. 10.0 Hz: the pass rate is the limit).
-pub const RATE_DHZ_MIN: u16 = 1;
-pub const RATE_DHZ_MAX: u16 = 100;
+/// Modulating frequency limits for AM / FM in 0.1 Hz (0.1 Hz .. 20 kHz). Above 31 kHz a period is
+/// shorter than the 500 ticks of 8 DAC clocks that the slope table needs (`ramp`).
+pub const RATE_DHZ_MIN: u32 = 1;
+pub const RATE_DHZ_MAX: u32 = 200_000;
 /// AM depth in 0.1 % (0 ..= 1000 = 0.0 % ..= 100.0 %).
 pub const DEPTH_MAX: u16 = 1000;
-/// Sweep time limits in ms (>= 100 ms: the pass rate is the limit).
-pub const SWEEP_MS_MIN: u32 = 100;
+/// Sweep time limits in ms.
+pub const SWEEP_MS_MIN: u32 = 1;
 pub const SWEEP_MS_MAX: u32 = 100_000;
 /// Longest burst period (us): 2^32 - 1 DAC clocks at 125 MHz.
 pub const BURST_US_MAX: u32 = (u32::MAX as u64 / (DAC_HZ / 1_000_000)) as u32;
 /// Highest sweep stop / FM deviation frequency (Hz): the sine maximum.
 pub const F2_HZ_MAX: u32 = 30_000_000;
 
-/// Modulation settings (20 B, volatile like the other generator settings: RAM only, in no settings file).
+/// Modulation settings (24 B, volatile like the other generator settings: RAM only, in no settings file).
 /// Every field is written only by its clamping setter (`mod_step` / `burst_regs` clamp no more).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GenMod {
@@ -73,7 +77,7 @@ pub struct GenMod {
     /// Burst cycles per burst.
     count: u16,
     /// AM / FM modulating rate, 0.1 Hz steps (10 = 1.0 Hz).
-    rate_dhz: u16,
+    rate_dhz: u32,
     /// Sweep time in ms (the sweep engine input, `mod_step`).
     sweep_ms: u32,
     /// Burst period in us (the FPGA burst period register, `burst_regs`).
@@ -143,11 +147,11 @@ impl GenMod {
     pub fn set_depth(&mut self, permille: u32) {
         self.depth = permille.min(u32::from(DEPTH_MAX)) as u16;
     }
-    pub fn rate_dhz(&self) -> u16 {
+    pub fn rate_dhz(&self) -> u32 {
         self.rate_dhz
     }
     pub fn set_rate_dhz(&mut self, dhz: u32) {
-        self.rate_dhz = dhz.clamp(u32::from(RATE_DHZ_MIN), u32::from(RATE_DHZ_MAX)) as u16;
+        self.rate_dhz = dhz.clamp(RATE_DHZ_MIN, RATE_DHZ_MAX);
     }
     /// Burst cycles 1..=`burst_max_count(f_uhz)`; the burst period follows UP to the new minimum at `f_uhz` (more cycles need
     /// a longer period; as a Cycles step on the screen does), in every mode (the period is its own field).
@@ -238,7 +242,7 @@ impl GenMod {
             ModField::Stop | ModField::Dev => self.f2_hz,
             ModField::Time => self.sweep_ms,
             ModField::Depth => u32::from(self.depth),
-            ModField::Rate => u32::from(self.rate_dhz),
+            ModField::Rate => self.rate_dhz,
             ModField::Cycles => u32::from(self.count),
             ModField::Period => self.burst_us,
         })
@@ -334,9 +338,10 @@ pub fn burst_max_count(f_uhz: u64) -> u16 {
     lo
 }
 
-/// gen_mode bits: burst on, manual trigger.
+/// gen_mode bits: burst on, manual trigger, the ramp plays its slope table.
 pub const GEN_MODE_BURST: u16 = regs::gen_mode::pack(1, 0, 0, 0);
 pub const GEN_MODE_MANUAL: u16 = regs::gen_mode::pack(0, 1, 0, 0);
+pub const GEN_MODE_RAMP: u16 = regs::gen_mode::pack(0, 0, 0, 1);
 
 /// One modulation step: the phase step (GEN_PHASE value) and the gain word to write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -355,18 +360,9 @@ pub struct BurstRegs {
     pub period: u32,
 }
 
-/// Position in a repeating period (ms): (now - t0) mod period; the wrapping difference survives a wrap of now_ms.
-pub fn mod_pos(now_ms: u32, t0_ms: u32, period_ms: u32) -> u32 {
-    now_ms.wrapping_sub(t0_ms).checked_rem(period_ms).unwrap_or(0)
-}
-
-/// Period (ms) of the modulating wave of AM / FM at `rate_dhz` (0.1 Hz units, 1..=100 as `GenMod::set_rate_dhz` stores it).
-pub fn mod_rate_period_ms(rate_dhz: u16) -> u32 {
-    10_000 / u32::from(rate_dhz)
-}
-
 /// Fixed-point one of the modulating wave s: sample(Sine) - MID spans -8191..=8191.
 const S_ONE: i64 = 8191;
+/// Fraction bits of a position in the modulation period (`mod_step`): 1 << 24 = the end of the period.
 const FRAC_BITS: u32 = 24;
 
 /// 2^(k/16) in Q16, k = 0..=16.
@@ -375,9 +371,9 @@ static POW2_Q16: [u32; 17] = [
     115098, 120194, 125515, 131072,
 ];
 
-/// The modulating wave s in -S_ONE..=S_ONE at pos of period.
-fn mod_wave(pos: u32, period: u32) -> i64 {
-    let idx = (u64::from(pos) * TABLE_LEN as u64 / u64::from(period.max(1))) as usize;
+/// The modulating wave s in -S_ONE..=S_ONE at the position `frac`.
+fn mod_wave(frac: u32) -> i64 {
+    let idx = (frac >> (FRAC_BITS - TABLE_LEN.ilog2())) as usize % TABLE_LEN;
     (i64::from(sample(Shape::Sine, 0, idx)) - i64::from(MID)).clamp(-S_ONE, S_ONE)
 }
 
@@ -406,33 +402,27 @@ fn mul_pow2_q16(f1: u64, y: i64) -> u64 {
 
 /// Frequency (uHz) of a sweep at fraction frac (Q24 format) of its period, between the clamped ends
 /// f1 and f2.
-fn sweep_f(m: &GenMod, f1: u64, f2: u64, frac: u64) -> u64 {
-    let f = if m.log() {
+fn sweep_f(m: &GenMod, f1: u64, f2: u64, frac: u32) -> u64 {
+    let f = if frac >> FRAC_BITS != 0 {
+        f2 // the end exactly, without the error of the 2^x table
+    } else if m.log() {
         let r = log2_q16(f2) - log2_q16(f1);
-        mul_pow2_q16(f1, (r * frac as i64) >> FRAC_BITS)
+        mul_pow2_q16(f1, (r * i64::from(frac)) >> FRAC_BITS)
     } else {
         let d = f2 as i64 - f1 as i64;
-        (f1 as i64 + ((d * (frac >> 8) as i64) >> (FRAC_BITS - 8))) as u64
+        (f1 as i64 + ((d * i64::from(frac >> 8)) >> (FRAC_BITS - 8))) as u64
     };
     f.clamp(f1.min(f2), f1.max(f2))
 }
 
-/// Phase step and gain for the modulation at time now (pure function of the position in the period).
+/// Phase step and gain of the modulation at the position `frac` of its period (0 ..= 1 << `FRAC_BITS`).
 /// Off and Burst return the carrier values of `regs`. Sweep: g.f_uhz -> m.f2_hz (linear or log), gain from the flatness
 /// line at the instantaneous frequency. AM: gain = carrier x (1 + d s) / (1 + d), the peak is the set amplitude.
 /// FM: phase = carrier + deviation x s (m.f2_hz = deviation, kept inside the shape's range).
 /// `amp_mv` = `mod_amplitude` of the same settings.
-// Out of line: one call per pass from the fw modulation step (inlined there it cost about 5 KB of flash).
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-pub fn mod_step(
-    cal: &GenCal,
-    g: &Gen,
-    m: &GenMod,
-    amp_mv: NonZeroU16,
-    now_ms: u32,
-    t0_ms: u32,
-) -> ModStep {
+pub fn mod_step(cal: &GenCal, g: &Gen, m: &GenMod, amp_mv: NonZeroU16, frac: u32) -> ModStep {
     let max = g.shape.max_uhz();
     let fc = g.f_clamped();
     let a = u32::from(amp_mv.get());
@@ -440,30 +430,25 @@ pub fn mod_step(
     match m.mode {
         ModMode::Off | ModMode::Burst => carrier,
         ModMode::Sweep => {
-            let period = m.sweep_ms;
-            let pos = mod_pos(now_ms, t0_ms, period);
-            let frac = (u64::from(pos) << FRAC_BITS) / u64::from(period);
             let f2 = sweep_stop(m, max);
             let f = sweep_f(m, fc, f2, frac);
             if m.log() {
                 ModStep { phase: phase_step(f), gain: cal.gain(a, f) }
             } else {
                 let (p1, p2) = (phase_step(fc) as i64, phase_step(f2) as i64);
-                let p = p1 + (((p2 - p1) * frac as i64) >> FRAC_BITS);
+                let p = p1 + (((p2 - p1) * i64::from(frac)) >> FRAC_BITS);
                 ModStep { phase: p as u64, gain: cal.gain(a, f) }
             }
         }
         ModMode::Am => {
-            let period = mod_rate_period_ms(m.rate_dhz());
-            let s = mod_wave(mod_pos(now_ms, t0_ms, period), period);
+            let s = mod_wave(frac);
             let d = i64::from(m.depth.min(DEPTH_MAX));
             let den = (1000 + d) * S_ONE;
             let num = i64::from(carrier.gain) * (1000 * S_ONE + d * s);
             ModStep { phase: carrier.phase, gain: ((num + den / 2) / den).clamp(0, 0xFFFF) as u16 }
         }
         ModMode::Fm => {
-            let period = mod_rate_period_ms(m.rate_dhz());
-            let s = mod_wave(mod_pos(now_ms, t0_ms, period), period);
+            let s = mod_wave(frac);
             let dev = fm_deviation(m.f2_hz, fc, max);
             let p = phase_step(fc) as i64 + phase_step(dev) as i64 * s / S_ONE;
             let p = p.clamp(phase_step(MIN_UHZ) as i64, phase_step(max) as i64);
@@ -504,9 +489,35 @@ mod tests {
         u32::from(mod_amplitude(cal, g, m).get())
     }
 
-    /// One step with the amplitude of its own settings.
-    fn one_step(cal: &GenCal, g: &Gen, m: &GenMod, now_ms: u32, t0_ms: u32) -> ModStep {
-        mod_step(cal, g, m, mod_amplitude(cal, g, m), now_ms, t0_ms)
+    /// The step `t_ms` after the start of a period, with the amplitude of its own settings.
+    fn one_step(cal: &GenCal, g: &Gen, m: &GenMod, t_ms: u32) -> ModStep {
+        let period_ms = if m.mode == ModMode::Sweep { m.sweep_ms } else { 10_000 / m.rate_dhz };
+        let frac = (u64::from(t_ms) << FRAC_BITS) / u64::from(period_ms);
+        mod_step(cal, g, m, mod_amplitude(cal, g, m), frac as u32)
+    }
+
+    /// The FPGA plays the modulation: Time 1 ms .. 100 s, Rate 0.1 Hz .. 20 kHz. Each limit has its
+    /// slope table, with the period inside 1 %.
+    #[test]
+    fn time_and_rate_reach_what_the_ramp_plays() {
+        let mut m = GenMod::new();
+        for (field, v, want) in [
+            (ModField::Time, 0, 1),
+            (ModField::Time, 1, 1),
+            (ModField::Time, 100_000, 100_000),
+            (ModField::Time, 100_001, 100_000),
+            (ModField::Rate, 0, 1),
+            (ModField::Rate, 1, 1),
+            (ModField::Rate, 200_000, 200_000),
+            (ModField::Rate, 200_001, 200_000),
+        ] {
+            m.set_mode(if field == ModField::Time { ModMode::Sweep } else { ModMode::Fm });
+            m.set(field, v, 1_000_000_000);
+            assert_eq!(m.get(field), want, "{field:?} {v}");
+            let period = m.period_clocks();
+            let error = RampTiming::of(period).period().abs_diff(period);
+            assert!(error * 100 <= period, "{field:?} {v}: {error} of {period} clocks");
+        }
     }
 
     #[test]
@@ -542,10 +553,10 @@ mod tests {
         let mut m = GenMod::new();
         m.set_rate_dhz(0);
         assert_eq!(m.rate_dhz(), 1);
-        m.set_rate_dhz(5000);
-        assert_eq!(m.rate_dhz(), 100);
-        m.set_sweep_time_ms(5);
-        assert_eq!((m.sweep_time_ms(), m.sweep_ms), (100, 100));
+        m.set_rate_dhz(5_000_000);
+        assert_eq!(m.rate_dhz(), 200_000);
+        m.set_sweep_time_ms(0);
+        assert_eq!((m.sweep_time_ms(), m.sweep_ms), (1, 1));
         m.set_sweep_time_ms(10_000_000);
         assert_eq!(m.sweep_time_ms(), 100_000);
         m.set_count(0, 10_000_000_000);
@@ -614,44 +625,27 @@ mod tests {
     }
 
     #[test]
-    fn mod_pos_wraps() {
-        assert_eq!(mod_pos(1500, 1000, 400), 100);
-        assert_eq!(mod_pos(5, 0, 0), 0);
-        // now_ms wraps u32::MAX -> 0: position keeps counting
-        assert_eq!(mod_pos(9, u32::MAX - 10, 1000), 20);
-        assert_eq!(mod_pos(0, u32::MAX, 1000), 1);
-        assert_eq!(mod_pos(u32::MAX, u32::MAX, 1000), 0);
-    }
-
-    #[test]
-    fn mod_step_wrap_matches_unwrapped() {
-        let (c, g, m) = (cal(), mg(1000), sweep(100_000, 1000, false));
-        let t0 = u32::MAX - 300;
-        assert_eq!(one_step(&c, &g, &m, t0.wrapping_add(500), t0), one_step(&c, &g, &m, 500, 0));
-    }
-
-    #[test]
     fn linear_sweep_up_and_down() {
         let c = cal();
         for (f1, f2) in [(1000u64, 100_000u32), (100_000, 1000)] {
             let (g, m) = (mg(f1), sweep(f2, 1000, false));
-            assert_eq!(one_step(&c, &g, &m, 0, 0).phase, phase_step(f1 * 1_000_000));
-            let mid = one_step(&c, &g, &m, 500, 0).phase;
+            assert_eq!(one_step(&c, &g, &m, 0).phase, phase_step(f1 * 1_000_000));
+            let mid = one_step(&c, &g, &m, 500).phase;
             let want = phase_step((f1 + u64::from(f2)) / 2 * 1_000_000);
             assert!(mid.abs_diff(want) <= 1, "{mid} {want}");
-            let end = one_step(&c, &g, &m, 999, 0).phase;
+            let end = one_step(&c, &g, &m, 999).phase;
             assert!(
                 (f_of(end) - f64::from(f2) * 1e6).abs()
                     < 0.002 * (f1 as f64 - f64::from(f2)).abs() * 1e6
             );
-            let mut prev = one_step(&c, &g, &m, 0, 0).phase;
+            let mut prev = one_step(&c, &g, &m, 0).phase;
             for t in 1..1000 {
-                let p = one_step(&c, &g, &m, t, 0).phase;
+                let p = one_step(&c, &g, &m, t).phase;
                 assert!(if u64::from(f2) > f1 { p >= prev } else { p <= prev }, "t={t}");
                 prev = p;
             }
-            // the sweep repeats
-            assert_eq!(one_step(&c, &g, &m, 1000, 0), one_step(&c, &g, &m, 0, 0));
+            // the end of the period is the stop frequency itself
+            assert_eq!(one_step(&c, &g, &m, 1000).phase, phase_step(u64::from(f2) * 1_000_000));
         }
     }
 
@@ -659,8 +653,8 @@ mod tests {
     fn sweep_gain_follows_flatness() {
         let c = cal();
         let (g, m) = (mg(1_000_000), sweep(25_000_000, 1000, false));
-        let s0 = one_step(&c, &g, &m, 0, 0);
-        let s1 = one_step(&c, &g, &m, 900, 0);
+        let s0 = one_step(&c, &g, &m, 0);
+        let s1 = one_step(&c, &g, &m, 900);
         assert_eq!(s0.gain, regs(&c, &g).gain);
         assert!(s1.gain > s0.gain);
     }
@@ -676,11 +670,11 @@ mod tests {
             (25_000_000, 1),
         ] {
             let (g, m) = (mg(f1), sweep(f2, 10_000, true));
-            assert_eq!(one_step(&c, &g, &m, 0, 0).phase, phase_step(f1 * 1_000_000));
+            assert_eq!(one_step(&c, &g, &m, 0).phase, phase_step(f1 * 1_000_000));
             let mut worst = 0f64;
-            let mut prev = one_step(&c, &g, &m, 0, 0).phase;
+            let mut prev = one_step(&c, &g, &m, 0).phase;
             for t in 0..10_000u32 {
-                let p = one_step(&c, &g, &m, t, 0).phase;
+                let p = one_step(&c, &g, &m, t).phase;
                 assert!(if u64::from(f2) > f1 { p >= prev } else { p <= prev }, "{f1}->{f2} t={t}");
                 prev = p;
                 let want =
@@ -691,10 +685,10 @@ mod tests {
                 worst = worst.max(((got - want).abs() - slack).max(0.0) / want);
             }
             assert!(worst < 0.001, "{f1}->{f2}: {worst}");
-            let mid = f_of(one_step(&c, &g, &m, 5000, 0).phase);
+            let mid = f_of(one_step(&c, &g, &m, 5000).phase);
             let geo = (f1 as f64 * f64::from(f2)).sqrt() * 1e6;
             assert!((mid - geo).abs() <= 0.001 * geo + f_of(1), "{f1}->{f2} mid {mid} {geo}");
-            let end = f_of(one_step(&c, &g, &m, 9999, 0).phase);
+            let end = f_of(one_step(&c, &g, &m, 9999).phase);
             let hi = f64::from(f2).max(f1 as f64) * 1e6;
             assert!((end - f64::from(f2) * 1e6).abs() < 0.002 * hi + f_of(1));
         }
@@ -705,7 +699,7 @@ mod tests {
     fn assert_mod_unclamped(c: &GenCal, g: &Gen, m: &GenMod, period_ms: u32) {
         let a = amp_oc_mod(c, g, m);
         for t in (0..period_ms).step_by(7).chain([period_ms - 1]) {
-            let st = one_step(c, g, m, t, 0);
+            let st = one_step(c, g, m, t);
             let f = f_of(st.phase) as u64;
             let raw = band_gain(&c.bands[c.band(a)], c.flat_mode, c.flat_corr(f), a);
             assert!((0..=0xFFFF).contains(&raw), "t={t} f={f} raw {raw}");
@@ -794,20 +788,20 @@ mod tests {
         // 1.0 Hz = 1000 ms: s = +1 at 250 ms, -1 at 750 ms, 0 at 0
         for d in [0u16, 250, 500, 1000] {
             let m = am(d, 10);
-            let peak = one_step(&c, &g, &m, 250, 0);
-            let trough = one_step(&c, &g, &m, 750, 0);
+            let peak = one_step(&c, &g, &m, 250);
+            let trough = one_step(&c, &g, &m, 750);
             assert_eq!(u64::from(peak.gain), cg, "d={d}");
             let want = cg * (1000 - u64::from(d)) / (1000 + u64::from(d));
             assert!(u64::from(trough.gain).abs_diff(want) <= 1, "d={d} {} {want}", trough.gain);
             assert_eq!(peak.phase, regs(&c, &g).phase);
             for t in 0..1000 {
-                assert!(one_step(&c, &g, &m, t, 0).gain <= peak.gain);
-                assert!(one_step(&c, &g, &m, t, 0).gain >= trough.gain);
+                assert!(one_step(&c, &g, &m, t).gain <= peak.gain);
+                assert!(one_step(&c, &g, &m, t).gain >= trough.gain);
             }
         }
         let flat = am(0, 10);
-        assert!((0..1000).all(|t| u64::from(one_step(&c, &g, &flat, t, 0).gain) == cg));
-        assert_eq!(one_step(&c, &g, &am(1000, 10), 750, 0).gain, 0);
+        assert!((0..1000).all(|t| u64::from(one_step(&c, &g, &flat, t).gain) == cg));
+        assert_eq!(one_step(&c, &g, &am(1000, 10), 750).gain, 0);
     }
 
     #[test]
@@ -820,7 +814,7 @@ mod tests {
         for d in [0u16, 1, 500, 1000] {
             let m = am(d, 100);
             for t in 0..100 {
-                assert!(one_step(&c, &g, &m, t, 0).gain <= cg);
+                assert!(one_step(&c, &g, &m, t).gain <= cg);
             }
         }
     }
@@ -840,12 +834,12 @@ mod tests {
         let m = fm(10_000, 10);
         let cs = phase_step(g.f_uhz);
         let ds = phase_step(10_000 * 1_000_000);
-        assert_eq!(one_step(&c, &g, &m, 0, 0).phase, cs);
-        assert_eq!(one_step(&c, &g, &m, 500, 0).phase, cs);
-        assert_eq!(one_step(&c, &g, &m, 250, 0).phase, cs + ds);
-        assert_eq!(one_step(&c, &g, &m, 750, 0).phase, cs - ds);
+        assert_eq!(one_step(&c, &g, &m, 0).phase, cs);
+        assert_eq!(one_step(&c, &g, &m, 500).phase, cs);
+        assert_eq!(one_step(&c, &g, &m, 250).phase, cs + ds);
+        assert_eq!(one_step(&c, &g, &m, 750).phase, cs - ds);
         for t in 0..1000 {
-            let p = one_step(&c, &g, &m, t, 0).phase;
+            let p = one_step(&c, &g, &m, t).phase;
             assert!(p >= cs - ds && p <= cs + ds);
         }
     }
@@ -856,21 +850,21 @@ mod tests {
         // sine max 30 MHz: carrier 29 MHz + 5 MHz deviation is held to the 1 MHz room
         let g = mg(29_000_000);
         let m = fm(5_000_000, 10);
-        let hi = one_step(&c, &g, &m, 250, 0).phase;
+        let hi = one_step(&c, &g, &m, 250).phase;
         assert!(hi <= phase_step(MAX_UHZ) && hi >= phase_step(30_000_000_000_000) - 1);
-        let lo = one_step(&c, &g, &m, 750, 0).phase;
+        let lo = one_step(&c, &g, &m, 750).phase;
         assert!(f_of(lo) > 27.99e12 && f_of(lo) < 28.01e12);
         // carrier 1 Hz, deviation 10 Hz: lower end stays at MIN_UHZ
         let g = mg(1);
         let m = fm(10, 10);
         assert_eq!(
-            one_step(&c, &g, &m, 750, 0).phase,
+            one_step(&c, &g, &m, 750).phase,
             phase_step(MIN_UHZ).max(phase_step(1_000_000 - 900_000))
         );
         // ramp max 1 MHz
         let g = Gen { shape: Shape::Ramp { symmetry: 500 }, ..mg(900_000) };
         let m = fm(500_000, 10);
-        assert!(one_step(&c, &g, &m, 250, 0).phase <= phase_step(1_000_000_000_000));
+        assert!(one_step(&c, &g, &m, 250).phase <= phase_step(1_000_000_000_000));
     }
 
     #[test]

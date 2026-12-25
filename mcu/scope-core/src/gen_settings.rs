@@ -944,7 +944,7 @@ mod tests {
 
     #[test]
     fn gen_mod_size_and_default() {
-        assert_eq!(core::mem::size_of::<GenMod>(), 20);
+        assert_eq!(core::mem::size_of::<GenMod>(), 24);
         assert_eq!(GenSettings::new().modulation.mode(), ModMode::Off);
         assert_eq!(GenSettings::new().modulation, GenMod::default());
         // modulation settings do not change what the load gate sees
@@ -1061,8 +1061,8 @@ mod tests {
         // defect 1 (model level): a burst period set while in Sweep does not touch the sweep time
         s.modulation.set_burst_period_us(7000, f);
         assert_eq!((s.modulation.sweep_time_ms(), s.modulation.burst_period_us()), (2500, 7000));
-        s.modulation.set_sweep_time_ms(1);
-        assert_eq!((s.modulation.sweep_time_ms(), s.modulation.burst_period_us()), (100, 7000));
+        s.modulation.set_sweep_time_ms(0);
+        assert_eq!((s.modulation.sweep_time_ms(), s.modulation.burst_period_us()), (1, 7000));
     }
 
     #[recorded("testdata/TABLE.BIN")]

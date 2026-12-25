@@ -498,14 +498,14 @@ fn arb_link_request_output_off_running() {
     assert_eq!(l.take(true), Take { abort: true, slot: Some(6), ..Take::default() });
     // the running mirror survives requests and takes
     assert!(!l.running());
-    l.set_running(true);
+    l.set_feed(gen::TableFeed::File);
     l.request(2);
     assert!(l.running());
     let _ = l.take(true);
     assert!(l.running());
     l.output_off();
     assert!(l.running());
-    l.set_running(false);
+    l.set_feed(gen::TableFeed::BuiltIn);
     assert!(!l.running());
 }
 

@@ -1757,16 +1757,20 @@ fn gen_mod_nodes_round_trip() {
         (2500, 2500)
     );
     b.run(":FUNC:SWE:SPAC LINear");
-    b.run(":FUNC:SWE:TIME 0.01"); // clamps at 0.1 s
-    assert_eq!(b.run(":FUNC:SWEep:SPACing?;TIME?"), "LIN;1.000000e-01");
+    b.run(":FUNC:SWE:TIME 0.01");
+    assert_eq!(b.run(":FUNC:SWEep:SPACing?;TIME?"), "LIN;1.000000e-02");
+    b.run(":FUNC:SWE:TIME 0.0001"); // clamps at 1 ms
+    assert_eq!(b.run(":FUNC:SWE:TIME?"), "1.000000e-03");
     assert_eq!(b.run(":FUNC:SWE:STOP 1MHZ;STOP?"), "1.000000e+06");
     // AM
     b.run(":FUNC:AM:DEPT 37.5");
     b.run(":FUNC:AM:FREQ 2.5");
     assert_eq!(b.run(":FUNC:AM:DEPT?;FREQ?"), "37.5;2.500000e+00");
     b.run(":FUNC:AM:DEPT 250");
-    b.run(":FUNC:AM:FREQ 50");
-    assert_eq!(b.run(":FUNC:AM:DEPT?;FREQ?"), "100.0;1.000000e+01");
+    b.run(":FUNC:AM:FREQ 12345.6");
+    assert_eq!(b.run(":FUNC:AM:DEPT?;FREQ?"), "100.0;1.234560e+04");
+    b.run(":FUNC:AM:FREQ 50000"); // clamps at 20 kHz
+    assert_eq!(b.run(":FUNC:AM:FREQ?"), "2.000000e+04");
     b.run(":FUNC:AM:FREQ 0.01");
     assert_eq!(b.run(":FUNC:AM:FREQ?"), "1.000000e-01");
     // FM

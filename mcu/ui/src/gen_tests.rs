@@ -916,7 +916,7 @@ fn sweep_rows() {
     g.key(Key::Left);
     g.key(Key::Down);
     assert_eq!(g.modulation().f2_hz(), 1_000);
-    // F2: Time (ms, >= 100 ms).
+    // F2: Time (1 ms .. 100 s).
     assert_eq!(g.key(Key::F2), GenEvent::Redraw);
     assert_eq!(vw(&g).alternate(), Some("Stop"));
     let sel = vw(&g).sel();
@@ -924,13 +924,13 @@ fn sweep_rows() {
     g.key(Key::Up);
     assert_eq!(g.modulation().sweep_time_ms(), 1100);
     press(&mut g, Key::Down, 20);
-    assert_eq!(g.modulation().sweep_time_ms(), 100);
+    assert_eq!(g.modulation().sweep_time_ms(), 1);
     assert_eq!(g.key(Key::Down), GenEvent::Redraw);
-    assert_eq!(rowv(&g, sel), ("Time".into(), "100ms".into()));
     // Finest digit: 1 ms steps up from the minimum.
-    press(&mut g, Key::Right, 2);
+    press(&mut g, Key::Right, 3);
+    assert_eq!(rowv(&g, sel), ("Time".into(), "1ms".into()));
     g.key(Key::Up);
-    assert_eq!(g.modulation().sweep_time_ms(), 101);
+    assert_eq!(g.modulation().sweep_time_ms(), 2);
     // F2 again: back to Stop; the cursor of Stop stayed.
     g.key(Key::F2);
     assert_eq!(rowv(&g, sel).0, "Stop");
@@ -969,16 +969,21 @@ fn am_rows() {
     press(&mut g, Key::Down, 20);
     assert_eq!(g.modulation().depth(), 0);
     assert_eq!(rowv(&g, sel), ("Depth".into(), "00.0%".into())); // the cursor digit (10 %) shows
-    // Rate: 0.1 .. 10.0 Hz.
+    // Rate: 0.1 Hz .. 20 kHz.
     g.key(Key::F2);
     assert_eq!(vw(&g).alternate(), Some("Depth"));
     assert_eq!(rowv(&g, sel), ("Rate".into(), "1.0Hz".into()));
     press(&mut g, Key::Up, 9);
     assert_eq!(g.modulation().rate_dhz(), 100);
     assert_eq!(rowv(&g, sel), ("Rate".into(), "10.0Hz".into()));
+    press(&mut g, Key::Left, 9); // the cursor stops at the 10 kHz digit
+    press(&mut g, Key::Up, 2);
+    assert_eq!(g.modulation().rate_dhz(), 200_000);
+    assert_eq!(rowv(&g, sel), ("Rate".into(), "20000.0Hz".into()));
     assert_eq!(g.key(Key::Up), GenEvent::Redraw);
-    assert_eq!(g.modulation().rate_dhz(), 100);
-    press(&mut g, Key::Down, 20);
+    assert_eq!(g.modulation().rate_dhz(), 200_000);
+    press(&mut g, Key::Down, 3);
+    press(&mut g, Key::Right, 9);
     assert_eq!(g.modulation().rate_dhz(), 1);
     assert_eq!(rowv(&g, sel), ("Rate".into(), "0.1Hz".into()));
 }
@@ -1015,7 +1020,7 @@ fn fm_rows() {
     g.key(Key::F2);
     assert_eq!(rowv(&g, sel), ("Rate".into(), "1.0Hz".into()));
     press(&mut g, Key::Up, 20);
-    assert_eq!(g.modulation().rate_dhz(), 100);
+    assert_eq!(g.modulation().rate_dhz(), 210);
 }
 
 #[test]

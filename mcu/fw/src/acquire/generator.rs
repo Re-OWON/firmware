@@ -79,7 +79,7 @@ pub(crate) struct Generator {
     live: Option<scope_core::gen::Gen>,
     /// The file slot a write asked for and the load mirror (the main-loop pass loads it).
     arb: files::arb::Link,
-    /// The modulation run (sweep / AM / FM time origin, armed / dirty / trigger-toggle bits).
+    /// The modulation run (the slope table of Sweep / AM / FM, armed / dirty flags).
     pub(crate) modrun: gen::ModRun,
 }
 
@@ -225,17 +225,16 @@ impl Acquire {
         Ok(r)
     }
 
-    /// The modulation's step of a main-loop pass: one flag test unless a sync is due or a
-    /// Sweep / AM / FM runs.
+    /// The modulation's step of a main-loop pass: a test of its state unless a sync is due or
+    /// the slope table of Sweep / AM / FM is being written.
     #[inline]
     pub(crate) fn modulation_pass(
         &mut self,
         fpga: &mut impl fpgamap::Bus,
         m: &scope_core::gen_mod::GenMod,
-        ms: u32,
     ) {
         let Generator { trim, live, arb, modrun } = &mut self.fw.generator;
-        modrun.pass(fpga, live.as_ref(), || gen_cal(*trim), arb.running(), m, ms);
+        modrun.pass(fpga, live.as_ref(), || gen_cal(*trim), arb.feed(), m);
     }
 
     /// A manual burst trigger; false = nothing started (Burst + manual not running, output off).
@@ -243,10 +242,9 @@ impl Acquire {
         &mut self,
         fpga: &mut impl fpgamap::Bus,
         m: &scope_core::gen_mod::GenMod,
-        ms: u32,
     ) -> bool {
         let Generator { live, arb, modrun, .. } = &mut self.fw.generator;
-        modrun.trigger(fpga, live.as_ref(), arb.running(), m, ms)
+        modrun.trigger(fpga, live.as_ref(), arb.feed(), m)
     }
 
     /// The live generator setting (the table a running render feeds).
@@ -254,7 +252,8 @@ impl Acquire {
         self.fw.generator.live
     }
 
-    /// The link to the main-loop pass (the file slot a write asked for, the running-load mirror).
+    /// The link to the main-loop pass (the file slot a write asked for, the mirror of the running
+    /// table upload).
     pub fn arb_link(&mut self) -> &mut files::arb::Link {
         &mut self.fw.generator.arb
     }
@@ -313,6 +312,43 @@ mod tests {
         let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
         assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
         h
+    }
+
+    /// The main loop feeds the waveform table and the slope table of AM one after the other, also
+    /// when a new waveform comes while the slope table is half written: behind each restart command
+    /// only one of the two is written, and both end whole.
+    #[test]
+    fn the_waveform_and_the_slope_table_are_written_one_after_the_other() {
+        use crate::console_cmd::host_harness::{Harness, drive_with};
+        use fpgamap::regs::addr::{CMD_GEN_RESTART, GEN_DATA, GEN_MODE, GEN_SLOPE};
+        let mut h = Harness::boot(drive_with(&[]));
+        let mut s = GenSettings::new();
+        s.on = true;
+        s.set_mod_mode(scope_core::gen_mod::ModMode::Am);
+        h.s.hw.fpga.ungated().0.clear_log();
+        let points = scope_core::gen::POINTS / gen::RENDER_POINTS;
+        for (kind, passes) in [(Kind::Sine, points + 10), (Kind::Square, points + 60)] {
+            s.kind = kind;
+            let (app, mut ports) = h.s.acq.app_view(&mut h.s.hw.fpga);
+            assert_eq!(app.apply(app::command::Command::Gen(s), &mut ports), Ok(true));
+            h.passes(passes as u32);
+        }
+        let writes = h.s.hw.fpga.ungated().0.writes();
+        let count = |w: &[(u8, u16)], reg| w.iter().filter(|x| x.0 == reg).count();
+        let tables: Vec<_> = writes
+            .split(|w| w.0 == CMD_GEN_RESTART)
+            .skip(1)
+            .map(|w| (count(w, GEN_DATA), count(w, GEN_SLOPE)))
+            .collect();
+        // a table of points ends with point 0 once more
+        let whole = scope_core::gen::POINTS + 1;
+        let [(w1, 0), (0, cut), (w2, 0), (0, slopes)] = tables[..] else {
+            panic!("{tables:?}");
+        };
+        assert_eq!((w1, w2), (whole, whole));
+        assert!(0 < cut && cut < slopes && slopes % 4 == 0 && slopes >= 64 * 4, "{tables:?}");
+        let mode = writes.iter().rfind(|w| w.0 == GEN_MODE).map(|w| w.1);
+        assert_eq!(mode, Some(scope_core::gen_mod::GEN_MODE_RAMP));
     }
 
     /// FWA-82: a file load whose last step the generator refuses (no calibration record) shows
