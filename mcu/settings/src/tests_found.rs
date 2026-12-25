@@ -187,8 +187,9 @@ fn copy_that_stays_damaged_is_told_from_an_invalid_request() {
     let (mut st, _) = Store::open(&mut m, &mut buf, false, MASTER, &mut out).unwrap();
     let before = m.d.clone();
     out.current.menu[0] = 9;
-    // a save reads the FAT once more after the first read (the file found again, `owns_chain`)
-    let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1, 5] };
+    // a save reads the FAT first (`owns_chain`: no other file uses the clusters), then the copy
+    // (read 2); the file found again reads the FAT once more, and the copy again (read 6)
+    let mut d = BadReads { disk: &mut m, whole: 0, bad: &[2, 6] };
     assert_eq!(st.save(&mut d, &mut buf, &DEF, &out, &SlotOp::Keep), Err(Error::Damaged));
     let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1, 4] };
     assert_eq!(st.load_slot::<_, M>(&mut d, &mut buf, &DEF, 0), Err(Error::Damaged));
@@ -198,6 +199,6 @@ fn copy_that_stays_damaged_is_told_from_an_invalid_request() {
         "a slot past S8 is the caller's fault"
     );
     assert!(m.d == before, "nothing written");
-    let mut d = BadReads { disk: &mut m, whole: 0, bad: &[1] };
+    let mut d = BadReads { disk: &mut m, whole: 0, bad: &[2] };
     assert_eq!(st.save(&mut d, &mut buf, &DEF, &out, &SlotOp::Keep), Ok(true));
 }
