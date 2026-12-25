@@ -307,11 +307,16 @@ fn trend_restart_range_and_gating() {
         [2000],
         "a run without a value pushes nothing"
     );
-    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(5_000_000))]), &tr, true);
+    let mut reset = freq_stats(&[Some(Value::MilliHz(2_000_000)), None]);
+    reset.clear();
+    let mut all = [None; Kind::COUNT];
+    all[Kind::Freq.index()] = Some(Value::MilliHz(5_000_000));
+    reset.push(&all);
+    trend(&mut h, &reset, &tr, true);
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
         [5000],
-        "count 1 = the statistics were reset: the ring restarts"
+        "the statistics were reset: the ring restarts"
     );
     let mut off = trend_hold();
     off.set_trend_owner(false);
@@ -325,7 +330,7 @@ fn trend_restart_range_and_gating() {
         lane.iter().any(|s| *s != EMPTY)
     };
     assert!(drawn(&h), "a range from the statistics: the trace is drawn");
-    trend(&mut h, &one, &none, true);
+    trend(&mut h, &reset, &none, true);
     assert_eq!(h.trend_points().count(), 1, "nothing chosen: no push (the range is cleared)");
     assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [5000], "the point stays");
     assert!(!drawn(&h), "no range: nothing drawn");

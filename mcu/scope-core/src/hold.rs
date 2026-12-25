@@ -181,6 +181,8 @@ struct Tags {
     trend_head: u16,
     /// the measurement type (measure::Kind index) of the ring's points; a push of another type restarts the ring
     trend_kind: u8,
+    /// `Stats::resets` as of the last `trend_follow_resets`: another count = the statistics were reset since
+    trend_resets: u8,
     /// the auto-scale range of the trace = the statistics (min, max) of that type; lo > hi (`NO_RANGE`) = nothing to draw; no Option: it would cost 4 B of the Hold size budget
     trend_range: (i32, i32),
     mode: HoldMode,
@@ -227,6 +229,7 @@ impl Tags {
             trend_len: 0,
             trend_head: 0,
             trend_kind: 0,
+            trend_resets: 0,
             trend_range: NO_RANGE,
             mode: HoldMode::Normal,
             fresh: true,
@@ -446,7 +449,8 @@ impl Hold {
 
     /// One finished run's value of measurement type `kind` (already clamped to i32) enters the ring as its
     /// newest point (the ring scrolls left). A different type restarts the ring (its old points are another unit);
-    /// `restart` (the statistics were reset: Setup / Source change, Clear all) starts it as well.
+    /// `restart` (the caller's own restart, e.g. the first point of a Bode sweep) starts it as well; the statistics'
+    /// reset is `trend_follow_resets`.
     pub fn trend_push(&mut self, kind: u8, value: i32, restart: bool) {
         if !self.trend_owner() {
             return;
@@ -465,6 +469,15 @@ impl Hold {
     /// The trace's auto-scale range = the statistics (min, max) of the trend type (None = no statistics yet).
     pub fn set_trend_range(&mut self, range: Option<(i32, i32)>) {
         self.tags.trend_range = range.unwrap_or(NO_RANGE);
+    }
+
+    /// The statistics were reset (`Stats::resets` changed since the last call: Setup / Source change, Clear all): the
+    /// points of the old statistics are dropped, whoever owns the lane and whatever is chosen now.
+    pub fn trend_follow_resets(&mut self, resets: u8) {
+        if resets != self.tags.trend_resets {
+            self.tags.trend_resets = resets;
+            self.tags.trend_len = 0;
+        }
     }
 
     /// The ring holds points of measurement type `kind` (they may be drawn with that type's range, and only with it).
