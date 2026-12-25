@@ -13,8 +13,8 @@
 //! records and the rest scattered, so its bins can fill without a phase, and a wrong trace must never be drawn; a starved
 //! entry is coverage's case); it is halved every ETS_AGE fed records. Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest filled
 //! neighbours (through the caller's ColumnSpans); else the real-time trace (pixel-identical to Sample).
-//! Clears: a setup change, the bin ratio changing, RUN after STOP, ETS_AGE records without lock (= timeout,
-//! "ETS?"). STOP freezes the bins and keeps the shown state.
+//! Clears: a setup change, the bin ratio changing, RUN after STOP, a running frame ETS did not read (Math, XY,
+//! Single), ETS_AGE records without lock (= timeout, "ETS?"). STOP freezes the bins and keeps the shown state.
 
 use super::{Hold, SPAN_COLS};
 use crate::start::Setup;
@@ -191,15 +191,22 @@ impl Hold {
     }
 
     /// The state of the shown trace: a lock whose frame is drawn from the record (Single, Math, a
-    /// timebase without ETS) is `Fill`. The bins stay: the next read of them has the lock back.
+    /// timebase without ETS) is `Fill`.
     pub fn ets_state(&self) -> EtsState {
         self.ets.shown
     }
 
-    /// The frame of a run is finished (every frame, whether ETS read its record or not).
-    pub fn ets_frame_finished(&mut self) {
-        if !core::mem::take(&mut self.ets.read) {
-            self.ets_from_record();
+    /// The frame of a run is finished (every frame, whether ETS read its record or not). `stopped`
+    /// = RUN/STOP stopped: a frame ETS did not read keeps the bins, they are the held record's; a
+    /// running one empties them, as the signal goes on unseen.
+    pub fn ets_frame_finished(&mut self, stopped: bool) {
+        if core::mem::take(&mut self.ets.read) || self.ets.state == EtsState::Off {
+            return;
+        }
+        self.ets_from_record();
+        // a record was counted since the last clear
+        if !stopped && (self.ets.state == EtsState::Lock || self.ets.unlocked != 0) {
+            self.ets_clear(EtsState::Fill);
         }
     }
 
@@ -322,15 +329,17 @@ impl Hold {
             return false;
         }
         self.ets.run = OtherLane::NoRead;
-        if !run.eligible || ratio < ETS_MIN_RATIO || src.x.len() < 8 || self.words(lane).is_none() {
+        let bin_ratio = u8::try_from(ratio).unwrap_or(0); // a ratio the bins cannot hold has no ETS
+        if !run.eligible
+            || u16::from(bin_ratio) < ETS_MIN_RATIO
+            || src.x.len() < 8
+            || self.words(lane).is_none()
+        {
             self.ets_from_record();
             return false;
         }
-        if self.adopt(run.setup)
-            || ratio != u16::from(self.ets.ratio)
-            || lane as u8 != self.ets.lane
-        {
-            (self.ets.ratio, self.ets.lane) = (ratio as u8, lane as u8);
+        if self.adopt(run.setup) || bin_ratio != self.ets.ratio || lane as u8 != self.ets.lane {
+            (self.ets.ratio, self.ets.lane) = (bin_ratio, lane as u8);
             self.ets_clear(EtsState::Fill);
         }
         if run.stopped {
@@ -734,40 +743,64 @@ mod tests {
     }
 
     /// The lock is shown only while the trace is drawn from the bins: a record ETS does not take, a
-    /// ratio below 5, a short read and a frame ETS never read (Math, XY) show `Fill`; the kept bins
-    /// give the lock back with the next read.
+    /// ratio below 5 or above a byte, a short read and a frame ETS never read (Math, XY) show
+    /// `Fill`. The bins of a stopped record are kept: they give the lock back with the next read.
     #[test]
     fn a_lock_is_shown_only_over_a_trace_from_the_bins() {
         let (ratio, x) = (10, ramp(45));
+        let stopped = EtsRun { stopped: true, ..run_of(1) };
         let read = |h: &mut Hold, run: EtsRun, ratio: u16, n: usize| {
             let phase = EtsPhase { skip: 45, place: 45, ok: true };
             let drawn = h.ets_read(0, EtsSrc { x: &x[..n], from: 0 }, ratio, 1024, (run, phase));
             let during = h.ets_state();
-            h.ets_frame_finished();
+            h.ets_frame_finished(run.stopped);
             assert_eq!(during, h.ets_state(), "the end of the run changes nothing after a read");
             drawn
         };
-        let other = EtsRun { eligible: false, ..run_of(1) };
+        let other = EtsRun { eligible: false, ..stopped };
         for (what, run, r, n) in [
             ("not eligible", other, ratio, 45),
-            ("ratio 4", run_of(1), 4, 45),
-            ("short read", run_of(1), ratio, 7),
+            ("ratio 4", stopped, 4, 45),
+            ("ratio 256 + 10", stopped, 256 + ratio, 45),
+            ("short read", stopped, ratio, 7),
         ] {
             let mut h = on();
             for k in 0..ratio {
                 feed(&mut h, &x, ratio, 40 + k);
-                h.ets_frame_finished();
+                h.ets_frame_finished(false);
             }
             assert_eq!(h.ets_state(), EtsState::Lock);
             assert!(!read(&mut h, run, r, n), "{what}: real-time trace");
             assert_eq!(h.ets_state(), EtsState::Fill, "{what}");
             assert_eq!(h.ets_report().state, EtsState::Fill, "{what}: console");
-            assert!(read(&mut h, run_of(1), ratio, 45), "{what}: the bins are kept");
+            assert!(read(&mut h, stopped, ratio, 45), "{what}: the bins are kept");
             assert_eq!(h.ets_state(), EtsState::Lock, "{what}: read again");
             // a run without an ETS read: the lock stays until its frame is finished
             assert_eq!(h.ets_state(), EtsState::Lock);
-            h.ets_frame_finished();
+            h.ets_frame_finished(true);
             assert_eq!(h.ets_state(), EtsState::Fill, "no ETS read in the frame");
+        }
+    }
+
+    /// Locked, then running frames ETS did not read (Math, XY, Single), then the first setup again
+    /// with another signal: the bins hold nothing of the time before, stopped or running.
+    #[test]
+    fn running_frames_without_a_read_end_the_bins() {
+        let (ratio, x) = (10, ramp(45));
+        let falling: Vec<i8> = x.iter().map(|&v| -v).collect();
+        for back_stopped in [false, true] {
+            let mut h = on();
+            for k in 0..ratio {
+                feed(&mut h, &x, ratio, 40 + k);
+                h.ets_frame_finished(false);
+            }
+            assert_eq!(h.ets_state(), EtsState::Lock);
+            h.ets_frame_finished(false);
+            let run = EtsRun { stopped: back_stopped, ..run_of(1) };
+            let phase = EtsPhase { skip: 45, place: 45, ok: true };
+            let src = EtsSrc { x: &falling, from: 0 };
+            assert!(!h.ets_read(0, src, ratio, 1024, (run, phase)), "stopped {back_stopped}");
+            assert_eq!(h.ets_state(), EtsState::Fill, "stopped {back_stopped}");
         }
     }
 
