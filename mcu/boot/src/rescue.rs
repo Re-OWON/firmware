@@ -71,7 +71,6 @@ pub fn run(
         cortex_m::peripheral::SCB::sys_reset()
     };
     let mut device = builder.build();
-    let mut toggles = usbd::ToggleReset::new(&USBD);
     let mut disk = Disk::new(block);
     let mut key = PowerKey::new();
     let mut written = None;
@@ -85,7 +84,7 @@ pub fn run(
             USBD.on_interrupt();
         };
         service();
-        device.poll(&mut [&mut toggles, &mut scsi]);
+        device.poll(&mut [&mut scsi]);
         // Not Configured (suspend, bus reset, cable out) inside a command the transport keeps: it fails once, the PC sends
         // the whole command again. `abort` alone forgets the progress, the rest of a WRITE would go to the command's first blocks.
         let configured = device.state() == UsbDeviceState::Configured;

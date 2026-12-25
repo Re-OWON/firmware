@@ -7,12 +7,11 @@ use crate::msc::{BLOCK_COUNT, Disk, SENSE_LBA_OUT_OF_RANGE, ScsiBbb};
 use crate::msc_tests as tests;
 use crate::spi_flash::{self, SECTOR_SIZE, SpiFlash};
 use crate::usb::host::VARIANT;
+use crate::usbd_model::Handshake;
 use crate::usbd_model::fw::{Bus, Fw, PASS_US, allocator};
-use crate::usbd_model::{Handshake, UsbdModel};
 use fat::{TableGuard, Volume};
 use usb_device::class::UsbClass;
 use usb_device::device::UsbDeviceState;
-use usbd::ToggleReset;
 use usbmsc::subclass::scsi::Scsi;
 
 /// The drive's two bulk endpoints are index 1 (IN and OUT).
@@ -33,7 +32,6 @@ const PACKETS_PER_BLOCK: usize = SECTOR_SIZE / PACKET;
 struct Pc {
     fw: Fw,
     drive: ScsiBbb<'static, Bus>,
-    toggles: ToggleReset<'static, UsbdModel>,
     disk: Disk<'static>,
     flash: SpiFlash,
     port: PortA,
@@ -75,7 +73,6 @@ impl Pc {
         let mut pc = Pc {
             fw,
             drive,
-            toggles: ToggleReset::new(peripheral),
             disk,
             flash,
             port: gpio::host_port_a(),
@@ -93,7 +90,7 @@ impl Pc {
         self.fw.interrupt();
         self.pass();
         self.fw.model().host_set_configuration();
-        let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [&mut self.toggles, &mut self.drive];
+        let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [&mut self.drive];
         assert!(self.fw.control_no_data(classes, SET_CONFIGURATION));
         assert!(self.fw.state() == UsbDeviceState::Configured);
         self.pass();
@@ -120,13 +117,14 @@ impl Pc {
         self.disk.firmware_saves();
     }
 
-    /// One main-loop pass: `pass_usb_poll`, then `pass_drive_step`.
+    /// One main-loop pass: a poll of this test's own class list (the drive alone; the production
+    /// lists are in `pass_usb_poll`), then `pass_drive_step`.
     fn pass(&mut self) {
         if self.flushing {
             self.flush();
         }
-        let Pc { fw, drive, toggles, disk, flash, port, rescue, .. } = self;
-        let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [toggles, &mut *drive];
+        let Pc { fw, drive, disk, flash, port, rescue, .. } = self;
+        let classes: &mut [&mut dyn UsbClass<Bus>] = &mut [&mut *drive];
         fw.pass_with(classes, PASS_US);
         let state = fw.state();
         if *rescue {

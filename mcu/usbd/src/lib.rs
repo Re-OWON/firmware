@@ -33,7 +33,6 @@
 mod bus;
 mod mmio;
 pub mod registers;
-mod toggle;
 
 use core::cell::Cell;
 
@@ -45,7 +44,6 @@ pub use bus::UsbBus;
 /// The registers of this chip as `H`. A program only names the type: `Peripheral::on_chip` builds it
 /// and nothing hands it out again, so no address comes from outside this crate.
 pub type ChipHardware = mmio::Mmio;
-pub use toggle::ToggleReset;
 
 /// Register and packet-RAM access of one USBD block.
 pub trait Hardware: Sync {
@@ -269,8 +267,8 @@ impl<H: Hardware> Peripheral<H> {
     }
 
     /// The data toggles `toggles` (`EP_TOGGLE_RX` and / or `EP_TOGGLE_TX`) of the endpoints `endpoints` back to DATA0
-    /// (USB 2.0 9.4.5, CLEAR_FEATURE(ENDPOINT_HALT), and 9.1.1.5, SET_CONFIGURATION; stm32-usbd does neither; called by
-    /// [`ToggleReset`]). Writing the current DTOG value as the toggle mask flips it to 0.
+    /// (USB 2.0 9.4.5, CLEAR_FEATURE(ENDPOINT_HALT), and 9.1.1.5, SET_CONFIGURATION; stm32-usbd does neither; called by the bus at
+    /// the SETUP read). Writing the current DTOG value as the toggle mask flips it to 0.
     pub fn reset_data_toggles(&self, endpoints: core::ops::Range<usize>, toggles: u16) {
         critical_section::with(|_| {
             for index in endpoints.start..endpoints.end.min(ENDPOINT_COUNT) {

@@ -270,8 +270,6 @@ pub(crate) type ScsiT = Scsi<usbmsc::transport::bbb::BulkOnly<'static, UsbBusT, 
 
 /// USB owner: device + classes, CDC console feed, SCPI engine, mass-storage disk, pending reboot.
 pub(crate) struct UsbState {
-    /// first in every class list: DATA0 after CLEAR_FEATURE(ENDPOINT_HALT) and SET_CONFIGURATION
-    pub(crate) toggles: usbd::ToggleReset<'static, crate::usb::UsbHw>,
     pub(crate) usbtmc: tmc::TmcClass<'static, UsbBusT>,
     pub(crate) serial: SerialPort<'static, UsbBusT, [u8; CDC_STORE], [u8; CDC_STORE]>,
     pub(crate) scsi: ScsiT,

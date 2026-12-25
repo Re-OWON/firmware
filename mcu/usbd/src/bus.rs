@@ -121,10 +121,12 @@ impl<H: Hardware> UsbBus<H> {
             return Err(UsbError::BufferOverflow);
         }
         self.copy_from_packet_ram(buffer.address, &mut buf[..count]);
-        self.peripheral.update(|latches| {
+        let mut setup = false;
+        let result = self.peripheral.update(|latches| {
             // before the endpoint is armed: the next packet sets the latch again
             latches.out_received &= !bit;
             if index == 0 {
+                setup = latches.setup_received;
                 latches.setup_received = false;
             }
             let epr = self.epr(index);
@@ -139,7 +141,27 @@ impl<H: Hardware> UsbBus<H> {
                 self.write_epr(index, epr_set_status_rx(epr, EndpointStatus::Valid));
             }
             Ok(count)
-        })
+        });
+        if setup && matches!(result, Ok(8)) {
+            self.reset_toggles_for_request(&buf[..8]);
+        }
+        result
+    }
+
+    /// USB 2.0 9.4.5 / 9.1.1.5 toggle resets (usb-device does neither) at the SETUP read, before
+    /// any class sees the request: `02 01 00 00 ep ..` CLEAR_FEATURE(ENDPOINT_HALT) = DATA0 for
+    /// that direction of endpoint 1..; `00 09 ..` SET_CONFIGURATION = DATA0 for all but endpoint 0.
+    /// Not in `set_stalled` (storage unstalls after every command status).
+    fn reset_toggles_for_request(&self, setup: &[u8]) {
+        let (endpoints, toggles) = match *setup {
+            [0x02, 0x01, 0, 0, a, ..] if a & 0x0f != 0 => {
+                let ep = usize::from(a & 0x0f);
+                (ep..ep + 1, if a & 0x80 != 0 { EP_TOGGLE_TX } else { EP_TOGGLE_RX })
+            }
+            [0x00, 0x09, ..] => (1..ENDPOINT_COUNT, EP_TOGGLE_RX | EP_TOGGLE_TX),
+            _ => return,
+        };
+        self.peripheral.reset_data_toggles(endpoints, toggles);
     }
 
     fn allocate_buffer(&mut self, size: usize) -> Result<Buffer> {
