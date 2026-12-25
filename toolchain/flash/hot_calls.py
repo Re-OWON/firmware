@@ -325,27 +325,44 @@ class Elf:
     def pointee(self, w):
         """The functions a pool word `w` can call: itself when it is a function address (thumb bit set), or
         the entries of the table in .rodata_fast it points at (a vtable: drop fn, size, align,
-        methods; read to the first word that is none of function address, 0 or <= 64, or to the
-        end of the section: no cap on the length). A table whose symbol has a size and which the
-        first such word ends before its end, with a function address behind it, is recorded in
-        `cut` (table address -> (name, function words left)): its later methods are not
-        followed."""
+        methods; read to the first word that is none of function address, 0 or <= 64, to the end
+        of its symbol, or to the end of the section: no cap on the length). Most vtables have no
+        sized symbol: one of those ends at the header of the next vtable (next_vtable). A table
+        whose symbol has a size and which the first such word ends before its end, with a function
+        address behind it, is recorded in `cut` (table address -> (name, function words left)):
+        its later methods are not followed."""
         if w & 1 and (w & ~1) in self.starts:
             return {w & ~1}
         out, a = set(), w
-        while a in self.words:
+        size, name = self.objects.get(w, (0, ''))
+        while a in self.words and not (a >= w + size if size else self.next_vtable(w, a)):
             v = self.words[a]
             if v & 1 and (v & ~1) in self.starts:
                 out.add(v & ~1)
             elif v > 64:
                 break
             a += 4
-        size, name = self.objects.get(w, (0, ''))
         left = sum(1 for x in range(a + 4, w + size, 4) if self.words.get(x, 0) & 1
                    and (self.words[x] & ~1) in self.starts)
         if left and a < w + size:
             self.cut[w] = (name, left)
         return out
+
+    def is_fn(self, a):
+        v = self.words.get(a, 0)
+        return bool(v & 1) and (v & ~1) in self.starts
+
+    def vtable_header(self, a):
+        """Do the words at `a` read as the start of a vtable: drop fn or 0, size <= 64, align 1 to 8,
+        and a method?"""
+        drop, size, align = (self.words.get(a + 4 * i) for i in range(3))
+        return ((drop == 0 or self.is_fn(a)) and size is not None and size <= 64
+                and align in (1, 2, 4, 8) and self.is_fn(a + 12))
+
+    def next_vtable(self, w, a):
+        """Is `a` the header of another vtable behind the vtable at `w`? A table of another shape
+        (function and number pairs) has no such end."""
+        return a >= w + 16 and self.vtable_header(w) and self.vtable_header(a)
 
     def name(self, a):
         return self.dem.get(self.starts[a], self.starts[a])
@@ -550,7 +567,19 @@ def same_hot_elf_selftest():
     no_movw = ['movt\tr1, #2048', 'movw\tr2, #29420', 'bx\tlr']
     movw_only = ['movw\tr1, #29420\t@ 0x72ec', 'bx\tlr']
     zone = diff_hot(keys(0x8000300), keys(SLOW + 0x100))
-    cases = [('vtable by movw / movt, a movw of another register between',
+    leaf = 0x8000301
+    two = lambda drop: hot_set(Elf(None, craft(VT_PAIR, table=[0, 8, 4, leaf, leaf, drop, 4, 4,
+                                                               method | 1, 0])))[0]
+    pairs = [leaf, 3, leaf, 4, leaf, 4, method | 1, 5]   # function and number pairs, no vtable
+    sized = ['080072ec 00000010 t .Lanon.8b2a95868273fccfb8ef613141667948.316']
+    past = [0, 4, 4, leaf, method | 1, 0]
+    cases = [('two vtables without a sized symbol: the methods of the second are not followed',
+              (method in two(0), method in two(leaf), 0x8000300 in two(0)), (False, False, True)),
+             ('a table of function and number pairs is read to its end',
+              method in hot_set(Elf(None, craft(VT_PAIR, table=pairs)))[0], True),
+             ('a table with a sized symbol ends there',
+              method in hot_set(Elf(None, craft(VT_PAIR, table=past, objects=sized)))[0], False),
+             ('vtable by movw / movt, a movw of another register between',
               method in hot(VT_PAIR), True),
              ('vtable by .word', method in hot(VT_POOL), True),
              ('movt of a register with no movw of its own', method in hot(no_movw), False),
