@@ -144,7 +144,8 @@ SECTIONS
     *(.text.*4core[0-9]* .text.*4libm[0-9]* .text.*17compiler_builtins* .text.mem*
       .text.__aeabi* .text.__divmoddi4 .text.__udivmoddi4);
     /* fw: the crate root (the main loop), the function `pass_*` of each pass module, the measuring
-       pass, the DMA driver of the screen */
+       pass, the DMA driver of the screen, the clock read of the sweep's band budget */
+    *(.text.*4pass6screen10sweep_step*);
     *(.text._RNvCs*_10hds307s_fw* .text.*4pass*pass_* .text.*4pass7measure*
       .text._RN*_10hds307s_fw3dma*);
     /* USB: the stack, the serial port, the interrupt entries (vector names carry no module) */
@@ -162,6 +163,7 @@ SECTIONS
    <scope_core::decode::job::DecodeJob>::page
    <scope_core::fft_peaks::PeakTable>::row
    <ui::gen_screen::preview::PreviewCache>::fill::<ui::band_work::Direct>
+   hds307s_fw::console_cmd::screen::frame_command::<fpgamap::image::Gated<hds307s_fw::fpga_bus::FpgaBus>>::{closure#0}
    scope_core::decode::text::cold::entry_text_s7::<scope_core::text::Text<24: usize>>
    scope_core::decode::text::cold::label_s7::<scope_core::text::Text<24: usize>>
    ui::about::cold::draw
