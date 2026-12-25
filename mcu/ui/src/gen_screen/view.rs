@@ -134,12 +134,7 @@ fn view_rows(s: &GenSettings, g: &GenUi, rows: usize, wanted: impl Fn(usize) -> 
             cursor: if cur { idx.map(|k| k as u8) } else { None },
         };
     }
-    let sel_row = l.r[sel];
-    let alternate = if sel_row.is_mod() {
-        mod_field(sel_row, g.st.alt & MOD_ALT == 0).map(ModField::label)
-    } else {
-        g.field(s).and_then(field_alternate)
-    };
+    let alternate = g.f2_label(s);
     GenView {
         title,
         out,

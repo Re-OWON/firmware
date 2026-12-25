@@ -1386,3 +1386,48 @@ fn up_and_down_at_a_limit_set_the_edge_note() {
     g.key(Key::Up);
     assert!(!g.edge_refused());
 }
+
+/// The F2 label of the selected row (`GenView::alternate`) is shown exactly when the F2 key
+/// does something.
+#[track_caller]
+fn f2_label_matches_key(g: &Rig, what: &str) {
+    let label = vw(g).alternate();
+    let mut c = *g;
+    let ev = c.key(Key::F2);
+    assert_eq!(
+        label.is_some(),
+        ev != GenEvent::Ignored,
+        "{what}: row {:?} label {label:?} F2 {ev:?}",
+        g.ui.row(&g.s)
+    );
+}
+
+#[test]
+fn f2_label_is_shown_exactly_when_the_key_changes_something() {
+    for &from in Kind::ALL.iter() {
+        for &kind in Kind::ALL.iter() {
+            for mode in ModMode::ALL {
+                for presses in 0..2 {
+                    // The F2 choices made in `from` stay when F1 moves to `kind`.
+                    let mut g = Rig::new();
+                    g.ui.set_kind(&mut g.s, from);
+                    for _ in 0..12 {
+                        for _ in 0..presses {
+                            g.key(Key::F2);
+                        }
+                        g.key(Key::F4);
+                    }
+                    g.ui.set_kind(&mut g.s, kind);
+                    g.s.set_mod_mode(mode);
+                    for _ in 0..12 {
+                        let what = std::format!("{from:?} -> {kind:?} {mode:?} x{presses}");
+                        f2_label_matches_key(&g, &what);
+                        g.key(Key::F2);
+                        f2_label_matches_key(&g, &what);
+                        g.key(Key::F4);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -306,6 +306,20 @@ impl GenUi {
             ) => None,
         }
     }
+    /// The label F2 offers on the selected row: what the key switches to. None: F2 does nothing
+    /// there, and the key is ignored (`key`). A modulation row names the other field of its
+    /// pair; DC's Offset has no alternate (`field_of`).
+    pub(crate) fn f2_label(&self, s: &GenSettings) -> Option<&'static str> {
+        let row = self.row(s);
+        if row.is_mod() {
+            return mod_field(row, self.st.alt & MOD_ALT == 0).map(ModField::label);
+        }
+        match self.field_of(s, row) {
+            Some(Field::Offset) if s.kind == Kind::Dc => None,
+            f => f.and_then(field_alternate),
+        }
+    }
+
     pub fn field(&self, s: &GenSettings) -> Option<Field> {
         self.field_of(s, self.row(s))
     }
@@ -444,7 +458,9 @@ impl GenUi {
         let l = self.list(s);
         self.st.sel = self.st.sel.min(l.n - 1);
         let row = l.r[usize::from(self.st.sel)];
-        let ev = if row.is_mod()
+        let ev = if key == Key::F2 && self.f2_label(s).is_none() {
+            GenEvent::Ignored
+        } else if row.is_mod()
             && matches!(key, Key::F2 | Key::Up | Key::Down | Key::Left | Key::Right)
         {
             self.mod_key(s, key, row)
@@ -575,8 +591,6 @@ impl GenUi {
             }
             Key::F2 => match field {
                 None | Some(Field::Symmetry) => GenEvent::Ignored,
-                // DC: the Offset has no alternate (`field_of`)
-                Some(Field::Offset) if s.kind == Kind::Dc => GenEvent::Ignored,
                 Some(Field::Type) => {
                     s.set(Field::Type, self.type_target(s, 1));
                     GenEvent::Changed
