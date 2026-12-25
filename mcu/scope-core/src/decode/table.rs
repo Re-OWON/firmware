@@ -39,6 +39,11 @@ pub enum Move {
 /// counted, not listed.
 pub const PAGES: u16 = 256;
 
+/// The last entry number a list of `total` entries lists (0 entries: 0).
+fn last_entry(total: u16) -> u16 {
+    total.min(PAGES * MAX_ENTRIES as u16).saturating_sub(1)
+}
+
 impl Cursor {
     /// The selection on the first entry of `page` (the inverse of `page`).
     pub fn first_of(page: u8) -> Cursor {
@@ -53,7 +58,7 @@ impl Cursor {
     /// The selection moved by `m` within `total` entries (clamped; 0 entries = row 0).
     #[inline(never)]
     pub fn moved(self, m: Move, total: u16) -> Cursor {
-        let last = total.min(PAGES * MAX_ENTRIES as u16).saturating_sub(1);
+        let last = last_entry(total);
         let page = MAX_ENTRIES as u16;
         let sel = match m {
             Move::Up => self.sel.saturating_sub(1),
@@ -68,8 +73,8 @@ impl Cursor {
 
     /// The selection kept inside a finished list of `total` entries: past its last entry it goes to
     /// the last one (0 entries = row 0).
-    pub fn within(self, _total: u16) -> Cursor {
-        self
+    pub fn within(self, total: u16) -> Cursor {
+        Cursor { sel: self.sel.min(last_entry(total)) }
     }
 
     /// The selected entry of a done page (`first` = its first entry number), None when the page is

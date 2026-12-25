@@ -203,7 +203,20 @@ pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, m
     // the decode event list's page: the table cursor's (a different page of a done list re-decodes the held record
     // on the next run read; refused while no list key or a read runs: asked again next pass)
     if files.exports.decode_csv.idle() {
-        let _ = acq.decode.set_page(ui.menu.list_cursor().page());
+        // a finished list smaller than the cursor's number (another record, protocol or baud, or a
+        // `:DECode:DATA?` page past the end) brings the cursor to its last entry; not while a SCPI
+        // query waits for the page it asked
+        let cursor = ui.menu.list_cursor();
+        let kept = acq
+            .decode
+            .page()
+            .filter(|_| !usb.scpi.busy())
+            .map_or(cursor, |p| cursor.within(p.total));
+        if kept != cursor {
+            ui.menu.set_inputs(ui.menu.inputs().with_list_cursor(kept));
+            ui.redraw.request();
+        }
+        let _ = acq.decode.set_page(kept.page());
     }
     // a menu action runs its body (cold flash, mcu/fw/memory.x) once; per pass only this take
     if let Some(a) = ui.act.take() {
