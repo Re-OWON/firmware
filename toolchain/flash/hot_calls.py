@@ -2,7 +2,7 @@
 """Hot-path slow-flash check.
 
 Walks the call graph of the release ELF from the per-band roots (`ui::screen::draw`,
-`ui::Sweep::step`) and the fw per-pass helpers (`pass::screen::draw_screen`, `sweep_track`) and
+`ui::Sweep::step`) and the fw per-pass helpers (`pass::screen::hot::draw_screen`, `sweep_track`) and
 lists every reachable function at or above HOT_END (flashmap.py: GD32F303 slow flash,
 mcu/fw/memory.x). A hot function in slow flash costs every band of every pass (examples:
 Frame::text, Rectangle::intersection). FAIL on any such callee not in ALLOW. Edges (pointer_edges,
@@ -34,16 +34,15 @@ from flashmap import HOT_END as SLOW  # noqa: E402
 # The fw per-pass screen helpers called from pass_draw (slow on purpose): draw_screen (-> overlay inputs) and sweep_track
 # (-> Sweep::track), and pass_draw itself (slow on purpose): its per-pass callees held_refresh, TakeRunner::fft_peak (screen_view!)
 # and Dma::run (every band push) sit in the memory.x hot line; its conditional callees scope_check and seg_sync are in ALLOW.
-ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::draw_screen$',
+ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::hot::draw_screen$',
          r'pass::screen::hot::sweep_track$', r'pass::screen::pass_draw$')
 # A root whose function is inlined into another one has no symbol of its own: the pattern then
-# names the function that holds its body, and that one must match instead. The holder is checked,
-# not walked itself (it may sit in slow flash): its direct callees are roots, so a slow call
-# added to the inlined body is found. draw_screen is one call, ui::screen::draw (a root too);
-# its body is the closure of console_cmd's frame_command (the closures of finish_sweep and
-# pass_draw call it).
+# names the function that holds its body, and that one must match instead. The holder's direct
+# callees are roots, so a slow call added to the inlined body is found. draw_screen only makes the
+# closure that every band calls through a pointer; that closure is one call, ui::screen::draw (a
+# root too).
 INLINED_INTO = {
-    r'pass::screen::draw_screen$': r'console_cmd::screen::frame_command::<.*>::\{closure#0\}$',
+    r'pass::screen::hot::draw_screen$': r'pass::screen::hot::draw_screen::\{closure#0\}$',
 }
 # Slow callees allowed on the hot path, each with its reason (panic paths never return to a band).
 ALLOW = {
@@ -57,7 +56,6 @@ ALLOW = {
     r'ui::screen::cold::fft_table$|scope_core::fft_peaks::': 'FFT peak table: built only with the Peaks item On, once per FFT screen update (cold by design, memory.x)',
     r'ui::screen::cold::fft_label_table$|fft_label::cold::draw_table': 'FFT peak table label / drawing: entered only when fft_table built a table (Peaks item On; cold by design, memory.x)',
     r'scope_core::decode::text::cold::(label_s7|entry_text_s7)::': 'bus row of DMX512 / 1-Wire / NEC / Modbus: label and box text of the four protocols, entered only while one is selected (cold by design, memory.x)',
-    r'console_cmd::screen::frame_command::<.*closure#0': 'draw call of the console command FRAME, never of a pass',
     # pass_draw's conditional callees (slow on purpose): each runs only on its own event, the per-pass part is a compare.
     r'acquire::scope_check': 'progress bar: the image check runs only when ProgressBar::due (a self-cal / file task shows a percent)',
     r'pass::screen::seg_sync': 'idle draw passes only; returns at once unless segments are in use or HOR page 3 shows (cold by design, memory.x)',
@@ -191,11 +189,11 @@ def roots_selftest():
     """find_roots on a symbol table of three functions: the old walks took any one matching pattern,
     so a lone unmatched pattern passed; here each unmatched pattern is one FAIL line, an inlined one
     is judged by its holder."""
-    holder = 'console_cmd::screen::frame_command::<G>::{closure#0}'
+    holder = 'pass::screen::hot::draw_screen::{closure#0}'
     starts = {0x100: 'ui::screen::draw', 0x200: 'pass::screen::pass_draw', 0x300: holder,
               0x400: 'ui::slow_callee'}
     name = lambda a: starts[a]
-    ds = r'pass::screen::draw_screen$'
+    ds = r'pass::screen::hot::draw_screen$'
     inlined = INLINED_INTO
     callees = {0x300: {0x400}}   # a slow call added to the inlined body
     cases = [
@@ -327,27 +325,44 @@ class Elf:
     def pointee(self, w):
         """The functions a pool word `w` can call: itself when it is a function address (thumb bit set), or
         the entries of the table in .rodata_fast it points at (a vtable: drop fn, size, align,
-        methods; read to the first word that is none of function address, 0 or <= 64, or to the
-        end of the section: no cap on the length). A table whose symbol has a size and which the
-        first such word ends before its end, with a function address behind it, is recorded in
-        `cut` (table address -> (name, function words left)): its later methods are not
-        followed."""
+        methods; read to the first word that is none of function address, 0 or <= 64, to the end
+        of its symbol, or to the end of the section: no cap on the length). Most vtables have no
+        sized symbol: one of those ends at the header of the next vtable (next_vtable). A table
+        whose symbol has a size and which the first such word ends before its end, with a function
+        address behind it, is recorded in `cut` (table address -> (name, function words left)):
+        its later methods are not followed."""
         if w & 1 and (w & ~1) in self.starts:
             return {w & ~1}
         out, a = set(), w
-        while a in self.words:
+        size, name = self.objects.get(w, (0, ''))
+        while a in self.words and not (a >= w + size if size else self.next_vtable(w, a)):
             v = self.words[a]
             if v & 1 and (v & ~1) in self.starts:
                 out.add(v & ~1)
             elif v > 64:
                 break
             a += 4
-        size, name = self.objects.get(w, (0, ''))
         left = sum(1 for x in range(a + 4, w + size, 4) if self.words.get(x, 0) & 1
                    and (self.words[x] & ~1) in self.starts)
         if left and a < w + size:
             self.cut[w] = (name, left)
         return out
+
+    def is_fn(self, a):
+        v = self.words.get(a, 0)
+        return bool(v & 1) and (v & ~1) in self.starts
+
+    def vtable_header(self, a):
+        """Do the words at `a` read as the start of a vtable: drop fn or 0, size <= 64, align 1 to 8,
+        and a method?"""
+        drop, size, align = (self.words.get(a + 4 * i) for i in range(3))
+        return ((drop == 0 or self.is_fn(a)) and size is not None and size <= 64
+                and align in (1, 2, 4, 8) and self.is_fn(a + 12))
+
+    def next_vtable(self, w, a):
+        """Is `a` the header of another vtable behind the vtable at `w`? A table of another shape
+        (function and number pairs) has no such end."""
+        return a >= w + 16 and self.vtable_header(w) and self.vtable_header(a)
 
     def name(self, a):
         return self.dem.get(self.starts[a], self.starts[a])
@@ -552,7 +567,19 @@ def same_hot_elf_selftest():
     no_movw = ['movt\tr1, #2048', 'movw\tr2, #29420', 'bx\tlr']
     movw_only = ['movw\tr1, #29420\t@ 0x72ec', 'bx\tlr']
     zone = diff_hot(keys(0x8000300), keys(SLOW + 0x100))
-    cases = [('vtable by movw / movt, a movw of another register between',
+    leaf = 0x8000301
+    two = lambda drop: hot_set(Elf(None, craft(VT_PAIR, table=[0, 8, 4, leaf, leaf, drop, 4, 4,
+                                                               method | 1, 0])))[0]
+    pairs = [leaf, 3, leaf, 4, leaf, 4, method | 1, 5]   # function and number pairs, no vtable
+    sized = ['080072ec 00000010 t .Lanon.8b2a95868273fccfb8ef613141667948.316']
+    past = [0, 4, 4, leaf, method | 1, 0]
+    cases = [('two vtables without a sized symbol: the methods of the second are not followed',
+              (method in two(0), method in two(leaf), 0x8000300 in two(0)), (False, False, True)),
+             ('a table of function and number pairs is read to its end',
+              method in hot_set(Elf(None, craft(VT_PAIR, table=pairs)))[0], True),
+             ('a table with a sized symbol ends there',
+              method in hot_set(Elf(None, craft(VT_PAIR, table=past, objects=sized)))[0], False),
+             ('vtable by movw / movt, a movw of another register between',
               method in hot(VT_PAIR), True),
              ('vtable by .word', method in hot(VT_POOL), True),
              ('movt of a register with no movw of its own', method in hot(no_movw), False),
@@ -567,7 +594,10 @@ def same_hot_elf_selftest():
              ('plain walk: a method in slow flash behind a vtable is reached',
               method_slow(e2, root), True),
              ('plain walk by direct calls only (the old edges) does not reach it',
-              method_slow(e2, root, direct=True), False)]
+              method_slow(e2, root, direct=True), False),
+             ('--inline: a must-inline helper behind a vtable is one line with its caller',
+              [l.split(' (')[1] for l in out_of_line(e2, root, {'^vt_method$': 'test'})[1]],
+              ['test) <- main'])]
     for what, got, want in cases:
         print('%s  same-hot elf: %s' % ('ok  ' if got == want else 'FAIL', what))
     good = sum(got == want for _, got, want in cases)
@@ -592,7 +622,7 @@ def main():
     e = Elf(sys.argv[1])
     starts, dem, calls = e.starts, e.dem, e.calls
     if '--inline' in sys.argv:
-        return inline_check(starts, dem, calls)
+        return inline_check(e)
     roots, fails = find_roots(ROOTS, lambda a: dem.get(starts[a], starts[a]), starts, calls=calls)
     for f in fails:
         print(f)
@@ -662,25 +692,34 @@ def memx_list(path, names, write):
     return 1
 
 
-def inline_check(starts, dem, calls):
+def out_of_line(e, roots, must):
+    """(seen, lines): the functions of the plain walk from `roots`, one line with the callers per
+    function that a pattern of `must` names."""
+    seen, _ = walk_plain(e, roots)
+    edges = pointer_edges(e)
+    lines = []
+    for a in sorted(seen):
+        why = next((w for r, w in must.items() if re.search(r, e.name(a))), None)
+        if why:
+            callers = sorted({e.name(c)[:70] for c in seen if a in edges(c)})
+            lines.append('  CALL 0x%08x %s%s (%s) <- %s' % (
+                a, e.name(a)[:80], ' [slow flash]' if a >= SLOW else '', why, ' | '.join(callers)))
+    return seen, lines
+
+
+def inline_check(e):
     """--inline: MUST_INLINE functions reachable (out of line) from INLINE_ROOTS, each with its callers."""
-    name = lambda a: dem.get(starts[a], starts[a])
-    roots, fails = find_roots(INLINE_ROOTS, name, starts, calls=calls)
+    roots, fails = find_roots(INLINE_ROOTS, e.name, e.starts, calls=e.calls)
     for f in fails:
         print(f)
     if fails:
         return 1
-    seen, _ = reach(roots, lambda a: calls.get(a, ()), name)
-    bad = 0
-    for a in sorted(seen):
-        why = next((w for r, w in MUST_INLINE.items() if re.search(r, name(a))), None)
-        if why:
-            bad += 1
-            callers = sorted({name(c)[:70] for c in seen if a in calls.get(c, ())})
-            print('  CALL 0x%08x %s%s (%s) <- %s' % (a, name(a)[:80], ' [slow flash]' if a >= SLOW else '', why, ' | '.join(callers)))
+    seen, lines = out_of_line(e, roots, MUST_INLINE)
+    for l in lines:
+        print(l)
     print('%s hot-path inline: %d reachable from %d root(s), %d must-inline helper(s) called out of line'
-          % ('FAIL' if bad else 'PASS', len(seen), len(roots), bad))
-    return 1 if bad else 0
+          % ('FAIL' if lines else 'PASS', len(seen), len(roots), len(lines)))
+    return 1 if lines else 0
 
 
 if __name__ == '__main__':

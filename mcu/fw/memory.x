@@ -163,7 +163,6 @@ SECTIONS
    <scope_core::decode::job::DecodeJob>::page
    <scope_core::fft_peaks::PeakTable>::row
    <ui::gen_screen::preview::PreviewCache>::fill::<ui::band_work::Direct>
-   hds307s_fw::console_cmd::screen::frame_command::<fpgamap::image::Gated<hds307s_fw::fpga_bus::FpgaBus>>::{closure#0}
    scope_core::decode::text::cold::entry_text_s7::<scope_core::text::Text<24: usize>>
    scope_core::decode::text::cold::label_s7::<scope_core::text::Text<24: usize>>
    ui::about::cold::draw
