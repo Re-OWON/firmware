@@ -90,14 +90,15 @@ class Gen(wiring.Component):
         # the switch gen_on
         load, trigger = Signal(name="settings_load"), Signal(name="gate_trigger")
         m.d.sync += [load.eq(self.cmd.cmd_gen_apply), trigger.eq(self.cmd.cmd_gen_burst)]
-        live = {}
+        # one `If(load)` for every setting: the ramp takes its step and gain rows by `taking`, in the same clock
+        live, taking = {}, Signal(name="settings_taking")
         for name in APPLIED_SETTINGS:
-            row = getattr(st, name)
-            live[name] = Signal.like(row, name="live_" + name, reset_less=name != "gen_on")
+            live[name] = Signal.like(getattr(st, name), name="live_" + name, reset_less=name != "gen_on")
             if name != "gen_on":
                 holds(live[name])
-            with m.If(load):
-                m.d.sync += live[name].eq(row)
+        with m.If(load):
+            m.d.comb += taking.eq(1)
+            m.d.sync += [live[name].eq(getattr(st, name)) for name in APPLIED_SETTINGS]
         mode = data.View(GenModeRow, live["gen_mode"])
         # high in the first clock of the new settings: the burst gate goes idle; the phase restarts if bit 0 of the command
         # word is 1 (the facade holds the word on wstream.data until the next bus write)
@@ -116,7 +117,7 @@ class Gen(wiring.Component):
             tb.clear.eq(phase_clear), tb.stop.eq(gate_stop), tb.trigger.eq(trigger), tb.burst.eq(mode.burst),
             tb.manual.eq(mode.manual), tb.count.eq(live["gen_burst_count"]), tb.reload.eq(live["gen_burst_period"]),
             ramp.restart.eq(self.cmd.cmd_gen_restart), ramp.slope_written.eq(stream_word(self.wstream, ADDR["gen_slope"])),
-            ramp.data.eq(self.wstream.data), ramp.load.eq(load), ramp.on.eq(mode.ramp),
+            ramp.data.eq(self.wstream.data), ramp.load.eq(taking), ramp.on.eq(mode.ramp),
             ramp.step_row.eq(st.gen_phase), ramp.gain_row.eq(st.gen_gain), ramp.clocks_row.eq(st.gen_ramp_clocks),
             ramp.live_step.eq(live["gen_phase"]), ramp.live_gain.eq(live["gen_gain"]),
             ramp.live_clocks.eq(live["gen_ramp_clocks"]), ramp.live_ticks.eq(live["gen_ramp_ticks"]),
