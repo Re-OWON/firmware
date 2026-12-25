@@ -96,8 +96,17 @@ def wrong_trees(tree):
         ('style: fault committed, base = commit before', wrong_tree(tree, 'style', {SMALL_RS: fault}, committed=True) == 1),
         ('style: base is HEAD, nothing changed', wrong_tree(tree, 'style', {}, base='HEAD') == 1),
     ]
-    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree)
+    results += input_trees(tree) + lint_trees(tree) + edge_trees(tree) + structure_trees(tree) + missing_trees(tree)
     return results
+
+
+def missing_trees(tree):
+    """A tree without a folder or a page the checks read: exit 1, never a pass on nothing."""
+    out = [(f'{check}: folder {top}/ is missing', wrong_tree(tree, check, {}, moves=[(top, top + '_off')]) == 1)
+           for check, top in [('sizes', 'mcu'), ('edges', 'mcu'), ('paths', 'mcu'), ('inputs', 'mcu'), ('allow', 'mcu'),
+                              ('style', 'mcu'), ('style', 'fpga'), ('sizes', 'toolchain')]]
+    out.append(('coding: CODING.md is missing', wrong_tree(tree, 'coding', {}, moves=[('CODING.md', 'CODING.md.off')]) == 1))
+    return out
 
 
 def input_trees(tree):

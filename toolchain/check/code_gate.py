@@ -60,10 +60,17 @@ def not_ignored():
 OURS = not_ignored()
 
 
+class GateError(Exception):
+    """A check cannot read what it checks (a missing folder): the check fails, it does not pass on nothing."""
+
+
 def rel_files(tops, exts):
-    """ROOT-relative paths below the TOPS with one of EXTS, sorted; build, vendor, data and ignored files left out."""
+    """ROOT-relative paths below the TOPS with one of EXTS, sorted; build, vendor, data and ignored files left out.
+    A TOP that is no folder raises GateError."""
     found = []
     for top in tops:
+        if not os.path.isdir(os.path.join(ROOT, top)):
+            raise GateError(f'{top}: no such folder below {ROOT}')
         for d, ds, fs in os.walk(os.path.join(ROOT, top)):
             ds[:] = sorted(x for x in ds if x not in SKIP_DIRS)
             found += [os.path.relpath(os.path.join(d, f), ROOT) for f in fs if f.endswith(exts)]
@@ -463,8 +470,7 @@ def lint_switches():
 def check_coding():
     path = os.path.join(ROOT, 'CODING.md')
     if not os.path.exists(path):
-        print('INFO coding: CODING.md is not in the tree yet, nothing to check')
-        return []
+        return ['CODING.md is not in the tree']
     msgs = []
     for tok in sorted(set(re.findall(r'`([^`\s]+)`', open(path, encoding='utf-8').read()))):
         p = tok.split('::')[0].rstrip('.,;:')
@@ -629,7 +635,10 @@ FULL_CHECKS = {'fmt': check_fmt, 'clippy': check_clippy, 'rescue-set': check_res
 def run(names):
     bad = 0
     for name in names:
-        msgs = (CHECKS | FULL_CHECKS)[name]()
+        try:
+            msgs = (CHECKS | FULL_CHECKS)[name]()
+        except GateError as e:
+            msgs = [str(e)]
         print(f'CHECK {name}: ' + ('PASS' if not msgs else f'FAIL ({len(msgs)})'))
         for m in msgs[:10]:
             print('    ' + m)
