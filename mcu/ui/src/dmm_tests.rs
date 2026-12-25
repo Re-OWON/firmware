@@ -365,6 +365,43 @@ fn keys_without_a_dmm_function_keep_the_note_and_the_range_goal() {
     assert_eq!((d.range_goal(), d.note()), (None, None));
 }
 
+/// An F key without a target (F3 in Ohm, Cont, Diode and Cap) changes nothing: the hold, the shown
+/// reading, the note and the SCPI range goal stay; an F key with a target still clears the hold and
+/// the note.
+#[test]
+fn an_f_key_without_a_target_changes_nothing() {
+    // Ohm, Cont, Diode (b7 bits as `dmm::decode`) and Cap
+    for (code, b7) in [(0xB, 0), (0xB, 0x08), (0xB, 0x02), (0xE, 0)] {
+        let mut d = running();
+        let _ = d.frame(&pl(code, 2, 1234, 0, 0, 0, b7));
+        let goal = RangeGoal { index: 3, presses: 2, wait: 1 };
+        let _ = key(&mut d, Key::RunStop);
+        assert!(d.hold(), "code {code:#x} b7 {b7:#x}: held");
+        let _ = d.frame(&pl(code, 2, 999, 0, 0, 0, b7));
+        d.set_range_goal(Some(goal));
+        d.set_note(dmm::Note::RangeNotReached);
+        let shown = d.shown().map(|r| r.count);
+        assert_eq!(shown, Some(1234), "code {code:#x} b7 {b7:#x}: the held reading");
+        assert_eq!(
+            dmm::fkey_target(3, d.state()),
+            None,
+            "code {code:#x} b7 {b7:#x}: F3 has no target"
+        );
+        let _ = key(&mut d, Key::F3);
+        assert!(d.hold(), "code {code:#x} b7 {b7:#x}: F3 keeps the hold");
+        assert_eq!(d.shown().map(|r| r.count), shown, "code {code:#x} b7 {b7:#x}");
+        assert_eq!(
+            (d.range_goal(), d.note()),
+            (Some(goal), Some(dmm::Note::RangeNotReached)),
+            "code {code:#x} b7 {b7:#x}"
+        );
+        // F1 has a target: it clears the hold, the note and the goal
+        assert!(matches!(key(&mut d, Key::F1), DmmEvent::Run(_)));
+        assert!(!d.hold());
+        assert_eq!((d.range_goal(), d.note()), (None, None));
+    }
+}
+
 /// UIB-36: the REL refusal says what `dmm::rel_plan` refuses (AC and a held display), nothing it
 /// allows.
 #[test]
