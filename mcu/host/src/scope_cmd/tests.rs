@@ -236,7 +236,8 @@ fn setup_reply_round_trip() {
     let cut = "SETUP tb 10 running false sweep Auto trig 2 lv 0 ch1 on r10 p0 ch2 on r10 p0";
     assert!(setup_of_reply(&format!("{cut}{kw}")).is_err());
     assert!(setup_of_reply(&format!("{t}{kw}").replace("depth K8", "depth K9")).is_err());
-    assert!(setup_of_reply(&t.replace("cpl1 Ac", "cpl1 Xx")).is_err());
+    let bad = setup_of_reply(&format!("{t}{kw}").replace("cpl1 Ac", "cpl1 Xx"));
+    assert!(bad.is_err(), "an unknown coupling name is refused");
 }
 
 /// The `SETUP3?` reply (console reply/keys.rs test setup3_text_and_worst_case) is parsed into the
