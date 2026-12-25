@@ -46,7 +46,7 @@ TriggerPort = wiring.Signature({
     "arm": In(1),                   # level from the recorder
     "event": Out(1),                # 1-clock pulse, at most one per arm rise
     "idx": Out(IDX_BITS),
-    "lane": Out(1),                 # SINGLE: which sample of the pair crossed; 0 for a forced event
+    "lane": Out(1),                 # SINGLE: which sample of the pair; 0 for a forced event
 })
 # for the testbenches only, connected nowhere in the design (synthesis removes it)
 TriggerDebug = wiring.Signature({

@@ -24,12 +24,13 @@ Positions are **element indices**, not clock beats: `idx` (17 bit, `IDX_BITS`) =
 | `fmt` | element lanes | bytes |
 |---|---|---|
 | DUAL (0) | lane0 = CH1, lane1 = CH2 | 2 |
-| SINGLE (1) | lane0, lane1 = CH1 samples n, n+1 (250 MSa/s) | 2 |
+| SINGLE (1) | lane0, lane1 = CH1 samples n, n+1 (250 MSa/s: group a, group b of one clock; packed, at a divider: group a of two intervals) | 2 |
 | PEAK (2) | lane0..3 = CH1 min, CH1 max, CH2 min, CH2 max of the decimation interval | 4 |
 - `rec` stream (`RecStream`): `valid`, `idx`, `lane` 4 x 8, `fmt` 2. Decimation (`sample_div`, `acq_mode`) = `valid` low.
 - `raw` stream (`RawStream`): valid every clock, no decimation (trigger, streaming stats): `idx` = index of the `rec` element
   that covers this raw beat (the one being formed: the trigger point = the first recorded element whose last raw beat >= the
-  crossing beat), `lane` 2 x 8 (DUAL: CH1, CH2; SINGLE: CH1 n, n+1), `single` 1.
+  crossing beat), `lane` 2 x 8 (DUAL: CH1, CH2; SINGLE: CH1 n, n+1), `single` 1, `packed` 1 (packed SINGLE:
+  only lane 0, group a, is recorded), `second` 1 (packed: the beat lies in the second interval of its element).
 - Compare rule: `idx` is compared by **equality** or by the difference mod 2^17: `a` is at or past `b` if
   `(a - b) mod 2^17 < 2^16`; never by a plain `<` or `>`. This holds because a record is shorter than 2^16 elements (a ring
   has at most 32768).
@@ -38,8 +39,8 @@ Positions are **element indices**, not clock beats: `idx` (17 bit, `IDX_BITS`) =
 ## 2. Trigger (mechanism A) - trigger <-> recorder (`core`)
 - recorder -> trigger: `arm` (level, `TriggerPort`). The record writer raises it only when the ring holds at least `pre` +
   `TRIG_LATENCY` elements of the current record (or is full), so any reported `idx` has `pre` elements before it.
-- trigger -> recorder: `event` (1-clock pulse), `idx` (17), `lane` (1: which SINGLE sample crossed; 0 for a forced
-  event). At most one event per `arm` rise. `TriggerDebug.forced` (1: auto timeout or force command, no edge) is for the
+- trigger -> recorder: `event` (1-clock pulse), `idx` (17), `lane` (1: which SINGLE sample of the element
+  holds the crossing, in packed SINGLE the interval n or n + 1 of group a; 0 for a forced event). At most one event per `arm` rise. `TriggerDebug.forced` (1: auto timeout or force command, no edge) is for the
   testbenches only.
 - Timing constants of the trigger block: `Trigger.LATENCY` = 6 clocks from a raw beat to `event`, `Trigger.AHEAD` = 1. The
   event names an element between `LATENCY` elements behind and `AHEAD` elements ahead of the newest element delivered. The

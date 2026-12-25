@@ -5,7 +5,7 @@
 # settings = the native frontend record (register window 0x20-0x2F, docs/46 §4); the GND select is loaded from the record
 # into frontend-local registers and applied in the saturation register (a coupling / position write applies 2 clocks later). Verification: fpga/verify/frontend/.
 # Three parts: gain and offset (sample_path), the acquisition low-pass (lowpass.py; before the trigger tap and the element
-# former, so trigger and record see the same samples), and high resolution (high_resolution; only the stored samples).
+# former: trigger and record see the same samples, in packed SINGLE those of group a), and high resolution (high_resolution; only the stored samples).
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
 from amaranth.lib.wiring import In, Out
@@ -282,7 +282,9 @@ class FrontEnd(wiring.Component):
 
         # ---- raw stream: every clock, the beat the element former takes now ----------------------------------------
         m.d.comb += [
-            self.raw.beat.idx.eq(idx), self.raw.beat.single.eq(single),
+            self.raw.beat.idx.eq(idx), self.raw.beat.single.eq(single), self.raw.beat.packed.eq(packed),
+            # pair_second can stay high for one more element after packed SINGLE ends
+            self.raw.beat.second.eq(packed & pair_second),
             self.raw.beat.lane[0].eq(sample["a"]), self.raw.beat.lane[1].eq(sample["b"]),
         ]
         return m

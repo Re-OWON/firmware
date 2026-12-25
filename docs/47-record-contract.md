@@ -26,7 +26,7 @@ in a circle. A **record** is what one ring holds after one trigger. Clock number
 | `trig.arm` | level, high while the recorder accepts a trigger |
 | `trig.event` | one clock, at most one per rise of `arm` |
 | `trig.idx` | the element that holds the trigger. Counted from the newest element delivered up to and including the event's clock, it lies between `TRIG_LATENCY` elements **behind** and `TRIG_AHEAD` (1) element **ahead**. The writer relies on both bounds. The bench `fpga/verify/trig_align/` checks them at every event |
-| `trig.lane` | SINGLE only: which of the two samples crossed the level; 0 for a forced event |
+| `trig.lane` | SINGLE only: which of the element's two samples holds the crossing (250 MSa/s: group a or b; packed: interval n or n + 1 of group a); 0 for a forced event |
 
 Both bounds are constants of the trigger block: `TRIG_LATENCY` is `Trigger.LATENCY` (6 clocks), `TRIG_AHEAD` is
 `Trigger.AHEAD`. The record writer and the model import them, so neither is typed in a second time. One element per clock

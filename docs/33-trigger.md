@@ -16,11 +16,12 @@ the trigger hand-over to the recorder (docs/31 §2).
 ## 1. Contract
 | Item | Behaviour | Rows |
 |---|---|---|
-| source | `trig_source` = 0: channel 1 (group a, lane 0), 1: channel 2 (group b, lane 1); in DUAL beats the chosen channel's sample is used twice. The other channel is the clock line of the serial types | `trig_source` |
+| source | `trig_source` = 0: channel 1 (group a, lane 0), 1: channel 2 (group b, lane 1); in DUAL beats the chosen channel's sample is used twice. SINGLE beats have one channel and ignore the row. The other channel is the clock line of the serial types | `trig_source` |
 | levels | hi and lo per source channel, 8-bit signed (the row word is cut to 8 bits); the source's pair is used | `trig_hi_ch1`, `trig_lo_ch1`, `trig_hi_ch2`, `trig_lo_ch2` |
 | relative | `trig_level_mode` = 1: threshold = level + the integer part of the running mean of the source channel, saturated to -128..127; any other value: the level alone | `trig_level_mode` |
 | hysteresis | state 1 at sample >= hi, 0 at sample <= lo (and < hi), else held; rising event = state 0 -> 1, falling (`trig_slope` = 1) = 1 -> 0 | `trig_slope` |
-| SINGLE | two samples per clock in time order (lane 0 then lane 1); `lane` = the one that changed the state | - |
+| SINGLE | 250 MSa/s: two samples per clock in time order (lane 0 then lane 1); `lane` = the one that changed the state | - |
+| packed SINGLE | (docs/32 §1) only group a, the recorded one: its sample is used twice; `lane` = the interval of the event's beat in its element, 0 = interval n, 1 = n + 1 (raw `second`) | - |
 | auto | `trig_sweep` = 0: a tick every 2^20 clocks (8.39 ms) forces a trigger unless the source channel is enabled (`ch_enable`) and an event came less than 2^26 clocks ago (0.537 s; counted in ticks, so the first forced event comes 64 to 65 ticks after the last real one) | `trig_sweep`, `ch_enable` |
 | force | `trig_sweep` != 0 (normal / single): each write to `cmd_force` forces one trigger (`cmd.cmd_force`); in auto sweep the command does nothing | `cmd_force` |
 | running mean | per group: sum of the lane's samples over 2^22 clocks, latched at each period end as a signed 16-bit value = codes x 256 (8 integer + 8 fractional bits; the integer part feeds the relative levels) | `trig_mean_ch1`, `trig_mean_ch2` |
@@ -33,7 +34,7 @@ The window position relative to the trigger is the recorder's, from `idx` (docs/
 
 ## 2. New inside
 Pipeline on the raw stream, one register between the stages (`LATENCY` = 6 clocks raw beat -> `event`):
-1. samples: the two samples of the source channel (DUAL: the same one twice);
+1. samples: the two samples of the source channel (DUAL and packed SINGLE: the same one twice);
 2. zones: each sample against the thresholds;
 3. qualifier: the state after each sample and the event of the selected type (§2.1);
 4. wait: one clock for the serial engine (§2.2);
