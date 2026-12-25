@@ -166,11 +166,24 @@ mod tests {
         let rpos = 5;
         buf.wpos = wpos;
         buf.rpos = rpos;
+        buf.inner[rpos] = 9; // the one unread byte
 
-        let res = buf.write_all(6, (), |_buf| Ok(6));
+        let res = buf.write_all(6, (), |dst| {
+            dst.copy_from_slice(&[1, 2, 3, 4, 5, 6]);
+            Ok(6)
+        });
         assert_eq!(Ok(6), res);
         assert_eq!(0, buf.rpos);
         assert_eq!(7, buf.wpos);
+        let unread = buf.read(|unread| {
+            assert_eq!(
+                unread,
+                [9, 1, 2, 3, 4, 5, 6],
+                "the unread byte moved in front, the new bytes behind it"
+            );
+            Ok::<usize, ()>(unread.len())
+        });
+        assert_eq!(unread, Ok(7));
     }
 
     #[test]

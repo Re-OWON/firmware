@@ -19,8 +19,8 @@ RUST_KEYWORDS = {"type", "match", "loop", "move", "ref", "self", "fn", "mod", "u
 WIDE_OF = {a: rows for rows in V.WIDE for a in rows}             # word of a wide settings value -> the rows of the value
 # read sources (regmap_v3.STATUS_FIELDS): one row at lsb 0 = that row's width / sign; two or more rows (low first) = a ReadWide<N>
 READ_ONE = {rows[0]: (w, signed) for n, (blk, rows, lsb, w, signed) in V.STATUS_FIELDS.items() if len(rows) == 1 and lsb == 0}
-READ_TWO = {n: (rows, w) for n, (blk, rows, lsb, w, signed) in V.STATUS_FIELDS.items() if len(rows) == 2}
-IN_READ_WIDE = {a for rows, w in READ_TWO.values() for a in rows}
+READ_WIDE = {n: (rows, w) for n, (blk, rows, lsb, w, signed) in V.STATUS_FIELDS.items() if len(rows) >= 2}
+IN_READ_WIDE = {a for rows, w in READ_WIDE.values() for a in rows}
 SIGNED_W = set(V.SIGNED)
 
 
@@ -90,6 +90,9 @@ def typed_rows():
             lines += [doc, "pub const %s: Pointer = Pointer(0x%02X);" % (N, a)]
         elif kind == "T":
             lines += [doc, "pub const %s: Stream = Stream(0x%02X);" % (N, a)]
+    # a word of a ReadWide<N> (any N >= 2) is no ReadRow of its own: code reading one word alone would not compile
+    word_addrs = ["addr: 0x%02X," % a for _, rows, _, _, _ in V.STATUS_FIELDS.values() if len(rows) > 1 for a in rows]
+    assert not [l for l in lines if ": ReadRow = " in l and any(w in l for w in word_addrs)], "word of a ReadWide as ReadRow"
     return lines
 
 
@@ -120,7 +123,7 @@ def pairs():
             typed[name] = "ReadRow"
         elif kind == "Q":
             typed[name] = "Fifo"
-    typed.update({n: "crate::ReadWide<2>" for n in READ_TWO})
+    typed.update({n: "crate::ReadWide<%d>" % len(rows) for n, (rows, w) in READ_WIDE.items()})
     suffix = {"ch1": ("_ch", 0, "CH1"), "ch2": ("_ch", 1, "CH2"), "a": ("", 0, "A"), "b": ("", 1, "B")}
     found = {}
     for name in sorted(typed):

@@ -43,12 +43,15 @@ fn interrupts_on() -> bool {
     wait.recv_timeout(FREE_WAIT).is_ok()
 }
 
-/// Notes whether interrupts are on during the next copy.
-fn watch_next_copy(peripheral: &Peripheral<UsbdModel>) -> Arc<AtomicBool> {
-    let on = Arc::new(AtomicBool::new(false));
-    let seen = on.clone();
-    peripheral.hardware().during_next_copy(move |_| seen.store(interrupts_on(), Ordering::SeqCst));
-    on
+/// Notes whether interrupts are on during the next copy: (`on`, `ran` = the hook ran).
+fn watch_next_copy(peripheral: &Peripheral<UsbdModel>) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
+    let (on, ran) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (seen, did_run) = (on.clone(), ran.clone());
+    peripheral.hardware().during_next_copy(move |_| {
+        seen.store(interrupts_on(), Ordering::SeqCst);
+        did_run.store(true, Ordering::SeqCst);
+    });
+    (on, ran)
 }
 
 /// One test: a second one with the lock held would disturb the wait of the first.
@@ -56,15 +59,18 @@ fn watch_next_copy(peripheral: &Peripheral<UsbdModel>) -> Arc<AtomicBool> {
 fn only_an_endpoint_zero_read_holds_interrupts_off() {
     let Endpoints { mut fw, out, in_ } = boot();
     assert_eq!(fw.host_out(out.address().index(), &[1; 64]), Handshake::Ack);
-    let on = watch_next_copy(fw.peripheral());
+    let (on, ran) = watch_next_copy(fw.peripheral());
     assert_eq!(out.read(&mut [0; 64]), Ok(64));
+    assert!(ran.load(Ordering::SeqCst), "the OUT copy ran");
     assert!(on.load(Ordering::SeqCst), "interrupts on in an OUT copy");
-    let on = watch_next_copy(fw.peripheral());
+    let (on, ran) = watch_next_copy(fw.peripheral());
     assert_eq!(in_.write(&[1; 64]), Ok(64));
+    assert!(ran.load(Ordering::SeqCst), "the IN copy ran");
     assert!(on.load(Ordering::SeqCst), "interrupts on in an IN copy");
     assert_eq!(fw.host_setup(GET_DEVICE_DESCRIPTOR), Handshake::Ack);
-    let on = watch_next_copy(fw.peripheral());
+    let (on, ran) = watch_next_copy(fw.peripheral());
     fw.pass(PASS_US);
+    assert!(ran.load(Ordering::SeqCst), "the copy of the SETUP ran");
     assert!(!on.load(Ordering::SeqCst), "interrupts off in the copy of a SETUP");
 }
 

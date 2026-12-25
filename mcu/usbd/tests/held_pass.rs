@@ -108,10 +108,10 @@ fn a_read_under_held_passes_runs_out_of_time_on_a_packet_boundary() {
     let mut unit = Unit::boot();
     let got = unit.read_block(false);
     println!("{got} B in {COMMAND_US} us");
-    // the unit: 1792 B of 4096 (28 packets), some of them before the first compare
-    assert!(got > 0 && got <= 1792 && got % 64 == 0, "{got} B");
-    let packets_per_pass = got as u64 / 64 / COMMAND_US.div_ceil(HELD_PASS_US);
-    assert!(packets_per_pass <= 2, "{packets_per_pass}");
+    // the model serves at most 2 packets per held pass (the unit moved 28 packets = 1792 B in
+    // this time: the model is the stricter one); 30 s = 9 held passes, 17 packets in them
+    let passes = COMMAND_US.div_ceil(HELD_PASS_US);
+    assert_eq!((passes, got), (9, 17 * 64), "{got} B");
 }
 
 #[test]
@@ -121,6 +121,12 @@ fn a_served_read_ends_in_the_first_held_pass() {
     assert_eq!(unit.read_block(true), BLOCK + 13);
     assert_eq!(unit.fw.now_us - start, HELD_PASS_US);
     assert!(unit.received[..BLOCK].iter().all(|&byte| byte == 0xA5));
+    // the status block: 'USBS', the tag of the command, residue 0, status Passed
+    let csw = &unit.received[BLOCK..];
+    assert_eq!(csw[..4], 0x53425355u32.to_le_bytes());
+    assert_eq!(csw[4..8], 1u32.to_le_bytes());
+    assert_eq!(csw[8..12], [0; 4]);
+    assert_eq!(csw[12], 0);
 }
 
 #[test]
