@@ -335,8 +335,8 @@ pub fn burst_max_count(f_uhz: u64) -> u16 {
 }
 
 /// gen_mode bits: burst on, manual trigger.
-pub const GEN_MODE_BURST: u16 = regs::gen_mode::pack(1, 0, 0);
-pub const GEN_MODE_MANUAL: u16 = regs::gen_mode::pack(0, 1, 0);
+pub const GEN_MODE_BURST: u16 = regs::gen_mode::pack(1, 0, 0, 0);
+pub const GEN_MODE_MANUAL: u16 = regs::gen_mode::pack(0, 1, 0, 0);
 
 /// One modulation step: the phase step (GEN_PHASE value) and the gain word to write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -484,8 +484,10 @@ pub fn burst_regs(g: &Gen, m: &GenMod) -> BurstRegs {
     let period = (clocks - 1) as u32; // the register holds period - 1 (a burst starts every value + 1 clocks)
     let n = u16::from(m.noise());
     let mode = match m.mode {
-        ModMode::Off | ModMode::Sweep | ModMode::Am | ModMode::Fm => regs::gen_mode::pack(0, 0, n),
-        ModMode::Burst => regs::gen_mode::pack(1, u16::from(m.manual()), n),
+        ModMode::Off | ModMode::Sweep | ModMode::Am | ModMode::Fm => {
+            regs::gen_mode::pack(0, 0, n, 0)
+        }
+        ModMode::Burst => regs::gen_mode::pack(1, u16::from(m.manual()), n, 0),
     };
     BurstRegs { mode, count, period }
 }
@@ -496,6 +498,7 @@ mod tests {
     use crate::gen::tests::cal;
     use crate::gen::{Load, band_gain, regs};
     use recorded::recorded;
+    mod ramp_table;
 
     fn amp_oc_mod(cal: &GenCal, g: &Gen, m: &GenMod) -> u32 {
         u32::from(mod_amplitude(cal, g, m).get())

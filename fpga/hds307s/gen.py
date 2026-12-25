@@ -1,12 +1,12 @@
 # Waveform generator (spec docs/42, design docs/29-generator-design): the gen_core.py core behind the block interfaces.
 # Band PWMs (gen_band_word / gen_band_ref, out28/29), gen_off pin (gen_output), the gen_data / gen_jump stream words;
 # the settings, all loaded by one apply command (cmd_gen_apply), which also stops the burst gate and, with bit 0 of its
-# word, restarts the phase; the burst trigger (cmd_gen_burst); gen_core Points / Timebase / Source / Noise, the output
+# word, restarts the phase; the burst trigger (cmd_gen_burst); gen_core Points / Ramp / Timebase / Source / Noise, the output
 # stage (gain MULT18, gen_on, mid code before the first full upload), the DAC register in pin order and the switch of the
 # DAC clock pad.
 # Table playback only (docs/46 §4, §5): no wave-type register, no dwell holds, no test sawtooth.
 # One clock: core, 125 MHz, forwarded to the DAC by pads.py. Ports: settings = the native gen record (register window
-# 0x80-0x8F, docs/46 §4), wstream (table points, gen_jump), cmd (cmd_gen_restart, cmd_gen_apply, cmd_gen_burst), dac
+# 0x80-0x8F, docs/46 §4), wstream (table points, gen_jump, gen_slope), cmd (cmd_gen_restart, cmd_gen_apply, cmd_gen_burst), dac
 # (14-bit code) and dac_clk_on to the DAC pads in pads.py, pins (GenPins). Verification: fpga/verify/gen/.
 from amaranth.hdl import *
 from amaranth.lib import data, wiring
@@ -17,13 +17,14 @@ from .regmap_v3 import ADDR
 from .cdc import delayed
 from .eg4 import mult18, pwm
 from .noreset import holds
-from .gen_core import Points, Timebase, Source, Noise, MID_SCALE
+from .gen_core import Points, Ramp, Timebase, Source, Noise, MID_SCALE
 
 BAND_PWM_PERIOD = 12500             # core clocks: 10 kHz, high while counter < gen_band_word / gen_band_ref (stock RTL interface, docs/09 out28/29)
 # write-stream words (regmap_v3.WSTREAM, iface.stream_word): gen_data = the next table point, gen_jump = one-shot jump word of
-# the next point
+# the next point, gen_slope = the next word of the ramp's slope table
 # settings of the waveform: loaded together by the apply command (the others act at once)
-APPLIED_SETTINGS = ("gen_on", "gen_phase", "gen_gain", "gen_offset", "gen_mode", "gen_burst_count", "gen_burst_period")
+APPLIED_SETTINGS = ("gen_on", "gen_phase", "gen_gain", "gen_offset", "gen_mode", "gen_burst_count", "gen_burst_period",
+                    "gen_ramp_clocks", "gen_ramp_ticks", "gen_ramp_last")
 # clocks for which dac_clk_on stays 1 after the applied gen_on has gone to 0. The mid code is on the DAC pads 3 clocks after
 # it and the DAC takes it half a clock later; the switch acts at the pad 2 clocks after dac_clk_on. So the DAC gets
 # DAC_CLK_HOLD - 1 = 6 clock edges with the mid code: one for its input register, the others for stages behind it.
@@ -47,9 +48,12 @@ class GenSettings(data.Struct):
     gen_phase: 40
     gen_gain: 16
     gen_offset: signed(14)
-    gen_mode: 5
+    gen_mode: 6
     gen_burst_count: 16
     gen_burst_period: 32
+    gen_ramp_clocks: 16
+    gen_ramp_ticks: 16
+    gen_ramp_last: 7
 
 
 # packed settings row, sub-fields from bit 0 up (Row.packed in the register table); viewed with data.View(GenModeRow, value) at the use
@@ -57,6 +61,7 @@ class GenModeRow(data.Struct):
     burst: 1
     manual: 1
     noise_lvl: 3
+    ramp: 1
 
 
 class Gen(wiring.Component):
@@ -85,14 +90,16 @@ class Gen(wiring.Component):
         # the switch gen_on
         load, trigger = Signal(name="settings_load"), Signal(name="gate_trigger")
         m.d.sync += [load.eq(self.cmd.cmd_gen_apply), trigger.eq(self.cmd.cmd_gen_burst)]
-        live = {}
+        # one `If(load)` for every setting; the ramp takes its step and gain rows with `taking`
+        live, taking = {}, Signal(name="settings_taking")
         for name in APPLIED_SETTINGS:
             row = getattr(st, name)
             live[name] = Signal.like(row, name="live_" + name, reset_less=name != "gen_on")
             if name != "gen_on":
                 holds(live[name])
-            with m.If(load):
-                m.d.sync += live[name].eq(row)
+        with m.If(load):
+            m.d.comb += taking.eq(1)
+            m.d.sync += [live[name].eq(getattr(st, name)) for name in APPLIED_SETTINGS]
         mode = data.View(GenModeRow, live["gen_mode"])
         # high in the first clock of the new settings: the burst gate goes idle; the phase restarts if bit 0 of the command
         # word is 1 (the facade holds the word on wstream.data until the next bus write)
@@ -101,6 +108,7 @@ class Gen(wiring.Component):
 
         # ---- gen_core
         m.submodules.upload = up = Points()
+        m.submodules.ramp = ramp = Ramp()
         m.submodules.timebase = tb = Timebase()
         m.submodules.source = src = Source()
         m.submodules.noise = noise = Noise()
@@ -109,7 +117,13 @@ class Gen(wiring.Component):
             up.jump_written.eq(stream_word(self.wstream, ADDR["gen_jump"])), up.data.eq(self.wstream.data[:14]),
             tb.clear.eq(phase_clear), tb.stop.eq(gate_stop), tb.trigger.eq(trigger), tb.burst.eq(mode.burst),
             tb.manual.eq(mode.manual), tb.count.eq(live["gen_burst_count"]), tb.reload.eq(live["gen_burst_period"]),
-            tb.phase_inc.eq(live["gen_phase"]),
+            ramp.restart.eq(self.cmd.cmd_gen_restart), ramp.slope_written.eq(stream_word(self.wstream, ADDR["gen_slope"])),
+            ramp.data.eq(self.wstream.data), ramp.load.eq(taking), ramp.on.eq(mode.ramp),
+            ramp.step_row.eq(st.gen_phase), ramp.gain_row.eq(st.gen_gain), ramp.clocks_row.eq(st.gen_ramp_clocks),
+            ramp.live_step.eq(live["gen_phase"]), ramp.live_gain.eq(live["gen_gain"]),
+            ramp.live_clocks.eq(live["gen_ramp_clocks"]), ramp.live_ticks.eq(live["gen_ramp_ticks"]),
+            ramp.live_last.eq(live["gen_ramp_last"]),
+            tb.phase_inc.eq(ramp.step),
             src.index.eq(tb.index), src.write.eq(up.write), src.write_index.eq(up.index), src.write_word.eq(up.word),
             noise.level.eq(mode.noise_lvl),
         ]
@@ -120,7 +134,7 @@ class Gen(wiring.Component):
         # + (~gain >> 3), 14-bit wrap = this - {0, 1} at offset 0). wave - 8192 and 8192 + offset = bit 13 inverted (wiring).
         # The wave goes straight into the DSP input register; the DSP output feeds `scaled` (registered)
         centred = Cat(wave[:13], (~wave[13]).replicate(5))                  # 18-bit two's complement, -8192..8191
-        product = mult18(m, "gain_mult", centred, Cat(live["gen_gain"], C(0, 2)), signed=True)
+        product = mult18(m, "gain_mult", centred, Cat(ramp.gain, C(0, 2)), signed=True)
         scaled = Signal(15, name="scaled")                                  # signed, -8192..8190
         m.d.sync += scaled.eq(product[16:31])
         offset = live["gen_offset"]

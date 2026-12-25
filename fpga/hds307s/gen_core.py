@@ -1,6 +1,7 @@
 # Generator core (design docs/29-generator-design, block spec docs/42), used by gen.py (the bus side):
 #
 #   cmd_gen_restart, gen_data / gen_jump stream words (gen.py) --> Points (point address counter)
+#   gen_phase, gen_gain, slope table ---> Ramp: phase step and gain, fixed or by the table
 #   phase_inc --------------------------> Timebase: ONE phase accumulator --> index
 #   index + points ---------------------> Source: table (1024 points + jump info, 2 BRAM9K), interpolation in one MULT18
 #   noise_lvl --------------------------> Noise: pseudo-random numbers, added to the wave by gen.py
@@ -50,6 +51,105 @@ class Points(wiring.Component):
                 m.d.sync += self.complete.eq(1)
         with m.Elif(self.jump_written):
             m.d.sync += next_jump.eq(self.data[:4])
+        return m
+
+
+class Ramp(wiring.Component):
+    """Phase step and gain of the generator (docs/42, section Ramp). The phase never restarts here.
+    `on` 0: both hold the values of the last apply. `on` 1: they move at every tick, both in one
+    clock, by the slopes of the running segment; the tick after the last segment gives the applied
+    values again and the table starts over.
+    Table: 128 segments x 4 words of 16 bit in one BRAM9K, address 0 after `restart`:
+      step slope [15:0], [31:16], {gain slope [7:0], step slope [39:32]}, gain slope [23:8];
+      both slopes are signed, per tick, with STEP_FRACTION and GAIN_FRACTION fraction bits.
+    `load` (one clock) takes the rows in the clock in which gen.py loads the live_* registers.
+    Beat 0 is the first clock of a value. Beats 0-3 read the four words, beats 2-4 add the step slope
+    to a shadow value, 16 bits each, beat 5 adds the gain slope or, before the wrap, loads the shadow
+    with the applied values. The tick comes at the end of beat 7 or later: `clocks` >= 7. The only
+    register in front of the 40-bit phase adder is `step`.
+    A word written while the ramp runs may be read wrong: the firmware uploads with the ramp off."""
+    restart: In(1)
+    slope_written: In(1)
+    data: In(16)
+    load: In(1)
+    step_row: In(PHASE_BITS)                 # the rows, valid with `load`
+    gain_row: In(16)
+    clocks_row: In(16)
+    live_step: In(PHASE_BITS)                # the applied values, valid from the clock after `load`
+    live_gain: In(16)
+    live_clocks: In(16)                      # DAC clocks per tick - 1
+    live_ticks: In(16)                       # ticks per segment - 1
+    live_last: In(7)                         # number of the last segment
+    on: In(1)
+    step: Out(PHASE_BITS)
+    gain: Out(16)
+
+    STEP_FRACTION, GAIN_FRACTION = 8, 12
+    SEGMENT_BITS = 7
+
+    def elaborate(self, platform):
+        m = Module()
+        # ---- the slope table
+        write_index = Signal(self.SEGMENT_BITS + 2, name="slope_index")
+        with m.If(self.restart):
+            m.d.sync += write_index.eq(0)
+        with m.Elif(self.slope_written):
+            m.d.sync += write_index.eq(write_index + 1)
+        m.submodules.slopes = ram = block_ram(16, 2 ** (self.SEGMENT_BITS + 2))
+        wp, rp = write_port(ram, "slopes_write"), read_port(ram, "slopes_read")
+        m.d.comb += [wp.addr.eq(write_index), wp.data.eq(self.data), wp.en.eq(self.slope_written)]
+
+        # ---- ticks: `commit` is high in the last clock of a value. The prescaler is `clocks` in
+        # the first clock of a value
+        # and 0 in the last one
+        prescaler, commit = Signal(16, name="tick_clocks_left"), Signal(name="tick_commit")
+        m.d.sync += [prescaler.eq(Mux(self.load, self.clocks_row, Mux(commit, self.live_clocks, prescaler - 1))),
+                     commit.eq((prescaler == 1) & self.on & ~self.load)]
+        fresh, beat = Signal(name="ramp_start"), Signal(6, name="ramp_beat")   # one-hot: beats 0..5
+        m.d.sync += [fresh.eq(self.load), beat.eq(Mux(self.load, 1, Cat(commit, beat[:-1])))]
+        # the interval's place in the table. `last_tick` and `wrap` follow the counters by 1 and 2
+        # clocks: right from beat 3 on
+        ticks_left, segment = Signal(16, name="ramp_ticks_left"), Signal(self.SEGMENT_BITS, name="ramp_segment")
+        last_tick, last_segment, wrap = Signal(name="last_tick"), Signal(name="last_segment"), Signal(name="ramp_wrap")
+        m.d.sync += [last_tick.eq(ticks_left == 0), last_segment.eq(segment == self.live_last), wrap.eq(last_tick & last_segment)]
+        with m.If(fresh | (commit & last_tick)):
+            m.d.sync += ticks_left.eq(self.live_ticks)
+        with m.Elif(commit):
+            m.d.sync += ticks_left.eq(ticks_left - 1)
+        with m.If(self.load | (commit & wrap)):
+            m.d.sync += segment.eq(0)
+        with m.Elif(commit & last_tick):
+            m.d.sync += segment.eq(segment + 1)
+
+        # ---- the slopes, one word per beat: `word` is word k in beat k + 2
+        m.d.comb += rp.addr.eq(Cat(beat[1] | beat[3], beat[2] | beat[3], segment))
+        word, gain_slope_low = Signal(16, name="slope_word"), Signal(8, name="gain_slope_low")
+        m.d.sync += [word.eq(rp.data), gain_slope_low.eq(word[8:])]
+
+        # ---- the shadow values. The step turns by one word per add, so after three adds each word
+        # is in its place again
+        shadow_step = Signal(PHASE_BITS + self.STEP_FRACTION, name="shadow_step")
+        shadow_gain = Signal(16 + self.GAIN_FRACTION, name="shadow_gain")
+        carry, total = Signal(name="step_carry"), Signal(18, name="step_word_sum")
+        addend = Mux(beat[4], Cat(word[:8], word[7].replicate(8)), word)
+        m.d.comb += total.eq(Cat(C(1, 1), shadow_step[:16]) + Cat(carry, addend))   # one chain
+        m.d.sync += carry.eq(total[17] & (beat[2] | beat[3]))
+        reload = Signal(name="shadow_reload")
+        m.d.comb += reload.eq(fresh | (beat[5] & wrap))
+        with m.If(reload):
+            m.d.sync += [shadow_step.eq(Cat(C(0, self.STEP_FRACTION), self.live_step)),
+                         shadow_gain.eq(Cat(C(0, self.GAIN_FRACTION), self.live_gain))]
+        with m.Else():
+            with m.If(beat[2] | beat[3] | beat[4]):
+                m.d.sync += shadow_step.eq(Cat(shadow_step[16:], total[1:17]))
+            with m.If(beat[5]):
+                m.d.sync += shadow_gain.eq(shadow_gain + Cat(gain_slope_low, word).as_signed())
+
+        # ---- the values in use
+        with m.If(self.load):
+            m.d.sync += [self.step.eq(self.step_row), self.gain.eq(self.gain_row)]
+        with m.Elif(commit):
+            m.d.sync += [self.step.eq(shadow_step[self.STEP_FRACTION:]), self.gain.eq(shadow_gain[self.GAIN_FRACTION:])]
         return m
 
 

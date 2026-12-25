@@ -28,7 +28,7 @@ module tb_trigger_spi;
     @(negedge clk);
     if (ev) begin
       if (got < want && beat - (`REF_LATENCY - 1) == hits[got] && tidx === hits[got][16:0] && !forced) ok = ok + 1;
-      else begin bad = bad + 1; if (bad < 30) $display("BAD SPI unexpected hit: period %0d beat %0d", period, beat - (`REF_LATENCY - 1)); end
+      else begin bad = bad + 1; if (bad < 30) $display("BAD SPI unexpected hit: vector %0d period %0d beat %0d", vectors, period, beat - (`REF_LATENCY - 1)); end
       while (got < want && hits[got] <= beat - (`REF_LATENCY - 1)) got = got + 1;
     end
     arm = !ev; restart = 0; beat = beat + 1;
@@ -36,7 +36,7 @@ module tb_trigger_spi;
   // the end of a vector: as many events as hits
   task finish_vector; begin
     if (vectors > 0 && !skip) begin
-      if (ok + bad < total) begin bad = bad + 1; $display("BAD SPI hit missing: period %0d", period); end
+      if (ok + bad < total) begin bad = bad + 1; $display("BAD SPI hit missing: vector %0d period %0d", vectors, period); end
       total = ok + bad;
     end
   end endtask
@@ -67,7 +67,7 @@ module tb_trigger_spi;
       endcase
     end
     finish_vector;
-    if (vectors != 8) begin bad = bad + 1; $display("BAD SPI %0d vectors, not 8", vectors); end
+    if (vectors != 14) begin bad = bad + 1; $display("BAD SPI %0d vectors, not 14", vectors); end
     $display("RESULT ok=%0d bad=%0d", ok, bad);
     $finish;
   end
