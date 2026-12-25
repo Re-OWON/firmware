@@ -777,6 +777,21 @@ fn type_list_file_slots_and_top_bar() {
     assert_eq!((g.kind, g.arb(), g.file_slot()), (Kind::Arb, 23, Some(8)));
 }
 
+/// The failed last file slot, then Up: the step past the end wraps to the first entry, which is the shown one, so it
+/// goes on to the second (before, the key did nothing).
+#[test]
+fn type_step_that_wraps_onto_the_shown_value_goes_on() {
+    let mut g = Rig::new();
+    for _ in 0..4 {
+        g.key(Key::F1);
+    }
+    g.select(Row::Type);
+    assert_eq!(g.arb(), 0);
+    g.ui.type_failed(scope_core::gen_settings::TYPE_COUNT as u8 - 1);
+    g.key(Key::Up);
+    assert_eq!(g.arb(), 1);
+}
+
 // ---- the Mod row, the per-mode rows and the 6-row scroll window ----
 
 use scope_core::gen_settings::{ModField, ModMode};
