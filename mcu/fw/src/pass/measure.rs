@@ -1,9 +1,9 @@
-//! The measure tick (`pass_measure`): the newest shadow-loop measurement and the counter to the
+//! The measure tick (`pass_measure`): the newest take-run-loop measurement and the counter to the
 //! readouts, the trigger state, Hold = Mask, the Trend ring and the Bode sweep.
 use crate::pass::state::{AcqState, DiagState, UiState};
 use app::readout_view;
 
-/// Measure period: the newest shadow-loop measurement + the FPGA counter are picked up this often
+/// Measure period: the newest take-run-loop measurement + the FPGA counter are picked up this often
 /// (the loop itself publishes one per finished run, ~20-25 runs/s at fast timebases).
 const MEAS_PERIOD_MS: u32 = 100;
 
@@ -12,13 +12,13 @@ const MEAS_PERIOD_MS: u32 = 100;
 #[inline(never)]
 fn mask_tick(fpga: &mut impl fpgamap::Bus, acq: &mut AcqState, ui: &mut UiState) {
     let stop = acq.app.settings().on_fail_stop();
-    acq.shadow.hold().set_on_fail_stop(stop);
-    if acq.shadow.hold().take_stop() {
+    acq.take_run.hold().set_on_fail_stop(stop);
+    if acq.take_run.hold().take_stop() {
         let (app, mut ports) = acq.app_view(&mut *fpga);
         let _ = app.apply(app::command::Command::RunStop { stop: true }, &mut ports);
         ui.redraw.request();
     }
-    let hold = acq.shadow.hold();
+    let hold = acq.take_run.hold();
     let shown = (hold.mode() == scope_core::hold::HoldMode::Mask).then(|| hold.mask_counts());
     if ui.readout.show_mask(shown) {
         ui.redraw.request();
@@ -33,7 +33,7 @@ pub(crate) fn pass_measure(
     ms: u32,
 ) {
     // A Setup change left Mask (the hold is Normal already): the menu's Hold follows, with the note
-    if acq.shadow.hold().take_mask_off() {
+    if acq.take_run.hold().take_mask_off() {
         acq.app.set_hold(scope_core::hold::HoldMode::Normal);
         ui.menu.set_note(ui::menu::Act::Hold, "Mask off");
         ui.redraw.request();
@@ -67,14 +67,14 @@ pub(crate) fn pass_measure(
         ui.redraw.request();
     }
     let math_take = acq
-        .shadow
+        .take_run
         .latest_math(Some(&setup), acq.acquire.engine.record())
         .filter(|_| !acq.loop_hold.held());
     let (settings, meas_last) = (acq.app.settings(), acq.app.meas_last());
     ui.readout.readout(settings, meas_last, math_take, &setup, ms, fresh);
     // the Bode plot owns the Trend ring while shown (app::bode): the measure Trend does not push
     if !acq.app.bode_plot() {
-        readout_view::trend(acq.shadow.hold(), ui.readout.stats(), settings, fresh);
+        readout_view::trend(acq.take_run.hold(), ui.readout.stats(), settings, fresh);
     }
     ui.readout.refresh_counter(settings, &setup, meas_last, ms);
     bode_tick(fpga, acq, ui, ms, fresh);
@@ -101,7 +101,7 @@ fn bode_tick(
         app.bode_tick(&mut ports, &mut ui.note, ms, fresh)
     };
     if let Some(p) = point {
-        let hold = acq.shadow.hold();
+        let hold = acq.take_run.hold();
         for k in 0..p.cols {
             hold.trend_push(scope_core::bode::TREND_KIND, p.value, p.first && k == 0);
         }
@@ -122,12 +122,12 @@ fn pass_measure_update(
     hold: &mut readout_view::CounterHold,
     setup: &scope_core::start::Setup,
 ) -> bool {
-    // levels + timing = the shadow loop's take of the newest record of this setup and record
+    // levels + timing = the take loop's take of the newest record of this setup and record
     // generation (None until one finished: '-') with the running mean captured at its take (the
     // mean bound, not acquire::trig_means read below: that follows the live input); the counter
     // pair from one stats snap; none during a loop hold: the last scope run's values are stale
     let latest = acq
-        .shadow
+        .take_run
         .latest_meas(Some(setup), acq.acquire.engine.record())
         .filter(|_| !acq.loop_hold.held());
     fpgamap::stats_regs::snap_stats(&mut *fpga);

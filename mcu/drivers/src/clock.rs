@@ -62,7 +62,7 @@ impl Clock {
     }
 
     /// The cycle counter as a plain function (for code that must not depend on the fw:
-    /// `fpgamap::shadow::Shadow`).
+    /// `fpgamap::take_run::TakeRunner`).
     #[inline]
     pub fn now_cycles_fn(&self) -> fn() -> u32 {
         #[cfg(not(feature = "test-support"))]

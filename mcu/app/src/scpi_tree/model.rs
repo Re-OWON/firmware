@@ -257,9 +257,10 @@ pub struct Facts<'a> {
     pub fft_on: bool,
     /// The FFT view's take size (controls::MenuChoices::fft_size), read with `fft_on`.
     pub fft_size: scope_core::take::FftSize,
-    /// The console `SHADOW DEPTH` record depth override (shadow::depth): a menu apply uses it instead of the menu's
-    /// depth, as the key path's menu_choices does (else an SCPI menu write and the next key Set compute two Setups
-    /// from one menu, and the second restart ends a STOP; 8.x-REF unit run).
+    /// The console `SHADOW DEPTH` record depth override (take_run::depth): a menu apply uses it
+    /// instead of the menu's depth, as the key path's menu_choices does (else an SCPI menu write
+    /// and the next key Set compute two Setups from one menu, and the second restart ends a STOP;
+    /// 8.x-REF unit run).
     pub depth_override: Option<scope_core::acq::Depth>,
     /// The segmented record of the shown acquisition (`SegFacts`; all 0 when it is not segmented).
     pub seg: SegFacts,
@@ -714,7 +715,7 @@ impl Common for Remote<'_> {
     }
 
     /// Default scope + generator settings, scope mode, running; `UserSettings::reset` names what
-    /// stays. The FFT view stays as it is: its config belongs to the shadow loop, SCPI has no
+    /// stays. The FFT view stays as it is: its config belongs to the take loop, SCPI has no
     /// command that could switch it on again, and the key focus that goes with it is the menu's,
     /// which a message does not reach.
     fn reset(&mut self) {

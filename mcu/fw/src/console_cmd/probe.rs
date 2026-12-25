@@ -71,10 +71,11 @@ fn dma_read_reply(out: &mut Line, hw: &mut Hw, ui: &UiState, usb: &mut UsbState)
     // 64 DMA reads of the design-up register 0x49 between two
     // canary words (overrun); fixed source/destination proven RAM to RAM (the FPGA ignores the
     // low address bits, so an incrementing PADDR reads the same register); first write_fixed16
-    // on the shadow-only register 0x00; 1024 reads of the varying clock counter 0x92 (v3 row ut_clk_pll0ref, a page-1
-    // row: only in the debug and unit images, so it reads 0 on a product image (kind 1) and `changes` is n/a there, reported as `row92 0`;
-    // on a page-1 image measured 125 MHz: bits 27..12, Gray, one step per 4096 clocks = 32.8 us; the burst is ~197 us = ~6 steps),
-    // burst time in DWT cycles; every change must be one Gray step (one bit).
+    // on the take-run-only register 0x00; 1024 reads of the varying clock counter 0x92 (v3 row
+    // ut_clk_pll0ref, a page-1 row: only in the debug and unit images, so it reads 0 on a product
+    // image (kind 1) and `changes` is n/a there, reported as `row92 0`; on a page-1 image measured
+    // 125 MHz: bits 27..12, Gray, one step per 4096 clocks = 32.8 us; the burst is ~197 us = ~6
+    // steps), burst time in DWT cycles; every change must be one Gray step (one bit).
     const CANARY: u16 = 0xC0DE;
     let mut words = [CANARY; 66];
     let r49 =

@@ -60,7 +60,7 @@ fn hold(mode: HoldMode) -> std::boxed::Box<Hold> {
     h
 }
 
-/// RAM review the hold state is <= 2400 B of words + tags, so ShadowBufs grows by <= 2432 B; Mask
+/// RAM review the hold state is <= 2400 B of words + tags, so TakeRunBufs grows by <= 2432 B; Mask
 /// adds 12 B (limit 48 B); Acquisition ETS adds <= 64 B, the kept setup <= 60 B.
 #[test]
 fn hold_state_size() {
@@ -769,7 +769,8 @@ fn mask_band_equals_oracle() {
     assert!((0..SPAN_COLS).all(|c| h.mask_band(1, c).is_none()), "undrawn lane 1 has no band");
 }
 
-/// `Hold::init` (in place, fpgamap ShadowBufs::init) writes the state `Hold::new` builds: on a slot filled with 0xA5.
+/// `Hold::init` (in place, fpgamap TakeRunBufs::init) writes the state `Hold::new` builds: on a
+/// slot filled with 0xA5.
 #[test]
 fn init_matches_new() {
     let mut slot = core::mem::MaybeUninit::<Hold>::uninit();

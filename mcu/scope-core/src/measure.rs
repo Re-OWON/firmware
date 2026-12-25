@@ -91,8 +91,9 @@ pub struct Update {
     pub levels: SignalLevels,
     /// Edges and widths (take read 1); None = flat record (top == base: no edges to time).
     pub timing: Option<TimingResult>,
-    /// The FPGA running mean of this channel (TRIG_MEAN, codes) captured with the take of this record (fw shadow.rs:
-    /// a held record keeps the mean of its first take); None = not captured.
+    /// The FPGA running mean of this channel (TRIG_MEAN, codes) captured with the take of this
+    /// record (fw take_run.rs: a held record keeps the mean of its first take); None = not
+    /// captured.
     pub run_mean: Option<i8>,
     /// FPGA reciprocal counter of the last snap.
     pub stats: StatsRaw,
@@ -1059,9 +1060,9 @@ mod tests {
     }
 
     /// The FPGA running mean as fw gets it: the FPGA keeps `total[nb:nb+16]` of the two's
-    /// complement sum = floor(mean x 256) as signed 8.8; capture_run_means (fpgamap shadow/pops.rs)
-    /// takes `(raw as i16 >> 8) as i8`, an arithmetic shift = floor again. `mean_milli` = the true
-    /// mean in milli-codes.
+    /// complement sum = floor(mean x 256) as signed 8.8; capture_run_means (fpgamap
+    /// take_run/pops.rs) takes `(raw as i16 >> 8) as i8`, an arithmetic shift = floor again.
+    /// `mean_milli` = the true mean in milli-codes.
     fn fpga_run_mean(mean_milli: i32) -> i8 {
         let raw = (i64::from(mean_milli) * 256).div_euclid(1000) as i16;
         (raw >> 8) as i8

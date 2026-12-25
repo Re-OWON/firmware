@@ -1,7 +1,7 @@
 //! Host tests of the screenshot save (files::shot) and the reference slot save / load (files::refs) on the RAM drive
 //! of tests/mod.rs (refused lends, no drive) and fpga-model register files.
 use super::{NoWait, Ram, file, ram, readout, without};
-use crate::refs::{RefIo, ShadowRun};
+use crate::refs::{RefIo, TakeRunView};
 use crate::shot::ShotIo;
 use crate::{FileResult, LEND_DEADLINE_MS, Outcome, SECTOR};
 use fat::Volume;
@@ -153,15 +153,15 @@ fn shot_no_drive_exists_full() {
 
 // ---- reference slots ----------------------------------------------------------------------------------------------
 
-/// A shadow loop as fpgamap::shadow::Shadow shows it to a Save (refs.rs `impl ShadowRun for
-/// Shadow`: no frame owed, the setup of the newest finished run, the shown spans).
+/// A take loop as fpgamap::take_run::TakeRunner shows it to a Save (refs.rs `impl TakeRunView for
+/// TakeRunner`: no frame owed, the setup of the newest finished run, the shown spans).
 struct Run {
     settled: bool,
     setup: Option<Setup>,
     spans: [[Span; SPAN_COLS]; 2],
 }
 
-impl ShadowRun for Run {
+impl TakeRunView for Run {
     fn settled(&self) -> bool {
         self.settled
     }
@@ -201,7 +201,7 @@ fn ref_io(d: &mut Ram) -> RefIo {
 
 /// The words of `slot` read back from NREF.BIN by a RefIo opened afresh (None: empty slot).
 pub(super) fn slot_words(d: &mut Ram, slot: usize) -> Option<Vec<u16>> {
-    let mut words: fpgamap::shadow::RefWords = [[0u16; COLS]; SLOTS];
+    let mut words: fpgamap::take_run::RefWords = [[0u16; COLS]; SLOTS];
     let refs = ref_io(d).ref_words_into_arena(1 << slot, &mut words, d).unwrap();
     refs[slot].map(|w| w.to_vec())
 }

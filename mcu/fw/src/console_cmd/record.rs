@@ -28,17 +28,18 @@ pub(super) fn console_record(
     }
 }
 
-/// The Console claim of a console read-out (RTAKE / RDUMP / SHADOW DEPTH): a shadow loop run in flight is aborted
-/// first (readout table: Console preempts ShadowLoop; the loop starts its next run in the pass the last
-/// one ended, so a refusal kept every console read-out busy while the loop ran), not counted (LoopRunner::preempted);
-/// Err(the first holder in the way, named in the busy reply: readout::claim_preempting).
+/// The Console claim of a console read-out (RTAKE / RDUMP / SHADOW DEPTH): a take loop run in
+/// flight is aborted first (readout table: Console preempts TakeLoop; the loop starts its next run
+/// in the pass the last one ended, so a refusal kept every console read-out busy while the loop
+/// ran), not counted (LoopRunner::preempted); Err(the first holder in the way, named in the busy
+/// reply: readout::claim_preempting).
 pub(super) fn console_claim(
     fpga: &mut crate::Fpga,
     acq: &mut AcqState,
 ) -> Result<scope_core::readout::Claim<'static>, scope_core::readout::Holder> {
     acq.acquire.readout().claim_preempting(scope_core::readout::Holder::Console, |_| {
-        acq.shadow.abort(&mut *fpga);
-        acq.shadow_loop.preempted();
+        acq.take_run.abort(&mut *fpga);
+        acq.take_loop.preempted();
     })
 }
 
@@ -373,8 +374,8 @@ pub(super) struct RecordDump {
     pub(super) got: usize,
 }
 
-/// A take of the held record on one lane: `display` = the display window (Window::at, the shadow's display pops),
-/// else the record window (full depth from the record start). Keeps codes
+/// A take of the held record on one lane: `display` = the display window (Window::at, the
+/// take-run's display pops), else the record window (full depth from the record start). Keeps codes
 /// DUMP_PAGE * page.. of it (`page` None: the count and CRC only, the header's); a page of the
 /// record is a take of that page alone, past the end none.
 fn dump_take(
@@ -445,8 +446,8 @@ pub(super) struct RecordTakes {
 /// Test rows 1 to 3: `reps` plain takes of the whole held record
 /// (scope_core::take::record_window(depth)), the lanes in `lanes` drained in one pass (a FIFO word
 /// holds both channels; every take writes its own window, so no display window is written back).
-/// Blocking (a test command, the caller marks the pass exempt); the caller checks held / no shadow
-/// / no other read-out.
+/// Blocking (a test command, the caller marks the pass exempt); the caller checks held / no
+/// take-run / no other read-out.
 fn retake_record(
     fpga: &mut impl Bus,
     (setup, rec): (&Setup, &RecordView),

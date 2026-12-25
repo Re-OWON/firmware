@@ -97,7 +97,7 @@ impl Acquire {
 
     /// The one read-out arbiter: every reader of the record or the glass claims here. The reference
     /// outlives the borrow of `self`, because a CSV save, a screenshot, a screen wait and the
-    /// shadow loop keep their claim over many passes.
+    /// take loop keep their claim over many passes.
     pub(crate) fn readout(&self) -> &'static ReadOut {
         self.fw.readout
     }

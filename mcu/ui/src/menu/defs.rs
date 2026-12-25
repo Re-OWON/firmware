@@ -183,9 +183,10 @@ pub enum Event {
     /// A Math / Invert / Trend field was pressed (a packed `UserSettings` field, no `Setting`): the menu choices apply
     /// again (the channel enables follow). The console `KEY` reply names this, not a setting that was not touched.
     Reapply,
-    /// A Measure > FFT item was pressed: its next option goes into the FFT view config (the owner, shadow::set_fft_view;
-    /// app::controls::fft_item_store) and the menu choices apply. A one-byte payload, as `Set` (a wide `Event` makes every
-    /// compare in the fw main loop larger: fast-flash margin).
+    /// A Measure > FFT item was pressed: its next option goes into the FFT view config (the owner,
+    /// take_run::set_fft_view; app::controls::fft_item_store) and the menu choices apply. A
+    /// one-byte payload, as `Set` (a wide `Event` makes every compare in the fw main loop larger:
+    /// fast-flash margin).
     Fft(scope_core::fft::MenuItem),
     /// Up in the peek list of a Measure > FFT item with more than two options: its previous option
     /// (`MenuItem::prev_option`) into the FFT view config, as `Fft` otherwise (one byte, `Event` keeps its size).
@@ -216,7 +217,7 @@ pub enum Field {
     /// Measure > Auto > Show: Off / On / Stats / All (`UserSettings::show`, not saved beyond MeasureOn).
     Show,
     /// CH1 / CH2 page 2 Math: Off / A+B / A-B / AxB / LPF1 / LPF2 (`UserSettings::math`, not saved): the Math trace owns
-    /// span lane 1 (fpgamap::shadow::Shadow::set_math).
+    /// span lane 1 (fpgamap::take_run::TakeRunner::set_math).
     Math,
     /// CH1 / CH2 page 3 Cutoff of the Math LPF (`UserSettings::math_cutoff`, not saved): the -3 dB point as a fraction of
     /// the sample rate (chan_math::CUTOFF_OPTIONS); applies while Math is LPF1 / LPF2.
@@ -225,7 +226,7 @@ pub enum Field {
     /// gain in the front end (scope_core::fe::front_end), the zero marker stays.
     Invert(ChannelId),
     /// HOR page 2 Hold: Normal / Average / Envelope / Persist (`UserSettings::hold`, not saved): the display
-    /// hold of the span frames (fpgamap::shadow::Shadow::set_hold).
+    /// hold of the span frames (fpgamap::take_run::TakeRunner::set_hold).
     Hold,
     /// HOR page 2 On fail (`UserSettings::on_fail_stop`, not saved): Count / Stop, shown in F1 while Hold =
     /// Mask (`shown_page_for`).
@@ -236,7 +237,7 @@ pub enum Field {
     /// HOR page 3 Segment: "k/N", a press selects the next one, only while a segmented record is held.
     Segment,
     /// Measure > Auto > Trend: Off / On (`UserSettings::trend`, not saved): the first chosen type's trend owns
-    /// span lane 1 (fpgamap::shadow::Shadow::set_trend), switching Math / the FFT view off.
+    /// span lane 1 (fpgamap::take_run::TakeRunner::set_trend), switching Math / the FFT view off.
     Trend,
     /// Measure > Bode Start, Stop, Points (`UserSettings::bode`, not saved; scope_core::bode).
     Bode(BodeItem),

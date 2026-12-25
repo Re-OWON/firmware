@@ -2,8 +2,8 @@
 use crate::console_cmd::probe::image_loaded;
 use crate::pass::battery::BatterySource;
 use crate::pass::image::reload_image;
-use crate::pass::shadow::scan_gate_now;
 use crate::pass::state::{AcqState, FileState, PowerState, Time, UiState, Work};
+use crate::pass::take_run::scan_gate_now;
 use crate::{Hw, acquire, config_flash, drive_flash, gpio, msc, nor};
 use console::{FlashCmd, Line, S1wData};
 

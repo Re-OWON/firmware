@@ -241,7 +241,7 @@ pub fn segment_time_clocks<B: Bus>(bus: &mut B, segment: u8) -> u64 {
 
 /// Select segment `k` of a held segmented record (playback through the held-record path): SEG_SEL =
 /// k, the read-out's claim released, a hold take (it reads the ring SEG_SEL), and the caller bumps
-/// the record generation once (`Acquire::select_segment`), so the shadow run in flight aborts and
+/// the record generation once (`Acquire::select_segment`), so the take run in flight aborts and
 /// spans, measure, FFT, decode and CSV take segment k with no new buffer. No CMD_ARM: the held
 /// sequence stays. False (nothing written) when `k` is not a finished segment (>= SEG_COUNT).
 /// `held` = `held` of the shown setup, checked by the caller.

@@ -48,7 +48,7 @@ fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState)
     let shown = files.ref_io.shown();
     let missing = shown.missing();
     out.say(reply::setup2(&reply::Setup2 {
-        fft: acq.shadow.fft_view_cfg().filter(|f| f.on).map(|f| reply::FftView {
+        fft: acq.take_run.fft_view_cfg().filter(|f| f.on).map(|f| reply::FftView {
             source: u16::from(f.source.option()),
             window: u16::from(f.window.wire_code()),
             size: u16::from(f.size.wire_code()),
@@ -73,8 +73,8 @@ fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState)
         // The same values `pass/screen.rs` hands `ui::screen::Screen` (Mask as (failed, tested),
         // the counter before its trigger-source filter)
         mask_counts: ui.readout.mask(),
-        fft_peak: acq.shadow.fft_peak(),
-        fft_lanes: acq.shadow.fft_lane_peaks(),
+        fft_peak: acq.take_run.fft_peak(),
+        fft_lanes: acq.take_run.fft_lane_peaks(),
         counter: (ui.readout.counter().ch, ui.readout.counter().milli_hz),
     }));
 }

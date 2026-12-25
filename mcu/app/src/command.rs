@@ -1,7 +1,7 @@
 //! The one path from "a key / SCPI / the console asked for X" to "registers written": the front-ends
 //! turn their input into `Command`s and `App::apply` carries them out over the fw's `ports`
-//! (acquisition engine, generator, shadow FFT view). `scope_key` = the key front-end, `generator` =
-//! the generator commands; the SCPI front-end is `scpi_link`.
+//! (acquisition engine, generator, take-run FFT view). `scope_key` = the key front-end, `generator`
+//! = the generator commands; the SCPI front-end is `scpi_link`.
 //!
 //! `App` owns the application state (the fw keeps one value in its owners): the user Setup, the shown
 //! Setup, the last measure results, the autoset run, the Trigger Center wait, the screen mode, the

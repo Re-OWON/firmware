@@ -29,7 +29,8 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
     let setup = app.acq_setup();
     let shown = setup.unwrap_or(*app.user());
     let stopped = setup.as_ref().is_some_and(|s| engine.held(fpga, s));
-    let choices = app::controls::menu_choices(app.settings(), &acq.shadow); // SCPI menu applies as the key path's
+    // SCPI menu applies as the key path's
+    let choices = app::controls::menu_choices(app.settings(), &acq.take_run);
     Facts {
         // the calibrated level limit also before the first GEN entry (set_mode sets it only on entering GEN), so a
         // remote generator set in OSC mode or after ':MODe AG' in the same message clamps at the unit's limit.
@@ -66,7 +67,7 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
         means: engine.trig_means(),
         fft_on: choices.runtime.fft.is_some(),
         fft_size: choices.runtime.fft.unwrap_or(scope_core::take::FftSize::K8),
-        depth_override: acq.shadow.depth(),
+        depth_override: acq.take_run.depth(),
         seg: {
             let (count, index, time_clocks) =
                 setup.map_or((0, 0, 0), |s| engine.segment_view(fpga, &s));

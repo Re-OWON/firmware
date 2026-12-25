@@ -8,17 +8,17 @@
 //!   menu value back to Off and the info line "R<n>: No waveform saved". Off = one ref_show write,
 //!   no file access. Every slot Off at boot and at every FPGA image load (`image_loaded`). The menu
 //!   value always = the mask bit of Target (`sync_menu`).
-//! - Save: the trace of Source on the screen (Shadow::shown_spans, columns 0..299), with the setup
-//!   it was taken with -> one NREF.BIN cluster, then the same recall path as Display On for that
-//!   slot (no second upload path). A run in flight or without a trigger does not matter: its frame
-//!   is not on the screen. A save waits for a finished frame on its way to the screen (the shadow
-//!   loop does not start the next run meanwhile: `save_waiting`), at most SAVE_WAIT_MS.
-//! - No static REF word copy: the file is the copy; a SHADOW? compare borrows the shadow arena for
-//!   the shown slots' words (`ref_words_into_arena`).
+//! - Save: the trace of Source on the screen (TakeRunner::shown_spans, columns 0..299), with the
+//!   setup it was taken with -> one NREF.BIN cluster, then the same recall path as Display On for
+//!   that slot (no second upload path). A run in flight or without a trigger does not matter: its
+//!   frame is not on the screen. A save waits for a finished frame on its way to the screen (the
+//!   take-run loop does not start the next run meanwhile: `save_waiting`), at most SAVE_WAIT_MS.
+//! - No static REF word copy: the file is the copy; a SHADOW? compare borrows the take-run arena
+//!   for the shown slots' words (`ref_words_into_arena`).
 //!
 //! File access only through the lent MSC block (msc::Disk::lend: no host transfer in flight), as
-//! settings_io. Generic over the drive (`Lend`), the FPGA bus and the shadow run (`ShadowRun`)
-//! (host tests tests/refs.rs); fw ref_io.rs passes drive::Drive, FpgaBus, the fw Shadow, the
+//! settings_io. Generic over the drive (`Lend`), the FPGA bus and the take run (`TakeRunView`)
+//! (host tests tests/refs.rs); fw ref_io.rs passes drive::Drive, FpgaBus, the fw TakeRunner, the
 //! read-out arbiter.
 use fat::Sector;
 
@@ -32,7 +32,7 @@ use settings::nref::RefStore;
 use crate::Lend;
 use fpgamap::Bus;
 use fpgamap::image::scope_image;
-use fpgamap::shadow::Shadow;
+use fpgamap::take_run::TakeRunner;
 use scope_core::readout::{Claim, Holder, ReadOut};
 use scope_core::spans::{EMPTY, SPAN_COLS, Span};
 use scope_core::start::Setup;
@@ -95,8 +95,8 @@ fn load_slot<D: Lend, R>(
         .unwrap_or(Err(LoadFail::Busy))
 }
 
-/// What a Save reads of the shadow loop (fw: fpgamap::shadow::Shadow; host tests: a fake run).
-pub trait ShadowRun {
+/// What a Save reads of the take loop (fw: fpgamap::take_run::TakeRunner; host tests: a fake run).
+pub trait TakeRunView {
     /// The screen shows a whole frame and no finished frame waits for its upload.
     fn settled(&self) -> bool;
     /// The setup the shown trace was taken with (None: no run finished yet).
@@ -105,7 +105,7 @@ pub trait ShadowRun {
     fn spans(&self) -> &[[Span; SPAN_COLS]; 2];
 }
 
-impl ShadowRun for Shadow<'_> {
+impl TakeRunView for TakeRunner<'_> {
     fn settled(&self) -> bool {
         !self.spans_owed() && self.shown_all_valid()
     }
@@ -159,7 +159,7 @@ struct PendingSave {
     source: u8,
     probe: u8,
     since_ms: u32,
-    /// The RefSave claim of the read-out arbiter: the shadow loop starts no run while it holds.
+    /// The RefSave claim of the read-out arbiter: the take loop starts no run while it holds.
     claim: Claim<'static>,
 }
 
@@ -438,7 +438,7 @@ impl RefIo {
         true
     }
 
-    /// A Save waits: the shadow loop starts no new run (the shown trace must stay).
+    /// A Save waits: the take loop starts no new run (the shown trace must stay).
     pub fn save_waiting(&self) -> bool {
         self.save.is_some()
     }
@@ -452,7 +452,7 @@ impl RefIo {
     #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn poll_save(
         &mut self,
-        shadow: &impl ShadowRun,
+        take_run: &impl TakeRunView,
         acq_setup: Option<&Setup>,
         u: &UserSettings,
         ms: u32,
@@ -466,7 +466,7 @@ impl RefIo {
             return Some(SaveEnd::note(RefSaved::Missing(Missing::NoLayer)));
         }
         let waited = ms.wrapping_sub(p.since_ms) >= SAVE_WAIT_MS;
-        if !shadow.settled() {
+        if !take_run.settled() {
             if waited {
                 return Some(SaveEnd::note(RefSaved::NoWave));
             }
@@ -474,9 +474,9 @@ impl RefIo {
             return None;
         }
         let ch = p.source as usize;
-        let trace = &shadow.spans()[ch];
+        let trace = &take_run.spans()[ch];
         // the trace of an older setup keeps its own range and time base: it is what the screen shows
-        let (Some(now), Some(s)) = (acq_setup, shadow.setup()) else {
+        let (Some(now), Some(s)) = (acq_setup, take_run.setup()) else {
             return Some(SaveEnd::note(RefSaved::NoWave));
         };
         if !(now.ch[ch].on && s.ch[ch].on && trace.iter().any(|c| *c != EMPTY)) {
@@ -518,16 +518,16 @@ impl RefIo {
         Some(SaveEnd { note, menu })
     }
 
-    /// The shown slots' words (mask bit n = R(n+1)) read from NREF.BIN into the shadow arena (4 x
-    /// 600 B), as the refs of fpgamap::glass::compose::Layers, borrowed from the shadow arena
-    /// (Shadow::compare_bufs; no run starts while they live; the SHADOW? compare). Err when the
+    /// The shown slots' words (mask bit n = R(n+1)) read from NREF.BIN into the take-run arena (4 x
+    /// 600 B), as the refs of fpgamap::glass::compose::Layers, borrowed from the take-run arena
+    /// (TakeRunner::compare_bufs; no run starts while they live; the SHADOW? compare). Err when the
     /// drive cannot be read. A slot whose record does not decode any more stays None (the compare
     /// then shows the difference).
     #[inline(never)]
     pub fn ref_words_into_arena<'a>(
         &mut self,
         mask: u8,
-        arena: &'a mut fpgamap::shadow::RefWords,
+        arena: &'a mut fpgamap::take_run::RefWords,
         drive: &mut impl Lend,
     ) -> Result<[Option<&'a [u16; COLS]>; SLOTS], &'static str> {
         let mut refs = [None; SLOTS];

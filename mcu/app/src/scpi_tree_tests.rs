@@ -2070,15 +2070,17 @@ fn segments_time_query_follows_run_stop_of_the_message() {
 }
 
 /// A SCPI menu write of a value already set gives the user Setup the key path computes from the
-/// same menu (`controls::apply_menu` over `menu_choices` with the shadow view), with the FFT view on and with a depth
-/// override set, and with Math on (CH2 off in the menu: both paths switch it on, `UserSettings::choices_of`).
+/// same menu (`controls::apply_menu` over `menu_choices` with the take-run view), with the FFT view
+/// on and with a depth override set, and with Math on (CH2 off in the menu: both paths switch it
+/// on, `UserSettings::choices_of`).
 mod menu_write_probe {
     use super::*;
     use crate::command::FftView;
     use crate::controls::{apply_menu, menu_choices};
     use scope_core::fft::Fft;
 
-    /// The shadow's view as the key path reads it (`FftView`): the view config and the depth override.
+    /// The take-run's view as the key path reads it (`FftView`): the view config and the depth
+    /// override.
     struct View(Option<Fft>, Option<Depth>);
     impl FftView for View {
         fn fft_view(&self) -> Option<Fft> {

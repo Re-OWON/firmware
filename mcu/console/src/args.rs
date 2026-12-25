@@ -307,7 +307,7 @@ fn numbered_shape(w: &[u8]) -> Option<scope_core::gen::Shape> {
 
 /// `<8|16> <1|2> <RECT|HANN|FLAT> [RAW]`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn shadow_fft(s: &[u8]) -> Option<FftRequest> {
+pub(crate) fn take_run_fft(s: &[u8]) -> Option<FftRequest> {
     let mut it = Words::loose(s);
     let size = match it.next()? {
         l if same(l, lit!(b"8")) => FftSize::K8,
@@ -523,13 +523,13 @@ pub(crate) fn half_gain_probe(s: &[u8]) -> Option<SelfcalCmd> {
 
 /// `SHADOWM?` arguments `<1|2>` or `<1|2> stats <0|1>`.
 #[cfg(feature = "debug-cmds")]
-pub(crate) fn shadow_meas(s: &[u8]) -> Option<ShadowCmd> {
+pub(crate) fn take_run_meas(s: &[u8]) -> Option<TakeRunCmd> {
     let mut w = Words::strict(s);
     let ch = channel(w.next()?)?;
     match w.tail() {
-        None => Some(ShadowCmd::Meas(ch)),
-        Some(t) if same(t, lit!(b"stats 0")) => Some(ShadowCmd::MeasStats { ch, page: 0 }),
-        Some(t) if same(t, lit!(b"stats 1")) => Some(ShadowCmd::MeasStats { ch, page: 1 }),
+        None => Some(TakeRunCmd::Meas(ch)),
+        Some(t) if same(t, lit!(b"stats 0")) => Some(TakeRunCmd::MeasStats { ch, page: 0 }),
+        Some(t) if same(t, lit!(b"stats 1")) => Some(TakeRunCmd::MeasStats { ch, page: 1 }),
         Some(_) => None,
     }
 }

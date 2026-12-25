@@ -357,9 +357,9 @@ pub fn chord_of_key(key: Key) -> Option<ChordKey> {
     }
 }
 
-/// The menu choices the user Setup follows: the shadow record depth (console SHADOW DEPTH) overrides the menu's;
-/// the FFT view transforms Sample records (apply_menu: peak off while it is on); its
-/// record depth = the FFT size (apply_menu), so the record is never deep.
+/// The menu choices the user Setup follows: the take-run record depth (console SHADOW DEPTH)
+/// overrides the menu's; the FFT view transforms Sample records (apply_menu: peak off while it is
+/// on); its record depth = the FFT size (apply_menu), so the record is never deep.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> AcqChoices {
     let fft = view.fft_view().filter(|f| f.on).map(|f| scope_core::take::fft_take_size(f.points()));
@@ -367,7 +367,7 @@ pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> A
 }
 
 /// The choices under a record depth override and an FFT view that is on (`fft` = its take size):
-/// the key path reads both from the shadow (`menu_choices`), a SCPI message from its facts.
+/// the key path reads both from the take-run (`menu_choices`), a SCPI message from its facts.
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn choices_under(
     settings: &UserSettings,
@@ -382,14 +382,16 @@ pub fn choices_under(
     c
 }
 
-/// The option index of each Measure > FFT item: the shadow view config's (no view yet = the power-up view); the menu
-/// draws them and its FFT item press reads them (the view config is their one owner, never saved).
+/// The option index of each Measure > FFT item: the take-run view config's (no view yet = the
+/// power-up view); the menu draws them and its FFT item press reads them (the view config is their
+/// one owner, never saved).
 pub fn fft_options<V: FftView + ?Sized>(view: &V) -> MenuOptions {
     view.fft_view().unwrap_or_default().menu_options()
 }
 
 /// A Measure > FFT item press (`Event::Fft`) or peek Up step (`Event::FftBack`, `back`): the item's next (previous)
-/// option into the shadow view config (every other field of the view stays; no view yet = the power-up view).
+/// option into the take-run view config (every other field of the view stays; no view yet = the
+/// power-up view).
 pub fn fft_item_store<V: FftView + ?Sized>(
     item: MenuItem,
     back: bool,
@@ -414,24 +416,25 @@ pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool 
     true
 }
 
-/// The console's FFT view (FFT 0|1, FFT view) into the shadow config, the choices and the menu: the
-/// Measure > FFT items show it, it takes lane 1 (`UserSettings::take_lane1`) and the focus follows
-/// its On/Off. A Source Math with Math off ends at CH1, like the menu's
+/// The console's FFT view (FFT 0|1, FFT view) into the take-run config, the choices and the menu:
+/// the Measure > FFT items show it, it takes lane 1 (`UserSettings::take_lane1`) and the focus
+/// follows its On/Off. A Source Math with Math off ends at CH1, like the menu's
 /// (`Fft::guard_math`).
 pub fn fft_view_store<V: FftView + ?Sized>(
     menu: &mut Menu,
     settings: &mut UserSettings,
     view: &Fft,
-    shadow: &mut V,
+    take_run: &mut V,
 ) {
     let view = view.guard_math(settings.math() != 0);
-    shadow.set_fft_view(&view);
+    take_run.set_fft_view(&view);
     menu.fft_view_set(settings, view.menu_options());
 }
 
-/// (FFT row): the arrows and the two chords in the FFT focus change the FFT view config of the shadow
-/// (reference level, start frequency; controls::fft_arrow / fft_ref_to_default / fft_start_to_zero). true = the config
-/// changed (redraw; a start change restarts the trace through set_fft_view).
+/// (FFT row): the arrows and the two chords in the FFT focus change the FFT view config of the
+/// take-run (reference level, start frequency; controls::fft_arrow / fft_ref_to_default /
+/// fft_start_to_zero). true = the config changed (redraw; a start change restarts the trace through
+/// set_fft_view).
 pub fn fft_key<V: FftView + ?Sized>(
     focus: Focus,
     key: Key,

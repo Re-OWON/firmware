@@ -1,5 +1,5 @@
 //! Console domain handler: the Hold / decode query lines `DECODE?`, `MASK?`, `ETS?` (cold: memory.x
-//! slow block by module pattern). Their `ShadowCmd` words are parsed with the shadow domain; the
+//! slow block by module pattern). Their `TakeRunCmd` words are parsed with the take-run domain; the
 //! reply texts are `console::reply::held`.
 use crate::Hw;
 use crate::pass::state::AcqState;
@@ -10,7 +10,7 @@ use console::reply::held as reply;
 pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState, ms: u32) {
     // The job's list (empty until done); first = <= 16 entries (UART bytes / kind tokens)
     let o = acq.app.settings().decode();
-    let want = crate::pass::shadow::decode_want(&mut hw.fpga, acq);
+    let want = crate::pass::take_run::decode_want(&mut hw.fpga, acq);
     let held =
         acq.app.acq_setup().as_ref().is_some_and(|s| acq.acquire.engine.held(&mut hw.fpga, s));
     let phase = acq.decode.phase();
@@ -38,9 +38,9 @@ pub(super) fn decode_query_reply(out: &mut Line, hw: &mut Hw, acq: &mut AcqState
     }));
 }
 
-/// `MASK?`: the menu's Hold mode (as the fw reads it at every shadow start) and the mask counts.
+/// `MASK?`: the menu's Hold mode (as the fw reads it at every take-run start) and the mask counts.
 pub(super) fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
-    let counts = acq.shadow.hold().mask_counts();
+    let counts = acq.take_run.hold().mask_counts();
     let u = acq.app.settings();
     out.say(reply::mask_status(
         scope_core::hold::HOLD_OPTIONS[u.hold() as usize],
@@ -52,6 +52,6 @@ pub(super) fn mask_query_reply(out: &mut Line, acq: &mut AcqState) {
 
 /// `ETS?`: the Hold's ETS facts (scope-core hold_ets.rs `Hold::ets_report`).
 pub(super) fn ets_query_reply(out: &mut Line, acq: &mut AcqState) {
-    let r = acq.shadow.hold().ets_report();
+    let r = acq.take_run.hold().ets_report();
     out.say(reply::ets_status(r.state.name(), r.filled, r.total, r.fed, r.rejected, &r.hist));
 }

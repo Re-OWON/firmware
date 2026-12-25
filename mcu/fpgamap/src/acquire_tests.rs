@@ -255,7 +255,7 @@ fn run_stop_during_the_screenshot_of_an_armed_single_stops_it() {
     assert!(bus.take().is_empty() && a.is_stopped());
 }
 
-/// The screenshot's stop and its resume bump the record generation (as RUN/STOP), so a shadow run
+/// The screenshot's stop and its resume bump the record generation (as RUN/STOP), so a take run
 /// in flight across them aborts ("record changed") instead of popping a window whose CMD_REWINDOW
 /// the FPGA ignored (the claim dropped by CMD_RUN_HOLD / CMD_ARM, readout); a hold / release that
 /// writes nothing keeps it.
@@ -266,7 +266,7 @@ fn shot_hold_and_release_bump_the_record_generation() {
     let g0 = a.record().gen;
     a.shot_hold(&mut bus, Some(&setup));
     let g1 = a.record().gen;
-    assert_ne!(g1, g0, "the stop of a running recorder ends the record a shadow run holds");
+    assert_ne!(g1, g0, "the stop of a running recorder ends the record a take_run run holds");
     a.shot_release(&mut bus);
     let g2 = a.record().gen;
     assert_ne!(g2, g1, "the resume drops the read-out claim: a run taken during the hold ends");

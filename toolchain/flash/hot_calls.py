@@ -24,7 +24,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script dir from sys.path
 from flashmap import HOT_END as SLOW  # noqa: E402
 # The fw per-pass screen helpers called from pass_draw (slow on purpose): draw_screen (-> overlay inputs) and sweep_track
-# (-> Sweep::track), and pass_draw itself (slow on purpose): its per-pass callees held_refresh, Shadow::fft_peak (screen_view!)
+# (-> Sweep::track), and pass_draw itself (slow on purpose): its per-pass callees held_refresh, TakeRunner::fft_peak (screen_view!)
 # and Dma::run (every band push) sit in the memory.x hot line; its conditional callees scope_check and seg_sync are in ALLOW.
 ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::draw_screen$', r'pass::screen::sweep_track$', r'pass::screen::pass_draw$')
 # Slow callees allowed on the hot path, each with its reason (panic paths never return to a band).
@@ -51,14 +51,14 @@ ALLOW = {
 # Rate diagnosis (fftrate 0.87/0.90x): `#[inline]` helpers of the per-step / per-sample / per-pass path that the
 # image of app 3e73a5e3a (hds307s-fw at opt-level s) and the image of 1353502e5 inlined, and every image built
 # with hds307s-fw at opt-level z (builds 7757990dd, e25c71f7d) calls out of line: the fw crate
-# is the fat-LTO root, so the generics and `#[inline]` items it instantiates (Shadow::poll<FifoIo>, the pass_* fns)
+# is the fat-LTO root, so the generics and `#[inline]` items it instantiates (TakeRunner::poll<FifoIo>, the pass_* fns)
 # carry `minsize`, where LLVM ignores the inline hint. StepStats / bin_of then even run from slow flash (app::diag is
 # no hot-zone module). `--inline` walks from INLINE_ROOTS and FAILs on any reachable MUST_INLINE function.
-INLINE_ROOTS = ROOTS + (r'fpgamap::shadow::Shadow>::poll::<', r'pass::\w+::pass_\w+')
+INLINE_ROOTS = ROOTS + (r'fpgamap::take_run::TakeRunner>::poll::<', r'pass::\w+::pass_\w+')
 MUST_INLINE = {
-    r'^scope_core::interp::(point|phase)$': 'per interpolated sample (Shadow::poll, spans::math::display_math_interp)',
-    r'^<app::diag::StepStats>::record$': 'per shadow step (pass_shadow: step time record)',
-    r'^<app::shadow_loop::StepCosts>::(ran|est_us)$': 'per shadow step (pass_shadow: the scheduler\'s expected cost of the next step)',
+    r'^scope_core::interp::(point|phase)$': 'per interpolated sample (TakeRunner::poll, spans::math::display_math_interp)',
+    r'^<app::diag::StepStats>::record$': 'per take_run step (pass_take_run: step time record)',
+    r'^<app::take_loop::StepCosts>::(ran|est_us)$': 'per take_run step (pass_take_run: the scheduler\'s expected cost of the next step)',
     r'^console::loop_stat::bin_of$': 'per pass (the LOOP? pass-time histogram)',
 }
 

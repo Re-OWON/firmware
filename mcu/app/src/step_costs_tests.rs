@@ -1,9 +1,9 @@
-//! Host tests of the scheduler's step cost estimate (shadow_loop::StepCosts): start value, how fast
+//! Host tests of the scheduler's step cost estimate (take_loop::StepCosts): start value, how fast
 //! it follows a timebase change, one slow outlier, the packing of a run's steps into passes.
-use crate::shadow_loop::{
+use crate::take_loop::{
     FOLLOW_STEPS, PASS_BUDGET_US, PASS_FIT_US, StepCosts, defer_again, step_again,
 };
-use fpgamap::shadow::StepTag;
+use fpgamap::take_run::StepTag;
 use std::vec::Vec;
 
 /// Timing step (LOOP? tag 9).

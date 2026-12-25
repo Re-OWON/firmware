@@ -3,8 +3,8 @@
 //! This crate only parses commands into `Action`s and formats reply lines (`Line`); the fw performs
 //! them (`console_dispatch`, mcu/fw/src/console_cmd/mod.rs). Every command with its reply is one row
 //! of the table in mcu/console/README.md, its grammar one row of mcu/console/src/parse/table.rs.
-//! "Shadow" = the MCU's own analysis of a record (trace spans, measurements, FFT:
-//! mcu/fpgamap/src/shadow/, mcu/fpgamap/src/take.rs). Without the feature `debug-cmds`
+//! "TakeRunner" = the MCU's own analysis of a record (trace spans, measurements, FFT:
+//! mcu/fpgamap/src/take_run/, mcu/fpgamap/src/take.rs). Without the feature `debug-cmds`
 //! (mcu/console/Cargo.toml) only the rescue set parses.
 
 use core::fmt::Write;
@@ -46,7 +46,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const HANG_MS: u32 = 25_000;
 
 /// Smallest `SHADOW SPREAD` value (us): shorter than the slowest non-compute step the loop pass limits would break.
-pub const SHADOW_SPREAD_MIN_US: u32 = 3_000;
+pub const TAKE_RUN_SPREAD_MIN_US: u32 = 3_000;
 
 /// Room for the longest accepted line: `S1W <8 hex addr> <256 hex digits>` is 269 B (a 256-byte
 /// SCPI program message `SCPI <msg>` is 261 B), 288 B leaves a margin. The buffer lives in main's

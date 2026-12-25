@@ -71,13 +71,14 @@ mod settings_note_tests;
 #[cfg(feature = "debug-cmds")]
 mod setup_query;
 #[cfg(feature = "debug-cmds")]
-mod shadow;
+mod take_run;
 use reply_queue::queue_reply;
 use {device::console_device, flash::console_flash, probe::console_probe};
 #[cfg(feature = "debug-cmds")]
 use {
     keys::console_keys, loop_stat::console_loop, pages::console_pages, record::console_record,
-    scpi::console_scpi, screen::console_screen, selfcal::console_selfcal, shadow::console_shadow,
+    scpi::console_scpi, screen::console_screen, selfcal::console_selfcal,
+    take_run::console_take_run,
 };
 
 /// What a command leaves behind: its reply line (empty = no reply) and the work of later passes.
@@ -101,7 +102,7 @@ fn frame_hold_serve(
     pending: &mut Pending,
     t: Pass,
 ) {
-    if pending.frame_hold.step(t.ms, acq.shadow.shown_all_valid()) == FrameHoldStep::Serve {
+    if pending.frame_hold.step(t.ms, acq.take_run.shown_all_valid()) == FrameHoldStep::Serve {
         let mut out = Line::new();
         console_screen(
             Answer { out: &mut out, pending },
@@ -128,9 +129,10 @@ pub(crate) fn console_dispatch(
     console: &mut console::Console,
     t: Pass,
 ) {
-    // A held FRAME? is served at the first pass that sees the shown frame complete (the shadow pass ran after
-    // the last console pass, so this is right after a run's upload), or when its wait ran out (answered with lanes 0).
-    // HANG (cleanup2): a hang accepted in an earlier pass spins here, its acceptance reply already sent.
+    // A held FRAME? is served at the first pass that sees the shown frame complete (the take-run
+    // pass ran after the last console pass, so this is right after a run's upload), or when its
+    // wait ran out (answered with lanes 0). HANG (cleanup2): a hang accepted in an earlier pass
+    // spins here, its acceptance reply already sent.
     #[cfg(feature = "debug-cmds")]
     device::hang_due(hw, w.usb, w.files, w.pending, t);
     #[cfg(feature = "debug-cmds")]
@@ -163,7 +165,7 @@ pub(crate) fn console_dispatch(
             Action::Loop(c) => console_loop(&mut out, c, w.acq, w.ui, diag),
             #[cfg(feature = "debug-cmds")]
             Action::Screen(ScreenCmd::Frame) => {
-                match w.pending.frame_hold.request(t.ms, w.acq.shadow.shown_all_valid()) {
+                match w.pending.frame_hold.request(t.ms, w.acq.take_run.shown_all_valid()) {
                     FrameHoldStep::Serve => {
                         let a = Answer { out: &mut out, pending: w.pending };
                         console_screen(a, ScreenCmd::Frame, hw, w.acq, w.ui, w.usb, w.files, power);
@@ -183,8 +185,8 @@ pub(crate) fn console_dispatch(
             #[cfg(feature = "debug-cmds")]
             Action::Selfcal(c) => console_selfcal(&mut out, c, hw, w.acq, w.ui, w.files, t),
             #[cfg(feature = "debug-cmds")]
-            Action::Shadow(c) => {
-                console_shadow(&mut out, c, hw, w, power, t);
+            Action::TakeRun(c) => {
+                console_take_run(&mut out, c, hw, w, power, t);
             }
             #[cfg(feature = "debug-cmds")]
             Action::Record(c) => console_record(&mut out, c, hw, w.acq, w.pending),
@@ -201,7 +203,7 @@ pub(crate) fn console_dispatch(
             | Action::Screen(_)
             | Action::Keys(_)
             | Action::Selfcal(_)
-            | Action::Shadow(_)
+            | Action::TakeRun(_)
             | Action::Record(_)
             | Action::Pages(_)
             | Action::Scpi(_) => {}

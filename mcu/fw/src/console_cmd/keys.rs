@@ -126,9 +126,9 @@ fn measure_reply(out: &mut Line, acq: &AcqState, ch: ChannelId) {
 fn fft_query_reply(out: &mut Line, acq: &AcqState) {
     let shown = acq.app.acq_setup().unwrap_or(*acq.app.user());
     let fft = FftShown {
-        cfg: acq.shadow.fft_view_cfg(),
-        peak: acq.shadow.fft_peak(),
-        lanes: acq.shadow.fft_lane_peaks(),
+        cfg: acq.take_run.fft_view_cfg(),
+        peak: acq.take_run.fft_peak(),
+        lanes: acq.take_run.fft_lane_peaks(),
         ..FftShown::default()
     };
     let probe = [0, 1].map(|c| acq.app.settings().probe(c));

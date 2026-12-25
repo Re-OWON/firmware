@@ -58,7 +58,7 @@ fn roll_display_passes_never_arm() {
     );
 }
 
-///  (unit NORMAL, one Force -> 'READY timeout', no measure): one shadow run (measure on, CH2
+///  (unit NORMAL, one Force -> 'READY timeout', no measure): one take run (measure on, CH2
 /// only, 4K) with exactly one record finishing after its first step (the Force while the display
 /// take waits) reaches
 /// Done with one CMD_TAKE and one CMD_RELEASE. The old plan (a CMD_TAKE + CMD_RELEASE per read)

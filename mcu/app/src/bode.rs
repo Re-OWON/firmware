@@ -17,10 +17,11 @@ const PAIR_KINDS: u16 =
     1 << Kind::Gain.index() | 1 << Kind::Phase.index() | 1 << Kind::Delay.index();
 
 impl App {
-    /// The tone the shadow's measure reads bin (fpgamap::shadow::Shadow::set_tone): the generator frequency while its
-    /// output is on and a Gain / Phase / Delay type is chosen, a remote pair query was asked
-    /// (`pair_asked` = `Instrument::pair_asked`, its one owner), the sweep or the gain measurement
-    /// of the ADC halves (`half_gain`) runs; else None (no per-sample cost).
+    /// The tone the take-run's measure reads bin (fpgamap::take_run::TakeRunner::set_tone): the
+    /// generator frequency while its output is on and a Gain / Phase / Delay type is chosen, a
+    /// remote pair query was asked (`pair_asked` = `Instrument::pair_asked`, its one owner), the
+    /// sweep or the gain measurement of the ADC halves (`half_gain`) runs; else None (no per-sample
+    /// cost).
     pub fn tone_uhz(&self, pair_asked: bool) -> Option<u64> {
         (self.gen.on
             && (pair_asked

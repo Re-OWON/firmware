@@ -1,4 +1,5 @@
-//! Paged shadow dumps: `SHADOWS?`, `SHADOWC?` (span pages), `SHADOWR?` (raw FFT input), `SHADOWF?` (FFT summary / columns).
+//! Paged take-run dumps: `SHADOWS?`, `SHADOWC?` (span pages), `SHADOWR?` (raw FFT input),
+//! `SHADOWF?` (FFT summary / columns).
 use super::line;
 use crate::ReplyText;
 use core::fmt::Write;

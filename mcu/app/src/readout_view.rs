@@ -1,7 +1,7 @@
 //! Measure readout decisions of the measure tick: Math-source gating, the statistics push on a fresh run, the
 //! MEAS_SHOW_MS latch, the chosen kinds, the Trend kind + range and the counter source. Plain inputs, no bus: the fw
 //! keeps the stats snap and the bus reads. Cold, own frames (fw memory.x T4).
-use fpgamap::shadow::MeasShadow;
+use fpgamap::take_run::RunMeas;
 use scope_core::{
     fe::Channel,
     hold::{Hold, MaskCounts, trend_scaled},
@@ -208,7 +208,7 @@ impl ReadoutShown {
         &mut self,
         s: &UserSettings,
         meas_last: &[Option<Update>; 2],
-        math_take: Option<&MeasShadow>,
+        math_take: Option<&RunMeas>,
         setup: &Setup,
         ms: u32,
         fresh: bool,
@@ -262,7 +262,7 @@ fn source_update(
     s: &UserSettings,
     setup: &Setup,
     meas_last: &[Option<Update>; 2],
-    math_take: Option<&MeasShadow>,
+    math_take: Option<&RunMeas>,
 ) -> Option<Update> {
     if let Source::Channel(ch) = src {
         return meas_last[ch.index()].filter(|_| setup.ch[ch.index()].on);

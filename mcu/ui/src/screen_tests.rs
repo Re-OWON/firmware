@@ -2122,8 +2122,9 @@ fn memo_ignores_the_turn_of_a_two_channel_view() {
     assert_eq!(moved, Some(2), "a moved CH2 peak builds the label");
 }
 
-/// The live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the shadow reports
-/// (Screen::ets), then the shadow's state; a state change redraws (dirty, all bands).
+/// The live input's ETS state: Off unless Acquisition = ETS; ETS chosen = filling until the
+/// take-run reports (Screen::ets), then the take-run's state; a state change redraws (dirty, all
+/// bands).
 #[test]
 fn live_input_ets_state() {
     use main_screen::PowerInput;

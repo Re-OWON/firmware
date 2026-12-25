@@ -157,10 +157,10 @@ pub struct FftLabel {
     pub dbv: Option<[LevelScale; 2]>,
 }
 
-/// The label's peak of the last finished shadow FFT run (fpgamap::shadow::Shadow::fft_peak: the run's
-/// `Run::peak_dbfs` and whether its `view` is Some). Only a run of the shown FFT view counts: a run
-/// without a view (another window, source or N) has bins of another N, which the label would scale
-/// with the view's N. None = no such run ("Pk -", `FFT?` `peak_hz - peak_db -`).
+/// The label's peak of the last finished take-run FFT run (fpgamap::take_run::TakeRunner::fft_peak:
+/// the run's `Run::peak_dbfs` and whether its `view` is Some). Only a run of the shown FFT view
+/// counts: a run without a view (another window, source or N) has bins of another N, which the
+/// label would scale with the view's N. None = no such run ("Pk -", `FFT?` `peak_hz - peak_db -`).
 pub fn shown_peak(run: Option<RunPeak>) -> Option<Peak> {
     run.and_then(|r| r.of_view.then_some(r.peak))
 }
@@ -230,8 +230,9 @@ impl FftLabel {
         })
     }
 
-    /// A CH1+CH2 view's label from the per-trace peaks (fpgamap::shadow::Shadow::fft_lane_peaks, None = no run of
-    /// that trace yet) of the channels that are on: one peak per shown spectrum, CH1 first; the title names the shown
+    /// A CH1+CH2 view's label from the per-trace peaks
+    /// (fpgamap::take_run::TakeRunner::fft_lane_peaks, None = no run of that trace yet) of the
+    /// channels that are on: one peak per shown spectrum, CH1 first; the title names the shown
     /// channels. Other views: unchanged. In place: the fw builds the label in one frame slot.
     pub fn set_lanes(
         &mut self,
@@ -922,9 +923,10 @@ mod tests {
         assert!(a.starts_with("FFT Math "), "{a}");
     }
 
-    /// Full-scale sine (amplitude 127 = -0.07 dBFS) on bin 1000 through the fw's view run (shadow.rs: Run::view(size,
-    /// win, fold, fpga = true)) -> shown_peak -> FftLabel: the label / `FFT?` level is dBFS (within 0.2 dB of 0.0) for
-    /// every window and both sizes (an earlier version gave ~+84 dB with Hann).
+    /// Full-scale sine (amplitude 127 = -0.07 dBFS) on bin 1000 through the fw's view run
+    /// (take_run.rs: Run::view(size, win, fold, fpga = true)) -> shown_peak -> FftLabel: the label
+    /// / `FFT?` level is dBFS (within 0.2 dB of 0.0) for every window and both sizes (an earlier
+    /// version gave ~+84 dB with Hann).
     #[test]
     fn peak_db_full_scale_sine_is_0_dbfs() {
         use scope_core::fft_mcu::{Fold, M, Run};

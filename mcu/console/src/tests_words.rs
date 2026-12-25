@@ -5,7 +5,7 @@ extern crate std;
 use super::*;
 use Action::{Device, Flash, Probe};
 #[cfg(feature = "debug-cmds")]
-use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
+use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, TakeRun};
 #[cfg(feature = "debug-cmds")]
 use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
@@ -13,11 +13,11 @@ use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::gen::{Gen, Load, Shape};
 #[cfg(feature = "debug-cmds")]
-use scope_core::shadow_args::ShadowLoop;
-#[cfg(feature = "debug-cmds")]
 use scope_core::take::DeferMode;
 #[cfg(feature = "debug-cmds")]
 use scope_core::take::{FftSize, FftSource, FftTake};
+#[cfg(feature = "debug-cmds")]
+use scope_core::take_loop_args::TakeLoop;
 
 /// A line and the check of its action.
 type Taken = (&'static [u8], fn(&Action<'_>) -> bool);
@@ -177,33 +177,33 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
 };
 
 #[cfg(feature = "debug-cmds")]
-const SHADOW_AND_RECORD: &[Taken] = taken! {
-    b"SHADOW" => Shadow(ShadowCmd::Start(None)),
-    b"SHADOW DEFER 2" => Shadow(ShadowCmd::Defer(DeferMode::Overdue)),
-    b"SHADOW SPREAD 3000" => Shadow(ShadowCmd::Spread(3000)),
-    b"SHADOW SPREAD 99999" => Shadow(ShadowCmd::Spread(99_999)),
-    b"SHADOW CHAIN" => Shadow(ShadowCmd::Chain(None)),
-    b"SHADOW CHAIN 0" => Shadow(ShadowCmd::Chain(Some(false))),
-    b"SHADOW CHAIN 1" => Shadow(ShadowCmd::Chain(Some(true))),
-    b"SHADOW DEPTH 0" => Shadow(ShadowCmd::Depth(0)),
-    b"SHADOW DEPTH 8192" => Shadow(ShadowCmd::Depth(8192)),
-    b"SHADOW DEPTH 16384" => Shadow(ShadowCmd::Depth(16384)),
-    b"SHADOW LOOP 0" => Shadow(ShadowCmd::Loop(ShadowLoop::Off)),
-    b"SHADOW LOOP 1" => Shadow(ShadowCmd::Loop(ShadowLoop::On(None))),
-    b"SHADOW LOOP END" => Shadow(ShadowCmd::LoopEnd),
-    b"SHADOW LOOP?" => Shadow(ShadowCmd::LoopQuery),
-    b"DECODE?" => Shadow(ShadowCmd::DecodeQuery),
-    b"MASK?" => Shadow(ShadowCmd::MaskQuery),
-    b"ETS?" => Shadow(ShadowCmd::EtsQuery),
-    b"SHADOW LOOP FFT 8 1 HANN" => Shadow(ShadowCmd::Loop(ShadowLoop::On(Some(FftRequest {
+const TAKE_RUN_AND_RECORD: &[Taken] = taken! {
+    b"SHADOW" => TakeRun(TakeRunCmd::Start(None)),
+    b"SHADOW DEFER 2" => TakeRun(TakeRunCmd::Defer(DeferMode::Overdue)),
+    b"SHADOW SPREAD 3000" => TakeRun(TakeRunCmd::Spread(3000)),
+    b"SHADOW SPREAD 99999" => TakeRun(TakeRunCmd::Spread(99_999)),
+    b"SHADOW CHAIN" => TakeRun(TakeRunCmd::Chain(None)),
+    b"SHADOW CHAIN 0" => TakeRun(TakeRunCmd::Chain(Some(false))),
+    b"SHADOW CHAIN 1" => TakeRun(TakeRunCmd::Chain(Some(true))),
+    b"SHADOW DEPTH 0" => TakeRun(TakeRunCmd::Depth(0)),
+    b"SHADOW DEPTH 8192" => TakeRun(TakeRunCmd::Depth(8192)),
+    b"SHADOW DEPTH 16384" => TakeRun(TakeRunCmd::Depth(16384)),
+    b"SHADOW LOOP 0" => TakeRun(TakeRunCmd::Loop(TakeLoop::Off)),
+    b"SHADOW LOOP 1" => TakeRun(TakeRunCmd::Loop(TakeLoop::On(None))),
+    b"SHADOW LOOP END" => TakeRun(TakeRunCmd::LoopEnd),
+    b"SHADOW LOOP?" => TakeRun(TakeRunCmd::LoopQuery),
+    b"DECODE?" => TakeRun(TakeRunCmd::DecodeQuery),
+    b"MASK?" => TakeRun(TakeRunCmd::MaskQuery),
+    b"ETS?" => TakeRun(TakeRunCmd::EtsQuery),
+    b"SHADOW LOOP FFT 8 1 HANN" => TakeRun(TakeRunCmd::Loop(TakeLoop::On(Some(FftRequest {
         take: FftTake { size: FftSize::K8, source: FftSource::Ch1 }, window: Window::Hann, raw: false,
     })))),
-    b"SHADOW FFT 16 2 FLAT RAW" => Shadow(ShadowCmd::Start(Some(FftRequest {
+    b"SHADOW FFT 16 2 FLAT RAW" => TakeRun(TakeRunCmd::Start(Some(FftRequest {
         take: FftTake { size: FftSize::K16, source: FftSource::Ch2 }, window: Window::FlatTop, raw: true,
     }))),
-    b"SHADOW?" => Shadow(ShadowCmd::Query),
-    b"SHADOWM? 2" => Shadow(ShadowCmd::Meas(ChannelId::Ch2)),
-    b"SHADOWM? 1 stats 1" => Shadow(ShadowCmd::MeasStats { ch: ChannelId::Ch1, page: 1 }),
+    b"SHADOW?" => TakeRun(TakeRunCmd::Query),
+    b"SHADOWM? 2" => TakeRun(TakeRunCmd::Meas(ChannelId::Ch2)),
+    b"SHADOWM? 1 stats 1" => TakeRun(TakeRunCmd::MeasStats { ch: ChannelId::Ch1, page: 1 }),
     b"RDUMP? 1 H" => Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Header }),
     b"RDUMP? 2 W" => Record(RecordCmd::Dump { lane: ChannelId::Ch2, what: Dump::Written }),
     b"RDUMP? 1 R 511" => Record(RecordCmd::Dump { lane: ChannelId::Ch1, what: Dump::Record(511) }),
@@ -325,7 +325,7 @@ const TAKEN: &[&[Taken]] = &[
     #[cfg(feature = "debug-cmds")]
     KEYS_AND_SELFCAL,
     #[cfg(feature = "debug-cmds")]
-    SHADOW_AND_RECORD,
+    TAKE_RUN_AND_RECORD,
 ];
 const REFUSED: &[&[Refused]] = &[
     RESCUE_REFUSED,

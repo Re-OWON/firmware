@@ -1,4 +1,4 @@
-//! Take plan of the shadow: the MCU's own read of a finished record (the held one after STOP /
+//! Take plan of the take-run: the MCU's own read of a finished record (the held one after STOP /
 //! Single, else the newest finished one) through the FPGA read-out take, in steps small enough for
 //! one main-loop pass each (p99 <= 10 ms, max <= 30 ms), so keys, USB and the watchdog are served.
 //! One run = ONE CMD_TAKE that claims the record, every later read re-windows it (CMD_REWINDOW: the
@@ -22,16 +22,18 @@ pub const CHUNK_POPS: u16 = 2048;
 /// Pops per Timing step (measure read 1 pops and Step::Replay; loop-p99): Timing::add costs ~1 us per
 /// sample on the unit, up to ~2.4 us on edge-rich records (LOOP STEPS? tag 9 4859 us for a 2048-pop replay),
 /// so a 2048 step started near the end of the pass budget made a 5-10 ms pass; 512 bounds a Timing
-/// step to ~1.2 ms (the fw pass budget SHADOW_PASS_BUDGET_US chains ~6 of them per pass: same Timing work per run).
+/// step to ~1.2 ms (the fw pass budget TAKE_RUN_PASS_BUDGET_US chains ~6 of them per pass: same
+/// Timing work per run).
 pub const TIMING_CHUNK_POPS: u16 = 512;
 
 /// Record indices per step of a paired display read (`set_display_read`: the Math trace on, one step reads both lanes and
 /// draws CH1 + Math [+ CH2]) of a PASS / ZIP window (the Math LPF read of a ZIP window is its
 /// whole span + lead (m8deep 1 ms/div K32: 30256 indices, one step of 100.9 ms on the unit = ~3.3 us per index),
 /// so the read pops in steps of this many indices (~1.7 ms, chained by PASS_FIT_US like the Timing steps) and the
-/// display step resumes the filter and the column binning (fpgamap spans::display_math_at, shadow Run::disp). Even
-/// (a PEAK record's ZIP pairs stay whole in one step). An INTERP window's paired read (lead + source <= 256 +
-/// trig_align::SRC_MAX) and the unpaired reads (<= take_window) stay one Pop per lane.
+/// display step resumes the filter and the column binning (fpgamap spans::display_math_at, take-run
+/// Run::disp). Even (a PEAK record's ZIP pairs stay whole in one step). An INTERP window's paired
+/// read (lead + source <= 256 + trig_align::SRC_MAX) and the unpaired reads (<= take_window) stay
+/// one Pop per lane.
 pub const DISPLAY_CHUNK_POPS: u16 = TIMING_CHUNK_POPS;
 const _: () = assert!(DISPLAY_CHUNK_POPS % 2 == 0);
 
@@ -98,7 +100,7 @@ pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_wi
 ///  2. decode (`Config::decode`): the shown window's samples of the decode lane(s) (`DecodeTake`;
 ///     RUN: at most LIVE_DECODE_MAX = 8192 samples, pre-roll included; held: the whole window), one
 ///     `Step::Take{rewindow:true}` right after the display read, popped in TIMING_CHUNK_POPS steps
-///     (tag DECODE_TAG) into the decode job through the shadow's `DecodeSink` (one lane, or the
+///     (tag DECODE_TAG) into the decode job through the take-run's `DecodeSink` (one lane, or the
 ///     pairs A[k], B[k] for I2C / SPI). Only when decode is on and its lane is on; the fw sends it
 ///     at most every decode::job::LIVE_PERIOD_MS in RUN and never in a run that carries the FFT
 ///     take;
@@ -120,7 +122,8 @@ pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_wi
 /// FFT, the second read of measure and FFT, the replay of the FFT input codes, the late compute.
 const TAKES_MAX: usize = 8;
 
-/// Step sequence of one shadow run; `current` is the step to run in this pass, `done` advances after it ran.
+/// Step sequence of one take run; `current` is the step to run in this pass, `done` advances after
+/// it ran.
 #[derive(Clone, Copy, Debug)]
 pub struct Plan {
     cfg: Config,
@@ -252,7 +255,8 @@ impl Plan {
     /// the failure.
     /// That WaitReady is step 1: the run's first FIFO read (never a replay) starts with the CMD_TAKE
     /// (step 0, rewindow false), every later read re-windows (tests.rs normal_wait_without_trigger_is_waiting walks
-    /// the plans). A position test, not a `current` call: this sits in Shadow::poll (fast flash, R5).
+    /// the plans). A position test, not a `current` call: this sits in TakeRunner::poll (fast
+    /// flash, R5).
     pub fn ready_timeout_waits(&self, sweep: crate::acq::Sweep) -> bool {
         sweep == crate::acq::Sweep::Normal
             && !self.aborted
@@ -559,8 +563,9 @@ impl Plan {
             // one-read measure: the replay of the lanes with codes in the arena right behind the FFT read-0 pops (the
             // levels of fft_codes_lane are finished, its codes complete), then read 1 from the FIFO for the other
             // lanes. The replay first (early compute start): the FFT input codes are free from its end, so a
-            // deferred carrier's compute may start in the READY wait of that measure read 1 (fpgamap shadow: FFT_NEXT
-            // is Loaded at the replay's last step). RAM lanes (no FFT) have no FIFO read 1 at all: same order as before.
+            // deferred carrier's compute may start in the READY wait of that measure read 1
+            // (fpgamap take-run: FFT_NEXT is Loaded at the replay's last step). RAM lanes (no FFT)
+            // have no FIFO read 1 at all: same order as before.
             if self.has_lanes(Purpose::Measure, Read::Replay) {
                 push(Purpose::Measure, Read::Replay);
             }

@@ -6,7 +6,7 @@ use crate::args::{BusWriteTest, GenModCmd, S1wData};
 use scope_core::channel::ChannelId;
 use scope_core::fft::Fft;
 use scope_core::fft::FftRequest;
-use scope_core::shadow_args::ShadowLoop;
+use scope_core::take_loop_args::TakeLoop;
 
 /// One parsed console line: nothing, a finished reply, or a command of one domain.
 /// The fw has one handler per domain, `fw/src/console_cmd/<domain>.rs`.
@@ -26,11 +26,11 @@ pub enum Action<'a> {
     Keys(KeyCmd),
     /// Self-calibration, front end and capture phase (`selfcal.rs`).
     Selfcal(SelfcalCmd),
-    /// Shadow runs, their loop and the held-record jobs (`shadow.rs`).
-    Shadow(ShadowCmd),
+    /// Take runs, their loop and the held-record jobs (`take_run.rs`).
+    TakeRun(TakeRunCmd),
     /// Takes and dumps of the held record (`record.rs`).
     Record(RecordCmd),
-    /// Result pages of the last shadow run (`pages.rs`).
+    /// Result pages of the last take run (`pages.rs`).
     Pages(PageCmd),
     /// Flash chips and FPGA reload (`flash.rs`).
     Flash(FlashCmd<'a>),
@@ -104,11 +104,11 @@ pub enum LoopCmd {
     Stat,
     /// `LOOP BINS?`: the pass-time histogram.
     Bins,
-    /// `LOOP STEPS?`: the slowest shadow poll per step tag.
+    /// `LOOP STEPS?`: the slowest take-run poll per step tag.
     Steps,
-    /// `LOOP NS?`: shadow passes per step tag.
+    /// `LOOP NS?`: take-run passes per step tag.
     Ns,
-    /// `LOOP SUMS?`: summed shadow time per step tag.
+    /// `LOOP SUMS?`: summed take-run time per step tag.
     Sums,
     /// `LOOP STAGES?`: summed time and calls per stage of the pass (`app::diag::Stage`).
     Stages,
@@ -118,7 +118,7 @@ pub enum LoopCmd {
     Bands,
     /// `LOOP EV?`: passes that saw the 'record done' event.
     Ev,
-    /// `LOOP READY?`: the READY waits of the shadow takes.
+    /// `LOOP READY?`: the READY waits of the take-run takes.
     Ready,
     /// `LOOP CLEAR`: starts the statistics again.
     Clear,
@@ -226,12 +226,12 @@ pub enum SelfcalCmd {
     PhaseLog(u8),
 }
 
-/// Shadow runs, their loop and the held-record jobs.
-pub enum ShadowCmd {
-    /// `SHADOW [FFT ..]`: one shadow run on the held record, with the FFT when given.
+/// TakeRunner runs, their loop and the held-record jobs.
+pub enum TakeRunCmd {
+    /// `SHADOW [FFT ..]`: one take run on the held record, with the FFT when given.
     Start(Option<FftRequest>),
     /// `SHADOW LOOP <0|1>` / `SHADOW LOOP FFT ..`: runs back to back.
-    Loop(ShadowLoop),
+    Loop(TakeLoop),
     /// `SHADOW LOOP END`: the loop is off when the run in flight has finished.
     LoopEnd,
     /// `SHADOW LOOP?`: the counters of the loop.
@@ -266,7 +266,7 @@ pub enum RecordCmd {
     Dump { lane: ChannelId, what: Dump },
 }
 
-/// Result pages of the last shadow run.
+/// Result pages of the last take run.
 pub enum PageCmd {
     /// `SHADOWF? [<p>]`: the FFT summary, or one page of its columns.
     Spectrum(Option<u8>),

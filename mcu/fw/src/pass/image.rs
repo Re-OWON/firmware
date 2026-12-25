@@ -1,8 +1,8 @@
 //! FPGA image state, boot wait, lost PLL lock, About page.
 use crate::pass::acq::image_loaded_start;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
-use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{About, AcqState, FileState, Pending, PowerState, Time, UiState};
+use crate::pass::take_run::{scan_gate_now, scan_preempt};
 use crate::{Hw, acquire, clock, fpga_reload, instrument};
 use app::scangate::ScanEntry;
 use fpgamap::image::{Reloaded, Target};
@@ -69,9 +69,9 @@ pub(crate) fn reload_image(
     files: &mut FileState,
     target: fpgamap::image::Target,
 ) -> (fpgamap::image::Reloaded, acquire::Outcome) {
-    // the shadow run ends before acq_setup is replaced by the restart below (its restore needs
+    // the take run ends before acq_setup is replaced by the restart below (its restore needs
     // the setup and the old image)
-    scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
+    scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
     // The loaded image is unknown until Loaded + a started acquisition: no measure-window access.
     // before the restart
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);

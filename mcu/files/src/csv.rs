@@ -22,7 +22,7 @@ use scope_core::user::{Probe, ProbeUnit};
 // giving the bytes of the file would prove it. The record of a running acquisition = the
 // screen window (window.rs).
 // A whole-record take pops the source lane alone for the whole record (the other lane's FIFO is
-// full and stalled, as the shadow's per-lane measure reads), and K64 reads its 65536 samples
+// full and stalled, as the take-run's per-lane measure reads), and K64 reads its 65536 samples
 // through the 0xFFFF win_len row (the fetch does not stop at the end of the window; see
 // scope_core::take::record_window).
 

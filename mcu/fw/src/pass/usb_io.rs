@@ -43,7 +43,7 @@ pub(crate) fn pass_usb_service(
     }
 }
 
-/// Starts the read-out a `:DATa:WAVe:SCReen:CHn?` waits for. A host read-out preempts the shadow
+/// Starts the read-out a `:DATa:WAVe:SCReen:CHn?` waits for. A host read-out preempts the take-run
 /// run (take.rs abort; B4 Failed): the claim is refused while a run holds the read-out (FWA-112).
 fn screen_start(
     fpga: &mut impl fpgamap::Bus,
@@ -52,7 +52,7 @@ fn screen_start(
     ms: u32,
     ch: usize,
 ) {
-    acq.shadow.abort(&mut *fpga);
+    acq.take_run.abort(&mut *fpga);
     usb.screen_wait.start(
         fpga,
         acq.app.acq_setup().as_ref(),
@@ -86,7 +86,8 @@ fn wait_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) -> Option<usize> {
     None
 }
 
-/// The USB service pass after the shadow steps: the suspended screen read-out resumes, CDC transmit, mass storage.
+/// The USB service pass after the take-run steps: the suspended screen read-out resumes, CDC
+/// transmit, mass storage.
 #[inline(never)]
 pub(crate) fn pass_usb_resume(hw: &mut Hw, w: &mut Work, console: &console::Console, ms: u32) {
     let Work { acq, ui, usb, files, .. } = w;
@@ -226,17 +227,17 @@ mod tests {
     use scope_core::readout::Holder;
 
     /// FWA-112: the screen read-out of a CHn? that follows a `:DECode:DATA?` in one message (the
-    /// resume path of `usb_resume_read`) starts while a shadow run holds the read-out.
+    /// resume path of `usb_resume_read`) starts while a take run holds the read-out.
     #[test]
-    fn screen_start_preempts_a_running_shadow_run() {
+    fn screen_start_preempts_a_running_take_run() {
         let mut h = Harness::boot(drive_with(&[]));
         let s = &mut h.s;
-        assert!(s.acq.shadow.active(), "the harness runs a shadow run");
+        assert!(s.acq.take_run.active(), "the harness runs a take_run run");
         screen_start(&mut s.hw.fpga, s.acq, s.usb, 0, 0);
         assert!(
             s.acq.acquire.readout().blocked_by(Holder::Scan, Holder::Screen),
             "the Screen claim is held"
         );
-        assert!(!s.acq.shadow.active());
+        assert!(!s.acq.take_run.active());
     }
 }

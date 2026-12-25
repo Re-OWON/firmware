@@ -1,5 +1,5 @@
-//! Decode job (every protocol; one path for RUN and hold): the decoder fed from the shadow runs'
-//! decode reads (take::Purpose::Decode, fpgamap::shadow `DecodeSink`). Pure state, host-tested
+//! Decode job (every protocol; one path for RUN and hold): the decoder fed from the take runs'
+//! decode reads (take::Purpose::Decode, fpgamap::take_run `DecodeSink`). Pure state, host-tested
 //! below. `want` gives the key while the decode is on (RUN too: a live key); a key change restarts
 //! the job. A read is the shown window plus a pre-roll (`Key::preroll`, `LIVE_PREROLL` live),
 //! popped in take::TIMING_CHUNK_POPS steps; one pass decodes with the previous read's Range
@@ -51,7 +51,7 @@ pub fn per_px_q8(win: &Window) -> u32 {
 pub enum Idle {
     /// Decode menu Off.
     Off,
-    /// The shadow loop is held (app::loophold: DMM or GEN screen shown, `LoopHold::held` true): no
+    /// The take loop is held (app::loophold: DMM or GEN screen shown, `LoopHold::held` true): no
     /// scope screen, no decode.
     LoopHold,
     /// No acquisition setup yet.
@@ -88,7 +88,7 @@ impl Idle {
 /// The decode job's key now (the one copy of the conditions, fw `decode_want` and `DECODE?`): Ok
 /// while the decode is on with its input channel recorded as samples (not PEAK: min / max pairs),
 /// on a held record or live (RUN: `Key::live`); Err = no work and the first reason (decode Off, the
-/// loop holds, ...). `loop_held` = the shadow loop holds the record (app::loophold); `held` = the
+/// loop holds, ...). `loop_held` = the take loop holds the record (app::loophold); `held` = the
 /// FPGA's record-held check of the shown setup, called last (it reads the bus: no bus access past
 /// an earlier reason).
 pub fn want(
@@ -117,7 +117,7 @@ pub fn want(
     if !input_on {
         return Err(Idle::InputOff);
     }
-    // RUN has a key too (live: the shadow runs' paced decode reads, no take of its own)
+    // RUN has a key too (live: the take runs' paced decode reads, no take of its own)
     let live = !held(setup);
     let rate = (a.derive().rate_milli_sps() / 1000).min(u64::from(u32::MAX)) as u32;
     Ok(Key::new(rec.gen, options, start::display_window(setup, rec), rate).with_live(live))
@@ -377,7 +377,7 @@ impl DecodeJob {
     }
 
     /// One-lane samples of the run read, in order (any number of calls per read).
-    // this crate's code for the per-sample loops, not the size-first caller's (fpgamap shadow
+    // this crate's code for the per-sample loops, not the size-first caller's (fpgamap take-run
     // `poll`, in fw)
     #[inline(never)]
     pub fn feed(&mut self, pops: &[u16]) {
@@ -428,7 +428,7 @@ impl DecodeJob {
     /// the last live read's start). A key change restarts the job (its first read = Range only); a
     /// live key whose only change is the record generation keeps the last run read's thresholds, if
     /// that read came to its end. The fw drops the read from a run carrying the FFT take (fpgamap
-    /// Shadow::start_decoding).
+    /// TakeRunner::start_decoding).
     pub fn run_take(&mut self, want: Option<Key>, ms: u32) -> Option<DecodeTake> {
         if want != self.key {
             let carry =

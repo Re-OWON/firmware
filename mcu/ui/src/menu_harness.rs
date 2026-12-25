@@ -1,9 +1,10 @@
 //! Host-test harness: the menu with the two owners the instrument gives it, in one value, so the
 //! menu tests keep their calls. `Menu` = `crate::menu::Menu` + the user's choices (`UserSettings`, owned by
-//! app::command::App::settings in the instrument) + the FFT view itself (owned by the shadow's view config: the whole
-//! `Fft`, as the app holds it; app::controls::fft_options / fft_item_store / fft_math_guard / fft_view_store model it
-//! here, not a rebuild from the menu's option indices, which lose every field the menu does not show, e.g.
-//! the CH1+CH2 turn). Every other method is the real menu's (Deref).
+//! app::command::App::settings in the instrument) + the FFT view itself (owned by the take-run's
+//! view config: the whole `Fft`, as the app holds it; app::controls::fft_options / fft_item_store /
+//! fft_math_guard / fft_view_store model it here, not a rebuild from the menu's option indices,
+//! which lose every field the menu does not show, e.g. the CH1+CH2 turn). Every other method is the
+//! real menu's (Deref).
 extern crate std;
 use crate::menu::{
     self, Event, Item, Key, PATH_END, SETTINGS, Setting, TOP, UserSettings, shown_page_for,
@@ -17,7 +18,8 @@ use std::vec::Vec;
 pub(crate) struct Menu {
     pub(crate) menu: menu::Menu,
     pub(crate) user: UserSettings,
-    /// The FFT view the shadow view config holds (the power-up view until the console or an item press sets one).
+    /// The FFT view the take-run view config holds (the power-up view until the console or an item
+    /// press sets one).
     pub(crate) fft: Fft,
     /// An ignored key asked for a redraw (`KeyResult`): it cancelled a confirm panel.
     pub(crate) cancelled: bool,
@@ -137,7 +139,8 @@ impl Menu {
         self.fft.menu_options()
     }
 
-    /// The console FFT / FFT view store (app::controls::fft_view_store writes the shadow view config; the items show it).
+    /// The console FFT / FFT view store (app::controls::fft_view_store writes the take-run view
+    /// config; the items show it).
     pub(crate) fn store_view(&mut self, view: &Fft) {
         self.fft = *view;
         self.guard_math_view();

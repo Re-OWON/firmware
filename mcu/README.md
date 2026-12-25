@@ -28,8 +28,8 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 | `fw` (`hds307s-fw`) | the firmware binary: boot, main loop, drivers (EXMC, USB composite, SPI flashes, DMA, keys, DMM UART), glue of all crates (the library crate `app` is named directly; the fw module of the main-loop passes is `src/pass/`) | all crates below | yes (binary) | builds for the target; on the unit; stack / fast-flash check |
 | `regs` | the FPGA register table (interface v3, docs/46) generated at build time from the FPGA map (`build.rs` -> `gen_regs.py`), plus `Bus` (one 16-bit register access), `Burst` (FIFO read into a slice) and `Reg32` | - | yes | host test of the generated table in `fpgamap` (`tests/readers.rs`, `src/tests.rs`) |
 | `scope-core` | model and pure analysis, no bus access, no row address; register values and the generated field packers (`regs::gen_mode` / `fe_ch` / `ser_cfg`) only, held by mcu_arch check 3 (no path to `fpgamap`, so `Bus` is not in reach): acquisition / front-end / trigger / window settings, the held-record take plan and its readers, measurements, channel math (`chan_math`), hold modes (`hold`), MCU FFT, UART decode, autoset, self-calibration, reference-waveform format, span types, the generator model (`gen`, `gen_field`, `gen_settings`, `wave_math`: shapes, calibration record, register values, modulation steps, file preview), the key focus model, the one `crc32` | `libm` | yes | host tests per module (`cargo test -p scope-core`), test data below |
-| `fpgamap` | the FPGA side: the sequences over `Bus` (acquisition start / stop / phase scan, front-end writes, take reads, the shadow step machine `shadow` generic over `Bus + Burst`, spans upload `FrameUpload`, generator bus sequences (table upload `Upload`, `apply` / `retune` / `stop`, the modulation writes `mod_hw` / `mod_trigger`; the generator model `gen` incl. the pure modulation steps `mod_step` / `burst_regs` and `TablePreview`, and `gen_settings::GenSettings`, are `scope-core`, re-exported), slot switch, image check; `glass`: the overlay frame's register side = palette, band upload, backlight, progress word, pixel read-back, screenshot `shot` / `shot_stream`, `compose`, `trace_compare`, `frame_dump`, the `BandFrame` trait `ui::Frame` implements); the `WriteRegs` / `WriteFe` / `HeldRecord` traits write the `scope-core` values to the bus; re-exports `regs` and the Bus-free `scope-core` modules | `regs`, `scope-core`, `libm` | yes | host tests (`src/tests.rs` and per module, `tests/`), test data below |
-| `app` | application layer: key policy (`controls`: menu choices / arrows / chords -> Setup), SCPI command tree (`scpi_tree`), the one `Command` -> `App::apply(cmd, &mut impl Bus, ports)` path keys and SCPI share (`command`, with the `Acquisition` / `FftView` ports), the SCPI snapshot link (`scpi_link`), the pass logic without registers: `keyrep` (held-key repeat), `timers` (auto power-off / uptime), `low_battery`, `save_guard` (save refusal), `loophold` (shadow-loop hold; `RunGaps` is in `shadow_loop`), `scangate` (phase-scan entry gate), `diag` (step and stage times of `LOOP?`, stack paint), `crash_record` (fault record words and decode), `shadow` (`ShadowLoop` / `ShadowFft` console arguments); its `tests/mcu_arch.rs` runs the architecture gate | `ui`, `fpgamap`, `scope-core`, `scpi`, `dmm` | yes | host tests |
+| `fpgamap` | the FPGA side: the sequences over `Bus` (acquisition start / stop / phase scan, front-end writes, take reads, the take-run step machine `take_run` generic over `Bus + Burst`, spans upload `FrameUpload`, generator bus sequences (table upload `Upload`, `apply` / `retune` / `stop`, the modulation writes `mod_hw` / `mod_trigger`; the generator model `gen` incl. the pure modulation steps `mod_step` / `burst_regs` and `TablePreview`, and `gen_settings::GenSettings`, are `scope-core`, re-exported), slot switch, image check; `glass`: the overlay frame's register side = palette, band upload, backlight, progress word, pixel read-back, screenshot `shot` / `shot_stream`, `compose`, `trace_compare`, `frame_dump`, the `BandFrame` trait `ui::Frame` implements); the `WriteRegs` / `WriteFe` / `HeldRecord` traits write the `scope-core` values to the bus; re-exports `regs` and the Bus-free `scope-core` modules | `regs`, `scope-core`, `libm` | yes | host tests (`src/tests.rs` and per module, `tests/`), test data below |
+| `app` | application layer: key policy (`controls`: menu choices / arrows / chords -> Setup), SCPI command tree (`scpi_tree`), the one `Command` -> `App::apply(cmd, &mut impl Bus, ports)` path keys and SCPI share (`command`, with the `Acquisition` / `FftView` ports), the SCPI snapshot link (`scpi_link`), the pass logic without registers: `keyrep` (held-key repeat), `timers` (auto power-off / uptime), `low_battery`, `save_guard` (save refusal), `loophold` (take-run-loop hold; `RunGaps` is in `take_loop`), `scangate` (phase-scan entry gate), `diag` (step and stage times of `LOOP?`, stack paint), `crash_record` (fault record words and decode), `take_run` (`TakeLoop` console argument); its `tests/mcu_arch.rs` runs the architecture gate | `ui`, `fpgamap`, `scope-core`, `scpi`, `dmm` | yes | host tests |
 | `ui` | drawing only: 320 x 240 4 bpp overlay frame in FPGA upload order (`Frame`, implements `fpgamap::glass::BandFrame`), main screen, menus, cursors, GEN / DMM / About screens, `power_floor` (battery thresholds the screens show); writes no register | `fpgamap`, `scope-core`, `dmm` | yes | host tests |
 | `dump-collect` | the host side of the console dumps `FRAME?` and `SCREENSHOT` (the fw side is `fpgamap::glass::frame_dump` / `shot_stream`): line decoders and the collectors that check a whole dump; host only, never linked into the fw (used by `mcu/host` and as a `ui` dev-dependency) | `fpgamap`, `scope-core` | yes (alloc) | host tests; the round trips against the fw encoders are in `ui` (`frame_dump_tests`, `tests/display_mock.rs`) |
 | `scpi` | SCPI / IEEE 488.2 command engine (error queue, compound messages), transport independent | - | yes, no alloc | host tests |
@@ -52,6 +52,8 @@ Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fp
 values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
 -> `ui` overlay -> FPGA compositor -> LCD (docs/30-take-plan).
 
+Console word `SHADOW` = a take run (historic word, stays on the wire).
+
 ## Layers and rules
 
 ```
@@ -62,7 +64,7 @@ app          Command -> App::apply(cmd, &mut impl Bus, ports); App = user / acqu
              low_battery, save_guard, loophold, scangate, diag, crash_record (host-tested)
 services     ui (draw only)   fpgamap: sequences over Bus (start, window, phase, front end, gen, image, glass) + pure analysis
              settings / fat, dmm, usbtmc, scpi, console (parse + reply text)
-tasks (fw)   Shadow (fpgamap::shadow + fw ARENA / FifoIo), Sweep, CsvIo, ShotIo, Saver, RefIo, ScreenWait, DmmLink: struct + poll
+tasks (fw)   TakeRunner (fpgamap::take_run + fw ARENA / FifoIo), Sweep, CsvIo, ShotIo, Saver, RefIo, ScreenWait, DmmLink: struct + poll
 drivers (fw) fpga_bus + dma, spi flashes, adc, keypad, usb (crate usbd), gpio, clocks, uptime
 main.rs      boot, build the state structs, the fixed schedule of pass functions (<= 800 lines)
 ```
@@ -82,7 +84,7 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    `App::apply` (the GEN screen keys: `Command::GenKey`; console `GEN`: `Command::GenConsole`, `pass/keys.rs:gen_key`, `console_gen`).
    (Exceptions: the console's diagnostic arms go straight to drivers by design. Direct
    `restart` / `start_shown` calls outside `App::apply`: `main.rs:main`, `fw/src/pass/keys.rs:pass_menu_act`,
-   `app/src/selfcal.rs:selfcal_apply`, `selfcal_set_cell`, `selfcal_end`, `console_cmd/shadow.rs:console_shadow`,
+   `app/src/selfcal.rs:selfcal_apply`, `selfcal_set_cell`, `selfcal_end`, `console_cmd/take_run.rs:console_take_run`,
    `console_cmd/keys.rs:console_keys`, `console_cmd/selfcal.rs:console_selfcal` (2), `console_cmd/flash.rs:console_flash`.)
 5. A `static` in `fw` carries a one-line reason: ISR-shared, debugger-read, buffer >= 1 KB, taken-flag, static-lifetime (a value an API borrows as `&'static`; script check 5; the
    statics of other crates are not scanned).
@@ -99,10 +101,10 @@ the architecture gate script, which the host test `mcu/app/tests/mcu_arch.rs` ru
    instances `Scpi::run`, `CsvIo::end_early` / `remove_pass`. Kept attributes, counted
    by `grep link_section` over the sources (11 sites): `files/src/refs.rs` (`.text.slow.*`, 10, placement by tail order)
    and `fw/src/fault.rs` (`.preserved.FAULT_RECORD`, 1, data). Check 6 reads the release ELF
-   (FAIL when missing): no symbol of a cold-block pattern below 0x08040000, no hot-list symbol (pass_*, `Shadow::poll`,
+   (FAIL when missing): no symbol of a cold-block pattern below 0x08040000, no hot-list symbol (pass_*, `TakeRunner::poll`,
    `Sweep::step`, usb, `draw_screen`, main, SIN_Q) above it.
 
-The task layer: `Shadow`, `Sweep`, `CsvIo`, `ShotIo`, `Saver`, `RefIo`, `ScreenWait` are structs with a `poll` / `step`;
+The task layer: `TakeRunner`, `Sweep`, `CsvIo`, `ShotIo`, `Saver`, `RefIo`, `ScreenWait` are structs with a `poll` / `step`;
 `fw/src/task.rs` names the `Task` trait. Each poll keeps its own arguments by decision: no common
 `poll(&mut self, ctx)` and no task ctx struct.
 
@@ -114,18 +116,18 @@ single-threaded main loop); a pass function gets `State { hw, acq, ui, usb, file
 
 | struct | owns |
 |---|---|
-| `AcqState` | `app` (`app::command::App`: user + acquisition setup, screen mode, last measurements, AUTO passes, Trigger Center wait, DMM request, GEN screen state; the one copy, keys and SCPI both go through `App::apply`), the `Acquire` engine with the one read-out arbiter (`Acquire::readout`; its window codes stay in the `READOUT` buffer), calibration record, `Shadow` + its loop state, loop hold, Self-cal run, FFT shadow switches |
+| `AcqState` | `app` (`app::command::App`: user + acquisition setup, screen mode, last measurements, AUTO passes, Trigger Center wait, DMM request, GEN screen state; the one copy, keys and SCPI both go through `App::apply`), the `Acquire` engine with the one read-out arbiter (`Acquire::readout`; its window codes stay in the `READOUT` buffer), calibration record, `TakeRunner` + its loop state, loop hold, Self-cal run, run FFT switches |
 | `UiState` | key repeater, `Menu`, cursors, timers, the band `Sweep`, DMM screen, About page, note line, progress bar, what the top bar last showed |
 | `UsbState` | USB device and its classes (USBTMC, CDC serial, mass storage), `Console`, SCPI engine + `Instrument`, CDC buffers and transmit queue, `ScreenWait`, pending reboot |
 | `FileState` | settings `Saver`, `RefIo`, `ShotIo`, `CsvIo` |
 | `PowerState` | battery reading and poll, low-battery cutoff, auto power-off, slot-A flash window |
-| `DiagState` | LOOP? pass statistics and shadow step times, FPGA event counters |
+| `DiagState` | LOOP? pass statistics and take-run step times, FPGA event counters |
 
 Each loop pass runs these functions in this order (details: `main_pass` in `main.rs`): `pass_power` (kick, time, power key, battery),
 `pass_keys` (key scan -> `menu_key`), `pass_timed` (menu timeout, loop hold), `pass_measure` (measure tick),
 `pass_events` (FPGA events register), `pass_tasks` (Trigger Center, Self-cal, autoset, scanned phase, reboot),
 `pass_usb_poll` (USB device poll, CDC bytes), `console_dispatch` (console lines: one match over the nested `console::Action`
-domains, one handler per domain in `fw/src/console_cmd/`), `pass_usb_service` (USBTMC + SCPI, shadow run steps, span upload),
+domains, one handler per domain in `fw/src/console_cmd/`), `pass_usb_service` (USBTMC + SCPI, take run steps, span upload),
 `pass_menu_act` (mass storage, menu actions), `pass_files` (settings / reference / screenshot / CSV saves), `pass_draw`
 (band sweep). Every step is bounded; the watchdog is kicked in `pass_power` and inside the long waits.
 
@@ -133,12 +135,12 @@ domains, one handler per domain in `fw/src/console_cmd/`), `pass_usb_service` (U
 
 The GD32F303 runs zero-wait only below 0x08040000. `memory.x` places code by module name pattern (rule 9), not by
 attribute: the hot zone (`.rodata_fast`: read-only tables, `fpgamap`, `scope-core`, `regs`, `app::controls`, `ui`, `core`, `libm`, drawing,
-`Shadow::poll`, `Sweep::step`, the USB device poll, `main`, `draw_screen`, every `pass_*`, the USBD interrupt) must end below
+`TakeRunner::poll`, `Sweep::step`, the USB device poll, `main`, `draw_screen`, every `pass_*`, the USBD interrupt) must end below
 0x08040000 with >= 4096 B margin. The cold list goes after `.text`, above that address: `core::fmt`, `app::scpi_tree`,
 `ui::gen_screen`, `ui::dmm_screen`, `fpgamap::gen` + `scope_core::gen`, `files::csv_text`, `console_cmd` (all handlers), `console::reply`,
 `app::scpi_link`, the cold `app::controls` functions and the SCPI run (`scpi_run`).
 A new cold module gets its pattern in the cold block of `memory.x`. `toolchain/flash/stack_frames.sh` fails when the margin
-is below 4096 B, a hot symbol (`SIN_Q`, `main`, `Shadow::poll`, `Sweep::step`) lies above the limit, a checked cold symbol
+is below 4096 B, a hot symbol (`SIN_Q`, `main`, `TakeRunner::poll`, `Sweep::step`) lies above the limit, a checked cold symbol
 (`scpi_tree`, `Console::feed`, `gen_screen`, `dmm_screen`, `files::csv_text`, `core::fmt`) lies below it, a frame is > 1 KB
 (`main` <= 2 KB).
 

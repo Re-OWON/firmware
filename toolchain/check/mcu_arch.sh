@@ -11,7 +11,7 @@
 #   5 every `static` item in fw carries a one-line reason: ISR-shared | debugger-read | buffer >= 1 KB | taken-flag | static-lifetime (a value a `&'static` borrow needs),
 #     in a comment on the same line or in the comment / attribute block directly above it
 #   6 release ELF (mcu/target/thumbv7em-none-eabihf/release/hds307s-fw, FAIL when missing): no symbol of a memory.x cold-block
-#     pattern below HOT_END (toolchain/flash/flashmap.py), no hot-list symbol (pass_*, Shadow::poll, Sweep::step, usb, draw_screen, main, SIN_Q) above it
+#     pattern below HOT_END (toolchain/flash/flashmap.py), no hot-list symbol (pass_*, TakeRunner::poll, Sweep::step, usb, draw_screen, main, SIN_Q) above it
 #     (also every OBJECT symbol matched by a `.rodata.*` glob of that block lies at or above it; per-glob counts are
 #     printed, a glob matching no symbol is a NOTE line; a `.text.*` glob matching no symbol is a FAIL;
 #     the must-be-cold tables (FLAT_HZ, POW2_Q16, GRAMMAR, every console `lit!` static LIT):
@@ -94,7 +94,7 @@ report 5 "static in fw without a reason line" $V
 
 # 6: placement on the release ELF: a symbol matched by a cold-block module pattern of mcu/fw/memory.x
 # (statements of the .text_fmt_slow output section) lies at or above HOT_END, a hot-list symbol (main loop pass_*,
-# Shadow::poll, Sweep::step, usb_device, draw_screen, main, fft SIN_Q) lies below it. A missing ELF is a FAIL, never a pass.
+# TakeRunner::poll, Sweep::step, usb_device, draw_screen, main, fft SIN_Q) lies below it. A missing ELF is a FAIL, never a pass.
 # MCU_ARCH_HOST_TEST=1 (set by mcu/app/tests/mcu_arch.rs) skips it, visibly; stack_frames.sh runs this script after the fw build.
 # Generic pass fns (_RINv) count when the fn's OWN path (anchored at the symbol start) is fw::pass::<mod>::pass_*.
 # The pass_* alternatives match non-generic symbols only (_RNv): a generic cold fn whose type arguments name a
@@ -137,10 +137,10 @@ else
     END { for (i = 1; i <= n; i++) if (!c[i]) print "must-be-cold table not in the ELF: " t[i] }' $T/objs >> $V
   awk -v Z=$HOT_END -v H=$HOT_HEX -v USB_COLD='10usb_device6device.*(14get_descriptor|11control_out)|10usb_device12control_pipe|10usb_device10descriptor|10usb_device3bus.*(5alloc|8alloc_ep)|8UsbClass.*(29get_configuration_descriptors|10control_in|11control_out)' "$HEX"'
     # USB enumeration / control-request code is cold by design (memory.x cold block): exempt below (USB_COLD)
-    ($3 ~ /^_RNv/ && $3 ~ /3app.*pass_|4pass.*pass_/) || $3 ~ /^_RINvNtNtCs[0-9A-Za-z]*_10hds307s_fw4pass[0-9]+[a-z_]+[0-9]+pass_/ || $3 ~ /6Shadow4poll|5Sweep4step|10usb_device|cortex_m_rt_main|11draw_screen|10scope_core7fft_mcu5SIN_Q$/ { h++; if (hex($1) >= Z && $3 !~ USB_COLD) print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) }
-    $3 ~ /6Shadow4poll/ { poll++ }
+    ($3 ~ /^_RNv/ && $3 ~ /3app.*pass_|4pass.*pass_/) || $3 ~ /^_RINvNtNtCs[0-9A-Za-z]*_10hds307s_fw4pass[0-9]+[a-z_]+[0-9]+pass_/ || $3 ~ /10TakeRunner4poll|5Sweep4step|10usb_device|cortex_m_rt_main|11draw_screen|10scope_core7fft_mcu5SIN_Q$/ { h++; if (hex($1) >= Z && $3 !~ USB_COLD) print "hot symbol at or above " H ": " $1 " " substr($3, 1, 110) }
+    $3 ~ /10TakeRunner4poll/ { poll++ }
     END { if (h < 10) print "hot list found only " h " symbols (expected >= 10)"
-      if (!poll) print "hot list: no symbol matches the poll pattern 6Shadow4poll (also in stack_frames.sh)" }' $T/syms >> $V
+      if (!poll) print "hot list: no symbol matches the poll pattern 10TakeRunner4poll (also in stack_frames.sh)" }' $T/syms >> $V
 fi
 if [ "$NO_ELF" = 1 ]; then
   echo "CHECK 6 placement on the release ELF: SKIP (--no-elf; toolchain/flash/stack_frames.sh runs it on the fresh ELF)"

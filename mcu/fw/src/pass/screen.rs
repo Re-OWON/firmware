@@ -2,7 +2,7 @@
 use crate::clock::Clock;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
-use crate::{Hw, acquire, clock, display, dma, msc, shadow};
+use crate::{Hw, acquire, clock, display, dma, msc, take_run};
 use files::shot::ShotIo;
 use scope_core::readout::ReadOut;
 
@@ -12,9 +12,10 @@ use scope_core::readout::ReadOut;
 /// budget = one pass of its own.
 const SWEEP_BUDGET_US: u32 = 3_000;
 /// Pass target (p99, PLAN loop p99 <= 5 ms): measured from the pass start (pass_power's top), a
-/// sweep band starts only if the time the pass already used (shadow steps, console, decode) plus the band's estimate
-/// fits this; below the 5 ms bin edge by the estimate error. diag: shadow ~3.5 ms + sweep up to 3 ms (budget
-/// counted from the sweep start) + console = 5-10 ms in 1-5 % of the passes with decode on.
+/// sweep band starts only if the time the pass already used (take-run steps, console, decode) plus
+/// the band's estimate fits this; below the 5 ms bin edge by the estimate error. diag: take-run
+/// ~3.5 ms + sweep up to 3 ms (budget counted from the sweep start) + console = 5-10 ms in 1-5 % of
+/// the passes with decode on.
 const PASS_TARGET_US: u32 = 4_500;
 /// Passes in a row whose sweep band waited for a lighter pass (ui::sweep::PassLimit::max_deferred) before one band
 /// runs anyway. A band waits only while one of the last ui::sweep::LIGHT_WINDOW (4) passes since the sweep began was
@@ -48,8 +49,8 @@ pub(crate) struct FrameState<'a> {
     pub(crate) view: ScreenView<'a>,
     /// the progress-bar percent of the running task (`task_percent`; the FRAME? end line)
     pub(crate) progress: Option<u8>,
-    /// The shadow: the span frame last written to the span port (FRAME? S lines).
-    pub(crate) shadow: &'a shadow::Shadow,
+    /// The take-run: the span frame last written to the span port (FRAME? S lines).
+    pub(crate) take_run: &'a take_run::TakeRunner,
 }
 
 /// This pass's screen (`screen_view!`) with the two facts beside the picture that a finished sweep or
@@ -78,7 +79,7 @@ macro_rules! screen_view {
         let shown = running.unwrap_or($acq.app.user());
         let settings = $acq.app.settings();
         let mode = $acq.app.mode();
-        let fft_cfg = $acq.shadow.fft_view_cfg();
+        let fft_cfg = $acq.take_run.fft_view_cfg();
         let test_screen = $ui.redraw.test_screen().map(usize::from);
         $crate::pass::screen::ScreenView {
             screen: ui::screen::Screen {
@@ -106,12 +107,12 @@ macro_rules! screen_view {
                 power: $power.input,
                 triggered: $acq.acquire.engine.triggered(),
                 trig_means: $acq.acquire.engine.trig_means(),
-                ets: $acq.shadow.ets_state(),
+                ets: $acq.take_run.ets_state(),
                 fft: ui::screen::FftShown {
                     cfg: fft_cfg,
-                    peak: $acq.shadow.fft_peak(),
-                    lanes: $acq.shadow.fft_lane_peaks(),
-                    table: ui::screen::fft_table(shown, fft_cfg, $acq.shadow.fft_traces()),
+                    peak: $acq.take_run.fft_peak(),
+                    lanes: $acq.take_run.fft_lane_peaks(),
+                    table: ui::screen::fft_table(shown, fft_cfg, $acq.take_run.fft_traces()),
                     table_width: core::cell::Cell::new(None),
                 },
                 refs: *$files.ref_io.shown(),

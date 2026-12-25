@@ -56,7 +56,7 @@ pub const PATH_END: u8 = 0xFF;
 
 /// The menu's navigation state: the open path, the confirm prompt, notes, the selected channel, the arrow focus, the
 /// Type list popup. The option values it shows and sets are the model's (`UserSettings`, R3) and the FFT items show
-/// the FFT view's options (owner: the shadow's view config, R3): a key or a draw borrows them.
+/// the FFT view's options (owner: the take-run's view config, R3): a key or a draw borrows them.
 #[derive(Clone)]
 pub struct Menu {
     path: [Option<(&'static MenuDef, u8)>; DEPTH],
@@ -541,7 +541,7 @@ impl Menu {
                     u.math_cutoff(),
                     scope_core::chan_math::CUTOFF_OPTIONS.len() as u8,
                 ));
-                Event::Reapply // the shadow reads `math_packed()` again at its next start
+                Event::Reapply // the take-run reads `math_packed()` again at its next start
             }
             Field::Invert(c) => {
                 u.set_invert(c.index(), u.invert(c.index()) == 0);

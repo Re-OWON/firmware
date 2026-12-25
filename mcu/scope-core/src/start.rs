@@ -265,10 +265,11 @@ pub fn render(setup: &Setup) -> Render {
     Render { xy: setup.xy, ..Render::default() }
 }
 
-/// The display window the fw writes for `setup` (start, pan, the shadow's display takes). Triggered: the trigger
-/// `h_pos_ps` right of the centre (Window::at). Roll running: the record end (Window::roll), h_pos ignored. Roll
-/// `stopped` (RUN/STOP): the frozen end view panned by h_pos (positive = older samples), so STOP keeps the picture where
-/// it was (roll review CHANGED: Window::at would jump it to the record centre).
+/// The display window the fw writes for `setup` (start, pan, the take-run's display takes).
+/// Triggered: the trigger `h_pos_ps` right of the centre (Window::at). Roll running: the record end
+/// (Window::roll), h_pos ignored. Roll `stopped` (RUN/STOP): the frozen end view panned by h_pos
+/// (positive = older samples), so STOP keeps the picture where it was (roll review CHANGED:
+/// Window::at would jump it to the record centre).
 pub fn display_window(setup: &Setup, rec: &RecordView) -> Window {
     let acq = setup.record_acq(rec.split);
     match (setup.roll(), rec.stopped) {

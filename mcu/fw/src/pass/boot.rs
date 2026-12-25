@@ -4,12 +4,12 @@
 //! order; the owners are pure state here, every hardware step stays in `main`.
 use crate::pass::screen::{SWEEP_CYCLES_PER_US, Sweep};
 use crate::pass::state::{
-    About, AcqState, CDC_STORE, DiagState, FileState, PowerState, ShadowTuning, UiState, UsbBufs,
+    About, AcqState, CDC_STORE, DiagState, FileState, PowerState, TakeRunTuning, UiState, UsbBufs,
     UsbState,
 };
 use crate::{
     USB_VID_PID, acquire, display, drive_flash, instrument, msc, pass::power::POWER_POLL_MS,
-    settings_io, shadow, tmc, usb,
+    settings_io, take_run, tmc, usb,
 };
 use console::Console;
 use core::mem::MaybeUninit;
@@ -235,7 +235,7 @@ fn new_app<'a>(
 /// Applies the menu choices to the App's setup (menu_apply); the choices record lives in this frame, not in `init_acq`'s.
 #[inline(never)]
 fn apply_menu(acq: &mut AcqState) {
-    acq.app.menu_apply(&acq.shadow, acq.acquire.engine.trig_means());
+    acq.app.menu_apply(&acq.take_run, acq.acquire.engine.trig_means());
 }
 
 /// Acquisition owner: the user's choices and setup (loaded or default; the Setup's menu fields derived from the
@@ -247,7 +247,7 @@ pub(crate) fn init_acq(
     saver: &settings_io::Saver,
     ref_io: &mut RefIo,
     readout: &'static scope_core::readout::ReadOut,
-    shadow_mem: shadow::Mem,
+    take_run_mem: take_run::Mem,
     clock: crate::clock::Clock,
 ) -> &'static mut AcqState {
     // SAFETY: see install!.
@@ -260,22 +260,22 @@ pub(crate) fn init_acq(
                 meas_at: 0,
                 meas_seq: None,
                 acquire: acquire::Acquire::new(clock, readout),
-                shadow: shadow::new(shadow_mem, readout, clock),
+                take_run: take_run::new(take_run_mem, readout, clock),
                 decode: decode,
                 // on by default: the loop's take of the newest record is the measurement path (interface v3 has no FPGA
                 // measure engine); console SHADOW LOOP 0 switches it off (no measurements then)
-                shadow_loop: app::shadow_loop::LoopRunner::new(
-                    scope_core::shadow_args::ShadowLoop::On(None),
+                take_loop: app::take_loop::LoopRunner::new(
+                    scope_core::take_loop_args::TakeLoop::On(None),
                     0
                 ),
-                // The shadow loop starts no run on the DMM / GEN screen (a Self-cal lifts it)
+                // The take loop starts no run on the DMM / GEN screen (a Self-cal lifts it)
                 loop_hold: app::loophold::LoopHold::new(),
                 #[cfg(feature = "debug-cmds")]
-                defer_spread_us: ShadowTuning::DEFAULT.defer_spread_us,
+                defer_spread_us: TakeRunTuning::DEFAULT.defer_spread_us,
                 #[cfg(feature = "debug-cmds")]
-                shadow_defer: ShadowTuning::DEFAULT.defer_mode,
+                take_run_defer: TakeRunTuning::DEFAULT.defer_mode,
                 #[cfg(feature = "debug-cmds")]
-                compute_chain: ShadowTuning::DEFAULT.compute_chain,
+                compute_chain: TakeRunTuning::DEFAULT.compute_chain,
                 loop_fft_take_on: false,
             }
         );
@@ -334,13 +334,13 @@ pub(crate) fn init_diag(
                 // reload = exempt
                 loop_stat: console::loop_stat::LoopStat::new(),
                 loop_prev: clock.now_cycles(),
-                // slowest-pass source: shadow.poll time per pass; slowest poll + its step tag; shadow share of the
-                // slowest pass
+                // slowest-pass source: take_run.poll time per pass; slowest poll + its step tag;
+                // take-run share of the slowest pass
                 pass_sh_us: 0,
-                step_costs: app::shadow_loop::StepCosts::new(),
-                // per step tag (fpgamap::shadow::StepTag) since LOOP CLEAR:
-                // slowest step (LOOP STEPS?), passes (LOOP NS?: where a shadow run's wall time goes), summed time (LOOP
-                // SUMS?, us); the slowest step overall + its tag (LOOP?)
+                step_costs: app::take_loop::StepCosts::new(),
+                // per step tag (fpgamap::take_run::StepTag) since LOOP CLEAR:
+                // slowest step (LOOP STEPS?), passes (LOOP NS?: where a take run's wall time goes),
+                // summed time (LOOP SUMS?, us); the slowest step overall + its tag (LOOP?)
                 steps: app::diag::StepStats::new(),
                 // per main_pass stage since LOOP CLEAR: cycles + calls (LOOP STAGES?)
                 #[cfg(feature = "debug-cmds")]

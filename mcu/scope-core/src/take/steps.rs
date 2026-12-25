@@ -10,7 +10,7 @@ use crate::window::Mode;
 pub enum Owner {
     /// Nobody: a REF borrow may take it (between runs).
     Free,
-    /// The active shadow run (its FFT pops or its kept read-0 codes).
+    /// The active take run (its FFT pops or its kept read-0 codes).
     Run,
     /// A pending deferred FFT compute (its pops, then its compute steps between later runs).
     DeferredFft,
@@ -19,19 +19,19 @@ pub enum Owner {
 }
 
 impl Owner {
-    /// A REF borrow of the arena (fw Shadow::ref_arena): only while it is free; Err names the
+    /// A REF borrow of the arena (fw TakeRunner::ref_arena): only while it is free; Err names the
     /// owner.
     pub const fn ref_borrow(self) -> Result<(), &'static str> {
         match self {
             Owner::Free => Ok(()),
-            Owner::Run => Err("shadow run"),
+            Owner::Run => Err("take_run run"),
             Owner::DeferredFft => Err("deferred FFT"),
             Owner::RawFft => Err("RAW FFT"),
         }
     }
 }
 
-/// The arena's owner. `run_active` = a shadow run is active; `deferred_pending` = a deferred FFT is
+/// The arena's owner. `run_active` = a take run is active; `deferred_pending` = a deferred FFT is
 /// pending (loaded or still being popped); `raw_result` = the FFT state is a RAW run. A pending
 /// deferred FFT wins over the run that carries or follows it (its data stays in the arena across
 /// runs); a RAW state owns the arena only between runs (its own run fills it as Run, the next start

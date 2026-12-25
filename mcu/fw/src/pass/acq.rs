@@ -1,43 +1,43 @@
-//! Acquisition owner: the shadow loop's FFT take and hold edge, the start after an image load,
+//! Acquisition owner: the take loop's FFT take and hold edge, the start after an image load,
 //! `pass_timed` (generator modulation, menu timeout, loop hold) and `pass_tasks` (Trigger Center,
 //! Self-cal, autoset, scanned phase, restart).
 use crate::pass::keys::trigger_centre_pending;
 use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{selfcal_end, store_correction};
-use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Mode, Pass, UiState, Work};
+use crate::pass::take_run::{scan_gate_now, scan_preempt};
 use crate::{Hw, acquire, msc};
 use files::refs::RefIo;
 
-/// The shadow loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
+/// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
 /// the take of an on FFT view (`FFT 1`, scope_core::fft::view_take; None while the view's source
 /// channel is off); loop off = None. A run's start reads it anew: the run that ended in the same
 /// pass flipped the channel of a CH1+CH2 view (`scope_core::fft::Source::Both`).
 #[inline(never)]
 pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<scope_core::fft::FftRequest> {
-    match acq.shadow_loop.mode() {
-        scope_core::shadow_args::ShadowLoop::On(f) => f.or_else(|| {
+    match acq.take_loop.mode() {
+        scope_core::take_loop_args::TakeLoop::On(f) => f.or_else(|| {
             let setup = acq.app.acq_setup().as_ref();
             let on = setup.map_or([true; 2], |s| [s.ch[0].on, s.ch[1].on]);
-            scope_core::fft::view_take(acq.shadow.fft_view_cfg(), on)
+            scope_core::fft::view_take(acq.take_run.fft_view_cfg(), on)
         }),
-        scope_core::shadow_args::ShadowLoop::Off => None,
+        scope_core::take_loop_args::TakeLoop::Off => None,
     }
 }
 
-/// Edge of the shadow loop hold (app::loophold): it begins = the measurements of the last scope run
+/// Edge of the take loop hold (app::loophold): it begins = the measurements of the last scope run
 /// are dropped (`meas_last` stays None while held: the measure tick reads no run); it ends = the
 /// first scope pass starts a run with the same setup at once and the stay is no gap between runs.
 // Cold (a mode change): own section, out of the fast-flash main loop.
 #[inline(never)]
 pub(crate) fn loop_hold_edge(
     step: app::loophold::HoldStep,
-    shadow_loop: &mut app::shadow_loop::LoopRunner,
+    take_loop: &mut app::take_loop::LoopRunner,
     app: &mut app::command::App,
 ) {
     match step {
         app::loophold::HoldStep::Begins => app.clear_meas(),
-        app::loophold::HoldStep::Ends => shadow_loop.hold_ended(),
+        app::loophold::HoldStep::Ends => take_loop.hold_ended(),
         app::loophold::HoldStep::Same => {}
     }
 }
@@ -82,7 +82,7 @@ pub(crate) fn pass_timed(
         .loop_hold
         .step(matches!(acq.app.mode(), Mode::Dmm | Mode::Gen), acq.app.selfcal().active());
     if hold_step != app::loophold::HoldStep::Same {
-        loop_hold_edge(hold_step, &mut acq.shadow_loop, &mut acq.app);
+        loop_hold_edge(hold_step, &mut acq.take_loop, &mut acq.app);
     }
 }
 
@@ -129,9 +129,9 @@ fn tasks_steps(acq: &mut AcqState, ui: &mut UiState, files: &mut FileState, hw: 
             // selfcal_end scans the capture phase; a clean result replaces the stored one
             // (take_scan). Not under a read-out or a running screenshot (scan_gate: Some = the
             // stored phase is kept; the correction is stored and the note as without a scan); a Go
-            // preempts the shadow run.
+            // preempts the take run.
             if scan_gate_now(app::scangate::ScanEntry::SelfCalDone, acq, &mut hw.fpga).is_none() {
-                scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
+                scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
                 acq.acquire.engine.rescan_phase();
             }
             if !files.saver.has_store() {

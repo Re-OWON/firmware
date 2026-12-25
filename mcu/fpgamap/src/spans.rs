@@ -49,7 +49,8 @@ pub struct PassResult {
 }
 
 /// The two span frames and the way of a finished frame to the span port between runs, one per firmware, main loop only. The buffers are a ping-pong pair (no copy, no third frame):
-///  - `cur` = the buffer the run fills and `Shadow::spans` reads (the finished frame until the next `start`);
+///  - `cur` = the buffer the run fills and `TakeRunner::spans` reads (the finished frame until the
+///    next `start`);
 ///  - `shown` = the buffer last written to the span port (FRAME? S lines, `shown_valid`); `owed` = the buffer of a
 ///    finished frame not uploaded yet. A finished frame stays owed and unchanged while the next run fills the other
 ///    buffer (`start`: cur = the buffer not owed, else the one not shown); only a newer finished frame drops it.
@@ -153,7 +154,7 @@ impl FrameUpload {
         }
     }
 
-    /// The own spans of the last / running run (what `Shadow::spans` returns).
+    /// The own spans of the last / running run (what `TakeRunner::spans` returns).
     pub fn cur(&self) -> &Frame {
         &self.bufs[self.cur as usize]
     }
@@ -335,7 +336,7 @@ pub struct ChannelLanes<'a> {
     pub y: [ChanY; 2],
 }
 
-/// The shown lanes of one display read (fw shadow display pops) into `lanes`, from one pass over
+/// The shown lanes of one display read (fw take-run display pops) into `lanes`, from one pass over
 /// `count` points per lane of `win` (`single` = the record format, scope_core::window::Place; the
 /// points as window::window_points gives them: PASS / ZIP as read, INTERP through the 8-tap MCU
 /// interpolation, as the screen read-out). `part` = the written part of the record
@@ -348,7 +349,7 @@ pub struct ChannelLanes<'a> {
 /// state and the record's facts. An aligned read hands its source samples and skip to
 /// `Hold::ets_read` and, while ETS is locked, draws the lane from the bin means
 /// (`Hold::ets_points`) instead of the interpolation.
-#[inline(never)] // own frame: its buffers and those of `Shadow::poll` are above 1 KB together
+#[inline(never)] // own frame: its buffers and those of `TakeRunner::poll` are above 1 KB together
 #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
 pub fn display_lanes<B: crate::Bus>(
     bus: &mut B,
@@ -908,9 +909,9 @@ mod tests {
             clean(&p);
         }
 
-        /// Retry rule (d): the deferred FFT publish (fw shadow.rs: a finished frame's lane 1 redrawn) while the
-        /// frame's swap is still pending: the redrawn lane 1 reaches the front after `frame()` and the next pass; the
-        /// S lines keep the uploaded frame until then.
+        /// Retry rule (d): the deferred FFT publish (fw take_run.rs: a finished frame's lane 1
+        /// redrawn) while the frame's swap is still pending: the redrawn lane 1 reaches the front
+        /// after `frame()` and the next pass; the S lines keep the uploaded frame until then.
         #[test]
         fn redrawn_lane_1_reaches_front_under_pending() {
             let mut s = random_spans(27);
@@ -1651,7 +1652,7 @@ mod lane2_tests {
                 regs::status::STOPPED | regs::status::DONE_ANY,
             ));
             window::write(&mut b, read, Place::of(acq, false));
-            let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Shadow);
+            let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::TakeRun);
             window::take(&mut b, &mut claim);
             assert!(window::ready(&mut b, &claim));
             b

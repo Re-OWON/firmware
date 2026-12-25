@@ -76,8 +76,10 @@ pub struct Acquire {
     /// The means of both channels the FPGA thresholds were placed for (start, follow_trig_mean).
     placed_means: [i16; 2],
     triggered: bool,
-    /// Shadow checks: record generation, bumped by every start(), RUN/STOP press and screenshot stop / resume
-    /// (shot_hold / shot_release): results computed from a held record (shadow.rs) belong to it only while this is unchanged (a RUN -> STOP with the same setup holds a new record).
+    /// TakeRunner checks: record generation, bumped by every start(), RUN/STOP press and screenshot
+    /// stop / resume (shot_hold / shot_release): results computed from a held record (take_run.rs)
+    /// belong to it only while this is unchanged (a RUN -> STOP with the same setup holds a new
+    /// record).
     record_gen: u32,
     run: RunState,
     /// Capture phase of the loaded FPGA configuration (phase::Choice: chosen at the first start() after a configuration).
@@ -188,7 +190,7 @@ impl Acquire {
     /// The phase of the loaded configuration: the chosen one, or a new choice. A pending choice
     /// (fresh configuration, forced scan) reads records: it claims the read-out (Holder::Scan)
     /// around the choice. A refused claim (screen wait, CSV save, screenshot, an unpreempted
-    /// shadow run) chooses nothing, as the gate's Skip: no scan setup, no take, the phase register
+    /// take run) chooses nothing, as the gate's Skip: no scan setup, no take, the phase register
     /// and the stored phase kept; the choice stays pending for a later start and a forced scan is
     /// spent (no scan pending for another path).
     fn choose_phase<B: Bus, P: StartPort + ?Sized>(
@@ -408,7 +410,7 @@ impl Acquire {
     /// flight is abandoned and the last finished record read back. Roll and deep mode (one store)
     /// are not stopped (scope_core::start::shot_stops, a stop request would cut the deep record in
     /// flight); the held screen uploads keep the picture and the record runs on. The stop (and the
-    /// release's resume) bumps the record generation like RUN/STOP, so a shadow run in flight
+    /// release's resume) bumps the record generation like RUN/STOP, so a take run in flight
     /// aborts ("record changed") instead of popping on: CMD_RUN_HOLD / CMD_ARM end the read-out in
     /// the FPGA: READY 0, the FIFO empty, the claim dropped, so CMD_REWINDOW is ignored and only a
     /// new take delivers samples again.

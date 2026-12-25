@@ -41,9 +41,10 @@ pub fn placed_part<B: Bus>(
     None
 }
 
-/// The bus writes of a plan step; the fw shadow runs exactly these (pops, waits and compute only read): Take = its
-/// window placed `at` + CMD_TAKE (first read) / CMD_REWINDOW (later reads), Release = CMD_RELEASE.
-/// Never CMD_ARM: the recorder re-arms itself, ARM only in start::start / resume (roll review).
+/// The bus writes of a plan step; the fw take runs exactly these (pops, waits and compute only
+/// read): Take = its window placed `at` + CMD_TAKE (first read) / CMD_REWINDOW (later reads),
+/// Release = CMD_RELEASE. Never CMD_ARM: the recorder re-arms itself, ARM only in start::start /
+/// resume (roll review).
 pub fn write_step<B: Bus>(
     step: Step,
     bus: &mut B,

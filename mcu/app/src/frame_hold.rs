@@ -1,10 +1,11 @@
-//! FRAME? hold (row): the end line of FRAME? carries `lanes` = Shadow::shown_all_valid, which is
-//! false while a Math run's lane-2 upload is owed (one lane-2 buffer; claim_lane2 clears it at the run's first write,
-//! the upload of the run sets it). A dump served mid-run therefore reported lanes 0. The request is held until the shown
-//! frame is complete, served at the first pass that sees it valid (the fw calls `step` at the top of each console pass,
-//! before the shadow pass, i.e. right after the pass that did the upload), and answered as before (lanes 0) after
-//! `FRAME_HOLD_TIMEOUT_MS`. Other console commands are served meanwhile: the fw only counts the waiting requests here.
-//! Pure logic (host tests in frame_hold_tests.rs); no reply-format change.
+//! FRAME? hold (row): the end line of FRAME? carries `lanes` = TakeRunner::shown_all_valid, which
+//! is false while a Math run's lane-2 upload is owed (one lane-2 buffer; claim_lane2 clears it at
+//! the run's first write, the upload of the run sets it). A dump served mid-run therefore reported
+//! lanes 0. The request is held until the shown frame is complete, served at the first pass that
+//! sees it valid (the fw calls `step` at the top of each console pass, before the take-run pass,
+//! i.e. right after the pass that did the upload), and answered as before (lanes 0) after
+//! `FRAME_HOLD_TIMEOUT_MS`. Other console commands are served meanwhile: the fw only counts the
+//! waiting requests here. Pure logic (host tests in frame_hold_tests.rs); no reply-format change.
 
 /// How long a FRAME? waits for a complete shown frame before it is answered with whatever is shown.
 pub const FRAME_HOLD_TIMEOUT_MS: u32 = 200;

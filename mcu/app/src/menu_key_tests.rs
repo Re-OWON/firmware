@@ -5,7 +5,8 @@ use scope_core::fft::{Fft, MenuOptions};
 use ui::menu::*;
 
 /// The menu with its two owners' values, as the instrument runs it: the user's choices (app::command::App::settings)
-/// and the FFT view's options (the shadow view config). Every other method is the real menu's (Deref).
+/// and the FFT view's options (the take-run view config). Every other method is the real menu's
+/// (Deref).
 struct Menu {
     menu: ui::menu::Menu,
     user: UserSettings,

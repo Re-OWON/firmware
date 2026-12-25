@@ -1268,7 +1268,7 @@ mod tests {
             }
             assert_eq!(format!("{fast:?}"), format!("{slow:?}"), "record {n}");
             assert_eq!(fast.finish(), slow.finish(), "record {n}");
-            // the u8 kept-code path (shadow Replay) equals the u16 pop path, other chunking
+            // the u8 kept-code path (take-run Replay) equals the u16 pop path, other chunking
             let mut kept = Timing::new(lv);
             let codes: Vec<u8> = x.iter().map(|&c| c as u8).collect();
             for c in codes.chunks(1 + (n * 53) % 1000) {

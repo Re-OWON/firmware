@@ -28,7 +28,7 @@ pub mod scangate;
 pub mod scpi_link;
 pub mod scpi_tree;
 pub mod selfcal;
-pub mod shadow_loop;
+pub mod take_loop;
 // the sleep-current test of the console SLEEPTEST (debug set)
 #[cfg(any(test, feature = "debug-cmds"))]
 pub mod sleeptest;

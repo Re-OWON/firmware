@@ -1,4 +1,4 @@
-//! Span shadow check, compare half: the fw compares its own (ymin, ymax) per column with the
+//! Span take-run check, compare half: the fw compares its own (ymin, ymax) per column with the
 //! composite read-back (SHOT?-style counts ...), equal at pass/zip, <= 1 row interpolated. The own
 //! spans come from crate::spans (the MCU's model of the render); the composite is the 0x63
 //! read-back that `capture_compare` walks.

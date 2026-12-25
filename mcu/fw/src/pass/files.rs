@@ -29,7 +29,7 @@ pub(crate) fn pass_files(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 fn files_idle(w: &mut Work<'_>) -> bool {
     let Work { acq, usb, files, .. } = w;
     let band = files.ref_io.shown().band();
-    let hold = acq.shadow.hold();
+    let hold = acq.take_run.hold();
     let band_quiet = if hold.mode() == scope_core::hold::HoldMode::Mask {
         band.settled() || hold.mask_ref_lane().is_none()
     } else {
@@ -80,7 +80,7 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     if files.ref_io.save_waiting() {
         let acq_setup = *acq.app.acq_setup();
         if let Some(end) = files.ref_io.poll_save(
-            &acq.shadow,
+            &acq.take_run,
             acq_setup.as_ref(),
             acq.app.settings(),
             ms,
@@ -96,7 +96,8 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         }
     }
     let settings = acq.app.settings();
-    let band_end = mask_band_step(acq.shadow.hold(), &mut files.ref_io, settings, &mut drive, fpga);
+    let band_end =
+        mask_band_step(acq.take_run.hold(), &mut files.ref_io, settings, &mut drive, fpga);
     if let Some(w) = band_end {
         acq.app.apply_ref_menu(w);
         ui.redraw.request();
@@ -126,9 +127,9 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     }
     let o = files.exports.decode_csv.poll(&mut drive, acq.decode, ms);
     export_end(o, ui, usb.cdc_tx, ms);
-    let o = files.exports.bode_csv.poll(&mut drive, acq.shadow.hold(), acq.app.bode(), ms);
+    let o = files.exports.bode_csv.poll(&mut drive, acq.take_run.hold(), acq.app.bode(), ms);
     export_end(o, ui, usb.cdc_tx, ms);
-    let o = files.exports.fft_csv.poll(&mut drive, acq.shadow.fft_traces(), ms);
+    let o = files.exports.fft_csv.poll(&mut drive, acq.take_run.fft_traces(), ms);
     export_end(o, ui, usb.cdc_tx, ms);
     drop(kick);
     if !w.files.log.idle() {

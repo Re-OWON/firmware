@@ -15,7 +15,7 @@ use crate::pass::state::{Buffers, Owners, Pending, UsbBufs};
 use crate::usbd_model::Handshake;
 use crate::{
     Hw, State, adc, clock, config_flash, dma, dmm_link, drive_flash, gpio, keypad, ports,
-    power_key, shadow, uptime, usb,
+    power_key, take_run, uptime, usb,
 };
 use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ProbeCmd, ScreenCmd, SelfcalCmd};
 use core::mem::MaybeUninit;
@@ -160,7 +160,7 @@ fn host_owners() -> (&'static mut Owners, Buffers) {
         frame: leak(ui::Frame::new()),
         frame_back: leak(ui::Frame::new()),
         readout: leak(scope_core::readout::ReadOut::new()),
-        shadow: shadow::Mem {
+        take_run: take_run::Mem {
             arena: leak([[0i16; 2]; scope_core::take::ARENA_POINTS]),
             bufs: slot(),
         },
@@ -325,8 +325,8 @@ impl Harness {
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
     /// keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
     /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs
-    /// `console_scpi`, the starts of keys.rs ACQ / FFT, shadow.rs SHADOW DEPTH and selfcal.rs SCAL
-    /// CLEAR / HALF? / GAIN / TRIM, PHASE SCAN; a
+    /// `console_scpi`, the starts of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs
+    /// SCAL CLEAR / HALF? / GAIN / TRIM, PHASE SCAN; a
     /// line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
@@ -358,7 +358,7 @@ impl Harness {
                 | SelfcalCmd::HalfProbe { .. },
             )
             | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::Fft(_) | KeyCmd::FftView(_))
-            | Action::Shadow(console::ShadowCmd::Depth(_))
+            | Action::TakeRun(console::TakeRunCmd::Depth(_))
             | Action::Scpi(_) => {}
             _ => panic!(
                 "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCAL SET SCPI)"
@@ -996,10 +996,10 @@ mod tests {
             let reloaded = if fresh { Reloaded::Loaded } else { Reloaded::NoTrigger };
             let acq = &mut *s.acq;
             acq.acquire.set_stored_phase(stored);
-            crate::pass::shadow::scan_preempt(
+            crate::pass::take_run::scan_preempt(
                 &mut s.hw.fpga,
-                &mut acq.shadow,
-                &mut acq.shadow_loop,
+                &mut acq.take_run,
+                &mut acq.take_loop,
             );
             crate::pass::image::after_reload(s.hw, acq, s.ui, s.files, reloaded);
             assert_eq!(page(&mut h), shown, "fresh {fresh}, stored {}", stored.is_some());
@@ -1031,10 +1031,10 @@ mod tests {
             let acq = &mut *s.acq;
             acq.acquire.set_stored_phase(None);
             s.hw.fpga.ungated().0.rows.answer(MAP_REV.addr(), 12);
-            crate::pass::shadow::scan_preempt(
+            crate::pass::take_run::scan_preempt(
                 &mut s.hw.fpga,
-                &mut acq.shadow,
-                &mut acq.shadow_loop,
+                &mut acq.take_run,
+                &mut acq.take_loop,
             );
             crate::pass::image::after_reload(
                 s.hw,
@@ -1072,10 +1072,10 @@ mod tests {
         const WORDS: usize = BAND_WORDS * BANDS;
         h.s.acq.acquire.set_stored_phase(None);
         h.s.acq.acquire.engine.forget_phase();
-        // no shadow run holds the read-out: the start may scan
+        // no take run holds the read-out: the start may scan
         let (hw, work, ..) = h.s.split();
         let acq = work.acq;
-        crate::pass::shadow::scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
+        crate::pass::take_run::scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
         hw.fpga.ungated().0.clear_log();
         start(h);
         assert!(h.s.acq.app.acq_setup().is_some(), "{way}: it runs");
@@ -1284,7 +1284,7 @@ mod tests {
 
     #[cfg(feature = "debug-cmds")]
     #[test]
-    fn fwhost_console_shadow_depth_shows_the_page_before_a_scan() {
+    fn fwhost_console_take_run_depth_shows_the_page_before_a_scan() {
         console_start_shows_the_page("SHADOW DEPTH 8192");
     }
 
@@ -1381,7 +1381,7 @@ mod tests {
 
         let setup = *acq.app.acq_setup().as_ref().unwrap();
         let win = scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, 300);
-        acq.shadow.set_outcome(crate::shadow::Outcome::Spans {
+        acq.take_run.set_outcome(crate::take_run::Outcome::Spans {
             setup,
             win,
             gen: acq.acquire.engine.record().gen,
@@ -1389,9 +1389,9 @@ mod tests {
         crate::usb::host::port_reset();
         let t = crate::pass::state::Pass { now: 0, ms: 0 };
         let mut w = crate::pass::state::Work { acq, ui, usb, files, pending };
-        crate::console_cmd::shadow::console_shadow(
+        crate::console_cmd::take_run::console_take_run(
             &mut out,
-            console::ShadowCmd::Query,
+            console::TakeRunCmd::Query,
             hw,
             &mut w,
             power,

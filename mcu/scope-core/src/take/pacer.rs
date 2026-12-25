@@ -1,6 +1,6 @@
-//! The FFT pacer of the shadow loop: the age of the last FFT result and when it is overdue.
+//! The FFT pacer of the take loop: the age of the last FFT result and when it is overdue.
 
-/// How the shadow loop computes the FFT of an 8K take (`SHADOW DEFER 0|1|2`). In both deferred
+/// How the take loop computes the FFT of an 8K take (`SHADOW DEFER 0|1|2`). In both deferred
 /// modes the next run starts over the pending compute and its FFT pops wait for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -30,11 +30,11 @@ impl DeferMode {
     }
 }
 
-/// FFT pacing of the shadow loop (the FFT rate follows the display refresh rate): every loop run of
+/// FFT pacing of the take loop (the FFT rate follows the display refresh rate): every loop run of
 /// an FFT config carries the FFT take, so each shown frame has its own spectrum and the FFT rate =
 /// the run rate; the FFT's cost lowers both together. A run skips the take only for another read
-/// that cannot share it (the decode read: fpgamap::shadow::RunReads::may_keep). The pacer keeps the
-/// age of the last result for the compute burst of `DeferMode::Overdue` (`overdue`).
+/// that cannot share it (the decode read: fpgamap::take_run::RunReads::may_keep). The pacer keeps
+/// the age of the last result for the compute burst of `DeferMode::Overdue` (`overdue`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FftPacer {
     /// Run time since the last finished FFT run (saturating).

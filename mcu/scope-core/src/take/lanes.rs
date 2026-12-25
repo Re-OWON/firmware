@@ -213,7 +213,7 @@ pub struct DecodeTake {
     pub live: bool,
 }
 
-/// What one shadow run reads.
+/// What one take run reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
     /// The display window as written to the FPGA; the display take reads `take_window` of it.
@@ -226,7 +226,7 @@ pub struct Config {
     pub measure_math: bool,
     pub fft: Option<FftTake>,
     /// Deferred FFT compute: the last FFT read's compute steps (`deferred_read`) run after this
-    /// plan (the fw shadow's pending FFT, overlapping the next runs): the FFT take ends with
+    /// plan (the fw take-run's pending FFT, overlapping the next runs): the FFT take ends with
     /// Release right after its pops. 16K (2 reads): read 0 computes in the plan (read 1 reuses the
     /// arena), read 1's compute is the deferred one.
     pub defer_compute: bool,
@@ -241,7 +241,7 @@ pub struct Config {
     /// Age (ms) of the published measure result per lane slot (`Lane::slot`; u32::MAX = none for
     /// this setup): a run with an FFT take (16K: Timing + levels were 36 of
     /// 116 ms/run; 8K likewise) measures only the slot `renew_slot` picks, the other keeps its
-    /// published values (fw shadow done: carry). None = no thinning (every measured lane, as
+    /// published values (fw take-run done: carry). None = no thinning (every measured lane, as
     /// no-FFT runs always do).
     pub meas_age: Option<[u32; 2]>,
 }

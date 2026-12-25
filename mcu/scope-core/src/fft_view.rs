@@ -466,7 +466,8 @@ mod tests {
     }
 
     /// Two sources that do not restart the trace (`restarts` false) draw the same finished takes (the
-    /// shadow keeps its trace across them), for every pair of `Source` values and every `FftSource`.
+    /// take-run keeps its trace across them), for every pair of `Source` values and every
+    /// `FftSource`.
     #[test]
     fn no_restart_means_same_draws() {
         use crate::take::FftSource;

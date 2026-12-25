@@ -31,7 +31,8 @@ fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
             Some(dma::DmaError::Bus) => "bus",
             Some(dma::DmaError::Timeout) => "timeout",
         },
-        // slowest-pass source: slowest shadow poll + its step tag (shadow.rs step_tag), shadow share of the max pass
+        // slowest-pass source: slowest take-run poll + its step tag (take_run.rs step_tag),
+        // take-run share of the max pass
         sh_max_us: diag.steps.max_us,
         sh_max_tag: diag.steps.max_tag as u8,
         max_pass_sh_us: diag.max_pass_sh_us,
@@ -56,7 +57,7 @@ pub(super) fn console_loop(
         LoopCmd::Steps => out.say(reply::numbers("STEPS", &diag.steps.step_max_us)),
         LoopCmd::Ns => out.say(reply::numbers("NS", &diag.steps.step_n)),
         LoopCmd::Sums => {
-            let (rd, cons) = acq.shadow.meas_split_cycles();
+            let (rd, cons) = acq.take_run.meas_split_cycles();
             let per_ms = u64::from(clock::CYCLES_PER_MS);
             out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms));
         }
@@ -79,14 +80,14 @@ pub(super) fn console_loop(
         }
         LoopCmd::Ready => {
             // cycles -> us (CYCLES_PER_MS / 1000 cycles per us)
-            let us = |k: fpgamap::shadow::ReadyKind| {
+            let us = |k: fpgamap::take_run::ReadyKind| {
                 (
                     k.sum_cyc / u64::from(clock::CYCLES_PER_MS / 1000),
                     k.n,
                     k.max_cyc / (clock::CYCLES_PER_MS / 1000),
                 )
             };
-            let [first, rewin] = acq.shadow.ready_cycles();
+            let [first, rewin] = acq.take_run.ready_cycles();
             out.say(reply::ready(us(first), us(rewin)));
         }
         LoopCmd::Ev => out.say(reply::events_rec(diag.events.record_done)),
@@ -97,7 +98,7 @@ pub(super) fn console_loop(
             ui.sweep.clear_slowest();
             // The deferred-pass counter, the full-sweep counter and the wall time restart too
             ui.sweep.clear_deferred();
-            acq.shadow.clear_step_times();
+            acq.take_run.clear_step_times();
             out.say(console::reply_lit(console::lit!(b"LOOP CLEARED")));
         } // no parser of this build makes these (console/Cargo.toml)
     }

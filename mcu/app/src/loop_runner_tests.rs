@@ -1,13 +1,13 @@
-//! Host tests of the shadow loop runner (shadow_loop::LoopRunner: run accounting, next-run start, hold, END, deferred
-//! compute decision, step budget) and the shadow step statistics (diag::StepStats).
+//! Host tests of the take loop runner (take_loop::LoopRunner: run accounting, next-run start, hold,
+//! END, deferred compute decision, step budget) and the take-run step statistics (diag::StepStats).
 use crate::diag::{STEP_TAGS, StepStats};
-use crate::shadow_loop::{
+use crate::take_loop::{
     GAP_LONG_MS, LOOP_RETRY_MS, LoopAction, LoopInputs, LoopRunner, PassStart, RunEnd, step_again,
 };
-use fpgamap::shadow::StepTag;
+use fpgamap::take_run::StepTag;
 use scope_core::fft::{FftRequest, Window};
-use scope_core::shadow_args::ShadowLoop;
 use scope_core::take::{ComputeStep, DeferMode, FftSize, FftSource, FftTake};
+use scope_core::take_loop_args::TakeLoop;
 
 const FFT: FftRequest =
     FftRequest::new(FftTake { size: FftSize::K8, source: FftSource::Ch1 }, Window::Hann);
@@ -65,7 +65,7 @@ fn tick_start(l: &mut LoopRunner, i: LoopInputs, carries_fft: bool) -> LoopActio
 
 #[test]
 fn off_loop_does_nothing() {
-    let mut l = LoopRunner::new(ShadowLoop::Off, 0);
+    let mut l = LoopRunner::new(TakeLoop::Off, 0);
     l.run = Some((0, false));
     assert_eq!(l.tick(ended(10, RunEnd::Spans)), LoopAction::Nothing);
     assert_eq!((l.counts.ok, l.counts.failed, l.run), (0, 0, Some((0, false))));
@@ -73,7 +73,7 @@ fn off_loop_does_nothing() {
 
 #[test]
 fn first_pass_starts_a_run() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     // no run yet: nothing to count, start at once
     assert_eq!(l.tick(running(5)), LoopAction::Start);
     l.started(5, Ok(false));
@@ -82,7 +82,7 @@ fn first_pass_starts_a_run() {
 
 #[test]
 fn ok_failed_waiting_runs_are_counted() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     tick_start(&mut l, running(0), true);
     // ok run carrying the FFT take
     assert!(matches!(tick_start(&mut l, ended(40, RunEnd::Spans), false), LoopAction::Start));
@@ -101,10 +101,10 @@ fn ok_failed_waiting_runs_are_counted() {
 
 #[test]
 fn active_run_or_no_step_is_not_counted() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     tick_start(&mut l, running(0), false);
-    // run still active: no count, and a new start is asked for (the shadow's start decides about the run in flight,
-    // as before: the fw passes Start on every retry pass)
+    // run still active: no count, and a new start is asked for (the take-run's start decides about
+    // the run in flight, as before: the fw passes Start on every retry pass)
     assert!(matches!(l.tick(running(10)), LoopAction::Start));
     assert_eq!((l.counts.ok, l.run), (0, Some((0, false))));
     // deferred compute / no step this pass: not counted even if not active
@@ -116,7 +116,7 @@ fn active_run_or_no_step_is_not_counted() {
 
 #[test]
 fn console_run_is_not_counted() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     tick_start(&mut l, running(0), false);
     // a console SHADOW run preempts the loop run
     l.preempted();
@@ -126,7 +126,7 @@ fn console_run_is_not_counted() {
 
 #[test]
 fn failed_start_waits_retry_ms() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 1000);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 1000);
     assert!(matches!(l.tick(running(1000)), LoopAction::Start));
     l.started(1000, Err("no acq"));
     assert_eq!(
@@ -141,7 +141,7 @@ fn failed_start_waits_retry_ms() {
 
 #[test]
 fn retry_wraps_with_ms() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     l.started(u32::MAX - 10, Err("x"));
     assert_eq!(l.tick(running(u32::MAX)), LoopAction::Nothing);
     assert!(matches!(l.tick(running(LOOP_RETRY_MS - 11)), LoopAction::Start));
@@ -149,7 +149,7 @@ fn retry_wraps_with_ms() {
 
 #[test]
 fn hold_blocks_start_and_its_end_clears_retry_and_gap() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     tick_start(&mut l, running(0), false);
     tick_start(&mut l, ended(50, RunEnd::Spans), false);
     // held: the ended run is still counted, no new start
@@ -168,7 +168,7 @@ fn hold_blocks_start_and_its_end_clears_retry_and_gap() {
 
 #[test]
 fn gaps_between_ok_runs() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     tick_start(&mut l, running(0), false);
     tick_start(&mut l, ended(40, RunEnd::Spans), false);
     tick_start(&mut l, ended(80, RunEnd::Spans), false);
@@ -178,21 +178,21 @@ fn gaps_between_ok_runs() {
 
 #[test]
 fn loop_end_finishes_the_run_in_flight() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     tick_start(&mut l, running(0), false);
     l.ending = true;
     // run in flight: stays on, no new start
     assert_eq!(l.tick(running(10)), LoopAction::Nothing);
-    assert_eq!(l.mode, ShadowLoop::On(None));
+    assert_eq!(l.mode, TakeLoop::On(None));
     // run ended: counted, then off
     assert_eq!(l.tick(ended(40, RunEnd::Spans)), LoopAction::Nothing);
-    assert_eq!((l.counts.ok, l.mode, l.ending), (1, ShadowLoop::Off, false));
+    assert_eq!((l.counts.ok, l.mode, l.ending), (1, TakeLoop::Off, false));
     assert_eq!(l.tick(running(80)), LoopAction::Nothing);
 }
 
 #[test]
 fn pacer_counts_fft_runs_and_every_run_carries_the_take() {
-    let mut l = LoopRunner::new(ShadowLoop::On(Some(FFT)), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(Some(FFT)), 0);
     begin(&mut l, (false, true), DeferMode::Off, false, false, 0, 0);
     // fresh pacer wants the FFT: no keep
     assert_eq!(l.tick(running(0)), LoopAction::Start);
@@ -224,13 +224,14 @@ fn every_run_of_an_fft_view_carries_the_take() {
     const COMPUTE_STEPS: u32 = 8; // the deferred steps of an 8K FFT (a unit log: tag 18 n 542 for 68 FFTs)
     const RUN_PASSES: u32 = 16;
     const FFT_POP_AT: u32 = 6; // the run's passes before its first FFT pop (display + measure 0 takes)
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     // fw state: the run in flight (passes done, carries the take), compute steps left of the loaded deferred FFT
     let (mut run, mut left): (Option<(u32, bool)>, u32) = (None, 0);
     let (mut was_on, mut starts, mut defer_passes, mut idle) = (false, 0u32, 0u32, 0u32);
     for pass in 0..2_000u32 {
         let ms = pass * 2;
-        // fpgamap Shadow::fft_pop_waits: the run stands at its first FFT pop, the compute of the run before pending
+        // fpgamap TakeRunner::fft_pop_waits: the run stands at its first FFT pop, the compute of
+        // the run before pending
         let pop_waits =
             left > 0 && run.is_some_and(|(done, carries)| carries && done == FFT_POP_AT);
         // defer mode 2, the spread of boot (4500 us) never reached in this model: only the waiting passes compute
@@ -272,7 +273,8 @@ fn every_run_of_an_fft_view_carries_the_take() {
         };
         match l.tick(i) {
             LoopAction::Start if run.is_none() => {
-                // Shadow::start: over a pending deferred FFT the run defers its own take too (fft_pace, FftWait)
+                // TakeRunner::start: over a pending deferred FFT the run defers its own take too
+                // (fft_pace, FftWait)
                 l.started(ms, Ok(true));
                 run = Some((0, true));
                 starts += 1;
@@ -295,7 +297,7 @@ fn every_run_of_an_fft_view_carries_the_take() {
 /// false), any defer mode, and by the spread inside a stepping run.
 #[test]
 fn compute_pending_does_not_hold_the_start() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     let pending = running(0);
     assert_eq!(l.tick(pending), LoopAction::Start);
     assert_eq!(l.tick(LoopInputs { fft_take_on: true, ..pending }), LoopAction::Start);
@@ -314,14 +316,14 @@ fn compute_pending_does_not_hold_the_start() {
 }
 
 /// `compute_in_wait`: only with a compute pending, the run at a READY wait, no compute step yet in this pass and at
-/// most WAIT_COMPUTE_US of shadow time so far.
+/// most WAIT_COMPUTE_US of take-run time so far.
 #[test]
 #[expect(
     clippy::assertions_on_constants,
     reason = "the assertion pins a compile-time layout / table fact next to the code that relies on it; a const assertion would hide it from the test report"
 )]
 fn compute_in_wait_truth_table() {
-    use crate::shadow_loop::{WAIT_COMPUTE_US, compute_in_wait};
+    use crate::take_loop::{WAIT_COMPUTE_US, compute_in_wait};
     assert!(
         compute_in_wait(true, true, StepTag::Take, 0)
             && compute_in_wait(true, true, StepTag::WaitReady, WAIT_COMPUTE_US)
@@ -334,7 +336,7 @@ fn compute_in_wait_truth_table() {
         "the pass already ran pops"
     );
     // p99: the pass stays at the level of a pass of chained pops (tag 18 max 2.53 ms in a unit log)
-    assert!(WAIT_COMPUTE_US + 2_530 <= crate::shadow_loop::PASS_FIT_US + 30);
+    assert!(WAIT_COMPUTE_US + 2_530 <= crate::take_loop::PASS_FIT_US + 30);
 }
 
 /// The 8K FFT view cycle in a time model of the fw pass over the real `begin` / `compute_in_wait`.
@@ -345,18 +347,18 @@ fn compute_in_wait_truth_table() {
 /// steps, the carrier's 4 takes with 2.2 / 3.3 / 14 / 12 ms of pop + measure work, the FFT pops in
 /// take 3, PASS_BUDGET_US of work per pass. The compute in passes of its own at the FFT pops = the
 /// ~66 ms cycle; with the compute steps in the READY waits before the FFT pops the cycle is >= 4.5
-/// ms shorter and no pass has more shadow time than a pass of chained pops. Early compute start
+/// ms shorter and no pass has more take-run time than a pass of chained pops. Early compute start
 /// (`early`): take 3's work = the FFT pops (2 ms) + the replay of their codes (12 ms of Timing),
 /// take 4 = the other lane's measure read 1 (12 ms); the take is Loaded at the replay's end
-/// (fpgamap shadow `load_next`), not at Done, so a compute step overlaps the 4th READY wait
+/// (fpgamap take-run `load_next`), not at Done, so a compute step overlaps the 4th READY wait
 /// (measure 1) too: >= 1.7 ms shorter again. The carrier's own last step (the publish) waits for
-/// its Done (fpgamap Shadow::compute_pending). The spread (`begin`: a compute pass per 4500 us of
-/// run-step time while one is pending) is modelled in all three. Model: lanes 6.3 ms (WORK_US 8.3 /
-/// 6.3 ms), compute step 1.45 ms, READY of a run's first take = the next record end of period T
-/// (8.3 / 12.4 / 16.6 ms printed), of a re-window = the next pass.
+/// its Done (fpgamap TakeRunner::compute_pending). The spread (`begin`: a compute pass per 4500 us
+/// of run-step time while one is pending) is modelled in all three. Model: lanes 6.3 ms (WORK_US
+/// 8.3 / 6.3 ms), compute step 1.45 ms, READY of a run's first take = the next record end of period
+/// T (8.3 / 12.4 / 16.6 ms printed), of a re-window = the next pass.
 #[test]
 fn compute_in_ready_waits_shortens_the_cycle() {
-    use crate::shadow_loop::{PASS_BUDGET_US, PASS_FIT_US, compute_in_wait};
+    use crate::take_loop::{PASS_BUDGET_US, PASS_FIT_US, compute_in_wait};
     const WORK_US: [u32; 4] = [2_200, 3_300, 8_300, 6_300];
     const STEP_US: u32 = 1_450;
     let cycle_us = |in_wait: bool, early: bool, period: u32| {
@@ -365,7 +367,7 @@ fn compute_in_ready_waits_shortens_the_cycle() {
         // after the newest DONE one = the next record end on the grid of the record period; a
         // re-window (CALC + FIFO refill) is READY by the next pass
         let next_record_end = |t: u32| (t / period + 1) * period;
-        let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+        let mut l = LoopRunner::new(TakeLoop::On(None), 0);
         // the run: take index, work left of it, READY time of its take (None = popping); compute steps left
         let (mut t, mut take, mut work, mut ready_at, mut left) =
             (0u32, 0usize, WORK_US[0], Some(next_record_end(0)), 0u32);
@@ -377,7 +379,8 @@ fn compute_in_ready_waits_shortens_the_cycle() {
             t += 680;
             let pass_t0 = t;
             let pop_waits = left > 0 && take == 2 && ready_at.is_none() && work == WORK_US[2];
-            // Shadow::compute_pending: not the publish step of the carrier's own take before its Done
+            // TakeRunner::compute_pending: not the publish step of the carrier's own take before
+            // its Done
             let pending = |left: u32, own: bool| left > u32::from(own);
             let mut tag = StepTag::WaitReady;
             if begin(
@@ -433,7 +436,7 @@ fn compute_in_ready_waits_shortens_the_cycle() {
             }
             max_pass = max_pass.max(t - pass_t0);
         }
-        assert!(max_pass <= PASS_FIT_US, "shadow time of a pass {max_pass} us");
+        assert!(max_pass <= PASS_FIT_US, "take_run time of a pass {max_pass} us");
         ((t - t_first) / 20, wait_steps, wait4_steps)
     };
     for period in [8_300u32, 12_400, 16_600] {
@@ -472,7 +475,7 @@ fn compute_in_ready_waits_shortens_the_cycle() {
 
 #[test]
 fn failed_fft_run_leaves_no_result() {
-    let mut l = LoopRunner::new(ShadowLoop::On(Some(FFT)), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(Some(FFT)), 0);
     l.started(0, Ok(true));
     let mut i = ended(600, RunEnd::Failed("abort"));
     i.fft_take_on = true;
@@ -484,7 +487,7 @@ fn failed_fft_run_leaves_no_result() {
 
 #[test]
 fn begin_defer_decision() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     // nothing pending: never defer
     assert!(!begin(&mut l, (false, false), DeferMode::Wanted, false, false, u32::MAX, 0));
     // pending, run active, spread not reached, no FFT take: no
@@ -505,7 +508,7 @@ fn begin_defer_decision() {
 
 #[test]
 fn upload_counts() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     l.uploaded(true, 0);
     l.uploaded(false, 2);
     l.uploaded(true, 1);
@@ -514,7 +517,7 @@ fn upload_counts() {
 
 #[test]
 fn rate10_of_ok_runs() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 1000);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 1000);
     assert_eq!(l.counts.rate10(1000), 0);
     l.counts.ok = 25;
     // 25 runs in 1 s = 25.0/s
@@ -535,7 +538,7 @@ fn step_budget() {
 /// up to the budget (the 512-pop Timing steps of the idle profile: mean ~0.5 ms, so the chaining rate is unchanged).
 #[test]
 fn step_fits_pass() {
-    use crate::shadow_loop::PASS_FIT_US;
+    use crate::take_loop::PASS_FIT_US;
     // idle unit means: tag 9 (2048 pops) ~2000 us, 512 pops ~500 us
     assert!(step_again(true, StepTag::Timing, 1999, 2000, 500));
     assert!(step_again(true, StepTag::Timing, PASS_FIT_US - 500, 4000, 500));
@@ -548,11 +551,11 @@ fn step_fits_pass() {
 }
 
 /// One further deferred compute step per pass. Read 0's 8 compute steps (LOOP? tag 18: 11.74 ms per
-/// run on the unit = 1468 us each) run in 4 passes of two, no pass above PASS_FIT_US of shadow
+/// run on the unit = 1468 us each) run in 4 passes of two, no pass above PASS_FIT_US of take-run
 /// time; a slow first step or the cap ends the pass.
 #[test]
 fn defer_again_chains_one_further_compute_step() {
-    use crate::shadow_loop::{DEFER_CHAIN_MAX, PASS_BUDGET_US, PASS_FIT_US, defer_again};
+    use crate::take_loop::{DEFER_CHAIN_MAX, PASS_BUDGET_US, PASS_FIT_US, defer_again};
     const EST: u32 = 1468;
     let (mut left, mut passes, mut max_pass) = (8u32, 0u32, 0u32);
     while left > 0 {
@@ -578,11 +581,12 @@ fn defer_again_chains_one_further_compute_step() {
 }
 
 /// An FFT run's plan compute steps (LOOP? tags 10..17) as the fw pass loop chains
-/// them (fw pass/shadow.rs pass_shadow: step_again, else compute_again; a compute step only starts a pass). Step
-/// times = means of one unit log (LOOP SUMS? ms / LOOP NS? n 209:
-/// 10 43, 11 2550, 12 2560, 13 1349, 14 1263, 15 1263, 16 1191, 17 947 us). Returns each pass's tags and shadow us.
+/// them (fw pass/take_run.rs pass_take_run: step_again, else compute_again; a compute step only
+/// starts a pass). Step times = means of one unit log (LOOP SUMS? ms / LOOP NS? n 209:
+/// 10 43, 11 2550, 12 2560, 13 1349, 14 1263, 15 1263, 16 1191, 17 947 us). Returns each pass's
+/// tags and take-run us.
 fn compute_passes(on: bool, tags_us: &[(u8, u32)]) -> std::vec::Vec<(std::vec::Vec<u8>, u32)> {
-    use crate::shadow_loop::{ComputeChain, PASS_BUDGET_US, compute_again};
+    use crate::take_loop::{ComputeChain, PASS_BUDGET_US, compute_again};
     let (mut out, mut tags, mut pass_us, mut compute_n) =
         (std::vec::Vec::new(), std::vec::Vec::new(), 0u32, 0u8);
     for (i, &(tag, us)) in tags_us.iter().enumerate() {
@@ -619,7 +623,7 @@ const FFT_COMPUTE_1222: [(u8, u32); 8] =
 
 #[test]
 fn compute_again_pairs_fitting_compute_steps() {
-    use crate::shadow_loop::PASS_FIT_US;
+    use crate::take_loop::PASS_FIT_US;
     let on = compute_passes(true, &FFT_COMPUTE_1222);
     let tags: std::vec::Vec<_> = on.iter().map(|(t, _)| t.clone()).collect();
     // 13+14 and 15+16 chain; 12 stays alone (2560 + 13's 1349 > PASS_FIT_US); 11 is chained only behind the ~43 us
@@ -653,7 +657,7 @@ fn compute_again_pairs_fitting_compute_steps() {
 
 #[test]
 fn compute_again_conditions() {
-    use crate::shadow_loop::{
+    use crate::take_loop::{
         COMPUTE_CHAIN_MAX, ComputeChain, PASS_BUDGET_US, PASS_FIT_US, compute_again,
     };
     let chain =
@@ -710,7 +714,7 @@ fn compute_again_conditions() {
 
 #[test]
 fn run_end_of_outcome() {
-    use fpgamap::shadow::{Fail, Outcome};
+    use fpgamap::take_run::{Fail, Outcome};
     let failed = Outcome::Failed(Fail::Preempted);
     assert_eq!(RunEnd::of(&failed), RunEnd::Failed("preempted"));
     assert_eq!(RunEnd::of(&Outcome::Waiting), RunEnd::Waiting);
@@ -772,11 +776,12 @@ fn step_count_stops_at_u32_max_with_its_sum() {
 /// run-rate: the busy part of an idle 500 us/div 4K AUTO run (READY.. Done, step means of LOOP SUMS? / NS?
 /// of a unit log: tag 3 53, 4 810, 2 115, 8 511, 5 40, 9 459, 6 40, 7 35 us; plan
 /// take::Plan: WaitReady, 2 display pops, re-window Take + WaitReady, 4 measure read 0 pops, Release, 16 replays,
-/// Restore, Done) packs into 4 passes under PASS_BUDGET_US / PASS_FIT_US (2.5 ms made 5: +0.5 ms non-shadow work
-/// per run before the next CMD_TAKE), each pass's shadow time within PASS_FIT_US.
+/// Restore, Done) packs into 4 passes under PASS_BUDGET_US / PASS_FIT_US (2.5 ms made 5: +0.5 ms
+/// non-take-run work per run before the next CMD_TAKE), each pass's take-run time within
+/// PASS_FIT_US.
 #[test]
 fn idle_run_busy_passes() {
-    use crate::shadow_loop::{PASS_BUDGET_US, PASS_FIT_US};
+    use crate::take_loop::{PASS_BUDGET_US, PASS_FIT_US};
     let mut steps = std::vec![
         (StepTag::WaitReady, 53u32),
         (StepTag::Pop, 810),
@@ -812,7 +817,7 @@ fn idle_run_busy_passes() {
 /// other than the Take, or a full pass leave it to the next pass.
 #[test]
 fn take_at_start_fits() {
-    use crate::shadow_loop::{PASS_BUDGET_US, PASS_FIT_US, take_at_start};
+    use crate::take_loop::{PASS_BUDGET_US, PASS_FIT_US, take_at_start};
     assert!(take_at_start(true, StepTag::Take, 3_000 - 1, PASS_BUDGET_US, 115));
     assert!(take_at_start(true, StepTag::Take, 0, PASS_BUDGET_US, 0));
     assert!(!take_at_start(false, StepTag::Take, 0, PASS_BUDGET_US, 115));
@@ -822,17 +827,18 @@ fn take_at_start_fits() {
     assert!(!take_at_start(true, StepTag::Take, PASS_FIT_US - 114, PASS_FIT_US + 1, 115));
 }
 
-/// (a unit log): the log sequence on the shadow over a held FIFO model with the loop on
+/// (a unit log): the log sequence on the take-run over a held FIFO model with the loop on
 /// (boot default, fw pass/boot.rs; the scope page: no DMM / GEN loop hold): loop runs on the held record, then a console
-/// `SHADOW` (fw console_cmd/shadow.rs ShadowStart), then the passes of the 10 s `SHADOW?` poll. Each pass as fw
-/// pass/shadow.rs `pass_shadow`: one plan step, then the loop tick and its start. `SHADOW?` reads the outcome between
-/// passes (console_dispatch runs before pass_shadow). The console run's result must stay readable (was: the loop's next
-/// run started in the pass the console run ended and `SHADOW?` read 'running' for the whole poll, SHADOWS? '-').
+/// `SHADOW` (fw console_cmd/take_run.rs TakeRunCmd::Start), then the passes of the 10 s `SHADOW?` poll.
+/// Each pass as fw pass/take_run.rs `pass_take_run`: one plan step, then the loop tick and its
+/// start. `SHADOW?` reads the outcome between passes (console_dispatch runs before pass_take_run).
+/// The console run's result must stay readable (was: the loop's next run started in the pass the
+/// console run ended and `SHADOW?` read 'running' for the whole poll, SHADOWS? '-').
 #[cfg(feature = "debug-cmds")]
-mod console_shadow {
+mod console_take_run {
     use super::*;
-    use crate::shadow_loop::RunEnd;
-    use fpgamap::shadow::{Outcome, RunReads, RunRecord, Shadow, ShadowBufs};
+    use crate::take_loop::RunEnd;
+    use fpgamap::take_run::{Outcome, RunReads, RunRecord, TakeRunBufs, TakeRunner};
     use scope_core::readout::{Holder, ReadOut};
     use scope_core::record_view::RecordView;
     use scope_core::start::Setup;
@@ -868,15 +874,16 @@ mod console_shadow {
 
     const REC: RecordView = RecordView { stopped: true, gen: 91, gain: [1024; 2], split: 0 };
 
-    fn shadow() -> (Shadow<'static>, &'static ReadOut) {
+    fn take_run() -> (TakeRunner<'static>, &'static ReadOut) {
         let ro: &'static ReadOut = Box::leak(Box::new(ReadOut::new()));
         let arena = Box::leak(Box::new([[0i16; 2]; ARENA_POINTS]));
-        (Shadow::new(arena, Box::leak(Box::new(ShadowBufs::new())), ro, || 0), ro)
+        (TakeRunner::new(arena, Box::leak(Box::new(TakeRunBufs::new())), ro, || 0), ro)
     }
 
-    /// One main-loop pass of the shadow owner (fw pass/shadow.rs pass_shadow + pass_usb_loop_run, no FFT, no decode).
+    /// One main-loop pass of the take-run owner (fw pass/take_run.rs pass_take_run +
+    /// pass_usb_loop_run, no FFT, no decode).
     fn pass(
-        sh: &mut Shadow,
+        sh: &mut TakeRunner,
         ro: &ReadOut,
         l: &mut LoopRunner,
         m: &mut Model,
@@ -896,37 +903,37 @@ mod console_shadow {
             held: false,
             console_kept,
         };
-        if l.tick(inputs) == LoopAction::Start && ro.refusing(Holder::ShadowLoop).is_none() {
+        if l.tick(inputs) == LoopAction::Start && ro.refusing(Holder::TakeLoop).is_none() {
             let r = sh.start(
                 &mut *m,
                 RunRecord { setup: Some(s), held: true, view: rec },
                 RunReads::default(),
                 ms,
-                Holder::ShadowLoop,
+                Holder::TakeLoop,
             );
             l.started(ms, r);
         }
     }
 
     #[test]
-    fn console_shadow_result_survives_the_loop() {
+    fn console_take_run_result_survives_the_loop() {
         let s = Setup { depth: scope_core::acq::Depth::S8K, ..Setup::default() };
-        let (mut sh, ro) = shadow();
+        let (mut sh, ro) = take_run();
         let mut m = model();
-        let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+        let mut l = LoopRunner::new(TakeLoop::On(None), 0);
         // the loop runs on the held record before the console command
         for ms in 0..2000 {
             pass(&mut sh, ro, &mut l, &mut m, &s, REC, ms);
         }
         assert!(l.counts.ok > 0, "loop runs on the held record: {l:?}");
-        // console SHADOW (fw console_cmd/shadow.rs ShadowStart)
+        // console SHADOW (fw console_cmd/take_run.rs TakeRunCmd::Start)
         assert_eq!(
             sh.start(
                 &mut m,
                 RunRecord { setup: Some(&s), held: true, view: REC },
                 RunReads::default(),
                 2000,
-                Holder::Shadow
+                Holder::TakeRun
             ),
             Ok(false)
         );
@@ -964,7 +971,7 @@ mod console_shadow {
 #[test]
 #[cfg(feature = "debug-cmds")]
 fn console_result_pauses_the_loop_until_not_kept() {
-    let mut l = LoopRunner::new(ShadowLoop::On(None), 0);
+    let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     l.console_started();
     // the console run in flight: not kept yet, not cleared (the read-out refuses the loop's claim meanwhile)
     let a = l.tick(LoopInputs { console_kept: false, ..running(5) });
@@ -978,15 +985,16 @@ fn console_result_pauses_the_loop_until_not_kept() {
     assert!(matches!(l.tick(ended(600, RunEnd::Spans)), LoopAction::Start));
     assert!(!l.console);
     l.console_started();
-    assert!(!LoopRunner::new(ShadowLoop::On(None), 700).console);
+    assert!(!LoopRunner::new(TakeLoop::On(None), 700).console);
 }
 
 /// Loop time model of a K16 loop (16K at SHADOW DEPTH 16384, CH1 + CH2 on, FFT CH1), from the unit
 /// sums (two unit runs): 116 ms/run with both lanes measured
 /// each run, of it tag 9 (Timing) 32.5 ms = 2 x 16.25 ms (both lanes' read 1) and tag 8 (levels) 3.86 ms (CH2's read 0;
 /// CH1's levels ride on FFT read 0). A run costs 79.64 ms without a measure take plus the takes of its measured
-/// lanes (take::Plan::measured / levels_lane); the run's renewed lane gets age 0 at its end (fw shadow done).
-/// Before (meas_age None): 116 ms/run; after: one lane per run at most, each >= 500 ms old.
+/// lanes (take::Plan::measured / levels_lane); the run's renewed lane gets age 0 at its end (fw
+/// take-run done). Before (meas_age None): 116 ms/run; after: one lane per run at most, each >= 500
+/// ms old.
 #[test]
 fn k16_loop_time_model_measure_thinning() {
     use scope_core::take::{Config, FftSize, FftSource, FftTake, Lane, Plan, record_window};

@@ -236,9 +236,10 @@ impl<'b, E: Copy> Sweep<'b, E> {
     }
 
     /// A page change's full redraw is waiting or running: the firmware's main loop gives such a
-    /// pass to the sweep alone (fw pass::shadow `pass_shadow` runs no shadow step, the scope acquisition pauses for
-    /// the redraw). The shadow steps of a scope pass (up to SHADOW_PASS_BUDGET_US) would leave a band about 1 ms of
-    /// the pass target, and a band above that would wait up to `max_deferred` passes for a lighter pass.
+    /// pass to the sweep alone (fw pass::take_run `pass_take_run` runs no take-run step, the scope
+    /// acquisition pauses for the redraw). The take-run steps of a scope pass (up to
+    /// TAKE_RUN_PASS_BUDGET_US) would leave a band about 1 ms of the pass target, and a band above
+    /// that would wait up to `max_deferred` passes for a lighter pass.
     pub fn page_sweep(&self) -> bool {
         self.page_sweep != PageSweep::None
     }
@@ -475,7 +476,7 @@ impl<'b, E: Copy> Sweep<'b, E> {
         self.pending = ALL_BANDS;
         // the retry is a sweep of its own: its wall starts at its first pass, not the failed one's
         self.wall_start = None;
-        // the retry runs beside the shadow loop: a persistent push fault never holds the
+        // the retry runs beside the take loop: a persistent push fault never holds the
         // acquisition
         if self.page_sweep == PageSweep::Running {
             self.page_sweep = PageSweep::None;
@@ -738,8 +739,9 @@ mod tests {
     const LIMIT: PassLimit = PassLimit { target_us: 4500, sweep_us: 3000, max_deferred: 3 };
 
     /// ONE pass target from the pass start. A pass that already used the target before the sweep
-    /// (shadow steps + console) draws no band, keeps the request, and the next light pass draws; after max_deferred
-    /// such passes in a row a band runs anyway; the sweep cap and the remaining pass time bound a pass that draws.
+    /// (take-run steps + console) draws no band, keeps the request, and the next light pass draws;
+    /// after max_deferred such passes in a row a band runs anyway; the sweep cap and the remaining
+    /// pass time bound a pass that draws.
     #[test]
     fn pass_target_counts_from_the_pass_start() {
         let (mut front, mut back) = (Frame::new(), Frame::new());
@@ -1625,7 +1627,7 @@ mod tests {
             );
         }
         assert!(!sweep.page_sweep(), "the page's sweep ended");
-        // a failed push ends the page sweep (the retry runs beside the shadow loop)
+        // a failed push ends the page sweep (the retry runs beside the take loop)
         sweep.track(&scope, false);
         assert!(sweep.page_sweep());
         sink.fail_at = Some(sink.calls);
@@ -1642,21 +1644,24 @@ mod tests {
     }
 
     /// Pass model of the GEN -> SCOPE edge, measured on a unit:
-    /// non-shadow pass work 700 us (DMM -> GEN on the unit: (41.7 - 31.9) ms over 14 passes), the scope page's
-    /// shadow steps 3000 us a pass (app::shadow_loop::PASS_BUDGET_US; LOOP? maxsh 3492 on the GEN -> SCOPE edge, 10 on
-    /// DMM -> GEN), none in the first pass after the edge (the shadow loop held on the GEN screen until pass_timed sees
-    /// SCOPE); scope band costs 730 us, band 28 2156 us (LOOP SWEEP? band 28 2156, busy 21.7-22.2 ms for 30 bands).
-    /// Shadow steps in every pass (the old fw): one band a pass, wall > 100 ms (this constant load is the upper bound: the
-    /// unit, whose shadow steps vary, read 70 and 97 ms); band 28 waited the cap of 8 passes for a pass as light as the
-    /// first one (wall 149 ms, 35 passes) until (`LIGHT_WINDOW`: that pass is ~26 passes old, band
-    /// 28 draws at once: wall 120 ms, 27 passes). Shadow steps skipped while `page_sweep` (the fw now): 3000 us of the pass for the sweep, 8
-    /// passes of 0.7 ms + the 23 ms of band work, wall <= 40 ms, no band waits, and the shadow load is back after.
+    /// non-take-run pass work 700 us (DMM -> GEN on the unit: (41.7 - 31.9) ms over 14 passes), the
+    /// scope page's take-run steps 3000 us a pass (app::take_loop::PASS_BUDGET_US; LOOP? maxsh 3492
+    /// on the GEN -> SCOPE edge, 10 on DMM -> GEN), none in the first pass after the edge (the take
+    /// loop held on the GEN screen until pass_timed sees SCOPE); scope band costs 730 us, band 28
+    /// 2156 us (LOOP SWEEP? band 28 2156, busy 21.7-22.2 ms for 30 bands). TakeRunner steps in
+    /// every pass (the old fw): one band a pass, wall > 100 ms (this constant load is the upper
+    /// bound: the unit, whose take-run steps vary, read 70 and 97 ms); band 28 waited the cap of 8
+    /// passes for a pass as light as the first one (wall 149 ms, 35 passes) until (`LIGHT_WINDOW`:
+    /// that pass is ~26 passes old, band 28 draws at once: wall 120 ms, 27 passes). TakeRunner
+    /// steps skipped while `page_sweep` (the fw now): 3000 us of the pass for the sweep, 8 passes
+    /// of 0.7 ms + the 23 ms of band work, wall <= 40 ms, no band waits, and the take-run load is
+    /// back after.
     #[test]
-    fn gen_to_scope_wall_with_the_shadow_steps_held() {
+    fn gen_to_scope_wall_with_the_take_run_steps_held() {
         use crate::screen::{Overlay, Page};
         const FW: PassLimit = PassLimit { target_us: 4500, sweep_us: 3000, max_deferred: 8 };
         const BASE_US: u32 = 700;
-        const SHADOW_US: u32 = 3000;
+        const TAKE_RUN_US: u32 = 3000;
         let fx = crate::fixture::Fixture::default();
         let m = crate::menu_harness::Menu::default();
         let scope = fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None);
@@ -1667,9 +1672,9 @@ mod tests {
         let mut sink = Sink::default();
         let (mut front, mut back) = (Frame::new(), Frame::new());
         let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
-        // (wall us, deferred passes, passes, the shadow load of the pass after the sweep)
+        // (wall us, deferred passes, passes, the take-run load of the pass after the sweep)
         let mut edge =
-            |sweep: &mut Sweep<'_, Fault>, hold_shadow: bool| -> (u32, u32, usize, u32) {
+            |sweep: &mut Sweep<'_, Fault>, hold_take_run: bool| -> (u32, u32, usize, u32) {
                 // both pages measured, then GEN shown
                 for s in [&scope, &gen] {
                     sweep.track(s, false);
@@ -1687,12 +1692,13 @@ mod tests {
                 }
                 sweep.clear_deferred();
                 let load = |sweep: &Sweep<'_, Fault>, n: usize| {
-                    let shadow = n > 0 && !(hold_shadow && sweep.page_sweep());
-                    BASE_US + if shadow { SHADOW_US } else { 0 }
+                    let take_run = n > 0 && !(hold_take_run && sweep.page_sweep());
+                    BASE_US + if take_run { TAKE_RUN_US } else { 0 }
                 };
                 let mut n = 0usize;
                 loop {
-                    // fw pass order: pass_shadow (before) reads page_sweep of the previous pass_draw; pass_draw tracks + steps
+                    // fw pass order: pass_take_run (before) reads page_sweep of the previous
+                    // pass_draw; pass_draw tracks + steps
                     let used = load(sweep, n);
                     clock.set(clock.get() + used);
                     sweep.track(&scope, false);
@@ -1721,31 +1727,37 @@ mod tests {
             wall > 100_000 && deferred == 0,
             "old fw model: wall {wall} us, deferred {deferred}, {passes} passes"
         );
-        assert_eq!(after, BASE_US + SHADOW_US);
+        assert_eq!(after, BASE_US + TAKE_RUN_US);
         std::eprintln!("old fw model: wall {wall} us, deferred {deferred}, {passes} passes");
         let (wall, deferred, passes, after) = edge(&mut sweep, true);
-        std::eprintln!("shadow held: wall {wall} us, deferred {deferred}, {passes} passes");
-        assert!(wall <= 40_000, "shadow held: wall {wall} us > 40 ms ({passes} passes)");
+        std::eprintln!("take_run held: wall {wall} us, deferred {deferred}, {passes} passes");
+        assert!(wall <= 40_000, "take_run held: wall {wall} us > 40 ms ({passes} passes)");
         assert!(
             deferred == 0 && passes <= 9,
-            "shadow held: wall {wall} us, deferred {deferred}, {passes} passes"
+            "take_run held: wall {wall} us, deferred {deferred}, {passes} passes"
         );
-        assert_eq!(after, BASE_US + SHADOW_US, "the shadow steps run again after the page sweep");
+        assert_eq!(
+            after,
+            BASE_US + TAKE_RUN_US,
+            "the take_run steps run again after the page sweep"
+        );
     }
 
     /// A sweep that is no page change (the scope page shown, a redraw of every band requested)
-    /// runs beside the shadow loop: the unit numbers of `gen_to_scope_wall_with_the_shadow_steps_held` (pass work
-    /// 700 us, shadow steps 3000 us, scope bands 730 us, band 28 2156 us; fw limit target 4500, sweep 3000,
-    /// max_deferred 8). (a) One light pass (no shadow step) at the request, every later pass heavy: band 28
-    /// (3700 + 2156 > 4500, 700 + 2156 fits) comes ~26 passes after the light pass, which is no evidence of another
-    /// one; the rule `LIGHT_WINDOW` draws it at once (before: it waited the cap of 8 passes). (b) A light pass every
-    /// 3rd pass (a pass train with room in it): the wait is worth it, band 28 waits <= 2 passes and draws in a light pass.
+    /// runs beside the take loop: the unit numbers of
+    /// `gen_to_scope_wall_with_the_take_run_steps_held` (pass work 700 us, take-run steps 3000 us,
+    /// scope bands 730 us, band 28 2156 us; fw limit target 4500, sweep 3000, max_deferred 8). (a)
+    /// One light pass (no take-run step) at the request, every later pass heavy: band 28 (3700 +
+    /// 2156 > 4500, 700 + 2156 fits) comes ~26 passes after the light pass, which is no evidence of
+    /// another one; the rule `LIGHT_WINDOW` draws it at once (before: it waited the cap of 8
+    /// passes). (b) A light pass every 3rd pass (a pass train with room in it): the wait is worth
+    /// it, band 28 waits <= 2 passes and draws in a light pass.
     #[test]
-    fn non_page_sweep_beside_the_shadow_steps_waits_only_on_a_recent_light_pass() {
+    fn non_page_sweep_beside_the_take_run_steps_waits_only_on_a_recent_light_pass() {
         use crate::screen::{Overlay, Page};
         const FW: PassLimit = PassLimit { target_us: 4500, sweep_us: 3000, max_deferred: 8 };
         const BASE_US: u32 = 700;
-        const SHADOW_US: u32 = 3000;
+        const TAKE_RUN_US: u32 = 3000;
         let fx = crate::fixture::Fixture::default();
         let m = crate::menu_harness::Menu::default();
         let scope = fx.screen(Page::Scope, &m.menu, &m.user, Overlay::None);
@@ -1776,7 +1788,7 @@ mod tests {
             sweep.clear_deferred();
             let mut band28_load = 0;
             for n in 0..1000usize {
-                let used = BASE_US + if light(n) { 0 } else { SHADOW_US };
+                let used = BASE_US + if light(n) { 0 } else { TAKE_RUN_US };
                 clock.set(clock.get() + used);
                 sweep.track(&scope, false);
                 let before = sink.pushes.len();

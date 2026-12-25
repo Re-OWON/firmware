@@ -177,7 +177,8 @@ fn bin_cols(ratio: u16) -> usize {
 }
 
 impl Hold {
-    /// Acquisition ETS chosen or not (every shadow start, as `set_mode`): a switch on starts filling with clear bins.
+    /// Acquisition ETS chosen or not (every take-run start, as `set_mode`): a switch on starts
+    /// filling with clear bins.
     pub fn set_ets(&mut self, on: bool) {
         match (on, self.ets.state) {
             (false, EtsState::Off) => {}
@@ -830,7 +831,7 @@ mod tests {
         assert!(r.filled > 0 && r.filled < 150);
     }
 
-    /// The ETS state adds <= 64 B to the Hold (ShadowBufs) size.
+    /// The ETS state adds <= 64 B to the Hold (TakeRunBufs) size.
     #[test]
     fn d8_ets_state_size() {
         let n = core::mem::size_of::<Ets>();

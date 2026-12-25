@@ -1,7 +1,7 @@
 //! Host tests of the REF glue (`RefIo::key_event`, `image_loaded`, `query`, `Missing::Empty`). The harness is the parent
 //! module's (`Ram`, `file`, `without`, `readout`).
 use super::*;
-use crate::refs::{RefIo, RefQuery, ShadowRun};
+use crate::refs::{RefIo, RefQuery, TakeRunView};
 use fpgamap::regs::addr::REF_SHOW;
 use scope_core::ref_shown::{Band, Missing, RefKey, RefSaved};
 use scope_core::refwave::{COLS, Stale};
@@ -13,7 +13,7 @@ struct Run {
     spans: [[Span; SPAN_COLS]; 2],
 }
 
-impl ShadowRun for Run {
+impl TakeRunView for Run {
     fn settled(&self) -> bool {
         true
     }

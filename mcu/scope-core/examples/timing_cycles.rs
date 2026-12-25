@@ -1,9 +1,9 @@
 //! Cycle proxy of the PEAK Timing measure (meas_stream::Timing, the fw's call order: a Levels pass over the lane's
-//! pops, then `Timing::with_pairs(.., true)` fed 64 u8 codes at a time like fpgamap shadow `feed_timing`, then
-//! `finish`), as a thumbv7em-none-eabihf program for qemu-arm user mode (fft_cycles.rs is the FFT twin).
-//! Build it for thumbv7em with `--features cycle-proxy`, run it under qemu-arm one instruction per
-//! translation block, and count the executed instructions between the marker syscalls (getpid), weighted
-//! with the Cortex-M4 cycle table.
+//! pops, then `Timing::with_pairs(.., true)` fed 64 u8 codes at a time like fpgamap take-run
+//! `feed_timing`, then `finish`), as a thumbv7em-none-eabihf program for qemu-arm user mode
+//! (fft_cycles.rs is the FFT twin). Build it for thumbv7em with `--features cycle-proxy`, run it
+//! under qemu-arm one instruction per translation block, and count the executed instructions
+//! between the marker syscalls (getpid), weighted with the Cortex-M4 cycle table.
 //! Workload: a PEAK record of a sine, 2 lanes (lane 0: 100 codes peak; lane 1: 60 codes peak, +10 offset, a
 //! quarter period late), each pair = (min, max) of 8 sub-samples of its two nominal steps + 2 codes of LCG noise.
 //! argv[1] = sine period in pops (decimal, default 100 = 10 kHz at 1 us per pop), argv[2] = pairs per lane
@@ -26,8 +26,8 @@ mod thumb {
 
     use crate::qemu::{exit, mark, put, put_hex};
 
-    /// The fw's call boundaries: `Timing::add` (one u8 instance) and `finish` are called from the shadow pop step, not
-    /// inlined into this program's loop.
+    /// The fw's call boundaries: `Timing::add` (one u8 instance) and `finish` are called from the
+    /// take-run pop step, not inlined into this program's loop.
     #[inline(never)]
     fn add(t: &mut Timing, codes: &[u8]) {
         t.add(codes);

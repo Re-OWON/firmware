@@ -46,7 +46,7 @@ const KICK_PIXELS: usize = 64;
 /// capture; `pace_us` (<= MAX_PACE_US) waits between two 0x63 reads; a kick every KICK_PIXELS (the
 /// firmware also serves USB in it: a whole compare takes seconds, one window about 90 ms).
 /// The expected overlay comes from `draw` band by band (no full frame in RAM); the caller
-/// uploaded the same state first. `trace` (span shadow check) gets every key pixel (x, y, read
+/// uploaded the same state first. `trace` (span take-run check) gets every key pixel (x, y, read
 /// colour).
 // Cold (SHOT? / trace compare test commands): own section, kept out of the fast-flash hot patterns
 // (fw/memory.x names it).

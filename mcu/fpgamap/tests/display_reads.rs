@@ -62,7 +62,7 @@ fn taken(acq: &Acq, roll: bool, take: Take, win: &Window) -> (RegFile<Take>, Pla
         b.live = live;
     }
     let readout = ReadOut::new();
-    let mut claim = readout.claim(Holder::Shadow).unwrap();
+    let mut claim = readout.claim(Holder::TakeRun).unwrap();
     let mut at = Place::of(acq, roll);
     let source = scope_core::window::take_window(win);
     window::write(&mut b, &source, at);
@@ -194,7 +194,7 @@ fn single_record_in_either_lane() {
             assert_eq!((b.reads_of(addr::RECORD_FIFO), b.window.words), (151, 151));
             // the same window once more, point by point
             let readout = ReadOut::new();
-            let mut claim = readout.claim(Holder::Shadow).unwrap();
+            let mut claim = readout.claim(Holder::TakeRun).unwrap();
             window::rewindow(&mut b, &mut claim);
             assert!(window::ready(&mut b, &claim));
             let mut points = Vec::new();
@@ -592,7 +592,7 @@ fn draw_math(
 ) -> ([[Span; SPAN_COLS]; 3], RegFile<Take>) {
     let mut b = RegFile::with(take);
     let readout = ReadOut::new();
-    let mut claim = readout.claim(Holder::Shadow).unwrap();
+    let mut claim = readout.claim(Holder::TakeRun).unwrap();
     let mut at = Place::of(a, false);
     // the filter reads some samples before the window, and every sample of a ZIP group
     let (taken, _) = display_read(&math, win, a);

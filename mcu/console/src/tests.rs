@@ -4,9 +4,9 @@ use super::*;
 use scope_core::channel::ChannelId;
 use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 use scope_core::selfcal::Cell;
-use scope_core::shadow_args::ShadowLoop;
 use scope_core::take::DeferMode;
 use scope_core::take::{FftSize, FftSource, FftTake};
+use scope_core::take_loop_args::TakeLoop;
 use std::vec::Vec;
 
 fn cause(word: u32) -> std::string::String {
@@ -488,48 +488,48 @@ fn every_command_maps_to_its_action() {
                 core::str::from_utf8(bad).unwrap()
             );
         }
-        assert!(matches!(line(&mut c, b"SHADOW", end), Action::Shadow(ShadowCmd::Start(None))));
+        assert!(matches!(line(&mut c, b"SHADOW", end), Action::TakeRun(TakeRunCmd::Start(None))));
         assert!(matches!(
             line(&mut c, b"SHADOW DEPTH 16384", end),
-            Action::Shadow(ShadowCmd::Depth(16384))
+            Action::TakeRun(TakeRunCmd::Depth(16384))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW DEPTH 0", end),
-            Action::Shadow(ShadowCmd::Depth(0))
+            Action::TakeRun(TakeRunCmd::Depth(0))
         ));
         assert!(matches!(line(&mut c, b"SHADOW DEPTH 8000", end), Action::Reply(_)));
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 0", end),
-            Action::Shadow(ShadowCmd::Defer(DeferMode::Off))
+            Action::TakeRun(TakeRunCmd::Defer(DeferMode::Off))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 1", end),
-            Action::Shadow(ShadowCmd::Defer(DeferMode::Wanted))
+            Action::TakeRun(TakeRunCmd::Defer(DeferMode::Wanted))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 2", end),
-            Action::Shadow(ShadowCmd::Defer(DeferMode::Overdue))
+            Action::TakeRun(TakeRunCmd::Defer(DeferMode::Overdue))
         ));
         assert!(matches!(line(&mut c, b"SHADOW DEFER 3", end), Action::Reply(_)));
         assert!(matches!(
             line(&mut c, b"SHADOW SPREAD 3000", end),
-            Action::Shadow(ShadowCmd::Spread(3000))
+            Action::TakeRun(TakeRunCmd::Spread(3000))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW SPREAD 12000", end),
-            Action::Shadow(ShadowCmd::Spread(12000))
+            Action::TakeRun(TakeRunCmd::Spread(12000))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW CHAIN", end),
-            Action::Shadow(ShadowCmd::Chain(None))
+            Action::TakeRun(TakeRunCmd::Chain(None))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW CHAIN 0", end),
-            Action::Shadow(ShadowCmd::Chain(Some(false)))
+            Action::TakeRun(TakeRunCmd::Chain(Some(false)))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW CHAIN 1", end),
-            Action::Shadow(ShadowCmd::Chain(Some(true)))
+            Action::TakeRun(TakeRunCmd::Chain(Some(true)))
         ));
         for bad in [&b"SHADOW CHAIN 2"[..], b"SHADOW CHAIN x", b"SHADOW CHAIN "].into_iter() {
             assert!(
@@ -554,7 +554,7 @@ fn every_command_maps_to_its_action() {
         }
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 16 2 FLAT", end),
-            Action::Shadow(ShadowCmd::Start(Some(FftRequest {
+            Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
                 take: FftTake { size: FftSize::K16, source: FftSource::Ch2 },
                 window: Window::FlatTop,
                 raw: false
@@ -562,7 +562,7 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 8 1 HANN", end),
-            Action::Shadow(ShadowCmd::Start(Some(FftRequest {
+            Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
                 take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
                 window: Window::Hann,
                 raw: false
@@ -570,7 +570,7 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 8 2 RECT RAW", end),
-            Action::Shadow(ShadowCmd::Start(Some(FftRequest {
+            Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
                 take: FftTake { size: FftSize::K8, source: FftSource::Ch2 },
                 window: Window::Rect,
                 raw: true
@@ -578,24 +578,27 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP 0", end),
-            Action::Shadow(ShadowCmd::Loop(ShadowLoop::Off))
+            Action::TakeRun(TakeRunCmd::Loop(TakeLoop::Off))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP 1", end),
-            Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(None)))
+            Action::TakeRun(TakeRunCmd::Loop(TakeLoop::On(None)))
         ));
-        assert!(matches!(line(&mut c, b"SHADOW LOOP?", end), Action::Shadow(ShadowCmd::LoopQuery)));
-        assert!(matches!(line(&mut c, b"DECODE?", end), Action::Shadow(ShadowCmd::DecodeQuery)));
-        assert!(matches!(line(&mut c, b"MASK?", end), Action::Shadow(ShadowCmd::MaskQuery)));
-        assert!(matches!(line(&mut c, b"ETS?", end), Action::Shadow(ShadowCmd::EtsQuery)));
+        assert!(matches!(
+            line(&mut c, b"SHADOW LOOP?", end),
+            Action::TakeRun(TakeRunCmd::LoopQuery)
+        ));
+        assert!(matches!(line(&mut c, b"DECODE?", end), Action::TakeRun(TakeRunCmd::DecodeQuery)));
+        assert!(matches!(line(&mut c, b"MASK?", end), Action::TakeRun(TakeRunCmd::MaskQuery)));
+        assert!(matches!(line(&mut c, b"ETS?", end), Action::TakeRun(TakeRunCmd::EtsQuery)));
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP END", end),
-            Action::Shadow(ShadowCmd::LoopEnd)
+            Action::TakeRun(TakeRunCmd::LoopEnd)
         ));
         assert!(matches!(line(&mut c, b"SHADOW LOOP ENDX", end), Action::Reply(_)));
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP FFT 8 1 FLAT", end),
-            Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(Some(FftRequest {
+            Action::TakeRun(TakeRunCmd::Loop(TakeLoop::On(Some(FftRequest {
                 take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
                 window: Window::FlatTop,
                 raw: false
@@ -614,7 +617,7 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"SHADOWR? 128", end), Action::Reply(_)));
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 16 1 HANN RAW", end),
-            Action::Shadow(ShadowCmd::Start(Some(FftRequest {
+            Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
                 take: FftTake { size: FftSize::K16, source: FftSource::Ch1 },
                 window: Window::Hann,
                 raw: true
@@ -1064,16 +1067,16 @@ fn numeric_arguments_are_range_checked() {
     ));
     assert!(matches!(
         line(&mut c, b"SHADOW DEFER 2", b'\n'),
-        Action::Shadow(ShadowCmd::Defer(DeferMode::Overdue))
+        Action::TakeRun(TakeRunCmd::Defer(DeferMode::Overdue))
     ));
     assert_eq!(reply_text(line(&mut c, b"SHADOW DEFER 3", b'\n')), b"ERR SHADOW DEFER <0|1|2>\r\n");
     assert!(matches!(
         line(&mut c, b"SHADOWM? 2", b'\n'),
-        Action::Shadow(ShadowCmd::Meas(ChannelId::Ch2))
+        Action::TakeRun(TakeRunCmd::Meas(ChannelId::Ch2))
     ));
     assert!(matches!(
         line(&mut c, b"SHADOWM? 1 stats 1", b'\n'),
-        Action::Shadow(ShadowCmd::MeasStats { ch: ChannelId::Ch1, page: 1 })
+        Action::TakeRun(TakeRunCmd::MeasStats { ch: ChannelId::Ch1, page: 1 })
     ));
 }
 
@@ -1496,14 +1499,14 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         drop(save);
     }
     // SHADOW? after finished spans: the wrong image is refused, a Shot holder makes it busy, else it claims Shot
-    let shadow = |image: &fpgamap::image::Loaded| ReadBack::ShadowCompare.admit(image, &ro);
-    let refused = shadow(&fpgamap::image::Loaded::NONE).err().unwrap();
+    let take_run = |image: &fpgamap::image::Loaded| ReadBack::TakeRunCompare.admit(image, &ro);
+    let refused = take_run(&fpgamap::image::Loaded::NONE).err().unwrap();
     assert!(reply_text(refused).starts_with(b"ERR SHADOW? needs the fpga image"));
     let save = ro.claim(Holder::Shot).unwrap();
-    let busy = shadow(&matching_image()).err().unwrap();
+    let busy = take_run(&matching_image()).err().unwrap();
     assert_eq!(reply_text(busy), b"ERR SHADOW? busy\r\n");
     drop(save);
-    assert!(shadow(&matching_image()).unwrap().is_some());
+    assert!(take_run(&matching_image()).unwrap().is_some());
     let Action::Screen(shotscreen) = line(&mut c, b"SCREENSHOT", b'\n') else { panic!() };
     assert!(
         matches!(readback_claim(&shotscreen, &ro), Ok(None)),
@@ -1567,7 +1570,7 @@ fn fixed_text_replies_are_lit() {
         ("reply/save.rs", include_str!("reply/save.rs")),
         ("reply/screen.rs", include_str!("reply/screen.rs")),
         ("reply/selfcal.rs", include_str!("reply/selfcal.rs")),
-        ("reply/shadow.rs", include_str!("reply/shadow.rs")),
+        ("reply/take_run.rs", include_str!("reply/take_run.rs")),
         ("fw console_cmd/device.rs", include_str!("../../fw/src/console_cmd/device.rs")),
         ("fw console_cmd/dset.rs", include_str!("../../fw/src/console_cmd/dset.rs")),
         ("fw console_cmd/flash.rs", include_str!("../../fw/src/console_cmd/flash.rs")),
@@ -1580,7 +1583,7 @@ fn fixed_text_replies_are_lit() {
         ("fw console_cmd/scpi.rs", include_str!("../../fw/src/console_cmd/scpi.rs")),
         ("fw console_cmd/screen.rs", include_str!("../../fw/src/console_cmd/screen.rs")),
         ("fw console_cmd/selfcal.rs", include_str!("../../fw/src/console_cmd/selfcal.rs")),
-        ("fw console_cmd/shadow.rs", include_str!("../../fw/src/console_cmd/shadow.rs")),
+        ("fw console_cmd/take_run.rs", include_str!("../../fw/src/console_cmd/take_run.rs")),
     ];
     for (name, src) in files {
         for (n, l) in src.lines().enumerate() {

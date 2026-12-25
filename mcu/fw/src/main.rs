@@ -124,21 +124,6 @@ mod msc_tests;
 mod pass;
 mod power_key;
 mod settings_io;
-#[cfg_attr(
-    not(feature = "debug-cmds"),
-    expect(
-        unused_imports,
-        reason = "debug-cmds off: helpers only the dropped debug handlers call"
-    )
-)]
-#[cfg_attr(
-    test,
-    expect(
-        dead_code,
-        reason = "host test build: the pass loop and the hardware paths are not run"
-    )
-)]
-mod shadow;
 #[cfg(test)]
 mod spi_flash_tests;
 #[cfg_attr(
@@ -161,6 +146,21 @@ mod stack_guard;
     )
 )]
 mod status_page;
+#[cfg_attr(
+    not(feature = "debug-cmds"),
+    expect(
+        unused_imports,
+        reason = "debug-cmds off: helpers only the dropped debug handlers call"
+    )
+)]
+#[cfg_attr(
+    test,
+    expect(
+        dead_code,
+        reason = "host test build: the pass loop and the hardware paths are not run"
+    )
+)]
+mod take_run;
 mod task;
 #[cfg_attr(
     test,
@@ -199,7 +199,6 @@ use pass::measure::pass_events;
 use pass::measure::pass_measure;
 use pass::power::pass_power;
 use pass::screen::pass_draw;
-use pass::shadow::pass_shadow;
 #[cfg_attr(
     test,
     expect(
@@ -211,6 +210,7 @@ use pass::state::{
     AcqState, Buffers, DiagState, FileState, Owners, Pending, PowerState, Time, UiState, UsbState,
     Work, take_owners,
 };
+use pass::take_run::pass_take_run;
 use pass::usb_io::{pass_usb_poll, pass_usb_resume, pass_usb_service};
 
 #[cfg_attr(
@@ -439,7 +439,8 @@ pub(crate) fn boot<'a>(
     bufs: Buffers,
     pending: &'a mut Pending,
 ) -> State<'a> {
-    let Buffers { msc_block, usb: usb_bufs, frame, frame_back, readout, shadow: shadow_mem } = bufs;
+    let Buffers { msc_block, usb: usb_bufs, frame, frame_back, readout, take_run: take_run_mem } =
+        bufs;
     let clock = hw.clock;
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let files = init_files(&mut slots.files);
@@ -472,7 +473,7 @@ pub(crate) fn boot<'a>(
         &files.saver,
         &mut files.ref_io,
         readout,
-        shadow_mem,
+        take_run_mem,
         clock,
     );
     let power = init_power(&mut slots.power);
@@ -529,7 +530,7 @@ pub(crate) fn main_pass(s: &mut State) {
     // Key scan -> key events -> `menu_key` (menu, DMM / GEN screens, acquisition setup), DMM link.
     pass_keys(hw, w, power.battery_force, t);
     lap!(Keys);
-    // Menu timeout, the shadow-loop hold on the DMM / GEN screen.
+    // Menu timeout, the take-run-loop hold on the DMM / GEN screen.
     pass_timed(&mut hw.fpga, w.acq, w.ui, &mut w.files.ref_io, t.ms);
     lap!(Timed);
     // The measure tick (readout, counter, top-bar state).
@@ -551,16 +552,16 @@ pub(crate) fn main_pass(s: &mut State) {
     console_dispatch(hw, w, power, diag, console, t);
     lap!(Console);
     // USBTMC service with `remote_facts` / `apply_ops` (pass/scpi_link.rs) around each SCPI
-    // message; a CHn? query's screen read-out start (a host read-out aborts the shadow run).
+    // message; a CHn? query's screen read-out start (a host read-out aborts the take run).
     pass_usb_service(hw, w.acq, w.ui, w.usb, w.files, t.ms);
     lap!(UsbService);
-    // The shadow run steps within the pass budget (`fpgamap::shadow`, glue shadow.rs), the span
+    // The take run steps within the pass budget (`fpgamap::take_run`, glue take_run.rs), the span
     // upload, the run count and next
     // start; none while a page change's redraw runs (`Sweep::page_sweep`) unless a screenshot holds
     // the sweep (pass_draw).
     let page_sweep = w.ui.sweep.page_sweep() && !w.files.exports.shot.active();
-    pass_shadow(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
-    lap!(Shadow);
+    pass_take_run(hw, w.acq, diag, t.ms, page_sweep, w.usb.instrument.pair_asked);
+    lap!(TakeRun);
     // The suspended screen read-out resumes, CDC transmit, mass storage commands.
     pass_usb_resume(hw, w, console, t.ms);
     lap!(UsbResume);

@@ -34,7 +34,7 @@ pub fn ets_status<'a>(
     })
 }
 
-/// The held-record decode job of `DECODE?` (fw pass::shadow, scope-core decode::job).
+/// The held-record decode job of `DECODE?` (fw pass::take_run, scope-core decode::job).
 pub struct DecodeStatus<'a> {
     pub on: bool,
     pub held: bool,
@@ -59,7 +59,7 @@ pub struct DecodeStatus<'a> {
     /// Samples fed in this phase / samples of the window.
     pub fed: u32,
     pub span: u32,
-    /// Decode reads fed whole (the shadow runs' reads; no own take, so no READY / claim counters).
+    /// Decode reads fed whole (the take runs' reads; no own take, so no READY / claim counters).
     pub takes: u32,
     /// Live decodes finished with a list (wrapping), ms since the last (None = none yet: `-`).
     pub live: u32,

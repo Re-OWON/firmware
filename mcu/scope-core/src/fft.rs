@@ -146,8 +146,8 @@ pub enum Source {
     /// The Math stream (both channels); it carries no channel.
     Math,
     /// "CH1+CH2": the FFT runs of both channels alternate (one take each, lane 0 = CH1 spectrum, lane 1 = CH2
-    /// spectrum). `next_ch2` = the channel of the NEXT FFT take (the shadow flips it after each finished run:
-    /// `Fft::next_turn`; it is no trace setting, `fft_view::restarts`).
+    /// spectrum). `next_ch2` = the channel of the NEXT FFT take (the take-run flips it after each
+    /// finished run: `Fft::next_turn`; it is no trace setting, `fft_view::restarts`).
     Both {
         next_ch2: bool,
     },
@@ -202,7 +202,7 @@ impl Source {
     }
 
     /// The take this view source draws a finished run of: CH1+CH2 either channel take, Math the Math take, CH1 / CH2
-    /// that channel's take (fpgamap::shadow: the run's view).
+    /// that channel's take (fpgamap::take_run: the run's view).
     pub const fn draws(self, take: crate::take::FftSource) -> bool {
         use crate::take::FftSource as T;
         matches!(
@@ -439,7 +439,8 @@ impl Fft {
         MenuItem::ALL.iter().fold(0, |o, i| i.put(o, i.option_of(self)))
     }
 
-    /// `self` with the Source Math moved to CH1 while the Math item is off (the owner of the shadow view config).
+    /// `self` with the Source Math moved to CH1 while the Math item is off (the owner of the
+    /// take-run view config).
     pub const fn guard_math(self, math_on: bool) -> Fft {
         if !math_on && self.source.is_math() {
             MenuItem::Source.with_option(self, Source::CH1_OPTION)
@@ -535,7 +536,7 @@ pub fn range_milli_hz(f: &Fft, rate_milli_sps: u64) -> (u64, u64) {
     )
 }
 
-/// The FFT a shadow run is asked for (console `SHADOW FFT`, the FFT view: `view_take`).
+/// The FFT a take run is asked for (console `SHADOW FFT`, the FFT view: `view_take`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FftRequest {
     pub take: crate::take::FftTake,
@@ -551,7 +552,7 @@ impl FftRequest {
     }
 }
 
-/// The shadow loop's FFT take of an FFT view: a view that is on gives the take of its N
+/// The take loop's FFT take of an FFT view: a view that is on gives the take of its N
 /// (take::fft_take_size), its source and window; a view that is off, unset (None) or whose source channel
 /// is off (`ch_on`: a take of an off channel fails every loop run, take::Error::FftSourceOff) gives None. The loop uses
 /// it when its mode carries no explicit take (console `SHADOW LOOP FFT ..` wins).
@@ -592,8 +593,8 @@ mod tests {
     use crate::acq::AcqMode;
 
     /// The `Source` enum (was three bools) leaves the view and the take no larger: 20 and 3 bytes before
-    /// (the take is the `latest` FFT state and the shadow config's take); a Math view takes the Math lane only with both
-    /// channels on.
+    /// (the take is the `latest` FFT state and the take-run config's take); a Math view takes the
+    /// Math lane only with both channels on.
     #[test]
     fn source_enum_sizes_and_math_take() {
         use crate::take::{FftSource, FftTake, Lane};

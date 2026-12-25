@@ -48,7 +48,7 @@
 use crate::fe::{POS_SPAN, PX_PER_DIV};
 use crate::meas_stream::code;
 
-/// Pops per lane chunk (fpgamap::shadow::STAGE, the 64-pop staging of the measure / FFT loads).
+/// Pops per lane chunk (fpgamap::take_run::STAGE, the 64-pop staging of the measure / FFT loads).
 pub const STAGE_POPS: usize = 64;
 
 /// Largest scale denominator of Add / Sub (larger V/div ratios are reduced, see `Math::new`).
@@ -356,7 +356,9 @@ impl PairStream {
     /// span (`span_code`) as FIFO pops (meas_stream::code reads the low byte), so the existing consumers (fft_mcu::Run::load,
     /// Levels, Timing) take them unchanged: 1 math division = PX_PER_DIV codes, 0 dBFS / full scale = +-128 codes
     /// (+-5.12 div of `Math::unit`), as a channel's ADC span. Returns the pops combined (min(staged, pops)).
-    #[inline(never)] // this crate's code for the per-sample loops, not the size-first caller's (fpgamap shadow `pop_each`, in fw)
+    // this crate's code for the per-sample loops, not the size-first caller's (fpgamap take-run
+    // `pop_each`, in fw)
+    #[inline(never)]
     pub fn lane_b_pops(&mut self, pops: &mut [u16]) -> usize {
         debug_assert!(!self.peak && pops.len() == self.n, "lane B chunk != staged lane A chunk");
         let n = self.n.min(pops.len());
@@ -489,8 +491,8 @@ pub fn ch_on_with_math(ch_on: [bool; 2], math_on: bool) -> [bool; 2] {
 /// The Math menu options (CH menu page 2, `Item::Field`, not saved): index 0 = Off, else `op_of(index)`.
 pub const MATH_OPTIONS: &[&str] = &["Off", "A+B", "A-B", "AxB", "LPF1", "LPF2"];
 
-/// The packed Math choice the shadow keeps (`UserSettings::math_packed`): option index in the low nibble, LPF cutoff
-/// option (`CUTOFF_OPTIONS`) in the high nibble; 0 = Off.
+/// The packed Math choice the take-run keeps (`UserSettings::math_packed`): option index in the low
+/// nibble, LPF cutoff option (`CUTOFF_OPTIONS`) in the high nibble; 0 = Off.
 pub const fn pack(option: u8, cutoff: u8) -> u8 {
     if option >= 4 { option | cutoff << 4 } else { option }
 }

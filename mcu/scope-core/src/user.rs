@@ -3,7 +3,7 @@
 //! measurement types and the Measure > Decode options, in one `UserSettings` the instrument owns; the menu (ui::menu)
 //! borrows it for a key or a draw. The saved-settings record holds the values and the measures mask (settings::State),
 //! the acquisition `Setup`'s menu fields are derived from it (`put_choices`). The FFT view options are not here: the FFT
-//! view config has one owner, the shadow (fpgamap::shadow, R3).
+//! view config has one owner, the take-run (fpgamap::take_run, R3).
 
 use crate::acq::{Slope, Sweep};
 use crate::channel::ChannelId;
@@ -503,7 +503,7 @@ impl UserSettings {
             if (v as usize) < crate::chan_math::CUTOFF_OPTIONS.len() { v } else { 0 };
     }
 
-    /// The Math choice as the shadow keeps it (`chan_math::pack`: option + cutoff; 0 = Off).
+    /// The Math choice as the take-run keeps it (`chan_math::pack`: option + cutoff; 0 = Off).
     pub fn math_packed(&self) -> u8 {
         crate::chan_math::pack(self.math(), self.math_cutoff())
     }

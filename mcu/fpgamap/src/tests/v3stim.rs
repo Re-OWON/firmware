@@ -611,7 +611,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         a.read_trig_state(b);
     }));
     // row_cmd_force ('# ramp on 0': flat input, no edge): Normal at tb 3; STATUS before the force
-    // (no record; trig_wait = 1 inside the power-up timeout, trigger trig_wait), the shadow run's
+    // (no record; trig_wait = 1 inside the power-up timeout, trigger trig_wait), the take run's
     // one take (window::take, scope-core take.rs: taken before the record it reads),
     // start::force (0x30), STATUS after (done_any), then the pops of that pending take
     // ('P'). A run-mode take answers only a record DONE after it (the record contract, NEXT: a take

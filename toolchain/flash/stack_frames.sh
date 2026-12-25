@@ -4,7 +4,7 @@
 # when one is not in ALLOWED (main = the bottom frame, entered with the whole stack free; further allowances by name).
 # Gate: exit 1 also when main's frame > MAINMAX
 # (2048 B), when the fast-flash margin < MARGIN (4096 B), when the total flash end + MARGIN > STATUS_PAGE (TOTAL-FLASH),
-# or when a hot symbol (fft_mcu SIN_Q, main, Shadow::poll and its per-step callees, Sweep::step) lies at or above HOT_END. The cold list (every
+# or when a hot symbol (fft_mcu SIN_Q, main, TakeRunner::poll and its per-step callees, Sweep::step) lies at or above HOT_END. The cold list (every
 # pattern of the memory.x cold block) is checked by mcu_arch.sh check 6, run at the end of this script; mcu/fw/memory.x
 # header has the whole hot / cold placement rule. Flash map constants (APP_BASE, STATUS_PAGE, HOT_END, FLASH_END):
 # toolchain/flash/flashmap.py (memory.x FLASH line + chip facts), the one source of every address in this script.
@@ -48,10 +48,10 @@ arm-none-eabi-objdump -h "$ELF" | awk -v mg=$MARGIN -v base=$APP_BASE -v fend=$F
   END { ok = (e > 0 && e + mg <= sp); printf "%s total-flash end 0x%08x (limit 0x%08x, margin %d B >= %d), .data %d B\n", (ok ? "PASS" : "FAIL"), e, sp, sp - e, mg, d; exit (ok ? 0 : 1) }' || rc=1
 # Hot symbols must be fast too (a linker glob that stops matching shrinks the section silently); the two
 # methods may be inlined (absent = ok); SIN_Q, main, Frame::text and the poll pattern must match.
-arm-none-eabi-nm "$ELF" | awk -v hot=$HOT_END '/10scope_core7fft_mcu5SIN_Q$|cortex_m_rt_main$|6Shadow4poll|5start11same_record|4pops17capture_run_means|5Sweep4step|5Frame4text$|10draw_stats$|4pass6screen11sweep_track$/ { n++; if (strtonum("0x"$1) >= hot) { bad++; print "SLOW", $3 } }
+arm-none-eabi-nm "$ELF" | awk -v hot=$HOT_END '/10scope_core7fft_mcu5SIN_Q$|cortex_m_rt_main$|10TakeRunner4poll|5start11same_record|4pops17capture_run_means|5Sweep4step|5Frame4text$|10draw_stats$|4pass6screen11sweep_track$/ { n++; if (strtonum("0x"$1) >= hot) { bad++; print "SLOW", $3 } }
   /10scope_core7fft_mcu5SIN_Q$/ { s=1 } /cortex_m_rt_main$/ { m=1 } /5Frame4text$/ { t=1 }
-  /6Shadow4poll/ { p=1 }
-  END { ok = (!bad && s && m && t && p); print (ok ? "PASS" : "FAIL"), "hot symbols fast:", n + 0, "checked"; if (!p) print "FAIL no symbol matches the poll pattern 6Shadow4poll (a renamed poll type needs the pattern changed here and in mcu_arch.sh)"; exit (ok ? 0 : 1) }' || rc=1
+  /10TakeRunner4poll/ { p=1 }
+  END { ok = (!bad && s && m && t && p); print (ok ? "PASS" : "FAIL"), "hot symbols fast:", n + 0, "checked"; if (!p) print "FAIL no symbol matches the poll pattern 10TakeRunner4poll (a renamed poll type needs the pattern changed here and in mcu_arch.sh)"; exit (ok ? 0 : 1) }' || rc=1
 # Cold list: every pattern of the memory.x cold block is checked by mcu_arch.sh check 6 below (no hand-kept subset here).
 printf '10 largest fast-region symbols (< 0x%08x), size B, address, name:\n' $HOT_END
 arm-none-eabi-nm -C -S --size-sort "$ELF" | awk -v hot=$HOT_END 'strtonum("0x"$1) < hot && NF >= 4 { print strtonum("0x"$2), $1, substr($0, index($0, $4), 100) }' | tail -10 | sort -rn

@@ -171,7 +171,8 @@ pub struct Screen<'a> {
     pub power: main_screen::PowerInput,
     pub triggered: bool,
     pub trig_means: [i32; 2],
-    /// The Acquisition ETS state of the shadow's Hold (Shadow::ets_state; Off while Sample / Peak / HiRes).
+    /// The Acquisition ETS state of the take-run's Hold (TakeRunner::ets_state; Off while Sample /
+    /// Peak / HiRes).
     pub ets: scope_core::hold::EtsState,
     pub fft: FftShown,
     pub refs: refs::RefShown,
@@ -191,7 +192,7 @@ pub struct FftShown {
     pub cfg: Option<scope_core::fft::Fft>,
     /// The peak of the last finished run.
     pub peak: Option<RunPeak>,
-    /// The peak of each CH1+CH2 view trace (Shadow::fft_lane_peaks).
+    /// The peak of each CH1+CH2 view trace (TakeRunner::fft_lane_peaks).
     pub lanes: [Option<Peak>; 2],
     /// `fft_table`; None = the Peaks item is off.
     pub table: Option<LaneTable>,
@@ -330,7 +331,7 @@ fn scope_live<'a>(
 ) -> main_screen::MainView<'a> {
     let run = RunMarks { started: v.running, held, triggered: v.triggered };
     let mut inp = live_input(v.menu, v.user, (v.shown, v.split), run, v.power, v.trig_means);
-    // ETS chosen: the shadow's state (Off = not yet started: filling)
+    // ETS chosen: the take-run's state (Off = not yet started: filling)
     if inp.ets != scope_core::hold::EtsState::Off && v.ets != scope_core::hold::EtsState::Off {
         inp.ets = v.ets;
     }

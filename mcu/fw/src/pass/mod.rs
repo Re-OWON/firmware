@@ -52,7 +52,6 @@ pub(crate) mod scpi_link;
 )]
 pub(crate) mod screen;
 pub(crate) mod selfcal;
-pub(crate) mod shadow;
 #[cfg_attr(
     not(feature = "debug-cmds"),
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
@@ -65,5 +64,6 @@ pub(crate) mod shadow;
     )
 )]
 pub(crate) mod state;
+pub(crate) mod take_run;
 pub(crate) mod timers;
 pub(crate) mod usb_io;

@@ -363,7 +363,7 @@ pub fn boot_full_with_time() -> (UiList, u32, usize) {
     us += 200;
     take(&mut s);
     us += u64::from(TAKE_READY_US);
-    // the first shadow run's span upload and swap
+    // the first take run's span upload and swap
     let mut fu = FrameUpload::new();
     fu.start();
     {

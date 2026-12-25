@@ -1,5 +1,5 @@
 //! The MCU's own model of the FPGA composite picture (no progress bar), used by `trace_compare`
-//! (the screenshot trace check) and the console shadow render; the screenshot BMP itself comes
+//! (the screenshot trace check) and the console take-run render; the screenshot BMP itself comes
 //! from the FPGA read-back through 0x60-0x64.
 //! Rules = fpga/hds307s/compose (graticule stage 0, layers stage 4 `picture`) and
 //! the compose rows 'layers under the key', 'graticule', 'live spans':
@@ -106,7 +106,8 @@ pub(crate) fn channel_of(colour: u16) -> Option<usize> {
 
 /// The FPGA layers under the overlay key, as the fw set them.
 pub struct Layers<'a> {
-    /// The live spans per channel and plot column (fw/shadow Shadow::spans(); EMPTY = not drawn).
+    /// The live spans per channel and plot column (fw/take_run TakeRunner::spans(); EMPTY = not
+    /// drawn).
     pub spans: &'a [[Span; SPAN_COLS]; 2],
     /// The REF words per slot and plot column as uploaded (None = slot not shown; fw ref_io::ref_words_into_arena).
     pub refs: [Option<&'a [u16; scope_core::refwave::COLS]>; SLOTS],

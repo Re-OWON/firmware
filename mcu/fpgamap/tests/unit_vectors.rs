@@ -1,9 +1,11 @@
-//! Records captured on the device, replayed as host vectors (every shadow record + result kept as a Rust host vector).
-//! Each `vectors/fft_*.txt` holds the RAW record of an FFT view run on the device, its view rows and, per row, the
-//! device's own CH2 spans + marker (`OWN`) and the FPGA composite (`FPGA`, stored reference, not asserted). Test: the
-//! host MCU path (`rows::mcu_spectrum` cols + `rows::spans_of` = fw shadow.rs) == OWN exact per row for `EXPECT same`; `EXPECT diff`
-//! = a run of an older FFT core (before the current pass 1 exponents, radix-4 stages and Q31 products), checked within
-//! a tolerance (marker equal, spans within OLD_CORE_MAX_STEP, at most OLD_CORE_FAR columns more than one step off).
+//! Records captured on the device, replayed as host vectors (every take-run record + result kept as
+//! a Rust host vector). Each `vectors/fft_*.txt` holds the RAW record of an FFT view run on the
+//! device, its view rows and, per row, the device's own CH2 spans + marker (`OWN`) and the FPGA
+//! composite (`FPGA`, stored reference, not asserted). Test: the host MCU path
+//! (`rows::mcu_spectrum` cols + `rows::spans_of` = fw take_run.rs) == OWN exact per row for
+//! `EXPECT same`; `EXPECT diff` = a run of an older FFT core (before the current pass 1 exponents,
+//! radix-4 stages and Q31 products), checked within a tolerance (marker equal, spans within
+//! OLD_CORE_MAX_STEP, at most OLD_CORE_FAR columns more than one step off).
 use scope_core::fft::Window;
 
 use std::collections::HashMap;
@@ -207,8 +209,9 @@ fn pops_of(hex: &str) -> Vec<u16> {
         .collect()
 }
 
-/// The fw's own measure of a record (shadow.rs Purpose::Measure: Levels pass, then Timing on
-/// Thresholds::of) in the SHADOWM? own-field format (fw console_cmd/shadow.rs, without `fpga ..`).
+/// The fw's own measure of a record (take_run.rs Purpose::Measure: Levels pass, then Timing on
+/// Thresholds::of) in the SHADOWM? own-field format (fw console_cmd/take_run.rs, without
+/// `fpga ..`).
 fn own_measure(pops: &[u16]) -> String {
     use scope_core::meas_stream::{LevelHistogram, Thresholds, Timing};
     let mut lv = LevelHistogram::default();
@@ -238,7 +241,8 @@ fn own_measure(pops: &[u16]) -> String {
     out
 }
 
-/// The fw's own display spans of one lane (shadow.rs Purpose::Display: ColumnSpans over the display pops).
+/// The fw's own display spans of one lane (take_run.rs Purpose::Display: ColumnSpans over the
+/// display pops).
 fn own_spans(pops: &[u16], lane: usize, mode: scope_core::window::Mode) -> String {
     use scope_core::spans::{ColumnSpans, EMPTY, SPAN_COLS, Style};
     use scope_core::window::{COLS, Render};

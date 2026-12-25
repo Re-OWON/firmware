@@ -1,6 +1,6 @@
 //! The state of the acquisition engine (fpgamap::acquire) that the pure readers of a record need.
 
-/// The record generation and RUN/STOP state as the readers of the record need them (shadow loop,
+/// The record generation and RUN/STOP state as the readers of the record need them (take loop,
 /// CSV save, screen read-back, SCPI, the `start::*` window functions; `Acquire::record`). A copy,
 /// so a reader holds no borrow of the owner.
 #[derive(Clone, Copy, PartialEq, Debug)]

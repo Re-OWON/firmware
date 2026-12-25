@@ -78,7 +78,7 @@ Builds with `debug-cmds` only:
 | `XR <n>` | n reads that alternate registers 0xBE and 0x06, each compared with its first one | `%XR` `XR n <n> wrong <n> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt> [first <i> <got>]` |
 | `LOOP?` | pass times, stack reserve, sweep, USB and FPGA event counts | `%LOOP` `loop_stat.rs` `loop_status` |
 | `LOOP BINS?` | passes below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms and the rest | `%BINS` `BINS <12 x n>` |
-| `LOOP STEPS?`, `LOOP NS?` | slowest shadow poll in us / passes, per step tag; 18 = deferred FFT compute, 19 = span upload | `%STEPS` `STEPS <20 x us>`, `%NS` `NS <20 x n>` |
+| `LOOP STEPS?`, `LOOP NS?` | slowest take-run poll in us / passes, per step tag; 18 = deferred FFT compute, 19 = span upload | `%STEPS` `STEPS <20 x us>`, `%NS` `NS <20 x n>` |
 | `LOOP SUMS?` | summed time per step tag; `rd` / `cons` = FIFO reads / their consumers of the measure step | `%SUMS` `SUMS <20 x ms> \| rd <ms> cons <ms>` |
 | `LOOP STAGES?` | summed time and calls per stage of the pass | `%STAGES` `STAGES <name> <us>/<n> ..` |
 | `LOOP SWEEP?` | band sweeps of the screen | `%SWEEP` `loop_stat.rs` `sweep` |
@@ -123,20 +123,20 @@ Builds with `debug-cmds` only:
 | `PHASE SCAN` | scans again, then restarts the acquisition; a clean result is stored; refused while a held record would be lost | the `PHASE?` line, `%PHERR` `PHASE ERR <why>`, or `ERR PHASE SCAN <why>` (nothing done) |
 | `PHASE LOG? <page>` | records of the last scan, 12 per page | `%PLOG` `selfcal.rs` `plog` |
 | `PHASE <0..63>` | this phase until the next FPGA configuration | the `PHASE?` line, or `ERR PHASE no scope image` |
-| `SHADOW`, `SHADOW FFT <8\|16> <1\|2> <RECT\|HANN\|FLAT> [RAW]` | one shadow run on the held record, with the FFT; `RAW` keeps the input codes and computes nothing. Send `SHADOW LOOP 0` first: the loop starts its next run at once | `SHADOW started` or `ERR SHADOW <why>` |
+| `SHADOW`, `SHADOW FFT <8\|16> <1\|2> <RECT\|HANN\|FLAT> [RAW]` | one take run on the held record, with the FFT; `RAW` keeps the input codes and computes nothing. Send `SHADOW LOOP 0` first: the loop starts its next run at once | `SHADOW started` or `ERR SHADOW <why>` |
 | `SHADOW DEFER <0\|1\|2>` | deferred FFT compute: off, a step per pass while the next FFT is wanted, a step per pass only when overdue | `SHADOW DEFER <n>` |
 | `SHADOW SPREAD <us>` | run time between two deferred compute steps | `SHADOW SPREAD <us>` |
 | `SHADOW CHAIN`, `SHADOW CHAIN <0\|1>` | 1 = a second compute step in a pass that has room | `SHADOW CHAIN <0\|1>` |
 | `SHADOW DEPTH <0\|8192\|16384>` | record depth in samples, 0 = the menu's; restarts the acquisition | `SHADOW DEPTH <samples> started <0\|1>` or `ERR SHADOW DEPTH read-out busy` |
-| `SHADOW LOOP 0`, `SHADOW LOOP 1`, `SHADOW LOOP FFT <8\|16> <1\|2> <RECT\|HANN\|FLAT>` | shadow runs back to back, on from boot: they give the traces and the measurements | `SHADOW LOOP <on\|off>` |
+| `SHADOW LOOP 0`, `SHADOW LOOP 1`, `SHADOW LOOP FFT <8\|16> <1\|2> <RECT\|HANN\|FLAT>` | take runs back to back, on from boot: they give the traces and the measurements | `SHADOW LOOP <on\|off>` |
 | `SHADOW LOOP END` | the run in flight finishes, then the loop is off | `SHADOW LOOP end` |
-| `SHADOW LOOP?` | counters of the loop; `waiting` = takes without a trigger event, not failed ones | `%SLOOP` `shadow.rs` `loop_status` |
+| `SHADOW LOOP?` | counters of the loop; `waiting` = takes without a trigger event, not failed ones | `%SLOOP` `take_run.rs` `loop_status` |
 | `DECODE?` | the decode job and its first entries | `%DECODE` `held.rs` `decode_status` |
 | `MASK?` | Hold mode, Mask counts | `%MASK` `held.rs` `mask_status` |
 | `ETS?` | ETS bins, fed and rejected records | `%ETS` `held.rs` `ets_status` |
-| `SHADOW?` | the last run; a finished one is compared with the glass | `SHADOW <idle\|running\|waiting\|stale>`, `SHADOW failed <why>`, or `%SHCMP` `shadow.rs` `compare` |
-| `SHADOWM? <ch>` | raw measure results of the newest finished run | `%SHM` `shadow.rs` `meas`, or `SHADOWM <ch> -` |
-| `SHADOWM? <ch> stats <0\|1>` | statistics of the chosen measure types, three per page | `%SHMS` `shadow.rs` `meas_stats` |
+| `SHADOW?` | the last run; a finished one is compared with the glass | `SHADOW <idle\|running\|waiting\|stale>`, `SHADOW failed <why>`, or `%SHCMP` `take_run.rs` `compare` |
+| `SHADOWM? <ch>` | raw measure results of the newest finished run | `%SHM` `take_run.rs` `meas`, or `SHADOWM <ch> -` |
+| `SHADOWM? <ch> stats <0\|1>` | statistics of the chosen measure types, three per page | `%SHMS` `take_run.rs` `meas_stats` |
 | `RDUMP? <ch> H`, `RDUMP? <ch> W`, `RDUMP? <ch> R <p>`, `RDUMP? <ch> D <p>` | a new take of the held record per call: header, written part, 128 codes of the record / of the display window | `record.rs` `dump_header`, `dump_written`, `dump_page`, or `ERR RDUMP <why>` |
 | `RTAKE? <1\|2\|12> <reps>` | 1 to 4 takes of the whole record; `same` = takes equal to the first | `record.rs` `rtake`, or `ERR RTAKE <why>` |
 | `SREAD? <sector> <page>` | 128 bytes of the USB drive's flash. The CRC-32 stands last: a cut line fails it | `SREAD s <sector> p <page> n 128 <hex> crc <hex8>` or `ERR SREAD <why>` |

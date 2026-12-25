@@ -504,7 +504,8 @@ fn measure_f1_auto_f2_cursor() {
     assert_eq!(m.current().map(|(d, _)| d.name), Some(CURSOR.name));
 }
 
-/// The FFT view the app's shadow view config holds (the harness keeps the whole view, never a rebuild from the options).
+/// The FFT view the app's take-run view config holds (the harness keeps the whole view, never a
+/// rebuild from the options).
 fn view(m: &Menu) -> scope_core::fft::Fft {
     m.fft
 }
@@ -2027,7 +2028,8 @@ fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
 }
 
 /// HOR page 2 F3 = Hold Normal / Average / Envelope / Persist / Mask, runtime only: each press steps
-/// the option (a redraw; the fw reads it at every shadow start), the slot shows it, the saved values do not change.
+/// the option (a redraw; the fw reads it at every take-run start), the slot shows it, the saved
+/// values do not change.
 #[test]
 fn hor_page2_hold_steps_the_mode() {
     let mut m = Menu::new();
@@ -3689,7 +3691,7 @@ fn math_lpf_options_and_the_cutoff_item() {
         assert_eq!(m.user.math_cutoff(), want);
     }
     m.key(Key::F1, 50);
-    assert_eq!(m.user.math_packed(), 5 | 1 << 4, "option + cutoff for the shadow");
+    assert_eq!(m.user.math_packed(), 5 | 1 << 4, "option + cutoff for the take_run");
     assert_eq!(m.user.math(), 5, "the option itself is unchanged by the cutoff");
     m.user.set_math(0);
     assert_eq!(m.user.math_packed(), 0, "Off carries no cutoff");

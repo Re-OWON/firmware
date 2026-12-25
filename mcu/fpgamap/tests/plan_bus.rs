@@ -39,7 +39,7 @@ impl Traffic {
     /// Runs `plan` to its end; `part` is the written part of its record, known at the first READY.
     fn run(&mut self, mut plan: Plan, acq: &Acq, part: Partial) {
         let (mut bus, readout) = (RegFile::default(), ReadOut::new());
-        let mut claim = readout.claim(Holder::Shadow).expect("a free read-out");
+        let mut claim = readout.claim(Holder::TakeRun).expect("a free read-out");
         let mut placed = false;
         for _ in 0..20_000 {
             let step = plan.current();

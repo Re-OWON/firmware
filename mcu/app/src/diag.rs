@@ -1,9 +1,10 @@
-//! Main-loop diagnostics read by the console: the shadow step times and pass stages of `LOOP ..?`, the
-//! stack high-water mark (target: free >= 8192 B above the MPU guard under save + USB + SCPI) and
-//! the painted-stack scan. Pure logic (host tests in loop_gate_tests.rs, loop_runner_tests.rs and the
-//! inline stage_tests); the fw main loop records and scans the painted stack. The crash record is crash_record.rs.
+//! Main-loop diagnostics read by the console: the take-run step times and pass stages of
+//! `LOOP ..?`, the stack high-water mark (target: free >= 8192 B above the MPU guard under save +
+//! USB + SCPI) and the painted-stack scan. Pure logic (host tests in loop_gate_tests.rs,
+//! loop_runner_tests.rs and the inline stage_tests); the fw main loop records and scans the painted
+//! stack. The crash record is crash_record.rs.
 
-use fpgamap::shadow::StepTag;
+use fpgamap::take_run::StepTag;
 
 /// cortex-m-rt `paint-stack` value (STACK_PAINT_VALUE): the reset handler fills `_stack_end`..`_stack_start` with it.
 pub const PAINT: u32 = 0xCCCC_CCCC;
@@ -11,9 +12,10 @@ pub const PAINT: u32 = 0xCCCC_CCCC;
 /// Entries of the statistics per step tag (LOOP STEPS / NS / SUMS).
 pub const STEP_TAGS: usize = StepTag::COUNT;
 
-/// Shadow step time statistics per step tag (fw: plan steps, the deferred FFT compute, the span upload), read by
-/// `LOOP?` (slowest step + its tag), `LOOP STEPS` (max per tag), `LOOP NS` (count), `LOOP SUMS` (sum).
-/// Display only: the scheduler decides with its own estimate (shadow_loop::StepCosts).
+/// TakeRunner step time statistics per step tag (fw: plan steps, the deferred FFT compute, the span
+/// upload), read by `LOOP?` (slowest step + its tag), `LOOP STEPS` (max per tag), `LOOP NS`
+/// (count), `LOOP SUMS` (sum). Display only: the scheduler decides with its own estimate
+/// (take_loop::StepCosts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepStats {
     pub max_us: u32,
@@ -62,8 +64,9 @@ impl Default for StepStats {
 }
 
 /// The stages of one main-loop pass (fw main.rs `main_pass`, in call order), each with own cycle sums (`LOOP STAGES?`).
-/// The stage tells which part holds the non-shadow pass time. The host text names (a unit script's
-/// `STAGE_NAMES`) follow this order: power keys timed meas events tasks upoll cons usvc shadow ures menu files draw.
+/// The stage tells which part holds the non-take-run pass time. The host text names (a unit
+/// script's `STAGE_NAMES`) follow this order: power keys timed meas events tasks upoll cons usvc
+/// take-run ures menu files draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Stage {
@@ -76,7 +79,7 @@ pub enum Stage {
     UsbPoll,
     Console,
     UsbService,
-    Shadow,
+    TakeRun,
     UsbResume,
     MenuAct,
     Files,
@@ -149,7 +152,7 @@ mod stage_tests {
         assert_eq!(s.n[Stage::Power as usize], 2);
         assert_eq!((s.sum_cyc[Stage::Keys as usize], s.n[Stage::Keys as usize]), (240, 1));
         assert_eq!((s.sum_cyc[Stage::Draw as usize], s.n[Stage::Draw as usize]), (12_000, 1));
-        assert_eq!((s.sum_cyc[Stage::Shadow as usize], s.n[Stage::Shadow as usize]), (0, 0));
+        assert_eq!((s.sum_cyc[Stage::TakeRun as usize], s.n[Stage::TakeRun as usize]), (0, 0));
         let us = s.us_n(120);
         assert_eq!((us[0], us[1], us[STAGES - 1]), ((3, 2), (2, 1), (100, 1)));
     }
@@ -158,8 +161,8 @@ mod stage_tests {
     fn lap_across_the_counter_wrap_and_u32_overflow() {
         let mut s = StageStats::new();
         let mut prev = u32::MAX - 59;
-        s.lap(Stage::Shadow, &mut prev, 60); // 120 cycles across the wrap
-        assert_eq!(s.sum_cyc[Stage::Shadow as usize], 120);
+        s.lap(Stage::TakeRun, &mut prev, 60); // 120 cycles across the wrap
+        assert_eq!(s.sum_cyc[Stage::TakeRun as usize], 120);
         // sums past u32: 3 x 0xF000_0000 cycles stay exact in u64; the us value caps at u32::MAX
         for _ in 0..3 {
             let mut p = 0u32;

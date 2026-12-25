@@ -1,9 +1,10 @@
 //!  (RAM review): the display hold of the span frame, HOR menu page 2 F3 "Hold": Normal / Average /
 //! Envelope / Persist; Mask (a pass/fail test of the running frames against a band). Pure (no bus): the
-//! shadow run's finished frame (fpgamap::shadow, before `FrameUpload::finished`) goes through `Hold::apply`, which
-//! updates the per-column state from it and writes the held view back into the same frame (edited in place: no frame
-//! copy on the stack). Measurements keep reading the raw record; only the displayed column spans are held (lane 1 =
-//! CH2, the Math or the FFT trace, as drawn).
+//! take run's finished frame (fpgamap::take_run, before `FrameUpload::finished`) goes through
+//! `Hold::apply`, which updates the per-column state from it and writes the held view back into the
+//! same frame (edited in place: no frame copy on the stack). Measurements keep reading the raw
+//! record; only the displayed column spans are held (lane 1 = CH2, the Math or the FFT trace, as
+//! drawn).
 //!
 //! Storage: ONE buffer of 2 lanes x 300 words (2400 B) whose words are per-mode views of the same bytes:
 //!  - Average: {top, bottom} as i16 in 1/64 row (`avg_word`), recursion weight 1/16;
@@ -253,7 +254,7 @@ pub struct MaskCounts {
     pub failed: u32,
 }
 
-/// The hold state (`fpgamap::shadow::ShadowBufs::hold`): 2400 B of words + the tags below.
+/// The hold state (`fpgamap::take_run::TakeRunBufs::hold`): 2400 B of words + the tags below.
 pub struct Hold {
     lane0: [u32; SPAN_COLS],
     /// Lane 1's half: hold words, or (`Lane1Words::Trend`) the Trend ring as i32 bit patterns
@@ -279,9 +280,10 @@ impl Hold {
         }
     }
 
-    /// `Hold::new()` written in place at `p` (fpgamap ShadowBufs::init): the 2 x 1200 B lanes are zeroed in place and
-    /// the other fields written one by one, so no 2.4 KB temporary lands on the caller's stack (the
-    /// value write made fw init_bufs a 2400 B frame, stack_frames limit 1024 B).
+    /// `Hold::new()` written in place at `p` (fpgamap TakeRunBufs::init): the 2 x 1200 B lanes are
+    /// zeroed in place and the other fields written one by one, so no 2.4 KB temporary lands on the
+    /// caller's stack (the value write made fw init_bufs a 2400 B frame, stack_frames limit 1024
+    /// B).
     ///
     /// # Safety
     /// `p` is valid for writes and aligned for `Hold`; afterwards it holds a `Hold` equal to `Hold::new()`.
@@ -308,9 +310,10 @@ impl Hold {
         self.tags.mode
     }
 
-    /// The menu's mode (every shadow start): a change resets the state. entering Mask zeroes the counts and
-    /// takes the band from the Envelope union (Envelope fed: in place, the union's setup key kept), else from the
-    /// next fed frame (`apply`); while a Setup change's "Mask off" is not taken, Mask is not entered again.
+    /// The menu's mode (every take-run start): a change resets the state. entering Mask zeroes the
+    /// counts and takes the band from the Envelope union (Envelope fed: in place, the union's setup
+    /// key kept), else from the next fed frame (`apply`); while a Setup change's "Mask off" is not
+    /// taken, Mask is not entered again.
     pub fn set_mode(&mut self, mode: HoldMode) {
         if mode == self.tags.mode || (mode == HoldMode::Mask && self.tags.mask_off) {
             return;
@@ -336,7 +339,7 @@ impl Hold {
         core::mem::take(&mut self.tags.mask_off)
     }
 
-    /// On fail = Stop (every shadow start / measure tick from the menu).
+    /// On fail = Stop (every take-run start / measure tick from the menu).
     pub fn set_on_fail_stop(&mut self, stop: bool) {
         self.tags.stop_on_fail = stop;
     }

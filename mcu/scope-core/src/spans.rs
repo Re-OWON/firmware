@@ -106,7 +106,7 @@ pub struct ColumnSpans<'a> {
 
 /// The binning position of a `ColumnSpans` after the points pushed so far (`pos`; `kept` continues
 /// there): a window drawn over several calls (fpgamap spans::display_math_piece, a Math display
-/// read in plan steps). 14 B, kept in the shadow run.
+/// read in plan steps). 14 B, kept in the take run.
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnPos {
     acc: u16,

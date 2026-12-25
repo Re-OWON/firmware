@@ -7,19 +7,21 @@
 //!
 //! The table (`ROWS`, one row per requester, the sites named in its comments; "refuses" = the claim fails while that
 //! holder holds; "preempts" = the caller aborts that holder first, then claims, as the key / SCPI paths did with
-//! `Shadow::abort`; a claim made while a preempted holder still holds fails like a refusal). Derived from the ad-hoc
-//! exclusion the sites had; host test `table_rows` writes every row out.
+//! `TakeRunner::abort`; a claim made while a preempted holder still holds fails like a refusal).
+//! Derived from the ad-hoc exclusion the sites had; host test `table_rows` writes every row out.
 //!
 //! A holder never claims twice at once (its own bit set: refused). `Scan` claims around the phase choice of a start
 //! (fw acquire.rs `Acquire::start`: the takes of `phase::measure`); its entries also query the gate (`refusing`) first
-//! and preempt the shadow before the restart. The window buffer (`Claim::codes`) belongs to Screen and Csv only; the table makes the
-//! two refuse each other (host test `window_users_exclude_each_other`). What each holder uses is in
-//! `uses`; the build fails when two that share something may hold at once.
+//! and preempt the take-run before the restart. The window buffer (`Claim::codes`) belongs to
+//! Screen and Csv only; the table makes the two refuse each other (host test
+//! `window_users_exclude_each_other`). What each holder uses is in `uses`; the build fails when two
+//! that share something may hold at once.
 //!
-//! The shadow loop (on from boot) ends a run and starts the next one in the same pass, also on a held
-//! record, so a ShadowLoop claim is held at every console dispatch: a Console that it refused got `read-out busy` for
-//! as long as the loop ran (unit: minutes, in RUN and STOP). Console now preempts the loop run as the SCPI screen
-//! read-out does (`claim_preempting`); a console SHADOW single run (`Shadow`) ends by itself and still refuses.
+//! The take loop (on from boot) ends a run and starts the next one in the same pass, also on a held
+//! record, so a TakeLoop claim is held at every console dispatch: a Console that it refused got
+//! `read-out busy` for as long as the loop ran (unit: minutes, in RUN and STOP). Console now
+//! preempts the loop run as the SCPI screen read-out does (`claim_preempting`); a console SHADOW
+//! single run (`TakeRun`) ends by itself and still refuses.
 
 use core::cell::{Cell, UnsafeCell};
 
@@ -31,8 +33,8 @@ pub enum Holder {
     Csv,
     Shot,
     RefSave,
-    Shadow,
-    ShadowLoop,
+    TakeRun,
+    TakeLoop,
     Console,
     Scan,
 }
@@ -43,8 +45,8 @@ pub const HOLDERS: [Holder; 8] = [
     Holder::Csv,
     Holder::Shot,
     Holder::RefSave,
-    Holder::Shadow,
-    Holder::ShadowLoop,
+    Holder::TakeRun,
+    Holder::TakeLoop,
     Holder::Console,
     Holder::Scan,
 ];
@@ -86,21 +88,21 @@ const ROWS: [Row; 8] = {
     use Holder::*;
     [
         // SCPI CHn? (usb_io, remote_facts csv flag)
-        row(Screen, &[Csv], &[Shadow, ShadowLoop]),
+        row(Screen, &[Csv], &[TakeRun, TakeLoop]),
         // CSV save (keys.rs, csv_io::request)
-        row(Csv, &[Screen, Csv], &[Shadow, ShadowLoop]),
+        row(Csv, &[Screen, Csv], &[TakeRun, TakeLoop]),
         // SHOT save (keys.rs, screen.rs)
         row(Shot, &[Shot, Csv], &[]),
         // REF save waiting (ref_io)
         row(RefSave, &[], &[]),
         // console SHADOW start / key run
-        row(Shadow, &[Screen, Csv], &[Shadow, ShadowLoop]),
+        row(TakeRun, &[Screen, Csv], &[TakeRun, TakeLoop]),
         // loop run (usb_io retry)
-        row(ShadowLoop, &[Shadow, ShadowLoop, Screen, Csv, RefSave], &[]),
+        row(TakeLoop, &[TakeRun, TakeLoop, Screen, Csv, RefSave], &[]),
         // RTAKE / RDUMP / SHADOW DEPTH
-        row(Console, &[Screen, Csv, Shadow], &[ShadowLoop]),
+        row(Console, &[Screen, Csv, TakeRun], &[TakeLoop]),
         // PHASE SCAN / RELOAD / Self-cal Done
-        row(Scan, &[Screen, Csv, Shot], &[Shadow, ShadowLoop]),
+        row(Scan, &[Screen, Csv, Shot], &[TakeRun, TakeLoop]),
     ]
 };
 
@@ -141,7 +143,7 @@ const fn uses(h: Holder) -> Uses {
         Holder::Shot => Uses { readback_rows: true, ..NOTHING },
         // its claim only keeps the loop from a new run (files refs.rs `PendingSave`)
         Holder::RefSave => NOTHING,
-        Holder::Shadow | Holder::ShadowLoop | Holder::Console => RECORD,
+        Holder::TakeRun | Holder::TakeLoop | Holder::Console => RECORD,
         // a RELOAD behind the same gate configures the FPGA anew, which ends a read-back too
         Holder::Scan => Uses { readback_rows: true, ..RECORD },
     }
@@ -159,7 +161,7 @@ const HELD_WITHIN_ONE_CALL: &[Holder] = &[Holder::Console, Holder::Scan];
 
 /// Two holders with a common resource refuse or preempt each other, in both directions, or the
 /// build fails. The window codes know no exception (`Claim::codes` relies on it); an exception that
-/// no row needs fails too. A row may refuse more (Shot under Csv, ShadowLoop under RefSave).
+/// no row needs fails too. A row may refuse more (Shot under Csv, TakeLoop under RefSave).
 const _: () = {
     let mut needed = 0;
     let mut pair = 0;
@@ -234,8 +236,8 @@ impl ReadOut {
     }
 
     /// Claim for `holder` after the holder it preempts (`preempts`) is aborted by `abort` (the caller drops that claim,
-    /// e.g. fw `Shadow::abort` for a loop run); Err(the first holder in the way: a refuser, a preempted one `abort`
-    /// left holding, or `holder` itself) for the busy reply.
+    /// e.g. fw `TakeRunner::abort` for a loop run); Err(the first holder in the way: a refuser, a
+    /// preempted one `abort` left holding, or `holder` itself) for the busy reply.
     pub fn claim_preempting(
         &self,
         holder: Holder,
@@ -353,15 +355,15 @@ mod tests {
         assert_eq!(of(Csv, Rule::Refuse), [Screen, Csv]);
         assert_eq!(of(Shot, Rule::Refuse), [Csv, Shot]);
         assert_eq!(of(RefSave, Rule::Refuse), []);
-        assert_eq!(of(Shadow, Rule::Refuse), [Screen, Csv]);
-        assert_eq!(of(ShadowLoop, Rule::Refuse), [Screen, Csv, RefSave, Shadow, ShadowLoop]);
-        assert_eq!(of(Console, Rule::Refuse), [Screen, Csv, Shadow]);
-        assert_eq!(of(Console, Rule::Preempt), [ShadowLoop]);
+        assert_eq!(of(TakeRun, Rule::Refuse), [Screen, Csv]);
+        assert_eq!(of(TakeLoop, Rule::Refuse), [Screen, Csv, RefSave, TakeRun, TakeLoop]);
+        assert_eq!(of(Console, Rule::Refuse), [Screen, Csv, TakeRun]);
+        assert_eq!(of(Console, Rule::Preempt), [TakeLoop]);
         assert_eq!(of(Scan, Rule::Refuse), [Screen, Csv, Shot]);
-        for r in [Screen, Csv, Shadow, Scan] {
-            assert_eq!(of(r, Rule::Preempt), [Shadow, ShadowLoop], "{r:?}");
+        for r in [Screen, Csv, TakeRun, Scan] {
+            assert_eq!(of(r, Rule::Preempt), [TakeRun, TakeLoop], "{r:?}");
         }
-        for r in [Shot, RefSave, ShadowLoop] {
+        for r in [Shot, RefSave, TakeLoop] {
             assert!(of(r, Rule::Preempt).is_empty(), "{r:?}");
         }
     }
@@ -381,33 +383,35 @@ mod tests {
         assert_eq!(s.view(2), [7, -3]);
     }
 
-    /// The shadow loop starts its next run in the pass its last one ended, so a loop claim is held at
+    /// The take loop starts its next run in the pass its last one ended, so a loop claim is held at
     /// every console dispatch. The console read-out (fw console_cmd record.rs `record_dump`) preempts it and gets the
-    /// read-out; before, `ShadowLoop` refused `Console` and RDUMP? answered `read-out busy` for as long as the loop ran.
+    /// read-out; before, `TakeLoop` refused `Console` and RDUMP? answered `read-out busy` for as
+    /// long as the loop ran.
     #[test]
     fn console_read_out_preempts_the_running_loop() {
         use core::cell::RefCell;
         let ro = leaked();
-        // the loop run of the pass (pass/shadow.rs pass_usb_loop_run: start after every ended run)
+        // the loop run of the pass (pass/take_run.rs pass_usb_loop_run: start after every ended
+        // run)
         let run: RefCell<Option<Claim<'static>>> = RefCell::new(None);
         for pass in 0..3 {
-            *run.borrow_mut() = Some(ro.claim(Holder::ShadowLoop).expect("the loop restarts"));
+            *run.borrow_mut() = Some(ro.claim(Holder::TakeLoop).expect("the loop restarts"));
             // the console dispatch of this pass
             let mut aborted = None;
             let got = ro.claim_preempting(Holder::Console, |h| {
                 aborted = Some(h);
-                *run.borrow_mut() = None; // Shadow::abort drops the run's claim
+                *run.borrow_mut() = None; // TakeRunner::abort drops the run's claim
             });
             assert_eq!(
                 got.as_ref().map(Claim::holder),
                 Ok(Holder::Console),
                 "pass {pass}: RDUMP? gets the read-out"
             );
-            assert_eq!(aborted, Some(Holder::ShadowLoop));
+            assert_eq!(aborted, Some(Holder::TakeLoop));
             assert!(run.borrow().is_none(), "the loop run was aborted");
         }
         // a console SHADOW single run and the window users still refuse, named for the busy reply; nothing aborted
-        for held in [Holder::Shadow, Holder::Screen, Holder::Csv] {
+        for held in [Holder::TakeRun, Holder::Screen, Holder::Csv] {
             let ro = ReadOut::new();
             let _h = ro.claim(held).unwrap();
             assert_eq!(
@@ -417,8 +421,8 @@ mod tests {
         }
         // an abort that leaves the loop holding: busy, named
         let ro = ReadOut::new();
-        let _loop = ro.claim(Holder::ShadowLoop).unwrap();
-        assert_eq!(ro.claim_preempting(Holder::Console, |_| {}).err(), Some(Holder::ShadowLoop));
+        let _loop = ro.claim(Holder::TakeLoop).unwrap();
+        assert_eq!(ro.claim_preempting(Holder::Console, |_| {}).err(), Some(Holder::TakeLoop));
     }
 
     #[test]

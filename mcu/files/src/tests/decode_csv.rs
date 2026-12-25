@@ -1,6 +1,7 @@
 //! Host tests of the decode event list export (decode_csv::DecodeCsvIo): a held 64K UART record listed page by page
-//! (one re-decode per page, the job fed by the test as the fw's shadow passes do), the file against the frames the
-//! generator wrote, the pages' seams (the carried line), refusals, and a record that changes during the export.
+//! (one re-decode per page, the job fed by the test as the fw's take-run passes do), the file
+//! against the frames the generator wrote, the pages' seams (the carried line), refusals, and a
+//! record that changes during the export.
 use super::*;
 use crate::decode_csv::{DecodeCsvIo, NAME, ROW};
 use scope_core::acq::Depth;
@@ -71,7 +72,7 @@ fn job(rec: &[u16]) -> DecodeJob {
     j
 }
 
-/// Passes of the export (the job fed between them, as the shadow does) until it ends.
+/// Passes of the export (the job fed between them, as the take-run does) until it ends.
 fn export(
     io: &mut DecodeCsvIo,
     d: &mut Ram,
@@ -146,7 +147,7 @@ fn another_record_of_the_same_shape_ends_the_export() {
         if let Some(o) = io.poll(&mut d, &mut j, ms) {
             break o;
         }
-        // the shadow loop follows the shown record: another one from the 11th pass on
+        // the take loop follows the shown record: another one from the 11th pass on
         feed(&mut j, Some(if ms > 10 { next } else { key() }), &rec);
     };
     assert_eq!((o.note, o.name), (FileResult::NoData, NAME));

@@ -3,7 +3,7 @@ name = "fpgamap"
 version.workspace = true
 edition.workspace = true
 publish = false
-description = "The sequences over the FPGA register bus (`regs::Bus`, docs/46) of the HDS307S app: acquisition start / stop / take, window + front-end writes, generator, events, phase scan, SPI1 image, shadow step machine, span upload, CSV; the model and pure analysis are in scope-core (re-exported here); no_std. Host tests: cargo test -p fpgamap --target x86_64-unknown-linux-gnu"
+description = "The sequences over the FPGA register bus (`regs::Bus`, docs/46) of the HDS307S app: acquisition start / stop / take, window + front-end writes, generator, events, phase scan, SPI1 image, take-run step machine, span upload, CSV; the model and pure analysis are in scope-core (re-exported here); no_std. Host tests: cargo test -p fpgamap --target x86_64-unknown-linux-gnu"
 
 [dependencies]
 regs = { path = "../regs" }
@@ -12,7 +12,7 @@ scope-core = { path = "../scope-core" }
 fpga-model = { path = "../fpga-model", optional = true }
 
 [dev-dependencies]
-# only the shadow tests use it (shadow_tests.rs)
+# only the take-run tests use it (take_run_tests.rs)
 libm = "0.2.16"
 recorded = { path = "../testdata/recorded" }
 fpga-model = { path = "../fpga-model" }
@@ -21,8 +21,8 @@ scope-core = { path = "../scope-core", features = ["test-support"] }
 [features]
 # the test helpers of scope-core for the files tests, never in the fw
 test-support = ["scope-core/test-support"]
-# what only the console debug commands need (shadow/debug_reads.rs, RAW FFT runs, the counters of
-# shadow/step_times.rs); hds307s-fw forwards its own debug-cmds
+# what only the console debug commands need (take_run/debug_reads.rs, RAW FFT runs, the counters of
+# take_run/step_times.rs); hds307s-fw forwards its own debug-cmds
 debug-cmds = ["scope-core/debug-cmds"]
 # spans::upload's test model of the FPGA span port (span_port.rs, a fpga-model behaviour); enabled by the ui
 # dev-dependency, never in the fw (the fw build has no fpga-model)

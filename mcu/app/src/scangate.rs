@@ -3,8 +3,9 @@
 //! inside the main-loop pass and restart the acquisition. That must not run under a read-out that waits for the record
 //! (SCPI CHn? screen wait, CSV file save), under a running flash screenshot (it owns the 0x60-0x64 read-back; a scan
 //! clears its hold, and RELOAD reloads the FPGA under it), or over a held record (the scan restart would lose it).
-//! The shadow loop is NOT an input: a scan preempts a running shadow run (fw: `shadow.abort`), because the loop is on by
-//! default and the scan would otherwise be unreachable. Pure logic (host tests in loop_gate_tests.rs).
+//! The take loop is NOT an input: a scan preempts a running take run (fw: `take_run.abort`),
+//! because the loop is on by default and the scan would otherwise be unreachable. Pure logic (host
+//! tests in loop_gate_tests.rs).
 
 /// Which scan path asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

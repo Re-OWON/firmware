@@ -66,7 +66,7 @@ pub(super) fn console_screen(
             let state = FrameState {
                 view: screen_view!(ui, acq, power, files),
                 progress: task_percent(acq.app.selfcal(), files, &usb.disk, acq.acquire.readout()),
-                shadow: &acq.shadow,
+                take_run: &acq.take_run,
             };
             let link = held_usb!(usb, hw);
             let glass = Glass {
@@ -220,11 +220,11 @@ impl<'a> FramePump<'a> {
 /// FRAME?: the queued console replies first, then per band: draw it (`draw` = draw_screen of this
 /// pass's state, the sweep finished by the caller) and send its 8 `F` rows; then the 12 `S` lines
 /// of `spans` and the 6 `S 3` lines of `lane2` (the last trace frame written to the span port,
-/// shadow::Shadow::shown_spans via FrameState::shadow) and the end line (`end` = progress percent,
-/// shown REF mask, S lines complete = Shadow::shown_all_valid; its rows and sum are set here). Nothing else of the main loop runs
-/// in between. A stall ends it with Err(row) (row = the F row in flight, 0 = while the queued
-/// replies drain, 240 = during the S / end lines): the caller replies `FRAME abort <row>`
-/// (cut_reply).
+/// take_run::TakeRunner::shown_spans via FrameState::take_run) and the end line (`end` = progress
+/// percent, shown REF mask, S lines complete = TakeRunner::shown_all_valid; its rows and sum are
+/// set here). Nothing else of the main loop runs in between. A stall ends it with Err(row) (row =
+/// the F row in flight, 0 = while the queued replies drain, 240 = during the S / end lines): the
+/// caller replies `FRAME abort <row>` (cut_reply).
 // Cold (console only): own section, out of the fast-flash main loop.
 #[inline(never)]
 pub(crate) fn frame_dump(
@@ -240,7 +240,7 @@ pub(crate) fn frame_dump(
     if !drain_queued(&mut pump, cdc_tx) {
         return Err(0);
     }
-    // `S 0` / `S 1` = the two span lanes, `S 3` = span lane 2 (Shadow::shown_lane2)
+    // `S 0` / `S 1` = the two span lanes, `S 3` = span lane 2 (TakeRunner::shown_lane2)
     fpgamap::glass::frame_dump::send_lines(
         &mut FrameBands { frame, draw, pump },
         [&spans[0], &spans[1], lane2],
@@ -366,13 +366,13 @@ pub(crate) fn frame_command(
         sum: 0,  // filled by frame_dump
         progress: s.progress,
         refs: s.view.screen.refs.mask(),
-        lanes_valid: s.shadow.shown_all_valid(),
+        lanes_valid: s.take_run.shown_all_valid(),
     };
     let r = frame_dump(
         frame,
         &mut draw,
-        s.shadow.shown_spans(),
-        s.shadow.shown_lane2(),
+        s.take_run.shown_spans(),
+        s.take_run.shown_lane2(),
         end,
         cdc_tx,
         usb,

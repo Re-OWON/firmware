@@ -1,7 +1,8 @@
-//! Console domain handler: paged shadow / FFT dumps (cold: memory.x slow block by module pattern).
-//! The reply text is `console::reply::pages` (plain values in, text pinned by the host tests there).
+//! Console domain handler: paged take-run / FFT dumps (cold: memory.x slow block by module
+//! pattern). The reply text is `console::reply::pages` (plain values in, text pinned by the host
+//! tests there).
 use crate::pass::state::AcqState;
-use crate::shadow;
+use crate::take_run;
 use console::reply::pages as reply;
 use console::{Line, PageCmd};
 use scope_core::take::{FftSource, FftTake};
@@ -9,8 +10,8 @@ use scope_core::take::{FftSource, FftTake};
 const _: () = assert!(reply::SPAN_PAGE_COLS * 30 == scope_core::spans::SPAN_COLS);
 const _: () = assert!(reply::FFT_PAGE_COLS * 10 == scope_core::fft_mcu::COLUMNS);
 
-/// Console lines of the paged shadow dumps of the shown run: spans (SHADOWS?), seen (SHADOWC?), raw FFT input (SHADOWR?),
-/// FFT result (SHADOWF?).
+/// Console lines of the paged take-run dumps of the shown run: spans (SHADOWS?), seen (SHADOWC?),
+/// raw FFT input (SHADOWR?), FFT result (SHADOWF?).
 #[inline(never)]
 pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
     // the plot columns of a page: lane A top / bottom, lane B top / bottom
@@ -26,7 +27,7 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
         PageCmd::Spans(page) => {
             // B3: only the finished run of the shown record
             match acq
-                .shadow
+                .take_run
                 .current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record())
                 .map(|c| c.1)
             {
@@ -35,16 +36,16 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
                     "SHADOWS",
                     gen,
                     page,
-                    &page_cols(&[&acq.shadow.spans()[0], &acq.shadow.spans()[1]], page),
+                    &page_cols(&[&acq.take_run.spans()[0], &acq.take_run.spans()[1]], page),
                 )),
             }
         }
         PageCmd::Seen(page) => {
-            // only the last SHADOW? compare of the shown record (cleared by a shadow start)
+            // only the last SHADOW? compare of the shown record (cleared by a take-run start)
             match acq
-                .shadow
+                .take_run
                 .current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record())
-                .and_then(|c| acq.shadow.seen(c.1).map(|sp| (c.1, sp)))
+                .and_then(|c| acq.take_run.seen(c.1).map(|sp| (c.1, sp)))
             {
                 None => out.say(reply::none("SHADOWC")),
                 Some((gen, sp)) => {
@@ -66,9 +67,11 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
 #[inline(never)]
 fn raw_page(out: &mut Line, page: u8, acq: &AcqState) {
     // B3: only the finished RAW run of the shown record
-    let gen =
-        acq.shadow.current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record()).map(|c| c.1);
-    match gen.zip(acq.shadow.raw_page(page as usize)) {
+    let gen = acq
+        .take_run
+        .current(acq.app.acq_setup().as_ref(), acq.acquire.engine.record())
+        .map(|c| c.1);
+    match gen.zip(acq.take_run.raw_page(page as usize)) {
         None => out.say(reply::none("SHADOWR")),
         Some((g, codes)) => out.say(reply::raw(g, page, &codes)),
     }
@@ -80,11 +83,11 @@ fn raw_page(out: &mut Line, page: u8, acq: &AcqState) {
 fn fft_page(out: &mut Line, page: Option<u8>, acq: &AcqState) {
     let (setup, rec) = (acq.app.acq_setup(), acq.acquire.engine.record());
     let Some(page) = page else {
-        return fft_summary_reply(out, acq.shadow.latest_fft(setup.as_ref(), rec).as_ref());
+        return fft_summary_reply(out, acq.take_run.latest_fft(setup.as_ref(), rec).as_ref());
     };
     // B3: only the finished run of the shown record
-    let gen = acq.shadow.current(setup.as_ref(), rec).map(|c| c.1);
-    fft_page_reply(out, gen.and(acq.shadow.fft()).map(|f| f.cols.as_slice()), page);
+    let gen = acq.take_run.current(setup.as_ref(), rec).map(|c| c.1);
+    fft_page_reply(out, gen.and(acq.take_run.fft()).map(|f| f.cols.as_slice()), page);
 }
 
 /// The `src` of the `SHADOWF` line: 1 CH1, 2 CH2, 3 Math (the lane + 1).
@@ -98,7 +101,7 @@ const fn summary_src(take: &FftTake) -> u8 {
 
 /// The `SHADOWF` summary line of `latest`; `-` = no finished FFT run of the shown record.
 #[inline(never)]
-fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
+fn fft_summary_reply(out: &mut Line, latest: Option<&take_run::LatestFft>) {
     let Some(l) = latest else { return out.say(reply::none("SHADOWF")) };
     out.say(reply::fft_summary(&reply::FftSummary {
         gen: l.gen,

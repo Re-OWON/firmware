@@ -1,4 +1,4 @@
-//! MCU FFT shadow: the spectrum of a held record computed on the MCU in the 16 KB arena (take.rs
+//! MCU run FFT: the spectrum of a held record computed on the MCU in the 16 KB arena (take.rs
 //! ARENA_POINTS = 4096 complex points of i16), one compute step per main-loop pass
 //! (`take::Step::Compute`, `take::ComputeStep`s per read).
 //!
@@ -205,7 +205,7 @@ use window::{
     window_pairs,
 };
 
-/// Result of one shadow FFT: what the view draws and the peak read-out shows.
+/// Result of one take-run FFT: what the view draws and the peak read-out shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spectrum {
     /// Power code (1/64 octave; `ZERO_DBFS_CODE` = 0 dBFS) per view column.
@@ -233,7 +233,8 @@ const fn level_offset(load_shift: i32) -> i32 {
 /// peak, `Run::peak_dbfs` removes it again.
 const ZERO_DBFS_Q16: i32 = (crate::fft::ZERO_DBFS_CODE as i32) << 10;
 
-/// One shadow FFT run on one held record: `load` the pops of each read, then `compute(read, 0..FFT_COMPUTE_STEPS)`.
+/// One take-run FFT run on one held record: `load` the pops of each read, then
+/// `compute(read, 0..FFT_COMPUTE_STEPS)`.
 #[cfg_attr(test, derive(Clone))]
 pub struct Run {
     size: FftSize,
@@ -295,7 +296,9 @@ impl Run {
     /// pieces of a read in stream order: the first quarter's pops set their points, so the arena
     /// needs no zeroing; in the cycle proxy the 16 KB clear per read costs 1.3 % of a Hann 16K
     /// FFT).
-    #[inline(never)] // this crate's code for the per-sample loop, not the size-first caller's (fpgamap shadow `poll`, in fw)
+    // this crate's code for the per-sample loop, not the size-first caller's (fpgamap take-run
+    // `poll`, in fw)
+    #[inline(never)]
     pub fn load(&mut self, read: u8, first: usize, pops: &[u16], arena: &mut [[i16; 2]; M]) {
         match self.size {
             FftSize::K8 => {

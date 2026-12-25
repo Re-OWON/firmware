@@ -1,8 +1,8 @@
 //! Console domain handler: Self-cal and generator calibration (cold: memory.x slow block by module pattern).
 use crate::pass::screen::ScanPage;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
-use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Pass, UiState};
+use crate::pass::take_run::{scan_gate_now, scan_preempt};
 use crate::{Hw, acquire};
 use app::selfcal::NoStart;
 use console::{Line, SelfcalCmd, lit, reply_lit};
@@ -295,7 +295,7 @@ fn phase_scan_reply(
     if let Some(busy) = scan_gate_now(app::scangate::ScanEntry::PhaseScan, acq, &mut hw.fpga) {
         out.say(console::reply::record::err("PHASE SCAN", &super::scan_busy_text(busy)));
     } else {
-        scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
+        scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
         acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scan)
         // before the restart
         selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);

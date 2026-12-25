@@ -21,7 +21,7 @@ pub struct MathLanes<'a> {
 
 /// The state of a paired display read drawn over several plan steps
 /// (scope_core::take::DISPLAY_CHUNK_POPS): the column binning of the lanes and the LPF state after
-/// the record indices drawn so far, kept by the shadow run between the steps (`display_math`).
+/// the record indices drawn so far, kept by the take run between the steps (`display_math`).
 #[derive(Clone, Copy, Debug)]
 pub struct MathResume {
     /// CH1, CH2, the Math trace.
@@ -262,7 +262,7 @@ pub fn display_math<B: Bus + crate::Burst>(
         _ => *win,
     };
     let (first, count) = piece;
-    // a later piece continues the lanes and the filter of the earlier ones; the shadow run fails a
+    // a later piece continues the lanes and the filter of the earlier ones; the take run fails a
     // step that does not follow them before it gets here (StepRun::display_goes_on)
     let kept = resume.as_mut().and_then(|r| r.take());
     debug_assert_eq!(kept.map_or(0, |r| r.next), first, "piece {piece:?} does not continue");
@@ -285,9 +285,9 @@ pub fn display_math<B: Bus + crate::Burst>(
             lead: lead as usize,
         };
         let fifo = regs::RECORD_FIFO;
-        crate::shadow::pop_burst::<MATH_CHUNK, B>(
+        crate::take_run::pop_burst::<MATH_CHUNK, B>(
             bus,
-            crate::shadow::StepClock::new(|| 0),
+            crate::take_run::StepClock::new(|| 0),
             fifo,
             count as usize,
             |_, words| {

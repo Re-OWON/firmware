@@ -1,5 +1,5 @@
 //! What the application needs from the firmware: the acquisition engine, the generator and the
-//! shadow loop's FFT view, as traits the fw implements over its bus.
+//! take loop's FFT view, as traits the fw implements over its bus.
 use crate::acquisition::StartRefused;
 use crate::controls::Means;
 use scope_core::acq::Depth;
@@ -16,7 +16,7 @@ pub enum GenError {
     OtherImage { id: u16 },
 }
 
-/// The shadow loop's FFT view as the application sees it (fw: shadow::Shadow).
+/// The take loop's FFT view as the application sees it (fw: take_run::TakeRunner).
 pub trait FftView {
     /// The view config (None = no view set yet).
     fn fft_view(&self) -> Option<Fft>;
@@ -26,22 +26,22 @@ pub trait FftView {
     fn depth(&self) -> Option<Depth>;
 }
 
-/// The fw's shadow holds the view config and the depth override (its impl is
+/// The fw's take-run holds the view config and the depth override (its impl is
 /// here, beside the trait: orphan rule).
-impl FftView for fpgamap::shadow::Shadow<'_> {
+impl FftView for fpgamap::take_run::TakeRunner<'_> {
     fn fft_view(&self) -> Option<Fft> {
         self.fft_view_cfg()
     }
     fn set_fft_view(&mut self, view: &Fft) {
-        fpgamap::shadow::Shadow::set_fft_view(self, view);
+        fpgamap::take_run::TakeRunner::set_fft_view(self, view);
     }
     fn depth(&self) -> Option<Depth> {
-        fpgamap::shadow::Shadow::depth(self)
+        fpgamap::take_run::TakeRunner::depth(self)
     }
 }
 
-/// The acquisition engine and the shadow loop as the application sees them (fw: acquire::Acquire
-/// over `&FpgaBus` + shadow::Shadow); the FFT view is the `FftView` supertrait.
+/// The acquisition engine and the take loop as the application sees them (fw: acquire::Acquire
+/// over `&FpgaBus` + take_run::TakeRunner); the FFT view is the `FftView` supertrait.
 pub trait Ports: FftView {
     /// The engine's start result (fw: acquire::Outcome; replies name its variants).
     type Outcome;
@@ -64,7 +64,7 @@ pub trait Ports: FftView {
     /// RUN/STOP on a started acquisition (running -> stopped, held -> running).
     fn run_stop(&mut self, shown: &Setup);
     /// Show segment `k` of the held segmented record `shown` (fw: `Acquire::select_segment` with a
-    /// Console claim that preempts the shadow loop run). False = nothing written (not held, not
+    /// Console claim that preempts the take loop run). False = nothing written (not held, not
     /// segmented, `k` not finished).
     fn select_segment(&mut self, shown: &Setup, k: u8) -> bool;
     /// The generator calibration's open-circuit limit (None = no calibration).

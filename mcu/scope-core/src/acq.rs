@@ -113,7 +113,7 @@ pub const TRIG_HYST: i16 = 12;
 pub enum Depth {
     K4 = 0,
     K8 = 1,
-    /// Shadow record depths 8192 / 16384; set by the console `SHADOW DEPTH`, and S16K also by
+    /// TakeRunner record depths 8192 / 16384; set by the console `SHADOW DEPTH`, and S16K also by
     /// menu_choices when Measure > FFT > Points is 16K (the held roll record has the 16K FFT, a
     /// running one none); K8's rate row (same sample rate, longer record).
     S8K = 2,
@@ -786,7 +786,8 @@ mod tests {
             );
             if a.tb_index() < ROLL_FROM_TB as usize {
                 slowest_below_roll = slowest_below_roll.max(a.record_ms());
-                // S16K: the shadow FFT depth on K8's rate row = two screens (16384 samples, ~0.66 s at 20 ms/div)
+                // S16K: the take-run FFT depth on K8's rate row = two screens (16384 samples, ~0.66
+                // s at 20 ms/div)
                 if a.tb_index() <= 20 && a.depth != Depth::S16K {
                     assert!(a.record_ms() <= 400, "{a:?} {}", a.record_ms());
                 }
@@ -1022,7 +1023,8 @@ mod tests {
     /// per 4000; 312.5 where the 62.5 MSa/s step stands in for 50) and at least 12.8 at it.
     #[test]
     fn record_spans_12_8_to_16_div() {
-        // the menu depths (the shadow depths are K8's rates over a longer record: 13.1 / 26.2 div by design)
+        // the menu depths (the take-run depths are K8's rates over a longer record: 13.1 / 26.2 div
+        // by design)
         for a in all_acq().filter(|a| matches!(a.depth, Depth::K4 | Depth::K8)) {
             if a.tb > 0 {
                 let prev = Acq { tb: a.tb - 1, ..a };

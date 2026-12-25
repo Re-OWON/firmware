@@ -1,6 +1,6 @@
 //! The sequences over the FPGA register bus of the HDS307S app (`regs::Bus`): acquisition start /
 //! stop / take, window and front-end writes, the generator, events, phase scan, SPI1 image + write
-//! gate, the shadow step machine, span upload, CSV. `no_std`, host-testable. The register table +
+//! gate, the take-run step machine, span upload, CSV. `no_std`, host-testable. The register table +
 //! `Bus` / `Burst` are in `regs`; the model and the pure analysis (acq, fe, window, start::Setup,
 //! take plan, measurements, FFT, decode, ...) in `scope-core` (`scope_core::fft_mcu`,
 //! `scope_core::acq::Acq`, ...); a module that has both halves (acq, fe, window, start, take,
@@ -24,7 +24,6 @@ pub mod lock;
 pub mod phase;
 pub mod refwave;
 pub mod screen_wait;
-pub mod shadow;
 /// Test model of the compositor's span port (fpgamap tests; ui tests via the `span-port-model` feature).
 #[cfg(any(test, feature = "span-port-model"))]
 pub mod span_port;
@@ -34,6 +33,7 @@ pub mod spi1bus;
 pub mod start;
 pub mod stats_regs;
 pub mod take;
+pub mod take_run;
 pub mod window;
 
 #[cfg(test)]

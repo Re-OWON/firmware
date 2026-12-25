@@ -343,8 +343,8 @@ pub fn encode_setup(s: &Setup, out: &mut [u8; SETUP_LEN]) {
     out[at::TB] = s.tb;
     out[at::DEPTH] = match s.depth {
         Depth::K4 => 0,
-        // shadow depths (MCU-side analysis records, console only) are test settings: stored as the menu's 8K (the
-        // menu sets the depth again at boot)
+        // take-run depths (MCU-side analysis records, console only) are test settings: stored as
+        // the menu's 8K (the menu sets the depth again at boot)
         Depth::K8 | Depth::S8K | Depth::S16K => 1,
         Depth::K32 => 2,
         Depth::K64 => 3,

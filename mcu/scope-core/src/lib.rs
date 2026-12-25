@@ -51,12 +51,13 @@ pub mod refwave;
 mod runtime_choices_tests;
 pub mod selfcal;
 pub mod serial_rows;
-/// The console `SHADOW` argument types `ShadowLoop` / `FftRequest` (parsed by console, acted on by app + fw).
-pub mod shadow_args;
 mod slow_str;
 pub mod spans;
 pub mod start;
 pub mod take;
+/// The console `SHADOW` argument types `TakeLoop` / `FftRequest` (parsed by console, acted on by
+/// app + fw).
+pub mod take_loop_args;
 pub mod text;
 pub mod tone;
 pub mod trig_align;

@@ -13,7 +13,7 @@ impl Menu {
     ) -> Event {
         u.set_trend(!u.trend());
         if !u.trend() {
-            return Event::Redraw; // the fw reads `trend()` at every shadow start
+            return Event::Redraw; // the fw reads `trend()` at every take-run start
         }
         let had_math = u.math() != 0;
         if self.lane1_owner(u, fft, LaneOwner::Trend) {
@@ -59,8 +59,8 @@ impl Menu {
         if fft_on(fft) && fft_of_both(fft) {
             self.set_note(Act::Hold, HOLD_REFUSED);
         } else {
-            // the fw reads `hold()` at every shadow start (Shadow::set_hold): a redraw is all the
-            // event says
+            // the fw reads `hold()` at every take-run start (TakeRunner::set_hold): a redraw is all
+            // the event says
             u.set_hold(to);
         }
         Event::Redraw

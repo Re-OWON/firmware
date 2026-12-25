@@ -123,7 +123,7 @@ fn recall_setup(
     let BandHw { fpga, dma, clock } = io;
     let means = acq.acquire.engine.trig_means();
     // Reference > Display = what is shown, not the recalled value
-    let user = acq.app.load_state(st, |u| files.ref_io.sync_menu(u), &acq.shadow, means);
+    let user = acq.app.load_state(st, |u| files.ref_io.sync_menu(u), &acq.take_run, means);
     if acq.app.acq_setup().is_some() {
         // before the restart
         selfcal_cancel(fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
@@ -411,7 +411,7 @@ fn file_act(
         let state = FrameState {
             view: screen_view!(ui, acq, power, files),
             progress: task_percent(acq.app.selfcal(), files, &usb.disk, acq.acquire.readout()),
-            shadow: &acq.shadow,
+            take_run: &acq.take_run,
         };
         let mut glass = Glass {
             sweep: &mut ui.sweep,
@@ -441,8 +441,9 @@ fn file_act(
             ui.menu.set_note(a, "Busy");
             ui.redraw.request();
         } else if let Some(o) = {
-            // the key preempts a shadow run (the loop is on by default; as a host read-out, B4 Failed)
-            acq.shadow.abort(&mut hw.fpga);
+            // the key preempts a take run (the loop is on by default; as a host read-out, B4
+            // Failed)
+            acq.take_run.abort(&mut hw.fpga);
             files.exports.csv.request(
                 &mut hw.fpga,
                 acq.acquire.readout(),
@@ -485,11 +486,11 @@ fn fft_export(
         }
     });
     let o = files.exports.fft_csv.request(
-        acq.shadow.fft_view_cfg(),
+        acq.take_run.fft_view_cfg(),
         rate,
         ch_on,
         scale,
-        acq.shadow.fft_traces(),
+        acq.take_run.fft_traces(),
         ms,
     );
     super::files::export_end(o, ui, usb.cdc_tx, ms);
@@ -514,7 +515,7 @@ pub(crate) fn list_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::Act)
         return;
     }
     if a == Act::BodeExport {
-        let o = files.exports.bode_csv.request(acq.app.bode(), acq.shadow.hold(), ms);
+        let o = files.exports.bode_csv.request(acq.app.bode(), acq.take_run.hold(), ms);
         super::files::export_end(o, ui, usb.cdc_tx, ms);
         ui.redraw.request();
         return;

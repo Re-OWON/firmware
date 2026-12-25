@@ -1,4 +1,4 @@
-//! Cycle proxy: the shadow FFT (fft_mcu::Run, the fw's call order: 64-pop `load` pieces, then
+//! Cycle proxy: the take-run FFT (fft_mcu::Run, the fw's call order: 64-pop `load` pieces, then
 //! the `ComputeStep`s per read) as a thumbv7em-none-eabihf program for qemu-arm user mode. The
 //! same crate, release profile and Thumb-2 code generation as the fw. Build it with
 //! `--features cycle-proxy`, run it under qemu-arm one instruction per translation block and count the executed instructions between the marker syscalls (one

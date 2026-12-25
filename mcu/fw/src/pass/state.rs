@@ -5,7 +5,7 @@
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::{ScanPage, Sweep};
 use crate::{
-    acquire, display, drive_flash, gpio, instrument, msc, settings_io, shadow, tmc, uptime,
+    acquire, display, drive_flash, gpio, instrument, msc, settings_io, take_run, tmc, uptime,
 };
 use app::acquisition::StartRefused;
 use console::Console;
@@ -13,7 +13,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
 use files::refs::RefIo;
-use fpgamap::shadow::StepTag;
+use fpgamap::take_run::StepTag;
 use scope_core::readout::ReadOut;
 use scope_core::take::DeferMode;
 use usb_device::prelude::UsbDevice;
@@ -140,9 +140,10 @@ pub(crate) struct Work<'a> {
     pub(crate) pending: &'a mut Pending,
 }
 
-/// Acquisition owner: the user's setup, the running acquisition, measurements, autoset, self-cal, shadow loop.
+/// Acquisition owner: the user's setup, the running acquisition, measurements, autoset, self-cal,
+/// take loop.
 pub(crate) struct AcqState {
-    /// The decode job (fw shadow::DECODE); fed by the loop runs' decode reads (pass::shadow)
+    /// The decode job (fw take_run::DECODE); fed by the loop runs' decode reads (pass::take_run)
     pub(crate) decode: &'static mut scope_core::decode::job::DecodeJob,
     /// The application state (app::command::App): the user's setup (every acquisition start uses it, the saver
     /// records it), the setup of the running acquisition (None = not started: no read-out access), the last measurement
@@ -151,43 +152,44 @@ pub(crate) struct AcqState {
     pub(crate) app: app::command::App,
     /// FPGA counter at the last measurement of `app.meas_last()`
     pub(in crate::pass) meas_at: u32,
-    /// sequence number (shadow::LatestMeas::seq) of the last measurement counted by autoset / self-cal
+    /// sequence number (take_run::LatestMeas::seq) of the last measurement counted by autoset /
+    /// self-cal
     pub(in crate::pass) meas_seq: Option<u32>,
     /// the acquisition: generator trim, self-cal correction, trigger means, RUN/STOP + record generation, capture phase
     pub(crate) acquire: acquire::Acquire,
-    pub(crate) shadow: shadow::Shadow,
-    pub(crate) shadow_loop: app::shadow_loop::LoopRunner,
-    /// The shadow loop starts no run on the DMM / GEN screen (a Self-cal lifts it)
+    pub(crate) take_run: take_run::TakeRunner,
+    pub(crate) take_loop: app::take_loop::LoopRunner,
+    /// The take loop starts no run on the DMM / GEN screen (a Self-cal lifts it)
     pub(in crate::pass) loop_hold: app::loophold::LoopHold,
-    /// `ShadowTuning::defer_spread_us`, set by the console (`SHADOW SPREAD <us>`)
+    /// `TakeRunTuning::defer_spread_us`, set by the console (`SHADOW SPREAD <us>`)
     #[cfg(feature = "debug-cmds")]
     pub(crate) defer_spread_us: u32,
-    /// `ShadowTuning::defer_mode`, set by the console (`SHADOW DEFER 0|1|2`)
+    /// `TakeRunTuning::defer_mode`, set by the console (`SHADOW DEFER 0|1|2`)
     #[cfg(feature = "debug-cmds")]
-    pub(crate) shadow_defer: DeferMode,
-    /// `ShadowTuning::compute_chain`, set by the console (`SHADOW CHAIN 0|1`)
+    pub(crate) take_run_defer: DeferMode,
+    /// `TakeRunTuning::compute_chain`, set by the console (`SHADOW CHAIN 0|1`)
     #[cfg(feature = "debug-cmds")]
     pub(crate) compute_chain: bool,
-    /// The shadow loop had an FFT take at the last pass (FftPacer::take_switched edge).
+    /// The take loop had an FFT take at the last pass (FftPacer::take_switched edge).
     pub(in crate::pass) loop_fft_take_on: bool,
 }
 
-/// How the shadow loop spreads its compute steps over the passes. The console's debug commands
+/// How the take loop spreads its compute steps over the passes. The console's debug commands
 /// change it; a build without them has `DEFAULT` alone.
 #[derive(Clone, Copy)]
-pub(crate) struct ShadowTuning {
+pub(crate) struct TakeRunTuning {
     /// Run-step time after which a deferred FFT compute step runs inside a stepping run; besides, a
     /// step runs in every pass whose run does not step and in a READY wait
-    /// (app::shadow_loop::compute_in_wait).
+    /// (app::take_loop::compute_in_wait).
     pub(crate) defer_spread_us: u32,
     pub(crate) defer_mode: DeferMode,
     /// A plan compute step chains one further one in its pass when it fits
-    /// (app::shadow_loop::compute_again); false = one plan compute step per pass.
+    /// (app::take_loop::compute_again); false = one plan compute step per pass.
     pub(crate) compute_chain: bool,
 }
 
-impl ShadowTuning {
-    pub(crate) const DEFAULT: ShadowTuning = ShadowTuning {
+impl TakeRunTuning {
+    pub(crate) const DEFAULT: TakeRunTuning = TakeRunTuning {
         defer_spread_us: 4_500,
         defer_mode: DeferMode::Overdue,
         compute_chain: true,
@@ -197,18 +199,18 @@ impl ShadowTuning {
 impl AcqState {
     #[cfg(feature = "debug-cmds")]
     #[inline]
-    pub(in crate::pass) fn shadow_tuning(&self) -> ShadowTuning {
-        ShadowTuning {
+    pub(in crate::pass) fn take_run_tuning(&self) -> TakeRunTuning {
+        TakeRunTuning {
             defer_spread_us: self.defer_spread_us,
-            defer_mode: self.shadow_defer,
+            defer_mode: self.take_run_defer,
             compute_chain: self.compute_chain,
         }
     }
     #[cfg(not(feature = "debug-cmds"))]
     #[inline]
     #[expect(clippy::unused_self, reason = "same call as with the debug commands")]
-    pub(in crate::pass) fn shadow_tuning(&self) -> ShadowTuning {
-        ShadowTuning::DEFAULT
+    pub(in crate::pass) fn take_run_tuning(&self) -> TakeRunTuning {
+        TakeRunTuning::DEFAULT
     }
 }
 
@@ -347,15 +349,15 @@ pub(crate) struct PowerState {
 }
 
 /// Pass time owner: the scheduler's step costs, and the diagnostics of the pass times (LOOP?) and
-/// shadow step times (LOOP STEPS? / SUMS?).
+/// take-run step times (LOOP STEPS? / SUMS?).
 pub(crate) struct DiagState {
-    /// Steers which shadow step still runs in a pass; private to the passes, so no console command
-    /// (LOOP CLEAR) reaches it.
-    pub(in crate::pass) step_costs: app::shadow_loop::StepCosts,
+    /// Steers which take-run step still runs in a pass; private to the passes, so no console
+    /// command (LOOP CLEAR) reaches it.
+    pub(in crate::pass) step_costs: app::take_loop::StepCosts,
     pub(crate) loop_stat: console::loop_stat::LoopStat,
     pub(in crate::pass) loop_prev: u32,
     pub(in crate::pass) pass_sh_us: u32,
-    /// shadow step times per step tag (LOOP? slowest step + tag, LOOP STEPS / NS / SUMS)
+    /// take-run step times per step tag (LOOP? slowest step + tag, LOOP STEPS / NS / SUMS)
     pub(crate) steps: app::diag::StepStats,
     /// cycle sums + calls per main-loop pass stage (main.rs `main_pass`; LOOP STAGES?, reset by LOOP CLEAR)
     #[cfg(feature = "debug-cmds")]
@@ -374,7 +376,7 @@ pub(crate) struct DiagState {
 }
 
 impl DiagState {
-    /// A shadow step of `tag` took `us`: the scheduler's estimate and the console statistic.
+    /// A take-run step of `tag` took `us`: the scheduler's estimate and the console statistic.
     #[inline]
     pub(in crate::pass) fn step_ran(&mut self, tag: StepTag, us: u32) {
         self.step_costs.ran(tag, us);
@@ -407,7 +409,7 @@ const _: () = assert!(
 /// The six owner slots + the decode job in one static (each installed once by `boot::init_*`; `size_of::<Owners>()` is the buffer-size
 /// reason of the static below).
 /// Repr(C) fixes the slot order: a field within 4095 B of the OWNERS address is one load with an
-/// immediate offset, one further out costs an extra `movw` per access, so `acq` (the shadow loop's
+/// immediate offset, one further out costs an extra `movw` per access, so `acq` (the take loop's
 /// state) comes first and a size change of another owner does not move it.
 #[repr(C)]
 pub(crate) struct Owners {
@@ -460,10 +462,11 @@ static mut FRAME_BACK: ui::Frame = ui::Frame::new();
 // static: buffer >= 1 KB: the 16 KB RAM arena
 static mut ARENA: [[i16; 2]; scope_core::take::ARENA_POINTS] =
     [[0; 2]; scope_core::take::ARENA_POINTS];
-/// The run buffers of the Shadow (fpgamap::shadow::ShadowBufs: span frames, compare extents, measure states, FFT view
-/// trace); only the Shadow borrows them (main loop only).
-// static: buffer >= 1 KB: the shadow run buffers (8.3 KB; uninit = .bss, written in place by `shadow::new`)
-static mut SHADOW_BUFS: MaybeUninit<fpgamap::shadow::ShadowBufs> = MaybeUninit::uninit();
+/// The run buffers of the TakeRunner (fpgamap::take_run::TakeRunBufs: span frames, compare extents,
+/// measure states, FFT view trace); only the TakeRunner borrows them (main loop only).
+// static: buffer >= 1 KB: the take run buffers (8.3 KB; uninit = .bss, written in place by
+// `take_run::new`)
+static mut TAKE_RUN_BUFS: MaybeUninit<fpgamap::take_run::TakeRunBufs> = MaybeUninit::uninit();
 
 /// The read-out arbiter with the window codes of the screen read-out and the CSV save. Everything
 /// reaches it through `Acquire::readout` (main loop only).
@@ -488,10 +491,10 @@ pub(crate) struct Buffers {
     /// the overlay band (`UiState::frame`) and the second band (`Sweep::back`)
     pub(crate) frame: &'static mut ui::Frame,
     pub(crate) frame_back: &'static mut ui::Frame,
-    /// the read-out arbiter (`acquire::Acquire::new`, `shadow::new`)
+    /// the read-out arbiter (`acquire::Acquire::new`, `take_run::new`)
     pub(crate) readout: &'static ReadOut,
-    /// the arena and the run buffers of the Shadow (`shadow::new`)
-    pub(crate) shadow: shadow::Mem,
+    /// the arena and the run buffers of the TakeRunner (`take_run::new`)
+    pub(crate) take_run: take_run::Mem,
 }
 
 // static: taken-flag of `OWNERS` and the buffers (one bit that has to outlive every call; no buffer)
@@ -515,9 +518,9 @@ pub(crate) fn take_owners() -> (&'static mut Owners, Buffers) {
             frame: &mut *addr_of_mut!(FRAME),
             frame_back: &mut *addr_of_mut!(FRAME_BACK),
             readout: &*addr_of!(READOUT),
-            shadow: shadow::Mem {
+            take_run: take_run::Mem {
                 arena: &mut *addr_of_mut!(ARENA),
-                bufs: &mut *addr_of_mut!(SHADOW_BUFS),
+                bufs: &mut *addr_of_mut!(TAKE_RUN_BUFS),
             },
         };
         (&mut *addr_of_mut!(OWNERS), bufs)
@@ -555,11 +558,11 @@ pub(crate) struct Pass {
     pub(crate) ms: u32,
 }
 
-/// The engine ports of the application layer (app::command::Ports): the acquisition engine and the shadow loop's
-/// FFT view, borrowed from AcqState for one command.
+/// The engine ports of the application layer (app::command::Ports): the acquisition engine and the
+/// take loop's FFT view, borrowed from AcqState for one command.
 pub(crate) struct AppPorts<'p, 'q, B: fpgamap::Bus> {
     pub(crate) ac: &'p mut acquire::Acquire,
-    pub(crate) shadow: &'p mut shadow::Shadow,
+    pub(crate) take_run: &'p mut take_run::TakeRunner,
     pub(crate) bus: &'p mut B,
     /// The page a start shows before a scan; None = the scan runs without it (the console, a key
     /// that cancels a Self-cal).
@@ -568,13 +571,13 @@ pub(crate) struct AppPorts<'p, 'q, B: fpgamap::Bus> {
 
 impl<B: fpgamap::Bus> app::command::FftView for AppPorts<'_, '_, B> {
     fn fft_view(&self) -> Option<scope_core::fft::Fft> {
-        self.shadow.fft_view_cfg()
+        self.take_run.fft_view_cfg()
     }
     fn set_fft_view(&mut self, view: &scope_core::fft::Fft) {
-        self.shadow.set_fft_view(view);
+        self.take_run.set_fft_view(view);
     }
     fn depth(&self) -> Option<scope_core::acq::Depth> {
-        self.shadow.depth()
+        self.take_run.depth()
     }
 }
 
@@ -625,15 +628,15 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
     fn run_stop(&mut self, shown: &scope_core::start::Setup) {
         self.ac.engine.run_stop(&mut *self.bus, shown);
     }
-    /// A Console claim (it preempts the shadow loop's run, as RTAKE / RDUMP do; the record generation bump of
-    /// the step would end that run anyway), then `Acquire::select_segment`.
+    /// A Console claim (it preempts the take loop's run, as RTAKE / RDUMP do; the record generation
+    /// bump of the step would end that run anyway), then `Acquire::select_segment`.
     #[inline(never)] // rare: kept out of the frame and the fast flash of App::apply_inner
     fn select_segment(&mut self, shown: &scope_core::start::Setup, k: u8) -> bool {
-        let (shadow, fpga) = (&mut *self.shadow, &mut *self.bus);
+        let (take_run, fpga) = (&mut *self.take_run, &mut *self.bus);
         match self
             .ac
             .readout()
-            .claim_preempting(scope_core::readout::Holder::Console, |_| shadow.abort(&mut *fpga))
+            .claim_preempting(scope_core::readout::Holder::Console, |_| take_run.abort(&mut *fpga))
         {
             Ok(mut claim) => self.ac.engine.select_segment(fpga, shown, k, &mut claim),
             Err(_) => false,
@@ -672,8 +675,8 @@ impl AcqState {
         &'p mut self,
         bus: &'p mut B,
     ) -> (&'p mut app::command::App, AppPorts<'p, 'static, B>) {
-        let (ac, shadow) = (&mut self.acquire, &mut self.shadow);
-        (&mut self.app, AppPorts { ac, shadow, bus, scan_page: None })
+        let (ac, take_run) = (&mut self.acquire, &mut self.take_run);
+        (&mut self.app, AppPorts { ac, take_run, bus, scan_page: None })
     }
 
     /// `app_view` for work that can start the acquisition: its start shows `page` before a scan.
@@ -682,7 +685,7 @@ impl AcqState {
         bus: &'p mut B,
         page: &'p mut ScanPage<'q>,
     ) -> (&'p mut app::command::App, AppPorts<'p, 'q, B>) {
-        let (ac, shadow) = (&mut self.acquire, &mut self.shadow);
-        (&mut self.app, AppPorts { ac, shadow, bus, scan_page: Some(page) })
+        let (ac, take_run) = (&mut self.acquire, &mut self.take_run);
+        (&mut self.app, AppPorts { ac, take_run, bus, scan_page: Some(page) })
     }
 }

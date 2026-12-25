@@ -26,7 +26,8 @@ use ui::menu::{Event, Key, Menu, UserSettings};
 /// Engine model. start = fpgamap::start::start, the register sequence of fw acquire::Acquire::start (zero calibration
 /// record; the capture-phase writes of the fw are not modelled); held / run_stop = fw Acquire::held /
 /// run_stop on the stopped flag (stop: fpgamap::start::stop, resume: fpgamap::start::resume_setup); FFT view and depth =
-/// fw shadow::Shadow::fft_view_cfg / set_fft_view / depth; the generator writes one marker row (GEN_ON) per call.
+/// fw take_run::TakeRunner::fft_view_cfg / set_fft_view / depth; the generator writes one marker
+/// row (GEN_ON) per call.
 pub(crate) struct Engine {
     cal: Cal,
     stopped: bool,
@@ -1597,7 +1598,7 @@ fn gen_render_failed_turns_the_output_off_with_the_note() {
 }
 
 /// The Measure > FFT menu sequence On, Zoom x2, Mode Average, Unit Linear, Window Rect must leave a
-/// drawable spectrum. Rows are those of the shadow's view trace (scope_core::fft_view:
+/// drawable spectrum. Rows are those of the take-run's view trace (scope_core::fft_view:
 /// Trace::update + rows) for a tone at code 1600 over a floor at 300 (FPGA units: 0 dBFS is
 /// ~1792..1920). The Unit press must move the dB reference off 0: a reference below every code
 /// makes linear `e <= 0` = full scale for ALL columns, one flat row-99 line and no trace.

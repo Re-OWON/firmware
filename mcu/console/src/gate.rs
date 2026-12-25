@@ -13,8 +13,9 @@ pub enum ReadBack {
     Screen,
     Frame,
     Screenshot(ShotTarget),
-    /// `SHADOW?` after finished spans: the composite read-back is compared with the shadow's own spans.
-    ShadowCompare,
+    /// `SHADOW?` after finished spans: the composite read-back is compared with the take-run's own
+    /// spans.
+    TakeRunCompare,
 }
 
 /// Why a read-back does not run; its reply text.
@@ -64,7 +65,7 @@ impl ReadBack {
             ReadBack::Screen => "SCREEN",
             ReadBack::Frame => "FRAME?",
             ReadBack::Screenshot(_) => "SCREENSHOT",
-            ReadBack::ShadowCompare => "SHADOW?",
+            ReadBack::TakeRunCompare => "SHADOW?",
         }
     }
 
@@ -91,7 +92,7 @@ impl ReadBack {
             ReadBack::Shot
             | ReadBack::Pixels
             | ReadBack::Screenshot(_)
-            | ReadBack::ShadowCompare => self.check_image(image)?,
+            | ReadBack::TakeRunCompare => self.check_image(image)?,
         }
         let claim = match self {
             ReadBack::Screenshot(target) => {

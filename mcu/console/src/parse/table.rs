@@ -13,7 +13,7 @@ use fpgamap::image::Target;
 #[cfg(feature = "debug-cmds")]
 use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
-use scope_core::shadow_args::ShadowLoop;
+use scope_core::take_loop_args::TakeLoop;
 
 /// How a row takes a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -281,45 +281,45 @@ grammar! {
             Action::Selfcal(SelfcalCmd::PhaseLog(n as u8)),
         PHASE: number_u8(b"PHASE ", 0, 63, b"ERR PHASE <0..63>|SCAN") =>
             Action::Selfcal(SelfcalCmd::PhaseSet(n as u8)),
-        // Shadow
-        SHADOW: exact(b"SHADOW") => Action::Shadow(ShadowCmd::Start(None)),
+        // TakeRunner
+        SHADOW: exact(b"SHADOW") => Action::TakeRun(TakeRunCmd::Start(None)),
         SHADOW_DEFER: rest(b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>") => match arg {
-            [b' ', d] => Action::Shadow(ShadowCmd::Defer(scope_core::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
+            [b' ', d] => Action::TakeRun(TakeRunCmd::Defer(scope_core::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
             _ => return None,
         },
         SHADOW_SPREAD: number(
             b"SHADOW SPREAD ",
-            crate::SHADOW_SPREAD_MIN_US, 99_999,
+            crate::TAKE_RUN_SPREAD_MIN_US, 99_999,
             b"ERR SHADOW SPREAD [3000..99999]",
-        ) => Action::Shadow(ShadowCmd::Spread(n)),
-        SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::Shadow(ShadowCmd::Chain(None)),
+        ) => Action::TakeRun(TakeRunCmd::Spread(n)),
+        SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::TakeRun(TakeRunCmd::Chain(None)),
         SHADOW_CHAIN_N: number(b"SHADOW CHAIN ", 0, 1, b"ERR SHADOW CHAIN [0|1]") =>
-            Action::Shadow(ShadowCmd::Chain(Some(n == 1))),
+            Action::TakeRun(TakeRunCmd::Chain(Some(n == 1))),
         // SHADOW DEPTH takes 0, 8192 or 16384 (the action refuses the rest of the range)
         SHADOW_DEPTH: number_u16(b"SHADOW DEPTH ", 0, 16384, b"ERR SHADOW DEPTH <0|8192|16384>") => {
-            Action::Shadow(ShadowCmd::Depth((n % 8192 == 0).then_some(n as u16)?))
+            Action::TakeRun(TakeRunCmd::Depth((n % 8192 == 0).then_some(n as u16)?))
         },
         SHADOW_LOOP_0: exact(b"SHADOW LOOP 0") =>
-            Action::Shadow(ShadowCmd::Loop(ShadowLoop::Off)),
+            Action::TakeRun(TakeRunCmd::Loop(TakeLoop::Off)),
         SHADOW_LOOP_1: exact(b"SHADOW LOOP 1") =>
-            Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(None))),
-        SHADOW_LOOP_END: exact(b"SHADOW LOOP END") => Action::Shadow(ShadowCmd::LoopEnd),
-        SHADOW_LOOP_Q: exact(b"SHADOW LOOP?") => Action::Shadow(ShadowCmd::LoopQuery),
-        DECODE: exact(b"DECODE?") => Action::Shadow(ShadowCmd::DecodeQuery),
-        MASK: exact(b"MASK?") => Action::Shadow(ShadowCmd::MaskQuery),
-        ETS: exact(b"ETS?") => Action::Shadow(ShadowCmd::EtsQuery),
+            Action::TakeRun(TakeRunCmd::Loop(TakeLoop::On(None))),
+        SHADOW_LOOP_END: exact(b"SHADOW LOOP END") => Action::TakeRun(TakeRunCmd::LoopEnd),
+        SHADOW_LOOP_Q: exact(b"SHADOW LOOP?") => Action::TakeRun(TakeRunCmd::LoopQuery),
+        DECODE: exact(b"DECODE?") => Action::TakeRun(TakeRunCmd::DecodeQuery),
+        MASK: exact(b"MASK?") => Action::TakeRun(TakeRunCmd::MaskQuery),
+        ETS: exact(b"ETS?") => Action::TakeRun(TakeRunCmd::EtsQuery),
         SHADOW_LOOP_FFT: rest(
             b"SHADOW LOOP FFT ",
             b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>",
         ) => {
-            let fft = shadow_fft(arg).filter(|f| !f.raw)?;
-            Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(Some(fft))))
+            let fft = take_run_fft(arg).filter(|f| !f.raw)?;
+            Action::TakeRun(TakeRunCmd::Loop(TakeLoop::On(Some(fft))))
         },
         SHADOW_FFT: rest(b"SHADOW FFT ", b"ERR SHADOW FFT <8|16> <1|2> <RECT|HANN|FLAT> [RAW]") =>
-            Action::Shadow(ShadowCmd::Start(Some(shadow_fft(arg)?))),
-        SHADOW_Q: exact(b"SHADOW?") => Action::Shadow(ShadowCmd::Query),
+            Action::TakeRun(TakeRunCmd::Start(Some(take_run_fft(arg)?))),
+        SHADOW_Q: exact(b"SHADOW?") => Action::TakeRun(TakeRunCmd::Query),
         // `SHADOWM? <ch>` / `SHADOWM? <ch> stats <0|1>`; any other argument is an unknown command
-        SHADOWM: rest(b"SHADOWM? ", b"ERR unknown command") => Action::Shadow(shadow_meas(arg)?),
+        SHADOWM: rest(b"SHADOWM? ", b"ERR unknown command") => Action::TakeRun(take_run_meas(arg)?),
         // Record
         RDUMP: rest(b"RDUMP? ", b"ERR RDUMP? <1|2> H|W|R <p>|D <p>") =>
             Action::Record(record_dump(arg)?),

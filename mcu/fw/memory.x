@@ -14,7 +14,7 @@
    fpgamap gen + scope_core::gen / csv, ui::screen::draw_gen, the body of pass::files::pass_files), the console command handlers (console_cmd), console reply, the console grammar's literals (named `lit!` statics of console::parse / console::args), app::scpi_link + fw pass::scpi_link, cold app::controls
    functions, the SCPI run and the console FFT borrow; (3) .rodata_fast = the HOT zone right after the vector table:
    read-only tables, then the hot crates (fpgamap, scope-core, regs, app::controls, builtins, core, libm, embedded_graphics, ui), the per-pass
-   loops (Shadow::poll, Sweep::step, usb_device, main, draw_screen) and the app pass functions (`pass_*`), the USBD
+   loops (TakeRunner::poll, Sweep::step, usb_device, main, draw_screen) and the app pass functions (`pass_*`), the USBD
    interrupt entry. The hot zone must end below 0x08040000 with >= 4096 B margin (was 8192) (GD32F303 zero-wait flash is its first
    256 KB); toolchain/flash/stack_frames.sh checks the margin, the hot symbols and that the checked part of the cold list lies
    above it. New cold code: add its module pattern to the cold block, not a hot-zone entry. No `.text.slow.<name>` link_section
@@ -100,11 +100,11 @@ SECTIONS
        only user; no powf anywhere: its sqrtf would pull the software sqrt) are called only from scope_core::gen Sampler::at (the arb table build of a GEN arb change, cold module above) */
     *(.text.*10scope_core9wave_math* .text.*4libm4math4expf* .text.*4libm4math4logf*);
     /* Gain / Phase / Delay, Bode: the bin math (scope_core::tone gain_mdb / phase_mdeg / delay_ps / pair; the per-pop Acc
-       stays hot), measure::pair_value (once per readout refresh), bode::freq_uhz (once per sweep point), shadow::pops::tone_cfg
+       stays hot), measure::pair_value (once per readout refresh), bode::freq_uhz (once per sweep point), take_run::pops::tone_cfg
        (once per lane and take: tone::Cfg::of), the libm atanf they pull, and App::bode_tick_cold (the body behind
        App::bode_tick's hot idle check) */
     *(.text.*10scope_core4tone10phase_mdeg* .text.*10scope_core4tone4pair*
-      .text.*10scope_core7measure10pair_value* .text.*10scope_core4bode8freq_uhz* .text.*7fpgamap6shadow4pops8tone_cfg*
+      .text.*10scope_core7measure10pair_value* .text.*10scope_core4bode8freq_uhz* .text.*7fpgamap8take_run4pops8tone_cfg*
       .text.*4toneNt*3Acc6finish* .text.*2ui4menu5state*10field_step* .text.*4libm4math5atanf* .text.*3app4bode*14bode_tick_cold*);
     /* UserSettings: the menu choices (choices), the lane 1 rule, *RST and the Setup follow-up. The callers (App::new at
        boot, controls::menu_choices, a key's menu step, a SCPI message) are all cold, so the outlined bodies stay out of the hot zone */
@@ -153,11 +153,11 @@ SECTIONS
     *(.text.*_3app8flashwin*3crc* .text.*_3app8flashwin*5erase* .text.*_3app8flashwin*17power_off_blocked* .text.*_3app8flashwin*7program*);
     /* fpgamap::glass */
     *(.text.*_7fpgamap5glass*10abort_line* .text.*_7fpgamap5glass*5bytes* .text.*_7fpgamap5glass*9end_start* .text.*_7fpgamap5glass*8end_line* .text.*_7fpgamap5glass*5flush* .text.*_7fpgamap5glass*3num* .text.*_7fpgamap5glass*4pair* .text.*_7fpgamap5glass*3put* .text.*_7fpgamap5glass*3row* .text.*_7fpgamap5glass*4dec3* .text.*_7fpgamap5glass*10send_lines*);
-    /* fpgamap::shadow (compare_bufs: the SHADOW? console compare only; split over the arena, +88 B; timing_state in
-       shadow::pops, raw_store in shadow::debug_reads: the `*` after `6shadow` spans the submodule; fft_peak left this list: pass_draw's
+    /* fpgamap::take_run (compare_bufs: the SHADOW? console compare only; split over the arena, +88 B; timing_state in
+       take_run::pops, raw_store in take_run::debug_reads: the `*` after `8take_run` spans the submodule; fft_peak left this list: pass_draw's
        screen_view! calls it every pass, so it takes the hot `_7fpgamap` pattern below) */
-    *(.text.*_7fpgamap6shadow*8raw_page* .text.*_7fpgamap6shadow*9raw_store* .text.*_7fpgamap6shadow*12timing_state*
-      .text.*_7fpgamap6shadow*12compare_bufs*);
+    *(.text.*_7fpgamap8take_run*8raw_page* .text.*_7fpgamap8take_run*9raw_store* .text.*_7fpgamap8take_run*12timing_state*
+      .text.*_7fpgamap8take_run*12compare_bufs*);
     /* fpgamap::screen_wait::ScreenWait abort: once per device clear (pass::usb_io); its per-pass poll stays hot.
        Was cold by default placement in fw::instrument until it was moved here */
     *(.text.*_7fpgamap11screen_wait*10ScreenWait5abort*);
@@ -165,7 +165,7 @@ SECTIONS
     *(.text.*_7fpgamap7spi1bus*5quiet*);
     /* fpgamap::phase (fast-flash margin): the acquisition-start clock-phase calibration (Choice traced / establish, take, centre,
        scan_offsets, the fw ClockScanHost trait impl). Caller chains: App::start_shown in app::acquisition (slow flash) <- pass_tasks; the console PHASE n / PHASE?
-       (console_cmd/selfcal.rs, cold); never reached from screen::draw / Sweep::step / Shadow::poll (hot_calls.py walk + ELF caller check) */
+       (console_cmd/selfcal.rs, cold); never reached from screen::draw / Sweep::step / TakeRunner::poll (hot_calls.py walk + ELF caller check) */
     *(.text.*7fpgamap5phase*);
     /* app::controls apply_menu (fast-flash margin): one menu value applied per key / recall / SCPI / console call; every caller is a slow-flash fn */
     *(.text.*_3app8controls*10apply_menu*);
@@ -190,7 +190,7 @@ SECTIONS
     *(.text.*10scope_core12gen_settings*11GenSettings3set .text.*10scope_core12gen_settings*11GenSettings7set_mod*);
     /* F4 serial trigger (a-c): the per-event bodies the branch grew, none reachable from the hot_calls.py roots: fpgamap::start::start
        (the acquisition start of a key press / SCPI message; scope_core::start::same_record is HOT, no pattern here:
-       Shadow::poll calls it on every step, from slow flash it cost the 16K FFT 0.3 frames/s), and
+       TakeRunner::poll calls it on every step, from slow flash it cost the 16K FFT 0.3 frames/s), and
        the settings sector codec (check / get_state / put_state: one settings load or save, generic over the 54 slots) */
     *(.text.*_7fpgamap5start13start_at_mean*
       .text.*_8settings5check* .text.*_8settings9get_state* .text.*_8settings9put_state*);
@@ -246,7 +246,7 @@ SECTIONS
     /* app::selfcal App::half_sweep: a console command, its only caller is console_cmd::selfcal. selfcal_apply and the
        sweep position step run once per Self-cal / sweep step (seconds apart), called from selfcal_step / half_step */
     *(.text.*_3app7selfcal*3App10half_sweep* .text.*_3app7selfcal*3App13selfcal_apply* .text.*_3app7selfcal*3App10sweep_step*);
-    /* fpgamap::shadow::pops::capture_run_means is HOT (no pattern here): once per take, three to four takes per FFT run */
+    /* fpgamap::take_run::pops::capture_run_means is HOT (no pattern here): once per take, three to four takes per FFT run */
     /* scope_core::meas_stream Timing::add_pairs is HOT (no pattern here): the per-pop loop of every
        PEAK Timing measure (8192 pops per lane and run). In the cold list it ran from slow flash at 0x08068e78, 170 B:
        tag 9 = 1.5-2.1 us per pop in PEAK (24 ms of a 42 ms run) */
@@ -259,7 +259,7 @@ SECTIONS
     /* scope_core::fft */
     *(.text.*_10scope_core3fft*11with_option*);   /* option_of: hot (screen::draw) */
     /* scope_core::fft_mcu */
-    /* fft_mcu Run::peak_dbfs: hot (Shadow::fft_peak per pass while an FFT run is done) */
+    /* fft_mcu Run::peak_dbfs: hot (TakeRunner::fft_peak per pass while an FFT run is done) */
     /* scope_core::focus */
     *(.text.*_10scope_core5focus*5after*);
     /* scope_core::measure */
@@ -324,24 +324,24 @@ SECTIONS
        miss the [0-9] form (concrete Frame::text ran from slow flash, text bands 2x slower) */
     /* _22embedded_graphics_core: Rectangle::intersection / contains (per glyph and per fill_solid) */
     *(.text.*4libm[0-9]* .text.*17embedded_graphics* .text.*22embedded_graphics_core* .text.*_2ui[0-9]* .text.*_2uiN*);
-    /* per-pass fw loops: shadow steps (FIFO pops), sweep driver, USB device poll, the main loop, screen draw */
-    *(.text.*6Shadow4poll* .text.*5Sweep4step* .text.*10usb_device* .text.*cortex_m_rt_main* .text.*11draw_screen*);
+    /* per-pass fw loops: take_run steps (FIFO pops), sweep driver, USB device poll, the main loop, screen draw */
+    *(.text.*10TakeRunner4poll* .text.*5Sweep4step* .text.*10usb_device* .text.*cortex_m_rt_main* .text.*11draw_screen*);
     /* the main loop pass functions (fw pass modules) and their closures */
     *(.text.*3app*pass_* .text.*4pass*pass_*);
     /* the per-pass screen helpers of pass_draw / draw_screen, `#[inline(never)]` (own frame): sweep_track
        (Sweep::track inlined, ~0.8 KB) and its overlay inputs image_note / about_input; hot_calls.py roots them */
     *(.text.*4pass6screen11sweep_track* .text.*4pass5image10image_note* .text.*4pass5image11about_input*);
-    /* pass_draw's per-pass callees: held_refresh (every pass) and Dma::wait (the end of every band push; Shadow::fft_peak,
-       every pass via screen_view!, left the cold fpgamap::shadow list above; ~0.3 KB together). Its conditional callees scope_check (progress bar due) and seg_sync
+    /* pass_draw's per-pass callees: held_refresh (every pass) and Dma::wait (the end of every band push; TakeRunner::fft_peak,
+       every pass via screen_view!, left the cold fpgamap::take_run list above; ~0.3 KB together). Its conditional callees scope_check (progress bar due) and seg_sync
        (idle passes, early return) stay slow (hot_calls.py ALLOW). Dma::run and its read / write_fixed16 are out of line
        since the console commands call them as well: every band push goes through them. */
     *(.text.*4pass6screen12held_refresh* .text.*3dmaNtB*_3Dma4wait .text.*3dmaNtB*_3Dma3run .text.*3dmaNtB*_3Dma*_fixed16);
     /* per-pass / per-take fns that ran from
        the unlisted .text above 0x08040000: Saver::poll, ReadoutShown::readout (+ closures), readout_view counter / trend,
-       pass decode_want / loop_start (shadow), timers_poll, bode_tick (not bode_tick_cold) / mask_tick (measure), tasks_steps (acq),
+       pass decode_want / loop_start (take_run), timers_poll, bode_tick (not bode_tick_cold) / mask_tick (measure), tasks_steps (acq),
        trigger_centre_pending (keys), files Logger::poll, usbd_serial SerialPort::write (its read is inlined into the callers) */
     *(.text.*11settings_io*5Saver4poll* .text.*3app12readout_view*12ReadoutShown7readout* .text.*3app12readout_view5trend*
-      .text.*3app12readout_view7counter* .text.*4pass6shadow11decode_want* .text.*4pass6shadow10loop_start*
+      .text.*3app12readout_view7counter* .text.*4pass8take_run11decode_want* .text.*4pass8take_run10loop_start*
       .text.*4pass6timers11timers_poll* .text.*4pass7measure9bode_tick* .text.*4pass7measure9mask_tick* .text.*4pass3acq11tasks_steps*
       .text.*4pass4keys22trigger_centre_pending* .text.*6logger*6Logger4poll* .text.*11usbd_serial11serial_port*E5writeCs*);
     /* USB bus driver (usbd crate) and its interrupt entry */

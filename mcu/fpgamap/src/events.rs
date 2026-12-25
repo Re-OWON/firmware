@@ -37,8 +37,8 @@ const fn holder_name(h: Holder) -> &'static str {
         Holder::Csv => "csv",
         Holder::Shot => "shot",
         Holder::RefSave => "ref",
-        Holder::Shadow => "shd",
-        Holder::ShadowLoop => "shl",
+        Holder::TakeRun => "shd",
+        Holder::TakeLoop => "shl",
         Holder::Console => "con",
         Holder::Scan => "scan",
     }
@@ -263,8 +263,8 @@ mod tests {
                 Holder::Csv => "csv",
                 Holder::Shot => "shot",
                 Holder::RefSave => "ref",
-                Holder::Shadow => "shd",
-                Holder::ShadowLoop => "shl",
+                Holder::TakeRun => "shd",
+                Holder::TakeLoop => "shl",
                 Holder::Console => "con",
                 Holder::Scan => "scan",
             };
