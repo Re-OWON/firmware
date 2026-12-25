@@ -17,16 +17,16 @@ fn feed_lines(dump: &Path, mut line: impl FnMut(&[u8]) -> bool) -> Result<(), St
 /// `--frame`: decode a FRAME? dump and write its picture; prints `FRAME png <path> progress <n|->
 /// refs <hex>`; a dump with a fault is the error `FRAME error <e>`.
 pub(crate) fn frame_render(dump: &Path, png_path: &Path) -> Result<(), String> {
+    use dump_collect::frame::Collector;
     use fpgamap::glass::compose::{Layers, NO_REFS};
-    use fpgamap::glass::frame_dump::Collector;
-    let mut c = Box::new(Collector::new());
+    let mut c = Collector::new();
     feed_lines(dump, |line| c.line(line))?;
     let end = c.verdict().map_err(|e| format!("FRAME error {e:?}"))?;
     let layers = Layers { spans: &c.spans, refs: NO_REFS, lane2: Some(&c.lane2) };
     let mut data = Vec::with_capacity(WIDTH * HEIGHT * 3);
-    for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            data.extend_from_slice(&ui::rgb565_to_888(layers.pixel(c.image.get(x, y), x, y)));
+    for (y, row) in c.codes.iter().enumerate() {
+        for (x, &code) in row.iter().enumerate() {
+            data.extend_from_slice(&ui::rgb565_to_888(layers.pixel(code, x, y)));
         }
     }
     png_rgb(png_path, (WIDTH, HEIGHT), &data).map_err(path_err(png_path))?;
@@ -38,8 +38,8 @@ pub(crate) fn frame_render(dump: &Path, png_path: &Path) -> Result<(), String> {
 /// `--shot`: decode a SCREENSHOT stream and write its picture; prints `SHOT png <path>`; a stream
 /// with a fault is the error `SHOT error <e>`.
 pub(crate) fn shot_render(dump: &Path, png_path: &Path) -> Result<(), String> {
-    use fpgamap::glass::shot_stream::Collector;
-    let mut c = Box::new(Collector::new());
+    use dump_collect::shot::Collector;
+    let mut c = Collector::new();
     feed_lines(dump, |line| c.line(line))?;
     c.verdict().map_err(|e| format!("SHOT error {e:?}"))?;
     let data: Vec<u8> = c.pixels.iter().flat_map(|&p| ui::rgb565_to_888(p)).collect();

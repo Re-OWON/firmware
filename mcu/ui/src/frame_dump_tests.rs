@@ -3,6 +3,7 @@
 extern crate std;
 use crate::BandFrame;
 use crate::{Code, Frame, HEIGHT, WIDTH};
+use dump_collect::frame::*;
 use fpgamap::glass::frame_dump::*;
 use fpgamap::glass::lines::CutDump;
 use fpgamap::spans::{EMPTY, SPAN_COLS, Span};
@@ -403,9 +404,9 @@ fn opaque_plot_hides_the_spans() {
     assert!(c.verdict().is_ok());
     let layers = Layers { spans: &c.spans, refs: NO_REFS, lane2: None };
     let traces = [crate::DEFAULT_PALETTE[2], crate::DEFAULT_PALETTE[3]];
-    for y in 0..HEIGHT {
-        for x in 0..WIDTH {
-            let px = layers.pixel(c.image.get(x, y), x, y);
+    for (y, row) in c.codes.iter().enumerate() {
+        for (x, &code) in row.iter().enumerate() {
+            let px = layers.pixel(code, x, y);
             assert_eq!(px, code_rgb565(2).unwrap(), "({x},{y})");
             assert!(!traces.contains(&px), "trace pixel at ({x},{y})");
         }

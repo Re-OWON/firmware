@@ -504,8 +504,8 @@ fn progress_csv_done_and_stopped() {
 
 // ---- usb screenshot stream (shot_stream.rs) ----
 
-fn collect_stream(text: &[u8]) -> Box<fpgamap::glass::shot_stream::Collector> {
-    let mut c = Box::new(fpgamap::glass::shot_stream::Collector::new());
+fn collect_stream(text: &[u8]) -> Box<dump_collect::shot::Collector> {
+    let mut c = Box::new(dump_collect::shot::Collector::new());
     for l in text.split(|&b| b == b'\n') {
         if c.line(l) {
             break;
@@ -518,6 +518,7 @@ fn collect_stream(text: &[u8]) -> Box<fpgamap::glass::shot_stream::Collector> {
 /// main screen decodes to the read-back pixels; 0x65 = 1 first, 0 at the end; one kick per window (+ the settle).
 #[test]
 fn shot_stream_round_trip() {
+    use dump_collect::shot::*;
     use fpgamap::glass::shot_stream::*;
     let f = main_frame();
     let m = mock(&f);
@@ -573,6 +574,7 @@ fn shot_stream_round_trip() {
 /// line an Abort; foreign reply lines before the stream are skipped.
 #[test]
 fn shot_stream_end_abort_and_sum() {
+    use dump_collect::shot::*;
     use fpgamap::glass::lines::{CutDump, END_MAX};
     use fpgamap::glass::shot_stream::*;
     let mut b = [0u8; END_MAX];
