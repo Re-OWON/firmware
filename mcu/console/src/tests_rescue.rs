@@ -67,7 +67,6 @@ fn debug_set_is_unknown() {
         b"GEN MOD?",
         b"GEN TRIG",
         b"BL 500",
-        b"DMA?",
         b"REG? 1",
         b"REG 1 2",
         b"DSET 0",

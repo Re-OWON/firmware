@@ -154,31 +154,7 @@ impl Dma {
         (Dma { dma }, ReceiveChannel { block: dma })
     }
 
-    /// `buffer.len()` halfwords from FPGA register `reg` (fixed address) into `buffer` (incrementing); the bus is held for the transfer.
-    #[cfg(feature = "debug-cmds")]
-    pub fn read_register(
-        &mut self,
-        _bus: &mut crate::Fpga,
-        reg: u8,
-        buffer: &mut [u16],
-    ) -> Result<(), DmaError> {
-        // SAFETY: `FpgaBus::address(reg)` is the EXMC address of FPGA register `reg`, a device register that tolerates a read.
-        unsafe { self.read_fixed16(FpgaBus::address(reg), buffer) }
-    }
-
-    /// `buffer` (incrementing) into FPGA register `reg`; the bus is held for the transfer.
-    #[cfg(feature = "debug-cmds")]
-    pub fn write_register(
-        &mut self,
-        _bus: &mut crate::Fpga,
-        buffer: &[u16],
-        reg: u8,
-    ) -> Result<(), DmaError> {
-        // SAFETY: `FpgaBus::address(reg)` is the EXMC address of FPGA register `reg`, a device register that takes 16-bit writes.
-        unsafe { self.write_fixed16(buffer, FpgaBus::address(reg)) }
-    }
-
-    /// Raw form (RAM and reserved-address probes only, console `DMA` / `XE`): halfwords from the fixed address `register` into `buffer` (incrementing).
+    /// Raw form (RAM and reserved-address probes only, the fault probe of console `XE`): halfwords from the fixed address `register` into `buffer` (incrementing).
     ///
     /// # Safety
     /// `register` must be a 2-byte aligned address that the DMA may read `buffer.len()` times without a side effect the
@@ -190,22 +166,6 @@ impl Dma {
         buffer: &mut [u16],
     ) -> Result<(), DmaError> {
         self.run(register as u32, buffer.as_mut_ptr() as u32, buffer.len(), false)
-    }
-
-    /// `buffer` (incrementing) into the fixed address `register`.
-    ///
-    /// # Safety
-    /// `register` must be a 2-byte aligned address that may take `buffer.len()` 16-bit writes, the last value of
-    /// `buffer` staying there: a RAM halfword that nothing else uses meanwhile, or a device register that accepts them.
-    /// Any other address (live RAM, the stack, peripheral state) is overwritten by the transfer. The transfer has ended
-    /// when this returns.
-    #[cfg(feature = "debug-cmds")]
-    pub unsafe fn write_fixed16(
-        &mut self,
-        buffer: &[u16],
-        register: *mut u16,
-    ) -> Result<(), DmaError> {
-        self.run(register as u32, buffer.as_ptr() as u32, buffer.len(), true)
     }
 
     /// Sends `bytes` as little-endian halfwords (incrementing, 16-bit reads) to the overlay data

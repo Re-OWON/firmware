@@ -88,8 +88,6 @@ pub enum DeviceCmd {
 pub enum ProbeCmd {
     /// `FPGA?`: the loaded image against the one this app expects.
     FpgaRead,
-    /// `DMA?`: register reads and copies through the DMA paths.
-    DmaRead,
     /// `DSET <0|6..10>`: EXMC write data setup in HCLK; 0 = the value of the boot init.
     WriteDset(u8),
     /// `XR <n>`: bus read test, n reads that alternate two registers (`XR_MAX_READS`).

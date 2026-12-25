@@ -1,4 +1,4 @@
-//! Bus probe replies: `REG`, `DSET`, `DMA?`.
+//! Bus probe replies: `REG`, `DSET`, `XR`.
 use super::raw::{self, words};
 use crate::{Line, ReplyText};
 
@@ -52,68 +52,6 @@ pub fn xr(t: &ReadTest) -> impl ReplyText + '_ {
     }
 }
 
-/// The results of the `DMA?` probe (fw console_cmd/probe.rs): every `*_ok` = the transfer returned Ok.
-pub struct DmaProbe {
-    /// Words equal to 1 of the 64 reads of register 0x49, and the first word.
-    pub ones: usize,
-    pub first: u16,
-    pub r49_ok: bool,
-    pub canary: bool,
-    pub fixed_src: bool,
-    pub src_ok: bool,
-    pub fixed_dst: bool,
-    pub dst_ok: bool,
-    pub fpga_w_ok: bool,
-    pub v92_ok: bool,
-    pub cycles_92: u32,
-    pub v92_first: u16,
-    pub v92_last: u16,
-    /// Value changes in the 1024 reads of register 0x92.
-    pub changes: usize,
-    pub gray: bool,
-    /// The kind word of the last image load (None = not this fw's image) and whether register 0x92
-    /// (a page-1 row, kind-gated: absent rows read 0) exists on it; the host judges `changes` only with row 0x92 present.
-    pub kind: Option<u16>,
-    pub row_92: Option<bool>,
-}
-
-/// The record `%DMA <ones> <first> <r49 ok> <canary> <fixed src> <src ok> <fixed dst> <dst ok>
-/// <fpga_w ok> <v92 ok> <cycles> <v92 first> <v92 last> <changes> <gray> <has kind> <kind> <row92:
-/// 0 none, 1 absent, 2 present>` (the host decoder prints the text form).
-pub fn dma(p: &DmaProbe) -> impl ReplyText + '_ {
-    move |out: &mut Line| {
-        let row92 = match p.row_92 {
-            None => 0,
-            Some(false) => 1,
-            Some(true) => 2,
-        };
-        raw::put_words(
-            out,
-            "DMA",
-            &words![
-                p.ones as u32,
-                p.first,
-                p.r49_ok,
-                p.canary,
-                p.fixed_src,
-                p.src_ok,
-                p.fixed_dst,
-                p.dst_ok,
-                p.fpga_w_ok,
-                p.v92_ok,
-                p.cycles_92,
-                p.v92_first,
-                p.v92_last,
-                p.changes as u32,
-                p.gray,
-                p.kind.is_some(),
-                p.kind.unwrap_or(0),
-                row92,
-            ],
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -153,50 +91,5 @@ mod tests {
             wt: m,
             first: Some((m, u16::MAX)),
         }));
-    }
-
-    #[test]
-    fn dma_text_and_worst_case() {
-        let p = DmaProbe {
-            ones: 64,
-            first: 1,
-            r49_ok: true,
-            canary: true,
-            fixed_src: true,
-            src_ok: true,
-            fixed_dst: true,
-            dst_ok: false,
-            fpga_w_ok: true,
-            v92_ok: true,
-            cycles_92: 24_600,
-            v92_first: 0x1000,
-            v92_last: 0x1fff,
-            changes: 6,
-            gray: true,
-            kind: Some(1),
-            row_92: Some(false),
-        };
-        assert_eq!(text(dma(&p)), "%DMA 40 1 1 1 1 1 1 0 1 1 6018 1000 1fff 6 1 1 1 1\r\n");
-        let w = DmaProbe {
-            ones: 64,
-            first: u16::MAX,
-            r49_ok: false,
-            canary: false,
-            fixed_src: false,
-            src_ok: false,
-            fixed_dst: false,
-            dst_ok: false,
-            fpga_w_ok: false,
-            v92_ok: false,
-            cycles_92: u32::MAX,
-            v92_first: u16::MAX,
-            v92_last: u16::MAX,
-            changes: 1023,
-            gray: false,
-            kind: Some(u16::MAX),
-            row_92: Some(true),
-        };
-        text(dma(&w));
-        text(dma(&DmaProbe { kind: None, row_92: None, ..w }));
     }
 }

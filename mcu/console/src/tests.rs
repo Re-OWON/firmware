@@ -106,7 +106,6 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"BAT FORCE 0", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"BAT FORCE 9000", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"KEY?", end), Action::Device(DeviceCmd::Keypad)));
-        assert!(matches!(line(&mut c, b"DMA?", end), Action::Probe(ProbeCmd::DmaRead)));
         assert!(matches!(line(&mut c, b"UP?", end), Action::Device(DeviceCmd::Uptime)));
         // HANG (cleanup2): exactly the bare word; no argument form, no query form (a typo never starts a hang)
         assert!(matches!(line(&mut c, b"HANG", end), Action::Device(DeviceCmd::Hang)));

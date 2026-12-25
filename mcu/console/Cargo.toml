@@ -24,7 +24,7 @@ default = ["debug-cmds"]  # as in the unit image (hds307s-fw): every command
 # S1ID?, S1CRC?, S1E, S1W, RELOAD [A|B], FPGA?), and the state a host needs before and after one (ID?, STAT?, BAT?,
 # UP?, CRASH?). Every other command is debug: tests, probes and remote control the user already has on the glass, keys and
 # SCPI over USBTMC (KEY .., ACQ, SCREEN, SHOT?, FRAME?, SHADOW .., LOOP .., SCAL .., PHASE .., DMM*, GEN* / GENZ / BL,
-# BAT FORCE, KEY?, DMA?, REG? / REG, DSET, XR, XW, XE, PIX?, SREAD?, RTAKE? / RDUMP?, SHADOWF/R/S/C?, the
+# BAT FORCE, KEY?, REG? / REG, DSET, XR, XW, XE, PIX?, SREAD?, RTAKE? / RDUMP?, SHADOWF/R/S/C?, the
 # `SCPI <msg>` bridge, ...). The CDC port, its reply queue and the SAVE lines stay in both builds (the rescue set and
 # the USB descriptor need them). Off (`--no-default-features` on hds307s-fw): a debug line gets the unknown-command
 # reply. Every dependent names this crate with default-features = false; hds307s-fw forwards its own debug-cmds.

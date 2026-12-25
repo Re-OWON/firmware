@@ -160,7 +160,7 @@ pub(crate) fn console_dispatch(
             Action::Device(c) => {
                 console_device(&mut out, c, hw, w, power, t);
             }
-            Action::Probe(c) => console_probe(&mut out, c, hw, w.ui, w.usb, w.pending),
+            Action::Probe(c) => console_probe(&mut out, c, hw, w.ui, w.pending),
             #[cfg(feature = "debug-cmds")]
             Action::Loop(c) => console_loop(&mut out, c, w.acq, w.ui, diag),
             #[cfg(feature = "debug-cmds")]

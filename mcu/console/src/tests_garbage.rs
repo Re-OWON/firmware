@@ -17,7 +17,6 @@ const HEADS: &[&str] = &[
     "CRASH?",
     "DECODE?",
     "DISARM",
-    "DMA?",
     "DMM?",
     "DMMPWR",
     "DMMUI",

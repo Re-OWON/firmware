@@ -195,7 +195,6 @@ grammar! {
         SLEEPTEST: number_u16(b"SLEEPTEST ", 0, 600, b"ERR SLEEPTEST <delay s 0..600>") =>
             Action::Device(DeviceCmd::SleepTest(n as u16)),
         // Probe
-        DMA: exact(b"DMA?") => Action::Probe(ProbeCmd::DmaRead),
         REG_Q: number_u8(b"REG? ", 0, 255, b"ERR register 0..255") =>
             Action::Probe(ProbeCmd::RegRead(n as u8)),
         REG: rest(b"REG ", b"ERR REG <0..255> <0..65535>") => Action::Probe(reg_write(arg)?),

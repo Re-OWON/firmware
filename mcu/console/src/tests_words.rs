@@ -94,7 +94,6 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     }))),
     b"BL 1000" => Device(DeviceCmd::Backlight(1000)),
     b"SLEEPTEST 600" => Device(DeviceCmd::SleepTest(600)),
-    b"DMA?" => Probe(ProbeCmd::DmaRead),
     b"REG? 255" => Probe(ProbeCmd::RegRead(255)),
     b"REG 255 65535" => Probe(ProbeCmd::RegWrite { register: 255, value: 65535 }),
     b"DSET 0" => Probe(ProbeCmd::WriteDset(0)),

@@ -72,7 +72,6 @@ Builds with `debug-cmds` only:
 | `GEN TRIG` | one burst, as `*TRG`; Burst with the manual start only | `GEN TRIG OK` or `ERR GEN TRIG needs BURST MANUAL, output on` |
 | `BL <duty>` | backlight, 0 to 1000 | `BL <duty>` |
 | `SLEEPTEST <s>` | after the delay the sleep states one after the other, for a current meter in the USB line; a key ends it | `SLEEPTEST <s>` or `ERR SLEEPTEST <why>` |
-| `DMA?` | register reads and copies through the DMA paths | `%DMA` `bus.rs` `dma` |
 | `REG? <r>`, `REG <r> <v>` | one FPGA register read / write, decimal; a FIFO register pops at a read | `%REG` `REG <r> <v>` |
 | `DSET <0\|6..10>` | EXMC write data setup in HCLK, 0 = boot value | `%DSET` `DSET <d> bus <SNCTL0>/<SNWTCFG0>`, read back |
 | `XR <n>` | n reads that alternate registers 0xBE and 0x06, each compared with its first one | `%XR` `XR n <n> wrong <n> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt> [first <i> <got>]` |
