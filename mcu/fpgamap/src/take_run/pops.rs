@@ -16,9 +16,11 @@ pub(super) type KeptCodes = [u8; scope_core::take::MEASURE_MAX_POPS as usize];
 
 /// meas-alias-v3 the running means of the record a run takes, into MEAS_OUT (measure::Update::run_mean). Read at
 /// the run's first take: a running acquisition's take freezes the newest record, whose 33.5 ms mean window
-/// (measure::RUN_MEAN_PS) ends about now. A held record keeps the means of its first take for every later run of the
-/// same record generation (JUDGEMENT: that take follows the STOP press or the Single's end within a main-loop pass or
-/// two; the input mean of the held record is assumed unchanged in that time).
+/// (measure::RUN_MEAN_PS) ends about now. A held record keeps the means of its first take for
+/// every later run of the same record generation: the input may change after the STOP, and the
+/// readings of a held record must not follow it. Whether the means are of the signal in the
+/// record at all (a burst, a Normal record long after its trigger) is decided from the record
+/// (`Update::run_mean_is_of_the_record`), not here.
 /// Use: once per run.
 #[inline(never)]
 pub(super) fn capture_run_means<B: Bus>(

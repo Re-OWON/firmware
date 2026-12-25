@@ -43,11 +43,49 @@ impl Update {
     /// (duty step) x pkpk (20 kHz square at 500 kSa/s: 13 / 12 samples, +4.8 codes, aliasing) and
     /// no averaging helps. The running mean sums every full-rate sample, so the true mean lies in
     /// [rm, rm + 1) codes (rm = floor of the FPGA's 8.8 mean, also below 0; test
-    /// run_mean_floor_matches_clamp_window), widened by run_mean_margin_milli. No period (DC, no
-    /// edges) or no running mean = the take mean as is (no such bias without edges).
+    /// run_mean_floor_matches_clamp_window), widened by run_mean_margin_milli. The take mean as is:
+    /// no period (DC, no edges: no such bias), no running mean, or a running mean of another signal
+    /// (`run_mean_is_of_the_record`).
     // Use: once per measure tick and reader.
     #[inline(never)]
     pub fn mean_gnd_milli_code(&self, setup: &crate::setup::Setup, ch: ChannelId) -> i32 {
         self.mean_milli_code_at(setup.acq().derive().rate_milli_sps(), setup.ch[ch.index()].pos)
+    }
+
+    /// The record and the running mean can be of one stationary signal: then the bound may move
+    /// the mean `take` of the record (milli-codes about `pos`) by `moved`. The running mean
+    /// covers `RUN_MEAN_PS` before the take, a record may cover a burst in it, an input that went
+    /// away or a duty that changes. Two facts of the record decide, whatever the sweep and held
+    /// or not:
+    /// - Its edges cover it: no more than two periods before the first or after the last rising
+    ///   edge (a stationary signal has one there, and the part of an edge at the end of the
+    ///   record).
+    /// - `moved` is not more than what the sampling of a periodic signal can do to the mean. Of
+    ///   each period a sample time at each edge can count for the wrong level: pkpk x 1 step /
+    ///   period, in a PEAK record x 2, as an element there is two steps. And a record of `end`
+    ///   that holds a partial period is off by a x b / pkpk x period / end at most (a = max -
+    ///   mean, b = mean - min).
+    ///
+    /// So a wrong decision moves the mean by no more than the record leaves open itself.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub(super) fn run_mean_is_of_the_record(&self, take: i32, moved: i32, pos: i32) -> bool {
+        let Some((timing, (span, periods))) = self.timing.and_then(|t| Some((t, t.periods()?)))
+        else {
+            return false;
+        };
+        let l = &self.levels;
+        let (period, end) = ((span / periods) as i64, i64::from(l.n.max(1)) * SUB);
+        if timing.first_rise.max(end - timing.last_rise) > 2 * period {
+            return false;
+        }
+        let pkpk = i64::from(l.pkpk().max(1)) * 1000;
+        // a x b / pkpk is at most pkpk / 4, so its product with a period of the record fits
+        let sides = |mean: i32| {
+            let mean = i64::from(mean + pos * 1000);
+            (i64::from(l.max) * 1000 - mean).max(0) * (mean - i64::from(l.min) * 1000).max(0)
+        };
+        let partial = sides(take).max(sides(take + moved)) / pkpk * period / end;
+        i64::from(moved.abs()) <= pkpk * 2 * SUB / period + partial
     }
 }

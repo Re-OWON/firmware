@@ -95,8 +95,9 @@ pub struct Update {
     /// Edges and widths (take read 1); None = flat record (top == base: no edges to time).
     pub timing: Option<TimingResult>,
     /// The FPGA running mean of this channel (TRIG_MEAN, codes) captured with the take of this
-    /// record (fw take_run.rs: a held record keeps the mean of its first take); None = not
-    /// captured.
+    /// record (fpgamap `capture_run_means`: a held record keeps the mean of its first take); None
+    /// = not captured. It covers the `RUN_MEAN_PS` before that take, so it can be of another
+    /// signal than the record.
     pub run_mean: Option<i8>,
     /// FPGA reciprocal counter of the last snap.
     pub stats: StatsRaw,
@@ -120,7 +121,8 @@ impl Update {
         take + moved
     }
 
-    /// The mean of the take and what the running-mean bound adds to it (milli-codes).
+    /// The mean of the take and what the running-mean bound adds to it (milli-codes): 0 where the
+    /// running mean is not of the signal in the record (`run_mean_is_of_the_record`).
     #[inline(never)]
     fn mean_parts(&self, rate_milli_sps: u64, pos: i32) -> (i32, i32) {
         let take = self.levels.mean_milli(pos);
@@ -129,7 +131,9 @@ impl Update {
         };
         let margin = run_mean_margin_milli(self.levels.pkpk(), period);
         let lo = (i32::from(rm) - pos) * 1000 - margin;
-        (take, take.clamp(lo, lo + 1000 + 2 * margin) - take)
+        let moved = take.clamp(lo, lo + 1000 + 2 * margin) - take;
+        let same_signal = moved == 0 || self.run_mean_is_of_the_record(take, moved, pos);
+        (take, if same_signal { moved } else { 0 })
     }
 
     /// RMS in milli-codes about the ground `pos`, of the same signal as `mean_milli_code_at`, so
@@ -342,7 +346,8 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
 /// permille, m / r = mean / RMS in uV at the probe tip (channel V/div x the factor of `probe`), lv = top /
 /// base, mm = record min / max (codes), pp = max - min (codes), n = rising edges, ev / tk = counter events / ticks,
 /// rm = the running mean captured with the take (codes, screen-centre relative), g = the GND marker (position, codes):
-/// m lies in [(rm - g) code - margin, (rm - g + 1) code + margin] when the record has a period.
+/// m lies in [(rm - g) code - margin, (rm - g + 1) code + margin] when the record has a period
+/// and rm is of the same signal (`Update::run_mean_is_of_the_record`).
 /// '-' = no value.
 // Use: console MEAS? only.
 pub fn report<W: core::fmt::Write>(
