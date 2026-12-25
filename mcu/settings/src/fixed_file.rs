@@ -61,16 +61,20 @@ pub(crate) fn open<D: Disk>(
 }
 
 /// Mount again (into `vol`) and find the file (the host changed the drive over USB); never
-/// creates it.
+/// creates it. `write`: the caller writes into the file next, so a chain that another file shares
+/// (`Volume::owns_chain`) is BadFile and nothing is written; a restart gives the file a chain of
+/// its own (`open`). `buf` is used up.
 pub(crate) fn refind<D: Disk>(
     vol: &mut Volume,
     disk: &mut D,
+    buf: &mut Sector,
     path: &str,
     len: u32,
+    write: bool,
 ) -> Result<Entry, Error<D::Error>> {
     *vol = Volume::mount(disk)?;
     let e = vol.lookup(disk, path)?.ok_or(Error::Fat(fat::Error::NotFound))?;
-    if !usable(&e, len) {
+    if !usable(&e, len) || (write && !vol.owns_chain(disk, buf, &e)?) {
         return Err(Error::BadFile);
     }
     Ok(e)

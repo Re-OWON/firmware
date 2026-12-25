@@ -79,11 +79,12 @@ fn chain_that_holds_the_cluster_is_refused_by_every_changing_function() {
     refused("remove, table behind the first cluster", &c, &v, |v, m, b| {
         crate::test_support::remove_path(v, m, b, "LONG.BIN")
     });
-    // open_len only looks up (the later write_block_at is refused), and the names the file holds are not rewritten
+    // open_len refuses a file of a chain that another file shares and that holds the table (it
+    // would give it a new chain); the names the file holds are not rewritten
     let mut c = m.copy_image();
     assert_eq!(
         v.open_len(&mut c, &mut [0u8; SECTOR], "LINK.BIN", SECTOR as u32).map(|r| r.1),
-        Ok(false)
+        Err(Error::Protected)
     );
     assert!(c.writes.is_empty() && c.d == m.d);
     untouched("create_len", &m, &v, |v, m, b| {
