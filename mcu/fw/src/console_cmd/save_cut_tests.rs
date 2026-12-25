@@ -131,7 +131,9 @@ fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
     let color = super::host_harness::GLASS_COLOR.to_le_bytes();
     assert!(picture.starts_with(b"BM") && picture.ends_with(&color));
     end(&mut h, End::PowerOff);
-    assert!(file("LOG1.CSV").unwrap().starts_with(b"Elapsed s"));
+    let log = file("LOG1.CSV").unwrap();
+    assert!(log.starts_with(b"Elapsed s") && log.ends_with(b"\r\n"));
+    assert!(log.len() < 256 * 4096, "the log is cut to its rows");
 }
 
 /// The power key held for `ms`; the power stays, as on the unit until the key is let go.

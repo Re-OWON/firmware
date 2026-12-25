@@ -45,10 +45,10 @@ fn a_sector_that_sets_a_bit_is_erased_once() {
     assert_eq!(file_write(&old, &new), Wear { erases: 1, programs: 1 });
 }
 
-/// The first bytes of a FAT sector are struck out before it is written (`fat::journal`), so it is
-/// erased also when a power cut left the sector with cells that only read as erased.
+/// The first bytes of a FAT sector are struck out before it is written (`fat::journal`): the new
+/// image has bits to set there again, so the sector is erased (one erase, one program).
 #[test]
-fn a_struck_out_sector_is_erased_even_when_the_image_only_clears_bits() {
+fn a_sector_with_struck_out_first_bytes_that_the_image_sets_again_is_erased() {
     let mut old = [0xFF; SECTOR_SIZE];
     old[1] = 0x0F;
     drive_flash::host::load(vec![0xFF; drive_flash::CAPACITY as usize]);
@@ -65,7 +65,8 @@ fn a_struck_out_sector_is_erased_even_when_the_image_only_clears_bits() {
 }
 
 /// The SPI flags stop coming, in the middle of a command or before it: every operation ends with
-/// an error, a read gives no old bytes for data, and the next one works once the block does.
+/// an error (a failed read may leave part of the sector in the buffer: it is no data), and the
+/// next one works once the block does.
 #[test]
 fn a_stuck_spi_block_ends_every_operation_with_an_error() {
     use drivers::nor::NorError::Timeout;

@@ -89,22 +89,22 @@ fn other_version_start_hints_and_loads_next_time() {
     assert_eq!(Harness::boot_bare(drive_flash::host::image()).s.files.saver.opened, Opened::Loaded);
 }
 
-/// The note line holds one text: the last of the three boot calls is the one on the screen.
+/// The note line holds one text: the last of the boot calls is the one on the screen.
 #[test]
-fn boot_note_order_self_cal_then_settings_then_calibration_record() {
+fn boot_note_order_self_cal_then_settings() {
     let mut h = Harness::boot_bare(drive_with(&[]));
-    let shown = |h: &mut Harness, opened: Opened, selfcal: bool, master_bad: bool| {
+    let shown = |h: &mut Harness, opened: Opened, selfcal: bool| {
         h.s.ui.note.clear();
+        h.s.files.calib.table = settings::table::State::Equal;
         h.s.files.saver.opened = opened;
         h.s.files.saver.saved.selfcal = selfcal.then_some(scope_core::selfcal::ZERO);
         h.s.files.saver.saved.selfcal_on = None;
-        let _ = master_bad;
         crate::pass::selfcal::boot_notes(&mut *h.s.ui, &mut *h.s.acq, &*h.s.files, 0);
         h.s.ui.note.text().map(String::from)
     };
-    let only_selfcal = shown(&mut h, Opened::Loaded, true, false);
-    std::println!("self-cal only: {only_selfcal:?}");
-    let both = shown(&mut h, Opened::Damaged, true, false);
+    let only_selfcal = shown(&mut h, Opened::Loaded, true);
+    assert_eq!(only_selfcal.as_deref(), Some("Self-cal needed"), "self-cal alone");
+    let both = shown(&mut h, Opened::Damaged, true);
     assert_eq!(
         both.as_deref(),
         Some("Settings lost - factory settings loaded"),
@@ -256,7 +256,11 @@ fn table_note_comes_after_selfcal_needed_and_before_the_settings_note() {
         None,
         "an unusable drive has its own note, no second one"
     );
-    // the TABLE.BIN note replaces Self-cal needed ...
+    // the TABLE.BIN note replaces Self-cal needed (shown with the table equal) ...
+    assert_eq!(
+        shown(&mut h, State::Equal, Opened::Loaded, true).0.as_deref(),
+        Some("Self-cal needed")
+    );
     let both = shown(&mut h, State::Differs, Opened::Loaded, true);
     assert_eq!(both.0.as_deref(), Some("TABLE.BIN changed: System 2/2 > Restore"), "{both:?}");
     // ... and every red note replaces it
