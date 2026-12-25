@@ -56,7 +56,8 @@ def root_name(node):
 
 
 def signal_like(node):
-    """True for an operand that can be a signal: rooted on a lower-case name, not a constant, a list or a text."""
+    """True for an operand that can be a signal: rooted on a lower-case name (a leading `_` does not make it a
+    constant), not a constant, a list or a text."""
     if isinstance(node, (ast.Constant, ast.List, ast.Tuple, ast.Set, ast.Dict, ast.JoinedStr)):
         return False
     if isinstance(node, ast.BinOp):
@@ -64,7 +65,7 @@ def signal_like(node):
     if isinstance(node, ast.UnaryOp):
         return signal_like(node.operand)
     name = root_name(node)
-    return name is not None and not name.id.isupper() and not name.id.startswith('_')
+    return name is not None and not name.id.lstrip('_').isupper() and name.id.strip('_') != ''
 
 
 def call_name(node):
@@ -204,6 +205,7 @@ def selftest():
     a = 'fpga/hds307s/a.py'
     cases = {
         'star between signals': damaged(**{a: GOOD_BLOCK.replace('self.x * 3', 'self.x * self.y')}),
+        'star between names with a leading underscore': damaged(**{a: GOOD_BLOCK + '_p = 1\n_q = 2\n_r = _p * _q\n'}),
         'long elaborate': damaged(**{a: GOOD_BLOCK + '        pass\n' * 160}),
         'file without a README row': damaged(**{'fpga/hds307s/b.py': 'x = 1\n'}),
         'README row without a file': damaged(**{'fpga/README.md': GOOD_TREE['fpga/README.md'].replace('| `rows_x.py`', '| `rows_x.py`, `gone.py`')}),

@@ -51,14 +51,21 @@ report 2 "gd32f3|cortex_m outside mcu/fw, mcu/drivers and the chip modules of mc
 for tf in "$MCU"/*/Cargo.toml; do
   crate=$(basename "$(dirname "$tf")")
   awk -v C="$crate" -v F="${tf#$ROOT/}" '
-    /^\[/ { sec = $0; gsub(/[ \t]/, "", sec); next }
+    # the table form is [dependencies.fpga-model] with its own lines
+    function flush() { if (tbl && !opt && C != "fpga-model")
+      print F ":" tblnr ": fpga-model outside [dev-dependencies] (" sec "): table form"; tbl = 0 }
+    /^\[/ { flush(); sec = $0; gsub(/[ \t]/, "", sec); opt = 0
+      if (sec ~ /dependencies\.fpga-model\]$/ && sec !~ /dev-dependencies\.fpga-model\]$/) { tbl = 1; tblnr = NR }
+      next }
     /^[ \t]*#/ || /^[ \t]*$/ { next }
+    tbl && /^[ \t]*optional[ \t]*=[ \t]*true/ { opt = 1 }
     sec ~ /dependencies\]$/ && sec !~ /^\[(target\..*\.)?dev-dependencies\]$/ {          # normal / build / target dependencies
       if ($0 ~ /^[ \t]*fpga-model[ \t]*[=.]/ && C != "fpga-model" && $0 !~ /optional[ \t]*=[ \t]*true/)
         print F ":" NR ": fpga-model outside [dev-dependencies] (" sec "): " $0
     }
     sec == "[features]" && $0 ~ /fpga-model/ && $0 !~ /^[ \t]*span-port-model[ \t]*=/ {
-      print F ":" NR ": fpga-model reachable from a feature other than span-port-model: " $0 }' "$tf" >> $V
+      print F ":" NR ": fpga-model reachable from a feature other than span-port-model: " $0 }
+    END { flush() }' "$tf" >> $V
 done
 # scope-core: strip `//` comments, drop the allowed packer paths, flag what is left of `regs::` / `use regs` / `extern crate regs`
 find "$MCU/scope-core/src" -name '*.rs' | sort | xargs awk '
@@ -78,7 +85,7 @@ report 4 ".rs:<line> reference in a comment" $V
 for f in $(SRC | grep "^$MCU/fw/"); do
   awk -v F="${f#$ROOT/}" '
     function reasoned(s) { return s ~ /ISR-shared|debugger-read|buffer >= 1 ?KB|taken-flag|static-lifetime/ }
-    /^[ \t]*(pub(\([a-z:]+\))?[ \t]+)?static([ \t]+mut)?[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*:/ {
+    /^[ \t]*(pub([ \t]*\([^)]*\))?[ \t]+)?static([ \t]+mut)?[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*:/ {
       ok = reasoned($0) || reasoned(block); if (!ok) print F ":" NR ": " $0; block = ""; next }
     /^[ \t]*(\/\/|#\[)/ { block = block "\n" $0; next }
     { block = "" }' "$f" >> $V

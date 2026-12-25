@@ -60,12 +60,10 @@ fn info(source: u8, range: u8, tb: u8, probe: u8, crc: u32) -> Result<(Info, u32
     Ok((Info { source, range, tb, probe }, crc))
 }
 
-fn refs(
-    mask: u8,
-    read: usize,
-    filled: &[(usize, Result<(Info, u32), Stale>)],
-    err: Option<&'static str>,
-) -> String {
+/// One saved reference slot: its number and what the file read gave.
+type Slot = (usize, Result<(Info, u32), Stale>);
+
+fn refs(mask: u8, read: usize, filled: &[Slot], err: Option<&'static str>) -> String {
     let mut slots = [Err(Stale::Empty); scope_core::refwave::SLOTS];
     for (i, s) in filled {
         slots[*i] = *s;
@@ -93,7 +91,7 @@ fn ref_one_saved_slot_shows_source_range_tb_probe_crc() {
 
 #[test]
 fn ref_all_slots_saved() {
-    let all: [(usize, Result<(Info, u32), Stale>); 4] = [
+    let all: [Slot; 4] = [
         (0, info(0, 1, 2, 0, 0x11)),
         (1, info(1, 3, 4, 1, 0x22)),
         (2, info(0, 5, 6, 2, 0xdeadbeef)),

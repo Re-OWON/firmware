@@ -55,7 +55,7 @@ impl fpgamap::Bus for HostFpga {
             }
             self.1.key = value == RELOAD_KEY;
         }
-        self.0.write_raw(reg, value)
+        self.0.write_raw(reg, value);
     }
     fn read_raw(&mut self, reg: u8) -> u16 {
         use fpgamap::regs::{FPGA_READY, PLL_LOCK_LOST};
@@ -613,7 +613,8 @@ mod tests {
     fn fwhost_a_refused_update_is_told_once_and_disarmed() {
         use crate::status_page::{self, Flag};
         let refused = Some("Update refused: file wrong or damaged");
-        let cases: [(&[(&str, &[u8])], Option<&str>); 4] = [
+        type Case<'a> = (&'a [(&'a str, &'a [u8])], Option<&'a str>);
+        let cases: [Case; 4] = [
             (&[], Some("No update: no REOWON.UPP on the drive")),
             (&[("REOWON.UPP", b"short")], refused),
             (&[("REOWON.UPP", &[0x55; 5000])], refused),
@@ -971,7 +972,7 @@ mod tests {
             let first = writes.iter().position(|w| w.0 == OVERLAY_DATA_ADDR)?;
             let (before, after) = writes.split_at(first);
             assert_eq!(count(after, GEN_ON), 0, "no generator write after the page");
-            assert!(before.iter().any(|w| *w == (GEN_ON, 0)), "the output is off before the page");
+            assert!(before.contains(&(GEN_ON, 0)), "the output is off before the page");
             Some((
                 count(before, CMD_TAKE) > 0,
                 count(after, OVERLAY_DATA_ADDR),
@@ -1018,7 +1019,8 @@ mod tests {
             let (hw, mut work, ..) = h.s.split();
             crate::pass::keys::setting_act(hw, &mut work, 1, ui::menu::Act::DefaultSetting);
         };
-        let retries: [(&str, &dyn Fn(&mut Harness)); 3] = [
+        type Retry<'a> = (&'a str, &'a dyn Fn(&mut Harness));
+        let retries: [Retry; 3] = [
             ("key", &|h| drop(h.line("KEY RUNSTOP"))),
             ("SCPI", &|h| drop(h.line("SCPI :TRIGger:SWEep NORMal"))),
             ("recall", &recall),
@@ -1366,7 +1368,7 @@ mod tests {
         crate::usb::host::port_reset();
         let mut out = console::Line::new();
         crate::console_cmd::screen::console_screen(
-            crate::console_cmd::Answer { out: &mut out, pending: &mut *pending },
+            crate::console_cmd::Answer { out: &mut out, pending },
             ScreenCmd::Shot(0),
             hw,
             acq,
@@ -1386,7 +1388,7 @@ mod tests {
         });
         crate::usb::host::port_reset();
         let t = crate::pass::state::Pass { now: 0, ms: 0 };
-        let mut w = crate::pass::state::Work { acq, ui, usb, files, pending: &mut *pending };
+        let mut w = crate::pass::state::Work { acq, ui, usb, files, pending };
         crate::console_cmd::shadow::console_shadow(
             &mut out,
             console::ShadowCmd::Query,

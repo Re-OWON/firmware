@@ -57,7 +57,8 @@ ALLOW = {
 INLINE_ROOTS = ROOTS + (r'fpgamap::shadow::Shadow>::poll::<', r'pass::\w+::pass_\w+')
 MUST_INLINE = {
     r'^scope_core::interp::(point|phase)$': 'per interpolated sample (Shadow::poll, spans::math::display_math_interp)',
-    r'^<app::diag::StepStats>::record$': 'per shadow step (pass_shadow: step time record; mean_us is test-only since 577ebc4e88, the estimate is the scheduler\'s)',
+    r'^<app::diag::StepStats>::record$': 'per shadow step (pass_shadow: step time record)',
+    r'^<app::shadow_loop::StepCosts>::(ran|est_us)$': 'per shadow step (pass_shadow: the scheduler\'s expected cost of the next step)',
     r'^console::loop_stat::bin_of$': 'per pass (the LOOP? pass-time histogram)',
 }
 
