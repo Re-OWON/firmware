@@ -11,7 +11,7 @@
 //! Lock = coverage (no run of more than ETS_MAX_GAP adjacent trigger-lane bins is empty) and the residue histogram
 //! without excess (no entry above 4x its share + 2 records: an edge faster than one sample gives one residue for most
 //! records and the rest scattered, so its bins can fill without a phase, and a wrong trace must never be drawn; a starved
-//! entry is coverage's case). Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest filled
+//! entry is coverage's case); it is halved every ETS_AGE fed records. Locked = both channel lanes drawn from the bin means, an empty bin linearly between its nearest filled
 //! neighbours (through the caller's ColumnSpans); else the real-time trace (pixel-identical to Sample).
 //! Clears: a setup change, the bin ratio changing, RUN after STOP, ETS_AGE records without lock (= timeout,
 //! "ETS?"). STOP freezes the bins and keeps the shown state.
@@ -116,6 +116,11 @@ pub(super) struct Ets {
     ratio: u8,
     /// this run's trigger-lane outcome, taken by the other lane's read
     run: OtherLane,
+    /// the state of the shown trace (`Hold::ets_state`): `state`, but `Fill` for a lock whose trace
+    /// is drawn from the record
+    shown: EtsState,
+    /// this run's read of the trigger lane took the record or the frozen bins (`shown` is of it)
+    read: bool,
     /// the trigger lane of the bins (lock check, `ETS?`)
     lane: u8,
     /// fed records, low 16 bits: the bins' stamps
@@ -135,6 +140,8 @@ impl Ets {
             state: EtsState::Off,
             ratio: 0,
             run: OtherLane::NoRead,
+            shown: EtsState::Off,
+            read: false,
             lane: 0,
             stamp: 0,
             unlocked: 0,
@@ -175,7 +182,7 @@ impl Hold {
         match (on, self.ets.state) {
             (false, EtsState::Off) => {}
             (false, _) => {
-                self.ets.state = EtsState::Off;
+                (self.ets.state, self.ets.shown) = (EtsState::Off, EtsState::Off);
                 self.reset();
             }
             (true, EtsState::Off) => self.ets_clear(EtsState::Fill),
@@ -183,8 +190,30 @@ impl Hold {
         }
     }
 
+    /// The state of the shown trace: a lock whose frame is drawn from the record (Single, Math, a
+    /// timebase without ETS) is `Fill`. The bins stay: the next read of them has the lock back.
     pub fn ets_state(&self) -> EtsState {
-        self.ets.state
+        self.ets.shown
+    }
+
+    /// The frame of a run is finished (every frame, whether ETS read its record or not).
+    pub fn ets_frame_finished(&mut self) {
+        if !core::mem::take(&mut self.ets.read) {
+            self.ets_from_record();
+        }
+    }
+
+    /// The trace is drawn from the record: no lock is shown.
+    fn ets_from_record(&mut self) {
+        if self.ets.shown == EtsState::Lock {
+            self.ets.shown = EtsState::Fill;
+        }
+    }
+
+    /// The trigger lane's read ends with the state it has: true = locked, drawn from the bins.
+    fn ets_read_done(&mut self) -> bool {
+        (self.ets.shown, self.ets.read) = (self.ets.state, true);
+        self.ets.state == EtsState::Lock
     }
 
     /// Clears the bins and the histogram and sets the state to `state` (the counts fed / rejected stay: `ETS?`
@@ -193,7 +222,7 @@ impl Hold {
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     #[inline(never)]
     fn ets_clear(&mut self, state: EtsState) {
-        self.ets.state = state;
+        (self.ets.state, self.ets.shown) = (state, state);
         self.ets.hist = [0; ETS_HIST];
         self.ets.unlocked = 0;
         self.ets.run = OtherLane::NoRead;
@@ -237,7 +266,10 @@ impl Hold {
     }
 
     /// Bins unhit for ETS_AGE fed records become empty (every ETS_AGE fed records, so a stamp never wraps unseen).
+    /// The histogram is halved: it judges about the records of the bins, not the whole session, so
+    /// a signal that turns to one residue loses the lock.
     fn ets_age(&mut self) {
+        self.ets.hist.iter_mut().for_each(|h| *h /= 2);
         let stamp = self.ets.stamp;
         self.for_hold_lanes(|_, words| {
             for w in words.iter_mut() {
@@ -251,8 +283,7 @@ impl Hold {
     /// No run of more than ETS_MAX_GAP empty trigger-lane bins and no histogram entry above 4x its share of the fed
     /// records + 2 records (the counting noise of the first records). Only an excess is judged: it is the fast-edge
     /// case (one residue for most records: no phase). A starved class is not: its bins age out and coverage judges
-    /// them; a coherent generator starved one class of the session histogram (1 of 272 records,
-    /// the 1/4 lower bound then failed for good once the total passed 160 records, `lockloss_starved_class_keeps_lock`).
+    /// them (`lockloss_starved_class_keeps_lock`).
     #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
     fn ets_locked(&self, lane: usize) -> bool {
         let ratio = u32::from(self.ets.ratio);
@@ -292,6 +323,7 @@ impl Hold {
         }
         self.ets.run = OtherLane::NoRead;
         if !run.eligible || ratio < ETS_MIN_RATIO || src.x.len() < 8 || self.words(lane).is_none() {
+            self.ets_from_record();
             return false;
         }
         if self.adopt(run.setup)
@@ -305,7 +337,7 @@ impl Hold {
             // frozen: the shown state stays (the other lane draws from the bins too)
             self.tags.stopped_seen = true;
             self.ets.run = OtherLane::Read;
-            return self.ets.state == EtsState::Lock;
+            return self.ets_read_done();
         }
         if core::mem::take(&mut self.tags.stopped_seen) {
             self.ets_clear(EtsState::Fill);
@@ -342,7 +374,7 @@ impl Hold {
         if self.ets.unlocked >= ETS_AGE {
             self.ets_clear(EtsState::Timeout);
         }
-        self.ets.state == EtsState::Lock
+        self.ets_read_done()
     }
 
     /// The other lane's read of the record the trigger lane's `ets_read` took (same ratio, same
@@ -422,7 +454,7 @@ impl Hold {
         let total = if self.ets.ratio == 0 { 0 } else { self.ets_bins() };
         let filled = (0..total).filter(|&b| self.ets_filled(lane, b)).count();
         EtsReport {
-            state: self.ets.state,
+            state: self.ets_state(),
             filled: filled as u16,
             total: total as u16,
             fed: self.ets.fed,
@@ -701,6 +733,44 @@ mod tests {
         ));
     }
 
+    /// The lock is shown only while the trace is drawn from the bins: a record ETS does not take, a
+    /// ratio below 5, a short read and a frame ETS never read (Math, XY) show `Fill`; the kept bins
+    /// give the lock back with the next read.
+    #[test]
+    fn a_lock_is_shown_only_over_a_trace_from_the_bins() {
+        let (ratio, x) = (10, ramp(45));
+        let read = |h: &mut Hold, run: EtsRun, ratio: u16, n: usize| {
+            let phase = EtsPhase { skip: 45, place: 45, ok: true };
+            let drawn = h.ets_read(0, EtsSrc { x: &x[..n], from: 0 }, ratio, 1024, (run, phase));
+            let during = h.ets_state();
+            h.ets_frame_finished();
+            assert_eq!(during, h.ets_state(), "the end of the run changes nothing after a read");
+            drawn
+        };
+        let other = EtsRun { eligible: false, ..run_of(1) };
+        for (what, run, r, n) in [
+            ("not eligible", other, ratio, 45),
+            ("ratio 4", run_of(1), 4, 45),
+            ("short read", run_of(1), ratio, 7),
+        ] {
+            let mut h = on();
+            for k in 0..ratio {
+                feed(&mut h, &x, ratio, 40 + k);
+                h.ets_frame_finished();
+            }
+            assert_eq!(h.ets_state(), EtsState::Lock);
+            assert!(!read(&mut h, run, r, n), "{what}: real-time trace");
+            assert_eq!(h.ets_state(), EtsState::Fill, "{what}");
+            assert_eq!(h.ets_report().state, EtsState::Fill, "{what}: console");
+            assert!(read(&mut h, run_of(1), ratio, 45), "{what}: the bins are kept");
+            assert_eq!(h.ets_state(), EtsState::Lock, "{what}: read again");
+            // a run without an ETS read: the lock stays until its frame is finished
+            assert_eq!(h.ets_state(), EtsState::Lock);
+            h.ets_frame_finished();
+            assert_eq!(h.ets_state(), EtsState::Fill, "no ETS read in the frame");
+        }
+    }
+
     /// `ETS?` facts: state, filled / total bins, fed and rejected counts, the 20-entry residue histogram
     /// (entry = (-place) mod ratio x 20 / ratio, the bin class).
     #[test]
@@ -763,8 +833,7 @@ mod tests {
     /// asynchronous source whose phase distribution starves one bin class (the unit's class 16 = placement residues 7
     /// and 8 at ratio 40: 0 of 163 fed records, 1 of 272) but fills every other class. Its empty class leaves one empty
     /// bin in every 20 (coverage holds, ETS_MAX_GAP 3): it locks within 40 records and keeps the lock for all 1100
-    /// records (before: the session histogram's lower bound failed once the total passed 160 records, and the
-    /// histogram never forgets, so the lock never came back before the timeout).
+    /// records.
     #[test]
     fn lockloss_starved_class_keeps_lock() {
         let (h, states) = feed_residues(1100, |i, rng| {
@@ -799,7 +868,7 @@ mod tests {
             lost.map(|k| k + 1),
             h.ets_report()
         );
-        assert_eq!(h.ets_report().hist[16], 4, "class 16 starved: {:?}", h.ets_report());
+        assert_eq!(h.ets_report().hist[16], 1, "class 16 starved: {:?}", h.ets_report());
     }
 
     /// The balance rule's fast-edge case (a wrong trace must never be drawn): one residue for 3 of every 4
@@ -817,6 +886,22 @@ mod tests {
         let t = states.iter().position(|&s| s == EtsState::Timeout).expect("no timeout");
         assert_eq!(t + 1, ETS_AGE as usize, "timeout after ETS_AGE records without lock");
         assert!(states[t + 1..].iter().all(|&s| s != EtsState::Lock));
+    }
+
+    /// A long balanced run, then an edge faster than one sample (one residue for 3 of every 4
+    /// records): the lock is gone before ETS_AGE records of the new signal, and ETS times out. The
+    /// records before weigh no more than about 2 x ETS_AGE.
+    #[test]
+    fn a_long_balanced_run_does_not_keep_the_lock_of_a_fast_edge() {
+        const BALANCED: usize = 3000;
+        let (h, states) = feed_residues(BALANCED + 2 * ETS_AGE as usize, |i, rng| {
+            if i >= BALANCED && i % 4 != 3 { 20 } else { rnd(rng, 40) as u16 }
+        });
+        assert_eq!(states[BALANCED - 1], EtsState::Lock);
+        let after = |st: EtsState| states[BALANCED..].iter().position(|&s| s == st);
+        let lost = after(EtsState::Fill).unwrap_or_else(|| panic!("kept: {:?}", h.ets_report()));
+        assert!(lost < ETS_AGE as usize, "lock lost after {lost} records");
+        assert_eq!(after(EtsState::Timeout), Some(lost + ETS_AGE as usize - 1), "lost at {lost}");
     }
 
     /// Choosing ETS sets Hold to Normal; choosing a Hold mode sets Acquisition to Sample.

@@ -1199,13 +1199,13 @@ mod tests {
                     .regs();
             assert_eq!(
                 (top.hi as i16, top.lo as i16),
-                (127, 27),
-                "the whole band below the code range's top"
+                (112, 12),
+                "the whole band below the top code of a sample"
             );
             let bot =
                 Trig { level: -100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }
                     .regs();
-            assert_eq!((bot.hi as i16, bot.lo as i16), (-28, -128), "and above its bottom");
+            assert_eq!((bot.hi as i16, bot.lo as i16), (-12, -112), "and above its bottom");
         }
         for kind in [TrigKind::Pulse, TrigKind::Timeout] {
             let r = q(kind, 3, false);

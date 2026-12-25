@@ -189,6 +189,11 @@ pub const TRIG_HOLDOFFS: usize = TRIG_TIMES + 1;
 pub const TRIG_BANDS: usize = 4;
 /// Trigger band per division in ADC codes (one code per pixel, 25 px per division: `trig_level`).
 const CODES_PER_DIV: i16 = 25;
+/// The band's thresholds stay within +- this code: the outermost edge threshold of a level on the
+/// screen (4 div + `TRIG_HYST`). A sample is limited to +-127 before the channel gain, which is
+/// below 1.0 on a calibrated instrument: a threshold at the end of the code range is never met.
+pub(crate) const BAND_END: i16 = 4 * CODES_PER_DIV + TRIG_HYST;
+const _: () = assert!(2 * BAND_END >= band_codes(TRIG_BANDS as u8 - 1));
 
 /// Time of table index `i` in ns: 1-2-5 from 20 ns (i = 0) to 20 s (i = 27).
 pub const fn trig_time_ns(i: usize) -> u64 {
@@ -239,9 +244,9 @@ impl Trig {
         let q = self.qual;
         let (hi, lo) = if q.kind.banded() {
             // band types: hi - lo = the band always (the slope trigger measures over it), around
-            // the level; near an end of the code range the whole band moves inwards
+            // the level; near an end of the codes a sample reaches the whole band moves inwards
             let w = band_codes(q.band);
-            let lo = (l - w / 2).clamp(-128, 127 - w);
+            let lo = (l - w / 2).clamp(-BAND_END, BAND_END - w);
             (lo + w, lo)
         } else {
             match self.slope {
