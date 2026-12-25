@@ -1,102 +1,102 @@
 Sample tb 1 A+B
   pops 17488 bursts 137 bus dddc953f decode bb972e47
-  lanes 891d197e meas 9f3a4557 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 891d197e meas 95982dbc clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 1 A-B
   pops 17488 bursts 137 bus dddc953f decode bb972e47
-  lanes b1295afb meas cba8af9e clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes b1295afb meas 5d604396 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 1 AxB
   pops 17488 bursts 137 bus dddc953f decode bb972e47
-  lanes 0f5d81db meas ad5ff4b1 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 0f5d81db meas 2fb7485b clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 1 LPF1
   pops 17520 bursts 137 bus 8f9caa28 decode bb972e47
-  lanes 453a59da meas 63b28fae clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 453a59da meas 4a15385a clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 1 LPF2
   pops 17520 bursts 137 bus 8f9caa28 decode bb972e47
-  lanes de1f195d meas 094eee58 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes de1f195d meas dd8477dd clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 15 A+B
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 882d131a meas 9f3a4557 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 882d131a meas 95982dbc clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 15 A-B
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 895a3700 meas cba8af9e clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 895a3700 meas 5d604396 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 15 AxB
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 091ae518 meas ad5ff4b1 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 091ae518 meas 2fb7485b clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 15 LPF1
   pops 23490 bursts 361 bus 425f68bf decode bb972e47
-  lanes 835f4b53 meas 63b28fae clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 835f4b53 meas 4a15385a clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 15 LPF2
   pops 23490 bursts 361 bus 425f68bf decode bb972e47
-  lanes 56ce503f meas 094eee58 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 56ce503f meas dd8477dd clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 19 A+B
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 882d131a meas 9f3a4557 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 882d131a meas 95982dbc clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 19 A-B
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 895a3700 meas cba8af9e clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 895a3700 meas 5d604396 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 19 AxB
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 091ae518 meas ad5ff4b1 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 091ae518 meas 2fb7485b clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 19 LPF1
   pops 23490 bursts 361 bus 425f68bf decode bb972e47
-  lanes 835f4b53 meas 63b28fae clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 835f4b53 meas 4a15385a clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Sample tb 19 LPF2
   pops 23490 bursts 361 bus 425f68bf decode bb972e47
-  lanes 56ce503f meas 094eee58 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 56ce503f meas dd8477dd clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
   pops 8792 bursts 87 bus f159ed33 decode 33925304
-  lanes 895a3700 meas 2d465f75 clocks e14306b3 fft 360afd23 arena 6e4d061f
+  lanes 895a3700 meas 4f1b52f7 clocks e14306b3 fft 360afd23 arena 6e4d061f
   pops 9866 bursts 73 bus 5267e0c8 decode 97667e96
-  lanes 0b84a088 meas d6934af7 clocks b0c030e0 fft 304ff7fb arena 8993ccb6
+  lanes 0b84a088 meas 29028605 clocks b0c030e0 fft 304ff7fb arena 8993ccb6
   pops 9866 bursts 73 bus 5267e0c8 decode e3efabbd
-  lanes 0b84a088 meas d6934af7 clocks b0c030e0 fft 304ff7fb arena 8993ccb6
+  lanes 0b84a088 meas 29028605 clocks b0c030e0 fft 304ff7fb arena 8993ccb6
 Peak tb 1 A+B
   pops 17488 bursts 137 bus dddc953f decode bb972e47
-  lanes 891d197e meas 9f3a4557 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 891d197e meas 95982dbc clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 1 A-B
   pops 17488 bursts 137 bus dddc953f decode bb972e47
-  lanes b1295afb meas cba8af9e clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes b1295afb meas 5d604396 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 1 AxB
   pops 17488 bursts 137 bus dddc953f decode bb972e47
-  lanes 0f5d81db meas ad5ff4b1 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 0f5d81db meas 2fb7485b clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 1 LPF1
   pops 17520 bursts 137 bus 8f9caa28 decode bb972e47
-  lanes 453a59da meas 63b28fae clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 453a59da meas 4a15385a clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 1 LPF2
   pops 17520 bursts 137 bus 8f9caa28 decode bb972e47
-  lanes de1f195d meas 094eee58 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes de1f195d meas dd8477dd clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 15 A+B
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 882d131a meas a54e9285 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 882d131a meas e49f22c2 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 15 A-B
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 895a3700 meas eb3fdc99 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 895a3700 meas 858161bf clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 15 AxB
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 091ae518 meas 350cb1cf clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 091ae518 meas 11f6203f clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 15 LPF1
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 2c49c24b meas 72b4ff67 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 2c49c24b meas 6e432552 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 15 LPF2
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes eb1e9586 meas a99dc17f clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes eb1e9586 meas b960ec5b clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 19 A+B
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 882d131a meas a54e9285 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 882d131a meas e49f22c2 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 19 A-B
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 895a3700 meas eb3fdc99 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 895a3700 meas 858161bf clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 19 AxB
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 091ae518 meas 350cb1cf clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 091ae518 meas 11f6203f clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 19 LPF1
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes 2c49c24b meas 72b4ff67 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes 2c49c24b meas 6e432552 clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
 Peak tb 19 LPF2
   pops 18058 bursts 160 bus 0791cb2a decode bb972e47
-  lanes eb1e9586 meas a99dc17f clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
+  lanes eb1e9586 meas b960ec5b clocks 2b8bcb8f fft 304ff7fb arena 8993ccb6
   pops 8792 bursts 87 bus f159ed33 decode 33925304
-  lanes 895a3700 meas f384c146 clocks e14306b3 fft 360afd23 arena 6e4d061f
+  lanes 895a3700 meas d07a826b clocks e14306b3 fft 360afd23 arena 6e4d061f
   pops 9866 bursts 73 bus 5267e0c8 decode 97667e96
-  lanes 0b84a088 meas 9de232b3 clocks b0c030e0 fft 304ff7fb arena 8993ccb6
+  lanes 0b84a088 meas af24e146 clocks b0c030e0 fft 304ff7fb arena 8993ccb6
   pops 9866 bursts 73 bus 5267e0c8 decode e3efabbd
-  lanes 0b84a088 meas 9de232b3 clocks b0c030e0 fft 304ff7fb arena 8993ccb6
+  lanes 0b84a088 meas af24e146 clocks b0c030e0 fft 304ff7fb arena 8993ccb6

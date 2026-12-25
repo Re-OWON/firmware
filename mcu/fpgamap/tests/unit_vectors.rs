@@ -241,6 +241,22 @@ fn own_measure(pops: &[u16]) -> String {
     out
 }
 
+/// `text` (`own_measure`) with the sums of the rise and fall times left out: the units recorded
+/// theirs before the rise and fall time of small signals was scaled to 10 % to 90 % of the
+/// amplitude, which changes these two sums (not their counts, edges, widths, levels or spans).
+fn without_swing_sums(text: &str) -> String {
+    let mut hide = false;
+    let words: Vec<&str> = text
+        .split(' ')
+        .map(|w| {
+            let shown = if hide { "-" } else { w };
+            hide = matches!(w, "rt" | "ft");
+            shown
+        })
+        .collect();
+    words.join(" ")
+}
+
 /// The fw's own display spans of one lane (take_run.rs Purpose::Display: ColumnSpans over the
 /// display pops).
 fn own_spans(pops: &[u16], lane: usize, mode: scope_core::window::Mode) -> String {
@@ -266,7 +282,7 @@ fn own_spans(pops: &[u16], lane: usize, mode: scope_core::window::Mode) -> Strin
 }
 
 /// `vectors/gen_*.txt` (a generator-loop run on the device with record dumps on; conservation checked when written): per
-/// row + lane, host measure of R == OWNM and host spans of D == OWNS, exact; FPGAM = stored FPGA result (not asserted).
+/// row + lane, host measure of R == OWNM (but the sums of the rise and fall times) and host spans of D == OWNS, exact; FPGAM = stored FPGA result (not asserted).
 #[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
 fn gen_unit_vectors() {
@@ -298,7 +314,7 @@ fn gen_unit_vectors() {
                         _ => Mode::Interp(k),
                     };
                     let lane = row[1].parse::<usize>().unwrap() - 1;
-                    if own_measure(&r) != ownm {
+                    if without_swing_sums(&own_measure(&r)) != without_swing_sums(&ownm) {
                         diffs.push(format!("{} L{} measure", row[0], lane + 1));
                     }
                     if own_spans(&d, lane, mode) != rest {
