@@ -129,8 +129,8 @@ const LOOP_AND_SCREEN: &[Taken] = taken! {
     b"SCREENSHOT" => Screen(ScreenCmd::Screenshot(ShotTarget::Usb)),
     b"SCREENSHOT FLASH" => Screen(ScreenCmd::Screenshot(ShotTarget::Flash)),
     b"PIX? 76784" => Screen(ScreenCmd::Pixels(76784)),
-    b"XW 4 2 99 N" => Screen(ScreenCmd::BusWriteTest(BusWriteTest {
-        dset: 4, frames: 2, seed: 99, mode: XwMode::Neighbours,
+    b"XW 6 2 99 N" => Screen(ScreenCmd::BusWriteTest(BusWriteTest {
+        dset: 6, frames: 2, seed: 99, mode: XwMode::Neighbours,
     })),
     b"SHOT? 10" => Screen(ScreenCmd::Shot(10)),
     b"SCPI *IDN?" => Scpi(b"*IDN?"),
@@ -270,7 +270,7 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"SCREENSHOT X", b"ERR SCREENSHOT [FLASH]"),
     (b"FRAME? 1", b"ERR FRAME? takes no argument"),
     (b"PIX? 76785", b"ERR pixel 0..76784"),
-    (b"XW 3 1", b"ERR XW <dset 4..10> <frames 1..2> [<seed>] [N|D]"),
+    (b"XW 3 1", b"ERR XW <dset 6..10> <frames 1..2> [<seed>] [N|D]"),
     (b"KEY NOPE", b"ERR key name"),
     (b"KEY NOPE HOLD 5", b"ERR key name"),
     (b"KEY AUTO HOLD 0", b"ERR HOLD <1..10000 ms>"),

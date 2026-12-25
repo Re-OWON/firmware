@@ -1177,14 +1177,18 @@ fn xw_args() {
         a => panic!("{:?}", core::str::from_utf8(l).map(|_| matches!(a, Action::None))),
     };
     assert_eq!(ok(&mut c, b"XW 6 2"), (6, 2, 1, XwMode::Plain));
-    assert_eq!(ok(&mut c, b"XW 4 1 77"), (4, 1, 77, XwMode::Plain));
+    assert_eq!(ok(&mut c, b"XW 7 1 77"), (7, 1, 77, XwMode::Plain));
     assert_eq!(ok(&mut c, b"XW 10 2 77 N"), (10, 2, 77, XwMode::Neighbours));
     assert_eq!(ok(&mut c, b"XW 6 2 77 D"), (6, 2, 77, XwMode::Dma));
-    assert_eq!(ok(&mut c, b"XW 4 1 D"), (4, 1, 1, XwMode::Dma));
+    assert_eq!(ok(&mut c, b"XW 8 1 D"), (8, 1, 1, XwMode::Dma));
     assert!(matches!(line(&mut c, b"XE", b'\n'), Action::Screen(ScreenCmd::PushFault)));
-    assert_eq!(ok(&mut c, b"XW 5 1 N"), (5, 1, 1, XwMode::Neighbours));
+    assert_eq!(ok(&mut c, b"XW 9 1 N"), (9, 1, 1, XwMode::Neighbours));
+    // the settings below the write floor of DSET are no test setting either: the frames would run
+    // at the floor
     for bad in [
         &b"XW 3 1"[..],
+        b"XW 4 1",
+        b"XW 5 1 N",
         b"XW 11 1",
         b"XW 6 0",
         b"XW 6 3",
@@ -1198,7 +1202,7 @@ fn xw_args() {
     ] {
         assert_eq!(
             reply_text(line(&mut c, bad, b'\n')),
-            b"ERR XW <dset 4..10> <frames 1..2> [<seed>] [N|D]\r\n",
+            b"ERR XW <dset 6..10> <frames 1..2> [<seed>] [N|D]\r\n",
             "{:?}",
             core::str::from_utf8(bad)
         );
@@ -1277,6 +1281,35 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     assert!(!save.active());
     assert_eq!(dispatch(&mut c, b"SCREENSHOT", &save, &bus), None);
     assert_eq!(strobes(&bus), 1);
+    assert_eq!(dispatch(&mut c, b"XW 6 1", &save, &bus), None);
+    assert_eq!(strobes(&bus), 2, "XW runs once the save has ended");
+}
+
+#[test]
+fn xw_and_dset_take_the_same_write_setups() {
+    let mut c = Console::new();
+    let (lo, hi) = (crate::WRITE_DSET_MIN, crate::WRITE_DSET_MAX);
+    for d in 1..=hi + 1 {
+        let mut xw = Line::new();
+        let mut dset = Line::new();
+        write!(xw, "XW {d} 1").unwrap();
+        write!(dset, "DSET {d}").unwrap();
+        let xw = matches!(
+            line(&mut c, xw.as_bytes(), b'\n'),
+            Action::Screen(ScreenCmd::BusWriteTest(_))
+        );
+        let dset =
+            matches!(line(&mut c, dset.as_bytes(), b'\n'), Action::Probe(ProbeCmd::WriteDset(_)));
+        let taken = (lo..=hi).contains(&d);
+        assert_eq!((xw, dset), (taken, taken), "setup {d}");
+    }
+    let mut range = Line::new();
+    write!(range, "{lo}..{hi}").unwrap();
+    let range = core::str::from_utf8(range.as_bytes()).unwrap();
+    for bad in [&b"XW 99 1"[..], b"DSET 99"] {
+        let usage = reply_text(line(&mut c, bad, b'\n'));
+        assert!(core::str::from_utf8(&usage).unwrap().contains(range), "{usage:?}");
+    }
 }
 
 #[test]
