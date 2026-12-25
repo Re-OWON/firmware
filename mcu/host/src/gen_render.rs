@@ -180,7 +180,7 @@ pub(crate) fn gen_render(prefix: &str, keys: &[String]) -> Result<(), String> {
     write_png(&f, Path::new(&png), 1).map_err(path_err(Path::new(&png)))?;
     // The USB plug + battery are live power state no GEN read-back carries (USB
     // plug on external power = 107 px): 0 in the .565 like the key pixels
-    let in_power = |x: usize, y: usize| ui::main_screen::POWER_ICONS.contains(x as i32, y as i32);
+    let in_power = |x: usize, y: usize| ui::rects::POWER_ICONS.contains(x as i32, y as i32);
     let (keyed, _) = write_565(prefix, &f, in_power)?;
     println!("GEN on={} keyed={} {:?}", s.on, keyed, s.gen());
     Ok(())

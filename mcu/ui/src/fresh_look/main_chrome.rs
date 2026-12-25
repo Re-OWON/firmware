@@ -251,13 +251,9 @@ pub(crate) fn tab_tag_pen(face: &face::PFont, s: &str, tab: (i32, i32)) -> i32 {
 /// Columns of the trigger level marker's tab: 8 wide, the H1 S "T" ink is 7 columns (cols 312..=318 by `tab_tag_pen`), so
 /// the last tab column (319) is the blank column right of the T; the blank column left of it is the pointer column 311
 /// (the T does not fill the tab edge to edge).
-const LEVEL_TAB: (i32, i32) = (312, 319);
-/// Every column the trigger level marker draws: pointer col 311 + `LEVEL_TAB` (host AC-coupling mask).
-pub const LEVEL_MARKER_COLS: (i32, i32) = (311, LEVEL_TAB.1);
+pub(crate) const LEVEL_TAB: (i32, i32) = (312, 319);
 /// The trigger-state pill in every state; the host scope check masks this live state.
 pub const STATE_PILL: Area = Area { x0: 2, x1: 41, y0: 2, y1: 16 };
-/// The USB plug + battery icons of `power_icons`; the host GEN page check masks this live state.
-pub const POWER_ICONS: Area = Area { x0: 287, x1: 315, y0: 4, y1: 15 };
 
 /// A channel zero marker: tab body cols 0..=7 and bevel col 8 round the tab row, the tag in black, the pointer col 9
 /// on the zero row (run on to the tab's bevel rows when stacked) inside `place.arrow_rows`.
