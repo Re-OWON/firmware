@@ -218,6 +218,22 @@ mod tests {
                 (addr::XY_ON, 0)
             ]
         );
+        // every field has its own row: distinct values, XY on
+        let mut b = RegFile::default();
+        let y = |off, scale, pos| scope_core::window::ChanY { off, scale, pos };
+        Render { y: [y(-3, 0x500, 7), y(5, 0x300, -9)], vectors: false, xy: true }.write(&mut b);
+        assert_eq!(
+            b.writes(),
+            vec![
+                (addr::XY_OFF_CH1, (-3i16) as u16),
+                (addr::XY_SCALE_CH1, 0x500),
+                (addr::XY_POS_CH1, 7),
+                (addr::XY_OFF_CH2, 5),
+                (addr::XY_SCALE_CH2, 0x300),
+                (addr::XY_POS_CH2, (-9i16) as u16),
+                (addr::XY_ON, 1)
+            ]
+        );
     }
 
     /// A screen take writes the window it is given, then takes; nothing is written back. The display window INTERP 4 has

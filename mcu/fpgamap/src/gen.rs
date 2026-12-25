@@ -763,6 +763,12 @@ mod tests {
         );
         assert!(!b.writes().iter().any(|&(reg, _)| reg == regs::addr::GEN_OUTPUT));
         assert!(!b.writes().iter().any(|&(reg, v)| reg == regs::addr::GEN_ON && v == 1));
+        let w = b.writes();
+        assert!(
+            w.iter().any(|&(reg, _)| reg == regs::addr::GEN_BAND_REF),
+            "the settings are written"
+        );
+        assert_eq!(w.last(), Some(&(regs::addr::CMD_GEN_APPLY, 1)), "the apply ends the upload");
     }
 
     /// Bus log: burst writes count, period lo, period hi before gen_mode; Off / output off write gen_mode 0;
