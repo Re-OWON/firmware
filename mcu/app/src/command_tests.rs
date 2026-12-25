@@ -988,6 +988,17 @@ fn selfcal_step_waits_for_settled_updates_then_judges_like_the_model() {
     assert_eq!(u.app.selfcal_step(&mut u.engine, due), None);
 }
 
+/// APP-146: no master record = no first step: nothing put in force, no run left.
+#[test]
+fn selfcal_begin_without_master_starts_nothing() {
+    let mut u = with_autoset();
+    u.engine.master = false;
+    u.engine.correction[0][0][0] = 7;
+    assert!(!u.app.selfcal_begin(&mut u.engine, 100));
+    assert_eq!(u.engine.correction[0][0][0], 7);
+    assert!(u.app.selfcal().run().is_none());
+}
+
 #[test]
 fn selfcal_without_master_ends_no_cal() {
     let (mut u, due) = selfcal_running();

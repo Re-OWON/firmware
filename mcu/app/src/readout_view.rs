@@ -21,6 +21,16 @@ pub const COUNTER_HOLD_MS: u32 = 700;
 /// One tick of the FPGA stats block (2^22 clocks): a signal with a longer period replaces a wrong pair later, after up to 3 periods more.
 const COUNTER_TICK_MS: u32 = 33;
 
+/// The longest hold: the widest `ticks` the register table holds is 2^27 clocks = 1074 ms (the
+/// FPGA pairs only up to 2^26 clocks = 537 ms, so a real hold is at most 700 + 3 x 537 = 2.3
+/// s). `track` adds 3 periods to `COUNTER_HOLD_MS`; the sum stays a few seconds and in u32
+/// (APP-84).
+const _: () = assert!(
+    COUNTER_HOLD_MS as u64
+        + 3 * (fpgamap::regs::TICKS_CH[0].mask() / (measure::COUNTER_CLOCK_HZ / 1000))
+        <= 4_000
+);
+
 /// Holds the counter readings of a channel back after a V/div, offset, coupling, invert, on/off, 20 MHz bandwidth
 /// limit or probe change, and after a change between two samples of one channel and one of each (`AcqRegs::interleave`):
 /// the second ADC lane then changes its input, and its first samples can be a false edge. The readings are blanked where they are read from the FPGA, so the screen and the USB replies follow the same rule.

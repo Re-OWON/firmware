@@ -673,6 +673,10 @@ const DECODE_TYPE: &[&str] =
 /// `:DECode:INPut` words = the menu's Input item options (`DecodeItem::Input`): the channel of a one-lane protocol; I2C / SPI
 /// lane order CH1+CH2 (CH1) or CH2+CH1 (CH2).
 const DECODE_INPUT: &[&str] = &["CH1", "CH2"];
+// `DecodeItem::Decode.get` is 0 (Off) or 1 + the protocol's place in `Protocol::DECODE`,
+// `Input.get` one bit: both tables hold every value, so the two index reads below stay in range
+// (APP-126).
+const _: () = assert!(DECODE_TYPE.len() == 1 + fpgamap::decode_menu::Protocol::DECODE.len());
 
 /// The rate list of the protocol's Baud item: the first `DecodeItem::Baud.options_in` of `BAUDS` for UART / LIN / Modbus (16 for
 /// UART / Modbus, 8 for LIN: `DecodeItem::put` would clamp a LIN rate beyond them silently), CAN `CAN_RATES`, none for the rest.

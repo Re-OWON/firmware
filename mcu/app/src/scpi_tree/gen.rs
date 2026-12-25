@@ -2,10 +2,17 @@
 
 use super::{FUNCTIONS, Instrument, Op, Remote, SHAPES, TreeItem, fixed, on_off, sci};
 use core::fmt::{self, Write};
-use fpgamap::gen_settings::{Field, GenSettings, Kind, ModField, ModMode};
+use fpgamap::gen_settings::{self, Field, GenSettings, Kind, ModField, ModMode};
 use scpi::{Call, Error, Node, Param, Response, Scale};
 
 // ---- generator ----
+
+// `function_q` / `function_s` index FUNCTIONS by Kind (the SHAPES kinds before Arb), SHAPES +
+// the Type value (0..TYPE_COUNT) and the last entry (Dc): the table has exactly those, so no
+// fallback below is reached (APP-97).
+const _: () = assert!(
+    Kind::ALL.len() == SHAPES + 2 && FUNCTIONS.len() == SHAPES + gen_settings::TYPE_COUNT + 1
+);
 
 pub(super) fn function_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
