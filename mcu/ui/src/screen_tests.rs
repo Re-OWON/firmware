@@ -1602,16 +1602,27 @@ fn gen_corpus() -> std::vec::Vec<(&'static str, Own)> {
 /// reads the box's 300 table columns, a file ARB without its table none (the note).
 #[test]
 fn gen_bands_outside_the_preview_take_no_samples() {
-    use crate::gen_screen::{PREVIEW, sample_count};
+    use crate::gen_screen::PREVIEW;
+    use core::cell::Cell;
+
+    /// Counts the samples a draw takes.
+    #[derive(Clone, Copy)]
+    struct CountSamples<'a>(&'a Cell<u32>);
+    impl crate::band_work::BandWork for CountSamples<'_> {
+        fn sample<T>(self, take: impl FnOnce() -> T) -> T {
+            self.0.set(self.0.get() + 1);
+            take()
+        }
+    }
     for (name, o) in gen_corpus() {
         let v = view(&o, Page::Gen, Overlay::None);
         let mut f = Box::new(Frame::new());
         let mut inside = 0;
         for b in 0..BANDS {
             f.begin(b);
-            sample_count::take();
-            screen::draw(&mut f, &v, false);
-            let n = sample_count::take();
+            let taken = Cell::new(0);
+            screen::draw_through(&mut f, &v, false, CountSamples(&taken));
+            let n = taken.get();
             let (y0, y1) = ((b * BAND_ROWS) as i32, ((b + 1) * BAND_ROWS - 1) as i32);
             if y1 < PREVIEW.y0 || y0 > PREVIEW.y1 {
                 assert_eq!(n, 0, "{name} band {b}: rows {y0}..={y1} outside the preview");

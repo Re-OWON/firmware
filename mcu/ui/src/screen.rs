@@ -241,12 +241,12 @@ fn draw_dmm(frame: &mut Frame, v: &Screen<'_>) {
 }
 
 #[inline(never)] // own stack frame (fw stack-frame check); cold flash (fw memory.x cold block)
-fn draw_gen(frame: &mut Frame, v: &Screen<'_>) {
+fn draw_gen(frame: &mut Frame, v: &Screen<'_>, work: impl BandWork) {
     // Only the rows of this band are formatted
     // the preview curve from the cache (no gen::Sampler::at in the band draw)
     let view = gen_screen::view_in(v.gen, v.gen_ui, frame, v.menu.is_open())
         .with_power(main_screen::PowerShown::of(v.power));
-    gen_screen::draw_cached(frame, &view, v.arb_table, v.gen_preview);
+    gen_screen::draw_cached(frame, &view, v.arb_table, v.gen_preview, work);
 }
 
 #[inline(never)] // own stack frame (fw stack-frame check)
@@ -350,7 +350,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             draw_menu(frame, v);
         }
         Page::Gen => {
-            draw_gen(frame, v);
+            draw_gen(frame, v, work);
             draw_menu(frame, v);
         }
         Page::Test(_) | Page::Scope => {

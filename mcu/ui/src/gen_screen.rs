@@ -8,6 +8,7 @@
 //! level within +-peak, peak = half the record's largest open-circuit amplitude (default 5 Vpp).
 
 use crate::Frame;
+use crate::band_work::{BandWork, Direct};
 use crate::main_screen::PowerShown;
 use crate::menu::Key;
 use crate::quantity::QuantityBuf;
@@ -29,8 +30,6 @@ pub(crate) mod page;
 use page::row_rows;
 pub use page::{PREVIEW, draw_cached};
 pub use preview::PreviewCache;
-#[cfg(test)]
-pub(crate) use preview::sample_count;
 use preview::{curve, table_missing};
 use rows::MAX_LIST;
 pub use rows::Row;
@@ -639,7 +638,7 @@ pub fn draw(f: &mut Frame, v: &GenView) {
 /// else the note "No table loaded". No preview cache: `curve` fills its own (`draw_cached` with an empty cache).
 #[cfg(any(test, feature = "test-support"))] // host and test renderers only
 pub fn draw_with(f: &mut Frame, v: &GenView, table: &gen::TablePreview) {
-    draw_cached(f, v, table, &PreviewCache::EMPTY);
+    draw_cached(f, v, table, &PreviewCache::EMPTY, Direct);
 }
 
 #[cfg(test)]

@@ -304,7 +304,7 @@ fn band_draw_equals_full_draw() {
             }
         }
         let v = view_in(&g.s, &g.ui, &f, false).with_power(p);
-        draw_cached(&mut f, &v, &table, &cache);
+        draw_cached(&mut f, &v, &table, &cache, crate::band_work::Direct);
         for y in f.y0()..f.y0() + crate::BAND_ROWS {
             for x in 0..crate::WIDTH {
                 assert_eq!(f.get(x, y), full.get(x, y), "band {b} pixel ({x}, {y})");
