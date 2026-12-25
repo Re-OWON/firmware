@@ -212,7 +212,7 @@ fn compare_extents_in_arena() {
     assert!(sh.active());
     assert_eq!(sh.seen(7), None, "start drops the compare");
     {
-        assert_eq!(sh.compare_bufs(7).arena.err(), Some("take_run run"));
+        assert_eq!(sh.compare_bufs(7).arena.err(), Some("shadow run"));
     }
     assert_eq!(sh.seen(7), None, "owned arena: '-'");
     // the run fills the arena; once it is free again a new compare lends the extents afresh

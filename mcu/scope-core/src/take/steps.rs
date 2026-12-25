@@ -24,7 +24,7 @@ impl Owner {
     pub const fn ref_borrow(self) -> Result<(), &'static str> {
         match self {
             Owner::Free => Ok(()),
-            Owner::Run => Err("take_run run"),
+            Owner::Run => Err("shadow run"),
             Owner::DeferredFft => Err("deferred FFT"),
             Owner::RawFft => Err("RAW FFT"),
         }
