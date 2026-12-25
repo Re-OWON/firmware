@@ -278,4 +278,32 @@ mod vocab_tests {
             assert_eq!(vocab.len(), max[s as usize] as usize + 1, "{s:?}");
         }
     }
+
+    /// SCB-180: `UserSettings::set` stores an index as it is, so every SCPI word of every menu
+    /// node must be an option (the walk covers each `TreeItem::Menu` of the tree, not the listed
+    /// ones above), and the values a handler computes (probe unit, serial data nibbles,
+    /// brightness) stay inside their settings' maxima.
+    #[test]
+    fn every_menu_node_vocabulary_is_within_the_menu_options() {
+        fn walk(nodes: &[Node<Instrument>], max: &[u8], seen: &mut usize) {
+            for n in nodes {
+                if let TreeItem::Menu(s, _, vocab) = n.item {
+                    *seen += 1;
+                    assert!(vocab.len() <= max[s as usize] as usize + 1, "{} {s:?}", n.keyword);
+                }
+                walk(n.children, max, seen);
+            }
+        }
+        let max = ui::menu::value_max();
+        let mut seen = 0;
+        walk(&TREE, &max, &mut seen);
+        assert!(seen >= 14, "{seen} menu nodes");
+        assert!(
+            max[Setting::TriggerByteHi as usize] >= 15
+                && max[Setting::TriggerByteLo as usize] >= 15
+        );
+        assert!(max[Setting::Brightness as usize] >= 9);
+        assert!(max[Setting::Ch1Probe as usize] as usize + 1 >= fpgamap::user::PROBE_FACTOR.len());
+        assert!(max[Setting::Ch2Probe as usize] as usize + 1 >= fpgamap::user::PROBE_FACTOR.len());
+    }
 }

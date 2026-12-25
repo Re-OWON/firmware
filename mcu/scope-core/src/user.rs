@@ -359,6 +359,9 @@ impl UserSettings {
     }
 
     /// Set one value (a menu key, SCPI, loaded settings); the draw clamps an index past the options to the last option.
+    /// The callers stay inside the options: the keys step by the item's option count, loaded
+    /// settings go through `set_values`, every SCPI word is held by
+    /// `every_menu_node_vocabulary_is_within_the_menu_options` (app).
     /// A 64K record length that the channels / acquisition do not allow becomes 32K
     /// (`coerce_length`).
     pub fn set(&mut self, s: Setting, v: u8) {
