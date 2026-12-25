@@ -19,7 +19,10 @@ grep -E "FAIL|PASS" $O/drc.txt 2>/dev/null | head -2
 python3 -m prjeagle.sta.sdf --db $PRJEAGLE_DB write $O/tiles/decoded.json $P/hdssim/hds_$NAME.v --iop $IOPATH_JSON --checks $CHECKS_JSON \
   -o $O/dec.sdf > $O/dec_sdf.log 2>&1 || { tail -3 $O/dec_sdf.log; exit 1; }
 STA_CLOCKS=$(cd fpga && python3 -m hds307s.clock_table sta) || exit 1   # every clock of fpga/hds307s/clock_table.py
-python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $P/hdssim/hds_$NAME.v $O/dec.sdf $STA_CLOCKS --tsv $O/sta.tsv > $O/sta.txt 2>&1
+# the analyzer does not follow EG_PHY_GCLK: data loads behind a global buffer move to its input net (VOID without a driver = exit 1)
+python3 toolchain/nextpnr_eg4/timing/gclk_through.py $P/hdssim/hds_$NAME.v $O/hds_thru.v > $O/gclk_through.txt 2>&1 \
+  || { cat $O/gclk_through.txt; exit 1; }
+python3 -m prjeagle.sta.analyze --db $PRJEAGLE_DB $O/hds_thru.v $O/dec.sdf $STA_CLOCKS --tsv $O/sta.tsv > $O/sta.txt 2>&1
 grep -E "^clk_" $O/sta.txt | head -10
 # MCU bus pads: the clock analysis above has no pad path. Worst path from a pad to a register and from a register or pad to
 # a data pad, judged against the bus budget (docs/41 section 2)
