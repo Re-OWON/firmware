@@ -445,3 +445,20 @@ fn restart_after_reload_needs_the_dmm_open() {
     assert_eq!(d.restart_after_reload(), Some(crate::mode_plan()));
     assert_eq!(d.frame(&DCV), None);
 }
+
+/// APP-182: auto range stepping Ohm -> kOhm keeps the minimum (the unit family is the key).
+#[test]
+fn stats_keep_extremes_across_unit_scale_of_one_quantity() {
+    let mut d = running();
+    d.stats.toggle();
+    d.frame(&pl(0xB, 0, 1500, 0x00, 0x01, 0x20, 0)); // 150.0 Ohm (range 0 = Ohm), exp 1
+    d.frame(&pl(0xB, 1, 1000, 0x10, 0x01, 0x20, 0)); // 1.000 kOhm (range 1 = kOhm)
+    assert_eq!(d.stats.n, 2, "no restart at the unit step");
+    // keys at the live unit (kOhm) and 4 decimals: min 150 Ohm = 0.1500 kOhm, max 1.0000 kOhm
+    let (min, max, _) = d.stats.values().unwrap();
+    assert_eq!((min, max), (1500, 10000));
+    // and back down: the values follow the new live unit (Ohm): 1000.0 Ohm and 120.0 Ohm
+    d.frame(&pl(0xB, 0, 1200, 0x00, 0x01, 0x20, 0));
+    let (min, max, _) = d.stats.values().unwrap();
+    assert_eq!((min, max), (1_200_000, 10_000_000));
+}
