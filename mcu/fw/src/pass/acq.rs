@@ -91,7 +91,7 @@ pub(crate) fn pass_timed(
 #[inline(never)]
 pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
     let Pass { now, ms } = t;
-    if w.acq.app.centre().pending {
+    if w.acq.app.centre().pending() {
         trigger_centre_pending(w.acq, w.ui, &mut hw.fpga, ms);
     }
     if w.acq.app.selfcal().active() || w.acq.app.autoset().is_some() {

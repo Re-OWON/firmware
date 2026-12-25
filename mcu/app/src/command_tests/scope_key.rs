@@ -109,7 +109,7 @@ fn the_trigger_chord_without_a_record_waits_and_changes_nothing() {
     let mut u = focused(Focus::Trigger);
     let user = *u.app.user;
     assert_eq!(after(&mut u, Key::UpDown, 0, Event::Ignored), NOTHING);
-    assert!(u.app.centre().pending);
+    assert!(u.app.centre().pending());
     assert_eq!((*u.app.user, starts(&u)), (user, 0));
 }
 
@@ -150,7 +150,7 @@ fn math_off_takes_the_math_source_of_the_fft_with_it() {
 }
 
 #[test]
-fn hor_center_item_restarts_only_when_the_position_changes() {
+fn hor_centre_item_restarts_only_when_the_position_changes() {
     let mut u = Unit::boot();
     assert_eq!(after(&mut u, Key::F1, 0, Event::Do(Act::HorCenter)), REDRAW);
     assert_eq!(starts(&u), 0);
@@ -162,7 +162,7 @@ fn hor_center_item_restarts_only_when_the_position_changes() {
 }
 
 #[test]
-fn trigger_center_item_uses_the_last_record() {
+fn trigger_centre_item_uses_the_last_record() {
     let mut u = held_with_record(-20, 80);
     let shown_pos = u.app.acq_setup().unwrap().ch[0].pos;
     assert_eq!(after(&mut u, Key::F1, 0, Event::Do(Act::TriggerCenter)), REDRAW);
@@ -370,23 +370,23 @@ fn a_start_refused_in_an_autoset_pass_keeps_the_user_setup_and_names_the_reason(
 
 /// The record the Trigger Center wait waits for arrives, the start with the new level is refused.
 #[test]
-fn a_start_refused_in_the_trigger_center_wait_names_the_reason() {
+fn a_start_refused_in_the_trigger_centre_wait_names_the_reason() {
     let mut u = focused(Focus::Trigger);
     let _ = after(&mut u, Key::UpDown, 0, Event::Ignored);
-    assert!(u.app.centre().pending);
+    assert!(u.app.centre().pending());
     u.app.meas_last = record_of(-20, 80);
     u.engine.master = false;
     assert!(u.app.centre_tick(&mut u.engine, &mut u.note, 1500));
-    assert!(!u.app.centre().pending && u.app.acq_setup.is_none());
+    assert!(!u.app.centre().pending() && u.app.acq_setup.is_none());
     assert!(u.note == note_of(Message::CalibrationBad, 1500));
 }
 
 /// Trigger > Center does what the Up+Down chord does, also before the first record after a change.
 #[test]
-fn trigger_center_item_waits_for_the_next_record_as_the_chord_does() {
+fn trigger_centre_item_waits_for_the_next_record_as_the_chord_does() {
     let mut u = Unit::boot();
     let _ = after(&mut u, Key::F4, 0, Event::Do(Act::TriggerCenter));
-    assert!(u.app.centre().pending, "no record yet: the next one centres");
+    assert!(u.app.centre().pending(), "no record yet: the next one centres");
     assert!(u.note == ui::note::Note::new());
     u.app.meas_last = record_of(-20, 80);
     assert!(u.app.centre_tick(&mut u.engine, &mut u.note, 1500));
@@ -395,7 +395,7 @@ fn trigger_center_item_waits_for_the_next_record_as_the_chord_does() {
     let mut u = Unit::boot();
     u.app.user.ch[0].on = false;
     let _ = after(&mut u, Key::F4, 0, Event::Do(Act::TriggerCenter));
-    assert!(!u.app.centre().pending);
+    assert!(!u.app.centre().pending());
     assert!(u.note == note_of(Message::NoSignal, 1000));
 }
 

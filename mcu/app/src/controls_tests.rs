@@ -117,105 +117,85 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
 fn trigger_centre_chord_after_a_level_step_centres_on_the_next_record() {
     let (min, max) = (-30i32, 70i32);
     let mut s = Setup::default();
-    let deadline = 1000u32;
     // the fw: restart_with clears meas_last on every changed Setup; the measure tick refills it
     assert!(arrow(&mut s, Focus::Trigger, Arrow::Up, NO_MEANS, 0));
     let stepped = s.trig_level_px;
     let mut meas: Option<(i32, i32)> = None;
     // chord within 100 ms: no record yet, the source is live
-    assert_eq!(centre_chord(&mut s, meas, true, NO_MEANS), CentreChord::Wait);
+    let mut wait = CentreWait::default();
+    wait.start(&s, true, 0);
+    assert_eq!(wait.tick(&mut s, meas, 0, NO_MEANS), CentreTick::Idle);
+    assert!(wait.pending());
     assert_eq!(s.trig_level_px, stepped, "nothing changes before the record");
     // a tick without a record: still pending
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, deadline - 1, NO_MEANS),
-        CentreTick::Idle
-    );
+    assert_eq!(wait.tick(&mut s, None, 999, NO_MEANS), CentreTick::Idle);
     // the record arrives
     meas = Some((min, max));
-    assert_eq!(
-        centre_pending_tick(&mut s, meas, deadline, deadline - 1, NO_MEANS),
-        CentreTick::Centred(true)
-    );
+    assert_eq!(wait.tick(&mut s, meas, 999, NO_MEANS), CentreTick::Centred(true));
+    assert!(!wait.pending());
     assert_eq!(s.trig_level_px + level_ref(&s, NO_MEANS), (min + max) / 2, "level = (min+max)/2");
     s.trig_level_px += 3;
     // a record at hand: centred at once, nothing pending
-    assert_eq!(centre_chord(&mut s, meas, true, NO_MEANS), CentreChord::Centred(true));
+    wait.start(&s, true, 0);
+    assert_eq!(wait.tick(&mut s, meas, 0, NO_MEANS), CentreTick::Centred(true));
+    assert!(!wait.pending());
     // source off / nothing runs: the red note, nothing pending
-    assert_eq!(centre_chord(&mut s, None, false, NO_MEANS), CentreChord::NoSignal);
+    wait.start(&s, false, 0);
+    assert_eq!(wait.tick(&mut s, None, 0, NO_MEANS), CentreTick::NoSignal);
+    assert!(!wait.pending());
+}
+
+fn waiting(deadline_ms: u32) -> CentreWait {
+    CentreWait { deadline_ms: Some(deadline_ms) }
 }
 
 /// A pending chord with no record of the source until its deadline gives up with the "No
-/// signal" note and clears the pending state (limit: Normal, no trigger, source on, no record ever = nothing
-/// shown). The deadline is chord time + `centre_wait_ms` (here 1000 ms: the deadline argument is plain ms).
+/// signal" note and ends the wait (limit: Normal, no trigger, source on, no record ever = nothing
+/// shown).
 #[test]
-fn pending_trigger_centre_without_a_record_for_1000_ms_is_no_signal() {
+fn pending_trigger_centre_without_a_record_until_its_deadline_is_no_signal() {
     let mut s = Setup::default();
     let level = s.trig_level_px;
     let deadline = 5_000u32 + 1000;
     // inside the wait: still pending, nothing changes
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, deadline - 1, NO_MEANS),
-        CentreTick::Idle
-    );
-    // at the deadline, no update: the red note, pending cleared
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, deadline, NO_MEANS),
-        CentreTick::NoSignal
-    );
+    let mut wait = waiting(deadline);
+    assert_eq!(wait.tick(&mut s, None, deadline - 1, NO_MEANS), CentreTick::Idle);
+    assert_eq!(wait, waiting(deadline));
+    // at the deadline, no update: the red note, once
+    assert_eq!(wait.tick(&mut s, None, deadline, NO_MEANS), CentreTick::NoSignal);
+    assert_eq!(wait.tick(&mut s, None, deadline, NO_MEANS), CentreTick::Idle);
     assert_eq!(s.trig_level_px, level);
     // the record arrives in time: centred, no note
-    assert_eq!(
-        centre_pending_tick(&mut s, Some((-30, 70)), deadline, deadline - 500, NO_MEANS),
-        CentreTick::Centred(true)
-    );
+    let tick = waiting(deadline).tick(&mut s, Some((-30, 70)), deadline - 500, NO_MEANS);
+    assert_eq!(tick, CentreTick::Centred(true));
     // a record at hand wins over an expired deadline
-    assert_eq!(
-        centre_pending_tick(&mut s, Some((-10, 90)), deadline, deadline + 500, NO_MEANS),
-        CentreTick::Centred(true)
-    );
+    let tick = waiting(deadline).tick(&mut s, Some((-10, 90)), deadline + 500, NO_MEANS);
+    assert_eq!(tick, CentreTick::Centred(true));
     // wrapping ms counter: chord at u32::MAX - 100, deadline = chord + 1000 wraps past u32::MAX to 899
     let wrapped = (u32::MAX - 100).wrapping_add(1000);
     assert_eq!(wrapped, 899);
-    assert_eq!(centre_pending_tick(&mut s, None, wrapped, 898, NO_MEANS), CentreTick::Idle);
-    assert_eq!(centre_pending_tick(&mut s, None, wrapped, 899, NO_MEANS), CentreTick::NoSignal);
+    let mut at = |now_ms| waiting(wrapped).tick(&mut s, None, now_ms, NO_MEANS);
+    assert_eq!(at(898), CentreTick::Idle);
+    assert_eq!(at(899), CentreTick::NoSignal);
     // before the counter wraps the deadline is still ahead: waiting
-    assert_eq!(
-        centre_pending_tick(&mut s, None, wrapped, u32::MAX - 100, NO_MEANS),
-        CentreTick::Idle
-    );
+    assert_eq!(at(u32::MAX - 100), CentreTick::Idle);
 }
 
-/// (next-block): a chord is pending, a console / SCPI stop (or a setup change) clears it, and
-/// 3 s later (past the deadline) the tick gives NO "No signal" note. Without the clear the same tick gives NoSignal.
+/// A chord is pending, a console / SCPI stop (or a setup change) clears it, and 3 s later (past the
+/// deadline) the tick gives no "No signal" note and no record centres the level.
 #[test]
-fn chord_pending_scpi_stop_3_s_later_note_is_empty() {
+fn a_cleared_chord_gives_no_note_3_s_later() {
     let mut s = Setup::default();
     let chord = 10_000u32;
-    let deadline = chord.wrapping_add(centre_wait_ms(&s));
-    // the chord found no record: pending (as centre_chord with a running acquisition)
-    assert_eq!(centre_chord(&mut s, None, true, NO_MEANS), CentreChord::Wait);
-    let mut pending = true;
-    // the old behaviour (no clear): 3 s later the note appears
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, chord + 3000, NO_MEANS),
-        CentreTick::NoSignal
-    );
-    // SCPI stop: cleared, 3 s later nothing
-    pending = centre_pending_after_remote(pending, RemoteEvent::Stop);
-    assert!(!pending);
-}
-
-#[test]
-fn chord_pending_setup_change_clears_it_without_a_note() {
-    let pending = centre_pending_after_remote(true, RemoteEvent::SetupChange);
-    assert!(!pending);
-}
-
-#[test]
-fn chord_pending_scpi_run_keeps_waiting_and_nothing_pending_stays_so() {
-    assert!(centre_pending_after_remote(true, RemoteEvent::Run));
-    assert!(!centre_pending_after_remote(false, RemoteEvent::Run));
-    assert!(!centre_pending_after_remote(false, RemoteEvent::Stop));
+    let mut wait = CentreWait::default();
+    wait.start(&s, true, chord);
+    // without the clear: 3 s later the note appears
+    let mut kept = wait;
+    assert_eq!(kept.tick(&mut s, None, chord + 3000, NO_MEANS), CentreTick::NoSignal);
+    wait.clear();
+    assert!(!wait.pending());
+    assert_eq!(wait.tick(&mut s, None, chord + 3000, NO_MEANS), CentreTick::Idle);
+    assert_eq!(wait.tick(&mut s, Some((-30, 70)), chord + 3000, NO_MEANS), CentreTick::Idle);
 }
 
 fn tb_of(label: &str) -> u8 {
@@ -229,20 +209,16 @@ fn tb_of(label: &str) -> u8 {
 fn pending_trigger_centre_waits_for_a_slow_timebase_record() {
     let mut s = Setup { tb: tb_of("100ms"), sweep: Sweep::Normal, ..Setup::default() };
     let chord = 20_000u32;
-    let wait = centre_wait_ms(&s);
-    let deadline = chord.wrapping_add(wait);
+    let mut wait = CentreWait::default();
+    wait.start(&s, true, chord);
+    let deadline = chord + CentreWait::wait_ms(&s);
+    assert_eq!(wait, waiting(deadline));
+    assert_eq!(wait.tick(&mut s, None, chord + 1000, NO_MEANS), CentreTick::Idle);
     assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, chord + 1000, NO_MEANS),
-        CentreTick::Idle
-    );
-    assert_eq!(
-        centre_pending_tick(&mut s, Some((-30, 70)), deadline, chord + 1400, NO_MEANS),
+        { wait }.tick(&mut s, Some((-30, 70)), chord + 1400, NO_MEANS),
         CentreTick::Centred(true)
     );
-    assert_eq!(
-        centre_pending_tick(&mut s, None, deadline, chord + wait, NO_MEANS),
-        CentreTick::NoSignal
-    );
+    assert_eq!(wait.tick(&mut s, None, deadline, NO_MEANS), CentreTick::NoSignal);
 }
 
 /// The wait is 1000 ms + two records, capped at READY_MAX_MS.
@@ -250,20 +226,20 @@ fn pending_trigger_centre_waits_for_a_slow_timebase_record() {
 fn centre_wait_is_one_second_plus_two_records_capped() {
     let at = |label: &str, sweep| Setup { tb: tb_of(label), sweep, ..Setup::default() };
     let one = at("1.0ms", Sweep::Normal);
-    assert_eq!(centre_wait_ms(&one), 1000 + 2 * one.acq().record_ms() as u32); // 1032: the 16 ms record counts
-    assert_eq!(centre_wait_ms(&at("1.0us", Sweep::Normal)), 1000);
+    assert_eq!(CentreWait::wait_ms(&one), 1000 + 2 * one.acq().record_ms() as u32); // 1032: the 16 ms record counts
+    assert_eq!(CentreWait::wait_ms(&at("1.0us", Sweep::Normal)), 1000);
     assert!(
-        centre_wait_ms(&at("20ms", Sweep::Auto)) <= 1700,
+        CentreWait::wait_ms(&at("20ms", Sweep::Auto)) <= 1700,
         /* 1640: the plan said 1600, the record is 320 ms */ "{}",
-        centre_wait_ms(&at("20ms", Sweep::Auto))
+        CentreWait::wait_ms(&at("20ms", Sweep::Auto))
     );
     let s = at("100ms", Sweep::Normal);
     assert!(
-        u64::from(centre_wait_ms(&s)) >= 2 * s.acq().record_ms() + 1000,
+        u64::from(CentreWait::wait_ms(&s)) >= 2 * s.acq().record_ms() + 1000,
         "{}",
-        centre_wait_ms(&s)
+        CentreWait::wait_ms(&s)
     );
-    assert_eq!(centre_wait_ms(&at("1000s", Sweep::Normal)), fpgamap::acq::READY_MAX_MS);
+    assert_eq!(CentreWait::wait_ms(&at("1000s", Sweep::Normal)), fpgamap::acq::READY_MAX_MS);
 }
 
 #[test]

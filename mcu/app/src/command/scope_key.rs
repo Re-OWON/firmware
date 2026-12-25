@@ -2,7 +2,7 @@
 //! Trigger Center wait and the console's FFT view, which acts as a menu change.
 use super::{App, Command, Ports};
 use crate::controls::{
-    self, Chord, Means, RemoteEvent, arrow_of, chord_of_key, fft_item_store, fft_key,
+    self, CentreTick, Chord, Means, arrow_of, chord_of_key, fft_item_store, fft_key,
     fft_math_guard, focus, source_extremes,
 };
 use core::fmt;
@@ -85,62 +85,44 @@ impl App {
     /// Trigger Center, the menu item and the Up+Down chord in the Trigger focus alike: the level to
     /// the middle of the source's record now; none yet while the acquisition runs (a level step
     /// before the chord, or a setting before the item, restarted it) = centre on the next record
-    /// (`CentreWait::pending`); source off / nothing running = red "No signal" on the note line.
+    /// (`CentreWait`); source off / nothing running = red "No signal" on the note line.
     pub(crate) fn trigger_centre_chord<P: Ports>(
         &mut self,
         ports: &mut P,
         note: &mut Note,
         ms: u32,
     ) -> bool {
-        use controls::{CentreChord, centre_chord};
         let running = self.acq_setup.is_some();
         let live = running && self.user.ch[self.user.trig_channel().index()].on;
-        let ext = source_extremes(
-            &self.user,
-            &self.acq_setup.unwrap_or(*self.user),
-            &self.meas_last,
-            ports.trig_means(),
-        );
-        let out = centre_chord(&mut self.user, ext, live, ports.trig_means());
-        self.centre.pending = out == CentreChord::Wait;
-        self.centre.deadline_ms = ms.wrapping_add(controls::centre_wait_ms(&self.user));
-        match out {
-            CentreChord::Centred(changed) => changed,
-            CentreChord::Wait => false,
-            CentreChord::NoSignal => {
-                note.show(ms, Message::NoSignal);
-                false
-            }
-        }
+        self.centre.start(&self.user, live, ms);
+        self.centre_level(ports, note, ms)
     }
 
-    /// Main loop, `CentreWait::pending` set: the source's record arrived -> the pending chord
-    /// centres the level now; none by `CentreWait::deadline_ms` -> red "No signal" note, flag
-    /// cleared. true = restarted (redraw).
-    pub fn centre_tick<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
-        use controls::{CentreTick, centre_pending_tick};
+    /// `CentreWait::tick` on the source's last record, with its note; true = the level changed.
+    fn centre_level<P: Ports>(&mut self, ports: &P, note: &mut Note, ms: u32) -> bool {
+        let means = ports.trig_means();
         let ext = source_extremes(
             &self.user,
             &self.acq_setup.unwrap_or(*self.user),
             &self.meas_last,
-            ports.trig_means(),
+            means,
         );
-        let deadline = self.centre.deadline_ms;
-        let mut restarted = false;
-        let tick = centre_pending_tick(&mut self.user, ext, deadline, ms, ports.trig_means());
-        match tick {
-            CentreTick::Centred(true) => {
-                self.restart_with(ports);
-                self.show_start_note(note, ms);
-                restarted = true;
-            }
-            CentreTick::NoSignal => {
-                note.show(ms, Message::NoSignal);
-            }
-            CentreTick::Centred(false) | CentreTick::Idle => {}
+        let tick = self.centre.tick(&mut self.user, ext, ms, means);
+        if tick == CentreTick::NoSignal {
+            note.show(ms, Message::NoSignal);
         }
-        self.centre.pending = tick == CentreTick::Idle;
-        restarted
+        tick == CentreTick::Centred(true)
+    }
+
+    /// Main loop, while the Trigger Center wait is pending: the source's record arrived -> the
+    /// level centred now; none by the deadline -> red "No signal" note. true = restarted (redraw).
+    pub fn centre_tick<P: Ports>(&mut self, ports: &mut P, note: &mut Note, ms: u32) -> bool {
+        let changed = self.centre_level(ports, note, ms);
+        if changed {
+            self.restart_with(ports);
+            self.show_start_note(note, ms);
+        }
+        changed
     }
 
     /// The scope-mode key after the menu took it (`result` = `Menu::key`), in this order:
@@ -295,7 +277,7 @@ impl App {
         let changed = self.menu_apply(ports, means);
         if changed && self.acq_setup.is_some() {
             // console FFT view: a setup change
-            self.centre_remote(RemoteEvent::SetupChange);
+            self.centre.clear();
             return true;
         }
         false

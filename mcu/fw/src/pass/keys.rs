@@ -156,8 +156,7 @@ pub(crate) fn fft_view_apply(
     }
 }
 
-/// Main loop, `CentreWait::pending` set: the source's record arrived -> the pending chord centres the level now; none by
-/// `CentreWait::deadline_ms` -> red "No signal" note, flag cleared.
+/// Main loop, while the Trigger Center wait is pending: `App::centre_tick`.
 #[inline(never)]
 pub(crate) fn trigger_centre_pending(
     acq: &mut AcqState,
