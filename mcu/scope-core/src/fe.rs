@@ -571,6 +571,15 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
 }
 
 impl Fe {
+    /// The code both ADC groups reach on either side: the smaller of clamp x gain / 1024, cut off
+    /// (the clamps are symmetric; an inverted channel's gain is negative).
+    pub fn top_code(&self) -> i16 {
+        let top = |g: usize| {
+            (i32::from(self.clamp_hi[g] as i16) * i32::from(self.gain[g] as i16)).abs() >> 10
+        };
+        top(0).min(top(1)).min(i32::from(i8::MAX)) as i16
+    }
+
     /// Clean FE_CHn word (FrontEnd); bandwidth limit = the caller's setting.
     pub fn front_end_word(&self, c: usize, bw_limit: bool) -> FrontEnd {
         FrontEnd {

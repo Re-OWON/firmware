@@ -117,7 +117,7 @@ pub fn start<B: Bus>(bus: &mut B, cal: &Cal, setup: &Setup) -> fe::Fe {
     acq.regs.write(bus);
     // A finished sequence is held on its newest segment (the one the fill showed last)
     bus.set(regs::SEG_SEL, newest_segment(acq.segments()));
-    setup.trig().regs().write(bus);
+    setup.trig().regs_within(written.top_code()).write(bus);
     // No window: every take writes its own (window::write).
     render(setup).write(bus);
     // Roll (acq::ROLL_FROM_TB): the recorder fills continuously and never waits for a trigger
@@ -709,6 +709,47 @@ mod tests {
         let mut roll_moved = Setup { h_pos_ps: 50 * div, ..roll };
         assert_eq!(pan(&roll, &mut roll_moved, false, &RecordView::RUNNING), Some(roll_moved));
         assert!(roll_moved.acq().split == 0);
+    }
+
+    /// One channel on, any accepted match of the ADC halves: the FPGA limits each half to its clamp
+    /// words, then multiplies by gain / 1024 and rounds. Both halves reach both band thresholds.
+    #[test]
+    fn band_thresholds_are_reached_with_every_accepted_halves_trim() {
+        use crate::acq::{TrigKind, TrigQual};
+        use crate::channel::ChannelId;
+        use crate::fe::HalfMatch;
+        let mut cal = Cal::parse(TABLE).unwrap();
+        cal.gain = [[952; crate::fe::RANGE_INDICES]; 2];
+        let max = crate::selfcal::HALF_TRIM_MAX as i16;
+        for (src, trim, level, band, invert) in [ChannelId::Ch1, ChannelId::Ch2]
+            .into_iter()
+            .flat_map(|s| (-max..=max).map(move |t| (s, t)))
+            .flat_map(|(s, t)| [-100, 0, 100].map(|l| (s, t, l)))
+            .flat_map(|(s, t, l)| [0, 3].map(|b| (s, t, l, b)))
+            .flat_map(|(s, t, l, b)| [false, true].map(|i| (s, t, l, b, i)))
+        {
+            cal.halves = [HalfMatch::measured(HalfMatch::ONE as i16, trim); 2];
+            let mut setup = Setup { trig_source: src, trig_level_px: level, ..Setup::default() };
+            setup.ch[src.other().index()].on = false;
+            setup.ch[src.index()].invert = invert;
+            setup.trig_qual = TrigQual { kind: TrigKind::Window, band, ..TrigQual::EDGE };
+            let mut bus = RegFile::default();
+            let fe = start(&mut bus, &cal, &setup);
+            let rows = match src {
+                ChannelId::Ch1 => [regs::addr::TRIG_HI_CH1, regs::addr::TRIG_LO_CH1],
+                ChannelId::Ch2 => [regs::addr::TRIG_HI_CH2, regs::addr::TRIG_LO_CH2],
+            };
+            let [hi, lo] = rows.map(|r| i32::from(bus.written().or(r, 0) as i8));
+            let what = (src, trim, level, band, invert);
+            assert_eq!(hi - lo, i32::from(crate::acq::band_codes(band)), "width {what:?}");
+            for g in 0..2 {
+                let gain = i32::from(fe.gain[g] as i16);
+                let code = |clamp: u16| (i32::from(clamp as i16) * gain + 512) >> 10;
+                let ends = [code(fe.clamp_hi[g]), code(fe.clamp_lo[g])];
+                assert!(ends[0].max(ends[1]) >= hi, "hi {hi} {ends:?} {what:?}");
+                assert!(ends[0].min(ends[1]) <= lo, "lo {lo} {ends:?} {what:?}");
+            }
+        }
     }
 
     #[test]
