@@ -197,7 +197,7 @@ pub enum Message<'a> {
     /// A scope key (`scope_key_refused`) on the DMM / GEN screen: one text for every such key, what was refused - what
     /// to do.
     ScopeKey(Key),
-    /// The Up+Down Trigger Center chord with the source off / nothing running (the menu item keeps its item-box note).
+    /// Trigger Center (the menu item and the Up+Down chord) with the source off, nothing running or no record of it.
     NoSignal,
     /// A setting changed on a held record (STOP or a finished Single): the chrome keeps the held record's Setup, the
     /// change waits for RUN.

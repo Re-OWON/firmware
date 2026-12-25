@@ -143,7 +143,7 @@ SECTIONS
     *(.text.*_3app8controls*clamp_ranges* .text.*_3app8controls*trig_centre*
       .text.*_3app8controls*centre_wait_ms* .text.*_3app8controls*arrow*
       /* moved from app::command (default placement there): menu / Trigger Center glue of the key path */
-      .text.*_3app8controls*menu_choices* .text.*_3app8controls*trigger_center* .text.*_3app8controls*source_extremes*);
+      .text.*_3app8controls*menu_choices* .text.*_3app8controls*source_extremes*);
     /* cold fns of the hot crates (menu / note / dump / selfcal / refwave paths, once per key press or file action, not per pass).
        Symbol-specific like the controls fns above: the module stays in the hot block below (this statement is textually first).
        These fns carried `.text.slow.<name>` attributes until an architecture review (no statement here names `.text.slow*`: the attribute only dodged the hot globs and placed nothing in the cold zone). */

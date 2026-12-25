@@ -312,3 +312,123 @@ fn after_a_refused_start_the_next_key_starts_or_names_the_reason() {
     assert_eq!(u.app.apply(Command::RunStop { stop: false }, &mut u.engine), Ok(true));
     assert!(!u.engine.stopped);
 }
+
+/// The note line with `message` as shown at `ms`.
+fn note_of(message: Message<'static>, ms: u32) -> ui::note::Note {
+    let mut n = ui::note::Note::new();
+    n.show(ms, message);
+    n
+}
+
+/// A running autoset whose settle time and measure updates are over; its due ms.
+fn autoset_due(u: &mut Unit) -> u32 {
+    let _ = u.app.apply(Command::Autoset { ms: 1000 }, &mut u.engine);
+    for _ in 0..crate::autoset::AUTOSET_UPDATES {
+        u.app.autoset_measured();
+    }
+    u.app.autoset().unwrap().due_ms
+}
+
+/// The start of the last autoset pass is refused: the user Setup and the settings stay, the note
+/// names the reason; the same when the pass measured nothing.
+#[test]
+fn a_start_refused_in_an_autoset_pass_keeps_the_user_setup_and_names_the_reason() {
+    for measured in [true, false] {
+        let mut u = Unit::boot();
+        u.app.user.trig_level_px = 25;
+        let mut due = autoset_due(&mut u);
+        let (user, values) = (*u.app.user, u.app.settings.values());
+        if measured {
+            // passes until the run would end: the last start is the refused one
+            u.app.meas_last = record_of(-60, 60);
+            for _ in 0..10 {
+                let shown = u.app.acq_setup.unwrap();
+                let m = [0, 1].map(|c| {
+                    u.app.meas_last[c]
+                        .filter(|_| shown.ch[c].on)
+                        .map(|r| fpgamap::autoset::ch_meas(&r, &shown, c))
+                });
+                let mut model = u.app.autoset().unwrap().model;
+                if matches!(model.step(&shown, m), fpgamap::autoset::Step::Done(_)) {
+                    break;
+                }
+                assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
+                u.app.meas_last = record_of(-60, 60);
+                for _ in 0..crate::autoset::AUTOSET_UPDATES {
+                    u.app.autoset_measured();
+                }
+                due = u.app.autoset().unwrap().due_ms;
+            }
+        }
+        u.engine.master = false;
+        assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
+        assert!(u.app.autoset().is_none() && u.app.acq_setup.is_none());
+        assert_eq!((*u.app.user, u.app.settings.values()), (user, values), "{measured}");
+        assert!(u.note == note_of(Message::CalibrationBad, due), "{measured}: the reason");
+    }
+}
+
+/// The record the Trigger Center wait waits for arrives, the start with the new level is refused.
+#[test]
+fn a_start_refused_in_the_trigger_center_wait_names_the_reason() {
+    let mut u = focused(Focus::Trigger);
+    let _ = after(&mut u, Key::UpDown, 0, Event::Ignored);
+    assert!(u.app.centre().pending);
+    u.app.meas_last = record_of(-20, 80);
+    u.engine.master = false;
+    assert!(u.app.centre_tick(&mut u.engine, &mut u.note, 1500));
+    assert!(!u.app.centre().pending && u.app.acq_setup.is_none());
+    assert!(u.note == note_of(Message::CalibrationBad, 1500));
+}
+
+/// Trigger > Center does what the Up+Down chord does, also before the first record after a change.
+#[test]
+fn trigger_center_item_waits_for_the_next_record_as_the_chord_does() {
+    let mut u = Unit::boot();
+    let _ = after(&mut u, Key::F4, 0, Event::Do(Act::TriggerCenter));
+    assert!(u.app.centre().pending, "no record yet: the next one centres");
+    assert!(u.note == ui::note::Note::new());
+    u.app.meas_last = record_of(-20, 80);
+    assert!(u.app.centre_tick(&mut u.engine, &mut u.note, 1500));
+    assert_eq!(u.app.user.trig_level_px, 30 - u.app.user.ch[0].pos);
+    // the source is off: the note line
+    let mut u = Unit::boot();
+    u.app.user.ch[0].on = false;
+    let _ = after(&mut u, Key::F4, 0, Event::Do(Act::TriggerCenter));
+    assert!(!u.app.centre().pending);
+    assert!(u.note == note_of(Message::NoSignal, 1000));
+}
+
+/// STOP during an autoset holds the record of its pass (a start would leave none), says that the
+/// settings wait, and stays STOP on the next setting; RUN takes the user Setup.
+#[test]
+fn stop_during_an_autoset_holds_the_pass_and_run_takes_the_user_setup() {
+    use fpgamap::acq::Sweep;
+    for remote in [false, true] {
+        for h_pos_only in [false, true] {
+            let mut u = focused(Focus::Trigger);
+            u.app.user.h_pos_ps = 5_000_000;
+            if !h_pos_only {
+                u.app.user.sweep = Sweep::Normal;
+            }
+            let _ = after(&mut u, Key::Auto, 0, Event::Ignored);
+            let (pass, before) = (u.app.acq_setup, starts(&u));
+            assert_ne!(pass, Some(*u.app.user));
+            if remote {
+                u.scpi(":RUNN STOP");
+            } else {
+                let did = after(&mut u, Key::RunStop, 0, Event::Ignored);
+                assert_eq!(did, AfterMenu { redraw: true, did: KeyDid::RunStop });
+            }
+            assert!(u.app.autoset().is_none() && u.engine.stopped);
+            assert_eq!((u.app.acq_setup, starts(&u)), (pass, before), "the pass is held");
+            assert!(u.note == note_of(Message::AppliesAtRun, 1000));
+            let _ = after(&mut u, Key::Up, 0, Event::Ignored);
+            assert!(u.engine.stopped, "a setting keeps STOP");
+            let user = *u.app.user;
+            let _ = after(&mut u, Key::RunStop, 0, Event::Ignored);
+            assert!(!u.engine.stopped);
+            assert_eq!((*u.app.user, u.app.acq_setup), (user, Some(user)));
+        }
+    }
+}

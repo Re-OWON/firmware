@@ -130,6 +130,9 @@ pub struct App {
     /// What the last change of the acquisition has to tell the user (`take_start_note`; key_after_menu
     /// and scpi_apply clear it first).
     pub(crate) start_note: Option<StartNote>,
+    /// The user's sweep at the last start or STOP: another one chosen later arms a held record
+    /// (`restart_with`).
+    pub(crate) armed_sweep: fpgamap::acq::Sweep,
     /// The generator settings: the GEN screen, SCPI and the console read and change these.
     pub(crate) gen: Tracked<GenSettings>,
     /// The GEN screen's own state: row selection, alternate bits, digit cursors, key notes.
@@ -176,6 +179,7 @@ impl App {
             mode: Mode::Osc,
             dmm_request: None,
             start_note: None,
+            armed_sweep: user.sweep,
             gen: Tracked::new(GenSettings::new()),
             gen_ui: GenUi::new(),
             arb_prev: GenSettings::new().type_pair(),
@@ -455,7 +459,8 @@ impl App {
     }
 
     /// A remote change ends a running autoset: a restart with the user's Setup, unless the change
-    /// restarts by itself (`restarts`: it carries a Setup or already did).
+    /// needs none (`restarts`: it carries a Setup, already restarted, or is a STOP, which holds the
+    /// record of the pass: `run_stop_shown`).
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a remote command
     pub fn autoset_end_remote<P: Ports>(&mut self, ports: &mut P, restarts: bool) {
         if self.autoset.take().is_some() && !restarts {

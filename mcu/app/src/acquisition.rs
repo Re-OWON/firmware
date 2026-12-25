@@ -3,7 +3,7 @@
 //! share. The engine's start is called from `start_shown` only; everything else restarts through it.
 use crate::command::{App, Ports};
 use fpgamap::start::Setup;
-use ui::note::Message;
+use ui::note::{Message, Note};
 
 /// Why the engine started nothing (`Ports::refused`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,7 +47,16 @@ impl App {
         let refused = P::refused(&outcome);
         self.start_note = refused.map(StartNote::Refused);
         self.acq_setup = refused.is_none().then_some(setup);
+        self.armed_sweep = setup.sweep;
         outcome
+    }
+
+    /// What the last change of the acquisition has to tell the user goes on the note line, once.
+    #[cfg_attr(target_os = "none", optimize(size))] // cold: per key press or start
+    pub fn show_start_note(&mut self, note: &mut Note, ms: u32) {
+        if let Some(message) = self.take_start_note() {
+            note.show(ms, message);
+        }
     }
 
     /// `start_shown` and the last measure results go (they belong to the record of the old setup); the user's Setup stays.
@@ -63,10 +72,11 @@ impl App {
     /// horizontal-position-only change pans it (window registers) instead of re-arming (the record keeps its split and
     /// `user` h_pos clamps to its range, Ports::pan); any other change keeps the held record and its
     /// shown Setup and RUN starts with the user's Setup (`run_stop_shown`; a pan-only change resumes with the new split,
-    /// fw acquire::run_stop). The exception is the trigger sweep: a `sweep` difference between the shown and the user
-    /// Setup restarts even a held record (AUTO/NORMAL/SINGLE is the arm command: a finished Single is re-armed by
-    /// choosing Single again). Nothing started (the last start was refused): the start is tried
-    /// again.
+    /// fw acquire::run_stop). The exception is the trigger sweep: another
+    /// sweep than at the last start or STOP (`armed_sweep`) restarts even a held record
+    /// (AUTO/NORMAL/SINGLE is the arm command). The same sweep chosen again is no change here:
+    /// RUN/STOP arms a finished Single again. Nothing started (the last start was refused): the
+    /// start is tried again.
     /// Shared by the keys and SCPI.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub fn restart_with<P: Ports>(&mut self, ac: &mut P) {
@@ -82,7 +92,7 @@ impl App {
                     self.restart(ac, *self.user);
                 }
             }
-        } else if ac.held(&shown) && shown.sweep == self.user.sweep {
+        } else if ac.held(&shown) && self.armed_sweep == self.user.sweep {
             // STOP keeps STOP: the user h_pos still pans the held record (its other fields wait for RUN: the note)
             self.start_note = Some(StartNote::AppliesAtRun);
             if shown.h_pos_ps != self.user.h_pos_ps {
@@ -109,17 +119,25 @@ impl App {
     /// again, false when it is refused again.
     /// A held record with a user Setup changed in STOP
     /// resumes with that Setup (a restart: the engine's start runs); else the engine's toggle.
+    /// A running record with another Setup than the user's is the pass of an autoset this STOP ended:
+    /// it is held as it is (a start with the user Setup here would leave no record to hold), and RUN
+    /// takes the user Setup.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub(crate) fn run_stop_shown<P: Ports>(&mut self, ac: &mut P) -> bool {
         let Some(mut shown) = self.acq_setup else {
             self.restart(ac, *self.user);
             return self.acq_setup.is_some();
         };
-        if self.changed_in_stop() && ac.held(&shown) {
+        let differs = self.changed_in_stop() || shown.h_pos_ps != self.user.h_pos_ps;
+        if differs && ac.held(&shown) {
             self.restart(ac, *self.user);
         } else {
             ac.run_stop(&mut shown);
             self.acq_setup = Some(shown);
+            if differs {
+                self.armed_sweep = self.user.sweep;
+                self.start_note = Some(StartNote::AppliesAtRun);
+            }
         }
         true
     }
@@ -265,7 +283,7 @@ mod tests {
         let shown = Setup { sweep: Sweep::Single, ..Setup::default() };
         let mut ac = EngineModel { start_ok: true, held: true, starts: 0, bus: RegFile::default() };
         let mut app = App::new(shown, UserSettings::new());
-        app.acq_setup = Some(shown);
+        (app.acq_setup, app.armed_sweep) = (Some(shown), shown.sweep); // as after its start
         *app.user = Setup { sweep: Sweep::Auto, ..shown };
         app.restart_with(&mut ac);
         assert_eq!(

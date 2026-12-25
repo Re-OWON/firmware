@@ -24,7 +24,7 @@ pub struct Applied {
 }
 
 /// The ops of the message `i` just ran, in message order: a running autoset ends first (back to the user's setup
-/// unless the message carries a SetUser); Mode like the Mode key; a pending Trigger Center chord ends silently on a
+/// unless the message carries a SetUser; a stop holds the record of its pass); Mode like the Mode key; a pending Trigger Center chord ends silently on a
 /// remote stop or the first setup / menu change; menu values (`menu_synced` = the fw's follow-ups of
 /// a menu change); a SetUser restarts a running acquisition; the generator like gen_key (same table = retune); Run/Stop
 /// to the asked state; Autoset (scope mode at that point of the message) like AUTO. The fw handles a running self-cal
@@ -51,7 +51,7 @@ pub fn scpi_apply<P: Ports>(
     for (k, &op) in p.ops().iter().enumerate() {
         // every op ends a running autoset, also one started earlier in this message
         let setup = p.ops()[k..].contains(&Op::User);
-        app.autoset_end_remote(ports, setup);
+        app.autoset_end_remote(ports, setup || op == Op::RunStop(true));
         if matches!(op, Op::Menu | Op::User) && !setup_change_sent {
             setup_change_sent = true;
             app.centre_remote(RemoteEvent::SetupChange);

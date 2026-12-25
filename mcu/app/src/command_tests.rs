@@ -607,9 +607,8 @@ fn a_remote_setup_change_ends_a_pending_centre_chord() {
     assert!(!u.app.centre.pending);
 }
 
-/// A booted unit stopped on a record whose CH1 extremes are `min`, `max` codes (the shown Setup's screen rows).
-fn held_with_record(min: i8, max: i8) -> Unit {
-    let mut u = Unit::boot();
+/// The measure results of a CH1 record with these extremes.
+fn record_of(min: i8, max: i8) -> [Option<fpgamap::measure::Update>; 2] {
     let levels = fpgamap::meas_stream::LevelResult {
         n: 1000,
         min,
@@ -620,12 +619,21 @@ fn held_with_record(min: i8, max: i8) -> Unit {
         sq: 0,
         tone: None,
     };
-    u.app.meas_last[0] = Some(fpgamap::measure::Update {
-        levels,
-        timing: None,
-        run_mean: None,
-        stats: Default::default(),
-    });
+    [
+        Some(fpgamap::measure::Update {
+            levels,
+            timing: None,
+            run_mean: None,
+            stats: Default::default(),
+        }),
+        None,
+    ]
+}
+
+/// A booted unit stopped on a record whose CH1 extremes are `min`, `max` codes (the shown Setup's screen rows).
+fn held_with_record(min: i8, max: i8) -> Unit {
+    let mut u = Unit::boot();
+    u.app.meas_last = record_of(min, max);
     u.key(Key::RunStop);
     assert!(u.engine.stopped);
     u
@@ -760,23 +768,23 @@ fn autoset_step_waits_for_settle_time_and_updates_and_ends_when_nothing_is_measu
     let mut u = with_autoset();
     let due = u.app.autoset().unwrap().due_ms;
     // updates missing: no pass
-    assert!(!u.app.autoset_step(&mut u.engine, due));
+    assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due));
     for _ in 0..crate::autoset::AUTOSET_UPDATES {
         u.app.autoset_measured();
     }
     // settle time not over: no pass
-    assert!(!u.app.autoset_step(&mut u.engine, due.wrapping_sub(1)));
+    assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due.wrapping_sub(1)));
     assert!(u.engine.bus.writes().is_empty());
     // no measure result (Unit::boot measures nothing): the run ends with a restart of the unchanged user Setup
     let user = *u.app.user();
-    assert!(u.app.autoset_step(&mut u.engine, due));
+    assert!(u.app.autoset_step(&mut u.engine, &mut u.note, due));
     assert_eq!(
         (u.app.autoset().is_none(), *u.app.user(), *u.app.acq_setup()),
         (true, user, Some(user))
     );
     assert!(!u.engine.bus.writes().is_empty());
     // no run: nothing
-    assert!(!u.app.autoset_step(&mut u.engine, due));
+    assert!(!u.app.autoset_step(&mut u.engine, &mut u.note, due));
 }
 
 /// A record saved with the unchanged layout (setup, menu [u8; M], measures) loads into the
