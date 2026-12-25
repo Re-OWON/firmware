@@ -1059,6 +1059,16 @@ fn text_rows(v: &Screen<'_>) -> std::vec::Vec<(i32, i32)> {
             rows.push((last + 1, last + h));
         }
     }
+    // The one-line readouts at the right: counter / mask on one row, segments below, Trend labels
+    if screen::counter_on(v.user) || v.mask.is_some() {
+        rows.push(readouts::COUNTER_ROWS);
+    }
+    if readouts::seg_line(v.menu.segments()).is_some() {
+        rows.push(readouts::SEG_ROWS);
+    }
+    if v.user.trend() && v.user.measures() != 0 {
+        rows.push(measure_view::TREND_ROWS);
+    }
     let lines = main_screen::ref_info_lines(&v.refs);
     let ref_top = screen::left_tops(v.user, v.cursors, v.fft.is_on(), &v.refs).1;
     for i in 0..lines {
@@ -1175,6 +1185,24 @@ fn bands_without_text_rows_format_no_values() {
     let mut refs = refs::RefShown::new();
     refs.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
     check_formats_only_text_bands("fft + time cursors + refs", &view_with(&time, fft, refs));
+    // Each one-line readout on its own (the widgets that once formatted in all bands)
+    let mut counter = own();
+    counter.menu.user.set(menu::Setting::Counter, 1);
+    check_formats_only_text_bands("counter", &view(&counter, Page::Scope, Overlay::None));
+    let counts = fpgamap::hold::MaskCounts { tested: 120, failed: 3 };
+    check_formats_only_text_bands(
+        "mask",
+        &Screen { mask: Some(counts), ..view(&o, Page::Scope, Overlay::None) },
+    );
+    let mut seg = own();
+    let filling =
+        menu::SegShown { count: 8, max: 16, held: false, finished: 3, k: 0, ts_clocks: 0 };
+    seg.menu.menu.set_inputs(seg.menu.menu.inputs().with_segments(filling));
+    check_formats_only_text_bands("segments", &view(&seg, Page::Scope, Overlay::None));
+    let mut trend = own();
+    trend.menu.user.set_measures(0b1);
+    trend.menu.user.set_trend(true);
+    check_formats_only_text_bands("trend", &view(&trend, Page::Scope, Overlay::None));
 }
 
 /// The cursor readout box, the FFT range text and the REF info lines never share a
