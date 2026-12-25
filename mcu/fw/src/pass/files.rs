@@ -1,8 +1,10 @@
 //! Main-loop pass of the files owner.
 use crate::Hw;
 use crate::pass::keys::{log_mode, log_note};
-use crate::pass::notes::{file_result_note, note_expire, note_show, shot_advance};
+use crate::pass::notes::{file_result_note, note_expire, shot_advance};
 use crate::pass::state::{AcqState, FileState, Io, POWER_OFF_MS, UiState, UsbState, Work};
+use files::refs::RefIo;
+use ui::note::{FileResult, Message};
 
 /// The main-loop pass of the files owner, the hot part (fast flash): the running settings are noted, then the pass
 /// returns at once when no file work waits (no request, nothing running, no debounced settings write due, REF band as
@@ -24,17 +26,17 @@ pub(crate) fn pass_files(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 #[inline(always)] // part of the hot stub
 fn files_idle(w: &mut Work<'_>) -> bool {
     let Work { acq, usb, files, .. } = w;
-    let band_shown = files.ref_io.shown().band() != ui::refs::Band::None;
+    let band = files.ref_io.shown().band();
     let hold = acq.shadow.hold();
     let band_quiet = if hold.mode() == fpgamap::hold::HoldMode::Mask {
-        band_shown || hold.mask_ref_lane().is_none()
+        band.settled() || hold.mask_ref_lane().is_none()
     } else {
-        !band_shown
+        band == ui::refs::Band::None
     };
     !acq.acquire.arb_link().pending()
         && !files.ref_io.save_waiting()
         && band_quiet
-        && files.saver.quiet(usb.disk.blocks_written)
+        && files.saver.quiet(usb.disk.blocks_written())
         && files.exports.idle()
         && !files.log.active()
         && !files.arb.active()
@@ -48,13 +50,12 @@ fn setting_put_end(ui: &mut UiState, files: &mut FileState, ms: u32) {
         return;
     };
     ui.menu.clear_note(ui::menu::Act::SaveSetting);
-    note_show(&mut ui.note, |n| {
-        if written {
-            n.setting_saved(ms, slot);
-        } else {
-            n.file_result(ms, ui::note::FileResult::WriteError, "");
-        }
-    });
+    let message = if written {
+        Message::SettingSaved(slot)
+    } else {
+        Message::File(FileResult::WriteError, "")
+    };
+    ui.note.show(ms, message);
     ui.redraw.request();
 }
 
@@ -92,7 +93,12 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             pending.loop_exempt = true; // a file write (as a settings save)
         }
     }
-    mask_band_step(acq.shadow.hold(), &mut files.ref_io, &mut drive, fpga);
+    let settings = acq.app.settings();
+    let band_end = mask_band_step(acq.shadow.hold(), &mut files.ref_io, settings, &mut drive, fpga);
+    if let Some(w) = band_end {
+        acq.app.apply_ref_menu(w);
+        ui.redraw.request();
+    }
     files.saver.poll(ms, false, &mut drive);
     setting_put_end(ui, files, ms);
     if exempt {
@@ -134,27 +140,29 @@ fn files_body(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
 }
 
 /// The Hold = Mask band in REF slot R4: uploaded once when Mask has a band (the first frame after entry),
-/// taken back when Mask is off (R4's previous shown state returns; NREF.BIN is only read).
+/// taken back when Mask is off (R4's previous shown state returns, over several passes while the PC
+/// transfers on the drive; NREF.BIN is only read). Some = the Display write of the end.
 #[inline(never)]
 fn mask_band_step(
     hold: &fpgamap::hold::Hold,
-    ref_io: &mut crate::ref_io::RefIo,
+    ref_io: &mut RefIo,
+    u: &ui::menu::UserSettings,
     drive: &mut crate::drive::Drive,
     fpga: &mut crate::Fpga,
-) {
-    use ui::refs::Band;
-    let shown = ref_io.shown().band() != Band::None;
+) -> Option<ui::refs::RefMenuWrite> {
+    let band = ref_io.shown().band();
     let in_mask = hold.mode() == fpgamap::hold::HoldMode::Mask;
-    if in_mask && !shown {
+    if in_mask && !band.settled() {
         if let Some(lane) = hold.mask_ref_lane() {
             let words = (0..fpgamap::refwave::COLS).map(|c| {
                 hold.mask_band(lane, c).map_or(fpgamap::refwave::EMPTY_WORD, fpgamap::refwave::word)
             });
             ref_io.mask_band_show(fpga, words);
         }
-    } else if !in_mask && shown {
-        ref_io.mask_band_end(drive, fpga);
+    } else if !in_mask && band != ui::refs::Band::None {
+        return ref_io.mask_band_end(u, drive, fpga);
     }
+    None
 }
 
 /// One pass of a built-in table's upload (`Acquire::set_gen` left the request): one bounded slice of
@@ -275,6 +283,12 @@ fn arb_requests(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
             file_result_note(ui, ms, FileResult::Busy, files.arb.name());
             ui.redraw.request();
         }
+        Start::NoGenerator => {
+            // not our image: no table to replay into, `set_gen` would only meet the image gate
+            arb_revert(acq, &mut hw.fpga, false);
+            let id = fpgamap::image::Loaded::read(&mut hw.fpga).id();
+            render_failed(acq, &mut hw.fpga, ui, app::command::GenError::OtherImage { id });
+        }
     }
 }
 
@@ -321,8 +335,9 @@ pub(crate) fn arb_reload_end(
 
 /// Entry point (Gen > Type ARB<n>, called by `arb_requests`): load ARB<slot>.CSV (slot 1..8) into the generator table. Started = the
 /// load runs (`arb_step`; the output is off from its first table write to its end); Busy = a load
-/// already runs; Missing = no such file (or no drive /
-/// not this map's image): nothing happens, no note (the caller shows "No file").
+/// already runs; Missing = no such file (or no drive): nothing happens, no note (the caller shows
+/// "No file");
+/// NoGenerator = not this map's image (the caller shows "Not clean image").
 #[inline(never)]
 fn arb_start(
     io: Io<'_>,
@@ -336,7 +351,7 @@ fn arb_start(
     }
     let Io { fpga, time, store, .. } = io;
     if !crate::acquire::scope_image(fpga) {
-        return files::arb::Start::Missing; // no generator registers on this image
+        return files::arb::Start::NoGenerator;
     }
     let mut kick = time.kick();
     let mut drive = store.drive(&mut kick, &mut usb.disk);
@@ -344,14 +359,14 @@ fn arb_start(
 }
 
 /// One pass of a running arbitrary-wave file load (one cluster). Ready = the table plays with the current GEN
-/// settings (the output state before the selection is kept: off stays off); every failure ("Bad file",
-/// "Busy", no master record) = the selection goes back (`arb_revert`: the previous shape with its
-/// output state; a load
-/// that failed before its first table write never stopped it) and the note (as the file saves:
-/// `file_result_note`).
+/// settings (the output state before the selection is kept: off stays off); every failure = the
+/// selection goes back (`arb_revert`: the previous shape with its output state; a load that failed
+/// before its first table write never stopped it) and the note: the file's ("Bad file", "Busy", as
+/// the file saves: `file_result_note`) or, when the generator refuses the end (no calibration
+/// record, not this map's image), the GEN screen's (`render_failed`).
 #[inline(never)]
 fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
-    use files::{FileResult, arb::ArbPass};
+    use files::arb::ArbPass;
     let Work { acq, ui, usb, files, .. } = w;
     let Io { fpga, time, store, .. } = hw.io();
     let mut kick = time.kick();
@@ -361,15 +376,22 @@ fn arb_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
         ArbPass::Ready => {
             let g = acq.app.gen_settings().gen();
             let on = acq.app.gen_settings().on;
-            if acq.acquire.arb_finish(fpga, &mut files.arb, &g, on).is_ok() {
-                if !on {
-                    let _ = acq.acquire.set_gen(fpga, None); // the table stays loaded, the gen-off levels as before the selection
+            match acq.acquire.arb_finish(fpga, &mut files.arb, &g, on) {
+                Ok(_) => {
+                    if !on {
+                        // the table stays loaded, the gen-off levels as before the selection
+                        let _ = acq.acquire.set_gen(fpga, None);
+                    }
+                    ui.redraw.request();
                 }
-                ui.redraw.request();
-                return;
+                Err(why) => {
+                    // no calibration record / not this map's image: the generator's reason
+                    files.arb.abort();
+                    arb_revert(acq, fpga, files.arb.table_lost());
+                    render_failed(acq, fpga, ui, why);
+                }
             }
-            files.arb.abort();
-            FileResult::BadFile
+            return;
         }
         ArbPass::Failed(note) => note,
     };

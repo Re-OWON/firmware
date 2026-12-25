@@ -8,7 +8,10 @@ use Action::{Device, Flash, Probe};
 use Action::{Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, Shadow};
 #[cfg(feature = "debug-cmds")]
 use fpgamap::gen::{Gen, Load, Shape};
-use fpgamap::take::{DeferMode, FftSize, FftSource, FftTake};
+#[cfg(feature = "debug-deep")]
+use fpgamap::take::DeferMode;
+#[cfg(feature = "debug-cmds")]
+use fpgamap::take::{FftSize, FftSource, FftTake};
 #[cfg(feature = "debug-cmds")]
 use scope_core::fft::{Mode, Source, Unit, Window};
 
@@ -23,14 +26,13 @@ macro_rules! taken {
     };
 }
 
-fn parse(text: &[u8]) -> Action<'_> {
-    parse_line(text, &|out| {
-        let _ = write!(out, "STAT test\r\n");
-    })
+fn parse(text: &[u8]) -> Action {
+    parse_line(text)
 }
 
 const RESCUE: &[Taken] = taken! {
     b"FLAG?" => Device(DeviceCmd::Flag),
+    b"STAT?" => Device(DeviceCmd::Stat),
     b"BAT?" => Device(DeviceCmd::Battery),
     b"UP?" => Device(DeviceCmd::Uptime),
     b"CRASH?" => Device(DeviceCmd::Crash),
@@ -54,7 +56,7 @@ const DEVICE_AND_PROBE: &[Taken] = taken! {
     b"BAT FORCE 1" => Device(DeviceCmd::BatteryForce(Some(1))),
     b"BAT FORCE 5000" => Device(DeviceCmd::BatteryForce(Some(5000))),
     #[cfg(feature = "debug-deep")]
-    b"KEY?" => Device(DeviceCmd::Keys),
+    b"KEY?" => Device(DeviceCmd::Keypad),
     b"HANG" => Device(DeviceCmd::Hang),
     b"DMM?" => Device(DeviceCmd::DmmRead),
     b"DMMUI?" => Device(DeviceCmd::DmmUi),
@@ -120,8 +122,8 @@ const LOOP_AND_SCREEN: &[Taken] = taken! {
     b"LOOP READY?" => Loop(LoopCmd::Ready),
     b"LOOP CLEAR" => Loop(LoopCmd::Clear),
     b"XE" => Screen(ScreenCmd::PushFault),
-    b"SCREEN 0" => Screen(ScreenCmd::Screen(0)),
-    b"SCREEN 2" => Screen(ScreenCmd::Screen(2)),
+    b"SCREEN 0" => Screen(ScreenCmd::TestScreen(0)),
+    b"SCREEN 2" => Screen(ScreenCmd::TestScreen(2)),
     b"NOTE?" => Screen(ScreenCmd::NoteQuery),
     b"FOCUS?" => Screen(ScreenCmd::FocusQuery),
     b"GENUI?" => Screen(ScreenCmd::GenUiQuery),
@@ -137,14 +139,14 @@ const LOOP_AND_SCREEN: &[Taken] = taken! {
     })),
     #[cfg(feature = "debug-deep")]
     b"SHOT? 10" => Screen(ScreenCmd::Shot(10)),
-    b"SCPI *IDN?" => Scpi(ScpiCmd::Line),
+    b"SCPI *IDN?" => Scpi,
 };
 
 #[cfg(feature = "debug-cmds")]
 const KEYS_AND_SELFCAL: &[Taken] = taken! {
-    b"KEY AUTO" => Keys(KeyCmd::Key(scope_core::key::Key::Auto)),
-    b"KEY AUTO HOLD 1" => Keys(KeyCmd::KeyHold(scope_core::key::Key::Auto, 1)),
-    b"KEY AUTO hold 10000" => Keys(KeyCmd::KeyHold(scope_core::key::Key::Auto, 10000)),
+    b"KEY AUTO" => Keys(KeyCmd::Press(scope_core::key::Key::Auto)),
+    b"KEY AUTO HOLD 1" => Keys(KeyCmd::Hold(scope_core::key::Key::Auto, 1)),
+    b"KEY AUTO hold 10000" => Keys(KeyCmd::Hold(scope_core::key::Key::Auto, 10000)),
     b"ACQ" => Keys(KeyCmd::Acquire(None)),
     b"ACQ 34" => Keys(KeyCmd::Acquire(Some(34))),
     b"MEAS? 2" => Keys(KeyCmd::Measure(1)),
@@ -163,10 +165,10 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"SLOT CLR 1" => Keys(KeyCmd::SlotClear(0)),
     b"SLOT CLR 8" => Keys(KeyCmd::SlotClear(7)),
     #[cfg(feature = "debug-deep")]
-    b"SCAL CLEAR" => Selfcal(SelfcalCmd::SelfCalClear),
-    b"SCAL?" => Selfcal(SelfcalCmd::SelfCalQuery(None)),
-    b"SCAL? 2 mi" => Selfcal(SelfcalCmd::SelfCalQuery(Some((1, scope_core::selfcal::Cell::Mid)))),
-    b"SCAL SET 2 15 LO -4096" => Selfcal(SelfcalCmd::SelfCalSet {
+    b"SCAL CLEAR" => Selfcal(SelfcalCmd::Clear),
+    b"SCAL?" => Selfcal(SelfcalCmd::Query(None)),
+    b"SCAL? 2 mi" => Selfcal(SelfcalCmd::Query(Some((1, scope_core::selfcal::Cell::Mid)))),
+    b"SCAL SET 2 15 LO -4096" => Selfcal(SelfcalCmd::Set {
         ch: 1, range: 15, end: scope_core::selfcal::Cell::Lo, code: -4096,
     }),
     #[cfg(feature = "debug-deep")]
@@ -184,54 +186,54 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
 
 #[cfg(feature = "debug-cmds")]
 const SHADOW_AND_RECORD: &[Taken] = taken! {
-    b"SHADOW" => Shadow(ShadowCmd::ShadowStart(None)),
+    b"SHADOW" => Shadow(ShadowCmd::Start(None)),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW DEFER 2" => Shadow(ShadowCmd::ShadowDefer(DeferMode::Overdue)),
+    b"SHADOW DEFER 2" => Shadow(ShadowCmd::Defer(DeferMode::Overdue)),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW SPREAD 3000" => Shadow(ShadowCmd::ShadowSpread(3000)),
+    b"SHADOW SPREAD 3000" => Shadow(ShadowCmd::Spread(3000)),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW SPREAD 99999" => Shadow(ShadowCmd::ShadowSpread(99_999)),
+    b"SHADOW SPREAD 99999" => Shadow(ShadowCmd::Spread(99_999)),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW CHAIN" => Shadow(ShadowCmd::ShadowChain(None)),
+    b"SHADOW CHAIN" => Shadow(ShadowCmd::Chain(None)),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW CHAIN 0" => Shadow(ShadowCmd::ShadowChain(Some(false))),
+    b"SHADOW CHAIN 0" => Shadow(ShadowCmd::Chain(Some(false))),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW CHAIN 1" => Shadow(ShadowCmd::ShadowChain(Some(true))),
-    b"SHADOW DEPTH 0" => Shadow(ShadowCmd::ShadowDepth(0)),
-    b"SHADOW DEPTH 8192" => Shadow(ShadowCmd::ShadowDepth(8192)),
-    b"SHADOW DEPTH 16384" => Shadow(ShadowCmd::ShadowDepth(16384)),
-    b"SHADOW LOOP 0" => Shadow(ShadowCmd::ShadowLoop(ShadowLoop::Off)),
-    b"SHADOW LOOP 1" => Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(None))),
+    b"SHADOW CHAIN 1" => Shadow(ShadowCmd::Chain(Some(true))),
+    b"SHADOW DEPTH 0" => Shadow(ShadowCmd::Depth(0)),
+    b"SHADOW DEPTH 8192" => Shadow(ShadowCmd::Depth(8192)),
+    b"SHADOW DEPTH 16384" => Shadow(ShadowCmd::Depth(16384)),
+    b"SHADOW LOOP 0" => Shadow(ShadowCmd::Loop(ShadowLoop::Off)),
+    b"SHADOW LOOP 1" => Shadow(ShadowCmd::Loop(ShadowLoop::On(None))),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW LOOP END" => Shadow(ShadowCmd::ShadowLoopEnd),
-    b"SHADOW LOOP?" => Shadow(ShadowCmd::ShadowLoopQuery),
+    b"SHADOW LOOP END" => Shadow(ShadowCmd::LoopEnd),
+    b"SHADOW LOOP?" => Shadow(ShadowCmd::LoopQuery),
     b"DECODE?" => Shadow(ShadowCmd::DecodeQuery),
     b"MASK?" => Shadow(ShadowCmd::MaskQuery),
     #[cfg(feature = "debug-deep")]
     b"ETS?" => Shadow(ShadowCmd::EtsQuery),
     #[cfg(feature = "debug-deep")]
-    b"SHADOW LOOP FFT 8 1 HANN" => Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(Some(FftRequest {
+    b"SHADOW LOOP FFT 8 1 HANN" => Shadow(ShadowCmd::Loop(ShadowLoop::On(Some(FftRequest {
         take: FftTake { size: FftSize::K8, source: FftSource::Ch1 }, window: Window::Hann, raw: false,
     })))),
-    b"SHADOW FFT 16 2 FLAT RAW" => Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+    b"SHADOW FFT 16 2 FLAT RAW" => Shadow(ShadowCmd::Start(Some(FftRequest {
         take: FftTake { size: FftSize::K16, source: FftSource::Ch2 }, window: Window::FlatTop, raw: true,
     }))),
-    b"SHADOW?" => Shadow(ShadowCmd::ShadowQuery),
-    b"SHADOWM? 2" => Shadow(ShadowCmd::ShadowMeas(1)),
-    b"SHADOWM? 1 stats 1" => Shadow(ShadowCmd::ShadowMeasStats(0, 1)),
-    b"RDUMP? 1 H" => Record(RecordCmd::RecordDump { lane: 0, what: Dump::Header }),
-    b"RDUMP? 2 W" => Record(RecordCmd::RecordDump { lane: 1, what: Dump::Written }),
-    b"RDUMP? 1 R 511" => Record(RecordCmd::RecordDump { lane: 0, what: Dump::Record(511) }),
-    b"RDUMP? 2 D 0" => Record(RecordCmd::RecordDump { lane: 1, what: Dump::Display(0) }),
-    b"RTAKE? 1 1" => Record(RecordCmd::RecordTakes { lanes: [true, false], reps: 1 }),
-    b"RTAKE? 2 4" => Record(RecordCmd::RecordTakes { lanes: [false, true], reps: 4 }),
-    b"RTAKE? 12 2" => Record(RecordCmd::RecordTakes { lanes: [true, true], reps: 2 }),
+    b"SHADOW?" => Shadow(ShadowCmd::Query),
+    b"SHADOWM? 2" => Shadow(ShadowCmd::Meas(1)),
+    b"SHADOWM? 1 stats 1" => Shadow(ShadowCmd::MeasStats(0, 1)),
+    b"RDUMP? 1 H" => Record(RecordCmd::Dump { lane: 0, what: Dump::Header }),
+    b"RDUMP? 2 W" => Record(RecordCmd::Dump { lane: 1, what: Dump::Written }),
+    b"RDUMP? 1 R 511" => Record(RecordCmd::Dump { lane: 0, what: Dump::Record(511) }),
+    b"RDUMP? 2 D 0" => Record(RecordCmd::Dump { lane: 1, what: Dump::Display(0) }),
+    b"RTAKE? 1 1" => Record(RecordCmd::Takes { lanes: [true, false], reps: 1 }),
+    b"RTAKE? 2 4" => Record(RecordCmd::Takes { lanes: [false, true], reps: 4 }),
+    b"RTAKE? 12 2" => Record(RecordCmd::Takes { lanes: [true, true], reps: 2 }),
     b"SREAD? 2047 31" => Flash(FlashCmd::SectorRead { sector: 2047, page: 31 }),
-    b"SHADOWF?" => Pages(PageCmd::ShadowFft(None)),
-    b"SHADOWF? 9" => Pages(PageCmd::ShadowFft(Some(9))),
-    b"SHADOWS? 29" => Pages(PageCmd::ShadowSpans(29)),
-    b"SHADOWR? 127" => Pages(PageCmd::ShadowRaw(127)),
-    b"SHADOWC? 29" => Pages(PageCmd::ShadowSeen(29)),
+    b"SHADOWF?" => Pages(PageCmd::Spectrum(None)),
+    b"SHADOWF? 9" => Pages(PageCmd::Spectrum(Some(9))),
+    b"SHADOWS? 29" => Pages(PageCmd::Spans(29)),
+    b"SHADOWR? 127" => Pages(PageCmd::Raw(127)),
+    b"SHADOWC? 29" => Pages(PageCmd::Seen(29)),
 };
 
 const RESCUE_REFUSED: &[Refused] = &[
@@ -352,7 +354,7 @@ const REFUSED: &[&[Refused]] = &[
 ];
 
 /// The words whose action is the reply itself.
-const REPLIES: &[Refused] = &[(b"ID?", b"ID Re:OWON HDS307S 0.1"), (b"STAT?", b"STAT test")];
+const REPLIES: &[Refused] = &[(b"ID?", b"ID Re:OWON HDS307S 0.1")];
 
 fn text(line: impl AsRef<[u8]>) -> std::string::String {
     std::string::String::from_utf8_lossy(line.as_ref()).into_owned()

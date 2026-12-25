@@ -14,6 +14,11 @@ pub enum DeferMode {
 }
 
 impl DeferMode {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// The mode with this number.
     pub const fn of(n: u8) -> Option<DeferMode> {
         match n {

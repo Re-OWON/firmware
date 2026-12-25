@@ -366,7 +366,7 @@ fn post_per_bin_bins(
 ) {
     let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
     let (start, log2_span) = run.fold.span(log2_b);
-    let dc = dc_bins(run.win);
+    let dc = dc_bins(run.win, 0);
     let log2_sum_w = log2_q16(run.sum_w.max(1) as u64);
     let base = ((2 * run.exp + off) << 16) - 2 * log2_sum_w + zero_q16;
     let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
@@ -922,7 +922,7 @@ fn fold_columns_and_peak() {
                     }
                 }
                 let s0 = (start as usize).min(b - span);
-                let lo = s0.max(dc_bins(win));
+                let lo = s0.max(dc_bins(win, 0));
                 let pk = (lo..s0 + span).fold(lo, |p, k| if db[k] > db[p] { k } else { p });
                 // near-ties (300.5 between bins 300 / 301) resolve by the computation: the chosen bin is in the
                 // search range and within floor_tol of the f64 maximum
@@ -952,6 +952,33 @@ fn peak_skips_dc_lobe() {
                 .collect();
             let s = run(size, win, &codes);
             assert_eq!(s.peak_bin as usize, k, "{size:?} {win:?}");
+        }
+    }
+}
+
+/// A shorter view of the 8K take leaves out the view bins the DC lobe of the 8K spectrum reaches
+/// into, not as many view bins as the lobe has 8K bins: a tone in the next view bin is the peak.
+#[test]
+fn a_low_tone_of_a_short_view_is_the_peak() {
+    for shift in 1u8..=3 {
+        // the last 8K bin of the lobe: rect 0, Hann 1, flat-top 4
+        for (win, lobe_end) in [(Window::Rect, 0usize), (Window::Hann, 1), (Window::FlatTop, 4)] {
+            let v = (lobe_end >> shift) + 1;
+            let bin = (v << shift) as f64;
+            let codes: Vec<i8> = (0..8192)
+                .map(|i| {
+                    (60.0 + 30.0 * (f64::from(i) * core::f64::consts::TAU * bin / 8192.0).sin())
+                        .round() as i8
+                })
+                .collect();
+            let shown = Size::from_code(shift).unwrap();
+            let mut r = Run::view_shifted(FftSize::K8, win, Fold::default(), shown);
+            let mut arena = Box::new([[0i16; 2]; M]);
+            r.load(0, 0, &pops_of(&codes), &mut arena);
+            for step in ComputeStep::ALL {
+                r.compute(0, step, &mut arena);
+            }
+            assert_eq!(usize::from(r.peak().bin), v, "{shown:?} {win:?}");
         }
     }
 }

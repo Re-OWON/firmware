@@ -4,6 +4,7 @@ use crate::pass::state::AcqState;
 use crate::shadow;
 use console::reply::pages as reply;
 use console::{Line, PageCmd};
+use fpgamap::take::{FftSource, FftTake};
 
 const _: () = assert!(reply::SPAN_PAGE_COLS * 30 == fpgamap::spans::SPAN_COLS);
 const _: () = assert!(reply::FFT_PAGE_COLS * 10 == fpgamap::fft_mcu::COLUMNS);
@@ -21,7 +22,7 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
             })
         };
     match cmd {
-        PageCmd::ShadowSpans(page) => {
+        PageCmd::Spans(page) => {
             // B3: only the finished run of the shown record
             match acq
                 .shadow
@@ -37,7 +38,7 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
                 )),
             }
         }
-        PageCmd::ShadowSeen(page) => {
+        PageCmd::Seen(page) => {
             // only the last SHADOW? compare of the shown record (cleared by a shadow start)
             match acq
                 .shadow
@@ -55,8 +56,8 @@ pub(super) fn console_pages(out: &mut Line, cmd: PageCmd, acq: &AcqState) {
                 }
             }
         }
-        PageCmd::ShadowRaw(page) => raw_page(out, page, acq),
-        PageCmd::ShadowFft(page) => fft_page(out, page, acq),
+        PageCmd::Raw(page) => raw_page(out, page, acq),
+        PageCmd::Spectrum(page) => fft_page(out, page, acq),
     }
 }
 
@@ -85,6 +86,15 @@ fn fft_page(out: &mut Line, page: Option<u8>, acq: &AcqState) {
     fft_page_reply(out, gen.and(acq.shadow.fft()).map(|f| f.cols.as_slice()), page);
 }
 
+/// The `src` of the `SHADOWF` line: 1 CH1, 2 CH2, 3 Math (the lane + 1).
+const fn summary_src(take: &FftTake) -> u8 {
+    match take.source {
+        FftSource::Ch1 => 1,
+        FftSource::Ch2 => 2,
+        FftSource::Math => 3,
+    }
+}
+
 /// The `SHADOWF` summary line of `latest`; `-` = no finished FFT run of the shown record.
 #[inline(never)]
 fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
@@ -92,7 +102,7 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
     out.say(reply::fft_summary(&reply::FftSummary {
         gen: l.gen,
         n: l.take.size.n() as usize,
-        src: l.take.summary_src(),
+        src: summary_src(&l.take),
         window: l.window,
         peak_bin: l.peak_bin,
         peak_code: l.peak_code,
@@ -100,7 +110,7 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&shadow::LatestFft>) {
         view: l.view.map(|(c, m)| reply::FftView {
             start_bin: c.start_bin,
             zoom: c.zoom,
-            mode: c.mode as u8,
+            mode: c.mode.wire_code(),
             avg_k: c.avg_k,
             linear: c.unit.is_linear(),
             ref_code: c.ref_code,
@@ -125,5 +135,18 @@ fn fft_page_reply(out: &mut Line, cols: Option<&[i16]>, page: u8) {
                 .take(reply::FFT_PAGE_COLS)
                 .copied(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fpgamap::take::FftSize;
+
+    /// The `SHADOWF` `src` names the lane + 1 (it printed 1 for a Math take).
+    #[test]
+    fn shadowf_src_is_lane_plus_one() {
+        let src = |source| summary_src(&FftTake { size: FftSize::K8, source });
+        assert_eq!([src(FftSource::Ch1), src(FftSource::Ch2), src(FftSource::Math)], [1, 2, 3]);
     }
 }

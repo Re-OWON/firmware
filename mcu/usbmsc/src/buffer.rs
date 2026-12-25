@@ -9,11 +9,7 @@ pub struct Buffer<T: BorrowMut<[u8]>> {
 
 impl<T: BorrowMut<[u8]>> Buffer<T> {
     pub fn new(inner: T) -> Buffer<T> {
-        Buffer {
-            inner,
-            rpos: 0,
-            wpos: 0,
-        }
+        Buffer { inner, rpos: 0, wpos: 0 }
     }
 
     pub fn available_read(&self) -> usize {

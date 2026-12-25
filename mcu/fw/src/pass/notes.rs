@@ -3,21 +3,20 @@ use crate::pass::state::{AcqState, UiState};
 use ui::screen::Page;
 
 /// Change the note slot (the band redraws by ui::screen::dirty); a key press clears it (moved to the app with the key route).
-pub(crate) use app::key_route::{note_key_clears, note_show};
+pub(crate) use app::key_route::note_key_clears;
+use ui::note::Message;
 
 /// The time of a timed note passed: the band redraws by ui::screen::dirty.
 pub(crate) fn note_expire(note: &mut ui::note::Note, ms: u32) {
     note.expire(ms);
 }
 
-/// A finished file save on the note line (routed by `Note::file_result`): only a result it has no text for
+/// A finished file save on the note line (routed by `Note::show`): only a result it has no text for
 /// (NoData, ...) stays in the Save item box. Saving onto an existing image file
 /// replaces it silently (shot_io `open_len`); Exists (CSV: another file under the name) is a red note.
 #[inline(never)]
 pub(crate) fn file_result_note(ui: &mut UiState, ms: u32, result: files::FileResult, name: &str) {
-    let mut routed = false;
-    note_show(&mut ui.note, |n| routed = n.file_result(ms, result, name));
-    if !routed {
+    if !ui.note.show(ms, Message::File(result, name)) {
         ui.menu.set_note(ui::menu::Act::SaveFile, result.word());
     }
 }

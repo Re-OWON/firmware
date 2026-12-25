@@ -99,14 +99,17 @@ pub(crate) fn band_gain(b: &Band, flat_mode: u16, corr: i32, a_mv: u32) -> i64 {
 }
 
 /// What of the record limits the amplitude by frequency: the top band line and the flatness (the gain word clamps
-/// there first), with the band scales of the noise label. 26 bytes, so the generator settings can carry it (`GenCal::flat_limit`).
+/// there first), with the band scales of the noise label. Small, so the generator settings can
+/// carry it (`GenCal::flat_limit`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FlatLimit {
     top: Band,
     flat_mode: u16,
     flat: [i16; 7],
-    /// Open-circuit uV per DAC code of band 0 (`Band::uv_per_code`; the top band's is `top`'s): what the GEN screen's
-    /// Noise row converts the noise codes with (`GenSettings::noise_uvpp`).
+    /// Band 0: last amplitude (mVpp) and open-circuit uV per DAC code (`Band::uv_per_code`; the top
+    /// band's is `top`'s): what the GEN screen's Noise row converts the noise codes with
+    /// (`GenSettings::noise_uvpp`). A band between the two takes the top one's scale.
+    low_hi_mv: u16,
     uv_code0: u16,
 }
 
@@ -160,9 +163,10 @@ pub(crate) fn noise_uvpp(cal: Option<&FlatLimit>, load: Load, at_load_mv: i64, k
 }
 
 impl FlatLimit {
-    /// Open-circuit uV per DAC code of the band an open-circuit amplitude `oc_mv` falls in.
+    /// Open-circuit uV per DAC code of the band an open-circuit amplitude `oc_mv` is put out on
+    /// (the rule of `GenCal::band`).
     pub fn uv_code_for(&self, oc_mv: u32) -> u16 {
-        if oc_mv >= u32::from(self.top.lo_mv) { self.top.uv_per_code() } else { self.uv_code0 }
+        if oc_mv > u32::from(self.low_hi_mv) { self.top.uv_per_code() } else { self.uv_code0 }
     }
 
     /// Largest open-circuit amplitude (mVpp) the record's bands cover (`GenCal::max_mv`).
@@ -242,6 +246,7 @@ impl GenCal {
             return None;
         }
         let mut bands = [Band::default(); MAX_BANDS];
+        let mut below = Band::default();
         for (k, b) in bands.iter_mut().enumerate().take(n_bands) {
             let p = OFS_POINTS + 8 * k;
             *b = Band {
@@ -252,13 +257,17 @@ impl GenCal {
                 hi_gain: u(p + 6),
             };
             // A gain word of 0 gives no output and 0xFFFF is the erased value (and the clamp of `gain`): neither is a
-            // calibration point of a band line.
+            // calibration point of a band line. The gain rises with the amplitude, and both ends of
+            // the bands rise from band to band (`band` takes the first one that reaches).
             if b.hi_mv <= b.lo_mv
+                || b.hi_gain <= b.lo_gain
+                || (b.lo_mv <= below.lo_mv || b.hi_mv <= below.hi_mv) && k > 0
                 || b.word >= BAND_PWM_PERIOD
                 || [b.lo_gain, b.hi_gain].iter().any(|g| matches!(g, 0 | 0xFFFF))
             {
                 return None;
             }
+            below = *b;
         }
         let c = |k: usize| u(OFS_FLAT_CORR + 2 * k) as i16;
         let line = [i(OFS_LINE), i(OFS_LINE + 4), i(OFS_LINE + 8), i(OFS_LINE + 12)];
@@ -307,6 +316,7 @@ impl GenCal {
             top: self.bands[self.n_bands - 1],
             flat_mode: self.flat_mode,
             flat: self.flat,
+            low_hi_mv: self.bands[0].hi_mv,
             uv_code0: self.bands[0].uv_per_code(),
         }
     }
@@ -860,6 +870,10 @@ pub(crate) mod tests {
             ("band 0 hi_gain 0xFFFF", OFS_POINTS + 6, 0xFFFF),
             ("band 1 hi_gain 0", OFS_POINTS + 8 + 6, 0),
             ("band 1 lo_gain 0xFFFF", OFS_POINTS + 8 + 2, 0xFFFF),
+            ("band 0 gain falls", OFS_POINTS + 6, 1339),
+            ("band 1 gain flat", OFS_POINTS + 8 + 6, 5440),
+            ("band 0 ends at the end of band 1", OFS_POINTS + 4, 5000),
+            ("band 1 starts at the start of band 0", OFS_POINTS + 8, 20),
         ] {
             let mut t = TABLE.to_vec();
             set(&mut t, ofs, v);
@@ -888,6 +902,22 @@ pub(crate) mod tests {
         set(&mut t, OFS_POINTS + 2, 1);
         set(&mut t, OFS_POINTS + 6, 0xFFFE);
         assert!(GenCal::parse(&t).is_some(), "the word's own limits parse");
+    }
+
+    /// The noise label takes its scale from the band the amplitude is put out on, also between
+    /// two bands that do not meet.
+    #[test]
+    fn the_noise_scale_is_the_one_of_the_band_in_use() {
+        let band = |lo_mv, hi_mv, hi_gain| Band { word: 1, lo_mv, lo_gain: 100, hi_mv, hi_gain };
+        let mut c = cal();
+        c.bands[..2].copy_from_slice(&[band(20, 200, 40_000), band(210, 5000, 42_000)]);
+        for n in 1..=2 {
+            c.n_bands = n;
+            for a in [10, 200, 201, 209, 210, 5000] {
+                let want = c.bands[c.band(a)].uv_per_code();
+                assert_eq!(c.flat_limit().uv_code_for(a), want, "{n} bands, {a} mV");
+            }
+        }
     }
 
     #[recorded("testdata/TABLE.BIN")]

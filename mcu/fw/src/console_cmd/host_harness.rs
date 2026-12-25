@@ -15,7 +15,7 @@ use crate::{
     Hw, State, adc, clock, dma, dmm_link, gpio, keypad, ports, power_key, shadow, spi_flash,
     spi1_flash, uptime, usb,
 };
-use console::{Action, DeviceCmd, KeyCmd, ScpiCmd, ScreenCmd};
+use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ScreenCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
 use std::{boxed::Box, format, string::String, vec::Vec};
@@ -291,24 +291,25 @@ impl Harness {
     }
 
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the harness's (console_cmd
-    /// keys.rs `console_keys` KeyCmd::Key, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
-    /// NoteQuery / GenUiQuery / CalibQuery, scpi.rs `console_scpi` Line; a line the editor answers itself).
+    /// keys.rs `console_keys` KeyCmd::Press, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
+    /// NoteQuery / GenUiQuery / CalibQuery, scpi.rs `console_scpi`; a line the editor answers itself).
     fn routed(&mut self, text: &str) {
         let mut action = Action::None;
         for &b in text.as_bytes().iter().chain(b"\n") {
-            action = self.check.feed(b, &|_: &mut console::Line| {});
+            action = self.check.feed(b);
         }
         match action {
             Action::None
             | Action::Reply(_)
-            | Action::Keys(KeyCmd::Key(_))
+            | Action::Keys(KeyCmd::Press(_))
             | Action::Device(DeviceCmd::Gen(_) | DeviceCmd::GenQuery)
             | Action::Screen(
                 ScreenCmd::NoteQuery | ScreenCmd::GenUiQuery | ScreenCmd::CalibQuery,
             )
-            | Action::Scpi(ScpiCmd::Line) => {}
+            | Action::Flash(FlashCmd::Spi1Crc(..))
+            | Action::Scpi => {}
             _ => panic!(
-                "harness: line {text:?} is not routed (KEY, GEN, GEN?, GENUI?, NOTE?, CALIB?, SCPI)"
+                "harness: line {text:?} not routed (KEY GEN GEN? GENUI? NOTE? CALIB? S1CRC? SCPI)"
             ),
         }
     }
@@ -426,10 +427,21 @@ mod tests {
                 .map(|a| (a.0, a.1, if a.0 == 'r' { 0 } else { a.2 }))
                 .collect();
         // the 0x0E STATUS polls of the scan's takes: bounded reads in the host log, a poll op (T) in the list
-        let log: Vec<(char, u8, u16)> = log
+        let mut log: Vec<(char, u8, u16)> = log
             .into_iter()
             .filter(|a| !(a.0 == 'r' && a.1 == fpgamap::regs::STATUS.addr()))
             .collect();
+        // the page of the phase scan (palette to the last overlay word) is not in the list: one
+        // block of display writes after the boot head
+        let page = |a: &(char, u8, u16)| a.1 == fpgamap::glass::display::OVERLAY_DATA_ADDR;
+        let first = log.iter().position(|a| a.1 == 0xC0).expect("the page's palette");
+        let last = log.iter().rposition(page).expect("the page's words");
+        let block: Vec<_> = log.drain(first..=last).collect();
+        let display = [fpgamap::regs::BACKLIGHT.addr(), fpgamap::regs::OVERLAY_PTR.addr()];
+        assert!(
+            block.iter().all(|a| page(a) || (0xC0..0xD0).contains(&a.1) || display.contains(&a.1)),
+            "only display writes in the page's block"
+        );
         assert!(
             log.len() > before.len() + start_block.len(),
             "the scan sits between the two blocks"
@@ -437,7 +449,7 @@ mod tests {
         assert_eq!(&log[..before.len()], before, "boot head");
         assert_eq!(&log[log.len() - start_block.len()..], start_block, "final start block");
         let scan = &log[before.len()..log.len() - start_block.len()];
-        assert!(scan.iter().all(|a| a.1 != 0xC0), "no palette write in the boot");
+        assert!(scan.iter().all(|a| a.1 != 0xC0), "no second palette write in the boot");
     }
 
     /// A power cut left the FAT erased and the journal record of that write open (layout: fat/src/journal.rs): the boot
@@ -505,7 +517,7 @@ mod tests {
         h.passes(200);
         assert_eq!(gen_shape(&mut h), "FILE1", "slot 2 is missing: the shown shape stays FILE1");
         spi_flash::host::load(drive_with(&[("ARB1.CSV", ARB1), ("ARB2.CSV", ARB1)])); // the PC copied ARB2.CSV
-        h.s.usb.disk.blocks_written += 1;
+        h.s.usb.disk.count_host_write();
         h.passes(200);
         h.line("KEY F2");
         h.passes(200);
@@ -593,6 +605,7 @@ mod tests {
         let foreign_writes = |id: u16, rev: u16| {
             let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
             h.line("GEN SIN 100 2000 0");
+            #[cfg(feature = "debug-cmds")]
             assert!(h.s.ui.sleeptest.start(h.ms, 1));
             h.s.files.arb.render_start(&mut h.s.hw.fpga);
             let rows = &mut h.s.hw.fpga.ungated().0.rows;
@@ -601,13 +614,11 @@ mod tests {
             h.s.hw.fpga.ungated().0.clear_log();
             let s = &mut h.s;
             crate::pass::image::after_reload(
-                &mut s.hw.fpga,
-                &mut s.hw.dmm,
+                s.hw,
                 s.acq,
                 s.ui,
                 s.files,
                 fpgamap::image::Reloaded::Loaded,
-                h.ms,
             );
             h.passes(300); // past the delay of the sleep test
             for l in [
@@ -673,16 +684,13 @@ mod tests {
     fn fwhost_reload_ends_a_running_file_load() {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         start_file_load(&mut h);
-        let ms = h.ms;
         let s = &mut h.s;
         crate::pass::image::after_reload(
-            &mut s.hw.fpga,
-            &mut s.hw.dmm,
+            s.hw,
             s.acq,
             s.ui,
             s.files,
             fpgamap::image::Reloaded::Loaded,
-            ms,
         );
         assert!(!h.s.files.arb.loading(), "the load is still running after the reload");
         assert_eq!(h.s.ui.note.text(), Some("ARB1.CSV: bad file"), "note after the reload");
@@ -697,16 +705,13 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
         h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
         h.line("GEN SIN 100 2000 0");
-        let ms = h.ms;
         let s = &mut h.s;
         crate::pass::image::after_reload(
-            &mut s.hw.fpga,
-            &mut s.hw.dmm,
+            s.hw,
             s.acq,
             s.ui,
             s.files,
             fpgamap::image::Reloaded::Loaded,
-            ms,
         );
         assert_eq!(
             (h.s.ui.note.text(), h.s.ui.menu.note(ui::menu::Act::SaveFile)),
@@ -727,16 +732,13 @@ mod tests {
         before(&mut h);
         let was = h.line("GEN?");
         h.s.hw.fpga.ungated().0.clear_log();
-        let ms = h.ms;
         let s = &mut h.s;
         crate::pass::image::after_reload(
-            &mut s.hw.fpga,
-            &mut s.hw.dmm,
+            s.hw,
             s.acq,
             s.ui,
             s.files,
             fpgamap::image::Reloaded::Loaded,
-            ms,
         );
         h.passes(400);
         let log = &h.s.hw.fpga.ungated().0;
@@ -827,16 +829,13 @@ mod tests {
                 rows.answer(IMAGE_ID.addr(), id);
                 rows.answer(MAP_REV.addr(), 12);
             }
-            let ms = h.ms;
             let s = &mut h.s;
             crate::pass::image::after_reload(
-                &mut s.hw.fpga,
-                &mut s.hw.dmm,
+                s.hw,
                 s.acq,
                 s.ui,
                 s.files,
                 fpgamap::image::Reloaded::Loaded,
-                ms,
             );
             (h.s.hw.dmm.running_plan(), h.s.ui.dmm_ui.link())
         };
@@ -896,6 +895,55 @@ mod tests {
         assert!(!rows.contains(&started), "a report writes no setting: {rows:02X?}");
         h.line("KEY F1");
         assert_eq!(second(&mut h).0, None, "one report per loss");
+    }
+
+    /// The page of the capture phase comes only before a scan, after the generator-off writes and
+    /// after the check of a stored phase; a start that keeps the stored phase draws nothing.
+    #[test]
+    fn fwhost_the_scan_page_comes_before_a_scan_only_and_after_generator_off() {
+        use fpgamap::glass::{BAND_WORDS, BANDS, display::OVERLAY_DATA_ADDR};
+        use fpgamap::image::Reloaded;
+        use fpgamap::regs::addr::{CMD_TAKE, GEN_ON};
+        // (GEN_ON writes, takes) before the page, its words, takes after it; None = no page
+        let page = |h: &mut Harness| {
+            let writes = h.s.hw.fpga.ungated().0.writes();
+            let count = |w: &[(u8, u16)], row: u8| w.iter().filter(|a| a.0 == row).count();
+            let first = writes.iter().position(|w| w.0 == OVERLAY_DATA_ADDR)?;
+            let (before, after) = writes.split_at(first);
+            assert_eq!(count(after, GEN_ON), 0, "no generator write after the page");
+            assert!(before.iter().any(|w| *w == (GEN_ON, 0)), "the output is off before the page");
+            Some((
+                count(before, CMD_TAKE) > 0,
+                count(after, OVERLAY_DATA_ADDR),
+                count(after, CMD_TAKE) > 0,
+            ))
+        };
+        const WORDS: usize = BAND_WORDS * BANDS;
+        let mut h = Harness::boot_bare(drive_with(&[]));
+        assert_eq!(page(&mut h), Some((false, WORDS, true)), "nothing stored: scanned at once");
+        h.passes(300);
+        let key = h.s.acq.acquire.engine.loaded_key().expect("a choice was made");
+        let stored = settings::CapPhase { key, phase: 12 };
+        for (fresh, stored, shown) in [
+            // the host FPGA gives no record: the check proves nothing and keeps the stored phase
+            (true, Some(stored), None),
+            (true, None, Some((false, WORDS, true))),
+            (false, None, None),
+        ] {
+            h.s.hw.fpga.ungated().0.clear_log();
+            let s = &mut h.s;
+            let reloaded = if fresh { Reloaded::Loaded } else { Reloaded::NoTrigger };
+            let acq = &mut *s.acq;
+            acq.acquire.set_stored_phase(stored);
+            crate::pass::shadow::scan_preempt(
+                &mut s.hw.fpga,
+                &mut acq.shadow,
+                &mut acq.shadow_loop,
+            );
+            crate::pass::image::after_reload(s.hw, acq, s.ui, s.files, reloaded);
+            assert_eq!(page(&mut h), shown, "fresh {fresh}, stored {}", stored.is_some());
+            assert!(h.s.acq.app.acq_setup().is_some(), "the acquisition runs after the page");
+        }
     }
 
     /// The generator output is off after every image load; the note says so when it was on.
@@ -958,7 +1006,7 @@ mod tests {
         let mut w = crate::pass::state::Work { acq, ui, usb, files, pending: &mut *pending };
         crate::console_cmd::shadow::console_shadow(
             &mut out,
-            console::ShadowCmd::ShadowQuery,
+            console::ShadowCmd::Query,
             hw,
             &mut w,
             power,
@@ -1048,13 +1096,13 @@ mod tests {
         assert!(!h.s.hw.dmm.is_open(), "the leave plan has ended");
     }
 
-    /// One USBTMC query over the passes: the message out, the request for the reply, the reply in.
-    #[test]
-    fn fwhost_a_usbtmc_query_is_answered() {
-        /// The USBTMC interface's bulk endpoint, IN and OUT (the first class of `init_usb`).
-        const TMC_ENDPOINT: usize = 1;
+    /// The USBTMC interface's bulk endpoint, IN and OUT (the first class of `init_usb`).
+    const TMC_ENDPOINT: usize = 1;
+
+    /// `*IDN?` as the PC sends it: the message out, the request for the reply, the reply in. It
+    /// equals the console's answer.
+    fn usbtmc_identification(h: &mut Harness) {
         const HEADER: usize = 12;
-        let mut h = Harness::boot(drive_with(&[]));
         // USBTMC 1.0 table 1 to 4: MsgID, bTag, its inverse, 0, TransferSize, EOM
         let mut query = Vec::from([1, 1, !1, 0, 6, 0, 0, 0, 1, 0, 0, 0]);
         query.extend(b"*IDN?\n\0\0");
@@ -1074,6 +1122,44 @@ mod tests {
         let length = u32::from_le_bytes([reply[4], reply[5], reply[6], reply[7]]) as usize;
         let text = core::str::from_utf8(&reply[HEADER..HEADER + length]).unwrap();
         assert!(!text.trim().is_empty() && text.trim() == console.trim(), "{text:?} {console:?}");
+    }
+
+    #[test]
+    fn fwhost_a_usbtmc_query_is_answered() {
+        usbtmc_identification(&mut Harness::boot(drive_with(&[])));
+    }
+
+    /// The second packet of a refused transfer arrives while the scope still reads the first one:
+    /// it goes with its transfer, however soon the PC clears the halt.
+    #[test]
+    fn fwhost_a_query_after_a_refused_usbtmc_transfer_is_answered() {
+        for passes_before_clear in [0, 1, 3] {
+            let mut h = Harness::boot(drive_with(&[]));
+            assert_eq!(usb::host::send(TMC_ENDPOINT, &[0xFF; 64]), Handshake::Ack);
+            usb::host::send_repeated(TMC_ENDPOINT, &[0xFF; 64]);
+            h.pass();
+            assert_eq!(usb::host::send(TMC_ENDPOINT, &[0xFF; 64]), Handshake::Stall);
+            h.passes(passes_before_clear);
+            assert_eq!(usb::host::clear_out_halt(TMC_ENDPOINT), Handshake::Ack);
+            h.pass();
+            assert_eq!(usb::host::receive(0), Handshake::Data(Vec::new()));
+            h.pass();
+            usbtmc_identification(&mut h);
+        }
+    }
+
+    /// `S1CRC?` answers a range inside the chip and refuses one that ends beyond it (FWB-102):
+    /// a CRC over bytes the chip does not have must not look like a valid reply.
+    #[test]
+    fn fwhost_s1crc_refuses_a_range_past_the_chip_end() {
+        let mut h = Harness::boot(drive_with(&[]));
+        let zeros = fpgamap::crc::crc32(0, &[0; 256]);
+        assert_eq!(h.line("S1CRC? 1FFF00 100").trim(), format!("%S1CRC {zeros:x}"));
+        assert_eq!(h.line("S1CRC? 200000 0").trim(), "%S1CRC 0");
+        assert_eq!(h.line("S1CRC? 1FFF00 101").trim(), "ERR end > 200000");
+        assert_eq!(h.line("S1CRC? 200000 1").trim(), "ERR end > 200000");
+        assert_eq!(h.line("S1CRC? FFFFFFFF 2").trim(), "ERR end > 200000");
+        assert_eq!(h.line("S1CRC? 0 400001").trim(), "ERR len > 400000", "the old refusal");
     }
 
     /// 0x4A = 0 (never lost, or an image without the row): two reads per second, no write, no reload, no note. An image of
@@ -1101,7 +1187,7 @@ mod tests {
         let before = h.s.files.saver.writes;
         h.line("SCPI :CH1:COUPling AC");
         for _ in 0..20 {
-            h.s.usb.disk.blocks_written += 1;
+            h.s.usb.disk.count_host_write();
             h.passes(half_second);
             assert_eq!(h.s.files.saver.writes, before, "settings written between two host blocks");
         }

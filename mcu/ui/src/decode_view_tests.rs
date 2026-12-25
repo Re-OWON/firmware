@@ -295,11 +295,26 @@ fn narrow_box_is_a_bar_without_text_and_the_window_clips() {
     assert_eq!(count(&img, Area { x0: 0, x1: COL_MIN - 1, ..ROW }, palette::MAGENTA), 0);
     let img = render(&m, &[entry(280, 400, 4, Fault::None)], PX1);
     assert_eq!(
-        img.get(COL_MAX as usize, ROW_TOP as usize + 6),
+        img.get(COL_MAX as usize, ROW_TOP as usize),
         palette::MAGENTA,
         "clipped at the last plot column"
     );
     assert_eq!(count(&img, Area { x0: COL_MAX + 1, x1: 319, ..ROW }, palette::MAGENTA), 0);
+}
+
+/// A frame that goes on past the right edge is open there: outline rows up to the last plot column,
+/// no side line and no chamfer; a frame that ends on that column is closed.
+#[test]
+fn a_box_past_the_window_has_an_open_right_end() {
+    let m = decoded(0);
+    let last = (COL_MAX - COL_MIN) as u32;
+    let edge = |end| {
+        let img = render(&m, &[entry(200, end, 4, Fault::None)], PX1);
+        [0, 1, 6, 12, 13].map(|row| img.get(COL_MAX as usize, ROW_TOP as usize + row))
+    };
+    let (line, inside) = (palette::MAGENTA, palette::BACKGROUND);
+    assert_eq!(edge(last + 1), [line, inside, inside, inside, line], "open");
+    assert_eq!(edge(last), [Code::KEY, Code::KEY, line, Code::KEY, Code::KEY], "closed");
 }
 
 /// The bus row is not drawn while any menu is open, and is back when the menu closes.

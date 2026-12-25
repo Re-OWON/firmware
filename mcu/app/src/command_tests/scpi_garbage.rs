@@ -281,7 +281,12 @@ fn run_message(u: &mut Unit, rng: &mut garbage::Lcg, msg: &[u8], reached: &mut R
     };
     let mut out = if rng.chance(6) { Sink::with_cap(rng.below(300) as usize) } else { Sink::new() };
     let mut steps = garbage::Budget::new(40);
-    let mut run = u.scpi.execute(&mut Remote::new(&mut u.i, &u.app, &facts), msg, &mut out);
+    let mut run = u.scpi.execute(
+        Transport::Usbtmc,
+        &mut Remote::new(&mut u.i, &u.app, &facts),
+        msg,
+        &mut out,
+    );
     while run == Ok(Run::Suspended) {
         steps.tick();
         reached.suspensions += 1;
@@ -362,6 +367,7 @@ fn real_tree_survives_random_messages() {
                 let mut out = Sink::new();
                 let facts = u.sync();
                 let _ = u.scpi.execute(
+                    Transport::Usbtmc,
                     &mut Remote::new(&mut u.i, &u.app, &facts),
                     b":SYSTem:ERRor?",
                     &mut out,

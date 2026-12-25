@@ -127,6 +127,12 @@ SECTIONS
        entry / exit). Symbol-specific globs: a generic instance (mask_band_show::<.., mask_band_step closure>) names mask_band_step only
        in its type arguments, and the old `.text.slow.ref_*` link_section names matched no statement here (placed in hot .text) */
     *(.text.*5files4refs*5RefIo14mask_band_show* .text.*5files4refs*5RefIo13mask_band_end*);
+    /* files::refs RefIo: the Reference menu / save / REF? / SHADOW? paths, once per key press, boot or console command (every caller is a
+       cold fn: files_body, apply_ref_menu, console_cmd). Named here since the `.text.slow.ref_*` attributes went (STORE-74 / 75); the
+       attributes matched no statement, so these ten stayed in the hot .text. load_shown / not_loaded are show_slot's own callees */
+    *(.text.*5files4refs*5RefIo4open* .text.*5files4refs*5RefIo9sync_menu* .text.*5files4refs*5RefIo11menu_closed* .text.*5files4refs*5RefIo12image_loaded*
+      .text.*5files4refs*5RefIo9key_event* .text.*5files4refs*5RefIo9show_slot* .text.*5files4refs*5RefIo10load_shown* .text.*5files4refs*5RefIo10not_loaded*
+      .text.*5files4refs*5RefIo12request_save* .text.*5files4refs*5RefIo9poll_save* .text.*5files4refs*5RefIo20ref_words_into_arena* .text.*5files4refs*5RefIo5query*);
     /* fw console-only fns (RELOAD; S1E / S1W) and the settings saver's per-pass note (C20, ex `.text.slow.*`
        attributes). Saver::note (200 B: one compare of the saved form) runs once per pass from the hot pass_files stub;
        kept cold: a few us of slow-flash fetch in a 4.5 ms pass target (HYPOTHESIS, not measured) vs 200 B fast flash */
@@ -263,7 +269,7 @@ SECTIONS
     *(.text.*_2ui4menu*14fft_item_press* .text.*_2ui4menu*8list_key* .text.*_2ui4menu*13selfcal_panel* .text.*_2ui4menu*10panel_draw*
       .text.*_2ui4menu*4Menu3key* .text.*_2ui4menu*11load_values* .text.*_2ui4menu*10field_step*);   /* fast-flash margin: Menu::key (one key press), load_values (recall / boot / SCPI apply); also Menu::field_step (one value step, called from Menu::key paths only) */
     /* ui::note */
-    *(.text.*_10scope_core11file_result*10FileResult4word* .text.*_2ui4note*13table_changed* .text.*_2ui4note*14table_restored* .text.*_2ui4note*11battery_low* .text.*_2ui4note*11file_result* .text.*_2ui4note*12gen_freq_max* .text.*_2ui4note*12gen_freq_min* .text.*_2ui4note*9gen_limit* .text.*_2ui4note*16gen_offset_limit* .text.*_2ui4note*9no_signal* .text.*_2ui4note*3put* .text.*_2ui4note*9scope_key* .text.*_2ui4note*14selfcal_result* .text.*_2ui4note*13setting_empty* .text.*_2ui4note*16setting_recalled* .text.*_2ui4note*13setting_saved* .text.*_2ui4note*13upgrade_armed* .text.*_2ui4note*16usb_host_writing*);
+    *(.text.*_10scope_core11file_result*10FileResult4word* .text.*_2ui4note*4show* .text.*_2ui4note*3put* .text.*_2ui4note*7Message* .text.*_2ui4note*5Milli* .rodata.*_2ui4note*);
     /* scope_core::decode_text */
     /* decode_text label: hot (decode_view::draw per band) */
     /* scope_core::refwave */

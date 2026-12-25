@@ -2,10 +2,12 @@
 //! `pass_timed` (generator modulation, menu timeout, loop hold) and `pass_tasks` (Trigger Center,
 //! Self-cal, autoset, scanned phase, restart).
 use crate::pass::keys::trigger_centre_pending;
+use crate::pass::screen::{BandHw, show_busy_page};
 use crate::pass::selfcal::selfcal_end;
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{AcqState, FileState, Mode, Pass, UiState, Work};
-use crate::{Hw, acquire, msc, ref_io};
+use crate::{Hw, acquire, msc};
+use files::refs::RefIo;
 
 /// The shadow loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
 /// the take of an on FFT view (`FFT 1`, fpgamap::fft::view_take; None while the view's source
@@ -43,19 +45,33 @@ pub(crate) fn loop_hold_edge(
 /// An FPGA image is loaded (boot: `fresh` = true, the power-up configuration; console RELOAD:
 /// Loaded = fresh, else the image that answered before). `fresh` = the REF layer starts empty; then
 /// the application's `Start::ImageLoaded` (measure results and a running autoset go, generator off
-/// on a fresh configuration, start with the user Setup). The one "image loaded" sequence.
+/// on a fresh configuration, start with the user Setup). A phase scan holds the main loop for
+/// seconds: its page goes on the glass first, after the generator-off writes. The one
+/// "image loaded" sequence.
 pub(crate) fn image_loaded_start(
+    hw: &mut Hw,
     acq: &mut AcqState,
-    ref_io: &mut ref_io::RefIo,
-    fpga: &mut impl fpgamap::Bus,
+    ui: &mut UiState,
+    ref_io: &mut RefIo,
     fresh: bool,
 ) -> acquire::Outcome {
+    let fpga = &mut hw.fpga;
     if fresh {
         let w = ref_io.image_loaded(fpga, acq.app.settings());
         acq.app.apply_ref_menu(w);
     }
+    acq.acquire.engine.pause_before_scan();
     let (app, mut ports) = acq.app_view(&mut *fpga);
-    app.start(app::command::Start::ImageLoaded { fresh }, &mut ports)
+    let mut sequence = app::command::Start::ImageLoaded { fresh };
+    loop {
+        let outcome = app.start(sequence, &mut ports);
+        if !matches!(outcome, acquire::Outcome::ScanDue) {
+            return outcome;
+        }
+        let io = BandHw { fpga: &mut *ports.bus, dma: &mut hw.dma, clock: hw.clock };
+        show_busy_page(ui, io, ui::update_page::Page::CapturePhase);
+        sequence = app::command::Start::Restart;
+    }
 }
 
 #[inline(never)]
@@ -63,7 +79,7 @@ pub(crate) fn pass_timed(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
     ui: &mut UiState,
-    ref_io: &mut ref_io::RefIo,
+    ref_io: &mut RefIo,
     ms: u32,
 ) {
     acq.acquire.modulation_pass(fpga, acq.app.gen_settings().modulation(), ms);
@@ -90,7 +106,7 @@ pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
     if w.acq.app.selfcal().active() || w.acq.app.autoset().is_some() {
         tasks_steps(w.acq, w.ui, w.files, &mut hw.fpga, ms);
     }
-    if let Some(scanned) = w.acq.acquire.take_scanned() {
+    if let Some(scanned) = w.acq.acquire.engine.take_scan() {
         tasks_store_phase(w.acq, w.files, scanned, ms);
     }
     if let Some(at) = w.pending.reboot_at {
@@ -121,7 +137,7 @@ fn tasks_steps(
             files.saver.update(ms, |s| s.set_selfcal(*l.model().current(), on));
             // the inputs are open (Self-cal instruction) and the offsets fresh: the restart in
             // selfcal_end scans the capture phase; a clean result replaces the stored one
-            // (take_scanned). Not under a read-out or a running screenshot (scan_gate: Some = the
+            // (take_scan). Not under a read-out or a running screenshot (scan_gate: Some = the
             // stored phase is kept; the correction is stored and the note as without a scan); a Go
             // preempts the shadow run.
             if scan_gate_now(app::scangate::ScanEntry::SelfCalDone, acq, fpga).is_none() {

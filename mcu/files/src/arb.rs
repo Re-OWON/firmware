@@ -391,6 +391,9 @@ pub enum Start {
     Busy,
     /// No ARB<n>.CSV (or no drive): nothing happens, no note.
     Missing,
+    /// The FPGA image is not this map's (no generator registers): nothing happens, the caller
+    /// says so.
+    NoGenerator,
 }
 
 /// One `ArbLoad::poll`.
@@ -591,7 +594,11 @@ impl ArbLoad {
         let entry = Entry { cluster: e.cluster, size: self.size, ..e };
         let offset = u32::from(self.at) * crate::SECTOR;
         let n = if offset < self.size {
-            v.read(d, &entry, offset, &mut sector[..]).map_err(|_| FileResult::BadFile)?
+            // below the size a read gives >= 1 byte (fat::Volume::read), else `last` never comes
+            match v.read(d, &entry, offset, &mut sector[..]) {
+                Ok(n) if n > 0 => n,
+                _ => return Err(FileResult::BadFile),
+            }
         } else {
             0
         };
@@ -666,17 +673,37 @@ impl ArbLoad {
 }
 
 /// What a generator write (made by a key, SCPI or console handler: they have no drive) hands to the
-/// main-loop pass (which has it): a file slot to load and / or "the table was written again". Plus
-/// the mirror of `ArbLoad::active` the handlers read (`running`, for the Busy refusal). One byte: bits 0..3 the slot
-/// asked for (0 = none), bit 4 touched, bit 5 running, bit 6 a built-in table to render, bit 7 stale (`Take::stale`).
+/// main-loop pass (which has it): what the generator table shall get, and the mirror of `ArbLoad::loading` the handlers
+/// read (`running`, for the Busy refusal).
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct Link(u8);
+pub struct Link {
+    want: Want,
+    running: bool,
+}
 
-const LINK_SLOT: u8 = 0x0f;
-const LINK_TOUCHED: u8 = 0x10;
-const LINK_RUNNING: u8 = 0x20;
-const LINK_RENDER: u8 = 0x40;
-const LINK_STALE: u8 = 0x80;
+/// The generator write the pass has not taken yet (the last one of the pass counts). `stale`: see `Take::stale`.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+enum Want {
+    #[default]
+    Nothing,
+    /// The output off was written; `stale` is for a later request of the same pass.
+    OutputOff { stale: bool },
+    /// A file slot (1..=8) to load.
+    Slot { slot: u8, stale: bool },
+    /// A built-in table to feed.
+    Render,
+}
+
+impl Want {
+    /// A write over this one leaves a Type the table never got.
+    fn untaken(self) -> bool {
+        match self {
+            Want::Nothing => false,
+            Want::OutputOff { stale } => stale,
+            Want::Slot { .. } | Want::Render => true,
+        }
+    }
+}
 
 /// `Link::take`: what the pass does first.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -696,54 +723,47 @@ pub struct Take {
 
 impl Link {
     pub const fn new() -> Link {
-        Link(0)
+        Link { want: Want::Nothing, running: false }
     }
     /// A Gen for file slot `slot` (1..=8) was asked for: nothing is rendered, the pass loads it.
     pub fn request(&mut self, slot: u8) {
-        let stale =
-            if self.0 & (LINK_SLOT | LINK_RENDER | LINK_STALE) != 0 { LINK_STALE } else { 0 };
-        self.0 = (self.0 & LINK_RUNNING) | LINK_TOUCHED | stale | (slot & LINK_SLOT);
+        self.want = Want::Slot { slot, stale: self.want.untaken() };
     }
     /// The pending request replays a revert (fw `arb_revert`): the table holds neither it nor the Type before it (a load
     /// was aborted or failed, or the reverted request was stale); its own failure replays too (built-in 0 is rendered).
     pub fn replayed(&mut self) {
-        if self.0 & LINK_SLOT != 0 {
-            self.0 |= LINK_STALE;
+        if let Want::Slot { stale, .. } = &mut self.want {
+            *stale = true;
         }
     }
     /// The output off was written: it supersedes a pending request and a running load or render.
-    pub fn rendered(&mut self) {
-        let stale =
-            if self.0 & (LINK_SLOT | LINK_RENDER | LINK_STALE) != 0 { LINK_STALE } else { 0 };
-        self.0 = (self.0 & LINK_RUNNING) | LINK_TOUCHED | stale; // a later request of the same pass stays stale
+    pub fn output_off(&mut self) {
+        self.want = Want::OutputOff { stale: self.want.untaken() };
     }
     /// A built-in table is wanted (the app's current setting): the pass feeds it over several passes
     /// (`ArbLoad::render_start`); it supersedes a pending request and a running load or render.
     pub fn render(&mut self) {
-        self.0 = (self.0 & LINK_RUNNING) | LINK_TOUCHED | LINK_RENDER;
+        self.want = Want::Render;
     }
     /// A load runs (the mirror the pass refreshes every pass).
     pub fn running(&self) -> bool {
-        self.0 & LINK_RUNNING != 0
+        self.running
     }
     pub fn set_running(&mut self, on: bool) {
-        self.0 = (self.0 & !LINK_RUNNING) | if on { LINK_RUNNING } else { 0 };
+        self.running = on;
     }
     /// A request or a supersede mark waits for `take` (the pass has nothing to do while this is false).
     pub fn pending(&self) -> bool {
-        self.0 & !LINK_RUNNING != 0
+        self.want != Want::Nothing
     }
     /// The pass: `active` = `ArbLoad::active`. Clears the request.
     pub fn take(&mut self, active: bool) -> Take {
-        let slot = self.0 & LINK_SLOT;
-        let t = Take {
-            abort: self.0 & LINK_TOUCHED != 0 && active,
-            slot: (slot != 0).then_some(slot),
-            render: self.0 & LINK_RENDER != 0,
-            stale: slot != 0 && self.0 & LINK_STALE != 0,
+        let want = core::mem::take(&mut self.want);
+        let (slot, stale) = match want {
+            Want::Slot { slot, stale } => (Some(slot), stale),
+            Want::Nothing | Want::OutputOff { .. } | Want::Render => (None, false),
         };
-        self.0 &= LINK_RUNNING;
-        t
+        Take { abort: active && want != Want::Nothing, slot, render: want == Want::Render, stale }
     }
 }
 

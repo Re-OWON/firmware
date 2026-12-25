@@ -2,12 +2,15 @@
 //! `UserSettings::bode_running` and takes the Trend lane) starts it on the next measure tick, every fresh measure
 //! update may finish a point (gain CH2 / CH1 from the tone bins, measure::pair_value), the generator steps to the
 //! next frequency; at the end or on Stop / Trend off the generator goes back to the frequency it had at Go (its
-//! output stays on; an output found off mid-sweep ends it, the output stays off). The fw plots the returned points into the Trend ring (hold::Hold::trend_push) and keeps the
-//! measure Trend from pushing while the plot owns the lane (`bode_plot`).
+//! output stays on; an output found off mid-sweep ends it, the output stays off). A Go or a point
+//! the generator cannot play ends with the reason in the note line; while a file load runs the
+//! sweep waits. The fw plots the returned points into the Trend ring (hold::Hold::trend_push) and
+//! keeps the measure Trend from pushing while the plot owns the lane (`bode_plot`).
 use crate::command::{App, Command, Ports};
 use fpgamap::bode::{Point, Step};
 use fpgamap::gen_settings::Field;
 use fpgamap::measure::{self, Kind, Value};
+use ui::note::{BodeRefused, Message, Note};
 
 /// The measures-mask bits of the two-channel kinds (Gain, Phase, Delay).
 const PAIR_KINDS: u16 =
@@ -38,9 +41,16 @@ impl App {
     }
 
     /// One measure tick (`fresh` = a new update in `meas_last`): starts / stops the sweep as the run bit says, and with
-    /// a fresh update maybe finishes a point (Some = plot it).
+    /// a fresh update maybe finishes a point (Some = plot it). `note` (at `ms`) says why a Go or a
+    /// point was refused.
     #[inline]
-    pub fn bode_tick<P: Ports>(&mut self, ports: &mut P, fresh: bool) -> Option<Point> {
+    pub fn bode_tick<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        note: &mut Note,
+        ms: u32,
+        fresh: bool,
+    ) -> Option<Point> {
         // hot check (every tick): no run bit, no sweep, no plot to release (Trend off): nothing
         if !self.settings.bode_running()
             && !self.bode.active()
@@ -48,37 +58,68 @@ impl App {
         {
             return None;
         }
-        self.bode_tick_cold(ports, fresh)
+        self.bode_tick_cold(ports, note, ms, fresh)
     }
 
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn bode_tick_cold<P: Ports>(&mut self, ports: &mut P, fresh: bool) -> Option<Point> {
+    fn bode_tick_cold<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        note: &mut Note,
+        ms: u32,
+        fresh: bool,
+    ) -> Option<Point> {
+        let go = self.settings.bode_running();
+        let range = self.settings.bode_range();
+        if go && !self.bode.active() && range.is_none() {
+            // before the lane check: the menu took no lane for such a Go
+            self.settings.set_bode_running(false);
+            note.show(ms, Message::Bode(BodeRefused::Range));
+            return None;
+        }
+        if (go || self.bode.active()) && ports.arb_loading() {
+            return None; // a file load refuses the frequency: Go, the points and the way back wait for its end
+        }
         if !self.settings.trend() {
             self.bode.release();
         }
-        if !(self.settings.bode_running() && self.settings.trend()) {
-            self.settings.set_bode_running(false);
-            if let Some(f) = self.bode.stop() {
-                self.bode_gen(ports, f, false);
-            }
-            return None;
-        }
-        if !self.bode.active() {
-            let opts = [0, 1, 2].map(|i| self.settings.bode(i));
-            let first = self.bode.start(opts, self.gen.f_uhz());
-            // Stop not above Start, or the generator refused the write: nothing runs
-            if !first.is_some_and(|f| self.bode_gen(ports, f, true)) {
-                self.bode.stop();
-                self.settings.set_bode_running(false);
-            }
-            return None;
-        }
-        if !self.gen.on {
-            // the output went off mid-sweep (GEN screen, SCPI, Self-cal): the sweep ends here, the output stays off
+        // Stop, Trend off, the output went off (GEN screen, SCPI) or the user set another
+        // frequency: the sweep ends here
+        if !go
+            || !self.settings.trend()
+            || (self.bode.active() && !self.gen.on)
+            || self.bode.moved(self.gen.f_uhz())
+        {
             self.bode_end(ports);
             return None;
         }
+        let (point, next) = match range.filter(|_| !self.bode.active()) {
+            Some(range) => {
+                (None, Some(self.bode.start(range, self.settings.bode(2), self.gen.f_uhz())))
+            }
+            None => match self.bode_measured(fresh)? {
+                Step::Wait => return None,
+                Step::Point { point, next } => (Some(point), next),
+            },
+        };
+        match next {
+            Some(f) => self.bode_point(ports, note, ms, f, point.is_none()),
+            None => {
+                let f = self.bode.restore_uhz();
+                self.bode_gen(ports, f, false); // the output is on (checked above) and stays so
+                self.settings.set_bode_running(false);
+            }
+        }
+        if point.is_none() && !self.bode.active() {
+            self.bode.release(); // no point comes: the measure Trend gets the lane
+        }
+        point
+    }
+
+    /// What the running sweep makes of the newest measure update; None = no fresh one.
+    #[inline(always)] // one caller, cold
+    fn bode_measured(&mut self, fresh: bool) -> Option<Step> {
         let setup = self.acq_setup.filter(|_| fresh)?;
         let steps = [0, 1].map(|c| {
             self.meas_last[c]
@@ -91,33 +132,44 @@ impl App {
             Some(Value::MilliDb(m)) => Some(m as i32),
             _ => None,
         };
-        match self.bode.measured(steps, setup.acq().derive().rate_milli_sps(), gain) {
-            Step::Wait => None,
-            Step::Point { point, next } => {
-                match next {
-                    Some(f) => {
-                        if !self.bode_gen(ports, f, false) {
-                            self.settings.set_bode_running(false); // stops (and restores) on the next tick
-                        }
-                    }
-                    None => {
-                        let f = self.bode.restore_uhz();
-                        self.bode_gen(ports, f, false); // the output is on (checked above) and stays so
-                        self.settings.set_bode_running(false);
-                    }
-                }
-                Some(point)
-            }
-        }
+        Some(self.bode.measured(steps, setup.acq().derive().rate_milli_sps(), gain))
     }
 
-    /// Ends a running sweep at once (output found off, `App::idle_for_selfcal`,
-    /// `Start::ImageLoaded`): run bit cleared, the
-    /// Go frequency back. Output off: the frequency goes into the settings only (no write, and a file load cannot refuse
-    /// it; the next output-on writes it all); output on: through the generator write like Stop. Never switches the output on.
+    /// The generator steps to a point of the sweep (`on`: the first one switches the output on). A
+    /// frequency above the shape's limit or a refused write ends the sweep; the note says why.
+    #[inline(always)] // one caller, cold
+    fn bode_point<P: Ports>(
+        &mut self,
+        ports: &mut P,
+        note: &mut Note,
+        ms: u32,
+        f_uhz: u64,
+        on: bool,
+    ) {
+        let max_uhz = self.gen.shape().max_uhz();
+        if f_uhz > max_uhz {
+            note.show(ms, Message::GenFreqMax { max_uhz, shape: self.gen.kind.name() });
+        } else if self.bode_gen(ports, f_uhz, on) {
+            return;
+        } else {
+            note.show(ms, Message::Bode(BodeRefused::Generator(self.gen_ui.state().note)));
+        }
+        self.bode_end(ports);
+    }
+
+    /// Ends a running sweep (Stop, output found off, a refused point, a frequency the user set,
+    /// `App::idle_for_selfcal`, `Start::ImageLoaded`): run bit cleared, the Go frequency back (not
+    /// over the user's own). Output off: the frequency goes into the settings only (the next
+    /// output-on writes it all); output on: through the generator write, which a file load refuses:
+    /// then the sweep stays and the first tick after the load ends it. Never switches the output
+    /// on.
     pub(crate) fn bode_end<P: Ports>(&mut self, ports: &mut P) {
         self.settings.set_bode_running(false); // also a Go whose first tick has not run yet
-        if let Some(f) = self.bode.stop() {
+        if self.gen.on && ports.arb_loading() {
+            return;
+        }
+        let moved = self.bode.moved(self.gen.f_uhz());
+        if let Some(f) = self.bode.stop().filter(|_| !moved) {
             if self.gen.on {
                 self.bode_gen(ports, f, false);
             } else {
@@ -131,7 +183,10 @@ impl App {
         let mut next = *self.gen;
         next.set(Field::Freq, f_uhz as i64);
         next.on |= on;
-        self.apply(Command::Gen(next), ports).is_ok()
+        let written = self.apply(Command::Gen(next), ports).is_ok();
+        // a refused write leaves its frequency in the settings: still the sweep's
+        self.bode.wrote(self.gen.f_uhz());
+        written
     }
 }
 
@@ -139,6 +194,7 @@ impl App {
 mod tests {
     extern crate std;
     use super::*;
+    use crate::command::FftView;
     use crate::command_tests::Unit;
     use core::num::NonZeroU32;
     use fpgamap::bode::step_of;
@@ -183,7 +239,178 @@ mod tests {
     fn feed(u: &mut Unit, f_uhz: u64) -> Option<Point> {
         let setup = u.app.acq_setup.unwrap();
         u.app.meas_last = [bins(&setup, f_uhz, 16384), bins(&setup, f_uhz, 8192)];
-        u.app.bode_tick(&mut u.engine, true)
+        tick(u, true)
+    }
+
+    /// One measure tick of the unit (fw pass/measure.rs `bode_tick`).
+    fn tick(u: &mut Unit, fresh: bool) -> Option<Point> {
+        u.app.bode_tick(&mut u.engine, &mut u.note, 0, fresh)
+    }
+
+    /// Two fresh updates at the generator's frequency: the point of an unhindered sweep.
+    fn point(u: &mut Unit) -> Option<Point> {
+        let f = u.app.gen.f_uhz();
+        feed(u, f);
+        feed(u, f)
+    }
+
+    const USER_UHZ: u64 = 7_000_000_000;
+
+    fn sweep_ended_at_the_user_frequency(u: &Unit) {
+        assert!(!u.app.bode.active() && !u.app.settings.bode_running(), "no sweep, F1 reads Go");
+        assert_eq!(u.app.gen.f_uhz(), USER_UHZ, "the frequency from before Go");
+    }
+
+    /// Go in the menu with Stop not above Start: Math and the FFT view keep their lane, the
+    /// generator is not touched, the note line names the reason. With a good range Go takes the
+    /// lane.
+    #[test]
+    fn go_with_stop_not_above_start_keeps_math_and_fft_and_says_why() {
+        use ui::menu::Key;
+        for math in [true, false] {
+            let mut u = go();
+            u.app.settings.set_bode_running(false);
+            u.app.settings.set_trend(false);
+            u.app.settings.set_bode(0, 4); // Start 100 kHz, Stop 10 kHz
+            let mut keys = [Key::Measure, Key::F4, Key::F2, Key::F4].to_vec();
+            if math {
+                u.app.settings.set_math(1);
+            } else {
+                keys.splice(0..0, [Key::Measure, Key::F3, Key::F1]); // the FFT view on
+            }
+            for k in keys {
+                u.key(k);
+            }
+            let fft_on = |u: &Unit| u.engine.fft_view().is_some_and(|v| v.on);
+            assert_eq!(fft_on(&u), !math, "the lane before Go");
+            u.key(Key::F1);
+            tick(&mut u, false);
+            assert_eq!(u.app.settings.math(), u8::from(math), "Math keeps the lane");
+            assert_eq!(fft_on(&u), !math, "the FFT view stays");
+            assert!(!u.app.settings.trend(), "no Trend lane for a sweep that does not run");
+            assert_eq!(u.note.text(), Some("Bode: Stop must be above Start"));
+            sweep_ended_at_the_user_frequency(&u);
+            u.app.settings.set_bode(0, 1); // Start 100 Hz
+            u.key(Key::F1);
+            tick(&mut u, false);
+            assert!(u.app.bode.active() && u.app.settings.trend() && u.app.settings.math() == 0);
+            assert_eq!(u.note.text(), None);
+        }
+    }
+
+    /// A generator frequency the user sets mid-sweep (key, SCPI: `Command::Gen`) ends the sweep: no
+    /// gap point, and neither the next point nor the way back writes over it. Stop in the same pass
+    /// as the change keeps it too.
+    #[test]
+    fn a_frequency_the_user_sets_mid_sweep_ends_it_and_stays() {
+        let set_freq = |u: &mut Unit, f: i64| {
+            let mut next = *u.app.gen;
+            next.set(Field::Freq, f);
+            assert_eq!(u.app.apply(Command::Gen(next), &mut u.engine), Ok(true));
+        };
+        let mut u = go();
+        tick(&mut u, false);
+        assert!(point(&mut u).is_some());
+        set_freq(&mut u, 3_000_000_000);
+        for _ in 0..3 {
+            assert_eq!(feed(&mut u, 3_000_000_000), None, "no point, no gap");
+        }
+        assert!(!u.app.bode.active() && !u.app.settings.bode_running(), "the sweep ended");
+        assert_eq!(u.app.gen.f_uhz(), 3_000_000_000, "the user's frequency stays");
+        let mut u = go();
+        tick(&mut u, false);
+        assert!(point(&mut u).is_some());
+        set_freq(&mut u, 3_000_000_000);
+        u.app.settings.set_bode_running(false);
+        tick(&mut u, false);
+        assert_eq!(
+            u.app.gen.f_uhz(),
+            3_000_000_000,
+            "Stop in the same pass: not the one before Go"
+        );
+    }
+
+    /// Stop while a file load runs: the generator refuses the way back until the load ends; then
+    /// the first tick writes it.
+    #[test]
+    fn stop_during_a_file_load_restores_after_it() {
+        let mut u = go();
+        tick(&mut u, false);
+        assert!(point(&mut u).is_some());
+        u.engine.arb.loading = true;
+        u.app.settings.set_bode_running(false);
+        for _ in 0..5 {
+            tick(&mut u, false);
+        }
+        u.engine.arb.loading = false;
+        tick(&mut u, false);
+        sweep_ended_at_the_user_frequency(&u);
+        assert!(u.app.gen.on);
+    }
+
+    /// Go on a file waveform with the output off starts its load, and Go may come while one runs:
+    /// the sweep waits (no point, no gap) and goes on after the load.
+    #[test]
+    fn the_sweep_waits_for_a_file_load() {
+        let mut u = go();
+        u.engine.arb.loading = true;
+        tick(&mut u, false);
+        assert!(!u.app.bode.active() && u.app.settings.bode_running(), "Go waits");
+        u.engine.arb.loading = false;
+        tick(&mut u, false);
+        assert!(u.app.bode.active());
+        u.engine.arb.loading = true;
+        for _ in 0..30 {
+            assert_eq!(feed(&mut u, USER_UHZ), None, "no gap while the file loads");
+        }
+        u.engine.arb.loading = false;
+        assert!(point(&mut u).is_some_and(|p| p.first && p.value != fpgamap::bode::GAP));
+        assert!(u.app.bode.active() && u.app.settings.bode_running());
+    }
+
+    /// A generator write refused at Go or at a later point: the note names the reason, the
+    /// frequency is the user's; a Go without a point gives the lane back to the measure Trend.
+    #[test]
+    fn a_refused_generator_write_ends_the_sweep_with_its_reason() {
+        use crate::command::GenError;
+        for (why, text) in [
+            (GenError::NoCalibration, "No gen cal"),
+            (GenError::OtherImage { id: 0xBE }, "Not clean image"),
+        ] {
+            for points in [0, 1] {
+                let mut u = go();
+                if points == 1 {
+                    tick(&mut u, false);
+                } else {
+                    u.app.gen.on = false;
+                }
+                u.engine.arb.refuse = Some(why);
+                assert_eq!(point(&mut u).is_some(), points == 1);
+                assert_eq!(u.note.text(), Some(text));
+                sweep_ended_at_the_user_frequency(&u);
+                assert!(!u.app.gen.on);
+                assert_eq!(u.app.bode_plot(), points == 1, "the Trend lane");
+            }
+        }
+    }
+
+    /// Square plays up to 6 MHz: the sweep to 10 MHz ends at the last point below it, no gaps, and
+    /// the note names the limit.
+    #[test]
+    fn a_point_above_the_shape_limit_ends_the_sweep() {
+        let mut u = go();
+        u.app.gen.set_kind(fpgamap::gen_settings::Kind::Square);
+        u.app.settings.set_bode(1, 4); // Stop 10 MHz
+        tick(&mut u, false);
+        let mut top = 0;
+        while u.app.bode.active() {
+            top = u.app.gen.f_uhz();
+            assert!(point(&mut u).is_some_and(|p| p.value != fpgamap::bode::GAP));
+        }
+        assert!((4_500_000_000_000..6_000_000_000_000).contains(&top), "{top}");
+        assert_eq!(u.note.text(), Some("Max 6.000MHz for Square"));
+        sweep_ended_at_the_user_frequency(&u);
+        assert!(u.app.gen.on && u.app.bode_plot(), "the points stay on the screen");
     }
 
     /// Go: the first tick writes the first point's frequency to the generator (output on); two fresh updates at the
@@ -191,7 +418,7 @@ mod tests {
     #[test]
     fn go_steps_the_generator_and_plots_the_gain() {
         let mut u = go();
-        assert_eq!(u.app.bode_tick(&mut u.engine, false), None);
+        assert_eq!(tick(&mut u, false), None);
         assert!(u.app.bode.active() && u.app.gen.on);
         assert_eq!(u.app.gen.f_uhz(), 100_000_000, "Start 100 Hz");
         assert!(u.app.bode_plot());
@@ -216,7 +443,7 @@ mod tests {
         assert!(!u.app.settings.bode_running(), "the run bit is cleared");
         assert!(u.app.bode_plot(), "the plot stays until Trend goes off");
         u.app.settings.set_trend(false);
-        u.app.bode_tick(&mut u.engine, false);
+        tick(&mut u, false);
         assert!(!u.app.bode_plot());
     }
 
@@ -224,25 +451,25 @@ mod tests {
     #[test]
     fn stop_restores_and_a_bad_range_does_not_start() {
         let mut u = go();
-        u.app.bode_tick(&mut u.engine, false);
+        tick(&mut u, false);
         feed(&mut u, 100_000_000);
         feed(&mut u, 100_000_000);
         assert_ne!(u.app.gen.f_uhz(), 7_000_000_000);
         u.app.settings.set_bode_running(false);
-        assert_eq!(u.app.bode_tick(&mut u.engine, false), None);
+        assert_eq!(tick(&mut u, false), None);
         assert!(!u.app.bode.active());
         assert_eq!(u.app.gen.f_uhz(), 7_000_000_000);
         // Start 100 kHz, Stop 10 kHz
         let mut u = go();
         u.app.settings.set_bode(0, 4);
-        u.app.bode_tick(&mut u.engine, false);
+        tick(&mut u, false);
         assert!(!u.app.bode.active() && !u.app.settings.bode_running());
         assert_eq!(u.app.gen.f_uhz(), 7_000_000_000, "the generator was not touched");
         // Trend off while running: stops, restores
         let mut u = go();
-        u.app.bode_tick(&mut u.engine, false);
+        tick(&mut u, false);
         u.app.settings.set_trend(false);
-        u.app.bode_tick(&mut u.engine, false);
+        tick(&mut u, false);
         assert!(!u.app.bode.active() && !u.app.settings.bode_running());
         assert_eq!(u.app.gen.f_uhz(), 7_000_000_000);
     }
@@ -256,7 +483,7 @@ mod tests {
             None,
             "no pair type chosen and the sweep not started: no bin"
         );
-        u.app.bode_tick(&mut u.engine, false);
+        tick(&mut u, false);
         assert_eq!(u.app.tone_uhz(false), Some(100_000_000));
         u.app.gen.on = false;
         assert_eq!(u.app.tone_uhz(false), None, "output off");
@@ -271,7 +498,7 @@ mod tests {
     /// frequency, as a unit that still sweeps would) leave the output off, the Go frequency and no sweep.
     fn ends_with(end: impl FnOnce(&mut Unit)) {
         let mut u = go();
-        u.app.bode_tick(&mut u.engine, false);
+        tick(&mut u, false);
         feed(&mut u, 100_000_000);
         feed(&mut u, 100_000_000);
         assert!(u.app.bode.active() && u.app.gen.on && u.app.gen.f_uhz() != 7_000_000_000);
@@ -330,7 +557,7 @@ mod tests {
     #[test]
     fn image_loaded_not_fresh_restores_and_keeps_the_output() {
         let mut u = go();
-        u.app.bode_tick(&mut u.engine, false);
+        tick(&mut u, false);
         feed(&mut u, 100_000_000);
         feed(&mut u, 100_000_000);
         let _ = u.app.start(crate::command::Start::ImageLoaded { fresh: false }, &mut u.engine);

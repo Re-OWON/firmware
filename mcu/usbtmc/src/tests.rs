@@ -35,9 +35,14 @@ fn request(tag: u8, size: u32) -> Vec<u8> {
     w
 }
 
-/// The end of a run whose writes all fitted (`fitted`) or not.
-fn ended(fitted: bool) -> MessageRun {
-    if fitted { MessageRun::Complete } else { MessageRun::Overflowed }
+/// The end of a run whose writes all fitted (`fitted`) or not: then the glue replaces the reply by
+/// the empty line (fw/src/tmc.rs `Reply::overflowed`).
+fn ended(sink: &mut Sink<'_>, fitted: bool) -> MessageRun {
+    if !fitted {
+        sink.clear();
+        sink.write(b"\n").unwrap();
+    }
+    MessageRun::Complete
 }
 
 /// A run that suspends after a write that must fit.
@@ -47,12 +52,13 @@ fn held(written: Result<(), Full>) -> MessageRun {
 }
 
 /// Device main loop for one message: echo-style "engine" (a message `Q<n>` answers n bytes 'a'.., else nothing).
-/// Runs through `respond` (the fw path); the begin_response/write/end_response path is covered by the -410 test.
+/// Runs through `respond` (the fw path); the begin_response/write path is covered by the -410 test.
 fn execute(t: &mut T) {
     t.respond(|msg, sink| {
         if let Some(n) = msg.strip_prefix(b"Q") {
             let n: usize = std::str::from_utf8(n).unwrap().trim().parse().unwrap();
-            ended((0..n).all(|i| sink.write(&[b'a' + (i % 26) as u8]).is_ok()))
+            let fitted = (0..n).all(|i| sink.write(&[b'a' + (i % 26) as u8]).is_ok());
+            ended(sink, fitted)
         } else {
             MessageRun::Complete
         }
@@ -305,7 +311,8 @@ fn bad_header_keeps_the_flushing_message() {
     assert_eq!(t.bulk_out(&[1, 2, 3]), OutResult::Stall);
     assert!(t.resume(|message, sink| {
         assert_eq!(message, b"Q3");
-        ended(sink.write(b"c").is_ok())
+        let fitted = sink.write(b"c").is_ok();
+        ended(sink, fitted)
     }));
     t.bulk_out(&request(2, 4096));
     assert_eq!(read_transfer(&mut t).2, b"abc");
@@ -324,14 +331,43 @@ fn input_overrun() {
 }
 
 #[test]
-fn output_overflow_drops_response() {
+fn an_overflowed_reply_is_the_empty_line() {
     let mut t = T::new();
     send(&mut t, out_transfer(1, b"Q301", true));
     execute(&mut t);
-    assert!(!t.message_available());
     t.bulk_out(&request(2, 4096));
     let (_, eom, d, _) = read_transfer(&mut t);
-    assert!(eom && d.is_empty());
+    assert_eq!((eom, d), (true, b"\n".to_vec()));
+}
+
+/// The flushed part is on its way when the resumed run overflows: the host gets that part whole,
+/// then the empty line as the end of the message.
+#[test]
+fn an_overflow_during_a_flushed_transfer_keeps_the_transfer() {
+    let mut t = T::new();
+    send(&mut t, out_transfer(1, b"Q400", true));
+    t.respond(|_, sink| held(sink.write(&[b'x'; 200])));
+    t.flush();
+    t.bulk_out(&request(2, 4096));
+    let mut buf = [0u8; PACKET];
+    assert_eq!(t.in_packet(&mut buf), Some(PACKET));
+    t.in_sent();
+    assert!(t.resume(|_, sink| {
+        let fitted = sink.write(&[b'y'; 50]).is_ok() && sink.write(&[b'y'; 200]).is_ok();
+        assert!(!fitted);
+        ended(sink, fitted)
+    }));
+    let mut rest = Vec::new();
+    while rest.len() < 200 - (PACKET - HEADER) {
+        let n = t.in_packet(&mut buf).unwrap();
+        t.in_sent();
+        rest.extend_from_slice(&buf[..n]);
+    }
+    assert_eq!(rest, [b'x'; 200 - (PACKET - HEADER)]);
+    t.bulk_out(&request(3, 4096));
+    let (_, eom, d, _) = read_transfer(&mut t);
+    assert_eq!((eom, d), (true, b"\n".to_vec()));
+    assert!(!t.take_unterminated());
 }
 
 #[test]
@@ -356,7 +392,7 @@ fn unread_response_interrupted() {
     let _ = t.message().unwrap();
     assert!(t.begin_response(), "-410");
     t.write(b"abcd").unwrap();
-    t.end_response(true);
+    t.drop_message();
     t.bulk_out(&request(3, 4096));
     assert_eq!(read_transfer(&mut t).2, b"abcd");
 }
@@ -485,7 +521,10 @@ fn read_status_byte() {
     assert_eq!(t.interrupt_packet(), None, "built after the message ran, not at the request");
     t.control_in(READ_STATUS_BYTE, 6, Target::Interface, false, &mut c);
     assert_eq!(c[0], STATUS_INTERRUPT_IN_BUSY, "one request at a time");
-    t.respond(|_, sink| ended(sink.write(b"OWON,HDS307S\n").is_ok()));
+    t.respond(|_, sink| {
+        let fitted = sink.write(b"OWON,HDS307S\n").is_ok();
+        ended(sink, fitted)
+    });
     t.answer_status_byte(|mav| if mav { 0x10 } else { 0x00 });
     assert_eq!(t.interrupt_packet(), Some([0x85, 0x10]), "MAV of the executed query");
     t.control_in(READ_STATUS_BYTE, 6, Target::Interface, false, &mut c);
@@ -595,7 +634,8 @@ fn suspended_message_resumes() {
     assert_eq!(t.respond(|_, _| panic!("a second start")), MessageStart::Nothing);
     assert!(t.resume(|msg, sink| {
         assert_eq!(msg, b"Q3");
-        ended(sink.write(b"c").is_ok())
+        let fitted = sink.write(b"c").is_ok();
+        ended(sink, fitted)
     }));
     assert!(t.can_receive());
     assert_eq!(read_transfer(&mut t).2, expected(3));
@@ -610,10 +650,7 @@ fn overflowed_reply_replaced_after_resume() {
     send(&mut t, out_transfer(1, b"Q3", true));
     t.bulk_out(&request(2, 4096));
     assert_eq!(t.respond(|_, sink| held(sink.write(b"ab"))), MessageStart::Started);
-    assert!(t.resume(|_, sink| {
-        sink.clear();
-        ended(sink.write(b"\n").is_ok())
-    }));
+    assert!(t.resume(|_, sink| { ended(sink, false) }));
     assert_eq!(read_transfer(&mut t).2, b"\n".to_vec());
     assert!(!t.take_unterminated());
 }
@@ -639,7 +676,8 @@ const URB: usize = 4096;
 fn execute_any<const I: usize, const O: usize>(t: &mut Tmc<I, O>) {
     t.respond(|msg, sink| {
         let n: usize = std::str::from_utf8(&msg[1..]).unwrap().trim().parse().unwrap();
-        ended((0..n).all(|i| sink.write(&[b'a' + (i % 26) as u8]).is_ok()))
+        let fitted = (0..n).all(|i| sink.write(&[b'a' + (i % 26) as u8]).is_ok());
+        ended(sink, fitted)
     });
 }
 
@@ -795,8 +833,8 @@ fn no_transfer_of_exactly_one_urb() {
 }
 
 /// Lengths 1021..1028 against the fw's 1024 B response buffer (fw/src/tmc.rs OUTPUT_SIZE): up to 1024 B leave complete
-/// with EOM once, 1025.. overflow the buffer: the reply is dropped whole and the request gets an empty EOM transfer
-/// (the fw queues -420).
+/// with EOM once, 1025.. overflow the buffer: the reply is dropped whole and the request gets the
+/// empty line.
 #[test]
 fn replies_around_the_1024_byte_output_buffer() {
     for n in 1021..=1028 {
@@ -807,10 +845,10 @@ fn replies_around_the_1024_byte_output_buffer() {
         if n <= 1024 {
             assert_eq!(data, expected(n), "n={n}");
         } else {
-            assert!(data.is_empty(), "n={n}: overflow drops the reply");
-            assert!(t.take_unterminated(), "n={n}: empty EOM transfer + -420");
+            assert_eq!(data, b"\n", "n={n}: the empty line stands for the reply");
         }
         assert_eq!((reads, eoms), (1, 1), "n={n}");
+        assert!(!t.take_unterminated(), "n={n}");
         let mut buf = [0u8; PACKET];
         assert_eq!(t.in_packet(&mut buf), None, "n={n}: bus clean");
         assert_eq!(

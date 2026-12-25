@@ -437,10 +437,9 @@ fn arb_job_missing_busy_gone() {
     let _ = SECTOR;
 }
 
-/// The link the generator write leaves for the pass (one byte): a request, a re-render, the running mirror.
+/// The link the generator write leaves for the pass: a request, a re-render, the running mirror.
 #[test]
-fn arb_link_request_rendered_running() {
-    assert_eq!(core::mem::size_of::<Link>(), 1);
+fn arb_link_request_output_off_running() {
     let mut l = Link::new();
     assert_eq!(l.take(true), Take::default());
     // a file slot asked for: no abort when idle, abort when a load runs; the request is cleared by take
@@ -452,15 +451,15 @@ fn arb_link_request_rendered_running() {
         assert_eq!(l.take(true), Take::default());
     }
     // a built-in table / output off: aborts a running load, no slot; it supersedes an earlier request of the same pass
-    l.rendered();
+    l.output_off();
     assert_eq!(l.take(true), Take { abort: true, slot: None, ..Take::default() });
-    l.rendered();
+    l.output_off();
     assert_eq!(l.take(false), Take::default());
     l.request(4);
-    l.rendered();
+    l.output_off();
     assert_eq!(l.take(true), Take { abort: true, slot: None, ..Take::default() });
     // A built-in table to feed: render flag, aborts a running load / render, superseded by a later
-    // request or output-off write, cleared by take, still one byte
+    // request or output-off write, cleared by take
     l.render();
     assert_eq!(l.take(false), Take { render: true, ..Take::default() });
     l.render();
@@ -475,13 +474,13 @@ fn arb_link_request_rendered_running() {
         "the render was never taken"
     );
     l.render();
-    l.rendered();
+    l.output_off();
     assert_eq!(l.take(true), Take { abort: true, ..Take::default() });
     l.request(2);
     l.render();
     assert_eq!(l.take(false), Take { render: true, ..Take::default() });
     // the later request wins over an earlier render
-    l.rendered();
+    l.output_off();
     l.request(6);
     assert_eq!(l.take(true), Take { abort: true, slot: Some(6), ..Take::default() });
     // the running mirror survives requests and takes
@@ -491,7 +490,7 @@ fn arb_link_request_rendered_running() {
     assert!(l.running());
     let _ = l.take(true);
     assert!(l.running());
-    l.rendered();
+    l.output_off();
     assert!(l.running());
     l.set_running(false);
     assert!(!l.running());
@@ -516,26 +515,25 @@ fn arb_link_two_requests_before_one_take_are_stale() {
     l.request(1);
     l.replayed();
     assert_eq!(l.take(false), Take { slot: Some(1), stale: true, ..Take::default() });
-    // the replay of the revert of the revert: built-in 0 = rendered + render; no slot, nothing stale
-    l.rendered();
+    // the replay of the revert of the revert: built-in 0 = output off + render; no slot, nothing stale
+    l.output_off();
     l.render();
     assert_eq!(l.take(false), Take { render: true, ..Take::default() });
     // a built-in Type key (render) then ARB3 in the same pass: the render was never taken
-    l.rendered();
+    l.output_off();
     l.render();
     l.request(3);
     assert_eq!(l.take(false), Take { slot: Some(3), stale: true, ..Take::default() });
     // stale survives an output-off write between the two, cleared by take
     l.request(1);
-    l.rendered();
+    l.output_off();
     l.request(2);
     assert_eq!(l.take(true), Take { abort: true, slot: Some(2), stale: true, ..Take::default() });
     assert_eq!(l.take(false), Take::default());
-    // `replayed` without a pending slot (the replay wrote the output off): nothing, still one byte
-    l.rendered();
+    // `replayed` without a pending slot (the replay wrote the output off): nothing
+    l.output_off();
     l.replayed();
     assert_eq!(l.take(false), Take::default());
-    assert_eq!(core::mem::size_of::<Link>(), 1);
 }
 
 /// Rule 6: a re-render request during a load aborts it first; afterwards a whole table plays: the built-in shape that was
@@ -567,7 +565,7 @@ fn arb_abort_then_a_whole_table_plays() {
     let mut link = Link::new();
     let want = gen();
     gen::apply(&mut b, &cal, &want, &mut gen::Applied::default());
-    link.rendered();
+    link.output_off();
     let t = link.take(job.active());
     assert_eq!(t, Take { abort: true, slot: None, ..Take::default() });
     job.abort();

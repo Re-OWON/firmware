@@ -195,15 +195,6 @@ impl FftTake {
             FftSource::Math => Lane::Math,
         }
     }
-
-    /// The `src` of the console `SHADOWF` line: 1 CH1, 2 CH2, 3 Math.
-    pub const fn summary_src(self) -> u8 {
-        match self.source {
-            FftSource::Ch1 => 1,
-            FftSource::Ch2 => 2,
-            FftSource::Math => 3,
-        }
-    }
 }
 
 /// Samples of one decode read in RUN, the pre-roll before the window included (decode_job

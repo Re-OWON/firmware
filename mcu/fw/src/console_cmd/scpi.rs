@@ -2,12 +2,10 @@
 use crate::pass::scpi_link::{remote_facts, scpi_after};
 use crate::pass::state::{AcqState, FileState, Pass, UiState, UsbState};
 use crate::{Hw, instrument};
-use console::ScpiCmd;
 
 /// Console SCPI line (one engine with USBTMC: remote_facts, execute, scpi_after).
 #[inline(never)]
 pub(super) fn console_scpi(
-    cmd: ScpiCmd,
     hw: &mut Hw,
     acq: &mut AcqState,
     ui: &mut UiState,
@@ -15,26 +13,22 @@ pub(super) fn console_scpi(
     files: &mut FileState,
     t: Pass,
 ) {
-    let Pass { ms, .. } = t;
-    match cmd {
-        // a USBTMC message is suspended (screen read): the engine has one owner
-        // (the console's own suspended line stops the feed, console_dispatch: a busy session here is USBTMC's)
-        ScpiCmd::Line if usb.scpi.busy() => {
-            let _ = usb.cdc_tx.push(console::lit!(b"ERR SCPI busy (USBTMC read in progress)\r\n"));
-        }
-        ScpiCmd::Line => {
-            {
-                let facts = remote_facts(&mut usb.instrument, ui, acq, &mut hw.fpga);
-                // Suspended: the console owns the message (resumed in pass_usb_resume);
-                // overflow: the session's rule
-                usb.scpi.execute(
-                    scpi::Transport::Cdc,
-                    &mut instrument::Remote::new(&mut usb.instrument, &acq.app, &facts),
-                    usb.console.scpi_message(),
-                    &mut usb.cdc_tx.scpi_reply(),
-                );
-            }
-            scpi_after(usb, ui, acq, files, ms, &mut hw.fpga);
-        }
+    // a USBTMC message is suspended (screen read): the engine has one owner
+    // (the console's own suspended line stops the feed, console_dispatch: a busy session here is USBTMC's)
+    if usb.scpi.busy() {
+        let _ = usb.cdc_tx.push(console::lit!(b"ERR SCPI busy (USBTMC read in progress)\r\n"));
+        return;
     }
+    {
+        let facts = remote_facts(&mut usb.instrument, ui, acq, &mut hw.fpga);
+        // Suspended: the console owns the message (resumed in pass_usb_resume);
+        // overflow: the session's rule
+        usb.scpi.execute(
+            scpi::Transport::Cdc,
+            &mut instrument::Remote::new(&mut usb.instrument, &acq.app, &facts),
+            usb.console.scpi_message(),
+            &mut usb.cdc_tx.scpi_reply(),
+        );
+    }
+    scpi_after(usb, ui, acq, files, t.ms, &mut hw.fpga);
 }

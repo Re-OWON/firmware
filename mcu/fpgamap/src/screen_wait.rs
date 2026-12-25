@@ -81,28 +81,29 @@ impl<'r> ScreenWait<'r> {
             return Some(None);
         };
         let same = same_record(&s, gen, setup, rec.gen);
-        if same && crate::window::ready(bus) {
-            let part = screen_part(bus, &s, &rec, &mut self.at)?;
-            self.taken = None;
-            let claim = self.claim.as_mut()?;
-            let count = pop_codes(bus, &s, &rec, part, ch, claim);
-            return Some(Some(claim.view(count)));
-        }
-        if !same || ms.wrapping_sub(since) >= s.acq().ready_deadline_ms() {
+        // a taken record comes with its claim (`start`)
+        let ready = same && self.claim.as_ref().is_some_and(|c| crate::window::ready(bus, c));
+        if !ready {
+            if same && ms.wrapping_sub(since) < s.acq().ready_deadline_ms() {
+                return None;
+            }
             self.abort(bus);
             return Some(None);
         }
-        None
+        let claim = self.claim.as_mut()?;
+        let part = screen_part(bus, &s, &rec, &mut self.at, claim)?;
+        self.taken = None;
+        let count = pop_codes(bus, &s, &rec, part, ch, claim);
+        Some(Some(claim.view(count)))
     }
 
     /// Releases a taken record (the message was dropped by a device clear, the deadline passed,
     /// the acquisition
     /// changed).
     pub fn abort<B: Bus>(&mut self, bus: &mut B) {
-        if self.taken.take().is_some() {
-            crate::window::release(bus);
+        if let (Some(_), Some(mut claim)) = (self.taken.take(), self.claim.take()) {
+            crate::window::release(bus, &mut claim);
         }
-        self.claim = None;
     }
 
     /// The reply of a Ready poll is written (or dropped with its message): the Screen claim and
@@ -143,5 +144,6 @@ fn pop_codes<B: Bus>(
             count += 1;
         },
     );
+    crate::window::release(bus, claim);
     count
 }

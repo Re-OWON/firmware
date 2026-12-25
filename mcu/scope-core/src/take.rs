@@ -9,7 +9,7 @@
 
 use crate::acq::Acq;
 
-use crate::window::{Mode, Window};
+use crate::window::{Mode, Samples, Window};
 
 /// FFT arena: 16 KB = 4096 complex points of i16 (re, im).
 pub const ARENA_BYTES: usize = 16384;
@@ -25,8 +25,6 @@ pub const CHUNK_POPS: u16 = 2048;
 /// step to ~1.2 ms (the fw pass budget SHADOW_PASS_BUDGET_US chains ~6 of them per pass: same Timing work per run).
 pub const TIMING_CHUNK_POPS: u16 = 512;
 
-/// Pops per step of one take-list entry: TIMING_CHUNK_POPS for the Timing work (measure read 1, the replay), else
-/// CHUNK_POPS. Divides CHUNK_POPS, so `first` of every step stays a multiple of TIMING_CHUNK_POPS (u16 up to K64).
 /// Record indices per step of a paired display read (`set_display_read`: the Math trace on, one step reads both lanes and
 /// draws CH1 + Math [+ CH2]) of a PASS / ZIP window (the Math LPF read of a ZIP window is its
 /// whole span + lead (m8deep 1 ms/div K32: 30256 indices, one step of 100.9 ms on the unit = ~3.3 us per index),
@@ -37,6 +35,8 @@ pub const TIMING_CHUNK_POPS: u16 = 512;
 pub const DISPLAY_CHUNK_POPS: u16 = TIMING_CHUNK_POPS;
 const _: () = assert!(DISPLAY_CHUNK_POPS % 2 == 0);
 
+/// Pops per step of one take-list entry: TIMING_CHUNK_POPS for the Timing work (measure read 1, the replay), else
+/// CHUNK_POPS. Divides CHUNK_POPS, so `first` of every step stays a multiple of TIMING_CHUNK_POPS (u16 up to K64).
 const fn chunk_pops(purpose: Purpose, read: Read) -> u32 {
     // The decoders cost like Timing per sample (a feed per sample), so decode steps are Timing-sized too
     let timing = matches!(
@@ -126,7 +126,7 @@ pub struct Plan {
     /// The written samples [lo, hi) of a partly written record, from the first READY: a roll record's last
     /// `Acq::roll_filled` or a cut deep record's written part (`set_partial`); None = a
     /// complete record (or the registers not read yet). lo <= hi <= depth.
-    valid: Option<(u32, u32)>,
+    valid: Option<Samples>,
     /// The take list (`takes`) of `cfg` and `valid`, its only inputs: built in `new` and rebuilt by
     /// `set_valid` (the one writer of `valid`; `cfg` is fixed from `new`), so it is never stale. The
     /// first `list_len` entries are used; `cursor` stands in one of them or behind the last.
@@ -137,6 +137,17 @@ pub struct Plan {
     display_read: (u16, u16),
     /// `set_display_read` ran (the Math trace on): the display read goes in DISPLAY_CHUNK_POPS steps unless INTERP.
     display_paired: bool,
+}
+
+/// What a run does with one measure slot of the published results.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MeasureSlot {
+    /// No lane is measured there.
+    Off,
+    /// Another run measures the lane; the published result stays.
+    Kept,
+    /// This run measures the lane and renews the result.
+    Measured(Lane),
 }
 
 impl Plan {
@@ -250,12 +261,12 @@ impl Plan {
     /// are stale data of an earlier fill; `take_len` = TAKE_LEN 0x5A, valid from take ready), a cut deep record
     /// in its written samples; measure and FFT read only those. A complete record stays whole.
     pub fn set_partial(&mut self, acq: &Acq, part: crate::start::Partial) {
-        let (lo, hi) = part.samples(acq);
+        let samples = part.samples(acq);
         let cut = matches!(part, crate::start::Partial::Cut { .. });
         if !matches!(part, crate::start::Partial::Whole)
-            && (!cut || (lo, hi) != (0, acq.depth.samples()))
+            && (!cut || samples != Samples::whole(acq.depth.samples()))
         {
-            self.set_valid(lo, hi);
+            self.set_valid(samples);
         }
     }
 
@@ -289,27 +300,27 @@ impl Plan {
     }
 
     /// The first call before the display take's READY ends sets the valid part (later calls are ignored).
-    fn set_valid(&mut self, lo: u32, hi: u32) {
+    fn set_valid(&mut self, samples: Samples) {
         if self.valid.is_none() && self.cursor.entry == 0 && self.cursor.at <= 1 {
-            self.valid = Some((lo, hi));
+            self.valid = Some(samples);
             self.cache_takes();
         }
     }
 
     /// Valid samples of the record (all of them unless a roll record is partly written or a deep record cut).
     fn valid(&self) -> u32 {
-        self.valid.map_or(self.cfg.depth, |(lo, hi)| hi - lo)
+        self.valid.map_or(self.cfg.depth, |s| s.hi - s.lo)
     }
 
     /// First valid sample of the record (0 = the whole record).
     fn valid_start(&self) -> u32 {
-        self.valid.map_or(0, |(lo, _)| lo)
+        self.valid.map_or(0, |s| s.lo)
     }
 
     /// A complete SINGLE record as large as its ring: only its last sample is missing, because the trigger is one of the
     /// two samples of its element and nobody knows which (`TakenRecord::samples`).
     fn one_short(&self) -> bool {
-        self.valid == Some((0, self.cfg.depth - 1))
+        self.valid == Some(Samples::whole(self.cfg.depth - 1))
     }
 
     /// The decode read's (start, len) in record samples: the window `first.. first + len` clipped to
@@ -372,7 +383,7 @@ impl Plan {
     /// cut deep record: the stop), the first N of a complete one.
     fn fft_start(&self, f: FftTake) -> u32 {
         match self.valid {
-            Some((_, hi)) if !self.one_short() => hi - u32::from(f.size.n()),
+            Some(s) if !self.one_short() => s.hi - u32::from(f.size.n()),
             _ => 0,
         }
     }
@@ -399,50 +410,44 @@ impl Plan {
         self.cfg.measure_math
     }
 
-    /// The lanes of the measure source by slot (`Lane::slot`): the Math stream alone, or the channels.
-    const fn measure_lanes(&self) -> [Option<Lane>; 2] {
-        if self.cfg.measure_math {
+    /// What this run does with each measure slot (`Lane::slot`). The slots of the measure source are
+    /// the Math stream alone, or the two channels; a slot whose lane is on is measured. FFT-run
+    /// measure thinning: a run that takes an FFT (not a skipped one) and has `meas_age` measures
+    /// only the `renew_slot` lane (the measure compute of a run beside its FFT is 17 ms).
+    fn measure_slots(&self) -> [MeasureSlot; 2] {
+        let source = if self.cfg.measure_math {
             [Some(Lane::Math), None]
         } else {
             [Some(Lane::Ch1), Some(Lane::Ch2)]
-        }
-    }
-
-    /// `lane` is measured: the Math stream with a Math measure source (both channels on), else a channel
-    /// that is on; in a run with an FFT take and `meas_age` only the `renew_slot` lane (FFT-run measure thinning).
-    pub fn measured(&self, lane: Lane) -> bool {
-        self.measured_any(lane) && self.thin_slot().is_none_or(|due| due == Some(lane.slot() as u8))
-    }
-
-    /// `measured` without the FFT-run thinning.
-    fn measured_any(&self, lane: Lane) -> bool {
-        let source = match lane {
-            Lane::Math => self.cfg.measure_math,
-            Lane::Ch1 | Lane::Ch2 => !self.cfg.measure_math,
-            Lane::DecodePairs => false,
         };
-        source && lane.on(self.cfg.ch_on)
+        let on = source.map(|l| l.filter(|l| l.on(self.cfg.ch_on)));
+        let thinned = self
+            .cfg
+            .meas_age
+            .filter(|_| self.fft().is_some())
+            .map(|age| renew_slot(on.map(|l| l.is_some()), age));
+        on.map(|l| match (l, thinned) {
+            (None, _) => MeasureSlot::Off,
+            (Some(l), Some(due)) if due != Some(l.slot() as u8) => MeasureSlot::Kept,
+            (Some(l), _) => MeasureSlot::Measured(l),
+        })
     }
 
-    /// FFT-run measure thinning: Some(the slot measured, None = none) when this run takes an FFT (8K or 16K, not a
-    /// skipped one) and has `meas_age`; None = no thinning (8K runs spent 17 ms/run in measure compute).
-    fn thin_slot(&self) -> Option<Option<u8>> {
-        let age = self.cfg.meas_age.filter(|_| self.fft().is_some())?;
-        Some(renew_slot(self.measure_lanes().map(|l| l.is_some_and(|l| self.measured_any(l))), age))
+    /// `lane` is measured in this run (`measure_slots`).
+    pub fn measured(&self, lane: Lane) -> bool {
+        self.measure_slots().contains(&MeasureSlot::Measured(lane))
     }
 
     /// The run renews the published measure result of slot `slot` (`Lane::slot`): it measures that
     /// slot's lane.
     pub fn measure_renews(&self, slot: u8) -> bool {
         self.measuring()
-            && self.measure_lanes()[slot as usize & 1].is_some_and(|l| self.measured(l))
+            && matches!(self.measure_slots()[slot as usize & 1], MeasureSlot::Measured(_))
     }
 
-    /// FFT-run measure thinning: lane slot `slot` is measured but not in this run; it keeps its published values.
+    /// The published result of slot `slot` stays, its lane is measured in another run.
     pub fn measure_kept(&self, slot: u8) -> bool {
-        self.measuring()
-            && self.measure_lanes()[slot as usize & 1]
-                .is_some_and(|l| self.measured_any(l) && !self.measured(l))
+        self.measuring() && self.measure_slots()[slot as usize & 1] == MeasureSlot::Kept
     }
 
     /// Measure pops per lane and read: the whole valid part of the record (deep-depth review), K64 65535
@@ -500,7 +505,10 @@ impl Plan {
                     Read::Replay => replayed(l),
                     Read::LateCompute => false,
                 };
-                self.measure_lanes().map(|l| l.filter(|&l| self.measured(l) && reads(l)))
+                self.measure_slots().map(|slot| match slot {
+                    MeasureSlot::Measured(l) if reads(l) => Some(l),
+                    _ => None,
+                })
             }
             Purpose::Display => [Lane::Ch1, Lane::Ch2].map(|l| l.on(self.cfg.ch_on).then_some(l)),
             Purpose::Decode => [self.decode_part().and(self.cfg.decode).map(|d| d.lane), None],
@@ -724,48 +732,6 @@ impl ReadShape {
     }
 }
 
-/// Test rows (console `RTAKE?`): one lane's pops of a plain record take, as codes
-/// (meas_stream::code): count, CRC-32 of the code bytes (zlib), range, and the steps |c[n] - c[n-1]| > JUMP_CODES
-/// (a generator ramp: one per period wrap; any other = a broken record).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TakeStats {
-    pub n: u32,
-    pub crc: u32,
-    pub min: i8,
-    pub max: i8,
-    pub jumps: u32,
-    last: Option<i8>,
-}
-
-/// Step between two consecutive codes counted as a jump by TakeStats.
-pub const JUMP_CODES: i16 = 8;
-
-impl TakeStats {
-    pub const fn new() -> Self {
-        TakeStats { n: 0, crc: 0, min: i8::MAX, max: i8::MIN, jumps: 0, last: None }
-    }
-
-    pub fn add(&mut self, pops: &[u16]) {
-        for &p in pops {
-            let c = crate::meas_stream::code(p);
-            self.crc = crate::crc::crc32(self.crc, &[c as u8]);
-            self.min = self.min.min(c);
-            self.max = self.max.max(c);
-            if let Some(l) = self.last {
-                self.jumps += u32::from((i16::from(c) - i16::from(l)).abs() > JUMP_CODES);
-            }
-            self.last = Some(c);
-            self.n += 1;
-        }
-    }
-}
-
-impl Default for TakeStats {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 #[path = "take_walk_tests.rs"]
 mod walk_tests;
@@ -780,39 +746,10 @@ mod tests {
     fn cut_part(acq: &Acq, take_len: u16, after: u16) -> crate::start::Partial {
         let dom = acq.derive().sample_dom() as i32;
         let hi = acq.depth.samples() as i32 - dom * i32::from(after);
-        crate::start::Partial::Cut { lo: hi - dom * i32::from(take_len), hi, triggered: true }
+        let samples = Samples::within(hi - dom * i32::from(take_len), hi, acq.depth.samples());
+        crate::start::Partial::Cut { samples, triggered: true }
     }
     use crate::acq::AcqMode;
-
-    /// The `SHADOWF` `src` names the lane + 1 (it printed 1 for a Math take).
-    #[test]
-    fn shadowf_src_is_lane_plus_one() {
-        let src = |source| FftTake { size: FftSize::K8, source }.summary_src();
-        assert_eq!([src(FftSource::Ch1), src(FftSource::Ch2), src(FftSource::Math)], [1, 2, 3]);
-    }
-
-    /// A ramp -128..127 twice (one wrap), popped sign-extended in two chunks: n, CRC = zlib of the code bytes in one
-    /// go, range, 1 jump; a flipped sample changes the CRC and adds 2 jumps.
-    #[test]
-    fn take_stats_ramp() {
-        let codes: std::vec::Vec<i8> =
-            (0..512).map(|i| (i % 256) as u8 as i8).map(|c| c.wrapping_sub(-128i8)).collect();
-        let pops: std::vec::Vec<u16> = codes.iter().map(|&c| i16::from(c) as u16).collect();
-        let mut t = TakeStats::new();
-        t.add(&pops[..100]);
-        t.add(&pops[100..]);
-        let bytes: std::vec::Vec<u8> = codes.iter().map(|&c| c as u8).collect();
-        assert_eq!(
-            (t.n, t.crc, t.min, t.max, t.jumps),
-            (512, crate::crc::crc32(0, &bytes), -128, 127, 1)
-        );
-        let mut bad = pops.clone();
-        bad[300] = 0x0040;
-        let mut u = TakeStats::new();
-        u.add(&bad);
-        assert_ne!(u.crc, t.crc);
-        assert_eq!(u.jumps, 3);
-    }
 
     fn display(win_len: u16) -> Window {
         Window { mode: Mode::Zip(8), win_start: 3500, win_len }
@@ -1488,7 +1425,7 @@ mod tests {
                     f_wins.push(window);
                 }
             }
-            Step::WaitReady => plan.set_partial(a, cut_rows_part(row)),
+            Step::WaitReady => plan.set_partial(a, cut_rows_part(row, a.depth.samples())),
             Step::Pop { purpose: Purpose::Display, .. } => {}
             Step::Pop { purpose, lanes, first, count, read } => {
                 let at = win.unwrap().win_start as u32 + first;
@@ -1517,8 +1454,9 @@ mod tests {
         CutRead { plan, m_pops, f_wins, f_pops, levels }
     }
 
-    fn cut_rows_part(row: (u16, u16, i32, i32)) -> crate::start::Partial {
-        crate::start::Partial::Cut { lo: row.2, hi: row.3, triggered: true }
+    fn cut_rows_part(row: (u16, u16, i32, i32), depth: u32) -> crate::start::Partial {
+        let samples = Samples::within(row.2, row.3, depth);
+        crate::start::Partial::Cut { samples, triggered: true }
     }
 
     const FFTS: [Option<FftSize>; 3] = [None, Some(FftSize::K8), Some(FftSize::K16)];
@@ -1790,7 +1728,7 @@ mod tests {
                 reference: (ring / 2) as u16,
                 triggered: true,
             });
-            assert_eq!(part.samples(&a), (0, depth.samples() - 1));
+            assert_eq!(part.samples(&a), Samples::whole(depth.samples() - 1));
             let fft = Some(FftTake { size, source: FftSource::Ch1 });
             let seen = steps_cut(cfg(depth.samples(), a.ch_on, true, fft), &a, part);
             let starts: Vec<_> = seen
@@ -2683,7 +2621,7 @@ mod tests {
             Some(part_window(65000, 536))
         );
         // a written part [40000, 50000): the window from 30000 starts at 40000 (10000 skipped), ends at 50000
-        let part: fn(&mut Plan) = |p| p.set_valid(40000, 50000);
+        let part: fn(&mut Plan) = |p| p.set_valid(Samples { lo: 40000, hi: 50000 });
         assert_eq!(
             take(c(decode_take(30000, 30000, Ch1, false)), Some(part)),
             Some(part_window(40000, 10000))
@@ -2871,7 +2809,7 @@ mod tests {
                     ..cfg(32768, [true, true], true, fft)
                 })
                 .unwrap();
-                cut.set_valid(0, short);
+                cut.set_valid(Samples::whole(short));
                 assert!(cut.fft_skipped() && cut.measured(Ch1) && cut.measured(Ch2));
             }
         }

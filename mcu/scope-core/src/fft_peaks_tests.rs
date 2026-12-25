@@ -1,5 +1,5 @@
 use super::*;
-use crate::fft::{Fft, Mode};
+use crate::fft::{Fft, Mode, Peak};
 use crate::fft_mcu::FLOOR_CODE;
 
 const RATE: u64 = 1_638_400_000; // 1.6384 MS/s: bin spacing 100 Hz at N = 16384
@@ -124,6 +124,51 @@ fn thd_of_second_and_third_harmonic() {
     let p = build(&t, &f, RATE);
     let thd = p.thd_centi().expect("thd");
     assert!((thd as i32 - 100).abs() <= 1, "THD {thd} (0.01 %)");
+}
+
+/// Two equal columns on a slope are a shoulder; on a top they are one peak, at the first of them.
+#[test]
+fn a_shoulder_on_a_slope_is_no_peak() {
+    let f = fft();
+    let (a, b) = fft::range_milli_hz(&f, RATE);
+    let columns = |levels: [i32; 4]| {
+        let shape: Vec<(usize, i32)> =
+            levels.iter().enumerate().map(|(n, l)| (100 + n, l - 1000)).collect();
+        let table = build(&trace(&[&shape[..], &[(200, -500)]].concat(), -3000), &f, RATE);
+        (0..ROWS).filter_map(|n| table.row(n, a, b)).map(|r| r.milli_hz).collect::<Vec<_>>()
+    };
+    let at = |c| centre(c, a, b);
+    assert_eq!(columns([5, 7, 7, 9]), [at(200), at(103)], "rising");
+    assert_eq!(columns([9, 7, 7, 5]), [at(200), at(100)], "falling");
+    assert_eq!(columns([5, 7, 7, 5]), [at(200), at(101)], "top");
+    // a shoulder MIN_SEP columns away from the peak the slope leads to
+    let slope = [(100, -905), (101, -903), (102, -903), (103, -901), (104, -840), (105, -820)];
+    let table = build(&trace(&slope, -3000), &f, RATE);
+    assert_eq!((table.len(), table.row(0, a, b).unwrap().milli_hz), (1, at(105)));
+}
+
+/// Without the exact bin the fundamental may lie anywhere in its column, so harmonic h may lie
+/// h / 2 columns from h times the column centre.
+#[test]
+fn thd_without_an_exact_bin_finds_every_harmonic() {
+    let f = fft();
+    let (start, stop) = fft::range_milli_hz(&f, RATE);
+    let col = |bin: u32| {
+        let m = fft::bin_milli_hz(bin as u16, RATE, f.points());
+        ((m - start) * 300 / (stop - start)) as usize
+    };
+    // column 40 = bins 1093..=1119
+    for bin in [1093, 1106, 1119] {
+        assert_eq!(col(bin), 40);
+        let mut lines = vec![(40, -500)];
+        lines.extend((2..=6).map(|h| (col(h * bin), -500 - code(40.0))));
+        // five harmonics of 1 % each: sqrt(5) %
+        let thd = build(&trace(&lines, -5000), &f, RATE).thd_centi().unwrap();
+        assert!(thd.abs_diff(224) <= 1, "bin {bin}: THD {thd} (0.01 %)");
+    }
+    // the search ranges of neighbouring harmonics would overlap: no value
+    let t = trace(&[(5, -500), (11, -500 - code(40.0))], -5000);
+    assert_eq!(build(&t, &f, RATE).thd_centi(), None);
 }
 
 #[test]

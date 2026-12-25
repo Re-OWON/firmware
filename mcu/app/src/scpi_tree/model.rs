@@ -356,7 +356,7 @@ impl Device for Instrument {
 }
 
 /// The record read-out behind `:DATa:WAVe:SCReen:CHn?`. The query never waits: with `Idle` it asks
-/// for `Need::Record` and suspends the message (scpi::Error::SUSPEND); the fw takes the record,
+/// for `Need::Record` and suspends the message (scpi::Stop::Suspended); the fw takes the record,
 /// polls READY once per main-loop pass (keys, USB and the watchdog served in between) and resumes
 /// the message with `Ready` / `NoRecord`.
 #[derive(Clone, Copy, Debug)]

@@ -10,6 +10,7 @@ use crate::scene::{Group, Scene, scenes};
 use std::{fs, path::Path};
 use ui::fixture::Fixture;
 use ui::menu::{Act, Event, Key, Menu, Setting, UserSettings};
+use ui::note::Message;
 use ui::screen::{Overlay, Page};
 
 fn names(keys: &[Key]) -> String {
@@ -48,7 +49,7 @@ fn scope_scene(
     name: &'static str,
     fx: &Fixture,
     keys: &[Key],
-    overlay: Overlay<'_>,
+    overlay: Overlay<ui::about::About<'_>>,
     why: &'static str,
 ) -> Scene {
     let (m, u, _) = menu_after(keys, |_| ());
@@ -64,11 +65,11 @@ fn gen_scene(name: &'static str, keys: &[Key]) -> Scene {
     for k in keys {
         let _ = g.key(&mut s, *k);
         if ui::note::scope_key_refused(*k) {
-            fx.note.scope_key(0, *k);
+            fx.note.show(0, Message::ScopeKey(*k));
         } else if let Some((mv, ohm)) = g.limit_refused(&s) {
-            fx.note.gen_limit(0, mv, ohm);
+            fx.note.show(0, Message::GenLimit { max_mv: mv, ohm });
         } else if g.edge_refused() {
-            fx.note.gen_edge(0);
+            fx.note.show(0, Message::GenEdge);
         }
     }
     fx.gen = s;

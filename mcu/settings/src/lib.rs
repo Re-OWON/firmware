@@ -61,15 +61,15 @@ use scope_core::channel::ChannelId;
 use scope_core::crc::crc32;
 use scope_core::fe::{Channel, Coupling, POS_SPAN, RANGE_MAX, RANGE_MIN};
 pub use scope_core::gen_settings::{GEN_SAVED_LEN, GenSaved};
-pub use scope_core::phase::PhaseKey;
 use scope_core::phase::Stored;
+pub use scope_core::phase::{CapPhase, PhaseKey};
 use scope_core::selfcal::Correction;
 use scope_core::start::Setup;
 pub use store::{Found, Store};
 
 pub const DIR: &str = "SYSTEM";
 pub const PATH: &str = "SYSTEM/NSETUP.BIN";
-const NAME: &str = "NSETUP.BIN";
+const FILE: fixed_file::Fixed = fixed_file::Fixed { path: PATH, name: "NSETUP.BIN" };
 /// Copies A and B.
 const COPIES: u32 = 2;
 /// Saved setups S1..S8 (manual 'Save Settings').
@@ -146,13 +146,6 @@ pub fn master_crc(cal: &scope_core::fe::Cal) -> u32 {
         bytes[2 * i..2 * i + 2].copy_from_slice(&v.to_le_bytes());
     }
     crc32(0, &bytes)
-}
-
-/// A stored capture phase: the phase scanned on the configuration `key` (0..PERIOD-1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CapPhase {
-    pub key: PhaseKey,
-    pub phase: u8,
 }
 
 /// The stored phase is used only when all three key fields equal the loaded configuration's.

@@ -20,12 +20,12 @@ fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
         stack_free: free,
         stack_total: total,
         // last complete sweep (render + upload of ui::BANDS bands), its passes, slowest band.
-        sweep_us: ui.sweep.last_us,
-        sweep_passes: u32::from(ui.sweep.last_passes),
-        sweep_bands: u32::from(ui.sweep.last_bands),
-        sweep_max_band_us: ui.sweep.max_band_us,
-        push_errors: u32::from(ui.sweep.push_errors),
-        last_push_error: match ui.sweep.last_push_error {
+        sweep_us: ui.sweep.stats().last_us,
+        sweep_passes: u32::from(ui.sweep.stats().last_passes),
+        sweep_bands: u32::from(ui.sweep.stats().last_bands),
+        sweep_max_band_us: ui.sweep.stats().max_band_us,
+        push_errors: u32::from(ui.sweep.stats().push_errors),
+        last_push_error: match ui.sweep.stats().last_push_error {
             None => "none",
             Some(dma::DmaError::Length) => "length",
             Some(dma::DmaError::Bus) => "bus",
@@ -66,14 +66,18 @@ pub(super) fn console_loop(
         #[cfg(feature = "debug-deep")]
         LoopCmd::Bins => out.say(reply::numbers("BINS", &diag.loop_stat.bins)),
         LoopCmd::Sweep => {
-            let t = ui.sweep.max_band_text;
+            let t = ui.sweep.stats().max_band_text;
             out.say(reply::sweep(
                 diag.max_pass_sw_us,
                 diag.max_sw_us,
-                ui.sweep.max_band,
-                ui.sweep.max_band_us,
+                ui.sweep.stats().max_band,
+                ui.sweep.stats().max_band_us,
                 (ui.sweep.max_band_text_us(), t.calls, t.glyphs),
-                (ui.sweep.deferred_total, ui.sweep.full_sweeps, ui.sweep.last_wall_us),
+                (
+                    ui.sweep.stats().deferred_total,
+                    ui.sweep.stats().full_sweeps,
+                    ui.sweep.stats().last_wall_us,
+                ),
             ));
         }
         #[cfg(feature = "debug-deep")]

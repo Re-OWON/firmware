@@ -166,18 +166,24 @@ fn labelled(label: &str, v: Option<Value>, probe: Probe) -> LabelBuf {
     t
 }
 
-/// The raw statistics number of type `k` (fpgamap::measure::raw) as its `Value`.
+/// The raw statistics number of type `k` (fpgamap::measure::raw) as its `Value`. Every `Kind` is
+/// named: a kind added to `Kind::ALL` stops the build here (no volts by default).
 // Cold (Stats panel only): own section, see fw memory.x.
 #[inline(never)]
 fn as_value(k: usize, x: i64) -> Value {
-    match k {
-        0 => Value::MilliHz(x.max(0) as u64),
-        1 | 8..=11 => Value::Ps(x.max(0) as u64),
-        12 => Value::MilliDb(x),
-        13 => Value::MilliDeg(x),
-        14 => Value::SignedPs(x),
-        15 => Value::Permille(x),
-        _ => Value::Uv(x),
+    let Some(kind) = Kind::ALL.get(k) else {
+        return Value::Uv(x);
+    };
+    match kind {
+        Kind::Freq => Value::MilliHz(x.max(0) as u64),
+        Kind::Period | Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth => {
+            Value::Ps(x.max(0) as u64)
+        }
+        Kind::Gain => Value::MilliDb(x),
+        Kind::Phase => Value::MilliDeg(x),
+        Kind::Delay => Value::SignedPs(x),
+        Kind::Duty => Value::Permille(x),
+        Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => Value::Uv(x),
     }
 }
 
@@ -228,8 +234,8 @@ pub fn trend_labels(
     probe: Probe,
 ) -> Option<(LabelBuf, LabelBuf)> {
     let s = st.kind(k);
-    (s.count > 0)
-        .then(|| (stat_text("Mx", k, Some(s.max), probe), stat_text("Mn", k, Some(s.min), probe)))
+    let (min, max) = (s.min()?, s.max()?);
+    Some((stat_text("Mx", k, Some(max), probe), stat_text("Mn", k, Some(min), probe)))
 }
 
 /// Rows of the Trend labels (the dirty range of a statistics change).
@@ -307,8 +313,8 @@ pub fn draw_stats(f: &mut Frame, v: &MeasureView, st: &fpgamap::measure::Stats, 
         }
         if hit2 {
             put(0, 1, stat_text("avg", k, s.mean(), v.probe));
-            put(1, 1, stat_text("min", k, (s.count > 0).then_some(s.min), v.probe));
-            put(2, 1, stat_text("max", k, (s.count > 0).then_some(s.max), v.probe));
+            put(1, 1, stat_text("min", k, s.min(), v.probe));
+            put(2, 1, stat_text("max", k, s.max(), v.probe));
         }
     }
 }
@@ -448,8 +454,8 @@ mod tests {
             let _ = c.label("n:").and_then(|()| write_dec(c.value(), u64::from(s.count), 1));
             put(1, 0, c);
             put(0, 1, stat_text("avg", k, s.mean(), v.probe));
-            put(1, 1, stat_text("min", k, (s.count > 0).then_some(s.min), v.probe));
-            put(2, 1, stat_text("max", k, (s.count > 0).then_some(s.max), v.probe));
+            put(1, 1, stat_text("min", k, s.min(), v.probe));
+            put(2, 1, stat_text("max", k, s.max(), v.probe));
         }
     }
 

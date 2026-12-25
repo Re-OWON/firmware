@@ -2074,7 +2074,24 @@ fn hold_refused_while_the_fft_shows_both_channels() {
     m.key(Key::Measure, 0);
     m.key(Key::F3, 0);
     assert_eq!(m.key(Key::F1, 0), Event::Fft(MenuItem::OnOff));
-    assert_eq!((m.user.hold(), m.note(Act::Hold)), (0, Some("Normal")));
+    assert_eq!((m.user.hold(), m.note(Act::Lane1)), (0, Some("Hold off")));
+}
+
+/// A Source step to CH1+CH2 that ends a Hold mode says so on the page it was made on.
+#[test]
+fn an_fft_source_step_that_ends_hold_is_noted_on_the_fft_page() {
+    use fpgamap::fft::{Fft, MenuItem, Source};
+    let step = |hold| {
+        let mut m = Menu::new();
+        m.user.set_hold(hold);
+        m.store_view(&Fft { on: true, source: Source::Ch2, ..Fft::DEFAULT });
+        m.key(Key::Measure, 0);
+        m.key(Key::F3, 0);
+        assert_eq!(m.key(Key::F2, 0), Event::Fft(MenuItem::Source));
+        assert_eq!((MenuItem::Source.get(m.options()), m.user.hold()), (3, 0));
+        crate::tests::image(|b| draw(b, &bar_view(&m)))
+    };
+    assert!(step(1).as_bytes() != step(0).as_bytes(), "no note of the Hold mode that ended");
 }
 
 /// Source Math -> CH1+CH2 while the view is on: the FFT leaves the Math stream, so it takes lane 1
@@ -3478,7 +3495,7 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     m.user.set_hold(2);
     assert_eq!(m.key(Up, 30), Event::FftBack(MenuItem::Source));
     assert_eq!(MenuItem::Source.get(m.options()), 3, "CH1+CH2");
-    assert_eq!((m.user.hold(), m.note(Act::Hold)), (0, Some("Normal")));
+    assert_eq!((m.user.hold(), m.note(Act::Lane1)), (0, Some("Hold off")));
     assert_eq!(m.key(Up, 40), Event::FftBack(MenuItem::Source));
     assert_eq!(MenuItem::Source.get(m.options()), 1, "Math off: the Math entry is skipped, CH2");
     assert_eq!(bar_view(&m).peek_shown(), Some((1, 1, &["CH1", "CH2", "Math", "CH1+CH2"][..])));

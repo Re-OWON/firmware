@@ -132,7 +132,7 @@ pub const REFERENCE_VIEW: MainView<'static> = MainView {
     trig_col_bar: 160,
     power: PowerShown {
         external: true,
-        battery_bars: 4,
+        battery_bars: Some(4),
         low_battery_off: false,
         low_battery_warn: false,
     },
@@ -352,8 +352,8 @@ pub struct PowerInput {
 pub struct PowerShown {
     /// External power from the PB0 pin: USB plug + charging bolt (assumption: see `PowerInput::external`).
     pub external: bool,
-    /// Battery charge 0..=4 bars.
-    pub battery_bars: u8,
+    /// Battery charge 0..=4 bars; None = no reading of the cell (the symbol is dimmed).
+    pub battery_bars: Option<u8>,
     /// The battery body is filled red; has priority over `low_battery_warn`.
     pub low_battery_off: bool,
     /// A red '!' in the battery icon below `power_floor::MEASUREMENT_WARN_MV` (measurements may be affected).
@@ -365,7 +365,7 @@ impl PowerShown {
     pub fn of(p: PowerInput) -> Self {
         PowerShown {
             external: p.external,
-            battery_bars: p.battery_mv.map_or(0, battery_bars),
+            battery_bars: p.battery_mv.map(battery_bars),
             low_battery_off: p.low_battery_off,
             low_battery_warn: crate::power_floor::measurement_warning(p.battery_mv, p.external),
         }
@@ -493,9 +493,13 @@ pub fn math_scale_text(
 
 /// Record length text: a multiple of 1024 in binary K ("64K" = 65536 samples, the Length menu and :ACQuire:DEPMem names),
 /// else whole thousands truncated ("8K" = 8000 samples), below 1000 the count (65536 showed "65K").
+/// The 8192 samples of `Depth::S8K` (console `SHADOW DEPTH`) are written in full: "8K" is the
+/// 8000 of the menu.
 fn record_len<W: core::fmt::Write>(w: &mut W, len: u32) -> core::fmt::Result {
     // Plain writes, no write!: core::fmt::write sits in slow flash and this runs in screen::draw.
-    if len >= 1024 && len % 1024 == 0 {
+    if len == fpgamap::acq::Depth::S8K.samples() {
+        crate::text::write_dec(w, u64::from(len), 1)
+    } else if len >= 1024 && len % 1024 == 0 {
         crate::text::write_dec(w, u64::from(len / 1024), 1)?;
         w.write_char('K')
     } else if len >= 1000 {
@@ -781,11 +785,29 @@ mod low_battery_warn_tests {
         }
     }
 
+    /// Without a reading the symbol is not the one of an empty battery, also on external power,
+    /// where
+    /// no warning mark tells them apart.
+    #[test]
+    fn no_battery_reading_is_not_shown_as_an_empty_battery() {
+        for external in [false, true] {
+            let symbol = |battery_mv| {
+                let mut text = LiveText::new();
+                let power = PowerInput { external, ..on_battery(battery_mv) };
+                let v = live_view(&mut text, power);
+                crate::tests::image(|f| draw(f, &v))
+            };
+            let (none, empty) = (symbol(None), symbol(Some(3400)));
+            let body = (296, 9); // left side of the battery body
+            assert_ne!(none.get(body.0, body.1), empty.get(body.0, body.1), "external {external}");
+        }
+    }
+
     #[test]
     fn warning_mark_is_a_red_exclamation_inside_the_body() {
         let mut text = LiveText::new();
         let v = live_view(&mut text, on_battery(Some(3499)));
-        assert_eq!(v.power.battery_bars, 0);
+        assert_eq!(v.power.battery_bars, Some(0));
         let quiet = MainView { power: PowerShown { low_battery_warn: false, ..v.power }, ..v };
         // a 2 px wide stroke (rows 7..=10), a gap row 11 and a dot (row 12)
         let mark: Vec<(usize, usize)> =
@@ -920,7 +942,8 @@ mod record_len_tests {
     fn binary_depths_match_the_length_menu() {
         // Depth label: the screen once showed "65k" next to 250MSa/s at 64K
         assert_eq!(t(4096), "4K");
-        assert_eq!(t(8192), "8K");
+        // the 8192 of the console depth is not the menu's "8K" (8000)
+        assert_eq!(t(8192), "8192");
         assert_eq!(t(32768), "32K");
         assert_eq!(t(65536), "64K");
         assert_eq!(t(8000), "8K");

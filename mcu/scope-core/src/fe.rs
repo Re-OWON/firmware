@@ -20,8 +20,18 @@ pub const RANGE_MAX: u8 = 13;
 /// Number of ranges RANGE_MIN..=RANGE_MAX.
 pub const RANGES: usize = (RANGE_MAX - RANGE_MIN + 1) as usize;
 
+/// Entries of a table indexed by the range itself, as the calibration record stores them; only
+/// RANGE_MIN..=RANGE_MAX are ranges of the device.
+pub const RANGE_INDICES: usize = 16;
+
+/// The index of `range` in a table of RANGES entries (first entry = RANGE_MIN); past the end of the
+/// table for an index that is no range.
+pub const fn range_slot(range: usize) -> usize {
+    range.wrapping_sub(RANGE_MIN as usize)
+}
+
 /// V/div in uV per range index.
-pub const VDIV_UV: [u32; 16] = [
+pub const VDIV_UV: [u32; RANGE_INDICES] = [
     5_000, 5_000, 5_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000,
     2_000_000, 5_000_000, 10_000_000, 10_000_000, 10_000_000,
 ];
@@ -67,17 +77,22 @@ pub const RANGE_BITS: [RangeBits; 15] = [
 ];
 
 /// Input coupling; `from_setting` takes the value of the channel setting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Coupling {
     /// setting 0: DC, the power-up default.
-    Dc,
+    Dc = 0,
     /// setting 1: AC.
-    Ac,
+    Ac = 1,
     /// setting 2: input grounded (gain forced 0x400 with both channels on).
-    Gnd,
+    Gnd = 2,
 }
 
 impl Coupling {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// Every value, in declaration order (the host tools' name table).
     pub const ALL: [Coupling; 3] = [Coupling::Dc, Coupling::Ac, Coupling::Gnd];
 
@@ -114,7 +129,7 @@ impl Coupling {
 }
 
 /// One channel's user settings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Channel {
     pub on: bool,
     pub coupling: Coupling,
@@ -243,11 +258,11 @@ impl HalfMatch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cal {
     /// Offset DAC code at pos = -POS_SPAN, per channel and range.
-    pub dac_lo: [[u16; 16]; 2],
+    pub dac_lo: [[u16; RANGE_INDICES]; 2],
     /// Offset DAC code at pos = +POS_SPAN.
-    pub dac_hi: [[u16; 16]; 2],
+    pub dac_hi: [[u16; RANGE_INDICES]; 2],
     /// ADC gain word per channel and range.
-    pub gain: [[u16; 16]; 2],
+    pub gain: [[u16; RANGE_INDICES]; 2],
     /// Interleave ADC offset at pos = -POS_SPAN / +POS_SPAN (single-channel mode).
     pub adc_ofs_lo: i16,
     pub adc_ofs_hi: i16,
@@ -256,7 +271,7 @@ pub struct Cal {
     /// Per channel the measured match of the other ADC group in single-channel mode; replaces `gain_skew` and
     /// `adc_ofs_lo/hi` when measured. Not in the master record (`selfcal::corrected` sets it).
     pub halves: [HalfMatch; 2],
-    /// Offset DAC codes added at pos 0 on top of the line dac_lo..dac_hi, per channel and range - RANGE_MIN, falling
+    /// Offset DAC codes added at pos 0 on top of the line dac_lo..dac_hi, per channel and `range_slot`, falling
     /// linearly to 0 at both ends (measured by Self-cal at the centre). Not in the master record (`selfcal::corrected`
     /// sets it).
     pub mid: [[i8; RANGES]; 2],
@@ -351,7 +366,7 @@ impl Cal {
             ])
         };
         let table = |base: usize| {
-            let mut t = [[0u16; 16]; 2];
+            let mut t = [[0u16; RANGE_INDICES]; 2];
             for (ch, row) in t.iter_mut().enumerate() {
                 for (r, v) in row.iter_mut().enumerate() {
                     *v = u(base + 32 * ch + 2 * r);
@@ -478,7 +493,7 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
         let span = cal.dac_span(c, r);
         // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at +-POS_SPAN the
         // division is exact and the centre term 0, so the end points lo / hi are unchanged.
-        let mid = 2 * (POS_SPAN - pos(c).abs()) * i32::from(cal.mid[c][r - RANGE_MIN as usize]);
+        let mid = 2 * (POS_SPAN - pos(c).abs()) * i32::from(cal.mid[c][range_slot(r)]);
         let step = crate::num::div_round(
             i64::from((pos(c) + POS_SPAN) * span + mid),
             i64::from(2 * POS_SPAN),
@@ -782,6 +797,11 @@ mod tests {
 
     #[test]
     fn vdiv_and_range_bits() {
+        assert_eq!([RANGE_MIN, RANGE_MAX].map(|r| range_slot(r.into())), [0, RANGES - 1]);
+        assert!(
+            [0, RANGE_MIN - 1, RANGE_MAX + 1].iter().all(|&r| range_slot(r.into()) >= RANGES),
+            "an index that is no range reaches no slot"
+        );
         assert_eq!(VDIV_UV[RANGE_MIN as usize], 10_000);
         assert_eq!(VDIV_UV[10], 1_000_000);
         assert_eq!(VDIV_UV[RANGE_MAX as usize], 10_000_000);

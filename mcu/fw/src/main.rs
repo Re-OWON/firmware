@@ -50,6 +50,9 @@ mod acquire;
     )
 )]
 mod adc;
+#[cfg(test)]
+#[path = "../build_id.rs"]
+mod build_id;
 mod cdc_tx;
 #[cfg_attr(
     not(feature = "debug-cmds"),
@@ -182,7 +185,6 @@ mod usb;
 mod usbd_model;
 use console_cmd::console_dispatch;
 use drivers::{clock, gpio, msc, nor, ports, spi_flash};
-use files::{refs as ref_io, shot as shot_io};
 use fpgamap::glass::display;
 #[cfg(feature = "debug-cmds")]
 use fpgamap::glass::shot_compare;
@@ -428,7 +430,7 @@ pub(crate) fn boot<'a>(
     files.saver.open(
         &mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick),
         msc_block,
-        acquire::master_settings_crc(),
+        acquire::generator::master_settings_crc(),
     );
     kick();
     // the reference waveform file SYSTEM/NREF.BIN (8.x-REF): same rules, same call site, same lent block
@@ -440,7 +442,7 @@ pub(crate) fn boot<'a>(
     files.calib.open(
         &mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick),
         msc_block,
-        acquire::calibration(),
+        acquire::generator::calibration(),
     );
     kick();
     let usb = init_usb(&mut slots.usb, usb_bufs, msc_block);
@@ -466,7 +468,7 @@ pub(crate) fn boot<'a>(
     // 8.x-REF no REF shown (an MCU reset keeps a running image's layer); power-up configuration: generator output on
     // (acquire::start keeps the gen as set) -> off.
     // first trace at power-up on the interface v3 image (no write on any other image; console ACQ restarts it).
-    image_loaded_start(acq, &mut files.ref_io, &mut hw.fpga, true); // acq_setup was None
+    image_loaded_start(hw, acq, ui, &mut files.ref_io, true); // acq_setup was None
     // Boot: draw the main screen + palette + backlight from the loaded settings once (before: only on the first key/menu
     // event, so the boot overlay stayed up and the backlight unset until then).
     ui.redraw.request();

@@ -1,5 +1,6 @@
 //! Device replies: `FLAG?`, `DMM?`, `DMMUI?`, `UP?`, `CRASH?`, `HANG`, `GENZ`, `BL`, `KEY?`, `BAT`, `BAT FORCE`.
-use super::{line, raw};
+use super::line;
+use super::raw::{self, words};
 use crate::{Line, ReplyText};
 use core::fmt::Write;
 
@@ -83,14 +84,14 @@ pub fn flag(word2: u32, word0: u32, word3: u32) -> impl ReplyText {
 pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> impl ReplyText + '_ {
     use fpgamap::gen_settings::ModMode;
     raw::rec("GENMOD", move |r| {
-        r.ws(&[m.mode() as u32]);
+        r.ws(&words![m.mode().wire_code()]);
         match m.mode() {
             ModMode::Off => {}
-            ModMode::Sweep => r.ws(&[m.f2_hz(), m.sweep_time_ms(), u32::from(m.log())]),
-            ModMode::Am => r.ws(&[u32::from(m.depth()), u32::from(m.rate_dhz())]),
-            ModMode::Fm => r.ws(&[m.f2_hz(), u32::from(m.rate_dhz())]),
+            ModMode::Sweep => r.ws(&words![m.f2_hz(), m.sweep_time_ms(), m.log()]),
+            ModMode::Am => r.ws(&words![m.depth(), m.rate_dhz()]),
+            ModMode::Fm => r.ws(&words![m.f2_hz(), m.rate_dhz()]),
             ModMode::Burst => {
-                r.ws(&[u32::from(m.count()), m.burst_period_us(), u32::from(m.manual())]);
+                r.ws(&words![m.count(), m.burst_period_us(), m.manual()]);
             }
         }
     })
@@ -105,25 +106,23 @@ pub fn gen_mod(m: &fpgamap::gen_settings::GenMod) -> impl ReplyText + '_ {
 /// ARB 5 FILE 6 BITS 7 DC> <index> <on> <uHz lo hi> <mvpp> <offset> <ohm, 0 = HZ> <sym or duty>
 /// <rise ns> <fall ns>` (the host decoder prints the text form).
 pub fn gen_query(g: &fpgamap::gen::Gen, on: bool) -> impl ReplyText + '_ {
-    use fpgamap::gen::{Arb, Load, Shape};
+    use fpgamap::gen::{Load, Shape};
     raw::rec("GEN", move |r| {
         let (kind, n, a, rise, fall) = match g.shape {
             Shape::Sine => (0, 0, 0, 0, 0),
             Shape::Square { .. } => (1, 0, 0, 0, 0),
             Shape::Ramp { symmetry } => (2, 0, u32::from(symmetry), 0, 0),
             Shape::Pulse { duty, rise_ns, fall_ns } => (3, 0, u32::from(duty), rise_ns, fall_ns),
-            Shape::Arb(a) => {
-                (4, Arb::ALL.iter().position(|&b| b == a).unwrap_or(0) as u32, 0, 0, 0)
-            }
+            Shape::Arb(a) => (4, u32::from(a.index()), 0, 0, 0),
             Shape::File(n) => (5, u32::from(n), 0, 0, 0),
             Shape::Bits(p) => (6, u32::from(p), 0, 0, 0),
             Shape::Dc => (7, 0, 0, 0, 0),
         };
-        r.ws(&[kind, n, u32::from(on)]);
+        r.ws(&words![kind, n, on]);
         r.w64(g.f_uhz);
-        r.ws(&[
+        r.ws(&words![
             g.ampl_mv,
-            g.offset_mv as u32,
+            g.offset_mv,
             match g.load {
                 Load::HighZ => 0,
                 Load::Ohm(o) => u32::from(o),
@@ -160,22 +159,22 @@ pub struct DmmLink {
 /// `<ms> <byte count> <byte>...` (the host decoder prints the lines above, the `last` tail only when the whole reply fits `LINE_CAP`).
 pub fn dmm<'a>(d: &'a DmmLink, raw: &'a [(u32, &'a [u8])]) -> impl ReplyText + 'a {
     raw::rec("DMM", move |r| {
-        r.ws(&[u32::from(d.open), u32::from(d.power)]);
+        r.ws(&words![d.open, d.power]);
         r.tok(d.link);
-        r.ws(&[
-            u32::from(d.busy),
+        r.ws(&words![
+            d.busy,
             d.bytes,
             d.frames,
             d.start_answers,
             d.ms,
-            u32::from(d.rx_prio),
-            u32::from(d.rx_overrun),
-            u32::from(d.tx_bytes),
+            d.rx_prio,
+            d.rx_overrun,
+            d.tx_bytes,
         ]);
         for (ms, bytes) in raw {
             r.ws(&[*ms, bytes.len() as u32]);
             for &b in *bytes {
-                r.w(u32::from(b));
+                r.w(b);
             }
         }
     })
@@ -267,15 +266,7 @@ pub fn hang_survived() -> impl ReplyText {
 /// `%GENZ <counts> <has ref> <ref>`.
 pub fn gen_trim(counts: i16, reference: Option<u16>) -> impl ReplyText {
     move |out: &mut Line| {
-        raw::put_words(
-            out,
-            "GENZ",
-            &[
-                i32::from(counts) as u32,
-                u32::from(reference.is_some()),
-                u32::from(reference.unwrap_or(0)),
-            ],
-        );
+        raw::put_words(out, "GENZ", &words![counts, reference.is_some(), reference.unwrap_or(0),]);
     }
 }
 
@@ -299,13 +290,7 @@ pub fn keys(word: u16, code: Option<u8>, presses: u32, last_code: u8) -> impl Re
         raw::put_words(
             out,
             "KEYW",
-            &[
-                u32::from(word),
-                u32::from(code.is_some()),
-                u32::from(code.unwrap_or(0)),
-                presses,
-                u32::from(last_code),
-            ],
+            &words![word, code.is_some(), code.unwrap_or(0), presses, last_code,],
         );
     }
 }
@@ -332,7 +317,7 @@ pub struct Battery {
 /// <vdda> <ext>` or `%BAT 0 <error: text>`.
 pub fn battery<'a>(r: Result<Battery, &'static str>) -> impl ReplyText + 'a {
     raw::rec("BAT", move |o| match r {
-        Ok(r) => o.ws(&[
+        Ok(r) => o.ws(&words![
             1,
             r.mv,
             r.raw,
@@ -340,7 +325,7 @@ pub fn battery<'a>(r: Result<Battery, &'static str>) -> impl ReplyText + 'a {
             r.vref_min,
             r.vref_max,
             r.vdda_mv,
-            u32::from(r.external_power),
+            r.external_power,
         ]),
         Err(e) => {
             o.w(0);

@@ -1,7 +1,10 @@
 //! Screen and image replies: `SCREEN`, `SHOT?`, `XW`, `PIX?`, `SCREENSHOT`, abort tails, `FPGA?` / `RELOAD` image text.
-use super::{line, line_bare, raw};
+use super::raw::{self, words};
+use super::{line, line_bare};
 use crate::ReplyText;
 use core::fmt::Write;
+use fpgamap::glass::Mismatch;
+use fpgamap::image::ImageId;
 
 /// `SCREEN <n> <name> words <n> us <us>` as the record `%SCREEN <n> <name> <words> <us>`.
 pub fn screen(n: usize, name: &str, words: usize, us: u32) -> impl ReplyText + '_ {
@@ -16,7 +19,7 @@ pub fn screen(n: usize, name: &str, words: usize, us: u32) -> impl ReplyText + '
 /// <first: 0|1 x y got exp>`.
 pub fn shot(r: &fpgamap::glass::shot_compare::ShotCompare) -> impl ReplyText + '_ {
     raw::rec("SHOT", move |o| {
-        o.ws(&[r.matched, r.mismatched, r.key, u32::from(!r.complete), r.shift_prev, r.shift_next]);
+        o.ws(&words![r.matched, r.mismatched, r.key, !r.complete, r.shift_prev, r.shift_next]);
         o.first4(r.first);
     })
 }
@@ -47,15 +50,15 @@ pub fn abort_tail(text: &[u8]) -> impl ReplyText + '_ {
 
 /// `ERR <command> needs the fpga image <id> map_rev <n>, read <id> map_rev <n>` (a command that reads the screenshot rows on an
 /// image that is not this app's).
-pub fn wrong_image(command: &str, need: (u16, u16), read: (u16, u16)) -> impl ReplyText + '_ {
+pub(crate) fn wrong_image(command: &str, need: ImageId, read: ImageId) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = write!(
             out,
             "ERR {command} needs the fpga image {:04x} map_rev {}, read {:04x} map_rev {}",
-            need.0,
-            u32::from(need.1),
-            read.0,
-            u32::from(read.1)
+            need.id,
+            u32::from(need.map_rev),
+            read.id,
+            u32::from(read.map_rev)
         );
     })
 }
@@ -69,6 +72,13 @@ pub struct XwPairs {
     pub q_max: u32,
     pub ticks_min: u32,
     pub ticks_max: u32,
+}
+
+/// The first failing frame of an `XW` run: its number and its first wrong pixel.
+#[derive(Clone, Copy)]
+pub struct XwFirst {
+    pub frame: u8,
+    pub at: Mismatch,
 }
 
 /// The values of the `XW` reply (fw diag BusWriteResult + the command).
@@ -85,8 +95,8 @@ pub struct XwReport {
     pub upload_cycles: u32,
     /// Some = XwMode::Dma (push errors + pair reads shown).
     pub dma: Option<(u32, XwPairs)>,
-    /// First failing frame: (frame, x, y, read colour, expected colour).
-    pub first: Option<(u8, u16, u16, u16, u16)>,
+    /// First failing frame and its first wrong pixel.
+    pub first: Option<XwFirst>,
 }
 
 /// The record `%XW <dset> <snctl0> <snwtcfg0> <frames> <words> <bad_frames> <mismatch> <timeouts>
@@ -94,11 +104,11 @@ pub struct XwReport {
 /// ticks_max> <first 0|1 frame x y got exp>` (the host decoder prints the text form).
 pub fn xw(r: &XwReport) -> impl ReplyText + '_ {
     raw::rec("XW", move |o| {
-        o.ws(&[
-            u32::from(r.dset),
+        o.ws(&words![
+            r.dset,
             r.regs.0,
             r.regs.1,
-            u32::from(r.frames),
+            r.frames,
             r.words,
             r.bad_frames,
             r.mismatched,
@@ -112,8 +122,8 @@ pub fn xw(r: &XwReport) -> impl ReplyText + '_ {
             Some((push, p)) => (Some(push), p),
             None => (None, &no_pairs),
         };
-        o.ws(&[
-            u32::from(push.is_some()),
+        o.ws(&words![
+            push.is_some(),
             push.copied().unwrap_or(0),
             p.count,
             p.zero,
@@ -122,24 +132,17 @@ pub fn xw(r: &XwReport) -> impl ReplyText + '_ {
             p.ticks_min,
             p.ticks_max,
         ]);
-        let (f, x, y, got, exp) = r.first.unwrap_or((0, 0, 0, 0, 0));
-        o.ws(&[
-            u32::from(r.first.is_some()),
-            u32::from(f),
-            u32::from(x),
-            u32::from(y),
-            u32::from(got),
-            u32::from(exp),
-        ]);
+        let (frame, m) = r.first.map_or((0, Mismatch::default()), |f| (f.frame, f.at));
+        o.ws(&words![r.first.is_some(), frame, m.x, m.y, m.got, m.expected,]);
     })
 }
 
 /// `PIX <p> <16 hex words>[ timeout]` as the record `%PIX <p> <ready 0|1> <16 words>`.
 pub fn pix<'a>(start: u32, words: &'a [u16; 16], ready: bool) -> impl ReplyText + 'a {
     raw::rec("PIX", move |r| {
-        r.ws(&[start, u32::from(ready)]);
+        r.ws(&words![start, ready]);
         for &w in words {
-            r.w(u32::from(w));
+            r.w(w);
         }
     })
 }
@@ -156,14 +159,9 @@ pub struct ImageLoaded<'a> {
 
 /// The image tokens of a record: `<id> <map_rev> <has build> <build> <expect id> <expect map_rev> <state>` (the text of `write_image`).
 pub fn image_tokens(r: &mut raw::Rec, l: &ImageLoaded) {
-    r.ws(&[
-        u32::from(l.id),
-        u32::from(l.map_rev),
-        u32::from(l.build.is_some()),
-        u32::from(l.build.unwrap_or(0)),
-        u32::from(l.expect.0),
-        u32::from(l.expect.1),
-    ]);
+    r.ws(
+        &words![l.id, l.map_rev, l.build.is_some(), l.build.unwrap_or(0), l.expect.0, l.expect.1,],
+    );
     r.tok(l.state);
 }
 
@@ -177,17 +175,24 @@ pub fn fpga<'a>(
     kind: Option<u32>,
 ) -> impl ReplyText + 'a {
     raw::rec("FPGA", move |r| {
-        r.ws(&[u32::from(ready_reg), u32::from(ready)]);
+        r.ws(&words![ready_reg, ready]);
         image_tokens(r, l);
-        r.ws(&[bus.0, bus.1, u32::from(kind.is_some()), kind.unwrap_or(0)]);
+        r.ws(&words![bus.0, bus.1, kind.is_some(), kind.unwrap_or(0)]);
     })
 }
 
 /// How the acquisition restart after a `RELOAD` ended.
 pub enum ReloadAcq {
-    Started,
-    NoCal,
-    Refused,
+    Started = 0,
+    NoCal = 1,
+    Refused = 2,
+}
+
+impl ReloadAcq {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    const fn wire_code(self) -> u8 {
+        self as u8
+    }
 }
 
 /// `RELOAD failed no trigger` | `RELOAD failed no image answers` | `RELOAD <target> <image> ACQ <outcome>` as the record `%RELOAD 0 <why: text>` |
@@ -205,7 +210,7 @@ pub fn reload<'a>(
             o.w(1);
             o.tok(target);
             image_tokens(o, &l);
-            o.w(acq as u32);
+            o.w(acq.wire_code());
         }
     })
 }
@@ -216,6 +221,10 @@ mod tests {
     use super::*;
     use crate::reply::text;
 
+    fn max_mismatch() -> Mismatch {
+        Mismatch { x: u16::MAX, y: u16::MAX, got: u16::MAX, expected: u16::MAX }
+    }
+
     fn compare(m: u32) -> fpgamap::glass::shot_compare::ShotCompare {
         fpgamap::glass::shot_compare::ShotCompare {
             matched: m,
@@ -224,7 +233,7 @@ mod tests {
             complete: m == 0,
             shift_prev: m,
             shift_next: m,
-            first: Some((u16::MAX, u16::MAX, u16::MAX, u16::MAX)),
+            first: Some(max_mismatch()),
         }
     }
 
@@ -235,7 +244,7 @@ mod tests {
         assert_eq!(text(abort_tail(b"FRAME ERR row 3")), "\r\nFRAME ERR row 3");
         assert_eq!(text(abort_tail(&[0xff, 0xfe])), "\r\n");
         assert_eq!(
-            text(wrong_image("XW", (0x30e1, 4), (0xffff, 0))),
+            text(wrong_image("XW", (0x30e1, 4).into(), (0xffff, 0).into())),
             "ERR XW needs the fpga image 30e1 map_rev 4, read ffff map_rev 0\r\n"
         );
         assert_eq!(
@@ -253,7 +262,7 @@ mod tests {
         let mut c = compare(5);
         c.first = None;
         assert_eq!(text(shot(&c)), "%SHOT 5 5 5 1 5 5 0 0 0 0 0\r\n");
-        c.first = Some((3, 4, 0xf800, 0x07e0));
+        c.first = Some(Mismatch { x: 3, y: 4, got: 0xf800, expected: 0x07e0 });
         assert_eq!(text(shot(&c)), "%SHOT 5 5 5 1 5 5 1 3 4 f800 7e0\r\n");
         text(shot(&compare(u32::MAX)));
     }
@@ -283,7 +292,8 @@ mod tests {
             2,
             XwPairs { count: 10, zero: 1, q_min: 5, q_max: 6, ticks_min: 7, ticks_max: 8 },
         ));
-        r.first = Some((1, 2, 3, 0xaaaa, 0xbbbb));
+        r.first =
+            Some(XwFirst { frame: 1, at: Mismatch { x: 2, y: 3, got: 0xaaaa, expected: 0xbbbb } });
         assert_eq!(
             text(xw(&r)),
             "%XW 8 1234 abcd 3 e100 0 0 0 0 0 63 1 2 a 1 5 6 7 8 1 1 2 3 aaaa bbbb\r\n"
@@ -303,7 +313,7 @@ mod tests {
                 m,
                 XwPairs { count: m, zero: m, q_min: m, q_max: m, ticks_min: m, ticks_max: m },
             )),
-            first: Some((u8::MAX, u16::MAX, u16::MAX, u16::MAX, u16::MAX)),
+            first: Some(XwFirst { frame: u8::MAX, at: max_mismatch() }),
         };
         text(xw(&w));
     }

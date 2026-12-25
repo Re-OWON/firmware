@@ -108,11 +108,10 @@ fn math_trace(
 
 /// The source samples of an INTERP Math read.
 struct InterpSource {
-    /// The FIFO words of the whole read (an INTERP read is never cut in pieces): `lead`, then the
-    /// window's source points.
-    count: u16,
     /// The words before the window, filtered and not drawn (chan_math::display_read).
     lead: u16,
+    /// The window's source points, read after `lead` (an INTERP read is never cut in pieces).
+    points: u16,
     /// Drawn points per source point.
     ratio: u16,
 }
@@ -132,19 +131,18 @@ fn display_math_interp<B: Bus>(
 ) {
     use scope_core::chan_math::span_code;
     let DisplayRead { win, acq, part, .. } = *read;
-    let InterpSource { count, lead, ratio } = source;
+    let InterpSource { lead, points: count, ratio } = source;
     // Math LPF: the read's `lead` samples first, filtered only (from the first sample of the
     // record on); then the INTERP source window as without it
     let mut lpf = scope_core::chan_math::Lpf::of(&math);
     let start = crate::window::take_window(win).win_start - i32::from(lead);
-    let unwritten = (part.samples(acq).0 as i32 - start).clamp(0, i32::from(lead)) as u16;
+    let unwritten = (part.samples(acq).lo as i32 - start).clamp(0, i32::from(lead)) as u16;
     crate::window::pop_points(bus, false, unwritten, |_| {});
     crate::window::pop_points(bus, false, lead - unwritten, |[a, b]| {
         if let Some(f) = lpf.as_mut() {
             f.step(a, b);
         }
     });
-    let count = count - lead;
     let mut buf = [[0i8; trig_align::SRC_MAX]; 2];
     read_source(bus, false, win, part.samples(acq), count, &mut buf);
     let skip = match aligned_ratio(win, count).filter(|_| align.edge.is_some()) {
@@ -268,8 +266,9 @@ pub fn display_math<B: Bus + crate::Burst>(
     if let Some((_, ratio)) = win.interp_source() {
         // own frame (stack_frames <= 1024 B): the INTERP buffers are not live in the chunked
         // PASS/ZIP path
-        debug_assert!(first == 0 && last, "INTERP read in pieces {piece:?}");
-        let source = InterpSource { count, lead, ratio };
+        debug_assert!(first == 0 && count == source.win_len, "INTERP read in pieces {piece:?}");
+        // display_read makes its window `lead` samples longer than the drawn one
+        let source = InterpSource { lead, points: source.win_len - lead, ratio };
         display_math_interp(bus, read, source, math, &mut traces, align);
     } else {
         let peak = matches!(source.mode, Mode::Zip(_));

@@ -23,21 +23,21 @@ drivers = { path = "../drivers" }   # the same chip drivers as the app
 gd32f3 = { version = "=0.1.0-alpha.1", default-features = false, features = ["gd32f303"] }
 usbd = { path = "../usbd", optional = true }
 usb-device = { version = "0.3.3", optional = true }
-# same copy as the app (vendor/usbd-storage-prevent): handles the Bulk-Only Mass Storage Reset, so the host recovers a stalled drive
+# same crate as the app (usbmsc): handles the Bulk-Only Mass Storage Reset, so the host recovers a stalled drive
 # without a port reset, and sends the status of a refused WRITE with its last data packet
-usbd-storage = { package = "usbd-storage-prevent", path = "../vendor/usbd-storage-prevent", features = ["scsi", "bbb"], optional = true }
+usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"], optional = true }
 
 [dev-dependencies]
 fat = { path = "../fat", features = ["test-support"] }
 # tests_rescue_usb.rs: the rescue's drive class on the register model of usbd (usbd/tests/model)
 usbd = { path = "../usbd" }
 usb-device = "0.3.3"
-usbd-storage = { package = "usbd-storage-prevent", path = "../vendor/usbd-storage-prevent", features = ["scsi", "bbb"] }
+usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
 critical-section = { version = "1", features = ["std"] }
 
 [features]
 # Variant R: System key held at power-on (or no valid app) = USB mass storage of drive 1:. Without it = variant N.
-rescue = ["drivers/mass-storage", "dep:usbd", "dep:usb-device", "dep:usbd-storage"]
+rescue = ["drivers/mass-storage", "dep:usbd", "dep:usb-device", "dep:usbmsc"]
 # The installer: an app of the original bootloader that carries variant R (its .bin: env REOWON_BOOTLOADER) and puts it in
 # the place of that bootloader. Built and packed as Scope.upp by toolchain/package/installer.py.
 install = ["swap"]

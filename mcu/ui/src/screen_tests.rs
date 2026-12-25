@@ -44,7 +44,7 @@ fn meas_all(source: Source, milli_hz: u64) -> screen::MeasShown {
     screen::MeasShown { source, values: [value; _], ..screen::MeasShown::NEW }
 }
 
-fn view<'a>(o: &'a Own, page: Page, overlay: Overlay<'a>) -> Screen<'a> {
+fn view<'a>(o: &'a Own, page: Page, overlay: Overlay<about::About<'a>>) -> Screen<'a> {
     Screen { trig_means: [3, -4], ..o.fx.screen(page, &o.menu.menu, &o.menu.user, overlay) }
 }
 
@@ -406,7 +406,7 @@ fn dirty_note_marks_the_note_band_on_every_page() {
     for page in [Page::Scope, Page::Dmm, Page::Gen, Page::Test(0)] {
         o.note = note::Note::default();
         let a = drawn(&view(&o, page, Overlay::None));
-        o.note.no_signal(0);
+        o.note.show(0, crate::note::Message::NoSignal);
         assert_eq!(
             screen::dirty(&a, &drawn(&view(&o, page, Overlay::None))),
             band_mask(note::BAND.y0, note::BAND.y1),
@@ -626,7 +626,7 @@ fn status_contexts() -> std::vec::Vec<(&'static str, Own)> {
     assert!(menu_open.menu.is_open());
     out.push(("menu open", menu_open));
     let mut noted = own();
-    noted.note.no_signal(0);
+    noted.note.show(0, crate::note::Message::NoSignal);
     out.push(("note shown", noted));
     let mut all = own();
     all.menu.user.set_show(3); // measure All
@@ -655,8 +655,7 @@ fn ctx_view<'a>(name: &str, o: &'a Own) -> Screen<'a> {
     match name {
         "cursors + FFT + REF" => {
             let mut refs = refs::RefShown::new();
-            (refs.mask, refs.info[0]) =
-                (0b0001, Some(Info { source: 0, range: 9, tb: 15, probe: 1 }));
+            refs.set_shown(0, Info { source: 0, range: 9, tb: 15, probe: 1 });
             Screen {
                 fft: FftShown {
                     cfg: Some(Fft { on: true, ..Fft::default() }),
@@ -1105,6 +1104,41 @@ fn label_of(shown: &Setup, fft: &FftShown) -> Option<fft_label::FftLabel> {
     LabelInputs::new(shown, [Probe::X1; 2], fft).and_then(|i| screen::fft_label_of(&i))
 }
 
+/// A channel with a current probe reads its FFT levels in dBA (the amperes every other readout of
+/// the
+/// channel shows), beside a voltage channel in dBV; the console reply names the unit of each.
+#[test]
+fn current_probe_fft_levels_read_dba() {
+    use fpgamap::fft::{Fft, Unit};
+    let mut shown = Setup::default();
+    shown.ch[0].on = true;
+    shown.ch[1].on = true;
+    shown.ch[0].range = 10; // 1 V/div
+    shown.ch[1].range = 10;
+    let peak = run_peak(100, -64).map(|r| r.peak); // -3.0 dBFS = 8.2 dBV
+    let cfg = Fft {
+        on: true,
+        unit: Unit::DbV,
+        source: fpgamap::fft::Source::Both { next_ch2: false },
+        ..Fft::default()
+    };
+    let fft = FftShown { cfg: Some(cfg), lanes: [peak; 2], ..FftShown::default() };
+    // 1 / 10 / 100 / 1000 mV per ampere = 1000 / 100 / 10 / 1 A per volt
+    for (option, ampere) in [(2, "68.2"), (3, "48.2"), (4, "28.2"), (5, "8.2")] {
+        let probe = [Probe::X1, Probe::of_option(option)];
+        let l =
+            LabelInputs::new(&shown, probe, &fft).and_then(|i| screen::fft_label_of(&i)).unwrap();
+        let [mut a, mut b, mut q] = [(); 3].map(|()| std::string::String::new());
+        l.body_line(0, &mut a).unwrap();
+        l.body_line(1, &mut b).unwrap();
+        l.query(&mut q).unwrap();
+        assert!(a.ends_with(" 8.2dBV"), "{a}");
+        assert!(b.ends_with(&std::format!(" {ampere}dBA")), "probe option {option}: {b}");
+        assert!(q.contains(" peak_db 8.2 peak_unit dBV peak2_hz "), "{q}");
+        assert!(q.ends_with(&std::format!(" peak2_db {ampere} peak2_unit dBA")), "{q}");
+    }
+}
+
 fn view_with<'a>(
     o: &'a Own,
     fft_cfg: Option<fpgamap::fft::Fft>,
@@ -1129,8 +1163,7 @@ fn bands_without_text_rows_format_no_values() {
     time.menu.set(menu::Setting::CursorType, 3);
     let fft = Some(Fft { on: true, ..Fft::default() });
     let mut refs = refs::RefShown::new();
-    (refs.mask, refs.info[0]) =
-        (0b0001, Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }));
+    refs.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
     check_formats_only_text_bands("fft + time cursors + refs", &view_with(&time, fft, refs));
 }
 
@@ -1142,11 +1175,8 @@ fn bands_without_text_rows_format_no_values() {
 fn readout_box_range_text_and_ref_lines_share_no_pixel() {
     let fft = fpgamap::fft::Fft { on: true, ..Default::default() };
     let mut two = refs::RefShown::new();
-    two.mask = 0b0101;
-    (two.info[0], two.info[2]) = (
-        Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }),
-        Some(fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 }),
-    );
+    two.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+    two.set_shown(2, fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
     let mut missing = refs::RefShown::new();
     missing.not_shown(1, refs::Missing::Empty);
     let blank = render(|_| {});
@@ -1194,7 +1224,7 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
                         c,
                         kind,
                         &screen::cursor_scale(user, &o.shown),
-                        false,
+                        cursor::Place::Left,
                         None,
                     );
                     let boxp: std::collections::BTreeSet<(usize, usize)> = area
@@ -1240,7 +1270,8 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
 }
 
 /// Time cursors whose active line is inside the box's top-left columns dodge
-/// the readout box to the top right (`cursor::readout_dodges`); a label block may sit there: the FFT label (rows 33..56),
+/// the readout box to the top right (`cursor::readout_place`); a label block may sit there: the FFT
+/// label (rows 33..56),
 /// the FFT label of a CH1+CH2 view with both spectra (three lines, rows 33..68) or the Math label (one line, rows
 /// 33..44), so the dodged box must start right below the block's last row (`fft_label::last_row`). For every active
 /// choice (A / B / both) x label (none / FFT / FFT both spectra / Math) x (no / two) REF lines: the dodged box (the area
@@ -1258,11 +1289,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
         Math,
     }
     let mut two = refs::RefShown::new();
-    two.mask = 0b0101;
-    (two.info[0], two.info[2]) = (
-        Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }),
-        Some(fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 }),
-    );
+    two.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
+    two.set_shown(2, fpgamap::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
     let blank = render(|_| {});
     let ink = |img: &Image| -> std::collections::BTreeSet<(usize, usize)> {
         (0..HEIGHT)
@@ -1291,13 +1319,15 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
             let lanes = [(100, -64), (200, -128)]
                 .map(|(bin, code)| (case == Label::FftBoth).then_some(Peak { bin, code }));
             let fft_on = matches!(case, Label::Fft | Label::FftBoth);
-            // both lines inside the top-left box columns (an inactive line outside them does not dodge: see readout_dodges)
+            // both lines inside the top-left box columns (an inactive line outside them does not
+            // dodge: see readout_place)
             o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
             let (c, user) = (&o.cursors, &o.menu.user);
             let scale = screen::cursor_scale(user, &o.shown);
             let kind = cursor::Kind::Time;
             assert!(
-                cursor::readout_dodges(c, kind, &scale, cursor::Active::from_menu(&o.menu.user)),
+                cursor::readout_place(c, kind, &scale, cursor::Active::from_menu(&o.menu.user))
+                    == cursor::Place::Right,
                 "active {active}: the test case must dodge"
             );
             let label = label_of(
@@ -1332,7 +1362,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 .filter(|&(x, _)| x >= 160)
                 .collect();
                 let refl = ink(&render(|f| main_screen::ref_info(f, refs, ref_top)));
-                let area = cursor::readout_area(c, kind, &scale, true, last_row).unwrap();
+                let area =
+                    cursor::readout_area(c, kind, &scale, cursor::Place::Right, last_row).unwrap();
                 let boxp = rect(area);
                 let ctx = std::format!(
                     "active {active} {case:?} refs {}",
@@ -1394,7 +1425,8 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                         "{ctx}: the label ink ends on the block's last row"
                     );
                     // the old placement (top of the trace area) hits the label block: what this test exists to catch
-                    let old = cursor::readout_area(c, kind, &scale, true, None).unwrap();
+                    let old =
+                        cursor::readout_area(c, kind, &scale, cursor::Place::Right, None).unwrap();
                     assert!(
                         !block.is_disjoint(&rect(old)),
                         "{ctx}: the old placement must overlap the label block"
@@ -1747,7 +1779,7 @@ fn band_count_status_only_scope() {
     // note line set / cleared
     let mut o = own();
     let before = drawn(&plain(&o));
-    o.note.no_signal(0);
+    o.note.show(0, crate::note::Message::NoSignal);
     let with_note = drawn(&plain(&o));
     counts[7] = screen::dirty(&before, &with_note).count_ones();
     counts[8] = screen::dirty(&with_note, &before).count_ones();
@@ -1790,7 +1822,6 @@ fn page_test_screen_beats_mode() {
 #[test]
 fn overlay_about_beats_image() {
     use crate::fpga_image::ImageNote;
-    use screen::OverlayKind;
     let note = ImageNote {
         missing: true,
         ready: 0,
@@ -1801,15 +1832,21 @@ fn overlay_about_beats_image() {
     };
     let about =
         || about::About { model: "m", serial: "s", firmware: "f", image_id: 1, v3: None, on_ms: 7 };
-    let k = screen::overlay_kind(true, || panic!("image asked while About is open"));
-    assert_eq!((k, k.code()), (OverlayKind::About, 1));
-    assert_eq!(k.overlay(about), Overlay::About(about()));
-    let k = screen::overlay_kind(false, || Some(note));
-    assert_eq!((k, k.code()), (OverlayKind::Image(note), 2));
-    assert_eq!(k.overlay(|| panic!("About built for the image panel")), Overlay::Image(note));
-    let k = screen::overlay_kind(false, || None);
-    assert_eq!((k, k.code()), (OverlayKind::None, 0));
-    assert_eq!(k.overlay(|| panic!("About built for no panel")), Overlay::None);
+    let k = screen::overlay_choice(true, || panic!("image asked while About is open"));
+    assert_eq!((k, k.code()), (Overlay::About(()), 1));
+    assert_eq!(k.map(|()| about()), Overlay::About(about()));
+    let k = screen::overlay_choice(false, || Some(note));
+    assert_eq!((k, k.code()), (Overlay::Image(note), 2));
+    assert_eq!(
+        k.map(|()| -> about::About<'_> { panic!("About built for the image panel") }),
+        Overlay::Image(note)
+    );
+    let k = screen::overlay_choice(false, || None);
+    assert_eq!((k, k.code()), (Overlay::None, 0));
+    assert_eq!(
+        k.map(|()| -> about::About<'_> { panic!("About built for no panel") }),
+        Overlay::None
+    );
 }
 
 /// `Drawn` holds change keys, not the values of the analysis views: its size is what `Drawn::update` holds twice on its fw stack

@@ -1,7 +1,7 @@
 //! USB mass storage = the SPI0 flash as one raw disk in the layout of the original firmware's
 //! drive: block n = flash address n x 4096, no offset; FatFs drive `1:`. Every LBA is range-checked
 //! and a block equal to the flash content is not rewritten.
-//! SCSI over Bulk-Only (usbd-storage), one LUN, 2048 blocks of 4096 B = 8 MB.
+//! SCSI over Bulk-Only (usbmsc), one LUN, 2048 blocks of 4096 B = 8 MB.
 
 use crate::gpio::PortA;
 use crate::spi_flash::{CAPACITY, SECTOR_SIZE, SpiFlash};
@@ -9,10 +9,10 @@ use usb_device::UsbError;
 use usb_device::bus::UsbBus;
 #[cfg(feature = "table-guard")]
 use usb_device::device::UsbDeviceState;
-use usbd_storage::subclass::Command;
-use usbd_storage::subclass::scsi::{Scsi, ScsiCommand};
-use usbd_storage::transport::TransportError;
-use usbd_storage::transport::bbb::{BulkOnly, BulkOnlyError};
+use usbmsc::subclass::Command;
+use usbmsc::subclass::scsi::{Scsi, ScsiCommand};
+use usbmsc::transport::TransportError;
+use usbmsc::transport::bbb::{BulkOnly, BulkOnlyError};
 
 pub const BLOCK_SIZE: u32 = SECTOR_SIZE as u32;
 pub const BLOCK_COUNT: u32 = CAPACITY / BLOCK_SIZE;
@@ -74,37 +74,10 @@ pub const INQUIRY: [u8; 36] = [
     b'0', b'.', b'1', b' ', // revision (4)
 ];
 
-/// The stale-mount rule's state and the counters of `STAT?` (app only, like the TABLE.BIN guard:
-/// the bootloader's rescue drive has no firmware save that could go stale).
 #[cfg(feature = "table-guard")]
-#[derive(Default)]
-pub struct Mount {
-    guard: sessionguard::SessionGuard,
-    /// PREVENT ALLOW MEDIUM REMOVAL commands with prevent = 1 / 0 seen, USB Suspend entries.
-    pub prevent: u32,
-    pub allow: u32,
-    pub suspend: u32,
-    /// PC WRITE commands refused because the mount is stale.
-    pub refused: u32,
-    /// SCSI opcode of the command that took the last one-shot UNIT ATTENTION (0 = none yet).
-    pub ua_opcode: u8,
-    /// The bus was in Suspend at the last `bus_state` (edge detection).
-    suspended: bool,
-    /// Drive address where the mounted volume's data area starts (BPB), 0 = not read yet.
-    data_start: u32,
-}
-
+mod mount;
 #[cfg(feature = "table-guard")]
-impl Mount {
-    #[inline]
-    pub fn session(&self) -> bool {
-        self.guard.session()
-    }
-    #[inline]
-    pub fn stale(&self) -> bool {
-        self.guard.stale()
-    }
-}
+pub use mount::Mount;
 
 /// `Drive::pending` bits for `Disk::after_access`.
 pub const CHANGED: u8 = 1;
@@ -132,8 +105,8 @@ pub struct Disk<'b> {
     /// Counters for the CDC `STAT?` line. `blocks_written` counts every block whose flash write
     /// began, a failed one too (`errors` counts that as well): the drive has changed. The rescue
     /// drive counts good writes only.
-    pub blocks_written: u32,
-    pub blocks_skipped: u32,
+    blocks_written: u32,
+    blocks_skipped: u32,
     pub errors: u32,
     /// `blocks_written` as `take_host_write` last saw it.
     written_seen: u32,
@@ -312,6 +285,24 @@ impl<'b> Disk<'b> {
         let allowed = self.mount.guard.write_allowed();
         self.mount.refused += u32::from(!allowed);
         allowed
+    }
+
+    /// Host block writes so far (see the field).
+    #[inline]
+    pub fn blocks_written(&self) -> u32 {
+        self.blocks_written
+    }
+
+    /// Host block writes that found the flash equal and wrote nothing.
+    #[inline]
+    pub fn blocks_skipped(&self) -> u32 {
+        self.blocks_skipped
+    }
+
+    /// Test double of a PC write that changed one flash block.
+    #[cfg(feature = "test-support")]
+    pub fn count_host_write(&mut self) {
+        self.blocks_written += 1;
     }
 
     /// The USB host changed a flash block since the last call (a copy onto the drive): true once.
@@ -545,25 +536,12 @@ impl<'b> Disk<'b> {
 
     /// The data for the host does not fit the length or the direction it announced: the command
     /// ends with an error, so the host goes on and the drive is free.
-    #[cfg(feature = "table-guard")]
     fn unfit<B: UsbBus>(
         &mut self,
         cmd: ScsiCmd<'_, '_, B>,
         _: TransportError<BulkOnlyError>,
     ) -> CmdResult {
         self.fail(cmd, SENSE_INVALID_FIELD)
-    }
-
-    /// The bootloader's rescue drive gives no answer then (its image stays as it is): the host's
-    /// reset ends the command.
-    #[cfg(not(feature = "table-guard"))]
-    #[inline(always)]
-    fn unfit<B: UsbBus>(
-        &mut self,
-        _: ScsiCmd<'_, '_, B>,
-        error: TransportError<BulkOnlyError>,
-    ) -> CmdResult {
-        Err(error)
     }
 
     /// READ(10/16): one block per call from flash to the host.
@@ -638,6 +616,10 @@ impl<'b> Disk<'b> {
                 }
                 Err(error) => return Err(error),
             };
+            // the host announced less data than its blocks need: the cut block is not written
+            if count == 0 && cmd.host_data_complete() {
+                return self.fail(cmd, SENSE_INVALID_FIELD);
+            }
             self.done += count as u32;
             if count > 0 && self.done.is_multiple_of(BLOCK_SIZE) {
                 let address = (lba + self.done / BLOCK_SIZE - 1) * BLOCK_SIZE;
@@ -652,7 +634,7 @@ impl<'b> Disk<'b> {
                     Ok(true) => self.blocks_skipped += 1,
                     Ok(false) => {
                         // write_sector reads the sector back (FlashError::Verify on a mismatch).
-                        if flash.write_sector(port, address, &self.block[..], kick).is_err() {
+                        if flash.write_sector(port, address, self.block, kick).is_err() {
                             return self.fail(cmd, SENSE_WRITE_ERROR);
                         }
                         self.blocks_written += 1;
@@ -695,7 +677,7 @@ impl<'b> Disk<'b> {
                 }
                 // before the write: a failed one has erased the sector
                 self.blocks_written += 1;
-                if flash.write_sector(port, address, &self.block[..], kick).is_err() {
+                if flash.write_sector(port, address, self.block, kick).is_err() {
                     return Err(SENSE_WRITE_ERROR);
                 }
             }

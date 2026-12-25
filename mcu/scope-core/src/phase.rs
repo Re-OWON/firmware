@@ -1,5 +1,5 @@
-//! The capture-phase store key and its verdict, defined once: settings stores the key with the phase and
-//! answers the verdict, fpgamap's phase choice reads it, the fw hands one to the other.
+//! The capture phase as it is stored, its key and the verdict on it, defined once: fpgamap's scan makes the
+//! record, settings stores it and answers the verdict, the fw hands one to the other.
 
 /// The FPGA configuration a capture phase was scanned on: image id (0xBE), build (0x06) and image kind (0x05). One
 /// image id covers every build of a register map, so the id alone would reuse a phase across two different builds.
@@ -8,6 +8,14 @@ pub struct PhaseKey {
     pub image: u16,
     pub build: u16,
     pub kind: u16,
+}
+
+/// A capture phase (0 to period - 1) with the configuration it was scanned on: what a clean scan
+/// gives and the settings store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CapPhase {
+    pub key: PhaseKey,
+    pub phase: u8,
 }
 
 /// The stored phase for the loaded configuration's key (settings::stored_phase_for).

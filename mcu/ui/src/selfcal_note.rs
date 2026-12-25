@@ -48,7 +48,7 @@ pub fn console_tag(menu: &Menu, line: &Note) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::note::SettingsFallback;
+    use crate::note::{Message, SettingsFallback};
 
     /// The start of a run as the firmware shows it.
     fn start(menu: &mut Menu) {
@@ -58,7 +58,7 @@ mod tests {
     /// The end of a run as the firmware shows it: item box free, result on the note line.
     fn end(menu: &mut Menu, line: &mut Note, end: SelfCalNote) -> bool {
         menu.clear_note(Act::SelfCal);
-        line.selfcal_result(0, end)
+        line.show(0, Message::SelfCal(end))
     }
 
     /// Host scripts read these words: they stay as they are, byte for byte.
@@ -103,7 +103,7 @@ mod tests {
     fn console_tag_with_notes_of_others() {
         let (mut menu, mut line) = (Menu::new(), Note::new());
         start(&mut menu);
-        line.settings_fallback(0, SettingsFallback::Damaged);
+        line.show(0, Message::Settings(SettingsFallback::Damaged));
         assert_eq!(console_tag(&menu, &line), "Running", "the item box comes first");
         menu.clear_note(Act::Hold);
         assert_eq!(console_tag(&menu, &line), "Running", "only its own item clears it");

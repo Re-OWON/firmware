@@ -1,6 +1,5 @@
 //! FPGA image state, boot wait, lost PLL lock, About page.
 use crate::pass::acq::image_loaded_start;
-use crate::pass::notes::note_show;
 use crate::pass::selfcal::{CancelCause, selfcal_cancel};
 use crate::pass::shadow::{scan_gate_now, scan_preempt};
 use crate::pass::state::{About, AcqState, FileState, Pending, PowerState, Time, UiState};
@@ -8,6 +7,7 @@ use crate::{Hw, acquire, clock, fpga_reload, instrument};
 use app::scangate::ScanEntry;
 use fpgamap::image::{Reloaded, Target};
 use fpgamap::lock::{LockAction, read_lock_lost};
+use ui::note::Message;
 
 /// What follows the reload sequence: the image that answers is read, which sets the write gate of
 /// the bus, and the
@@ -17,14 +17,14 @@ use fpgamap::lock::{LockAction, read_lock_lost};
 /// its own check.
 #[inline(never)]
 pub(crate) fn after_reload(
-    fpga: &mut crate::Fpga,
-    dmm: &mut crate::dmm_link::DmmLink,
+    hw: &mut Hw,
     acq: &mut AcqState,
     ui: &mut UiState,
     files: &mut FileState,
     reloaded: fpgamap::image::Reloaded,
-    ms: u32,
 ) -> acquire::Outcome {
+    let ms = hw.uptime.ms() as u32;
+    let Hw { fpga, dmm, .. } = &mut *hw;
     let fresh = reloaded == fpgamap::image::Reloaded::Loaded;
     if fresh {
         load_image(&mut ui.image, &mut ui.redraw, fpga); // image state once per image load
@@ -53,7 +53,7 @@ pub(crate) fn after_reload(
     // bar of a running file save is written again on the next pass.
     ui.redraw.request();
     ui.progress_bar = crate::display::ProgressBar::new();
-    image_loaded_start(acq, &mut files.ref_io, fpga, fresh)
+    image_loaded_start(hw, acq, ui, &mut files.ref_io, fresh)
 }
 
 /// The one reload of the running app: ends what runs on the loaded image, loads the image of
@@ -76,6 +76,7 @@ pub(crate) fn reload_image(
     // before the restart
     selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
     // a sleep-current test ends on the image it runs on (its row goes back to 0, "ABORTED")
+    #[cfg(feature = "debug-cmds")]
     if ui.sleeptest.active() {
         crate::pass::timers::sleeptest_pass(ui, hw.uptime.ms() as u32, &mut hw.fpga, true);
     }
@@ -87,8 +88,7 @@ pub(crate) fn reload_image(
         target,
         &mut Time::new(hw.clock, &hw.uptime).kick(),
     );
-    let outcome =
-        after_reload(&mut hw.fpga, &mut hw.dmm, acq, ui, files, reloaded, hw.uptime.ms() as u32);
+    let outcome = after_reload(hw, acq, ui, files, reloaded);
     (reloaded, outcome)
 }
 
@@ -121,7 +121,7 @@ pub(crate) fn image_note(image: &fpgamap::image::Loaded) -> Option<ui::fpga_imag
         fpgamap::image::ImageState::Mismatch => false,
         fpgamap::image::ImageState::Missing => true,
     };
-    let (id, map_rev) = image.id_rev();
+    let fpgamap::image::ImageId { id, map_rev } = image.id_rev();
     Some(ui::fpga_image::ImageNote {
         missing,
         ready: image.ready_word(),
@@ -138,16 +138,16 @@ pub(crate) fn pass_overlay(
     about: &About,
     image: &fpgamap::image::Loaded,
     menu: &ui::menu::Menu,
-) -> ui::screen::Overlay<'static> {
-    ui::screen::overlay_kind(about.open, || image_note(image))
-        .overlay(|| about_input(about, menu.on_ms()))
+) -> ui::screen::Overlay<ui::about::About<'static>> {
+    ui::screen::overlay_choice(about.open, || image_note(image))
+        .map(|()| about_input(about, menu.on_ms()))
 }
 
 /// The panel of `pass_overlay` as the `SETUP2?` code: 0 none, 1 About, 2 image mismatch.
 // Cold (console): own section.
 #[inline(never)]
 pub(crate) fn overlay_code(about: &About, image: &fpgamap::image::Loaded) -> u8 {
-    ui::screen::overlay_kind(about.open, || image_note(image)).code()
+    ui::screen::overlay_choice(about.open, || image_note(image)).code()
 }
 
 /// Bound of the boot wait for 0x49 = 1 (the power-on configuration of the image at SPI1 offset 0).
@@ -195,10 +195,10 @@ pub(crate) fn lock_poll(
             let (reloaded, _) = reload_image(hw, acq, ui, files, Target::A);
             // no reload: the next poll reports; no image: the image panel
             if reloaded == Reloaded::Loaded {
-                note_show(&mut ui.note, |n| n.fpga_restarted(ms, generator_on));
+                ui.note.show(ms, Message::FpgaRestarted { generator_was_on: generator_on });
             }
         }
-        LockAction::Report => note_show(&mut ui.note, |n| n.fpga_clock_fault(ms)),
+        LockAction::Report => _ = ui.note.show(ms, Message::FpgaClockFault),
     }
 }
 
@@ -206,7 +206,7 @@ pub(crate) fn lock_poll(
 // Cold (image load): own section.
 #[inline(never)]
 pub(crate) fn image_features(acq: &mut crate::pass::state::AcqState) {
-    acq.acquire.fw.modrun.image_loaded();
+    acq.acquire.fw.generator.modrun.image_loaded();
 }
 
 /// About page: open it; the FPGA rows are read now (0xBE image ID; interface v3: map_rev 0x04, build 0x06).

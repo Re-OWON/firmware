@@ -12,7 +12,7 @@ use crate::channel::ChannelId;
 use crate::decode_menu::PackedOptions;
 use crate::fe::{Channel, Coupling};
 
-use crate::window::{Render, TakenRecord, Window};
+use crate::window::{Render, Samples, TakenRecord, Window};
 
 use crate::acquire::RecordView;
 use crate::user::{ACQ_LP_MAX, SEG_CHOICE_MAX};
@@ -20,11 +20,7 @@ use crate::user::{ACQ_LP_MAX, SEG_CHOICE_MAX};
 use crate::acq::Sweep;
 
 /// Instrument state as the user sets it (the subset the first trace needs).
-#[derive(Clone, Copy, Debug, Eq, Hash)]
-#[expect(
-    clippy::derived_hash_with_manual_eq,
-    reason = "Hash is derived over all fields; the manual PartialEq (kept out of line, see its doc) compares the same fields, destructured so a new field does not compile until it is compared"
-)]
+#[derive(Clone, Copy, Debug, Eq)]
 pub struct Setup {
     pub ch: [Channel; 2],
     pub bw_limit: [bool; 2],
@@ -110,7 +106,7 @@ impl PartialEq for Setup {
 
 /// `Setup::rec_split`: an optional split in 4 bytes (i32::MIN = none; Option<i32> takes 8,
 /// which the 56 B budget does not hold).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecSplit(i32);
 
 impl RecSplit {
@@ -168,7 +164,7 @@ impl Default for Setup {
 
 /// Two small acquisition choices of `Setup` in one byte (`AcqState` and `Drawn` hold seven copies
 /// of a Setup): the Segments choice in the low three bits, the low-pass above them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegLp(u8);
 
 impl SegLp {
@@ -223,13 +219,31 @@ impl Setup {
         }
     }
 
+    /// `acq` with the centred record (split 0), and `roll`: enough for a rule that asks for the
+    /// size or the segments of the record, and without the search for the split.
+    #[inline(never)] // one copy for `acq` and the rules
+    fn centred_acq(&self) -> (Acq, bool) {
+        let a = self.base_acq();
+        let roll = a.roll(self.sweep, self.xy);
+        (Acq { seg_choice: if roll { 0 } else { self.seg_lp.segments() }, ..a }, roll)
+    }
+
+    /// The record is a sequence of segments (`AcqDerived::segments` > 1).
+    fn segmented(&self) -> bool {
+        self.centred_acq().0.derive().segments() > 1
+    }
+
+    /// This setup without the split of a held record (`rec_split`), as the user setup has it.
+    #[must_use]
+    pub fn without_rec_split(&self) -> Setup {
+        Setup { rec_split: RecSplit::NONE, ..*self }
+    }
+
     /// The acquisition setting, with the record's pre/post split (the one place it is set): the held
     /// record's (`rec_split`), else the split of h_pos_ps (`Window::split_for`: 0 inside today's pan range); a roll
     /// ignores h_pos (split 0) and the segments choice (a roll is one scan record).
     pub fn acq(&self) -> Acq {
-        let a = self.base_acq();
-        let roll = a.roll(self.sweep, self.xy);
-        let a = Acq { seg_choice: if roll { 0 } else { self.seg_lp.segments() }, ..a };
+        let (a, roll) = self.centred_acq();
         let split = match self.rec_split.get() {
             Some(e) => e,
             None if roll => 0,
@@ -314,8 +328,8 @@ pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
 /// store) keeps running the same way: a stop request would cut the record in flight, so a
 /// screenshot never cuts a deep record.
 pub fn shot_stops(setup: &Setup) -> bool {
-    let acq = setup.acq();
-    !setup.roll() && !acq.derive().deep()
+    let (acq, roll) = setup.centred_acq();
+    !roll && !acq.derive().deep()
 }
 
 /// The written part of a taken record (one classifier for the display, the SCPI screen read-out, the
@@ -325,9 +339,9 @@ pub enum Partial {
     /// A roll record (running or held, roll review): written in its last `Acq::roll_filled(take_len)`
     /// samples (`take_len` = TAKE_LEN), the samples before are stale data of an earlier fill.
     Roll { take_len: u16 },
-    /// A record that can be cut (`Acq::may_be_cut`): written in these samples [lo, hi) (`TakenRecord::samples`).
+    /// A record that can be cut (`Acq::may_be_cut`): written in these samples (`TakenRecord::samples`).
     /// `triggered` = false: its window counts from the end of the record (`Acq::zero`).
-    Cut { lo: i32, hi: i32, triggered: bool },
+    Cut { samples: Samples, triggered: bool },
     /// Every other record: all of it (no register read).
     Whole,
 }
@@ -341,7 +355,8 @@ impl Partial {
         } else if acq.may_be_cut() {
             let r = read();
             let (lo, hi) = r.samples(acq);
-            Partial::Cut { lo, hi, triggered: r.triggered }
+            let samples = Samples::within(lo, hi, acq.depth.samples());
+            Partial::Cut { samples, triggered: r.triggered }
         } else {
             Partial::Whole
         }
@@ -365,7 +380,7 @@ impl Partial {
         }
         match self {
             Partial::Roll { take_len } => (win.roll_miss(acq, take_len), 0),
-            Partial::Cut { lo, hi, .. } => win.cut_mask((lo, hi)),
+            Partial::Cut { samples, .. } => win.cut_mask(samples),
             Partial::Whole => (0, 0),
         }
     }
@@ -374,22 +389,19 @@ impl Partial {
     /// alignment).
     #[inline(never)]
     pub fn mask_at(self, acq: &Acq, win: &Window, skip: u16) -> (u32, u32) {
-        let (lo, hi) = self.samples(acq);
-        win.interp_mask((lo as i32, hi as i32), skip)
+        win.interp_mask(self.samples(acq), skip)
     }
 
     /// The written samples [lo, hi) of the record of `acq` (0 .. depth): a roll record = its last
-    /// `Acq::roll_filled` samples, a cut deep record = `window::cut_samples` clamped to the record (a complete one =
-    /// all of it), a whole record = all of it. The same rule as take::Plan::set_partial.
-    pub fn samples(self, acq: &Acq) -> (u32, u32) {
+    /// `Acq::roll_filled` samples, a cut deep record = its `Samples` (a complete one = all of it), a whole record = all of it. The same rule as take::Plan::set_partial.
+    pub fn samples(self, acq: &Acq) -> Samples {
         let depth = acq.depth.samples();
         match self {
-            Partial::Roll { take_len } => (depth - acq.roll_filled(take_len).min(depth), depth),
-            Partial::Cut { lo, hi, .. } => {
-                let hi = hi.clamp(0, depth as i32);
-                (lo.clamp(0, hi) as u32, hi as u32)
+            Partial::Roll { take_len } => {
+                Samples { lo: depth - acq.roll_filled(take_len).min(depth), hi: depth }
             }
-            Partial::Whole => (0, depth),
+            Partial::Cut { samples, .. } => samples,
+            Partial::Whole => Samples::whole(depth),
         }
     }
 }
@@ -407,13 +419,8 @@ pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usi
         Partial::Roll { take_len } if !rec.stopped => {
             (display_window(setup, rec).screen_skip(&setup.acq(), take_len, points), 0)
         }
-        Partial::Cut { lo, hi, .. } => {
-            let acq = setup.acq();
-            if part.samples(&acq) == (0, acq.depth.samples()) {
-                (0, 0)
-            } else {
-                display_window(setup, rec).screen_cut((lo, hi), points)
-            }
+        Partial::Cut { samples, .. } if samples != Samples::whole(setup.depth.samples()) => {
+            display_window(setup, rec).screen_cut(samples, points)
         }
         _ => (0, 0),
     }
@@ -424,7 +431,7 @@ pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usi
 /// fills every segment, then holds, status [0] stopped = 1). Its finished state is the finished-Single hold
 /// (`fpgamap::start::held`; RUN/STOP re-arms), and the hold modes feed a record generation once (`hold::Feed::single`).
 pub fn stops_by_itself(setup: &Setup) -> bool {
-    setup.sweep == Sweep::Single || setup.acq().derive().segments() > 1
+    setup.sweep == Sweep::Single || setup.segmented()
 }
 
 /// The hold modes feed one record generation once (`hold::Feed::single`): a Single record, and a held
@@ -438,7 +445,7 @@ pub fn fed_once(setup: &Setup, held: bool) -> bool {
 /// A held segmented record: its record generations are the stepped segments (playback), each shown alone
 /// (`hold::Feed::stepped`): Persist / Envelope restart on a segment change, also on a RUN/STOP-held sequence.
 pub fn stepped(setup: &Setup, held: bool) -> bool {
-    held && setup.acq().derive().segments() > 1
+    held && setup.segmented()
 }
 
 /// The record in flight is abandoned at a stop: slot mode with a triggered (non-roll) run. A
@@ -669,7 +676,7 @@ mod tests {
     #[test]
     fn persist_over_stepped_segments() {
         use crate::chan_math::LaneOwner;
-        use crate::hold::{Feed, Hold, HoldMode, setup_key};
+        use crate::hold::{Feed, Hold, HoldMode};
         use crate::spans::{EMPTY, SPAN_COLS, Span};
         let s = Setup { sweep: Sweep::Normal, seg_lp: SegLp::of_segments(3), ..Setup::default() };
         assert_eq!(s.acq().derive().segments(), 8);
@@ -679,7 +686,7 @@ mod tests {
             let mut fr = [[EMPTY; SPAN_COLS]; 2];
             fr[0] = [Span { top: y, bottom: y }; SPAN_COLS];
             let feed = Feed {
-                key: setup_key(&s),
+                setup: &s,
                 gen,
                 stopped,
                 single: fed_once(&s, held),

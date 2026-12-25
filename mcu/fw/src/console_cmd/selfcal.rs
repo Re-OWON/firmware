@@ -19,9 +19,9 @@ pub(super) fn console_selfcal(
     let Pass { ms, .. } = t;
     match cmd {
         #[cfg(feature = "debug-deep")]
-        SelfcalCmd::SelfCalClear => selfcal_clear(out, hw, acq, ui, files, ms),
-        SelfcalCmd::SelfCalQuery(None) => selfcal_query(out, acq, ui, files),
-        SelfcalCmd::SelfCalQuery(Some((ch, end))) => {
+        SelfcalCmd::Clear => selfcal_clear(out, hw, acq, ui, files, ms),
+        SelfcalCmd::Query(None) => selfcal_query(out, acq, ui, files),
+        SelfcalCmd::Query(Some((ch, end))) => {
             // The correction in force: the running model's, else the applied one (the stored one, or
             // a console SCAL SET override in RAM).
             selfcal_end_reply(
@@ -32,7 +32,7 @@ pub(super) fn console_selfcal(
                 end,
             );
         }
-        SelfcalCmd::SelfCalSet { ch, range, end, code } => {
+        SelfcalCmd::Set { ch, range, end, code } => {
             // RAM only: saver.saved.selfcal (what the saver writes) stays, so no store write follows.
             let cell = fpgamap::selfcal::CellAt { ch, range, cell: end };
             if acq.app.selfcal().active() {
@@ -295,14 +295,17 @@ fn phase_scan_reply(
         out.say(console::reply::record::err("PHASE SCAN", &super::scan_busy_text(busy)));
     } else {
         scan_preempt(&mut hw.fpga, &mut acq.shadow, &mut acq.shadow_loop);
-        acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scanned)
+        acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scan)
         // before the restart
         selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
         let (app, mut ports) = acq.app_view(&mut hw.fpga);
         let outcome = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
         match outcome {
             acquire::Outcome::Started => phase_reply(out, &acq.acquire),
-            acquire::Outcome::NoCal => out.say(console::reply::selfcal::phase_err(None)),
+            // ScanDue: only the start of a loaded image pauses before the scan (pass/acq.rs)
+            acquire::Outcome::NoCal | acquire::Outcome::ScanDue => {
+                out.say(console::reply::selfcal::phase_err(None));
+            }
             acquire::Outcome::NotClean { id, map_rev } => {
                 out.say(console::reply::selfcal::phase_err(Some((id, map_rev))));
             }

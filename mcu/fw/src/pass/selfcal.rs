@@ -1,11 +1,12 @@
 //! Self-cal run state and passes.
-use crate::pass::notes::{note_key_clears, note_show};
+use crate::pass::notes::note_key_clears;
 use crate::pass::state::{AcqState, UiState};
 use ui::selfcal_note::SelfCalNote;
 
 /// The run state lives in the app (app::selfcal); the fw keeps the hardware side (AppPorts), the
 /// stored correction (settings file) and the notes.
 pub(crate) use app::selfcal::SelfCalState;
+use ui::note::Message;
 
 /// A running self-cal, probe or gain measurement: busy, shows its bar, its passes are left out of the LOOP? maximum.
 impl crate::task::Task for SelfCalState {
@@ -83,7 +84,7 @@ pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Sa
     )
     .note()
     {
-        note_show(&mut ui.note, |n| n.selfcal_needed(ms));
+        ui.note.show(ms, Message::SelfCalNeeded);
     }
 }
 
@@ -93,7 +94,7 @@ pub(crate) fn selfcal_boot_note(ui: &mut UiState, saved: &crate::settings_io::Sa
 #[inline(never)]
 pub(crate) fn cal_boot_note(ui: &mut UiState, acq: &AcqState, ms: u32) {
     if acq.acquire.master().is_none() {
-        note_show(&mut ui.note, |n| n.cal_refused(ms));
+        ui.note.show(ms, Message::CalibrationBad);
     }
 }
 
@@ -120,13 +121,13 @@ pub(crate) fn boot_notes(
     table_state_set(acq, files.calib.table);
     selfcal_boot_note(ui, &saver.saved, ms);
     match files.calib.table {
-        settings::table::State::Differs => note_show(&mut ui.note, |n| n.table_changed(ms, false)),
-        settings::table::State::Missing => note_show(&mut ui.note, |n| n.table_changed(ms, true)),
+        settings::table::State::Differs => _ = ui.note.show(ms, Message::TableChanged),
+        settings::table::State::Missing => _ = ui.note.show(ms, Message::TableMissing),
         settings::table::State::Equal | settings::table::State::NoVolume => {}
     }
     // `Opened::fallback`: lost, other format, no drive, drive not usable; None when the saved settings loaded or the file is new
     if let Some(why) = saver.opened.fallback() {
-        note_show(&mut ui.note, |n| n.settings_fallback(ms, why));
+        ui.note.show(ms, Message::Settings(why));
     }
     cal_boot_note(ui, acq, ms);
 }
@@ -135,7 +136,5 @@ pub(crate) fn boot_notes(
 /// "Running" note goes. The short tag stays readable on the console SCAL line (`Note::tag`).
 pub(crate) fn selfcal_note(ui: &mut UiState, end: SelfCalNote) {
     ui.menu.clear_note(ui::menu::Act::SelfCal);
-    note_show(&mut ui.note, |n| {
-        n.selfcal_result(0, end);
-    });
+    ui.note.show(0, Message::SelfCal(end));
 }

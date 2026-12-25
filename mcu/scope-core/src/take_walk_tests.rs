@@ -110,7 +110,7 @@ impl Digest {
                 d.run(p, set);
             }
             // a full ring: only the last sample is missing (`Plan::one_short`)
-            d.run(p, |p| p.set_valid(0, c.depth - 1));
+            d.run(p, |p| p.set_valid(Samples::whole(c.depth - 1)));
         }
         d
     }

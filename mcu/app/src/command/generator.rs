@@ -73,9 +73,9 @@ impl App {
         Ok(())
     }
 
-    /// Console `GEN`: `gen_take`, then the generator write of what the screen then holds (`next` =
-    /// Bits keeps its shape: the screen has no kind for it). The registers written (None = off) or
-    /// why the write failed (the output is then off on the screen too, with its note); Err = a file
+    /// Console `GEN`: `gen_take`, then the generator write of what the screen then
+    /// holds. The registers written (None = off) or why the write failed (the output is then off on
+    /// the screen too, with its note); Err = a file
     /// load runs, nothing taken or written. Not a `Command`: its result is only for this caller.
     #[cfg_attr(target_os = "none", optimize(size))] // cold: a console command
     pub fn gen_console<P: Ports>(
@@ -84,11 +84,7 @@ impl App {
         next: Option<Gen>,
     ) -> Result<Result<Option<GenRegs>, GenError>, scpi::Error> {
         self.gen_take(ports, next)?;
-        let mut shown = self.gen.gen();
-        if let Some(Gen { shape: bits @ fpgamap::gen::Shape::Bits(_), .. }) = next {
-            // the screen state holds a sine for it; the output plays the pattern
-            shown.shape = bits;
-        }
+        let shown = self.gen.gen();
         let written = ports.set_gen(next.as_ref().map(|_| &shown));
         if let Err(why) = written {
             let _ = gen_result(&mut self.gen, &mut self.gen_ui, Err(why));
@@ -131,12 +127,14 @@ impl App {
             // the Type changed since the failed file selection's revert
             self.gen_ui.type_from_end();
         }
+        let ui_before = self.gen_ui;
         let result = match self.gen_ui.key(&mut self.gen, key) {
             GenEvent::Ignored => return false,
             GenEvent::Redraw => Ok(()),
             GenEvent::Changed | GenEvent::Output(_) => {
                 if load_gate(ports.arb_loading(), &before, &self.gen) == LoadGate::Refuse {
-                    *self.gen = before; // a file load runs: nothing written, the note says so
+                    // a file load runs: nothing written, the screen as before, the note says so
+                    (*self.gen, self.gen_ui) = (before, ui_before);
                     self.gen_ui.set_note(GenNote::Busy);
                     return true;
                 }

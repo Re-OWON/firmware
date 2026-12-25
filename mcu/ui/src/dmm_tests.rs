@@ -196,11 +196,11 @@ fn scope_keys_are_refused_with_a_note() {
         assert!(!crate::note::scope_key_refused(k), "{k:?}");
     }
     let mut n = crate::note::Note::new();
-    n.scope_key(0, Key::Ch1);
+    n.show(0, crate::note::Message::ScopeKey(Key::Ch1));
     assert_eq!(n.text(), Some("Scope key - Mode to the scope"));
     for k in [Key::Ch2, Key::Chan, Key::Hor, Key::Cursor] {
         let mut m = crate::note::Note::new();
-        m.scope_key(0, k);
+        m.show(0, crate::note::Message::ScopeKey(k));
         assert_eq!(m.text(), n.text(), "{k:?}: one refusal text for every scope key (UIC-D6)");
     }
     assert_eq!(n.tone(), crate::note::Tone::Hint);

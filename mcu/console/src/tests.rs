@@ -1,8 +1,10 @@
 //! Host tests: cargo test -p console --target x86_64-unknown-linux-gnu
 extern crate std;
 use super::*;
+#[cfg(feature = "debug-deep")]
+use fpgamap::take::DeferMode;
 #[cfg(feature = "debug-cmds")]
-use fpgamap::take::{DeferMode, FftSize, FftSource, FftTake};
+use fpgamap::take::{FftSize, FftSource, FftTake};
 use scope_core::fft::{Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::selfcal::Cell;
@@ -60,22 +62,15 @@ fn deep(cmd: &[u8]) -> bool {
     cmd.starts_with(b"SHOT? ") && cmd.len() > 6
 }
 
-fn no_stat(out: &mut Line) {
-    let _ = write!(out, "STAT test\r\n");
-}
-
 /// Feed one line (terminated by `end`) and return the action of its terminator; bytes before it must return None.
-fn line(c: &mut Console, text: &[u8], end: u8) -> Action<'static> {
+fn line(c: &mut Console, text: &[u8], end: u8) -> Action {
     for &b in text {
-        assert!(
-            matches!(c.feed(b, &no_stat), Action::None),
-            "byte before the end returned an action"
-        );
+        assert!(matches!(c.feed(b), Action::None), "byte before the end returned an action");
     }
-    c.feed(end, &no_stat)
+    c.feed(end)
 }
 
-impl ReplyText for Action<'_> {
+impl ReplyText for Action {
     fn write(self, out: &mut Line) {
         match self {
             Action::Reply(l) => out.say(l),
@@ -109,7 +104,7 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"BAT FORCE 0", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"BAT FORCE 9000", end), Action::Reply(_)));
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(line(&mut c, b"KEY?", end), Action::Device(DeviceCmd::Keys)));
+        assert!(matches!(line(&mut c, b"KEY?", end), Action::Device(DeviceCmd::Keypad)));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"DMA?", end), Action::Probe(ProbeCmd::DmaRead)));
         assert!(matches!(line(&mut c, b"UP?", end), Action::Device(DeviceCmd::Uptime)));
@@ -128,28 +123,28 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"LOOP NS?", end), Action::Loop(LoopCmd::Ns)));
         assert!(matches!(
             line(&mut c, b"RDUMP? 1 H", end),
-            Action::Record(RecordCmd::RecordDump { lane: 0, what: Dump::Header })
+            Action::Record(RecordCmd::Dump { lane: 0, what: Dump::Header })
         ));
         assert!(matches!(
             line(&mut c, b"RDUMP? 2 W", end),
-            Action::Record(RecordCmd::RecordDump { lane: 1, what: Dump::Written })
+            Action::Record(RecordCmd::Dump { lane: 1, what: Dump::Written })
         ));
         assert!(matches!(
             line(&mut c, b"RDUMP? 2 R 127", end),
-            Action::Record(RecordCmd::RecordDump { lane: 1, what: Dump::Record(127) })
+            Action::Record(RecordCmd::Dump { lane: 1, what: Dump::Record(127) })
         ));
         assert!(matches!(
             line(&mut c, b"RDUMP? 1 D 0", end),
-            Action::Record(RecordCmd::RecordDump { lane: 0, what: Dump::Display(0) })
+            Action::Record(RecordCmd::Dump { lane: 0, what: Dump::Display(0) })
         ));
         // deep-depth pages of a 32K / 64K record (128 codes each); 512 = past the 64K record
         assert!(matches!(
             line(&mut c, b"RDUMP? 1 R 255", end),
-            Action::Record(RecordCmd::RecordDump { lane: 0, what: Dump::Record(255) })
+            Action::Record(RecordCmd::Dump { lane: 0, what: Dump::Record(255) })
         ));
         assert!(matches!(
             line(&mut c, b"RDUMP? 1 R 511", end),
-            Action::Record(RecordCmd::RecordDump { lane: 0, what: Dump::Record(511) })
+            Action::Record(RecordCmd::Dump { lane: 0, what: Dump::Record(511) })
         ));
         for bad in [
             &b"RDUMP? 3 H"[..],
@@ -245,21 +240,15 @@ fn every_command_maps_to_its_action() {
         }
         assert!(matches!(line(&mut c, b"ACQ", end), Action::Keys(KeyCmd::Acquire(None))));
         #[cfg(feature = "debug-deep")]
-        assert!(matches!(
-            line(&mut c, b"SCAL CLEAR", end),
-            Action::Selfcal(SelfcalCmd::SelfCalClear)
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL?", end),
-            Action::Selfcal(SelfcalCmd::SelfCalQuery(None))
-        ));
+        assert!(matches!(line(&mut c, b"SCAL CLEAR", end), Action::Selfcal(SelfcalCmd::Clear)));
+        assert!(matches!(line(&mut c, b"SCAL?", end), Action::Selfcal(SelfcalCmd::Query(None))));
         assert!(matches!(
             line(&mut c, b"SCAL? 1 LO", end),
-            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((0, Cell::Lo))))
+            Action::Selfcal(SelfcalCmd::Query(Some((0, Cell::Lo))))
         ));
         assert!(matches!(
             line(&mut c, b"SCAL? 2 hi", end),
-            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((1, Cell::Hi))))
+            Action::Selfcal(SelfcalCmd::Query(Some((1, Cell::Hi))))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
@@ -327,47 +316,42 @@ fn every_command_maps_to_its_action() {
         // The 20 MHz limit cell (selfcal::BW_CELL = 2)
         assert!(matches!(
             line(&mut c, b"SCAL? 1 BW", end),
-            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((0, Cell::Bw))))
+            Action::Selfcal(SelfcalCmd::Query(Some((0, Cell::Bw))))
         ));
         // The ADC halves (selfcal::HALF_CELL = 3): query only
         assert!(matches!(
             line(&mut c, b"SCAL? 2 AD", end),
-            Action::Selfcal(SelfcalCmd::SelfCalQuery(Some((1, Cell::Half))))
+            Action::Selfcal(SelfcalCmd::Query(Some((1, Cell::Half))))
         ));
         assert!(!matches!(line(&mut c, b"SCAL SET 2 4 AD 1", end), Action::Selfcal(_)));
         assert!(matches!(
             line(&mut c, b"SCAL SET 2 4 bw -3", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 1, range: 4, end: Cell::Bw, code: -3 })
+            Action::Selfcal(SelfcalCmd::Set { ch: 1, range: 4, end: Cell::Bw, code: -3 })
         ));
         // SCAL SET <1|2> <range> <LO|HI> <code>
         assert!(matches!(
             line(&mut c, b"SCAL SET 1 9 HI -4", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: Cell::Hi, code: -4 })
+            Action::Selfcal(SelfcalCmd::Set { ch: 0, range: 9, end: Cell::Hi, code: -4 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 1 9 HI 4", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: Cell::Hi, code: 4 })
+            Action::Selfcal(SelfcalCmd::Set { ch: 0, range: 9, end: Cell::Hi, code: 4 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 1 9 HI +4", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: Cell::Hi, code: 4 })
+            Action::Selfcal(SelfcalCmd::Set { ch: 0, range: 9, end: Cell::Hi, code: 4 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 2 4 lo 0", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 1, range: 4, end: Cell::Lo, code: 0 })
+            Action::Selfcal(SelfcalCmd::Set { ch: 1, range: 4, end: Cell::Lo, code: 0 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 2 15 LO -4096", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet {
-                ch: 1,
-                range: 15,
-                end: Cell::Lo,
-                code: -4096
-            })
+            Action::Selfcal(SelfcalCmd::Set { ch: 1, range: 15, end: Cell::Lo, code: -4096 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL SET 1  9  HI  -0", end),
-            Action::Selfcal(SelfcalCmd::SelfCalSet { ch: 0, range: 9, end: Cell::Hi, code: 0 })
+            Action::Selfcal(SelfcalCmd::Set { ch: 0, range: 9, end: Cell::Hi, code: 0 })
         ));
         for bad in [
             &b"SCAL SET"[..],
@@ -480,60 +464,57 @@ fn every_command_maps_to_its_action() {
                 core::str::from_utf8(bad).unwrap()
             );
         }
-        assert!(matches!(
-            line(&mut c, b"SHADOW", end),
-            Action::Shadow(ShadowCmd::ShadowStart(None))
-        ));
+        assert!(matches!(line(&mut c, b"SHADOW", end), Action::Shadow(ShadowCmd::Start(None))));
         assert!(matches!(
             line(&mut c, b"SHADOW DEPTH 16384", end),
-            Action::Shadow(ShadowCmd::ShadowDepth(16384))
+            Action::Shadow(ShadowCmd::Depth(16384))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW DEPTH 0", end),
-            Action::Shadow(ShadowCmd::ShadowDepth(0))
+            Action::Shadow(ShadowCmd::Depth(0))
         ));
         assert!(matches!(line(&mut c, b"SHADOW DEPTH 8000", end), Action::Reply(_)));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 0", end),
-            Action::Shadow(ShadowCmd::ShadowDefer(DeferMode::Off))
+            Action::Shadow(ShadowCmd::Defer(DeferMode::Off))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 1", end),
-            Action::Shadow(ShadowCmd::ShadowDefer(DeferMode::Wanted))
+            Action::Shadow(ShadowCmd::Defer(DeferMode::Wanted))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW DEFER 2", end),
-            Action::Shadow(ShadowCmd::ShadowDefer(DeferMode::Overdue))
+            Action::Shadow(ShadowCmd::Defer(DeferMode::Overdue))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(line(&mut c, b"SHADOW DEFER 3", end), Action::Reply(_)));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW SPREAD 3000", end),
-            Action::Shadow(ShadowCmd::ShadowSpread(3000))
+            Action::Shadow(ShadowCmd::Spread(3000))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW SPREAD 12000", end),
-            Action::Shadow(ShadowCmd::ShadowSpread(12000))
+            Action::Shadow(ShadowCmd::Spread(12000))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW CHAIN", end),
-            Action::Shadow(ShadowCmd::ShadowChain(None))
+            Action::Shadow(ShadowCmd::Chain(None))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW CHAIN 0", end),
-            Action::Shadow(ShadowCmd::ShadowChain(Some(false)))
+            Action::Shadow(ShadowCmd::Chain(Some(false)))
         ));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW CHAIN 1", end),
-            Action::Shadow(ShadowCmd::ShadowChain(Some(true)))
+            Action::Shadow(ShadowCmd::Chain(Some(true)))
         ));
         for bad in [&b"SHADOW CHAIN 2"[..], b"SHADOW CHAIN x", b"SHADOW CHAIN "]
             .into_iter()
@@ -562,7 +543,7 @@ fn every_command_maps_to_its_action() {
         }
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 16 2 FLAT", end),
-            Action::Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+            Action::Shadow(ShadowCmd::Start(Some(FftRequest {
                 take: FftTake { size: FftSize::K16, source: FftSource::Ch2 },
                 window: Window::FlatTop,
                 raw: false
@@ -570,7 +551,7 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 8 1 HANN", end),
-            Action::Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+            Action::Shadow(ShadowCmd::Start(Some(FftRequest {
                 take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
                 window: Window::Hann,
                 raw: false
@@ -578,7 +559,7 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 8 2 RECT RAW", end),
-            Action::Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+            Action::Shadow(ShadowCmd::Start(Some(FftRequest {
                 take: FftTake { size: FftSize::K8, source: FftSource::Ch2 },
                 window: Window::Rect,
                 raw: true
@@ -586,16 +567,13 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP 0", end),
-            Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::Off))
+            Action::Shadow(ShadowCmd::Loop(ShadowLoop::Off))
         ));
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP 1", end),
-            Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(None)))
+            Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(None)))
         ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW LOOP?", end),
-            Action::Shadow(ShadowCmd::ShadowLoopQuery)
-        ));
+        assert!(matches!(line(&mut c, b"SHADOW LOOP?", end), Action::Shadow(ShadowCmd::LoopQuery)));
         assert!(matches!(line(&mut c, b"DECODE?", end), Action::Shadow(ShadowCmd::DecodeQuery)));
         assert!(matches!(line(&mut c, b"MASK?", end), Action::Shadow(ShadowCmd::MaskQuery)));
         #[cfg(feature = "debug-deep")]
@@ -603,13 +581,13 @@ fn every_command_maps_to_its_action() {
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP END", end),
-            Action::Shadow(ShadowCmd::ShadowLoopEnd)
+            Action::Shadow(ShadowCmd::LoopEnd)
         ));
         assert!(matches!(line(&mut c, b"SHADOW LOOP ENDX", end), Action::Reply(_)));
         #[cfg(feature = "debug-deep")]
         assert!(matches!(
             line(&mut c, b"SHADOW LOOP FFT 8 1 FLAT", end),
-            Action::Shadow(ShadowCmd::ShadowLoop(ShadowLoop::On(Some(FftRequest {
+            Action::Shadow(ShadowCmd::Loop(ShadowLoop::On(Some(FftRequest {
                 take: FftTake { size: FftSize::K8, source: FftSource::Ch1 },
                 window: Window::FlatTop,
                 raw: false
@@ -623,15 +601,12 @@ fn every_command_maps_to_its_action() {
                 core::str::from_utf8(bad)
             );
         }
-        assert!(matches!(line(&mut c, b"SHADOWR? 63", end), Action::Pages(PageCmd::ShadowRaw(63))));
-        assert!(matches!(
-            line(&mut c, b"SHADOWR? 127", end),
-            Action::Pages(PageCmd::ShadowRaw(127))
-        ));
+        assert!(matches!(line(&mut c, b"SHADOWR? 63", end), Action::Pages(PageCmd::Raw(63))));
+        assert!(matches!(line(&mut c, b"SHADOWR? 127", end), Action::Pages(PageCmd::Raw(127))));
         assert!(matches!(line(&mut c, b"SHADOWR? 128", end), Action::Reply(_)));
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 16 1 HANN RAW", end),
-            Action::Shadow(ShadowCmd::ShadowStart(Some(FftRequest {
+            Action::Shadow(ShadowCmd::Start(Some(FftRequest {
                 take: FftTake { size: FftSize::K16, source: FftSource::Ch1 },
                 window: Window::Hann,
                 raw: true
@@ -651,25 +626,22 @@ fn every_command_maps_to_its_action() {
                 core::str::from_utf8(bad)
             );
         }
-        assert!(matches!(line(&mut c, b"SHADOWF?", end), Action::Pages(PageCmd::ShadowFft(None))));
+        assert!(matches!(line(&mut c, b"SHADOWF?", end), Action::Pages(PageCmd::Spectrum(None))));
         assert!(matches!(
             line(&mut c, b"SHADOWF? 9", end),
-            Action::Pages(PageCmd::ShadowFft(Some(9)))
+            Action::Pages(PageCmd::Spectrum(Some(9)))
         ));
         assert!(matches!(line(&mut c, b"SHADOWF? 10", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"SHADOWC? 29", end),
-            Action::Pages(PageCmd::ShadowSeen(29))
-        ));
+        assert!(matches!(line(&mut c, b"SHADOWC? 29", end), Action::Pages(PageCmd::Seen(29))));
         assert!(matches!(line(&mut c, b"SHADOWC? 30", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"SHADOWC?", end), Action::Reply(_)));
         assert!(matches!(
             line(&mut c, b"RTAKE? 12 4", end),
-            Action::Record(RecordCmd::RecordTakes { lanes: [true, true], reps: 4 })
+            Action::Record(RecordCmd::Takes { lanes: [true, true], reps: 4 })
         ));
         assert!(matches!(
             line(&mut c, b"RTAKE? 2 1", end),
-            Action::Record(RecordCmd::RecordTakes { lanes: [false, true], reps: 1 })
+            Action::Record(RecordCmd::Takes { lanes: [false, true], reps: 1 })
         ));
         for bad in [&b"RTAKE? 3 1"[..], b"RTAKE? 1 5", b"RTAKE? 1 0", b"RTAKE? 1", b"RTAKE? 1 2 3"]
         {
@@ -966,22 +938,22 @@ fn every_command_maps_to_its_action() {
         assert!(matches!(line(&mut c, b"S1W 100000 0", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"S1W 100000 zz", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"S1W 100000", end), Action::Reply(_)));
-        assert!(matches!(line(&mut c, b"SCREEN 3", end), Action::Screen(ScreenCmd::Screen(3))));
+        assert!(matches!(line(&mut c, b"SCREEN 3", end), Action::Screen(ScreenCmd::TestScreen(3))));
         assert!(matches!(
             line(&mut c, b"KEY f4", end),
-            Action::Keys(KeyCmd::Key(scope_core::key::Key::F4))
+            Action::Keys(KeyCmd::Press(scope_core::key::Key::F4))
         ));
         assert!(matches!(
             line(&mut c, b"KEY SYSTEM", end),
-            Action::Keys(KeyCmd::Key(scope_core::key::Key::System))
+            Action::Keys(KeyCmd::Press(scope_core::key::Key::System))
         ));
         assert!(matches!(
             line(&mut c, b"KEY RIGHT HOLD 3000", end),
-            Action::Keys(KeyCmd::KeyHold(scope_core::key::Key::Right, 3000))
+            Action::Keys(KeyCmd::Hold(scope_core::key::Key::Right, 3000))
         ));
         assert!(matches!(
             line(&mut c, b"KEY right hold 10000", end),
-            Action::Keys(KeyCmd::KeyHold(scope_core::key::Key::Right, 10000))
+            Action::Keys(KeyCmd::Hold(scope_core::key::Key::Right, 10000))
         ));
         assert_eq!(
             reply_text(line(&mut c, b"KEY RIGHT HOLD 10001", end)),
@@ -998,7 +970,7 @@ fn every_command_maps_to_its_action() {
         );
         assert_eq!(reply_text(line(&mut c, b"KEY F5 HOLD 100", end)), b"ERR key name\r\n");
         assert!(line(&mut c, b"ID?", end).is_reply_starting(b"ID Re:OWON HDS307S "));
-        assert_eq!(reply_text(line(&mut c, b"STAT?", end)), b"STAT test\r\n");
+        assert!(matches!(line(&mut c, b"STAT?", end), Action::Device(DeviceCmd::Stat)));
     }
     // CR LF: the LF is an empty line = no action
     assert!(matches!(line(&mut c, b"UP?", b'\r'), Action::Device(DeviceCmd::Uptime)));
@@ -1026,7 +998,7 @@ fn every_command_maps_to_its_action() {
     assert!(matches!(line(&mut c, b"DMMPWR 1", b'\r'), Action::Device(DeviceCmd::DmmPwr(true))));
     assert!(matches!(line(&mut c, b"DMMPWR 0", b'\r'), Action::Device(DeviceCmd::DmmPwr(false))));
     assert!(line(&mut c, b"DMMPWR 2", b'\r').is_reply_starting(b"ERR DMMPWR"));
-    assert!(matches!(c.feed(b'\n', &no_stat), Action::None));
+    assert!(matches!(c.feed(b'\n'), Action::None));
 }
 
 #[test]
@@ -1035,7 +1007,7 @@ fn numeric_arguments_are_range_checked() {
     let screens = ui::screens::ALL.len();
     let last = std::format!("SCREEN {}", screens - 1);
     assert!(
-        matches!(line(&mut c, last.as_bytes(), b'\n'), Action::Screen(ScreenCmd::Screen(n)) if n == screens - 1)
+        matches!(line(&mut c, last.as_bytes(), b'\n'), Action::Screen(ScreenCmd::TestScreen(n)) if n == screens - 1)
     );
     let over = std::format!("SCREEN {screens}");
     assert_eq!(reply_text(line(&mut c, over.as_bytes(), b'\n')), b"ERR screen number\r\n");
@@ -1077,14 +1049,14 @@ fn numeric_arguments_are_range_checked() {
     #[cfg(feature = "debug-deep")]
     assert!(matches!(
         line(&mut c, b"SHADOW DEFER 2", b'\n'),
-        Action::Shadow(ShadowCmd::ShadowDefer(DeferMode::Overdue))
+        Action::Shadow(ShadowCmd::Defer(DeferMode::Overdue))
     ));
     #[cfg(feature = "debug-deep")]
     assert_eq!(reply_text(line(&mut c, b"SHADOW DEFER 3", b'\n')), b"ERR SHADOW DEFER <0|1|2>\r\n");
-    assert!(matches!(line(&mut c, b"SHADOWM? 2", b'\n'), Action::Shadow(ShadowCmd::ShadowMeas(1))));
+    assert!(matches!(line(&mut c, b"SHADOWM? 2", b'\n'), Action::Shadow(ShadowCmd::Meas(1))));
     assert!(matches!(
         line(&mut c, b"SHADOWM? 1 stats 1", b'\n'),
-        Action::Shadow(ShadowCmd::ShadowMeasStats(0, 1))
+        Action::Shadow(ShadowCmd::MeasStats(0, 1))
     ));
 }
 
@@ -1100,7 +1072,7 @@ fn unknown_and_overlong_lines_are_refused_and_the_next_line_parses() {
 #[test]
 fn scpi_line_carries_its_message() {
     let mut c = Console::new();
-    assert!(matches!(line(&mut c, b"SCPI *IDN?", b'\n'), Action::Scpi(ScpiCmd::Line)));
+    assert!(matches!(line(&mut c, b"SCPI *IDN?", b'\n'), Action::Scpi));
     assert_eq!(c.scpi_message(), b"*IDN?");
 }
 
@@ -1112,7 +1084,7 @@ trait ReplyStart {
     fn is_reply_starting(self, prefix: &[u8]) -> bool;
 }
 
-impl ReplyStart for Action<'_> {
+impl ReplyStart for Action {
     fn is_reply_starting(self, prefix: &[u8]) -> bool {
         matches!(self, Action::Reply(l) if l.as_bytes().starts_with(prefix))
     }
@@ -1201,7 +1173,7 @@ fn xw_args() {
 type RecBus = fpga_model::Shared<()>;
 
 /// The fw order of a read-back command (main.rs Shot / Pixels / XW arms, screenshot()): the busy check first, the
-/// read-back (modelled by one 0x60 strobe) only when screenshot_busy lets it run.
+/// read-back (modelled by one 0x60 strobe) only when `ReadBack::admit` lets it run.
 fn dispatch(
     c: &mut Console,
     text: &[u8],
@@ -1209,13 +1181,24 @@ fn dispatch(
     bus: &RecBus,
 ) -> Option<Vec<u8>> {
     let a = line(c, text, b'\n');
-    match screenshot_busy(&a, save.active(), save.active()) {
-        Some(busy) => Some(reply_text(busy)),
-        None => {
+    let Action::Screen(cmd) = a else { panic!("{text:?} is no screen command") };
+    let ro = fpgamap::readout::ReadOut::new();
+    let _save = save.active().then(|| ro.claim(fpgamap::readout::Holder::Shot).unwrap());
+    let admitted = ReadBack::of(&cmd).unwrap().admit(&matching_image(), &ro);
+    match admitted {
+        Err(busy) => Some(reply_text(busy)),
+        Ok(_) => {
             fpgamap::Bus::strobe_word(&mut { bus }, fpgamap::regs::SHOT_STROBE, 1);
             None
         }
     }
+}
+
+/// The state of an FPGA that runs this app's image.
+fn matching_image() -> fpgamap::image::Loaded {
+    let fpgamap::image::ImageId { id, map_rev: rev } = fpgamap::image::EXPECTED.into();
+    let kind = Some(fpgamap::regs::image_kind::PRODUCT);
+    fpgamap::image::Loaded::judge(1, id, Some((rev, 0)), kind)
 }
 
 /// 0x60 (read-back strobe) writes so far.
@@ -1253,7 +1236,8 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     }
     assert_eq!(strobes(&bus), 0, "no 0x60 strobe while the save runs");
     // other commands are not gated
-    assert!(screenshot_busy(&line(&mut c, b"NOTE?", b'\n'), true, true).is_none());
+    let Action::Screen(note) = line(&mut c, b"NOTE?", b'\n') else { panic!() };
+    assert!(ReadBack::of(&note).is_none());
     // the save ended: SCREENSHOT runs its own read-back
     save.abort();
     assert!(!save.active());
@@ -1337,19 +1321,16 @@ fn dset_xr_args() {
     );
 }
 
-/// The fw `screenshot` gate (fw/src/console_cmd/screen.rs) feeds `screenshot_busy` with the arbiter's `Shot` holder and
+/// The fw `screenshot` gate (fw/src/console_cmd/screen.rs) asks the arbiter's `Shot` holder and
 /// `refusing(Shot)`. A CSV save holds `Csv`: `Shot` refuses it (readout::rule), so the flash target is busy, the USB target
 /// (console read-back only, no Shot claim) is not.
 #[test]
 fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
     use fpgamap::readout::{Holder, ReadOut};
     let ro = ReadOut::new();
-    let mut c = Console::new();
-    let usb = line(&mut c, b"SCREENSHOT", b'\n');
-    let flash = Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash)); // gate.rs has the FLASH row
-    let gate = |a: &Action| {
-        screenshot_busy(a, ro.is_held(Holder::Shot), ro.refusing(Holder::Shot).is_some())
-    };
+    let usb = ReadBack::Screenshot(ShotTarget::Usb);
+    let flash = ReadBack::Screenshot(ShotTarget::Flash);
+    let gate = |r: &ReadBack| r.admit(&matching_image(), &ro).err();
     assert!(gate(&usb).is_none() && gate(&flash).is_none(), "idle");
     let csv = ro.claim(Holder::Csv).unwrap();
     assert!(ro.refusing(Holder::Shot).is_some(), "the table: a CSV save refuses a Shot claim");
@@ -1365,12 +1346,11 @@ fn screenshot_usb_runs_during_a_csv_save_flash_is_busy() {
 /// C28-7: a SCREENSHOT FLASH request the save refused after the gate let it through answers the gate's own busy line.
 #[test]
 fn screenshot_flash_refused_request_replies_the_gate_busy_line() {
-    assert_eq!(reply_text(screenshot_refused()), b"ERR SCREENSHOT busy\r\n");
-    let flash = Action::Screen(ScreenCmd::Screenshot(ShotTarget::Flash));
-    assert_eq!(
-        reply_text(screenshot_refused()),
-        reply_text(screenshot_busy(&flash, true, true).unwrap())
-    );
+    let flash = ReadBack::Screenshot(ShotTarget::Flash);
+    assert_eq!(reply_text(Refusal::Busy(flash)), b"ERR SCREENSHOT busy\r\n");
+    let ro = fpgamap::readout::ReadOut::new();
+    let _save = ro.claim(fpgamap::readout::Holder::Shot).unwrap();
+    assert_eq!(flash.admit(&matching_image(), &ro).err(), Some(Refusal::Busy(flash)));
 }
 
 /// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a missing or unknown image kind, no
@@ -1387,6 +1367,10 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     let shot = |c: &mut Console, text: &[u8]| match line(c, text, b'\n') {
         Action::Screen(cmd) => cmd,
         _ => panic!("{text:?} is no screen command"),
+    };
+    let refusal = |cmd: &ScreenCmd, image: &Loaded| {
+        let ro = fpgamap::readout::ReadOut::new();
+        ReadBack::of(cmd).unwrap().admit(image, &ro).err()
     };
     let (id, rev) = EXPECTED;
     let ok = image(1, id, rev, Some(image_kind::PRODUCT));
@@ -1412,17 +1396,16 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
         [("SHOT?", &b"SHOT?"[..]), ("PIX?", b"PIX? 100"), ("SCREENSHOT", b"SCREENSHOT")]
     {
         let cmd = shot(&mut c, text);
-        assert!(image_refusal(&cmd, &ok).is_none(), "{word} on the matching image");
+        assert!(refusal(&cmd, &ok).is_none(), "{word} on the matching image");
         for (bad, want) in &wrong {
-            let got = reply_text(
-                image_refusal(&cmd, bad).unwrap_or_else(|| panic!("{word} on {bad:?} ran")),
-            );
+            let got =
+                reply_text(refusal(&cmd, bad).unwrap_or_else(|| panic!("{word} on {bad:?} ran")));
             assert_eq!(got, want.replace("SHOT?", word).as_bytes(), "{word}");
         }
     }
     for text in [&b"SCREEN 1"[..], b"FRAME?", b"XW 6 1"] {
         let cmd = shot(&mut c, text);
-        assert!(image_refusal(&cmd, &wrong[2].0).is_none(), "{text:?} has its own gate");
+        assert!(refusal(&cmd, &wrong[2].0).is_none(), "{text:?} has its own gate");
     }
 }
 
@@ -1439,6 +1422,12 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         (b"PIX? 100", b"ERR PIX? busy\r\n"),
         (b"XW 6 1", b"ERR XW busy\r\n"),
     ];
+    fn readback_claim<'a>(
+        cmd: &ScreenCmd,
+        ro: &'a ReadOut,
+    ) -> Result<Option<fpgamap::readout::Claim<'a>>, Refusal> {
+        ReadBack::of(cmd).unwrap().admit(&matching_image(), ro)
+    }
     let mut refusers = 0;
     for held in HOLDERS {
         let ro = ReadOut::new();
@@ -1488,25 +1477,18 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         drop(save);
     }
     // SHADOW? after finished spans: the wrong image is refused, a Shot holder makes it busy, else it claims Shot
-    let image = fpgamap::image::Loaded::judge(
-        1,
-        fpgamap::image::EXPECTED.0,
-        Some((fpgamap::image::EXPECTED.1, 0)),
-        Some(fpgamap::regs::image_kind::PRODUCT),
-    );
-    use reply_text as text;
-    assert!(
-        text(shadow_readback_claim(&ro, &fpgamap::image::Loaded::NONE).err().unwrap())
-            .starts_with(b"ERR")
-    );
+    let shadow = |image: &fpgamap::image::Loaded| ReadBack::ShadowCompare.admit(image, &ro);
+    let refused = shadow(&fpgamap::image::Loaded::NONE).err().unwrap();
+    assert!(reply_text(refused).starts_with(b"ERR SHADOW? needs the fpga image"));
     let save = ro.claim(Holder::Shot).unwrap();
-    assert_eq!(text(shadow_readback_claim(&ro, &image).err().unwrap()), b"ERR SHADOW? busy\r\n");
+    let busy = shadow(&matching_image()).err().unwrap();
+    assert_eq!(reply_text(busy), b"ERR SHADOW? busy\r\n");
     drop(save);
-    assert!(shadow_readback_claim(&ro, &image).is_ok());
+    assert!(shadow(&matching_image()).unwrap().is_some());
     let Action::Screen(shotscreen) = line(&mut c, b"SCREENSHOT", b'\n') else { panic!() };
     assert!(
         matches!(readback_claim(&shotscreen, &ro), Ok(None)),
-        "SCREENSHOT has its own gate (screenshot_busy)"
+        "SCREENSHOT runs without a claim of the gate"
     );
 }
 

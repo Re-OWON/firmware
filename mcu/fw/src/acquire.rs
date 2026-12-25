@@ -9,7 +9,6 @@
 use crate::clock::Clock;
 use fpgamap::acquire::StartPort;
 use fpgamap::fe::Cal;
-use fpgamap::gen;
 use fpgamap::phase::{self, ScanHost, Stored};
 use fpgamap::readout::ReadOut;
 use fpgamap::selfcal::{self, Correction};
@@ -20,15 +19,12 @@ use settings::{CapPhase, PhaseKey};
     not(feature = "debug-cmds"),
     expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
 )]
-mod generator;
-pub use generator::{calibration, master_settings_crc};
-#[cfg_attr(
-    not(feature = "debug-cmds"),
-    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
-)]
+pub(crate) mod generator;
 mod scan_host;
 
+use generator::Generator;
 use scan_host::ClockScanHost;
+#[cfg(feature = "debug-cmds")]
 pub use scan_host::PHASE_LOG_LEN; // PHASE LOG? pages
 
 use app::command::GenError;
@@ -53,20 +49,13 @@ pub(crate) struct Fw {
     host: ClockScanHost,
     /// The read-out arbiter (`Acquire::readout`).
     readout: &'static ReadOut,
-    /// Generator zero trim in band-ref counts, on the gen-off value and the gen-on offset line
-    /// (console GENZ; stored in NSETUP.BIN, set at boot by `load_gen_trim` before the first gen write).
-    pub(crate) gen_trim: i32,
-    /// The running generator setting (None = off), so a trim change reaches the live output.
-    pub(crate) gen_live: Option<gen::Gen>,
-    /// The file slot a Gen write asked for and the load mirror (files::arb `Link`; the main-loop pass loads it).
-    pub(crate) arb: files::arb::Link,
     /// The self-cal correction every start applies on top of the master (stored in the settings file; ZERO = none).
     correction: Correction,
     /// The phase stored for a configuration key (settings::PhaseKey: image id 0xBE + build 0x06 + image kind 0x05),
     /// applied after a check instead of a scan (phase::Choice::establish). None = none (boot loads it).
     stored: Option<CapPhase>,
-    /// The modulation run (sweep / AM / FM time origin, armed / dirty / trigger-toggle bits; 8 B).
-    pub(crate) modrun: gen::ModRun,
+    /// The signal generator's state.
+    pub(crate) generator: Generator,
 }
 
 impl StartPort for Fw {
@@ -98,12 +87,9 @@ impl Acquire {
             fw: Fw {
                 host: ClockScanHost(clock),
                 readout,
-                gen_trim: 0,
-                gen_live: None,
-                arb: files::arb::Link::new(),
                 correction: selfcal::ZERO,
                 stored: None,
-                modrun: gen::ModRun::default(),
+                generator: Generator::new(),
             },
         }
     }
@@ -124,11 +110,6 @@ impl Acquire {
     /// The stored phase (settings) and the configuration key it was scanned on; None = none stored.
     pub fn set_stored_phase(&mut self, stored: Option<CapPhase>) {
         self.fw.stored = stored.map(|p| CapPhase { phase: p.phase % phase::PERIOD, ..p });
-    }
-
-    /// A clean scan's (key, phase) not yet stored; pass/acq.rs stores it in the settings (once: cleared here).
-    pub fn take_scanned(&mut self) -> Option<CapPhase> {
-        self.engine.take_scan().map(|(k, phase)| CapPhase { key: k, phase })
     }
 
     /// (loaded key, stored-phase use) of the last phase choice (console PHASE?); None before the first.

@@ -41,11 +41,7 @@ pub(crate) mod power;
 pub(crate) mod scpi_link;
 #[cfg_attr(
     not(feature = "debug-cmds"),
-    expect(
-        dead_code,
-        unused_imports,
-        reason = "debug-cmds off: helpers only the dropped debug handlers call"
-    )
+    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
 )]
 #[cfg_attr(
     test,

@@ -5,14 +5,13 @@ use crate::screens::{path_err, write_565, write_png};
 use std::path::Path;
 
 /// What the fw console makes of one input line (`console::Console`, the parser the unit runs),
-/// given to `then` (the action borrows the status callback, which these commands do not need).
-fn console_line<R>(line: &str, then: impl FnOnce(console::Action<'_>) -> R) -> R {
+/// given to `then`.
+fn console_line<R>(line: &str, then: impl FnOnce(console::Action) -> R) -> R {
     let mut c = console::Console::new();
-    let stat = |_: &mut console::Line| {};
     for b in line.bytes() {
-        let _ = c.feed(b, &stat);
+        let _ = c.feed(b);
     }
-    then(c.feed(b'\n', &stat))
+    then(c.feed(b'\n'))
 }
 
 /// `GEN=<args>` (comma separated, `OFF` = GEN OFF) as the console line `GEN <args with spaces>`:
@@ -191,6 +190,7 @@ mod tests {
     use super::*;
     use crate::scope_cmd::focus_of_reply;
     use ui::code_rgb565;
+    use ui::note::Message;
     use ui::{HEIGHT, WIDTH};
 
     #[test]
@@ -287,18 +287,19 @@ mod tests {
         let mut n = ui::note::Note::new();
         assert!(note_of_reply(&reply(&n)).unwrap().is_none());
         assert!(note_of_reply("NOTE - -").unwrap().is_none());
-        for (i, set) in [
-            (|n: &mut ui::note::Note| n.gen_limit(0, 2500, Some(50))) as fn(&mut ui::note::Note),
-            |n| n.gen_limit(0, 5000, None),
-            |n| n.gen_offset_limit(0, 250),
-            |n| n.gen_freq_max(0, 25_000_000_000_000, "Sine"),
-            |n| n.gen_freq_min(0),
+        for (i, message) in [
+            Message::GenLimit { max_mv: 2500, ohm: Some(50) },
+            Message::GenLimit { max_mv: 5000, ohm: None },
+            Message::GenOffsetLimit { max_mv: 250 },
+            Message::GenEdge,
+            Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" },
+            Message::GenFreqMin,
         ]
-        .iter()
+        .into_iter()
         .enumerate()
         {
             let mut n = ui::note::Note::new();
-            set(&mut n);
+            assert!(n.show(0, message));
             let text = reply(&n);
             let read = note_of_reply(&text).unwrap_or_else(|e| panic!("{e}")).expect("a note");
             assert_eq!(read.text(), n.text(), "{text}");
@@ -319,7 +320,7 @@ mod tests {
                 "note {i} draws like no note"
             );
         }
-        n.gen_limit(0, 2500, Some(50));
+        n.show(0, Message::GenLimit { max_mv: 2500, ohm: Some(50) });
         let want = "NOTE - Max 2.500Vpp at 50\u{3a9}";
         assert_eq!(reply(&n).trim_end(), want);
         assert!(note_of_reply("GENUI sel 0").is_err());

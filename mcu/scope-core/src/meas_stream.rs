@@ -781,7 +781,7 @@ mod tests {
         );
         // 20 whole periods: mean = off, rms vs off = amp / sqrt 2 (gnd = off)
         assert!((l.mean_milli(0) - 10_000).abs() <= 100, "{}", l.mean_milli(0));
-        let rms = f64::from(l.rms_milli(10)) / 1000.0;
+        let rms = f64::from(l.rms_milli(10, 0)) / 1000.0;
         assert!((rms - amp / 2f64.sqrt()).abs() <= 1.0, "rms {rms}");
         let t = t.unwrap();
         check_period(&t, period);

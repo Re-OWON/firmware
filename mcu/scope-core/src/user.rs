@@ -263,8 +263,6 @@ const KEPT_ON_RESET: [Setting; 6] = [
     Setting::AutoDim,
 ];
 
-/// The Acquisition option index of HiRes (options Sample, Peak, HiRes).
-pub const ACQ_HIRES: u8 = 2;
 /// Largest Low-pass option index = k of the FPGA 0x23 row's `acq_lp` field (0 = Off).
 pub const ACQ_LP_MAX: u8 = 4;
 /// The largest "Segments" choice: 16 segments.
@@ -587,6 +585,13 @@ impl UserSettings {
         self.bode[item.min(2)]
     }
 
+    /// Start and Stop (Hz) of the Bode sweep; None = Stop not above Start: Go is refused.
+    #[inline(never)] // a menu press, a sweep's tick
+    #[cfg_attr(target_os = "none", optimize(size))]
+    pub fn bode_range(&self) -> Option<(u32, u32)> {
+        crate::bode::range(self.bode[0], self.bode[1])
+    }
+
     /// Sets Bode item `item` to option `v` (clamped to the item's option count).
     pub fn set_bode(&mut self, item: usize, v: u8) {
         let i = item.min(2);
@@ -646,7 +651,8 @@ impl UserSettings {
 
     /// Acquisition ETS chosen (hold_ets.rs; the bus runs as Sample: `choices` maps it to AcqMode::Sample).
     pub fn ets(&self) -> bool {
-        self.values[Setting::Acquisition as usize] == crate::hold::ACQ_ETS
+        crate::acq::AcqChoice::of(self.values[Setting::Acquisition as usize])
+            == crate::acq::AcqChoice::Ets
     }
 
     /// The Measure > Decode options.

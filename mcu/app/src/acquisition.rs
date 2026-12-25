@@ -61,8 +61,7 @@ impl App {
     /// record, or one not yet started).
     pub(crate) fn changed_in_stop(&self) -> bool {
         self.acq_setup.is_some_and(|a| {
-            Setup { h_pos_ps: self.user.h_pos_ps, rec_split: fpgamap::start::RecSplit::NONE, ..a }
-                != *self.user
+            Setup { h_pos_ps: self.user.h_pos_ps, ..a.without_rec_split() } != *self.user
         })
     }
 

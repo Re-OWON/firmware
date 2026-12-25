@@ -21,7 +21,7 @@ use core::hash::{Hash, Hasher};
 use fpgamap::fft::{self, Fft, Peak, PeakLevel, RunPeak, Window};
 use fpgamap::fft_mcu::FLOOR_CODE;
 use fpgamap::fft_peaks::{self, PeakTable};
-use fpgamap::user::Probe;
+use fpgamap::user::{Probe, ProbeUnit};
 
 /// Label rows and the right margin inside the trace-area frame.
 pub const ROW_TOP: i32 = 33;
@@ -117,6 +117,38 @@ pub enum Body {
     Table(Spectrum, PeakTable),
 }
 
+/// The scale of a channel's levels in the dBV Unit: what a level in dBFS needs to read in dBV, or
+/// in
+/// dBA with a current probe (0 dBA = 1 A rms).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LevelScale {
+    off_tenths: i32,
+    unit: ProbeUnit,
+}
+
+impl Hash for LevelScale {
+    // one hasher step: `FftLabel::key` runs in every pass
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        h.write_u64(u64::from(self.off_tenths as u32) << 32 | self.unit as u64);
+    }
+}
+
+impl LevelScale {
+    /// The scale of a channel at `range` (fe::vdiv_uv index) with `probe`.
+    pub fn of(range: u8, probe: Probe) -> LevelScale {
+        LevelScale { off_tenths: level_offset_tenths(range, probe), unit: probe.unit() }
+    }
+}
+
+/// The unit text of a level; None = dBFS.
+fn unit_text(scale: Option<&LevelScale>) -> &'static str {
+    match scale {
+        None => "dB",
+        Some(LevelScale { unit: ProbeUnit::V, .. }) => "dBV",
+        Some(LevelScale { unit: ProbeUnit::A, .. }) => "dBA",
+    }
+}
+
 /// What the labels show, derived from the FFT settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FftLabel {
@@ -126,10 +158,9 @@ pub struct FftLabel {
     pub start_milli: u64,
     pub stop_milli: u64,
     pub body: Body,
-    /// The Unit is dBV (`set_dbv`): dBV - dBFS in tenths of a dB per channel
-    /// (`level_offset_tenths`), added to the levels of `body` at display. None = the levels show as
-    /// dBFS.
-    pub dbv: Option<[i32; 2]>,
+    /// The Unit is dBV (`set_dbv`): the scale of each channel, applied to the levels of `body` at
+    /// display. None = the levels show as dBFS.
+    pub dbv: Option<[LevelScale; 2]>,
 }
 
 /// The hasher of `FftLabel::key`: every step is a bijection of the state, so labels that differ in
@@ -179,11 +210,15 @@ const OFFSET_1X_TENTHS: [i16; fpgamap::fe::VDIV_UV.len()] = {
     let mut t = [0i16; fpgamap::fe::VDIV_UV.len()];
     let mut i = 0;
     while i < t.len() {
-        let (mut x, mut d) = (fpgamap::fe::VDIV_UV[i], FS_RMS_DIV_TENTHS - 1200);
+        let (mut x, mut d, mut ten) = (fpgamap::fe::VDIV_UV[i], FS_RMS_DIV_TENTHS - 1200, 1);
+        let v = x;
         while x >= 10 {
             x /= 10;
+            ten *= 10;
             d += 200;
         }
+        // the table keeps the first digit only: a V/div such as 2.5 V would read as 2 V
+        assert!(x * ten == v, "a V/div of VDIV_UV is one digit x 10^k");
         t[i] = (d + LOG20_TENTHS[x as usize - 1]) as i16;
         i += 1;
     }
@@ -252,11 +287,11 @@ impl FftLabel {
     }
 
     /// A dBV view's label: the shown levels (peaks, table rows; added at display) are dBFS +
-    /// `off` of their channel (`off` = `level_offset_tenths` per channel); the Math source (no
-    /// volt scale) unchanged. The caller checks `Fft::unit`.
-    pub fn set_dbv(&mut self, off: [i32; 2]) {
+    /// the offset of their channel's scale; the Math source (no volt scale) unchanged. The caller
+    /// checks `Fft::unit`.
+    pub fn set_dbv(&mut self, scale: [LevelScale; 2]) {
         if !matches!(self.body, Body::Peak(Spectrum::Math, _) | Body::Table(Spectrum::Math, _)) {
-            self.dbv = Some(off);
+            self.dbv = Some(scale);
         }
     }
 
@@ -286,9 +321,9 @@ impl FftLabel {
         h.finish()
     }
 
-    /// The level offset of channel `c` in tenths of a dB.
-    fn off(&self, c: usize) -> i32 {
-        self.dbv.map_or(0, |off| off[c])
+    /// The scale of channel `c`'s levels; None = dBFS.
+    fn scale(&self, c: usize) -> Option<&LevelScale> {
+        self.dbv.as_ref()?.get(c)
     }
 
     /// "FFT CH1 Hann 2.50kHz/div"
@@ -328,6 +363,8 @@ impl FftLabel {
     /// such peak), then "THD 0.35%" ("THD -" = no harmonic in the span or none above the
     /// threshold).
     pub fn body_line<W: Write>(&self, i: usize, w: &mut W) -> core::fmt::Result {
+        #[cfg(test)]
+        tests::BODY_LINES.with(|n| n.set(n.get() + 1));
         let (tag, peak, channel) = match &self.body {
             Body::Peak(s, p) => ("Pk ", *p, s.channel()),
             Body::Both([p, _]) if i == 0 => ("Pk1 ", *p, 0),
@@ -339,7 +376,7 @@ impl FftLabel {
                 ("", t.row(i, self.start_milli, self.stop_milli), s.channel())
             }
         };
-        pk_line(w, tag, peak, self.off(channel), self.dbv.is_some())
+        pk_line(w, tag, peak, self.scale(channel))
     }
 
     /// "0-125kHz" / "31.2kHz-62.5kHz": the shown start-stop span.
@@ -354,7 +391,8 @@ impl FftLabel {
     }
 
     /// The console `FFT?` reply body (no line end): "FFT hz_per_div <Hz> start_hz <Hz> stop_hz <Hz> peak_hz <Hz|-> peak_db <dB|->",
-    /// Hz with three decimals (mHz resolution), dB with one.
+    /// Hz with three decimals (mHz resolution), dB with one; in the dBV Unit each peak ends with
+    /// " peak_unit <dBV|dBA>", without it the levels are dBFS.
     pub fn query<W: Write>(&self, w: &mut W) -> core::fmt::Result {
         w.write_str("FFT hz_per_div ")?;
         milli(w, self.hz_per_div_milli)?;
@@ -363,40 +401,53 @@ impl FftLabel {
         w.write_str(" stop_hz ")?;
         milli(w, self.stop_milli)?;
         match &self.body {
-            Body::Peak(s, p) => peak_fields(w, "peak", *p, self.off(s.channel())),
+            Body::Peak(s, p) => peak_fields(w, &PEAK, *p, self.scale(s.channel())),
             Body::Both([p, p2]) => {
-                peak_fields(w, "peak", *p, self.off(0))?;
-                peak_fields(w, "peak2", *p2, self.off(1))
+                peak_fields(w, &PEAK, *p, self.scale(0))?;
+                peak_fields(w, &PEAK2, *p2, self.scale(1))
             }
             Body::Table(s, t) => {
                 let strongest = t.row(0, self.start_milli, self.stop_milli);
-                peak_fields(w, "peak", strongest, self.off(s.channel()))
+                peak_fields(w, &PEAK, strongest, self.scale(s.channel()))
             }
         }
     }
 }
 
-/// " <tag>_hz <Hz> <tag>_db <dB>" of the `FFT?` reply (" <tag>_hz - <tag>_db -" with no peak).
+/// The field names of one peak in the `FFT?` reply: frequency, level, level unit.
+type PeakNames = [&'static str; 3];
+const PEAK: PeakNames = [" peak_hz ", " peak_db ", " peak_unit "];
+const PEAK2: PeakNames = [" peak2_hz ", " peak2_db ", " peak2_unit "];
+
+/// One peak of the `FFT?` reply ("-" with no peak); the unit field only when the level is not in
+/// dBFS.
 fn peak_fields<W: Write>(
     w: &mut W,
-    tag: &str,
+    names: &PeakNames,
     peak: Option<PeakLevel>,
-    off: i32,
+    scale: Option<&LevelScale>,
 ) -> core::fmt::Result {
-    w.write_str(" ")?;
-    w.write_str(tag)?;
-    w.write_str("_hz ")?;
+    let [hz, db, unit] = names;
+    w.write_str(hz)?;
     match peak {
         Some(p) => milli(w, p.milli_hz)?,
         None => w.write_str("-")?,
     }
-    w.write_str(" ")?;
-    w.write_str(tag)?;
-    w.write_str("_db ")?;
+    w.write_str(db)?;
     match peak {
-        Some(p) => tenths(w, p.tenth_db + off),
-        None => w.write_str("-"),
+        Some(p) => level(w, p, scale)?,
+        None => w.write_str("-")?,
     }
+    if scale.is_some() {
+        w.write_str(unit)?;
+        w.write_str(unit_text(scale))?;
+    }
+    Ok(())
+}
+
+/// The number of a peak's level on `scale`, in tenths.
+fn level<W: Write>(w: &mut W, p: PeakLevel, scale: Option<&LevelScale>) -> core::fmt::Result {
+    tenths(w, p.tenth_db + scale.map_or(0, |s| s.off_tenths))
 }
 
 /// "THD 0.35%" (two decimals below 10 %, one below 1000 %); "THD -" = none.
@@ -411,20 +462,19 @@ fn thd_text<W: Write>(w: &mut W, centi: Option<u32>) -> core::fmt::Result {
     w.write_char('%')
 }
 
-/// "<tag><f> <dB>dB" ("<tag>-" with no peak).
+/// "<tag><f> <level><unit>" ("<tag>-" with no peak).
 fn pk_line<W: Write>(
     w: &mut W,
     tag: &str,
     peak: Option<PeakLevel>,
-    off: i32,
-    dbv: bool,
+    scale: Option<&LevelScale>,
 ) -> core::fmt::Result {
     w.write_str(tag)?;
     let Some(p) = peak else { return w.write_char('-') };
     freq(w, p.milli_hz, 4)?;
     w.write_char(' ')?;
-    tenths(w, p.tenth_db + off)?;
-    w.write_str(if dbv { "dBV" } else { "dB" })
+    level(w, p, scale)?;
+    w.write_str(unit_text(scale))
 }
 
 /// `v` mHz with `digits` significant digits (truncated) and a lower-case SI prefix on Hz: "2.50kHz", "1.000kHz",
@@ -432,14 +482,9 @@ fn pk_line<W: Write>(
 fn freq<W: Write>(w: &mut W, v: u64, digits: u32) -> core::fmt::Result {
     use crate::text::{PREFIX_LOWER, SiStyle, si};
     use fpgamap::numfmt::Cut;
-    let cut = Cut { digits: digits as u8, round: false, full_int: Some(3), lo: -1, hi: 2 };
-    si(
-        w,
-        v.min(i64::MAX as u64) as i64,
-        -3,
-        "Hz",
-        &SiStyle { cut, prefix: &PREFIX_LOWER, zero: crate::text::ZeroStyle::Bare },
-    )
+    const CUT: Cut = Cut { digits: 0, round: false, full_int: Some(3), lo: -1, hi: 2 };
+    const STYLE: SiStyle = SiStyle::new(CUT, &PREFIX_LOWER, crate::text::ZeroStyle::Bare);
+    si(w, v.min(i64::MAX as u64) as i64, -3, "Hz", &STYLE.with_digits(digits as u8))
 }
 
 /// mHz as "<Hz>.<3 decimals>".
@@ -576,9 +621,9 @@ mod tests {
             self
         }
 
-        fn with_dbv(mut self, f: &Fft, off: [i32; 2]) -> FftLabel {
+        fn with_dbv(mut self, f: &Fft, scale: [LevelScale; 2]) -> FftLabel {
             if f.unit == Unit::DbV {
-                self.set_dbv(off);
+                self.set_dbv(scale);
             }
             self
         }
@@ -728,6 +773,53 @@ mod tests {
         assert_eq!((a.as_str(), b.as_str()), ("THD 0.35%", "THD 12.3%"));
     }
 
+    std::thread_local! {
+        /// The `body_line` calls on this thread.
+        pub(super) static BODY_LINES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// A band of the table formats the body lines whose rows it holds and no other; only the first
+    /// band of a frame, which has no width yet, formats each line once more to measure it.
+    #[test]
+    fn a_table_band_formats_only_its_own_lines() {
+        use crate::{BAND_ROWS, BANDS, BandFrame};
+        use fpgamap::fft_view::Trace;
+        let f = Fft { on: true, peaks: true, source: fft::Source::Ch1, ..Fft::default() };
+        let rate = 1_638_400_000;
+        let mut cols = [1292i16; fpgamap::fft_mcu::COLUMNS];
+        cols[100] = 2192;
+        let mut t = Trace::new();
+        t.update(&cols, fpgamap::fft::Mode::Normal, 0, Peak { bin: 0, code: FLOOR_CODE });
+        let l = FftLabel::new(&f, rate, pk(100, 2192))
+            .unwrap()
+            .with_table(0, fft_peaks::build(&t, &f, rate));
+        let lines = l.body_len();
+        assert_eq!(lines, fft_peaks::ROWS + 1);
+        // The body lines with a row in `band`: 12 rows each, below the title's 12
+        let held = |band: usize| {
+            let rows = (band * BAND_ROWS) as i32..((band + 1) * BAND_ROWS) as i32;
+            (0..lines as i32)
+                .filter(|i| {
+                    let top = ROW_TOP + CELL_H * (1 + i);
+                    (top..top + CELL_H).any(|y| rows.contains(&y))
+                })
+                .count()
+        };
+        let (mut frame, width) = (std::boxed::Box::new(Frame::new()), Cell::new(None));
+        let mut formatted = |band: usize, width: &Cell<Option<i32>>| {
+            frame.begin(band);
+            BODY_LINES.with(|n| n.set(0));
+            draw(&mut frame, Some(&l), 20, width);
+            BODY_LINES.with(Cell::get)
+        };
+        let bands: std::vec::Vec<usize> = (0..BANDS).filter(|&b| held(b) > 0).collect();
+        assert!(bands.len() > 2 && bands.iter().any(|&b| held(b) < lines), "{bands:?}");
+        assert_eq!(formatted(bands[0], &width), lines + held(bands[0]), "the measuring band");
+        for band in 0..BANDS {
+            assert_eq!(formatted(band, &width), held(band), "band {band}");
+        }
+    }
+
     /// Every text of the label fits its buffer (`Line`): source x window x timebase x depth x unit, with extreme peaks and
     /// the peak table; the longest text still sits inside the screen (drawn panel left of the trace-area right edge).
     #[test]
@@ -777,7 +869,13 @@ mod tests {
                             let top = (crate::fft_label::FftLabel::new(&f, rate, pk(1, 1500))
                                 .unwrap()
                                 .with_lanes(&f, rate, [true, true], [pk(1, 1500), pk(2, 900)]))
-                            .with_dbv(&f, [-1000, 1000]);
+                            .with_dbv(
+                                &f,
+                                [-1000, 1000].map(|off_tenths| LevelScale {
+                                    off_tenths,
+                                    unit: ProbeUnit::A,
+                                }),
+                            );
                             for l in
                                 [top, top.with_table(0, fft_peaks::build(&traces[0], &f, rate))]
                             {
@@ -932,14 +1030,14 @@ mod tests {
                 unit: Unit::DbV,
                 ..Fft::default()
             };
-            let off = |probe| [0, 1].map(|_| level_offset_tenths(range, probe));
+            let off = |probe| [LevelScale::of(range, probe); 2];
             let l = FftLabel::new(&f, 250_000_000_000, peak).unwrap();
             let Body::Peak(_, Some(level)) = l.body else { panic!("{l:?}") };
             let dbfs = level.tenth_db;
             for (probe, shift, shown) in [(Probe::X1, 0, shown[0]), (Probe::X10, 200, shown[1])] {
                 let d = l.with_dbv(&f, off(probe));
                 assert_eq!(d.body, l.body);
-                let db = dbfs + d.dbv.unwrap()[0];
+                let db = dbfs + d.dbv.unwrap()[0].off_tenths;
                 assert_eq!(db - dbfs, level_offset_tenths(range, probe));
                 assert!(
                     (db - shift + 90).abs() <= 5,
@@ -951,13 +1049,16 @@ mod tests {
                 d.query(&mut q).unwrap();
                 assert!(s.ends_with("dBV"), "{s}");
                 let want = std::format!(
-                    " peak_db {}{}.{}",
+                    " peak_db {}{}.{} peak_unit dBV",
                     if db < 0 { "-" } else { "" },
                     db.abs() / 10,
                     db.abs() % 10
                 );
                 assert!(q.ends_with(&want), "{q} vs {want}");
-                assert!(q.ends_with(&std::format!(" peak_db {shown}")), "{q} vs {shown}");
+                assert!(
+                    q.ends_with(&std::format!(" peak_db {shown} peak_unit dBV")),
+                    "{q} vs {shown}"
+                );
                 assert!(s.ends_with(&std::format!(" {shown}dBV")), "{s} vs {shown}");
             }
             // dBFS (Unit dB / Linear): unchanged

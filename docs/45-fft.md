@@ -89,7 +89,8 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   bin x sample rate / N.
 - **Label:** "FFT <src> <window> <Hz>/div" (src CH1, CH2, Math or CH1+2; window Rect, Hann or Flat) and "Pk <f> <dB>dB" ("Pk1" with CH1+CH2) at the top right of the trace area; the shown span under the
   `M:` box; with CH1+CH2 a third line "Pk2 <f> <dB>dB" for the second peak. Console `FFT?` prints `hz_per_div`, `start_hz`, `stop_hz`,
-  `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra).
+  `peak_hz`, `peak_db` of the same values (`peak2_hz`, `peak2_db` too with both spectra),
+  in the dBV unit each followed by `peak_unit` dBV or dBA; without that field the level is in dBFS.
 - **Peak table** (menu item Peaks, `mcu/scope-core/src/fft_peaks.rs`): top 5 peaks of the drawn trace and the THD of the strongest. A peak is a
   local maximum column outside the DC lobe, at least 4 columns from a stronger one, within 60 dB of the strongest and at
   least 10 dB above the trace minimum; its frequency is the column centre (the strongest keeps its bin when it lies in
@@ -102,4 +103,4 @@ The weights come from one Q15 quarter-wave table of a 16384-point period (`weigh
   is off. Switching On moves a console-set size back to 16384. Each item writes the `Fft` field that the console `FFT`
   command writes; no take command is needed.
 - **dBV:** dB unit with the label read in dBV: dBFS plus the full-scale level of the channel's V/div and probe factor
-  (`Fft::dbv`, `mcu/ui/src/fft_label.rs`).
+  (`LevelScale`, `mcu/ui/src/fft_label.rs`); a channel with a current probe reads in dBA (0 dBA = 1 A rms).

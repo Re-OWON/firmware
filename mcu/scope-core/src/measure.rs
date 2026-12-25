@@ -125,15 +125,29 @@ impl Update {
     }
 
     /// `mean_gnd_milli_code` for a ground `pos` and a sample rate (the Math stream has ground 0).
-    #[inline(never)]
     pub fn mean_milli_code_at(&self, rate_milli_sps: u64, pos: i32) -> i32 {
+        let (take, moved) = self.mean_parts(rate_milli_sps, pos);
+        take + moved
+    }
+
+    /// The mean of the take and what the running-mean bound adds to it (milli-codes).
+    #[inline(never)]
+    fn mean_parts(&self, rate_milli_sps: u64, pos: i32) -> (i32, i32) {
         let take = self.levels.mean_milli(pos);
         let (Some(rm), Some(period)) = (self.run_mean, self.period_ps(rate_milli_sps)) else {
-            return take;
+            return (take, 0);
         };
         let margin = run_mean_margin_milli(self.levels.pkpk(), period);
         let lo = (i32::from(rm) - pos) * 1000 - margin;
-        take.clamp(lo, lo + 1000 + 2 * margin)
+        (take, take.clamp(lo, lo + 1000 + 2 * margin) - take)
+    }
+
+    /// RMS in milli-codes about the ground `pos`, of the same signal as `mean_milli_code_at`, so
+    /// never below that mean.
+    #[inline(never)]
+    pub fn rms_milli_code_at(&self, rate_milli_sps: u64, pos: i32) -> u32 {
+        let (take, moved) = self.mean_parts(rate_milli_sps, pos);
+        self.levels.rms_milli(pos, moved).max((take + moved).unsigned_abs())
     }
 
     /// Frequency in mHz from the record's rising edges: periods per time from the first to the last; None without two.
@@ -324,7 +338,7 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, vdiv_uv: Option<u64>, k: Kind) 
         Kind::Max => codes(i64::from(l.max) - gnd),
         Kind::PkPk => codes(i64::from(l.pkpk())),
         Kind::Mean => level(i64::from(u.mean_milli_code_at(rate, pos))),
-        Kind::Rms => level(i64::from(l.rms_milli(pos))),
+        Kind::Rms => level(i64::from(u.rms_milli_code_at(rate, pos))),
         Kind::Rise => Some(Value::Ps(interval_ps(u.timing?.rise, rate)?)),
         Kind::Fall => Some(Value::Ps(interval_ps(u.timing?.fall, rate)?)),
         Kind::PosWidth => Some(Value::Ps(interval_ps(u.timing?.high, rate)?)),
@@ -399,7 +413,7 @@ pub fn report<W: core::fmt::Write>(
         // m and r count from the channel's GND marker, as in autoset::ch_meas
         milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv),
         // RMS in milli-codes around the GND marker
-        milli_code_to_uv(i64::from(l.rms_milli(setup.ch[ch.index()].pos)), vdiv),
+        milli_code_to_uv(i64::from(u.rms_milli_code_at(rate, setup.ch[ch.index()].pos)), vdiv),
         i32::from(l.top),
         i32::from(l.base),
         i32::from(l.min),
@@ -434,15 +448,26 @@ pub fn raw(v: Value) -> i64 {
 pub struct KindStats {
     /// The value of the last finished run (None = that run had no value for this type).
     pub cur: Option<i64>,
+    /// Of the `count` runs the mean is made of; `min` and `max` mean nothing while it is 0.
     sum: i64,
-    pub min: i64,
-    pub max: i64,
-    /// Finished runs with a value.
+    min: i64,
+    max: i64,
+    /// Finished runs with a value, up to the one that would take `sum` out of range.
     pub count: u32,
 }
 
 impl KindStats {
     const EMPTY: KindStats = KindStats { cur: None, sum: 0, min: 0, max: 0, count: 0 };
+
+    /// Smallest value; None before the first.
+    pub fn min(&self) -> Option<i64> {
+        (self.count > 0).then_some(self.min)
+    }
+
+    /// Largest value; None before the first.
+    pub fn max(&self) -> Option<i64> {
+        (self.count > 0).then_some(self.max)
+    }
 
     /// Mean over the counted runs, rounded half away from zero; None while count is 0.
     pub fn mean(&self) -> Option<i64> {
@@ -460,8 +485,9 @@ impl KindStats {
 }
 
 /// The statistics of the `Kind::COUNT` kinds of the Source channel (all accumulate; the panels show the chosen ones). Reset
-/// by `track` on a Setup or Source change and by `clear` (Clear all = factory setting). The sum saturates (ps sums of
-/// > 9e6 runs of 1 s would pass i64).
+/// by `track` on a Setup or Source change and by `clear` (Clear all = factory setting). Mean and
+/// count stop at the last run whose sum fits i64 (9e6 runs of 1 s in ps); current, minimum and
+/// maximum go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stats {
     kinds: [KindStats; Kind::COUNT],
@@ -470,7 +496,7 @@ pub struct Stats {
     /// The `stamp` the panel redraw follows: latched by `latch_shown` (a 500 ms tick) and by `clear`, so 100 ms pushes
     /// do not redraw the Stats rows each time.
     shown_stamp: u32,
-    key: Option<(crate::start::Setup, Source)>,
+    key: Option<(crate::start::Setup, Source, u8)>,
 }
 
 impl Stats {
@@ -503,9 +529,10 @@ impl Stats {
         self.shown_stamp = self.stamp; // a reset shows at once
     }
 
-    /// Follow the shown measurement: a Setup or Source different from the last call resets; true = reset.
-    pub fn track(&mut self, setup: &crate::start::Setup, source: Source) -> bool {
-        let key = Some((*setup, source));
+    /// Follow the shown measurement: a Setup, Source or Math choice (`math`: `UserSettings::math_packed`
+    /// while the Source is Math, else 0) different from the last call resets; true = reset.
+    pub fn track(&mut self, setup: &crate::start::Setup, source: Source, math: u8) -> bool {
+        let key = Some((*setup, source, math));
         if self.key == key {
             return false;
         }
@@ -526,8 +553,9 @@ impl Stats {
                     s.min = s.min.min(x);
                     s.max = s.max.max(x);
                 }
-                s.sum = s.sum.saturating_add(x);
-                s.count = s.count.saturating_add(1);
+                if let Some(sum) = s.sum.checked_add(x) {
+                    (s.sum, s.count) = (sum, s.count.saturating_add(1));
+                }
             }
         }
         self.stamp = self.stamp.wrapping_add(1);
@@ -883,7 +911,7 @@ mod tests {
         );
         assert_eq!(
             m(Kind::Rms),
-            Some(Value::Uv(milli_code_to_uv(i64::from(l.rms_milli(0)), vdiv)))
+            Some(Value::Uv(milli_code_to_uv(i64::from(l.rms_milli(0, 0)), vdiv)))
         );
         assert_eq!(m(Kind::Freq), Some(Value::MilliHz(rate / 100)));
         assert_eq!(m(Kind::NegWidth), Some(Value::Ps(60 * step_ps)));
@@ -931,6 +959,26 @@ mod tests {
             t.finish()
         });
         Update::of(levels, timing, run_mean, StatsRaw::default()).unwrap()
+    }
+
+    /// Mean and RMS name one signal: of a 10 % pulse on the ground, 2.5 samples of 25 high, a
+    /// record that holds 3 in each period reads the RMS of its bounded mean, sqrt(239 x mean),
+    /// and the plain sums without a running mean.
+    #[test]
+    fn rms_follows_the_bounded_mean() {
+        let rate = 500_000_000;
+        let taken = phase_locked_square(3, 22, None);
+        assert_eq!(taken.mean_milli_code_at(rate, -120), 28_680);
+        assert_eq!(taken.rms_milli_code_at(rate, -120), taken.levels.rms_milli(-120, 0));
+        let u = phase_locked_square(3, 22, Some(-97));
+        let mean = u.mean_milli_code_at(rate, -120);
+        assert_eq!(mean, 24_090, "at the edge of the bound");
+        let rms = u.rms_milli_code_at(rate, -120);
+        let want = libm::sqrt(239_000.0 * f64::from(mean)) as u32;
+        assert!(rms.abs_diff(want) <= 2, "RMS {rms}, of the mean {want}");
+        // the ground between the levels: the RMS of +-119.5 codes hardly depends on the duty
+        let even = phase_locked_square(13, 12, Some(-1));
+        assert!(even.rms_milli_code_at(rate, 0).abs_diff(119_500) <= 10);
     }
 
     /// meas-alias-v3 the exact take mean of a square with a whole number of samples per period is biased by the
@@ -1094,14 +1142,14 @@ mod tests {
         }
         let f = s.kind(0);
         assert_eq!(
-            (f.cur, f.mean(), f.min, f.max, f.count),
-            (Some(2000), Some(2000), 1000, 3000, 3),
+            (f.cur, f.mean(), f.min(), f.max(), f.count),
+            (Some(2000), Some(2000), Some(1000), Some(3000), 3),
             "None not counted"
         );
         let v = s.kind(6);
         assert_eq!(
-            (v.cur, v.mean(), v.min, v.max, v.count),
-            (None, Some(0), -5, 10, 3),
+            (v.cur, v.mean(), v.min(), v.max(), v.count),
+            (None, Some(0), Some(-5), Some(10), 3),
             "sum 1 / 3 = 0, last run None"
         );
         assert_eq!(s.kind(3).mean(), None);
@@ -1110,31 +1158,42 @@ mod tests {
         n.push(&vals(None, Some(-5)));
         n.push(&vals(None, Some(-6)));
         assert_eq!(n.kind(6).mean(), Some(-6), "-11 / 2 = -5.5 rounds away from zero");
+        n.push(&vals(None, Some(i64::MAX - 1)));
+        let mean = n.kind(6).mean();
         n.push(&vals(None, Some(i64::MAX)));
-        n.push(&vals(None, Some(i64::MAX)));
-        assert!(n.kind(6).mean().is_some(), "the sum saturates, no overflow");
+        assert_eq!((n.kind(6).mean(), n.kind(6).count), (mean, 3), "a sum past i64 is not counted");
+        assert_eq!((n.kind(6).cur, n.kind(6).max()), (Some(i64::MAX), Some(i64::MAX)));
     }
 
     #[test]
     fn stats_reset_rows() {
         let mut s = Stats::new();
         let setup = crate::start::Setup::default();
-        assert!(s.track(&setup, Source::CH1), "first call = new key");
+        assert!(s.track(&setup, Source::CH1, 0), "first call = new key");
         s.push(&vals(Some(5), None));
-        assert!(!s.track(&setup, Source::CH1));
+        assert!(!s.track(&setup, Source::CH1, 0));
         assert_eq!(s.kind(0).count, 1, "same setup + source keeps");
-        assert!(s.track(&setup, Source::CH2), "Source change resets");
+        assert!(s.track(&setup, Source::CH2, 0), "Source change resets");
         assert_eq!((s.kind(0).count, s.kind(0).cur), (0, None));
         s.push(&vals(Some(5), None));
+        assert!(s.track(&setup, Source::Math, 3), "Math source resets");
+        s.push(&vals(Some(5), None));
+        assert!(!s.track(&setup, Source::Math, 3));
+        assert!(s.track(&setup, Source::Math, 4), "another Math choice resets");
+        assert_eq!(s.kind(0).count, 0);
         let mut other = setup;
         other.trig_source = other.trig_source.other();
-        assert!(s.track(&other, Source::CH2), "Setup change resets");
+        assert!(s.track(&other, Source::CH2, 0), "Setup change resets");
         assert_eq!(s.kind(0).count, 0);
         let st = s.stamp();
         s.push(&vals(Some(7), None));
         assert_ne!(s.stamp(), st);
         s.clear();
-        assert_eq!((s.kind(0).count, s.kind(0).min, s.kind(0).max), (0, 0, 0), "Clear all");
+        assert_eq!(
+            (s.kind(0).count, s.kind(0).min(), s.kind(0).max()),
+            (0, None, None),
+            "Clear all"
+        );
     }
 
     #[test]

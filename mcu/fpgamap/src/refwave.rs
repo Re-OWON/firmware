@@ -10,13 +10,16 @@ pub const LANE0: usize = 3;
 /// slot), the 300 words to lane 3 + slot (`spans::push_lanes`; `words` are record words, `port_word` converts each to
 /// the layer's signed span word; missing ones EMPTY_WORD, which never shows: a wave narrower than the plot has empty
 /// words left and right of it), ref_show with the bit set. `shown` = the mask before; returns the new mask. A pending span swap does not matter here: it concerns the live lanes only.
+/// The layer has no slot from SLOTS on: nothing is written, `shown` stays.
 pub fn upload<B: Bus>(
     bus: &mut B,
     shown: u8,
     slot: usize,
     words: impl IntoIterator<Item = u16>,
 ) -> u8 {
-    let slot = slot % SLOTS;
+    if slot >= SLOTS {
+        return shown;
+    }
     let bit = 1u8 << slot;
     bus.set(regs::REF_SHOW, u16::from(shown & !bit));
     push_lanes(
@@ -35,8 +38,12 @@ pub fn clear<B: Bus>(bus: &mut B) {
 }
 
 /// Hide slot `slot`: one ref_show write with its bit cleared; returns the new mask.
+/// A slot from SLOTS on writes nothing, as in `upload`.
 pub fn hide<B: Bus>(bus: &mut B, shown: u8, slot: usize) -> u8 {
-    let mask = shown & !(1u8 << (slot % SLOTS));
+    if slot >= SLOTS {
+        return shown;
+    }
+    let mask = shown & !(1u8 << slot);
     bus.set(regs::REF_SHOW, u16::from(mask));
     mask
 }
@@ -53,6 +60,17 @@ mod tests {
     /// as a live lane).
     fn span_hit(w: u16, y: i32) -> bool {
         i32::from(w as u8 as i8) <= y && y <= i32::from((w >> 8) as u8 as i8)
+    }
+
+    /// A slot the layer does not have never lands on another one.
+    #[test]
+    fn a_slot_past_the_last_writes_nothing() {
+        for slot in [SLOTS, SLOTS + 1, usize::MAX] {
+            let mut bus = RegFile::default();
+            assert_eq!(upload(&mut bus, 0b0101, slot, [0x1000]), 0b0101, "upload to {slot}");
+            assert_eq!(hide(&mut bus, 0b0101, slot), 0b0101, "hide {slot}");
+            assert_eq!(bus.writes(), [], "slot {slot}");
+        }
     }
 
     #[test]

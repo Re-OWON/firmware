@@ -23,7 +23,7 @@ struct Case {
     menu: Menu,
     fx: crate::fixture::Fixture,
     page: Page,
-    overlay: Overlay<'static>,
+    overlay: Overlay<crate::about::About<'static>>,
     held: bool,
     /// Changes of the screen fields the fixture does not hold.
     edit: for<'a> fn(Screen<'a>) -> Screen<'a>,
@@ -197,8 +197,7 @@ fn scope_cases() -> Vec<Case> {
     let mut c = Case::new("scope REF A");
     c.edit = |v| {
         let mut refs = crate::refs::RefShown::new();
-        (refs.mask, refs.info[0]) =
-            (0b0001, Some(fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 }));
+        refs.set_shown(0, fpgamap::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
         Screen { refs, ..v }
     };
     out.push(c);

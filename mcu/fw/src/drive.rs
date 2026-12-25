@@ -84,7 +84,7 @@ impl<'a, 'b> Drive<'a, 'b> {
 
     /// msc::Disk::blocks_written (host block writes so far; 0 for the boot Drive).
     pub fn blocks_written(&self) -> u32 {
-        self.msc.as_deref().map_or(0, |m| m.blocks_written)
+        self.msc.as_deref().map_or(0, |m| m.blocks_written())
     }
 }
 

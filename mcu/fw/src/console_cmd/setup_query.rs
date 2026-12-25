@@ -13,8 +13,8 @@ pub(super) fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: 
     out.say(reply::setup2(&reply::Setup2 {
         fft: acq.shadow.fft_view_cfg().filter(|f| f.on).map(|f| reply::FftView {
             source: u16::from(f.source.option()),
-            window: f.window as u16,
-            size: f.size as u16,
+            window: u16::from(f.window.wire_code()),
+            size: u16::from(f.size.wire_code()),
             zoom: u16::from(f.zoom),
             start_bin: f.start_bin,
         }),
@@ -79,10 +79,7 @@ pub(super) fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     out.say(reply::setup(
         u,
         // the shown record's split is the MCU's, never the user's: compared without it
-        acq.app.acq_setup().is_some_and(|a| {
-            fpgamap::start::Setup { rec_split: fpgamap::start::RecSplit::NONE, ..a }
-                == *acq.app.user()
-        }),
+        acq.app.acq_setup().is_some_and(|a| a.without_rec_split() == *acq.app.user()),
         &more,
     ));
 }
@@ -95,7 +92,7 @@ pub(super) fn held_detail(out: &mut Line, ui: &UiState, acq: &AcqState) {
     out.say(reply::setup3(&reply::Setup3 {
         path: ui.menu.path_code(acq.app.settings()),
         on_ms: ui.menu.on_ms(),
-        upgrade: ui.menu.upgrade() as u8,
+        upgrade: ui.menu.upgrade().wire_code(),
         seg: ui.menu.segments(),
         about: about.as_ref().map(|a| reply::AboutPanel {
             serial: a.serial,

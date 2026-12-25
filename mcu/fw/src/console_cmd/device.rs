@@ -9,7 +9,7 @@ use crate::pass::state::{
     AcqState, FileState, Pass, Pending, PowerState, Store, Time, UiState, UsbState, Work,
 };
 use crate::pass::timers::upgrade_state;
-use crate::{Hw, dmm_link, msc};
+use crate::{Hw, dmm_link, msc, spi_flash};
 use console::reply::device as reply;
 use console::{DeviceCmd, Line};
 
@@ -46,6 +46,7 @@ pub(super) fn console_device(
             use crate::status_page::{reported_word, word};
             out.say(reply::flag(reported_word(), word(0), word(3)));
         }
+        DeviceCmd::Stat => stat_line(out, hw, &usb.disk, files),
         #[cfg(feature = "debug-cmds")]
         DeviceCmd::DmmRead => dmm_read_reply(out, hw, ui, ms),
         #[cfg(feature = "debug-cmds")]
@@ -106,7 +107,7 @@ pub(super) fn console_device(
             out.say(reply::backlight(display::set_backlight(&mut hw.fpga, duty)))
         }
         #[cfg(feature = "debug-deep")]
-        DeviceCmd::Keys => {
+        DeviceCmd::Keypad => {
             out.say(reply::keys(hw.keys.word, hw.keys.code, hw.keys.presses, hw.keys.last_code))
         }
         #[cfg(feature = "debug-cmds")]
@@ -118,6 +119,40 @@ pub(super) fn console_device(
         #[cfg(not(feature = "debug-deep"))]
         _ => {} // the debug set (debug-cmds) / its deep tail (debug-deep): never parsed in this build (console/Cargo.toml)
     }
+}
+
+/// The `STAT?` line, from the drive and settings counters.
+#[inline(never)]
+fn stat_line(out: &mut Line, hw: &Hw, disk: &msc::Disk, files: &FileState) {
+    use reply::{SpiState, Stat, stat};
+    let spi = match &hw.flash {
+        Ok(chip) => SpiState::Id(chip.id()),
+        Err(spi_flash::FlashError::WrongId(id)) => SpiState::WrongId(*id),
+        Err(_) => SpiState::InitFailed,
+    };
+    stat(
+        out,
+        &Stat {
+            written: disk.blocks_written(),
+            skipped: disk.blocks_skipped(),
+            errors: disk.errors,
+            spi,
+            set: files.saver.opened.name(),
+            seq: files.saver.seq(),
+            saves: files.saver.writes,
+            save_errors: files.saver.errors,
+            table_refused: disk.table_refused,
+            pc_writes_stopped: disk.pc_writes_stopped(),
+            prevent: disk.mount.prevent,
+            allow: disk.mount.allow,
+            suspend: disk.mount.suspend,
+            session: disk.mount.session(),
+            stale: disk.mount.stale(),
+            stale_refused: disk.mount.refused,
+            ua_opcode: disk.mount.ua_opcode,
+            table: files.calib.table.name(),
+        },
+    );
 }
 
 /// `ARM` / `DISARM`: the update flag, then the Upgrade box follows at once.

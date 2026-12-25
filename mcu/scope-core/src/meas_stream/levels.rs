@@ -107,14 +107,20 @@ impl LevelResult {
         ((self.sum - i64::from(gnd) * i64::from(self.n)) * 1000 / i64::from(self.n)) as i32
     }
 
-    /// RMS in milli-codes relative to `gnd`: sum (v - g)^2 = sq - 2 g sum + n g^2.
-    pub fn rms_milli(&self, gnd: i32) -> u32 {
+    /// RMS in milli-codes relative to `gnd`: sum (v - g)^2 = sq - 2 g sum + n g^2. `moved` = the
+    /// true mean less the mean of these samples (milli-codes): it stands for samples moved between
+    /// top and base, so the mean square moves by moved x (top + base) about the ground; exact for
+    /// two levels.
+    pub fn rms_milli(&self, gnd: i32, moved: i32) -> u32 {
         if self.n == 0 {
             return 0;
         }
-        let g = i64::from(gnd);
-        let s2 = self.sq as i64 - 2 * g * self.sum + i64::from(self.n) * g * g;
-        crate::num::isqrt((s2.max(0) as u64 * 1_000_000) / u64::from(self.n)) as u32
+        let (g, n) = (i64::from(gnd), i64::from(self.n));
+        // in i32: |moved| < 2^18 (256 codes), |levels| < 2^10
+        let levels = i32::from(self.top) + i32::from(self.base) - 2 * gnd;
+        let s2 =
+            (self.sq as i64 - 2 * g * self.sum + n * g * g) * 1000 + n * i64::from(moved * levels);
+        crate::num::isqrt(s2.max(0) as u64 * 1000 / u64::from(self.n)) as u32
     }
 
     pub fn pkpk(&self) -> u8 {
@@ -213,7 +219,7 @@ impl Levels {
             base: at(base),
             sum,
             sq,
-            tone: self.tone.and_then(|t| t.finish()),
+            tone: self.tone.and_then(|t| t.finish(sum as i32 as f32 / self.n as f32)),
         })
     }
 }

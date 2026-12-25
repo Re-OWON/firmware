@@ -109,10 +109,7 @@ fn log_closer(t: Dec, unit: i32, c: u64, b: u64) -> bool {
 /// `v` if 0 < v < f64::MAX (the range the f64 parser had: larger was infinite, smaller than 1e-324 zero), else -222.
 pub(super) fn positive(v: Dec) -> Result<Dec, Error> {
     let m = v.magnitude();
-    if !v.neg
-        && (-323..=309).contains(&m)
-        && !(m == 309 && v.cmp_value(F64_MAX) == Ordering::Greater)
-    {
+    if !v.neg && (-323..=309).contains(&m) && !(m == 309 && v > F64_MAX) {
         Ok(v)
     } else {
         Err(Error::DATA_OUT_OF_RANGE)

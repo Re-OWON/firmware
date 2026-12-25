@@ -200,7 +200,8 @@ impl ReadoutShown {
         fresh: bool,
     ) {
         let src = s.measure_source();
-        self.stats.track(setup, src);
+        // the values of another Math choice are no statistics of this one
+        self.stats.track(setup, src, if src == Source::Math { s.math_packed() } else { 0 });
         let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
         let probe = [0, 1].map(|c| s.probe(c));
@@ -275,7 +276,9 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, fresh: bool) {
         hold.trend_push(kind as u8, trend_scaled(scaled, cur), k.count == 1);
     }
     hold.set_trend_range(
-        (k.count > 0).then(|| (trend_scaled(scaled, k.min), trend_scaled(scaled, k.max))),
+        k.min()
+            .zip(k.max())
+            .map(|(min, max)| (trend_scaled(scaled, min), trend_scaled(scaled, max))),
     );
 }
 

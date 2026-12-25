@@ -42,7 +42,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     }
     let mut v3 = fpga(id, rev);
     assert_eq!(
-        (image::Loaded::read(&mut v3).id_rev().1, v3.ops()),
+        (image::Loaded::read(&mut v3).id_rev().map_rev, v3.ops()),
         (
             rev,
             std::vec![
@@ -57,7 +57,7 @@ fn scope_image_refuses_all_but_v3_of_this_map_rev() {
     for foreign in [0x53C3, FACTORY_ID] {
         let mut old = fpga(foreign, 7);
         assert_eq!(
-            image::Loaded::read(&mut old).id_rev().1,
+            image::Loaded::read(&mut old).id_rev().map_rev,
             0,
             "map_rev not read on a foreign image"
         );
@@ -174,8 +174,8 @@ fn a_running_job_writes_nothing_to_another_map() {
         ("stop", &|b| start::stop(b, &setup)),
         ("force", &|b| start::force(b)),
         ("take", &|b| window::take(b, &mut test_claim(Scan))),
-        ("release", &|b| window::release(b)),
-        ("rewindow", &|b| window::rewindow(b)),
+        ("release", &|b| window::release(b, &mut test_claim(Scan))),
+        ("rewindow", &|b| window::rewindow(b, &mut test_claim(Scan))),
         ("generator stop", &|b| gen::stop(b)),
         ("dmm aux", &|b| fe::write_dmm_aux(b, true, true)),
         ("phase", &|b| phase::apply(b, 3)),

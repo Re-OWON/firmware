@@ -86,7 +86,7 @@ pub(crate) const GEN: Block = ENDS.then(b"GENS", GEN_SAVED_LEN);
 /// `Correction::halves`: per channel gain, trim, i16. Not there: the master's words hold.
 pub(crate) const HALVES: Block = GEN.then(b"ADHV", 2 * 2 * 2);
 /// What the correction was measured on (`CalOn`: image, build, revision, u16 each; revision 0 = not
-/// known), then `Correction::mid` (`[channel][range - RANGE_MIN]` i8).
+/// known), then `Correction::mid` (`[channel][range_slot]` i8).
 pub(crate) const MID: Block = HALVES.then(b"SCMC", 3 * 2 + 2 * RANGES);
 /// `Saved::half_gain`: per channel i16. It belongs to the hardware, not to the correction, which a
 /// Self-cal replaces.

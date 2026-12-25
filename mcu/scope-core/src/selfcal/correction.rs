@@ -1,16 +1,18 @@
 //! The correction table of a Self-cal: `Correction`, its cell numbers, the corrected master `Cal`,
 //! the limits of a cell and the console override of one cell.
 
-use crate::fe::{Cal, HalfMatch, POS_SPAN, RANGE_MAX, RANGE_MIN, RANGES};
+use crate::fe::{
+    Cal, HalfMatch, POS_SPAN, RANGE_INDICES, RANGE_MAX, RANGE_MIN, RANGES, range_slot,
+};
 
-/// Correction in offset DAC codes. Indexing (`c[ch][range - RANGE_MIN][end]`) reaches the ends.
+/// Correction in offset DAC codes. Indexing (`c[ch][range_slot][end]`) reaches the ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Correction {
-    /// [channel][range - RANGE_MIN][0 = dac_lo end (pos -POS_SPAN), 1 = dac_hi end
+    /// [channel][range_slot][0 = dac_lo end (pos -POS_SPAN), 1 = dac_hi end
     /// (pos +POS_SPAN)], measured with the 20 MHz limit off. The stored record is 16 ranges wide
     /// (`settings`).
     pub ends: [[[i16; 2]; RANGES]; 2],
-    /// [channel][range - RANGE_MIN]: added to both ends while that channel's 20 MHz limit is on
+    /// [channel][range_slot]: added to both ends while that channel's 20 MHz limit is on
     /// (measured at
     /// BW_POINT).
     /// HYPOTHESIS: the limit shifts both ends of a range alike; readings at both ends with the
@@ -20,7 +22,7 @@ pub struct Correction {
     /// HYPOTHESIS: one match serves every range, the difference arises behind the PGA; a sweep on
     /// a second range proves it. The time difference of the halves is not corrected.
     pub halves: [HalfMatch; 2],
-    /// [channel][range - RANGE_MIN]: added at pos 0, falling to 0 at both ends (`fe::Cal::mid`),
+    /// [channel][range_slot]: added at pos 0, falling to 0 at both ends (`fe::Cal::mid`),
     /// measured at MID_POINT.
     /// i8 (RAM: three static copies): 127 DAC codes are 4 trace codes on the longest span; a
     /// larger one is a fault.
@@ -98,17 +100,13 @@ impl Correction {
     /// RANGE_MIN..=RANGE_MAX).
     pub fn cell(&self, ch: usize, range: usize, cell: Cell) -> i16 {
         match (cell, range) {
-            (Cell::Lo | Cell::Hi, _) => self.ends[ch]
-                .get(range.wrapping_sub(RANGE_MIN as usize))
-                .map_or(0, |e| e[cell.number() as usize]),
-            (Cell::Bw, _) => {
-                self.bw_on[ch].get(range.wrapping_sub(RANGE_MIN as usize)).copied().unwrap_or(0)
+            (Cell::Lo | Cell::Hi, _) => {
+                self.ends[ch].get(range_slot(range)).map_or(0, |e| e[cell.number() as usize])
             }
+            (Cell::Bw, _) => self.bw_on[ch].get(range_slot(range)).copied().unwrap_or(0),
             (Cell::Half, 0) => self.halves[ch].gain(),
             (Cell::Half, 1) => self.halves[ch].trim(),
-            (Cell::Mid, _) => self.mid[ch]
-                .get(range.wrapping_sub(RANGE_MIN as usize))
-                .map_or(0, |&v| i16::from(v)),
+            (Cell::Mid, _) => self.mid[ch].get(range_slot(range)).map_or(0, |&v| i16::from(v)),
             _ => 0,
         }
     }
@@ -116,7 +114,7 @@ impl Correction {
     /// Sets an end, BW_CELL or MID_CELL of a range RANGE_MIN..=RANGE_MAX (`code` within
     /// `cell_limit`).
     pub(super) fn set_cell(&mut self, ch: usize, range: usize, cell: Cell, code: i16) {
-        let k = range - RANGE_MIN as usize;
+        let k = range_slot(range);
         match cell {
             Cell::Lo | Cell::Hi => self.ends[ch][k][cell.number() as usize] = code,
             Cell::Mid => self.mid[ch][k] = code as i8,
@@ -127,7 +125,7 @@ impl Correction {
     /// DAC codes added at end `end` of channel `ch`, range `range`, with that channel's 20 MHz
     /// limit `bw_limit`.
     pub fn applied(&self, ch: usize, range: usize, end: usize, bw_limit: bool) -> i32 {
-        let k = range - RANGE_MIN as usize;
+        let k = range_slot(range);
         i32::from(self.ends[ch][k][end]) + if bw_limit { i32::from(self.bw_on[ch][k]) } else { 0 }
     }
 }
@@ -221,7 +219,7 @@ pub fn with_cell(
 /// One cell of one channel over the 16 ranges, as console `SCAL? <1|2> <LO|HI|BW|AD|MI>` reports
 /// it;
 /// `Cell::Half` = AD: gain, trim of the ADC halves, then zeros.
-pub fn end_codes(c: &Correction, ch: u8, cell: Cell) -> [i16; 16] {
+pub fn end_codes(c: &Correction, ch: u8, cell: Cell) -> [i16; RANGE_INDICES] {
     let ch = ch as usize % 2;
     core::array::from_fn(|r| c.cell(ch, r, cell))
 }

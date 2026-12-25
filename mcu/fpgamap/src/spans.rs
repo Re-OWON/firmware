@@ -429,7 +429,7 @@ fn read_source<B: crate::Bus>(
     bus: &mut B,
     single: bool,
     win: &crate::window::Window,
-    record: (u32, u32),
+    record: crate::window::Samples,
     count: u16,
     buf: &mut [[i8; trig_align::SRC_MAX]; 2],
 ) {
@@ -541,34 +541,44 @@ mod ets_tests;
 mod tests {
     use super::*;
 
-    /// `FrameUpload::init` (the fw's in-place boot write) gives the values of `new()`.
+    /// `FrameUpload::init` (the fw's in-place boot write) gives the values of `new()`, from a
+    /// 0xAA-filled slot (stale .bss). The exhaustive destructuring stops compiling when a field is
+    /// added.
     #[test]
     fn init_matches_new() {
         let mut slot = core::mem::MaybeUninit::<FrameUpload>::uninit();
+        // SAFETY: a byte fill of the slot's own memory; `init` then writes every field.
+        unsafe { core::ptr::write_bytes(slot.as_mut_ptr().cast::<u8>(), 0xAA, size_of_val(&slot)) };
         let b = FrameUpload::new();
         // SAFETY: the slot is valid and aligned; `init` writes every field, so `assume_init_ref` is sound.
         let a = unsafe {
             FrameUpload::init(slot.as_mut_ptr());
             slot.assume_init_ref()
         };
-        assert!(
-            a.bufs == b.bufs
-                && a.cur == b.cur
-                && a.claimed == b.claimed
-                && a.shown == b.shown
-                && a.shown_ok == b.shown_ok
+        let FrameUpload {
+            bufs,
+            cur,
+            claimed,
+            shown,
+            shown_ok,
+            owed,
+            owed_draw,
+            had_setup,
+            clear_owed,
+            dropped,
+            lane2,
+            lane2_claimed,
+            lane2_shown_ok,
+        } = a;
+        assert!(*bufs == b.bufs && *lane2 == b.lane2, "the span buffers");
+        assert_eq!((*cur, *claimed, *shown, *shown_ok), (b.cur, b.claimed, b.shown, b.shown_ok));
+        assert_eq!(
+            (*owed, *owed_draw, *had_setup, *clear_owed),
+            (b.owed, b.owed_draw, b.had_setup, b.clear_owed)
         );
-        assert!(
-            a.owed == b.owed
-                && a.owed_draw == b.owed_draw
-                && a.had_setup == b.had_setup
-                && a.clear_owed == b.clear_owed
-        );
-        assert_eq!(a.dropped, b.dropped);
-        assert!(
-            a.lane2 == b.lane2
-                && a.lane2_claimed == b.lane2_claimed
-                && a.lane2_shown_ok == b.lane2_shown_ok
+        assert_eq!(
+            (*dropped, *lane2_claimed, *lane2_shown_ok),
+            (b.dropped, b.lane2_claimed, b.lane2_shown_ok)
         );
     }
 
@@ -715,11 +725,18 @@ mod tests {
         fn pending_frame_is_retried_next_pass() {
             let (a, b) = (random_spans(21), random_spans(22));
             let (mut p, mut f) = pending_port(&a);
-            run(&mut f, &b, true);
+            assert_eq!(f.cur(), &a, "the own spans stay readable after the upload");
+            f.start();
+            assert_eq!(f.cur(), &NO_FRAME, "start cleared the own spans");
+            assert_eq!(f.shown(), &a, "the first frame, not the cleared spans");
+            *f.cur_mut() = b;
+            f.finished(true);
             assert_eq!(f.pass(&mut p, true), PassResult { ran: true, uploaded: false });
             assert!(f.owed(), "still owed after the failed attempt");
             assert_eq!((p.log().len(), span_writes(&p)), (1, 0), "pending: 1 read, 0 writes");
+            assert_eq!(f.shown(), &a, "shown unchanged by the failed attempt");
             p.frame();
+            mirror_shown(f.shown(), &p, "swap taken, second frame owed");
             assert_eq!(f.pass(&mut p, true), PassResult { ran: true, uploaded: true });
             assert!(!f.owed());
             let mut want = std::vec![('r', regs::addr::STATUS, 0); 2];
@@ -735,7 +752,9 @@ mod tests {
             want.push(('w', regs::addr::CMD_SPAN_SWAP, 0));
             assert_eq!(want.len(), 1 + 903);
             assert_eq!(p.log(), want);
+            assert_eq!(f.shown(), &b, "uploaded: the S lines are the second frame");
             p.frame();
+            mirror_shown(f.shown(), &p, "second frame");
             for lane in 0..2 {
                 assert_eq!(p.front(lane), &words(&b[lane])[..], "lane {lane}");
             }
@@ -883,6 +902,8 @@ mod tests {
             }
             assert_eq!(f.take_dropped(), 1, "the owed frame is dropped once");
             assert!((0..2).all(|lane| p.front(lane).iter().all(|&w| w == EMPTY_WORD)), "cleared");
+            assert_eq!(f.shown(), &NO_FRAME, "the S lines are cleared too");
+            mirror_shown(f.shown(), &p, "setup gone");
             assert_eq!(
                 f.pass(&mut p, false),
                 PassResult { ran: false, uploaded: false },
@@ -917,21 +938,7 @@ mod tests {
             clean(&p);
         }
 
-        ///(a) a frame upload: shown = the frame = the shown spans.
-        #[test]
-        fn mirror_frame_upload() {
-            let s = random_spans(31);
-            let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
-            run(&mut f, &s, true);
-            assert!(f.pass(&mut p, true).uploaded);
-            p.frame();
-            assert_eq!(f.shown(), &s);
-            assert_eq!(f.cur(), &s, "the own spans stay readable");
-            mirror_shown(f.shown(), &p, "frame");
-            clean(&p);
-        }
-
-        ///(b) XY (draw false): the shown frame is EMPTY, the own spans keep the frame.
+        /// XY (draw false): the shown frame is EMPTY, the own spans keep the frame.
         #[test]
         fn mirror_xy_is_empty() {
             let s = random_spans(32);
@@ -948,57 +955,7 @@ mod tests {
             clean(&p);
         }
 
-        ///(c) swap pending: shown and the port unchanged, the frame still owed.
-        #[test]
-        fn mirror_pending_unchanged() {
-            let (a, b) = (random_spans(33), random_spans(34));
-            let (mut p, mut f) = pending_port(&a);
-            run(&mut f, &b, true);
-            assert!(!f.pass(&mut p, true).uploaded);
-            assert!(f.owed(), "still owed");
-            assert_eq!(span_writes(&p), 0, "port unchanged");
-            assert_eq!(f.shown(), &a, "shown unchanged");
-            p.frame();
-            mirror_shown(f.shown(), &p, "pending");
-            clean(&p);
-        }
-
-        ///(d) the 15:41 failure (FRAME? S lines empty): frame A uploaded, run 2 starts (own spans cleared) and
-        /// finishes under a pending swap: the S lines are A, not the cleared own spans, until B is uploaded.
-        #[test]
-        fn shown_keeps_first_frame_while_second_run_fills() {
-            let (a, b) = (random_spans(35), random_spans(36));
-            let (mut p, mut f) = pending_port(&a);
-            f.start();
-            assert_eq!(f.cur(), &NO_FRAME, "start cleared the own spans");
-            assert_eq!(f.shown(), &a);
-            *f.cur_mut() = b;
-            f.finished(true);
-            assert!(!f.pass(&mut p, true).uploaded);
-            p.frame();
-            assert_eq!(f.shown(), &a, "the first frame, not the cleared spans");
-            mirror_shown(f.shown(), &p, "second run pending");
-            assert!(f.pass(&mut p, true).uploaded);
-            assert_eq!(f.shown(), &b);
-            clean(&p);
-        }
-
-        ///(e) has_setup true -> false: the clear upload makes `shown` EMPTY.
-        #[test]
-        fn mirror_setup_gone_is_empty() {
-            let s = random_spans(37);
-            let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
-            run(&mut f, &s, true);
-            assert!(f.pass(&mut p, true).uploaded);
-            p.frame();
-            assert!(f.pass(&mut p, false).ran);
-            p.frame();
-            assert_eq!(f.shown(), &NO_FRAME, "cleared");
-            mirror_shown(f.shown(), &p, "setup gone");
-            clean(&p);
-        }
-
-        ///(g) before any upload `shown` is EMPTY (= the port's power-up content).
+        /// Before any upload `shown` is EMPTY (= the port's power-up content).
         #[test]
         fn mirror_empty_before_any_upload() {
             let (mut p, mut f) = (SpanPort::bus(), FrameUpload::new());
@@ -1172,82 +1129,86 @@ mod lane2_tests {
         clean(&p);
     }
 
-    /// Sub-sample trigger alignment (trig_align) on the display reads: a 20 MHz edge whose level
-    /// crossing lies 0.37 sample before the trigger sample, the same on both channels. The trigger
-    /// lane stores the skip of its crossing (nominal - round(0.37 ratio) + 1, vectors) and the
-    /// other lane takes it: both draw the same spans, whichever of them is the trigger lane.
-    /// display_math draws CH1 / CH2 alike and stores the same skip; no crossing (flat record) = the
-    /// nominal read (no edge).
+    /// Sub-sample trigger alignment (trig_align) on the display reads: a 20 MHz sine on each
+    /// channel, whose level crossing lies `early` samples before the trigger sample. The trigger
+    /// lane stores the skip of its own crossing (nominal - round(early * ratio) + 1, vectors) and
+    /// the other lane takes it. With both channels in phase both lanes draw the same spans; with
+    /// two phases the skip follows the trigger lane (a read that took the other lane draws a
+    /// trace that jitters with the trigger channel). display_math draws CH1 / CH2 as the plain
+    /// read does and stores the same skip; no crossing (flat record) = the nominal read (no edge).
     #[test]
-    fn aligned_reads_share_the_trigger_lanes_skip() {
-        use scope_core::chan_math::{Lane, Math, Op};
-        let acq = Acq {
-            tb: 0,
-            depth: Depth::K4,
-            ch_on: [true, true],
-            mode: AcqMode::Sample,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
-        let win = Window::of(&acq);
+    fn aligned_reads_follow_the_trigger_lanes_skip() {
+        use scope_core::chan_math::Op;
+        let (acq, win, math, count, lead) = interp_math(Op::Add, 0);
+        assert_eq!(lead, 0, "Add has no filter lead");
         let (src, ratio) = win.interp_source().expect("tb 0 is INTERP");
         assert!(ratio >= trig_align::MIN_RATIO, "{win:?}");
+        assert_eq!(count, src.win_len);
         let ti = f64::from(trig_align::trig_index(&win, &acq));
-        let count = src.win_len;
-        // source point k = record sample src.win_start + k; rising zero crossing at ti - 0.37
-        let edge_fifo = |flat: bool| {
-            fifo(false, move |_, k| {
-                let ph = 2.0 * core::f64::consts::PI * (k as f64 - (ti - 0.37)) / 12.5;
-                if flat { 20 } else { (60.0 * ph.sin()).round() as i32 }
+        // source point k = record sample src.win_start + k; rising zero crossing at ti - early
+        let sine = |early: [f64; 2]| {
+            fifo(false, move |ch, k| {
+                let ph = 2.0 * core::f64::consts::PI * (k as f64 - (ti - early[ch])) / 12.5;
+                (60.0 * ph.sin()).round() as i32
             })
         };
         let y = ChanY::default();
         let edge = trig_align::Edge { level: 0, falling: false };
         // + 1: drawn with vectors (column o = outputs o - 1 and o), the drawn edge is one column right of the outputs
-        let want =
-            trig_align::nominal_skip(&win, ratio) - ((0.37 * f64::from(ratio)).round() as u16) + 1;
-        let nominal = lanes(&mut edge_fifo(false), &acq, &win, [y; 2], true, &mut Align::default());
-        let math = Math::new(
-            Op::Add,
-            Lane { pos: 0, vdiv_uv: 1_000_000 },
-            Lane { pos: 0, vdiv_uv: 1_000_000 },
-        );
-        for lane in [0u8, 1] {
-            let mut al = Align { edge: Some(edge), lane, skip: None };
-            let mut bus = edge_fifo(false);
-            let [a, b] = lanes(&mut bus, &acq, &win, [y; 2], true, &mut al);
-            // the skip puts the drawn edge (trig_align::crossing_out: the line fit of the drawn outputs) on column 150;
-            // above ratio 16 the drawn staircase lags the samples' crossing by up to one output
-            assert!(
-                al.skip.is_some_and(|s| s.abs_diff(want) <= 1),
-                "ratio {ratio}: skip {:?}, want {want} +-1",
-                al.skip
-            );
-            assert_eq!(a, b, "the other lane drawn with the trigger lane's skip");
-            assert_eq!(bus.pops, count as usize);
-            assert_ne!(nominal[0], a);
-            // the Math read of the same window
-            let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-            let mut am = Align { edge: Some(edge), lane, skip: None };
-            let mut bus = edge_fifo(false);
-            display_math(
-                &mut bus,
-                &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: true },
-                (0, count),
-                math,
-                MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
-                None,
-                &mut am,
-            )
-            .unwrap();
-            assert_eq!((am.skip, out[0], out[1]), (al.skip, a, a), "trigger lane {lane}");
-            assert_eq!(bus.pops, count as usize);
+        let want = |early: f64| {
+            trig_align::nominal_skip(&win, ratio) - ((early * f64::from(ratio)).round() as u16) + 1
+        };
+        for early in [[0.37, 0.37], [0.37, 0.81]] {
+            let nominal = lanes(&mut sine(early), &acq, &win, [y; 2], true, &mut Align::default());
+            let mut skips = [0; 2];
+            for lane in [0u8, 1] {
+                let own = lane as usize;
+                let mut al = Align { edge: Some(edge), lane, skip: None };
+                let mut bus = sine(early);
+                let plain = lanes(&mut bus, &acq, &win, [y; 2], true, &mut al);
+                assert_eq!(bus.pops, count as usize);
+                skips[own] = al.skip.expect("the crossing is found");
+                // the skip puts the drawn edge (trig_align::crossing_out: the line fit of the drawn outputs) on column 150;
+                // above ratio 16 the drawn staircase lags the samples' crossing by up to one output
+                assert!(
+                    skips[own].abs_diff(want(early[own])) <= 1,
+                    "{early:?} lane {lane} ratio {ratio}: skip {}, want {} +-1",
+                    skips[own],
+                    want(early[own])
+                );
+                assert_ne!(nominal[own], plain[own]);
+                // the channels exchanged and the trigger with them: the same traces, exchanged
+                let mut swapped = Align { edge: Some(edge), lane: 1 - lane, skip: None };
+                let mut bus = sine([early[1], early[0]]);
+                let [b, a] = lanes(&mut bus, &acq, &win, [y; 2], true, &mut swapped);
+                assert_eq!((swapped.skip, [a, b]), (al.skip, plain), "{early:?} lane {lane}");
+                // the Math read of the same window
+                let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
+                let mut am = Align { edge: Some(edge), lane, skip: None };
+                let mut bus = sine(early);
+                display_math(
+                    &mut bus,
+                    &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: true },
+                    (0, count),
+                    math,
+                    MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
+                    None,
+                    &mut am,
+                )
+                .unwrap();
+                assert_eq!((am.skip, out), (al.skip, plain), "{early:?} trigger lane {lane}");
+                assert_eq!(bus.pops, count as usize);
+                if early[0] == early[1] {
+                    assert_eq!(plain[0], plain[1], "the other lane takes the trigger lane's skip");
+                }
+            }
+            assert_eq!(skips[0] == skips[1], early[0] == early[1], "{early:?}: skips {skips:?}");
         }
         // no crossing near the trigger sample: the nominal read
+        let flat = || fifo(false, |_, _| 20);
         let mut al = Align { edge: Some(edge), lane: 0, skip: None };
-        let f = lanes(&mut edge_fifo(true), &acq, &win, [y; 2], true, &mut al);
-        let g = lanes(&mut edge_fifo(true), &acq, &win, [y; 2], true, &mut Align::default());
+        let f = lanes(&mut flat(), &acq, &win, [y; 2], true, &mut al);
+        let g = lanes(&mut flat(), &acq, &win, [y; 2], true, &mut Align::default());
         assert_eq!((al.skip, f), (Some(trig_align::nominal_skip(&win, ratio)), g));
     }
 
@@ -1273,55 +1234,6 @@ mod lane2_tests {
         let math = Math::new(op, lane, lane);
         let (read, lead) = display_read(&math, &win, &acq);
         (acq, win, math, read.win_len, lead)
-    }
-
-    /// Math on an INTERP window aligns on the trigger lane: with two sines of different phase and
-    /// the trigger on CH1, then on CH2, the CH1 and CH2 lanes of `display_math` equal those of
-    /// `display_lanes` with the same alignment (a Math read that took the wrong lane draws a trace
-    /// that jitters with the trigger channel).
-    #[test]
-    fn math_interp_lanes_align_on_the_trigger_lane() {
-        use scope_core::chan_math::Op;
-        let (acq, win, math, count, lead) = interp_math(Op::Add, 0);
-        assert_eq!(lead, 0, "Add has no filter lead");
-        let ti = f64::from(trig_align::trig_index(&win, &acq));
-        // CH1 crosses zero 0.37 sample before the trigger sample, CH2 0.81 sample before it
-        let fifo2 = || {
-            fifo(false, move |ch, k| {
-                let early = if ch == 0 { 0.37 } else { 0.81 };
-                (60.0 * (2.0 * core::f64::consts::PI * (k as f64 - (ti - early)) / 12.5).sin())
-                    .round() as i32
-            })
-        };
-        let y = ChanY::default();
-        let edge = trig_align::Edge { level: 0, falling: false };
-        let mut skips = [None; 2];
-        for lane in [0u8, 1] {
-            let mut al = Align { edge: Some(edge), lane, skip: None };
-            let want = lanes(&mut fifo2(), &acq, &win, [y; 2], true, &mut al);
-            skips[lane as usize] = al.skip;
-            let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
-            let mut am = Align { edge: Some(edge), lane, skip: None };
-            display_math(
-                &mut fifo2(),
-                &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors: true },
-                (0, count),
-                math,
-                MathLanes { channels: &mut out, y: [y, y], math: &mut l2 },
-                None,
-                &mut am,
-            )
-            .unwrap();
-            assert_eq!(am.skip, al.skip, "trigger lane {lane}: the same skip");
-            assert_eq!(
-                out, want,
-                "trigger lane {lane}: lanes of the Math read = the lanes of the plain read"
-            );
-        }
-        assert!(
-            skips[0].is_some() && skips[1].is_some() && skips[0] != skips[1],
-            "the lanes' skips differ: {skips:?}"
-        );
     }
 
     /// The low-pass Math trace of a constant source code 40 at position 20 is the ground-referenced 40 - 20 = 20 in
@@ -1361,11 +1273,10 @@ mod lane2_tests {
         let (acq, win, math, count, lead) = interp_math(Op::Lpf1, 20);
         assert!(lead >= 8, "lead {lead}");
         let start = crate::window::take_window(&win).win_start - i32::from(lead);
-        let part = Partial::Cut {
-            lo: start + i32::from(lead) / 2,
-            hi: acq.depth.samples() as i32,
-            triggered: true,
-        };
+        let depth = acq.depth.samples();
+        let samples =
+            crate::window::Samples::within(start + i32::from(lead) / 2, depth as i32, depth);
+        let part = Partial::Cut { samples, triggered: true };
         let mut bus = fifo(false, |_, _| 40);
         let y = ChanY::default();
         let (mut out, mut l2) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
@@ -1387,19 +1298,19 @@ mod lane2_tests {
         );
     }
 
-    /// Sub-sample trigger alignment end to end: every INTERP setting of the setting matrix (timebase x depth x
-    /// channels) draws a 2.5-sample rising edge (amplitude +-90 codes, level 0) through `display_lanes` at 24
-    /// sub-sample phases of the crossing (the trigger sample = the first sample at or above the level, as the FPGA
-    /// fires); the drawn edge (`drawn_edge_column`: the unit check's line fit; the crossing between two drawn columns
-    /// measured the staircase step of ratio > 16, not the edge, so this test passed while the unit's edge wandered by
-    /// 2.55 columns) averages within 1.0 column of the trigger column 150 and wanders by at most 1.0 column over
-    /// the phases (+0.1 for the band difference, see the bound).
-    #[test]
-    fn drawn_crossing_sits_at_the_trigger_column_for_every_interp_setting() {
+    /// The drawn edge of `edge(c)` (the code at `c` samples after its level-0 crossing) in every
+    /// INTERP setting of the setting matrix (timebase x depth x channels) and both trace styles,
+    /// at 24 sub-sample phases of the crossing (the trigger sample = the first sample at or above
+    /// the level, as the FPGA fires): it averages within 1.0 column of the trigger column 150 and
+    /// wanders by at most 1.1 column. The skip is whole outputs (columns), so even without noise
+    /// the drawn edge wanders by up to 1.0 column; the last 0.1: crossing_out's band (the samples'
+    /// extent) and this measure's (the drawn extent) cut the staircase of ratio > 16 at different
+    /// steps.
+    fn edge_sits_at_the_trigger_column(edge: impl Fn(f64) -> i32) {
         use crate::acq::TIMEBASES;
         const PHASES: usize = 24;
-        let edge = trig_align::Edge { level: 0, falling: false };
-        let (mut settings, mut bad) = (0, std::vec::Vec::new());
+        let level = trig_align::Edge { level: 0, falling: false };
+        let (mut settings, mut bad) = (0, Vec::new());
         for tb in 0..TIMEBASES as u8 {
             for depth in Depth::ALL {
                 for (ch_on, vectors) in [[true, true], [true, false], [false, true]]
@@ -1421,31 +1332,25 @@ mod lane2_tests {
                     let lane = usize::from(!ch_on[0]);
                     settings += 1;
                     let ti = f64::from(trig_align::trig_index(&win, &acq));
-                    let mut cols = std::vec::Vec::new();
-                    for j in 0..PHASES {
-                        let tc = ti - j as f64 / PHASES as f64;
-                        let mut bus = fifo(acq.derive().regs.single(), move |_, k| {
-                            (90.0 * (k as f64 - tc) / 1.25).round().clamp(-90.0, 90.0) as i32
-                        });
-                        let mut al = Align { edge: Some(edge), lane: lane as u8, skip: None };
-                        let out =
-                            lanes(&mut bus, &acq, &win, [ChanY::default(); 2], vectors, &mut al);
-                        cols.push(drawn_edge_column(&out[lane], 0.0).unwrap_or(f64::NAN));
-                    }
+                    let cols: Vec<f64> = (0..PHASES)
+                        .map(|j| {
+                            let tc = ti - j as f64 / PHASES as f64;
+                            let mut bus =
+                                fifo(acq.derive().regs.single(), |_, k| edge(k as f64 - tc));
+                            let mut al = Align { edge: Some(level), lane: lane as u8, skip: None };
+                            let y = [ChanY::default(); 2];
+                            let out = lanes(&mut bus, &acq, &win, y, vectors, &mut al);
+                            drawn_edge_column(&out[lane], 0.0).unwrap_or(f64::NAN)
+                        })
+                        .collect();
                     let mean = cols.iter().sum::<f64>() / PHASES as f64;
-                    std::eprintln!(
-                        "STAT vectors {vectors} ratio {ratio} mean {mean:.2} min {:.2} max {:.2}",
-                        cols.iter().cloned().fold(f64::MAX, f64::min),
-                        cols.iter().cloned().fold(f64::MIN, f64::max)
-                    );
                     let spread = cols.iter().cloned().fold(f64::MIN, f64::max)
                         - cols.iter().cloned().fold(f64::MAX, f64::min);
-                    // the skip is whole outputs (columns): the drawn edge sits within +-0.5 column of the fit's crossing,
-                    // spread <= 1.0; + 0.1: this ramp's sharp corners ring (Lanczos), so the drawn extent (this measure's
-                    // band) exceeds the samples' extent (crossing_out's band) and the two bands cut the ratio-40
-                    // staircase at different steps (measured 1.08 at ratio 40; the recorded unit edge, little ringing: <= 0.97)
                     if !((mean - 150.0).abs() <= 1.0 && spread <= 1.1) {
-                        bad.push(std::format!("vectors {vectors} tb {tb} {depth:?} {ch_on:?} ratio {ratio} win_len {}: mean {mean:.2} spread {spread:.2}", win.win_len));
+                        bad.push(std::format!(
+                            "vectors {vectors} tb {tb} {depth:?} {ch_on:?} ratio {ratio} win_len {}: mean {mean:.2} spread {spread:.2}",
+                            win.win_len
+                        ));
                     }
                 }
             }
@@ -1459,21 +1364,19 @@ mod lane2_tests {
         );
     }
 
-    /// The unit's recorded 5 ns/div edge (a unit record, capture 1,
-    /// CH1 = S 1, GEN PULS 100 kHz RISE=20, INTERP ratio 40): the drawn point (span bottom) of columns 0..300, codes.
-    #[rustfmt::skip]
-    const UNIT_EDGE: [i8; 300] = [
-        -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49,
-        -49, -49, -49, -49, -49, -49, -49, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50,
-        -50, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -50, -50, -50,
-        -50, -50, -49, -49, -48, -48, -48, -47, -47, -46, -46, -46, -45, -45, -43, -43, -43, -42, -42, -40, -40, -40, -39, -39, -37, -37, -37, -35,
-        -35, -33, -33, -33, -31, -31, -29, -29, -29, -27, -27, -25, -25, -25, -22, -22, -20, -20, -20, -18, -18, -15, -15, -15, -13, -13, -11, -11,
-        -11, -9, -9, -6, -6, -6, -4, -4, -2, -2, -2, 0, 0, 2, 2, 2, 4, 4, 6, 6, 6, 8, 8, 10, 10, 10, 12, 12, 14, 14, 14, 16, 16, 18, 18, 18, 20, 20,
-        21, 21, 21, 23, 23, 24, 24, 24, 26, 26, 27, 27, 27, 29, 29, 30, 30, 30, 31, 31, 32, 32, 32, 33, 33, 34, 34, 34, 35, 35, 36, 36, 36, 37, 37,
-        37, 37, 37, 38, 38, 38, 38, 38, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
-        40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41,
-        41, 41, 41, 42, 42, 42, 42, 42, 42, 42, 43, 43, 43, 43, 43, 43, 43
-    ];
+    /// A 2.5-sample rising edge of +-90 codes.
+    #[test]
+    fn drawn_ramp_sits_at_the_trigger_column_for_every_interp_setting() {
+        edge_sits_at_the_trigger_column(|c| (90.0 * c / 1.25).round().clamp(-90.0, 90.0) as i32);
+    }
+
+    /// The recorded edge (`UNIT_EDGE`, 40 columns per sample), its interpolation staircase smoothed
+    /// to the line through the steps' centre columns.
+    #[test]
+    fn recorded_edge_sits_at_the_trigger_column_for_every_interp_setting() {
+        let (f, c0) = edge_line(&UNIT_EDGE);
+        edge_sits_at_the_trigger_column(|c| f(c0 + c * 40.0).round() as i32);
+    }
 
     /// The edge position as the unit check (the unit script's `crossing`) and the eye take it: least-squares line
     /// through the column mid points within +-25 % of the drawn extent around `level`, its crossing of `level` (a
@@ -1503,11 +1406,10 @@ mod lane2_tests {
         Some(mx + (level - my) / slope)
     }
 
-    /// The unit's second 5 ns/div edge (a unit record, capture 1,
-    /// CH1 = S 1, GEN PULS 100 kHz RISE=20, INTERP ratio 40, drawn with vectors: column c = points c - 1 and c): the drawn
+    /// A 5 ns/div edge recorded on a unit (CH1 = S 1, GEN PULS 100 kHz RISE=20, INTERP ratio 40, drawn with vectors: column c = points c - 1 and c): the drawn
     /// point of columns 0..300 (the code shared by the spans of columns c and c + 1), codes.
     #[rustfmt::skip]
-    const D11_EDGE: [i8; 300] = [
+    const UNIT_EDGE: [i8; 300] = [
         -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49, -49,
         -49, -49, -49, -49, -49, -49, -49, -49, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50, -50,
         -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -51, -50, -50, -50, -50, -50,
@@ -1548,236 +1450,92 @@ mod lane2_tests {
         (f, c0)
     }
 
-    /// The recorded edge `edge` (drawn points, 40 columns per sample; its interpolation staircase smoothed to the line
-    /// through the steps' centre columns) sampled at 24 sub-sample phases of its level-0 crossing (the trigger sample =
-    /// the first sample at or above the level) and drawn through `display_lanes` in every INTERP setting with the
-    /// trace style `vectors`: -> (settings, the settings whose drawn edge (`drawn_edge_column`) is not within 1.0 column
-    /// of the trigger column 150 on average or wanders by more than 1.1 column over the phases).
-    fn recorded_edge_off_settings(
-        edge: &[i8],
-        vectors: bool,
-    ) -> (usize, std::vec::Vec<std::string::String>) {
-        use crate::acq::TIMEBASES;
-        const PHASES: usize = 24;
-        let (f, c0) = edge_line(edge);
-        let edge = trig_align::Edge { level: 0, falling: false };
-        let (mut settings, mut bad) = (0, std::vec::Vec::new());
-        for tb in 0..TIMEBASES as u8 {
-            for depth in Depth::ALL {
-                for ch_on in [[true, true], [true, false], [false, true]] {
-                    let acq = Acq {
-                        tb,
-                        depth,
-                        ch_on,
-                        mode: AcqMode::Sample,
-                        split: 0,
-                        seg_choice: 0,
-                        lp: 0,
-                    };
-                    let win = Window::of(&acq);
-                    let Some((_, ratio)) = win.interp_source() else { continue };
-                    // the trigger lane = the first shown one
-                    let lane = usize::from(!ch_on[0]);
-                    settings += 1;
-                    let ti = f64::from(trig_align::trig_index(&win, &acq));
-                    let mut cols = std::vec::Vec::new();
-                    for j in 0..PHASES {
-                        let tc = ti - j as f64 / PHASES as f64;
-                        let mut bus = fifo(acq.derive().regs.single(), |_, k| {
-                            f(c0 + (k as f64 - tc) * 40.0).round() as i32
-                        });
-                        let mut al = Align { edge: Some(edge), lane: lane as u8, skip: None };
-                        let out =
-                            lanes(&mut bus, &acq, &win, [ChanY::default(); 2], vectors, &mut al);
-                        cols.push(drawn_edge_column(&out[lane], 0.0).unwrap_or(f64::NAN));
-                    }
-                    let mean = cols.iter().sum::<f64>() / PHASES as f64;
-                    let spread = cols.iter().cloned().fold(f64::MIN, f64::max)
-                        - cols.iter().cloned().fold(f64::MAX, f64::min);
-                    std::eprintln!(
-                        "UNIT vectors {vectors} ratio {ratio} mean {mean:.2} spread {spread:.2}"
-                    );
-                    // whole-output skip: the drawn edge within +-0.5 column of crossing_out's fit = spread <= 1.0 over the
-                    // phases; + 0.1: crossing_out's band (the samples' extent, narrowed near an extreme) is not this
-                    // measure's (the drawn extent), so the two fits take slightly different columns (measured <= 1.01)
-                    if !((mean - 150.0).abs() <= 1.0 && spread <= 1.1) {
-                        bad.push(std::format!("vectors {vectors} tb {tb} {depth:?} {ch_on:?} ratio {ratio} win_len {}: mean {mean:.2} spread {spread:.2}", win.win_len));
-                    }
-                }
-            }
-        }
-        (settings, bad)
-    }
-
-    /// (Unit: spread 2.55 columns at 5 ns/div, ratio 40.) The unit's recorded edge (`UNIT_EDGE`) drawn in
-    /// both trace styles: the drawn edge averages within 1.0 column of the trigger column 150 and wanders by at most
-    /// 1.1 column over the phases (1.0 = the whole-column skip). Before the fix (first output at or beyond the
-    /// level): ratio 40 spread 3.59, 54 of 77 settings off (join).
-    #[test]
-    fn recorded_unit_edge_sits_at_the_trigger_column_for_every_interp_setting() {
-        for vectors in [false, true] {
-            let (settings, bad) = recorded_edge_off_settings(&UNIT_EDGE, vectors);
-            assert!(settings > 0);
-            assert!(
-                bad.is_empty(),
-                "{} of {settings} INTERP settings off the trigger column:\n{}",
-                bad.len(),
-                bad.join("\n")
-            );
-        }
-    }
-
-    /// (Unit: m4align crossings 150.31-151.47, mean 150.92 after the fix.) The fw draws with
-    /// vectors (`window::Render` default; column c = points c - 1 and c), crossing_out fitted the join columns (point o
-    /// joined to o + 1), so the vectors-drawn edge sat one column right of the trigger column. The recorded edge
-    /// with vectors (and join) in every INTERP setting: mean within 1.0 column of 150, spread <= 1.1.
-    #[test]
-    fn d11_recorded_edge_drawn_with_vectors_sits_at_the_trigger_column() {
-        for vectors in [true, false] {
-            let (settings, bad) = recorded_edge_off_settings(&D11_EDGE, vectors);
-            assert!(settings > 0);
-            assert!(
-                bad.is_empty(),
-                "{} of {settings} INTERP settings off the trigger column:\n{}",
-                bad.len(),
-                bad.join("\n")
-            );
-        }
-    }
-
-    /// Measurement, run by hand: the spread of the unit check's crossing over 19 captures of the edge
-    /// (tb 0, ratio 40, vectors) at random sub-sample phases with Gaussian sample noise `sigma` codes, 4000 sets:
-    /// prints the spread's percentiles and the share of sets within 1.0 / 1.16 / 1.25. Measured (release build):
-    /// sigma 0: median 0.92, p99 1.03, P(<= 1.0) 0.846; 0.5: 0.95, 1.14, 0.748; 1.0: 0.96, 1.19, 0.662 (P(<= 1.25) 0.998);
-    /// 1.5: 0.98, 1.29, 0.553. A whole-output skip leaves a residual uniform over 1.0 column, so any per-capture
-    /// difference between crossing_out's estimate and the check's fit (bands, sample noise) pushes the spread past 1.0.
-    /// `cargo test --release --target x86_64-unknown-linux-gnu -p fpgamap --lib -- --ignored g3_noise --nocapture`
-    #[test]
-    #[ignore]
-    fn g3_noise_spread_of_19_captures() {
-        let (f, c0) = edge_line(&D11_EDGE);
-        let acq = Acq {
-            tb: 0,
-            depth: Depth::K4,
-            ch_on: [true, true],
-            mode: AcqMode::Sample,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
-        let win = Window::of(&acq);
-        let ti = f64::from(trig_align::trig_index(&win, &acq));
-        let edge = trig_align::Edge { level: 0, falling: false };
-        let mut st = 0x9e3779b97f4a7c15u64;
-        let mut uni = move || {
-            st ^= st << 13;
-            st ^= st >> 7;
-            st ^= st << 17;
-            (st >> 11) as f64 / (1u64 << 53) as f64
-        };
-        for sigma in [0.0, 0.3, 0.5, 1.0, 1.5] {
-            let mut spreads = std::vec::Vec::new();
-            let mut means = std::vec::Vec::new();
-            for _ in 0..4000 {
-                let mut cols = std::vec::Vec::new();
-                for _ in 0..19 {
-                    let tc = ti - uni();
-                    let noise: std::vec::Vec<f64> = (0..SRC_N)
-                        .map(|_| {
-                            sigma
-                                * (-2.0 * uni().max(1e-12).ln()).sqrt()
-                                * (2.0 * core::f64::consts::PI * uni()).cos()
-                        })
-                        .collect();
-                    let mut bus = fifo(false, |_, k| {
-                        (f(c0 + (k as f64 - tc) * 40.0) + noise[k % SRC_N]).round() as i32
-                    });
-                    let mut al = Align { edge: Some(edge), lane: 0, skip: None };
-                    let out = lanes(&mut bus, &acq, &win, [ChanY::default(); 2], true, &mut al);
-                    cols.push(drawn_edge_column(&out[0], 0.0).unwrap());
-                }
-                let (lo, hi) =
-                    cols.iter().fold((f64::MAX, f64::MIN), |(l, h), &c| (l.min(c), h.max(c)));
-                spreads.push(hi - lo);
-                means.push(cols.iter().sum::<f64>() / 19.0);
-            }
-            spreads.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            means.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let ok = spreads.iter().filter(|&&s| s <= 1.0).count() as f64 / spreads.len() as f64;
-            let p =
-                |b: f64| spreads.iter().filter(|&&s| s <= b).count() as f64 / spreads.len() as f64;
-            std::println!(
-                "G3 sigma {sigma}: spread median {:.2} p90 {:.2} p99 {:.2} max {:.2}; P(spread <= 1.0) {:.3}, <= 1.16 {:.3}, <= 1.25 {:.3}; mean p5 {:.2} p95 {:.2}",
-                spreads[2000],
-                spreads[3600],
-                spreads[3960],
-                spreads[3999],
-                ok,
-                p(1.16),
-                p(1.25),
-                means[200],
-                means[3800]
-            );
-        }
-    }
-    const SRC_N: usize = 256;
-
-    /// The CH1 + CH2 trace of the window `win` (equal V/div, zero at the centre: 1 code = 1 px), computed from the
-    /// source samples `a(k)` / `b(k)` (k = the read's pop index), without the readers, the pair stream and ColumnSpans:
-    ///  - PASS: point n = a(n) + b(n); ZIP: the points 2i, 2i + 1 = the sums of the lower and of the upper extremes;
-    ///  - INTERP by r: point n lies (n - win_len / 2) / r samples after the trigger sample, source index
-    ///    3 + SPARE + half_span; both lanes convolved with the 8 taps of phase floor(16 k / r), rounded half up, added;
-    ///  - point n belongs to column floor(300 n / win_len); a column spans its points, with vectors also the point
-    ///    before them, with dots also the point after them (ZIP: only its own points).
-    fn sum_trace(
-        win: &crate::window::Window,
-        vectors: bool,
-        a: impl Fn(i32) -> i32,
-        b: impl Fn(i32) -> i32,
-    ) -> [Span; SPAN_COLS] {
-        use crate::window::Mode;
+    /// Drawn point `i` of an INTERP window read from the source samples `x(k)` (k = the read's pop index): point n lies
+    /// (n - win_len / 2) / r samples after the trigger sample, source index 3 + SPARE + half_span; the 8 taps of phase
+    /// floor(16 k / r), rounded half up.
+    fn interp_point(win: &Window, ratio: u16, i: i32, x: &dyn Fn(i32) -> i32) -> i32 {
         use scope_core::interp::{COEF, TAPS};
+        let r = i32::from(ratio);
+        let at = (i32::from(trig_align::SPARE) + win.half_span() as i32) * r + i
+            - i32::from(win.win_len) / 2;
+        let (first, taps) = (at / r, &COEF[(16 * (at % r) / r) as usize]);
+        let sum: i32 = (0..TAPS).map(|t| i32::from(taps[t]) * x(first + t as i32)).sum();
+        (f64::from(sum) / 16384.0 + 0.5).floor().clamp(-128.0, 127.0) as i32
+    }
+
+    /// The spans of a window whose first `points` points are read, point n at row `point(n)` (clamped to the screen):
+    /// point n belongs to column floor(300 n / win_len); a column spans its points, with vectors also the point before
+    /// them, with dots also the point after them (ZIP: only its own points). A column is drawn when its last point is read.
+    fn point_spans(
+        win: &Window,
+        points: i32,
+        vectors: bool,
+        point: impl Fn(i32) -> i32,
+    ) -> [Span; SPAN_COLS] {
         let n = i32::from(win.win_len);
-        let point = |i: i32| match win.mode {
-            Mode::Pass => a(i) + b(i),
-            Mode::Zip(_) => {
-                let (j, k) = (i & !1, i | 1);
-                if i == j {
-                    a(j).min(a(k)) + b(j).min(b(k))
-                } else {
-                    a(j).max(a(k)) + b(j).max(b(k))
-                }
-            }
-            Mode::Interp(ratio) => {
-                let r = i32::from(ratio);
-                let at = (i32::from(trig_align::SPARE) + win.half_span() as i32) * r + i - n / 2;
-                let (first, taps) = (at / r, &COEF[(16 * (at % r) / r) as usize]);
-                let lane = |x: &dyn Fn(i32) -> i32| {
-                    let sum: i32 =
-                        (0..TAPS).map(|t| i32::from(taps[t]) * x(first + t as i32)).sum();
-                    (f64::from(sum) / 16384.0 + 0.5).floor().clamp(-128.0, 127.0) as i32
-                };
-                lane(&a) + lane(&b)
-            }
-        };
-        let row: Vec<i8> = (0..n).map(|i| point(i).clamp(-100, 99) as i8).collect();
-        let zip = matches!(win.mode, Mode::Zip(_));
+        let row: Vec<i8> = (0..points).map(|i| point(i).clamp(-100, 99) as i8).collect();
+        let zip = matches!(win.mode, crate::window::Mode::Zip(_));
         core::array::from_fn(|col| {
             let mut own = (0..n).filter(|i| i * SPAN_COLS as i32 / n == col as i32);
             let Some(first) = own.next() else { return EMPTY };
             let last = own.next_back().unwrap_or(first);
+            if last >= points {
+                return EMPTY;
+            }
             let (lo, hi) = match (zip, vectors) {
                 (true, _) => (first, last),
                 (false, true) => ((first - 1).max(0), last),
-                (false, false) => (first, (last + 1).min(n - 1)),
+                (false, false) => (first, (last + 1).min(points - 1)),
             };
             let shown = &row[lo as usize..=hi as usize];
             Span { top: *shown.iter().max().unwrap(), bottom: *shown.iter().min().unwrap() }
         })
     }
 
-    /// CH1, CH2 and their sum for PASS, ZIP and INTERP windows in both styles, every column as `sum_trace` computes it from
-    /// the input samples (a lane alone = its sum with 0). The Math read draws the lanes as the read without Math does,
+    /// The trace of one channel for a read of `count` words with the samples `x(k)`, computed without the readers and
+    /// ColumnSpans: PASS and ZIP points as read, INTERP points by `interp_point`, each at row `row(code)`.
+    fn expected_lane(
+        win: &Window,
+        count: u16,
+        vectors: bool,
+        x: &dyn Fn(i32) -> i32,
+        row: &dyn Fn(i32) -> i32,
+    ) -> [Span; SPAN_COLS] {
+        match win.interp_source() {
+            Some((_, r)) => point_spans(win, i32::from(win.win_len), vectors, |i| {
+                row(interp_point(win, r, i, x))
+            }),
+            None => point_spans(win, i32::from(count), vectors, |i| row(x(i))),
+        }
+    }
+
+    /// The Math trace for a read of `count` words with the samples `a(k)`, `b(k)`, computed without the pair stream:
+    /// PASS and INTERP combine the two channels' points with `code`; the ZIP points 2i, 2i + 1 = the lowest and the
+    /// highest code of any pair out of the two extremes of each channel.
+    fn expected_math(
+        win: &Window,
+        count: u16,
+        vectors: bool,
+        [a, b]: [&dyn Fn(i32) -> i32; 2],
+        code: &dyn Fn(i32, i32) -> i32,
+    ) -> [Span; SPAN_COLS] {
+        use crate::window::Mode;
+        let points = i32::from(count);
+        match win.mode {
+            Mode::Interp(r) => point_spans(win, i32::from(win.win_len), vectors, |i| {
+                code(interp_point(win, r, i, a), interp_point(win, r, i, b))
+            }),
+            Mode::Pass => point_spans(win, points, vectors, |i| code(a(i), b(i))),
+            Mode::Zip(_) => point_spans(win, points, vectors, |i| {
+                let (j, k) = (i & !1, i | 1);
+                let corners = [(j, j), (j, k), (k, j), (k, k)].map(|(p, q)| code(a(p), b(q)));
+                if i == j { *corners.iter().min().unwrap() } else { *corners.iter().max().unwrap() }
+            }),
+        }
+    }
+
+    /// CH1, CH2 and their sum for PASS, ZIP and INTERP windows in both styles, every column as `expected_lane` / `expected_math` computes it
+    /// from the input samples. The Math read draws the lanes as the read without Math does,
     /// also with a position and a scale on CH2, whose trace is the one of its own ChanY.
     #[test]
     fn display_math_draws_both_lanes_and_their_sum() {
@@ -1816,8 +1574,16 @@ mod lane2_tests {
             for vectors in [true, false] {
                 let what = std::format!("tb {tb} vectors {vectors}");
                 let plain = lanes(&mut read(), &acq, &win, [y1; 2], vectors, &mut Align::default());
-                assert_eq!(plain[0], sum_trace(&win, vectors, a, |_| 0), "{what}: CH1");
-                assert_eq!(plain[1], sum_trace(&win, vectors, |_| 0, b), "{what}: CH2");
+                assert_eq!(
+                    plain[0],
+                    expected_lane(&win, count, vectors, &a, &|c| c),
+                    "{what}: CH1"
+                );
+                assert_eq!(
+                    plain[1],
+                    expected_lane(&win, count, vectors, &b, &|c| c),
+                    "{what}: CH2"
+                );
                 for y in [y1, y2] {
                     let own =
                         lanes(&mut read(), &acq, &win, [y1, y], vectors, &mut Align::default());
@@ -1835,7 +1601,8 @@ mod lane2_tests {
                     .unwrap();
                     assert_eq!(bus.pops, count as usize, "{what}: one read");
                     assert_eq!(out, own, "{what}: the lanes beside Math");
-                    assert_eq!(sum, sum_trace(&win, vectors, a, b), "{what}: Math trace on lane 2");
+                    let want = expected_math(&win, count, vectors, [&a, &b], &|a, b| a + b);
+                    assert_eq!(sum, want, "{what}: Math trace on lane 2");
                 }
             }
         }
@@ -1887,8 +1654,9 @@ mod lane2_tests {
                 regs::status::STOPPED | regs::status::DONE_ANY,
             ));
             window::write(&mut b, read, Place::of(acq, false));
-            window::take(&mut b, &mut crate::readout::test_claim(crate::readout::Holder::Shadow));
-            assert!(window::ready(&mut b));
+            let mut claim = crate::readout::test_claim(crate::readout::Holder::Shadow);
+            window::take(&mut b, &mut claim);
+            assert!(window::ready(&mut b, &claim));
             b
         };
         let pp = |l: &[Span; SPAN_COLS]| {
@@ -1980,7 +1748,7 @@ mod lane2_tests {
                     &mut rb,
                     false,
                     &rw,
-                    (0, acq.depth.samples()),
+                    window::Samples::whole(acq.depth.samples()),
                     src.win_len,
                     |[c, _]| cs.push(c),
                 );
@@ -1997,66 +1765,15 @@ mod lane2_tests {
         }
     }
 
-    /// The PASS / ZIP lanes of `display_math` before the burst read (per-pop chunks of 64, PairStream),
-    /// kept as the oracle of `display_math_bursts_match_per_pop_read`.
-    fn display_math_per_pop<B: crate::Bus>(
-        bus: &mut B,
-        win: &crate::window::Window,
-        count: u16,
-        math: scope_core::chan_math::Math,
-        vectors: bool,
-        lanes: MathLanes,
-    ) {
-        use scope_core::chan_math::{PairStream, STAGE_POPS, span_code};
-        let n = u32::from(win.win_len);
-        let x1 = crate::window::COLS as u16 - 1;
-        let style = Style::of(vectors, win.mode);
-        let MathLanes { channels: [o0, o1], y: [y, y2], math: o2 } = lanes;
-        let mut ca = ColumnSpans::new(o0, y, style, 0, x1, n, 0).tail(0);
-        let mut cb = ColumnSpans::new(o1, y2, style, 0, x1, n, 0).tail(0);
-        let mut cm = ColumnSpans::new(o2, ChanY::default(), style, 0, x1, n, 0).tail(0);
-        assert!(win.interp_source().is_none());
-        let peak = matches!(win.mode, crate::window::Mode::Zip(_));
-        let mut ps = PairStream::new(math, peak);
-        let (mut pa, mut pb, mut m) = ([0u16; STAGE_POPS], [0u16; STAGE_POPS], [0i16; STAGE_POPS]);
-        let mut at = 0u16;
-        while at < count {
-            let k = ((count - at) as usize).min(STAGE_POPS);
-            for (a, b) in pa[..k].iter_mut().zip(&mut pb[..k]) {
-                let w = bus.pop(regs::RECORD_FIFO);
-                (*a, *b) = (w & 0xFF, w >> 8);
-            }
-            ps.lane_a(&pa[..k]);
-            let got = ps.lane_b(&pb[..k], &mut m[..k]);
-            for i in 0..k {
-                ca.push(pa[i] as u8 as i8);
-                cb.push(pb[i] as u8 as i8);
-                let c =
-                    if i < got { m[i] } else { math.code(pa[i] as u8 as i8, pb[i] as u8 as i8) };
-                cm.push(span_code(c));
-            }
-            at += k as u16;
-        }
-        ca.finish();
-        cb.finish();
-        cm.finish();
-    }
-
     /// The burst read of `display_math` (two chunk slots, halves drawn during the bursts) draws every lane
-    /// exactly as the per-pop read did and pops the same counts: PASS and ZIP windows of every timebase, the three
-    /// ops at equal and unequal V/div, vectors / dots, full and odd / short pop counts.
+    /// as `expected_lane` / `expected_math` computes it from the samples and pops `count` words: PASS and ZIP windows of every
+    /// timebase, the three ops at equal and unequal V/div (one point's code: `Math::code`, proven over every code pair
+    /// in chan_math), vectors / dots, full and odd / short pop counts.
     #[test]
-    fn display_math_bursts_match_per_pop_read() {
+    fn display_math_bursts_draw_every_lane_from_the_samples() {
         use scope_core::chan_math::{Lane, Math, Op};
-        let read = || {
-            fifo(false, |ch, k| {
-                if ch == 0 {
-                    (k as i32 * 37 % 256) - 128
-                } else {
-                    ((k * k) as i32 * 11 % 251) - 125
-                }
-            })
-        };
+        let (a, b) = (|k: i32| k * 37 % 256 - 128, |k: i32| k * k * 11 % 251 - 125);
+        let read = || fifo(false, move |ch, k| if ch == 0 { a(k as i32) } else { b(k as i32) });
         let (y1, y2) = (ChanY::default(), ChanY { off: 3, scale: 900, pos: -20 });
         let maths = [
             Math::new(
@@ -2103,35 +1820,28 @@ mod lane2_tests {
             {
                 for math in maths {
                     for vectors in [true, false] {
-                        let (mut a, mut a2, mut b, mut b2) = (
-                            [[EMPTY; SPAN_COLS]; 2],
-                            [EMPTY; SPAN_COLS],
-                            [[EMPTY; SPAN_COLS]; 2],
-                            [EMPTY; SPAN_COLS],
-                        );
+                        let (mut out, mut trace) = ([[EMPTY; SPAN_COLS]; 2], [EMPTY; SPAN_COLS]);
                         let mut bus = read();
                         display_math(
                             &mut bus,
                             &DisplayRead { win: &win, acq: &acq, part: Partial::Whole, vectors },
                             (0, count),
                             math,
-                            MathLanes { channels: &mut a, y: [y1, y2], math: &mut a2 },
+                            MathLanes { channels: &mut out, y: [y1, y2], math: &mut trace },
                             None,
                             &mut Align::default(),
                         )
                         .unwrap();
-                        let mut ref_bus = read();
-                        display_math_per_pop(
-                            &mut ref_bus,
-                            &win,
-                            count,
-                            math,
-                            vectors,
-                            MathLanes { channels: &mut b, y: [y1, y2], math: &mut b2 },
-                        );
                         let at = (tb, count, math.op(), vectors);
                         assert_eq!(bus.pops, count as usize, "{at:?}: pops");
-                        assert!(a == b && a2 == b2, "{at:?}: lanes differ");
+                        let ch1 = expected_lane(&win, count, vectors, &a, &|c| c);
+                        assert_eq!(out[0], ch1, "{at:?}: CH1");
+                        let row2 = |c: i32| (((c + 3) * 900) >> 10) - 20; // y2
+                        let ch2 = expected_lane(&win, count, vectors, &b, &row2);
+                        assert_eq!(out[1], ch2, "{at:?}: CH2");
+                        let code = |a: i32, b: i32| i32::from(math.code(a as i8, b as i8));
+                        let want = expected_math(&win, count, vectors, [&a, &b], &code);
+                        assert_eq!(trace, want, "{at:?}: Math trace");
                     }
                 }
             }

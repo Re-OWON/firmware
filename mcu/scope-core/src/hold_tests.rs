@@ -35,10 +35,15 @@ fn row(y: i32) -> Span {
     Span { top: y as i8, bottom: y as i8 }
 }
 
+/// One setup per number (its trigger level).
+fn setup_of(level: i32) -> &'static Setup {
+    std::boxed::Box::leak(std::boxed::Box::new(Setup { trig_level_px: level, ..Setup::default() }))
+}
+
 /// A running record of generation 1 at `ms`.
-fn running(ms: u32) -> Feed {
+fn running(ms: u32) -> Feed<'static> {
     Feed {
-        key: 7,
+        setup: setup_of(7),
         gen: 1,
         stopped: false,
         single: false,
@@ -56,12 +61,12 @@ fn hold(mode: HoldMode) -> std::boxed::Box<Hold> {
 }
 
 /// RAM review the hold state is <= 2400 B of words + tags, so ShadowBufs grows by <= 2432 B; Mask
-/// adds 12 B (limit 48 B); Acquisition ETS adds <= 64 B (2444 + 64).
+/// adds 12 B (limit 48 B); Acquisition ETS adds <= 64 B, the kept setup <= 60 B.
 #[test]
 fn hold_state_size() {
     let n = core::mem::size_of::<Hold>();
     std::println!("size_of Hold = {n} B");
-    assert!(n <= 2444 + 64, "{n}");
+    assert!(n <= 2444 + 64 + 60, "{n}");
 }
 
 /// Average tracks the f64 recursion avg += (x - avg) / 16 (per column, top and bottom). The i16 state in 1/64 row
@@ -216,21 +221,21 @@ fn reset_and_freeze_rules() {
     assert_eq!(feed_row(&mut h, 3, Feed { gen: 3, ..running(30) }), row(3));
     assert_eq!(feed_row(&mut h, 5, Feed { gen: 3, ..running(40) }), Span { top: 5, bottom: 3 });
     // Setup change: restarts
-    assert_eq!(feed_row(&mut h, 1, Feed { key: 8, gen: 4, ..running(50) }), row(1));
+    assert_eq!(feed_row(&mut h, 1, Feed { setup: setup_of(8), gen: 4, ..running(50) }), row(1));
     // mode change: restarts; Normal passes the frame unchanged
     h.set_mode(HoldMode::Persist);
-    assert_eq!(feed_row(&mut h, 2, Feed { key: 8, gen: 4, ..running(60) }), row(2));
+    assert_eq!(feed_row(&mut h, 2, Feed { setup: setup_of(8), gen: 4, ..running(60) }), row(2));
     h.set_mode(HoldMode::Normal);
-    assert_eq!(feed_row(&mut h, 9, Feed { key: 8, gen: 4, ..running(70) }), row(9));
+    assert_eq!(feed_row(&mut h, 9, Feed { setup: setup_of(8), gen: 4, ..running(70) }), row(9));
     assert_eq!(h.column(0, 0), None);
     // Single: one feed per generation, the re-runs of the held record show it frozen
     h.set_mode(HoldMode::Envelope);
-    let single = |gen, ms| Feed { key: 8, gen, single: true, ..running(ms) };
+    let single = |gen, ms| Feed { setup: setup_of(8), gen, single: true, ..running(ms) };
     assert_eq!(feed_row(&mut h, 4, single(5, 80)), row(4));
     assert_eq!(feed_row(&mut h, 20, single(5, 90)), row(4));
     assert_eq!(feed_row(&mut h, 20, single(6, 100)), Span { top: 20, bottom: 4 });
     // a Setup change on a held record (pan): restarts, the frame passes until a running record feeds
-    let pan = Feed { key: 9, gen: 7, stopped: true, ..running(110) };
+    let pan = Feed { setup: setup_of(9), gen: 7, stopped: true, ..running(110) };
     assert_eq!(feed_row(&mut h, 30, pan), row(30));
 }
 
@@ -417,16 +422,17 @@ fn trend_ring_restarts() {
     assert!(trend_lane(&h).iter().all(|s| s.is_empty()));
 }
 
-/// The fingerprint ignores the held split (STOP) and changes with a user setting.
+/// The held split (STOP sets it) is no Setup change, each user setting is one.
 #[test]
-fn setup_key_rules() {
-    let s = crate::start::Setup::default();
-    assert_eq!(
-        setup_key(&s),
-        setup_key(&crate::start::Setup { rec_split: crate::start::RecSplit::some(12), ..s })
-    );
-    assert_ne!(setup_key(&s), setup_key(&crate::start::Setup { tb: s.tb + 1, ..s }));
-    assert_ne!(setup_key(&s), setup_key(&crate::start::Setup { h_pos_ps: 1, ..s }));
+fn a_user_setting_restarts_the_hold_and_the_held_split_does_not() {
+    let s = Setup::default();
+    let split = Setup { rec_split: crate::start::RecSplit::some(12), ..s };
+    let mut h = Hold::new();
+    assert!(h.adopt(&s), "the first setup");
+    assert!(!h.adopt(&s) && !h.adopt(&split) && !h.adopt(&s));
+    for changed in [Setup { tb: s.tb + 1, ..s }, Setup { h_pos_ps: 1, ..split }] {
+        assert!(h.adopt(&changed) && !h.adopt(&changed), "{changed:?}");
+    }
 }
 
 /// Trend ring units: frequency mHz -> Hz, time ps -> ns (rounded), levels uV as is; saturates at the i32 range.
@@ -614,7 +620,7 @@ fn mask_setup_change_leaves_mask() {
     let mut h = mask_from(cols(&[(150, row(0))], EMPTY), LaneOwner::Ch2);
     assert!(!test_frame(&mut h, cols(&[(150, row(0))], EMPTY), running(10)));
     let mut fr = cols(&[(10, row(50))], EMPTY);
-    h.apply(&mut fr, Feed { key: 8, ..running(20) });
+    h.apply(&mut fr, Feed { setup: setup_of(8), ..running(20) });
     assert_eq!(h.mode(), HoldMode::Normal);
     assert_eq!(counts(&h), (1, 0), "the frame of the new setup is not tested");
     assert_eq!(h.mask_band(0, 150), None);
@@ -647,7 +653,7 @@ fn mask_from_envelope_union() {
     assert_eq!(counts(&h), (2, 1));
     // the envelope's setup: a frame of another setup leaves Mask
     let mut fr = cols(&[], EMPTY);
-    h.apply(&mut fr, Feed { key: 8, ..running(40) });
+    h.apply(&mut fr, Feed { setup: setup_of(8), ..running(40) });
     assert_eq!(h.mode(), HoldMode::Normal);
 }
 

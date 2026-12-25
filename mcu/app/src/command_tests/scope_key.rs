@@ -9,6 +9,7 @@ use fpgamap::focus::Focus;
 use fpgamap::regs::addr::SEQUENCE;
 use ui::cursor::Cursors;
 use ui::menu::{Act, KeyResult, Setting};
+use ui::note::Message;
 
 const REDRAW: AfterMenu = AfterMenu { redraw: true, did: KeyDid::Nothing };
 const NOTHING: AfterMenu = AfterMenu { redraw: false, did: KeyDid::Nothing };
@@ -270,7 +271,7 @@ fn the_stop_note_is_shown_once_for_the_key_that_deferred_a_change() {
     u.menu.set_focus(Focus::Trigger);
     let _ = after(&mut u, Key::Up, 0, Event::Ignored);
     assert!(!u.app.take_stop_note(), "taken by the key");
-    expected.stopped_applies_at_run(1000);
+    expected.show(1000, Message::AppliesAtRun);
     assert!(u.note == expected);
     // a note left by another path does not show at the next key
     let mut u = Unit::boot();

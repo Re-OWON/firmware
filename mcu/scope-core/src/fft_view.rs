@@ -4,7 +4,7 @@
 //! composite FFT trace + the peak marker tick.
 
 use crate::fft::{Fft, Mode, Peak, ZERO_DBFS_CODE};
-use crate::fft_mcu::COLUMNS;
+use crate::fft_mcu::{COLUMNS, Fold};
 use crate::spans::{EMPTY, Span};
 
 /// Power code bits of the FPGA core (CODE = 12 for 18-bit data): column codes are clamped to
@@ -70,6 +70,16 @@ impl Trace {
     pub fn dbfs_code(&self, c: usize) -> Option<i32> {
         let code = self.code(c);
         (code > 0).then(|| code - i32::from(ZERO_DBFS_CODE))
+    }
+
+    /// The bin of the last run's peak and its column in the view `f`; None without a run or a peak
+    /// (bin 0 is DC), and for a bin outside the shown span.
+    pub fn peak_column(&self, f: &Fft) -> Option<(u16, usize)> {
+        let bin = self.peak().filter(|p| p.bin != 0)?.bin;
+        let log2_bins = f.points().trailing_zeros() - 1;
+        let (start, log2_span) = Fold { start: f.start_bin, zoom: f.zoom }.span(log2_bins);
+        let col = (usize::from(bin).checked_sub(start)? * COLUMNS) >> log2_span;
+        (col < COLUMNS).then_some((bin, col))
     }
 
     /// The peak of the last run of this trace; None before the first run after a restart.
@@ -150,13 +160,13 @@ pub fn column_span(y: &[i8; COLUMNS], c: usize) -> (i8, i8) {
     (y[c].max(p), y[c].min(p))
 }
 
-/// Peak marker: the column of the largest y (first wins) and its tick span (min(top + 8, 99),
-/// bottom), replacing that column's span; None with the marker off.
-pub fn marker(y: &[i8; COLUMNS], f: &Fft) -> Option<(usize, (i8, i8))> {
+/// Peak marker in the column `peak` of the run's peak: the column and its tick span
+/// (min(top + 8, 99), bottom), replacing that column's span; None with the marker off.
+pub fn marker(y: &[i8; COLUMNS], peak: Option<usize>, f: &Fft) -> Option<(usize, (i8, i8))> {
     if !f.marker {
         return None;
     }
-    let c = (0..COLUMNS).fold(0, |b, c| if y[c] > y[b] { c } else { b });
+    let c = peak?;
     let (top, bottom) = column_span(y, c);
     Some((c, ((i32::from(top) + MARK_ROWS).min(99) as i8, bottom)))
 }
@@ -186,7 +196,7 @@ pub fn restarts(a: &Fft, b: &Fft) -> bool {
 /// EMPTY. Returns the marker column.
 pub fn view_spans(trace: &Trace, f: &Fft, out: &mut [Span]) -> Option<usize> {
     let y = trace.rows(f);
-    let m = marker(&y, f);
+    let m = marker(&y, trace.peak_column(f).map(|(_, c)| c), f);
     for (c, o) in out.iter_mut().enumerate() {
         *o = match m {
             Some((mc, (top, bottom))) if mc == c => Span { top, bottom },
@@ -266,6 +276,11 @@ mod tests {
 
     /// The run peak of a test that has none (`Run::peak_dbfs` of an empty spectrum).
     const NO_BIN: Peak = Peak { bin: 0, code: FLOOR_CODE };
+
+    /// A run peak in column `c` of the whole 16K span (8192 bins).
+    fn peak_in(c: usize) -> Peak {
+        Peak { bin: (c * 8192).div_ceil(COLUMNS) as u16 + 1, code: 0 }
+    }
 
     fn fft(window: Window, ref_code: u16, gain: u32, linear: bool) -> Fft {
         let unit = if linear { Unit::Linear } else { Unit::Db };
@@ -410,8 +425,8 @@ mod tests {
         let mut t = [Trace::new(), Trace::new()];
         let mut c0 = cols(500);
         c0[10] = 900;
-        t[0].update(&c0, Mode::Normal, 0, NO_BIN);
-        t[1].update(&cols(700), Mode::Normal, 0, NO_BIN);
+        t[0].update(&c0, Mode::Normal, 0, peak_in(10));
+        t[1].update(&cols(700), Mode::Normal, 0, peak_in(20));
         let mut out = [[EMPTY; crate::spans::SPAN_COLS]; 2];
         let m = view_spans_both(&t, &f, [true, true], &mut out);
         assert_eq!(m, Some(10));
@@ -421,10 +436,10 @@ mod tests {
         view_spans(&t[1], &Fft { marker: false, ..f }, &mut want1);
         assert!(out[0] == want0 && out[1] == want1);
         assert_ne!(out[0][0], out[1][0]);
-        // CH1 off: lane 0 EMPTY, the marker moves to lane 1 (its peak = column 0, all columns equal)
+        // CH1 off: lane 0 EMPTY, the marker moves to lane 1 (its peak = column 20)
         let m = view_spans_both(&t, &f, [false, true], &mut out);
         assert!(out[0].iter().all(|s| *s == EMPTY) && out[1][0] != EMPTY);
-        assert_eq!(m, Some(0));
+        assert_eq!(m, Some(20));
         // both traces restarted by a view change (restarts): nothing shown
         t.iter_mut().for_each(Trace::restart);
         let _ = Trace::restart;
@@ -495,7 +510,8 @@ mod tests {
         assert_eq!(t.code(0), CODE_MAX);
     }
 
-    /// Spans join neighbours; the marker = first largest y, tick top + 8 clamped at 99; off -> None.
+    /// Spans join neighbours; the marker in the peak column, tick top + 8 clamped at 99; off or no peak ->
+    /// None.
     #[test]
     fn spans_and_marker() {
         let mut y = [-100i8; COLUMNS];
@@ -507,11 +523,27 @@ mod tests {
         let s = |c| column_span(&y, c);
         assert_eq!((s(0), s(10), s(11), s(12)), ((-100, -100), (40, -100), (40, 20), (20, -100)));
         let f = fft(Window::Hann, 0, 0, false);
-        assert_eq!(marker(&y, &f), Some((250, (99, -100))));
+        assert_eq!(marker(&y, Some(250), &f), Some((250, (99, -100))));
         y[250] = 30;
         y[251] = 30;
-        assert_eq!(marker(&y, &f), Some((10, (48, -100))));
-        assert_eq!(marker(&y, &Fft { marker: false, ..f }), None);
+        assert_eq!(marker(&y, Some(10), &f), Some((10, (48, -100))));
+        assert_eq!(marker(&y, Some(10), &Fft { marker: false, ..f }), None);
+        assert_eq!(marker(&y, None, &f), None);
+    }
+
+    /// The marker stands on the peak of the run: not on the first of the columns clipped at the
+    /// top row and not on the DC lobe. No peak in the shown span: no marker.
+    #[test]
+    fn the_marker_is_on_the_peak_column() {
+        let f = Fft { marker: true, ..fft(Window::Hann, 0, 1 << 16, false) };
+        let mut cols = [0i16; COLUMNS];
+        cols[0] = 3000; // DC
+        cols[99..102].copy_from_slice(&[2000, 2500, 2000]);
+        let mut t = Trace::new();
+        let column = |t: &Trace, f: &Fft| view_spans(t, f, &mut [EMPTY; 320]);
+        t.update(&cols, Mode::Normal, 0, peak_in(100));
+        assert_eq!(column(&t, &f), Some(100));
+        assert_eq!(column(&t, &Fft { zoom: 2, start_bin: 4096, ..f }), None);
     }
 
     /// Composite CH2 spans: trace rows -> spans, marker tick in its column, EMPTY past the plot; restart rule.
@@ -522,7 +554,7 @@ mod tests {
         cols[7] = 50;
         cols[8] = 20;
         let mut t = Trace::new();
-        t.update(&cols, Mode::Normal, 0, NO_BIN);
+        t.update(&cols, Mode::Normal, 0, peak_in(7));
         let mut out = [EMPTY; 320];
         assert_eq!(view_spans(&t, &f, &mut out), Some(7));
         assert_eq!((out[0], out[6]), (Span { top: 0, bottom: 0 }, Span { top: 0, bottom: 0 }));
@@ -568,7 +600,7 @@ mod tests {
         }
         cols[120] = 2400;
         let mut t = Trace::new();
-        t.update(&cols, Mode::Normal, 0, NO_BIN);
+        t.update(&cols, Mode::Normal, 0, peak_in(120));
         t
     }
 

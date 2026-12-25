@@ -150,19 +150,18 @@ impl RefSaved {
     }
 }
 
-/// The shown REF slots: `mask` = the FPGA ref_show value the fw wrote last, `info` = the scales of
-/// each shown slot (None = not shown), `missing` = the last Display On that found nothing (slot,
-/// why) until the next REF change, a Target change or the menu bar leaving Save > Reference (the
-/// info line answers that Display press). Written by files::refs::ShownWrite (fw) or filled
-/// directly (host render, tests).
+/// The shown REF slots: `info` = the scales of each shown slot (None = not shown; `mask` is made
+/// from it), `missing` = the last Display On that found nothing (slot, why) until the next REF
+/// change, a Target change or the menu bar leaving Save > Reference (the info line answers that
+/// Display press). Changed only by the methods here; files::refs::ShownWrite writes the FPGA layer
+/// with them. A slot argument counts modulo `SLOTS` (`slot_index`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefShown {
-    pub mask: u8,
-    pub info: [Option<Info>; SLOTS],
-    pub missing: Option<(u8, Missing)>,
-    /// The Mask band on slot R4 (`Band`): the FPGA's ref_show has bit 3 set for it, `mask` / `info`
-    /// stay the user's (what Display shows, what returns at Mask off)
-    pub band: Band,
+    info: [Option<Info>; SLOTS],
+    missing: Option<(u8, Missing)>,
+    /// The Mask band on slot R4 (`Band`): the FPGA's ref_show has bit 3 set for it (`fpga_mask`),
+    /// `info` stays the user's (what Display shows, what returns at Mask off)
+    band: Band,
 }
 
 /// The state of the Hold = Mask band in REF slot R4.
@@ -174,6 +173,16 @@ pub enum Band {
     On,
     /// the user's Display / Save of R4 replaced the band: no new band until Mask is left
     Replaced,
+    /// Mask was left and the user's R4 waits for its words from the drive: `mask` has its bit, the
+    /// FPGA's ref_show not yet
+    Reload,
+}
+
+impl Band {
+    /// Mask needs no upload of its band: R4 holds it, or the user's R4 took its place.
+    pub fn settled(self) -> bool {
+        matches!(self, Band::On | Band::Replaced)
+    }
 }
 
 /// The R4 slot (index 3) of the band.
@@ -185,15 +194,71 @@ impl Default for RefShown {
     }
 }
 
+/// The slot a slot number means: every number names a slot.
+const fn slot_index(slot: usize) -> usize {
+    slot % SLOTS
+}
+
 impl RefShown {
     /// Nothing shown (boot).
     pub const fn new() -> RefShown {
-        RefShown { mask: 0, info: [None; SLOTS], missing: None, band: Band::None }
+        RefShown { info: [None; SLOTS], missing: None, band: Band::None }
     }
 
-    /// The ref_show value (bit n = R(n+1) shown).
+    /// The state a unit reports (`SETUP2?`): the scales of its shown slots and its info line.
+    pub fn reported(info: [Option<Info>; SLOTS], missing: Option<(u8, Missing)>) -> RefShown {
+        let missing = missing.map(|(slot, why)| (slot_index(usize::from(slot)) as u8, why));
+        RefShown { info, missing, band: Band::None }
+    }
+
+    /// The user's ref_show value (bit n = R(n+1) shown), without the Mask band.
     pub fn mask(&self) -> u8 {
-        self.mask
+        self.info.iter().rev().fold(0, |m, i| m << 1 | u8::from(i.is_some()))
+    }
+
+    /// The ref_show value the FPGA has: the user's, R4 shown for the band and hidden for a reload.
+    pub fn fpga_mask(&self) -> u8 {
+        match self.band {
+            Band::On => self.mask() | 1 << BAND_SLOT,
+            Band::Reload => self.mask() & !(1 << BAND_SLOT),
+            Band::None | Band::Replaced => self.mask(),
+        }
+    }
+
+    /// Slot `slot` shows a waveform with the scales `info`.
+    pub fn set_shown(&mut self, slot: usize, info: Info) {
+        self.set_slot(slot, Some(info));
+    }
+
+    /// Slot `slot` shows nothing.
+    pub fn set_hidden(&mut self, slot: usize) {
+        self.set_slot(slot, None);
+    }
+
+    /// A change of R4 by the user replaces the Mask band or ends its reload.
+    fn set_slot(&mut self, slot: usize, info: Option<Info>) {
+        let slot = slot_index(slot);
+        if slot == BAND_SLOT {
+            self.band = if self.band.settled() { Band::Replaced } else { Band::None };
+        }
+        self.info[slot] = info;
+        self.missing = None;
+    }
+
+    /// The Mask band is drawn in R4.
+    pub fn set_band_on(&mut self) {
+        self.band = Band::On;
+    }
+
+    /// Mask is left: the band state before. The user's R4 under the band waits for its reload.
+    pub fn leave_band(&mut self) -> Band {
+        let reload = self.band != Band::Replaced && self.info[BAND_SLOT].is_some();
+        core::mem::replace(&mut self.band, if reload { Band::Reload } else { Band::None })
+    }
+
+    /// The reload of the user's R4 is over.
+    pub fn end_reload(&mut self) {
+        self.band = Band::None;
     }
 
     /// Slot `slot` is shown: its scales.
@@ -213,8 +278,7 @@ impl RefShown {
     /// Display On found nothing in slot `slot`: its bit stays 0 (no FPGA write: it was never set by
     /// a show), the info line names the slot and why.
     pub fn not_shown(&mut self, slot: usize, why: Missing) {
-        let slot = slot % SLOTS;
-        self.missing = Some((slot as u8, why));
+        self.missing = Some((slot_index(slot) as u8, why));
     }
 
     /// Reference > Display = the mask bit of Reference > Target. A `missing` of another slot than
@@ -222,11 +286,11 @@ impl RefShown {
     /// saved" would name a slot that is not selected any more. Returns the Display value to write
     /// (the choices are only read here).
     pub fn sync_menu(&mut self, menu: &UserSettings) -> RefMenuWrite {
-        let slot = (menu.get(Setting::RefSlot) as usize).min(SLOTS - 1);
+        let slot = slot_index(usize::from(menu.get(Setting::RefSlot)));
         if self.missing.is_some_and(|(s, _)| s as usize != slot) {
             self.missing = None;
         }
-        RefMenuWrite { display: (self.mask >> slot) & 1 }
+        RefMenuWrite { display: u8::from(self.info[slot].is_some()) }
     }
 
     /// After a menu key or the menu time: `missing` ends once the bar does not show Save >

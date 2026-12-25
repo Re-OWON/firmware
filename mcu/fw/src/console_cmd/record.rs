@@ -8,7 +8,7 @@ use console::reply::record as reply;
 use console::{Line, RecordCmd};
 use fpgamap::Bus;
 use fpgamap::start::Setup;
-use fpgamap::take::{self, TakeStats};
+use fpgamap::take;
 use fpgamap::window::{self, Window};
 
 /// Console lines of the held record: re-takes (RTAKE?) and dumps (RDUMP?: header, record and display pages).
@@ -21,8 +21,8 @@ pub(super) fn console_record(
     pending: &mut Pending,
 ) {
     match cmd {
-        RecordCmd::RecordTakes { lanes, reps } => record_takes(out, lanes, reps, hw, acq, pending),
-        RecordCmd::RecordDump { lane, what } => record_dump(out, lane, what, hw, acq, pending),
+        RecordCmd::Takes { lanes, reps } => record_takes(out, lanes, reps, hw, acq, pending),
+        RecordCmd::Dump { lane, what } => record_dump(out, lane, what, hw, acq, pending),
     }
 }
 
@@ -145,7 +145,7 @@ fn record_dump(
                     match written_take(&mut hw.fpga, s, hw.clock, &mut kick, &mut claim) {
                         Err(e) => out.say(reply::err("RDUMP", &e)),
                         Ok(part) => {
-                            let ((lo, hi), kind) = (
+                            let (window::Samples { lo, hi }, kind) = (
                                 part.samples(&s.acq()),
                                 match part {
                                     take::Partial::Whole => "whole",
@@ -251,7 +251,7 @@ fn written_take(
         kick,
         claim,
     );
-    window::release(bus);
+    window::release(bus, claim);
     kick();
     result
 }
@@ -273,8 +273,8 @@ fn take_ready(
     let waited = Uptime::new(clock.now_cycles());
     window::take(bus, claim);
     loop {
-        wait_ready(bus, clock, kick, &waited, acq.ready_deadline_ms())?;
-        if let Some(part) = take::placed_part(bus, &acq, roll, win, &mut at) {
+        wait_ready(bus, clock, kick, &waited, acq.ready_deadline_ms(), claim)?;
+        if let Some(part) = take::placed_part(bus, &acq, roll, win, &mut at, claim) {
             return Ok(part);
         }
     }
@@ -288,8 +288,9 @@ fn wait_ready(
     kick: &mut dyn FnMut(),
     waited: &Uptime,
     deadline_ms: u32,
+    claim: &fpgamap::readout::Claim<'_>,
 ) -> Result<(), &'static str> {
-    while !window::ready(bus) {
+    while !window::ready(bus, claim) {
         kick();
         waited.update(clock.now_cycles());
         if waited.ms() >= u64::from(deadline_ms) {
@@ -307,6 +308,43 @@ fn drain_points(bus: &mut impl Bus, single: bool, count: usize, mut each: impl F
         let n = left.min(32768);
         window::pop_points(bus, single, n as u16, &mut each);
         left -= n;
+    }
+}
+
+/// Test rows (console `RTAKE?`): one lane's pops of a plain record take, as codes
+/// (meas_stream::code): count, CRC-32 of the code bytes (zlib), range, and the steps
+/// |c[n] - c[n-1]| > JUMP_CODES (a generator ramp: one per period wrap; any other = a broken
+/// record).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TakeStats {
+    pub(super) n: u32,
+    pub(super) crc: u32,
+    pub(super) min: i8,
+    pub(super) max: i8,
+    pub(super) jumps: u32,
+    last: Option<i8>,
+}
+
+/// Step between two consecutive codes counted as a jump by TakeStats.
+const JUMP_CODES: i16 = 8;
+
+impl TakeStats {
+    pub(super) const fn new() -> Self {
+        TakeStats { n: 0, crc: 0, min: i8::MAX, max: i8::MIN, jumps: 0, last: None }
+    }
+
+    pub(super) fn add(&mut self, pops: &[u16]) {
+        for &p in pops {
+            let c = fpgamap::meas_stream::code(p);
+            self.crc = fpgamap::crc::crc32(self.crc, &[c as u8]);
+            self.min = self.min.min(c);
+            self.max = self.max.max(c);
+            if let Some(l) = self.last {
+                self.jumps += u32::from((i16::from(c) - i16::from(l)).abs() > JUMP_CODES);
+            }
+            self.last = Some(c);
+            self.n += 1;
+        }
     }
 }
 
@@ -365,7 +403,7 @@ fn dump_take(
         });
         (out.n, out.crc) = (st.n, st.crc);
     }
-    window::release(bus);
+    window::release(bus, claim);
     kick();
     result.map(|_| out)
 }
@@ -403,7 +441,7 @@ fn retake_record(
         let t0 = clock.now_cycles();
         if let Err(e) = take_ready(bus, setup, &take::record_window(depth), clock, kick, claim) {
             result = Err(e);
-            window::release(bus);
+            window::release(bus, claim);
             break;
         }
         // one pass over the FIFO: a word holds both channels (SINGLE: two points of the one), `lanes` picks the ones kept
@@ -425,9 +463,37 @@ fn retake_record(
                 _ => {}
             }
         }
-        window::release(bus);
+        window::release(bus, claim);
         out.max_us = out.max_us.max(clock.us_since(t0));
         kick();
     }
     result.map(|()| out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A ramp -128..127 twice (one wrap), popped sign-extended in two chunks: n, CRC = zlib of the
+    /// code bytes in one go, range, 1 jump; a flipped sample changes the CRC and adds 2 jumps.
+    #[test]
+    fn take_stats_ramp() {
+        let codes: std::vec::Vec<i8> =
+            (0..512).map(|i| (i % 256) as u8 as i8).map(|c| c.wrapping_sub(-128i8)).collect();
+        let pops: std::vec::Vec<u16> = codes.iter().map(|&c| i16::from(c) as u16).collect();
+        let mut t = TakeStats::new();
+        t.add(&pops[..100]);
+        t.add(&pops[100..]);
+        let bytes: std::vec::Vec<u8> = codes.iter().map(|&c| c as u8).collect();
+        assert_eq!(
+            (t.n, t.crc, t.min, t.max, t.jumps),
+            (512, fpgamap::crc::crc32(0, &bytes), -128, 127, 1)
+        );
+        let mut bad = pops.clone();
+        bad[300] = 0x0040;
+        let mut u = TakeStats::new();
+        u.add(&bad);
+        assert_ne!(u.crc, t.crc);
+        assert_eq!(u.jumps, 3);
+    }
 }

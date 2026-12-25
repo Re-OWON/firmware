@@ -282,6 +282,11 @@ fn superfloppy_mkdir_create_fsck_clean() {
     assert_eq!(mtype("mkfs_b", &m.d, "SHOT1.BMP").len(), 3 * SECTOR);
     // No room: more clusters than the volume has.
     assert_eq!(v.create(&mut m, &mut buf, "", "BIG.BIN", v.clusters), Err(Error::NoSpace));
+    // 2^20 blocks of 4096 bytes do not fit 32 bits (they wrapped to length 0); 0 blocks: no cluster
+    let before = m.d.clone();
+    assert_eq!(v.create(&mut m, &mut buf, "", "WRAP.BIN", 1 << 20), Err(Error::OutOfRange));
+    assert_eq!(v.create(&mut m, &mut buf, "", "NONE.BIN", 0), Err(Error::OutOfRange));
+    assert!(m.d == before, "nothing written");
 }
 
 #[test]
@@ -332,6 +337,10 @@ fn open_len_creates_a_missing_file_then_reuses_it() {
     assert_eq!((e2, created2), (e, false));
     // other size, or the same size with a read-only bit: never overwritten
     assert_eq!(v.open_len(&mut m, &mut buf, "IMAGE2.BMP", 1000), Err(Error::Exists));
+    // a name in the root only: a path is BadName also when the file is there, an empty name too
+    let sys = v.create(&mut m, &mut buf, "SYSTEM", "NSETUP.BIN", 2).unwrap();
+    assert_eq!(v.open_len(&mut m, &mut buf, "SYSTEM/NSETUP.BIN", sys.size), Err(Error::BadName));
+    assert_eq!(v.open_len(&mut m, &mut buf, "", 1000), Err(Error::BadName));
     let ro = Entry { attr: 0x21, ..e };
     let mut s = [0u8; SECTOR];
     let sector = ro.at - (ro.at - 0x3F000) % SECTOR as u32;

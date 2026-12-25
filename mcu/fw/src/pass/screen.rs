@@ -2,7 +2,8 @@
 use crate::clock::Clock;
 use crate::pass::selfcal::SelfCalState;
 use crate::pass::state::{AcqState, DiagState, FileState, Mode, PowerState, UiState, Work};
-use crate::{Hw, acquire, clock, display, dma, msc, shadow, shot_io};
+use crate::{Hw, acquire, clock, display, dma, msc, shadow};
+use files::shot::ShotIo;
 use fpgamap::readout::ReadOut;
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
@@ -148,13 +149,13 @@ pub(crate) struct Glass<'a, B: fpgamap::Bus> {
 
 /// Screenshot(target flash) (Save > File > Image, console SCREENSHOT FLASH): upload this pass's screen (sweep finished)
 /// before uploads are held, stop a running recorder for the read-back (acquire::shot_hold), request IMAGE<File no.>.BMP
-/// (shot_io: one cluster per pass; its end line `SAVE ...`). Result = the number of the started file; None = the request was refused
+/// (ShotIo: one cluster per pass; its end line `SAVE ...`). Result = the number of the started file; None = the request was refused
 /// (a save runs or the read-out claim is refused: the recorder stays as it is, the caller says "Busy").
 #[inline(never)]
 pub(crate) fn screenshot_flash(
     g: &mut Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
-    shot: &mut shot_io::ShotIo,
+    shot: &mut ShotIo,
 ) -> Option<u8> {
     finish_sweep(g, s);
     let number = s.view.screen.user.get(ui::menu::Setting::FileNumber);
@@ -281,6 +282,7 @@ impl<B: fpgamap::Bus> ui::sweep::BandSink for BandPush<'_, B> {
     }
 
     /// Bus error test (console XE): a DMA read of a reserved address instead of the band push.
+    #[cfg(feature = "debug-cmds")]
     fn bus_fault(&mut self) -> Result<(), dma::DmaError> {
         self.dma.fault_probe()
     }
@@ -345,6 +347,26 @@ pub(crate) fn sweep_finish(
             backlight,
         },
         || redraw.take(),
+    );
+}
+
+/// `page` on the whole glass now, for work that holds the main loop. The caller requests the live
+/// screen after it.
+#[inline(never)]
+pub(crate) fn show_busy_page(
+    ui: &mut UiState,
+    io: BandHw<'_, impl fpgamap::Bus>,
+    page: ui::update_page::Page,
+) {
+    let mut redraw = ui::sweep::Redraw::default();
+    redraw.request();
+    sweep_finish(
+        &mut ui.sweep,
+        &mut redraw,
+        ui.frame,
+        &mut |f| ui::update_page::draw(f, page),
+        io,
+        display::BACKLIGHT_MAX / 2,
     );
 }
 

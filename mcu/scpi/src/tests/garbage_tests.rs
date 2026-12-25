@@ -98,7 +98,7 @@ fn garbage_messages() {
             if rng.chance(4) { Sink::with_cap(rng.below(64) as usize) } else { Sink::new() };
         t.d.ready = rng.chance(2);
         let mut steps = garbage::Budget::new(32);
-        let mut run = t.s.execute(&mut t.d, &msg, &mut out);
+        let mut run = t.s.execute(Transport::Usbtmc, &mut t.d, &msg, &mut out);
         while run == Ok(Run::Suspended) {
             steps.tick();
             t.d.ready = rng.chance(2);

@@ -274,7 +274,7 @@ fn ref_info_lines() {
     let (rows, _) = changed(&render(&RefShown::new()));
     assert!(rows.is_empty(), "nothing without a REF state");
     let mut one = RefShown::new();
-    (one.mask, one.info[0]) = (0b0001, Some(info));
+    one.set_shown(0, info);
     let (rows, magenta) = changed(&render(&one));
     assert!(magenta > 50);
     assert!(
@@ -282,7 +282,7 @@ fn ref_info_lines() {
             && *rows.last().unwrap() < REF_INFO_ROW + REF_INFO_PITCH,
         "one line: {rows:?}"
     );
-    let four = RefShown { mask: 0b1111, info: [Some(info); 4], ..RefShown::new() };
+    let four = RefShown::reported([Some(info); 4], None);
     let (rows, _) = changed(&render(&four));
     assert!(
         *rows.last().unwrap() >= REF_INFO_ROW + 3 * REF_INFO_PITCH

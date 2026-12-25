@@ -2,7 +2,7 @@
 use crate::pass::dmm::dmm_service;
 use crate::pass::image::about_close;
 use crate::pass::menu_effects::{MenuEffects, menu_effects};
-use crate::pass::notes::{file_result_note, note_show, shot_mark};
+use crate::pass::notes::{file_result_note, shot_mark};
 use crate::pass::screen::{FrameState, Glass, screen_view, screenshot_flash, task_percent};
 use crate::pass::selfcal::{CancelCause, selfcal_cancel, selfcal_end, table_state_set};
 use crate::pass::state::{
@@ -12,6 +12,7 @@ use crate::pass::timers::key_acts;
 use crate::{Hw, settings_io};
 use app::key_route::{KeyStep, KeyUi};
 use console::reply::keys::KeyNote;
+use ui::note::{FileResult, Message};
 
 /// A host that wrote within this time may still hold dirty FAT/dir sectors; Save -> File waits it out.
 pub(crate) const SAVE_AFTER_HOST_WRITE_MS: u32 = 5_000;
@@ -73,7 +74,7 @@ fn menu_key(
         },
     );
     if upgrade == Some(ui::menu::UpgradeResult::Armed) {
-        note_show(&mut ui.note, |n| n.upgrade_armed(ms));
+        ui.note.show(ms, Message::UpgradeArmed);
     }
     let note = upgrade.map_or(KeyNote::None, KeyNote::Upgrade);
     if overlay_key {
@@ -247,7 +248,7 @@ fn keys_press_run(
 #[inline(never)]
 pub(crate) fn pass_menu_act(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32) {
     let Work { acq, ui, usb, files, .. } = &mut *w;
-    let writes = usb.disk.blocks_written.wrapping_add(usb.disk.blocks_skipped);
+    let writes = usb.disk.blocks_written().wrapping_add(usb.disk.blocks_skipped());
     if writes != usb.host_writes {
         usb.host_writes = writes;
         usb.host_write_ms = Some(ms);
@@ -286,10 +287,11 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
     );
     if let Some(why) = refusal {
         // the note line texts; the item box keeps only state
-        note_show(&mut ui.note, |n| match why {
-            app::save_guard::SaveRefusal::BatteryLow => n.battery_low(ms),
-            app::save_guard::SaveRefusal::HostWriting => n.usb_host_writing(ms),
-        });
+        let message = match why {
+            app::save_guard::SaveRefusal::BatteryLow => Message::BatteryLow,
+            app::save_guard::SaveRefusal::HostWriting => Message::UsbHostWriting,
+        };
+        ui.note.show(ms, message);
     } else if a == ui::menu::Act::SelfCal {
         // Self-cal (HDS300 manual 'Automatic Correction', inputs idle): from no correction, step by step.
         // a running autoset ends; inputs idle: the own generator output (test wire loop) off too; the run replaces
@@ -324,7 +326,7 @@ fn menu_act_run(hw: &mut Hw, w: &mut Work<'_>, power: &PowerState, ms: u32, a: u
     } else if matches!(a, ui::menu::Act::LogStart | ui::menu::Act::LogStop) {
         log_act(acq, ui, files, ms, a);
     } else if a == ui::menu::Act::SaveReference {
-        // 8.x-REF waits for the newest finished shadow run (`files_body`: RefIo::poll_save)
+        // the trace on the screen is saved by the next files pass (RefIo::poll_save)
         if !files.ref_io.request_save(acq.app.settings(), ms, acq.acquire.readout()) {
             ui.menu.set_note(a, "Busy");
         }
@@ -356,18 +358,14 @@ pub(crate) fn restore_act(
         store.port_a,
         &mut kick,
         &mut usb.disk,
-        crate::acquire::calibration(),
+        crate::acquire::generator::calibration(),
     ) {
         Ok(state) => {
             files.calib.table = state;
             table_state_set(acq, state);
-            note_show(&mut ui.note, |n| {
-                n.table_restored(ms, state == settings::table::State::Equal);
-            });
+            ui.note.show(ms, Message::TableRestored(state == settings::table::State::Equal));
         }
-        Err(_) => note_show(&mut ui.note, |n| {
-            n.file_result(ms, ui::note::FileResult::Busy, "");
-        }),
+        Err(_) => _ = ui.note.show(ms, Message::File(FileResult::Busy, "")),
     }
     ui.redraw.request();
 }
@@ -462,14 +460,19 @@ fn fft_export(
 ) {
     let shown = acq.app.acq_setup().as_ref().unwrap_or(acq.app.user());
     let (rate, ch_on) = (shown.acq().derive().rate_milli_sps(), [shown.ch[0].on, shown.ch[1].on]);
-    let off = [0, 1].map(|c| {
-        ui::fft_label::level_offset_tenths(shown.ch[c].range, acq.app.settings().probe(c))
+    use fpgamap::user::ProbeUnit;
+    let scale = [0, 1].map(|c| {
+        let probe = acq.app.settings().probe(c);
+        files::fft_csv::Scale {
+            off_tenths: ui::fft_label::level_offset_tenths(shown.ch[c].range, probe),
+            unit: if probe.unit() == ProbeUnit::A { "dBA" } else { "dBV" },
+        }
     });
     let o = files.exports.fft_csv.request(
         acq.shadow.fft_view_cfg(),
         rate,
         ch_on,
-        off,
+        scale,
         acq.shadow.fft_traces(),
         ms,
     );
@@ -560,9 +563,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
                 ui.menu.set_note(a, "Busy, retry"); // no fixed note text yet
                 ui.redraw.request();
             } else {
-                note_show(&mut ui.note, |n| {
-                    n.file_result(ms, files.saver.no_store(), "");
-                });
+                ui.note.show(ms, Message::File(files.saver.no_store(), ""));
             }
             None
         }
@@ -570,13 +571,11 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
             match files.saver.load_slot(slot, &mut store.drive(&mut kick, &mut usb.disk)) {
                 Ok(Some(st)) => Some(st),
                 Ok(None) => {
-                    note_show(&mut ui.note, |n| n.setting_empty(ms, slot));
+                    ui.note.show(ms, Message::SettingEmpty(slot));
                     None
                 }
                 Err(settings_io::LoadError::NoDrive) => {
-                    note_show(&mut ui.note, |n| {
-                        n.file_result(ms, files.saver.no_store(), "");
-                    });
+                    ui.note.show(ms, Message::File(files.saver.no_store(), ""));
                     None
                 }
                 Err(e) => {
@@ -601,7 +600,7 @@ pub(crate) fn setting_act(hw: &mut Hw, w: &mut Work<'_>, ms: u32, a: ui::menu::A
     if let Some(mut st) = load {
         st.menu[slot_setting] = now.menu[slot_setting]; // the Target slot shown stays selected
         if a == ui::menu::Act::CallSetting {
-            note_show(&mut ui.note, |n| n.setting_recalled(ms, slot));
+            ui.note.show(ms, Message::SettingRecalled(slot));
         }
         recall_setup(acq, ui, files, &st, fpga);
         ui.redraw.request();

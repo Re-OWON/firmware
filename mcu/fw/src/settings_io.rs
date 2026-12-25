@@ -164,7 +164,7 @@ impl Saver {
 
     /// Boot only, before USB connects (may create SYSTEM/NSETUP.BIN). `buf` = the MSC block buffer, not yet lent.
     /// The record is decoded in place into self.saved (stack guard: no stack frame above 1 KB, see stack_guard.rs; S1..S8 stay on the drive).
-    /// `master` = `acquire::master_settings_crc()`: the stored self-cal loads only against the master it was measured on.
+    /// `master` = `acquire::generator::master_settings_crc()`: the stored self-cal loads only against the master it was measured on.
     pub fn open(&mut self, drive: &mut Drive, buf: &mut Sector, master: u32) {
         if !drive.present() {
             self.opened = Opened::NoDrive;

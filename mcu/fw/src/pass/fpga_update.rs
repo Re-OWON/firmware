@@ -36,21 +36,12 @@ impl Board<'_> {
         if self.shown.replace(page) == Some(page) {
             return;
         }
-        let mut redraw = ui::sweep::Redraw::default();
-        redraw.request();
         let io = crate::pass::screen::BandHw {
             fpga: &mut *self.fpga,
             dma: &mut *self.dma,
             clock: self.clock,
         };
-        crate::pass::screen::sweep_finish(
-            &mut self.ui.sweep,
-            &mut redraw,
-            self.ui.frame,
-            &mut |f| ui::update_page::draw(f, page),
-            io,
-            crate::display::BACKLIGHT_MAX / 2,
-        );
+        crate::pass::screen::show_busy_page(self.ui, io, page);
         (self.kick)();
     }
 
@@ -156,7 +147,7 @@ pub(crate) fn report(
     ui: &mut UiState,
     power: &mut PowerState,
 ) {
-    use ui::note::FpgaUpdate;
+    use ui::note::{FpgaUpdate, Message};
     let why = match done {
         Finish::Absent if armed => FpgaUpdate::NoFile,
         Finish::Kept if armed => FpgaUpdate::Refused,
@@ -172,5 +163,5 @@ pub(crate) fn report(
             if last_runs { FpgaUpdate::Broken } else { FpgaUpdate::Missing }
         }
     };
-    ui.note.fpga_update(hw.uptime.ms32(), why);
+    ui.note.show(hw.uptime.ms32(), Message::FpgaUpdate(why));
 }

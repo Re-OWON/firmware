@@ -20,6 +20,11 @@ pub enum ModMode {
 }
 
 impl ModMode {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// The firmware moves the gain or the phase step while the generator runs (Sweep, AM, FM).
     pub fn stepped(self) -> bool {
         matches!(self, ModMode::Sweep | ModMode::Am | ModMode::Fm)

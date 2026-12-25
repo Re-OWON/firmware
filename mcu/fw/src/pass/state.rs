@@ -4,19 +4,18 @@
 //! console handlers (console_cmd/), `main` or a driver module use it too.
 use crate::pass::battery::BatterySource;
 use crate::pass::screen::Sweep;
-use crate::{
-    acquire, display, gpio, instrument, msc, ref_io, settings_io, shadow, spi_flash, tmc, uptime,
-};
+use crate::{acquire, display, gpio, instrument, msc, settings_io, shadow, spi_flash, tmc, uptime};
 use console::Console;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
+use files::refs::RefIo;
 use fpgamap::readout::ReadOut;
 use fpgamap::shadow::StepTag;
 use fpgamap::take::DeferMode;
 use usb_device::prelude::UsbDevice;
 use usbd_serial::SerialPort;
-use usbd_storage::subclass::scsi::Scsi;
+use usbmsc::subclass::scsi::Scsi;
 
 /// The USB bus driver type (usbd crate over the USBD registers).
 pub(crate) type UsbBusT = usbd::UsbBus<crate::usb::UsbHw>;
@@ -244,6 +243,7 @@ pub(crate) struct UiState {
     /// Remote use (an SCPI message or a console line) since the last timers poll (= shutdown activity).
     pub(crate) remote_use: bool,
     /// The sleep-current test (console SLEEPTEST, app::sleeptest); its state line is the note.
+    #[cfg(feature = "debug-cmds")]
     pub(crate) sleeptest: app::sleeptest::SleepTest,
     pub(crate) readout: app::readout_view::ReadoutShown, // what the screen last showed of the readout
     /// Full-screen redraw request + the `SCREEN n` test screen: a screen change only requests a redraw; `Sweep::step`
@@ -265,8 +265,7 @@ pub(crate) struct UiState {
 }
 
 /// The mass-storage class of `UsbState`.
-pub(crate) type ScsiT =
-    Scsi<usbd_storage::transport::bbb::BulkOnly<'static, UsbBusT, &'static mut [u8]>>;
+pub(crate) type ScsiT = Scsi<usbmsc::transport::bbb::BulkOnly<'static, UsbBusT, &'static mut [u8]>>;
 
 /// USB owner: device + classes, CDC console feed, SCPI engine, mass-storage disk, pending reboot.
 pub(crate) struct UsbState {
@@ -295,7 +294,7 @@ pub(crate) struct UsbState {
 /// File owner: settings saver, reference waveform file, image and CSV saves.
 pub(crate) struct FileState {
     pub(crate) saver: settings_io::Saver,
-    pub(crate) ref_io: ref_io::RefIo,
+    pub(crate) ref_io: RefIo,
     /// The copy of the factory calibration (SYSTEM/CALIB.BIN).
     pub(crate) calib: files::calib::CalibIo,
     /// The picture and CSV saves.

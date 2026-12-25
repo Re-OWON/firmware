@@ -109,26 +109,31 @@ pub const RATE_INTERLEAVE: u8 = 2;
 /// Trigger hysteresis in ADC codes.
 pub const TRIG_HYST: i16 = 12;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth {
-    K4,
-    K8,
+    K4 = 0,
+    K8 = 1,
     /// Shadow record depths 8192 / 16384; set by the console `SHADOW DEPTH`, and S16K also by
     /// menu_choices when Measure > FFT > Points is 16K (the held roll record has the 16K FFT, a
     /// running one none); K8's rate row (same sample rate, longer record).
-    S8K,
-    S16K,
+    S8K = 2,
+    S16K = 3,
     /// Record 32768 samples per channel (deep-depth review): the v3 recorder's deep mode (the whole store, 32768
     /// elements) in DUAL and PEAK; a SINGLE K32 record (32768 one-byte samples) fits one slot and is a slot record
     /// (`AcqRegs::deep`). Rate row derived (`fit_rate_index`).
-    K32,
+    K32 = 4,
     /// Deep record 65536 samples, one channel only: SINGLE at every timebase (INTERLEAVE = 1,
     /// packed SINGLE below 250 MSa/s), depth word 0 (0 in the sample domain = 65536, map_rev 3).
     /// Rate row derived (`fit_rate_index`, one channel). Offered only with exactly one channel on.
-    K64,
+    K64 = 5,
 }
 
 impl Depth {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// Every depth (host tests iterate it).
     pub const ALL: [Depth; 6] =
         [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
@@ -236,14 +241,19 @@ pub struct AcqRegs {
 
 /// The Acquisition setting (menu Acquisition: Sample, Peak, HiRes; `start::Setup::mode`, `Acq::mode`, `AcqRegs::mode`):
 /// one field, so Peak and HiRes never come together.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcqMode {
-    Sample,
-    Peak,
-    HiRes,
+    Sample = 0,
+    Peak = 1,
+    HiRes = 2,
 }
 
 impl AcqMode {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// Every value, in declaration order (the host tools' name table).
     pub const ALL: [AcqMode; 3] = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
 
@@ -261,9 +271,41 @@ impl AcqMode {
         AcqMode::ALL.iter().copied().find(|v| v.name() == name)
     }
 
-    /// Peak.
+    /// The mode is Peak.
     pub const fn is_peak(self) -> bool {
         matches!(self, AcqMode::Peak)
+    }
+}
+
+/// The Acquisition menu option; its number is the option index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum AcqChoice {
+    Sample,
+    Peak,
+    HiRes,
+    /// Equivalent-time sampling (`hold_ets`).
+    Ets,
+}
+
+impl AcqChoice {
+    /// The option of index `v`; an index past the last option = Sample.
+    pub const fn of(v: u8) -> AcqChoice {
+        match v {
+            1 => AcqChoice::Peak,
+            2 => AcqChoice::HiRes,
+            3 => AcqChoice::Ets,
+            _ => AcqChoice::Sample,
+        }
+    }
+
+    /// The mode the FPGA runs with: ETS runs as Sample.
+    pub const fn mode(self) -> AcqMode {
+        match self {
+            AcqChoice::Sample | AcqChoice::Ets => AcqMode::Sample,
+            AcqChoice::Peak => AcqMode::Peak,
+            AcqChoice::HiRes => AcqMode::HiRes,
+        }
     }
 }
 
@@ -1155,11 +1197,15 @@ mod tests {
             let top =
                 Trig { level: 100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }
                     .regs();
-            assert_eq!((top.hi as i16, top.lo as i16), (127, 50), "saturated");
+            assert_eq!(
+                (top.hi as i16, top.lo as i16),
+                (127, 27),
+                "the whole band below the code range's top"
+            );
             let bot =
                 Trig { level: -100, qual: TrigQual { kind, band: 3, ..TrigQual::EDGE }, ..base }
                     .regs();
-            assert_eq!((bot.hi as i16, bot.lo as i16), (-50, -128), "saturated");
+            assert_eq!((bot.hi as i16, bot.lo as i16), (-28, -128), "and above its bottom");
         }
         for kind in [TrigKind::Pulse, TrigKind::Timeout] {
             let r = q(kind, 3, false);
@@ -1247,7 +1293,7 @@ mod k3_tests {
 }
 
 /// TRIG_SWEEP values; `Auto` forces a record when no trigger edge comes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // u8 (was u16): keeps start::Setup at 56 B with the serial word in TrigQual; the register value is `as u16`.
 #[repr(u8)]
 pub enum Sweep {
@@ -1257,6 +1303,11 @@ pub enum Sweep {
 }
 
 impl Sweep {
+    /// The number of the value in the console records (a new variant gets the next free one).
+    pub const fn wire_code(self) -> u8 {
+        self as u8
+    }
+
     /// Every value, in declaration order (the host tools' name table).
     pub const ALL: [Sweep; 3] = [Sweep::Auto, Sweep::Normal, Sweep::Single];
 

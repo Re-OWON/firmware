@@ -7,7 +7,8 @@
 //! known at the open, as DECODE.CSV):
 //!
 //! ```text
-//! Hz,CH1 dBFS            header: one level field per shown spectrum (CH1+CH2: both shown lanes); dBV with the dBV Unit
+//! Hz,CH1 dBFS            header: one level field per shown spectrum (CH1+CH2: both shown lanes);
+//!                        dBV / dBA with the dBV Unit
 //! 16.500,-62.3           300 rows: the centre of column c in the shown span, the level of the column; empty level = the
 //!                        column at the code floor
 //! Peak,Hz,dBFS           peak table header (only with a peak)
@@ -15,7 +16,8 @@
 //! ```
 //!
 //! The level is dBFS tenths (the unit of the label's `Pk` line and the peak table in both the dB and the Linear view unit) or,
-//! with the dBV Unit and a channel source (no volt scale on Math), dBV: the dBFS tenths plus the channel's
+//! with the dBV Unit and a channel source (no volt scale on Math), dBV (dBA for a current probe, as
+//! the label): the dBFS tenths plus the channel's
 //! `ui::fft_label::level_offset_tenths` (the fw passes it per channel at the request, as the label adds it); the header
 //! names the unit. A trace that changes while the file is written (a new FFT run on a live
 //! record) ends the export "No data" (checksum of the shown columns, as DECODE.CSV ends on a changed record); a held view
@@ -67,10 +69,22 @@ pub struct Head {
     rows: u8,
     /// Checksum of the shown columns at the request.
     sum: u32,
-    /// dBV Unit on a channel source: levels are dBFS + `off` (tenths of a dB, per shown spectrum), the header names dBV.
-    dbv: bool,
-    off: [i32; 2],
+    /// Per shown spectrum: levels are dBFS + `off_tenths`, the header names `unit`. dBFS with no
+    /// offset, or in the dBV Unit on a channel source the scale of the lane's channel.
+    scale: [Scale; 2],
 }
+
+/// The level scale of a channel in the dBV Unit (`ui::fft_label::LevelScale`: the fw makes it from
+/// the shown range and probe): dBV - dBFS in tenths of a dB, and the unit's name ("dBV", "dBA" for
+/// a current probe).
+#[derive(Clone, Copy)]
+pub struct Scale {
+    pub off_tenths: i32,
+    pub unit: &'static str,
+}
+
+/// The levels as the file takes them: dBFS.
+const DBFS: Scale = Scale { off_tenths: 0, unit: "dBFS" };
 
 impl Head {
     /// Lines of the file: header, the columns, the peak section (header + rows).
@@ -86,7 +100,7 @@ impl Head {
         f: Option<Fft>,
         rate_milli_sps: u64,
         ch_on: [bool; 2],
-        off: [i32; 2],
+        scale: [Scale; 2],
         traces: &[Trace; 2],
     ) -> Option<Head> {
         let f = f.filter(|f| f.on)?;
@@ -118,15 +132,12 @@ impl Head {
             table,
             rows: table.len(),
             sum: 0,
-            dbv: false,
-            off: [0; 2],
+            scale: [DBFS; 2],
         };
         if f.unit == Unit::DbV && !f.source.is_math() {
             // the lane's channel as the header names it
-            head.dbv = true;
             // dBV is never set on Math (guard above), so the column is CH1 or CH2
-            head.off =
-                head.channel.map(|c| if matches!(c, Channel::Ch2) { off[1] } else { off[0] });
+            head.scale = head.channel.map(|c| scale[usize::from(matches!(c, Channel::Ch2))]);
         }
         head.sum = checksum(traces, &head);
         Some(head)
@@ -166,15 +177,14 @@ fn checksum(traces: &[Trace; 2], h: &Head) -> u32 {
 fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usize {
     let mut l = Line::new(SHORT_ROW);
     let lanes = &h.lane[..h.lanes as usize];
-    let unit = if h.dbv { "dBV" } else { "dBFS" };
-    let _ = (|| -> fmt::Result {
+    let fits = (|| -> fmt::Result {
         if r == 0 {
             l.write_str("Hz")?;
-            for c in &h.channel[..lanes.len()] {
+            for (k, c) in h.channel[..lanes.len()].iter().enumerate() {
                 l.write_str(",")?;
                 l.write_str(c.name())?;
                 l.write_str(" ")?;
-                l.write_str(unit)?;
+                l.write_str(h.scale[k].unit)?;
             }
         } else if r <= COLUMNS {
             rounded(
@@ -186,21 +196,23 @@ fn line(out: &mut [u8; MAX_ROW], r: usize, h: &Head, traces: &[Trace; 2]) -> usi
             for (k, &i) in lanes.iter().enumerate() {
                 l.write_str(",")?;
                 if let Some(t) = level(&traces[i as usize], r - 1) {
-                    rounded(&mut l, i64::from(t + h.off[k]), 1, 1)?;
+                    rounded(&mut l, i64::from(t + h.scale[k].off_tenths), 1, 1)?;
                 }
             }
         } else if r == COLUMNS + 1 {
             l.write_str("Peak,Hz,")?;
-            l.write_str(unit)?;
+            l.write_str(h.scale[0].unit)?;
         } else if let Some(p) = h.table.row(r - COLUMNS - 2, h.start_mhz, h.stop_mhz) {
             rounded(&mut l, (r - COLUMNS - 1) as i64, 0, 0)?;
             l.write_str(",")?;
             rounded(&mut l, p.milli_hz as i64, 3, 3)?;
             l.write_str(",")?;
-            rounded(&mut l, i64::from(p.tenth_db + h.off[0]), 1, 1)?;
+            rounded(&mut l, i64::from(p.tenth_db + h.scale[0].off_tenths), 1, 1)?;
         }
         Ok(())
     })();
+    // a row that does not fit is cut by `finish` (CRLF kept); no spectrum has such a value
+    debug_assert!(fits.is_ok(), "FFT row does not fit");
     l.finish(if HEADS.contains(&r) { Pad::None } else { Pad::Left }, out)
 }
 
@@ -215,8 +227,7 @@ impl FftCsvIo {
             table: PeakTable::EMPTY,
             rows: 0,
             sum: 0,
-            dbv: false,
-            off: [0; 2],
+            scale: [DBFS; 2],
         };
         Export::with_head(NAME, head)
     }
@@ -224,21 +235,22 @@ impl FftCsvIo {
     /// Start the export of the shown FFT view `f` (the shadow's view config) at `rate_milli_sps` (the shown setup's
     /// acq::AcqDerived::rate_milli_sps), `ch_on` = the shown setup's channel enables. The outcome
     /// at once when it cannot start:
-    /// "Busy" (an export runs), "No data" (FFT off, no spectrum shown). `off` = dBV - dBFS per channel in tenths
-    /// (`ui::fft_label::level_offset_tenths` of the shown range and probe), used only in the dBV Unit.
+    /// "Busy" (an export runs), "No data" (FFT off, no spectrum shown). `scale` = per channel
+    /// dBV - dBFS in tenths and the probe's unit (`ui::fft_label::level_offset_tenths` of the shown
+    /// range and probe), used only in the dBV Unit.
     pub fn request(
         &mut self,
         f: Option<Fft>,
         rate_milli_sps: u64,
         ch_on: [bool; 2],
-        off: [i32; 2],
+        scale: [Scale; 2],
         traces: &[Trace; 2],
         ms: u32,
     ) -> Option<Outcome> {
         let refuse = if !self.idle() {
             Some(FileResult::Busy)
         } else {
-            match Head::new(f, rate_milli_sps, ch_on, off, traces) {
+            match Head::new(f, rate_milli_sps, ch_on, scale, traces) {
                 Some(head) => {
                     self.head = head;
                     None

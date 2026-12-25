@@ -21,8 +21,9 @@ use fpgamap::gen::Gen;
 use fpgamap::regs::addr::GEN_ON;
 use fpgamap::start::Setup;
 use scpi::test_support::Sink;
-use scpi::{Run, Scpi};
+use scpi::{Run, Scpi, Transport};
 use ui::menu::{Event, Key, Menu, UserSettings};
+use ui::note::Message;
 
 /// Engine model. start = fpgamap::start::start, the register sequence of fw acquire::Acquire::start (zero calibration
 /// record; the capture-phase writes of the fw are not modelled); held / run_stop = fw Acquire::held /
@@ -42,19 +43,19 @@ pub(crate) struct Engine {
     /// the correction in force (fw Acquire::set_correction: stored for the next start)
     correction: fpgamap::selfcal::Correction,
     /// the file-load side
-    arb: ArbModel,
+    pub(crate) arb: ArbModel,
     /// the logging bus the port writes to (fw: AppPorts' `&FpgaBus`)
     pub(crate) bus: RegFile,
 }
 /// The fw's file-load mirror (files::arb `Link::running`) and the generator writes the engine saw (fw
 /// Acquire::set_gen / retune_gen: a file slot is only requested there, never rendered).
 #[derive(Default)]
-struct ArbModel {
-    loading: bool,
-    sets: Vec<Option<Gen>>,
+pub(crate) struct ArbModel {
+    pub(crate) loading: bool,
+    pub(crate) sets: Vec<Option<Gen>>,
     retunes: usize,
-    /// `set_gen` answers this refusal
-    refuse: Option<GenError>,
+    /// `set_gen` and `retune_gen` answer this refusal (fw Acquire: `scope_check`, `gen_cal`)
+    pub(crate) refuse: Option<GenError>,
 }
 impl Engine {
     /// An Engine with no FFT view yet (the shape the FFT view tests and the SCPI bench use).
@@ -144,6 +145,9 @@ impl Ports for Engine {
     }
     fn retune_gen(&mut self, _g: &Gen) -> Result<(), GenError> {
         self.arb.retunes += 1;
+        if let Some(why) = self.arb.refuse {
+            return Err(why);
+        }
         self.bus.write_raw(GEN_ON, 1);
         Ok(())
     }
@@ -290,7 +294,12 @@ impl Unit {
         let mut out = Sink::new();
         let run = self
             .scpi
-            .execute(&mut Remote::new(&mut self.i, &self.app, &facts), msg.as_bytes(), &mut out)
+            .execute(
+                Transport::Usbtmc,
+                &mut Remote::new(&mut self.i, &self.app, &facts),
+                msg.as_bytes(),
+                &mut out,
+            )
             .unwrap();
         assert_eq!(run, Run::Complete);
         let u = self;
@@ -306,7 +315,7 @@ impl Unit {
             assert_eq!(done.failed, None);
             if done.stop_note {
                 // fw pass/scpi_link.rs scpi_apply: the note line after the app ops
-                u.note.stopped_applies_at_run(1000);
+                u.note.show(1000, Message::AppliesAtRun);
             }
         }
         let s = String::from_utf8(out.0).unwrap();
@@ -1737,6 +1746,35 @@ fn gen_edits_while_a_file_load_runs() {
     assert_ne!(u.app.gen_ui().note(), "Busy");
 }
 
+/// APP-48: Up on the Mod row while a file load runs is refused with "Busy"; the screen keeps its
+/// alternate field (the Mod key would have cleared it) and its row: only the note differs.
+#[test]
+fn refused_mod_key_keeps_the_screens_alternate_field() {
+    use fpgamap::gen_settings::ModMode;
+    use ui::gen_screen::Row;
+    let mut u = Unit::boot();
+    u.app.gen.set_mod_mode(ModMode::Am);
+    while u.app.gen_ui().row(u.app.gen_settings()) != Row::Depth {
+        assert_eq!(u.app.apply(Command::GenKey(Key::F4), &mut u.engine), Ok(true));
+    }
+    // Depth: the alternate field, then back to the Mod row
+    assert_eq!(u.app.apply(Command::GenKey(Key::F2), &mut u.engine), Ok(true));
+    assert_eq!(u.app.apply(Command::GenKey(Key::F3), &mut u.engine), Ok(true));
+    assert_eq!(u.app.gen_ui().row(u.app.gen_settings()), Row::Mod);
+    let (settings, ui) = (*u.app.gen_settings(), u.app.gen_ui().state());
+    assert_ne!(ui.alt, 0, "the test needs an alternate field to lose");
+    u.engine.arb.loading = true;
+    assert_eq!(u.app.apply(Command::GenKey(Key::Up), &mut u.engine), Ok(true));
+    assert_eq!(*u.app.gen_settings(), settings, "the mode is as before");
+    let after = u.app.gen_ui().state();
+    assert_eq!(after.note, ui::gen_screen::GenNote::Busy);
+    assert_eq!(
+        ui::gen_screen::GenUiState { note: ui.note, ..after },
+        ui,
+        "nothing of the screen but the note changed"
+    );
+}
+
 /// The segments choice through SCPI restarts the acquisition with the Segments Setup (the count written),
 /// INDex selects through `Command::SelectSegment` and `Ports::select_segment` (SEG_SEL = k), a refusal at the facts
 /// writes nothing, and the App refuses a step the engine refuses (-221).
@@ -1982,7 +2020,10 @@ fn scpi_menu_op_syncs_after_the_load() {
     } else {
         (b":CH1:PROB 10X", 1)
     };
-    let run = u.scpi.execute(&mut Remote::new(&mut u.i, &u.app, &facts), msg, &mut out).unwrap();
+    let run = u
+        .scpi
+        .execute(Transport::Usbtmc, &mut Remote::new(&mut u.i, &u.app, &facts), msg, &mut out)
+        .unwrap();
     assert_eq!(run, Run::Complete);
     assert!(u.i.has_pending());
     let mut seen = None;
@@ -2377,6 +2418,33 @@ mod scope_key;
 mod scpi_garbage;
 
 /// Every part of the stored state (user Setup, menu choices, generator) marks its change once.
+/// The levels saved with a calibration that reaches beyond the built-in limit come back whole.
+#[test]
+fn saved_generator_levels_are_restored_within_the_calibration() {
+    let band = |lo_mv, lo_gain, hi_mv| fpgamap::gen::Band {
+        word: 1,
+        lo_mv,
+        lo_gain,
+        hi_mv,
+        hi_gain: 40_000,
+    };
+    let (low, top) = (band(20, 1000, 500), band(501, 3000, 8000));
+    let cal = fpgamap::gen::GenCal {
+        bands: [low, top, low, low, low],
+        n_bands: 2,
+        flat_mode: 1,
+        flat: [0; 7],
+        line: [-1000, 8000, 1000, 5000],
+    };
+    let mut set = fpgamap::gen_settings::GenSettings::new();
+    set.set_cal(&cal);
+    set.set_high_z(true);
+    set.set(fpgamap::gen_settings::Field::Ampl, 7000);
+    let mut app = App::new(Setup::default(), UserSettings::new());
+    assert!(app.restore_gen(&set.saved_bytes(), Some(&cal)));
+    assert_eq!(app.gen_settings().get(fpgamap::gen_settings::Field::Ampl), 7000);
+}
+
 #[test]
 fn a_changed_part_of_the_stored_state_is_marked_once() {
     let mut app = App::new(Setup::default(), UserSettings::new());
@@ -2387,6 +2455,6 @@ fn a_changed_part_of_the_stored_state_is_marked_once() {
     app.advance_file_number();
     assert!(app.take_saved_change());
     let saved = app.gen_settings().saved_bytes();
-    assert!(app.restore_gen(&saved) && app.take_saved_change());
+    assert!(app.restore_gen(&saved, None) && app.take_saved_change());
     assert!(!app.take_saved_change());
 }

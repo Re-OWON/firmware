@@ -1,12 +1,16 @@
 //! The bus sequences of `scope_core::window` (the model and the pure parts are there; re-exported here).
 pub use scope_core::window::*;
 
+use crate::readout::Claim;
 use crate::{Bus, regs};
+
+// `take`, `ready`, `release` and `rewindow` do not read their claim. It is the proof that the
+// caller holds the read-out, whose one take in the FPGA they act on.
 
 /// One read-out record, cooperative (the main loop keeps serving keys, USB and the watchdog): `take`
 /// once, `ready` polled once per pass up to the fw's deadline, then `screen_points_cut` (pops + release), or `release`
 /// when READY did not come.
-pub fn take<B: Bus>(bus: &mut B, _claim: &mut crate::readout::Claim<'_>) {
+pub fn take<B: Bus>(bus: &mut B, _claim: &mut Claim<'_>) {
     bus.strobe_word(regs::CMD_TAKE, 1);
 }
 
@@ -14,7 +18,7 @@ pub fn take<B: Bus>(bus: &mut B, _claim: &mut crate::readout::Claim<'_>) {
 /// roll (0x13) off = a hold with nothing recorded: no CMD_TAKE, false (the caller answers 'no
 /// record' at once, without the READY deadline). Every other case takes and returns true. `roll` =
 /// the ROLL row the fw wrote.
-pub fn take_record<B: Bus>(bus: &mut B, roll: bool, claim: &mut crate::readout::Claim<'_>) -> bool {
+pub fn take_record<B: Bus>(bus: &mut B, roll: bool, claim: &mut Claim<'_>) -> bool {
     let status = bus.read_row(regs::STATUS);
     if !roll && status & regs::status::STOPPED != 0 && status & regs::status::DONE_ANY == 0 {
         return false;
@@ -24,12 +28,12 @@ pub fn take_record<B: Bus>(bus: &mut B, roll: bool, claim: &mut crate::readout::
 }
 
 /// STATUS TAKE_READY: the claimed record is readable.
-pub fn ready<B: Bus>(bus: &mut B) -> bool {
+pub fn ready<B: Bus>(bus: &mut B, _claim: &Claim<'_>) -> bool {
     bus.read_row(regs::STATUS) & regs::status::TAKE_READY != 0
 }
 
 /// CMD_RELEASE: the record is read, the claim ends.
-pub fn release<B: Bus>(bus: &mut B) {
+pub fn release<B: Bus>(bus: &mut B, _claim: &mut Claim<'_>) {
     bus.strobe_word(regs::CMD_RELEASE, 1);
 }
 
@@ -37,7 +41,7 @@ pub fn release<B: Bus>(bus: &mut B) {
 /// rows as now written (READY drops, then rises with the new window); no new take, so a run-mode
 /// reader reads one record per claim (take::Plan). Without a claim the FPGA does nothing (READY
 /// never comes).
-pub fn rewindow<B: Bus>(bus: &mut B) {
+pub fn rewindow<B: Bus>(bus: &mut B, _claim: &mut Claim<'_>) {
     bus.strobe_word(regs::CMD_REWINDOW, 1);
 }
 
@@ -62,17 +66,18 @@ pub fn pop_points<B: Bus>(bus: &mut B, single: bool, count: u16, mut f: impl FnM
     }
 }
 
-/// The pops [from, to) of the `count` source pops of `win` that are samples of the record [lo, hi) (`take::Partial::samples`);
+/// The pops [from, to) of the `count` source pops of `win` that are samples of the `record` (`take::Partial::samples`);
 /// the others are held copies (`pop_source`). Without a sample of the record in the source all pops (as read, none shown).
 /// Also the bound of the ETS bins' feed (`spans::display_lanes`): a held copy fills no bin.
 #[inline(always)]
-pub fn record_pops(win: &Window, (lo, hi): (u32, u32), count: u16) -> (i32, i32) {
+pub fn record_pops(win: &Window, record: Samples, count: u16) -> (i32, i32) {
     let (first, count_i) = (take_window(win).win_start, i32::from(count));
-    let (from, to) = ((lo as i32 - first).clamp(0, count_i), (hi as i32 - first).clamp(0, count_i));
+    let from = (record.lo as i32 - first).clamp(0, count_i);
+    let to = (record.hi as i32 - first).clamp(0, count_i);
     if from >= to { (0, count_i) } else { (from, to) }
 }
 
-/// `pop_points` of the PASS source of the INTERP window `win`, with the samples [lo, hi) of its record
+/// `pop_points` of the PASS source of the INTERP window `win`, with the samples `record` of its record
 /// (`take::Partial::samples`): the points before the first sample of the record take the value of that one, those after
 /// its last sample the value of the last. The ring holds an old record there, and the 8 taps of an interpolated point,
 /// the search for the crossing and the ETS bins reach up to 7 samples past the window, so also a whole record with its
@@ -85,7 +90,7 @@ pub fn pop_source<B: Bus>(
     bus: &mut B,
     single: bool,
     win: &Window,
-    record: (u32, u32),
+    record: Samples,
     count: u16,
     mut f: impl FnMut([i8; 2]),
 ) {
@@ -121,7 +126,7 @@ pub fn window_points<B: Bus>(
     bus: &mut B,
     single: bool,
     win: &Window,
-    record: (u32, u32),
+    record: Samples,
     count: u16,
     mut f: impl FnMut([i8; 2]),
 ) {
@@ -140,7 +145,8 @@ pub fn window_points<B: Bus>(
 
 /// The taken, READY record of lane `ch` (a take of `take_window(display)`, see `screen_take`;
 /// `single` = the record format, `Place`; `record` = the samples of the record,
-/// `take::Partial::samples`) as `points` screen points, then released. The window's win_len points
+/// `take::Partial::samples`) as `points` screen points; the caller releases the
+/// take. The window's win_len points
 /// (`window_points`: INTERP = the MCU interpolation of the PASS source take, as the display draws
 /// it) map to the `points` nearest-left: point k = window point k * win_len / points (a ZIP
 /// window's (max, min) pairs stay in order).
@@ -159,7 +165,7 @@ pub fn screen_points_cut<B: Bus>(
     ch: usize,
     single: bool,
     display: &Window,
-    record: (u32, u32),
+    record: Samples,
     points: usize,
     skip: usize,
     tail: usize,
@@ -185,7 +191,6 @@ pub fn screen_points_cut<B: Bus>(
         }
         k += 1;
     }
-    release(bus);
 }
 
 /// Screen read-out take of the window `win` (`take_window` of the display window), placed `at`; `roll` as `take_record`.
@@ -197,7 +202,7 @@ pub fn screen_take<B: Bus>(
     win: &Window,
     at: Place,
     roll: bool,
-    claim: &mut crate::readout::Claim<'_>,
+    claim: &mut Claim<'_>,
 ) -> bool {
     write(bus, win, at);
     take_record(bus, roll, claim)

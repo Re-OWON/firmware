@@ -14,7 +14,7 @@ use fpgamap::gen_settings::{Field, GenSettings, ModField};
 use fpgamap::start::Setup;
 use fpgamap::user;
 use scpi::test_support::Sink;
-use scpi::{Dec, Params, Run, Scpi};
+use scpi::{Dec, Params, Run, Scale, Scpi, Transport};
 use std::collections::BTreeMap;
 use std::format;
 use std::string::{String, ToString};
@@ -212,7 +212,7 @@ impl Rig {
         let facts = Facts::new();
         let mut out = Sink::new();
         let mut run = Remote::new(&mut self.inst, &self.app, &facts);
-        let end = self.engine.execute(&mut run, msg.as_bytes(), &mut out);
+        let end = self.engine.execute(Transport::Usbtmc, &mut run, msg.as_bytes(), &mut out);
         assert_eq!(end, Ok(Run::Complete), "{msg}");
         let stored = Stored::of(&run);
         self.inst.clear_pending();
@@ -246,9 +246,9 @@ struct Setter {
 }
 
 enum Grid {
-    /// count = round(value x num x 10^k / den) with (num, k, den) = `scale(variant)`; inputs are
+    /// count = round(value x `scale(variant)`); inputs are
     /// value = j x 10^-step for j in -range..=range.
-    Counts { step: i32, range: i64, scale: fn(u64) -> (u64, i32, u64) },
+    Counts { step: i32, range: i64, scale: fn(u64) -> Scale },
     /// Nearest of candidates (variant -> list) in units of 10^unit.
     Nearest { unit: i32, cands: fn(u64) -> Vec<u64> },
 }
@@ -328,7 +328,7 @@ fn channel_setters() -> Vec<Setter> {
         grid: Grid::Counts {
             step: 7, // 0.1 uV
             range: 2_000_000,
-            scale: |v| (PX_PER_DIV as u64, 6, level_uv(v)),
+            scale: |v| Scale { num: PX_PER_DIV as u64, pow10: 6, den: level_uv(v) },
         },
     };
     vec![
@@ -347,7 +347,11 @@ fn channel_setters() -> Vec<Setter> {
             },
             store: |s, px| s.edit_user(|u| u.ch[0].pos = px as i32),
             // 0.01 div steps: px midpoints are 0.02 div
-            grid: Grid::Counts { step: 2, range: 400, scale: |_| (PX_PER_DIV as u64, 0, 1) },
+            grid: Grid::Counts {
+                step: 2,
+                range: 400,
+                scale: |_| Scale { num: PX_PER_DIV as u64, ..Scale::ONE },
+            },
         },
     ]
 }
@@ -376,7 +380,7 @@ fn screen_setters() -> Vec<Setter> {
             grid: Grid::Counts {
                 step: 4, // 1e-4 div: 0.5 ps at 5 ns/div
                 range: 200_000,
-                scale: |t| (tb_ns(t as usize) * 1000, 0, 1),
+                scale: |t| Scale { num: tb_ns(t as usize) * 1000, ..Scale::ONE },
             },
         },
         Setter {
@@ -391,7 +395,7 @@ fn screen_setters() -> Vec<Setter> {
                 Ok(old_round_f(v / 10.0))
             },
             store: |s, tens| s.brightness = (tens - 1).clamp(0, 9) as u8,
-            grid: Grid::Counts { step: 2, range: 12_000, scale: |_| (1, -1, 1) },
+            grid: Grid::Counts { step: 2, range: 12_000, scale: |_| Scale::pow10(-1) },
         },
     ]
 }
@@ -409,7 +413,7 @@ macro_rules! gen_setter {
                 let store: fn(&mut GenSettings, i64) = $store;
                 store(&mut s.gen, count);
             },
-            grid: Grid::Counts { step: $k, range: $range, scale: |_| (1, $k, 1) },
+            grid: Grid::Counts { step: $k, range: $range, scale: |_| Scale::pow10($k) },
         }
     };
 }
@@ -609,7 +613,7 @@ fn grid(s: &Setter, rng: &mut Rng) -> Vec<String> {
 // ---- classification ----
 
 /// `2 x |d| x num x 10^k / den` is an odd integer: `d` scales to an exact half-count.
-fn half_count(d: Dec, num: u64, k: i32, den: u64) -> bool {
+fn half_count(d: Dec, Scale { num, pow10: k, den }: Scale) -> bool {
     let n = 2 * u128::from(d.mant) * u128::from(num);
     let e = d.exp + k;
     let p = |x: u32| 10u128.checked_pow(x);
@@ -639,11 +643,11 @@ fn classify(s: &Setter, d: Dec, variant: u64) -> Option<&'static str> {
     let x: f64 = format!("{}e{}", d.mant, d.exp).parse().unwrap();
     match s.grid {
         Grid::Counts { scale, .. } => {
-            let (num, k, den) = scale(variant);
-            if d.ratio(num, k, den, 1 << 60).unsigned_abs() >= 1 << 52 {
+            let scale @ Scale { num, pow10: k, den } = scale(variant);
+            if d.ratio(scale, 1 << 60).unsigned_abs() >= 1 << 52 {
                 return Some("count >= 2^52: f64 has no half-unit resolution there");
             }
-            if half_count(d, num, k, den) {
+            if half_count(d, scale) {
                 return Some(HALF);
             }
             // within the f64 conversion error (a few ulp) of a half-count: 17+ significant digits

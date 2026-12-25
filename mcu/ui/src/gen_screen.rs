@@ -15,7 +15,7 @@ use crate::text::{Text24, fixed, write_dec};
 use core::fmt::Write;
 use fpgamap::gen::{self, Gen};
 pub use fpgamap::gen_settings::{AMPL_MIN_MV, DEFAULT_MAX_OC_MV, Field, GenSettings, Kind};
-use fpgamap::gen_settings::{FIELDS, ModField, ModMode, NOISE_MAX, type_name};
+use fpgamap::gen_settings::{FIELDS, ModField, ModMode, NOISE_MAX, TYPE_COUNT, type_name};
 use fpgamap::num::div_round_u;
 
 mod preview;
@@ -200,9 +200,11 @@ impl GenUi {
     /// The Type value a Type key (`sign` +1 next / Up, -1 Down) selects: one on from `type_base`, but a step that lands
     /// on the shown value (the failed slot lies on the other side) goes on from the shown value instead (ARB2 failed:
     /// Down = built-in 15, not ARB1 again).
+    /// A step up from a console-only frame (past the list's end) wraps to the first entry.
     fn type_target(&self, s: &GenSettings, sign: i64) -> i64 {
         let t = i64::from(self.type_base(s)) + sign;
-        if t == i64::from(s.arb()) { t + sign } else { t }
+        let t = if t == i64::from(s.arb()) { t + sign } else { t };
+        if t >= TYPE_COUNT as i64 { 0 } else { t }
     }
 
     /// What the GEN page draws from this state (console `GENUI?` reply, uirender --gen `GENUI=`): the
