@@ -1,10 +1,7 @@
 //! The note line: show / clear / expire, the file-save result and the Shot-key File no. advance.
 use crate::pass::state::{AcqState, UiState};
-use ui::screen::Page;
-
-/// Change the note slot (the band redraws by ui::screen::dirty); a key press clears it (moved to the app with the key route).
-pub(crate) use app::key_route::note_key_clears;
 use ui::note::Message;
+use ui::screen::Page;
 
 /// The time of a timed note passed: the band redraws by ui::screen::dirty.
 pub(crate) fn note_expire(note: &mut ui::note::Note, ms: u32) {

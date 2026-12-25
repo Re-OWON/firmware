@@ -1,5 +1,4 @@
 //! Self-cal run state and passes.
-use crate::pass::notes::note_key_clears;
 use crate::pass::state::{AcqState, UiState};
 use ui::selfcal_note::SelfCalNote;
 
@@ -41,7 +40,7 @@ pub(crate) fn selfcal_cancel(
     cause: CancelCause,
 ) -> bool {
     if cause == CancelCause::Key {
-        note_key_clears(&mut ui.note);
+        ui.note.clear();
     }
     let (app, mut ports) = acq.app_view(&mut *bus);
     let cancelled = match cause {

@@ -8,7 +8,7 @@ fn frame(payload: &[u8]) -> Vec<u8> {
     v
 }
 
-fn feed(r: &mut Reader, bytes: &[u8]) -> Vec<Event> {
+fn feed(r: &mut Reader, bytes: &[u8]) -> Vec<Payload> {
     bytes.iter().filter_map(|&b| r.push(b)).collect()
 }
 
@@ -30,11 +30,8 @@ fn reader_frames_at_any_alignment() {
         bytes.extend(frame(&p));
         let ev = feed(&mut r, &bytes);
         assert_eq!(ev.len(), 2, "junk {junk}");
-        for e in ev {
-            match e {
-                Event::Frame(f) => assert_eq!(f.bytes(), &p),
-                e => panic!("{e:?}"),
-            }
+        for f in ev {
+            assert_eq!(f.bytes(), &p);
         }
     }
 }
@@ -45,7 +42,7 @@ fn reader_crlf_in_count_is_data() {
     let p = pl(3, 0, 0x0D0A, 0, 1, 0, 0);
     let mut r = Reader::new();
     let ev = feed(&mut r, &frame(&p));
-    assert_eq!(ev, vec![Event::Frame(Payload { bytes: pad(&p), len: 7 })]);
+    assert_eq!(ev, vec![Payload { bytes: pad(&p), len: 7 }]);
     assert_eq!(decode(&p).unwrap().count, 0x0D0A);
 }
 
@@ -56,15 +53,13 @@ fn pad(p: &[u8]) -> [u8; PAYLOAD_MAX] {
 }
 
 #[test]
-fn reader_start_answers_only_outside_frames() {
+fn reader_drops_start_answers_outside_a_frame_and_keeps_them_in_a_payload() {
     let mut r = Reader::new();
-    assert_eq!(feed(&mut r, &[RX_START_OK]), vec![Event::Start(true)]);
-    assert_eq!(feed(&mut r, &[RX_START_FAIL]), vec![Event::Start(false)]);
-    // 0xBB / 0xEE inside a payload are data
+    assert_eq!(feed(&mut r, &[0xBB, 0xEE]), vec![]);
     let p = [0xB2, 0xBB, 0xEE, 0, 1, 0, 0];
     let ev = feed(&mut r, &frame(&p));
     assert_eq!(ev.len(), 1);
-    assert!(matches!(ev[0], Event::Frame(_)));
+    assert_eq!(ev[0].bytes(), &p);
 }
 
 #[test]
@@ -72,14 +67,14 @@ fn reader_long_payload_kept_up_to_max_then_dropped() {
     let mut r = Reader::new();
     let p12: Vec<u8> = (1..=PAYLOAD_MAX as u8).collect();
     let ev = feed(&mut r, &frame(&p12));
-    assert!(matches!(ev[..], [Event::Frame(f)] if f.bytes() == &p12[..]));
+    assert!(matches!(ev[..], [f] if f.bytes() == &p12[..]));
     // too long: dropped, the next frame still parses
     let long = vec![0x11; 30];
     let good = pl(0xB, 1, 5, 0, 0, 0, 1);
     let mut bytes = frame(&long);
     bytes.extend(frame(&good));
     let ev = feed(&mut r, &bytes);
-    assert!(matches!(ev[..], [Event::Frame(f)] if f.bytes() == &good[..]), "{ev:?}");
+    assert!(matches!(ev[..], [f] if f.bytes() == &good[..]), "{ev:?}");
 }
 
 #[test]
@@ -90,7 +85,7 @@ fn reader_short_frame_is_not_ended_early() {
     bytes.extend_from_slice(&[0x32, 0, 1, 0, 1, b'\r', b'\n']);
     bytes.extend_from_slice(b"\r\n");
     let ev = feed(&mut r, &bytes);
-    assert!(matches!(ev[..], [Event::Frame(f)] if f.len == 7), "{ev:?}");
+    assert!(matches!(ev[..], [f] if f.len == 7), "{ev:?}");
 }
 
 // ---------------------------------------------------------------- decode
@@ -546,10 +541,7 @@ fn unit_texts() {
 fn reader_never_emits_short_payloads() {
     let mut r = Reader::new();
     let ev = feed(&mut r, &frame(&[1, 2, 3, 4, 5, 6]));
-    assert!(
-        ev.iter().all(|e| !matches!(e, Event::Frame(f) if f.bytes().len() < PAYLOAD_MIN)),
-        "{ev:?}"
-    );
+    assert!(ev.iter().all(|f| f.bytes().len() >= PAYLOAD_MIN), "{ev:?}");
 }
 
 /// Open leads in continuity / diode = frame b0 ff ff (count 0xFFFF) was shown 655.35 Ohm /

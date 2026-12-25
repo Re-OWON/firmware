@@ -112,3 +112,11 @@ impl PortA {
 pub fn host_port_a() -> PortA {
     PortA { port: Port::new(crate::host::block()) }
 }
+
+#[cfg(feature = "test-support")]
+impl PortA {
+    /// The user presses the power key or lets it go.
+    pub fn host_power_key(&self, pressed: bool) {
+        self.port.host_set_levels(u16::from(pressed) << PIN_POWER_KEY);
+    }
+}

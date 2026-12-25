@@ -194,8 +194,3 @@ pub fn gen_limit_notes(note: &mut Note, s: &GenSettings, g: &GenUi, ms: u32) {
     };
     note.show(ms, message);
 }
-
-/// A key press: the note goes (the key still does its job); the band redraws by ui::screen::dirty.
-pub fn note_key_clears(note: &mut Note) {
-    note.clear();
-}
