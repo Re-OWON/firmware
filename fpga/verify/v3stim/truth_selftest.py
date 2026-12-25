@@ -269,6 +269,8 @@ def centre_rows_cases():
     late1 = [[wrapped(300, 150)] * 2, [wrapped(1000, 501)] * 2]
     out.append(only("TRIGPOS", "dual pass, trigger 1 sample late", case("centre_dual_pass", late1)))
     out.append(only("TRIGPOS", "peak zip, trigger 2 samples late", case("centre_peak_zip", pk(2))))
+    k64 = [[[x for x in wrapped(300, 150) for _ in (0, 1)]], [wrapped(1000, 501)]]
+    out.append(only("TRIGPOS", "k64 zip (single), trigger 1 late", case("centre_k64_zip", k64)))
     out.append(good("CENTRE", "peak zip, pair 150 / sample 500", case("centre_peak_zip", pk())))
     out.append(good("TRIGPOS", "peak zip, wrap pair at 500", case("centre_peak_zip", pk())))
     out.append(damaged("TRIGPOS", "peak zip, trigger 4 samples late", case("centre_peak_zip", pk(4))))
