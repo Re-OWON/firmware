@@ -183,7 +183,7 @@ fn setup_reply_round_trip() {
     );
     assert_eq!((s.ch[1].on, s.ch[1].coupling), (false, Coupling::Gnd));
     assert_eq!(
-        (u.get(Setting::TriggerCoupling), u.math(), u.probe_factor(0), u.probe_factor(1)),
+        (u.get(Setting::TriggerCoupling), u.math(), u.probe(0).factor(), u.probe(1).factor()),
         (1, 2, 10, 1)
     );
     let old = setup_of_reply(

@@ -53,8 +53,12 @@ impl CounterHold {
     pub fn track(&mut self, setup: &Setup, s: &UserSettings, ms: u32) {
         let interleave = setup.acq().derive().regs.interleave;
         for ch in 0..2 {
-            let now =
-                Some((setup.ch[ch], setup.bw_limit[ch], u64::from(s.probe_factor(ch)), interleave));
+            let now = Some((
+                setup.ch[ch],
+                setup.bw_limit[ch],
+                u64::from(s.probe(ch).factor()),
+                interleave,
+            ));
             if self.seen[ch] != now {
                 let period = self.period_ms[ch];
                 self.seen[ch] = now;

@@ -413,7 +413,8 @@ fn reference_store_survives_mutated_clusters() {
                 for w in refwave::words(&buf) {
                     let (bottom, top) = (i32::from(w & 0xFF) - 128, i32::from(w >> 8) - 128);
                     assert!(
-                        w == refwave::EMPTY_WORD || (-100 <= bottom && bottom <= top && top <= 99),
+                        w == refwave::EMPTY_RECORD_WORD
+                            || (-100 <= bottom && bottom <= top && top <= 99),
                         "word {w:#x}"
                     );
                 }

@@ -71,7 +71,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
         frame,
         fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
         math_label,
-        user.probe_amp(0) && user.probe_amp(1),
+        user.probe(0).amp() && user.probe(1).amp(),
     );
     let last_row = fft_label::last_row(label.as_ref(), math_label.is_some());
     cursor::draw_stacked(
@@ -1355,7 +1355,7 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                         f,
                         fpgamap::chan_math::MATH_OPTIONS[user.math() as usize],
                         math,
-                        user.probe_amp(0) && user.probe_amp(1),
+                        user.probe(0).amp() && user.probe(1).amp(),
                     );
                 }))
                 .into_iter()

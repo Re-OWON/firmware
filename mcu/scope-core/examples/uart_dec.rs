@@ -24,14 +24,15 @@ fn main() {
     let mut rec = Vec::new();
     std::io::stdin().read_to_end(&mut rec).expect("stdin");
     let mut r = Range::new();
-    r.add_codes(&rec);
+    let pops: Vec<u16> = rec.iter().map(|&c| u16::from(c)).collect();
+    r.add_pops(&pops);
     let th = r.threshold().expect("record swing too small");
     let mut u = Uart::new(Config { baud, bits, parity, sample_rate: rate }, th).expect("config");
     let mut list = EntryList::new();
     // chunks of 256, like the decode job feeds them; the list is drained so a long record never fills it
     let mut out = std::io::stdout().lock();
-    for ch in rec.chunks(256) {
-        u.feed_codes(&mut list, ch);
+    for ch in pops.chunks(256) {
+        u.feed_pops(&mut list, ch);
         for e in list.entries() {
             writeln!(out, "{} {} {} {:?}", e.start, e.end(), e.value, e.fault).unwrap();
         }

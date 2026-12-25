@@ -33,7 +33,7 @@ pub const COLS: usize = crate::spans::SPAN_COLS;
 pub const CLUSTER: usize = 4096;
 
 /// The record word of an undrawn column (spans::EMPTY, biased): bottom byte 255 > top byte 0, never hit.
-pub const EMPTY_WORD: u16 = 0x00FF;
+pub const EMPTY_RECORD_WORD: u16 = 0x00FF;
 
 const MAGIC: [u8; 4] = *b"NREF";
 
@@ -72,6 +72,7 @@ pub struct Info {
 }
 
 impl Info {
+    #[inline(always)] // a part of its two cold callers, not a symbol in the fast flash
     fn valid(&self) -> bool {
         self.source <= 1
             && (RANGE_MIN..=RANGE_MAX).contains(&self.range)
@@ -80,28 +81,30 @@ impl Info {
     }
 }
 
-/// The record word of a span: `((top + 128) << 8) | (bottom + 128)`; EMPTY -> EMPTY_WORD.
+/// The record word of a span: `((top + 128) << 8) | (bottom + 128)`; EMPTY -> EMPTY_RECORD_WORD.
 pub const fn word(s: Span) -> u16 {
     (((s.top as i16 + 128) as u16) << 8) | (s.bottom as i16 + 128) as u16
 }
 
 /// The hit rule on a record word: trace row `y` (+y up) lies in the word's rows
-/// (`word[7:0] <= y + 128 <= word[15:8]`); the same hit as the layer's signed compare on `port_word(word)`.
+/// (`word[7:0] <= y + 128 <= word[15:8]`); the same hit as the layer's signed compare on
+/// `port_word(word)`. A row outside -128..=127 is in no word.
 pub const fn word_hit(word: u16, y: i32) -> bool {
-    let row = (y + 128) as u8;
-    (word as u8) <= row && row <= (word >> 8) as u8
+    let (bottom, top) = ((word & 0xFF) as i32 - 128, (word >> 8) as i32 - 128);
+    bottom <= y && y <= top
 }
 
 /// The span word the REF layer holds for a record word: both bytes signed instead of biased by 128, so the top bit of
-/// each byte flips (EMPTY_WORD -> `spans::EMPTY_WORD`).
+/// each byte flips (EMPTY_RECORD_WORD -> `spans::EMPTY_WORD`).
 pub const fn port_word(word: u16) -> u16 {
     word ^ 0x8080
 }
 
-/// A word a saved record may hold: EMPTY_WORD or a span inside the plot rows (bottom <= top, both -100..=99).
+/// A word a saved record may hold: EMPTY_RECORD_WORD or a span inside the plot rows (bottom <= top,
+/// both -100..=99).
 fn word_ok(w: u16) -> bool {
     let (bottom, top) = (i32::from(w & 0xFF) - 128, i32::from(w >> 8) - 128);
-    w == EMPTY_WORD || (Y_BOTTOM <= bottom && bottom <= top && top <= Y_TOP)
+    w == EMPTY_RECORD_WORD || (Y_BOTTOM <= bottom && bottom <= top && top <= Y_TOP)
 }
 
 fn crc(b: &[u8]) -> u32 {
@@ -109,23 +112,26 @@ fn crc(b: &[u8]) -> u32 {
 }
 
 /// Encode the record of `info` + the words of `spans` (columns 0..COLS; missing columns = EMPTY) into `out` (the
-/// whole cluster). false = the record would not decode (a field or span out of range): do not write it.
+/// whole cluster). false = a field or a span is out of range: `out` is as it was.
 // Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
 #[inline(never)] // stays its own cold symbol (memory.x cold block) at opt-level z
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn encode(info: &Info, spans: &[Span], out: &mut [u8; CLUSTER]) -> bool {
+    if !info.valid() || !spans.iter().take(COLS).all(|&s| word_ok(word(s))) {
+        return false;
+    }
     out.fill(0xFF);
     out[0..4].copy_from_slice(&MAGIC);
     out[4..6].copy_from_slice(&VERSION.to_le_bytes());
     (out[SOURCE_AT], out[RANGE_AT], out[TB_AT], out[PROBE_AT]) =
         (info.source, info.range, info.tb, info.probe);
     for c in 0..COLS {
-        let w = spans.get(c).map_or(EMPTY_WORD, |&s| word(s));
+        let w = spans.get(c).map_or(EMPTY_RECORD_WORD, |&s| word(s));
         out[WORDS_AT + 2 * c..WORDS_AT + 2 * c + 2].copy_from_slice(&w.to_le_bytes());
     }
     let crc = crc(&out[..CRC_AT]);
     out[CRC_AT..RECORD_LEN].copy_from_slice(&crc.to_le_bytes());
-    decode(out).is_some()
+    true
 }
 
 /// Why a cluster is not a valid record.
@@ -148,6 +154,7 @@ pub fn decode(b: &[u8; CLUSTER]) -> Option<Info> {
 /// `decode` with the reason: the magic tells a slot never saved from one that was saved and does
 /// not read.
 // Cold (key / console path): own section, kept out of the fast-flash hot patterns (see fw/memory.x).
+#[inline(never)] // stays its own cold symbol (memory.x cold block), not a part of its caller
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn classify(b: &[u8; CLUSTER]) -> Result<Info, Stale> {
     if b[0..4] != MAGIC {
@@ -200,15 +207,17 @@ mod tests {
 
     #[test]
     fn word_layout() {
-        assert_eq!(word(EMPTY), EMPTY_WORD);
+        assert_eq!(word(EMPTY), EMPTY_RECORD_WORD);
         assert_eq!(word(Span { top: 0, bottom: 0 }), 0x8080);
         assert_eq!(word(Span { top: 99, bottom: -100 }), (227 << 8) | 28);
         for y in -128..=127 {
-            assert!(!word_hit(EMPTY_WORD, y), "EMPTY never hits");
+            assert!(!word_hit(EMPTY_RECORD_WORD, y), "EMPTY never hits");
         }
         assert!(word_hit(0x8080, 0) && !word_hit(0x8080, 1) && !word_hit(0x8080, -1));
+        // rows no signed byte holds: 0 +- 256 is not row 0
+        assert!(!word_hit(0x8080, 256) && !word_hit(0x8080, -256));
         // the record word converts to the signed span word of the layer: the same hit for every row and span
-        assert_eq!(port_word(EMPTY_WORD), crate::spans::EMPTY_WORD);
+        assert_eq!(port_word(EMPTY_RECORD_WORD), crate::spans::EMPTY_WORD);
         for (top, bottom) in [(0i8, 0i8), (99, -100), (5, -3), (-100, -100), (99, 99)] {
             let s = Span { top, bottom };
             assert_eq!(port_word(word(s)), s.port_word(), "top {top} bottom {bottom}");
@@ -226,7 +235,7 @@ mod tests {
         assert_eq!(words_crc(&b), crate::crc::crc32(0, &b[WORDS_AT..CRC_AT]));
         // short span list: the rest EMPTY
         assert!(encode(&info(), &s[..10], &mut b));
-        assert!(words(&b).skip(10).all(|w| w == EMPTY_WORD));
+        assert!(words(&b).skip(10).all(|w| w == EMPTY_RECORD_WORD));
     }
 
     #[test]
@@ -273,9 +282,13 @@ mod tests {
         b[SOURCE_AT] = 2;
         assert_eq!(classify(&b), Err(Stale::Lost));
         assert_eq!(classify(&good), Ok(info()));
-        // encode refuses what decode would reject
-        let mut b = [0u8; CLUSTER];
+    }
+
+    #[test]
+    fn encode_refuses_what_decode_would_reject_and_leaves_the_cluster() {
+        let mut b = [0x5Au8; CLUSTER];
         assert!(!encode(&Info { tb: 200, ..info() }, &spans(), &mut b));
         assert!(!encode(&info(), &[Span { top: 100, bottom: 0 }], &mut b));
+        assert_eq!(b, [0x5Au8; CLUSTER]);
     }
 }

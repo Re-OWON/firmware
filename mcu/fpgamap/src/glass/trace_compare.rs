@@ -299,7 +299,7 @@ mod tests {
     fn composed_with_ref() {
         use crate::refwave;
         let s = spans();
-        let mut r = [refwave::EMPTY_WORD; refwave::COLS];
+        let mut r = [refwave::EMPTY_RECORD_WORD; refwave::COLS];
         for (c, w) in r.iter_mut().enumerate() {
             *w = refwave::word(Span { top: (c % 60) as i8 - 30, bottom: (c % 60) as i8 - 40 });
         }

@@ -155,7 +155,8 @@ fn mask_band_step(
     if in_mask && !band.settled() {
         if let Some(lane) = hold.mask_ref_lane() {
             let words = (0..fpgamap::refwave::COLS).map(|c| {
-                hold.mask_band(lane, c).map_or(fpgamap::refwave::EMPTY_WORD, fpgamap::refwave::word)
+                hold.mask_band(lane, c)
+                    .map_or(fpgamap::refwave::EMPTY_RECORD_WORD, fpgamap::refwave::word)
             });
             ref_io.mask_band_show(fpga, words);
         }

@@ -246,7 +246,7 @@ mod tests {
     fn ref_layer() {
         let mut s = none();
         s[0][24] = Span { top: 0, bottom: 0 }; // x 35, y 119
-        let mut r = [refwave::EMPTY_WORD; refwave::COLS];
+        let mut r = [refwave::EMPTY_RECORD_WORD; refwave::COLS];
         r[24] = refwave::word(Span { top: 2, bottom: -2 }); // under CH1 at y 0, over the axis tick rows
         r[0] = refwave::word(Span { top: 99, bottom: -100 });
         r[299] = refwave::word(Span { top: 99, bottom: -100 });
@@ -265,7 +265,7 @@ mod tests {
         assert_eq!(l.under(11, 19), FRAME_COLOUR, "row 19 = y 100: not in the word");
         let hidden = Layers { spans: &s, refs: NO_REFS, lane2: None };
         assert_eq!(hidden.under(35, 118), UI_PALETTE[13]);
-        let empty = [refwave::EMPTY_WORD; refwave::COLS];
+        let empty = [refwave::EMPTY_RECORD_WORD; refwave::COLS];
         let zero = [0u16; refwave::COLS];
         let n = none();
         let blank =

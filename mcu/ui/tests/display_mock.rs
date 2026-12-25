@@ -201,7 +201,7 @@ fn composed_picture_with_ref() {
     use fpgamap::refwave;
     use fpgamap::spans::{SPAN_COLS, Span};
     let mut spans = [[fpgamap::spans::EMPTY; SPAN_COLS]; 2];
-    let mut r1 = [refwave::EMPTY_WORD; refwave::COLS];
+    let mut r1 = [refwave::EMPTY_RECORD_WORD; refwave::COLS];
     for c in 0..300 {
         spans[0][c] = Span { top: (c % 90) as i8, bottom: (c % 90) as i8 - 3 };
         r1[c] = refwave::word(Span { top: (c % 120) as i8 - 40, bottom: (c % 120) as i8 - 60 });

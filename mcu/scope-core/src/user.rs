@@ -54,12 +54,19 @@ impl Probe {
         Probe(if opt < last { opt } else { last })
     }
 
+    /// BNC volts (current probe: BNC volts of the probe's mV/A scale) x this = probe-tip volts
+    /// (amperes); the readouts' micro-unit counts follow the same product.
     pub fn factor(self) -> u16 {
         PROBE_FACTOR[usize::from(self.0)]
     }
 
     pub fn unit(self) -> ProbeUnit {
         if self.0 >= PROBE_AMP_FIRST { ProbeUnit::A } else { ProbeUnit::V }
+    }
+
+    /// A current probe: the levels read in amperes.
+    pub fn amp(self) -> bool {
+        self.unit() == ProbeUnit::A
     }
 }
 
@@ -341,7 +348,7 @@ impl UserSettings {
         crate::chan_math::of_setup(
             self.math_packed(),
             setup,
-            [self.probe_factor(0), self.probe_factor(1)],
+            [self.probe(0).factor(), self.probe(1).factor()],
         )
         .map(|m| m.unit())
     }
@@ -680,19 +687,6 @@ impl UserSettings {
         }
     }
 
-    /// Menu PROBE factor of channel `ch` (`PROBE_FACTOR`): BNC volts (current probe: BNC volts of the probe's mV/A
-    /// scale) x this = probe-tip volts (amperes); the readouts' micro-unit counts follow the same product.
-    #[inline(never)] // called from many screen sites (size: one copy)
-    pub fn probe_factor(&self, ch: usize) -> u16 {
-        self.probe(ch).factor()
-    }
-
-    /// Channel `ch` has a current probe (menu PROBE options 1 mV/A .. 1 V/A): its levels read in amperes.
-    #[inline(never)] // called from many screen sites (size: one copy)
-    pub fn probe_amp(&self, ch: usize) -> bool {
-        self.probe(ch).unit() == ProbeUnit::A
-    }
-
     /// The menu PROBE of channel `ch`: its factor and the unit of its levels.
     #[inline(never)] // called from many screen sites (size: one copy)
     pub fn probe(&self, ch: usize) -> Probe {
@@ -793,16 +787,16 @@ mod probe_tests {
     #[test]
     fn probe_options_map_to_factor_and_unit() {
         let mut u = UserSettings::new();
-        assert_eq!((u.probe_factor(0), u.probe_amp(0), u.probe(0)), (10, false, Probe::X10));
+        assert_eq!(u.probe(0), Probe::X10);
         let want = [(1, false), (10, false), (1000, true), (100, true), (10, true), (1, true)];
         for (opt, (f, amp)) in want.into_iter().enumerate() {
             u.values[Setting::Ch2Probe as usize] = opt as u8;
-            assert_eq!((u.probe_factor(1), u.probe_amp(1)), (f, amp), "option {opt}");
+            assert_eq!((u.probe(1).factor(), u.probe(1).amp()), (f, amp), "option {opt}");
             assert_eq!(u.probe(1).factor(), f);
             assert_eq!(u.probe(1).unit().text(), if amp { "A" } else { "V" });
         }
         u.values[Setting::Ch2Probe as usize] = 200; // a corrupt record value reads as the last option
-        assert_eq!(u.probe_factor(1), 1);
+        assert_eq!(u.probe(1).factor(), 1);
     }
 }
 

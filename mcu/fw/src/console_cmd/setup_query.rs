@@ -52,7 +52,7 @@ pub(super) fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     let more = reply::SetupMore {
         trig_ac: st.get(fpgamap::user::Setting::TriggerCoupling) == 1,
         math: st.math(),
-        probe: [st.probe_factor(0), st.probe_factor(1)],
+        probe: [st.probe(0).factor(), st.probe(1).factor()],
         // The overlay state `ui::screen::draw` reads from the user settings, the decode job's
         // idle reason
         overlay: reply::SetupOverlay {

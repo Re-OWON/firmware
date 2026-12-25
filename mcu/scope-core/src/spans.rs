@@ -9,30 +9,19 @@
 
 use crate::window::{ChanY, Mode};
 
-/// The one owner of span lane 1 (the compositor's second live lane). Choosing one
-/// switches the previous one off with a note line (ui::menu `Act::Lane1` note); CH2 stays acquired, triggered and
-/// measured while another owner shows.
+/// The one extra trace beside CH1. Choosing one switches the previous one off with a note line
+/// (`UserSettings::take_lane1`; the FFT view of the Math stream goes with Math). CH2 stays acquired,
+/// triggered and measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneOwner {
+    /// No choice: lane 1 = CH2.
     Ch2,
+    /// The FFT view, on lane 1 in place of CH2.
     Fft,
+    /// On lane 2; lane 1 = CH2.
     Math,
-    /// The first chosen measurement's trend (hold::Hold::draw_trend).
+    /// The first chosen measurement's trend (hold::Hold::draw_trend), on lane 2; lane 1 = CH2.
     Trend,
-}
-
-impl LaneOwner {
-    /// The owner of lane 1 from the FFT view's switch and a chosen Math option; both on = the FFT
-    /// view of the Math stream (`UserSettings::take_lane1` ends every other pair).
-    pub const fn of(fft_on: bool, math_on: bool) -> LaneOwner {
-        if fft_on {
-            LaneOwner::Fft
-        } else if math_on {
-            LaneOwner::Math
-        } else {
-            LaneOwner::Ch2
-        }
-    }
 }
 
 /// Span table entries per channel = the plot columns (window::COLS; the compositor's span port has columns 0..299).

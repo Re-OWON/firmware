@@ -12,7 +12,7 @@
 //!  - Mask: the band per column in the newer `Span` half (`gens_word`, older half EMPTY); taken on entry
 //!    from the Envelope union (Envelope fed) or else from the first frame after entry, widened by MASK_COLS columns
 //!    and MASK_ROWS rows each way (`widen`). The frame is shown unchanged; every later running frame is tested;
-//!  - lane 1 only, while Trend owns lane 1: the same 300 words are the raw i32 trend values (`trend_push`),
+//!  - lane 1 only, while Trend is on: the same 300 words are the raw i32 trend values (`trend_push`),
 //!    oldest first; the trace is drawn from them with the statistics range (`draw_trend`).
 //!
 //! A mode change refills the words (`reset`; Envelope -> Mask re-views the union in place, same `Span` half), so a
@@ -405,7 +405,7 @@ impl Hold {
         }
     }
 
-    /// Trend owns lane 1.
+    /// Lane 1's words are the Trend ring (its trace goes to span lane 2, `draw_trend`).
     pub fn trend_owner(&self) -> bool {
         self.tags.lane1_words == Lane1Words::Trend
     }
