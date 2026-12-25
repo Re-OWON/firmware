@@ -42,7 +42,7 @@ pub use fpgamap::image::scope_image;
 pub use fpgamap::acquire::Outcome;
 
 /// The RUN/STOP state and record generation of the readers of the record (fpgamap::acquire).
-pub use scope_core::acquire::RecordView;
+pub use scope_core::record_view::RecordView;
 
 /// The fw side of the acquisition owner and the port of its starts (fpgamap::acquire::StartPort).
 pub(crate) struct Fw {

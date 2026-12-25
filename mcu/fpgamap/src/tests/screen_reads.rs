@@ -78,7 +78,7 @@ fn step_fpga(acq: &scope_core::acq::Acq) -> RegFile<Take> {
 /// does it: the 600 codes, the
 /// FPGA model after it.
 fn screen_read(setup: &scope_core::start::Setup, ch: usize) -> (Vec<i8>, RegFile<Take>) {
-    let run = acquire::RecordView::RUNNING;
+    let run = scope_core::record_view::RecordView::RUNNING;
     let mut f = step_fpga(&setup.acq());
     let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::Console);
     assert!(start::screen_take(&mut f, setup, &run, &mut claim));
@@ -103,7 +103,7 @@ fn screen_read(setup: &scope_core::start::Setup, ch: usize) -> (Vec<i8>, RegFile
 /// READY releases it too, and an abort without a take writes nothing.
 #[test]
 fn screen_wait_releases_its_take_once() {
-    let (setup, run) = (setup_5ns(true), acquire::RecordView::RUNNING);
+    let (setup, run) = (setup_5ns(true), scope_core::record_view::RecordView::RUNNING);
     let readout = scope_core::readout::ReadOut::new();
     let mut wait = crate::screen_wait::ScreenWait::new();
     let mut f = step_fpga(&setup.acq());
@@ -161,7 +161,7 @@ fn screen_read_interp_takes_the_source() {
     for (ch2, words) in [(false, 15u16), (true, 23)] {
         let s = setup_5ns(ch2);
         let display =
-            scope_core::start::display_window(&s, &scope_core::acquire::RecordView::RUNNING);
+            scope_core::start::display_window(&s, &scope_core::record_view::RecordView::RUNNING);
         assert!(display.interp_source().is_some(), "5 ns/div is INTERP");
         let (_, f) = screen_read(&s, 0);
         assert_eq!(f.pops, u32::from(words), "ch2 {ch2}");
@@ -254,7 +254,7 @@ fn screen_wait_ready_deadline_same_record() {
     let setup = setup_5ns(false);
     let (want, _) = screen_read(&setup, 0);
     let deadline = setup.acq().ready_deadline_ms();
-    let run = scope_core::acquire::RecordView::RUNNING;
+    let run = scope_core::record_view::RecordView::RUNNING;
     let ro = scope_core::readout::ReadOut::new();
     let fpga = || RegFile::with(Take::running());
     let mut f = fpga();
@@ -269,7 +269,7 @@ fn screen_wait_ready_deadline_same_record() {
     assert!(!ro.is_held(scope_core::readout::Holder::Screen));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1003), Some(None));
     // the deadline, a new record generation, no shown acquisition: NoRecord, released
-    let regen = scope_core::acquire::RecordView { gen: 1, ..run };
+    let regen = scope_core::record_view::RecordView { gen: 1, ..run };
     for (now, rec, at) in
         [(Some(&setup), run, deadline - 1), (Some(&setup), regen, 0), (None, run, 0)]
     {

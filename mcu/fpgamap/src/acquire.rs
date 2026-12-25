@@ -5,10 +5,10 @@
 //! `acquire::Acquire` = this engine + its port (generator trim and live setting, self-cal correction, stored phase).
 use crate::phase::{self, Choice, ScanHost};
 use crate::{Bus, image, regs};
-pub use scope_core::acquire::RecordView;
 use scope_core::fe::{Cal, Fe};
 use scope_core::phase::{CapPhase, PhaseKey, Stored};
 use scope_core::readout::{Holder, ReadOut};
+use scope_core::record_view::RecordView;
 use scope_core::start::Setup;
 
 /// RUN/STOP state of the started acquisition with the screenshot hold (Save -> Image stops a running recorder for the

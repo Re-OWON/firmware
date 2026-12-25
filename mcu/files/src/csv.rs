@@ -11,10 +11,10 @@ use crate::csv_text::{Csv, RecordExport, RowCursor};
 use crate::{FileResult, FileSave, Lend, Outcome, Pass, SaveTail, Source};
 use fat::Sector;
 use fpgamap::Bus;
-use scope_core::acquire::RecordView;
 use scope_core::channel::ChannelId;
 use scope_core::measure;
 use scope_core::readout::{Claim, Holder, ReadOut};
+use scope_core::record_view::RecordView;
 use scope_core::start::Setup;
 use scope_core::user::{Probe, ProbeUnit};
 

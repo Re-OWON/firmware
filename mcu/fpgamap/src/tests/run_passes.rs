@@ -17,7 +17,7 @@ fn roll_display_passes_never_arm() {
     let mut takes = 0;
     for _ in 0..5 {
         let cfg = Config {
-            display: display_window(&roll, &scope_core::acquire::RecordView::RUNNING),
+            display: display_window(&roll, &scope_core::record_view::RecordView::RUNNING),
             depth: acq.depth.samples(),
             ch_on: acq.ch_on,
             measure: true,
@@ -84,7 +84,7 @@ fn whole_run(tb: u8, single: bool, words: u32) {
     let a = s.acq();
     assert!(!s.roll() && a.ch_on == [false, true], "{a:?}");
     let cfg = Config {
-        display: display_window(&s, &scope_core::acquire::RecordView::RUNNING),
+        display: display_window(&s, &scope_core::record_view::RecordView::RUNNING),
         depth: a.depth.samples(),
         ch_on: a.ch_on,
         measure: true,
@@ -160,7 +160,7 @@ fn normal_wait_without_trigger_is_waiting() {
     s.ch[1].on = true;
     let a = s.acq();
     let cfg = Config {
-        display: display_window(&s, &scope_core::acquire::RecordView::RUNNING),
+        display: display_window(&s, &scope_core::record_view::RecordView::RUNNING),
         depth: a.depth.samples(),
         ch_on: a.ch_on,
         measure: true,

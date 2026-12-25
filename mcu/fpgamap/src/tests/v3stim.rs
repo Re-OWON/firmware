@@ -22,9 +22,9 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     use scope_core::window::Window;
     use scope_core::{
         acq::{AcqRegs, Depth, ReadWrite, tb_ns},
-        acquire::RecordView,
         fe::Channel,
         gen::Gen,
+        record_view::RecordView,
         start::display_window,
     };
     use std::slice::from_ref;
