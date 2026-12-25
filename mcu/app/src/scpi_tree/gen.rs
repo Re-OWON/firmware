@@ -251,8 +251,13 @@ fn burst_period_set(g: &mut GenSettings, call: &mut Call) -> Result<(), Error> {
         g.set_mod_manual(true);
         return Ok(());
     }
-    let us = scaled_ratio(call, &["S"], Scale::pow10(6), GEN_CAP)?;
+    let d = call.params.scaled(&["S"])?;
+    let us = d.ratio(Scale::pow10(6), GEN_CAP);
     if us <= 0 {
+        // Only a literal 0 is manual; a period that rounds to 0 us or is negative is out of range.
+        if d.magnitude() != i32::MIN {
+            return Err(Error::DATA_OUT_OF_RANGE);
+        }
         g.set_mod_manual(true);
     } else {
         g.set_mod_manual(false);
