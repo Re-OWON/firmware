@@ -371,16 +371,16 @@ impl Partial {
 }
 
 /// Screen points of `setup`'s read-out (`window::SCREEN_POINTS`) to leave out, as (leading, trailing), from the
-/// written part `part` of the taken record: a RUNNING roll record = the screen points of the
-/// stale part before its last `Acq::roll_filled(take_len)` samples (`Window::screen_skip`, the same part the display
-/// leaves empty), trailing 0; a held (`stopped`) roll record 0, all 600 points; a cut deep record = `Window::screen_cut`
+/// written part `part` of the taken record: a roll record, running or held, = the screen points of
+/// the stale part before its last `Acq::roll_filled(take_len)` samples (`Window::screen_skip`, the
+/// same part the display leaves empty), trailing 0; a cut deep record = `Window::screen_cut`
 /// of its display window; a complete or whole record (0, 0): always 600 points, those after its last sample (INTERP
 /// window at the end of the pan range) hold the value of that one. A complete deep SINGLE record counts without its last
 /// sample (`TakenRecord::samples`), so it is cut there.
 pub fn screen_cut(setup: &Setup, rec: &RecordView, part: Partial) -> (usize, usize) {
     let points = crate::window::SCREEN_POINTS;
     match part {
-        Partial::Roll { take_len } if !rec.stopped => (
+        Partial::Roll { take_len } => (
             display_window(setup, rec).screen_skip(&setup.record_acq(rec.split), take_len, points),
             0,
         ),

@@ -300,7 +300,7 @@ impl Window {
 
     /// Leading screen points of a `points`-point read-out (`screen_points`) that map to the roll's stale window points
     /// (`roll_miss`): point k maps to window point k * win_len / points, so the points k < miss * points / win_len (rounded
-    /// up) are not data of this record. a running roll read-out leaves them out.
+    /// up) are not data of this record: the read-out leaves them out.
     pub fn screen_skip(&self, acq: &Acq, take_len: u16, points: usize) -> usize {
         self.to_screen(self.roll_miss(acq, take_len), points).min(points)
     }

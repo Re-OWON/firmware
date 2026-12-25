@@ -1170,7 +1170,7 @@ fn ramp_codes(ch: usize) -> Vec<i8> {
     (0..scope_core::window::SCREEN_POINTS).map(|k| (k as i32 - 50 + ch as i32 * 7) as i8).collect()
 }
 
-/// Fake read-out of a running roll record with 150 written points (the last 150 of the ramp) / none.
+/// Fake read-out of a roll record with 150 written points (the last 150 of the ramp) / none.
 fn roll_partial_codes(_: usize) -> Vec<i8> {
     (0..150).map(|k| k as i8).collect()
 }
@@ -1178,7 +1178,7 @@ fn roll_empty_codes(_: usize) -> Vec<i8> {
     Vec::new()
 }
 
-/// A running roll record answers CHn? with the written points only (header = count, 0 = no data bytes);
+/// A roll record answers CHn? with the written points only (header = count, 0 = no data bytes);
 /// The fw facts are read when a handler first asks, all of them in one sample: none for `*IDN?`
 /// and the App's own values, one for a message of several queries, one more for the run a CHn?
 /// record resumes, whose HEAD gives the popped points.

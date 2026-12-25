@@ -247,8 +247,7 @@ pub struct Facts<'a> {
     /// The top bar's acquisition state (fw main_screen, the shown setup).
     pub status: Status,
     /// Points the next CHn? returns, HEAD `DATALEN` (fw: from the shown acquisition and the last TAKE_LEN;
-    /// SCREEN_POINTS except a running roll record, `scope_core::setup::screen_cut` /
-    /// `Window::screen_skip`).
+    /// SCREEN_POINTS less the points without a written sample, `scope_core::setup::screen_cut`).
     pub screen_len: usize,
     /// Running means of the trigger sources (AC trigger level reference).
     pub means: Means,
@@ -374,7 +373,7 @@ pub enum ScreenRead<'c> {
     /// A read-out can start.
     Idle,
     /// READY came for the requested channel: the fw popped the record and released it; these are
-    /// its screen codes (the screen points of its display window; a running roll record: its
+    /// its screen codes (the screen points of its display window; a roll record: its
     /// written points only).
     Ready(&'c [i8]),
     /// No READY within the fw's deadline, or the acquisition changed meanwhile (released): -230.

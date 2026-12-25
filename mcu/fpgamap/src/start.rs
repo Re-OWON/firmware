@@ -54,7 +54,8 @@ pub fn screen_take<B: Bus>(
     )
 }
 
-/// The written part of the READY screen take (a held roll record: all 600 points, nothing read). None = the record has
+/// The written part of the READY screen take (a roll, running or held: TAKE_LEN). None = the record
+/// has
 /// no trigger and its window was placed again (`take::placed_part`): wait for READY once more. `at` = `Setup::place`
 /// at the take.
 pub fn screen_part<B: Bus>(
@@ -64,14 +65,10 @@ pub fn screen_part<B: Bus>(
     at: &mut Place,
     claim: &mut scope_core::readout::Claim<'_>,
 ) -> Option<Partial> {
-    let roll = setup.roll();
-    if roll && rec.stopped {
-        return Some(Partial::Whole);
-    }
     crate::take::placed_part(
         bus,
         &setup.record_acq(rec.split),
-        roll,
+        setup.roll(),
         &take_window(&display_window(setup, rec)),
         at,
         claim,
