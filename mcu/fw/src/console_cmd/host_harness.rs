@@ -1008,8 +1008,11 @@ mod tests {
             win_start: 0,
             win_len: 300,
         };
-        acq.shadow.outcome =
-            crate::shadow::Outcome::Spans { setup, win, gen: acq.acquire.engine.record().gen };
+        acq.shadow.set_outcome(crate::shadow::Outcome::Spans {
+            setup,
+            win,
+            gen: acq.acquire.engine.record().gen,
+        });
         crate::usb::host::port_reset();
         let t = crate::pass::state::Pass { now: 0, ms: 0 };
         let mut w = crate::pass::state::Work { acq, ui, usb, files, pending: &mut *pending };
