@@ -230,7 +230,7 @@ fn log_step(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
                 let values = ui.readout.meas().of(ch);
                 scope_row(t, mask, values, probe, acq.app.settings().measure_probe())
             }
-            LogSource::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref(), ui.dmm_ui.variant()),
+            LogSource::Dmm => dmm_row(t, ui.dmm_ui.shown().as_ref()),
         };
         files.log.push_row(&row, ms);
     }

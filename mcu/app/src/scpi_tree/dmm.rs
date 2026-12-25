@@ -274,7 +274,7 @@ fn dmm_range_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<()
     call.params.done()?;
     let r = dmm_reading(i)?;
     let f = r.func.ok_or(Error::HARDWARE_MISSING)?;
-    let name = ::dmm::range_name(f, r.range_index(i.dmm.variant()), i.dmm.variant());
+    let name = ::dmm::range_name(f, r.range_index());
     if name.is_empty() {
         return Err(Error::SETTINGS_CONFLICT);
     }
@@ -314,7 +314,7 @@ fn dmm_hold_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(),
 fn dmm_meas_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     dmm_ready(i)?;
-    let shown = i.dmm.shown().filter(|r| !r.overload(i.dmm.variant()));
+    let shown = i.dmm.shown().filter(|r| !r.overload());
     match shown.and_then(|r| Some((r, r.unit.exp10()?))) {
         Some((r, e)) => {
             let count = if r.negative { -i64::from(r.count) } else { i64::from(r.count) };

@@ -3,7 +3,7 @@ extern crate std;
 use super::{file, ram};
 use crate::FileResult;
 use crate::logger::{FLUSH_MS, LogSource, Logger, dmm_row, header, scope_row};
-use dmm::{Func, Input, Reading, Unit, Variant};
+use dmm::{Func, Input, Reading, Unit};
 use fpgamap::measure::Source;
 use fpgamap::measure::Value;
 use fpgamap::user::Probe;
@@ -140,29 +140,28 @@ fn scope_row_with_no_value_has_an_empty_field() {
 
 #[test]
 fn dmm_row_is_reading_unit_range_text_of_the_screen_and_ol_on_overload() {
-    let v = Variant::default();
     let ok = reading(1234, 3, Unit::V, Func::Dcv, 1, true);
-    let row = dmm_row(5_000, Some(&ok), v);
+    let row = dmm_row(5_000, Some(&ok));
     assert_eq!(
         row.as_str(),
         std::format!(
             "5.000,{},{},{}\r\n",
-            dmm::text::value_text(&ok, v).as_str(),
+            dmm::text::value_text(&ok).as_str(),
             dmm::text::unit_text(&ok).as_str(),
-            dmm::text::range_text(&ok, v).as_str()
+            dmm::text::range_text(&ok).as_str()
         )
     );
     assert!(row.as_str().starts_with("5.000,1.234,V,Auto "), "{}", row.as_str());
     let ol = reading(9999, 1, Unit::V, Func::Dcv, 1, false); // 999.9 V is no overload; 1000.1 V is
-    assert!(!dmm_row(0, Some(&ol), v).as_str().contains("OL"));
+    assert!(!dmm_row(0, Some(&ol)).as_str().contains("OL"));
     let over = reading(10_001, 1, Unit::V, Func::Dcv, 1, false);
-    assert!(over.overload(v));
+    assert!(over.overload());
     assert!(
-        dmm_row(0, Some(&over), v).as_str().starts_with("0.000,OL,V,Manual "),
+        dmm_row(0, Some(&over)).as_str().starts_with("0.000,OL,V,Manual "),
         "{}",
-        dmm_row(0, Some(&over), v).as_str()
+        dmm_row(0, Some(&over)).as_str()
     );
-    assert_eq!(dmm_row(1_500, None, v).as_str(), "1.500,,,\r\n");
+    assert_eq!(dmm_row(1_500, None).as_str(), "1.500,,,\r\n");
 }
 
 /// Run `n` interval ticks of a scope log (one pass per ms step) and stop it; the file text.
@@ -211,7 +210,7 @@ fn flush_happens_once_per_flush_period_not_every_pass() {
     for step in 1..=300u32 {
         let ms = step * 100;
         if l.due(ms) {
-            l.push_row(&dmm_row(l.elapsed_ms(ms), None, Variant::default()), ms);
+            l.push_row(&dmm_row(l.elapsed_ms(ms), None), ms);
         }
         let before = l.written();
         l.poll(&mut d, ms);
@@ -231,7 +230,7 @@ fn file_full_ends_the_log_with_note_log_full() {
     let mut end = None;
     for _ in 0..400_000 {
         if l.due(ms) {
-            l.push_row(&dmm_row(l.elapsed_ms(ms), None, Variant::default()), ms);
+            l.push_row(&dmm_row(l.elapsed_ms(ms), None), ms);
         }
         if let Some(e) = l.poll(&mut d, ms) {
             end = Some(e);
@@ -257,7 +256,7 @@ fn finish_before_power_off_flushes_and_cuts_the_file() {
         let mut l = Logger::new();
         l.start("LOG4.CSV", 0, LogSource::Dmm, 0).unwrap();
         l.poll(&mut d, 0);
-        l.push_row(&dmm_row(1_000, None, Variant::default()), 1_000);
+        l.push_row(&dmm_row(1_000, None), 1_000);
         let end = l.finish(&mut d, 2_000);
         let t = text(file(&mut d, "LOG4.CSV").unwrap());
         assert_eq!(t, "Elapsed s (interval 1 s),Reading,Unit,Range\r\n1.000,,,\r\n");
@@ -289,7 +288,7 @@ fn stop_before_the_file_is_created_ends_with_no_file_and_a_new_start_logs() {
     assert!(file(&mut d, "LOG6.CSV").is_none());
     l.start("LOG6.CSV", 0, LogSource::Dmm, 1_000).unwrap();
     assert!(l.logging() && l.due(1_000));
-    l.push_row(&dmm_row(0, None, Variant::default()), 1_000);
+    l.push_row(&dmm_row(0, None), 1_000);
     assert_eq!(l.poll(&mut d, 1_000), None); // creates the file
     assert!(l.logging() && !l.due(1_000));
     assert!(l.stop());

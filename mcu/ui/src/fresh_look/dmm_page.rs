@@ -75,16 +75,15 @@ pub fn draw(f: &mut Frame, d: &DmmView) {
         pill(f, 2, 41, Code::WHITE, "DMM", Code::BLACK);
         power_icons(f, &d.power);
     }
-    let v = d.variant;
     let shows_value = matches!(d.meter, Meter::Measuring(_));
     match d.meter {
         Meter::Measuring(r) => {
             if let Some(func) = r.func {
                 face::text(f, T2.m, func_name(func, r.input), FUNC_AT.0, FUNC_AT.1, Code::WHITE);
             }
-            face::text_r(f, T2.s, range_text(&r, v).as_str(), RANGE_END.0, RANGE_END.1, GREY2);
-            let ink = if r.overload(v) { RED } else { Code::WHITE };
-            face::text_r(f, T2.xl, value_text(&r, v).as_str(), VALUE_END, VALUE_BASE, ink);
+            face::text_r(f, T2.s, range_text(&r).as_str(), RANGE_END.0, RANGE_END.1, GREY2);
+            let ink = if r.overload() { RED } else { Code::WHITE };
+            face::text_r(f, T2.xl, value_text(&r).as_str(), VALUE_END, VALUE_BASE, ink);
             face::text(f, T2.m, unit_text(&r).as_str(), UNIT_X, VALUE_BASE, Code::WHITE);
         }
         Meter::Streaming => no_reading(

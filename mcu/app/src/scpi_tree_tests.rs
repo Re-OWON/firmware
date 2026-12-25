@@ -61,20 +61,15 @@ fn sibling_keywords_have_unique_forms() {
 
 use bench::{Bench, change};
 
-/// The model name has one source: `*IDN?`, `:MODel?` and the DMM session variant all follow
-/// `MODEL` (the HDS307S); the `:SYSTem:VERSion?` reply.
+/// The model name has one source: `*IDN?` and `:MODel?` follow `MODEL` (the HDS307S); the `:SYSTem:VERSion?` reply.
 #[test]
 fn identify_and_model_one_source() {
-    use crate::scpi_tree::{MODEL, dmm_session};
+    use crate::scpi_tree::MODEL;
     let mut b = Bench::new();
     assert_eq!(MODEL, "HDS307S");
     assert_eq!(b.run(":MODel?"), MODEL);
     assert_eq!(b.run("*IDN?"), std::format!("OWON,{MODEL},0001,Re:OWON-v1"));
     assert_eq!(b.run(":SYSTem:VERSion?"), "1999.0");
-    assert_eq!(b.i.dmm.variant(), ::dmm::Variant::from_model(MODEL));
-    assert_eq!(dmm_session().variant(), ::dmm::Variant::from_model(MODEL));
-    // HDS307S: no behaviour change (neither 2400-count nor 20 mF).
-    assert_eq!(b.i.dmm.variant(), ::dmm::Variant::default());
     b.no_error();
 }
 
@@ -2649,13 +2644,13 @@ fn dmm_rel_and_auto_off_keep_the_asked_state_until_a_frame_shows_it() {
     b.no_error();
 }
 
-/// `:DMM:RANGe?` answers ASCII for every function and variant, a word `RANGe` takes back: the ohm sign reads OHM
-/// (the 2400-count names 240KOHM, 2.4MOHM, 24MOHM take as well), the manual ranges asked reach the same range index;
+/// `:DMM:RANGe?` answers ASCII for every function, a word `RANGe` takes back: the ohm sign reads OHM,
+/// the manual ranges asked reach the same range index;
 /// diode and continuity (no range) answer -221, a frame without a function -241. Capacitance has names to read only
 /// (its chip range is always auto).
 #[test]
 fn dmm_range_query_is_ascii_and_round_trips() {
-    use dmm::{Func, Input, Unit, Variant};
+    use dmm::{Func, Input, Unit};
     // (function, input, frame code) of each range-bearing function; the A input is one range (10A), the mA input one
     let funcs = [
         (Func::Dcv, Input::V, 2u8, 5u8),
@@ -2665,27 +2660,21 @@ fn dmm_range_query_is_ascii_and_round_trips() {
         (Func::Dca, Input::MilliA, 1, 1),
         (Func::Aca, Input::A, 5, 1),
     ];
-    for count2400 in [false, true] {
-        for (func, input, code, ranges) in funcs {
-            for range in 0..ranges {
-                let mut r = reading(func, input, range, Unit::V, 1234, 3, false);
-                r.code = code;
-                let mut b = dmm_bench(r);
-                b.i.dmm.set_variant(Variant { count2400, cap_20mf: true });
-                let word = b.run(":DMM:RANG?");
-                b.no_error();
-                assert!(
-                    !word.is_empty() && word.is_ascii(),
-                    "{func:?} {range} {count2400}: {word:?}"
-                );
-                if func == Func::Cap {
-                    continue;
-                }
-                b.run(&format!(":DMM:RANG {word}"));
-                b.no_error();
-                if let Some(g) = b.i.dmm.range_goal() {
-                    assert_eq!(g.index, r.range_index(b.i.dmm.variant()), "{word}");
-                }
+    for (func, input, code, ranges) in funcs {
+        for range in 0..ranges {
+            let mut r = reading(func, input, range, Unit::V, 1234, 3, false);
+            r.code = code;
+            let mut b = dmm_bench(r);
+            let word = b.run(":DMM:RANG?");
+            b.no_error();
+            assert!(!word.is_empty() && word.is_ascii(), "{func:?} {range}: {word:?}");
+            if func == Func::Cap {
+                continue;
+            }
+            b.run(&format!(":DMM:RANG {word}"));
+            b.no_error();
+            if let Some(g) = b.i.dmm.range_goal() {
+                assert_eq!(g.index, r.range_index(), "{word}");
             }
         }
     }

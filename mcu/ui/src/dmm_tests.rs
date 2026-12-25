@@ -3,7 +3,7 @@ extern crate std;
 use crate::dmm_screen::page;
 use crate::dmm_screen::*;
 use crate::menu::Key;
-use dmm::{Func, Input, Link, RangeGoal, Session, Target, Variant};
+use dmm::{Func, Input, Link, RangeGoal, Session, Target};
 
 // Drawing tests of the page: pixels + the states the mock lacks.
 #[path = "fresh_look/dmm_page_tests.rs"]
@@ -48,19 +48,18 @@ fn start_and_fail() {
 /// The count ceiling of the chip is not measured, the overload limits stay.
 #[test]
 fn dcv_decimals_per_range_and_top_limit() {
-    let v = Variant::default();
     for (range, b4, text) in
         [(1, 0x0c, "0.9876"), (2, 0x14, "9.876"), (3, 0x24, "98.76"), (4, 0x44, "987.6")]
     {
         let mut d = running();
         let _ = d.frame(&pl(3, range, 9876, b4, 0x01, 0, 0));
-        assert_eq!(value_text(&d.shown().unwrap(), v).as_str(), text, "range {range}");
+        assert_eq!(value_text(&d.shown().unwrap()).as_str(), text, "range {range}");
     }
     let mut d = running();
     let _ = d.frame(&pl(3, 4, 10000, 0x44, 0x01, 0, 0));
-    assert_eq!(value_text(&d.shown().unwrap(), v).as_str(), "1000.0");
+    assert_eq!(value_text(&d.shown().unwrap()).as_str(), "1000.0");
     let _ = d.frame(&pl(3, 4, 10001, 0x44, 0x01, 0, 0));
-    assert_eq!(value_text(&d.shown().unwrap(), v).as_str(), "OL");
+    assert_eq!(value_text(&d.shown().unwrap()).as_str(), "OL");
 }
 
 #[test]
@@ -69,22 +68,21 @@ fn value_unit_range_text() {
     assert_eq!(pl(3, 2, 1234, 0x10, 0x01, 0x20, 0), DCV);
     assert_eq!(d.frame(&DCV), None);
     let r = d.shown().unwrap();
-    let v = Variant::default();
-    assert_eq!(value_text(&r, v).as_str(), "1.234");
+    assert_eq!(value_text(&r).as_str(), "1.234");
     assert_eq!(unit_text(&r).as_str(), "V");
-    assert_eq!(range_text(&r, v).as_str(), "Auto 20V");
+    assert_eq!(range_text(&r).as_str(), "Auto 20V");
     assert_eq!(func_name(Func::Dcv, r.input), "DC V");
     // negative mV, one decimal, manual
     let _ = d.frame(&pl(1, 1, 500, 0x03, 0x02, 0, 0));
     let r = d.shown().unwrap();
-    assert_eq!((value_text(&r, v).as_str(), unit_text(&r).as_str()), ("-50.0", "mV"));
-    assert!(range_text(&r, v).as_str().starts_with("Manual "));
+    assert_eq!((value_text(&r).as_str(), unit_text(&r).as_str()), ("-50.0", "mV"));
+    assert!(range_text(&r).as_str().starts_with("Manual "));
     // overload
     let _ = d.frame(&pl(3, 4, 10001, 0, 1, 0, 0));
-    assert_eq!(value_text(&d.shown().unwrap(), v).as_str(), "OL");
+    assert_eq!(value_text(&d.shown().unwrap()).as_str(), "OL");
     // decimals kept: 0.050
     let _ = d.frame(&pl(3, 2, 50, 0x10, 0x01, 0x20, 0));
-    assert_eq!(value_text(&d.shown().unwrap(), v).as_str(), "0.050");
+    assert_eq!(value_text(&d.shown().unwrap()).as_str(), "0.050");
 }
 
 #[test]
@@ -95,7 +93,7 @@ fn ohm_unit_is_the_omega_glyph() {
         for unit_bits in [0u8, 1, 2, 4, 8, 0x10, 0x20, 0x40, 0x80] {
             let _ = d.frame(&pl(code, 6, 1, 0, unit_bits, 0, unit_bits));
             let Some(r) = d.shown() else { continue };
-            let (unit, range) = (unit_text(&r), range_text(&r, Variant::default()));
+            let (unit, range) = (unit_text(&r), range_text(&r));
             assert!(!unit.as_str().contains("Ohm") && !range.as_str().contains("Ohm"));
             ohm += usize::from(unit.as_str().contains('Ω'));
         }
@@ -291,10 +289,9 @@ fn input_box_only_in_volt_and_current() {
 /// The continuity / diode overload frame (count ff ff) shows "OL", not 655.35 / 6.5535.
 #[test]
 fn cont_diode_ffff_shows_ol() {
-    let v = Variant::default();
     for p in [pl(0xB, 0, 0xFFFF, 0x20, 0, 0x20, 0x08), pl(0xB, 0, 0xFFFF, 0x08, 0, 0x20, 0x02)] {
         let r = dmm::decode(&p).unwrap();
-        assert_eq!(value_text(&r, v).as_str(), "OL");
+        assert_eq!(value_text(&r).as_str(), "OL");
     }
 }
 

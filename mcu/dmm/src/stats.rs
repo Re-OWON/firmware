@@ -6,7 +6,7 @@
 //! them back in the unit of the latest reading. i64 per extreme and for the sum, so the struct
 //! stays small (`Session` is Copy and the SCPI message copies it).
 
-use crate::{Func, Input, Reading, Unit, Variant};
+use crate::{Func, Input, Reading, Unit};
 
 /// Decimals of the stored keys: the frame's `exp` is 1..=4, so every count scales up by a power of ten.
 pub const KEY_EXP: u8 = 4;
@@ -58,8 +58,8 @@ impl Stats {
     }
 
     /// One frame: a measuring, not overloaded reading joins the statistics; another quantity restarts them.
-    pub fn add(&mut self, r: &Reading, v: Variant) {
-        if !self.on || !r.measuring() || r.overload(v) {
+    pub fn add(&mut self, r: &Reading) {
+        if !self.on || !r.measuring() || r.overload() {
             return;
         }
         let sig = Some(Sig { func: r.func, input: r.input, family: family(r.unit).0, rel: r.rel });

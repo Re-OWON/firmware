@@ -264,7 +264,7 @@ impl Unit {
     /// The fw facts from the unit state (fw remote_facts: the facts these commands read).
     fn sync(&mut self) -> Facts<'static> {
         let i = &mut self.i;
-        i.dmm = crate::scpi_tree::dmm_session();
+        i.dmm = ::dmm::Session::new();
         let mc = menu_choices(&self.app.settings, &self.engine);
         Facts {
             screen_available: true,
