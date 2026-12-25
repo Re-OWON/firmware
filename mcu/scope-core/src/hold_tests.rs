@@ -402,6 +402,27 @@ fn trend_ramp_is_monotonic() {
     }
 }
 
+/// The points come out oldest first at every fill and past every wrap of the ring; a restart and a
+/// change of the type drop the older ones wherever the ring stands.
+#[test]
+fn trend_ring_gives_the_newest_300_points_oldest_first() {
+    let mut h = trend_hold((0, 1000));
+    let mut want: Vec<i32> = Vec::new();
+    for i in 0..1000 {
+        let (kind, restart) = (u8::from(i >= 850), i == 0 || i == 437);
+        if restart || i == 850 {
+            want.clear();
+        }
+        want.push(i);
+        h.trend_push(kind, i, restart);
+        let shown = &want[want.len().saturating_sub(SPAN_COLS)..];
+        assert!(h.trend_points().eq(shown.iter().copied()), "point {i}");
+        let lane = trend_lane(&h);
+        assert!(lane[..SPAN_COLS - shown.len()].iter().all(|&s| s == EMPTY), "point {i}");
+        assert!(lane[SPAN_COLS - shown.len()..].iter().all(|&s| s != EMPTY), "point {i}");
+    }
+}
+
 /// A value step gives one step column (the tall span joining the two levels); the others are one row.
 #[test]
 fn trend_step_is_one_step_column() {

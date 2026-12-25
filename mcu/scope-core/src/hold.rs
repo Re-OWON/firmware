@@ -13,7 +13,7 @@
 //!    from the Envelope union (Envelope fed) or else from the first frame after entry, widened by MASK_COLS columns
 //!    and MASK_ROWS rows each way (`widen`). The frame is shown unchanged; every later running frame is tested;
 //!  - lane 1 only, while Trend is on: the same 300 words are the raw i32 trend values (`trend_push`),
-//!    oldest first; the trace is drawn from them with the statistics range (`draw_trend`).
+//!    a ring; the trace is drawn from them with the statistics range (`draw_trend`).
 //!
 //! A mode change refills the words (`reset`; Envelope -> Mask re-views the union in place, same `Span` half), so a
 //! word is only ever read in the view it was written in; switching the lane-1 owner to or from Trend refills lane 1's
@@ -176,6 +176,8 @@ struct Tags {
     lane1_words: Lane1Words,
     /// Trend points in the ring (the newest at the last column; fewer than SPAN_COLS = the left columns are empty)
     trend_len: u16,
+    /// the ring word of column 0 (< SPAN_COLS): a push writes there and moves it one on
+    trend_head: u16,
     /// the measurement type (measure::Kind index) of the ring's points; a push of another type restarts the ring
     trend_kind: u8,
     /// the auto-scale range of the trace = the statistics (min, max) of that type; lo > hi (`NO_RANGE`) = nothing to draw; no Option: it would cost 4 B of the Hold size budget
@@ -221,6 +223,7 @@ impl Tags {
         Tags {
             lane1_words: Lane1Words::Hold,
             trend_len: 0,
+            trend_head: 0,
             trend_kind: 0,
             trend_range: NO_RANGE,
             mode: HoldMode::Normal,
@@ -449,8 +452,10 @@ impl Hold {
             self.tags.trend_kind = kind;
             self.tags.trend_len = 0;
         }
-        self.lane1.copy_within(1.., 0);
-        self.lane1[SPAN_COLS - 1] = value as u32;
+        // column 0's word leaves the ring and is the new last column's
+        let head = usize::from(self.tags.trend_head);
+        self.lane1[head] = value as u32;
+        self.tags.trend_head = ((head + 1) % SPAN_COLS) as u16;
         self.tags.trend_len = (self.tags.trend_len + 1).min(SPAN_COLS as u16);
     }
 
@@ -461,7 +466,17 @@ impl Hold {
 
     /// The ring's points, oldest first (tests / console).
     pub fn trend_points(&self) -> impl Iterator<Item = i32> + '_ {
-        self.lane1[SPAN_COLS - self.tags.trend_len as usize..].iter().map(|&w| w as i32)
+        (self.trend_first()..SPAN_COLS).map(|col| self.trend_value(col))
+    }
+
+    /// The first column that holds a point (SPAN_COLS = none).
+    fn trend_first(&self) -> usize {
+        SPAN_COLS - usize::from(self.tags.trend_len)
+    }
+
+    /// The ring's word of column `col`.
+    fn trend_value(&self, col: usize) -> i32 {
+        self.lane1[(usize::from(self.tags.trend_head) + col) % SPAN_COLS] as i32
     }
 
     /// Draws the Trend trace into `lane` (lane 1 of the finished frame), all 300 columns from the raw ring
@@ -474,10 +489,10 @@ impl Hold {
         if lo > hi {
             return;
         }
-        let first = SPAN_COLS - self.tags.trend_len as usize;
         let mut prev: Option<i8> = None;
+        let first = self.trend_first();
         for (col, out) in lane.iter_mut().enumerate().skip(first) {
-            let row = trend_row(self.lane1[col] as i32, lo, hi);
+            let row = trend_row(self.trend_value(col), lo, hi);
             let from = prev.unwrap_or(row);
             *out = Span { top: row.max(from), bottom: row.min(from) };
             prev = Some(row);
