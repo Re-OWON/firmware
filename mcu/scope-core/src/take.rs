@@ -115,6 +115,10 @@ pub use steps::{Error, Owner, Purpose, Step, arena_owner, part_window, record_wi
 ///     (`fft_mcu::dif4_add`, windowed; 4k + 3 by conjugate symmetry), then its 4096-point FFT;
 ///  5. release (once, after the last FIFO read).
 ///
+/// Most entries of a take list, each at most once: the first read of display, decode, measure and
+/// FFT, the second read of measure and FFT, the replay of the FFT input codes, the late compute.
+const TAKES_MAX: usize = 8;
+
 /// Step sequence of one shadow run; `current` is the step to run in this pass, `done` advances after it ran.
 #[derive(Clone, Copy, Debug)]
 pub struct Plan {
@@ -130,7 +134,7 @@ pub struct Plan {
     /// The take list (`takes`) of `cfg` and `valid`, its only inputs: built in `new` and rebuilt by
     /// `set_valid` (the one writer of `valid`; `cfg` is fixed from `new`), so it is never stale. The
     /// first `list_len` entries are used; `cursor` stands in one of them or behind the last.
-    list: [(Purpose, Read); 8],
+    list: [(Purpose, Read); TAKES_MAX],
     list_len: u8,
     /// The PASS window the display take reads when it is not the display window's own (`set_display_read`), as
     /// (samples it starts before `take_window(display)`, its length; 0 = none): 4 B (fw AcqState size guard).
@@ -166,7 +170,7 @@ impl Plan {
             claimed: false,
             aborted: false,
             valid: None,
-            list: [(Purpose::Display, Read::First); 8],
+            list: [(Purpose::Display, Read::First); TAKES_MAX],
             list_len: 0,
             display_read: (0, 0),
             display_paired: false,
@@ -366,9 +370,10 @@ impl Plan {
         self.cfg.measure && self.valid() > 0
     }
 
-    /// The FFT take of this run: the configured one when the valid part holds its N samples. If only the last
-    /// sample of the record is missing (`one_short`), the FFT still takes N:
-    /// in half of the records the last point is then the oldest sample, one wrong point in N, which nobody sees.
+    /// The FFT take of this run: the configured one when the valid part holds its N samples. If only
+    /// the last sample of the record is missing (`one_short`), the FFT still takes N: in half of the
+    /// records the last point is then the sample before the first one. The FFT is circular, so with
+    /// Rect these are N samples in a row; Hann and FlatTop weigh the last point with about 0.
     fn fft(&self) -> Option<FftTake> {
         self.cfg.fft.filter(|f| self.one_short() || self.valid() >= u32::from(f.size.n()))
     }
@@ -529,27 +534,27 @@ impl Plan {
         }
     }
 
-    fn takes(&self) -> ([(Purpose, Read); 8], usize) {
-        let mut t = [(Purpose::Display, Read::First); 8];
+    fn takes(&self) -> ([(Purpose, Read); TAKES_MAX], usize) {
+        let mut t = [(Purpose::Display, Read::First); TAKES_MAX];
         let mut n = 0;
-        if self.cfg.ch_on.iter().any(|&on| on) {
-            t[n] = (Purpose::Display, Read::First);
+        let mut push = |purpose, read| {
+            t[n] = (purpose, read);
             n += 1;
+        };
+        if self.cfg.ch_on.iter().any(|&on| on) {
+            push(Purpose::Display, Read::First);
             // The decode read right after the display read (independent of Measure / FFT / Math)
             if self.decode_part().is_some() {
-                t[n] = (Purpose::Decode, Read::First);
-                n += 1;
+                push(Purpose::Decode, Read::First);
             }
             if self.measuring() && self.has_lanes(Purpose::Measure, Read::First) {
-                t[n] = (Purpose::Measure, Read::First);
-                n += 1;
+                push(Purpose::Measure, Read::First);
             }
         }
         // shared FFT pops: FFT read 0 carries the levels of levels_lane(), so it runs before measure read 1
         let shared = self.levels_lane().is_some();
         if shared {
-            t[n] = (Purpose::Fft, Read::First);
-            n += 1;
+            push(Purpose::Fft, Read::First);
         }
         if self.measuring() {
             // one-read measure: the replay of the lanes with codes in the arena right behind the FFT read-0 pops (the
@@ -558,28 +563,23 @@ impl Plan {
             // deferred carrier's compute may start in the READY wait of that measure read 1 (fpgamap shadow: FFT_NEXT
             // is Loaded at the replay's last step). RAM lanes (no FFT) have no FIFO read 1 at all: same order as before.
             if self.has_lanes(Purpose::Measure, Read::Replay) {
-                t[n] = (Purpose::Measure, Read::Replay);
-                n += 1;
+                push(Purpose::Measure, Read::Replay);
             }
             if self.has_lanes(Purpose::Measure, Read::Second) {
-                t[n] = (Purpose::Measure, Read::Second);
-                n += 1;
+                push(Purpose::Measure, Read::Second);
             }
         }
         if let Some(f) = self.fft() {
             if !shared {
-                t[n] = (Purpose::Fft, Read::First);
-                n += 1;
+                push(Purpose::Fft, Read::First);
             }
             if f.size.reads() > 1 {
-                t[n] = (Purpose::Fft, Read::Second);
-                n += 1;
+                push(Purpose::Fft, Read::Second);
             }
         }
         // FFT read 0's compute after the replay of its input codes (a deferred compute runs after the plan anyway)
         if self.fft_codes_lane().is_some() && !self.cfg.defer_compute {
-            t[n] = (Purpose::Fft, Read::LateCompute);
-            n += 1;
+            push(Purpose::Fft, Read::LateCompute);
         }
         (t, n)
     }
@@ -1742,6 +1742,49 @@ mod tests {
             for s in seen {
                 if let Step::Pop { purpose: Purpose::Measure, first, count, .. } = s {
                     assert!(first + u32::from(count) < depth.samples(), "{a:?} {s:?}");
+                }
+            }
+        }
+    }
+
+    /// A full ring gives the sample before the first one as the last point (`Plan::fft`). Rect: the
+    /// spectrum is that of N samples in a row, one sample earlier. Hann, FlatTop: that of the
+    /// record with its true last sample.
+    #[test]
+    fn the_last_point_of_a_full_ring_does_not_change_the_spectrum() {
+        use crate::fft::Window;
+        use crate::fft_mcu::{Fold, M, Run};
+        let cols = |size: FftSize, win, codes: &[f64]| {
+            let pops: Vec<u16> = codes.iter().map(|&c| c.round() as i16 as u16).collect();
+            let mut arena = std::boxed::Box::new([[0i16; 2]; M]);
+            let mut r = Run::view(size, win, Fold::default());
+            for read in 0..size.reads() {
+                r.load(read, 0, &pops, &mut arena);
+                for step in ComputeStep::ALL {
+                    r.compute(read, step, &mut arena);
+                }
+            }
+            *r.cols()
+        };
+        for size in [FftSize::K8, FftSize::K16] {
+            let n = size.n() as usize;
+            for win in [Window::Rect, Window::Hann, Window::FlatTop] {
+                // no whole number of periods; line[0] is the sample before the record
+                let line: Vec<f64> = (0..=n).map(|i| 100.0 * (i as f64 * 0.0371).sin()).collect();
+                let mut ring = line[1..].to_vec();
+                ring[n - 1] = line[0];
+                let want = if win == Window::Rect { &line[..n] } else { &line[1..] };
+                let want = cols(size, win, want);
+                let off = |codes: &[f64]| {
+                    let got = cols(size, win, codes);
+                    got.iter().zip(&want).map(|(a, b)| (a - b).abs()).max().unwrap()
+                };
+                // 8 / 64 octave of power = 0.4 dB: rounding in the lowest columns
+                assert!(off(&ring) <= 8, "{size:?} {win:?}");
+                if win == Window::Rect {
+                    ring[n - 1] = ring[n - 2];
+                    let copied = off(&ring);
+                    assert!(copied > 64, "{size:?}: a copied neighbour is worse, {copied}");
                 }
             }
         }
