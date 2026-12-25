@@ -244,8 +244,6 @@ pub enum TakeRunCmd {
     LoopEnd,
     /// `SHADOW LOOP?`: the counters of the loop.
     LoopQuery,
-    /// `SHADOW CHAIN [0|1]`: a second FFT compute step in a pass that has room; None reads it.
-    Chain(Option<bool>),
     /// `SHADOW DEPTH <0|8192|16384>`: the record depth in samples; 0 = the menu's.
     Depth(u16),
     /// `SHADOW?`: the last run; a finished one is compared with the glass.

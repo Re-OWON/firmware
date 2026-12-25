@@ -291,9 +291,6 @@ grammar! {
             Action::Selfcal(SelfcalCmd::PhaseSet(n as u8)),
         // TakeRunner
         SHADOW: exact(b"SHADOW") => Action::TakeRun(TakeRunCmd::Start(None)),
-        SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::TakeRun(TakeRunCmd::Chain(None)),
-        SHADOW_CHAIN_N: number(b"SHADOW CHAIN ", 0, 1, b"ERR SHADOW CHAIN [0|1]") =>
-            Action::TakeRun(TakeRunCmd::Chain(Some(n == 1))),
         // SHADOW DEPTH takes 0, 8192 or 16384 (the action refuses the rest of the range)
         SHADOW_DEPTH: number_u16(b"SHADOW DEPTH ", 0, 16384, b"ERR SHADOW DEPTH <0|8192|16384>") => {
             Action::TakeRun(TakeRunCmd::Depth((n % 8192 == 0).then_some(n as u16)?))

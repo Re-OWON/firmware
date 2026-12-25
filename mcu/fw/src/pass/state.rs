@@ -167,7 +167,7 @@ pub(crate) struct AcqState {
     /// `TakeRunTuning::defer_mode`, fixed at boot
     #[cfg(feature = "debug-cmds")]
     pub(crate) take_run_defer: DeferMode,
-    /// `TakeRunTuning::compute_chain`, set by the console (`SHADOW CHAIN 0|1`)
+    /// `TakeRunTuning::compute_chain`, fixed at boot
     #[cfg(feature = "debug-cmds")]
     pub(crate) compute_chain: bool,
     /// The take loop had an FFT take at the last pass (FftPacer::take_switched edge).

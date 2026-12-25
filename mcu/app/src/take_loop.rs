@@ -462,7 +462,7 @@ pub const COMPUTE_CHAIN_MAX: u8 = 2;
 /// The plan compute steps of a pass so far and the step that would follow (`compute_again`).
 #[derive(Clone, Copy, Debug)]
 pub struct ComputeChain {
-    /// Chaining is allowed (console `SHADOW CHAIN 0|1`, default 1).
+    /// Chaining is allowed (fixed at boot, default 1).
     pub on: bool,
     /// Step tag of the last step.
     pub last_tag: StepTag,

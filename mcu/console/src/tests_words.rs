@@ -177,9 +177,6 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
 #[cfg(feature = "debug-cmds")]
 const TAKE_RUN_AND_RECORD: &[Taken] = taken! {
     b"SHADOW" => TakeRun(TakeRunCmd::Start(None)),
-    b"SHADOW CHAIN" => TakeRun(TakeRunCmd::Chain(None)),
-    b"SHADOW CHAIN 0" => TakeRun(TakeRunCmd::Chain(Some(false))),
-    b"SHADOW CHAIN 1" => TakeRun(TakeRunCmd::Chain(Some(true))),
     b"SHADOW DEPTH 0" => TakeRun(TakeRunCmd::Depth(0)),
     b"SHADOW DEPTH 8192" => TakeRun(TakeRunCmd::Depth(8192)),
     b"SHADOW DEPTH 16384" => TakeRun(TakeRunCmd::Depth(16384)),
@@ -304,7 +301,6 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"SHOT? 11", b"ERR pace 0..10 us"),
     (b"SCAL HALF? 1 3", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]"),
     (b"SCAL HALF? 1 4 SWEEP 1", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]"),
-    (b"SHADOW CHAIN 2", b"ERR SHADOW CHAIN [0|1]"),
     (b"SHADOW LOOP FFT 8 1 HANN RAW", b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>"),
 ];
 

@@ -509,25 +509,6 @@ fn every_command_maps_to_its_action() {
         ));
         assert!(matches!(line(&mut c, b"SHADOW DEPTH 8000", end), Action::Reply(_)));
         assert!(matches!(
-            line(&mut c, b"SHADOW CHAIN", end),
-            Action::TakeRun(TakeRunCmd::Chain(None))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW CHAIN 0", end),
-            Action::TakeRun(TakeRunCmd::Chain(Some(false)))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW CHAIN 1", end),
-            Action::TakeRun(TakeRunCmd::Chain(Some(true)))
-        ));
-        for bad in [&b"SHADOW CHAIN 2"[..], b"SHADOW CHAIN x", b"SHADOW CHAIN "].into_iter() {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{}",
-                core::str::from_utf8(bad).unwrap()
-            );
-        }
-        assert!(matches!(
             line(&mut c, b"SHADOW FFT 16 2 FLAT", end),
             Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
                 take: FftTake { size: FftSize::K16, source: FftSource::Ch2 },
@@ -977,7 +958,7 @@ fn every_command_maps_to_its_action() {
     assert!(matches!(line(&mut c, b"DMM?", b'\r'), Action::Device(DeviceCmd::DmmRead)));
     assert!(matches!(line(&mut c, b"DMMUI?", b'\r'), Action::Device(DeviceCmd::DmmUi)));
     assert!(!matches!(line(&mut c, b"DMMUI", b'\r'), Action::Device(DeviceCmd::DmmUi)));
-    // DMMTX, DMMPAT, S1BUS? and SHADOW SPREAD and SHADOW DEFER had no user and are gone: unknown in every build
+    // DMMTX, DMMPAT, S1BUS? and SHADOW SPREAD, SHADOW DEFER and SHADOW CHAIN had no user and are gone: unknown in every build
     for gone in [
         &b"DMMTX cc"[..],
         b"DMMTX 5",
@@ -989,6 +970,8 @@ fn every_command_maps_to_its_action() {
         b"SHADOW SPREAD",
         b"SHADOW SPREAD 3000",
         b"SHADOW DEFER 2",
+        b"SHADOW CHAIN",
+        b"SHADOW CHAIN 0",
     ] {
         assert_eq!(
             reply_text(line(&mut c, gone, b'\r')),
@@ -1032,7 +1015,6 @@ fn numeric_arguments_are_range_checked() {
     // the one checked number parser: a value past u32 or a bound the old length cap implied is refused by its caller
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967295", b'\n')), b"ERR pixel 0..76784\r\n");
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967296", b'\n')), b"ERR pixel 0..76784\r\n");
-    assert_eq!(reply_text(line(&mut c, b"SHADOW CHAIN 2", b'\n')), b"ERR SHADOW CHAIN [0|1]\r\n");
     assert_eq!(reply_text(line(&mut c, b"GENZ -4097", b'\n')), b"ERR GENZ <-4096..4096>\r\n");
     assert!(matches!(
         line(&mut c, b"GENZ -4096", b'\n'),
