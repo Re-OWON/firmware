@@ -177,8 +177,9 @@ fn tree_shape() {
                         t,
                         BOX_CHARS
                     );
-                    // the bar draws the menu face `face::T2.s`, which carries the micro "μ" of the time options
-                    let drawn = |c| crate::face::T2.s.glyph_ink(c, |_, _| ()).is_some();
+                    // the bar draws the menu face `face::FACE_S`, which carries the micro "μ" of
+                    // the time options
+                    let drawn = |c| crate::face::FACE_S.glyph_ink(c, |_, _| ()).is_some();
                     assert!(
                         t.chars().all(drawn),
                         "{}: '{}' has a char the menu face lacks",

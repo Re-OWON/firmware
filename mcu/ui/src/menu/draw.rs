@@ -8,7 +8,7 @@ pub(crate) mod bar;
 /// First row the open menu owns (the menu tab above the status cells and the tray); the
 /// screen's menu rows, the measure readout's bottom and the panels' clearance read it.
 pub const BAR_TOP: i32 = bar::TOP;
-/// Text budget of one bar item in pixels of the T2 S face inside a tray cell.
+/// Text budget of one bar item in pixels of the S face inside a tray cell.
 pub const ITEM_TEXT_PX: i32 = bar::ITEM_TEXT_PX;
 /// The peek window (first shown entry, shown entries, column top row) for `n` entries with `current`
 /// shown (the slot-fit test reads the product's rule).

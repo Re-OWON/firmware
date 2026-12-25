@@ -4,12 +4,12 @@
 
 use super::*;
 use crate::carbon::{CH1, CH2, GREY1, GREY2, LINE, SURFACE};
-use crate::face::{self, T2};
+use crate::face::{self, FACE_S};
 use crate::tray;
 
 /// First row of the open menu (the tab).
 pub const TOP: i32 = TAB_Y.0;
-/// Item text budget: a tray cell (78 px) less 2 px each side, in pixels of the T2 S face.
+/// Item text budget: a tray cell (78 px) less 2 px each side, in pixels of the S face.
 pub const ITEM_TEXT_PX: i32 = 74;
 
 /// Peek list (mock `peek`): bottom row 183, 12 rows per entry under a 2-row gap below the top border; at most 13 entries
@@ -43,7 +43,7 @@ pub(super) fn peek(f: &mut Frame, p: &PeekView) {
     for i in 0..shown {
         let (y, e) = (first + PEEK_ROW * i as i32, start + i);
         let ink = peek_row(f, x0, x1, y, i + 1 == shown, e == usize::from(p.current));
-        face::text(f, T2.s, p.entries[e], x0 + PEEK_TEXT_X, y + PEEK_BASELINE, ink);
+        face::text(f, FACE_S, p.entries[e], x0 + PEEK_TEXT_X, y + PEEK_BASELINE, ink);
     }
 }
 
@@ -98,7 +98,7 @@ pub(super) fn list(f: &mut Frame, l: &ListView) {
         if k < MEASURE_TYPES.len() {
             tick_square(f, x0 + LIST_SQUARE_X, y + LIST_SQUARE_DY, l.measures & (1 << k) != 0, ink);
         }
-        face::text(f, T2.s, name, x0 + LIST_TEXT_X, y + PEEK_BASELINE, ink);
+        face::text(f, FACE_S, name, x0 + LIST_TEXT_X, y + PEEK_BASELINE, ink);
     }
 }
 
@@ -123,7 +123,7 @@ fn tick_square(f: &mut Frame, x: i32, y: i32, checked: bool, ink: Code) {
 }
 
 /// Tab rows (mock `tab`: x 11 ..= 15 + name width + 27 for up to 4 pages, 6 more per further page; the name width is the
-/// measured T2 S advance of the upper-case name).
+/// measured S advance of the upper-case name).
 const TAB_Y: (i32, i32) = (184, 195);
 pub(crate) const TAB_X0: i32 = 11;
 pub(crate) const TAB_TEXT: (i32, i32) = (15, 194);
@@ -142,7 +142,7 @@ const BOX_PAGES: i32 = 4;
 /// Longest menu name the tab shows (the longest def name, "Auto measure", is 12).
 const NAME_MAX: usize = 16;
 
-/// x of the page dot `page` of a tab whose upper-case name is `name_px` wide (T2 S advance).
+/// x of the page dot `page` of a tab whose upper-case name is `name_px` wide (S advance).
 pub(crate) const fn tab_dot_x(name_px: i32, page: i32) -> i32 {
     TAB_TEXT.0 + name_px + DOT_GAP + DOT_PITCH * page
 }
@@ -190,7 +190,7 @@ fn tab_draw(f: &mut Frame, t: &TabView) {
         *b = c.to_ascii_uppercase();
     }
     let name = core::str::from_utf8(&buf[..n]).unwrap_or("");
-    let w = T2.s.width(name);
+    let w = FACE_S.width(name);
     rect(
         f,
         Area { x0: TAB_X0, x1: tab_box_x1(w, i32::from(t.pages)), y0: TAB_Y.0, y1: TAB_Y.1 },
@@ -201,7 +201,7 @@ fn tab_draw(f: &mut Frame, t: &TabView) {
         Some(_) => CH2,
         None => Code::WHITE,
     };
-    face::text(f, T2.s, name, TAB_TEXT.0, TAB_TEXT.1, ink);
+    face::text(f, FACE_S, name, TAB_TEXT.0, TAB_TEXT.1, ink);
     for p in 0..i32::from(t.pages) {
         let x = tab_dot_x(w, p);
         rect(

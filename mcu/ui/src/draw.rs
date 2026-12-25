@@ -59,15 +59,15 @@ pub(crate) fn rect(f: &mut Frame, a: Area, c: Code) {
     let _ = f.fill_solid(&r, c);
 }
 
-/// Text with its baseline on `row` in FACE_S (`face::T2.s`); its glyph rows base - 8 ..= base + 2 lie inside the text
-/// cell rows base - 9 ..= base + 2 (`CELL_H`, `CELL_BASE`).
+/// Text with its baseline on `row` in FACE_S (`face::FACE_S`); its glyph rows base - 8 ..= base + 2
+/// lie inside the text cell rows base - 9 ..= base + 2 (`CELL_H`, `CELL_BASE`).
 pub(crate) fn text(f: &mut Frame, s: &str, x: i32, row: i32, c: Code) {
-    crate::face::text(f, crate::face::T2.s, s, x, row, c);
+    crate::face::text(f, crate::face::FACE_S, s, x, row, c);
 }
 
 /// Pen advance of `s` in the text face: the sum of the FACE_S advances.
 pub(crate) fn text_width(s: &str) -> i32 {
-    crate::face::T2.s.width(s)
+    crate::face::FACE_S.width(s)
 }
 
 /// Rows of one text cell (a readout line) and its baseline below the cell's top row.
@@ -159,7 +159,7 @@ pub(crate) fn label_block(
 /// A value text right-aligned to `x_end` (`x` is the column after its label).
 pub(crate) fn value_text(f: &mut Frame, s: &str, x: i32, x_end: i32, row: i32, c: Code) {
     let _ = x;
-    crate::face::text_r(f, crate::face::T2.s, s, x_end, row, c);
+    crate::face::text_r(f, crate::face::FACE_S, s, x_end, row, c);
 }
 
 /// Per-view checks (FACE_S through `text` / `slot_text` / `slot_cell`): the ink stays

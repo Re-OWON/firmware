@@ -428,7 +428,7 @@ fn file_result_words() {
     let (x0, x1) = crate::softkeys::box_cols(1);
     for (r, word) in words {
         assert_eq!(r.word(), word);
-        let w = crate::face::T2.s.width(word);
+        let w = crate::face::FACE_S.width(word);
         assert_eq!(
             w <= x1 - x0 + 1,
             r != FileResult::NotUsable,

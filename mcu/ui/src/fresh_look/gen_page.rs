@@ -9,7 +9,7 @@ use super::{GenView, MAX_ROWS, Output, PreviewCache, curve, table_missing};
 use crate::band_work::BandWork;
 use crate::carbon::{GREEN, GREY2, GROUND, LINE, RED, SURFACE, SURFACE_HI};
 use crate::draw::{Area, hline, rect, vline};
-use crate::face::{self, T2};
+use crate::face::{self, FACE_M, FACE_S};
 use crate::main_chrome::{TOP_STRIP_END, pill, power_icons, split_fits};
 use crate::tray::{self, Item};
 use crate::{Code, Frame};
@@ -107,10 +107,10 @@ pub fn draw_cached(
             Output::Off => pill(f, x0, x1, SURFACE, "OUT OFF", GREY2),
             Output::Note(note) => {
                 pill(f, x0, x1, RED, "OUT OFF", Code::WHITE);
-                face::text_r(f, T2.s, note, NOTE_END.0, NOTE_END.1, RED);
+                face::text_r(f, FACE_S, note, NOTE_END.0, NOTE_END.1, RED);
             }
         }
-        face::text(f, T2.m, v.title.as_str(), TITLE_AT.0, TITLE_AT.1, Code::WHITE);
+        face::text(f, FACE_M, v.title.as_str(), TITLE_AT.0, TITLE_AT.1, Code::WHITE);
         power_icons(f, &v.power);
     }
     preview(f, v.shape, v.f_uhz, table, cache, work);
@@ -126,29 +126,29 @@ pub fn draw_cached(
             if let Some(k) = row.cursor.map(usize::from) {
                 // the underline: two rows under the edited digit, one glyph advance wide
                 let s = row.value.as_str();
-                let x = VALUE_X + T2.m.width(s.get(..k).unwrap_or(s));
+                let x = VALUE_X + FACE_M.width(s.get(..k).unwrap_or(s));
                 let w = s
                     .get(k..)
                     .and_then(|t| t.chars().next())
-                    .map_or(0, |c| T2.m.width(c.encode_utf8(&mut [0; 4])));
+                    .map_or(0, |c| FACE_M.width(c.encode_utf8(&mut [0; 4])));
                 if w > 0 {
                     rect(f, Area { x0: x, x1: x + w - 1, y0: y + 15, y1: y + 16 }, Code::WHITE);
                 }
             }
         }
-        face::text(f, T2.s, row.label, LABEL_X, y + 12, GREY2);
+        face::text(f, FACE_S, row.label, LABEL_X, y + 12, GREY2);
         let (number, unit) = value_parts(row.value.as_str(), row.number_len);
-        let w = face::text(f, T2.m, number, VALUE_X, y + 14, Code::WHITE);
-        face::text(f, T2.s, unit, VALUE_X + w, y + 14, Code::WHITE);
+        let w = face::text(f, FACE_M, number, VALUE_X, y + 14, Code::WHITE);
+        face::text(f, FACE_S, unit, VALUE_X + w, y + 14, Code::WHITE);
     }
     // Scroll marks (invented): more rows above / below the window.
     // the last visible row (a window that has rows below it is full: `MENU_ROWS` or `MAX_ROWS` rows)
     let (top, last) = (row_rows(0), row_rows(usize::from(v.n_rows).saturating_sub(1)));
     if v.more_above && f.rows_hit(top.0, top.1) {
-        face::text(f, T2.s, "^", MARK_X, top.0 + 12, GREY2);
+        face::text(f, FACE_S, "^", MARK_X, top.0 + 12, GREY2);
     }
     if v.more_below && f.rows_hit(last.0, last.1) {
-        face::text(f, T2.s, "v", MARK_X, last.0 + 12, GREY2);
+        face::text(f, FACE_S, "v", MARK_X, last.0 + 12, GREY2);
     }
     tray::ground(f);
     let empty = Item { title: "", value: "", selected: false, chevron: false };
@@ -187,7 +187,7 @@ fn preview(
     hline(f, a.x0, a.x1, MIDLINE, LINE);
     if table_missing(shape, table) {
         // the table of this file slot is not loaded (loading, or the load failed); invented: the note on the midline
-        face::text_c(f, T2.s, "No table loaded", a.x0, a.x1, MIDLINE - 4, GREY2);
+        face::text_c(f, FACE_S, "No table loaded", a.x0, a.x1, MIDLINE - 4, GREY2);
         return;
     }
     curve(f, shape, f_uhz, table, cache, work, |f, px, lo, hi| vline(f, px, lo, hi + 1, GREEN));

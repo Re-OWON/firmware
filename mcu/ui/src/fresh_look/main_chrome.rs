@@ -1,13 +1,14 @@
-//! The fresh-look chrome of the scope main screen (type T2; pixel reference `uirender --fresh-check`): top strip (state
-//! pill, sample rate, record length, memory bar, trigger delay, USB + battery), the left zero markers, the right level
-//! marker, the trigger-time marker and the four bottom status cells (CH1, CH2, HOR, TRIG; identity bar + body, the
-//! focused cell filled with its identity colour). One focus colour per cell role: every focus mark of a role (status
-//! cell body, the HOR / TRIG delay chip) takes that role's identity colour with black ink. Palette = `crate::carbon`,
-//! text = the T2 faces of `crate::face`.
+//! The fresh-look chrome of the scope main screen (pixel reference `uirender --fresh-check`): top
+//! strip (state pill, sample rate, record length, memory bar, trigger delay, USB + battery), the
+//! left zero markers, the right level marker, the trigger-time marker and the four bottom status
+//! cells (CH1, CH2, HOR, TRIG; identity bar + body, the focused cell filled with its identity
+//! colour). One focus colour per cell role: every focus mark of a role (status cell body, the HOR /
+//! TRIG delay chip) takes that role's identity colour with black ink. Palette = `crate::carbon`,
+//! text = the fresh-look faces of `crate::face`.
 
 use crate::carbon::{CH1, CH2, GREEN, GREY1, GREY2, GROUND, LINE, ORANGE, RED};
 use crate::draw::{Area, KEY_AREA, hline, outline, px, rect, vline};
-use crate::face::{self, T2};
+use crate::face::{self, FACE_M, FACE_S};
 use crate::main_screen::{Coupling, MainView, Pill, PowerShown, Quantity};
 use crate::{Code, Frame};
 use scope_core::focus::Focus;
@@ -100,7 +101,7 @@ fn cut_corner_box(f: &mut Frame, x0: i32, x1: i32, c: Code) {
 /// blank columns left as right; also the DMM / GEN page label and the GEN output pill).
 pub(crate) fn pill(f: &mut Frame, x0: i32, x1: i32, fill_c: Code, text: &str, ink: Code) {
     cut_corner_box(f, x0, x1, fill_c);
-    face::text(f, T2.s, text, tab_tag_pen(T2.s, text, (x0, x1)), STRIP_BASE, ink);
+    face::text(f, FACE_S, text, tab_tag_pen(FACE_S, text, (x0, x1)), STRIP_BASE, ink);
 }
 
 /// The WAIT state pill: the pill outline only (1 px border in `c`, the 4 corners cut), GROUND inside, `text` in `c`
@@ -108,7 +109,7 @@ pub(crate) fn pill(f: &mut Frame, x0: i32, x1: i32, fill_c: Code, text: &str, in
 fn outlined_pill(f: &mut Frame, x0: i32, x1: i32, c: Code, text: &str) {
     cut_corner_box(f, x0, x1, c);
     rect(f, Area { x0: x0 + 1, x1: x1 - 1, y0: 3, y1: 15 }, GROUND);
-    face::text(f, T2.s, text, tab_tag_pen(T2.s, text, (x0, x1)), STRIP_BASE, c);
+    face::text(f, FACE_S, text, tab_tag_pen(FACE_S, text, (x0, x1)), STRIP_BASE, c);
 }
 
 /// The trigger delay text ends here in every state (chip or not): last pen position + 1 (the widest "-999.9ms" starts at 239).
@@ -127,8 +128,8 @@ fn top_strip(f: &mut Frame, v: &MainView) {
         Pill::Stop => pill(f, STATE_PILL.x0, STATE_PILL.x1, RED, v.mode, WHITE),
     }
     // record length at x 98, or 3 px after a wider rate text ("5.00MSa/s" ends at 98)
-    let rate_end = 46 + face::text(f, T2.s, v.sample_rate, 46, STRIP_BASE, GREY2);
-    face::text(f, T2.s, v.record_len, (rate_end + 3).max(98), STRIP_BASE, GREY1);
+    let rate_end = 46 + face::text(f, FACE_S, v.sample_rate, 46, STRIP_BASE, GREY2);
+    face::text(f, FACE_S, v.record_len, (rate_end + 3).max(98), STRIP_BASE, GREY1);
     // memory bar: record line, end caps, shown window, trigger tick
     let (m0, m1) = MEMORY_LINE;
     hline(f, m0, m1, 9, GREY1);
@@ -148,8 +149,8 @@ fn top_strip(f: &mut Frame, v: &MainView) {
     if let Some(c) = chip {
         cut_corner_box(f, 226, 284, c);
     }
-    face::text(f, T2.s, "T", 228, STRIP_BASE, tag_ink);
-    face::text_r(f, T2.s, v.trig_delay, DELAY_END, STRIP_BASE, val_ink);
+    face::text(f, FACE_S, "T", 228, STRIP_BASE, tag_ink);
+    face::text_r(f, FACE_S, v.trig_delay, DELAY_END, STRIP_BASE, val_ink);
     power_icons(f, &v.power);
 }
 
@@ -285,9 +286,9 @@ fn zero_marker(f: &mut Frame, row: i32, place: ZeroPlace, tag: &str, c: Code) {
     }
     face::text(
         f,
-        T2.s,
+        FACE_S,
         tag,
-        tab_tag_pen(T2.s, tag, (ZERO_TAB.0, ZERO_TAB.1 + 1)),
+        tab_tag_pen(FACE_S, tag, (ZERO_TAB.0, ZERO_TAB.1 + 1)),
         tab + 4,
         BLACK_INK,
     );
@@ -311,7 +312,7 @@ fn level_marker(f: &mut Frame, row: i32) {
         },
         ORANGE,
     );
-    face::text(f, T2.s, "T", tab_tag_pen(T2.s, "T", LEVEL_TAB), row + 4, BLACK_INK);
+    face::text(f, FACE_S, "T", tab_tag_pen(FACE_S, "T", LEVEL_TAB), row + 4, BLACK_INK);
 }
 
 /// Pen columns of the TRIG cell's level text relative to the cell (x0+12 ..= x0+61, 50 columns, the same pen column as
@@ -334,7 +335,7 @@ pub(crate) const SCALE_ROOM: i32 = 52;
 /// Whether the number in M and the prefix + unit in S fit a slot of `room` columns.
 #[inline(always)]
 pub(crate) fn split_fits(number: &str, unit: &str, room: i32) -> bool {
-    T2.m.width(number) + T2.s.width(unit) <= room
+    FACE_M.width(number) + FACE_S.width(unit) <= room
 }
 
 /// Draw a status-cell value from pen column `x` on `base` into a slot of `room` columns: the number in M and the
@@ -343,9 +344,9 @@ pub(crate) fn split_fits(number: &str, unit: &str, room: i32) -> bool {
 /// "-20.0" M + "mV" S is 50 pen columns, wider than a 40-column slot; the TRIG level slot is 50 columns and
 /// never uses it).
 fn value_text(f: &mut Frame, q: Quantity, x: i32, room: i32, base: i32, ink: Code) -> i32 {
-    let number_face = if split_fits(q.number, q.unit, room) { T2.m } else { T2.s };
+    let number_face = if split_fits(q.number, q.unit, room) { FACE_M } else { FACE_S };
     let w = face::text(f, number_face, q.number, x, base, ink);
-    w + face::text(f, T2.s, q.unit, x + w, base, ink)
+    w + face::text(f, FACE_S, q.unit, x + w, base, ink)
 }
 
 /// Columns of a CH status cell's tag box relative to the cell (cols x0+2..=x0+10; x0+9 would clip the Math tag "M").
@@ -388,22 +389,22 @@ const ETS_TAG_GAP: i32 = 2;
 fn hor_cell(f: &mut Frame, v: &MainView, (x0, y0): (i32, i32), focused: bool) {
     let ink = |c| if focused { BLACK_INK } else { c };
     let (m_base, s_base) = (y0 + CELL_BASE_M, y0 + CELL_BASE_S);
-    face::text(f, T2.s, "H", x0 + CELL_TEXT_X, s_base, ink(GREY2));
-    let ets = ets_tag(v.ets, focused).map(|(tag, c)| (tag, c, ETS_TAG_END - T2.s.width(tag)));
+    face::text(f, FACE_S, "H", x0 + CELL_TEXT_X, s_base, ink(GREY2));
+    let ets = ets_tag(v.ets, focused).map(|(tag, c)| (tag, c, ETS_TAG_END - FACE_S.width(tag)));
     let room = ets
         .map_or(HOR_VALUE_ROOM, |(_, _, pen)| HOR_VALUE_ROOM.min(pen - ETS_TAG_GAP - HOR_VALUE_X));
     value_text(f, v.timebase, x0 + HOR_VALUE_X, room, m_base, ink(WHITE));
     match ets {
         Some((tag, c, pen)) => {
-            face::text(f, T2.s, tag, x0 + pen, s_base, c);
+            face::text(f, FACE_S, tag, x0 + pen, s_base, c);
         }
         None if v.acq_lp => {
             let (x, base) = (x0 + ACQ_TAG_X, y0 + ACQ_TAG_BASE_LP);
-            face::text(f, T2.s, v.acq_tag, x, base, ink(GREY2));
+            face::text(f, FACE_S, v.acq_tag, x, base, ink(GREY2));
             low_pass_icon(f, x, base + 1, ink(GREY2));
         }
         None => {
-            face::text(f, T2.s, v.acq_tag, x0 + ACQ_TAG_X, s_base, ink(GREY2));
+            face::text(f, FACE_S, v.acq_tag, x0 + ACQ_TAG_X, s_base, ink(GREY2));
         }
     }
 }
@@ -445,15 +446,15 @@ fn ch_cell(f: &mut Frame, v: &MainView, k: usize, at: (i32, i32), focused: bool)
     let ink = if focused { BLACK_INK } else { WHITE };
     let ch = &v.ch[k];
     if !ch.on {
-        let w = face::text(f, T2.s, ch.tag, x0 + CELL_TEXT_X, s_base, GREY1);
-        face::text(f, T2.s, " OFF", x0 + CELL_TEXT_X + w, s_base, GREY1);
+        let w = face::text(f, FACE_S, ch.tag, x0 + CELL_TEXT_X, s_base, GREY1);
+        face::text(f, FACE_S, " OFF", x0 + CELL_TEXT_X + w, s_base, GREY1);
         return;
     }
     if focused {
         tag_box(f, at);
     }
-    let pen = x0 + tab_tag_pen(T2.s, ch.tag, CH_TAG_BOX);
-    face::text(f, T2.s, ch.tag, pen, s_base, IDENT[k]);
+    let pen = x0 + tab_tag_pen(FACE_S, ch.tag, CH_TAG_BOX);
+    face::text(f, FACE_S, ch.tag, pen, s_base, IDENT[k]);
     value_text(f, ch.scale, x0 + SCALE_X, SCALE_ROOM, m_base, ink);
     coupling_icon(f, x0 + TRIG_ICON_X, y0 + COUPLING_ICON_Y, ch.coupling, ink);
 }

@@ -87,8 +87,8 @@ fn focus_fills_exactly_its_cell() {
         .count();
     assert!(icon_ink >= 1, "CH1 edge icon ink inside the box");
     for tag in ["1", "2"] {
-        let pen = crate::main_chrome::tab_tag_pen(crate::face::T2.s, tag, (2, 10));
-        let (lo, hi) = crate::main_chrome::ink_cols(crate::face::T2.s, tag);
+        let pen = crate::main_chrome::tab_tag_pen(crate::face::FACE_S, tag, (2, 10));
+        let (lo, hi) = crate::main_chrome::ink_cols(crate::face::FACE_S, tag);
         assert!(
             pen + lo >= 3 && pen + hi <= 9,
             "tag {tag:?} ink {}..={} within x0+3..=x0+9",
@@ -99,9 +99,9 @@ fn focus_fills_exactly_its_cell() {
 }
 
 /// Slot fit: the widest text of every formatted slot of the fresh chrome
-/// against its slot, measured with the T2 face advances (`PFont::width`) over the full format range, as the chrome
-/// draws it (the scale, level, timebase and Math scale: `main_chrome::value_text`, two tiers: M
-/// number + S unit, whole
+/// against its slot, measured with the fresh-look face advances (`PFont::width`) over the full
+/// format range, as the chrome draws it (the scale, level, timebase and Math scale:
+/// `main_chrome::value_text`, two tiers: M number + S unit, whole
 /// S text; the unit is smaller than the number). Every
 /// overflow is printed one per line (`cargo test -- --nocapture`), then the count is asserted
 /// 0. One line per slot and text shape (digits shown as #): the widest instance of that shape.
@@ -111,7 +111,7 @@ fn focus_fills_exactly_its_cell() {
     reason = "the test mirrors the production branch on a zero divisor to compute the expected value; checked_div would restate the code under test with the same operation"
 )]
 fn slot_fit_records_overflows() {
-    use crate::face::T2;
+    use crate::face::{FACE_M, FACE_S};
     use crate::quantity::{chrome3, look_eng4};
     use crate::text::Text24;
     use std::collections::BTreeMap;
@@ -137,18 +137,18 @@ fn slot_fit_records_overflows() {
         // the channel V/div scale ends before the coupling icon (x0+64)
         slot(
             "scale x0+12..x0+63",
-            T2.m,
+            FACE_M,
             scale_lo,
             scale_lo + crate::main_chrome::SCALE_ROOM - 1,
             true,
         ),
-        slot("level x0+12..x0+61", T2.m, level_lo, level_hi, true),
-        slot("rate 46..97", T2.s, 46, 97, false),
-        slot("delay 235..282", T2.s, 235, 282, false),
+        slot("level x0+12..x0+61", FACE_M, level_lo, level_hi, true),
+        slot("rate 46..97", FACE_S, 46, 97, false),
+        slot("delay 235..282", FACE_S, 235, 282, false),
         // the timebase ends at x0+60, clear of the "Sa" tag at x0+62
         slot(
             "timebase x0+14..x0+60",
-            T2.m,
+            FACE_M,
             hor_lo,
             hor_lo + crate::main_chrome::HOR_VALUE_ROOM - 1,
             true,
@@ -161,13 +161,13 @@ fn slot_fit_records_overflows() {
         let text = std::format!("{number}{unit}");
         // A glyphless character or a touching pair panics
         let w = if s.split {
-            crate::face_clean::assert_text(T2.m, number);
+            crate::face_clean::assert_text(FACE_M, number);
             if !unit.is_empty() {
-                crate::face_clean::assert_text(T2.s, unit);
+                crate::face_clean::assert_text(FACE_S, unit);
             }
-            let split = T2.m.width(number) + T2.s.width(unit);
+            let split = FACE_M.width(number) + FACE_S.width(unit);
             // wider than the slot: the whole text in S (`main_chrome::value_text`)
-            if split > s.hi - s.lo + 1 { T2.s.width(&text) } else { split }
+            if split > s.hi - s.lo + 1 { FACE_S.width(&text) } else { split }
         } else {
             crate::face_clean::assert_text(s.face, &text);
             s.face.width(&text)
@@ -232,7 +232,7 @@ fn slot_fit_records_overflows() {
         put(4, number, unit);
         // The label starts at x0+14 and ends at x0+60 at the latest (the "Sa" tag sits at x0+62); measured
         // as drawn (M number + S unit)
-        let end = crate::main_chrome::HOR_VALUE_X + T2.m.width(number) + T2.s.width(unit);
+        let end = crate::main_chrome::HOR_VALUE_X + FACE_M.width(number) + FACE_S.width(unit);
         assert!(end <= 60 + 1, "timebase label {l:?} ends at x0+{} > x0+60", end - 1);
     }
     let mut n = 0;
@@ -492,7 +492,7 @@ fn fresh_chrome_unit_rule() {
     crate::main_screen::math_scale_text(&mut m, Unit::Uv2(10_000_000_000_000_000), true).unwrap();
     assert_eq!(m.as_str(), "10.0kA^2");
     // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are the S face
-    use crate::face::{self, T2};
+    use crate::face::{self, FACE_M, FACE_S};
     use crate::main_chrome::{HOR_VALUE_ROOM, HOR_VALUE_X, LEVEL_SLOT, SCALE_ROOM, SCALE_X};
     use crate::main_screen::Quantity;
     let level_room = LEVEL_SLOT.1 - LEVEL_SLOT.0 + 1;
@@ -517,16 +517,16 @@ fn fresh_chrome_unit_rule() {
     ] {
         let (number, unit) = q;
         let text = std::format!("{number}{unit}");
-        assert!(T2.m.width(number) + T2.s.width(unit) <= room, "{text:?} is drawn split");
-        let pen = x0 + lo + T2.m.width(number);
+        assert!(FACE_M.width(number) + FACE_S.width(unit) <= room, "{text:?} is drawn split");
+        let pen = x0 + lo + FACE_M.width(number);
         let reference = image(|f| {
-            face::text(f, T2.s, unit, pen, base(221), Code::WHITE);
+            face::text(f, FACE_S, unit, pen, base(221), Code::WHITE);
         });
         let as_m = image(|f| {
-            face::text(f, T2.m, unit, pen, base(221), Code::WHITE);
+            face::text(f, FACE_M, unit, pen, base(221), Code::WHITE);
         });
         let (mut ink, mut m_differs) = (0, false);
-        for x in pen..pen + T2.s.width(unit) {
+        for x in pen..pen + FACE_S.width(unit) {
             for y in 221..240 {
                 let white = |i: &crate::Image| i.get(x as usize, y as usize) == Code::WHITE;
                 assert_eq!(
@@ -630,7 +630,7 @@ fn power_icons_rect_covers_every_power_state() {
 /// right cell margin of the channel cells.
 #[test]
 fn trig_level_text_keeps_gap_to_coupling_icon() {
-    use crate::face::T2;
+    use crate::face::{FACE_M, FACE_S};
     use crate::main_chrome::{LEVEL_SLOT, TRIG_ICON_X};
     use crate::quantity::{QuantityBuf, chrome_quantity};
     use std::vec::Vec;
@@ -653,7 +653,7 @@ fn trig_level_text_keeps_gap_to_coupling_icon() {
                 let _ = chrome_quantity(&mut q, px * (v as i64) * p / 25, -6, "V", 3);
                 let (number, unit) = (q.view().number, q.view().unit);
                 let text = std::format!("{number}{unit}");
-                let width = T2.m.width(number) + T2.s.width(unit);
+                let width = FACE_M.width(number) + FACE_S.width(unit);
                 let gap = TRIG_ICON_X - (lo + width);
                 assert!(text.ends_with('V'), "level {text:?}: every level text ends in the unit V");
                 // the pen gap counts from the end of V's blank right bearing: pen gap 2 = 3 blank ink columns
