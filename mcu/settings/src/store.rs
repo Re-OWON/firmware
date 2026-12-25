@@ -108,13 +108,20 @@ impl Store {
             COPIES * SECTOR as u32,
             fixed_file::Create::zeros(create),
         )?;
-        let mut store = Store { vol, entry, seq: 0, next: 0, last: None, valid: None, master };
+        let mut store = Store::unread(vol, entry, master);
         let found = store.scan(disk, buf, Some(out))?;
         Ok((store, found))
     }
 
-    /// Read both copies: seq/next/last from the newest valid one (decoded into `out` when given);
-    /// `Found::Loaded` = one found. Nothing valid: seq 0, next = copy A, last None.
+    /// The store of a file whose copies are not read yet: only `scan` may follow.
+    fn unread(vol: Volume, entry: Entry, master: u32) -> Store {
+        Store { vol, entry, seq: 0, next: 0, last: None, valid: None, master }
+    }
+
+    /// Read both copies into an `unread` store: seq/next/last from the newest valid one (decoded
+    /// into `out` when given); `Found::Loaded` = one found. Nothing valid: seq 0, next = copy A,
+    /// last None. After an Err the store is not to be used: a save would take the file as empty
+    /// and drop S1..S8.
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn scan<D: Disk, const M: usize>(
@@ -123,7 +130,6 @@ impl Store {
         buf: &mut Sector,
         mut out: Option<&mut Saved<M>>,
     ) -> Result<Found, Error<D::Error>> {
-        (self.seq, self.next, self.last, self.valid) = (0, 0, None, None);
         let mut found = false;
         // for the result without a valid copy, bits: 0 = a copy with a nonzero first 4 bytes, 1 = a
         // copy with the magic of another format, 2 = a copy with the magic of this format
@@ -266,7 +272,7 @@ impl Store {
     }
 
     /// Mount the volume again and find the file (the host changed the drive over USB), then re-scan
-    /// both copies.
+    /// both copies. On Err the store is as before, so the next save or recall looks again.
     // cold: runs per key press, SCPI message or settings load, never per pass
     #[cfg_attr(target_os = "none", optimize(size))]
     fn refind<D: Disk, const M: usize>(
@@ -274,8 +280,11 @@ impl Store {
         disk: &mut D,
         buf: &mut Sector,
     ) -> Result<(), Error<D::Error>> {
-        self.entry = fixed_file::refind(&mut self.vol, disk, PATH, COPIES * SECTOR as u32)?;
-        self.scan::<D, M>(disk, buf, None)?;
+        let mut vol = self.vol;
+        let entry = fixed_file::refind(&mut vol, disk, PATH, COPIES * SECTOR as u32)?;
+        let mut found = Store::unread(vol, entry, self.master);
+        found.scan::<D, M>(disk, buf, None)?;
+        *self = found;
         Ok(())
     }
 
