@@ -240,112 +240,136 @@ fn tab_dot_clear_of_name_ink() {
     assert!(names >= 10, "menus visited: {names}");
 }
 
+/// The lowest ink row of any two-line tray title and the highest ink row of any tray value (from
+/// the baselines).
+struct TrayInk {
+    title_bottom: i32,
+    value_top: i32,
+}
+
+/// The lowest and the highest ink row of `text` in the S face, widening `bottom` and `top`.
+fn ink_rows(text: &str, bottom: &mut i32, top: &mut i32) {
+    for c in text.chars() {
+        FACE_S.glyph_ink(c, |_, y| (*bottom, *top) = ((*bottom).max(y), (*top).min(y)));
+    }
+}
+
+/// Every title that can stand alone (Radio, Sub, Action with label "", Checklist) sits at
+/// TITLE_ONLY_BASE: ink inside the box rows TOP+2..=TOP+22 and, with the chevron cells, clear of
+/// the chevron (x1-8). `b` and `u` are the lowest and the highest ink row of the title `t`.
+fn title_only_lines(
+    def: &MenuDef,
+    item: &Item,
+    t: &str,
+    (b, u): (i32, i32),
+    lines: &mut Vec<String>,
+) {
+    let s = FACE_S;
+    let alone = match item {
+        Item::Radio { .. } | Item::Sub { .. } | Item::Checklist { .. } => true,
+        Item::Action { label, .. } => label.is_empty(),
+        _ => false,
+    };
+    if alone {
+        if TITLE_ONLY_BASE + b > TOP + 22 || TITLE_ONLY_BASE + u < TOP + 2 {
+            lines.push(format!(
+                "SLOT-FIT title-only {}: '{t}' ink rows {}..={}",
+                def.name,
+                TITLE_ONLY_BASE + u,
+                TITLE_ONLY_BASE + b
+            ));
+        }
+        if matches!(item, Item::Sub { .. } | Item::Checklist { .. }) {
+            // cell 0 (box_cols), centred as `face::text_c`; the chevron sits at x1-8
+            let (x0, x1) = crate::softkeys::box_cols(0);
+            let (start, mut last) = (x0 + (x1 - x0 + 1 - s.width(t)) / 2, i32::MIN);
+            for (at, c) in t.char_indices() {
+                let pen = start + s.width(&t[..at]);
+                s.glyph_ink(c, |dx, _| last = last.max(pen + dx));
+            }
+            if last > x1 - 10 {
+                lines.push(format!(
+                    "SLOT-FIT title-only {}: '{t}' last ink column {last} > {}",
+                    def.name,
+                    x1 - 10
+                ));
+            }
+        }
+    }
+}
+
+/// The tray cell of `item`: the first string is the title, the others are values (current option,
+/// label, state). Each string fits `ITEM_TEXT_PX`; the ink rows of the titles and values go to
+/// `ink`.
+fn tray_cell_lines(def: &MenuDef, item: &Item, ink: &mut TrayInk, lines: &mut Vec<String>) {
+    for (i, t) in titles(item).into_iter().enumerate() {
+        let (mut b, mut u) = (i32::MIN, i32::MAX);
+        ink_rows(t, &mut b, &mut u);
+        if i == 0 {
+            // a Radio / Sub cell is title-only (value-less): its title is not on the title line
+            // (TITLE_ONLY_BASE)
+            if !matches!(item, Item::Radio { .. } | Item::Sub { .. }) {
+                ink.title_bottom = ink.title_bottom.max(TITLE_BASE.saturating_add(b));
+            }
+            title_only_lines(def, item, t, (b, u), lines);
+        } else {
+            ink.value_top = ink.value_top.min(VALUE_BASE.saturating_add(u));
+        }
+        let w = FACE_S.width(t);
+        if w > ITEM_TEXT_PX {
+            lines.push(format!("SLOT-FIT tray {}: '{t}' {w} px > {ITEM_TEXT_PX} px", def.name));
+        }
+    }
+}
+
+/// The peek column of a Choice, or of a Field with a list (two or more options): the top row of the
+/// column against row 19 and the width of each entry against 72 px.
+fn peek_lines(def: &MenuDef, item: &Item, lines: &mut Vec<String>) {
+    let peeked = match item {
+        Item::Choice { title, setting, options } => Some((*title, Some(*setting), *options)),
+        Item::Field { title, options, .. } if options.len() >= 2 => Some((*title, None, *options)),
+        _ => None,
+    };
+    if let Some((title, setting, options)) = peeked {
+        let file_names = setting == Some(Setting::FileNumber);
+        let entries: Vec<&str> = if file_names {
+            FILE_NAMES.iter().flatten().copied().collect()
+        } else {
+            options.to_vec()
+        };
+        let n = if file_names { FILE_NAMES[0].len() } else { entries.len() };
+        // The product's window rule (`peek_window`), the column top at the worst current entry
+        let top = (0..n).map(|c| peek_window(n, c).2).min().unwrap_or(184);
+        if top < 19 {
+            lines.push(format!(
+                "SLOT-FIT peek {} > {title}: {n} entries, top row {top} < 19",
+                def.name
+            ));
+        }
+        for e in entries {
+            let w = 5 + FACE_S.width(e);
+            if w > 72 {
+                lines.push(format!(
+                    "SLOT-FIT peek {} > {title}: '{e}' {w} px > 72 px",
+                    def.name
+                ));
+            }
+        }
+    }
+}
+
 /// Slot fit: every item string in a tray cell (S face vs `ITEM_TEXT_PX`) and the peek
-/// column of each Choice (top row vs row 19, entry width vs 72 px) fit: 0 overflow lines. The tab is `tab_dot_clear_of_name_ink`.
+/// column of each Choice (top row vs row 19, entry width vs 72 px) fit: 0 overflow lines. The tab
+/// is `tab_dot_clear_of_name_ink`.
 #[test]
 fn slot_fit_list_has_no_overflow() {
-    let s = FACE_S;
-    // The lowest ink row of any two-line tray title and the highest ink row of any tray value (from the baselines)
-    let (mut title_bottom, mut value_top) = (i32::MIN, i32::MAX);
-    let ink_rows = |text: &str, bottom: &mut i32, top: &mut i32| {
-        for c in text.chars() {
-            s.glyph_ink(c, |_, y| (*bottom, *top) = ((*bottom).max(y), (*top).min(y)));
-        }
-    };
+    let mut ink = TrayInk { title_bottom: i32::MIN, value_top: i32::MAX };
     let mut lines: Vec<String> = Vec::new();
     each_menu(&mut |def| {
         for page in def.pages {
             for item in page {
-                // the tray cell: the first string is the title, the others are values (current option, label, state)
-                for (i, t) in titles(item).into_iter().enumerate() {
-                    let (mut b, mut u) = (i32::MIN, i32::MAX);
-                    ink_rows(t, &mut b, &mut u);
-                    if i == 0 {
-                        // a Radio / Sub cell is title-only (value-less): its title is not on the title line (TITLE_ONLY_BASE)
-                        if !matches!(item, Item::Radio { .. } | Item::Sub { .. }) {
-                            title_bottom = title_bottom.max(TITLE_BASE.saturating_add(b));
-                        }
-                        // every title that can stand alone (Radio, Sub, Action with label "", Checklist) at TITLE_ONLY_BASE:
-                        // ink inside the box rows TOP+2..=TOP+22 and, with the chevron cells, clear of the chevron (x1-8)
-                        let alone = match item {
-                            Item::Radio { .. } | Item::Sub { .. } | Item::Checklist { .. } => true,
-                            Item::Action { label, .. } => label.is_empty(),
-                            _ => false,
-                        };
-                        if alone {
-                            if TITLE_ONLY_BASE + b > TOP + 22 || TITLE_ONLY_BASE + u < TOP + 2 {
-                                lines.push(format!(
-                                    "SLOT-FIT title-only {}: '{t}' ink rows {}..={}",
-                                    def.name,
-                                    TITLE_ONLY_BASE + u,
-                                    TITLE_ONLY_BASE + b
-                                ));
-                            }
-                            if matches!(item, Item::Sub { .. } | Item::Checklist { .. }) {
-                                // cell 0 (box_cols), centred as `face::text_c`; the chevron sits at x1-8
-                                let (x0, x1) = crate::softkeys::box_cols(0);
-                                let (start, mut last) =
-                                    (x0 + (x1 - x0 + 1 - s.width(t)) / 2, i32::MIN);
-                                for (at, c) in t.char_indices() {
-                                    let pen = start + s.width(&t[..at]);
-                                    s.glyph_ink(c, |dx, _| last = last.max(pen + dx));
-                                }
-                                if last > x1 - 10 {
-                                    lines.push(format!(
-                                        "SLOT-FIT title-only {}: '{t}' last ink column {last} > {}",
-                                        def.name,
-                                        x1 - 10
-                                    ));
-                                }
-                            }
-                        }
-                    } else {
-                        value_top = value_top.min(VALUE_BASE.saturating_add(u));
-                    }
-                    let w = s.width(t);
-                    if w > ITEM_TEXT_PX {
-                        lines.push(format!(
-                            "SLOT-FIT tray {}: '{t}' {w} px > {ITEM_TEXT_PX} px",
-                            def.name
-                        ));
-                    }
-                }
-                // A Field with a list (two or more options) peeks as a Choice does
-                let peeked = match item {
-                    Item::Choice { title, setting, options } => {
-                        Some((*title, Some(*setting), *options))
-                    }
-                    Item::Field { title, options, .. } if options.len() >= 2 => {
-                        Some((*title, None, *options))
-                    }
-                    _ => None,
-                };
-                if let Some((title, setting, options)) = peeked {
-                    let file_names = setting == Some(Setting::FileNumber);
-                    let entries: Vec<&str> = if file_names {
-                        FILE_NAMES.iter().flatten().copied().collect()
-                    } else {
-                        options.to_vec()
-                    };
-                    let n = if file_names { FILE_NAMES[0].len() } else { entries.len() };
-                    // The product's window rule (`peek_window`), the column top at the worst current entry
-                    let top = (0..n).map(|c| peek_window(n, c).2).min().unwrap_or(184);
-                    if top < 19 {
-                        lines.push(format!(
-                            "SLOT-FIT peek {} > {title}: {n} entries, top row {top} < 19",
-                            def.name
-                        ));
-                    }
-                    for e in entries {
-                        let w = 5 + s.width(e);
-                        if w > 72 {
-                            lines.push(format!(
-                                "SLOT-FIT peek {} > {title}: '{e}' {w} px > 72 px",
-                                def.name
-                            ));
-                        }
-                    }
-                }
+                tray_cell_lines(def, item, &mut ink, &mut lines);
+                peek_lines(def, item, &mut lines);
             }
         }
     });
@@ -355,10 +379,11 @@ fn slot_fit_list_has_no_overflow() {
     // the Page cell: title "Page", value "p/n"
     let (mut b, mut u) = (i32::MIN, i32::MAX);
     ink_rows("Page", &mut b, &mut u);
-    title_bottom = title_bottom.max(TITLE_BASE + b);
+    ink.title_bottom = ink.title_bottom.max(TITLE_BASE + b);
     (b, u) = (i32::MIN, i32::MAX);
     ink_rows("0123456789/", &mut b, &mut u);
-    value_top = value_top.min(VALUE_BASE + u);
+    ink.value_top = ink.value_top.min(VALUE_BASE + u);
+    let TrayInk { title_bottom, value_top } = ink;
     assert!(
         value_top - title_bottom > 1,
         "tray: title ink ends row {title_bottom}, value ink starts row {value_top}: no empty row"
