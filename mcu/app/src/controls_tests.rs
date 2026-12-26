@@ -5,8 +5,6 @@ use scope_core::acq::Sweep;
 use scope_core::acq::{AcqMode, Depth, Slope};
 use scope_core::fe::Coupling;
 use scope_core::take::FftSize;
-use scope_core::timebase::TIMEBASES;
-use scope_core::timebase::Tb;
 use scope_core::timebase::Tb;
 use std::{vec, vec::Vec};
 
@@ -66,7 +64,7 @@ fn fft_view_record_is_never_deep() {
                             assert_eq!(s.depth, fft_depth(size));
                             assert!(
                                 !s.acq().derive().deep() && !s.mode.is_peak(),
-                                "{m:?} tb {tb}: {:?}",
+                                "{m:?} tb {tb:?}: {:?}",
                                 s.acq().derive().regs
                             );
                             m.runtime.fft = None;
@@ -208,8 +206,8 @@ fn a_cleared_chord_gives_no_note_3_s_later() {
     assert_eq!(wait.tick(&mut s, Some((-30, 70)), chord + 3000, NO_MEANS), CentreTick::Idle);
 }
 
-fn tb_of(label: &str) -> u8 {
-    scope_core::acq::TB_LABEL.iter().position(|l| *l == label).unwrap() as u8
+fn tb_of(label: &str) -> Tb {
+    Tb::ALL.into_iter().find(|t| t.label() == label).unwrap()
 }
 
 /// Normal at 100 ms/div (a record takes >= 1.3 s): the chord does not give up at 1000 ms, the first record
@@ -414,7 +412,7 @@ fn menu_choices_reach_the_setup() {
     assert!(apply_menu(&mut s, &m, NO_MEANS));
     assert_eq!(menu_of(&s), m);
     let (tb, range, pos, level) = (s.tb, s.ch[0].range, s.ch[0].pos, s.trig_level_px);
-    assert_eq!((tb, range, pos, level), (15, 10, 0, 0), "panel values are not menu choices");
+    assert_eq!((tb, range, pos, level), (Tb::Us500, 10, 0, 0), "panel values are not menu choices");
 }
 
 /// Repeat numbers a key held for `ms` produces (first at 500 ms, then every 100 ms).
@@ -523,7 +521,7 @@ fn horizontal_arrows_step_the_timebase() {
     assert_eq!(s.tb, Tb::Us200);
     s.tb = Tb::Ns5;
     assert!(!arrow(&mut s, Focus::Horizontal, Arrow::Down, NO_MEANS, 0));
-    s.tb = (TIMEBASES - 1) as u8;
+    s.tb = Tb::SLOWEST;
     assert!(!arrow(&mut s, Focus::Horizontal, Arrow::Up, NO_MEANS, 0));
 }
 
@@ -576,7 +574,8 @@ fn horizontal_left_right_move_the_trigger_within_the_record() {
 )]
 fn timebase_change_reclamps_to_the_h_range() {
     let mut s = Setup::default();
-    s.tb = Tb::Us200; // 200 us/div, 4K: the range reaches +9.968 / -10 div, far beyond the pan range
+    // 200 us/div, 4K: the range reaches +9.968 / -10 div, far beyond the pan range
+    s.tb = Tb::Us200;
     s.h_pos_ps = i64::MAX;
     let m = menu_of(&s);
     assert!(apply_menu(&mut s, &m, NO_MEANS));

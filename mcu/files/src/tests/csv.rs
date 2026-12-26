@@ -213,12 +213,12 @@ fn whole_record(depth: scope_core::acq::Depth, tb: Tb, dual: bool, ch: usize, nu
 
 #[test]
 fn csv_k32_held_record_is_saved_whole_over_many_clusters() {
-    whole_record(scope_core::acq::Depth::K32, 10, true, 1, 0);
+    whole_record(scope_core::acq::Depth::K32, Tb::Us10, true, 1, 0);
 }
 
 #[test]
 fn csv_k64_held_record_is_saved_whole_over_many_clusters() {
-    whole_record(scope_core::acq::Depth::K64, 12, false, 0, 1);
+    whole_record(scope_core::acq::Depth::K64, Tb::Us50, false, 0, 1);
 }
 
 /// The outcome fields of the CSV save (saved, refused at once, ended without a drive), as in the SAVE lines
@@ -261,7 +261,7 @@ fn save_at_sweep(
     unread: bool,
 ) -> (FileResult, u32) {
     let setup = Setup {
-        tb: scope_core::acq::TB_LABEL.iter().position(|&l| l == label).unwrap() as u8,
+        tb: Tb::ALL.into_iter().find(|t| t.label() == label).unwrap(),
         sweep,
         ..Setup::default()
     };
@@ -319,7 +319,7 @@ fn a_held_slow_record_is_saved_at_once() {
 /// Below the cap the wait stays 3 s + one record time and the end stays NoData (5 ms/div).
 #[test]
 fn a_running_fast_record_without_a_finished_one_still_waits_its_deadline_and_ends_no_data() {
-    let tb = scope_core::acq::TB_LABEL.iter().position(|&l| l == "5.0ms").unwrap() as u8;
+    let tb = Tb::Ms5;
     let deadline = Setup { tb, ..Setup::default() }.acq().ready_deadline_ms();
     assert_eq!(deadline, 3_000 + 80, "3 s and one 80 ms record");
     let (note, ms) = save_at("5.0ms", false, false);

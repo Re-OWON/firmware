@@ -5,7 +5,7 @@ use super::*;
 use crate::store::{content_crc, newer};
 use fat::Disk;
 use fat::{SECTOR, Volume};
-use scope_core::timebase::TIMEBASES;
+use scope_core::timebase::{TIMEBASES, Tb};
 use std::process::Command;
 
 /// Menu value count of the test records (the fw passes ui::menu::SETTINGS).
@@ -118,7 +118,7 @@ fn state(k: u8) -> State<M> {
         invert: false,
     };
     s.bw_limit = [true, k & 2 != 0];
-    s.tb = k % TIMEBASES as u8;
+    s.tb = Tb::ALL[usize::from(k) % TIMEBASES];
     s.depth = Depth::K8;
     s.trig_source = scope_core::channel::ChannelId::Ch2;
     s.slope = Slope::Falling;
@@ -212,6 +212,7 @@ fn codec_round_trip_and_rejects() {
         (HEADER + 2, RANGE_MAX + 1),
         (HEADER + 1, 3),
         (HEADER + 12, TIMEBASES as u8),
+        (HEADER + 12, 255),
         (HEADER + 16, 3),
     ] {
         let mut f = b;
@@ -347,14 +348,16 @@ fn measures_mask_keeps_the_pair_type_bits() {
     }
 }
 
-/// A record that a load would reject (timebase index out of range) is never written.
+/// A record that a load would reject (position past the span) is never written. A time base
+/// past the last step cannot be in a `Setup`; its stored byte is poked in
+/// `codec_round_trip_and_rejects`.
 #[test]
 fn save_refuses_an_invalid_record() {
     let mut m = drive();
     let mut buf = [0u8; SECTOR];
     let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
     let mut bad = saved(1);
-    bad.current.setup.tb = 255;
+    bad.current.setup.ch[0].pos = POS_SPAN + 1;
     let n = m.writes.len();
     assert_eq!(st.save(&mut m, &mut buf, &DEF, &bad, &SlotOp::Keep), Err(Error::Invalid));
     assert_eq!((m.writes.len(), st.seq()), (n, 0), "nothing written, seq kept");
@@ -1047,13 +1050,13 @@ mod nref_store {
     use crate::nref::{PATH as REF_PATH, RefStore};
     use scope_core::refwave::{self, Info};
     use scope_core::spans::Span;
-    use scope_core::timebase::TIMEBASES;
+    use scope_core::timebase::{TIMEBASES, Tb};
 
     fn info(k: u8) -> Info {
         Info {
             source: k & 1,
             range: RANGE_MIN + k % 10,
-            tb: k % TIMEBASES as u8,
+            tb: Tb::ALL[usize::from(k) % TIMEBASES],
             probe: (k >> 1) & 1,
         }
     }
@@ -1638,7 +1641,7 @@ fn a_record_written_before_invert_was_stored_loads_with_invert_off() {
             s.ch.map(|c| (c.on, c.range, c.pos, c.invert)),
             [(true, 5, -10, false), (true, 7, 20, false)]
         );
-        assert_eq!((s.tb, s.trig_level_px, s.h_pos_ps), (11, -30, 1_000_000));
+        assert_eq!((s.tb, s.trig_level_px, s.h_pos_ps), (Tb::Us20, -30, 1_000_000));
         let mut again = [0u8; SETUP_LEN];
         encode_setup(&s, &mut again);
         assert_eq!(again, OLD);

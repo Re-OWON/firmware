@@ -8,10 +8,10 @@
 use super::*;
 use crate::command::App;
 use crate::controls;
-use scope_core::acq::{TIMEBASES, tb_ns};
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::gen_settings::{Field, GenSettings, ModField};
 use scope_core::setup::Setup;
+use scope_core::timebase::TIMEBASES;
 use scope_core::timebase::Tb;
 use scope_core::user;
 use scpi::test_support::Sink;
@@ -179,12 +179,15 @@ struct Stored {
     user: Setup,
     gen: GenSettings,
     brightness: u8,
+    /// False once a store was given a count that names no state (a time base number past
+    /// either end): no state the instrument reaches equals it.
+    reachable: bool,
 }
 
 impl Stored {
     fn of(run: &Remote) -> Stored {
         let brightness = run.menu()[Setting::Brightness as usize];
-        Stored { user: *run.user(), gen: run.gen(), brightness }
+        Stored { user: *run.user(), gen: run.gen(), brightness, reachable: true }
     }
 
     /// `change` as the arrows and every remote set apply it: positions and level clamped.
@@ -280,8 +283,13 @@ fn scale_cands(probe: u64) -> Vec<u64> {
     (RANGE_MIN..=RANGE_MAX).map(|r| tip_uv(probe, r)).collect()
 }
 
+/// The time base of the table number `n`.
+fn tb_at(n: usize) -> Tb {
+    Tb::from_index(n).unwrap()
+}
+
 fn tb_cands(_: u64) -> Vec<u64> {
-    Tb::ALL.into_iter().map(tb_ns).collect()
+    Tb::ALL.into_iter().map(Tb::ns).collect()
 }
 
 fn old_scale(v: f64, probe: u64) -> Result<i64, Error> {
@@ -371,22 +379,26 @@ fn screen_setters() -> Vec<Setter> {
             start: |_, _| (),
             old: |v, _| {
                 let v = old_positive(v)?;
-                Ok(old_nearest(v, Tb::ALL.into_iter().map(|t| (t, tb_ns(t) as f64 * 1e-9))) as i64)
+                Ok(old_nearest(v, Tb::ALL.into_iter().map(|t| (t.index(), t.ns() as f64 * 1e-9)))
+                    as i64)
             },
-            store: |s, t| s.edit_user(|u| u.tb = t as u8),
+            store: |s, t| match Tb::from_index(t as usize).filter(|_| t >= 0) {
+                Some(tb) => s.edit_user(|u| u.tb = tb),
+                None => s.reachable = false,
+            },
             grid: Grid::Nearest { unit: -9, cands: tb_cands },
         },
         Setter {
             node: ":HORizontal:OFFSet",
             units: None,
             variants: (0..TIMEBASES as u64).collect(),
-            start: |app, t| app.user.tb = t as u8,
-            old: |v, t| Ok(old_round_f(v * (tb_ns(t as usize) * 1000) as f64)),
+            start: |app, t| app.user.tb = tb_at(t),
+            old: |v, t| Ok(old_round_f(v * (tb_at(t as usize).ns() * 1000) as f64)),
             store: |s, ps| s.edit_user(|u| crate::controls::put_h_pos(u, ps, 0)),
             grid: Grid::Counts {
                 step: 4, // 1e-4 div: 0.5 ps at 5 ns/div
                 range: 200_000,
-                scale: |t| Scale { num: tb_ns(t as usize) * 1000, ..Scale::ONE },
+                scale: |t| Scale { num: tb_at(t as usize).ns() * 1000, ..Scale::ONE },
             },
         },
         Setter {

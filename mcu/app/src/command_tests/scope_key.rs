@@ -6,6 +6,7 @@ use crate::acquisition::{StartNote, StartRefused};
 use crate::command::{AfterMenu, KeyDid};
 use crate::keyrep::Press;
 use fpgamap::regs::addr::SEQUENCE;
+use scope_core::channel::ChannelId;
 use scope_core::fft::Source;
 use scope_core::focus::Focus;
 use ui::cursor::Cursors;
@@ -343,9 +344,9 @@ fn a_start_refused_in_an_autoset_pass_keeps_the_user_setup_and_names_the_reason(
             u.app.meas_last = record_of(-60, 60);
             for _ in 0..10 {
                 let shown = u.app.acq_setup.unwrap();
-                let m = [0, 1].map(|c| {
-                    u.app.meas_last[c]
-                        .filter(|_| shown.ch[c].on)
+                let m = ChannelId::each(|c| {
+                    u.app.meas_last[c.index()]
+                        .filter(|_| shown.ch[c.index()].on)
                         .map(|r| scope_core::autoset::ch_meas(&r, &shown, c))
                 });
                 let mut model = u.app.autoset().unwrap().model;
@@ -386,8 +387,9 @@ fn an_autoset_pass_is_due_after_the_time_the_model_asks_for() {
             scope_core::measure::StatsRaw { events: 67_109, ticks: 1 << 23 };
         flat.as_mut().unwrap().levels.sum = 60 * 1000;
         u.app.meas_last = [fast, flat];
-        let m =
-            [0, 1].map(|c| u.app.meas_last[c].map(|r| scope_core::autoset::ch_meas(&r, &shown, c)));
+        let m = ChannelId::each(|c| {
+            u.app.meas_last[c.index()].map(|r| scope_core::autoset::ch_meas(&r, &shown, c))
+        });
         let step = model.step(&shown, m);
         for _ in 0..crate::autoset::AUTOSET_UPDATES {
             u.app.autoset_measured();

@@ -484,7 +484,7 @@ fn chan_key_reopens_the_last_channel_first() {
     assert!(!m.is_open());
     m.key(Key::Chan, 30);
     assert_eq!(m.current().map(|(d, _)| d.name), Some(CH2.name), "first press shows CH2");
-    assert_eq!(m.selected_channel(), 1);
+    assert_eq!(m.selected_channel(), ChannelId::Ch2);
     m.key(Key::Chan, 40);
     assert_eq!(m.current().map(|(d, _)| d.name), Some(CH1.name), "second press changes");
     m.key(Key::Return, 50);
@@ -853,18 +853,18 @@ fn note_shows_in_the_save_file_box_until_the_next_key() {
 #[test]
 fn selected_channel_is_the_last_channel_menu_opened() {
     let mut m = Menu::new();
-    assert_eq!(m.selected_channel(), 0, "power-on: CH1");
+    assert_eq!(m.selected_channel(), ChannelId::Ch1, "power-on: CH1");
     m.key(Key::Chan, 0); // opens CH1
-    assert_eq!(m.selected_channel(), 0);
+    assert_eq!(m.selected_channel(), ChannelId::Ch1);
     m.key(Key::Chan, 10); // CH1 -> CH2
-    assert_eq!(m.selected_channel(), 1);
+    assert_eq!(m.selected_channel(), ChannelId::Ch2);
     m.key(Key::Return, 20); // closes
     assert!(!m.is_open());
-    assert_eq!(m.selected_channel(), 1, "stays after the menu closes");
+    assert_eq!(m.selected_channel(), ChannelId::Ch2, "stays after the menu closes");
     m.key(Key::Trigger, 30);
-    assert_eq!(m.selected_channel(), 1, "another menu does not change it");
+    assert_eq!(m.selected_channel(), ChannelId::Ch2, "another menu does not change it");
     m.key(Key::Ch1, 40);
-    assert_eq!(m.selected_channel(), 0);
+    assert_eq!(m.selected_channel(), ChannelId::Ch1);
 }
 
 #[test]
@@ -3290,10 +3290,10 @@ fn f_keys_focus_the_status_cells_with_no_menu() {
     assert!(core::ptr::eq(m.current().unwrap().0, &raw const CH1));
     m.key(Key::Return, 10);
     for (f, top, want, ch) in [
-        (Key::F4, &TRIGGER, Focus::Trigger, 0),
-        (Key::F2, &CH2, Focus::Channel(ChannelId::Ch2), 1),
-        (Key::F3, &HOR, Focus::Horizontal, 1),
-        (Key::F1, &CH1, Focus::Channel(ChannelId::Ch1), 0),
+        (Key::F4, &TRIGGER, Focus::Trigger, ChannelId::Ch1),
+        (Key::F2, &CH2, Focus::Channel(ChannelId::Ch2), ChannelId::Ch2),
+        (Key::F3, &HOR, Focus::Horizontal, ChannelId::Ch2),
+        (Key::F1, &CH1, Focus::Channel(ChannelId::Ch1), ChannelId::Ch1),
     ] {
         assert_eq!(m.key(f, 20), Event::Redraw, "{f:?}: focus only");
         assert!(!m.is_open(), "{f:?}: no menu");

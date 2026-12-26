@@ -6,8 +6,6 @@ use fpgamap::regs::addr::REF_SHOW;
 use scope_core::ref_shown::{Band, Missing, RefKey, RefSaved};
 use scope_core::refwave::{COLS, Stale};
 use scope_core::spans::{SPAN_COLS, Span};
-use scope_core::timebase::Tb;
-use scope_core::timebase::Tb;
 use scope_core::user::{Setting, UserSettings};
 
 struct Run {
@@ -241,7 +239,7 @@ fn ref_fields(q: RefQuery) -> std::string::String {
                     n + 1,
                     i.source + 1,
                     i.range,
-                    i.tb,
+                    i.tb.index(),
                     i.probe,
                     crc
                 );
@@ -269,7 +267,7 @@ fn ref_query_lists_empty_and_saved_slots_and_names_a_busy_or_missing_drive() {
         "mask 4 R1 - R2 - R3 CH{} range {} tb {} probe {} crc ",
         info.source + 1,
         info.range,
-        info.tb,
+        info.tb.index(),
         info.probe
     );
     let (head, crc) = q.split_at(want.len().min(q.len()));

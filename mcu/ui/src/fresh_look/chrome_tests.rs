@@ -5,6 +5,7 @@ use crate::face::{FACE_M, FACE_S};
 use crate::tests::image;
 use crate::*;
 use scope_core::channel::ChannelId;
+use scope_core::timebase::Tb;
 use std::collections::BTreeMap;
 use std::string::String;
 use std::vec::Vec;
@@ -250,7 +251,7 @@ fn fill_delay(slots: &mut [Slot; 5]) {
 
 /// The timebase slot: every timebase label as `live` writes it, and its end at x0+60 at the latest.
 fn fill_timebase(slots: &mut [Slot; 5]) {
-    for label in scope_core::acq::TB_LABEL {
+    for label in Tb::ALL.map(Tb::label) {
         // the label as `live` writes it (`timebase_text`: the look's micro)
         let mut q = crate::main_screen::QuantityBuf::new();
         let _ = crate::quantity::timebase_quantity(&mut q, label);

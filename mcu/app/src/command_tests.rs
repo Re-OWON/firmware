@@ -5,7 +5,6 @@
 extern crate std;
 use crate::acquisition::StartRefused;
 use scope_core::timebase::Tb;
-use scope_core::timebase::Tb;
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -376,7 +375,7 @@ fn timebase_key_and_scpi_write_the_same() {
     for key in [Key::Hor, Key::Return, Key::Up] {
         k.key(key);
     }
-    assert_eq!(k.app.user.tb, tb + 1, "HOR focus Up: the next timebase");
+    assert_eq!(k.app.user.tb, tb.slower(1), "HOR focus Up: the next timebase");
     assert!(!k.engine.bus.writes().is_empty(), "a restart");
     let scale = k.scpi(":HOR:SCAL?");
     let mut s = Unit::boot();

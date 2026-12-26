@@ -1,7 +1,6 @@
 //! Host tests of the SCPI tree (app/src/scpi_tree/): one test per node group, the number formats, the change bits.
 extern crate std;
 use scope_core::timebase::Tb;
-use scope_core::timebase::Tb;
 use std::format;
 use std::string::String;
 use std::vec::Vec;
@@ -50,6 +49,19 @@ fn a_scale_beyond_the_f64_range_picks_the_end_of_the_table() {
     assert_eq!((b.run(":HORizontal:SCALe?"), b.run("*ESR?")), (top, "0".into()));
     b.run(":HORizontal:SCALe 1e-400");
     assert_eq!((b.run(":HORizontal:SCALe?"), b.run("*ESR?")), (bottom, "0".into()));
+}
+
+/// A scale past either end of the 35 steps (above 1000 s/div, below 5 ns/div) is the nearest
+/// end step, without an error.
+#[test]
+fn a_scale_past_the_slowest_or_the_fastest_step_sets_that_step() {
+    let mut b = Bench::new();
+    b.run("*ESR?"); // reads and clears the power-on bit
+    for (text, want) in [("1e4", Tb::SLOWEST), ("1e-10", Tb::FASTEST), ("2e3", Tb::SLOWEST)] {
+        b.run(":HORizontal:SCALe 1ms");
+        b.run(&format!(":HORizontal:SCALe {text}"));
+        assert_eq!((b.app.user.tb, b.run("*ESR?")), (want, "0".into()), "{text}");
+    }
 }
 
 #[test]
@@ -982,46 +994,42 @@ fn shape(json: &str) -> Vec<(String, char)> {
     v
 }
 
-/// The s/div labels of the 35 timebases against `tb_ns`, checked once (the labels are the original
+/// The s/div labels of the 35 timebases against `Tb::ns`, checked once (the labels are the original
 /// firmware's: 2 significant digits, prefix by size, but the top steps stay in seconds: tb 34 is
 /// "1000s", not "1.0ks").
 #[test]
-fn timebase_labels_follow_tb_ns() {
+fn timebase_labels_follow_ns() {
     use crate::scpi_tree::fmt_test::eng_sig;
-    use scope_core::acq::{TB_LABEL, TIMEBASES, tb_ns};
-    assert_eq!(TB_LABEL.len(), TIMEBASES);
-    for (tb, label) in TB_LABEL.iter().enumerate() {
+    for tb in Tb::ALL {
         let mut want = String::new();
         eng_sig(&mut want, tb.ns() as i64, -9, 2, "", "s").unwrap();
-        if tb == TIMEBASES - 1 {
+        if tb == Tb::SLOWEST {
             // the one label that is not the formatter's: no kilo prefix
-            assert_eq!((want.as_str(), *label), ("1.0ks", "1000s"));
+            assert_eq!((want.as_str(), tb.label()), ("1.0ks", "1000s"));
         } else {
-            assert_eq!(*label, want, "tb {tb}");
+            assert_eq!(tb.label(), want, "tb {tb:?}");
         }
     }
 }
 
 /// HEAD TIMEBASE SCALE = the label of the shown timebase, for all 35: tb 0 "5.0ns", tb 16 "1.0ms"
-/// (as in REFERENCE_HEAD), tb 34 "1000s". The labels themselves are checked once against `tb_ns`
-/// (`timebase_labels_follow_tb_ns`), so the literals here pin the three ends of the table.
+/// (as in REFERENCE_HEAD), tb 34 "1000s". The labels themselves are checked once against `Tb::ns`
+/// (`timebase_labels_follow_ns`), so the literals here pin the three ends of the table.
 #[test]
 fn head_json_timebase_is_the_reference_label() {
-    use scope_core::acq::{TB_LABEL, TIMEBASES};
     let mut b = Bench::new();
-    let mut head_label = |tb: usize| {
+    let mut head_label = |tb: Tb| {
         b.take_changes();
-        b.app.user.tb = tb as u8;
+        b.app.user.tb = tb;
         b.app.acq_setup = Some(*b.app.user);
         let h = b.head();
         let from = h.find(r#""TIMEBASE":{"SCALE":""#).unwrap() + r#""TIMEBASE":{"SCALE":""#.len();
         String::from(&h[from..from + h[from..].find('"').unwrap()])
     };
-    assert_eq!(TB_LABEL.len(), TIMEBASES);
-    for (tb, label) in TB_LABEL.iter().enumerate() {
-        assert_eq!(head_label(tb), *label, "tb {tb}");
+    for tb in Tb::ALL {
+        assert_eq!(head_label(tb), tb.label(), "tb {tb:?}");
     }
-    for (tb, label) in [(0, "5.0ns"), (16, "1.0ms"), (34, "1000s")] {
+    for (tb, label) in [(Tb::FASTEST, "5.0ns"), (Tb::Ms1, "1.0ms"), (Tb::SLOWEST, "1000s")] {
         assert_eq!(head_label(tb), label);
     }
 }
@@ -1066,7 +1074,7 @@ fn head_json_has_the_reference_shape() {
     // the user's setup) in every field, not a mix.
     b.take_changes();
     b.app.acq_setup = Some(*b.app.user);
-    b.app.user.tb += 3;
+    b.app.user.tb = b.app.user.tb.slower(3);
     b.app.user.ch[0].pos = 7;
     b.app.user.ch[0].range += 1;
     let h = b.head();

@@ -13,7 +13,6 @@ use scope_core::measure::LevelUnit;
 use scope_core::measure::Source;
 use scope_core::setup::Setup;
 use scope_core::timebase::Tb;
-use scope_core::timebase::Tb;
 use scope_core::user::Probe;
 extern crate std;
 use std::boxed::Box;
@@ -259,9 +258,9 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
     }
     let m = crate::menu_harness::Menu::default();
     let px = i64::from(cursor::PX_PER_DIV);
-    for tb in 0..scope_core::acq::TB_LABEL.len() {
+    for tb in Tb::ALL {
         let mut s = Setup::default();
-        s.tb = tb as _;
+        s.tb = tb;
         let tb_ps = screen::cursor_scale(&m.user, &s).tb_ps as i64;
         for h in [0, tb_ps / 3, -tb_ps * 2, tb_ps * 5, -tb_ps * 4 - tb_ps / 2, i64::MAX, i64::MIN] {
             s.h_pos_ps = h;
@@ -271,7 +270,7 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
             let c = cursor::Cursors { rows: [0, 0], cols: [col, col + 1] };
             let v = c.values(cursor::Kind::Time, &sc).unwrap();
             if on_screen {
-                assert_eq!(v, [0, tb_ps / px], "tb {tb} h {h}");
+                assert_eq!(v, [0, tb_ps / px], "tb {tb:?} h {h}");
             }
             // lines at the screen edges: the time from the trigger also with the trigger off the screen (no clamp),
             // within one column of the exact (c - TRIG_COL) px - h; the distance of the lines does not depend on h
@@ -283,11 +282,11 @@ fn time_cursor_on_the_trigger_marker_reads_zero() {
                     let exact = i64::from(c.cols[i] - cursor::TRIG_COL) * tb_ps / px - h;
                     assert!(
                         (v[i] - exact).abs() <= tb_ps / px + 1,
-                        "tb {tb} h {h} line {i}: {} vs {exact}",
+                        "tb {tb:?} h {h} line {i}: {} vs {exact}",
                         v[i]
                     );
                 }
-                assert!(((v[1] - v[0]) - (d0[1] - d0[0])).abs() <= 1, "tb {tb} h {h}");
+                assert!(((v[1] - v[0]) - (d0[1] - d0[0])).abs() <= 1, "tb {tb:?} h {h}");
             }
         }
     }
@@ -2209,7 +2208,7 @@ fn memo_compares_the_setup_fields_the_label_reads() {
     assert_eq!(k1, Some(2), "a changed range rebuilds");
     // read: the sample rate of the time base
     let mut tb = range;
-    tb.tb = if range.tb == 12 { 13 } else { 12 };
+    tb.tb = if range.tb == Tb::Us50 { Tb::Us100 } else { Tb::Us50 };
     let k2 = key(&mut memo, &tb);
     assert_eq!(k2, Some(3), "a changed time base (sample rate) rebuilds");
     // read: the channels on

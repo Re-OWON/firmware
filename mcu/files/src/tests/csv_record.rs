@@ -110,24 +110,35 @@ const RECORDS: usize = 6;
 fn record(i: usize) -> Held {
     let ramp = |i: usize| (i * 7 + 3) as u8 as i8;
     match i {
-        0 => {
-            held(HeldSpec::new("32K dual", Depth::K32, 10, [true, true], AcqMode::Sample, 1), ramp)
-        }
+        0 => held(
+            HeldSpec::new("32K dual", Depth::K32, Tb::Us10, [true, true], AcqMode::Sample, 1),
+            ramp,
+        ),
         1 => held(
-            HeldSpec::new("32K one channel", Depth::K32, 12, [true, false], AcqMode::Sample, 0),
+            HeldSpec::new(
+                "32K one channel",
+                Depth::K32,
+                Tb::Us50,
+                [true, false],
+                AcqMode::Sample,
+                0,
+            ),
             ramp,
         ),
         2 => held(
-            HeldSpec::new("32K SINGLE", Depth::K32, 6, [true, false], AcqMode::Sample, 0),
+            HeldSpec::new("32K SINGLE", Depth::K32, Tb::Ns500, [true, false], AcqMode::Sample, 0),
             ramp,
         ),
         3 => held(
-            HeldSpec::new("64K SINGLE", Depth::K64, 12, [false, true], AcqMode::Sample, 1),
+            HeldSpec::new("64K SINGLE", Depth::K64, Tb::Us50, [false, true], AcqMode::Sample, 1),
             ramp,
         ),
-        4 => held(HeldSpec::new("32K PEAK", Depth::K32, 16, [true, true], AcqMode::Peak, 0), ramp),
+        4 => held(
+            HeldSpec::new("32K PEAK", Depth::K32, Tb::Ms1, [true, true], AcqMode::Peak, 0),
+            ramp,
+        ),
         _ => held(
-            HeldSpec::new("32K dual, cut", Depth::K32, 10, [true, true], AcqMode::Sample, 0)
+            HeldSpec::new("32K dual, cut", Depth::K32, Tb::Us10, [true, true], AcqMode::Sample, 0)
                 .cut((9_001, 30_000)),
             ramp,
         ),
@@ -204,7 +215,7 @@ fn a_cut_one_channel_record_save_holds_its_samples_from_an_even_or_an_odd_start(
             let what = std::format!("elements {cut:?}, {trigger:?}");
             let one = [false, true];
             let mut r = held(
-                HeldSpec::new("64K SINGLE", Depth::K64, 12, one, AcqMode::Sample, 1).cut(cut),
+                HeldSpec::new("64K SINGLE", Depth::K64, Tb::Us50, one, AcqMode::Sample, 1).cut(cut),
                 code,
             );
             let record = &mut r.bus.records[0];
@@ -276,8 +287,10 @@ fn peak_code(i: usize) -> i8 {
 /// minimum, then the maximum of each, at half the group's time.
 #[test]
 fn a_peak_window_save_holds_min_and_max_of_every_pair() {
-    let mut r =
-        held(HeldSpec::new("16K PEAK", Depth::S16K, 16, [true, true], AcqMode::Peak, 0), peak_code);
+    let mut r = held(
+        HeldSpec::new("16K PEAK", Depth::S16K, Tb::Ms1, [true, true], AcqMode::Peak, 0),
+        peak_code,
+    );
     let win = scope_core::window::take_window(&scope_core::setup::display_window(&r.setup, &HELD));
     let scope_core::window::Mode::Zip(ratio) = win.mode else { panic!("{win:?}") };
     let (first, ratio) = (win.first() as usize, ratio as usize);
@@ -302,8 +315,10 @@ fn a_peak_window_save_holds_min_and_max_of_every_pair() {
 /// record's sample interval.
 #[test]
 fn a_peak_whole_record_save_holds_min_and_max_of_every_pair() {
-    let mut r =
-        held(HeldSpec::new("32K PEAK", Depth::K32, 16, [true, true], AcqMode::Peak, 0), peak_code);
+    let mut r = held(
+        HeldSpec::new("32K PEAK", Depth::K32, Tb::Ms1, [true, true], AcqMode::Peak, 0),
+        peak_code,
+    );
     let want = peak_text("400.00nS", (0..16_384).map(|k| (peak_code(2 * k), peak_code(2 * k + 1))));
     let got = saved(&mut r);
     let at = got.bytes().zip(want.bytes()).position(|(a, b)| a != b);

@@ -6,7 +6,7 @@ use crate::nref::RefStore;
 use fat::SECTOR;
 use fat::test_support::MemDisk as Mem;
 use scope_core::refwave;
-use scope_core::timebase::TIMEBASES;
+use scope_core::timebase::{TIMEBASES, Tb};
 use std::vec::Vec;
 
 #[path = "../../testdata/garbage.rs"]
@@ -45,7 +45,7 @@ fn random_setup(rng: &mut garbage::Lcg) -> Setup {
         };
         s.bw_limit[i] = rng.chance(2);
     }
-    s.tb = rng.below(TIMEBASES as u32) as u8;
+    s.tb = Tb::ALL[rng.below(TIMEBASES as u32) as usize];
     s.depth = *rng.pick(&[Depth::K4, Depth::K8, Depth::K32]);
     s.trig_source = scope_core::channel::ChannelId::of(rng.below(2) == 1);
     s.slope = *rng.pick(&[Slope::Rising, Slope::Falling]);

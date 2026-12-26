@@ -5,7 +5,7 @@
 use files::csv_text::{Csv, RecordExport};
 use fpga_model::{Fmt, Record, RegFile, Take};
 use fpgamap::regs::{self, addr};
-use scope_core::acq::{Acq, AcqMode, Depth, TIMEBASES};
+use scope_core::acq::{Acq, AcqMode, Depth};
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::timebase::Tb;
 

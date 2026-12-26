@@ -600,7 +600,6 @@ mod tests {
     use scope_core::acq::AcqMode;
     use scope_core::setup::Partial;
     use scope_core::timebase::Tb;
-    use scope_core::timebase::Tb;
     use std::string::String;
 
     fn leaked_claim() -> scope_core::readout::Claim<'static> {
@@ -828,9 +827,12 @@ mod tests {
                 let rows: std::vec::Vec<i8> =
                     (0..wr.rows).map(|i| if i < stale_rows { 127 } else { 1 }).collect();
                 let kept = wr.valid_samples(&rows, miss, 0);
-                assert_eq!(kept.len(), wr.rows - stale_rows, "tb {tb} take_len {take_len}");
+                assert_eq!(kept.len(), wr.rows - stale_rows, "tb {tb:?} take_len {take_len}");
                 let t = text(&base(kept));
-                assert!(!t.contains("5.08"), "stale row in the file: tb {tb} take_len {take_len}");
+                assert!(
+                    !t.contains("5.08"),
+                    "stale row in the file: tb {tb:?} take_len {take_len}"
+                );
                 let data: std::vec::Vec<&str> =
                     t.split("\r\n").skip(11).filter(|l| !l.is_empty()).collect();
                 assert_eq!(data.len(), kept.len());
@@ -990,10 +992,10 @@ mod tests {
     fn records_smaller_than_a_slot_are_never_cut() {
         use scope_core::acq::Depth;
         use scope_core::window::Window;
-        let s16p = acq_of(16, Depth::S16K, [true, true], AcqMode::Peak);
+        let s16p = acq_of(Tb::Ms1, Depth::S16K, [true, true], AcqMode::Peak);
         assert!(s16p.derive().peak_active(), "{s16p:?}");
         let slot_fit = [
-            acq_of(10, Depth::S16K, [true, true], AcqMode::Sample),
+            acq_of(Tb::Us10, Depth::S16K, [true, true], AcqMode::Sample),
             single_channel_acq(Depth::S16K),
             s16p,
         ];
@@ -1099,7 +1101,7 @@ mod tests {
     /// the 12-division span).
     #[test]
     fn interp_window_rows_are_samples() {
-        use scope_core::acq::{Acq, Depth, tb_ns};
+        use scope_core::acq::{Acq, Depth};
         use scope_core::window::{DIVS, Mode, Window};
         let a = Acq {
             tb: Tb::Ns5,

@@ -288,7 +288,8 @@ impl FftLabel {
         self.body = Body::Table(spectrum, table);
     }
 
-    /// The scale of channel `c`'s levels; None = dBFS.
+    /// The scale of channel `c`'s levels (the index into `dbv`, as `Source::channel` gives it: that
+    /// is scope-core's, left as a number there); None = dBFS.
     fn scale(&self, c: usize) -> Option<&LevelScale> {
         self.dbv.as_ref()?.get(c)
     }
@@ -548,7 +549,6 @@ mod tests {
     use scope_core::acq::AcqMode;
     use scope_core::fft::Unit;
     use scope_core::timebase::Tb;
-    use scope_core::timebase::Tb;
     extern crate std;
     use scope_core::acq::{Acq, Depth};
     use std::string::String;
@@ -796,7 +796,6 @@ mod tests {
     /// the peak table; the longest text still sits inside the screen (drawn panel left of the trace-area right edge).
     #[test]
     fn every_label_text_fits_its_buffer() {
-        use scope_core::acq::TIMEBASES;
         use scope_core::fft_mcu::COLUMNS;
         use scope_core::fft_view::Trace;
         let mut cols = [1292i16; COLUMNS];
@@ -854,21 +853,21 @@ mod tests {
                                 // the drawing's buffers: title `Line`, the rows below `Text24`
                                 let (mut title, mut lines) = (Line::new(), [Text24::new(); 10]);
                                 l.line1(&mut title).unwrap_or_else(|_| {
-                                    panic!("line1 {source:?} {window:?} tb {tb}")
+                                    panic!("line1 {source:?} {window:?} tb {tb:?}")
                                 });
                                 if !matches!(l.body, Body::Table(..)) {
                                     for i in 0..l.body_len() {
                                         l.body_line(i, &mut lines[1 + i]).unwrap_or_else(|_| {
-                                            panic!("body {i} {source:?} tb {tb}")
+                                            panic!("body {i} {source:?} tb {tb:?}")
                                         });
                                     }
                                 }
                                 l.range(&mut lines[3])
-                                    .unwrap_or_else(|_| panic!("range {source:?} tb {tb}"));
+                                    .unwrap_or_else(|_| panic!("range {source:?} tb {tb:?}"));
                                 if matches!(l.body, Body::Table(..)) {
                                     for k in 0..l.body_len() {
                                         l.body_line(k, &mut lines[4 + k]).unwrap_or_else(|_| {
-                                            panic!("row {k} {source:?} tb {tb}")
+                                            panic!("row {k} {source:?} tb {tb:?}")
                                         });
                                     }
                                 }
@@ -1075,16 +1074,16 @@ mod tests {
     #[test]
     fn line1_hz_per_div_three_timebases_two_zooms() {
         let cases = [
-            (0u8, Depth::K4, 0u8, "FFT CH1 Hann 10.4MHz/div"),
-            (0, Depth::K4, 2, "FFT CH1 Hann 2.60MHz/div"),
-            (16, Depth::K4, 0, "FFT CH1 Hann 10.4kHz/div"),
-            (16, Depth::K4, 2, "FFT CH1 Hann 2.60kHz/div"),
-            (16, Depth::K32, 0, "FFT CH1 Hann 104kHz/div"),
-            (16, Depth::K32, 2, "FFT CH1 Hann 26.0kHz/div"),
+            (Tb::Ns5, Depth::K4, 0u8, "FFT CH1 Hann 10.4MHz/div"),
+            (Tb::Ns5, Depth::K4, 2, "FFT CH1 Hann 2.60MHz/div"),
+            (Tb::Ms1, Depth::K4, 0, "FFT CH1 Hann 10.4kHz/div"),
+            (Tb::Ms1, Depth::K4, 2, "FFT CH1 Hann 2.60kHz/div"),
+            (Tb::Ms1, Depth::K32, 0, "FFT CH1 Hann 104kHz/div"),
+            (Tb::Ms1, Depth::K32, 2, "FFT CH1 Hann 26.0kHz/div"),
         ];
         for (tb, depth, zoom, want) in cases {
             let l = lab(tb, depth, zoom, 0, FLOOR_CODE);
-            assert_eq!(s(|t| l.line1(t)), want, "tb {tb} {depth:?} zoom {zoom}");
+            assert_eq!(s(|t| l.line1(t)), want, "tb {tb:?} {depth:?} zoom {zoom}");
         }
     }
 
@@ -1104,9 +1103,9 @@ mod tests {
 
     #[test]
     fn range_text_start_stop() {
-        let l = lab(16, Depth::K4, 0, 0, FLOOR_CODE);
+        let l = lab(Tb::Ms1, Depth::K4, 0, 0, FLOOR_CODE);
         assert_eq!(s(|t| l.range(t)), "0-125kHz");
-        let l = lab(16, Depth::K4, 2, 0, FLOOR_CODE);
+        let l = lab(Tb::Ms1, Depth::K4, 2, 0, FLOOR_CODE);
         assert_eq!(s(|t| l.range(t)), "0-31.2kHz");
         let rate = 250_000_000;
         let f = Fft { on: true, zoom: 2, start_bin: 1024, size: fft::Size::K8, ..Fft::default() };
@@ -1117,17 +1116,17 @@ mod tests {
     #[test]
     fn peak_text() {
         // bin 1024 at 250 kSa/s, N 8192 = 31.25 kHz; -64 = one octave of power = -3.0 dB
-        let l = lab(16, Depth::K4, 0, 1024, -64);
+        let l = lab(Tb::Ms1, Depth::K4, 0, 1024, -64);
         assert_eq!(s(|t| l.body_line(0, t)), "Pk 31.25kHz -3.0dB");
-        let l = lab(16, Depth::K4, 0, 33, 0);
+        let l = lab(Tb::Ms1, Depth::K4, 0, 33, 0);
         assert_eq!(s(|t| l.body_line(0, t)), "Pk 1.007kHz 0.0dB");
-        let l = lab(16, Depth::K4, 0, 0, FLOOR_CODE);
+        let l = lab(Tb::Ms1, Depth::K4, 0, 0, FLOOR_CODE);
         assert_eq!(s(|t| l.body_line(0, t)), "Pk -");
     }
 
     #[test]
     fn query_line_prints_the_same_values() {
-        let l = lab(16, Depth::K4, 2, 100, -64);
+        let l = lab(Tb::Ms1, Depth::K4, 2, 100, -64);
         assert_eq!(
             {
                 let mut q = String::new();
@@ -1164,7 +1163,7 @@ mod tests {
 
     #[test]
     fn render_shows_label_and_range_with_fft_on_and_nothing_with_it_off() {
-        let l = lab(16, Depth::K4, 0, 1024, -64);
+        let l = lab(Tb::Ms1, Depth::K4, 0, 1024, -64);
         let on = render(Some(&l));
         let off = render(None);
         assert!(ink(&on, Area { y1: ROW_TOP + 11, ..LABEL_AREA }) > 40, "line 1 ink");
@@ -1198,8 +1197,8 @@ mod tests {
     fn write_renders_when_asked() {
         let Ok(dir) = std::env::var("HDS_RENDER_DIR") else { return };
         for (name, l) in [
-            ("fft_on", Some(lab(16, Depth::K4, 0, 1024, -64))),
-            ("fft_zoom", Some(lab(16, Depth::K32, 2, 100, -190))),
+            ("fft_on", Some(lab(Tb::Ms1, Depth::K4, 0, 1024, -64))),
+            ("fft_zoom", Some(lab(Tb::Ms1, Depth::K32, 2, 100, -190))),
             ("fft_off", None),
         ] {
             let main = crate::main_screen::REFERENCE_VIEW;

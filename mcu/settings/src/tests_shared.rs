@@ -74,7 +74,12 @@ fn a_save_after_the_pc_replaced_the_file_with_a_chain_of_its_own_is_written() {
 /// A reference record that `load_slot` classifies as valid.
 fn reference(k: u8) -> Sector {
     let mut b = [0; SECTOR];
-    let info = scope_core::refwave::Info { source: k & 1, range: 3 + k, tb: k, probe: 0 };
+    let info = scope_core::refwave::Info {
+        source: k & 1,
+        range: 3 + k,
+        tb: scope_core::timebase::Tb::ALL[usize::from(k)],
+        probe: 0,
+    };
     let spans: std::vec::Vec<scope_core::spans::Span> = (0..scope_core::refwave::COLS)
         .map(|c| scope_core::spans::Span { top: (c % 50) as i8, bottom: -(k as i8) })
         .collect();

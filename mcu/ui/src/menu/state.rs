@@ -72,7 +72,7 @@ pub struct Menu {
     note: Option<ItemNote>,
     /// The channel the vertical controls act on (0 = CH1, 1 = CH2): the last channel menu opened; it stays when the
     /// menu closes (manual p12: the CH1/CH2 keys pick the channel the direction keys act on).
-    channel: u8,
+    channel: ChannelId,
     /// What the arrows act on: set by the CH1/2, HOR, Trig keys and the Cursor / FFT rows, unchanged by
     /// a menu close, the Mode key and any other key; power-up CH1; not saved in the settings.
     focus: scope_core::focus::FocusState,
@@ -162,7 +162,7 @@ impl Menu {
             armed: None,
             last_key_ms: 0,
             note: None,
-            channel: 0,
+            channel: ChannelId::Ch1,
             focus: scope_core::focus::FocusState::POWER_UP,
             list_open: false,
             type_at: 0,
@@ -222,8 +222,8 @@ impl Menu {
     }
 
     /// The selected channel (0 = CH1, 1 = CH2), see `channel`.
-    pub fn selected_channel(&self) -> usize {
-        self.channel as usize
+    pub fn selected_channel(&self) -> ChannelId {
+        self.channel
     }
 
     pub fn is_open(&self) -> bool {
@@ -413,7 +413,7 @@ impl Menu {
             // the first press reopens the last selected channel (from power-up CH1, as before).
             Key::Chan if self.top() == Some(MenuId::Ch1) => Key::Ch2,
             Key::Chan if self.top() == Some(MenuId::Ch2) => Key::Ch1,
-            Key::Chan if self.channel == 1 => Key::Ch2,
+            Key::Chan if self.channel == ChannelId::Ch2 => Key::Ch2,
             Key::Chan => Key::Ch1,
             k => k,
         }
@@ -484,8 +484,8 @@ impl Menu {
     /// The key of a channel menu selects that channel, any other menu keeps the last one.
     fn select_channel(&mut self, def: &'static MenuDef) {
         match def.id {
-            MenuId::Ch1 => self.channel = 0,
-            MenuId::Ch2 => self.channel = 1,
+            MenuId::Ch1 => self.channel = ChannelId::Ch1,
+            MenuId::Ch2 => self.channel = ChannelId::Ch2,
             _ => {}
         }
     }
@@ -560,7 +560,7 @@ mod tests {
         assert!(base.shows_turned_on());
         let one_field: [(&str, fn(&mut Menu)); 8] = [
             ("page", |m| m.path[0] = Some((&SYSTEM_DISPLAY, 0))),
-            ("channel", |m| m.channel = 1),
+            ("channel", |m| m.channel = ChannelId::Ch2),
             ("focus", |m| m.set_focus(scope_core::focus::Focus::Horizontal)),
             ("list_open", |m| m.list_open = true),
             ("type_at", |m| m.type_at = 1),

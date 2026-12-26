@@ -2,7 +2,6 @@
 //! `*RST`, recalled settings and the console commands on one unit, checked after every step.
 extern crate std;
 use scope_core::timebase::Tb;
-use scope_core::timebase::Tb;
 use std::format;
 use std::string::String;
 
@@ -411,12 +410,11 @@ fn a_horizontal_offset_lands_on_a_whole_sample() {
             u.app.user.tb = tb;
             u.scpi(&format!(":HORizontal:OFFSet {div}"));
             let sample = u.app.user.acq().derive().sample_ps() as i64;
-            let asked =
-                div.parse::<f64>().unwrap() * scope_core::acq::tb_ns(tb.into()) as f64 * 1e3;
+            let asked = div.parse::<f64>().unwrap() * tb.ns() as f64 * 1e3;
             let ps = u.app.user.h_pos_ps;
-            assert_eq!(ps % sample, 0, "timebase {tb}, {div} div: {ps} ps at {sample} ps");
+            assert_eq!(ps % sample, 0, "timebase {tb:?}, {div} div: {ps} ps at {sample} ps");
             if asked < 1e12 {
-                assert!((ps as f64 - asked).abs() <= sample as f64 / 2.0, "timebase {tb}, {div}");
+                assert!((ps as f64 - asked).abs() <= sample as f64 / 2.0, "timebase {tb:?}, {div}");
             }
         }
     }

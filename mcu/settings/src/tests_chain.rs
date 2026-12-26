@@ -8,6 +8,7 @@ use fat::test_support::{MemDisk, Unlocked, remove_path};
 use fat::{Disk, Entry, SECTOR, Volume};
 use scope_core::refwave;
 use scope_core::spans::Span;
+use scope_core::timebase::Tb;
 use std::vec::Vec;
 
 const M: usize = 37;
@@ -62,7 +63,12 @@ fn with_settings() -> (MemDisk, Volume) {
 
 fn reference(k: u8) -> Sector {
     let mut b = [0; SECTOR];
-    let info = refwave::Info { source: k & 1, range: RANGE_MIN + k, tb: k, probe: 0 };
+    let info = refwave::Info {
+        source: k & 1,
+        range: RANGE_MIN + k,
+        tb: Tb::ALL[usize::from(k)],
+        probe: 0,
+    };
     let spans: Vec<Span> =
         (0..refwave::COLS).map(|c| Span { top: (c % 50) as i8, bottom: -(k as i8) }).collect();
     assert!(refwave::encode(&info, &spans, &mut b));
