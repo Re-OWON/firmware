@@ -44,10 +44,10 @@ pub(crate) fn rate_text(out: &mut dyn Write, milli_sps: u64) -> fmt::Result {
 /// The status JSON of the HEAD reply (key order and value kinds as the original firmware sends
 /// them). Values = the model (as the matching queries). TIMEBASE SCALE = the s/div label
 /// (`Tb::label`: '1.0ms', '10us', '1000s'); CHn SCALE at the tip, 3 digits, ' ' for no prefix
-/// ('1.00 V', '20.0mV'); OFFSET / HOFFSET in pixels (25 per division); FREQUENCE Hz '%.3f' (0 = no value);
-/// FULLSCREEN 600 always, DATALEN = 600 too except a roll record that is not full and a cut deep
-/// one (`Instrument::screen_len`: the written points); DEPMEM = the record length as the top bar
-/// writes it; SLOWMOVE -1; Trig
+/// ('1.00 V', '20.0mV'); OFFSET / HOFFSET in pixels (25 per division); FREQUENCE Hz '%.3f' (0 = no
+/// value); FULLSCREEN 600 always, DATALEN = 600 too except a roll record that is not full and a cut
+/// deep one (`Instrument::screen_len`: the written points); DEPMEM = the record length as the top
+/// bar writes it; SLOWMOVE -1; Trig
 /// Level as :TRIGger:EDGe:LEVel? ('0.00V'), Type 'Edge' or the :TRIGger:TYPE? word of another type.
 /// IDN / MODEL = the strings of the original firmware ('owon_v1.2', the update tag 'HDS272SE_1')
 /// because tools key on them; `:MODel?` / the `*IDN?` version field name the own firmware.
