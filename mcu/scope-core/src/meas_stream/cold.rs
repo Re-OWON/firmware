@@ -91,7 +91,23 @@ impl Thresholds {
     }
 }
 
+/// The shortest cycle (1/256 steps) of a record whose uneven times may come from its frequency.
+/// Derived: with less than two samples per cycle the samples of a sine show a lower frequency; when
+/// the frequency varies, their parts still change smoothly, down to a cycle of two steps and up
+/// again. 1/16 step: the error of the edges (with 1/32 some of them pass). Not seen: a mean cycle
+/// of exactly two or three steps whose shortest cycles the samples miss each time.
+const SHORTEST_CYCLE: i32 = 2 * SUB32 + SUB32 / 16;
+
 impl LongHighs {
+    /// The parts are uneven because the frequency varies: none jumps (`follow`), high and low ones
+    /// are equal on average, and the samples resolve the shortest cycle. Every edge of `r` counts
+    /// then, however short its part is: mean period and widths are right.
+    fn varies(&self, r: &TimingResult) -> bool {
+        self.jumps <= 1
+            && self.shortest[1] > SHORTEST_CYCLE - self.shortest[0]
+            && equal(r.high, r.low)
+    }
+
     /// Counts the rising edges of the long high parts only, when `r` holds edges made by noise:
     /// there are short high parts, and they do not swing from 10 % to 90 % as those of a pulse
     /// train do (one swing more than long parts is the high part the record ends in).
@@ -101,8 +117,8 @@ impl LongHighs {
     /// `lv` = the levels `r` was timed with: its rise and fall times are scaled first.
     /// Then judges the times between the edges that count, `squares` = the sum of the squares of
     /// those between all edges: `NoPeriod::Uneven`, and drops the widths that alone hold missed
-    /// cycles. A frequency that varies makes uneven times too, but no part jumps (`follow`), and
-    /// high and low parts are equal on average: mean period and widths are right.
+    /// cycles. The times of a frequency that varies are kept as they are (`varies`): its short high
+    /// parts are cycles, not noise.
     // Use: once per record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
@@ -114,7 +130,7 @@ impl LongHighs {
         r: &mut TimingResult,
     ) {
         lv.scale_swings(r);
-        if scale.hyst >= NOISE_HYST {
+        if scale.hyst >= NOISE_HYST || self.varies(r) {
             return;
         }
         if self.longest >= NOISE_LONGEST
@@ -141,7 +157,6 @@ impl LongHighs {
         if r.no_period.is_none()
             && u64::from(r.rise.count) * 4 < u64::from(r.rising) * 3
             && n * squares - square > square / even
-            && !(self.jumps <= 1 && equal(r.high, r.low))
         {
             r.no_period = Some(NoPeriod::Uneven {
                 high_alike: alike(r.high, self.shortest[1]),

@@ -16,6 +16,9 @@ pub use levels::*;
 
 mod cold;
 use cold::PairMid;
+/// The parts between the edges, counted per edge.
+mod long_highs;
+use long_highs::{LongHighs, square};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TimingResult {
@@ -272,9 +275,10 @@ fn toward(rising: bool, v: i16) -> i16 {
 pub enum NoPeriod {
     /// Cycles are missing between them (`PairEdges::missed`).
     Missed(MissedCycles),
-    /// They are uneven, and not because the frequency varies (`LongHighs::judge_edges`). Noise adds to both widths: the duty holds. A
-    /// signal at times too small for hyst loses cycles in one part: the other widths are alike, and
-    /// when the high or the low widths alone hold such parts, these are dropped: no width, no duty.
+    /// They are uneven, and not because the frequency varies (`LongHighs::judge_edges`). Noise adds
+    /// to both widths: the duty holds. A signal at times too small for hyst loses cycles in one
+    /// part: the other widths are alike, and when the high or the low widths alone hold such parts,
+    /// these are dropped: no width, no duty.
     Uneven { high_alike: bool, low_alike: bool },
 }
 
@@ -339,74 +343,6 @@ impl PairEdges {
         if !crossed && state.is_some() {
             self.lost |= self.open > 0;
             self.open = 0;
-        }
-    }
-}
-
-/// The high parts longer than 1 / `NOISE_WIDTH` of the longest one so far, and the times of their
-/// rising edges. Noise larger than hyst crosses mid several times at a slow edge: the parts between
-/// these crossings are short, the one of each cycle is long.
-#[derive(Clone, Copy, Debug, Default)]
-struct LongHighs {
-    longest: i32,
-    count: u32,
-    first: i32,
-    last: i32,
-    /// Sum of the squares of the times between these edges.
-    squares: u64,
-    /// The high time of the record up to `first` and up to `last`, short parts included.
-    high_to_first: i32,
-    high_to_last: i32,
-    /// The shortest low [0] and high [1] part of the record (1/256 steps).
-    shortest: [i32; 2],
-    /// The part before the last edge, and the jumps from one part to the next (`LongHighs::follow`).
-    part: i32,
-    jumps: u32,
-}
-
-/// See `LongHighs`. With 4 a noisy square of a few codes loses right periods: single samples that
-/// noise takes to the other side split its high parts into halves and quarters.
-const NOISE_WIDTH: i32 = 6;
-
-/// The square of a time in a record (< 2^24): the squares of all times between its edges add up to
-/// less than 2^48.
-#[inline(always)]
-fn square(t: i32) -> u64 {
-    (i64::from(t) * i64::from(t)) as u64
-}
-
-impl LongHighs {
-    /// The part of `width` follows `part`: a jump when one is more than 15 / 8 of the other. The
-    /// first part of a record is one. The products stay below 2^24 x 15: they fit i32.
-    /// Derived: a missed cycle takes the time of three parts, so one part is 3 times its neighbours
-    /// or two are twice as long; 15 / 8 leaves room for the error of the edges. The parts of a sine
-    /// whose frequency varies by up to 50 % of its mean over nine cycles stay below that.
-    #[inline(always)]
-    fn follow(&mut self, width: i32) {
-        let (a, b) = (width.min(self.part), width.max(self.part));
-        self.jumps += u32::from(b * 8 > a * 15);
-        self.part = width;
-    }
-
-    /// The high part of `width` that begins at `rise`, after the time `high` of all high parts
-    /// before it (1/256 steps); once per falling edge.
-    #[inline(always)]
-    fn add(&mut self, rise: i32, width: i32, high: i32) {
-        // 0 with a part so long that all before it were short ones: it counts itself, below
-        let count = if width > self.longest * NOISE_WIDTH { 0 } else { self.count };
-        self.longest = self.longest.max(width);
-        self.shortest[1] = self.shortest[1].min(width);
-        if width * NOISE_WIDTH > self.longest {
-            if count == 0 {
-                self.first = rise;
-                self.high_to_first = high;
-                self.squares = 0;
-            } else {
-                self.squares += square(rise - self.last);
-            }
-            self.last = rise;
-            self.high_to_last = high;
-            self.count = count + 1;
         }
     }
 }
@@ -1268,16 +1204,24 @@ mod tests {
         assert!(wrong.is_empty() && right > 0, "wrong {wrong:?}, right {right}");
     }
 
-    /// Sines whose frequency varies by `deviation` of its mean over nine cycles: what `time` shows
-    /// for the period and the widths, where a value is missing or more than 2 % of the period off.
+    /// The timing of the 4000 plain samples `f`.
+    fn plain_timing(f: &dyn Fn(f64) -> f64) -> TimingResult {
+        let x: Vec<i8> = (0..4000).map(|n| f(f64::from(n)) as i8).collect();
+        measure(&x).1.unwrap()
+    }
+
+    /// Sines whose frequency varies by `deviation` of its mean over `cycles` cycles: what `time`
+    /// shows for the period and the widths, where a value is missing or more than 2 % of the period
+    /// off. The cases are (deviation, cycles, codes, period).
     fn varying_frequency_missed(
         time: impl Fn(&dyn Fn(f64) -> f64) -> TimingResult,
-        cases: &[(f64, f64, f64)],
+        cases: &[(f64, f64, f64, f64)],
     ) -> Vec<String> {
         let mut missed = Vec::new();
-        for &(deviation, codes, period) in cases {
+        for &(deviation, cycles, codes, period) in cases {
             let wave = |t: f64, period: f64| (2.0 * PI * t / period).sin();
-            let turns = |t: f64| t / period + deviation * 9.0 / (2.0 * PI) * wave(t, 9.0 * period);
+            let swing = deviation * cycles / (2.0 * PI);
+            let turns = |t: f64| t / period + swing * wave(t, cycles * period);
             let t = time(&|t| (codes * (2.0 * PI * turns(t)).sin()).round());
             let steps = |widths: Option<Sums>| Some(widths?.mean()? as f64 / SUB as f64);
             let got = [shown(&t), steps(t.high_widths()), steps(t.low_widths())];
@@ -1286,7 +1230,7 @@ mod tests {
                 got.is_some_and(|x| (x - want).abs() <= 0.02 * period)
             };
             if !got.iter().zip(want).all(right) {
-                missed.push(format!("{deviation} {codes} {period}: {got:.1?}"));
+                missed.push(format!("{deviation} {cycles} {codes} {period}: {got:.1?}"));
             }
         }
         missed
@@ -1294,20 +1238,37 @@ mod tests {
 
     #[test]
     fn sine_of_varying_frequency_shows_its_mean_period_and_widths() {
-        let cases = [(0.5, 8.0, 4.3), (0.5, 20.0, 5.7), (0.5, 60.0, 5.7)];
-        let missed = varying_frequency_missed(
-            |f| {
-                let x: Vec<i8> = (0..4000).map(|n| f(f64::from(n)) as i8).collect();
-                measure(&x).1.unwrap()
-            },
-            &cases,
-        );
+        let cases = [
+            (0.5, 9.0, 8.0, 4.3),
+            (0.5, 9.0, 20.0, 5.7),
+            (0.5, 9.0, 60.0, 5.7),
+            (0.8, 30.0, 20.0, 6.7),
+            (0.8, 30.0, 60.0, 11.1),
+        ];
+        let missed = varying_frequency_missed(plain_timing, &cases);
         assert!(missed.is_empty(), "{missed:?}");
+    }
+
+    /// At 2.3 steps per cycle on average the shortest cycles have less than two samples.
+    #[test]
+    fn sine_of_varying_frequency_with_too_few_samples_shows_no_wrong_period() {
+        for (deviation, cycles) in [(0.6, 20.0), (0.8, 30.0)] {
+            let swing = deviation * cycles / (2.0 * PI);
+            let turns = |t: f64| t / 2.3 + swing * (2.0 * PI * t / (cycles * 2.3)).sin();
+            let t = plain_timing(&|t| (20.0 * (2.0 * PI * turns(t)).sin()).round());
+            assert_eq!((shown(&t), t.high_widths().and_then(|w| w.mean())), (None, None));
+        }
     }
 
     #[test]
     fn sine_of_varying_frequency_shows_its_mean_period_and_widths_from_peak_pairs() {
-        let cases = [(0.3, 8.0, 15.0), (0.3, 20.0, 17.0), (0.5, 8.0, 15.0), (0.5, 60.0, 17.0)];
+        let cases = [
+            (0.3, 9.0, 8.0, 15.0),
+            (0.3, 9.0, 20.0, 17.0),
+            (0.5, 9.0, 8.0, 15.0),
+            (0.5, 9.0, 60.0, 17.0),
+            (0.8, 30.0, 20.0, 16.7),
+        ];
         let missed = varying_frequency_missed(|f| peak_record(4000, f).1, &cases);
         assert!(missed.is_empty(), "{missed:?}");
     }
