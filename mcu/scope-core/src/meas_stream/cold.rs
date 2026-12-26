@@ -57,6 +57,14 @@ fn alike(widths: Sums, shortest: i32) -> bool {
 fn stretch(widths: Sums, shortest: i32) -> i32 {
     widths.sum as i32 * 100 / (shortest * widths.count as i32).max(1)
 }
+
+/// The mean widths differ by at most 1 / 32 of their sum: each is within 1.6 % of the period from
+/// its half. The products stay below 2^24 x 2^16 x 32: they fit i64.
+fn equal(high: Sums, low: Sums) -> bool {
+    let (h, l) = (high.sum * i64::from(low.count), low.sum * i64::from(high.count));
+    (h - l).abs() * 32 <= h + l
+}
+
 /// One kind of width alone holds missed cycles when its `stretch` is above that of the other kind
 /// by more than this, which moves a duty of 50 % by 2.2 % or more, and the other one is at most
 /// `CLEAN_STRETCH`: above it noise makes the short parts, and it adds to both kinds. Fitted, both:
@@ -83,7 +91,23 @@ impl Thresholds {
     }
 }
 
+/// The shortest cycle (1/256 steps) of a record whose uneven times may come from its frequency.
+/// Derived: with less than two samples per cycle the samples of a sine show a lower frequency; when
+/// the frequency varies, their parts still change smoothly, down to a cycle of two steps and up
+/// again. 1/16 step: the error of the edges (with 1/32 some of them pass). Not seen: a mean cycle
+/// of exactly two or three steps whose shortest cycles the samples miss each time.
+const SHORTEST_CYCLE: i32 = 2 * SUB32 + SUB32 / 16;
+
 impl LongHighs {
+    /// The parts are uneven because the frequency varies: none jumps (`follow`), high and low ones
+    /// are equal on average, and the samples resolve the shortest cycle. Every edge of `r` counts
+    /// then, however short its part is: mean period and widths are right.
+    fn varies(&self, r: &TimingResult) -> bool {
+        self.jumps <= 1
+            && self.shortest[1] > SHORTEST_CYCLE - self.shortest[0]
+            && equal(r.high, r.low)
+    }
+
     /// Counts the rising edges of the long high parts only, when `r` holds edges made by noise:
     /// there are short high parts, and they do not swing from 10 % to 90 % as those of a pulse
     /// train do (one swing more than long parts is the high part the record ends in).
@@ -93,7 +117,8 @@ impl LongHighs {
     /// `lv` = the levels `r` was timed with: its rise and fall times are scaled first.
     /// Then judges the times between the edges that count, `squares` = the sum of the squares of
     /// those between all edges: `NoPeriod::Uneven`, and drops the widths that alone hold missed
-    /// cycles.
+    /// cycles. The times of a frequency that varies are kept as they are (`varies`): its short high
+    /// parts are cycles, not noise.
     // Use: once per record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
@@ -105,7 +130,7 @@ impl LongHighs {
         r: &mut TimingResult,
     ) {
         lv.scale_swings(r);
-        if scale.hyst >= NOISE_HYST {
+        if scale.hyst >= NOISE_HYST || self.varies(r) {
             return;
         }
         if self.longest >= NOISE_LONGEST

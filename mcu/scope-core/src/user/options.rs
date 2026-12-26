@@ -2,8 +2,9 @@
 //! index.
 
 use super::values::{COUPLING_AC, OPTION_ON};
-use super::{Setting, UserSettings};
+use super::{Probe, Setting, UserSettings};
 use crate::acq::TrigKind;
+use crate::measure::{self, LevelUnit};
 
 /// Save > File > Type, in the order of its options.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -62,5 +63,28 @@ impl UserSettings {
     /// The Cursor menu has a line to move (Type is not None).
     pub fn cursor_type_on(&self) -> bool {
         self.get(Setting::CursorType) != CURSOR_NONE
+    }
+
+    /// The unit of the Source's levels in the readouts.
+    pub fn level_unit(&self) -> LevelUnit {
+        match self.measure_source() {
+            measure::Source::Math => self.math_level_unit(),
+            measure::Source::Channel(ch) => LevelUnit::Probe(self.probe(ch.index())),
+        }
+    }
+
+    /// The unit of the Math values, which count at the probe tip: AxB by the two probes, a low-pass
+    /// that of its channel, A+B and A-B amperes with two current probes.
+    pub fn math_level_unit(&self) -> LevelUnit {
+        use crate::chan_math::Op;
+        let amp = [self.probe(0).amp(), self.probe(1).amp()];
+        let amp = match (crate::chan_math::op_of(self.math()), amp) {
+            (Some(Op::Mul), [false, false]) => return LevelUnit::SquareVolt,
+            (Some(Op::Mul), [true, true]) => return LevelUnit::SquareAmpere,
+            (Some(Op::Mul), _) => return LevelUnit::Watt,
+            (Some(Op::Lpf1), [a, _]) | (Some(Op::Lpf2), [_, a]) => a,
+            (_, [a, b]) => a && b,
+        };
+        LevelUnit::Probe(if amp { Probe::A1 } else { Probe::X1 })
     }
 }

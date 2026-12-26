@@ -671,6 +671,38 @@ mod tests {
                 assert_eq!(item.option_of(&f), o, "{item:?} {o}");
             }
         }
+        // from a base with no field at its default, an item changes its own field only: the rest
+        // reads back as it was (Mode writes the average weight with it: judged by its option)
+        let odd = Fft {
+            on: true,
+            source: Source::Ch2,
+            window: Window::FlatTop,
+            mode: Mode::MaxHold,
+            zoom: 2,
+            unit: Unit::Linear,
+            size: Size::K16,
+            marker: true,
+            peaks: true,
+            avg_k: 3,
+            start_bin: 77,
+            ref_code: 1234,
+            gain: 5555,
+        };
+        for item in MenuItem::ALL {
+            for o in 0..item.options() {
+                let f = item.with_option(odd, o);
+                for other in MenuItem::ALL.into_iter().filter(|&i| i != item) {
+                    assert_eq!(
+                        other.option_of(&f),
+                        other.option_of(&odd),
+                        "{item:?} {o} {other:?}"
+                    );
+                }
+                if item != MenuItem::Mode {
+                    assert_eq!(item.with_option(f, item.option_of(&odd)), odd, "{item:?} {o}");
+                }
+            }
+        }
         let f = MenuItem::Window.with_option(base, 2);
         assert_eq!((f.window, f.on, f.zoom, f.unit), (Window::FlatTop, false, 0, Unit::Db));
         assert_eq!(MenuItem::Zoom.with_option(base, 9).zoom, 3, "clamped to x8");

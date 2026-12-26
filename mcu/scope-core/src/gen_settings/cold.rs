@@ -273,6 +273,11 @@ impl GenSettings {
     /// The edit of the levels that made these settings out of `follow` (what the limits make of the
     /// point's), made on `end`: a new Offset keeps the amplitude, a new amplitude the centre, a new
     /// High or Low the other level.
+    ///
+    /// Only the levels before (`follow`) and after (`self`) are compared, not the messages: from
+    /// the point's (1511, -1511), Ampl 2000 with Offset 511 in one message and Low -489 alone both
+    /// end at (1511, -489), but Low alone must give (2500, -489); no comparison of levels tells
+    /// them apart, so Low alone is given back as the pair is (a known limit).
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn edit_levels(&self, follow: &GenSettings, end: &mut GenSettings) {
         let mut by_ampl = *follow;

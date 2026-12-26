@@ -1511,6 +1511,13 @@ mod tests {
         for (n, short, len, lo, hi) in CUT_ROWS {
             let a = acqs[n];
             assert!(a.derive().deep() && !a.roll(crate::acq::Sweep::Normal, false), "{a:?}");
+            // the register columns map to the written range as the rows say (sample_dom,
+            // saturation)
+            assert_eq!(
+                crate::window::written_until(&a, len, short),
+                (lo, hi),
+                "{a:?} {len} {short}"
+            );
             let valid = (hi.clamp(0, a.depth.samples() as i32) - lo.clamp(0, hi.max(0))) as u32;
             let complete = (lo, hi) == (0, a.depth.samples() as i32);
             for size in FFTS {
@@ -1774,11 +1781,21 @@ mod tests {
                 })
                 .collect();
             assert_eq!(starts, vec![0; size.reads() as usize], "{a:?} {size:?}");
+            // every row measures, by pops or (the FFT lane is the measured one) by the replay of
+            // its FFT input codes; neither reaches the record's last sample
+            let mut measured = 0;
             for s in seen {
-                if let Step::Pop { purpose: Purpose::Measure, first, count, .. } = s {
-                    assert!(first + u32::from(count) < depth.samples(), "{a:?} {s:?}");
-                }
+                let end = match s {
+                    Step::Pop { purpose: Purpose::Measure, first, count, .. } => {
+                        first + u32::from(count)
+                    }
+                    Step::Replay { first, count, .. } => u32::from(first) + u32::from(count),
+                    _ => continue,
+                };
+                measured += 1;
+                assert!(end < depth.samples(), "{a:?} {s:?}");
             }
+            assert!(measured > 0, "{a:?} {size:?}: no measure step");
         }
     }
 

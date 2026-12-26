@@ -52,6 +52,8 @@ pub struct Probe(u8); // < PROBE_FACTOR.len(): `of_option` is the only way in
 impl Probe {
     pub const X1: Probe = Probe::of_option(0);
     pub const X10: Probe = Probe::of_option(1);
+    /// The current probe of factor 1 (1 V/A).
+    pub const A1: Probe = Probe::of_option(5);
 
     /// The probe of menu PROBE option `opt` (`PROBE_FACTOR` order); past the end = the last one.
     pub const fn of_option(opt: u8) -> Probe {
@@ -74,6 +76,8 @@ impl Probe {
         self.unit() == ProbeUnit::A
     }
 }
+
+const _: () = assert!(PROBE_FACTOR[Probe::A1.0 as usize] == 1 && Probe::A1.0 >= PROBE_AMP_FIRST);
 
 /// Menu-visible settings; the value is the option index of the item that shows it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -186,7 +190,7 @@ const fn put_decode(values: &mut [u8; SETTINGS], d: Option<PackedOptions>) {
 /// The menu values a record stored with fewer values gets for the rest: the power-on ones in saved form, the decode
 /// options marked as not stored (`UserSettings::load_decode` keeps the ones in force then).
 pub fn appended_values() -> [u8; SETTINGS] {
-    let mut values = saved_form(UserSettings::new().values());
+    let mut values = saved_form(UserSettings::default().values());
     put_decode(&mut values, None);
     values
 }
@@ -297,6 +301,9 @@ pub struct LaneTaken {
 }
 
 impl Default for UserSettings {
+    /// `new` out of line, for the callers that run at start or on a menu action only: one copy
+    /// instead of one per caller. `reset` keeps the inline `new`.
+    #[inline(never)]
     fn default() -> Self {
         Self::new()
     }
@@ -341,21 +348,6 @@ impl UserSettings {
     pub fn measure_source(&self) -> measure::Source {
         ChannelId::from_index(self.get(Setting::MeasureSource) as usize)
             .map_or(measure::Source::Math, measure::Source::Channel)
-    }
-
-    /// The probe the readout applies to the Source's levels: the channel's menu probe; factor 1 for
-    /// Math (its unit is at the probe tip already, `math_unit`), in A when both channels have a
-    /// current probe (the Math label's rule).
-    pub fn measure_probe(&self) -> Probe {
-        match self.measure_source() {
-            measure::Source::Math => {
-                let both_amp =
-                    self.get(Setting::Ch1Probe).min(self.get(Setting::Ch2Probe)) >= PROBE_AMP_FIRST;
-                // 1000 mV/A: factor 1, unit A
-                Probe::of_option(if both_amp { PROBE_FACTOR.len() as u8 - 1 } else { 0 })
-            }
-            measure::Source::Channel(ch) => self.probe(ch.index()),
-        }
     }
 
     /// The unit of the Math item (1 div, at the probe tip) over `setup`; None = Math Off.
@@ -716,23 +708,6 @@ mod probe_tests {
         u.values[Setting::Ch2Probe as usize] = 200; // a corrupt record value reads as the last option
         assert_eq!(u.probe(1).factor(), 1);
     }
-
-    /// Math of two current-probe channels is in amperes (its micro-unit count is at the probe tip
-    /// already), so the readout's probe for a Math source carries the unit A with factor 1.
-    #[test]
-    fn math_of_current_probes_reads_in_amperes() {
-        let mut u = UserSettings::new();
-        u.set(Setting::MeasureSource, MEASURE_SOURCE_MATH);
-        u.set_math(1);
-        assert_eq!(u.measure_probe().unit().text(), "V", "voltage probes");
-        for ch in [Setting::Ch1Probe, Setting::Ch2Probe] {
-            u.set(ch, 2);
-        }
-        let p = u.measure_probe();
-        assert_eq!((p.factor(), p.unit().text()), (1, "A"), "both channels current probes");
-        u.set(Setting::Ch2Probe, 0);
-        assert_eq!(u.measure_probe().unit().text(), "V", "mixed: the label's rule (both)");
-    }
 }
 
 #[cfg(test)]
@@ -799,6 +774,29 @@ mod tests {
     use super::*;
     use crate::acq::TrigKind;
     use crate::decode::menu::{DecodeItem, Protocol};
+
+    /// The unit of the Math levels per op and probe pair (option 0 = 1X, 5 = 1 V/A).
+    #[test]
+    fn math_level_unit_follows_the_op_and_both_probes() {
+        let unit = |op, probes: [u8; 2]| {
+            let mut u = UserSettings::new();
+            u.set(Setting::Ch1Probe, probes[0]);
+            u.set(Setting::Ch2Probe, probes[1]);
+            u.set(Setting::MeasureSource, MEASURE_SOURCE_MATH);
+            u.set_math(op);
+            assert_eq!(u.level_unit(), u.math_level_unit());
+            u.level_unit().text()
+        };
+        for (op, want) in [
+            (1, ["V", "V", "V", "A"]),
+            (2, ["V", "V", "V", "A"]),
+            (3, ["V^2", "W", "W", "A^2"]),
+            (4, ["V", "V", "A", "A"]),
+            (5, ["V", "A", "V", "A"]),
+        ] {
+            assert_eq!([[0, 0], [0, 5], [5, 0], [5, 5]].map(|p| unit(op, p)), want, "op {op}");
+        }
+    }
 
     /// No options word a menu or a record sets is the "not stored" word: every u16 through
     /// `unpack` and `set_decode` is stored (Parity index 3 reads as the last option, so `pack`
@@ -986,6 +984,11 @@ mod exclusion_tests {
             assert!(!k64 || u.math() == 0, "{at}: 64K with Math on");
             assert!(!k64 || on[0] != on[1], "{at}: 64K with channels {on:?}");
             assert_eq!(choices(&u.values()).depth, u.choices().depth, "{at}");
+            assert!(!k64 || !u.choices().mode.is_peak(), "{at}: 64K with Peak");
+            // the Setup that runs gets the stored length: 64K exactly when it is stored
+            let mut run = crate::setup::Setup::default();
+            values::put_choices(&mut run, &u.acq_choices());
+            assert_eq!(run.depth == crate::acq::Depth::K64, k64, "{at}: depth {:?}", run.depth);
         });
     }
 

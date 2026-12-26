@@ -124,6 +124,17 @@ pub fn chrome3(
     chrome(w, v, base_exp, unit, 3).map(drop)
 }
 
+/// `chrome` with `scope_core::numfmt::Cut::raise`: 888 m with 3 digits is "0.88".
+pub(crate) fn chrome_raised(
+    w: &mut crate::text::Text24,
+    v: i64,
+    base_exp: i32,
+    unit: &str,
+    digits: u8,
+) -> core::fmt::Result {
+    chrome_cut(w, v, base_exp, unit, digits, true).map(drop)
+}
+
 /// `chrome` with 4 significant digits: the live trigger delay ("0.000s" / "500.0μs").
 pub(crate) fn look_eng4(
     w: &mut crate::text::Text24,
@@ -144,17 +155,29 @@ fn chrome(
     unit: &str,
     digits: u8,
 ) -> Result<usize, core::fmt::Error> {
+    chrome_cut(w, v, base_exp, unit, digits, false)
+}
+
+/// `chrome` with or without `scope_core::numfmt::Cut::raise`.
+fn chrome_cut(
+    w: &mut crate::text::Text24,
+    v: i64,
+    base_exp: i32,
+    unit: &str,
+    digits: u8,
+    raise: bool,
+) -> Result<usize, core::fmt::Error> {
     use crate::text::{SiStyle, si_number};
     use core::fmt::Write;
     use scope_core::numfmt::Cut;
     const fn chrome(hi: i8) -> SiStyle {
-        let cut = Cut { digits: 0, round: false, full_int: None, lo: -4, hi };
+        let cut = Cut { digits: 0, round: false, full_int: None, lo: -4, hi, raise: false };
         SiStyle::new(cut, &crate::main_chrome::CHROME_PREFIX, crate::main_chrome::CHROME_ZERO)
     }
     const SECONDS: SiStyle = chrome(0);
     const OTHER: SiStyle = chrome(3);
     let style = if unit == "s" { SECONDS } else { OTHER };
-    let prefix = si_number(w, v, base_exp, &style.with_digits(digits))?;
+    let prefix = si_number(w, v, base_exp, &style.with_digits(digits).with_raise(raise))?;
     let number_len = w.as_str().len();
     w.write_str(prefix)?;
     w.write_str(unit)?;

@@ -53,13 +53,13 @@ fn a_running_log_is_cut_to_its_rows() {
     for how in [End::Restart, End::PowerOff] {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
-        let probe = h.s.acq.app.settings().measure_probe();
+        let unit = h.s.acq.app.settings().level_unit();
         h.s.files
             .log
             .start(
                 "LOG1.CSV",
                 0,
-                LogSource::Scope { mask: 1, ch: scope_core::measure::Source::CH1, probe },
+                LogSource::Scope { mask: 1, ch: scope_core::measure::Source::CH1, unit },
                 ms,
             )
             .unwrap();
@@ -80,9 +80,9 @@ fn a_log_holds_a_row_per_second() {
     for types in 1..=scope_core::user::SHOWN_MAX {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
-        let probe = h.s.acq.app.settings().measure_probe();
+        let unit = h.s.acq.app.settings().level_unit();
         let mask = (1u16 << types) - 1;
-        let source = LogSource::Scope { mask, ch: scope_core::measure::Source::CH1, probe };
+        let source = LogSource::Scope { mask, ch: scope_core::measure::Source::CH1, unit };
         h.s.files.log.start("LOG1.CSV", 0, source, ms).unwrap();
         h.passes(14_500 / super::host_harness::PASS_MS);
         assert!(h.s.files.log.logging(), "{types} types: the log runs");
@@ -132,8 +132,8 @@ fn no_file_is_made_after_the_power_off() {
 fn a_log_a_picture_and_a_settings_save_run_side_by_side() {
     let mut h = Harness::boot(drive_with(&[]));
     let ms = h.ms;
-    let probe = h.s.acq.app.settings().measure_probe();
-    let source = LogSource::Scope { mask: 1, ch: scope_core::measure::Source::CH1, probe };
+    let unit = h.s.acq.app.settings().level_unit();
+    let source = LogSource::Scope { mask: 1, ch: scope_core::measure::Source::CH1, unit };
     h.s.files.log.start("LOG1.CSV", 0, source, ms).unwrap();
     h.passes(1);
     assert!(h.s.files.exports.shot.request(0, h.s.acq.acquire.readout()));

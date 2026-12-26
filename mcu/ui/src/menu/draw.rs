@@ -360,7 +360,7 @@ pub(crate) fn panel_text(act: Act) -> &'static str {
 pub fn reference(f: &mut Frame) {
     crate::main_screen::reference(f);
     let mut m = Menu::new();
-    let mut u = UserSettings::new();
+    let mut u = UserSettings::default();
     m.key(&mut u, 0, Key::Ch1, 0);
     draw(f, &view(&m, &u, 0));
 }

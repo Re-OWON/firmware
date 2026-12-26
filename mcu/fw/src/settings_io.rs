@@ -29,7 +29,7 @@ pub const MIN_INTERVAL_MS: u32 = 60_000;
 
 /// Defaults = Default Setting (the power-on state): Setup::default() + the menu's power-on values.
 pub fn defaults() -> State {
-    let u = ui::menu::UserSettings::new();
+    let u = ui::menu::UserSettings::default();
     State { setup: Setup::default(), menu: u.values(), measures: u.measures() }
 }
 
@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn a_change_is_noted_once_and_a_replaced_content_is_noted_again() {
-        let mut app = App::new(Setup::default(), ui::menu::UserSettings::new());
+        let mut app = App::new(Setup::default(), ui::menu::UserSettings::default());
         let mut saver = Saver::new();
         saver.follow(&mut app, 5);
         let start = saver.saved.current;

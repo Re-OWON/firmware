@@ -22,13 +22,24 @@ pub(crate) const LEVEL_SPAN_CODES: usize = 8;
 pub struct LevelHistogram {
     pub(super) hist: [u16; 256],
     pub(super) n: u32,
-    /// The generator-tone bin of the same pops (tone.rs; None = no tone asked for this read).
-    tone: Option<crate::tone::Acc>,
+    extra: Extra,
+}
+
+/// What a read sums beside the histogram.
+#[derive(Clone, Copy, Debug)]
+enum Extra {
+    /// A channel without a tone.
+    None,
+    /// The generator-tone bin of the same pops (tone.rs).
+    Tone(crate::tone::Acc),
+    /// The Math stream: what the clip to the code span took off the sum and the sum of squares
+    /// (`chan_math::pop_excess`).
+    Math { sum: i32, sq: u64 },
 }
 
 impl Default for LevelHistogram {
     fn default() -> Self {
-        LevelHistogram { hist: [0; 256], n: 0, tone: None }
+        LevelHistogram { hist: [0; 256], n: 0, extra: Extra::None }
     }
 }
 
@@ -58,7 +69,8 @@ pub struct SignalLevels {
     pub top: i8,
     pub base: i8,
     /// Sum and sum of squares of the codes (exact; mean / RMS vs any ground code via `mean_milli`
-    /// / `rms_milli`).
+    /// / `rms_milli`). Of the Math stream: of the codes before the clip, within
+    /// `chan_math::pop_excess`.
     pub sum: i64,
     pub sq: u64,
     /// The generator-tone bin of this read (tone.rs; None = no tone or too few periods).
@@ -103,12 +115,29 @@ impl LevelHistogram {
 
     /// Levels that also correlate their pops with the tone `cfg` (None = plain Levels).
     pub fn with_tone(cfg: Option<crate::tone::Cfg>) -> LevelHistogram {
-        LevelHistogram { tone: cfg.map(crate::tone::Acc::new), ..LevelHistogram::default() }
+        let extra = cfg.map_or(Extra::None, |c| Extra::Tone(crate::tone::Acc::new(c)));
+        LevelHistogram { extra, ..LevelHistogram::default() }
+    }
+
+    /// The levels of the Math stream (`chan_math::PairStream::lane_b_pops`): mean and RMS are those
+    /// of the unclipped codes, the extremes stay in the code span.
+    pub fn of_math() -> LevelHistogram {
+        LevelHistogram { extra: Extra::Math { sum: 0, sq: 0 }, ..LevelHistogram::default() }
     }
 
     pub fn add(&mut self, pops: &[u16]) {
-        if let Some(t) = &mut self.tone {
-            t.add(pops);
+        match &mut self.extra {
+            Extra::None => {}
+            Extra::Tone(t) => t.add(pops),
+            Extra::Math { sum, sq } => {
+                for &p in pops.iter().filter(|&&p| p > 0xFF) {
+                    // |codes| <= 1648, MAX_N pops: `sum` stays below 2^27; (c + e)^2 - c^2 = e (e +
+                    // 2 c)
+                    let (c, e) = (i32::from(code(p)), crate::chan_math::pop_excess(p));
+                    *sum += e;
+                    *sq += u64::from((e * (e + 2 * c)) as u32);
+                }
+            }
         }
         for &p in pops {
             let i = (p as u8 ^ 0x80) as usize;
@@ -178,6 +207,14 @@ impl LevelHistogram {
             sum += i64::from(i32::from(h) * c);
             sq += u64::from(h) * (c * c) as u64;
         }
+        let tone = match &self.extra {
+            Extra::None => None,
+            Extra::Tone(t) => t.finish(sum as i32 as f32 / self.n as f32),
+            Extra::Math { sum: over, sq: over_sq } => {
+                (sum, sq) = (sum + i64::from(*over), sq + over_sq);
+                None
+            }
+        };
         Some(SignalLevels {
             n: self.n,
             min: at(lo),
@@ -186,7 +223,7 @@ impl LevelHistogram {
             base: at(base),
             sum,
             sq,
-            tone: self.tone.and_then(|t| t.finish(sum as i32 as f32 / self.n as f32)),
+            tone,
         })
     }
 }

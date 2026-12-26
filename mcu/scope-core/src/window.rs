@@ -913,6 +913,9 @@ mod tests {
             for h in [lo, 0, hi] {
                 inside(Window::at(&a, h));
                 inside(Window::of(&a).panned(&a, h));
+                // a split window places the range's ends too (the setting carries the split)
+                let split = Acq { split: Window::split_for(&a, h), ..a };
+                inside(Window::at(&split, h));
             }
         }
     }

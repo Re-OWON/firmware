@@ -99,7 +99,7 @@ impl Pending {
             ops: [Op::SelfCal; PENDING],
             len: 0,
             reset: false,
-            settings: UserSettings::new(),
+            settings: UserSettings::default(),
             user: Setup::default(),
             gen: GenSettings::default(),
             set_by: SetByMessage::default(),
@@ -278,6 +278,8 @@ pub struct Facts<'a> {
     pub record_stopped: bool,
     /// The held decode job (fw AcqState::decode), read by `:DECode:DATA?` / `:DECode:COUNt?`.
     pub decode: &'a scope_core::decode::job::DecodeJob,
+    /// The Math measure result of the shown record (`:MEASurement:MATH`); None = no such run.
+    pub math: Option<&'a fpgamap::take_run::RunMeas>,
 }
 
 /// The facts of a run, read on demand: every call of a run gives the same sample, so a message sees
@@ -341,6 +343,7 @@ impl Facts<'static> {
             record_gen: 0,
             record_stopped: false,
             decode: &NO_DECODE,
+            math: None,
         }
     }
 }

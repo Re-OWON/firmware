@@ -293,7 +293,7 @@ fn trend_follows_the_lowest_chosen_kind_and_its_range() {
     let mut tr = settings(1 << 11 | 1 << 2 | 1, 0, 0);
     tr.set_trend(true);
     let mut h = trend_hold();
-    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(1_499_500))]), &tr, true);
+    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(1_499_500))]), &tr, &setup(true, true), true);
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
         [1500],
@@ -303,6 +303,7 @@ fn trend_follows_the_lowest_chosen_kind_and_its_range() {
         &mut h,
         &freq_stats(&[Some(Value::MilliHz(1_499_500)), Some(Value::MilliHz(3_000_000))]),
         &tr,
+        &setup(true, true),
         true,
     );
     assert_eq!(
@@ -314,6 +315,7 @@ fn trend_follows_the_lowest_chosen_kind_and_its_range() {
         &mut h,
         &freq_stats(&[Some(Value::MilliHz(1_499_500)), Some(Value::MilliHz(3_000_000))]),
         &tr,
+        &setup(true, true),
         false,
     );
     assert_eq!(h.trend_points().count(), 2, "no fresh run: no point");
@@ -324,11 +326,17 @@ fn trend_restart_range_and_gating() {
     let mut tr = settings(1, 0, 0);
     let mut h = trend_hold();
     let one = freq_stats(&[Some(Value::MilliHz(2_000_000))]);
-    trend(&mut h, &one, &tr, true);
+    trend(&mut h, &one, &tr, &setup(true, true), true);
     assert_eq!(h.trend_points().count(), 0, "Trend off: untouched");
     tr.set_trend(true);
-    trend(&mut h, &one, &tr, true);
-    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(2_000_000)), None]), &tr, true);
+    trend(&mut h, &one, &tr, &setup(true, true), true);
+    trend(
+        &mut h,
+        &freq_stats(&[Some(Value::MilliHz(2_000_000)), None]),
+        &tr,
+        &setup(true, true),
+        true,
+    );
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
         [2000],
@@ -339,7 +347,7 @@ fn trend_restart_range_and_gating() {
     let mut all = [None; Kind::COUNT];
     all[Kind::Freq.index()] = Some(Value::MilliHz(5_000_000));
     reset.push(&all);
-    trend(&mut h, &reset, &tr, true);
+    trend(&mut h, &reset, &tr, &setup(true, true), true);
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
         [5000],
@@ -347,7 +355,7 @@ fn trend_restart_range_and_gating() {
     );
     let mut off = trend_hold();
     off.set_trend_owner(false);
-    trend(&mut off, &one, &tr, true);
+    trend(&mut off, &one, &tr, &setup(true, true), true);
     assert_eq!(off.trend_points().count(), 0, "not the Trend owner");
     let mut none = settings(0, 0, 0);
     none.set_trend(true);
@@ -357,7 +365,7 @@ fn trend_restart_range_and_gating() {
         lane.iter().any(|s| *s != EMPTY)
     };
     assert!(drawn(&h), "a range from the statistics: the trace is drawn");
-    trend(&mut h, &reset, &none, true);
+    trend(&mut h, &reset, &none, &setup(true, true), true);
     assert_eq!(h.trend_points().count(), 1, "nothing chosen: no push (the range is cleared)");
     assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [5000], "the point stays");
     assert!(!drawn(&h), "no range: nothing drawn");
@@ -379,7 +387,7 @@ fn a_chosen_kind_without_points_shows_an_empty_lane() {
     let freq = freq_stats(&[Some(Value::MilliHz(2_000_000)), None]);
     assert!(freq.kind(Kind::Freq.index()).min().is_some());
     assert!(freq.kind(Kind::Freq.index()).cur().is_none());
-    trend(&mut h, &freq, &tr, true);
+    trend(&mut h, &freq, &tr, &setup(true, true), true);
     assert!(!trend_drawn(&h), "the points of kind 5 are not drawn on the scale of Freq");
 }
 
@@ -391,9 +399,9 @@ fn a_statistics_reset_empties_the_ring_whatever_is_chosen() {
     none.set_trend(true);
     let mut h = trend_hold();
     let mut stats = freq_stats(&[Some(Value::MilliHz(1_000_000)), Some(Value::MilliHz(2_000_000))]);
-    trend(&mut h, &stats, &tr, true);
+    trend(&mut h, &stats, &tr, &setup(true, true), true);
     assert_eq!(h.trend_points().count(), 1);
-    trend(&mut h, &stats, &none, true);
+    trend(&mut h, &stats, &none, &setup(true, true), true);
     // Setup / Source change: reset while no kind is chosen, two runs before a kind is chosen again
     stats.clear();
     for hz in [3_000_000, 4_000_000] {
@@ -401,7 +409,7 @@ fn a_statistics_reset_empties_the_ring_whatever_is_chosen() {
         all[Kind::Freq.index()] = Some(Value::MilliHz(hz));
         stats.push(&all);
     }
-    trend(&mut h, &stats, &tr, true);
+    trend(&mut h, &stats, &tr, &setup(true, true), true);
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
         [4000],
@@ -507,6 +515,23 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
     assert_eq!(tick(&s, &user, slow, t + 100).0, None);
     assert_eq!(tick(&s, &user, slow, t + 1399), (None, [None, Some(5000)]));
     assert_eq!(tick(&s, &user, slow, t + 1400), (Some(5000), [Some(5000); 2]));
+}
+
+/// Source Math, AxB: a probe going from V to A changes unit and scale of the values, so the shown
+/// ones and the statistics start over at once.
+#[test]
+fn a_probe_change_restarts_the_math_values() {
+    let (s, t) = (setup(true, true), math_take(10));
+    let mut user = settings(MAX, 2, 3);
+    let mut shown = shown();
+    let max = |r: &ReadoutShown| r.meas().of(Source::Math).and_then(|v| v[Kind::Max.index()]);
+    shown.readout(&user, &[None, None], Some(&t), &s, 500, true);
+    assert!(matches!(max(&shown), Some(Value::Product(_))));
+    assert_eq!(shown.stats().kind(Kind::Max.index()).count, 1);
+    user.set(Setting::Ch2Probe, 5);
+    shown.readout(&user, &[None, None], Some(&t), &s, 600, false);
+    assert_eq!(max(&shown), None, "V^2 values are no W");
+    assert_eq!(shown.stats().kind(Kind::Max.index()).count, 0);
 }
 
 /// Two channel updates whose tones give Gain / Phase / Delay (as in `pair_value_from_two_updates`).

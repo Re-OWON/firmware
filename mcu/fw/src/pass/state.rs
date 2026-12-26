@@ -13,7 +13,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
 use files::refs::RefIo;
-use fpgamap::take_run::StepTag;
+use fpgamap::take_run::{RunMeas, StepTag};
 use scope_core::readout::ReadOut;
 use scope_core::take::DeferMode;
 use usb_device::prelude::UsbDevice;
@@ -671,6 +671,14 @@ impl<B: fpgamap::Bus> app::command::Ports for AppPorts<'_, '_, B> {
 }
 
 impl AcqState {
+    /// The Math measure result of the shown record of acquisition `setup`; None = no such run, or a
+    /// console loop hold keeps the engine still.
+    pub(in crate::pass) fn math_take(&self, setup: &scope_core::setup::Setup) -> Option<&RunMeas> {
+        self.take_run
+            .latest_math(Some(setup), self.acquire.engine.record())
+            .filter(|_| !self.loop_hold.held())
+    }
+
     /// The application state and its engine ports; `bus` is the bus the port writes through.
     #[inline]
     pub(crate) fn app_view<'p, B: fpgamap::Bus>(

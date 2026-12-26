@@ -443,7 +443,7 @@ fn zero_marker_tag_ink_inside_the_tab() {
 )]
 fn fresh_chrome_unit_rule() {
     use crate::main_screen::{LiveText, MainView, Pill, TextBlocks, draw, live};
-    use scope_core::{chan_math::Unit, focus::Focus};
+    use scope_core::{chan_math::Unit, focus::Focus, measure::LevelUnit};
     let mut inp = marker_input([0, 0], 0, 25);
     inp.ch[0].vdiv_uv = 1_000_000;
     let mut t = LiveText::new();
@@ -485,11 +485,12 @@ fn fresh_chrome_unit_rule() {
         );
     }
     // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2; two current probes read A^2.
+    const SCALE: Unit = Unit::Product(10_000_000_000_000);
     let mut m = crate::text::Text24::new();
-    crate::main_screen::math_scale_text(&mut m, Unit::Uv2(10_000_000_000_000_000), false).unwrap();
+    crate::main_screen::math_scale_text(&mut m, SCALE, LevelUnit::SquareVolt).unwrap();
     assert_eq!(m.as_str(), "10.0kV^2");
     let mut m = crate::text::Text24::new();
-    crate::main_screen::math_scale_text(&mut m, Unit::Uv2(10_000_000_000_000_000), true).unwrap();
+    crate::main_screen::math_scale_text(&mut m, SCALE, LevelUnit::SquareAmpere).unwrap();
     assert_eq!(m.as_str(), "10.0kA^2");
     // Split of the three bottom-cell texts, and the unit columns drawn in the r1_1-like view are the S face
     use crate::face::{self, FACE_M, FACE_S};
@@ -1063,6 +1064,7 @@ fn focused_hor_cell_tells_the_ets_states_apart() {
 #[test]
 fn live_chrome_uses_the_looks_kilo_glyph() {
     use crate::main_screen::{LiveText, TextBlocks, live};
+    use scope_core::{chan_math::Unit, measure::LevelUnit};
     let mut inp = marker_input([0, 0], 0, 25);
     let mut t = LiveText::new();
     inp.rate_milli_sps = 250_000_000;
@@ -1072,20 +1074,11 @@ fn live_chrome_uses_the_looks_kilo_glyph() {
     inp.rate_milli_sps = 250_000;
     assert_eq!(live(&inp, &mut t, TextBlocks::ALL).sample_rate, "250Sa/s");
     // Math Mul of two 100 V/div lanes (10X probes): 1e16 uV^2 = 10 kV^2; two current probes read A^2.
+    const SCALE: Unit = Unit::Product(10_000_000_000_000);
     let mut m = crate::text::Text24::new();
-    crate::main_screen::math_scale_text(
-        &mut m,
-        scope_core::chan_math::Unit::Uv2(10_000_000_000_000_000),
-        false,
-    )
-    .unwrap();
+    crate::main_screen::math_scale_text(&mut m, SCALE, LevelUnit::SquareVolt).unwrap();
     assert_eq!(m.as_str(), "10.0kV^2");
     let mut m = crate::text::Text24::new();
-    crate::main_screen::math_scale_text(
-        &mut m,
-        scope_core::chan_math::Unit::Uv2(10_000_000_000_000_000),
-        true,
-    )
-    .unwrap();
+    crate::main_screen::math_scale_text(&mut m, SCALE, LevelUnit::SquareAmpere).unwrap();
     assert_eq!(m.as_str(), "10.0kA^2");
 }
