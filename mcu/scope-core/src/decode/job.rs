@@ -1950,55 +1950,54 @@ mod tests {
         assert_eq!(j.live_stats(1200).0, 3, "held decodes do not count");
     }
 
-    /// Host bench (run by hand:
-    /// `cargo test --release --target x86_64-unknown-linux-gnu -p scope-core bench_decode_vs_timing
-    /// -- --ignored
-    /// --nocapture`): per protocol the decode run's feed of an 8192-sample record through
-    /// `DecodeJob::feed` / `feed_pairs` (the fw path: Range add + decoder, 512-pop pieces, the
-    /// Range run and `run_end` outside the timing) against `Timing::add` of the same pops (lane A
-    /// for the two-lane I2C), best of many repeats, >= 50 ms of timed work per side.
-    #[test]
-    #[ignore]
-    fn bench_decode_vs_timing() {
+    /// Samples of one bench record.
+    const BENCH_N: usize = 8192;
+
+    /// The bench record of a one-lane protocol: lane A the levels, lane B high.
+    fn bench_one_lane(lv: &[bool]) -> Vec<[u16; 2]> {
+        lv.iter().map(|&b| [lvl(b), lvl(true)]).collect()
+    }
+
+    /// UART 115200 8N1 at 1 MS/s (8.68 samples per bit): the 4 UART_BYTES back to back as frames
+    /// of 10 bits + 12 idle bits.
+    fn bench_uart() -> Vec<[u16; 2]> {
+        use crate::decode::patterns as pat;
+        let mut bits = vec![true; 20];
+        let mut k = 0;
+        while bits.len() * 868 / 100 < BENCH_N {
+            bits.push(false);
+            bits.extend((0..8).map(|i| pat::UART_BYTES[k % 4] >> i & 1 == 1));
+            bits.push(true);
+            bits.extend([true; 12]);
+            k += 1;
+        }
+        let uart: Vec<bool> = (0..BENCH_N).map(|i| bits[i * 115_200 / 1_000_000]).collect();
+        bench_one_lane(&uart)
+    }
+
+    /// CAN: the decode::patterns frames can_good, can_bad_crc, can_good, can_bad_crc (125 bits,
+    /// 16 samples per bit; the recorded rate = bit rate x 16, as in `cases`), idle high up to
+    /// 8192 samples. Returns the record and its sample rate.
+    fn bench_can() -> (Vec<[u16; 2]>, u32) {
         use crate::decode::patterns::{self as pat, PATTERNS};
-        use crate::meas_stream::{Thresholds, Timing};
-        use std::hint::black_box;
-        use std::time::{Duration, Instant};
-        const N: usize = 8192;
-        let one =
-            |lv: &[bool]| -> Vec<[u16; 2]> { lv.iter().map(|&b| [lvl(b), lvl(true)]).collect() };
-        // UART 115200 8N1 at 1 MS/s (8.68 samples per bit): the 4 UART_BYTES back to back as frames
-        // of 10 bits + 12 idle bits
-        let uart_bits: Vec<bool> = {
-            let mut v = vec![true; 20];
-            let mut k = 0;
-            while v.len() * 868 / 100 < N {
-                v.push(false);
-                v.extend((0..8).map(|i| pat::UART_BYTES[k % 4] >> i & 1 == 1));
-                v.push(true);
-                v.extend([true; 12]);
-                k += 1;
-            }
-            v
-        };
-        let uart: Vec<bool> = (0..N).map(|i| uart_bits[i * 115_200 / 1_000_000]).collect();
-        // CAN: the decode::patterns frames can_good, can_bad_crc, can_good, can_bad_crc (125 bits,
-        // 16 samples per bit; the recorded rate = bit rate x 16, as in `cases`), idle high up to
-        // 8192 samples
-        let can_p: Vec<&pat::Pattern> = ["can_good", "can_bad_crc", "can_good", "can_bad_crc"]
+        let frames: Vec<&pat::Pattern> = ["can_good", "can_bad_crc", "can_good", "can_bad_crc"]
             .iter()
             .map(|n| &PATTERNS[pat::MEANINGS.iter().position(|m| m.name == *n).unwrap()])
             .collect();
-        let mut can: Vec<bool> = can_p
+        let mut can: Vec<bool> = frames
             .iter()
             .flat_map(|p| (0..p.nbits as usize * 16).map(|i| p.level(i / 16)))
             .collect();
-        can.resize(N, true);
-        // I2C at 1 MS/s, 10 samples per half bit: write transfers START, 0xA0 + ACK, two data
-        // bytes + ACK, STOP, as `cases`
+        can.resize(BENCH_N, true);
+        (bench_one_lane(&can), frames[0].bit_rate * 16)
+    }
+
+    /// I2C at 1 MS/s, 10 samples per half bit: write transfers START, 0xA0 + ACK, two data
+    /// bytes + ACK, STOP, as `cases`.
+    fn bench_i2c() -> Vec<[u16; 2]> {
         let mut i2c: Vec<[u16; 2]> = Vec::new();
         let mut d = 0u8;
-        while i2c.len() < N - 600 {
+        while i2c.len() < BENCH_N - 600 {
             let mut t: Vec<[bool; 2]> = vec![[true, true]; 40];
             t.extend([[true, false]; 10]);
             for byte in [0xA0u8, d, !d] {
@@ -2013,83 +2012,115 @@ mod tests {
             i2c.extend(t.iter().map(|&[a, b]| [lvl(a), lvl(b)]));
             d = d.wrapping_add(0x35);
         }
-        i2c.resize(N, [lvl(true), lvl(true)]);
+        i2c.resize(BENCH_N, [lvl(true), lvl(true)]);
+        i2c
+    }
+
+    /// The best (smallest) time of many runs of `f`, until >= 60 ms of timed work.
+    fn bench_best(f: &mut dyn FnMut() -> std::time::Duration) -> std::time::Duration {
+        let (mut tot, mut min) = (std::time::Duration::ZERO, std::time::Duration::MAX);
+        while tot < std::time::Duration::from_millis(60) {
+            let t = f();
+            tot += t;
+            min = min.min(t);
+        }
+        min
+    }
+
+    /// Best time of the decode run's feed of `rec` (as `DecodeJob::feed` / `feed_pairs` get it
+    /// in the fw), and the number of entries the decode made.
+    fn bench_decode(k: Key, rec: &[[u16; 2]]) -> (std::time::Duration, usize) {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let chunk = crate::take::TIMING_CHUNK_POPS as usize;
+        let mut entries = 0;
+        let dec = bench_best(&mut || {
+            let mut j = DecodeJob::new();
+            // run 1 = Range (the thresholds), outside the timing
+            let t = j.run_take(Some(k), 0).unwrap();
+            j.run_begin(0, t, 0);
+            for part in rec.chunks(chunk) {
+                if t.lane == Lane::DecodePairs {
+                    j.feed_pairs(part);
+                } else {
+                    j.feed(&part.iter().map(|p| p[t.lane.slot()]).collect::<Vec<_>>());
+                }
+            }
+            j.run_end(0, 0);
+            // run 2 = the decode read: the pops are made before the clock starts
+            let t = j.run_take(Some(k), 0).unwrap();
+            assert_eq!((t.first, t.len), (0, BENCH_N as u32));
+            j.run_begin(0, t, 0);
+            let pops: Vec<u16> = rec.iter().map(|p| p[usize::from(t.lane != Lane::Ch1)]).collect();
+            let t0 = Instant::now();
+            for (i, part) in rec.chunks(chunk).enumerate() {
+                if t.lane == Lane::DecodePairs {
+                    j.feed_pairs(black_box(part));
+                } else {
+                    j.feed(black_box(&pops[i * chunk..i * chunk + part.len()]));
+                }
+            }
+            let dt = t0.elapsed();
+            j.run_end(0, 0);
+            assert_eq!(j.phase(), Phase::Done);
+            entries = j.entries().0.len();
+            dt
+        });
+        (dec, entries)
+    }
+
+    /// Best time of `Timing::add` over lane A of `rec`.
+    fn bench_timing(rec: &[[u16; 2]]) -> std::time::Duration {
+        use crate::meas_stream::{Thresholds, Timing};
+        use std::hint::black_box;
+        use std::time::Instant;
         let lv = Thresholds { lo10: -80, mid: 0, hi90: 80, amp: 200, hyst: 10, fit: 12 };
         let chunk = crate::take::TIMING_CHUNK_POPS as usize;
-        let best = |f: &mut dyn FnMut() -> Duration| -> Duration {
-            let (mut tot, mut min) = (Duration::ZERO, Duration::MAX);
-            while tot < Duration::from_millis(60) {
-                let t = f();
-                tot += t;
-                min = min.min(t);
+        let pops: Vec<u16> = rec.iter().map(|p| p[0]).collect();
+        bench_best(&mut || {
+            let mut tm = Timing::new(lv);
+            let t0 = Instant::now();
+            for part in pops.chunks(chunk) {
+                tm.add(&crate::meas_stream::kept_codes(black_box(part)));
             }
-            min
-        };
+            let dt = t0.elapsed();
+            black_box(&tm);
+            dt
+        })
+    }
+
+    /// Host bench (run by hand:
+    /// `cargo test --release --target x86_64-unknown-linux-gnu -p scope-core bench_decode_vs_timing
+    /// -- --ignored
+    /// --nocapture`): per protocol the decode run's feed of an 8192-sample record through
+    /// `DecodeJob::feed` / `feed_pairs` (the fw path: Range add + decoder, 512-pop pieces, the
+    /// Range run and `run_end` outside the timing) against `Timing::add` of the same pops (lane A
+    /// for the two-lane I2C), best of many repeats, >= 50 ms of timed work per side.
+    #[test]
+    #[ignore]
+    fn bench_decode_vs_timing() {
+        let (can, can_rate) = bench_can();
         let cases: [(&str, DecodeOptions, u32, Vec<[u16; 2]>); 3] = [
             (
                 "UART",
                 decode::menu::with_protocol(DecodeItem::Baud.put(on(), 7), Protocol::Uart),
                 1_000_000,
-                one(&uart),
+                bench_uart(),
             ),
             (
                 "CAN",
                 decode::menu::with_protocol(DecodeItem::Baud.put(on(), 4), Protocol::Can),
-                can_p[0].bit_rate * 16,
-                one(&can),
+                can_rate,
+                can,
             ),
-            ("I2C", decode::menu::with_protocol(on(), Protocol::I2c), 1_000_000, i2c),
+            ("I2C", decode::menu::with_protocol(on(), Protocol::I2c), 1_000_000, bench_i2c()),
         ];
         for (name, o, rate, rec) in cases {
-            assert_eq!(rec.len(), N);
-            let k = Key::new(1, o, Window::new(Mode::Pass, 0, N as u16), rate);
-            let mut entries = 0;
-            let dec = best(&mut || {
-                let mut j = DecodeJob::new();
-                // run 1 = Range (the thresholds), outside the timing
-                let t = j.run_take(Some(k), 0).unwrap();
-                j.run_begin(0, t, 0);
-                for part in rec.chunks(chunk) {
-                    if t.lane == Lane::DecodePairs {
-                        j.feed_pairs(part);
-                    } else {
-                        j.feed(&part.iter().map(|p| p[t.lane.slot()]).collect::<Vec<_>>());
-                    }
-                }
-                j.run_end(0, 0);
-                // run 2 = the decode read: the pops are made before the clock starts
-                let t = j.run_take(Some(k), 0).unwrap();
-                assert_eq!((t.first, t.len), (0, N as u32));
-                j.run_begin(0, t, 0);
-                let pops: Vec<u16> =
-                    rec.iter().map(|p| p[usize::from(t.lane != Lane::Ch1)]).collect();
-                let t0 = Instant::now();
-                for (i, part) in rec.chunks(chunk).enumerate() {
-                    if t.lane == Lane::DecodePairs {
-                        j.feed_pairs(black_box(part));
-                    } else {
-                        j.feed(black_box(&pops[i * chunk..i * chunk + part.len()]));
-                    }
-                }
-                let dt = t0.elapsed();
-                j.run_end(0, 0);
-                assert_eq!(j.phase(), Phase::Done);
-                entries = j.entries().0.len();
-                dt
-            });
-            let dec_ns = dec.as_nanos() as f64 / N as f64;
-            let pops: Vec<u16> = rec.iter().map(|p| p[0]).collect();
-            let tim = best(&mut || {
-                let mut tm = Timing::new(lv);
-                let t0 = Instant::now();
-                for part in pops.chunks(chunk) {
-                    tm.add(&crate::meas_stream::kept_codes(black_box(part)));
-                }
-                let dt = t0.elapsed();
-                black_box(&tm);
-                dt
-            });
-            let tim_ns = tim.as_nanos() as f64 / N as f64;
+            assert_eq!(rec.len(), BENCH_N);
+            let k = Key::new(1, o, Window::new(Mode::Pass, 0, BENCH_N as u16), rate);
+            let (dec, entries) = bench_decode(k, &rec);
+            let dec_ns = dec.as_nanos() as f64 / BENCH_N as f64;
+            let tim_ns = bench_timing(&rec).as_nanos() as f64 / BENCH_N as f64;
             println!(
                 "BENCH {name} decode/Timing per sample = {:.2} ({dec_ns:.1} ns/{tim_ns:.1} ns), {entries} entries",
                 dec_ns / tim_ns
