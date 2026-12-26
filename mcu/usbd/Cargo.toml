@@ -2,21 +2,21 @@
 name = "usbd"
 version.workspace = true
 edition.workspace = true
-publish = false
+publish.workspace = true
 license = "MIT"
-description = "GD32F303 USBD bus driver for usb-device, derived from stm32-usbd 0.8.0 (MIT). Register and packet-RAM access behind the `Hardware` trait (`ChipHardware` on the chip, a model in the host tests). Host tests: cargo test -p usbd --target x86_64-unknown-linux-gnu"
+description = "GD32F303 USBD bus driver for usb-device, derived from stm32-usbd 0.8.0 (MIT). Register and packet-RAM access behind the `Hardware` trait (`ChipHardware` on the chip, a model in the host tests)"
 
 [features]
 default = ["debug-cmds"]   # the host tests; hds307s-fw forwards its own feature, the bootloader has no console
 debug-cmds = []   # the EP0 counters of the console command LOOP?
 
 [dependencies]
-critical-section = "1"
-usb-device = "0.3.3"
+critical-section.workspace = true
+usb-device.workspace = true
 
 [dev-dependencies]
 # host tests: a std critical section (the fw gets its own from cortex-m critical-section-single-core)
-critical-section = { version = "1", features = ["std"] }
+critical-section = { workspace = true, features = ["std"] }
 # the storage-reset test: the drive class of the app and of the rescue, on the register model
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"] }
 

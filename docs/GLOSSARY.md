@@ -223,7 +223,7 @@ top, built by `fpga/verify/cosim/build.sh` from the emitted chip top.
 of one A/B arm.
 
 **shadow** - MCU code that computes what an FPGA block computes, compared result by result before the block is removed
-(docs/30-take-plan).
+(docs/34-take-plan).
 
 **simplify items** - the interface simplifications of the architecture review, tagged K/A/D/G/X (e.g. K8, A5) in
 `fpga/hds307s/regmap_v3.py`; window items I1 (h_fine register out) and I2a (XY reads the store with its own reader).

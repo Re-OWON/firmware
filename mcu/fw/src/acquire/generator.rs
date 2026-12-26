@@ -16,7 +16,7 @@ fn master_record() -> Option<Cal> {
 /// The calibration master record's bytes in the internal flash.
 #[inline(always)]
 fn master_bytes() -> &'static [u8] {
-    // Safety: the calibration master record lies inside the internal flash (read only, never written by this app).
+    // SAFETY: the calibration master record lies inside the internal flash (read only, never written by this app).
     #[cfg(not(test))]
     return unsafe { core::slice::from_raw_parts(MASTER_ADDR as *const u8, MASTER_LEN) };
     // FWHOST host test double (console_cmd/host_harness.rs): the master part of the made-up record testdata/record.rs.
@@ -40,7 +40,7 @@ std::thread_local!(static NO_MASTER: core::cell::Cell<bool> = const { Cell::new(
 pub fn calibration() -> &'static [u8; CALIB_LEN] {
     const _: () =
         assert!(MASTER_ADDR as usize + CALIB_LEN == 0x0808_0000, "the area ends with the flash");
-    // Safety: the area lies inside the internal flash (read only, never written by this app).
+    // SAFETY: the area lies inside the internal flash (read only, never written by this app).
     #[cfg(not(test))]
     return unsafe { &*(MASTER_ADDR as *const [u8; CALIB_LEN]) };
     #[cfg(test)]

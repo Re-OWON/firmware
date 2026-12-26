@@ -4,10 +4,20 @@
 resolver = "2"
 members = ["app", "boot", "console", "dmm", "drivers", "dump-collect", "fat", "files", "fpga-model", "fpgamap", "fw", "regs", "scope-core", "scpi", "sessionguard", "settings", "testdata/recorded", "ui", "usbd", "usbmsc", "usbtmc"]
 
-# One version and edition for every member (each member says `version.workspace = true`).
+# One version, edition and publish flag for every member (each member says `version.workspace = true` and so on).
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+publish = false
+
+# External crates that more than one member uses: one version here, each member says `workspace = true` and adds its own
+# features / optional. (mcu/host is its own workspace and names its versions itself.)
+[workspace.dependencies]
+cortex-m = "0.7"
+critical-section = "1"
+gd32f3 = { version = "=0.1.0-alpha.1", default-features = false }   # fw also takes the default features (rt)
+libm = "0.2.16"
+usb-device = "0.3.3"
 
 # Lints, each named, no group. Level warn: the full gate counts the warnings, so a newer compiler does not break a build.
 # A default lint that has no hit today is not named. mcu/host (its own workspace) repeats this list in its Cargo.toml.
@@ -127,8 +137,6 @@ opt-level = "z"
 # The own bootloader (mcu/boot): release settings, every crate at "z". A profile of its own, so the app build keeps its levels.
 [profile.boot]
 inherits = "release"
-opt-level = "z"
-[profile.boot.package."*"]
 opt-level = "z"
 
 [profile.dev]

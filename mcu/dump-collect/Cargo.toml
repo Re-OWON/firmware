@@ -2,8 +2,8 @@
 name = "dump-collect"
 version.workspace = true
 edition.workspace = true
-publish = false
-description = "The host side of the console dumps FRAME? and SCREENSHOT (the fw side: fpgamap glass::frame_dump, glass::shot_stream): line decoders and the collectors that check a whole dump. Host only, never in the fw. Host tests: cargo test -p dump-collect --target x86_64-unknown-linux-gnu"
+publish.workspace = true
+description = "The host side of the console dumps FRAME? and SCREENSHOT: line decoders and collectors; host only, never in the fw"
 
 [dependencies]
 scope-core = { path = "../scope-core" }
