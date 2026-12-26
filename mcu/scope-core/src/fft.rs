@@ -425,8 +425,8 @@ impl Fft {
     /// `self` at size `size` with the start bin rescaled (x N' / N) so the shown start frequency stays (within one bin).
     pub const fn with_points(mut self, size: Size) -> Fft {
         let (from, to) = (self.size.points(), size.points());
-        let start = self.start_bin as u32 * to / from;
-        self.start_bin = if start > u16::MAX as u32 { u16::MAX } else { start as u16 };
+        let (start, last) = (self.start_bin as u32 * to / from, to / 2 - 1);
+        self.start_bin = if start > last { last as u16 } else { start as u16 };
         self.size = size;
         self
     }
@@ -780,6 +780,7 @@ mod tests {
         let k16 = k1.with_points(Size::K16);
         assert_eq!(shown_start_bin(&k16), shown_start_bin(&Fft { start_bin: u16::MAX, ..k16 }));
         assert!(shown_start_bin(&k16) > 0);
+        assert_eq!(k16.start_bin, 8191, "held at the last bin of the new size, not at u16::MAX");
         let k4 = Fft { size: Size::K4, start_bin: 100, ..Fft::default() };
         assert_eq!(
             (

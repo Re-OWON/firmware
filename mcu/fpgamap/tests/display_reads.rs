@@ -1269,7 +1269,8 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
 fn place_moves_by_an_eighth(prev: &mut Option<i32>, place: i32, ratio: u16, what: &str) {
     if let Some(before) = prev.replace(place) {
         let step = (place - before).rem_euclid(i32::from(ratio));
-        let moved = (step - i32::from(ratio) / 8).abs() <= i32::from(ratio) / 16 + 1;
+        // not 0: at ratio 10 and 20 the tolerance alone (1, 2) lets a place that stands still pass
+        let moved = step != 0 && (step - i32::from(ratio) / 8).abs() <= i32::from(ratio) / 16 + 1;
         assert!(moved, "{what}: the place moved by {step} columns for one eighth of a sample");
     }
 }

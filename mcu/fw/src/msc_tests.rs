@@ -408,7 +408,7 @@ fn only_metadata_below_the_mounted_data_start_marks() {
 }
 
 #[test]
-fn a_replug_ends_the_session_and_the_suspend_is_counted_once() {
+fn a_suspend_repeated_keeps_the_mount_stale_and_a_bus_reset_ends_the_session() {
     let mut r = Rig::new(crate::test_drive::drive());
     r.disk.begin_read();
     fw_save(&mut r, "WAVE3.CSV");

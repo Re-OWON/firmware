@@ -284,6 +284,7 @@ fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
     for take in takes {
         let (mut row, mut r, mut d, mut ownm) =
             (Vec::<String>::new(), Vec::new(), Vec::new(), String::new());
+        let judged_before = n;
         for line in take {
             let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
             match key {
@@ -311,6 +312,9 @@ fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
                 }
                 _ => {}
             }
+        }
+        if n == judged_before {
+            diffs.push(format!("{} has no OWNS line: not judged", row[0]));
         }
     }
     (n, diffs)
@@ -370,6 +374,12 @@ fn gen_vector_compared_in_full() {
         judge_gen_vector(&other_span),
         (1, vec!["SQ lane 1 spans".to_string()]),
         "span damage"
+    );
+    let no_owns = vector(&ownm).replace(&format!("OWNS {owns}\n"), "");
+    assert_eq!(
+        judge_gen_vector(&no_owns),
+        (0, vec!["SQ has no OWNS line: not judged".to_string()]),
+        "a take that lost its OWNS line"
     );
 }
 
