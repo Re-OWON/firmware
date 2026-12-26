@@ -13,7 +13,7 @@ Application layer. Tests: host tests; `tests/mcu_arch.rs` runs the architecture 
 
 One rule: a query of a node of our own answers the short form (the generator modulation mode -> `SWE`, `AM`; the sweep spacing
 -> `LIN`; the DMM function -> `RES`; `short_form` in `scpi_tree/gen.rs`). A query of a node that the original firmware has
-answers the long keyword it answers (`docs/16-usb-scpi.md`), because a host program written for that instrument compares
+answers the long keyword it answers, because a host program written for that instrument compares
 the reply text. These words stay long: `:ACQuire:MODe?` / `:ACQuire:TYPE?` (`SAMPle`, `PEAK`, `HRES`), `:FUNCtion?` (`SINe`,
 `SQUare`, ..), `:TRIGger:STATus?` (`READy`, ..) and `:TRIGger:SWEep?` (`AUTo`, `NORMal`, `SINGle`). Keywords are written in
 the IEEE 488.2 form (upper-case part = short form) for both spellings in the set; the input accepts either. No reply text or
