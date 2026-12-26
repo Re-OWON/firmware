@@ -42,14 +42,6 @@ fnlines	mcu/scope-core/src/decode/job.rs	bench_decode_vs_timing	136
 fnlines	mcu/scope-core/src/hold_ets.rs	ets_meas_run	156
 fnlines	mcu/scope-core/src/serial_rows.rs	serial_trigger_vectors	213
 fnlines	mcu/scope-core/src/setup.rs	effective_segments_per_depth_format_and_choice	110
-fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	fresh_chrome_unit_rule	111
-fnlines	mcu/ui/src/fresh_look/dmm_page_tests.rs	slot_fit_list	168
-fnlines	mcu/ui/src/fresh_look/gen_page_tests.rs	slot_fit_list	247
-fnlines	mcu/ui/src/fresh_look/menu_bar_tests.rs	slot_fit_list_has_no_overflow	125
-fnlines	mcu/ui/src/note_tests.rs	tone_table_every_put_site	170
-fnlines	mcu/ui/src/pixel_golden_tests.rs	scope_cases	168
-fnlines	mcu/ui/src/screen_tests.rs	dodged_readout_box_and_fft_label_block_share_no_pixel	156
-fnlines	mcu/ui/src/tests.rs	live_view_follows_the_setup	136
 fnlines	toolchain/flash/link_cold.py	selftest	109
 filelines	fpga/verify/chip/pll_post.py	-	819
 filelines	fpga/verify/model/selftest.py	-	1236
