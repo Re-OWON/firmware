@@ -47,6 +47,10 @@ the drive, and the scope runs as before with the new menus.
 
 You need `STOCKBL.BIN` (step 6), the vendor's own update file `Scope.upp` from OWON, and `RESTORE.UPP`.
 
+**No `STOCKBL.BIN`? Do not start.** Only the install above writes this file. A scope that got the Re:OWON bootloader over the
+debug connector (the developer way) has none, and the way back would leave it without firmware. It has to be made first, from
+a dump of that scope's internal flash taken while it still had the original bootloader.
+
 1. Copy everything you want to keep from the scope's drive to the PC (recordings, screenshots, settings), and the file
    `SYSTEM/CALIB.BIN` in any case: it is a copy of this scope's factory calibration. The original firmware formats the
    drive when it starts for the first time.
