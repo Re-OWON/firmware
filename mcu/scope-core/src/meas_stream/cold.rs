@@ -57,6 +57,14 @@ fn alike(widths: Sums, shortest: i32) -> bool {
 fn stretch(widths: Sums, shortest: i32) -> i32 {
     widths.sum as i32 * 100 / (shortest * widths.count as i32).max(1)
 }
+
+/// The mean widths differ by at most 1 / 32 of their sum: each is within 1.6 % of the period from
+/// its half. The products stay below 2^24 x 2^16 x 32: they fit i64.
+fn equal(high: Sums, low: Sums) -> bool {
+    let (h, l) = (high.sum * i64::from(low.count), low.sum * i64::from(high.count));
+    (h - l).abs() * 32 <= h + l
+}
+
 /// One kind of width alone holds missed cycles when its `stretch` is above that of the other kind
 /// by more than this, which moves a duty of 50 % by 2.2 % or more, and the other one is at most
 /// `CLEAN_STRETCH`: above it noise makes the short parts, and it adds to both kinds. Fitted, both:
@@ -93,7 +101,8 @@ impl LongHighs {
     /// `lv` = the levels `r` was timed with: its rise and fall times are scaled first.
     /// Then judges the times between the edges that count, `squares` = the sum of the squares of
     /// those between all edges: `NoPeriod::Uneven`, and drops the widths that alone hold missed
-    /// cycles.
+    /// cycles. A frequency that varies makes uneven times too, but no part jumps (`follow`), and
+    /// high and low parts are equal on average: mean period and widths are right.
     // Use: once per record.
     #[inline(never)]
     #[cfg_attr(target_os = "none", optimize(size))]
@@ -132,6 +141,7 @@ impl LongHighs {
         if r.no_period.is_none()
             && u64::from(r.rise.count) * 4 < u64::from(r.rising) * 3
             && n * squares - square > square / even
+            && !(self.jumps <= 1 && equal(r.high, r.low))
         {
             r.no_period = Some(NoPeriod::Uneven {
                 high_alike: alike(r.high, self.shortest[1]),
