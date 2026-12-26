@@ -12,7 +12,7 @@ mod cold;
 pub(crate) use cold::show_busy_page;
 
 mod hot;
-pub(crate) use hot::{draw_screen, held_refresh, sweep_track};
+pub(crate) use hot::{draw_screen, fft_lacks_record, held_refresh, sweep_track};
 
 /// Band render + upload time per pass. Predictive (ui::Sweep::step): a further band
 /// starts only if the pass time so far plus that band's own estimate (its last measured time; a
@@ -76,13 +76,6 @@ impl<'a> ScreenView<'a> {
     pub(crate) fn setup(&self) -> Option<&'a scope_core::setup::Setup> {
         self.screen.running.then_some(self.screen.shown)
     }
-}
-
-/// The shown record of `shown` can have no FFT (`TakeRunner::fft_lacks_record`): one copy for the
-/// four screen builders.
-#[inline(never)]
-pub(crate) fn fft_lacks_record(acq: &AcqState, shown: &scope_core::setup::Setup) -> bool {
-    acq.take_run.fft_lacks_record(shown, &acq.acquire.engine.record())
 }
 
 /// The `ScreenView` of the owners, the one place where the fw fills `ui::screen::Screen`. A macro:

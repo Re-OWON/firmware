@@ -12,6 +12,13 @@ pub(crate) fn held_refresh(ui: &mut UiState, acq: &AcqState, fpga: &mut impl fpg
     idle
 }
 
+/// The shown record of `shown` can have no FFT (`TakeRunner::fft_lacks_record`): one copy for the
+/// four screen builders.
+#[inline(never)]
+pub(crate) fn fft_lacks_record(acq: &AcqState, shown: &scope_core::setup::Setup) -> bool {
+    acq.take_run.fft_lacks_record(shown, &acq.acquire.engine.record())
+}
+
 /// Mark the bands whose drawing changed since the last call (ui::sweep::Sweep::track over the
 /// pass's screen values).
 #[inline(never)] // its own stack frame (two Drawn)
