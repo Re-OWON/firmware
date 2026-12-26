@@ -187,7 +187,7 @@ impl App {
             (gen.type_pair(), generator::TypeCut::new(&gen, &gen, Default::default()))
         };
         App {
-            settings: Tracked::new(UserSettings::new()),
+            settings: Tracked::new(UserSettings::default()),
             user: Tracked::new(Setup::default()),
             acq_setup: None,
             meas_last: [None; 2],

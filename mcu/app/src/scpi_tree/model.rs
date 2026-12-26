@@ -99,7 +99,7 @@ impl Pending {
             ops: [Op::SelfCal; PENDING],
             len: 0,
             reset: false,
-            settings: UserSettings::new(),
+            settings: UserSettings::default(),
             user: Setup::default(),
             gen: GenSettings::default(),
             set_by: SetByMessage::default(),

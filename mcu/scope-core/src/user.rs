@@ -186,7 +186,7 @@ const fn put_decode(values: &mut [u8; SETTINGS], d: Option<PackedOptions>) {
 /// The menu values a record stored with fewer values gets for the rest: the power-on ones in saved form, the decode
 /// options marked as not stored (`UserSettings::load_decode` keeps the ones in force then).
 pub fn appended_values() -> [u8; SETTINGS] {
-    let mut values = saved_form(UserSettings::new().values());
+    let mut values = saved_form(UserSettings::default().values());
     put_decode(&mut values, None);
     values
 }
@@ -297,6 +297,9 @@ pub struct LaneTaken {
 }
 
 impl Default for UserSettings {
+    /// `new` out of line, for the callers that run at start or on a menu action only: one copy
+    /// instead of one per caller. `reset` keeps the inline `new`.
+    #[inline(never)]
     fn default() -> Self {
         Self::new()
     }
