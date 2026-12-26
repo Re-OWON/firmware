@@ -11,6 +11,7 @@ HEADER_LEN, MAX_PAYLOAD, CRC_LEN = 9, 1024, 4
 PROTOCOL = 1
 REPLY_FLAG, ERROR_KIND = 0x80, 0xFF
 IDLE_S = 0.100               # mcu/ramloader/src/protocol/frame.rs IDLE_MS: a frame cut for this long is given up by the loader
+TICK_S = 1e-6               # clock resolution slack: a wait that ends a rounding error before its time must not turn into a busy loop
 SILENCE_S = 0.250            # README "Receiving": no reply within this long, then wait this long again before the resend
 PIECE_BYTES = 1004           # README "Data piece": what a host sends per piece (the payload limit allows 1006)
 CHUNK_HEADER = 18
@@ -109,6 +110,14 @@ def reply_deadline_s(length=0, unit_bytes=0):
     return BASE_S + length / SCAN_BYTES_PER_S + unit
 
 
+def write_deadline_s(length, unit_bytes):
+    """Seconds the loader may stay busy after its COMMIT reply: it erases and programs `length` bytes in units of `unit_bytes` with no
+    host (HYPOTHESIS as above: every unit up to UNIT_TRIES tries), then reads them back."""
+    units = -(-length // unit_bytes)
+    return BASE_S + length / SCAN_BYTES_PER_S + units * UNIT_TRIES * (
+        UNIT_TRY_S + UNIT_TRY_S_PER_64K * unit_bytes / 65536)
+
+
 def resend_times():
     """Seconds after the first send at which the same frame is sent again: 0.5 s (silence plus the pause of the README), then the gap
     doubles up to 4 s, so a long command is not buried under copies of its request."""
@@ -143,7 +152,7 @@ class Link:
         quiet_since = t0
         while True:
             now = self.port.now()
-            if now - t0 >= deadline_s:
+            if now - t0 >= deadline_s - TICK_S:
                 raise LinkLost("The loader does not answer %s within %.0f s: check the cable and the unit, then start again."
                                % (kind_name, deadline_s))
             data = self.port.receive(max(0.0, min(due, deadline_s) - (now - t0)))
@@ -156,7 +165,7 @@ class Link:
             if reply is not None:
                 self.seq = (seq + 1) & 0xFFFF
                 return self._payload(reply)
-            if self.port.now() - t0 >= due:
+            if self.port.now() - t0 >= due - TICK_S:
                 self.port.send(frame)
                 self.resent += 1
                 due = next(resends)

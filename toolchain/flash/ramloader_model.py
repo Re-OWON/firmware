@@ -18,6 +18,8 @@ NO_DETAIL = 0
 FLOOR_MV = 3400              # the flash floor of the battery (memory: flash only at 3.4 V and above)
 SCAN_BYTES_PER_S = 2_000_000
 INTERNAL_BYTES = 0x80000
+BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
+FPGA_AREAS = ("fpga_a", "fpga_b")
 
 
 class Unit:
@@ -88,7 +90,10 @@ class LoaderModel:
         self.session_clear()
         self.executed = Counter()        # commands executed, not repeated from the cache
         self.erased, self.programmed = [], []     # (area, offset of the unit) in the order done
-        self.gone = False                # RESET, OFF and the commit of the bootloader end the link for good
+        self.gone = False                # RESET and OFF end the link for good (a unit that is silent from now on)
+        self.busy_after = 0.0            # seconds the loader works with no host after the reply it just gave (COMMIT's write)
+        self.commit_fault = False        # the write of COMMIT leaves the bootloader half written and BOOT unfinished (a flash fault)
+        self.hang_after_commit = False   # the loader never answers again after its COMMIT reply
         self.read_glitch = {}            # (area, offset) -> byte mask, applied once to a READ reply: a transfer fault
         self.stream_glitch = {}          # (command, offset) -> byte mask, applied once to a received piece: a RAM fault
         self.slow = {}                   # command name -> seconds, to model a long command
@@ -207,12 +212,23 @@ class LoaderModel:
             raise Refusal("WrongPhase")
         if (length, crc) != self.boot_ready[:2]:
             raise Refusal("CrcMismatch", self.boot_ready[1])
-        if not self.proven or self.unfinished:
+        # ASSUMPTION: README Error reply says NotReady for "an area unfinished"; an unfinished BOOT itself must not block its own retry
+        if not self.proven or self.unfinished - {"boot"}:
             raise Refusal("NotReady")
         if self.unit.battery_mv < FLOOR_MV:
             raise Refusal("BatteryLow")
-        self.unit.put("boot", 0, self.boot_ready[2])
-        self.gone = True                  # ASSUMPTION: the loader writes after its reply and then restarts the unit
+        image = self.boot_ready[2]
+        # README "Data piece": the COMMIT reply is sent, then the loader writes. README Commands/STATUS: it is alive afterwards and
+        # answers STATUS and CRC (answer a of main, 12-26); a fault is shown by `unfinished`; it does not restart by itself.
+        if self.commit_fault:
+            self.unit.put("boot", 0, image[:len(image) // 2])
+            self.unfinished.add("boot")
+        else:
+            self.unit.put("boot", 0, image)
+            self.unfinished.discard("boot")
+        self.busy_after = BOOT_WRITE_S
+        self.boot_ready = None
+        self.gone = self.hang_after_commit
         return b""
 
     def do_check(self, payload):
@@ -278,6 +294,11 @@ class LoaderModel:
             if lo >= hi or start + len(stream.data) < hi:
                 break
             new = bytes(stream.data[lo - start:hi - start])
+            if name in FPGA_AREAS:
+                # answer b of main (12-26): the last block of an FPGA image is erased whole, the rest of it reads 0xFF. ASSUMPTION for the
+                # drive and the app: the README holds such a unit whole in RAM, so the bytes behind the stream stay as they were.
+                end = min(first + unit_bytes, self.unit.areas[name][4])
+                new, hi = new + b"\xFF" * (end - hi), end
             if self.unit.bytes_of(name, lo, hi - lo) != new:
                 self.unfinished.add(name)
                 self.erased.append((name, first))
@@ -357,6 +378,8 @@ class EmuPort:
             self.busy_until = max(self.t, self.busy_until) + cost
             if frame is not None and not self.down:
                 self.queue.append((self.busy_until, frame))
+            self.busy_until += self.model.busy_after
+            self.model.busy_after = 0.0
 
     def receive(self, wait_s):
         until = self.t + wait_s
