@@ -3,6 +3,7 @@
 // Run by ramloader_page_test.py, which gives the arguments: HTML path, oracle JSON path, model path. Opens no port.
 import {spawn} from "node:child_process";
 import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
 import {createInterface} from "node:readline";
 import assert from "node:assert/strict";
 
@@ -200,6 +201,18 @@ async function raises(Kind, fn, ...words) {
 const DATE = () => "2026-12-26T00:00:00+00:00";
 const sessionOn = async (port = new ModelPort()) => { const s = new RL.Session(port, () => {}, DATE); await s.connect(); return s; };
 
+// A session that has taken a backup of its unit into `dir` and shown it to the loader as proof (what the page does before a write).
+async function provenSession(port = new ModelPort(), dir = new MemDir()) {
+  const session = await sessionOn(port);
+  const store = new RL.FolderStore(dir);
+  const record = await session.backup(store);
+  await session.prove(await RL.verifyBackup(await store.readAll(), session.hello, "the folder", record.files));
+  return {session, port, dir, record};
+}
+const fresh = async (unit = "small") => { await model.call({op: "new", unit}); return new ModelPort(); };
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const crcHex = (bytes) => RL.hex8(RL.crc32(bytes));
+
 // ---------------------------------------------------------------- the cases
 const CASES = [];
 const test = (name, fn) => CASES.push([name, fn]);
@@ -383,6 +396,69 @@ test("port: a reopening that fails, and a unit that is not listed any more, are 
   assert.equal(await model.query("reopened"), 1);
 });
 
+// ---- backup (DONE 1: backup ok, second backup and other unit, one wrong byte)
+test("backup: five files with lengths from HELLO, CRC-32 and SHA-256 of the bytes in the model, manifest last", async () => {
+  await fresh();
+  const dir = new MemDir(), session = await sessionOn();
+  const record = await session.backup(new RL.FolderStore(dir));
+  same([...dir.files.keys()].sort(), ["drive.bin", "fpga.bin", "internal.bin", "manifest.json", "option.bin"]);
+  assert.equal(dir.log[dir.log.length - 1], "manifest.json");
+  assert.equal(dir.log.length, 5);
+  const manifest = JSON.parse(Buffer.from(dir.files.get("manifest.json")).toString());
+  same(manifest, JSON.parse(JSON.stringify(record)));
+  const INTERNAL = session.hello.row("internal").length;
+  const sizes = {"internal.bin": INTERNAL, "option.bin": 32, "drive.bin": 0x10000, "fpga.bin": 0x30000 + 0x10000 + 0x20000};
+  for (const [name, size] of Object.entries(sizes)) {
+    const data = dir.files.get(name);
+    assert.equal(data.length, size); assert.equal(manifest.files[name].length, size);
+    assert.equal(manifest.files[name].crc32, crcHex(data)); assert.equal(manifest.files[name].sha256, sha256(data));
+  }
+  assert.equal(hex(dir.files.get("internal.bin")), await model.query("bytes", {area: "internal", offset: 0, length: INTERNAL}));
+  assert.equal(hex(dir.files.get("drive.bin")), await model.query("bytes", {area: "drive", offset: 0, length: 0x10000}));
+  same([manifest.chip_id, manifest.jedec_drive, manifest.jedec_fpga, manifest.date], ["0f300e04", "ef4017", "ef4015", DATE()]);
+  same(manifest.files["fpga.bin"].parts.map((p) => p.area), ["fpga_a", "gap", "fpga_b"]);
+  assert.equal(manifest.areas.drive.length, 0x10000);
+  assert.equal(await RL.verifyBackup(await new RL.FolderStore(dir).readAll(), session.hello, "the folder", record.files), RL.crc32(dir.files.get("internal.bin")));
+});
+
+test("backup: a folder with a manifest is refused; another unit gives other file sizes; downloads give the same files, manifest last", async () => {
+  await fresh();
+  const dir = new MemDir(), session = await sessionOn();
+  await session.backup(new RL.FolderStore(dir));
+  await raises(RL.Failure, () => session.backup(new RL.FolderStore(dir)), "already holds a backup");
+  await model.call({op: "new", unit: {drive_bytes: 0x20000, slots: [0x30000, 0x10000, 0x20000], seed: 1}});
+  const other = new MemDir();
+  await (await sessionOn(new ModelPort())).backup(new RL.FolderStore(other));
+  assert.equal(other.files.get("drive.bin").length, 0x20000);
+  assert.equal(dir.files.get("drive.bin").length, 0x10000);
+  await fresh();
+  const downloads = [], saved = await sessionOn();
+  const record = await saved.backup(new RL.DownloadStore((name, data) => downloads.push([name, data])));
+  same(downloads.map(([name]) => name), ["internal.bin", "option.bin", "drive.bin", "fpga.bin", "manifest.json"]);
+  const chosen = await RL.readChosen(downloads.map(([name, data]) => ({name, arrayBuffer: async () => data.slice().buffer})));
+  assert.equal(await RL.verifyBackup(chosen, saved.hello, "the chosen files", record.files), RL.crc32(chosen["internal.bin"]));
+});
+
+test("backup: one wrong byte in a read is found by the loader's second CRC, no manifest, and no proof from that folder", async () => {
+  for (const [area, offset] of [["drive", 100], ["internal", 70000], ["opt", 3], ["fpga_b", 5]]) {
+    await fresh();
+    await model.fault("read_glitch", {area, offset, mask: 0x10});
+    const dir = new MemDir(), session = await sessionOn();
+    await raises(RL.Failure, () => session.backup(new RL.FolderStore(dir)), "not trusted", "No manifest was written");
+    assert.ok(!dir.files.has("manifest.json"), area);
+    await raises(RL.Failure, async () => RL.verifyBackup(await new RL.FolderStore(dir).readAll(), session.hello, "the folder"), "No finished backup");
+  }
+});
+
+test("backup: a disk that keeps a wrong byte is found when the page reads the file back", async () => {
+  await fresh();
+  const dir = new MemDir(), session = await sessionOn();
+  dir.corrupt = {name: "drive.bin", at: 7};
+  await raises(RL.Failure, () => session.backup(new RL.FolderStore(dir)), "not trusted", "No manifest was written");
+  assert.ok(!dir.files.has("manifest.json"));
+});
+
+//@GROUP-LINK
 //@CASES
 
 // ---------------------------------------------------------------- run
