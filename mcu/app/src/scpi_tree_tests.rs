@@ -149,7 +149,7 @@ fn horizontal_and_acquire() {
     b.no_error();
 }
 
-/// Unit (documents cause 2 of the h-pos row): at 200 us/div, 4K, both channels (500 kSa/s, zip 10, trigger sample
+/// Unit (documents cause 2 of the h-pos row): at 200 us/div, 4K, both channels (250 samples per div = 1.25 MSa/s: zip 10 x 25 px/div, trigger sample
 /// 2000, window half span 1500) the read-out window can move 500 samples left of centre in the centred record, so
 /// :HOR:OFFS 2 is kept (Window::h_range_ps): beyond that pan range the record's pre/post split moves the trigger, so 2 div is kept and the
 /// clamp is the range: trigger sample 2000 (the record centre, map 3.0) + split max 1993 (scope-core setup.rs: split in [-2000, 1993] at K4
@@ -1186,7 +1186,6 @@ fn roll_empty_codes(_: usize) -> Vec<i8> {
     Vec::new()
 }
 
-/// A roll record answers CHn? with the written points only (header = count, 0 = no data bytes);
 /// The fw facts are read when a handler first asks, all of them in one sample: none for `*IDN?`
 /// and the App's own values, one for a message of several queries, one more for the run a CHn?
 /// record resumes, whose HEAD gives the popped points.
