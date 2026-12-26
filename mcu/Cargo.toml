@@ -128,8 +128,6 @@ opt-level = "z"
 [profile.boot]
 inherits = "release"
 opt-level = "z"
-[profile.boot.package."*"]
-opt-level = "z"
 
 [profile.dev]
 opt-level = 1
