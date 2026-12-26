@@ -1267,6 +1267,8 @@ mod tests {
             (0.3, 9.0, 20.0, 17.0),
             (0.5, 9.0, 8.0, 15.0),
             (0.5, 9.0, 60.0, 17.0),
+            // the longest high part is over 6 times the shortest: short cycles are no noise
+            (0.8, 30.0, 4.0, 13.4),
             (0.8, 30.0, 20.0, 16.7),
         ];
         let missed = varying_frequency_missed(|f| peak_record(4000, f).1, &cases);
