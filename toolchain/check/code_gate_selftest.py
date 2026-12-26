@@ -450,7 +450,7 @@ def edge_trees(tree):
     wrong = [('testdata/recorded -> fw', {'mcu/testdata/recorded/Cargo.toml': recorded}),
              ('host -> fw', {'mcu/host/Cargo.toml': read('mcu/host/Cargo.toml') + unix + 'fw = { path = "../fw" }\n'}),
              ('dmm -> fw as workspace = true',
-              {'mcu/Cargo.toml': read('mcu/Cargo.toml') + '\n[workspace.dependencies]\nfw = { path = "fw" }\n',
+              {'mcu/Cargo.toml': read('mcu/Cargo.toml').replace('[workspace.dependencies]\n', '[workspace.dependencies]\nfw = { path = "fw" }\n', 1),
                'mcu/dmm/Cargo.toml': read('mcu/dmm/Cargo.toml') + unix + 'fw = { workspace = true }\n'})]
     return [(f'edges: {what}', wrong_tree(tree, 'edges', edits) == 1) for what, edits in wrong]
 
