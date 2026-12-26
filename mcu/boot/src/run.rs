@@ -6,9 +6,9 @@ use crate::drive_flash::{SECTOR_SIZE, SpiFlash};
 #[cfg(not(feature = "swap"))]
 use crate::gpio::PinMode;
 use crate::gpio::PortA;
-use crate::power;
 #[cfg(not(feature = "swap"))]
 use crate::ports::PortC;
+use crate::power;
 #[cfg(not(feature = "swap"))]
 use boot::update;
 use boot::{ReadFault, Source};

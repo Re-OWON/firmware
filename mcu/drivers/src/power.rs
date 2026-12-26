@@ -49,6 +49,12 @@ pub struct PowerKey {
     since: u32,
 }
 
+impl Default for PowerKey {
+    fn default() -> Self {
+        PowerKey::new()
+    }
+}
+
 impl PowerKey {
     pub fn new() -> Self {
         PowerKey { released: false, since: 0 }
