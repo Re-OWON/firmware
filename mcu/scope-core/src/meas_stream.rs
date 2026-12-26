@@ -1432,6 +1432,36 @@ mod tests {
         }
     }
 
+    /// Below 2.3 steps per period the count of edges is too low (misses_cycles): no period, no
+    /// widths. From there on the period is read, within 1 %.
+    #[test]
+    fn near_two_steps_per_period_misses_cycles() {
+        let t = measure(&sine(2.08, 90.0, 0.0)).1.unwrap();
+        assert!(t.periods().is_none() && t.high_widths().is_none() && t.low_widths().is_none());
+        let t = measure(&sine(2.6, 90.0, 0.0)).1.unwrap();
+        let (span, periods) = t.periods().expect("2.6 steps per period is read");
+        let p = span as f64 / periods as f64 / SUB as f64;
+        assert!((p - 2.6).abs() <= 0.026, "period {p}");
+    }
+
+    /// PEAK pairs of pulses narrower than one pair (base, top) never rise above their mid: the pair
+    /// does not tell where in its two samples the pulse lies. No value ('-') and no wrong one: the
+    /// record counts as missed cycles.
+    #[test]
+    fn pulses_narrower_than_a_pair_show_no_period() {
+        let x: Vec<i8> = (0..4000usize)
+            .flat_map(|k| if k % 250 == 125 { [-40i8, 60] } else { [-40, -40] })
+            .collect();
+        let pops: Vec<u16> = x.iter().map(|&c| i16::from(c) as u16).collect();
+        let mut l = LevelHistogram::default();
+        pops.chunks(2048).for_each(|c| l.add(c));
+        let mut t = Timing::with_pairs(Thresholds::of(&l.finish().unwrap()).unwrap(), true);
+        pops.chunks(333).for_each(|c| t.add(&kept_codes(c)));
+        let t = t.finish();
+        assert!(t.missed().is_some(), "{:?}", t.no_period);
+        assert!(t.periods().is_none() && t.high_widths().is_none() && t.period().is_none());
+    }
+
     #[test]
     fn sine_levels_mean_rms_freq() {
         let (period, amp, off) = (400.0, 80.0, 10.0);

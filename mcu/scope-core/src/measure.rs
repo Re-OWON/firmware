@@ -833,6 +833,20 @@ mod tests {
             }
         }
         assert!(worst <= 158, "{worst}"); // console::LINE_CAP 160 incl. "\r\n"
+        // The 1-step periods above read no period ('-' for f, T, d). One period of the whole
+        // record has the digits: the widest f, T and d of a real line.
+        let measured = Update {
+            timing: Some(TimingResult { rising: 2, last_rise: i64::from(n - 1) * 256, ..t }),
+            ..u
+        };
+        for tb in [0u8, crate::acq::TIMEBASES as u8 - 1] {
+            let mut setup = crate::setup::Setup::default();
+            setup.tb = tb;
+            let mut b = Buf(std::string::String::new());
+            report(&mut b, ChannelId::Ch2, &measured, &setup, Probe::X10).unwrap();
+            assert!(!b.0.contains("f=-") && !b.0.contains("T=-"), "tb {tb}: {}", b.0);
+            assert!(b.0.len() <= 158, "tb {tb}: {}", b.0.len());
+        }
         let flat = Update {
             levels: levels(0, 0, 0, 0, 100, 0, 0),
             timing: None,
@@ -875,7 +889,7 @@ mod tests {
             high: st(40, 4),
             low: st(60, 4),
             rise: st(2, 4),
-            fall: st(2, 4),
+            fall: st(3, 4),
             no_period: None,
         };
         let u = Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() };
@@ -895,6 +909,7 @@ mod tests {
         // RMS around GND: sqrt(0.4 x 50^2) = 31.62 codes
         assert_eq!(v(Kind::Rms), Some(Value::Uv(milli_code_to_uv(31_622, vdiv as u64))));
         assert_eq!(v(Kind::Rise), Some(Value::Ps(2 * step_ps)));
+        assert_eq!(v(Kind::Fall), Some(Value::Ps(3 * step_ps)), "fall is not rise");
         assert_eq!(v(Kind::PosWidth), Some(Value::Ps(40 * step_ps)));
         assert_eq!(v(Kind::NegWidth), Some(Value::Ps(60 * step_ps)));
         assert_eq!(u.duty_permille(), Some(400));
