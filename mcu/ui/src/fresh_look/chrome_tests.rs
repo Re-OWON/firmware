@@ -106,7 +106,8 @@ fn focus_fills_exactly_its_cell() {
 struct Slot {
     name: &'static str,
     face: &'static crate::face::PFont,
-    /// Pen start and last column of the slot (columns relative to the cell for the status cells, as the chrome draws them).
+    /// Pen start and last column of the slot (columns relative to the cell for the status cells, as
+    /// the chrome draws them).
     lo: i32,
     hi: i32,
     /// Drawn through `main_chrome::value_text` (M number + S unit; the whole S text when that
@@ -126,7 +127,8 @@ impl Slot {
         Slot { name, face, lo, hi, split, shapes: BTreeMap::new() }
     }
 
-    /// `number` and `unit` as the formatter made them; a slot without the split holds the joined text.
+    /// `number` and `unit` as the formatter made them; a slot without the split holds the joined
+    /// text.
     fn put(&mut self, number: &str, unit: &str) {
         let text = std::format!("{number}{unit}");
         // A glyphless character or a touching pair panics
@@ -151,7 +153,8 @@ impl Slot {
     }
 }
 
-/// The five slots of the fresh chrome in the order the fill functions use: scale, level, rate, delay, timebase.
+/// The five slots of the fresh chrome in the order the fill functions use: scale, level, rate,
+/// delay, timebase.
 fn fresh_chrome_slots() -> [Slot; 5] {
     let (level_lo, level_hi) = crate::main_chrome::LEVEL_SLOT;
     let (scale_lo, hor_lo) = (crate::main_chrome::SCALE_X, crate::main_chrome::HOR_VALUE_X);
@@ -186,7 +189,8 @@ fn quantity3(v: i64, exp: i32, unit: &str) -> (String, String) {
     (String::from(q.number), String::from(q.unit))
 }
 
-/// The scale slot (the probe-tip V/div, 1X and 10X) and the level slot (-250..=250 px of 25 per division x V/div x probe, negative with its minus sign).
+/// The scale slot (the probe-tip V/div, 1X and 10X) and the level slot (-250..=250 px of 25 per
+/// division x V/div x probe, negative with its minus sign).
 fn fill_scale_and_level(slots: &mut [Slot; 5]) {
     let vdivs: Vec<u64> = scope_core::fe::VDIV_UV.iter().map(|&v| u64::from(v)).collect();
     // scale: the probe-tip V/div (1X, 10X)
@@ -211,7 +215,8 @@ fn fill_scale_and_level(slots: &mut [Slot; 5]) {
 /// The sample rate slot: every used rate divider (the interleave index at twice the clock rate).
 #[expect(
     clippy::manual_checked_ops,
-    reason = "the test mirrors the production branch on a zero divisor to compute the expected value; checked_div would restate the code under test with the same operation"
+    reason = "the test mirrors the production branch on a zero divisor to compute the expected \
+              value; checked_div would restate the code under test with the same operation"
 )]
 fn fill_rate(slots: &mut [Slot; 5]) {
     use crate::quantity::chrome3;
@@ -227,7 +232,8 @@ fn fill_rate(slots: &mut [Slot; 5]) {
     }
 }
 
-/// The trigger delay slot: the live formatter (`look_eng4`) over +-m x 10^e ps, m = 1..=9999, e = 0..=14 (up to 1e18 ps).
+/// The trigger delay slot: the live formatter (`look_eng4`) over +-m x 10^e ps, m = 1..=9999, e =
+/// 0..=14 (up to 1e18 ps).
 fn fill_delay(slots: &mut [Slot; 5]) {
     use crate::quantity::look_eng4;
     use crate::text::Text24;

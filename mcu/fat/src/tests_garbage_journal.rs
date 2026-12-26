@@ -186,7 +186,8 @@ struct Tally {
     log_erased: u32,
 }
 
-/// 1. A write through the journal that a power cut interrupts (or not), on the pristine metadata sectors.
+/// 1. A write through the journal that a power cut interrupts (or not), on the pristine metadata
+///    sectors.
 fn interrupted_meta_write(
     flash: &mut Flash,
     rng: &mut garbage::Lcg,
@@ -253,7 +254,8 @@ fn put_made_record(flash: &mut Flash, rng: &mut garbage::Lcg) {
     put_word(&mut flash.d, LOG as usize + 12, NOT_DONE);
 }
 
-/// 2. The mutation of the journal and what it points to; false = the record's checksum is left as the mutation made it.
+/// 2. The mutation of the journal and what it points to; false = the record's checksum is left as
+///    the mutation made it.
 fn mutate_journal(flash: &mut Flash, rng: &mut garbage::Lcg, pristine: &[u8]) -> bool {
     let mut seal = true;
     for _ in 0..rng.below(4) {
@@ -338,7 +340,8 @@ fn seal_last_record(flash: &mut Flash) {
     }
 }
 
-/// 3. The replay of the mutated journal and its verdicts: the bounds of its writes, where they land, what the tally counts.
+/// 3. The replay of the mutated journal and its verdicts: the bounds of its writes, where they
+///    land, what the tally counts.
 fn replay_mutated_journal(flash: &mut Flash, tally: &mut Tally) {
     let before = flash.d[..0x50000].to_vec();
     flash.reads = 0;
@@ -368,7 +371,8 @@ fn replay_mutated_journal(flash: &mut Flash, tally: &mut Tally) {
             "write to {sector:#x}: outside the journal area, the FAT and the directories"
         );
     }
-    // an open record whose target is the FAT / a directory and whose checksum is right is repeated onto a broken target
+    // an open record whose target is the FAT / a directory and whose checksum is right is repeated
+    // onto a broken target
     if matches!(result, Ok(true)) && flash.d[..0x50000] != before[..] {
         tally.repeated += 1;
     }

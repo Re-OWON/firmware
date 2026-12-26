@@ -526,7 +526,8 @@ fn entry_mid(a: &Entry) -> usize {
     (COL_MIN + (a.start + a.end()) as i32 / 2) as usize
 }
 
-/// Bus-row label width per protocol: the ink right of the label prefix is 0 for the whole text and not for a shorter prefix.
+/// Bus-row label width per protocol: the ink right of the label prefix is 0 for the whole text and
+/// not for a shorter prefix.
 fn bus_row_label_widths() {
     let (uart, i2c, spi, can, lin) = (
         closed(menu_for(1)),
@@ -656,7 +657,8 @@ fn spi_word_colours() {
     );
 }
 
-/// Bus-row label and entry texts per protocol (ink counts: the label's width, boxes' colours), faults red.
+/// Bus-row label and entry texts per protocol (ink counts: the label's width, boxes' colours),
+/// faults red.
 #[test]
 fn render_per_protocol_label_and_entries() {
     bus_row_label_widths();

@@ -87,7 +87,8 @@ fn fft_view_source_4_is_both_channels() {
     }
 }
 
-/// The `GEN` word of `s` as (shape word, Hz, mV amplitude, mV offset, load ohm), `None` when it is no `GEN` setting.
+/// The `GEN` word of `s` as (shape word, Hz, mV amplitude, mV offset, load ohm), `None` when it is
+/// no `GEN` setting.
 fn gen_row(c: &mut Console, s: &[u8], end: u8) -> Option<(u8, u32, u32, i32, u16)> {
     match line(c, s, end) {
         Action::Device(DeviceCmd::Gen(Some(g))) => Some((
@@ -129,7 +130,8 @@ fn gen_mod_cmd(c: &mut Console, s: &[u8], end: u8) -> Option<Option<GenModCmd>> 
     }
 }
 
-/// FLAG, FPGA, BAT, KEY, UP, HANG (the bare word only), LOOP and RDUMP? lines and the bad RDUMP? forms.
+/// FLAG, FPGA, BAT, KEY, UP, HANG (the bare word only), LOOP and RDUMP? lines and the bad RDUMP?
+/// forms.
 fn flag_fpga_battery_hang_loop_and_record_dump_words(c: &mut Console, end: u8) {
     assert!(matches!(line(c, b"FLAG?", end), Action::Device(DeviceCmd::Flag)));
     assert!(matches!(line(c, b"FPGA?", end), Action::Probe(ProbeCmd::FpgaRead)));
@@ -146,7 +148,8 @@ fn flag_fpga_battery_hang_loop_and_record_dump_words(c: &mut Console, end: u8) {
     assert!(matches!(line(c, b"BAT FORCE 9000", end), Action::Reply(_)));
     assert!(matches!(line(c, b"KEY?", end), Action::Device(DeviceCmd::Keypad)));
     assert!(matches!(line(c, b"UP?", end), Action::Device(DeviceCmd::Uptime)));
-    // HANG (cleanup2): exactly the bare word; no argument form, no query form (a typo never starts a hang)
+    // HANG (cleanup2): exactly the bare word; no argument form, no query form (a typo never starts
+    // a hang)
     assert!(matches!(line(c, b"HANG", end), Action::Device(DeviceCmd::Hang)));
     for other in [&b"HANG 5"[..], b"HANG?", b"HANGX", b"hang", b" HANG"] {
         assert!(
@@ -195,7 +198,8 @@ fn flag_fpga_battery_hang_loop_and_record_dump_words(c: &mut Console, end: u8) {
     }
 }
 
-/// SREAD? with its ranges, LOOP queries, ARM / DISARM / REBOOT, SHOT, FRAME, SCREENSHOT, PIX? and BL.
+/// SREAD? with its ranges, LOOP queries, ARM / DISARM / REBOOT, SHOT, FRAME, SCREENSHOT, PIX? and
+/// BL.
 fn sector_read_loop_screen_and_backlight_words(c: &mut Console, end: u8) {
     // SREAD?: sector 0..2047 x page 0..31, read-only
     assert!(matches!(
@@ -390,7 +394,10 @@ fn acquire_measure_and_fft_words(c: &mut Console, end: u8) {
         peaks: false,
     };
     assert!(
-        matches!(line(c, b"FFT 1 FLAT 2 1 3 4095 A 7 0 1 3000 131071", end), Action::Keys(KeyCmd::FftView(g)) if g == v)
+        matches!(
+            line(c, b"FFT 1 FLAT 2 1 3 4095 A 7 0 1 3000 131071", end),
+            Action::Keys(KeyCmd::FftView(g)) if g == v
+        )
     );
     assert!(
         matches!(

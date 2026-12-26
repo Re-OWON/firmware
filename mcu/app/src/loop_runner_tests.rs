@@ -343,7 +343,8 @@ fn compute_in_wait_truth_table() {
 const WORK_US: [u32; 4] = [2_200, 3_300, 8_300, 6_300];
 const STEP_US: u32 = 1_450;
 
-/// The cycle model of `compute_in_ready_waits_shortens_the_cycle`: per FFT cycle of 20 the time, the compute
+/// The cycle model of `compute_in_ready_waits_shortens_the_cycle`: per FFT cycle of 20 the time,
+/// the compute
 /// steps in READY waits and those in the 4th wait.
 fn cycle_model_us(in_wait: bool, early: bool, period: u32) -> (u32, u32, u32) {
     // READY model (the readout block's run-mode CMD_TAKE): a run's first take answers the
@@ -352,11 +353,13 @@ fn cycle_model_us(in_wait: bool, early: bool, period: u32) -> (u32, u32, u32) {
     // re-window (CALC + FIFO refill) is READY by the next pass
     let next_record_end = |t: u32| (t / period + 1) * period;
     let mut l = LoopRunner::new(TakeLoop::On(None), 0);
-    // the run: take index, work left of it, READY time of its take (None = popping); compute steps left
+    // the run: take index, work left of it, READY time of its take (None = popping); compute steps
+    // left
     let (mut t, mut take, mut work, mut ready_at, mut left) =
         (0u32, 0usize, WORK_US[0], Some(next_record_end(0)), 0u32);
     let (mut dones, mut t_first, mut max_pass) = (0u32, 0u32, 0u32);
-    // run-step time since the last compute step (fw diag.defer_run_us); the pending compute is the active
+    // run-step time since the last compute step (fw diag.defer_run_us); the pending compute is the
+    // active
     // run's own take (loaded early); compute steps run behind a READY wait / in the 4th wait
     let (mut run_us, mut own, mut wait_steps, mut wait4_steps) = (0u32, false, 0u32, 0u32);
     while dones < 21 {
@@ -389,7 +392,8 @@ fn cycle_model_us(in_wait: bool, early: bool, period: u32) -> (u32, u32, u32) {
                 (t, work, run_us) = (t + step, work - step, run_us + step);
                 if work == 0 {
                     if take == 2 && early {
-                        // the replay's last step: this run's take is Loaded (own until the run's Done)
+                        // the replay's last step: this run's take is Loaded (own until the run's
+                        // Done)
                         assert_eq!(left, 0, "the FFT pops waited for the compute");
                         (left, own) = (8, true);
                     }

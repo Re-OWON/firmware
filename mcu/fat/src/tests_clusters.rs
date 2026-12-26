@@ -58,7 +58,8 @@ fn read_all(m: &mut Mem, v: &Volume, path: &str) -> Vec<u8> {
     }
 }
 
-/// The TABLE.BIN a restore writes: read back by us and the PC, protected against a write and a remove.
+/// The TABLE.BIN a restore writes: read back by us and the PC, protected against a write and a
+/// remove.
 fn table_is_restored_and_protected(
     name: &str,
     vol: usize,
@@ -75,7 +76,8 @@ fn table_is_restored_and_protected(
     write_all(&mut Unlocked(&mut *m), v, TABLE_PATH, &t, TABLE);
 }
 
-/// Files that end inside a block, inside a cluster, fill one, are one byte more, or take several clusters: the clusters
+/// Files that end inside a block, inside a cluster, fill one, are one byte more, or take several
+/// clusters: the clusters
 /// taken, the content read by us and by the PC, and a clean fsck.
 fn files_of_every_length_are_read_back(
     name: &str,
@@ -133,7 +135,8 @@ fn pc_file_with_a_long_name_is_read(
     assert!(read_all(m, v, "AFILEO~1.TXT") == data, "the PC's file");
 }
 
-/// Replace of a file (same clusters, then more) and the log: append over a block and a cluster border, then end the file.
+/// Replace of a file (same clusters, then more) and the log: append over a block and a cluster
+/// border, then end the file.
 fn replace_and_log_append_over_cluster_borders(
     name: &str,
     vol: usize,

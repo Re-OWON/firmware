@@ -917,7 +917,8 @@ mod tests {
             .unwrap()
     }
 
-    /// Counts of `cut_deep_record_exports_written_rows_only`: cases, those with a partly kept record, INTERP windows.
+    /// Counts of `cut_deep_record_exports_written_rows_only`: cases, those with a partly kept
+    /// record, INTERP windows.
     #[derive(Default)]
     struct CutCounts {
         cases: u32,
@@ -925,7 +926,8 @@ mod tests {
         interp: u32,
     }
 
-    /// The cuts of one deep record in the three windows (centred, both `h_pos` ends): each row whose read point reaches
+    /// The cuts of one deep record in the three windows (centred, both `h_pos` ends): each row
+    /// whose read point reaches
     /// outside the written part is code 127 and never reaches the text.
     fn cut_deep_record_in_every_window(a: &scope_core::acq::Acq, counts: &mut CutCounts) {
         use scope_core::window::{Mode, Window};
@@ -983,7 +985,8 @@ mod tests {
         }
     }
 
-    /// The records smaller than a slot (S16K DUAL / SINGLE / PEAK) are never cut: no register read, no row masked.
+    /// The records smaller than a slot (S16K DUAL / SINGLE / PEAK) are never cut: no register read,
+    /// no row masked.
     fn records_smaller_than_a_slot_are_never_cut() {
         use scope_core::acq::Depth;
         use scope_core::window::Window;
