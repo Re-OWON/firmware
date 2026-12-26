@@ -12,7 +12,7 @@ use crate::text::write_dec;
 use core::fmt::Write;
 
 mod cold;
-use cold::{entry_text_s7, label_s7};
+use cold::{entry_text_cold, label_cold};
 
 /// Bus-row label "UART 9600 8N1": baud, data bits, parity letter N / E / O, one stop bit.
 // Use: draw.
@@ -36,7 +36,7 @@ pub fn label<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
             w.write_str("LIN ")?;
             write_dec(w, u64::from(baud(o)), 0)
         }
-        Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus => label_s7(w, o),
+        Protocol::Dmx | Protocol::OneWire | Protocol::Nec | Protocol::Modbus => label_cold(w, o),
     }
 }
 
@@ -107,7 +107,7 @@ pub fn entry_text<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Resul
             w.write_str(e.kind.words().tag)
         }
         Kind::Reset | Kind::Device | Kind::Command | Kind::Repeat | Kind::Code => {
-            entry_text_s7(w, e, f)
+            entry_text_cold(w, e, f)
         }
     }
 }

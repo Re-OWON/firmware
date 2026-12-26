@@ -5,7 +5,7 @@ use super::*;
 /// The label of the four protocols (DMX512, 1-Wire, NEC, Modbus): cold (memory.x), called from
 /// `label` only while one of them is selected.
 #[inline(never)]
-pub(super) fn label_s7<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
+pub(super) fn label_cold<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Result {
     match protocol(o) {
         Protocol::Dmx => w.write_str("DMX512"),
         Protocol::OneWire => w.write_str("1-Wire"),
@@ -23,7 +23,7 @@ pub(super) fn label_s7<W: Write>(w: &mut W, o: DecodeOptions) -> core::fmt::Resu
 /// DMX start code (Code): cold (memory.x), called from `entry_text` only for those
 /// kinds. Any other kind never reaches it.
 #[inline(never)]
-pub(super) fn entry_text_s7<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Result {
+pub(super) fn entry_text_cold<W: Write>(w: &mut W, e: &Entry, f: Format) -> core::fmt::Result {
     match e.kind {
         Kind::Reset => w.write_str(if e.value == 1 { "RST" } else { "RST?" }),
         Kind::Device | Kind::Command => {
