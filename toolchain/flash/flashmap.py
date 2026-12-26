@@ -17,7 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 MEMORY_X = os.path.join(HERE, '..', '..', 'mcu', 'fw', 'memory.x')
 
-FLASH_BASE = 0x08000000   # GD32F303 internal flash start (the stock bootloader sits at FLASH_BASE..APP_BASE)
+FLASH_BASE = 0x08000000   # GD32F303 internal flash start (the own bootloader, mcu/boot, sits at FLASH_BASE..APP_BASE)
 FLASH_END = 0x08080000    # 512 KB part
 PAGE_BYTES = 0x800        # erase page
 RECORD_BYTES = 16         # the own bootloader's app record (magic, length, CRC-32 + 1 word) closes the app region (mcu/boot layout.rs RECORD = APP_END - 16);
