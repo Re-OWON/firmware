@@ -4,7 +4,7 @@
 //! the end of .data; the reset stub is 308 B of it, the 260 B before boot_start are padding). Rule:
 //! 0x08004000 if variant R <= 14336 B, else 0x08006000 if R <= 22528 B.
 //!   variant N (no USB)      6768 B
-//!   variant R (`rescue`)   22404 B  -> 0x08006000, 124 B below the 22528 B limit
+//!   variant R (`rescue`)   21990 B  -> 0x08006000, 538 B below the 22528 B limit
 
 use crate::{Chip, update};
 use core::ops::Range;

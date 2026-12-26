@@ -12,9 +12,13 @@ use crate::power;
 #[cfg(not(feature = "swap"))]
 use boot::update;
 use boot::{ReadFault, Source};
+#[cfg(feature = "rescue")]
+use boot::{ReadOnly, loader};
 use gd32f3::gd32f303 as pac;
 #[cfg(not(feature = "swap"))]
 use settings::crash_count;
+#[cfg(feature = "rescue")]
+use settings::loader_image;
 
 #[cfg(not(feature = "swap"))]
 /// System key: PC14 to GND (keypad.rs direct keys). PC13 = Save is the slot glitch of the reset
@@ -136,6 +140,26 @@ pub extern "C" fn run() -> ! {
                 keep_restarts(restarts);
             }
             crate::start::jump();
+        }
+        // No valid app and no usable package. Before the rescue drive, try a RAM loader from
+        // `1:/RAMLOAD.BIN`: read it to its link address, check header and CRC, start it. The System
+        // key is not held here (the guard above), so a loader that resets at once cannot lock the
+        // rescue out: holding System always serves the plain rescue drive instead.
+        #[cfg(feature = "rescue")]
+        {
+            if flash.is_none() {
+                flash = open_flash(&mut spi, &p.RCU, &mut port_a, clock);
+            }
+            if let Some(drive) = flash.as_ref().map(|flash| Drive { flash, port: &port_a }) {
+                // SAFETY: LINK_ADDR..LINK_ADDR + MAX_LEN is free RAM (link.x asserts the
+                // bootloader's statics end below it and its stack stays above); written by nobody
+                // else while the bootloader runs.
+                let image =
+                    unsafe { &mut *(loader_image::LINK_ADDR as *mut [u8; loader_image::MAX_LEN]) };
+                if let Ok(entry) = loader::load(&mut chip, &mut ReadOnly(drive), image) {
+                    crate::start::jump_loader(entry);
+                }
+            }
         }
     }
 
