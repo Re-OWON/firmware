@@ -511,11 +511,23 @@ fn per_protocol_menus_input_and_setup_items() {
     assert_eq!(titles(&m, 1).0, "Inputs");
 }
 
-/// Bus-row label and entry texts per protocol (ink counts: the label's width, boxes' colours), faults red.
-#[test]
-fn render_per_protocol_label_and_entries() {
-    use scope_core::decode::list::Kind;
-    let e = |k, s, en, v, f| Entry::new(k, s, en, v, f);
+/// The box of `a` without its border: where the entry text is.
+fn entry_inside(a: &Entry) -> Area {
+    Area {
+        x0: COL_MIN + a.start as i32 + 3,
+        x1: COL_MIN + a.end() as i32 - 3,
+        y0: ROW_TOP + 2,
+        y1: ROW_BOTTOM - 2,
+    }
+}
+
+/// The column in the middle of the box of `a`.
+fn entry_mid(a: &Entry) -> usize {
+    (COL_MIN + (a.start + a.end()) as i32 / 2) as usize
+}
+
+/// Bus-row label width per protocol: the ink right of the label prefix is 0 for the whole text and not for a shorter prefix.
+fn bus_row_label_widths() {
     let (uart, i2c, spi, can, lin) = (
         closed(menu_for(1)),
         closed(menu_for(2)),
@@ -550,27 +562,26 @@ fn render_per_protocol_label_and_entries() {
         right(&uart, "UART 9600 8N1") == 0 && right(&uart, "UART 9600 8N") > 0,
         "UART 9600 8N1: 13 chars"
     );
-    let inside = |a: &Entry| Area {
-        x0: COL_MIN + a.start as i32 + 3,
-        x1: COL_MIN + a.end() as i32 - 3,
-        y0: ROW_TOP + 2,
-        y1: ROW_BOTTOM - 2,
-    };
-    let mid = |a: &Entry| (COL_MIN + (a.start + a.end()) as i32 / 2) as usize;
+}
+
+/// I2C boxes: address and data text, NAK red, one-sample START / STOP bars.
+fn i2c_boxes_texts_and_bars() {
+    let i2c = closed(menu_for(2));
+    use scope_core::decode::list::Kind;
     // I2C: START, address 0x50 W, data (NAK = red), STOP; wide boxes carry text, the 1-sample S / P are bars
     let es = [
-        e(Kind::Start, 100, 100, 0, Fault::None),
-        e(Kind::Address, 110, 160, 0xA0, Fault::None),
-        e(Kind::Data, 170, 220, 0xA5, Fault::Nak),
-        e(Kind::Stop, 230, 230, 0, Fault::None),
+        Entry::new(Kind::Start, 100, 100, 0, Fault::None),
+        Entry::new(Kind::Address, 110, 160, 0xA0, Fault::None),
+        Entry::new(Kind::Data, 170, 220, 0xA5, Fault::Nak),
+        Entry::new(Kind::Stop, 230, 230, 0, Fault::None),
     ];
     let img = render(&i2c, &es, PX1);
-    assert_eq!(img.get(mid(&es[1]), ROW_TOP as usize), carbon::MAGENTA, "address box");
-    assert_eq!(img.get(mid(&es[2]), ROW_TOP as usize), carbon::RED, "NAK box is red");
-    assert!(count(&img, inside(&es[1]), Code::WHITE) > 15, "address text");
+    assert_eq!(img.get(entry_mid(&es[1]), ROW_TOP as usize), carbon::MAGENTA, "address box");
+    assert_eq!(img.get(entry_mid(&es[2]), ROW_TOP as usize), carbon::RED, "NAK box is red");
+    assert!(count(&img, entry_inside(&es[1]), Code::WHITE) > 15, "address text");
     assert!(
-        count(&img, inside(&es[2]), carbon::RED) > 15
-            && count(&img, inside(&es[2]), Code::WHITE) == 0,
+        count(&img, entry_inside(&es[2]), carbon::RED) > 15
+            && count(&img, entry_inside(&es[2]), Code::WHITE) == 0,
         "red data text"
     );
     assert_eq!(
@@ -585,44 +596,74 @@ fn render_per_protocol_label_and_entries() {
     );
     // the same value as an address shows another text than as a data byte (50W vs A0)
     let addr = render(&i2c, &es[1..2], PX1);
-    let data = render(&i2c, &[e(Kind::Data, 110, 160, 0xA0, Fault::None)], PX1);
-    assert!(pixels(&addr, inside(&es[1])) != pixels(&data, inside(&es[1])));
+    let data = render(&i2c, &[Entry::new(Kind::Data, 110, 160, 0xA0, Fault::None)], PX1);
+    assert!(pixels(&addr, entry_inside(&es[1])) != pixels(&data, entry_inside(&es[1])));
+}
+
+/// CAN frame parts: ID and control magenta, CRC and stuff faults red.
+fn can_frame_part_colours() {
+    let can = closed(menu_for(4));
+    use scope_core::decode::list::Kind;
     // CAN frame parts (CRC and stuff faults = red), right of the label panel ("CAN 100k" to COL_MIN + 49)
     let can_es = [
-        e(Kind::Id, 60, 110, 0x100, Fault::None),
-        e(Kind::Control, 120, 170, 4, Fault::None),
-        e(Kind::Check, 180, 230, 0x1A5F, Fault::Crc),
-        e(Kind::Error, 240, 270, 0, Fault::Stuff),
+        Entry::new(Kind::Id, 60, 110, 0x100, Fault::None),
+        Entry::new(Kind::Control, 120, 170, 4, Fault::None),
+        Entry::new(Kind::Check, 180, 230, 0x1A5F, Fault::Crc),
+        Entry::new(Kind::Error, 240, 270, 0, Fault::Stuff),
     ];
     let img = render(&can, &can_es, PX1);
     for (en, want) in
         can_es.iter().zip([carbon::MAGENTA, carbon::MAGENTA, carbon::RED, carbon::RED])
     {
-        assert_eq!(img.get(mid(en), ROW_TOP as usize), want, "{:?}", en.kind);
+        assert_eq!(img.get(entry_mid(en), ROW_TOP as usize), want, "{:?}", en.kind);
     }
-    assert!(count(&img, inside(&can_es[0]), Code::WHITE) > 15, "ID text");
-    assert!(count(&img, inside(&can_es[2]), carbon::RED) > 20, "CRC text red");
+    assert!(count(&img, entry_inside(&can_es[0]), Code::WHITE) > 15, "ID text");
+    assert!(count(&img, entry_inside(&can_es[2]), carbon::RED) > 20, "CRC text red");
+}
+
+/// LIN break, sync, id and checksum boxes: the checksum fault is red.
+fn lin_frame_part_colours() {
+    let lin = closed(menu_for(5));
+    use scope_core::decode::list::Kind;
     // LIN break / sync / id / checksum (fault = red)
     let lin_es = [
-        e(Kind::Break, 60, 110, 0, Fault::None),
-        e(Kind::Sync, 120, 170, 0x55, Fault::None),
-        e(Kind::Id, 180, 230, 0x3C, Fault::None),
-        e(Kind::Check, 240, 290, 0x12, Fault::Checksum),
+        Entry::new(Kind::Break, 60, 110, 0, Fault::None),
+        Entry::new(Kind::Sync, 120, 170, 0x55, Fault::None),
+        Entry::new(Kind::Id, 180, 230, 0x3C, Fault::None),
+        Entry::new(Kind::Check, 240, 290, 0x12, Fault::Checksum),
     ];
     let img = render(&lin, &lin_es, PX1);
-    assert!(count(&img, inside(&lin_es[0]), Code::WHITE) > 20, "BRK text");
+    assert!(count(&img, entry_inside(&lin_es[0]), Code::WHITE) > 20, "BRK text");
     assert!(
-        count(&img, inside(&lin_es[3]), carbon::RED) > 8
-            && img.get(mid(&lin_es[3]), ROW_TOP as usize) == carbon::RED
+        count(&img, entry_inside(&lin_es[3]), carbon::RED) > 8
+            && img.get(entry_mid(&lin_es[3]), ROW_TOP as usize) == carbon::RED
     );
+}
+
+/// SPI words: a partial word is red.
+fn spi_word_colours() {
+    let spi = closed(menu_for(3));
+    use scope_core::decode::list::Kind;
     // SPI words (a partial word = red)
-    let spi_es =
-        [e(Kind::Data, 100, 160, 0xA5, Fault::None), e(Kind::Data, 170, 230, 0x3C, Fault::Partial)];
+    let spi_es = [
+        Entry::new(Kind::Data, 100, 160, 0xA5, Fault::None),
+        Entry::new(Kind::Data, 170, 230, 0x3C, Fault::Partial),
+    ];
     let img = render(&spi, &spi_es, PX1);
     assert!(
-        count(&img, inside(&spi_es[0]), Code::WHITE) > 8
-            && count(&img, inside(&spi_es[1]), carbon::RED) > 8
+        count(&img, entry_inside(&spi_es[0]), Code::WHITE) > 8
+            && count(&img, entry_inside(&spi_es[1]), carbon::RED) > 8
     );
+}
+
+/// Bus-row label and entry texts per protocol (ink counts: the label's width, boxes' colours), faults red.
+#[test]
+fn render_per_protocol_label_and_entries() {
+    bus_row_label_widths();
+    i2c_boxes_texts_and_bars();
+    can_frame_part_colours();
+    lin_frame_part_colours();
+    spi_word_colours();
 }
 
 /// A box starting anywhere from the row's left edge to past the label (cols COL_MIN..60 and beyond, the
