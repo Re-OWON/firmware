@@ -389,6 +389,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ramloader"
+version = "0.1.0"
+dependencies = [
+ "hds307s-boot",
+]
+
+[[package]]
 name = "recorded"
 version = "0.1.0"
 
