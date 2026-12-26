@@ -502,7 +502,169 @@ test("link: a dead loader gives one sentence naming what was done, after the bas
   assert.ok(port.now() >= RL.DEADLINE.BASE_S - 1e-6 && port.now() < RL.DEADLINE.BASE_S + 1);
 });
 
-//@GROUP-WRITE
+// ---- writes (DONE 1: re-write, app cut, unfreeze, guards, wrong CRC, low battery, cut at half)
+const UNIT64K = 65536, PIECE = RL.WIRE.PIECE_BYTES;
+const bytesOf = (area, offset, length) => model.query("bytes", {area, offset, length});
+
+test("write: a re-write programs nothing, the FPGA tail stays 0xFF, a part of the drive keeps the rest, bad arguments write nothing", async () => {
+  const {session} = await provenSession(await fresh());
+  const gapBefore = await bytesOf("fpga_b", 0, 4096), driveBefore = await bytesOf("drive", 0, 0x10000);
+  const image = blob(70000);
+  same(await session.writeArea("fpga_a", image), {area: "fpga_a", offset: 0, length: 70000, crc32: RL.crc32(image)});
+  same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K]]);
+  same(await model.query("erased"), [["fpga_a", 0], ["fpga_a", UNIT64K]]);
+  assert.equal(await bytesOf("fpga_a", 0, 70000), hex(image));
+  assert.equal(await bytesOf("fpga_a", 70000, 2 * UNIT64K - 70000), "ff".repeat(2 * UNIT64K - 70000));
+  assert.equal(await bytesOf("fpga_b", 0, 4096), gapBefore);
+  same(await model.query("unfinished"), []);
+  const writes = (await model.query("executed")).WRITE;
+  await session.writeArea("fpga_a", image);
+  same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K]]);
+  assert.ok((await model.query("executed")).WRITE > writes);
+  const part = blob(5000, 6);
+  await session.writeArea("drive", part, 4096);
+  same((await model.query("programmed")).slice(2), [["drive", 4096], ["drive", 8192]]);
+  assert.equal(await bytesOf("drive", 4096, 5000), hex(part));
+  assert.equal(await bytesOf("drive", 0, 4096), driveBefore.slice(0, 2 * 4096));
+  assert.equal(await bytesOf("drive", 9096, 0x10000 - 9096), driveBefore.slice(2 * 9096));
+  await raises(RL.Failure, () => session.writeArea("drive", part, 0x10000 - 10), "do not fit");
+  await raises(RL.Failure, () => session.writeArea("drive", new Uint8Array(0)), "empty");
+  await raises(RL.Failure, () => session.writeArea("cal", part), "read only");
+  await raises(RL.Failure, () => session.writeArea("internal", part), "read only");
+  await raises(RL.Failure, () => session.writeArea("fpga_b", part), "switch");
+  assert.equal((await model.query("programmed")).length, 4);
+});
+
+test("write: a cut in an app write is answered by the new-backup sentence (the write changed what the proof is about)", async () => {
+  const {session} = await provenSession(await fresh());
+  await model.fault("cut_in_write", {offset: 3 * PIECE});
+  const err = await raises(RL.Failure, () => session.writeArea("app", blob(9000, 41)), "internal flash", "changed since the backup", "new backup");
+  assert.ok(!(err instanceof RL.Refused) && !(err instanceof RL.Interrupted));
+  assert.equal(await model.query("reopened"), 1);
+  same(await model.query("programmed"), [["app", 0]]);
+});
+
+test("write: FPGA slot B only with its switch", async () => {
+  const {session} = await provenSession(await fresh());
+  const image = blob(30000, 8);
+  await session.writeArea("fpga_b", image, 0, true);
+  assert.equal(await bytesOf("fpga_b", 0, 30000), hex(image));
+  same(await model.query("programmed"), [["fpga_b", 0]]);
+  assert.equal(await bytesOf("fpga_b", 30000, UNIT64K - 30000), "ff".repeat(UNIT64K - 30000));
+});
+
+test("write guards: no folder, no manifest, another unit, another state, a damaged file: one sentence and no WRITE", async () => {
+  const port = await fresh(), session = await sessionOn(port), dir = new MemDir();
+  const before = await bytesOf("drive", 0, 0x10000) + await bytesOf("fpga_a", 0, 0x30000);
+  const check = (files, s = session) => RL.verifyBackup(files, s.hello, "the folder");
+  await raises(RL.Failure, () => check({}), "No finished backup");
+  await raises(RL.Failure, async () => check(await new RL.FolderStore(dir).readAll()), "No finished backup");
+  await session.backup(new RL.FolderStore(dir));
+  const files = await new RL.FolderStore(dir).readAll();
+  await model.call({op: "new", unit: "small"});
+  await model.call({op: "unit", set: {chip_id: 0x11111111}});
+  await raises(RL.Failure, async () => check(files, await sessionOn(new ModelPort())), "another unit");
+  assert.equal((await model.query("executed")).PROOF, undefined);
+  await model.call({op: "new", unit: "small"});
+  await model.call({op: "unit", poke: [{memory: "internal", offset: 100, xor: 1}]});
+  const changed = await sessionOn(new ModelPort());
+  await raises(RL.Refused, async () => changed.prove(await check(files, changed)), "another state");
+  await fresh();
+  const flashed = await sessionOn(new ModelPort());
+  for (const name of ["internal.bin", "drive.bin", "fpga.bin", "option.bin"]) {
+    const damaged = {...files, [name]: Uint8Array.from(files[name])};
+    damaged[name][7] ^= 1;
+    await raises(RL.Failure, () => check(damaged, flashed), "damaged", name);
+  }
+  assert.equal((await model.query("executed")).PROOF, undefined);
+  // a page that skipped its own guards meets the guard of the loader: no WRITE before PROOF
+  const image = blob(3000);
+  await raises(RL.Refused, async () => { await flashed.stream("CHECK", "drive", 0, 0, image); await flashed.stream("WRITE", "drive", 0, 0, image); }, "backup");
+  assert.equal((await model.query("executed")).WRITE, 1);
+  same(await model.query("erased"), []);
+  assert.equal(await bytesOf("drive", 0, 0x10000) + await bytesOf("fpga_a", 0, 0x30000), before);
+});
+
+test("write: a damaged piece is a CRC sentence (nothing written in CHECK, area unfinished in WRITE), a second run repairs it, a wrong proof is refused", async () => {
+  const {session} = await provenSession(await fresh());
+  const image = blob(150000, 9);
+  await model.fault("stream_glitch", {command: "CHECK", offset: 0, mask: 1});
+  await raises(RL.Refused, () => session.writeArea("fpga_a", image), "CRC-32", "damaged");
+  assert.equal((await model.query("executed")).WRITE, undefined);
+  same(await model.query("erased"), []);
+  await model.fault("stream_glitch", {command: "WRITE", offset: 70 * PIECE, mask: 1});
+  const err = await raises(RL.Refused, () => session.writeArea("fpga_a", image), "CRC-32");
+  assert.equal(RL.REASONS[err.reason], "CrcMismatch");
+  same(await model.query("unfinished"), ["fpga_a"]);
+  await session.connect();
+  same(session.hello.unfinishedNames(), ["fpga_a"]);
+  await session.prove(session.proofCrc);
+  await session.writeArea("fpga_a", image);
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+  same(await model.query("unfinished"), []);
+  const done = await model.query("programmed");
+  assert.ok(done.filter(([area, offset]) => area === "fpga_a" && offset === 0).length <= 2 && new Set(done.map(String)).size === 3);
+  await raises(RL.Refused, () => session.prove(1234), "not the one of the stored backup");
+  assert.equal((await model.query("executed")).PROOF, 3);
+  assert.equal(await model.query("proven"), true);
+});
+
+test("write: low battery is refused before an erase; a drop during a WRITE stops it and the run after a charge programs only what is missing", async () => {
+  const {session} = await provenSession(await fresh());
+  const image = blob(150000, 10);
+  await model.call({op: "unit", set: {battery_mv: 3000}});
+  await raises(RL.Refused, () => session.writeArea("fpga_a", image), "battery");
+  same(await model.query("erased"), []);
+  assert.equal((await session.status()).batteryMv, 3000);
+  await model.call({op: "unit", set: {battery_mv: 4000}});
+  await model.fault("battery_drop_in_write", {offset: 70 * PIECE, mv: 3000});
+  await raises(RL.Refused, () => session.writeArea("fpga_a", image), "battery");
+  same(await model.query("programmed"), [["fpga_a", 0]]);
+  same(await model.query("unfinished"), ["fpga_a"]);
+  await model.fault("no_hook");
+  await model.call({op: "unit", set: {battery_mv: 4000}});
+  await session.writeArea("fpga_a", image);
+  same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K]]);
+  same(await model.query("unfinished"), []);
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+});
+
+test("write: a link cut at half of a WRITE is picked up in the run: reopen, HELLO, proof again, only the missing units", async () => {
+  const {session} = await provenSession(await fresh());
+  await model.fault("cut_in_write", {offset: 70 * PIECE});
+  const image = blob(150000, 11);
+  await session.writeArea("fpga_a", image);
+  assert.equal(await model.query("reopened"), 1);
+  const executed = await model.query("executed");
+  assert.equal(executed.HELLO, 2); assert.equal(executed.PROOF, 2);
+  same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K]]);
+  same(await model.query("unfinished"), []);
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+});
+
+test("write: a port that does not come back ends in one sentence; the second run (new port, HELLO shows the unfinished area) writes the rest", async () => {
+  const {session, dir, record} = await provenSession(await fresh());
+  await model.fault("cut_in_write", {offset: 70 * PIECE});
+  await model.fault("reopen_fails", {value: true});
+  const image = blob(150000, 12);
+  const err = await raises(RL.Interrupted, () => session.writeArea("fpga_a", image), "link to the loader was lost", "writing FPGA slot A", "same step again");
+  assert.ok(err.message.includes(" of 150000 bytes"));
+  assert.equal(await model.query("reopened"), 0);
+  same(await model.query("programmed"), [["fpga_a", 0]]);
+  same(await model.query("unfinished"), ["fpga_a"]);
+  await model.fault("no_hook");
+  await model.fault("reopen_fails", {value: false});
+  await model.call({op: "new_port"});
+  const second = await sessionOn(new ModelPort());
+  same(second.hello.unfinishedNames(), ["fpga_a"]);
+  await second.prove(await RL.verifyBackup(await new RL.FolderStore(dir).readAll(), second.hello, "the folder", record.files));
+  await second.writeArea("fpga_a", image);
+  same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K]]);
+  same(await model.query("unfinished"), []);
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+});
+
+//@GROUP-BOOT
 //@CASES
 
 // ---------------------------------------------------------------- run
