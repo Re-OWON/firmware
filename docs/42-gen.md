@@ -122,7 +122,7 @@ like all generator settings, not part of the saved record).
   end, as a pure function of the position in the period. The rounding error of a segment goes into the next slope, so each
   end is within 0.1 % of the span; between two ends the piece is a straight line, so a sine (AM, FM) meets its chord within 0.13 % at 64 segments
   (`ramp.rs` `SEGMENTS`). `RampTiming` picks segments, ticks and clocks for the period closest to the setting (a tick is at least 8 clocks, a period at least 500 ticks).
-- **Unit check** (`work/main/d8_unit.py` row `gensweep`): sweep 1 ms Lin and Log, AM and FM at 1 kHz played to CH1; the held record is read and
+- **Unit check:** sweep 1 ms Lin and Log, AM and FM at 1 kHz played to CH1; the held record is read and
   its frequency (crossings) and envelope (extremes) per 1/8 period are compared with `mod_step`.
 - **Upload** (`ModRun`, one part per pass): the rows of the mode with the ramp bit 0; the start values, the time rows and
   `cmd_gen_restart`; 4 segments (16 words) per pass; the ramp bit with an apply. That is at most 35 passes, in which the output plays
