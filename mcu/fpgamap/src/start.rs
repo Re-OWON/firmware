@@ -503,19 +503,42 @@ mod tests {
         for r in [regs::addr::RUN, regs::addr::CMD_ARM, regs::addr::STOP_REQ] {
             assert_eq!(bus.writes().iter().filter(|w| w.0 == r).count(), 1);
         }
-        // Roll case: AUTO at 50 ms/div writes ROLL 1; Normal there and the phase scan setup stay ROLL 0.
-        let roll_of = |s: &Setup| {
-            let mut bus = RegFile::default();
-            start(&mut bus, &cal, s);
-            bus.writes().iter().filter(|w| w.0 == regs::addr::ROLL).map(|w| w.1).collect::<Vec<_>>()
-        };
-        let roll = Setup { tb: scope_core::acq::ROLL_FROM_TB, ..setup };
-        assert_eq!(roll_of(&roll), [1]);
+    }
+
+    /// The ROLL rows a start of `s` writes.
+    fn roll_rows(s: &Setup) -> Vec<u16> {
+        let cal = Cal::parse(TABLE).unwrap();
+        let mut bus = RegFile::default();
+        start(&mut bus, &cal, s);
+        bus.writes().iter().filter(|w| w.0 == regs::addr::ROLL).map(|w| w.1).collect::<Vec<_>>()
+    }
+
+    /// The default setup at the first roll timebase.
+    fn roll_setup() -> Setup {
+        Setup { tb: scope_core::acq::ROLL_FROM_TB, ..Setup::default() }
+    }
+
+    /// Roll case: AUTO at 50 ms/div writes ROLL 1; Normal there and the phase scan setup stay ROLL 0; a roll ignores h_pos.
+    #[test]
+    fn start_writes_roll_1_in_auto_at_the_roll_timebase_only() {
+        let cal = Cal::parse(TABLE).unwrap();
+        let roll = roll_setup();
+        assert_eq!(roll_rows(&roll), [1]);
         // a roll ignores h_pos: the same rows (the record has no split, the window is written by the take)
         let (mut moved, mut still) = (RegFile::default(), RegFile::default());
         start(&mut moved, &cal, &Setup { h_pos_ps: 3_000_000_000, ..roll });
         start(&mut still, &cal, &roll);
         assert_eq!(moved.writes(), still.writes(), "roll, h_pos ignored");
+        assert_eq!(roll_rows(&Setup { sweep: Sweep::Normal, ..roll }), [0]);
+        assert_eq!(roll_rows(&Setup { xy: true, ..roll }), [0]);
+        let scan = crate::phase::scan_setup(&roll);
+        assert!(!scan.roll(), "phase scan setup is non-roll");
+        assert_eq!(roll_rows(&scan), [0]);
+    }
+
+    #[test]
+    fn display_window_of_a_stopped_roll_pans_to_older_samples_and_a_triggered_one_is_unchanged() {
+        let (setup, roll) = (Setup::default(), roll_setup());
         // display_window: stopped roll at h_pos 0 = the running picture (no jump at STOP); h_pos pans to older samples.
         let acq = roll.acq();
         assert_eq!(display_window(&roll, &RecordView::STOPPED), Window::roll(&acq));
@@ -532,6 +555,11 @@ mod tests {
             Window::at(&setup.acq(), setup.h_pos_ps),
             "triggered unchanged"
         );
+    }
+
+    #[test]
+    fn image_save_in_roll_writes_no_stop_request_and_a_triggered_one_stops() {
+        let (setup, roll) = (Setup::default(), roll_setup());
         // Image save in roll writes no STOP_REQ (the fw stops only when shot_stops); triggered still stops.
         for (s, stops) in [(roll, false), (setup, true)] {
             let mut bus = RegFile::default();
@@ -540,11 +568,6 @@ mod tests {
             }
             assert_eq!(bus.writes().iter().any(|w| w.0 == regs::addr::STOP_REQ), stops, "{s:?}");
         }
-        assert_eq!(roll_of(&Setup { sweep: Sweep::Normal, ..roll }), [0]);
-        assert_eq!(roll_of(&Setup { xy: true, ..roll }), [0]);
-        let scan = crate::phase::scan_setup(&roll);
-        assert!(!scan.roll(), "phase scan setup is non-roll");
-        assert_eq!(roll_of(&scan), [0]);
     }
 
     /// A screenshot stops the recorder only where a stop cuts nothing: never for a deep record (one store,
