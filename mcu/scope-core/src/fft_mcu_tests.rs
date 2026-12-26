@@ -83,8 +83,11 @@ fn check_columns_by(
 ) -> Spectrum {
     let got = run(size, win, codes);
     let want = fft_ref::fold(&bin_db(codes, win), 0, 0);
+    assert_eq!((want.len(), got.cols.len()), (COLUMNS, COLUMNS), "the zip judges every column");
+    let mut judged = 0;
     for (c, (&g, &w)) in got.cols.iter().zip(&want).enumerate() {
         if w > above {
+            judged += 1;
             let d = f64::from(g) * DB_PER_CODE - w;
             assert!(
                 d.abs() <= tol(w),
@@ -93,6 +96,7 @@ fn check_columns_by(
             );
         }
     }
+    assert!(judged > 0, "{size:?} {win:?}: no column above {above} dB, nothing judged");
     got
 }
 
@@ -1259,6 +1263,11 @@ fn full_scale_tone_is_inside_the_default_view() {
             (0..=99).contains(&unclamped),
             "{win:?}: a 0 dBFS tone is at row {unclamped}, drawn at {}",
             row(code, &f)
+        );
+        assert_eq!(
+            i32::from(row(code, &f)),
+            unclamped,
+            "{win:?}: row() is the formula, unclamped here"
         );
         assert!(row(0, &f) > -100, "{win:?}: the code floor is on the plot");
     }
