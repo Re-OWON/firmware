@@ -471,6 +471,13 @@ impl Plan {
         })
     }
 
+    /// The Math result as it is after this run goes with those of the channels: the run measured
+    /// CH1, and with it all three; or it takes an FFT, whose runs measure one lane each, so that
+    /// the newest results stand together.
+    pub fn pairs_math(&self) -> bool {
+        self.fft().is_some() || self.measured(Lane::Ch1)
+    }
+
     /// `lane` is measured in this run (`measure_slots`).
     pub fn measured(&self, lane: Lane) -> bool {
         self.measure_slots().contains(&MeasureSlot::Measured(lane))

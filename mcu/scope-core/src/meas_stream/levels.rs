@@ -79,6 +79,7 @@ pub struct SignalLevels {
 
 impl SignalLevels {
     /// Mean in milli-codes relative to `gnd` (the trace position code).
+    #[inline(never)] // once per measured run and reader: one copy
     pub fn mean_milli(&self, gnd: i32) -> i32 {
         if self.n == 0 {
             return 0;
@@ -100,6 +101,11 @@ impl SignalLevels {
         let s2 =
             (self.sq as i64 - 2 * g * self.sum + n * g * g) * 1000 + n * i64::from(moved * levels);
         crate::num::isqrt(s2.max(0) as u64 * 1000 / u64::from(self.n)) as u32
+    }
+
+    /// A sample at an end of the code range: the signal can be past it.
+    pub fn clipped(&self) -> bool {
+        self.min == i8::MIN || self.max == i8::MAX
     }
 
     pub fn pkpk(&self) -> u8 {

@@ -784,6 +784,7 @@ fn record_of(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
             levels,
             timing: None,
             run_mean: None,
+            math_mean: None,
             stats: Default::default(),
         }),
         None,
@@ -2517,6 +2518,7 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
         levels,
         timing: None,
         run_mean: None,
+        math_mean: None,
         stats: Default::default(),
     });
     u.app.selfcal_measured(ms);

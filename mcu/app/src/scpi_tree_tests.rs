@@ -313,8 +313,10 @@ fn math_power_items_answer_for_a_voltage_and_a_current() {
         (ch.on, ch.pos, ch.range) = (true, 0, 10); // 1 V/div at the BNC
     }
     b.app.acq_setup = Some(setup);
-    b.app.meas_last =
-        [(); 2].map(|()| Update::of(Some(SQUARE), Some(timing), None, StatsRaw::default()));
+    b.app.meas_last = [(); 2].map(|()| {
+        let u = Update::of(Some(SQUARE), Some(timing), None, StatsRaw::default())?;
+        Some(Update { math_mean: Some(24_500), ..u })
+    });
     b.facts.math = Some(&RUN);
     b.app.settings.set(Setting::Ch1Probe, 0); // 1X
     b.app.settings.set(Setting::Ch2Probe, 5); // a current probe of 1 V/A
@@ -381,7 +383,13 @@ fn measurement_items_answer_in_si_units() {
         no_period: None,
     };
     let upd = |levels| {
-        Some(Update { levels, timing: Some(t), run_mean: None, stats: StatsRaw::default() })
+        Some(Update {
+            levels,
+            timing: Some(t),
+            run_mean: None,
+            math_mean: None,
+            stats: StatsRaw::default(),
+        })
     };
     // CH2 half the amplitude of CH1 at 90 degrees ahead (re, im of the 10 kHz bin)
     let bin = |re, im| Some(Bin { re, im, step });
@@ -462,7 +470,7 @@ fn measurement_pair_and_duty_nodes() {
             sq: 0,
             tone: Some(Bin { re, im, step }),
         };
-        Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() })
+        Some(Update { levels, timing, run_mean: None, math_mean: None, stats: StatsRaw::default() })
     };
     let num = |b: &mut Bench, q: &str| b.run(q).parse::<f64>().unwrap();
     b.run(":MEAS:CH2:PDUT?");
@@ -1261,7 +1269,9 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
         fall: sums(6),
         no_period: None,
     };
-    let upd = |timing| Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() });
+    let upd = |timing| {
+        Some(Update { levels, timing, run_mean: None, math_mean: None, stats: StatsRaw::default() })
+    };
     // CH1 has a period, CH2 none (no edges): 0.000
     b.app.meas_last = [upd(Some(timing)), upd(None)];
     let h = b.head();

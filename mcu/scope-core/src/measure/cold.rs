@@ -35,8 +35,8 @@ pub fn pair_value(
     }
 }
 
-/// The value of a power kind (`Kind::is_power`) of a voltage and a current: `math` = the update of
-/// their product, `unit` = its unit, `meas` = the channels' updates. Apparent = RMS of CH1 x RMS of
+/// The value of a power kind (`Kind::is_power`) of a voltage and a current: `unit` = the unit
+/// of their product, `meas` = the channels' updates with its mean over the same record. Apparent = RMS of CH1 x RMS of
 /// CH2; the power factor = mean of the product / that, where V/div and probe factors cancel. None =
 /// a channel off, clipped or without a full period (a DC or flat input), a clipped product, a PEAK
 /// record (`math_value`), no product, or not a power kind.
@@ -45,22 +45,21 @@ pub fn pair_value(
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn power_value(
     meas: &[Option<Update>; 2],
-    math: &Update,
     setup: &crate::setup::Setup,
     unit: MathUnit,
     k: Kind,
 ) -> Option<Value> {
     let MathUnit::Product(per_div) = unit else { return None };
     let acq = setup.acq().derive();
-    let clipped = |u: &Update| u.levels.min == i8::MIN || u.levels.max == i8::MAX;
-    if acq.peak_active() || clipped(math) {
+    if acq.peak_active() {
         return None;
     }
+    let mean = meas[0].as_ref()?.math_mean?;
     let rate = acq.rate_milli_sps();
     // the RMS of both channels, milli-codes x milli-codes
     let mut product = 1;
     for (u, ch) in meas.iter().zip(&setup.ch) {
-        let u = u.as_ref().filter(|u| ch.on && !clipped(u))?;
+        let u = u.as_ref().filter(|u| ch.on && !u.levels.clipped())?;
         u.timing.as_ref()?.periods()?;
         product *= i64::from(u.rms_milli_code_at(rate, ch.pos));
     }
@@ -74,7 +73,7 @@ pub fn power_value(
         }
         Kind::PowerFactor => {
             // |mean| <= 1648 codes (`product_step`): x DIV x 1000 fits an i64
-            let real = i64::from(math.mean_milli_code_at(rate, 0)) * DIV;
+            let real = i64::from(mean) * DIV;
             let permille = (real * 1000).checked_div(product)?;
             Some(Value::PowerFactor(permille.clamp(-1000, 1000)))
         }

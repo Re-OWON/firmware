@@ -191,7 +191,13 @@ mod tests {
             sq: 0,
             tone: Some(Bin { re: amp, im: 0, step }),
         };
-        Some(measure::Update { levels, timing: None, run_mean: None, stats: StatsRaw::default() })
+        Some(measure::Update {
+            levels,
+            timing: None,
+            run_mean: None,
+            math_mean: None,
+            stats: StatsRaw::default(),
+        })
     }
 
     /// A unit with the generator on at 7 kHz, both channels shown, Trend on and Go pressed (Start

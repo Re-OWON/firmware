@@ -52,7 +52,8 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `linear` and `dbv`, a compute step as its number, the held split as `RecSplit(n)` with
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
 /// under their names of then, the copy with the flag `math`, never set in it, the timing result
-/// without its `no_period` field while that is None.
+/// without its `no_period` field while that is None, the published results without `math_mean` and
+/// `paired_seq` while the mean is None.
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -79,6 +80,12 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
     // the timing result's `no_period` field was not there; a set one (a PEAK pair read that
     // missed cycles) stays in the text and so in the digest
     text = text.replace(", no_period: None", "");
+    // the mean of Math beside the channels and the number of its run were not there; a set mean
+    // stays in the digest
+    while let Some(at) = text.find("math_mean: None, paired_seq: ") {
+        let end = at + text[at..].find("ch: [").expect("the results of the channels");
+        text.replace_range(at..end, "");
+    }
     // the split of a record is `RecordView::split`; the recorded Setup text carries "none held"
     text = text.replace("seg_lp: ", &std::format!("rec_split: RecSplit({}), seg_lp: ", i32::MIN));
     for step in scope_core::take::ComputeStep::ALL {
