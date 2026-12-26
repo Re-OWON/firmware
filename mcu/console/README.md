@@ -77,8 +77,8 @@ Builds with `debug-cmds` only:
 | `XR <n>` | n reads that alternate registers 0xBE and 0x06, each compared with its first one | `%XR` `XR n <n> wrong <n> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt> [first <i> <got>]` |
 | `LOOP?` | pass times, stack reserve, sweep, USB and FPGA event counts | `%LOOP` `loop_stat.rs` `loop_status` |
 | `LOOP BINS?` | passes below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms and the rest | `%BINS` `BINS <12 x n>` |
-| `LOOP STEPS?`, `LOOP NS?` | slowest take-run poll in us / passes, per step tag; 18 = deferred FFT compute, 19 = span upload | `%STEPS` `STEPS <20 x us>`, `%NS` `NS <20 x n>` |
-| `LOOP SUMS?` | summed time per step tag; `rd` / `cons` = FIFO reads / their consumers of the measure step | `%SUMS` `SUMS <20 x ms> \| rd <ms> cons <ms>` |
+| `LOOP STEPS?`, `LOOP NS?` | slowest take-run poll in us / passes, per step tag; 18 = deferred FFT compute, 19 = span upload, 20 = decode read | `%STEPS` `STEPS <21 x us>`, `%NS` `NS <21 x n>` |
+| `LOOP SUMS?` | summed time per step tag; `rd` / `cons` = FIFO reads / their consumers of the measure step | `%SUMS` `SUMS <21 x ms> \| rd <ms> cons <ms>` |
 | `LOOP SWEEP?` | band sweeps of the screen | `%SWEEP` `loop_stat.rs` `sweep` |
 | `LOOP BANDS?` | cost of each band at its last draw, 0 = not drawn on this page; `LOOP CLEAR` keeps it | `%BANDS` `BANDS <30 x us>` |
 | `LOOP EV?` | passes that saw 'record done'. The loop clears that event bit: a record finished when n rises between two reads. `LOOP CLEAR` keeps it | `%EV` `EV rec <n>` |

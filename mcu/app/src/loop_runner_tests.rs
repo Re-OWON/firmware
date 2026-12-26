@@ -430,7 +430,8 @@ fn cycle_model_us(in_wait: bool, early: bool, period: u32) -> (u32, u32, u32) {
 
 /// The 8K FFT view cycle in a time model of the fw pass over the real `begin` / `compute_in_wait`.
 ///
-/// HYPOTHESIS: the numbers below are those of the unit; a LOOP? timing read that differs.
+/// The numbers are those of an older firmware, so the model compares the plans with each other; it
+/// does not give the unit's time (one FFT run of the CH1 + CH2 view takes 32.8 ms there).
 ///
 /// Numbers: pass overhead 0.68 ms, READY 2.2 ms after a take, compute step 1.74 ms, 8
 /// steps, the carrier's 4 takes with 2.2 / 3.3 / 14 / 12 ms of pop + measure work, the FFT pops in
@@ -1070,12 +1071,13 @@ fn k16_loop_time_model_measure_thinning() {
 /// the READY wait until it runs the pending deferred compute steps (one per pass), the rest of them
 /// run before the run's FFT pops (FftWait); only an unfilled wait is idle.
 ///
-/// HYPOTHESIS: the constants fit the unit; a LOOP? read that differs would show it wrong.
+/// The constants are those of an older firmware, so the model compares the plans with each other;
+/// the unit runs this loop in 51.9 ms/run.
 ///
 /// P = 16.7 ms; a compute step pass = 1.45 ms (23.2 ms / 16 steps) + 0.49 ms pass; a plain run's
 /// MCU work 43.0 ms (16 compute passes 31.0 + pops 9.36 + tag 3 0.91 + other 1.6); a measure run
 /// +24.0 ms (measure runs take 5P). The inline fit gives plain runs 3P, measure runs 5P, READY wait
-/// 8.9 ms/run (8.69 on the unit), 55.8 +- 2 ms/run (55.8 on the unit). The deferred plan
+/// 8.9 ms/run, 55.8 +- 2 ms/run. The deferred plan
 /// (take::Plan::deferred_read: read 1's 8 steps after the run) <= 48.0 ms/run.
 #[test]
 fn k16_loop_time_model_record_period() {
