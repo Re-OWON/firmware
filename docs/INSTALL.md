@@ -17,6 +17,26 @@ section "Install and way back".
   will. Download it now and keep it, so that you can go back later
 - free room on the scope's drive (see step 1)
 
+## Background: why this flow is the only one (SERIAL-STAGE research)
+
+Research into whether the install above could be driven entirely from the host, over USB serial/SCPI, found no
+shortcut: the manual steps below are the only way in as of this writing. Source: VLOG V7022 SERIAL-STAGE.
+
+- **No stock SCPI command writes a drive file.** The stock SCPI tree (docs/16) has no command that puts a file onto
+  the scope's drive. The only lever that gets a host closer to automating step 1 is `:PRACTISE:KEYSET`, which
+  switches the scope into its drive (MSC) mode the same way the System-key menu path does; a host still has to write
+  the two files itself afterwards, and the user still power-cycles by hand (steps 2-3 below stay as written).
+  Checked in emulation: 5/5 install-flow checks and 19/19 KEYSET checks passed. emulation only (confirmed at the
+  FACTORY-IMAGE install).
+- **The fresh-stock install already writes FPGA slot B first**, the fail-safe order the "Power cuts" section (item
+  4) below assumes; no change to the installer was needed for that. emulation only (confirmed at the FACTORY-IMAGE
+  install).
+- **There is no safe way to write the bootloader directly over the serial link.** The `Scope.upp` path in steps 3-4
+  below (the stock bootloader flashes our installer into the app area, which then replaces the bootloader) is the
+  only way in; writing the bootloader directly over serial was ruled out as unsafe. In the research, a reboot with
+  no SWD probe available was modelled as a USB-port power toggle (the host turning the port's own power off and on),
+  the same effect as a power-key press. emulation only (confirmed at the FACTORY-IMAGE install).
+
 ## Install
 
 1. **Make room.** Connect the scope to the PC. If the drive does not show up: System key, F4 (next page), F1, pick MSC.
