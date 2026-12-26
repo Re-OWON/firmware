@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 const [htmlPath, oraclePath, modelPath] = process.argv.slice(2);
 const ORACLE = JSON.parse(readFileSync(oraclePath, "utf8"));
 const scripts = [...readFileSync(htmlPath, "utf8").matchAll(/<script>([\s\S]*?)<\/script>/g)];
-assert.equal(scripts.length, 1, "the page has one script");
+assert.equal(scripts.length, 2, "the page has two scripts: the core and the drawing (the test runs the core)");
 const RL = new Function(scripts[0][1] + "\nreturn RL;")();
 
 // ---------------------------------------------------------------- the model of the loader, over stdin/stdout
