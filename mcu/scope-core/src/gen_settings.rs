@@ -226,6 +226,9 @@ fn level_mv(v: i64) -> i32 {
 }
 
 impl GenSettings {
+    /// Power-on state. Out of line: run at start and on a recall only, one copy instead of one
+    /// per caller.
+    #[inline(never)]
     pub const fn new() -> GenSettings {
         GenSettings {
             kind: Kind::Sine,

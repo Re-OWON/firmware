@@ -461,7 +461,9 @@ pub struct Gen {
 }
 
 impl Gen {
-    /// The frequency (uHz) held inside the shape's range.
+    /// The frequency (uHz) held inside the shape's range. Out of line: `regs` runs on a generator
+    /// change only, and an inlined copy brings the limits of `max_uhz` along.
+    #[inline(never)]
     pub fn f_clamped(&self) -> u64 {
         self.f_uhz.clamp(MIN_UHZ, self.shape.max_uhz())
     }
