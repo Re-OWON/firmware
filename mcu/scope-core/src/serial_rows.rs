@@ -50,13 +50,12 @@
 use crate::decode::lin::protected_id;
 use crate::decode::menu::{self as menu, DecodeOptions};
 use crate::decode::uart::{Bits, Parity};
+use crate::measure::CLOCK_HZ;
 
 // The rows 0x40 / 0x44 / 0x48 are the generated `regs::SER_PATTERN` / `SER_MASK` / `SER_CFG`
 // (`fpga/hds307s` module `rows_trigser`).
 /// `trig_type` value of the serial trigger (reg 0x3F [2:0]).
 pub const TRIG_TYPE_SERIAL: u8 = 6;
-/// The FPGA clock the bit period is counted in (8 ns).
-pub const CLOCK_HZ: u32 = 125_000_000;
 /// `ser_cfg` [7:6].
 pub const MODE_ASYNC: u16 = 0;
 pub const MODE_I2C: u16 = 1;

@@ -675,7 +675,7 @@ pub const SETTLE_UPDATE_MS: u64 = 100;
 /// measure block holds the previous acquisition's results (Self-cal judged the user's trace).
 pub const AUTO_TIMEOUT_MS: u64 = 550;
 const _: () = assert!(
-    AUTO_TIMEOUT_MS * (crate::measure::COUNTER_CLOCK_HZ / 1000) > (1 << 26) + (1 << 20),
+    AUTO_TIMEOUT_MS * (crate::measure::CLOCK_HZ as u64 / 1000) > (1 << 26) + (1 << 20),
     "a forced record comes within AUTO_TIMEOUT_MS"
 );
 

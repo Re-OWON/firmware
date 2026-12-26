@@ -26,8 +26,10 @@ pub struct StatsRaw {
     pub ticks: u32,
 }
 
-/// FPGA core clock of the stats counter ticks: f = events x 1e9 / (ticks x 8 ns).
-pub const COUNTER_CLOCK_HZ: u64 = 125_000_000;
+/// The FPGA core clock (8 ns): the stats counter ticks (f = events x 1e9 / (ticks x 8 ns)), the
+/// serial trigger's bit period and the auto timeout count it. u32: the bit period divides in u32;
+/// the u64 users widen it.
+pub const CLOCK_HZ: u32 = 125_000_000;
 
 /// Frequency in mHz of the reciprocal counter (stats events / ticks: rising events after the first
 /// over the clocks between the first and the last; SINGLE counts both lanes, ticks stay clocks).
@@ -37,7 +39,7 @@ pub fn counter_milli_hz(s: &StatsRaw) -> Option<u64> {
         return None;
     }
     // the product fits u64 for every value of the events rows (checked at compile time in stats_regs)
-    Some(u64::from(s.events) * (COUNTER_CLOCK_HZ * 1000) / u64::from(s.ticks))
+    Some(u64::from(s.events) * (u64::from(CLOCK_HZ) * 1000) / u64::from(s.ticks))
 }
 
 /// A take time in 1/256 measure steps -> ps at `rate_milli_sps`; None for a negative time, no rate or past u64.

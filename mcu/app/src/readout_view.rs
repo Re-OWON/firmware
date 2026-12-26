@@ -29,7 +29,7 @@ const COUNTER_TICK_MS: u32 = 33;
 /// (APP-84).
 const _: () = assert!(
     COUNTER_HOLD_MS as u64
-        + 3 * (fpgamap::regs::TICKS_CH[0].mask() / (measure::COUNTER_CLOCK_HZ / 1000))
+        + 3 * (fpgamap::regs::TICKS_CH[0].mask() / (measure::CLOCK_HZ as u64 / 1000))
         <= 4_000
 );
 
@@ -59,8 +59,8 @@ impl CounterHold {
         if self.held(ch) {
             return StatsRaw::default();
         }
-        self.period_ms[ch] = raw.ticks.checked_div(raw.events).unwrap_or(0)
-            / (measure::COUNTER_CLOCK_HZ / 1000) as u32;
+        self.period_ms[ch] =
+            raw.ticks.checked_div(raw.events).unwrap_or(0) / (measure::CLOCK_HZ / 1000);
         raw
     }
 }
