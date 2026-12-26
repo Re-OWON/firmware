@@ -17,15 +17,17 @@ use hot::tasks_steps;
 
 /// The take loop's FFT: its mode's (`SHADOW LOOP FFT ..`, wins), else
 /// the take of an on FFT view (`FFT 1`, scope_core::fft::view_take; None while the view's source
-/// channel is off); loop off = None. A run's start reads it anew: the run that ended in the same
-/// pass flipped the channel of a CH1+CH2 view (`scope_core::fft::Source::Both`).
+/// channel is off or the shown record is shorter than the take); loop off = None. A run's start
+/// reads it anew: the run that ended in the same pass flipped the channel of a CH1+CH2 view
+/// (`scope_core::fft::Source::Both`).
 #[inline(never)]
 pub(crate) fn loop_fft_take(acq: &AcqState) -> Option<scope_core::fft::FftRequest> {
     match acq.take_loop.mode() {
         scope_core::take_loop_args::TakeLoop::On(f) => f.or_else(|| {
             let setup = acq.app.acq_setup().as_ref();
             let on = setup.map_or([true; 2], |s| [s.ch[0].on, s.ch[1].on]);
-            scope_core::fft::view_take(acq.take_run.fft_view_cfg(), on)
+            let record = setup.map(|s| s.depth.samples());
+            scope_core::fft::view_take(acq.take_run.fft_view_cfg(), on, record)
         }),
         scope_core::take_loop_args::TakeLoop::Off => None,
     }
@@ -112,3 +114,6 @@ pub(crate) fn pass_tasks(hw: &mut Hw, w: &mut Work, t: Pass) {
         }
     }
 }
+
+#[cfg(test)]
+mod held_short_tests;

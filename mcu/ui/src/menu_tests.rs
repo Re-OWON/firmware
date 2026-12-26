@@ -740,7 +740,7 @@ fn fft_menu_items_write_the_view_fields() {
         press(&mut m, &[Measure, F3]);
         assert_eq!(press(&mut m, keys), Event::Fft(item), "{keys:?}");
         assert!(check(&view(&m)), "{keys:?}: {:?}", view(&m));
-        let take = view_take(Some(view(&m)), both).expect("FFT on: a take");
+        let take = view_take(Some(view(&m)), both, None).expect("FFT on: a take");
         let ch2 = matches!(
             view(&m).source,
             scope_core::fft::Source::Ch2 | scope_core::fft::Source::Both { next_ch2: true }
@@ -756,7 +756,7 @@ fn fft_menu_items_write_the_view_fields() {
     // Off again: no take
     let mut m = Menu::new();
     press(&mut m, &[Measure, F3, F1, F1]);
-    assert!(!view(&m).on && view_take(Some(view(&m)), both).is_none());
+    assert!(!view(&m).on && view_take(Some(view(&m)), both, None).is_none());
 }
 
 /// The FFT items start from the console's view (store_view) and change only their own field.
