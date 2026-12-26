@@ -48,7 +48,6 @@ fnlines	mcu/scope-core/src/decode/job.rs	bench_decode_vs_timing	136
 fnlines	mcu/scope-core/src/hold_ets.rs	ets_meas_run	156
 fnlines	mcu/scope-core/src/serial_rows.rs	serial_trigger_vectors	213
 fnlines	mcu/scope-core/src/setup.rs	effective_segments_per_depth_format_and_choice	110
-fnlines	mcu/scope-core/src/window.rs	cut_mask_keeps_only_written_points	185
 fnlines	mcu/ui/src/decode_view_tests.rs	render_per_protocol_label_and_entries	111
 fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	fresh_chrome_unit_rule	111
 fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	slot_fit_records_overflows	146

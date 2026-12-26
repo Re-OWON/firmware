@@ -737,6 +737,10 @@ fn gnd_floor() {
         let zero = run(size, Window::Hann, &vec![0i8; n_of(size)]);
         assert!(zero.cols.iter().all(|&c| c == FLOOR_CODE));
         assert_eq!((zero.peak_bin, zero.peak_code), (0, FLOOR_CODE));
+        // `dbfs` clamps every raw column up to FLOOR_CODE + ZERO_DBFS_CODE to FLOOR_CODE: the
+        // view's own columns must sit at the raw floor itself
+        let raw = run_view(size, Window::Hann, Fold::default(), &vec![0u16; n_of(size)]);
+        assert!(raw.cols.iter().all(|&c| c == FLOOR_CODE) && raw.peak_code == FLOOR_CODE);
     }
 }
 

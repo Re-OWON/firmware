@@ -863,7 +863,7 @@ mod tests {
     fn live_window_cut_inside_a_frame_lists_no_misframed_byte() {
         use crate::decode::list::LIVE_ENTRIES;
         use crate::take::LIVE_DECODE_MAX;
-        let (mut cases, mut dropped) = (0, 0);
+        let (mut cases, mut dropped, mut listed) = (0, 0, 0);
         for r in [50_000u32, 1_000_000] {
             let (rec, frames) = gen_bits0(r, 65_536);
             let at = |bit: usize| (bit * r as usize / 9600) as u32;
@@ -914,13 +914,16 @@ mod tests {
                             );
                         }
                         dropped += truth.len().min(LIVE_ENTRIES) - got.len();
+                        listed += got.len();
                         cases += 1;
                     }
                 }
             }
         }
-        println!("live cuts: {cases}, true frames dropped (no idle in the pre-roll): {dropped}");
         assert_eq!(cases, 160);
+        // today: 118 true frames dropped (no idle in the 1 MS/s pre-roll), 2567 listed in all;
+        // a decoder that lists less or drops more is a regression
+        assert!(dropped <= 118 && listed >= 2567, "listed {listed}, dropped {dropped}");
     }
 
     #[test]
@@ -1096,18 +1099,30 @@ mod tests {
     #[test]
     fn remote_page_of_a_finished_job_without_a_list_is_empty() {
         let flat = vec![50i8 as u16; 65_536];
+        let two_levels: Vec<u16> =
+            (0..65_536).map(|i| i16::from(if i % 40 < 20 { 50i8 } else { -50 }) as u16).collect();
         let uart = DecodeItem::Decode.put(DEFAULT, 1);
         let win = Window::new(Mode::Pass, 0, 200);
         for table in [false, true] {
-            for (name, rate) in [("flat", RATE), ("refused", 0)] {
-                let mut k = Key::new(1, uart, win, rate);
+            // a flat record ends after its Range read; a record of two levels at 300 kS/s (2.6
+            // samples per bit at 115200 Bd) gets its thresholds and ends with the decoder's refusal
+            let fast = DecodeItem::Baud.put(on(), 7);
+            for (name, o, rate, rec) in
+                [("flat", uart, RATE, &flat), ("refused", fast, 300_000, &two_levels)]
+            {
+                let mut k = Key::new(1, o, win, rate);
                 if table {
                     k = k.listing(Depth::K32);
                 }
                 let mut j = DecodeJob::new();
                 assert!(j.remote_page(None).is_none(), "no key");
-                run(&mut j, Some(k), &flat);
+                run(&mut j, Some(k), rec);
                 assert_eq!(j.phase(), Phase::Done, "{name} table {table}");
+                let (outcome, reason) = match name {
+                    "flat" => (Outcome::Flat, None),
+                    _ => (Outcome::Refused(CfgError::TooFewSamplesPerBit), Some(Idle::Rate)),
+                };
+                assert_eq!((j.state, j.idle()), (State::Done(outcome), reason), "{name} {table}");
                 for page in [None, Some(0)] {
                     let p =
                         j.remote_page(page).unwrap_or_else(|| panic!("{name} {table} {page:?}"));
@@ -1808,6 +1823,40 @@ mod tests {
             frames.iter().any(|&(s, b)| (p.offset + e.start).abs_diff(s) <= 1 && b == e.byte()),
             "record sample = offset + start"
         );
+    }
+
+    /// An event list key whose read skips its first `skip` samples (take::Plan::decode_skip: the
+    /// valid part starts later, on an idle line): the page's `offset + start` of each entry is the
+    /// record sample of its frame, the frames before the skip are not listed, the others all are.
+    #[test]
+    fn event_list_read_with_a_skip_maps_entries_to_record_samples() {
+        let (rec, frames) = uart_64k();
+        let o = DecodeItem::Baud.put(on(), 7);
+        let win = Window::new(Mode::Pass, 1000, 300);
+        let k = Key::new(5, o, win, RATE).listing(Depth::K64);
+        // skips on the idle bit before a frame (a read that starts inside a frame mis-frames: the
+        // decoder has no idle line to wait for, as for a window key)
+        for skip in [frames[30].0 - 4, frames[250].0 - 4, frames[500].0 - 4] {
+            let mut j = DecodeJob::new();
+            assert_eq!(run_skip(&mut j, k, &rec, skip), 2, "skip {skip}: Range + decode");
+            let p = j.page().expect("page 0 done");
+            // whole frames after the skip (a frame at 115200 Bd / 1 MS/s spans ~87 samples)
+            let after: Vec<_> = frames.iter().filter(|&&(s, _)| s > skip + 2).collect();
+            assert!(
+                (p.total as usize).abs_diff(after.len()) <= 1 && p.total > 20,
+                "skip {skip}: {} listed vs {} after",
+                p.total,
+                after.len()
+            );
+            let listed = p.entries.iter().filter(|e| e.fault == crate::decode::list::Fault::None);
+            for e in listed {
+                let at = p.offset + e.start;
+                assert!(
+                    at > skip && frames.iter().any(|&(s, b)| at.abs_diff(s) <= 1 && b == e.byte()),
+                    "skip {skip}: entry at record sample {at} is no frame"
+                );
+            }
+        }
     }
 
     /// A live record whose read was aborted part way: what the read collected is no record, so the
