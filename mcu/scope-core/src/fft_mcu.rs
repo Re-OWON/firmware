@@ -273,8 +273,7 @@ pub struct Run {
     /// bins into one view bin (maximum power), so the columns and the peak bin are the view's N / 2
     /// bins; 0 = N is the take's.
     fold_shift: u8,
-    /// A 16K view of the 8K take (a record too short for the 16K one): `fold` counts 8K bins, the
-    /// peak bin is doubled into view bins.
+    /// A 16K view of the 8K take (a record too short for the 16K one): 8K bin k is view bin 2k.
     half_bins: bool,
     /// Samples of the record in the 8K take: 8192, or a shorter record (`pad_short`).
     samples: u16,
@@ -305,15 +304,7 @@ impl Run {
     /// No effect on a 16K take. The shift is an argument, not a step on a finished Run: a Run moved
     /// by value costs its caller a second copy of `cols` on the stack. `samples` = what the 8K take
     /// reads of the record (`FftSize::samples_of`).
-    pub fn view_shifted(
-        size: FftSize,
-        win: Window,
-        mut fold: Fold,
-        shown: Size,
-        samples: u16,
-    ) -> Self {
-        let half_bins = size == FftSize::K8 && shown == Size::K16;
-        fold.start >>= u8::from(half_bins);
+    pub fn view_shifted(size: FftSize, win: Window, fold: Fold, shown: Size, samples: u16) -> Self {
         Run {
             size,
             win,
@@ -327,7 +318,7 @@ impl Run {
             peak: None,
             fold,
             fold_shift: if size == FftSize::K8 { shown.shift() } else { 0 },
-            half_bins,
+            half_bins: size == FftSize::K8 && shown == Size::K16,
             samples,
         }
     }
@@ -645,26 +636,26 @@ impl Run {
         }
     }
 
-    /// Fold the bins stride k + phase (8K stride 1, 16K read 0 (phase 0) stride 2, read 1 stride 4,
-    /// k < bins) into the view columns and the peak. Column c covers the bins first_bin(c) ..
-    /// first_bin(c + 1) - 1 (first_bin(c) = start + ceil(c 2^log2_span / COLUMNS)), so it is the k
-    /// range [k_of(first_bin(c)), k_of(first_bin(c + 1))) and its inner loop is a plain maximum
-    /// over the bins' slots; the peak search (bins outside the DC lobe) only runs on the k from
-    /// k_dc on. Bin k's power sits in the slot of output k ^ slot_flip (flip = M - 1: the mirrored
-    /// outputs, output M - 1 - k).
+    /// Fold the bins stride k + phase (8K stride 1, in a 16K view 2; 16K read 0 (phase 0) stride 2,
+    /// read 1 stride 4; k < bins) into the view columns and the peak. Column c covers the bins
+    /// first_bin(c) .. first_bin(c + 1) - 1 (first_bin(c) = start + ceil(c 2^log2_span / COLUMNS)),
+    /// so it is the k range [k_of(first_bin(c)), k_of(first_bin(c + 1))) and its inner loop is a
+    /// plain maximum over the bins' slots; the peak search (bins outside the DC lobe) only runs on
+    /// the k from k_dc on. Bin k's power sits in the slot of output k ^ slot_flip (flip = M - 1:
+    /// the mirrored outputs, output M - 1 - k).
     #[cfg_attr(target_os = "none", optimize(speed))]
     fn fold_bins(&mut self, arena: &[[i16; 2]; M], phase: usize, slot_flip: usize) {
         let rev = |k: usize| (k as u16).reverse_bits() as usize >> (16 - LOG2_M);
         let (bins, off, log2_b, stride_log2) = match (self.size, phase) {
-            (FftSize::K8, _) => (M, level_offset(LOAD_SHIFT_8K), 12, 0),
+            (FftSize::K8, _) if !self.half_bins => (M, level_offset(LOAD_SHIFT_8K), 12, 0),
             // read 0: the 8K real path on the folded record (arena = 128 w code as 8K), bins 2k of
-            // the 16K sum_w
-            (FftSize::K16, 0) => (M, level_offset(LOAD_SHIFT_8K), 13, 1),
+            // the 16K sum_w; the 8K take in a 16K view stands on the same bins
+            (FftSize::K8, _) | (FftSize::K16, 0) => (M, level_offset(LOAD_SHIFT_8K), 13, 1),
             (FftSize::K16, _) => (M / 2, level_offset(LOAD_SHIFT_16K_READ1), 13, 2),
         };
         let shift = u32::from(self.fold_shift);
         let (start, log2_span) = self.fold.span(log2_b - shift);
-        let dc = dc_view_bins(self.dc_bins_8k(), self.fold_shift);
+        let dc = usize::from(self.dc_lobe());
         // Q16 levels stay in i32: log2_q16 < 64 << 16 = 2^22; exp is a sum of a few shift counts
         // (|exp| < 2^8), so |base| < 2^26 and no level reaches 2^27
         let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);
@@ -712,8 +703,7 @@ impl Run {
         }
         let best_k = (best_from..bins).find(|&k| power(k) == best_p).unwrap_or(best_from);
         if let Some(l) = level(pf_dec(best_p)) {
-            let best_bin =
-                ((((best_k << stride_log2) + phase) >> shift) << u8::from(self.half_bins)) as u16;
+            let best_bin = (((best_k << stride_log2) + phase) >> shift) as u16;
             let better = match self.peak {
                 None => true,
                 Some((b0, l0)) => l > l0 || (l == l0 && best_bin < b0),

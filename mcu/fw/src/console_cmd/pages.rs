@@ -110,7 +110,7 @@ fn fft_summary_reply(out: &mut Line, latest: Option<&take_run::LatestFft>) {
         n: l.take.size.n() as usize,
         src: summary_src(&l.take),
         window: l.window,
-        peak_bin: l.peak_bin,
+        peak_bin: l.peak_bin_of_take(),
         peak_code: l.peak_code,
         kept: l.kept,
         view: l.view.map(|(c, m)| reply::FftView {

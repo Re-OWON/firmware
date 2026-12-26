@@ -123,8 +123,8 @@ impl TakeRunner<'_> {
     }
 
     /// FFT input codes 128p..128p+127 of the last finished RAW run (8K: arena point n/2, part n%2 =
-    /// code n, p < 64; 16K: arena byte n, p < 128; `raw_store`); None = no finished RAW run (main
-    /// loop only).
+    /// code n, p < 64; 16K: arena byte n, p < 128; `raw_store`), 0 after a short record; None = no
+    /// finished RAW run (main loop only).
     #[inline(never)] // cold, as raw_store
     pub fn raw_page(&self, p: usize) -> Option<[i8; 128]> {
         if self.res.arena_owner(self.active()) != scope_core::take::Owner::RawFft {
@@ -135,9 +135,13 @@ impl TakeRunner<'_> {
         if !(f.done && p < f.asked.take.size.n() as usize / 128) {
             return None;
         }
+        let samples = f.asked.take.size.samples_of(f.setup.depth.samples()).map_or(0, usize::from);
         let arena = &*self.arena;
         Some(core::array::from_fn(|i| {
             let n = p * 128 + i;
+            if n >= samples {
+                return 0;
+            }
             match f.asked.take.size {
                 FftSize::K8 => arena[n / 2][n % 2] as i8,
                 FftSize::K16 => (arena[n / 4][n / 2 % 2] >> (8 * (n % 2))) as i8,

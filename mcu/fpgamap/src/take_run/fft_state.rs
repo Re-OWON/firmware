@@ -289,6 +289,15 @@ pub struct LatestFft {
     pub view: Option<(fft::Fft, Option<usize>)>,
 }
 
+impl LatestFft {
+    /// The peak bin in points of the take (rate / N each), or of a view of fewer points: a 16K
+    /// view of the 8K take counts half bins.
+    pub fn peak_bin_of_take(&self) -> u16 {
+        let half_bins = self.view.is_some_and(|(v, _)| v.points() > u32::from(self.take.size.n()));
+        self.peak_bin >> u8::from(half_bins)
+    }
+}
+
 impl<'a> TakeRunner<'a> {
     /// Deferred FFT compute: a loaded deferred FFT has compute steps left (the fw pass `timed_step`
     /// runs them between run steps). Not the last step (the publish) of the active run's own take,

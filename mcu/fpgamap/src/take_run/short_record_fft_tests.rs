@@ -2,7 +2,7 @@
 //! drawn trace, over records that are shorter than the N of the view.
 
 use super::*;
-use scope_core::fft_peaks;
+use scope_core::{fft_peaks, take::FftSource};
 
 /// A finished run of the take the view `size` gets over a held record of `depth`.
 fn held_view(depth: Depth, view: &fft::Fft) -> (Setup, TakeRunner<'static>) {
@@ -115,4 +115,64 @@ fn a_16k_view_of_8192_samples_shows_the_8k_spectrum() {
             assert_eq!(rows(&of_k16, &k16), rows(&of_k8, &k8), "{at}");
         }
     }
+}
+
+/// A start bin of the 16K view between two bins of the 8K take (one press of the pan key at zoom
+/// x8 moves 21 bins): the tone is drawn in the column of its frequency, where the peak tick stands,
+/// and the peak table gives its exact bin.
+#[test]
+fn a_16k_view_from_an_odd_bin_draws_the_tone_in_its_column() {
+    for depth in [Depth::K4, Depth::K8, Depth::S8K] {
+        for zoom in 1..=3 {
+            for start_bin in 21..=40 {
+                let v = fft::Fft { zoom, start_bin, ..view_of(fft::Size::K16) };
+                let at = std::format!("{depth:?} zoom {zoom} from bin {start_bin}");
+                let (s, sh) = held_view(depth, &v);
+                let trace = &sh.fft_traces()[0];
+                let (bin, column) = trace.peak_column(&v).expect("a peak in the span");
+                let highest = (0..300).max_by_key(|&c| trace.code(c)).unwrap();
+                assert_eq!(trace.code(column), trace.code(highest), "{at}: {column}, {highest}");
+                let rate = s.acq().derive().rate_milli_sps();
+                let (start, stop) = fft::range_milli_hz(&v, rate);
+                let row = fft_peaks::build(trace, &v, rate).row(0, start, stop).expect("a peak");
+                assert_eq!(row.milli_hz, fft::bin_milli_hz(bin, rate, v.points()), "{at}");
+            }
+        }
+    }
+}
+
+/// `SHADOWF?` names the points of the take beside the peak bin: their quotient times the sample
+/// rate is the tone, whatever the depth and the points of the view.
+#[test]
+fn the_reported_peak_bin_counts_the_points_of_the_take() {
+    for depth in [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K] {
+        for size in [fft::Size::K8, fft::Size::K16] {
+            let (s, sh) = held_view(depth, &view_of(size));
+            let latest = sh.latest_fft(Some(&s), REC).expect("a finished run");
+            let points = latest.take.size.n();
+            let bin = latest.peak_bin_of_take();
+            let rate = s.acq().derive().rate_milli_sps();
+            let off = fft::bin_milli_hz(bin, rate, points.into()).abs_diff(rate / PERIOD);
+            assert!(off <= rate / 8192, "{depth:?} {size:?}: bin {bin} of {points}");
+        }
+    }
+}
+
+/// `SHADOWR?`: the input codes of a short record end with the record; the points after it are 0,
+/// not what an earlier run left in the arena.
+#[test]
+fn raw_codes_after_a_short_record_are_zero() {
+    let s = Setup { depth: Depth::K4, ..setup() };
+    let mut m = model(&s);
+    let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
+    sh.arena.as_flattened_mut().fill(77);
+    let take = FftTake { size: FftSize::K8, source: FftSource::Ch1 };
+    let fft = Some(fft::FftRequest { raw: true, ..fft::FftRequest::new(take, fft::Window::Hann) });
+    let record = RunRecord { setup: Some(&s), held: true, view: REC };
+    let reads = RunReads { fft, ..RunReads::default() };
+    sh.start(&mut m, record, reads, 0, Holder::TakeLoop).unwrap();
+    run(&mut sh, &mut m, &s);
+    let codes: Vec<i8> = (0..64).flat_map(|p| sh.raw_page(p).expect("a RAW run")).collect();
+    assert!(codes[..4000].iter().all(|&c| c != 77) && codes[..4000].iter().any(|&c| c != 0));
+    assert!(codes[4000..].iter().all(|&c| c == 0), "after the record: {:?}", &codes[4000..4008]);
 }

@@ -45,7 +45,8 @@ The steps are `take::Step` (Take, WaitReady, Pop, Replay, Compute, Release, Done
    no FFT is configured (`Step::Replay` instead of read 1, `Plan::ram_lanes`); an 8K FFT run replays the FFT input
    codes (`Plan::fft_codes_lane`). A run with an FFT take measures at most one lane (`Config::meas_age`).
 4. **FFT take(s)** (FFT view on): the record has depth N (8192 / 16384); N consecutive samples of the source lane from the
-   record start, source lane only. Each read has `FFT_COMPUTE_STEPS` (8) compute steps.
+   record start, source lane only. A held record of 4000 / 8000 samples goes whole into the 8K take, less its mean and
+   with zeros after it (`fft_mcu::Run`); a 16K view of a record below 16384 samples gets the 8K take. Each read has `FFT_COMPUTE_STEPS` (8) compute steps.
    - 8K: one read; DMA straight into the 16 KB arena (x[2k], x[2k+1] = re, im of point k), then compute (window x
      code >> 8, 12 radix-2 DIF stages with block exponent, bit-reversed read + real split + column fold).
    - 16K: two reads of the held record (re-windows of the claimed record). Read 0 folds the windowed halves into the
