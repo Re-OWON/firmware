@@ -66,6 +66,18 @@ pub fn trig_mean<B: Bus>(bus: &mut B, ch: usize) -> i8 {
     (bus.read_signed(regs::TRIG_MEAN_CH[ch]) >> 8) as i8
 }
 
+/// The segment facts of a segmented record (`Acquire::segment_view`): the SCPI COUNt / INDex / TIME
+/// rows and the menu's "Seg k/N" readout.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SegmentView {
+    /// Finished segments (0x1C SEG_COUNT).
+    pub count: u8,
+    /// The segment shown.
+    pub index: u8,
+    /// Its trigger time after segment 0's, in core clocks; 0 unless held with `count` > 0.
+    pub time_clocks: u64,
+}
+
 /// Acquisition owner (fw: inside `acquire::Acquire`, main loop only).
 pub struct Acquire {
     /// The front-end words of the last front_end() write (start): console `FE?`.
@@ -348,13 +360,14 @@ impl Acquire {
     }
 
     /// The segmented record `setup` as `:ACQuire:SEGMents:COUNt?` / `INDex?` / `TIME?` read it:
-    /// (finished segments, the segment shown, its trigger time in core clocks). The shown segment is the picked one
+    /// a `SegmentView` (finished segments, the segment shown, its trigger time in core clocks). The
+    /// shown segment is the picked one
     /// while this record generation is, else the newest finished (SEG_SEL after a start, stop or resume). The time
     /// is read only while held (SEG_SEL is the shown segment then; while filling it is not) and is 0 otherwise.
-    /// (0, 0, 0) for a record that is not segmented.
-    pub fn segment_view<B: Bus>(&self, bus: &mut B, setup: &Setup) -> (u8, u8, u64) {
+    /// All 0 (`SegmentView::default()`) for a record that is not segmented.
+    pub fn segment_view<B: Bus>(&self, bus: &mut B, setup: &Setup) -> SegmentView {
         if setup.acq().derive().segments() <= 1 {
-            return (0, 0, 0);
+            return SegmentView::default();
         }
         self.segment_view_held(bus, |bus| self.held(bus, setup))
     }
@@ -365,7 +378,7 @@ impl Acquire {
         &self,
         bus: &mut B,
         held: impl FnOnce(&mut B) -> bool,
-    ) -> (u8, u8, u64) {
+    ) -> SegmentView {
         let count = crate::start::segment_count(bus);
         let index = self.seg_pick.unwrap_or_else(|| count.saturating_sub(1));
         let time = if count > 0 && held(&mut *bus) {
@@ -373,7 +386,7 @@ impl Acquire {
         } else {
             0
         };
-        (count, index, time)
+        SegmentView { count, index, time_clocks: time }
     }
 
     /// RUN/STOP key on a started acquisition: running -> stopped; held (stopped or a finished Single) -> running (re-arms

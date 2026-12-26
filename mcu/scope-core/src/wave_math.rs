@@ -59,11 +59,19 @@ pub fn cos(x: f32) -> f32 {
 )]
 const EULER_GAMMA: f32 = 0.577_215_7;
 
+/// The three sums of `bessel_miller`.
+struct BesselSums {
+    j0: f32,
+    j1: f32,
+    /// The odd Neumann sum.
+    odd: f32,
+}
+
 /// (J0, J1, odd Neumann sum) for 0 < x <= 20 by Miller's backward recurrence b(m-1) = 2m/x b(m) - b(m+1),
 /// normalised with J0 + 2 (J2 + J4 + ...) = 1. Odd sum = -J1 + sum_{k>=1} (-1)^(k+1) (2k+1)/(k(k+1)) J(2k+1)
 /// (the derivative of the Neumann series of Y0, A&S 9.1.88, regrouped per odd order; used by y1).
 /// Start order x + 30 (even): J(start)/J0 < 1e-9 over the range (host test vs libm).
-fn bessel_miller(x: f32) -> (f32, f32, f32) {
+fn bessel_miller(x: f32) -> BesselSums {
     debug_assert!(x > 0.0 && x <= 20.0, "bessel argument {x}");
     let start = 2 * ((x as u32 + 30) / 2);
     let two_over_x = 2.0 / x;
@@ -98,7 +106,7 @@ fn bessel_miller(x: f32) -> (f32, f32, f32) {
             j1 *= S;
         }
     }
-    (cur / norm, j1 / norm, odd / norm)
+    BesselSums { j0: cur / norm, j1: j1 / norm, odd: odd / norm }
 }
 
 /// Bessel J1(x), 0 <= x <= 20.
@@ -106,13 +114,13 @@ pub fn bessel_j1(x: f32) -> f32 {
     if x == 0.0 {
         return 0.0;
     }
-    bessel_miller(x).1
+    bessel_miller(x).j1
 }
 
 /// Bessel Y1(x), 0 < x <= 20: Y1 = -Y0' of A&S 9.1.88,
 /// Y1 = 2/pi ((ln(x/2) + gamma) J1 - J0/x + odd sum).
 pub fn bessel_y1(x: f32) -> f32 {
-    let (j0, j1, odd) = bessel_miller(x);
+    let BesselSums { j0, j1, odd } = bessel_miller(x);
     core::f32::consts::FRAC_2_PI * ((libm::logf(x / 2.0) + EULER_GAMMA) * j1 - j0 / x + odd)
 }
 

@@ -66,9 +66,8 @@ fn read_facts<'a>(acq: &'a AcqState, fpga: &mut impl fpgamap::Bus) -> Facts<'a> 
         fft_size: choices.runtime.fft.unwrap_or(scope_core::take::FftSize::K8),
         depth_override: acq.take_run.depth(),
         seg: {
-            let (count, index, time_clocks) =
-                setup.map_or((0, 0, 0), |s| engine.segment_view(fpga, &s));
-            instrument::SegFacts { count, index, time_clocks }
+            let v = setup.map_or_else(Default::default, |s| engine.segment_view(fpga, &s));
+            instrument::SegFacts { count: v.count, index: v.index, time_clocks: v.time_clocks }
         },
         record_gen: engine.record().gen,
         record_stopped: engine.record().stopped,

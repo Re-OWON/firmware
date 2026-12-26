@@ -388,7 +388,10 @@ fn the_time_of_a_sequence_that_finished_by_itself_is_read() {
     let mut bus = fpga_model::RegFile::with(SegTimes::default());
     bus.set(regs::SEG_SEL, 3);
     bus.rows.finished = 4;
-    assert_eq!(Acquire::new().segment_view_held(&mut bus, |_| true), (4, 3, 0xBC_9A12_3403));
+    assert_eq!(
+        Acquire::new().segment_view_held(&mut bus, |_| true),
+        SegmentView { count: 4, index: 3, time_clocks: 0xBC_9A12_3403 }
+    );
 }
 
 /// `segment_view` (the SCPI COUNt / INDex / TIME facts). Not segmented: all 0. Filling: the newest finished
@@ -409,25 +412,33 @@ fn segment_view_follows_the_pick_and_the_generation() {
     bus.answer(regs::addr::SEG_TIME_LO, 1000);
     assert_eq!(
         a.segment_view(&mut bus, &Setup { seg_lp: scope_core::setup::SegLp::OFF, ..setup }),
-        (0, 0, 0),
+        SegmentView::default(),
         "not segmented"
     );
     bus.answer(regs::addr::SEG_COUNT, 0);
-    assert_eq!(a.segment_view(&mut bus, &setup), (0, 0, 0), "nothing finished");
+    assert_eq!(a.segment_view(&mut bus, &setup), SegmentView::default(), "nothing finished");
     bus.answer(regs::addr::SEG_COUNT, 2);
-    assert_eq!(a.segment_view(&mut bus, &setup), (2, 1, 0), "filling: the newest, no time");
+    assert_eq!(
+        a.segment_view(&mut bus, &setup),
+        SegmentView { count: 2, index: 1, time_clocks: 0 },
+        "filling: the newest, no time"
+    );
     bus.answer(regs::addr::SEG_COUNT, 4);
     bus.answer(regs::addr::STATUS, regs::status::STOPPED);
-    assert_eq!(a.segment_view(&mut bus, &setup), (4, 3, 1000), "finished: the newest");
+    assert_eq!(
+        a.segment_view(&mut bus, &setup),
+        SegmentView { count: 4, index: 3, time_clocks: 1000 },
+        "finished: the newest"
+    );
     let mut claim = scope_core::readout::test_claim(Holder::Console);
     assert!(a.select_segment(&mut bus, &setup, 1, &mut claim));
-    assert_eq!(a.segment_view(&mut bus, &setup).1, 1, "the picked segment");
+    assert_eq!(a.segment_view(&mut bus, &setup).index, 1, "the picked segment");
     assert!(a.select_segment(&mut bus, &setup, 2, &mut claim));
-    assert_eq!(a.segment_view(&mut bus, &setup).1, 2);
+    assert_eq!(a.segment_view(&mut bus, &setup).index, 2);
     // RUN/STOP re-arms (new generation): the pick ends
     assert!(!a.run_stop(&mut bus, &setup));
     bus.answer(regs::addr::SEG_COUNT, 1);
-    assert_eq!(a.segment_view(&mut bus, &setup).1, 0, "a new sequence: the newest finished");
+    assert_eq!(a.segment_view(&mut bus, &setup).index, 0, "a new sequence: the newest finished");
 }
 
 /// A screenshot in a running 16-segment sequence: the stop shows the newest finished segment
@@ -597,12 +608,12 @@ fn a_shot_resume_key_keeps_the_picked_segment() {
     bus.answer(regs::addr::STATUS, regs::status::STOPPED);
     let mut claim = scope_core::readout::test_claim(Holder::Console);
     assert!(a.select_segment(&mut bus, &setup, 2, &mut claim));
-    assert_eq!(a.segment_view(&mut bus, &setup).1, 2);
+    assert_eq!(a.segment_view(&mut bus, &setup).index, 2);
     bus.take();
     assert!(!a.run_stop(&mut bus, &setup));
     assert_eq!(a.run_state(), RunState::ShotHold);
     assert!(!bus.take().iter().any(|w| w.0 == regs::addr::SEG_SEL), "SEG_SEL stays at the pick");
-    assert_eq!(a.segment_view(&mut bus, &setup).1, 2, "the segment named is the segment shown");
+    assert_eq!(a.segment_view(&mut bus, &setup).index, 2, "the segment named is the segment shown");
 }
 
 /// The split belongs to the record: a pan of a held record past its range leaves it, so the reads
