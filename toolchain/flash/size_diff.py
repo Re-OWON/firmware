@@ -49,8 +49,10 @@ def crate(name):
 
 
 def parse_nm(text, hot_end, flash_base, flash_end):
-    """nm -C -S lines `ADDR SIZE TYPE NAME`; returns {(name, zone): bytes}. Mapping symbols have no size column: skipped."""
-    out = {}
+    """nm -C -S lines `ADDR SIZE TYPE NAME`; returns {(name, zone): bytes}. Mapping symbols have no size column: skipped.
+    Names at one address with one size (aliases such as __aeabi_memmove and __aeabi_memmove4) are one object: counted once, under the
+    smallest name (the same name in every ELF, whatever order nm printed them)."""
+    at = {}
     for line in text.splitlines():
         p = line.split(None, 3)
         if len(p) < 4:
@@ -61,7 +63,10 @@ def parse_nm(text, hot_end, flash_base, flash_end):
             continue
         if not (flash_base <= addr < flash_end) or size == 0:
             continue
-        key = (norm(p[3]), 'fast' if addr < hot_end else 'slow')
+        at[addr, size] = min(norm(p[3]), at.get((addr, size), norm(p[3])))
+    out = {}
+    for (addr, size), name in at.items():
+        key = (name, 'fast' if addr < hot_end else 'slow')
         out[key] = out.get(key, 0) + size
     return out
 
@@ -315,6 +320,9 @@ def selftest():
         '20006e9a 00008000 b hds307s_fw::pass::state::ARENA',       # RAM: ignored
     ])
     b, n = parse_nm(base, hot, fb, fe), parse_nm(new, hot, fb, fe)
+    alias = '\n'.join(['08031140 00000004 T __aeabi_memmove8', '08031140 00000004 T __aeabi_memmove', '08031140 00000004 T __aeabi_memmove4'])
+    assert parse_nm(alias, hot, fb, fe) == {('__aeabi_memmove', 'fast'): 4}                # aliases: one size, not three
+    assert parse_nm(alias.replace('memmove4', 'other').replace('00000004 T __aeabi_memmove8', '00000008 T x'), hot, fb, fe)[('x', 'fast')] == 8
     d = diff(b, n)
     assert d[('hds307s_fw::new_feature', 'slow')] == 0x800
     assert d[('ui::tray::cell', 'fast')] == 0x100
