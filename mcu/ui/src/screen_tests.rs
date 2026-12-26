@@ -1390,6 +1390,189 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
     assert_eq!(checked, 3 * 5 * 2 * 3);
 }
 
+/// What the dodged readout box has to clear: no label, the FFT label (one spectrum), the FFT label
+/// with both spectra, the Math label.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Label {
+    None,
+    Fft,
+    FftBoth,
+    Math,
+}
+
+/// One state of the dodge test: the Time cursors with the active choice `active`, over the label of
+/// `case`.
+struct Dodge {
+    o: Own,
+    scale: cursor::Scale,
+    label: Option<fft_label::FftLabel>,
+    math: Option<scope_core::chan_math::Unit>,
+    last_row: Option<i32>,
+    fft_on: bool,
+    active: u8,
+    case: Label,
+}
+
+/// The state of `active` and `case`: both cursor lines inside the top-left box columns, so the
+/// readout dodges to the right, and the label rows that follow.
+fn dodge_state(active: u8, case: Label) -> Dodge {
+    let mut o = own();
+    o.menu.set(menu::Setting::CursorType, 3);
+    o.menu.set(menu::Setting::CursorActive, active);
+    if case == Label::Math {
+        // Math A+B on (the trace on span lane 2) draws the one-line Math label
+        o.menu.user.set_math(1);
+    }
+    // A CH1+CH2 view with both channels on and a run of each lane shows both spectra (three lines)
+    let mut fft = scope_core::fft::Fft { on: true, ..Default::default() };
+    if case == Label::FftBoth {
+        fft.source = scope_core::fft::Source::Both { next_ch2: false };
+    }
+    let lanes = [(100, -64), (200, -128)]
+        .map(|(bin, code)| (case == Label::FftBoth).then_some(Peak { bin, code }));
+    let fft_on = matches!(case, Label::Fft | Label::FftBoth);
+    // both lines inside the top-left box columns (an inactive line outside them does not
+    // dodge: see readout_place)
+    o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
+    let (c, user) = (&o.cursors, &o.menu.user);
+    let scale = screen::cursor_scale(user, &o.shown);
+    let kind = cursor::Kind::Time;
+    assert!(
+        cursor::readout_place(c, kind, &scale, cursor::Active::from_menu(&o.menu.user))
+            == cursor::Place::Right,
+        "active {active}: the test case must dodge"
+    );
+    let label = label_of(
+        &o.shown,
+        &FftShown {
+            cfg: fft_on.then_some(fft),
+            peak: run_peak(1000, 100),
+            lanes,
+            ..FftShown::default()
+        },
+    );
+    let math = screen::math_label(user, &o.shown, fft_on);
+    assert_eq!(
+        label.is_some_and(|l| matches!(l.body, fft_label::Body::Both(_))),
+        case == Label::FftBoth,
+        "{case:?}: the label shows both spectra"
+    );
+    assert_eq!(math.is_some(), case == Label::Math, "{case:?}: the Math label");
+    let last_row = fft_label::last_row(label.as_ref(), math.is_some());
+    Dodge { o, scale, label, math, last_row, fft_on, active, case }
+}
+
+/// A set of pixels (x, y).
+type Ink = std::collections::BTreeSet<(usize, usize)>;
+
+/// The pixels of `img` that differ from the `blank` frame.
+fn ink_over(blank: &Image, img: &Image) -> Ink {
+    (0..HEIGHT)
+        .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
+        .filter(|&(x, y)| img.get(x, y) != blank.get(x, y))
+        .collect()
+}
+
+/// The pixels of the area `a`.
+fn rect_of(a: crate::draw::Area) -> Ink {
+    (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x as usize, y as usize))).collect()
+}
+
+/// The ink of the FFT label and the Math label of `d` in the right part of the screen (x >= 160),
+/// the label drawn below the Range row `range_top`.
+fn label_block_ink(
+    d: &Dodge,
+    range_top: i32,
+    blank: &Image,
+) -> Ink {
+    let user = &d.o.menu.user;
+    let img = render(|f| {
+        fft_label::draw(f, d.label.as_ref(), range_top, &Default::default(), Direct);
+        fft_label::draw_math(
+            f,
+            scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
+            d.math,
+            user.math_level_unit(),
+            Direct,
+        );
+    });
+    ink_over(blank, &img).into_iter().filter(|&(x, _)| x >= 160).collect()
+}
+
+/// The pixels the draw really paints: the box fills (most of) the area the test judges, at the top
+/// right.
+fn dodged_box_is_drawn_whole(ctx: &str, d: &Dodge, area: crate::draw::Area) {
+    let (c, kind) = (&d.o.cursors, cursor::Kind::Time);
+    let img = render(|f| {
+        cursor::draw_stacked(
+            f,
+            c,
+            kind,
+            (&d.scale, Direct),
+            cursor::Active::from_menu(&d.o.menu.user),
+            false,
+            d.last_row,
+        );
+    });
+    // every row of the area, in every band it spans, is the box: background or text ink, nothing of
+    // the blank frame (each line fills the box width)
+    let cells: std::vec::Vec<(usize, usize)> = cursor::readouts(c, kind, &d.scale)
+        .iter()
+        .enumerate()
+        .flat_map(|(i, _)| {
+            let w = area.x1 - area.x0 + 1;
+            (0..12).flat_map(move |dy| {
+                (0..w).map(move |dx| {
+                    ((area.x0 + dx) as usize, (area.y0 + 12 * i as i32 + dy) as usize)
+                })
+            })
+        })
+        .collect();
+    let painted = cells
+        .iter()
+        .filter(|&&(x, y)| [carbon::SURFACE, cursor::colour(kind)].contains(&img.get(x, y)))
+        .count();
+    assert!(
+        painted == cells.len() && cells.len() > 12 * 100 && area.x0 > WIDTH as i32 / 2,
+        "{ctx}: the box is not drawn whole and dodged at {area:?}"
+    );
+}
+
+/// The dodged box `area` shares no pixel with the label block `block` or the REF lines `refl`,
+/// starts on the row after the block, and its top is the one of the case.
+fn dodged_box_clears_the_labels(
+    ctx: &str,
+    d: &Dodge,
+    area: crate::draw::Area,
+    (block, refl): (&Ink, &Ink),
+) {
+    let (c, kind, last_row) = (&d.o.cursors, cursor::Kind::Time, d.last_row);
+    let boxp = rect_of(area);
+    assert!(block.is_disjoint(&boxp), "{ctx}: the dodged readout box covers the label block");
+    assert!(refl.is_disjoint(&boxp), "{ctx}: the dodged readout box covers the REF info lines");
+    if let Some(last) = last_row {
+        assert_eq!(area.y0, last + 1, "{ctx}: the box starts right below the label block");
+        assert!(
+            block.iter().all(|&(_, y)| y as i32 <= last),
+            "{ctx}: the label ink ends on the block's last row"
+        );
+        // the old placement (top of the trace area) hits the label block: what this test exists to
+        // catch
+        let old = cursor::readout_area(c, kind, &d.scale, cursor::Place::Right, None).unwrap();
+        assert!(
+            !block.is_disjoint(&rect_of(old)),
+            "{ctx}: the old placement must overlap the label block"
+        );
+    }
+    let expected_top = match d.case {
+        Label::None => None,
+        Label::Fft => Some(57),
+        Label::FftBoth => Some(69),
+        Label::Math => Some(45),
+    };
+    assert_eq!(last_row.map(|l| l + 1), expected_top, "{ctx}: dodged box top");
+}
+
 /// Time cursors whose active line is inside the box's top-left columns dodge
 /// the readout box to the top right (`cursor::readout_place`); a label block may sit there: the FFT
 /// label (rows 33..56),
@@ -1402,165 +1585,30 @@ fn readout_box_range_text_and_ref_lines_share_no_pixel() {
 /// fails there; the old fixed top (row 57, the two-line FFT block's next row) fails the both-spectra and Math cases.
 #[test]
 fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    enum Label {
-        None,
-        Fft,
-        FftBoth,
-        Math,
-    }
     let mut two = refs::RefShown::new();
     two.set_shown(0, scope_core::refwave::Info { source: 0, range: 9, tb: 15, probe: 1 });
     two.set_shown(2, scope_core::refwave::Info { source: 1, range: 3, tb: 7, probe: 0 });
     let blank = render(|_| {});
-    let ink = |img: &Image| -> std::collections::BTreeSet<(usize, usize)> {
-        (0..HEIGHT)
-            .flat_map(|y| (0..WIDTH).map(move |x| (x, y)))
-            .filter(|&(x, y)| img.get(x, y) != blank.get(x, y))
-            .collect()
-    };
-    let rect = |a: crate::draw::Area| -> std::collections::BTreeSet<(usize, usize)> {
-        (a.y0..=a.y1).flat_map(|y| (a.x0..=a.x1).map(move |x| (x as usize, y as usize))).collect()
-    };
     let mut checked = 0;
     for active in [0u8, 1, 2] {
         for case in [Label::None, Label::Fft, Label::FftBoth, Label::Math] {
-            let mut o = own();
-            o.menu.set(menu::Setting::CursorType, 3);
-            o.menu.set(menu::Setting::CursorActive, active);
-            if case == Label::Math {
-                // Math A+B on (the trace on span lane 2) draws the one-line Math label
-                o.menu.user.set_math(1);
-            }
-            // A CH1+CH2 view with both channels on and a run of each lane shows both spectra (three lines)
-            let mut fft = scope_core::fft::Fft { on: true, ..Default::default() };
-            if case == Label::FftBoth {
-                fft.source = scope_core::fft::Source::Both { next_ch2: false };
-            }
-            let lanes = [(100, -64), (200, -128)]
-                .map(|(bin, code)| (case == Label::FftBoth).then_some(Peak { bin, code }));
-            let fft_on = matches!(case, Label::Fft | Label::FftBoth);
-            // both lines inside the top-left box columns (an inactive line outside them does not
-            // dodge: see readout_place)
-            o.cursors.cols = [cursor::COL_MIN + 12, cursor::COL_MIN + 30];
-            let (c, user) = (&o.cursors, &o.menu.user);
-            let scale = screen::cursor_scale(user, &o.shown);
+            let d = dodge_state(active, case);
+            let (c, user) = (&d.o.cursors, &d.o.menu.user);
             let kind = cursor::Kind::Time;
-            assert!(
-                cursor::readout_place(c, kind, &scale, cursor::Active::from_menu(&o.menu.user))
-                    == cursor::Place::Right,
-                "active {active}: the test case must dodge"
-            );
-            let label = label_of(
-                &o.shown,
-                &FftShown {
-                    cfg: fft_on.then_some(fft),
-                    peak: run_peak(1000, 100),
-                    lanes,
-                    ..FftShown::default()
-                },
-            );
-            let math = screen::math_label(user, &o.shown, fft_on);
-            assert_eq!(
-                label.is_some_and(|l| matches!(l.body, fft_label::Body::Both(_))),
-                case == Label::FftBoth,
-                "{case:?}: the label shows both spectra"
-            );
-            assert_eq!(math.is_some(), case == Label::Math, "{case:?}: the Math label");
-            let last_row = fft_label::last_row(label.as_ref(), math.is_some());
             for refs in [&refs::RefShown::new(), &two] {
-                let (range_top, ref_top) = screen::left_tops(user, c, fft_on, refs);
-                let block: std::collections::BTreeSet<_> = ink(&render(|f| {
-                    fft_label::draw(f, label.as_ref(), range_top, &Default::default(), Direct);
-                    fft_label::draw_math(
-                        f,
-                        scope_core::chan_math::MATH_OPTIONS[user.math() as usize],
-                        math,
-                        user.math_level_unit(),
-                        Direct,
-                    );
-                }))
-                .into_iter()
-                .filter(|&(x, _)| x >= 160)
-                .collect();
-                let refl = ink(&render(|f| main_screen::ref_info(f, refs, ref_top)));
-                let area =
-                    cursor::readout_area(c, kind, &scale, cursor::Place::Right, last_row).unwrap();
-                let boxp = rect(area);
+                let (range_top, ref_top) = screen::left_tops(user, c, d.fft_on, refs);
+                let block = label_block_ink(&d, range_top, &blank);
+                let refl = ink_over(&blank, &render(|f| main_screen::ref_info(f, refs, ref_top)));
+                let area = cursor::readout_area(c, kind, &d.scale, cursor::Place::Right, d.last_row)
+                    .unwrap();
                 let ctx = std::format!(
-                    "active {active} {case:?} refs {}",
+                    "active {} {case:?} refs {}",
+                    d.active,
                     main_screen::ref_info_lines(refs)
                 );
                 assert_eq!(block.is_empty(), case == Label::None, "{ctx}: label block ink");
-                // the pixels the draw really paints: the box fills (most of) the area the test judges, at the top right
-                let img = render(|f| {
-                    cursor::draw_stacked(
-                        f,
-                        c,
-                        kind,
-                        (&scale, Direct),
-                        cursor::Active::from_menu(&o.menu.user),
-                        false,
-                        last_row,
-                    );
-                });
-                // every row of the area, in every band it spans, is the box: background or text ink, nothing of the blank
-                // frame (each line fills the box width)
-                let cells: std::vec::Vec<(usize, usize)> = cursor::readouts(c, kind, &scale)
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(i, _)| {
-                        let w = area.x1 - area.x0 + 1;
-                        (0..12).flat_map(move |dy| {
-                            (0..w).map(move |dx| {
-                                ((area.x0 + dx) as usize, (area.y0 + 12 * i as i32 + dy) as usize)
-                            })
-                        })
-                    })
-                    .collect();
-                let painted = cells
-                    .iter()
-                    .filter(|&&(x, y)| {
-                        [carbon::SURFACE, cursor::colour(kind)].contains(&img.get(x, y))
-                    })
-                    .count();
-                assert!(
-                    painted == cells.len() && cells.len() > 12 * 100 && area.x0 > WIDTH as i32 / 2,
-                    "{ctx}: the box is not drawn whole and dodged at {area:?}"
-                );
-                assert!(
-                    block.is_disjoint(&boxp),
-                    "{ctx}: the dodged readout box covers the label block"
-                );
-                assert!(
-                    refl.is_disjoint(&boxp),
-                    "{ctx}: the dodged readout box covers the REF info lines"
-                );
-                if let Some(last) = last_row {
-                    assert_eq!(
-                        area.y0,
-                        last + 1,
-                        "{ctx}: the box starts right below the label block"
-                    );
-                    assert!(
-                        block.iter().all(|&(_, y)| y as i32 <= last),
-                        "{ctx}: the label ink ends on the block's last row"
-                    );
-                    // the old placement (top of the trace area) hits the label block: what this test exists to catch
-                    let old =
-                        cursor::readout_area(c, kind, &scale, cursor::Place::Right, None).unwrap();
-                    assert!(
-                        !block.is_disjoint(&rect(old)),
-                        "{ctx}: the old placement must overlap the label block"
-                    );
-                }
-                let expected_top = match case {
-                    Label::None => None,
-                    Label::Fft => Some(57),
-                    Label::FftBoth => Some(69),
-                    Label::Math => Some(45),
-                };
-                assert_eq!(last_row.map(|l| l + 1), expected_top, "{ctx}: dodged box top");
+                dodged_box_is_drawn_whole(&ctx, &d, area);
+                dodged_box_clears_the_labels(&ctx, &d, area, (&block, &refl));
                 checked += 1;
             }
         }
