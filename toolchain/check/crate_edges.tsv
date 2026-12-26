@@ -57,6 +57,7 @@ fw	fat	dep
 fw	files	dep
 fw	fpga-model	dev
 fw	fpgamap	dep
+fw	memmove	dep
 fw	scope-core	dep
 fw	scpi	dep
 fw	sessionguard	dep
@@ -76,6 +77,7 @@ ramloader	app	dep
 ramloader	boot	dep
 ramloader	drivers	dep
 ramloader	fpgamap	dep
+ramloader	memmove	dep
 ramloader	settings	build
 ramloader	usbd	dep
 scope-core	regs	dep

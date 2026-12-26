@@ -1,0 +1,9 @@
+[package]
+name = "memmove"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "memmove and its ARM run-time ABI names for the app and the RAM loader: a short word loop where ranges overlap; no_std, no dependency"
+
+[lints]
+workspace = true
