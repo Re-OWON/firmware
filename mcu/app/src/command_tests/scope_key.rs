@@ -468,6 +468,29 @@ fn stop_during_an_autoset_holds_the_pass_and_run_takes_the_user_setup() {
     }
 }
 
+/// Sweep Normal, AUTO, STOP in its first pass, then sweep Auto from the menu: the user Setup
+/// then equals the pass except h_pos, but the sweep differs from the one armed at the STOP, so
+/// the held record restarts (AUTO/NORMAL/SINGLE is the arm command) and the scope runs.
+#[test]
+fn a_sweep_chosen_after_stop_in_an_autoset_pass_restarts_the_held_record() {
+    use scope_core::acq::Sweep;
+    let mut u = focused(Focus::Trigger);
+    u.app.settings.set(Setting::TriggerMode, Sweep::Normal as u8);
+    let _ = after(&mut u, Key::F4, 0, Event::Set(Setting::TriggerMode, Sweep::Normal as u8));
+    assert_eq!(u.app.user.sweep, Sweep::Normal);
+    let _ = after(&mut u, Key::Auto, 0, Event::Ignored);
+    let pass = u.app.acq_setup.unwrap();
+    assert_eq!(pass.sweep, Sweep::Auto, "the autoset pass runs in Auto");
+    let _ = after(&mut u, Key::RunStop, 0, Event::Ignored);
+    assert!(u.engine.stopped, "STOP holds the pass");
+    let before = starts(&u);
+    u.app.settings.set(Setting::TriggerMode, Sweep::Auto as u8);
+    let _ = after(&mut u, Key::F4, 0, Event::Set(Setting::TriggerMode, Sweep::Auto as u8));
+    assert_eq!(u.app.user.sweep, Sweep::Auto);
+    assert!(!u.engine.stopped, "the sweep choice arms: the record is not held");
+    assert_eq!((starts(&u) > before, u.app.acq_setup), (true, Some(*u.app.user)));
+}
+
 /// AUTO on a signal runs and ends with an edge trigger and no holdoff (the user
 /// manual says AUTO "ensures a stable display of any waveform"): the passes, the Setup it leaves,
 /// the menu values SCPI reads. The time and band of the other types stay for the next pick.
