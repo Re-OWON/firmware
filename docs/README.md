@@ -12,12 +12,12 @@ To install the firmware on a scope, and to go back to the original one: [INSTALL
 2. [31-interfaces.md](31-interfaces.md) - the interfaces every FPGA block uses.
 3. [46-register-map.md](46-register-map.md) - the MCU <-> FPGA register interface (interface v3).
 4. The block documents 32-45 in data-path order, and [mcu/README.md](../mcu/README.md) with
-   [30-take-plan.md](30-take-plan.md) for the MCU side.
+   [34-take-plan.md](34-take-plan.md) for the MCU side.
 5. The system documents (09, 17, 18) when you work on pinout, flash or FPGA configuration topics.
 
-Two documents carry the number 30: [30-amaranth-fpga.md](30-amaranth-fpga.md) (the FPGA design overview) and
-[30-take-plan.md](30-take-plan.md) (the MCU take plan). Other documents name them with their stem, `docs/30-amaranth-fpga`
-and `docs/30-take-plan`; the number 29 is the generator core, `docs/29-generator-design`.
+[30-amaranth-fpga.md](30-amaranth-fpga.md) is the FPGA design overview, [34-take-plan.md](34-take-plan.md) the MCU take plan.
+Other documents name a page with its stem, `docs/30-amaranth-fpga` and `docs/34-take-plan`; the number 29 is two pages, the
+DMM `docs/29-dmm` and the generator core `docs/29-generator-design`.
 
 Register numbers: docs/46 lists the MCU-visible (interface v3) addresses. The block documents 32-45 name a register
 row by its name only and repeat no address (docs/31, introduction).
@@ -32,7 +32,7 @@ row by its name only and repeat no address (docs/31, introduction).
 | [28](28-stock-screen-layout.md) | Screen layout | stock screen geometry + own menu bar | `mcu/ui/src/main_screen.rs`, `mcu/ui/src/menu/mod.rs` |
 | [29-generator-design](29-generator-design.md) | Generator (AWG) core | phase accumulator, 1024-point table + jumps | `fpga/hds307s/gen_core.py` |
 | [30-amaranth-fpga](30-amaranth-fpga.md) | FPGA design overview | mechanisms, block list, document template, layout | `fpga/hds307s/` |
-| [30-take-plan](30-take-plan.md) | MCU take plan | MCU reads of a record for display, measure, FFT; MCU FFT view | `mcu/fpgamap/src/take.rs`, `mcu/scope-core/src/fft_mcu.rs` |
+| [34-take-plan](34-take-plan.md) | MCU take plan | MCU reads of a record for display, measure, FFT; MCU FFT view | `mcu/fpgamap/src/take.rs`, `mcu/scope-core/src/fft_mcu.rs` |
 | [31](31-interfaces.md) | Shared interfaces | streams, trigger, slots, store, settings, read path, budget, ownership | `fpga/hds307s/iface.py` |
 | [32](32-frontend.md) | Sample front end | offset / clamp / gain, element former | `fpga/hds307s/frontend.py` |
 | [33](33-trigger.md) | Trigger | edge / level, auto, force, running mean | `fpga/hds307s/trigger.py` |

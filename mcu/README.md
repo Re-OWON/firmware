@@ -50,7 +50,7 @@ Cargo workspace `mcu/Cargo.toml` (embedded crates); `mcu/host` is a separate wor
 
 Data flow: keys and USB (SCPI via USBTMC or the console) -> `ui` / `scpi` -> `fpgamap` (register values, wide
 values) -> EXMC bus -> FPGA. Records come back through the host read-out FIFOs -> `fpgamap` (spans, measurements, FFT)
--> `ui` overlay -> FPGA compositor -> LCD (docs/30-take-plan).
+-> `ui` overlay -> FPGA compositor -> LCD (docs/34-take-plan).
 
 Console word `SHADOW` = a take run (historic word, stays on the wire).
 
