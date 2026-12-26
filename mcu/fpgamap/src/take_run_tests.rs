@@ -270,7 +270,6 @@ fn full_run_equals_direct() {
     );
 
     // spans: the same window read directly
-    let win = scope_core::setup::display_window(&s, &REC);
     let acq = s.acq();
     let direct = direct_lanes(model(&s), &s);
     for ch in 0..2 {
@@ -300,21 +299,9 @@ fn full_run_equals_direct() {
     run(&mut sh, &mut m, &s);
 
     // measure: Levels over the lane's measure record, Timing over its codes, each in one call
-    let n = {
-        let cfg = scope_core::take::Config {
-            display: win,
-            depth: acq.depth.samples(),
-            ch_on: acq.ch_on,
-            measure: true,
-            measure_math: false,
-            fft: Some(FFT8K),
-            defer_compute: false,
-            arena_busy: false,
-            decode: None,
-            meas_age: None,
-        };
-        Plan::new(cfg).unwrap().measure_pops() as usize
-    };
+    // the whole record is measured (below the histogram's 65535), whatever the plan counts:
+    // Levels and Timing over this many pops of the model must equal the run's
+    let n = acq.depth.samples() as usize;
     for ch in 0..2 {
         let pops = &lane_pops(&m, ch, n)[..];
         let mut lv = LevelHistogram::default();
@@ -1448,21 +1435,9 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
     let take = Some(fft::FftRequest::new(FFT8K, fft::Window::Hann));
     let direct: Vec<Spectrum> = (0..RUNS).map(overlap_direct).collect();
     assert!(direct[1] != direct[2] && direct[2] != direct[3], "premise: the runs' spectra differ");
-    let n = {
-        let cfg = scope_core::take::Config {
-            display: scope_core::setup::display_window(&s, &REC),
-            depth: acq.depth.samples(),
-            ch_on: acq.ch_on,
-            measure: true,
-            measure_math: false,
-            fft: Some(FFT8K),
-            defer_compute: true,
-            arena_busy: false,
-            decode: None,
-            meas_age: None,
-        };
-        Plan::new(cfg).unwrap().measure_pops() as usize
-    };
+    // the whole record is measured (below the histogram's 65535), whatever the plan counts:
+    // Levels and Timing over this many pops of the model must equal the run's
+    let n = acq.depth.samples() as usize;
     for every in [0usize, 1, 2, 3, 5, 11] {
         let (mut sh, _ro) = fresh();
         let (mut waits, mut passes, mut in_run) = (0usize, 0usize, 0usize);

@@ -1369,6 +1369,28 @@ fn v3stim_peak_lists() {
     assert!(has(&c, "W 50 fe0c"), "PASS take from trig_sample - 500");
 }
 
+/// The directory of the lists holds the lists the tests generate and no other: a list or a frame
+/// whose scenario is gone is not left behind for the replay to run.
+#[test]
+fn v3stim_dir_holds_the_generated_lists_only() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fpga/verify/v3stim/v3");
+    let mut want: Vec<String> = v3stim_scenarios(crate::test_record::TABLE)
+        .iter()
+        .map(|(name, _)| format!("{name}.lst"))
+        .collect();
+    for (name, _, frames) in crate::tests::ui_lists::lists() {
+        want.push(format!("{name}.lst"));
+        want.extend((0..frames.len()).map(|n| format!("{name}_{n}.rgb565")));
+    }
+    let mut have: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    want.sort();
+    have.sort();
+    assert_eq!(have, want, "files of {} that no test generates, or missing ones", dir.display());
+}
+
 /// Every take of the lists brings the three rows of its own window, and pops the words the window
 /// has (the FPGA copies the rows at the take; win_words).
 #[test]

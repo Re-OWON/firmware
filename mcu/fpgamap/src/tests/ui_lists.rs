@@ -443,7 +443,9 @@ fn v3stim_ui_lists() {
 /// holds one take at the first redraw plus one every 20 ms after the first captured frame.
 #[test]
 fn boot_full_list_time_and_takes() {
-    let (_, ms, takes) = boot_full_with_time();
+    let ((_, ops, _), ms, takes) = boot_full_with_time();
     assert!((480..=500).contains(&ms), "boot_full: {ms} ms simulated");
     assert_eq!(takes, 23, "boot_full takes");
+    // the takes counted are the takes in the list (the lines the FPGA replays)
+    assert_eq!(ops.iter().filter(|l| l.starts_with("T ")).count(), takes, "T lines of boot_full");
 }

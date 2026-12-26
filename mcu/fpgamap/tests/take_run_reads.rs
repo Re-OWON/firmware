@@ -233,7 +233,7 @@ fn fft_run_finds_the_tone_of_its_channel() {
 /// per point and read, a read of one channel costs no second read for the other.
 #[test]
 fn fft_16k_run_reads_each_point_once_per_read() {
-    for (source, bin, passes) in [(FftSource::Ch1, 600, 3), (FftSource::Ch2, 3400, 4)] {
+    for (source, bin) in [(FftSource::Ch1, 600), (FftSource::Ch2, 3400)] {
         let s = setup(Depth::S16K, [true, true], false);
         let a = s.acq();
         assert_eq!(a.depth.samples(), 16384);
@@ -252,7 +252,9 @@ fn fft_16k_run_reads_each_point_once_per_read() {
             assert_eq!(sh.fft().expect("a spectrum").summary.peak_bin, bin, "{source:?}");
         });
         // the record twice for the FFT, then the measure of CH1, the channel this run renews: its timing, and its levels
-        // unless the FFT pops of CH1 carry them
+        // unless the FFT pops of CH1 carry them (the CH1 source: 3 passes; the CH2 source: 4, and
+        // no pass of CH2 beyond the two of the FFT)
+        let passes = 2 + 1 + usize::from(source != FftSource::Ch1);
         assert_eq!((b.burst_pops, b.writes_to(addr::CMD_TAKE)), (passes * 16384, 1), "{source:?}");
     }
 }
