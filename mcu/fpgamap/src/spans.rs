@@ -1728,6 +1728,64 @@ mod lane2_tests {
         assert!(modes.iter().all(|&n| n > 0), "PASS, ZIP and INTERP windows: {modes:?}");
     }
 
+    /// The 4K Sample-mode acquisition of timebase `tb`, both channels on, of
+    /// `lpf_math_lane_ripple_is_the_single_pole_gain`.
+    fn lpf_acq_of(tb: u8) -> Acq {
+        Acq {
+            tb,
+            depth: Depth::K4,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        }
+    }
+
+    /// The bus after the read `read` of a record with CH1 = `x` and its trigger in the middle.
+    fn lpf_taken(acq: &Acq, x: &[i8], read: &Window) -> RegFile<fpga_model::Take> {
+        use crate::window;
+        use fpga_model::{Fmt, Record, Take};
+        use scope_core::window::Place;
+        let quiet = std::vec![0; x.len()];
+        let record = Record::new(
+            Fmt::Dual,
+            acq.derive().regs.ring_log2(),
+            0,
+            [x, &quiet],
+            Some((x.len() / 2, 0)),
+        );
+        let mut b = RegFile::with(Take::held(
+            std::vec![record],
+            regs::status::STOPPED | regs::status::DONE_ANY,
+        ));
+        window::write(&mut b, read, Place::of(acq, false));
+        let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::TakeRun);
+        window::take(&mut b, &mut claim);
+        assert!(window::ready(&mut b, &claim));
+        b
+    }
+
+    /// The reference single-pole IIR (f64, gain `a` per sample) run over `x` from the record start,
+    /// rounded to codes.
+    fn lpf_reference(x: &[i8], a: f64) -> Vec<i8> {
+        let mut yr = f64::from(x[0]);
+        x.iter()
+            .map(|&v| {
+                yr += (f64::from(v) - yr) * a;
+                yr.round() as i8
+            })
+            .collect()
+    }
+
+    /// Peak-to-peak of the drawn columns right of column 30 of a lane.
+    fn lpf_pp(l: &[Span; SPAN_COLS]) -> i32 {
+        let d: Vec<&Span> = l[30..].iter().filter(|s| !s.is_empty()).collect();
+        assert!(d.len() >= 250, "drawn columns {}", d.len());
+        d.iter().map(|s| i32::from(s.top)).max().unwrap()
+            - d.iter().map(|s| i32::from(s.bottom)).min().unwrap()
+    }
+
     /// Math = LPF1 of a sine record (amplitude 60 codes, period 11 samples at Fs/22, 200 at
     /// Fs/399: about twice the cutoff; INTERP 100) in one ZIP, one PASS and one INTERP time base (4K, Sample). Right of column 30
     /// the Math lane's peak-to-peak / CH1's = the single-pole |H| at the sine's frequency within +-10 % (the filter
@@ -1737,57 +1795,21 @@ mod lane2_tests {
     #[test]
     fn lpf_math_lane_ripple_is_the_single_pole_gain() {
         use crate::window;
-        use fpga_model::{Fmt, Record, Take};
         use scope_core::acq::TIMEBASES;
         use scope_core::chan_math::{CUTOFF_SHIFTS, Lane, Math, Op, display_read};
-        use scope_core::window::{Mode, Place, take_window};
-        let acq_of = |tb: u8| Acq {
-            tb,
-            depth: Depth::K4,
-            ch_on: [true, true],
-            mode: AcqMode::Sample,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
-        let mode = |tb: u8| Window::of(&acq_of(tb)).mode;
+        use scope_core::window::{Mode, take_window};
+        let mode = |tb: u8| Window::of(&lpf_acq_of(tb)).mode;
         let tbs = 0..TIMEBASES as u8;
         let interp_tb = tbs
             .clone()
             .filter(|&tb| matches!(mode(tb), Mode::Interp(_)))
-            .max_by_key(|&tb| Window::of(&acq_of(tb)).span())
+            .max_by_key(|&tb| Window::of(&lpf_acq_of(tb)).span())
             .unwrap();
         let pass_tb = tbs.clone().find(|&tb| mode(tb) == Mode::Pass).unwrap();
         let zip_tb = tbs.clone().find(|&tb| matches!(mode(tb), Mode::Zip(_))).unwrap();
-        // the read `read` of a record with CH1 = `x` and its trigger in the middle
-        let taken = |acq: &Acq, x: &[i8], read: &Window| {
-            let quiet = std::vec![0; x.len()];
-            let record = Record::new(
-                Fmt::Dual,
-                acq.derive().regs.ring_log2(),
-                0,
-                [x, &quiet],
-                Some((x.len() / 2, 0)),
-            );
-            let mut b = RegFile::with(Take::held(
-                std::vec![record],
-                regs::status::STOPPED | regs::status::DONE_ANY,
-            ));
-            window::write(&mut b, read, Place::of(acq, false));
-            let mut claim = scope_core::readout::test_claim(scope_core::readout::Holder::TakeRun);
-            window::take(&mut b, &mut claim);
-            assert!(window::ready(&mut b, &claim));
-            b
-        };
-        let pp = |l: &[Span; SPAN_COLS]| {
-            let d: Vec<&Span> = l[30..].iter().filter(|s| !s.is_empty()).collect();
-            assert!(d.len() >= 250, "drawn columns {}", d.len());
-            d.iter().map(|s| i32::from(s.top)).max().unwrap()
-                - d.iter().map(|s| i32::from(s.bottom)).min().unwrap()
-        };
         for tb in [zip_tb, pass_tb, interp_tb] {
             for cutoff in [0u8, 4] {
-                let acq = acq_of(tb);
+                let acq = lpf_acq_of(tb);
                 let win = Window::of(&acq);
                 let k = i32::from(CUTOFF_SHIFTS[cutoff as usize]);
                 // the INTERP screen holds ~150 samples: one period of 100 (|H| 0.24) fits right of column 30
@@ -1808,7 +1830,7 @@ mod lane2_tests {
                 .with_cutoff(cutoff);
                 let (read, _) = display_read(&math, &win, &acq);
                 let count = read.win_len;
-                let mut bus = taken(&acq, &x, &read);
+                let mut bus = lpf_taken(&acq, &x, &read);
                 let mut out = [[EMPTY; SPAN_COLS]; 2];
                 let y = ChanY::default();
                 let mut l2 = [EMPTY; SPAN_COLS];
@@ -1830,26 +1852,19 @@ mod lane2_tests {
                 );
                 let a = 1.0 / f64::from(1 << k);
                 let h = a / (1.0 - 2.0 * (1.0 - a) * w.cos() + (1.0 - a) * (1.0 - a)).sqrt();
-                let ratio = f64::from(pp(&out[1])) / f64::from(pp(&out[0]));
+                let ratio = f64::from(lpf_pp(&out[1])) / f64::from(lpf_pp(&out[0]));
                 assert!(
                     (ratio / h - 1.0).abs() <= 0.10,
                     "tb {tb} {win:?} k {k}: ripple ratio {ratio:.3} vs |H| {h:.3}"
                 );
                 // The reference IIR from the record start, drawn from the display window's samples
-                let mut yr = f64::from(x[0]);
-                let r: Vec<i8> = x
-                    .iter()
-                    .map(|&v| {
-                        yr += (f64::from(v) - yr) * a;
-                        yr.round() as i8
-                    })
-                    .collect();
+                let r = lpf_reference(&x, a);
                 let rw = match win.mode {
                     Mode::Zip(_) => Window::new(Mode::Pass, win.first(), win.span() as u16),
                     _ => win,
                 };
                 let src = take_window(&rw);
-                let mut rb = taken(&acq, &r, &src);
+                let mut rb = lpf_taken(&acq, &r, &src);
                 let mut want = [EMPTY; SPAN_COLS];
                 let mut cs =
                     ColumnSpans::new(&mut want, y, Style::of(true, win.mode), rw.win_len, (0, 0));

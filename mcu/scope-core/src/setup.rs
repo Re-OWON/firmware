@@ -513,23 +513,50 @@ mod tests {
     /// here, not derived from `seg_log2_of`. A segmented record is a slot record (never deep), its ring is one segment,
     /// its arming need stays below that ring at both split ends, it ends by itself (held like a finished Single) and a
     /// STOP abandons the segment in flight. Roll is 1 at every choice.
-    #[test]
     #[expect(
         clippy::match_same_arms,
         reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
     )]
+    /// Most segments (log2) per (depth, format): format 0 DUAL, 1 SINGLE (interleave), 2 PEAK; deep
+    /// = 0.
+    fn most_segments_log2(d: Depth, fmt: usize) -> u8 {
+        match d {
+            Depth::K4 => [3, 4, 3][fmt],
+            Depth::K8 => [2, 3, 2][fmt],
+            Depth::S8K => [2, 3, 2][fmt],
+            Depth::S16K => [1, 2, 1][fmt],
+            Depth::K32 => [0, 1, 0][fmt], // DUAL / PEAK 32K are deep
+            Depth::K64 => 0,              // deep, one channel SINGLE
+        }
+    }
+
+    /// The record of a setup with `want` > 0 segments: a slot record that STOP abandons, its ring
+    /// one segment, its split bounds inside the ring.
+    fn assert_segment_record_fits(s: &Setup, depth: Depth, want: u8) {
+        let a = s.acq();
+        let r = a.derive().regs;
+        let elem = if r.mode.is_peak() { 4 } else { 2 };
+        assert!(!r.deep() && stop_abandons(s), "{depth:?}: a slot record, STOP abandons");
+        assert_eq!(
+            r.ring_elems() * elem,
+            acq::STORE_BYTES >> want,
+            "{depth:?}: ring = one segment"
+        );
+        assert!(r.record_bytes() <= acq::STORE_BYTES >> want, "{depth:?}: record fits its segment");
+        let dom = r.sample_dom();
+        let (lo, hi) = a.derive().split_bounds;
+        for split in [lo, 0, hi] {
+            let e = acq::Acq { split, ..a }.derive().regs;
+            assert!(
+                u32::from(e.pre) + u32::from(e.post) < e.ring_elems()
+                    && dom * u32::from(e.pre) <= e.samples,
+                "{depth:?} split {split}"
+            );
+        }
+    }
+
+    #[test]
     fn effective_segments_per_depth_format_and_choice() {
-        // most segments (log2) per (depth, format): format 0 DUAL, 1 SINGLE (interleave), 2 PEAK; deep = 0
-        let most = |d: Depth, fmt: usize| -> u8 {
-            match d {
-                Depth::K4 => [3, 4, 3][fmt],
-                Depth::K8 => [2, 3, 2][fmt],
-                Depth::S8K => [2, 3, 2][fmt],
-                Depth::S16K => [1, 2, 1][fmt],
-                Depth::K32 => [0, 1, 0][fmt], // DUAL / PEAK 32K are deep
-                Depth::K64 => 0,              // deep, one channel SINGLE
-            }
-        };
         let mut seen = [[false; 3]; 6];
         for (di, depth) in Depth::ALL.into_iter().enumerate() {
             for ch in [[true, false], [false, true], [true, true]] {
@@ -561,7 +588,8 @@ mod tests {
                                 0
                             };
                             seen[di][fmt] = true;
-                            let want = choice.min(acq::SEG_LOG2_MAX).min(most(depth, fmt));
+                            let want =
+                                choice.min(acq::SEG_LOG2_MAX).min(most_segments_log2(depth, fmt));
                             assert_eq!(
                                 r.seg_log2, want,
                                 "{depth:?} fmt {fmt} ch {ch:?} tb {tb} choice {choice}"
@@ -584,30 +612,7 @@ mod tests {
                             if want == 0 {
                                 continue;
                             }
-                            let elem = if r.mode.is_peak() { 4 } else { 2 };
-                            assert!(
-                                !r.deep() && stop_abandons(&s),
-                                "{depth:?}: a slot record, STOP abandons"
-                            );
-                            assert_eq!(
-                                r.ring_elems() * elem,
-                                acq::STORE_BYTES >> want,
-                                "{depth:?}: ring = one segment"
-                            );
-                            assert!(
-                                r.record_bytes() <= acq::STORE_BYTES >> want,
-                                "{depth:?}: record fits its segment"
-                            );
-                            let dom = r.sample_dom();
-                            let (lo, hi) = a.derive().split_bounds;
-                            for split in [lo, 0, hi] {
-                                let e = acq::Acq { split, ..a }.derive().regs;
-                                assert!(
-                                    u32::from(e.pre) + u32::from(e.post) < e.ring_elems()
-                                        && dom * u32::from(e.pre) <= e.samples,
-                                    "{depth:?} split {split}"
-                                );
-                            }
+                            assert_segment_record_fits(&s, depth, want);
                         }
                     }
                 }

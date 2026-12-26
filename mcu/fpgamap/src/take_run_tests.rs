@@ -1431,105 +1431,111 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
     // An FFT run measures one lane; CH2 off = the FFT lane (replay) is the due one in every run
     let mut s = setup();
     s.ch[1].on = false;
-    let acq = s.acq();
-    let take = Some(fft::FftRequest::new(FFT8K, fft::Window::Hann));
     let direct: Vec<Spectrum> = (0..RUNS).map(overlap_direct).collect();
     assert!(direct[1] != direct[2] && direct[2] != direct[3], "premise: the runs' spectra differ");
+    for every in [0usize, 1, 2, 3, 5, 11] {
+        overlap_fft_pops_spread(&s, every, &direct);
+    }
+}
+
+/// One compute spread `every` of `overlap_fft_pops_wait_for_the_pending_compute`: `RUNS` loop runs
+/// of the 8K FFT view, each checked against `direct` (the spectrum of its own record).
+fn overlap_fft_pops_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
+    const RUNS: usize = 6;
+    let acq = s.acq();
+    let take = Some(fft::FftRequest::new(FFT8K, fft::Window::Hann));
     // the whole record is measured (below the histogram's 65535), whatever the plan counts:
     // Levels and Timing over this many pops of the model must equal the run's
     let n = acq.depth.samples() as usize;
-    for every in [0usize, 1, 2, 3, 5, 11] {
-        let (mut sh, _ro) = fresh();
-        let (mut waits, mut passes, mut in_run) = (0usize, 0usize, 0usize);
-        for k in 0..RUNS {
-            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
-            let mut m = model(&s);
-            overlap_record(&mut m, k);
-            // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over a pending one
-            let pending = sh.compute_pending();
+    let (mut sh, _ro) = fresh();
+    let (mut waits, mut passes, mut in_run) = (0usize, 0usize, 0usize);
+    for k in 0..RUNS {
+        let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+        let mut m = model(s);
+        overlap_record(&mut m, k);
+        // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over a pending one
+        let pending = sh.compute_pending();
+        assert_eq!(
+            pending,
+            k >= 2,
+            "every {every} run {k}: the run before left its compute pending"
+        );
+        assert_eq!(
+            sh.start(
+                &mut m,
+                RunRecord { setup: Some(s), held: true, view: rec },
+                RunReads { fft: take, defer: true, ..Default::default() },
+                1000 * k as u32,
+                Holder::TakeLoop
+            ),
+            Ok(true),
+            "run {k}"
+        );
+        assert_eq!(
+            sh.compute_pending(),
+            pending,
+            "every {every} run {k}: the start keeps the pending FFT"
+        );
+        while sh.active() {
+            waits += usize::from(sh.fft_pop_waits());
+            passes += 1;
+            in_run += usize::from(overlap_pass(
+                &mut sh,
+                &mut m,
+                s,
+                rec,
+                every != 0 && passes % every == 0,
+            ));
+            assert!(passes < 1_000_000, "run does not end");
+        }
+        assert!(
+            matches!(sh.outcome, Outcome::Spans { .. }),
+            "every {every} run {k}: {:?}",
+            sh.outcome
+        );
+        // the Timing of this run's own codes
+        let pops = &lane_pops(&m, 0, n)[..];
+        let mut lv = LevelHistogram::default();
+        lv.add(pops);
+        let mut t = Timing::of(lv.finish().as_ref().unwrap(), acq.derive().peak_active()).unwrap();
+        let codes: Vec<u8> = pops.iter().map(|&p| p as u8).collect();
+        t.add(&codes[..]);
+        assert_eq!(
+            sh.meas(0).timing,
+            Some(t.finish()),
+            "every {every} run {k}: Timing of the own record"
+        );
+        // shown at this Done: the run before's result (run 0: its own; run 1: run 0's, kept)
+        let shown = k.saturating_sub(1);
+        {
+            let f = sh.fft();
+            let f = f.expect("no FFT result");
             assert_eq!(
-                pending,
-                k >= 2,
-                "every {every} run {k}: the run before left its compute pending"
+                f.summary.gen, LOOP_GEN,
+                "every {every} run {k}: the shown result's record generation"
             );
-            assert_eq!(
-                sh.start(
-                    &mut m,
-                    RunRecord { setup: Some(&s), held: true, view: rec },
-                    RunReads { fft: take, defer: true, ..Default::default() },
-                    1000 * k as u32,
-                    Holder::TakeLoop
-                ),
-                Ok(true),
-                "run {k}"
-            );
-            assert_eq!(
-                sh.compute_pending(),
-                pending,
-                "every {every} run {k}: the start keeps the pending FFT"
-            );
-            while sh.active() {
-                waits += usize::from(sh.fft_pop_waits());
-                passes += 1;
-                in_run += usize::from(overlap_pass(
-                    &mut sh,
-                    &mut m,
-                    &s,
-                    rec,
-                    every != 0 && passes % every == 0,
-                ));
-                assert!(passes < 1_000_000, "run does not end");
-            }
             assert!(
-                matches!(sh.outcome, Outcome::Spans { .. }),
-                "every {every} run {k}: {:?}",
-                sh.outcome
+                f.spectrum() == direct[shown],
+                "every {every} run {k}: the spectrum of run {shown}"
             );
-            // the Timing of this run's own codes
-            let pops = &lane_pops(&m, 0, n)[..];
-            let mut lv = LevelHistogram::default();
-            lv.add(pops);
-            let mut t =
-                Timing::of(lv.finish().as_ref().unwrap(), acq.derive().peak_active()).unwrap();
-            let codes: Vec<u8> = pops.iter().map(|&p| p as u8).collect();
-            t.add(&codes[..]);
-            assert_eq!(
-                sh.meas(0).timing,
-                Some(t.finish()),
-                "every {every} run {k}: Timing of the own record"
-            );
-            // shown at this Done: the run before's result (run 0: its own; run 1: run 0's, kept)
-            let shown = k.saturating_sub(1);
-            {
-                let f = sh.fft();
-                let f = f.expect("no FFT result");
-                assert_eq!(
-                    f.summary.gen, LOOP_GEN,
-                    "every {every} run {k}: the shown result's record generation"
-                );
-                assert!(
-                    f.spectrum() == direct[shown],
-                    "every {every} run {k}: the spectrum of run {shown}"
-                );
-            }
         }
-        // the last run's compute, no run active
-        while sh.compute_pending() {
-            sh.compute_step(Some(&s));
-        }
-        assert!(
-            sh.fft().is_some_and(|f| f.spectrum() == direct[RUNS - 1]),
-            "every {every}: the last result"
-        );
-        assert!(
-            if every == 0 {
-                waits > 0 && in_run == (RUNS - 2) * FFT_COMPUTE_STEPS as usize
-            } else {
-                in_run > 0
-            },
-            "every {every}: {waits} waiting passes, {in_run} compute steps inside runs"
-        );
     }
+    // the last run's compute, no run active
+    while sh.compute_pending() {
+        sh.compute_step(Some(s));
+    }
+    assert!(
+        sh.fft().is_some_and(|f| f.spectrum() == direct[RUNS - 1]),
+        "every {every}: the last result"
+    );
+    assert!(
+        if every == 0 {
+            waits > 0 && in_run == (RUNS - 2) * FFT_COMPUTE_STEPS as usize
+        } else {
+            in_run > 0
+        },
+        "every {every}: {waits} waiting passes, {in_run} compute steps inside runs"
+    );
 }
 
 /// Compute overlap: an abort (a new start, a host read-out) of a run whose take still waits leaves the pending FFT
@@ -1715,106 +1721,112 @@ fn direct_timing(pops: &[u16], peak: bool) -> TimingResult {
 fn overlap_compute_starts_in_the_carriers_measure_1_wait() {
     const RUNS: usize = 6;
     let s = two_lane_setup();
-    let acq = s.acq();
-    assert_eq!(acq.ch_on, [true, true]);
-    let take = Some(fft::FftRequest::new(FFT8K, fft::Window::Hann));
+    assert_eq!(s.acq().ch_on, [true, true]);
     let direct: Vec<Spectrum> = (0..RUNS).map(overlap_direct).collect();
-    let n = acq.depth.samples() as usize;
     for every in [0usize, 1, 2, 3, 5, 11] {
-        let (mut sh, _ro) = fresh();
-        let mut passes = 0usize;
-        for k in 0..RUNS {
-            let rec = REC; // one record generation, as every take in RUN
-            let mut io = LateReady { m: model(&s), late: false };
-            overlap_record(&mut io.m, k);
-            // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over a pending one
-            assert_eq!(
-                sh.compute_pending(),
-                k >= 2,
-                "every {every} run {k}: the run before left its compute pending"
-            );
-            assert_eq!(
-                sh.start(
-                    &mut io,
-                    RunRecord { setup: Some(&s), held: true, view: rec },
-                    RunReads { fft: take, defer: true, ..Default::default() },
-                    1000 * k as u32,
-                    Holder::TakeLoop
-                ),
-                Ok(true),
-                "run {k}"
-            );
-            // compute steps inside this run: (step, where) of its own take / of the pending FFT of the run before
-            let (mut own, mut pending) = (Vec::new(), Vec::new());
-            while sh.active() {
-                passes += 1;
-                if let Some((step, ran, is_own)) =
-                    late_pass(&mut sh, &mut io, &s, rec, every != 0 && passes.is_multiple_of(every))
-                {
-                    assert!(
-                        !is_own || step + 1 < FFT_COMPUTE_STEPS,
-                        "every {every} run {k}: the own take published before its Done"
-                    );
-                    if is_own { own.push((step, ran)) } else { pending.push((step, ran)) }
-                }
-                assert!(passes < 1_000_000, "run does not end");
-            }
-            assert!(
-                matches!(sh.outcome, Outcome::Spans { .. }),
-                "every {every} run {k}: {:?}",
-                sh.outcome
-            );
-            // The lanes take turns (run 0 CH1, run 1 CH2, ...): even runs CH1 (replay), odd runs CH2
-            // (FIFO read 1); the other lane carries its published value (run 0: none)
-            let (due, other) = (k % 2, 1 - k % 2);
-            let what = ["CH1 Timing (replay)", "CH2 Timing (FIFO read 1)"][due];
-            assert_eq!(
-                sh.meas(due).timing,
-                Some(direct_timing(&lane_pops(&io.m, due, n), acq.derive().peak_active())),
-                "every {every} run {k}: {what}"
-            );
-            assert_eq!(
-                sh.meas(other).timing.is_some(),
-                k >= 1,
-                "every {every} run {k}: the other lane carries"
-            );
-            // shown at this Done: the run before's result (run 0: its own; run 1: run 0's, kept)
-            let shown = k.saturating_sub(1);
+        overlap_carrier_spread(&s, every, &direct);
+    }
+}
+
+/// One compute spread `every` of `overlap_compute_starts_in_the_carriers_measure_1_wait`: `RUNS`
+/// loop runs of the two-lane setup, each checked against `direct` (the spectrum of its own record).
+fn overlap_carrier_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
+    const RUNS: usize = 6;
+    let acq = s.acq();
+    let take = Some(fft::FftRequest::new(FFT8K, fft::Window::Hann));
+    let n = acq.depth.samples() as usize;
+    let (mut sh, _ro) = fresh();
+    let mut passes = 0usize;
+    for k in 0..RUNS {
+        let rec = REC; // one record generation, as every take in RUN
+        let mut io = LateReady { m: model(s), late: false };
+        overlap_record(&mut io.m, k);
+        // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over a pending one
+        assert_eq!(
+            sh.compute_pending(),
+            k >= 2,
+            "every {every} run {k}: the run before left its compute pending"
+        );
+        assert_eq!(
+            sh.start(
+                &mut io,
+                RunRecord { setup: Some(s), held: true, view: rec },
+                RunReads { fft: take, defer: true, ..Default::default() },
+                1000 * k as u32,
+                Holder::TakeLoop
+            ),
+            Ok(true),
+            "run {k}"
+        );
+        // compute steps inside this run: (step, where) of its own take / of the pending FFT of the run before
+        let (mut own, mut pending) = (Vec::new(), Vec::new());
+        while sh.active() {
+            passes += 1;
+            if let Some((step, ran, is_own)) =
+                late_pass(&mut sh, &mut io, s, rec, every != 0 && passes.is_multiple_of(every))
             {
-                let f = sh.fft();
-                let f = f.expect("no FFT result");
                 assert!(
-                    f.spectrum() == direct[shown],
-                    "every {every} run {k}: the spectrum of run {shown}"
+                    !is_own || step + 1 < FFT_COMPUTE_STEPS,
+                    "every {every} run {k}: the own take published before its Done"
                 );
+                if is_own { own.push((step, ran)) } else { pending.push((step, ran)) }
             }
-            // a thinned deferred carrier has no measure take after its FFT pops: no own compute step unless spread; the pending FFT of
-            // the run before (k >= 2) ends inside this run, before its FFT pops
-            assert!(every != 0 || own.is_empty(), "every {every} run {k}: own steps {own:?}");
-            assert_eq!(
-                pending.last().map(|p| p.0),
-                (k >= 2).then_some(FFT_COMPUTE_STEPS - 1),
-                "every {every} run {k}: pending steps {pending:?}"
-            );
-            if every == 0 && k >= 2 {
-                let waits: Vec<u8> =
-                    pending.iter().filter(|p| p.1 == Ran::Wait).map(|p| p.0).collect();
-                assert_eq!(
-                    (waits, pending.len()),
-                    (vec![0, 1], 8),
-                    "run {k}: the pending FFT's steps 0, 1 in the waits, the other 6 own passes at the FFT pops: {pending:?}"
-                );
-            }
-        }
-        // the last run's compute, no run active
-        while sh.compute_pending() {
-            sh.compute_step(Some(&s));
+            assert!(passes < 1_000_000, "run does not end");
         }
         assert!(
-            sh.fft().is_some_and(|f| f.spectrum() == direct[RUNS - 1]),
-            "every {every}: the last result"
+            matches!(sh.outcome, Outcome::Spans { .. }),
+            "every {every} run {k}: {:?}",
+            sh.outcome
         );
+        // The lanes take turns (run 0 CH1, run 1 CH2, ...): even runs CH1 (replay), odd runs CH2
+        // (FIFO read 1); the other lane carries its published value (run 0: none)
+        let (due, other) = (k % 2, 1 - k % 2);
+        let what = ["CH1 Timing (replay)", "CH2 Timing (FIFO read 1)"][due];
+        assert_eq!(
+            sh.meas(due).timing,
+            Some(direct_timing(&lane_pops(&io.m, due, n), acq.derive().peak_active())),
+            "every {every} run {k}: {what}"
+        );
+        assert_eq!(
+            sh.meas(other).timing.is_some(),
+            k >= 1,
+            "every {every} run {k}: the other lane carries"
+        );
+        // shown at this Done: the run before's result (run 0: its own; run 1: run 0's, kept)
+        let shown = k.saturating_sub(1);
+        {
+            let f = sh.fft();
+            let f = f.expect("no FFT result");
+            assert!(
+                f.spectrum() == direct[shown],
+                "every {every} run {k}: the spectrum of run {shown}"
+            );
+        }
+        // a thinned deferred carrier has no measure take after its FFT pops: no own compute step unless spread; the pending FFT of
+        // the run before (k >= 2) ends inside this run, before its FFT pops
+        assert!(every != 0 || own.is_empty(), "every {every} run {k}: own steps {own:?}");
+        assert_eq!(
+            pending.last().map(|p| p.0),
+            (k >= 2).then_some(FFT_COMPUTE_STEPS - 1),
+            "every {every} run {k}: pending steps {pending:?}"
+        );
+        if every == 0 && k >= 2 {
+            let waits: Vec<u8> = pending.iter().filter(|p| p.1 == Ran::Wait).map(|p| p.0).collect();
+            assert_eq!(
+                (waits, pending.len()),
+                (vec![0, 1], 8),
+                "run {k}: the pending FFT's steps 0, 1 in the waits, the other 6 own passes at the FFT pops: {pending:?}"
+            );
+        }
     }
+    // the last run's compute, no run active
+    while sh.compute_pending() {
+        sh.compute_step(Some(s));
+    }
+    assert!(
+        sh.fft().is_some_and(|f| f.spectrum() == direct[RUNS - 1]),
+        "every {every}: the last result"
+    );
 }
 
 /// Part D: a carrier that fails (the record changed) or is aborted after its take was loaded early (compute steps
@@ -1953,6 +1965,42 @@ fn overlap_16k_run_drops_the_pending_8k() {
     assert!(run16(&mut sh, true) == want, "16K spectrum after a pending 8K compute");
 }
 
+/// The inline path of `overlap_16k_deferred_last_read_equals_inline`: the 16K spectrum of each of
+/// `runs` records, every one by a fresh take-run with defer off.
+fn overlap_16k_inline_spectra(
+    s: &Setup,
+    take: Option<fft::FftRequest>,
+    window: fft::Window,
+    runs: usize,
+) -> Vec<Spectrum> {
+    (0..runs)
+        .map(|k| {
+            let (mut sh, _ro) = fresh();
+            let mut m = model(s);
+            overlap_record(&mut m, k);
+            let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
+            assert_eq!(
+                sh.start(
+                    &mut m,
+                    RunRecord { setup: Some(s), held: true, view: rec },
+                    RunReads { fft: take, ..Default::default() },
+                    0,
+                    Holder::TakeLoop
+                ),
+                Ok(true)
+            );
+            while sh.active() {
+                assert!(
+                    !overlap_pass(&mut sh, &mut m, s, rec, false),
+                    "{window:?}: no deferred step inline"
+                );
+            }
+            assert!(!sh.compute_pending());
+            sh.fft().expect("no inline 16K result").spectrum()
+        })
+        .collect()
+}
+
 /// K16 deferred last-read compute (scope_core::take::Plan::deferred_read): back-to-back loop runs
 /// carrying a 16K take, each started in the pass the run before ended. Run 0 computes inline
 /// (nothing to keep); runs 1.. compute read 0 in their plan and defer read 1's compute; runs 2..
@@ -1969,33 +2017,7 @@ fn overlap_16k_deferred_last_read_equals_inline() {
     let t16 = FftTake { size: FftSize::K16, source: scope_core::take::FftSource::Ch1 };
     for window in [fft::Window::Hann, fft::Window::Rect, fft::Window::FlatTop] {
         let take = Some(fft::FftRequest::new(t16, window));
-        // the inline path: a fresh take-run, defer off, one run on record k
-        let inline: Vec<Spectrum> = (0..RUNS)
-            .map(|k| {
-                let (mut sh, _ro) = fresh();
-                let mut m = model(&s);
-                overlap_record(&mut m, k);
-                let rec = RecordView { stopped: true, gen: LOOP_GEN, gain: [1024; 2], split: 0 };
-                assert_eq!(
-                    sh.start(
-                        &mut m,
-                        RunRecord { setup: Some(&s), held: true, view: rec },
-                        RunReads { fft: take, ..Default::default() },
-                        0,
-                        Holder::TakeLoop
-                    ),
-                    Ok(true)
-                );
-                while sh.active() {
-                    assert!(
-                        !overlap_pass(&mut sh, &mut m, &s, rec, false),
-                        "{window:?}: no deferred step inline"
-                    );
-                }
-                assert!(!sh.compute_pending());
-                sh.fft().expect("no inline 16K result").spectrum()
-            })
-            .collect();
+        let inline = overlap_16k_inline_spectra(&s, take, window, RUNS);
         assert!(
             inline[1] != inline[2] && inline[2] != inline[3],
             "{window:?} premise: the runs' spectra differ"
