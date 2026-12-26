@@ -495,7 +495,7 @@ pub struct KindStats {
     /// The value of the last finished run; `NO_CUR` when that run had no value (no flag of its
     /// own: its byte would take `rem` out of the 40 B).
     cur: i64,
-    /// The mean of the `count` runs rounded toward zero, and `rem` what is left: the sum of the
+    /// The mean of the `count` runs to within one, and `rem` what is left: the sum of the
     /// values is `mean_q * count + rem`, |rem| < count (no wide sum: nothing fills up). `min`
     /// and `max` mean nothing while `count` is 0.
     mean_q: i64,
