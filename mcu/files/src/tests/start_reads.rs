@@ -41,10 +41,8 @@ fn fill(d: &mut Ram) -> usize {
     for (n, group) in free.chunks(files + 1).enumerate() {
         let name = format!("F{n:03}       ");
         root.push(entry(name.as_bytes().first_chunk().unwrap(), 0x10, group[0]));
-        let mut folder = vec![
-            entry(b".          ", 0x10, group[0]),
-            entry(b"..         ", 0x10, 0),
-        ];
+        let mut folder =
+            vec![entry(b".          ", 0x10, group[0]), entry(b"..         ", 0x10, 0)];
         for (i, file) in group[1..].iter().enumerate() {
             folder.push(entry(b"Blong name ", 0x0F, 0));
             folder.push(entry(b"\x01long name ", 0x0F, 0));
@@ -89,11 +87,15 @@ fn a_start_on_a_full_drive_reads_each_folder_once_per_file() {
     start(&mut d);
     let empty = d.reads.len();
     let entries = fill(&mut d);
+    let root = Volume::mount(&mut d).unwrap().root_entries as usize;
     let image = d.d.clone();
     d.reads.clear();
     start(&mut d);
     assert!(d.d == image, "a start on a sound drive writes nothing");
     let bytes: usize = d.reads.iter().map(|r| r.1 + 4).sum();
     println!("empty {empty} reads; full {} reads, {bytes} bytes, {entries} entries", d.reads.len());
-    assert!(d.reads.len() <= empty + 3 * entries, "{} reads", d.reads.len());
+    // Each file: one read per entry of every folder. The searches by name read the root alone, up
+    // to eight more times; it has no free entry here, so none of them ends early.
+    let bound = empty + 3 * entries + 8 * root;
+    assert!(d.reads.len() <= bound, "{} reads, {bound} allowed", d.reads.len());
 }
