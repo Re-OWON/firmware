@@ -889,7 +889,9 @@ test("next step: one plain sentence for every state of the page, in the order of
   const next = (patch) => RL.nextStep(baseState(patch));
   assert.equal(next({serialSupported: false}).id, "unsupported");
   assert.equal(next({busy: "write", link: "connected"}).id, "wait");
-  assert.equal(next({afterCommit: true, link: "lost"}).id, "wait");
+  assert.equal(next({afterCommit: true, busy: "boot", link: "connected"}).id, "wait");
+  assert.equal(next({afterCommit: true, link: "lost"}).id, "connect");
+  assert.ok(next({afterCommit: true, link: "lost"}).text.includes("do not switch the unit off") || next({afterCommit: true, link: "lost"}).text.includes("Do not switch the unit off"));
   assert.equal(next({}).id, "connect");
   assert.ok(next({link: "lost"}).text.includes("link to the scope is lost"));
   const on = {link: "connected"};
@@ -1046,7 +1048,7 @@ test("controller: a bootloader write that leaves the loader unfinished keeps the
   const failed = await rig.run(c.boot());
   assert.equal(failed.ok, false);
   assert.ok(failed.text.includes("unfinished") && failed.text.includes("do not restart"));
-  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.bootConfirmed, c.state.backup], ["connected", false, false, "proven"]);
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.bootConfirmed, c.state.backup], ["connected", true, false, "proven"]);
   assert.ok(c.state.files.boot, "the file stays chosen for the second try");
   assert.equal(RL.nextStep(c.state).id, "confirmBoot");
   await model.call({op: "model", set: {commit_fault: false}});
@@ -1062,7 +1064,139 @@ test("controller: a bootloader write that leaves the loader unfinished keeps the
   assert.deepEqual([second.c.state.link, second.c.state.afterCommit, second.c.state.backup], ["lost", true, "none"]);
   assert.ok(RL.leaveWarning(second.c.state).includes("unable to start"));
   assert.ok(second.c.state.error.now.includes("still be writing the bootloader"));
-  assert.equal(RL.nextStep(second.c.state).id, "wait");
+  assert.equal(RL.nextStep(second.c.state).id, "connect");
+});
+
+// ---- RL-D10C in the page: COMMIT is never repeated in a new session, a lost link from COMMIT on goes one way, every WRITE piece has the erase deadline
+const COMMIT_WORDS = ["CRC-32 of the bootloader", "do not restart the unit or switch it off"];
+async function bootPage(size, seed) {
+  const page = await provenPage(), image = blob(size, seed);
+  ok(await page.c.chooseFile("boot", fileOf("boot.bin", image)));
+  ok(page.c.setBootConfirmed(true));
+  return {...page, image};
+}
+
+test("controller boot: the confirmation reply is lost, the loader writes and lives: HELLO without a proof, the checks, the restart; COMMIT once (tool: test_commit_reply_lost_loader_writes_and_lives)", async () => {
+  const {rig, c, image} = await bootPage(5000, 21);
+  await model.fault("reply_lost_of", {kind: "COMMIT"});
+  const t0 = rig.clock.t;
+  const done = ok(await rig.run(c.boot()));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  assert.ok(c.state.message.includes("confirmed") && c.state.message.includes(crcHex(image)));
+  const executed = await model.query("executed");
+  assert.deepEqual([executed.COMMIT, executed.PROOF, executed.HELLO, executed.RESET], [1, 1, 2, 1]);
+  assert.ok(rig.clock.t - t0 >= 4.0, "the page waited for the write of the loader");
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.backup], ["none", false, "stale"]);
+  same(c.watch.commit, [false, true, false]);
+  assert.ok(done);
+});
+
+test("controller boot: the link is cut at the confirmation before the loader took it: no second confirmation in a new session, one way back (Connect), the warning stays (tool: test_commit_cut_before_the_loader_took_it)", async () => {
+  const {rig, c, image} = await bootPage(5000, 22);
+  const before = await bytesOf("boot", 0, 5000);
+  await model.fault("cut_at_request_of", {kind: "COMMIT"});
+  const failed = await rig.run(c.boot());
+  assert.equal(failed.ok, false);
+  plain(failed.text);
+  for (const word of COMMIT_WORDS) assert.ok(failed.text.includes(word), `${word} in ${failed.text}`);
+  let executed = await model.query("executed");
+  assert.deepEqual([executed.COMMIT || 0, executed.RESET || 0, executed.PROOF], [0, 0, 1], "no second COMMIT, no proof in the new session");
+  assert.equal(await bytesOf("boot", 0, 5000), before);
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.backup], ["connected", true, "none"], "the new session has no proof");
+  assert.ok(c.state.error.now.includes("Do not switch the unit off"));
+  assert.ok(RL.leaveWarning(c.state).includes("unable to start"));
+  await model.fault("no_kind_faults");
+  // reading the state again: the CRC-32 of the bootloader is compared with the file before anything else; the warning stays until it is equal
+  const again = await rig.run(c.readState());
+  assert.equal(again.ok, false);
+  for (const word of COMMIT_WORDS) assert.ok(again.text.includes(word), `${word} in ${again.text}`);
+  assert.deepEqual([c.state.link, c.state.afterCommit], ["connected", true]);
+  executed = await model.query("executed");
+  assert.deepEqual([executed.COMMIT || 0, executed.RESET || 0], [0, 0]);
+  const step = RL.nextStep(c.state);
+  assert.equal(step.id, "backup");
+  assert.ok(step.text.includes("not the file's") && step.text.includes("write the bootloader again"), step.text);
+  assert.ok(c.state.files.boot, "the file is still chosen");
+  blockedWith(await c.write(), "not finished");
+  assert.ok(RL.leaveWarning(c.state));
+  // the next step is the one named: a new backup, the confirmation, the bootloader again
+  const dir = new MemDir();
+  ok(await rig.run(c.backupFolder(dir)));
+  assert.equal(RL.nextStep(c.state).id, "confirmBoot");
+  ok(c.setBootConfirmed(true));
+  assert.equal(RL.nextStep(c.state).id, "boot");
+  ok(await rig.run(c.boot()));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  assert.equal((await model.query("executed")).COMMIT, 1);
+  assert.deepEqual([c.state.afterCommit, c.state.link], [false, "none"]);
+});
+
+test("controller boot: the loader restarts in the write: unfinished is 0, only the CRC-32 of the bootloader tells; no restart, COMMIT once, no proof in the new session (tool: test_commit_loader_restarts_during_the_write)", async () => {
+  const {rig, c, image} = await bootPage(5000, 23);
+  await model.call({op: "model", set: {restart_in_commit: true}});
+  const failed = await rig.run(c.boot());
+  assert.equal(failed.ok, false);
+  plain(failed.text);
+  for (const word of [...COMMIT_WORDS, "half written"]) assert.ok(failed.text.includes(word), `${word} in ${failed.text}`);
+  const executed = await model.query("executed");
+  assert.deepEqual([executed.COMMIT, executed.RESET || 0, executed.PROOF], [1, 0, 1]);
+  assert.deepEqual(await model.query("unfinished"), []);
+  assert.equal(c.state.unit.unfinished.length, 0, "the loader says nothing is unfinished");
+  assert.deepEqual([c.state.link, c.state.afterCommit], ["connected", true]);
+  assert.notEqual(await bytesOf("boot", 0, 5000), hex(image));
+  assert.ok(c.state.error.now.includes("not the file's"));
+  assert.equal(RL.nextStep(c.state).id, "backup");
+  // reading the state does not forget it
+  await rig.run(c.readState());
+  assert.equal(c.state.afterCommit, true);
+  assert.ok(RL.leaveWarning(c.state));
+  // press Connect on a lost link: the same check, the same answer
+  c.state.link = "lost"; await c.closePort();
+  const again = await rig.run(c.connect());
+  assert.equal(again.ok, false);
+  assert.ok(again.text.includes("half written") && c.state.afterCommit && c.state.link === "connected");
+});
+
+test("controller boot: no answer on the way back, then Connect finds the bootloader written: the CRC-32 equals the file's, the unit is restarted, the warning ends there", async () => {
+  const {rig, c, image} = await bootPage(5000, 26);
+  await model.fault("reply_lost_of", {kind: "COMMIT"});
+  await model.fault("reopen_fails", {value: true});
+  const failed = await rig.run(c.boot());
+  assert.equal(failed.ok, false);
+  assert.ok(failed.text.includes("not known") && failed.text.includes("Do not restart the unit or switch it off"), failed.text);
+  assert.deepEqual([c.state.link, c.state.afterCommit], ["lost", true]);
+  assert.equal(RL.nextStep(c.state).id, "connect");
+  await model.fault("reopen_fails", {value: false});
+  await model.fault("no_kind_faults");
+  ok(await rig.run(c.connect()));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  const executed = await model.query("executed");
+  assert.deepEqual([executed.COMMIT, executed.RESET], [1, 1]);
+  assert.deepEqual([c.state.afterCommit, c.state.link, c.state.files], [false, "none", {}]);
+  assert.ok(c.state.message.includes("confirmed") && c.state.written[0].area === "boot");
+  assert.equal(RL.nextStep(c.state).id, "done");
+});
+
+test("controller boot: a refused restart after the CRC-32 was confirmed says the bootloader IS written (tool: test_commit_then_reset_refused_is_written)", async () => {
+  const {rig, c, image} = await bootPage(5000, 25);
+  const ask = RL.Session.prototype.ask;
+  RL.Session.prototype.ask = function (kind, ...rest) { return kind === "RESET" ? Promise.reject(new RL.Refused(2, RL.KINDS.RESET, 0)) : ask.call(this, kind, ...rest); };
+  try { ok(await rig.run(c.boot())); } finally { RL.Session.prototype.ask = ask; }
+  assert.ok(c.state.message.includes("is confirmed") && c.state.message.includes("switch it off and on") && !c.state.message.includes("not known"));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  assert.deepEqual([c.state.afterCommit, c.state.link], [false, "none"]);
+});
+
+test("controller write: every WRITE piece may erase for the time of one erase unit, no lost link, no second connect (tool: test_every_write_piece_may_erase_for_a_set_time)", async () => {
+  const {rig, c} = await provenPage(), image = blob(70000, 24);
+  await model.call({op: "model", set: {first_erase_s: 20.0}});
+  assert.ok(RL.replyDeadlineS(0, 65536) > 20.0 && 20.0 > RL.replyDeadlineS());
+  ok(await c.chooseFile("fpga_a", fileOf("a.bin", image)));
+  ok(await rig.run(c.write()));
+  assert.equal(await bytesOf("fpga_a", 0, 70000), hex(image));
+  const executed = await model.query("executed");
+  assert.deepEqual([executed.HELLO, executed.PROOF], [1, 1]);
+  assert.equal(c.state.link, "connected");
 });
 
 test("controller: slot B only with its switch, and one slot-B file blocks the whole write", async () => {

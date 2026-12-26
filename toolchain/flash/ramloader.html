@@ -108,6 +108,8 @@ class Refused extends Failure {
 class SessionLost extends Refused {}
 // The link was lost and picking it up again failed, or the loader went silent after its confirmation: what the loader holds is not known.
 class Interrupted extends Failure {}
+// The bootloader is written and confirmed, but the loader refused the restart: a success that needs one action of the user.
+class BootWritten extends Failure {}
 
 // ---------------------------------------------------------------- frames
 function encode(kind, seq, payload = EMPTY) {
@@ -181,6 +183,9 @@ const DOING = {
   COMMIT: "confirming the bootloader", STATUS: "asking for the state", RESET: "restarting the loader", OFF: "switching off",
   PROOF: "accepting the backup",
 };
+const UNKNOWN_AFTER_COMMIT = (why) => `The loader did not answer after the confirmation of the bootloader (${why}): whether the bootloader is written is not ` +
+  "known. Do not restart the unit or switch it off; wait a little, then press Connect, and take the battery out only when nothing else helps.";
+const RUN_AGAIN = "write the bootloader again (with a new backup if the loader refuses the old one)";
 const NOT_RUNNING = "The loader is not running on the scope: no port was chosen, or the browser found none. Start the loader on the scope, " +
   "connect the USB cable, then press Connect again.";
 const SENTENCES = {
@@ -346,6 +351,11 @@ class Session {
     }
   }
 
+  // The page's recovery after a lost link: HELLO is done; the same checks as after the confirmation, for the bootloader `crc` of `length` bytes.
+  recoverBoot(length, crc) {
+    return this.finishCommit(length, crc, this.port.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes), null);
+  }
+
   async reconnected() {
     try { await this.reconnect(); return true; } catch (err) {
       if (err instanceof LinkLost || err instanceof SessionLost) return false;
@@ -393,10 +403,10 @@ class Session {
     let offset = 0, resyncs = 0;
     for (;;) {
       const piece = data.subarray(offset, offset + WIRE.PIECE_BYTES), end = offset + piece.length;
-      const endsUnit = command === "WRITE" && Math.floor((start + end) / row.unitBytes) !== Math.floor((start + offset) / row.unitBytes) ? row.unitBytes : 0;
+      const mayErase = command === "WRITE" ? row.unitBytes : 0;       // any WRITE piece may carry an erase (replyDeadlineS)
       const payload = concat(pack("BBIIII", AREAS[area], flags, start, offset, total, crc), piece);
       let reply;
-      try { reply = await this.ask(command, payload, {length: end === total ? total : 0, unitBytes: endsUnit}); } catch (err) {
+      try { reply = await this.ask(command, payload, {length: end === total ? total : 0, unitBytes: mayErase}); } catch (err) {
         if (!(err instanceof Refused) || REASONS[err.reason] !== "BadOffset" || resyncs >= 3 || !(err.detail < total)) throw err;
         resyncs += 1; offset = err.detail;
         continue;
@@ -478,37 +488,85 @@ class Session {
 
   async bootImage(image) {
     const row = this.checkBootImage(image), crc = crc32(image);
-    await this.resumable(async () => {
-      await this.stream("BOOT", "boot", 0, 0, image);
-      this.progress({what: "commit-sent", deadlineS: writeDeadlineS(image.length, row.unitBytes)});
-      await this.ask("COMMIT", pack("II", image.length, crc));
-    }, "sending the bootloader");
-    return this.afterCommit(image.length, crc);
+    await this.resumable(() => this.stream("BOOT", "boot", 0, 0, image), "sending the bootloader");
+    return this.commitBoot(image.length, crc);
   }
 
-  /* The loader answers COMMIT, writes with no host, and is alive again; it does not restart by itself. Wait up to the deadline of
-     the write for STATUS, compare the CRC-32 of the bootloader with the file's, then restart it. No answer = the state is not known. */
+  /* The confirmation in ONE session, never resumed or repeated in a new one (from its first byte on the loader may write the bootloader
+     for seconds with no host, and may be cut, restart or lose the reply meanwhile). A refusal of it is a refusal: the loader did not take
+     it. A lost link or session from its first byte on goes one way: open the port again and HELLO WITHOUT the backup proof, within the
+     deadline of the write, then the checks of `afterCommit`. */
+  async commitBoot(length, crc) {
+    const deadline = this.port.now() + writeDeadlineS(length, this.hello.row("boot").unitBytes);
+    this.progress({what: "commit-sent", deadlineS: deadline - this.port.now()});
+    let lost = null;
+    try { await this.ask("COMMIT", pack("II", length, crc)); } catch (err) {
+      if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
+      lost = err;
+    }
+    return this.finishCommit(length, crc, deadline, lost);
+  }
+
+  /* The loop after the confirmation (also the page's recovery when the link was lost: the new session has said HELLO already, `lost`
+     is null then). A loader that restarted reports nothing unfinished, so the CRC-32 of the bootloader against the file is the only
+     sign of a half written bootloader. */
+  async finishCommit(length, crc, deadline, lost) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        if (lost !== null) { await this.helloAfterCommit(deadline, lost); lost = null; }
+        return await this.afterCommit(length, crc);
+      } catch (err) {
+        if (err instanceof LinkLost || err instanceof SessionLost) lost = err;
+        else if (err instanceof Refused) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(err)));
+        else throw err;
+      }
+    }
+    throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(lost)));
+  }
+
+  // The port again and HELLO with no proof (a proof would be refused: the write changed the internal flash), again and again until `deadline`.
+  async helloAfterCommit(deadline, cause) {
+    for (;;) {
+      await this.port.sleep(TOOL.RECONNECT_PAUSE_S);
+      try {
+        await this.port.reopen();
+        this.link.reconnect();
+        this.hello = new Hello(await this.link.ask("HELLO", Uint8Array.of(WIRE.PROTOCOL), Math.max(DEADLINE.BASE_S, deadline - this.port.now())));
+        this.proofCrc = null;
+        return;
+      } catch (err) {
+        if (err instanceof LinkLost || err instanceof SessionLost) cause = err;
+        else if (err instanceof Failure) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(err)));
+        else throw err;
+      }
+      if (this.port.now() >= deadline) throw new Interrupted(UNKNOWN_AFTER_COMMIT(reasonOf(cause)));
+    }
+  }
+
+  /* The loader answers the confirmation, writes with no host, and is alive again; it does not restart by itself. Wait up to the deadline
+     of the write for its state, compare the CRC-32 of the bootloader with the file's, then restart it. Every sentence of a failure here
+     says: do not restart or switch the unit off (the bootloader may be half written). */
   async afterCommit(length, crc) {
     const row = this.hello.row("boot");
-    let got;
-    try {
-      const status = await this.status(writeDeadlineS(length, row.unitBytes));
-      this.progress({what: "commit-confirmed"});
-      if (status.unfinished >> AREAS.boot & 1) {
-        throw new Failure("The loader reports the bootloader unfinished after the confirmation (the flash did not take it). It is still running: " +
-          "do not restart it or switch the unit off, install the bootloader again.");
-      }
-      got = await this.crc("boot", 0, length);
-    } catch (err) {
-      if (!(err instanceof LinkLost || err instanceof SessionLost)) throw err;
-      throw new Interrupted(`The loader accepted the confirmation but then did not answer. ${err.message} Whether the bootloader is written is not known. ` +
-        "Do not switch the unit off; wait, then read its state again, and take the battery out only when nothing else helps.");
+    const status = await this.status(writeDeadlineS(length, row.unitBytes));
+    if (status.unfinished >> AREAS.boot & 1) {
+      throw new Failure("The loader reports the bootloader unfinished after the confirmation (the flash did not take it). It is still running: " +
+        `do not restart the unit or switch it off, ${RUN_AGAIN}.`);
     }
+    const got = await this.crc("boot", 0, length);
     if (got !== crc) {
-      throw new Failure(`After the confirmation the loader's CRC-32 of the bootloader is ${hex8(got)}, not ${hex8(crc)}: it is still running, ` +
-        "so do not restart it or switch the unit off, install the bootloader again.");
+      throw new Failure(`After the confirmation the loader's CRC-32 of the bootloader is ${hex8(got)}, not ${hex8(crc)}: the bootloader may be half ` +
+        `written or not written at all, so do not restart the unit or switch it off, ${RUN_AGAIN}.`);
     }
-    try { await this.ask("RESET"); } catch (err) { if (!(err instanceof LinkLost)) throw err; }   // a cut link at the restart is what a restart looks like
+    this.progress({what: "commit-confirmed"});
+    try { await this.ask("RESET"); } catch (err) {
+      if (err instanceof LinkLost) { /* the reply is sent before the restart, but a cut link at the restart is what a restart looks like */ }
+      else if (err instanceof SessionLost) throw err;            // `finishCommit` says HELLO once more and comes back here
+      else if (err instanceof Refused) {
+        throw new BootWritten(`The bootloader is written and its CRC-32 ${hex8(crc)} is confirmed, but the loader did not restart the unit ` +
+          `(${reasonOf(err)}): switch it off and on.`);
+      } else throw err;
+    }
     return `The bootloader is written and its CRC-32 ${hex8(crc)} is confirmed; the unit was restarted.`;
   }
 }
@@ -733,6 +791,8 @@ const NOT_CONNECTED = "The scope is not connected: connect first.";
 const LINK_LOST = "The link to the scope is lost: check the cable and connect again.";
 const NO_FOLDER = "This browser cannot save into a folder: take the backup as downloads and choose the saved files again.";
 const FPGA_B_SWITCH = "FPGA slot B is the frozen fallback: it is written only when its switch is on.";
+const BOOT_UNFINISHED = "The bootloader on the unit is not finished: write the bootloader again first, and do not switch the unit off.";
+const BOOT_UNFINISHED_NOW = "The bootloader on the unit is not the file's, it may be half written: do not switch the unit off.";
 const BACKUP_SENTENCE = {
   none: "Nothing is written before a backup of the unit has been read back from the disk and found equal: take a backup first, or load the folder of an earlier one.",
   saved: "The backup files are saved but not compared with the unit yet: choose the saved files again.",
@@ -741,6 +801,7 @@ const BACKUP_SENTENCE = {
 
 function gates(s) {
   const idle = [!s.busy, BUSY];
+  const bootDone = [!s.afterCommit, BOOT_UNFINISHED];
   const online = [s.link === "connected", s.link === "lost" ? LINK_LOST : NOT_CONNECTED];
   const backedUp = [s.backup === "proven", BACKUP_SENTENCE[s.backup]];
   const folder = [s.folderSupported, NO_FOLDER];
@@ -752,7 +813,7 @@ function gates(s) {
     loadFolder: [idle, online, folder],
     loadFiles: [idle, online],
     chooseFile: [idle], chooseUpdateFile: [idle], removeFile: [idle], setUnfreeze: [idle], setBootConfirmed: [idle],
-    write: [idle, online, backedUp, [WRITE_AREAS.some((area) => s.files[area]), "Choose the files to write first."],
+    write: [idle, online, bootDone, backedUp, [WRITE_AREAS.some((area) => s.files[area]), "Choose the files to write first."],
       [!s.files.fpga_b || s.unfreeze, FPGA_B_SWITCH], [!s.fileProblems.write, s.fileProblems.write]],
     boot: [idle, online, backedUp, [!!s.files.boot, "Choose the bootloader file first."],
       [s.bootConfirmed, "Confirm first that you know the risk of writing the bootloader."], [!s.fileProblems.boot, s.fileProblems.boot]],
@@ -789,10 +850,22 @@ function nextStep(s) {
   const step = (id, text) => ({id, text});
   if (!s.serialSupported) return step("unsupported", NO_SERIAL);
   if (s.busy) return step("wait", `Wait: the page is ${BUSY_TEXT[s.busy]}.`);
-  if (s.afterCommit) return step("wait", "Wait: the loader is writing the bootloader. Do not unplug the scope.");
+  if (s.afterCommit && s.link === "lost") {
+    return step("connect", "The link was lost while the bootloader was being written. Do not switch the unit off. Check the cable, give the scope a minute, " +
+      "then press Connect: the page then checks the bootloader.");
+  }
   if (s.written.length && !Object.keys(s.files).length) return step("done", "Everything chosen is written. You can disconnect the scope.");
   if (s.link !== "connected") {
     return s.link === "lost" ? step("connect", LINK_LOST) : step("connect", "Start the loader on the scope, connect the USB cable, then press Connect.");
+  }
+  if (s.afterCommit) {
+    const todo = (id, text) => step(id, `${BOOT_UNFINISHED_NOW} ${text}`);
+    if (s.backup === "saved") return todo("loadFiles", BACKUP_SENTENCE.saved);
+    if (s.backup !== "proven") return todo("backup", "Take a new backup of the scope, or load the folder of an earlier one, then write the bootloader again.");
+    if (!s.files.boot) return todo("chooseBoot", "Choose the bootloader file again, then write it.");
+    if (s.fileProblems.boot) return todo("fixFiles", s.fileProblems.boot);
+    return todo(s.bootConfirmed ? "boot" : "confirmBoot", s.bootConfirmed ? "Press Write bootloader." :
+      "Confirm the risk of writing the bootloader, then press Write bootloader.");
   }
   if (s.backup === "saved") return step("loadFiles", BACKUP_SENTENCE.saved);
   if (s.backup === "none" || s.backup === "stale") {
@@ -831,6 +904,7 @@ class Controller {
   constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate}) {
     this.serial = serial; this.clock = clock; this.download = download; this.onChange = onChange; this.date = date;
     this.port = this.session = this.record = null; this.sources = {};
+    this.pendingBoot = this.bootTry = null; this.afterBefore = false;
     this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", busy: null, afterCommit: false, backup: "none",
       unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null,
       written: [], fileProblems: {write: null, boot: null}};
@@ -846,6 +920,7 @@ class Controller {
   // Asks the gates, then sets busy: all before the first await, so a second click finds the page busy.
   act(action, step) {
     try { this.guard(action); } catch (err) { return Promise.resolve({ok: false, blocked: true, text: err.message}); }
+    this.afterBefore = this.state.afterCommit;
     this.set({busy: action, error: null, message: null});
     return this.finish(action, step);
   }
@@ -870,10 +945,12 @@ class Controller {
   failed(err, after = {}) {
     const patch = {busy: null, ...after};
     if (isLost(err)) Object.assign(patch, {link: "lost", backup: "none", unit: null});
-    if (err instanceof Refused) patch.afterCommit = false;
+    if (err instanceof Refused) patch.afterCommit = this.afterBefore;       // refused: this step started no write of the bootloader
     const text = err instanceof Failure ? err.message : `The page met a fault it does not know (${reasonOf(err)}).`;
+    if (this.session && this.session.proofCrc === null && this.state.backup === "proven") patch.backup = "none";     // a new session says HELLO with no proof
     Object.assign(this.state, patch);
-    const now = this.state.afterCommit ? "The loader may still be writing the bootloader." :
+    const now = this.state.afterCommit ? (this.state.link === "lost" ? "The loader may still be writing the bootloader, or the bootloader may be half written. Do not switch the unit off." :
+      "The loader is running, but the bootloader on the unit is not the file's and may be half written. Do not switch the unit off.") :
       this.state.link === "lost" ? "The link to the scope is lost; the loader keeps what it has written so far." :
         "The scope is still connected and no step is running.";
     this.set({error: {text, now, todo: nextStep(this.state).text}});
@@ -887,6 +964,7 @@ class Controller {
   }
 
   onProgress(e) {
+    if (e.what === "commit-sent") this.pendingBoot = this.bootTry;
     if (e.what === "commit-sent") this.set({afterCommit: true, progress: {what: "commit", area: "boot", done: 0, total: 0, deadlineS: e.deadlineS}});
     else if (e.what === "commit-confirmed") this.set({afterCommit: false});
     else this.set({progress: {what: e.what, area: e.area, done: e.done, total: e.total}});
@@ -902,17 +980,46 @@ class Controller {
       await port.open();
       this.session = new Session(port, (e) => this.onProgress(e), this.date);
       const hello = await this.session.connect();
+      if (this.state.afterCommit && this.pendingBoot) {          // the bootloader may be half written: that is looked at before anything else
+        this.set({link: "connected", unit: describeUnit(hello)});
+        this.judge();
+        return this.recoverBoot();
+      }
       const status = await this.session.status();
-      this.set({link: "connected", unit: describeUnit(hello), status, afterCommit: false});
+      this.set({link: "connected", unit: describeUnit(hello), status});
       this.judge();
     });
   }
 
   readState() {
     return this.act("readState", async () => {
+      if (this.state.afterCommit && this.pendingBoot) return this.recoverBoot();
       const status = await this.session.status();
-      this.set({status, afterCommit: false});
+      this.set({status});
     });
+  }
+
+  /* The link was lost after the bootloader was confirmed (or the CRC-32 of it did not equal the file's): the unit says what it holds, the
+     warning stays until that is the file's. A loader that restarted says nothing is unfinished, so the CRC-32 of the bootloader decides. */
+  async recoverBoot() {
+    const pending = this.pendingBoot;
+    let text;
+    try { text = await this.session.recoverBoot(pending.length, pending.crc); } catch (err) {
+      if (!(err instanceof BootWritten)) throw err;
+      text = err.message;
+    }
+    await this.bootWritten(text, pending);
+  }
+
+  // The bootloader of the unit is the file's and the unit was restarted: the link ends here.
+  async bootWritten(text, pending) {
+    const file = this.state.files.boot;
+    if (file && file.name === pending.name && file.length === pending.length) { delete this.sources.boot; delete this.state.files.boot; }
+    this.pendingBoot = null;
+    this.set({files: {...this.state.files}, afterCommit: false, backup: "stale", written: [{area: "boot", length: pending.length, crc32: pending.crc}],
+      message: text, unit: null});
+    await this.closePort();
+    this.set({link: "none"});
   }
 
   // ---- the backup
@@ -1063,11 +1170,14 @@ class Controller {
 
   boot() {
     return this.act("boot", async () => {
-      const image = this.buildBootPlan(), text = await this.session.bootImage(image);
-      delete this.sources.boot; delete this.state.files.boot;
-      this.set({files: {...this.state.files}, backup: "stale", written: [{area: "boot", length: image.length, crc32: crc32(image)}], message: text, unit: null});
-      await this.closePort();
-      this.set({link: "none"});
+      const image = this.buildBootPlan();
+      this.bootTry = {name: this.state.files.boot.name, length: image.length, crc: crc32(image)};
+      let text;
+      try { text = await this.session.bootImage(image); } catch (err) {
+        if (!(err instanceof BootWritten)) throw err;
+        text = err.message;
+      }
+      await this.bootWritten(text, this.bootTry);
     });
   }
 }
@@ -1077,7 +1187,7 @@ class Controller {
 const RL = {
   SYNC, WIRE, KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, UPP, KIND_NAMES, AREA_NAMES, AREA_LABEL,
   crc32, encode, FrameReader, Link, Hello, Session, replyDeadlineS, writeDeadlineS, resendTimes, refusalSentence, DOING, SENTENCES,
-  Failure, LinkLost, Refused, SessionLost, Interrupted, verifyBackup, FolderStore, DownloadStore, readChosen, parseUpdateFile, sourceBytes,
+  Failure, LinkLost, Refused, SessionLost, Interrupted, BootWritten, UNKNOWN_AFTER_COMMIT, verifyBackup, FolderStore, DownloadStore, readChosen, parseUpdateFile, sourceBytes,
   isUpdateFile, hex8, toHex, HELLO_HEAD, ROW_BYTES, WebSerialPort, browserClock, NO_SERIAL, NOT_RUNNING,
   FILE_AREAS, WRITE_AREAS, BACKUP_SENTENCE, gates, allowedActions, blockedBy, leaveWarning, nextStep, Controller,
 };

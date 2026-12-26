@@ -443,7 +443,7 @@ class Server:
     fault, send, advance, reopen, query."""
 
     SIZES = {"small": Unit.small, "real": Unit.real}
-    MODEL_SWITCHES = ("commit_fault", "hang_after_commit")
+    MODEL_SWITCHES = ("commit_fault", "hang_after_commit", "restart_in_commit")
     UNIT_SETTINGS = ("battery_mv", "chip_id")
 
     def __init__(self):
@@ -469,14 +469,19 @@ class Server:
         return self.install(port)
 
     def install(self, port):
-        self.port, self.faults, self.rules = port, port.faults, {"request": {"lost": set(), "damaged": set()},
-                                                                 "reply": {"lost": set(), "damaged": set()}}
+        self.port, self.faults, self.rules = port, port.faults, {"request": {"lost": set(), "damaged": set(), "cut_kinds": set()},
+                                                                 "reply": {"lost": set(), "damaged": set(), "lost_kinds": set()}}
         self.faults.request = lambda i, frame: self.damage("request", i, frame, 9)
         self.faults.reply = lambda i, frame: self.damage("reply", i, frame, -1)
         return {"ok": True}
 
     def damage(self, side, index, frame, byte):
         rule = self.rules[side]
+        if side == "request" and frame[4] in rule["cut_kinds"]:        # the link goes at this request: the loader never gets it
+            self.faults.cut_at = index
+            return None
+        if side == "reply" and frame[4] in rule["lost_kinds"]:
+            return None
         if index in rule["lost"] or "all" in rule["lost"]:
             return None
         return flip_bit(frame, byte) if index in rule["damaged"] else frame
@@ -494,6 +499,8 @@ class Server:
         for name, value in request.get("set", {}).items():
             if name == "slow":
                 self.port.model.slow = dict(value)
+            elif name == "first_erase_s":
+                self.port.model.first_erase_s = float(value)
             elif name in self.MODEL_SWITCHES:
                 setattr(self.port.model, name, bool(value))
             else:
@@ -505,6 +512,13 @@ class Server:
         if name in ("request_lost", "request_damaged", "reply_lost", "reply_damaged"):
             side, kind = name.split("_")
             self.rules[side][kind] |= set(request["at"]) if request["at"] != "all" else {"all"}
+        elif name == "cut_at_request_of":
+            self.rules["request"]["cut_kinds"].add(W.KINDS[request["kind"]])
+        elif name == "reply_lost_of":
+            self.rules["reply"]["lost_kinds"].add(W.KINDS[request["kind"]] | W.REPLY_FLAG)
+        elif name == "no_kind_faults":
+            self.rules["request"]["cut_kinds"].clear()
+            self.rules["reply"]["lost_kinds"].clear()
         elif name == "cut_at":
             self.faults.cut_at = request["value"]
         elif name == "reopen_fails":
