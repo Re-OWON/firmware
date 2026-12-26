@@ -35,6 +35,8 @@
   TRIG   triggered, not free-running: take 0 = take 1 within 1 code + one sample's mean step (sampling phase) on the 9 pairs around the record centre (the takes
          start at different ramp phases, so equality needs the level trigger; take 1 = a new record, takes_differ); single_fast (ramp sh 3, list header
          '# ramp sh 3') also needs a moving ramp there (centre pair span > 0). Lists with a '# ramp bofs' header: n/a (INFO).
+  FRESH  the lists without a TRIG row (acq_*, lane_single_*, record_single*, trig_*, boot_full):
+         no take is the record of the take before it (takes_differ).
   ROLL   roll (tests.rs; not a MONO / TRIG list: the window part before the record's oldest element is stale):
          every take is a LIVE snapshot of the endless record (docs/47 sections 3, 7.1): READY < 1 ms (it waits for no
          finish), take_triggered 0, take_ref = the position after the newest element = take_start + take_len modulo the ring;
@@ -1825,6 +1827,14 @@ def centre_family(name, d, load):
     centre_rows(name, d, load.get("centre_dual_zip"))
 
 
+def fresh_family(name, d, load):
+    """FRESH: every take is a new record, not the take before it again (takes_differ)"""
+    n = len(d["takes"])
+    again = [k for k in range(1, n) if not takes_differ(d, ring_elements, samples_per_clock, k)]
+    row("FRESH", name, n > 1 and not again,
+        "%d takes, the record of the take before: %s" % (n, again or "none"))
+
+
 def row_family(name, d, load):
     (noise_rows if name == "row_gen_noise" else gen_rows if name.startswith("row_gen_") else span_rows if name == "row_span3" else none_rows)(name, d)
 
@@ -1842,6 +1852,8 @@ FAMILIES = (
     ("row_", row_family),                                     # row_gen_* GEN rows, row_span3 SPAN, others none_rows
     ("ui_", lambda name, d, load: ui_rows(name, d, load)),    # UIFRAME / UISHOT, ui_xy XYDOTS
     ("boot_full", lambda name, d, load: ui_rows(name, d, load)),   # UIFRAME: the one captured frame of the whole boot list
+    *((name, fresh_family)
+      for name in ("acq_", "lane_single", "record_single", "trig_", "boot_full")),
     ("ser_", ser_family),                                     # SERHIT / SERMISS, ser_can / _i2c / _spi SERBUS
 )
 OWN_ONLY = ("trig_", "acq_", "row_", "lane_", "ui_", "ser_", "boot_full")

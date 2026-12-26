@@ -92,13 +92,14 @@ def scale_verdict(name, d, ref, mean_step, take_phases):
     return len(r) == 2 and all(abs(x - 1) <= 0.03 for x in r), det
 
 
-def takes_differ(d, ring_of, rate_of):
-    """TRIG: take 1 is a new record, not take 0 again: its (take_start, take_ref) or a lane differs. Exempt by
-    the stimulus: the ramp period (256 << sh clocks) writes a whole number of rings (list `single`: 524288
-    elements, ring 16384), so every take starts at the same ring position.
+def takes_differ(d, ring_of, rate_of, k=1):
+    """TRIG / FRESH: take k is a new record, not take k - 1 again: its (take_start, take_ref) or a
+    lane differs. Exempt by the stimulus: the ramp period (256 << sh clocks) writes a whole number
+    of rings (list `single`: 524288 elements, ring 16384), so every take starts at the same ring
+    position.
     ring_of(ring_log2, fmt) / rate_of(list rows) = truth.ring_elements / truth.samples_per_clock"""
     w = list_regs(d["list"])
-    t0, t1 = d["takes"][:2]
+    t0, t1 = d["takes"][k - 1:k + 1]
     per_clock = Fraction(rate_of(w)).limit_denominator(1 << 20) / (2 if t0["fmt"] == "SINGLE" else 1)
     if (256 << d["stim"]["sh"]) * per_clock % ring_of(w.get(0x1B, 0), t0["fmt"]) == 0:
         return True

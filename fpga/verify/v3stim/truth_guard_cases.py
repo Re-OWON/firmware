@@ -103,7 +103,7 @@ def top_sha_cases(lst, ramp, lists_case, table):
 
 
 def take_cases(good, damaged, lists_case, lst, ramp):
-    """MONO spike, SCALE zip and TRIG fresh-record cases (helpers of truth_selftest.py passed in)"""
+    """MONO spike, SCALE zip, TRIG / FRESH new-record cases (helpers of truth_selftest.py)"""
     boot, single, zip_txt = lst("boot"), lst("single"), lst("zip")
     ramps = [[ramp(0.6, 600, 10)] * 2] * 2
     spike = ramp(0.6, 600, 10)
@@ -116,8 +116,14 @@ def take_cases(good, damaged, lists_case, lst, ramp):
     def case(**lists):
         return lists_case("take", lists)[0]
     boot_zip = lambda text: case(boot=(boot, ramps, {}), zip=(zip_txt, zip_at(text), {}))
+    # SINGLE: one lane; the good FRESH rows are part of the HIRES / LANE / MERGE good cases
+    one = [r[:1] for r in ramps]
+    fresh = [damaged("FRESH", name + ": take 1 = take 0",
+                     case(**{name: (lst(name), takes, dict(over=again, stim=dict(sh=0)))}))
+             for name, takes in (("acq_hires", ramps), ("lane_single_s0", one),
+                                 ("record_single", one))]
     z271 = zip_txt.replace("W 20 270f", "W 20 010e")
-    return [
+    return fresh + [
         damaged("MONO", "single full-scale spike (rise > half)",
                 case(deep=(lst("deep"), [[spike] * 2] * 2, {}))),
         good("SCALE", "zip takes of the ramp model", boot_zip(zip_txt)),
