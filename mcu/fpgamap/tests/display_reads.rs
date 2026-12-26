@@ -1276,6 +1276,13 @@ fn place_moves_by_an_eighth(prev: &mut Option<i32>, place: i32, ratio: u16, what
     }
 }
 
+/// The phase the display places the ETS source `x` with, a rising edge at level 0.
+fn ets_border_phase(x: &[i8], (a, win): (&Acq, &Window), ratio: u16) -> scope_core::hold::EtsPhase {
+    let edge = Edge { level: 0, falling: false };
+    let take = scope_core::trig_align::Take { x, win, acq: a, ratio, edge, vectors: true };
+    scope_core::trig_align::with_place(scope_core::trig_align::phase_of(&take), &take, 1024)
+}
+
 /// One ETS feed of `ets_bins_at_the_border`: the display read of the record in `b` with an ETS hold, then its report.
 fn ets_border_feed(
     b: &mut RegFile<Take>,
@@ -1373,20 +1380,7 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 let x: Vec<i8> = (0..i32::from(src.win_len))
                     .map(|k| code((first + k).clamp(t - before, t + after - 1)))
                     .collect();
-                let edge = Edge { level: 0, falling: false };
-                let take = scope_core::trig_align::Take {
-                    x: &x,
-                    win: &win,
-                    acq: &a,
-                    ratio,
-                    edge,
-                    vectors: true,
-                };
-                let phase = scope_core::trig_align::with_place(
-                    scope_core::trig_align::phase_of(&take),
-                    &take,
-                    1024,
-                );
+                let phase = ets_border_phase(&x, (&a, &win), ratio);
                 let report = ets_border_feed(&mut b, at, part, (&a, &win), run);
                 if !phase.ok {
                     assert_eq!(report.fed, 0, "{what}: not fed");
