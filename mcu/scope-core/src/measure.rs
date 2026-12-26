@@ -995,8 +995,6 @@ mod tests {
         );
     }
 
-    /// The Math source's values: ground 0 (the channel positions do not shift them), 1 div = the Math unit; AxB
-    /// (V^2: no Value) keeps the time kinds only; Math Off (no unit) and no update = '-'.
     /// The update of AxB over 8 periods of two sines of `div` divisions peak each, CH2 `phase_deg`
     /// behind CH1.
     fn product_of_sines(div: f64, phase_deg: f64) -> Update {
@@ -1063,6 +1061,8 @@ mod tests {
         }
     }
 
+    /// The Math source's values: ground 0 (the channel positions do not shift them), 1 div = the
+    /// Math unit, the levels of AxB as `Value::Product`; Math Off (no unit) and no update = '-'.
     #[test]
     fn math_source_values() {
         use crate::chan_math::Unit;
