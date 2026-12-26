@@ -683,6 +683,9 @@ mod tests {
         pushes: Vec<(usize, usize, u8)>,
         /// push_while call index that fails (counted over all calls)
         fail_at: Option<usize>,
+        /// the failing push runs `during` first and records its band, then returns the error (a
+        /// push error that surfaces after the next band was drawn)
+        err_after_during: bool,
         calls: usize,
     }
 
@@ -700,6 +703,10 @@ mod tests {
             let call = self.calls;
             self.calls += 1;
             if self.fail_at == Some(call) {
+                if self.err_after_during {
+                    self.pushes.push((band, bytes.as_ptr() as usize, bytes[0] & 0x0F));
+                    during();
+                }
                 return Err(Fault);
             }
             self.pushes.push((band, bytes.as_ptr() as usize, bytes[0] & 0x0F));
@@ -1682,6 +1689,32 @@ mod tests {
         assert_eq!(sink.pushes.len(), BANDS, "taken: no second sweep");
     }
 
+    /// A push error that surfaces after `during` ran (the next band already drawn) ends the sweep
+    /// the same way: idle, every band requested again, one error counted; the next sweep draws
+    /// every band.
+    #[test]
+    fn a_push_error_after_during_ends_the_sweep_and_requests_every_band() {
+        let (mut front, mut back) = (Frame::new(), Frame::new());
+        let mut sweep: Sweep<'_, Fault> = Sweep::new(&mut back, 1);
+        let clock = Cell::new(0u32);
+        let mut drawn = Vec::new();
+        let mut draw = draw_fn(&clock, &mut drawn);
+        let mut sink = Sink { fail_at: Some(2), err_after_during: true, ..Sink::default() };
+        sweep.pending |= 0b0111;
+        sweep.step(
+            &mut front,
+            &mut draw,
+            SweepIo { sink: &mut sink, clock: &|| clock.get(), backlight: 3 },
+            None,
+        );
+        // bands 0 and 1 went out, band 2's push ran its `during` and then failed
+        assert!(sweep.idle() && sweep.next.is_none());
+        assert_eq!(sweep.pending, ALL_BANDS, "every band is requested again");
+        assert_eq!((sweep.stats.push_errors, sweep.stats.last_push_error), (1, Some(Fault)));
+        assert_eq!(sink.pushes.iter().map(|p| p.0).collect::<Vec<_>>(), [0, 1, 2]);
+        assert!(!sweep.page_sweep());
+    }
+
     /// `page_sweep` is set by a page change only, lasts until the first sweep started after the
     /// change ends (a sweep running at the change does not end it), and a failed push ends it too.
     #[test]
@@ -1752,6 +1785,8 @@ mod tests {
             ONE_BAND,
         );
         assert!(!sweep.idle() && sweep.page_sweep(), "the page's own sweep runs");
+        let started = sink.pushes.len() - 1;
+        let sweeps = sweep.stats.full_sweeps;
         while !sweep.idle() {
             assert!(sweep.page_sweep());
             sweep.track(&gen, false);
@@ -1765,6 +1800,9 @@ mod tests {
             );
         }
         assert!(!sweep.page_sweep(), "the page's sweep ended");
+        let own: Vec<usize> = sink.pushes[started..].iter().map(|p| p.0).collect();
+        assert_eq!(own, (0..BANDS).collect::<Vec<_>>(), "the page's own sweep pushes all bands");
+        assert_eq!(sweep.stats.full_sweeps, sweeps + 1);
         // a failed push ends the page sweep (the retry runs beside the take loop)
         sweep.track(&scope, false);
         assert!(sweep.page_sweep());

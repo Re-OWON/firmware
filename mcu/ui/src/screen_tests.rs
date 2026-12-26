@@ -226,16 +226,21 @@ fn meas_bottom_is_above_the_open_menu_bar() {
 
 #[test]
 fn cursor_scale_and_tip_vdiv_follow_the_probe_factor() {
-    let m = crate::menu_harness::Menu::default();
-    let s = Setup::default();
+    // a different probe, range and position per channel, so that a swapped channel or an ignored
+    // factor changes a literal below (VDIV_UV[9] = 500 mV, VDIV_UV[6] = 50 mV)
+    let mut m = crate::menu_harness::Menu::default();
+    m.user.set(menu::Setting::Ch1Probe, 2); // 1000X
+    m.user.set(menu::Setting::Ch2Probe, 3); // 100X
+    let mut s = Setup::default();
+    s.ch[0].range = 9;
+    s.ch[1].range = 6;
+    s.ch[0].pos = 25;
+    s.ch[1].pos = -7;
     let sc = screen::cursor_scale(&m.user, &s);
-    assert_eq!(
-        sc.vdiv_uv,
-        [screen::tip_vdiv_uv(&m.user, &s, 0), screen::tip_vdiv_uv(&m.user, &s, 1)]
-    );
+    assert_eq!(sc.vdiv_uv, [500_000_000, 5_000_000]);
     assert_eq!(sc.trig_col, i64::from(cursor::COL_MIN + 150));
     let centre = (cursor::ROW_MIN + cursor::ROW_MAX) / 2;
-    assert_eq!(sc.zero_row, [centre - s.ch[0].pos, centre - s.ch[1].pos]);
+    assert_eq!(sc.zero_row, [centre - 25, centre + 7]);
 }
 
 /// A time cursor on the trigger marker's column reads 0 at every horizontal position and timebase, the
@@ -1621,8 +1626,10 @@ fn math_keeps_the_ch2_box_and_draws_the_math_label() {
     m.user.set_math(1);
     let three = screen::live_input(&m, &m.user, (&s, 0), RUN, p, [0, 0]);
     let unit = screen::math_label(&m.user, &s, false);
+    // the default setup: range 10 = 1 V/div, probe 10X on both channels, A+B: 10 V per division in
+    // uV
+    assert_eq!(unit, Some(scope_core::chan_math::Unit::Uv(10_000_000)));
     assert_eq!(unit, m.user.math_unit(&s));
-    assert!(unit.is_some());
     assert_eq!(screen::math_label(&m.user, &s, true), None, "FFT view on: no Math label");
     fn tag(inp: &main_screen::LiveInput) -> std::string::String {
         let mut t = main_screen::LiveText::new();
@@ -1949,6 +1956,8 @@ fn band_count_status_only_scope() {
     for ((case, ceiling), n) in CEILING.iter().zip(counts) {
         std::println!("BAND-COUNT {case} {n}/{BANDS}");
         assert!(n <= *ceiling, "{case}: {n} bands changed, ceiling {ceiling}");
+        // the floor: a dirty() that marks no band for a visible change is a lost redraw
+        assert!(n >= 1, "{case}: no band marked, the change would not be drawn");
     }
 }
 
