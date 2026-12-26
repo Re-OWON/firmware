@@ -399,6 +399,7 @@ dependencies = [
  "drivers",
  "gd32f3",
  "hds307s-boot",
+ "settings",
  "usb-device",
  "usbd",
  "usbd-serial",

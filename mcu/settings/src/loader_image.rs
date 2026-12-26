@@ -4,8 +4,8 @@
 //! to `LINK_ADDR + entry_offset`. Nothing else is shared with the starter.
 //!
 //! The image is linked so the header sits first (link script `.header`); the linker fills every
-//! field but the CRC from symbols, and a small host step fills the CRC once the bytes exist. The
-//! field offsets here are the one owner; the link script and that step cite this module.
+//! field but the CRC, and a small host step fills the CRC once the bytes exist. The constants here
+//! are the one owner: `ramloader/build.rs` puts them into the link script.
 
 /// Bytes of the header.
 pub const LEN: usize = 32;
@@ -18,8 +18,9 @@ pub const MAGIC: u32 = u32::from_le_bytes(*b"RLDR") | 0x8000_0000;
 pub const FORMAT: u16 = 1;
 /// Where the image is linked: above the statics of the bootloader, below its stack.
 pub const LINK_ADDR: u32 = 0x2000_2000;
-/// Most bytes of an image, header included: the app's 16 KB take buffer carries it.
-pub const MAX_LEN: usize = 16 * 1024;
+/// Most bytes of an image, header included; its zeroed memory lies in the same region. Both
+/// starters hold this much in one piece, and both keep the RAM up to `LINK_ADDR + MAX_LEN` free.
+pub const MAX_LEN: usize = 24 * 1024;
 
 /// Field offsets inside the header (little-endian words and half-words).
 mod at {

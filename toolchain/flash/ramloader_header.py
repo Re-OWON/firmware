@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fill and check the 32-byte header of a RAM loader image.
 
-The field layout and the CRC rule are owned by mcu/ramloader/src/header.rs; this script only
+The field layout and the CRC rule are owned by mcu/settings/src/loader_image.rs; this script only
 mirrors the offsets named there. The linker fills every field but the CRC (link.x writes LONG(0)
 for it); this step computes the CRC-32 over the whole image with that word read as zero and writes
 it, the same value a starter recomputes before it branches.
@@ -16,7 +16,7 @@ Exit 0 on success; 2 on a malformed image or a CRC mismatch.
 import sys
 import zlib
 
-# Offsets and constants from mcu/ramloader/src/header.rs (the one owner).
+# Offsets and constants from mcu/settings/src/loader_image.rs (the one owner).
 LEN = 32
 CRC_AT = 28
 MAGIC = int.from_bytes(b"RLDR", "little") | 0x8000_0000  # 0xD2444C52

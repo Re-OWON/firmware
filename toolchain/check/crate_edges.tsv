@@ -74,6 +74,7 @@ host	testdata/recorded	dev
 host	ui	dep
 ramloader	boot	dep
 ramloader	drivers	dep
+ramloader	settings	build
 ramloader	usbd	dep
 scope-core	regs	dep
 scope-core	testdata/recorded	dev
