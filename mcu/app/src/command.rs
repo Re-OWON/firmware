@@ -139,9 +139,8 @@ pub struct App {
     /// The last change of the (kind, Type) pair came from a generator key (not SCPI / the console): only then does a failed
     /// file selection steer the next Type key (`GenUi::type_failed`).
     pub(crate) arb_by_key: bool,
-    /// The SCPI message of the `Command::Gen` being applied set the frequency or period itself
-    /// (`TypeCut`).
-    pub(crate) gen_freq_set: bool,
+    /// What the SCPI message of the `Command::Gen` being applied set itself (`TypeCut`).
+    pub(crate) gen_set_by: generator::SetByMessage,
     /// The Self-cal run / its last end (crate::selfcal).
     pub(crate) selfcal: crate::selfcal::SelfCalState,
     /// The frequency-response sweep (crate::bode).
@@ -185,7 +184,7 @@ impl App {
         // written.
         let (arb_prev, arb_cut) = {
             let gen = GenSettings::new();
-            (gen.type_pair(), generator::TypeCut::new(&gen, &gen, false))
+            (gen.type_pair(), generator::TypeCut::new(&gen, &gen, Default::default()))
         };
         App {
             settings: Tracked::new(UserSettings::new()),
@@ -203,7 +202,7 @@ impl App {
             arb_prev,
             arb_cut,
             arb_by_key: false,
-            gen_freq_set: false,
+            gen_set_by: generator::SetByMessage::default(),
             selfcal: crate::selfcal::SelfCalState::Idle,
             bode: scope_core::bode::Sweep::new(),
         }

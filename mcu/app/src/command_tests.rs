@@ -1896,6 +1896,33 @@ fn gen_file_revert_gives_the_modulation_back() {
     }
 }
 
+/// A sweep stop or FM deviation a SCPI message set to exactly the file limit is the user's, not a
+/// cut (as the frequency above): the failed selection keeps it, whichever the order in the message.
+#[test]
+fn gen_file_revert_keeps_an_f2_value_set_at_the_file_limit() {
+    use scope_core::gen_mod::{ModField, ModMode};
+    // (mode, carrier Hz, f2 field, f2 before, the message part setting the limit, f2 asked)
+    let cases = [
+        (ModMode::Sweep, 1_000_000, ModField::Stop, 20_000_000, ":FUNC:SWE:STOP 5E6", 5_000_000),
+        (ModMode::Fm, 20_000_000, ModField::Dev, 1_000_000, ":FUNC:FM:DEV 1", 1),
+    ];
+    for (mode, carrier, field, before, set, asked) in cases {
+        for msg in [format!("{set};:FUNC FILE1"), format!(":FUNC FILE1;{set}")] {
+            let mut u = Unit::boot();
+            gen_sine_with(&mut u, carrier, true, |g| {
+                g.set_mod_mode(mode);
+                g.set_mod(field, before);
+            });
+            u.scpi(&msg);
+            assert_eq!(u.app.gen_settings().file_slot(), Some(1), "{msg}");
+            assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
+            let m = *u.app.gen_settings().modulation();
+            let got = if mode == ModMode::Fm { m.dev_hz() } else { m.stop_hz() };
+            assert_eq!(got, asked, "{msg}: as asked, not {before} from before");
+        }
+    }
+}
+
 /// What the user sets between the selection and its failure stays: the frequency, the f2 value,
 /// the modulation mode.
 #[test]

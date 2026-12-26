@@ -69,7 +69,7 @@ pub(super) fn gen_set(field: Field, i: &mut Remote, call: &mut Call) -> Result<(
     i.edit_gen(|g| {
         g.set(field, v);
     })?;
-    i.inst.pending.freq_set |= matches!(field, Field::Freq | Field::Period);
+    i.inst.pending.set_by.freq |= matches!(field, Field::Freq | Field::Period);
     Ok(())
 }
 
@@ -218,6 +218,17 @@ pub(super) fn modulation_value_set(
 }
 
 #[inline(never)]
+pub(super) fn modulation_f2_set(
+    value: &ModValue,
+    i: &mut Remote,
+    call: &mut Call,
+) -> Result<(), Error> {
+    modulation_value_set(value, i, call)?;
+    i.inst.pending.set_by.f2 = true;
+    Ok(())
+}
+
+#[inline(never)]
 pub(super) fn modulation_value_query(
     value: &ModValue,
     i: &mut Remote,
@@ -232,6 +243,13 @@ pub(super) fn modulation_value_query(
 macro_rules! mod_node {
     ($kw:expr, $set:expr, $query:expr) => {
         item!($kw, TreeItem::Modulation(ModValue { set: $set, query: $query }))
+    };
+}
+
+/// The sweep stop and the FM deviation: `modulation_f2_set` tells `TypeCut` the message set it.
+macro_rules! f2_node {
+    ($kw:expr, $set:expr, $query:expr) => {
+        item!($kw, TreeItem::ModulationF2(ModValue { set: $set, query: $query }))
     };
 }
 
@@ -294,7 +312,7 @@ fn burst_trigger_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
 }
 
 static GEN_SWEEP: [Node<Instrument>; 3] = [
-    mod_node!(
+    f2_node!(
         "STOP",
         |g, call| {
             g.set_mod(ModField::Stop, hz_param(call)?);
@@ -347,7 +365,7 @@ static GEN_AM: [Node<Instrument>; 2] = [
 ];
 
 static GEN_FM: [Node<Instrument>; 2] = [
-    mod_node!(
+    f2_node!(
         "DEViation",
         |g, call| {
             g.set_mod(ModField::Dev, hz_param(call)?);
