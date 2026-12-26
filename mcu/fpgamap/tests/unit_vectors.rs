@@ -241,22 +241,6 @@ fn own_measure(pops: &[u16]) -> String {
     out
 }
 
-/// `text` (`own_measure`) with the sums of the rise and fall times left out: the units recorded
-/// theirs before the rise and fall time of small signals was scaled to 10 % to 90 % of the
-/// amplitude, which changes these two sums (not their counts, edges, widths, levels or spans).
-fn without_swing_sums(text: &str) -> String {
-    let mut hide = false;
-    let words: Vec<&str> = text
-        .split(' ')
-        .map(|w| {
-            let shown = if hide { "-" } else { w };
-            hide = matches!(w, "rt" | "ft");
-            shown
-        })
-        .collect();
-    words.join(" ")
-}
-
 /// The fw's own display spans of one lane (take_run.rs Purpose::Display: ColumnSpans over the
 /// display pops).
 fn own_spans(pops: &[u16], lane: usize, mode: scope_core::window::Mode) -> String {
@@ -282,10 +266,8 @@ fn own_spans(pops: &[u16], lane: usize, mode: scope_core::window::Mode) -> Strin
 }
 
 /// One gen vector (`vectors/gen_*.txt` text) judged: per take (a `ROW` line to the next), host
-/// measure of R == OWNM and host spans of D == OWNS, exact. A take with an `FPGAM` line comes from
-/// a unit older than the rise and fall time fix (those units sent the FPGA fields): its OWNM is
-/// compared without the sums of the rise and fall times (`without_swing_sums`). A take without one
-/// comes from the present firmware (take_run.rs meas() sends no FPGA fields): compared in full.
+/// measure of R == OWNM (sums of the rise and fall times included) and host spans of D == OWNS,
+/// exact.
 /// -> (takes judged, the differences).
 fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
     use scope_core::window::Mode;
@@ -300,7 +282,6 @@ fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
     }
     let (mut n, mut diffs) = (0, Vec::new());
     for take in takes {
-        let old_record = take.iter().any(|l| l.starts_with("FPGAM "));
         let (mut row, mut r, mut d, mut ownm) =
             (Vec::<String>::new(), Vec::new(), Vec::new(), String::new());
         for line in take {
@@ -320,12 +301,7 @@ fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
                     };
                     let lane = row[1].parse::<usize>().unwrap() - 1;
                     let host = own_measure(&r);
-                    let same = if old_record {
-                        without_swing_sums(&host) == without_swing_sums(&ownm)
-                    } else {
-                        host == ownm
-                    };
-                    if !same {
+                    if host != ownm {
                         diffs.push(format!("{} lane {} measure", row[0], lane + 1));
                     }
                     if own_spans(&d, lane, mode) != rest {
@@ -341,8 +317,7 @@ fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
 }
 
 /// `vectors/gen_*.txt` (a generator-loop run on the device with record dumps on; conservation
-/// checked when written): `judge_gen_vector` on each file. FPGAM = stored FPGA result of the old
-/// records (not asserted).
+/// checked when written): `judge_gen_vector` on each file.
 #[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
 #[test]
 fn gen_unit_vectors() {
@@ -360,13 +335,12 @@ fn gen_unit_vectors() {
     }
 }
 
-/// A small hand-made vector (a 25 high / 25 low square wave with 2-code edges, 200 codes): the
-/// take without an FPGAM line is compared in full, the sums of the rise and fall times included;
-/// the take with one keeps `without_swing_sums`. The OWNM / OWNS of the take come from the host
-/// functions; the test is about the rule that reads them, so its damage (a wrong rise time sum, a
-/// wrong span) is what must be found.
+/// A small hand-made vector (a 25 high / 25 low square wave with 2-code edges, 200 codes): a take
+/// is compared in full, the sums of the rise and fall times included. The OWNM / OWNS of the take
+/// come from the host functions; the test is about the rule that reads them, so its damage (a
+/// wrong rise time sum, a wrong span) is what must be found.
 #[test]
-fn gen_vector_without_fpgam_compared_in_full() {
+fn gen_vector_compared_in_full() {
     use scope_core::window::Mode;
     let codes: Vec<u16> = (0..200)
         .map(|i| match i % 50 {
@@ -382,38 +356,20 @@ fn gen_vector_without_fpgam_compared_in_full() {
     let damaged = ownm.replacen(&format!(" rt {rt_sum} "), " rt 99999 ", 1);
     assert_ne!(damaged, ownm, "the rise time sum {rt_sum} was not replaced");
     let owns = own_spans(&codes, 0, Mode::Pass);
-    let vector = |own: &str, fpgam: bool| {
-        format!(
-            "# hand-made\nROW SQ 1 pass 1 0 200\nR {hex}\nD {hex}\nOWNM {own}\nOWNS {owns}\n{}",
-            if fpgam { "FPGAM top 5\n" } else { "" }
-        )
+    let vector = |own: &str| {
+        format!("# hand-made\nROW SQ 1 pass 1 0 200\nR {hex}\nD {hex}\nOWNM {own}\nOWNS {owns}\n")
     };
-    assert_eq!(judge_gen_vector(&vector(&ownm, false)), (1, vec![]), "clean take without FPGAM");
+    assert_eq!(judge_gen_vector(&vector(&ownm)), (1, vec![]), "clean take");
     assert_eq!(
-        judge_gen_vector(&vector(&damaged, false)),
+        judge_gen_vector(&vector(&damaged)),
         (1, vec!["SQ lane 1 measure".to_string()]),
-        "rise time sum damage, no FPGAM"
+        "rise time sum damage"
     );
-    assert_eq!(
-        judge_gen_vector(&vector(&damaged, true)),
-        (1, vec![]),
-        "an old record leaves the rise time sum out"
-    );
-    let other_span = vector(&ownm, false).replace(&owns, &format!("{owns},0/0"));
+    let other_span = vector(&ownm).replace(&owns, &format!("{owns},0/0"));
     assert_eq!(
         judge_gen_vector(&other_span),
         (1, vec!["SQ lane 1 spans".to_string()]),
         "span damage"
-    );
-    let two = format!(
-        "{}{}",
-        vector(&damaged, true),
-        vector(&damaged, false).replace("# hand-made\n", "")
-    );
-    assert_eq!(
-        judge_gen_vector(&two),
-        (2, vec!["SQ lane 1 measure".to_string()]),
-        "a file of one old and one new take"
     );
 }
 
