@@ -226,7 +226,8 @@ def mcu_gate_trees(tree, top):
 
     def gate(root, *args):
         env = dict(os.environ, GATE_ROOT=root, GIT_CEILING_DIRECTORIES=top)
-        env.pop('GATE_BASE', None)                       # the caller's: the rows give BASE as an argument
+        # the caller's: the rows give BASE as an argument
+        env.pop('GATE_BASE', None)
         got = subprocess.run(['bash', os.path.join(HERE, 'mcu_gate.sh'), *args], capture_output=True, text=True, env=env)
         return got.returncode, got.stdout + got.stderr
     out = []
