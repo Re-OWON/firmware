@@ -27,6 +27,9 @@ mod poll_log;
 #[path = "take_run/peak_math_tests.rs"]
 mod peak_math;
 
+#[path = "take_run/short_record_fft_tests.rs"]
+mod short_record_fft;
+
 /// The samples of a channel: a sine of period 97, +-60 codes, plus a deterministic +-5 jitter, so
 /// that neighbours and channels differ.
 fn record(lane: usize) -> Vec<i8> {

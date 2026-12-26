@@ -143,7 +143,8 @@ fn starts_after_an_fft(s: &Setup) -> String {
     text
 }
 
-/// Starts of a run whose FFT is drawn in a view that fits its take, or does not.
+/// Starts of a run whose FFT is drawn in a view that fits its take, or does not. The 16K view fits:
+/// a record of 8192 samples has its spectrum by the 8K take (`take::fft_take_of`).
 fn starts_with_a_view(s: &Setup) -> String {
     let on = fft::Fft { on: true, size: fft::Size::K8, window: HANN, ..fft::Fft::DEFAULT };
     let reads = fft_of(FftSize::K8, on_source(on.source), false);
@@ -391,7 +392,7 @@ Ok(true) bus fft new cb5ee1f5
   run c3e7ac30 flags e743e5ce results 1bc51648
 Ok(true) bus fft new 598d1bc5
   run c3e7ac30 flags 0c545979 results 1bc51648
-Ok(true) bus fft new 598d1bc5
+Ok(true) bus fft new f1329b6c
   run c3e7ac30 flags e743e5ce results 1bc51648
 Ok(true) bus fft new 598d1bc5
   run c3e7ac30 flags e743e5ce results 1bc51648

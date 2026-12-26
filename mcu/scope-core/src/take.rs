@@ -2317,9 +2317,10 @@ mod tests {
             }
             plans += 1;
         }
-        // depth 8192 x (CH1+CH2 source A / B, CH1 only, CH2 only) x defer off / on, whole records
-        // only (the roll / cut setters leave fewer than N valid samples: FFT skipped)
-        assert_eq!((plans, waits), (8, 4));
+        // depth 4000 / 8000 / 8192 (the 8K take reads the whole record) x (CH1+CH2 source A / B,
+        // CH1 only, CH2 only) x defer off / on, whole records only (the roll / cut setters leave
+        // fewer valid samples than the take reads: FFT skipped)
+        assert_eq!((plans, waits), (3 * 8, 3 * 4));
     }
 
     /// Fallback, every plan with measure on and an FFT or arena_busy: no RAM lane, and each

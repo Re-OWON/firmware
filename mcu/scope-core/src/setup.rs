@@ -287,7 +287,7 @@ pub fn display_window(setup: &Setup, rec: &RecordView) -> Window {
 /// FFT of the shown record (review): a running roll record is written continuously (valid only up
 /// to TAKE_LEN, the part before is stale), so it has no FFT (the FFT slot stays empty: 'no
 /// record'); the held (`stopped`) roll record and every non-roll record have one. A roll record
-/// with fewer than N valid samples has none either (take::Plan).
+/// with fewer valid samples than the take reads has none either (take::Plan).
 pub fn fft_allowed(setup: &Setup, rec: &RecordView) -> bool {
     rec.stopped || !setup.roll()
 }

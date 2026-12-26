@@ -772,10 +772,9 @@ impl<'a> TakeRunner<'a> {
         [self.bufs.view_trace[0].peak(), self.bufs.view_trace[1].peak()]
     }
 
-    /// The FFT view is on with its source channel on, and the shown record `rec` of `setup` can
-    /// have no FFT (`fft::view_lacks_fft`: a running roll, a record below N samples, a held
-    /// record whose written samples fell below N): the label's reason. The same inputs as
-    /// `pace_fft`.
+    /// The FFT view is on with its source channel on, and the shown record `rec` of `setup` has no
+    /// FFT (`fft::view_lacks_fft`: a running roll, a held record whose written samples fell below
+    /// what the take reads): the label's reason. The same inputs as `pace_fft`.
     #[cfg_attr(target_os = "none", optimize(size))] // as `pace_fft`
     #[inline(never)]
     pub fn fft_lacks_record(&self, setup: &Setup, rec: &RecordView) -> bool {
