@@ -23,6 +23,7 @@ pub mod keyrep;
 pub mod keyscan;
 pub mod loophold;
 pub mod low_battery;
+pub mod ram_loader;
 pub mod readout_view;
 pub mod save_guard;
 pub mod scangate;
