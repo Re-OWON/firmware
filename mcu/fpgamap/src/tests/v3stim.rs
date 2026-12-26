@@ -11,6 +11,7 @@ use scope_core::window::{Fmt, Mode, Window};
 mod centre;
 mod fw_calls;
 mod gen_rows;
+mod records;
 mod segments;
 mod serial;
 mod trig_types;
@@ -113,157 +114,17 @@ fn k4(s: Setup) -> Setup {
 /// writes interface v3 only). The lists follow the calibration record `table`; the checked-in ones
 /// follow the record of the authors' instrument.
 fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
-    use scope_core::acq::AcqRegs;
-    use std::slice::from_ref;
     let inst = Instrument::new(table);
-    let base = Setup::default();
-    let single = single();
-    let zip = Setup { tb: 20, ..base };
-    let deep = Setup { depth: Depth::S16K, ..base };
-    let hpos = Setup { h_pos_ps: i64::MAX / 4, ..base };
-    // peak: the fw's own PEAK start (Setup peak, AcqDerived::peak_active at 500 us/div 4K), no
-    // re-written acq group
-    let peak = Setup { mode: scope_core::setup::AcqMode::Peak, ..base };
-    assert!(peak.acq().derive().peak_active());
-    let rec_w = scope_core::take::record_window(1000);
-    let rec_full = scope_core::take::record_window(4000);
-    // system row (register 0x10): APPLY writes (acq group, sample reload x 2) without
-    // an ARM: the running records keep the old settings (take 2 = old rate); the next CMD_ARM
-    // applies them (take 3 = new rate).
-    let b_regs = base.acq().derive().regs;
-    let mut k2_w = Rec::default();
-    AcqRegs { sample_div: b_regs.sample_div.max(1) * 2, ..b_regs }.write(&mut k2_w);
-    let mut k2 = inst.ops(&base, &[rec_w]);
-    k2.extend(lines(&k2_w.writes()));
-    k2.extend(take(&base, &rec_w));
-    k2.push(format!("W {:02x} 0000", crate::regs::addr::CMD_ARM));
-    k2.extend(take(&base, &rec_w));
-    // system row roll (roll review; truth ROLL): AUTO at 50 ms/div = ROLL 1 from start(). Two takes
-    // while the roll record fills (take_len grows); stop() with a STATUS read right after its RUN 0
-    // write (STOPPED at once); two held takes (equal take_len and data); resume() (stop release: a
-    // new roll record, take_len small again); ROLL 0 written without an arm or run edge (the FPGA
-    // facade holds it back, the running roll record goes on).
-    let roll = Setup { tb: scope_core::acq::ROLL_FROM_TB, ..base };
-    assert!(roll.roll());
-    let roll_take = take(&roll, &Window::roll(&roll.acq()));
-    let gap = "D 3000".to_string(); // us: >= 15 elements at 50 ms/div (200 us per element)
-    // the take after a record start (start(), resume()) waits 10 ms = 50 elements
-    let start_gap = "D 10000".to_string();
-    let w = |v: &mut Vec<String>, rec: &Rec, read_after_run: bool| {
-        for &(r, x) in rec.writes().iter() {
-            v.push(format!("W {r:02x} {x:04x}"));
-            if read_after_run && r == crate::regs::addr::RUN {
-                v.push(format!("R {:02x}", crate::regs::addr::STATUS));
-            }
-        }
-    };
-    let mut rl = inst.ops(&roll, &[]);
-    rl.extend([&roll_take[..], from_ref(&start_gap), &roll_take].concat());
-    let mut stop_w = Rec::default();
-    crate::start::stop(&mut stop_w, &roll);
-    w(&mut rl, &stop_w, true);
-    rl.extend([&roll_take[..], from_ref(&gap), &roll_take].concat());
-    let mut resume_w = Rec::default();
-    crate::start::resume(&mut resume_w);
-    w(&mut rl, &resume_w, false);
-    rl.extend([&roll_take[..], from_ref(&start_gap), &roll_take].concat());
-    rl.extend([format!("W {:02x} 0000", crate::regs::addr::ROLL), gap.clone()]);
-    rl.extend_from_slice(&roll_take);
-    // deep-depth (judged by the DEEP row): K32 dual (one ring, the whole store), one display
-    // take, then one raw record take of 2048 pops centred on element 16384 (a continuous ramp
-    // across it, rate per the reload; the record centre = the trigger element)
-    let k32 = Setup { depth: Depth::K32, ..base };
-    let d32 = inst
-        .ops(&k32, &[disp(&k32), Window::new(scope_core::window::Mode::Pass, 16384 - 1024, 2048)]);
-    // PRE 16384 + the trigger element + POST 16383 = 32768 elements, RING_LOG2 0; the raw window
-    // from trigger - 1024
-    for want in ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 50 fc00", "T 2048"] {
-        assert!(d32.iter().any(|l| l == want), "K32 list: {want}");
-    }
-    // deep-depth (judged by the DEEP row): K64 = CH1 only at 1 ms/div = 5 MSa/s packed SINGLE
-    // (reload 24) over the whole store; one display take, then one raw record take of 2048 samples
-    // centred on sample 32768 (element 16384) = the record centre = the trigger element; two
-    // samples in a FIFO word
-    let k64 = Setup { depth: Depth::K64, tb: 16, ..single };
-    let d64 = inst
-        .ops(&k64, &[disp(&k64), Window::new(scope_core::window::Mode::Pass, 32768 - 1024, 2048)]);
-    for want in
-        ["W 16 4000", "W 18 3fff", "W 1b 0000", "W 22 0001", "W 20 0018", "W 50 fc00", "T 1024"]
-    {
-        assert!(d64.iter().any(|l| l == want), "K64 list: {want}");
-    }
-    // Functions no other list switches on (the expected values: docs/32-frontend.md,
-    // docs/33-trigger.md, docs/46-register-map.md rows
-    // 0x23, 0x48, 0x87).
-    // acq_hires / acq_lowpass (truth HIRES / LOWPASS): K4 DUAL raw record windows on '# ramp sh 0'
-    // (one code per clock,
-    // the sawtooth wraps every 256 clocks), so the mean of the last 2^k clocks and the two boxcars
-    // differ from the plain
-    // sample in every code. HiRes: an odd interval of 2^4 clocks or more (the elements walk over
-    // all ramp phases).
-    // Low-pass k 4: reload 0, falling edge = the smeared wrap: trigger and record both see the
-    // filtered samples.
-    let acq_list = |s: Setup, want: &str| -> Vec<String> {
-        let t = s.acq().derive().trig_sample;
-        let pass = Window::new(Mode::Pass, t - 500, 1000);
-        let v = inst.ops(&s, &[pass, pass]);
-        assert!(
-            v.iter().any(|l| l == want),
-            "{want}: {:?}",
-            v.iter().filter(|l| l.starts_with("W 23")).collect::<Vec<_>>()
-        );
-        v
-    };
-    let dual_tb = |s: Setup, fits: &dyn Fn(u32) -> bool| -> Setup {
-        (0..TIMEBASES as u8)
-            .map(|tb| Setup { tb, ..s })
-            .find(|s| {
-                let a = s.acq();
-                Fmt::of(&a) == Fmt::Dual && !s.roll() && fits(a.derive().regs.sample_div)
-            })
-            .expect("a DUAL time base")
-    };
-    let hires = dual_tb(
-        Setup { mode: scope_core::setup::AcqMode::HiRes, sweep: Sweep::Normal, ..k4(base) },
-        &|i| i % 2 == 1 && (16..256).contains(&i),
-    );
-    let k_hires = hires.acq().derive().regs.sample_div.ilog2();
-    let acq_hires = acq_list(hires, &format!("W 23 {:04x}", k_hires << 1));
-    let mut lp = k4(falling());
-    lp.seg_lp.set_lp(4);
-    let acq_lowpass = acq_list(dual_tb(lp, &|i| i <= 1), "W 23 0080");
-    let mut all = vec![
-        ("acq_hires", acq_hires),
-        ("acq_lowpass", acq_lowpass),
-        ("boot", inst.ops(&base, &[disp(&base), disp(&base)])),
-        ("single", inst.ops(&single, &[disp(&single), disp(&single)])),
-        ("zip", inst.ops(&zip, &[disp(&zip), disp(&zip)])),
-        ("peak", inst.ops(&peak, &[disp(&peak), disp(&peak)])),
-        ("deep", inst.ops(&deep, &[disp(&deep), disp(&deep)])),
-        ("hpos", inst.ops(&hpos, &[disp(&hpos), disp(&hpos)])),
-        ("record", inst.ops(&base, &[rec_w, rec_w])),
-        // stimulus-truth TRIG row for tb 3: same writes as single, replayed on a fast ramp (header
-        // below)
-        ("single_fast", inst.ops(&single, &[disp(&single), disp(&single)])),
-        // SINGLE lane time base (measure-live check): raw record window, fast ramp, ADC b = ramp +
-        // 0x40 (header below)
-        ("record_single", inst.ops(&single, &[rec_w, rec_w])),
-        // whole SINGLE record (depth 4000): record start and trigger region in one take
-        // (record_single TRIG 41-element
-        // take offset)
-        ("record_single_full", inst.ops(&single, &[rec_full, rec_full])),
-        ("k2_noarm", k2),
-        ("roll", rl),
-        ("deep32", d32),
-        ("deep64", d64),
-    ];
-    all.extend(fw_calls::lists(&inst));
-    all.extend(gen_rows::lists(&inst));
-    all.extend(serial::lists(&inst));
-    all.extend(trig_types::lists(&inst));
-    all.extend(centre::lists(&inst));
-    all.extend(segments::lists(&inst));
-    all
+    [
+        fw_calls::lists(&inst),
+        gen_rows::lists(&inst),
+        serial::lists(&inst),
+        trig_types::lists(&inst),
+        centre::lists(&inst),
+        segments::lists(&inst),
+        records::lists(&inst),
+    ]
+    .concat()
 }
 
 /// The PEAK lists come from the fw's own start (Setup peak): PEAK row, reload 2 x 250 - 1, and
