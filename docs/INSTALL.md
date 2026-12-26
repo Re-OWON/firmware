@@ -60,7 +60,12 @@ a dump of that scope's internal flash taken while it still had the original boot
 3. System key, System, Upgrade, confirm, switch off and on.
 4. Wait with the screen dark. The scope writes the original bootloader back and restarts. The original bootloader then
    installs the vendor's file (original firmware and FPGA image) and the scope starts with an
-   empty drive.
+   empty drive. The original bootloader does not keep the scope switched on through this restart, so it can switch itself
+   off here: when the screen is still dark after 5 minutes, press the power key once, as for switching on, and wait again.
+
+The factory calibration survives the way back. The original firmware does rewrite the memory behind the calibration record
+with its own working data, each time it stores these pages. So a `CALIB.BIN` from before the way back may be reported as
+"copy differs" later, while the calibration itself is unchanged. Keep that file all the same.
 
 The Re:OWON firmware is replaced by the restore program first; only then are `STOCKBL.BIN` and the vendor file checked. When
 one of them is missing, damaged or the wrong one, the bootloader stays as it is, but the scope has no firmware: see "Way back, the rescue
