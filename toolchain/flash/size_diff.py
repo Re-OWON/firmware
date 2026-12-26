@@ -50,8 +50,8 @@ def crate(name):
 
 def parse_nm(text, hot_end, flash_base, flash_end):
     """nm -C -S lines `ADDR SIZE TYPE NAME`; returns {(name, zone): bytes}. Mapping symbols have no size column: skipped.
-    Names at one address with one size (aliases such as __aeabi_memmove and __aeabi_memmove4) are one object: counted once, under the
-    smallest name (the same name in every ELF, whatever order nm printed them)."""
+    Names at one address with one size (aliases: __aeabi_memmove and __aeabi_memmove4) are one object, counted once under
+    the smallest name (the same in every ELF, whatever order nm printed them)."""
     at = {}
     for line in text.splitlines():
         p = line.split(None, 3)
@@ -322,8 +322,8 @@ def selftest():
     b, n = parse_nm(base, hot, fb, fe), parse_nm(new, hot, fb, fe)
     names = ['__aeabi_memmove8', '__aeabi_memmove', '__aeabi_memmove4']
     alias = '\n'.join('08031140 00000004 T ' + name for name in names)
-    assert parse_nm(alias, hot, fb, fe) == {('__aeabi_memmove', 'fast'): 4}     # aliases: one size, not three
-    other = alias + '\n08031140 00000008 T x'                                  # same address, another size: its own symbol
+    assert parse_nm(alias, hot, fb, fe) == {('__aeabi_memmove', 'fast'): 4}   # one size, not three
+    other = alias + '\n08031140 00000008 T x'              # same address, another size: own symbol
     assert parse_nm(other, hot, fb, fe)[('x', 'fast')] == 8
     d = diff(b, n)
     assert d[('hds307s_fw::new_feature', 'slow')] == 0x800
