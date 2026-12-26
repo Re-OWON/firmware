@@ -1101,9 +1101,8 @@ mod tests {
     /// `cut_mask` table over K32 DUAL, K32 PEAK and K64 SINGLE, take_short 0 / half the post part /
     /// saturated, take_len full / partial / 0, windows centred and at both h_pos ends: every window point it keeps lies
     /// inside the written samples (no stale point reaches an output), at most one written point is masked at each edge,
-    /// a complete record masks nothing, a saturated short masks the whole window. Non-deep records: (0, 0), among them
-    /// the records that fit one slot exactly (S16K DUAL / SINGLE / PEAK, K32 SINGLE: `TakenRecord::samples`
-    /// None, nothing masked but the points of an INTERP window after the last sample).
+    /// a complete record masks nothing, a saturated short masks the whole window. Non-deep records:
+    /// `cut_mask_of_records_that_fit_one_slot`.
     #[test]
     fn cut_mask_keeps_only_written_points() {
         let k32 = Acq {
@@ -1184,19 +1183,10 @@ mod tests {
             }
         }
         assert_eq!(cases, 3 * 3 * 3 * 5);
-        let k4 = Acq {
-            tb: 10,
-            depth: Depth::K4,
-            ch_on: [true, true],
-            mode: AcqMode::Sample,
-            split: 0,
-            seg_choice: 0,
-            lp: 0,
-        };
-        let part =
-            crate::setup::Partial::of(&k4, false, || unreachable!("a slot record reads no row"));
-        assert_eq!(part.mask(&k4, &Window::of(&k4)), (0, 0), "slot record: no cut");
-        // Records that fit one slot are never deep (S16K DUAL / SINGLE / PEAK, K32 SINGLE)
+    }
+
+    /// The records that fit one slot, never deep: S16K DUAL, S16K SINGLE, S16K PEAK, K32 SINGLE.
+    fn slot_fit_acqs() -> [Acq; 4] {
         let single = |depth| {
             (0..crate::acq::TIMEBASES as u8)
                 .map(|tb| Acq {
@@ -1221,7 +1211,7 @@ mod tests {
             lp: 0,
         };
         assert!(s16p.derive().peak_active(), "{s16p:?}");
-        let slot_fit = [
+        [
             Acq {
                 tb: 10,
                 depth: Depth::S16K,
@@ -1234,41 +1224,118 @@ mod tests {
             single(Depth::S16K),
             s16p,
             single(Depth::K32),
-        ];
-        for a in slot_fit {
+        ]
+    }
+
+    /// `Partial::mask` of a K4 slot record reads no row and masks nothing.
+    #[test]
+    fn cut_mask_of_a_slot_record_is_empty() {
+        let k4 = Acq {
+            tb: 10,
+            depth: Depth::K4,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
+        let part =
+            crate::setup::Partial::of(&k4, false, || unreachable!("a slot record reads no row"));
+        assert_eq!(part.mask(&k4, &Window::of(&k4)), (0, 0), "slot record: no cut");
+    }
+
+    /// `Partial::mask` of the records that fit one slot (`slot_fit_acqs`): nothing masked but the
+    /// points of an INTERP window outside the written samples. K32 SINGLE can be cut: its INTERP
+    /// windows are checked against the points before the first and after the last written sample of
+    /// triggered and untriggered records, with a head and a tail seen.
+    #[test]
+    fn cut_mask_of_records_that_fit_one_slot() {
+        let (mut head_seen, mut tail_seen) = (0, 0);
+        for a in slot_fit_acqs() {
             assert!(!a.derive().deep(), "{a:?}");
             let cap = (a.depth.samples() / a.derive().sample_dom()) as u16;
             let (lo_ps, hi_ps) = Window::h_range_ps(&a);
             for w in [Window::of(&a), Window::at(&a, lo_ps), Window::at(&a, hi_ps)] {
-                // an INTERP window at the end of the record: the points after the last sample, with the trigger sample
-                // (win_start + half_span) at point win_len / 2
-                let after = |&j: &u32| match w.mode {
+                // an INTERP window: the points before the sample `lo` or after the sample `hi - 1`,
+                // with the trigger sample (win_start + half_span) at point win_len / 2
+                let outside = |lo: i64, hi: i64| match w.mode {
                     Mode::Interp(r) => {
-                        let samples_r = i64::from(w.half_span() * u32::from(r)) + i64::from(j)
-                            - i64::from(w.win_len) / 2;
-                        i64::from(w.win_start) * i64::from(r) + samples_r
-                            > (i64::from(a.depth.samples()) - 1) * i64::from(r)
+                        let r = i64::from(r);
+                        let pos = |j: u32| {
+                            i64::from(w.win_start) * r + i64::from(w.half_span()) * r + i64::from(j)
+                                - i64::from(w.win_len) / 2
+                        };
+                        let n = u32::from(w.win_len);
+                        let head = (0..n).filter(|&j| pos(j) < lo * r).count() as u32;
+                        (head, (0..n).filter(|&j| pos(j) > (hi - 1) * r).count() as u32)
                     }
-                    _ => false,
+                    _ => (0, 0),
                 };
-                let whole = (0, (0..u32::from(w.win_len)).filter(after).count() as u32);
-                for short in [0u16, 100, 0xFFFF] {
-                    for len in [cap, cap / 2, 1000, 1, 0] {
-                        let part = crate::setup::Partial::of(&a, false, || TakenRecord {
-                            len,
-                            start: short & 0x7FFF,
-                            reference: 0,
-                            triggered: true,
-                        });
-                        assert!(
-                            a.may_be_cut() || part.mask(&a, &w) == whole,
-                            "{a:?} {w:?} len {len}: a record without a cut"
-                        );
-                    }
+                let whole = outside(0, i64::from(a.depth.samples()));
+                if !a.may_be_cut() {
+                    // `Partial::of` reads no row of a record that is always whole
+                    let part = crate::setup::Partial::of(&a, false, || unreachable!("no read"));
+                    assert_eq!(part.mask(&a, &w), whole, "{a:?} {w:?}: a record without a cut");
+                    continue;
+                }
+                // the one record that fits its ring and can be cut (K32 SINGLE): the points outside
+                // its written samples [lo, hi) are `outside`
+                assert!(matches!(w.mode, Mode::Interp(_)), "{a:?} {w:?}");
+                // records that start 3 samples inside the window, so that its head counts: a
+                // triggered one around the trigger sample (centre window), an untriggered one that
+                // ends at the record end (window at the end)
+                let dom = i64::from(a.derive().sample_dom());
+                let inside = i64::from(w.first()) + 3;
+                let mut recs = vec![(cap, 0, cap / 2, true), (cap, cap / 4, cap / 2, true)];
+                recs.extend([
+                    (cap / 2, 0, cap / 2, true),
+                    (1000, 100, cap / 2, true),
+                    (1, 0, cap / 2, true),
+                ]);
+                let before = (i64::from(a.zero(false)) - inside) / dom;
+                if (1..i64::from(cap)).contains(&before) {
+                    recs.push((cap / 2, 0, before as u16, true));
+                }
+                let len = (i64::from(a.zero(true)) - inside) / dom;
+                if (1..i64::from(cap)).contains(&len) {
+                    recs.push((len as u16, 0, 0, false));
+                }
+                for (len, start, reference, triggered) in recs {
+                    let rec = TakenRecord { len, start, reference, triggered };
+                    let part = crate::setup::Partial::of(&a, false, || rec);
+                    let (lo, hi) = rec.samples(&a);
+                    let (lo, hi) =
+                        (i64::from(lo.max(0)), i64::from(hi.min(a.depth.samples() as i32)));
+                    let m = part.mask(&a, &w);
+                    (head_seen, tail_seen) =
+                        (head_seen + usize::from(m.0 > 0), tail_seen + usize::from(m.1 > 0));
+                    assert_eq!(
+                        m,
+                        outside(lo, hi),
+                        "{a:?} {w:?} len {len} start {start} ref {reference} {triggered}: [{lo},{hi})"
+                    );
                 }
             }
         }
-        // screen read-out mapping: every screen point of a masked window point is left out; all masked = all points
+        assert!(
+            head_seen >= 3 && tail_seen >= 8,
+            "cut records seen: head {head_seen}, tail {tail_seen}"
+        );
+    }
+
+    /// Screen read-out mapping of `screen_cut`: every screen point of a masked window point is left
+    /// out; all masked = all points.
+    #[test]
+    fn screen_cut_leaves_out_every_masked_point() {
+        let k32 = Acq {
+            tb: 10,
+            depth: Depth::K32,
+            ch_on: [true, true],
+            mode: AcqMode::Sample,
+            split: 0,
+            seg_choice: 0,
+            lp: 0,
+        };
         let w = Window::of(&k32);
         // written part = the middle half of the window
         let span = w.span() as i32;
