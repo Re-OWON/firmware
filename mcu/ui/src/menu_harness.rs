@@ -115,15 +115,15 @@ impl Menu {
         self.user.values()[i]
     }
 
-    pub(crate) fn measures(&self) -> u16 {
+    pub(crate) fn measures(&self) -> u32 {
         self.user.measures()
     }
 
-    pub(crate) fn measures_shown(&self) -> u16 {
+    pub(crate) fn measures_shown(&self) -> u32 {
         self.user.measures_shown()
     }
 
-    pub(crate) fn set_measures(&mut self, mask: u16) {
+    pub(crate) fn set_measures(&mut self, mask: u32) {
         self.user.set_measures(mask);
     }
 

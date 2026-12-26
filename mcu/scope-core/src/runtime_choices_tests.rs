@@ -116,7 +116,10 @@ fn random_changes_give_the_recorded_choices() {
         let v = if r >> 40 & 7 == 0 { (r >> 32) as u8 } else { (r >> 32) as u8 % 8 };
         write(&mut u, (r % 19) as usize, v);
         let (flags, values) = read(&u);
-        for b in flags.into_iter().chain(values).chain([u8::from(u == before)]) {
+        // the recorded digest is of the values before the measures mask's upper bits
+        assert_eq!(values[Setting::MeasuresHigh as usize], 0, "no setter here chooses a type");
+        let recorded = values.into_iter().take(Setting::MeasuresHigh as usize);
+        for b in flags.into_iter().chain(recorded).chain([u8::from(u == before)]) {
             digest = (digest ^ u64::from(b)).wrapping_mul(0x100_0000_01B3);
         }
     }

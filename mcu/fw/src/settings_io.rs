@@ -31,7 +31,7 @@ pub const MIN_INTERVAL_MS: u32 = 60_000;
 /// Defaults = Default Setting (the power-on state): Setup::default() + the menu's power-on values.
 pub fn defaults() -> State {
     let u = ui::menu::UserSettings::default();
-    State { setup: Setup::default(), menu: u.values(), measures: u.measures() }
+    State { setup: Setup::default(), menu: u.values(), measures: u.measures_low() }
 }
 
 /// `ui::menu::appended_values`: what a record stored with fewer menu values gets for the rest. One

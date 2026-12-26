@@ -681,7 +681,7 @@ impl Default for Stats {
 
 /// The kinds of one `SHADOWM? <ch> stats <page>` reply: page p = the chosen types (bit k of `mask`)
 /// number 3p..3p+2.
-pub fn stats_page(mask: u16, page: usize) -> impl Iterator<Item = usize> {
+pub fn stats_page(mask: u32, page: usize) -> impl Iterator<Item = usize> {
     chosen(mask).map(|(k, _)| k).skip(page * 3).take(3)
 }
 
@@ -698,7 +698,7 @@ pub const TYPE_NAMES: [&str; Kind::COUNT] = [
 ];
 
 /// The chosen types' kinds, in order.
-pub fn chosen(mask: u16) -> impl Iterator<Item = (usize, Kind)> {
+pub fn chosen(mask: u32) -> impl Iterator<Item = (usize, Kind)> {
     Kind::ALL.into_iter().enumerate().filter(move |(k, _)| mask & 1 << k != 0)
 }
 

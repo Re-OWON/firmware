@@ -33,7 +33,7 @@ fn math_take(n: u32) -> RunMeas {
 }
 /// Settings: Show On, the measures mask, the Source (0 / 1 = channels, 2 = Math with the Math item
 /// on).
-fn settings(mask: u16, source: u8, math: u8) -> UserSettings {
+fn settings(mask: u32, source: u8, math: u8) -> UserSettings {
     let mut s = UserSettings::new();
     s.set(Setting::MeasureOn, 1);
     s.set(Setting::MeasureSource, source);
@@ -43,7 +43,7 @@ fn settings(mask: u16, source: u8, math: u8) -> UserSettings {
 }
 
 /// The measures mask of these kinds (bit = `Kind::index`).
-const fn mask(kinds: &[Kind]) -> u16 {
+const fn mask(kinds: &[Kind]) -> u32 {
     let mut m = 0;
     let mut i = 0;
     while i < kinds.len() {
@@ -52,8 +52,8 @@ const fn mask(kinds: &[Kind]) -> u16 {
     }
     m
 }
-const MAX: u16 = mask(&[Kind::Max]);
-const MEAN: u16 = mask(&[Kind::Mean]);
+const MAX: u32 = mask(&[Kind::Max]);
+const MEAN: u32 = mask(&[Kind::Mean]);
 
 /// A readout whose stored values are all a marker, so a refreshed kind shows.
 fn shown() -> ReadoutShown {

@@ -9,7 +9,9 @@ use scope_core::acq::{Slope, Sweep, TrigKind, TrigQual};
 use scope_core::decode::menu::{Protocol, protocol, with_protocol};
 use scope_core::setup::Setup;
 use scope_core::timebase::Tb;
-use settings::{Context, SLOTS, Saved, SlotOp, Slots, State, decode, decode_slot, encode};
+use settings::{
+    Context, SETUP_LEN, SLOTS, Saved, SlotOp, Slots, State, decode, decode_slot, encode,
+};
 use ui::menu::{SETTINGS, Setting, UserSettings, appended_values};
 use ui::refs::RefMenuWrite;
 
@@ -168,7 +170,7 @@ fn start_and_recall_of_a_short_record_take_the_trigger_of_its_menu_values() {
 fn default_setting_and_reset_end_on_the_power_on_trigger() {
     let menu = UserSettings::new();
     let power_on =
-        SavedState { setup: Setup::default(), menu: menu.values(), measures: menu.measures() };
+        SavedState { setup: Setup::default(), menu: menu.values(), measures: menu.measures_low() };
     let want = trigger(App::new(power_on.setup, menu).user());
     let running = || {
         let mut u = Unit::boot();
@@ -184,4 +186,62 @@ fn default_setting_and_reset_end_on_the_power_on_trigger() {
     u.scpi("*RST");
     assert_eq!(trigger(u.app.user()), want, "*RST");
     assert_eq!(trigger(&Setup::default()), want, "the power-on Setup and menu agree");
+}
+
+/// Copy A of a NSETUP.BIN written by the build of commit c960e2091e (56 menu values, a measures
+/// mask of 16 bits) in hex: the header with the current state, the state of S3 (the one used slot)
+/// and the CRC. The other slots are zero bytes; the blocks behind the record are left out (0xFF).
+const MASK16_CURRENT: &str = concat!(
+    "4e53455406003800090000000401000500000001000aecff000900000002110080841e0000000000",
+    "00010003020000000180000100000000030000000000000101000000010101010000000000000004",
+    "0301020303060105010401020302000000000000000000000c0c",
+);
+const MASK16_S3: &str = concat!(
+    "01000500000001000aecff000900000002110080841e000000000000010003020000000180000001",
+    "00000002000000000000000000000001010101000000000000000903010003000401050104000000",
+    "00000000000000000000000c00",
+);
+const MASK16_CRC: &str = "49943939";
+/// The menu values of that build.
+const MASK16_VALUES: usize = 56;
+
+fn mask16_record() -> [u8; SECTOR] {
+    let state_len = SETUP_LEN + 2 + MASK16_VALUES;
+    let crc_at = 13 + (1 + SLOTS) * state_len;
+    let mut b = [0xFF; SECTOR];
+    b[..crc_at].fill(0);
+    let parts = [(0, MASK16_CURRENT), (13 + 3 * state_len, MASK16_S3), (crc_at, MASK16_CRC)];
+    for (at, hex) in parts {
+        for (k, byte) in b[at..at + hex.len() / 2].iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[2 * k..2 * k + 2], 16).expect("hex");
+        }
+    }
+    b
+}
+
+/// A record written while the measures mask had 16 bits: the current state and the used slot load
+/// with their chosen types (Freq and Duty) and every menu value unchanged, and the types past bit
+/// 15 are not chosen.
+#[test]
+fn a_record_with_a_mask_of_16_bits_loads_with_its_types_and_values_unchanged() {
+    let b = mask16_record();
+    let values = |hex: &str, at: usize| {
+        let digits = hex.as_bytes()[2 * at..].chunks(2);
+        let bytes = digits.map(|d| core::str::from_utf8(d).ok());
+        bytes
+            .map(|d| u8::from_str_radix(d.expect("hex"), 16).expect("hex"))
+            .collect::<std::vec::Vec<u8>>()
+    };
+    let current = values(MASK16_CURRENT, 13 + SETUP_LEN + 2);
+    let slot = values(MASK16_S3, SETUP_LEN + 2);
+    assert_eq!((current.len(), slot.len()), (MASK16_VALUES, MASK16_VALUES));
+    for (app, want, path) in [(booted(&b), current, "start"), (recalled(&b, 2), slot, "recall")] {
+        let u = app.settings();
+        assert_eq!(u.measures(), 0x8001, "{path}");
+        assert_eq!(u.values()[..MASK16_VALUES], want, "{path}");
+        assert_eq!(u.get(Setting::MeasuresHigh), 0, "{path}");
+    }
+    for empty in (0..SLOTS).filter(|&i| i != 2) {
+        assert!(decode_slot::<SETTINGS>(&b, &appended_values(), empty).is_none(), "S{}", empty + 1);
+    }
 }

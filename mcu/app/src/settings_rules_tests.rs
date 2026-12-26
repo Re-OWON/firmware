@@ -291,7 +291,7 @@ fn recall_takes_the_stored_invert_and_ends_segments_off() {
             crate::command::SavedState {
                 setup: scope_core::setup::Setup::default(),
                 menu: fresh.values(),
-                measures: fresh.measures(),
+                measures: fresh.measures_low(),
             }
         } else {
             u.app.settings.set_invert(scope_core::channel::ChannelId::Ch2, true);

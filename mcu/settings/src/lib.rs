@@ -20,8 +20,9 @@
 //   13..      current state, then S1..S8 (an empty slot = zero bytes), then the CRC-32 (IEEE, LE)
 //             of all bytes before it
 //   CAL_AT..  the blocks (module `blocks`), each with its own CRC
-// State = Setup (SETUP_LEN bytes, see `at`) + the measures mask (2 bytes) + the M menu option
-// indices. The menu values own every setting they hold; the setup bytes repeat it (see `State`).
+// State = Setup (SETUP_LEN bytes, see `at`) + bits 0..16 of the measures mask (2 bytes; the bits
+// above are the menu value `Setting::MeasuresHigh`) + the M menu option indices. The menu values
+// own every setting they hold; the setup bytes repeat it (see `State`).
 // Load: the valid copy (magic, version, stored M in `MENU_MIN..=M`, CRC, the setup bytes of the
 // current state and of every used slot decode by `decode_setup`; a menu value and the measures
 // mask are not judged) with the newest seq (wrapping compare) wins; none valid = defaults.
@@ -168,8 +169,8 @@ pub fn stored_phase_for(stored: Option<CapPhase>, loaded: PhaseKey) -> Stored {
 }
 
 /// What the user set: the instrument setup + the menu option indices (ui::menu values, M =
-/// ui::menu::SETTINGS) + the chosen measurement types (ui::menu measures mask; the loader's
-/// Menu::set_measures drops bits past the known types).
+/// ui::menu::SETTINGS) + bits 0..16 of the chosen measurement types (the loader's
+/// `UserSettings::load_measures` adds those of `menu` and drops bits past the known types).
 ///
 /// A setting of a menu is in both: channel on, coupling and bandwidth, depth and the trigger but
 /// its level. The menu value is its owner. The copy in `setup` is range-checked and no loader puts

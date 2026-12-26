@@ -63,7 +63,7 @@ fn type_unit(k: Kind, level: LevelUnit) -> &'static str {
 pub enum LogSource {
     /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`;
     /// `unit` = the unit of its levels at the start (`UserSettings::level_unit`: the header's).
-    Scope { mask: u16, ch: Source, unit: LevelUnit },
+    Scope { mask: u32, ch: Source, unit: LevelUnit },
     /// The DMM reading.
     Dmm,
 }
@@ -161,7 +161,7 @@ fn number(r: &mut Row, v: Value, unit: LevelUnit) {
 /// changed during the log) is an empty field.
 pub fn scope_row(
     elapsed_ms: u32,
-    mask: u16,
+    mask: u32,
     values: Option<&[Option<Value>; scope_core::measure::Kind::COUNT]>,
     start_unit: LevelUnit,
     unit: LevelUnit,

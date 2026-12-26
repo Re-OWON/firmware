@@ -36,7 +36,7 @@ pub(crate) const STAT_SLOT_W: i32 = 77;
 #[derive(Clone, Copy, Debug)]
 pub struct MeasureView<'a> {
     /// Chosen types, bit k = Kind::ALL[k]; 0 = readout off.
-    pub mask: u16,
+    pub mask: u32,
     /// Math is green, tagged "Math" at the right.
     pub ch: Source,
     /// The source's last values per type (None = '-': no edges / no complete interval / channel
@@ -323,7 +323,7 @@ const TREND_TOP: i32 = 33;
 #[inline(never)]
 pub fn draw_trend_labels(
     f: &mut Frame,
-    mask: u16,
+    mask: u32,
     st: &scope_core::measure::Stats,
     unit: LevelUnit,
     work: impl BandWork,
@@ -596,7 +596,7 @@ mod tests {
         let empty = scope_core::measure::Stats::new();
         let mut cases = 0;
         for (mask, name) in
-            [(1u16 << 0, "1 type"), (0b11_1111, "6 types"), (1 << 3 | 1 << 8, "2 types")]
+            [(1u32 << 0, "1 type"), (0b11_1111, "6 types"), (1 << 3 | 1 << 8, "2 types")]
         {
             for ch in [Source::CH1, Source::CH2, Source::Math] {
                 for bottom in [208, 200, 218] {

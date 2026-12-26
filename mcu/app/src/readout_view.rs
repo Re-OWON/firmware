@@ -89,7 +89,7 @@ pub struct ReadoutShown {
     stats: Stats,
     /// Kinds (bit = `Kind::index`) a running data log writes; they are refreshed whether shown or
     /// not (0 = no log).
-    log_mask: u16,
+    log_mask: u32,
 }
 
 /// The new value is the shown one; true = it differs from the last (the caller redraws).
@@ -172,7 +172,7 @@ impl ReadoutShown {
 
     /// The kinds a running data log writes (0 = no log).
     #[inline]
-    pub fn set_log_mask(&mut self, kinds: u16) {
+    pub fn set_log_mask(&mut self, kinds: u32) {
         self.log_mask = kinds;
     }
 

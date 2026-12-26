@@ -1395,6 +1395,7 @@ static VALUE_MAX: [u8; SETTINGS] = {
     raise_max(&TRIG_RW, &mut max);
     max[Setting::DecodeLo as usize] = Some(u8::MAX);
     max[Setting::DecodeHi as usize] = Some(u8::MAX);
+    max[Setting::MeasuresHigh as usize] = Some(u8::MAX);
     let mut out = [0; SETTINGS];
     let mut i = 0;
     while i < SETTINGS {
