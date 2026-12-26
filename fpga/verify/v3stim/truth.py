@@ -1657,14 +1657,14 @@ def clocked_frames(data, clock, n, mode, falling, rest=None):
 
 def bus_message(bus, bits, active):
     """the message of one frame as the headers write it, None = not a frame of that kind. CAN 2.0A data frame of 1 byte: SOF 0, ID 11,
-    RTR 0, IDE 0, r0 0, DLC 4 = 1, data 8 (dominant 0 = the active state); I2C: address + R/W, ACK 0, data 8; SPI: 8 bits"""
+    RTR 0, IDE 0, r0 0, DLC 4 = 1, data 8 (dominant 0 = the active state); I2C: address + R/W, ACK 0 or 1, data 8; SPI: 8 bits"""
     def num(a, b):
         return int("".join(map(str, bits[a:b])), 2)
     if bus == "can":
         bits = [int(b != active) for b in bits]
         return "%x+%02x" % (num(1, 12), num(19, 27)) if len(bits) == 27 and num(0, 1) == 0 and num(12, 19) == 1 else None
     if bus == "i2c":
-        return "%02x+%02x" % (num(0, 8), num(9, 17)) if len(bits) == 17 and not bits[8] else None
+        return "%02x+%02x" % (num(0, 8), num(9, 17)) if len(bits) == 17 else None
     return "%02x" % num(0, 8) if bus == "spi" and len(bits) == 8 else None
 
 

@@ -1066,9 +1066,9 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     // firmware writes the same
     // level to both); every other row is the firmware's own start(). Data line = CH2, clock = CH1
     // (menu default).
-    // Each table cycle holds two near misses, then the wanted message. Headers: '# ser bus B cell T
-    // want ..', T = clocks
-    // per table cell; '# ser stim ..' = the messages of the table.
+    // Each table cycle holds two near misses (I2C: three, one differing in the R/W bit alone), then
+    // the wanted message. Headers: '# ser bus B cell T want ..', T = clocks per table cell;
+    // '# ser stim ..' = the messages of the table.
     #[derive(Clone, Copy, PartialEq)]
     enum L {
         Low,
@@ -1197,10 +1197,12 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
     );
     // one bit = clock 0, then clock 1 with the data bit
     let bit = |b: bool| [L::Low, if b { L::Top } else { L::Mid }];
+    // ACK bit after the address byte: 1 in the wanted message only (the trigger pattern ignores
+    // that bit: mask feff, pattern bit 0), so a trigger that compares it misses the wanted message.
     let i2c_frame = |bytes: [u32; 2]| -> Vec<L> {
         let mut v = vec![L::Mid]; // START: data falls, the clock stays 1
-        for b in bytes {
-            v.extend(bits(b, 8).chain([false]).flat_map(bit)); // MSB first, ACK 0
+        for (i, b) in bytes.into_iter().enumerate() {
+            v.extend(bits(b, 8).chain([i == 0 && bytes == [0xA6, 0x5A]]).flat_map(bit));
         }
         v.extend([L::Low, L::Mid]); // STOP: the data line rises (to the idle top) with the clock 1
         v
@@ -1211,9 +1213,14 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<(&'static str, Vec<String>)> {
         proto(dm::Protocol::I2c),
         SerialValue { id: 0x53, ext: false, data: Some(0x5A), rw: ReadWrite::Write },
         "a6 5a",
-        "a4+5a a6+5b a6+5a",
+        "a4+5a a6+5b a7+5a a6+5a",
         128,
-        table([[0xA4, 0x5A], [0xA6, 0x5B], [0xA6, 0x5A]].map(i2c_frame).into(), L::Top, 12, 256),
+        table(
+            [[0xA4, 0x5A], [0xA6, 0x5B], [0xA7, 0x5A], [0xA6, 0x5A]].map(i2c_frame).into(),
+            L::Top,
+            12,
+            256,
+        ),
         0x0050,
     );
     let ser_spi = bus(

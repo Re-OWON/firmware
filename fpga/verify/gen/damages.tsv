@@ -104,3 +104,6 @@ gen_core.py	(prescaler == 1) & self.on & ~self.load	(prescaler == 1) & ~self.loa
 
 # the ramp does not run while the burst gate is on
 gen.py	ramp.on.eq(mode.ramp)	ramp.on.eq(mode.ramp & ~mode.burst)	quick	ramp + burst: step, gain and every clock exact
+
+# the last segment's end value (the step shadow of the last tick, dropped at the wrap and never shown on `step`) is zero
+gen_core.py	m.d.sync += shadow_step.eq(Cat(shadow_step[16:], total[1:17]))	m.d.sync += shadow_step.eq(Mux(wrap, 0, Cat(shadow_step[16:], total[1:17])))	main	ramp table 1 of mod_step: step and gain at the end of the last segment
