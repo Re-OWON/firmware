@@ -1593,9 +1593,10 @@ fn parse_and_args_literals_are_all_lit() {
 }
 
 /// A fixed-text reply outside parse.rs / args.rs is `reply_lit(lit!(b".."))`, never `reply("..")` (anonymous rodata in the
-/// fast flash zone). `reply(&str)` stays for built text. Every source file of this crate (its test files apart) and of
-/// the fw's console_cmd is read from the directory, so a new file is scanned without a list; a `reply(` whose literal
-/// is on the next line counts, a `//` inside a string does not cut the line.
+/// fast flash zone). `reply(&str)` stays for built text. Every source file of this crate (its
+/// test files apart) and of the fw's console_cmd is read from the directory, so a new file is
+/// scanned without a list; a `reply(` whose literal is on the next line counts, a `//` inside a
+/// string does not cut the line.
 #[test]
 fn fixed_text_replies_are_lit() {
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

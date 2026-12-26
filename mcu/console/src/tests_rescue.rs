@@ -51,8 +51,8 @@ fn rescue_set_parses() {
     ));
 }
 
-/// The grammar of this build holds exactly the rescue rows (parse/table.rs `rescue`): a debug row moved into that
-/// group (one the list in `debug_set_is_unknown` does not name) shows here.
+/// The grammar of this build holds exactly the rescue rows (parse/table.rs `rescue`): a debug
+/// row moved into that group (one the list in `debug_set_is_unknown` does not name) shows here.
 #[test]
 fn the_grammar_holds_only_the_rescue_rows() {
     let keys: std::vec::Vec<&[u8]> = parse::grammar_rows().map(|(key, _, _)| key).collect();

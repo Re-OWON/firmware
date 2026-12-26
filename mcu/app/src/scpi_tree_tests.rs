@@ -1523,8 +1523,9 @@ fn ops_keep_message_order() {
     b.no_error();
 }
 
-/// `DATA2` is two menu sets (high and low nibble): with the op queue one slot short or full a set of it stages both or
-/// neither (the second nibble merges into the op of the first), never the high nibble alone.
+/// `DATA2` is two menu sets (high and low nibble): with the op queue one slot short or full
+/// a set of it stages both or neither (the second nibble merges into the op of the first),
+/// never the high nibble alone.
 #[test]
 fn data2_with_the_queue_nearly_full_stages_both_nibbles_or_neither() {
     for runs in crate::scpi_tree::PENDING - 4..=crate::scpi_tree::PENDING {
@@ -2696,7 +2697,8 @@ fn reset_restores_decode_options() {
     b.take_changes();
     b.i.suspended = Suspended::Asked(Need::Room { row: 5 });
     b.run("*RST");
-    assert_eq!(b.i.suspended, Suspended::Idle); // before the query: a fresh message may end Idle itself
+    // before the query: a fresh message may end Idle itself
+    assert_eq!(b.i.suspended, Suspended::Idle);
     assert_eq!(b.app.settings.decode(), scope_core::decode::menu::DEFAULT);
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
     // already default: a *RST stages no decode op
@@ -2790,7 +2792,8 @@ fn dmm_range_query_is_ascii_and_round_trips() {
             }
             b.run(&format!(":DMM:RANG {word}"));
             b.no_error();
-            // the low volt and current words (200mV, 200mA, 10A) switch the input and queue no goal; every other word does
+            // the low volt and current words (200mV, 200mA, 10A) switch the input and
+            // queue no goal; every other word does
             let no_goal = matches!(func, Func::Dca | Func::Aca)
                 || (matches!(func, Func::Dcv | Func::Acv) && range == 0);
             match b.i.dmm.range_goal() {
