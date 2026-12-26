@@ -116,39 +116,39 @@ fn tone_ink(tone: Tone) -> Code {
 /// The GEN limit, scope-key, no-signal and upgrade put sites of the table.
 fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
     [
-    (
-        "Max 2.500Vpp at 50\u{3a9}",
-        Message::GenLimit { max_mv: 2500, ohm: Some(50) },
-        Tone::Hint,
-        Some(ERROR_MS),
-    ),
-    (
-        "Max 5.000Vpp at High Z",
-        Message::GenLimit { max_mv: 5000, ohm: None },
-        Tone::Hint,
-        Some(ERROR_MS),
-    ),
-    (
-        "Max offset 1.250V at this amplitude",
-        Message::GenOffsetLimit { max_mv: 1250 },
-        Tone::Hint,
-        Some(ERROR_MS),
-    ),
-    (
-        "Max 25.000MHz for Sine",
-        Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" },
-        Tone::Hint,
-        Some(ERROR_MS),
-    ),
-    ("Min 0.1Hz", Message::GenFreqMin, Tone::Hint, Some(ERROR_MS)),
-    ("Scope key - Mode to the scope", Message::ScopeKey(Key::Ch1), Tone::Hint, Some(ERROR_MS)),
-    ("No signal", Message::NoSignal, Tone::Hint, Some(ERROR_MS)),
-    (
-        "Upgrade armed: switch off and on to update",
-        Message::UpgradeArmed,
-        Tone::Info,
-        Some(INFO_MS),
-    ),
+        (
+            "Max 2.500Vpp at 50\u{3a9}",
+            Message::GenLimit { max_mv: 2500, ohm: Some(50) },
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "Max 5.000Vpp at High Z",
+            Message::GenLimit { max_mv: 5000, ohm: None },
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "Max offset 1.250V at this amplitude",
+            Message::GenOffsetLimit { max_mv: 1250 },
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "Max 25.000MHz for Sine",
+            Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" },
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        ("Min 0.1Hz", Message::GenFreqMin, Tone::Hint, Some(ERROR_MS)),
+        ("Scope key - Mode to the scope", Message::ScopeKey(Key::Ch1), Tone::Hint, Some(ERROR_MS)),
+        ("No signal", Message::NoSignal, Tone::Hint, Some(ERROR_MS)),
+        (
+            "Upgrade armed: switch off and on to update",
+            Message::UpgradeArmed,
+            Tone::Info,
+            Some(INFO_MS),
+        ),
     ]
 }
 
@@ -156,44 +156,44 @@ fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
 fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
     const UNTIL_KEY: Option<u32> = None;
     [
-    ("At limit", Message::GenEdge, Tone::Hint, Some(ERROR_MS)),
-    ("Stopped: applies at Run", Message::AppliesAtRun, Tone::Hint, Some(ERROR_MS)),
-    (
-        "Saved WAVE3.CSV, list cut",
-        Message::File(FileResult::ListCut, "WAVE3.CSV"),
-        Tone::Hint,
-        Some(ERROR_MS),
-    ),
-    (
-        "Done - not saved, lost at power-off",
-        Message::SelfCal(SelfCalNote::Unsaved),
-        Tone::Error,
-        UNTIL_KEY,
-    ),
-    (
-        "No factory calibration record",
-        Message::SelfCal(SelfCalNote::NoCalibration),
-        Tone::Error,
-        UNTIL_KEY,
-    ),
-    (
-        "Bode: Stop must be above Start",
-        Message::Bode(BodeRefused::Range),
-        Tone::Hint,
-        Some(ERROR_MS),
-    ),
-    (
-        "No gen cal",
-        Message::Bode(BodeRefused::Generator(crate::gen_screen::GenNote::NoCal)),
-        Tone::Error,
-        Some(ERROR_MS),
-    ),
-    (
-        "FPGA updated: switch off and on",
-        Message::FpgaUpdate(FpgaUpdate::Written),
-        Tone::Info,
-        UNTIL_KEY,
-    ),
+        ("At limit", Message::GenEdge, Tone::Hint, Some(ERROR_MS)),
+        ("Stopped: applies at Run", Message::AppliesAtRun, Tone::Hint, Some(ERROR_MS)),
+        (
+            "Saved WAVE3.CSV, list cut",
+            Message::File(FileResult::ListCut, "WAVE3.CSV"),
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "Done - not saved, lost at power-off",
+            Message::SelfCal(SelfCalNote::Unsaved),
+            Tone::Error,
+            UNTIL_KEY,
+        ),
+        (
+            "No factory calibration record",
+            Message::SelfCal(SelfCalNote::NoCalibration),
+            Tone::Error,
+            UNTIL_KEY,
+        ),
+        (
+            "Bode: Stop must be above Start",
+            Message::Bode(BodeRefused::Range),
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "No gen cal",
+            Message::Bode(BodeRefused::Generator(crate::gen_screen::GenNote::NoCal)),
+            Tone::Error,
+            Some(ERROR_MS),
+        ),
+        (
+            "FPGA updated: switch off and on",
+            Message::FpgaUpdate(FpgaUpdate::Written),
+            Tone::Info,
+            UNTIL_KEY,
+        ),
     ]
 }
 

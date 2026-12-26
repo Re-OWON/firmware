@@ -393,12 +393,10 @@ fn acquire_measure_and_fft_words(c: &mut Console, end: u8) {
         gain: 131071,
         peaks: false,
     };
-    assert!(
-        matches!(
-            line(c, b"FFT 1 FLAT 2 1 3 4095 A 7 0 1 3000 131071", end),
-            Action::Keys(KeyCmd::FftView(g)) if g == v
-        )
-    );
+    assert!(matches!(
+        line(c, b"FFT 1 FLAT 2 1 3 4095 A 7 0 1 3000 131071", end),
+        Action::Keys(KeyCmd::FftView(g)) if g == v
+    ));
     assert!(
         matches!(
             line(c, b"FFT 1 HANN 3 0 0 0 N 0 0 0 0 3853", end),

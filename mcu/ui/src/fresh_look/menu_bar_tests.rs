@@ -349,10 +349,7 @@ fn peek_lines(def: &MenuDef, item: &Item, lines: &mut Vec<String>) {
         for e in entries {
             let w = 5 + FACE_S.width(e);
             if w > 72 {
-                lines.push(format!(
-                    "SLOT-FIT peek {} > {title}: '{e}' {w} px > 72 px",
-                    def.name
-                ));
+                lines.push(format!("SLOT-FIT peek {} > {title}: '{e}' {w} px > 72 px", def.name));
             }
         }
     }

@@ -1480,11 +1480,7 @@ fn rect_of(a: crate::draw::Area) -> Ink {
 
 /// The ink of the FFT label and the Math label of `d` in the right part of the screen (x >= 160),
 /// the label drawn below the Range row `range_top`.
-fn label_block_ink(
-    d: &Dodge,
-    range_top: i32,
-    blank: &Image,
-) -> Ink {
+fn label_block_ink(d: &Dodge, range_top: i32, blank: &Image) -> Ink {
     let user = &d.o.menu.user;
     let img = render(|f| {
         fft_label::draw(f, d.label.as_ref(), range_top, &Default::default(), Direct);
@@ -1599,8 +1595,9 @@ fn dodged_readout_box_and_fft_label_block_share_no_pixel() {
                 let (range_top, ref_top) = screen::left_tops(user, c, d.fft_on, refs);
                 let block = label_block_ink(&d, range_top, &blank);
                 let refl = ink_over(&blank, &render(|f| main_screen::ref_info(f, refs, ref_top)));
-                let area = cursor::readout_area(c, kind, &d.scale, cursor::Place::Right, d.last_row)
-                    .unwrap();
+                let area =
+                    cursor::readout_area(c, kind, &d.scale, cursor::Place::Right, d.last_row)
+                        .unwrap();
                 let ctx = std::format!(
                     "active {} {case:?} refs {}",
                     d.active,
