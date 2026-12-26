@@ -7,6 +7,7 @@
 //! the test's `MockTime`.
 extern crate std;
 mod display_mock_support;
+#[expect(dead_code, reason = "this test needs the made-up record, not the instrument's")]
 #[path = "../../testdata/record.rs"]
 mod test_record;
 use display_mock_support::*;

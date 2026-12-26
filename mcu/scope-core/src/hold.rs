@@ -313,7 +313,10 @@ impl Hold {
         }
     }
 
-    #[allow(dead_code)]
+    #[expect(
+        dead_code,
+        reason = "never called: its destructuring fails to compile when a field is added"
+    )]
     fn init_fields_exhaustive(h: &Self) {
         let Hold { lane0: _, lane1: _, tags: _, ets: _ } = h;
     }
