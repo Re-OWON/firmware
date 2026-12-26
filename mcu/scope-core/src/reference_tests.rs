@@ -166,6 +166,25 @@ fn drop_missed(widths: [new_ms::Sums; 2], shortest: [Option<i64>; 2]) -> [new_ms
     })
 }
 
+/// The times between the `edges` are uneven because the frequency varies: no part is more than 15/8
+/// of its neighbour, the mean high and low widths differ by at most 1/32 of their sum, and the
+/// shortest high and low part together are longer than 2 1/16 samples.
+fn frequency_varies(edges: &[(bool, i64)]) -> bool {
+    let parts: Vec<i64> = edges.windows(2).map(|w| w[1].1 - w[0].1).collect();
+    let (one, other): (Vec<i64>, Vec<i64>) = (
+        parts.iter().copied().step_by(2).collect(),
+        parts.iter().copied().skip(1).step_by(2).collect(),
+    );
+    let (Some(a), Some(b)) = (one.iter().min(), other.iter().min()) else {
+        return false;
+    };
+    let (n, m) = (one.len() as i64, other.len() as i64);
+    let (x, y) = (one.iter().sum::<i64>() * m, other.iter().sum::<i64>() * n);
+    parts.windows(2).all(|w| 8 * w[0].max(w[1]) <= 15 * w[0].min(w[1]))
+        && 32 * (x - y).abs() <= x + y
+        && a + b > 2 * 256 + 16
+}
+
 /// The edges and times of the record `y` (codes x 2) at the levels `lv`, by their definition: an
 /// edge is a change between the states beyond mid + hyst and mid - hyst; its time is where the
 /// least-squares line through the band samples around it crosses mid, or the last crossing of mid
@@ -243,10 +262,11 @@ fn timing_by_definition(y: &[i64], lv: &new_ms::Thresholds, even: i128) -> new_m
         new_ms::Sums { sum: swings.sum * factor / 65536, ..swings }
     };
     let rise = slopes(true);
+    // every edge counts, as from a hyst of 8 codes on
+    let hyst = if frequency_varies(&edges) { 16 } else { hyst };
     let (rises, high, low) = counted_edges(&edges, hyst, rise.count as usize);
-    // Below a hyst of 8 codes, and when fewer than 3/4 of these edges swing from 10 % to 90 %,
-    // noise made the times between them uneven: their variance is above 1/even of their
-    // mean squared.
+    // Below a hyst of 8 codes, when fewer than 3/4 of these edges swing from 10 % to 90 %, noise
+    // made the times uneven: their variance is above 1/even of their mean squared.
     let gaps: Vec<i128> = rises.windows(2).map(|w| i128::from(w[1] - w[0])).collect();
     let (n, sum) = (gaps.len() as i128, gaps.iter().sum::<i128>());
     let variance_n2 = n * gaps.iter().map(|g| g * g).sum::<i128>() - sum * sum;
@@ -324,26 +344,34 @@ fn measure_equals_its_definition() {
 }
 
 /// Small sines with noise up to their own size, and some without noise whose amplitude is
-/// modulated by 60 %, so that high or low widths alone hold missed cycles, as plain samples and as
-/// the (min, max) pairs of a PEAK record: `Timing` gives what the definition gives for the
-/// samples, or for the middles of the pairs. These are exact below a span of 32 codes, where the
-/// times of the edges must be more even (1/36), and whole codes, rounded down, from there on. With
-/// missed cycles the verdict of the pairs is taken as given.
+/// modulated by 60 %, so that high or low widths alone hold missed cycles, or whose frequency is by
+/// 50 %, as plain samples and as the (min, max) pairs of a PEAK record: `Timing` gives what
+/// the definition gives for the samples, or for the middles of the pairs. These are exact below a
+/// span of 32 codes, where the times of the edges must be more even (1/36), and whole codes,
+/// rounded down, from there on. With missed cycles the verdict of the pairs is taken as given.
 #[test]
 fn timing_of_small_noisy_records_equals_its_definition() {
     let mut r = Lcg(2512);
     // records with a verdict: [plain, pairs in half codes, pairs in whole codes]
     let (mut even, mut uneven, mut missed, mut dropped) = ([0; 3], [0; 3], 0, 0);
+    let mut varying = [0; 2];
     for case in 0..1500 {
         let pairs = case % 3 != 0;
         let amp = f64::from(r.below(if case % 3 == 1 { 14 } else { 40 }) + 2);
         let (noise, off) = (r.below(amp as u32 + 1) as i32, i32::from(r.code(-60, 60)));
-        let modulated = case % 4 == 0;
+        let (modulated, fm) = (case % 4 == 0, case % 8 == 2);
         let (noise, depth) = if modulated { (0, 0.6) } else { (noise, 0.0) };
-        let period = 10f64.powf(0.7 + f64::from(r.below(1000)) / 500.0);
+        let (noise, deviation) = if fm { (0, 0.5) } else { (noise, 0.0) };
+        // plain samples time a varying frequency well enough to need its rule only below 8 steps
+        let decades = if fm && !pairs { 5000.0 } else { 500.0 };
+        let period = 10f64.powf(0.7 + f64::from(r.below(1000)) / decades);
         let mut sample = |n: usize| {
             let wave = |period: f64| (std::f64::consts::TAU * n as f64 / period).sin();
-            let v = amp * (1.0 + depth * wave(700.0)) / (1.0 + depth) * wave(period);
+            // the phase of nine cycles per cycle of the modulation, in turns of the carrier
+            let turns =
+                n as f64 / period + deviation * 9.0 / std::f64::consts::TAU * wave(9.0 * period);
+            let carrier = (std::f64::consts::TAU * turns).sin();
+            let v = amp * (1.0 + depth * wave(700.0)) / (1.0 + depth) * carrier;
             off + v.round() as i32 + i32::from(r.code(-noise, noise))
         };
         let mut x: Vec<i8> = (0..2000).map(|n| sample(n) as i8).collect();
@@ -380,12 +408,20 @@ fn timing_of_small_noisy_records_equals_its_definition() {
             let form = usize::from(pairs) + usize::from(pairs && !half_codes);
             let verdict = if got.no_period.is_some() { &mut uneven } else { &mut even };
             verdict[form] += 1;
+            // its times are uneven, and too few of its edges swing to tell that it is a signal
+            let few_swings = 4 * got.rise.count < 3 * got.rising;
+            varying[usize::from(pairs)] +=
+                usize::from(fm && got.rising > 9 && few_swings && got.periods().is_some());
             dropped += usize::from(got.rising > 2 && (got.high.count == 0 || got.low.count == 0));
         }
         assert_eq!(got, want, "case {case}: pairs {pairs} period {period} noise {noise} {l:?}");
     }
-    let enough = even.iter().chain(&uneven).chain([&dropped]).all(|&n| n >= 10);
-    assert!(enough, "even {even:?} uneven {uneven:?} missed {missed} dropped {dropped}");
+    let enough = even.iter().chain(&uneven).chain([&dropped]).all(|&n| n >= 10)
+        && varying.iter().all(|&n| n >= 5);
+    assert!(
+        enough,
+        "even {even:?} uneven {uneven:?} missed {missed} dropped {dropped} varying {varying:?}"
+    );
 }
 
 /// Reference columns below this level (dBFS) are the rounding floor of noiseless synthetic
