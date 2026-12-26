@@ -546,13 +546,16 @@ impl FftRequest {
 /// The take loop's FFT take of an FFT view: a view that is on gives the take of its N
 /// (take::fft_take_size), its source and window; a view that is off, unset (None) or whose source
 /// channel is off (`ch_on`: a take of an off channel fails every loop run,
-/// take::Error::FftSourceOff) gives None. The loop uses it when its mode carries no explicit take
-/// (console `SHADOW LOOP FFT ..` wins).
+/// take::Error::FftSourceOff) or whose shown record is shorter than the take's N (`record`: its
+/// samples per channel, None = no acquisition yet; a take of a short record fails every loop run,
+/// take::Error::DepthBelowFft: a 4K / 8K record held with the FFT off keeps its runs, the FFT
+/// waits for the next RUN, which forces the FFT depth) gives None. The loop uses it when its mode
+/// carries no explicit take (console `SHADOW LOOP FFT ..` wins, and keeps the refusal).
 #[expect(
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
 )]
-pub fn view_take(view: Option<Fft>, ch_on: [bool; 2]) -> Option<FftRequest> {
+pub fn view_take(view: Option<Fft>, ch_on: [bool; 2], record: Option<u32>) -> Option<FftRequest> {
     let v = view.filter(|v| v.on)?;
     // CH1+CH2 takes the channel whose turn it is (`Source::Both::next_ch2`) when both are on, else
     // the one channel that is on; both off = no take. Math needs both channels.
@@ -569,6 +572,9 @@ pub fn view_take(view: Option<Fft>, ch_on: [bool; 2]) -> Option<FftRequest> {
         (Source::Ch2, _) => T::Ch2,
     };
     let take = crate::take::FftTake { size: crate::take::fft_take_size(v.points()), source };
+    if record.is_some_and(|n| n < u32::from(take.size.n())) {
+        return None;
+    }
     Some(FftRequest::new(take, v.window))
 }
 
@@ -595,11 +601,11 @@ mod tests {
         assert!(core::mem::size_of::<Fft>() <= 20, "{}", core::mem::size_of::<Fft>());
         assert!(core::mem::size_of::<FftTake>() <= 3, "{}", core::mem::size_of::<FftTake>());
         let math = Fft { on: true, source: Source::Math, ..Fft::DEFAULT };
-        let take = view_take(Some(math), [true, true]).unwrap().take;
+        let take = view_take(Some(math), [true, true], None).unwrap().take;
         assert!(take.source == FftSource::Math && take.lane() == Lane::Math);
         assert!(
-            view_take(Some(math), [true, false]).is_none()
-                && view_take(Some(math), [false, true]).is_none()
+            view_take(Some(math), [true, false], None).is_none()
+                && view_take(Some(math), [false, true], None).is_none()
         );
         assert!(
             Source::Both { next_ch2: true }.setting() == Source::Both { next_ch2: false }
@@ -634,17 +640,17 @@ mod tests {
         let mut view = Some(v);
         let mut seq = vec![];
         for _ in 0..4 {
-            seq.push(view_take(view, [true, true]).unwrap().take.source.ch2());
+            seq.push(view_take(view, [true, true], None).unwrap().take.source.ch2());
             view = view.map(|v| v.next_turn());
         }
         assert_eq!(seq, [false, true, false, true]);
         for (ch_on, want) in [([true, false], false), ([false, true], true)] {
             for _ in 0..3 {
-                assert_eq!(view_take(view, ch_on).unwrap().take.source.ch2(), want);
+                assert_eq!(view_take(view, ch_on, None).unwrap().take.source.ch2(), want);
                 view = view.map(|v| v.next_turn());
             }
         }
-        assert!(view_take(view, [false, false]).is_none());
+        assert!(view_take(view, [false, false], None).is_none());
         // leaving the option: CH1 (not CH1+CH2), the turn is not used
         let back = MenuItem::Source.with_option(v.next_turn(), 0);
         assert!(back.source == Source::Ch1 && back.next_turn() == back);
@@ -657,7 +663,7 @@ mod tests {
         let on = Fft { on: true, size: Size::K8, ..Fft::default() };
         let both = [true, true];
         assert_eq!(
-            view_take(Some(on), both),
+            view_take(Some(on), both, None),
             Some(FftRequest::new(
                 FftTake { size: FftSize::K8, source: FftSource::Ch1 },
                 Window::Hann
@@ -665,7 +671,7 @@ mod tests {
         );
         let ch2_flat = Fft { source: Source::Ch2, window: Window::FlatTop, ..on };
         assert_eq!(
-            view_take(Some(ch2_flat), both),
+            view_take(Some(ch2_flat), both, None),
             Some(FftRequest::new(
                 FftTake { size: FftSize::K8, source: FftSource::Ch2 },
                 Window::FlatTop
@@ -674,13 +680,34 @@ mod tests {
         // the take size follows the view's N (take::fft_take_size; every view N <= 8192 is K8,
         // 16384 is K16)
         assert_eq!(
-            view_take(Some(on), both).map(|t| t.take.size),
+            view_take(Some(on), both, None).map(|t| t.take.size),
             Some(crate::take::fft_take_size(on.points()))
         );
-        assert_eq!(view_take(Some(Fft { on: false, ..on }), both), None);
-        assert_eq!(view_take(None, both), None);
-        assert_eq!(view_take(Some(on), [false, true]), None);
-        assert_eq!(view_take(Some(ch2_flat), [true, false]), None);
+        assert_eq!(view_take(Some(Fft { on: false, ..on }), both, None), None);
+        assert_eq!(view_take(None, both, None), None);
+        assert_eq!(view_take(Some(on), [false, true], None), None);
+        assert_eq!(view_take(Some(ch2_flat), [true, false], None), None);
+    }
+
+    /// A record shorter than the take's N gives no take (menu 4K / 8K are 4000 / 8000 samples),
+    /// a record of N or more, or none yet, gives it.
+    #[test]
+    fn view_take_needs_a_record_of_its_n() {
+        let both = [true, true];
+        for (size, want) in [
+            (Size::K8, [false, false, true, true, true]),
+            (Size::K16, [false, false, false, true, true]),
+        ] {
+            let v = Fft { on: true, size, ..Fft::default() };
+            for (record, want) in [4000, 8000, 8192, 16384, 32768].into_iter().zip(want) {
+                assert_eq!(
+                    view_take(Some(v), both, Some(record)).is_some(),
+                    want,
+                    "{size:?} {record}"
+                );
+            }
+            assert!(view_take(Some(v), both, None).is_some(), "no record yet: as before");
+        }
     }
 
     /// Every menu item writes exactly its own field and keeps the rest (the console `FFT` command
@@ -784,7 +811,7 @@ mod tests {
         ] {
             let f = Fft { size: Size::from_code(code).unwrap(), ..on };
             assert_eq!(
-                (f.points(), view_take(Some(f), both).map(|t| t.take.size)),
+                (f.points(), view_take(Some(f), both, None).map(|t| t.take.size)),
                 (n, Some(take)),
                 "code {code}"
             );

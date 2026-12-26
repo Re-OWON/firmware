@@ -1136,7 +1136,7 @@ fn small_n_view_matches_the_8k_take() {
         let mut m = model_of(&s, [&lane(0), &lane(1)]);
         let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
         sh.set_fft_view(&view);
-        let take = fft::view_take(Some(view), [true, true]).unwrap();
+        let take = fft::view_take(Some(view), [true, true], None).unwrap();
         assert_eq!(take.take, FFT8K, "every N <= 8192 takes K8");
         sh.start(
             &mut m,
