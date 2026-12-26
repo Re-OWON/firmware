@@ -3160,6 +3160,46 @@ fn the_mean_of_math_goes_with_the_results_of_the_channels() {
     assert_eq!(sh.latest_meas(Some(&s), REC).unwrap().math_mean, None, "another choice");
 }
 
+/// Runs with an FFT take, Math first in the turns: a look that comes only after the run of a
+/// channel (the measure tick is slower than the runs) sees no pair when that run or the Math run
+/// before it met another signal.
+#[test]
+fn a_late_look_pairs_no_mean_of_another_signal() {
+    let s = setup();
+    let (mut big, mut small) = (tone_model(&s, 100, 50.0), tone_model(&s, 100, 25.0));
+    let take = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
+    let fft = Some(fft::FftRequest::new(take, fft::Window::Hann));
+    let (mut sh, _ro) = fresh();
+    sh.set_math(OpChoice::of(3), [1, 1], true);
+    let mut run = |m: &mut Model, ms: u32| -> LatestMeas {
+        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+        sh.start(&mut *m, rec, RunReads { fft, ..Default::default() }, ms, Holder::TakeRun)
+            .expect("start");
+        while sh.active() {
+            sh.poll(&mut *m, Some(&s), ms, REC, &mut ());
+        }
+        sh.upload_spans(&mut *m, true);
+        *sh.latest_meas(Some(&s), REC).expect("published")
+    };
+    let mut turns = |ms: u32, models: [bool; 3]| {
+        let mut at = ms;
+        models.map(|is_big| {
+            at += 10;
+            run(if is_big { &mut big } else { &mut small }, at)
+        })
+    };
+    let first = turns(0, [true; 3]);
+    assert!(first[0].math_mean.is_some() && first[0].ch[0].levels.is_none(), "Math comes first");
+    let steady = turns(600, [true; 3]);
+    assert!(steady[0].paired_since(Some(first[2].seq)), "steady");
+    let changed = turns(1200, [false; 3]);
+    let looks = changed.map(|l| l.paired_since(Some(steady[2].seq)));
+    assert_eq!(looks, [false; 3], "the Math run met another signal");
+    let again = turns(1800, [false, true, true]);
+    let looks = again.map(|l| l.paired_since(Some(changed[2].seq)));
+    assert_eq!(looks, [true, false, false], "the run of CH1 met another signal");
+}
+
 /// The Math value of the newest run goes with its choice: after `set_math` with another one
 /// `latest_math` gives none (the run itself stays: setup, generation, FFT), the same choice keeps
 /// it.

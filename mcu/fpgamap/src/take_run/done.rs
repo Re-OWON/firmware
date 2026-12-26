@@ -124,9 +124,14 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
     let whole = latest.math.levels.filter(|l| !l.clipped());
     if whole.is_none() || plan.pairs_math() {
         let mean = whole.map(|l| l.mean_milli(0));
-        let steady = of_source && still_the_same(latest.math_mean, mean);
-        if mean.is_none() || plan.measured(Lane::Ch1) || steady {
+        // Math and CH1 in one run: all three are of one record
+        let paired =
+            of_source && (plan.measured(Lane::Ch1) || still_the_same(latest.math_mean, mean));
+        if mean.is_none() || paired {
             latest.paired_seq = latest.seq;
+        } else if renewed {
+            // one result of the three is of another run: no pair until Math is measured again
+            latest.paired_seq = latest.seq.wrapping_add(1);
         }
         latest.math_mean = mean;
     }

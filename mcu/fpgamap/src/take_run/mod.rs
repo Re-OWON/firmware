@@ -132,7 +132,8 @@ pub struct LatestMeas {
     /// with an FFT take: the newest); None = not measured, or the newest is clipped.
     pub math_mean: Option<i32>,
     /// `seq` as of the last run that gave a `math_mean` of the signal in `ch`, or took it away; an
-    /// FFT run gives one when the mean is still the one from before the channels' turns.
+    /// FFT run gives one when the mean is still the one from before the channels' turns. `seq` + 1
+    /// (`paired_since` is false) once a later run renewed one of the three alone.
     pub paired_seq: u32,
     /// The channels' results; with a Math source up to MEAS_RENEW_MS older than the run.
     pub ch: [RunMeas; 2],
