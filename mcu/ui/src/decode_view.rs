@@ -26,7 +26,7 @@
 use crate::cursor::{COL_MAX, COL_MIN};
 use crate::draw::{Area, hline, rect, text, text_width};
 use crate::menu::Menu;
-use crate::text::Text24;
+use crate::text::{CutText, Text24};
 use crate::{Code, Frame, carbon};
 use scope_core::decode::job::Idle;
 use scope_core::decode::uart::{Entry, Fault};
@@ -106,7 +106,7 @@ pub fn panel_end(o: DecodeOptions, idle: Option<Idle>) -> i32 {
 /// The protocol label of the options `o`.
 fn label_text(o: DecodeOptions) -> Text24 {
     let mut label = Text24::new();
-    let _ = decode::text::label(&mut label, o);
+    decode::text::label(&mut label, o).ignore_cut();
     label
 }
 
@@ -144,7 +144,7 @@ fn draw_row(
             continue;
         }
         let mut t = Text24::new();
-        let _ = decode::text::entry_text(&mut t, e, fmt);
+        decode::text::entry_text(&mut t, e, fmt).ignore_cut();
         let w = text_width(t.as_str());
         if x1 - v0 + 1 >= w + 6 {
             text(
