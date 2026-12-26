@@ -329,12 +329,13 @@ pub struct Config {
 pub const MEAS_RENEW_MS: u32 = 500;
 
 /// The one lane slot an FFT run measures: of the slots in `measured`, the oldest whose result is >=
-/// MEAS_RENEW_MS old (`age` u32::MAX = no published result); a tie takes Math, then CH1. The
-/// renewed slot's age drops to 0, so the lanes take turns. None = no slot due (no measure take this
-/// run).
+/// MEAS_RENEW_MS old (`age` u32::MAX = no published result); a tie takes CH1, CH2, then
+/// Math. The renewed slot's age drops to 0, so the lanes take turns, Math last: the three results
+/// stand together from the Math run until the next CH1 run. None = no slot due (no measure take
+/// this run).
 pub fn renew_slot(measured: [bool; 3], age: [u32; 3]) -> Option<u8> {
     let mut pick: Option<usize> = None;
-    for s in [Lane::Math, Lane::Ch1, Lane::Ch2].map(Lane::slot) {
+    for s in [Lane::Ch1, Lane::Ch2, Lane::Math].map(Lane::slot) {
         if measured[s] && age[s] >= MEAS_RENEW_MS && pick.is_none_or(|p| age[s] > age[p]) {
             pick = Some(s);
         }

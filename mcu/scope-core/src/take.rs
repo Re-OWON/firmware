@@ -2966,18 +2966,21 @@ mod tests {
         .unwrap()
     }
 
-    /// With a Math source an FFT run measures the one of the three lanes that is due, Math first.
+    /// With a Math source an FFT run measures the one of the three lanes that is due (on a tie
+    /// CH1, CH2, Math).
     #[test]
     fn fft_run_of_a_math_source_measures_one_due_lane() {
         let m = u32::MAX;
         for size in [FftSize::K8, FftSize::K16] {
             let fft = Some(FftTake { size, source: FftSource::Ch1 });
             for (age, due) in [
-                ([m, m, m], Some(Lane::Math)),
+                ([m, m, m], Some(Ch1)),
                 ([m, m, 0], Some(Ch1)),
                 ([0, m, 0], Some(Ch2)),
                 ([500, 600, 550], Some(Ch2)),
-                ([500, 500, 500], Some(Lane::Math)),
+                ([500, 500, 500], Some(Ch1)),
+                ([0, 500, 500], Some(Ch2)),
+                ([0, 0, 500], Some(Lane::Math)),
                 ([499, 499, 499], None),
             ] {
                 let p = math_source(u32::from(size.n()), fft, age);

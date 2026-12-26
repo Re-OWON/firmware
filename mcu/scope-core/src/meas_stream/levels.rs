@@ -87,6 +87,15 @@ impl SignalLevels {
         ((self.sum - i64::from(gnd) * i64::from(self.n)) * 1000 / i64::from(self.n)) as i32
     }
 
+    /// Variance of the codes (code squared, exact before the division): (n sq - sum^2) / n^2, the
+    /// AC part of the signal. n <= 2^16 reads, Math codes below 2^15: n sq < 2^62, no overflow.
+    pub fn variance(&self) -> u32 {
+        let n = u64::from(self.n);
+        let sum = self.sum.unsigned_abs();
+        let spread = (n.saturating_mul(self.sq)).saturating_sub(sum.saturating_mul(sum));
+        u32::try_from(spread / n.max(1) / n.max(1)).unwrap_or(u32::MAX)
+    }
+
     /// RMS in milli-codes relative to `gnd`: sum (v - g)^2 = sq - 2 g sum + n g^2. `moved` = the
     /// true mean less the mean of these samples (milli-codes): it stands for samples moved between
     /// top and base, so the mean square moves by moved x (top + base) about the ground; exact for

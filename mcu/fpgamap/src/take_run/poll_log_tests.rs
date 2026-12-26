@@ -53,7 +53,8 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
 /// under their names of then, the copy with the flag `math`, never set in it, the timing result
 /// without its `no_period` field while that is None, the published results without `math_mean` and
-/// `paired_seq` while the mean is None.
+/// `paired_seq` while the mean is None, without `math_var`, and the mark of no pair as the number
+/// after the run's.
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -82,6 +83,23 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
     text = text.replace(", no_period: None", "");
     // the mean of Math beside the channels and the number of its run were not there; a set mean
     // stays in the digest
+    // the variance of the Math levels beside it was not there either; the no-pair state was the
+    // number after the run's
+    while let Some(at) = text.find(", math_var: ") {
+        let end = at + text[at..].find(", paired_seq: ").expect("the pair mark");
+        text.replace_range(at..end, "");
+        let mark = at + ", paired_seq: ".len();
+        let seq = &text[..at];
+        let seq = seq.rfind("seq: ").map(|s| &seq[s + 5..]).and_then(|s| s.split(',').next());
+        let seq: u32 = seq.and_then(|s| s.parse().ok()).expect("the number of the run");
+        if text[mark..].starts_with("None") {
+            text.replace_range(mark..mark + 4, &(seq + 1).to_string());
+        } else {
+            let close = mark + text[mark..].find(')').expect("the mark");
+            let number = text[mark + 5..close].to_string();
+            text.replace_range(mark..close + 1, &number);
+        }
+    }
     while let Some(at) = text.find("math_mean: None, paired_seq: ") {
         let end = at + text[at..].find("ch: [").expect("the results of the channels");
         text.replace_range(at..end, "");
@@ -386,9 +404,10 @@ Ok(true): 2x1 3x1 4x1 2x1 3x1 8x8 2x1 3x1 9x32 2x1 3x1 4x8 10x1 11x1 12x1 13x1 1
 Ok(false): 2x1 3x1 4x2 2x1 3x1 8x4 9x16 2x1 3x1 8x8 5x1 9x32 7!x1 spans 7
   pops 16984 bursts 151 bus fa7bc995 decode 33925304
   lanes 967b16bf meas c158fec8 clocks e0e23c23 fft 304ff7fb arena 8993ccb6
-Ok(true): 2x1 3x1 4x2 2x1 3x1 4x4 5x1 9x16 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 7!x1 spans 7
-  pops 8792 bursts 87 bus f159ed33 decode 33925304
-  lanes 091ae518 meas aba4bdd2 clocks e14306b3 fft 1d95c61c arena 3ba69586
+Ok(true): 2x1 3x1 4x2 2x1 3x1 8x4 2x1 3x1 9x16 2x1 3x1 4x4 10x1 11x1 12x1 13x1 14x1 15x1 16x1
+  17x1 5x1 7!x1 spans 7
+  pops 25176 bursts 215 bus 67f19ebf decode 33925304
+  lanes 091ae518 meas f79e20ef clocks 7cc86127 fft 1d95c61c arena 3ba69586
 Ok(false): 2x1 3x1 4x1 2x1 3x1 20x3 2x1 3x1 8x8 5x1 9x32 7!x1 spans 7
   pops 9866 bursts 73 bus 5267e0c8 decode e3efabbd
   lanes 0b84a088 meas 025b711d clocks b0c030e0 fft 304ff7fb arena 8993ccb6

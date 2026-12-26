@@ -131,10 +131,13 @@ pub struct LatestMeas {
     /// The mean of the Math stream in milli-codes that goes with `ch`, from the same record (runs
     /// with an FFT take: the newest); None = not measured, or the newest is clipped.
     pub math_mean: Option<i32>,
+    /// The variance of the Math levels (code squared, `SignalLevels::variance`) beside
+    /// `math_mean`, 0 while that is None: the AC part, which `still_the_same` compares too.
+    pub math_var: u32,
     /// `seq` as of the last run that gave a `math_mean` of the signal in `ch`, or took it away; an
-    /// FFT run gives one when the mean is still the one from before the channels' turns. `seq` + 1
-    /// (`paired_since` is false) once a later run renewed one of the three alone.
-    pub paired_seq: u32,
+    /// FFT run gives one when the mean and variance are still those from before the channels'
+    /// turns. None (`paired_since` is false) once a later run renewed one of the three alone.
+    pub paired_seq: Option<u32>,
     /// The channels' results; with a Math source up to MEAS_RENEW_MS older than the run.
     pub ch: [RunMeas; 2],
     /// The Math stream's result, empty with a channel source.
@@ -150,10 +153,10 @@ impl LatestMeas {
     }
 
     /// A run after the one of number `last` renewed `paired_seq` (not only the newest run: several
-    /// can end between two looks); None = no run seen yet.
+    /// can end between two looks); None = no run seen yet. False in the no-pair state.
     pub fn paired_since(&self, last: Option<u32>) -> bool {
         let runs = last.map_or(u32::MAX, |last| self.seq.wrapping_sub(last));
-        self.seq.wrapping_sub(self.paired_seq) < runs
+        self.paired_seq.is_some_and(|paired| self.seq.wrapping_sub(paired) < runs)
     }
 
     /// The result in lane slot `slot` (`Lane::slot`).
@@ -556,7 +559,7 @@ impl<'a> TakeRunner<'a> {
         // The channels' values do not depend on the choice.
         if let Some(l) = self.res.latest_meas.as_mut() {
             l.math = RunMeas::NONE;
-            l.math_mean = None;
+            (l.math_mean, l.math_var) = (None, 0);
         }
         self.res.meas_renewed[Lane::Math.slot()] = RenewedAt::NEVER;
         // An FFT of the Math signal before is not one of this: with the view off or on Math the
