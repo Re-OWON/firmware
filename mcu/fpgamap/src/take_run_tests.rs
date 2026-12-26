@@ -2963,8 +2963,8 @@ fn a_changed_math_choice_measures_math_again() {
     }
 }
 
-/// The mean of the Math stream beside the channels' results is of the run that measured them, not of
-/// a later one; with an FFT take, whose runs measure one lane each, it is the newest. A clipped
+/// The mean of the Math stream beside the channels' results is of the run that measured them, not
+/// of a later one; with an FFT take, whose runs measure one lane each, it is the newest. A clipped
 /// product or another Math choice takes it away at once.
 #[test]
 fn the_mean_of_math_goes_with_the_results_of_the_channels() {
@@ -2976,7 +2976,7 @@ fn the_mean_of_math_goes_with_the_results_of_the_channels() {
     let (mut sh, _ro) = fresh();
     let choice = |sh: &mut TakeRunner, op| sh.set_math(OpChoice::of(op), [1, 1], true);
     choice(&mut sh, 3);
-    let mut run = |sh: &mut TakeRunner, m: &mut Model, ms: u32, fft| -> LatestMeas {
+    let run = |sh: &mut TakeRunner, m: &mut Model, ms: u32, fft| -> LatestMeas {
         let rec = RunRecord { setup: Some(&s), held: true, view: REC };
         let reads = RunReads { fft, ..Default::default() };
         sh.start(&mut *m, rec, reads, ms, Holder::TakeRun).expect("start");

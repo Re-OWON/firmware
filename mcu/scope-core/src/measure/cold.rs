@@ -35,11 +35,12 @@ pub fn pair_value(
     }
 }
 
-/// The value of a power kind (`Kind::is_power`) of a voltage and a current: `unit` = the unit
-/// of their product, `meas` = the channels' updates with its mean over the same record. Apparent = RMS of CH1 x RMS of
-/// CH2; the power factor = mean of the product / that, where V/div and probe factors cancel. None =
-/// a channel off, clipped or without a full period (a DC or flat input), a clipped product, a PEAK
-/// record (`math_value`), no product, or not a power kind.
+/// The value of a power kind (`Kind::is_power`) of a voltage and a current: `unit` = the unit of
+/// their product, `meas` = the channels' updates with the mean of the product
+/// (`Update::math_mean`). Apparent = RMS of CH1 x RMS of CH2; the power factor = mean of the
+/// product / that, where V/div and probe factors cancel. None = a channel off, clipped or without
+/// a full period (a DC or flat input), a clipped product, a PEAK record (`math_value`), no
+/// product, or not a power kind.
 // Use: once per measured run and readout refresh.
 #[inline(never)]
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size

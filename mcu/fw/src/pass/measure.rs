@@ -111,8 +111,8 @@ fn bode_tick(
 }
 
 /// The measure tick's new values: `meas_last` from the newest loop take and the stats snap;
-/// `Fresh::No` = no new take (autoset / self-cal count the others). Own frame: the latest-take copy stays out of
-/// pass_measure's.
+/// `Fresh::No` = no new take (autoset / self-cal count the others). Own frame: the latest-take copy
+/// stays out of pass_measure's.
 #[inline(never)]
 fn pass_measure_update(
     fpga: &mut impl fpgamap::Bus,

@@ -382,15 +382,7 @@ fn measurement_items_answer_in_si_units() {
         fall: sums(6),
         no_period: None,
     };
-    let upd = |levels| {
-        Some(Update {
-            levels,
-            timing: Some(t),
-            run_mean: None,
-            math_mean: None,
-            stats: StatsRaw::default(),
-        })
-    };
+    let upd = |levels| Update::of(Some(levels), Some(t), None, StatsRaw::default());
     // CH2 half the amplitude of CH1 at 90 degrees ahead (re, im of the 10 kHz bin)
     let bin = |re, im| Some(Bin { re, im, step });
     let num = |b: &mut Bench, q: &str| -> f64 {
