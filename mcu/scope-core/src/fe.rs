@@ -167,7 +167,7 @@ pub enum HalfKind {
     Probe,
     /// Both groups gain +1.0, no trims: the mean of the record is half the sum of the two pads
     /// (with `Probe` taken at the same level the means of each half follow: own = sum +
-    /// difference, other = sum - difference; `SelfCal::sweep`).
+    /// difference, other = sum - difference; `half_gain`).
     Sum,
     /// Own group gain +1.0, other group -SKEW_WORD / 1024, no trims: a signal leaves own - 0.9
     /// other, which has one sign for every accepted mismatch, so it tells which half is the
