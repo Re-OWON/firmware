@@ -351,8 +351,7 @@ impl Harness {
                 SelfcalCmd::PhaseSet(_)
                 | SelfcalCmd::Set { .. }
                 | SelfcalCmd::PhaseScan
-                | SelfcalCmd::HalfGain { .. }
-                | SelfcalCmd::HalfTrim { .. },
+                | SelfcalCmd::HalfGain { .. },
             )
             | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::Fft(_) | KeyCmd::FftView(_))
             | Action::TakeRun(console::TakeRunCmd::Depth(_))
@@ -1295,12 +1294,6 @@ mod tests {
     #[test]
     fn fwhost_console_scal_gain_shows_the_page_before_a_scan() {
         console_start_shows_the_page("SCAL GAIN 1");
-    }
-
-    #[cfg(feature = "debug-cmds")]
-    #[test]
-    fn fwhost_console_scal_trim_shows_the_page_before_a_scan() {
-        console_start_shows_the_page("SCAL TRIM 1");
     }
 
     #[cfg(feature = "debug-cmds")]

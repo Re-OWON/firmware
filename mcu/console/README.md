@@ -112,7 +112,6 @@ Builds with `debug-cmds` only:
 | `SCAL? <ch> <LO\|HI\|BW\|AD\|MI>` | the correction in force over the ranges: end points, 20 MHz limit, ADC halves, mean per code | `%SCALC` `selfcal.rs` `end_codes` |
 | `SCAL SET <ch> <range> <LO\|HI\|BW\|MI> <code>` | one cell of the correction in force, in RAM only | `%SCALSET` `selfcal.rs` `set` |
 | `SCAL GAIN <ch>` | gain ratio of the ADC halves from the own generator (sine 1.003 MHz, output on); called again until the result, which is stored | `%SCALGAIN` `selfcal.rs` `gain`, or `ERR SCAL GAIN: <why>` |
-| `SCAL TRIM <ch>` | offset trim of the ADC halves; called again until the result, which is stored | `%SCALTRIM` `selfcal.rs` `trim` |
 | `FE?` | words of the last front-end write | `%FE` `selfcal.rs` `fe` |
 | `PHASE?` | capture phase, how it was chosen, last scan | `%PHASE` `selfcal.rs` `phase` |
 | `PHASE SCAN` | scans again, then restarts the acquisition; a clean result is stored; refused while a held record would be lost | the `PHASE?` line, `%PHERR` `PHASE ERR <why>`, or `ERR PHASE SCAN <why>` (nothing done) |

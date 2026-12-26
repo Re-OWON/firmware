@@ -1540,45 +1540,6 @@ fn half_gain_replaces_the_gain_of_a_measured_match_only() {
     assert_eq!((s.half_gain, s.selfcal), ([16_094, 0], Some(scope_core::selfcal::ZERO)));
 }
 
-/// The console `SCAL TRIM`: the offset trim of one channel's halves replaces the stored one; gain of the halves, the other
-/// channel and every cell stay, and it is still there after a reload from the store. No stored correction or none with a match
-/// of the halves (gain 0) = nothing changes.
-#[test]
-fn half_trim_replaces_the_trim_of_one_channel_only() {
-    use scope_core::fe::HalfMatch;
-    let mut run = scope_core::selfcal::ZERO;
-    run.ends = [[[3, -2]; scope_core::fe::RANGES], [[-4, 5]; scope_core::fe::RANGES]];
-    run.bw_on = [[1; scope_core::fe::RANGES]; 2];
-    run.mid = [[2; scope_core::fe::RANGES]; 2];
-    run.halves = [HalfMatch::measured(16_140, 2), HalfMatch::measured(16_550, -3)];
-    let mut m = drive();
-    let mut buf = [0u8; SECTOR];
-    let (mut st, _) = open_(&mut m, &mut buf, true).unwrap();
-    let mut s = saved(1);
-    assert!(!s.set_half_trim(1, -2), "no stored correction");
-    assert_eq!(s, saved(1));
-    s.set_selfcal(run, Some(ON));
-    s.half_gain = [16_094, 16_063];
-    s.set_selfcal(run, Some(ON)); // the signal gains in the stored correction
-    let before = s.selfcal.unwrap();
-    assert!(s.set_half_trim(1, -2));
-    let mut want = before;
-    want.halves[1] = want.halves[1].with_trim(-2);
-    assert_eq!(s.selfcal, Some(want));
-    assert_eq!(
-        (want.halves[1].gain(), want.halves[0], want.ends, want.mid, want.bw_on),
-        (16_063, before.halves[0], before.ends, before.mid, before.bw_on)
-    );
-    assert_eq!(s.half_gain, [16_094, 16_063]);
-    assert!(st.save(&mut m, &mut buf, &DEF, &s, &SlotOp::Keep).unwrap());
-    let (_, l) = open_(&mut m, &mut buf, false).unwrap();
-    assert_eq!(l.unwrap().selfcal, Some(want), "the trim survives a reload");
-    let mut none = saved(1);
-    none.set_selfcal(scope_core::selfcal::ZERO, None);
-    assert!(!none.set_half_trim(0, 3), "no match of the halves");
-    assert_eq!(none.selfcal, Some(scope_core::selfcal::ZERO));
-}
-
 /// A correction of arithmetic revision 1 (its gain of the halves from two points) loads with that gain, is applied and
 /// asks for a new Self-cal; the stored signal gain stays "not measured".
 #[test]

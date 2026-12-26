@@ -23,13 +23,11 @@ pub use correction::{
     CORR_MAX_CODES, Cell, CellAt, CellRefusal, Correction, ZERO, corr_limit_codes, corrected,
     end_codes, with_cell,
 };
+pub use halves::HalfReading;
 use halves::HalfSums;
 pub(crate) use halves::half_setup;
-#[cfg(any(test, feature = "debug-cmds"))]
-use halves::sat32;
 #[cfg(test)]
 use halves::{HALF_WEIGHTS, half_weight};
-pub use halves::{HalfReading, Probe, SweepPoint, SweepStep};
 pub use measure::{Acc, Fail, Sample, Trace};
 
 mod cold;
@@ -44,25 +42,19 @@ pub const ARITH_REV: u16 = 2;
 /// end, the centre (20 MHz
 /// limit off) and the bw_on cell.
 pub const POINTS: u8 = 4;
-/// The sweep of the ADC halves (`SelfCal::sweep`): SWEEP_POINTS positions from SWEEP_FIRST px in steps of SWEEP_STEP px
-/// (-70 to +70 px, the trace's height; HALF_TRIG_CODE keeps the trigger level at one code whatever the position).
-pub const SWEEP_POINTS: u8 = 29;
+/// The positions of the halves steps lie on a grid from SWEEP_FIRST px in steps of SWEEP_STEP px (-70 to +70 px, the
+/// trace's height; HALF_TRIG_CODE keeps the trigger level at one code whatever the position).
 const SWEEP_FIRST: i32 = -70;
 const SWEEP_STEP: i32 = 5;
 
-/// iter[1] of a sweep: the record with the probe words is due, or the one with the sum words (0 = no sweep).
-#[cfg(any(test, feature = "debug-cmds"))]
-const SWEEP_DIFF: u8 = 1;
-const SWEEP_SUM: u8 = 2;
-
-/// The trace position (pixels) of sweep position `idx`.
+/// The trace position (pixels) of grid position `idx`.
 pub fn sweep_pos(idx: u8) -> i32 {
     SWEEP_FIRST + SWEEP_STEP * i32::from(idx)
 }
 
 /// Steps of the ADC halves after the last range, as points POINTS..: CH1 alone, then CH2 alone, HALF_SPOTS positions each.
 pub const HALF_POINTS: u8 = 2;
-/// Positions of a halves step: those of the sweep from HALF_FIRST_IDX (-60 px) to +60 px. A sine of 62 pad codes does not
+/// Positions of a halves step: those of the grid from HALF_FIRST_IDX (-60 px) to +60 px. A sine of 62 pad codes does not
 /// reach the outer ones, their weight is 0.
 pub const HALF_SPOTS: u8 = 25;
 const HALF_FIRST_IDX: u8 = 2;
@@ -75,7 +67,6 @@ pub const PROGRESS_TOTAL: u16 = RANGE_STEPS + (HALF_POINTS * HALF_SPOTS) as u16;
 pub const HALF_RANGE: u8 = 10;
 /// Largest accepted mismatch of the halves: gain (1/16384) and trim (codes). More is a fault, not a mismatch.
 pub(crate) const HALF_GAIN_MAX: i64 = HalfMatch::ONE as i64 / 10;
-/// (`SCAL TRIM` applies the same limit to a probe's reading.)
 pub const HALF_TRIM_MAX: i64 = 16;
 /// A step of a Self-cal run in run order: the four points of each range, then the ADC halves of CH1
 /// alone and of CH2
@@ -236,23 +227,14 @@ struct Reading {
     err_mc: i64,
 }
 
-/// What the steps work on, and what only that keeps. The layout sets the size of `main`'s frame:
-/// `done` leaves room for the tag.
+/// What the steps work on, and what only that keeps.
 #[derive(Clone, Copy, Debug)]
-enum Job {
-    SelfCal {
-        /// Channel finished at this end point (not re-judged by later steps of the other channel).
-        done: [bool; 2],
-        /// Per channel the deviation (milli-codes) this range's points 0..=MID_POINT were left with
-        /// (`bw_target_mc`).
-        left_mc: [[i16; 3]; 2],
-    },
-    /// A probe or sweep, which gives the correction in force its halves back (`probe_back`).
-    #[cfg_attr(
-        not(any(test, feature = "debug-cmds")),
-        expect(dead_code, reason = "debug-cmds off: only the console probe and sweep build it")
-    )]
-    Probe { halves_before: [HalfMatch; 2] },
+struct Job {
+    /// Channel finished at this end point (not re-judged by later steps of the other channel).
+    done: [bool; 2],
+    /// Per channel the deviation (milli-codes) this range's points 0..=MID_POINT were left with
+    /// (`bw_target_mc`).
+    left_mc: [[i16; 3]; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -298,7 +280,7 @@ impl SelfCal {
             iter: [0; 2],
             below: [None; 2],
             above: [None; 2],
-            job: Job::SelfCal { done: [false; 2], left_mc: [[0; 3]; 2] },
+            job: Job { done: [false; 2], left_mc: [[0; 3]; 2] },
             corr: ZERO,
             trace: [None; TRACE_LEN],
             trace_next: 0,
@@ -362,33 +344,25 @@ impl SelfCal {
         if self.relay_switched() { RELAY_SETTLE_MS + first } else { first }
     }
 
-    /// The channels finished at this end point; a probe has no end point to work on.
+    /// The channels finished at this end point.
     fn done(&self) -> [bool; 2] {
-        match self.job {
-            Job::SelfCal { done, .. } => done,
-            Job::Probe { .. } => [true; 2],
-        }
+        self.job.done
     }
 
     /// The first step at an end point (no correction applied there yet).
     fn first_at_point(&self) -> bool {
         if self.point.is_half() {
-            return self.iter[0] == 0 && self.iter[1] != SWEEP_SUM;
+            return self.iter[0] == 0;
         }
         self.iter == [0, 0] && self.done() == [false; 2]
     }
 
     /// This step switches the attenuator relay (fe::RANGE_BITS atten, register 0x2A): the first step of end point 0
     /// of a range whose relay state differs from the range before (in the run 8 -> 9), and the first step of the
-    /// run (RANGE_MIN: the user's setup before it, unknown here, may have had the relay on), so
-    /// also of a probe.
+    /// run (RANGE_MIN: the user's setup before it, unknown here, may have had the relay on).
     /// Derived from the iteration state, no own field (SelfCal's layout sets main's frame, see
     /// Reading).
     fn relay_switched(&self) -> bool {
-        #[cfg(any(test, feature = "debug-cmds"))]
-        if self.is_probe() {
-            return self.first_at_point();
-        }
         let atten = |r: u8| crate::fe::RANGE_BITS[r as usize].atten;
         self.first_at_point()
             && self.point == Point::Lo
@@ -420,20 +394,16 @@ impl SelfCal {
         usize::from(self.point == Point::HalfCh2)
     }
 
-    /// The position index of a halves step (Self-cal, probe: 0..HALF_SPOTS) or of a sweep (0..SWEEP_POINTS). It is kept in
+    /// The position index of a halves step (0..HALF_SPOTS). It is kept in
     /// iter[0]; the sums of a halves step are kept in `below` and `above` (`half_sums`): no fields of their own (SelfCal's
     /// layout sets main's frame, see Reading). A new point starts with all of them clear.
     fn half_spot(&self) -> u8 {
         self.iter[0]
     }
 
-    /// The trace position (pixels) of the current halves or sweep step.
+    /// The trace position (pixels) of the current halves step.
     fn half_pos(&self) -> i32 {
-        #[cfg(any(test, feature = "debug-cmds"))]
-        let first = if self.is_sweep() { 0 } else { HALF_FIRST_IDX };
-        #[cfg(not(any(test, feature = "debug-cmds")))]
-        let first = HALF_FIRST_IDX;
-        sweep_pos(self.half_spot() + first)
+        sweep_pos(self.half_spot() + HALF_FIRST_IDX)
     }
 
     fn half_sums(&self) -> HalfSums {
@@ -515,119 +485,7 @@ impl SelfCal {
         sums.reading(i64::from(master.gain[c][self.range as usize])).ok_or(Fail::Range).map(Some)
     }
 
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// A probe run (console `SCAL HALF?`): the halves step of channel `ch` at `range` on the correction in force
-    /// `corr` (its halves replaced by `HalfMatch::Probe`, as in the run). `probe_step` ends it after the last position.
-    /// `ch` is 0 or 1 and `range` a row of `Cal::gain`: the command's parser refuses others
-    /// (`probe_step` would panic).
-    pub fn probe(corr: &Correction, ch: u8, range: u8) -> SelfCal {
-        let mut p = SelfCal::new();
-        p.range = range;
-        p.point = if ch == 0 { Point::HalfCh1 } else { Point::HalfCh2 };
-        p.corr = *corr;
-        p.corr.halves = [HalfMatch::Probe; 2];
-        p.job = Job::Probe { halves_before: corr.halves };
-        p
-    }
-
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// A probe run (`probe`), not a Self-cal.
-    pub fn is_probe(&self) -> bool {
-        matches!(self.job, Job::Probe { .. })
-    }
-
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// A probe's channel (0-based).
-    pub fn probe_channel(&self) -> u8 {
-        self.half_channel() as u8
-    }
-
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// The correction in force before a probe: `current()` with the halves it had. None for a Self-cal.
-    pub fn probe_back(&self) -> Option<Correction> {
-        match self.job {
-            Job::Probe { halves_before } => Some(Correction { halves: halves_before, ..self.corr }),
-            Job::SelfCal { .. } => None,
-        }
-    }
-
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// One step of a probe run (nothing is traced or stored): Again before the last position, the measured values
-    /// after it, or the failure. Out-of-limit gain and trim are returned as measured.
-    pub fn probe_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Probe {
-        let c = self.half_channel();
-        match self.half_measure(master, c, m[c]) {
-            Err(f) => Probe::Failed(f),
-            Ok(Some(h)) => Probe::Done(h),
-            Ok(None) => Probe::Again,
-        }
-    }
-
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// A sweep (console `SCAL HALF? <ch> <range> SWEEP`): channel `ch` alone at `range`, SWEEP_POINTS positions, nothing
-    /// stored. A probe (`is_probe`) whose `iter` is its state: iter[0] = the position,
-    /// iter[1] = 1 while the record with the probe words (`HalfMatch::Probe`: own - other) is due, 2 while the one with
-    /// the sum words (`HalfMatch::Sum`: own + other) is due. The first record's mean is kept in `below`.
-    /// `ch` and `range` as for `probe`.
-    pub fn sweep(corr: &Correction, ch: u8, range: u8) -> SelfCal {
-        let mut p = SelfCal::probe(corr, ch, range);
-        p.iter = [0, SWEEP_DIFF];
-        p
-    }
-
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// A sweep, not a `probe`.
-    pub fn is_sweep(&self) -> bool {
-        self.is_probe() && self.iter[1] != 0
-    }
-
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// One step of a sweep: Again after the first record of a position; after the second (or a failed record) the
-    /// position's means or its failure, returned and not kept (the sweep stands at the next position then: apply
-    /// `setup()` with `corrected(master, &current())`; a caller that hands the result on later keeps it itself). A flat record has no more spread than the
-    /// swing of the pad levels (2 x |pos| codes at the probe words) plus 2 x FLAT_CODES (the noise of both halves is in the record).
-    pub fn sweep_step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> SweepStep {
-        let (c, idx) = (self.half_channel(), self.iter[0]);
-        let first = self.iter[1] == SWEEP_DIFF;
-        let r = self.sweep_read(master, c, m[c]);
-        match r {
-            Err(f) => self.sweep_fail(f),
-            Ok(mc) if first => {
-                self.below[c] = Some(Reading { corr: 0, err_mc: mc });
-                self.iter[1] = SWEEP_SUM;
-                self.corr.halves = [HalfMatch::Sum; 2];
-                SweepStep::Again
-            }
-            Ok(sum) => {
-                let diff = self.below[c].map_or(0, |r| r.err_mc);
-                // the means are D = (own - other) / 2 (probe words) and S = (own + other) / 2 (sum words)
-                let (own, other) = (sat32(sum + diff), sat32(sum - diff));
-                let (even_mc, odd_mc) = if c == 0 { (own, other) } else { (other, own) };
-                self.sweep_next();
-                SweepStep::Point(SweepPoint { idx, even_mc, odd_mc })
-            }
-        }
-    }
-
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// The position is done: the first record's mean is dropped and the sweep stands at the next position, with the
-    /// probe words.
-    fn sweep_next(&mut self) {
-        let c = self.half_channel();
-        self.iter = [self.iter[0] + 1, SWEEP_DIFF];
-        self.corr.halves = [HalfMatch::Probe; 2];
-        self.below[c] = None;
-    }
-
-    #[cfg(any(test, feature = "debug-cmds"))]
-    /// The position fails with `f` (no usable record): the next position is due.
-    pub fn sweep_fail(&mut self, f: Fail) -> SweepStep {
-        let idx = self.iter[0];
-        self.sweep_next();
-        SweepStep::Failed(idx, f)
-    }
-
-    /// The record's mean (milli-codes) of a halves or sweep step, or why it is no flat level.
+    /// The record's mean (milli-codes) of a halves step, or why it is no flat level.
     fn sweep_read(&self, master: &Cal, c: usize, m: Option<Sample>) -> Result<i64, Fail> {
         let s = m.ok_or(Fail::NoData)?;
         let g = i64::from(master.gain[c][self.range as usize]);
@@ -641,11 +499,9 @@ impl SelfCal {
 
     /// Channel `c` is done at this point, its cell leaving the deviation `err_mc`.
     fn finish(&mut self, c: usize, err_mc: i64) {
-        if let Job::SelfCal { done, left_mc } = &mut self.job {
-            done[c] = true;
-            if let Some(left) = left_mc[c].get_mut(usize::from(self.point.number())) {
-                *left = err_mc.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16;
-            }
+        self.job.done[c] = true;
+        if let Some(left) = self.job.left_mc[c].get_mut(usize::from(self.point.number())) {
+            *left = err_mc.clamp(i64::from(i16::MIN), i64::from(i16::MAX)) as i16;
         }
     }
 
@@ -662,12 +518,8 @@ impl SelfCal {
         }
         // Error vs the GND marker (BW_POINT: vs its target) in milli-codes; 1 code of trace = span / (2 POS_SPAN) DAC codes.
         let pos = i64::from(self.point.pos());
-        let target = match self.job {
-            Job::SelfCal { left_mc, .. } if self.point == Point::Bw => {
-                bw_target_mc(left_mc[c], span)
-            }
-            _ => 0,
-        };
+        let target =
+            if self.point == Point::Bw { bw_target_mc(self.job.left_mc[c], span) } else { 0 };
         let err = i64::from(s.mean_milli_code) - pos * 1000 - target;
         let model_delta = div_round(-err * i64::from(span), 2 * i64::from(POS_SPAN) * 1000);
         let cur = i64::from(self.corr.cell(c, r, p));
@@ -827,13 +679,6 @@ mod tests {
         let mut done = SelfCal { range: 9, ..SelfCal::new() };
         done.finish(0, 0);
         assert_eq!(done.settle_ms(), 400);
-        // a probe starts from the user's range, which may have had the relay the other way
-        for ch in 0..2 {
-            let mut probe = SelfCal::probe(&ZERO, ch, HALF_RANGE);
-            assert_eq!(probe.settle_ms(), 3650, "ch {ch}: a probe's first step");
-            probe.iter = [1, 0];
-            assert_eq!(probe.settle_ms(), 400, "ch {ch}: its next step");
-        }
     }
 
     /// The relay settle wait: on the first step of the run and of range 9 end point 0 (relay 0 -> 1), on no other step.
@@ -1089,7 +934,6 @@ mod tests {
         assert_eq!(sc.step(master, [flat(0), flat(0)]), Progress::Again);
         for n in 0.. {
             let s = sc.setup();
-            assert!(!sc.is_probe());
             assert_eq!(sc.progress().0, RANGE_STEPS + n);
             assert_eq!(s.ch[n as usize / 25].pos, -60 + 5 * (i32::from(n) % 25));
             assert_eq!(
@@ -1278,186 +1122,6 @@ mod tests {
         let s = Sample { mean_milli_code: 0, p2p: 200, top: 100, base: -100 };
         assert_eq!({ sc }.step(&master, [None, Some(s)]), Progress::Failed(Fail::Signal, 1));
         assert_eq!({ sc }.step(&master, [Some(s), None]), Progress::Failed(Fail::NoData, 1));
-    }
-
-    /// The probe run of channel `ch` at `range`: its setup is the halves step's at that range, its result the run's own
-    /// gain and trim (unlimited), the Correction it started with is neither changed nor part of the result.
-    fn probe_run(
-        master: &Cal,
-        corr: &Correction,
-        ch: u8,
-        range: u8,
-        d: &Diff,
-        seed: &mut u64,
-    ) -> (Probe, SelfCal) {
-        let mut sc = SelfCal::probe(corr, ch, range);
-        assert!(sc.is_probe() && sc.probe_channel() == ch);
-        assert_eq!(sc.probe_back(), Some(*corr));
-        for n in 0..HALF_SPOTS {
-            let s = sc.setup();
-            assert_eq!(
-                (s.trig_source as u8, s.ch[ch as usize].range, s.ch[1 - ch as usize].on),
-                (ch, range, false)
-            );
-            assert_eq!(s.ch[ch as usize].pos, -60 + 5 * i32::from(n));
-            let mut m = [None; 2];
-            m[ch as usize] =
-                Some(idle_record(&corrected(master, sc.current(), s.bw_limit), &s, d, seed).1);
-            match sc.probe_step(master, m) {
-                Probe::Again => assert!(n < HALF_SPOTS - 1),
-                p => {
-                    assert_eq!(n, HALF_SPOTS - 1);
-                    return (p, sc);
-                }
-            }
-        }
-        unreachable!()
-    }
-
-    #[test]
-    fn probe_measures_one_channel_at_the_asked_range_and_changes_nothing() {
-        let master = unit_like_master();
-        let mut stored = ZERO;
-        stored.ends = [[[3, -2]; RANGES], [[-4, 5]; RANGES]];
-        stored.bw_on = [[1; RANGES]; 2];
-        stored.mid = [[2; RANGES]; 2];
-        stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
-        let Progress::Done(run) = halves_run(&master, &line(1.018, -1.7), &mut 7) else { panic!() };
-        let run_halves = run.halves;
-        for range in [4, 9, 10, 13] {
-            for ch in 0..2u8 {
-                let before = stored;
-                let (p, sc) = probe_run(&master, &stored, ch, range, &line(1.018, -1.7), &mut 7);
-                let Probe::Done(h) = p else { panic!("range {range} ch {ch}: {p:?}") };
-                // the full run's own result (same board, flat master gains: any range) for this channel
-                let want = run_halves[ch as usize];
-                assert!(
-                    (h.gain - i32::from(want.gain())).abs() <= 30
-                        && (h.trim - i32::from(want.trim())).abs() <= 1,
-                    "range {range} ch {ch}: {h:?} run {want:?}"
-                );
-                assert_eq!(stored, before);
-                let mut want = stored;
-                want.halves = [HalfMatch::Probe; 2]; // only the halves are replaced, as in the run
-                assert_eq!(*sc.current(), want);
-            }
-        }
-        // out of the run's limits: printed as measured, not a failure (the run fails Range here)
-        let (p, _) = probe_run(&master, &ZERO, 0, 10, &line(0.85, 0.0), &mut 3);
-        let Probe::Done(h) = p else { panic!("{p:?}") };
-        assert!((h.gain - HalfMatch::ONE).abs() > HALF_GAIN_MAX as i32, "{h:?}");
-        // the faults of the run
-        let sc = SelfCal::probe(&ZERO, 1, 10);
-        let s = Sample { mean_milli_code: 0, p2p: 200, top: 100, base: -100 };
-        assert_eq!({ sc }.probe_step(&master, [None, Some(s)]), Probe::Failed(Fail::Signal));
-        assert_eq!({ sc }.probe_step(&master, [Some(s), None]), Probe::Failed(Fail::NoData));
-    }
-
-    /// The sweep of channel `ch` at `range`: SWEEP_POINTS positions, two records each (probe words, then sum words), every
-    /// position taken at once; the points as the sweep reports them.
-    fn sweep_run(
-        master: &Cal,
-        corr: &Correction,
-        ch: u8,
-        range: u8,
-        d: &Diff,
-        seed: &mut u64,
-    ) -> (Vec<SweepStep>, SelfCal) {
-        let mut sc = SelfCal::sweep(corr, ch, range);
-        assert!(sc.is_probe() && sc.is_sweep() && sc.probe_channel() == ch);
-        assert_eq!(sc.probe_back(), Some(*corr));
-        let mut out = vec![];
-        for idx in 0..SWEEP_POINTS {
-            for rec in 0..2 {
-                let s = sc.setup();
-                assert_eq!(
-                    (s.trig_source as u8, s.ch[ch as usize].range, s.ch[1 - ch as usize].on),
-                    (ch, range, false)
-                );
-                assert_eq!(s.ch[ch as usize].pos, -70 + 5 * i32::from(idx));
-                assert_eq!(
-                    sc.current().halves,
-                    [if rec == 0 { HalfMatch::Probe } else { HalfMatch::Sum }; 2]
-                );
-                let mut m = [None; 2];
-                m[ch as usize] =
-                    Some(idle_record(&corrected(master, sc.current(), s.bw_limit), &s, d, seed).1);
-                match sc.sweep_step(master, m) {
-                    SweepStep::Again => assert_eq!(rec, 0),
-                    p => {
-                        assert_eq!(rec, 1, "ch {ch} range {range} idx {idx}: {p:?} on {m:?}");
-                        assert!(matches!(p, SweepStep::Point(q) if q.idx == idx), "{p:?}");
-                        out.push(p);
-                    }
-                }
-            }
-        }
-        (out, sc)
-    }
-
-    /// A planted difference of the halves (B = 1.018 A - 1.7 codes) comes out as odd - even with its sign at every
-    /// position, whichever channel is on alone; the Correction in force is not changed and every Self-cal cell stays.
-    #[test]
-    fn sweep_prints_the_planted_difference_and_changes_nothing() {
-        let master = unit_like_master();
-        let mut stored = ZERO;
-        stored.ends = [[[3, -2]; RANGES], [[-4, 5]; RANGES]];
-        stored.bw_on = [[1; RANGES]; 2];
-        stored.mid = [[2; RANGES]; 2];
-        stored.halves = [HalfMatch::measured(16000, 3), HalfMatch::measured(16500, -2)];
-        for (ch, range) in [(0u8, 10u8), (1, 10), (0, 9)] {
-            let before = stored;
-            let (pts, sc) = sweep_run(&master, &stored, ch, range, &line(1.018, -1.7), &mut 5);
-            assert_eq!(stored, before);
-            assert_eq!(sc.probe_back(), Some(stored));
-            assert_eq!(pts.len(), SWEEP_POINTS as usize);
-            for (i, p) in pts.iter().enumerate() {
-                let SweepStep::Point(p) = p else { panic!("{ch} {range} {i}: {p:?}") };
-                assert_eq!(p.idx as usize, i);
-                let (even, odd) = (f64::from(p.even_mc) / 1000.0, f64::from(p.odd_mc) / 1000.0);
-                let pad = f64::from(-70 + 5 * i as i32) * 1024.0
-                    / f64::from(master.gain[ch as usize][range as usize]);
-                let a = if ch == 0 { pad } else { (pad + 1.7) / 1.018 }; // half A at that level
-                assert!(
-                    (even - a).abs() < 2.0, // the offset DAC step and the ADC rounding
-                    "{ch} {range} {i}: even {even} want {a}"
-                );
-                let diff = odd - even;
-                let want = 0.018 * even - 1.7;
-                assert!((diff - want).abs() < 0.2, "{ch} {range} {i}: B - A {diff} want {want}");
-            }
-            let diff = |i: usize| match pts[i] {
-                SweepStep::Point(p) => f64::from(p.odd_mc - p.even_mc) / 1000.0,
-                _ => unreachable!(),
-            };
-            assert!(
-                diff(0) < -2.5 && diff(14) < -1.4 && diff(14) > -2.0 && diff(28) > -0.7,
-                "negative, rising with the level: {} {} {}",
-                diff(0),
-                diff(14),
-                diff(28)
-            );
-        }
-    }
-
-    /// A position without a flat signal prints its own reason and the sweep goes on at the next one.
-    #[test]
-    fn sweep_fails_a_position_and_goes_on() {
-        let master = unit_like_master();
-        let mut sc = SelfCal::sweep(&ZERO, 0, 10);
-        let loud = Sample { mean_milli_code: 0, p2p: 250, top: 120, base: -120 };
-        assert_eq!(sc.sweep_step(&master, [Some(loud), None]), SweepStep::Failed(0, Fail::Signal));
-        assert_eq!((sc.setup().ch[0].pos, sc.current().halves), (-65, [HalfMatch::Probe; 2]));
-        assert_eq!(sc.sweep_step(&master, [None, None]), SweepStep::Failed(1, Fail::NoData));
-        // the first record fine, the second one loud: the position fails, the next one starts with the probe words
-        assert_eq!(sc.sweep_step(&master, [flat(-3000), None]), SweepStep::Again);
-        assert_eq!(sc.current().halves, [HalfMatch::Sum; 2]);
-        assert_eq!(sc.sweep_step(&master, [Some(loud), None]), SweepStep::Failed(2, Fail::Signal));
-        assert_eq!((sc.setup().ch[0].pos, sc.current().halves), (-55, [HalfMatch::Probe; 2]));
-        // at the centre (idx 14) a flat record has 2 x FLAT_CODES of room only
-        sc.iter = [14, 1];
-        let wide = Sample { p2p: 40, ..flat(0).unwrap() };
-        assert_eq!(sc.sweep_step(&master, [Some(wide), None]), SweepStep::Failed(14, Fail::Signal));
     }
 
     /// `corrected` adds a channel's bw_on cell to both ends of each range only while that channel's 20 MHz
@@ -2401,26 +2065,6 @@ mod tests {
         {
             assert_eq!(tolerance_mc(span), mc, "span {span}");
         }
-    }
-
-    /// A probe gives back the halves it replaced, whatever they were; a Self-cal has none.
-    #[test]
-    fn probe_gives_back_any_halves() {
-        let h = HalfMatch::measured;
-        for halves in [
-            [HalfMatch::Probe; 2],
-            [h(0, 0); 2],
-            [h(i16::MIN, i16::MAX), h(i16::MAX, i16::MIN)],
-            [h(16_089, 2), h(16_679, -2)],
-        ] {
-            let stored = Correction { halves, ..ZERO };
-            for sc in [SelfCal::probe(&stored, 1, 9), SelfCal::sweep(&stored, 0, 3)] {
-                assert!(sc.is_probe());
-                assert_eq!(sc.current().halves, [HalfMatch::Probe; 2]);
-                assert_eq!(sc.probe_back(), Some(stored));
-            }
-        }
-        assert_eq!((SelfCal::new().is_probe(), SelfCal::new().probe_back()), (false, None));
     }
 
     /// The bw_on target: the middle of the three deviations goes to 0, so ends left on one side of their markers pull the

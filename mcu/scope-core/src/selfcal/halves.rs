@@ -1,4 +1,4 @@
-//! The ADC-halves match of a Self-cal: the weighted sums of a sweep, its readings and steps, and
+//! The ADC-halves match of a Self-cal: the weighted sums of the positions, its readings, and
 //! the setup the halves are measured with.
 
 use crate::acq::Sweep;
@@ -7,7 +7,7 @@ use crate::fe::{Channel, Coupling, HalfMatch};
 use crate::num::div_round;
 use crate::setup::Setup;
 
-use super::{Fail, HALF_FIRST_IDX, HALF_SPOTS, SWEEP_STEP, sweep_pos};
+use super::{HALF_FIRST_IDX, HALF_SPOTS, SWEEP_STEP, sweep_pos};
 
 /// Weight (Q15 format) of the position |pos| = 5 px x index: the part of its period a sine of 62
 /// pad codes spends within half a step of that level, (asin((x + h/2) / 62) - asin((x - h/2) / 62))
@@ -46,7 +46,7 @@ pub(crate) fn half_setup(c: usize, range: u8, pos: i32) -> Setup {
     s
 }
 
-/// A probe run's measured values (`SelfCal::probe_step`), unlimited: the weighted mean of other -
+/// A halves step's values (`SelfCal::half_measure`), unlimited: the weighted mean of other -
 /// own (milli-codes at the pads), the gain word from its slope (1/16384 of the own half,
 /// `HalfMatch::ONE`) and the trim (codes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,30 +98,4 @@ impl HalfSums {
 
 pub(super) fn half_weight(pos: i32) -> i64 {
     i64::from(HALF_WEIGHTS[(pos.abs() / SWEEP_STEP) as usize])
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Probe {
-    Again,
-    Done(HalfReading),
-    Failed(Fail),
-}
-
-/// One position of a sweep (`SelfCal::sweep_step`): the mean of the even and of the odd samples of
-/// the record (the ADC halves A and B, sample 0 = A in a forced record) in milli-codes of the pad
-/// level, before any gain or trim.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SweepPoint {
-    pub idx: u8,
-    pub even_mc: i32,
-    pub odd_mc: i32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SweepStep {
-    Again,
-    /// The position is measured (the sweep stands at the next one) ...
-    Point(SweepPoint),
-    /// ... or has no usable record: its index and why (the sweep goes on at the next one).
-    Failed(u8, Fail),
 }

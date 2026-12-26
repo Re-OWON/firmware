@@ -14,15 +14,9 @@ use scope_core::gen_settings::Kind;
 #[cfg(feature = "debug-cmds")]
 use scope_core::half_gain::{GainFail, GainRun, GainStep, HalfGain, TONE_UHZ};
 use scope_core::selfcal::{AVG_UPDATES, Acc, Correction, Fail, Progress, Sample, SelfCal, ZERO};
-pub use scope_core::selfcal::{HALF_RANGE, HALF_TRIM_MAX};
-#[cfg(feature = "debug-cmds")]
-use scope_core::selfcal::{HalfReading, Probe, SweepPoint, SweepStep};
 use ui::selfcal_note::SelfCalNote;
 
 mod cold;
-
-#[cfg(feature = "debug-cmds")]
-mod sweep;
 
 /// A Self-cal: the model, the ms from which measure updates count and their average. It stays in
 /// place when it ends (`ended`), for the console's SCAL?.
@@ -34,10 +28,6 @@ pub struct SelfCalRun {
     pub(crate) acc: Acc,
     /// The averaged samples of the last step (console SCAL?).
     pub(crate) last_m: [Option<Sample>; 2],
-    #[cfg(feature = "debug-cmds")]
-    /// A sweep position that is done and not yet read by the console (`half_sweep`); the next one
-    /// is then due. `Again` = none (the step type itself: no conversion in the cold step).
-    pub(crate) sweep_done: SweepStep,
     /// How it ended, None while it runs.
     ended: Option<SelfCalEnd>,
 }
@@ -47,72 +37,6 @@ pub struct SelfCalRun {
 struct SelfCalEnd {
     /// The failing channel (0-based).
     fail_ch: Option<u8>,
-}
-
-/// How long a sweep position waits for the console to read it (`SCAL HALF? .. SWEEP` is polled every few 100 ms).
-#[cfg(feature = "debug-cmds")]
-const SWEEP_READ_MS: u32 = 10_000;
-
-#[cfg(feature = "debug-cmds")]
-/// One position of a halves sweep as the console gets it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SweepEvent {
-    /// The means of the even and of the odd samples (milli-codes).
-    Point(SweepPoint),
-    /// No flat signal there (position index, why).
-    Failed(u8, Fail),
-}
-
-#[cfg(feature = "debug-cmds")]
-impl SweepEvent {
-    fn of(s: SweepStep) -> Option<SweepEvent> {
-        match s {
-            SweepStep::Point(p) => Some(SweepEvent::Point(p)),
-            SweepStep::Failed(i, f) => Some(SweepEvent::Failed(i, f)),
-            SweepStep::Again => None,
-        }
-    }
-
-    pub fn idx(&self) -> u8 {
-        match self {
-            SweepEvent::Point(p) => p.idx,
-            SweepEvent::Failed(i, _) => *i,
-        }
-    }
-}
-
-#[cfg(feature = "debug-cmds")]
-/// Why `App::half_probe` or `App::half_sweep` is refused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoStart {
-    /// A Self-cal, another probe or sweep, a gain measurement or an autoset runs.
-    Busy,
-    /// No master calibration record.
-    NoCal,
-    /// The acquisition did not start.
-    NoAcq,
-}
-
-#[cfg(feature = "debug-cmds")]
-/// A finished halves probe: its channel (0-based), range and the measured values or the failure.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HalfResult {
-    pub ch: u8,
-    pub range: u8,
-    pub out: Result<HalfReading, Fail>,
-}
-
-#[cfg(feature = "debug-cmds")]
-impl HalfResult {
-    /// The offset trim (codes) of the halves this probe measured, for `SCAL TRIM`: the one the Self-cal stores at HALF_RANGE,
-    /// so with the same limit (`HALF_TRIM_MAX`, else `Fail::Range`); the failure of the probe as it is.
-    pub fn trim(&self) -> Result<i16, Fail> {
-        let r = self.out?;
-        if i64::from(r.trim).abs() > HALF_TRIM_MAX {
-            return Err(Fail::Range);
-        }
-        Ok(r.trim as i16)
-    }
 }
 
 #[cfg(feature = "debug-cmds")]
@@ -159,7 +83,7 @@ pub enum GainAnswer {
     Run,
     /// Its result, once.
     Done(Result<HalfGain, GainStop>),
-    /// A Self-cal, a probe, a gain measurement of the other channel, an autoset or a frequency sweep runs.
+    /// A Self-cal, a gain measurement of the other channel, an autoset or a frequency sweep runs.
     Busy,
     /// No master calibration record.
     NoCal,
@@ -183,8 +107,6 @@ impl SelfCalRun {
             give_up_ms: 0,
             acc: Acc::default(),
             last_m: [None; 2],
-            #[cfg(feature = "debug-cmds")]
-            sweep_done: SweepStep::Again,
             ended: None,
         }
     }
@@ -195,16 +117,6 @@ impl SelfCalRun {
     /// The ms from which measure updates count for this step.
     pub fn due_ms(&self) -> u32 {
         self.due_ms
-    }
-    #[cfg(feature = "debug-cmds")]
-    /// A probe's (channel 0-based, range): a halves probe (`App::half_probe`) is not a Self-cal.
-    fn probe_of(&self) -> Option<(u8, u8)> {
-        self.model.is_probe().then(|| (self.model.probe_channel(), self.model.position().0))
-    }
-    #[cfg(feature = "debug-cmds")]
-    /// The correction in force before a probe (its halves back), None for a Self-cal.
-    fn probe_back(&self) -> Option<Correction> {
-        self.model.probe_back()
     }
     /// The averaged samples of the last step.
     pub fn last_samples(&self) -> [Option<Sample>; 2] {
@@ -222,9 +134,6 @@ pub enum SelfCalState {
     Idle,
     /// The run, or the last one that ended (`run` and `last` tell them apart).
     Run(SelfCalRun),
-    #[cfg(feature = "debug-cmds")]
-    /// The last finished halves probe (`App::half_probe`): in the slot of the last end, which it replaces.
-    Half(HalfResult),
     #[cfg(feature = "debug-cmds")]
     /// The gain measurement of the ADC halves runs (`App::half_gain`).
     Gain(GainMeas),
@@ -281,19 +190,19 @@ impl SelfCalState {
     pub fn gain_percent(&self) -> Option<u8> {
         None
     }
-    /// A Self-cal, a probe or a gain measurement owns the acquisition.
+    /// A Self-cal or a gain measurement owns the acquisition.
     pub fn active(&self) -> bool {
         self.run().is_some() || self.gain_running()
     }
-    /// The correction in force before a probe or a gain measurement, None for a Self-cal.
+    /// The correction in force before a gain measurement, None for a Self-cal.
     #[cfg(feature = "debug-cmds")]
     fn back(&self) -> Option<Correction> {
         match self {
             SelfCalState::Gain(g) => Some(g.back),
-            _ => self.run().and_then(SelfCalRun::probe_back),
+            _ => None,
         }
     }
-    /// No probe or gain measurement without the debug commands: every run is a Self-cal.
+    /// No gain measurement without the debug commands: every run is a Self-cal.
     #[cfg(not(feature = "debug-cmds"))]
     fn back(&self) -> Option<Correction> {
         None
@@ -422,13 +331,6 @@ impl App {
             // no updates for 2 x AVG_UPDATES periods: the step has no result (ends as NoData below)
             r.acc.give_up();
         }
-        #[cfg(feature = "debug-cmds")]
-        {
-            if r.model.is_probe() {
-                self.half_step(ports, ms);
-                return None;
-            }
-        }
         let (note, done, fail_ch) = match judge(r, ports) {
             End::Next => {
                 if self.selfcal_apply(ports, ms) {
@@ -455,9 +357,9 @@ impl App {
     }
 
     #[cfg(feature = "debug-cmds")]
-    /// A probe, sweep or gain measurement ended (its slot is set): the correction in force before
+    /// A gain measurement ended (its slot is set): the correction in force before
     /// it back (`back`, None = left as it is), then the user's acquisition restarts.
-    fn probe_end<P: Ports>(&mut self, ports: &mut P, back: Option<Correction>) {
+    fn gain_end<P: Ports>(&mut self, ports: &mut P, back: Option<Correction>) {
         if let Some(c) = back {
             ports.set_correction(&c);
         }
@@ -486,9 +388,9 @@ impl App {
     ) -> bool {
         #[cfg(feature = "debug-cmds")]
         if let Some(back) = self.selfcal.back() {
-            // a probe or a gain measurement leaves no end: the correction in force before it back, the user's acquisition restarts
+            // a gain measurement leaves no end: the correction in force before it back, the user's acquisition restarts
             self.selfcal = SelfCalState::Idle;
-            self.probe_end(ports, Some(back));
+            self.gain_end(ports, Some(back));
             return true;
         }
         if self.selfcal.run().is_none() {
@@ -497,102 +399,6 @@ impl App {
         self.selfcal.end(None);
         let _ = self.selfcal_end(ports, stored);
         true
-    }
-
-    #[cfg(feature = "debug-cmds")]
-    /// Console `SCAL HALF? <ch> <range>` (ch 0-based): a run of the same arguments answers `Ok(None)`, a finished one its
-    /// result once, else (no Self-cal, probe or autoset running) the probe starts on the correction in force `in_force`: the
-    /// halves step of that channel at that range (HALF_SPOTS positions), nothing stored. It ends with `in_force` and the user's
-    /// acquisition back (`half_step`); a key or a console restart cancels it like a Self-cal (`selfcal_cancel`).
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    pub fn half_probe<P: Ports>(
-        &mut self,
-        ports: &mut P,
-        ms: u32,
-        ch: u8,
-        range: u8,
-        in_force: &Correction,
-    ) -> Result<Option<HalfResult>, NoStart> {
-        if let Some(r) = self.selfcal.run() {
-            return if r.probe_of() == Some((ch, range)) && !r.model.is_sweep() {
-                Ok(None)
-            } else {
-                Err(NoStart::Busy)
-            };
-        }
-        if let SelfCalState::Half(h) = self.selfcal {
-            if (h.ch, h.range) == (ch, range) {
-                self.selfcal = SelfCalState::Idle; // answered once: the next query measures again
-                return Ok(Some(h));
-            }
-        }
-        self.probe_start(ports, ms, SelfCal::probe, (ch, range), in_force).map(|()| None)
-    }
-
-    #[cfg(feature = "debug-cmds")]
-    /// Start a probe or a sweep (`model` = its constructor) of (channel, range) on the correction in force. The model is
-    /// built in this frame only, not in the callers'.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn probe_start<P: Ports>(
-        &mut self,
-        ports: &mut P,
-        ms: u32,
-        model: fn(&Correction, u8, u8) -> SelfCal,
-        of: (u8, u8),
-        in_force: &Correction,
-    ) -> Result<(), NoStart> {
-        if self.autoset.is_some() || self.selfcal.gain().is_some() || self.bode.active() {
-            return Err(NoStart::Busy);
-        }
-        if ports.cal_master().is_none() {
-            return Err(NoStart::NoCal);
-        }
-        let mut run = SelfCalRun::new();
-        run.model = model(in_force, of.0, of.1);
-        self.selfcal = SelfCalState::Run(run);
-        if self.selfcal_apply(ports, ms) {
-            return Ok(());
-        }
-        self.selfcal = SelfCalState::Idle;
-        ports.set_correction(in_force);
-        Err(NoStart::NoAcq)
-    }
-
-    #[cfg(feature = "debug-cmds")]
-    /// A probe's step on the averaged samples: the next position, or the end with its result in
-    /// `SelfCalState::Half`.
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    fn half_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {
-        let Some(r) = self.selfcal.step_mut() else {
-            return;
-        };
-        let Some((ch, range)) = r.probe_of() else {
-            return;
-        };
-        if r.model.is_sweep() {
-            self.sweep_step(ports, ms);
-            return;
-        }
-        r.last_m = r.acc.result();
-        let out = match ports.cal_master() {
-            None => Err(Fail::NoMaster),
-            Some(master) => match r.model.probe_step(&master, r.last_m) {
-                Probe::Again => {
-                    if self.selfcal_apply(ports, ms) {
-                        return;
-                    }
-                    Err(Fail::NoAcq)
-                }
-                Probe::Done(h) => Ok(h),
-                Probe::Failed(f) => Err(f),
-            },
-        };
-        let back = self.selfcal.back();
-        self.selfcal = SelfCalState::Half(HalfResult { ch, range, out });
-        self.probe_end(ports, back);
     }
 
     #[cfg(feature = "debug-cmds")]
@@ -717,6 +523,6 @@ impl App {
             }
         };
         self.selfcal = SelfCalState::GainEnd(ch, out);
-        self.probe_end(ports, Some(back));
+        self.gain_end(ports, Some(back));
     }
 }

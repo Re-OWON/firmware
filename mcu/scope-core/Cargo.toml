@@ -15,8 +15,6 @@ recorded = { path = "../testdata/recorded" }
 [features]
 # test helpers (readout::test_claim, window::zip_cut_cases) for the host tests of fpgamap, never in the fw
 test-support = []
-# the Self-cal lab instruments of the console SCAL HALF? / SCAL GAIN / SCAL TRIM (selfcal.rs probe and sweep); hds307s-fw forwards its own debug-cmds through fpgamap
-debug-cmds = []
 # the FFT cycle proxy example (examples/fft_cycles.rs: thumbv7em program for qemu-arm user mode), never in the fw
 cycle-proxy = []
 
