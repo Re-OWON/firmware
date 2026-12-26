@@ -2,8 +2,8 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-/// How many screen points a read-out makes and which of them it leaves out: `points` in all, without the first `skip`
-/// and the last `tail`.
+/// How many screen points a read-out makes and which of them it leaves out: `points` in all,
+/// without the first `skip` and the last `tail`.
 #[derive(Clone, Copy)]
 pub struct ScreenCut {
     pub points: usize,

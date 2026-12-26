@@ -10,11 +10,12 @@
 
 use core::num::NonZeroU32;
 
-/// Clocks from a raw beat to its event (Trigger.LATENCY): the event after the posedge of clock `b + LATENCY - 1` names
-/// beat `b`.
+/// Clocks from a raw beat to its event (Trigger.LATENCY): the event after the posedge of clock
+/// `b + LATENCY - 1` names beat `b`.
 pub const LATENCY: u32 = 6;
-/// The restart beat, the first one judged by the new settings alone, enters this many clocks after a settings write
-/// (Trigger.SETTLE). It and the beats after the write before it are no event and start no time.
+/// The restart beat, the first one judged by the new settings alone, enters this many clocks after
+/// a settings write (Trigger.SETTLE). It and the beats after the write before it are no event and
+/// start no time.
 pub const SETTLE: u32 = 2;
 
 /// What the two samples of a beat are (docs/32-frontend.md, section Contract).
@@ -31,8 +32,9 @@ pub enum BeatFormat {
     Packed { interval_clocks: NonZeroU32 },
 }
 
-/// The trigger rows the model reads (a test maps `TrigRegs` onto them): 0x3F type [2:0] + condition [3], 0x39/0x3A time
-/// and 0x3B/0x3C holdoff in 8 ns clocks, 0x31 source, 0x32 slope, thresholds 0x35..0x38 per channel, and the beat format.
+/// The trigger rows the model reads (a test maps `TrigRegs` onto them): 0x3F type [2:0] + condition
+/// [3], 0x39/0x3A time and 0x3B/0x3C holdoff in 8 ns clocks, 0x31 source, 0x32 slope, thresholds
+/// 0x35..0x38 per channel, and the beat format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct TrigSettings {
     /// Type 0..7 (6 = serial, 7 = reserved: both without an event in this model).
@@ -97,8 +99,9 @@ pub struct TrigEvent {
     pub forced: bool,
 }
 
-/// Runt depth: the mid stay must reach this many codes past the idle-side threshold (rising thr_lo + 4, falling
-/// thr_hi - 4; runt-neg). Window: the inside state sets at a sample in [thr_lo + 4, thr_hi - 4].
+/// Runt depth: the mid stay must reach this many codes past the idle-side threshold (rising
+/// thr_lo + 4, falling thr_hi - 4; runt-neg). Window: the inside state sets at a sample in
+/// [thr_lo + 4, thr_hi - 4].
 pub const RUNT_DEPTH: i16 = 4;
 
 /// The inner threshold registers: `v` saturated to -128..127.
@@ -111,8 +114,8 @@ const MASK33: u64 = (1 << 33) - 1;
 /// Beat index width (iface IDX_BITS).
 pub const IDX_BITS: u32 = 17;
 
-/// The four zone bits of one sample (stage 2): at / above hi, at / below lo (and not hi), at / above the inner low
-/// threshold, at / below the inner high threshold.
+/// The four zone bits of one sample (stage 2): at / above hi, at / below lo (and not hi), at /
+/// above the inner low threshold, at / below the inner high threshold.
 #[derive(Clone, Copy, Debug, Default)]
 struct Zone {
     hi: bool,
@@ -121,7 +124,8 @@ struct Zone {
     to_hi: bool,
 }
 
-/// The type and slope of the rows, decoded; one register behind the rows (the qualifier's view of the settings).
+/// The type and slope of the rows, decoded; one register behind the rows (the qualifier's view of
+/// the settings).
 #[derive(Clone, Copy, Debug, Default)]
 struct Decoded {
     edge: bool,
@@ -158,9 +162,11 @@ impl Decoded {
 pub struct TrigModel {
     /// Clocks since power-up (the beat idx = t mod 2^IDX_BITS).
     pub t: u64,
-    /// The restart input 1 .. 4 clocks ago; any of them blanks the qualifier, [3] is there with the restart beat.
+    /// The restart input 1 .. 4 clocks ago; any of them blanks the qualifier, [3] is there with the
+    /// restart beat.
     restarts: [bool; 4],
-    // thresholds of the source channel: level (1 clock after the rows), sum (2), final and inner (3)
+    // thresholds of the source channel: level (1 clock after the rows), sum (2), final and inner
+    // (3)
     level_hi: i8,
     level_lo: i8,
     sum_hi: i8,
@@ -259,11 +265,12 @@ impl TrigModel {
         }
     }
 
-    /// One clock: settings `s`, beat lanes `la` / `lb` (beat idx = t mod 2^17), recorder `arm`, `force` strobe (the
-    /// registered 0x30 command: the event can follow one clock later), `restart`: the pulse of the facade
-    /// (`trigger_restart`), high in the first clock of the new value after a write to any trigger row (every row of
-    /// the settings here: type, time, holdoff, source, slope, thresholds, the serial rows; not the channel enable row
-    /// and not a command). Returns the event after this posedge, for the beat `LATENCY - 1` clocks back.
+    /// One clock: settings `s`, beat lanes `la` / `lb` (beat idx = t mod 2^17), recorder `arm`,
+    /// `force` strobe (the registered 0x30 command: the event can follow one clock later),
+    /// `restart`: the pulse of the facade (`trigger_restart`), high in the first clock of the new
+    /// value after a write to any trigger row (every row of the settings here: type, time, holdoff,
+    /// source, slope, thresholds, the serial rows; not the channel enable row and not a command).
+    /// Returns the event after this posedge, for the beat `LATENCY - 1` clocks back.
     pub fn clock(
         &mut self,
         s: &TrigSettings,
@@ -278,7 +285,8 @@ impl TrigModel {
 
         self.restarts = [restart, r.restarts[0], r.restarts[1], r.restarts[2]];
 
-        // the rows: decode (1 clock), time limit (1 clock), thresholds (3 clocks); the holdoff is used as it is
+        // the rows: decode (1 clock), time limit (1 clock), thresholds (3 clocks); the holdoff is
+        // used as it is
         self.decoded = dec;
         self.limit = (if dec.runt { 1 } else { u64::from(s.time) })
             .wrapping_sub(1 + u64::from(dec.shorter))
@@ -329,7 +337,8 @@ impl TrigModel {
         self.pipeline_end(&r, s, arm, force)
     }
 
-    /// Stage 3 of `clock`: the qualifier walks over the two samples of the beat; `r` = the registers before the posedge.
+    /// Stage 3 of `clock`: the qualifier walks over the two samples of the beat; `r` = the
+    /// registers before the posedge.
     fn qualify(&mut self, r: &Self) {
         let d = r.decoded;
         let settling = r.restarts.contains(&true);
@@ -360,7 +369,8 @@ impl TrigModel {
             was_deep = !idle && (was_deep || if d.falling { z.to_hi } else { z.from_lo });
             (state, was_hi, was_lo, was_inside) = (now, z.hi, z.lo, now_inside);
         }
-        // timeout: due from the end of the time to the next edge, until an event of it was fired (`consumed`)
+        // timeout: due from the end of the time to the next edge, until an event of it was fired
+        // (`consumed`)
         let due = r.idle_stay && over && !changed;
         self.above = state;
         self.zone_hi = was_hi;
@@ -393,14 +403,15 @@ impl TrigModel {
         force: bool,
     ) -> Option<TrigEvent> {
         let d = r.decoded;
-        // stages 4 and 5: a consumed timeout also removes its later beats that are on the way here (no serial engine)
+        // stages 4 and 5: a consumed timeout also removes its later beats that are on the way here
+        // (no serial engine)
         self.waited = r.q_event && !r.consumed;
         self.waited_lane = r.q_lane;
         self.merged = r.waited && !r.consumed;
         self.merged_lane = r.waited_lane;
 
-        // stage 6: the first real or forced event after a rise of `arm`; the holdoff starts at a real event
-        // and a settings write ends it
+        // stage 6: the first real or forced event after a rise of `arm`; the holdoff starts at a
+        // real event and a settings write ends it
         let real = r.merged && r.holdoff_cnt & TOP != 0;
         let arm_rise = arm && !r.armed_before;
         let fire = arm && (!r.fired || arm_rise) && (real || r.force);
@@ -434,9 +445,10 @@ mod tests {
 
     const VECTORS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/trigger_vectors.txt");
 
-    /// Replay every vector of the reference model in order from power-up; the events must equal its `E`
-    /// lines (count, clock, idx, lane, forced). The failure names the first differing clock.
-    /// The file (15 MB) is made by the reference model; the command stands in mcu/README.md, "Build, test".
+    /// Replay every vector of the reference model in order from power-up; the events must equal its
+    /// `E` lines (count, clock, idx, lane, forced). The failure names the first differing clock.
+    /// The file (15 MB) is made by the reference model; the command stands in mcu/README.md,
+    /// "Build, test".
     #[recorded::recorded("testdata/trigger_vectors.txt")]
     #[test]
     fn replays_the_reference_vectors() {
@@ -527,8 +539,8 @@ mod tests {
         );
     }
 
-    /// Runt events of a sample stream (DUAL: one sample per clock) under type 3, thresholds hi / lo, re-armed every 12
-    /// clocks after a 12-clock settle.
+    /// Runt events of a sample stream (DUAL: one sample per clock) under type 3, thresholds hi /
+    /// lo, re-armed every 12 clocks after a 12-clock settle.
     fn runt_events(falling: bool, hi: i8, lo: i8, samples: &[i8]) -> usize {
         let s = TrigSettings { kind: 3, falling, hi: [hi; 2], lo: [lo; 2], ..Default::default() };
         let mut m = TrigModel::new();
@@ -547,8 +559,9 @@ mod tests {
             .count()
     }
 
-    /// Runt-neg idle-threshold dither (+-1 code, mid runs of several clocks) is no runt in both polarities;
-    /// a runt peaking 3 codes past the idle threshold does not fire, one peaking 4 codes does.
+    /// Runt-neg idle-threshold dither (+-1 code, mid runs of several clocks) is no runt in both
+    /// polarities; a runt peaking 3 codes past the idle threshold does not fire, one peaking 4
+    /// codes does.
     #[test]
     fn runt_needs_the_depth() {
         let dither = |thr: i8, idle: i8| -> Vec<i8> {
@@ -572,7 +585,8 @@ mod tests {
         assert_eq!(runt_events(true, 40, 0, &pulses(60, 37)), 0, "falling peak hi - 3");
         assert!(runt_events(false, 40, 0, &pulses(-20, 4)) >= 4, "rising peak lo + 4");
         assert!(runt_events(true, 40, 0, &pulses(60, 36)) >= 4, "falling peak hi - 4");
-        // narrow band: lo + 4 is active (no runt); saturated inner thresholds are never reached in mid
+        // narrow band: lo + 4 is active (no runt); saturated inner thresholds are never reached in
+        // mid
         assert_eq!(runt_events(false, 4, 0, &pulses(-20, 4)), 0, "hi = lo + 4: peak is active");
         assert_eq!(runt_events(false, 127, 124, &pulses(100, 126)), 0, "inner 127 (saturated)");
         assert_eq!(runt_events(true, -125, -128, &pulses(-100, -127)), 0, "inner -128 (saturated)");

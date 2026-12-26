@@ -1,7 +1,8 @@
 //! The Trend lane's value and row scales.
 use crate::measure::Kind;
 
-/// The trace rows of the Trend lane (inside the frame's Y_BOTTOM..=Y_TOP, leaving the label rows' margin).
+/// The trace rows of the Trend lane (inside the frame's Y_BOTTOM..=Y_TOP, leaving the label rows'
+/// margin).
 pub const TREND_ROW_LOW: i32 = -90;
 pub const TREND_ROW_HIGH: i32 = 90;
 

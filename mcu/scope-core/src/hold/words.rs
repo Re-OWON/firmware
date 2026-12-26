@@ -1,4 +1,5 @@
-//! The Hold words of a lane: the displayed view of a word, the Mask band and one drawn lane fed into its words.
+//! The Hold words of a lane: the displayed view of a word, the Mask band and one drawn lane fed
+//! into its words.
 use super::*;
 
 /// The displayed span of a word in the view of `mode` (not Normal).
@@ -35,8 +36,8 @@ pub(super) fn lane_fails(band: &[u32; SPAN_COLS], lane: &[Span; SPAN_COLS]) -> b
     })
 }
 
-/// One drawn lane into its words. Average: an undrawn input column clears the column, an undrawn average starts
-/// from the input; Envelope / Persist: the input joins the newer generation.
+/// One drawn lane into its words. Average: an undrawn input column clears the column, an undrawn
+/// average starts from the input; Envelope / Persist: the input joins the newer generation.
 pub(super) fn feed_lane(mode: HoldMode, words: &mut [u32; SPAN_COLS], lane: &[Span; SPAN_COLS]) {
     for (w, s) in words.iter_mut().zip(lane.iter()) {
         *w = match mode {

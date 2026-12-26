@@ -4,9 +4,10 @@ use super::{FULL, TABLE_LEN};
 /// Columns of the GEN screen's file preview: one period of the preview area (half its 300 px).
 pub const PREVIEW_COLS: usize = 150;
 
-/// The file table as the GEN screen draws it, `PREVIEW_COLS` samples of the TABLE_LEN (column c = the
-/// first sample at or after c x TABLE_LEN / PREVIEW_COLS) cut to 8 bits, and the file slot (1..=8) they came from
-/// (0 = none: no table loaded). The loader feeds it with the samples it feeds `Upload` (no table in RAM otherwise).
+/// The file table as the GEN screen draws it, `PREVIEW_COLS` samples of the TABLE_LEN (column c =
+/// the first sample at or after c x TABLE_LEN / PREVIEW_COLS) cut to 8 bits, and the file slot
+/// (1..=8) they came from (0 = none: no table loaded). The loader feeds it with the samples it
+/// feeds `Upload` (no table in RAM otherwise).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TablePreview {
     slot: u8,

@@ -10,13 +10,6 @@ params	fpga/verify/model/selftest.py	__init__	9
 params	fpga/verify/trigger/ref_model.py	bound_vec	8
 params	fpga/verify/trigger/ref_model.py	literal	10
 params	fpga/verify/trigger/ref_model.py	pair	8
-params	mcu/files/src/tests/csv_record.rs	held	8
-params	mcu/fpgamap/src/window/cold.rs	screen_points_cut	9
-params	mcu/fw/src/console_cmd/mod.rs	frame_hold_serve	8
-params	mcu/fw/src/console_cmd/record.rs	dump_take	9
-params	mcu/fw/src/console_cmd/screen.rs	console_screen	8
-params	mcu/fw/src/console_cmd/screen.rs	shot_compare	8
-params	mcu/scope-core/src/trig_align.rs	ets_place	8
 fnlines	fpga/hds307s/regmap_v3.py	check	105
 fnlines	fpga/verify/chip/net_terms_check.py	selftest	156
 fnlines	fpga/verify/chip/pll_post.py	main	487
@@ -30,12 +23,9 @@ fnlines	fpga/verify/v3stim/truth.py	none_rows	117
 fnlines	mcu/app/src/loop_runner_tests.rs	compute_in_ready_waits_shortens_the_cycle	106
 fnlines	mcu/boot/src/tests_garbage.rs	update_package_mutated_and_random	143
 fnlines	mcu/console/src/tests.rs	every_command_maps_to_its_action	851
-fnlines	mcu/dmm/src/lib.rs	decode	104
 fnlines	mcu/fat/src/tests_clusters.rs	works	102
 fnlines	mcu/fat/src/tests_garbage_journal.rs	journal_replay_mutated_and_random	187
-fnlines	mcu/fpga-model/src/trigger.rs	clock	139
 fnlines	mcu/files/src/csv_text.rs	cut_deep_record_exports_written_rows_only	159
-fnlines	mcu/fpgamap/src/start.rs	start_writes_every_block_then_runs	108
 fnlines	mcu/fpgamap/src/tests/v3stim.rs	v3stim_scenarios	1311
 fnlines	mcu/scope-core/src/decode/job.rs	bench_decode_vs_timing	136
 fnlines	mcu/scope-core/src/hold_ets.rs	ets_meas_run	156
@@ -55,8 +45,6 @@ filelines	fpga/verify/model/selftest.py	-	1236
 filelines	fpga/verify/trigger/ref_model.py	-	1578
 filelines	fpga/verify/v3stim/truth.py	-	1925
 filelines	fpga/verify/v3stim/truth_selftest.py	-	902
-filelines	mcu/scope-core/src/gen.rs	-	826
-filelines	mcu/scope-core/src/hold.rs	-	811
 wide	fpga/hds307s/frontend.py	-	1
 wide	fpga/hds307s/iface.py	-	1
 wide	fpga/hds307s/regmap_scan.py	-	1
@@ -95,13 +83,10 @@ wide	fpga/verify/trigger/ref_model.py	-	3
 wide	fpga/verify/v3stim/replay.py	-	2
 wide	fpga/verify/v3stim/truth.py	-	3
 wide	fpga/verify/v3stim/truth_selftest.py	-	1
-wide	mcu/regs/gen_regs.py	-	3
 wide	toolchain/check/mcu_arch.sh	-	10
 wide	toolchain/flash/flashmap_test.py	-	6
 wide	toolchain/flash/hot_calls.py	-	8
 wide	toolchain/flash/stack_frames.sh	-	8
-allow	mcu/scope-core/src/hold.rs	-	1
-allow	mcu/testdata/record.rs	-	1
 exempt	mcu/testdata/drive.rs	allow	-	shared test helper: each crate uses its part
 exempt	mcu/testdata/garbage.rs	allow	-	shared test helper: each crate uses its part
 exempt	mcu/ui/tests/display_mock_support/mod.rs	allow	-	shared test helper: each test uses its part

@@ -11,9 +11,10 @@ pub const POINTS: usize = TABLE_LEN / 8;
 pub const JUMP_BIG: i32 = 64;
 pub const JUMP_QUIET: i32 = 16;
 
-/// Point k (= sample 8k) and its gen_jump value (0x89, written just before the point's gen_data): [3] clean jump,
-/// [2:0] the jump's step position 0..7 in the segment ENDING at point k (k = 0: the last segment, point 1023 -> 0).
-/// `s(i)` = table sample i, i < TABLE_LEN (no table in RAM: 9 samples per point).
+/// Point k (= sample 8k) and its gen_jump value (0x89, written just before the point's gen_data):
+/// [3] clean jump, [2:0] the jump's step position 0..7 in the segment ENDING at point k (k = 0: the
+/// last segment, point 1023 -> 0). `s(i)` = table sample i, i < TABLE_LEN (no table in RAM: 9
+/// samples per point).
 pub fn point(s: impl Fn(usize) -> u16, k: usize) -> (u16, u8) {
     let start = (k + POINTS - 1) % POINTS * 8;
     let (mut big, mut mid, mut pos) = (0u8, false, 0u8);

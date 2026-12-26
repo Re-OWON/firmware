@@ -1,5 +1,6 @@
 //! Console domain handler: record takes and RDUMP? (cold: memory.x slow block by module pattern).
-//! The reply text is `console::reply::record` (plain values in, text pinned by the host tests there).
+//! The reply text is `console::reply::record` (plain values in, text pinned by the host tests
+//! there).
 use crate::Hw;
 use crate::acquire::RecordView;
 use crate::pass::state::{AcqState, Pending, Time};
@@ -13,7 +14,8 @@ use scope_core::channel::ChannelId;
 use scope_core::setup::Setup;
 use scope_core::window::Window;
 
-/// Console lines of the held record: re-takes (RTAKE?) and dumps (RDUMP?: header, record and display pages).
+/// Console lines of the held record: re-takes (RTAKE?) and dumps (RDUMP?: header, record and
+/// display pages).
 #[inline(never)]
 pub(super) fn console_record(
     out: &mut Line,
@@ -202,8 +204,8 @@ fn record_dump(
     }
 }
 
-/// The RDUMP header line (record and display dump of page 0: depth, display window, both CRCs). Own frame: the two
-/// RecordDump results stay out of record_dump's.
+/// The RDUMP header line (record and display dump of page 0: depth, display window, both CRCs). Own
+/// frame: the two RecordDump results stay out of record_dump's.
 #[inline(never)]
 fn rdump_header(
     fpga: &mut crate::Fpga,
@@ -257,10 +259,11 @@ fn rdump_header(
     }
 }
 
-/// `RDUMP? <lane> W`: one take of the record window (as `dump_take` R) to READY, its written part (`take::placed_part`:
-/// TAKE_LEN / TAKE_START / TAKE_REF, read before the release). A deep record cut by a stop request (of a stopped deep
-/// record) is written only in `Partial::samples`; the R pages outside it are stale store bytes (a unit checker once
-/// judged such a tail as a sample skip).
+/// `RDUMP? <lane> W`: one take of the record window (as `dump_take` R) to READY, its written part
+/// (`take::placed_part`: TAKE_LEN / TAKE_START / TAKE_REF, read before the release). A deep record
+/// cut by a stop request (of a stopped deep record) is written only in `Partial::samples`; the R
+/// pages outside it are stale store bytes (a unit checker once judged such a tail as a sample
+/// skip).
 #[inline(never)]
 fn written_take(
     fpga: &mut impl Bus,
@@ -283,9 +286,9 @@ fn written_take(
     result
 }
 
-/// One take of `win`, placed at `Setup::place`, to READY, and the written part of the record. A record with no trigger
-/// has its window placed again from the end (`take::placed_part`): READY once more. Err past the READY deadline; the
-/// caller releases the take.
+/// One take of `win`, placed at `Setup::place`, to READY, and the written part of the record. A
+/// record with no trigger has its window placed again from the end (`take::placed_part`): READY
+/// once more. Err past the READY deadline; the caller releases the take.
 fn take_ready(
     bus: &mut impl Bus,
     (setup, rec): (&Setup, &RecordView),
@@ -307,8 +310,9 @@ fn take_ready(
     }
 }
 
-/// Wait for the take's READY (`window::ready`) with the kick; Err past `deadline_ms` (the caller releases the take).
-/// `waited` counts from the take in 64 bit: the deadline can be 60 s, the cycle counter wraps every 35.8 s.
+/// Wait for the take's READY (`window::ready`) with the kick; Err past `deadline_ms` (the caller
+/// releases the take). `waited` counts from the take in 64 bit: the deadline can be 60 s, the cycle
+/// counter wraps every 35.8 s.
 fn wait_ready(
     bus: &mut impl Bus,
     clock: crate::clock::Clock,
@@ -327,8 +331,9 @@ fn wait_ready(
     Ok(())
 }
 
-/// Pop `count` points of a READY take (`window::pop_points`: SINGLE = `single`), `each` gets (CH1, CH2) of every point.
-/// In pieces of 32768 points (an even count keeps a SINGLE word whole), as the take is longer than one `u16` count.
+/// Pop `count` points of a READY take (`window::pop_points`: SINGLE = `single`), `each` gets (CH1,
+/// CH2) of every point. In pieces of 32768 points (an even count keeps a SINGLE word whole), as the
+/// take is longer than one `u16` count.
 fn drain_points(bus: &mut impl Bus, single: bool, count: usize, mut each: impl FnMut([i8; 2])) {
     let mut left = count;
     while left > 0 {
@@ -388,9 +393,9 @@ pub(super) struct RecordDump {
     pub(super) got: usize,
 }
 
-/// What `dump_take` takes: one lane; `display` = the display window (Window::at, the take-run's display pops), else the
-/// record window (full depth from the record start); keeps codes DUMP_PAGE * page.. of it (`page` None: the count and
-/// CRC only, the header's).
+/// What `dump_take` takes: one lane; `display` = the display window (Window::at, the take-run's
+/// display pops), else the record window (full depth from the record start); keeps codes
+/// DUMP_PAGE * page.. of it (`page` None: the count and CRC only, the header's).
 #[derive(Clone, Copy)]
 struct DumpPart {
     lane: ChannelId,
@@ -398,7 +403,8 @@ struct DumpPart {
     page: Option<u16>,
 }
 
-/// A take of the held record as `part` says; a page of the record is a take of that page alone, past the end none.
+/// A take of the held record as `part` says; a page of the record is a take of that page alone,
+/// past the end none.
 fn dump_take(
     fpga: &mut impl Bus,
     setup: &Setup,
@@ -414,8 +420,8 @@ fn dump_take(
     let shown = scope_core::setup::display_window(setup, &rec);
     let depth = acq.depth.samples();
     let page_start = page.map(|p| u32::from(p) * console::DUMP_PAGE as u32);
-    // The points to drain: the depth, not the window row, which holds at most 0xFFFF (one short of a 64K record);
-    // `first` = the place of the page in them.
+    // The points to drain: the depth, not the window row, which holds at most 0xFFFF (one short of
+    // a 64K record); `first` = the place of the page in them.
     let (win, points, first) = match page_start {
         _ if display => (shown, u32::from(shown.win_len), page_start),
         None => (scope_core::take::record_window(depth), depth, None),
@@ -497,7 +503,8 @@ fn retake_record(
             window::release(bus, claim);
             break;
         }
-        // one pass over the FIFO: a word holds both channels (SINGLE: two points of the one), `lanes` picks the ones kept
+        // one pass over the FIFO: a word holds both channels (SINGLE: two points of the one),
+        // `lanes` picks the ones kept
         let mut st = [TakeStats::new(); 2];
         drain_points(bus, single, depth as usize, |points| {
             for (ch, on) in lanes.iter().enumerate() {
