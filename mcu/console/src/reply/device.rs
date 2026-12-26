@@ -1,4 +1,5 @@
-//! Device replies: `FLAG?`, `DMM?`, `DMMUI?`, `UP?`, `CRASH?`, `HANG`, `GENZ`, `BL`, `KEY?`, `BAT`, `BAT FORCE`.
+//! Device replies: the reply texts of the `DeviceCmd` commands. The list of commands is the enum `DeviceCmd` (`command.rs`), one
+//! list per domain; nothing is repeated here.
 use super::line;
 use super::raw::{self, words};
 use crate::{Line, ReplyText};

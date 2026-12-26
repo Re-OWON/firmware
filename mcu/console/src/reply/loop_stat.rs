@@ -1,4 +1,4 @@
-//! `LOOP?`, `LOOP STEPS?` / `NS?` / `SUMS?` / `BINS?` / `SWEEP?` / `READY?` / `EV?` replies: raw
+//! The replies of the `LoopCmd` commands (the list is the enum `LoopCmd`, `command.rs`): raw
 //! records (reply::raw; the host text in the host decoder, pinned by its selftest).
 use super::raw::{Rec, put_words, rec, words};
 use crate::loop_stat::LoopStat;
