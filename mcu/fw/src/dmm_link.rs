@@ -215,9 +215,10 @@ impl DmmLink {
     /// Link closed after the stop plan: the receive ring (DMA ch5) off, no more events. The DMM
     /// power, the USART with the TX pin (idle high) and the switch lines (pattern 0) stay as the
     /// stop plan left them: the leave (`dmm::mode_plan`) keeps the chip powered outside DMM mode.
-    /// HYPOTHESIS: switching the power off here (TX floating, switch lines still driven) leaves the
-    /// chip stuck on the next start (frames with count 0 and no AC/DC bit). The run that showed it
-    /// also sent the 0xCC start, which alone gives that state (`dmm::mode_plan`).
+    /// HYPOTHESIS: power off here hangs the next start; a run that sends no 0xCC start proves it.
+    /// Power off = TX floating, switch lines still driven; hangs = frames with count 0 and no AC/DC
+    /// bit. The run that showed it also sent the 0xCC start, which alone gives that state
+    /// (`dmm::mode_plan`).
     pub fn close(&mut self) {
         if !self.open {
             return;

@@ -109,8 +109,8 @@ pub enum Error {
 
 /// Whole-record PASS window: first element = last - DEPTH + 0 = the record start; not the CSV full
 /// mode (0x5A starts 4 elements earlier).
-/// A plain take of this window in hold reads the held record: its CRC equals that of the record read
-/// in pages of `part_window` (unit row takecrc).
+/// A plain take of this window in hold reads the held record: its CRC equals that of the record
+/// read in pages of `part_window` (unit row takecrc).
 /// `len` above the 16-bit win_len row is written as 0xFFFF: the pops come from the plan, the stream
 /// is unbounded (the fetch does not stop at the end of the window).
 pub const fn record_window(len: u32) -> Window {
