@@ -27,13 +27,8 @@ fnlines	fpga/verify/trigger/ref_model.py	ser_random	101
 fnlines	fpga/verify/v3stim/replay.py	main	112
 fnlines	fpga/verify/v3stim/truth.py	judge	119
 fnlines	fpga/verify/v3stim/truth.py	none_rows	117
-fnlines	mcu/app/src/loop_runner_tests.rs	compute_in_ready_waits_shortens_the_cycle	106
-fnlines	mcu/console/src/tests.rs	every_command_maps_to_its_action	851
 fnlines	mcu/dmm/src/lib.rs	decode	104
-fnlines	mcu/fat/src/tests_clusters.rs	works	102
-fnlines	mcu/fat/src/tests_garbage_journal.rs	journal_replay_mutated_and_random	187
 fnlines	mcu/fpga-model/src/trigger.rs	clock	139
-fnlines	mcu/files/src/csv_text.rs	cut_deep_record_exports_written_rows_only	159
 fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_16k_deferred_last_read_equals_inline	122
 fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_compute_starts_in_the_carriers_measure_1_wait	104
 fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_fft_pops_wait_for_the_pending_compute	105
@@ -47,9 +42,7 @@ fnlines	mcu/scope-core/src/decode/job.rs	bench_decode_vs_timing	136
 fnlines	mcu/scope-core/src/hold_ets.rs	ets_meas_run	156
 fnlines	mcu/scope-core/src/serial_rows.rs	serial_trigger_vectors	213
 fnlines	mcu/scope-core/src/setup.rs	effective_segments_per_depth_format_and_choice	110
-fnlines	mcu/ui/src/decode_view_tests.rs	render_per_protocol_label_and_entries	111
 fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	fresh_chrome_unit_rule	111
-fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	slot_fit_records_overflows	146
 fnlines	mcu/ui/src/fresh_look/dmm_page_tests.rs	slot_fit_list	168
 fnlines	mcu/ui/src/fresh_look/gen_page_tests.rs	slot_fit_list	247
 fnlines	mcu/ui/src/fresh_look/menu_bar_tests.rs	slot_fit_list_has_no_overflow	125

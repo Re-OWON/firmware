@@ -68,7 +68,7 @@ fn table_is_restored_and_protected(
 ) {
     restore_table(m);
     assert_eq!(read_all(m, v, TABLE_PATH), TABLE);
-    assert_eq!(mtype(&name, &m.d[vol..], TABLE_PATH), TABLE);
+    assert_eq!(mtype(name, &m.d[vol..], TABLE_PATH), TABLE);
     let t = v.lookup(m, TABLE_PATH).unwrap().unwrap();
     assert_eq!(v.write_block_at(m, TABLE_PATH, &t, 0, &[0; SECTOR]), Err(Error::Protected));
     assert_eq!(crate::test_support::remove_path(v, m, buf, TABLE_PATH), Err(Error::Protected));
@@ -101,9 +101,9 @@ fn files_of_every_length_are_read_back(
     for (i, &len) in lens.iter().enumerate() {
         let (file, data) = (format!("F{i}.BIN"), content(i as u8, len));
         assert!(read_all(m, v, &file) == data, "{file} read");
-        assert!(mtype(&name, &m.d[vol..], &file) == data, "{file} read by the PC");
+        assert!(mtype(name, &m.d[vol..], &file) == data, "{file} read by the PC");
     }
-    fsck_clean(&name, &m.d[vol..]);
+    fsck_clean(name, &m.d[vol..]);
 }
 
 /// A file written by the PC with a long name, in clusters that need not follow each other.
@@ -118,7 +118,7 @@ fn pc_file_with_a_long_name_is_read(
     crate::test_support::remove_path(v, m, buf, "F1.BIN").unwrap();
     crate::test_support::remove_path(v, m, buf, "F3.BIN").unwrap();
     let data = content(77, 5 * cluster + 9);
-    let (img, src) = (tmp(&name, &m.d[vol..]), tmp(&format!("{name}_src"), &data));
+    let (img, src) = (tmp(name, &m.d[vol..]), tmp(&format!("{name}_src"), &data));
     let out = Command::new("mcopy")
         .arg("-i")
         .arg(&img)
@@ -160,8 +160,8 @@ fn replace_and_log_append_over_cluster_borders(
     assert_eq!(log.size, 20 * SECTOR as u32);
     v.shrink_file(m, buf, "", &log, at).unwrap();
     assert!(read_all(m, v, "LOG.CSV") == rows, "log");
-    assert!(mtype(&name, &m.d[vol..], "F2.BIN") == content(50, cluster + 1), "replaced file");
-    fsck_clean(&name, &m.d[vol..]);
+    assert!(mtype(name, &m.d[vol..], "F2.BIN") == content(50, cluster + 1), "replaced file");
+    fsck_clean(name, &m.d[vol..]);
 }
 
 /// A directory cluster is used to its last slot (as far as the drive has clusters for the files).
@@ -182,12 +182,12 @@ fn directory_cluster_is_used_to_its_last_slot(
         assert_eq!(v.create_len(m, buf, "SYSTEM", "MORE", 1), Err(Error::NoDirSpace));
     }
     let last = format!("SYSTEM/N{}", files - 1);
-    assert_eq!(mtype(&name, &m.d[vol..], &last).len(), 1);
-    fsck_clean(&name, &m.d[vol..]);
+    assert_eq!(mtype(name, &m.d[vol..], &last).len(), 1);
+    fsck_clean(name, &m.d[vol..]);
     crate::test_support::remove_path(v, m, buf, &last).unwrap();
     assert_eq!(v.lookup(m, &last), Ok(None));
     assert_eq!(read_all(m, v, TABLE_PATH), TABLE);
-    fsck_clean(&name, &m.d[vol..]);
+    fsck_clean(name, &m.d[vol..]);
 }
 
 fn works(name: &str, sectors: usize, args: &[&str]) {
