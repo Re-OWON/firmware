@@ -2128,6 +2128,12 @@ mod tests {
         assert_eq!(k.dac_lo[1][10], master.dac_lo[1][10]);
         c[0][0][1] = i16::MIN;
         assert_eq!(corrected(&master, &c, [false; 2]).dac_hi[0][4], 0);
+        // the upper clamp (the table's own codes stay far below it): a cell near the top of the
+        // word, the largest correction (correction range r drives DAC index r + 4)
+        let mut high = master.clone();
+        high.dac_hi[0][4] = 0xFFF0;
+        c[0][0][1] = i16::MAX;
+        assert_eq!(corrected(&high, &c, [false; 2]).dac_hi[0][4], 0xFFFF, "upper clamp");
         assert_eq!(SelfCal::new().percent(), 0);
         assert_eq!(SelfCal::new().trace().count(), 0);
     }

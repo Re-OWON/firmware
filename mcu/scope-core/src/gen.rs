@@ -1557,5 +1557,7 @@ pub(crate) mod tests {
         // square: its 2 edges (one of them the wrap 1023 -> 0 at duty 500) are clean jumps
         let sq = |i| sample(Shape::Square { duty: 500 }, 1_000_000, i);
         assert_eq!((0..POINTS).filter(|&k| point(sq, k).1 != 0).count(), 2);
+        // the wrap 1023 -> 0 of point 0, which the earlier capture does not hold (k = 0 above)
+        assert_eq!(point(sq, 0), (FULL, 8 | 7));
     }
 }

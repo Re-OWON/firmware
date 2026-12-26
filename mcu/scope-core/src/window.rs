@@ -733,7 +733,8 @@ mod tests {
         // Over the whole `h_range_ps` (both ends, the pan range ends, points between) of every setting
         // (Sample and Peak chosen), the split of `split_for` set in the setting: the trigger column moved = h x rate
         // within 1 sample (2 in SINGLE / PEAK, one element = 2 samples); the read-out window inside [0, depth];
-        // pre_len + post_len == depth + 32; post_len inside the recorder field (DUAL < 65536, SINGLE / PEAK < 131072);
+        // pre_len + post_len = depth - 1 or depth (elements); post_len inside the recorder field
+        // (DUAL < 65536, SINGLE / PEAK < 131072);
         // the trigger sample >= 0, computed here in i64 (a u32 term underflows once post_len > depth), = `trig_sample` less the lane term.
         let (mut split_cases, mut total) = (0, 0);
         for a0 in all_acq()
@@ -771,7 +772,16 @@ mod tests {
                         && i64::from(r.pre) * dom == i64::from(a.derive().trig_sample),
                     "{a:?} h={h} {r:?}"
                 );
-                let _ = n;
+                let (pre, post) = (i64::from(r.pre), i64::from(r.post));
+                // the recorder fields hold depth - 1 (DUAL) up to depth (SINGLE)
+                assert!(
+                    (n / dom - 1..=n / dom).contains(&(pre + post)),
+                    "{a:?} h={h}: pre_len + post_len {r:?}"
+                );
+                assert!(
+                    post < if dom == 1 { 65_536 } else { 131_072 },
+                    "{a:?} h={h}: post_len {post}"
+                );
             }
         }
         assert!(
@@ -965,6 +975,41 @@ mod tests {
             lp: 0,
         };
         assert_eq!(Window::at(&a, 40_000_000).win_start, Window::of(&a).win_start - 20);
+    }
+
+    /// The same for a PEAK record of a split setting: h over the whole `h_range_ps`, `split_for` set.
+    #[test]
+    fn peak_windows_of_a_split_record_start_on_a_pair() {
+        let mut split_seen = 0;
+        for depth in [Depth::K4, Depth::K8, Depth::K32] {
+            for tb in [12u8, 15, 22] {
+                let a0 = Acq {
+                    tb,
+                    depth,
+                    ch_on: [true, true],
+                    mode: AcqMode::Peak,
+                    split: 0,
+                    seg_choice: 0,
+                    lp: 0,
+                };
+                assert!(a0.derive().peak_active(), "{a0:?}");
+                let (lo, hi) = Window::h_range_ps(&a0);
+                for k in -10..=10i64 {
+                    let h = if k < 0 { lo / 10 * -k } else { hi / 10 * k };
+                    let a = Acq { split: Window::split_for(&a0, h), ..a0 };
+                    split_seen += u32::from(a.split != 0);
+                    let w = Window::at(&a, h);
+                    assert_eq!(w.win_start & 1, 0, "{a:?} h={h} {w:?}");
+                    assert!(
+                        w.first() >= 0
+                            && i64::from(w.first()) + i64::from(w.span())
+                                <= i64::from(depth.samples()),
+                        "{a:?} h={h} {w:?}"
+                    );
+                }
+            }
+        }
+        assert!(split_seen > 0, "some of the h reach beyond the pan range");
     }
 
     /// An active PEAK window (Fmt::Peak) starts on a (min, max) pair: win_start even for h_pos sweeps

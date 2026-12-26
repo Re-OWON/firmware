@@ -1607,19 +1607,24 @@ mod tests {
         let mut a = Autoset::new();
         let mut s = Setup::default();
         s.ch[1].on = false;
-        let mut done = false;
+        let (mut done, mut final_tb) = (false, 0);
         for i in 0..MAX_PASSES {
             // Alternating periods: never stable.
             let p = if i % 2 == 0 { 1_000_000 } else { 1_000_000_000 };
             match a.step(&s, [Some(sine(100, 0, Some(p))), None]) {
                 Step::Again(n) => s = n,
-                Step::Done(_) => {
+                Step::Done(f) => {
                     done = true;
+                    final_tb = f.tb;
                     break;
                 }
             }
         }
         assert!(done, "Done by MAX_PASSES");
+        assert!(
+            [1_000_000, 1_000_000_000].map(fit_tb).contains(&final_tb),
+            "the end keeps one of the two fitted timebases: {final_tb}"
+        );
     }
 
     /// Beside a small fast signal (5 codes at 1 V/div) and a normal one, a sine of `codes` and
