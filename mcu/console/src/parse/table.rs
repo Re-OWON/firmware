@@ -274,8 +274,6 @@ grammar! {
             b"SCAL SET ",
             b"ERR SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code -4096..4096>",
         ) => Action::Selfcal(selfcal_set(arg)?),
-        SCAL_HALF: rest(b"SCAL HALF? ", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]") =>
-            Action::Selfcal(half_gain_probe(arg)?),
         SCAL_GAIN: ordinal(b"SCAL GAIN ", 2, b"ERR SCAL GAIN <1|2>") =>
             Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::of(n == 2) }),
         SCAL_TRIM: ordinal(b"SCAL TRIM ", 2, b"ERR SCAL TRIM <1|2>") =>

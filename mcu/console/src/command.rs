@@ -201,10 +201,6 @@ pub enum SelfcalCmd {
     Query(Option<CellQuery>),
     /// `SCAL SET <ch> <range> <cell> <code>`: one cell of the correction in force, in RAM only.
     Set { ch: ChannelId, range: u8, end: scope_core::selfcal::Cell, code: i16 },
-    /// `SCAL HALF? <ch> <range>`: measures the ADC halves, stores nothing.
-    HalfProbe { ch: ChannelId, range: u8 },
-    /// `SCAL HALF? <ch> <range> SWEEP`: the ADC halves at every sweep position, stores nothing.
-    HalfSweep { ch: ChannelId, range: u8 },
     /// `SCAL GAIN <ch>`: the gain ratio of the ADC halves from the own generator, stored.
     HalfGain { ch: ChannelId },
     /// `SCAL TRIM <ch>`: the offset trim of the ADC halves, stored.

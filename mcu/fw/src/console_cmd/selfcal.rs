@@ -42,10 +42,8 @@ pub(super) fn console_selfcal(
                 selfcal_set_cell(out, cell, code, acq, ui, hw); // a running acquisition restarts: a running autoset ends
             }
         }
-        SelfcalCmd::HalfSweep { ch, range } => half_sweep_reply(out, hw, acq, ui, ms, ch, range),
         SelfcalCmd::HalfGain { ch } => half_gain_reply(out, hw, acq, ui, files, ms, ch),
         SelfcalCmd::HalfTrim { ch } => half_trim_reply(out, hw, acq, ui, files, ms, ch),
-        SelfcalCmd::HalfProbe { ch, range } => half_probe_reply(out, hw, acq, ui, ms, ch, range),
         SelfcalCmd::FeQuery => {
             out.say(console::reply::selfcal::fe(acq.acquire.engine.last_fe()));
         }
@@ -103,41 +101,7 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
     ));
 }
 
-/// `SCAL HALF? <ch> <range>` sweep: the answer of the half sweep.
-fn half_sweep_reply(
-    out: &mut Line,
-    hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    ms: u32,
-    ch: ChannelId,
-    range: u8,
-) {
-    use app::selfcal::SweepEvent;
-    let in_force = acq.acquire.correction();
-    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-    let answer = app.half_sweep(&mut ports, ms, ch.index() as u8, range, &in_force);
-    if page.shown {
-        ui.redraw.request();
-    }
-    match answer {
-        Ok(None) => out.say(console::reply::selfcal::sweep(ch, range, None)),
-        Ok(Some(SweepEvent::Point(p))) => {
-            out.say(console::reply::selfcal::sweep(
-                ch,
-                range,
-                Some(Ok((p.idx, p.even_mc, p.odd_mc))),
-            ));
-        }
-        Ok(Some(SweepEvent::Failed(i, f))) => {
-            out.say(console::reply::selfcal::sweep(ch, range, Some(Err((i, f)))));
-        }
-        Err(why) => no_start_reply(out, "SCAL HALF?:", why),
-    }
-}
-
-/// The one place of the `ERR SCAL HALF?: ..` and `ERR SCAL TRIM: ..` refusals (`command` with its
+/// The one place of the `ERR SCAL TRIM: ..` refusals (`command` with its
 /// colon).
 fn no_start_reply(out: &mut Line, command: &str, why: NoStart) {
     let text = match why {
@@ -230,30 +194,6 @@ fn half_trim_reply(
             Some(h.trim().map(|t| store_trim(hw, acq, ui, files, ms, ch, t))),
         )),
         Err(why) => no_start_reply(out, "SCAL TRIM:", why),
-    }
-}
-
-/// `SCAL HALF? <ch> <range>` probe: the answer of the half probe.
-fn half_probe_reply(
-    out: &mut Line,
-    hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    ms: u32,
-    ch: ChannelId,
-    range: u8,
-) {
-    let in_force = acq.acquire.correction();
-    let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-    let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-    let answer = app.half_probe(&mut ports, ms, ch.index() as u8, range, &in_force);
-    if page.shown {
-        ui.redraw.request();
-    }
-    match answer {
-        Ok(None) => out.say(console::reply::selfcal::half(ch, range, None)),
-        Ok(Some(h)) => out.say(console::reply::selfcal::half(ch, range, Some(h.out))),
-        Err(why) => no_start_reply(out, "SCAL HALF?:", why),
     }
 }
 
@@ -456,14 +396,11 @@ mod tests {
     use crate::console_cmd::host_harness::{Harness, drive_with};
     use app::selfcal::NoStart;
 
-    /// The refusal bytes of `SCAL HALF?` and `SCAL TRIM`, the texts of the code before 732c327905
+    /// The refusal bytes of `SCAL TRIM`, the texts of the code before 732c327905
     /// (literals per command): `ERR <command> <why>` and the line end.
     #[test]
     fn no_start_refusals_keep_their_bytes() {
         for (command, why, bytes) in [
-            ("SCAL HALF?:", NoStart::Busy, "ERR SCAL HALF?: Self-cal, probe or autoset running"),
-            ("SCAL HALF?:", NoStart::NoCal, "ERR SCAL HALF?: no cal"),
-            ("SCAL HALF?:", NoStart::NoAcq, "ERR SCAL HALF?: no acq"),
             ("SCAL TRIM:", NoStart::Busy, "ERR SCAL TRIM: Self-cal, probe or autoset running"),
             ("SCAL TRIM:", NoStart::NoCal, "ERR SCAL TRIM: no cal"),
             ("SCAL TRIM:", NoStart::NoAcq, "ERR SCAL TRIM: no acq"),
