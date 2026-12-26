@@ -326,7 +326,7 @@ impl Harness {
     /// keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
     /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs
     /// `console_scpi`, the starts of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs
-    /// SCAL HALF? / GAIN / TRIM, PHASE SCAN; a
+    /// SCAL GAIN / TRIM, PHASE SCAN; a
     /// line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
@@ -351,10 +351,8 @@ impl Harness {
                 SelfcalCmd::PhaseSet(_)
                 | SelfcalCmd::Set { .. }
                 | SelfcalCmd::PhaseScan
-                | SelfcalCmd::HalfSweep { .. }
                 | SelfcalCmd::HalfGain { .. }
-                | SelfcalCmd::HalfTrim { .. }
-                | SelfcalCmd::HalfProbe { .. },
+                | SelfcalCmd::HalfTrim { .. },
             )
             | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::Fft(_) | KeyCmd::FftView(_))
             | Action::TakeRun(console::TakeRunCmd::Depth(_))
@@ -1303,18 +1301,6 @@ mod tests {
     #[test]
     fn fwhost_console_scal_trim_shows_the_page_before_a_scan() {
         console_start_shows_the_page("SCAL TRIM 1");
-    }
-
-    #[cfg(feature = "debug-cmds")]
-    #[test]
-    fn fwhost_console_scal_half_probe_shows_the_page_before_a_scan() {
-        console_start_shows_the_page("SCAL HALF? 1 4");
-    }
-
-    #[cfg(feature = "debug-cmds")]
-    #[test]
-    fn fwhost_console_scal_half_sweep_shows_the_page_before_a_scan() {
-        console_start_shows_the_page("SCAL HALF? 1 4 sweep");
     }
 
     #[cfg(feature = "debug-cmds")]

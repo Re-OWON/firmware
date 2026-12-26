@@ -1,6 +1,6 @@
 //! Self-cal and capture-phase replies: `SCAL?`, `SCAL? <ch> <LO|HI|BW|AD|MI>`, `SCAL
 //! SET`,
-//! `SCAL HALF?` (and its `SWEEP` form), `FE?`, `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`,
+//! `FE?`, `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`,
 //! `PLOG?`: raw
 //! records (reply::raw; the host text in the host decoder, pinned by its selftest). Each doc names
 //! the record and the host text.
@@ -145,31 +145,9 @@ pub fn set(o: SetOutcome) -> impl ReplyText {
     }
 }
 
-/// `%SCALHALF <kind> <ch> <range> ...` of a halves probe (ch, range as asked, ch 0-based): kind 0 = `run` (`None`), kind 1 =
-/// measured: `<centre> <gain> <trim>` (signed; other - own half in milli-codes), kind 2 = failed: `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range,
-/// 4 NoConverge, 5 NoMaster, 6 NoAcq); host text `SCAL HALF ch <ch+1> range <r> run` | `.. centre <mc> gain <n> trim <n>` | `.. fail <reason>`.
-pub fn half(
-    ch: ChannelId,
-    range: u8,
-    outcome: Option<Result<scope_core::selfcal::HalfReading, scope_core::selfcal::Fail>>,
-) -> impl ReplyText {
-    move |out: &mut Line| {
-        let (ch, range) = (ch.index() as u32, u32::from(range));
-        match outcome {
-            None => put_words(out, "SCALHALF", &[0, ch, range]),
-            Some(Ok(h)) => {
-                put_words(out, "SCALHALF", &words![1, ch, range, h.centre_mc, h.gain, h.trim]);
-            }
-            Some(Err(f)) => {
-                put_words(out, "SCALHALF", &words![2, ch, range, f.wire_code()]);
-            }
-        }
-    }
-}
-
 /// `%SCALTRIM <kind> <ch> ...` of `SCAL TRIM` (ch 0-based): kind 0 = `run`, kind 1 = measured and stored `<trim> <was> <in force>
 /// <has store>` (offset trim in codes, the one in force before it, as `SCAL? <ch> AD`; in force 0 = no Self-cal with a match of
-/// the halves is stored, so nothing was), kind 2 = failed `<reason>` (as `half`: 0 NoData, 1 Signal, 2 Clipped, 3 Range = more
+/// the halves is stored, so nothing was), kind 2 = failed `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range = more
 /// than the Self-cal's limit, 4 NoConverge, 5 NoMaster, 6 NoAcq), nothing stored. Host text `SCAL TRIM ch <ch+1> run` | `.. trim <n> was <n> stored,
 /// in force` | `.. trim <n> was <n> not stored, no Self-cal` (+ ` (no store)` when no settings store exists) | `.. fail <reason>`.
 pub fn trim(
@@ -238,34 +216,6 @@ pub fn gain(ch: ChannelId, state: Gain) -> impl ReplyText {
             Gain::NoAcq => 6,
         };
         put_words(out, "SCALGAIN", &[2, ch, why]);
-    }
-}
-
-/// `%SCALSWEEP <kind> <ch> <range> ...` of a halves sweep (ch 0-based, range as asked): kind 0 = `run` (no position ready),
-/// kind 1 = a position `<idx 0..28> <even> <odd>` (the means of the even and of the odd samples, signed milli-codes of
-/// the pad level), kind 2 = a position without a flat signal `<idx> <reason>` (as `half`). Position idx is at
-/// -70 + 5 idx px; the reply of idx 28 is the last. Host text `SCAL SWEEP ch <ch+1> range <r> run` | `.. pos <idx> even <i>
-/// odd <i>` | `.. pos <idx> fail <reason>`.
-#[expect(
-    clippy::type_complexity,
-    reason = "the tuple / closure type is the shape of one table row or callback, read once at this place; an alias used once only adds an indirection"
-)]
-pub fn sweep(
-    ch: ChannelId,
-    range: u8,
-    outcome: Option<Result<(u8, i32, i32), (u8, scope_core::selfcal::Fail)>>,
-) -> impl ReplyText {
-    move |out: &mut Line| {
-        let (ch, range) = (ch.index() as u32, u32::from(range));
-        match outcome {
-            None => put_words(out, "SCALSWEEP", &[0, ch, range]),
-            Some(Ok((idx, even_mc, odd_mc))) => {
-                put_words(out, "SCALSWEEP", &words![1, ch, range, idx, even_mc, odd_mc]);
-            }
-            Some(Err((idx, f))) => {
-                put_words(out, "SCALSWEEP", &words![2, ch, range, idx, f.wire_code()]);
-            }
-        }
     }
 }
 
@@ -520,17 +470,8 @@ mod tests {
             "%SCALSET 0 0 7 1 -1e 4\r\n"
         );
         assert_eq!(text(set(SetOutcome::Running)), "%SCALSET 1\r\n");
-        use scope_core::selfcal::{Fail, HalfReading};
-        assert_eq!(text(half(ChannelId::Ch1, 10, None)), "%SCALHALF 0 0 a\r\n");
-        let h = HalfReading { centre_mc: 2370, gain: 16675, trim: -2 };
-        assert_eq!(text(half(ChannelId::Ch2, 13, Some(Ok(h)))), "%SCALHALF 1 1 d 942 4123 -2\r\n");
-        assert_eq!(text(half(ChannelId::Ch2, 9, Some(Err(Fail::Range)))), "%SCALHALF 2 1 9 3\r\n");
-        assert_eq!(
-            text(half(ChannelId::Ch2, 9, Some(Err(Fail::NoMaster)))),
-            "%SCALHALF 2 1 9 5\r\n"
-        );
-        assert_eq!(text(half(ChannelId::Ch2, 9, Some(Err(Fail::NoAcq)))), "%SCALHALF 2 1 9 6\r\n");
         use scope_core::half_gain::{GainFail, HalfGain};
+        use scope_core::selfcal::Fail;
         assert_eq!(text(gain(ChannelId::Ch1, Gain::Run)), "%SCALGAIN 0 0\r\n");
         let h = HalfGain { gain: 16094, ratio_e5: 101_800, amp_mc: 66_000 };
         assert_eq!(
@@ -556,15 +497,6 @@ mod tests {
             "%SCALTRIM 1 0 5 1 0 0\r\n"
         );
         assert_eq!(text(trim(ChannelId::Ch2, Some(Err(Fail::Range)))), "%SCALTRIM 2 1 3\r\n");
-        assert_eq!(text(sweep(ChannelId::Ch1, 10, None)), "%SCALSWEEP 0 0 a\r\n");
-        assert_eq!(
-            text(sweep(ChannelId::Ch2, 10, Some(Ok((28, 1234, -3000))))),
-            "%SCALSWEEP 1 1 a 1c 4d2 -bb8\r\n"
-        );
-        assert_eq!(
-            text(sweep(ChannelId::Ch1, 10, Some(Err((3, Fail::Signal))))),
-            "%SCALSWEEP 2 0 a 3 1\r\n"
-        );
         assert_eq!(text(set(SetOutcome::NoCal)), "%SCALSET 2\r\n");
         assert_eq!(text(set(SetOutcome::NoSuchCell { min: 4, max: 13 })), "%SCALSET 3 4 d\r\n");
         assert_eq!(text(set(SetOutcome::NoSpan { range: 5, end: Cell::Lo })), "%SCALSET 4 5 0\r\n");

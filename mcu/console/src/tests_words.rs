@@ -161,8 +161,6 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"SCAL SET 2 15 LO -4096" => Selfcal(SelfcalCmd::Set {
         ch: ChannelId::Ch2, range: 15, end: scope_core::selfcal::Cell::Lo, code: -4096,
     }),
-    b"SCAL HALF? 1 4" => Selfcal(SelfcalCmd::HalfProbe { ch: ChannelId::Ch1, range: 4 }),
-    b"SCAL HALF? 2 13 sweep" => Selfcal(SelfcalCmd::HalfSweep { ch: ChannelId::Ch2, range: 13 }),
     b"SCAL GAIN 1" => Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::Ch1 }),
     b"SCAL TRIM 2" => Selfcal(SelfcalCmd::HalfTrim { ch: ChannelId::Ch2 }),
     b"FE?" => Selfcal(SelfcalCmd::FeQuery),
@@ -297,8 +295,6 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"SHADOWC? 30", b"ERR page 0..29"),
     (b"BL 1001", b"ERR duty 0..1000"),
     (b"SHOT? 11", b"ERR pace 0..10 us"),
-    (b"SCAL HALF? 1 3", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]"),
-    (b"SCAL HALF? 1 4 SWEEP 1", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]"),
     (b"SHADOW LOOP FFT 8 1 HANN RAW", b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>"),
 ];
 

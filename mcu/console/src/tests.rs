@@ -243,10 +243,6 @@ fn every_command_maps_to_its_action() {
             })))
         ));
         assert!(matches!(
-            line(&mut c, b"SCAL HALF? 1 10", end),
-            Action::Selfcal(SelfcalCmd::HalfProbe { ch: ChannelId::Ch1, range: 10 })
-        ));
-        assert!(matches!(
             line(&mut c, b"SCAL GAIN 1", end),
             Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::Ch1 })
         ));
@@ -271,33 +267,6 @@ fn every_command_maps_to_its_action() {
             [&b"SCAL TRIM 0"[..], b"SCAL TRIM 3", b"SCAL TRIM", b"SCAL TRIM 1 1", b"SCAL TRIM? 1"]
         {
             assert!(!matches!(line(&mut c, bad, end), Action::Selfcal(_)));
-        }
-        assert!(matches!(
-            line(&mut c, b"SCAL HALF? 2 4", end),
-            Action::Selfcal(SelfcalCmd::HalfProbe { ch: ChannelId::Ch2, range: 4 })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL HALF? 2 10 SWEEP", end),
-            Action::Selfcal(SelfcalCmd::HalfSweep { ch: ChannelId::Ch2, range: 10 })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL HALF? 1 4 sweep", end),
-            Action::Selfcal(SelfcalCmd::HalfSweep { ch: ChannelId::Ch1, range: 4 })
-        ));
-        for bad in [
-            &b"SCAL HALF? 2 14"[..],
-            b"SCAL HALF? 1 9 SWEEP x",
-            b"SCAL HALF? 1 9 SWEEPS",
-            b"SCAL HALF? 2 3",
-            b"SCAL HALF? 3 9",
-            b"SCAL HALF? 1",
-            b"SCAL HALF? 1 9 x",
-        ] {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{:?}",
-                core::str::from_utf8(bad)
-            );
         }
         assert!(matches!(line(&mut c, b"SCAL? 3 LO", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"SCAL? 1 MID", end), Action::Reply(_)));

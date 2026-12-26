@@ -111,8 +111,6 @@ Builds with `debug-cmds` only:
 | `SCAL?` | state and trace of the run | `%SCAL` `selfcal.rs` `query` |
 | `SCAL? <ch> <LO\|HI\|BW\|AD\|MI>` | the correction in force over the ranges: end points, 20 MHz limit, ADC halves, mean per code | `%SCALC` `selfcal.rs` `end_codes` |
 | `SCAL SET <ch> <range> <LO\|HI\|BW\|MI> <code>` | one cell of the correction in force, in RAM only | `%SCALSET` `selfcal.rs` `set` |
-| `SCAL HALF? <ch> <range>` | measures the ADC halves, stores nothing; the same call again gives `run`, then the result | `%SCALHALF` `selfcal.rs` `half` |
-| `SCAL HALF? <ch> <range> SWEEP` | the same at every sweep position, one position per call | `%SCALSWEEP` `selfcal.rs` `sweep` |
 | `SCAL GAIN <ch>` | gain ratio of the ADC halves from the own generator (sine 1.003 MHz, output on); called again until the result, which is stored | `%SCALGAIN` `selfcal.rs` `gain`, or `ERR SCAL GAIN: <why>` |
 | `SCAL TRIM <ch>` | offset trim of the ADC halves; called again until the result, which is stored | `%SCALTRIM` `selfcal.rs` `trim` |
 | `FE?` | words of the last front-end write | `%FE` `selfcal.rs` `fe` |
