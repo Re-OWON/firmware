@@ -116,6 +116,7 @@ macro_rules! branch {
 mod dec_tests;
 mod dmm;
 mod gen;
+mod measure;
 mod model;
 mod numfmt;
 mod scope;
@@ -124,6 +125,7 @@ mod suspended;
 
 use self::dmm::*;
 use self::gen::*;
+use self::measure::*;
 pub(crate) use self::numfmt::*;
 use self::scope::*;
 pub(crate) use self::screen::*;
