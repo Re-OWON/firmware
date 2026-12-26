@@ -1331,6 +1331,27 @@ mod tests {
         assert_eq!(got, want.iter().map(|e| e.start + 7).collect::<Vec<_>>());
     }
 
+    /// The pair the take runner gives (`pops.rs` passes one skip to both calls): both start and
+    /// end see skip 7 and the read holds the samples from the 7th; the entries are those of the
+    /// read alone, shifted to window sample indices.
+    #[test]
+    fn run_read_skip_in_both_calls_shifts_entries() {
+        let (_, o, rate, rec) = cases().remove(0);
+        let k = case_key(1, o, rate, rec.len(), false);
+        let tail = &rec[7..];
+        let want = two_phase(case_key(1, o, rate, tail.len(), false), tail);
+        let mut j = DecodeJob::new();
+        for _ in 0..2 {
+            let t = j.run_take(Some(k), 0).unwrap();
+            j.run_begin(0, t, 7);
+            j.feed(&tail.iter().map(|p| p[0]).collect::<Vec<_>>());
+            j.run_end(0, 7);
+        }
+        let got: Vec<u32> = j.entries().0.iter().map(|e| e.start).collect();
+        assert!(!got.is_empty());
+        assert_eq!(got, want.iter().map(|e| e.start + 7).collect::<Vec<_>>());
+    }
+
     /// UART 'U' bytes back to back (9600 8N1 at 1 MS/s): `n` bytes after 200 idle samples.
     fn many_bytes(n: usize) -> Vec<[u16; 2]> {
         let mut bits = vec![true; 2];

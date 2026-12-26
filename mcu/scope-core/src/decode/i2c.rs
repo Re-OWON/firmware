@@ -517,6 +517,46 @@ mod tests {
         assert_eq!(decode(&b).len(), 3);
     }
 
+    /// Noise that sits inside the band (-5..10 codes) does not move a level either way: the high
+    /// level dips to +2 and the low level rises to +8, a decoder with one plain threshold at the
+    /// middle of the band (+2.5 .. +5) would list edges there.
+    #[test]
+    fn noise_on_a_level_inside_the_band_makes_no_edge() {
+        let mut b = Bus::new(3);
+        b.start();
+        b.byte(0x60, false);
+        b.stop();
+        let mut k = 0usize;
+        for p in b.pairs.iter_mut() {
+            for l in 0..2 {
+                k += 1;
+                if k % 3 != 0 {
+                    continue;
+                }
+                let v = p[l] as u8 as i8;
+                p[l] = u16::from(if v == HI { 2i8 } else { 8i8 } as u8);
+            }
+        }
+        assert_eq!(decode(&b).len(), 3);
+    }
+
+    /// A record that ends after SCL fell (the last ACK clock low) lists what one that ends on the
+    /// clock high lists (`window_inside_a_transfer_waits_for_start`).
+    #[test]
+    fn record_ending_after_scl_fell_lists_the_same() {
+        let mut b = Bus::new(3);
+        b.scl = false;
+        b.hold(3);
+        b.byte(0x12, false);
+        b.stop();
+        b.start();
+        b.byte(0x34, false);
+        b.scl = false;
+        b.hold(3);
+        let s = summary(&decode(&b));
+        assert_eq!(s, vec![(Kind::Start, 0, Fault::None), (Kind::Address, 0x34, Fault::None)]);
+    }
+
     #[test]
     fn list_full_overflow() {
         let mut b = Bus::new(3);

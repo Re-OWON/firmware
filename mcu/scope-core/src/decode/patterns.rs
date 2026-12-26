@@ -350,13 +350,15 @@ mod tests {
         !(s as u8)
     }
 
-    /// Independent CRC-15: polynomial long division of (bits x^15) by the generator.
+    /// Independent CRC-15: polynomial long division of (bits x^15) by the generator of ISO 11898
+    /// (x^15 + x^14 + x^10 + x^8 + x^7 + x^4 + x^3 + 1 = 0xC599, written here as a literal, not
+    /// `can::POLY`).
     fn crc_ref(bits: &[bool]) -> u16 {
         let mut v: Vec<bool> = bits.to_vec();
         v.extend([false; 15]);
         let g: Vec<bool> = (0..=15)
             .rev()
-            .map(|k| (0x8000u32 | u32::from(crate::decode::can::POLY)) >> k & 1 != 0)
+            .map(|k| 0xC599u32 >> k & 1 != 0)
             .collect();
         for i in 0..bits.len() {
             if v[i] {
