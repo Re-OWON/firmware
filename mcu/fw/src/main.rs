@@ -412,7 +412,6 @@ fn main() -> ! {
 /// and nothing reported. The unit switches itself off after a minute (no battery check runs here),
 /// or by the power key, whose hold time is 15 times as long (~25 s).
 #[cfg(not(test))]
-#[inline(never)]
 fn without_clock(
     clock: clock::Clock,
     port_a: &gpio::PortA,

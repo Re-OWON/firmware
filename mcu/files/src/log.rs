@@ -196,7 +196,6 @@ impl LogWriter {
     /// (Stopping, Cutting). Idle / Logging with nothing waiting: Pending, no lend.
     /// Cancelled: the end, no lend.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32) -> LogPass {
         match self.state {
             State::Idle => LogPass::Pending,

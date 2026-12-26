@@ -4,7 +4,6 @@ use super::*;
 
 impl App {
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(super) fn bode_tick_cold<P: Ports>(
         &mut self,
         ports: &mut P,

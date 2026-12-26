@@ -146,6 +146,15 @@ ASSERT of `memory.x`). `toolchain/flash/stack_frames.sh` prints that margin and 
 `TakeRunner::poll`, `Sweep::step`) lies above the limit, a symbol of the cold list lies below it (script check 6), per-band
 draw code calls slow code that the allow-list of `memory.x` does not name, or a frame is > 1 KB (`main` <= 2 KB).
 
+## Optimization levels and marks (`Cargo.toml`)
+
+The release level is "z" (size); `Cargo.toml` names the packages at "s" with the reason. A generic function takes the level of
+the crate that instantiates it, so the per-sample and per-step functions that `hds307s-fw` instantiates (`TakeRunner::poll`,
+the pops and spans of `fpgamap`) carry `#[optimize(speed)]` at their definition.
+
+- `optimize(size)` stands only in a crate at "s", on code that runs on an event; in a crate at "z" it changes nothing.
+- `inline(never)` stays where the image differs without it (a frame, the placement, one copy for several callers).
+
 ## How the firmware talks to the FPGA
 
 The register interface is docs/46 (interface v3), the one FPGA map. The crate `regs` (`fpgamap::regs`) is generated at every

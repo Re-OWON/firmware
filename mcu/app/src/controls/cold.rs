@@ -36,7 +36,6 @@ pub fn put_h_pos(s: &mut Setup, ps: i64, samples: i64) {
 /// up / down by `fft_pan_step` x `step_mult(repeat)`, only while the span is narrower than the
 /// whole spectrum (zoom > x1) and kept in 0..=B - span. true = `f` changed.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
     let was = *f;
     let mult = step_mult(repeat);
@@ -65,7 +64,6 @@ pub fn fft_arrow(f: &mut Fft, key: Arrow, repeat: u16) -> bool {
 /// One arrow press on `focus` (`repeat` = key repeat number, 0 = the press); true = `s` changed
 /// (false at a range end or for a key without a function).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16) -> bool {
     let was = *s;
     match (focus, key) {
@@ -116,7 +114,6 @@ pub fn arrow(s: &mut Setup, focus: Focus, key: Arrow, means: Means, repeat: u16)
 /// The menu choices the user Setup follows: the take-run record depth (console SHADOW DEPTH)
 /// overrides the menu's; the FFT view transforms Sample records (apply_menu: peak off while it is
 /// on); its record depth = the FFT size (apply_menu), so the record is never deep.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> AcqChoices {
     let fft = view.fft_view().filter(|f| f.on).map(|f| scope_core::take::fft_take_size(f.points()));
     choices_under(settings, view.depth(), fft)
@@ -124,7 +121,6 @@ pub fn menu_choices<V: FftView + ?Sized>(settings: &UserSettings, view: &V) -> A
 
 /// The choices under a record depth override and an FFT view that is on (`fft` = its take size):
 /// the key path reads both from the take-run (`menu_choices`), a SCPI message from its facts.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn choices_under(
     settings: &UserSettings,
     depth: Option<scope_core::acq::Depth>,
@@ -141,7 +137,6 @@ pub fn choices_under(
 /// The FFT view's Source Math goes to CH1 when the Math item is off (a menu event that switched
 /// Math off, or lane 1 handed to Trend, leaves no Math stream to transform). true = the view
 /// changed.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn fft_math_guard<V: FftView + ?Sized>(math_on: bool, view: &mut V) -> bool {
     let Some(v) = view.fft_view() else { return false };
     let g = v.guard_math(math_on);

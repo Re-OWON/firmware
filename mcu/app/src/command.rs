@@ -246,7 +246,6 @@ impl App {
     /// comes from the choices, as `App::new` does it at the start. `sync` runs after the values
     /// load and returns the Reference > Display write (= what is shown, ui::refs sync_menu).
     /// Invert comes from the stored Setup; Segments are in no record and end Off.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: a menu item press
     #[must_use]
     pub fn load_state<V: FftView + ?Sized>(
         &mut self,
@@ -405,7 +404,6 @@ impl App {
     /// Carry out one command: Ok(true) = it acted (a restart, a toggle, a started autoset, a mode
     /// change ...), Err = the SCPI error of a refused request or a failed generator write (the GEN
     /// screen shows its note). The screen bands come from the values (ui::screen::dirty).
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn apply<P: Ports>(&mut self, cmd: Command, ports: &mut P) -> Result<bool, AppError> {
         match cmd {
             Command::SetUser(s) => {
@@ -489,7 +487,6 @@ impl App {
     /// A remote change ends a running autoset: a restart with the user's Setup, unless the change
     /// needs none (`restarts`: it carries a Setup, already restarted, or is a STOP, which holds the
     /// record of the pass: `run_stop_shown`).
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: a remote command
     pub fn autoset_end_remote<P: Ports>(&mut self, ports: &mut P, restarts: bool) {
         if self.autoset.take().is_some() && !restarts {
             self.restart_with(ports);
@@ -505,7 +502,6 @@ impl App {
     }
 
     /// Carry out one start sequence (`Start`); the engine's outcome for the caller's reply.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn start<P: Ports>(&mut self, seq: Start, ports: &mut P) -> P::Outcome {
         match seq {
             Start::Restart => {

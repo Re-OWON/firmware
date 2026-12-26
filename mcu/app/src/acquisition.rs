@@ -41,7 +41,6 @@ impl StartNote {
 impl App {
     /// Start the acquisition with `setup`; the shown Setup (`acq_setup`) becomes `setup` when it started, else None.
     /// The last measure results stay (boot, FPGA reload: `restart` clears them).
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub(crate) fn start_shown<P: Ports>(&mut self, ac: &mut P, setup: Setup) -> P::Outcome {
         let outcome = ac.start(&setup);
         let refused = P::refused(&outcome);
@@ -52,7 +51,6 @@ impl App {
     }
 
     /// What the last change of the acquisition has to tell the user goes on the note line, once.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: per key press or start
     pub fn show_start_note(&mut self, note: &mut Note, ms: u32) {
         if let Some(message) = self.take_start_note() {
             note.show(ms, message);
@@ -60,7 +58,6 @@ impl App {
     }
 
     /// `start_shown` and the last measure results go (they belong to the record of the old setup); the user's Setup stays.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub(crate) fn restart<P: Ports>(&mut self, ac: &mut P, setup: Setup) -> P::Outcome {
         let outcome = self.start_shown(ac, setup);
         self.meas_last = [None; 2];
@@ -79,7 +76,6 @@ impl App {
     /// asks for RUN then. Nothing started (the last start was refused): the
     /// start is tried again.
     /// Shared by the keys and SCPI.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub fn restart_with<P: Ports>(&mut self, ac: &mut P) {
         let Some(shown) = self.acq_setup else {
             self.restart(ac, *self.user);
@@ -127,7 +123,6 @@ impl App {
     /// A running record with another Setup than the user's is the pass of an autoset this STOP ended:
     /// it is held as it is (a start with the user Setup here would leave no record to hold), and RUN
     /// takes the user Setup.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
     pub(crate) fn run_stop_shown<P: Ports>(&mut self, ac: &mut P) -> bool {
         let Some(shown) = self.acq_setup else {
             self.restart(ac, *self.user);

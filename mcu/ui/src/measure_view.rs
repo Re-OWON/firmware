@@ -245,7 +245,6 @@ fn as_value(k: usize, x: i64, unit: LevelUnit) -> Value {
 /// A Stats-panel cell, e.g. "avg:1.000kHz" (`x` None = "-"). A level of AxB that is wider than the
 /// cell loses digits until it fits ("Pk-pk:88mV^2", "Mean:-0.88V^2").
 // Use: Stats panel only.
-#[inline(never)]
 fn stat_text(label: &str, k: usize, x: Option<i64>, unit: LevelUnit) -> LabelBuf {
     let v = x.map(|x| as_value(k, x, unit));
     let mut t = labelled(label, v, unit);

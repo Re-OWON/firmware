@@ -562,7 +562,6 @@ impl LabelInputs {
 }
 
 /// The label without the peak table.
-#[inline(never)]
 fn fft_label_plain(i: &LabelInputs) -> Option<fft_label::FftLabel> {
     let rate = i.rate_milli_sps();
     let mut l = fft_label::FftLabel::new(&i.view, rate, i.peak)?;

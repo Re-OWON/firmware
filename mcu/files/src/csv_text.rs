@@ -161,7 +161,6 @@ impl Csv<'_> {
 
     /// Row `i` of code `code` with `dec` decimals (`decimals`): 'index,volts' CRLF.
     // Use: CSV save only.
-    #[inline(never)]
     fn row(&self, w: &mut dyn Write, i: u32, code: i8, dec: u32) -> fmt::Result {
         write!(w, "{i},")?;
         rounded(w, i64::from(code) * self.uv_per_code as i64 - self.pos_uv, 6, dec)?;
@@ -343,7 +342,6 @@ impl RowCursor {
 
     /// The next file bytes into `out` (one cluster), the codes of the new rows from `codes`;
     /// returns the bytes written (< out.len() only at the end). `csv` = the one of `start`.
-    #[inline(never)]
     fn fill(&mut self, csv: &Csv, codes: &mut dyn Iterator<Item = i8>, out: &mut [u8]) -> usize {
         let mut n = 0;
         if self.bytes < self.header_bytes {

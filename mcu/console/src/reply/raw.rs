@@ -74,7 +74,6 @@ impl Rec<'_> {
         put_word(self.0, (v >> 32) as u32);
     }
     /// One word token per value.
-    #[inline(never)]
     pub fn ws(&mut self, v: &[u32]) {
         for &x in v {
             put_word(self.0, x);
@@ -89,7 +88,6 @@ impl Rec<'_> {
     /// A string token: ` ` + `s`. `s` holds no space or control byte (a space would split the
     /// token for the host decoder); every caller passes a name of our own, so only a debug build
     /// checks it.
-    #[inline(never)]
     pub fn tok(&mut self, s: &str) {
         debug_assert!(s.bytes().all(|b| b > b' ' && b != 0x7f), "record token {s:?}");
         let _ = self.0.put(b" ");
@@ -97,7 +95,6 @@ impl Rec<'_> {
     }
     /// A text field (spaces allowed): its byte length as a word token, then ` ` + the bytes, a control byte (< 0x20, 0x7f)
     /// sent as `?` so the record stays one line.
-    #[inline(never)]
     pub fn text(&mut self, s: &str) {
         put_word(self.0, s.len() as u32);
         let _ = self.0.put(b" ");
@@ -123,7 +120,6 @@ pub fn rec<'a>(tag: &'a str, f: impl FnOnce(&mut Rec) + 'a) -> impl ReplyText + 
 }
 
 /// Writes the record `%<tag>` of the word tokens `v`.
-#[inline(never)]
 pub(crate) fn put_words(out: &mut Line, tag: &str, v: &[u32]) {
     out.say(rec(tag, |r| r.ws(v)));
 }

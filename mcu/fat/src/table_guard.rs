@@ -75,7 +75,6 @@ impl TableGuard {
     /// that marks `SYSTEM` free is no reason: the PC takes the cluster for a new file then, and
     /// `check` refuses the bytes of that file.
     #[inline(never)] // its buffers must not lie on the caller's stack
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn find<D: Disk>(disk: &mut D) -> Option<TableGuard> {
         let volume = Volume::mount(disk).ok()?;
         let dir = volume.lookup(disk, "SYSTEM").ok()??;
@@ -98,7 +97,6 @@ impl TableGuard {
     /// it is written. `read` reads the drive's present bytes at an address; false = failed, the
     /// block is refused then.
     #[inline(never)] // its buffers must not lie on the caller's stack
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn check(
         &self,
         block: u32,
@@ -160,7 +158,6 @@ impl TableGuard {
     }
 
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn check_fat(&self, fat: &Sector, read: &mut dyn FnMut(u32, &mut [u8]) -> bool) -> Verdict {
         for c in 2..self.volume.clusters as u16 + 2 {
             // Two bytes hold the 12 bits of an entry, from bit 0 or bit 4 on.
@@ -200,7 +197,6 @@ impl Volume {
     /// The cluster of `SYSTEM/TABLE.BIN` and the last one of the directory `SYSTEM` (0 = none). A
     /// chain that runs into the directory at any cluster holds the last one too.
     #[inline(never)] // one copy for its callers
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn kept_clusters<D: Disk>(&self, disk: &mut D) -> Result<[u16; 2], Error<D::Error>> {
         let Some(dir) = self.lookup(disk, "SYSTEM")?.filter(Entry::is_dir) else {
             return Ok([0, 0]);
@@ -222,7 +218,6 @@ impl Volume {
     /// cluster of the directory `SYSTEM` is ever one: a new file there would overwrite the table or
     /// hide it. If the FAT has it free (a PC wrote the directory and was unplugged before the FAT),
     /// `fat` holds an end mark there. The FAT write of `alloc` thus gives the cluster back.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn read_fat_in_use<D: Disk>(
         &self,
         disk: &mut D,
@@ -244,7 +239,6 @@ impl Volume {
     /// such block: any bytes), then the entry leads there. The old chain stays as it is: nobody can
     /// tell which of its clusters are another file's. A sound chain, or no file = no write. False =
     /// refused or failed: the entry is as before. `owns_chain` tells what counts as sharing.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn own_table_chain<D: Disk>(&self, disk: &mut D, buf: &mut Sector) -> bool {
         let e = match self.lookup(disk, TABLE_PATH) {
             Ok(Some(e)) if !e.is_dir() => e,
@@ -271,7 +265,6 @@ impl Volume {
     /// what stands behind the end of a folder count as nothing. Err = a read failed, nobody can
     /// tell. `buf` is used up.
     #[inline(never)] // one copy for its callers
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn owns_chain<D: Disk>(
         &self,
         disk: &mut D,
@@ -319,7 +312,6 @@ impl Volume {
 
     /// True = an entry of `dir`, other than the one at `but`, starts at a cluster marked `HELD` in
     /// `marks`. The folders of `dir` that have no mark yet get `FOLDER`.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn starts_in_held<D: Disk>(
         &self,
         disk: &mut D,
@@ -357,7 +349,6 @@ impl Volume {
     /// none and nothing to keep. A volume without the file (or with it in another directory) keeps
     /// the directory only, one without `SYSTEM` nothing; both are found by name now, whatever the
     /// PC did to the drive. Only a disk that answers `table_open` with true passes.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn locked<D: Disk>(&self, disk: &mut D, first: u16) -> bool {
         if disk.table_open() {
             return false;
@@ -368,7 +359,6 @@ impl Volume {
 
     /// True = the chain that starts at `first` holds one of `wanted`, or the drive could not tell.
     #[inline(never)] // one copy for its callers
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn chain_holds<D: Disk>(&self, disk: &mut D, first: u16, wanted: [u16; 2]) -> bool {
         let mut c = first;
         for _ in 0..self.clusters {

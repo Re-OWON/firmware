@@ -160,7 +160,6 @@ fn reload_reply(
 
 /// S1E / S1W reply: `<cmd> ok` | `<cmd> ERR bus busy...` (recovery, fpgamap::spi1bus::Busy) | `<cmd> ERR <error>`.
 // cold (console path): mcu/README.md, flash placement
-#[inline(never)]
 pub(crate) fn spi1_result_reply(out: &mut Line, cmd: &str, r: Result<(), config_flash::Spi1Error>) {
     use console::reply::flash::{Spi1Result, spi1_result};
     match r {

@@ -325,7 +325,6 @@ impl FileState {
     /// - a running CSV, screenshot or export save: its unfinished file removed. Not finished instead: a whole-record CSV or a
     ///   screenshot still needs many passes of FPGA read-out, a removal a few sector writes;
     /// - a pending settings change: written.
-    #[inline(never)]
     pub(crate) fn flush_now(
         &mut self,
         drive: &mut crate::drive::Drive,

@@ -67,7 +67,6 @@ impl Menu {
     /// press's rules for that value; the two-option items toggle (Up = Down).
     /// HYPOTHESIS: Up = the step to the previous value; an Up key on a Field of the original
     /// would show it wrong.
-    #[inline(never)]
     pub(super) fn field_step(
         &mut self,
         u: &mut UserSettings,
@@ -147,7 +146,6 @@ impl Menu {
     /// (app::controls::fft_item_store: the same `Fft` field the console FFT command writes,
     /// scope_core::fft::MenuItem). Switching On / Off moves the focus. `back` (peek Up): the
     /// previous option, `Event::FftBack` (a two-option item toggles: `Event::Fft` as the press).
-    #[inline(never)]
     pub(super) fn fft_item_press(
         &mut self,
         fft: scope_core::fft::MenuOptions,

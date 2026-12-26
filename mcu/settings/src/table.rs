@@ -50,8 +50,6 @@ impl State {
 /// The state of the file against the calibration area `flash`. With `write`, a file that differs or is missing is written
 /// first, if `flash` is `sound`; the answer is then what the drive holds after it, so a failed write is no `Equal`.
 /// The caller of a write must have the drive to itself, look up the write guard again and report the change to the PC.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold: boot and one menu action
 pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: bool) -> State {
     let mut write = write
         && sound(flash)
@@ -106,8 +104,6 @@ pub fn keep<D: Disk>(disk: &mut D, buf: &mut Sector, flash: &[u8; LEN], write: b
 
 /// Puts the check value in: the original firmware's CRC, polynomial 0x1021 in a 32-bit register over signed bytes.
 /// True = it was right before.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn seal(buf: &mut Sector) -> bool {
     let mut c = 0i32;
     for &b in &buf[..CHECK] {
@@ -137,7 +133,6 @@ static RUNS: [u8; 131] = [
 
 /// The original firmware's default settings, zeros behind them.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))]
 fn defaults(buf: &mut Sector) {
     buf.fill(0);
     let (mut at, mut left) = (0, 0);

@@ -6,7 +6,6 @@ impl Message<'_> {
     /// The text of a file result that names no file: the scope screens' note line and the DMM
     /// screen's note line show it (the other results keep their `word`). It sits in `Message`
     /// so that the symbol name matches the cold list.
-    #[inline(never)]
     pub(crate) fn nameless_file_text(result: FileResult) -> &'static str {
         match result {
             FileResult::Full => slow_str!("Drive full - not saved"),
@@ -19,7 +18,6 @@ impl Message<'_> {
 }
 
 impl Note {
-    #[inline(never)]
     pub(super) fn put(
         &mut self,
         now_ms: u32,
@@ -37,7 +35,6 @@ impl Note {
 
     /// Show the message in place of the note shown now. False = there is no text for it, the
     /// shown note stays.
-    #[inline(never)]
     pub fn show(&mut self, now_ms: u32, message: Message) -> bool {
         if let Message::ScopeKey(key) = message {
             debug_assert!(scope_key_refused(key), "{key:?} is no scope key");

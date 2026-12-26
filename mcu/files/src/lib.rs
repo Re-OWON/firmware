@@ -263,8 +263,6 @@ pub enum Pass {
 /// Power gone at once (battery pulled): nothing of this runs. The file then has its full length, with old drive contents
 /// after the part written so far (a screenshot: no BMP header until its last block; a log: after
 /// its last flushed row).
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold
 pub(crate) fn remove_unfinished<D: Lend>(drive: &mut D, file: &Partial) {
     let _ = drive.lend(|d, sector: &mut Sector| file.remove(d, sector)); // an error: FAT consistent (lost clusters at worst)
 }
@@ -358,7 +356,6 @@ impl FileSave {
 
     /// The file of this save while it is not finished (from Free / Write on, also one waiting for its removal).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // cold
     pub(crate) fn unfinished(&self) -> Option<Partial> {
         let (volume, entry, old) = match self.step {
             Step::Free { volume, entry, old } => (volume, entry, old),
@@ -394,7 +391,6 @@ impl FileSave {
     }
 
     /// The partial file removed (one lend try a pass), then the outcome `note`.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn remove_step<D: Lend>(&mut self, drive: &mut D, file: Partial, note: FileResult) -> Pass {
         // one lend try a pass; granted = the partial file removed (Partial::remove: a file the host put
         // under the name is kept), UNIT ATTENTION
@@ -411,7 +407,6 @@ impl FileSave {
     }
 
     /// The file (re)created with its full length: `Free` when it replaced one, else `Write`.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn open_step<D: Lend>(&mut self, drive: &mut D, ms: u32, src: &mut dyn Source) -> Pass {
         let name = self.name;
         if !drive.present() {
@@ -452,7 +447,6 @@ impl FileSave {
     }
 
     /// The replaced file's old chain `old` freed.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn free_step<D: Lend>(
         &mut self,
         drive: &mut D,
@@ -485,7 +479,6 @@ impl FileSave {
     }
 
     /// Cluster `cluster` of the file written from `src`.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn write_step<D: Lend>(
         &mut self,
         drive: &mut D,
@@ -524,7 +517,6 @@ impl FileSave {
     }
 
     /// The file cut to its real length `len`.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn close_step<D: Lend>(
         &mut self,
         drive: &mut D,

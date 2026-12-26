@@ -164,7 +164,6 @@ pub(crate) struct Glass<'a, B: fpgamap::Bus> {
 /// before uploads are held, stop a running recorder for the read-back (acquire::shot_hold), request IMAGE<File no.>.BMP
 /// (ShotIo: one cluster per pass; its end line `SAVE ...`). Result = the number of the started file, or why the request was
 /// refused (`ShotRefused`; the recorder stays as it is).
-#[inline(never)]
 pub(crate) fn screenshot_flash(
     g: &mut Glass<'_, impl fpgamap::Bus>,
     s: &FrameState<'_>,
@@ -219,7 +218,6 @@ fn held_now(
 /// the bands a running sweep drew before this call are drawn again with the new values, so the
 /// glass is one state. The flag may change under a running sweep because the tracking sees it;
 /// `held_drawn` stays what the glass shows afterwards, for the next pass's tracking.
-#[inline(never)]
 pub(crate) fn finish_sweep(g: &mut Glass<'_, impl fpgamap::Bus>, s: &FrameState<'_>) -> SweepEnd {
     let held = held_now(&g.ac.engine, s.view.setup(), g.fpga);
     *g.held_drawn = held;

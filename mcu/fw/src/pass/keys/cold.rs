@@ -8,7 +8,6 @@ use super::*;
 /// menu's `Do` act queued in `ui.act`, then Reference > Target / Display (8.x-REF). Returns the
 /// event, the console note and whether a file read / REF upload ran (the LOOP? exempt flag), and
 /// what the app did beyond the menu (`KeyDid`, for the console reply).
-#[inline(never)]
 pub(crate) fn key_press(
     hw: &mut Hw,
     w: &mut Work<'_>,

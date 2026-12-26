@@ -96,47 +96,29 @@ too_many_arguments = "allow"
 usb-device = { path = "vendor/usb-device" }
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"         # size; the packages at "s" are named below
 lto = true
 codegen-units = 1
 debug = true        # symbols stay in the ELF only; the flashed .bin carries none
 panic = "abort"
 
-# Cold crates at opt-level "z" (size), kept only while
-# stack_frames.sh passes and the total margin gains >= 1500 B.
-[profile.release.package.console]
-opt-level = "z"
-[profile.release.package.scpi]
-opt-level = "z"
-[profile.release.package.files]
-opt-level = "z"
-[profile.release.package.fat]
-opt-level = "z"
-[profile.release.package.settings]
-opt-level = "z"
-[profile.release.package.app]
-opt-level = "z"
-[profile.release.package.dmm]
-opt-level = "z"
-[profile.release.package.drivers]
-opt-level = "z"
-[profile.release.package.usbmsc]
-opt-level = "z"
+# The packages at level "s"; the rule: mcu/README.md, "Optimization levels and marks".
+[profile.release.package.scope-core]   # the work per sample
+opt-level = "s"
+[profile.release.package.fpgamap]      # the work per sample
+opt-level = "s"
+[profile.release.package.usbtmc]       # smaller at "s"
+opt-level = "s"
+[profile.release.package."*"]          # external crates: text drawing and the USB poll of every pass
+opt-level = "s"
 
-[profile.release.package.ui]
-opt-level = "z"
-[profile.release.package.hds307s-fw]
-# "z" (the level was "s" before: at z the hot path TakeRunner::poll<FifoIo> ran minsize, no inlining + outliner, a cause of the
-# low FFT rate). Each fn instantiated in fw takes fw's level, so the per-sample / per-step path carries
-# #[optimize(speed)] at its definition: fpgamap TakeRunner::poll, pops::pop_burst / pop_lane / pop_math / pop_pairs /
-# feed_timing, spans::display_lanes / display_math / display_math_interp, scope_core meas_stream Timing::add_pairs,
-# fw pass_take_run (step loop) and pass_power (loop timing; app::diag must-inline helpers, hot_calls.py --inline).
-# The other per-pass fw fns stay minsize (once per pass): speed on all 24 pass fns cost ~12 KB (trial: total margin 1500 B).
-# The FFT steps (scope_core fft_mcu, own speed marks) build identical at s or z. Total margin 4340 -> 7988 B.
-opt-level = "z"
-# The own bootloader (mcu/boot): release settings, every crate at "z". A profile of its own, so the app build keeps its levels.
+# The own bootloader (mcu/boot): release settings, every crate at "z". It inherits the packages
+# above: those that boot uses are set back here.
 [profile.boot]
 inherits = "release"
+[profile.boot.package.scope-core]
+opt-level = "z"
+[profile.boot.package."*"]
 opt-level = "z"
 
 [profile.dev]

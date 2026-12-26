@@ -2,7 +2,6 @@
 //! `mcu/fw/memory.x` places each module of this name in the slow flash.
 use super::*;
 
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn put_state<const M: usize>(s: &State<M>, out: &mut [u8]) {
     let mut sb = [0u8; SETUP_LEN];
     encode_setup(&s.setup, &mut sb);
@@ -14,7 +13,6 @@ pub(super) fn put_state<const M: usize>(s: &State<M>, out: &mut [u8]) {
 
 /// One stored state `b` (its length says the stored menu value count, at most M); the menu values
 /// past it = `defaults`.
-#[cfg_attr(target_os = "none", optimize(size))]
 pub(super) fn get_state<const M: usize>(b: &[u8], defaults: &[u8; M]) -> Option<State<M>> {
     let setup = decode_setup(b[..SETUP_LEN].try_into().unwrap())?;
     let measures = u16::from_le_bytes([b[SETUP_LEN], b[SETUP_LEN + 1]]);
@@ -28,7 +26,6 @@ pub(super) fn get_state<const M: usize>(b: &[u8], defaults: &[u8; M]) -> Option<
 /// the setup bytes of the current state and of the used slots); None for anything else (erased,
 /// torn, other version, more menu values than M). Menu values and measures are not judged: their
 /// readers clamp them.
-#[cfg_attr(target_os = "none", optimize(size))]
 pub fn check<const M: usize>(b: &Sector) -> Option<u32> {
     if b[0..4] != MAGIC {
         return None;

@@ -27,7 +27,6 @@ impl CalibIo {
 
     /// Boot only, before USB connects. `buf` = the MSC block, not yet lent; `flash` = the calibration area.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // boot only = cold, size
     pub fn open(&mut self, drive: &mut impl Lend, buf: &mut fat::Sector, flash: &[u8; LEN]) {
         self.refused = if drive.present() {
             keep(drive, buf, flash, true).err().map(|e| match e {
@@ -42,7 +41,6 @@ impl CalibIo {
 
     /// Reads the file afresh (the PC may have changed it since the boot); writes nothing.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // one console query = cold, size
     pub fn query(&self, drive: &mut impl Lend, flash: &[u8; LEN]) -> CalibText {
         if !drive.present() {
             return ("no copy", Missing::NoDrive.text());

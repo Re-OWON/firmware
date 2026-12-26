@@ -4,8 +4,6 @@ use super::*;
 
 impl FileSave {
     /// One file step a pass (Open / Free / Write / Close / Remove; Idle and Source: Pending).
-    #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn poll<D: Lend>(&mut self, drive: &mut D, ms: u32, src: &mut dyn Source) -> Pass {
         match self.step {
             Step::Idle | Step::Source => Pass::Pending,

@@ -36,7 +36,6 @@ pub fn sound(flash: &[u8; LEN]) -> bool {
 
 /// The state of the file against the calibration area `flash`. With `write` (boot, before USB starts only), an absent or
 /// damaged copy is written first if `flash` is `sound`. An entry of another size or a directory = BadFile, never written.
-#[cfg_attr(target_os = "none", optimize(size))] // cold: boot and one console query
 pub fn keep<D: Disk>(
     disk: &mut D,
     buf: &mut Sector,

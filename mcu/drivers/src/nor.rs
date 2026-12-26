@@ -142,7 +142,6 @@ impl<'a, C: Fn(bool)> Nor<'a, C> {
     }
 
     /// True when the flash at `address` holds `data`.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
     pub fn equals(&self, address: u32, data: &[u8]) -> Result<bool, NorError> {
         self.select();
@@ -157,7 +156,6 @@ impl<'a, C: Fn(bool)> Nor<'a, C> {
     }
 
     /// The least work that brings the flash at `address` to `data`.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
     pub fn change(&self, address: u32, data: &[u8]) -> Result<Change, NorError> {
         self.select();
@@ -208,7 +206,6 @@ impl<'a, C: Fn(bool)> Nor<'a, C> {
         self.wait_idle(kick)
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
     fn write_enable(&self) -> Result<(), NorError> {
         self.select();
@@ -220,7 +217,6 @@ impl<'a, C: Fn(bool)> Nor<'a, C> {
         Ok(())
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
     fn status(&self) -> Result<u8, NorError> {
         self.select();
@@ -231,7 +227,6 @@ impl<'a, C: Fn(bool)> Nor<'a, C> {
     }
 
     /// Poll WIP; the watchdog is kicked on every poll.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
     fn wait_idle(&self, kick: &mut dyn FnMut()) -> Result<(), NorError> {
         let start = self.clock.now_cycles();
@@ -244,7 +239,6 @@ impl<'a, C: Fn(bool)> Nor<'a, C> {
         Ok(())
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
     fn command_with_address(&self, command: u8, address: u32) {
         self.transfer(command);
