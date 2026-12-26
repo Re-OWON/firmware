@@ -2654,13 +2654,15 @@ fn the_shown_serial_trigger_digits_are_the_id_the_trigger_matches() {
     use scope_core::decode::uart::Bits;
     use scope_core::serial_rows::serial_rows;
     let mut wrong = std::vec::Vec::new();
-    for (p, bits, digits) in [
-        (Protocol::Can, Bits::Eight, 3),
-        (Protocol::I2c, Bits::Eight, 2),
-        (Protocol::Lin, Bits::Eight, 2),
-        (Protocol::Uart, Bits::Eight, 2),
-        (Protocol::Uart, Bits::Seven, 2),
-        (Protocol::Spi, Bits::Eight, 2),
+    // `top` = the largest value the protocol's ID can hold (a literal): every value up to it is
+    // kept as set
+    for (p, bits, digits, top) in [
+        (Protocol::Can, Bits::Eight, 3, 0x7FFu32),
+        (Protocol::I2c, Bits::Eight, 2, 0x7F),
+        (Protocol::Lin, Bits::Eight, 2, 0x3F),
+        (Protocol::Uart, Bits::Eight, 2, 0xFF),
+        (Protocol::Uart, Bits::Seven, 2, 0x7F),
+        (Protocol::Spi, Bits::Eight, 2, 0xFF),
     ] {
         let mut m = Menu::new();
         m.set(TriggerType, 6);
@@ -2687,7 +2689,10 @@ fn the_shown_serial_trigger_digits_are_the_id_the_trigger_matches() {
                 let id = c.trig_qual.serial_value().id;
                 // the ID whose rows the trigger programs (LIN: 6 ID bits, UART 7 bits: 7)
                 let matched = (0..all.len()).find(|&n| all[n] == rows(id)).unwrap() as u32;
-                (shown != matched).then_some((shown, matched))
+                // a value inside the ID's range is shown as it was set (a clamp that clears digits
+                // fails here)
+                let kept = n > top || shown == n;
+                (shown != matched || !kept).then_some((shown, matched))
             })
             .collect();
         if let Some(&(shown, matched)) = differ.first() {

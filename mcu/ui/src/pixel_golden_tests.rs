@@ -578,7 +578,10 @@ fn the_screens_keep_their_pixels() {
         text.push_str("];\n");
         std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/pixel_golden_table.rs"), text)
             .unwrap();
-        return;
+        // a run with the variable set never passes: it only writes the table, and the comparison
+        // below would read the old compiled-in one; a gate with the variable set in its environment
+        // fails here
+        panic!("the table is renewed: run again without PIXEL_GOLDEN_RENEW to compare against it");
     }
     let mut fails = Vec::new();
     for (n, h) in &got {
@@ -597,7 +600,7 @@ fn the_screens_keep_their_pixels() {
     }
     assert!(
         fails.is_empty(),
-        "{} state(s) look different:\n{}\nIf the change is wanted, look at the host render of each state, then renew the table with\n  cd hds307s/mcu && PIXEL_GOLDEN_RENEW=1 cargo test -p ui --target x86_64-unknown-linux-gnu the_screens_keep_their_pixels\nand commit the diff of ui/src/pixel_golden_table.rs.",
+        "{} state(s) look different:\n{}\nIf the change is wanted, look at the host render of each state, then renew the table with\n  cd hds307s/mcu && PIXEL_GOLDEN_RENEW=1 cargo test -p ui --target x86_64-unknown-linux-gnu the_screens_keep_their_pixels\n(this run ends with a failure once the table is written), run the test again without the variable and commit the diff of ui/src/pixel_golden_table.rs.",
         fails.len(),
         fails.join("\n")
     );

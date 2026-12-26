@@ -55,7 +55,7 @@ fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	slot_fit_records_overflows	146
 fnlines	mcu/ui/src/fresh_look/dmm_page_tests.rs	slot_fit_list	168
 fnlines	mcu/ui/src/fresh_look/gen_page_tests.rs	slot_fit_list	247
 fnlines	mcu/ui/src/fresh_look/menu_bar_tests.rs	slot_fit_list_has_no_overflow	125
-fnlines	mcu/ui/src/note_tests.rs	tone_table_every_put_site	177
+fnlines	mcu/ui/src/note_tests.rs	tone_table_every_put_site	170
 fnlines	mcu/ui/src/pixel_golden_tests.rs	scope_cases	168
 fnlines	mcu/ui/src/screen_tests.rs	dodged_readout_box_and_fft_label_block_share_no_pixel	156
 fnlines	mcu/ui/src/tests.rs	live_view_follows_the_setup	136

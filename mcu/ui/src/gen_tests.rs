@@ -1426,6 +1426,18 @@ fn up_and_down_at_a_limit_set_the_edge_note() {
 /// does something.
 #[track_caller]
 fn f2_label_matches_key(g: &Rig, what: &str) {
+    // what the screen shows: the visible rows (label and value), the selection, the F2 label
+    fn shown(g: &Rig) -> std::vec::Vec<std::string::String> {
+        let v = vw(g);
+        let mut out: std::vec::Vec<_> = (0..v.n_rows())
+            .map(|i| {
+                let (l, t) = v.row(i);
+                std::format!("{l}={t}")
+            })
+            .collect();
+        out.push(std::format!("sel {} F2 {:?}", v.sel(), v.alternate()));
+        out
+    }
     let label = vw(g).alternate();
     let mut c = *g;
     let ev = c.key(Key::F2);
@@ -1433,6 +1445,16 @@ fn f2_label_matches_key(g: &Rig, what: &str) {
         label.is_some(),
         ev != GenEvent::Ignored,
         "{what}: row {:?} label {label:?} F2 {ev:?}",
+        g.ui.row(&g.s)
+    );
+    // the label names a change the key makes (the row's label / value or the F2 label flips), and
+    // no label means the screen stays as it was: the event alone cannot tell a label that does
+    // nothing
+    let (before, after) = (shown(g), shown(&c));
+    assert_eq!(
+        before != after,
+        label.is_some(),
+        "{what}: row {:?} label {label:?}: shown {before:?} -> {after:?}",
         g.ui.row(&g.s)
     );
 }

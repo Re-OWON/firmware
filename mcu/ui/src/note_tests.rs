@@ -113,13 +113,142 @@ fn tone_ink(tone: Tone) -> Code {
     }
 }
 
+/// The GEN limit, scope-key, no-signal and upgrade put sites of the table.
+fn gen_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+    [
+        (
+            "Max 2.500Vpp at 50\u{3a9}",
+            Message::GenLimit { max_mv: 2500, ohm: Some(50) },
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "Max 5.000Vpp at High Z",
+            Message::GenLimit { max_mv: 5000, ohm: None },
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "Max offset 1.250V at this amplitude",
+            Message::GenOffsetLimit { max_mv: 1250 },
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "Max 25.000MHz for Sine",
+            Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" },
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        ("Min 0.1Hz", Message::GenFreqMin, Tone::Hint, Some(ERROR_MS)),
+        ("Scope key - Mode to the scope", Message::ScopeKey(Key::Ch1), Tone::Hint, Some(ERROR_MS)),
+        ("No signal", Message::NoSignal, Tone::Hint, Some(ERROR_MS)),
+        (
+            "Upgrade armed: switch off and on to update",
+            Message::UpgradeArmed,
+            Tone::Info,
+            Some(INFO_MS),
+        ),
+    ]
+}
+
+/// The put sites a later review added to the table (RECHECK-M-UI): their tone and time.
+fn later_put_sites() -> [(&'static str, Message<'static>, Tone, Option<u32>); 8] {
+    const UNTIL_KEY: Option<u32> = None;
+    [
+        ("At limit", Message::GenEdge, Tone::Hint, Some(ERROR_MS)),
+        ("Stopped: applies at Run", Message::AppliesAtRun, Tone::Hint, Some(ERROR_MS)),
+        (
+            "Saved WAVE3.CSV, list cut",
+            Message::File(FileResult::ListCut, "WAVE3.CSV"),
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "Done - not saved, lost at power-off",
+            Message::SelfCal(SelfCalNote::Unsaved),
+            Tone::Error,
+            UNTIL_KEY,
+        ),
+        (
+            "No factory calibration record",
+            Message::SelfCal(SelfCalNote::NoCalibration),
+            Tone::Error,
+            UNTIL_KEY,
+        ),
+        (
+            "Bode: Stop must be above Start",
+            Message::Bode(BodeRefused::Range),
+            Tone::Hint,
+            Some(ERROR_MS),
+        ),
+        (
+            "No gen cal",
+            Message::Bode(BodeRefused::Generator(crate::gen_screen::GenNote::NoCal)),
+            Tone::Error,
+            Some(ERROR_MS),
+        ),
+        (
+            "FPGA updated: switch off and on",
+            Message::FpgaUpdate(FpgaUpdate::Written),
+            Tone::Info,
+            UNTIL_KEY,
+        ),
+    ]
+}
+
+/// One table row per variant: a new `Message` variant stops this match (no `_` arm) until it has a
+/// row.
+fn variant_of(m: &Message) -> usize {
+    match m {
+        Message::SettingSaved(_) => 0,
+        Message::SettingRecalled(_) => 1,
+        Message::SettingEmpty(_) => 2,
+        Message::SettingsNotErased => 3,
+        Message::File(..) => 4,
+        Message::BatteryLow => 5,
+        Message::UsbHostWriting => 6,
+        Message::SelfCalNeeded => 7,
+        Message::CalibrationBad => 8,
+        Message::FpgaImageBad => 9,
+        Message::Settings(_) => 10,
+        Message::TableChanged => 11,
+        Message::TableMissing => 12,
+        Message::TableRestored(_) => 13,
+        Message::SelfCal(_) => 14,
+        Message::GenLimit { .. } => 15,
+        Message::GenOffsetLimit { .. } => 16,
+        Message::GenEdge => 17,
+        Message::GenFreqMax { .. } => 18,
+        Message::GenFreqMin => 19,
+        Message::ScopeKey(_) => 20,
+        Message::NoSignal => 21,
+        Message::AppliesAtRun => 22,
+        Message::FpgaRestarted { .. } => 23,
+        Message::FpgaClockFault => 24,
+        Message::FpgaUpdate(_) => 25,
+        Message::Bode(_) => 26,
+        Message::UpgradeArmed => 27,
+    }
+}
+
+/// Every `Message` variant has at least one row in the table.
+fn every_variant_has_a_row(table: &[(&str, Message, Tone, Option<u32>)]) {
+    for v in 0..=27 {
+        assert!(
+            table.iter().any(|row| variant_of(&row.1) == v),
+            "no table row for Message variant {v}"
+        );
+    }
+}
+
 /// Tone table: every put site of the note, its tone, ink and time. Red only for failures (not saved, write
 /// error, Self-cal fail); a refused key or a limit is a white hint that lasts as long as an error (ERROR_MS); Self-cal
 /// results stay until the next key.
 #[test]
 fn tone_table_every_put_site() {
     const UNTIL_KEY: Option<u32> = None;
-    let table: [(&str, Message, Tone, Option<u32>); 47] = [
+    let table: [(&str, Message, Tone, Option<u32>); 39] = [
         ("Saved to S1", Message::SettingSaved(0), Tone::Info, Some(INFO_MS)),
         ("Recalled S1", Message::SettingRecalled(0), Tone::Info, Some(INFO_MS)),
         ("S1 is empty", Message::SettingEmpty(0), Tone::Hint, Some(ERROR_MS)),
@@ -259,31 +388,17 @@ fn tone_table_every_put_site() {
         ("TABLE.BIN missing: System 2/2 > Restore", Message::TableMissing, Tone::Hint, UNTIL_KEY),
         ("TABLE.BIN restored", Message::TableRestored(true), Tone::Info, Some(INFO_MS)),
         ("TABLE.BIN not restored", Message::TableRestored(false), Tone::Error, Some(ERROR_MS)),
-        (
-            "Max 2.500",
-            Message::GenLimit { max_mv: 2500, ohm: Some(50) },
-            Tone::Hint,
-            Some(ERROR_MS),
-        ),
-        ("Max 5.000", Message::GenLimit { max_mv: 5000, ohm: None }, Tone::Hint, Some(ERROR_MS)),
-        ("Max offset 1.250", Message::GenOffsetLimit { max_mv: 1250 }, Tone::Hint, Some(ERROR_MS)),
-        (
-            "Max 25.000",
-            Message::GenFreqMax { max_uhz: 25_000_000_000_000, shape: "Sine" },
-            Tone::Hint,
-            Some(ERROR_MS),
-        ),
-        ("Min 0.1", Message::GenFreqMin, Tone::Hint, Some(ERROR_MS)),
-        ("Scope key - Mode to the scope", Message::ScopeKey(Key::Ch1), Tone::Hint, Some(ERROR_MS)),
-        ("No signal", Message::NoSignal, Tone::Hint, Some(ERROR_MS)),
-        ("Upgrade armed", Message::UpgradeArmed, Tone::Info, Some(INFO_MS)),
     ];
+    let mut table = std::vec::Vec::from(table);
+    table.extend(gen_put_sites());
+    table.extend(later_put_sites());
+    every_variant_has_a_row(&table);
     let mut seen = std::vec::Vec::new();
     for (text, message, tone, time) in table {
         let mut n = Note::new();
         assert!(n.show(0, message));
         let shown = n.text().expect("shown");
-        assert!(shown.starts_with(text), "{shown:?} vs {text:?}");
+        assert_eq!(shown, text, "the whole text");
         assert_eq!(n.tone(), tone, "{text}");
         seen.push(tone);
         if tone == Tone::Error {
