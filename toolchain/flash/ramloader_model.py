@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""A model of the RAM loader for ramloader.py --emu and its tests: memories, the sequence rules, the commands and the refusals of
+mcu/ramloader/README.md, and a serial port (EmuPort) with a virtual clock and injectable faults. Host only; no port, no scope.
+Every behaviour cites its place in the README ("Sequence numbers", "Commands", "Write engine", "Error reply") or in
+mcu/ramloader/src/protocol/link.rs (Session::answer). What the README leaves open is marked ASSUMPTION.
+Reads: nothing. Writes: nothing. A library; run directly it refuses any argument."""
+import random
+import struct
+import sys
+import zlib
+from collections import Counter
+
+import ramloader_wire as W
+from ramloader_wire import AREAS, KINDS
+
+REASON = {name: code for code, name in W.REASONS.items()}
+NO_DETAIL = 0
+FLOOR_MV = 3400              # the flash floor of the battery (memory: flash only at 3.4 V and above)
+SCAN_BYTES_PER_S = 2_000_000
+INTERNAL_BYTES = 0x80000
+BOOT_WRITE_S = 4.0           # the write of the bootloader after COMMIT (a stand-in: not measured)
+FPGA_AREAS = ("fpga_a", "fpga_b")
+
+
+class Unit:
+    """The memories of the unit and its area table. Areas are views into three memories: the internal flash, the drive and the
+    configuration flash (SPI1)."""
+
+    def __init__(self, drive_bytes, spi1_slots, seed=1):
+        rng = random.Random(seed)
+        a, gap, b = spi1_slots
+        self.memory = {"internal": bytearray(rng.randbytes(INTERNAL_BYTES)), "opt": bytearray(rng.randbytes(32)),
+                       "drive": bytearray(rng.randbytes(drive_bytes)), "spi1": bytearray(rng.randbytes(a + gap + b))}
+        # area: (memory, base in it, access, start in the loader's address space, length, unit bytes)
+        self.areas = {
+            "internal": ("internal", 0, W.ACCESS_READ_ONLY, 0x08000000, INTERNAL_BYTES, 2048),
+            "boot": ("internal", 0, W.ACCESS_WHOLE, 0x08000000, 0x6000, 2048),
+            "app": ("internal", 0x6000, W.ACCESS_WHOLE, 0x08006000, 0x77000, 2048),
+            "status": ("internal", 0x7D000, W.ACCESS_READ_ONLY, 0x0807D000, 0x800, 2048),
+            "cal": ("internal", 0x7D800, W.ACCESS_READ_ONLY, 0x0807D800, 0x2800, 2048),
+            "opt": ("opt", 0, W.ACCESS_READ_ONLY, 0x1FFFF800, 32, 4),
+            "drive": ("drive", 0, W.ACCESS_UNITS, 0, drive_bytes, 4096),
+            "fpga_a": ("spi1", 0, W.ACCESS_UNITS, 0, a, 65536),
+            "gap": ("spi1", a, W.ACCESS_READ_ONLY, a, gap, 65536),
+            "fpga_b": ("spi1", a + gap, W.ACCESS_UNITS_FLAG, a + gap, b, 65536),
+        }
+        self.battery_mv = 4000
+        self.chip_id = 0x0F300E04
+        self.jedec_drive, self.jedec_fpga = bytes([0xEF, 0x40, 0x17]), bytes([0xEF, 0x40, 0x15])
+
+    @classmethod
+    def real(cls):
+        """The sizes of the unit: 8 MB drive, 2 MB configuration flash with slot A below 0xC0000 and slot B from 0x100000."""
+        return cls(8 << 20, (0xC0000, 0x40000, 0x100000))
+
+    @classmethod
+    def small(cls):
+        """Same layout, small memories, for tests."""
+        return cls(0x10000, (0x30000, 0x10000, 0x20000))
+
+    def bytes_of(self, area, offset, length):
+        memory, base = self.areas[area][:2]
+        return bytes(self.memory[memory][base + offset:base + offset + length])
+
+    def put(self, area, offset, data):
+        memory, base = self.areas[area][:2]
+        self.memory[memory][base + offset:base + offset + len(data)] = data
+
+
+class Refusal(Exception):
+    def __init__(self, name, detail=NO_DETAIL):
+        super().__init__(name)
+        self.reason, self.detail = REASON[name], detail
+
+
+class Stream:
+    def __init__(self, command, key, flags):
+        self.command, self.key, self.flags, self.data = command, key, flags, bytearray()
+
+
+class LoaderModel:
+    """The loader's answers to the bytes of a host. `feed` returns the reply frames, each with the seconds the command took."""
+
+    def __init__(self, unit):
+        self.unit = unit
+        self.reader = W.FrameReader()
+        self.next_seq = None
+        self.last_reply = None
+        self.unfinished = set()          # README "Write engine": an area with an erased unit and no validity mark
+        self.session_clear()
+        self.executed = Counter()        # commands executed, not repeated from the cache
+        self.erased, self.programmed = [], []     # (area, offset of the unit) in the order done
+        self.gone = False                # RESET and OFF end the link for good (a unit that is silent from now on)
+        self.busy_after = 0.0            # seconds the loader works with no host after the reply it just gave (COMMIT's write)
+        self.commit_fault = False        # the write of COMMIT leaves the bootloader half written and BOOT unfinished (a flash fault)
+        self.hang_after_commit = False   # the loader never answers again after its COMMIT reply
+        self.read_glitch = {}            # (area, offset) -> byte mask, applied once to a READ reply: a transfer fault
+        self.stream_glitch = {}          # (command, offset) -> byte mask, applied once to a received piece: a RAM fault
+        self.slow = {}                   # command name -> seconds, to model a long command
+        self.on_piece = None             # callable(command, offset) before a piece is handled
+
+    def session_clear(self):
+        self.proven, self.checked, self.stream, self.boot_ready = False, None, None, None
+
+    # README "Sequence numbers"; link.rs Session::answer
+    def feed(self, data):
+        out = []
+        for kind, seq, payload in self.reader.feed(data):
+            reply = self.answer(kind, seq, payload)
+            if reply is not None:
+                out.append(reply)
+        return out
+
+    def idle(self):
+        return [r for r in (self.answer(*f) for f in self.reader.idle()) if r is not None]
+
+    def answer(self, kind, seq, payload):
+        if self.gone:
+            return None
+        if kind != KINDS["HELLO"] and self.next_seq != seq:
+            if self.next_seq is not None and self.last_reply is not None and seq == (self.next_seq - 1) & 0xFFFF:
+                return self.last_reply[0], 0.0     # repeated byte for byte, not executed again
+            name, detail = ("BadSequence", self.next_seq) if self.next_seq is not None else ("NeedHello", 0)
+            return W.encode(W.ERROR_KIND, seq, struct.pack("<BBI", REASON[name], kind, detail)), 0.0
+        self.next_seq = (seq + 1) & 0xFFFF
+        try:
+            reply_kind, body, cost = self.execute(kind, payload)
+            frame = W.encode(reply_kind | W.REPLY_FLAG, seq, body)
+        except Refusal as err:
+            frame, cost = W.encode(W.ERROR_KIND, seq, struct.pack("<BBI", err.reason, kind, err.detail)), 0.0
+        self.last_reply = (frame, cost)
+        return frame, cost
+
+    def execute(self, kind, payload):
+        name = W.KIND_NAMES.get(kind)
+        if name is None:
+            raise Refusal("UnknownKind")
+        self.executed[name] += 1
+        body, cost = getattr(self, "do_" + name.lower())(payload), self.slow.get(name, 0.0)
+        if isinstance(body, tuple):
+            body, cost = body[0], cost + body[1]
+        return kind, body, cost
+
+    # README "Commands"
+    def do_hello(self, payload):
+        if payload != bytes([W.PROTOCOL]):
+            raise Refusal("BadPayload")
+        self.session_clear()
+        unit = self.unit
+        rows = b"".join(struct.pack("<BBIII", AREAS[n], acc, start, length, ub) for n, (_, _, acc, start, length, ub) in unit.areas.items())
+        mask = sum(1 << AREAS[n] for n in self.unfinished)
+        return struct.pack("<BHHI3s3sHB", W.PROTOCOL, 7, unit.battery_mv, unit.chip_id, unit.jedec_drive, unit.jedec_fpga, mask,
+                           len(unit.areas)) + rows
+
+    def area_range(self, payload, fmt):
+        if len(payload) != struct.calcsize(fmt):
+            raise Refusal("BadPayload")
+        code, offset, length = struct.unpack(fmt, payload)
+        name = W.AREA_NAMES.get(code)
+        if name is None:
+            raise Refusal("NoSuchArea")
+        if length == 0 or offset + length >= 1 << 32:
+            raise Refusal("BadPayload")
+        if offset + length > self.unit.areas[name][4]:
+            raise Refusal("OutOfRange")
+        return name, offset, length
+
+    def do_crc(self, payload):
+        name, offset, length = self.area_range(payload, "<BII")
+        return struct.pack("<I", zlib.crc32(self.unit.bytes_of(name, offset, length))), length / SCAN_BYTES_PER_S
+
+    def do_read(self, payload):
+        name, offset, length = self.area_range(payload, "<BII")
+        if length > W.MAX_PAYLOAD:
+            raise Refusal("BadPayload")
+        data = bytearray(self.unit.bytes_of(name, offset, length))
+        for (g_area, g_offset), mask in list(self.read_glitch.items()):
+            if g_area == name and offset <= g_offset < offset + length:
+                data[g_offset - offset] ^= mask
+                del self.read_glitch[(g_area, g_offset)]
+        return bytes(data)
+
+    def do_proof(self, payload):
+        if len(payload) != 4:
+            raise Refusal("BadPayload")
+        mine = zlib.crc32(self.unit.bytes_of("internal", 0, INTERNAL_BYTES))
+        if struct.unpack("<I", payload)[0] != mine:
+            raise Refusal("CrcMismatch", mine)
+        self.proven = True
+        return b"", INTERNAL_BYTES / SCAN_BYTES_PER_S
+
+    def do_status(self, payload):
+        if payload:
+            raise Refusal("BadPayload")
+        stream = self.stream
+        phase = 4 if self.boot_ready else 3 if stream and stream.command == "WRITE" else 1 if stream else 2 if self.checked else 0
+        area = stream.key[0] if stream else 0
+        return struct.pack("<BBIHH", phase, area, len(stream.data) if stream else 0, self.unit.battery_mv,
+                           sum(1 << AREAS[n] for n in self.unfinished))
+
+    def do_reset(self, payload):
+        self.gone = True
+        return b""
+
+    do_off = do_reset
+
+    def do_commit(self, payload):
+        if len(payload) != 8:
+            raise Refusal("BadPayload")
+        length, crc = struct.unpack("<II", payload)
+        if not self.boot_ready:
+            raise Refusal("WrongPhase")
+        if (length, crc) != self.boot_ready[:2]:
+            raise Refusal("CrcMismatch", self.boot_ready[1])
+        # ASSUMPTION: README Error reply says NotReady for "an area unfinished"; an unfinished BOOT itself must not block its own retry
+        if not self.proven or self.unfinished - {"boot"}:
+            raise Refusal("NotReady")
+        if self.unit.battery_mv < FLOOR_MV:
+            raise Refusal("BatteryLow")
+        image = self.boot_ready[2]
+        # README "Data piece": the COMMIT reply is sent, then the loader writes. README Commands/STATUS: it is alive afterwards and
+        # answers STATUS and CRC (answer a of main, 12-26); a fault is shown by `unfinished`; it does not restart by itself.
+        if self.commit_fault:
+            self.unit.put("boot", 0, image[:len(image) // 2])
+            self.unfinished.add("boot")
+        else:
+            self.unit.put("boot", 0, image)
+            self.unfinished.discard("boot")
+        self.busy_after = BOOT_WRITE_S
+        self.boot_ready = None
+        self.gone = self.hang_after_commit
+        return b""
+
+    def do_check(self, payload):
+        return self.piece("CHECK", payload)
+
+    def do_write(self, payload):
+        return self.piece("WRITE", payload)
+
+    def do_boot(self, payload):
+        return self.piece("BOOT", payload)
+
+    # README "Data piece": every piece repeats the stream; "Write engine": the rules of CHECK and WRITE
+    def piece(self, command, payload):
+        head = struct.Struct("<BBIIII")
+        if len(payload) <= head.size or len(payload) - head.size > W.MAX_PAYLOAD - W.CHUNK_HEADER:
+            raise Refusal("BadPayload")
+        code, flags, start, offset, total, crc = head.unpack_from(payload)
+        data = bytearray(payload[head.size:])
+        name = W.AREA_NAMES.get(code)
+        if name is None:
+            raise Refusal("NoSuchArea")
+        if flags & ~W.UNFREEZE or offset + len(data) > total or start + total >= 1 << 32 or (command == "BOOT" and name != "boot"):
+            raise Refusal("BadPayload")
+        _, _, access, _, area_len, unit_bytes = self.unit.areas[name]
+        if (access == W.ACCESS_READ_ONLY) or (access == W.ACCESS_UNITS_FLAG and not flags & W.UNFREEZE):
+            raise Refusal("ReadOnly")
+        if start + total > area_len or (access == W.ACCESS_WHOLE and start) or (access >= W.ACCESS_UNITS and start % unit_bytes):
+            raise Refusal("OutOfRange")
+        key = (code, start, total, crc)
+        stream = self.stream
+        expected = len(stream.data) if stream and stream.key == key and stream.command == command else 0
+        if offset != expected and offset != 0:
+            raise Refusal("BadOffset", expected)
+        if command == "WRITE":
+            if self.checked != key:
+                raise Refusal("NotChecked")
+            if not self.proven:
+                raise Refusal("NotReady")
+            if self.unit.battery_mv < FLOOR_MV:
+                raise Refusal("BatteryLow")
+        if self.on_piece:
+            self.on_piece(command, offset)
+        mask = self.stream_glitch.pop((command, offset), 0)
+        if mask:
+            data[0] ^= mask
+        if offset == 0:
+            stream = self.stream = Stream(command, key, flags)
+            self.boot_ready = None if command == "BOOT" else self.boot_ready
+        stream.data += data
+        if command == "WRITE":
+            self.program_ready_units(name, stream, start, unit_bytes)
+        if len(stream.data) < total:
+            return struct.pack("<IB", len(stream.data), 0)
+        return self.finish(command, name, stream, start, crc)
+
+    def program_ready_units(self, name, stream, start, unit_bytes):
+        """Units whose bytes are all in: erase and program the ones that differ from the flash (equal ones are skipped)."""
+        total = stream.key[2]
+        done = getattr(stream, "units_done", 0)
+        while True:
+            first = (start // unit_bytes + done) * unit_bytes          # area offset of the unit
+            lo, hi = max(first, start), min(first + unit_bytes, start + total)
+            if lo >= hi or start + len(stream.data) < hi:
+                break
+            new = bytes(stream.data[lo - start:hi - start])
+            if name in FPGA_AREAS:
+                # answer b of main (12-26): the last block of an FPGA image is erased whole, the rest of it reads 0xFF. ASSUMPTION for the
+                # drive and the app: the README holds such a unit whole in RAM, so the bytes behind the stream stay as they were.
+                end = min(first + unit_bytes, self.unit.areas[name][4])
+                new, hi = new + b"\xFF" * (end - hi), end
+            if self.unit.bytes_of(name, lo, hi - lo) != new:
+                self.unfinished.add(name)
+                self.erased.append((name, first))
+                self.programmed.append((name, first))
+                self.unit.put(name, lo, new)
+            done += 1
+        stream.units_done = done
+
+    def finish(self, command, name, stream, start, crc):
+        mine = zlib.crc32(bytes(stream.data))
+        self.stream = None
+        if mine != crc:
+            raise Refusal("CrcMismatch", mine)
+        total = len(stream.data)
+        if command == "CHECK":
+            self.checked = stream.key
+        elif command == "WRITE":
+            if self.unit.bytes_of(name, start, total) != bytes(stream.data):
+                raise Refusal("FlashFault", self.unit.areas[name][3] + start)
+            self.unfinished.discard(name)
+            cost = total / SCAN_BYTES_PER_S
+            return struct.pack("<IB", total, 1), cost
+        else:
+            self.boot_ready = (total, crc, bytes(stream.data))
+        return struct.pack("<IB", total, 1)
+
+
+class Faults:
+    """What the link does to frames: `request(i, frame)` and `reply(i, frame)` return the frame to deliver, changed, or None to lose it
+    (i counts frames of this port from 0). `cut_at`: from this request on, nothing passes until the port is opened again."""
+
+    def __init__(self):
+        self.request = lambda i, frame: frame
+        self.reply = lambda i, frame: frame
+        self.cut_at = None
+        self.reopen_fails = False
+
+
+def flip_bit(frame, byte=-1):
+    damaged = bytearray(frame)
+    damaged[byte] ^= 0x01
+    return bytes(damaged)
+
+
+class EmuPort:
+    """A Link port on a model: virtual clock, replies ready `cost` seconds after the loader gets to the request."""
+
+    def __init__(self, unit, faults=None):
+        self.model, self.faults = LoaderModel(unit), faults or Faults()
+        self.t, self.busy_until, self.last_rx = 0.0, 0.0, 0.0
+        self.queue = []                 # (ready time, frame)
+        self.down = False
+        self.sent = self.replies = self.reopened = 0
+
+    def now(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.receive(seconds)
+
+    def send(self, data):
+        index, self.sent = self.sent, self.sent + 1
+        if self.faults.cut_at is not None and index >= self.faults.cut_at:
+            self.down = True
+        data = None if self.down else self.faults.request(index, data)
+        if data is None:
+            return
+        if self.model.reader.buf and self.t - self.last_rx >= W.IDLE_S:
+            self.take(self.model.idle())
+        self.last_rx = self.t
+        self.take(self.model.feed(data))
+
+    def take(self, replies):
+        for frame, cost in replies:
+            index, self.replies = self.replies, self.replies + 1
+            frame = self.faults.reply(index, frame)
+            self.busy_until = max(self.t, self.busy_until) + cost
+            if frame is not None and not self.down:
+                self.queue.append((self.busy_until, frame))
+            self.busy_until += self.model.busy_after
+            self.model.busy_after = 0.0
+
+    def receive(self, wait_s):
+        until = self.t + wait_s
+        ready = [item for item in self.queue if item[0] <= until]
+        if ready:
+            first = min(ready, key=lambda item: item[0])
+            self.queue.remove(first)
+            self.t = max(self.t, first[0])
+            return first[1]
+        self.t = until
+        if self.model.reader.buf and self.t - self.last_rx >= W.IDLE_S:
+            self.take(self.model.idle())
+        return b""
+
+    def reopen(self):
+        if self.faults.reopen_fails:
+            raise OSError("the port is not there")
+        self.down, self.queue, self.faults.cut_at = False, [], None
+        self.model.reader = W.FrameReader()
+        self.reopened += 1
+
+
+if __name__ == "__main__":
+    sys.exit("ramloader_model.py is a library: run ramloader.py --emu")
