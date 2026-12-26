@@ -9,7 +9,7 @@ extern crate std;
 use std::{format, println, string::String, vec, vec::Vec};
 
 const PAGE: usize = 256;
-/// The pass that opens a new file writes the FAT and a directory sector, each with its journal image.
+/// The pass that opens a new file writes the FAT and a directory sector, each with a journal image.
 const LONGEST_ERASES: u32 = 4;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
