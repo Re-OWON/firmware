@@ -97,7 +97,7 @@ Builds with `debug-cmds` only:
 | `SCREENSHOT` | the read-back of the glass; for `uirender --shot`; a running recorder pauses | the lines of `fpgamap/src/glass/shot_stream.rs`, `SHOT abort <row> <host\|ready\|stale>`, `ERR SCREENSHOT busy`, or `ERR SCREENSHOT screen not complete, retry` |
 | `SCREENSHOT FLASH` | Save > File > Image | `SCREENSHOT flash IMAGE<n>.BMP`, later the `SAVE` line; `ERR SCREENSHOT busy`, or `ERR SCREENSHOT screen not complete, retry` |
 | `PIX? <p>` | 16 pixels of the read-back from pixel p, row by row | `%PIX` `PIX <p> <16 x hex RGB565>[ timeout]`, or `ERR PIX? busy` |
-| `XW <dset> <frames> [<seed>] [N\|D]` | bus write test: random frames written at this data setup, read back at the boot timing; `N` = a second write after each word, `D` = DMA | `%XW` `screen.rs` `xw`, or `ERR XW busy` |
+| `XW <dset> <frames> [<seed>] [N\|D]` | bus write test: random frames written at this data setup, read back at the boot timing; `N` = a second write after each word, `D` = DMA; not while a picture is saved (its frames would land in the picture) | `%XW` `screen.rs` `xw`, or `ERR XW busy` |
 | `SCPI <message>` | one program message for the SCPI engine | the response message, nothing without a query; errors by `SCPI :SYST:ERR?`; `ERR SCPI busy (USBTMC read in progress)` |
 | `KEY <name>` | one press of a panel key | `KEY <name> <event>`; an event `Ignored` may still have moved the focus target |
 | `KEY <name> HOLD <ms>` | a held panel key, 1 to 10000 ms, with its repeats | `KEY <name> HOLD <ms> <started\|refused>` |
