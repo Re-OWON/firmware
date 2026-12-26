@@ -20,6 +20,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "package"))
 import package as packer  # noqa: E402
 import ramloader as R  # noqa: E402
+import ramloader_model as M  # noqa: E402
 import ramloader_wire as W  # noqa: E402
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -78,7 +79,7 @@ def oracle():
         "hello": {"head": R.HELLO_HEAD.size, "row": R.ROW.size},
         "upp": {"fields": packer.FIELDS.size, "header": packer.HEADER, "version": packer.VERSION},
         "reply_samples": reply_samples, "write_samples": write_samples, "resend": resend, "upp_cases": upp_cases(),
-        "commit": COMMIT,
+        "commit": COMMIT, "boot_write_s": M.BOOT_WRITE_S,
     }
 
 

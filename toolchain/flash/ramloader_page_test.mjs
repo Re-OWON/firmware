@@ -80,7 +80,7 @@ class FakePort {
     if (rig.opens > 0) {
       try { await model.call({op: "reopen"}); } catch (err) { throw new DOMException("Failed to open serial port.", "NetworkError"); }
     }
-    rig.opens++; this.isOpen = true; this.lost = false;
+    rig.opens++; rig.openPort = this; this.isOpen = true; this.lost = false;
     this.readable = new ReadableStream({start: (controller) => { this.controller = controller; }});
     this.writable = new WritableStream({write: async (chunk) => {
       if (this.lost) throw new DOMException("The device has been lost.", "NetworkError");
@@ -136,7 +136,7 @@ class MemDir {
 class Rig {
   constructor() {
     this.clock = new VirtualClock(); this.vendor = ORACLE.usb.vendor; this.product = ORACLE.usb.product;
-    this.opens = 0; this.written = []; this.serial = new FakeSerial(this);
+    this.opens = 0; this.openPort = null; this.written = []; this.serial = new FakeSerial(this);
   }
 
   async step() {
@@ -145,7 +145,7 @@ class Rig {
     const at = Math.min(...timers.map((e) => e.at));
     const r = await model.call({op: "advance", s: Math.max(0, at - this.clock.t)});
     this.clock.t = r.t;
-    if (r.data) { this.serial.port.deliver(unhex(r.data)); await settle(); }       // the page sees the bytes before a timer of the same instant
+    if (r.data) { this.openPort.deliver(unhex(r.data)); await settle(); }       // the page sees the bytes before a timer of the same instant
     for (const e of timers) if (this.clock.timers.has(e) && e.at <= this.clock.t + 1e-9) { this.clock.timers.delete(e); e.resolve(); }
     return true;
   }
@@ -153,10 +153,12 @@ class Rig {
   async run(promise) {
     let finished = false, failed = false, value;
     promise.then((v) => { finished = true; value = v; }, (e) => { finished = failed = true; value = e; });
-    for (;;) {
+    for (let idle = 0; ;) {
       await settle();
       if (finished) break;
-      if (!(await this.step())) throw new Error("the page waits for something and no timer is set: it would wait for ever");
+      if (await this.step()) { idle = 0; continue; }
+      if (++idle > 400) throw new Error("the page waits for something and no timer is set: it would wait for ever");
+      await new Promise((resolve) => setTimeout(resolve, 5));          // real work of the page that is no timer: a digest
     }
     if (failed) throw value;
     return value;
@@ -199,11 +201,11 @@ async function raises(Kind, fn, ...words) {
 }
 
 const DATE = () => "2026-12-26T00:00:00+00:00";
-const sessionOn = async (port = new ModelPort()) => { const s = new RL.Session(port, () => {}, DATE); await s.connect(); return s; };
+const sessionOn = async (port = new ModelPort(), progress = () => {}) => { const s = new RL.Session(port, progress, DATE); await s.connect(); return s; };
 
 // A session that has taken a backup of its unit into `dir` and shown it to the loader as proof (what the page does before a write).
-async function provenSession(port = new ModelPort(), dir = new MemDir()) {
-  const session = await sessionOn(port);
+async function provenSession(port = new ModelPort(), dir = new MemDir(), progress = () => {}) {
+  const session = await sessionOn(port, progress);
   const store = new RL.FolderStore(dir);
   const record = await session.backup(store);
   await session.prove(await RL.verifyBackup(await store.readAll(), session.hello, "the folder", record.files));
@@ -664,13 +666,151 @@ test("write: a port that does not come back ends in one sentence; the second run
   assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
 });
 
-//@GROUP-BOOT
+// ---- boot (DONE 1: boot + COMMIT, refusals, silence after COMMIT)
+const BOOT_COUNTS = (executed, before) => ["COMMIT", "STATUS", "CRC", "RESET"].map((k) => (executed[k] || 0) - (before[k] || 0));
+
+test("boot: COMMIT, the loader writes alone, STATUS at the deadline of the write, CRC of the boot area, RESET", async () => {
+  const events = [];
+  const {session, port} = await provenSession(await fresh(), new MemDir(), (e) => events.push(e));
+  const image = blob(5000, 13), before = await model.query("executed"), t0 = port.now();
+  const text = await session.bootImage(image);
+  plain(text);
+  assert.ok(text.includes("confirmed") && text.includes(RL.hex8(RL.crc32(image))));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  assert.ok(port.now() - t0 >= ORACLE.boot_write_s);
+  same(BOOT_COUNTS(await model.query("executed"), before), [1, 1, 1, 1]);
+  assert.equal(await model.query("gone"), true);
+  assert.ok(RL.writeDeadlineS(5000, 2048) > ORACLE.boot_write_s && ORACLE.boot_write_s > RL.replyDeadlineS());
+  const sent = events.findIndex((e) => e.what === "commit-sent"), confirmed = events.findIndex((e) => e.what === "commit-confirmed");
+  assert.ok(sent >= 0 && confirmed > sent && events[sent].deadlineS === RL.writeDeadlineS(5000, 2048));
+});
+
+test("boot: no proof, an image that does not fit, a flash fault after COMMIT (no restart, second try), a CRC that differs (no restart)", async () => {
+  const image = blob(5000, 14);
+  await fresh();
+  const bare = await sessionOn(new ModelPort()), bootBefore = await bytesOf("boot", 0, 5000);
+  await raises(RL.Refused, () => bare.bootImage(image), "not ready");
+  assert.equal(await bytesOf("boot", 0, 5000), bootBefore);
+  await raises(RL.Failure, async () => bare.bootImage(blob(0x6001)), "does not fit");
+  await raises(RL.Failure, async () => bare.bootImage(new Uint8Array(0)), "does not fit");
+  const {session} = await provenSession(await fresh());
+  await model.call({op: "model", set: {commit_fault: true}});
+  await raises(RL.Failure, () => session.bootImage(image), "unfinished", "do not restart");
+  assert.equal((await model.query("executed")).RESET, undefined);
+  assert.equal(await model.query("gone"), false);
+  same(await model.query("unfinished"), ["boot"]);
+  await model.call({op: "model", set: {commit_fault: false}});
+  assert.ok((await session.bootImage(image)).includes("confirmed"));
+  same(await model.query("unfinished"), []);
+  const {session: second} = await provenSession(await fresh());
+  const crc = second.crc.bind(second);
+  second.crc = async (...args) => ((await crc(...args)) ^ 1) >>> 0;
+  await raises(RL.Failure, () => second.bootImage(image), "CRC-32 of the bootloader", "do not restart");
+  assert.equal((await model.query("executed")).RESET, undefined);
+});
+
+test("boot: silence after COMMIT is one sentence that says the state is not known, after the deadline of the write, no RESET", async () => {
+  const {session, port} = await provenSession(await fresh());
+  await model.call({op: "model", set: {hang_after_commit: true}});
+  const err = await raises(RL.Interrupted, () => session.bootImage(blob(5000, 15)), "not known", "did not answer");
+  assert.ok(!(err instanceof RL.LinkLost));
+  const executed = await model.query("executed");
+  assert.equal(executed.COMMIT, 1); assert.equal(executed.RESET, undefined);
+  assert.ok(port.now() >= RL.writeDeadlineS(5000, 2048));
+});
+
+// ---- the update file and a whole update (DONE 1: REOWON.UPP app, fpga_a, boot refused; update order)
+const UPP_GOOD = () => unhex(ORACLE.upp_cases.find((c) => c.name === "app and fpga").hex);
+
+test("update file: its app and its FPGA image are written, nothing for the other areas; the app is linked for the address of the loader's app area", async () => {
+  const {session} = await provenSession(await fresh());
+  const file = UPP_GOOD(), app = RL.sourceBytes("REOWON.UPP", file, "app"), fpga = RL.sourceBytes("REOWON.UPP", file, "fpga_a");
+  assert.equal(app.loadAddress, session.hello.row("app").start);
+  await session.writeArea("app", app.data);
+  assert.equal(await bytesOf("app", 0, app.data.length), hex(app.data));
+  same(await model.query("programmed"), [["app", 0], ["app", 2048]]);
+  await session.writeArea("fpga_a", fpga.data);
+  assert.equal(await bytesOf("fpga_a", 0, fpga.data.length), hex(fpga.data));
+  for (const [area, words] of [["boot", "the bootloader"], ["drive", "the drive"], ["fpga_b", "FPGA slot B"]]) {
+    assert.throws(() => RL.sourceBytes("REOWON.UPP", file, area), (e) => e instanceof RL.Failure && plain(e.message).includes(`nothing for ${words}`), area);
+  }
+  const only = unhex(ORACLE.upp_cases.find((c) => c.name === "app only").hex);
+  assert.throws(() => RL.sourceBytes("REOWON.UPP", only, "fpga_a"), /an app only/);
+  const broken = Uint8Array.from(file); broken[broken.length - 1] ^= 1;
+  assert.throws(() => RL.sourceBytes("REOWON.UPP", broken, "app"), (e) => e instanceof RL.Failure && e.message.includes("no good update file"));
+});
+
+test("update: one proof carries the writes of every area in the order of the tool, the bootloader last", async () => {
+  const {session} = await provenSession(await fresh());
+  const images = {fpga_b: blob(20000, 20000), fpga_a: blob(70000, 70000), drive: blob(5000, 5000), app: blob(3000, 3000), boot: blob(4000, 4000)};
+  for (const area of RL.TOOL.UPDATE_ORDER) {
+    if (area === "boot") assert.ok((await session.bootImage(images.boot)).includes("confirmed"));
+    else await session.writeArea(area, images[area], 0, area === "fpga_b");
+  }
+  assert.deepEqual([...new Set((await model.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app"]);
+  assert.equal((await model.query("executed")).PROOF, 1);
+  assert.equal(await bytesOf("boot", 0, 4000), hex(images.boot));
+  assert.equal(await bytesOf("app", 0, 3000), hex(images.app));
+});
+
+// ---- the same over WebSerialPort and the Rig: streams, timers and the clock of the page's adapter
+async function webProven(rig, progress = () => {}) {
+  const {port, session} = await webSession(rig, progress);
+  const dir = new MemDir(), store = new RL.FolderStore(dir);
+  const record = await rig.run(session.backup(store));
+  const crc = await RL.verifyBackup(await store.readAll(), session.hello, "the folder", record.files);
+  await rig.run(session.prove(crc));
+  return {port, session, dir};
+}
+
+test("rig: a normal write over the streams, with progress", async () => {
+  const rig = await newUnit(), events = [];
+  const {session} = await webProven(rig, (e) => events.push(e));
+  const image = blob(150000, 31);
+  same(await rig.run(session.writeArea("fpga_a", image)), {area: "fpga_a", offset: 0, length: image.length, crc32: RL.crc32(image)});
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+  same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K]]);
+  const writes = events.filter((e) => e.what === "write");
+  assert.ok(writes.length >= 150 && writes[writes.length - 1].done === image.length && writes[writes.length - 1].total === image.length);
+  assert.equal(rig.opens, 1);
+});
+
+test("rig: a cut in a WRITE, the page reopens the port by getPorts() and writes the missing units", async () => {
+  const rig = await newUnit();
+  const {session} = await webProven(rig);
+  await model.fault("cut_in_write", {offset: 70 * PIECE});
+  rig.serial.replug();
+  const image = blob(150000, 32), t0 = rig.clock.now();
+  await rig.run(session.writeArea("fpga_a", image));
+  assert.equal(await model.query("reopened"), 1);
+  assert.equal(rig.opens, 2);
+  assert.ok(rig.clock.now() - t0 >= RL.DEADLINE.BASE_S + RL.TOOL.RECONNECT_PAUSE_S);
+  assert.equal(session.port.port, rig.serial.port);
+  same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K]]);
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+  same(await model.query("unfinished"), []);
+});
+
+test("rig: boot with COMMIT over the streams, the wait for the loader's write is the clock of the page", async () => {
+  const rig = await newUnit(), events = [];
+  const {session} = await webProven(rig, (e) => events.push(e));
+  const image = blob(5000, 33), t0 = rig.clock.now();
+  const text = await rig.run(session.bootImage(image));
+  assert.ok(text.includes("confirmed"));
+  assert.ok(rig.clock.now() - t0 >= ORACLE.boot_write_s);
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  assert.equal(await model.query("gone"), true);
+  assert.ok(events.some((e) => e.what === "commit-confirmed"));
+});
+
+//@GROUP-END
 //@CASES
 
 // ---------------------------------------------------------------- run
 const started = performance.now();
 let failures = 0;
 for (const [name, fn] of CASES) {
+  if (process.env.RL_PAGE_CASE && !name.includes(process.env.RL_PAGE_CASE)) continue;          // one case while debugging
   const t0 = performance.now();
   try { await fn(); console.log(`ok   ${name.padEnd(64)} ${((performance.now() - t0) / 1000).toFixed(2)} s`); } catch (err) {
     failures++; console.log(`FAIL ${name}\n${err && err.stack || err}`);
