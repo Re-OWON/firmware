@@ -836,7 +836,7 @@ def bus_rows_cases():
         gap = {"ser_can": 10, "ser_i2c": 12, "ser_spi": 14}[name]
         idle = lv[0]
         runs = [c for c in range(gap, n_cells) if all(x == idle for x in lv[c - gap:c]) and lv[c] != idle]
-        s = runs[2]
+        s = runs[-1]
         if name == "ser_can":                         # 27 bits and the stuff bits (after 5 equal cells) of the cells themselves
             c, run, taken = s, 0, 0
             while True:
@@ -854,9 +854,10 @@ def bus_rows_cases():
         code = [gen_stage(idle if flat else pts[int(e % period / period * 1024)], r[0x88], 0) for e in ends]
         ln = [[fe_code(w, g, (c >> 6) - 128) for c in code] for g in "ab"]
         return lists_case("bus", {name: (text, [ln], {})})[0]
-    out = []
-    out.append(good("SERBUS", "ser_i2c with ser_cfg [8] set (the SPI clock edge: I2C samples at rising edges)", case(
-        "ser_i2c", text_fix=lambda t: t.replace("W 48 0050", "W 48 0150"))))
+    out = [good("SERBUS", "ser_i2c with ser_cfg [8] set (the SPI clock edge: I2C samples at rising edges)", case(
+        "ser_i2c", text_fix=lambda t: t.replace("W 48 0050", "W 48 0150")))]
+    out += [damaged("SERBUS", "ser_i2c mask bit " + w, case("ser_i2c", text_fix=lambda t, m=m:
+        t.replace("W 44 feff", "W 44 " + m))) for w, m in (("8 set", "ffff"), ("9 clear", "fdff"))]
     for name in ("ser_can", "ser_i2c", "ser_spi"):
         out.append(good("SERBUS", name + " wanted message at the trigger", case(name)))
         out.append(damaged("SERBUS", name + " trigger 5 samples late", case(name, move=5)))
