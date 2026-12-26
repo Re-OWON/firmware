@@ -15,8 +15,9 @@
 //! The same rounding acts on every trace shown: the gain words near 0.94 change the fundamental of each half by up to
 //! about 0.2 %, by an amount that depends on level and offset. The shown codes of a perfectly matched pair therefore
 //! differ by up to 0.4 % in fitted amplitude (calculated), and a ratio read from them is not the ratio at the pads.
-//! At the pads, fitted from records of one unit (CH1 | CH2): 100 kHz 1.013 | 1.013, 300 kHz 1.014 | 1.016, 1 MHz
-//! 1.018 | 1.021, 3.003 MHz 1.025 | 1.025. One gain word matches one frequency.
+//! At the pads, fitted from records of one unit (CH1 | CH2): 100 kHz 1.013 | 1.013, 300 kHz
+//! 1.014 | 1.016, 1 MHz 1.018 | 1.021, 3.003 MHz 1.025 | 1.025. One gain word matches one
+//! frequency.
 //! HYPOTHESIS: `SCAL GAIN` reads 1.018 | 1.020 (CH1 | CH2) on a unit; a unit run with other
 //! readings shows it wrong.
 
@@ -127,7 +128,8 @@ impl GainRun {
             return GainStep::Failed(GainFail::NoSignal);
         };
         let (re, im) = (i64::from(bin.re), i64::from(bin.im));
-        let mag = ((re * re + im * im) as u64).isqrt() as u32; // <= 128 x 32768 x 2, RECORDS of them < 2^27
+        // <= 128 x 32768 x 2, RECORDS of them < 2^27
+        let mag = ((re * re + im * im) as u64).isqrt() as u32;
         if self.kind == 0 {
             if let Err(f) = usable(((u64::from(mag) * 1000) >> 14) as i32, &s) {
                 return GainStep::Failed(f);

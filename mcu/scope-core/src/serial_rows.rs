@@ -295,7 +295,8 @@ pub const fn source_ch2(o: DecodeOptions) -> bool {
     }
 }
 
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
+// cold: runs per key press, SCPI message or settings load, never per pass
+#[cfg_attr(target_os = "none", optimize(size))]
 fn build(o: DecodeOptions, v: SerialValue) -> SerialRows {
     let one_lane_ch2 = source_ch2(o);
     let byte = |b: u8, bits: u32, parity: Parity, baud: u32| {
@@ -731,7 +732,8 @@ mod tests {
                 (paused, next, seg_left) = (false, c + h, seg);
             }
             if resync && was_busy && !was_paused && busy && edge {
-                next = c + h; // resync: a slope-direction edge restarts the bit grid (the edge adds / drops no sample)
+                // resync: a slope-direction edge restarts the bit grid (the edge adds / drops no sample)
+                next = c + h;
             }
             let idle_ok = k == 0 || c > lc + h + (k - 1) * T;
             if !was_busy && edge && idle_ok {
@@ -1017,7 +1019,8 @@ mod tests {
     ) {
         for single in [false, true] {
             for err in [-e, e] {
-                let pact = (T as i64 * 10 * (1000 + err) / 1000) as usize; // tenths of a clock per bit
+                // tenths of a clock per bit
+                let pact = (T as i64 * 10 * (1000 + err) / 1000) as usize;
                 let nclk = LEAD + (line.len() * pact).div_ceil(10) + TAIL;
                 let level =
                     |u: usize| line[(u.saturating_sub(LEAD * 10) / pact).min(line.len() - 1)];

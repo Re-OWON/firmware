@@ -48,35 +48,39 @@ pub struct PassResult {
     pub uploaded: bool,
 }
 
-/// The two span frames and the way of a finished frame to the span port between runs, one per firmware, main loop only. The buffers are a ping-pong pair (no copy, no third frame):
-///  - `cur` = the buffer the run fills and `TakeRunner::spans` reads (the finished frame until the
-///    next `start`);
-///  - `shown` = the buffer last written to the span port (FRAME? S lines, `shown_valid`); `owed` = the buffer of a
-///    finished frame not uploaded yet. A finished frame stays owed and unchanged while the next run fills the other
-///    buffer (`start`: cur = the buffer not owed, else the one not shown); only a newer finished frame drops it.
+/// The two span frames and the way of a finished frame to the span port between runs, one per
+/// firmware, main loop only. The buffers are a ping-pong pair (no copy, no third frame):
+/// - `cur` = the buffer the run fills and `TakeRunner::spans` reads (the finished frame until the
+///   next `start`);
+/// - `shown` = the buffer last written to the span port (FRAME? S lines, `shown_valid`); `owed` =
+///   the buffer of a finished frame not uploaded yet. A finished frame stays owed and unchanged
+///   while the next run fills the other buffer (`start`: cur = the buffer not owed, else the one
+///   not shown); only a newer finished frame drops it.
 ///
 /// Operations:
-///  - `finished(draw)`: the frame in `cur` is final (a run ended with spans, or `redraw` changed lane 1); `draw` false
-///    = XY, the frame goes up as all lanes EMPTY;
-///  - `pass`, once per main-loop pass: the owed frame is uploaded; while a swap is pending it stays owed and is
-///    retried on every later pass (no wait), so the last frame reaches the screen also when no run follows;
-///  - without an acquisition setup an owed frame is dropped (counted), and after a setup existed one clear upload
-///    (both lanes EMPTY) is owed until it succeeds: the clear is the last upload.
+/// - `finished(draw)`: the frame in `cur` is final (a run ended with spans, or `redraw` changed
+///   lane 1); `draw` false = XY, the frame goes up as all lanes EMPTY;
+/// - `pass`, once per main-loop pass: the owed frame is uploaded; while a swap is pending it stays
+///   owed and is retried on every later pass (no wait), so the last frame reaches the screen also
+///   when no run follows;
+/// - without an acquisition setup an owed frame is dropped (counted), and after a setup existed
+///   one clear upload (both lanes EMPTY) is owed until it succeeds: the clear is the last upload.
 ///
-/// Every finished frame ends as exactly one of: uploaded (`PassResult::uploaded`), dropped (`take_dropped`) or still
-/// owed (`owed`); a failed attempt is not counted. Only a run whose first write comes while a frame is still owed
-/// fills the shown buffer: `shown_valid` is false until the next upload (the S lines are then partial).
+/// Every finished frame ends as exactly one of: uploaded (`PassResult::uploaded`), dropped
+/// (`take_dropped`) or still owed (`owed`); a failed attempt is not counted. Only a run whose first
+/// write comes while a frame is still owed fills the shown buffer: `shown_valid` is false until the
+/// next upload (the S lines are then partial).
 ///
-/// Span lane 2: ONE more lane buffer `lane2` (600 B; a ping-pong pair would
-/// cost 1200 B, over the stack-margin gate), owned by Math or Trend, EMPTY else; every upload then writes 902 words.
-/// A run claims it at its first lane-2 write (`lane2_mut` / `cur_with_lane2`) or at `finished`: cleared to EMPTY. It is
-/// never claimed while a frame it belongs to can still go up:
-///  - mid-run (the Math read, `cur_with_lane2`): refused (None) while a frame is owed; the read waits for the upload
-///    (`pass` retries every main-loop pass, the swap clears within one LCD frame), so Math on drops no more frames
-///    than Math off;
-///  - at the run's end (Trend's `lane2_mut` right before `finished`, or `finished` itself): an owed frame is then
-///    superseded by this run's frame anyway (dropped and counted by `finished`) and no upload
-///    comes between the claim and `finished`.
+/// Span lane 2: ONE more lane buffer `lane2` (600 B; a ping-pong pair would cost 1200 B, over the
+/// stack-margin gate), owned by Math or Trend, EMPTY else; every upload then writes 902 words. A
+/// run claims it at its first lane-2 write (`lane2_mut` / `cur_with_lane2`) or at `finished`:
+/// cleared to EMPTY. It is never claimed while a frame it belongs to can still go up:
+/// - mid-run (the Math read, `cur_with_lane2`): refused (None) while a frame is owed; the read
+///   waits for the upload (`pass` retries every main-loop pass, the swap clears within one LCD
+///   frame), so Math on drops no more frames than Math off;
+/// - at the run's end (Trend's `lane2_mut` right before `finished`, or `finished` itself): an owed
+///   frame is then superseded by this run's frame anyway (dropped and counted by `finished`) and
+///   no upload comes between the claim and `finished`.
 ///
 /// FRAME? S 3 lines (`shown_lane2`) are valid from the next upload on (`shown_lane2_valid`).
 pub struct FrameUpload {
@@ -349,8 +353,10 @@ pub struct ChannelLanes<'a> {
 /// state and the record's facts. An aligned read hands its source samples and skip to
 /// `Hold::ets_read` and, while ETS is locked, draws the lane from the bin means
 /// (`Hold::ets_points`) instead of the interpolation.
-#[inline(never)] // own frame: its buffers and those of `TakeRunner::poll` are above 1 KB together
-#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
+// own frame: its buffers and those of `TakeRunner::poll` are above 1 KB together
+#[inline(never)]
+// hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))]
 pub fn display_lanes<B: crate::Bus>(
     bus: &mut B,
     read: &DisplayRead,
@@ -614,7 +620,8 @@ mod tests {
             lane.iter().map(|s| s.port_word()).collect()
         }
 
-        /// The port model behind the recording register file: its log holds every access ('w' | 'r', row, value).
+        /// The port model behind the recording register file: its log holds every access
+        /// ('w' | 'r', row, value).
         type Port = RegFile<SpanPort>;
 
         fn clean(p: &SpanPort) {
@@ -784,7 +791,8 @@ mod tests {
                 PassResult { ran: true, uploaded: true },
                 "first pass after the clear"
             );
-            f.cur_mut()[0][0] = Span { top: 5, bottom: 4 }; // the run's first write: the buffer not owed any more
+            // the run's first write: the buffer not owed any more
+            f.cur_mut()[0][0] = Span { top: 5, bottom: 4 };
             assert!(f.shown_valid());
             assert_eq!(f.shown(), &b);
             p.frame();

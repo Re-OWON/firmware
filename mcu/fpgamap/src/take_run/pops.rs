@@ -111,7 +111,8 @@ pub(super) const DMA_STAGE: usize = 128;
 /// the next piece while `consume(offset, piece)` runs on the current one (FIFO order kept: one transfer at a time, each
 /// started after the previous one ended). The burst is idle at every return (fw: the display push and the debug reads
 /// find the DMA free; Dma::wait disables the channel on an error too). Ok = `clock` cycles spent waiting for the burst.
-#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
+// hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))]
 pub(crate) fn pop_burst<const N: usize, T: Burst>(
     io: &mut T,
     clock: StepClock,
@@ -303,7 +304,8 @@ pub(super) fn word_pairs(words: &[u16], sink: &mut impl DecodeSink) {
 
 /// Timing of a measure read (FIFO read 1 or the FFT-input-codes replay): `codes` as their low bytes `low(c)` (the u8
 /// code), staged STAGE at a time. Timing runs on u8 codes only in fw (one Timing::add instance; fast flash).
-#[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
+// hot per-sample path, instantiated in fw (fw crate at "z")
+#[cfg_attr(target_os = "none", optimize(speed))]
 pub(super) fn feed_timing<C: Copy>(t: &mut Timing, codes: &[C], low: impl Fn(C) -> u8) {
     let mut stage = [0u8; STAGE];
     for c in codes.chunks(STAGE) {

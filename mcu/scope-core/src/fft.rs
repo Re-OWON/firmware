@@ -384,7 +384,8 @@ impl MenuItem {
                 }
                 k as u8
             }
-            MenuItem::Mode => f.mode as u8, // the discriminants are the menu order (test `mode_menu_is_discriminant_order`)
+            // the discriminants are the menu order (test `mode_menu_is_discriminant_order`)
+            MenuItem::Mode => f.mode as u8,
             MenuItem::Zoom => f.zoom,
             MenuItem::Unit => f.unit as u8, // as `Mode`
             MenuItem::Peaks => f.peaks as u8,
@@ -925,7 +926,8 @@ mod tests {
     #[test]
     fn range_moves_with_start_and_clamps() {
         let r = 250_000_000; // 250 kSa/s, N 8192: bin = 30.5176 Hz
-        let f = Fft { zoom: 2, start_bin: 1024, size: Size::K8, ..Fft::default() }; // span 1024 bins
+        // span 1024 bins
+        let f = Fft { zoom: 2, start_bin: 1024, size: Size::K8, ..Fft::default() };
         assert_eq!(
             range_milli_hz(&f, r),
             (bin_milli_hz(1024, r, 8192), bin_milli_hz(2048, r, 8192))

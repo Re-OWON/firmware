@@ -1749,7 +1749,8 @@ fn overlap_carrier_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
         let rec = REC; // one record generation, as every take in RUN
         let mut io = LateReady { m: model(s), late: false };
         overlap_record(&mut io.m, k);
-        // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over a pending one
+        // run 0: no result to keep (compute in the plan); run 1: deferred; runs 2..: deferred over
+        // a pending one
         assert_eq!(
             sh.compute_pending(),
             k >= 2,
@@ -1766,7 +1767,7 @@ fn overlap_carrier_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
             Ok(true),
             "run {k}"
         );
-        // compute steps inside this run: (step, where) of its own take / of the pending FFT of the run before
+        // compute steps in this run: (step, where) of its own take / the run before's pending FFT
         let (mut own, mut pending) = (Vec::new(), Vec::new());
         while sh.active() {
             passes += 1;
@@ -1810,8 +1811,9 @@ fn overlap_carrier_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
                 "every {every} run {k}: the spectrum of run {shown}"
             );
         }
-        // a thinned deferred carrier has no measure take after its FFT pops: no own compute step unless spread; the pending FFT of
-        // the run before (k >= 2) ends inside this run, before its FFT pops
+        // a thinned deferred carrier has no measure take after its FFT pops: no own compute step
+        // unless spread; the pending FFT of the run before (k >= 2) ends inside this run, before
+        // its FFT pops
         assert!(every != 0 || own.is_empty(), "every {every} run {k}: own steps {own:?}");
         assert_eq!(
             pending.last().map(|p| p.0),
@@ -2215,7 +2217,8 @@ impl DecodeSink for DecodeSpy {
         self.begun.push((0, take.len));
     }
     fn pops(&mut self, pops: &[u16]) {
-        self.ones.extend(pops.iter().map(|&p| p & 0xFF)); // only the low byte is the code (DecodeSink::pops)
+        // only the low byte is the code (DecodeSink::pops)
+        self.ones.extend(pops.iter().map(|&p| p & 0xFF));
     }
     fn pairs(&mut self, pairs: &[[u16; 2]]) {
         self.pairs.extend_from_slice(pairs);
@@ -2226,9 +2229,10 @@ impl DecodeSink for DecodeSpy {
     }
 }
 
-///  (replaces decode_take `pairs_stay_paired_across_chunk_edges`): a run's two-lane decode read feeds
-/// pair k = (A[first + k], B[first + k]) across three Pop step edges (3 x 512 + 200 samples); a one-lane read feeds its
-/// lane's samples; one FIFO word holds both channels, so each pops len words; begin / end once per read, Pop steps tagged StepTag::Decode.
+/// (replaces decode_take `pairs_stay_paired_across_chunk_edges`): a run's two-lane decode read feeds
+/// pair k = (A[first + k], B[first + k]) across three Pop step edges (3 x 512 + 200 samples); a
+/// one-lane read feeds its lane's samples; one FIFO word holds both channels, so each pops len
+/// words; begin / end once per read, Pop steps tagged StepTag::Decode.
 #[test]
 fn decode_read_pairs_stay_paired_across_step_edges() {
     let mut s = setup();

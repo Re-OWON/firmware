@@ -5,19 +5,22 @@
 //! decoder + `Collector` in the crate `dump-collect`.
 //!
 //! Lines (each ends CR LF; hex digits lower case):
-//!   `F <y:3> <320 hex>`  screen row y (000..239): one hex digit per pixel code, x ascending; byte view = pixels
-//!                        (x, x + 1) as two digits, high nibble first (328 B per line, `ROW_MAX`)
-//!   `S <ch> <col0:3> <50 x ttbb>`  plot columns col0..col0 + 49 of span lane ch (1|2; 3 = lane 2): per column top then bottom
-//!                        as two-digit hex of the i8 (two's complement; EMPTY = 80 7f); 6 lines per lane (`SPAN_MAX`); 18 S lines;
-//!                        S lines = the last trace frame written to the span port (XY and no setup = EMPTY; at most one
-//!                        LCD frame ahead of the glass while a swap is pending); S lines are the span port content;
-//!                        visible only under key pixels (not on DMM/GEN/test screens)
-//!   `FRAME end rows 240 sum <u32 hex> progress <0..100|-> refs <mask hex> lanes <0|1>`  sum = wrapping sum of every F payload
-//!                        nibble and every S payload byte (`line_sum`); progress = the progress-bar percent the fw
-//!                        shows (0x7D; not in the picture), `-` = no bar; refs = the shown REF slot mask;
-//!                        lanes = 1 when the S lines (lanes 0..2) are the whole last uploaded frame (`shown_valid` and
-//!                        `shown_lane2_valid`), 0 while a run fills them (the S lines are then partial: take FRAME? again)
-//!   `FRAME abort <row>`  the host took no bytes (fw: 500 ms, 3 s summed); row = the F row being sent
+//! - `F <y:3> <320 hex>`  screen row y (000..239): one hex digit per pixel code, x ascending; byte
+//!   view = pixels (x, x + 1) as two digits, high nibble first (328 B per line, `ROW_MAX`)
+//! - `S <ch> <col0:3> <50 x ttbb>`  plot columns col0..col0 + 49 of span lane ch (1|2; 3 = lane 2):
+//!   per column top then bottom as two-digit hex of the i8 (two's complement; EMPTY = 80 7f); 6
+//!   lines per lane (`SPAN_MAX`); 18 S lines; S lines = the last trace frame written to the span
+//!   port (XY and no setup = EMPTY; at most one LCD frame ahead of the glass while a swap is
+//!   pending); S lines are the span port content; visible only under key pixels (not on
+//!   DMM/GEN/test screens)
+//! - `FRAME end rows 240 sum <u32 hex> progress <0..100|-> refs <mask hex> lanes <0|1>`  sum =
+//!   wrapping sum of every F payload nibble and every S payload byte (`line_sum`); progress = the
+//!   progress-bar percent the fw shows (0x7D; not in the picture), `-` = no bar; refs = the shown
+//!   REF slot mask; lanes = 1 when the S lines (lanes 0..2) are the whole last uploaded frame
+//!   (`shown_valid` and `shown_lane2_valid`), 0 while a run fills them (the S lines are then
+//!   partial: take FRAME? again)
+//! - `FRAME abort <row>`  the host took no bytes (fw: 500 ms, 3 s summed); row = the F row being
+//!   sent
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
 use scope_core::spans::{SPAN_COLS, Span};

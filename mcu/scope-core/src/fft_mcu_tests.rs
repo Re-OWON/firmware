@@ -375,7 +375,8 @@ fn post_per_bin_bins(
     let base = ((2 * run.exp + off) << 16) - 2 * log2_sum_w + zero_q16;
     let level = |p: u64| if p == 0 { None } else { Some(log2_q16(p) + base) };
     let (mut col, mut col_max) = (usize::MAX, 0u32);
-    let (mut best_bin, mut best_p) = (0u16, 0u32); // the strongest bin outside the DC lobe; p = 0: none yet
+    // the strongest bin outside the DC lobe; p = 0: none yet
+    let (mut best_bin, mut best_p) = (0u16, 0u32);
     for &(bin, k) in bins {
         // pass 2 left the bin power (8K: |2X|^2, 16K: |Z|^2) as a pseudo-float in the output's own slot.
         let p = slot_get(&arena[rev(k)]);
@@ -1732,11 +1733,12 @@ fn golden_cases(mut step: impl FnMut(&[[i16; 2]; M])) -> Vec<(String, Spectrum, 
 }
 
 /// Precision rule S2 (FFT peak bin equal, power within 10 codes) of `got` against the recorded
-/// vector line `want` (`<key> | <peak bin> <peak code> <the 300 column codes>` of the reference arithmetic): panics
-/// on a key / peak bin mismatch or a peak / column code more than S2_CODES off. `visible` = the lowest reference code
-/// that is judged at S2_CODES: a column below it is the arithmetic's own rounding floor (a flat record under Hann:
-/// bins of 1-2 scratch LSB, -126..-175 dBFS, where one LSB is an octave = 64 codes and no change of a rounding can
-/// hold 10 codes); such a column only has to stay below `visible` + S2_CODES. FLOOR_CODE = every column judged.
+/// vector line `want` (`<key> | <peak bin> <peak code> <the 300 column codes>` of the reference
+/// arithmetic): panics on a key / peak bin mismatch or a peak / column code more than S2_CODES
+/// off. `visible` = the lowest reference code that is judged at S2_CODES: a column below it is the
+/// arithmetic's own rounding floor (a flat record under Hann: bins of 1-2 scratch LSB, -126..-175
+/// dBFS, where one LSB is an octave = 64 codes and no change of a rounding can hold 10 codes);
+/// such a column only has to stay below `visible` + S2_CODES. FLOOR_CODE = every column judged.
 /// Returns the largest code deviation (peak code, judged columns, columns below `visible`).
 pub(crate) fn assert_s2(key: &str, got: &Spectrum, want: &str, visible: i16) -> (i32, i32, i32) {
     let (k, v) = want.split_once(" | ").unwrap_or_else(|| panic!("vector line of {key}"));

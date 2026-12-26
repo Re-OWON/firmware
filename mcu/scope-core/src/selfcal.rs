@@ -912,7 +912,8 @@ mod tests {
         let cal = corrected(master, corr, [false; 2]);
         let mut s = half_setup(ChannelId::BOTH[c], HALF_RANGE, 0);
         // Five trace positions per weight: at one level the rounding after the gain is off by up to half a code.
-        let mut sum = [0.0; 4]; // weight, weight x (B - A), weight x pos x (B - A), weight x pos x (A + B) / 2
+        // weight, weight x (B - A), weight x pos x (B - A), weight x pos x (A + B) / 2
+        let mut sum = [0.0; 4];
         for pos in -62..=62i32 {
             s.ch[c] = Channel { pos, invert, ..s.ch[c] };
             let w = f64::from(HALF_WEIGHTS[(pos.unsigned_abs() as usize + 2) / 5]);
@@ -1049,7 +1050,8 @@ mod tests {
             let mut s = HalfSums::default();
             for (i, b_a) in RECORDED[c].iter().enumerate() {
                 let own_other = if c == 0 { -b_a } else { *b_a };
-                s.add(sweep_pos(HALF_FIRST_IDX + i as u8), i64::from(own_other) * 5); // (own - other) / 2, milli-codes
+                // (own - other) / 2, milli-codes
+                s.add(sweep_pos(HALF_FIRST_IDX + i as u8), i64::from(own_other) * 5);
             }
             let r = s.reading([963, 951][c]).unwrap();
             eprintln!("ch {c}: {r:?} k {:.4}", 16384.0 / f64::from(r.gain));
@@ -1063,10 +1065,11 @@ mod tests {
         assert!((chord - 1.0152).abs() > 0.01, "{chord}");
     }
 
-    /// On halves whose difference has the unit's two jumps the weighted slope of the sweep meets the ratio a sine of 62
-    /// codes shows within 0.25 %. The chord between two positions depends on where they are: +-50 px lies 0.12 % off,
-    /// +-35 px 1.1 %. True for this model only: on the unit the ratio also depends on the frequency (module header), so
-    /// the stored gain of `half_gain` replaces the slope.
+    /// On halves whose difference has the unit's two jumps the weighted slope of the sweep meets
+    /// the ratio a sine of 62 codes shows within 0.25 %. The chord between two positions depends
+    /// on where they are: +-50 px lies 0.12 % off, +-35 px 1.1 %. True for this model only: on the
+    /// unit the ratio also depends on the frequency (module header), so the stored gain of
+    /// `half_gain` replaces the slope.
     #[test]
     #[expect(
         clippy::needless_range_loop,

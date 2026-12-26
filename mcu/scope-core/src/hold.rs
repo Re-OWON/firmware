@@ -7,14 +7,15 @@
 //! drawn).
 //!
 //! Storage: ONE buffer of 2 lanes x 300 words (2400 B) whose words are per-mode views of the same bytes:
-//!  - Average: {top, bottom} as i16 in 1/64 row (`avg_word`), recursion weight 1/16;
-//!  - Envelope / Persist: two `Span` generations {newer, older} (`gens_word`; Envelope uses the newer only = the
-//!    union since the last reset);
-//!  - Mask: the band per column in the newer `Span` half (`gens_word`, older half EMPTY); taken on entry
-//!    from the Envelope union (Envelope fed) or else from the first frame after entry, widened by MASK_COLS columns
-//!    and MASK_ROWS rows each way (`widen`). The frame is shown unchanged; every later running frame is tested;
-//!  - lane 1 only, while Trend is on: the same 300 words are the raw i32 trend values (`trend_push`),
-//!    a ring; the trace is drawn from them with the statistics range (`draw_trend`).
+//! - Average: {top, bottom} as i16 in 1/64 row (`avg_word`), recursion weight 1/16;
+//! - Envelope / Persist: two `Span` generations {newer, older} (`gens_word`; Envelope uses the
+//!   newer only = the union since the last reset);
+//! - Mask: the band per column in the newer `Span` half (`gens_word`, older half EMPTY); taken on
+//!   entry from the Envelope union (Envelope fed) or else from the first frame after entry,
+//!   widened by MASK_COLS columns and MASK_ROWS rows each way (`widen`). The frame is shown
+//!   unchanged; every later running frame is tested;
+//! - lane 1 only, while Trend is on: the same 300 words are the raw i32 trend values
+//!   (`trend_push`), a ring; the trace is drawn from them with the statistics range (`draw_trend`).
 //!
 //! A mode change refills the words (`reset`; Envelope -> Mask re-views the union in place, same `Span` half), so a
 //! word is only ever read in the view it was written in; switching the lane-1 owner to or from Trend refills lane 1's
@@ -739,7 +740,8 @@ impl Hold {
     fn show_lane(&self, lane: usize, out: &mut [Span; SPAN_COLS]) {
         let Some(words) = self.words(lane) else { return };
         if lane == 1 && self.tags.lane1_fed == LaneOwner::Trend {
-            return; // lane 1 holds nothing yet (`lane1_fed`): the held record's trace stays as drawn
+            // lane 1 holds nothing yet (`lane1_fed`): the held record's trace stays as drawn
+            return;
         }
         for (o, &w) in out.iter_mut().zip(words.iter()) {
             *o = view(self.tags.mode, w);

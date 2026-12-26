@@ -152,8 +152,8 @@ fn average_takes_one_step_per_spectrum() {
     assert_ne!(h.lane1[5], kept, "the spectrum of a run that was active at its publish");
 }
 
-/// +-3 rows (= codes at 1 V/div) of record-to-record noise on a 1-sample-per-column trace: the band the column
-/// covers over 16 successive shown records falls >= 3x after 64 records of Average.
+/// Noise of +-3 rows (= codes at 1 V/div) from record to record on a 1-sample-per-column trace: the
+/// band the column covers over 16 successive shown records falls >= 3x after 64 records of Average.
 #[test]
 fn average_noise_band_falls() {
     let band = |mode: HoldMode| -> f64 {

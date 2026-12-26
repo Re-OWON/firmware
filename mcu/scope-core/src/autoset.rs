@@ -436,7 +436,7 @@ impl Autoset {
         n.sweep = Sweep::Auto;
         n.trig_ac = false;
         n.h_pos_ps = 0;
-        // Level = the source's mean, relative to its (new) GND marker: mean px at the new range = -pos (centred).
+        // Level = source mean vs. its new GND marker: mean px at the new range = -pos (centred).
         n.trig_level_px = match m[src] {
             Some(cm) if s.ch[src].on => mean_px(
                 cm.level.mean_milli_code,
@@ -445,7 +445,7 @@ impl Autoset {
             ) as i32,
             _ => 0,
         };
-        // Timebase from the source's period (only once its range is final: a clipped/re-ranged pass measures again).
+        // Timebase from the source's period once its range is final (a re-ranged pass repeats).
         let mut again = refit != [Refit::Settled; 2];
         if !refit.contains(&Refit::Range) {
             if let Some(cm) = m[src].filter(|_| s.ch[src].on) {

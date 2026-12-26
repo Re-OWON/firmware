@@ -124,8 +124,8 @@ pub enum Setting {
     /// the record slot of a removed USB mode (never settable: always 0 = Off in old records), so
     /// the record layout is unchanged.
     AutoDim,
-    ///  (appended: the record keeps the indices above): trigger type 0 edge, 1 pulse width, 2 timeout, 3 runt,
-    /// 4 slope, 5 window (acq::TrigKind).
+    /// (appended: the record keeps the indices above): trigger type 0 edge, 1 pulse width, 2
+    /// timeout, 3 runt, 4 slope, 5 window (acq::TrigKind).
     TriggerType,
     /// 0 = longer than the time, 1 = shorter (pulse width, slope).
     TriggerCondition,
@@ -706,7 +706,8 @@ mod probe_tests {
             assert_eq!(u.probe(ChannelId::Ch2).factor(), f);
             assert_eq!(u.probe(ChannelId::Ch2).unit().text(), if amp { "A" } else { "V" });
         }
-        u.values[Setting::Ch2Probe as usize] = 200; // a corrupt record value reads as the last option
+        // a corrupt record value reads as the last option
+        u.values[Setting::Ch2Probe as usize] = 200;
         assert_eq!(u.probe(ChannelId::Ch2).factor(), 1);
     }
 }

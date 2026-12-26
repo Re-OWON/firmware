@@ -1004,13 +1004,19 @@ mod tests {
         // (solo channel, pos, adc_ofs [A, B], clamp magnitude, gain [A, B])
         let rows: [(usize, i32, [i16; 2], i16, [i16; 2]); 8] = [
             // CH1 solo: gain [768, 768 + 5]
-            (0, -75, [0, -3], 124, [768, 773]), // |0| -> t = -3 = c0; hi 130 -> 127, lo -124 -> pair 124
-            (0, 75, [0, 9], 118, [768, 773]), // 150 x 12 / 2 / 75 = 12 -> t = 9 = c8; hi 118, lo -136 -> -127 -> 118
-            (0, 0, [0, 3], 124, [768, 773]), // 75 x 12 / 2 / 75 = 6 -> t = 3 = midpoint; hi 124, lo -130 -> -127 -> 124
-            (0, -50, [0, -1], 126, [768, 773]), // 25 x 12 / 2 / 75 = 2 -> t = -1; hi 128 -> 127, lo -126 -> 126
-            (0, 50, [0, 7], 120, [768, 773]), // 125 x 12 / 2 / 75 = 10 -> t = 7; hi 120, lo -134 -> -127 -> 120
+            // |0| -> t = -3 = c0; hi 130 -> 127, lo -124 -> pair 124
+            (0, -75, [0, -3], 124, [768, 773]),
+            // 150 x 12 / 2 / 75 = 12 -> t = 9 = c8; hi 118, lo -136 -> -127 -> 118
+            (0, 75, [0, 9], 118, [768, 773]),
+            // 75 x 12 / 2 / 75 = 6 -> t = 3 = midpoint; hi 124, lo -130 -> -127 -> 124
+            (0, 0, [0, 3], 124, [768, 773]),
+            // 25 x 12 / 2 / 75 = 2 -> t = -1; hi 128 -> 127, lo -126 -> 126
+            (0, -50, [0, -1], 126, [768, 773]),
+            // 125 x 12 / 2 / 75 = 10 -> t = 7; hi 120, lo -134 -> -127 -> 120
+            (0, 50, [0, 7], 120, [768, 773]),
             // CH2 solo: gain [640 - 5, 640]
-            (1, -75, [3, 0], 124, [635, 640]), // t = -3 -> adc_ofs A = 3; hi 124, lo -130 -> -127 -> 124
+            // t = -3 -> adc_ofs A = 3; hi 124, lo -130 -> -127 -> 124
+            (1, -75, [3, 0], 124, [635, 640]),
             (1, 75, [-9, 0], 118, [635, 640]), // t = 9 -> A = -9; hi 136 -> 127, lo -118 -> 118
             (1, 0, [-3, 0], 124, [635, 640]),  // t = 3 -> A = -3; hi 130 -> 127, lo -124 -> 124
         ];
@@ -1058,7 +1064,8 @@ mod tests {
         r[OFS_GEN_FC..OFS_GEN_FC + 4].copy_from_slice(&4000i32.to_le_bytes());
         assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6500);
         r[OFS_GEN_FC..OFS_GEN_FC + 4].copy_from_slice(&4001i32.to_le_bytes());
-        assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6501); // 1000 * -4999 / 2000 = -2499 (C truncation; floor = -2500)
+        // 1000 * -4999 / 2000 = -2499 (C truncation; floor = -2500)
+        assert_eq!(Cal::parse(&r).unwrap().gen_off.band_ref, 6501);
         // A model with "_LS" takes the band word from the record, any other one the default.
         r[OFS_GEN_BAND1..OFS_GEN_BAND1 + 2].copy_from_slice(&0x1234u16.to_le_bytes());
         assert_eq!(Cal::parse(&r).unwrap().gen_off.band_word, 0x0A8C);

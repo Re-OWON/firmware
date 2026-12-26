@@ -332,7 +332,8 @@ impl Run {
             }
             ComputeStep::Rows0 | ComputeStep::Rows1 | ComputeStep::Rows2 | ComputeStep::Rows3 => {
                 if !self.aligned {
-                    self.align_columns(); // a step order the take plan never runs: defined, the spectrum is garbage
+                    // a step order the take plan never runs: defined, the spectrum is garbage
+                    self.align_columns();
                 }
                 let quarter = step as usize - ComputeStep::Rows0 as usize;
                 self.pass2(quarter, self.size == FftSize::K8 || read == 0, arena);
@@ -436,10 +437,10 @@ impl Run {
         self.aligned = true;
     }
 
-    /// Pass 2 load of row b (element m = column m's point b) into the scratch at the common exponent kmax, x 2^FRAC:
-    /// column m is shifted by its load shift `col_k[m]` (left, or rounded right when negative; kmax - k_m <= 16 - 1, so
-    /// |a| << FRAC stays far below 2^30). The common case (`align_left`: left shifts only) is read by `row_stages`
-    /// directly.
+    /// Pass 2 load of row b (element m = column m's point b) into the scratch at the common
+    /// exponent kmax, x 2^FRAC: column m is shifted by its load shift `col_k[m]` (left, or rounded
+    /// right when negative; kmax - k_m <= 16 - 1, so |a| << FRAC stays far below 2^30). The common
+    /// case (`align_left`: left shifts only) is read by `row_stages` directly.
     fn row_load(&self, arena: &[[i16; 2]; M], g: &mut [[i32; 2]; GROUP], b: usize) {
         let row: &[[i16; 2]; GROUP] = arena[GROUP * b..][..GROUP].try_into().unwrap();
         for ((z, a), &sh) in g.iter_mut().zip(row).zip(&self.col_k) {

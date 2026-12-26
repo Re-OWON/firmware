@@ -168,7 +168,8 @@ impl Shot {
         while window <= last {
             let start = window.min(PIXELS - WINDOW_PIXELS); // the window stays on the screen
             let scatter = |_: &mut _, i: usize, w: u16| {
-                let f = screen_pixel(start + i); // bottom-up file pixel of screen pixel start + i (the map is its own inverse)
+                // bottom-up file pixel of screen pixel start + i (the map is its own inverse)
+                let f = screen_pixel(start + i);
                 if (lo..hi).contains(&f) {
                     let o = HEADER_BYTES + 2 * f - base;
                     out[o..o + 2].copy_from_slice(&w.to_le_bytes());
