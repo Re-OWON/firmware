@@ -1145,7 +1145,7 @@ pub(crate) mod tests {
         assert_eq!(c.max_mv_at(1_000_000_000), c.max_mv());
         for mhz in [25, 30, 40, 50] {
             let m = c.max_mv_at(f(mhz));
-            // 25 MHz: the top gain x the flatness factor still fits (the instrument's record: 54227 x 1.1531 = 62530; the limit stays the record's); from 30 MHz on it overflows.
+            // 25 MHz: the top gain x the flatness factor still fits (made-up record: 54200 x 1.15 = 62330; the instrument's: 54227 x 1.1531 = 62530; the limit stays the record's); from 30 MHz on it overflows.
             assert_eq!(m < c.max_mv(), mhz >= 30, "{mhz} MHz");
             let raw = |a| band_gain(&c.bands[1], c.flat_mode, c.flat_corr(f(mhz)), a);
             assert!(raw(m) <= 0xFFFF && c.gain(m, f(mhz)) <= 0xFFFF, "{mhz} MHz fits");
