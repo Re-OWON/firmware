@@ -20,7 +20,6 @@ fnlines	fpga/verify/trigger/ref_model.py	ser_random	101
 fnlines	fpga/verify/v3stim/replay.py	main	112
 fnlines	fpga/verify/v3stim/truth.py	judge	119
 fnlines	fpga/verify/v3stim/truth.py	none_rows	117
-fnlines	mcu/fpgamap/src/tests/v3stim.rs	v3stim_scenarios	1311
 filelines	fpga/verify/chip/pll_post.py	-	819
 filelines	fpga/verify/model/selftest.py	-	1236
 filelines	fpga/verify/trigger/ref_model.py	-	1578
