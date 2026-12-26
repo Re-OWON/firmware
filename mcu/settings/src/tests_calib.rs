@@ -5,7 +5,7 @@ use super::calib::{LEN, PATH as CALIB, State, keep, sound};
 use super::*;
 use fat::test_support::MemDisk;
 use fat::{Disk, SECTOR, Volume};
-use scope_core::fe::MASTER_SHIFT;
+use scope_core::fe::{MASTER_LEN, MASTER_SHIFT};
 
 /// A made-up calibration area: the master part of the made-up record, then a pattern.
 pub(super) fn area() -> [u8; LEN] {
@@ -15,10 +15,10 @@ pub(super) fn area() -> [u8; LEN] {
     a
 }
 
-/// The same area with other bytes behind the master part.
-fn other_area() -> [u8; LEN] {
+/// The same area with one bit changed at offset `at`.
+fn changed(at: usize) -> [u8; LEN] {
     let mut a = area();
-    a[LEN - 1] ^= 1;
+    a[at] ^= 1;
     a
 }
 
@@ -83,9 +83,23 @@ fn valid_copy_of_other_bytes_is_kept() {
     let mut d = drive();
     boot(&mut d, &area()).unwrap();
     let (f, n) = (file(&mut d, CALIB), d.writes.len());
-    for flash in [other_area(), [0xFF; LEN], [0; LEN]] {
+    for flash in [changed(0), changed(512), changed(MASTER_LEN - 1), [0xFF; LEN], [0; LEN]] {
         assert_eq!(boot(&mut d, &flash), Ok(State::Differs));
         assert_eq!(query(&mut d, &flash), Ok(State::Differs));
+    }
+    assert_eq!((file(&mut d, CALIB), d.writes.len()), (f, n));
+}
+
+/// The original firmware rewrites the bytes behind the record: the copy still counts as equal, and
+/// it is not written again.
+#[test]
+fn bytes_behind_the_record_do_not_count() {
+    let mut d = drive();
+    boot(&mut d, &area()).unwrap();
+    let (f, n) = (file(&mut d, CALIB), d.writes.len());
+    for at in [MASTER_LEN, 2048, LEN - 1] {
+        assert_eq!(boot(&mut d, &changed(at)), Ok(State::Equal), "byte {at}");
+        assert_eq!(query(&mut d, &changed(at)), Ok(State::Equal), "byte {at}");
     }
     assert_eq!((file(&mut d, CALIB), d.writes.len()), (f, n));
 }

@@ -22,9 +22,11 @@ const MAGIC: [u8; 4] = *b"CALB";
 pub enum State {
     /// No file.
     Absent,
-    /// A valid copy of the bytes now in the internal flash.
+    /// A valid copy whose calibration record (`MASTER_LEN` bytes) is the one now in the internal
+    /// flash. The bytes behind the record do not count: the original firmware writes its own
+    /// working data there each time it stores these pages.
     Equal,
-    /// A valid copy of other bytes.
+    /// A valid copy of another calibration record.
     Differs,
     /// Wrong magic, length or CRC, or a broken cluster chain.
     Damaged,
@@ -91,7 +93,8 @@ fn compare<D: Disk>(
     while at < LEN {
         let n = vol.read(disk, entry, (HEAD + at) as u32, buf)?;
         crc = crc32(crc, &buf[..n]);
-        equal &= buf[..n] == flash[at..at + n];
+        let record = at.min(MASTER_LEN)..(at + n).min(MASTER_LEN);
+        equal &= buf[..record.len()] == flash[record];
         at += n;
     }
     Ok(match head[8..] == crc.to_le_bytes() {

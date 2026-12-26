@@ -88,7 +88,7 @@ Builds with `debug-cmds` only:
 | `FOCUS?` | what the arrow keys act on | `FOCUS <CH1\|CH2\|HOR\|TRIG\|CURSOR\|FFT>` |
 | `GENUI?` | the GEN page's own state, for `uirender --gen` | `keys.rs` `gen_ui` |
 | `REF?` | shown REF waveforms, stored slots | `refs.rs` `query` |
-| `CALIB?` | `SYSTEM/CALIB.BIN` against the factory calibration in the internal flash | `CALIB <state>[: <why>]` |
+| `CALIB?` | `SYSTEM/CALIB.BIN` against the factory calibration record in the internal flash (the bytes behind the record do not count) | `CALIB <state>[: <why>]` |
 | `SHOT?`, `SHOT? <us>` | compares the glass with the drawn frame, key pixels left out; us = wait between two reads | `%SHOT` `screen.rs` `shot`, or `ERR SHOT? busy` |
 | `FRAME?` | the drawn screen, no read-back; for `uirender --frame` | the lines of `fpgamap/src/glass/frame_dump.rs`, or `FRAME abort <row>` when the host takes no bytes |
 | `SCREENSHOT` | the read-back of the glass; for `uirender --shot`; a running recorder pauses | the lines of `fpgamap/src/glass/shot_stream.rs`, `SHOT abort <row> <host\|ready\|stale>`, `ERR SCREENSHOT busy`, or `ERR SCREENSHOT screen not complete, retry` |

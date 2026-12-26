@@ -25,7 +25,9 @@ fn query_names_every_state() {
     let n = d.writes;
     assert_eq!(io.query(&mut d, &a), ("copy equal", ""));
     let mut other = a;
-    other[9000] = 1;
+    other[9000] = 1; // behind the record
+    assert_eq!(booted(&mut d, &other).query(&mut d, &other), ("copy equal", ""));
+    other[100] ^= 1;
     assert_eq!(booted(&mut d, &other).query(&mut d, &other), ("copy differs", ""));
     let erased = [0xFF; LEN];
     assert_eq!(
