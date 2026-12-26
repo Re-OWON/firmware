@@ -90,7 +90,7 @@ mod steps;
 
 pub use lanes::{
     ComputeStep, Config, DecodeTake, FFT_COMPUTE_STEPS, FftSize, FftSource, FftTake,
-    LIVE_DECODE_MAX, Lane, MEAS_RENEW_MS, fft_take_size, renew_slot,
+    LIVE_DECODE_MAX, Lane, MEAS_RENEW_MS, fft_take_of, fft_take_size, renew_slot,
 };
 use lanes::{Read, ReadFor};
 pub use pacer::{DeferMode, FftPacer};
@@ -170,7 +170,7 @@ enum MeasureSlot {
 impl Plan {
     pub fn new(cfg: Config) -> Result<Plan, Error> {
         if let Some(f) = cfg.fft {
-            if cfg.depth < u32::from(f.size.n()) {
+            if f.size.samples_of(cfg.depth).is_none() {
                 return Err(Error::DepthBelowFft);
             }
             if !f.lane().on(cfg.ch_on) {
@@ -401,7 +401,12 @@ impl Plan {
     /// so with Rect these are N samples in a row; Hann and FlatTop weigh the last point with
     /// about 0.
     fn fft(&self) -> Option<FftTake> {
-        self.cfg.fft.filter(|f| self.one_short() || self.valid() >= u32::from(f.size.n()))
+        self.cfg.fft.filter(|&f| self.one_short() || self.valid() >= self.fft_samples(f))
+    }
+
+    /// Samples the take `f` reads (`FftSize::samples_of`).
+    fn fft_samples(&self, f: FftTake) -> u32 {
+        f.size.samples_of(self.cfg.depth).map_or(0, u32::from)
     }
 
     /// The N of the configured FFT take when it is dropped: a roll / cut deep record with fewer
@@ -414,7 +419,7 @@ impl Plan {
     /// the record end; cut deep record: the stop), the first N of a complete one.
     fn fft_start(&self, f: FftTake) -> u32 {
         match self.valid {
-            Some(s) if !self.one_short() => s.hi - u32::from(f.size.n()),
+            Some(s) if !self.one_short() => s.hi - self.fft_samples(f),
             _ => 0,
         }
     }
@@ -533,6 +538,11 @@ impl Plan {
             .filter(|_| self.fft().is_some_and(|f| f.size == FftSize::K8) && !self.cfg.arena_busy)
     }
 
+    /// The arena element of the first FFT input code (`fft_mcu::padded`).
+    pub fn fft_codes_first(&self) -> usize {
+        self.fft().map_or(0, |f| crate::fft_mcu::padded(self.fft_samples(f) as u16).1)
+    }
+
     /// The Timing replay of `lane` reads the FFT input codes (`fft_codes_lane`), not kept read-0
     /// codes (`keeps_codes`).
     pub fn replays_fft_codes(&self, lane: Lane) -> bool {
@@ -569,7 +579,7 @@ impl Plan {
             // as `window::take_pops`: the points of the window the take writes
             Purpose::Display => u32::from(self.display_take().win_len),
             Purpose::Measure => self.measure_pops(),
-            Purpose::Fft => self.fft().map_or(0, |f| u32::from(f.size.n())),
+            Purpose::Fft => self.fft().map_or(0, |f| self.fft_samples(f)),
             Purpose::Decode => self.decode_part().map_or(0, |(_, len)| len),
         }
     }

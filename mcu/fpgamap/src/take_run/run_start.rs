@@ -183,7 +183,8 @@ impl TakeRunner<'_> {
                 && c.on
                 && c.source.draws(asked.take.source)
                 && c.window == asked.window
-                && scope_core::take::fft_take_size(c.points()) == asked.take.size
+                && scope_core::take::fft_take_of(c.points(), s.depth.samples())
+                    == Some(asked.take.size)
         });
         if fft.overlap {
             self.res.fft_wait = Some(FftWait { asked, view });

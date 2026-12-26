@@ -546,11 +546,10 @@ impl FftRequest {
 /// The take loop's FFT take of an FFT view: a view that is on gives the take of its N
 /// (take::fft_take_size), its source and window; a view that is off, unset (None) or whose source
 /// channel is off (`ch_on`: a take of an off channel fails every loop run,
-/// take::Error::FftSourceOff) or whose shown record is shorter than the take's N (`record`: its
-/// samples per channel, None = no acquisition yet; a take of a short record fails every loop run,
-/// take::Error::DepthBelowFft: a 4K / 8K record held with the FFT off keeps its runs, the FFT
-/// waits for the next RUN, which forces the FFT depth) gives None. The loop uses it when its mode
-/// carries no explicit take (console `SHADOW LOOP FFT ..` wins, and keeps the refusal).
+/// take::Error::FftSourceOff) gives None. `record` = the samples per channel of the shown record
+/// (None = no acquisition yet): one shorter than N gets the 8K take (`take::fft_take_of`). The loop
+/// uses it when its mode carries no explicit take (console `SHADOW LOOP FFT ..` wins, and a record
+/// too short for its take is refused).
 #[expect(
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
@@ -571,11 +570,11 @@ pub fn view_take(view: Option<Fft>, ch_on: [bool; 2], record: Option<u32>) -> Op
         (Source::Ch1, _) => T::Ch1,
         (Source::Ch2, _) => T::Ch2,
     };
-    let take = crate::take::FftTake { size: crate::take::fft_take_size(v.points()), source };
-    if record.is_some_and(|n| n < u32::from(take.size.n())) {
-        return None;
-    }
-    Some(FftRequest::new(take, v.window))
+    let size = match record {
+        Some(depth) => crate::take::fft_take_of(v.points(), depth)?,
+        None => crate::take::fft_take_size(v.points()),
+    };
+    Some(FftRequest::new(crate::take::FftTake { size, source }, v.window))
 }
 
 /// Power code (1/64 octave, 0 = 0 dBFS; fft_mcu::Spectrum::peak_code) in tenths of a dB: code x 10

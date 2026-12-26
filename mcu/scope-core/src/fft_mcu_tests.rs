@@ -1026,7 +1026,7 @@ fn a_low_tone_of_a_short_view_is_the_peak() {
                 })
                 .collect();
             let shown = Size::from_code(shift).unwrap();
-            let mut r = Run::view_shifted(FftSize::K8, win, Fold::default(), shown);
+            let mut r = Run::view_shifted(FftSize::K8, win, Fold::default(), shown, 8192);
             let mut arena = Box::new([[0i16; 2]; M]);
             r.load(0, 0, &pops_of(&codes), &mut arena);
             for step in ComputeStep::ALL {
@@ -1056,7 +1056,7 @@ fn small_n_view_peak_bin() {
                     let pops = pops_of(&codes);
                     let full = run_view(FftSize::K8, win, Fold::default(), &pops);
                     let mut arena = Box::new([[0i16; 2]; M]);
-                    let mut r = Run::view_shifted(FftSize::K8, win, Fold::default(), shown);
+                    let mut r = Run::view_shifted(FftSize::K8, win, Fold::default(), shown, 8192);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }
@@ -1075,7 +1075,7 @@ fn small_n_view_peak_bin() {
                     // 300 / 512
                     let start = v.saturating_sub(100).min(b - 512);
                     let fold = Fold { start: start as u16, zoom: 3 };
-                    let mut r = Run::view_shifted(FftSize::K8, win, fold, shown);
+                    let mut r = Run::view_shifted(FftSize::K8, win, fold, shown, 8192);
                     for (i, chunk) in pops.chunks(2048).enumerate() {
                         r.load(0, i * 2048, chunk, &mut arena);
                     }

@@ -30,7 +30,8 @@ pub(super) fn fft_input_codes<'r>(
     };
     let input = (if deferred { res.fft_next.as_ref() } else { res.fft.as_ref() })
         .is_some_and(|f| f.asked.take.size == FftSize::K8 && !f.done);
-    (owned && input).then(|| &arena.as_flattened()[..N])
+    // a short record's codes stand from the middle of its padding on
+    (owned && input).then(|| &arena.as_flattened()[plan.fft_codes_first()..N])
 }
 
 /// run FFT of a run: what was asked and the run state.
@@ -180,6 +181,7 @@ pub(super) fn fft_state(
             asked.window,
             fold,
             view.map_or(fft::Size::K8, |c| c.size),
+            FftSize::K8.samples_of(s.depth.samples()).unwrap_or(FftSize::K8.n()),
         ),
         view,
         view_marker: None,

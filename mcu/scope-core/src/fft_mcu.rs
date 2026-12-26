@@ -268,20 +268,42 @@ pub struct Run {
     /// bins into one view bin (maximum power), so the columns and the peak bin are the view's N / 2
     /// bins; 0 = N is the take's.
     fold_shift: u8,
+    /// A 16K view of the 8K take (a record too short for the 16K one): `fold` counts 8K bins, the
+    /// peak bin is doubled into view bins.
+    half_bins: bool,
+    /// Samples of the record in the 8K take: 8192, or a shorter record (`padded`).
+    samples: u16,
+}
+
+/// Where a record of `samples` stands in the zero-padded 8K take: (window length, first element).
+/// The window is the shortest power of two that holds the record, the record in its middle: the
+/// elements beside it have the smallest weights, so that their zeros are no step in the data.
+pub(crate) const fn padded(samples: u16) -> (usize, usize) {
+    let window = samples.next_power_of_two() as usize;
+    (window, (window - samples as usize) / 2)
 }
 
 impl Run {
     /// The view run over the span `fold`, N = the take's.
     pub fn view(size: FftSize, win: Window, fold: Fold) -> Self {
-        Self::view_shifted(size, win, fold, Size::K8)
+        Self::view_shifted(size, win, fold, Size::K8, FftSize::K8.n())
     }
 
     /// The view run of the 8K take as a view of size `shown` (N = 8192 >> shift): view bin v = the
     /// 8K bins v 2^shift .. (v + 1) 2^shift - 1 (their strongest), `fold` and the peak bin count
     /// view bins. The level stays the 8K one (the coherent gain sum_w / N is the same at every N).
     /// No effect on a 16K take. The shift is an argument, not a step on a finished Run: a Run moved
-    /// by value costs its caller a second copy of `cols` on the stack.
-    pub fn view_shifted(size: FftSize, win: Window, fold: Fold, shown: Size) -> Self {
+    /// by value costs its caller a second copy of `cols` on the stack. `samples` = what the 8K take
+    /// reads of the record (`FftSize::samples_of`).
+    pub fn view_shifted(
+        size: FftSize,
+        win: Window,
+        mut fold: Fold,
+        shown: Size,
+        samples: u16,
+    ) -> Self {
+        let half_bins = size == FftSize::K8 && shown == Size::K16;
+        fold.start >>= u8::from(half_bins);
         Run {
             size,
             win,
@@ -295,6 +317,8 @@ impl Run {
             peak: None,
             fold,
             fold_shift: if size == FftSize::K8 { shown.shift() } else { 0 },
+            half_bins,
+            samples,
         }
     }
 
@@ -309,7 +333,9 @@ impl Run {
     pub fn load(&mut self, read: u8, first: usize, pops: &[u16], arena: &mut [[i16; 2]; M]) {
         match self.size {
             FftSize::K8 => {
-                // sample n = part n % 2 of point n / 2 = element n of the flat arena
+                // sample n = part n % 2 of point n / 2 = element n of the flat arena; a short record
+                // starts at its place in the window (`padded`)
+                let first = first + padded(self.samples).1;
                 for (a, &v) in
                     arena.as_flattened_mut()[first..first + pops.len()].iter_mut().zip(pops)
                 {
@@ -383,9 +409,15 @@ impl Run {
         match self.size {
             FftSize::K8 => {
                 // One window per loop and each mirror pair n, N - n from one weight.
+                let (window, first) = padded(self.samples);
+                let end = first + usize::from(self.samples);
                 let x = arena.as_flattened_mut();
+                x[..first].fill(0);
+                x[end..].fill(0);
+                let x = &mut x[..window];
                 self.sum_w = match self.win {
-                    Window::Rect => apply_window_rect(x),
+                    // the record alone: its level is over its own samples
+                    Window::Rect => apply_window_rect(&mut x[first..end]),
                     Window::Hann => apply_window_hann(x),
                     Window::FlatTop => apply_window_flattop(x),
                 };
@@ -612,7 +644,9 @@ impl Run {
         };
         let shift = u32::from(self.fold_shift);
         let (start, log2_span) = self.fold.span(log2_b - shift);
-        let dc = dc_bins(self.win, self.fold_shift);
+        // a window of half the take has lobes of twice the bins
+        let wide = usize::from(self.samples <= FftSize::K8.n() / 2);
+        let dc = (((dc_bins(self.win, 0) - 1) << wide) >> shift) + 1;
         // Q16 levels stay in i32: log2_q16 < 64 << 16 = 2^22; exp is a sum of a few shift counts
         // (|exp| < 2^8), so |base| < 2^26 and no level reaches 2^27
         let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);
@@ -660,7 +694,8 @@ impl Run {
         }
         let best_k = (best_from..bins).find(|&k| power(k) == best_p).unwrap_or(best_from);
         if let Some(l) = level(pf_dec(best_p)) {
-            let best_bin = (((best_k << stride_log2) + phase) >> shift) as u16;
+            let best_bin =
+                ((((best_k << stride_log2) + phase) >> shift) << u8::from(self.half_bins)) as u16;
             let better = match self.peak {
                 None => true,
                 Some((b0, l0)) => l > l0 || (l == l0 && best_bin < b0),

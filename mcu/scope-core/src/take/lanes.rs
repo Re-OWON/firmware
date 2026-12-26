@@ -2,6 +2,7 @@
 //! `Config` and the measure renewal pick of an FFT run.
 
 use super::{Purpose, Window};
+use crate::acq::Depth;
 
 /// What one take-list entry does with the held record: a read of the FIFO, or work on the codes
 /// that a read left in the arena.
@@ -196,6 +197,29 @@ impl FftSize {
             FftSize::K8 => 1,
             FftSize::K16 => 2,
         }
+    }
+
+    /// The samples the take reads of a record of `depth`: N, or all of a 4000 / 8000 sample record
+    /// into the 8K take (`fft_mcu::Run` pads it with zeros); None = the record is too short.
+    pub const fn samples_of(self, depth: u32) -> Option<u16> {
+        match self {
+            _ if depth >= self.n() as u32 => Some(self.n()),
+            FftSize::K8 if depth >= Depth::K4.samples() => Some(depth as u16),
+            _ => None,
+        }
+    }
+}
+
+/// The take of a view of `points` samples over a record of `depth`: `fft_take_size`, the 8K take
+/// for a record too short for the 16K one; None = too short for both.
+pub const fn fft_take_of(points: u32, depth: u32) -> Option<FftSize> {
+    let size = fft_take_size(points);
+    if size.samples_of(depth).is_some() {
+        Some(size)
+    } else if FftSize::K8.samples_of(depth).is_some() {
+        Some(FftSize::K8)
+    } else {
+        None
     }
 }
 
