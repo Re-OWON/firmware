@@ -149,8 +149,9 @@ SECTIONS
     *(.text.*4pass6screen10sweep_step*);
     *(.text._RNvCs*_10hds307s_fw* .text.*4pass*pass_* .text.*4pass7measure*
       .text._RN*_10hds307s_fw3dma*);
-    /* USB: the stack, the serial port, the interrupt entries (vector names carry no module) */
-    *(.text.*10usb_device* .text.*_11usbd_serial11serial_port* .text.USBD_*);
+    /* USB: the stack, its bus driver (`[!6]`: not each function with the bus as a type argument),
+       the serial port, the interrupt entries (vector names carry no module) */
+    *(.text.*10usb_device* .text.*_4usbd3bus[!6]* .text.*_11usbd_serial11serial_port* .text.USBD_*);
     /* outlined code that link_cold.py leaves here because hot code uses it */
     *(.text.OUTLINED_FUNCTION_*);
     . = ALIGN(8); /* .text needs 8 */
