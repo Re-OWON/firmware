@@ -237,7 +237,8 @@ impl Hold {
     /// Clears the bins and the histogram and sets the state to `state` (the counts fed / rejected stay: `ETS?`
     /// totals since ETS was chosen). One out-of-line copy for its five callers (flash growth: each
     /// inlined copy carried the histogram clear and both lane fills).
-    #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
+    // ETS-only, once per ETS record; size over speed
+    #[cfg_attr(target_os = "none", optimize(size))]
     #[inline(never)]
     fn ets_clear(&mut self, state: EtsState) {
         (self.ets.state, self.ets.shown) = (state, state);
@@ -253,7 +254,8 @@ impl Hold {
     }
 
     /// Bin `b` of `lane` holds a mean (hit within ETS_AGE fed records).
-    #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
+    // ETS-only, once per ETS record; size over speed
+    #[cfg_attr(target_os = "none", optimize(size))]
     fn ets_filled(&self, lane: usize, b: usize) -> bool {
         let Some(words) = self.words(lane) else { return false };
         let w = words[b];
@@ -266,7 +268,8 @@ impl Hold {
 
     /// Source samples `x` (the INTERP take, trig_align) drawn `skip` outputs late into the bins of `lane`; the samples
     /// before `from` (held copies of the first sample of the record) feed no bin, the index of the others stays that of `x`.
-    #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
+    // ETS-only, once per ETS record; size over speed
+    #[cfg_attr(target_os = "none", optimize(size))]
     fn ets_feed(&mut self, lane: usize, src: EtsSrc<'_>, ratio: u16, skip: u16, gain: i16) {
         let (stamp, w) = (self.ets.stamp, bin_cols(ratio));
         let Some(words) = self.words_mut(lane) else { return };
@@ -320,7 +323,8 @@ impl Hold {
     /// the take limit (half + 2) is the one above: no 4x share rule decides there. No window has
     /// ratio 7 or 8 (a ratio of 8 would flicker with two equal phases): this rule is reached by the
     /// tests that feed ratio 7, not by a setting.
-    #[cfg_attr(target_os = "none", optimize(size))] // ETS-only, once per ETS record; size over speed
+    // ETS-only, once per ETS record; size over speed
+    #[cfg_attr(target_os = "none", optimize(size))]
     fn ets_locked(&self, lane: usize) -> bool {
         let ratio = u32::from(self.ets.ratio);
         let mut gap = 0;

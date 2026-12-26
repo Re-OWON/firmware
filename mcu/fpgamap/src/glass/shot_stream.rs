@@ -5,11 +5,13 @@
 //! and `Collector` are in the crate `dump-collect` (used by mcu/host `uirender --shot`).
 //!
 //! Lines (each ends CR LF; hex digits lower case):
-//!   `P <y:3> <pairs>`  screen row y (000..239), x ascending: pairs `cccc` + `rr` without separators = RGB565 colour
-//!                      (4 digits) + run length 01..ff (2 digits; a longer run is split); the runs add up to 320
-//!   `SHOT end rows 240 sum <u32 hex>`  sum = wrapping sum of every P payload digit value (`line_sum`)
-//!   `SHOT abort <row> host|ready`  row = the P row being sent; host = the host took no bytes (fw: 500 ms, 3 s
-//!                      summed, as FRAME?), ready = 0x64 stayed 0 (READY_TIMEOUT_US)
+//! - `P <y:3> <pairs>`  screen row y (000..239), x ascending: pairs `cccc` + `rr` without
+//!   separators = RGB565 colour (4 digits) + run length 01..ff (2 digits; a longer run is split);
+//!   the runs add up to 320
+//! - `SHOT end rows 240 sum <u32 hex>`  sum = wrapping sum of every P payload digit value
+//!   (`line_sum`)
+//! - `SHOT abort <row> host|ready`  row = the P row being sent; host = the host took no bytes (fw:
+//!   500 ms, 3 s summed, as FRAME?), ready = 0x64 stayed 0 (READY_TIMEOUT_US)
 //! Other lines in the stream (replies queued before the dump) are not part of it (`Collector` skips them).
 
 use crate::Bus;

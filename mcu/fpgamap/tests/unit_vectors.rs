@@ -479,7 +479,7 @@ fn gen_measure_vs_truth() {
     assert!(fails.is_empty(), "{} fails: {fails:#?}", fails.len());
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
+// -------------------------------------------------------------------------------------------------
 // Front-end unit vectors: `vectors/fe_*.txt` written by a unit script. One block per take
 // and on channel: `ROW <row> <take> ch<n> group <a..e>`, SETUP / SET (settings read back), GEN, SHADOWM (n min max sum sq),
 // R (first 1024 raw codes of the channel, signed bytes), FE (the words of the last front_end() write, console `FE?`); the
@@ -513,7 +513,8 @@ fn tok_after<'a>(t: &[&'a str], key: &str) -> &'a str {
     t[i + 1]
 }
 
-/// `SETUP .. ch1 on r9 p0 ch2 off r9 p0` + `SET ch1 .. COUPling=AC .. | ch2 ..` -> the two Channels.
+/// `SETUP .. ch1 on r9 p0 ch2 off r9 p0` + `SET ch1 .. COUPling=AC .. | ch2 ..` -> the two
+/// Channels.
 fn channels(setup: &str, set: &str) -> [Channel; 2] {
     let t: Vec<&str> = setup.split_whitespace().collect();
     core::array::from_fn(|c| {

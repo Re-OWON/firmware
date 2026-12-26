@@ -312,7 +312,8 @@ impl GenSettings {
             if was_dc { self.pre_dc_ampl } else { self.ampl().min(i32::from(u16::MAX)) as u16 };
         self.kind = k;
         if self.f_uhz > self.shape().max_uhz() {
-            self.set(Field::Freq, self.f_uhz as i64); // the new shape's limit cuts the frequency; else the exact period stays
+            // the new shape's limit cuts the frequency; else the exact period stays
+            self.set(Field::Freq, self.f_uhz as i64);
         }
         self.reclamp_f2();
         self.reclamp_levels(); // the amplitude limit depends on the shape
@@ -631,7 +632,8 @@ impl GenSettings {
 
     /// The saved form (layout: `GEN_SAVED_LEN`). The shape is the `Kind::ALL` index, so a later kind (an index this
     /// build does not know) restores as the power-up shape instead of rejecting the block.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: per pass in the saver's note, never per sample
+    // cold: per pass in the saver's note, never per sample
+    #[cfg_attr(target_os = "none", optimize(size))]
     pub fn saved_bytes(&self) -> GenSaved {
         let mut b = [0u8; GEN_SAVED_LEN];
         b[0] = self.kind.index();

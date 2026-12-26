@@ -237,7 +237,8 @@ pub fn select_segment<B: Bus>(
 /// result.
 pub fn pan(shown: &Setup, user: &Setup, held: bool, rec: &RecordView) -> Option<i64> {
     let acq = shown.record_acq(rec.split);
-    let roll = acq.roll(user.sweep, user.xy); // the SHOWN timebase with the USER's sweep / XY (not `Setup::roll`)
+    // the SHOWN timebase with the USER's sweep / XY (not `Setup::roll`)
+    let roll = acq.roll(user.sweep, user.xy);
     if roll && !rec.stopped {
         return Some(user.h_pos_ps);
     }

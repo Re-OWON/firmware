@@ -202,7 +202,8 @@ impl Acquire {
         if let Some(p) = p {
             phase::apply(&mut *bus, p);
         }
-        self.run = RunState::Running; // a restart runs a new acquisition: nothing for shot_release to resume
+        // a restart runs a new acquisition: nothing for shot_release to resume
+        self.run = RunState::Running;
         Outcome::Started
     }
 

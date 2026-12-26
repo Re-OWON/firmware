@@ -549,8 +549,10 @@ mod tests {
         assert_eq!((r.pattern >> 16, r.mask >> 16), (0, 0));
         assert_eq!(w[w.len() - 10..w.len() - 1], serial_writes(&r));
         assert_eq!(w[w.len() - 1], (addr::TRIG_TYPE, 6));
-        assert!(w.contains(&(0x39, r.period as u16)) && w.contains(&(0x32, 1))); // falling start edge
-        assert_eq!(w.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 4); // one lane: one channel's rows
+        // falling start edge
+        assert!(w.contains(&(0x39, r.period as u16)) && w.contains(&(0x32, 1)));
+        // one lane: one channel's rows
+        assert_eq!(w.iter().filter(|x| matches!(x.0, 0x31 | 0x32 | 0x35..=0x38)).count(), 4);
         let i2c = dm::with_protocol(uart, Protocol::I2c);
         let qual = qual.with_serial_value(scope_core::serial_rows::SerialValue {
             id: 0x28,

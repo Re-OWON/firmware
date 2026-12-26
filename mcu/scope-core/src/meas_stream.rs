@@ -220,9 +220,10 @@ impl Fit {
         Some((self.k0 * SUB + rel).clamp(self.k0 * SUB, k * SUB))
     }
 
-    /// The sums are small enough for `rel_small`: 0 <= n < 2^9, 0 <= sx < 2^17, 0 <= sxx < 2^26, |sy| < 2^18,
-    /// |sxy| < 2^25, |level| <= 2^8 (a negative n / sx / sxx is huge as u64). An episode of < 512 steps with 8-bit
-    /// codes x 2 meets it (sx <= 511 * 512 / 2, sxx <= 511 * 512 * 1023 / 6); the 10 kHz sine at 1 us per pop has ~10.
+    /// The sums are small enough for `rel_small`: 0 <= n < 2^9, 0 <= sx < 2^17,
+    /// 0 <= sxx < 2^26, |sy| < 2^18, |sxy| < 2^25, |level| <= 2^8 (a negative n / sx / sxx is huge
+    /// as u64). An episode of < 512 steps with 8-bit codes x 2 meets it (sx <= 511 * 512 / 2, sxx
+    /// <= 511 * 512 * 1023 / 6); the 10 kHz sine at 1 us per pop has ~10.
     #[inline(always)]
     fn small(&self, level: i16) -> bool {
         let over = (self.n as u64 >> 9)
@@ -233,10 +234,10 @@ impl Fit {
         over == 0 && level.unsigned_abs() <= 256
     }
 
-    /// `rel_wide` in i64, exact under `small`: a <= n sxx < 2^35, |b| <= n |sxy| + sx |sy| < 2^34 + 2^35,
-    /// |SUB sx b| < 2^61, |n level - sy| < 2^17 + 2^18, |SUB (n level - sy) a| < 2^62: the numerator stays below 2^63
-    /// (fit_cross_small_equals_wide). One 64-bit divide instead of the i128 products and divide
-    /// (Timing::close ~1900 -> ~540 cycles per edge on the M4 cycle proxy).
+    /// `rel_wide` in i64, exact under `small`: a <= n sxx < 2^35, |b| <= n |sxy| + sx |sy| < 2^34 +
+    /// 2^35, |SUB sx b| < 2^61, |n level - sy| < 2^17 + 2^18, |SUB (n level - sy) a| < 2^62: the
+    /// numerator stays below 2^63 (fit_cross_small_equals_wide). One 64-bit divide instead of the
+    /// i128 products and divide (Timing::close ~1900 -> ~540 cycles per edge on the M4 cycle proxy).
     #[inline(always)]
     fn rel_small(&self, level: i16, rising: bool) -> Option<i64> {
         let n = self.n;
@@ -476,7 +477,8 @@ impl Timing {
     // kept after): 2 loads, the mid, 2 stores per pair; the per-pop `pair_min` take / set form cost 26 cycles per pop
     // on the M4 cycle proxy. `add_samples` is chunk-invariant (chunk_invariant), so the stage cuts are free.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
+    // hot per-sample path, instantiated in fw (fw crate at "z")
+    #[cfg_attr(target_os = "none", optimize(speed))]
     #[expect(
         clippy::chunks_exact_to_as_chunks,
         reason = "the chunk size is the record layout of the data (words / pairs on the wire or in the arena); the slice loop is the form the size and stack measurements were taken with"
@@ -508,7 +510,8 @@ impl Timing {
         }
     }
 
-    #[cfg_attr(target_os = "none", optimize(speed))] // hot per-sample path, instantiated in fw (fw crate at "z")
+    // hot per-sample path, instantiated in fw (fw crate at "z")
+    #[cfg_attr(target_os = "none", optimize(speed))]
     fn add_samples(&mut self, pops: &[u8]) {
         // Zone fast path (replaces an earlier beyond-every-threshold skip, which a sine left
         // for ~59 % of its samples): a sample in the same zone as the previous one (`zone_bounds`: strictly between the
@@ -1500,7 +1503,8 @@ mod tests {
         let rise = t.rise.mean().unwrap() as f64 / SUB as f64;
         let want = (0.8f64.asin() * 2.0) / (2.0 * PI) * period;
         assert!((rise - want).abs() <= 1.0, "rise {rise} vs {want}");
-        let freq = 1_000_000_000u64 * SUB as u64 / t.period().unwrap() as u64; // 1 MSa/s -> 2.5 kHz (measure::Update::freq_milli_hz)
+        // 1 MSa/s -> 2.5 kHz (measure::Update::freq_milli_hz)
+        let freq = 1_000_000_000u64 * SUB as u64 / t.period().unwrap() as u64;
         assert!((freq as i64 - 2_500_000).abs() <= 2_500_000 / 400, "freq {freq}");
     }
 
@@ -2004,7 +2008,8 @@ mod tests {
         let mut records: Vec<Vec<u16>> =
             vec![vec![0x5580; max], vec![0x017f; max], vec![0x0000; 1]];
         records.push((0..max).map(|_| next() as u16).collect());
-        records.push((0..8191).map(|_| (next() % 9) as u16 + 0x00fc).collect()); // codes -4..4 around 0, wrap at 0xff/0x00
+        // codes -4..4 around 0, wrap at 0xff/0x00
+        records.push((0..8191).map(|_| (next() % 9) as u16 + 0x00fc).collect());
         for pops in &records {
             let mut l = LevelHistogram::default();
             let (mut n, mut sum, mut sq, mut hist) = (0u32, 0i64, 0u64, [0u16; 256]);
@@ -2424,7 +2429,8 @@ mod tests {
     #[test]
     fn a_tone_in_the_pops_gives_a_bin_that_measures_gain() {
         use crate::tone::{Cfg, gain_mdb};
-        let (rate_milli_sps, f_uhz) = (1_000_000_000, 10_000_000_000); // 1 MSa/s, 10 kHz = 100 samples per cycle
+        // 1 MSa/s, 10 kHz = 100 samples per cycle
+        let (rate_milli_sps, f_uhz) = (1_000_000_000, 10_000_000_000);
         let cfg = Cfg::of(f_uhz, rate_milli_sps, 1000);
         assert!(cfg.is_some());
         let (full, half) = (
@@ -2470,7 +2476,8 @@ mod tests {
     /// 430 of 730 samples, 3 440 against the 5 840 the density asks): top and base stay the extremes.
     #[test]
     fn a_half_with_a_bump_but_no_dense_plateau_keeps_its_extremes() {
-        let counts = [100u32, 100, 100, 100, 100, 130, 140, 60]; // codes 0..=7, mirrored below zero as -1..=-8
+        // codes 0..=7, mirrored below zero as -1..=-8
+        let counts = [100u32, 100, 100, 100, 100, 130, 140, 60];
         let mut l = LevelHistogram::default();
         for (k, &c) in counts.iter().enumerate() {
             let (up, down) = (k as i16 as u16, (-(k as i16) - 1) as u16);

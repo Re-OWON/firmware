@@ -241,7 +241,8 @@ mod tests {
         );
         assert_eq!(seen[1][100], Span { top: 4, bottom: -10 });
         assert_eq!((seen[0][200], seen[1][200]), (EMPTY, Span { top: 7, bottom: -20 }));
-        assert_eq!(seen[1][299], EMPTY); // undrawn column (SPAN_COLS = the 300 plot columns: none past the plot)
+        // undrawn column (SPAN_COLS = the 300 plot columns: none past the plot)
+        assert_eq!(seen[1][299], EMPTY);
     }
 
     #[test]
@@ -345,6 +346,7 @@ mod tests {
             without.r.composed_first,
             Some(Mismatch { x: x as u16, y: y as u16, got: p10, expected: 0 })
         );
-        assert_eq!((with.r.mismatched(), without.r.mismatched()), (0, 0)); // palette 10 is no span-count colour
+        // palette 10 is no span-count colour
+        assert_eq!((with.r.mismatched(), without.r.mismatched()), (0, 0));
     }
 }

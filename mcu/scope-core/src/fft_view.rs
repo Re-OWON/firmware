@@ -320,7 +320,8 @@ mod tests {
         for code in 0..=CODE_MAX {
             let e = f64::from(2500 - code);
             let lin = if e < 0.0 { 4096.0 } else { 4096.0 * 2f64.powf(-e / 128.0) };
-            let want = (lin * f64::from(gain) / 65536.0).floor().min(199.0) - 100.0; // >> 16 floors, as the FPGA
+            // >> 16 floors, as the FPGA
+            let want = (lin * f64::from(gain) / 65536.0).floor().min(199.0) - 100.0;
             assert!(
                 (f64::from(row(code, &f)) - want).abs() <= 1.0,
                 "code {code}: {} vs {want:.2}",

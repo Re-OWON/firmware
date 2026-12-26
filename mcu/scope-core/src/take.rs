@@ -5,7 +5,7 @@
 //! window rows as now written, no new take), ONE release at the end. A second CMD_TAKE per run
 //! never gets READY when no second record follows: a run-mode take answers only a record finished
 //! after the one it marked read. The reads in their order are listed at `Plan`.
-//! Steps 2-4 change the read-out window registers (interface v3 has no FPGA trace render sharing them).
+//! Steps 2-4 change the read-out window registers (interface v3: no FPGA trace render shares them).
 
 use crate::acq::Acq;
 
@@ -642,7 +642,8 @@ impl Plan {
         let number = match read {
             Read::First => 0,
             Read::Second => 1,
-            Read::Replay => return shape.chunks * shape.lane_count(), // RAM only, lane by lane: no Take, WaitReady, Release
+            // RAM only, lane by lane: no Take, WaitReady, Release
+            Read::Replay => return shape.chunks * shape.lane_count(),
             Read::LateCompute => return u32::from(FFT_COMPUTE_STEPS), // arena only
             Read::NothingWritten => return 1,                         // the Pop of no points
         };

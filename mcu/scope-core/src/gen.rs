@@ -92,7 +92,7 @@ fn flat_corr_of(flat: &[i16; 7], f_uhz: u64) -> i32 {
     i32::from(flat[FLAT_HZ.len() - 1])
 }
 
-/// Gain for an open-circuit amplitude on a band line with the flatness correction `corr`, not yet clamped to the word.
+/// Gain for an open-circuit amplitude on a band line with correction `corr`, not yet word-clamped.
 #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
 pub(crate) fn band_gain(b: &Band, flat_mode: u16, corr: i32, a_mv: u32) -> i64 {
     let (x0, y0) = (i64::from(b.lo_mv), i64::from(b.lo_gain));
@@ -121,7 +121,7 @@ pub struct FlatLimit {
     band_uv: [u32; MAX_BANDS],
 }
 
-/// Open-circuit uV per DAC code of the two bands when no record is loaded (the sample record's band 0 / top band).
+/// Open-circuit uV per DAC code of the two bands, no record loaded (sample band 0 / top band).
 pub(crate) const UV_CODE_DEFAULT: [u16; 2] = [60, 369];
 /// First amplitude (mVpp, open circuit) of the top band when no record is loaded.
 pub(crate) const TOP_LO_MV_DEFAULT: u16 = 501;
@@ -280,7 +280,7 @@ impl GenCal {
         }
         let c = |k: usize| u(OFS_FLAT_CORR + 2 * k) as i16;
         let line = [i(OFS_LINE), i(OFS_LINE + 4), i(OFS_LINE + 8), i(OFS_LINE + 12)];
-        // The offset line's band refs (line[1], line[3]) are PWM high counts of the period `BAND_PWM_PERIOD`.
+        // The offset line's band refs (line[1], line[3]) are PWM high counts of `BAND_PWM_PERIOD`.
         if line[2] == line[0]
             || u(OFS_FLAT_MODE) > 1
             || [line[1], line[3]].iter().any(|y| !(0..i32::from(BAND_PWM_PERIOD)).contains(y))
@@ -320,7 +320,7 @@ impl GenCal {
             .clamp(0, 0xFFFF) as u16
     }
 
-    /// The part of the record that limits the amplitude by frequency (a small `Copy` value for the settings).
+    /// The part of the record that limits the amplitude by frequency (a small `Copy` value).
     pub fn flat_limit(&self) -> FlatLimit {
         FlatLimit {
             top: self.bands[self.n_bands - 1],
@@ -427,7 +427,7 @@ pub enum Shape {
     /// The arbitrary-wave file slot n (1..=8, ARB<n>.CSV): the table comes from the file (files::arb), never from
     /// `sample` / `apply` (`sample` gives 0, `apply` is never called with it).
     File(u8),
-    /// DC: a constant table at mid-scale, so the output is the offset alone (amplitude and frequency have no effect).
+    /// DC: constant table at mid-scale: the output is the offset alone, no amplitude or frequency.
     Dc,
 }
 
@@ -504,17 +504,17 @@ const PHASE_DEN5: u64 = 30_517_578_125;
 const _: () = assert!(PHASE_DEN5 << 12 == DAC_HZ * 1_000_000 && PHASE_BITS == 40);
 
 /// Phase step per DAC clock for f (uHz): round(f x 2^PHASE_BITS / 125 MHz).
-// Out of line, u64 only (the earlier u128 divide was about 650 B per copy; mod_step calls this up to 9 times).
+// Out of line, u64 only (the earlier u128 divide cost ~650 B per copy; mod_step calls it up to 9x).
 #[inline(never)]
 pub fn phase_step(f_uhz: u64) -> u64 {
-    // f x 2^28 / D = (q D + r) 2^28 / D: q = f / D, then (r 2^28 + D / 2) / D with r < D < 2^35 (fits u64)
+    // f x 2^28 / D = (q D + r) 2^28 / D: q = f / D, (r 2^28 + D / 2) / D, r < D < 2^35 (fits u64)
     #[cfg(test)]
     crate::num::div_hit(2);
     let (q, r) = (f_uhz / PHASE_DEN5, f_uhz % PHASE_DEN5);
     (q << 28) + ((r << 28) + PHASE_DEN5 / 2) / PHASE_DEN5
 }
 
-/// Register values for a setting (frequency clamped to the shape's range, amplitude to the record's).
+/// Register values for a setting (frequency clamped to the shape range, amplitude to the record's).
 // cold (setting change / SCPI / test path): mcu/README.md, flash placement
 #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn regs(cal: &GenCal, g: &Gen) -> GenRegs {
@@ -539,11 +539,11 @@ pub fn sample(shape: Shape, f_uhz: u64, i: usize) -> u16 {
 }
 
 /// The samples of one (shape, f): the per-table constants (the Pulse edge lengths and fall start)
-/// computed once by `new`, then `at(i)` per sample (the GEN preview takes 300 of one setting per band).
+/// computed once by `new`; `at(i)` per sample (the GEN preview takes 300 of one setting per band).
 #[derive(Clone, Copy, Debug)]
 pub struct Sampler {
     shape: Shape,
-    /// Pulse only (0 otherwise): rise / fall edge length in samples and the first sample of the fall edge.
+    /// Pulse only (0 otherwise): rise / fall edge length in samples and the first fall-edge sample.
     rise: u32,
     fall: u32,
     fall_start: u32,
@@ -739,7 +739,8 @@ impl Arb {
         const J1_MIN: f32 = -0.346_126_2; // J1(5.3314)
         const J1_MAX: f32 = 0.581_87; // J1(1.8412)
         const Y1_X0: f32 = 0.234;
-        const Y1_LO: f32 = -2.873_225_5; // Y1(Y1_X0), hoisted out of the per-sample path (test y1_lo_matches)
+        // Y1(Y1_X0), hoisted out of the per-sample path (test y1_lo_matches)
+        const Y1_LO: f32 = -2.873_225_5;
         const Y1_MAX: f32 = 0.416_73; // Y1(3.6830)
         const SINC_MIN: f32 = -0.217_23; // sinc at u = 1.4303
         let stair = |k: u32| k as f32 / 7.0;
@@ -781,7 +782,7 @@ pub fn same_table(a: &Gen, b: &Gen) -> bool {
     a.shape == b.shape && (!matches!(a.shape, Shape::Pulse { .. }) || a.f_uhz == b.f_uhz)
 }
 
-/// Open-circuit amplitude (mV) of the setting as `regs` uses it (the carrier only; `gen_mod::mod_step` for a running mode).
+/// Open-circuit amplitude (mV) as `regs` uses it (the carrier only; a mode: `gen_mod::mod_step`).
 fn amp_oc(cal: &GenCal, g: &Gen) -> u32 {
     g.load.open_circuit(i64::from(g.ampl_mv)).clamp(1, i64::from(cal.max_mv_at(g.f_clamped())))
         as u32
@@ -1020,7 +1021,8 @@ pub(crate) mod tests {
         );
         // 1000 mV: 5437 + 499 x 48790 / 4499 = 10848.4 -> 10848.
         assert_eq!(c.gain(1000, low), 10848);
-        assert_eq!(c.gain(10, low), 672); // band 0 line extended below its first point (intercept ~0)
+        // band 0 line extended below its first point (intercept ~0)
+        assert_eq!(c.gain(10, low), 672);
     }
 
     #[recorded("testdata/TABLE.BIN")]
@@ -1047,7 +1049,8 @@ pub(crate) mod tests {
         let mut c0 = c;
         c0.flat_mode = 0;
         assert_eq!(c0.gain(1000, 30_000_000_000_000), 10848 + 737); // 2210 x 500 / 1500
-        assert_eq!(c0.gain(400, 30_000_000_000_000), c.gain(400, 1_000_000)); // no correction at <= 500 mV
+        // no correction at <= 500 mV
+        assert_eq!(c0.gain(400, 30_000_000_000_000), c.gain(400, 1_000_000));
     }
 
     #[test]
@@ -1136,7 +1139,8 @@ pub(crate) mod tests {
         let c = cal();
         let sq =
             Gen { shape: Shape::Square { duty: 500 }, f_uhz: 10_000_000_000_000, ..Gen::default() };
-        assert_eq!(regs(&c, &sq).phase, phase_step(6_000_000_000_000)); // clamped to the square limit
+        // clamped to the square limit
+        assert_eq!(regs(&c, &sq).phase, phase_step(6_000_000_000_000));
         assert_eq!(regs(&c, &Gen { f_uhz: 1, ..Gen::default() }).phase, phase_step(MIN_UHZ));
     }
 
