@@ -337,8 +337,9 @@ fn ink_classes(
     class
 }
 
-/// Reads one line of ink (`ink` under the pixels `hidden` by the other line) at baseline `base` into the title or the
-/// value list of `slot`; an ink no glyph row explains counts as unexplained. True when the ink is explained.
+/// Reads one line of ink (`ink` under the pixels `hidden` by the other line) at baseline `base`
+/// into the title or the value list of `slot`; an ink no glyph row explains counts as unexplained.
+/// True when the ink is explained.
 fn read_slot_line(
     fg: &FaceGlyphs,
     (x0, x1): (i32, i32),

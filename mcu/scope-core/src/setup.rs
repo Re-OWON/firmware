@@ -517,7 +517,8 @@ mod tests {
         clippy::match_same_arms,
         reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
     )]
-    /// Most segments (log2) per (depth, format): format 0 DUAL, 1 SINGLE (interleave), 2 PEAK; deep = 0.
+    /// Most segments (log2) per (depth, format): format 0 DUAL, 1 SINGLE (interleave), 2 PEAK; deep
+    /// = 0.
     fn most_segments_log2(d: Depth, fmt: usize) -> u8 {
         match d {
             Depth::K4 => [3, 4, 3][fmt],
@@ -529,8 +530,8 @@ mod tests {
         }
     }
 
-    /// The record of a setup with `want` > 0 segments: a slot record that STOP abandons, its ring one segment, its split
-    /// bounds inside the ring.
+    /// The record of a setup with `want` > 0 segments: a slot record that STOP abandons, its ring
+    /// one segment, its split bounds inside the ring.
     fn assert_segment_record_fits(s: &Setup, depth: Depth, want: u8) {
         let a = s.acq();
         let r = a.derive().regs;

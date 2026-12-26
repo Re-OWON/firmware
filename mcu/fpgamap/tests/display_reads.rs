@@ -1283,7 +1283,8 @@ fn ets_border_phase(x: &[i8], (a, win): (&Acq, &Window), ratio: u16) -> scope_co
     scope_core::trig_align::with_place(scope_core::trig_align::phase_of(&take), &take, 1024)
 }
 
-/// One ETS feed of `ets_bins_at_the_border`: the display read of the record in `b` with an ETS hold, then its report.
+/// One ETS feed of `ets_bins_at_the_border`: the display read of the record in `b` with an ETS
+/// hold, then its report.
 fn ets_border_feed(
     b: &mut RegFile<Take>,
     at: Place,
@@ -1307,8 +1308,9 @@ fn ets_border_feed(
     hold.ets_report()
 }
 
-/// The bins a sample of the record lands in (hold_ets.rs: sample s of the source, `first` its window start, at column
-/// (s - 3) * ratio - place, bin = column / width): `samples` is the range of the record, `first` the source start.
+/// The bins a sample of the record lands in (hold_ets.rs: sample s of the source, `first` its
+/// window start, at column (s - 3) * ratio - place, bin = column / width): `samples` is the range
+/// of the record, `first` the source start.
 fn ets_border_bins(
     src_len: u16,
     ratio: u16,

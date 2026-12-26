@@ -1608,7 +1608,8 @@ mod lane2_tests {
         assert!(modes.iter().all(|&n| n > 0), "PASS, ZIP and INTERP windows: {modes:?}");
     }
 
-    /// The 4K Sample-mode acquisition of timebase `tb`, both channels on, of `lpf_math_lane_ripple_is_the_single_pole_gain`.
+    /// The 4K Sample-mode acquisition of timebase `tb`, both channels on, of
+    /// `lpf_math_lane_ripple_is_the_single_pole_gain`.
     fn lpf_acq_of(tb: u8) -> Acq {
         Acq {
             tb,
@@ -1645,7 +1646,8 @@ mod lane2_tests {
         b
     }
 
-    /// The reference single-pole IIR (f64, gain `a` per sample) run over `x` from the record start, rounded to codes.
+    /// The reference single-pole IIR (f64, gain `a` per sample) run over `x` from the record start,
+    /// rounded to codes.
     fn lpf_reference(x: &[i8], a: f64) -> Vec<i8> {
         let mut yr = f64::from(x[0]);
         x.iter()

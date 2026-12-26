@@ -1438,8 +1438,8 @@ fn overlap_fft_pops_wait_for_the_pending_compute() {
     }
 }
 
-/// One compute spread `every` of `overlap_fft_pops_wait_for_the_pending_compute`: `RUNS` loop runs of the 8K FFT view, each checked against
-/// `direct` (the spectrum of its own record).
+/// One compute spread `every` of `overlap_fft_pops_wait_for_the_pending_compute`: `RUNS` loop runs
+/// of the 8K FFT view, each checked against `direct` (the spectrum of its own record).
 fn overlap_fft_pops_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
     const RUNS: usize = 6;
     let acq = s.acq();
@@ -1728,8 +1728,8 @@ fn overlap_compute_starts_in_the_carriers_measure_1_wait() {
     }
 }
 
-/// One compute spread `every` of `overlap_compute_starts_in_the_carriers_measure_1_wait`: `RUNS` loop runs of the two-lane setup,
-/// each checked against `direct` (the spectrum of its own record).
+/// One compute spread `every` of `overlap_compute_starts_in_the_carriers_measure_1_wait`: `RUNS`
+/// loop runs of the two-lane setup, each checked against `direct` (the spectrum of its own record).
 fn overlap_carrier_spread(s: &Setup, every: usize, direct: &[Spectrum]) {
     const RUNS: usize = 6;
     let acq = s.acq();
@@ -1965,8 +1965,8 @@ fn overlap_16k_run_drops_the_pending_8k() {
     assert!(run16(&mut sh, true) == want, "16K spectrum after a pending 8K compute");
 }
 
-/// The inline path of `overlap_16k_deferred_last_read_equals_inline`: the 16K spectrum of each of `runs` records, every one by a
-/// fresh take-run with defer off.
+/// The inline path of `overlap_16k_deferred_last_read_equals_inline`: the 16K spectrum of each of
+/// `runs` records, every one by a fresh take-run with defer off.
 fn overlap_16k_inline_spectra(
     s: &Setup,
     take: Option<fft::FftRequest>,

@@ -238,8 +238,8 @@ fn phase_calibrate_trace_names_the_failing_stage() {
     assert_eq!(t.void_phase, None);
 }
 
-/// PHASE? after a scan without READY and after a scan the total budget ended (the first four traces:
-/// `phase_calibrate_trace_names_the_failing_stage`).
+/// PHASE? after a scan without READY and after a scan the total budget ended (the first four
+/// traces: `phase_calibrate_trace_names_the_failing_stage`).
 #[test]
 fn phase_calibrate_trace_names_no_ready_and_the_budget_out() {
     let mut t = phase::Trace::default();
