@@ -179,6 +179,10 @@ struct Results {
     /// first take: the FPGA mean follows the live input, a held record (STOP, finished Single) is
     /// re-taken by later runs.
     held_run_means: Option<(u32, [i8; 2])>,
+    /// The record generation and the smallest N of an FFT take a run of it dropped for too few
+    /// written samples (`Plan::fft_skipped_n`). A held roll / cut deep record gains no sample, and
+    /// every restart or resume of the roll is a new generation (acquire::bump_gen).
+    fft_short: Option<(u32, u16)>,
     /// The measure results of the newest finished run.
     latest_meas: Option<LatestMeas>,
     meas_seq: u32,
@@ -247,6 +251,7 @@ impl Results {
             seen_gen: None,
             math_result: None,
             held_run_means: None,
+            fft_short: None,
             latest_meas: None,
             meas_seq: 0,
             meas_renewed: [RenewedAt::NEVER; 3],

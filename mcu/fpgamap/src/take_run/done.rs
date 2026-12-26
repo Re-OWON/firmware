@@ -21,9 +21,11 @@ pub(super) fn poll_done(
     // before its FFT pops) has no FFT_NEXT: that slot is still the pending FFT of the run before
     // (untouched, its compute goes on)
     let next_is_own = res.end_wait(run.deferred);
-    if plan.fft_skipped() && *outcome == Outcome::Running {
+    if let Some(n) = plan.fft_skipped_n().filter(|_| *outcome == Outcome::Running) {
         // Fewer than N written samples: no FFT of this run (the slot of this run, not a kept
-        // result)
+        // result). A held record gains no sample: a later take of N or more is left out
+        // (`pace_fft`), so the decode read gets its run.
+        res.fft_short = Some((gen, res.fft_short.filter(|s| s.0 == gen).map_or(n, |s| s.1.min(n))));
         if next_is_own {
             res.fft_next = None;
         } else {

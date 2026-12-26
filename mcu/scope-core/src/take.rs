@@ -404,10 +404,10 @@ impl Plan {
         self.cfg.fft.filter(|f| self.one_short() || self.valid() >= u32::from(f.size.n()))
     }
 
-    /// The configured FFT take is dropped: a roll / cut deep record with fewer than N valid samples
-    /// (no FFT result this run).
-    pub fn fft_skipped(&self) -> bool {
-        self.cfg.fft.is_some() && self.fft().is_none()
+    /// The N of the configured FFT take when it is dropped: a roll / cut deep record with fewer
+    /// than N valid samples (no FFT result this run).
+    pub fn fft_skipped_n(&self) -> Option<u16> {
+        self.cfg.fft.filter(|_| self.fft().is_none()).map(|f| f.size.n())
     }
 
     /// First sample of the FFT window: the newest N valid samples of a partly written record (roll:
@@ -1329,7 +1329,7 @@ mod tests {
     }
 
     /// FFT: on a roll record the FFT takes the newest N samples (window start depth - N) and only
-    /// when N are written; a shorter written part skips the FFT (fft_skipped). A non-roll record
+    /// when N are written; a shorter written part skips the FFT (fft_skipped_n). A non-roll record
     /// reads from sample 0.
     #[test]
     fn roll_fft_takes_the_newest_n_when_written() {
@@ -1361,7 +1361,7 @@ mod tests {
             }
             let mut plan = Plan::new(cfg_roll(&a, fft)).unwrap();
             plan.set_partial(&a, crate::setup::Partial::Roll { take_len });
-            assert_eq!(plan.fft_skipped(), !expect_fft, "take_len {take_len}");
+            assert_eq!(plan.fft_skipped_n().is_some(), !expect_fft, "take_len {take_len}");
         }
         let mut plan = Plan::new(cfg(depth, [true, false], false, fft)).unwrap();
         let mut starts = Vec::new();
@@ -1615,7 +1615,7 @@ mod tests {
                             (0, 0),
                             "{ctx}: FFT of fewer than N"
                         );
-                        assert!(r.plan.fft_skipped(), "{ctx}");
+                        assert!(r.plan.fft_skipped_n().is_some(), "{ctx}");
                     }
                     None => assert!(r.f_wins.is_empty(), "{ctx}"),
                 }
@@ -1666,7 +1666,7 @@ mod tests {
                                 }
                                 steps.push(plan.current());
                             });
-                            (steps, plan.valid, plan.fft_skipped())
+                            (steps, plan.valid, plan.fft_skipped_n().is_some())
                         };
                         let (whole, cut) = (walk(false), walk(true));
                         let ctx = std::format!("{a:?} len {len} short {short} fft {size:?}");
@@ -2140,7 +2140,7 @@ mod tests {
     }
 
     /// One row of the lane table: a plan config walked under one `ready_setters` entry, with what
-    /// the plan must do, written from the config alone (the plan's `fft_skipped`, `levels_lane`,
+    /// the plan must do, written from the config alone (the plan's `fft_skipped_n`, `levels_lane`,
     /// `fft_codes_lane` are not asked).
     struct Row {
         c: Config,
@@ -2187,7 +2187,7 @@ mod tests {
         for Row { c, name, set, skipped, levels, codes } in lane_table() {
             let (p, _) = lane_reads_with(c, set);
             let lane = |l: Option<usize>| l.map(|l| [Ch1, Ch2][l]);
-            assert_eq!(p.fft_skipped(), skipped, "{name} {c:?}");
+            assert_eq!(p.fft_skipped_n().is_some(), skipped, "{name} {c:?}");
             assert_eq!(p.levels_lane(), lane(levels), "{name} {c:?}");
             assert_eq!(p.fft_codes_lane(), lane(codes), "{name} {c:?}");
         }
@@ -2950,7 +2950,7 @@ mod tests {
                 })
                 .unwrap();
                 cut.set_valid(Samples::whole(short));
-                assert!(cut.fft_skipped() && cut.measured(Ch1) && cut.measured(Ch2));
+                assert!(cut.fft_skipped_n().is_some() && cut.measured(Ch1) && cut.measured(Ch2));
             }
         }
     }
