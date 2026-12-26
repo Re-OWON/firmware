@@ -131,7 +131,8 @@ pub struct LatestMeas {
     /// The mean of the Math stream in milli-codes that goes with `ch`, from the same record (runs
     /// with an FFT take: the newest); None = not measured, or the newest is clipped.
     pub math_mean: Option<i32>,
-    /// `seq` as of the last run that gave `math_mean` or took it away.
+    /// `seq` as of the last run that gave a `math_mean` of the signal in `ch`, or took it away; an
+    /// FFT run gives one when the mean is still the one from before the channels' turns.
     pub paired_seq: u32,
     /// The channels' results; with a Math source up to MEAS_RENEW_MS older than the run.
     pub ch: [RunMeas; 2],
@@ -147,7 +148,7 @@ impl LatestMeas {
         setup == Some(&self.setup) && self.gen == rec.gen
     }
 
-    /// A run after the one of number `last` renewed `math_mean` (not only the newest run: several
+    /// A run after the one of number `last` renewed `paired_seq` (not only the newest run: several
     /// can end between two looks); None = no run seen yet.
     pub fn paired_since(&self, last: Option<u32>) -> bool {
         let runs = last.map_or(u32::MAX, |last| self.seq.wrapping_sub(last));

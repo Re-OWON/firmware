@@ -123,9 +123,20 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
     (latest.seq, latest.math_source) = (res.meas_seq, math_source);
     let whole = latest.math.levels.filter(|l| !l.clipped());
     if whole.is_none() || plan.pairs_math() {
-        latest.math_mean = whole.map(|l| l.mean_milli(0));
-        latest.paired_seq = latest.seq;
+        let mean = whole.map(|l| l.mean_milli(0));
+        let steady = of_source && still_the_same(latest.math_mean, mean);
+        if mean.is_none() || plan.measured(Lane::Ch1) || steady {
+            latest.paired_seq = latest.seq;
+        }
+        latest.math_mean = mean;
     }
+}
+
+/// The means of the Math stream before and after the channels took their turns (runs with an FFT
+/// take measure one lane each) agree within 1/8 or 1 code: the signal did not change between, the
+/// three results go together.
+fn still_the_same(before: Option<i32>, after: Option<i32>) -> bool {
+    before.zip(after).is_some_and(|(b, a)| b.abs_diff(a) <= (a.unsigned_abs() / 8).max(1000))
 }
 
 /// The published values to renew in place; before the first ones: an empty set of `setup` and

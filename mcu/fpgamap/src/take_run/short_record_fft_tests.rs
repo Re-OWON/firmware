@@ -2,7 +2,7 @@
 //! drawn trace, over records that are shorter than the N of the view.
 
 use super::*;
-use scope_core::{fft_peaks, take::FftSource};
+use scope_core::fft_peaks;
 
 /// A finished run of the take the view `size` gets over a held record of `depth`.
 fn held_view(depth: Depth, view: &fft::Fft) -> (Setup, TakeRunner<'static>) {
@@ -160,13 +160,14 @@ fn the_reported_peak_bin_counts_the_points_of_the_take() {
 
 /// `SHADOWR?`: the input codes of a short record end with the record; the points after it are 0,
 /// not what an earlier run left in the arena.
+#[cfg(feature = "debug-cmds")]
 #[test]
 fn raw_codes_after_a_short_record_are_zero() {
     let s = Setup { depth: Depth::K4, ..setup() };
     let mut m = model(&s);
     let mut sh = TakeRunner::new(arena(), bufs(), scope_core::readout::leaked(), no_cycles);
     sh.arena.as_flattened_mut().fill(77);
-    let take = FftTake { size: FftSize::K8, source: FftSource::Ch1 };
+    let take = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
     let fft = Some(fft::FftRequest { raw: true, ..fft::FftRequest::new(take, fft::Window::Hann) });
     let record = RunRecord { setup: Some(&s), held: true, view: REC };
     let reads = RunReads { fft, ..RunReads::default() };

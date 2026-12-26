@@ -3148,6 +3148,14 @@ fn the_mean_of_math_goes_with_the_results_of_the_channels() {
     // the channels are older than Math: they take their turns first
     let turns = [1200, 1210, 1220].map(|ms| run(&mut sh, &mut big, ms, fft).math_mean);
     assert_eq!(turns, [None, None, own(&first)], "FFT: the newest");
+    // the statistics take a mean with the channels only when it stands since before their turns
+    let paired = |sh: &mut TakeRunner, m: &mut Model, ms: u32| {
+        let last = sh.latest_meas(Some(&s), REC).unwrap().seq;
+        [0, 10, 20].map(|at| run(sh, m, ms + at, fft).paired_since(Some(last)))
+    };
+    assert_eq!(paired(&mut sh, &mut big, 1800), [false, false, true], "steady");
+    assert_eq!(paired(&mut sh, &mut small, 2400), [false; 3], "the signal has changed");
+    assert_eq!(paired(&mut sh, &mut small, 3000), [false, false, true], "steady again");
     choice(&mut sh, 1);
     assert_eq!(sh.latest_meas(Some(&s), REC).unwrap().math_mean, None, "another choice");
 }
