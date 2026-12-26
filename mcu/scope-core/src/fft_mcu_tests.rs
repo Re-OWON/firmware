@@ -736,10 +736,6 @@ fn gnd_floor() {
     }
 }
 
-/// A -7 dBFS tone off the bin grid + sparse +-1 noise (floor ~-72 .. -74 dBFS, the device's case): the noise
-/// columns (20..300) within 0.3 dB of the f64 reference on average and no column above it by > 2 dB, both sizes,
-/// all windows. Per-stage i16 rounding of the last stages gave +1.2 dB mean / +3.1 dB max (Hann 8K); the fused
-/// i32 stages give <= 0.1 mean.
 /// A device record (SHADOWR? dump in testdata/ramp_1210.hex: ramp, tone bin 33 at
 /// -6.6 dBFS, floor bins -82..-90 dBFS). Every column vs f64 within Rect 0.2 / Hann 0.25 / FlatTop 0.45 dB, mean
 /// bias <= 0.03 dB (new core: 0.09 / 0.14 / 0.33, 0.005; the i16 stages + full-scale i16 store: 0.33 / 0.56 / 0.80,
@@ -826,6 +822,10 @@ fn pf_enc_point_equals_pf_enc() {
     }
 }
 
+/// A -7 dBFS tone off the bin grid + sparse +-1 noise (floor ~-72 .. -74 dBFS, the device's case): the noise
+/// columns (20..300) within 0.3 dB of the f64 reference on average and no column above it by > 2 dB, both sizes,
+/// all windows. Per-stage i16 rounding of the last stages gave +1.2 dB mean / +3.1 dB max (Hann 8K); the fused
+/// i32 stages give <= 0.1 mean.
 #[test]
 fn small_tone_floor() {
     for size in SIZES {
@@ -895,9 +895,6 @@ fn pops_of(codes: &[i8]) -> Vec<u16> {
     codes.iter().map(|&c| u16::from(c as u8)).collect()
 }
 
-/// Fold (the FPGA fold formula): zoomed / shifted views incl. the start clamp (start past
-/// B - span) and the zoom clamp (span >= 512): columns vs fft_ref::fold within floor_tol above -60 dB, peak = the f64
-/// strongest bin of the span outside the DC lobe (within floor_tol).
 /// SHADOWF? fstart: start clamped to B - span (span = B >> zoom, >= 512 bins).
 #[test]
 fn fold_clamped_start() {
@@ -911,6 +908,9 @@ fn fold_clamped_start() {
     );
 }
 
+/// Fold (the FPGA fold formula): zoomed / shifted views incl. the start clamp (start past
+/// B - span) and the zoom clamp (span >= 512): columns vs fft_ref::fold within floor_tol above -60 dB, peak = the f64
+/// strongest bin of the span outside the DC lobe (within floor_tol).
 #[test]
 fn fold_columns_and_peak() {
     for size in SIZES {

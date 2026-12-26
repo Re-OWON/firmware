@@ -628,8 +628,9 @@ impl Autoset {
             // Seen on the device: a flat record is no evidence of DC below the search end (a 200 Hz
             // square at 10 us/div shows one level), so flat and edge-less records both search
             // slower.
-            None if tb + 3 <= TB_NO_EDGE_MAX => {
-                (tb.max(core::mem::take(&mut self.resume_tb)) + 3, true)
+            // Steps of 3, the last one clamped: TB_NO_EDGE_MAX is looked at from every start.
+            None if tb < TB_NO_EDGE_MAX => {
+                ((tb.max(core::mem::take(&mut self.resume_tb)) + 3).min(TB_NO_EDGE_MAX), true)
             }
             None => (TB_DEFAULT, false),
         }
@@ -1017,6 +1018,38 @@ mod tests {
             panic!("search ends at TB_NO_EDGE_MAX")
         };
         assert_eq!(f.tb, TB_DEFAULT);
+    }
+
+    /// The search looks at TB_NO_EDGE_MAX last from every start (a 1 Hz sine is found only there).
+    #[test]
+    fn no_edge_search_ends_on_tb_no_edge_max_from_every_start() {
+        for (start, want) in [(14u8, [17u8, 20, 22]), (15, [18, 21, 22]), (16, [19, 22, 0])] {
+            let mut a = Autoset::new();
+            let mut s = Setup::default();
+            s.ch[1].on = false;
+            s.tb = start;
+            let slow = sine(100, 0, None);
+            let mut n = s;
+            let mut seen = [0u8; 3];
+            for (i, w) in want.iter().enumerate() {
+                match a.step(&n, [Some(slow), None]) {
+                    Step::Again(m) => {
+                        assert!(*w != 0, "start {start}: look {i} past the end");
+                        seen[i] = m.tb;
+                        n = m;
+                    }
+                    Step::Done(f) => {
+                        assert_eq!(
+                            (*w, f.tb),
+                            (0, TB_DEFAULT),
+                            "start {start}: ends after {seen:?}"
+                        );
+                        break;
+                    }
+                }
+            }
+            assert_eq!(seen, want, "start {start}");
+        }
     }
 
     #[test]

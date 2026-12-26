@@ -326,8 +326,9 @@ impl Window {
         samples_ps(&c, lo + min, hi + max)
     }
 
-    /// Horizontal positions in ps (lo <= 0 <= hi) the record of `acq` (its own `split`) shows by
-    /// panning its window alone: a held record keeps its split, so h_pos clamps to this.
+    /// Horizontal positions in ps the record of `acq` (its own `split`) shows by panning its
+    /// window alone: a held record keeps its split, so h_pos clamps to this. lo <= 0 <= hi only
+    /// for the centred record; a split record's range may lie on one side of 0 (`shift_range`).
     pub fn pan_range_ps(acq: &Acq) -> (i64, i64) {
         // Window::of centres the window on this record's trigger sample: a shift d = the trigger d right of the centre
         let (lo, hi) = Window::of(acq).shift_range(acq);

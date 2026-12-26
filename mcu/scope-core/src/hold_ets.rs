@@ -680,7 +680,9 @@ mod tests {
             );
             assert_eq!(words(&g), before, "{what}");
             // the other lane feeds only after a fed trigger-lane read of this run
+            let lane1 = g.lane1;
             g.ets_read_other(1, EtsSrc { x: &x, from: 0 }, ratio, 1024);
+            assert_eq!(g.lane1, lane1, "{what}: lane 1");
             g.ets_read_other(0, EtsSrc { x: &x, from: 0 }, ratio, 1024);
             assert_eq!(words(&g), before, "{what}: other lane");
         }
@@ -693,6 +695,20 @@ mod tests {
         let l1 = h.lane1;
         h.ets_read_other(1, EtsSrc { x: &x, from: 0 }, ratio, 1024);
         assert_eq!(h.lane1, l1, "once per trigger-lane read");
+    }
+
+    /// A frame without a trigger-lane read (its channel went off, the other came on) leaves
+    /// nothing for the other lane: `ets_frame_finished` clears the hand-over of that read.
+    #[test]
+    fn a_finished_frame_leaves_nothing_for_the_other_lane() {
+        let ratio = 10;
+        let x = ramp(45);
+        let mut h = on();
+        feed(&mut h, &x, ratio, 5);
+        h.ets_frame_finished(false);
+        let lane1 = h.lane1;
+        assert!(!h.ets_read_other(1, EtsSrc { x: &x, from: 0 }, ratio, 1024));
+        assert_eq!(h.lane1, lane1, "no trigger-lane read in this frame");
     }
 
     /// Fill -> Lock when every bin is filled with balanced residues; a setup change and RUN after STOP
