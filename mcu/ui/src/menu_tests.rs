@@ -1468,6 +1468,30 @@ fn shown_items(
     items
 }
 
+/// A press on a packed field other than Fft / Show: it answers and changes the user settings.
+/// Segment / Segments act on the held record (their own tests): the answer only. Returns whether
+/// the field counts as a changed setting.
+fn check_packed_field(
+    title: &str,
+    item: Field,
+    ev: Event,
+    user: &UserSettings,
+    before: &UserSettings,
+) -> bool {
+    match item {
+        Field::Segment => false,
+        Field::Segments => {
+            assert_eq!(ev, Event::Do(Act::Segments));
+            false
+        }
+        _ => {
+            assert_ne!(ev, Event::Ignored, "'{title}' {item:?} answers nothing");
+            assert_ne!(user, before, "'{title}' {item:?} changes nothing");
+            true
+        }
+    }
+}
+
 /// Every shown item has a fw reader and changes a console-readable setting. Walks the shown pages of the whole
 /// tree (every top menu, sub-menu and page) in each visible-if state (Cursor Type None / set, File Type Wave / Image, Trigger Mode Edge / Slope),
 /// presses each Choice / Radio and checks (a) the press reports `Event::Set`, (b) `Menu::values()` (the array the fw
@@ -1534,13 +1558,11 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     checked += 1;
                 }
                 Item::Checklist { .. } => {
-                    // The press opens the list popup (no value change); the first check then changes Measure On
                     assert_eq!(ev, Event::Redraw);
                     assert!(m.list_open());
                     checked += 1;
                 }
                 Item::Field { title, item: Field::Fft(item), .. } => {
-                    // The FFT view, not a Setting: the press changes the item's field
                     assert_ne!(
                         item.option_of(&view(&m)),
                         item.option_of(&scope_core::fft::Fft::DEFAULT),
@@ -1550,22 +1572,13 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     checked += 1;
                 }
                 Item::Field { item: Field::Show, .. } => {
-                    // Off -> On sets MeasureOn
                     assert_eq!(ev, Event::Set(Setting::MeasureOn, 1));
                     shown.push(Setting::MeasureOn);
                     checked += 1;
                 }
-                // Segment / Segments act on the held record (their own tests): the answer only
-                Item::Field { item: Field::Segment, .. } => {}
-                Item::Field { item: Field::Segments, .. } => {
-                    assert_eq!(ev, Event::Do(Act::Segments));
-                }
                 Item::Field { title, item, .. } => {
-                    // every other packed field (Decode, Math, Hold, Invert, ...) changes the user
-                    // settings by its press and answers something
-                    assert_ne!(ev, Event::Ignored, "'{title}' {item:?} answers nothing");
-                    assert_ne!(m.user, user_before, "'{title}' {item:?} changes nothing");
-                    checked += 1;
+                    checked +=
+                        u32::from(check_packed_field(title, item, ev, &m.user, &user_before));
                 }
                 Item::Action { act, .. } => {
                     assert!(act_has_fw_handler(act), "{act:?} has no fw handler");
@@ -1827,7 +1840,11 @@ fn the_unsafe_drive_item_needs_the_second_press() {
     let mut fx = CountingFx::new(Ok(()));
     press_fx(&mut m, &mut fx, Key::System, 0);
     press_fx(&mut m, &mut fx, Key::F2, 10);
-    assert_eq!(press_fx(&mut m, &mut fx, Key::F4, 20), (Event::Redraw, None), "the first press asks");
+    assert_eq!(
+        press_fx(&mut m, &mut fx, Key::F4, 20),
+        (Event::Redraw, None),
+        "the first press asks"
+    );
     assert_eq!(
         press_fx(&mut m, &mut fx, Key::F4, 20 + CONFIRM_MIN_MS),
         (Event::Do(Act::Unsafe), None),
