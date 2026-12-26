@@ -23,6 +23,9 @@ impl RunFft<'_> {
 #[path = "take_run/poll_log_tests.rs"]
 mod poll_log;
 
+#[path = "take_run/peak_math_tests.rs"]
+mod peak_math;
+
 /// The samples of a channel: a sine of period 97, +-60 codes, plus a deterministic +-5 jitter, so that neighbours and
 /// channels differ.
 fn record(lane: usize) -> Vec<i8> {

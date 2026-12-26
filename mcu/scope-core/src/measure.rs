@@ -290,7 +290,14 @@ impl LevelUnit {
 pub fn value(u: &Update, setup: &crate::setup::Setup, ch: ChannelId, k: Kind) -> Option<Value> {
     let c = ch.index();
     let vdiv = u64::from(crate::fe::vdiv_uv(setup.ch[c].range));
-    value_scaled(u, setup.acq().derive().rate_milli_sps(), setup.ch[c].pos, MathUnit::Uv(vdiv), k)
+    value_scaled(
+        u,
+        setup.acq().derive().rate_milli_sps(),
+        setup.ch[c].pos,
+        MathUnit::Uv(vdiv),
+        false,
+        k,
+    )
 }
 
 /// The value of measurement `k` of the Math stream (take::MATH_LANE): ground 0, 1 div = `unit`. Add / Sub: uV
@@ -302,7 +309,14 @@ pub fn math_value(
     unit: MathUnit,
     k: Kind,
 ) -> Option<Value> {
-    value_scaled(u, setup.acq().derive().rate_milli_sps(), 0, unit, k)
+    // A x B of a PEAK record multiplies the min / max pairs of the lanes one by one: no mean
+    // or RMS of it (A + B and A - B keep theirs: the sum is linear, the mean of the bounds holds).
+    if matches!((unit, k), (MathUnit::Product(_), Kind::Mean | Kind::Rms))
+        && setup.acq().derive().peak_active()
+    {
+        return None;
+    }
+    value_scaled(u, setup.acq().derive().rate_milli_sps(), 0, unit, true, k)
 }
 
 /// The Measure Source: an input channel or the Math stream.
@@ -356,10 +370,18 @@ pub fn product_step(per_div: u64) -> i64 {
     per_div as i64 / (i64::from(crate::fe::PX_PER_DIV) * 1000)
 }
 
-/// The value core: ground `pos` (codes), `unit` = one division. A product easily leaves the code
-/// span (16 div for two full-screen signals): its extremes are None then, its mean and RMS count
-/// the clipped part.
-fn value_scaled(u: &Update, rate: u64, pos: i32, unit: MathUnit, k: Kind) -> Option<Value> {
+/// The value core: ground `pos` (codes), `unit` = one division. A Math trace easily leaves the code
+/// span (a product 16 div for two full-screen signals): its extremes and, when top or base is at
+/// the limit, its levels and times are None then (`math`: the source is Math, not a channel); its
+/// mean and RMS count the clipped part.
+fn value_scaled(
+    u: &Update,
+    rate: u64,
+    pos: i32,
+    unit: MathUnit,
+    math: bool,
+    k: Kind,
+) -> Option<Value> {
     let level = |milli_codes: i64| {
         Some(match unit {
             MathUnit::Uv(v) => Value::Uv(milli_code_to_uv(milli_codes, v)),
@@ -368,7 +390,7 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, unit: MathUnit, k: Kind) -> Opt
     };
     let codes = |n: i64| level(n * 1000);
     let l = &u.levels;
-    let clipped = |c: i8| matches!(unit, MathUnit::Product(_)) && (c == i8::MIN || c == i8::MAX);
+    let clipped = |c: i8| math && (c == i8::MIN || c == i8::MAX);
     let gnd = i64::from(pos);
     match k {
         Kind::Freq => Some(Value::MilliHz(u.freq_milli_hz(rate)?)),
@@ -383,6 +405,11 @@ fn value_scaled(u: &Update, rate: u64, pos: i32, unit: MathUnit, k: Kind) -> Opt
         Kind::PkPk => codes(i64::from(l.pkpk())),
         Kind::Mean => level(i64::from(u.mean_milli_code_at(rate, pos))),
         Kind::Rms => level(i64::from(u.rms_milli_code_at(rate, pos))),
+        Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth | Kind::Duty
+            if clipped(l.top) || clipped(l.base) =>
+        {
+            None
+        }
         Kind::Rise | Kind::Fall | Kind::PosWidth | Kind::NegWidth => {
             let t = u.timing.as_ref()?;
             let times = match k {
@@ -465,27 +492,32 @@ pub fn raw(v: Value) -> i64 {
 /// Statistics of one measurement type over the finished runs (None values are not counted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KindStats {
-    /// The value of the last finished run, valid with `cur_valid` (apart, so the row takes no eight
-    /// bytes more for the flag alone).
+    /// The value of the last finished run; `NO_CUR` when that run had no value (no flag of its
+    /// own: its byte would take `rem` out of the 40 B).
     cur: i64,
-    /// Of the `count` runs the mean is made of; `min` and `max` mean nothing while it is 0.
-    sum: i64,
+    /// The mean of the `count` runs rounded toward zero, and `rem` what is left: the sum of the
+    /// values is `mean_q * count + rem`, |rem| < count (no wide sum: nothing fills up). `min`
+    /// and `max` mean nothing while `count` is 0.
+    mean_q: i64,
     min: i64,
     max: i64,
-    /// Finished runs with a value, up to the one that would take `sum` out of range.
+    /// Finished runs with a value, up to `i32::MAX` (so `rem` is an i32) and up to the one whose
+    /// distance to the mean would not fit an i64.
     pub count: u32,
-    cur_valid: bool,
+    rem: i32,
 }
+
+/// `KindStats::cur` of a run without a value; no value of `raw` is that.
+const NO_CUR: i64 = i64::MIN;
 
 const _: () = assert!(size_of::<KindStats>() == 40);
 
 impl KindStats {
-    const EMPTY: KindStats =
-        KindStats { cur: 0, sum: 0, min: 0, max: 0, count: 0, cur_valid: false };
+    const EMPTY: KindStats = KindStats { cur: NO_CUR, mean_q: 0, min: 0, max: 0, count: 0, rem: 0 };
 
     /// The value of the last finished run; None = that run had no value for this type.
     pub fn cur(&self) -> Option<i64> {
-        self.cur_valid.then_some(self.cur)
+        (self.cur != NO_CUR).then_some(self.cur)
     }
 
     /// Smallest value; None before the first.
@@ -503,20 +535,20 @@ impl KindStats {
         if self.count == 0 {
             return None;
         }
-        let n = i64::from(self.count);
-        let half = n / 2;
-        Some(if self.sum >= 0 {
-            self.sum.saturating_add(half) / n
-        } else {
-            self.sum.saturating_sub(half) / n
-        })
+        // q + rem / n, |rem| < n, rounded half away from zero: the sign of the sum is that of q
+        // (that of rem when q is 0)
+        let (q, r2, n) = (self.mean_q, i64::from(self.rem) * 2, i64::from(self.count));
+        let negative = if q == 0 { r2 < 0 } else { q < 0 };
+        let up = if negative { r2 > n } else { r2 >= n };
+        let down = if negative { r2 <= -n } else { r2 < -n };
+        Some(q + i64::from(up) - i64::from(down))
     }
 }
 
 /// The statistics of the `Kind::COUNT` kinds of the Source channel (all accumulate; the panels show the chosen ones). Reset
 /// by `track` on a Setup or Source change and by `clear` (Clear all = factory setting). Mean and
-/// count stop at the last run whose sum fits i64 (9e6 runs of 1 s in ps); current, minimum and
-/// maximum go on.
+/// count stop after `i32::MAX` runs of a type (or at a value farther than i64 from the mean);
+/// current, minimum and maximum go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stats {
     kinds: [KindStats; Kind::COUNT],
@@ -606,8 +638,8 @@ impl Stats {
     /// One finished run's values.
     pub fn push(&mut self, values: &[Option<Value>; Kind::COUNT]) {
         for (s, v) in self.kinds.iter_mut().zip(values) {
-            s.cur_valid = v.is_some();
-            if let Some(x) = v.map(raw) {
+            s.cur = NO_CUR;
+            if let Some(x) = v.map(|v| raw(v).max(NO_CUR + 1)) {
                 s.cur = x;
                 if s.count == 0 {
                     s.min = x;
@@ -616,8 +648,12 @@ impl Stats {
                     s.min = s.min.min(x);
                     s.max = s.max.max(x);
                 }
-                if let Some(sum) = s.sum.checked_add(x) {
-                    (s.sum, s.count) = (sum, s.count.saturating_add(1));
+                // sum = q * n + rem; n' = n + 1, d = rem + x - q, q' = q + d / n', rem' = d % n'
+                let n = i64::from(s.count) + 1;
+                let d = x.checked_sub(s.mean_q).and_then(|d| d.checked_add(i64::from(s.rem)));
+                if let (Some(d), true) = (d, n <= i64::from(i32::MAX)) {
+                    s.mean_q += d / n;
+                    (s.rem, s.count) = ((d % n) as i32, s.count + 1);
                 }
             }
         }
@@ -765,7 +801,7 @@ mod tests {
             [Kind::Freq, Kind::Period, Kind::PosWidth, Kind::NegWidth, Kind::Duty]
                 .into_iter()
                 .chain([Kind::Rise, Kind::Fall])
-                .map(|k| value_scaled(&u, RATE, 0, MathUnit::Uv(1), k))
+                .map(|k| value_scaled(&u, RATE, 0, MathUnit::Uv(1), false, k))
                 .collect::<Vec<_>>()
         };
         for f_hz in [59_000_000, 60_000_000, 61_000_000, 65_000_000, 70_000_000] {
@@ -800,7 +836,7 @@ mod tests {
                 Kind::Rise,
                 Kind::Fall,
             ]
-            .map(|k| value_scaled(&u, RATE, 0, MathUnit::Uv(1), k))
+            .map(|k| value_scaled(&u, RATE, 0, MathUnit::Uv(1), false, k))
         };
         assert_eq!(read(3.2), [None; 7]);
         assert!(read(25.3).iter().all(Option::is_some), "{:?}", read(25.3));
@@ -819,7 +855,7 @@ mod tests {
             crate::meas_stream::Timing::new(crate::meas_stream::Thresholds::of(&l).unwrap());
         t.add(&crate::meas_stream::kept_codes(&pops));
         let u = Update::of(Some(l), Some(t.finish()), None, StatsRaw::default()).unwrap();
-        let read = |k| value_scaled(&u, RATE, 0, MathUnit::Uv(1), k);
+        let read = |k| value_scaled(&u, RATE, 0, MathUnit::Uv(1), false, k);
         assert_eq!(read(Kind::PosWidth), Some(Value::Ps(16_000)));
         assert_eq!([Kind::Freq, Kind::Period, Kind::NegWidth, Kind::Duty].map(read), [None; 4]);
     }
@@ -1033,6 +1069,61 @@ mod tests {
             assert!(near(rms, peak * 0.375f64.sqrt()), "{div} div: RMS {rms} of {peak}");
             let mean = f64::from(product_of_sines(div, 90.0).levels.mean_milli(0));
             assert!(near(mean, 0.0), "{div} div at 90 degrees: mean {mean}");
+        }
+    }
+
+    /// Math of a trace beyond the code span (A + B: two DC +3 div, 150 codes, clip at 127): the
+    /// clip limit is no measured level for any operation; a real channel at its code limit is.
+    fn clipped_math_update() -> Update {
+        let n = 400u32;
+        let st = |steps: i64, count: u32| Sums { sum: steps * 256 * i64::from(count), count };
+        let t = TimingResult {
+            rising: 5,
+            first_rise: 0,
+            last_rise: 400 * 256,
+            high: st(40, 4),
+            low: st(60, 4),
+            rise: st(2, 4),
+            fall: st(2, 4),
+            no_period: None,
+        };
+        let l = levels(0, 127, 127, 0, n, 63 * i64::from(n), 63 * 63 * u64::from(n));
+        Update { levels: l, timing: Some(t), run_mean: None, stats: StatsRaw::default() }
+    }
+
+    #[test]
+    fn math_extremes_at_the_clip_limit_are_none_for_every_operation() {
+        use crate::chan_math::Unit;
+        let s = crate::setup::Setup::default();
+        let u = clipped_math_update();
+        for unit in [Unit::Uv(2_000_000), Unit::Product(4_000_000_000)] {
+            for k in [Kind::Max, Kind::PkPk, Kind::Amp] {
+                assert_eq!(math_value(&u, &s, unit, k), None, "{unit:?} {k:?}");
+            }
+            assert!(math_value(&u, &s, unit, Kind::Min).is_some(), "{unit:?}: min 0 is no clip");
+            assert!(math_value(&u, &s, unit, Kind::Mean).is_some(), "{unit:?} mean");
+        }
+        // a real channel keeps its values at the code limit
+        for k in [Kind::Max, Kind::PkPk, Kind::Amp] {
+            assert!(value(&u, &s, ChannelId::Ch1, k).is_some(), "channel {k:?}");
+        }
+    }
+
+    #[test]
+    fn math_times_at_clipped_levels_are_none_for_every_operation() {
+        use crate::chan_math::Unit;
+        let s = crate::setup::Setup::default();
+        let u = clipped_math_update();
+        for unit in [Unit::Uv(2_000_000), Unit::Product(4_000_000_000)] {
+            for k in [Kind::Rise, Kind::Fall, Kind::PosWidth, Kind::NegWidth, Kind::Duty] {
+                assert_eq!(math_value(&u, &s, unit, k), None, "{unit:?} {k:?}");
+            }
+            for k in [Kind::Freq, Kind::Period] {
+                assert!(math_value(&u, &s, unit, k).is_some(), "{unit:?} {k:?} stay");
+            }
+        }
+        for k in [Kind::Rise, Kind::Fall, Kind::PosWidth, Kind::NegWidth, Kind::Duty] {
+            assert!(value(&u, &s, ChannelId::Ch1, k).is_some(), "channel {k:?}");
         }
     }
 
@@ -1508,8 +1599,77 @@ mod tests {
         n.push(&vals(None, Some(i64::MAX - 1)));
         let mean = n.kind(6).mean();
         n.push(&vals(None, Some(i64::MAX)));
-        assert_eq!((n.kind(6).mean(), n.kind(6).count), (mean, 3), "a sum past i64 is not counted");
+        assert_eq!(
+            (n.kind(6).mean(), n.kind(6).count),
+            (mean, 2),
+            "a value i64 away is not counted"
+        );
         assert_eq!((n.kind(6).cur(), n.kind(6).max()), (Some(i64::MAX), Some(i64::MAX)));
+    }
+
+    /// 1e15 nano-units per run (A x B at 500 V/div): the mean and the count of 1e4 runs
+    /// (the i64 sum was full after 9223 of them).
+    #[test]
+    fn stats_of_large_products_keep_counting() {
+        let mut s = Stats::new();
+        for _ in 0..10_000 {
+            s.push(&{
+                let mut a = [None; Kind::COUNT];
+                a[6] = Some(Value::Product(1_000_000_000_000_000));
+                a
+            });
+        }
+        let k = s.kind(6);
+        assert_eq!((k.count, k.mean()), (10_000, Some(1_000_000_000_000_000)), "count, mean");
+    }
+
+    /// The mean of mixed-sign products equals the rounded i128 sum over the run, after every push
+    /// (half away from zero), far beyond the runs an i64 sum holds.
+    #[test]
+    fn stats_mean_equals_an_i128_sum() {
+        let mut state = 0x1234_5678_9abc_def1u64;
+        let (mut s, mut sum, mut n) = (Stats::new(), 0i128, 0i128);
+        for run in 0..30_000u32 {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            // up to +-5e15 as the products, a bias that changes sign now and then
+            let bias =
+                if run / 7_000 % 2 == 0 { 1_000_000_000_000_000 } else { -2_000_000_000_000_000 };
+            let x = (state >> 33) as i64 % 5_000_000_000_000_000 + bias;
+            let mut a = [None; Kind::COUNT];
+            a[6] = Some(Value::Product(x));
+            s.push(&a);
+            (sum, n) = (sum + i128::from(x), n + 1);
+            let half = n / 2;
+            let want = if sum >= 0 { (sum + half) / n } else { (sum - half) / n };
+            assert_eq!(i128::from(s.kind(6).mean().unwrap()), want, "run {run}");
+            assert_eq!(i128::from(s.kind(6).count), n);
+        }
+    }
+
+    /// The count goes on to i32::MAX runs (`rem` an i32), then stops with the mean as it was; the
+    /// other fields go on.
+    #[test]
+    fn stats_count_stops_at_i32_max() {
+        let mut s = Stats::new();
+        let near = i64::from(i32::MAX) - 2;
+        // a state after `near` runs of 7e15 (mean 7e15, remainder 0), then values off the mean
+        s.kinds[6] = KindStats { mean_q: 7_000_000_000_000_000, count: near as u32, ..s.kinds[6] };
+        s.kinds[6].min = 7_000_000_000_000_000;
+        s.kinds[6].max = 7_000_000_000_000_000;
+        for x in [7_000_000_000_000_000 + near, 7_000_000_000_000_000 - 1, 1] {
+            s.push(&vals(None, Some(x)));
+        }
+        let k = s.kind(6);
+        // sum = 7e15 * (n - 2) + 7e15 + near + 7e15 - 1 = 7e15 * n + near - 1 over n = i32::MAX
+        assert_eq!(k.count, i32::MAX as u32);
+        let max = i128::from(i32::MAX);
+        let want = 7_000_000_000_000_000i128 + (i128::from(near) - 1 + max / 2) / max;
+        assert_eq!(i128::from(k.mean().unwrap()), want);
+        s.push(&vals(None, Some(0)));
+        assert_eq!(
+            (s.kind(6).count, s.kind(6).cur(), s.kind(6).min()),
+            (i32::MAX as u32, Some(0), Some(0))
+        );
     }
 
     #[test]
