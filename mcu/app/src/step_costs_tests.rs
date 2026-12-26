@@ -90,8 +90,7 @@ fn a_step_longer_than_the_pass_never_chains() {
 fn uneven_compute_steps_pack_as_with_their_mean() {
     const STEPS: [u32; 8] = [43, 2_550, 2_560, 1_349, 1_263, 1_263, 1_191, 947];
     let mean = STEPS.iter().sum::<u32>() / 8;
-    let mut c = StepCosts::new();
-    let mut pack = |fixed: Option<u32>| {
+    let pack = |c: &mut StepCosts, fixed: Option<u32>| {
         let (mut passes, mut pass_us, mut n) = (Vec::new(), 0, 0);
         for (i, &us) in STEPS.iter().enumerate() {
             c.ran(StepTag::Defer, us);
@@ -105,8 +104,11 @@ fn uneven_compute_steps_pack_as_with_their_mean() {
         }
         passes
     };
-    let want = pack(Some(mean));
+    let mut c = StepCosts::new();
+    let want = pack(&mut c, Some(mean));
+    // some steps chain, some start a new pass: a defer_again that never or always chains differs
+    assert!(want.len() > 1 && want.len() < STEPS.len(), "{want:?}");
     for run in 0..50 {
-        assert_eq!(pack(None), want, "run {run}");
+        assert_eq!(pack(&mut c, None), want, "run {run}");
     }
 }

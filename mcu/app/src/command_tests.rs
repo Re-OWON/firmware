@@ -999,6 +999,10 @@ fn saved_record_loads_into_user_settings() {
     assert_eq!(app.settings.values(), want.values());
     assert_eq!(app.settings.values()[Setting::Ch2Switch as usize], 1);
     assert_eq!(app.settings.measures(), 0b1_0101);
+    // literal, not through the helpers of both sides: the saved rows reach choices and Setup
+    assert_eq!(app.settings.values()[Setting::RecordLength as usize], LENGTH_64K);
+    assert_eq!(app.settings.values()[Setting::CursorType as usize], 1);
+    assert_eq!(app.user().depth, scope_core::acq::Depth::K64);
 
     // the Setup's menu fields as the old boot derived them: put_choices + clamp_ranges on the saved Setup
     let mut old = back.current.setup;
@@ -1264,15 +1268,14 @@ fn selfcal_cancel_restores_the_stored_correction_key_cancel_restarts_the_user_se
     assert!(u.engine.bus.writes().is_empty());
     assert!(!u.app.selfcal_cancel(&mut u.engine, &None), "no run: no change");
     assert_eq!(u.engine.correction, stored.unwrap());
-    // a key: the snapshot stays, the user Setup restarts with the stored correction (None = ZERO)
+    // a key: the snapshot stays, the user Setup restarts with the stored correction
     let (mut u, _) = selfcal_running();
-    assert!(u.app.selfcal_key_cancel(&mut u.engine, &None));
-    assert_eq!(
-        (u.engine.correction, *u.app.acq_setup()),
-        (scope_core::selfcal::ZERO, Some(*u.app.user()))
-    );
+    assert_ne!(u.engine.correction, stored.unwrap(), "the run's correction is not the stored one");
+    assert!(u.app.selfcal_key_cancel(&mut u.engine, &stored));
+    assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored.unwrap(), Some(*u.app.user())));
     assert_eq!(u.app.selfcal().last().map(|l| l.fail_ch()), Some(None));
-    assert!(!u.app.selfcal_key_cancel(&mut u.engine, &None));
+    assert!(!u.app.selfcal_key_cancel(&mut u.engine, &stored));
+    assert_eq!(u.engine.correction, stored.unwrap());
 }
 
 #[cfg(feature = "debug-cmds")]
@@ -1854,6 +1857,8 @@ fn gen_file_revert_gives_the_frequency_back() {
         assert_eq!(u.app.apply(Command::GenArbRevert, &mut u.engine), Ok(true));
         let s = u.app.gen_settings();
         assert_eq!((s.arb(), s.file_slot()), (0, None));
+        assert_eq!(s.kind, scope_core::gen_settings::Kind::Arb);
+        assert_eq!(s.f_uhz(), 5_000_000_000_000, "clamped to the built-in Arb limit, on = {on}");
         assert!(s.f_uhz() <= s.gen().shape.max_uhz());
     }
 }
@@ -2597,6 +2602,10 @@ fn menu_values_command_loads_the_values() {
     assert_eq!(u.app.settings().measures(), want.measures());
     assert!(u.engine.bus.writes().is_empty(), "no register write");
     assert_eq!((*u.app.user, u.app.acq_setup), (user, acq), "the Setups stay");
+    // an index past the six probe options ends on the last one, not as sent
+    values[Setting::Ch1Probe as usize] = 9;
+    assert_eq!(u.app.apply(Command::MenuValues(&values), &mut u.engine), Ok(true));
+    assert_eq!(u.app.settings().get(Setting::Ch1Probe), 5);
 }
 
 /// The SCPI menu op = `Command::MenuValues`, then the fw's `menu_synced` on the loaded values (fw:
@@ -3124,6 +3133,10 @@ fn a_changed_part_of_the_stored_state_is_marked_once() {
     let saved = app.gen_settings().saved_bytes();
     assert!(app.restore_gen(&saved, None) && app.take_saved_change());
     assert!(!app.take_saved_change());
+    // an edit of the generator settings marks it once, too
+    app.gen.set(scope_core::gen_settings::Field::Ampl, 7000);
+    assert!(app.take_saved_change());
+    assert!(!app.take_saved_change(), "once");
 }
 
 /// The fw start builds the App of the defaults in its slot and loads the saved record into it

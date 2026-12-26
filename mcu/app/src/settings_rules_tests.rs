@@ -375,6 +375,7 @@ fn rst_behind_a_full_queue_resets_everything() {
     let fresh = (*u.app.user, u.app.gen.f_uhz(), u.app.settings.values());
     u.scpi(":CH1:COUPling AC;:CH1:SCALe 5;:FUNCtion:FREQuency 12345;:RUNNing STOP;:MODe DMM");
     assert_ne!((*u.app.user, u.app.gen.f_uhz()), (fresh.0, fresh.1));
+    assert_eq!((u.scpi(":MODe?").as_str(), u.scpi(":RUNNing?").as_str()), ("DMM", "STOP"));
     let fill = [":RUNNing RUN;:RUNNing STOP"; crate::scpi_tree::PENDING / 2].join(";");
     u.scpi(&format!("{fill};*RST"));
     assert!(u.scpi(":SYSTem:ERRor?").starts_with("0,"));
@@ -388,6 +389,10 @@ fn rst_keeps_the_display_choice_of_its_own_message() {
     let mut u = Unit::boot();
     u.scpi(":DISPlay:BACKlighttime 60;:CH1:COUPling AC;:RUNNing STOP;*RST");
     assert_eq!(u.scpi(":DISPlay:BACKlighttime?;:CH1:COUPling?;:RUNNing?"), "60s;DC;RUN");
+    // the same message without the reset takes all three: the reset is what drops two of them
+    let mut u = Unit::boot();
+    u.scpi(":DISPlay:BACKlighttime 60;:CH1:COUPling AC;:RUNNing STOP");
+    assert_eq!(u.scpi(":DISPlay:BACKlighttime?;:CH1:COUPling?;:RUNNing?"), "60s;AC;STOP");
 }
 
 /// `:HORizontal:OFFSet` puts the trigger position on a whole sample, as the arrow keys do: the
