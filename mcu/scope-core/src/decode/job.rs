@@ -175,22 +175,14 @@ impl Decoder {
 
     /// The samples of a read: a one-lane decoder takes `Pops`, a two-lane decoder `Pairs`; the
     /// other form is ignored (the job never mixes, `Key::lanes`).
-    ///
-    /// Marks of the decoders' sample loops: a decoder whose module `mcu/fw/memory.x` names in the
-    /// cold list has `inline(never)`, so that it keeps a symbol to place, and `optimize(size)`. A
-    /// decoder of the fast flash has neither: its loop becomes a part of `feed`, at the crate's
-    /// level.
     fn feed(&mut self, list: &mut EntryList, samples: Samples) {
         match (self, samples) {
             (Decoder::Uart(d), Samples::Pops(p)) => d.feed_pops(list, p),
             (Decoder::Can(d), Samples::Pops(p)) => d.feed_pops(list, p),
             (Decoder::Lin(d), Samples::Pops(p)) => d.feed_pops(list, p),
-            (Decoder::Dmx(d), Samples::Pops(p)) => d.feed_pops(list, p),
-            (Decoder::OneWire(d), Samples::Pops(p)) => d.feed_pops(list, p),
-            (Decoder::Nec(d), Samples::Pops(p)) => d.feed_pops(list, p),
-            (Decoder::Modbus(d), Samples::Pops(p)) => d.feed_pops(list, p),
             (Decoder::I2c(d), Samples::Pairs(p)) => d.feed_pairs(list, p),
             (Decoder::Spi(d), Samples::Pairs(p)) => d.feed_pairs(list, p),
+            (d, Samples::Pops(p)) => d.feed_cold(list, p),
             _ => {}
         }
     }

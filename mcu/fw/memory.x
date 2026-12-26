@@ -97,11 +97,11 @@ SECTIONS
     *(.rodata.*2ui10dmm_screen*);
     /* FFT peak table (Peaks item On), tone and Bode results (once per sweep point) */
     *(.text.*10scope_core9fft_peaks* .text.*10scope_core4tone* .text.*10scope_core4bode*);
-    /* the decoders of DMX512, 1-Wire, NEC and Modbus RTU, entered only while one is selected, and
-       the event list (List On). HYPOTHESIS: the slow fetch costs a few us per decode pass; the pass
+    /* the parts of the 1-Wire, NEC and Modbus RTU decoders outside `Decoder::feed_cold`, entered
+       only while one is selected, and the event list (List On). HYPOTHESIS: the slow fetch costs
+       a few us per decode pass; the pass
        time in the DECODE? reply would prove it */
-    *(.text.*_10scope_core6decode3dmx* .text.*_10scope_core6decode7onewire*
-      .text.*_10scope_core6decode3nec* .text.*_10scope_core6decode6modbus*
+    *(.text.*_10scope_core6decode7onewire* .text.*_10scope_core6decode6modbus*
       .text.*_10scope_core6decode5edges*);
     *(.text.*2ui10event_list* .text.*10scope_core6decode5table*);
     *(.rodata.*2ui10event_list* .rodata.*10scope_core6decode5table*);
