@@ -169,7 +169,7 @@ impl Store {
             }
         }
         if let Some(o) = out {
-            // A value that the newest valid record stored as none (console SCAL CLEAR) does not
+            // A value that the newest valid record stored as none (a cleared correction) does not
             // come back from the block of an older copy; a block that is torn or missing there (a
             // power cut during the write) still does. Without a valid record (another VERSION,
             // damage) the newest copy with the block wins.

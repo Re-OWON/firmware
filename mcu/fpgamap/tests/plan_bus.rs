@@ -1,6 +1,6 @@
 //! What each kind of take plan does on the FPGA bus: the register writes and the points popped between them, in order.
 //! `PLANS` holds the recorded sequences as a CRC per kind, so a change of the plan's types that moves one write or one
-//! pop fails here. A wanted change of the read-out changes the table with it.
+//! pop fails here, as does a moved compute step. A wanted change of the read-out changes the table.
 use fpga_model::RegFile;
 use fpgamap::take::write_step;
 use scope_core::acq::{Acq, Depth};
@@ -37,7 +37,9 @@ struct Traffic {
 
 impl Traffic {
     /// Runs `plan` to its end; `part` is the written part of its record, known at the first READY.
-    fn run(&mut self, mut plan: Plan, acq: &Acq, part: Partial) {
+    /// Returns the number of its Pops of no points.
+    fn run(&mut self, mut plan: Plan, acq: &Acq, part: Partial) -> u32 {
+        let mut empty = 0;
         let (mut bus, readout) = (RegFile::default(), ReadOut::new());
         let mut claim = readout.claim(Holder::TakeRun).expect("a free read-out");
         let mut placed = false;
@@ -53,7 +55,7 @@ impl Traffic {
                 Step::Done => {
                     self.plans += 1;
                     self.crc = crc32(self.crc, b"done");
-                    return;
+                    return empty;
                 }
                 Step::WaitReady if !placed => {
                     plan.set_partial(acq, part);
@@ -65,6 +67,12 @@ impl Traffic {
                     self.crc = crc32(self.crc, &[b'p', channels(lanes)]);
                     self.crc = crc32(self.crc, &first.to_le_bytes());
                     self.crc = crc32(self.crc, &count.to_le_bytes());
+                }
+                Step::Pop { .. } => empty += 1,
+                // no bus traffic, but its place among the pops and takes is the plan
+                // (a deferred plan runs the same steps in another order)
+                Step::Compute { read, step } => {
+                    self.crc = crc32(self.crc, &[b'c', read, step as u8]);
                 }
                 _ => {}
             }
@@ -80,10 +88,19 @@ impl Traffic {
             let acq = Setup { depth, ..Setup::default() }.acq();
             let n = acq.depth.samples();
             let cut =
-                |lo, hi| Partial::Cut { samples: Samples::within(lo, hi, n), triggered: true };
-            let parts =
-                [Partial::Whole, cut(0, n as i32 - 1), cut(100, n as i32), cut(0, 3000), cut(0, 0)];
+                |lo, hi, triggered| Partial::Cut { samples: Samples::within(lo, hi, n), triggered };
+            // a record cut by a stop before its trigger (not triggered) is read from its end
+            let parts = [
+                Partial::Whole,
+                cut(0, n as i32 - 1, true),
+                cut(100, n as i32, true),
+                cut(0, 3000, true),
+                cut(0, 0, true),
+                cut(100, 2000, false),
+            ];
             for ch_on in [[true, true], [true, false], [false, true], [false, false]] {
+                // the record's own channels: a SINGLE record has its own window format
+                let acq = Acq { ch_on, ..acq };
                 for mode in [Mode::Pass, Mode::Zip(8), Mode::Interp(10)] {
                     let display = Window::new(mode, 200, 300);
                     for part in parts {
@@ -189,25 +206,49 @@ fn every_plan_kind_keeps_its_bus_traffic() {
 
 /// (kind, plans run, registers written, points popped, CRC of the sequence).
 const PLANS: [(&str, u32, u32, u64, u32); 21] = [
-    ("display", 720, 2700, 868050, 0xB31AC557),
-    ("measure", 720, 5076, 14652324, 0x417940A1),
-    ("measure math", 720, 3492, 5462808, 0x51F8F4D7),
-    ("measure math and due channels", 2880, 19512, 54014538, 0xC010BB9B),
-    ("measure, arena busy", 1440, 10008, 21993684, 0xF8AEF92D),
-    ("decode", 4320, 21960, 17146050, 0xA697CF3D),
-    ("decode, measure", 4320, 36216, 99851694, 0xD0508C4B),
-    ("decode, measure math", 4320, 26712, 44714598, 0xB4FE02D5),
-    ("fft 8K", 600, 4320, 3667860, 0xC020C243),
-    ("fft 8K, measure", 600, 7968, 26088768, 0xA596C3B9),
-    ("fft 8K, measure math", 600, 6528, 17159724, 0xC63C32C8),
-    ("fft 8K, measure thinned", 2400, 28272, 74299656, 0xB6F6E123),
-    ("fft 8K, measure math thinned", 2400, 29472, 75505176, 0xC3F8BE2F),
-    ("fft 8K deferred", 2400, 28272, 74299656, 0xB6F6E123),
-    ("fft 16K", 450, 4170, 8587695, 0xD9F8FBE3),
-    ("fft 16K, measure", 450, 6954, 29360091, 0xD4C918F8),
-    ("fft 16K, measure math", 450, 5850, 21090453, 0xC05DB738),
-    ("fft 16K, measure thinned", 1800, 25176, 90128982, 0x8BC5ACCE),
-    ("fft 16K, measure math thinned", 1800, 26136, 91646022, 0x4F74F927),
-    ("fft 16K deferred", 1800, 25176, 90128982, 0x8BC5ACCE),
-    ("fft and decode", 3600, 56256, 177317922, 0xB1D043B3),
+    ("display", 864, 3240, 1041660, 0x83E77F12),
+    ("measure", 864, 6048, 15031134, 0xA47E3B30),
+    ("measure math", 864, 4176, 5704818, 0x358C624D),
+    ("measure math and due channels", 3456, 23256, 55461378, 0x69A6E1BD),
+    ("measure, arena busy", 1728, 12240, 22888104, 0xC8CC5A5E),
+    ("decode", 5184, 26640, 18871710, 0xB93F8A4A),
+    ("decode, measure", 5184, 43488, 102808554, 0x1F17F2C4),
+    ("decode, measure math", 5184, 32256, 46850658, 0xA52AA667),
+    ("fft 8K", 720, 4920, 3860760, 0x8F7DDD9B),
+    ("fft 8K, measure", 720, 9528, 26737668, 0xAE2DA3FB),
+    ("fft 8K, measure math", 720, 7704, 17626224, 0xF737D917),
+    ("fft 8K, measure thinned", 2880, 34512, 76895256, 0x514BF57A),
+    ("fft 8K, measure math thinned", 2880, 36672, 78556776, 0xAA3513D0),
+    ("fft 8K deferred", 2880, 34512, 76895256, 0xEDC07FA1),
+    ("fft 16K", 540, 4620, 8732370, 0xE4D065C2),
+    ("fft 16K, measure", 540, 8124, 29846766, 0xBF4934BF),
+    ("fft 16K, measure math", 540, 6732, 21440328, 0x1AD46660),
+    ("fft 16K, measure thinned", 2160, 29856, 92075682, 0x5CCC4EEA),
+    ("fft 16K, measure math thinned", 2160, 31536, 93934722, 0x3F5A957A),
+    ("fft 16K deferred", 2160, 29856, 92075682, 0x3A6A161C),
+    ("fft and decode", 4320, 67728, 182214522, 0xB323B460),
 ];
+
+/// The Pops of no points (a decode read of a record with no written sample) are in the plans: the
+/// bus traffic above leaves them out, so this is the one place that sees them.
+#[test]
+fn a_decode_of_an_empty_record_pops_no_points() {
+    let acq = Setup::default().acq();
+    let n = acq.depth.samples();
+    let configs = decodes(NONE);
+    let run = |part| {
+        let mut t = Traffic::default();
+        let empty: u32 = configs
+            .iter()
+            .map(|&c| {
+                t.run(Plan::new(Config { depth: n, ch_on: [true, true], ..c }).unwrap(), &acq, part)
+            })
+            .sum();
+        (empty, t.points)
+    };
+    // no sample written: one Pop of no points per decode read (3 lanes, running and held)
+    let none = Samples::within(0, 0, n);
+    assert_eq!(run(Partial::Cut { samples: none, triggered: true }), (6, 0));
+    // a whole record: the decode reads its points
+    assert_eq!(run(Partial::Whole), (0, 23_700));
+}

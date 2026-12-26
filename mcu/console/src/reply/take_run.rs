@@ -30,13 +30,6 @@ pub fn loop_set(on: bool) -> impl ReplyText {
     })
 }
 
-/// `SHADOW <name> <value>`: a take-run scheduling setting (DEFER, SPREAD, CHAIN).
-pub fn setting(name: &str, value: u32) -> impl ReplyText + '_ {
-    line(move |out| {
-        let _ = write!(out, "SHADOW {name} {value}");
-    })
-}
-
 /// The counters of `SHADOW LOOP?` (app::take_loop::LoopRunner + the sweep time).
 pub struct LoopStatus<'a> {
     pub on: bool,
@@ -242,9 +235,7 @@ mod tests {
     extern crate std;
 
     #[test]
-    fn setting_and_loop_status_texts() {
-        assert_eq!(text(setting("DEFER", 1)), "SHADOW DEFER 1\r\n");
-        assert_eq!(text(setting("SPREAD", u32::MAX)), "SHADOW SPREAD 4294967295\r\n");
+    fn loop_status_texts() {
         let s = LoopStatus {
             on: true,
             runs: 10,

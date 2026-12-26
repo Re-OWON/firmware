@@ -95,11 +95,23 @@ fn upload_all_sweeps_every_band_in_contract_order() {
             );
         }
     }
-    // wrap 19199 -> 0
+    // wrap 19199 -> 0: the mock models the FPGA's pointer wrap (the other tests rest on it); the
+    // last band goes out through the driver's own upload_band, and the word written after it lands
+    // at word 0
     (&mut &m).write_raw(OVERLAY_PTR, (FRAME_WORDS - 1) as u16);
     (&mut &m).write_raw(OVERLAY_DATA, 0x1234);
     (&mut &m).write_raw(OVERLAY_DATA, 0x5678);
     assert_eq!((m.borrow().overlay[FRAME_WORDS - 1], m.borrow().overlay[0]), (0x1234, 0x5678));
+    band.begin(ui::BANDS - 1);
+    ui::main_screen::reference(&mut band);
+    assert_eq!(upload_band(&mut &m, &*band), BAND_WORDS);
+    assert_eq!(m.borrow().overlay[FRAME_WORDS - 1], band.words().last().unwrap());
+    (&mut &m).write_raw(OVERLAY_DATA, 0x4321);
+    assert_eq!(
+        m.borrow().overlay[0],
+        0x4321,
+        "the word after the last band's last word lands at 0"
+    );
 }
 
 #[test]
@@ -107,10 +119,13 @@ fn palette_and_backlight_registers() {
     let m = mock(&Image::new());
     write_palette(&mut &m);
     for (i, &c) in UI_PALETTE.iter().enumerate() {
-        assert_eq!(m.borrow().written().or(PALETTE_0 + i as u8, 0), c);
+        // `.get`: a palette entry that is 0 must still have been written
+        assert_eq!(m.borrow().written().get(PALETTE_0 + i as u8), Some(c), "palette entry {i}");
     }
-    assert_eq!(set_backlight(&mut &m, 5000), BACKLIGHT_MAX);
-    assert_eq!(m.borrow().written().or(BACKLIGHT, 0), BACKLIGHT_MAX);
+    // the literal top of the backlight register, not the code's own constant
+    assert_eq!(BACKLIGHT_MAX, 1000);
+    assert_eq!(set_backlight(&mut &m, 5000), 1000);
+    assert_eq!(m.borrow().written().get(BACKLIGHT), Some(1000));
 }
 
 #[test]
@@ -125,6 +140,36 @@ fn capture_compare_clean_composite_matches_every_overlay_pixel() {
         // One per window, and one per 64 pixels: the firmware serves USB in it during the seconds of a compare.
         assert_eq!(kicks, 40 + PIXELS as u32 / 64, "{name}");
     }
+}
+
+/// The composite is built from the words the upload wrote, not from the expected picture: a band
+/// the upload dropped or a wrong word shows as mismatched pixels of the compare.
+#[test]
+fn capture_compare_sees_what_the_upload_wrote() {
+    let mut band = Box::new(Frame::new());
+    let mut tampered = 0;
+    for (name, draw) in screens::ALL {
+        let m = mock(&Image::new());
+        assert_eq!(upload_all(&mut &m, &mut *band, &mut |b| draw(b)), FRAME_WORDS, "{name}");
+        let composite = composite_of_overlay(&m.borrow().overlay);
+        m.borrow_mut().composite = composite.clone();
+        let (r, _) = shot(&m, draw);
+        assert_eq!((r.mismatched, r.complete), (0, true), "{name}: the upload shows the picture");
+        // one wrong word (4 pixels, none of them key) of the overlay: the compare counts them
+        let mut bad = m.borrow().overlay.clone();
+        let Some(at) = bad.iter().position(|&w| (0..4).all(|k| (w >> (4 * k)) & 0xF >= 2)) else {
+            continue; // a screen of FPGA layers: no such word
+        };
+        tampered += 1;
+        bad[at] ^= 0x1111;
+        let differing = 4;
+        m.borrow_mut().composite = composite_of_overlay(&bad);
+        m.borrow_mut().start = None;
+        m.borrow_mut().filled = false;
+        let (r, _) = shot(&m, draw);
+        assert_eq!(r.mismatched, differing, "{name}: the wrong word is counted");
+    }
+    assert!(tampered >= 3, "{tampered} screens have a word of drawn pixels");
 }
 
 #[test]
@@ -227,6 +272,25 @@ fn composed_picture_with_ref() {
         }
     }
     assert!(ref_pixels > 2000, "the REF trace is visible ({ref_pixels} pixels)");
+    // positions by literal coordinates (plot column c is screen x = 11 + c; trace y t is screen row
+    // 119 - t), from the span words r1[c] built above: c 100 = trace 40..=60, c 150 = -30..=-10, c
+    // 299 = -1..=19; none of them overlaps the CH1 span of the same column (c % 90 - 3 ..= c % 90),
+    // which would hide the REF colour
+    let key = ui::Code::KEY.value();
+    for (x, rows) in [(111usize, 59..=79usize), (161, 129..=149), (310, 100..=120)] {
+        for y in 19..=219usize {
+            assert_eq!(
+                with.pixel(key, x, y) == REF_COLOUR,
+                rows.contains(&y),
+                "REF column x {x} row {y}"
+            );
+        }
+    }
+    // outside the plot columns the REF words are not read: x 10 and x 311 show no REF colour
+    for y in 19..=219usize {
+        assert_ne!(with.pixel(key, 10, y), REF_COLOUR);
+        assert_ne!(with.pixel(key, 311, y), REF_COLOUR);
+    }
 }
 
 /// 8.x-REF the REF info lines (0, 1 and 4 shown slots, the empty-slot text): upper left in the plot, REF colour,
@@ -326,6 +390,9 @@ fn shot_bmp_header_and_every_pixel_bottom_up() {
     let u32_at = |o: usize| u32::from_le_bytes(file[o..o + 4].try_into().unwrap());
     assert_eq!(&file[..2], b"BM");
     assert_eq!((u32_at(2), u32_at(10), u32_at(14)), (FILE_BYTES, HEADER_BYTES as u32, 40));
+    // literals: 14 file header + 40 info header + 12 channel masks = 66; 66 + 320 x 240 x 2 =
+    // 153666 B
+    assert_eq!((FILE_BYTES, HEADER_BYTES), (153_666, 66));
     assert_eq!((u32_at(18), u32_at(22), u32_at(30)), (WIDTH as u32, HEIGHT as u32, 3));
     assert_eq!(u16::from_le_bytes([file[28], file[29]]), 16);
     assert_eq!((u32_at(54), u32_at(58), u32_at(62)), (0xF800, 0x07E0, 0x001F));
@@ -348,7 +415,7 @@ fn shot_bmp_header_and_every_pixel_bottom_up() {
 }
 
 #[test]
-fn shot_never_ready_fails_on_the_first_cluster_and_releases_shot_enable() {
+fn shot_never_ready_fails_on_the_first_cluster() {
     let f = main_frame();
     let m = mock(&f);
     m.borrow_mut().never_ready = true;
@@ -472,9 +539,11 @@ fn progress_selfcal_done_failed_cancelled() {
     assert!(cancelled.len() > 1 && *cancelled.last().unwrap() < 100, "{cancelled:?}");
 }
 
-/// CSV save as fw csv_io (CsvIo::percent) steps it: 0 while the record is taken and the file opened, then file
-/// bytes written / file bytes per written cluster (one per pass), hidden at the end ('Saved', or 'Busy' / 'Error'
-/// at cluster `stop_at`). The file = a full display window (WIN_MAX rows).
+/// The bar for a CSV save stepped as files::csv::CsvIo::percent steps it (that function has its own
+/// tests in the files crate, which ui does not depend on; this test replays the sequence into the
+/// bar): 0 while the record is taken and the file opened, then file bytes written / file bytes per
+/// written cluster (one per pass), hidden at the end ('Saved', or 'Busy' / 'Error' at cluster
+/// `stop_at`). The file = a full display window (WIN_MAX rows).
 #[test]
 fn progress_csv_done_and_stopped() {
     const SECTOR: u32 = 4096;
@@ -519,7 +588,7 @@ fn collect_stream(text: &[u8]) -> Box<dump_collect::shot::Collector> {
 }
 
 /// The stream of a numbered composite (every pixel its own colour: worst case, every run 1) and of the composed
-/// main screen decodes to the read-back pixels; 0x65 = 1 first, 0 at the end; one kick per window (+ the settle).
+/// main screen decodes to the read-back pixels; one kick per window (+ the settle).
 #[test]
 fn shot_stream_round_trip() {
     use dump_collect::shot::*;
@@ -621,9 +690,11 @@ fn shot_stream_end_abort_and_sum() {
     assert_eq!(collect_stream(&text[..start]).verdict(), Err(Error::NoEnd));
 }
 
-/// Every early end releases 0x65: the host stops taking bytes (row in flight), 0x64 never ready.
+/// Every early end names its row and reason: the host stops taking bytes (row in flight), 0x64
+/// never ready. (No enable register is written by the stream: the readback has SHOT_STROBE,
+/// SHOT_ADDR, SHOT_READY and SHOT_FIFO only.)
 #[test]
-fn shot_stream_aborts_release_shot_enable() {
+fn shot_stream_aborts_end_with_row_and_reason() {
     use fpgamap::glass::shot_stream::Abort;
     let f = main_frame();
     let m = mock(&f);

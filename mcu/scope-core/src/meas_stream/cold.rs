@@ -4,7 +4,9 @@ use super::*;
 
 impl Fit {
     /// The crossing relative to k0 (1/256 steps) of the least-squares line through the episode's
-    /// samples, in i128 (k, n <= 2^20: sxx <= 2^60); None with a slope of the wrong sign. A
+    /// samples, in i128 (n < 2^16, `LevelHistogram::MAX_N`: a < 2^60 and the quotient below
+    /// stays inside i64 for any b >= 1, level within 2^9 of the mean); None with a slope of the
+    /// wrong sign. A
     /// function of its own: the long episodes only (slow slopes), off `close`'s straight line.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline(never)]

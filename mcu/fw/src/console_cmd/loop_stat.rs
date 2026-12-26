@@ -43,7 +43,7 @@ fn loop_status_reply(out: &mut Line, ui: &UiState, diag: &DiagState) {
     }));
 }
 
-/// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / STAGES? / READY? / BINS? / SWEEP? / BANDS?, LOOP CLEAR).
+/// Console lines of the main-loop pass statistics (LOOP?, LOOP STEPS? / NS? / SUMS? / READY? / BINS? / SWEEP? / BANDS?, LOOP CLEAR).
 #[inline(never)]
 pub(super) fn console_loop(
     out: &mut Line,
@@ -61,7 +61,6 @@ pub(super) fn console_loop(
             let per_ms = u64::from(clock::CYCLES_PER_MS);
             out.say(reply::sums(&diag.steps.step_sum_us, rd / per_ms, cons / per_ms));
         }
-        LoopCmd::Stages => out.say(reply::stages(&diag.stages.us_n(clock::CYCLES_PER_MS / 1000))),
         LoopCmd::Bins => out.say(reply::numbers("BINS", &diag.loop_stat.bins)),
         LoopCmd::Sweep => {
             let t = ui.sweep.stats().max_band_text;

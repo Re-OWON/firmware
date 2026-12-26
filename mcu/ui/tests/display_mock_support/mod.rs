@@ -135,6 +135,16 @@ pub fn key_pixels(f: &Image) -> u32 {
     (0..PIXELS).filter(|p| code_rgb565(f.get(p % WIDTH, p / WIDTH)).is_none()).count() as u32
 }
 
+/// The composite the FPGA shows once `overlay` is uploaded: each word holds four pixels, lowest
+/// nibble first (the order of `Image::words`); the key shows the FPGA layers.
+pub fn composite_of_overlay(overlay: &[u16]) -> Vec<u16> {
+    overlay
+        .iter()
+        .flat_map(|&w| (0..4).map(move |k| ui::Code::new(((w >> (4 * k)) & 0xF) as u8)))
+        .map(|c| code_rgb565(c).unwrap_or(FPGA_LAYER))
+        .collect()
+}
+
 /// The mock's clock as the read-back's waiter: a wait advances its time, the kicks are counted.
 pub struct MockTime<'a> {
     pub mock: &'a Mock,

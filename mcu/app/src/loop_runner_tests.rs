@@ -759,7 +759,8 @@ fn step_mean_past_u32_sum() {
     s.step_n[9] = 4_000_000;
     s.record(StepTag::Timing, 1_000);
     assert_eq!(s.step_sum_us[9], u64::from(u32::MAX) + 1_000);
-    assert_eq!(s.mean_us(9), ((u64::from(u32::MAX) + 1_000) / 4_000_001) as u32);
+    // 4_294_968_295 us over 4_000_001 steps; a mean of the wrapped u32 sum would be 0
+    assert_eq!(s.mean_us(9), 1_073);
 }
 
 /// APP-62: after 2^32 steps of one kind the count stops with its sum (the mean stays)
@@ -1047,6 +1048,8 @@ fn k16_loop_time_model_measure_thinning() {
     std::println!(
         "K16 model: before {before} us/run (gap {before_gap} ms), after {after} us/run (gap {after_gap} ms)"
     );
+    // BASE_US is this 116 ms less both measure takes, so this checks that the plan measures both
+    // lanes with the levels on one lane only; the unit sum itself is a log, not a check
     assert_eq!(before, 116_000);
     assert!(before_gap <= 116);
     // both lanes renewed inside 1 s (unit check; model 674 ms); the ms/run of this model (no record period, 3-read

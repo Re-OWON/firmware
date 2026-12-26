@@ -346,7 +346,11 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
 fn retired_settings_keep_their_slots_and_clamp() {
     let mut m = Menu::new();
     m.set_values(&[255; SETTINGS]);
-    for (s, top) in RETIRED {
+    // the old option counts as literals: Refresh = High / Low; MeasureType = the 16 types of the popup
+    let old_top = [(Setting::Refresh, 1u8), (Setting::MeasureType, 15)];
+    assert_eq!(RETIRED.len(), old_top.len());
+    for (s, top) in old_top {
+        assert!(RETIRED.contains(&(s, top)), "{s:?}");
         assert_eq!(m.values()[s as usize], top);
     }
 }
@@ -1135,9 +1139,10 @@ fn third_upgrade_press_within_the_confirm_window_leaves_it_armed() {
     assert_eq!(press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS - 1), (Event::Ignored, None));
     assert_eq!((fx.arm_calls, fx.disarm_calls, fx.flag), (1, 0, true), "still armed, one write");
     assert_eq!(m.upgrade(), UpgradeState::Armed);
-    // the window runs from the arming press: a press after it disarms
+    // the window runs from the arming press, not from the ignored bounce (11 ms before): a press
+    // after it disarms
     assert_eq!(
-        press_fx(&mut m, &mut fx, Key::F3, t + 2 * CONFIRM_MIN_MS - 1),
+        press_fx(&mut m, &mut fx, Key::F3, t + CONFIRM_MIN_MS + 10),
         (Event::Do(Act::UpgradeDisarm), Some(UpgradeResult::Disarmed))
     );
 }
@@ -1463,6 +1468,30 @@ fn shown_items(
     items
 }
 
+/// A press on a packed field other than Fft / Show: it answers and changes the user settings.
+/// Segment / Segments act on the held record (their own tests): the answer only. Returns whether
+/// the field counts as a changed setting.
+fn check_packed_field(
+    title: &str,
+    item: Field,
+    ev: Event,
+    user: &UserSettings,
+    before: &UserSettings,
+) -> bool {
+    match item {
+        Field::Segment => false,
+        Field::Segments => {
+            assert_eq!(ev, Event::Do(Act::Segments));
+            false
+        }
+        _ => {
+            assert_ne!(ev, Event::Ignored, "'{title}' {item:?} answers nothing");
+            assert_ne!(user, before, "'{title}' {item:?} changes nothing");
+            true
+        }
+    }
+}
+
 /// Every shown item has a fw reader and changes a console-readable setting. Walks the shown pages of the whole
 /// tree (every top menu, sub-menu and page) in each visible-if state (Cursor Type None / set, File Type Wave / Image, Trigger Mode Edge / Slope),
 /// presses each Choice / Radio and checks (a) the press reports `Event::Set`, (b) `Menu::values()` (the array the fw
@@ -1506,6 +1535,7 @@ fn every_shown_item_changes_a_console_readable_setting() {
             }
             t += 1000;
             let before = m.values();
+            let user_before = m.user;
             let ev = m.key(f[slot], t);
             match item {
                 Item::Choice { setting, options, title } => {
@@ -1528,13 +1558,11 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     checked += 1;
                 }
                 Item::Checklist { .. } => {
-                    // The press opens the list popup (no value change); the first check then changes Measure On
                     assert_eq!(ev, Event::Redraw);
                     assert!(m.list_open());
                     checked += 1;
                 }
                 Item::Field { title, item: Field::Fft(item), .. } => {
-                    // The FFT view, not a Setting: the press changes the item's field
                     assert_ne!(
                         item.option_of(&view(&m)),
                         item.option_of(&scope_core::fft::Fft::DEFAULT),
@@ -1544,10 +1572,13 @@ fn every_shown_item_changes_a_console_readable_setting() {
                     checked += 1;
                 }
                 Item::Field { item: Field::Show, .. } => {
-                    // Off -> On sets MeasureOn
                     assert_eq!(ev, Event::Set(Setting::MeasureOn, 1));
                     shown.push(Setting::MeasureOn);
                     checked += 1;
+                }
+                Item::Field { title, item, .. } => {
+                    checked +=
+                        u32::from(check_packed_field(title, item, ev, &m.user, &user_before));
                 }
                 Item::Action { act, .. } => {
                     assert!(act_has_fw_handler(act), "{act:?} has no fw handler");
@@ -1681,9 +1712,17 @@ fn confirm_panel_other_key_cancels_and_acts() {
         // another soft key cancels and then acts as that key
         let mut m = armed();
         // (page 2 of System: F1 = Factory arms its own prompt, F3 is empty)
+        // System page 1: F1 opens Display; page 2 with the table differing: F3 = Restore asks its
+        // own prompt
+        m.user.set_table_restore(true);
         let other = if name == "Self-cal" { Key::F3 } else { Key::F1 };
-        assert_ne!(m.key(other, 1_000), Event::Do(Act::DefaultSetting), "{name}");
-        assert!(!panel_shown(&m), "{name}: another F key closes the panel");
+        assert_eq!(m.key(other, 1_000), Event::Redraw, "{name}");
+        if name == "Self-cal" {
+            assert_eq!(m.confirm_slot(), Some(2), "{name}: Restore is armed");
+        } else {
+            assert!(overlay_is(&m, &SYSTEM_DISPLAY), "{name}: F1 opens Display");
+            assert!(!panel_shown(&m), "{name}: another F key closes the panel");
+        }
     }
     // a top key opens its menu (it cancels, then acts)
     let mut m = armed_default();
@@ -1798,15 +1837,21 @@ fn d2_system_system_is_one_page_without_next() {
 #[test]
 fn the_unsafe_drive_item_needs_the_second_press() {
     let mut m = Menu::new();
-    m.key(Key::System, 0);
-    m.key(Key::F2, 10);
-    assert_eq!(m.key(Key::F4, 20), Event::Redraw, "the first press only asks");
+    let mut fx = CountingFx::new(Ok(()));
+    press_fx(&mut m, &mut fx, Key::System, 0);
+    press_fx(&mut m, &mut fx, Key::F2, 10);
     assert_eq!(
-        m.key(Key::F4, 20 + CONFIRM_MIN_MS),
-        Event::Do(Act::Unsafe),
+        press_fx(&mut m, &mut fx, Key::F4, 20),
+        (Event::Redraw, None),
+        "the first press asks"
+    );
+    assert_eq!(
+        press_fx(&mut m, &mut fx, Key::F4, 20 + CONFIRM_MIN_MS),
+        (Event::Do(Act::Unsafe), None),
         "the second press carries it out"
     );
-    assert!(!Act::Unsafe.writes_drive());
+    // the menu step writes no flag and opens no page itself: the fw does the restart
+    assert_eq!((fx.arm_calls, fx.disarm_calls, fx.about_calls, fx.flag), (0, 0, 0, false));
 }
 
 /// On the DMM / GEN screens any other key cancels the confirm prompt too (as on the scope screen)
@@ -2001,9 +2046,6 @@ fn type_list_popup_draws_checks() {
     assert_eq!(at(165, row0 + 24 + 2 + 3), ink, "Amp: square frame in the entry ink");
 }
 
-/// CH page 2 F3 = Invert Off / On per channel (runtime only): each press toggles that channel's bit and
-/// re-applies the menu (a no-change Set); the user Setup's channel takes it (put_choices -> fe::front_end); the saved
-/// values do not change.
 /// CH1, F4 (page 2), F2 sets Math = A+B and the reply says so (Reapply), not "Set(Ch1Switch, 0)"
 /// (that read as CH1 switched; Ch1Switch 0 = On); Switch is untouched, a second F2 goes to the next Math option.
 #[test]
@@ -2021,6 +2063,9 @@ fn ch1_f4_f2_sets_math_and_replies_reapply_not_a_channel_switch() {
     assert_eq!(scope_core::chan_math::MATH_OPTIONS[m.user.math() as usize], "A-B");
 }
 
+/// CH page 2 F3 = Invert Off / On per channel (runtime only): each press toggles that channel's bit and
+/// re-applies the menu (a no-change Set); the user Setup's channel takes it (`put_choices` sets
+/// `Setup.ch[i].invert`, which the front end reads); the saved values do not change.
 #[test]
 fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
     let mut m = Menu::new();
@@ -2053,10 +2098,13 @@ fn hor_page2_hold_steps_the_mode() {
     m.key(Key::F4, 0);
     assert_eq!(m.current().unwrap().1, 1, "HOR page 2");
     assert_eq!(m.user.hold(), 0, "Normal at power-on");
+    let names = ["Normal", "Average", "Envelope", "Persist", "Mask"];
     for want in [1u8, 2, 3, 4, 0] {
         assert_eq!(m.key(Key::F3, 0), Event::Redraw);
         assert_eq!(m.user.hold(), want);
-        assert_eq!(scope_core::hold::HoldMode::of(want) as u8, want);
+        // the slot's own list and the option it shows
+        let (_, shown, entries) = bar_view(&m).peek_shown().expect("the peek list");
+        assert_eq!((shown, entries[shown as usize]), (want, names[want as usize]));
     }
     m.key(Key::F3, 0);
     assert_eq!(scope_core::hold::HOLD_OPTIONS[m.user.hold() as usize], "Average");
@@ -2606,13 +2654,15 @@ fn the_shown_serial_trigger_digits_are_the_id_the_trigger_matches() {
     use scope_core::decode::uart::Bits;
     use scope_core::serial_rows::serial_rows;
     let mut wrong = std::vec::Vec::new();
-    for (p, bits, digits) in [
-        (Protocol::Can, Bits::Eight, 3),
-        (Protocol::I2c, Bits::Eight, 2),
-        (Protocol::Lin, Bits::Eight, 2),
-        (Protocol::Uart, Bits::Eight, 2),
-        (Protocol::Uart, Bits::Seven, 2),
-        (Protocol::Spi, Bits::Eight, 2),
+    // `top` = the largest value the protocol's ID can hold (a literal): every value up to it is
+    // kept as set
+    for (p, bits, digits, top) in [
+        (Protocol::Can, Bits::Eight, 3, 0x7FFu32),
+        (Protocol::I2c, Bits::Eight, 2, 0x7F),
+        (Protocol::Lin, Bits::Eight, 2, 0x3F),
+        (Protocol::Uart, Bits::Eight, 2, 0xFF),
+        (Protocol::Uart, Bits::Seven, 2, 0x7F),
+        (Protocol::Spi, Bits::Eight, 2, 0xFF),
     ] {
         let mut m = Menu::new();
         m.set(TriggerType, 6);
@@ -2639,7 +2689,10 @@ fn the_shown_serial_trigger_digits_are_the_id_the_trigger_matches() {
                 let id = c.trig_qual.serial_value().id;
                 // the ID whose rows the trigger programs (LIN: 6 ID bits, UART 7 bits: 7)
                 let matched = (0..all.len()).find(|&n| all[n] == rows(id)).unwrap() as u32;
-                (shown != matched).then_some((shown, matched))
+                // a value inside the ID's range is shown as it was set (a clamp that clears digits
+                // fails here)
+                let kept = n > top || shown == n;
+                (shown != matched || !kept).then_some((shown, matched))
             })
             .collect();
         if let Some(&(shown, matched)) = differ.first() {
@@ -2854,10 +2907,7 @@ fn system_overlay_opens_acts_and_closes() {
         assert_eq!(m.overlay_key(Key::System, 10, gen_screen), Event::Redraw);
         assert!(overlay_is(&m, &SYSTEM));
         assert_eq!(m.overlay_key(Key::F1, 20, gen_screen), Event::Redraw, "F1 = Display submenu");
-        assert!(
-            overlay_is(&m, &SYSTEM_DISPLAY)
-                || matches!(m.current(), Some((d, _)) if core::ptr::eq(d, &raw const SYSTEM_DISPLAY))
-        );
+        assert!(overlay_is(&m, &SYSTEM_DISPLAY), "the Display submenu, page 1");
         let before = m.user.get(Setting::Brightness);
         assert!(
             matches!(m.overlay_key(Key::F1, 30, gen_screen), Event::Set(Setting::Brightness, _)),
@@ -3286,13 +3336,17 @@ fn peek_opens_steps_and_expires() {
     // FileNumber has a peek (entries = the file names)
     let mut m = Menu::new();
     m.key(Key::Save, 0);
-    let page = shown_page_for(m.current().unwrap().0, 0, &m.user);
-    if let Some(slot) =
-        page.iter().position(|i| matches!(i, Item::Choice { setting: Setting::FileNumber, .. }))
-    {
-        m.key([Key::F1, Key::F2, Key::F3, Key::F4][slot], 10);
-        assert_eq!(m.peek_slot(), Some(slot as u8));
-    }
+    m.key(Key::F3, 5); // File
+    let page = shown_page_for(&SAVE_FILE, 0, &m.user);
+    let slot = page
+        .iter()
+        .position(|i| matches!(i, Item::Choice { setting: Setting::FileNumber, .. }))
+        .expect("the File page shows the File no. item");
+    assert!(overlay_is(&m, &SAVE_FILE), "the File page is open");
+    assert!(matches!(m.key([Key::F1, Key::F2, Key::F3, Key::F4][slot], 10), Event::Set(..)));
+    assert_eq!(m.peek_slot(), Some(slot as u8));
+    let (_, _, entries) = bar_view(&m).peek_shown().expect("the peek list");
+    assert_eq!(entries.len(), 8, "the eight file numbers");
 }
 
 /// Step 4: the peek closes on close(), a TOP key, Return (going up one level in the same press), Next, a
@@ -3811,9 +3865,10 @@ fn measure_bode_menu_items_go_and_stop_swap() {
 
 /// HOR page 3 F3 Low-pass (Setting AcqLowPass): Off, then k 1..4 in the F key's cycle; the option texts follow the channel
 /// count (both on = DUAL corners, else SINGLE); choices().lp = the value and the Setup keeps it in XY and the FFT view;
-/// without the image's acq_lp caps bit every k > 0 is skipped and a stored k becomes Off; saved with the others.
+/// every k is allowed (no image capability gates it); a stored k loads clamped to the options; saved with the
+/// others.
 #[test]
-fn hor_low_pass_choice_texts_cycle_and_caps() {
+fn hor_low_pass_choice_texts_and_cycle() {
     let words = |m: &Menu| match shown_page_for(&HOR, 2, &m.user)[2] {
         Item::Choice { title, setting: Setting::AcqLowPass, options } => (title, options),
         other => panic!("HOR 3/3 F3 is not the Low-pass item: {other:?}"),
@@ -3988,22 +4043,22 @@ fn restore_item_is_in_system_page_2_only_while_the_table_flag_is_set() {
 }
 
 #[test]
-fn restore_item_asks_twice_and_the_page_scan_follows_the_flag() {
+fn restore_item_asks_twice_and_is_an_empty_slot_without_the_flag() {
     let mut m = Menu::new();
     m.user.set_table_restore(true);
     m.key(Key::System, 0);
     m.key(Key::F4, 10); // Next: page 2
     assert_eq!(m.key(Key::F3, 20), Event::Redraw, "the first press only asks");
-    assert_ne!(
+    assert_eq!(
         m.key(Key::F3, 30),
-        Event::Do(Act::Restore),
-        "a second press inside the 0.4 s does not confirm"
+        Event::Ignored,
+        "a second press inside the 0.4 s is a bounce: handed back, the prompt stays"
     );
     assert_eq!(m.key(Key::F3, 30 + CONFIRM_MIN_MS), Event::Do(Act::Restore));
     // the flag off (the state is Equal): F3 is an empty slot again
     m.user.set_table_restore(false);
     assert_eq!(m.key(Key::F3, 1000), Event::Ignored);
-    // page count of System: both pages are reachable with and without the item
+    // the item does not change the page count of System: both pages are reachable without it
     for on in [false, true] {
         let mut u = UserSettings::new();
         u.set_table_restore(on);

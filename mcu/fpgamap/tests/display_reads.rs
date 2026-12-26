@@ -483,6 +483,20 @@ fn check_line(what: &str, lane: &[Span; SPAN_COLS], cross: f64, slope: f64) {
     }
 }
 
+/// The line through the middles of the columns 100 ..= 200 (least squares): the column where it
+/// crosses code 0 and its codes per column. The rounding of the points averages out, so this sees
+/// a shift of the whole trace by one column, which the tolerance of `check_line` (1.5 codes =
+/// several columns on a slope of 0.4) does not.
+fn fitted_line(lane: &[Span; SPAN_COLS]) -> (f64, f64) {
+    let (n, xs): (f64, Vec<f64>) = (101.0, (100..=200).map(f64::from).collect());
+    let ys: Vec<f64> = (100..=200).map(|k| middle(&lane[k])).collect();
+    let (mx, my) = (xs.iter().sum::<f64>() / n, ys.iter().sum::<f64>() / n);
+    let sxy: f64 = xs.iter().zip(&ys).map(|(x, y)| (x - mx) * (y - my)).sum();
+    let sxx: f64 = xs.iter().map(|x| (x - mx) * (x - mx)).sum();
+    let slope = sxy / sxx;
+    (mx - my / slope, slope)
+}
+
 /// The fastest settings of a depth draw an INTERP window; `ratio` columns are one sample.
 fn interp(ch_on: [bool; 2]) -> (Acq, Window, usize) {
     (0..TIMEBASES as u8)
@@ -531,6 +545,21 @@ fn interpolated_window_aligns_both_lanes_to_the_trigger_edge() {
             );
             let cross = if edge.is_some() { 150.0 } else { 150.0 - ratio as f64 / 2.0 };
             for l in 0..2 {
+                // the whole trace is on its column: with the edge within half a column of 150;
+                // without it the nominal skip draws the crossing up to a column after the model's
+                let (at, slope) = fitted_line(&out[l]);
+                let late = at - cross;
+                let ok =
+                    if edge.is_some() { late.abs() <= 0.5 } else { (0.25..=1.25).contains(&late) };
+                assert!(
+                    ok,
+                    "{ratio} {edge:?} {trigger_lane} lane {l}: crossing {at}, model {cross}"
+                );
+                let want = slopes[l] / ratio as f64;
+                assert!(
+                    (slope - want).abs() <= 0.1 * want.abs(),
+                    "lane {l}: {slope} codes per column, model {want}"
+                );
                 check_line(
                     &format!("ratio {ratio}, edge {edge:?} on {trigger_lane}, lane {l}"),
                     &out[l],
@@ -799,13 +828,21 @@ fn math_of_an_interpolated_window_is_aligned_with_its_lanes() {
         Record::new(Fmt::Dual, a.derive().regs.ring_log2(), 99, [&ch[0], &ch[1]], Some((t, 0)));
     let mut align = Align { edge: Some(Edge { level: 0, falling: false }), lane: 0, skip: None };
     let (out, _) = draw_math(&a, Take::held(vec![record], HELD), &win, sum(), 0, &mut align);
-    for (l, slope) in [4.0, 2.0, 6.0].into_iter().enumerate() {
+    for (l, slope0) in [4.0, 2.0, 6.0].into_iter().enumerate() {
         // the sum stays on the screen for 16 samples on each side of the crossing
         let cols = 150 - 50.min(12 * ratio)..=150 + 50.min(12 * ratio);
         for k in cols {
-            let (got, want) = (middle(&out[l][k]), (k as f64 - 150.0) * slope / ratio as f64);
+            let (got, want) = (middle(&out[l][k]), (k as f64 - 150.0) * slope0 / ratio as f64);
             assert!((got - want).abs() <= 2.0, "trace {l}: column {k}: {got} instead of {want}");
         }
+        // and the whole trace on its column: the crossing within half a column of 150
+        let (at, slope) = fitted_line(&out[l]);
+        let want = slope0 / ratio as f64;
+        assert!((at - 150.0).abs() <= 0.5, "trace {l}: crossing at column {at}");
+        assert!(
+            (slope - want).abs() <= 0.1 * want,
+            "trace {l}: {slope} codes per column, model {want}"
+        );
     }
 }
 
@@ -1173,6 +1210,12 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                             vectors,
                             &mut align,
                         );
+                        assert_eq!(
+                            align.skip.is_some(),
+                            edge.is_some(),
+                            "{what}: skip {:?}",
+                            align.skip
+                        );
                         let want = between_samples(&win, t, align.skip, &(0..t + after));
                         if let Some(s) = align.skip {
                             shifts.insert(i32::from(s) - 4 * i32::from(ratio));
@@ -1199,6 +1242,12 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                         0,
                         &mut align,
                     );
+                    assert_eq!(
+                        align.skip.is_some(),
+                        edge.is_some(),
+                        "{what}: skip {:?}",
+                        align.skip
+                    );
                     let want = between_samples(&win, t, align.skip, &(0..t + after));
                     for (l, lane) in out.iter().enumerate() {
                         let got = drawn(&what, lane);
@@ -1214,6 +1263,17 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
     }
     assert!(shifts.len() > 10, "{shifts:?}");
     assert!(bad.is_empty(), "{} faults\n{}", bad.len(), bad.join("\n"));
+}
+
+/// The next eighth of a sample moves the crossing by ratio / 8 columns (to the rounding and a
+/// column of the skip): the place of the case before (`prev`, None after a case not placed) and
+/// the one now.
+fn place_moves_by_an_eighth(prev: &mut Option<i32>, place: i32, ratio: u16, what: &str) {
+    if let Some(before) = prev.replace(place) {
+        let step = (place - before).rem_euclid(i32::from(ratio));
+        let moved = (step - i32::from(ratio) / 8).abs() <= i32::from(ratio) / 16 + 1;
+        assert!(moved, "{what}: the place moved by {step} columns for one eighth of a sample");
+    }
 }
 
 /// ETS with the window over a border of the record: the bins take samples of the record only (a sample of the source
@@ -1240,6 +1300,8 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
         let width = if ratio > scope_core::hold::ETS_WIDE_RATIO { 2 } else { 1 };
         // (samples before the trigger, after it)
         for &(before, after) in cases_of_record {
+            // the place of the last case, if it was placed
+            let mut prev: Option<i32> = None;
             for eighth in -12..=8i32 {
                 // 20 codes per sample, the level crossing `eighth` / 8 samples after the trigger sample
                 let code = |k: i32| {
@@ -1298,8 +1360,10 @@ fn ets_bins_at_the_border(cases_of_record: &[(i32, i32)]) {
                 let report = hold.ets_report();
                 if !phase.ok {
                     assert_eq!(report.fed, 0, "{what}: not fed");
+                    prev = None;
                     continue;
                 }
+                place_moves_by_an_eighth(&mut prev, i32::from(phase.place), ratio, &what);
                 cases += 1;
                 assert_eq!(report.fed, 1, "{what}: fed once");
                 let mut want = std::collections::BTreeSet::new();

@@ -614,10 +614,7 @@ mod tests {
             }
         }
         // every format the table names is reached (K64 SINGLE only; K32 DUAL / PEAK deep)
-        assert!(
-            seen[0] == [true; 3] && seen[1] == [true; 3] && seen[4] == [true; 3] && seen[5][1],
-            "{seen:?}"
-        );
+        assert!(seen[..5] == [[true; 3]; 5] && seen[5][1], "{seen:?}");
         // roll: one scan record whatever the choice; deep: the choice is inert
         let roll = Setup {
             tb: acq::ROLL_FROM_TB,

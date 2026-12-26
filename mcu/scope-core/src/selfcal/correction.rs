@@ -191,8 +191,8 @@ pub enum CellRefusal {
 
 /// `c` with one cell set to `code` (console `SCAL SET`; the mean per code at one end point).
 /// The caller applies the result as the correction in force (RAM only); the stored correction is
-/// not an input and stays as it is, so the override is lost at power-off and by any Self-cal run,
-/// `SCAL CLEAR` or reboot.
+/// not an input and stays as it is, so the override is lost at power-off and by any Self-cal run
+/// or reboot.
 // Use: console only.
 pub fn with_cell(
     master: &Cal,

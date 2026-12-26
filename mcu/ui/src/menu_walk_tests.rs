@@ -38,9 +38,24 @@ fn users() -> Vec<UserSettings> {
     users
 }
 
+/// The event a press on a `Field` item answers: the same for the first press (an F key) and each
+/// step after it. `shown` = the option the field shows after the press.
+fn field_answer(item: Field, key: Key, options: usize, serial: bool, shown: u8) -> Event {
+    match item {
+        Field::Fft(i) if key == Key::Up && options > 2 => Event::FftBack(i),
+        Field::Fft(i) => Event::Fft(i),
+        Field::Show => Event::Set(Setting::MeasureOn, u8::from(shown != 0)),
+        Field::Segments => Event::Do(Act::Segments),
+        Field::Math | Field::MathCutoff | Field::Invert(_) => Event::Reapply,
+        Field::Decode(_) if serial => Event::Reapply,
+        _ => Event::Redraw,
+    }
+}
+
 /// Each F key on each page answers by the item over it: the event, the menu it opens and what it
-/// arms. (The value a `Field` takes is
-/// `each_field_steps_through_its_options_and_wraps_at_both_ends`.)
+/// arms. The first press of a `Field` answers like each step of
+/// `each_field_steps_through_its_options_and_wraps_at_both_ends`, which also checks the value it
+/// takes.
 #[test]
 fn each_f_key_on_every_menu_page_answers_by_its_item() {
     let mut pressed = 0;
@@ -76,12 +91,13 @@ fn each_f_key_on_every_menu_page_answers_by_its_item() {
                         assert_eq!(m.user, user, "{at}: the first press checks nothing");
                         Event::Redraw
                     }
-                    Item::Field { item, .. } => {
+                    Item::Field { item, options, .. } => {
                         if item == Field::Decode(DecodeItem::Decode) {
                             open = (decode_def(m.decode()).id, 0);
                         }
-                        assert_ne!(event, Event::Ignored, "{at}");
-                        event
+                        let serial = user.get(Setting::TriggerType) == TrigKind::Serial as u8;
+                        let shown = (user.show() + 1) % options.len().max(1) as u8;
+                        field_answer(item, F_KEYS[slot], options.len(), serial, shown)
                     }
                     Item::Action { act: Act::BodeGo, .. } => {
                         assert!(m.user.bode_running() && m.user.trend(), "{at}");
@@ -127,13 +143,26 @@ fn each_other_key_on_every_menu_page_moves_the_menu_or_is_handed_back() {
     let user = UserSettings::new();
     for (name, page_menu) in every_menu_page(&user) {
         let levels = name.matches('>').count() + 1;
-        for key in Key::ALL.into_iter().filter(|k| !F_KEYS.contains(k) && *k != Key::Chan) {
+        for key in Key::ALL.into_iter().filter(|k| !F_KEYS.contains(k)) {
             let mut m = page_menu.clone();
             let event = m.key(key, 10);
             let at = std::format!("{name} {key:?}");
             assert_eq!(m.user, user, "{at}: no choice changes");
             if key == Key::Return {
                 assert_eq!((event, m.is_open()), (Event::Redraw, levels > 1), "{at}");
+                continue;
+            }
+            if key == Key::Chan {
+                // the channel key is a menu key (state.rs channel_key): the other channel's menu
+                // menu is open, else the last one's
+                let was = page_menu.current().unwrap().0.id;
+                let id = m.current().map(|(d, _)| (d.id, m.is_open()));
+                assert_eq!(event, Event::Redraw, "{at}");
+                match was {
+                    MenuId::Ch1 => assert_eq!(id, Some((MenuId::Ch2, true)), "{at}"),
+                    MenuId::Ch2 => assert_eq!(id, Some((MenuId::Ch1, true)), "{at}"),
+                    _ => assert!(matches!(id, Some((MenuId::Ch1 | MenuId::Ch2, true))), "{at}"),
+                }
                 continue;
             }
             let Some((_, def)) = TOP.iter().find(|(k, _)| *k == key) else {
@@ -167,21 +196,13 @@ fn each_field_steps_through_its_options_and_wraps_at_both_ends() {
                 let at = std::format!("{name} {item:?}");
                 let mut m = page_menu.clone();
                 m.menu.set_inputs(m.menu.inputs().with_segments(segments));
+                let show_start = m.user.show();
                 let mut step = |key: Key| {
                     let serial = m.get(Setting::TriggerType) == TrigKind::Serial as u8;
                     let event = m.key(key, 10);
                     let (_, shown, entries) = bar_view(&m).peek_shown().expect("the peek list");
                     assert_eq!(entries, options, "{at}");
-                    let two = options.len() == 2;
-                    let expected = match item {
-                        Field::Fft(i) if key == Key::Up && !two => Event::FftBack(i),
-                        Field::Fft(i) => Event::Fft(i),
-                        Field::Show => Event::Set(Setting::MeasureOn, u8::from(shown != 0)),
-                        Field::Segments => Event::Do(Act::Segments),
-                        Field::Math | Field::MathCutoff | Field::Invert(_) => Event::Reapply,
-                        Field::Decode(_) if serial => Event::Reapply,
-                        _ => Event::Redraw,
-                    };
+                    let expected = field_answer(item, key, options.len(), serial, shown);
                     assert_eq!(event, expected, "{at} {key:?} -> {shown}");
                     shown
                 };
@@ -194,6 +215,10 @@ fn each_field_steps_through_its_options_and_wraps_at_both_ends() {
                     _ => {}
                 }
                 let first = step(F_KEYS[slot]);
+                if item == Field::Show {
+                    // the value is the next one of the cycle, not what the code under test shows
+                    assert_eq!(first, (show_start + 1) % options.len() as u8, "{at}: first press");
+                }
                 let from = can.iter().position(|&v| v == first).unwrap();
                 for k in 1..=can.len() {
                     assert_eq!(step(Key::Down), can[(from + k) % can.len()], "{at} Down {k}");

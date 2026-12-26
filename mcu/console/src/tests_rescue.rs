@@ -51,6 +51,33 @@ fn rescue_set_parses() {
     ));
 }
 
+/// The grammar of this build holds exactly the rescue rows (parse/table.rs `rescue`): a debug
+/// row moved into that group (one the list in `debug_set_is_unknown` does not name) shows here.
+#[test]
+fn the_grammar_holds_only_the_rescue_rows() {
+    let keys: std::vec::Vec<&[u8]> = parse::grammar_rows().map(|(key, _, _)| key).collect();
+    let rescue: [&[u8]; 17] = [
+        b"ID?",
+        b"FLAG?",
+        b"STAT?",
+        b"BAT?",
+        b"UP?",
+        b"CRASH?",
+        b"ARM",
+        b"DISARM",
+        b"REBOOT",
+        b"FPGA?",
+        b"S1ID?",
+        b"RELOAD",
+        b"RELOAD A",
+        b"RELOAD B",
+        b"S1CRC? ",
+        b"S1E ",
+        b"S1W ",
+    ];
+    assert_eq!(keys, rescue);
+}
+
 #[test]
 fn debug_set_is_unknown() {
     let mut c = Console::new();

@@ -36,6 +36,15 @@ fn eight_div_of_travel_on_a_held_key_takes_at_most_3_s() {
     let mut c = Cursors::default();
     c.cols[0] = COL_MAX;
     assert!(hold_until(&mut c, Kind::Time, Key::Left, 8 * PX_PER_DIV) <= 3000);
+    let mut c = Cursors::default();
+    c.rows[0] = ROW_MAX;
+    let up = hold_until(
+        &mut c,
+        Kind::Volt(scope_core::channel::ChannelId::Ch1),
+        Key::Up,
+        ROW_MAX - ROW_MIN,
+    );
+    assert!(up <= 3000, "bottom to top took {up} ms");
 }
 
 #[test]

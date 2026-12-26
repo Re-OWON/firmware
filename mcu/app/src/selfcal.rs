@@ -543,7 +543,7 @@ impl App {
         of: (u8, u8),
         in_force: &Correction,
     ) -> Result<(), NoStart> {
-        if self.autoset.is_some() || self.selfcal.gain().is_some() {
+        if self.autoset.is_some() || self.selfcal.gain().is_some() || self.bode.active() {
             return Err(NoStart::Busy);
         }
         if ports.cal_master().is_none() {

@@ -461,7 +461,9 @@ pub struct Gen {
 }
 
 impl Gen {
-    /// The frequency (uHz) held inside the shape's range.
+    /// The frequency (uHz) held inside the shape's range. Out of line: `regs` runs on a generator
+    /// change only, and an inlined copy brings the limits of `max_uhz` along.
+    #[inline(never)]
     pub fn f_clamped(&self) -> u64 {
         self.f_uhz.clamp(MIN_UHZ, self.shape.max_uhz())
     }
@@ -1145,7 +1147,7 @@ pub(crate) mod tests {
         assert_eq!(c.max_mv_at(1_000_000_000), c.max_mv());
         for mhz in [25, 30, 40, 50] {
             let m = c.max_mv_at(f(mhz));
-            // 25 MHz: the top gain x the flatness factor still fits (the instrument's record: 54227 x 1.1531 = 62530; the limit stays the record's); from 30 MHz on it overflows.
+            // 25 MHz: the top gain x the flatness factor still fits (made-up record: 54200 x 1.15 = 62330; the instrument's: 54227 x 1.1531 = 62530; the limit stays the record's); from 30 MHz on it overflows.
             assert_eq!(m < c.max_mv(), mhz >= 30, "{mhz} MHz");
             let raw = |a| band_gain(&c.bands[1], c.flat_mode, c.flat_corr(f(mhz)), a);
             assert!(raw(m) <= 0xFFFF && c.gain(m, f(mhz)) <= 0xFFFF, "{mhz} MHz fits");
@@ -1557,5 +1559,7 @@ pub(crate) mod tests {
         // square: its 2 edges (one of them the wrap 1023 -> 0 at duty 500) are clean jumps
         let sq = |i| sample(Shape::Square { duty: 500 }, 1_000_000, i);
         assert_eq!((0..POINTS).filter(|&k| point(sq, k).1 != 0).count(), 2);
+        // the wrap 1023 -> 0 of point 0, which the earlier capture does not hold (k = 0 above)
+        assert_eq!(point(sq, 0), (FULL, 8 | 7));
     }
 }

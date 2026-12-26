@@ -6,7 +6,6 @@ Text checks, not a parser of the language: the counters mask comments, strings a
 so they do not depend on the line layout (a later `cargo fmt` moves no function from one count to another except by
 the line count itself)."""
 import ast
-import bisect
 import fnmatch
 import io
 import os
@@ -19,8 +18,10 @@ import tokenize
 import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)   # python -I: no script directory on the path
+from rust_text import brace_map, mask_rust, rust_functions, rust_tokens  # noqa: E402
 ROOT = os.path.abspath(os.environ.get('CODE_GATE_ROOT') or os.path.join(HERE, '..', '..'))
-SKIP_DIRS = {'target', 'vendor', 'work', 'build', '__pycache__', '.git', 'node_modules'}
+SKIP_DIRS = {'target', 'vendor', '__pycache__', '.git', 'node_modules'}
 # S8 of the page: limits of a function, a parameter list, a file; WIDE_MAX = script line columns
 FN_MAX, PARAMS_MAX, FILE_MAX, WIDE_MAX = 100, 7, 800, 160
 SLACK = {'fnlines': 10, 'params': 0, 'filelines': 50, 'wide': 0, 'allow': 0}
@@ -101,128 +102,7 @@ def text_of(rel):
     return _TEXT[rel]
 
 
-# ---- Rust text: masking, braces, functions ----
-RS_TOKEN = re.compile(r'//[^\n]*|/\*|(?<![\w])b?r(#*)"|b?"(?:\\.|[^"\\])*"|\'(?:\\[^\']*|[^\\\'\n])\'', re.S)
-
-
-def blank(s):
-    return re.sub(r'[^\n]', ' ', s)
-
-
-def mask_rust(text):
-    """TEXT with comments, strings and character literals replaced by spaces (newlines and length kept)."""
-    out, pos = [], 0
-    while True:
-        m = RS_TOKEN.search(text, pos)
-        if not m:
-            out.append(text[pos:])
-            return ''.join(out)
-        out.append(text[pos:m.start()])
-        end = m.end()
-        if m.group(0) == '/*':
-            depth, end = 1, m.end()
-            while depth and end < len(text):
-                step = re.compile(r'/\*|\*/').search(text, end)
-                if not step:
-                    end = len(text)
-                    break
-                depth += 1 if step.group(0) == '/*' else -1
-                end = step.end()
-        elif m.group(1) is not None:       # raw string: closed by a quote and its #s
-            close = text.find('"' + m.group(1), m.end())
-            end = len(text) if close < 0 else close + 1 + len(m.group(1))
-        out.append(blank(text[m.start():end]))
-        pos = end
-
-
-def brace_map(masked):
-    stack, pair = [], {}
-    for m in re.finditer(r'[{}]', masked):
-        if m.group(0) == '{':
-            stack.append(m.start())
-        elif stack:
-            pair[stack.pop()] = m.start()
-    return pair
-
-
-def split_params(s, i):
-    """The parameter texts of the list opened at s[i] == '(' and the index of its closing ')'. Commas inside <..>, (..), [..]
-    and {..} do not split; a `->` does not close an angle."""
-    depth = angle = 0
-    segs, start = [], i + 1
-    for j in range(i, len(s)):
-        c = s[j]
-        if c in '([{':
-            depth += 1
-        elif c in ')]}':
-            depth -= 1
-            if depth == 0:
-                return segs + [s[start:j]], j
-        elif depth == 1 and c == '<':
-            angle += 1
-        elif depth == 1 and c == '>' and angle and s[j - 1] not in '-=':
-            angle -= 1
-        elif depth == 1 and c == ',' and angle == 0:
-            segs.append(s[start:j])
-            start = j + 1
-    return segs, len(s)
-
-
-RECEIVER = re.compile(r"^\s*(?:&\s*(?:'\w+\s*)?)?(?:mut\s+)?self\b")
-
-
-def skip_generics(s, i):
-    angle = 0
-    for j in range(i, len(s)):
-        if s[j] == '<':
-            angle += 1
-        elif s[j] == '>' and s[j - 1] not in '-=':
-            angle -= 1
-            if angle == 0:
-                return j + 1
-    return len(s)
-
-
-def body_start(s, i):
-    """Index of the `{` of the body after the parameter list ending at i, or None for a declaration ending in `;`."""
-    depth = 0
-    for j in range(i, len(s)):
-        c = s[j]
-        if c in '([':
-            depth += 1
-        elif c in ')]':
-            depth -= 1
-        elif depth == 0 and c == ';':
-            return None
-        elif depth == 0 and c == '{':
-            return j
-    return None
-
-
-def rust_functions(text):
-    """[(name, first line, last line, parameters)] of every `fn` with a body; the receiver is not a parameter."""
-    masked = mask_rust(text)
-    pair = brace_map(masked)
-    nl = [m.start() for m in re.finditer('\n', masked)]
-    line = lambda k: bisect.bisect_right(nl, k) + 1
-    found = []
-    for m in re.finditer(r'\bfn\s+([A-Za-z_]\w*)', masked):
-        i = m.end()
-        while masked[i:i + 1].isspace():
-            i += 1
-        if masked[i:i + 1] == '<':
-            i = skip_generics(masked, i)
-            while masked[i:i + 1].isspace():
-                i += 1
-        if masked[i:i + 1] != '(':
-            continue
-        segs, close = split_params(masked, i)
-        b = body_start(masked, close + 1)
-        if b is None or b not in pair:
-            continue
-        n = sum(1 for p in segs if p.strip() and not RECEIVER.match(p))
-        found.append((m.group(1), line(m.start()), line(pair[b]), n))
-    return found, masked, pair, line
+# Rust text: masking, braces and functions come from the module imported at the top
 
 
 def rust_sizes(rel):
@@ -358,6 +238,7 @@ def check_sizes():
 
 
 def check_edges():
+    rel_files(['mcu'], ())      # no mcu/ folder: GateError
     listed = {tuple(r[:3]) for r in read_rows('crate_edges.tsv')}
     return [f'mcu/{a}/Cargo.toml: edge {a} -> {b} ({k}) is not in toolchain/check/crate_edges.tsv' for a, b, k in sorted(crate_edges() - listed)]
 
@@ -413,7 +294,8 @@ def attributes_of(text, m):
 
 
 # a file named by source: path attribute (also in cfg_attr), include!, include_str!, include_bytes!
-PATH_USES = re.compile(r'#\[[^\]]*?\bpath\s*=\s*"([^"]+)"|\binclude(?:_str|_bytes)?!\s*\(\s*"([^"]+)"')
+PATH_USES = re.compile(r'#\[[^\]]*?\bpath\s*=\s*"([^"]+)"|\binclude(?:_str|_bytes)?!\s*\(\s*(?:"([^"]+)"'
+                       r'|concat!\s*\(\s*env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*,\s*"([^"]+)")')
 
 
 def check_paths():
@@ -429,7 +311,8 @@ def check_paths():
             if mask[m.start():m.start() + 6].strip() == '':
                 continue                                # inside a comment
             crate = '/'.join(rel.split('/')[:2]) + '/'
-            target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1) or m.group(2)))
+            base = crate if m.group(3) else os.path.dirname(rel)    # CARGO_MANIFEST_DIR: the crate
+            target = os.path.normpath(os.path.join(base, (m.group(3) or m.group(1) or m.group(2)).lstrip('/')))
             near = attributes_of(text, m)
             in_test = any(a <= m.start() <= b for a, b in regions)
             if target.startswith(crate) or 'cfg(test)' in near or in_test:
@@ -442,10 +325,10 @@ def check_paths():
 def check_inputs():
     """The bootloader image reads project source only: in the crates it links (BOOT_INPUT_DIRS, tests apart) no
     `include_bytes!`, `.incbin`, `.include` or `#[path`, `include_str!` / `include!` only of the three listed inputs,
-    and no build script in drivers (it could bring in bytes this check does not see)."""
+    and no build script in a crate but boot (it could bring in bytes this check does not see)."""
     msgs = []
-    if os.path.exists(os.path.join(ROOT, 'mcu', 'drivers', 'build.rs')):
-        msgs.append('build.rs of mcu/drivers: a build script could bring in bytes this check does not see')
+    msgs += [f'build.rs of {d}: a build script could bring in bytes this check does not see' for d in map(os.path.dirname, BOOT_INPUT_DIRS)
+             if d != 'mcu/boot' and os.path.exists(os.path.join(ROOT, d, 'build.rs'))]
     for rel in rel_files(BOOT_INPUT_DIRS, ('.rs', '.S')):
         if is_test_file(rel):
             continue                                    # host tests are not in the image
@@ -537,6 +420,10 @@ def comment_lines(rel):
             m = RS_COMMENT.search(l)
             if m:
                 out.append((m.group(1), l))
+        # a block comment line that also has a `//` comment is counted once
+        for start, _, token in (t for t in rust_tokens(text) if t[2].startswith('/*')):
+            first = text.count('\n', 0, start)
+            out += [(part, lines[first + k]) for k, part in enumerate(token.split('\n')) if not RS_COMMENT.search(lines[first + k])]
     elif rel.endswith('.py'):
         try:
             for t in tokenize.generate_tokens(io.StringIO(text).readline):
@@ -702,7 +589,7 @@ def cargo_bin():
 def cargo_findings(cwd, args, env=None, command='clippy'):
     """`cargo COMMAND ARGS` in `cwd`: every `warning` / `error` line once, with a position (`file:line:col:`) or without (a
     manifest or a build message); a failed run without such a line gives its output."""
-    r = subprocess.run([cargo_bin(), command, *args, '--message-format', 'short'], capture_output=True, text=True, cwd=cwd,
+    r = subprocess.run([cargo_bin(), command, *args, '--message-format', 'short', '--color', 'never'], capture_output=True, text=True, cwd=cwd,
                        env=dict(os.environ, **(env or {})))
     found = sorted(set(l for l in r.stdout.splitlines() + r.stderr.splitlines()
                        if re.match(r'(?:\S+:\d+:\d+: )?(warning|error)\b', l) and not re.search(r'generated \d+ warnings?\b', l)))
@@ -793,5 +680,4 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, HERE)
     sys.exit(main(sys.argv))

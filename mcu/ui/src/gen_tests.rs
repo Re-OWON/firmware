@@ -867,7 +867,19 @@ fn mod_row_follows_load_and_scrolls_the_window() {
     // The scroll marks and the rows draw.
     let f = crate::tests::image(|b| g.draw(b));
     let marks = page::MARK_X as usize..320;
+    let ink = |f: &crate::Image| {
+        (page::MARK_X as usize..320)
+            .map(|x| (0..240).filter(|&y| f.get(x, y) == page::MARK_INK).count())
+            .sum::<usize>()
+    };
     assert!(marks.into_iter().any(|x| (0..240).any(|y| f.get(x, y) == page::MARK_INK)));
+    // a DC page holds every row: no mark ink at x >= MARK_X from anything else on the page
+    let mut dc = Rig::new();
+    dc.ui.set_kind(&mut dc.s, Kind::Dc);
+    assert_eq!(vw(&dc).more(), (false, false));
+    let dc_img = crate::tests::image(|b| dc.draw(b));
+    assert_eq!(ink(&dc_img), 0, "no scroll mark without scrolling");
+    assert!(ink(&f) > 0);
     // Pulse + Sweep: 10 rows with Noise; the cursor goes to Mod, then Spacing is two rows below.
     g.key(Key::F3);
     g.key(Key::F3);
@@ -1400,12 +1412,32 @@ fn up_and_down_at_a_limit_set_the_edge_note() {
     let mut g = on_mod();
     g.key(Key::Up);
     assert!(!g.edge_refused());
+    let mut g = Rig::new();
+    g.select(Row::Noise);
+    for key in [Key::Up, Key::Down] {
+        for _ in 0..9 {
+            assert_eq!(g.key(key), GenEvent::Changed, "Noise {key:?}");
+            assert!(!g.edge_refused(), "Noise {key:?} wraps, never refuses");
+        }
+    }
 }
 
 /// The F2 label of the selected row (`GenView::alternate`) is shown exactly when the F2 key
 /// does something.
 #[track_caller]
 fn f2_label_matches_key(g: &Rig, what: &str) {
+    // what the screen shows: the visible rows (label and value), the selection, the F2 label
+    fn shown(g: &Rig) -> std::vec::Vec<std::string::String> {
+        let v = vw(g);
+        let mut out: std::vec::Vec<_> = (0..v.n_rows())
+            .map(|i| {
+                let (l, t) = v.row(i);
+                std::format!("{l}={t}")
+            })
+            .collect();
+        out.push(std::format!("sel {} F2 {:?}", v.sel(), v.alternate()));
+        out
+    }
     let label = vw(g).alternate();
     let mut c = *g;
     let ev = c.key(Key::F2);
@@ -1413,6 +1445,16 @@ fn f2_label_matches_key(g: &Rig, what: &str) {
         label.is_some(),
         ev != GenEvent::Ignored,
         "{what}: row {:?} label {label:?} F2 {ev:?}",
+        g.ui.row(&g.s)
+    );
+    // the label names a change the key makes (the row's label / value or the F2 label flips), and
+    // no label means the screen stays as it was: the event alone cannot tell a label that does
+    // nothing
+    let (before, after) = (shown(g), shown(&c));
+    assert_eq!(
+        before != after,
+        label.is_some(),
+        "{what}: row {:?} label {label:?}: shown {before:?} -> {after:?}",
         g.ui.row(&g.s)
     );
 }

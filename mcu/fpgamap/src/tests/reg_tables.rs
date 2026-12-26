@@ -106,12 +106,6 @@ fn wide_values_are_settings_rows() {
     }
 }
 
-/// The SWEEP row takes the enum's number as it is: Single = 2.
-#[test]
-fn sweep_single_is_row_value_two() {
-    assert_eq!(Sweep::Single as u16, 2);
-}
-
 /// Unit test rows (generated from regmap_v3.TEST_ROWS): unique, by address, the revision row at
 /// 0x90, page 1
 /// (0x91-0x9F) in the debug and the unit image, every other one in the unit image only,

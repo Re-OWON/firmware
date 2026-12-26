@@ -111,6 +111,10 @@ fn trigger_centre_is_the_middle_of_the_extremes() {
     s.ch[0].pos = -100;
     trig_centre(&mut s, 120, 127, NO_MEANS);
     assert!(s.trig_level_px + level_ref(&s, NO_MEANS) <= LEVEL_SPAN_PX);
+    // and at the bottom
+    s.ch[0].pos = 100;
+    trig_centre(&mut s, -127, -120, NO_MEANS);
+    assert!(s.trig_level_px + level_ref(&s, NO_MEANS) >= -LEVEL_SPAN_PX);
 }
 
 /// Up (one single press of the physical chord, the level steps, the restart clears the record), then the
@@ -311,14 +315,18 @@ fn peak_choice_follows_xy_and_fft() {
 fn held_key_acceleration_and_pos_centre() {
     let mut s = Setup::default();
     assert!(arrow(&mut s, Focus::Horizontal, Arrow::Right, NO_MEANS, 0));
-    let one = s.h_pos_ps;
-    let mut t = Setup::default();
-    assert!(arrow(&mut t, Focus::Horizontal, Arrow::Right, NO_MEANS, 31));
-    assert!(
-        t.h_pos_ps == 1000 * one || t.h_pos_ps == Window::h_range_ps(&t.acq()).1,
-        "{} {}",
-        one,
+    // the fastest time base: even 1000 single steps (8 us) stay inside the +-32 us range, so the
+    // step of each repeat band shows exactly and is not clamped at the range end
+    let at_fastest = |repeat: u16| {
+        let mut t = Setup { tb: 0, ..Setup::default() };
+        assert!(arrow(&mut t, Focus::Horizontal, Arrow::Right, NO_MEANS, repeat));
+        assert!(t.h_pos_ps < Window::h_range_ps(&t.acq()).1, "inside the range at repeat {repeat}");
         t.h_pos_ps
+    };
+    let one = at_fastest(0);
+    assert_eq!(
+        [at_fastest(10), at_fastest(11), at_fastest(21), at_fastest(31)],
+        [one, 10 * one, 100 * one, 1000 * one]
     );
     assert_eq!(
         [h_step_mult(10), h_step_mult(11), h_step_mult(21), h_step_mult(u16::MAX)],

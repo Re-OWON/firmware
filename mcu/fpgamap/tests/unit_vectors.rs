@@ -281,25 +281,29 @@ fn own_spans(pops: &[u16], lane: usize, mode: scope_core::window::Mode) -> Strin
         .join(",")
 }
 
-/// `vectors/gen_*.txt` (a generator-loop run on the device with record dumps on; conservation checked when written): per
-/// row + lane, host measure of R == OWNM (but the sums of the rise and fall times) and host spans of D == OWNS, exact; FPGAM = stored FPGA result (not asserted).
-#[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
-#[test]
-fn gen_unit_vectors() {
+/// One gen vector (`vectors/gen_*.txt` text) judged: per take (a `ROW` line to the next), host
+/// measure of R == OWNM and host spans of D == OWNS, exact. A take with an `FPGAM` line comes from
+/// a unit older than the rise and fall time fix (those units sent the FPGA fields): its OWNM is
+/// compared without the sums of the rise and fall times (`without_swing_sums`). A take without one
+/// comes from the present firmware (take_run.rs meas() sends no FPGA fields): compared in full.
+/// -> (takes judged, the differences).
+fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
     use scope_core::window::Mode;
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
-    let mut files: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("gen_"))
-        .collect();
-    files.sort();
-    assert!(!files.is_empty(), "no gen vectors");
-    for path in files {
-        let text = std::fs::read_to_string(&path).unwrap();
-        let (mut row, mut r, mut d, mut ownm, mut n, mut diffs) =
-            (Vec::<String>::new(), Vec::new(), Vec::new(), String::new(), 0, Vec::new());
-        for line in text.lines() {
+    let mut takes: Vec<Vec<&str>> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with("ROW ") {
+            takes.push(Vec::new());
+        }
+        if let Some(take) = takes.last_mut() {
+            take.push(line);
+        }
+    }
+    let (mut n, mut diffs) = (0, Vec::new());
+    for take in takes {
+        let old_record = take.iter().any(|l| l.starts_with("FPGAM "));
+        let (mut row, mut r, mut d, mut ownm) =
+            (Vec::<String>::new(), Vec::new(), Vec::new(), String::new());
+        for line in take {
             let (key, rest) = line.split_once(' ').unwrap_or((line, ""));
             match key {
                 "ROW" => row = rest.split_whitespace().map(str::to_string).collect(),
@@ -315,19 +319,102 @@ fn gen_unit_vectors() {
                         other => panic!("{}: unknown mode {other:?}", row[0]),
                     };
                     let lane = row[1].parse::<usize>().unwrap() - 1;
-                    if without_swing_sums(&own_measure(&r)) != without_swing_sums(&ownm) {
-                        diffs.push(format!("{} L{} measure", row[0], lane + 1));
+                    let host = own_measure(&r);
+                    let same = if old_record {
+                        without_swing_sums(&host) == without_swing_sums(&ownm)
+                    } else {
+                        host == ownm
+                    };
+                    if !same {
+                        diffs.push(format!("{} lane {} measure", row[0], lane + 1));
                     }
                     if own_spans(&d, lane, mode) != rest {
-                        diffs.push(format!("{} L{} spans", row[0], lane + 1));
+                        diffs.push(format!("{} lane {} spans", row[0], lane + 1));
                     }
                     n += 1;
                 }
                 _ => {}
             }
         }
+    }
+    (n, diffs)
+}
+
+/// `vectors/gen_*.txt` (a generator-loop run on the device with record dumps on; conservation
+/// checked when written): `judge_gen_vector` on each file. FPGAM = stored FPGA result of the old
+/// records (not asserted).
+#[recorded::recorded("fpgamap/tests/vectors/gen_*.txt")]
+#[test]
+fn gen_unit_vectors() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/vectors");
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap().to_str().unwrap().starts_with("gen_"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "no gen vectors");
+    for path in files {
+        let (n, diffs) = judge_gen_vector(&std::fs::read_to_string(&path).unwrap());
         assert!(n > 0 && diffs.is_empty(), "{path:?}: {n} takes, host != unit own: {diffs:?}");
     }
+}
+
+/// A small hand-made vector (a 25 high / 25 low square wave with 2-code edges, 200 codes): the
+/// take without an FPGAM line is compared in full, the sums of the rise and fall times included;
+/// the take with one keeps `without_swing_sums`. The OWNM / OWNS of the take come from the host
+/// functions; the test is about the rule that reads them, so its damage (a wrong rise time sum, a
+/// wrong span) is what must be found.
+#[test]
+fn gen_vector_without_fpgam_compared_in_full() {
+    use scope_core::window::Mode;
+    let codes: Vec<u16> = (0..200)
+        .map(|i| match i % 50 {
+            0 | 1 | 25 | 26 => 0x70,
+            2..=24 => 0xD0,
+            _ => 0x30,
+        })
+        .collect();
+    let hex: String = codes.iter().map(|c| format!("{c:02x}")).collect();
+    let ownm = own_measure(&codes);
+    assert!(ownm.contains(" rt "), "the hand-made record has no timing: {ownm}");
+    let rt_sum = ownm.split(' ').skip_while(|w| *w != "rt").nth(1).unwrap().to_string();
+    let damaged = ownm.replacen(&format!(" rt {rt_sum} "), " rt 99999 ", 1);
+    assert_ne!(damaged, ownm, "the rise time sum {rt_sum} was not replaced");
+    let owns = own_spans(&codes, 0, Mode::Pass);
+    let vector = |own: &str, fpgam: bool| {
+        format!(
+            "# hand-made\nROW SQ 1 pass 1 0 200\nR {hex}\nD {hex}\nOWNM {own}\nOWNS {owns}\n{}",
+            if fpgam { "FPGAM top 5\n" } else { "" }
+        )
+    };
+    assert_eq!(judge_gen_vector(&vector(&ownm, false)), (1, vec![]), "clean take without FPGAM");
+    assert_eq!(
+        judge_gen_vector(&vector(&damaged, false)),
+        (1, vec!["SQ lane 1 measure".to_string()]),
+        "rise time sum damage, no FPGAM"
+    );
+    assert_eq!(
+        judge_gen_vector(&vector(&damaged, true)),
+        (1, vec![]),
+        "an old record leaves the rise time sum out"
+    );
+    let other_span = vector(&ownm, false).replace(&owns, &format!("{owns},0/0"));
+    assert_eq!(
+        judge_gen_vector(&other_span),
+        (1, vec!["SQ lane 1 spans".to_string()]),
+        "span damage"
+    );
+    let two = format!(
+        "{}{}",
+        vector(&damaged, true),
+        vector(&damaged, false).replace("# hand-made\n", "")
+    );
+    assert_eq!(
+        judge_gen_vector(&two),
+        (2, vec!["SQ lane 1 measure".to_string()]),
+        "a file of one old and one new take"
+    );
 }
 
 /// Live measure: the measurements the scope shows (scope_core::measure::Update::of + value, the fw

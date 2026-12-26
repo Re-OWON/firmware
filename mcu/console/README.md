@@ -79,7 +79,6 @@ Builds with `debug-cmds` only:
 | `LOOP BINS?` | passes below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms and the rest | `%BINS` `BINS <12 x n>` |
 | `LOOP STEPS?`, `LOOP NS?` | slowest take-run poll in us / passes, per step tag; 18 = deferred FFT compute, 19 = span upload | `%STEPS` `STEPS <20 x us>`, `%NS` `NS <20 x n>` |
 | `LOOP SUMS?` | summed time per step tag; `rd` / `cons` = FIFO reads / their consumers of the measure step | `%SUMS` `SUMS <20 x ms> \| rd <ms> cons <ms>` |
-| `LOOP STAGES?` | summed time and calls per stage of the pass | `%STAGES` `STAGES <name> <us>/<n> ..` |
 | `LOOP SWEEP?` | band sweeps of the screen | `%SWEEP` `loop_stat.rs` `sweep` |
 | `LOOP BANDS?` | cost of each band at its last draw, 0 = not drawn on this page; `LOOP CLEAR` keeps it | `%BANDS` `BANDS <30 x us>` |
 | `LOOP EV?` | passes that saw 'record done'. The loop clears that event bit: a record finished when n rises between two reads. `LOOP CLEAR` keeps it | `%EV` `EV rec <n>` |
@@ -109,12 +108,9 @@ Builds with `debug-cmds` only:
 | `SETUP?`, `SETUP2?`, `SETUP3?`, `SETUP ALL?` | the state one page is drawn from; only `ALL` gives the three lines of one pass | `%SETUP`, `%SETUP2`, `%SETUP3`: `keys.rs` `setup`, `Setup2`, `Setup3` |
 | `SLOT?` | setting slots S1..S8: used, empty, unreadable | `SLOT <8 x U\|E\|?>` |
 | `SLOT CLR <1..8>` | empties one slot | `SLOT CLR <n> <ok\|err>` |
-| `SCAL CLEAR` | drops the stored Self-cal correction | `%SCALCLR` `SCAL cleared[ (no store)]` |
 | `SCAL?` | state and trace of the run | `%SCAL` `selfcal.rs` `query` |
 | `SCAL? <ch> <LO\|HI\|BW\|AD\|MI>` | the correction in force over the ranges: end points, 20 MHz limit, ADC halves, mean per code | `%SCALC` `selfcal.rs` `end_codes` |
 | `SCAL SET <ch> <range> <LO\|HI\|BW\|MI> <code>` | one cell of the correction in force, in RAM only | `%SCALSET` `selfcal.rs` `set` |
-| `SCAL HALF? <ch> <range>` | measures the ADC halves, stores nothing; the same call again gives `run`, then the result | `%SCALHALF` `selfcal.rs` `half` |
-| `SCAL HALF? <ch> <range> SWEEP` | the same at every sweep position, one position per call | `%SCALSWEEP` `selfcal.rs` `sweep` |
 | `SCAL GAIN <ch>` | gain ratio of the ADC halves from the own generator (sine 1.003 MHz, output on); called again until the result, which is stored | `%SCALGAIN` `selfcal.rs` `gain`, or `ERR SCAL GAIN: <why>` |
 | `SCAL TRIM <ch>` | offset trim of the ADC halves; called again until the result, which is stored | `%SCALTRIM` `selfcal.rs` `trim` |
 | `FE?` | words of the last front-end write | `%FE` `selfcal.rs` `fe` |
@@ -123,9 +119,6 @@ Builds with `debug-cmds` only:
 | `PHASE LOG? <page>` | records of the last scan, 12 per page, page 0..3 | `%PLOG` `selfcal.rs` `plog` |
 | `PHASE <0..63>` | this phase until the next FPGA configuration | the `PHASE?` line, or `ERR PHASE no scope image` |
 | `SHADOW`, `SHADOW FFT <8\|16> <1\|2> <RECT\|HANN\|FLAT> [RAW]` | one take run on the held record, with the FFT; `RAW` keeps the input codes and computes nothing. Send `SHADOW LOOP 0` first: the loop starts its next run at once | `SHADOW started` or `ERR SHADOW <why>` |
-| `SHADOW DEFER <0\|1\|2>` | deferred FFT compute: off, a step per pass while the next FFT is wanted, a step per pass only when overdue | `SHADOW DEFER <n>` |
-| `SHADOW SPREAD <us>` | run time between two deferred compute steps | `SHADOW SPREAD <us>` |
-| `SHADOW CHAIN`, `SHADOW CHAIN <0\|1>` | 1 = a second compute step in a pass that has room | `SHADOW CHAIN <0\|1>` |
 | `SHADOW DEPTH <0\|8192\|16384>` | record depth in samples, 0 = the menu's; restarts the acquisition | `SHADOW DEPTH <samples> started <0\|1>` or `ERR SHADOW DEPTH read-out busy` |
 | `SHADOW LOOP 0`, `SHADOW LOOP 1`, `SHADOW LOOP FFT <8\|16> <1\|2> <RECT\|HANN\|FLAT>` | take runs back to back, on from boot: they give the traces and the measurements | `SHADOW LOOP <on\|off>` |
 | `SHADOW LOOP END` | the run in flight finishes, then the loop is off | `SHADOW LOOP end` |

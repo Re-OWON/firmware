@@ -13,7 +13,6 @@ use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 #[cfg(feature = "debug-cmds")]
 use scope_core::gen::{Gen, Load, Shape};
 #[cfg(feature = "debug-cmds")]
-use scope_core::take::DeferMode;
 #[cfg(feature = "debug-cmds")]
 use scope_core::take::{FftSize, FftSource, FftTake};
 #[cfg(feature = "debug-cmds")]
@@ -109,7 +108,6 @@ const LOOP_AND_SCREEN: &[Taken] = taken! {
     b"LOOP STEPS?" => Loop(LoopCmd::Steps),
     b"LOOP NS?" => Loop(LoopCmd::Ns),
     b"LOOP SUMS?" => Loop(LoopCmd::Sums),
-    b"LOOP STAGES?" => Loop(LoopCmd::Stages),
     b"LOOP SWEEP?" => Loop(LoopCmd::Sweep),
     b"LOOP BANDS?" => Loop(LoopCmd::Bands),
     b"LOOP EV?" => Loop(LoopCmd::Ev),
@@ -158,14 +156,11 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"SLOT?" => Keys(KeyCmd::SlotQuery),
     b"SLOT CLR 1" => Keys(KeyCmd::SlotClear(0)),
     b"SLOT CLR 8" => Keys(KeyCmd::SlotClear(7)),
-    b"SCAL CLEAR" => Selfcal(SelfcalCmd::Clear),
     b"SCAL?" => Selfcal(SelfcalCmd::Query(None)),
     b"SCAL? 2 mi" => Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: ChannelId::Ch2, cell: scope_core::selfcal::Cell::Mid }))),
     b"SCAL SET 2 15 LO -4096" => Selfcal(SelfcalCmd::Set {
         ch: ChannelId::Ch2, range: 15, end: scope_core::selfcal::Cell::Lo, code: -4096,
     }),
-    b"SCAL HALF? 1 4" => Selfcal(SelfcalCmd::HalfProbe { ch: ChannelId::Ch1, range: 4 }),
-    b"SCAL HALF? 2 13 sweep" => Selfcal(SelfcalCmd::HalfSweep { ch: ChannelId::Ch2, range: 13 }),
     b"SCAL GAIN 1" => Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::Ch1 }),
     b"SCAL TRIM 2" => Selfcal(SelfcalCmd::HalfTrim { ch: ChannelId::Ch2 }),
     b"FE?" => Selfcal(SelfcalCmd::FeQuery),
@@ -178,12 +173,6 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
 #[cfg(feature = "debug-cmds")]
 const TAKE_RUN_AND_RECORD: &[Taken] = taken! {
     b"SHADOW" => TakeRun(TakeRunCmd::Start(None)),
-    b"SHADOW DEFER 2" => TakeRun(TakeRunCmd::Defer(DeferMode::Overdue)),
-    b"SHADOW SPREAD 3000" => TakeRun(TakeRunCmd::Spread(3000)),
-    b"SHADOW SPREAD 99999" => TakeRun(TakeRunCmd::Spread(99_999)),
-    b"SHADOW CHAIN" => TakeRun(TakeRunCmd::Chain(None)),
-    b"SHADOW CHAIN 0" => TakeRun(TakeRunCmd::Chain(Some(false))),
-    b"SHADOW CHAIN 1" => TakeRun(TakeRunCmd::Chain(Some(true))),
     b"SHADOW DEPTH 0" => TakeRun(TakeRunCmd::Depth(0)),
     b"SHADOW DEPTH 8192" => TakeRun(TakeRunCmd::Depth(8192)),
     b"SHADOW DEPTH 16384" => TakeRun(TakeRunCmd::Depth(16384)),
@@ -306,12 +295,6 @@ const DEBUG_REFUSED: &[Refused] = &[
     (b"SHADOWC? 30", b"ERR page 0..29"),
     (b"BL 1001", b"ERR duty 0..1000"),
     (b"SHOT? 11", b"ERR pace 0..10 us"),
-    (b"SCAL HALF? 1 3", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]"),
-    (b"SCAL HALF? 1 4 SWEEP 1", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]"),
-    (b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>"),
-    (b"SHADOW DEFER 3", b"ERR SHADOW DEFER <0|1|2>"),
-    (b"SHADOW SPREAD 2999", b"ERR SHADOW SPREAD [3000..99999]"),
-    (b"SHADOW CHAIN 2", b"ERR SHADOW CHAIN [0|1]"),
     (b"SHADOW LOOP FFT 8 1 HANN RAW", b"ERR SHADOW LOOP FFT <8|16> <1|2> <RECT|HANN|FLAT>"),
 ];
 

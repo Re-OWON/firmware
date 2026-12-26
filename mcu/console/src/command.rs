@@ -110,8 +110,6 @@ pub enum LoopCmd {
     Ns,
     /// `LOOP SUMS?`: summed take-run time per step tag.
     Sums,
-    /// `LOOP STAGES?`: summed time and calls per stage of the pass (`app::diag::Stage`).
-    Stages,
     /// `LOOP SWEEP?`: the band sweeps of the screen.
     Sweep,
     /// `LOOP BANDS?`: the cost of each band at its last draw.
@@ -199,16 +197,10 @@ pub struct CellQuery {
 
 /// Self-calibration, front end and capture phase.
 pub enum SelfcalCmd {
-    /// `SCAL CLEAR`: drops the stored correction.
-    Clear,
     /// `SCAL?`: the state of the run; `SCAL? <ch> <cell>`: that cell over the ranges.
     Query(Option<CellQuery>),
     /// `SCAL SET <ch> <range> <cell> <code>`: one cell of the correction in force, in RAM only.
     Set { ch: ChannelId, range: u8, end: scope_core::selfcal::Cell, code: i16 },
-    /// `SCAL HALF? <ch> <range>`: measures the ADC halves, stores nothing.
-    HalfProbe { ch: ChannelId, range: u8 },
-    /// `SCAL HALF? <ch> <range> SWEEP`: the ADC halves at every sweep position, stores nothing.
-    HalfSweep { ch: ChannelId, range: u8 },
     /// `SCAL GAIN <ch>`: the gain ratio of the ADC halves from the own generator, stored.
     HalfGain { ch: ChannelId },
     /// `SCAL TRIM <ch>`: the offset trim of the ADC halves, stored.
@@ -244,12 +236,6 @@ pub enum TakeRunCmd {
     LoopEnd,
     /// `SHADOW LOOP?`: the counters of the loop.
     LoopQuery,
-    /// `SHADOW DEFER <0|1|2>`: when the FFT compute steps run.
-    Defer(scope_core::take::DeferMode),
-    /// `SHADOW SPREAD <us>`: run time between two deferred FFT compute steps.
-    Spread(u32),
-    /// `SHADOW CHAIN [0|1]`: a second FFT compute step in a pass that has room; None reads it.
-    Chain(Option<bool>),
     /// `SHADOW DEPTH <0|8192|16384>`: the record depth in samples; 0 = the menu's.
     Depth(u16),
     /// `SHADOW?`: the last run; a finished one is compared with the glass.

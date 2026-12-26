@@ -149,7 +149,7 @@ fn horizontal_and_acquire() {
     b.no_error();
 }
 
-/// Unit (documents cause 2 of the h-pos row): at 200 us/div, 4K, both channels (500 kSa/s, zip 10, trigger sample
+/// Unit (documents cause 2 of the h-pos row): at 200 us/div, 4K, both channels (250 samples per div = 1.25 MSa/s: zip 10 x 25 px/div, trigger sample
 /// 2000, window half span 1500) the read-out window can move 500 samples left of centre in the centred record, so
 /// :HOR:OFFS 2 is kept (Window::h_range_ps): beyond that pan range the record's pre/post split moves the trigger, so 2 div is kept and the
 /// clamp is the range: trigger sample 2000 (the record centre, map 3.0) + split max 1993 (scope-core setup.rs: split in [-2000, 1993] at K4
@@ -1186,7 +1186,6 @@ fn roll_empty_codes(_: usize) -> Vec<i8> {
     Vec::new()
 }
 
-/// A roll record answers CHn? with the written points only (header = count, 0 = no data bytes);
 /// The fw facts are read when a handler first asks, all of them in one sample: none for `*IDN?`
 /// and the App's own values, one for a message of several queries, one more for the run a CHn?
 /// record resumes, whose HEAD gives the popped points.
@@ -1522,6 +1521,24 @@ fn ops_keep_message_order() {
     );
     assert_eq!(b.ops(":CH1:COUPling AC;:CH2:COUPling AC"), [change::MENU, change::SETUP]);
     b.no_error();
+}
+
+/// `DATA2` is two menu sets (high and low nibble): with the op queue one slot short or full
+/// a set of it stages both or neither (the second nibble merges into the op of the first),
+/// never the high nibble alone.
+#[test]
+fn data2_with_the_queue_nearly_full_stages_both_nibbles_or_neither() {
+    for runs in crate::scpi_tree::PENDING - 4..=crate::scpi_tree::PENDING {
+        let mut b = Bench::new();
+        let msg = (0..runs)
+            .map(|k| if k % 2 == 0 { ":RUNning STOP" } else { ":RUNning RUN" })
+            .chain([":TRIG:SER:DATA2 90", ":TRIG:SER:DATA2?"])
+            .collect::<Vec<_>>()
+            .join(";");
+        let full = runs == crate::scpi_tree::PENDING;
+        assert_eq!(b.run(&msg), if full { "0" } else { "90" }, "{runs} ops before it");
+        assert_eq!(b.err().starts_with("-223,"), full, "{runs}");
+    }
 }
 
 /// More than PENDING ops in one message = -223 (Too much data) once, the ops before it kept.
@@ -1892,12 +1909,18 @@ fn function_builtin_arb_keeps_the_frequency_after_a_serial_type() {
     let serial = "CAN";
     b.run(&format!(":FUNC {serial}"));
     assert_eq!(b.run(":FUNC?"), serial);
-    b.run(":FUNC SINE");
-    b.run(":FUNC:FREQ 1234");
+    // the frame is still the Type when the Arb is set: its bit rate is not applied to the frequency
     let f = b.run(":FUNC:FREQ?");
     let builtin = "AMPalt";
     b.run(&format!(":FUNC {builtin}"));
     assert_eq!(b.run(":FUNC?"), builtin);
+    assert_eq!(b.run(":FUNC:FREQ?"), f);
+    // the frame held as the Type under another shape: the user's frequency stays
+    b.run(&format!(":FUNC {serial}"));
+    b.run(":FUNC SINE");
+    b.run(":FUNC:FREQ 1234");
+    let f = b.run(":FUNC:FREQ?");
+    b.run(&format!(":FUNC {builtin}"));
     assert_eq!(b.run(":FUNC:FREQ?"), f);
     b.no_error();
 }
@@ -2211,6 +2234,7 @@ mod menu_write_probe {
         let mut b = Bench::new();
         b.facts.depth_override = Some(Depth::S8K);
         let (key, scpi) = both(&mut b, &View(None, Some(Depth::S8K)));
+        assert_eq!(key.depth, Depth::S8K, "the key path puts the override in the Setup");
         assert_eq!(scpi, key);
     }
 }
@@ -2673,9 +2697,10 @@ fn reset_restores_decode_options() {
     b.take_changes();
     b.i.suspended = Suspended::Asked(Need::Room { row: 5 });
     b.run("*RST");
+    // before the query: a fresh message may end Idle itself
+    assert_eq!(b.i.suspended, Suspended::Idle);
     assert_eq!(b.app.settings.decode(), scope_core::decode::menu::DEFAULT);
     assert_eq!(b.run(":DEC:TYPE?;BAUD?;INP?"), "OFF;9600;CH1");
-    assert_eq!(b.i.suspended, Suspended::Idle);
     // already default: a *RST stages no decode op
     b.take_changes();
     b.run("*RST");
@@ -2767,8 +2792,16 @@ fn dmm_range_query_is_ascii_and_round_trips() {
             }
             b.run(&format!(":DMM:RANG {word}"));
             b.no_error();
-            if let Some(g) = b.i.dmm.range_goal() {
-                assert_eq!(g.index, r.range_index(), "{word}");
+            // the low volt and current words (200mV, 200mA, 10A) switch the input and
+            // queue no goal; every other word does
+            let no_goal = matches!(func, Func::Dca | Func::Aca)
+                || (matches!(func, Func::Dcv | Func::Acv) && range == 0);
+            match b.i.dmm.range_goal() {
+                None => assert!(no_goal, "{func:?} {range} {word}: no goal"),
+                Some(g) => {
+                    assert!(!no_goal, "{func:?} {range} {word}: goal {g:?}");
+                    assert_eq!(g.index, r.range_index(), "{word}");
+                }
             }
         }
     }

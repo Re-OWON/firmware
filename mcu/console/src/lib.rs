@@ -47,9 +47,6 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `HANG`: the no-kick spin bound, ms (> the ~19 s FWDGT period; < the 35.8 s DWT wrap at 120 MHz: one u32 cycle span).
 pub const HANG_MS: u32 = 25_000;
 
-/// Smallest `SHADOW SPREAD` value (us): shorter than the slowest non-compute step the loop pass limits would break.
-pub const TAKE_RUN_SPREAD_MIN_US: u32 = 3_000;
-
 /// Room for the longest accepted line: `S1W <8 hex addr> <256 hex digits>` is 269 B (a 256-byte
 /// SCPI program message `SCPI <msg>` is 261 B), 288 B leaves a margin. The buffer lives in main's
 /// stack frame: S1W carries half a page per line.

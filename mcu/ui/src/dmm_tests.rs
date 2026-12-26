@@ -116,7 +116,8 @@ fn fkeys_run_plans() {
     );
     assert_eq!(
         key(&mut d, Key::F4),
-        DmmEvent::Run(dmm::plan_to(cur, dmm::fkey_target(4, cur).unwrap()))
+        DmmEvent::Run(dmm::plan_to(cur, Target { func: Func::Ohm, low: false })),
+        "F4 in voltage: Ohm"
     );
     // F3 in voltage: low input
     assert_eq!(dmm::fkey_target(3, cur), Some(Target { func: Func::Dcv, low: true }));

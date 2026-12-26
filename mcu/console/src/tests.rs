@@ -4,7 +4,6 @@ use super::*;
 use scope_core::channel::ChannelId;
 use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 use scope_core::selfcal::Cell;
-use scope_core::take::DeferMode;
 use scope_core::take::{FftSize, FftSource, FftTake};
 use scope_core::take_loop_args::TakeLoop;
 use std::vec::Vec;
@@ -188,7 +187,6 @@ fn every_command_maps_to_its_action() {
             );
         }
         assert!(matches!(line(&mut c, b"LOOP SUMS?", end), Action::Loop(LoopCmd::Sums)));
-        assert!(matches!(line(&mut c, b"LOOP STAGES?", end), Action::Loop(LoopCmd::Stages)));
         assert!(matches!(line(&mut c, b"LOOP SWEEP?", end), Action::Loop(LoopCmd::Sweep)));
         assert!(matches!(line(&mut c, b"LOOP BANDS?", end), Action::Loop(LoopCmd::Bands)));
         assert!(matches!(line(&mut c, b"LOOP EV?", end), Action::Loop(LoopCmd::Ev)));
@@ -229,7 +227,6 @@ fn every_command_maps_to_its_action() {
             assert!(!matches!(line(&mut c, b"SLEEPTEST x", end), Action::Device(_)));
         }
         assert!(matches!(line(&mut c, b"ACQ", end), Action::Keys(KeyCmd::Acquire(None))));
-        assert!(matches!(line(&mut c, b"SCAL CLEAR", end), Action::Selfcal(SelfcalCmd::Clear)));
         assert!(matches!(line(&mut c, b"SCAL?", end), Action::Selfcal(SelfcalCmd::Query(None))));
         assert!(matches!(
             line(&mut c, b"SCAL? 1 LO", end),
@@ -244,10 +241,6 @@ fn every_command_maps_to_its_action() {
                 ch: ChannelId::Ch2,
                 cell: Cell::Hi
             })))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL HALF? 1 10", end),
-            Action::Selfcal(SelfcalCmd::HalfProbe { ch: ChannelId::Ch1, range: 10 })
         ));
         assert!(matches!(
             line(&mut c, b"SCAL GAIN 1", end),
@@ -274,33 +267,6 @@ fn every_command_maps_to_its_action() {
             [&b"SCAL TRIM 0"[..], b"SCAL TRIM 3", b"SCAL TRIM", b"SCAL TRIM 1 1", b"SCAL TRIM? 1"]
         {
             assert!(!matches!(line(&mut c, bad, end), Action::Selfcal(_)));
-        }
-        assert!(matches!(
-            line(&mut c, b"SCAL HALF? 2 4", end),
-            Action::Selfcal(SelfcalCmd::HalfProbe { ch: ChannelId::Ch2, range: 4 })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL HALF? 2 10 SWEEP", end),
-            Action::Selfcal(SelfcalCmd::HalfSweep { ch: ChannelId::Ch2, range: 10 })
-        ));
-        assert!(matches!(
-            line(&mut c, b"SCAL HALF? 1 4 sweep", end),
-            Action::Selfcal(SelfcalCmd::HalfSweep { ch: ChannelId::Ch1, range: 4 })
-        ));
-        for bad in [
-            &b"SCAL HALF? 2 14"[..],
-            b"SCAL HALF? 1 9 SWEEP x",
-            b"SCAL HALF? 1 9 SWEEPS",
-            b"SCAL HALF? 2 3",
-            b"SCAL HALF? 3 9",
-            b"SCAL HALF? 1",
-            b"SCAL HALF? 1 9 x",
-        ] {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{:?}",
-                core::str::from_utf8(bad)
-            );
         }
         assert!(matches!(line(&mut c, b"SCAL? 3 LO", end), Action::Reply(_)));
         assert!(matches!(line(&mut c, b"SCAL? 1 MID", end), Action::Reply(_)));
@@ -509,60 +475,6 @@ fn every_command_maps_to_its_action() {
             Action::TakeRun(TakeRunCmd::Depth(0))
         ));
         assert!(matches!(line(&mut c, b"SHADOW DEPTH 8000", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"SHADOW DEFER 0", end),
-            Action::TakeRun(TakeRunCmd::Defer(DeferMode::Off))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW DEFER 1", end),
-            Action::TakeRun(TakeRunCmd::Defer(DeferMode::Wanted))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW DEFER 2", end),
-            Action::TakeRun(TakeRunCmd::Defer(DeferMode::Overdue))
-        ));
-        assert!(matches!(line(&mut c, b"SHADOW DEFER 3", end), Action::Reply(_)));
-        assert!(matches!(
-            line(&mut c, b"SHADOW SPREAD 3000", end),
-            Action::TakeRun(TakeRunCmd::Spread(3000))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW SPREAD 12000", end),
-            Action::TakeRun(TakeRunCmd::Spread(12000))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW CHAIN", end),
-            Action::TakeRun(TakeRunCmd::Chain(None))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW CHAIN 0", end),
-            Action::TakeRun(TakeRunCmd::Chain(Some(false)))
-        ));
-        assert!(matches!(
-            line(&mut c, b"SHADOW CHAIN 1", end),
-            Action::TakeRun(TakeRunCmd::Chain(Some(true)))
-        ));
-        for bad in [&b"SHADOW CHAIN 2"[..], b"SHADOW CHAIN x", b"SHADOW CHAIN "].into_iter() {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{}",
-                core::str::from_utf8(bad).unwrap()
-            );
-        }
-        for bad in [
-            &b"SHADOW SPREAD 2999"[..],
-            b"SHADOW SPREAD 100000",
-            b"SHADOW SPREAD x",
-            b"SHADOW SPREAD ",
-        ]
-        .into_iter()
-        {
-            assert!(
-                matches!(line(&mut c, bad, end), Action::Reply(_)),
-                "{}",
-                core::str::from_utf8(bad).unwrap()
-            );
-        }
         assert!(matches!(
             line(&mut c, b"SHADOW FFT 16 2 FLAT", end),
             Action::TakeRun(TakeRunCmd::Start(Some(FftRequest {
@@ -1013,7 +925,7 @@ fn every_command_maps_to_its_action() {
     assert!(matches!(line(&mut c, b"DMM?", b'\r'), Action::Device(DeviceCmd::DmmRead)));
     assert!(matches!(line(&mut c, b"DMMUI?", b'\r'), Action::Device(DeviceCmd::DmmUi)));
     assert!(!matches!(line(&mut c, b"DMMUI", b'\r'), Action::Device(DeviceCmd::DmmUi)));
-    // DMMTX, DMMPAT, S1BUS? and the query form of SHADOW SPREAD had no user and are gone: unknown in every build
+    // DMMTX, DMMPAT, S1BUS? and SHADOW SPREAD, SHADOW DEFER and SHADOW CHAIN had no user and are gone: unknown in every build
     for gone in [
         &b"DMMTX cc"[..],
         b"DMMTX 5",
@@ -1023,6 +935,10 @@ fn every_command_maps_to_its_action() {
         b"S1BUS? 500",
         b"S1BUS?",
         b"SHADOW SPREAD",
+        b"SHADOW SPREAD 3000",
+        b"SHADOW DEFER 2",
+        b"SHADOW CHAIN",
+        b"SHADOW CHAIN 0",
     ] {
         assert_eq!(
             reply_text(line(&mut c, gone, b'\r')),
@@ -1066,21 +982,11 @@ fn numeric_arguments_are_range_checked() {
     // the one checked number parser: a value past u32 or a bound the old length cap implied is refused by its caller
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967295", b'\n')), b"ERR pixel 0..76784\r\n");
     assert_eq!(reply_text(line(&mut c, b"PIX? 4294967296", b'\n')), b"ERR pixel 0..76784\r\n");
-    assert_eq!(
-        reply_text(line(&mut c, b"SHADOW SPREAD 100000", b'\n')),
-        b"ERR SHADOW SPREAD [3000..99999]\r\n"
-    );
-    assert_eq!(reply_text(line(&mut c, b"SHADOW CHAIN 2", b'\n')), b"ERR SHADOW CHAIN [0|1]\r\n");
     assert_eq!(reply_text(line(&mut c, b"GENZ -4097", b'\n')), b"ERR GENZ <-4096..4096>\r\n");
     assert!(matches!(
         line(&mut c, b"GENZ -4096", b'\n'),
         Action::Device(DeviceCmd::GenTrim(-4096))
     ));
-    assert!(matches!(
-        line(&mut c, b"SHADOW DEFER 2", b'\n'),
-        Action::TakeRun(TakeRunCmd::Defer(DeferMode::Overdue))
-    ));
-    assert_eq!(reply_text(line(&mut c, b"SHADOW DEFER 3", b'\n')), b"ERR SHADOW DEFER <0|1|2>\r\n");
     assert!(matches!(
         line(&mut c, b"SHADOWM? 2", b'\n'),
         Action::TakeRun(TakeRunCmd::Meas(ChannelId::Ch2))
@@ -1593,48 +1499,47 @@ fn parse_and_args_literals_are_all_lit() {
 }
 
 /// A fixed-text reply outside parse.rs / args.rs is `reply_lit(lit!(b".."))`, never `reply("..")` (anonymous rodata in the
-/// fast flash zone). `reply(&str)` stays for built text. The fw console_cmd files are read from the sibling crate.
+/// fast flash zone). `reply(&str)` stays for built text. Every source file of this crate (its
+/// test files apart) and of the fw's console_cmd is read from the directory, so a new file is
+/// scanned without a list; a `reply(` whose literal is on the next line counts, a `//` inside a
+/// string does not cut the line.
 #[test]
 fn fixed_text_replies_are_lit() {
-    let files = [
-        ("lib.rs", include_str!("lib.rs")),
-        ("reply/bus.rs", include_str!("reply/bus.rs")),
-        ("reply/device.rs", include_str!("reply/device.rs")),
-        ("reply/flash.rs", include_str!("reply/flash.rs")),
-        ("reply/keys.rs", include_str!("reply/keys.rs")),
-        ("reply/loop_stat.rs", include_str!("reply/loop_stat.rs")),
-        ("reply/pages.rs", include_str!("reply/pages.rs")),
-        ("reply/record.rs", include_str!("reply/record.rs")),
-        ("reply/refs.rs", include_str!("reply/refs.rs")),
-        ("reply/save.rs", include_str!("reply/save.rs")),
-        ("reply/screen.rs", include_str!("reply/screen.rs")),
-        ("reply/selfcal.rs", include_str!("reply/selfcal.rs")),
-        ("reply/take_run.rs", include_str!("reply/take_run.rs")),
-        ("fw console_cmd/device.rs", include_str!("../../fw/src/console_cmd/device.rs")),
-        ("fw console_cmd/dset.rs", include_str!("../../fw/src/console_cmd/dset.rs")),
-        ("fw console_cmd/flash.rs", include_str!("../../fw/src/console_cmd/flash.rs")),
-        ("fw console_cmd/keys.rs", include_str!("../../fw/src/console_cmd/keys.rs")),
-        ("fw console_cmd/loop_stat.rs", include_str!("../../fw/src/console_cmd/loop_stat.rs")),
-        ("fw console_cmd/mod.rs", include_str!("../../fw/src/console_cmd/mod.rs")),
-        ("fw console_cmd/pages.rs", include_str!("../../fw/src/console_cmd/pages.rs")),
-        ("fw console_cmd/probe.rs", include_str!("../../fw/src/console_cmd/probe.rs")),
-        ("fw console_cmd/record.rs", include_str!("../../fw/src/console_cmd/record.rs")),
-        ("fw console_cmd/scpi.rs", include_str!("../../fw/src/console_cmd/scpi.rs")),
-        ("fw console_cmd/screen.rs", include_str!("../../fw/src/console_cmd/screen.rs")),
-        ("fw console_cmd/selfcal.rs", include_str!("../../fw/src/console_cmd/selfcal.rs")),
-        ("fw console_cmd/take_run.rs", include_str!("../../fw/src/console_cmd/take_run.rs")),
-    ];
-    for (name, src) in files {
-        for (n, l) in src.lines().enumerate() {
-            let code = l.split("//").next().unwrap();
-            let bare = code
-                .match_indices("reply(\"")
-                .any(|(i, _)| !code[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'));
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = std::vec::Vec::new();
+    for dir in ["src", "src/reply", "src/parse", "../fw/src/console_cmd"] {
+        for entry in std::fs::read_dir(here.join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}")) {
+            let path = entry.unwrap().path();
+            let name: std::string::String = path.file_name().unwrap().to_str().unwrap().into();
+            let test_file = name.contains("test") || name == "host_harness.rs";
+            if name.ends_with(".rs")
+                && !test_file
+                && !["args.rs", "parse.rs"].contains(&name.as_str())
+            {
+                files.push((std::format!("{dir}/{name}"), std::fs::read_to_string(&path).unwrap()));
+            }
+        }
+    }
+    assert!(files.len() > 30, "{} files read", files.len());
+    for (name, src) in &files {
+        // a line comment out: the first `//` with an even number of quotes before it
+        let code: std::string::String = src
+            .lines()
+            .map(|l| {
+                let cut =
+                    l.match_indices("//").find(|&(i, _)| l[..i].matches('"').count() % 2 == 0);
+                cut.map_or(l, |(i, _)| &l[..i])
+            })
+            .collect::<std::vec::Vec<_>>()
+            .join("\n");
+        for (i, _) in code.match_indices("reply(") {
+            let named = code[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+            let bare = code[i + 6..].trim_start().starts_with('"');
             assert!(
-                !bare,
+                named || !bare,
                 "{name}:{}: reply(\"..\") with a bare literal (use reply_lit(lit!(b\"..\"))): {}",
-                n + 1,
-                l.trim()
+                code[..i].matches('\n').count() + 1,
+                code[i..].lines().next().unwrap().trim()
             );
         }
     }

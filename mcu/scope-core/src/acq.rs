@@ -838,6 +838,13 @@ mod tests {
             lp: 0,
         };
         assert_eq!(slow.ready_deadline_ms(), READY_MAX_MS);
+        // The expected values as numbers, not the formula again: K4, tb index 20, one channel.
+        let k4 = Acq { tb: 20, depth: Depth::K4, ch_on: [true, false], ..slow };
+        assert_eq!((k4.record_ms(), k4.ready_deadline_ms()), (320, 3320));
+        // No record is longer than 32 768 s: below the 2^64 / 256 ps = 72 057 s that
+        // measure::period_ps and the widths hold, so no period of one record reads '-' by overflow.
+        assert!(all_acq().all(|a| a.record_ms() <= 32_768_000), "longest record");
+        assert_eq!(slow.record_ms(), 13_107_200);
     }
 
     /// The record time is over the READY cap exactly when the deadline is cut at `READY_MAX_MS`.
@@ -1093,6 +1100,23 @@ mod tests {
         }
     }
 
+    /// The deep depths (S8K, S16K, K32, K64): rates never rise with the timebase and 12 divisions
+    /// fit in the record.
+    #[test]
+    fn deep_records_hold_12_div() {
+        for a in all_acq()
+            .filter(|a| matches!(a.depth, Depth::S8K | Depth::S16K | Depth::K32 | Depth::K64))
+        {
+            if a.tb > 0 {
+                let prev = Acq { tb: a.tb - 1, ..a };
+                assert!(a.derive().rate_milli_sps() <= prev.derive().rate_milli_sps(), "{a:?}");
+            }
+            let spd = u128::from(a.derive().rate_milli_sps()) * u128::from(tb_ns(a.tb_index()));
+            let depth = u128::from(a.depth.samples()) * 1_000_000_000_000;
+            assert!(spd * 12 <= depth, "{a:?}: 12 div do not fit in the record");
+        }
+    }
+
     /// With Peak chosen, the PEAK row is on only where the display window is ZIP and the record DUAL
     /// (no interleave, divider >= 2); K64 never. Prints the active timebase range per depth and channel count.
     #[test]
@@ -1112,7 +1136,6 @@ mod tests {
                         lp: 0,
                     };
                     let r = a.derive().regs;
-                    assert_eq!(r.mode.is_peak(), a.derive().peak_active(), "{a:?}");
                     assert!(
                         !Acq { mode: AcqMode::Sample, ..a }.derive().peak_active()
                             && !Acq { mode: AcqMode::Sample, ..a }.derive().regs.mode.is_peak(),

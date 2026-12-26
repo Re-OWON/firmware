@@ -29,7 +29,7 @@ fnlines	fpga/verify/v3stim/truth.py	judge	119
 fnlines	fpga/verify/v3stim/truth.py	none_rows	117
 fnlines	mcu/app/src/loop_runner_tests.rs	compute_in_ready_waits_shortens_the_cycle	106
 fnlines	mcu/boot/src/tests_garbage.rs	update_package_mutated_and_random	143
-fnlines	mcu/console/src/tests.rs	every_command_maps_to_its_action	938
+fnlines	mcu/console/src/tests.rs	every_command_maps_to_its_action	864
 fnlines	mcu/dmm/src/lib.rs	decode	104
 fnlines	mcu/fat/src/tests_clusters.rs	works	102
 fnlines	mcu/fat/src/tests_garbage_journal.rs	journal_replay_mutated_and_random	187
@@ -37,7 +37,7 @@ fnlines	mcu/fpga-model/src/trigger.rs	clock	139
 fnlines	mcu/files/src/csv_text.rs	cut_deep_record_exports_written_rows_only	159
 fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_16k_deferred_last_read_equals_inline	122
 fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_compute_starts_in_the_carriers_measure_1_wait	104
-fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_fft_pops_wait_for_the_pending_compute	117
+fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_fft_pops_wait_for_the_pending_compute	105
 fnlines	mcu/fpgamap/src/spans.rs	lpf_math_lane_ripple_is_the_single_pole_gain	138
 fnlines	mcu/fpgamap/src/start.rs	start_writes_every_block_then_runs	108
 fnlines	mcu/fpgamap/src/tests/phase_calibrate.rs	phase_calibrate_trace_names_the_failing_stage	102
@@ -55,7 +55,7 @@ fnlines	mcu/ui/src/fresh_look/chrome_tests.rs	slot_fit_records_overflows	146
 fnlines	mcu/ui/src/fresh_look/dmm_page_tests.rs	slot_fit_list	168
 fnlines	mcu/ui/src/fresh_look/gen_page_tests.rs	slot_fit_list	247
 fnlines	mcu/ui/src/fresh_look/menu_bar_tests.rs	slot_fit_list_has_no_overflow	125
-fnlines	mcu/ui/src/note_tests.rs	tone_table_every_put_site	177
+fnlines	mcu/ui/src/note_tests.rs	tone_table_every_put_site	170
 fnlines	mcu/ui/src/pixel_golden_tests.rs	scope_cases	168
 fnlines	mcu/ui/src/screen_tests.rs	dodged_readout_box_and_fft_label_block_share_no_pixel	156
 fnlines	mcu/ui/src/tests.rs	live_view_follows_the_setup	136
@@ -110,7 +110,7 @@ wide	toolchain/check/mcu_arch.sh	-	10
 wide	toolchain/flash/flashmap_test.py	-	6
 wide	toolchain/flash/hot_calls.py	-	8
 wide	toolchain/flash/link_cold.py	-	1
-wide	toolchain/flash/stack_frames.sh	-	9
+wide	toolchain/flash/stack_frames.sh	-	8
 allow	mcu/scope-core/src/hold.rs	-	1
 allow	mcu/testdata/record.rs	-	1
 exempt	mcu/testdata/drive.rs	allow	-	shared test helper: each crate uses its part

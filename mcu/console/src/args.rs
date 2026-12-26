@@ -516,20 +516,6 @@ pub(crate) fn selfcal_query(s: &[u8]) -> Option<CellQuery> {
     Some(CellQuery { ch: channel(w.next()?)?, cell: selfcal_cell(w.tail()?)? })
 }
 
-/// `SCAL HALF?` arguments `<1|2> <range> [SWEEP]`.
-#[cfg(feature = "debug-cmds")]
-pub(crate) fn half_gain_probe(s: &[u8]) -> Option<SelfcalCmd> {
-    use scope_core::fe::{RANGE_MAX, RANGE_MIN};
-    let mut w = Words::strict(s);
-    let ch = channel(w.next()?)?;
-    let range = w.num(u32::from(RANGE_MIN), u32::from(RANGE_MAX))? as u8;
-    match w.next() {
-        None => Some(SelfcalCmd::HalfProbe { ch, range }),
-        Some(t) if same(t, lit!(b"SWEEP")) && w.end() => Some(SelfcalCmd::HalfSweep { ch, range }),
-        Some(_) => None,
-    }
-}
-
 /// `SHADOWM?` arguments `<1|2>` or `<1|2> stats <0|1>`.
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn take_run_meas(s: &[u8]) -> Option<TakeRunCmd> {
@@ -665,7 +651,6 @@ mod word_tests {
             lit!(b"XW 6 1 5 N"),
             lit!(b"RDUMP? 1 H"),
             lit!(b"SCAL SET 1 9 MI 5"),
-            lit!(b"SCAL HALF? 1 9 SWEEP"),
             lit!(b"SCREENSHOT FLASH"),
             lit!(b"RELOAD B"),
             lit!(b"KEY F1 HOLD 100"),

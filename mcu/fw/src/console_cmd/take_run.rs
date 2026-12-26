@@ -47,20 +47,6 @@ pub(super) fn console_take_run(
                 acq.take_run.spans_owed(),
             );
         }
-        TakeRunCmd::Defer(mode) => {
-            acq.take_run_defer = mode;
-            take_run_setting_reply(out, "DEFER", u32::from(mode.wire_code()));
-        }
-        TakeRunCmd::Spread(us) => {
-            acq.defer_spread_us = us;
-            take_run_setting_reply(out, "SPREAD", acq.defer_spread_us);
-        }
-        TakeRunCmd::Chain(on) => {
-            if let Some(on) = on {
-                acq.compute_chain = on;
-            }
-            take_run_setting_reply(out, "CHAIN", u32::from(acq.compute_chain));
-        }
         TakeRunCmd::Depth(d) => take_run_depth_reply(out, d, hw, acq, ui, files),
         TakeRunCmd::Query => {
             take_run_query_reply(out, hw, w, power);
@@ -345,12 +331,6 @@ fn write_compare_refs(
     >,
 ) {
     console::reply::refs::compare_tail(out, mask, files::refs::compare_have(refs));
-}
-
-/// `SHADOW <name> <value>` reply of a take-run scheduling setting (DEFER, SPREAD, CHAIN).
-#[inline(never)]
-pub(crate) fn take_run_setting_reply(out: &mut Line, name: &str, value: u32) {
-    out.say(console::reply::take_run::setting(name, value));
 }
 
 /// The `SHADOW LOOP?` reply (field order fixed for the tools: new fields only at the end). Cold (console only; the

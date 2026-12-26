@@ -212,7 +212,6 @@ grammar! {
         LOOP_STEPS: exact(b"LOOP STEPS?") => Action::Loop(LoopCmd::Steps),
         LOOP_NS: exact(b"LOOP NS?") => Action::Loop(LoopCmd::Ns),
         LOOP_SUMS: exact(b"LOOP SUMS?") => Action::Loop(LoopCmd::Sums),
-        LOOP_STAGES: exact(b"LOOP STAGES?") => Action::Loop(LoopCmd::Stages),
         LOOP_SWEEP: exact(b"LOOP SWEEP?") => Action::Loop(LoopCmd::Sweep),
         LOOP_BANDS: exact(b"LOOP BANDS?") => Action::Loop(LoopCmd::Bands),
         LOOP_EV: exact(b"LOOP EV?") => Action::Loop(LoopCmd::Ev),
@@ -268,7 +267,6 @@ grammar! {
         SLOT_CLR: ordinal(b"SLOT CLR ", 8, b"ERR SLOT CLR 1..8") =>
             Action::Keys(KeyCmd::SlotClear(n as u8 - 1)),
         // Selfcal
-        SCAL_CLEAR: exact(b"SCAL CLEAR") => Action::Selfcal(SelfcalCmd::Clear),
         SCAL_Q: exact(b"SCAL?") => Action::Selfcal(SelfcalCmd::Query(None)),
         SCAL_Q_CELL: rest(b"SCAL? ", b"ERR SCAL? <1|2> <LO|HI|BW|AD|MI>") =>
             Action::Selfcal(SelfcalCmd::Query(Some(selfcal_query(arg)?))),
@@ -276,8 +274,6 @@ grammar! {
             b"SCAL SET ",
             b"ERR SCAL SET <1|2> <range 0..15> <LO|HI|BW|MI> <code -4096..4096>",
         ) => Action::Selfcal(selfcal_set(arg)?),
-        SCAL_HALF: rest(b"SCAL HALF? ", b"ERR SCAL HALF? <1|2> <range 4..13> [SWEEP]") =>
-            Action::Selfcal(half_gain_probe(arg)?),
         SCAL_GAIN: ordinal(b"SCAL GAIN ", 2, b"ERR SCAL GAIN <1|2>") =>
             Action::Selfcal(SelfcalCmd::HalfGain { ch: ChannelId::of(n == 2) }),
         SCAL_TRIM: ordinal(b"SCAL TRIM ", 2, b"ERR SCAL TRIM <1|2>") =>
@@ -291,18 +287,6 @@ grammar! {
             Action::Selfcal(SelfcalCmd::PhaseSet(n as u8)),
         // TakeRunner
         SHADOW: exact(b"SHADOW") => Action::TakeRun(TakeRunCmd::Start(None)),
-        SHADOW_DEFER: rest(b"SHADOW DEFER", b"ERR SHADOW DEFER <0|1|2>") => match arg {
-            [b' ', d] => Action::TakeRun(TakeRunCmd::Defer(scope_core::take::DeferMode::of(d.wrapping_sub(b'0'))?)),
-            _ => return None,
-        },
-        SHADOW_SPREAD: number(
-            b"SHADOW SPREAD ",
-            crate::TAKE_RUN_SPREAD_MIN_US, 99_999,
-            b"ERR SHADOW SPREAD [3000..99999]",
-        ) => Action::TakeRun(TakeRunCmd::Spread(n)),
-        SHADOW_CHAIN: exact(b"SHADOW CHAIN") => Action::TakeRun(TakeRunCmd::Chain(None)),
-        SHADOW_CHAIN_N: number(b"SHADOW CHAIN ", 0, 1, b"ERR SHADOW CHAIN [0|1]") =>
-            Action::TakeRun(TakeRunCmd::Chain(Some(n == 1))),
         // SHADOW DEPTH takes 0, 8192 or 16384 (the action refuses the rest of the range)
         SHADOW_DEPTH: number_u16(b"SHADOW DEPTH ", 0, 16384, b"ERR SHADOW DEPTH <0|8192|16384>") => {
             Action::TakeRun(TakeRunCmd::Depth((n % 8192 == 0).then_some(n as u16)?))

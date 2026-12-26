@@ -991,6 +991,8 @@ mod tests {
             }
         }
         assert!(n >= 5, "progress moved only {n} times");
+        // the step that ends the run does not count itself: 89 of 90 at Done (pinned, not judged)
+        assert_eq!(sc.progress(), (PROGRESS_TOTAL - 1, PROGRESS_TOTAL), "the progress at Done");
     }
 
     #[test]
@@ -2126,6 +2128,12 @@ mod tests {
         assert_eq!(k.dac_lo[1][10], master.dac_lo[1][10]);
         c[0][0][1] = i16::MIN;
         assert_eq!(corrected(&master, &c, [false; 2]).dac_hi[0][4], 0);
+        // the upper clamp (the table's own codes stay far below it): a cell near the top of the
+        // word, the largest correction (correction range r drives DAC index r + 4)
+        let mut high = master.clone();
+        high.dac_hi[0][4] = 0xFFF0;
+        c[0][0][1] = i16::MAX;
+        assert_eq!(corrected(&high, &c, [false; 2]).dac_hi[0][4], 0xFFFF, "upper clamp");
         assert_eq!(SelfCal::new().percent(), 0);
         assert_eq!(SelfCal::new().trace().count(), 0);
     }

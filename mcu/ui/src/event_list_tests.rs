@@ -78,8 +78,13 @@ fn rows_selection_and_faults() {
     assert!(count(&img, row(2), carbon::RED) > 8, "framing fault in red");
     assert_eq!(count(&img, row(2), Code::WHITE), 0, "no white in the fault row");
     // row ROWS is not shown on this screen (entry 8 .. 11 are the next screen)
+    // a ninth row would start where the panel ends: nothing is drawn below it
+    let below = Area { y0: PANEL.y1 + 1, y1: PANEL.y1 + CELL_H, ..row(ROWS) };
+    for c in [Code::WHITE, carbon::SURFACE, carbon::RED] {
+        assert_eq!(count(&img, below, c), 0, "nothing below the panel: {c:?}");
+    }
     assert_eq!(
-        img.get((PANEL.x1 - 2) as usize, (row(ROWS - 1).y1 + 1 + CELL_H) as usize),
+        img.get((PANEL.x1 - 2) as usize, (PANEL.y1 + 1 + CELL_H) as usize),
         Code::KEY,
         "nothing below the panel"
     );
@@ -154,6 +159,28 @@ fn time_and_format_columns_change_the_pixels() {
         })
     };
     assert!(differs(&a, &b), "Dec differs from Hex");
+    // the Time column (X_TIME = PANEL.x0 + 40, 72 px): trigger sample and rate change only it
+    let time = Area { x0: PANEL.x0 + 40, x1: PANEL.x0 + 40 + 71, ..PANEL };
+    let rest = |x: &crate::Image, y: &crate::Image| {
+        (PANEL.y0..=PANEL.y1).any(|yy| {
+            (PANEL.x0..=PANEL.x1)
+                .filter(|xx| !(time.x0..=time.x1).contains(xx))
+                .any(|xx| x.get(xx as usize, yy as usize) != y.get(xx as usize, yy as usize))
+        })
+    };
+    let mut early = view(Some(page(&es, 12)), 0);
+    early.trig_sample = 0;
+    let mut fast = view(Some(page(&es, 12)), 0);
+    fast.rate_milli_sps *= 2;
+    for (what, v) in [("trigger sample", early), ("rate", fast)] {
+        let c = render(&v);
+        let in_time = (time.y0..=time.y1).any(|yy| {
+            (time.x0..=time.x1)
+                .any(|xx| a.get(xx as usize, yy as usize) != c.get(xx as usize, yy as usize))
+        });
+        assert!(in_time, "{what} changes the Time column");
+        assert!(!rest(&a, &c), "{what} changes nothing outside the Time column");
+    }
 }
 
 fn press(m: &mut Menu, keys: &[Key]) -> Event {
@@ -243,8 +270,13 @@ fn table_only_over_a_held_record() {
     let (run, held) = (screen::Drawn::of(&v_on, false), screen::Drawn::of(&v_on, true));
     assert_eq!(screen::dirty(&run, &held) & panel, panel, "RUN -> STOP: the table drawn");
     assert_eq!(screen::dirty(&held, &run) & panel, panel, "STOP -> RUN: the table taken away");
-    // the cursor is kept across RUN (the menu's, untouched by the screen)
-    assert_eq!(on.menu.list_cursor().sel, 3);
+    // the cursor the menu holds (sel 3) is the white bar of the held table, row 0 is not
+    let edge = |r: usize| held_on.get((PANEL.x1 - 2) as usize, (row(r).y0 + 1) as usize);
+    assert_eq!(
+        (edge(3), edge(0)),
+        (Code::WHITE, carbon::SURFACE),
+        "the selection bar sits on row 3"
+    );
 }
 
 /// The list cursor is not part of `Menu::drawn_change`: the table's redraw key
