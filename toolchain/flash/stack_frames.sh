@@ -15,7 +15,9 @@
 # Usage: sh toolchain/flash/stack_frames.sh [ELF]   (default mcu/target/thumbv7em-none-eabihf/release/hds307s-fw)
 [ -n "$1" ] && ELF=$(realpath "$1")
 cd "$(dirname "$0")/../.." || exit 1   # the directory that holds mcu/ and toolchain/ (relative paths below)
-eval "$(python3 -I toolchain/flash/flashmap.py --sh)" || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }   # decimal FLASH_END APP_BASE STATUS_PAGE HOT_END ..
+# decimal FLASH_END APP_BASE STATUS_PAGE HOT_END ..; assigned first: `eval "$(cmd)"` has the status of eval of the text, not of cmd
+FLASHMAP=$(python3 -I toolchain/flash/flashmap.py --sh) || { echo "FAIL flashmap.py (memory.x FLASH line)"; exit 2; }
+eval "$FLASHMAP"
 ELF=${ELF:-$PWD/mcu/target/thumbv7em-none-eabihf/release/hds307s-fw}
 # stale-ELF guard: a failed build leaves the old ELF; refuse it when any mcu source/manifest, the linker wrapper
 # or the cargo config that names it, or an input of the generated regs (inputs() of mcu/regs,

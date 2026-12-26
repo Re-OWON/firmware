@@ -31,9 +31,10 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # -I drops the script dir from sys.path
 from flashmap import HOT_END as SLOW  # noqa: E402
-# The fw per-pass screen helpers called from pass_draw (slow on purpose): draw_screen (-> overlay inputs) and sweep_track
-# (-> Sweep::track), and pass_draw itself (slow on purpose): its per-pass callees held_refresh, TakeRunner::fft_peak (screen_view!)
-# and Dma::run (every band push) sit in the memory.x hot line; its conditional callees scope_check and seg_sync are in ALLOW.
+# The fw per-pass screen helpers called from pass_draw: draw_screen (-> overlay inputs) and sweep_track
+# (-> Sweep::track), and pass_draw itself (it sits in the memory.x hot line with every pass_*): its per-pass callees
+# held_refresh, TakeRunner::fft_peak (screen_view!) and Dma::run (every band push) are hot too; its conditional
+# callees scope_check and seg_sync are in ALLOW (slow on purpose).
 ROOTS = (r'ui::screen::draw$', r'ui::sweep::Sweep<.*>>::step(::)?<', r'pass::screen::hot::draw_screen$',
          r'pass::screen::hot::sweep_track$', r'pass::screen::pass_draw$')
 # A root whose function is inlined into another one has no symbol of its own: the pattern then
@@ -561,6 +562,25 @@ VT_POOL = ['ldr\tr1, [pc, #8]\t@ (8000110 <main+0x10>)', 'ldr\tr3, [r1, #12]', '
 CALL_LEAF = ['bl\tLEAF <leaf>', 'bx\tlr']
 
 
+def inline_slow_root_selftest():
+    """out_of_line from a root in slow flash with a MUST_INLINE callee: the root is a finding of
+    its own (the walk does not enter it); the same graph with the root in fast flash is clean."""
+    helper = 0x8000300
+    good = 0
+    for what, root, want in (('root in slow flash', SLOW + 0x100, ['SLOW root']),
+                             ('root in fast flash', 0x8000100, ['CALL'])):
+        nm = '%08x 00000008 T the_root\n%08x 00000004 T helper' % (root, helper)
+        dis = '\n'.join(['%08x <the_root>:' % root, ' %x:\tbl\t%x <helper>' % (root, helper),
+                         ' %x:\tbx\tlr' % (root + 4), '%08x <helper>:' % helper, ' %x:\tbx\tlr' % helper])
+        e = Elf(None, (nm, dis, craft(CALL_LEAF)[2]))
+        lines = out_of_line(e, [root], {r'^helper$': 'per sample'})[1]
+        ok = [l.split()[0] + (' ' + l.split()[1] if l.split()[0] == 'SLOW' else '') for l in lines] == want
+        good += ok
+        print('%s  inline: %s -> %s' % ('ok  ' if ok else 'FAIL', what, ' / '.join(want)))
+    print('SELFTEST hot_calls inline %d/2' % good)
+    return 0 if good == 2 else 1
+
+
 def method_slow(e, roots, direct=False):
     """Is `vt_method`, put in slow flash by craft(method_at=), in the plain walk from `roots`?"""
     calls = lambda a: e.calls.get(a, ())
@@ -642,7 +662,7 @@ def same_hot_elf_selftest():
 def main():
     if sys.argv[1:] == ['--selftest']:
         return (names_selftest() | calls_selftest() | roots_selftest() | same_hot_selftest()
-                | same_hot_elf_selftest())
+                | same_hot_elf_selftest() | inline_slow_root_selftest())
     bad = dead_names(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'mcu'),
                      list(ROOTS) + list(INLINE_ROOTS) + list(MUST_INLINE))
     for b in bad:
@@ -731,7 +751,9 @@ def out_of_line(e, roots, must):
     function that a pattern of `must` names."""
     seen, _ = walk_plain(e, roots)
     edges = pointer_edges(e)
-    lines = []
+    # reach() does not enter a function in slow flash: a root there would hide every callee of it
+    lines = ['  SLOW root 0x%08x %s (its callees are not walked)' % (a, e.name(a)[:80])
+             for a in sorted(roots) if a >= SLOW]
     for a in sorted(seen):
         why = next((w for r, w in must.items() if re.search(r, e.name(a))), None)
         if why:
@@ -751,7 +773,7 @@ def inline_check(e):
     seen, lines = out_of_line(e, roots, MUST_INLINE)
     for l in lines:
         print(l)
-    print('%s hot-path inline: %d reachable from %d root(s), %d must-inline helper(s) called out of line'
+    print('%s hot-path inline: %d reachable from %d root(s), %d finding(s) (slow root or must-inline helper called out of line)'
           % ('FAIL' if lines else 'PASS', len(seen), len(roots), len(lines)))
     return 1 if lines else 0
 

@@ -110,7 +110,7 @@ wide	toolchain/check/mcu_arch.sh	-	10
 wide	toolchain/flash/flashmap_test.py	-	6
 wide	toolchain/flash/hot_calls.py	-	8
 wide	toolchain/flash/link_cold.py	-	1
-wide	toolchain/flash/stack_frames.sh	-	9
+wide	toolchain/flash/stack_frames.sh	-	8
 allow	mcu/scope-core/src/hold.rs	-	1
 allow	mcu/testdata/record.rs	-	1
 exempt	mcu/testdata/drive.rs	allow	-	shared test helper: each crate uses its part

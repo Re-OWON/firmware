@@ -4,7 +4,8 @@
 The compiler turns a plain copy / fill loop into a call of memcpy, memmove, memset or memclr. Inside
 the function that implements it, such a call is an endless recursion: the image builds, fits and
 hangs at the first use. This check walks the direct call graph (`bl`, `b`, `b.w` and conditional
-forms to the start of a function; a branch to a place inside a function is a loop and no edge) and
+forms to the start of a function; a branch to a place inside a function, or a conditional branch
+to the start of its own function, is a loop and no edge) and
 FAILs when a memory function reaches its own start again, directly or through other functions
 (tail jumps count). Aliases at one address (memmove = __aeabi_memmove) are one function. A name
 that is absent is no failure; an ELF with none of the names is one, the check would prove nothing.
@@ -26,6 +27,9 @@ from hot_calls import call_target  # noqa: E402  (the call / tail-call pattern o
 # A plain name, or the last path component of a mangled one (`..compiler_builtins3mem7memmove`).
 MEMORY_NAME_RE = re.compile(r"(?:^|[0-9]_?)(?:(?:__aeabi_)?(?:memmove|memcpy|memset|memclr|memcmp)[48]?|bcmp)$")
 HEADER_RE = re.compile(r"^([0-9a-f]{8}) <(.+)>:$")
+# a conditional branch without link (bne, ble.w): to its own function's start it is a loop head
+LOOP_BRANCH_RE = re.compile(
+    r"\tb(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)(?:\.[wn])?\s")
 
 
 def tool(cmd):
@@ -61,7 +65,7 @@ def call_graph(dis_text):
             edges.setdefault(cur, set())
             continue
         t = call_target(line)
-        if t is not None and cur is not None and t in starts:
+        if t is not None and cur is not None and t in starts and not (t == cur and LOOP_BRANCH_RE.search(line)):
             edges[cur].add(t)
     return edges
 
