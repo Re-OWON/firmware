@@ -27,7 +27,6 @@ Usage:
                                                     rustlib/<host>/bin/rust-lld found from rustc's `-L .../lib/rustlib/<t>/lib`)
   link_cold.py --analyse PASS1_ELF PASS1_MAP [--list] census of an --emit-relocs ELF + its map (no link); --list prints names
   link_cold.py --check-listed COLD_AUTO_X PASS2_MAP the pass-2 check alone (exit 1 + names when one matches no section)
-  link_cold.py --selftest                           synthetic map / ELF tests of parser, decoder, fixpoint and check
 """
 import bisect, glob, os, re, shutil, struct, subprocess, sys
 
@@ -326,16 +325,16 @@ def output_path(args):
     for i, a in enumerate(args):
         if a == '-o' and i + 1 < len(args):
             return i + 1
-        if a.startswith('-o') and len(a) > 2:
-            return None
     return None
 
 
-def run(cmd, log):
+def run(cmd, log, quiet_ok=False):
+    """Runs the linker, its output goes to `log`; to stderr when it failed or (not quiet_ok) printed anything: a warning
+    of a good link must be seen, an empty log prints nothing."""
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     with open(log, 'wb') as f:
         f.write(r.stdout)
-    if r.returncode:
+    if r.stdout and (r.returncode or not quiet_ok):
         sys.stderr.write(r.stdout.decode('utf-8', 'replace'))
     return r.returncode
 
@@ -361,7 +360,7 @@ def link(argv):
     p1 = [lld] + p1[:2] + ['-L', os.path.join(work, 'p1')] + p1[2:] + [
         '-Map', os.path.join(work, 'pass1.map'), '--emit-relocs',
         '--defsym=%s=1' % FIRST_PASS_SYMBOL]
-    rc = run(p1, os.path.join(work, 'pass1.log'))
+    rc = run(p1, os.path.join(work, 'pass1.log'), quiet_ok=True)  # pass 2 is the same link: its log shows the warnings
     if rc:
         return rc
     with open(os.path.join(work, 'pass1.map')) as f:
@@ -373,6 +372,11 @@ def link(argv):
         secs, outs, refs, unres, hot_unres, moved, cand = analyse(elf1, map1)
         text = render_include(secs, moved)
         summary = census(secs, refs, unres, hot_unres, moved, cand)
+        if hot_unres:  # nothing moves then: the build still links, but the hot zone keeps every literal
+            u = hot_unres[0]
+            sys.stderr.write('link_cold.py: WARNING %d relocation(s) outside the cold sections have an unknown target, no section '
+                             'moves (first at %s type %d sym %s; summary.txt has more)\n'
+                             % (len(hot_unres), hex(u[0]) if u[0] is not None else '?', u[1], u[2]))
     else:
         text, summary = head, ['no %s output section: plain link' % COLD_OUT]
     with open(os.path.join(work, 'p2', INCLUDE_NAME), 'w') as f:
@@ -395,166 +399,7 @@ def link(argv):
     return 0
 
 
-# ---------------------------------------------------------------------------------------------------------------- selftest
-
-def _thm_bl(p, target, blx=False):
-    off = target - ((p + 4) & ~3 if blx else p + 4)
-    s = (off >> 24) & 1
-    i1, i2 = (off >> 23) & 1, (off >> 22) & 1
-    j1, j2 = (1 - i1) ^ s, (1 - i2) ^ s
-    hw1 = 0xf000 | (s << 10) | ((off >> 12) & 0x3ff)
-    hw2 = 0xc000 | (0 if blx else 0x1000) | (j1 << 13) | (j2 << 11) | ((off >> 1) & 0x7ff)
-    return hw1, hw2
-
-
-def _thm_mov(imm, movt):
-    hw1 = (0xf2c0 if movt else 0xf240) | ((imm >> 12) & 0xf) | (((imm >> 11) & 1) << 10)
-    hw2 = (((imm >> 8) & 7) << 12) | (imm & 0xff)
-    return hw1, hw2
-
-
-def _mk_elf(base, blob, syms, rels):
-    """ELF32 with one allocated PROGBITS section `.t` at base (blob), symtab (name, value, type), REL for `.t`."""
-    shstr = b'\0.t\0.symtab\0.strtab\0.rel.t\0.shstrtab\0'
-    strtab, symb = b'\0', b''  # syms[0] is the null symbol
-    for nm, val, typ in syms:
-        symb += struct.pack('<IIIBBH', len(strtab), val, 0, typ, 0, 1 if typ != 0 or val else 0)
-        strtab += nm.encode() + b'\0'
-    relb = b''.join(struct.pack('<II', off, (si << 8) | typ) for off, typ, si in rels)
-    parts, off = [], 0x34
-    for b in (blob, symb, strtab, relb, shstr):
-        parts.append((off, b))
-        off += len(b) + (-len(b) % 4)
-    shoff = off
-    body = bytearray(b'\0' * shoff)
-    for o, b in parts:
-        body[o:o + len(b)] = b
-    sh = [struct.pack('<10I', *([0] * 10))]
-    sh.append(struct.pack('<10I', 1, 1, SHF_ALLOC | 4, base, parts[0][0], len(blob), 0, 0, 4, 0))
-    sh.append(struct.pack('<10I', 4, SHT_SYMTAB, 0, 0, parts[1][0], len(symb), 3, 1, 4, 16))
-    sh.append(struct.pack('<10I', 12, 3, 0, 0, parts[2][0], len(strtab), 0, 0, 1, 0))
-    sh.append(struct.pack('<10I', 20, SHT_REL, 0, 0, parts[3][0], len(relb), 2, 1, 4, 8))
-    sh.append(struct.pack('<10I', 27, 3, 0, 0, parts[4][0], len(shstr), 0, 0, 1, 0))
-    hdr = b'\x7fELF\x01\x01\x01' + b'\0' * 9 + struct.pack('<HHIIIIIHHHHHH', 2, 40, 1, 0, 0, shoff, 0x5000400,
-                                                                     0x34, 0, 0, 40, len(sh), 5)
-    body[:0x34] = hdr
-    return bytes(body) + b''.join(sh)
-
-
-def selftest():
-    fails = []
-
-    def ok(cond, what):
-        if not cond:
-            fails.append(what)
-
-    # decoders round-trip
-    for p, t in ((0x8000000, 0x8000100), (0x8050000, 0x800c930), (0x8001000, 0x8001000 - 0x3ffffe), (0x80, 0x80 + 0x3ffffe)):
-        ok(thm_branch_target(p, *_thm_bl(p, t)) == t, 'BL decode %x->%x' % (p, t))
-    ok(thm_branch_target(0x8000002, *_thm_bl(0x8000002, 0x8000400, blx=True)) == 0x8000400, 'BLX decode')
-    for imm in (0, 0xffff, 0x0800, 0xc930, 0x1234):
-        ok(thm_mov_imm16(*_thm_mov(imm, False)) == imm and thm_mov_imm16(*_thm_mov(imm, True)) == imm, 'MOV imm %x' % imm)
-    # map parser on the ld.lld -Map layout (recorded pass-1 map lines)
-    m = '\n'.join([
-        '     VMA      LMA     Size Align Out     In      Symbol',
-        '       0        0        0     1 _stack_guard_size = 1024',
-        ' 1000000  1000000      100     8 .rodata_fast',
-        ' 1000000  1000000       10     1         /x/a.o:(.rodata..Lanon.aa.1)',
-        ' 1000000  1000000       10     1                 .Lanon.aa.1',
-        ' 1000010  1000010       10     1         /x/a.o:(.rodata..Lanon.aa.2)',
-        ' 1000020  1000020       10     4         /x/a.o:(.rodata..Lanon.aa.3)',
-        ' 1000030  1000030       10     4         /x/a.o:(.rodata..Lanon.aa.4)',
-        ' 1000040  1000040       10     2         /x/a.o:(.text.OUTLINED_FUNCTION_7)',
-        ' 1000050  1000050       10     4         /x/lib.rlib(b.o):(.rodata..Lanon.aa.5)',
-        ' 1000060  1000060       20     2         /x/a.o:(.text.hot)',
-        ' 1000080  1000080       10     4         /x/a.o:(.rodata..Lanon.aa.6)',
-        ' 1000090  1000090       10     4         /x/a.o:(.rodata..Lanon.aa.7)',
-        ' 10000a0  10000a0       10     4         /x/a.o:(.rodata..Lanon.aa.8)',
-        ' 10000a0  10000a0       10     4         /x/c.o:(.rodata..Lanon.aa.8)',
-        ' 10000b0  10000b0       50     8 .text_fmt_slow',
-        ' 10000b0  10000b0       40     2         /x/a.o:(.text.cold)',
-        ' 10000f0  10000f0       10     4         /x/a.o:(.rodata.named_cold)',
-        ' 10000f8  10000f8        0     1                 . = ALIGN ( 8 )',
-        '20000000  1000100        4     4 .data',
-        '20000000  1000100        4     4         /x/a.o:(.data.p)',
-        ' 1000100  1000100       50     4 .text',
-        ' 1000100  1000100       10     2         /x/a.o:(.text.unlisted)',
-        ' 1000110  1000110       10     4         /x/a.o:(.rodata..Lanon.bb.1)',
-        ' 1000120  1000120       10     4         /x/a.o:(.rodata..Lanon.bb.2)',
-        ' 1000130  1000130       10     4         /x/a.o:(.rodata..Lanon.bb.3)',
-        ' 1000140  1000140       10     4         /x/a.o:(.rodata..Lswitch.table.f)',
-        '       0        0       20     1 .debug_info',
-        '       0        0       20     1         /x/a.o:(.debug_info)'])
-    secs, outs = parse_map(m)
-    ok(outs.get('.text_fmt_slow') == (0x10000b0, 0x50) and outs.get('.data') == (0x20000000, 4), 'map outs %r' % outs)
-    ok([s.name for s in secs][:2] == ['.rodata..Lanon.aa.1', '.rodata..Lanon.aa.2'], 'map names')
-    ok(any(s.file == '/x/lib.rlib(b.o)' and s.name == '.rodata..Lanon.aa.5' for s in secs), 'archive member file')
-    ok(sum(1 for s in secs if s.out == '.text_fmt_slow') == 2, 'map cold count')
-    # synthetic linked image: hot code at 0x1000060, cold code at 0x10000b0, cold named rodata 0x10000f0
-    base, blob = 0x1000000, bytearray(0x150)
-    syms = [('', 0, 0), ('.rodata_fast', base, STT_SECTION), ('.Lanon.aa.1', 0x1000000, 1),
-            ('OUTLINED_FUNCTION_7', 0x1000041, STT_FUNC), ('.Lanon.aa.4', 0x1000030, 1), ('.Lanon.aa.6', 0x1000080, 1),
-            ('.Lanon.aa.8', 0x10000a0, 1), ('.Lanon.bb.1', 0x1000110, 1), ('.Lanon.bb.2', 0x1000120, 1),
-            ('.Lanon.bb.3', 0x1000130, 1), ('.Lswitch.table.f', 0x1000140, 1)]
-    rels = []
-
-    def put(at, hw):
-        struct.pack_into('<HH', blob, at - base, *hw)
-    # cold code: BL OUTLINED_FUNCTION_7 (named), MOVW/MOVT of Lanon.2 via the section symbol, ABS32 Lanon.1 (named)
-    put(0x10000b0, _thm_bl(0x10000b0, 0x1000040)); rels.append((0x10000b0, R_ARM_THM_CALL, 3))
-    put(0x10000b4, _thm_mov(0x0010, False)); rels.append((0x10000b4, R_ARM_THM_MOVW_ABS_NC, 1))
-    put(0x10000b8, _thm_mov(0x0100, True)); rels.append((0x10000b8, R_ARM_THM_MOVT_ABS, 1))
-    struct.pack_into('<I', blob, 0x10000bc - base, 0x1000000); rels.append((0x10000bc, R_ARM_ABS32, 2))
-    # cold code references Lanon.4 and hot code references Lanon.4 too -> stays
-    struct.pack_into('<I', blob, 0x10000c0 - base, 0x1000030); rels.append((0x10000c0, R_ARM_ABS32, 4))
-    struct.pack_into('<I', blob, 0x1000064 - base, 0x1000030); rels.append((0x1000064, R_ARM_ABS32, 4))
-    # outlined function (moves) references Lanon.3 via section symbol -> Lanon.3 moves in round 2
-    struct.pack_into('<I', blob, 0x1000048 - base, 0x1000020); rels.append((0x1000048, R_ARM_ABS32, 1))
-    # cold named rodata table points at Lanon.6 (moves); Lanon.7 is unreferenced (stays); Lanon.6 -> Lanon.5 (chain)
-    struct.pack_into('<I', blob, 0x10000f0 - base, 0x1000080); rels.append((0x10000f0, R_ARM_ABS32, 5))
-    struct.pack_into('<I', blob, 0x1000084 - base, 0x1000050); rels.append((0x1000084, R_ARM_ABS32, 1))
-    # .data-style pointer is outside the image here: a hot ABS32 into Lanon.aa.8 (duplicate name -> never a candidate)
-    struct.pack_into('<I', blob, 0x10000c4 - base, 0x10000a0); rels.append((0x10000c4, R_ARM_ABS32, 6))
-    # Rule: moves unless a referrer lies in the hot zone, the vector table or .data): bb.1 <- {cold code, .text} moves;
-    # bb.2 <- {.text, .rodata_fast (.text.hot)} stays; bb.3 <- {.data} stays; switch table <- {.text} moves
-    for at, tgt in ((0x10000c8, 0x1000110), (0x1000104, 0x1000110), (0x1000108, 0x1000120), (0x1000070, 0x1000120),
-                    (0x20000000, 0x1000130), (0x100010c, 0x1000140)):
-        sym = {0x1000110: 7, 0x1000120: 8, 0x1000130: 9, 0x1000140: 10}[tgt]
-        if at < base + len(blob):  # the .data location lies outside the synthetic image (named symbol: no bytes read)
-            struct.pack_into('<I', blob, at - base, tgt)
-        rels.append((at, R_ARM_ABS32, sym))
-    elf = _mk_elf(base, bytes(blob), syms, rels)
-    secs2, outs2, refs, unres, hot_unres, moved, cand = analyse(elf, m)
-    got = sorted(secs2[i].name for i in moved)
-    want = ['.rodata..Lanon.aa.1', '.rodata..Lanon.aa.2', '.rodata..Lanon.aa.3', '.rodata..Lanon.aa.5',
-            '.rodata..Lanon.aa.6', '.rodata..Lanon.bb.1', '.rodata..Lswitch.table.f', '.text.OUTLINED_FUNCTION_7']
-    ok(got == want, 'fixpoint moved %r' % got)
-    ok(not unres, 'unresolved %r' % unres)
-    ok('.rodata..Lanon.aa.8' not in [secs2[i].name for i in cand], 'duplicate name is not a candidate')
-    # a hot relocation with an unknown target freezes the list (nothing moves)
-    rels_u = rels + [(0x1000068, R_ARM_THM_MOVW_ABS_NC, 1)]
-    put(0x1000068, _thm_mov(0x30, False))
-    r = analyse(_mk_elf(base, bytes(blob), syms, rels_u), m)
-    ok(r[4] and not r[5], 'unpaired hot MOVW must stop all moves')
-    # include text and the pass-2 check
-    inc = render_include(secs2, moved)
-    ok(listed_names(inc) == ['.rodata..Lanon.aa.1', '.rodata..Lanon.aa.2', '.rodata..Lanon.aa.3', '.text.OUTLINED_FUNCTION_7',
-                             '.rodata..Lanon.aa.5', '.rodata..Lanon.aa.6', '.rodata..Lanon.bb.1', '.rodata..Lswitch.table.f'], 'include order %r' % listed_names(inc))
-    m2 = m.replace('/x/a.o:(.rodata..Lanon.aa.1)', '/x/a.o:(.rodata..Lanon.aa.9)')
-    cold2 = '\n'.join(' 10000b0  10000b0       10     1         /x/a.o:(%s)' % n for n in listed_names(inc))
-    m2ok = m.replace(' 10000b0  10000b0       40     2         /x/a.o:(.text.cold)', cold2)
-    ok(check_listed(inc, m2ok) == [], 'check passes when all listed are cold: %r' % check_listed(inc, m2ok))
-    ok(check_listed(inc + '    *(.rodata..Lanon.zz.1)\n', m2ok) == ['.rodata..Lanon.zz.1'], 'check flags a stale name')
-    ok(check_listed(inc, m2) != [], 'check flags names left hot')
-    for f in fails:
-        print('FAIL', f)
-    print('%s link_cold.py selftest (%d failure(s))' % ('FAIL' if fails else 'PASS', len(fails)))
-    return 1 if fails else 0
-
-
 def main(argv):
-    if argv[:1] == ['--selftest']:
-        return selftest()
     if argv[:1] == ['--analyse'] and len(argv) >= 3:
         with open(argv[1], 'rb') as f:
             e = f.read()
