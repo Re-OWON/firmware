@@ -7,7 +7,6 @@ use super::*;
 use scope_core::acq::AcqMode;
 use scope_core::chan_math::{MATH_OPTIONS, pack};
 use scope_core::timebase::Tb;
-use scope_core::timebase::Tb;
 
 /// One run a Math option, `cutoff` = the filter's option: the display read alone, then measured.
 fn math_run(s: &Setup, option: u8, cutoff: u8, reads: RunReads) -> String {
@@ -42,10 +41,10 @@ fn all_pops() -> String {
     let mut text = String::new();
     for mode in [AcqMode::Sample, AcqMode::Peak] {
         // the fastest timebases interpolate, the slow ones bin many points a column
-        for tb in [1, dual.tb, dual.tb.slower(4)] {
+        for tb in [Tb::Ns10, dual.tb, dual.tb.slower(4)] {
             let s = Setup { mode, tb, ..dual };
             for option in 1..MATH_OPTIONS.len() as u8 {
-                writeln!(text, "{mode:?} tb {tb} {}", MATH_OPTIONS[option as usize]).unwrap();
+                writeln!(text, "{mode:?} tb {tb:?} {}", MATH_OPTIONS[option as usize]).unwrap();
                 text += &math_run(&s, option, 1, decode_of(Lane::DecodePairs));
             }
         }

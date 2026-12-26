@@ -1095,7 +1095,6 @@ mod lane2_tests {
     use scope_core::acq::{Acq, AcqMode, Depth};
     use scope_core::setup::Partial;
     use scope_core::timebase::Tb;
-    use scope_core::timebase::Tb;
     use scope_core::window::Window;
     use std::vec::Vec;
 
@@ -1428,7 +1427,6 @@ mod lane2_tests {
     /// extent) and this measure's (the drawn extent) cut the staircase of ratio > 16 at different
     /// steps.
     fn edge_sits_at_the_trigger_column(edge: impl Fn(f64) -> i32) {
-        use scope_core::acq::TIMEBASES;
         const PHASES: usize = 24;
         let level = trig_align::Edge { level: 0, falling: false };
         let (mut settings, mut bad) = (0, Vec::new());
@@ -1469,7 +1467,7 @@ mod lane2_tests {
                         - cols.iter().cloned().fold(f64::MAX, f64::min);
                     if !((mean - 150.0).abs() <= 1.0 && spread <= 1.1) {
                         bad.push(std::format!(
-                            "vectors {vectors} tb {tb} {depth:?} {ch_on:?} ratio {ratio} win_len {}: mean {mean:.2} spread {spread:.2}",
+                            "vectors {vectors} tb {tb:?} {depth:?} {ch_on:?} ratio {ratio} win_len {}: mean {mean:.2} spread {spread:.2}",
                             win.win_len
                         ));
                     }
@@ -1682,7 +1680,7 @@ mod lane2_tests {
         let pass_tb =
             Tb::ALL.into_iter().find(|&tb| Window::of(&acq_of(tb)).mode == Mode::Pass).unwrap();
         let mut modes = [0; 3];
-        for tb in [0u8, 3, 15, pass_tb] {
+        for tb in [Tb::Ns5, Tb::Ns50, Tb::Us500, pass_tb] {
             let acq = acq_of(tb);
             let win = Window::of(&acq);
             modes[match win.mode {
@@ -1692,7 +1690,7 @@ mod lane2_tests {
             }] += 1;
             let count = scope_core::window::take_pops(&win);
             for vectors in [true, false] {
-                let what = std::format!("tb {tb} vectors {vectors}");
+                let what = std::format!("tb {tb:?} vectors {vectors}");
                 let plain = lanes(&mut read(), &acq, &win, [y1; 2], vectors, &mut Align::default());
                 assert_eq!(
                     plain[0],
@@ -1796,11 +1794,10 @@ mod lane2_tests {
     #[test]
     fn lpf_math_lane_ripple_is_the_single_pole_gain() {
         use crate::window;
-        use scope_core::acq::TIMEBASES;
         use scope_core::chan_math::{CUTOFF_SHIFTS, Lane, Math, Op, display_read};
         use scope_core::window::{Mode, take_window};
         let mode = |tb: Tb| Window::of(&lpf_acq_of(tb)).mode;
-        let tbs = 0..TIMEBASES as u8;
+        let tbs = Tb::ALL.into_iter();
         let interp_tb = tbs
             .clone()
             .filter(|&tb| matches!(mode(tb), Mode::Interp(_)))
@@ -1849,14 +1846,14 @@ mod lane2_tests {
                 assert_eq!(
                     (bus.window.words, bus.pops),
                     (count, u32::from(count)),
-                    "tb {tb}: the read = its window"
+                    "tb {tb:?}: the read = its window"
                 );
                 let a = 1.0 / f64::from(1 << k);
                 let h = a / (1.0 - 2.0 * (1.0 - a) * w.cos() + (1.0 - a) * (1.0 - a)).sqrt();
                 let ratio = f64::from(lpf_pp(&out[1])) / f64::from(lpf_pp(&out[0]));
                 assert!(
                     (ratio / h - 1.0).abs() <= 0.10,
-                    "tb {tb} {win:?} k {k}: ripple ratio {ratio:.3} vs |H| {h:.3}"
+                    "tb {tb:?} {win:?} k {k}: ripple ratio {ratio:.3} vs |H| {h:.3}"
                 );
                 // The reference IIR from the record start, drawn from the display window's samples
                 let r = lpf_reference(&x, a);
@@ -1883,7 +1880,7 @@ mod lane2_tests {
                     assert!(
                         (i32::from(g.top) - i32::from(e.top)).abs() <= 2
                             && (i32::from(g.bottom) - i32::from(e.bottom)).abs() <= 2,
-                        "tb {tb} k {k} column {c}: {g:?} vs reference {e:?}"
+                        "tb {tb:?} k {k} column {c}: {g:?} vs reference {e:?}"
                     );
                 }
             }
@@ -1923,7 +1920,7 @@ mod lane2_tests {
                 tb,
                 depth: Depth::K4,
                 ch_on: [true, true],
-                mode: if tb % 3 == 0 { AcqMode::Peak } else { AcqMode::Sample },
+                mode: if tb.index() % 3 == 0 { AcqMode::Peak } else { AcqMode::Sample },
                 split: 0,
                 seg_choice: 0,
                 lp: 0,

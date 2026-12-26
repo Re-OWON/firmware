@@ -7,6 +7,7 @@
 //! +60..+64), CH2 at +-32, every other phase clean; the pattern repeats every `PERIOD` steps (one 8
 //! ns clock period, so a step is ~125 ps). Method and window choice: below the imports.
 use crate::{Bus, regs};
+use scope_core::channel::ChannelId;
 use scope_core::readout::Claim;
 use scope_core::timebase::Tb;
 
@@ -159,7 +160,8 @@ pub struct Offsets {
 
 impl Offsets {
     /// OFFSET_CHn value for a trim of `milli` codes of trace on channel `c`.
-    pub fn trimmed(&self, c: usize, milli: i32) -> u16 {
+    pub fn trimmed(&self, c: ChannelId, milli: i32) -> u16 {
+        let c = c.index();
         let d = milli * self.span[c] / (2 * scope_core::fe::POS_SPAN * 1000);
         (i32::from(self.dac[c]) + d).clamp(0, 0xFFFF) as u16
     }
@@ -393,8 +395,8 @@ fn centre<B: Bus>(
             trace.trim_milli[lane] += dir * step[lane];
         }
         trace.centre_steps += 1;
-        for (c, row) in regs::OFFSET_CH.into_iter().enumerate() {
-            bus.set(row, ofs.trimmed(c, trace.trim_milli[c]));
+        for (c, row) in ChannelId::BOTH.into_iter().zip(regs::OFFSET_CH) {
+            bus.set(row, ofs.trimmed(c, trace.trim_milli[c.index()]));
         }
     }
 }

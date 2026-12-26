@@ -2,7 +2,7 @@
 //! What the lists share is here, the lists are one file per family in v3stim/.
 use super::*;
 use crate::start::start;
-use scope_core::acq::{Depth, Slope, TIMEBASES};
+use scope_core::acq::{Depth, Slope};
 use scope_core::fe::{Cal, Channel};
 use scope_core::gen::GenCal;
 use scope_core::setup::Setup;

@@ -6,7 +6,7 @@ use fpga_model::{Fmt, Record, RegFile, Request, Take};
 use fpgamap::regs::{self, Bus, addr};
 use fpgamap::spans::{ChannelLanes, DisplayRead, MathLanes, display_lanes, display_math};
 use fpgamap::window;
-use scope_core::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep, TIMEBASES};
+use scope_core::acq::{Acq, AcqMode, Depth, ROLL_FROM_TB, Sweep};
 use scope_core::chan_math::{Lane, Math, Op, display_read};
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::setup::Partial;
@@ -1160,6 +1160,11 @@ fn between_samples(
     all.first().map_or((0, 0), |&f| (f, all[all.len() - 1] + 1))
 }
 
+/// The trigger alignment gives a skip exactly when an edge was asked for.
+fn skip_iff_edge(what: &str, align: &Align, edge: bool) {
+    assert_eq!(align.skip.is_some(), edge, "{what}: skip {:?}", align.skip);
+}
+
 /// Which columns are empty at the border of a record, with the shift of the trigger alignment: the edge crosses the
 /// level up to 1.5 samples before its trigger sample or 1 after it, the record ends `after` samples after the trigger.
 /// Lanes in both styles and Math.
@@ -1215,12 +1220,7 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                             vectors,
                             &mut align,
                         );
-                        assert_eq!(
-                            align.skip.is_some(),
-                            edge.is_some(),
-                            "{what}: skip {:?}",
-                            align.skip
-                        );
+                        skip_iff_edge(&what, &align, edge.is_some());
                         let want = between_samples(&win, t, align.skip, &(0..t + after));
                         if let Some(s) = align.skip {
                             shifts.insert(i32::from(s) - 4 * i32::from(ratio));
@@ -1247,12 +1247,7 @@ fn columns_between_samples_of_the_record_are_drawn_and_no_others() {
                         0,
                         &mut align,
                     );
-                    assert_eq!(
-                        align.skip.is_some(),
-                        edge.is_some(),
-                        "{what}: skip {:?}",
-                        align.skip
-                    );
+                    skip_iff_edge(&what, &align, edge.is_some());
                     let want = between_samples(&win, t, align.skip, &(0..t + after));
                     for (l, lane) in out.iter().enumerate() {
                         let got = drawn(&what, lane);

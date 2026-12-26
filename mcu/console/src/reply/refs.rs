@@ -79,7 +79,8 @@ mod tests {
             text(query(0xf, &[Err(Stale::Empty); 4], None)),
             "REF mask f R1 - R2 - R3 - R4 -\r\n"
         );
-        let w = || Ok((Info { source: 1, range: u8::MAX, tb: Tb::MAX, probe: u8::MAX }, u32::MAX));
+        let w =
+            || Ok((Info { source: 1, range: u8::MAX, tb: Tb::SLOWEST, probe: u8::MAX }, u32::MAX));
         text(query(0xf, &[w(), w(), w(), w()], Some("drive busy")));
     }
 

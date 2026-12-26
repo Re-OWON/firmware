@@ -10,7 +10,6 @@ use scope_core::fft_mcu::Spectrum;
 use scope_core::spans::EMPTY;
 use scope_core::take::FFT_COMPUTE_STEPS;
 use scope_core::timebase::Tb;
-use scope_core::timebase::Tb;
 use std::boxed::Box;
 use std::vec::Vec;
 
@@ -715,7 +714,9 @@ fn fft_view_change_reaches_the_drawn_lane() {
 /// row (`math_trace_zip_bounds`).
 #[test]
 fn math_trace_on_lane_2() {
-    let s = (0..scope_core::acq::ROLL_FROM_TB)
+    let s = Tb::ALL
+        .into_iter()
+        .take_while(|&tb| tb < scope_core::acq::ROLL_FROM_TB)
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| {
             !s.acq().roll(s.sweep, s.xy)
@@ -803,7 +804,9 @@ fn math_lanes(s: &Setup) -> ([Span; SPAN_COLS], [Span; SPAN_COLS], [Span; SPAN_C
 /// upload writes all three lanes (S 3 = the Math trace).
 #[test]
 fn math_on_lane_2_keeps_ch2() {
-    let s = (0..scope_core::acq::ROLL_FROM_TB)
+    let s = Tb::ALL
+        .into_iter()
+        .take_while(|&tb| tb < scope_core::acq::ROLL_FROM_TB)
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| {
             !s.acq().roll(s.sweep, s.xy)
@@ -2522,7 +2525,7 @@ fn live_decode_of_an_unwritten_window_ends_empty() {
 fn part_registers_read_once_per_run() {
     let roll_tb = scope_core::acq::ROLL_FROM_TB;
     let roll = Setup { depth: Depth::K32, tb: roll_tb, ..Setup::default() };
-    let cut = Setup { depth: Depth::K32, tb: roll_tb - 1, ..Setup::default() };
+    let cut = Setup { depth: Depth::K32, tb: roll_tb.faster(), ..Setup::default() };
     let whole = setup();
     assert!(roll.acq().roll(roll.sweep, roll.xy), "a roll record");
     assert!(
@@ -2561,7 +2564,9 @@ fn part_registers_read_once_per_run() {
 /// span upload, the next run's start), the span port taking a swap every `lcd` passes. Returns
 /// (dropped, uploaded).
 fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
-    let s = (0..scope_core::acq::ROLL_FROM_TB)
+    let s = Tb::ALL
+        .into_iter()
+        .take_while(|&tb| tb < scope_core::acq::ROLL_FROM_TB)
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| {
             !s.acq().roll(s.sweep, s.xy)
@@ -2616,7 +2621,9 @@ fn loop_drops(math: bool, steps: usize, lcd: usize) -> (u32, u32) {
 /// the READY deadline counted from its READY, and releases its record; once the swap clears the next run draws again.
 #[test]
 fn math_run_ends_when_the_swap_never_clears() {
-    let s = (0..scope_core::acq::ROLL_FROM_TB)
+    let s = Tb::ALL
+        .into_iter()
+        .take_while(|&tb| tb < scope_core::acq::ROLL_FROM_TB)
         .map(|tb| Setup { tb, ..setup() })
         .find(|s| {
             !s.acq().roll(s.sweep, s.xy)
@@ -3015,8 +3022,7 @@ fn k8_runs_measure_one_lane_in_turn() {
 /// (UserSettings::choices); LPF1 Fs/399 (index 4, cutoff 4 << 4).
 #[test]
 fn lpf_zip_display_read_through_the_plan() {
-    use scope_core::acq::TB_LABEL;
-    let tb = |l: &str| TB_LABEL.iter().position(|t| *t == l).unwrap() as u8;
+    let tb = |l: &str| Tb::ALL.into_iter().find(|t| t.label() == l).unwrap();
     let op = scope_core::chan_math::pack(4, 4);
     for (tb, depth) in [
         (tb("200us"), Depth::K4),
@@ -3115,8 +3121,7 @@ impl<B: crate::Burst> crate::Burst for PopCount<'_, B> {
 /// `lpf_zip_display_read_through_the_plan`; its equality to the direct read stays that test's.
 #[test]
 fn lpf_zip_display_step_is_bounded() {
-    use scope_core::acq::TB_LABEL;
-    let tb = |l: &str| TB_LABEL.iter().position(|t| *t == l).unwrap() as u8;
+    let tb = |l: &str| Tb::ALL.into_iter().find(|t| t.label() == l).unwrap();
     let op = scope_core::chan_math::pack(4, 4);
     let mut over = std::vec::Vec::new();
     for (tb, depth) in [

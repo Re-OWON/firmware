@@ -1,6 +1,7 @@
 //! Host tests of fpgamap: capture phase scan, check and centring on the unit-eye model (`Eye`,
 //! tests.rs).
 use super::*;
+use scope_core::channel::ChannelId::{Ch1, Ch2};
 
 #[test]
 fn phase_calibrate_settled() {
@@ -334,7 +335,10 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
     // of the 512 samples are negative (CENTRED 103); lane a (256) is left alone; the scan then
     // finds the unit-eye centre in one attempt.
     let ofs = phase::Offsets { dac: [2000, 1000], span: [3000, 3000] };
-    assert_eq!((ofs.trimmed(1, -1000), ofs.trimmed(1, 500), ofs.trimmed(0, 0)), (980, 1010, 2000));
+    assert_eq!(
+        (ofs.trimmed(Ch2, -1000), ofs.trimmed(Ch2, 500), ofs.trimmed(Ch1, 0)),
+        (980, 1010, 2000)
+    );
     let mut e = eye(0, 0);
     e.b_flips = Some(|_| 2);
     e.b_by_dac = Some(|d| (2 + 20 * u32::from(1000 - d.min(1000))).min(256));
@@ -349,7 +353,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
     assert_eq!(scan, phase::Scan::Centre(15));
     assert_eq!((t.attempts, t.void_phase, t.trim_milli[0]), (1, None, 0));
     assert!(t.trim_milli[1] <= -500 && t.centre_steps >= 1, "{t:?}");
-    let d = ofs.trimmed(1, t.trim_milli[1]);
+    let d = ofs.trimmed(Ch2, t.trim_milli[1]);
     assert!((2 + 20 * u32::from(1000 - d)) >= phase::CENTRED, "dac {d}");
     // without centring the same lane never settles (1 negative sample per record < SETTLE_SIGN)
     let mut e = eye(0, 0);
@@ -380,7 +384,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
     assert_eq!(scan, phase::Scan::Centre(15), "{t:?}");
     assert_eq!((t.attempts, t.void_phase, t.trim_milli[0]), (1, None, 0), "{t:?}");
     assert!(t.trim_milli[1] >= 500 && t.centre_steps >= 1, "{t:?} {scan:?}");
-    let d = ofs.trimmed(1, t.trim_milli[1]);
+    let d = ofs.trimmed(Ch2, t.trim_milli[1]);
     assert!(d >= 1010, "dac {d}");
 }
 
@@ -391,7 +395,7 @@ fn phase_centre_moves_a_lane_onto_the_flip() {
 #[test]
 fn phase_centre_halves_the_step_after_an_overshoot() {
     let ofs = phase::Offsets { dac: [2000, 1000], span: [3000, 3000] };
-    assert_eq!((ofs.trimmed(1, -500), ofs.trimmed(1, -250)), (990, 995));
+    assert_eq!((ofs.trimmed(Ch2, -500), ofs.trimmed(Ch2, -250)), (990, 995));
     let mut e = eye(0, 0);
     e.ofs_b = Some(1000);
     e.b_by_dac = Some(|d| match d {

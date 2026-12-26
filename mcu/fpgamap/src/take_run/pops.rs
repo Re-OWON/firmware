@@ -377,6 +377,7 @@ pub(super) fn ets_gain_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scope_core::timebase::Tb;
 
     /// A record FIFO: word k = CH1 code k (low byte), CH2 code !k (high byte); counts its words.
     struct Fifo(usize);
@@ -403,20 +404,20 @@ mod tests {
     /// and `tone_cfg` (one per read 0) is the same at every h_pos.
     #[test]
     fn m11_tone_cfg_rate_and_peak_do_not_depend_on_the_split() {
-        use scope_core::acq::{AcqMode, Depth, Sweep, TIMEBASES};
+        use scope_core::acq::{AcqMode, Depth, Sweep};
         let depths = [Depth::K4, Depth::K8, Depth::S8K, Depth::S16K, Depth::K32, Depth::K64];
         let modes = [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes];
         let chs = [[true, false], [false, true], [true, true]];
         let splits = [i16::MIN, -32767, -4097, -2, -1, 0, 1, 2, 4097, 32767, i16::MAX];
         let h_pos = [i64::MIN / 4, -50_000_000_000, -1, 0, 1, 50_000_000_000, i64::MAX / 4];
         let mut settings = Vec::new();
-        for (tb, depth, mode) in iproduct3(TIMEBASES as u8, &depths, &modes) {
+        for (tb, depth, mode) in iproduct3(&depths, &modes) {
             for (on, sweep) in chs.into_iter().flat_map(|c| [(c, Sweep::Auto), (c, Sweep::Single)])
             {
                 let mut s = Setup { tb, depth, mode, sweep, ..Setup::default() };
                 s.ch[0].on = on[0];
                 s.ch[1].on = on[1];
-                settings.push((format!("tb {tb} {depth:?} {mode:?} {on:?} {sweep:?}"), s));
+                settings.push((format!("tb {tb:?} {depth:?} {mode:?} {on:?} {sweep:?}"), s));
             }
         }
         let tone = |s: &Setup| tone_cfg(NonZeroU64::new(1_000_000), s, 4096);
@@ -444,11 +445,10 @@ mod tests {
 
     /// Every (timebase, depth, mode) of the first `tbs` timebases.
     fn iproduct3<'a, D: Copy, M: Copy>(
-        tbs: u8,
         depths: &'a [D],
         modes: &'a [M],
-    ) -> impl Iterator<Item = (u8, D, M)> + 'a {
-        (0..tbs).flat_map(move |tb| {
+    ) -> impl Iterator<Item = (Tb, D, M)> + 'a {
+        Tb::ALL.into_iter().flat_map(move |tb| {
             depths.iter().flat_map(move |&d| modes.iter().map(move |&m| (tb, d, m)))
         })
     }

@@ -4,7 +4,7 @@
 use fpga_model::{Fmt, Record, RegFile, Take};
 use fpgamap::regs::{self, Bus, addr};
 use fpgamap::take_run::{Arena, DecodeSink, Outcome, RunReads, RunRecord, TakeRunBufs, TakeRunner};
-use scope_core::acq::{Depth, TIMEBASES};
+use scope_core::acq::Depth;
 use scope_core::fft;
 use scope_core::readout::{Holder, ReadOut};
 use scope_core::record_view::RecordView;

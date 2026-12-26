@@ -26,7 +26,7 @@ fn phase_scan_setup_flips_at_gnd() {
         && c.range == 10
         && c.pos == 0
         && c.coupling == scope_core::fe::Coupling::Dc));
-    assert_eq!((s.tb, s.sweep, s.trig_level_px), (15, Sweep::Auto, 0));
+    assert_eq!((s.tb, s.sweep, s.trig_level_px), (Tb::Us500, Sweep::Auto, 0));
     assert!(
         !s.mode.is_peak() && !s.acq().derive().peak_active(),
         "the scan reads Sample records, not the user's Peak"
@@ -131,7 +131,9 @@ fn centre_trim_stays_within_the_offset_dac() {
                     let ofs = phase::scan_offsets(&cal, &scan);
                     for c in 0..2 {
                         for trim in [-longest, 0, longest] {
-                            worst = worst.max(u32::from(ofs.trimmed(c, trim)));
+                            worst = worst.max(u32::from(
+                                ofs.trimmed(ChannelId::from_index(c).unwrap(), trim),
+                            ));
                             // the sum `trimmed` clamps: a clamp at 0 shows only here
                             let sum = i32::from(ofs.dac[c])
                                 + trim * ofs.span[c] / (2 * scope_core::fe::POS_SPAN * 1000);

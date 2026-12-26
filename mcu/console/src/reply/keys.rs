@@ -661,7 +661,7 @@ mod tests {
             "%SETUP peak f 1 0 0 -21 1 9 -c 0 0 0 1 -2625a0 -1 1 0 1 1 2 1 0 a 1 123 2 805 2 1 3 2 3c 96 64 dc 1 3\r\n"
         );
         let worst = Setup {
-            tb: Tb::MAX,
+            tb: Tb::SLOWEST,
             sweep: Sweep::Normal,
             trig_source: scope_core::channel::ChannelId::Ch2,
             trig_level_px: i32::MIN,
@@ -694,12 +694,12 @@ mod tests {
         // the enum fields are their variant index (Sweep Normal 1, Depth S16K 3, Slope Falling 1, AcqMode HiRes 2, Coupling Gnd 2)
         assert_eq!(
             text(setup(&worst, true, &wm)),
-            "%SETUP inputoff ff 1 1 1 -80000000 1 ff -80000000 1 ff -80000000 3 0 -80000000 1 1 2 1 ff 2 2 ffff ffff ffff 3 fff 2 1 3 2 -64 ef 13f -64 1 4\r\n"
+            "%SETUP inputoff 22 1 1 1 -80000000 1 ff -80000000 1 ff -80000000 3 0 -80000000 1 1 2 1 ff 2 2 ffff ffff ffff 3 fff 2 1 3 2 -64 ef 13f -64 1 4\r\n"
         );
     }
 
     fn slot([source, range, tb, probe]: [u8; 4]) -> Info {
-        Info { source, range, tb, probe }
+        Info { source, range, tb: Tb::from_index(tb.into()).unwrap(), probe }
     }
 
     #[test]
@@ -756,7 +756,7 @@ mod tests {
                 zoom: u16::MAX,
                 start_bin: u16::MAX,
             }),
-            refs: [Some(slot([u8::MAX; 4])); 4],
+            refs: [Some(Info { tb: Tb::SLOWEST, ..slot([u8::MAX, u8::MAX, 0, u8::MAX]) }); 4],
             missing: Some((u8::MAX, Missing::ReadError)),
             mask: true,
             invert: [u8::MAX; 2],
@@ -777,7 +777,7 @@ mod tests {
         };
         assert_eq!(
             text(setup2(&w)),
-            "%SETUP2 7ff ffff ffff ffff ffff ffff -1 -1 -1 -1 ff 3 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1\r\n"
+            "%SETUP2 7ff ffff ffff ffff ffff ffff -dd0001 -dd0001 -dd0001 -dd0001 ff 3 1 ff ff ff ff 1 1 1 ff 1 1 -1 -1 ffff -8000 1 ffff -8000 ffff -8000 -1 -1 -1\r\n"
         );
         // the wire code of a Missing is its position: the first five keep their values, new causes follow
         let all = [

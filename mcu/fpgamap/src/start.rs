@@ -578,7 +578,7 @@ mod tests {
         for depth in Depth::ALL {
             for ch_on in [[true, true], [true, false]] {
                 for sweep in [Sweep::Auto, Sweep::Normal, Sweep::Single] {
-                    for tb in [0u8, 10, Tb::Ms20, scope_core::acq::ROLL_FROM_TB] {
+                    for tb in [Tb::Ns5, Tb::Us10, Tb::Ms20, scope_core::acq::ROLL_FROM_TB] {
                         let mut s = Setup { depth, tb, sweep, ..Setup::default() };
                         s.ch[0].on = ch_on[0];
                         s.ch[1].on = ch_on[1];

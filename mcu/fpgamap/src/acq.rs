@@ -171,11 +171,7 @@ mod tests {
                     lp: 0,
                 };
                 let r = a.derive().regs;
-                assert_eq!(
-                    a.derive().rate_index,
-                    fit_rate_index(65536, tb as usize, true),
-                    "{a:?}"
-                );
+                assert_eq!(a.derive().rate_index, fit_rate_index(65536, tb, true), "{a:?}");
                 assert!(r.interleave && !r.mode.is_peak(), "{a:?}");
                 assert_eq!(
                     (r.samples, r.ring_log2(), r.pre, r.post),
@@ -206,11 +202,11 @@ mod tests {
             lp: 0,
         };
         assert_eq!(
-            (at(11).derive().rate_milli_sps(), at(11).derive().regs.v3_sample_reload()),
+            (at(Tb::Us20).derive().rate_milli_sps(), at(Tb::Us20).derive().regs.v3_sample_reload()),
             (250_000_000_000, 0)
         );
         assert_eq!(
-            (at(16).derive().rate_milli_sps(), at(16).derive().regs.v3_sample_reload()),
+            (at(Tb::Ms1).derive().rate_milli_sps(), at(Tb::Ms1).derive().regs.v3_sample_reload()),
             (5_000_000_000, 24)
         );
     }
@@ -314,7 +310,7 @@ mod tests {
     /// as without it); 0 = off writes the word without the filter.
     #[test]
     fn low_pass_k_is_written_to_bits_7_5() {
-        for tb in [3u8, 15, 22] {
+        for tb in [Tb::Ns50, Tb::Us500, Tb::Ms100] {
             for mode in [AcqMode::Sample, AcqMode::Peak, AcqMode::HiRes] {
                 let base = Acq {
                     tb,
@@ -339,7 +335,7 @@ mod tests {
                     assert_eq!(
                         word(Acq { lp: k, ..base }),
                         word(base) | u16::from(k) << 5,
-                        "tb {tb} {mode:?} k {k}"
+                        "tb {tb:?} {mode:?} k {k}"
                     );
                 }
             }

@@ -2,10 +2,9 @@
 //! falling trigger on the default ramp (sh 11, no '# ramp' header: the sawtooth wrap = a one-sample
 //! drop every 2^19 core clocks), Normal sweep.
 use super::*;
-use scope_core::acq::{Acq, tb_ns};
+use scope_core::acq::Acq;
 use scope_core::record_view::RecordView;
 use scope_core::setup::{AcqMode, display_window};
-use scope_core::timebase::Tb;
 use scope_core::timebase::Tb;
 
 pub(super) fn lists(inst: &Instrument) -> Vec<List> {
@@ -27,11 +26,11 @@ pub(super) fn lists(inst: &Instrument) -> Vec<List> {
         deep("centre_k64_zip", Depth::K64, ch1, Fmt::Single),
         dual_k4("centre_hpos", "zip", Hp::Div2, None),
         // The recorder at the POST minimum / maximum (truth TRIGPOS, TAKELEN, CENTRE target header)
-        dual_k4("centre_hpos_min", "zip", Hp::PostMin, Some(13)),
-        dual_k4("centre_hpos_max", "zip", Hp::PostMax, Some(13)),
+        dual_k4("centre_hpos_min", "zip", Hp::PostMin, Some(Tb::Us100)),
+        dual_k4("centre_hpos_max", "zip", Hp::PostMax, Some(Tb::Us100)),
         // 500 us/div PEAK (truth tolerance 2 samples): the ramp wraps ~1.4 times per display take;
         // the first wrap in it is the trigger one, the PASS take of 1000 samples holds one wrap
-        centre(inst, "centre_peak_zip", peak, (Fmt::Peak, "zip"), Hp::Centre, Some(15)),
+        centre(inst, "centre_peak_zip", peak, (Fmt::Peak, "zip"), Hp::Centre, Some(Tb::Us500)),
         lane_single(inst, "lane_single_s0"),
         lane_single(inst, "lane_single_s1"),
     ]
@@ -96,7 +95,7 @@ fn fits(s: &Setup, (fmt, mode): (Fmt, &str), hp: Hp) -> bool {
 
 /// `s` at the time base `fixed`, or at the slowest one whose window has `shown` (`Fmt`, name of the
 /// `Mode`) and whose ramp period exceeds twice the longest take (one wrap per take = the trigger).
-fn centre_setup(name: &str, s: Setup, shown: (Fmt, &str), hp: Hp, fixed: Option<u8>) -> Setup {
+fn centre_setup(name: &str, s: Setup, shown: (Fmt, &str), hp: Hp, fixed: Option<Tb>) -> Setup {
     let (fmt, mode) = shown;
     let with_tb = |tb| placed(s, tb, hp);
     match fixed {
@@ -105,7 +104,7 @@ fn centre_setup(name: &str, s: Setup, shown: (Fmt, &str), hp: Hp, fixed: Option<
             let a = s.acq();
             assert!(
                 Fmt::of(&a) == fmt && kind(Window::at(&a, s.h_pos_ps).mode) == mode,
-                "{name}: tb {tb} not {fmt:?} {mode}"
+                "{name}: tb {tb:?} not {fmt:?} {mode}"
             );
             assert!(ramp_period(&a) > 1000.0, "{name}: one wrap per PASS take");
             s
@@ -160,7 +159,7 @@ pub(super) fn centre(
     s: Setup,
     shown: (Fmt, &str),
     hp: Hp,
-    fixed: Option<u8>,
+    fixed: Option<Tb>,
 ) -> List {
     let s = centre_setup(name, s, shown, hp, fixed);
     let a = s.acq();
@@ -178,7 +177,7 @@ pub(super) fn centre(
         "# centre mode {} ratio {ratio} win_len {} tb {}",
         kind(w.mode),
         w.win_len,
-        s.tb
+        s.tb.index()
     )];
     if matches!(hp, Hp::PostMin | Hp::PostMax) {
         v.extend(post_headers(name, &s, &w, start1));
@@ -214,7 +213,7 @@ fn lane_single(inst: &Instrument, name: &'static str) -> List {
         "{name}: PASS take in the record"
     );
     let pass = Window::new(Mode::Pass, start1, 1000);
-    let mut v = vec![format!("# tb {}", s.tb)];
+    let mut v = vec![format!("# tb {}", s.tb.index())];
     v.extend(inst.ops(&s, &[pass, pass]));
     (name, v)
 }
