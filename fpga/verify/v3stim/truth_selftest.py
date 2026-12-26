@@ -22,7 +22,7 @@ from truth import *                                              # noqa: E402,F4
 from truth_ramp import ramp_take                                 # noqa: E402
 from truth_deep_cases import deep_clock, deep_phase_cases        # noqa: E402
 from truth_guard_cases import (empty_dir_case, hand_code_cases, literal_cases,    # noqa: E402
-                               none_take_cases, top_sha_cases)
+                               none_take_cases, take_cases, top_sha_cases)
 
 TMP = [None]
 TABLE = []          # (row, input, ok): the good input passes every row, the damaged one fails its row
@@ -38,7 +38,7 @@ def fmt_of(r):
     return "PEAK" if r[0x23] & 1 else "SINGLE" if r[0x22] & 1 else "DUAL"
 
 
-def make_take(r, lanes, **over):
+def make_take(r, lanes, shift=0, **over):    # take i of a run is a newer record: start i
     """one take as replay.py keeps it, made with the rows r (take_rows) the way docs/47 section 7 says: the record holds
     pre elements, the trigger element and post elements (the whole ring when they do not fit), start 0, take_ref = the
     element after the newest one's position of the trigger element; lanes = signed samples (SINGLE: one lane of 2 n)"""
@@ -46,9 +46,9 @@ def make_take(r, lanes, **over):
     ring = ring_elements(r[0x1B], fmt)
     pre, post = r[0x16], r[0x18]
     before = pre if pre + post + 1 <= ring else ring - 1 - post
-    t = dict(n=len(lanes[0]) // (2 if fmt == "SINGLE" else 1), fmt=fmt, take_start=0, take_ref=before % ring,
-             take_len=min(ring, before + 1 + post), triggered=1, underrun=False, zip_m1=r[0x51], t_ready_ns=5e4,
-             lanes=lanes)
+    t = dict(n=len(lanes[0]) // (2 if fmt == "SINGLE" else 1), fmt=fmt, take_start=shift,
+             take_ref=(before + shift) % ring, take_len=min(ring, before + 1 + post), triggered=1,
+             underrun=False, zip_m1=r[0x51], t_ready_ns=5e4, lanes=lanes)
     t.update(over)
     return t
 
@@ -59,7 +59,7 @@ def make_takes(text, lanes_by_take, over=None):
     out = []
     for i, r in enumerate(take_rows(text)):
         o = over(i, r) if callable(over) else (over or {})
-        out.append(make_take(r, lanes_by_take[min(i, len(lanes_by_take) - 1)], **o))
+        out.append(make_take(r, lanes_by_take[min(i, len(lanes_by_take) - 1)], shift=i, **o))
     return out
 
 
@@ -187,7 +187,7 @@ def generic_rows():
     out.append(good("APPLY", "old, old, new", one("k2_noarm", [old, old, new])))
     out.append(damaged("APPLY", "applied without ARM", one("k2_noarm", [old, new, new])))
     out.append(damaged("APPLY", "ARM did not apply", one("k2_noarm", [old, old, old])))
-    return all(out)
+    return all(out + take_cases(good, damaged, lists_case, lst, ramp))
 
 
 def wrapped(n, at):

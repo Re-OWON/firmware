@@ -7,6 +7,7 @@ import io
 import os
 
 import truth
+from truth_ramp import ramp_take
 
 
 def none_take_cases(lst, write_pkl, new_dir, table):
@@ -99,3 +100,30 @@ def top_sha_cases(lst, ramp, lists_case, table):
     table.extend([("REPLAY-SHA", "good top_sha in the VERDICT line", ok[0]),
                   ("REPLAY-SHA", "damaged pickle without top_sha: unknown, judged", ok[1])])
     return all(ok)
+
+
+def take_cases(good, damaged, lists_case, lst, ramp):
+    """MONO spike, SCALE zip and TRIG fresh-record cases (helpers of truth_selftest.py passed in)"""
+    boot, single, zip_txt = lst("boot"), lst("single"), lst("zip")
+    ramps = [[ramp(0.6, 600, 10)] * 2] * 2
+    spike = ramp(0.6, 600, 10)
+    spike[100] = 127                    # lower half: rise and drop both > half the span
+    again = lambda i, r: dict(take_start=0, take_ref=r[0x16]) if i == 1 else {}   # take 1 = take 0
+
+    def zip_at(text):                   # both zip takes as the ramp model makes them
+        return [ramp_take(text, 0, 469840), ramp_take(text, 1, 469664)]
+
+    def case(**lists):
+        return lists_case("take", lists)[0]
+    boot_zip = lambda text: case(boot=(boot, ramps, {}), zip=(zip_txt, zip_at(text), {}))
+    z271 = zip_txt.replace("W 20 270f", "W 20 010e")
+    return [
+        damaged("MONO", "single full-scale spike (rise > half)",
+                case(deep=(lst("deep"), [[spike] * 2] * 2, {}))),
+        good("SCALE", "zip takes of the ramp model", boot_zip(zip_txt)),
+        damaged("SCALE", "zip takes at 271 clocks a sample", boot_zip(z271)),
+        damaged("TRIG", "take 1 = take 0 (same start, ref, lanes)",
+                case(boot=(boot, ramps, dict(over=again)))),
+        good("TRIG", "single: ramp period = 32 rings, same start by the stimulus",
+             case(single=(single, [[ramp(0.6, 166, 10)]] * 2, dict(over=again)))),
+    ]
