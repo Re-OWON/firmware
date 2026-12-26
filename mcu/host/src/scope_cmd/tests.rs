@@ -177,7 +177,12 @@ fn setup_reply_round_trip() {
     );
     assert_eq!((s.ch[1].on, s.ch[1].coupling), (false, Coupling::Gnd));
     assert_eq!(
-        (u.get(Setting::TriggerCoupling), u.math(), u.probe(0).factor(), u.probe(1).factor()),
+        (
+            u.get(Setting::TriggerCoupling),
+            u.math(),
+            u.probe(scope_core::channel::ChannelId::Ch1).factor(),
+            u.probe(scope_core::channel::ChannelId::Ch2).factor()
+        ),
         (1, 2, 10, 1)
     );
     let plain = setup_of_reply(

@@ -116,7 +116,7 @@ fn acquire_reply(
 fn measure_reply(out: &mut Line, acq: &AcqState, ch: ChannelId) {
     match (acq.app.acq_setup(), acq.app.meas_last()[ch.index()]) {
         (Some(setup), Some(u)) => out.say(reply::meas_report(|out| {
-            scope_core::measure::report(out, ch, &u, setup, acq.app.settings().probe(ch.index()))
+            scope_core::measure::report(out, ch, &u, setup, acq.app.settings().probe(ch))
         })),
         (Some(_), None) => out.say(reply::meas_channel_off()),
         (None, _) => out.say(reply::meas_no_acq()),
@@ -132,7 +132,7 @@ fn fft_query_reply(out: &mut Line, acq: &AcqState) {
         lanes: acq.take_run.fft_lane_peaks(),
         ..FftShown::default()
     };
-    let probe = [0, 1].map(|c| acq.app.settings().probe(c));
+    let probe = ChannelId::each(|c| acq.app.settings().probe(c));
     let label = LabelInputs::new(&shown, probe, &fft).and_then(|i| fft_label_of(&i));
     out.say(console::fft_query_reply(label.as_ref()));
 }

@@ -3,6 +3,7 @@
 use super::{Instrument, OFF_ON, Remote, TreeItem, sci};
 use crate::readout_view::source_update;
 use core::fmt::Write;
+use scope_core::channel::ChannelId;
 use scope_core::measure::{self, Kind, Source, Value};
 use scpi::{Call, Error, Node, Response};
 use ui::menu::Setting;
@@ -23,7 +24,9 @@ pub(super) fn meas_query(
     let setup = i.meas_setup();
     i.pair_asked |= kind.is_pair();
     let v = i.meas().and_then(|m| match source {
-        _ if kind.is_pair() => measure::pair_value(m, &setup, [0, 1].map(|c| i.probe(c)), kind),
+        _ if kind.is_pair() => {
+            measure::pair_value(m, &setup, ChannelId::each(|c| i.probe(c)), kind)
+        }
         Source::Channel(ch) => measure::value(m[ch.index()].as_ref()?, &setup, ch, kind),
         Source::Math => {
             let s = i.app().settings();
@@ -32,7 +35,7 @@ pub(super) fn meas_query(
         }
     });
     let factor = match source {
-        Source::Channel(ch) => i.probe(ch.index()).factor(),
+        Source::Channel(ch) => i.probe(ch).factor(),
         Source::Math => 1, // at the probe tip already
     };
     match v {

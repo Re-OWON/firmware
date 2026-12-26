@@ -41,7 +41,14 @@ fn setup2_state(s: ScopeState) {
     assert_eq!(refs, [[0, 9, 15, 1], [1, 5, 16, 0], [1, 7, 17, 1], [0, 6, 18, 0]].map(Some));
     assert_eq!(s.refs.missing(), Some((3, ui::refs::Missing::BadFile)));
     assert!(s.mask);
-    assert_eq!([s.user.invert(0), s.user.invert(1)].map(u8::from), [0, 1]);
+    assert_eq!(
+        [
+            s.user.invert(scope_core::channel::ChannelId::Ch1),
+            s.user.invert(scope_core::channel::ChannelId::Ch2)
+        ]
+        .map(u8::from),
+        [0, 1]
+    );
     assert_eq!((s.user.hold(), s.user.get(Setting::Refresh)), (4, 1));
     assert_eq!(s.held.to_string(), "menu,seg,image,note");
     assert_eq!(s.mask_counts, Some(scope_core::hold::MaskCounts { failed: 37, tested: 4100 }));

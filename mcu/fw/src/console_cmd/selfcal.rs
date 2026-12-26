@@ -80,7 +80,7 @@ fn selfcal_query(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState
             Some(End {
                 pos: p,
                 fail_ch: l.fail_ch(),
-                corr: [c.cell(0, rg, pt), c.cell(1, rg, pt)],
+                corr: ChannelId::each(|ch| c.cell(ch, rg, pt)),
                 m: l.last_samples(),
             })
         }
@@ -115,7 +115,7 @@ fn half_gain_reply(
     let in_force = acq.acquire.correction();
     let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
     let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-    let answer = app.half_gain(&mut ports, ms, ch.index() as u8, &in_force);
+    let answer = app.half_gain(&mut ports, ms, ch, &in_force);
     if page.shown {
         ui.redraw.request();
     }
@@ -124,7 +124,7 @@ fn half_gain_reply(
         GainAnswer::Done(Ok(h)) => {
             // stored for this and every later Self-cal; the stored correction with it takes effect at once
             let mut in_force = false;
-            files.saver.update(ms, |s| in_force = s.set_half_gain(ch.index(), h.gain));
+            files.saver.update(ms, |s| in_force = s.set_half_gain(ch, h.gain));
             if let (true, Some(c)) = (in_force, &files.saver.saved.selfcal) {
                 acq.acquire.set_correction(c);
                 if acq.app.acq_setup().is_some() {
@@ -287,7 +287,7 @@ pub(crate) fn selfcal_set_cell(
     match scope_core::selfcal::with_cell(&master, &in_force, cell, code) {
         Ok(c) => {
             // with_cell took the cell (range in RANGE_MIN..=RANGE_MAX): no mask
-            let was = in_force.cell(cell.ch.index(), cell.range as usize, cell.cell);
+            let was = in_force.cell(cell.ch, cell.range as usize, cell.cell);
             ac.set_correction(&c);
             if acq.app.acq_setup().is_some() {
                 let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);

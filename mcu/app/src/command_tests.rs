@@ -1123,7 +1123,7 @@ fn record_without_decode_options_loads_unchanged() {
 fn selfcal_running() -> (Unit, u32) {
     let mut u = with_autoset();
     u.app.gen.on = true;
-    u.engine.correction[0][0][0] = 7; // a stale correction: the first step puts the model's in force
+    u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7; // a stale correction: the first step puts the model's in force
     assert!(u.app.selfcal_begin(&mut u.engine, 100));
     let model = scope_core::selfcal::SelfCal::new();
     let r = u.app.selfcal().run().expect("running");
@@ -1213,9 +1213,9 @@ fn a_selfcal_step_without_any_update_ends_as_no_data() {
 fn selfcal_begin_without_master_starts_nothing() {
     let mut u = with_autoset();
     u.engine.master = false;
-    u.engine.correction[0][0][0] = 7;
+    u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7;
     assert!(!u.app.selfcal_begin(&mut u.engine, 100));
-    assert_eq!(u.engine.correction[0][0][0], 7);
+    assert_eq!(u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0], 7);
     assert!(u.app.selfcal().run().is_none());
 }
 
@@ -2518,8 +2518,24 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         let (mut u, stored) = gain_unit();
         let (user, gen) = (*u.app.user(), *u.app.gen);
         assert_eq!(u.app.tone_uhz(false), None);
-        assert_eq!(u.app.half_gain(&mut u.engine, 1000, ch, &stored), GainAnswer::Run);
-        assert_eq!(*u.app.acq_setup(), Some(scope_core::half_gain::GainRun::new(ch).setup()));
+        assert_eq!(
+            u.app.half_gain(
+                &mut u.engine,
+                1000,
+                scope_core::channel::ChannelId::BOTH[usize::from(ch)],
+                &stored
+            ),
+            GainAnswer::Run
+        );
+        assert_eq!(
+            *u.app.acq_setup(),
+            Some(
+                scope_core::half_gain::GainRun::new(
+                    scope_core::channel::ChannelId::BOTH[usize::from(ch)]
+                )
+                .setup()
+            )
+        );
         assert_eq!(
             u.app.tone_uhz(false),
             Some(scope_core::half_gain::TONE_UHZ),
@@ -2527,18 +2543,36 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         );
         assert!(u.app.selfcal().run().is_none(), "no Self-cal");
         assert_eq!(
-            u.app.half_gain(&mut u.engine, 1001, ch, &stored),
+            u.app.half_gain(
+                &mut u.engine,
+                1001,
+                scope_core::channel::ChannelId::BOTH[usize::from(ch)],
+                &stored
+            ),
             GainAnswer::Run,
             "still running, not started again"
         );
-        assert_eq!(u.app.half_gain(&mut u.engine, 1001, 1 - ch, &stored), GainAnswer::Busy);
+        assert_eq!(
+            u.app.half_gain(
+                &mut u.engine,
+                1001,
+                scope_core::channel::ChannelId::BOTH[usize::from(1 - ch)],
+                &stored
+            ),
+            GainAnswer::Busy
+        );
         gain_run(&mut u, ch, k, &stored, 1000);
         assert_eq!(
             (u.engine.correction, *u.app.acq_setup(), *u.app.user(), *u.app.gen),
             (stored, Some(user), user, gen)
         );
         assert_eq!(u.app.tone_uhz(false), None);
-        let GainAnswer::Done(r) = u.app.half_gain(&mut u.engine, 9000, ch, &stored) else {
+        let GainAnswer::Done(r) = u.app.half_gain(
+            &mut u.engine,
+            9000,
+            scope_core::channel::ChannelId::BOTH[usize::from(ch)],
+            &stored,
+        ) else {
             panic!("no result")
         };
         let h = r.expect("measured");
@@ -2549,7 +2583,12 @@ fn half_gain_measures_the_ratio_and_puts_everything_back() {
         );
         assert!((h.amp_mc - 66_000).abs() < 10);
         assert_eq!(
-            u.app.half_gain(&mut u.engine, 9000, ch, &stored),
+            u.app.half_gain(
+                &mut u.engine,
+                9000,
+                scope_core::channel::ChannelId::BOTH[usize::from(ch)],
+                &stored
+            ),
             GainAnswer::Run,
             "answered once, then measured again"
         );
@@ -2566,24 +2605,36 @@ fn a_gain_run_measures_the_channels_with_measure_source_math() {
     u.app.settings.set(Setting::MeasureSource, MEASURE_SOURCE_MATH);
     assert!(u.app.runs_measure_math(), "idle: the user's Math source");
     // the end with the result
-    assert_eq!(u.app.half_gain(&mut u.engine, 1000, 0, &stored), GainAnswer::Run);
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 1000, scope_core::channel::ChannelId::Ch1, &stored),
+        GainAnswer::Run
+    );
     assert!(!u.app.runs_measure_math(), "the gain run reads the channel measures");
     gain_run(&mut u, 0, 1.018, &stored, 1000);
     assert!(u.app.runs_measure_math(), "after the end, before the answer is read");
-    assert!(matches!(u.app.half_gain(&mut u.engine, 9000, 0, &stored), GainAnswer::Done(Ok(_))));
+    assert!(matches!(
+        u.app.half_gain(&mut u.engine, 9000, scope_core::channel::ChannelId::Ch1, &stored),
+        GainAnswer::Done(Ok(_))
+    ));
     assert!(u.app.runs_measure_math(), "after the answer");
     // the failure: no update within the time limit
-    assert_eq!(u.app.half_gain(&mut u.engine, 20_000, 0, &stored), GainAnswer::Run);
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 20_000, scope_core::channel::ChannelId::Ch1, &stored),
+        GainAnswer::Run
+    );
     assert!(!u.app.runs_measure_math());
     assert_eq!(u.app.selfcal_step(&mut u.engine, 200_000), None);
     assert!(!u.app.selfcal().active());
     assert!(u.app.runs_measure_math(), "after the failure");
     assert!(matches!(
-        u.app.half_gain(&mut u.engine, 200_001, 0, &stored),
+        u.app.half_gain(&mut u.engine, 200_001, scope_core::channel::ChannelId::Ch1, &stored),
         GainAnswer::Done(Err(_))
     ));
     // the abort
-    assert_eq!(u.app.half_gain(&mut u.engine, 300_000, 0, &stored), GainAnswer::Run);
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 300_000, scope_core::channel::ChannelId::Ch1, &stored),
+        GainAnswer::Run
+    );
     assert!(!u.app.runs_measure_math());
     assert!(u.app.selfcal_cancel(&mut u.engine, &None));
     assert!(u.app.runs_measure_math(), "after the abort");
@@ -2624,7 +2675,10 @@ fn half_gain_refuses_a_wrong_generator_and_changes_nothing() {
             )
         };
         let before = state(&u);
-        assert_eq!(u.app.half_gain(&mut u.engine, 1000, 0, &stored), want);
+        assert_eq!(
+            u.app.half_gain(&mut u.engine, 1000, scope_core::channel::ChannelId::Ch1, &stored),
+            want
+        );
         assert_eq!(state(&u), before, "{want:?}");
     }
 }
@@ -2637,7 +2691,10 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     use scope_core::half_gain::GainFail;
     let start = || {
         let (mut u, stored) = gain_unit();
-        assert_eq!(u.app.half_gain(&mut u.engine, 0, 0, &stored), GainAnswer::Run);
+        assert_eq!(
+            u.app.half_gain(&mut u.engine, 0, scope_core::channel::ChannelId::Ch1, &stored),
+            GainAnswer::Run
+        );
         assert!(u.engine.correction != stored);
         (u, stored)
     };
@@ -2669,7 +2726,7 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
         assert_eq!(u.app.selfcal_step(&mut u.engine, 651), None);
         assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored, Some(*u.app.user())));
         assert_eq!(
-            u.app.half_gain(&mut u.engine, 700, 0, &stored),
+            u.app.half_gain(&mut u.engine, 700, scope_core::channel::ChannelId::Ch1, &stored),
             GainAnswer::Done(Err(GainStop::GenChanged))
         );
     }
@@ -2682,13 +2739,13 @@ fn half_gain_ends_at_a_key_a_restart_a_fault_and_a_generator_change() {
     };
     let (mut u, stored) = faulty();
     assert_eq!(
-        u.app.half_gain(&mut u.engine, 700, 1, &stored),
+        u.app.half_gain(&mut u.engine, 700, scope_core::channel::ChannelId::Ch2, &stored),
         GainAnswer::Run,
         "a result of the other channel is dropped"
     );
     let (mut u, stored) = faulty();
     assert_eq!(
-        u.app.half_gain(&mut u.engine, 700, 0, &stored),
+        u.app.half_gain(&mut u.engine, 700, scope_core::channel::ChannelId::Ch1, &stored),
         GainAnswer::Done(Err(GainStop::Signal(GainFail::NoSignal)))
     );
 }
@@ -2701,16 +2758,22 @@ fn half_gain_without_any_update_ends_as_no_signal() {
     use crate::selfcal::{GainAnswer, GainStop};
     use scope_core::half_gain::GainFail;
     let (mut u, stored) = gain_unit();
-    assert_eq!(u.app.half_gain(&mut u.engine, 0, 0, &stored), GainAnswer::Run);
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 0, scope_core::channel::ChannelId::Ch1, &stored),
+        GainAnswer::Run
+    );
     assert!(u.engine.correction != stored);
     assert_eq!(u.app.selfcal_step(&mut u.engine, 1000), None, "still inside the wait");
-    assert_eq!(u.app.half_gain(&mut u.engine, 1000, 0, &stored), GainAnswer::Run);
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 1000, scope_core::channel::ChannelId::Ch1, &stored),
+        GainAnswer::Run
+    );
     // the wait is bounded by the update period of the step: 600 s are far over it
     assert_eq!(u.app.selfcal_step(&mut u.engine, 600_000), None);
     assert_eq!((u.engine.correction, *u.app.acq_setup()), (stored, Some(*u.app.user())));
     assert!(!u.app.selfcal().active());
     assert_eq!(
-        u.app.half_gain(&mut u.engine, 600_001, 0, &stored),
+        u.app.half_gain(&mut u.engine, 600_001, scope_core::channel::ChannelId::Ch1, &stored),
         GainAnswer::Done(Err(GainStop::Signal(GainFail::NoSignal)))
     );
 }
@@ -2723,13 +2786,20 @@ fn half_gain_without_any_update_ends_as_no_signal() {
 fn half_gain_with_updates_is_not_given_up() {
     use crate::selfcal::GainAnswer;
     let (mut u, stored) = gain_unit();
-    assert_eq!(u.app.half_gain(&mut u.engine, 0, 0, &stored), GainAnswer::Run);
+    assert_eq!(
+        u.app.half_gain(&mut u.engine, 0, scope_core::channel::ChannelId::Ch1, &stored),
+        GainAnswer::Run
+    );
     let mut ms = 650;
     for _ in 0..18 {
         gain_feed(&mut u, 0, 66.0, ms);
         assert_eq!(u.app.selfcal_step(&mut u.engine, ms), None);
         ms += 1000;
-        assert_eq!(u.app.half_gain(&mut u.engine, ms, 0, &stored), GainAnswer::Run, "at {ms} ms");
+        assert_eq!(
+            u.app.half_gain(&mut u.engine, ms, scope_core::channel::ChannelId::Ch1, &stored),
+            GainAnswer::Run,
+            "at {ms} ms"
+        );
     }
 }
 
@@ -2737,11 +2807,17 @@ fn half_gain_with_updates_is_not_given_up() {
 #[test]
 fn reset_clears_invert_in_the_menu_choices() {
     let mut u = Unit::boot();
-    u.app.settings.set_invert(0, true);
+    u.app.settings.set_invert(scope_core::channel::ChannelId::Ch1, true);
     u.app.user.ch[0].invert = true;
     u.scpi("*RST");
     assert!(!u.app.user.ch[0].invert);
-    assert_eq!((u.app.settings.invert(0), u.app.settings.invert(1)), (0, 0));
+    assert_eq!(
+        (
+            u.app.settings.invert(scope_core::channel::ChannelId::Ch1),
+            u.app.settings.invert(scope_core::channel::ChannelId::Ch2)
+        ),
+        (0, 0)
+    );
     assert_eq!(
         u.app.settings.acq_choices().runtime.invert,
         [u.app.user.ch[0].invert, u.app.user.ch[1].invert]
@@ -2752,7 +2828,7 @@ fn reset_clears_invert_in_the_menu_choices() {
 #[test]
 fn recall_clears_invert_in_the_menu_choices() {
     let mut u = Unit::boot();
-    u.app.settings.set_invert(1, true);
+    u.app.settings.set_invert(scope_core::channel::ChannelId::Ch2, true);
     let mut s = *u.app.user;
     s.ch[1].invert = false;
     let _ = u.app.apply(Command::Recall(s), &mut u.engine);

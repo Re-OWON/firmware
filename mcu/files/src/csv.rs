@@ -40,8 +40,8 @@ const NAMES: [&str; 8] = numbered_names!("WAVE", "CSV");
 pub struct Wanted<'a> {
     /// The file: WAVE<number + 1>.CSV.
     pub number: u8,
-    /// The source channel (0/1).
-    pub ch: usize,
+    /// The source channel.
+    pub ch: ChannelId,
     /// The channel's probe.
     pub probe: Probe,
     /// The setup of the running acquisition; None: no clean-image acquisition.
@@ -164,7 +164,7 @@ impl Default for CsvIo {
 impl CsvIo {
     pub const fn new() -> Self {
         let csv = Csv {
-            ch: 0,
+            ch: ChannelId::Ch1,
             freq_milli_hz: None,
             period_ps: None,
             pkpk_uv: None,
@@ -223,12 +223,12 @@ impl CsvIo {
             return Some(Outcome::new(FileResult::Busy, name, ms, ms, SaveTail::Bytes(0)));
         };
         self.save.begin(name, ms);
-        let ch = wanted.ch & 1;
+        let ch = wanted.ch;
         let Some(setup) = wanted.setup else {
             // no clean-image acquisition
             return Some(self.save.outcome(FileResult::NoData, ms, SaveTail::Bytes(0)));
         };
-        if !setup.ch[ch].on {
+        if !setup.ch[ch.index()].on {
             return Some(self.save.outcome(FileResult::ChannelOff, ms, SaveTail::Bytes(0)));
         }
         let acq = setup.record_acq(rec.split);
@@ -253,7 +253,8 @@ impl CsvIo {
         // V/div (VDIV_UV) is at the BNC; the file is in probe-tip volts (header 'Probe
         // attenuation').
         let probe = wanted.probe.factor();
-        let vdiv = u64::from(scope_core::fe::vdiv_uv(setup.ch[ch].range)) * u64::from(probe);
+        let vdiv =
+            u64::from(scope_core::fe::vdiv_uv(setup.ch[ch.index()].range)) * u64::from(probe);
         let px = scope_core::fe::PX_PER_DIV as u64;
         let rate = acq.derive().rate_milli_sps();
         let meas = wanted.meas.as_ref();
@@ -266,12 +267,9 @@ impl CsvIo {
             // codes count from the screen centre; GND sits at code `pos` (1 px = 1 code, start.rs
             // Y_POS 0).
             mean_uv: meas.map(|u| {
-                measure::milli_code_to_uv(
-                    i64::from(u.mean_gnd_milli_code(setup, ChannelId::of(ch == 1))),
-                    vdiv,
-                )
+                measure::milli_code_to_uv(i64::from(u.mean_gnd_milli_code(setup, ch)), vdiv)
             }),
-            pos_uv: i64::from(setup.ch[ch].pos) * vdiv as i64 / px as i64,
+            pos_uv: i64::from(setup.ch[ch.index()].pos) * vdiv as i64 / px as i64,
             probe,
             amp: wanted.probe.unit() == ProbeUnit::A,
             uv_per_code: vdiv / px,
@@ -471,7 +469,7 @@ impl CsvIo {
         let mut k = 0;
         let n = rows.n;
         fpgamap::window::pop_points(&mut *fpga, single, n as u16, |lanes| {
-            s[k] = lanes[ch];
+            s[k] = lanes[ch.index()];
             k += 1;
         });
         fpgamap::window::release(&mut *fpga, &mut taken.claim);

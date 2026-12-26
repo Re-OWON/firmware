@@ -82,16 +82,16 @@ impl Cell {
     }
 }
 
-impl core::ops::Index<usize> for Correction {
+impl core::ops::Index<ChannelId> for Correction {
     type Output = [[i16; 2]; RANGES];
-    fn index(&self, ch: usize) -> &Self::Output {
-        &self.ends[ch]
+    fn index(&self, ch: ChannelId) -> &Self::Output {
+        &self.ends[ch.index()]
     }
 }
 
-impl core::ops::IndexMut<usize> for Correction {
-    fn index_mut(&mut self, ch: usize) -> &mut Self::Output {
-        &mut self.ends[ch]
+impl core::ops::IndexMut<ChannelId> for Correction {
+    fn index_mut(&mut self, ch: ChannelId) -> &mut Self::Output {
+        &mut self.ends[ch.index()]
     }
 }
 
@@ -99,35 +99,38 @@ impl Correction {
     /// One cell by its number: 0 / 1 = that end, BW_CELL = the 20 MHz limit, HALF_CELL = the match
     /// of the ADC halves (`range` 0 = gain, 1 = trim, else 0), MID_CELL = the centre (0 outside
     /// RANGE_MIN..=RANGE_MAX).
-    pub fn cell(&self, ch: usize, range: usize, cell: Cell) -> i16 {
+    pub fn cell(&self, ch: ChannelId, range: usize, cell: Cell) -> i16 {
         match (cell, range) {
-            (Cell::Lo | Cell::Hi, _) => {
-                self.ends[ch].get(range_slot(range)).map_or(0, |e| e[cell.number() as usize])
+            (Cell::Lo | Cell::Hi, _) => self.ends[ch.index()]
+                .get(range_slot(range))
+                .map_or(0, |e| e[cell.number() as usize]),
+            (Cell::Bw, _) => self.bw_on[ch.index()].get(range_slot(range)).copied().unwrap_or(0),
+            (Cell::Half, 0) => self.halves[ch.index()].gain(),
+            (Cell::Half, 1) => self.halves[ch.index()].trim(),
+            (Cell::Mid, _) => {
+                self.mid[ch.index()].get(range_slot(range)).map_or(0, |&v| i16::from(v))
             }
-            (Cell::Bw, _) => self.bw_on[ch].get(range_slot(range)).copied().unwrap_or(0),
-            (Cell::Half, 0) => self.halves[ch].gain(),
-            (Cell::Half, 1) => self.halves[ch].trim(),
-            (Cell::Mid, _) => self.mid[ch].get(range_slot(range)).map_or(0, |&v| i16::from(v)),
             _ => 0,
         }
     }
 
     /// Sets an end, BW_CELL or MID_CELL of a range RANGE_MIN..=RANGE_MAX (`code` within
     /// `cell_limit`).
-    pub(super) fn set_cell(&mut self, ch: usize, range: usize, cell: Cell, code: i16) {
+    pub(super) fn set_cell(&mut self, ch: ChannelId, range: usize, cell: Cell, code: i16) {
         let k = range_slot(range);
         match cell {
-            Cell::Lo | Cell::Hi => self.ends[ch][k][cell.number() as usize] = code,
-            Cell::Mid => self.mid[ch][k] = code as i8,
-            Cell::Bw | Cell::Half => self.bw_on[ch][k] = code,
+            Cell::Lo | Cell::Hi => self.ends[ch.index()][k][cell.number() as usize] = code,
+            Cell::Mid => self.mid[ch.index()][k] = code as i8,
+            Cell::Bw | Cell::Half => self.bw_on[ch.index()][k] = code,
         }
     }
 
     /// DAC codes added at end `end` of channel `ch`, range `range`, with that channel's 20 MHz
     /// limit `bw_limit`.
-    pub fn applied(&self, ch: usize, range: usize, end: usize, bw_limit: bool) -> i32 {
+    pub fn applied(&self, ch: ChannelId, range: usize, end: usize, bw_limit: bool) -> i32 {
         let k = range_slot(range);
-        i32::from(self.ends[ch][k][end]) + if bw_limit { i32::from(self.bw_on[ch][k]) } else { 0 }
+        i32::from(self.ends[ch.index()][k][end])
+            + if bw_limit { i32::from(self.bw_on[ch.index()][k]) } else { 0 }
     }
 }
 
@@ -144,11 +147,12 @@ pub fn corrected(master: &Cal, c: &Correction, bw_limit: [bool; 2]) -> Cal {
     let mut cal = master.clone();
     cal.halves = c.halves;
     cal.mid = c.mid;
-    for ch in 0..2 {
+    for id in ChannelId::BOTH {
+        let ch = id.index();
         for r in RANGE_MIN as usize..=RANGE_MAX as usize {
-            cal.dac_lo[ch][r] = (i32::from(cal.dac_lo[ch][r]) + c.applied(ch, r, 0, bw_limit[ch]))
+            cal.dac_lo[ch][r] = (i32::from(cal.dac_lo[ch][r]) + c.applied(id, r, 0, bw_limit[ch]))
                 .clamp(0, 0xFFFF) as u16;
-            cal.dac_hi[ch][r] = (i32::from(cal.dac_hi[ch][r]) + c.applied(ch, r, 1, bw_limit[ch]))
+            cal.dac_hi[ch][r] = (i32::from(cal.dac_hi[ch][r]) + c.applied(id, r, 1, bw_limit[ch]))
                 .clamp(0, 0xFFFF) as u16;
         }
     }
@@ -203,7 +207,7 @@ pub fn with_cell(
     if cell.cell == Cell::Half || !(RANGE_MIN..=RANGE_MAX).contains(&cell.range) {
         return Err(CellRefusal::NoSuchCell);
     }
-    let (ch, r) = (cell.ch.index(), cell.range as usize);
+    let (ch, r) = (cell.ch, cell.range as usize);
     let span = master.dac_span(ch, r);
     if span == 0 {
         return Err(CellRefusal::NoSpan);
@@ -221,5 +225,5 @@ pub fn with_cell(
 /// it;
 /// `Cell::Half` = AD: gain, trim of the ADC halves, then zeros.
 pub fn end_codes(c: &Correction, ch: ChannelId, cell: Cell) -> [i16; RANGE_INDICES] {
-    core::array::from_fn(|r| c.cell(ch.index(), r, cell))
+    core::array::from_fn(|r| c.cell(ch, r, cell))
 }

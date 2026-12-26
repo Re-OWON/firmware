@@ -2074,17 +2074,17 @@ fn ch_page2_invert_toggles_the_channel_and_reaches_the_setup() {
     m.key(Key::F4, 0);
     assert_eq!(m.current().unwrap().1, 1, "CH2 page 2");
     assert_eq!(m.key(Key::F3, 0), Event::Reapply, "re-apply");
-    assert_eq!((m.user.invert(0), m.user.invert(1)), (0, 1));
+    assert_eq!((m.user.invert(ChannelId::Ch1), m.user.invert(ChannelId::Ch2)), (0, 1));
     let mut s = scope_core::setup::Setup::default();
     scope_core::user::put_choices(&mut s, &m.user.acq_choices());
     assert_eq!((s.ch[0].invert, s.ch[1].invert), (false, true));
     assert_eq!(m.values(), saved, "not in the saved record");
     m.key(Key::F3, 0);
-    assert_eq!(m.user.invert(1), 0, "second press = Off");
+    assert_eq!(m.user.invert(ChannelId::Ch2), 0, "second press = Off");
     m.key(Key::Ch1, 0);
     m.key(Key::F4, 0);
     m.key(Key::F3, 0);
-    assert_eq!((m.user.invert(0), m.user.invert(1)), (1, 0));
+    assert_eq!((m.user.invert(ChannelId::Ch1), m.user.invert(ChannelId::Ch2)), (1, 0));
 }
 
 /// HOR page 2 F3 = Hold Normal / Average / Envelope / Persist / Mask, runtime only: each press steps

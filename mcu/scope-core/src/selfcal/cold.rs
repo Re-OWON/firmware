@@ -9,24 +9,20 @@ impl SelfCal {
     #[inline(never)]
     // Use: Self-cal only, once per measurement update.
     #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
-    #[expect(
-        clippy::needless_range_loop,
-        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
-    )]
     pub fn step(&mut self, master: &Cal, m: [Option<Sample>; 2]) -> Progress {
         if self.point.is_half() {
             return self.half_step(master, m);
         }
         let (r, p) = (self.range as usize, self.point.cell());
-        let before = [self.corr.cell(0, r, p), self.corr.cell(1, r, p)];
+        let before = ChannelId::each(|c| self.corr.cell(c, r, p));
         let mut fail = None;
-        for c in 0..2 {
-            if let Err(f) = self.channel(master, c, m[c]) {
-                fail = Some((f, c as u8));
+        for c in ChannelId::BOTH {
+            if let Err(f) = self.channel(master, c, m[c.index()]) {
+                fail = Some((f, c));
                 break;
             }
         }
-        self.note_step(m, before, [self.corr.cell(0, r, p), self.corr.cell(1, r, p)]);
+        self.note_step(m, before, ChannelId::each(|c| self.corr.cell(c, r, p)));
         if let Some((f, c)) = fail {
             return Progress::Failed(f, c);
         }

@@ -32,7 +32,7 @@ impl Pos {
 /// (`corr` = both channels at that range / point) and each channel's last measurement.
 pub struct End {
     pub pos: Pos,
-    pub fail_ch: Option<u8>,
+    pub fail_ch: Option<ChannelId>,
     pub corr: [i16; 2],
     pub m: [Option<Sample>; 2],
 }
@@ -59,7 +59,7 @@ pub fn query<'a>(
             | u32::from(e.fail_ch.is_some()) << 3
             | u32::from(e.m[0].is_some()) << 4
             | u32::from(e.m[1].is_some()) << 5;
-        flags |= u32::from(e.fail_ch.unwrap_or(0)) << 16;
+        flags |= u32::from(e.fail_ch == Some(ChannelId::Ch2)) << 16;
     }
     let (pct, rpos) = run.map_or((0, 0), |(pct, p)| (u32::from(pct), p.word()));
     rec("SCAL", move |r| {
@@ -343,7 +343,7 @@ mod tests {
         );
         let end = End {
             pos,
-            fail_ch: Some(1),
+            fail_ch: Some(ChannelId::Ch2),
             corr: [10, -11],
             m: [Some(Sample { mean_milli_code: -5, p2p: 3, base: -4, top: 6 }), None],
         };
@@ -358,7 +358,7 @@ mod tests {
         // a note with a space and a recorded step (the host decoder's CASES)
         let fail = End {
             pos: Pos { range: 4, point: Point::Lo, iter: [1, 1] },
-            fail_ch: Some(0),
+            fail_ch: Some(ChannelId::Ch1),
             corr: [5, 4],
             m: [
                 Some(Sample { mean_milli_code: -75273, p2p: 3, base: -2, top: 4 }),
@@ -417,7 +417,7 @@ mod tests {
             Some(Sample { mean_milli_code: i32::MIN, p2p: u8::MAX, base: i8::MIN, top: i8::MIN });
         let we = End {
             pos: Pos { range: 13, point: Point::Hi, iter: [u8::MAX; 2] },
-            fail_ch: Some(1),
+            fail_ch: Some(ChannelId::Ch2),
             corr: [i16::MIN; 2],
             m: [wm, wm],
         };

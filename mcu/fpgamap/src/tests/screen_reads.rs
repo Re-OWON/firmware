@@ -15,7 +15,7 @@ fn screen_points_resample_the_record() {
         let win = scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, n as u16);
         window::screen_points_cut(
             &mut b,
-            1,
+            scope_core::channel::ChannelId::Ch2,
             false,
             &win,
             scope_core::window::Samples::whole(n as u32),
@@ -43,7 +43,7 @@ fn screen_points_resample_the_record() {
     let mut got = Vec::new();
     window::screen_points_cut(
         &mut b,
-        0,
+        scope_core::channel::ChannelId::Ch1,
         false,
         &scope_core::window::Window::new(scope_core::window::Mode::Pass, 0, 4),
         scope_core::window::Samples::whole(4),
@@ -93,7 +93,7 @@ fn screen_read(setup: &scope_core::setup::Setup, ch: usize) -> (Vec<i8>, RegFile
         setup,
         &run,
         part,
-        ch,
+        scope_core::channel::ChannelId::BOTH[ch],
         |n| assert_eq!(n, scope_core::window::SCREEN_POINTS),
         |c| got.push(c),
     );
@@ -109,12 +109,12 @@ fn screen_wait_releases_its_take_once() {
     let readout = scope_core::readout::ReadOut::new();
     let mut wait = crate::screen_wait::ScreenWait::new();
     let mut f = step_fpga(&setup.acq());
-    wait.start(&mut f, Some(&setup), run, 0, 0, &readout);
+    wait.start(&mut f, Some(&setup), run, 0, scope_core::channel::ChannelId::Ch1, &readout);
     let codes = wait.poll(&mut f, Some(&setup), run, 1).flatten().map(<[i8]>::len);
     assert_eq!(codes, Some(scope_core::window::SCREEN_POINTS));
     assert_eq!((f.writes_to(CMD_RELEASE), f.ops().last()), (1, Some(&('w', CMD_RELEASE))));
     wait.reply_done();
-    wait.start(&mut f, Some(&setup), run, 2, 0, &readout);
+    wait.start(&mut f, Some(&setup), run, 2, scope_core::channel::ChannelId::Ch1, &readout);
     wait.abort(&mut f);
     wait.abort(&mut f);
     assert_eq!((f.writes_to(CMD_TAKE), f.writes_to(CMD_RELEASE)), (2, 2));
@@ -225,7 +225,7 @@ fn screen_read_step_at_the_centre_everywhere() {
                 let mut codes = Vec::new();
                 window::screen_points_cut(
                     &mut f,
-                    0,
+                    scope_core::channel::ChannelId::Ch1,
                     at.single(),
                     &display,
                     scope_core::window::Samples::whole(depth.samples()),
@@ -263,7 +263,7 @@ fn screen_wait_ready_deadline_same_record() {
     let fpga = || RegFile::with(Take::running());
     let mut f = fpga();
     let mut w = crate::screen_wait::ScreenWait::new();
-    w.start(&mut f, Some(&setup), run, 1000, 0, &ro);
+    w.start(&mut f, Some(&setup), run, 1000, scope_core::channel::ChannelId::Ch1, &ro);
     assert!(ro.is_held(scope_core::readout::Holder::Screen));
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1001), None);
     f.finish(step_record(&setup.acq()));
@@ -278,7 +278,7 @@ fn screen_wait_ready_deadline_same_record() {
         [(Some(&setup), run, deadline - 1), (Some(&setup), regen, 0), (None, run, 0)]
     {
         let mut f = fpga();
-        w.start(&mut f, Some(&setup), run, 0, 0, &ro);
+        w.start(&mut f, Some(&setup), run, 0, scope_core::channel::ChannelId::Ch1, &ro);
         if at > 0 {
             assert_eq!(w.poll(&mut f, now, rec, at), None);
         }
@@ -289,10 +289,10 @@ fn screen_wait_ready_deadline_same_record() {
     // no setup, or the buffer held by another reader: nothing taken, NoRecord at once
     let mut f = fpga();
     let csv = ro.claim(scope_core::readout::Holder::Csv).expect("the arbiter is free");
-    w.start(&mut f, Some(&setup), run, 0, 0, &ro);
+    w.start(&mut f, Some(&setup), run, 0, scope_core::channel::ChannelId::Ch1, &ro);
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1), Some(None));
     drop(csv);
-    w.start(&mut f, None, run, 0, 0, &ro);
+    w.start(&mut f, None, run, 0, scope_core::channel::ChannelId::Ch1, &ro);
     assert_eq!(w.poll(&mut f, Some(&setup), run, 1), Some(None));
     assert_eq!(f.writes_to(CMD_TAKE), 0);
     assert!(!ro.is_held(scope_core::readout::Holder::Screen));

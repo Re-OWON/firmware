@@ -20,6 +20,7 @@
 //! HYPOTHESIS: `SCAL GAIN` reads 1.018 | 1.020 (CH1 | CH2) on a unit; a unit run with other
 //! readings shows it wrong.
 
+use crate::channel::ChannelId;
 use crate::fe::HalfMatch;
 use crate::measure::Update;
 use crate::num::div_round;
@@ -82,10 +83,10 @@ pub enum GainStep {
     Failed(GainFail),
 }
 
-/// A running measurement of channel `ch` (0-based).
+/// A running measurement of channel `ch`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GainRun {
-    ch: u8,
+    ch: ChannelId,
     kind: u8,
     n: u8,
     /// Sum of the bin magnitudes per kind (`tone::Bin`: amplitude x 16384).
@@ -93,11 +94,11 @@ pub struct GainRun {
 }
 
 impl GainRun {
-    pub fn new(ch: u8) -> GainRun {
-        GainRun { ch: ch % 2, kind: 0, n: 0, mag: [0; 3] }
+    pub fn new(ch: ChannelId) -> GainRun {
+        GainRun { ch, kind: 0, n: 0, mag: [0; 3] }
     }
 
-    pub fn channel(&self) -> u8 {
+    pub fn channel(&self) -> ChannelId {
         self.ch
     }
 
@@ -110,7 +111,7 @@ impl GainRun {
 
     /// The acquisition: that channel alone, position 0, 250 MSa/s, forced records.
     pub fn setup(&self) -> Setup {
-        half_setup(self.ch as usize, RANGE, 0)
+        half_setup(self.ch, RANGE, 0)
     }
 
     /// The match of the halves the records due now are taken with.
@@ -261,8 +262,8 @@ pub(crate) mod model {
         let r = s.ch[c].range as usize;
         let fe = front_end(cal, &s.ch);
         let rows = fe.clamp_rows();
-        let x =
-            (f64::from(fe.offset[c]) - f64::from(cal.dac_lo[c][r])) / f64::from(cal.dac_span(c, r));
+        let x = (f64::from(fe.offset[c]) - f64::from(cal.dac_lo[c][r]))
+            / f64::from(cal.dac_span(ChannelId::BOTH[c], r));
         let level = (2.0 * x - 1.0) * f64::from(POS_SPAN) * 1024.0 / f64::from(cal.gain[c][r]);
         let rate = s.acq().derive().rate_milli_sps();
         let mut acc = tone::Acc::new(tone::Cfg::of(TONE_UHZ, rate, N as u32).unwrap());
@@ -321,7 +322,7 @@ mod tests {
 
     /// A whole run with the level drifting between the records by up to +-0.4 %.
     fn run(ch: u8, d: &Diff, amp: f64, seed: &mut u64) -> (GainStep, [u32; 3]) {
-        let mut g = GainRun::new(ch);
+        let mut g = GainRun::new(ChannelId::BOTH[usize::from(ch)]);
         let mut cal = master();
         for n in 0.. {
             let s = g.setup();
@@ -390,7 +391,7 @@ mod tests {
         let (d, mut seed) = (staircase(0.009, -1.7), 3);
         let mut first = |wave: &dyn Fn(f64) -> f64| {
             let mut cal = master();
-            let mut g = GainRun::new(0);
+            let mut g = GainRun::new(ChannelId::Ch1);
             cal.halves[0] = g.halves();
             g.push(Some(&record(&cal, &g.setup(), &d, wave, &mut seed).1))
         };
@@ -401,7 +402,7 @@ mod tests {
         assert_eq!(first(&w(140.0)), GainStep::Failed(GainFail::Clipped));
         assert_eq!(first(&|t| 62.0 * w(1.0)(t).signum()), GainStep::Failed(GainFail::NotSine));
         assert_eq!(first(&w(66.0)), GainStep::More);
-        assert_eq!(GainRun::new(1).push(None), GainStep::Failed(GainFail::NoSignal));
+        assert_eq!(GainRun::new(ChannelId::Ch2).push(None), GainStep::Failed(GainFail::NoSignal));
         // the generator elsewhere: no tone in the bin
         assert_eq!(
             first(&|t| 66.0 * (std::f64::consts::TAU * 0.5e6 * t).sin()),

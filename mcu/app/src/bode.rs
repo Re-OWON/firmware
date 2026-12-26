@@ -8,6 +8,7 @@
 //! keeps the measure Trend from pushing while the plot owns the lane (`bode_plot`).
 use crate::command::{App, Ports};
 use scope_core::bode::{Point, Step};
+use scope_core::channel::ChannelId;
 use scope_core::gen_settings::{Field, GenSettings};
 use scope_core::measure::{self, Kind, Value};
 use ui::note::{BodeRefused, Message, Note};
@@ -74,7 +75,7 @@ impl App {
                 .and_then(|u| u.levels.tone)
                 .map(|b| b.step.get())
         });
-        let probe = [0, 1].map(|c| self.settings.probe(c));
+        let probe = ChannelId::each(|c| self.settings.probe(c));
         let gain = match measure::pair_value(&self.meas_last, &setup, probe, Kind::Gain) {
             Some(Value::MilliDb(m)) => Some(m as i32),
             _ => None,

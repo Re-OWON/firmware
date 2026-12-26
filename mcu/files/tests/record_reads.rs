@@ -19,7 +19,7 @@ fn deep(depth: Depth, ch_on: [bool; 2], mode: AcqMode) -> Acq {
 /// 40 mV per code: code c = c x 0.04 V.
 fn header(ch: u8) -> Csv<'static> {
     Csv {
-        ch: ch as _,
+        ch: scope_core::channel::ChannelId::BOTH[usize::from(ch)],
         freq_milli_hz: None,
         period_ps: None,
         pkpk_uv: None,
@@ -40,7 +40,7 @@ fn export(acq: &Acq, record: Record, ch: usize) -> (Vec<String>, RegFile<Take>) 
     let readout = ReadOut::new();
     let mut claim = readout.claim(Holder::Console).unwrap();
     let csv = header(ch as u8);
-    let mut x = RecordExport::new(acq, false, ch);
+    let mut x = RecordExport::new(acq, false, scope_core::channel::ChannelId::BOTH[ch]);
     assert!(x.take(&mut b, &mut claim));
     assert!((0..4).any(|_| x.ready(&mut b, &csv, &mut claim)));
     let max_len = x.max_len(&csv);

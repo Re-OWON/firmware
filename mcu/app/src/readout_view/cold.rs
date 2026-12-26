@@ -7,11 +7,12 @@ impl CounterHold {
     #[inline(never)]
     pub fn track(&mut self, setup: &Setup, s: &UserSettings, ms: u32) {
         let interleave = setup.acq().derive().regs.interleave;
-        for ch in 0..2 {
+        for id in ChannelId::BOTH {
+            let ch = id.index();
             let now = Some((
                 setup.ch[ch],
                 setup.bw_limit[ch],
-                u64::from(s.probe(ch).factor()),
+                u64::from(s.probe(id).factor()),
                 interleave,
             ));
             if self.seen[ch] != now {

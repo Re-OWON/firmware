@@ -92,7 +92,7 @@ impl UserSettings {
     /// recall): the next menu apply keeps them.
     pub fn follow_setup(&mut self, s: &Setup) {
         self.set_seg_choice(s.seg_lp.segments());
-        (0..2).for_each(|c| self.set_invert(c, s.ch[c].invert));
+        ChannelId::BOTH.into_iter().for_each(|c| self.set_invert(c, s.ch[c.index()].invert));
     }
 
     /// Mode Serial can run now (`serial_trigger_ok`).

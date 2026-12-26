@@ -33,14 +33,14 @@ pub(super) fn sat32(v: i64) -> i32 {
     clippy::field_reassign_with_default,
     reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
 )]
-pub(crate) fn half_setup(c: usize, range: u8, pos: i32) -> Setup {
+pub(crate) fn half_setup(c: ChannelId, range: u8, pos: i32) -> Setup {
     let mut s = Setup::default();
     s.ch = [Channel { on: true, coupling: Coupling::Dc, range, pos, invert: false }; 2];
-    s.ch[1 - c].on = false;
+    s.ch[c.other().index()].on = false;
     s.bw_limit = [false; 2];
     s.sweep = Sweep::Auto;
     s.h_pos_ps = 0;
-    s.trig_source = ChannelId::of(c == 1);
+    s.trig_source = c;
     s.trig_level_px = HALF_TRIG_CODE - pos;
     s.tb = HALF_TB;
     s

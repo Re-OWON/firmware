@@ -566,7 +566,9 @@ fn parse_fe_vector(text: &str) -> (Correction, Vec<FeBlock>) {
                 let ch = (w[4] - b'1') as usize;
                 assert_eq!(t.len(), 18, "{line}");
                 // 16 words in the file, one per range number; the table starts at RANGE_MIN
-                for (r, ends) in corr[ch].iter_mut().enumerate() {
+                for (r, ends) in
+                    corr[scope_core::channel::ChannelId::BOTH[ch]].iter_mut().enumerate()
+                {
                     ends[end] = t[2 + RANGE_MIN as usize + r].parse().unwrap();
                 }
             }
@@ -765,7 +767,9 @@ fn check_fe_vector(path: &str, text: &str, master: &Cal) -> (usize, usize) {
                 as usize;
             let screen = b.chans[c].pos.clamp(-POS_SPAN, POS_SPAN);
             let pos = if b.chans[c].invert { -screen } else { screen };
-            let cut = (pos + POS_SPAN) * cal.dac_span(c, r) as i32 / (2 * POS_SPAN)
+            let cut = (pos + POS_SPAN)
+                * cal.dac_span(scope_core::channel::ChannelId::BOTH[c], r) as i32
+                / (2 * POS_SPAN)
                 + i32::from(cal.dac_lo[c][r]);
             fe.offset[c] = cut as i16 as u16;
         }

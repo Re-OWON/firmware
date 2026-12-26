@@ -101,7 +101,7 @@ fn trigger_centre_with_measure_source_math_centres_on_the_signal() {
     let u = acq.app.settings();
     acq.take_run.set_math(
         OpChoice::of(u.math_packed()),
-        [u.probe(0).factor(), u.probe(1).factor()],
+        scope_core::channel::ChannelId::each(|c| u.probe(c).factor()),
         acq.app.runs_measure_math(),
     );
     let rec = acq.acquire.engine.record();
@@ -162,7 +162,7 @@ fn gain_run_with_measure_source_math_counts_the_channel_measures() {
         g.set(Field::Freq, scope_core::half_gain::TONE_UHZ as i64);
         assert_eq!(app.apply(Command::Gen(g), &mut ports), Ok(true));
         let stored = scope_core::selfcal::ZERO;
-        let answer = app.half_gain(&mut ports, 1000, 0, &stored);
+        let answer = app.half_gain(&mut ports, 1000, scope_core::channel::ChannelId::Ch1, &stored);
         assert_eq!(answer, app::selfcal::GainAnswer::Run, "the gain run starts");
     }
     assert!(acq.app.selfcal().gain_running());

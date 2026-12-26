@@ -6,6 +6,7 @@
 use crate::acq::{trig_levels_moved, write_trig_levels};
 use crate::phase::{self, Choice, ScanHost};
 use crate::{Bus, image, regs};
+use scope_core::channel::ChannelId;
 use scope_core::fe::{Cal, Fe};
 use scope_core::phase::{CapPhase, PhaseKey, Stored};
 use scope_core::readout::{Holder, ReadOut};
@@ -60,10 +61,10 @@ pub trait StartPort {
     fn host(&self) -> &dyn ScanHost;
 }
 
-/// The FPGA running trigger mean of channel `ch` (0 = CH1, TRIG_MEAN_CH, ADC codes): signed 8.8 fixed point read as its
+/// The FPGA running trigger mean of channel `ch` (TRIG_MEAN_CH, ADC codes): signed 8.8 fixed point read as its
 /// integer part (floor).
-pub fn trig_mean<B: Bus>(bus: &mut B, ch: usize) -> i8 {
-    (bus.read_signed(regs::TRIG_MEAN_CH[ch]) >> 8) as i8
+pub fn trig_mean<B: Bus>(bus: &mut B, ch: ChannelId) -> i8 {
+    (bus.read_signed(regs::TRIG_MEAN_CH[ch.index()]) >> 8) as i8
 }
 
 /// The segment facts of a segmented record (`Acquire::segment_view`): the SCPI COUNt / INDex / TIME
@@ -273,9 +274,7 @@ impl Acquire {
     }
 
     pub fn read_trig_means<B: Bus>(&mut self, bus: &mut B) {
-        for (ch, m) in self.trig_mean.iter_mut().enumerate() {
-            *m = i32::from(trig_mean(bus, ch));
-        }
+        self.trig_mean = ChannelId::each(|ch| i32::from(trig_mean(bus, ch)));
     }
 
     /// The last read mean of each channel: 8-bit codes (`trig_mean`).

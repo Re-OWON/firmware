@@ -51,7 +51,11 @@ pub(crate) fn pass_usb_service(
 /// record (`Need::Record`) is the caller's to take: its channel is returned. The event list's table
 /// moves to the page a `:DECode:DATA?` asks (the job re-decodes); on a full reply buffer the
 /// partial reply leaves (USBTMC: transfers without EOM; the CDC queue drains anyway).
-fn wait_start(usb: &mut UsbState, ui: &mut UiState, ms: u32) -> Option<usize> {
+fn wait_start(
+    usb: &mut UsbState,
+    ui: &mut UiState,
+    ms: u32,
+) -> Option<scope_core::channel::ChannelId> {
     if !usb.scpi.busy() {
         usb.instrument.suspended = Suspended::Idle;
     }
@@ -148,7 +152,7 @@ mod tests {
         let mut h = Harness::boot(drive_with(&[]));
         let s = &mut h.s;
         assert!(s.acq.take_run.active(), "the harness runs a take_run run");
-        screen_start(&mut s.hw.fpga, s.acq, s.usb, 0, 0);
+        screen_start(&mut s.hw.fpga, s.acq, s.usb, 0, scope_core::channel::ChannelId::Ch1);
         assert!(
             s.acq.acquire.readout().blocked_by(Holder::Scan, Holder::Screen),
             "the Screen claim is held"

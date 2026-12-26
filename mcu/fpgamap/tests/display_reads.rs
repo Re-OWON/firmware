@@ -1085,7 +1085,7 @@ fn screen_readout_uses_only_samples_of_the_record() {
                 let mut got = Vec::new();
                 window::screen_points_cut(
                     &mut bus,
-                    ch,
+                    scope_core::channel::ChannelId::BOTH[ch],
                     at.single(),
                     &b.win,
                     part.samples(&b.acq),

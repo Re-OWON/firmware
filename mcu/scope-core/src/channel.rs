@@ -12,6 +12,12 @@ pub enum ChannelId {
 impl ChannelId {
     pub const BOTH: [ChannelId; 2] = [ChannelId::Ch1, ChannelId::Ch2];
 
+    /// `f` of both channels as a `[CH1, CH2]` array, called for CH1 first.
+    #[inline(always)] // two calls: smaller than a walk over `BOTH`
+    pub fn each<T>(mut f: impl FnMut(ChannelId) -> T) -> [T; 2] {
+        [f(ChannelId::Ch1), f(ChannelId::Ch2)]
+    }
+
     /// CH2 (true) or CH1 (false).
     pub const fn of(ch2: bool) -> ChannelId {
         if ch2 { ChannelId::Ch2 } else { ChannelId::Ch1 }

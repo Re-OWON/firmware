@@ -229,7 +229,9 @@ pub(super) fn file_act(
             }
         }
     } else {
-        let ch = acq.app.settings().get(ui::menu::Setting::FileSource) as usize & 1;
+        let ch = scope_core::channel::ChannelId::of(
+            acq.app.settings().get(ui::menu::Setting::FileSource) != 0,
+        );
         let number = acq.app.settings().get(ui::menu::Setting::FileNumber);
         let probe = acq.app.settings().probe(ch);
         if acq.acquire.readout().refusing(scope_core::readout::Holder::Csv)
@@ -251,7 +253,7 @@ pub(super) fn file_act(
                     ch,
                     probe,
                     setup: acq.app.acq_setup().as_ref(),
-                    meas: acq.app.meas_last()[ch],
+                    meas: acq.app.meas_last()[ch.index()],
                 },
                 &acq.acquire.engine.record(),
                 ms,

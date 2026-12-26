@@ -7,6 +7,7 @@
 use crate::command::{App, Ports, Start};
 use crate::timers::reached;
 use scope_core::autoset::{AUTO_TIMEOUT_MS, SETTLE_UPDATE_MS};
+use scope_core::channel::ChannelId;
 #[cfg(feature = "debug-cmds")]
 use scope_core::gen::Gen;
 #[cfg(feature = "debug-cmds")]
@@ -36,7 +37,7 @@ pub struct SelfCalRun {
 #[derive(Clone, Copy)]
 struct SelfCalEnd {
     /// The failing channel (0-based).
-    fail_ch: Option<u8>,
+    fail_ch: Option<ChannelId>,
 }
 
 #[cfg(feature = "debug-cmds")]
@@ -123,7 +124,7 @@ impl SelfCalRun {
         self.last_m
     }
     /// The channel (0-based) an ended run failed on.
-    pub fn fail_ch(&self) -> Option<u8> {
+    pub fn fail_ch(&self) -> Option<ChannelId> {
         self.ended.and_then(|e| e.fail_ch)
     }
 }
@@ -139,7 +140,7 @@ pub enum SelfCalState {
     Gain(GainMeas),
     #[cfg(feature = "debug-cmds")]
     /// Its channel (0-based) and result, until the console has read it.
-    GainEnd(u8, Result<HalfGain, GainStop>),
+    GainEnd(ChannelId, Result<HalfGain, GainStop>),
 }
 
 impl SelfCalState {
@@ -215,7 +216,7 @@ impl SelfCalState {
         }
     }
     /// The run ended (key, judge).
-    fn end(&mut self, fail_ch: Option<u8>) {
+    fn end(&mut self, fail_ch: Option<ChannelId>) {
         if let Some(r) = self.run_mut() {
             r.ended = Some(SelfCalEnd { fail_ch });
         }
@@ -230,7 +231,7 @@ enum End {
     NoCal,
     Done,
     /// The failure and the failing channel.
-    Failed(Fail, u8),
+    Failed(Fail, ChannelId),
 }
 
 /// The model's step on the averaged samples.
@@ -399,7 +400,7 @@ impl App {
     }
 
     #[cfg(feature = "debug-cmds")]
-    /// Console `SCAL GAIN <ch>` (ch 0-based): the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
+    /// Console `SCAL GAIN <ch>`: the gain ratio of the ADC halves from the generator's sine at TONE_UHZ on that
     /// channel (`scope_core::half_gain`). The first call starts it, the same call returns `Run`
     /// until it ends, then the result once. The generator is checked and never changed: anything
     /// but that sine is refused. It ends with `in_force` and the user's acquisition back; a key or
@@ -410,7 +411,7 @@ impl App {
         &mut self,
         ports: &mut P,
         ms: u32,
-        ch: u8,
+        ch: ChannelId,
         in_force: &Correction,
     ) -> GainAnswer {
         if self.selfcal.gain().is_some_and(|g| g.run.channel() == ch) {

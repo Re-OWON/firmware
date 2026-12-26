@@ -9,7 +9,7 @@ pub(super) fn screen_start(
     acq: &mut AcqState,
     usb: &mut UsbState,
     ms: u32,
-    ch: usize,
+    ch: scope_core::channel::ChannelId,
 ) {
     acq.take_run.abort(&mut *fpga);
     usb.screen_wait.start(

@@ -100,7 +100,7 @@ fn legacy(frame: &mut Frame, v: &Screen<'_>, held: bool) {
     };
     measure_view::draw(frame, &mv, screen::meas_bottom(menu), Direct);
     if user.get(menu::Setting::Counter) == 1 {
-        readouts::draw_counter(frame, shown.trig_source.index(), v.counter_freq, Direct);
+        readouts::draw_counter(frame, shown.trig_source, v.counter_freq, Direct);
     }
     decode_view::draw(
         frame,
@@ -937,7 +937,7 @@ fn math_measure_source_follows_the_math_item() {
     let tip = |c| screen::tip_vdiv_uv(&m.user, &s, c);
     assert_eq!(
         m.user.math_unit(&s),
-        Some(scope_core::chan_math::Unit::Uv(tip(0).max(tip(1)))),
+        Some(scope_core::chan_math::Unit::Uv(tip(ChannelId::Ch1).max(tip(ChannelId::Ch2)))),
         "coarser tip V/div"
     );
     m.user.set(menu::Setting::MeasureSource, 0);
@@ -2223,11 +2223,15 @@ fn memo_compares_the_setup_fields_the_label_reads() {
 fn counter_shows_only_the_running_trigger_source() {
     let mut s = Setup { trig_source: ChannelId::Ch2, ..Setup::default() };
     let measured = |ch| screen::CounterShown { at_ms: 0, ch, milli_hz: Some(1_000_000) };
-    assert_eq!(screen::counter_freq(&measured(1), Some(&s)), Some(1_000_000));
-    assert_eq!(screen::counter_freq(&measured(0), Some(&s)), None, "the other channel's value");
-    assert_eq!(screen::counter_freq(&measured(1), None), None, "nothing runs");
+    assert_eq!(screen::counter_freq(&measured(ChannelId::Ch2), Some(&s)), Some(1_000_000));
+    assert_eq!(
+        screen::counter_freq(&measured(ChannelId::Ch1), Some(&s)),
+        None,
+        "the other channel's value"
+    );
+    assert_eq!(screen::counter_freq(&measured(ChannelId::Ch2), None), None, "nothing runs");
     s.trig_source = ChannelId::Ch1;
-    assert_eq!(screen::counter_freq(&measured(0), Some(&s)), Some(1_000_000));
+    assert_eq!(screen::counter_freq(&measured(ChannelId::Ch1), Some(&s)), Some(1_000_000));
 }
 
 /// The turn of a CH1+CH2 view changes with every take and is not shown: it builds no label. A lane
