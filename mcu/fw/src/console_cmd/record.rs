@@ -180,9 +180,7 @@ fn record_dump(
                     match dump_take(
                         &mut hw.fpga,
                         s,
-                        lane,
-                        display,
-                        Some(p),
+                        DumpPart { lane, display, page: Some(p) },
                         hw.clock,
                         &mut kick,
                         acq.acquire.engine.record(),
@@ -217,8 +215,24 @@ fn rdump_header(
     claim: &mut scope_core::readout::Claim<'_>,
 ) -> Result<reply::DumpHeader<'static>, &'static str> {
     match (
-        dump_take(fpga, s, lane, false, None, clock, kick, rec, &mut *claim),
-        dump_take(fpga, s, lane, true, None, clock, kick, rec, &mut *claim),
+        dump_take(
+            fpga,
+            s,
+            DumpPart { lane, display: false, page: None },
+            clock,
+            kick,
+            rec,
+            &mut *claim,
+        ),
+        dump_take(
+            fpga,
+            s,
+            DumpPart { lane, display: true, page: None },
+            clock,
+            kick,
+            rec,
+            &mut *claim,
+        ),
     ) {
         (Ok(r), Ok(d)) => {
             let (mode, k) = match d.shown.mode {
@@ -374,21 +388,27 @@ pub(super) struct RecordDump {
     pub(super) got: usize,
 }
 
-/// A take of the held record on one lane: `display` = the display window (Window::at, the
-/// take-run's display pops), else the record window (full depth from the record start). Keeps codes
-/// DUMP_PAGE * page.. of it (`page` None: the count and CRC only, the header's); a page of the
-/// record is a take of that page alone, past the end none.
-fn dump_take(
-    fpga: &mut impl Bus,
-    setup: &Setup,
+/// What `dump_take` takes: one lane; `display` = the display window (Window::at, the take-run's display pops), else the
+/// record window (full depth from the record start); keeps codes DUMP_PAGE * page.. of it (`page` None: the count and
+/// CRC only, the header's).
+#[derive(Clone, Copy)]
+struct DumpPart {
     lane: ChannelId,
     display: bool,
     page: Option<u16>,
+}
+
+/// A take of the held record as `part` says; a page of the record is a take of that page alone, past the end none.
+fn dump_take(
+    fpga: &mut impl Bus,
+    setup: &Setup,
+    part: DumpPart,
     clock: crate::clock::Clock,
     kick: &mut dyn FnMut(),
     rec: RecordView,
     claim: &mut scope_core::readout::Claim<'_>,
 ) -> Result<RecordDump, &'static str> {
+    let DumpPart { lane, display, page } = part;
     let bus = &mut *fpga;
     let acq = setup.record_acq(rec.split);
     let shown = scope_core::setup::display_window(setup, &rec);
@@ -555,9 +575,7 @@ mod tests {
             let d = dump_take(
                 &mut bus,
                 &setup,
-                ChannelId::of(lane == 1),
-                false,
-                page,
+                DumpPart { lane: ChannelId::of(lane == 1), display: false, page },
                 clock,
                 &mut || {},
                 view,

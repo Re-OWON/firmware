@@ -236,16 +236,8 @@ const ETS_TAPS: i32 = 8;
 /// sum_k (-1)^k y[m - 1 + k] w(t - k) / (t - k) (the common factor sin(pi t) / pi > 0 dropped): bisection, 12 steps.
 /// Always inlined into its one fw caller `with_place` (cold zone symbol).
 #[inline(always)]
-pub fn ets_place(
-    x: &[i8],
-    trig: i32,
-    m: i32,
-    e: Edge,
-    win: &Window,
-    ratio: u16,
-    vectors: bool,
-    gain: i16,
-) -> Option<u16> {
+pub fn ets_place(t: &Take, trig: i32, m: i32, gain: i16) -> Option<u16> {
+    let Take { x, win, ratio, edge: e, vectors, .. } = *t;
     let l = if e.falling { f32::from(-e.level) } else { f32::from(e.level) };
     // the 16 taps in code, once (`code64` / 64: the mean of the ADC codes the stored code stands for), NAN = no sample
     let mut taps = [f32::NAN; 2 * ETS_TAPS as usize];

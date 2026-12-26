@@ -1339,16 +1339,14 @@ mod tests {
         let before = crate::usb::host::resets_answered();
         crate::usb::host::port_reset();
         let mut out = console::Line::new();
-        crate::console_cmd::screen::console_screen(
-            crate::console_cmd::Answer { out: &mut out, pending },
-            ScreenCmd::Shot(0),
-            hw,
-            acq,
-            ui,
-            usb,
-            files,
-            power,
-        );
+        let mut w = crate::pass::state::Work {
+            acq: &mut *acq,
+            ui: &mut *ui,
+            usb: &mut *usb,
+            files: &mut *files,
+            pending: &mut *pending,
+        };
+        crate::console_cmd::screen::console_screen(&mut out, ScreenCmd::Shot(0), hw, &mut w, power);
         let shot = crate::usb::host::resets_answered();
 
         let setup = *acq.app.acq_setup().as_ref().unwrap();
