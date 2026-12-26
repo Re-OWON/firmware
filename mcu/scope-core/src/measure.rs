@@ -677,6 +677,8 @@ impl Stats {
     /// One finished run's values. `power_seq` = `Power::seq` of the power values among them: the
     /// power kinds (the last two) count each number once, also over a `clear`, and keep what they
     /// have in the pushes between. None = no power values.
+    #[inline(never)]
+    #[cfg_attr(target_os = "none", optimize(size))] // once per finished run
     pub fn push(&mut self, values: &[Option<Value>; Kind::COUNT], power_seq: Option<u32>) {
         self.power_new = power_seq.is_none() || power_seq != self.power_seq;
         self.power_seq = power_seq;
@@ -1800,8 +1802,8 @@ mod tests {
         assert_eq!(push(&mut s, None), (3, 1, false, true));
     }
 
-    /// The updates of a record of 4000 samples of both channels (`a`, `b`: code of a sample) and the
-    /// mean of their product, whose trace is limited to the code span (None = clipped).
+    /// The updates of a record of 4000 samples of both channels (`a`, `b`: code of a sample) and
+    /// the mean of their product, whose trace is limited to the code span (None = clipped).
     fn power_record(
         a: impl Fn(f64) -> f64,
         b: impl Fn(f64) -> f64,

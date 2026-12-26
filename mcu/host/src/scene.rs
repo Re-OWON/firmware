@@ -259,7 +259,7 @@ fn product() -> Vec<Scene> {
         a
     };
     for d in [0, -3, 5, 2] {
-        fx.stats.push(&run(d), true);
+        fx.stats.push(&run(d), None);
     }
     fx.meas = ui::screen::MeasShown { values: run(2), ..ui::screen::MeasShown::NEW };
     let (plain, plain_u) = (Menu::new(), UserSettings::new());

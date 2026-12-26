@@ -684,9 +684,9 @@ fn trend_draws_the_power_kinds() {
     }
 }
 
-/// Between two measurements of the power values the shown ones, their statistics and the Trend stay,
-/// while the Math kinds count every run; without power values (a clipped run) none is shown at once,
-/// also before the next new result.
+/// Between two measurements of the power values the shown ones, their statistics and the Trend
+/// stay, while the Math kinds count every run; without power values (a clipped run) none is shown
+/// at once, also before the next new result.
 #[test]
 fn power_kinds_count_each_measurement_once() {
     let (mut s, st, ml, t) = power_inputs();

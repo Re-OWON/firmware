@@ -2,8 +2,9 @@
 //! frame upload.
 
 use super::*;
-use scope_core::channel::ChannelId;
-use scope_core::measure::{StatsRaw, Update};
+
+mod cold;
+use cold::{MathLevel, measured_power};
 
 /// The Done step of `TakeRunner::poll`: the run's outcome, measurements and FFT view trace, then
 /// the span frame upload. Own frame: the Setup / LatestMeas / Spectrum copies stay out of poll's;
@@ -85,7 +86,7 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
     let Run { plan, setup, gen, run_means, .. } = run;
     let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *setup && l.gen == *gen);
     let latest = latest_or_empty(&mut res.latest_meas, setup, *gen);
-    let before = if same { mean_and_variance(latest.math.run.levels) } else { None };
+    let before = MathLevel::of(latest);
     let (mut renewed, mut kept) = (false, false);
     for lane in [Lane::Ch1, Lane::Ch2, Lane::Math] {
         let i = lane.slot();
@@ -124,46 +125,19 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
     }
     (latest.setup, latest.gen) = (*setup, *gen);
     (latest.seq, latest.math_source) = (res.meas_seq, math_source);
+    let math = MathLevel::of(latest);
     // The three results are of one signal: of one record (Math and CH1 in one run), or of the turns
     // beside an FFT take. There Math is measured only as the oldest due result
     // (scope_core::take::renew_slot), so both channels took their turns since the Math result
     // `before`, and the signal stood still if Math still gives the same.
     let one_signal = of_source
-        && (plan.measured(Lane::Ch1)
-            || plan.pairs_math()
-                && still_the_same(before, mean_and_variance(latest.math.run.levels)));
-    let shown = latest.math.power.filter(|_| same);
-    latest.math.power =
-        measured_power(latest).and_then(|p| if one_signal { Some(p) } else { shown });
-}
-
-/// The power values of the results as they stand; None = Math or a channel is not measured,
-/// clipped, or has no full period.
-#[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
-fn measured_power(l: &LatestMeas) -> Option<Power> {
-    let (mean, _) = mean_and_variance(l.math.run.levels)?;
-    let mut rms = [0; 2];
-    for ch in ChannelId::BOTH {
-        let t = &l.ch[ch.index()];
-        let u = Update::of(t.levels, t.timing, t.run_mean, StatsRaw::default())?;
-        rms[ch.index()] = u.power_rms(&l.setup, ch)?;
+        && (plan.measured(Lane::Ch1) || plan.pairs_math() && MathLevel::agree(before, math));
+    // The first run of a setup measures CH1, alone (no value yet) or with the other two, so the
+    // values that stay are of this setup.
+    let now = math.and_then(|m| measured_power(latest, m));
+    if one_signal || now.is_none() {
+        latest.math.power = now;
     }
-    Some(Power { rms, mean, seq: l.seq })
-}
-
-/// Mean (milli-codes) and variance (code squared) of the Math stream; None = clipped or no result.
-fn mean_and_variance(math: Option<SignalLevels>) -> Option<(i32, u32)> {
-    math.filter(|l| !l.clipped()).map(|l| (l.mean_milli(0), l.variance()))
-}
-
-/// Two results of the Math stream agree: the means within 1/8 or 1 code, and the variances (the AC
-/// part, which does not depend on the phase between the channels: the mean of their product is near
-/// 0 at a quarter period) within 1/4 (1/8 of the RMS) or 1 code squared.
-fn still_the_same(before: Option<(i32, u32)>, after: Option<(i32, u32)>) -> bool {
-    let (Some((mean_b, var_b)), Some((mean, var))) = (before, after) else { return false };
-    mean_b.abs_diff(mean) <= (mean.unsigned_abs() / 8).max(1000)
-        && var_b.abs_diff(var) <= (var / 4).max(1)
 }
 
 /// The published values to renew in place; before the first ones: an empty set of `setup` and

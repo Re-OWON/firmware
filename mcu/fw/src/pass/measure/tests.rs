@@ -119,9 +119,9 @@ fn trigger_centre_with_measure_source_math_centres_on_the_signal() {
     // the measure tick of the pass
     let mut hold = app::readout_view::CounterHold::NEW;
     let fresh = pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup);
-    assert_eq!(fresh, true, "a new measurement of the channels and Math");
+    assert!(fresh, "a new measurement of the channels and Math");
     let fresh = pass_measure_update(&mut h.s.hw.fpga, acq, &mut hold, &setup);
-    assert_eq!(fresh, false, "the same run");
+    assert!(!fresh, "the same run");
     assert!(acq.math_take(&setup).is_some_and(|m| m.power.is_some()), "the power values");
     assert_eq!(acq.app.meas_last().map(|m| m.is_some()), [true, true], "the channels' values");
     // the power kinds need the periods of both channels beside the Math stream

@@ -271,8 +271,8 @@ pub(crate) fn source_update(
 }
 
 /// The value of `kind` with Measure Source Math (`math` = its `source_update`), the one way for the
-/// readout and SCPI, `power` = the power values beside it. The power kinds need one voltage and one current probe: other products have no
-/// apparent power.
+/// readout and SCPI, `power` = the power values beside it. The power kinds need one voltage and one
+/// current probe: other products have no apparent power.
 pub(crate) fn math_value(
     kind: Kind,
     s: &UserSettings,
