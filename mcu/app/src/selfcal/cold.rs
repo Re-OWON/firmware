@@ -8,7 +8,6 @@ impl App {
     /// start. In place (moving the run by value cost a 2660 B frame); own frame (stack-frame budget
     /// check).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(super) fn selfcal_apply<P: Ports>(&mut self, ports: &mut P, ms: u32) -> bool {
         let Some(r) = self.selfcal.step_mut() else {
             return false;

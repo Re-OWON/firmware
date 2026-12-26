@@ -6,7 +6,6 @@ use super::*;
 /// its full length is cut to its text (`rows_end`). Known by its name, a length of whole blocks and
 /// the header. A file without a 0xFF, and one the drive cannot change, stays as it is.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // once at boot
 pub fn recover<D: fat::Disk>(disk: &mut D, buf: &mut fat::Sector) {
     let Ok(volume) = fat::Volume::mount(disk) else { return };
     for name in &LOG_FILE_NAMES {

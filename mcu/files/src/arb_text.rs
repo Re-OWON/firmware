@@ -87,7 +87,6 @@ pub(crate) fn scaling(min: &Dec, max: &Dec) -> Option<(i32, i64, i64)> {
 }
 
 /// Sample code 0..=FULL of `v` under `scaling`.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn code(v: &Dec, (t, lo, den): (i32, i64, i64)) -> u16 {
     ((v.fixed(t) - lo).clamp(0, den) * i64::from(FULL) / den) as u16
 }
@@ -306,7 +305,6 @@ impl Parser {
 
     /// The values of `data` to `each` in order, then the `end` value when `data` is the file's
     /// last part; false = `each` refused a value (the rest is not parsed).
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn run(&mut self, data: &[u8], last: bool, mut each: impl FnMut(Dec) -> bool) -> bool {
         for &b in data {
             if let Some(v) = self.byte(b) {

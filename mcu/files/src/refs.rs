@@ -284,7 +284,6 @@ impl RefIo {
     /// this map's image: another image has no REF registers there), a pending Save dropped, the menu re-synced.
     /// Returns the Display write (the caller applies it).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn image_loaded(&mut self, fpga: &mut impl Bus, u: &UserSettings) -> RefMenuWrite {
         self.save = None;
         let scope = scope_image(fpga);
@@ -297,7 +296,6 @@ impl RefIo {
     /// whether the screen changed, and carries the Display write of the re-sync (the caller applies
     /// it).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn key_event(
         &mut self,
         key: RefKey,
@@ -332,7 +330,6 @@ impl RefIo {
     /// its words from there (refwave::upload) and set its mask bit; nothing found -> the bit stays 0 and the info
     /// line says why.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn show_slot(&mut self, slot: usize, drive: &mut impl Lend, fpga: &mut impl Bus) {
         if let Err(why) = self.load_shown(slot, drive, fpga) {
             self.not_loaded(slot, why, fpga);
@@ -342,7 +339,6 @@ impl RefIo {
     /// Slot `slot` from NREF.BIN to the FPGA REF layer and shown; Err = why it was not, nothing
     /// changed.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn load_shown(
         &mut self,
         slot: usize,
@@ -385,7 +381,6 @@ impl RefIo {
     /// Hold = Mask has a band (`words`, 300 columns, the first frame's widened span): one upload to R4, no
     /// file access (NREF.BIN is not written). Only the scope image has the REF layer. true = uploaded.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn mask_band_show(
         &mut self,
         fpga: &mut impl Bus,
@@ -449,7 +444,6 @@ impl RefIo {
     /// Returns how the save ended (None = still waiting or none pending; Some: the caller redraws),
     /// with the Display write when the saved slot was shown (the caller applies it).
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn poll_save(
         &mut self,
         take_run: &impl TakeRunView,
@@ -555,7 +549,6 @@ impl RefIo {
     /// the file, up to the first failure. The fw formats `REF mask <hex> [ R<n> - | R<n> format | R<n> lost | R<n> CH<s>
     /// range <r> tb <t> probe <p> crc <hex>]... [ ERR <why>]` from it.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn query(&mut self, drive: &mut impl Lend) -> RefQuery {
         let mut q = RefQuery {
             mask: self.shown.mask(),

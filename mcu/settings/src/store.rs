@@ -30,7 +30,6 @@ type CalBlock = (Correction, Option<CalOn>);
 /// `newest` for the self-cal block of the copy in `b`. Own frame: the decoded correction is not
 /// held in `Store::scan`'s.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // cold as its caller
 fn newest_cal(slot: &mut Option<(u32, CalBlock)>, seq: u32, b: &Sector, master: u32) {
     if let Some(c) = get_cal(b, master) {
         take_newest(slot, seq, (c, get_cal_on(b)));
@@ -118,7 +117,6 @@ impl Store {
     /// last None. After an Err the store is not to be used: a save would take the file as empty
     /// and drop S1..S8.
     // cold: runs per key press, SCPI message or settings load, never per pass
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn scan<D: Disk, const M: usize>(
         &mut self,
         disk: &mut D,
@@ -235,7 +233,6 @@ impl Store {
     /// (never write a record that a load would reject); also Err(Invalid) for a slot index of `op`
     /// past S8, which `encode` would index with.
     // cold: runs per key press, SCPI message or settings load, never per pass
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn encode_checked<E, const M: usize>(
         &self,
         s: &Saved<M>,
@@ -255,7 +252,6 @@ impl Store {
     /// Mount the volume again and find the file (the host changed the drive over USB), then re-scan
     /// both copies. On Err the store is as before, so the next save or recall looks again.
     // cold: runs per key press, SCPI message or settings load, never per pass
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn refind<D: Disk, const M: usize>(
         &mut self,
         disk: &mut D,
@@ -276,7 +272,6 @@ impl Store {
     /// into the same clusters), and when the store knows no record; so a recall never gives, and a
     /// save never drops, slots by an old view of the drive. Still not that record = Err(Damaged).
     // cold: runs per key press, SCPI message or settings load, never per pass
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn read_valid<D: Disk, const M: usize>(
         &mut self,
         disk: &mut D,

@@ -169,7 +169,6 @@ impl Volume {
 
     /// `create_len` with `content` written before the entry, so no cut leaves an entry over blocks
     /// without it.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn create_with<D: Disk>(
         &self,
         disk: &mut D,
@@ -192,7 +191,6 @@ impl Volume {
 
     /// Entry `e` over a new chain for its size. Order: FAT, `content`, entry. The chain `e` has now
     /// is only read; the new one takes no cluster of it.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn put_on_new_chain<D: Disk>(
         &self,
         disk: &mut D,
@@ -230,7 +228,6 @@ impl Volume {
     /// are copied, the others are erased (0xFF), then the entry leads there. The old chain is freed
     /// only when it was the file's alone; no other cluster is changed. NoSpace = the file stays as
     /// it is.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn mend_chain<D: Disk>(
         &self,
         disk: &mut D,
@@ -349,7 +346,6 @@ impl Volume {
     /// that was looked up: the same volume, slot, name, first cluster and size (the attributes may
     /// differ). None = the PC replaced, moved or deleted the file, or formatted the drive.
     #[inline(never)] // one copy for its callers
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn same_file<D: Disk>(
         &self,
         disk: &mut D,
@@ -587,7 +583,6 @@ impl Volume {
     /// lend: after that the PC may have changed the drive. Error::Changed as `check_file` tells;
     /// for `Purpose::Change` then Error::Protected as `locked` tells.
     #[inline(never)] // one copy for its callers
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn checked_block<D: Disk>(
         &self,
         disk: &mut D,
@@ -681,7 +676,6 @@ impl Volume {
     /// the data reaches it. An erased range is programmed without an erase, so a block is erased
     /// once. The directory and the FAT are not written. `at + bytes.len()` past the file size =
     /// OutOfRange.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn append<D: Disk>(
         &self,
         disk: &mut D,

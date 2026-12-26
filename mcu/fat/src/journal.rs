@@ -87,7 +87,6 @@ fn record_crc(crc: u32, target: u32, slot: u32, image: &Sector) -> u32 {
 /// The sector that starts with `head` is not one that `write_target` left between its strike and its last byte. Also the
 /// rule of `TableGuard` for what a PC may write, so it must hold for every sector a PC writes in normal use.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub(crate) fn whole(is_fat: bool, head: &[u8; 32]) -> bool {
     if is_fat {
         // Entry 0: the media byte of a floppy or a disk. Entry 1: all ones, but for the top two bits: some systems clear
@@ -108,7 +107,6 @@ pub(crate) fn whole(is_fat: bool, head: &[u8; 32]) -> bool {
 /// The number of the record after the last one that is not blank (0..=RECORDS). From the end, so that foreign bytes
 /// behind a blank stretch are never taken for the last record.
 #[inline(never)] // its buffer must not lie on the stack below the flash writes
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn records_used<D: Disk>(disk: &mut D) -> Result<u32, D::Error> {
     let mut b = [0u8; 64];
     let mut at = LOG + SECTOR as u32;
@@ -126,7 +124,6 @@ impl Volume {
     /// The drive has the gap the journal lives in: the partition table's only entry starts at sector 63 and is this
     /// volume; and the disk can program without an erase.
     #[inline(never)] // as records_used
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn journaled<D: Disk>(&self, disk: &mut D) -> bool {
         let mut table = [0u8; 64];
         self.base == VOLUME
@@ -139,7 +136,6 @@ impl Volume {
 
     /// CRC-32 of the first FAT for the record of a directory sector, 0 for the record of the FAT itself.
     #[inline(never)] // as records_used
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn fat_crc<D: Disk>(&self, disk: &mut D, target: u32) -> Result<u32, D::Error> {
         let mut crc = 0;
         if target != self.fat {
@@ -154,7 +150,6 @@ impl Volume {
 
     /// The target of an open record is broken: strike, erase or program did not end.
     #[inline(never)] // as records_used
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn broken<D: Disk>(&self, disk: &mut D, target: u32) -> Result<bool, D::Error> {
         let mut head = [0u8; 32];
         disk.read(target, &mut head)?;
@@ -164,7 +159,6 @@ impl Volume {
     /// `target` is a sector the firmware writes through the journal: the first FAT, a root sector, or one in a cluster of
     /// a directory that the root holds, SYSTEM/TABLE.BIN's cluster excepted (whatever entry leads there).
     #[inline(never)] // as records_used
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn is_target<D: Disk>(&self, disk: &mut D, target: u32) -> Result<bool, Error<D::Error>> {
         if !target.is_multiple_of(SECTOR as u32) {
             return Ok(false);
@@ -215,7 +209,6 @@ impl Volume {
     /// Write `image` to the metadata sector `target` with an open record: strike, erase + program, last byte (the rule
     /// above). The first FAT stands for every FAT copy: struck out before the others are written, whole after them.
     /// `image` loses its last byte.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn write_target<D: Disk>(
         &self,
         disk: &mut D,
@@ -235,7 +228,6 @@ impl Volume {
     }
 
     /// The same without an open record (no journal here, or the log is full): sector writes only.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn write_direct<D: Disk>(
         &self,
         disk: &mut D,
@@ -253,7 +245,6 @@ impl Volume {
     /// stored), None = no journal on this drive. A failed slot gets a record that is done already: this write is not
     /// protected, the next one takes the next slot.
     #[inline(never)] // its frame is gone before the target is written
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn store<D: Disk>(&self, disk: &mut D, target: u32, image: &Sector) -> Option<u32> {
         if !self.journaled(disk) {
             return None;
@@ -282,7 +273,6 @@ impl Volume {
     /// `buf` is not kept (the log erase uses it). A journal error never fails the write, only the target's does: that
     /// record then stays open and the next boot repeats the write, unless another metadata write came after it or the
     /// target is whole (the flash took nothing, or the PC wrote it since).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub(crate) fn write_meta<D: Disk>(
         &self,
         disk: &mut D,
@@ -303,7 +293,6 @@ impl Volume {
 
 /// Mark record `n` done and erase the log after its last record. The target is written, so an error here is not
 /// reported: the next metadata write takes the next record or erases the full log.
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn finish<D: Disk>(disk: &mut D, n: u32, buf: &mut Sector) {
     if n < RECORDS {
         let _ = disk.program(record_at(n) + 12, &[0; 4]);
@@ -320,7 +309,6 @@ fn finish<D: Disk>(disk: &mut D, n: u32, buf: &mut Sector) {
 /// (`is_target`) writes nothing there and is done now as well, so the next boot does not meet it again. A record for
 /// another FAT is ignored. A log without a free record (full, or foreign bytes) is erased.
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 pub fn recover<D: Disk>(disk: &mut D, buf: &mut Sector) -> Result<bool, Error<D::Error>> {
     let volume = Volume::mount(disk)?;
     if !volume.journaled(disk) {

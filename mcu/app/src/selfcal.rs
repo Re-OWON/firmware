@@ -236,7 +236,6 @@ enum End {
 /// The model's step on the averaged samples.
 /// Own frame (the master record copy; the stack-frame budget check).
 #[inline(never)]
-#[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
 fn judge<P: Ports>(r: &mut SelfCalRun, ports: &P) -> End {
     let Some(master) = ports.cal_master() else {
         return End::NoCal;
@@ -286,7 +285,6 @@ impl App {
     /// The ms to wait for `n` measure updates of a setup, 2 periods each: the updates of an
     /// edge-less input come every AUTO_TIMEOUT_MS, of a slow timebase every record.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn update_wait_ms(s: &scope_core::setup::Setup, n: u32) -> u32 {
         let period = s.acq().record_ms().max(AUTO_TIMEOUT_MS) + SETTLE_UPDATE_MS;
         (period * 2 * u64::from(n)).min(u64::from(u32::MAX)) as u32
@@ -409,7 +407,6 @@ impl App {
     /// a console restart cancels it (`selfcal_cancel`); a kind of record whose updates do not come
     /// within 2 x AVG_UPDATES periods ends it as `GainFail::NoSignal`. Storing is the caller's.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     pub fn half_gain<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -474,7 +471,6 @@ impl App {
     /// The words of the records due now in force and the acquisition started; updates count after `wait` ms. false = it
     /// did not start.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn gain_apply<P: Ports>(&mut self, ports: &mut P, ms: u32, wait: u32) -> bool {
         let SelfCalState::Gain(g) = &mut self.selfcal else {
             return false;
@@ -493,7 +489,6 @@ impl App {
     #[cfg(feature = "debug-cmds")]
     /// One pass of a gain measurement: the next kind of record, or the end with its result kept.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     fn gain_step<P: Ports>(&mut self, ports: &mut P, ms: u32) {
         let source = self.gain_source();
         let SelfCalState::Gain(g) = &mut self.selfcal else {

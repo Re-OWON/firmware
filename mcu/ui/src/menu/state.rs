@@ -507,7 +507,6 @@ impl Menu {
     /// the console, SCPI, while the Decode menu or its Setup is open): the new protocol's Input
     /// item and Setup, on page 0, as after the Decode item's own press.
     #[inline(never)] // pass_timed runs it every pass: one copy, a call
-    #[cfg_attr(target_os = "none", optimize(size))]
     fn follow_decode(&mut self, u: &UserSettings) {
         // Measure > Decode: the Decode menu is always the second level
         let Some((d, _)) = self.path[1] else { return };

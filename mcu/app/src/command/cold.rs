@@ -7,7 +7,6 @@ impl App {
     /// record in the screen centre, clamped like every horizontal move (a held record pans, a
     /// running one restarts). false = nothing started.
     #[inline(never)]
-    #[cfg_attr(target_os = "none", optimize(size))] // cold, fw crate at "s" (the hot path keeps s)
     pub fn list_jump<P: Ports>(&mut self, ports: &mut P, sample: u32) -> bool {
         let Some(shown) = self.acq_setup else { return false };
         let acq = shown.record_acq(ports.record_split()).derive();

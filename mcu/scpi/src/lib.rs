@@ -380,8 +380,6 @@ impl<D: Device> Scpi<D> {
         }
     }
 
-    // Cold (setting change / SCPI / test path): compiled for size (`optimize(size)` below).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size (its z callees in app shrink with it: net -222 B)
     fn run(
         &mut self,
         from: Transport,

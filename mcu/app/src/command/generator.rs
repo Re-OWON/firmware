@@ -147,7 +147,6 @@ impl App {
     /// holds. The registers written (None = off) or why the write failed (the output is then off on
     /// the screen too, with its note); Err = a file
     /// load runs, nothing taken or written. Not a `Command`: its result is only for this caller.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: a console command
     pub fn gen_console<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -164,7 +163,6 @@ impl App {
 
     /// `Command::Gen`: the settings become `next` and the generator follows; the SCPI error of a
     /// refused edit or a failed write.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: a remote command
     pub(super) fn gen_change<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -178,7 +176,6 @@ impl App {
 
     /// The settings `before` become `next` and the generator follows (`gen_change`, a step of the
     /// Bode sweep: no edit of the user).
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: a remote command, a sweep point
     pub(crate) fn gen_put<P: Ports>(
         &mut self,
         ports: &mut P,
@@ -202,7 +199,6 @@ impl App {
 
     /// `Command::GenKey`: one key on the GEN screen, with its generator write; the screen note is
     /// the report of a refused one. true = a GEN key.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: a key press
     pub(super) fn gen_screen_key<P: Ports>(&mut self, ports: &mut P, key: Key) -> bool {
         use ui::gen_screen::GenEvent;
         let before = *self.gen;
@@ -231,7 +227,6 @@ impl App {
 
     /// `Command::GenArbRevert`: the Type goes back to the one before the failed file selection,
     /// with the frequency and the sweep stop / FM deviation the selection cut (`TypeCut`).
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: a failed file selection
     pub(super) fn gen_type_revert(&mut self) {
         let failed = self.gen.type_pair();
         if failed != self.arb_prev && self.arb_by_key {
@@ -285,7 +280,6 @@ impl App {
     /// The generator output goes off with the GEN screen in step (a fresh FPGA configuration powers
     /// up with the output on; Self-cal needs idle inputs). An image without the generator: nothing
     /// written.
-    #[cfg_attr(target_os = "none", optimize(size))] // cold: an image load, a Self-cal start
     pub(crate) fn gen_off<P: Ports>(&mut self, ports: &mut P) {
         let _ = ports.set_gen(None);
         self.gen.on = false;

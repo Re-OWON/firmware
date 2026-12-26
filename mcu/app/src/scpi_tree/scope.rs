@@ -310,7 +310,6 @@ pub(super) const TRIG_TYPE: &[&str] =
     &["EDGE", "PULSe", "TIMeout", "RUNT", "SLOPe", "WINDow", "SERial"];
 
 /// The top of `:TRIGger:SERial:DATA` of the decode protocol (`serial_data_top`).
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data_top(i: &Remote) -> i32 {
     let ext = i.menu()[Setting::TriggerIdExt as usize] == 1;
     user::serial_data_top(i.decode_opts(), ext) as i32
@@ -336,7 +335,6 @@ fn serial_data(values: &[u8; SETTINGS]) -> u32 {
     SERIAL_NIBBLES.iter().rev().fold(0, |acc, s| acc << 4 | u32::from(values[*s as usize] & 15))
 }
 
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     write!(out, "{}", serial_data(i.menu()) as i32 & serial_data_top(i))?;
@@ -346,7 +344,6 @@ fn serial_data_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
 /// `:TRIGger:SERial:DATA <n>`: the value the serial trigger matches (UART byte / SPI word 0..255, I2C 7-bit address
 /// 0..127, LIN ID 0..63, CAN ID 0..2047, or 0..0x1FFFFFFF with `:EXTended ON`); set whatever the Mode is, used in
 /// Mode Serial. Digits 3..7 take the bits above the three nibbles (zero outside CAN Ext).
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let n = call.params.integer()?;
     call.params.done()?;
@@ -360,7 +357,6 @@ fn serial_data_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     i.set_menu_many(items)
 }
 
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data2_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Error> {
     call.params.done()?;
     let v = i.menu();
@@ -373,7 +369,6 @@ fn serial_data2_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result
 }
 
 /// `:TRIGger:SERial:DATA2 <0..255>`: the second value (the data byte of CAN / UART / I2C; used with `DATA2:STATe ON`).
-#[cfg_attr(target_os = "none", optimize(size))] // cold: runs per key press, SCPI message or settings load, never per pass
 fn serial_data2_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let n = call.params.integer()?;
     call.params.done()?;

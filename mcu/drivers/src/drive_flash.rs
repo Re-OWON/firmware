@@ -96,7 +96,6 @@ impl SpiFlash {
         Ok(self.nor(port).read_id()?)
     }
 
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
     pub fn read(&self, port: &PortA, address: u32, buf: &mut [u8]) -> Result<(), FlashError> {
         Self::check_range(address, buf.len())?;
@@ -113,7 +112,6 @@ impl SpiFlash {
 
     /// Erase one 4 KB sector, program it with `data` (exactly one sector; pages that are all 0xFF
     /// are skipped) and read it back (`Verify`: a failed program must not pass as written).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
     pub fn write_sector(
         &self,
@@ -159,7 +157,6 @@ impl SpiFlash {
 impl SpiFlash {
     /// Program `data` inside one page without an erase (bits only go from 1 to 0) and read it back:
     /// the journal records of crate `fat` (the app's file writes, the bootloader's installer).
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline]
     pub fn program(
         &self,
@@ -185,7 +182,6 @@ impl SpiFlash {
     /// A write that only clears bits then programs onto them. FAT and directory sectors are erased
     /// all the same, by the strike of `journal::write_target`; for the second FAT copy and the data
     /// sectors the risk is accepted.
-    #[cfg_attr(target_os = "none", optimize(size))] // slow zone = cold, size
     #[inline(never)]
     pub fn update_sector(
         &self,
