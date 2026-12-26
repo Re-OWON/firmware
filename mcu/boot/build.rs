@@ -84,7 +84,7 @@ fn write_app_region(out: &Path, origin: u32, length: u32, ram_end: u32) {
          pub const APP_BASE: u32 = {origin:#010x};\n\
          /// End of the app region (exclusive) = the status page: FLASH region and app record.\n\
          pub const APP_END: u32 = {:#010x};\n\
-         /// First RAM byte that survives a reset for the app; the bootloader's RAM ends below it.\n\
+         /// First RAM byte that survives a reset: the end of the RAM region.\n\
          pub const PRESERVED: u32 = {ram_end:#010x};\n",
         origin + length + RECORD_BYTES
     );
