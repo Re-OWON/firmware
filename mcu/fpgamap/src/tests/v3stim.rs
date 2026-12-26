@@ -11,6 +11,7 @@ use scope_core::window::{Fmt, Mode, Window};
 mod fw_calls;
 mod gen_rows;
 mod serial;
+mod trig_types;
 
 /// One list: its name and its lines.
 type List = (&'static str, Vec<String>);
@@ -65,6 +66,13 @@ fn take(s: &Setup, win: &Window) -> Vec<String> {
     v
 }
 
+/// SEG_SEL = `k` and the reads of the SEG_TIME rows of that segment.
+fn segment_time(k: u8) -> Vec<String> {
+    let mut v = lines(&[(crate::regs::addr::SEG_SEL, k.into())]);
+    v.extend((0..3).map(|i| format!("R {:02x}", crate::regs::addr::SEG_TIME_LO + i)));
+    v
+}
+
 /// The window the fw takes for the display of `s`.
 fn disp(s: &Setup) -> Window {
     scope_core::window::take_window(&Window::at(&s.acq(), s.h_pos_ps))
@@ -103,7 +111,7 @@ fn k4(s: Setup) -> Setup {
 /// writes interface v3 only). The lists follow the calibration record `table`; the checked-in ones
 /// follow the record of the authors' instrument.
 fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
-    use scope_core::acq::{Acq, AcqRegs, TrigKind, TrigQual, tb_ns};
+    use scope_core::acq::{Acq, AcqRegs, tb_ns};
     use scope_core::record_view::RecordView;
     use scope_core::setup::{SegLp, display_window};
     use std::slice::from_ref;
@@ -430,186 +438,6 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
     };
     let seg_dual = seg("seg_dual", k4(falling), Fmt::Dual, 3, &[7, 0, 5], true);
     let seg_single = seg("seg_single", k4(falling_ch1), Fmt::Single, 2, &[3, 1, 0], false);
-    // (truth TQPOS / TQHOLD): one list per non-edge trigger type with a non-zero holdoff, Normal
-    // sweep, CH1 source, on a fast cosim ramp (header '# ramp sh N'; SINGLE runt: '# ramp binv 1' =
-    // ADC b = ~ramp, so the SINGLE stream a, b, a, b holds a runt). Every type fires once per ramp
-    // period at a fixed phase after the ramp wrap (`tq_window`); the K4 record is segmented (4
-    // segments) so the SEG_TIME rows give the spacing of consecutive triggers: holdoff H < spacing
-    // <= H + one ramp period (the trigger spec, holdoff; H above the segment
-    // re-arm, so the holdoff is the binding gap). List: start() (segments 2 = 4), a PASS window
-    // over the whole record, one run take (the newest finished segment), the sequence wait,
-    // SEG_COUNT, then per segment k of 3, 0, 1, 2: SEG_SEL k, its SEG_TIME rows, a hold take. No
-    // headers.
-    // The trigger spec: clocks after the ramp wrap (raw -128) where the type's event lies, for a
-    // rising sawtooth of 2^sh clocks per code (first clock at code x: (x + 128) << sh); None = the
-    // type does not fire on this stimulus. `binv`: SINGLE stream (a, -1 - a) (cosim ADC b = ~ramp).
-    let tq_window = |r: &scope_core::acq::TrigRegs, sh: u32, binv: bool| -> Option<(u32, u32)> {
-        let (hi, lo) = (i32::from(r.hi as u8 as i8), i32::from(r.lo as u8 as i8));
-        let c = |x: i32| ((x + 128) as u32) << sh;
-        let (kind, shorter, falling) = (r.kind & 7, r.kind & 8 != 0, r.slope & 1 == 1);
-        let cond = |elapsed: u32| if shorter { elapsed < r.time } else { elapsed > r.time };
-        match (kind, falling, binv) {
-            // pulse width, falling = a low pulse: from the wrap (state 1 -> 0 at <= lo) back to
-            // idle at >= hi
-            (1, true, false) => cond(c(hi)).then_some((c(hi), c(hi))),
-            // timeout, rising: idle (low) from the wrap (edge to idle) until >= hi; fires once the
-            // time has passed
-            // (or at the first armed / holdoff-free clock after it, in the same idle stay)
-            (2, false, false) => (r.time < c(hi)).then_some((r.time, c(hi) - 1)),
-            // runt, rising, SINGLE (a, -1 - a): both samples mid while lo < a < -1 - lo; the
-            // stretch ends at a = -1 - lo
-            // (b = lo: back to idle) without reaching hi (-2 - lo < hi), depth: the peak -2 - lo >=
-            // lo + 4 (RUNT_DEPTH)
-            (3, false, true) => {
-                (-2 - lo < hi && -2 - lo >= lo + 4).then_some((c(-1 - lo), c(-1 - lo)))
-            }
-            // slope, rising: from the last idle sample (code lo + 1 = first above lo) to the first
-            // active one (>= hi)
-            (4, false, false) => cond(c(hi) - c(lo + 1)).then_some((c(hi), c(hi))),
-            // window, falling: the inside set = the first sample in [lo + 4, hi - 4] on the rising
-            // ramp
-            (5, true, false) => (hi - lo >= 8).then_some((c(lo + 4), c(lo + 4))),
-            _ => panic!(
-                "no trigger rule (docs/33-trigger.md) derived for type {kind} falling {falling} \
-                 binv {binv}"
-            ),
-        }
-    };
-    let tq = |name: &'static str, s: Setup, sh: u32, binv: bool| -> (&'static str, Vec<String>) {
-        use fpga_model::trigger::{TrigModel, TrigRows, TrigSettings};
-        let seg_lp = SegLp::of_segments(2);
-        let s = Setup { sweep: Sweep::Normal, depth: Depth::K4, seg_lp, ..s };
-        let a = s.acq();
-        let r = s.trig().regs();
-        let ar = a.derive().regs;
-        let single = ar.interleave;
-        assert_eq!(single, binv, "{name}: binv = the SINGLE runt list");
-        let segments = a.derive().segments();
-        assert_eq!(segments, 4, "{name}");
-        let period = 256u32 << sh; // ramp period in clocks
-        let (w0, w1) = tq_window(&r, sh, binv)
-            .unwrap_or_else(|| panic!("{name}: does not fire by docs/33-trigger.md §2.1"));
-        // the fpga trigger model on the same rows and stimulus agrees (holdoff 0: one event per
-        // period; then the holdoff)
-        let ramp = |t: u32| (((t >> sh) & 0xFF) as i32 - 128) as i8;
-        let set = |h: u32| {
-            let rows = TrigRows {
-                type_word: r.kind,
-                time: r.time,
-                holdoff: h,
-                source: r.source,
-                slope: r.slope,
-                hi: [r.hi, r.hi],
-                lo: [r.lo, r.lo],
-            };
-            TrigSettings::from_rows(rows, single)
-        };
-        let run = |h: u32, n: u32| {
-            let (mut m, st) = (TrigModel::new(), set(h));
-            let (mut ev, mut rearm) = (vec![], 0u32);
-            // one event per arm rise: arm drops for 4 clocks after each event (the recorder's
-            // re-arm)
-            for t in 0..n {
-                let x = ramp(t);
-                if let Some(e) =
-                    m.clock(&st, x, if binv { !x } else { x }, t >= 16 && t >= rearm, false, t == 0)
-                {
-                    assert!(!e.forced, "{name}");
-                    ev.push(e.idx);
-                    rearm = t + 4;
-                }
-            }
-            ev
-        };
-        assert!(4 * period < 1 << 17, "{name}: beat idx unwrapped");
-        let ev = run(0, 4 * period);
-        assert!(
-            ev.len() >= 3 && ev[1..].iter().all(|&i| (w0..=w1).contains(&(i % period))),
-            "{name}: model {ev:?} vs {w0}..{w1}"
-        );
-        // spc = samples per clock (DUAL: one per reload interval; SINGLE: two)
-        let spc = f64::from(1 + u32::from(single)) / f64::from(ar.v3_sample_reload() + 1);
-        let depth = a.depth.samples() as i32;
-        let t = a.derive().trig_sample;
-        assert!(
-            (f64::from(w1) * spc) as i32 + 8 < t,
-            "{name}: the wrap before the trigger lies in the record"
-        );
-        let per_seg = (f64::from(depth + 64) / (f64::from(period) * spc)).ceil() as u32 + 1;
-        assert!(
-            r.holdoff > per_seg * period,
-            "{name}: holdoff {} above the segment re-arm {} periods",
-            r.holdoff,
-            per_seg
-        );
-        let hev = run(r.holdoff, 4 * r.holdoff.max(4 * period));
-        assert!(hev.len() >= 3, "{name}: holdoff model events {hev:?}");
-        for p in hev.windows(2) {
-            let d = (p[1] + (1 << 17) - p[0]) % (1 << 17);
-            assert!(
-                d > r.holdoff && d <= r.holdoff + period,
-                "{name}: holdoff model spacing {d} {hev:?}"
-            );
-        }
-        let sels = [3u8, 0, 1, 2];
-        let whole = Window::new(Mode::Pass, 0, depth as u16);
-        let mut v = Vec::<String>::new();
-        v.extend(inst.ops(&s, &[whole]));
-        for (row, val) in [(0x35u8, r.hi), (0x36, r.lo), (0x32, r.slope), (0x3F, r.kind)] {
-            assert!(
-                v.iter().any(|l| *l == format!("W {row:02x} {val:04x}")),
-                "{name}: truth.py reads row {row:#x}"
-            );
-        }
-        let wait_clk = (per_seg + 1) * period + (segments - 1) * (r.holdoff + period);
-        v.push(format!("D {}", (u64::from(wait_clk) * 8).div_ceil(1000) + 50));
-        v.push(format!("R {:02x}", crate::regs::addr::SEG_COUNT));
-        for k in sels {
-            v.push(format!("W {:02x} {k:04x}", crate::regs::addr::SEG_SEL));
-            for i in 0..3u8 {
-                v.push(format!("R {:02x}", crate::regs::addr::SEG_TIME_LO + i));
-            }
-            v.extend(take(&s, &whole));
-        }
-        (name, v)
-    };
-    let fast = Setup { tb: 3, ..base };
-    let q = |kind, shorter, time: u8, band, holdoff| TrigQual {
-        kind,
-        shorter,
-        time,
-        band,
-        holdoff,
-        ..TrigQual::EDGE
-    };
-    // time / holdoff indices (scope_core::acq::trig_time_ns): 6 = 2 us, 7 = 5 us; holdoff 11 = 50
-    // us, 12 = 100 us, 13 = 200 us
-    let tq_pulse = tq(
-        "trig_pulse",
-        Setup { slope: Slope::Falling, trig_qual: q(TrigKind::Pulse, false, 7, 0, 12), ..fast },
-        3,
-        false,
-    );
-    let tq_timeout = tq(
-        "trig_timeout",
-        Setup { trig_level_px: -40, trig_qual: q(TrigKind::Timeout, false, 6, 0, 13), ..fast },
-        3,
-        false,
-    );
-    let tq_runt =
-        tq("trig_runt", Setup { trig_qual: q(TrigKind::Runt, false, 0, 0, 11), ..single }, 2, true);
-    let tq_slope = tq(
-        "trig_slope",
-        Setup { trig_level_px: -20, trig_qual: q(TrigKind::Slope, true, 7, 2, 12), ..fast },
-        3,
-        false,
-    );
-    let tq_window_l = tq(
-        "trig_window",
-        Setup { slope: Slope::Falling, trig_qual: q(TrigKind::Window, false, 0, 1, 12), ..fast },
-        3,
-        false,
-    );
     // Functions no other list switches on (the expected values: docs/32-frontend.md,
     // docs/33-trigger.md, docs/46-register-map.md rows
     // 0x23, 0x48, 0x87).
@@ -714,13 +542,6 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
         // K4 SINGLE 4 segments (hold takes of 3, 1, 0)
         seg_dual,
         seg_single,
-        // item-5 (truth TQPOS / TQHOLD): pulse width, timeout, runt, slope, window, each with a
-        // holdoff
-        tq_pulse,
-        tq_timeout,
-        tq_runt,
-        tq_slope,
-        tq_window_l,
         // (truth LANE): the same SINGLE edge on pair sample 0 / 1 (lane_single above)
         lane_single("lane_single_s0"),
         lane_single("lane_single_s1"),
@@ -728,6 +549,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
     all.extend(fw_calls::lists(&inst));
     all.extend(gen_rows::lists(&inst));
     all.extend(serial::lists(&inst));
+    all.extend(trig_types::lists(&inst));
     all
 }
 
@@ -812,7 +634,7 @@ fn v3stim_lists() {
         let ramp = match name {
             "single_fast" => "# ramp sh 3\n",
             "record_single" | "record_single_full" => "# ramp sh 3\n# ramp bofs 64\n",
-            // trigger-type lists (v3stim_scenarios tq): sh as tq's argument
+            // trigger-type lists (trig_types::lists): sh as tq's argument
             "trig_runt" => "# ramp sh 2\n# ramp binv 1\n",
             n if n.starts_with("trig_") => "# ramp sh 3\n",
             // flat input (no trigger edge), only the force completes the record
