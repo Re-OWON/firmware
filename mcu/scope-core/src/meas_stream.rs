@@ -2340,7 +2340,7 @@ mod tests {
     }
 
     /// Bit-exact guard for speed edits of Levels / Timing: FNV-1a of the Debug results over
-    ///     /// sine / square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code of
+    /// sine / square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code of
     /// 8c9e2e5bfd (`scale_swings`, the 10 % and 90 % levels kept). It was taken again by b5f60bc649
     /// and by that one: the first value, c4abbc1d583ab0ad, is that of the code before the speed
     /// edits. One hash says that something changed, not which field: the fields are guarded one
