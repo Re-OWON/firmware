@@ -396,8 +396,15 @@ name = "ramloader"
 version = "0.1.0"
 dependencies = [
  "app",
+ "cortex-m",
+ "drivers",
  "fpgamap",
+ "gd32f3",
  "hds307s-boot",
+ "settings",
+ "usb-device",
+ "usbd",
+ "usbd-serial",
 ]
 
 [[package]]

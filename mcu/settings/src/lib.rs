@@ -2,11 +2,11 @@
 //! `fat`); `no_std`. Never TABLE.BIN: that is the original firmware's calibration working copy.
 //! Main items: `Store` (open / load / save / slot recall), `Saved` / `State` (what is stored),
 //! `encode` / `decode`, `blocks` (the calibration values and the generator state behind the
-//! record), `upgrade_record` (the bootloader's status page) and `crash_count` (restarts by the
-//! watchdog, shared with the bootloader). The fw glue is
-//! fw/src/settings_io.rs. Host tests (cwd `mcu/`): `cargo test -p settings --target
-//! x86_64-unknown-linux-gnu` (need dosfstools + mtools). File format and load / save rules: below
-//! the attributes.
+//! record), `upgrade_record` (the bootloader's status page), `crash_count` (restarts by the
+//! watchdog, shared with the bootloader) and `loader_image` (the header and the check of the RAM
+//! loader's image, shared with its starters). The fw glue is fw/src/settings_io.rs. Host tests
+//! (cwd `mcu/`): `cargo test -p settings --target x86_64-unknown-linux-gnu` (need dosfstools +
+//! mtools). File format and load / save rules: below the attributes.
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
@@ -46,6 +46,7 @@ mod blocks;
 pub mod calib;
 pub mod crash_count;
 pub(crate) mod fixed_file;
+pub mod loader_image;
 pub mod nref;
 mod store;
 pub mod table;

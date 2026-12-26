@@ -23,3 +23,4 @@ pub mod nor;
 #[cfg(feature = "test-support")]
 pub mod nor_host;
 pub mod ports;
+pub mod power;
