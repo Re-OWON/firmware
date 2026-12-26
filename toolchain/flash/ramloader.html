@@ -626,11 +626,14 @@ function parseUpdateFile(blob) {
 
 function isUpdateFile(blob) { return new TextDecoder().decode(blob.subarray(0, 8)) === TOOL.PACKAGE_MAGIC; }
 
+// The reasons of parseUpdateFile are those of package.py (the test compares them); the user is told them without the word CRC.
+const UPP_WHY = {"header CRC": "the checksum of its header is wrong", "image CRC": "the checksum of an image is wrong"};
+
 /* The bytes for `area` out of the file `name`: a REOWON.UPP gives its app or its FPGA image, any other file is the image itself. */
 function sourceBytes(name, blob, area) {
   if (!isUpdateFile(blob)) return {data: blob, loadAddress: null};
   let pack;
-  try { pack = parseUpdateFile(blob); } catch (err) { throw new Failure(`${name} is no good update file (${err.message}).`); }
+  try { pack = parseUpdateFile(blob); } catch (err) { throw new Failure(`${name} is no good update file (${UPP_WHY[err.message] || err.message}).`); }
   if (area === "app") return {data: pack.app, loadAddress: pack.loadAddress};
   if (area === "fpga_a" && pack.fpga) return {data: pack.fpga.image, loadAddress: null};
   throw new Failure(`${name} holds ${pack.fpga ? "an app and an FPGA image" : "an app only"}: it has nothing for ${AREA_LABEL[area]}.`);
@@ -806,6 +809,269 @@ function nextStep(s) {
   return s.bootConfirmed ? step("boot", "Press Write bootloader.") : step("confirmBoot", "Confirm the risk of writing the bootloader, then press Write bootloader.");
 }
 
+// ---------------------------------------------------------------- the controller
+const isLost = (err) => err instanceof LinkLost || err instanceof SessionLost || err instanceof Interrupted;
+
+function describeUnit(hello) {
+  return {version: hello.version, batteryMv: hello.batteryMv, chipId: hex8(hello.chipId), unfinished: hello.unfinishedNames(),
+    areas: Object.values(hello.areas).map((r) => ({name: AREA_NAMES[r.code], label: AREA_LABEL[AREA_NAMES[r.code]], start: r.start, length: r.length,
+      unitBytes: r.unitBytes, access: r.access}))};
+}
+
+const writtenText = (done) => `Written, read back and found equal: ${done.map((w) => `${AREA_LABEL[w.area]} (${w.length} bytes)`).join(", ")}.`;
+
+/* Everything the page keeps, and the only way to a write: every method goes through the gates (blockedBy) in this class, sets `busy`
+   before its first await and never rejects; it answers {ok: true} or {ok: false, text, blocked?}. `blocked` = refused by the gates, nothing
+   was sent and the state is unchanged; otherwise the text is also in state.error. `onChange(state)` runs after every change.
+   state: serialSupported, folderSupported, link (none|connected|lost), busy (null or the name of the running action), afterCommit
+   (COMMIT sent, STATUS not read yet), backup (none|saved|proven|stale), unfreeze, bootConfirmed, files {area: {name, length}}, upp
+   ({name, areas} or null), unit, status, progress ({what, area, done, total}), message, error ({text, now, todo}), written,
+   fileProblems ({write, boot}: what is wrong with the chosen files, as far as the unit is known). */
+class Controller {
+  constructor({serial, clock, folderSupported, download, onChange = () => {}, date = isoDate}) {
+    this.serial = serial; this.clock = clock; this.download = download; this.onChange = onChange; this.date = date;
+    this.port = this.session = this.record = null; this.sources = {};
+    this.state = {serialSupported: !!serial, folderSupported: !!folderSupported, link: "none", busy: null, afterCommit: false, backup: "none",
+      unfreeze: false, bootConfirmed: false, files: {}, upp: null, unit: null, status: null, progress: null, message: null, error: null,
+      written: [], fileProblems: {write: null, boot: null}};
+  }
+
+  set(patch) { Object.assign(this.state, patch); this.onChange(this.state); }
+
+  guard(action) {
+    const why = blockedBy(this.state, action);
+    if (why) throw new Failure(why);
+  }
+
+  // Asks the gates, then sets busy: all before the first await, so a second click finds the page busy.
+  act(action, step) {
+    try { this.guard(action); } catch (err) { return Promise.resolve({ok: false, blocked: true, text: err.message}); }
+    this.set({busy: action, error: null, message: null});
+    return this.finish(action, step);
+  }
+
+  async finish(action, step) {
+    const after = action === "boot" ? {bootConfirmed: false} : {};
+    try { await step(); } catch (err) {
+      if (isLost(err) || this.state.link !== "connected") await this.closePort();
+      return this.failed(err, after);
+    }
+    this.set({busy: null, ...after});
+    return {ok: true};
+  }
+
+  // A change of the choice only (no unit involved): the same gates, no busy.
+  change(action, step) {
+    try { this.guard(action); } catch (err) { return {ok: false, blocked: true, text: err.message}; }
+    step();
+    return {ok: true};
+  }
+
+  failed(err, after = {}) {
+    const patch = {busy: null, ...after};
+    if (isLost(err)) Object.assign(patch, {link: "lost", backup: "none", unit: null});
+    if (err instanceof Refused) patch.afterCommit = false;
+    const text = err instanceof Failure ? err.message : `The page met a fault it does not know (${reasonOf(err)}).`;
+    Object.assign(this.state, patch);
+    const now = this.state.afterCommit ? "The loader may still be writing the bootloader." :
+      this.state.link === "lost" ? "The link to the scope is lost; the loader keeps what it has written so far." :
+        "The scope is still connected and no step is running.";
+    this.set({error: {text, now, todo: nextStep(this.state).text}});
+    return {ok: false, text};
+  }
+
+  async closePort() {
+    const port = this.port;
+    this.port = this.session = null;
+    if (port) await port.close();
+  }
+
+  onProgress(e) {
+    if (e.what === "commit-sent") this.set({afterCommit: true, progress: {what: "commit", area: "boot", done: 0, total: 0, deadlineS: e.deadlineS}});
+    else if (e.what === "commit-confirmed") this.set({afterCommit: false});
+    else this.set({progress: {what: e.what, area: e.area, done: e.done, total: e.total}});
+  }
+
+  // ---- the unit
+  connect() {
+    return this.act("connect", async () => {
+      this.set({written: []});
+      const port = new WebSerialPort(this.serial, this.clock);
+      await port.choose();
+      this.port = port;
+      await port.open();
+      this.session = new Session(port, (e) => this.onProgress(e), this.date);
+      const hello = await this.session.connect();
+      const status = await this.session.status();
+      this.set({link: "connected", unit: describeUnit(hello), status, afterCommit: false});
+      this.judge();
+    });
+  }
+
+  readState() {
+    return this.act("readState", async () => {
+      const status = await this.session.status();
+      this.set({status, afterCommit: false});
+    });
+  }
+
+  // ---- the backup
+  backupFolder(dir) {
+    return this.act("backupFolder", async () => {
+      const store = new FolderStore(dir), record = await this.session.backup(store);
+      this.record = record.files;
+      await this.proveFrom(await store.readAll(), "the folder", record.files);
+      this.set({message: "The backup is saved in the folder, read back from the disk and found equal to what the unit holds."});
+    });
+  }
+
+  backupDownload() {
+    return this.act("backupDownload", async () => {
+      this.record = (await this.session.backup(new DownloadStore(this.download))).files;
+      this.set({backup: "saved", message: "The backup files were handed to the browser for download: choose the saved files now, to compare them with the unit."});
+    });
+  }
+
+  loadFolder(dir) {
+    return this.act("loadFolder", async () => {
+      await this.proveFrom(await new FolderStore(dir).readAll(), "the folder", null);
+      this.set({message: "The backup in the folder is whole and is the backup of this unit."});
+    });
+  }
+
+  loadFiles(fileList) {
+    return this.act("loadFiles", async () => {
+      await this.proveFrom(await readChosen(fileList), "the chosen files", this.state.backup === "saved" ? this.record : null);
+      this.set({message: "The saved backup files are whole and equal to what the unit holds."});
+    });
+  }
+
+  // The files are compared with their manifest, the unit and `expected`; only then is the loader shown the backup.
+  async proveFrom(files, where, expected) {
+    const crc = await verifyBackup(files, this.session.hello, where, expected);
+    if (this.state.backup === "proven") this.set({backup: "none"});
+    await this.session.prove(crc);
+    this.set({backup: "proven"});
+  }
+
+  // ---- the files to write
+  async readFile(file) {
+    try { return new Uint8Array(await file.arrayBuffer()); } catch (err) { throw new Failure(`The file ${file.name} cannot be read (${reasonOf(err)}).`); }
+  }
+
+  chooseFile(area, file) {
+    return this.act("chooseFile", async () => {
+      if (!FILE_AREAS.includes(area)) throw new Failure(`The loader does not write ${AREA_LABEL[area] || area}: it is read only.`);
+      const blob = await this.readFile(file), source = sourceBytes(file.name, blob, area);
+      if (this.state.upp && this.state.upp.areas.includes(area)) throw this.clash(file.name, area);
+      this.keepFile(area, {name: file.name, blob}, source.data.length);
+    });
+  }
+
+  chooseUpdateFile(file) {
+    return this.act("chooseUpdateFile", async () => {
+      const blob = await this.readFile(file);
+      if (!isUpdateFile(blob)) throw new Failure(`${file.name} is no update file (REOWON.UPP).`);
+      const areas = ["app"];
+      sourceBytes(file.name, blob, "app");
+      try { sourceBytes(file.name, blob, "fpga_a"); areas.push("fpga_a"); } catch (err) { /* an app only */ }
+      const own = areas.find((area) => this.sources[area] && !this.sources[area].fromUpp);
+      if (own) throw this.clash(this.sources[own].name, own, file.name);
+      this.dropUpp();
+      for (const area of areas) this.keepFile(area, {name: file.name, blob, fromUpp: true}, sourceBytes(file.name, blob, area).data.length);
+      this.set({upp: {name: file.name, areas}});
+    });
+  }
+
+  clash(name, area, uppName = this.state.upp && this.state.upp.name) {
+    return new Failure(`${uppName} and the file ${name} are both given for ${AREA_LABEL[area]}: remove one of them.`);
+  }
+
+  keepFile(area, source, length) {
+    this.sources[area] = source;
+    this.set({files: {...this.state.files, [area]: {name: source.name, length}}, ...(area === "boot" ? {bootConfirmed: false} : {})});
+    this.judge();
+  }
+
+  dropUpp() {
+    for (const area of (this.state.upp ? this.state.upp.areas : [])) { delete this.sources[area]; delete this.state.files[area]; }
+    this.state.upp = null;
+  }
+
+  removeFile(area) {
+    return this.change("removeFile", () => {
+      if (this.sources[area] && this.sources[area].fromUpp) this.dropUpp();
+      delete this.sources[area]; delete this.state.files[area];
+      this.set({files: {...this.state.files}, ...(area === "boot" ? {bootConfirmed: false} : {})});
+      this.judge();
+    });
+  }
+
+  setUnfreeze(on) { return this.change("setUnfreeze", () => { this.set({unfreeze: !!on}); this.judge(); }); }
+
+  setBootConfirmed(on) { return this.change("setBootConfirmed", () => this.set({bootConfirmed: !!on})); }
+
+  // What is wrong with the chosen files, as far as the unit is known (its areas and its app address).
+  judge() {
+    const problems = {write: null, boot: null};
+    if (this.session) {
+      const first = (check) => { try { check(); return null; } catch (err) { return err instanceof Failure ? err.message : String(err); } };
+      problems.write = first(() => this.buildPlan());
+      problems.boot = first(() => this.buildBootPlan());
+    }
+    this.set({fileProblems: problems});
+  }
+
+  // Every file against the unit, before anything is sent: [{area, data}] in the order of the update.
+  buildPlan() {
+    const appStart = this.session.hello.row("app").start, plan = [];
+    for (const area of WRITE_AREAS) {
+      const source = this.sources[area];
+      if (!source) continue;
+      const {data, loadAddress} = sourceBytes(source.name, source.blob, area);
+      if (loadAddress !== null && loadAddress !== appStart) {
+        throw new Failure(`${source.name} is linked for the address 0x${hex8(loadAddress)}, but the app area of the loader starts at 0x${hex8(appStart)}.`);
+      }
+      this.session.checkWritable(area, data, 0, this.state.unfreeze);
+      plan.push({area, data});
+    }
+    return plan;
+  }
+
+  buildBootPlan() {
+    const source = this.sources.boot;
+    if (!source) return null;
+    const data = sourceBytes(source.name, source.blob, "boot").data;
+    this.session.checkBootImage(data);
+    return data;
+  }
+
+  // ---- the writes
+  write() {
+    return this.act("write", async () => {
+      const plan = this.buildPlan(), written = [];
+      for (const {area, data} of plan) {
+        written.push(await this.session.writeArea(area, data, 0, this.state.unfreeze));
+        delete this.sources[area]; delete this.state.files[area];
+        this.set({written: [...written], files: {...this.state.files}, ...(area === "app" ? {backup: "stale"} : {})});
+      }
+      if (this.state.upp && !this.state.upp.areas.some((area) => this.sources[area])) this.set({upp: null});
+      this.set({message: writtenText(written)});
+      this.judge();
+    });
+  }
+
+  boot() {
+    return this.act("boot", async () => {
+      const image = this.buildBootPlan(), text = await this.session.bootImage(image);
+      delete this.sources.boot; delete this.state.files.boot;
+      this.set({files: {...this.state.files}, backup: "stale", written: [{area: "boot", length: image.length, crc32: crc32(image)}], message: text, unit: null});
+      await this.closePort();
+      this.set({link: "none"});
+    });
+  }
+}
+
 // ---------------------------------------------------------------- export
 // What ramloader_page_test.mjs reaches (it runs this very script); the drawing code gets the same object.
 const RL = {
@@ -813,7 +1079,7 @@ const RL = {
   crc32, encode, FrameReader, Link, Hello, Session, replyDeadlineS, writeDeadlineS, resendTimes, refusalSentence, DOING, SENTENCES,
   Failure, LinkLost, Refused, SessionLost, Interrupted, verifyBackup, FolderStore, DownloadStore, readChosen, parseUpdateFile, sourceBytes,
   isUpdateFile, hex8, toHex, HELLO_HEAD, ROW_BYTES, WebSerialPort, browserClock, NO_SERIAL, NOT_RUNNING,
-  FILE_AREAS, WRITE_AREAS, BACKUP_SENTENCE, gates, allowedActions, blockedBy, leaveWarning, nextStep,
+  FILE_AREAS, WRITE_AREAS, BACKUP_SENTENCE, gates, allowedActions, blockedBy, leaveWarning, nextStep, Controller,
 };
 //@SCRIPT-4
 </script>

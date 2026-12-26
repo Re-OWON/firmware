@@ -907,6 +907,433 @@ test("next step: one plain sentence for every state of the page, in the order of
   for (const s of [{}, {link: "lost"}, on, {...on, backup: "saved"}, {...on, backup: "proven", files: {boot: FILE}}]) plain(next(s).text);
 });
 
+// ---- the Controller over the Rig (WebSerialPort, streams, virtual clock) against the model
+const fileOf = (name, bytes) => ({name, arrayBuffer: async () => Uint8Array.from(bytes).buffer});
+const unreadable = (name) => ({name, arrayBuffer: async () => { throw new DOMException("The requested file could not be read.", "NotReadableError"); }});
+
+function controllerOn(rig, options = {}) {
+  const downloads = [], watch = {warnings: new Set(), commit: [], busy: new Set()};
+  const c = new RL.Controller({serial: rig.serial, clock: rig.clock, folderSupported: true, download: (name, data) => downloads.push([name, data]),
+    date: DATE, onChange: (s) => {
+      const warning = RL.leaveWarning(s);
+      if (warning) watch.warnings.add(warning);
+      if (s.busy) watch.busy.add(s.busy);
+      if (watch.commit[watch.commit.length - 1] !== s.afterCommit) watch.commit.push(s.afterCommit);
+    }, ...options});
+  return Object.assign(c, {downloads, watch});
+}
+
+const ok = (result) => { assert.equal(result.ok, true, `expected ok: ${result.text}`); return result; };
+const blockedWith = (result, ...words) => {
+  assert.deepEqual([result.ok, result.blocked], [false, true]);
+  plain(result.text);
+  for (const word of words) assert.ok(result.text.includes(word), `${word} is not in: ${result.text}`);
+};
+
+// A page connected to a fresh unit.
+async function connectedPage(options = {}, unit = "small") {
+  const rig = await newUnit(unit), c = controllerOn(rig, options);
+  ok(await rig.run(c.connect()));
+  return {rig, c};
+}
+
+// ... and with its backup taken into a folder, read back, shown to the loader.
+async function provenPage(options = {}) {
+  const {rig, c} = await connectedPage(options), dir = new MemDir();
+  ok(await rig.run(c.backupFolder(dir)));
+  assert.equal(c.state.backup, "proven");
+  return {rig, c, dir};
+}
+
+// What the unit was asked: the counts of every kind of request, and the bytes sent over the port.
+const asked = async (rig) => ({executed: await model.query("executed"), sent: rig.written.length, programmed: await model.query("programmed")});
+
+test("controller: connecting reads the state of the unit; no port offered is one sentence and the state stays as it was", async () => {
+  const rig = await newUnit(), c = controllerOn(rig);
+  assert.equal(c.state.link, "none");
+  rig.serial.offered = false;
+  const failed = await rig.run(c.connect());
+  assert.equal(failed.ok, false);
+  assert.ok(failed.text.includes("The loader is not running"));
+  assert.deepEqual([c.state.link, c.state.busy, c.state.backup], ["none", null, "none"]);
+  same(Object.keys(c.state.error), ["text", "now", "todo"]);
+  assert.equal(c.state.error.todo, RL.nextStep(c.state).text);
+  rig.serial.offered = true;
+  ok(await rig.run(c.connect()));
+  assert.equal(c.state.link, "connected");
+  assert.equal(c.state.error, null);
+  assert.equal(c.state.unit.chipId, RL.hex8(c.session.hello.chipId));
+  assert.ok(c.state.unit.areas.some((a) => a.name === "app" && a.label === "the app"));
+  assert.equal(c.state.status.phase, (await model.query("executed")).STATUS ? c.state.status.phase : -1);
+  blockedWith(await rig.run(c.connect()), "connected already");
+  const noSerial = new RL.Controller({serial: undefined, clock: rig.clock, folderSupported: false, download() {}});
+  assert.deepEqual(noSerial.state.serialSupported, false);
+  blockedWith(await noSerial.connect(), "cannot use a serial port");
+});
+
+test("controller: no write before a proven backup; a saved backup is proven only by the saved files chosen again", async () => {
+  const {rig, c} = await connectedPage(), image = blob(3000, 41);
+  ok(await c.chooseFile("app", fileOf("app.bin", image)));
+  const before = await asked(rig);
+  blockedWith(await c.write(), "Nothing is written before a backup");
+  assert.deepEqual(await asked(rig), before);
+  ok(await rig.run(c.backupDownload()));
+  assert.equal(c.state.backup, "saved");
+  assert.deepEqual(c.downloads.map(([name]) => name), [...RL.TOOL.BACKUP_FILES.map(([name]) => name), "manifest.json"]);
+  blockedWith(await c.write(), "not compared with the unit yet");
+  assert.equal((await model.query("executed")).PROOF, undefined);
+  const saved = c.downloads.map(([name, data]) => fileOf(name, data)), wrong = saved.map((f) => f.name === "drive.bin" ? fileOf(f.name, blob(10)) : f);
+  assert.equal((await rig.run(c.loadFiles(wrong))).ok, false);
+  assert.ok(c.state.error.text.includes("damaged"), c.state.error.text);
+  assert.equal(c.state.backup, "saved");
+  ok(await rig.run(c.loadFiles(saved)));
+  assert.equal(c.state.backup, "proven");
+  assert.equal((await model.query("executed")).PROOF, 1);
+  ok(await rig.run(c.write()));
+  assert.equal(await bytesOf("app", 0, 3000), hex(image));
+  const none = await newUnit(), other = controllerOn(none);
+  ok(await none.run(other.connect()));
+  await other.chooseFile("app", fileOf("app.bin", image));
+  blockedWith(await other.write(), "Nothing is written before a backup");
+});
+
+test("controller: a backup of another unit or a folder with no manifest is never shown to the loader as proof", async () => {
+  const {rig, c, dir} = await provenPage();
+  const emptied = new MemDir();
+  assert.equal((await rig.run(c.loadFolder(emptied))).ok, false);
+  assert.ok(c.state.error.text.includes("No finished backup"));
+  assert.equal(c.state.backup, "proven");
+  assert.equal((await model.query("executed")).PROOF, 1);
+  const manifest = JSON.parse(new TextDecoder().decode(dir.files.get("manifest.json")));
+  manifest.chip_id = "00000000";
+  const foreign = new MemDir();
+  for (const [name, data] of dir.files) foreign.files.set(name, name === "manifest.json" ? new TextEncoder().encode(JSON.stringify(manifest)) : data);
+  assert.equal((await rig.run(c.loadFolder(foreign))).ok, false);
+  assert.ok(c.state.error.text.includes("another unit"));
+  assert.equal((await model.query("executed")).PROOF, 1);
+  ok(await rig.run(c.loadFolder(dir)));
+  assert.equal((await model.query("executed")).PROOF, 2);
+});
+
+test("controller: no bootloader write without its confirmation; the confirmation is used up by one try", async () => {
+  const {rig, c} = await provenPage(), image = blob(4000, 42);
+  ok(await c.chooseFile("boot", fileOf("boot.bin", image)));
+  const before = await asked(rig);
+  blockedWith(await c.boot(), "risk of writing the bootloader");
+  assert.deepEqual(await asked(rig), before);
+  ok(c.setBootConfirmed(true));
+  assert.equal(c.state.bootConfirmed, true);
+  ok(c.removeFile("boot"));
+  assert.equal(c.state.bootConfirmed, false);
+  ok(await c.chooseFile("boot", fileOf("boot.bin", image)));
+  assert.equal(c.state.bootConfirmed, false, "a new file needs a new confirmation");
+  ok(c.setBootConfirmed(true));
+  ok(await rig.run(c.boot()));
+  assert.equal(await bytesOf("boot", 0, 4000), hex(image));
+  assert.equal((await model.query("executed")).COMMIT, 1);
+  assert.deepEqual([c.state.bootConfirmed, c.state.backup, c.state.link, c.state.afterCommit, c.state.files], [false, "stale", "none", false, {}]);
+  assert.equal(c.state.written[0].area, "boot");
+  assert.ok(c.state.message.includes("confirmed"));
+  assert.ok([...c.watch.warnings].every((w) => w.includes("bootloader")) && c.watch.warnings.size === 1);
+  same(c.watch.commit, [false, true, false]);
+  assert.equal(RL.nextStep(c.state).id, "done");
+});
+
+test("controller: a bootloader write that leaves the loader unfinished keeps the link and says so; silence after COMMIT keeps the warning", async () => {
+  const {rig, c} = await provenPage(), image = blob(5000, 43);
+  await c.chooseFile("boot", fileOf("boot.bin", image)); c.setBootConfirmed(true);
+  await model.call({op: "model", set: {commit_fault: true}});
+  const failed = await rig.run(c.boot());
+  assert.equal(failed.ok, false);
+  assert.ok(failed.text.includes("unfinished") && failed.text.includes("do not restart"));
+  assert.deepEqual([c.state.link, c.state.afterCommit, c.state.bootConfirmed, c.state.backup], ["connected", false, false, "proven"]);
+  assert.ok(c.state.files.boot, "the file stays chosen for the second try");
+  assert.equal(RL.nextStep(c.state).id, "confirmBoot");
+  await model.call({op: "model", set: {commit_fault: false}});
+  c.setBootConfirmed(true);
+  ok(await rig.run(c.boot()));
+  assert.equal(await bytesOf("boot", 0, 5000), hex(image));
+  const second = await provenPage();
+  await second.c.chooseFile("boot", fileOf("boot.bin", image)); second.c.setBootConfirmed(true);
+  await model.call({op: "model", set: {hang_after_commit: true}});
+  const silent = await second.rig.run(second.c.boot());
+  assert.equal(silent.ok, false);
+  assert.ok(silent.text.includes("not known"));
+  assert.deepEqual([second.c.state.link, second.c.state.afterCommit, second.c.state.backup], ["lost", true, "none"]);
+  assert.ok(RL.leaveWarning(second.c.state).includes("unable to start"));
+  assert.ok(second.c.state.error.now.includes("still be writing the bootloader"));
+  assert.equal(RL.nextStep(second.c.state).id, "wait");
+});
+
+test("controller: slot B only with its switch, and one slot-B file blocks the whole write", async () => {
+  const {rig, c} = await provenPage(), slotB = blob(20000, 44), app = blob(3000, 45);
+  await c.chooseFile("fpga_b", fileOf("b.bin", slotB)); await c.chooseFile("app", fileOf("app.bin", app));
+  const before = await asked(rig);
+  blockedWith(await c.write(), "frozen fallback", "switch");
+  assert.deepEqual(await asked(rig), before);
+  ok(c.setUnfreeze(true));
+  ok(await rig.run(c.write()));
+  assert.equal(await bytesOf("fpga_b", 0, 20000), hex(slotB));
+  assert.equal(await bytesOf("app", 0, 3000), hex(app));
+  assert.deepEqual(c.state.written.map((w) => w.area), ["fpga_b", "app"]);
+});
+
+test("controller: a double click sends once, a blocked action sends nothing", async () => {
+  const {rig, c} = await provenPage(), image = blob(150000, 46);
+  await c.chooseFile("fpga_a", fileOf("a.bin", image));
+  const first = c.write();
+  assert.equal(c.state.busy, "write", "busy is set before the first await");
+  const second = c.write(), third = c.backupFolder(new MemDir()), fourth = c.chooseFile("app", fileOf("app.bin", blob(10)));
+  for (const click of [await second, await third, await fourth]) blockedWith(click, "still running");
+  assert.equal(c.state.error, null);
+  ok(await rig.run(first));
+  assert.equal(c.state.busy, null);
+  assert.equal((await model.query("executed")).PROOF, 1);
+  same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", 65536], ["fpga_a", 131072]]);
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+  assert.ok(c.watch.warnings.size === 1 && [...c.watch.warnings][0].includes("unfinished"));
+  const idle = await asked(rig);
+  blockedWith(await c.write(), "Choose the files to write first");
+  const cold = controllerOn(rig), sentBefore = rig.written.length;
+  for (const call of [() => cold.readState(), () => cold.backupFolder(new MemDir()), () => cold.backupDownload(), () => cold.write(), () => cold.boot()]) {
+    blockedWith(await call(), "not connected");
+  }
+  assert.equal(rig.written.length, sentBefore);
+  assert.deepEqual(await asked(rig), idle);
+});
+
+test("controller: after an app write the old backup is stale, after a slot write it is not", async () => {
+  const {rig, c} = await provenPage();
+  ok(await c.chooseFile("drive", fileOf("d.bin", blob(5000, 47))));
+  ok(await rig.run(c.write()));
+  assert.equal(c.state.backup, "proven");
+  await c.chooseFile("fpga_a", fileOf("a.bin", blob(70000, 48))); await c.chooseFile("app", fileOf("app.bin", blob(3000, 49)));
+  ok(await rig.run(c.write()));
+  assert.equal(c.state.backup, "stale");
+  assert.equal(c.state.link, "connected");
+  assert.deepEqual(c.state.written.map((w) => w.area), ["fpga_a", "app"]);
+  assert.deepEqual(c.state.files, {});
+  assert.ok(c.state.message.startsWith("Written, read back and found equal"));
+  await c.chooseFile("drive", fileOf("d.bin", blob(100, 50)));
+  blockedWith(await c.write(), "no longer shows the unit");
+  assert.equal(RL.nextStep(c.state).id, "backup");
+  const dir = new MemDir();
+  ok(await rig.run(c.backupFolder(dir)));
+  assert.equal(c.state.backup, "proven");
+  ok(await rig.run(c.write()));
+});
+
+test("controller: a lost link takes the backup proof away; the same step goes on after a new proof", async () => {
+  const {rig, c, dir} = await provenPage(), image = blob(150000, 51);
+  await c.chooseFile("fpga_a", fileOf("a.bin", image));
+  await model.fault("cut_in_write", {offset: 70 * PIECE});
+  await model.fault("reopen_fails", {value: true});
+  const failed = await rig.run(c.write());
+  assert.equal(failed.ok, false);
+  assert.ok(failed.text.includes("link to the loader was lost") && failed.text.includes("same step again"));
+  assert.deepEqual([c.state.link, c.state.backup, c.state.busy, c.state.unit], ["lost", "none", null, null]);
+  assert.ok(c.state.files.fpga_a, "the file stays chosen");
+  assert.ok(c.state.error.now.includes("link to the scope is lost") && c.state.error.todo.includes("link to the scope is lost"));
+  const before = await asked(rig);
+  blockedWith(await c.write(), "link to the scope is lost");
+  assert.deepEqual(await asked(rig), before);
+  await model.fault("no_hook"); await model.fault("reopen_fails", {value: false});
+  ok(await rig.run(c.connect()));
+  same(c.state.unit.unfinished, ["fpga_a"]);
+  assert.equal(c.state.backup, "none");
+  blockedWith(await c.write(), "Nothing is written before a backup");
+  ok(await rig.run(c.loadFolder(dir)));
+  ok(await rig.run(c.write()));
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+  same(await model.query("unfinished"), []);
+});
+
+test("controller: an update file brings its app and its image, a file of its own for the same area is refused (both given), either order", async () => {
+  const {c} = await connectedPage(), upp = UPP_GOOD(), own = fileOf("own.bin", blob(500, 52));
+  ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", upp)));
+  assert.deepEqual(c.state.upp, {name: "REOWON.UPP", areas: ["app", "fpga_a"]});
+  assert.deepEqual(Object.keys(c.state.files), ["app", "fpga_a"]);
+  const refused = await c.chooseFile("app", own);
+  assert.equal(refused.ok, false);
+  for (const word of ["REOWON.UPP", "own.bin", "both given for the app"]) assert.ok(refused.text.includes(word), refused.text);
+  plain(refused.text);
+  assert.ok(c.state.error.text === refused.text);
+  assert.equal((await c.chooseFile("fpga_a", own)).ok, false);
+  ok(await c.chooseFile("drive", own));
+  ok(c.removeFile("app"));
+  assert.deepEqual([c.state.upp, c.state.files.drive.name], [null, "own.bin"]);
+  assert.deepEqual(Object.keys(c.state.files), ["drive"]);
+  ok(await c.chooseFile("app", own));
+  const second = await c.chooseUpdateFile(fileOf("REOWON.UPP", upp));
+  assert.equal(second.ok, false);
+  assert.ok(second.text.includes("both given for the app"));
+  assert.equal(c.state.files.app.name, "own.bin");
+  const only = unhex(ORACLE.upp_cases.find((x) => x.name === "app only").hex);
+  ok(c.removeFile("app"));
+  ok(await c.chooseUpdateFile(fileOf("app.upp", only)));
+  assert.deepEqual(c.state.upp.areas, ["app"]);
+  ok(await c.chooseFile("fpga_a", own));
+});
+
+test("controller: an unreadable file, a file that is no update file, a damaged update file and a read-only area are refused with one sentence and nothing chosen", async () => {
+  const {c} = await connectedPage();
+  let r = await c.chooseFile("app", unreadable("gone.bin"));
+  assert.equal(r.ok, false);
+  assert.ok(r.text.includes("gone.bin cannot be read") && r.text.includes("could not be read"), r.text);
+  plain(r.text);
+  assert.equal(c.state.busy, null);
+  r = await c.chooseUpdateFile(unreadable("gone.upp"));
+  assert.ok(r.text.includes("gone.upp cannot be read"));
+  r = await c.chooseUpdateFile(fileOf("plain.bin", blob(100, 53)));
+  assert.ok(r.text.includes("plain.bin is no update file"), r.text);
+  const damaged = Uint8Array.from(UPP_GOOD()); damaged[damaged.length - 1] ^= 1;
+  r = await c.chooseUpdateFile(fileOf("bad.upp", damaged));
+  assert.ok(r.text.includes("no good update file (the checksum of an image is wrong)") && plain(r.text));
+  r = await c.chooseFile("app", fileOf("bad.upp", damaged));
+  assert.ok(r.text.includes("no good update file"));
+  r = await c.chooseFile("internal", fileOf("i.bin", blob(10)));
+  assert.ok(r.text.includes("the internal flash") && r.text.includes("read only") && plain(r.text));
+  r = await c.chooseFile("boot", fileOf("REOWON.UPP", UPP_GOOD()));
+  assert.ok(r.text.includes("nothing for the bootloader"), r.text);
+  assert.deepEqual([c.state.files, c.state.upp], [{}, null]);
+});
+
+test("controller: an app linked for another address is judged when the unit is known, before any proof, and blocks the write", async () => {
+  const rig = await newUnit(), c = controllerOn(rig), upp = Uint8Array.from(UPP_GOOD());
+  new DataView(upp.buffer).setUint32(32, 0x08010000, true);
+  new DataView(upp.buffer).setUint32(RL.UPP.FIELDS, RL.crc32(upp.subarray(0, RL.UPP.FIELDS)), true);
+  ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", upp)));
+  assert.deepEqual(c.state.fileProblems, {write: null, boot: null}, "the unit is not known yet");
+  ok(await rig.run(c.connect()));
+  const start = c.session.hello.row("app").start;
+  assert.ok(start !== 0x08010000);
+  const problem = c.state.fileProblems.write;
+  for (const word of ["REOWON.UPP is linked for the address 0x08010000", `starts at 0x${RL.hex8(start)}`]) assert.ok(problem.includes(word), problem);
+  plain(problem);
+  assert.equal(RL.nextStep(c.state).id, "backup");
+  assert.equal((await model.query("executed")).PROOF, undefined, "said before the loader was shown a backup");
+  ok(await rig.run(c.backupFolder(new MemDir())));
+  assert.equal(RL.nextStep(c.state).id, "fixFiles");
+  const before = await asked(rig);
+  blockedWith(await c.write(), "linked for the address");
+  assert.deepEqual(await asked(rig), before);
+  ok(c.removeFile("app"));
+  assert.equal(c.state.fileProblems.write, null);
+  const fits = Uint8Array.from(UPP_GOOD());
+  assert.equal(RL.sourceBytes("REOWON.UPP", fits, "app").loadAddress, start);
+  ok(await c.chooseUpdateFile(fileOf("REOWON.UPP", fits)));
+  assert.equal(c.state.fileProblems.write, null);
+  assert.equal(RL.nextStep(c.state).id, "write");
+});
+
+test("controller: files that do not fit or are empty are judged at choosing, the plan is checked before the first byte is sent", async () => {
+  const {rig, c} = await provenPage();
+  await c.chooseFile("app", fileOf("big.bin", new Uint8Array(c.session.hello.row("app").length + 1)));
+  assert.ok(c.state.fileProblems.write.includes("do not fit the app"), c.state.fileProblems.write);
+  await c.chooseFile("drive", fileOf("d.bin", blob(100, 54)));
+  const before = await asked(rig);
+  blockedWith(await c.write(), "do not fit the app");
+  assert.deepEqual(await asked(rig), before);
+  ok(c.removeFile("app"));
+  await c.chooseFile("app", fileOf("empty.bin", new Uint8Array(0)));
+  assert.ok(c.state.fileProblems.write.includes("is empty"));
+  assert.equal((await model.query("programmed")).length, 0);
+  ok(c.removeFile("app"));
+  assert.equal(c.state.fileProblems.write, null);
+  assert.deepEqual(c.buildPlan().map((p) => p.area), ["drive"]);
+});
+
+test("controller: the update order is the tool's whatever the order of choosing, the bootloader is never part of it", async () => {
+  const {rig, c} = await provenPage();
+  const images = {app: blob(3000, 55), drive: blob(5000, 56), fpga_a: blob(70000, 57), fpga_b: blob(20000, 58)};
+  for (const area of ["app", "drive", "fpga_b", "fpga_a"]) await c.chooseFile(area, fileOf(`${area}.bin`, images[area]));
+  await c.chooseFile("boot", fileOf("boot.bin", blob(4000, 59)));
+  ok(c.setUnfreeze(true));
+  assert.deepEqual(c.buildPlan().map((p) => p.area), RL.TOOL.UPDATE_ORDER.filter((a) => a !== "boot"));
+  assert.deepEqual(RL.WRITE_AREAS, ["fpga_b", "fpga_a", "drive", "app"]);
+  ok(await rig.run(c.write()));
+  assert.deepEqual([...new Set((await model.query("programmed")).map(([area]) => area))], ["fpga_b", "fpga_a", "drive", "app"]);
+  assert.deepEqual(c.state.written.map((w) => w.area), ["fpga_b", "fpga_a", "drive", "app"]);
+  assert.equal((await model.query("executed")).PROOF, 1);
+  assert.equal((await model.query("executed")).COMMIT, undefined);
+  assert.deepEqual(Object.keys(c.state.files), ["boot"]);
+  for (const area of ["fpga_b", "fpga_a", "drive", "app"]) assert.equal(await bytesOf(area, 0, images[area].length), hex(images[area]));
+});
+
+// ---- Session.stream: a BadOffset of the loader moves the stream to the offset the loader expects (ramloader.py:218-223)
+// A loader that keeps one stream of one request kind. Its rules are those of ramloader_model.py:262-270: `expected` is the length of what
+// it holds, an offset that is neither expected nor 0 is refused with BadOffset(expected), offset 0 starts the stream again; its replies
+// are pack("<IB", held, finished) (ramloader_model.py:279-281) and the refusal frame is ERROR_KIND with (reason, request kind, detail).
+class StreamLoader {
+  constructor(total) { this.held = []; this.total = total; this.requests = []; this.script = {}; this.t = 0; this.out = []; this.reader = new RL.FrameReader(); }
+  now() { return this.t; }
+  async sleep(seconds) { this.t += seconds; }
+  async send(bytes) {
+    for (const frame of this.reader.feed(bytes)) this.answer(frame);
+  }
+  async receive(waitS) { const data = this.out.splice(0).flatMap((f) => [...f]); if (!data.length) this.t += waitS; return Uint8Array.from(data); }
+  reply(frame, payload) { this.out.push(RL.encode(frame.kind | RL.WIRE.REPLY_FLAG, frame.seq, payload)); }
+  refuse(frame, reason, detail) {
+    const payload = new Uint8Array(6), v = new DataView(payload.buffer);
+    v.setUint8(0, Object.keys(RL.REASONS).find((k) => RL.REASONS[k] === reason)); v.setUint8(1, frame.kind); v.setUint32(2, detail, true);
+    this.out.push(RL.encode(RL.WIRE.ERROR_KIND, frame.seq, payload));
+  }
+  answer(frame) {
+    const v = new DataView(frame.payload.buffer, frame.payload.byteOffset), offset = v.getUint32(6, true), piece = frame.payload.subarray(18);
+    this.requests.push(offset);
+    const hook = this.script[this.requests.length];
+    if (hook) hook(this);
+    if (offset !== this.held.length && offset !== 0) return this.refuse(frame, "BadOffset", this.held.length);
+    if (offset === 0) this.held = [];
+    this.held.push(...piece);
+    const payload = new Uint8Array(5);
+    new DataView(payload.buffer).setUint32(0, this.held.length, true);
+    payload[4] = this.held.length === this.total ? 1 : 0;
+    this.reply(frame, payload);
+  }
+}
+
+async function streamThrough(script, size = 5 * PIECE + 100) {
+  const data = blob(size, 60), loader = new StreamLoader(size), events = [];
+  loader.script = script(data);
+  const session = new RL.Session(loader, (e) => events.push(e.done), DATE);
+  session.hello = {row: () => ({unitBytes: 4096})};
+  const crc = await session.stream("CHECK", "app", 0, 0, data);
+  return {crc, loader, events, data};
+}
+
+test("stream: the loader expects an earlier offset (it lost a piece): the page goes back to it, and in the end no byte is skipped or repeated", async () => {
+  const {crc, loader, events, data} = await streamThrough(() => ({3: (l) => { l.held = l.held.slice(0, PIECE); }}));
+  assert.equal(crc, RL.crc32(data));
+  same(loader.requests, [0, PIECE, 2 * PIECE, PIECE, 2 * PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE]);
+  same(events, [PIECE, 2 * PIECE, 2 * PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE, data.length]);
+  assert.equal(hex(Uint8Array.from(loader.held)), hex(data));
+});
+
+test("stream: the loader is ahead of the page (it took a piece whose reply was lost): the page goes on at the loader's offset, the stream stays whole", async () => {
+  const {crc, loader, events, data} = await streamThrough((all) => ({2: (l) => { l.held.push(...all.subarray(PIECE, 2 * PIECE)); }}));
+  assert.equal(crc, RL.crc32(data));
+  same(loader.requests, [0, PIECE, 2 * PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE]);
+  same(events, [PIECE, 3 * PIECE, 4 * PIECE, 5 * PIECE, data.length]);
+  assert.equal(hex(Uint8Array.from(loader.held)), hex(data));
+});
+
+test("stream: a loader that keeps asking for another offset ends after three resyncs; an offset outside the data is not followed", async () => {
+  const size = 3 * PIECE, session = new RL.Session(new StreamLoader(size), () => {}, DATE);
+  session.hello = {row: () => ({unitBytes: 4096})};
+  const stubborn = session.port;
+  let tries = 0;
+  stubborn.answer = function (frame) { tries++; this.refuse(frame, "BadOffset", PIECE); };
+  const err = await raises(RL.Refused, () => session.stream("CHECK", "app", 0, 0, blob(size, 61)), "expected the next piece of data at offset");
+  assert.equal(RL.REASONS[err.reason], "BadOffset");
+  assert.equal(tries, 4, "the first request and three resyncs");
+  const outside = new RL.Session(new StreamLoader(size), () => {}, DATE);
+  outside.hello = session.hello;
+  outside.port.answer = function (frame) { this.refuse(frame, "BadOffset", size); };
+  await raises(RL.Refused, () => outside.stream("CHECK", "app", 0, 0, blob(size, 62)), `offset ${size}`);
+  assert.equal(outside.port.requests.length, 0);
+});
+
 //@GROUP-END
 //@CASES
 
