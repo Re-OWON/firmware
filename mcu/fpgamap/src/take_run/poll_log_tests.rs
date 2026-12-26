@@ -51,8 +51,7 @@ fn digest(value: &impl core::fmt::Debug) -> u32 {
 /// `linear` and `dbv`, a compute step as its number, the held split as `RecSplit(n)` with
 /// `i32::MIN` for none, three types of the level measurement and the run's measure copy `RunMeas`
 /// under their names of then, the copy with the flag `math`, never set in it, the timing result
-/// without its `no_period` field while that is None, the levels without their `amp` (the
-/// amplitude: top less base).
+/// without its `no_period` field while that is None.
 fn recorded_words(mut text: std::string::String) -> std::string::String {
     for (unit, linear, dbv) in [("Db", false, false), ("Linear", true, false), ("DbV", false, true)]
     {
@@ -75,16 +74,6 @@ fn recorded_words(mut text: std::string::String) -> std::string::String {
     while let Some(at) = text[done..].find("run_mean: ") {
         done += at + text[done + at..].find(" }").expect("the end of the measure copy");
         text.insert_str(done, ", math: false");
-    }
-    // the levels' amplitude was not there; it follows `hi90` in the text
-    let mut done = 0;
-    while let Some(at) = text[done..].find("hi90: ") {
-        done += at + "hi90: ".len();
-        let value_end = done + text[done..].find(',').expect("the end of hi90");
-        if let Some(amp) = text[value_end..].strip_prefix(", amp: ") {
-            let amp_len = ", amp: ".len() + amp.find(',').expect("the end of amp");
-            text.replace_range(value_end..value_end + amp_len, "");
-        }
     }
     // the timing result's `no_period` field was not there; a set one (a PEAK pair read that
     // missed cycles) stays in the text and so in the digest

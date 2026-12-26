@@ -14,7 +14,7 @@ const SUB32: i32 = SUB as i32;
 mod levels;
 pub use levels::*;
 
-mod cold;
+pub(crate) mod cold;
 use cold::PairMid;
 /// The parts between the edges, counted per edge.
 mod long_highs;
@@ -2278,13 +2278,18 @@ mod tests {
     }
 
     /// Every TimingResult field of fixed sample streams (plain and PEAK-pair mode, chunks 2048 and 333)
-    /// equals the Debug text recorded on the Option<i64>-field Timing (the guard for a Timing state representation change).
+    /// equals the Debug text recorded on the Option<i64>-field Timing (f8e5f7ead6, 12-16; the guard
+    /// for a Timing state representation change), except the `rise` and `fall` sums of three of
+    /// the nine streams (the sines of 1250 and 400 steps, the square of 37.3 steps with 9 codes):
+    /// those are the sums that `Thresholds::scale_swings` scales (b5f60bc649, 8c9e2e5bfd), each
+    /// recalculated by hand as the recorded sum x its factor (amp 248, 12, 22: 0.98799, 0.93999,
+    /// 0.96667); every other field of every text is still the recorded one.
     #[test]
     #[expect(
         clippy::vec_init_then_push,
         reason = "each case is pushed with its own helper call and comment so the table of waveforms reads one line per case; vec! would lose the order of the comments"
     )]
-    fn timing_result_fields_recorded_on_base() {
+    fn timing_result_fields_recorded_on_base_with_scaled_swings() {
         let mut sets: Vec<(Vec<i8>, bool)> = Vec::new();
         sets.push((sine(100.0, 60.0, 0.0), false));
         sets.push((sine(1250.0, 62.0, 3.0), false));
@@ -2338,7 +2343,11 @@ mod tests {
     }
 
     /// Bit-exact guard for speed edits of Levels / Timing: FNV-1a of the Debug results over
-    /// sine / square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code before the edits.
+    /// sine / square / noisy / ramp sets in 2048 and odd chunks. GOLDEN = the value of the code of
+    /// 8c9e2e5bfd (`scale_swings`, the 10 % and 90 % levels kept). It was taken again by b5f60bc649
+    /// and by that one: the first value, c4abbc1d583ab0ad, is that of the code before the speed
+    /// edits. One hash says that something changed, not which field: the fields are guarded one
+    /// by one in `timing_result_fields_recorded_on_base_with_scaled_swings`.
     #[test]
     fn golden_hash_levels_timing() {
         const GOLDEN: u64 = 0x96b9fa1763ee0e85;
