@@ -80,100 +80,102 @@ impl Probe {
 
 const _: () = assert!(PROBE_FACTOR[Probe::A1.0 as usize] == 1 && Probe::A1.0 >= PROBE_AMP_FIRST);
 
-/// Menu-visible settings; the value is the option index of the item that shows it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub enum Setting {
-    Ch1Switch,
-    Ch1Coupling,
-    Ch1Probe,
-    Ch1Bandwidth,
-    Ch2Switch,
-    Ch2Coupling,
-    Ch2Probe,
-    Ch2Bandwidth,
-    Acquisition,
-    RecordLength,
-    XyMode,
-    Refresh,
-    Counter,
-    MeasureOn,
-    MeasureSource,
-    MeasureType,
-    CursorType,
-    CursorActive,
-    TriggerSource,
-    TriggerCoupling,
-    TriggerMode,
-    TriggerSlope,
-    SaveSlot,
-    RefSource,
-    RefSlot,
-    RefDisplay,
-    FileKind,
-    FileNumber,
-    FileSource,
-    Brightness,
-    BacklightTime,
-    MenuTime,
-    /// Save > File > Interval (1 s / 10 s / 60 s) of Type Log csv. Uses the record slot of a
-    /// removed Language setting (always 0 = English there): old records read as 1 s, the record
-    /// layout is unchanged.
-    LogInterval,
-    ShutdownTime,
-    /// Utility > Display > Auto dim (Off / 15 s / 30 s / 60 s without a key, on battery only). Uses
-    /// the record slot of a removed USB mode (never settable: always 0 = Off in old records), so
-    /// the record layout is unchanged.
-    AutoDim,
-    /// (appended: the record keeps the indices above): trigger type 0 edge, 1 pulse width, 2
-    /// timeout, 3 runt, 4 slope, 5 window (acq::TrigKind).
-    TriggerType,
-    /// 0 = longer than the time, 1 = shorter (pulse width, slope).
-    TriggerCondition,
-    /// Index into the acq::TRIG_TIME_CLOCKS table (1-2-5, 20 ns .. 20 s; 28 options).
-    TriggerTime,
-    /// Band around the level: 0.5 / 1 / 2 / 4 div (runt, slope, window).
-    TriggerBand,
-    /// 0 = off, k = time table entry k - 1 (29 options).
-    TriggerHoldoff,
-    /// (Appended) the serial trigger's value digits 2 / 1 / 0 (hex nibbles; TRIG > Serial "Digit
-    /// 2/1/0"): the CAN ID [11:0] (masked to 11 bits standard), the I2C 7-bit address (low 7 bits
-    /// of digits 1 / 0), LIN ID / byte / word in digits 1 / 0. The setup bytes 33..35 keep these 12
-    /// bits.
-    TriggerDigit2,
-    TriggerDigit1,
-    TriggerDigit0,
-    /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23
-    /// acq_lp).
-    AcqLowPass,
-    /// (Appended: a record without them loads them as 0) TRIG > Serial "ID": 0 = Std (11 bit),
-    /// 1 = Ext (29 bit, CAN only).
-    TriggerIdExt,
-    /// The extended CAN ID's digits 3..7 (hex nibbles, digit 7 = 0 / 1: ID [28]); CAN Ext only.
-    TriggerDigit3,
-    TriggerDigit4,
-    TriggerDigit5,
-    TriggerDigit6,
-    TriggerDigit7,
-    /// TRIG > Serial "Data": 0 = Off, 1 = On: CAN data byte 1, UART byte 2, I2C data byte.
-    TriggerDataOn,
-    /// That data byte, high / low hex nibble.
-    TriggerByteHi,
-    TriggerByteLo,
-    /// TRIG > Serial "R/W" (I2C): 0 = Either, 1 = Write, 2 = Read.
-    TriggerRw,
-    /// The Measure > Decode options word (`UserSettings::decode`), low / high byte: no menu item
-    /// shows them, they are in the values for the saved record. `UserSettings::set_values` leaves
-    /// them, `load_decode` takes them.
-    DecodeLo,
-    DecodeHi,
-    /// (Appended: a record without it loads it as 0) bits 16.. of the measures mask, which has 16
-    /// bits in the record's own field (`UserSettings::load_measures`). No menu item shows it and
-    /// `UserSettings::set_values` leaves it.
-    MeasuresHigh,
+listed_enum! {
+    /// Menu-visible settings; the value is the option index of the item that shows it.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    #[repr(u8)]
+    pub enum Setting {
+        Ch1Switch,
+        Ch1Coupling,
+        Ch1Probe,
+        Ch1Bandwidth,
+        Ch2Switch,
+        Ch2Coupling,
+        Ch2Probe,
+        Ch2Bandwidth,
+        Acquisition,
+        RecordLength,
+        XyMode,
+        Refresh,
+        Counter,
+        MeasureOn,
+        MeasureSource,
+        MeasureType,
+        CursorType,
+        CursorActive,
+        TriggerSource,
+        TriggerCoupling,
+        TriggerMode,
+        TriggerSlope,
+        SaveSlot,
+        RefSource,
+        RefSlot,
+        RefDisplay,
+        FileKind,
+        FileNumber,
+        FileSource,
+        Brightness,
+        BacklightTime,
+        MenuTime,
+        /// Save > File > Interval (1 s / 10 s / 60 s) of Type Log csv. Uses the record slot of a
+        /// removed Language setting (always 0 = English there): old records read as 1 s, the record
+        /// layout is unchanged.
+        LogInterval,
+        ShutdownTime,
+        /// Utility > Display > Auto dim (Off / 15 s / 30 s / 60 s without a key, on battery only).
+        /// Uses the record slot of a removed USB mode (never settable: always 0 = Off in old
+        /// records), so the record layout is unchanged.
+        AutoDim,
+        /// (appended: the record keeps the indices above): trigger type 0 edge, 1 pulse width, 2
+        /// timeout, 3 runt, 4 slope, 5 window (acq::TrigKind).
+        TriggerType,
+        /// 0 = longer than the time, 1 = shorter (pulse width, slope).
+        TriggerCondition,
+        /// Index into the acq::TRIG_TIME_CLOCKS table (1-2-5, 20 ns .. 20 s; 28 options).
+        TriggerTime,
+        /// Band around the level: 0.5 / 1 / 2 / 4 div (runt, slope, window).
+        TriggerBand,
+        /// 0 = off, k = time table entry k - 1 (29 options).
+        TriggerHoldoff,
+        /// (Appended) the serial trigger's value digits 2 / 1 / 0 (hex nibbles; TRIG > Serial
+        /// "Digit 2/1/0"): the CAN ID [11:0] (masked to 11 bits standard), the I2C 7-bit address
+        /// (low 7 bits of digits 1 / 0), LIN ID / byte / word in digits 1 / 0. The setup bytes
+        /// 33..35 keep these 12 bits.
+        TriggerDigit2,
+        TriggerDigit1,
+        TriggerDigit0,
+        /// (Appended) HOR page 3 Low-pass: the acquisition low-pass k 0..=4 (0 = Off; FPGA row 0x23
+        /// acq_lp).
+        AcqLowPass,
+        /// (Appended: a record without them loads them as 0) TRIG > Serial "ID": 0 = Std (11 bit),
+        /// 1 = Ext (29 bit, CAN only).
+        TriggerIdExt,
+        /// The extended CAN ID's digits 3..7 (hex nibbles, digit 7 = 0 / 1: ID [28]); CAN Ext only.
+        TriggerDigit3,
+        TriggerDigit4,
+        TriggerDigit5,
+        TriggerDigit6,
+        TriggerDigit7,
+        /// TRIG > Serial "Data": 0 = Off, 1 = On: CAN data byte 1, UART byte 2, I2C data byte.
+        TriggerDataOn,
+        /// That data byte, high / low hex nibble.
+        TriggerByteHi,
+        TriggerByteLo,
+        /// TRIG > Serial "R/W" (I2C): 0 = Either, 1 = Write, 2 = Read.
+        TriggerRw,
+        /// The Measure > Decode options word (`UserSettings::decode`), low / high byte: no menu
+        /// item shows them, they are in the values for the saved record. `UserSettings::set_values`
+        /// leaves them, `load_decode` takes them.
+        DecodeLo,
+        DecodeHi,
+        /// (Appended: a record without it loads it as 0) bits 16.. of the measures mask, which has
+        /// 16 bits in the record's own field (`UserSettings::load_measures`). No menu item shows it
+        /// and `UserSettings::set_values` leaves it.
+        MeasuresHigh,
+    }
 }
 
-pub const SETTINGS: usize = Setting::MeasuresHigh as usize + 1;
+pub const SETTINGS: usize = Setting::ALL.len();
 
 /// The options word of a record written without one: Parity index 3 does not exist, so no menu
 /// state has this word.

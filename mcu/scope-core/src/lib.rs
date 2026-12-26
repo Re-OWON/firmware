@@ -13,6 +13,9 @@
 #[cfg(all(feature = "test-support", not(test)))]
 extern crate std;
 
+#[macro_use]
+mod listed_enum;
+
 pub mod acq;
 pub mod autoset;
 pub mod bode;

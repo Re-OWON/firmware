@@ -5,26 +5,6 @@ use std::path::Path;
 
 /// The note whose text is `text`: every text the DMM page draws is one of the `Note`s.
 fn note_of_text(text: &str) -> Result<dmm::Note, String> {
-    use ui::note::FileResult as F;
-    let files = [
-        F::Saved,
-        F::Full,
-        F::Exists,
-        F::WriteError,
-        F::NoDrive,
-        F::NotUsable,
-        F::Busy,
-        F::NoFile,
-        F::BadFile,
-        F::NoData,
-        F::NoList,
-        F::ListCut,
-        F::ChannelOff,
-        F::StopFirst,
-        F::LogFull,
-        F::LogStopped,
-        F::BadName,
-    ];
     let fixed = [
         dmm::Note::StartFailed,
         dmm::Note::RangeNotReached,
@@ -38,7 +18,7 @@ fn note_of_text(text: &str) -> Result<dmm::Note, String> {
     ];
     fixed
         .into_iter()
-        .chain(files.into_iter().map(dmm::Note::File))
+        .chain(ui::note::FileResult::ALL.iter().map(|&f| dmm::Note::File(f)))
         .find(|n| ui::dmm_screen::note_text(Some(*n)) == text)
         .ok_or_else(|| format!("NOTE={text}: not a text the DMM page draws"))
 }
@@ -95,50 +75,11 @@ mod tests {
     use super::*;
     use ui::Image;
 
-    /// `NOTE=<text>` is accepted for the text of every `FileResult` (`dmm::Note::File` holds any of
-    /// them; the list of `note_of_text` is kept by hand): a new variant fails to compile here.
+    /// `NOTE=<text>` gives back the note of every `FileResult`: no two of the page's texts are
+    /// equal.
     #[test]
     fn every_file_result_text_is_a_dmm_note() {
-        use ui::note::FileResult as F;
-        let all = [
-            F::Saved,
-            F::Full,
-            F::Exists,
-            F::WriteError,
-            F::NoDrive,
-            F::NotUsable,
-            F::Busy,
-            F::NoFile,
-            F::BadFile,
-            F::NoData,
-            F::NoList,
-            F::ListCut,
-            F::ChannelOff,
-            F::StopFirst,
-            F::LogFull,
-            F::LogStopped,
-            F::BadName,
-        ];
-        for f in all {
-            match f {
-                F::Saved
-                | F::Full
-                | F::Exists
-                | F::WriteError
-                | F::NoDrive
-                | F::NotUsable
-                | F::Busy
-                | F::NoFile
-                | F::BadFile
-                | F::NoData
-                | F::NoList
-                | F::ListCut
-                | F::ChannelOff
-                | F::StopFirst
-                | F::LogFull
-                | F::LogStopped
-                | F::BadName => {}
-            }
+        for &f in ui::note::FileResult::ALL {
             let text = ui::dmm_screen::note_text(Some(dmm::Note::File(f)));
             assert_eq!(note_of_text(text), Ok(dmm::Note::File(f)), "{f:?}: {text:?}");
         }
