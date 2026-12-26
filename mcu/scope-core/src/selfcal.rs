@@ -1556,6 +1556,8 @@ mod tests {
     #[test]
     fn signal_and_rails_fail() {
         let master = Cal::parse(TABLE).unwrap();
+        // half a division of 25 px, and its DAC codes at a master span of 1500 (150 px)
+        assert_eq!((CORR_MAX_CODES, corr_limit_codes(1500)), (12, 120));
         let b =
             Board { master: master.clone(), err_codes: [[0; 2]; 2], bw_shift: NO_SHIFT, p2p: 40 };
         assert_eq!(run(&b).0, Progress::Failed(Fail::Signal, 0));
@@ -1775,16 +1777,41 @@ mod tests {
         eprintln!("worst residual {worst:.0} mc, {worst_over:.0} mc over the accepted");
     }
 
-    /// Noise-free limit cycle on CH2 (the marker in the middle of a long DAC step) ends in a bracket.
+    /// Noise-free limit cycle on CH2 (the marker in the middle of a long DAC step, 1.8 x the
+    /// nominal one: at ranges 4 and 9 the codes on both sides are more than the tolerance off)
+    /// ends in a bracket of adjacent codes, on the better of the two.
     #[test]
+    #[expect(
+        clippy::field_reassign_with_default,
+        reason = "the test starts from the default and sets only the fields it is about; a struct-update literal would repeat the unrelated fields at each step"
+    )]
     fn limit_cycle_ends_in_bracket() {
-        let mut b = Noisy::new(Cal::parse(TABLE).unwrap());
+        let master = Cal::parse(TABLE).unwrap();
+        let mut b = Noisy::new(master.clone());
         b.err_codes = [[0, 0], [-11, 3]];
-        b.even = 0.6;
-        b.bias_mc = [0.0, -470.0];
+        b.even = 0.2;
+        b.bias_mc = [0.0, -400.0];
         let (p, sc) = b.run();
-        assert!(matches!(p, Progress::Done(_)), "{p:?}");
+        let Progress::Done(c) = p else { panic!("{p:?}") };
         assert!(sc.trace().count() == TRACE_LEN);
+        // the end of a bracket is the better of two adjacent codes: within the tolerance or half
+        // the longer code step, on both channels at every range and all three marker positions.
+        for r in RANGE_MIN..=RANGE_MAX {
+            for pos in [-POS_SPAN, 0, POS_SPAN] {
+                let mut s = Setup::default();
+                s.ch =
+                    [Channel { on: true, coupling: Coupling::Dc, range: r, pos, invert: false }; 2];
+                for (ch, m) in b.clean(&s, &c).iter().enumerate() {
+                    let span = master.dac_span(ch, r as usize);
+                    let nominal_step_mc =
+                        2.0 * f64::from(POS_SPAN) * 1000.0 / f64::from(span.abs());
+                    let accepted = (tolerance_mc(span) as f64)
+                        .max(b.even.max(2.0 - b.even) * nominal_step_mc / 2.0);
+                    let err = m - f64::from(pos) * 1000.0;
+                    assert!(err.abs() <= accepted, "r{r} pos {pos} ch{ch} err {err} > {accepted}");
+                }
+            }
+        }
     }
 
     /// A slope twice the record (the model step overshoots to the mirror code: the old search's limit cycle) converges
@@ -2353,6 +2380,27 @@ mod tests {
             }
         }
         assert_eq!((bw, ends), (823_057, -922_725));
+        // the other cells of the correction: the centre cells and the half match, as they are
+        let mut mid = 0i64;
+        for lane in &c.mid {
+            for r in 0..16 {
+                mid = fold(mid, k(r).map_or(0, |k| i16::from(lane[k])));
+            }
+        }
+        let halves = c.halves.map(|h| h.kind());
+        assert_eq!(mid, 732_384);
+        assert_eq!(halves, [crate::fe::HalfKind::Measured { gain: 16384, trim: 0 }; 2]);
+    }
+
+    /// The converged band: 300 mc or half a DAC step, plus 150 mc, from the master's span.
+    #[test]
+    fn tolerance_is_300_or_half_a_step_plus_150() {
+        // half step = 75000 / span in mc
+        for (span, mc) in
+            [(1000, 450), (250, 450), (200, 525), (100, 900), (-100, 900), (5000, 450)]
+        {
+            assert_eq!(tolerance_mc(span), mc, "span {span}");
+        }
     }
 
     /// A probe gives back the halves it replaced, whatever they were; a Self-cal has none.

@@ -255,9 +255,9 @@ mod tests {
             .collect()
     }
 
-    fn run(c: &[i8], y: ChanY, style: Style, miss: u32) -> [Span; SPAN_COLS] {
+    fn run(c: &[i8], y: ChanY, style: Style, (miss, tail): (u32, u32)) -> [Span; SPAN_COLS] {
         let mut out = [Span { top: 1, bottom: 1 }; SPAN_COLS];
-        let mut s = ColumnSpans::new(&mut out, y, style, c.len() as u16, (miss, 0));
+        let mut s = ColumnSpans::new(&mut out, y, style, c.len() as u16, (miss, tail));
         for &v in c {
             s.push(v);
         }
@@ -266,8 +266,14 @@ mod tests {
     }
 
     /// Independent reference: column of point n by the closed form, then the style rule as set algebra.
-    fn reference(c: &[i8], y: ChanY, style: Style, miss: usize) -> [Span; SPAN_COLS] {
+    fn reference(
+        c: &[i8],
+        y: ChanY,
+        style: Style,
+        (miss, tail): (usize, usize),
+    ) -> [Span; SPAN_COLS] {
         let (npts, ncol) = (c.len(), SPAN_COLS);
+        let end = npts.saturating_sub(tail);
         let col_of = |n: usize| if npts >= ncol { n * ncol / npts } else { n };
         let ys: Vec<i32> = c.iter().map(|&v| i32::from(y.y(v))).collect();
         let mut out = [EMPTY; SPAN_COLS];
@@ -275,14 +281,15 @@ mod tests {
         for (k, column) in out.iter_mut().enumerate().take(last_col + 1) {
             let pts: Vec<usize> = (0..npts).filter(|&n| col_of(n) == k).collect();
             let closing = *pts.last().unwrap();
-            if closing < miss {
+            if closing < miss || closing >= end {
                 continue;
             }
-            let mut set: Vec<usize> = pts.iter().copied().filter(|&n| n >= miss).collect();
+            let mut set: Vec<usize> =
+                pts.iter().copied().filter(|&n| n >= miss && n < end).collect();
             let first = set[0];
             match style {
                 Style::Vectors if first > miss => set.push(first - 1),
-                Style::Join if k < last_col => set.push(closing + 1),
+                Style::Join if k < last_col && closing + 1 < end => set.push(closing + 1),
                 _ => {}
             }
             let top = set.iter().map(|&n| ys[n]).max().unwrap();
@@ -315,7 +322,7 @@ mod tests {
         for npts in [600, 300, 1000, 301, 450, 100, 7] {
             let c = codes(npts, npts as u32);
             for &st in &STYLES {
-                assert_eq!(run(&c, y, st, 0), reference(&c, y, st, 0), "{npts} {st:?}");
+                assert_eq!(run(&c, y, st, (0, 0)), reference(&c, y, st, (0, 0)), "{npts} {st:?}");
             }
         }
     }
@@ -326,8 +333,51 @@ mod tests {
         for &(npts, miss) in &[(600, 210), (600, 1), (600, 2), (300, 150), (1000, 999), (100, 40)] {
             let c = codes(npts, miss);
             for &st in &STYLES {
-                let got = run(&c, y, st, miss);
-                assert_eq!(got, reference(&c, y, st, miss as usize), "{npts} miss {miss} {st:?}");
+                let got = run(&c, y, st, (miss, 0));
+                assert_eq!(
+                    got,
+                    reference(&c, y, st, (miss as usize, 0)),
+                    "{npts} miss {miss} {st:?}"
+                );
+            }
+        }
+    }
+
+    /// The trailing points of a cut deep record are not drawn: a column that closes with one stays
+    /// empty, a Join column does not reach into the first of them, and the drawn columns are those
+    /// of the same window with the tail points absent. With a miss as well.
+    #[test]
+    fn tail_points_draw_nothing() {
+        let y = ChanY { off: -3, scale: 0x300, pos: 5 };
+        let cases: [(usize, u32, u32); 8] = [
+            (600, 0, 1),
+            (600, 0, 2),
+            (600, 0, 211),
+            (600, 0, 599),
+            (300, 0, 100),
+            (1000, 0, 3),
+            (600, 100, 100),
+            (100, 0, 40),
+        ];
+        for &(npts, miss, tail) in &cases {
+            let c = codes(npts, tail);
+            for &st in &STYLES {
+                let got = run(&c, y, st, (miss, tail));
+                assert_eq!(
+                    got,
+                    reference(&c, y, st, (miss as usize, tail as usize)),
+                    "{npts} miss {miss} tail {tail} {st:?}"
+                );
+                let whole = run(&c, y, st, (miss, 0));
+                assert_ne!(
+                    got, whole,
+                    "{npts} tail {tail} {st:?}: the tail must change the columns"
+                );
+                let drawn = got.iter().filter(|s| !s.is_empty()).count();
+                assert!(
+                    drawn < whole.iter().filter(|s| !s.is_empty()).count(),
+                    "{npts} tail {tail}"
+                );
             }
         }
     }
@@ -335,18 +385,18 @@ mod tests {
     #[test]
     fn columns_without_points_stay_empty() {
         let c = codes(200, 9);
-        let got = run(&c, ChanY::default(), Style::Vectors, 0);
+        let got = run(&c, ChanY::default(), Style::Vectors, (0, 0));
         assert!(got[200..].iter().all(Span::is_empty));
         assert!(got[..200].iter().all(|s| !s.is_empty() && s.top >= s.bottom));
         // no points (channel off / empty window): all empty
-        assert!(run(&[], ChanY::default(), Style::Join, 0).iter().all(Span::is_empty));
+        assert!(run(&[], ChanY::default(), Style::Join, (0, 0)).iter().all(Span::is_empty));
     }
 
     #[test]
     fn styles_on_a_step() {
         // 2 points per column, a step 0 -> 50 between column 1 and 2 (points 3 -> 4)
         let c: Vec<i8> = (0..600).map(|n| if n < 4 { 0 } else { 50 }).collect();
-        let span = |st| run(&c, ChanY::default(), st, 0);
+        let span = |st| run(&c, ChanY::default(), st, (0, 0));
         let s = |top, bottom| Span { top, bottom };
         // vectors: column 2 reaches back to point 3; join: column 1 reaches forward to point 4; zip: neither
         assert_eq!(span(Style::Vectors)[..4], [s(0, 0), s(0, 0), s(50, 0), s(50, 50)]);
@@ -363,7 +413,7 @@ mod tests {
             s.push(v);
         }
         s.finish();
-        assert_eq!(out, run(&c[..200], ChanY::default(), Style::Join, 0));
+        assert_eq!(out, run(&c[..200], ChanY::default(), Style::Join, (0, 0)));
     }
 
     #[test]

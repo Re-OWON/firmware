@@ -632,18 +632,26 @@ mod tests {
             let b = c as usize / w;
             let m0 = i16::from(x[10]) << 6;
             assert_eq!(bin_mean(h.lane0[b]), m0 + (((i16::from(x2[10]) << 6) - m0 + 2) >> 2));
-            // ageing: 255 more records of another residue keep the bin; the 256th fed record after its last hit empties it
+            // ageing: 255 more records of another residue keep the bin; the 256th fed record after
+            // its last hit empties it. A record "of another residue" must not hit bin b at all (at
+            // 2-column bins the next residue does), so the residues are those whose columns miss b.
+            let hits_b = |skip2: u16| {
+                (0..n).any(|s| {
+                    let c2 = (s as i32 - 3) * i32::from(ratio) - i32::from(skip2);
+                    (0..300).contains(&c2) && c2 as usize / w == b
+                })
+            };
+            let others: Vec<u16> = (1..ratio).map(|d| skip + d).filter(|&k| !hits_b(k)).collect();
+            assert!(!others.is_empty(), "ratio {ratio}: a residue that misses bin {b}");
             for k in 0..ETS_AGE - 1 {
-                feed(&mut h, &x, ratio, skip + 1 + (k % (ratio - 1)));
+                feed(&mut h, &x, ratio, others[k as usize % others.len()]);
                 if k < ETS_AGE - 2 {
-                    assert!(h.ets_filled(0, b) || w == 2, "ratio {ratio} k {k}");
+                    assert!(h.ets_filled(0, b), "ratio {ratio} k {k}");
                 }
             }
-            assert!(h.ets_filled(0, b) || w == 2);
-            feed(&mut h, &x, ratio, skip + 1);
-            if w == 1 {
-                assert!(!h.ets_filled(0, b), "ratio {ratio}: unhit for 256 fed records = empty");
-            }
+            assert!(h.ets_filled(0, b), "ratio {ratio}: 255 records unhit keep the bin");
+            feed(&mut h, &x, ratio, others[0]);
+            assert!(!h.ets_filled(0, b), "ratio {ratio}: unhit for 256 fed records = empty");
         }
     }
 
