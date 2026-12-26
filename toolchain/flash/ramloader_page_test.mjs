@@ -458,7 +458,51 @@ test("backup: a disk that keeps a wrong byte is found when the page reads the fi
   assert.ok(!dir.files.has("manifest.json"));
 });
 
-//@GROUP-LINK
+// ---- link faults (DONE 1: lost and damaged frames, long reply, deadlines)
+const hexFiles = (dir) => Object.fromEntries([...dir.files].map(([name, data]) => [name, hex(data)]));
+
+async function backupRun() {
+  const dir = new MemDir(), session = await sessionOn(await fresh());
+  await session.backup(new RL.FolderStore(dir));
+  return hexFiles(dir);
+}
+
+test("link: a lost reply, a damaged reply, a damaged and a lost request are all mended by the resend, each command runs once", async () => {
+  const baseFiles = await backupRun(), baseExecuted = await model.query("executed");
+  for (const name of ["reply_lost", "reply_damaged", "request_damaged", "request_lost"]) {
+    await model.call({op: "new", unit: "small"});
+    await model.fault(name, {at: [5, 400, 900]});
+    const dir = new MemDir(), session = await sessionOn();
+    await session.backup(new RL.FolderStore(dir));
+    assert.ok(session.link.resent >= 3, `${name}: resent ${session.link.resent}`);
+    same(hexFiles(dir), baseFiles, name);
+    same(await model.query("executed"), baseExecuted, name);
+  }
+});
+
+test("link: a reply that takes 6 s is one execution (the copies are dropped); the default deadline would have lost it", async () => {
+  const {session, port} = await provenSession(await fresh());
+  await model.call({op: "model", set: {slow: {PROOF: 6.0}}});
+  const t0 = port.now();
+  await session.prove(session.proofCrc);
+  assert.ok(port.now() - t0 >= 6.0 && session.link.resent >= 2);
+  assert.equal((await model.query("executed")).PROOF, 2);          // one for the backup, one now: not one per resend
+  const dropped = session.link.dropped;
+  assert.equal((await session.status()).phase, 0);
+  assert.ok(session.link.dropped >= dropped);
+  assert.ok(RL.replyDeadlineS(0x80000) > 6.0 && RL.replyDeadlineS() < 6.0);
+  await model.call({op: "model", set: {slow: {CRC: 400.0}}});
+  await raises(RL.LinkLost, () => session.crc("boot", 0, 100), "does not answer", "checking a range");
+});
+
+test("link: a dead loader gives one sentence naming what was done, after the base deadline", async () => {
+  const port = await fresh();
+  await model.fault("request_lost", {at: "all"});
+  await raises(RL.LinkLost, () => new RL.Session(port, () => {}, DATE).connect(), "connecting", "cable");
+  assert.ok(port.now() >= RL.DEADLINE.BASE_S - 1e-6 && port.now() < RL.DEADLINE.BASE_S + 1);
+});
+
+//@GROUP-WRITE
 //@CASES
 
 // ---------------------------------------------------------------- run
