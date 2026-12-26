@@ -909,6 +909,126 @@ mod tests {
             clean(&p);
         }
 
+        /// Both lanes of the front buffer are cleared (EMPTY_WORD), once the swap is taken.
+        fn front_is_clear(p: &mut Port) -> bool {
+            p.frame();
+            (0..2).all(|lane| p.front(lane).iter().all(|&w| w == EMPTY_WORD))
+        }
+
+        /// The clear of a setup that is gone (`clear_owed`, `pass`): the bus refuses it twice
+        /// (swap pending), and it goes up at the first pass after the swap is taken, not twice.
+        #[test]
+        fn clear_owed_is_retried_until_the_bus_takes_it() {
+            let (mut p, mut f) = pending_port(&random_spans(31));
+            assert_eq!(
+                f.pass(&mut p, false),
+                PassResult { ran: true, uploaded: false },
+                "refused once"
+            );
+            assert_eq!(
+                f.pass(&mut p, false),
+                PassResult { ran: true, uploaded: false },
+                "refused twice"
+            );
+            assert!(
+                p.pending(),
+                "the swap of the shown frame is still pending: nothing was written"
+            );
+            p.frame(); // the swap is taken: the shown frame is on the front
+            assert!(
+                p.front(0).iter().any(|&w| w != EMPTY_WORD),
+                "the old frame is shown until the clear goes up"
+            );
+            assert_eq!(
+                f.pass(&mut p, false),
+                PassResult { ran: true, uploaded: false },
+                "the clear goes up"
+            );
+            assert!(front_is_clear(&mut p), "cleared");
+            assert_eq!(
+                f.pass(&mut p, false),
+                PassResult { ran: false, uploaded: false },
+                "sent once"
+            );
+            clean(&p);
+        }
+
+        /// A clear still owed is cancelled by a new setup (`pass`, `clear_owed && !has_setup`): the
+        /// shown frame stays on the front and no clear is sent, however many passes follow.
+        #[test]
+        fn a_new_setup_cancels_the_clear_owed() {
+            let a = random_spans(32);
+            let (mut p, mut f) = pending_port(&a);
+            assert!(f.pass(&mut p, false).ran, "the clear is owed and refused");
+            assert_eq!(
+                f.pass(&mut p, true),
+                PassResult { ran: false, uploaded: false },
+                "a new setup"
+            );
+            p.frame();
+            for pass in 0..3 {
+                assert_eq!(
+                    f.pass(&mut p, true),
+                    PassResult { ran: false, uploaded: false },
+                    "pass {pass}"
+                );
+            }
+            assert_eq!(f.shown(), &a, "the shown frame is untouched");
+            assert!(!front_is_clear(&mut p), "no clear reached the front");
+            // the setup goes again: the clear is owed again and goes up
+            assert!(f.pass(&mut p, false).ran);
+            assert!(front_is_clear(&mut p));
+            clean(&p);
+        }
+
+        /// `FrameUpload::pass` with no frame owed, by the three states (clear_owed, had_setup) the
+        /// code reaches (clear_owed implies not had_setup) against has_setup and the bus: `ran` and
+        /// whether a clear reached the front.
+        #[test]
+        fn clear_owed_table() {
+            // (state, has_setup, ran, front cleared after the swap is taken)
+            // fresh: nothing was ever up; had_setup false, clear_owed false
+            let mut p = SpanPort::bus();
+            let mut f = FrameUpload::new();
+            let r = f.pass(&mut p, false);
+            assert_eq!((r.ran, p.log().len()), (false, 0), "fresh, no setup: no clear");
+            let r = f.pass(&mut p, true);
+            assert_eq!((r.ran, p.log().len()), (false, 0), "fresh, setup: no upload");
+            // had_setup, bus free (swap taken)
+            let (mut p, mut f) = pending_port(&random_spans(33));
+            p.frame();
+            let r = f.pass(&mut p, true);
+            assert_eq!((r.ran, p.pending()), (false, false), "setup stays: nothing to do");
+            let r = f.pass(&mut p, false);
+            assert!(
+                r.ran && !r.uploaded && front_is_clear(&mut p),
+                "setup gone, bus free: the clear goes up"
+            );
+            // had_setup, bus refuses
+            let (mut p, mut f) = pending_port(&random_spans(34));
+            let r = f.pass(&mut p, false);
+            assert!(r.ran && p.pending(), "setup gone, bus pending: refused, kept owed");
+            // clear_owed (bus pending still), by has_setup
+            let r = f.pass(&mut p, false);
+            assert!(r.ran && p.pending(), "owed, no setup, pending: refused again");
+            let r = f.pass(&mut p, true);
+            assert!(!r.ran, "owed, setup back: cancelled");
+            p.frame();
+            assert_eq!(
+                f.pass(&mut p, true),
+                PassResult { ran: false, uploaded: false },
+                "cancelled for good"
+            );
+            // clear_owed, bus free
+            let (mut p, mut f) = pending_port(&random_spans(35));
+            assert!(f.pass(&mut p, false).ran);
+            p.frame();
+            let r = f.pass(&mut p, false);
+            assert!(r.ran && front_is_clear(&mut p), "owed, no setup, bus free: sent");
+            assert!(!f.pass(&mut p, false).ran, "and not again");
+            clean(&p);
+        }
+
         /// Retry rule (d): the deferred FFT publish (fw take_run.rs: a finished frame's lane 1
         /// redrawn) while the frame's swap is still pending: the redrawn lane 1 reaches the front
         /// after `frame()` and the next pass; the S lines keep the uploaded frame until then.
