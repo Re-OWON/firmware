@@ -33,12 +33,15 @@ fn code(db: f64) -> i32 {
 #[test]
 fn five_peaks_strongest_first_with_column_centre_frequency() {
     let f = fft();
-    // columns of 8192 / 300 bins = 2730.67 Hz; strongest at column 100, then 60, 200, 20, 250, and a sixth (column 150)
+    // columns of 8192 / 300 bins = 2730.67 Hz; strongest at column 100, then 60, 200, 20, 250;
+    // a sixth (column 150) clears the noise floor (code 213) and the 60 dB window, but the table
+    // has five rows
     let t = trace(
-        &[(100, -600), (60, -900), (200, -1200), (20, -1500), (250, -1550), (150, -2100)],
+        &[(100, -600), (60, -900), (200, -1200), (20, -1500), (250, -1550), (150, -1570)],
         -3000,
     );
     let p = build(&t, &f, RATE);
+    assert_eq!(usize::from(p.len()), ROWS);
     let cols = [100u64, 60, 200, 20, 250];
     let (start, stop) = fft::range_milli_hz(&f, RATE);
     for (n, c) in cols.iter().enumerate() {
@@ -48,6 +51,7 @@ fn five_peaks_strongest_first_with_column_centre_frequency() {
     }
     assert_eq!(p.row(0, start, stop).unwrap().tenth_db, fft::code_db_tenths(-600));
     assert_eq!(p.row(4, start, stop).unwrap().tenth_db, fft::code_db_tenths(-1550));
+    assert!(p.row(ROWS, start, stop).is_none() && ROWS == 5);
     // levels fall row by row
     assert!(
         (0..4).all(|n| p.row(n, start, stop).unwrap().tenth_db
@@ -70,12 +74,14 @@ fn exact_bin_of_the_run_peak_replaces_the_column_centre() {
 #[test]
 fn threshold_min_separation_and_dc_lobe() {
     let f = fft();
-    // neighbour of the strongest 2 columns away (within MIN_SEP): not a second row; 70 dB down: below the window;
+    // neighbour of the strongest 2 columns away (within MIN_SEP): not a second row; 70 dB down:
+    // below the window (the floor is at code 2: the column is above the noise threshold 215 and
+    // under the window's 466);
     // column 0 holds the DC lobe: excluded even though it is the largest
-    let t = trace(&[(0, -100), (100, -600), (102, -700), (150, -600 - code(70.0))], -4000);
+    let t = trace(&[(0, -20), (100, -50), (102, -150), (150, -50 - code(70.0))], -1790);
     let p = build(&t, &f, RATE);
     let (a, b) = fft::range_milli_hz(&f, RATE);
-    assert_eq!(p.row(0, a, b).unwrap().tenth_db, fft::code_db_tenths(-600));
+    assert_eq!(p.row(0, a, b).unwrap().tenth_db, fft::code_db_tenths(-50));
     assert!(p.row(1, a, b).is_none(), "{p:?}");
     // no run: empty
     assert_eq!(build(&Trace::new(), &f, RATE), PeakTable::default());
@@ -90,11 +96,12 @@ fn second_peak_needs_min_sep_columns_and_the_60_db_window() {
     assert!(near.row(1, a, b).is_none(), "{near:?}");
     let far = build(&trace(&[(100, -600), (100 + MIN_SEP, -700)], -4000), &f, RATE);
     assert!(far.row(1, a, b).is_some(), "{far:?}");
-    // 59 dB below the strongest: inside the window; 61 dB: outside (the floor is at code 0, so
-    // the window, not the 10 dB over the minimum, is the binding threshold)
-    let inside = build(&trace(&[(100, -300), (150, -300 - code(59.0))], -1800), &f, RATE);
+    // 59 dB below the strongest: inside the window; 61 dB: outside. The strongest is near 0 dBFS
+    // (code 1742) and the floor at code 2: the noise threshold is 215, the window's 466, so the
+    // window, not the 10 dB over the minimum, is the binding threshold (61 dB down = code 445)
+    let inside = build(&trace(&[(100, -50), (150, -50 - code(59.0))], -1790), &f, RATE);
     assert!(inside.row(1, a, b).is_some(), "{inside:?}");
-    let outside = build(&trace(&[(100, -300), (150, -300 - code(61.0))], -1800), &f, RATE);
+    let outside = build(&trace(&[(100, -50), (150, -50 - code(61.0))], -1790), &f, RATE);
     assert!(outside.row(1, a, b).is_none(), "{outside:?}");
 }
 
