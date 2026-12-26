@@ -803,6 +803,19 @@ test("rig: boot with COMMIT over the streams, the wait for the loader's write is
   assert.ok(events.some((e) => e.what === "commit-confirmed"));
 });
 
+test("rig: the cable pulled in a WRITE (a stream error): a lost link at once, the same port object is opened again", async () => {
+  const rig = await newUnit(), plug = {pulled: false};
+  const {session} = await webProven(rig, (e) => {
+    if (e.what === "write" && e.done >= 70 * PIECE && !plug.pulled) { plug.pulled = true; rig.serial.port.unplug(); }
+  });
+  const image = blob(150000, 34), port = rig.serial.port, t0 = rig.clock.now();
+  await rig.run(session.writeArea("fpga_a", image));
+  assert.ok(plug.pulled && rig.serial.port === port && rig.opens === 2);
+  assert.ok(rig.clock.now() - t0 < RL.DEADLINE.BASE_S + 2 * RL.TOOL.RECONNECT_PAUSE_S + 20);
+  same(await model.query("programmed"), [["fpga_a", 0], ["fpga_a", UNIT64K], ["fpga_a", 2 * UNIT64K]]);
+  assert.equal(await bytesOf("fpga_a", 0, image.length), hex(image));
+});
+
 //@GROUP-END
 //@CASES
 
