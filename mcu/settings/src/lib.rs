@@ -231,19 +231,6 @@ impl<const M: usize> Saved<M> {
         self.selfcal.as_mut().is_some_and(|c| put_half_gain(c, ch, gain))
     }
 
-    /// Stores the offset trim of the halves of channel `ch` (0-based; console `SCAL TRIM`) into the stored correction, as
-    /// the Self-cal's own sweep gives it; gain of the halves, the other channel and every cell stay. True = stored. False: there
-    /// is no stored correction, or it has no match of the halves (gain 0), so nothing changed.
-    pub fn set_half_trim(&mut self, ch: usize, trim: i16) -> bool {
-        match self.selfcal.as_mut() {
-            Some(c) if c.halves[ch].gain() != 0 => {
-                c.halves[ch] = c.halves[ch].with_trim(trim);
-                true
-            }
-            _ => false,
-        }
-    }
-
     /// The running state of one pass (fw settings_io `Saver::note`): true = `now` differs from the current state (the
     /// caller arms a save). The generator state `gen` is taken silently: a generator change alone arms no write (flash
     /// wear); it rides the next save.

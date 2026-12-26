@@ -117,7 +117,7 @@ group (CH1: a, CH2: b) keeps its calibrated words; the other group is matched to
   skew word, `adc_ofs` from its two trims, both clamps 127 less the magnitude of the trim.
 
 The match comes from two measurements, each with one channel alone at 250 MSa/s:
-- **Trim** (Self-cal, no signal; console `SCAL TRIM <1|2>`): positions of 5 px from -60 to +60 px, with the gains +1.0 (own
+- **Trim** (Self-cal, no signal): positions of 5 px from -60 to +60 px, with the gains +1.0 (own
   group) and -1.0 (other group), so the mean of a record is half the difference of the two groups. The difference is a
   staircase, no line: the positions are weighted by the time a sine of 62 codes spends at them. The weighted slope is
   the fallback for the gain.

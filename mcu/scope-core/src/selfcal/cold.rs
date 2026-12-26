@@ -34,9 +34,7 @@ impl SelfCal {
             return Progress::Again;
         }
         self.iter = [0; 2];
-        if let Job::SelfCal { done, .. } = &mut self.job {
-            *done = [false; 2];
-        }
+        self.job.done = [false; 2];
         self.below = [None; 2];
         self.above = [None; 2];
         if let Some(next) = self.point.next_of_range() {

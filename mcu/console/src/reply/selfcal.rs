@@ -145,31 +145,6 @@ pub fn set(o: SetOutcome) -> impl ReplyText {
     }
 }
 
-/// `%SCALTRIM <kind> <ch> ...` of `SCAL TRIM` (ch 0-based): kind 0 = `run`, kind 1 = measured and stored `<trim> <was> <in force>
-/// <has store>` (offset trim in codes, the one in force before it, as `SCAL? <ch> AD`; in force 0 = no Self-cal with a match of
-/// the halves is stored, so nothing was), kind 2 = failed `<reason>` (0 NoData, 1 Signal, 2 Clipped, 3 Range = more
-/// than the Self-cal's limit, 4 NoConverge, 5 NoMaster, 6 NoAcq), nothing stored. Host text `SCAL TRIM ch <ch+1> run` | `.. trim <n> was <n> stored,
-/// in force` | `.. trim <n> was <n> not stored, no Self-cal` (+ ` (no store)` when no settings store exists) | `.. fail <reason>`.
-pub fn trim(
-    ch: ChannelId,
-    outcome: Option<Result<(i16, i16, bool, bool), scope_core::selfcal::Fail>>,
-) -> impl ReplyText {
-    move |out: &mut Line| {
-        let ch = ch.index() as u32;
-        match outcome {
-            None => put_words(out, "SCALTRIM", &[0, ch]),
-            Some(Ok((trim, was, in_force, has_store))) => put_words(
-                out,
-                "SCALTRIM",
-                &words![1, ch, i32::from(trim), i32::from(was), in_force, has_store,],
-            ),
-            Some(Err(f)) => {
-                put_words(out, "SCALTRIM", &words![2, ch, f.wire_code()]);
-            }
-        }
-    }
-}
-
 /// The state of `SCAL GAIN` (`gain`).
 #[derive(Clone, Copy, Debug)]
 pub enum Gain {
@@ -471,7 +446,6 @@ mod tests {
         );
         assert_eq!(text(set(SetOutcome::Running)), "%SCALSET 1\r\n");
         use scope_core::half_gain::{GainFail, HalfGain};
-        use scope_core::selfcal::Fail;
         assert_eq!(text(gain(ChannelId::Ch1, Gain::Run)), "%SCALGAIN 0 0\r\n");
         let h = HalfGain { gain: 16094, ratio_e5: 101_800, amp_mc: 66_000 };
         assert_eq!(
@@ -487,16 +461,6 @@ mod tests {
             "%SCALGAIN 2 1 3\r\n"
         );
         assert_eq!(text(gain(ChannelId::Ch1, Gain::NoAcq)), "%SCALGAIN 2 0 6\r\n");
-        assert_eq!(text(trim(ChannelId::Ch2, None)), "%SCALTRIM 0 1\r\n");
-        assert_eq!(
-            text(trim(ChannelId::Ch2, Some(Ok((-2, -3, true, true))))),
-            "%SCALTRIM 1 1 -2 -3 1 1\r\n"
-        );
-        assert_eq!(
-            text(trim(ChannelId::Ch1, Some(Ok((5, 1, false, false))))),
-            "%SCALTRIM 1 0 5 1 0 0\r\n"
-        );
-        assert_eq!(text(trim(ChannelId::Ch2, Some(Err(Fail::Range)))), "%SCALTRIM 2 1 3\r\n");
         assert_eq!(text(set(SetOutcome::NoCal)), "%SCALSET 2\r\n");
         assert_eq!(text(set(SetOutcome::NoSuchCell { min: 4, max: 13 })), "%SCALSET 3 4 d\r\n");
         assert_eq!(text(set(SetOutcome::NoSpan { range: 5, end: Cell::Lo })), "%SCALSET 4 5 0\r\n");
