@@ -517,9 +517,21 @@ fn fft_peak_matches_f64() {
     {
         let got = fft_new(size, win, &p, &cs, start, zoom);
         let bins = bin_db(&x, win);
-        let (start, log2_span) = new_fft::Fold { start, zoom }.span(bins.len().ilog2());
-        let first = start.max(new_fft::dc_bins(win, 0));
-        let end = (start + (1 << log2_span)).min(bins.len());
+        // the view and the DC lobe written out here, not taken from the code under test: the view
+        // is the bins >> zoom (at least 512 bins, one per column) from `start`, clamped to the top
+        let span = bins.len() >> usize::from(zoom).min(bins.len().ilog2() as usize - 9);
+        let zoom_start = start;
+        let start = usize::from(start).min(bins.len() - span);
+        let dc_lobe = match win {
+            Window::Rect => 1,
+            Window::Hann => 2,
+            Window::FlatTop => 5,
+        };
+        let fold = new_fft::Fold { start: zoom_start, zoom }.span(bins.len().ilog2());
+        assert_eq!(fold, (start, span.ilog2()), "case {case}: the view of the code");
+        assert_eq!(new_fft::dc_bins(win, 0), dc_lobe, "case {case}: the DC lobe of the code");
+        let first = start.max(dc_lobe);
+        let end = start + span;
         let strongest = bins[first..end].iter().copied().fold(f64::MIN, f64::max);
         if strongest < FFT_VISIBLE_DB {
             continue;
