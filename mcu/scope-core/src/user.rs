@@ -984,6 +984,11 @@ mod exclusion_tests {
             assert!(!k64 || u.math() == 0, "{at}: 64K with Math on");
             assert!(!k64 || on[0] != on[1], "{at}: 64K with channels {on:?}");
             assert_eq!(choices(&u.values()).depth, u.choices().depth, "{at}");
+            assert!(!k64 || !u.choices().mode.is_peak(), "{at}: 64K with Peak");
+            // the Setup that runs gets the stored length: 64K exactly when it is stored
+            let mut run = crate::setup::Setup::default();
+            values::put_choices(&mut run, &u.acq_choices());
+            assert_eq!(run.depth == crate::acq::Depth::K64, k64, "{at}: depth {:?}", run.depth);
         });
     }
 
