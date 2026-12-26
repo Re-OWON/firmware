@@ -1758,14 +1758,14 @@ mod tests {
                         let err = m - f64::from(pos) * 1000.0;
                         worst = worst.max(err.abs());
                         // The accepted measured error (tolerance, or the better end of a 1-code bracket over the
-                        // longer step) plus the averaged-mean noise (seeds 1..=24: worst 151 mc over the accepted).
+                        // longer step) plus the averaged-mean noise (seeds 1..=24: worst 116 mc over the accepted, printed below).
                         let span = master.dac_span(ch, r as usize);
                         let nominal_step_mc =
                             2.0 * f64::from(POS_SPAN) * 1000.0 / f64::from(span.abs());
                         let longer_step_mc = b.even.max(2.0 - b.even) * nominal_step_mc;
                         let accepted = (tolerance_mc(span) as f64).max(longer_step_mc / 2.0);
                         worst_over = worst_over.max(err.abs() - accepted);
-                        let lim = accepted + 2.0 * TOL_MARGIN_MC as f64;
+                        let lim = accepted + TOL_MARGIN_MC as f64;
                         assert!(err.abs() <= lim, "seed {seed} r{r} pos {pos} ch{ch} err {err}");
                     }
                 }

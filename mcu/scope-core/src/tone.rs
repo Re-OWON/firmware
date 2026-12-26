@@ -320,6 +320,21 @@ mod tests {
         assert_eq!(phase_mdeg(tone, other), None, "two tones");
     }
 
+    /// The tone floor sits at |X| = 4096 (Q15 codes per
+    /// sample, `MIN_MAG2`; a tone of one code reads 16411): a
+    /// bin just under it on either lane reads no gain or phase, one just over it on both does (a
+    /// lower floor would show a value from noise).
+    #[test]
+    fn the_tone_floor_is_4096() {
+        let step = core::num::NonZeroU32::new(1000).unwrap();
+        let at = |re: i32| Some(Bin { re, im: 0, step });
+        let (lo, hi) = (at(4095), at(4097));
+        for (a, b, some) in [(lo, lo, false), (hi, lo, false), (lo, hi, false), (hi, hi, true)] {
+            assert_eq!(gain_mdb(a, b, [1, 1]).is_some(), some, "{a:?} {b:?}");
+            assert_eq!(phase_mdeg(a, b).is_some(), some, "{a:?} {b:?}");
+        }
+    }
+
     /// A tone of one code on a DC level of 75 codes reads the gain and phase it has without the DC.
     #[test]
     fn a_small_tone_on_a_large_dc_keeps_gain_and_phase() {

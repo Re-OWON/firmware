@@ -1270,6 +1270,17 @@ mod tests {
                             }
                         );
                         assert!(lead <= 4 << 6 && read.first() >= 0.min(base.first()), "{acq:?}");
+                        // the pre-roll is all the samples before the window up to 4 << shift (a
+                        // display_read that returned lead 0 would draw the start transient)
+                        if !matches!(win.mode, Mode::Zip(_)) || !acq.derive().peak_active() {
+                            let first = if matches!(win.mode, Mode::Zip(_)) {
+                                win.first()
+                            } else {
+                                base.first()
+                            };
+                            let want = (4u32 << m.shift).min(first.max(0) as u32);
+                            assert_eq!(u32::from(lead), want, "{acq:?}: lead");
+                        }
                         if read.win_len > most.0 {
                             most = (read.win_len, tb, depth);
                         }
