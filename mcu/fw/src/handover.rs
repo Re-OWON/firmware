@@ -24,7 +24,8 @@ core::arch::global_asm!(
     "__pre_init:",
     "    cpsid i",
     "    ldr r0, ={vtor}",
-    "    ldr r1, =__vector_table",   // cortex-m-rt link.x: the start of the app region = memory.x FLASH origin
+    // cortex-m-rt link.x: the start of the app region = memory.x FLASH origin
+    "    ldr r1, =__vector_table",
     "    str r1, [r0]",
     "    dsb",
     "    isb",

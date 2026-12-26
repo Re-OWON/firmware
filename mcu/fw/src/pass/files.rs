@@ -20,7 +20,8 @@ mod slot_end_tests;
 pub(crate) fn pass_files(hw: &mut Hw, w: &mut Work<'_>, ms: u32) {
     w.files.saver.follow(&mut w.acq.app, ms);
     if w.usb.disk.take_host_write() {
-        w.acq.app.drive_changed(); // a copied ARB<n>.CSV: the Type keys step from the shown slot again, also while idle
+        // a copied ARB<n>.CSV: the Type keys step from the shown slot again, also while idle
+        w.acq.app.drive_changed();
     }
     if !files_idle(w) {
         files_body(hw, w, ms);

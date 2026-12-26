@@ -120,8 +120,9 @@ const ACQ_MODE: [&str; 3] = ["Sample", "Peak", "HiRes"]; // fpgamap start::AcqMo
 const COUPLING: [&str; 3] = ["Dc", "Ac", "Gnd"]; // fpgamap fe::Coupling
 const MOD_WORD: [&str; 5] = ["OFF", "SWEEP", "AM", "FM", "BURST"]; // fpgamap gen_settings::ModMode
 
-/// `%SETUP <why> <tb run sweep trig lv> <ch1: on range pos> <ch2> <depth hpos(2 words) slope xy mode tac math> <cpl1 cpl2> <probe1 probe2>
-/// <dec show meas msrc cnt> <cur type active a b c d> <trend seg>` (console reply/keys.rs `setup`).
+/// `%SETUP <why> <tb run sweep trig lv> <ch1: on range pos> <ch2> <depth hpos(2 words) slope xy
+/// mode tac math> <cpl1 cpl2> <probe1 probe2> <dec show meas msrc cnt> <cur type active a b c d>
+/// <trend seg>` (console reply/keys.rs `setup`).
 fn setup(r: &mut Rd, o: &mut String) -> R<()> {
     let why = r.word()?;
     let (tb, run, sweep, trig, lv) = (r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.i32()?);

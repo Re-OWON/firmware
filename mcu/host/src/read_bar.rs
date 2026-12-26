@@ -1,15 +1,16 @@
 //! `uirender --read-bar <dump.txt>`: the four bar slots of a FRAME? dump, read by glyph matching with the
 //! product's own faces at the product's own cell geometry; one JSON line
-//! `{"look":"fresh"|"none","slots":[{"titles":[..],"values":[..],"unexplained":n}x4],"page":"p/n"|null}`.
+//! `{"look":"fresh"|"none","slots":[{"titles":[..],"values":[..],"unexplained":n}x4],`
+//! `"page":"p/n"|null}`.
 //!
 //! No guessed OCR: a run of ink that no glyph string explains rejects its line (the line is left out and its pixels count
 //! in `unexplained`), a cell whose string is not ambiguity-free (two different strings draw the same pixels at the centred
 //! pen) is rejected too (one exception: strings that differ only by `I` / `l` at index 0 read as the one with the capital `I`,
 //! the face draws both alike and the product's menu strings start with `I`).
 //! What it reads from the product (nothing is copied):
-//!   fresh: `ui::tray` (TOP, TITLE_BASE, VALUE_BASE, TITLE_ONLY_BASE, `chevron_pixels`), `ui::softkeys::box_cols` (cell k = box k),
-//!          `ui::face::FACE_S` through `PFont::chars` / `glyph_ink` (the table is never read
-//!          directly), colours `ui::carbon`.
+//! fresh: `ui::tray` (TOP, TITLE_BASE, VALUE_BASE, TITLE_ONLY_BASE, `chevron_pixels`),
+//! `ui::softkeys::box_cols` (cell k = box k), `ui::face::FACE_S` through `PFont::chars` /
+//! `glyph_ink` (the table is never read directly), colours `ui::carbon`.
 //! The bar is detected from the dump itself (the gaps between the boxes = GROUND over the tray rows); a dump without it
 //! reads as `none`.
 
@@ -157,7 +158,7 @@ pub fn read(r: &Rows) -> Bar {
     Bar { look, slots }
 }
 
-// ------------------------------------------------------------------------------------------------------ fresh: face text
+// -------------------------------------------------------------------------------- fresh: face text
 type Px = (i32, i32);
 
 /// One face's glyphs as the pen sees them: (char, advance, ink offsets from pen x / baseline).
@@ -442,7 +443,8 @@ fn fresh_slot(r: &Rows, k: i32, fg: &FaceGlyphs) -> Slot {
         }
     }
     if chevron_seen {
-        slot.values.push(">".to_string()); // the Sub cell shows ">" on its value line: same slot shape
+        // the Sub cell shows ">" on its value line: same slot shape
+        slot.values.push(">".to_string());
     }
     slot
 }
@@ -538,7 +540,8 @@ mod tests {
         let t200us = (0..scope_core::acq::TRIG_TIMES)
             .position(|i| scope_core::acq::trig_time_ns(i) == 200_000)
             .unwrap();
-        let holdoff_200us = |u: &mut UserSettings| u.set(Setting::TriggerHoldoff, t200us as u8 + 1); // index 0 = Off, then every Time option
+        // index 0 = Off, then every Time option
+        let holdoff_200us = |u: &mut UserSettings| u.set(Setting::TriggerHoldoff, t200us as u8 + 1);
         let b = read(&menu_rows_set(&[Key::Trigger, Key::F4, Key::F4, Key::F4], holdoff_200us));
         assert_eq!(tv(&b, 0), ("Holdoff".to_string(), "200μs".to_string()));
         assert_eq!(b.page().as_deref(), Some("4/4"));

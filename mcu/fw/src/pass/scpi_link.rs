@@ -119,7 +119,8 @@ pub(crate) fn apply_ops(
     let mut failed = done.failed;
     ui.timers.remote_choices(ms, limits_before, Limits::chosen(acq.app.settings()));
     if acq.app.mode() != mode_before {
-        ui.menu.close(); // like the Mode key (pass::keys), a menu does not follow `:MODe` to the next screen
+        // like the Mode key (pass::keys), a menu does not follow `:MODe` to the next screen
+        ui.menu.close();
     }
     // Manual burst triggers, after the message's generator op: one gen_mode[3] flip each (Burst + manual, output
     // on; the tree checked the mode, an output off here starts nothing)

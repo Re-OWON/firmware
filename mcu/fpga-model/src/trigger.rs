@@ -482,7 +482,8 @@ mod tests {
                     };
                     vectors += 1;
                     v_at = clock;
-                    restart = true; // a V line is a write to a trigger row: the pulse is high in its first clock
+                    // a V line is a write to a trigger row: the pulse is high in its first clock
+                    restart = true;
                 }
                 b'E' => want.push((w[0] as u64, w[1] as u32, w[2] == 1, w[3] == 1)),
                 _ => {

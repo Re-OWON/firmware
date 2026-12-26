@@ -142,7 +142,8 @@ pub(crate) fn console_dispatch(
                     FrameHoldStep::Serve => {
                         console_screen(&mut out, ScreenCmd::Frame, hw, w, power);
                     }
-                    FrameHoldStep::Idle => {} // held: other lines go on, the dump follows (step above)
+                    // held: other lines go on, the dump follows (step above)
+                    FrameHoldStep::Idle => {}
                 }
             }
             #[cfg(feature = "debug-cmds")]

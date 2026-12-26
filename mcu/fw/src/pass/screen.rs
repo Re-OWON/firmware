@@ -176,7 +176,8 @@ pub(crate) fn screenshot_flash(
     if !shot.request(number, g.ac.readout()) {
         return Err(ShotRefused::Busy);
     }
-    shot_hold_scope(g.ac, g.fpga, s.view.mode, s.view.setup()); // one record over the whole read-back
+    // one record over the whole read-back
+    shot_hold_scope(g.ac, g.fpga, s.view.mode, s.view.setup());
     Ok(number)
 }
 

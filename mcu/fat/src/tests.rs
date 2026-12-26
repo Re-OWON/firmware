@@ -791,7 +791,8 @@ fn log_file_helpers() {
     assert_eq!(m.writes.len(), n);
     let s = v.shrink_file(&mut m, &mut buf, "", &e, 4200).unwrap();
     assert_eq!((s.cluster, s.size), (e.cluster, 4200));
-    assert_eq!(m.writes[n..], [e.at - (e.at - v.base) % SECTOR as u32, v.fat]); // entry first, then the FAT
+    // entry first, then the FAT
+    assert_eq!(m.writes[n..], [e.at - (e.at - v.base) % SECTOR as u32, v.fat]);
     assert_eq!(v.largest_free_run(&mut m, &mut buf).unwrap().1, run - 2);
     let vol = &m.d[0x3F000..];
     fsck_clean("log", vol);

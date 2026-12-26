@@ -386,8 +386,8 @@ impl Waiter for FramePump<'_> {
 }
 
 /// Screenshot(target usb|flash) (target = usb or flash: the framebuffer to the target): the FPGA
-/// read-back of the glass (fpgamap::glass::readback) -> the console (screenshot_usb) | the BMP file (screenshot_flash)
-/// (`flash` = the saver of the flash target, None = usb).
+/// read-back of the glass (fpgamap::glass::readback) -> the console (screenshot_usb) | the BMP file
+/// (screenshot_flash) (`flash` = the saver of the flash target, None = usb).
 #[inline(never)]
 pub(crate) fn screenshot(
     out: &mut Line,
@@ -429,7 +429,8 @@ pub(crate) fn screenshot_usb(
         return;
     }
     let Glass { fpga, ac, .. } = glass;
-    shot_hold_scope(ac, fpga, s.view.mode, s.view.setup()); // one record over the whole read-back (a running XY / Y-T trace: no mosaic)
+    // one record over the whole read-back (a running XY / Y-T trace: no mosaic)
+    shot_hold_scope(ac, fpga, s.view.mode, s.view.setup());
     // Every capture end (queued replies not drained = host, ready, stale, success) leaves this block: no return
     // inside, so the one shot_release below always runs.
     let r = {

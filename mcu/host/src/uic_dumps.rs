@@ -1,11 +1,11 @@
-//! `uirender --uic-dumps <dir>` (part 2a): the FRAME? dumps (`uic_<scene>.txt`, the `--bar-dumps` writer) of the
-//! fresh-look scenes the UIC unit script judges, and `uic_scenes.txt`, one line per scene `scene<TAB>keys[<TAB>why]`: `keys`
-//! = the key names (console `KEY` names, space separated) that reach the scene from its start state (empty = the start state
-//! itself); `-` = the fixture sets
-//! the state directly (a keypad cannot reach it) and `why` says why. A key-reachable scene is built by playing exactly those
-//! keys through the product code (`Menu::key`, `GenUi::key`, the note rules of the fw), so the index and the picture cannot
-//! drift apart. Start states: scope scenes = the scope screen at power-up; gen_* = the GEN screen at power-up; dmm_* = the
-//! DMM screen just entered.
+//! `uirender --uic-dumps <dir>` (part 2a): the FRAME? dumps (`uic_<scene>.txt`, the `--bar-dumps`
+//! writer) of the fresh-look scenes the UIC unit script judges, and `uic_scenes.txt`, one line per
+//! scene `scene<TAB>keys[<TAB>why]`: `keys` = the key names (console `KEY` names, space separated)
+//! that reach the scene from its start state (empty = the start state itself); `-` = the fixture
+//! sets the state directly (a keypad cannot reach it) and `why` says why. A key-reachable scene is
+//! built by playing exactly those keys through the product code (`Menu::key`, `GenUi::key`, the
+//! note rules of the fw), so index and picture cannot drift apart. Start states: scope scenes
+//! = the scope screen at power-up; gen_* = the GEN screen at power-up; dmm_* = DMM screen entered.
 use crate::scene::{Group, Scene, scenes};
 use std::{fs, path::Path};
 use ui::fixture::Fixture;

@@ -308,7 +308,7 @@ fn scpi_link_plan_take() {
     assert_eq!(d.queued(), Some(crate::kick_plan()));
 }
 
-// ------------------------------------------------------------------------------------------------- Min / Max / Average
+// ----------------------------------------------------------------------------- Min / Max / Average
 
 /// DC V frame with `count` at exp 3 (b4 bit 4); `neg` sets b4 bit 0 (decode: `negative`).
 fn dcv(count: u16, neg: bool) -> [u8; 7] {

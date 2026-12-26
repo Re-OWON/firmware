@@ -262,7 +262,8 @@ fn eight_sectors_per_cluster() {
 fn a_fat_longer_than_needed() {
     let mut d = crate::test_drive::drive();
     let table = VOL + SECTOR;
-    d.copy_within(table..0x80_0000 - 3 * SECTOR, table + 3 * SECTOR); // one FAT of 1 sector -> two of 2
+    // one FAT of 1 sector -> two of 2
+    d.copy_within(table..0x80_0000 - 3 * SECTOR, table + 3 * SECTOR);
     let fat: Sector = d[table + 3 * SECTOR..][..SECTOR].try_into().unwrap();
     for (k, s) in [&fat, &[0; SECTOR], &fat, &[0; SECTOR]].into_iter().enumerate() {
         d[table + k * SECTOR..][..SECTOR].copy_from_slice(s);

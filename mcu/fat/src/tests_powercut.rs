@@ -177,7 +177,8 @@ fn start(image: Vec<u8>, earlier: usize) -> Chip {
     }
     let mut buf = [0u8; SECTOR];
     for _ in 0..earlier {
-        v.replace_len(&mut c, &mut buf, KEEP.0, KEEP.2 as u32).unwrap(); // same chain: one directory write
+        // same chain: one directory write
+        v.replace_len(&mut c, &mut buf, KEEP.0, KEEP.2 as u32).unwrap();
     }
     let mut c = Chip::new(c.image());
     c.power_on();

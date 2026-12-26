@@ -23,7 +23,8 @@ type Drive = Scsi<BulkOnly<'static, Bus, &'static mut [u8]>>;
 /// The drive's two bulk endpoints are index 1 (IN and OUT).
 const EP: usize = 1;
 
-const BOMSR: [u8; 8] = [0x21, 0xFF, 0, 0, 0, 0, 0, 0]; // class, interface 0, Bulk-Only Mass Storage Reset
+// class, interface 0, Bulk-Only Mass Storage Reset
+const BOMSR: [u8; 8] = [0x21, 0xFF, 0, 0, 0, 0, 0, 0];
 const fn clear_halt(index: u8) -> [u8; 8] {
     [0x02, 0x01, 0, 0, index, 0, 0, 0]
 }

@@ -18,7 +18,7 @@ mod table {
 }
 pub use table::*;
 
-// ---- row kinds (regmap_v3 kinds W S R Q E P T + values of several rows); the generated table has one
+// Row kinds (regmap_v3 kinds W S R Q E P T + values of several rows); the generated table has one
 // constant per row of its kind. The fields are crate-private: only the table makes rows, and a `Fifo` has no address
 // accessor, so its one CPU read is `Bus::pop` (a `read_row` / `read_raw` of it does not compile).
 

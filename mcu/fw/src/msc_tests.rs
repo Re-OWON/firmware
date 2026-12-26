@@ -45,7 +45,8 @@ impl Rig {
     }
     fn arm(&mut self, image: Vec<u8>) {
         self.disk
-            .set_data_start(Volume::mount(&mut Mem(image.clone())).map_or(u32::MAX, |v| v.data)); // as drive::table_guard_session
+            // as drive::table_guard_session
+            .set_data_start(Volume::mount(&mut Mem(image.clone())).map_or(u32::MAX, |v| v.data));
         self.disk.arm_table_guard(TableGuard::find(&mut Mem(image)));
     }
     /// The PC's `block`: `write_block` as `write_phase` calls it.
@@ -219,8 +220,10 @@ fn refusal_bus_reset_configured_next_write_is_still_refused() {
     let mut bad = block_of(&image, data);
     bad[3] ^= 1;
     assert_eq!(r.pc_write(data, &bad), Some((0x07, 0x27)));
-    crate::drive::table_guard_session(false, Some(&r.flash), &r.port, &mut || {}, &mut r.disk); // bus reset
-    crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk); // Configured again
+    // bus reset
+    crate::drive::table_guard_session(false, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
+    // Configured again
+    crate::drive::table_guard_session(true, Some(&r.flash), &r.port, &mut || {}, &mut r.disk);
     assert!(r.disk.pc_writes_stopped());
     assert_eq!(r.pc_write(fat + 40, &[0x5A; SECTOR]), Some((0x07, 0x27)));
     assert!(r.flash() == image, "flash untouched");
@@ -326,7 +329,7 @@ fn restore_table_keeps_the_latch_set_by_a_refusal() {
     assert!(!r.disk.pc_writes_stopped());
 }
 
-// ---- The stale-mount rule on the Disk and on the Drive that reports the firmware's metadata writes ----
+// ---- The stale-mount rule on the Disk and on the Drive that reports the firmware metadata writes
 
 /// The scope's own save as `files` does it: a file created in the root through `Drive::lend` (FAT + root directory + journal).
 fn fw_save(r: &mut Rig, name: &str) {

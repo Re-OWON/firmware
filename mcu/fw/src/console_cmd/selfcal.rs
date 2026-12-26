@@ -38,7 +38,8 @@ pub(super) fn console_selfcal(
             if acq.app.selfcal().active() {
                 out.say(console::reply::selfcal::set(console::reply::selfcal::SetOutcome::Running));
             } else {
-                selfcal_set_cell(out, cell, code, acq, ui, hw); // a running acquisition restarts: a running autoset ends
+                // a running acquisition restarts: a running autoset ends
+                selfcal_set_cell(out, cell, code, acq, ui, hw);
             }
         }
         SelfcalCmd::HalfGain { ch } => half_gain_reply(out, hw, acq, ui, files, ms, ch),
@@ -169,7 +170,8 @@ fn phase_scan_reply(
         out.say(console::reply::record::err("PHASE SCAN", &super::scan_busy_text(busy)));
     } else {
         scan_preempt(&mut hw.fpga, &mut acq.take_run, &mut acq.take_loop);
-        acq.acquire.engine.rescan_phase(); // a clean result replaces the stored phase (main loop take_scan)
+        // a clean result replaces the stored phase (main loop take_scan)
+        acq.acquire.engine.rescan_phase();
         // before the restart
         selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
         let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
@@ -191,11 +193,12 @@ fn phase_scan_reply(
     }
 }
 
-/// `PHASE <p> <how>[ check <clean|glitch|unproven>] [att <n> settle <records>[ noready][ budget] void <phase|-> ms <ms>
-/// trim <milli a>/<milli b> steps <n>[ centrebudget]]` (how: scan / fallback / set / unsettled / stored; check = the
-/// stored-phase check of this configuration; the bracket = the last scan's or check's trace: budget = the scan's total
-/// or the check's settle + judge budget ran out, centrebudget = the check's centring budget ran out) or `PHASE none`
-/// before the first one.
+/// `PHASE <p> <how>[ check <clean|glitch|unproven>] [att <n> settle <records>[ noready][ budget]
+/// void <phase|-> ms <ms> trim <milli a>/<milli b> steps <n>[ centrebudget]]` (how: scan / fallback
+/// / set / unsettled / stored; check = the stored-phase check of this configuration; the bracket =
+/// the last scan's or check's trace: budget = the scan's total or the check's settle + judge budget
+/// ran out, centrebudget = the check's centring budget ran out) or `PHASE none` before the first
+/// one.
 pub(crate) fn phase_reply(out: &mut Line, ac: &acquire::Acquire) {
     use console::reply::selfcal::{Phase, phase};
     let Some((p, how)) = ac.engine.phase().state() else {

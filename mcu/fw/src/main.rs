@@ -444,7 +444,8 @@ pub(crate) fn boot<'a>(
     let clock = hw.clock;
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let files = init_files(&mut slots.files);
-    drive::recover(hw.flash.as_ref().ok(), &hw.port_a, &mut kick, msc_block); // a power cut inside a FAT / directory write
+    // a power cut inside a FAT / directory write
+    drive::recover(hw.flash.as_ref().ok(), &hw.port_a, &mut kick, msc_block);
     kick();
     files.saver.open(
         &mut drive::Drive::boot(hw.flash.as_ref().ok(), &hw.port_a, &mut kick),

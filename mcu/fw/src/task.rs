@@ -44,7 +44,8 @@ macro_rules! task_list {
 
         impl Tasks<'_> {
             /// Any task is busy.
-            #[inline(always)] // per pass: stays in the main loop's fast flash (as task_percent before it)
+            // per pass: stays in the main loop's fast flash (as task_percent before it)
+            #[inline(always)]
             pub(crate) fn busy(&self) -> bool {
                 false $(|| Task::busy(self.$field))*
             }

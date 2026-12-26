@@ -95,7 +95,8 @@ impl<'a, B: UsbBus> TmcClass<'a, B> {
         // Bulk-OUT and the state machine dropped them (sent before the clear); the clear is taken here, before
         // `respond`, so a command sent after it runs on the cleared engine and is not cleared again.
         if self.state.take_cleared() {
-            scpi.device_clear(Transport::Usbtmc); // a CDC message's suspension is not this transport's to drop
+            // a CDC message's suspension is not this transport's to drop
+            scpi.device_clear(Transport::Usbtmc);
         }
         if self.state.take_overrun() {
             scpi.push_error(scpi::Error::INPUT_BUFFER_OVERRUN);

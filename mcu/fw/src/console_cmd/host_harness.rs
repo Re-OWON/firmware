@@ -633,7 +633,8 @@ mod tests {
     #[test]
     fn fwhost_setting_save_shows_saved_after_the_write() {
         let mut h = Harness::boot(drive_with(&[]));
-        h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
+        // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
+        h.s.ui.note.clear();
         h.passes(2 * crate::settings_io::DEBOUNCE_MS / PASS_MS);
         let writes = h.s.files.saver.writes;
         let s = &mut h.s;
@@ -757,7 +758,8 @@ mod tests {
         );
 
         let mut h = Harness::boot(drive_with(&[("ARB1.CSV", ARB1)]));
-        h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
+        // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
+        h.s.ui.note.clear();
         h.line("GEN SIN 100 2000 0");
         let s = &mut h.s;
         crate::pass::image::cold::after_reload(
@@ -1318,7 +1320,8 @@ mod tests {
     #[test]
     fn fwhost_lost_lock_waits_for_the_slot_a_write() {
         let mut h = Harness::boot(drive_with(&[]));
-        h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
+        // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
+        h.s.ui.note.clear();
         h.s.power.slot_a_window.erase(0, h.ms);
         set_lock_lost(&mut h, 1);
         assert_eq!((second(&mut h).1, h.s.ui.note.text()), (0, None));
@@ -1606,7 +1609,8 @@ mod tests {
     fn fwhost_no_lost_lock_changes_nothing() {
         let lock_lost = fpgamap::regs::PLL_LOCK_LOST.addr();
         let mut h = Harness::boot(drive_with(&[]));
-        h.s.ui.note.clear(); // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
+        // the test drive's TABLE.BIN differs: its boot note is not what is looked at here
+        h.s.ui.note.clear();
         let (note, loads, _) = second(&mut h);
         assert_eq!((note, loads, h.s.hw.fpga.ungated().0.reads_of(lock_lost)), (None, 0, 2));
         h.s.ui.image = fpgamap::image::Loaded::judge(1, 0x53C3, None, None);
@@ -1634,10 +1638,12 @@ mod tests {
         assert_eq!(h.s.files.saver.writes, before + 1, "settings written once the host is quiet");
     }
 
-    /// The harness as a console on stdin / stdout for the unit's ETS / generator script `--host` (its transport; the
-    /// script's own judge code reads the replies). Drive = the typekey drive (ARB1.CSV only). Protocol: `FWHOST ready ..`
-    /// once after boot; per stdin line one `FWHOST> <reply>` line (line ends inside a reply -> ` | `); `@passes <n>` =
-    /// n harness passes without a line (the script's sleeps). An unrouted line panics: the script sees the end of stdout.
+    /// The harness as a console on stdin / stdout for the unit's ETS / generator script `--host`
+    /// (its transport; the script's own judge code reads the replies). Drive = the typekey drive
+    /// (ARB1.CSV only). Protocol: `FWHOST ready ..` once after boot; per stdin line one
+    /// `FWHOST> <reply>` line (line ends inside a reply -> ` | `); `@passes <n>` = n harness passes
+    /// without a line (the script's sleeps). An unrouted line panics: the script sees the end of
+    /// stdout.
     #[test]
     #[ignore = "stdin-driven: run by the unit's ETS / generator script --host"]
     fn fwhost_stdio() {

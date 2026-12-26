@@ -652,7 +652,8 @@ impl<const IN: usize, const OUT: usize> Tmc<IN, OUT> {
                 buf[4] = 0; // no INDICATOR_PULSE, not talk-only, not listen-only
                 buf[5] = 0; // TermChar not supported
                 buf[12..14].copy_from_slice(&0x0100u16.to_le_bytes()); // bcdUSB488 1.00
-                buf[14] = 1 << 2; // USB488.2 interface (mandatory 488.2 commands); no REN_CONTROL, no TRIGGER
+                // USB488.2 interface (mandatory 488.2 commands); no REN_CONTROL, no TRIGGER
+                buf[14] = 1 << 2;
                 buf[15] = 1 << 3; // SCPI; SR0, RL0, DT0
                 Some(CONTROL_REPLY_MAX)
             }

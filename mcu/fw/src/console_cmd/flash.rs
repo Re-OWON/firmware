@@ -121,7 +121,8 @@ fn spi1_write_reply(
         &mut kick,
     );
     if r.is_ok() {
-        power.slot_a_window.program(hw.uptime.ms32()); // recovery activity keeps the open window alive
+        // recovery activity keeps the open window alive
+        power.slot_a_window.program(hw.uptime.ms32());
     }
     spi1_result_reply(out, "S1W", r);
 }
@@ -158,7 +159,8 @@ fn reload_reply(
     }));
 }
 
-/// S1E / S1W reply: `<cmd> ok` | `<cmd> ERR bus busy...` (recovery, fpgamap::spi1bus::Busy) | `<cmd> ERR <error>`.
+/// S1E / S1W reply: `<cmd> ok` | `<cmd> ERR bus busy...` (recovery, fpgamap::spi1bus::Busy) |
+/// `<cmd> ERR <error>`.
 // cold (console path): mcu/README.md, flash placement
 pub(crate) fn spi1_result_reply(out: &mut Line, cmd: &str, r: Result<(), config_flash::Spi1Error>) {
     use console::reply::flash::{Spi1Result, spi1_result};

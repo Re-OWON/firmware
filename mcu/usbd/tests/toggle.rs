@@ -1,8 +1,11 @@
-//! Data toggles of the bulk endpoints (register model with DTOG bits and a host that keeps its own toggle):
-//! - CLEAR_FEATURE(ENDPOINT_HALT) and SET_CONFIGURATION put the toggle back to DATA0 (the bus does it at the SETUP read,
-//!   no class is involved; without it the next packet after an odd count is lost as a repeat);
+//! Data toggles of the bulk endpoints (register model with DTOG bits and a host that keeps its own
+//! toggle):
+//! - CLEAR_FEATURE(ENDPOINT_HALT) and SET_CONFIGURATION put the toggle back to DATA0 (the bus does
+//!   it at the SETUP read, no class is involved; without it the next packet after an odd count is
+//!   lost as a repeat);
 //! - the same request bytes as a Class request (`22 01 ..`) leave the toggle unchanged;
-//! - a normal unstall of an endpoint that is not halted (usbmsc does it after every command status) keeps it;
+//! - a normal unstall of an endpoint that is not halted (usbmsc does it after every command status)
+//!   keeps it;
 //! - endpoint 0 is not touched by either request.
 
 mod model;

@@ -252,7 +252,8 @@ pub(crate) struct UiState {
     /// The sleep-current test (console SLEEPTEST, app::sleeptest); its state line is the note.
     #[cfg(feature = "debug-cmds")]
     pub(crate) sleeptest: app::sleeptest::SleepTest,
-    pub(crate) readout: app::readout_view::ReadoutShown, // what the screen last showed of the readout
+    // what the screen last showed of the readout
+    pub(crate) readout: app::readout_view::ReadoutShown,
     /// Full-screen redraw request + the `SCREEN n` test screen: a screen change only requests a redraw; `Sweep::step`
     /// at the pass end takes it and draws from the state of that moment (changed values mark their own bands).
     pub(crate) redraw: ui::sweep::Redraw,

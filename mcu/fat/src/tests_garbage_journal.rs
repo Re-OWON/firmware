@@ -472,9 +472,11 @@ fn drive_with_files() -> Vec<u8> {
 #[test]
 fn a_crafted_record_never_overwrites_file_data() {
     let mut linked = drive_with_files();
-    put_dir_entry(&mut linked, ROOT + 96, b"EVIL       ", 3); // a directory entry that leads to TABLE.BIN's cluster
+    // a directory entry that leads to TABLE.BIN's cluster
+    put_dir_entry(&mut linked, ROOT + 96, b"EVIL       ", 3);
     let mut chained = drive_with_files();
-    put_dir_entry(&mut chained, ROOT + 96, b"EVIL       ", 8); // a directory whose second cluster is TABLE.BIN's
+    // a directory whose second cluster is TABLE.BIN's
+    put_dir_entry(&mut chained, ROOT + 96, b"EVIL       ", 8);
     put_fat(&mut chained, 8, 3);
     let mut ring = drive_with_files();
     for n in 3..512 {

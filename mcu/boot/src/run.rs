@@ -143,7 +143,8 @@ fn open_flash(
 pub extern "C" fn run() -> ! {
     // SAFETY: the only owner of the peripherals; called once, from the start-up code.
     let (p, mut core) = unsafe { (pac::Peripherals::steal(), cortex_m::Peripherals::steal()) };
-    let mut port_a = PortA::take(p.GPIOA, &p.RCU); // power hold first: the programs above the bootloader have no reset stub
+    // power hold first: the programs above the bootloader have no reset stub
+    let mut port_a = PortA::take(p.GPIOA, &p.RCU);
     start_watchdog(&p.FWDGT);
     let clock = Clock::new(p.FWDGT);
     clock.start_counter(&mut core);

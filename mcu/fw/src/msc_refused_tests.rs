@@ -334,10 +334,12 @@ fn a_write_refused_at_table_bin_ends_with_an_error_wherever_the_block_lies() {
         let image = drive_flash::host::image();
         let lba = table - before as u32;
         let mut data = blocks(&image, lba, count);
-        data[before * SECTOR_SIZE] ^= 0xFF; // a byte of TABLE.BIN; the other blocks are as in the flash
+        // a byte of TABLE.BIN; the other blocks are as in the flash
+        data[before * SECTOR_SIZE] ^= 0xFF;
         let residue = (count - before - 1) * SECTOR_SIZE;
         pc.refused(lba, &data, residue, PROTECTED);
-        pc.refused(lba, &data, (count - 1) * SECTOR_SIZE, PROTECTED); // the latch: refused at the first block
+        // the latch: refused at the first block
+        pc.refused(lba, &data, (count - 1) * SECTOR_SIZE, PROTECTED);
         assert!(drive_flash::host::image() == image, "flash untouched");
     }
 }

@@ -318,7 +318,8 @@ impl UsbdModel {
                 if ep != 0 {
                     let device_data1 = s.epr(ep) & EP_TOGGLE_RX != 0;
                     if device_data1 != s.host_out_data1[ep] {
-                        return Handshake::Discarded; // ACK, nothing stored, DTOG_RX unchanged, still VALID
+                        // ACK, nothing stored, DTOG_RX unchanged, still VALID
+                        return Handshake::Discarded;
                     }
                     s.host_out_data1[ep] = !device_data1;
                     let epr = s.epr(ep);
@@ -371,7 +372,8 @@ impl UsbdModel {
                 if ep != 0 {
                     let device_data1 = epr & EP_TOGGLE_TX != 0;
                     let epr = s.epr(ep);
-                    s.set_epr(ep, epr ^ EP_TOGGLE_TX); // the host's ACK toggles it, whether the host kept the data or not
+                    // the host's ACK toggles it, whether the host kept the data or not
+                    s.set_epr(ep, epr ^ EP_TOGGLE_TX);
                     if device_data1 != s.host_in_data1[ep] {
                         return Handshake::Discarded;
                     }

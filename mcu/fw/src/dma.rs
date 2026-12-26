@@ -1,11 +1,10 @@
 //! DMA0, split at start into the two channels in use: `Dma` (channel 0) and `ReceiveChannel`
 //! (channel 5, the DMM link's receive ring).
 //!
-//! `Dma` is channel 0 in memory-to-memory mode (no peripheral request line: the EXMC
-//! FPGA bus has none), 16-bit both sides. Users: FPGA register bursts (one fixed EXMC register address <-> an incrementing RAM buffer): phase 3 frame/palette
-//! pushes (write), deep-memory / sample reads (read). Polled, every wait bounded (a stuck transfer returns an error and the
-//! channel is switched off). One transfer at a time; every transfer borrows its buffer until it has ended.
-//! `push_while` / `read_while` = a transfer that runs while the CPU works (draws the next band, consumes the last piece).
+//! `Dma` is channel 0 in memory-to-memory mode (no peripheral request line: the EXMC FPGA bus has
+//! none), 16-bit both sides, for FPGA register bursts. Polled, every wait bounded (a stuck transfer
+//! returns an error and the channel is switched off). One transfer at a time.
+//! `push_while` / `read_while` run a transfer while the CPU works.
 
 use core::sync::atomic::{Ordering, compiler_fence};
 use gd32f3::gd32f303 as pac;
@@ -48,7 +47,9 @@ type Block = pac::DMA0;
 #[cfg(test)]
 type Block = &'static pac::dma0::RegisterBlock;
 
-/// Channel 0.
+/// Channel 0. Bursts go between one fixed EXMC register address and an incrementing RAM buffer, which
+/// the transfer borrows until it has ended: phase 3 frame / palette pushes (write), deep-memory and
+/// sample reads (read); `during` draws the next band or consumes the last piece.
 pub struct Dma {
     dma: Block,
 }

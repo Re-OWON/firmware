@@ -1,5 +1,6 @@
-//! A stdout closed early (`uirender <option> | head`) ends every option with the SIGPIPE death (status 141 in a shell), never with 0:
-//! the pipe's read end is closed before the binary starts, so its first write to stdout fails. No match on any panic message text.
+//! A stdout closed early (`uirender <option> | head`) ends every option with the SIGPIPE death
+//! (status 141 in a shell), never with 0: the pipe's read end is closed before the binary starts, so
+//! its first write to stdout fails. No match on any panic message text.
 #![cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};

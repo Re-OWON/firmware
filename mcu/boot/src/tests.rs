@@ -249,7 +249,7 @@ fn assert_refused(package: Vec<u8>, why: Refused) {
     assert!(model.ops.is_empty() && model.mem == before);
 }
 
-// ------------------------------------------------------------------------------------------ one test per clause
+// ----------------------------------------------------------------------------- one test per clause
 
 #[test]
 fn reads_reowon_upp_only_never_scope_upp() {
@@ -928,7 +928,7 @@ fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
     assert!(fast_clock <= 150.0 && crystal_failed <= 150.0);
 }
 
-// ------------------------------------------------------------------------------------------ supporting tests
+// -------------------------------------------------------------------------------- supporting tests
 
 /// Files of src/ that `sources()` leaves out, each with its reason. Every other *.rs file is read.
 const NOT_IMAGE_SOURCES: &[(&str, &str)] = &[
