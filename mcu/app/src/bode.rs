@@ -16,7 +16,7 @@ use ui::note::{BodeRefused, Message, Note};
 mod cold;
 
 /// The measures-mask bits of the two-channel kinds (Gain, Phase, Delay).
-const PAIR_KINDS: u16 =
+const PAIR_KINDS: u32 =
     1 << Kind::Gain.index() | 1 << Kind::Phase.index() | 1 << Kind::Delay.index();
 
 impl App {
@@ -191,7 +191,13 @@ mod tests {
             sq: 0,
             tone: Some(Bin { re: amp, im: 0, step }),
         };
-        Some(measure::Update { levels, timing: None, run_mean: None, stats: StatsRaw::default() })
+        Some(measure::Update {
+            levels,
+            timing: None,
+            run_mean: None,
+            math_mean: None,
+            stats: StatsRaw::default(),
+        })
     }
 
     /// A unit with the generator on at 7 kHz, both channels shown, Trend on and Go pressed (Start

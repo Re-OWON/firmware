@@ -44,7 +44,7 @@ const _: () = assert!(ROW_MAX <= PENDING, "the writer refuses a row longer than 
 pub const FLUSH_MS: u32 = 10_000;
 
 /// Unit of measure type `k` (`TYPE_NAMES` order): Freq Hz, Period / Rise / Fall / +PW / -PW s,
-/// levels in `level` (V, A for a current probe, W, V^2 or A^2 for Math AxB).
+/// levels in `level` (V, A for a current probe, W, V^2 or A^2 for Math AxB); "" = a plain ratio.
 fn type_unit(k: Kind, level: LevelUnit) -> &'static str {
     match k {
         Kind::Freq => "Hz",
@@ -54,6 +54,8 @@ fn type_unit(k: Kind, level: LevelUnit) -> &'static str {
         Kind::Gain => "dB",
         Kind::Phase => "deg",
         Kind::Duty => "%",
+        Kind::Apparent => "VA",
+        Kind::PowerFactor => "",
         Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => level.text(),
     }
 }
@@ -63,7 +65,7 @@ fn type_unit(k: Kind, level: LevelUnit) -> &'static str {
 pub enum LogSource {
     /// The shown auto-measure types (mask of `UserSettings::measures_shown`) of channel `ch`;
     /// `unit` = the unit of its levels at the start (`UserSettings::level_unit`: the header's).
-    Scope { mask: u16, ch: Source, unit: LevelUnit },
+    Scope { mask: u32, ch: Source, unit: LevelUnit },
     /// The DMM reading.
     Dmm,
 }
@@ -119,7 +121,11 @@ pub fn header(src: LogSource, interval: usize) -> Row {
     match src {
         LogSource::Scope { mask, unit, .. } => {
             for (k, kind) in chosen(mask) {
-                let _ = write!(r, ",{} ({})", TYPE_NAMES[k], type_unit(kind, unit));
+                let _ = write!(r, ",{}", TYPE_NAMES[k]);
+                let unit = type_unit(kind, unit);
+                if !unit.is_empty() {
+                    let _ = write!(r, " ({unit})");
+                }
             }
         }
         LogSource::Dmm => {
@@ -141,6 +147,8 @@ fn number(r: &mut Row, v: Value, unit: LevelUnit) {
         Value::MilliDb(m) => (m, 3, 2),
         Value::MilliDeg(m) => (m, 3, 1),
         Value::Permille(m) => (m, 1, 1),
+        Value::PowerFactor(m) => (m, 3, 3),
+        Value::NanoVa(n) => (n, 9, 6),
         Value::Uv(u) => match unit {
             LevelUnit::Probe(p) => (u.saturating_mul(i64::from(p.factor())), 6, 6),
             _ => return,
@@ -161,7 +169,7 @@ fn number(r: &mut Row, v: Value, unit: LevelUnit) {
 /// changed during the log) is an empty field.
 pub fn scope_row(
     elapsed_ms: u32,
-    mask: u16,
+    mask: u32,
     values: Option<&[Option<Value>; scope_core::measure::Kind::COUNT]>,
     start_unit: LevelUnit,
     unit: LevelUnit,

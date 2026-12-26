@@ -171,7 +171,7 @@ pub fn load_settings(
     ui::menu::load_values(u, &st.menu);
     u.load_setup_choices(&st.setup);
     sync(u).apply(u);
-    u.set_measures(st.measures);
+    u.load_measures(st.measures, &st.menu);
 }
 
 impl App {
@@ -243,7 +243,7 @@ impl App {
         SavedState {
             setup: *self.user,
             menu: self.settings.values(),
-            measures: self.settings.measures(),
+            measures: self.settings.measures_low(),
         }
     }
 

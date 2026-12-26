@@ -259,7 +259,7 @@ fn product() -> Vec<Scene> {
         a
     };
     for d in [0, -3, 5, 2] {
-        fx.stats.push(&run(d));
+        fx.stats.push(&run(d), true);
     }
     fx.meas = ui::screen::MeasShown { values: run(2), ..ui::screen::MeasShown::NEW };
     let (plain, plain_u) = (Menu::new(), UserSettings::new());
@@ -269,7 +269,7 @@ fn product() -> Vec<Scene> {
         u.set(Setting::MeasureOn, 1);
     });
     let (mut stats_u, mut all_u) = (UserSettings::new(), UserSettings::new());
-    let mask_of = |kinds: &[Kind]| kinds.iter().fold(0u16, |m, k| m | (1 << k.index()));
+    let mask_of = |kinds: &[Kind]| kinds.iter().fold(0u32, |m, k| m | (1 << k.index()));
     let stats = [Kind::Freq, Kind::Period, Kind::PkPk, Kind::Mean, Kind::Rms, Kind::Fall];
     stats_u.set_measures(mask_of(&stats));
     all_u.set_measures(mask_of(&[Kind::Freq]));

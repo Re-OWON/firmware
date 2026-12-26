@@ -784,6 +784,7 @@ fn record_of(min: i8, max: i8) -> [Option<scope_core::measure::Update>; 2] {
             levels,
             timing: None,
             run_mean: None,
+            math_mean: None,
             stats: Default::default(),
         }),
         None,
@@ -994,7 +995,7 @@ fn saved_record_loads_into_user_settings() {
     // the boot: loaded choices, then App::new, then menu_apply (fw boot.rs init_acq)
     let mut loaded = UserSettings::new();
     load_values(&mut loaded, &back.current.menu);
-    loaded.set_measures(back.current.measures);
+    loaded.load_measures(back.current.measures, &back.current.menu);
     let engine_view = Engine {
         cal: plain_cal(),
         stopped: false,
@@ -2517,6 +2518,7 @@ fn gain_feed(u: &mut Unit, ch: u8, amp: f64, ms: u32) {
         levels,
         timing: None,
         run_mean: None,
+        math_mean: None,
         stats: Default::default(),
     });
     u.app.selfcal_measured(ms);
@@ -2958,7 +2960,7 @@ fn start_in_place_is_the_app_of_choices_loaded_apart() {
     let plain = crate::command::SavedState {
         setup: Setup::default(),
         menu: UserSettings::new().values(),
-        measures: UserSettings::new().measures(),
+        measures: UserSettings::new().measures_low(),
     };
     let mut changed = plain;
     changed.setup.sweep = Sweep::Normal;

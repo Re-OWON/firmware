@@ -76,6 +76,7 @@ pub(super) fn poll_done(
 /// channels beside it never count. Channel source: not counted only for a thinned run that measured
 /// no lane (a run without thinning measures every lane it measures at all).
 #[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))] // once per finished run
 fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u32) {
     let Run { plan, setup, gen, run_means, .. } = run;
     let same = res.latest_meas.as_ref().is_some_and(|l| l.setup == *setup && l.gen == *gen);
@@ -118,6 +119,11 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
     }
     (latest.setup, latest.gen) = (*setup, *gen);
     (latest.seq, latest.math_source) = (res.meas_seq, math_source);
+    let whole = latest.math.levels.filter(|l| !l.clipped());
+    if whole.is_none() || plan.pairs_math() {
+        latest.math_mean = whole.map(|l| l.mean_milli(0));
+        latest.paired_seq = latest.seq;
+    }
 }
 
 /// The published values to renew in place; before the first ones: an empty set of `setup` and
@@ -133,6 +139,8 @@ fn latest_or_empty<'a>(
         setup: *setup,
         gen,
         seq: 0,
+        math_mean: None,
+        paired_seq: 0,
         ch: [RunMeas::NONE; 2],
         math: RunMeas::NONE,
         math_source: false,

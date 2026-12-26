@@ -128,6 +128,11 @@ pub struct LatestMeas {
     pub setup: Setup,
     pub gen: u32,
     pub seq: u32,
+    /// The mean of the Math stream in milli-codes that goes with `ch`, from the same record (runs
+    /// with an FFT take: the newest); None = not measured, or the newest is clipped.
+    pub math_mean: Option<i32>,
+    /// `seq` as of the last run that gave `math_mean` or took it away.
+    pub paired_seq: u32,
     /// The channels' results; with a Math source up to MEAS_RENEW_MS older than the run.
     pub ch: [RunMeas; 2],
     /// The Math stream's result, empty with a channel source.
@@ -140,6 +145,13 @@ impl LatestMeas {
     /// The run belongs to the shown record: same acquisition setup, record generation unchanged.
     fn is_of_shown(&self, setup: Option<&Setup>, rec: RecordView) -> bool {
         setup == Some(&self.setup) && self.gen == rec.gen
+    }
+
+    /// A run after the one of number `last` renewed `math_mean` (not only the newest run: several
+    /// can end between two looks); None = no run seen yet.
+    pub fn paired_since(&self, last: Option<u32>) -> bool {
+        let runs = last.map_or(u32::MAX, |last| self.seq.wrapping_sub(last));
+        self.seq.wrapping_sub(self.paired_seq) < runs
     }
 
     /// The result in lane slot `slot` (`Lane::slot`).
@@ -531,6 +543,7 @@ impl<'a> TakeRunner<'a> {
         // The channels' values do not depend on the choice.
         if let Some(l) = self.res.latest_meas.as_mut() {
             l.math = RunMeas::NONE;
+            l.math_mean = None;
         }
         self.res.meas_renewed[Lane::Math.slot()] = RenewedAt::NEVER;
         // An FFT of the Math signal before is not one of this: with the view off or on Math the

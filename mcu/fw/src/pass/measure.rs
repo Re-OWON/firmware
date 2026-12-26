@@ -1,7 +1,7 @@
 //! The measure tick (`pass_measure`): the newest take-run-loop measurement and the counter to the
 //! readouts, the trigger state, Hold = Mask, the Trend ring and the Bode sweep.
 use crate::pass::state::{AcqState, DiagState, UiState};
-use app::readout_view;
+use app::readout_view::{self, Fresh};
 
 /// Measure period: the newest take-run-loop measurement + the FPGA counter are picked up this often
 /// (the loop itself publishes one per finished run, ~20-25 runs/s at fast timebases).
@@ -74,6 +74,7 @@ pub(crate) fn pass_measure(
         readout_view::trend(acq.take_run.hold(), ui.readout.stats(), settings, &setup, fresh);
     }
     ui.readout.refresh_counter(settings, &setup, meas_last, ms);
+    let fresh = fresh != Fresh::No;
     bode_tick(fpga, acq, ui, ms, fresh);
     if fresh {
         acq.app.autoset_measured();
@@ -109,16 +110,16 @@ fn bode_tick(
     }
 }
 
-/// The measure tick's new values: `meas_last` from the newest loop take and the stats snap; true =
-/// a new take (autoset / self-cal count it). Own frame: the latest-take copy stays out of
-/// pass_measure's.
+/// The measure tick's new values: `meas_last` from the newest loop take and the stats snap;
+/// `Fresh::No` = no new take (autoset / self-cal count the others). Own frame: the latest-take copy
+/// stays out of pass_measure's.
 #[inline(never)]
 fn pass_measure_update(
     fpga: &mut impl fpgamap::Bus,
     acq: &mut AcqState,
     hold: &mut readout_view::CounterHold,
     setup: &scope_core::setup::Setup,
-) -> bool {
+) -> Fresh {
     // levels + timing = the take loop's take of the newest record of this setup and record
     // generation (None until one finished: '-') with the running mean captured at its take (the
     // mean bound, not acquire::trig_means read below: that follows the live input); the counter
@@ -132,11 +133,12 @@ fn pass_measure_update(
         let stats = hold.filter(ch, fpgamap::stats_regs::read_stats(&mut *fpga, ch));
         // the channels' values with a Math source too: the trigger centre, SCPI and the counter
         // read them (the readout of Math itself: app::readout_view::readout)
-        let take = latest.as_ref().map(|l| &l.ch[ch.index()]);
         acq.app.set_meas(
             ch,
-            take.filter(|_| setup.ch[ch.index()].on).and_then(|t| {
-                scope_core::measure::Update::of(t.levels, t.timing, t.run_mean, stats)
+            latest.filter(|_| setup.ch[ch.index()].on).and_then(|l| {
+                let t = &l.ch[ch.index()];
+                let u = scope_core::measure::Update::of(t.levels, t.timing, t.run_mean, stats)?;
+                Some(scope_core::measure::Update { math_mean: l.math_mean, ..u })
             }),
         );
     }
@@ -144,9 +146,12 @@ fn pass_measure_update(
     // source only (LatestMeas::seq stays put for a run that only carried its published values); a
     // run started under the other source counts for nobody
     let math = acq.app.runs_measure_math();
-    let fresh = latest.is_some_and(|l| acq.meas_seq != Some(l.seq) && l.math_source == math);
-    acq.meas_seq = latest.map(|l| l.seq).or(acq.meas_seq);
-    fresh
+    let Some(l) = latest else { return Fresh::No };
+    let last = acq.meas_seq.replace(l.seq);
+    if last == Some(l.seq) || l.math_source != math {
+        return Fresh::No;
+    }
+    if l.paired_since(last) { Fresh::All } else { Fresh::Source }
 }
 
 /// The events register 0x0F is read once per main-loop pass (the v3 image only: 0x0F has no events

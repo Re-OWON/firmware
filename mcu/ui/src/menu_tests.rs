@@ -599,13 +599,13 @@ fn measure_type_list_clear_all() {
     assert_eq!(m.measures(), 0b111);
     assert_eq!(m.get(Setting::MeasureType), 3);
     press(&mut m, &[Up, Up, Up, Up]); // Amp, Period, Freq, then Clear all
-    assert_eq!(m.get(Setting::MeasureType), 16, "Up from Freq wraps to Clear all (the 17th entry)");
+    assert_eq!(m.get(Setting::MeasureType), 18, "Up from Freq wraps to Clear all (the 19th entry)");
     assert_eq!(press(&mut m, &[F3]), Event::Redraw);
     assert_eq!((m.measures(), m.get(Setting::MeasureOn), m.get(Setting::MeasureType)), (0, 1, 0));
     assert!(m.list_open(), "the popup stays open");
     // Down from the last type reaches Clear all too
-    press(&mut m, &[Down; 16]); // 16 x from Freq
-    assert_eq!(m.get(Setting::MeasureType), 16);
+    press(&mut m, &[Down; 18]); // 18 x from Freq
+    assert_eq!(m.get(Setting::MeasureType), 18);
 }
 
 /// Any key but the list's own closes the popup and acts; the menu time closes it with the menu.
@@ -683,7 +683,7 @@ fn t9_six_types_take_eleven_presses() {
     let mut m = Menu::new();
     press(&mut m, &keys);
     use scope_core::measure::Kind;
-    let bit = |kind: Kind| 1u16 << kind.index();
+    let bit = |kind: Kind| 1u32 << kind.index();
     let want = bit(Kind::Freq)
         | bit(Kind::Period)
         | bit(Kind::Max)
@@ -827,7 +827,7 @@ fn fft_menu_sets_the_fft_focus() {
 #[test]
 fn set_measures_keeps_known_types_up_to_six() {
     let mut m = Menu::new();
-    let all = ((1u32 << MEASURE_TYPES.len()) - 1) as u16;
+    let all = (1u32 << MEASURE_TYPES.len()) - 1;
     m.set_measures(0b10_0101);
     assert_eq!(m.measures(), 0b10_0101, "a saved mask comes back as is");
     m.set_measures(!all);
@@ -1622,8 +1622,8 @@ fn every_shown_item_changes_a_console_readable_setting() {
 }
 
 /// The decode options word in the values: the Decode items show it (`Field::Decode`), no Choice
-/// item does.
-const RECORD_ONLY: [Setting; 2] = [Setting::DecodeLo, Setting::DecodeHi];
+/// item does. The bits of the measures mask past 16: the Type list shows them.
+const RECORD_ONLY: [Setting; 3] = [Setting::DecodeLo, Setting::DecodeHi, Setting::MeasuresHigh];
 
 // ---- confirm panel -------------------------------------------------------------------------
 

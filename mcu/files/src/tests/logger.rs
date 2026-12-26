@@ -11,7 +11,7 @@ use std::{string::String, vec::Vec};
 
 const VOLT: LevelUnit = LevelUnit::Probe(Probe::X1);
 
-const TYPES_FREQ_VPP: u16 = 1 | 1 << 5; // Freq, Pk-pk
+const TYPES_FREQ_VPP: u32 = 1 | 1 << 5; // Freq, Pk-pk
 
 /// Peak-to-peak header name of the active look (the spelling follows the look: workspace feature
 /// unification).
@@ -85,10 +85,14 @@ fn scope_row_values_of_every_unit() {
     v[13] = Some(Value::MilliDeg(45_000));
     v[14] = Some(Value::SignedPs(-3_000));
     v[15] = Some(Value::Permille(255));
-    let mask = 1 << 1 | 1 << 5 | 1 << 12 | 1 << 13 | 1 << 14 | 1 << 15;
+    v[16] = Some(Value::NanoVa(2_000_000_000));
+    v[17] = Some(Value::PowerFactor(-870));
+    let mask = 1 << 1 | 1 << 5 | 1 << 12 | 1 << 13 | 1 << 14 | 1 << 15 | 3 << 16;
+    let header = header(LogSource::Scope { mask: 3 << 16, ch: Source::Math, unit: VOLT }, 0);
+    assert!(header.as_str().ends_with("),VA (VA),PF\r\n"), "{:?}", header.as_str());
     assert_eq!(
         scope_row(0, mask, Some(&v), VOLT, VOLT).as_str(),
-        "0.000,0.000002500000,0.000001,-6.02,45.0,-0.000000003000,25.5\r\n"
+        "0.000,0.000002500000,0.000001,-6.02,45.0,-0.000000003000,25.5,2.000000,-0.870\r\n"
     );
 }
 
@@ -150,7 +154,7 @@ fn scope_row_of_a_current_probe_is_in_amperes() {
 /// ends of their types.
 #[test]
 fn every_header_and_row_has_all_its_columns_and_a_line_end() {
-    let whole = |row: &Row, mask: u16| {
+    let whole = |row: &Row, mask: u32| {
         let t = row.as_str();
         let columns = t.matches(',').count() as u32;
         assert!(t.ends_with("\r\n") && columns == mask.count_ones(), "{mask:#06x}: {t:?}");
@@ -171,13 +175,15 @@ fn every_header_and_row_has_all_its_columns_and_a_line_end() {
                         Kind::Gain => Value::MilliDb(signed),
                         Kind::Phase => Value::MilliDeg(signed),
                         Kind::Duty => Value::Permille(signed),
+                        Kind::Apparent => Value::NanoVa(signed),
+                        Kind::PowerFactor => Value::PowerFactor(signed),
                         _ => Value::Uv(signed),
                     })
                 })
             });
     let units = [0, 1, 2, 3, 4, 5, 6, 7].map(|o| LevelUnit::Probe(Probe::of_option(o)));
-    let single = (1u16 << SINGLE_KINDS) - 1;
-    for mask in (0..=u16::MAX).filter(|m| m.count_ones() <= single.count_ones()) {
+    let single = (1u32 << SINGLE_KINDS) - 1;
+    for mask in (0..1u32 << Kind::COUNT).filter(|m| m.count_ones() <= single.count_ones()) {
         // every set for the header and one unit, the longest and the shown ones for all
         let units = if mask == single { &units[..] } else { &units[1..2] };
         for &unit in units {
@@ -266,7 +272,7 @@ fn log_writes_header_and_one_row_per_interval_then_stops_saved() {
 /// Show = All at 1 s: the header and the first row do not fit in the pending buffer together.
 #[test]
 fn a_log_of_all_single_types_has_every_row_whole() {
-    let mask = (1u16 << SINGLE_KINDS) - 1;
+    let mask = (1u32 << SINGLE_KINDS) - 1;
     let v = Kind::ALL.map(|k| {
         Some(match k {
             Kind::Freq => Value::MilliHz(1_000_000),
@@ -417,7 +423,7 @@ fn each_type_of_a_row_is_written_in_the_unit_of_its_header() {
         };
         let mut values = [None; Kind::COUNT];
         values[k] = Some(value);
-        let mask = 1u16 << k;
+        let mask = 1u32 << k;
         let head = header(LogSource::Scope { mask, ch: Source::CH1, unit: VOLT }, 0);
         assert!(
             head.as_str().ends_with(&std::format!(" ({unit})\r\n")),

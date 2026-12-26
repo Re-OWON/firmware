@@ -19,15 +19,16 @@ pub fn trend_row(v: i32, lo: i32, hi: i32) -> i8 {
 /// The raw statistics number of measurement type `kind` (measure::raw: uV / ps / mHz / nano-units)
 /// as a Trend
 /// ring value (i32): levels stay uV, frequencies are Hz and times ns (rounded), so the ring spans
-/// +-2147 V, 2.1 GHz and 2.1 s; beyond that it saturates. A level of AxB counts in the milli-codes
-/// of `math_unit`, the Math unit while the Source is Math (a change of it restarts the ring).
+/// +-2147 V, 2.1 GHz and 2.1 s; beyond that it saturates. A level of AxB and the apparent power
+/// count in the milli-codes of `math_unit`, the Math unit while the Source is Math (a change of it
+/// restarts the ring).
 /// HYPOTHESIS: the Trend trace needs no resolution below 1 Hz / 1 ns; a signal below ~1 Hz drawing
 /// as steps of 1 Hz shows it wrong (the labels show the statistics' exact values).
 pub fn trend_scaled(kind: Kind, raw: i64, math_unit: Option<crate::chan_math::Unit>) -> i32 {
     use crate::chan_math::Unit;
     use Kind::{Delay, Fall, Freq, NegWidth, Period, PosWidth, Rise};
     let v = match kind {
-        _ if kind.is_level() => match math_unit {
+        _ if kind.is_level() || kind == Kind::Apparent => match math_unit {
             Some(Unit::Product(v)) => raw / crate::measure::product_step(v).max(1),
             _ => raw,
         },

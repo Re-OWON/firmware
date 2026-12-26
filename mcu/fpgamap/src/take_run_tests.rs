@@ -2963,6 +2963,51 @@ fn a_changed_math_choice_measures_math_again() {
     }
 }
 
+/// The mean of the Math stream beside the channels' results is of the run that measured them, not
+/// of a later one; with an FFT take, whose runs measure one lane each, it is the newest. A clipped
+/// product or another Math choice takes it away at once.
+#[test]
+fn the_mean_of_math_goes_with_the_results_of_the_channels() {
+    let s = setup();
+    let (mut big, mut small) = (tone_model(&s, 100, 50.0), tone_model(&s, 100, 25.0));
+    let mut clipped = tone_model(&s, 100, 100.0);
+    let take = FftTake { size: FftSize::K8, source: scope_core::take::FftSource::Ch1 };
+    let fft = Some(fft::FftRequest::new(take, fft::Window::Hann));
+    let (mut sh, _ro) = fresh();
+    let choice = |sh: &mut TakeRunner, op| sh.set_math(OpChoice::of(op), [1, 1], true);
+    choice(&mut sh, 3);
+    let run = |sh: &mut TakeRunner, m: &mut Model, ms: u32, fft| -> LatestMeas {
+        let rec = RunRecord { setup: Some(&s), held: true, view: REC };
+        let reads = RunReads { fft, ..Default::default() };
+        sh.start(&mut *m, rec, reads, ms, Holder::TakeRun).expect("start");
+        while sh.active() {
+            sh.poll(&mut *m, Some(&s), ms, REC, &mut ());
+        }
+        sh.upload_spans(&mut *m, true);
+        *sh.latest_meas(Some(&s), REC).expect("published")
+    };
+    let own = |l: &LatestMeas| l.math.levels.map(|m| m.mean_milli(0));
+    let first = run(&mut sh, &mut big, 0, None);
+    assert!(first.math_mean.is_some() && first.math_mean == own(&first));
+    assert!(first.paired_since(None));
+    let between = run(&mut sh, &mut small, 20, None);
+    assert_ne!(own(&between), own(&first), "Math is measured in every run");
+    assert_eq!(between.math_mean, first.math_mean);
+    assert!(!between.paired_since(Some(first.seq)));
+    let whole = run(&mut sh, &mut small, 600, None);
+    assert_eq!(whole.math_mean, own(&between));
+    let after = run(&mut sh, &mut small, 620, None);
+    assert!(after.paired_since(Some(between.seq)), "the run before the newest measured all");
+    assert!(!after.paired_since(Some(whole.seq)));
+    let over = run(&mut sh, &mut clipped, 640, None);
+    assert!(over.math_mean.is_none() && over.paired_since(Some(after.seq)));
+    // the channels are older than Math: they take their turns first
+    let turns = [1200, 1210, 1220].map(|ms| run(&mut sh, &mut big, ms, fft).math_mean);
+    assert_eq!(turns, [None, None, own(&first)], "FFT: the newest");
+    choice(&mut sh, 1);
+    assert_eq!(sh.latest_meas(Some(&s), REC).unwrap().math_mean, None, "another choice");
+}
+
 /// The Math value of the newest run goes with its choice: after `set_math` with another one
 /// `latest_math` gives none (the run itself stays: setup, generation, FFT), the same choice keeps
 /// it.

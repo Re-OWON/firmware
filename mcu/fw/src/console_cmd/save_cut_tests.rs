@@ -81,7 +81,7 @@ fn a_log_holds_a_row_per_second() {
         let mut h = Harness::boot(drive_with(&[]));
         let ms = h.ms;
         let unit = h.s.acq.app.settings().level_unit();
-        let mask = (1u16 << types) - 1;
+        let mask = (1u32 << types) - 1;
         let source = LogSource::Scope { mask, ch: scope_core::measure::Source::CH1, unit };
         h.s.files.log.start("LOG1.CSV", 0, source, ms).unwrap();
         h.passes(14_500 / super::host_harness::PASS_MS);

@@ -167,9 +167,13 @@ pub enum Setting {
     /// them, `load_decode` takes them.
     DecodeLo,
     DecodeHi,
+    /// (Appended: a record without it loads it as 0) bits 16.. of the measures mask, which has 16
+    /// bits in the record's own field (`UserSettings::load_measures`). No menu item shows it and
+    /// `UserSettings::set_values` leaves it.
+    MeasuresHigh,
 }
 
-pub const SETTINGS: usize = Setting::DecodeHi as usize + 1;
+pub const SETTINGS: usize = Setting::MeasuresHigh as usize + 1;
 
 /// The options word of a record written without one: Parity index 3 does not exist, so no menu
 /// state has this word.
@@ -205,6 +209,7 @@ pub fn appended_values() -> [u8; SETTINGS] {
 /// ui::menu::MEASURE_TYPES): the 12 of one Source and the three CH2-against-CH1 types Gain, Phase,
 /// Delay (entries 12-14); tied to `Kind::COUNT`.
 pub const MEASURE_KINDS: usize = crate::measure::Kind::COUNT;
+const _: () = assert!(MEASURE_KINDS <= 24, "the mask is stored in 16 + 8 bits");
 /// The types of one Source (entries 0-11, before the pair types): what the Show = All panel lists.
 /// Manual v3-additions / Measure chapter (Stats): "All shows the 12 kinds of the Source in one
 /// panel"; Gain, Phase and Delay need the generator and read CH2 against CH1 whatever the Source
@@ -249,9 +254,9 @@ enum Panel {
 pub struct UserSettings {
     /// Option index per `Setting`.
     values: [u8; SETTINGS],
-    /// Chosen automatic measurement types (bit k = type k), at most `SHOWN_MAX`; one bit per
-    /// `Kind`.
-    measures: u16,
+    /// Bits 0..16 of the chosen automatic measurement types (`measures`), the record's field; the
+    /// bits above are in `Setting::MeasuresHigh`.
+    measures_low: u16,
     /// The Show panel, kept while Measure is off.
     panel: Panel,
     /// The Math option (`chan_math::MATH_OPTIONS` index, 0 = Off).
@@ -331,7 +336,7 @@ impl UserSettings {
         put_decode(&mut values, Some(PackedOptions::DEFAULT));
         UserSettings {
             values,
-            measures: 0,
+            measures_low: 0,
             panel: Panel::Chosen,
             math: 0,
             math_cutoff: 0,
@@ -408,7 +413,8 @@ impl UserSettings {
         &self.values
     }
 
-    /// Equal menu values; the Decode options word (the last two values) is not compared.
+    /// Equal menu values; the values from the Decode options word on, which no menu item shows, are
+    /// not compared.
     pub fn same_menu(&self, other: &Self) -> bool {
         const MENU: usize = Setting::DecodeLo as usize;
         self.values[..MENU] == other.values[..MENU]
@@ -423,29 +429,41 @@ impl UserSettings {
 
     /// Replace all values (loaded or recalled settings), each clamped to `max` (a record from
     /// another build never leaves an index past the options; ui::menu::value_max). The decode
-    /// options stay (`load_decode`, `set_decode`): a remote message stages them apart from the
-    /// values.
+    /// options and the measurement types stay (`load_decode`, `load_measures`): a remote message
+    /// stages them apart from the values.
     pub fn set_values(&mut self, values: &[u8; SETTINGS], max: &[u8; SETTINGS]) {
-        let decode = decode_of(&self.values);
+        let (decode, types) = (decode_of(&self.values), self.get(Setting::MeasuresHigh));
         for (v, (&new, &m)) in self.values.iter_mut().zip(values.iter().zip(max)) {
             *v = new.min(m);
         }
         put_decode(&mut self.values, decode);
+        self.values[Setting::MeasuresHigh as usize] = types;
         self.normalize();
     }
 
-    /// The chosen measurement types (bit k = type k).
-    pub fn measures(&self) -> u16 {
-        self.measures
+    /// The chosen measurement types (bit k = type k), at most `SHOWN_MAX`; one bit per `Kind`.
+    pub fn measures(&self) -> u32 {
+        u32::from(self.measures_low) | u32::from(self.get(Setting::MeasuresHigh)) << u16::BITS
+    }
+
+    /// The types a record holds in its own field; the rest is in `values`.
+    pub fn measures_low(&self) -> u16 {
+        self.measures_low
+    }
+
+    /// The chosen types of a loaded or recalled record: its own field `low` and its `values`.
+    pub fn load_measures(&mut self, low: u16, values: &[u8; SETTINGS]) {
+        let high = values[Setting::MeasuresHigh as usize];
+        self.set_measures(u32::from(low) | u32::from(high) << u16::BITS);
     }
 
     /// The types whose values the readout fetches: the chosen ones (On, Stats), the 12
     /// `SINGLE_KINDS` (All), 0 while Show is Off.
-    pub fn measures_shown(&self) -> u16 {
+    pub fn measures_shown(&self) -> u32 {
         if self.get(Setting::MeasureOn) == 0 {
             0
         } else if self.panel == Panel::All {
-            (1u16 << SINGLE_KINDS) - 1
+            (1 << SINGLE_KINDS) - 1
         } else {
             self.measures()
         }
@@ -471,12 +489,13 @@ impl UserSettings {
     /// past `MEASURE_KINDS` are dropped and at most `SHOWN_MAX` types stay (lowest bits first), as
     /// Add/Delete would allow.
     #[cfg_attr(target_os = "none", optimize(size))] // off the hot path: size
-    pub fn set_measures(&mut self, mask: u16) {
-        let mut m = mask & ((1u32 << MEASURE_KINDS) - 1) as u16;
+    pub fn set_measures(&mut self, mask: u32) {
+        let mut m = mask & ((1 << MEASURE_KINDS) - 1);
         while m.count_ones() > SHOWN_MAX {
-            m &= !(1 << (15 - m.leading_zeros()));
+            m &= !(1 << m.ilog2());
         }
-        self.measures = m;
+        self.measures_low = m as u16;
+        self.values[Setting::MeasuresHigh as usize] = (m >> u16::BITS) as u8;
     }
 
     /// The Math option (chan_math::MATH_OPTIONS index, 0 = Off).
@@ -731,13 +750,13 @@ mod probe_tests {
 mod measure_mask_tests {
     use super::*;
 
-    /// The mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15); All lists only
-    /// the 12 single kinds.
+    /// The mask spans every `Kind` (Gain, Phase, Delay are bits 12-14, Duty bit 15, the power
+    /// kinds bits 16 and 17); All lists only the 12 single kinds.
     #[test]
     fn set_measures_keeps_the_pair_type_bits() {
-        assert_eq!((MEASURE_KINDS, SINGLE_KINDS), (16, 12));
+        assert_eq!((MEASURE_KINDS, SINGLE_KINDS), (18, 12));
         let mut u = UserSettings::new();
-        for bit in [12u16, 13, 14, 15] {
+        for bit in [12u32, 13, 14, 15, 16, 17] {
             u.set_measures(1 << bit);
             assert_eq!(u.measures(), 1 << bit, "bit {bit}");
         }

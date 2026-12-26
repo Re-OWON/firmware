@@ -230,7 +230,7 @@ mod fresh_view_tests {
         vals[0] = Some(Value::MilliHz(1_000_000));
         vals[3] = None;
         let mut st = scope_core::measure::Stats::new();
-        st.push(&vals);
+        st.push(&vals, true);
         let v = MeasureView {
             mask: 1 << 0 | 1 << 3 | 1 << 5,
             ch: scope_core::measure::Source::CH2,

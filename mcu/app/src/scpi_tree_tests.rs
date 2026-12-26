@@ -283,6 +283,54 @@ fn math_level_items_answer_only_with_measure_source_math() {
     assert_eq!(b.run("*RST;:MEASurement:MATH:MAX?"), "9.91e37");
 }
 
+/// The apparent power and the power factor of 1 V RMS in CH1 and 1 V RMS of a current probe in CH2:
+/// numbers in VA and as a plain ratio, no value with two voltages, and no node under a channel.
+#[test]
+fn math_power_items_answer_for_a_voltage_and_a_current() {
+    use scope_core::meas_stream::{SignalLevels, TimingResult};
+    use scope_core::measure::{StatsRaw, Update};
+    // a square wave of +-1 div: mean square 625 codes, 10 full periods
+    const SQUARE: SignalLevels = SignalLevels {
+        n: 1000,
+        min: -25,
+        max: 25,
+        top: 25,
+        base: -25,
+        sum: 0,
+        sq: 625_000,
+        tone: None,
+    };
+    // the product of both, mean 24.5 of 25 codes
+    static RUN: fpgamap::take_run::RunMeas = fpgamap::take_run::RunMeas {
+        levels: Some(SignalLevels { sum: 24_500, ..SQUARE }),
+        timing: None,
+        run_mean: None,
+    };
+    let timing = TimingResult { rising: 11, last_rise: 10 * 100 * 256, ..Default::default() };
+    let mut b = Bench::new();
+    let mut setup = b.app.acq_setup.unwrap();
+    for ch in &mut setup.ch {
+        (ch.on, ch.pos, ch.range) = (true, 0, 10); // 1 V/div at the BNC
+    }
+    b.app.acq_setup = Some(setup);
+    b.app.meas_last = [(); 2].map(|()| {
+        let u = Update::of(Some(SQUARE), Some(timing), None, StatsRaw::default())?;
+        Some(Update { math_mean: Some(24_500), ..u })
+    });
+    b.facts.math = Some(&RUN);
+    b.app.settings.set(Setting::Ch1Probe, 0); // 1X
+    b.app.settings.set(Setting::Ch2Probe, 5); // a current probe of 1 V/A
+    b.app.settings.set_math(3);
+    b.app.settings.set(Setting::MeasureSource, scope_core::user::MEASURE_SOURCE_MATH);
+    const ASK: &str = ":MEAS:MATH:APP?;:MEASurement:MATH:PFACtor?";
+    assert_eq!(b.run(ASK), "1.0000e+00;9.8000e-01");
+    b.app.settings.set(Setting::Ch2Probe, 0);
+    assert_eq!(b.run(ASK), "9.91e37;9.91e37", "two voltages");
+    b.no_error();
+    b.run(":MEAS:CH1:PFAC?");
+    assert!(b.err().starts_with("-113,"));
+}
+
 /// Every one of the 16 `:MEASurement` items answers in SI units at the probe tip, each with a
 /// number of its own formula: 1 V/div = 25 codes of 40 mV, a time of N steps = N / rate seconds.
 /// CH2 at 2 V/div and 10X reads 20 times the level items of CH1, the same time items, and the pair
@@ -334,9 +382,7 @@ fn measurement_items_answer_in_si_units() {
         fall: sums(6),
         no_period: None,
     };
-    let upd = |levels| {
-        Some(Update { levels, timing: Some(t), run_mean: None, stats: StatsRaw::default() })
-    };
+    let upd = |levels| Update::of(Some(levels), Some(t), None, StatsRaw::default());
     // CH2 half the amplitude of CH1 at 90 degrees ahead (re, im of the 10 kHz bin)
     let bin = |re, im| Some(Bin { re, im, step });
     let num = |b: &mut Bench, q: &str| -> f64 {
@@ -416,7 +462,7 @@ fn measurement_pair_and_duty_nodes() {
             sq: 0,
             tone: Some(Bin { re, im, step }),
         };
-        Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() })
+        Some(Update { levels, timing, run_mean: None, math_mean: None, stats: StatsRaw::default() })
     };
     let num = |b: &mut Bench, q: &str| b.run(q).parse::<f64>().unwrap();
     b.run(":MEAS:CH2:PDUT?");
@@ -1215,7 +1261,9 @@ fn head_json_reports_the_measured_frequency_and_the_run_state() {
         fall: sums(6),
         no_period: None,
     };
-    let upd = |timing| Some(Update { levels, timing, run_mean: None, stats: StatsRaw::default() });
+    let upd = |timing| {
+        Some(Update { levels, timing, run_mean: None, math_mean: None, stats: StatsRaw::default() })
+    };
     // CH1 has a period, CH2 none (no edges): 0.000
     b.app.meas_last = [upd(Some(timing)), upd(None)];
     let h = b.head();

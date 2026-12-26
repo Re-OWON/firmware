@@ -33,7 +33,7 @@ fn math_take(n: u32) -> RunMeas {
 }
 /// Settings: Show On, the measures mask, the Source (0 / 1 = channels, 2 = Math with the Math item
 /// on).
-fn settings(mask: u16, source: u8, math: u8) -> UserSettings {
+fn settings(mask: u32, source: u8, math: u8) -> UserSettings {
     let mut s = UserSettings::new();
     s.set(Setting::MeasureOn, 1);
     s.set(Setting::MeasureSource, source);
@@ -43,7 +43,7 @@ fn settings(mask: u16, source: u8, math: u8) -> UserSettings {
 }
 
 /// The measures mask of these kinds (bit = `Kind::index`).
-const fn mask(kinds: &[Kind]) -> u16 {
+const fn mask(kinds: &[Kind]) -> u32 {
     let mut m = 0;
     let mut i = 0;
     while i < kinds.len() {
@@ -52,8 +52,8 @@ const fn mask(kinds: &[Kind]) -> u16 {
     }
     m
 }
-const MAX: u16 = mask(&[Kind::Max]);
-const MEAN: u16 = mask(&[Kind::Mean]);
+const MAX: u32 = mask(&[Kind::Max]);
+const MEAN: u32 = mask(&[Kind::Mean]);
 
 /// A readout whose stored values are all a marker, so a refreshed kind shows.
 fn shown() -> ReadoutShown {
@@ -117,12 +117,12 @@ fn math_source_shows_and_counts_no_channel_value() {
     });
     let count = |sh: &ReadoutShown, k: Kind| sh.stats.kind(k.index()).count;
     let mut channel = shown();
-    channel.readout(&settings(MAX | pairs, 0, 1), &ml, None, &s, MEAS_SHOW_MS, true);
+    channel.readout(&settings(MAX | pairs, 0, 1), &ml, None, &s, MEAS_SHOW_MS, Fresh::All);
     assert_eq!(count(&channel, Kind::Gain), 1, "Source CH1 has the pair kinds");
     let (mut with, mut without) = (shown(), shown());
     let (st, t) = (settings(MAX | pairs, 2, 1), math_take(10));
-    with.readout(&st, &ml, Some(&t), &s, MEAS_SHOW_MS, true);
-    without.readout(&st, &[None, None], Some(&t), &s, MEAS_SHOW_MS, true);
+    with.readout(&st, &ml, Some(&t), &s, MEAS_SHOW_MS, Fresh::All);
+    without.readout(&st, &[None, None], Some(&t), &s, MEAS_SHOW_MS, Fresh::All);
     assert_eq!(count(&with, Kind::Max), 1);
     for k in Kind::ALL {
         assert_eq!(count(&with, k), count(&without, k), "{k:?} counted");
@@ -134,9 +134,9 @@ fn math_source_shows_and_counts_no_channel_value() {
 fn stats_push_only_on_fresh_with_all_kinds() {
     let (s, ml, st) = (setup(true, true), [update(10, 0), None], settings(MAX, 0, 0));
     let mut sh = shown();
-    sh.readout(&st, &ml, None, &s, 0, false);
+    sh.readout(&st, &ml, None, &s, 0, Fresh::No);
     assert!((0..Kind::COUNT).all(|k| sh.stats.kind(k).count == 0), "no push without a fresh run");
-    sh.readout(&st, &ml, None, &s, 0, true);
+    sh.readout(&st, &ml, None, &s, 0, Fresh::All);
     for kind in Kind::ALL {
         let k = kind.index();
         assert_eq!(
@@ -146,10 +146,10 @@ fn stats_push_only_on_fresh_with_all_kinds() {
         );
     }
     assert_eq!(sh.stats.kind(Kind::Max.index()).count, 1);
-    sh.readout(&st, &[None, None], None, &s, 0, true);
+    sh.readout(&st, &[None, None], None, &s, 0, Fresh::All);
     let k = sh.stats.kind(Kind::Max.index());
     assert_eq!((k.count, k.cur()), (1, None), "no value: cur cleared, not counted");
-    sh.readout(&settings(MAX, 1, 0), &ml, None, &s, 0, true);
+    sh.readout(&settings(MAX, 1, 0), &ml, None, &s, 0, Fresh::All);
     assert_eq!(sh.stats.kind(Kind::Max.index()).count, 0, "a Source change resets the statistics");
 }
 
@@ -157,8 +157,8 @@ fn stats_push_only_on_fresh_with_all_kinds() {
 fn math_source_values_follow_the_math_item() {
     let (s, t) = (setup(true, true), math_take(10));
     let (mut with, mut without) = (shown(), shown());
-    with.readout(&settings(MAX, 2, 1), &[None, None], Some(&t), &s, 500, true);
-    without.readout(&settings(MAX, 2, 0), &[None, None], Some(&t), &s, 500, true);
+    with.readout(&settings(MAX, 2, 1), &[None, None], Some(&t), &s, 500, Fresh::All);
+    without.readout(&settings(MAX, 2, 0), &[None, None], Some(&t), &s, 500, Fresh::All);
     assert_eq!(with.stats.kind(Kind::Max.index()).count, 1);
     assert_eq!(without.stats.kind(Kind::Max.index()).count, 0, "Math item Off: every value '-'");
     assert_eq!(
@@ -174,14 +174,14 @@ fn math_source_values_follow_the_math_item() {
 fn show_latch_every_500_ms_while_something_is_shown() {
     let (s, ml) = (setup(true, true), [update(10, 0), None]);
     let mut sh = shown();
-    sh.readout(&settings(0, 0, 0), &ml, None, &s, 10_000, true);
+    sh.readout(&settings(0, 0, 0), &ml, None, &s, 10_000, Fresh::All);
     assert_eq!(sh.meas.at_ms, 0, "nothing chosen, no Trend: no latch");
     let st = settings(MAX, 0, 0);
-    sh.readout(&st, &ml, None, &s, 499, true);
+    sh.readout(&st, &ml, None, &s, 499, Fresh::All);
     assert_eq!(sh.meas.at_ms, 0);
-    sh.readout(&st, &ml, None, &s, 500, true);
+    sh.readout(&st, &ml, None, &s, 500, Fresh::All);
     let latched = sh.stats.shown_stamp();
-    sh.readout(&st, &ml, None, &s, 999, true);
+    sh.readout(&st, &ml, None, &s, 999, Fresh::All);
     assert_eq!(
         (sh.meas.at_ms, sh.stats.shown_stamp()),
         (500, latched),
@@ -189,16 +189,16 @@ fn show_latch_every_500_ms_while_something_is_shown() {
     );
     let mut tr = settings(0, 0, 0);
     tr.set_trend(true);
-    sh.readout(&tr, &ml, None, &s, 1000, false);
+    sh.readout(&tr, &ml, None, &s, 1000, Fresh::No);
     assert_eq!(
         (sh.meas.at_ms, sh.stats.shown_stamp() != latched),
         (1000, true),
         "the Trend alone latches"
     );
     sh.meas.at_ms = u32::MAX - 100;
-    sh.readout(&st, &ml, None, &s, 398, false);
+    sh.readout(&st, &ml, None, &s, 398, Fresh::No);
     assert_eq!(sh.meas.at_ms, u32::MAX - 100, "wraps with the ms counter");
-    sh.readout(&st, &ml, None, &s, 399, false);
+    sh.readout(&st, &ml, None, &s, 399, Fresh::No);
     assert_eq!(sh.meas.at_ms, 399);
 }
 
@@ -207,7 +207,7 @@ fn chosen_kinds_only_are_stored() {
     let (s, ml) = (setup(true, true), [update(10, 0), None]);
     let st = settings(MAX | MEAN, 0, 0);
     let mut sh = shown();
-    sh.readout(&st, &ml, None, &s, 500, false);
+    sh.readout(&st, &ml, None, &s, 500, Fresh::No);
     assert_eq!(sh.meas.source, Source::CH1);
     for kind in Kind::ALL {
         let k = kind.index();
@@ -221,7 +221,7 @@ fn chosen_kinds_only_are_stored() {
     // literals (1 V/div = 40 mV per code): max 30 codes, mean 5 codes
     assert_eq!(sh.meas.values[Kind::Max.index()], Some(Value::Uv(1_200_000)));
     assert_eq!(sh.meas.values[Kind::Mean.index()], Some(Value::Uv(200_000)));
-    sh.readout(&settings(MAX, 0, 0), &[None, None], None, &s, 1000, false);
+    sh.readout(&settings(MAX, 0, 0), &[None, None], None, &s, 1000, Fresh::No);
     assert_eq!(
         sh.meas.values[Kind::Max.index()],
         None,
@@ -235,7 +235,7 @@ fn a_kind_the_log_writes_is_refreshed_although_not_shown() {
     let (s, ml) = (setup(true, true), [update(10, 0), None]);
     let mut sh = shown();
     sh.log_mask = MAX | MEAN;
-    sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
+    sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, Fresh::No);
     assert_eq!(
         sh.meas.values[Kind::Mean.index()],
         measure::source_value(Source::CH1, ml[0].as_ref(), &s, None, Kind::Mean),
@@ -246,7 +246,7 @@ fn a_kind_the_log_writes_is_refreshed_although_not_shown() {
         Some(Value::Uv(200_000)),
         "logged kind, literal"
     );
-    sh.readout(&settings(0, 0, 0), &[update(20, 0), None], None, &s, 1000, false);
+    sh.readout(&settings(0, 0, 0), &[update(20, 0), None], None, &s, 1000, Fresh::No);
     assert_eq!(
         sh.meas.values[Kind::Max.index()],
         measure::source_value(Source::CH1, update(20, 0).as_ref(), &s, None, Kind::Max),
@@ -263,9 +263,9 @@ fn a_kind_the_log_writes_is_refreshed_although_not_shown() {
 fn a_source_change_drops_the_values_of_the_old_source() {
     let (s, ml) = (setup(true, true), [update(10, 0), update(30, 0)]);
     let mut sh = shown();
-    sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, false);
+    sh.readout(&settings(MAX, 0, 0), &ml, None, &s, 500, Fresh::No);
     assert!(sh.meas.values[Kind::Max.index()].is_some());
-    sh.readout(&settings(MEAN, 1, 0), &ml, None, &s, 1000, false);
+    sh.readout(&settings(MEAN, 1, 0), &ml, None, &s, 1000, Fresh::No);
     assert_eq!(sh.meas.source, Source::CH2);
     assert_eq!(
         sh.meas.values[Kind::Max.index()],
@@ -285,7 +285,7 @@ fn freq_stats(values: &[Option<Value>]) -> Stats {
     for v in values {
         let mut all = [None; Kind::COUNT];
         all[Kind::Freq.index()] = *v;
-        stats.push(&all);
+        stats.push(&all, true);
     }
     stats
 }
@@ -295,7 +295,13 @@ fn trend_follows_the_lowest_chosen_kind_and_its_range() {
     let mut tr = settings(1 << 11 | 1 << 2 | 1, 0, 0);
     tr.set_trend(true);
     let mut h = trend_hold();
-    trend(&mut h, &freq_stats(&[Some(Value::MilliHz(1_499_500))]), &tr, &setup(true, true), true);
+    trend(
+        &mut h,
+        &freq_stats(&[Some(Value::MilliHz(1_499_500))]),
+        &tr,
+        &setup(true, true),
+        Fresh::All,
+    );
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
         [1500],
@@ -306,7 +312,7 @@ fn trend_follows_the_lowest_chosen_kind_and_its_range() {
         &freq_stats(&[Some(Value::MilliHz(1_499_500)), Some(Value::MilliHz(3_000_000))]),
         &tr,
         &setup(true, true),
-        true,
+        Fresh::All,
     );
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
@@ -318,7 +324,7 @@ fn trend_follows_the_lowest_chosen_kind_and_its_range() {
         &freq_stats(&[Some(Value::MilliHz(1_499_500)), Some(Value::MilliHz(3_000_000))]),
         &tr,
         &setup(true, true),
-        false,
+        Fresh::No,
     );
     assert_eq!(h.trend_points().count(), 2, "no fresh run: no point");
 }
@@ -328,16 +334,16 @@ fn trend_restart_range_and_gating() {
     let mut tr = settings(1, 0, 0);
     let mut h = trend_hold();
     let one = freq_stats(&[Some(Value::MilliHz(2_000_000))]);
-    trend(&mut h, &one, &tr, &setup(true, true), true);
+    trend(&mut h, &one, &tr, &setup(true, true), Fresh::All);
     assert_eq!(h.trend_points().count(), 0, "Trend off: untouched");
     tr.set_trend(true);
-    trend(&mut h, &one, &tr, &setup(true, true), true);
+    trend(&mut h, &one, &tr, &setup(true, true), Fresh::All);
     trend(
         &mut h,
         &freq_stats(&[Some(Value::MilliHz(2_000_000)), None]),
         &tr,
         &setup(true, true),
-        true,
+        Fresh::All,
     );
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
@@ -348,8 +354,8 @@ fn trend_restart_range_and_gating() {
     reset.clear();
     let mut all = [None; Kind::COUNT];
     all[Kind::Freq.index()] = Some(Value::MilliHz(5_000_000));
-    reset.push(&all);
-    trend(&mut h, &reset, &tr, &setup(true, true), true);
+    reset.push(&all, true);
+    trend(&mut h, &reset, &tr, &setup(true, true), Fresh::All);
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
         [5000],
@@ -357,7 +363,7 @@ fn trend_restart_range_and_gating() {
     );
     let mut off = trend_hold();
     off.set_trend_owner(false);
-    trend(&mut off, &one, &tr, &setup(true, true), true);
+    trend(&mut off, &one, &tr, &setup(true, true), Fresh::All);
     assert_eq!(off.trend_points().count(), 0, "not the Trend owner");
     let mut none = settings(0, 0, 0);
     none.set_trend(true);
@@ -367,7 +373,7 @@ fn trend_restart_range_and_gating() {
         lane.iter().any(|s| *s != EMPTY)
     };
     assert!(drawn(&h), "a range from the statistics: the trace is drawn");
-    trend(&mut h, &reset, &none, &setup(true, true), true);
+    trend(&mut h, &reset, &none, &setup(true, true), Fresh::All);
     assert_eq!(h.trend_points().count(), 1, "nothing chosen: no push (the range is cleared)");
     assert_eq!(h.trend_points().collect::<std::vec::Vec<_>>(), [5000], "the point stays");
     assert!(!drawn(&h), "no range: nothing drawn");
@@ -389,7 +395,7 @@ fn a_chosen_kind_without_points_shows_an_empty_lane() {
     let freq = freq_stats(&[Some(Value::MilliHz(2_000_000)), None]);
     assert!(freq.kind(Kind::Freq.index()).min().is_some());
     assert!(freq.kind(Kind::Freq.index()).cur().is_none());
-    trend(&mut h, &freq, &tr, &setup(true, true), true);
+    trend(&mut h, &freq, &tr, &setup(true, true), Fresh::All);
     assert!(!trend_drawn(&h), "the points of kind 5 are not drawn on the scale of Freq");
 }
 
@@ -401,17 +407,17 @@ fn a_statistics_reset_empties_the_ring_whatever_is_chosen() {
     none.set_trend(true);
     let mut h = trend_hold();
     let mut stats = freq_stats(&[Some(Value::MilliHz(1_000_000)), Some(Value::MilliHz(2_000_000))]);
-    trend(&mut h, &stats, &tr, &setup(true, true), true);
+    trend(&mut h, &stats, &tr, &setup(true, true), Fresh::All);
     assert_eq!(h.trend_points().count(), 1);
-    trend(&mut h, &stats, &none, &setup(true, true), true);
+    trend(&mut h, &stats, &none, &setup(true, true), Fresh::All);
     // Setup / Source change: reset while no kind is chosen, two runs before a kind is chosen again
     stats.clear();
     for hz in [3_000_000, 4_000_000] {
         let mut all = [None; Kind::COUNT];
         all[Kind::Freq.index()] = Some(Value::MilliHz(hz));
-        stats.push(&all);
+        stats.push(&all, true);
     }
-    trend(&mut h, &stats, &tr, &setup(true, true), true);
+    trend(&mut h, &stats, &tr, &setup(true, true), Fresh::All);
     assert_eq!(
         h.trend_points().collect::<std::vec::Vec<_>>(),
         [4000],
@@ -546,11 +552,11 @@ fn a_probe_change_restarts_the_math_values() {
     let mut user = settings(MAX, 2, 3);
     let mut shown = shown();
     let max = |r: &ReadoutShown| r.meas().of(Source::Math).and_then(|v| v[Kind::Max.index()]);
-    shown.readout(&user, &[None, None], Some(&t), &s, 500, true);
+    shown.readout(&user, &[None, None], Some(&t), &s, 500, Fresh::All);
     assert!(matches!(max(&shown), Some(Value::Product(_))));
     assert_eq!(shown.stats().kind(Kind::Max.index()).count, 1);
     user.set(Setting::Ch2Probe, 5);
-    shown.readout(&user, &[None, None], Some(&t), &s, 600, false);
+    shown.readout(&user, &[None, None], Some(&t), &s, 600, Fresh::No);
     assert_eq!(max(&shown), None, "V^2 values are no W");
     assert_eq!(shown.stats().kind(Kind::Max.index()).count, 0);
 }
@@ -572,13 +578,13 @@ fn a_probe_change_restarts_the_gain_statistics() {
     let gain = mask(&[Kind::Gain]);
     let mut st = settings(gain, 0, 0);
     let mut sh = shown();
-    sh.readout(&st, &ml, None, &s, 0, true);
-    sh.readout(&st, &ml, None, &s, 500, true);
+    sh.readout(&st, &ml, None, &s, 0, Fresh::All);
+    sh.readout(&st, &ml, None, &s, 500, Fresh::All);
     let k = Kind::Gain.index();
     let (before, count) = (sh.stats.kind(k).cur(), sh.stats.kind(k).count);
     assert_eq!(count, 2);
     st.set(Setting::Ch2Probe, 1 - st.get(Setting::Ch2Probe));
-    sh.readout(&st, &ml, None, &s, 1000, true);
+    sh.readout(&st, &ml, None, &s, 1000, Fresh::All);
     let after = sh.stats.kind(k);
     assert_ne!(after.cur(), before, "the probe factor is in the Gain value");
     assert_eq!(after.count, 1, "the old factor's values are gone");
@@ -594,13 +600,122 @@ fn a_probe_change_restarts_the_math_source_statistics() {
     let (s, t) = (setup(true, true), math_take(10));
     let mut st = settings(MAX, 2, 1);
     let mut sh = shown();
-    sh.readout(&st, &[None, None], Some(&t), &s, 0, true);
-    sh.readout(&st, &[None, None], Some(&t), &s, 500, true);
+    sh.readout(&st, &[None, None], Some(&t), &s, 0, Fresh::All);
+    sh.readout(&st, &[None, None], Some(&t), &s, 500, Fresh::All);
     let k = Kind::Max.index();
     assert_eq!(sh.stats.kind(k).count, 2);
     st.set(Setting::Ch1Probe, 1 - st.get(Setting::Ch1Probe));
-    sh.readout(&st, &[None, None], Some(&t), &s, 1000, true);
+    sh.readout(&st, &[None, None], Some(&t), &s, 1000, Fresh::All);
     let after = sh.stats.kind(k);
     assert_eq!(after.count, 1, "the old factor's values are gone");
     assert_eq!((after.min(), after.max()), (after.cur(), after.cur()));
+}
+
+/// CH1 a voltage and CH2 a current (probe option 5), Math AxB, both channels with 10 periods.
+fn power_inputs() -> (UserSettings, Setup, [Option<Update>; 2], RunMeas) {
+    let timing = scope_core::meas_stream::TimingResult {
+        rising: 11,
+        last_rise: 10 * 100 * 256,
+        ..Default::default()
+    };
+    let channel = || {
+        let u = Update::of(Some(levels(1000)), Some(timing), None, StatsRaw::default())?;
+        Some(Update { math_mean: Some(10_000), ..u })
+    };
+    let mut s = settings(mask(&[Kind::Apparent, Kind::PowerFactor]), 2, 3);
+    s.set(Setting::Ch2Probe, 5);
+    (s, setup(true, true), [channel(), channel()], math_take(1000))
+}
+const POWER: [usize; 2] = [Kind::Apparent.index(), Kind::PowerFactor.index()];
+
+/// Both power kinds have a value with Source Math, AxB and one voltage and one current probe, and
+/// none at another Source, Math choice or probe pair.
+#[test]
+fn power_kinds_need_the_product_of_a_voltage_and_a_current() {
+    let (good, st, ml, t) = power_inputs();
+    let read = |s: &UserSettings| {
+        let mut sh = shown();
+        sh.readout(s, &ml, Some(&t), &st, 500, Fresh::All);
+        POWER.map(|k| sh.meas.values[k].is_some())
+    };
+    assert_eq!(read(&good), [true; 2]);
+    let changed = |f: &dyn Fn(&mut UserSettings)| {
+        let mut s = good;
+        f(&mut s);
+        read(&s)
+    };
+    assert_eq!(changed(&|s| s.set(Setting::Ch2Probe, 0)), [false; 2], "two voltages");
+    assert_eq!(changed(&|s| s.set(Setting::Ch1Probe, 5)), [false; 2], "two currents");
+    assert_eq!(changed(&|s| s.set_math(1)), [false; 2], "a sum");
+    assert_eq!(changed(&|s| s.set_math(0)), [false; 2], "Math off");
+    assert_eq!(changed(&|s| s.set(Setting::MeasureSource, 0)), [false; 2], "Source CH1");
+}
+
+/// A change of a probe or of the Math choice starts the statistics of the power kinds over.
+#[test]
+fn a_probe_or_math_change_restarts_the_power_statistics() {
+    let (s, st, ml, t) = power_inputs();
+    let mut scaled = s;
+    scaled.set(Setting::Ch2Probe, 4);
+    let mut sum = s;
+    sum.set_math(1);
+    for (next, count) in [(scaled, 1), (sum, 0)] {
+        let mut sh = shown();
+        sh.readout(&s, &ml, Some(&t), &st, 0, Fresh::All);
+        sh.readout(&s, &ml, Some(&t), &st, 500, Fresh::All);
+        assert_eq!(POWER.map(|k| sh.stats.kind(k).count), [2; 2]);
+        sh.readout(&next, &ml, Some(&t), &st, 1000, Fresh::All);
+        assert_eq!(POWER.map(|k| sh.stats.kind(k).count), [count; 2]);
+    }
+}
+
+/// The Trend of the apparent power counts in milli-codes of the product, that of the power factor
+/// in 1/1000: neither saturates.
+#[test]
+fn trend_draws_the_power_kinds() {
+    let (s, st, ml, t) = power_inputs();
+    for kind in [Kind::Apparent, Kind::PowerFactor] {
+        let mut s = s;
+        s.set_measures(mask(&[kind]));
+        s.set_trend(true);
+        let (mut sh, mut h) = (shown(), trend_hold());
+        sh.readout(&s, &ml, Some(&t), &st, 500, Fresh::All);
+        trend(&mut h, sh.stats(), &s, &st, Fresh::All);
+        let points = h.trend_points().collect::<std::vec::Vec<_>>();
+        assert!(matches!(points[..], [1..=1_648_000]), "{kind:?}: {points:?}");
+    }
+}
+
+/// The signal changes between two runs that measure the channels: until the next of these the shown
+/// power values, their statistics and the Trend stay, while the Math kinds count every run.
+#[test]
+fn power_kinds_count_only_runs_of_all_three_results() {
+    let (mut s, st, ml, t) = power_inputs();
+    let with_mean = |mean| ml.map(|u| u.map(|u| Update { math_mean: Some(mean), ..u }));
+    let ml = with_mean(3_000);
+    s.set_measures(mask(&[Kind::Apparent, Kind::PowerFactor, Kind::Mean]));
+    let mut pf = s;
+    pf.set_measures(mask(&[Kind::PowerFactor]));
+    pf.set_trend(true);
+    let (mut sh, mut h) = (shown(), trend_hold());
+    let mut tick = |ml: &[Option<Update>; 2], t: &RunMeas, ms, fresh| {
+        sh.readout(&s, ml, Some(t), &st, ms, fresh);
+        trend(&mut h, sh.stats(), &pf, &st, fresh);
+        let k = POWER.map(|k| *sh.stats().kind(k));
+        let mean = sh.stats().kind(Kind::Mean.index()).count;
+        (POWER.map(|k| sh.meas.values[k]), k, mean, h.trend_points().count())
+    };
+    let first = tick(&ml, &t, 500, Fresh::All);
+    // the Math stream has another mean already
+    let later = RunMeas { levels: t.levels.map(|l| SignalLevels { sum: l.sum / 4, ..l }), ..t };
+    let between = tick(&ml, &later, 1000, Fresh::Source);
+    assert_eq!((between.0, between.1, between.3), (first.0, first.1, first.3));
+    assert_eq!((first.2, between.2), (1, 2));
+    let whole = tick(&with_mean(750), &later, 1500, Fresh::All);
+    let value = |v: Option<Value>| scope_core::measure::raw(v.unwrap());
+    let (old, new) = (value(first.0[1]), value(whole.0[1]));
+    assert!((old - 4 * new).abs() <= 4, "{old} {new}");
+    let k = whole.1[1];
+    assert_eq!((k.count, k.min(), k.max()), (2, Some(new), Some(old)));
+    assert_eq!(whole.3, first.3 + 1);
 }

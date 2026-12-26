@@ -36,7 +36,7 @@ pub(crate) const STAT_SLOT_W: i32 = 77;
 #[derive(Clone, Copy, Debug)]
 pub struct MeasureView<'a> {
     /// Chosen types, bit k = Kind::ALL[k]; 0 = readout off.
-    pub mask: u16,
+    pub mask: u32,
     /// Math is green, tagged "Math" at the right.
     pub ch: Source,
     /// The source's last values per type (None = '-': no edges / no complete interval / channel
@@ -108,6 +108,14 @@ pub(crate) fn put_value(t: &mut Text24, v: Option<Value>, unit: LevelUnit) {
             let _ = fixed(t, m * 100, 1, "%");
             return;
         }
+        Some(Value::PowerFactor(m)) => {
+            let _ = fixed(t, m, 2, "");
+            return;
+        }
+        Some(Value::NanoVa(n)) => {
+            let _ = chrome3(t, n, -9, "VA");
+            return;
+        }
         Some(Value::SignedPs(p)) => (p, -12, "s"),
         Some(Value::Uv(u)) if let LevelUnit::Probe(p) = unit => {
             (u.saturating_mul(i64::from(p.factor())), -6, unit.text())
@@ -138,6 +146,21 @@ mod amp_tests {
         put_value(&mut t, Some(Value::Permille(1000)), LevelUnit::Probe(Probe::X10));
         assert_eq!(t.as_str(), "100.0%");
         assert_eq!(as_value(15, 750, LevelUnit::Probe(Probe::X1)), Value::Permille(750));
+    }
+
+    /// Apparent power reads in VA, the power factor as a plain ratio with two decimals.
+    #[test]
+    fn power_kinds_read_in_va_and_as_a_ratio() {
+        let text = |kind: Kind, raw| {
+            let mut t = Text24::new();
+            put_value(&mut t, Some(as_value(kind.index(), raw, LevelUnit::Watt)), LevelUnit::Watt);
+            t
+        };
+        assert_eq!(text(Kind::Apparent, 2_000_000_000).as_str(), "2.00VA");
+        assert_eq!(text(Kind::Apparent, 1_500_000).as_str(), "1.50mVA");
+        assert_eq!(text(Kind::PowerFactor, 984).as_str(), "0.98");
+        assert_eq!(text(Kind::PowerFactor, -1000).as_str(), "-1.00");
+        assert_eq!(text(Kind::PowerFactor, -4).as_str(), "0.00");
     }
 
     /// Every level kind of AxB reads in the unit of the two probes and fits its Stats cell at the
@@ -240,6 +263,8 @@ fn as_value(k: usize, x: i64, unit: LevelUnit) -> Value {
         Kind::Phase => Value::MilliDeg(x),
         Kind::Delay => Value::SignedPs(x),
         Kind::Duty => Value::Permille(x),
+        Kind::Apparent => Value::NanoVa(x),
+        Kind::PowerFactor => Value::PowerFactor(x),
         Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => match unit {
             LevelUnit::Probe(_) => Value::Uv(x),
             _ => Value::Product(x),
@@ -323,7 +348,7 @@ const TREND_TOP: i32 = 33;
 #[inline(never)]
 pub fn draw_trend_labels(
     f: &mut Frame,
-    mask: u16,
+    mask: u32,
     st: &scope_core::measure::Stats,
     unit: LevelUnit,
     work: impl BandWork,
@@ -510,6 +535,8 @@ mod tests {
                 Value::MilliDb(_) => Value::MilliDb(-99_990),
                 Value::MilliDeg(_) => Value::MilliDeg(-180_000),
                 Value::Permille(_) => Value::Permille(1000),
+                Value::NanoVa(_) => Value::NanoVa(999_000_000_000_000_000),
+                Value::PowerFactor(_) => Value::PowerFactor(-1000),
                 Value::SignedPs(_) => Value::SignedPs(-999_900_000_000),
                 Value::Product(_) => unreachable!("the unit is a probe's"),
             };
@@ -523,6 +550,8 @@ mod tests {
                     "-99.99dB",
                     "-180.0\u{b0}",
                     "-999.9ms",
+                    "999MVA",
+                    "-1.00",
                     "100.0%"
                 ]
                 .contains(&value),
@@ -590,13 +619,13 @@ mod tests {
             for (k, slot) in vals.iter_mut().enumerate() {
                 *slot = Some(Value::Uv(100_000 * (i + 1) * (k as i64 + 1)));
             }
-            st.push(&vals);
+            st.push(&vals, true);
         }
         st.latch_shown();
         let empty = scope_core::measure::Stats::new();
         let mut cases = 0;
         for (mask, name) in
-            [(1u16 << 0, "1 type"), (0b11_1111, "6 types"), (1 << 3 | 1 << 8, "2 types")]
+            [(1u32 << 0, "1 type"), (0b11_1111, "6 types"), (1 << 3 | 1 << 8, "2 types")]
         {
             for ch in [Source::CH1, Source::CH2, Source::Math] {
                 for bottom in [208, 200, 218] {
@@ -628,7 +657,7 @@ mod tests {
         let mut st = scope_core::measure::Stats::new();
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
-        st.push(&a);
+        st.push(&a, true);
         let view = MeasureView {
             mask: 0b11_1111,
             ch: Source::CH1,
@@ -691,7 +720,7 @@ mod tests {
         let mut st = scope_core::measure::Stats::new();
         let mut a = [None; Kind::COUNT];
         a[0] = Some(Value::MilliHz(1_000_000));
-        st.push(&a);
+        st.push(&a, true);
         let view = MeasureView {
             mask: 0b11_1111,
             ch: Source::CH1,
@@ -825,7 +854,7 @@ mod tests {
         let mut all = [None; Kind::COUNT];
         for uv in [200_000, 1_000_000, -300_000] {
             all[5] = Some(Value::Uv(uv));
-            st.push(&all);
+            st.push(&all, true);
         }
         let (hi, lo) = trend_labels(5, &st, LevelUnit::Probe(Probe::X10)).unwrap();
         assert_eq!((hi.as_str(), lo.as_str()), ("Mx:10.00V", "Mn:-3.000V"));
@@ -866,7 +895,7 @@ mod tests {
         let mut st = scope_core::measure::Stats::new();
         for i in 0..4 {
             vals[0] = Some(Value::Uv(100_000 * i));
-            st.push(&vals);
+            st.push(&vals, true);
         }
         let mask = 1 << 0 | 1 << 3 | 1 << 5;
         let v = MeasureView {

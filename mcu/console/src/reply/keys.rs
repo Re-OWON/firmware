@@ -239,7 +239,7 @@ pub struct SetupOverlay<'a> {
     /// `UserSettings::show` (0 Off, 1 On, 2 Stats, 3 All) and `measures` (chosen types, bit k =
     /// type k) and the measure source.
     pub show: u8,
-    pub measures: u16,
+    pub measures: u32,
     pub measure_source: u8,
     /// The Counter menu value is On.
     pub counter: bool,

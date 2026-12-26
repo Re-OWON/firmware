@@ -55,7 +55,7 @@ struct PanelView {
 struct ListView {
     slot: u8,
     at: u8,
-    measures: u16,
+    measures: u32,
 }
 
 /// The peek list: the Choice / Field slot, its entries (the item's options; FileNumber: the file

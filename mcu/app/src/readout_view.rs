@@ -6,7 +6,7 @@ use scope_core::channel::ChannelId;
 use scope_core::{
     fe::Channel,
     hold::{Hold, MaskCounts, trend_scaled},
-    measure::{self, Kind, Source, Stats, StatsRaw, Update},
+    measure::{self, Kind, LevelUnit, Source, Stats, StatsRaw, Update, Value},
     setup::Setup,
 };
 use ui::menu::UserSettings;
@@ -89,7 +89,19 @@ pub struct ReadoutShown {
     stats: Stats,
     /// Kinds (bit = `Kind::index`) a running data log writes; they are refreshed whether shown or
     /// not (0 = no log).
-    log_mask: u16,
+    log_mask: u32,
+}
+
+/// What the measure tick brings to the statistics and the Trend.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Debug)]
+pub enum Fresh {
+    /// No new result of the Measure Source.
+    No,
+    /// A new result of the Source beside older ones of the channels: nothing new for the power
+    /// kinds, which need all three of one run.
+    Source,
+    /// New results for every kind.
+    All,
 }
 
 /// The new value is the shown one; true = it differs from the last (the caller redraws).
@@ -172,7 +184,7 @@ impl ReadoutShown {
 
     /// The kinds a running data log writes (0 = no log).
     #[inline]
-    pub fn set_log_mask(&mut self, kinds: u16) {
+    pub fn set_log_mask(&mut self, kinds: u32) {
         self.log_mask = kinds;
     }
 
@@ -200,7 +212,7 @@ impl ReadoutShown {
         math_take: Option<&RunMeas>,
         setup: &Setup,
         ms: u32,
-        fresh: bool,
+        fresh: Fresh,
     ) {
         let src = s.measure_source();
         let probe = ChannelId::each(|c| s.probe(c));
@@ -210,18 +222,19 @@ impl ReadoutShown {
             self.meas.values = [None; Kind::COUNT];
         }
         self.stats.track(setup, src, math.map_or(0, |m| m.0), probe);
-        let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
         // Gain / Phase / Delay: CH2 against CH1 whichever channel is the Source; a Math source has
         // none (its statistics count the measurements of the Math stream)
-        let value = |kind: Kind| match (kind.is_pair(), src) {
-            (true, Source::Math) => None,
-            (true, Source::Channel(_)) => measure::pair_value(meas_last, setup, probe, kind),
-            (false, _) => measure::source_value(src, u.as_ref(), setup, unit, kind),
+        let value = |kind: Kind| match src {
+            Source::Math => math_value(kind, s, setup, meas_last, u.as_ref()?),
+            Source::Channel(_) if kind.is_pair() => {
+                measure::pair_value(meas_last, setup, probe, kind)
+            }
+            Source::Channel(ch) => measure::value(u.as_ref()?, setup, ch, kind),
         };
-        let fresh_values = fresh.then(|| Kind::ALL.map(value));
+        let fresh_values = (fresh != Fresh::No).then(|| Kind::ALL.map(value));
         if let Some(values) = &fresh_values {
-            self.stats.push(values);
+            self.stats.push(values, fresh == Fresh::All);
         }
         let shown = s.measures_shown();
         let keep = shown | self.log_mask;
@@ -268,11 +281,31 @@ pub(crate) fn source_update(
         .and_then(|t| Update::of(t.levels, t.timing, t.run_mean, Default::default()))
 }
 
+/// The value of `kind` with Measure Source Math (`math` = its `source_update`), the one way for the
+/// readout and SCPI. The power kinds need one voltage and one current probe: other products have no
+/// apparent power.
+pub(crate) fn math_value(
+    kind: Kind,
+    s: &UserSettings,
+    setup: &Setup,
+    meas_last: &[Option<Update>; 2],
+    math: &Update,
+) -> Option<Value> {
+    let unit = s.math_unit(setup)?;
+    if !kind.is_power() {
+        measure::math_value(math, setup, unit, kind)
+    } else if s.math_level_unit() == LevelUnit::Watt {
+        measure::power_value(meas_last, setup, unit, kind)
+    } else {
+        None
+    }
+}
+
 /// The Trend lane follows the statistics of the lowest chosen kind: a fresh value is pushed (a
 /// reset of the statistics empties the ring first) and the trace's range = the statistics' min /
 /// max (None = nothing chosen / no value).
 #[inline(never)]
-pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, setup: &Setup, fresh: bool) {
+pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, setup: &Setup, fresh: Fresh) {
     // before every return: a reset empties the ring even while no kind is chosen or Trend is off
     hold.trend_follow_resets(stats.resets());
     if !s.trend() || !hold.trend_owner() {
@@ -285,8 +318,10 @@ pub fn trend(hold: &mut Hold, stats: &Stats, s: &UserSettings, setup: &Setup, fr
     let kind = chosen.trailing_zeros() as usize;
     let k = stats.kind(kind);
     let unit = s.math_unit(setup).filter(|_| s.measure_source() == Source::Math);
-    let scaled = |raw| trend_scaled(Kind::ALL[kind.min(Kind::COUNT - 1)], raw, unit);
-    if let (true, Some(cur)) = (fresh, k.cur()) {
+    let of_kind = Kind::ALL[kind.min(Kind::COUNT - 1)];
+    let scaled = |raw| trend_scaled(of_kind, raw, unit);
+    let new = fresh > if of_kind.is_power() { Fresh::Source } else { Fresh::No };
+    if let (true, Some(cur)) = (new, k.cur()) {
         hold.trend_push(kind as u8, scaled(cur), false);
     }
     // the ring's points are of its own kind: a chosen kind without points (no value yet since the
