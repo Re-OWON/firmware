@@ -4,9 +4,12 @@
 # and the compiler does not hold its allowlist. Each prints "CHECK n <name>: PASS|FAIL (<violations>)" and up to $LIST (default 8) violating lines;
 # exit 1 if any check fails, 2 on an unknown argument. Usage: toolchain/check/mcu_arch.sh [-a] [--no-elf]   (-a lists every violation;
 # --no-elf leaves out check 6, the quick gate uses it)
-#   2 `gd32f3|cortex_m` only inside mcu/fw and mcu/drivers (other crates' src and Cargo.toml)
+#   2 `gd32f3|cortex_m` (a manifest: `cortex-m`, not in a comment) only inside mcu/fw and
+#     mcu/drivers (other crates' src and Cargo.toml)
 #   3 forbidden Cargo edges in mcu/*/Cargo.toml: fpga-model outside [dev-dependencies] (also [target.<cfg>.dev-dependencies]) / the optional `span-port-model`
-#     feature (the crate edges between mcu/ crates are held by the quick gate)
+#     feature; also refused: a dependency line that enables `span-port-model` outside
+#     [dev-dependencies], a [features] line that names it except its own definition (crate edges:
+#     the quick gate)
 #   4 no `<file>.rs:<line>` reference in a comment (line numbers rot)
 #   5 every `static` item in fw carries a one-line reason: ISR-shared | debugger-read | buffer >= 1 KB | taken-flag | static-lifetime (a value a `&'static` borrow needs),
 #     in a comment on the same line or in the comment / attribute block directly above it
@@ -38,7 +41,7 @@ trap 'rm -rf -- "$T"' EXIT
 #    the target-only modules of the own bootloader (main.rs compiles these for target_os = "none"
 #    only; its logic modules crc, layout, package, update stay checked)
 : > $V
-{ SRC | grep -vE "^$MCU/(fw|drivers)/"; find "$MCU" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*" -not -path "$MCU/drivers/*"; } | grep -vE "^$MCU/boot/(Cargo.toml|src/(chip|installer|rescue|run|start)\.rs)$" | sort | xargs grep -nE 'gd32f3|cortex_m' 2>/dev/null | sed "s|^$ROOT/||" > $V
+{ SRC | grep -vE "^$MCU/(fw|drivers)/"; find "$MCU" -name Cargo.toml -not -path '*/target/*' -not -path "$MCU/fw/*" -not -path "$MCU/drivers/*"; } | grep -vE "^$MCU/boot/(Cargo.toml|src/(chip|installer|rescue|run|start)\.rs)$" | sort | xargs grep -nE 'gd32f3|cortex_m|^[^#/]*cortex-m' 2>/dev/null | sed "s|^$ROOT/||" > $V
 report 2 "gd32f3|cortex_m outside mcu/fw, mcu/drivers and the chip modules of mcu/boot" $V
 
 # 3: forbidden Cargo edges. Per mcu/*/Cargo.toml (the manifests are the edges the compiler follows):
@@ -63,8 +66,10 @@ for tf in "$MCU"/*/Cargo.toml; do
     sec ~ /dependencies\]$/ && sec !~ /^\[(target\..*\.)?dev-dependencies\]$/ {          # normal / build / target dependencies
       if ($0 ~ /^[ \t]*fpga-model[ \t]*[=.]/ && C != "fpga-model" && $0 !~ /optional[ \t]*=[ \t]*true/)
         print F ":" NR ": fpga-model outside [dev-dependencies] (" sec "): " $0
+      if ($0 ~ /span-port-model/)       # the feature pulls fpga-model into the normal build
+        print F ":" NR ": span-port-model enabled outside [dev-dependencies] (" sec "): " $0
     }
-    sec == "[features]" && $0 ~ /fpga-model/ && $0 !~ /^[ \t]*span-port-model[ \t]*=/ {
+    sec == "[features]" && $0 ~ /fpga-model|span-port-model/ && $0 !~ /^[ \t]*span-port-model[ \t]*=/ {
       print F ":" NR ": fpga-model reachable from a feature other than span-port-model: " $0 }
     END { flush() }' "$tf" >> $V
 done

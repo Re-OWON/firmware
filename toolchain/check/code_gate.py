@@ -20,7 +20,7 @@ import tomllib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.environ.get('CODE_GATE_ROOT') or os.path.join(HERE, '..', '..'))
-SKIP_DIRS = {'target', 'vendor', 'work', 'build', '__pycache__', '.git', 'node_modules'}
+SKIP_DIRS = {'target', 'vendor', '__pycache__', '.git', 'node_modules'}
 # S8 of the page: limits of a function, a parameter list, a file; WIDE_MAX = script line columns
 FN_MAX, PARAMS_MAX, FILE_MAX, WIDE_MAX = 100, 7, 800, 160
 SLACK = {'fnlines': 10, 'params': 0, 'filelines': 50, 'wide': 0, 'allow': 0}
@@ -102,37 +102,33 @@ def text_of(rel):
 
 
 # ---- Rust text: masking, braces, functions ----
-RS_TOKEN = re.compile(r'//[^\n]*|/\*|(?<![\w])b?r(#*)"|b?"(?:\\.|[^"\\])*"|\'(?:\\[^\']*|[^\\\'\n])\'', re.S)
+RS_TOKEN = re.compile(r'//[^\n]*|/\*|(?<![\w])b?r(#*)"|b?"(?:\\.|[^"\\])*"|\'(?:\\(?:x[0-9a-fA-F]{2}|u\{[^}]*\}|[^\n])|[^\\\'\n])\'', re.S)
 
 
-def blank(s):
-    return re.sub(r'[^\n]', ' ', s)
+def rust_tokens(text):
+    """(start, end, text) of every comment, string and character literal of TEXT, in order (a block comment nests)."""
+    pos = 0
+    while m := RS_TOKEN.search(text, pos):
+        end = m.end()
+        if m.group(0) == '/*':
+            depth = 1
+            while depth and (step := re.compile(r'/\*|\*/').search(text, end)):
+                depth, end = depth + (1 if step.group(0) == '/*' else -1), step.end()
+            end = end if depth == 0 else len(text)
+        elif m.group(1) is not None:       # raw string: closed by a quote and its #s
+            close = text.find('"' + m.group(1), end)
+            end = len(text) if close < 0 else close + 1 + len(m.group(1))
+        yield m.start(), end, text[m.start():end]
+        pos = end
 
 
 def mask_rust(text):
     """TEXT with comments, strings and character literals replaced by spaces (newlines and length kept)."""
     out, pos = [], 0
-    while True:
-        m = RS_TOKEN.search(text, pos)
-        if not m:
-            out.append(text[pos:])
-            return ''.join(out)
-        out.append(text[pos:m.start()])
-        end = m.end()
-        if m.group(0) == '/*':
-            depth, end = 1, m.end()
-            while depth and end < len(text):
-                step = re.compile(r'/\*|\*/').search(text, end)
-                if not step:
-                    end = len(text)
-                    break
-                depth += 1 if step.group(0) == '/*' else -1
-                end = step.end()
-        elif m.group(1) is not None:       # raw string: closed by a quote and its #s
-            close = text.find('"' + m.group(1), m.end())
-            end = len(text) if close < 0 else close + 1 + len(m.group(1))
-        out.append(blank(text[m.start():end]))
+    for start, end, token in rust_tokens(text):
+        out += [text[pos:start], re.sub(r'[^\n]', ' ', token)]
         pos = end
+    return ''.join(out) + text[pos:]
 
 
 def brace_map(masked):
@@ -358,6 +354,7 @@ def check_sizes():
 
 
 def check_edges():
+    rel_files(['mcu'], ())      # no mcu/ folder: GateError
     listed = {tuple(r[:3]) for r in read_rows('crate_edges.tsv')}
     return [f'mcu/{a}/Cargo.toml: edge {a} -> {b} ({k}) is not in toolchain/check/crate_edges.tsv' for a, b, k in sorted(crate_edges() - listed)]
 
@@ -413,7 +410,8 @@ def attributes_of(text, m):
 
 
 # a file named by source: path attribute (also in cfg_attr), include!, include_str!, include_bytes!
-PATH_USES = re.compile(r'#\[[^\]]*?\bpath\s*=\s*"([^"]+)"|\binclude(?:_str|_bytes)?!\s*\(\s*"([^"]+)"')
+PATH_USES = re.compile(r'#\[[^\]]*?\bpath\s*=\s*"([^"]+)"|\binclude(?:_str|_bytes)?!\s*\(\s*(?:"([^"]+)"'
+                       r'|concat!\s*\(\s*env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*,\s*"([^"]+)")')
 
 
 def check_paths():
@@ -429,7 +427,8 @@ def check_paths():
             if mask[m.start():m.start() + 6].strip() == '':
                 continue                                # inside a comment
             crate = '/'.join(rel.split('/')[:2]) + '/'
-            target = os.path.normpath(os.path.join(os.path.dirname(rel), m.group(1) or m.group(2)))
+            base = crate if m.group(3) else os.path.dirname(rel)    # CARGO_MANIFEST_DIR: the crate
+            target = os.path.normpath(os.path.join(base, (m.group(3) or m.group(1) or m.group(2)).lstrip('/')))
             near = attributes_of(text, m)
             in_test = any(a <= m.start() <= b for a, b in regions)
             if target.startswith(crate) or 'cfg(test)' in near or in_test:
@@ -442,10 +441,10 @@ def check_paths():
 def check_inputs():
     """The bootloader image reads project source only: in the crates it links (BOOT_INPUT_DIRS, tests apart) no
     `include_bytes!`, `.incbin`, `.include` or `#[path`, `include_str!` / `include!` only of the three listed inputs,
-    and no build script in drivers (it could bring in bytes this check does not see)."""
+    and no build script in a crate but boot (it could bring in bytes this check does not see)."""
     msgs = []
-    if os.path.exists(os.path.join(ROOT, 'mcu', 'drivers', 'build.rs')):
-        msgs.append('build.rs of mcu/drivers: a build script could bring in bytes this check does not see')
+    msgs += [f'build.rs of {d}: a build script could bring in bytes this check does not see' for d in map(os.path.dirname, BOOT_INPUT_DIRS)
+             if d != 'mcu/boot' and os.path.exists(os.path.join(ROOT, d, 'build.rs'))]
     for rel in rel_files(BOOT_INPUT_DIRS, ('.rs', '.S')):
         if is_test_file(rel):
             continue                                    # host tests are not in the image
@@ -537,6 +536,10 @@ def comment_lines(rel):
             m = RS_COMMENT.search(l)
             if m:
                 out.append((m.group(1), l))
+        # a block comment line that also has a `//` comment is counted once
+        for start, _, token in (t for t in rust_tokens(text) if t[2].startswith('/*')):
+            first = text.count('\n', 0, start)
+            out += [(part, lines[first + k]) for k, part in enumerate(token.split('\n')) if not RS_COMMENT.search(lines[first + k])]
     elif rel.endswith('.py'):
         try:
             for t in tokenize.generate_tokens(io.StringIO(text).readline):
@@ -702,7 +705,7 @@ def cargo_bin():
 def cargo_findings(cwd, args, env=None, command='clippy'):
     """`cargo COMMAND ARGS` in `cwd`: every `warning` / `error` line once, with a position (`file:line:col:`) or without (a
     manifest or a build message); a failed run without such a line gives its output."""
-    r = subprocess.run([cargo_bin(), command, *args, '--message-format', 'short'], capture_output=True, text=True, cwd=cwd,
+    r = subprocess.run([cargo_bin(), command, *args, '--message-format', 'short', '--color', 'never'], capture_output=True, text=True, cwd=cwd,
                        env=dict(os.environ, **(env or {})))
     found = sorted(set(l for l in r.stdout.splitlines() + r.stderr.splitlines()
                        if re.match(r'(?:\S+:\d+:\d+: )?(warning|error)\b', l) and not re.search(r'generated \d+ warnings?\b', l)))
