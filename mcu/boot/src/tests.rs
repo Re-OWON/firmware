@@ -939,6 +939,7 @@ fn boot_time_added_by_the_app_check_is_at_most_150_ms() {
 /// Files of src/ that `sources()` leaves out, each with its reason. Every other *.rs file is read.
 const NOT_IMAGE_SOURCES: &[(&str, &str)] = &[
     ("tests.rs", "test code, not in an image"),
+    ("tests_areas.rs", "test code, not in an image"),
     ("tests_garbage.rs", "test code, not in an image"),
     ("tests_install.rs", "test code, not in an image"),
     ("tests_rescue_usb.rs", "test code, not in an image"),
