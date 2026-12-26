@@ -230,7 +230,7 @@ fn field_value(m: &Menu, u: &UserSettings, fft: scope_core::fft::MenuOptions, it
         Field::Show => u.show(),
         Field::Math => u.math(),
         Field::MathCutoff => u.math_cutoff(),
-        Field::Invert(c) => u.invert(c.index()),
+        Field::Invert(c) => u.invert(c),
         Field::Hold => u.hold(),
         Field::OnFail => u8::from(u.on_fail_stop()),
         Field::Segments => m.seg_option(u),

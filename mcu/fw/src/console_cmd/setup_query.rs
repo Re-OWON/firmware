@@ -58,7 +58,7 @@ fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState)
         refs: core::array::from_fn(|k| shown.info(k)),
         missing: missing.as_ref().map(|(slot, why)| (*slot, *why)),
         mask: ui.readout.mask().is_some(),
-        invert: [st.invert(0), st.invert(1)],
+        invert: scope_core::channel::ChannelId::each(|c| st.invert(c)),
         hold: st.hold(),
         refresh: st.get(scope_core::user::Setting::Refresh),
         // The same predicates `pass::image::pass_overlay` uses (About beats the image panel)
@@ -75,7 +75,7 @@ fn setup2_reply(out: &mut Line, acq: &AcqState, ui: &UiState, files: &FileState)
         mask_counts: ui.readout.mask(),
         fft_peak: acq.take_run.fft_peak(),
         fft_lanes: acq.take_run.fft_lane_peaks(),
-        counter: (ui.readout.counter().ch, ui.readout.counter().milli_hz),
+        counter: (ui.readout.counter().ch.index(), ui.readout.counter().milli_hz),
     }));
 }
 
@@ -89,7 +89,7 @@ fn setup_reply(out: &mut Line, acq: &AcqState, ui: &UiState) {
     let more = reply::SetupMore {
         trig_ac: st.get(scope_core::user::Setting::TriggerCoupling) == 1,
         math: st.math(),
-        probe: [st.probe(0).factor(), st.probe(1).factor()],
+        probe: scope_core::channel::ChannelId::each(|c| st.probe(c).factor()),
         // The overlay state `ui::screen::draw` reads from the user settings, the decode job's
         // idle reason
         overlay: reply::SetupOverlay {

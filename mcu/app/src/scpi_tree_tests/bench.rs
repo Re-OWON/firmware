@@ -233,7 +233,7 @@ impl Bench {
                 continue;
             };
             self.suspensions += 1;
-            let codes = (self.fake_codes)(ch);
+            let codes = (self.fake_codes)(ch.index());
             let read = if matches!(self.fake, ScreenRead::Ready(_)) {
                 ScreenRead::Ready(&codes)
             } else {

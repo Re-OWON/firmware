@@ -8,6 +8,7 @@ use super::{
 use crate::controls::put_h_pos;
 use core::fmt::{self, Write};
 use scope_core::acq::{Sweep, TIMEBASES, tb_ns};
+use scope_core::channel::ChannelId;
 use scope_core::decode::job::window_part_of;
 use scope_core::fe::{POS_SPAN, PX_PER_DIV, RANGE_MAX, RANGE_MIN, vdiv_uv};
 use scope_core::setup::Setup;
@@ -20,7 +21,7 @@ use ui::menu::{SETTINGS, Setting};
 /// V or A: what the channel's probe measures.
 #[inline(never)]
 pub(super) fn probe_unit_query(
-    c: usize,
+    c: ChannelId,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
@@ -30,24 +31,24 @@ pub(super) fn probe_unit_query(
     Ok(())
 }
 
-fn probe_is_amp(i: &Remote, c: usize) -> bool {
-    i.menu()[[Setting::Ch1Probe, Setting::Ch2Probe][c & 1] as usize] >= user::PROBE_AMP_FIRST
+fn probe_is_amp(i: &Remote, c: ChannelId) -> bool {
+    i.menu()[[Setting::Ch1Probe, Setting::Ch2Probe][c.index()] as usize] >= user::PROBE_AMP_FIRST
 }
 
 /// The unit suffix of a value at the probe tip of channel `c`: A on a current probe, else V.
-fn tip_unit(i: &Remote, c: usize) -> &'static str {
+fn tip_unit(i: &Remote, c: ChannelId) -> &'static str {
     if probe_is_amp(i, c) { "A" } else { "V" }
 }
 
 /// V = a voltage probe (1X when the channel had a current probe), A = a current probe (1 V/A when
 /// it had a voltage probe); the scale is the PROBe option.
 #[inline(never)]
-pub(super) fn probe_unit_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+pub(super) fn probe_unit_set(c: ChannelId, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let amp = call.params.choice(&["V", "A"])? == 1;
     call.params.done()?;
     if amp != probe_is_amp(i, c) {
         i.set_menu(
-            [Setting::Ch1Probe, Setting::Ch2Probe][c & 1],
+            [Setting::Ch1Probe, Setting::Ch2Probe][c.index()],
             if amp { user::PROBE_FACTOR.len() as u8 - 1 } else { 0 },
         )?;
     }
@@ -56,7 +57,7 @@ pub(super) fn probe_unit_set(c: usize, i: &mut Remote, call: &mut Call) -> Resul
 
 #[inline(never)]
 pub(super) fn scale_query(
-    c: usize,
+    c: ChannelId,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
@@ -67,7 +68,7 @@ pub(super) fn scale_query(
 }
 
 #[inline(never)]
-pub(super) fn scale_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+pub(super) fn scale_set(c: ChannelId, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let volts = positive(call.params.scaled(&[tip_unit(i, c)])?)?;
     call.params.done()?;
     let probe = u64::from(i.probe(c).factor());
@@ -76,48 +77,50 @@ pub(super) fn scale_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(),
         -6,
         (RANGE_MIN as usize..=RANGE_MAX as usize).map(|r| (r, u64::from(vdiv_uv(r as u8)) * probe)),
     );
-    i.edit_user(|u| u.ch[c].range = r as u8)
+    i.edit_user(|u| u.ch[c.index()].range = r as u8)
 }
 
 #[inline(never)]
 pub(super) fn offset_query(
-    c: usize,
+    c: ChannelId,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
 ) -> Result<(), Error> {
     call.params.done()?;
-    fixed(out, i64::from(i.user().ch[c].pos), i64::from(PX_PER_DIV), 2)?;
+    fixed(out, i64::from(i.user().ch[c.index()].pos), i64::from(PX_PER_DIV), 2)?;
     Ok(())
 }
 
 /// Divisions; clamped to the position span as the arrows are.
 #[inline(never)]
-pub(super) fn offset_set(c: usize, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
+pub(super) fn offset_set(c: ChannelId, i: &mut Remote, call: &mut Call) -> Result<(), Error> {
     let div = call.params.number_unit("DIV")?;
     call.params.done()?;
     let px = Scale { num: PX_PER_DIV as u64, ..Scale::ONE };
-    i.edit_user(|u| u.ch[c].pos = div.ratio(px, POS_SPAN as u64) as i32)
+    i.edit_user(|u| u.ch[c.index()].pos = div.ratio(px, POS_SPAN as u64) as i32)
 }
 
-static PROBE_CHILDREN: [[Node<Instrument>; 1]; 2] =
-    [[item!("UNIT", TreeItem::ProbeUnit(0))], [item!("UNIT", TreeItem::ProbeUnit(1))]];
+static PROBE_CHILDREN: [[Node<Instrument>; 1]; 2] = [
+    [item!("UNIT", TreeItem::ProbeUnit(ChannelId::Ch1))],
+    [item!("UNIT", TreeItem::ProbeUnit(ChannelId::Ch2))],
+];
 
 pub(super) static CH1: [Node<Instrument>; 6] = [
     menu_flag!("DISPlay", Ch1Switch, ON_OFF),
     menu_node!("COUPling", Ch1Coupling, COUPLING),
     menu_flag!("BANDwidth", Ch1Bandwidth, OFF_ON),
     menu_node!("PROBe", Ch1Probe, PROBE, &PROBE_CHILDREN[0]),
-    item!("SCALe", TreeItem::Scale(0)),
-    item!("OFFSet", TreeItem::Offset(0)),
+    item!("SCALe", TreeItem::Scale(ChannelId::Ch1)),
+    item!("OFFSet", TreeItem::Offset(ChannelId::Ch1)),
 ];
 pub(super) static CH2: [Node<Instrument>; 6] = [
     menu_flag!("DISPlay", Ch2Switch, ON_OFF),
     menu_node!("COUPling", Ch2Coupling, COUPLING),
     menu_flag!("BANDwidth", Ch2Bandwidth, OFF_ON),
     menu_node!("PROBe", Ch2Probe, PROBE, &PROBE_CHILDREN[1]),
-    item!("SCALe", TreeItem::Scale(1)),
-    item!("OFFSet", TreeItem::Offset(1)),
+    item!("SCALe", TreeItem::Scale(ChannelId::Ch2)),
+    item!("OFFSet", TreeItem::Offset(ChannelId::Ch2)),
 ];
 
 // ---- horizontal / acquire ----
@@ -264,7 +267,7 @@ fn trig_status_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<
 
 /// The level of `setup` above its source's GND marker (DC) or running mean (AC) at the probe tip.
 pub(super) fn level_text(i: &Remote, setup: &Setup, out: &mut dyn Write) -> fmt::Result {
-    let c = setup.trig_channel().index();
+    let c = setup.trig_channel();
     let uv = i.tip_vdiv_uv_of(setup, c) as i64;
     // px x uV/div / PX_PER_DIV = px x uV x (100 / PX_PER_DIV) x 10^-2 (PX_PER_DIV divides 100).
     const PER_PX: i64 = 100 / PX_PER_DIV as i64;
@@ -280,9 +283,9 @@ fn level_q(i: &mut Remote, call: &mut Call, out: &mut Response) -> Result<(), Er
 
 /// Volts at the probe tip -> pixels (nearest); clamped to the level span as the arrows are.
 fn level_s(i: &mut Remote, call: &mut Call) -> Result<(), Error> {
-    let volts = call.params.scaled(&[tip_unit(i, i.user().trig_channel().index())])?;
+    let volts = call.params.scaled(&[tip_unit(i, i.user().trig_channel())])?;
     call.params.done()?;
-    let uv = i.tip_vdiv_uv(i.user().trig_channel().index());
+    let uv = i.tip_vdiv_uv(i.user().trig_channel());
     let px = Scale { num: PX_PER_DIV as u64, pow10: 6, den: uv };
     i.edit_user(|u| u.trig_level_px = volts.ratio(px, 1_000_000) as i32)
 }

@@ -3,6 +3,7 @@
 //! (pure measurement math) names no bus.
 use crate::Bus;
 use crate::regs;
+use scope_core::channel::ChannelId;
 use scope_core::measure::{CLOCK_HZ, StatsRaw};
 
 // Interface v3 stats rows of one channel (the register map, 0xF2-0xF5 CH1, 0xF6-0xF9 CH2): the
@@ -20,10 +21,10 @@ pub fn snap_stats<B: Bus>(bus: &mut B) {
 }
 
 /// Reciprocal-counter pair (events, ticks) of channel `ch` from the last snap_stats.
-pub fn read_stats<B: Bus>(bus: &mut B, ch: usize) -> StatsRaw {
+pub fn read_stats<B: Bus>(bus: &mut B, ch: ChannelId) -> StatsRaw {
     StatsRaw {
-        events: bus.read_wide(regs::EVENTS_CH[ch & 1]) as u32,
-        ticks: bus.read_wide(regs::TICKS_CH[ch & 1]) as u32,
+        events: bus.read_wide(regs::EVENTS_CH[ch.index()]) as u32,
+        ticks: bus.read_wide(regs::TICKS_CH[ch.index()]) as u32,
     }
 }
 
@@ -45,7 +46,7 @@ mod tests {
             (regs::addr::TICKS_LO_CH2, 0xFFFF),
         ]));
         snap_stats(&mut b);
-        let s = read_stats(&mut b, 1);
+        let s = read_stats(&mut b, ChannelId::Ch2);
         assert_eq!(b.log()[0], ('w', regs::addr::CMD_STATS_SNAP, 0), "snap before any stats read");
         let reads: Vec<u8> = b.log().iter().filter(|e| e.0 == 'r').map(|e| e.1).collect();
         assert_eq!(
@@ -67,7 +68,7 @@ mod tests {
             (regs::addr::TICKS_LO_CH1, 0x0009),
             (regs::addr::EVENTS_LO_CH2, 0x0042),
         ]));
-        let s = read_stats(&mut b, 0);
+        let s = read_stats(&mut b, ChannelId::Ch1);
         assert_eq!((s.events, s.ticks), (7, 9));
     }
 }

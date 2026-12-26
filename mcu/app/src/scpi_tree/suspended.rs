@@ -2,13 +2,14 @@
 //! goes on or answers -230.
 
 use scope_core::acq::READY_MAX_MS;
+use scope_core::channel::ChannelId;
 
 /// What a suspended query waits for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Need {
-    /// `:DATa:WAVe:SCReen:CHn?`: a fresh record of channel `ch` (0 or 1). Its deadline and end are
+    /// `:DATa:WAVe:SCReen:CHn?`: a fresh record of channel `ch`. Its deadline and end are
     /// the read-out's (fpgamap `ScreenWait`); the resumed query gets it as `ScreenRead`.
-    Record { ch: usize },
+    Record { ch: ChannelId },
     /// `:DECode:DATA?`: the decode job holds this list page; `list` = the event list is on, so its
     /// table moves to the page.
     Page { page: u8, list: bool },

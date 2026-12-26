@@ -289,9 +289,9 @@ impl ScopeState {
         // the unit's shown state (no REF words are drawn here)
         self.refs = RefShown::reported(r.refs, r.missing);
         self.mask = r.mask;
-        for (c, invert) in r.invert.iter().enumerate() {
-            self.user.set_invert(c, *invert == 1);
-            self.setup.ch[c].invert = *invert == 1;
+        for (c, invert) in ChannelId::BOTH.into_iter().zip(r.invert) {
+            self.user.set_invert(c, invert == 1);
+            self.setup.ch[c.index()].invert = invert == 1;
         }
         self.user.set_hold(r.hold);
         self.user.set(Setting::Refresh, r.refresh);

@@ -81,7 +81,8 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
     write!(w, "\",\"TYPE\":\"{}\",\"DEPMEM\":\"", ACQ_TYPE[kind])?;
     record_len(&mut &mut *w, setup.depth.samples())?;
     w.write_str("\"},\"CHANNEL\":[")?;
-    for (c, probe) in [Setting::Ch1Probe, Setting::Ch2Probe].into_iter().enumerate() {
+    for (ch, probe) in ChannelId::BOTH.into_iter().zip([Setting::Ch1Probe, Setting::Ch2Probe]) {
+        let c = ch.index();
         write!(
             w,
             "{}{{\"NAME\":\"CH{}\",\"DISPLAY\":\"{}\",\"COUPLING\":\"{}\",\"PROBE\":\"{}\",\"SCALE\":\"",
@@ -93,7 +94,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
         )?;
         eng_sig(
             w,
-            i.tip_vdiv_uv_of(setup, c) as i64,
+            i.tip_vdiv_uv_of(setup, ch) as i64,
             -6,
             3,
             " ",
@@ -103,7 +104,7 @@ pub(super) fn head_json(i: &Remote, w: &mut dyn Write) -> fmt::Result {
         let freq = i
             .meas()
             .and_then(|m| m[c].as_ref())
-            .and_then(|u| measure::value(u, shown, ChannelId::of(c == 1), measure::Kind::Freq));
+            .and_then(|u| measure::value(u, shown, ch, measure::Kind::Freq));
         let mhz = match freq {
             Some(Value::MilliHz(mhz)) => mhz.min(i64::MAX as u64) as i64,
             _ => 0,
@@ -155,7 +156,7 @@ const CODES_PART: usize = 32;
 /// -230 and no reply.
 #[inline(never)]
 pub(super) fn screen_query(
-    c: usize,
+    c: ChannelId,
     i: &mut Remote,
     call: &mut Call,
     out: &mut Response,
@@ -190,9 +191,10 @@ pub(super) fn screen_query(
 
 static SCREEN_CHILDREN: [Node<Instrument>; 3] = [
     node!("HEAD", None, Some(head_q)),
-    item!("CH1", TreeItem::Screen(0)),
-    item!("CH2", TreeItem::Screen(1)),
+    item!("CH1", TreeItem::Screen(ChannelId::Ch1)),
+    item!("CH2", TreeItem::Screen(ChannelId::Ch2)),
 ];
 /// `:DATa:WAVe:SCReen?` = CH1.
-static WAVE: [Node<Instrument>; 1] = [parent!("SCReen", TreeItem::Screen(0), &SCREEN_CHILDREN)];
+static WAVE: [Node<Instrument>; 1] =
+    [parent!("SCReen", TreeItem::Screen(ChannelId::Ch1), &SCREEN_CHILDREN)];
 pub(super) static DATA: [Node<Instrument>; 1] = [branch!("WAVe", &WAVE)];

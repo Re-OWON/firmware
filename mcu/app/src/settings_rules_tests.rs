@@ -265,7 +265,7 @@ fn rst_sets_the_runtime_options_to_their_defaults() {
     s.set_trend(true);
     s.set_measures(5);
     s.set_show(3);
-    s.set_invert(1, true);
+    s.set_invert(scope_core::channel::ChannelId::Ch2, true);
     s.set_seg_choice(2);
     s.set(Setting::Brightness, 3);
     s.set(Setting::LogInterval, 2);
@@ -293,13 +293,13 @@ fn recall_takes_the_stored_invert_and_ends_segments_off() {
                 measures: fresh.measures(),
             }
         } else {
-            u.app.settings.set_invert(1, true);
+            u.app.settings.set_invert(scope_core::channel::ChannelId::Ch2, true);
             u.app.user.ch[1].invert = true;
             u.app.saved_state()
         };
         u.scpi(":ACQuire:SEGMents 4");
         (0..2).for_each(|c| {
-            u.app.settings.set_invert(c, !want[c]);
+            u.app.settings.set_invert(scope_core::channel::ChannelId::BOTH[c], !want[c]);
             u.app.user.ch[c].invert = !want[c];
         });
         assert_eq!((u.app.user.seg_lp.segments(), u.app.settings.seg_choice()), (2, 2));
@@ -307,7 +307,8 @@ fn recall_takes_the_stored_invert_and_ends_segments_off() {
         let ctx = if default { "Default Setting" } else { "recall" };
         assert_eq!(u.app.user.ch.map(|c| c.invert), want, "{ctx}: Setup");
         assert_eq!(u.app.user.seg_lp.segments(), 0, "{ctx}: Setup segments");
-        let menu = [0, 1].map(|c| u.app.settings.invert(c) == 1);
+        let menu =
+            [0, 1].map(|c| u.app.settings.invert(scope_core::channel::ChannelId::BOTH[c]) == 1);
         assert_eq!(menu, want, "{ctx}: menu");
         assert_eq!(u.app.settings.seg_choice(), 0, "{ctx}: menu segments");
         let c = u.app.settings.acq_choices().runtime;
@@ -323,14 +324,17 @@ fn recall_takes_the_stored_invert_and_ends_segments_off() {
 #[test]
 fn invert_is_back_after_a_power_off() {
     let mut u = Unit::boot();
-    u.app.settings.set_invert(0, true);
+    u.app.settings.set_invert(scope_core::channel::ChannelId::Ch1, true);
     u.app.user.ch[0].invert = true;
     let stored = u.app.saved_state();
 
     let mut app = crate::command::App::fresh(); // the fw's start
     app.load_boot(&stored, |_| RefMenuWrite { display: 0 });
     assert_eq!(app.user.ch.map(|c| c.invert), [true, false]);
-    assert_eq!([0, 1].map(|c| app.settings.invert(c)), [1, 0]);
+    assert_eq!(
+        [0, 1].map(|c| app.settings.invert(scope_core::channel::ChannelId::BOTH[c])),
+        [1, 0]
+    );
 }
 
 /// Math acquires both channels and refuses 64K; `*RST` ends it, so the same message may ask for

@@ -9,6 +9,7 @@ use crate::{
     main_screen, measure_view, menu, note, readouts, refs, screens,
 };
 use core::cell::Cell;
+use scope_core::channel::ChannelId;
 use scope_core::fft::{Peak, RunPeak, Unit};
 use scope_core::hold::MaskCounts;
 use scope_core::measure::{Kind, Source, Value};
@@ -92,14 +93,14 @@ pub fn page(test_screen: Option<usize>, mode: scope_core::instrument::Mode) -> P
 pub struct CounterShown {
     /// When it was refreshed.
     pub at_ms: u32,
-    /// The trigger source it is of (0-based).
-    pub ch: usize,
+    /// The trigger source it is of.
+    pub ch: ChannelId,
     /// None = no reading.
     pub milli_hz: Option<u64>,
 }
 
 impl CounterShown {
-    pub const NEW: CounterShown = CounterShown { at_ms: 0, ch: 0, milli_hz: None };
+    pub const NEW: CounterShown = CounterShown { at_ms: 0, ch: ChannelId::Ch1, milli_hz: None };
 }
 
 /// The measurement values at their last refresh (`app::readout_view` refreshes and keeps them).
@@ -126,7 +127,7 @@ impl MeasShown {
 /// and only of its trigger source.
 #[inline(never)] // one body for every `screen_view!`
 pub fn counter_freq(counter: &CounterShown, running: Option<&Setup>) -> Option<u64> {
-    let of_source = |s: &Setup| s.trig_source.index() == counter.ch;
+    let of_source = |s: &Setup| s.trig_source == counter.ch;
     counter.milli_hz.filter(|_| running.is_some_and(of_source))
 }
 
@@ -413,7 +414,7 @@ pub(crate) fn draw_through(frame: &mut Frame, v: &Screen<'_>, held: bool, work: 
             readouts::draw_seg(frame, menu.segments(), work);
             if counter_on(user) {
                 // the trigger source's frequency counter (top right); '-' until the next refresh.
-                readouts::draw_counter(frame, shown.trig_source.index(), v.counter_freq, work);
+                readouts::draw_counter(frame, shown.trig_source, v.counter_freq, work);
             }
             // The decode bus row (label only while the entry list is empty; feeds it from the held record);
             // not drawn while a menu is open
@@ -584,7 +585,7 @@ fn dbv_label(l: &mut fft_label::FftLabel, i: &LabelInputs) {
 /// The probes of CH1 / CH2 (the dBV level offset of `fft_label`); one body for both label call sites of a pass.
 #[inline(never)]
 fn probes(user: &menu::UserSettings) -> [Probe; 2] {
-    [user.probe(0), user.probe(1)]
+    ChannelId::each(|c| user.probe(c))
 }
 
 /// The FFT label of a pass (label, range text and `FFT?`); None = FFT off. The plain one, or with the
@@ -618,12 +619,15 @@ pub fn live_input(
     let acq = s.record_acq(split);
     let roll = acq.roll(s.sweep, s.xy);
     let win = scope_core::window::Window::at(&acq, s.h_pos_ps);
-    let channel = |c: usize| LiveChannel {
-        on: s.ch[c].on,
-        coupling: s.ch[c].coupling,
-        vdiv_uv: tip_vdiv_uv(user, s, c),
-        amp: user.probe(c).amp(),
-        pos_px: s.ch[c].pos,
+    let channel = |c: ChannelId| {
+        let front = &s.ch[c.index()];
+        LiveChannel {
+            on: front.on,
+            coupling: front.coupling,
+            vdiv_uv: tip_vdiv_uv(user, s, c),
+            amp: user.probe(c).amp(),
+            pos_px: front.pos,
+        }
     };
     main_screen::LiveInput {
         acq_mode: s.mode,
@@ -643,7 +647,7 @@ pub fn live_input(
         }),
         roll,
         tb_label: scope_core::acq::TB_LABEL[tb_index(s)],
-        ch: [channel(0), channel(1)],
+        ch: ChannelId::each(channel),
         rate_milli_sps: acq.derive().rate_milli_sps(),
         trig_source: s.trig_channel(),
         rising: s.slope == scope_core::acq::Slope::Rising,
@@ -675,8 +679,8 @@ fn tb_ps(s: &Setup) -> u64 {
 
 /// Volts/div of channel `c` at the probe tip in uV: VDIV_UV is at the BNC, x the menu PROBE factor (1X / 10X;
 /// as the csv does it in csv_io).
-pub fn tip_vdiv_uv(user: &menu::UserSettings, s: &Setup, c: usize) -> u64 {
-    let r = (s.ch[c].range as usize).min(scope_core::fe::VDIV_UV.len() - 1);
+pub fn tip_vdiv_uv(user: &menu::UserSettings, s: &Setup, c: ChannelId) -> u64 {
+    let r = (s.ch[c.index()].range as usize).min(scope_core::fe::VDIV_UV.len() - 1);
     u64::from(scope_core::fe::VDIV_UV[r]) * u64::from(user.probe(c).factor())
 }
 
@@ -693,8 +697,8 @@ pub fn cursor_scale(user: &menu::UserSettings, s: &Setup) -> cursor::Scale {
         tb_ps,
         // the trigger marker's column (T:0 at trace column 150, cursor::TRIG_COL), also off the screen
         trig_col: main_screen::trig_col(s.h_pos_ps, tb_ps),
-        vdiv_uv: [tip_vdiv_uv(user, s, 0), tip_vdiv_uv(user, s, 1)],
+        vdiv_uv: ChannelId::each(|c| tip_vdiv_uv(user, s, c)),
         zero_row: [centre - s.ch[0].pos, centre - s.ch[1].pos],
-        amp: [user.probe(0).amp(), user.probe(1).amp()],
+        amp: ChannelId::each(|c| user.probe(c).amp()),
     }
 }

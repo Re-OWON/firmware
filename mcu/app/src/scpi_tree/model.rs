@@ -7,6 +7,7 @@ use crate::controls::{self, Means};
 use ::dmm::Session;
 use core::cell::LazyCell;
 use core::fmt::{self, Write};
+use scope_core::channel::ChannelId;
 use scope_core::decode::menu::{DecodeItem, DecodeOptions};
 use scope_core::fe::vdiv_uv;
 use scope_core::gen_settings::GenSettings;
@@ -650,19 +651,19 @@ impl<'v> Remote<'v> {
         self.stage(&next, &u, false)
     }
 
-    pub(super) fn probe(&self, c: usize) -> user::Probe {
-        let s = [Setting::Ch1Probe, Setting::Ch2Probe][c & 1];
+    pub(super) fn probe(&self, c: ChannelId) -> user::Probe {
+        let s = [Setting::Ch1Probe, Setting::Ch2Probe][c.index()];
         user::Probe::of_option(self.menu()[s as usize])
     }
 
     /// V/div at the probe tip in uV.
-    pub(super) fn tip_vdiv_uv(&self, c: usize) -> u64 {
+    pub(super) fn tip_vdiv_uv(&self, c: ChannelId) -> u64 {
         self.tip_vdiv_uv_of(self.user(), c)
     }
 
     /// V/div at the probe tip in uV of `setup`'s channel `c` (the header reports the shown Setup, not the user's).
-    pub(super) fn tip_vdiv_uv_of(&self, setup: &Setup, c: usize) -> u64 {
-        u64::from(vdiv_uv(setup.ch[c & 1].range)) * u64::from(self.probe(c).factor())
+    pub(super) fn tip_vdiv_uv_of(&self, setup: &Setup, c: ChannelId) -> u64 {
+        u64::from(vdiv_uv(setup.ch[c.index()].range)) * u64::from(self.probe(c).factor())
     }
 
     pub(super) fn menu_query(

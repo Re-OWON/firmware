@@ -2,6 +2,7 @@
 //! polls it once per main-loop pass; the codes land in the Screen claim's buffer.
 use crate::Bus;
 use crate::start::{screen_part, screen_readout, screen_take};
+use scope_core::channel::ChannelId;
 use scope_core::record_view::RecordView;
 use scope_core::setup::Partial;
 use scope_core::setup::{Setup, same_record};
@@ -31,8 +32,8 @@ struct Taken {
     gen: u32,
     /// CMD_TAKE written at this ms.
     since_ms: u32,
-    /// The channel (0/1) the query asked for.
-    ch: usize,
+    /// The channel the query asked for.
+    ch: ChannelId,
 }
 
 impl<'r> ScreenWait<'r> {
@@ -53,7 +54,7 @@ impl<'r> ScreenWait<'r> {
         setup: Option<&Setup>,
         rec: RecordView,
         ms: u32,
-        ch: usize,
+        ch: ChannelId,
         readout: &'r scope_core::readout::ReadOut,
     ) {
         self.abort(bus);
@@ -123,7 +124,7 @@ fn pop_codes<B: Bus>(
     setup: &Setup,
     rec: &RecordView,
     part: Partial,
-    ch: usize,
+    ch: ChannelId,
     claim: &mut scope_core::readout::Claim<'_>,
 ) -> usize {
     let codes = claim.codes();

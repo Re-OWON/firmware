@@ -2,6 +2,7 @@
 //! MEAS_SHOW_MS latch, the chosen kinds, the Trend kind + range and the counter source. Plain inputs, no bus: the fw
 //! keeps the stats snap and the bus reads. Cold, own frames.
 use fpgamap::take_run::RunMeas;
+use scope_core::channel::ChannelId;
 use scope_core::{
     fe::Channel,
     hold::{Hold, MaskCounts, trend_scaled},
@@ -50,16 +51,16 @@ impl CounterHold {
     pub const NEW: CounterHold =
         CounterHold { seen: [None; 2], since: [0; 2], hold_ms: [0; 2], period_ms: [0; 2] };
 
-    pub fn held(&self, ch: usize) -> bool {
-        self.hold_ms[ch] != 0
+    pub fn held(&self, ch: ChannelId) -> bool {
+        self.hold_ms[ch.index()] != 0
     }
 
     /// The reading of channel `ch` as the firmware may use it: 0 / 0 (no value) during a hold.
-    pub fn filter(&mut self, ch: usize, raw: StatsRaw) -> StatsRaw {
+    pub fn filter(&mut self, ch: ChannelId, raw: StatsRaw) -> StatsRaw {
         if self.held(ch) {
             return StatsRaw::default();
         }
-        self.period_ms[ch] =
+        self.period_ms[ch.index()] =
             raw.ticks.checked_div(raw.events).unwrap_or(0) / (measure::CLOCK_HZ / 1000);
         raw
     }
@@ -193,7 +194,7 @@ impl ReadoutShown {
         fresh: bool,
     ) {
         let src = s.measure_source();
-        let probe = [0, 1].map(|c| s.probe(c));
+        let probe = ChannelId::each(|c| s.probe(c));
         // the values of another Math choice are no statistics of this one, and have another unit
         let math = (src == Source::Math).then(|| (s.math_packed(), probe));
         if self.stats.math_key() != math {
@@ -296,12 +297,12 @@ fn counter(
     meas_last: &[Option<Update>; 2],
     ms: u32,
 ) {
-    let ch = setup.trig_source.index();
+    let ch = setup.trig_source;
     if s.counter_on() && hold.held(ch) {
         *shown = CounterShown { at_ms: ms.wrapping_sub(MEAS_SHOW_MS), ch, milli_hz: None };
     } else if s.counter_on() && ms.wrapping_sub(shown.at_ms) >= MEAS_SHOW_MS {
-        let milli_hz = meas_last[ch]
-            .filter(|_| setup.ch[ch].on)
+        let milli_hz = meas_last[ch.index()]
+            .filter(|_| setup.ch[ch.index()].on)
             .and_then(|u| measure::counter_milli_hz(&u.stats));
         *shown = CounterShown { at_ms: ms, ch, milli_hz };
     }

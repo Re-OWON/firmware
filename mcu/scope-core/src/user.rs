@@ -355,7 +355,7 @@ impl UserSettings {
         crate::chan_math::of_setup(
             self.math_packed(),
             setup,
-            [self.probe(0).factor(), self.probe(1).factor()],
+            ChannelId::each(|c| self.probe(c).factor()),
         )
         .map(|m| m.unit())
     }
@@ -503,12 +503,12 @@ impl UserSettings {
     }
 
     /// Channel `c`'s Invert option (0 = Off, 1 = On).
-    pub fn invert(&self, c: usize) -> u8 {
-        u8::from(self.invert[c & 1])
+    pub fn invert(&self, c: ChannelId) -> u8 {
+        u8::from(self.invert[c.index()])
     }
 
-    pub fn set_invert(&mut self, c: usize, on: bool) {
-        self.invert[c & 1] = on;
+    pub fn set_invert(&mut self, c: ChannelId, on: bool) {
+        self.invert[c.index()] = on;
     }
 
     /// Measure > Auto > Trend On (the first chosen type's trend owns span lane 1); runtime only.
@@ -639,8 +639,8 @@ impl UserSettings {
 
     /// The menu PROBE of channel `ch`: its factor and the unit of its levels.
     #[inline(never)] // called from many screen sites (size: one copy)
-    pub fn probe(&self, ch: usize) -> Probe {
-        Probe::of_option(self.get([Setting::Ch1Probe, Setting::Ch2Probe][ch & 1]))
+    pub fn probe(&self, ch: ChannelId) -> Probe {
+        Probe::of_option(self.get([Setting::Ch1Probe, Setting::Ch2Probe][ch.index()]))
     }
 
     /// The acquired channels of `choices` (`MenuChoices::on`: the Switch values, both with Math on) without building
@@ -655,11 +655,8 @@ impl UserSettings {
     /// The menu's acquisition choices with the choices only this session holds; no FFT view.
     #[cfg_attr(target_os = "none", optimize(size))] // cold as `choices`
     pub fn acq_choices(&self) -> AcqChoices {
-        let runtime = RuntimeChoices {
-            invert: [self.invert(0) == 1, self.invert(1) == 1],
-            segments: self.seg_choice(),
-            fft: None,
-        };
+        let runtime =
+            RuntimeChoices { invert: self.invert, segments: self.seg_choice(), fft: None };
         AcqChoices { menu: self.choices(), runtime }
     }
 
@@ -697,16 +694,20 @@ mod probe_tests {
     #[test]
     fn probe_options_map_to_factor_and_unit() {
         let mut u = UserSettings::new();
-        assert_eq!(u.probe(0), Probe::X10);
+        assert_eq!(u.probe(ChannelId::Ch1), Probe::X10);
         let want = [(1, false), (10, false), (1000, true), (100, true), (10, true), (1, true)];
         for (opt, (f, amp)) in want.into_iter().enumerate() {
             u.values[Setting::Ch2Probe as usize] = opt as u8;
-            assert_eq!((u.probe(1).factor(), u.probe(1).amp()), (f, amp), "option {opt}");
-            assert_eq!(u.probe(1).factor(), f);
-            assert_eq!(u.probe(1).unit().text(), if amp { "A" } else { "V" });
+            assert_eq!(
+                (u.probe(ChannelId::Ch2).factor(), u.probe(ChannelId::Ch2).amp()),
+                (f, amp),
+                "option {opt}"
+            );
+            assert_eq!(u.probe(ChannelId::Ch2).factor(), f);
+            assert_eq!(u.probe(ChannelId::Ch2).unit().text(), if amp { "A" } else { "V" });
         }
         u.values[Setting::Ch2Probe as usize] = 200; // a corrupt record value reads as the last option
-        assert_eq!(u.probe(1).factor(), 1);
+        assert_eq!(u.probe(ChannelId::Ch2).factor(), 1);
     }
 }
 

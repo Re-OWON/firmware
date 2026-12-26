@@ -4,6 +4,7 @@
 use super::values::{COUPLING_AC, OPTION_ON};
 use super::{Probe, Setting, UserSettings};
 use crate::acq::TrigKind;
+use crate::channel::ChannelId;
 use crate::measure::{self, LevelUnit};
 
 /// Save > File > Type, in the order of its options.
@@ -69,7 +70,7 @@ impl UserSettings {
     pub fn level_unit(&self) -> LevelUnit {
         match self.measure_source() {
             measure::Source::Math => self.math_level_unit(),
-            measure::Source::Channel(ch) => LevelUnit::Probe(self.probe(ch.index())),
+            measure::Source::Channel(ch) => LevelUnit::Probe(self.probe(ch)),
         }
     }
 
@@ -77,7 +78,7 @@ impl UserSettings {
     /// that of its channel, A+B and A-B amperes with two current probes.
     pub fn math_level_unit(&self) -> LevelUnit {
         use crate::chan_math::Op;
-        let amp = [self.probe(0).amp(), self.probe(1).amp()];
+        let amp = ChannelId::each(|c| self.probe(c).amp());
         let amp = match (crate::chan_math::op_of(self.math()), amp) {
             (Some(Op::Mul), [false, false]) => return LevelUnit::SquareVolt,
             (Some(Op::Mul), [true, true]) => return LevelUnit::SquareAmpere,

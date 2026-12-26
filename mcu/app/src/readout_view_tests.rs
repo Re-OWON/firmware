@@ -429,20 +429,31 @@ fn counter_reads_trigger_source_every_500_ms_while_on() {
     let mut shown = CounterShown::NEW;
     let at = |at_ms, ch, milli_hz| CounterShown { at_ms, ch, milli_hz };
     counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 499);
-    assert_eq!(shown, at(0, 0, None), "not yet");
+    assert_eq!(shown, at(0, scope_core::channel::ChannelId::Ch1, None), "not yet");
     counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 500);
-    assert_eq!(shown, at(500, 1, f1));
+    assert_eq!(shown, at(500, scope_core::channel::ChannelId::Ch2, f1));
     counter(&mut shown, &CounterHold::NEW, &UserSettings::new(), &s, &[None, None], 5000);
-    assert_eq!(shown, at(500, 1, f1), "Counter off");
+    assert_eq!(shown, at(500, scope_core::channel::ChannelId::Ch2, f1), "Counter off");
     s.ch[1].on = false;
     counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1000);
-    assert_eq!(shown, at(1000, 1, None), "trigger source channel off");
+    assert_eq!(
+        shown,
+        at(1000, scope_core::channel::ChannelId::Ch2, None),
+        "trigger source channel off"
+    );
     s.trig_source = scope_core::channel::ChannelId::Ch1;
     s.ch[0].on = true;
     counter(&mut shown, &CounterHold::NEW, &on, &s, &ml, 1500);
-    assert_eq!(shown, at(1500, 0, measure::counter_milli_hz(&ml[0].unwrap().stats)));
+    assert_eq!(
+        shown,
+        at(
+            1500,
+            scope_core::channel::ChannelId::Ch1,
+            measure::counter_milli_hz(&ml[0].unwrap().stats)
+        )
+    );
     counter(&mut shown, &CounterHold::NEW, &on, &s, &[None, None], 2000);
-    assert_eq!(shown, at(2000, 0, None), "no measurement yet");
+    assert_eq!(shown, at(2000, scope_core::channel::ChannelId::Ch1, None), "no measurement yet");
 }
 
 /// `AcqRegs::interleave` with CH2 on or off.
@@ -464,7 +475,12 @@ fn counter_has_no_value_until_700_ms_after_a_front_end_change() {
     // one measure tick: the updates as the fw stores them, then the screen value
     let mut tick = |s: &Setup, user: &UserSettings, raw: measure::StatsRaw, ms: u32| {
         hold.track(s, user, ms);
-        let ml = [0, 1].map(|c| update(10, 3).map(|u| Update { stats: hold.filter(c, raw), ..u }));
+        let ml = [0, 1].map(|c| {
+            update(10, 3).map(|u| Update {
+                stats: hold.filter(scope_core::channel::ChannelId::BOTH[c], raw),
+                ..u
+            })
+        });
         counter(&mut shown, &hold, user, s, &ml, ms);
         (shown.milli_hz, ml.map(|m| measure::counter_milli_hz(&m.unwrap().stats)))
     };

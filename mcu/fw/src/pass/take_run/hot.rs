@@ -62,7 +62,7 @@ pub(super) fn loop_start(
     let math = scope_core::chan_math::OpChoice::of(u.math_packed());
     acq.take_run.set_math(
         math,
-        [u.probe(0).factor(), u.probe(1).factor()],
+        scope_core::channel::ChannelId::each(|c| u.probe(c).factor()),
         acq.app.runs_measure_math(),
     );
     // The HOR page 2 Hold mode of this run's finished frame (a change resets the held state)

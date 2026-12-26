@@ -147,8 +147,8 @@ fn stats(inst: &Instrument) -> Vec<String> {
     st.push("D 400000".into());
     st.extend(calls(|b| {
         crate::stats_regs::snap_stats(b);
-        crate::stats_regs::read_stats(b, 0);
-        crate::stats_regs::read_stats(b, 1);
+        crate::stats_regs::read_stats(b, scope_core::channel::ChannelId::Ch1);
+        crate::stats_regs::read_stats(b, scope_core::channel::ChannelId::Ch2);
     }));
     st
 }

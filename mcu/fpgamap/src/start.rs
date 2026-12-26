@@ -3,6 +3,7 @@ use scope_core::setup::*;
 
 use crate::WriteRegs;
 use crate::fe::write_fe;
+use scope_core::channel::ChannelId;
 use scope_core::fe::Cal;
 
 use scope_core::window::{Place, Window, take_window};
@@ -84,7 +85,7 @@ pub fn screen_readout<B: Bus>(
     setup: &Setup,
     rec: &RecordView,
     part: Partial,
-    ch: usize,
+    ch: ChannelId,
     begin: impl FnOnce(usize),
     emit: impl FnMut(i8),
 ) {
@@ -736,7 +737,6 @@ mod tests {
     #[test]
     fn band_thresholds_are_reached_with_every_accepted_halves_trim() {
         use scope_core::acq::{TrigKind, TrigQual};
-        use scope_core::channel::ChannelId;
         use scope_core::fe::HalfMatch;
         let mut cal = Cal::parse(TABLE).unwrap();
         cal.gain = [[952; scope_core::fe::RANGE_INDICES]; 2];
@@ -845,7 +845,7 @@ mod tests {
             setup,
             rec,
             Partial::Roll { take_len },
-            0,
+            ChannelId::Ch1,
             |n| announced.set(Some(n)),
             |c| {
                 assert!(announced.get().is_some(), "the count comes before the first code");

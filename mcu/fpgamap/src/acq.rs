@@ -1,5 +1,6 @@
 //! The bus sequences of `scope_core::acq` (the model and the pure parts are there; re-exported here).
 use scope_core::acq::*;
+use scope_core::channel::ChannelId;
 
 use crate::regs;
 
@@ -79,10 +80,10 @@ fn write_thresholds<B: Bus>(
     serial: Option<&scope_core::serial_rows::SerialRows>,
 ) -> u16 {
     let source = serial.map_or(t.source, |r| u16::from(r.source_ch2));
-    let ch = usize::from(source == 1);
+    let ch = ChannelId::of(source == 1);
     write_levels(bus, ch, [t.hi, t.lo]);
     if has_clock_lane(serial) {
-        write_levels(bus, 1 - ch, [t.clock_hi, t.clock_lo]);
+        write_levels(bus, ch.other(), [t.clock_hi, t.clock_lo]);
     }
     source
 }
@@ -119,10 +120,10 @@ pub(crate) fn trig_levels_moved(
             && far([p.clock_hi, p.clock_lo], [n.clock_hi, n.clock_lo]))
 }
 
-/// The upper and lower threshold of source channel `ch` (0 = CH1).
-pub(crate) fn write_levels<B: Bus>(bus: &mut B, ch: usize, [hi, lo]: [u16; 2]) {
-    bus.set(regs::TRIG_HI_CH[ch], hi);
-    bus.set(regs::TRIG_LO_CH[ch], lo);
+/// The upper and lower threshold of source channel `ch`.
+pub(crate) fn write_levels<B: Bus>(bus: &mut B, ch: ChannelId, [hi, lo]: [u16; 2]) {
+    bus.set(regs::TRIG_HI_CH[ch.index()], hi);
+    bus.set(regs::TRIG_LO_CH[ch.index()], lo);
 }
 
 /// The serial trigger rows of `r`: pattern, mask, then the config. Every word every time (0 for a one-frame value), so no

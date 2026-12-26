@@ -9,6 +9,7 @@ use crate::draw::{KEY_AREA, text_cell, text_width};
 use crate::measure_view::put_value;
 use crate::text::{Text24, Text32, write_dec};
 use core::fmt::Write as _;
+use scope_core::channel::ChannelId;
 use scope_core::measure::{LevelUnit, Value};
 
 /// The height of one readout line.
@@ -23,20 +24,26 @@ const COUNTER_SLOT_W: i32 = 6 * 15;
 /// "CH1 f:1.000kHz" in the source colour on the panel colour; '-' = no signal edges.
 pub const COUNTER_ROWS: (i32, i32) = (KEY_AREA.y0 + 3, KEY_AREA.y0 + 3 + LINE_H - 1);
 
-pub fn counter_line(ch: usize, milli_hz: Option<u64>) -> Text24 {
+pub fn counter_line(ch: ChannelId, milli_hz: Option<u64>) -> Text24 {
     let mut t = Text24::new();
-    let _ = t.write_str(if ch & 1 == 0 { "CH1 f:" } else { "CH2 f:" });
+    let _ = t.write_str(match ch {
+        ChannelId::Ch1 => "CH1 f:",
+        ChannelId::Ch2 => "CH2 f:",
+    });
     put_value(&mut t, milli_hz.map(Value::MilliHz), LevelUnit::Probe(scope_core::user::Probe::X1));
     t
 }
 
 // Use: only with Counter on, one line.
 #[inline(never)]
-pub fn draw_counter(f: &mut Frame, ch: usize, milli_hz: Option<u64>, work: impl BandWork) {
+pub fn draw_counter(f: &mut Frame, ch: ChannelId, milli_hz: Option<u64>, work: impl BandWork) {
     if !f.rows_hit(COUNTER_ROWS.0, COUNTER_ROWS.1) {
         return;
     }
-    let code = if ch & 1 == 0 { carbon::CH1 } else { carbon::CH2 };
+    let code = match ch {
+        ChannelId::Ch1 => carbon::CH1,
+        ChannelId::Ch2 => carbon::CH2,
+    };
     let t = work.format(|| counter_line(ch, milli_hz));
     text_cell(
         f,
@@ -239,11 +246,11 @@ mod tests {
 
     #[test]
     fn counter_line_and_place() {
-        assert_eq!(counter_line(0, Some(1_000_000)).as_str(), "CH1 f:1.000kHz");
-        assert_eq!(counter_line(1, Some(10_000_000_000)).as_str(), "CH2 f:10.00MHz");
-        assert_eq!(counter_line(1, None).as_str(), "CH2 f:-");
+        assert_eq!(counter_line(ChannelId::Ch1, Some(1_000_000)).as_str(), "CH1 f:1.000kHz");
+        assert_eq!(counter_line(ChannelId::Ch2, Some(10_000_000_000)).as_str(), "CH2 f:10.00MHz");
+        assert_eq!(counter_line(ChannelId::Ch2, None).as_str(), "CH2 f:-");
         let f = crate::tests::image(|b| {
-            draw_counter(b, 1, Some(123_456_789), crate::band_work::Direct);
+            draw_counter(b, ChannelId::Ch2, Some(123_456_789), crate::band_work::Direct);
         });
         let (r0, r1) = COUNTER_ROWS;
         let ink = |x: usize, y: usize| f.get(x, y) == carbon::CH2;
@@ -264,8 +271,9 @@ mod tests {
         }
         // the longest line ("CH1 f:999.9MHz") stays right of a 16-char cursor readout line (top
         // left)
-        let widest =
-            KEY_AREA.x1 - 2 - 6 * counter_line(0, Some(999_900_000_000)).as_str().len() as i32;
+        let widest = KEY_AREA.x1
+            - 2
+            - 6 * counter_line(ChannelId::Ch1, Some(999_900_000_000)).as_str().len() as i32;
         assert!(widest > crate::cursor::COL_MIN + 2 + 6 * 16, "{widest}");
     }
 }

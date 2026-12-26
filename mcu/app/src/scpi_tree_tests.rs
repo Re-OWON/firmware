@@ -2457,7 +2457,7 @@ fn a_dropped_decode_wait_does_not_reach_the_next_message() {
     let old = Suspended::Waiting { need: Need::Page { page: 3, list: true }, since_ms: 0 };
     let on = scope_core::decode::menu::DecodeItem::Decode.put(scope_core::decode::menu::DEFAULT, 1);
     let new = Suspended::Asked(Need::Page { page: 1, list: false });
-    let record = Suspended::Asked(Need::Record { ch: 1 });
+    let record = Suspended::Asked(Need::Record { ch: scope_core::channel::ChannelId::Ch2 });
     for (msg, wait) in [(":DATa:WAVe:SCReen:CH2?", record), (":DEC:DATA? 1", new)] {
         let mut b = Bench::new();
         b.app.settings.set_decode(on);

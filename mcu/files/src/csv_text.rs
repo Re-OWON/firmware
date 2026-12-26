@@ -10,6 +10,7 @@
 //! 0.01 V per code.
 
 use core::fmt::{self, Write};
+use scope_core::channel::ChannelId;
 use scope_core::text::rounded;
 
 /// Header labels in file order (CSV layout kept compatible with the original firmware).
@@ -32,8 +33,8 @@ const AMP_PER_CODE: &str = "Current per ADC value:";
 /// sits at the trace position, so a row prints `code * uv_per_code - pos_uv`.
 #[derive(Clone, Copy)]
 pub struct Csv<'a> {
-    /// Source channel 0 = CH1, 1 = CH2.
-    pub ch: usize,
+    /// Source channel.
+    pub ch: ChannelId,
     pub freq_milli_hz: Option<u64>,
     pub period_ps: Option<u64>,
     pub pkpk_uv: Option<i64>,
@@ -124,7 +125,7 @@ impl Csv<'_> {
     }
 
     fn header(&self, w: &mut dyn Write) -> fmt::Result {
-        let ch = (self.ch & 1) + 1;
+        let ch = self.ch.index() + 1;
         let opt = |w: &mut dyn Write, v: Option<i64>| match v {
             Some(uv) => self.volts(w, uv),
             None => w.write_str("?"),
@@ -389,7 +390,7 @@ impl RowCursor {
 /// cluster: a row is one sample and >= 8 bytes (<= 512 rows; test `record_fill_pops_per_cluster`).
 pub struct RecordExport {
     /// The exported channel.
-    ch: usize,
+    ch: ChannelId,
     /// Where the FPGA places the windows of this export (`Place`; changed by a record without a
     /// trigger).
     at: scope_core::window::Place,
@@ -443,9 +444,9 @@ impl RecordExport {
     /// Export of the held record of `acq` (`roll` = Acq::roll of the setup), source channel `ch`.
     /// The header is the caller's `Csv` (passed to `ready` / `max_len` / `fill`, the same each
     /// time: `samples` empty, `interval_ps` = `record_interval_ps`, `ch` = this `ch`).
-    pub fn new(acq: &scope_core::acq::Acq, roll: bool, ch: usize) -> RecordExport {
+    pub fn new(acq: &scope_core::acq::Acq, roll: bool, ch: ChannelId) -> RecordExport {
         RecordExport {
-            ch: ch & 1,
+            ch,
             at: scope_core::window::Place::of(acq, roll),
             second: None,
             roll,
@@ -570,7 +571,7 @@ impl RecordExport {
                 *second = Some(word[1]);
                 return Some(word[0]);
             }
-            Some(word[ch])
+            Some(word[ch.index()])
         });
         self.text.fill(csv, &mut codes, out)
     }
@@ -624,7 +625,7 @@ mod tests {
 
     fn base(samples: &[i8]) -> Csv<'_> {
         Csv {
-            ch: 0,
+            ch: ChannelId::Ch1,
             freq_milli_hz: Some(1_000_000),
             period_ps: Some(1_000_000_000),
             pkpk_uv: Some(2_000_000),
@@ -673,7 +674,7 @@ mod tests {
     #[test]
     fn missing_measurements_and_ch2() {
         let c = Csv {
-            ch: 1,
+            ch: ChannelId::Ch2,
             freq_milli_hz: None,
             period_ps: None,
             pkpk_uv: None,
@@ -1264,9 +1265,13 @@ mod tests {
             let mut bus = rec_bus(record(&acq, [&a, &b], (0, 32768), true));
             let rows = if single { n - 1 } else { n };
             let samples = if ch == 0 { &a[..rows] } else { &b[..rows] };
-            let csv = Csv { ch, ..base(&[]) };
+            let csv = Csv { ch: ChannelId::BOTH[ch], ..base(&[]) };
             let s = save(&mut bus, &acq, false, csv, None);
-            let want = text(&Csv { ch, interval_ps: record_interval_ps(&acq), ..base(samples) });
+            let want = text(&Csv {
+                ch: ChannelId::BOTH[ch],
+                interval_ps: record_interval_ps(&acq),
+                ..base(samples)
+            });
             assert!(s.file == want.as_bytes(), "{acq:?}: text differs");
             assert_eq!(s.rows as usize, rows, "{acq:?}");
             assert_eq!(want.split("\r\n").skip(11).filter(|l| !l.is_empty()).count(), rows);
@@ -1518,7 +1523,7 @@ mod tests {
                 for pos_code in [0i64, 200, -200] {
                     let pos_uv = pos_code * uv_per_code as i64;
                     let csv = Csv { uv_per_code, pos_uv, ..base(&[]) };
-                    let mut x = RecordExport::new(&k32, false, 0);
+                    let mut x = RecordExport::new(&k32, false, ChannelId::Ch1);
                     x.text = RowCursor::start(&csv, rows);
                     // bytes of each row beside its value text are the same for every code: one row
                     // per code, then all indexes

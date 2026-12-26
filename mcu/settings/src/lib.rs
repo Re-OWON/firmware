@@ -212,22 +212,18 @@ impl<const M: usize> Saved<M> {
     }
 
     /// Stores a Self-cal result; a gain of the halves measured with a signal replaces the one of its sweep.
-    #[expect(
-        clippy::needless_range_loop,
-        reason = "the index is also a value here (sample number, address, step), so an iterator over the slice would hide the pairing the loop states"
-    )]
     pub fn set_selfcal(&mut self, mut c: Correction, on: Option<CalOn>) {
-        for ch in 0..2 {
-            put_half_gain(&mut c, ch, self.half_gain[ch]);
+        for ch in ChannelId::BOTH {
+            put_half_gain(&mut c, ch, self.half_gain[ch.index()]);
         }
         (self.selfcal, self.selfcal_on) = (Some(c), on);
     }
 
-    /// Stores the gain of the halves of channel `ch` (0-based) measured with a signal; true = the stored correction takes it
+    /// Stores the gain of the halves of channel `ch` measured with a signal; true = the stored correction takes it
     /// too. False: there is none, or it has no match of the halves (its trim is missing), so the gain waits for the next
     /// Self-cal.
-    pub fn set_half_gain(&mut self, ch: usize, gain: i16) -> bool {
-        self.half_gain[ch] = gain;
+    pub fn set_half_gain(&mut self, ch: ChannelId, gain: i16) -> bool {
+        self.half_gain[ch.index()] = gain;
         self.selfcal.as_mut().is_some_and(|c| put_half_gain(c, ch, gain))
     }
 
@@ -243,10 +239,10 @@ impl<const M: usize> Saved<M> {
 }
 
 /// `gain` (0 = none) into the measured match of the halves of channel `ch`; false = nothing changed hands.
-fn put_half_gain(c: &mut Correction, ch: usize, gain: i16) -> bool {
-    let put = gain != 0 && c.halves[ch].gain() != 0;
+fn put_half_gain(c: &mut Correction, ch: ChannelId, gain: i16) -> bool {
+    let put = gain != 0 && c.halves[ch.index()].gain() != 0;
     if put {
-        c.halves[ch] = c.halves[ch].with_gain(gain);
+        c.halves[ch.index()] = c.halves[ch.index()].with_gain(gain);
     }
     put
 }

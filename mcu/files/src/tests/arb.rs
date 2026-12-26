@@ -412,7 +412,7 @@ fn arb_line_cut_at_every_cluster_boundary() {
 /// The text crate::csv_text::Csv writes for `samples` (header + one 'index,volts' row each), cluster by cluster.
 fn csv_text(samples: &[i8]) -> Vec<u8> {
     let csv = crate::csv_text::Csv {
-        ch: 0,
+        ch: scope_core::channel::ChannelId::Ch1,
         freq_milli_hz: Some(1_000_000),
         period_ps: Some(1_000_000_000),
         pkpk_uv: Some(2_000_000),

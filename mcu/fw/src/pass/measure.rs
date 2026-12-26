@@ -128,14 +128,14 @@ fn pass_measure_update(
         .latest_meas(Some(setup), acq.acquire.engine.record())
         .filter(|_| !acq.loop_hold.held());
     fpgamap::stats_regs::snap_stats(&mut *fpga);
-    for ch in 0..2 {
+    for ch in scope_core::channel::ChannelId::BOTH {
         let stats = hold.filter(ch, fpgamap::stats_regs::read_stats(&mut *fpga, ch));
         // the channels' values with a Math source too: the trigger centre, SCPI and the counter
         // read them (the readout of Math itself: app::readout_view::readout)
-        let take = latest.as_ref().map(|l| &l.ch[ch]);
+        let take = latest.as_ref().map(|l| &l.ch[ch.index()]);
         acq.app.set_meas(
             ch,
-            take.filter(|_| setup.ch[ch].on).and_then(|t| {
+            take.filter(|_| setup.ch[ch.index()].on).and_then(|t| {
                 scope_core::measure::Update::of(t.levels, t.timing, t.run_mean, stats)
             }),
         );

@@ -6,6 +6,8 @@
 //! other group's gain and trim come from `Cal::halves`, or from the record's skew and trims.
 //! Otherwise each group has its own channel's values; with GND coupling its gain is 1.0.
 
+use crate::channel::ChannelId;
+
 /// Screen pixels per vertical division.
 pub const PX_PER_DIV: i32 = 25;
 
@@ -338,8 +340,8 @@ pub const MASTER_SHIFT: usize = 0x1F0;
 impl Cal {
     /// The offset DAC end-point distance `dac_hi - dac_lo` of channel `ch`, range `r` (signed: the end points may be in
     /// either order).
-    pub fn dac_span(&self, ch: usize, r: usize) -> i32 {
-        i32::from(self.dac_hi[ch][r]) - i32::from(self.dac_lo[ch][r])
+    pub fn dac_span(&self, ch: ChannelId, r: usize) -> i32 {
+        i32::from(self.dac_hi[ch.index()][r]) - i32::from(self.dac_lo[ch.index()][r])
     }
 
     /// Parse a TABLE.BIN-layout record; None if it is too short or a word the front end uses is unusable (`usable`).
@@ -477,12 +479,13 @@ pub fn front_end(cal: &Cal, ch: &[Channel; 2]) -> Fe {
     let pos = |c: usize| if ch[c].invert { -screen_pos(c) } else { screen_pos(c) };
     let solo = single(ch);
     let mut fe = Fe { clamp_hi: [0x7F; 2], clamp_lo: [(-0x7F_i32) as u16; 2], ..Fe::default() };
-    for c in 0..2 {
+    for id in ChannelId::BOTH {
+        let c = id.index();
         let r = range(c);
         fe.atten[c] = RANGE_BITS[r].atten;
         fe.gain_code[c] = RANGE_BITS[r].gain_code;
         let lo = i32::from(cal.dac_lo[c][r]);
-        let span = cal.dac_span(c, r);
+        let span = cal.dac_span(id, r);
         // The nearest DAC code (half away from zero, a negative span too), not the cut-off one: at +-POS_SPAN the
         // division is exact and the centre term 0, so the end points lo / hi are unchanged.
         let mid = 2 * (POS_SPAN - pos(c).abs()) * i32::from(cal.mid[c][range_slot(r)]);
@@ -637,7 +640,7 @@ mod tests {
                 for c in 0..2 {
                     let (lo, span) = (
                         i64::from(cal.dac_lo[c][r as usize]),
-                        i64::from(cal.dac_span(c, r as usize)),
+                        i64::from(cal.dac_span(ChannelId::BOTH[c], r as usize)),
                     );
                     let word = |pos: i32, invert: bool| {
                         let mut ch = [Channel {

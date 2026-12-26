@@ -10,6 +10,7 @@ use crate::acquisition::StartNote;
 use crate::autoset::AutosetRun;
 use crate::controls::{self, CentreWait, Means, fft_math_guard, menu_choices};
 use crate::scpi_tree::Mode;
+use scope_core::channel::ChannelId;
 use scope_core::gen_settings::GenSettings;
 use scope_core::measure::Update;
 use scope_core::setup::Setup;
@@ -377,12 +378,9 @@ impl App {
     pub fn take_dmm_request(&mut self) -> Option<DmmRequest> {
         self.dmm_request.take()
     }
-    /// A measure result of channel `ch` = 0 or 1 (fw readout; None = channel off / no take).
-    pub fn set_meas(&mut self, ch: usize, m: Option<Update>) {
-        debug_assert!(ch < self.meas_last.len(), "no channel {ch}");
-        if let Some(last) = self.meas_last.get_mut(ch) {
-            *last = m;
-        }
+    /// A measure result of channel `ch` (fw readout; None = channel off / no take).
+    pub fn set_meas(&mut self, ch: ChannelId, m: Option<Update>) {
+        self.meas_last[ch.index()] = m;
     }
     /// The last measure results go (loop hold begins).
     pub fn clear_meas(&mut self) {

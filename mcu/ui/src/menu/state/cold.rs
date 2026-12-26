@@ -108,7 +108,7 @@ impl Menu {
                 Event::Reapply // the take-run reads `math_packed()` again at its next start
             }
             Field::Invert(c) => {
-                u.set_invert(c.index(), u.invert(c.index()) == 0);
+                u.set_invert(c, u.invert(c) == 0);
                 // the user Setup follows (UserSettings::choices -> put_choices): a no-change Set
                 // re-applies the menu
                 Event::Reapply

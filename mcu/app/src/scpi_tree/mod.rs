@@ -8,6 +8,7 @@
 //! Reply formats: see the doc of `TREE`.
 use ::dmm::Group;
 use core::fmt::Write;
+use scope_core::channel::ChannelId;
 use scope_core::gen_settings::Field;
 use scope_core::measure::{Kind, Source};
 use scpi::{Call, Error, Handlers, Item, Node, Response, Stop};
@@ -151,13 +152,13 @@ pub enum TreeItem {
     /// The sweep stop and the FM deviation (`TypeCut`).
     ModulationF2(ModValue),
     /// `:CHn:SCALe`, `:CHn:OFFSet`, `:CHn:PROBe:UNIT`.
-    Scale(usize),
-    Offset(usize),
-    ProbeUnit(usize),
+    Scale(ChannelId),
+    Offset(ChannelId),
+    ProbeUnit(ChannelId),
     /// `:MEASurement:CHn:<item>?`, `:MEASurement:MATH:<level item>?`
     Measure(Source, Kind),
     /// `:DATa:WAVe:SCReen:CHn?`
-    Screen(usize),
+    Screen(ChannelId),
     /// `:DECode:DATA?`
     DecodeData,
     /// `:DMM:CONFigure:VOLTage`, `:CURRent`.
