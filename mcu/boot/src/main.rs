@@ -7,7 +7,7 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(target_os = "none")]
-use drivers::{clock, drive_flash, gpio, ports};
+use drivers::{clock, drive_flash, gpio, ports, power};
 
 #[cfg(target_os = "none")]
 mod chip;

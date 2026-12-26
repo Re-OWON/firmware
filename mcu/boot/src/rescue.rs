@@ -11,7 +11,8 @@ use crate::clock::{Clock, SYSCLK_HZ};
 use crate::drive_flash::{BITS_PER_SECOND, SECTOR_SIZE, SpiFlash};
 use crate::gpio::{PinMode, PortA};
 use crate::ports::PortB;
-use crate::run::{Drive, PowerKey};
+use crate::power::PowerKey;
+use crate::run::Drive;
 #[cfg(feature = "restore")]
 use boot::restore::{check, host_brought_package, update};
 #[cfg(feature = "install")]

@@ -6,6 +6,7 @@ use crate::drive_flash::{SECTOR_SIZE, SpiFlash};
 #[cfg(not(feature = "swap"))]
 use crate::gpio::PinMode;
 use crate::gpio::PortA;
+use crate::power;
 #[cfg(not(feature = "swap"))]
 use crate::ports::PortC;
 #[cfg(not(feature = "swap"))]
@@ -19,13 +20,6 @@ use settings::crash_count;
 /// System key: PC14 to GND (keypad.rs direct keys). PC13 = Save is the slot glitch of the reset
 /// stub.
 const RESCUE_KEY: u8 = 14;
-/// FWDGT: 40 kHz / 256, 3000 counts = 19.2 s, the span the app is built for.
-const WATCHDOG_DIV_256: u32 = 6;
-const WATCHDOG_RELOAD: u32 = 3000 - 1;
-const DHCSR: *const u32 = 0xE000_EDF0 as *const u32;
-const C_DEBUGEN: u32 = 1;
-/// Power key held this long without a valid app = off.
-const POWER_OFF_CYCLES: u32 = clock::SYSCLK_HZ;
 
 /// The user drive, read only for the update path.
 pub struct Drive<'a> {
@@ -48,7 +42,7 @@ const RESTARTS: *mut [u32; 2] = crash_count::ADDRESS as *mut [u32; 2];
 /// debugger attached there is no watchdog and no count.
 #[cfg(not(feature = "swap"))]
 fn restarts(rcu: &pac::RCU) -> u32 {
-    let by_watchdog = rcu.rstsck.read().fwdgtrstf().bit_is_set() && !debugger_attached();
+    let by_watchdog = rcu.rstsck.read().fwdgtrstf().bit_is_set() && !power::debugger_attached();
     // SAFETY: aligned RAM above the bootloader's own (link.x), written by nobody else meanwhile.
     crash_count::at_start(unsafe { RESTARTS.read_volatile() }, by_watchdog)
 }
@@ -57,35 +51,6 @@ fn restarts(rcu: &pac::RCU) -> u32 {
 fn keep_restarts(count: u32) {
     // SAFETY: as in `restarts`.
     unsafe { RESTARTS.write_volatile(crash_count::words(count)) };
-}
-
-fn debugger_attached() -> bool {
-    // SAFETY: DHCSR is always readable.
-    unsafe { DHCSR.read_volatile() & C_DEBUGEN != 0 }
-}
-
-/// Start the watchdog, except under a debugger (as the installed stub does): a halted core must not
-/// be reset.
-fn start_watchdog(fwdgt: &pac::FWDGT) {
-    if debugger_attached() {
-        return;
-    }
-    // SAFETY: documented key values and field ranges.
-    unsafe {
-        fwdgt.ctl.write(|w| w.bits(0xCCCC)); // start (switches the 40 kHz oscillator on)
-        fwdgt.ctl.write(|w| w.bits(0x5555)); // allow PSC / RLD
-        fwdgt.psc.write(|w| w.bits(WATCHDOG_DIV_256));
-        fwdgt.rld.write(|w| w.bits(WATCHDOG_RELOAD));
-        // both values must have reached the 40 kHz domain before the reload, else it reloads the
-        // old one (some 100 us each; bounded: a watchdog that does not answer must not stop the
-        // boot)
-        for _ in 0..100_000 {
-            if fwdgt.stat.read().bits() & 3 == 0 {
-                break;
-            }
-        }
-        fwdgt.ctl.write(|w| w.bits(0xAAAA));
-    }
 }
 
 #[cfg(not(feature = "swap"))]
@@ -97,28 +62,6 @@ fn rescue_key_held(rcu: &pac::RCU, port: &PortC) -> bool {
     let held = port.levels() & 1 << RESCUE_KEY == 0;
     port.set_mode(RESCUE_KEY, PinMode::InputFloating);
     held
-}
-
-/// Switches the unit off on a new press of the power key (the press that switched it on does not
-/// count).
-pub struct PowerKey {
-    released: bool,
-    since: u32,
-}
-
-impl PowerKey {
-    pub fn new() -> Self {
-        PowerKey { released: false, since: 0 }
-    }
-
-    pub fn poll(&mut self, port: &PortA, now: u32) {
-        if !port.power_key_pressed() {
-            self.released = true;
-            self.since = now;
-        } else if self.released && now.wrapping_sub(self.since) > POWER_OFF_CYCLES {
-            port.release_power_hold();
-        }
-    }
 }
 
 /// Returns only when the way back stopped; the reset after a good one starts the
@@ -149,7 +92,7 @@ pub extern "C" fn run() -> ! {
     let (p, mut core) = unsafe { (pac::Peripherals::steal(), cortex_m::Peripherals::steal()) };
     // power hold first: the programs above the bootloader have no reset stub
     let mut port_a = PortA::take(p.GPIOA, &p.RCU);
-    start_watchdog(&p.FWDGT);
+    power::start_watchdog(&p.FWDGT);
     let clock = Clock::new(p.FWDGT);
     clock.start_counter(&mut core);
     // Without the crystal the chip stays at 8 MHz: everything works, slower (no USB).
@@ -226,7 +169,7 @@ fn no_app(
     #[cfg(not(feature = "rescue"))]
     {
         let _ = (chip, flash, gpiob, rcu, block);
-        let mut key = PowerKey::new();
+        let mut key = power::PowerKey::new();
         loop {
             clock.kick();
             key.poll(port_a, clock.now_cycles());
