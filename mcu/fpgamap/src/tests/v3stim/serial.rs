@@ -121,7 +121,7 @@ fn uart_setup(tb: Tb) -> Setup {
 
 /// The fastest time base with >= 4 samples per bit cell whose pre-trigger part holds more than one
 /// table cycle (the matching message and the near-miss ones before it lie in the take).
-fn uart_tb(bits: usize) -> u8 {
+fn uart_tb(bits: usize) -> Tb {
     Tb::ALL
         .into_iter()
         .filter(|&tb| {

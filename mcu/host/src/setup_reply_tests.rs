@@ -37,7 +37,7 @@ fn setup2_state(s: ScopeState) {
     assert_eq!((f.source, f.window as u16), (Source::Ch1.with_option(2), Window::Hann as u16));
     assert_eq!((f.size as u16, f.zoom, f.start_bin), (3, 4, 0x155));
     let shown: [_; 4] = std::array::from_fn(|k| s.refs.info(k));
-    let refs = shown.map(|i| i.map(|i| [i.source, i.range, i.tb, i.probe]));
+    let refs = shown.map(|i| i.map(|i| [i.source, i.range, i.tb as u8, i.probe]));
     assert_eq!(refs, [[0, 9, 15, 1], [1, 5, 16, 0], [1, 7, 17, 1], [0, 6, 18, 0]].map(Some));
     assert_eq!(s.refs.missing(), Some((3, ui::refs::Missing::BadFile)));
     assert!(s.mask);
@@ -145,6 +145,7 @@ fn a_bad_value_of_the_setup_text_is_refused() {
     let t = format!("{ALL_OF_SETUP} {TEXT2}");
     for (from, to, key) in [
         ("tb 15", "tb x", "tb"),
+        ("tb 15", "tb 35", "tb"),
         ("tb 15", "tb 256", "tb"),
         ("tb 15", "zz 15", "zz"),
         ("running true", "running True", "running"),
@@ -182,6 +183,21 @@ fn a_bad_value_of_the_setup_text_is_refused() {
     for t in ["", "SETUP3", TEXT2, &format!("SETUPX tb 1 {TEXT2}")] {
         assert!(setup_of_reply(t).err().unwrap().contains("not a SETUP? reply"), "{t}");
     }
+}
+
+/// A saved REF slot's time base counts 0 to 34 (`Tb`): 34 is taken, 35 is refused as a bad word of
+/// that slot (console reply/fields.rs `Info::take`), in the SETUP2 text and in the SETUP2 record.
+#[test]
+fn a_ref_slot_time_base_past_the_slowest_step_is_refused() {
+    let text = format!("{SETUP}{TEXT2}");
+    let slowest = setup_of_reply(&text.replace("r1 0 9 15 1", "r1 0 9 34 1")).unwrap();
+    assert_eq!(slowest.refs.info(0).map(|i| i.tb), Some(scope_core::timebase::Tb::SLOWEST));
+    refused(&text, "r1 0 9 15 1", "r1 0 9 35 1", "r1");
+    // the record word is source | range << 8 | tb << 16 | probe << 24 (0x10f0900: tb 15)
+    let slowest = state_of(&[&SETUP2.replace("10f0900", "1220900")]);
+    assert_eq!(slowest.refs.info(0).map(|i| i.tb), Some(scope_core::timebase::Tb::SLOWEST));
+    let past = SETUP2.replace("10f0900", "1230900");
+    assert!(scope_state(&[SETUP, &past]).is_err(), "tb 35 in the SETUP2 record is read");
 }
 
 #[test]

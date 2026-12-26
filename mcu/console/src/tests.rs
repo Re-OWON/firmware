@@ -6,6 +6,7 @@ use scope_core::fft::{Fft, FftRequest, Mode, Source, Unit, Window};
 use scope_core::selfcal::Cell;
 use scope_core::take::{FftSize, FftSource, FftTake};
 use scope_core::take_loop_args::TakeLoop;
+use scope_core::timebase::Tb;
 use std::vec::Vec;
 
 fn cause(word: u32) -> std::string::String {
@@ -367,7 +368,7 @@ fn selfcal_set_words_and_their_limits(c: &mut Console, end: u8) {
 
 /// ACQ count, MEAS?, FFT on / off and the FFT view lines with the size code.
 fn acquire_measure_and_fft_words(c: &mut Console, end: u8) {
-    assert!(matches!(line(c, b"ACQ 16", end), Action::Keys(KeyCmd::Acquire(Some(16)))));
+    assert!(matches!(line(c, b"ACQ 16", end), Action::Keys(KeyCmd::Acquire(Some(Tb::Ms1)))));
     assert!(matches!(line(c, b"ACQ 35", end), Action::Reply(_)));
     assert!(matches!(line(c, b"MEAS? 2", end), Action::Keys(KeyCmd::Measure(ChannelId::Ch2))));
     assert!(matches!(line(c, b"MEAS? 3", end), Action::Reply(_)));

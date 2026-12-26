@@ -6,11 +6,10 @@
 
 use super::lane2_tests::fifo;
 use super::*;
-use scope_core::acq::{Acq, AcqMode, Depth, TIMEBASES};
+use scope_core::acq::{Acq, AcqMode, Depth};
 use scope_core::hold::{EtsRun, EtsState, Hold};
 use scope_core::setup::Partial;
 use scope_core::setup::Setup;
-use scope_core::timebase::Tb;
 use scope_core::timebase::Tb;
 use scope_core::window::Window;
 use std::vec::Vec;
@@ -210,7 +209,7 @@ fn d5_unlocked_frame_is_samples_locked_frame_is_the_bin_means() {
             );
             assert!(kept * 10 >= (400 - first) * 9, "ratio {ratio}: stays locked");
             std::println!(
-                "ratio {ratio} tb {} {:?}: lock after {} records",
+                "ratio {ratio} tb {:?} {:?}: lock after {} records",
                 acq.tb,
                 acq.depth,
                 first + 1

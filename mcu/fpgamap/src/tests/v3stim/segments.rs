@@ -4,7 +4,6 @@ use super::centre::{Hp, centre, ramp_period};
 use super::*;
 use scope_core::setup::SegLp;
 use scope_core::timebase::Tb;
-use scope_core::timebase::Tb;
 
 /// Default ramp (sh 11): 2^19 core clocks of 8 ns.
 const RAMP_PERIOD_US: f64 = (1u64 << 19) as f64 / 125.0;
@@ -40,7 +39,8 @@ fn seg(inst: &Instrument, name: &'static str, s: Setup, fmt: Fmt, hold: &Hold) -
     let &Hold { choice, sels, rewindow } = hold;
     let s = Setup { seg_lp: SegLp::of_segments(choice), ..s };
     let (_, mut v) = centre(inst, name, s, (fmt, "pass"), Hp::Centre, None);
-    let tb: Tb = v[0].rsplit(' ').next().unwrap().parse().unwrap(); // '# centre mode .. tb T'
+    let tb = v[0].rsplit(' ').next().unwrap().parse().unwrap(); // '# centre mode .. tb T'
+    let tb = Tb::from_index(tb).unwrap();
     let s = Setup { tb, ..s };
     let a = s.acq();
     let segments = a.derive().segments();

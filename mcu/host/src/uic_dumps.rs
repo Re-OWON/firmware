@@ -7,6 +7,7 @@
 //! note rules of the fw), so index and picture cannot drift apart. Start states: scope scenes
 //! = the scope screen at power-up; gen_* = the GEN screen at power-up; dmm_* = DMM screen entered.
 use crate::scene::{Group, Scene, scenes};
+use scope_core::timebase::Tb;
 use std::{fs, path::Path};
 use ui::fixture::Fixture;
 use ui::menu::{Act, Event, Key, Menu, Setting, UserSettings};
@@ -104,7 +105,7 @@ pub fn build() -> Vec<Scene> {
     let mut v = vec![Scene::product("about", &s, false).indexed(names(&keys), "")];
     // cursor_time_us: Measure > Cursor (key F2) > Type (key F1) three times = Time; the timebase is a knob / SCPI setting, not a menu key
     let mut fx_us = Fixture::default();
-    assert_eq!(scope_core::acq::TB_LABEL[13], "100us");
+    assert_eq!(Tb::Us100.label(), "100us");
     fx_us.shown.tb = Tb::Us100;
     let keys = [Measure, F2, F1, F1, F1];
     assert_eq!(menu_after(&keys, |_| ()).1.get(Setting::CursorType), 3, "Type Time");

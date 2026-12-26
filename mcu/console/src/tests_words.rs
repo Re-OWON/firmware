@@ -17,6 +17,8 @@ use scope_core::gen::{Gen, Load, Shape};
 use scope_core::take::{FftSize, FftSource, FftTake};
 #[cfg(feature = "debug-cmds")]
 use scope_core::take_loop_args::TakeLoop;
+#[cfg(feature = "debug-cmds")]
+use scope_core::timebase::Tb;
 
 /// A line and the check of its action.
 type Taken = (&'static [u8], fn(&Action<'_>) -> bool);
@@ -139,7 +141,7 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"KEY AUTO HOLD 1" => Keys(KeyCmd::Hold(scope_core::key::Key::Auto, 1)),
     b"KEY AUTO hold 10000" => Keys(KeyCmd::Hold(scope_core::key::Key::Auto, 10000)),
     b"ACQ" => Keys(KeyCmd::Acquire(None)),
-    b"ACQ 34" => Keys(KeyCmd::Acquire(Some(34))),
+    b"ACQ 34" => Keys(KeyCmd::Acquire(Some(Tb::SLOWEST))),
     b"MEAS? 2" => Keys(KeyCmd::Measure(ChannelId::Ch2)),
     b"FFT?" => Keys(KeyCmd::FftQuery),
     b"FFT 0" => Keys(KeyCmd::Fft(false)),

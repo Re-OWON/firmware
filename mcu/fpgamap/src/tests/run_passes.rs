@@ -72,7 +72,7 @@ fn one_record_feeds_the_whole_run() {
     // 5 ns/div is SINGLE, two points in a word: the 30 points of the INTERP source,
     // `screen_read_interp_takes_the_source`.
     whole_run(scope_core::setup::Setup::default().tb, false, 600 + 4000);
-    whole_run(0, true, (30 + 4000) / 2);
+    whole_run(Tb::Ns5, true, (30 + 4000) / 2);
 }
 
 fn whole_run(tb: Tb, single: bool, words: u32) {
