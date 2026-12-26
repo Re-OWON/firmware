@@ -8,8 +8,10 @@ use scope_core::gen::GenCal;
 use scope_core::setup::Setup;
 use scope_core::window::{Fmt, Mode, Window};
 
+mod centre;
 mod fw_calls;
 mod gen_rows;
+mod segments;
 mod serial;
 mod trig_types;
 
@@ -111,9 +113,7 @@ fn k4(s: Setup) -> Setup {
 /// writes interface v3 only). The lists follow the calibration record `table`; the checked-in ones
 /// follow the record of the authors' instrument.
 fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
-    use scope_core::acq::{Acq, AcqRegs, tb_ns};
-    use scope_core::record_view::RecordView;
-    use scope_core::setup::{SegLp, display_window};
+    use scope_core::acq::AcqRegs;
     use std::slice::from_ref;
     let inst = Instrument::new(table);
     let base = Setup::default();
@@ -192,252 +192,6 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
     {
         assert!(d64.iter().any(|l| l == want), "K64 list: {want}");
     }
-    //  (truth TRIGPOS + CENTRE): falling trigger on the default ramp (sh 11, no '# ramp' header:
-    //  the
-    // sawtooth wrap = a one-sample drop every 2^19 core clocks), Normal sweep; take 0 = the display
-    // take (INTERP: its interp_source PASS take), take 1 = a PASS window of 1000 samples from
-    // trig_sample - 500. Header lines (replay ignores them): '# centre mode M ratio R win_len N tb
-    // T' (the display window; INTERP: the interpolated window, ratio = outputs per sample). The tb
-    // per list = the slowest one whose window has the list's (Fmt, Mode) and whose ramp period
-    // exceeds twice the longest take (one wrap per take = the trigger); centre_hpos also needs
-    // h_pos = +2 div unclamped. centre_hpos_min / centre_hpos_max: K4 DUAL at tb 13 (zip 10) with
-    // h_pos at the end of `Window::h_range_ps` where POST is the minimum / maximum (the recorder's
-    // two extreme splits); take 1 = the PASS window of 1000 samples clamped into the record (the
-    // trigger lies at the record's edge), extra headers '# hpos ...', '# centre target C|none'.
-    let falling = falling();
-    let falling_ch1 = falling_ch1();
-    // samples per ramp period: 2^19 core clocks at 125 MHz x the sample rate
-    let ramp_period = |a: &Acq| (1u64 << 19) as f64 * a.derive().rate_milli_sps() as f64 / 125e9;
-    let kind = |m: Mode| match m {
-        Mode::Pass => "pass",
-        Mode::Zip(_) => "zip",
-        Mode::Interp(_) => "interp",
-    };
-    // `fixed`: that tb instead of the search (centre_peak_zip, the ramp wraps ~1.4 times per
-    // display
-    // take there; the first wrap in it is the trigger one, the PASS take of 1000 samples holds one
-    // wrap)
-    #[derive(Clone, Copy, PartialEq)]
-    enum Hp {
-        Centre,
-        Div2,
-        PostMin,
-        PostMax,
-    }
-    let centre = |name: &'static str,
-                  s: Setup,
-                  fmt: Fmt,
-                  mode: &str,
-                  hp: Hp,
-                  fixed: Option<u8>|
-     -> (&'static str, Vec<String>) {
-        let hpos = hp == Hp::Div2;
-        let with_tb = |tb: u8| {
-            let mut s = Setup { tb, ..s };
-            match hp {
-                Hp::Centre => {}
-                // +2 div: trigger right of centre
-                Hp::Div2 => s.h_pos_ps = 2 * tb_ns(s.acq().tb_index()) as i64 * 1000,
-                Hp::PostMin | Hp::PostMax => {
-                    // the h_range end whose record has the smallest / largest POST (the other end =
-                    // the opposite)
-                    let (lo, hi) = Window::h_range_ps(&s.acq());
-                    let post = |h: i64| Setup { h_pos_ps: h, ..s }.acq().derive().regs.post;
-                    let (at_min, at_max) = if post(lo) < post(hi) { (lo, hi) } else { (hi, lo) };
-                    s.h_pos_ps = if hp == Hp::PostMin { at_min } else { at_max };
-                }
-            }
-            s
-        };
-        let fits = |s: &Setup| {
-            let a = s.acq();
-            let w = Window::at(&a, s.h_pos_ps);
-            let shift = f64::from(Window::of(&a).first() - w.first());
-            let sps = a.derive().rate_milli_sps() as f64;
-            Fmt::of(&a) == fmt
-                && kind(w.mode) == mode
-                && ramp_period(&a) > 2.0 * f64::from(w.span().max(1000))
-                && (!hpos || (shift - s.h_pos_ps as f64 * sps / 1e15).abs() <= 1.0)
-        };
-        let s = match fixed {
-            Some(tb) => {
-                let s = with_tb(tb);
-                let a = s.acq();
-                assert!(
-                    Fmt::of(&a) == fmt && kind(Window::at(&a, s.h_pos_ps).mode) == mode,
-                    "{name}: tb {tb} not {fmt:?} {mode}"
-                );
-                assert!(ramp_period(&a) > 1000.0, "{name}: one wrap per PASS take");
-                s
-            }
-            None => (0..TIMEBASES as u8).rev().map(with_tb).find(fits).unwrap_or_else(|| {
-                panic!("{name}: no tb with {fmt:?} {mode} and one ramp wrap per take")
-            }),
-        };
-        let a = s.acq();
-        let w = Window::at(&a, s.h_pos_ps);
-        assert!(
-            !s.roll() && w == display_window(&s, &RecordView::RUNNING),
-            "{name}: the fw display window"
-        );
-        let t = a.derive().trig_sample;
-        let ratio = w.interp_source().map_or(w.ratios().0, |(_, i)| i);
-        let depth = a.depth.samples() as i32;
-        // the PASS take inside the record (the trigger at its edge)
-        let start1 = (t - 500).clamp(0, depth - 1000);
-        let mut v = vec![format!(
-            "# centre mode {} ratio {ratio} win_len {} tb {}",
-            kind(w.mode),
-            w.win_len,
-            s.tb
-        )];
-        if matches!(hp, Hp::PostMin | Hp::PostMax) {
-            let r = a.derive().regs;
-            assert!(
-                Fmt::of(&a) == Fmt::Dual
-                    && ratio == 10
-                    && kind(w.mode) == "zip"
-                    && start1 + 1000 <= depth,
-                "{name}"
-            );
-            assert!(
-                u32::from(r.pre) + 1 + u32::from(r.post) == a.depth.samples(),
-                "{name}: PRE, the trigger element and POST are the record"
-            );
-            assert!(start1 <= t && t < start1 + 1000, "{name}: trigger in the PASS take");
-            v.push(format!(
-                "# hpos h_pos_ps {} post {} pre {} split {}",
-                s.h_pos_ps, r.post, r.pre, a.split
-            ));
-            // the trigger marker column of the display take (Window::at): none where the trigger
-            // precedes the first shown
-            // point (no wrap to see in take 0)
-            let rel = t - w.first();
-            let target = if rel >= 1 && rel < w.span() as i32 {
-                format!("{:.2}", f64::from(rel) * 300.0 / f64::from(w.span()))
-            } else {
-                "none".into()
-            };
-            v.push(format!("# centre target {target}"));
-        }
-        v.extend(inst.ops(
-            &s,
-            &[scope_core::window::take_window(&w), Window::new(Mode::Pass, start1, 1000)],
-        ));
-        (name, v)
-    };
-    // (truth LANE): SINGLE at 250 MSa/s (K4, CH1 falling, Normal), the same edge once on pair
-    // sample 0 and once on pair sample 1. Stimulus (v3stim_lists header, cosim_top.v ramp): sh 0 =
-    // one ramp code per core clock; lane_single_s0 bofs 0: a = b = code k, merged stream x[n] = n /
-    // 2 (wrap 255 -> 0 on slot 0 = group a); lane_single_s1 bofs 1: b = k + 1, x[n] = (n + 1) / 2 =
-    // the s0 stream one sample earlier (wrap on slot 1 = group b; trigger stage 1: SINGLE slot0 =
-    // group a, slot1 = group b, hysteresis over slot 0 then slot 1). Same writes in both lists: 2
-    // PASS takes of 1000 samples (500 words) from trig_sample - 500. The window counts from the
-    // trigger sample, whichever of the two it is: the trigger is sample 500 of the take in both
-    // lists.
-    let lane_single = |name: &'static str| -> (&'static str, Vec<String>) {
-        let s = (0..TIMEBASES as u8)
-            .map(|tb| Setup { tb, ..k4(falling_ch1) })
-            .find(|s| {
-                let a = s.acq();
-                Fmt::of(&a) == Fmt::Single && a.derive().rate_milli_sps() == 250_000_000_000
-            })
-            .expect("a SINGLE 250 MSa/s K4 time base");
-        let a = s.acq();
-        let t = a.derive().trig_sample;
-        let start1 = t - 500;
-        assert!(
-            start1 >= 0 && start1 + 1000 <= a.depth.samples() as i32,
-            "{name}: PASS take in the record"
-        );
-        let pass = Window::new(Mode::Pass, start1, 1000);
-        let mut v = vec![format!("# tb {}", s.tb)];
-        v.extend(inst.ops(&s, &[pass, pass]));
-        (name, v)
-    };
-    //  (truth SEGCOUNT / SEGPOS / SEGTIME / SEGREWIN): a segmented record on the real
-    // recorder + readout pair. The PASS centre list of `s` with the Segments choice `choice`
-    // (start() writes SEQUENCE 1, RING_LOG2 = choice and SEG_SEL = the newest segment,
-    // start::start): take 0 / 1 = run-mode takes during the fill (the newest finished segment;
-    // CENTRE / TRIGPOS), then a wait for the whole sequence (every segment = one triggered record
-    // of the default ramp, ceil((depth + 64) / ramp period) + 1 periods each at most), the
-    // SEG_COUNT read, and per segment of `sels` its SEG_TIME rows (0x54-0x56) and a hold take of
-    // the same PASS window (the SEG_SEL write of start::select_segment; the take's CMD_TAKE drops
-    // the previous claim as its release). `rewin`: then a raw claim of the last segment (CMD_TAKE,
-    // READY in STATUS), one re-window (window::rewindow, 0x5B) inside it to the 32 samples from
-    // trig_sample - 100, popped by RECORD_FIFO row reads, STATUS read after it, released
-    // (window::release). Headers: '# seg segments N sels k..', '# seg rewindow off O len L' (O =
-    // offset in the last hold take).
-    // default ramp (sh 11): 2^19 core clocks of 8 ns
-    const RAMP_PERIOD_US: f64 = (1u64 << 19) as f64 / 125.0;
-    let seg = |name: &'static str,
-               s: Setup,
-               fmt: Fmt,
-               choice: u8,
-               sels: &[u8],
-               rewin: bool|
-     -> (&'static str, Vec<String>) {
-        let s = Setup { seg_lp: SegLp::of_segments(choice), ..s };
-        let (_, mut v) = centre(name, s, fmt, "pass", Hp::Centre, None);
-        let tb: u8 = v[0].rsplit(' ').next().unwrap().parse().unwrap(); // '# centre mode .. tb T'
-        let s = Setup { tb, ..s };
-        let a = s.acq();
-        let segments = a.derive().segments();
-        assert_eq!(segments, 1 << choice, "{name}: segments of choice {choice}");
-        assert!(
-            sels.iter().all(|&k| u32::from(k) < segments) && u32::from(sels[0]) == segments - 1,
-            "{name}: sels {sels:?}"
-        );
-        let has = |v: &[String], l: String| v.contains(&l);
-        assert!(
-            has(&v[..], format!("W {RING_LOG2:02x} {choice:04x}"))
-                && has(&v[..], format!("W {SEQUENCE:02x} 0001")),
-            "{name}: a sequence of 2^choice rings"
-        );
-        assert!(
-            has(&v[..], format!("W {:02x} {:04x}", crate::regs::addr::SEG_SEL, segments - 1)),
-            "{name}: SEG_SEL newest"
-        );
-        let t = a.derive().trig_sample;
-        let per_seg = (f64::from(a.depth.samples() + 64) / ramp_period(&a)).ceil() + 1.0;
-        let wait_us = (f64::from(segments) * per_seg * RAMP_PERIOD_US).ceil() as u64;
-        let sel_list: Vec<String> = sels.iter().map(|k| k.to_string()).collect();
-        v.insert(1, format!("# seg segments {segments} sels {}", sel_list.join(" ")));
-        v.push(format!("D {wait_us}"));
-        v.push(format!("R {:02x}", crate::regs::addr::SEG_COUNT));
-        for &k in sels {
-            v.push(format!("W {:02x} {k:04x}", crate::regs::addr::SEG_SEL));
-            for r in 0..3u8 {
-                v.push(format!("R {:02x}", crate::regs::addr::SEG_TIME_LO + r));
-            }
-            v.extend(take(&s, &Window::new(Mode::Pass, t - 500, 1000)));
-        }
-        if rewin {
-            v.insert(2, "# seg rewindow off 400 len 32".into());
-            v.push(format!("W {CMD_TAKE:02x} 0001"));
-            v.push("D 200".into());
-            v.push(format!("R {:02x}", crate::regs::addr::STATUS));
-            let part = Window::new(Mode::Pass, t - 100, 32);
-            v.extend(rows(&s, &part));
-            let mut rw = Rec::default();
-            crate::window::rewindow(&mut rw, &mut test_claim(Scan));
-            v.extend(lines(&rw.writes()));
-            v.push("D 200".into());
-            v.push(format!("R {:02x}", crate::regs::addr::STATUS));
-            v.extend((0..words(&s, &part)).map(|_| format!("R {RECORD_FIFO:02x}")));
-            let mut rl = Rec::default();
-            crate::window::release(&mut rl, &mut test_claim(Scan));
-            v.extend(lines(&rl.writes()));
-            assert_eq!(
-                v.iter().filter(|l| l.starts_with("W 5b ")).count(),
-                1,
-                "{name}: one re-window"
-            );
-        }
-        (name, v)
-    };
-    let seg_dual = seg("seg_dual", k4(falling), Fmt::Dual, 3, &[7, 0, 5], true);
-    let seg_single = seg("seg_single", k4(falling_ch1), Fmt::Single, 2, &[3, 1, 0], false);
     // Functions no other list switches on (the expected values: docs/32-frontend.md,
     // docs/33-trigger.md, docs/46-register-map.md rows
     // 0x23, 0x48, 0x87).
@@ -475,7 +229,7 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
     );
     let k_hires = hires.acq().derive().regs.sample_div.ilog2();
     let acq_hires = acq_list(hires, &format!("W 23 {:04x}", k_hires << 1));
-    let mut lp = k4(falling);
+    let mut lp = k4(falling());
     lp.seg_lp.set_lp(4);
     let acq_lowpass = acq_list(dual_tb(lp, &|i| i <= 1), "W 23 0080");
     let mut all = vec![
@@ -502,54 +256,13 @@ fn v3stim_scenarios(table: &[u8]) -> Vec<List> {
         ("roll", rl),
         ("deep32", d32),
         ("deep64", d64),
-        centre("centre_dual_zip", k4(falling), Fmt::Dual, "zip", Hp::Centre, None),
-        centre("centre_dual_pass", k4(falling), Fmt::Dual, "pass", Hp::Centre, None),
-        centre("centre_dual_interp", k4(falling), Fmt::Dual, "interp", Hp::Centre, None),
-        centre("centre_single_zip", k4(falling_ch1), Fmt::Single, "zip", Hp::Centre, None),
-        centre("centre_single_pass", k4(falling_ch1), Fmt::Single, "pass", Hp::Centre, None),
-        centre("centre_single_interp", k4(falling_ch1), Fmt::Single, "interp", Hp::Centre, None),
-        centre(
-            "centre_k32_zip",
-            Setup { depth: Depth::K32, ..falling },
-            Fmt::Dual,
-            "zip",
-            Hp::Centre,
-            None,
-        ),
-        centre(
-            "centre_k64_zip",
-            Setup { depth: Depth::K64, ..falling_ch1 },
-            Fmt::Single,
-            "zip",
-            Hp::Centre,
-            None,
-        ),
-        centre("centre_hpos", k4(falling), Fmt::Dual, "zip", Hp::Div2, None),
-        // The recorder at the POST minimum / maximum (truth TRIGPOS, TAKELEN, CENTRE target header)
-        centre("centre_hpos_min", k4(falling), Fmt::Dual, "zip", Hp::PostMin, Some(13)),
-        centre("centre_hpos_max", k4(falling), Fmt::Dual, "zip", Hp::PostMax, Some(13)),
-        //  (truth CENTRE / TRIGPOS, PEAK tolerance 2 samples): falling, Normal, K4, 500 us/div PEAK
-        centre(
-            "centre_peak_zip",
-            Setup { mode: scope_core::setup::AcqMode::Peak, ..k4(falling) },
-            Fmt::Peak,
-            "zip",
-            Hp::Centre,
-            Some(15),
-        ),
-        //  (truth SEG rows): K4 DUAL 8 segments (hold takes of segments 7, 0, 5, re-window in
-        //  segment 5) and
-        // K4 SINGLE 4 segments (hold takes of 3, 1, 0)
-        seg_dual,
-        seg_single,
-        // (truth LANE): the same SINGLE edge on pair sample 0 / 1 (lane_single above)
-        lane_single("lane_single_s0"),
-        lane_single("lane_single_s1"),
     ];
     all.extend(fw_calls::lists(&inst));
     all.extend(gen_rows::lists(&inst));
     all.extend(serial::lists(&inst));
     all.extend(trig_types::lists(&inst));
+    all.extend(centre::lists(&inst));
+    all.extend(segments::lists(&inst));
     all
 }
 
