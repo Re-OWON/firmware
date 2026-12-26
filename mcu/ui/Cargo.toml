@@ -2,8 +2,8 @@
 name = "ui"
 version.workspace = true
 edition.workspace = true
-publish = false
-description = "HDS307S UI: screens, menus, drawn into the 320x240 4 bpp overlay frame in FPGA upload order (embedded-graphics target); no_std. Host tests: cargo test -p ui --target x86_64-unknown-linux-gnu"
+publish.workspace = true
+description = "HDS307S UI: screens, menus, drawn into the 320x240 4 bpp overlay frame in FPGA upload order (embedded-graphics target); no_std"
 
 [dependencies]
 dmm = { path = "../dmm" }

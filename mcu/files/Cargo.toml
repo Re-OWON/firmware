@@ -2,8 +2,8 @@
 name = "files"
 version.workspace = true
 edition.workspace = true
-publish = false
-description = "The file saves of the HDS307S app: the drive lend (`Lend`: a fat::Disk that lends the MSC block), one `FileSave` skeleton (open / free / per-cluster write / remove, lend deadline, outcome) and the save step machines (CSV, screenshot BMP, reference NREF.BIN slots) generic over `Lend` + `regs::Bus`; no_std, never on fw. Host tests: cargo test -p files --target x86_64-unknown-linux-gnu"
+publish.workspace = true
+description = "The file saves of the HDS307S app: drive lend, the FileSave skeleton and the CSV, BMP and reference save step machines; no_std, never on fw"
 
 [dependencies]
 fat = { path = "../fat" }

@@ -2,8 +2,8 @@
 name = "fpgamap"
 version.workspace = true
 edition.workspace = true
-publish = false
-description = "The sequences over the FPGA register bus (`regs::Bus`, docs/46) of the HDS307S app: acquisition start / stop / take, window + front-end writes, generator, events, phase scan, SPI1 image, take-run step machine, span upload, CSV; the model and pure analysis are in scope-core (re-exported here); no_std. Host tests: cargo test -p fpgamap --target x86_64-unknown-linux-gnu"
+publish.workspace = true
+description = "The sequences over the FPGA register bus (`regs::Bus`) of the HDS307S app: acquisition, front-end, generator, take-run, span upload; no_std"
 
 [dependencies]
 regs = { path = "../regs" }
@@ -13,7 +13,7 @@ fpga-model = { path = "../fpga-model", optional = true }
 
 [dev-dependencies]
 # only the take-run tests use it (take_run_tests.rs)
-libm = "0.2.16"
+libm.workspace = true
 recorded = { path = "../testdata/recorded" }
 fpga-model = { path = "../fpga-model" }
 scope-core = { path = "../scope-core", features = ["test-support"] }

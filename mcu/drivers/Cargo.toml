@@ -2,14 +2,14 @@
 name = "drivers"
 version.workspace = true
 edition.workspace = true
-publish = false
+publish.workspace = true
 description = "The chip drivers the app (fw) and the own bootloader (boot) share: clock and watchdog, ports, power pins, SPI0 user drive, USB mass storage. No main, no state."
 
 [dependencies]
-cortex-m = "0.7"
+cortex-m.workspace = true
 # no "rt" feature: the bootloader has a vector table of its own; fw turns "rt" on in its Cargo.toml
-gd32f3 = { version = "=0.1.0-alpha.1", default-features = false, features = ["gd32f303"] }
-usb-device = { version = "0.3.3", optional = true }
+gd32f3 = { workspace = true, features = ["gd32f303"] }
+usb-device = { workspace = true, optional = true }
 # the app and the bootloader take the same copy (`mcu/fw/Cargo.toml` says what it changes)
 usbmsc = { path = "../usbmsc", features = ["scsi", "bbb"], optional = true }
 fat = { path = "../fat", optional = true }

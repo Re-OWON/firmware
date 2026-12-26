@@ -2,7 +2,7 @@
 name = "recorded"
 version.workspace = true
 edition.workspace = true
-publish = false
+publish.workspace = true
 description = "Test attribute for host tests that need a recording which is not published"
 
 [lib]

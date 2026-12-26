@@ -2,11 +2,11 @@
 name = "scope-core"
 version.workspace = true
 edition.workspace = true
-publish = false
+publish.workspace = true
 description = "Model and pure analysis of the HDS307S app, no bus access, no row address (generated field packers only)"
 
 [dependencies]
-libm = "0.2.16"
+libm.workspace = true
 regs = { path = "../regs" }
 
 [dev-dependencies]

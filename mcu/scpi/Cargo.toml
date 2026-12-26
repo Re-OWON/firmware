@@ -2,8 +2,8 @@
 name = "scpi"
 version.workspace = true
 edition.workspace = true
-publish = false
-description = "SCPI / IEEE 488.2 command engine for the HDS307S app; no_std, no alloc. Host tests: cargo test -p scpi --target x86_64-unknown-linux-gnu"
+publish.workspace = true
+description = "SCPI / IEEE 488.2 command engine for the HDS307S app; no_std, no alloc"
 
 [dependencies]
 
