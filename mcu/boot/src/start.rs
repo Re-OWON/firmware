@@ -102,6 +102,18 @@ global_asm!(
     run = sym crate::run::run,
 );
 
+// The marker that tells the RAM loader this is our bootloader (boot::layout::is_ours): 8 bytes in
+// the padding behind the vector table (link.x, BOOT_MARKER_AT). Not in the installer and the
+// restorer: they run elsewhere.
+#[cfg(not(feature = "swap"))]
+global_asm!(
+    ".section .boot_marker,\"a\"",
+    ".word {first}",
+    ".word {second}",
+    first = const boot::layout::BOOT_MARKER[0],
+    second = const boot::layout::BOOT_MARKER[1],
+);
+
 #[cfg(not(feature = "swap"))]
 /// Start the app as after a reset: its stack pointer and its reset vector, nothing
 /// pending of ours. PRIMASK stays 1: the app masks interrupts first and unmasks them itself.

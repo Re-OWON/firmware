@@ -19,6 +19,8 @@ pub use source::{ReadFault, Source};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_areas;
+#[cfg(test)]
 mod tests_garbage;
 #[cfg(test)]
 mod tests_install;

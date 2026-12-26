@@ -14,6 +14,7 @@ boot	drivers	dep
 boot	drivers	dev
 boot	fat	dep
 boot	fat	dev
+boot	fpgamap	dep
 boot	settings	dep
 boot	usbd	dep
 boot	usbd	dev

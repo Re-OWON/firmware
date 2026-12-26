@@ -263,6 +263,7 @@ dependencies = [
  "critical-section",
  "drivers",
  "fat",
+ "fpgamap",
  "gd32f3",
  "settings",
  "usb-device",

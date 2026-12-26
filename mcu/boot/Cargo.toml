@@ -15,6 +15,7 @@ test = false
 [dependencies]
 fat = { path = "../fat" }
 settings = { path = "../settings" }   # upgrade_record: the status page read-modify-write, shared with the app
+fpgamap = { path = "../fpgamap" }   # image: the erase and program rules of the FPGA flash (SPI1), the one source of the RAM loader's areas
 
 [target.'cfg(target_os = "none")'.dependencies]
 cortex-m = { workspace = true, features = ["critical-section-single-core"] }

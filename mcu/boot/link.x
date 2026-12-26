@@ -18,6 +18,8 @@ SECTIONS
   .vectors ORIGIN(FLASH) : { KEEP(*(.boot_vectors)) } > FLASH
   /* the fixed address the reset stub (src/reset_stub.S) branches to: our start-up code sits there */
   .start ORIGIN(FLASH) + 0x144 : { KEEP(*(.boot_start)) } > FLASH
+  /* the marker of our bootloader (boot::layout::BOOT_MARKER_AT): the padding behind the vector table */
+  .marker ORIGIN(FLASH) + 0x40 : { KEEP(*(.boot_marker)) } > FLASH
   .stub : ALIGN(4) { KEEP(*(.text)) } > FLASH
   .text : ALIGN(4) { *(.text.*) } > FLASH
   .rodata : ALIGN(4) { *(.rodata .rodata.*) . = ALIGN(4); } > FLASH
