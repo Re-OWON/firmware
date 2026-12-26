@@ -326,10 +326,10 @@ fn judge_gen_vector(text: &str) -> (usize, Vec<String>) {
                         host == ownm
                     };
                     if !same {
-                        diffs.push(format!("{} L{} measure", row[0], lane + 1));
+                        diffs.push(format!("{} lane {} measure", row[0], lane + 1));
                     }
                     if own_spans(&d, lane, mode) != rest {
-                        diffs.push(format!("{} L{} spans", row[0], lane + 1));
+                        diffs.push(format!("{} lane {} spans", row[0], lane + 1));
                     }
                     n += 1;
                 }
@@ -391,7 +391,7 @@ fn gen_vector_without_fpgam_compared_in_full() {
     assert_eq!(judge_gen_vector(&vector(&ownm, false)), (1, vec![]), "clean take without FPGAM");
     assert_eq!(
         judge_gen_vector(&vector(&damaged, false)),
-        (1, vec!["SQ L1 measure".to_string()]),
+        (1, vec!["SQ lane 1 measure".to_string()]),
         "rise time sum damage, no FPGAM"
     );
     assert_eq!(
@@ -400,7 +400,11 @@ fn gen_vector_without_fpgam_compared_in_full() {
         "an old record leaves the rise time sum out"
     );
     let other_span = vector(&ownm, false).replace(&owns, &format!("{owns},0/0"));
-    assert_eq!(judge_gen_vector(&other_span), (1, vec!["SQ L1 spans".to_string()]), "span damage");
+    assert_eq!(
+        judge_gen_vector(&other_span),
+        (1, vec!["SQ lane 1 spans".to_string()]),
+        "span damage"
+    );
     let two = format!(
         "{}{}",
         vector(&damaged, true),
@@ -408,7 +412,7 @@ fn gen_vector_without_fpgam_compared_in_full() {
     );
     assert_eq!(
         judge_gen_vector(&two),
-        (2, vec!["SQ L1 measure".to_string()]),
+        (2, vec!["SQ lane 1 measure".to_string()]),
         "a file of one old and one new take"
     );
 }
