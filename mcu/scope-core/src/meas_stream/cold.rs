@@ -53,7 +53,9 @@ const EVEN_VARIANCE_HALF_CODES: u64 = 36;
 /// to 60 codes with a modulated amplitude or frequency), 20 / 19 is the largest ratio with no wrong
 /// width in a noise row and at most 1 wrong in 192 records of any other row; 17 / 16 shows 2
 /// in a row, 24 / 23 and 32 / 31 give back no more right ones (commit d201014211). Just
-/// above the ratio a right width is hidden: the user sees '-'.
+/// above the ratio a right width is hidden: the user sees '-'. The ratio bounds the error, it does
+/// not exclude every missed cycle: of many right parts and one long one that holds missed cycles
+/// (a sine whose amplitude falls below the hysteresis once), the mean shown is up to 5 % too long.
 /// The products stay below 2^24 x 20: they fit i32.
 fn alike(widths: Sums, shortest: i32) -> bool {
     widths.sum as i32 * 19 <= shortest * widths.count as i32 * 20
