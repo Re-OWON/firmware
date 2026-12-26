@@ -1696,6 +1696,34 @@ mod tests {
         }
     }
 
+    /// The limits themselves, as numbers (the test above shows only that a huge value is cut to the
+    /// same value for every size of it).
+    #[test]
+    fn huge_values_clamp_to_these_limits() {
+        let mut s = GenSettings::new();
+        s.set(Field::Ohm, i64::MAX);
+        assert_eq!(s.get(Field::Ohm), 10_000);
+        s.set(Field::Ohm, i64::MIN);
+        assert_eq!(s.get(Field::Ohm), 1);
+        s.set(Field::Freq, i64::MAX);
+        assert_eq!(s.get(Field::Freq), s.shape().max_uhz() as i64);
+        s.set(Field::Freq, i64::MIN);
+        assert_eq!(s.get(Field::Freq), gen::MIN_UHZ as i64);
+        s.set(Field::Symmetry, i64::MAX);
+        assert_eq!(s.get(Field::Symmetry), 1000);
+        s.set(Field::Symmetry, i64::MIN);
+        assert_eq!(s.get(Field::Symmetry), 0);
+        s.set_kind(Kind::Pulse);
+        s.set(Field::Duty, i64::MAX);
+        assert_eq!(s.get(Field::Duty), 999);
+        s.set(Field::Duty, i64::MIN);
+        assert_eq!(s.get(Field::Duty), 1);
+        s.set(Field::Rise, i64::MAX);
+        assert_eq!(s.get(Field::Rise), s.edge_max_ns());
+        s.set(Field::Rise, i64::MIN);
+        assert_eq!(s.get(Field::Rise), 0);
+    }
+
     #[test]
     fn width_past_the_period_is_the_largest_duty() {
         let mut s = GenSettings::new();

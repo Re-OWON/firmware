@@ -356,10 +356,7 @@ mod tests {
     fn crc_ref(bits: &[bool]) -> u16 {
         let mut v: Vec<bool> = bits.to_vec();
         v.extend([false; 15]);
-        let g: Vec<bool> = (0..=15)
-            .rev()
-            .map(|k| 0xC599u32 >> k & 1 != 0)
-            .collect();
+        let g: Vec<bool> = (0..=15).rev().map(|k| 0xC599u32 >> k & 1 != 0).collect();
         for i in 0..bits.len() {
             if v[i] {
                 for (j, &gj) in g.iter().enumerate() {

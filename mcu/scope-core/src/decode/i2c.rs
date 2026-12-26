@@ -528,13 +528,11 @@ mod tests {
         b.stop();
         let mut k = 0usize;
         for p in b.pairs.iter_mut() {
-            for l in 0..2 {
+            for x in p.iter_mut() {
                 k += 1;
-                if k % 3 != 0 {
-                    continue;
+                if k % 3 == 0 {
+                    *x = u16::from(if *x as u8 as i8 == HI { 2i8 } else { 8i8 } as u8);
                 }
-                let v = p[l] as u8 as i8;
-                p[l] = u16::from(if v == HI { 2i8 } else { 8i8 } as u8);
             }
         }
         assert_eq!(decode(&b).len(), 3);
