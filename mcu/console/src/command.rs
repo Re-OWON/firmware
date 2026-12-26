@@ -39,6 +39,23 @@ pub enum Action<'a> {
     Flash(FlashCmd<'a>),
     /// `SCPI <message>`: a program message for the SCPI engine that USBTMC uses too (`scpi.rs`).
     Scpi(&'a [u8]),
+    /// The RAM loader's rescue commands: take a loader image into the staging buffer and start it
+    /// (`fw/src/console_cmd/ram_loader.rs`). In every build (not a debug command).
+    RamLoad(RamLoadCmd<'a>),
+}
+
+/// The RAM loader's console commands: the staging take (`RAMLOAD` / `RAMLOADW` / `RAMLOADX`) and
+/// the start (`RAMLOADGO`). The fw handler owns the `app::ram_loader::RamLoader` tracker and does
+/// the byte writes into the staging view.
+pub enum RamLoadCmd<'a> {
+    /// `RAMLOAD <len>`: start taking an image of `len` bytes.
+    Begin { len: u32 },
+    /// `RAMLOADW <off> <bytes>`: the bytes at byte offset `off` (the next line of the image).
+    Write { off: u32, data: S1wData<'a> },
+    /// `RAMLOADGO`: the image is whole, check it and start it.
+    Start,
+    /// `RAMLOADX`: drop the image being taken (the acquisition runs again).
+    Cancel,
 }
 
 /// Device, power and generator commands.

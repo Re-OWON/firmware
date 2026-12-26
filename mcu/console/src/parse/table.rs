@@ -161,6 +161,15 @@ grammar! {
         },
         S1E: rest(b"S1E ", b"ERR S1E <hex addr>") => Action::Flash(FlashCmd::Spi1Erase(hex(arg)?)),
         S1W: rest(b"S1W ", b"ERR S1W <hex addr> <2..256 hex digits>") => Action::Flash(s1w(arg)?),
+        // RAM loader (rescue): take a loader image into the staging buffer, then start it. The
+        // exact rows come first; `RAMLOADW `/`RAMLOAD ` need the trailing space, so `RAMLOADGO`
+        // and `RAMLOADX` do not match them.
+        RAMLOADGO: exact(b"RAMLOADGO") => Action::RamLoad(RamLoadCmd::Start),
+        RAMLOADX: exact(b"RAMLOADX") => Action::RamLoad(RamLoadCmd::Cancel),
+        RAMLOADW: rest(b"RAMLOADW ", b"ERR RAMLOADW <hex offset> <2..256 hex digits>") =>
+            Action::RamLoad(ram_load_write(arg)?),
+        RAMLOAD: rest(b"RAMLOAD ", b"ERR RAMLOAD <bytes>") =>
+            Action::RamLoad(RamLoadCmd::Begin { len: dec(arg)? }),
     }
     debug {
         // Device

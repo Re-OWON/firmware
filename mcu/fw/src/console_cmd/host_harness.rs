@@ -361,6 +361,7 @@ impl Harness {
             )
             | Action::Keys(KeyCmd::Acquire(_) | KeyCmd::Fft(_) | KeyCmd::FftView(_))
             | Action::TakeRun(console::TakeRunCmd::Depth(_))
+            | Action::RamLoad(_)
             | Action::Scpi(_) => {}
             _ => panic!(
                 "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? S1CRC? PHASE <p> SCAL SET SCPI)"

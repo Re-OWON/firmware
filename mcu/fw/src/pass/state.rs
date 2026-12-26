@@ -189,6 +189,9 @@ pub(crate) struct AcqState {
     pub(crate) compute_chain: bool,
     /// The take loop had an FFT take at the last pass (FftPacer::take_switched edge).
     pub(in crate::pass) loop_fft_take_on: bool,
+    /// The rescue RAM loader's staging take (console_cmd::ram_loader). While it is active
+    /// `pass_take_run` holds the acquisition off: the staging buffer is its memory.
+    pub(crate) ram_loader: app::ram_loader::RamLoader,
 }
 
 /// How the take loop spreads its compute steps over the passes. The console's debug commands
@@ -427,7 +430,7 @@ impl DiagState {
 // AcqState stays within reach of the OWNERS address (see `Owners`), except the user's choices
 // (App::settings) and at most 464 B more. A new member raises the constant by its size and padding.
 #[cfg(not(test))] // FWHOST: 32-bit sizes (the host build has 64-bit pointers)
-const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 465);
+const _: () = assert!(size_of::<AcqState>() < 4096 + size_of::<ui::menu::UserSettings>() + 481);
 #[cfg(not(test))]
 const _: () = assert!(size_of::<UiState>() < 4096 && size_of::<UsbState>() < 4096);
 #[cfg(not(test))]
@@ -531,9 +534,20 @@ static mut STAGING: Staging = Staging {
 /// writes the image here, checks it (`settings::loader_image::check`) and copies it to its link
 /// address. Sound only while the acquisition is stopped, so neither the TakeRunner nor the arena
 /// owner touches the two fields; `console_cmd::ram_loader` holds that off before the first line.
-#[expect(dead_code, reason = "the RAM loader's console start commands are its one caller")]
-pub(crate) fn staging_view() -> (*mut u8, usize) {
+fn staging_view() -> (*mut u8, usize) {
     (addr_of_mut!(STAGING).cast::<u8>(), size_of::<Staging>())
+}
+
+/// The RAM loader's whole staging buffer as a byte slice, for as long as `f` runs. Takes
+/// `&mut AcqState` so no acquisition owner can reach the same bytes meanwhile: the take-run owner
+/// (the other writer of `STAGING`) lives under `AcqState`, so this exclusive borrow bars it, and
+/// `console_cmd::ram_loader` holds the acquisition off (`acq.ram_loader.active()`) before the first
+/// byte is written. Only caller: the RAM loader.
+pub(crate) fn with_staging<R>(_acq: &mut AcqState, f: impl FnOnce(&mut [u8]) -> R) -> R {
+    let (ptr, len) = staging_view();
+    // SAFETY: `_acq: &mut AcqState` is the one path to the take-run owner that also touches
+    // `STAGING`; this exclusive borrow means no other code reads or writes it now.
+    f(unsafe { core::slice::from_raw_parts_mut(ptr, len) })
 }
 /// The staging view spans at least a whole image: a longer one could not be staged here.
 const _: () = assert!(size_of::<Staging>() >= settings::loader_image::MAX_LEN);

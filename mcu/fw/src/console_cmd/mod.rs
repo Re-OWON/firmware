@@ -50,6 +50,7 @@ mod pages;
     )
 )]
 mod probe;
+mod ram_loader;
 #[cfg(feature = "debug-cmds")]
 mod record;
 mod reply_queue;
@@ -72,7 +73,10 @@ use {
     pages::console_pages, record::console_record, screen::console_screen, selfcal::console_selfcal,
     take_run::console_take_run,
 };
-use {device::console_device, flash::console_flash, probe::console_probe};
+use {
+    device::console_device, flash::console_flash, probe::console_probe,
+    ram_loader::console_ram_loader,
+};
 
 /// The held FRAME? of `console_dispatch`: served at the first pass that sees the shown frame
 /// complete or when its wait ran out. Own frame (its reply line kept console_dispatch above 1024 B
@@ -85,6 +89,24 @@ fn frame_hold_serve(hw: &mut Hw, w: &mut Work<'_>, power: &mut PowerState, t: Pa
         console_screen(&mut out, ScreenCmd::Frame, hw, w, power);
         queue_reply(w.usb.cdc_tx, out.as_bytes());
     }
+}
+
+/// While a rescue RAM-loader image is being taken the staging buffer is the acquisition memory
+/// (`pass_take_run` holds the acquisition off): every command but the loader's own is refused with
+/// `ERR taking image` and does nothing. A parser reply (a refused line) still goes out. README:
+/// the trace freezes. Returns true when the line was refused (it must not run).
+fn refused_while_taking(
+    action: &Action<'_>,
+    taking: bool,
+    out: &mut Line,
+    tx: &mut crate::cdc_tx::TxQueue,
+) -> bool {
+    let refused = taking && !matches!(action, Action::None | Action::Reply(_) | Action::RamLoad(_));
+    if refused {
+        out.say(console::reply_lit(console::lit!(b"ERR taking image")));
+        queue_reply(tx, out.as_bytes());
+    }
+    refused
 }
 
 /// Feeds the CDC bytes of this pass to the console (up to a suspended SCPI line of its own) and
@@ -125,7 +147,11 @@ pub(crate) fn console_dispatch(
         w.usb.cdc_pos += 1;
         w.ui.remote_use = true; // timers: console use = activity
         let mut out = Line::new(); // the one reply line, written by the handler of the command
-        match console.feed(byte) {
+        let action = console.feed(byte);
+        if refused_while_taking(&action, w.acq.ram_loader.active(), &mut out, w.usb.cdc_tx) {
+            continue;
+        }
+        match action {
             Action::None => {}
             Action::Reply(r) => out.say(r),
             Action::Device(c) => {
@@ -169,6 +195,8 @@ pub(crate) fn console_dispatch(
             }
             #[cfg(feature = "debug-cmds")]
             Action::Scpi(message) => console_scpi(hw, w.acq, w.ui, w.usb, w.files, message, t),
+            // RAM loader (rescue): always built, never a debug command.
+            Action::RamLoad(c) => console_ram_loader(&mut out, c, hw, w, power, t),
             // no parser of this build makes these (console/Cargo.toml)
             #[cfg(not(feature = "debug-cmds"))]
             Action::Loop(_)

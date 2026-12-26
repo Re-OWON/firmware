@@ -3,7 +3,7 @@
 //! so a new command without its lines here fails.
 extern crate std;
 use super::*;
-use Action::{Device, Flash, Probe};
+use Action::{Device, Flash, Probe, RamLoad};
 #[cfg(feature = "debug-cmds")]
 use Action::{Held, Keys, Loop, Pages, Record, Scpi, Screen, Selfcal, TakeRun};
 #[cfg(feature = "debug-cmds")]
@@ -54,6 +54,10 @@ const RESCUE: &[Taken] = taken! {
         Flash(FlashCmd::Spi1Crc { addr: 0, len: 0xBEE79, expected: Some(0x6C3C_B26C) }),
     b"S1E 7ff000" => Flash(FlashCmd::Spi1Erase(0x7F_F000)),
     b"S1W 100 00ffA5" => Flash(FlashCmd::Spi1Write { addr: 0x100, .. }),
+    b"RAMLOADGO" => RamLoad(RamLoadCmd::Start),
+    b"RAMLOADX" => RamLoad(RamLoadCmd::Cancel),
+    b"RAMLOADW 100 00ffA5" => RamLoad(RamLoadCmd::Write { off: 0x100, .. }),
+    b"RAMLOAD 300" => RamLoad(RamLoadCmd::Begin { len: 300 }),
 };
 
 #[cfg(feature = "debug-cmds")]
@@ -216,6 +220,9 @@ const RESCUE_REFUSED: &[Refused] = &[
     (b"S1W 100 ", b"ERR S1W <hex addr> <2..256 hex digits>"),
     (b"S1W 100 123", b"ERR S1W <hex addr> <2..256 hex digits>"),
     (b"S1W 100 zz", b"ERR S1W <hex addr> <2..256 hex digits>"),
+    (b"RAMLOADW 100", b"ERR RAMLOADW <hex offset> <2..256 hex digits>"),
+    (b"RAMLOADW 100 123", b"ERR RAMLOADW <hex offset> <2..256 hex digits>"),
+    (b"RAMLOAD xyz", b"ERR RAMLOAD <bytes>"),
 ];
 
 #[cfg(feature = "debug-cmds")]

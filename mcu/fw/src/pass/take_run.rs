@@ -89,6 +89,14 @@ pub(crate) fn pass_take_run(
     page_sweep: bool,
     pair_asked: bool,
 ) {
+    // While the rescue RAM loader takes an image, the staging buffer is this part's memory: no
+    // FIFO read, no compute, no upload. `tick` drops a take that saw no line for the time-out (the
+    // next pass then refills the buffers: the acquisition runs again).
+    acq.ram_loader.tick(ms, app::ram_loader::TIMEOUT_MS);
+    if acq.ram_loader.active() {
+        diag.pass_sh_us = 0;
+        return;
+    }
     if page_sweep {
         // LOOP? / SWEEP? latch this pass's take-run time (pass_power): none
         diag.pass_sh_us = 0;

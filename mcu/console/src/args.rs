@@ -426,6 +426,17 @@ pub(crate) fn s1w(s: &[u8]) -> Option<FlashCmd<'_>> {
         .then_some(FlashCmd::Spi1Write { addr, data: S1wData(data) })
 }
 
+/// `RAMLOADW` arguments `<hex offset> <2..256 hex digits>`: the next line of the image, as `S1W`
+/// (`s1w`) but the offset is a byte offset into the image, not a flash address. In every build (the
+/// RAM loader is the rescue feature).
+pub(crate) fn ram_load_write(s: &[u8]) -> Option<RamLoadCmd<'_>> {
+    let i = s.iter().position(|&b| b == b' ')?;
+    let (off, data) = (hex(&s[..i])?, &s[i + 1..]);
+    let whole_bytes = !data.is_empty() && data.len() % 2 == 0 && data.len() <= 2 * S1W_MAX;
+    (whole_bytes && data.iter().all(u8::is_ascii_hexdigit))
+        .then_some(RamLoadCmd::Write { off, data: S1wData(data) })
+}
+
 /// `REG` arguments `<register 0..255> <value 0..65535>`.
 #[cfg(feature = "debug-cmds")]
 pub(crate) fn reg_write(s: &[u8]) -> Option<ProbeCmd> {

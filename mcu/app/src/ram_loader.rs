@@ -8,6 +8,10 @@
 
 use settings::loader_image::MAX_LEN;
 
+/// The take drops if no begin or write came for this long (ms). One owner (the fw feeds it to
+/// `tick`); the host sends the next line well inside it.
+pub const TIMEOUT_MS: u32 = 5000;
+
 /// Why a `begin` or a `write` is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadError {

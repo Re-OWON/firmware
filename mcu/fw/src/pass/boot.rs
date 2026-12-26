@@ -286,6 +286,7 @@ pub(crate) fn init_acq(
                 #[cfg(feature = "debug-cmds")]
                 compute_chain: TakeRunTuning::DEFAULT.compute_chain,
                 loop_fft_take_on: false,
+                ram_loader: app::ram_loader::RamLoader::new(),
             }
         );
         // the stored self-cal correction applies to every start (before the first one in main).
