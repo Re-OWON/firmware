@@ -1,7 +1,7 @@
 //! Measurement nodes: `:MEASurement:CHn` and `:MEASurement:MATH` items and their queries.
 
 use super::{Instrument, OFF_ON, Remote, TreeItem, sci};
-use crate::readout_view::source_update;
+use crate::readout_view::{math_value, source_update};
 use core::fmt::Write;
 use scope_core::channel::ChannelId;
 use scope_core::measure::{self, Kind, Source, Value};
@@ -31,7 +31,7 @@ pub(super) fn meas_query(
         Source::Math => {
             let s = i.app().settings();
             let u = source_update(source, s, &setup, m, i.facts().math)?;
-            measure::math_value(&u, &setup, s.math_unit(&setup)?, kind)
+            math_value(kind, s, &setup, m, &u)
         }
     });
     let factor = match source {
@@ -42,8 +42,8 @@ pub(super) fn meas_query(
         Some(Value::Uv(uv)) => sci(out, uv.saturating_mul(factor.into()), -6, 4)?,
         Some(Value::Ps(ps)) => sci(out, ps.min(i64::MAX as u64) as i64, -12, 4)?,
         Some(Value::MilliHz(mhz)) => sci(out, mhz.min(i64::MAX as u64) as i64, -3, 4)?,
-        Some(Value::Product(n)) => sci(out, n, -9, 4)?,
-        Some(Value::MilliDb(m) | Value::MilliDeg(m)) => sci(out, m, -3, 4)?,
+        Some(Value::Product(n) | Value::NanoVa(n)) => sci(out, n, -9, 4)?,
+        Some(Value::MilliDb(m) | Value::MilliDeg(m) | Value::PowerFactor(m)) => sci(out, m, -3, 4)?,
         Some(Value::SignedPs(ps)) => sci(out, ps, -12, 4)?,
         Some(Value::Permille(p)) => sci(out, p, -1, 4)?, // percent
         None => out.write_str("9.91e37")?,

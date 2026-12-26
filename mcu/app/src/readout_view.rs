@@ -6,7 +6,7 @@ use scope_core::channel::ChannelId;
 use scope_core::{
     fe::Channel,
     hold::{Hold, MaskCounts, trend_scaled},
-    measure::{self, Kind, Source, Stats, StatsRaw, Update},
+    measure::{self, Kind, LevelUnit, Source, Stats, StatsRaw, Update, Value},
     setup::Setup,
 };
 use ui::menu::UserSettings;
@@ -210,14 +210,15 @@ impl ReadoutShown {
             self.meas.values = [None; Kind::COUNT];
         }
         self.stats.track(setup, src, math.map_or(0, |m| m.0), probe);
-        let unit = s.math_unit(setup);
         let u = source_update(src, s, setup, meas_last, math_take);
         // Gain / Phase / Delay: CH2 against CH1 whichever channel is the Source; a Math source has
         // none (its statistics count the measurements of the Math stream)
-        let value = |kind: Kind| match (kind.is_pair(), src) {
-            (true, Source::Math) => None,
-            (true, Source::Channel(_)) => measure::pair_value(meas_last, setup, probe, kind),
-            (false, _) => measure::source_value(src, u.as_ref(), setup, unit, kind),
+        let value = |kind: Kind| match src {
+            Source::Math => math_value(kind, s, setup, meas_last, u.as_ref()?),
+            Source::Channel(_) if kind.is_pair() => {
+                measure::pair_value(meas_last, setup, probe, kind)
+            }
+            Source::Channel(ch) => measure::value(u.as_ref()?, setup, ch, kind),
         };
         let fresh_values = fresh.then(|| Kind::ALL.map(value));
         if let Some(values) = &fresh_values {
@@ -266,6 +267,26 @@ pub(crate) fn source_update(
     math_take
         .filter(|_| s.measure_math() && setup.ch[0].on && setup.ch[1].on)
         .and_then(|t| Update::of(t.levels, t.timing, t.run_mean, Default::default()))
+}
+
+/// The value of `kind` with Measure Source Math (`math` = its `source_update`), the one way for the
+/// readout and SCPI. The power kinds need one voltage and one current probe: other products have no
+/// apparent power.
+pub(crate) fn math_value(
+    kind: Kind,
+    s: &UserSettings,
+    setup: &Setup,
+    meas_last: &[Option<Update>; 2],
+    math: &Update,
+) -> Option<Value> {
+    let unit = s.math_unit(setup)?;
+    if !kind.is_power() {
+        measure::math_value(math, setup, unit, kind)
+    } else if s.math_level_unit() == LevelUnit::Watt {
+        measure::power_value(meas_last, math, setup, unit, kind)
+    } else {
+        None
+    }
 }
 
 /// The Trend lane follows the statistics of the lowest chosen kind: a fresh value is pushed (a

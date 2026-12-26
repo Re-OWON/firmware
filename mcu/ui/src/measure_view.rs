@@ -108,6 +108,14 @@ pub(crate) fn put_value(t: &mut Text24, v: Option<Value>, unit: LevelUnit) {
             let _ = fixed(t, m * 100, 1, "%");
             return;
         }
+        Some(Value::PowerFactor(m)) => {
+            let _ = fixed(t, m, 2, "");
+            return;
+        }
+        Some(Value::NanoVa(n)) => {
+            let _ = chrome3(t, n, -9, "VA");
+            return;
+        }
         Some(Value::SignedPs(p)) => (p, -12, "s"),
         Some(Value::Uv(u)) if let LevelUnit::Probe(p) = unit => {
             (u.saturating_mul(i64::from(p.factor())), -6, unit.text())
@@ -240,6 +248,8 @@ fn as_value(k: usize, x: i64, unit: LevelUnit) -> Value {
         Kind::Phase => Value::MilliDeg(x),
         Kind::Delay => Value::SignedPs(x),
         Kind::Duty => Value::Permille(x),
+        Kind::Apparent => Value::NanoVa(x),
+        Kind::PowerFactor => Value::PowerFactor(x),
         Kind::Amp | Kind::Min | Kind::Max | Kind::PkPk | Kind::Mean | Kind::Rms => match unit {
             LevelUnit::Probe(_) => Value::Uv(x),
             _ => Value::Product(x),

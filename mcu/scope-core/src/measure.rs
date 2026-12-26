@@ -12,7 +12,7 @@ use crate::meas_stream::{SUB, SignalLevels, Sums, TimingResult};
 use crate::user::Probe;
 
 mod cold;
-pub use cold::pair_value;
+pub use cold::{pair_value, power_value};
 
 /// Sample period in ps x rate in mSa/s: 1e12 ps per s x 1e3 mSa per Sa
 /// (period_ps = PS_MILLI_SPS / rate_milli_sps).
@@ -198,11 +198,15 @@ pub enum Kind {
     /// High width / period in 1/1000 (the stream's mean high and low widths); appended after the
     /// pair types so every bit of a saved measures mask keeps its type.
     Duty,
+    /// RMS of CH1 x RMS of CH2 of a voltage and a current: `power_value`.
+    Apparent,
+    /// Mean of the Math product over `Apparent`: `power_value`.
+    PowerFactor,
 }
 
 impl Kind {
     /// Number of measurement types (`ALL.len()`; the per-kind arrays and the ui drift test use it).
-    pub const COUNT: usize = 16;
+    pub const COUNT: usize = 18;
 
     /// The position of `self` in `ALL` (= the ui::menu::MEASURE_TYPES index, bit k of the measures
     /// mask).
@@ -228,11 +232,18 @@ impl Kind {
         Kind::Phase,
         Kind::Delay,
         Kind::Duty,
+        Kind::Apparent,
+        Kind::PowerFactor,
     ];
 
     /// A two-channel kind (CH2 against CH1, `pair_value`): not a value of one Source.
     pub const fn is_pair(self) -> bool {
         matches!(self, Kind::Gain | Kind::Phase | Kind::Delay)
+    }
+
+    /// A kind of the Math product of a voltage and a current (`power_value`).
+    pub const fn is_power(self) -> bool {
+        matches!(self, Kind::Apparent | Kind::PowerFactor)
     }
 
     /// A level (its values are `Value::Uv`, of AxB `Value::Product`).
@@ -243,7 +254,7 @@ impl Kind {
 }
 
 const _: () = {
-    assert!(Kind::Duty as usize + 1 == Kind::COUNT, "COUNT = the last kind's index + 1");
+    assert!(Kind::PowerFactor as usize + 1 == Kind::COUNT, "COUNT = the last kind's index + 1");
     let mut k = 0;
     while k < Kind::COUNT {
         assert!(Kind::ALL[k].index() == k, "ALL in index order");
@@ -268,6 +279,10 @@ pub enum Value {
     Permille(i64),
     /// A level of AxB at the probe tips in nano-units (nW, nV^2, nA^2: the `LevelUnit`).
     Product(i64),
+    /// Apparent power at the probe tips in nVA.
+    NanoVa(i64),
+    /// Power factor in 1/1000 (shown as a plain ratio), -1000..=1000.
+    PowerFactor(i64),
 }
 
 /// The unit of a Source's levels (`Kind::is_level`).
@@ -431,7 +446,7 @@ fn value_scaled(
             Some(Value::Ps(interval_ps(times?, rate)?))
         }
         Kind::Duty => Some(Value::Permille(i64::from(u.duty_permille()?))),
-        Kind::Gain | Kind::Phase | Kind::Delay => None,
+        Kind::Gain | Kind::Phase | Kind::Delay | Kind::Apparent | Kind::PowerFactor => None,
     }
 }
 
@@ -486,7 +501,7 @@ pub fn report<W: core::fmt::Write>(
     write!(w, " g={}", setup.ch[ch.index()].pos)
 }
 
-/// A value as one i64 for the statistics: uV at the BNC, ps, mHz, nano-units of a product.
+/// A value as one i64 for the statistics: uV at the BNC, ps, mHz, nano-units of a product, nVA.
 #[expect(
     clippy::match_same_arms,
     reason = "the arms stay apart: each names its own case of the table, so a later change of one case does not silently change the other"
@@ -496,6 +511,7 @@ pub fn raw(v: Value) -> i64 {
         Value::Uv(x) | Value::Product(x) => x,
         Value::Ps(x) | Value::MilliHz(x) => x.min(i64::MAX as u64) as i64,
         Value::MilliDb(x) | Value::MilliDeg(x) | Value::SignedPs(x) | Value::Permille(x) => x,
+        Value::NanoVa(x) | Value::PowerFactor(x) => x,
     }
 }
 
@@ -694,7 +710,7 @@ pub fn stats_page(mask: u32, page: usize) -> impl Iterator<Item = usize> {
 /// every name the list's text room (`names_fit_the_list_and_the_readout_slots`).
 pub const TYPE_NAMES: [&str; Kind::COUNT] = [
     "Freq", "Period", "Ampl", "Min", "Max", "Pk-pk", "Mean", "RMS", "Rise", "Fall", "+PW", "-PW",
-    "Gain", "Phase", "Delay", "Duty",
+    "Gain", "Phase", "Delay", "Duty", "VA", "PF",
 ];
 
 /// The chosen types' kinds, in order.

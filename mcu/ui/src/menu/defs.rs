@@ -423,29 +423,15 @@ const BANDWIDTH: &[&str] = &["Full", "20MHz"];
 pub const MEASURE_TYPES: &[&str] = &crate::measure_view::TYPE_NAMES;
 /// The Type popup's entries: the types, then "Clear all" (no type checked).
 /// The last entry is no type: it has no bit in the measures mask and no box.
-pub(super) const MEASURE_LIST: [&str; 17] = {
-    let n = crate::measure_view::TYPE_NAMES;
-    [
-        n[0],
-        n[1],
-        n[2],
-        n[3],
-        n[4],
-        n[5],
-        n[6],
-        n[7],
-        n[8],
-        n[9],
-        n[10],
-        n[11],
-        n[12],
-        n[13],
-        n[14],
-        n[15],
-        "Clear all",
-    ]
+pub(super) const MEASURE_LIST: [&str; MEASURE_TYPES.len() + 1] = {
+    let mut list = ["Clear all"; MEASURE_TYPES.len() + 1];
+    let mut k = 0;
+    while k < MEASURE_TYPES.len() {
+        list[k] = MEASURE_TYPES[k];
+        k += 1;
+    }
+    list
 };
-const _: () = assert!(MEASURE_LIST.len() == MEASURE_TYPES.len() + 1);
 pub(super) const SLOTS_8: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8"];
 /// What the File no. item shows (index = Type wave/image, then the number - 1; same order as
 /// `SLOTS_8`).
