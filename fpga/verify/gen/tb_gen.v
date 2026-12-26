@@ -321,6 +321,16 @@ module tb_gen;
     rf_seen = rf_seen + 1; rf_serr = rf_serr + (rf_abs > rf_span / 1000); rf_gerr = rf_gerr + (rf_gd * 1000 > rf_gspan + 1000);
   end
 
+  // the end of the LAST segment never shows at a segment start (the table wraps to the applied values there): the DUT has it
+  // for one clock, in beat 5 of the last tick (ramp_wrap = last tick of the last segment), in its step shadow; the final gain
+  // add is not made in the DUT at the wrap, so the gain end comes from the model's add (the DUT's gain is checked every clock)
+  integer rf_lseen, rf_lerr; reg [39:0] rf_la; integer rf_lg;
+  always @(negedge clk) if (rm_chk && dut.ramp.ramp_beat[5] && dut.ramp.ramp_wrap) begin
+    rf_la = dut.ramp.shadow_step[47:8] > rf_step[rf_segs - 1] ? dut.ramp.shadow_step[47:8] - rf_step[rf_segs - 1] : rf_step[rf_segs - 1] - dut.ramp.shadow_step[47:8];
+    rf_lg = rm_gain_to[27:12] > rf_gain[rf_segs - 1] ? rm_gain_to[27:12] - rf_gain[rf_segs - 1] : rf_gain[rf_segs - 1] - rm_gain_to[27:12];
+    rf_lseen = rf_lseen + 1; rf_lerr = rf_lerr + (rf_la > rf_span / 1000) + (rf_lg * 1000 > rf_gspan + 1000) + !(rm_wrap && rm_seg == rm_last);
+  end
+
   initial begin #40_000_000; $display("TIMEOUT"); $finish; end   // a void run: no RESULT line
 
   initial begin
@@ -693,11 +703,13 @@ module tb_gen;
             rf_step[rf_seg] = rf_f; rf_gain[rf_seg] = rf_g;
           end
           ramp_load(rf_segs); ramp_rows(rf_step0, rf_gain0, 8, rf_ticks, rf_segs); -> apply_ev; repeat (4) @(posedge clk);
-          rf_seen = 0; rf_serr = 0; rf_gerr = 0; ramp_watch(1); repeat (8 * rf_ticks * rf_segs + 100) @(posedge clk);
+          rf_seen = 0; rf_serr = 0; rf_gerr = 0; rf_lseen = 0; rf_lerr = 0; ramp_watch(1); repeat (8 * rf_ticks * rf_segs + 100) @(posedge clk);
           $sformat(win_label, "ramp table %0d of mod_step: step within 0.1 %% of the span at each segment end", rf_case);
           check(win_label, rf_serr == 0 && rf_seen == rf_segs - 1, 1);
           $sformat(win_label, "ramp table %0d of mod_step: gain within 0.1 %% of the span and 1 unit at each segment end", rf_case);
           check(win_label, rf_gerr == 0 && rf_seen == rf_segs - 1, 1);
+          $sformat(win_label, "ramp table %0d of mod_step: step and gain at the end of the last segment within 0.1 %% of the span", rf_case);
+          check(win_label, rf_lerr == 0 && rf_lseen == 1, 1);
           $sformat(win_label, "ramp table %0d of mod_step: every clock exact", rf_case); check(win_label, rm_cerr + rm_verr, 0);
           ramp_watch(0); `F_GEN_MODE = 6'h00; settle; rf_n = $fgetc(rf); rf_c = rf_n;
         end
