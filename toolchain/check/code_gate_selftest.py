@@ -10,7 +10,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SMALL_RS = 'mcu/dmm/src/lib.rs'
-CRASHED = 70   # exit code the harness gives a gate run whose stderr has a Python traceback (it also exits 1)
+# exit code the harness gives a gate run whose stderr has a Python traceback (it also exits 1)
+CRASHED = 70
 
 
 def git_common():
@@ -418,7 +419,7 @@ def input_trees(tree, probes=INPUT_PROBES):
     out = []
     for rel in probes:
         if not os.path.exists(os.path.join(tree, rel)):
-            out.append((f'inputs: probe file {rel} exists', False))     # moved or renamed: the probe must be moved too
+            out.append((f'inputs: probe file {rel} exists', False))   # moved: move the probe too
             continue
         text = open(os.path.join(tree, rel)).read() + '\nstatic GATE_PROBE: &[u8] = include_bytes!("gate_probe.bin");\n'
         out.append((f'inputs: include_bytes! in {rel}', wrong_tree(tree, 'inputs', {rel: text}) == 1))
@@ -461,7 +462,8 @@ def structure_trees(tree):
 
 def harness_rows(cg, tree):
     """The self-test's own parts: a missing probe file, a gate run that crashes, the manual path, the Rust text masking."""
-    src = "fn a() { let x = ['\\'','{']; }\nfn b() { 1 }\n"      # the character literal '\'' followed by '{'
+    # the character literal '\'' followed by '{'
+    src = "fn a() { let x = ['\\'','{']; }\nfn b() { 1 }\n"
     broken = wrong_tree(tree, 'allow', {'mcu/dmm/Cargo.toml': 'not = toml = at all\n'})
     rows = [('inputs: a probe file that is gone is a FAIL row', not all(ok for _, ok in input_trees(tree, ('mcu/gate_no_such.rs',)))),
             ('harness: a check that raises on its input is neither ok nor an expected exit 1', broken != 1),

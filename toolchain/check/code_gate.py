@@ -354,7 +354,7 @@ def check_sizes():
 
 
 def check_edges():
-    rel_files(['mcu'], ())                  # no mcu/ folder: GateError, not a crash of the manifest read
+    rel_files(['mcu'], ())      # no mcu/ folder: GateError
     listed = {tuple(r[:3]) for r in read_rows('crate_edges.tsv')}
     return [f'mcu/{a}/Cargo.toml: edge {a} -> {b} ({k}) is not in toolchain/check/crate_edges.tsv' for a, b, k in sorted(crate_edges() - listed)]
 
@@ -427,7 +427,7 @@ def check_paths():
             if mask[m.start():m.start() + 6].strip() == '':
                 continue                                # inside a comment
             crate = '/'.join(rel.split('/')[:2]) + '/'
-            base = crate if m.group(3) else os.path.dirname(rel)     # CARGO_MANIFEST_DIR is the crate folder
+            base = crate if m.group(3) else os.path.dirname(rel)    # CARGO_MANIFEST_DIR: the crate
             target = os.path.normpath(os.path.join(base, (m.group(3) or m.group(1) or m.group(2)).lstrip('/')))
             near = attributes_of(text, m)
             in_test = any(a <= m.start() <= b for a, b in regions)
@@ -536,7 +536,8 @@ def comment_lines(rel):
             m = RS_COMMENT.search(l)
             if m:
                 out.append((m.group(1), l))
-        for start, _, token in (t for t in rust_tokens(text) if t[2].startswith('/*')):   # a line with a `//` is counted once
+        # a block comment line that also has a `//` comment is counted once
+        for start, _, token in (t for t in rust_tokens(text) if t[2].startswith('/*')):
             first = text.count('\n', 0, start)
             out += [(part, lines[first + k]) for k, part in enumerate(token.split('\n')) if not RS_COMMENT.search(lines[first + k])]
     elif rel.endswith('.py'):
