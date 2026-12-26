@@ -28,7 +28,6 @@ fnlines	fpga/verify/v3stim/replay.py	main	112
 fnlines	fpga/verify/v3stim/truth.py	judge	119
 fnlines	fpga/verify/v3stim/truth.py	none_rows	117
 fnlines	mcu/app/src/loop_runner_tests.rs	compute_in_ready_waits_shortens_the_cycle	106
-fnlines	mcu/boot/src/tests_garbage.rs	update_package_mutated_and_random	143
 fnlines	mcu/console/src/tests.rs	every_command_maps_to_its_action	851
 fnlines	mcu/dmm/src/lib.rs	decode	104
 fnlines	mcu/fat/src/tests_clusters.rs	works	102
