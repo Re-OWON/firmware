@@ -1242,44 +1242,62 @@ mod tests {
         single_rms: f64,
     }
 
-    /// Rise-time accuracy of `Timing` over the locked ETS points
-    /// against `Timing` over the single record, one run of `seed`. A square wave of Gaussian-filtered edges (+-50 codes,
-    /// half period 16.37 samples, asynchronous), 1 code rms noise, rounded; each record a uniform random trigger phase;
-    /// the record (4000 samples, trigger at 2000) gives the levels (Levels2) and the single-capture rise, its source take
-    /// (the INTERP window's, `trig_index`) the phase (`phase_of` + `with_place`) and the ETS feed (`ets_read`) until
-    /// ready; then `Timing` with that record's levels over `ets_points` (1 column = 1 / ratio sample). The display lane's
-    /// codes are the measure read's: both are `meas_stream::code` of the record's FIFO pops (spans.rs `lane_skip`,
-    /// meas_stream `Sample for u16`); invert and position act in the analog front end (fe.rs `front_end`) before both.
-    /// Ready: Lock and, k > 0, every trigger-lane bin
-    /// filled with >= k hits since the clear (the hits counted here as `ets_feed` places them); k = 0 = Lock.
-    /// `exact`: the placement skip of a fed record is the true one (the edge's crossing is `frac` samples before
-    /// the trigger sample, placed as `ets_place` places it), i.e. bin placement error 0 up to the column rounding.
-    /// Also returns the mean and rms placement error of `with_place` against the true placement (columns) over the
-    /// phased records.
-    fn ets_meas_run(seed: u64, k: u16, exact: bool, post: usize) -> (Vec<MeasCase>, (f64, f64)) {
-        use crate::acq::{Acq, AcqMode, Depth};
-        use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
-        use crate::trig_align::{Edge, Take, nominal_skip, phase_of, trig_index, with_place};
-        use crate::window::Window;
-        // erf (Abramowitz-Stegun 7.1.26, |error| < 1.5e-7)
-        fn erf(x: f64) -> f64 {
-            let t = 1.0 / (1.0 + 0.3275911 * x.abs());
-            let y = 1.0
-                - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t
-                    + 0.254829592)
-                    * t
-                    * (-x * x).exp();
-            if x < 0.0 { -y } else { y }
+    /// erf (Abramowitz-Stegun 7.1.26, |error| < 1.5e-7)
+    fn erf(x: f64) -> f64 {
+        let t = 1.0 / (1.0 + 0.3275911 * x.abs());
+        let y = 1.0
+            - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t
+                + 0.254829592)
+                * t
+                * (-x * x).exp();
+        if x < 0.0 { -y } else { y }
+    }
+
+    /// The square wave of Gaussian-filtered edges (+-50 codes, half period 16.37 samples,
+    /// asynchronous) with the 10-90 % `rise`, as a function of the time in samples.
+    fn gauss_square_wave(rise: f64) -> impl Fn(f64) -> f64 {
+        // 10-90 % of a Gaussian edge = 2 x 1.281552 sigma
+        let (sig, amp, half) = (rise / 2.563103, 50.0f64, 16.37f64);
+        let phi = move |t: f64| 0.5 * (1.0 + erf(t / (sig * core::f64::consts::SQRT_2)));
+        move |t: f64| {
+            let t = t.rem_euclid(2.0 * half);
+            let g = phi(t) - phi(t - half) + phi(t - 2.0 * half) - phi(t - 3.0 * half)
+                + phi(t + 2.0 * half)
+                - phi(t + half);
+            amp * (2.0 * g - 1.0)
         }
-        let mut out = Vec::new();
-        let (mut pe1, mut pe2, mut pen) = (0.0f64, 0.0f64, 0usize);
-        let mut seed = 0x0e75_3ea5_u64 ^ seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let mut u = move || {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-            ((seed >> 11) as f64 + 0.5) / (1u64 << 53) as f64
-        };
-        for ratio in [5u16, 10, 20, 40] {
-            // the fw's INTERP ratios are 40, 20, 10 (both channels) and 5 (one channel); 25 is none of them
+    }
+
+    /// One 4000-sample record of the wave with 1 code rms Gaussian noise, rounded; the trigger
+    /// sample (2000) lies `frac` samples after the rising crossing.
+    fn noisy_record(wave: &impl Fn(f64) -> f64, frac: f64, u: &mut impl FnMut() -> f64) -> Vec<i8> {
+        (0..4000)
+            .map(|j| {
+                let (a, b) = (u(), u());
+                let noise = (-2.0 * a.ln()).sqrt() * (2.0 * core::f64::consts::PI * b).cos();
+                (wave(f64::from(j) - (2000.0 - frac)) + noise).round().clamp(-128.0, 127.0) as i8
+            })
+            .collect()
+    }
+
+    /// The timebase of one INTERP `ratio` with its source window and bin geometry.
+    struct MeasRig {
+        acq: crate::acq::Acq,
+        win: crate::window::Window,
+        ratio: u16,
+        /// trigger index and length of the INTERP source window
+        ti: usize,
+        n: usize,
+        /// columns per bin and number of bins
+        w: usize,
+        bins: usize,
+    }
+
+    impl MeasRig {
+        /// The fw's INTERP ratios are 40, 20, 10 (both channels) and 5 (one channel); 25 is none.
+        fn of(ratio: u16) -> Self {
+            use crate::acq::{Acq, AcqMode, Depth};
+            use crate::window::Window;
             let acq = [[true, true], [true, false]]
                 .iter()
                 .flat_map(|&ch_on| {
@@ -1297,120 +1315,170 @@ mod tests {
                 .expect("a timebase of this ratio");
             let win = Window::of(&acq);
             let (src, _) = win.interp_source().unwrap();
-            let (ti, n) = (trig_index(&win, &acq) as usize, src.win_len as usize);
+            let (ti, n) =
+                (crate::trig_align::trig_index(&win, &acq) as usize, src.win_len as usize);
             let w = bin_cols(ratio);
-            let bins = SPAN_COLS / w;
-            for rise in [1.5f64, 2.5, 4.0] {
-                // 10-90 % of a Gaussian edge = 2 x 1.281552 sigma
-                let (sig, amp, half) = (rise / 2.563103, 50.0f64, 16.37f64);
-                let phi = |t: f64| 0.5 * (1.0 + erf(t / (sig * core::f64::consts::SQRT_2)));
-                let wave = |t: f64| {
-                    let t = t.rem_euclid(2.0 * half);
-                    let g = phi(t) - phi(t - half) + phi(t - 2.0 * half) - phi(t - 3.0 * half)
-                        + phi(t + 2.0 * half)
-                        - phi(t + half);
-                    amp * (2.0 * g - 1.0)
-                };
-                let mut h = on();
-                let mut hits = std::vec![0u16; bins];
-                let (mut errs, mut lock, mut ready) = (Vec::new(), 0, 0);
-                for rec in 0..4000 {
-                    let frac = u();
-                    let full: Vec<i8> = (0..4000)
-                        .map(|j| {
-                            let (a, b) = (u(), u());
-                            let noise =
-                                (-2.0 * a.ln()).sqrt() * (2.0 * core::f64::consts::PI * b).cos();
-                            (wave(f64::from(j) - (2000.0 - frac)) + noise)
-                                .round()
-                                .clamp(-128.0, 127.0) as i8
-                        })
-                        .collect();
-                    let x = &full[2000 - ti..2000 - ti + n];
-                    let e = Edge { level: 0, falling: false };
-                    let take = Take { x, win: &win, acq: &acq, ratio, edge: e, vectors: true };
-                    let mut q = with_place(phase_of(&take), &take, 1024);
-                    if q.ok {
-                        // x[s] = wave(s - ti + frac): the rising crossing (level 0) at s = ti - frac, `frac` samples
-                        // before the trigger sample; ets_place: (nominal_skip + vectors) - before x ratio, rounded
-                        let truth = (f64::from(nominal_skip(&win, ratio) + 1)
-                            - frac * f64::from(ratio)
-                            + 0.5)
-                            .floor();
-                        pe1 += f64::from(q.place) - truth;
-                        pe2 += (f64::from(q.place) - truth).powi(2);
-                        pen += 1;
-                        if exact {
-                            q.place = truth as u16;
-                        }
-                    }
-                    let fed = h.ets.fed;
-                    let lk = h.ets_read(0, EtsSrc { x, from: 0 }, ratio, 1024, (run_of(1), q));
-                    if h.ets.state == EtsState::Timeout {
-                        hits.fill(0);
-                    }
-                    if h.ets.fed != fed {
-                        for s in 0..x.len() {
-                            let c = (s as i32 - 3) * i32::from(ratio) - i32::from(q.place);
-                            if (0..SPAN_COLS as i32).contains(&c) {
-                                let b = c as usize / w;
-                                hits[b] = hits[b].saturating_add(1);
-                            }
-                        }
-                    }
-                    if lk && lock == 0 {
-                        lock = rec + 1;
-                    }
-                    if ready == 0 {
-                        if lock == 0
-                            || k > 0 && !(0..bins).all(|b| h.ets_filled(0, b) && hits[b] >= k)
-                        {
-                            continue;
-                        }
-                        ready = rec + 1;
-                    }
-                    let pops: Vec<u16> = full.iter().map(|&v| u16::from(v as u8)).collect();
-                    let mut lv = LevelHistogram::default();
-                    lv.add(&pops);
-                    let l2 = Thresholds::of(&lv.finish().unwrap()).unwrap();
-                    let mut ts = Timing::new(l2);
-                    ts.add(&crate::meas_stream::kept_codes(&pops));
-                    let single = ts.finish().rise.mean().unwrap() as f64 / 256.0;
-                    let mut pts = Vec::new();
-                    h.ets_points(0, |v| pts.push(v as u8));
-                    let mut te = Timing::new(l2);
-                    te.add(&pts);
-                    let ets = te
-                        .finish()
-                        .rise
-                        .mean()
-                        .map_or(f64::NAN, |m| m as f64 / 256.0 / f64::from(ratio));
-                    errs.push((ets - rise, single - rise));
-                    if errs.len() == post {
-                        break;
-                    }
-                }
-                assert!(
-                    ready != 0,
-                    "rise {rise} ratio {ratio} k {k}: never ready {:?}",
-                    h.ets_report()
-                );
-                let rms = |f: fn(&(f64, f64)) -> f64| {
-                    (errs.iter().map(|p| f(p) * f(p)).sum::<f64>() / errs.len() as f64).sqrt()
-                };
-                out.push(MeasCase {
-                    rise,
-                    ratio,
-                    lock,
-                    ready,
-                    ets: errs[0].0,
-                    single: errs[0].1,
-                    ets_rms: rms(|p| p.0),
-                    single_rms: rms(|p| p.1),
-                });
+            MeasRig { acq, win, ratio, ti, n, w, bins: SPAN_COLS / w }
+        }
+    }
+
+    /// Sum, sum of squares and count of the placement error of `with_place` against the truth.
+    #[derive(Default)]
+    struct PlaceErr {
+        sum: f64,
+        sq: f64,
+        n: usize,
+    }
+
+    /// `with_place` of the record `x` (trigger `frac` samples after the rising crossing); its
+    /// error against the true placement goes into `pe`, and with `exact` the placement is the
+    /// true one.
+    fn placed_take(rig: &MeasRig, x: &[i8], frac: f64, exact: bool, pe: &mut PlaceErr) -> EtsPhase {
+        use crate::trig_align::{Edge, Take, nominal_skip, phase_of, with_place};
+        let edge = Edge { level: 0, falling: false };
+        let (win, acq, ratio) = (&rig.win, &rig.acq, rig.ratio);
+        let take = Take { x, win, acq, ratio, edge, vectors: true };
+        let mut q = with_place(phase_of(&take), &take, 1024);
+        if q.ok {
+            // x[s] = wave(s - ti + frac): the rising crossing (level 0) at s = ti - frac, `frac` samples
+            // before the trigger sample; ets_place: (nominal_skip + vectors) - before x ratio, rounded
+            let truth =
+                (f64::from(nominal_skip(win, ratio) + 1) - frac * f64::from(ratio) + 0.5).floor();
+            pe.sum += f64::from(q.place) - truth;
+            pe.sq += (f64::from(q.place) - truth).powi(2);
+            pe.n += 1;
+            if exact {
+                q.place = truth as u16;
             }
         }
-        (out, (pe1 / pen.max(1) as f64, (pe2 / pen.max(1) as f64).sqrt()))
+        q
+    }
+
+    /// The rise of the record's `Timing` (the single capture) and of the ETS points of `h`, each
+    /// against `rise`, in samples.
+    fn rise_errors(h: &Hold, full: &[i8], ratio: u16, rise: f64) -> (f64, f64) {
+        use crate::meas_stream::{LevelHistogram, Thresholds, Timing};
+        let pops: Vec<u16> = full.iter().map(|&v| u16::from(v as u8)).collect();
+        let mut lv = LevelHistogram::default();
+        lv.add(&pops);
+        let l2 = Thresholds::of(&lv.finish().unwrap()).unwrap();
+        let mut ts = Timing::new(l2);
+        ts.add(&crate::meas_stream::kept_codes(&pops));
+        let single = ts.finish().rise.mean().unwrap() as f64 / 256.0;
+        let mut pts = Vec::new();
+        h.ets_points(0, |v| pts.push(v as u8));
+        let mut te = Timing::new(l2);
+        te.add(&pts);
+        let ets = te.finish().rise.mean().map_or(f64::NAN, |m| m as f64 / 256.0 / f64::from(ratio));
+        (ets - rise, single - rise)
+    }
+
+    /// The run's knobs: `k` hits per trigger-lane bin, the true placement, the records after ready.
+    struct MeasPlan {
+        k: u16,
+        exact: bool,
+        post: usize,
+    }
+
+    /// One case (rise, ratio) of the run: records until ready, then the errors.
+    fn ets_meas_case(
+        rig: &MeasRig,
+        rise: f64,
+        plan: &MeasPlan,
+        u: &mut impl FnMut() -> f64,
+        pe: &mut PlaceErr,
+    ) -> MeasCase {
+        let (ratio, w, bins) = (rig.ratio, rig.w, rig.bins);
+        let wave = gauss_square_wave(rise);
+        let mut h = on();
+        let mut hits = std::vec![0u16; bins];
+        let (mut errs, mut lock, mut ready) = (Vec::new(), 0, 0);
+        for rec in 0..4000 {
+            let frac = u();
+            let full = noisy_record(&wave, frac, u);
+            let x = &full[2000 - rig.ti..2000 - rig.ti + rig.n];
+            let q = placed_take(rig, x, frac, plan.exact, pe);
+            let fed = h.ets.fed;
+            let lk = h.ets_read(0, EtsSrc { x, from: 0 }, ratio, 1024, (run_of(1), q));
+            if h.ets.state == EtsState::Timeout {
+                hits.fill(0);
+            }
+            if h.ets.fed != fed {
+                for s in 0..x.len() {
+                    let c = (s as i32 - 3) * i32::from(ratio) - i32::from(q.place);
+                    if (0..SPAN_COLS as i32).contains(&c) {
+                        let b = c as usize / w;
+                        hits[b] = hits[b].saturating_add(1);
+                    }
+                }
+            }
+            if lk && lock == 0 {
+                lock = rec + 1;
+            }
+            if ready == 0 {
+                if lock == 0
+                    || plan.k > 0 && !(0..bins).all(|b| h.ets_filled(0, b) && hits[b] >= plan.k)
+                {
+                    continue;
+                }
+                ready = rec + 1;
+            }
+            errs.push(rise_errors(&h, &full, ratio, rise));
+            if errs.len() == plan.post {
+                break;
+            }
+        }
+        assert!(
+            ready != 0,
+            "rise {rise} ratio {ratio} k {}: never ready {:?}",
+            plan.k,
+            h.ets_report()
+        );
+        let rms = |f: fn(&(f64, f64)) -> f64| {
+            (errs.iter().map(|p| f(p) * f(p)).sum::<f64>() / errs.len() as f64).sqrt()
+        };
+        MeasCase {
+            rise,
+            ratio,
+            lock,
+            ready,
+            ets: errs[0].0,
+            single: errs[0].1,
+            ets_rms: rms(|p| p.0),
+            single_rms: rms(|p| p.1),
+        }
+    }
+
+    /// Rise-time accuracy of `Timing` over the locked ETS points
+    /// against `Timing` over the single record, one run of `seed`. A square wave of Gaussian-filtered edges (+-50 codes,
+    /// half period 16.37 samples, asynchronous), 1 code rms noise, rounded; each record a uniform random trigger phase;
+    /// the record (4000 samples, trigger at 2000) gives the levels (Levels2) and the single-capture rise, its source take
+    /// (the INTERP window's, `trig_index`) the phase (`phase_of` + `with_place`) and the ETS feed (`ets_read`) until
+    /// ready; then `Timing` with that record's levels over `ets_points` (1 column = 1 / ratio sample). The display lane's
+    /// codes are the measure read's: both are `meas_stream::code` of the record's FIFO pops (spans.rs `lane_skip`,
+    /// meas_stream `Sample for u16`); invert and position act in the analog front end (fe.rs `front_end`) before both.
+    /// Ready: Lock and, k > 0, every trigger-lane bin
+    /// filled with >= k hits since the clear (the hits counted here as `ets_feed` places them); k = 0 = Lock.
+    /// `exact`: the placement skip of a fed record is the true one (the edge's crossing is `frac` samples before
+    /// the trigger sample, placed as `ets_place` places it), i.e. bin placement error 0 up to the column rounding.
+    /// Also returns the mean and rms placement error of `with_place` against the true placement (columns) over the
+    /// phased records.
+    fn ets_meas_run(seed: u64, k: u16, exact: bool, post: usize) -> (Vec<MeasCase>, (f64, f64)) {
+        let plan = MeasPlan { k, exact, post };
+        let mut pe = PlaceErr::default();
+        let mut seed = 0x0e75_3ea5_u64 ^ seed.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let mut u = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        };
+        let mut out = Vec::new();
+        for ratio in [5u16, 10, 20, 40] {
+            let rig = MeasRig::of(ratio);
+            for rise in [1.5f64, 2.5, 4.0] {
+                out.push(ets_meas_case(&rig, rise, &plan, &mut u, &mut pe));
+            }
+        }
+        (out, (pe.sum / pe.n.max(1) as f64, (pe.sq / pe.n.max(1) as f64).sqrt()))
     }
 
     /// The runs' table (one line per case) and the keep-rule counts over the 9 cases of ratios 5, 10, 20 (40 printed):
