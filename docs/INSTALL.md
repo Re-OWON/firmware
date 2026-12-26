@@ -20,9 +20,9 @@ section "Install and way back".
 ## Background: why this flow is the only one (SERIAL-STAGE research)
 
 Research into whether the install above could be driven entirely from the host, over USB serial/SCPI, found no
-shortcut: the manual steps below are the only way in as of this writing. Source: VLOG V7022 SERIAL-STAGE.
+shortcut: the manual steps below are the only way in as of this writing.
 
-- **No stock SCPI command writes a drive file.** The stock SCPI tree (docs/16) has no command that puts a file onto
+- **No stock SCPI command writes a drive file.** The original firmware's SCPI tree has no command that puts a file onto
   the scope's drive. The only lever that gets a host closer to automating step 1 is `:PRACTISE:KEYSET`, which
   switches the scope into its drive (MSC) mode the same way the System-key menu path does; a host still has to write
   the two files itself afterwards, and the user still power-cycles by hand (steps 2-3 below stay as written).
