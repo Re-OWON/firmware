@@ -999,7 +999,7 @@ fn saved_record_loads_into_user_settings() {
     assert_eq!(app.settings.values(), want.values());
     assert_eq!(app.settings.values()[Setting::Ch2Switch as usize], 1);
     assert_eq!(app.settings.measures(), 0b1_0101);
-    // literal, not through the helpers on both sides: the saved rows reach the choices and the Setup
+    // literal, not through the helpers of both sides: the saved rows reach choices and Setup
     assert_eq!(app.settings.values()[Setting::RecordLength as usize], LENGTH_64K);
     assert_eq!(app.settings.values()[Setting::CursorType as usize], 1);
     assert_eq!(app.user().depth, scope_core::acq::Depth::K64);

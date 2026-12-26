@@ -137,7 +137,8 @@ fn decode_want_follows_the_real_loop_hold() {
         want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true),
         Err(Idle::LoopHold)
     );
-    hold.step(true, false); // GEN screen: the same bool as the DMM screen (fw pass/acq.rs merges the modes)
+    // GEN screen: the same bool as the DMM screen (fw pass/acq.rs merges the modes)
+    hold.step(true, false);
     assert_eq!(
         want(on, hold.held(), Some(&s), &RecordView::STOPPED, |_| true),
         Err(Idle::LoopHold)
