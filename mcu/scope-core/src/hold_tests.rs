@@ -1,6 +1,7 @@
 //! Host tests of the display hold.
 
 use super::*;
+use crate::measure::Kind;
 
 extern crate std;
 use std::vec::Vec;

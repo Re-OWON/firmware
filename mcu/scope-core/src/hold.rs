@@ -34,7 +34,6 @@
 //! already fed, a stepped segment) only shows the state, it never updates it (Mask: never counted,
 //! never asks for a stop).
 
-use crate::measure::Kind;
 use crate::setup::Setup;
 use crate::spans::LaneOwner;
 
@@ -48,6 +47,8 @@ pub use ets::{
 
 mod cold;
 use cold::widen;
+mod trend;
+pub use trend::{TREND_ROW_HIGH, TREND_ROW_LOW, trend_row, trend_scaled};
 
 /// The HOR page 2 F3 options, index = `HoldMode as u8`.
 pub const HOLD_OPTIONS: [&str; 5] = ["Normal", "Average", "Envelope", "Persist", "Mask"];
@@ -744,20 +745,6 @@ impl Hold {
     }
 }
 
-/// The trace rows of the Trend lane (inside the frame's Y_BOTTOM..=Y_TOP, leaving the label rows' margin).
-pub const TREND_ROW_LOW: i32 = -90;
-pub const TREND_ROW_HIGH: i32 = 90;
-
-/// The row of `v` on the scale lo..=hi (a value outside is clamped; lo == hi = the middle row 0).
-pub fn trend_row(v: i32, lo: i32, hi: i32) -> i8 {
-    if hi <= lo {
-        return 0;
-    }
-    let (v, span) = (i64::from(v.clamp(lo, hi)) - i64::from(lo), i64::from(hi) - i64::from(lo));
-    let rows = i64::from(TREND_ROW_HIGH - TREND_ROW_LOW);
-    (i64::from(TREND_ROW_LOW) + (v * rows + span / 2) / span) as i8
-}
-
 /// The displayed span of a word in the view of `mode` (not Normal).
 fn view(mode: HoldMode, w: u32) -> Span {
     match mode {
@@ -821,28 +808,3 @@ fn feed_lane(mode: HoldMode, words: &mut [u32; SPAN_COLS], lane: &[Span; SPAN_CO
 #[cfg(test)]
 #[path = "hold_tests.rs"]
 mod tests;
-
-/// The raw statistics number of measurement type `kind` (measure::raw: uV / ps / mHz / nano-units)
-/// as a Trend
-/// ring value (i32): levels stay uV, frequencies are Hz and times ns (rounded), so the ring spans
-/// +-2147 V, 2.1 GHz and 2.1 s; beyond that it saturates. A level of AxB counts in the milli-codes
-/// of `math_unit`, the Math unit while the Source is Math (a change of it restarts the ring).
-/// HYPOTHESIS: the Trend trace needs no resolution below 1 Hz / 1 ns; a signal below ~1 Hz drawing
-/// as steps of 1 Hz shows it wrong (the labels show the statistics' exact values).
-pub fn trend_scaled(kind: Kind, raw: i64, math_unit: Option<crate::chan_math::Unit>) -> i32 {
-    use crate::chan_math::Unit;
-    use Kind::{Delay, Fall, Freq, NegWidth, Period, PosWidth, Rise};
-    let v = match kind {
-        _ if kind.is_level() => match math_unit {
-            Some(Unit::Product(v)) => raw / crate::measure::product_step(v).max(1),
-            _ => raw,
-        },
-        Freq | Period | Rise | Fall | PosWidth | NegWidth => {
-            (raw.saturating_add(500) / 1000).max(0)
-        }
-        // ps -> ns, signed, rounded half away from zero
-        Delay => raw.saturating_add(if raw < 0 { -500 } else { 500 }) / 1000,
-        _ => raw,
-    };
-    crate::num::sat_i32(v)
-}
