@@ -86,12 +86,17 @@ impl Fold {
 /// of the 8K take at N = 8192 >> `shift` the lobe keeps its width in 8K bins: the view bins it
 /// reaches into.
 pub fn dc_bins(win: Window, shift: u8) -> usize {
-    let last_bin = match win {
-        Window::Rect => 0,
-        Window::Hann => 1,
-        Window::FlatTop => 4,
+    let bins = match win {
+        Window::Rect => 1,
+        Window::Hann => 2,
+        Window::FlatTop => 5,
     };
-    (last_bin >> shift) + 1
+    dc_view_bins(bins, shift)
+}
+
+/// The view bins (2^`shift` 8K bins each) that the first `bins` 8K bins reach into.
+fn dc_view_bins(bins: usize, shift: u8) -> usize {
+    ((bins - 1) >> shift) + 1
 }
 
 /// Period of the sine table in index units (2 pi = QN).
@@ -271,16 +276,21 @@ pub struct Run {
     /// A 16K view of the 8K take (a record too short for the 16K one): `fold` counts 8K bins, the
     /// peak bin is doubled into view bins.
     half_bins: bool,
-    /// Samples of the record in the 8K take: 8192, or a shorter record (`padded`).
+    /// Samples of the record in the 8K take: 8192, or a shorter record (`pad_short`).
     samples: u16,
 }
 
-/// Where a record of `samples` stands in the zero-padded 8K take: (window length, first element).
-/// The window is the shortest power of two that holds the record, the record in its middle: the
-/// elements beside it have the smallest weights, so that their zeros are no step in the data.
-pub(crate) const fn padded(samples: u16) -> (usize, usize) {
-    let window = samples.next_power_of_two() as usize;
-    (window, (window - samples as usize) / 2)
+/// The arena `x` of the 8K take of a record shorter than it: the record's `samples` codes from
+/// element 0 on, less their rounded mean, and zeros after them. DC of a padded record has side
+/// lobes in every bin, which would stand beside a small tone as lines. |code - mean| <= 255, so
+/// that 128 x it fits the elements.
+fn pad_short(x: &mut [i16], samples: usize) {
+    let (record, rest) = x.split_at_mut(samples);
+    rest.fill(0);
+    let n = samples as i32;
+    let sum: i32 = record.iter().map(|&v| i32::from(v)).sum();
+    let mean = (sum + n / 2).div_euclid(n) as i16; // of i8 codes
+    record.iter_mut().for_each(|v| *v -= mean);
 }
 
 impl Run {
@@ -333,9 +343,7 @@ impl Run {
     pub fn load(&mut self, read: u8, first: usize, pops: &[u16], arena: &mut [[i16; 2]; M]) {
         match self.size {
             FftSize::K8 => {
-                // sample n = part n % 2 of point n / 2 = element n of the flat arena; a short record
-                // starts at its place in the window (`padded`)
-                let first = first + padded(self.samples).1;
+                // sample n = part n % 2 of point n / 2 = element n of the flat arena
                 for (a, &v) in
                     arena.as_flattened_mut()[first..first + pops.len()].iter_mut().zip(pops)
                 {
@@ -393,6 +401,17 @@ impl Run {
         }
     }
 
+    /// Bins of the DC main lobe in the take's own bins: a window of half the take has lobes of
+    /// twice the bins.
+    fn dc_bins_8k(&self) -> usize {
+        dc_bins(self.win, 0) << u8::from(self.samples <= FftSize::K8.n() / 2)
+    }
+
+    /// Bins of the DC main lobe in view bins (`dc_bins` of the record this run read).
+    pub fn dc_lobe(&self) -> u8 {
+        (dc_view_bins(self.dc_bins_8k(), self.fold_shift) << u8::from(self.half_bins)) as u8
+    }
+
     /// The peak in dBFS: Spectrum::peak_bin / peak_code without
     /// `ZERO_DBFS_CODE`; (0, FLOOR_CODE) when every bin is empty. What the FFT label and `FFT?`
     /// show.
@@ -408,16 +427,17 @@ impl Run {
         self.exp = 0;
         match self.size {
             FftSize::K8 => {
-                // One window per loop and each mirror pair n, N - n from one weight.
-                let (window, first) = padded(self.samples);
-                let end = first + usize::from(self.samples);
+                // One window per loop and each mirror pair n, N - n from one weight. A short record
+                // stands in the shortest power of two that holds it.
+                let samples = usize::from(self.samples);
                 let x = arena.as_flattened_mut();
-                x[..first].fill(0);
-                x[end..].fill(0);
-                let x = &mut x[..window];
+                if samples < x.len() {
+                    pad_short(x, samples);
+                }
+                let x = &mut x[..samples.next_power_of_two()];
                 self.sum_w = match self.win {
                     // the record alone: its level is over its own samples
-                    Window::Rect => apply_window_rect(&mut x[first..end]),
+                    Window::Rect => apply_window_rect(&mut x[..samples]),
                     Window::Hann => apply_window_hann(x),
                     Window::FlatTop => apply_window_flattop(x),
                 };
@@ -644,9 +664,7 @@ impl Run {
         };
         let shift = u32::from(self.fold_shift);
         let (start, log2_span) = self.fold.span(log2_b - shift);
-        // a window of half the take has lobes of twice the bins
-        let wide = usize::from(self.samples <= FftSize::K8.n() / 2);
-        let dc = (((dc_bins(self.win, 0) - 1) << wide) >> shift) + 1;
+        let dc = dc_view_bins(self.dc_bins_8k(), self.fold_shift);
         // Q16 levels stay in i32: log2_q16 < 64 << 16 = 2^22; exp is a sum of a few shift counts
         // (|exp| < 2^8), so |base| < 2^26 and no level reaches 2^27
         let log2_sum_w = log2_q16(self.sum_w.max(1) as u64);

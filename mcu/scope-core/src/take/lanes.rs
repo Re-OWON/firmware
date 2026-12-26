@@ -265,6 +265,11 @@ impl FftTake {
             FftSource::Math => Lane::Math,
         }
     }
+
+    /// Samples the take reads of a record of `depth` (`FftSize::samples_of`); 0 = none.
+    pub(super) fn samples(self, depth: u32) -> u32 {
+        self.size.samples_of(depth).map_or(0, u32::from)
+    }
 }
 
 /// Samples of one decode read in RUN, the pre-roll before the window included (decode::job

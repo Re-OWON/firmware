@@ -30,8 +30,7 @@ pub(super) fn fft_input_codes<'r>(
     };
     let input = (if deferred { res.fft_next.as_ref() } else { res.fft.as_ref() })
         .is_some_and(|f| f.asked.take.size == FftSize::K8 && !f.done);
-    // a short record's codes stand from the middle of its padding on
-    (owned && input).then(|| &arena.as_flattened()[plan.fft_codes_first()..N])
+    (owned && input).then(|| &arena.as_flattened()[..N])
 }
 
 /// run FFT of a run: what was asked and the run state.
@@ -430,7 +429,7 @@ impl ViewState {
         }
         self.restart &= self.cfg.is_some_and(|live| fft_view::restarts(&live, cfg));
         let trace = &mut traces[view_index(cfg, &f.asked.take)];
-        trace.update(f.run.cols(), cfg.mode, cfg.avg_k, f.run.peak_dbfs());
+        trace.update_from(&f.run, cfg.mode, cfg.avg_k);
         self.last = Some(*cfg);
         if let Some(v) = self.cfg.as_mut().filter(|v| cfg.source.is_both() && v.source.is_both()) {
             *v = v.next_turn();

@@ -1,6 +1,6 @@
 use super::*;
 use crate::fft::{Fft, Mode, Peak};
-use crate::fft_mcu::FLOOR_CODE;
+use crate::fft_mcu::{FLOOR_CODE, dc_bins};
 
 const RATE: u64 = 1_638_400_000; // 1.6384 MS/s: bin spacing 100 Hz at N = 16384
 const OFF: i16 = fft::ZERO_DBFS_CODE as i16;

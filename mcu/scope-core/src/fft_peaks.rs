@@ -5,7 +5,7 @@
 //! Resolution: a peak is one of the 300 view columns (a column folds the strongest of its bins), so
 //! its frequency is the column centre, span / 300 wide; the strongest peak takes the exact bin of
 //! the last run (`Trace::peak`) when that bin lies in its column. A peak is a local maximum outside
-//! the DC lobe columns (`fft_mcu::dc_bins`), at least MIN_SEP columns from a stronger one, within
+//! the DC lobe columns (`Trace::dc_bins`), at least MIN_SEP columns from a stronger one, within
 //! WINDOW_CODES (60 dB) of the strongest and at least NOISE_CODES (10 dB) above the trace minimum.
 //! THD = sqrt(sum of the harmonic powers 2..=HARMONICS / fundamental power) (the amplitude ratio)
 //! of the harmonics that lie inside the shown span and clear the same threshold (a harmonic in a
@@ -22,7 +22,7 @@
 //! each side; a harmonic whose search range reaches them gives no THD.
 
 use crate::fft::{self, Fft, PeakLevel};
-use crate::fft_mcu::{COLUMNS, dc_bins};
+use crate::fft_mcu::COLUMNS;
 use crate::fft_view::Trace;
 use crate::num::isqrt;
 
@@ -143,7 +143,7 @@ pub fn build(t: &Trace, f: &Fft, rate_milli_sps: u64) -> PeakTable {
         return out;
     }
     let (start_milli_hz, stop_milli_hz) = fft::range_milli_hz(f, rate_milli_sps);
-    let dc = dc_bins(f.window, f.size.shift());
+    let dc = t.dc_bins(f);
     // columns holding a bin of the DC lobe (below `first_col`) are no peaks
     let first_col = first_peak_column(fft::shown_start_bin(f), fft::span_bins(f), dc as u32);
     let code = |c: usize| t.code(c);

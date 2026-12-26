@@ -401,12 +401,7 @@ impl Plan {
     /// so with Rect these are N samples in a row; Hann and FlatTop weigh the last point with
     /// about 0.
     fn fft(&self) -> Option<FftTake> {
-        self.cfg.fft.filter(|&f| self.one_short() || self.valid() >= self.fft_samples(f))
-    }
-
-    /// Samples the take `f` reads (`FftSize::samples_of`).
-    fn fft_samples(&self, f: FftTake) -> u32 {
-        f.size.samples_of(self.cfg.depth).map_or(0, u32::from)
+        self.cfg.fft.filter(|&f| self.one_short() || self.valid() >= f.samples(self.cfg.depth))
     }
 
     /// The N of the configured FFT take when it is dropped: a roll / cut deep record with fewer
@@ -419,7 +414,7 @@ impl Plan {
     /// the record end; cut deep record: the stop), the first N of a complete one.
     fn fft_start(&self, f: FftTake) -> u32 {
         match self.valid {
-            Some(s) if !self.one_short() => s.hi - self.fft_samples(f),
+            Some(s) if !self.one_short() => s.hi - f.samples(self.cfg.depth),
             _ => 0,
         }
     }
@@ -538,11 +533,6 @@ impl Plan {
             .filter(|_| self.fft().is_some_and(|f| f.size == FftSize::K8) && !self.cfg.arena_busy)
     }
 
-    /// The arena element of the first FFT input code (`fft_mcu::padded`).
-    pub fn fft_codes_first(&self) -> usize {
-        self.fft().map_or(0, |f| crate::fft_mcu::padded(self.fft_samples(f) as u16).1)
-    }
-
     /// The Timing replay of `lane` reads the FFT input codes (`fft_codes_lane`), not kept read-0
     /// codes (`keeps_codes`).
     pub fn replays_fft_codes(&self, lane: Lane) -> bool {
@@ -579,7 +569,7 @@ impl Plan {
             // as `window::take_pops`: the points of the window the take writes
             Purpose::Display => u32::from(self.display_take().win_len),
             Purpose::Measure => self.measure_pops(),
-            Purpose::Fft => self.fft().map_or(0, |f| self.fft_samples(f)),
+            Purpose::Fft => self.fft().map_or(0, |f| f.samples(self.cfg.depth)),
             Purpose::Decode => self.decode_part().map_or(0, |(_, len)| len),
         }
     }

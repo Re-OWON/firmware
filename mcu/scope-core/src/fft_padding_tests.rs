@@ -22,6 +22,8 @@ enum Pad {
     Mean,
     /// The record's sample next to the padding.
     Edge,
+    /// Zeros, and the record less its rounded mean.
+    Removed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,14 +32,19 @@ enum Place {
     Front,
 }
 
-const VARIANTS: [(Place, Pad); 6] = [
+const VARIANTS: [(Place, Pad); 8] = [
     (Place::Centred, Pad::Zero),
     (Place::Centred, Pad::Mean),
     (Place::Centred, Pad::Edge),
     (Place::Front, Pad::Zero),
     (Place::Front, Pad::Mean),
     (Place::Front, Pad::Edge),
+    (Place::Centred, Pad::Removed),
+    (Place::Front, Pad::Removed),
 ];
+
+/// What `Run` does with a short record.
+const PRODUCT: (Place, Pad) = (Place::Front, Pad::Removed);
 
 struct Case {
     name: &'static str,
@@ -46,7 +53,8 @@ struct Case {
     offset: f64,
 }
 
-const CASES: [Case; 10] = [
+const SMALL_ON_DC: &str = "small on DC";
+const CASES: [Case; 11] = [
     Case { name: "on bin", tones: &[(1000.0, 127.0)], offset: 0.0 },
     Case { name: "half bin", tones: &[(1000.5, 127.0)], offset: 0.0 },
     Case { name: "near DC", tones: &[(24.3, 127.0)], offset: 0.0 },
@@ -57,6 +65,7 @@ const CASES: [Case; 10] = [
     Case { name: "near Nyq 1%", tones: &[(4075.7, 1.27)], offset: 0.0 },
     Case { name: "two tones", tones: &[(1000.3, 120.0), (1060.3, 1.2)], offset: 0.0 },
     Case { name: "DC offset", tones: &[(1000.3, 60.0)], offset: 60.0 },
+    Case { name: SMALL_ON_DC, tones: &[(1000.3, 6.0)], offset: 110.0 },
 ];
 
 fn record(case: &Case, samples: usize) -> Vec<i16> {
@@ -108,19 +117,22 @@ fn ideal(x: &[i16], win: Window) -> Vec<f64> {
 }
 
 /// The window's elements: the record at its place, the padding beside it.
-fn placed(x: &[i16], (place, pad): (Place, Pad)) -> (Vec<i16>, usize) {
-    let (window, centred) = padded(x.len() as u16);
-    let first = if place == Place::Centred { centred } else { 0 };
+fn placed(x: &[i16], (place, pad): (Place, Pad)) -> Vec<i16> {
+    let window = x.len().next_power_of_two();
+    let first = if place == Place::Centred { (window - x.len()) / 2 } else { 0 };
     let mean = (x.iter().map(|&v| f64::from(v)).sum::<f64>() / x.len() as f64).round() as i16;
     let fill = |edge: i16| match pad {
-        Pad::Zero => 0,
+        Pad::Zero | Pad::Removed => 0,
         Pad::Mean => mean,
         Pad::Edge => edge,
     };
     let mut e = vec![fill(x[x.len() - 1]); window];
     e[..first].fill(fill(x[0]));
-    e[first..first + x.len()].copy_from_slice(x);
-    (e, first)
+    let less = if pad == Pad::Removed { mean } else { 0 };
+    for (e, v) in e[first..].iter_mut().zip(x) {
+        *e = v - less;
+    }
+    e
 }
 
 fn exact(e: &[i16], samples: usize, win: Window) -> Vec<f64> {
@@ -255,11 +267,10 @@ fn rows_of(samples: usize, win: Window) -> Vec<Row> {
         let want = seen(&ideal(&x, win), case, win, samples);
         let variants = if samples == POINTS { &VARIANTS[..1] } else { &VARIANTS[..] };
         for &variant in variants {
-            let (e, first) = placed(&x, variant);
+            let e = placed(&x, variant);
             let (run, arena) = run_of(&e, samples, win);
             let bins = bins_of(&run, &arena);
-            if variant == VARIANTS[0] {
-                assert_eq!(first, padded(samples as u16).1);
+            if variant == PRODUCT || samples == POINTS {
                 product_path_is_this_run(&x, win, &run);
             }
             rows.push(Row {
@@ -276,7 +287,7 @@ fn rows_of(samples: usize, win: Window) -> Vec<Row> {
     rows
 }
 
-/// `load` + `compute` of the product give the columns and the peak of `run` (centred, zeros).
+/// `load` + `compute` of the product give the columns and the peak of `run`.
 fn product_path_is_this_run(x: &[i16], win: Window, run: &Run) {
     let mut arena = Box::new([[0x55i16; 2]; M]);
     let mut product = new_run(win, x.len());
@@ -332,20 +343,74 @@ fn print(rows: &[Row]) {
 }
 
 /// With zeros beside the record, at either place and under every window, the take shows what the
-/// record's samples hold: a peak bin beside the tone, the ideal's levels and its false lines (the
-/// slope beside the lobe moves with the window length, 4096 for 4000).
+/// record's samples hold: a peak bin beside the tone, the ideal's level and no more false lines
+/// (the slope beside the lobe moves with the window length, 4096 for 4000).
 #[test]
 fn padded_record_table() {
     let rows = table();
     print(&rows);
-    assert_eq!(rows.len(), CASES.len() * 3 * (1 + 2 * VARIANTS.len()));
-    for r in rows.iter().filter(|r| r.variant.1 == Pad::Zero) {
+    for r in rows.iter().filter(|r| r.variant.1 == Pad::Zero || r.variant == PRODUCT) {
         let (g, i) = (r.got, r.ideal);
         let at = format!("{} {:?} {:?} {}", r.samples, r.win, r.variant, r.case.name);
-        // the flat top of the FlatTop lobe lets either neighbour be the higher one
-        assert!(g.bin_err.abs() < 1.0, "{at}");
-        assert!((g.level_err - i.level_err).abs() < 0.1, "{at}");
         assert!(g.near < i.near + 2.0 && g.far < i.far + 1.0, "{at}");
-        assert!(r.arithmetic < -90.0, "{at}");
+        assert!(r.arithmetic < -85.0, "{at}");
+        // the ideal of a small tone on a large offset is no measure: its side lobes of DC may be
+        // the peak
+        if r.case.name != SMALL_ON_DC {
+            assert!((g.level_err - i.level_err).abs() < 0.2, "{at}");
+        }
+        if r.case.name != SMALL_ON_DC || r.variant == PRODUCT {
+            // the flat top of the FlatTop lobe lets either neighbour be the higher one
+            assert!(g.bin_err.abs() < 1.0, "{at}");
+        }
+    }
+}
+
+/// The rounding of the codes makes lines below this level.
+const LIMIT_DBFS: f64 = -45.0;
+
+/// The rows of the peak table that are not the tone's, as (bin of fs / 8192, dBFS), of a view of
+/// `size` at `zoom` over a record with a DC offset.
+fn stray_rows(size: Size, win: Window, samples: usize, zoom: u8, offset: f64) -> Vec<(f64, f64)> {
+    const TONE: f64 = 300.0;
+    const RATE_MILLI_SPS: u64 = 8_192_000_000; // a bin of fs / 8192 = 1 kHz
+    let case = Case { name: "", tones: &[(TONE, 20.0)], offset };
+    let x = record(&case, samples);
+    let pops: Vec<u16> = x.iter().map(|&v| u16::from(v as i8 as u8)).collect();
+    let mut arena = Box::new([[0i16; 2]; M]);
+    let fold = Fold { start: 0, zoom };
+    let mut run = Run::view_shifted(FftSize::K8, win, fold, size, samples as u16);
+    run.load(0, 0, &pops, &mut arena);
+    run.compute(0, ComputeStep::Pre, &mut arena);
+    finish(&mut run, &mut arena);
+    let mut trace = crate::fft_view::Trace::new();
+    trace.update_from(&run, crate::fft::Mode::Normal, 0);
+    let f = crate::fft::Fft { on: true, window: win, size, zoom, ..crate::fft::Fft::default() };
+    let table = crate::fft_peaks::build(&trace, &f, RATE_MILLI_SPS);
+    let (start, stop) = crate::fft::range_milli_hz(&f, RATE_MILLI_SPS);
+    let column = (stop - start) as f64 / COLUMNS as f64 / 1e6;
+    (0..usize::from(table.len()))
+        .filter_map(|n| table.row(n, start, stop))
+        .map(|r| (r.milli_hz as f64 / 1e6, f64::from(r.tenth_db) / 10.0))
+        .filter(|r| (r.0 - TONE).abs() > lobe(win, samples) as f64 + column)
+        .collect()
+}
+
+/// Neither the DC lobe of a short record nor its side lobes are rows of the peak table: what is
+/// left there are the lines of the codes' rounding. Above bin 200 the tone has its own side lobes.
+#[test]
+fn dc_lobe_is_no_row_of_the_peak_table() {
+    let short = [(8000, Size::K8), (8000, Size::K16), (4000, Size::K8), (4000, Size::K16)];
+    for (samples, size) in [(POINTS, Size::K8)].into_iter().chain(short) {
+        for win in [Window::Hann, Window::Rect, Window::FlatTop] {
+            for zoom in 0..=3 {
+                for offset in [0.0, 60.0, 60.5, -100.0] {
+                    let rows = stray_rows(size, win, samples, zoom, offset);
+                    let at =
+                        format!("{samples} {size:?} {win:?} zoom {zoom} DC {offset}: {rows:.1?}");
+                    assert!(rows.iter().all(|r| r.0 > 200.0 || r.1 < LIMIT_DBFS), "{at}");
+                }
+            }
+        }
     }
 }

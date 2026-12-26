@@ -4,7 +4,7 @@
 //! composite FFT trace + the peak marker tick.
 
 use crate::fft::{Fft, Mode, Peak, ZERO_DBFS_CODE};
-use crate::fft_mcu::{COLUMNS, Fold};
+use crate::fft_mcu::{COLUMNS, Fold, Run, dc_bins};
 use crate::spans::{EMPTY, Span};
 
 /// Power code bits of the FPGA core (CODE = 12 for 18-bit data): column codes are clamped to
@@ -46,6 +46,8 @@ pub struct Trace {
     /// the restart.
     peak_bin: u16,
     peak_code: i16,
+    /// Bins of the DC main lobe of that run (`Run::dc_lobe`); 0 = not told, those of the window.
+    dc_lobe: u8,
 }
 
 /// `Trace::peak_bin` of a trace without a run since its restart.
@@ -58,7 +60,7 @@ impl Trace {
         reason = "the constructor is const and the value is built once into a static; no caller needs Default, and the impl would be dead code in the image"
     )]
     pub const fn new() -> Self {
-        Trace { s: [0; COLUMNS], peak_bin: NO_PEAK, peak_code: 0 }
+        Trace { s: [0; COLUMNS], peak_bin: NO_PEAK, peak_code: 0, dc_lobe: 0 }
     }
 
     /// Restart the state (the next update is a first run): settings bits 0-7 / 9-14 or start
@@ -113,6 +115,17 @@ impl Trace {
         }
         self.peak_bin = peak.bin.min(NO_PEAK - 1);
         self.peak_code = peak.code;
+    }
+
+    /// `update` with the columns, the peak and the DC lobe of `run`.
+    pub fn update_from(&mut self, run: &Run, mode: Mode, avg_k: u8) {
+        self.update(run.cols(), mode, avg_k, run.peak_dbfs());
+        self.dc_lobe = run.dc_lobe();
+    }
+
+    /// The DC main lobe in the bins of the view `f`: the wider one of a short record.
+    pub fn dc_bins(&self, f: &Fft) -> usize {
+        dc_bins(f.window, f.size.shift()).max(usize::from(self.dc_lobe))
     }
 
     /// True once an update ran since the last `restart` (a lane of a CH1+CH2 view draws only a
