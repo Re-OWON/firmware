@@ -144,8 +144,8 @@ class Rig {
     const at = Math.min(...timers.map((e) => e.at));
     const r = await model.call({op: "advance", s: Math.max(0, at - this.clock.t)});
     this.clock.t = r.t;
-    if (r.data) this.serial.port.deliver(unhex(r.data));
-    for (const e of timers) if (e.at <= this.clock.t + 1e-9) { this.clock.timers.delete(e); e.resolve(); }
+    if (r.data) { this.serial.port.deliver(unhex(r.data)); await settle(); }       // the page sees the bytes before a timer of the same instant
+    for (const e of timers) if (this.clock.timers.has(e) && e.at <= this.clock.t + 1e-9) { this.clock.timers.delete(e); e.resolve(); }
     return true;
   }
 
@@ -207,17 +207,16 @@ const same = assert.deepEqual;
 
 // ---- wire (DONE 2: the two example frames; DONE 4: constants; DONE 5: REOWON.UPP)
 test("documented frames: HELLO and READ byte for byte, and read back by the FrameReader", () => {
-  const hello = unhex("D5A5524C0102010100016FBDCC1F".replace(/^D5A5524C01/, "D5A5524C01"));
-  same(RL.encode(RL.KINDS.HELLO, 0x0102, Uint8Array.of(1)), unhex("D5A5524C01020101000" + "16FBDCC1F"));
+  const hello = unhex("D5A5524C01" + "0201" + "0100" + "01" + "6FBDCC1F");
+  same(RL.encode(RL.KINDS.HELLO, 0x0102, Uint8Array.of(1)), hello);
   const read = unhex("D5A5524C0307000900070010000000040000" + "8E0A3B67");
   const payload = new Uint8Array(9);
   new DataView(payload.buffer).setUint8(0, RL.AREAS.drive);
   new DataView(payload.buffer).setUint32(1, 0x1000, true);
   new DataView(payload.buffer).setUint32(5, 0x400, true);
   same(RL.encode(RL.KINDS.READ, 7, payload), read);
-  const frames = new RL.FrameReader().feed(Uint8Array.from([...unhex("D5A5524C0102010100016FBDCC1F"), ...read]));
+  const frames = new RL.FrameReader().feed(Uint8Array.from([...hello, ...read]));
   same(frames.map((f) => [f.kind, f.seq, hex(f.payload)]), [[1, 0x0102, "01"], [3, 7, hex(read.slice(9, 18))]]);
-  assert.ok(hello.length === 14);
 });
 
 test("FrameReader: noise, a split of any kind, a flipped bit, a false header, an idle gap", () => {
@@ -288,6 +287,100 @@ test("a REOWON.UPP built by toolchain/package gives the areas and CRC-32 of its 
   }
   const plain_file = Uint8Array.of(1, 2, 3);
   same(RL.sourceBytes("x.bin", plain_file, "drive"), {data: plain_file, loadAddress: null});
+});
+
+// ---- the Web Serial adapter over the fake navigator.serial (DONE 1)
+async function webPort(rig) {
+  const port = new RL.WebSerialPort(rig.serial, rig.clock);
+  await port.choose();
+  await rig.run(port.open());
+  return port;
+}
+
+async function webSession(rig, progress = () => {}) {
+  const port = await webPort(rig);
+  const session = new RL.Session(port, progress, DATE);
+  await rig.run(session.connect());
+  return {port, session};
+}
+
+test("port: no port chosen gives the sentence for a loader that is not running; other refusals and no Web Serial have their own", async () => {
+  const rig = await newUnit();
+  rig.serial.offered = false;
+  await raises(RL.Failure, () => new RL.WebSerialPort(rig.serial, rig.clock).choose(), "The loader is not running");
+  same(rig.serial.requests, [{filters: [{usbVendorId: ORACLE.usb.vendor, usbProductId: ORACLE.usb.product}]}]);
+  const blocked = {requestPort: async () => { throw new DOMException("Access denied.", "SecurityError"); }};
+  await raises(RL.Failure, () => new RL.WebSerialPort(blocked, rig.clock).choose(), "did not offer", "Access denied");
+  await raises(RL.Failure, () => new RL.WebSerialPort(undefined, rig.clock).choose(), "cannot use a serial port");
+});
+
+test("port: a normal request over the streams, the open options and the clock are those of the tool", async () => {
+  const rig = await newUnit();
+  const {session} = await webSession(rig);
+  assert.equal(rig.opens, 1);
+  assert.equal(session.hello.row("drive").length, 0x10000);
+  const t0 = rig.clock.now();
+  await rig.run(session.port.sleep(2.0));
+  assert.ok(Math.abs(rig.clock.now() - t0 - 2.0) < 1e-6);
+  assert.equal((await rig.run(session.status())).phase, 0);
+});
+
+test("port: a receive that timed out leaves its read pending and the bytes of that read reach the next receive", async () => {
+  const rig = await newUnit();
+  const port = await webPort(rig);
+  same(await rig.run(port.receive(0.2)), new Uint8Array(0));
+  same(await rig.run(port.receive(0.2)), new Uint8Array(0));
+  rig.serial.port.deliver(Uint8Array.of(1, 2, 3));
+  same([...await rig.run(port.receive(0.2))], [1, 2, 3]);
+  const waiting = port.receive(5);
+  rig.serial.port.deliver(Uint8Array.of(9));
+  same([...await rig.run(waiting)], [9]);
+});
+
+test("port: a cut that is silent ends in the sentence of the deadline; a stream error is a lost link at once", async () => {
+  const rig = await newUnit();
+  const {session} = await webSession(rig);
+  await model.fault("cut_at", {value: await model.query("sent")});
+  const t0 = rig.clock.now();
+  await raises(RL.LinkLost, () => rig.run(session.status()), "does not answer");
+  assert.ok(rig.clock.now() - t0 >= RL.DEADLINE.BASE_S - 1e-6);
+  assert.equal(session.link.resent, 2);                  // at 0.5 s and 1.5 s; the next would be at 3.5 s
+  const rig2 = await newUnit();
+  const second = await webSession(rig2);
+  const waiting = second.port.receive(5);
+  rig2.serial.port.unplug();
+  await raises(RL.LinkLost, () => rig2.run(waiting), "closed by the browser");
+  await raises(RL.LinkLost, () => rig2.run(second.session.status()), "refused the data");
+  assert.ok(rig2.clock.now() < 1);
+});
+
+test("port: reopening finds the unit by getPorts() and takes the new port object after a plug", async () => {
+  const rig = await newUnit();
+  const {port, session} = await webSession(rig);
+  const old = rig.serial.port;
+  assert.equal(port.port, old);
+  rig.serial.replug();
+  await rig.run(session.reconnect());
+  assert.notEqual(rig.serial.port, old);
+  assert.equal(port.port, rig.serial.port);
+  assert.equal(await model.query("reopened"), 1);
+  assert.equal(rig.opens, 2);
+  assert.equal((await rig.run(session.status())).phase, 0);
+  assert.equal(old.isOpen, false);
+});
+
+test("port: a reopening that fails, and a unit that is not listed any more, are a lost link", async () => {
+  const rig = await newUnit();
+  const {port} = await webSession(rig);
+  await model.fault("reopen_fails", {value: true});
+  await raises(RL.LinkLost, () => rig.run(port.reopen()), "cannot be opened");
+  assert.equal(rig.serial.port.isOpen, false);
+  await model.fault("reopen_fails", {value: false});
+  rig.serial.known = false;
+  await raises(RL.LinkLost, () => rig.run(port.reopen()), "not found");
+  rig.serial.known = true;
+  await rig.run(port.reopen());
+  assert.equal(await model.query("reopened"), 1);
 });
 
 //@CASES

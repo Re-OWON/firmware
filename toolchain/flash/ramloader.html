@@ -636,13 +636,96 @@ function sourceBytes(name, blob, area) {
   throw new Failure(`${name} holds ${pack.fpga ? "an app and an FPGA image" : "an app only"}: it has nothing for ${AREA_LABEL[area]}.`);
 }
 
+// ---------------------------------------------------------------- the Web Serial adapter
+const NO_SERIAL = "This browser cannot use a serial port: open this page in a current desktop browser that offers Web Serial.";
+const SERIAL_FILTERS = [{usbVendorId: USB.vendor, usbProductId: USB.product}];
+
+const browserClock = {
+  now: () => performance.now() / 1000,
+  timer(seconds) {
+    let handle;
+    const promise = new Promise((resolve) => { handle = setTimeout(resolve, seconds * 1000); });
+    return {promise, cancel: () => clearTimeout(handle)};
+  },
+};
+
+const reasonOf = (err) => String(err && err.message ? err.message : err).replace(/\.$/, "");
+
+// A port that is cut refuses to be closed in the usual order; every step is tried on its own.
+async function ignoringErrors(step) { try { await step(); } catch (err) { /* the port is gone already */ } }
+
+/* The Link port over a Web Serial port. `serial` is navigator.serial, `clock` has now() and timer(seconds) -> {promise, cancel}.
+   A receive that times out leaves its read pending (a read cannot be taken back); the bytes of that read reach the next receive. */
+class WebSerialPort {
+  constructor(serial, clock) {
+    this.serial = serial; this.clock = clock; this.port = null; this.reader = this.writer = null; this.pending = null;
+  }
+
+  async choose() {
+    if (!this.serial) throw new Failure(NO_SERIAL);
+    try { this.port = await this.serial.requestPort({filters: SERIAL_FILTERS}); } catch (err) {
+      if (err && err.name === "NotFoundError") throw new Failure(NOT_RUNNING);
+      throw new Failure(`The browser did not offer a serial port (${reasonOf(err)}).`);
+    }
+  }
+
+  async open() {
+    try {
+      await this.port.open({baudRate: TOOL.BAUD});
+      this.reader = this.port.readable.getReader();
+      this.writer = this.port.writable.getWriter();
+    } catch (err) {
+      await this.close();
+      throw new LinkLost(`The serial port cannot be opened (${reasonOf(err)}).`);
+    }
+  }
+
+  async close() {
+    const {reader, writer, port} = this;
+    this.reader = this.writer = this.pending = null;
+    if (reader) { await ignoringErrors(() => reader.cancel()); await ignoringErrors(() => reader.releaseLock()); }
+    if (writer) await ignoringErrors(() => writer.releaseLock());
+    if (port) await ignoringErrors(() => port.close());
+  }
+
+  // The unit was unplugged and plugged in again, or the loader restarted: close, find the unit among the ports the user allowed, open.
+  async reopen() {
+    await this.close();
+    let listed = [];
+    try { listed = (await this.serial.getPorts()).filter((p) => p.getInfo().usbVendorId === USB.vendor && p.getInfo().usbProductId === USB.product); } catch (err) { /* none listed */ }
+    if (!listed.length) throw new LinkLost("The scope is not found on the serial ports any more: check the cable.");
+    if (!listed.includes(this.port)) this.port = listed[0];
+    await this.open();
+  }
+
+  now() { return this.clock.now(); }
+  sleep(seconds) { return this.clock.timer(seconds).promise; }
+
+  async send(bytes) {
+    try { await this.writer.write(bytes); } catch (err) { throw new LinkLost(`The serial port refused the data (${reasonOf(err)}): check the cable.`); }
+  }
+
+  async receive(waitS) {
+    if (this.pending === null) {
+      this.pending = this.reader.read().then((r) => r, (err) => ({done: true, err}));
+    }
+    const timer = this.clock.timer(waitS);
+    const winner = await Promise.race([this.pending, timer.promise.then(() => null)]);
+    timer.cancel();
+    if (winner === null) return EMPTY;
+    this.pending = null;
+    if (winner.done) throw new LinkLost(`The serial port was closed by the browser or the unit (${winner.err ? reasonOf(winner.err) : "no more data"}): check the cable.`);
+    return winner.value;
+  }
+}
+
 // ---------------------------------------------------------------- export
 // What ramloader_page_test.mjs reaches (it runs this very script); the drawing code gets the same object.
 const RL = {
   SYNC, WIRE, KINDS, AREAS, ACCESS, REASONS, DEADLINE, USB, TOOL, UPP, KIND_NAMES, AREA_NAMES, AREA_LABEL,
   crc32, encode, FrameReader, Link, Hello, Session, replyDeadlineS, writeDeadlineS, resendTimes, refusalSentence, DOING, SENTENCES,
   Failure, LinkLost, Refused, SessionLost, Interrupted, verifyBackup, FolderStore, DownloadStore, readChosen, parseUpdateFile, sourceBytes,
-  isUpdateFile, hex8, toHex, HELLO_HEAD, ROW_BYTES,
+  isUpdateFile, hex8, toHex, HELLO_HEAD, ROW_BYTES, WebSerialPort, browserClock, NO_SERIAL, NOT_RUNNING,
 };
 //@SCRIPT-4
 </script>
