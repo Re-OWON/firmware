@@ -416,7 +416,8 @@ mod fresh_panel_tests {
                 "{c:?} inside the panel"
             );
         }
-        // key line: "F1" then ": confirm   Return: cancel" with no gap wider than a word space up to "confirm"
+        // key line: "F1" then ": confirm   Return: cancel" with no gap wider than a word space
+        // up to "confirm"
         let key = ink_cols(
             &img,
             crate::look::TEXT_DIM,

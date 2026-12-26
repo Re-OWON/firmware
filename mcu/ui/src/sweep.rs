@@ -1748,7 +1748,7 @@ mod tests {
         // the same page again: nothing
         sweep.track(&scope, false);
         assert!(!sweep.page_sweep());
-        // a sweep is running (one band a pass) when the page changes: it ends, the page sweep goes on
+        // a sweep runs (one band a pass) when the page changes: it ends, the page sweep goes on
         sweep.step_in_pass(
             &mut front,
             &mut draw,

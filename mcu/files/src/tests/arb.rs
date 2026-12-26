@@ -220,9 +220,10 @@ fn arb_number_forms_lines_and_fields() {
         b"0.000\n0.0030\n1e-2\n-0.002\n", // all x 1e-4: the same table
         b"  0\n\t30 \n100V\n-20 mV\n",    // blanks, text after the number
         b"Header,x\n\nindex,CH1\n,5\n# 7\n0\n30\n100\n-20\n", // lines not starting with a number
-        b"1,0\n2,99,30\n3,100,abc\n4,-20V,\n5e,x\n", // last numeric field; '5e' = 5 then text: field x not numeric
-        b"0\n30\n100\n-20e\n",                       // 'e' without digits: the mantissa
-        b"0\n000000000030.00000000000\n100\n-20\n",  // leading / trailing zeros past 9 digits
+        // last numeric field; '5e' = 5 then text: field x not numeric
+        b"1,0\n2,99,30\n3,100,abc\n4,-20V,\n5e,x\n",
+        b"0\n30\n100\n-20e\n", // 'e' without digits: the mantissa
+        b"0\n000000000030.00000000000\n100\n-20\n", // leading / trailing zeros past 9 digits
     ] {
         let got = mem_samples(text);
         if text.starts_with(b"1,0") {

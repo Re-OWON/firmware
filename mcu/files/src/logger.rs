@@ -294,7 +294,8 @@ impl Logger {
             Push::Queued => {
                 self.next_ms = self.next_ms.wrapping_add(self.interval_ms);
                 if ms.wrapping_sub(self.next_ms) < 1 << 31 {
-                    self.next_ms = ms.wrapping_add(self.interval_ms); // behind (a long pass): no burst of rows
+                    // behind (a long pass): no burst of rows
+                    self.next_ms = ms.wrapping_add(self.interval_ms);
                 }
             }
             Push::Wait => self.last_flush_ms = ms.wrapping_sub(FLUSH_MS),

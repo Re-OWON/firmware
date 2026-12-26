@@ -145,8 +145,8 @@ fn saved(k: u8) -> Saved<M> {
     }
 }
 
-/// The by-value shape over the in-place API: (store, Some(content) | None); checks `out` is untouched without a
-/// valid copy.
+/// The by-value shape over the in-place API: (store, Some(content) | None); checks `out` is
+/// untouched without a valid copy.
 fn open_<D: Disk>(
     disk: &mut D,
     buf: &mut Sector,
@@ -1247,7 +1247,8 @@ fn v5_record_loads_as_defaults_and_keeps_the_selfcal_block() {
     b[4..6].copy_from_slice(&5u16.to_le_bytes());
     let n = record_len(M);
     let crc = crc32(0, &b[..n]);
-    b[n..n + 4].copy_from_slice(&crc.to_le_bytes()); // a well-formed old record: only the version differs
+    // a well-formed old record: only the version differs
+    b[n..n + 4].copy_from_slice(&crc.to_le_bytes());
     assert_eq!(check::<M>(&b), None);
     assert_eq!(decode_slot::<M>(&b, &DEF, 0), None);
     assert_eq!(decode::<M>(&b), None);

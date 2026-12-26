@@ -379,22 +379,22 @@ fn every_screen_field_is_accounted_for_in_drawn() {
         gen: _,          // Drawn::gen
         gen_ui: _,       // Drawn::gen_ui
         arb_table: _,    // Drawn::arb_slot (a load clears the slot to 0 before it sets the new one)
-        gen_preview: _, // not mirrored: a function of gen (filled from it before the draw; its change redraws it)
-        dmm_ui: _,      // Drawn::dmm_ui
+        gen_preview: _,  // not mirrored: filled from gen before the draw, a change redraws it
+        dmm_ui: _,       // Drawn::dmm_ui
         counter_freq: _, // Drawn::counter
-        mask: _,        // Drawn::mask
-        meas_values: _, // Drawn::meas
-        meas_stats: _,  // Drawn::stats, trend (the change stamps)
-        bode_plot: _,   // Drawn::trend_labels
-        power: _,       // Drawn::power
-        triggered: _,   // Drawn::triggered
-        trig_means: _,  // Drawn::trig_mean
-        ets: _,         // Drawn::ets
-        fft: _,         // Drawn::fft (the label key includes the peak table), fft_items
-        refs: _,        // Drawn::refs
-        overlay: _,     // Drawn::overlay
-        note: _,        // Drawn::note
-        decode: _,      // Drawn::decode
+        mask: _,         // Drawn::mask
+        meas_values: _,  // Drawn::meas
+        meas_stats: _,   // Drawn::stats, trend (the change stamps)
+        bode_plot: _,    // Drawn::trend_labels
+        power: _,        // Drawn::power
+        triggered: _,    // Drawn::triggered
+        trig_means: _,   // Drawn::trig_mean
+        ets: _,          // Drawn::ets
+        fft: _,          // Drawn::fft (the label key includes the peak table), fft_items
+        refs: _,         // Drawn::refs
+        overlay: _,      // Drawn::overlay
+        note: _,         // Drawn::note
+        decode: _,       // Drawn::decode
     } = v;
 }
 
@@ -787,7 +787,8 @@ fn dirty_covers_every_changed_band_on_status_flips() {
 fn dirty_trigger_mean_counts_only_with_ac_trigger() {
     let mut o = own();
     let v = view(&o, Page::Scope, Overlay::None);
-    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v.clone() })), 0); // DC: not drawn
+    // DC: not drawn
+    assert_eq!(screen::dirty(&drawn(&v), &drawn(&Screen { trig_means: [9, 9], ..v.clone() })), 0);
     o.menu.set(menu::Setting::TriggerCoupling, 1);
     let v = view(&o, Page::Scope, Overlay::None);
     // AC: only the bands of the old and the new marker row (mean 3 -> 9 on the trigger source)
@@ -925,7 +926,8 @@ fn dirty_decode_idle_reason_marks_the_bus_row() {
 fn math_measure_source_follows_the_math_item() {
     let mut m = crate::menu_harness::Menu::default();
     let s = Setup::default();
-    m.user.set(menu::Setting::Ch1Probe, 1); // 10X on CH1: the Math unit carries it, the readout applies none
+    // 10X on CH1: the Math unit carries it, the readout applies none
+    m.user.set(menu::Setting::Ch1Probe, 1);
     m.user.set(menu::Setting::MeasureSource, 2);
     assert_eq!(m.user.measure_source(), scope_core::measure::Source::Math);
     assert!(
@@ -1655,7 +1657,8 @@ fn overlay_menu_draws_over_the_dmm_and_gen_soft_key_rows_and_marks_the_page() {
         );
         o.menu.close();
         assert!(!o.menu.is_open());
-        o.menu.user = menu::UserSettings::new(); // the File no. step above is a setting, not part of the frame check
+        // the File no. step above is a setting, not part of the frame check
+        o.menu.user = menu::UserSettings::new();
         let after = render(|f| screen::draw(f, &view(&o, page, Overlay::None), false));
         assert!(closed.as_bytes() == after.as_bytes(), "{page:?} {key:?}: closed frame restored");
     }
@@ -2125,7 +2128,8 @@ fn dirty_fft_peak_table_change_marks_every_band() {
         );
         Some(LaneTable { lane: 0, table: fft_peaks::build(&t, &cfg, rate) })
     };
-    let mut memo = screen::FftMemo::new(); // the keys count changes of one memo: both Drawn come from it
+    // the keys count changes of one memo: both Drawn come from it
+    let mut memo = screen::FftMemo::new();
     let mut at = |table| {
         let v = Screen {
             fft: FftShown { cfg: Some(cfg), table, ..FftShown::default() },

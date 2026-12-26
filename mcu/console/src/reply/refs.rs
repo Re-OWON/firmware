@@ -22,8 +22,10 @@ pub fn compare_tail(out: &mut Rec, shown: u8, refs: Result<u8, &str>) {
     }
 }
 
-/// `REF mask <shown> [ R<n> CH<c> range <r> tb <t> probe <p> crc <crc> | R<n> - | R<n> format | R<n> lost]... [ ERR <why>]`; `slots` = the slots read
-/// before the first failure, `err` = that failure or the reason there is no store (`Missing::text`).
+/// `REF mask <shown>`, then per slot one of
+/// `[ R<n> CH<c> range <r> tb <t> probe <p> crc <crc>` | `R<n> -` | `R<n> format` |
+/// `R<n> lost]...`, then `[ ERR <why>]`; `slots` = the slots read before the first failure, `err` = that failure
+/// or the reason there is no store (`Missing::text`).
 pub fn query<'a>(mask: u8, slots: &'a [Slot], err: Option<&'a str>) -> impl ReplyText + 'a {
     line(move |out| {
         let _ = write!(out, "REF mask {mask:x}");

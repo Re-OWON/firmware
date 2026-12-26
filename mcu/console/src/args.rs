@@ -141,7 +141,8 @@ pub enum GenModCmd {
         dev_hz: u32,
         rate_dhz: u32,
     },
-    /// `BURST <cycles 1..65535> <period us | MANUAL>`: `period_us` None = manual start (`GEN TRIG` / `*TRG`).
+    /// `BURST <cycles 1..65535> <period us | MANUAL>`: `period_us` None = manual start
+    /// (`GEN TRIG` / `*TRG`).
     Burst {
         cycles: u16,
         period_us: Option<u32>,
@@ -696,7 +697,8 @@ mod gen_tests {
     fn gen_maps_each_shape_and_keyword() {
         let shape = |line: &[u8]| args(line).shape;
         assert_eq!(shape(lit!(b"SIN 1.5 2000")), Shape::Sine);
-        assert_eq!(shape(lit!(b"SQU 1.5 2000")), Shape::Square { duty: 500 }); // SQU has no duty argument
+        // SQU has no duty argument
+        assert_eq!(shape(lit!(b"SQU 1.5 2000")), Shape::Square { duty: 500 });
         assert_eq!(
             args(lit!(b"RAMP 1.5 2000 -300 50 SYM=250")).shape,
             Shape::Ramp { symmetry: 250 }

@@ -174,7 +174,8 @@ mod tests {
             assert!(polls < WINDOW, "no power-off within one window of low readings");
         }
         for _ in 0..3 * WINDOW {
-            assert_eq!(l.push(reading(4200)), Verdict::PowerOff); // charger plugged in late: still off
+            // charger plugged in late: still off
+            assert_eq!(l.push(reading(4200)), Verdict::PowerOff);
         }
     }
 

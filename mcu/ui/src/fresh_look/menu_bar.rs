@@ -21,8 +21,8 @@ const PEEK_MAX: usize = 13;
 
 /// The peek window for `n` entries with `current` shown: (first shown entry, shown entries, column top row). Up to 13
 /// entries all show; past that 13 of them, the shown one 6 below the window top where the ends allow (stateless).
-/// HYPOTHESIS: the window rule past 13 entries is ours; a capture of the original with such a list
-/// would show it wrong (Trigger Holdoff 29, Time 28, Data 16 entries ran above row 19).
+/// The window rule past 13 entries is our own choice: Trigger Holdoff (29 entries), Time (28) and
+/// Data (16) ran above row 19 without it.
 #[inline(always)]
 pub(crate) fn peek_window(n: usize, current: usize) -> (usize, usize, i32) {
     let shown = n.min(PEEK_MAX);
@@ -128,8 +128,8 @@ const TAB_Y: (i32, i32) = (184, 195);
 pub(crate) const TAB_X0: i32 = 11;
 pub(crate) const TAB_TEXT: (i32, i32) = (15, 194);
 /// Page dots: 3 x 3 px at x `tab_dot_x`, rows 188..=190, one per page (the original draws 4).
-/// HYPOTHESIS: the Trigger menu in Mode Serial has a 5th dot; it continues the 6 px pitch and
-/// the box grows by 6 px; a capture of that menu would show it wrong.
+/// The Trigger menu in Mode Serial has a 5th dot; it continues the 6 px pitch and the box grows
+/// by 6 px.
 const DOT_Y: (i32, i32) = (188, 190);
 /// Gap from the name's pen end to dot 0 (the glyph advance already leaves its own empty column; 3 more keep the dot
 /// clear of the last letter's ink, SAVE).

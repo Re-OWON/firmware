@@ -406,7 +406,8 @@ impl App {
         match cmd {
             Command::SetUser(s) => {
                 *self.user = s;
-                self.settings.follow_setup(&s); // the next menu apply (`menu_choices`) keeps its Segments and Invert
+                // the next menu apply (`menu_choices`) keeps its Segments and Invert
+                self.settings.follow_setup(&s);
                 self.restart_with(ports);
                 Ok(true)
             }
@@ -521,7 +522,8 @@ impl App {
                 if fresh {
                     self.gen_off(ports);
                 }
-                self.bode_end(ports); // a running frequency sweep ends with the generator frequency back
+                // a running frequency sweep ends with the generator frequency back
+                self.bode_end(ports);
                 self.start_shown(ports, *self.user)
             }
             Start::SelfCalStep(s) => self.restart(ports, s),
@@ -543,7 +545,8 @@ impl App {
         }
         if next == Mode::Gen {
             if before != Mode::Gen {
-                self.gen_ui.type_from_end(); // a page entry: the next Type key steps from the shown slot
+                // a page entry: the next Type key steps from the shown slot
+                self.gen_ui.type_from_end();
             }
             if let Some(c) = ports.gen_cal() {
                 self.gen.set_cal(&c);

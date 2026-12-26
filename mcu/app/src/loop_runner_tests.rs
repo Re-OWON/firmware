@@ -222,9 +222,11 @@ fn pacer_counts_fft_runs_and_every_run_carries_the_take() {
 /// steps or one compute step, `tick`, `started`).
 #[test]
 fn every_run_of_an_fft_view_carries_the_take() {
-    const COMPUTE_STEPS: u32 = 8; // the deferred steps of an 8K FFT (a unit log: tag 18 n 542 for 68 FFTs)
+    // the deferred steps of an 8K FFT (a unit log: tag 18 n 542 for 68 FFTs)
+    const COMPUTE_STEPS: u32 = 8;
     const RUN_PASSES: u32 = 16;
-    const FFT_POP_AT: u32 = 6; // the run's passes before its first FFT pop (display + measure 0 takes)
+    // the run's passes before its first FFT pop (display + measure 0 takes)
+    const FFT_POP_AT: u32 = 6;
     let mut l = LoopRunner::new(TakeLoop::On(None), 0);
     // fw state: the run in flight (passes done, carries the take), compute steps left of the loaded deferred FFT
     let (mut run, mut left): (Option<(u32, bool)>, u32) = (None, 0);

@@ -1,10 +1,13 @@
 //! Key events from the debounced held key (fw keypad, polled every main-loop pass). The keypad reports one
 //! held pattern; this turns it into presses:
 //!   idle -> key            press (repeat 0)
-//!   single key -> chord    press of the chord (Up+Down = Key::UpDown, Left+Right = Key::LeftRight; manual p12/p13)
-//!   arrow held             repeats after REPEAT_DELAY_MS, then every REPEAT_PERIOD_MS (repeat = 1, 2, ...)
-//!   anything else          nothing until idle (chord -> single, key -> other key, unknown pattern), so releasing a chord
-//!                          one key at a time does not press the remaining key.
+//!   single key -> chord    press of the chord (Up+Down = Key::UpDown,
+//!                          Left+Right = Key::LeftRight; manual p12/p13)
+//!   arrow held             repeats after REPEAT_DELAY_MS, then every REPEAT_PERIOD_MS
+//!                          (repeat = 1, 2, ...)
+//!   anything else          nothing until idle (chord -> single, key -> other key, unknown
+//!                          pattern), so releasing a chord one key at a time does not press
+//!                          the remaining key.
 //! Only the four arrows repeat (never F-keys: their 400 ms confirm, or the other one-shot keys).
 //! `step_mult(repeat)` is the held-key acceleration of the consumers (cursor lines, ...).
 

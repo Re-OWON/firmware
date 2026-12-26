@@ -1,11 +1,11 @@
-//! The original firmware's settings file SYSTEM/TABLE.BIN: its state against this unit's calibration, and its restore.
-//! Layout: settings of the original firmware, from `MASTER_SHIFT` on its copy of the calibration record in the internal
-//! flash, then a check value over everything in front of it. This firmware never reads the settings.
-//! The restore has one content: the original firmware's default settings, this unit's calibration, the check value. That is
-//! the file the original firmware makes itself when it finds none. It is written in place: a power cut leaves a file that
-//! differs, or none, and the next restore writes it again. Nothing here writes the internal flash.
-//! Broken or shared FAT chain: the file first moves, bytes included, to a new cluster; no cluster
-//! of the old chain is written or freed, it may be another file's (`Volume::own_table_chain`).
+//! The original firmware's settings file SYSTEM/TABLE.BIN: its state against this unit's
+//! calibration, and its restore. Layout: settings, from `MASTER_SHIFT` on a copy of the calibration
+//! record in the internal flash, then a check value over the rest. This firmware never reads the
+//! settings. The restore writes one content, the file the original firmware makes itself when it
+//! finds none: default settings, this unit's calibration, check value. Written in place: a power
+//! cut leaves a differing or no file, the next restore redoes it. Nothing here writes the internal
+//! flash. Broken or shared FAT chain: the file first moves with its bytes to a new cluster; no
+//! cluster of the old chain is written or freed (maybe another file's: `Volume::own_table_chain`).
 use super::calib::{LEN, sound};
 use super::fixed_file::{self, Create, Fixed};
 use super::{DIR, Error};
@@ -118,7 +118,8 @@ fn seal(buf: &mut Sector) -> bool {
     right
 }
 
-/// The default settings, run-coded: a byte (zeros before the bytes << 3 | number of bytes), then the bytes.
+/// The default settings, run-coded: a byte (zeros before the bytes << 3 | number of bytes), then
+/// the bytes.
 static RUNS: [u8; 131] = [
     0x81, 0x01, 0x19, 0x32, 0x59, 0x01, 0x1C, 0xCD, 0xCC, 0xCC, 0x3D, 0x33, 0xF0, 0x3F, 0x07, 0x1A,
     0x40, 0x9C, 0x51, 0x01, 0x1C, 0xCE, 0xFF, 0xFF, 0xFF, 0x41, 0x01, 0x1C, 0xCD, 0xCC, 0xCC, 0x3D,

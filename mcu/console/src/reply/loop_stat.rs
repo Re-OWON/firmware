@@ -126,9 +126,9 @@ pub fn ready(first: (u64, u32, u32), rewin: (u64, u32, u32)) -> impl ReplyText {
     }
 }
 
-/// `%SUMS <rd> <cons> <ms per step tag> ...` (raw record; host text `SUMS <ms per step tag> | rd <ms> cons <ms>`):
-/// `sum_us` in us (sent in ms), `rd` / `cons` already in ms; each one word, capped at u32::MAX
-/// (49 days).
+/// `%SUMS <rd> <cons> <ms per step tag> ...` (raw record; host text
+/// `SUMS <ms per step tag> | rd <ms> cons <ms>`): `sum_us` in us (sent in ms), `rd` / `cons`
+/// already in ms; each one word, capped at u32::MAX (49 days).
 pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> impl ReplyText + '_ {
     rec("SUMS", move |r| {
         let mut word = |ms: u64| r.w(ms.min(u64::from(u32::MAX)) as u32);
@@ -138,13 +138,15 @@ pub fn sums(sum_us: &[u64], rd_ms: u64, cons_ms: u64) -> impl ReplyText + '_ {
     })
 }
 
-/// `%SWEEP <maxsw> <slowest> <band> <band us> <text us> <calls> <glyphs> <deferred> <full> <wall>` (raw record; host text
-/// `SWEEP maxsw <us> slowest <us> band <index> <us> text <us> calls <n> glyphs <n> deferred <n> full <n> wall <us>`)
-/// (band = the slowest band since LOOP CLEAR; text = what `Frame::text` spent in that band;
-/// deferred = the total of passes that waited with a band pending, over all bands and sweeps (the fw cap
-/// of 8 passes in a row is per band, so a 30-band sweep adds up to 240), full = sweeps completed with all 30 bands, wall =
-/// first pending pass to the end of the last such sweep, all since LOOP CLEAR: the passes' sweep time cannot show a band
-/// that waited). `deferred_full_wall` = (deferred, full, wall us).
+/// `%SWEEP <maxsw> <slowest> <band> <band us> <text us> <calls> <glyphs> <deferred> <full> <wall>`
+/// (raw record; host text
+/// `SWEEP maxsw <us> slowest <us> band <index> <us> text <us> calls <n> glyphs <n> deferred <n>`
+/// `full <n> wall <us>`) (band = the slowest band since LOOP CLEAR; text = what `Frame::text`
+/// spent in that band; deferred = the total of passes that waited with a band pending, over all
+/// bands and sweeps (the fw cap of 8 passes in a row is per band, so a 30-band sweep adds up to
+/// 240), full = sweeps completed with all 30 bands, wall = first pending pass to the end of the
+/// last such sweep, all since LOOP CLEAR: the passes' sweep time cannot show a band that
+/// waited). `deferred_full_wall` = (deferred, full, wall us).
 pub fn sweep(
     maxsw_us: u32,
     slowest_us: u32,

@@ -470,7 +470,8 @@ impl Note {
     /// None = no note.
     pub fn area(&self) -> Option<Area> {
         let s = self.text()?;
-        let w = (text_width(s) + 2 * PAD + 1) & !1; // even: the note stays centred on the 320-px row
+        // even: the note stays centred on the 320-px row
+        let w = (text_width(s) + 2 * PAD + 1) & !1;
         let x0 = (WIDTH as i32 - w) / 2;
         Some(Area { x0, x1: x0 + w - 1, y0: BAND.y0, y1: BAND.y1 })
     }

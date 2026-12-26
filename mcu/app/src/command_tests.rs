@@ -1125,7 +1125,8 @@ fn record_without_decode_options_loads_unchanged() {
 fn selfcal_running() -> (Unit, u32) {
     let mut u = with_autoset();
     u.app.gen.on = true;
-    u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7; // a stale correction: the first step puts the model's in force
+    // a stale correction: the first step puts the model's in force
+    u.engine.correction[scope_core::channel::ChannelId::Ch1][0][0] = 7;
     assert!(u.app.selfcal_begin(&mut u.engine, 100));
     let model = scope_core::selfcal::SelfCal::new();
     let r = u.app.selfcal().run().expect("running");
@@ -1450,7 +1451,9 @@ fn gen_type_file_slot_is_requested_not_rendered() {
     );
     gen_next(&mut u, 1);
     assert_eq!(u.engine.arb.sets.last().unwrap().map(|g| g.shape), Some(Shape::File(2)));
-    gen_next(&mut u, 6); // ARB8, then UART (a built-in table render with the pattern's frequency), then wraps to built-in 0
+    // ARB8, then UART (a built-in table render with the pattern's frequency), then wraps to
+    // built-in 0
+    gen_next(&mut u, 6);
     assert_eq!(u.app.gen_settings().arb(), 23);
     gen_next(&mut u, 1);
     assert_eq!(

@@ -65,8 +65,7 @@ impl Menu {
     /// that value, never those of the values in between (Up from Math A+B to Off is one Math-off
     /// step, not three presses through AxB and A-B). The step back applies the forward
     /// press's rules for that value; the two-option items toggle (Up = Down).
-    /// HYPOTHESIS: Up = the step to the previous value; an Up key on a Field of the original
-    /// would show it wrong.
+    /// Up is the step to the previous value.
     pub(super) fn field_step(
         &mut self,
         u: &mut UserSettings,

@@ -131,8 +131,9 @@ pub fn focus(name: &str) -> impl ReplyText + '_ {
 }
 
 /// `GENUI?`: the GEN page's own state (`ui::gen_screen::GenUiState`):
-/// `GENUI sel <row> alt <bits> sc <first row> dg <digit per Field, comma-separated> md <hex byte x4> nt <note|->`
-/// (`dg` in `Field` order Freq .. HighZ; `nt` last: the note has spaces, it runs to the line end).
+/// `GENUI sel <row> alt <bits> sc <first row> dg <digit per Field, comma-separated>`
+/// `md <hex byte x4> nt <note|->` (`dg` in `Field` order Freq .. HighZ; `nt` last: the note has
+/// spaces, it runs to the line end).
 pub fn gen_ui(st: &ui::gen_screen::GenUiState) -> impl ReplyText + '_ {
     line(move |out| {
         let _ = write!(
@@ -888,7 +889,7 @@ mod tests {
                 "\"".repeat(40)
             )
         );
-        // texts with spaces (also doubled), quotes and backslashes go raw; the host quotes and cuts them
+        // texts with spaces (also doubled), quotes, backslashes go raw; the host quotes, cuts them
         let c = Setup3 {
             item_note: Some((1, "ab\"\"c")),
             note: Some((false, "a  b \\ c")),

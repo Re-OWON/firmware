@@ -15,10 +15,12 @@ use scope_core::user::{Setting, UserSettings};
 extern crate std;
 use std::vec::Vec;
 
-// ---- screenshot ---------------------------------------------------------------------------------------------------
+// ---- screenshot ---------------------------------------------------------------------------------
 
-/// The glass read-back as fpgamap::glass::readback::read_window drives it (protocol in that module's doc): the 0x60 strobe requests the window at 0x61 | 0x62 << 16; the first 0x64
-/// read after it is 0 (the stale "done" gone), then 1; 0x63 pops the window's words in order. Pixel p = `pixel(p)`.
+/// The glass read-back as fpgamap::glass::readback::read_window drives it (protocol in that
+/// module's doc): the 0x60 strobe requests the window at 0x61 | 0x62 << 16; the first 0x64
+/// read after it is 0 (the stale "done" gone), then 1; 0x63 pops the window's words in order.
+/// Pixel p = `pixel(p)`.
 #[derive(Default)]
 pub(super) struct Glass {
     start: usize,
@@ -162,7 +164,7 @@ fn shot_no_drive_exists_full() {
     assert!(d.d == image, "nothing written");
 }
 
-// ---- reference slots ----------------------------------------------------------------------------------------------
+// ---- reference slots ----------------------------------------------------------------------------
 
 /// A take loop as fpgamap::take_run::TakeRunner shows it to a Save (refs.rs `impl TakeRunView for
 /// TakeRunner`: no frame owed, the setup of the newest finished run, the shown spans).
@@ -392,7 +394,7 @@ fn the_lend_deadline_holds_at_the_counter_wrap() {
     }
 }
 
-// ---- a drive that is there but holds no volume --------------------------------------------------------------------
+// ---- a drive that is there but holds no volume --------------------------------------------------
 
 /// Every save says that the drive cannot be used, not that there is none, and writes nothing.
 #[test]

@@ -85,12 +85,14 @@ fn held(spec: HeldSpec, code: impl Fn(usize) -> i8) -> Held {
     let single = fmt == fpga_model::Fmt::Single;
     let lanes = if single { [part(ch), &[][..]] } else { [part(0), part(1)] };
     let ring = regs.ring_log2();
-    let start = fpga_model::Record::capacity(fmt, ring) - 1000; // the record runs over the end of its ring
+    // the record runs over the end of its ring
+    let start = fpga_model::Record::capacity(fmt, ring) - 1000;
     let record =
         fpga_model::Record::new(fmt, ring, start, lanes, Some((regs.pre as usize - lo, 0)));
     let mut rows = part(ch).to_vec();
     if single && n / per_elem == fpga_model::Record::capacity(fmt, ring) {
-        rows.pop(); // a SINGLE window over the whole ring: its last sample would be the oldest one again
+        // a SINGLE window over the whole ring: its last sample would be the oldest one again
+        rows.pop();
     }
     let words = if single { rows.len().div_ceil(2) } else { rows.len() } as u32;
     Held {

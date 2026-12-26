@@ -63,7 +63,8 @@ impl Menu {
         self.cancelled |= r.redraw && e == Event::Ignored;
         if let Event::Fft(item) | Event::FftBack(item) = e {
             let math_on = self.user.math() != 0;
-            self.fft = item.pressed(self.fft, matches!(e, Event::FftBack(_)), math_on); // fft_item_store
+            // fft_item_store
+            self.fft = item.pressed(self.fft, matches!(e, Event::FftBack(_)), math_on);
         }
         if matches!(e, Event::Set(..) | Event::Reapply | Event::Fft(..) | Event::FftBack(..)) {
             self.guard_math_view(); // app::controls::fft_math_guard

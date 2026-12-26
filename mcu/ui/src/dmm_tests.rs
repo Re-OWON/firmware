@@ -257,7 +257,8 @@ fn fkeys_clear_local_hold_without_chip_hold_byte() {
 #[test]
 fn hold_refused_without_reading() {
     let mut d = running();
-    let _ = d.frame(&[0x30, 0, 0, 0, 0, 0x20, 0]); // the start state: a frame, no reading (Reading::measuring)
+    // the start state: a frame, no reading (Reading::measuring)
+    let _ = d.frame(&[0x30, 0, 0, 0, 0, 0x20, 0]);
     assert!(d.shown().is_none());
     assert_eq!(key(&mut d, Key::RunStop), DmmEvent::Redraw);
     assert!(!d.hold());

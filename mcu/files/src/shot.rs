@@ -251,7 +251,8 @@ impl ShotIo {
     fn remove(&mut self, o: Open, drive: &mut impl Lend) {
         if drive.present() {
             let lent = drive.lend(|d, sector: &mut Sector| {
-                let _ = Partial { volume: o.volume, entry: o.entry, old: 0 }.remove(d, sector); // an error: FAT consistent (lost clusters at worst, fsck)
+                // an error: FAT consistent (lost clusters at worst, fsck)
+                let _ = Partial { volume: o.volume, entry: o.entry, old: 0 }.remove(d, sector);
             });
             if lent.is_err() {
                 return;

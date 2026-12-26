@@ -35,8 +35,10 @@ pub struct Stat {
     pub table: &'static str,
 }
 
-/// `STAT written <n> skipped <n> errors <n> spi <hex6|err-id-hex6|err-init> set <opened> seq <n> w <n> e <n> table_refused <n> pc_writes_stopped <0|1>
-/// stale <0|1> refused <n> table=<equal|differs|missing|no_volume>`, filled into `out` (the `Console::feed` callback; `Console` appends nothing).
+/// `STAT written <n> skipped <n> errors <n> spi <hex6|err-id-hex6|err-init> set <opened>`
+/// `seq <n> w <n> e <n> table_refused <n> pc_writes_stopped <0|1> stale <0|1> refused <n>`
+/// `table=<equal|differs|missing|no_volume>`, filled into `out` (the `Console::feed` callback;
+/// `Console` appends nothing).
 pub fn stat(out: &mut Line, s: &Stat) {
     let _ = write!(out, "STAT written {} skipped {} errors {}", s.written, s.skipped, s.errors);
     let _ = match s.spi {
@@ -684,10 +686,12 @@ mod tests {
         // rx_prio = the 2-bit DMA PRIO field (max 3); 4 kept raw frames (dmm_link::RAW_KEEP) of up to dmm::PAYLOAD_MAX bytes
         let frames = [(u32::MAX, &big[..PAYLOAD_MAX]); 4];
         let t = text(dmm(&w, &frames)); // worst case: `last` dropped, the reply still whole
+        // the host text keeps no ` last` here (the host decoder's selftest: the whole reply is 5
+        // lines)
         assert_eq!(
             t,
             "%DMM 1 1 Starting 1 -1 -1 -1 3 1 ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff -1 c ff ff ff ff ff ff ff ff ff ff ff ff\r\n"
-        ); // the host text keeps no ` last` here (the host decoder's selftest: the whole reply is 5 lines)
+        );
         // real frames (9 bytes, minutes of uptime): `last` on the first line and all four F lines
         let good = [0x31u8, 0, 0x12, 0x0c, 1, 0x20, 0, 0xaa, 0x55];
         let d2 = DmmLink {

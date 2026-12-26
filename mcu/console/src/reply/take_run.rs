@@ -48,8 +48,10 @@ pub struct LoopStatus<'a> {
     pub waiting: u32,
 }
 
-/// `SHADOW LOOP on|off runs <n> failed <n> ms <n> rate10 <n> last <why|-> sweep us <n> fft <n> gapmax <n> gap60 <n> up <n> drop <n> owed <0|1> waiting <n>`
-/// as the record `%SLOOP <on> <runs> <failed> <ms> <rate10> <last: text, `-` = none> <sweep_us> <fft> <gapmax> <gap60> <up> <drop> <owed> <waiting>`.
+/// `SHADOW LOOP on|off runs <n> failed <n> ms <n> rate10 <n> last <why|-> sweep us <n> fft <n>`
+/// `gapmax <n> gap60 <n> up <n> drop <n> owed <0|1> waiting <n>` as the record
+/// `%SLOOP <on> <runs> <failed> <ms> <rate10> <last: text, '-' = none> <sweep_us> <fft> <gapmax>`
+/// `<gap60> <up> <drop> <owed> <waiting>`.
 pub fn loop_status<'a>(s: &'a LoopStatus<'a>) -> impl ReplyText + 'a {
     raw::rec("SLOOP", move |r| {
         r.ws(&words![s.on, s.runs, s.failed, s.elapsed_ms, s.rate10]);
@@ -102,9 +104,10 @@ pub struct Compare {
     pub composed_first: Option<Mismatch>,
 }
 
-/// `SHADOW gen .. composed .. [cfirst ..]` + the REF tail as the record `%SHCMP <gen> <mode kind 0 Pass 1 Zip 2 Interp> <mode n> <start>
-/// <len> <match> <missing x2> <extra x2> <near> <far> <overlay> <timeouts> <first: 0|1 x y got exp> <composed x2> <cfirst: 0|1 x y got exp>` +
-/// the tokens `refs` writes (refs::compare_tail).
+/// `SHADOW gen .. composed .. [cfirst ..]` + the REF tail as the record
+/// `%SHCMP <gen> <mode kind 0 Pass 1 Zip 2 Interp> <mode n> <start> <len> <match> <missing x2>`
+/// `<extra x2> <near> <far> <overlay> <timeouts> <first: 0|1 x y got exp> <composed x2>`
+/// `<cfirst: 0|1 x y got exp>` + the tokens `refs` writes (refs::compare_tail).
 pub fn compare<'a>(c: &'a Compare, refs: impl FnOnce(&mut Rec) + 'a) -> impl ReplyText + 'a {
     raw::rec("SHCMP", move |r| {
         let (kind, n) = match c.mode {
@@ -154,8 +157,9 @@ pub struct MeasStatRow {
     pub n: u32,
 }
 
-/// `SHADOWM <ch> stats <p> <k>:<cur>/<mean>/<min>/<max>/<n> ... | -` as the record `%SHMS <ch 1-based> <page>` + per row `<kind>
-/// <set cur> <cur lo> <cur hi> <mean ..> <min ..> <max ..> <n>` (an i64 = low word, high word).
+/// `SHADOWM <ch> stats <p> <k>:<cur>/<mean>/<min>/<max>/<n> ... | -` as the record
+/// `%SHMS <ch 1-based> <page>` + per row `<kind> <set cur> <cur lo> <cur hi> <mean ..> <min ..>`
+/// `<max ..> <n>` (an i64 = low word, high word).
 pub fn meas_stats(ch: ChannelId, page: u8, rows: &[MeasStatRow]) -> impl ReplyText + '_ {
     raw::rec("SHMS", move |r| {
         r.ws(&words![ch.index() as u32 + 1, page]);
@@ -195,8 +199,9 @@ pub struct MeasTiming {
     pub sums: [MeasSums; 4],
 }
 
-/// `SHADOWM <ch> gen <g> n .. | levels - ; edges .. | timing -` as the record `%SHM <ch 1-based> <gen>` + `0` | `1 <n> <min>
-/// <max> <top> <base> <sum: lo hi> <sq: lo hi>` + `0` | `1 <rising> <first lo hi> <last lo hi>` + high / low / rt / ft `<sum lo hi> <count>`.
+/// `SHADOWM <ch> gen <g> n .. | levels - ; edges .. | timing -` as the record
+/// `%SHM <ch 1-based> <gen>` + `0` | `1 <n> <min> <max> <top> <base> <sum: lo hi> <sq: lo hi>` +
+/// `0` | `1 <rising> <first lo hi> <last lo hi>` + high / low / rt / ft `<sum lo hi> <count>`.
 pub fn meas(
     ch: ChannelId,
     gen: u32,

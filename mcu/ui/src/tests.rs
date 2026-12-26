@@ -525,7 +525,8 @@ fn live_view_trigger_time_follows_the_h_position() {
     // roll review no trigger position markers in roll (time pentagon tip (col, 30), top-bar triangle row 9)
     inp.h_pos_ps = 0;
     let v = live(&inp, &mut t, TextBlocks::ALL);
-    assert!(v.trig_pos_shown); // marker pixels: the look's chrome_tests (roll_hides_the_trigger_markers)
+    // marker pixels: the look's chrome_tests (roll_hides_the_trigger_markers)
+    assert!(v.trig_pos_shown);
     inp.roll = true;
     let v = live(&inp, &mut t, TextBlocks::ALL);
     assert!(!v.trig_pos_shown);

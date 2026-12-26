@@ -29,8 +29,9 @@ impl Default for BodeCsvIo {
     }
 }
 
-/// The line of point `k`: `milli` = its frequency (mHz), `mdb` = its ring value (None = no point in the ring). Hz
-/// right-aligned in 8 digits with 3 decimals, the gain in 9 bytes: `   -0.500`, ` -120.250`; empty for GAP.
+/// The line of point `k`: `milli` = its frequency (mHz), `mdb` = its ring value (None = no point
+/// in the ring). Hz right-aligned in 8 digits with 3 decimals, the gain in 9 bytes: `   -0.500`,
+/// ` -120.250`; empty for GAP.
 fn point_line(out: &mut [u8; MAX_ROW], milli: u64, mdb: Option<i32>) -> usize {
     let mut l = Line::new(SHORT_ROW);
     let fits = (|| {

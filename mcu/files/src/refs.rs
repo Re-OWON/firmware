@@ -483,7 +483,8 @@ impl RefIo {
             .lend(|d, buf| {
                 store.settle(d, buf).map_err(|_| RefSaved::WriteError)?;
                 if !scope_core::refwave::encode(&info, trace, buf) {
-                    return Err(RefSaved::NoWave); // a span out of the plot rows: never write a record a load rejects
+                    // a span out of the plot rows: never write a record a load rejects
+                    return Err(RefSaved::NoWave);
                 }
                 store.save_slot(d, buf, slot).map_err(|_| RefSaved::WriteError)
             })
@@ -543,8 +544,9 @@ impl RefIo {
     }
 
     /// `REF?`: the shown mask, then per slot empty or its NREF.BIN header with the CRC-32 of the 300 words in
-    /// the file, up to the first failure. The fw formats `REF mask <hex> [ R<n> - | R<n> format | R<n> lost | R<n> CH<s>
-    /// range <r> tb <t> probe <p> crc <hex>]... [ ERR <why>]` from it.
+    /// the file, up to the first failure. The fw formats `REF mask <hex>`, then per slot
+    /// `[ R<n> -` | `R<n> format` | `R<n> lost` |
+    /// `R<n> CH<s> range <r> tb <t> probe <p> crc <hex>]...`, then `[ ERR <why>]` from it.
     #[inline(never)]
     pub fn query(&mut self, drive: &mut impl Lend) -> RefQuery {
         let mut q = RefQuery {

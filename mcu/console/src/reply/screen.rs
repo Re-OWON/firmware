@@ -201,9 +201,11 @@ impl ReloadAcq {
     }
 }
 
-/// `RELOAD failed no trigger` | `RELOAD failed no image answers` | `RELOAD <target> <image> ACQ <outcome>` as the record `%RELOAD 0 <why: text>` |
-/// `%RELOAD 1 <target> <image tokens> <acq 0 started 1 no calibration 2 refused>`; the image text is `id <hex4> map_rev <n> build <hex4|->
-/// expect <hex4> <n> <state>` (the host decoder `_image`).
+/// `RELOAD failed no trigger` | `RELOAD failed no image answers` |
+/// `RELOAD <target> <image> ACQ <outcome>` as the record `%RELOAD 0 <why: text>` |
+/// `%RELOAD 1 <target> <image tokens> <acq 0 started 1 no calibration 2 refused>`; the image text
+/// is `id <hex4> map_rev <n> build <hex4|->` `expect <hex4> <n> <state>` (the host decoder
+/// `_image`).
 pub fn reload<'a>(
     r: Result<(&'a str, ImageLoaded<'a>, ReloadAcq), &'a str>,
 ) -> impl ReplyText + 'a {

@@ -126,7 +126,8 @@ fn no_room_and_foreign_file() {
     let (mut d, a, mut buf) = (drive(), area(), [0; SECTOR]);
     let v = Volume::mount(&mut d).unwrap();
     let (_, free) = v.largest_free_run(&mut d, &mut buf).unwrap();
-    v.create(&mut d, &mut buf, "", "FULL.BIN", free - 2).unwrap(); // two clusters left, three needed
+    // two clusters left, three needed
+    v.create(&mut d, &mut buf, "", "FULL.BIN", free - 2).unwrap();
     let n = d.writes.len();
     assert_eq!(boot(&mut d, &a), Err(Error::Fat(fat::Error::NoSpace)));
     assert_eq!((query(&mut d, &a), d.writes.len()), (Ok(State::Absent), n));

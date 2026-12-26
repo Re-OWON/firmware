@@ -840,7 +840,9 @@ pub(crate) mod tests {
                             let look = line_look(&img, CH1_V, p);
                             let solid = active.lines().contains(&i);
                             if same && !solid {
-                                continue; // the active line's solid pixels cover the dashed one on the same row
+                                // the active line's solid pixels cover the dashed one on the same
+                                // row
+                                continue;
                             }
                             assert!(
                                 if solid { look.0 } else { look.1 },

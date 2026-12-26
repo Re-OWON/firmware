@@ -9,8 +9,8 @@
 //! ```text
 //! Hz,CH1 dBFS            header: one level field per shown spectrum (CH1+CH2: both shown lanes);
 //!                        dBV / dBA with the dBV Unit
-//! 16.500,-62.3           300 rows: the centre of column c in the shown span, the level of the column; empty level = the
-//!                        column at the code floor
+//! 16.500,-62.3           300 rows: the centre of column c in the shown span, the level of the
+//!                        column; empty level = the column at the code floor
 //! Peak,Hz,dBFS           peak table header (only with a peak)
 //! 1,10000.000,-1.2       rows 1..5, strongest first (row 1 = the exact bin frequency)
 //! ```

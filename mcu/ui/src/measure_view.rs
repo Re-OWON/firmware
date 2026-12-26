@@ -274,7 +274,8 @@ pub const fn rows_lines(bottom: i32, lines: i32) -> (i32, i32) {
 
 /// Draw the lines; the last one ends at row `bottom` (inclusive). Nothing for mask 0.
 pub fn draw(f: &mut Frame, v: &MeasureView, bottom: i32, work: impl BandWork) {
-    let n = v.mask.count_ones().min(SHOWN_MAX) as i32; // the first SHOWN_MAX types: stays inside rows(bottom)
+    // the first SHOWN_MAX types: stays inside rows(bottom)
+    let n = v.mask.count_ones().min(SHOWN_MAX) as i32;
     if n == 0 {
         return;
     }

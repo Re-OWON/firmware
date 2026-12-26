@@ -84,9 +84,8 @@ impl Menu {
     ) -> Event {
         let step = if back { n - 1 } else { 1 };
         let mut v = (u.get(setting) as usize).min(n - 1); // set() is unclamped
-        // The step skips a refused entry (`UserSettings::allowed`) in the travel direction.
-        // HYPOTHESIS: a refused entry stays in the peek list (shown); the original's peek list with
-        // a refused entry would show it wrong.
+        // The step skips a refused entry (`UserSettings::allowed`) in the travel direction; the
+        // refused entry stays in the peek list, shown.
         for _ in 0..n {
             v = (v + step) % n;
             if u.allowed(setting, v as u8) {

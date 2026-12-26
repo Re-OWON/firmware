@@ -1,11 +1,11 @@
-//! The frequency-response sweep in the app (plan scope_core::bode): Go (the menu sets
-//! `UserSettings::bode_running` and takes the Trend lane) starts it on the next measure tick, every fresh measure
-//! update may finish a point (gain CH2 / CH1 from the tone bins, measure::pair_value), the generator steps to the
-//! next frequency; at the end or on Stop / Trend off the generator goes back to the frequency it had at Go (its
-//! output stays on; an output found off mid-sweep ends it, the output stays off). A Go or a point
-//! the generator cannot play ends with the reason in the note line; while a file load runs the
-//! sweep waits. The fw plots the returned points into the Trend ring (hold::Hold::trend_push) and
-//! keeps the measure Trend from pushing while the plot owns the lane (`bode_plot`).
+//! The frequency-response sweep in the app (plan scope_core::bode): Go starts it on the next
+//! measure tick (the menu sets `UserSettings::bode_running` and takes the Trend lane); each fresh
+//! measure update may finish a point (gain CH2 / CH1 of the tone bins, measure::pair_value), the
+//! generator steps to the next frequency; at the end or on Stop / Trend off the generator goes back
+//! to its frequency at Go (its output stays on; one found off mid-sweep ends it, staying off). A Go
+//! or point the generator cannot play ends with its reason in the note line; while a file load runs
+//! the sweep waits. The fw plots the returned points into the Trend ring (hold::Hold::trend_push)
+//! and stops the measure Trend pushing while the plot owns the lane (`bode_plot`).
 use crate::command::{App, Ports};
 use scope_core::bode::{Point, Step};
 use scope_core::channel::ChannelId;

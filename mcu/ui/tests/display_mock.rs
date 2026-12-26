@@ -704,7 +704,8 @@ fn shot_stream_aborts_end_with_row_and_reason() {
     let (whole, _, _) = stream_shot(&m, usize::MAX);
     let row50 = whole.windows(6).position(|w| w == b"P 050 ").unwrap();
     let (got, r, _) = stream_shot(&m, row50 + 10);
-    assert!(matches!(r, Err((50 | 51, Abort::Host))), "{r:?}"); // the row whose bytes were in the refused chunk
+    // the row whose bytes were in the refused chunk
+    assert!(matches!(r, Err((50 | 51, Abort::Host))), "{r:?}");
     assert!(got.len() <= row50 + 10);
     let (_, r, _) = stream_shot(&m, whole.len() - 5); // the end line refused
     assert_eq!(r, Err((HEIGHT, Abort::Host)));

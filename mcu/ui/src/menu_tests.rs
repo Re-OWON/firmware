@@ -329,7 +329,7 @@ fn no_menu_item_whose_setting_has_no_fw_reader() {
             }
         }
     });
-    shown.push(Setting::TriggerRw); // shown by `serial_page` (I2C, in ID's slot), not a static page item
+    shown.push(Setting::TriggerRw); // shown by `serial_page` (I2C, ID's slot), not a static item
     for s in &shown {
         assert!(reviewed.contains(s), "{s:?} is shown but not in the reviewed reader list");
     }
@@ -1514,7 +1514,7 @@ fn every_shown_item_changes_a_console_readable_setting() {
         v[Setting::TriggerType as usize] = trig; // Slope shows Cond, Time, Band too
         states.push((v, Pr::Can));
     }
-    // Mode Serial: CAN Std (Digit 2..0), CAN Ext + Data On (Digit 7..3, Data hi / lo), I2C Data On (R/W)
+    // Serial: CAN Std (Digit 2..0), CAN Ext + Data On (Digit 7..3, Data hi / lo), I2C Data On (R/W)
     let mut v = Menu::new().values();
     v[Setting::TriggerType as usize] = 6;
     states.push((v, Pr::I2c));
@@ -1593,7 +1593,7 @@ fn every_shown_item_changes_a_console_readable_setting() {
     for (s, _) in RETIRED {
         assert!(!shown.contains(&s), "{s:?} is retired but shown");
     }
-    // The Sub pages are walked through `shown_page_for`, so LogInterval (Type Log csv) and R/W (I2C) are reached too
+    // Sub pages are walked through `shown_page_for`, so LogInterval (Type Log csv), R/W (I2C) count
     assert_eq!(
         shown.len(),
         SETTINGS - RETIRED.len() - RECORD_ONLY.len(),
@@ -3618,7 +3618,7 @@ fn field_peek_up_steps_back_with_the_forward_side_effects() {
     assert_eq!(MenuItem::Source.get(m.options()), 0, "fft_math_guard: Source CH1");
     assert_eq!(bar_view(&m).peek_shown(), Some((1, 0, scope_core::chan_math::MATH_OPTIONS)));
     // Math Up Off -> the last option with Trend on: Trend off (noted), one step (no Off / A+B / A-B in between)
-    m.store_view(&Fft::DEFAULT); // FFT off (with it on, Math on also presses it off: `Event::Fft(OnOff)`, as F2)
+    m.store_view(&Fft::DEFAULT); // FFT off (with it on, Math on also presses it off, as F2)
     m.user.set_trend(true);
     assert_eq!(m.key(Up, 40), Event::Reapply);
     assert_eq!(
@@ -3734,10 +3734,9 @@ fn event_size_unchanged_by_the_fft_back_step() {
     assert_eq!(core::mem::size_of::<Event>(), 2);
 }
 
-/// HYPOTHESIS: F1..F4 act as the TOP key of their status cell; a key press of the original on those
-/// pages would show it wrong. With the focus on CURSOR or FFT and no menu open, F1..F4 move the
-/// focus to their status cell exactly as that cell's TOP key does (pressed twice: open, same key
-/// closes; key rows keep the stored "before"), and open no menu.
+/// F1..F4 act as the TOP key of their status cell. With the focus on CURSOR or FFT and no menu
+/// open, F1..F4 move the focus to their status cell exactly as that cell's TOP key does (pressed
+/// twice: open, same key closes; key rows keep the stored "before"), and open no menu.
 #[test]
 fn closed_f_keys_from_cursor_and_fft_focus_match_the_top_key() {
     use scope_core::focus::Focus;
@@ -4097,7 +4096,8 @@ fn every_confirm_item_has_a_panel_with_a_title_and_text_inside_the_frame() {
             && found.iter().any(|&(_, a)| a == Act::Unsafe),
         "{found:?}"
     );
-    let inner = crate::menu::PANEL_AREA.x1 - crate::menu::PANEL_AREA.x0 - 1 - 8; // PANEL_TEXT_X is 8 px in, the frame 1 px
+    // PANEL_TEXT_X is 8 px in, the frame 1 px
+    let inner = crate::menu::PANEL_AREA.x1 - crate::menu::PANEL_AREA.x0 - 1 - 8;
     for (item, act) in found {
         let text = panel_text(act);
         let mut parts = text.split('\n');

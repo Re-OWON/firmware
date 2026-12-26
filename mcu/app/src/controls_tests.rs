@@ -1077,7 +1077,8 @@ fn fft_up_down_chord_in_linear_leaves_a_trace() {
         );
         assert!(f.ref_code > 0, "{win:?}: not the dB 0");
         let zero = i32::from(fft::ZERO_DBFS_CODE);
-        let (tone, floor) = (row(zero - 64 * 2, &f), row(zero - 64 * 12, &f)); // -6 dBFS tone, -36 dBFS floor
+        // -6 dBFS tone, -36 dBFS floor
+        let (tone, floor) = (row(zero - 64 * 2, &f), row(zero - 64 * 12, &f));
         assert!(tone > floor + 50, "{win:?}: tone row {tone} vs floor row {floor}");
         assert!(tone < 99, "{win:?}: the tone below the top row");
     }

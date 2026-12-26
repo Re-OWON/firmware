@@ -342,7 +342,8 @@ fn measurement_items_answer_in_si_units() {
             "{q} = {got}, want {want}"
         );
     };
-    let scenes: [(usize, f64, f64); 2] = [(0, 1.0, 13.98), (1, 20.0, 20.0)]; // channel, level factor, GAIN in dB
+    // channel, level factor, GAIN in dB
+    let scenes: [(usize, f64, f64); 2] = [(0, 1.0, 13.98), (1, 20.0, 20.0)];
     b.run(":CH1:PROBe 1X;:CH2:PROBe 10X");
     levels.tone = bin(16384, 0);
     let l1 = levels;
@@ -1913,7 +1914,8 @@ fn gen_mod_nodes_round_trip() {
     b.run(":FUNC:FM:DEV 500");
     b.run(":FUNC:FM:FREQ 3");
     assert_eq!(b.run(":FUNC:FM:DEV?;FREQ?"), "5.000000e+02;3.000000e+00");
-    assert_eq!(b.run(":FUNC:AM:FREQ?"), "3.000000e+00"); // AM and FM share the one modulating rate (GenMod::rate_dhz)
+    // AM and FM share the one modulating rate (GenMod::rate_dhz)
+    assert_eq!(b.run(":FUNC:AM:FREQ?"), "3.000000e+00");
     b.no_error();
 }
 
@@ -2363,7 +2365,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     // a bit) is not one a setup gives: no shown setup = no window to compare (see paged.rs)
     b.app.acq_setup = None;
 
-    // list off: the window's decode is page 0 (the console DECODE? list: 'A' 'B'), later pages are empty
+    // list off: the window's decode is page 0 (the console DECODE? list 'A' 'B'), later pages empty
     let rec = uart_record(b"AB", 8000, DEC_RATE);
     let mut j = DecodeJob::new();
     decoded(&mut j, Key::new(1, on, win, DEC_RATE), &rec);
@@ -2399,7 +2401,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     );
 
     b.app.acq_setup = Some(Setup::default());
-    // list on: 70 frames = pages of 64 and 6 entries; another page is -230 + the table moves, then the page answers
+    // list on: 70 frames = pages of 64 and 6; another page: -230 + the table moves, then it answers
     let bytes: Vec<u8> = (0..70u8).map(|k| 0x20 + k).collect();
     let rec = uart_record(&bytes, 32768, DEC_RATE);
     let key = Key::new(2, on, win, DEC_RATE).listing(scope_core::acq::Depth::K32);
@@ -2418,11 +2420,11 @@ fn decode_data_pages_the_held_list_as_export_rows() {
     );
     assert!(page0.starts_with("1,") && page0.contains("\r\n64,"), "{}", &page0[..60]);
     assert_eq!(b.table_page, None);
-    // the fw's deadline passes before the job holds the page (no fake job): -230, the table did move
+    // the fw's deadline passes before the job holds the page (no fake job): -230, the table moved
     b.run(":DEC:DATA? 1");
     assert_eq!(b.err(), "-230,\"Data corrupt or stale\"");
     assert_eq!(b.table_page.take(), Some(1));
-    // page 1 answers on the first ask: the query suspends, the table moves, the job re-decodes, the message resumes
+    // page 1 answers first time: the query suspends, the table moves, the job re-decodes, resumes
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
     assert!(j.set_page(1));
@@ -2439,7 +2441,7 @@ fn decode_data_pages_the_held_list_as_export_rows() {
         "{page1}"
     );
     assert_eq!(b.run(":DEC:COUN?"), "70");
-    // page 0 while page 1 is held likewise: the table moves back and the first ask answers rows 1..64
+    // page 0 while page 1 is held likewise: the table moves back, the first ask answers rows 1..64
     let mut j = DecodeJob::new();
     decoded(&mut j, key, &rec);
     b.fake_decode = Some(leak(j));
@@ -2658,7 +2660,8 @@ fn decode_set_baud_out_of_list() {
     let word = b.app.settings.decode();
     b.run(":DEC:BAUD 1234");
     assert!(b.err().starts_with("-222,"));
-    b.run(":DEC:BAUD 125000"); // a CAN rate, not a UART one (UART lists 1000000 since the 16-rate list)
+    // a CAN rate, not a UART one (UART lists 1000000 since the 16-rate list)
+    b.run(":DEC:BAUD 125000");
     assert!(b.err().starts_with("-222,"));
     assert_eq!(b.app.settings.decode(), word);
     assert_eq!(b.run(":DEC:BAUD?"), "19200");

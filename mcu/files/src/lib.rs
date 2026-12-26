@@ -264,7 +264,8 @@ pub enum Pass {
 /// after the part written so far (a screenshot: no BMP header until its last block; a log: after
 /// its last flushed row).
 pub(crate) fn remove_unfinished<D: Lend>(drive: &mut D, file: &Partial) {
-    let _ = drive.lend(|d, sector: &mut Sector| file.remove(d, sector)); // an error: FAT consistent (lost clusters at worst)
+    // an error: FAT consistent (lost clusters at worst)
+    let _ = drive.lend(|d, sector: &mut Sector| file.remove(d, sector));
 }
 
 /// The one file-save skeleton (request / lend + deadline / open / per-cluster step / finish), owned by a save kind.
@@ -396,7 +397,8 @@ impl FileSave {
         // under the name is kept), UNIT ATTENTION
         if drive.present() {
             let lent = drive.lend(|d, sector: &mut Sector| {
-                let _ = file.remove(d, sector); // an error: FAT consistent (lost clusters at worst, fsck)
+                // an error: FAT consistent (lost clusters at worst, fsck)
+                let _ = file.remove(d, sector);
             });
             if lent.is_err() {
                 return Pass::Pending;
@@ -468,7 +470,8 @@ impl FileSave {
         });
         let r = match self.deadline.settle(r, ms) {
             Ok(r) => r,
-            Err(overdue) => return self.refused(overdue), // next pass; past the deadline removed later
+            // next pass; past the deadline removed later
+            Err(overdue) => return self.refused(overdue),
         };
         drive.medium_changed();
         if r.is_err() {
@@ -500,7 +503,8 @@ impl FileSave {
             r
         });
         let note = match self.deadline.settle(r, ms) {
-            Err(overdue) => return self.refused(overdue), // next pass; past the deadline removed later
+            // next pass; past the deadline removed later
+            Err(overdue) => return self.refused(overdue),
             Ok(Ok(())) if let Some(len) = src.written().filter(|&len| len < entry.size) => {
                 self.step = Step::Close { volume, entry, len };
                 return Pass::Pending;
@@ -538,7 +542,8 @@ impl FileSave {
         });
         let r = match self.deadline.settle(r, ms) {
             Ok(r) => r,
-            Err(overdue) => return self.refused(overdue), // next pass; past the deadline removed later
+            // next pass; past the deadline removed later
+            Err(overdue) => return self.refused(overdue),
         };
         drive.medium_changed();
         self.ended(if r.is_ok() { FileResult::Saved } else { FileResult::WriteError }, len)

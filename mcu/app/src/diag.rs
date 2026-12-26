@@ -22,8 +22,9 @@ pub struct StepStats {
     pub max_tag: StepTag,
     pub step_max_us: [u32; STEP_TAGS],
     pub step_n: [u32; STEP_TAGS],
+    // u64: a u32 sum of tag 9 tops out after ~71 min, the mean would drift low
     #[cfg(any(test, feature = "debug-cmds"))]
-    pub step_sum_us: [u64; STEP_TAGS], // u64: a u32 sum of tag 9 tops out after ~71 min, the mean would drift low
+    pub step_sum_us: [u64; STEP_TAGS],
 }
 
 impl StepStats {

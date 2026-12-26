@@ -74,7 +74,8 @@ mod recorded {
     #[test]
     fn five_replies_equal_the_recorded_bytes() {
         // log "CDC S1ID?   -> S1ID c84015"
-        assert_eq!(text(flash::s1id(0xc84015)), "%S1ID c84015\r\n"); // the host decoder's selftest decodes it to the log line
+        // the host decoder's selftest decodes it to the log line
+        assert_eq!(text(flash::s1id(0xc84015)), "%S1ID c84015\r\n");
         // log "CDC S1CRC? 100000 bee79 -> S1CRC 6c3cb26c"
         assert_eq!(text(flash::s1crc(0x6c3cb26c)), "%S1CRC 6c3cb26c\r\n");
         // log "CDC BAT?    -> BAT mV 4315 raw 3604 vref 1462 (1460..1472) vdda 3361 ext 1"

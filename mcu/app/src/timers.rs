@@ -419,7 +419,8 @@ mod tests {
         const POLL_MS: u32 = 2_000;
         const MIN: u32 = 60_000;
         let mut t = Timers::new(0);
-        let busy = |ms: u32| (10 * MIN..70 * MIN).contains(&ms); // e.g. a Self-cal or a CSV save from 10 to 70 min
+        // e.g. a Self-cal or a CSV save from 10 to 70 min
+        let busy = |ms: u32| (10 * MIN..70 * MIN).contains(&ms);
         let mut first_off = None;
         let mut ms = 0;
         while ms <= 200 * MIN {
