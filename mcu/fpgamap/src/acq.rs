@@ -434,6 +434,26 @@ mod tests {
         );
     }
 
+    /// The SWEEP row (TRIG_SWEEP) takes the enum's number as it is: Auto 0, Normal 1, Single 2.
+    #[test]
+    fn trig_sweep_row_is_the_enum_number() {
+        for (sweep, row) in [(Sweep::Auto, 0), (Sweep::Normal, 1), (Sweep::Single, 2)] {
+            let mut bus = RegFile::default();
+            Trig {
+                source: scope_core::channel::ChannelId::Ch1,
+                slope: Slope::Rising,
+                sweep,
+                relative: false,
+                level: 0,
+                qual: TrigQual::EDGE,
+                decode: scope_core::decode::menu::PackedOptions::ZERO,
+            }
+            .regs()
+            .write(&mut bus);
+            assert!(bus.writes().contains(&(addr::TRIG_SWEEP, row)), "{sweep:?}");
+        }
+    }
+
     #[test]
     fn trig_write_order() {
         let mut bus = RegFile::default();

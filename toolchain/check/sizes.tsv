@@ -37,7 +37,7 @@ fnlines	mcu/fpga-model/src/trigger.rs	clock	139
 fnlines	mcu/files/src/csv_text.rs	cut_deep_record_exports_written_rows_only	159
 fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_16k_deferred_last_read_equals_inline	122
 fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_compute_starts_in_the_carriers_measure_1_wait	104
-fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_fft_pops_wait_for_the_pending_compute	117
+fnlines	mcu/fpgamap/src/take_run_tests.rs	overlap_fft_pops_wait_for_the_pending_compute	105
 fnlines	mcu/fpgamap/src/spans.rs	lpf_math_lane_ripple_is_the_single_pole_gain	138
 fnlines	mcu/fpgamap/src/start.rs	start_writes_every_block_then_runs	108
 fnlines	mcu/fpgamap/src/tests/phase_calibrate.rs	phase_calibrate_trace_names_the_failing_stage	102
