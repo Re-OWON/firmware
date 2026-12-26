@@ -3329,6 +3329,33 @@ fn an_amplitude_jump_beside_an_fft_shows_the_old_or_the_new_power() {
     }
 }
 
+/// A signal that changes at every Math run beside an FFT take never gives a pair: the power values
+/// of the last pair are shown for at most 3 Math runs after it (the 4th without a pair takes them
+/// away), then none. Standing still again, they show at the second Math run of the new signal.
+#[test]
+fn a_signal_that_changes_at_every_math_run_beside_an_fft_loses_the_power_values() {
+    let s = setup();
+    // 100 ms apart a Math run is every 5th look, so the models cycling by 3 per look differ
+    // from one Math run to the next (variances 4 : 1.4 : 1 apart, beyond the 1/4 of `agree`)
+    let mut cycle = [50.0, 30.0, 15.0].map(|a| tone_model(&s, 100, a));
+    let mut still = tone_model(&s, 100, 25.0);
+    let (mut sh, _ro) = fresh();
+    let mut run = spaced_runs(&s, &mut sh);
+    let steady: Vec<_> = (0..15).map(|k| run(&mut cycle[0], true, k * 100)).collect();
+    let old = steady[14].math.power.expect("a pair of the steady signal");
+    let changing: Vec<_> =
+        (15..75).map(|k| run(&mut cycle[k as usize % 3], true, k * 100)).collect();
+    let shown: Vec<_> = changing.iter().filter(|l| l.math.power.is_some()).collect();
+    assert!(!shown.is_empty() && shown.iter().all(|l| l.math.power == Some(old)), "{shown:?}");
+    assert!(shown.iter().all(|l| l.seq - old.seq < 4), "at most 3 Math runs after the pair");
+    assert!(shown.iter().any(|l| l.seq - old.seq == 3), "shown up to the 3rd Math run");
+    assert!(changing[59].math.power.is_none(), "no new pair for 12 Math runs");
+    // standing still: two Math runs (up to 10 looks, 1 s) make the first pair again
+    let after: Vec<_> = (75..87).map(|k| run(&mut still, true, k * 100)).collect();
+    let new = after[11].math.power.expect("the same signal in two Math runs");
+    assert!(new.rms[0] * 3 < old.rms[0] * 2, "{old:?} {new:?}");
+}
+
 /// The variance of the Math levels is exact for a plain signal and does not overflow at the
 /// largest record (65535 pops, Math codes of 15 bits).
 #[test]

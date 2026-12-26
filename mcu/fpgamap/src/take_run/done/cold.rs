@@ -45,3 +45,27 @@ pub(super) fn measured_power(l: &LatestMeas, math: MathLevel) -> Option<Power> {
     }
     Some(Power { rms, mean: math.mean, seq: l.seq })
 }
+
+/// Math runs in a row beside an FFT take without a pair that take the power values away.
+const STALE_MATH_RUNS: u32 = 4;
+
+/// The power values after a run: the new `now` of one signal (`one_signal`), or none when `now` is
+/// none. Otherwise they stay, except when a Math run that could pair (`pairs`) is the 4th in a row
+/// without a pair: a signal that changes at every Math run never pairs, and its old values go
+/// (`seq` counts the Math runs of a Math source, the only one with a stored power).
+#[inline(never)]
+#[cfg_attr(target_os = "none", optimize(size))]
+pub(super) fn keep_power(
+    latest: &mut LatestMeas,
+    now: Option<Power>,
+    one_signal: bool,
+    pairs: bool,
+) {
+    if one_signal || now.is_none() {
+        latest.math.power = now;
+    } else if let Some(p) = latest.math.power.filter(|_| pairs) {
+        if latest.seq.wrapping_sub(p.seq) >= STALE_MATH_RUNS {
+            latest.math.power = None;
+        }
+    }
+}

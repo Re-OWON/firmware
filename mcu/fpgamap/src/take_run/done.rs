@@ -4,7 +4,7 @@
 use super::*;
 
 mod cold;
-use cold::{MathLevel, measured_power};
+use cold::{MathLevel, keep_power, measured_power};
 
 /// The Done step of `TakeRunner::poll`: the run's outcome, measurements and FFT view trace, then
 /// the span frame upload. Own frame: the Setup / LatestMeas / Spectrum copies stay out of poll's;
@@ -130,14 +130,12 @@ fn publish_meas(res: &mut Results, states: &mut [MeasState; 2], run: &Run, ms: u
     // beside an FFT take. There Math is measured only as the oldest due result
     // (scope_core::take::renew_slot), so both channels took their turns since the Math result
     // `before`, and the signal stood still if Math still gives the same.
-    let one_signal = of_source
-        && (plan.measured(Lane::Ch1) || plan.pairs_math() && MathLevel::agree(before, math));
+    let pairs = of_source && plan.pairs_math();
+    let one_signal = pairs && (plan.measured(Lane::Ch1) || MathLevel::agree(before, math));
     // The first run of a setup measures CH1, alone (no value yet) or with the other two, so the
     // values that stay are of this setup.
     let now = math.and_then(|m| measured_power(latest, m));
-    if one_signal || now.is_none() {
-        latest.math.power = now;
-    }
+    keep_power(latest, now, one_signal, pairs);
 }
 
 /// The published values to renew in place; before the first ones: an empty set of `setup` and
