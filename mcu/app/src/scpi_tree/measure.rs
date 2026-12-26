@@ -8,8 +8,8 @@ use scope_core::measure::{self, Kind, Source, Value};
 use scpi::{Call, Error, Node, Response};
 use ui::menu::Setting;
 
-/// `:MEASurement:CHn:<item>?` and `:MEASurement:MATH:<level item>?` (the applied Math choice in its
-/// unit; no value unless the Measure Source is Math).
+/// `:MEASurement:CHn:<item>?` and `:MEASurement:MATH:<level or power item>?` (the applied Math
+/// choice in its unit; no value unless the Measure Source is Math).
 #[inline(never)]
 pub(super) fn meas_query(
     source: Source,
@@ -75,13 +75,15 @@ macro_rules! meas_nodes {
 }
 static MEAS_CH1: [Node<Instrument>; 16] = meas_nodes!(Source::CH1);
 static MEAS_CH2: [Node<Instrument>; 16] = meas_nodes!(Source::CH2);
-static MEAS_MATH: [Node<Instrument>; 6] = [
+static MEAS_MATH: [Node<Instrument>; 8] = [
     item!("MAX", TreeItem::Measure(Source::Math, Kind::Max)),
     item!("MIN", TreeItem::Measure(Source::Math, Kind::Min)),
     item!("PKPK", TreeItem::Measure(Source::Math, Kind::PkPk)),
     item!("VAMP", TreeItem::Measure(Source::Math, Kind::Amp)),
     item!("AVERage", TreeItem::Measure(Source::Math, Kind::Mean)),
     item!("RMS", TreeItem::Measure(Source::Math, Kind::Rms)),
+    item!("APParent", TreeItem::Measure(Source::Math, Kind::Apparent)),
+    item!("PFACtor", TreeItem::Measure(Source::Math, Kind::PowerFactor)),
 ];
 pub(super) static MEASUREMENT: [Node<Instrument>; 4] = [
     menu_flag!("DISPlay", MeasureOn, OFF_ON),

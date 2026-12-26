@@ -158,7 +158,7 @@ pub enum TreeItem {
     Scale(ChannelId),
     Offset(ChannelId),
     ProbeUnit(ChannelId),
-    /// `:MEASurement:CHn:<item>?`, `:MEASurement:MATH:<level item>?`
+    /// `:MEASurement:CHn:<item>?`, `:MEASurement:MATH:<level or power item>?`
     Measure(Source, Kind),
     /// `:DATa:WAVe:SCReen:CHn?`
     Screen(ChannelId),

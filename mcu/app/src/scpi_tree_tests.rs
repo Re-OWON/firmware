@@ -283,6 +283,52 @@ fn math_level_items_answer_only_with_measure_source_math() {
     assert_eq!(b.run("*RST;:MEASurement:MATH:MAX?"), "9.91e37");
 }
 
+/// The apparent power and the power factor of 1 V RMS in CH1 and 1 V RMS of a current probe in CH2:
+/// numbers in VA and as a plain ratio, no value with two voltages, and no node under a channel.
+#[test]
+fn math_power_items_answer_for_a_voltage_and_a_current() {
+    use scope_core::meas_stream::{SignalLevels, TimingResult};
+    use scope_core::measure::{StatsRaw, Update};
+    // a square wave of +-1 div: mean square 625 codes, 10 full periods
+    const SQUARE: SignalLevels = SignalLevels {
+        n: 1000,
+        min: -25,
+        max: 25,
+        top: 25,
+        base: -25,
+        sum: 0,
+        sq: 625_000,
+        tone: None,
+    };
+    // the product of both, mean 24.5 of 25 codes
+    static RUN: fpgamap::take_run::RunMeas = fpgamap::take_run::RunMeas {
+        levels: Some(SignalLevels { sum: 24_500, ..SQUARE }),
+        timing: None,
+        run_mean: None,
+    };
+    let timing = TimingResult { rising: 11, last_rise: 10 * 100 * 256, ..Default::default() };
+    let mut b = Bench::new();
+    let mut setup = b.app.acq_setup.unwrap();
+    for ch in &mut setup.ch {
+        (ch.on, ch.pos, ch.range) = (true, 0, 10); // 1 V/div at the BNC
+    }
+    b.app.acq_setup = Some(setup);
+    b.app.meas_last =
+        [(); 2].map(|()| Update::of(Some(SQUARE), Some(timing), None, StatsRaw::default()));
+    b.facts.math = Some(&RUN);
+    b.app.settings.set(Setting::Ch1Probe, 0); // 1X
+    b.app.settings.set(Setting::Ch2Probe, 5); // a current probe of 1 V/A
+    b.app.settings.set_math(3);
+    b.app.settings.set(Setting::MeasureSource, scope_core::user::MEASURE_SOURCE_MATH);
+    const ASK: &str = ":MEAS:MATH:APP?;:MEASurement:MATH:PFACtor?";
+    assert_eq!(b.run(ASK), "1.0000e+00;9.8000e-01");
+    b.app.settings.set(Setting::Ch2Probe, 0);
+    assert_eq!(b.run(ASK), "9.91e37;9.91e37", "two voltages");
+    b.no_error();
+    b.run(":MEAS:CH1:PFAC?");
+    assert!(b.err().starts_with("-113,"));
+}
+
 /// Every one of the 16 `:MEASurement` items answers in SI units at the probe tip, each with a
 /// number of its own formula: 1 V/div = 25 codes of 40 mV, a time of N steps = N / rate seconds.
 /// CH2 at 2 V/div and 10X reads 20 times the level items of CH1, the same time items, and the pair
