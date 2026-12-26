@@ -9,8 +9,6 @@ use console::{Action, Line, ScreenCmd};
 // below the rescue handlers exist only in the on build; device, probe and flash drop their debug
 // arms.
 #[cfg(feature = "debug-cmds")]
-mod bus_test;
-#[cfg(feature = "debug-cmds")]
 mod console_scpi;
 #[cfg_attr(
     not(feature = "debug-cmds"),
@@ -22,11 +20,6 @@ mod console_scpi;
     )
 )]
 mod device;
-#[cfg_attr(
-    not(feature = "debug-cmds"),
-    expect(dead_code, reason = "debug-cmds off: helpers only the dropped debug handlers call")
-)]
-pub(crate) mod dset;
 mod file_lines;
 #[cfg(test)]
 mod file_lines_tests;
@@ -138,7 +131,7 @@ pub(crate) fn console_dispatch(
             Action::Device(c) => {
                 console_device(&mut out, c, hw, w, power, t);
             }
-            Action::Probe(c) => console_probe(&mut out, c, hw, w.ui, w.pending),
+            Action::Probe(c) => console_probe(&mut out, c, hw, w.ui),
             #[cfg(feature = "debug-cmds")]
             Action::Loop(c) => console_loop(&mut out, c, w.acq, w.ui, diag),
             #[cfg(feature = "debug-cmds")]

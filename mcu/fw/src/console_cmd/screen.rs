@@ -92,10 +92,6 @@ pub(super) fn console_screen(
             ui.redraw.request();
             out.say(reply_lit(lit!(b"XE armed: the next band push reads a reserved address")));
         }
-        ScreenCmd::BusWriteTest(t) => {
-            pending.loop_exempt = true; // The frames run in this one pass
-            super::bus_test::bus_write_test_cmd(out, &t, hw, acq, ui, power, files);
-        }
         ScreenCmd::Pixels(start) => pixels_query(out, hw, start),
         ScreenCmd::NoteQuery => note_query(out, crate::pass::notes::shown_note(ui, acq)),
         ScreenCmd::FocusQuery => focus_query(out, &ui.menu, acq.app.settings()),

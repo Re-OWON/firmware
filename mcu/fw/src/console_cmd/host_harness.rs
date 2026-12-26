@@ -17,7 +17,7 @@ use crate::{
     Hw, State, adc, clock, config_flash, dma, dmm_link, drive_flash, gpio, keypad, ports,
     power_key, take_run, uptime, usb,
 };
-use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ProbeCmd, ScreenCmd, SelfcalCmd};
+use console::{Action, DeviceCmd, FlashCmd, KeyCmd, ScreenCmd, SelfcalCmd};
 use core::mem::MaybeUninit;
 use fpga_model::{Answers, RegFile};
 use std::{boxed::Box, format, string::String, vec::Vec};
@@ -75,7 +75,7 @@ impl fpgamap::Bus for HostFpga {
 
 impl HostFpga {
     /// fpga_bus.rs `FpgaBus::write_timing` (the EXMC timing registers), which the host does not
-    /// have: `XR` copies them into its reply and nothing depends on them.
+    /// have: `FPGA?` copies them into its reply and nothing depends on them.
     pub(crate) fn write_timing(&self) -> (u32, u32) {
         (0, 0)
     }
@@ -333,7 +333,7 @@ impl Harness {
     /// Panics unless `text` is a line whose `console_dispatch` handler needs no driver beyond the
     /// harness's (console_cmd keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs
     /// `console_device` Gen / GenQuery, screen.rs `console_screen` NoteQuery / GenUiQuery /
-    /// CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs `console_scpi`, the starts
+    /// CalibQuery / Shot, scpi.rs `console_scpi`, the starts
     /// of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs SCAL GAIN / TRIM, PHASE SCAN;
     /// a line the editor answers itself).
     fn routed(&mut self, text: &str) {
@@ -352,8 +352,6 @@ impl Harness {
                 | ScreenCmd::CalibQuery
                 | ScreenCmd::Shot(_),
             )
-            | Action::Probe(ProbeCmd::BusReadTest(_))
-            | Action::Screen(ScreenCmd::BusWriteTest(_))
             | Action::Flash(FlashCmd::Spi1Crc { .. })
             | Action::Selfcal(
                 SelfcalCmd::PhaseSet(_)
@@ -365,7 +363,7 @@ impl Harness {
             | Action::TakeRun(console::TakeRunCmd::Depth(_))
             | Action::Scpi(_) => {}
             _ => panic!(
-                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? XR S1CRC? PHASE <p> SCAL SET SCPI)"
+                "harness: line {text:?} not routed (KEY SETUP? GEN GEN? GENUI? NOTE? CALIB? SHOT? S1CRC? PHASE <p> SCAL SET SCPI)"
             ),
         }
     }

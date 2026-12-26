@@ -97,8 +97,6 @@ fn debug_set_is_unknown() {
         b"BL 500",
         b"REG? 1",
         b"REG 1 2",
-        b"DSET 0",
-        b"XR 1",
         b"SREAD? 0 0",
         b"LOOP?",
         b"SCREEN 0",

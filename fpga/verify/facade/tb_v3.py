@@ -61,7 +61,7 @@ PARK_ADDR = A["map_rev"]           # an R row: no write path
 # write shapes (ns): (address + NE0 low -> NWE fall, NWE low, NWE rise -> NE0 rise, idle after NE0 rise). Data phase of
 # n HCLK = NWE low n - 1 HCLK, then 1 HCLK with NE0 low (GD32F30x user manual Rev 2.9, figures 21-7 and 21-9)
 WRITE_SHAPES = {
-    # fastest write of the console (console_cmd/dset.rs WRITE_DSET_MIN): address setup 5, data phase 6, idle 1 HCLK
+    # fastest write that was measured on the unit (docs/41-facade.md): address setup 5, data phase 6, idle 1 HCLK
     "dset6": (41.667, 41.667, 8.333, 8.333),
     # write of the firmware (fpga_bus.rs SNWTCFG0_WRITE): address setup 5, data phase 10, idle 1 HCLK
     "stock": (41.667, 75.0, 8.333, 8.333),

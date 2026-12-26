@@ -1026,51 +1026,11 @@ fn cut_reply_still_ends_the_line() {
     assert_eq!(f.as_bytes().len(), LINE_CAP);
 }
 
-#[test]
-fn xw_args() {
-    let mut c = Console::new();
-    let ok = |c: &mut Console, l: &[u8]| match line(c, l, b'\n') {
-        Action::Screen(ScreenCmd::BusWriteTest(t)) => (t.dset, t.frames, t.seed, t.mode),
-        a => panic!("{:?}", core::str::from_utf8(l).map(|_| matches!(a, Action::None))),
-    };
-    assert_eq!(ok(&mut c, b"XW 6 2"), (6, 2, 1, XwMode::Plain));
-    assert_eq!(ok(&mut c, b"XW 7 1 77"), (7, 1, 77, XwMode::Plain));
-    assert_eq!(ok(&mut c, b"XW 10 2 77 N"), (10, 2, 77, XwMode::Neighbours));
-    assert_eq!(ok(&mut c, b"XW 6 2 77 D"), (6, 2, 77, XwMode::Dma));
-    assert_eq!(ok(&mut c, b"XW 8 1 D"), (8, 1, 1, XwMode::Dma));
-    assert!(matches!(line(&mut c, b"XE", b'\n'), Action::Screen(ScreenCmd::PushFault)));
-    assert_eq!(ok(&mut c, b"XW 9 1 N"), (9, 1, 1, XwMode::Neighbours));
-    // the settings below the write floor of DSET are no test setting either: the frames would run
-    // at the floor
-    for bad in [
-        &b"XW 3 1"[..],
-        b"XW 4 1",
-        b"XW 5 1 N",
-        b"XW 11 1",
-        b"XW 6 0",
-        b"XW 6 3",
-        b"XW 6",
-        b"XW 6 1 1 2",
-        b"XW 6 1 N 5",
-        b"XW 6 1 1 N N",
-        b"XW 6 1 x",
-        b"XW 6 1 N D",
-        b"XW 6 1 D 5",
-    ] {
-        assert_eq!(
-            reply_text(line(&mut c, bad, b'\n')),
-            b"ERR XW <dset 6..10> <frames 1..2> [<seed>] [N|D]\r\n",
-            "{:?}",
-            core::str::from_utf8(bad)
-        );
-    }
-}
-
 /// The FPGA register file shared by reference (fpga-model Shared): the writes in order (the
 /// read-back registers 0x60-0x65 of fpgamap::glass::readback); reads return 0.
 type RecBus = fpga_model::Shared<()>;
 
-/// The fw order of a read-back command (main.rs Shot / Pixels / XW arms, screenshot()): the busy
+/// The fw order of a read-back command (main.rs Shot / Pixels arms, screenshot()): the busy
 /// check first, the read-back (modelled by one 0x60 strobe) only when `ReadBack::admit` lets it
 /// run.
 fn dispatch(
@@ -1119,7 +1079,6 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
         (b"SHOT?", b"ERR SHOT? busy\r\n"),
         (b"SHOT? 5", b"ERR SHOT? busy\r\n"),
         (b"PIX? 100", b"ERR PIX? busy\r\n"),
-        (b"XW 6 1", b"ERR XW busy\r\n"),
         (b"FRAME?", b"ERR FRAME? busy\r\n"),
         (b"SCREEN 1", b"ERR SCREEN busy\r\n"),
     ] {
@@ -1139,35 +1098,8 @@ fn shot_busy_refuses_every_readback_while_a_flash_save_runs() {
     assert!(!save.active());
     assert_eq!(dispatch(&mut c, b"SCREENSHOT", &save, &bus), None);
     assert_eq!(strobes(&bus), 1);
-    assert_eq!(dispatch(&mut c, b"XW 6 1", &save, &bus), None);
-    assert_eq!(strobes(&bus), 2, "XW runs once the save has ended");
-}
-
-#[test]
-fn xw_and_dset_take_the_same_write_setups() {
-    let mut c = Console::new();
-    let (lo, hi) = (crate::WRITE_DSET_MIN, crate::WRITE_DSET_MAX);
-    for d in 1..=hi + 1 {
-        let mut xw = Line::new();
-        let mut dset = Line::new();
-        write!(xw, "XW {d} 1").unwrap();
-        write!(dset, "DSET {d}").unwrap();
-        let xw = matches!(
-            line(&mut c, xw.as_bytes(), b'\n'),
-            Action::Screen(ScreenCmd::BusWriteTest(_))
-        );
-        let dset =
-            matches!(line(&mut c, dset.as_bytes(), b'\n'), Action::Probe(ProbeCmd::WriteDset(_)));
-        let taken = (lo..=hi).contains(&d);
-        assert_eq!((xw, dset), (taken, taken), "setup {d}");
-    }
-    let mut range = Line::new();
-    write!(range, "{lo}..{hi}").unwrap();
-    let range = core::str::from_utf8(range.as_bytes()).unwrap();
-    for bad in [&b"XW 99 1"[..], b"DSET 99"] {
-        let usage = reply_text(line(&mut c, bad, b'\n'));
-        assert!(core::str::from_utf8(&usage).unwrap().contains(range), "{usage:?}");
-    }
+    assert_eq!(dispatch(&mut c, b"SHOT?", &save, &bus), None);
+    assert_eq!(strobes(&bus), 2, "SHOT? runs once the save has ended");
 }
 
 #[test]
@@ -1185,28 +1117,6 @@ fn fft_query_reply_prints_the_label_values() {
     assert_eq!(reply_text(fft_query_reply(None)), b"FFT off\r\n");
     let none = ui::fft_label::FftLabel::new(&f, 250_000_000, None);
     assert!(reply_text(fft_query_reply(none.as_ref())).ends_with(b"peak_hz - peak_db -\r\n"));
-}
-
-#[test]
-fn dset_xr_args() {
-    let mut c = Console::new();
-    for (l, d) in [(&b"DSET 0"[..], 0u8), (b"DSET 6", 6), (b"DSET 10", 10)] {
-        assert!(matches!(line(&mut c, l, b'\n'), Action::Probe(ProbeCmd::WriteDset(x)) if x == d));
-    }
-    for bad in [&b"DSET 5"[..], b"DSET 11", b"DSET x"] {
-        assert_eq!(reply_text(line(&mut c, bad, b'\n')), b"ERR DSET <0|6..10>\r\n");
-    }
-    assert!(matches!(
-        line(&mut c, b"XR 250000", b'\n'),
-        Action::Probe(ProbeCmd::BusReadTest(250_000))
-    ));
-    assert!(matches!(line(&mut c, b"XR 1", b'\n'), Action::Probe(ProbeCmd::BusReadTest(1))));
-    for bad in [&b"XR 0"[..], b"XR 250001"] {
-        assert_eq!(reply_text(line(&mut c, bad, b'\n')), b"ERR XR <1..250000>\r\n");
-    }
-    for bare in [&b"DSET"[..], b"XR"] {
-        assert_eq!(reply_text(line(&mut c, bare, b'\n')), b"ERR unknown command\r\n");
-    }
 }
 
 /// The fw `screenshot` gate (fw/src/console_cmd/screen.rs) asks the arbiter's `Shot` holder and
@@ -1255,8 +1165,9 @@ fn screenshot_of_a_cut_glass_replies_that_the_screen_is_not_complete() {
 }
 
 /// SHOT?, PIX? and SCREENSHOT on an image whose state is not Match (another id or map_rev, a
-/// missing or unknown image kind, no ready word) answer at once with the XW wording and the image
-/// read; on the matching image they run, and the other screen commands are never refused by it.
+/// missing or unknown image kind, no ready word) answer at once with the refusal wording and
+/// the image read; on the matching image they run, and the other screen commands are never
+/// refused by it.
 #[test]
 fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
     use fpgamap::{
@@ -1312,13 +1223,13 @@ fn screenshot_commands_are_refused_on_an_image_that_is_not_match() {
             assert_eq!(got, want.replace("SHOT?", word).as_bytes(), "{word}");
         }
     }
-    for text in [&b"SCREEN 1"[..], b"FRAME?", b"XW 6 1"] {
+    for text in [&b"SCREEN 1"[..], b"FRAME?"] {
         let cmd = shot(&mut c, text);
         assert!(refusal(&cmd, &wrong[2].0).is_none(), "{text:?} has its own gate");
     }
 }
 
-/// SHOT? / PIX? / XW claim `Holder::Shot` of the read-out arbiter, so every holder the table lets
+/// SHOT? / PIX? claim `Holder::Shot` of the read-out arbiter, so every holder the table lets
 /// refuse `Shot` (readout::rule: a Shot save, a CSV save) answers the busy reply, and none of the
 /// others does. Derived from the table: a new refuser row is covered without a change here.
 #[test]
@@ -1329,7 +1240,6 @@ fn readback_commands_are_refused_by_every_holder_that_refuses_shot() {
         (&b"SHOT?"[..], &b"ERR SHOT? busy\r\n"[..]),
         (b"SHOT? 5", b"ERR SHOT? busy\r\n"),
         (b"PIX? 100", b"ERR PIX? busy\r\n"),
-        (b"XW 6 1", b"ERR XW busy\r\n"),
     ];
     fn readback_claim<'a>(
         cmd: &ScreenCmd,

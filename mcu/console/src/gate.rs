@@ -9,7 +9,6 @@ use scope_core::readout::{Claim, Holder, ReadOut};
 pub enum ReadBack {
     Shot,
     Pixels,
-    BusWriteTest,
     Screen,
     Frame,
     Screenshot(ShotTarget),
@@ -55,7 +54,6 @@ impl ReadBack {
         Some(match cmd {
             ScreenCmd::Shot(_) => ReadBack::Shot,
             ScreenCmd::Pixels(_) => ReadBack::Pixels,
-            ScreenCmd::BusWriteTest(_) => ReadBack::BusWriteTest,
             ScreenCmd::TestScreen(_) => ReadBack::Screen,
             ScreenCmd::Frame => ReadBack::Frame,
             ScreenCmd::Screenshot(target) => ReadBack::Screenshot(*target),
@@ -68,7 +66,6 @@ impl ReadBack {
         match self {
             ReadBack::Shot => "SHOT?",
             ReadBack::Pixels => "PIX?",
-            ReadBack::BusWriteTest => "XW",
             ReadBack::Screen => "SCREEN",
             ReadBack::Frame => "FRAME?",
             ReadBack::Screenshot(_) => "SCREENSHOT",
@@ -95,9 +92,8 @@ impl ReadBack {
         readout: &'a ReadOut,
     ) -> Result<Option<Claim<'a>>, Refusal> {
         match self {
-            // The first two only upload bands; the handler of XW reads the image from the FPGA
-            // again and checks that one.
-            ReadBack::Screen | ReadBack::Frame | ReadBack::BusWriteTest => {}
+            // Only upload bands.
+            ReadBack::Screen | ReadBack::Frame => {}
             ReadBack::Shot
             | ReadBack::Pixels
             | ReadBack::Screenshot(_)

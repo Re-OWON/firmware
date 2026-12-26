@@ -79,7 +79,8 @@ FPGA side, in ns after the strobe falls at its register (a core clock edge comes
   `--io '^exmc_'`, and `bus_io.awk` judges the slowest pad paths: address path + setup <= 25 ns, read data at the pad <= 75 ns
   after the NOE fall. An image with `BUS_IO FAIL` fails its seed (`pnr.sh`). Two images built before the filter measured
   8.1-9.2 ns and, with the present 48 ns, 61-63 ns.
-- Fastest write of the console (`DSET 6`, not adopted: full sweep 26736 us against 26755 us at the used `DSET` 10): NWE low 41.7 ns, NE0
+- Fastest write that was measured (data setup 6 HCLK, not adopted: full sweep 26736 us against 26755 us at the used 10; the firmware console no
+  longer has the commands `DSET` and `XW` that set it): NWE low 41.7 ns, NE0
   low 50 ns. `facade/verify.sh` passes it and the firmware's write at every strobe phase 0..7 ns for each write path
   (direct, high word of a trigger time, APPLY, S, T / P). It has no room for a stray sample next to the NWE fall.
 
@@ -115,7 +116,7 @@ injected faults (`damages.tsv`), each of which must fail; quick synthesis of the
 extremes sign-extended); events_hi, then a record change, then events_lo reads the new low word (no facade pair
 snapshot). Damage "stats_snap strobe dead" must fail. Settings registers are flip-flops; the read mux is two registered levels
 (§2; each extra level costs one clock of the 100 ns between the NOE fall and the data).
-Timing: `tb_v3.py` also drives the bus on a ns time base (write shapes `DSET 6` and the firmware's own,
+Timing: `tb_v3.py` also drives the bus on a ns time base (write shapes of data setup 6 HCLK (a console `DSET 6` of the older firmware) and the firmware's own,
 read shapes of mode A, strobe phase 0..7 ns), a FIFO model that pops on `pop & valid` with a live source
 (8-word bursts at 192 ns spacing read elements 0..7; the F1 window sweep pushes an element 0..40 ns after the read
 starts: it is either returned and popped or kept and counted as an underrun, never lost), and the damages `WR_SAMPLE

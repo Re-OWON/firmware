@@ -73,8 +73,6 @@ Builds with `debug-cmds` only:
 | `BL <duty>` | backlight, 0 to 1000 | `BL <duty>` |
 | `SLEEPTEST <s>` | after the delay the sleep states one after the other, for a current meter in the USB line; a key ends it | `SLEEPTEST <s>` or `ERR SLEEPTEST <why>` |
 | `REG? <r>`, `REG <r> <v>` | one FPGA register read / write, decimal; a FIFO register pops at a read | `%REG` `REG <r> <v>` |
-| `DSET <0\|6..10>` | EXMC write data setup in HCLK, 0 = boot value | `%DSET` `DSET <d> bus <SNCTL0>/<SNWTCFG0>`, read back |
-| `XR <n>` | n reads that alternate registers 0xBE and 0x06, each compared with its first one | `%XR` `XR n <n> wrong <n> be <hex4> b06 <hex4> us <us> bus <ctl>/<wt> [first <i> <got>]` |
 | `LOOP?` | pass times, stack reserve, sweep, USB and FPGA event counts | `%LOOP` `loop_stat.rs` `loop_status` |
 | `LOOP BINS?` | passes below 100, 250, 500 us, 1, 2, 5, 10, 20, 30, 50, 100 ms and the rest | `%BINS` `BINS <12 x n>` |
 | `LOOP STEPS?`, `LOOP NS?` | slowest take-run poll in us / passes, per step tag; 18 = deferred FFT compute, 19 = span upload, 20 = decode read | `%STEPS` `STEPS <21 x us>`, `%NS` `NS <21 x n>` |
@@ -96,7 +94,6 @@ Builds with `debug-cmds` only:
 | `SCREENSHOT` | the read-back of the glass; for `uirender --shot`; a running recorder pauses | the lines of `fpgamap/src/glass/shot_stream.rs`, `SHOT abort <row> <host\|ready\|stale>`, `ERR SCREENSHOT busy`, or `ERR SCREENSHOT screen not complete, retry` |
 | `SCREENSHOT FLASH` | Save > File > Image | `SCREENSHOT flash IMAGE<n>.BMP`, later the `SAVE` line; `ERR SCREENSHOT busy`, or `ERR SCREENSHOT screen not complete, retry` |
 | `PIX? <p>` | 16 pixels of the read-back from pixel p, row by row | `%PIX` `PIX <p> <16 x hex RGB565>[ timeout]`, or `ERR PIX? busy` |
-| `XW <dset> <frames> [<seed>] [N\|D]` | bus write test: random frames written at this data setup, read back at the boot timing; `N` = a second write after each word, `D` = DMA; not while a picture is saved (its frames would land in the picture) | `%XW` `screen.rs` `xw`, or `ERR XW busy` |
 | `SCPI <message>` | one program message for the SCPI engine | the response message, nothing without a query; errors by `SCPI :SYST:ERR?`; `ERR SCPI busy (USBTMC read in progress)` |
 | `KEY <name>` | one press of a panel key | `KEY <name> <event>`; an event `Ignored` may still have moved the focus target |
 | `KEY <name> HOLD <ms>` | a held panel key, 1 to 10000 ms, with its repeats | `KEY <name> HOLD <ms> <started\|refused>` |

@@ -34,9 +34,7 @@ pub mod loop_stat;
 mod parse;
 pub mod reply;
 
-pub use args::{
-    BusWriteTest, GenModCmd, S1wData, WRITE_DSET_MAX, WRITE_DSET_MIN, XW_MAX_FRAMES, XwMode,
-};
+pub use args::{GenModCmd, S1wData};
 pub use command::*;
 pub use gate::{ReadBack, Refusal};
 pub use line::*;
@@ -136,11 +134,6 @@ pub fn fft_query_reply(label: Option<&ui::fft_label::FftLabel>) -> impl ReplyTex
         };
     })
 }
-
-/// Most reads per `XR` command: 250000 reads at ~0.15 us take ~37.5 ms, longer than one main-loop
-/// pass (the host sends
-/// 4 commands for 10^6 reads).
-pub const XR_MAX_READS: u32 = 250_000;
 
 mod link;
 #[cfg(all(test, feature = "debug-cmds"))]
