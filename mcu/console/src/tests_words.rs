@@ -156,7 +156,6 @@ const KEYS_AND_SELFCAL: &[Taken] = taken! {
     b"SLOT?" => Keys(KeyCmd::SlotQuery),
     b"SLOT CLR 1" => Keys(KeyCmd::SlotClear(0)),
     b"SLOT CLR 8" => Keys(KeyCmd::SlotClear(7)),
-    b"SCAL CLEAR" => Selfcal(SelfcalCmd::Clear),
     b"SCAL?" => Selfcal(SelfcalCmd::Query(None)),
     b"SCAL? 2 mi" => Selfcal(SelfcalCmd::Query(Some(CellQuery { ch: ChannelId::Ch2, cell: scope_core::selfcal::Cell::Mid }))),
     b"SCAL SET 2 15 LO -4096" => Selfcal(SelfcalCmd::Set {

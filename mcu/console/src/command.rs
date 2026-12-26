@@ -197,8 +197,6 @@ pub struct CellQuery {
 
 /// Self-calibration, front end and capture phase.
 pub enum SelfcalCmd {
-    /// `SCAL CLEAR`: drops the stored correction.
-    Clear,
     /// `SCAL?`: the state of the run; `SCAL? <ch> <cell>`: that cell over the ranges.
     Query(Option<CellQuery>),
     /// `SCAL SET <ch> <range> <cell> <code>`: one cell of the correction in force, in RAM only.

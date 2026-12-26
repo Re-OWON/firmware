@@ -267,7 +267,6 @@ grammar! {
         SLOT_CLR: ordinal(b"SLOT CLR ", 8, b"ERR SLOT CLR 1..8") =>
             Action::Keys(KeyCmd::SlotClear(n as u8 - 1)),
         // Selfcal
-        SCAL_CLEAR: exact(b"SCAL CLEAR") => Action::Selfcal(SelfcalCmd::Clear),
         SCAL_Q: exact(b"SCAL?") => Action::Selfcal(SelfcalCmd::Query(None)),
         SCAL_Q_CELL: rest(b"SCAL? ", b"ERR SCAL? <1|2> <LO|HI|BW|AD|MI>") =>
             Action::Selfcal(SelfcalCmd::Query(Some(selfcal_query(arg)?))),

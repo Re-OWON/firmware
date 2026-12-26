@@ -71,7 +71,6 @@ const HEADS: &[&str] = &[
     "S1W",
     "SCAL?",
     "SCAL SET",
-    "SCAL CLEAR",
     "SCPI",
     "SCREEN",
     "SCREENSHOT",

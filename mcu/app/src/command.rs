@@ -90,7 +90,7 @@ pub enum Command<'a> {
 /// engine's start; `acq_setup` follows the outcome.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Start {
-    /// Restart with the user Setup (console FFT / SHADOW DEPTH / SCAL CLEAR / SCAL SET / SCAL ABORT, recall): the last
+    /// Restart with the user Setup (console FFT / SHADOW DEPTH / SCAL SET / SCAL ABORT, recall): the last
     /// measure results go, a running autoset ends.
     Restart,
     /// Console ACQ: start with this Setup; it becomes the user Setup when the acquisition started; a running autoset ends.

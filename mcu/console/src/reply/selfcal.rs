@@ -1,4 +1,4 @@
-//! Self-cal and capture-phase replies: `SCAL?`, `SCAL? <ch> <LO|HI|BW|AD|MI>`, `SCAL CLEAR`, `SCAL
+//! Self-cal and capture-phase replies: `SCAL?`, `SCAL? <ch> <LO|HI|BW|AD|MI>`, `SCAL
 //! SET`,
 //! `SCAL HALF?` (and its `SWEEP` form), `FE?`, `PHASE`, `PHASE?`, `PHASE SET`, `PHASE SCAN`,
 //! `PLOG?`: raw
@@ -9,11 +9,6 @@ use crate::{Line, ReplyText};
 use fpgamap::phase::{LogRecord, Trace as PhaseTrace};
 use scope_core::channel::ChannelId;
 use scope_core::selfcal::{Cell, Point, Sample, Trace};
-
-/// `%SCALCLR <has store>` (host text `SCAL cleared` + ` (no store)` when no settings store exists).
-pub fn cleared(has_store: bool) -> impl ReplyText {
-    move |out: &mut Line| put_words(out, "SCALCLR", &words![has_store])
-}
 
 /// The position of a Self-cal model: range, point (0 / 1), iterations per channel.
 #[derive(Clone, Copy)]
@@ -408,8 +403,6 @@ mod tests {
     // The host text of each record below: the host decoder's selftest (same raw literals).
     #[test]
     fn scal_records() {
-        assert_eq!(text(cleared(true)), "%SCALCLR 1\r\n");
-        assert_eq!(text(cleared(false)), "%SCALCLR 0\r\n");
         let step = |r| Trace {
             range: r,
             point: Point::Hi,

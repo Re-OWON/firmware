@@ -227,7 +227,6 @@ fn every_command_maps_to_its_action() {
             assert!(!matches!(line(&mut c, b"SLEEPTEST x", end), Action::Device(_)));
         }
         assert!(matches!(line(&mut c, b"ACQ", end), Action::Keys(KeyCmd::Acquire(None))));
-        assert!(matches!(line(&mut c, b"SCAL CLEAR", end), Action::Selfcal(SelfcalCmd::Clear)));
         assert!(matches!(line(&mut c, b"SCAL?", end), Action::Selfcal(SelfcalCmd::Query(None))));
         assert!(matches!(
             line(&mut c, b"SCAL? 1 LO", end),

@@ -108,7 +108,6 @@ Builds with `debug-cmds` only:
 | `SETUP?`, `SETUP2?`, `SETUP3?`, `SETUP ALL?` | the state one page is drawn from; only `ALL` gives the three lines of one pass | `%SETUP`, `%SETUP2`, `%SETUP3`: `keys.rs` `setup`, `Setup2`, `Setup3` |
 | `SLOT?` | setting slots S1..S8: used, empty, unreadable | `SLOT <8 x U\|E\|?>` |
 | `SLOT CLR <1..8>` | empties one slot | `SLOT CLR <n> <ok\|err>` |
-| `SCAL CLEAR` | drops the stored Self-cal correction | `%SCALCLR` `SCAL cleared[ (no store)]` |
 | `SCAL?` | state and trace of the run | `%SCAL` `selfcal.rs` `query` |
 | `SCAL? <ch> <LO\|HI\|BW\|AD\|MI>` | the correction in force over the ranges: end points, 20 MHz limit, ADC halves, mean per code | `%SCALC` `selfcal.rs` `end_codes` |
 | `SCAL SET <ch> <range> <LO\|HI\|BW\|MI> <code>` | one cell of the correction in force, in RAM only | `%SCALSET` `selfcal.rs` `set` |

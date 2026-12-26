@@ -326,7 +326,7 @@ impl Harness {
     /// keys.rs `console_keys` KeyCmd::Press / SetupQuery, device.rs `console_device` Gen / GenQuery, screen.rs `console_screen`
     /// NoteQuery / GenUiQuery / CalibQuery / Shot, probe.rs `console_probe` BusReadTest, scpi.rs
     /// `console_scpi`, the starts of keys.rs ACQ / FFT, take_run.rs SHADOW DEPTH and selfcal.rs
-    /// SCAL CLEAR / HALF? / GAIN / TRIM, PHASE SCAN; a
+    /// SCAL HALF? / GAIN / TRIM, PHASE SCAN; a
     /// line the editor answers itself).
     fn routed(&mut self, text: &str) {
         for &b in text.as_bytes() {
@@ -350,7 +350,6 @@ impl Harness {
             | Action::Selfcal(
                 SelfcalCmd::PhaseSet(_)
                 | SelfcalCmd::Set { .. }
-                | SelfcalCmd::Clear
                 | SelfcalCmd::PhaseScan
                 | SelfcalCmd::HalfSweep { .. }
                 | SelfcalCmd::HalfGain { .. }
@@ -1286,12 +1285,6 @@ mod tests {
     #[test]
     fn fwhost_console_take_run_depth_shows_the_page_before_a_scan() {
         console_start_shows_the_page("SHADOW DEPTH 8192");
-    }
-
-    #[cfg(feature = "debug-cmds")]
-    #[test]
-    fn fwhost_console_scal_clear_shows_the_page_before_a_scan() {
-        console_start_shows_the_page("SCAL CLEAR");
     }
 
     #[cfg(feature = "debug-cmds")]

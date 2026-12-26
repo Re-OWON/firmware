@@ -21,7 +21,6 @@ pub(super) fn console_selfcal(
 ) {
     let Pass { ms, .. } = t;
     match cmd {
-        SelfcalCmd::Clear => selfcal_clear(out, hw, acq, ui, files, ms),
         SelfcalCmd::Query(None) => selfcal_query(out, acq, ui, files),
         SelfcalCmd::Query(Some(console::CellQuery { ch, cell: end })) => {
             // The correction in force: the running model's, else the applied one (the stored one, or
@@ -63,31 +62,6 @@ pub(super) fn console_selfcal(
         }
         SelfcalCmd::PhaseScan => phase_scan_reply(out, hw, acq, ui, files),
     }
-}
-
-/// `SCAL CLEAR`: back to the factory master.
-fn selfcal_clear(
-    out: &mut Line,
-    hw: &mut Hw,
-    acq: &mut AcqState,
-    ui: &mut UiState,
-    files: &mut FileState,
-    ms: u32,
-) {
-    // back to the factory master (a bad Done is otherwise only replaced by
-    // another Done; factory reset keeps the correction). A running cal ends first.
-    selfcal_cancel(&mut hw.fpga, acq, ui, &files.saver.saved.selfcal, CancelCause::Restart);
-    files.saver.update(ms, |s| (s.selfcal, s.selfcal_on) = (None, None));
-    acq.acquire.set_correction(&scope_core::selfcal::ZERO);
-    if acq.app.acq_setup().is_some() {
-        let mut page = ScanPage::new(&mut ui.sweep, ui.frame, &mut hw.dma, hw.clock);
-        let (app, mut ports) = acq.app_view_paged(&mut hw.fpga, &mut page);
-        let _ = app.start(app::command::Start::Restart, &mut ports); // a running autoset ends
-        if page.shown {
-            ui.redraw.request();
-        }
-    }
-    out.say(console::reply::selfcal::cleared(files.saver.has_store()));
 }
 
 /// `SCAL?` without a cell: the run or the last run, its end and steps.
@@ -418,7 +392,7 @@ pub(crate) fn selfcal_end_reply(
 
 /// Console `SCAL SET`: one cell of the correction in force set to `code` and applied by a restart
 /// of the running acquisition (acquire::start writes the corrected offset DAC ends, the stored
-/// correction's path). RAM only, lost at power-off, reboot, a Self-cal run or SCAL CLEAR. Returns
+/// correction's path). RAM only, lost at power-off, reboot, or a Self-cal run. Returns
 /// the reply (or ERR). Own frame (the master record copy; stack-frame budget check); cold (console
 /// only; placed by the module pattern of fw/memory.x).
 #[inline(never)]
