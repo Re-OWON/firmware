@@ -61,11 +61,11 @@ class SlotManager(wiring.Component):
         done = Cat(take.done for take in takes)
 
         # state (docs/47 section 4). The layout is `writer.mode`, the mode of the last START; before
-        # the first one no ring is valid or owned, so its power-up value does not matter ring 0, 1
-        # holds a finished record. In a sequence ring k is finished if
+        # the first one no ring is valid or owned, so its power-up value does not matter.
+        #
+        # ring 0, 1 holds a finished record. In a sequence ring k is finished if k < seg_count,
+        # and the two bits together only say that there is one
         valid = Signal(2)
-                                            # k < seg_count, and the two bits together only say that
-                                            # there is one
         # the ring that finished last; no valid ring: the one that is not written
         newest = Signal(RING_BITS, init=1)
         hold = Signal()                     # no START until the next restart
@@ -76,10 +76,9 @@ class SlotManager(wiring.Component):
         owned = Signal(len(takes))          # per reader: it owns a ring
         # per reader: ring number bit 0; a START asks for it with two rings only
         owned_slot = Signal(len(takes))
-        # per reader: it was given its ring as LIVE and that record has not finished.
+        # per reader: it was given its ring as LIVE and that record has not finished. In a running
+        # sequence this is the ring that the next START would take
         owns_flight = Signal(len(takes))
-                                            # In a running sequence this is the ring that the next
-                                            # START would take
 
         # ---- CHOOSE: the operation ---------------------------------------------------------------
         will_finish = progress.busy & ~writer.mode.roll
@@ -142,8 +141,7 @@ class SlotManager(wiring.Component):
                 m.d.sync += writer.start.eq(~(self.restart | ~self.run | self.stop_req))
 
         # the operands count only in the clock of their strobe, so they need no enable
-        # FINISH: all readers that wait for a record; GRANT: the one
-        op_readers = Signal(len(takes))
+        op_readers = Signal(len(takes))  # FINISH: all readers waiting for a record; GRANT: the one
         op_live = Signal()                          # GRANT of the record in flight
         # GRANT of the finished ring op_sel, not of the newest one
         op_by_number = Signal()

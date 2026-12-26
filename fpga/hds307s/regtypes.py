@@ -51,16 +51,15 @@ from typing import NamedTuple
 
 # image ID of interface v3; later revisions of it change MAP_REV (0x04) only
 IMAGE_ID_V3 = 0x53C4
-# current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor
+# current revision of the table: [15:8] major (an address or a meaning changed), [7:0] minor (rows
+# added); the history of all revisions is in docs/46
 MAP_REV = 4 << 8 | 1
-                                # (rows added); the history of all revisions is in docs/46
 # 0xBE key, written twice, that reboots the FPGA into slot A (MCU bit order; = 0xB007 at the pads,
+# bit 13/14 swap; docs/18, docs/43); the MCU reads it as regs::RELOAD_KEY
 RELOAD_KEY = 0xD007
-                                # bit 13/14 swap; docs/18, docs/43); the MCU reads it as
-                                # regs::RELOAD_KEY
 # 0xBE key, written twice, that reboots the FPGA into slot B (MCU bit order; = 0xB00B at the pads);
+# the MCU reads it as regs::RELOAD_KEY_B
 RELOAD_KEY_B = 0xD00B
-                                # the MCU reads it as regs::RELOAD_KEY_B
 
 
 class Sink(NamedTuple):

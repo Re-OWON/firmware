@@ -180,11 +180,9 @@ class Model:
         self.events = 0
         # (block, field) -> value driven into the facade
         self.status = {}
-        # what the seg_time rows show: the value taken when the last
+        # what the seg_time rows show: the value taken when the last write of seg_sel was 3 clocks
+        # old (facade._segment_time); 0 at power-up
         self.seg_time_held = 0
-                                                               # write of seg_sel was 3 clocks old
-                                                               # (facade._segment_time); 0 at
-                                                               # power-up
         self.fifo_data, self.fifo_valid = {n: 0 for n in FIFOS}, 1
 
     def name_at(self, addr):

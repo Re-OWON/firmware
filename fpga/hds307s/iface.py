@@ -24,10 +24,9 @@ XY_ROW_BITS = XY_SIZE // 2          # bits per plane row
 XY_PLANE = XY_SIZE * XY_ROW_BITS    # plane bits
 
 # ---- §1 sample streams ---------------------------------------------------------------------------
-# element index, wraps mod 2^17. Compared by equality or by the difference mod 2^17:
+# element index, wraps mod 2^17. Compared by equality or by the difference mod 2^17: `a` is at or
+# past `b` if (a - b) mod 2^17 < 2^16; never by a plain < or >
 IDX_BITS = 17
-                                    # `a` is at or past `b` if (a - b) mod 2^17 < 2^16; never by a
-                                    # plain < or >
 FMT_DUAL, FMT_SINGLE, FMT_PEAK = 0, 1, 2
 
 RecElement = data.StructLayout({
@@ -140,9 +139,8 @@ RecordMode = data.StructLayout({
 RecordLengths = data.StructLayout({
     "pre": POS_BITS,                # wanted before the trigger element
     # wanted after it, Trigger.LATENCY .. ring elements - 1. The writer takes a smaller value,
+    # too: the record then ends up to Trigger.LATENCY - post elements late
     "post": POS_BITS,
-                                    # too: the record then ends up to Trigger.LATENCY - post
-                                    # elements late
 })
 
 
@@ -159,9 +157,9 @@ class TakeKind(enum.Enum, shape=2):
 TakePort = wiring.Signature({
     "want": Out(1),                 # level; low for at least one clock between two takes
     "kind": Out(TakeKind),          # stable while want = 1
-    # one clock per take: the take is complete and the ring is the reader's from this
+    # one clock per take: the take is complete and the ring is the reader's from this clock on.
+    # Void if want = 0 in the same clock
     "done": In(1),
-                                    # clock on. Void if want = 0 in the same clock
     # valid in the clock of done only (one register for all readers): copy it there
     "record": In(RecordDesc),
 })
@@ -171,10 +169,9 @@ TakePort = wiring.Signature({
 WriterControl = wiring.Signature({
     # begin a record; only while progress.busy = 0. RecordLengths are copied in this clock
     "start": Out(1),
-    # the clock after a restart, or after run 1 -> 0 without a stop request: end the record
+    # the clock after a restart, or after run 1 -> 0 without a stop request: end the record in
+    # flight, if there is one, without a result and let the front end settle again
     "drop": Out(1),
-                                    # in flight, if there is one, without a result and let the front
-                                    # end settle again
     "finish": Out(1),               # the ended record goes into the table: go idle
     # stop_req one clock later, level. The writer applies the stop rule of the record's mode
     "stop": Out(1),
@@ -186,10 +183,9 @@ WriterControl = wiring.Signature({
 # source = record writer; all members change together, one clock after the element, event or control
 # signal that causes it
 RecordProgress = wiring.Signature({
-    # a record is in flight: from the clock after `start` to the clock of finish / drop, that
+    # a record is in flight: from the clock after `start` to the clock of finish / drop, that clock
+    # included, or until the writer gives it up by itself (stop rule, change of fmt)
     "busy": Out(1),
-                                    # clock included, or until the writer gives it up by itself
-                                    # (stop rule, change of fmt)
     # it has an element and has not ended: a LIVE take can be answered (frozen roll, too)
     "live": Out(1),
     # its last element is written; still 1 in the clock of finish / drop
@@ -220,9 +216,9 @@ RecordTrace = wiring.Signature({
 
 SlotManagerPorts = wiring.Signature({
     "run": In(1), "stop_req": In(1),            # levels
-    # Commands.record_start: arm, run 0 -> 1 or stop request 1 -> 0. The settings are new
+    # Commands.record_start: arm, run 0 -> 1 or stop request 1 -> 0. The settings are new one clock
+    # later at the latest
     "restart": In(1),
-                                    # one clock later at the latest
     # copied, as single_sweep, when a start is chosen: the clock before writer.start
     "mode": In(RecordMode),
     "single_sweep": In(1),          # hold after one record
@@ -231,10 +227,10 @@ SlotManagerPorts = wiring.Signature({
     "writer": Out(WriterControl),
     "progress": In(RecordProgress),
     "table": Out(TableAccess),
-    # hold or stop request, and no record that can still finish (a roll record never does):
+    # hold or stop request, and no record that can still finish (a roll record never does): final
+    # until the next restart. A register: 1 one clock after done_any and seg_count show the record
+    # of the stop, or later
     "stopped": Out(1),
-                                    # final until the next restart. A register: 1 one clock after
-                                    # done_any and seg_count show the record of the stop, or later
     "done_any": Out(1),             # a finished record exists
     "seg_count": Out(range(2 ** SEG_LOG2_MAX + 1)),     # finished rings of the sequence
     # the clock after writer.finish: done_any and seg_count show the record
@@ -253,9 +249,9 @@ SegmentTablePorts = wiring.Signature({
     "ring": In(RING_BITS),
     "seg_sel": In(RING_BITS),
     "seg_count": In(range(2 ** SEG_LOG2_MAX + 1)),      # SlotManagerPorts.seg_count
-    # one clock after seg_sel: trigger of ring 0 -> trigger of ring seg_sel;
+    # one clock after seg_sel: trigger of ring 0 -> trigger of ring seg_sel; 0 if seg_sel >=
+    # seg_count
     "seg_time": Out(SEG_TIME_BITS),
-                                                # 0 if seg_sel >= seg_count
 })
 # the three blocks connected (record_capture.py). A setting, command or status signal is the port of
 # the part that has it: same name, width and rule

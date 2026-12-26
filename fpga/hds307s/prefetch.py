@@ -142,8 +142,8 @@ class HeadFifo(wiring.Component):
         tail, head = Signal(range(FIFO_DEPTH), name="tail"), Signal(range(FIFO_DEPTH), name="head")
         head_plus1 = Signal(range(FIFO_DEPTH), init=1)
         level = Signal(range(FIFO_DEPTH + 1))
-        # comparisons with `level` as registers: behind the count they made the loop pop -> level ->
-        # valid -> pop too slow == (level != 0), == (level == 1)
+        # comparisons with `level` as registers, nonempty == (level != 0) and one == (level == 1):
+        # behind the count they made the loop pop -> level -> valid -> pop too slow
         nonempty, one = Signal(name="nonempty"), Signal(name="one")
         popped = self.fifo.pop & self.fifo.valid
         write = self.w_valid & self.run

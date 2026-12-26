@@ -22,11 +22,10 @@ from .cdc import cross_flag, handover_words
 from .noreset import holds, read_under
 from .eg4 import block_ram, lut_ram, read_port, write_port
 
-# span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each). Lane 2 is a third live
+# span_ptr lanes 0..2: CH1, CH2, lane 2 (two buffers each). Lane 2 is a third live trace: the MCU
+# fills it with any spans it wants drawn (empty at power-up), in the colour of palette_10, under
+# CH2 and over REF
 LIVE_LANES = 3
-                                                # trace: the MCU fills it with any spans it wants
-                                                # drawn (empty at power-up), in the colour of
-                                                # palette_10, under CH2 and over REF
 # span_ptr lanes 3..6: REF slots 0..3 (one buffer each)
 REF_LANE0, REF_SLOTS = LIVE_LANES, 4
 # span_ptr lane 7 does not exist: a pointer to it is an overrun
@@ -44,7 +43,7 @@ PIXELS = WIDTH * HEIGHT                          # 76800 overlay pixels = 19200 
 # 2 pixels deep inside the frame on cols 15..305 (rows 20/21, 218/219) and rows 24..214 (cols 11/12,
 # 309/310); grid lines x = 35..285 / y = 44..194 every 25 (dots on the 5-pixel ticks); centre axes 3
 # pixels wide on col 159..161 / row 118..120, dots on the ticks; frame + ticks win over axes and
-# dots grid / tick phase origin = the frame's top-left corner
+# dots. Grid / tick phase origin = the frame's top-left corner
 GRID_COL0, GRID_ROW0 = 10, 19
 FRAME_COLS, FRAME_ROWS = (10, 311), (19, 220)
 TICK_COLS, TICK_ROWS = (15, 305), (24, 214)
@@ -494,8 +493,8 @@ class Compose(wiring.Component):
         m.d.comb += self.status.shot_ready.eq(idle & ~accept)
 
         # core: read-back, the element at rd_ptr prefetched, `pop` moves on (docs/31 §7 FifoRead;
-        # the facade registers data) SHOT_WORDS = no capture, or every word read: nothing valid
-        rd_ptr = Signal(11, init=SHOT_WORDS)
+        # the facade registers data)
+        rd_ptr = Signal(11, init=SHOT_WORDS)   # SHOT_WORDS = no capture or all read: nothing valid
         # bank of the words on the RAM outputs
         rd_bank = Signal()
         rd_index = Signal(5)

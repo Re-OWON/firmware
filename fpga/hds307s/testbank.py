@@ -67,17 +67,15 @@ TDC_CARRY_N = 48
 TDC_FAN_STAGES = 4                      # A3 kept LUT stages ...
 # ... each net also on the D pin of 16 kept FFs (distinct CE bits: never merged)
 TDC_FAN_LOAD = 16
-# A5 kept LUT stages before the MULT18 (even): launch -> a[0] alone is predicted
+# A5 kept LUT stages before the MULT18 (even): launch -> a[0] alone is predicted at -0.08 / +0.40
+# ns vs ref = a TDC wrap at 0; LUT4 = A1 class
 TDC_DSP_LUT_N = 4
-                                        # at -0.08 / +0.40 ns vs ref = a TDC wrap at 0; LUT4 = A1
-                                        # class
 TDC_DUTS = ("half", "lut", "carry", "fan", "bram", "dsp")
 # A6 capture pairs ut_ocv_cap_<k> / _s, D = the launch net direct
 TDC_OCV_N = 64
-# A6 index +1 every 2^11 windows (537 ms; 2^4 = 4 ms would be < one 37 ms SCPI query:
+# A6 index +1 every 2^11 windows (537 ms; 2^4 = 4 ms would be < one 37 ms SCPI query: the host
+# 0xD8, 3x hold, 0xD8 (~185 ms) needs an equal index); one shared counter
 TDC_OCV_DWELL = 11
-                                        # the host 0xD8, 3x hold, 0xD8 (~185 ms) needs an equal
-                                        # index); one shared counter
 
 
 def init_word(a):

@@ -22,19 +22,16 @@ FLASH_BASE = 0x08000000
 FLASH_END = 0x08080000    # 512 KB part
 PAGE_BYTES = 0x800        # erase page
 # the own bootloader's app record (magic, length, CRC-32 + 1 word) closes the app region (mcu/boot
-# layout.rs RECORD = APP_END - 16);
+# layout.rs RECORD = APP_END - 16); the FLASH line ends at it, so the app can never link over it
 RECORD_BYTES = 16
-                          # the FLASH line ends at it, so the app can never link over it
 # the factory identity + calibration pages up to FLASH_END: never written by our code (the original
-# app and flasher write them); ties:
+# app and flasher write them); ties: mcu/boot layout.rs CALIBRATION.start, scope-core fe.rs
+# MASTER_ADDR (flashmap_test.py)
 CALIBRATION = 0x0807D800
-                          # mcu/boot layout.rs CALIBRATION.start, scope-core fe.rs MASTER_ADDR
-                          # (flashmap_test.py)
 # stock-bootloader-app: where the STOCK V8.8.2 image and the stock bootloader's erase range start; a
-# fact of the
+# fact of the stock firmware the cosim rigs and the golden tests run on, NOT the base of our app
+# (that is APP_BASE)
 ORIGINAL_APP_BASE = 0x0800C800
-                              # stock firmware the cosim rigs and the golden tests run on, NOT the
-                              # base of our app (that is APP_BASE)
 
 
 def parse_memory_x(path=MEMORY_X, region='FLASH'):

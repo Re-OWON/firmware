@@ -14,11 +14,10 @@ from amaranth.lib.wiring import In, Out
 from .cdc import cross_flag, pulse_to
 from .clock_table import DOMAIN_CLOCK, GCLKS, PLL0_PARAMS, PLL3_PARAMS, PLL_NETS
 
-# `ps` clocks after which the stepper stops waiting for psdone = 512 ns. The PLL answers a
+# `ps` clocks after which the stepper stops waiting for psdone = 512 ns. The PLL answers a step
+# after some 4 clocks (simulation model); the time limit only keeps a missing answer from stopping
+# the stepper for good
 PS_TIMEOUT = 64
-                                        # step after some 4 clocks (simulation model); the time
-                                        # limit only keeps a missing answer from stopping the
-                                        # stepper for good
 
 # Reset generator, on the 10 MHz reference clock (domain `ref`), which runs whether or not a PLL
 # does. Two steps, each after LOCK_STABLE clocks in a row with lock:
@@ -128,8 +127,9 @@ class Clocks(wiring.Component):
         # re-applies it with bare cmd_cap_phase writes; stock resets PLL0 on its apply write and
         # steps from the power-up phase. OWN: no PLL0 reset (it would stop the core clock that takes
         # the write), the stepper walks from its position to the target, one step at a time: the
-        # next one waits until the PLL has answered with psdone, or for PS_TIMEOUT clocks absolute
-        # target, steps from the power-up phase (-255..+255)
+        # next one waits until the PLL has answered with psdone, or for PS_TIMEOUT clocks.
+        #
+        # Absolute target, steps from the power-up phase (-255..+255)
         ps_target = Signal(signed(9), name="ps_target")
         # net steps issued since configuration (power-up phase = 0)
         ps_pos = Signal(signed(9), name="ps_pos")

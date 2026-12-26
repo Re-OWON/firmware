@@ -12,10 +12,8 @@ import sys
 CLK_IN_MHZ = 10.0                        # board oscillator on pin clk_in, reference of PLL3
 
 # FIN 10 MHz; C0 10 MHz feedback, C1 off, C3 125 MHz, C2 / C4 6.4935 MHz; C2 (the lcd_pclk pad) lags
-# C4 (the `lcd`
+# C4 (the `lcd` registers that drive the LCD pins) by about 38.5 ns, see PLL3_LCD_SHIFT_NS
 PLL3_PARAMS = dict(
-                           # registers that drive the LCD pins) by about 38.5 ns, see
-                           # PLL3_LCD_SHIFT_NS
     CLKC0_CPHASE=49, CLKC0_DIV=50, CLKC0_ENABLE="ENABLE", CLKC0_FPHASE=0,
     CLKC1_CPHASE=1, CLKC1_DIV=1, CLKC1_FPHASE=0,
     CLKC2_CPHASE=18, CLKC2_DIV=77, CLKC2_ENABLE="ENABLE", CLKC2_FPHASE=2,

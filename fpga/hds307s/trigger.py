@@ -108,10 +108,9 @@ class TrigTypeRow(data.Struct):
 
 class Trigger(wiring.Component):
     LATENCY = 6                         # clocks from a raw beat to its event = the stages above
-    # most elements by which the event's idx leads the newest rec element: the one that
+    # most elements by which the event's idx leads the newest rec element: the one that is still
+    # being formed. The one before it is delivered (assert on REC_D below)
     AHEAD = 1
-                                        # is still being formed. The one before it is delivered
-                                        # (assert on REC_D below)
     # the restart beat enters this many clocks after a settings write
     SETTLE = 2
     # clocks from a beat's entry to stage 3, where the qualifier and the serial engine see it
@@ -317,7 +316,8 @@ class Trigger(wiring.Component):
             state, was_hi, was_lo, was_inside = now, z.hi, z.lo, now_inside
 
         # timeout: due from the end of the time to the next edge, until an event of it was fired
-        # (`consumed`) idle since an edge to idle or the restart beat, its timeout not yet consumed
+        # (`consumed`). idle_stay: idle since an edge to idle or the restart beat, its timeout not
+        # yet consumed
         idle_stay = Signal()
         due = idle_stay & over & ~changed
         m.d.sync += [above.eq(state), zone_hi.eq(was_hi), zone_lo.eq(was_lo), inside.eq(was_inside), deep.eq(was_deep),

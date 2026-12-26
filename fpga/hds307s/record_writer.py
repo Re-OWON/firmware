@@ -168,12 +168,11 @@ class RecordWriter(wiring.Component):
         #   post = 0       POST only if the trigger element is still to come; the record ends then
         #   event ahead    up to post + TRIG_AHEAD elements are missing
         # In the other states and in a roll record the count has no meaning.
-        # elements from the trigger element to the end of the record
-        trig_and_post = Signal(POS_BITS + 1)
+        trig_and_post = Signal(POS_BITS + 1)  # elements from the trigger element to the record end
         missing = Signal(POS_BITS + 1)
-        # missing == 1: the next element is the last one. Set by the element before, or by
+        # missing == 1: the next element is the last one. Set by the element before, or by the
+        # event from `from_open`
         last_missing = Signal()
-                                        # the event from `from_open`
         with m.If(control.start):
             m.d.sync += [
                 trig_and_post.eq(self.lengths.post + 1),
@@ -218,9 +217,9 @@ class RecordWriter(wiring.Component):
         newest_idx = Signal(IDX_BITS)   # of the newest element written
         event_idx = Signal(IDX_BITS)    # of the trigger event
         full = Signal()
-        # the next element takes the last free position. Set by the element before,
+        # the next element takes the last free position. Set by the element before, which finds
+        # length = ring elements - 2: all ones but bit 0
         fills_ring = Signal()
-                                        # which finds length = ring elements - 2: all ones but bit 0
         with m.If(control.start):
             m.d.sync += [extent.length.eq(0), extent.triggered.eq(0), full.eq(0), fills_ring.eq(0)]
         with m.If(take):
@@ -256,8 +255,8 @@ class RecordWriter(wiring.Component):
         # ---- state -------------------------------------------------------------------------------
         # The conditions stand in the order of their priority; `drop` wins over all. They are
         # `take`, `fmt_change` and `event` without the terms that their place in the table already
-        # gives, which keeps the enable of `state` short. a deep record ends with what it has
-        after_stop = Mux(deep, State.ENDED, State.IDLE)
+        # gives, which keeps the enable of `state` short.
+        after_stop = Mux(deep, State.ENDED, State.IDLE)  # a deep record ends with what it has
         with m.Switch(state):
             with m.Case(State.IDLE):
                 with m.If(control.start):

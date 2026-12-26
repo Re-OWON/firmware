@@ -144,12 +144,11 @@ class Gen(wiring.Component):
         # ---- output stage: gain, offset, gen_on, mid code until the first full upload, pin order
         wave = src.sample
         # code = clamp(((wave - 8192) x gain) >> 16 + 8192 + offset, 0..16383) (stock: wave x
-        # gain >> 16
-        # + (~gain >> 3), 14-bit wrap = this - {0, 1} at offset 0). wave - 8192 and 8192 + offset =
-        #   bit 13 inverted (wiring).
+        # gain >> 16 + (~gain >> 3), 14-bit wrap = this - {0, 1} at offset 0). wave - 8192 and
+        # 8192 + offset = bit 13 inverted (wiring).
         # The wave goes straight into the DSP input register; the DSP output feeds `scaled`
-        # (registered) 18-bit two's complement, -8192..8191
-        centred = Cat(wave[:13], (~wave[13]).replicate(5))
+        # (registered)
+        centred = Cat(wave[:13], (~wave[13]).replicate(5))  # 18-bit two's complement, -8192..8191
         product = mult18(m, "gain_mult", centred, Cat(ramp.gain, C(0, 2)), signed=True)
         scaled = Signal(15, name="scaled")                                  # signed, -8192..8190
         m.d.sync += scaled.eq(product[16:31])
@@ -179,7 +178,8 @@ class Gen(wiring.Component):
         m.d.sync += self.dac.eq(dac_pins)
 
         # ---- DAC clock switch: on with the applied gen_on, off once the DAC has taken the mid code
-        # clocks left
+        #
+        # Clocks left:
         clk_hold = Signal(range(DAC_CLK_HOLD + 1), init=DAC_CLK_HOLD, name="dac_clk_hold")
         with m.If(live["gen_on"]):
             m.d.sync += clk_hold.eq(DAC_CLK_HOLD)

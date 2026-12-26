@@ -51,8 +51,9 @@ def _shape(node, constants, where):
 
 
 # Every settings field must be read as `.field` or as the quoted name "field" in the block's source
-# (comments and docstrings left out) block name -> module files, where they differ (top = the pad
-# layer; the recorder ports are connected in top.py)
+# (comments and docstrings left out).
+# Block name -> module files, where they differ (top = the pad layer; the recorder ports are
+# connected in top.py)
 BLOCK_SOURCES = {"recorder": ("top",), "top": ("clocks", "pads")}
 
 
