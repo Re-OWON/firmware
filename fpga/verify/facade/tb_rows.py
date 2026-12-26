@@ -6,30 +6,35 @@
 # name from regmap_v3, so an error in the table and an error in the facade both show as a
 # difference. Only ports of the facade are used, no internal signal.
 # Checks, each printed as "BAD <row label>: ..." when it fails (<image> = product | debug | unit):
-#   table check      regmap_v3.check() accepts the table (duplicate address or name, field words, adjacency, windows, apply rules ...);
-#                    a refusal by one of TABLE_RULES prints "table check <rule>"
-#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of `image_kind` also holds the value
-#                    of every image kind
+#   table check      regmap_v3.check() accepts the table (duplicate address or name, field words,
+#                    adjacency, windows, apply rules ...); a refusal by one of TABLE_RULES prints
+#                    "table check <rule>"
+#   map <name>       the row of regmap_v3 equals the row of rows.tsv; the fields cell of
+#                    `image_kind` also holds the value of every image kind
 #   field <name>     width and sign of the settings record fields the row feeds
-#   <image> power-up <name>   the settings bits of the row before the first write = 0; no command or event
-#   <image> read <name>       read sweep over all 256 addresses, every status field driven with a random value, then with
-#                             its complement: the word, one pop of the row's own FIFO at most, nothing else happens
-#   <image> write <name>      write sweep over all 256 addresses, then every written row with a pattern and its
-#                             complement, then random writes: after each write every settings field of every block, all
-#                             commands, the write stream, the one trigger_restart pulse of a write to a W row of the trigger
-#                             window (in the clock of its new value, none for any other write) and the event word equal the model's
-#                 (an address without a row is called unmapped_0xNN)
-#   <image> bus idle  the data lines are driven only inside a read (not idle, not with NCS low and no strobe, not with a
-#                     strobe and NCS high); a strobe with NCS high on every address: no pop, command, stream word,
-#                     settings change or event
+#   <image> power-up <name>   the settings bits of the row before the first write = 0; no command or
+#                             event
+#   <image> read <name>       read sweep over all 256 addresses, every status field driven with a
+#                             random value, then with its complement: the word, one pop of the row's
+#                             own FIFO at most, nothing else happens
+#   <image> write <name>      write sweep over all 256 addresses, then every written row with a
+#                             pattern and its complement, then random writes: after each write every
+#                             settings field of every block, all commands, the write stream, the one
+#                             trigger_restart pulse of a write to a W row of the trigger window (in
+#                             the clock of its new value, none for any other write) and the event
+#                             word equal the model's (an address without a row is called
+#                             unmapped_0xNN)
+#   <image> bus idle  the data lines are driven only inside a read (not idle, not with NCS low and
+#                     no strobe, not with a strobe and NCS high); a strobe with NCS high on every
+#                     address: no pop, command, stream word, settings change or event
 #   <image> fifo read, valid drops during the read   the facade pops and the read is an underrun
-#   <image> read <name> while its source changes   a status field changes while NOE is low: the word is the one taken at
-#                     the start of the read
+#   <image> read <name> while its source changes   a status field changes while NOE is low: the word
+#                     is the one taken at the start of the read
 #   event <name>     a one-clock event at each clock offset around the write that clears its bit
 # An address without a row reads 0 and ignores writes. Every image has every row of the facade.
-# Usage: cd fpga && python verify/facade/tb_rows.py DIR [--print-map]   (DIR holds the hds307s package: fpga/ or a damaged
-# copy; --print-map prints the table in the form of rows.tsv). tb_v3.py runs these checks too and
-# adds them to its count.
+# Usage: cd fpga && python verify/facade/tb_rows.py DIR [--print-map]   (DIR holds the hds307s
+# package: fpga/ or a damaged copy; --print-map prints the table in the form of rows.tsv). tb_v3.py
+# runs these checks too and adds them to its count.
 import os
 import random
 import sys

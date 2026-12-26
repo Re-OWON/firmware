@@ -34,8 +34,7 @@ class SegmentTable(wiring.Component):
         elapsed = Signal(SEG_TIME_BITS)
         m.d.sync += elapsed.eq(elapsed + 1)
         with m.If(self.progress.event & (self.ring == 0)):
-            # the value of the next clock, which is one clock after the event
-            m.d.sync += elapsed.eq(1)
+            m.d.sync += elapsed.eq(1)  # the value of the next clock: one clock after the event
 
         m.submodules.times = times = lut_ram(SEG_TIME_BITS, rings)
         time_wr = write_port(times, "time_wr")
@@ -46,6 +45,5 @@ class SegmentTable(wiring.Component):
         ]
         m.d.sync += self.seg_time.eq(time_rd.data)
         with m.If((self.seg_sel == 0) | (self.seg_sel >= self.seg_count)):
-            # ring 0 is the zero of the time: its entry is not used
-            m.d.sync += self.seg_time.eq(0)
+            m.d.sync += self.seg_time.eq(0)  # ring 0 is the zero of the time: its entry is not used
         return m

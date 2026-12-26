@@ -54,7 +54,7 @@ wide	fpga/verify/trigger/ref_model.py	-	3
 wide	fpga/verify/v3stim/replay.py	-	2
 wide	fpga/verify/v3stim/truth.py	-	3
 wide	fpga/verify/v3stim/truth_selftest.py	-	1
-wide	toolchain/check/mcu_arch.sh	-	8
+wide	toolchain/check/mcu_arch.sh	-	6
 wide	toolchain/flash/flashmap_test.py	-	6
 wide	toolchain/flash/hot_calls.py	-	8
 wide	toolchain/flash/stack_frames.sh	-	7

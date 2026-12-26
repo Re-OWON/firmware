@@ -123,8 +123,8 @@ TEST = _assembled(("unit_page1", rows_unit_test.PAGE1), ("unit_tdc", rows_unit_t
 
 # ---- the indexes, derived from ROWS (same shapes the consumers always read) ----------------------
 # ROWS is final here: the facade bench damages (verify/facade/damages.tsv) insert a change of ROWS
-# on this line V3[addr] = (name, kind, width)
-V3 = {r.addr: (r.name, r.kind, r.width) for r in ROWS}
+# on this line
+V3 = {r.addr: (r.name, r.kind, r.width) for r in ROWS}  # V3[addr] = (name, kind, width)
 # ROW[addr] = the Row (RTL readers: ROW[a].name / .kind / .width)
 ROW = {r.addr: r for r in ROWS}
 # ADDR[name] = address of the v3 row (the one index)

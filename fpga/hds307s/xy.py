@@ -25,8 +25,7 @@ XY_ROW0 = 99
 
 # emitted sample -> y / clip registered (s + off reg, sum, 2 DSP stages, shift, + pos, clip)
 Y_LAT = 7
-# clocks after the last sample: Y_LAT + 3 dot address stages + write, rounded up
-DRAIN = 15
+DRAIN = 15  # clocks after the last sample: Y_LAT + 3 dot address stages + write, rounded up
 
 
 # settings of the xy block, handed over by the facade. Each setting is declared here and nowhere

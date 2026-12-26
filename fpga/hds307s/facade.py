@@ -30,9 +30,8 @@ FIFO_SOURCES = tuple(FIFO_OF.values())
 # clock later. The next bus access is >= WRITE_GAP_MIN away
 SEG_TIME_LOAD = 3
 # Bus timing in numbers: docs/41 section 2
-# clocks after the filtered NWE fall: address/data taken 32-40 ns after NWE low, on the
-WR_SAMPLE = 1
-                                    # edge that raises `wr`
+# address/data are taken 32-40 ns after NWE low, on the edge that raises `wr`
+WR_SAMPLE = 1  # clocks after the filtered NWE fall
 # Settings that keep the reset: a wrong 1 in one of them would start something before the first
 # write (a record, the DAC clock, the XY engine, a pulse on the buzzer, aux switch or backlight pin,
 # the sleep mode of a converter), or the facade compares the next write with it (run, stop_req: the
@@ -280,9 +279,8 @@ class Facade(wiring.Component):
             port = getattr(self, f)
             at_fifo = Signal(name=f"read_is_{f}")
             # a pop needs a settled address: the last two samples (8-16 and 16-24 ns after NOE fell)
-            # both name this FIFO. One wrong sample while the address moves pops nothing absent rows
-            # are not in fifo_addrs: never popped
-            named = rd_addr == a
+            # both name this FIFO. One wrong sample while the address moves pops nothing
+            named = rd_addr == a  # absent rows are not in fifo_addrs: never popped
             named_before = Signal(name=f"rd_addr_was_{f}")
             m.d.sync += named_before.eq(named)
             # valid of the element this read returns: data_q loads port.data on the rd_start edge

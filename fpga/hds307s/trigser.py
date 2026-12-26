@@ -64,8 +64,8 @@ class SerialTrigger(wiring.Component):
     CAN_IDLE = 6                        # K of CAN
     STUFF_RUN = 5                       # equal CAN samples before a stuff bit
     INTERVAL_BITS = 20                  # SPI: an interval above 2^20 clocks (8.4 ms) is a pause
-    # SPI: .. and one above 2^2 clock periods (scope-core decode/spi.rs GAP_PERIODS)
-    PAUSE_SHIFT = 2
+    # GAP_PERIODS in scope-core decode/spi.rs
+    PAUSE_SHIFT = 2  # SPI: .. and one above 2^2 clock periods
 
     def __init__(self):
         super().__init__({

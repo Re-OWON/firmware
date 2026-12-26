@@ -165,7 +165,7 @@ class RecordWriter(wiring.Component):
         # the counter with the distance to trig.idx + post, the element of its clock not counted any
         # more. A record that has its last element at the event goes from ARMED to ENDED, so in POST
         # at least one element is missing:
-        #   post = 0       POST only if the trigger element is still to come; then it ends the record
+        #   post = 0       POST only if the trigger element is still to come; the record ends then
         #   event ahead    up to post + TRIG_AHEAD elements are missing
         # In the other states and in a roll record the count has no meaning.
         # elements from the trigger element to the end of the record

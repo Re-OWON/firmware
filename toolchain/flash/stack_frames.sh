@@ -18,7 +18,8 @@
 # memcpy, memset, memclr, memcmp, bcmp and their __aeabi forms) must not reach themselves by calls
 # or tail jumps: the compiler turns a copy loop inside one into a call of itself and the image hangs
 # at the first use.
-# Usage: sh toolchain/flash/stack_frames.sh [ELF]   (default mcu/target/thumbv7em-none-eabihf/release/hds307s-fw)
+# Usage: sh toolchain/flash/stack_frames.sh [ELF]   (default
+# mcu/target/thumbv7em-none-eabihf/release/hds307s-fw)
 [ -n "$1" ] && ELF=$(realpath "$1")
 # the directory that holds mcu/ and toolchain/ (relative paths below)
 cd "$(dirname "$0")/../.." || exit 1

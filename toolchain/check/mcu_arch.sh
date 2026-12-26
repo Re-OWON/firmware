@@ -4,23 +4,26 @@
 # (the numbers stay: 1 is gone, file sizes are in the quick gate); check 3 also greps the scope-core
 # sources, because scope-core depends on regs and the compiler does not hold its allowlist. Each
 # prints "CHECK n <name>: PASS|FAIL (<violations>)" and up to $LIST (default 8) violating lines;
-# exit 1 if any check fails, 2 on an unknown argument. Usage: toolchain/check/mcu_arch.sh [-a] [--no-elf]   (-a lists every violation;
-# --no-elf leaves out check 6, the quick gate uses it)
+# exit 1 if any check fails, 2 on an unknown argument. Usage: toolchain/check/mcu_arch.sh [-a]
+# [--no-elf]   (-a lists every violation; --no-elf leaves out check 6, the quick gate uses it)
 #   2 `gd32f3|cortex_m` (a manifest: `cortex-m`, not in a comment) only inside mcu/fw and
 #     mcu/drivers (other crates' src and Cargo.toml; the root Cargo.toml only names versions)
-#   3 forbidden Cargo edges in mcu/*/Cargo.toml: fpga-model outside [dev-dependencies] (also [target.<cfg>.dev-dependencies]) / the optional `span-port-model`
-#     feature; also refused: a dependency line that enables `span-port-model` outside
-#     [dev-dependencies], a [features] line that names it except its own definition (crate edges:
-#     the quick gate)
+#   3 forbidden Cargo edges in mcu/*/Cargo.toml: fpga-model outside [dev-dependencies] (also
+#     [target.<cfg>.dev-dependencies]) / the optional `span-port-model` feature; also refused: a
+#     dependency line that enables `span-port-model` outside [dev-dependencies], a [features] line
+#     that names it except its own definition (crate edges: the quick gate)
 #   4 no `<file>.rs:<line>` reference in a comment (line numbers rot)
-#   5 every `static` item in fw carries a one-line reason: ISR-shared | debugger-read | buffer >= 1 KB | taken-flag | static-lifetime (a value a `&'static` borrow needs),
-#     in a comment on the same line or in the comment / attribute block directly above it
-#   6 release ELF (mcu/target/thumbv7em-none-eabihf/release/hds307s-fw, FAIL when missing): no symbol of a memory.x cold-block
-#     pattern below HOT_END (toolchain/flash/flashmap.py), no hot-list symbol (pass_*, TakeRunner::poll, Sweep::step, usb, pass_draw, main, SIN_Q; each name counted alone, 0 symbols = FAIL) above it
-#     (also every OBJECT symbol matched by a `.rodata.*` glob of that block lies at or above it; per-glob counts are
-#     printed, a glob matching no symbol is a NOTE line; a `.text.*` glob matching no symbol is a FAIL;
-#     the must-be-cold tables (FLAT_HZ, POW2_Q16, GRAMMAR, every console `lit!` static LIT):
-#     each in the ELF and at or above HOT_END)
+#   5 every `static` item in fw carries a one-line reason: ISR-shared | debugger-read | buffer >= 1
+#     KB | taken-flag | static-lifetime (a value a `&'static` borrow needs), in a comment on the
+#     same line or in the comment / attribute block directly above it
+#   6 release ELF (mcu/target/thumbv7em-none-eabihf/release/hds307s-fw, FAIL when missing): no
+#     symbol of a memory.x cold-block pattern below HOT_END (toolchain/flash/flashmap.py), no
+#     hot-list symbol (pass_*, TakeRunner::poll, Sweep::step, usb, pass_draw, main, SIN_Q; each name
+#     counted alone, 0 symbols = FAIL) above it (also every OBJECT symbol matched by a `.rodata.*`
+#     glob of that block lies at or above it; per-glob counts are printed, a glob matching no symbol
+#     is a NOTE line; a `.text.*` glob matching no symbol is a FAIL; the must-be-cold tables
+#     (FLAT_HZ, POW2_Q16, GRAMMAR, every console `lit!` static LIT): each in the ELF and at or above
+#     HOT_END)
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 MCU=$ROOT/mcu
@@ -48,12 +51,15 @@ trap 'rm -rf -- "$T"' EXIT
 report 2 "gd32f3|cortex_m outside mcu/fw, mcu/drivers and the chip modules of mcu/boot" $V
 
 # 3: forbidden Cargo edges. Per mcu/*/Cargo.toml (the manifests are the edges the compiler follows):
-#   - fpga-model (the register model, a host test double) only in [dev-dependencies], or [dependencies] with `optional = true`
-#     reachable only from the feature `span-port-model` (fpgamap), never in a build of the fw
-#   - scope-core (no bus access, no row address): every non-comment `regs` use in mcu/scope-core/src (all files, the inline #[cfg(test)]
-#     modules too; `use regs`, `regs::<ROOT_CONST>`) must be one of the generated field packers `regs::(gen_mode|fe_ch|ser_cfg)::`
-#     or `regs::TRIG_LATENCY`: a number of the trigger block (no address, no access) that the smallest `post` is computed
-#     from; docs/47 section 3 wants it from the generated register map, not typed a second time in scope-core
+#   - fpga-model (the register model, a host test double) only in [dev-dependencies], or
+#     [dependencies] with `optional = true` reachable only from the feature `span-port-model`
+#     (fpgamap), never in a build of the fw
+#   - scope-core (no bus access, no row address): every non-comment `regs` use in mcu/scope-core/src
+#     (all files, the inline #[cfg(test)] modules too; `use regs`, `regs::<ROOT_CONST>`) must be one
+#     of the generated field packers `regs::(gen_mode|fe_ch|ser_cfg)::` or `regs::TRIG_LATENCY`: a
+#     number of the trigger block (no address, no access) that the smallest `post` is computed from;
+#     docs/47 section 3 wants it from the generated register map, not typed a second time in
+#     scope-core
 : > $V
 for tf in "$MCU"/*/Cargo.toml; do
   crate=$(basename "$(dirname "$tf")")

@@ -27,8 +27,7 @@ REG = {
 }
 COUPLING_GND = 2                    # fe_chN coupling code (iface.FeRow): GND
 # Timing the record model and the benches rely on (clocks):
-# rec.valid comes this many clocks after the clock behind the element's last raw beat
-REC_D = 1
+REC_D = 1  # rec.valid comes this many clocks after the clock behind the element's last raw beat
 # Settings write -> every element that leaves after this has no old setting in it: the low-pass is
 # settled (settings registers, stage registers, two boxcars of the longest length), then the sample
 # register (1) and the rec delay. In simulation the low-pass alone settles 9 clocks earlier (33
