@@ -93,6 +93,17 @@ impl<'a> Store<'a> {
     ) -> crate::drive::Drive<'a, 'b> {
         crate::drive::Drive::new(self.flash, self.port_a, kick, disk)
     }
+
+    /// `drive` out of line, for an access that runs on an event (a key, a console command, a file
+    /// step): one copy instead of one per caller. A caller that runs in every pass keeps `drive`.
+    #[inline(never)]
+    pub(crate) fn drive_on_event<'b>(
+        self,
+        kick: &'a mut dyn FnMut(),
+        disk: &'a mut msc::Disk<'b>,
+    ) -> crate::drive::Drive<'a, 'b> {
+        self.drive(kick, disk)
+    }
 }
 
 /// The FPGA bus, the timebase, the storage drivers and the battery of one call: disjoint borrows

@@ -169,10 +169,10 @@ fn slot_query(out: &mut Line, hw: &mut Hw, usb: &mut UsbState, files: &mut FileS
     let mut kick = Time::new(hw.clock, &hw.uptime).kick();
     let mut slots = [reply::SlotState::Unknown; 8];
     for (i, s) in slots.iter_mut().enumerate() {
-        *s = match files
-            .saver
-            .load_slot(i, &mut Store::new(&hw.flash, &hw.port_a).drive(&mut kick, &mut usb.disk))
-        {
+        *s = match files.saver.load_slot(
+            i,
+            &mut Store::new(&hw.flash, &hw.port_a).drive_on_event(&mut kick, &mut usb.disk),
+        ) {
             Ok(Some(_)) => reply::SlotState::Used,
             Ok(None) => reply::SlotState::Empty,
             Err(_) => reply::SlotState::Unknown,
